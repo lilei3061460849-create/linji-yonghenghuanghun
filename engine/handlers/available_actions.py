@@ -861,7 +861,8 @@ class AvailableActionsMixin:
              "note": "跳过：结束你的回合，不消耗出手并保留当前出手数量"},
         ])
         actions.extend([
-            {"action_type": "prepare_attack", "params_schema": {"actor_ref": actor_options}},
+            {"action_type": "prepare_attack", "params_schema": {
+                "actor_ref": actor_options, "x": "正整数；攻击次数，同时支付X次出手"}},
             {"action_type": "declare_escape", "params_schema": {},
              "available": bool(player is not None and player.is_alive),
              "note": (f"逃跑：一次付清{self._escape_action_cost(player) if player else '?'}次出手"
