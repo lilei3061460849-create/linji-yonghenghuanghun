@@ -62,6 +62,8 @@ class DaowenHandlersMixin:
 
         name = params.get("daowen_name", "")
         x = params.get("x", 1)
+        if actor.has_status("束缚"):
+            return {"success": False, "error": f"{actor.name}受【束缚】影响，无法发动天生道纹"}
         # 【操纵】：发动道纹不是「施法」，属于被【操纵】管辖的非施法行动。
         caozuo_error = self.combat.caozuo_check(actor, "发动道纹")
         if caozuo_error:
