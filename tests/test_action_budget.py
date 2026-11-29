@@ -6,7 +6,7 @@ DM裁定记录：
   造物不另设上限；怪物与玩家侧共用交替优先权及同一预算。
 - 普攻本身不消耗速度；速度消耗只来自正文明确的闪避等机制。
 - 消耗1出手的动作：attack、use_daowen(含指挥朋友/员工)、deploy_employee(消耗玩家的出手)、
-  declare_wish；declare_escape（逃跑）一次付清公式价出手
+  declare_escape（逃跑）一次付清公式价出手
   （2026-11-10：max(1, 敌方最高当前速度−自身当前速度)，最低为1）。
 - 不消耗出手：consume_item(原文明确)、use_resonance(可任意时刻插队)。
 - 预算按回合重置(round_start时归零本回合已用出手数)。
@@ -30,12 +30,6 @@ from engine.models import Entity, DaoWen, DaoWenInstance, Consumable, StatusEffe
 
 def _give_daowen(entity: Entity, name: str):
     entity.dao_wen[name] = DaoWenInstance(DaoWen(name=name, formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
-
-
-def _isolate_player_budget(engine):
-    """预算单元测试显式给回玩家优先权；交替行为由窗口专项另行验证。"""
-    engine.state.duel_turn = "player_side"
-    engine.state.combat_subphase = "player_actions"
 
 
 def _new_engine(db_suffix: str, speed_points: int = 8) -> GameEngine:
