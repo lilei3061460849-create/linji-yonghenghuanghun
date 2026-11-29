@@ -78,6 +78,18 @@ def test_resource_taxonomy_and_legacy_aliases():
     assert "出手" not in RESOURCE_TYPES
 
 
+def test_juneng_is_innate_for_every_non_creation_and_touzhi_is_legacy_alias():
+    player = Entity("轮回者", "轮回者", blood_limit=20, current_hp=20)
+    monster = Entity("怪物", "怪物", blood_limit=20, current_hp=20)
+    creation = Entity("造物", "造物", blood_limit=20, current_hp=20)
+
+    assert "聚能" in player.dao_wen and "透支" not in player.dao_wen
+    assert "聚能" in monster.dao_wen and "透支" not in monster.dao_wen
+    assert "聚能" not in creation.dao_wen
+    assert DaoWen(name="透支", formula="", cost_type="",
+                  cost_formula="", effect_formula="").name == "聚能"
+
+
 def test_juneng_is_a_daowen_and_pays_x_actions_for_ten_percent_mana_each():
     engine, player, _, _ = _engine()
     _give(player, "聚能")
