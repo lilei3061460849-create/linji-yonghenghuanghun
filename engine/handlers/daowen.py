@@ -535,7 +535,8 @@ class DaowenHandlersMixin:
             # 【聚能】支付X次出手；其他天生道纹默认支付1次。
             if name == "聚能":
                 budget_error = self._consume_actions_or_error(
-                    actor, x, action_label=f"聚能X={x}", action_type="use_daowen")
+                    actor, x, action_label=f"聚能X={x}", action_type="use_daowen",
+                    force_consume=True)
             else:
                 budget_error = self._consume_action_or_error(actor, action_type="use_daowen")
             if budget_error:
