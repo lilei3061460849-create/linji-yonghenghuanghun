@@ -944,6 +944,11 @@ class AvailableActionsMixin:
             except Exception:
                 continue
             ctype = calc.get("cost_type")
+            # 【聚能】以X次出手为代价；候选上限不能超过当前剩余出手。
+            action_cost = int(calc.get("action_cost", 0) or 0)
+            if action_cost > max(0, self._action_budget_of(actor)
+                                 - actor.actions_used_this_round):
+                continue
             # 2026-11-09：多途径收成单途径后，【再生】只看法力，【献锋】只看攻击力。
             if ctype == "攻击力" and calc.get("cost_attack", 0) > actor.effective_attack_power():
                 continue
