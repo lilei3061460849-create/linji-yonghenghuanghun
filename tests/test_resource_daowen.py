@@ -105,6 +105,18 @@ def test_juneng_is_a_daowen_and_pays_x_actions_for_ten_percent_mana_each():
     assert result["calculation"]["mana_gain"] == 20
 
 
+def test_juneng_action_cost_is_not_skipped_for_monsters():
+    engine, _, monster, _ = _engine()
+    grant_extra_actions(monster, 1)
+
+    error = engine._consume_actions_or_error(
+        monster, 2, action_label="聚能X=2",
+        action_type="use_daowen", force_consume=True)
+
+    assert error is None
+    assert monster.actions_used_this_round == 2
+
+
 def test_juneng_available_x_respects_remaining_action_budget():
     engine, player, _, _ = _engine()
     grant_extra_actions(player, 1)
