@@ -215,7 +215,7 @@ SYSTEM_PROMPT = """你是第四宇宙游戏的AI玩家。你的任务是根据�
 - cast：施法（带flow时=瞬发法术；params: flow, target_ref, steps[{x, target_ref?, dodge, trigger_spell_choices}], max_iterations?）
 - prepare_attack / resolve_attack：两阶段攻击（先prepare拿一次性token，再逐击显式提交闪避、招架、血影与反应法术）
 - declare_evolution（怪物进化·发动原初X）
-- focus：聚能，1次出手→恢复50%已损法力（向上取整）
+- 【聚能X】：通过 use_daowen 发动，支付X次出手，获得相当于法限10X%的法力；不得再调用旧 focus 行动
 - rest：蓄锐，1次出手→下[回始]获得【蓄锐·增】（出手+1，持续1回合）
 - prepare_monster_phase / resolve_monster_phase：怪物阶段两阶段接口。交替出手下每次只能提交1个行动者的1个行动（道纹或普攻，二选一）；提交后重新prepare继续下一个行动者，直到行动权交回轮回者侧。波及使用者优先提交（prepare快照内的波及目标在阶段执行中可能先阵亡）
 - battle_start / round_start / round_end / battle_end：阶段推进；存在候选时必须显式提交
@@ -598,8 +598,8 @@ class PlaceholderBackend(AIBackend):
                 hit_count = actor["base_hits_per_attack"]
                 options = actor["daowen_options"]
                 if options and actor["attack_target_options"]:
-                    # 【透支】只把资源换成法力、不改变战场：能普攻就不为它花掉唯一次出手。
-                    options = [o for o in options if o["name"] != "透支"]
+                    # 【聚能】以X次出手换取法力；能普攻时不优先消耗这项资源转换行动。
+                    options = [o for o in options if o["name"] != "聚能"]
                 if options:
                     option = options[0]
                     dao = {"name": option["name"], "dodge": False, "blood_shadow": False,
