@@ -613,7 +613,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 "declare_parry",
                 "use_daowen", "use_resonance", "consume_item",
                 "cast", "rest", "skip",
-                "declare_wish", "declare_escape", "deploy_employee",
+                "declare_escape", "deploy_employee",
                 "define_spell", "undefine_spell",
                 # 协力施法：发起/填入/发动都是行动阶段的施法类操作。
                 "declare_spell", "fill_spell", "release_spell", "cancel_spell",
