@@ -578,11 +578,10 @@ class Entity:
             self.relics.append(
                 Relic(name=MONSTER_MANA_RELIC, effect=MONSTER_MANA_RELIC_EFFECT,
                       tags=["怪物自带"]))
-        # 【透支】移出杀伐闭环，改为任意角色出生自带（X每次自选）。
-        # 造物不是角色，不在此列；任何构造路径（工厂/旧档/旧封存）都补齐同一不变量。
-        if self.entity_type != "造物" and "透支" not in self.dao_wen:
-            self.dao_wen["透支"] = DaoWenInstance(
-                dao_wen=DaoWen(name="透支", formula="透支X", cost_type="",
+        # 【聚能】出生自带；造物不是角色，不在此列。任何构造路径都补齐同一不变量。
+        if self.entity_type != "造物" and "聚能" not in self.dao_wen:
+            self.dao_wen["聚能"] = DaoWenInstance(
+                dao_wen=DaoWen(name="聚能", formula="聚能X", cost_type="",
                                cost_formula="", effect_formula=""),
                 x_free=True)
         if self.entity_type != "轮回者":
