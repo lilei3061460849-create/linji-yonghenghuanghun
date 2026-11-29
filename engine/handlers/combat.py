@@ -482,39 +482,6 @@ class CombatHandlersMixin:
 
     # ---------- 2026-09-28 新回合动作：cast/rest ----------
 
-    @ACTION_REGISTRY.action("declare_wish", group="combat")
-    def _action_declare_wish(self, params: dict) -> dict:
-        """声明许愿（消耗玩家1出手）：轮回者向"某人"祈求。
-
-        愿望没有固定的可行范围，也不存在"无法实现"的愿望；"某人"会以能够
-        实现愿望、但最符合其扭曲本质的方式实现；代价与扭曲方式由愿望本身
-        决定，不预先公开。引擎只提交现场状态，实现方式与代价由 DM 裁定。
-        """
-        player = self.state.player
-        if not player:
-            return {"success": False, "error": "没有玩家"}
-        wish_text = params.get("wish_text", "")
-        if not isinstance(wish_text, str) or not wish_text.strip():
-            return {"success": False, "error": "必须写明许下的愿望（wish_text）"}
-        wish_text = wish_text.strip()
-        target = self.combat._combat_entity_refs().get(params.get("target_ref", ""))
-        if params.get("target_ref") and not target:
-            return {"success": False, "error": "target_ref不是当前合法目标"}
-
-        budget_error = self._consume_action_or_error(player)
-        if budget_error:
-            return budget_error
-
-        interrupt = self.combat.initiate_wish(player, wish_text, target)
-        self._pending_interrupts.append(interrupt)
-
-        return {
-            "success": True,
-            "action": "声明许愿",
-            "interrupt": interrupt.to_dict(),
-            "instruction": "需要DM裁定「某人」以何种扭曲方式实现愿望及轮回者付出的代价"
-        }
-
     def _escape_action_cost(self, escaper: "Entity") -> int:
         """逃跑出手价（2026-11-10 公式化）：max(1, 敌方当前速度 − 我方当前速度)。
 
