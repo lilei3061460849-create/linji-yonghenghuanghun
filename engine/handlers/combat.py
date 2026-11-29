@@ -480,7 +480,7 @@ class CombatHandlersMixin:
         return {"success": False,
                 "error": "招架不再是回合姿态；请在resolve_attack的对应hit中提交parry=true"}
 
-    # ---------- 2026-09-28 新回合动作：cast/focus/rest ----------
+    # ---------- 2026-09-28 新回合动作：cast/rest ----------
 
     @ACTION_REGISTRY.action("declare_wish", group="combat")
     def _action_declare_wish(self, params: dict) -> dict:
@@ -743,9 +743,9 @@ class CombatHandlersMixin:
         cast = None
         for name, inst in ally.dao_wen.items():
             # 背负：自我伤害类，自主角色不得自行发动。
-            # 透支：只把资源换成法力、不改变战场，自主角色不为此花掉唯一次出手
+            # 聚能：只把出手机会换成法力，不直接改变战场，自主角色不主动选择
             # （2026-11-01 出生自带给每个人之后，不排除会挤掉真正的攻击）。
-            if not ally.can_use_daowen(name) or name in {"背负", "透支"}:
+            if not ally.can_use_daowen(name) or name in {"背负", "聚能"}:
                 continue
             daowen_x = self._ally_daowen_x(ally, name, target)
             if daowen_x < 1:
