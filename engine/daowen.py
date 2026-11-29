@@ -265,7 +265,7 @@ class DaoWenEngine:
         names = "、".join(entity.name for entity in picked) or "目标"
         return {
             "dao_wen": "共罪", "x": x, "targets": picked,
-            # 流血（生命）5X：统一代价总线按 cost_hp 结算（与透支/连击的流血通道同口径）。
+            # 流血（生命）5X：统一代价总线按 cost_hp 结算（与聚能衍生/连击的生命支付通道同口径）。
             "cost_type": CostType.BLEED.value, "cost": 5 * x, "cost_hp": 5 * x,
             "duration": -1,
             # 支付名额 = X 个非自身目标 + 发动者本人，每人严格 1 份、去重后共 X+1 人；
