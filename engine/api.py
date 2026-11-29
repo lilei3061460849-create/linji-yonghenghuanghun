@@ -2091,7 +2091,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             self.state.is_blacklisted = True
 
     # ==================== 出手预算校验 ====================
-    # 覆盖：attack/use_daowen/deploy_employee/declare_wish 消耗1出手；
+    # 覆盖：attack/use_daowen/deploy_employee 消耗出手；
     # declare_escape（逃跑）一次付清公式价出手（2026-11-10：max(1, 敌方最高当前
     # 速度−自身当前速度)，见 handlers/combat._escape_action_cost）；
     # consume_item(明确不消耗出手)、use_resonance(可任意时刻插队)不受此约束。
