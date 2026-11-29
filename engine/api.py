@@ -606,14 +606,13 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 "prepare_attack": CombatSubphase.PLAYER_ACTIONS.value,
                 "resolve_attack": CombatSubphase.PLAYER_ACTIONS.value,
                 "cast": CombatSubphase.PLAYER_ACTIONS.value,
-                "focus": CombatSubphase.PLAYER_ACTIONS.value,
                 "rest": CombatSubphase.PLAYER_ACTIONS.value,
                 "skip": CombatSubphase.PLAYER_ACTIONS.value,
             }.get(action_type)
             player_actions = {
                 "declare_parry",
                 "use_daowen", "use_resonance", "consume_item",
-                "cast", "focus", "rest", "skip",
+                "cast", "rest", "skip",
                 "declare_wish", "declare_escape", "deploy_employee",
                 "define_spell", "undefine_spell",
                 # 协力施法：发起/填入/发动都是行动阶段的施法类操作。
@@ -979,7 +978,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         # 回合动作重构
         #   attack  → 普攻（等价 prepare_attack+resolve_attack 单步封装；或走prepare/resolve两步）
         #   cast    → 施法（=发动道纹或瞬发自定义施法）
-        #   focus   → 聚能：消耗1出手，恢复50%已损法力（向上取整）
         #   skip/rest → 跳过：结束当前方回合，不耗出手（rest仅为旧调用别名）
         elif action_type in {"skip", "rest"}:
             return self._action_rest(params)
