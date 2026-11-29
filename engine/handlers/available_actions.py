@@ -182,30 +182,6 @@ class AvailableActionsMixin:
         elif phase == "in_combat":
             available = self._get_combat_actions()
             player = self.state.player
-            if player and player.has_status("束缚"):
-                subphase = self.state.combat_subphase
-                allowed_by_subphase = {
-                    CombatSubphase.PLAYER_ACTIONS.value: {
-                        "cast", "define_spell", "use_daowen",
-                        "prepare_monster_phase"},
-                    CombatSubphase.AWAIT_ROUND_START.value: {"round_start"},
-                }
-                allowed = allowed_by_subphase.get(subphase)
-                if allowed is not None:
-                    available["actions"] = [
-                        action for action in available.get("actions", [])
-                        if action.get("action_type") in allowed
-                        and (action.get("action_type") not in {"cast", "define_spell"}
-                             or action.get("available", True))
-                    ]
-                    available["binding_restriction"] = (
-                        "【束缚】持续期间仅能施法：施放法术cast/define_spell，"
-                        "或直接发动道纹use_daowen（法术由道纹构成，发动单个道纹同属施法）；"
-                        "prepare_monster_phase/round_start只用于推进战斗流程。"
-                    )
-                    existing_note = available.get("note", "")
-                    available["note"] = "；".join(
-                        part for part in (existing_note, available["binding_restriction"]) if part)
             if player and self.combat.chenni_round_blocked(player):
                 allowed_by_subphase = {
                     CombatSubphase.PLAYER_ACTIONS.value: {
