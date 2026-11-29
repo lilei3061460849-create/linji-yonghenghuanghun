@@ -101,3 +101,5 @@ def test_ai_system_prompt_uses_juneng_daowen_and_not_removed_focus_action():
     assert "支付X次出手" in SYSTEM_PROMPT
     assert "focus：" not in SYSTEM_PROMPT
     assert "恢复50%已损法力" not in SYSTEM_PROMPT
+    assert "提交当前可用行动中的 skip 结束当前方回合" in SYSTEM_PROMPT
+    assert "提交 prepare_monster_phase 结束己方行动阶段" not in SYSTEM_PROMPT
