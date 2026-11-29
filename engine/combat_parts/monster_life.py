@@ -681,39 +681,3 @@ class MonsterLifeMixin:
         if region in cls.TIER1_REGIONS:
             return max(1, battle_number - 3)
         return max(1, battle_number)
-
-    def initiate_wish(self, wisher: Entity, wish_text: str, target: Optional[Entity] = None) -> Interrupt:
-        """特殊事件【许愿】：轮回者向"某人"祈求时触发。
-
-        规则（2026-08-19）：
-        1. 轮回者许下一个愿望；愿望本身没有固定的可行范围，也不存在"无法实现"的愿望；
-        2. "某人"会以能够实现愿望、但最符合其扭曲本质的方式实现愿望；
-        3. 愿望的代价与扭曲方式由愿望本身决定，不预先公开；
-        4. 引擎只负责抛出中断并提交现场状态，实现方式与代价完全由 DM 裁定。
-        """
-        ctx = {
-            "wisher": wisher.name,
-            "wish_text": wish_text,
-            "target": target.name if target is not None else None,
-            "wisher_hp": wisher.current_hp,
-            "wisher_daowen": list(wisher.dao_wen.keys()),
-            "current_round": self.state.current_round,
-        }
-        return Interrupt(
-            interrupt_type=InterruptType.WISH,
-            context=ctx,
-            description=(
-                f"{wisher.name}向「某人」许下一个愿望：「{wish_text}」\n\n"
-                f"规则：\n"
-                f"1. 愿望没有固定的可行范围，不存在「无法实现」的愿望；\n"
-                f"2. 「某人」会以能够实现愿望、但最符合其扭曲本质的方式实现；\n"
-                f"3. 愿望的代价与扭曲方式由愿望本身决定，不预先公开。\n\n"
-                f"请DM裁定「某人」以何种扭曲方式实现该愿望、以及轮回者付出的代价。"
-            ),
-            options=[
-                {"id": "wish_resolved", "label": "实现愿望（扭曲方式）",
-                 "description": "「某人」以最符合其扭曲本质的方式实现愿望，代价由愿望本身决定"},
-            ],
-            state_snapshot=self.state.to_dict()
-        )
-
