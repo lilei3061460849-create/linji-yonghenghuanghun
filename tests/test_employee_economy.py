@@ -98,8 +98,10 @@ def test_deploy_employee_then_counts_as_battlefield_entity():
 
     _start_battle(engine)
     engine.execute_action("round_start", {})
+    actions_before = engine.state.player.actions_used_this_round
     r = engine.execute_action("deploy_employee", {"name": "打手乙"})
     assert r["success"] is True, r
+    assert engine.state.player.actions_used_this_round == actions_before, "派遣员工不得消耗轮回者出手"
     assert emp.is_deployed is True
     assert emp in engine.state.get_all_player_side(), "部署后必须计入战场"
 
@@ -325,11 +327,11 @@ def test_battle_end_blocked_until_all_pending_wages_resolved():
         })
     _start_battle(engine)
     engine.execute_action("round_start", {})
-    # 单行动契约：全员基础 1 次出手，同回合派两人要先补一次出手（通用修正，不是特例）。
-    engine.state.player.add_status(
-        StatusEffect(name="疯狂", value=1, remaining_rounds=-1, source="test"))
+    # 派遣不消耗轮回者出手，因此基础出手预算为1时也能连续派遣多名员工。
+    actions_before = engine.state.player.actions_used_this_round
     assert engine.execute_action("deploy_employee", {"name": "甲"})["success"]
     assert engine.execute_action("deploy_employee", {"name": "乙"})["success"]
+    assert engine.state.player.actions_used_this_round == actions_before
     _finish_round_without_monster_actions(engine)
 
     r1 = engine.execute_action("battle_end", {})
