@@ -1,4 +1,4 @@
-"""CombatEngine 分片：怪物困境/进化/多路径胜利（癌变·赎罪·雕塑·还债）/许愿/谈判；
+"""CombatEngine 分片：怪物困境/进化/多路径胜利（癌变·赎罪·雕塑·还债）/谈判；
 含类级阈值常量（PROLIFERATION/CANCER/DEBT/SCULPTURE/REDEMPTION）
 
 方法体自 engine/combat.py 原样搬来（逐字节），行为与对外契约不变；
@@ -11,9 +11,8 @@ from typing import Optional, Any
 from ..models import Entity, StatusEffect, GameState, DaoWenInstance, DaoWen, Spell, Consumable
 from ..daowen import DaoWenEngine, ResonanceEngine
 from ..dice import DiceEngine
-from ..enums import (ActionPhase, TriggerTiming, InterruptType, DamageType,
+from ..enums import (ActionPhase, TriggerTiming, DamageType,
                      EffectScope, EffectPolarity, CostType)
-from ..dm_rulings import Interrupt
 from ..combat_events import CombatEvent, CombatEventType, register_combat_event_observer
 from ..combat_hooks import CombatHookManager
 from ..effect_context import EffectContext, make_context, normalize_context
@@ -682,8 +681,6 @@ class MonsterLifeMixin:
         if region in cls.TIER1_REGIONS:
             return max(1, battle_number - 3)
         return max(1, battle_number)
-
-    # ========== 许愿（2026-08-19 新增，替代急中生智） ==========
 
     def initiate_wish(self, wisher: Entity, wish_text: str, target: Optional[Entity] = None) -> Interrupt:
         """特殊事件【许愿】：轮回者向"某人"祈求时触发。
