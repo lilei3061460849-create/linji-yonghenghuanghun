@@ -105,6 +105,14 @@ def test_juneng_is_a_daowen_and_pays_x_actions_for_ten_percent_mana_each():
     assert result["calculation"]["mana_gain"] == 20
 
 
+def test_juneng_available_x_respects_remaining_action_budget():
+    engine, player, _, _ = _engine()
+    grant_extra_actions(player, 1)
+    player.actions_used_this_round = 1
+
+    assert engine._max_legal_daowen_x(player, "聚能") == 1
+
+
 def test_juneng_rejects_when_x_actions_cannot_be_paid_atomically():
     engine, player, _, _ = _engine()
     _give(player, "聚能")
