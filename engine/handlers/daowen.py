@@ -532,8 +532,12 @@ class DaowenHandlersMixin:
                 return {"success": False, "error": custom_cost_error}
 
         if self.state.phase == "in_combat":
-            # 直接发动天生道纹由 use_daowen 统一检查【束缚】；此处只负责出手扣除。
-            budget_error = self._consume_action_or_error(actor, action_type="use_daowen")
+            # 【聚能】支付X次出手；其他天生道纹默认支付1次。
+            if name == "聚能":
+                budget_error = self._consume_actions_or_error(
+                    actor, x, action_label=f"聚能X={x}", action_type="use_daowen")
+            else:
+                budget_error = self._consume_action_or_error(actor, action_type="use_daowen")
             if budget_error:
                 return budget_error
 
