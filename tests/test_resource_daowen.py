@@ -11,6 +11,7 @@ from engine.gamedata import (
     UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN, learnability_error,
 )
 from engine.models import DaoWen, DaoWenInstance, Entity, StatusEffect
+from tests.setup_support import grant_extra_actions
 
 
 def _engine():
@@ -75,6 +76,34 @@ def test_resource_taxonomy_and_legacy_aliases():
     assert normalize_payment_type("疲惫") == "速度"
     assert normalize_payment_type("萎缩") == "法限"
     assert "出手" not in RESOURCE_TYPES
+
+
+def test_juneng_is_a_daowen_and_pays_x_actions_for_ten_percent_mana_each():
+    engine, player, _, _ = _engine()
+    _give(player, "聚能")
+    grant_extra_actions(player, 1)
+    player.current_mana = 0
+
+    result = _cast(engine, "聚能", 2, target_ref="player:0")
+
+    assert result["success"] is True, result
+    assert player.current_mana == 20
+    assert player.actions_used_this_round == 2
+    assert result["calculation"]["action_cost"] == 2
+    assert result["calculation"]["mana_gain"] == 20
+
+
+def test_juneng_rejects_when_x_actions_cannot_be_paid_atomically():
+    engine, player, _, _ = _engine()
+    _give(player, "聚能")
+    player.current_mana = 0
+
+    result = _cast(engine, "聚能", 2, target_ref="player:0")
+
+    assert result["success"] is False
+    assert "需一次付清2次出手" in result["error"]
+    assert player.current_mana == 0
+    assert player.actions_used_this_round == 0
 
 
 def test_shaifa_is_direct_life_loss_not_attack_damage():
