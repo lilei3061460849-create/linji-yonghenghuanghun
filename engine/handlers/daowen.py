@@ -171,15 +171,6 @@ class DaowenHandlersMixin:
                    or entry.get("dodge", False) and entry.get("blood_shadow", False)
                    for entry in pact_entries):
                 return {"success": False, "error": "共罪目标的dodge/blood_shadow必须为互斥布尔值"}
-        if name == "操纵":
-            if not (target_ref or target_name):
-                return {"success": False, "error": "操纵需要显式指定的[目标]"}
-            try:
-                from ..daowen import normalize_caozuo_order
-                params = dict(params, caozuo_order=normalize_caozuo_order(
-                    params.get("caozuo_order")))
-            except ValueError as exc:
-                return {"success": False, "error": f"操纵指令无效：{exc}"}
         if name in ("赦免", "贿赂"):
             picked = [str(n) for n in (params.get("relic_names") or []) if n]
             if len(picked) != x or len(set(picked)) != x:
@@ -249,9 +240,6 @@ class DaowenHandlersMixin:
                 resolve_kw["blocked_type"] = params.get("lianmin_cost", "法力")
             if name in ("赦免", "贿赂"):
                 resolve_kw["relic_names"] = list(params.get("relic_names") or [])
-            if name == "操纵":
-                # 剩余次数＝X（由「下一次」改为「下X次」）。
-                resolve_kw["order"] = params.get("caozuo_order")
             # 2026-11-08 四副本补齐：带显式选择的道纹把选择透传给计算层。
             if name in ("重铸", "回炉"):
                 resolve_kw["item_name"] = str(params.get("item_name") or "")
