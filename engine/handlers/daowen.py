@@ -64,10 +64,6 @@ class DaowenHandlersMixin:
         x = params.get("x", 1)
         if actor.has_status("束缚"):
             return {"success": False, "error": f"{actor.name}受【束缚】影响，无法发动天生道纹"}
-        # 【操纵】：发动道纹不是「施法」，属于被【操纵】管辖的非施法行动。
-        caozuo_error = self.combat.caozuo_check(actor, "发动道纹")
-        if caozuo_error:
-            return caozuo_error
         if name == "唤潮":
             return self._action_tidecall(params, actor)
         if name == "蜃景":
@@ -90,6 +86,11 @@ class DaowenHandlersMixin:
                            "note": f"X=0：【{name}】视为无效，{actor.name}放弃本次发动"
                                    f"（不消耗出手、不支付代价）"},
             }
+
+        # 【操纵】由施法者控制目标本次行动选择；X=0 放弃不消耗名额。
+        caozuo_error = self.combat.caozuo_check(actor, "发动道纹")
+        if caozuo_error:
+            return caozuo_error
 
         dw_instance = actor.dao_wen[name]
 
@@ -677,6 +678,9 @@ class DaowenHandlersMixin:
             return {"success": False, "error": built["error"]}
         # 定义是一个主动行动，固定1手；效果步骤在实际施法时逐步支付，
         # 自动触发不再额外收费。阶级仍用于定义约束，不再是预付价格。
+        caozuo_error = self.combat.caozuo_check(player, "自定义法术")
+        if caozuo_error:
+            return caozuo_error
         tier = built["spell"].rank
         budget_error = self._consume_actions_or_error(
             player, 1, action_type="define_spell")
