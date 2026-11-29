@@ -1051,22 +1051,6 @@ class AvailableActionsMixin:
         "deploy_employee", "define_spell", "command_ally", "resolve_ally_phases",
     }
 
-    # 需要执行【束缚】行动分类的主动入口。回合推进、怪物阶段提交、强制选择和战终结算
-    # 不在此列；这些是流程/反应，不是目标主动使用的行动。
-    _BOUND_RESTRICTED_ACTIONS = {
-        "declare_parry", "use_daowen", "use_resonance", "consume_item",
-        "cast", "focus", "prepare_attack", "resolve_attack",
-        "declare_wish", "declare_escape", "deploy_employee",
-        "define_spell", "undefine_spell", "lianxin_in_battle",
-        "declare_evolution", "activate_duel_relic", "use_black_card",
-        "use_crime_vault", "fire_godfather_revolver", "select_shared_dragon_heart",
-        "declare_fuyuebei_toll", "devour_monster",
-        "declare_tail_sacrifice",
-        "enslave_as_chizu", "blood_feast", "use_truth_eye",
-        "command_ally", "resolve_ally_phases",
-        "unlock_dragon_trait",
-    }
-
     def _bound_action_actor(self, action_type: str, params: dict) -> Optional[Entity]:
         """定位一次主动行动的执行者；两阶段攻击从pending快照读取攻击者。"""
         refs = self.combat._combat_entity_refs()
@@ -1082,28 +1066,3 @@ class AvailableActionsMixin:
             if len(matches) == 1:
                 return matches[0]
         return self.state.player
-
-    @staticmethod
-    def _is_allowed_bound_spell_action(action_type: str, params: dict) -> bool:
-        """束缚只放行施法：瞬发、自定义法术，以及规则定义中同属施法的单个道纹发动。"""
-        if action_type in {"define_spell", "use_daowen"}:
-            return True
-        if action_type != "cast":
-            return False
-        if "flow" in params or "huangfu_spell" in params:
-            return params.get("kind") in (None, "flow", "instant")
-        return params.get("kind") in {"spell", "daowen"}
-
-    def _is_bound_ally_spell_command(self, ally: Entity, params: dict) -> bool:
-        """束缚的友方仅可被命令施放已由【黄符】授予的瞬发法术。"""
-        instruction = params.get("instruction", "")
-        if not isinstance(instruction, str):
-            return False
-        for verb in self._ALLY_DAOWEN_VERBS:
-            if instruction.startswith(verb):
-                rest = instruction[len(verb):].strip()
-                spell_name = rest.split()[0] if rest else ""
-                return (bool(spell_name)
-                        and any(spell.name == spell_name for spell in ally.spells)
-                        and (ally.runtime_id, spell_name) in self.state.huangfu_grants())
-        return False
