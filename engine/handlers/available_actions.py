@@ -888,7 +888,7 @@ class AvailableActionsMixin:
         actions.append({
             "action_type": "derive_daowen",
             "params_schema": {
-                "source_daowen": derivative_parents or "需先持有母本道纹（杀伐／透支／再生）",
+                "source_daowen": derivative_parents or "需先持有母本道纹（杀伐／聚能／再生）",
                 "recipient": "player（默认）或现存朋友/员工/临时朋友名称或runtime_id",
                 "cost": "【转换】×1 + 血限2 + 灵魂碎片3",
                 "note": "从该母本衍生池随机列出至多3个未持有选项，随后用 "
@@ -1028,7 +1028,7 @@ class AvailableActionsMixin:
 
     _COMBAT_ONLY_ACTIONS = {
         "prepare_attack", "resolve_attack", "attack", "declare_wish", "declare_escape",
-        "declare_parry", "cast", "focus", "rest", "skip",
+        "declare_parry", "cast", "rest", "skip",
         "deploy_employee", "lianxin_in_battle", "declare_evolution",
         "prepare_monster_phase", "resolve_monster_phase", "monster_phase",
         "round_start", "round_end",
@@ -1042,7 +1042,7 @@ class AvailableActionsMixin:
     }
 
     _PRIORITY_GATED_ACTIONS = {
-        "use_daowen", "cast", "focus", "rest", "skip",
+        "use_daowen", "cast", "rest", "skip",
         "prepare_attack", "resolve_attack", "declare_wish", "declare_escape",
         "deploy_employee", "define_spell", "command_ally", "resolve_ally_phases",
     }
