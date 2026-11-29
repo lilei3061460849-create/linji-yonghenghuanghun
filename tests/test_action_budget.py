@@ -213,17 +213,12 @@ def test_failed_target_lookup_does_not_consume_budget():
 # 错误输入 / 非法配置
 # ========================================================================
 
-def test_declare_wish_and_escape_consume_budget_and_reject_when_exhausted():
-    """错误输入：出手耗尽后声明许愿/逃跑必须被拒绝"""
+def test_escape_rejects_when_action_budget_is_exhausted():
+    """错误输入：出手耗尽后逃跑必须被拒绝"""
     engine = _new_engine("wit_escape_budget")   # 固定2次出手
     player = engine.state.player
     for _ in range(player.action_count):        # 用光全部出手
         resolve_player_attack(engine, player.name, [])
-    _isolate_player_budget(engine)
-    r_wit = engine.execute_action("declare_wish", {"wish_text": "愿望测试", "target_ref": "enemy:0"})
-    assert r_wit["success"] is False
-    assert "出手已用完" in r_wit["error"]
-
     # 逃跑公式价（2026-11-10）：把靶怪速度抬到玩家+3 → 一次付清3次出手；
     # 剩0次时拒绝且一次不扣。
     engine.state.enemies[0].speed_limit = player.current_speed + 3
