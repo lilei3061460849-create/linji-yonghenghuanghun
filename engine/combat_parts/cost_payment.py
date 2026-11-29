@@ -25,7 +25,7 @@ from ..models import MONSTER_MANA_RELIC
 
 
 class CostPaymentMixin:
-    # ============ 【操纵】：目标接下来X次非施法行动由施法者控制 ============
+    # ============ 【操纵】：目标接下来X次出手的行动选择由施法者控制 ============
 
     def caozuo_status_of(self, entity: Entity):
         """返回该实体身上仍生效的【操纵】状态（方法名沿用旧名 caozuo_*）。"""
