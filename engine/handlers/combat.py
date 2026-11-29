@@ -474,41 +474,6 @@ class CombatHandlersMixin:
             return {"success": False, "error": "hits必须是列表"}
         return self._apply_attack_hits(pending, hits)
 
-    @ACTION_REGISTRY.action("focus", group="combat")
-    def _action_focus(self, params: dict) -> dict:
-        """聚能：消耗1次主动出手，恢复50%已损法力，向上取整。"""
-        actor_ref = params.get("actor_ref", "player:0")
-        refs = self.combat._combat_entity_refs()
-        actor = refs.get(actor_ref)
-        if actor is None or not actor.is_alive:
-            return {"success": False, "error": "actor_ref不是当前存活行动者"}
-        duel_err = self._check_duel_turn_or_error(actor)
-        if duel_err:
-            return duel_err
-        if not self.combat.can_act(actor):
-            return {"success": False, "error": f"{actor.name}当前无法行动"}
-        # 出手机会校验
-        budget_err = self._consume_action_or_error(actor)
-        if budget_err:
-            return budget_err
-        # 恢复已损法力的50%，向上取整；满法力时聚能不产生资源。
-        import math
-        missing_mana = max(0, actor.mana_limit - actor.current_mana)
-        gain = math.ceil(missing_mana * 50 / 100)
-        if gain <= 0:
-            return {"success": True, "action": f"{actor.name}聚能",
-                    "result": {"actor": actor.name, "mana_gained": 0,
-                               "mana_before": actor.current_mana,
-                               "mana_after": actor.current_mana,
-                               "note": f"{actor.name}当前法力已满，聚能未获法力"}}
-        mana_before = actor.current_mana
-        # 2026-10-08：走统一入口，【勾魂】（无法获得[法力]）期间增益不生效
-        gained = actor.gain_mana(gain)
-        return {"success": True, "action": f"{actor.name}聚能",
-                "result": {"actor": actor.name, "mana_gained": gained,
-                           "mana_before": mana_before,
-                           "mana_after": actor.current_mana}}
-
     @ACTION_REGISTRY.action("declare_parry", group="combat")
     def _action_declare_parry(self, params: dict) -> dict:
         """兼容旧调用；招架现已改为每一击在 resolve_attack 中提交。"""
