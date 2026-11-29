@@ -88,7 +88,7 @@ def is_reserved_slot(name) -> bool:
 # 【血债】改名【连击】并扩为多支付道纹，旧名只许在读入边界被映射。
 # 【血债】→【连击】是 2026-10-22 的改名；2026-11-09 第二轮的衍生道纹改名
 # （连珠→虚耗等）同样只在读入边界生效，别名表以 engine/derivatives.py 为唯一事实源。
-LEGACY_DAOWEN_ALIASES = {"血债": "连击", "操作": "操纵",
+LEGACY_DAOWEN_ALIASES = {"血债": "连击", "操作": "操纵", "透支": "聚能",
                          **derivative_rules.DERIVATIVE_ALIASES}
 
 
