@@ -2150,9 +2150,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         if entity.entity_type == "怪物" and not self.state.in_final_duel:
             return None
         if not self.combat.can_act(entity, action_type=action_type):
-            error = (f"{entity.name}受【束缚】影响，只能进行法术行动"
-                     if entity.has_status("束缚") else f"{entity.name}当前无法出手")
-            return {"success": False, "error": error}
+            return {"success": False, "error": f"{entity.name}当前无法出手"}
         budget = self._action_budget_of(entity)
         remaining = budget - entity.actions_used_this_round
         if remaining < count:
