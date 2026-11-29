@@ -862,7 +862,6 @@ class AvailableActionsMixin:
         ])
         actions.extend([
             {"action_type": "prepare_attack", "params_schema": {"actor_ref": actor_options}},
-            {"action_type": "declare_wish", "params_schema": {"wish_text": "string", "target_ref": target_options}},
             {"action_type": "declare_escape", "params_schema": {},
              "available": bool(player is not None and player.is_alive),
              "note": (f"逃跑：一次付清{self._escape_action_cost(player) if player else '?'}次出手"
