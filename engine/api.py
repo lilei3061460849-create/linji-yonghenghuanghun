@@ -813,7 +813,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         activity_actor = None
         activity_before = None
         if self.state.phase == "in_combat":
-            active_types = {"use_daowen", "cast", "consume_item", "use_resonance", "focus",
+            active_types = {"use_daowen", "cast", "consume_item", "use_resonance",
                             "resolve_attack", "attack_respond_hit", "resolve_monster_phase",
                             "lianxin_in_battle", "activate_resource", "release_spell"}
             if action_type in active_types:
