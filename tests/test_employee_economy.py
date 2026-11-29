@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 
 from engine.api import GameEngine
-from engine.models import Entity, GameState, StatusEffect
+from engine.models import Entity, GameState
 from engine.combat import CombatEngine
 from engine.dice import DiceEngine
 
