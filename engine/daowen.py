@@ -345,23 +345,14 @@ class DaoWenEngine:
         }
     
     @staticmethod
-    def calculate_touzhi(x: int) -> dict:
-        """透支X：支付：枯竭X。你获得X点法力。
-
-        与【再生X】构成生命⇄法力闭环，净值不产生免费资源；
-        实际上限由【癌变】(本场累计回复=2×血限) 自然封死。
-        3X→4X。与【再生X】(支付：法力X→回复4X生命) 对齐为
-        严格 4:1 双向汇率，闭环净值归零，不再每轮白赚生命。
-        多途径道纹收成一条途径，母本只留【枯竭X】；
-        生命4X／血限2X／速度X 三条改由【透支衍生·燃命／折年／搏命】独立承载。
-        （速度通道的 k=1 结论继续沿用：卖X速度得kX法力可经【超频】买回 kX/2 速度，
-        k≥2 即永动，故取 k=1。）
-        """
+    def calculate_juneng(x: int, caster: Entity = None) -> dict:
+        """聚能X：支付X次出手。获得相当于法限10X%的法力。"""
+        mana_gain = math.ceil((caster.mana_limit if caster is not None else 0) * x / 10)
         return {
-            "dao_wen": "透支", "x": x,
-            "cost_type": CostType.EXHAUST.value, "cost_mana_limit": x,
-            "mana_gain": x,
-            "summary": f"支付枯竭{x}，获得{x}点法力",
+            "dao_wen": "聚能", "x": x,
+            "action_cost": x,
+            "mana_gain": mana_gain,
+            "summary": f"支付{x}次出手，获得相当于法限{10 * x}%的法力",
         }
     
     @staticmethod
@@ -1419,7 +1410,7 @@ class DaoWenEngine:
             "血契": cls.calculate_xueqi,
             "增殖": cls.calculate_zengzhi,
             "束缚": cls.calculate_shufu,
-            "透支": cls.calculate_touzhi,
+            "聚能": cls.calculate_juneng,
             "操纵": cls.calculate_caozuo,
             # 四面体补位新增/漏项补回。
             "饥饿": cls.calculate_ji_e,
