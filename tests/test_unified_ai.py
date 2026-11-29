@@ -11,7 +11,7 @@ import sys
 
 sys.path.insert(0, ".")
 
-from engine.ai_player import AIBackend, AIDecision, AIPlayer
+from engine.ai_player import AIBackend, AIDecision, AIPlayer, SYSTEM_PROMPT
 from engine.api import GameEngine
 from tests.setup_support import begin_battle, begin_round, finish_initial_daowen
 
@@ -92,3 +92,12 @@ def test_ai_player_default_does_not_use_rule_tactics(tmp_path, monkeypatch):
     result = ai.play_turn()
     assert result["result"]["success"], result
     assert len(llm.calls) == 1
+
+
+
+def test_ai_system_prompt_uses_juneng_daowen_and_not_removed_focus_action():
+    """AI决策提示必须与现行【聚能X】道纹一致，不再宣传已删除的focus行动。"""
+    assert "【聚能X】" in SYSTEM_PROMPT
+    assert "支付X次出手" in SYSTEM_PROMPT
+    assert "focus：" not in SYSTEM_PROMPT
+    assert "恢复50%已损法力" not in SYSTEM_PROMPT
