@@ -146,9 +146,9 @@ def test_creation_uses_common_action_budget_without_special_cap():
     assert weakened.action_count == 0
 
 
-def test_deploy_employee_consumes_player_budget_not_employee():
-    """正常路径：deploy_employee扣的是玩家的出手，不是被部署员工的出手"""
-    engine = _new_engine("deploy_budget")   # 玩家基础1次出手
+def test_deploy_employee_does_not_consume_player_budget():
+    """派遣员工不消耗轮回者出手，也不占用其基础出手预算。"""
+    engine = _new_engine("deploy_budget")
     engine.state.employees.append(Entity(
         name="小李", entity_type="员工", blood_limit=96, current_hp=96,
         attack_count=4, attack_power=8, is_deployed=False,
@@ -156,9 +156,9 @@ def test_deploy_employee_consumes_player_budget_not_employee():
     player = engine.state.player
     r = engine.execute_action("deploy_employee", {"name": "小李"})
     assert r["success"] is True
-    assert player.actions_used_this_round == 1
+    assert player.actions_used_this_round == 0
     r2 = resolve_player_attack(engine, player.name, [])
-    assert r2["success"] is False, "deploy_employee已用掉基础1手，且优先权已让出"
+    assert r2["success"] is True, "派遣不应占用轮回者基础出手"
 
 
 def test_consume_item_and_resonance_do_not_consume_budget():
