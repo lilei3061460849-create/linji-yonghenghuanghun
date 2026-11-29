@@ -2122,9 +2122,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             return {"success": False,
                     "error": f"{entity.name}被【必中】封锁回合外行动，无法插队"}
         if not self.combat.can_act(entity, action_type=action_type):
-            error = (f"{entity.name}受【束缚】影响，只能进行法术行动"
-                     if entity.has_status("束缚") else f"{entity.name}当前无法出手")
-            return {"success": False, "error": error}
+            return {"success": False, "error": f"{entity.name}当前无法出手"}
         breath = self.combat.apply_opposing_longxi(entity)
         if breath and not entity.is_alive:
             return {"success": False, "error": f"{entity.name}被龙息命零",
@@ -2189,7 +2187,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         return None
 
     def _has_spell_action_option(self, entity: "Entity") -> bool:
-        """行动余量判断：束缚者须有可用于瞬发或自定义施法的道纹/黄符法术。"""
+        """该角色是否有可用于瞬发或自定义施法的道纹/黄符法术。"""
         return self.combat.entity_has_spell_action_option(entity)
 
     def _entity_can_take_active_action(self, entity: "Entity") -> bool:
