@@ -2326,24 +2326,19 @@ class DaowenEffectMixin:
                                       "penalty": penalty, "duration": duration})
 
         if name == "操纵" and (target is None or target_effect_allowed(target)):
-            # 【操纵】（，旧【操作】改名）：把目标接下来 **X 次**
-            # 非施法行动交给施法者控制。指令由状态记录，每执行一次扣 1 次名额。
-            # 未给指令时 order=None——到目标该行动时作废，代价不退。
+            # 【操纵】：不预设具体行动；由施法者在目标每次出手时控制其行动选择。
             if target is None:
                 raise ValueError("操纵需要显式目标")
-            order = calc.get("caozuo_order")
             uses = max(1, int(calc.get("manipulation_uses") or calc.get("x") or 1))
             target.add_status(self._daowen_status(
                 daowen_order=daowen_order, name="操纵", value=uses,
                 remaining_rounds=-1, source=caster.name,
                 effect_data={"caster_ref": str(caster.runtime_id),
                              "caster_name": caster.name,
-                             "order": order,
                              "remaining_uses": uses,
                              "source_daowen": "操纵"}))
             result["effects"].append({"type": "action_control", "target": target.name,
-                                      "caster": caster.name, "order": order,
-                                      "uses": uses})
+                                      "controller": caster.name, "uses": uses})
 
         if name == "饥饿" and (target is None or target_effect_allowed(target)):
             # 【饥饿】（，补回漏项）：使[目标]的[血限]等同其当前
