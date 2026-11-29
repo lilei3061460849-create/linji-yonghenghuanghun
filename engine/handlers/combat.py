@@ -271,11 +271,12 @@ class CombatHandlersMixin:
         duel_error = self._check_duel_turn_or_error(attacker)
         if duel_error:
             return duel_error
-        caozuo_error = self.combat.caozuo_check(attacker, "攻击", hits)
-        if caozuo_error:
-            return caozuo_error
         spent_now = False
         if not pending.get("action_spent"):
+            # 一次攻击行动只消耗一次【操纵】名额；逐击推进不能重复扣名额。
+            caozuo_error = self.combat.caozuo_check(attacker, "攻击", hits)
+            if caozuo_error:
+                return caozuo_error
             # 出手只扣一次：第一击落下时占掉这次主动出手，后面几击是同一次出手。
             budget_error = self._consume_action_or_error(attacker)
             if budget_error:
