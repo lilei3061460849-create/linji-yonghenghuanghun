@@ -2735,6 +2735,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 or self.state.is_sealed_away(actor)):
             return {"reason": InterruptReason.CASTER_UNAVAILABLE.value,
                     "detail": f"{actor.name}已死亡、撤退或暂离，后续步骤中断"}
+        caozuo_error = self.combat.caozuo_check(actor, "施展自定义法术")
+        if caozuo_error:
+            return caozuo_error.get("error")
         error = self._consume_action_or_error(actor, action_type="cast")
         return error.get("error") if error else None
 
