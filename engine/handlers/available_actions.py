@@ -1031,7 +1031,7 @@ class AvailableActionsMixin:
     # ==================== 核心行动接口 ====================
 
     _COMBAT_ONLY_ACTIONS = {
-        "prepare_attack", "resolve_attack", "attack", "declare_wish", "declare_escape",
+        "prepare_attack", "resolve_attack", "attack", "declare_escape",
         "declare_parry", "cast", "rest", "skip",
         "deploy_employee", "lianxin_in_battle", "declare_evolution",
         "prepare_monster_phase", "resolve_monster_phase", "monster_phase",
@@ -1047,7 +1047,7 @@ class AvailableActionsMixin:
 
     _PRIORITY_GATED_ACTIONS = {
         "use_daowen", "cast", "rest", "skip",
-        "prepare_attack", "resolve_attack", "declare_wish", "declare_escape",
+        "prepare_attack", "resolve_attack", "declare_escape",
         "deploy_employee", "define_spell", "command_ally", "resolve_ally_phases",
     }
 
