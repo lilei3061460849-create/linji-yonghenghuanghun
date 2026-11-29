@@ -853,12 +853,8 @@ class AvailableActionsMixin:
         idle_allies = [a for a in ally_options
                        if refs[a["ref"]].actions_used_this_round
                        < self.combat.single_round_action_count(refs[a["ref"]])]
-        # 聚能消耗1出手；【跳过】不消耗出手，但会结束当前方回合。
+        # 【跳过】不消耗出手，但会结束当前方回合。
         actions.extend([
-            {"action_type": "focus",
-             "params_schema": {"actor_ref": actor_options},
-             "available": bool(player is not None and player.is_alive),
-             "note": "聚能：消耗1次出手，恢复50%已损法力（向上取整）"},
             {"action_type": "skip",
              "params_schema": {"actor_ref": actor_options},
              "available": bool(player is not None and player.is_alive),
