@@ -28,54 +28,6 @@ RELICIZED_DAOWEN_SLOTS = {name: f"？？〔{name}〕" for name in (
 RELOCATED_DAOWEN_SLOTS = {name: f"（待补）〔{name}〕" for name in ("增殖",)}
 
 
-# 【操纵】可以被施法者预指定的行动种类（施法本身不在其中）。
-# 【操作】改名【操纵】，作用次数由「下一次」改为「下X次」。
-CAOZUO_ORDER_ACTIONS = ("攻击", "跳过", "使用消耗品")
-
-
-def normalize_caozuo_order(order):
-    """规范化【操纵】的指令。None＝未给指令（到点作废、代价不退）。"""
-    if order is None:
-        return None
-    if not isinstance(order, dict):
-        raise ValueError("操纵的预指定行动必须是对象")
-    kind = order.get("action")
-    if kind == "跳过":
-        return {"action": "跳过"}
-    if kind == "使用消耗品":
-        item = order.get("item")
-        if not isinstance(item, str) or not item:
-            raise ValueError("操作的消耗品预指定缺少item")
-        return {"action": "使用消耗品", "item": item}
-    if kind == "攻击":
-        target_ref = order.get("target_ref")
-        if not isinstance(target_ref, str) or not target_ref:
-            raise ValueError("操作的攻击预指定缺少target_ref")
-        hits = order.get("hits")
-        if hits is not None:
-            if not isinstance(hits, list) or not hits:
-                raise ValueError("操作的攻击预指定hits必须是非空列表")
-            normalized = []
-            for hit in hits:
-                if not isinstance(hit, dict):
-                    raise ValueError("操作的攻击预指定每一击必须是对象")
-                hit_ref = hit.get("target_ref")
-                if not isinstance(hit_ref, str) or not hit_ref:
-                    raise ValueError("操作的攻击预指定每一击必须带target_ref")
-                damage = hit.get("damage", 0)
-                if not isinstance(damage, int) or isinstance(damage, bool) or damage < 0:
-                    raise ValueError("操作的攻击预指定每击damage必须是非负整数")
-                normalized.append({
-                    "target_ref": hit_ref, "damage": damage,
-                    "dodge": bool(hit.get("dodge", False)),
-                    "parry": bool(hit.get("parry", False)),
-                    "blood_shadow": bool(hit.get("blood_shadow", False)),
-                })
-            hits = normalized
-        return {"action": "攻击", "target_ref": target_ref, "hits": hits}
-    raise ValueError(f"操纵的预指定行动只能用{'/'.join(CAOZUO_ORDER_ACTIONS)}")
-
-
 def is_reserved_slot(name) -> bool:
     """该名字是否为闭环上的非道纹占位节点；带内部标识的空位也算占位。"""
     return name in PLACEHOLDER_SLOTS or (
@@ -515,24 +467,16 @@ class DaoWenEngine:
 
     # 原【操作】改名【操纵】（旧名只允许在读入边界映射）。
     @staticmethod
-    def calculate_caozuo(x: int, target: Entity = None, order: Optional[dict] = None) -> dict:
-        """操纵X：支付：法限X。使[目标]接下来X次除施法外的行动由你控制。
-
-        控制的实现方式仍是「施法者在发动/控制时给出指令」：`order` 由【操纵】状态
-        记录，目标每做一次非施法行动都必须照此执行，并消耗 1 次名额；名额用完状态
-        消失。未给出指令时状态作废、代价不退（沿用既有口径）。
-        """
+    def calculate_caozuo(x: int, target: Entity = None) -> dict:
+        """操纵X：支付：法限X。由施法者控制[目标]接下来X次出手的行动选择。"""
         target_name = target.name if target is not None else "未选定目标"
         return {
             "dao_wen": "操纵",
             "x": x,
             "cost_type": CostType.SHRINK.value,
             "cost_mana_cap": x,
-            "caozuo_order": order,
             "manipulation_uses": x,
-            "summary": (f"支付：法限{x}，{target_name}接下来{x}次除施法外的行动由施法者控制"
-                        if order else
-                        f"支付：法限{x}，{target_name}接下来{x}次除施法外的行动由施法者控制（未预指定，将作废）"),
+            "summary": f"支付：法限{x}，由施法者控制{target_name}接下来{x}次出手的行动选择",
         }
 
     # 饥饿为扭曲都市新增道纹（四面体二，与增殖反转）。
