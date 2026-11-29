@@ -1,4 +1,4 @@
-"""【操纵】【迟滞】口径：逐次控制行动选择；迟滞对每次行动统一加价。"""
+"""【操纵】当前只验证控制次数门禁；真正的控制者选择权尚待统一行动入口实现。迟滞对每次行动统一加价。"""
 from engine.daowen import DaoWenEngine
 from tests.test_daowen_wiring import _engine, _give, _monster
 
@@ -40,8 +40,8 @@ def test_caozuo_does_not_preselect_action_and_records_controller():
     assert p.mana_limit == cap_before - 2, '操纵X支付法限X'
 
 
-def test_caozuo_allows_controller_to_choose_each_action_type():
-    """目标每次出手的行动由施术者选择；不同类型行动都消耗一个控制名额。"""
+def test_caozuo_quota_decrements_for_each_action_kind():
+    """只验证不同类型行动路径的次数门禁；不代表施术者已取得行动选择权。"""
     e, p, a = setup('all_action_types')
     apply_caozuo(e, p, a, x=3)
 
@@ -59,8 +59,8 @@ def test_caozuo_allows_controller_to_choose_each_action_type():
             assert status is None, '第X次行动后控制状态移除'
 
 
-def test_caozuo_x_one_is_consumed_by_one_action_choice():
-    """X=1时，目标完成一次行动选择后立即解除控制。"""
+def test_caozuo_x_one_quota_is_consumed_by_one_gate_check():
+    """只验证X=1的一次门禁检查会清除计数状态，不验证真实行动选择权。"""
     e, p, a = setup('single')
     apply_caozuo(e, p, a)
     assert e.combat.caozuo_status_of(a) is not None
