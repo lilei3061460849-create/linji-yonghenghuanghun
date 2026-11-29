@@ -647,22 +647,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     priority_error = self._check_duel_turn_or_error(actor)
                     if priority_error:
                         return priority_error
-            if action_type in self._BOUND_RESTRICTED_ACTIONS:
-                actor = self._bound_action_actor(action_type, params)
-                if (actor is not None and actor.has_status("束缚")
-                        and not self._is_allowed_bound_spell_action(action_type, params)):
-                    return {"success": False,
-                            "error": (f"{actor.name}受【束缚】影响，持续期间只能进行法术行动"
-                                      "（cast(flow=...)或define_spell/cast(kind=spell)），"
-                                      "其他主动行动不可用")}
-
-            if action_type == "command_ally":
-                ally = self.combat._combat_entity_refs().get(params.get("ally_ref", ""))
-                if (ally is not None and ally.has_status("束缚")
-                        and not self._is_bound_ally_spell_command(ally, params)):
-                    return {"success": False,
-                            "error": (f"{ally.name}受【束缚】影响，只能施放【黄符】授予的瞬发法术；"
-                                      "不能执行其他命令行动")}
         return None
 
     def _execute_nested_action(self, action_type: str, params: dict = None) -> dict:
