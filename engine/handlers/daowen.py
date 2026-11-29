@@ -241,7 +241,7 @@ class DaowenHandlersMixin:
             if name == "净化":
                 resolve_kw["cost_choices"] = params.get("cost_choices")
             resolve_kw["y"] = daowen_y
-            # 【透支】【再生】【连击】都收成单途径，
+            # 【聚能】【再生】【连击】都收成单途径，
             # 其余通道改由各自的衍生道纹独立承载；旧参数名（touzhi_cost /
             # lianji_cost / zaisheng_cost）不再接线，提交它们也不改变结算。
             # 2026-10-31：【怜悯】封锁一种支付途径（缺省法力）。
