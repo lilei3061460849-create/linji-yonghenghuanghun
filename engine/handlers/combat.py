@@ -41,8 +41,15 @@ class CombatHandlersMixin:
             return duel_error
         if not self.combat.can_act(attacker):
             return {"success": False, "error": f"{attacker.name}当前无法行动"}
-        if attacker.actions_used_this_round >= self._action_budget_of(attacker):
-            return {"success": False, "error": f"{attacker.name}本回合出手已用完"}
+        x = params.get("x", 1)
+        if not isinstance(x, int) or isinstance(x, bool) or x < 1:
+            return {"success": False, "error": "攻击X必须为正整数"}
+        action_cost = x + max(0, int(getattr(attacker, "action_cost_penalty", 0) or 0))
+        remaining_actions = self._action_budget_of(attacker) - attacker.actions_used_this_round
+        if remaining_actions < action_cost:
+            return {"success": False,
+                    "error": f"攻击X={x}需支付{action_cost}次出手，"
+                             f"{attacker.name}本回合仅剩{remaining_actions}次"}
 
         target_refs = [ref for ref, entity in refs.items()
                        if self.state.on_player_side(entity) != self.state.on_player_side(attacker)
@@ -87,8 +94,11 @@ class CombatHandlersMixin:
             "actor_ref": actor_ref,
             "actor": attacker.name,
             # DM裁定 2026-09-10：轮回者的击数=当前速度（换算仅限轮回者）
-            "hit_count": attacker.effective_attack_count(),
-            "damage_budget": attacker.effective_attack_count() * attacker.effective_attack_power(),
+            "x": x,
+            "actions_to_spend": action_cost,
+            "hits_per_attack": max(0, int(attacker.current_speed)),
+            "hit_count": max(0, int(attacker.current_speed)) * x,
+            "damage_budget": max(0, int(attacker.current_speed)) * max(0, int(attacker.current_mana)),
             # 构造术：本次攻击构建的结构名；空串=不构建。
             "construction": structure,
             "construction_options": self.combat.construction_options(attacker),
@@ -99,7 +109,7 @@ class CombatHandlersMixin:
                 "dodge": "boolean", "parry": "boolean", "blood_shadow": "boolean",
                 "dodge_relic_target_ref": "持有回锋刀且闪避时：多目标必填，唯一候选可省略（引擎自动取缺省目标）",
                 "spell_choices": "按目标spell_options完整提交",
-            } for _ in range(attacker.effective_attack_count())],
+            } for _ in range(max(0, int(attacker.current_speed)) * x)],
         }
         token = uuid.uuid4().hex
         self.state.pending_attack = {
@@ -273,12 +283,14 @@ class CombatHandlersMixin:
             return duel_error
         spent_now = False
         if not pending.get("action_spent"):
-            # 一次攻击行动只消耗一次【操纵】名额；逐击推进不能重复扣名额。
+            # 一次【攻击X】只消耗一次【操纵】名额；逐击推进不能重复扣名额。
             caozuo_error = self.combat.caozuo_check(attacker, "攻击", hits)
             if caozuo_error:
                 return caozuo_error
-            # 出手只扣一次：第一击落下时占掉这次主动出手，后面几击是同一次出手。
-            budget_error = self._consume_action_or_error(attacker)
+            # 第一次落击时一次付清X次出手（迟滞额外+1）；后续逐击不重复支付。
+            budget_error = self._consume_actions_or_error(
+                attacker, int(options.get("actions_to_spend", options.get("x", 1))),
+                action_label=f"攻击X={options.get('x', 1)}", force_consume=True)
             if budget_error:
                 return budget_error
             pending["action_spent"] = True
