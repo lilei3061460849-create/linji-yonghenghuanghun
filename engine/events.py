@@ -584,17 +584,9 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         # 选项3挂门离开：无事发生
 
     if event_name == "无名将军墓":
-        if text.startswith("拔戟试锋"):
-            _pay_numeric("生命", 20)
-            applied.append("生命20")
-            target_dw = params.get("daowen_name", "")
-            if target_dw not in player.dao_wen:
-                return {"applied": [], "instructions": [],
-                        "error": "拔戟试锋必须用daowen_name指定自身一种道纹"}
-            inst = player.dao_wen[target_dw]
-            inst.sha_qi = "兵煞"
-            applied.append(f"{target_dw}获得兵煞：该道纹造成的伤害额外+4")
-            return {"applied": applied, "instructions": instructions}
+        # 条文只有两个选项：供奉／拜祭退避（《副本/乱葬岗》）。
+        # 旧「拔戟试锋→兵煞」分支已删除：它不在条文里，且附煞机制早已废止
+        # （DaoWen.sha_qi 只作旧存档兼容字段），留着就是一条无人可走的隐性特例。
         if text.startswith("供奉"):
             _pay_numeric("碎片", 20)
             applied.append("失去20碎片")
