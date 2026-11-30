@@ -707,12 +707,14 @@ class MonsterPhaseMixin:
         else:
             # 数值代价先付（异变/生命/血限/法限/速度/碎片…），与效果是否命中无关：
             # 效果层随后经 pay_daowen_numeric_cost 再走一次时按 calc 幂等，不会重复扣费。
-            # 付完立刻查救赎——代价可能正好把怪物推入救赎条件。
-            self.pay_daowen_numeric_cost(effective_name, calc, monster)
-            redemption = self._monster_post_payment_redemption(
-                monster, name, effective_x, effective_name, trigger_logs)
-            if redemption:
-                return redemption
+            payment = self.pay_daowen_numeric_cost(effective_name, calc, monster)
+            # 只有异变代价会把怪物推向【救赎】：付完立刻查一次，
+            # 查中即中止本次效果（代价先付、效果不落地）。其它代价不新增检查点。
+            if payment and payment.get("cost_type") == "异变":
+                redemption = self._monster_post_payment_redemption(
+                    monster, name, effective_x, effective_name, trigger_logs)
+                if redemption:
+                    return redemption
         if not rewritten_as:
             activated.add(name)
             self._monster_round_used(monster).add(name)
@@ -790,12 +792,11 @@ class MonsterPhaseMixin:
     def _monster_post_payment_redemption(self, monster: Entity, name: str,
                                          effective_x: int, effective_name: str,
                                          trigger_logs: list) -> Optional[dict]:
-        """代价已付、效果尚未结算时统一做一次救赎检查。
+        """付出**异变**代价后、效果尚未结算时做一次救赎检查。
 
-        异变/削血/法限等代价都可能让怪物在「代价付完」这一刻落入救赎条件。
-        无论本次效果随后是被闪避、被血影取消，还是正常结算，检查位置都一样：
-        代价一付完就查，查中即中止（代价先付、效果不落地——与中断法则同精神）。
-        条件本身只由 check_redemption 判定，不按「付了哪种代价」另开分支。
+        只有异变会把怪物推向救赎条件，因此只在异变代价付完这一刻查（与轮回者无关的
+        生命损失不再被当成额外检查点）。查中即中止本次效果：
+        代价先付、效果不落地——与中断法则同精神；条件本身只由 check_redemption 判定。
         """
         redemption = self.check_redemption(monster)
         if not redemption:

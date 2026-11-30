@@ -1012,17 +1012,18 @@ def test_evolution_yuanchu():
     combat3.round_start(); combat3.round_start()
     resolve_monster_phase(combat3, {"借用怪": "必中"})  # 第2回合显式选择借用的减速2
     total1 = m_b.mutation_count
-    assert total1 == 20 + 2 * m_b.mana_limit, "进化10 + 发动10 + 两次偏爱回始异变"
-    assert m_b.is_alive, "20层应存活"
+    # 进化原初2 门票异变10（原初条文 5X）；借用的【必中2】按条文再付异变2。
+    assert total1 == 12 + 2 * m_b.mana_limit, "进化10 + 必中2付异变2 + 两次偏爱回始异变"
+    assert m_b.is_alive, "12层应存活"
     # 道纹递增（每次发动 X+2×副本阶级）已废止，
     # X 保持借用时写定的数值不变，重复发动按同一个 X 计费。
     assert m_b.dao_wen["必中"].x_value == 2, "递增已废止，X应保持借用的2"
     combat3.round_start()
     resolve_monster_phase(combat3, {"借用怪": "必中"})
     total2 = m_b.mutation_count
-    assert total2 == total1 + m_b.mana_limit + 10 and m_b.is_alive, "回始偏爱与再次发动各自计入"
+    assert total2 == total1 + m_b.mana_limit + 2 and m_b.is_alive, "回始偏爱与再次发动各自计入"
     assert m_b.dao_wen["必中"].x_value == 2
-    print(f"  ✓ 借用门票与发动按X=2分别付10异变，偏爱回始另累计，最终{total2}层")
+    print(f"  ✓ 借用门票10层、借来的【必中2】按条文付2层，偏爱回始另累计，最终{total2}层")
     print("  ✓ 进化（原初X）与迷失测试通过")
 
 
@@ -1149,8 +1150,9 @@ def test_original_daowen_only_charges_mutation_on_activation():
         c = CombatEngine(st, DiceEngine()); c.reset_monster_activation()
         return st, c
 
-    # 正常：必中2激活只付X；持续期间不重复计费（后续回合改发免费的庇护，
-    # 准则9下怪物有合法道纹选项时必须出招，故给填充道纹而非空过）。
+    # 正常：【必中X】按条文付异变X（X=2 → 2 层），持续期间不重复计费
+    # （后续回合改发免费的庇护，准则下怪物有合法道纹选项时必须出招，故给填充道纹而非空过）。
+    # 2026-11-30 裁定：删除怪物专用 5X 倍率——5X 只来自道纹自己的条文（全力 异变5X）。
     m1 = mk("持续怪", [("必中", 2)])
     m1.dao_wen["庇护"] = DaoWenInstance(
         dao_wen=DaoWen(name="庇护", formula="", cost_type="消耗", cost_formula="X",
@@ -1159,12 +1161,13 @@ def test_original_daowen_only_charges_mutation_on_activation():
     # 删除白板后怪物每回合都有合法选项就必须出招，首回合先发填充道纹【庇护】
     c1.round_start(); resolve_monster_phase(c1, {"持续怪": "庇护"})
     c1.round_start(); resolve_monster_phase(c1, {"持续怪": "必中"})
-    assert m1.mutation_count == 10 + 2 * m1.mana_limit and m1.is_alive
+    # 【必中X】条文＝支付异变X：必中2 付 2 层（不是怪物专用的 5X=10）。
+    assert m1.mutation_count == 2 + 2 * m1.mana_limit and m1.is_alive
     for _ in range(3):
         before = m1.mutation_count
         c1.round_start(); resolve_monster_phase(c1, {"持续怪": "庇护"})
         assert m1.mutation_count == before + m1.mana_limit and m1.is_alive
-    print("  ✓ 减速2发动支付异变10，持续期间不再支付代价，偏爱回始仍累计异变")
+    print("  ✓ 必中2发动支付异变2，持续期间不再支付代价，偏爱回始仍累计异变")
 
     # 边界：次数型必中同样只在激活时付一次，不存在额外豁免分支。
     m2 = mk("次数怪", [("必中", 3)])
@@ -1175,8 +1178,8 @@ def test_original_daowen_only_charges_mutation_on_activation():
     c2.round_start(); resolve_monster_phase(c2, {"次数怪": "庇护"})
     c2.round_start(); resolve_monster_phase(c2, {"次数怪": "必中"})
     c2.round_start(); resolve_monster_phase(c2, {"次数怪": "庇护"})
-    assert m2.mutation_count == 15 + 3 * m2.mana_limit and m2.is_alive
-    print("  ✓ 必中3首次支付异变15，未再发动则不再计费")
+    assert m2.mutation_count == 3 + 3 * m2.mana_limit and m2.is_alive
+    print("  ✓ 必中3首次支付异变3，未再发动则不再计费")
 
     # 怪物免于迷失：首次发动越过50层，效果不中断且角色存活。
     m3 = mk("临界怪", [("必中", 2)])
@@ -1187,7 +1190,8 @@ def test_original_daowen_only_charges_mutation_on_activation():
     _, c3 = mkbed(m3)
     c3.round_start(); resolve_monster_phase(c3, {"临界怪": "庇护"})
     c3.round_start(); result = resolve_monster_phase(c3, {"临界怪": "必中"})
-    assert m3.is_alive and m3.mutation_count == Entity.MUTATION_COLLAPSE_THRESHOLD + 2 * m3.mana_limit
+    assert m3.is_alive and m3.mutation_count == (Entity.MUTATION_COLLAPSE_THRESHOLD - 10 + 2
+                                                 + 2 * m3.mana_limit)
     assert not any(entry.get("collapsed") or entry.get("lost") for entry in result)
     print("  ✓ 怪物首次发动越过50层异变仍存活，效果不中断")
 

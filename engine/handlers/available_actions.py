@@ -854,9 +854,13 @@ class AvailableActionsMixin:
             {"action_type": "command_ally", "params_schema": {
                 "ally_ref": ally_options, "instruction": "语言命令，如：攻击 余烬侍者 / 发动 再生 / 护卫 3",
                 "available": bool(ally_options)}},
-            {"action_type": "resolve_ally_phases", "params_schema": {},
+            {"action_type": "resolve_ally_phases", "params_schema": {
+                "actor_ref": ally_options,
+                "action": "攻击用 prepare_attack/resolve_attack；发动道纹用 use_daowen；"
+                          "施法用 cast；用消耗品用 consume_item；结束该友方回合用 skip",
+                "note": "无指令时直接为该友方提交它自己的一个行动（规则正文·战斗行动「友方自主行动」）"},
              "available": bool(idle_allies),
-             "note": "让一名未出手的[朋友]/[员工]自主完成一个行动（无命令时）"},
+             "note": "驱动一名未出手的[朋友]/[员工]进行它的行动（一次一个，各占该友方自己的出手）"},
         ])
         # 衍生是**局内**的独立 0 出手行动；代价不变。
         # 它不占主动出手、不结束回合，也不因本回合出手用尽而不可用。
