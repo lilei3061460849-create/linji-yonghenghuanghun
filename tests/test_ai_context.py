@@ -83,7 +83,8 @@ def test_action_digest_is_only_the_combat_action_section():
                    if relpath == "规则正文.md"}
     assert set(rule_blocks) == {"机制速查·行动", "机制速查·构造术"}, set(rule_blocks)
     body = rule_blocks["机制速查·行动"]
-    assert "攻击（占1次主动出手）" in body
+    # 2026-11-30：【攻击】已符文化为「攻击 X：失去 X 次出手，发动 X 次攻击。」
+    assert "攻击 X：失去 X 次出手" in body
     assert "招架（回合外，不占出手，仅对攻击）" in body
     # 只摘一节：篇幅有界，且其余章节标题一个都不许出现
     assert len(body) < 3000, f"行动摘录过长，疑似整篇规则被塞进来：{len(body)} 字"
@@ -109,7 +110,7 @@ def test_mechanics_digest_covers_daowen_relics_spells_and_regions():
     daowen, relics = bodies["全道纹索引.md"], bodies["物品索引.md"]
     spells, regions = bodies["法术索引.md"], bodies["副本索引.md"]
 
-    for marker in ("杀伐：支付：法力X。", "封印：支付：异变X", "聚能：支付：", "变形：支付：法力X。"):
+    for marker in ("杀伐：支付：法力X。", "封印：支付：异变X", "聚能：支付X次出手。", "变形：支付：法力X。"):
         assert marker in daowen, marker
     for name in ("不死", "出土", "篡改", "催化", "净化", "流动", "遗忘"):
         assert f"{name}：" in daowen, "已实装效果不能因所属副本尚未开放而被摘要丢弃"

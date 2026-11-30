@@ -137,8 +137,10 @@ def test_r11_r17_normal_two_stage_monster_choices(tmp_path):
 
     prepared = engine.execute_action("prepare_monster_phase", {})
     actor = prepared["result"]["actors"][0]
-    # 2026-11-01：出生自带【透支】也出现在怪物选项里（按名排序在前）。
-    assert [o["name"] for o in actor["daowen_options"]] == ["聚能", "杀伐"]
+    # 出生自带的【聚能】（原【透支】）不一定出现在怪物选项里：它只把出手换成法力，
+    # 2026-11-30 起怪物自主决策不再为它烧掉整回合（见 _monster_x_exchange_cap）。
+    # 本用例的契约是"两阶段怪物选项按真实能力生成"，故只钉住持有的【杀伐】。
+    assert "杀伐" in [o["name"] for o in actor["daowen_options"]]
     assert {t["name"] for t in actor["attack_target_options"]} == {"轮回者", "友军"}
 
     # 单行动契约：一次出手只能是道纹，或一次攻击；「道纹＋攻击」打包提交被拒。
