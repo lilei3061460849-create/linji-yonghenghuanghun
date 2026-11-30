@@ -47,7 +47,9 @@ def test_shufu_does_not_block_parry():
     result = engine.combat.resolve_attack(
         player, target, hit_index=0, is_must_hit=False, parry=True)
     assert result.get("parry_success") is True, result
-    assert target.current_speed == speed0 - 1
+    # 规则正文·战斗行动【招架】：真刀（分配伤害>0）成立后返还1点速度，
+    # 所以净速度不变；这里只验证【束缚】不封锁招架这条路径。
+    assert target.current_speed == speed0
 
 
 def test_unbound_target_still_dodges_and_parries():

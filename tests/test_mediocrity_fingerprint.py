@@ -39,16 +39,27 @@ def test_mediocrity_five_no_change_rounds_and_reset():
     assert "连续五回合" in engine.combat._tick_mediocrity_counters(actor)
 
 
+def _ensure_juneng(actor):
+    from engine.models import DaoWen, DaoWenInstance
+    if "聚能" not in actor.dao_wen:
+        actor.dao_wen["聚能"] = DaoWenInstance(
+            DaoWen(name="聚能", formula="", cost_type="", cost_formula="", effect_formula=""))
+
+
 def test_mediocrity_tracks_real_focus_without_crediting_other_actor():
     from tests.test_redemption_and_setup import _engine, _ready_combat
     engine = _ready_combat(_engine("mediocrity_new_focus"))
     actor = engine.state.player
+    # 夹具的"只留偏好道纹"旁路会清掉出生自带的【聚能】，这里显式补回。
+    _ensure_juneng(actor)
     actor.current_mana = 1
     monster = Entity(name="未行动怪", entity_type="怪物", blood_limit=100, current_hp=100,
                      attack_count=1, attack_power=1)
     engine.state.enemies[:] = [monster]
     actor.net_change_this_round = False
-    result = engine.execute_action("focus", {})
+    # 旧【focus】入口已随【聚能】迁移删除（Issue #150）；改用现行道纹
+    # 【聚能】：支付 1 次出手换法力，是真的战场净变化。
+    result = engine.execute_action("use_daowen", {"daowen_name": "聚能", "x": 1})
     assert result["success"], result
     assert actor.net_change_this_round
     assert not monster.net_change_this_round
@@ -58,11 +69,12 @@ def test_mediocrity_empty_focus_does_not_count_as_progress():
     from tests.test_redemption_and_setup import _engine, _ready_combat
     engine = _ready_combat(_engine("mediocrity_empty_focus"))
     actor = engine.state.player
-    actor.current_mana = actor.mana_limit
+    _ensure_juneng(actor)
+    actor.current_mana = actor.mana_limit   # 法力已满：聚能换不到任何东西
     actor.net_change_this_round = False
-    result = engine.execute_action("focus", {})
+    result = engine.execute_action("use_daowen", {"daowen_name": "聚能", "x": 1})
     assert result["success"], result
-    assert not actor.net_change_this_round
+    assert not actor.net_change_this_round, "法力已满的聚能不算战场净变化"
 
 
 def test_monster_action_credits_monster_not_player():

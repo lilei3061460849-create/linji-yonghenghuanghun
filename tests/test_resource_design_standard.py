@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import inspect
 import os
 import re
 import sys
@@ -154,7 +155,7 @@ X_EFFECT_FIELDS = {
     "target_life_loss", "targets", "temp_hp", "transfer_daowen_count",
     "transfer_daowen_names", "transfer_status_count", "truth_sentences",
     "convert_cost_layers", "cost_reductions", "layers", "demand_amount",
-    "discover_daowen",
+    "discover_daowen", "mana_gain",
 }
 
 
@@ -164,7 +165,13 @@ def test_daowen_x_scales_strength_duration_or_target_count():
     flat = []
     for name in sorted(DaoWenEngine._registry):
         kwargs = {"cost_choices": [{"type": "异变"}]} if name == "净化" else {}
-        kwargs["target"] = Entity("审查靶", "怪物", blood_limit=100, current_hp=100)
+        kwargs["target"] = Entity("审查靶", "怪物", blood_limit=100, current_hp=100,
+                                  mana_limit=100, current_mana=100)
+        # 【聚能】的效果与施法者的[法限]挂钩（法限10X%），不给 caster 就永远是 0，
+        # X 看起来"不影响效果"。凡是签名收 caster 的道纹都传入同一个靶实体，
+        # 这样 X 的缩放能被真实观察到，而不是被夹具抹平。
+        if "caster" in inspect.signature(DaoWenEngine._registry[name]).parameters:
+            kwargs["caster"] = kwargs["target"]
         if name == "净化":
             kwargs["target"].mutation_count = 100
         low = DaoWenEngine.resolve(name, 1, **kwargs)

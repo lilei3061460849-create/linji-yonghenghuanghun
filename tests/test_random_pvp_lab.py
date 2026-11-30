@@ -1,6 +1,7 @@
 import random
 
 from sim.audits.random_pvp_lab import classify_outcome
+from engine.gamedata import BIRTH_DAOWEN
 from sim.random_pvp_support import (
     assemble_duel,
     ARCHETYPES,
@@ -77,7 +78,8 @@ def test_archetypes_have_equal_resource_counts(tmp_path):
         engine, build = create_random_character(900+i, '流派'+str(i), tmp_path, profile['attribute_points'], name)
         assert sum(profile['attribute_points']) == 25
         assert len(profile['daowen']) == 3
-        assert build['daowen_count'] == 4
+        # 3 种流派道纹 + 出生自带道纹；出生自带按 BIRTH_DAOWEN 计数，不写死数量。
+        assert build['daowen_count'] == 3 + len(BIRTH_DAOWEN)
         assert build['relic_count'] == 2
         assert set(profile['daowen']).issubset(engine.state.player.dao_wen)
 

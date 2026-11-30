@@ -7,6 +7,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.makedirs("/tmp/linji_tests", exist_ok=True)
 
 from engine.api import GameEngine
+from engine.dm_rulings import Interrupt
+from engine.enums import InterruptType
 from engine.models import Entity, StatusEffect
 from engine.daowen import DaoWenEngine, ResonanceEngine
 from engine.dice import DiceEngine
@@ -317,15 +319,23 @@ def test_dm_rulings():
                      attack_count=2, attack_power=5)
     engine.state.enemies.append(monster)
     
-    # 声明许愿（轮回者向"某人"祈求）
-    result = engine.execute_action("declare_wish", {"wish_text": "让这只怪物消失", "target_ref": "enemy:0"})
-    assert result["success"]
-    assert result["interrupt"]["interrupt_type"] == "许愿"
-    print("  ✓ 许愿中断触发")
+    # 许愿已从可提交的程序行动中移除（Issue #150 已确认：许愿是叙事特权，
+    # 不再是玩家侧 action_type）。这里钉住删除本身，再用仍在的程序入口
+    # （探索中断 → DM 裁定）验证裁定系统的完整链路。
+    gone = engine.execute_action("declare_wish", {"wish_text": "让这只怪物消失",
+                                                  "target_ref": "enemy:0"})
+    assert gone["success"] is False and "declare_wish" in gone["error"], gone
+    engine._pending_interrupts.append(Interrupt(
+        interrupt_type=InterruptType.UNSEEN_SCENE,
+        context={"scene": "某人注视着轮回者"},
+        description="许愿（叙事特权）等待DM裁定", options=[], state_snapshot={}))
+    result = {"interrupt": engine._pending_interrupts[0].to_dict()}
+    assert result["interrupt"]["interrupt_type"] == "未见场景"
+    print("  ✓ 叙事特权只能走 DM 裁定，不再是玩家行动")
     
     # DM裁定（"某人"以扭曲方式实现愿望，代价不公开）
     result = engine.submit_ruling(
-        "许愿",
+        "未见场景",
         "愿望实现：怪物消失，但轮回者失去全部法力并本场无法恢复",
         {}
     )
@@ -334,7 +344,7 @@ def test_dm_rulings():
     print(f"  ✓ DM裁定保存，ID={result['ruling_id']}")
     
     # 查询先例
-    precedent = engine.check_precedent("许愿", {"target_ref": "enemy:0"})
+    precedent = engine.check_precedent("未见场景", {"target_ref": "enemy:0"})
     assert precedent["found"]
     print(f"  ✓ 查询到{precedent['count']}个先例")
     
@@ -1306,7 +1316,12 @@ def test_twisted_tool_library():
 
 
 def test_shuwu_codex_grants_20_shards():
-    """回归：遗忘书屋禁忌法典opt2（失忆1+自选遗物与20碎片）必须到账20碎片（r7实测漏发bug）。"""
+    """回归：遗忘书屋《禁忌法典》= 选项1（失忆1＋自选遗物与20碎片）必须到账20碎片。
+
+    旧用例写的是 option_id=2（《自我剖析》：枯竭1＋自选残韵），与条文不符；
+    选项号以《规则正文·通用事件池》列出顺序为唯一契约（见下方
+    test_shuwu_option_ids_match_document_order）。
+    """
     engine = GameEngine(db_path="/tmp/linji_tests/test_shuwu.db", rng_seed=7)
     engine.execute_action("setup_attributes", {"name": "t", "blood_points": 11, "speed_points": 8, "mana_points": 6})
     finish_initial_daowen(engine)
@@ -1316,12 +1331,31 @@ def test_shuwu_codex_grants_20_shards():
     pool_name = engine.state.relics_pool[0].name
     engine.event_pool.current = "遗忘书屋"
     before = engine.state.shards
-    r = engine.execute_action("resolve_event", {"event": "遗忘书屋", "option_id": 2,
+    r = engine.execute_action("resolve_event", {"event": "遗忘书屋", "option_id": 1,
                                                 "daowen_names": [held[0]], "relic_name": pool_name})
     assert r["success"], r
     assert engine.state.shards == before + 20, f"应+20碎片，实{engine.state.shards - before}"
     assert held[0] not in engine.state.player.dao_wen, "失忆道纹应被移除"
     assert any(x.name == pool_name for x in engine.state.relics), "自选遗物应到账"
+
+
+def test_shuwu_option_ids_match_document_order():
+    """选项号契约：解析出来的 option_id 必须与条文列出顺序一致。
+
+    《自我剖析》必须要求显式 resonance_type（残韵三选一不允许随机），
+    《禁忌法典》不需要残韵。
+    """
+    engine = GameEngine(db_path="/tmp/linji_tests/test_shuwu_ids.db", rng_seed=7)
+    options = {o["id"]: o["text"] for o in engine.event_pool.events["遗忘书屋"]["options"]}
+    assert options[1].startswith("阅读《禁忌法典》")
+    assert options[2].startswith("阅读《自我剖析》")
+    engine.execute_action("setup_attributes", {"name": "t", "blood_points": 11,
+                                               "speed_points": 8, "mana_points": 6})
+    finish_initial_daowen(engine)
+    engine.state.phase = "pre_battle"
+    engine.event_pool.current = "遗忘书屋"
+    missing = engine.execute_action("resolve_event", {"event": "遗忘书屋", "option_id": 2})
+    assert not missing["success"] and "resonance_type" in missing["error"]
 if __name__ == "__main__":
     # 手工维护的测试清单容易与文件内容脱节（曾经引用已删除的 test_flying_and_split，
     # 直跑直接 NameError）。统一交给 pytest 收集，避免第二份"该跑哪些测试"的真相。
