@@ -472,12 +472,10 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
 
         闪避、招架原本零出手；有该修正时按修正值真实记出手，剩余不足则本次防御
         不能进行。返回 None＝可继续；返回 dict＝不能进行及原因。
-        怪物在非死斗战斗中不出手记账，与主动行动同一口径。
+        全员同口径：怪物与其它角色一样有出手预算，也照此记账。
         """
         penalty = int(getattr(entity, "action_cost_penalty", 0) or 0)
         if penalty <= 0:
-            return None
-        if entity.entity_type == "怪物" and not self.state.in_final_duel:
             return None
         budget = self.single_round_action_count(entity)
         if entity.actions_used_this_round + penalty > budget:

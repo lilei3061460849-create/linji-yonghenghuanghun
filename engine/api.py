@@ -2141,19 +2141,18 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     def _consume_actions_or_error(self, entity: "Entity", count: int,
                                     action_label: str | None = None,
                                     *, action_type: str | None = None,
-                                    force_consume: bool = False) -> Optional[dict]:
+                                    ) -> Optional[dict]:
         """原子消耗多次出手；X阶法术/逃跑必须一次付清X次出手机会。
 
-        force_consume 用于规则明确要求怪物也支付出手的行动（如【聚能】）。
+        全员同口径：轮回者、朋友、员工、造物、怪物都真实消耗自己的出手预算
+        （规则正文·[速限]：所有角色基础 1 次出手，怪物不另开预算）。
+        怪物阶段同样逐次记账，不存在「怪物不付出手」的身份分支。
         """
         if not isinstance(count, int) or isinstance(count, bool) or count < 1:
             return {"success": False, "error": "出手消耗必须是正整数"}
         if self.combat.chenni_round_blocked(entity):
             return {"success": False,
                     "error": f"{entity.name}的本次回合已被【沉溺】中断"}
-        if (entity.entity_type == "怪物" and not self.state.in_final_duel
-                and not force_consume):
-            return None
         if not self.combat.can_act(entity, action_type=action_type):
             return {"success": False, "error": f"{entity.name}当前无法出手"}
         budget = self._action_budget_of(entity)
