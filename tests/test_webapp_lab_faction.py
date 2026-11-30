@@ -79,7 +79,7 @@ def test_monster_faction_card_on_slot_b_is_a_monster_rival():
     assert rival.blood_limit == 150 and rival.speed_limit == 4 and rival.mana_limit == 3
     # 怪物阵营逻辑随实体类型自动生效：出厂自带【痛苦的偏爱】与【透支】
     assert any(relic.name == "痛苦的偏爱" for relic in rival.relics)
-    assert "透支" in rival.dao_wen
+    assert "聚能" in rival.dao_wen
 
     _install(engine)
     _play_both_hands(engine)        # 怪物侧照常可被逐击驱动、也照常出手

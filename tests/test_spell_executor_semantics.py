@@ -281,9 +281,9 @@ def test_event_path_applies_silence_mask_to_step():
     """缄默面具对事件型法术的步骤同样生效（R-1：一步就是一次发动道纹）。"""
     state, combat, player, enemy = _state(player_hp=60, mana=20)
     state.relics.append(Relic("缄默面具", ""))
-    _give(player, "透支")
-    player.spells.append(Spell(name="卖血", required_daowen=["透支"],
-                               trigger_condition="失去生命后", effect_flow="发动透支X于自身"))
+    _give(player, "聚能")
+    player.spells.append(Spell(name="卖血", required_daowen=["聚能"],
+                               trigger_condition="失去生命后", effect_flow="发动聚能X于自身"))
     refs = combat._combat_entity_refs()
     logs = combat._resolve_spell_reactions(
         "失去生命后", player, enemy,
@@ -393,16 +393,16 @@ def test_same_interruption_reason_and_detail_as_use_daowen():
     engine = _new_engine("exec_same_reason")
     _start_with_enemy(engine)
     player = engine.state.player
-    _give(player, "透支")
+    _give(player, "聚能")
     engine.state.relics.append(Relic("缄默面具", ""))
     refs = engine.combat._combat_entity_refs()
 
     direct = engine.execute_action("use_daowen", {
-        "daowen_name": "透支", "x": 1, "target_ref": "player:0"})
+        "daowen_name": "聚能", "x": 1, "target_ref": "player:0"})
     assert not direct["success"] and "缄默面具" in direct["error"]
 
     execution = _cast(engine.combat, player, engine.state.enemies[0],
-                      "发动透支X于自身", [{"x": 1}], target=None)
+                      "发动聚能X于自身", [{"x": 1}], target=None)
     assert execution.results[0].reason == InterruptReason.DAOWEN_UNUSABLE
     assert execution.results[0].detail in direct["error"] or \
         direct["error"] in execution.results[0].detail

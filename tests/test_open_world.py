@@ -1018,7 +1018,7 @@ def test_repeated_zaosheng_creates_another_map_yaoguai_without_growing_the_first
     assert len(being.preferences) == 1
     assert len(being.dao_wen) == 2  # 造生给定的 1 种 + 出生自带【透支】
     # 造生给定的是「签名道纹」，出生自带的【透支】不算。
-    signature_daowen = next(name for name in being.dao_wen if name != "透支")
+    signature_daowen = next(name for name in being.dao_wen if name != "聚能")
     assert first["result"]["signature_daowen"] == signature_daowen
     assert being.runtime_id in engine.state.world_state["actors"]
 
@@ -1048,7 +1048,7 @@ def test_repeated_zaosheng_creates_another_map_yaoguai_without_growing_the_first
     assert being.created_being_vision_range == 1
     assert engine.state.world_state["actors"][being.runtime_id]["vision_range"] == 1
     assert len(being.preferences) == 1
-    assert set(being.dao_wen) == {signature_daowen, "透支"}
+    assert set(being.dao_wen) == {signature_daowen, "聚能"}
     assert len(second_being.preferences) == 1 and len(second_being.dao_wen) == 2
 
 

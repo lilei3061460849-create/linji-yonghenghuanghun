@@ -41,7 +41,7 @@ REASON_MANA_INSUFFICIENT = InterruptReason.MANA_INSUFFICIENT.value
 REASON_SHARDS_INSUFFICIENT = InterruptReason.SHARDS_INSUFFICIENT.value
 
 
-def _engine_with_daowens(suffix, daowens=("杀伐", "庇护", "再生", "透支"), mana=20):
+def _engine_with_daowens(suffix, daowens=("杀伐", "庇护", "再生", "聚能"), mana=20):
     engine = _new_engine(suffix)
     player = engine.state.player
     for name in daowens:
@@ -361,7 +361,7 @@ def test_instant_second_step_reads_real_mana_after_first():
     engine = _setup("p2_rolling", mana=0)
     player, foe = engine.state.player, engine.state.enemies[0]
     hp_foe0 = foe.current_hp
-    resp = _cast(engine, "发动透支X于自身→发动杀伐X于目标",
+    resp = _cast(engine, "发动聚能X于自身→发动杀伐X于目标",
                  [{"x": 2}, {"x": 2, "dodge": False}], target=foe)
     assert resp["success"], resp
     assert _statuses(resp) == [STEP_COMPLETED, STEP_COMPLETED]
@@ -622,7 +622,7 @@ def test_instant_silence_mask_interrupts_cost_daowen_step():
     player, foe = engine.state.player, engine.state.enemies[0]
     engine.state.relics.append(Relic("缄默面具", ""))
     hp_foe0 = foe.current_hp
-    resp = _cast(engine, "发动杀伐X于目标→发动透支X于自身",
+    resp = _cast(engine, "发动杀伐X于目标→发动聚能X于自身",
                  [{"x": 1, "dodge": False}, {"x": 1}], target=foe)
     assert resp["success"], resp
     sr = resp["result"]["step_results"]

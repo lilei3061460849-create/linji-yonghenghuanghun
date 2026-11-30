@@ -13,6 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from engine.api import GameEngine
+from engine.gamedata import BIRTH_DAOWEN
 from engine.models import DaoWen, DaoWenInstance, Entity
 
 from tests.monster_phase_support import _decline_spells
@@ -71,14 +72,15 @@ def _hits(actor, atk, count=None):
 def _opt(actor, name=None):
     """取本次要测的那条道纹选项。
 
-    2026-11-01：任何角色出生自带【透支】，它同样出现在 daowen_options 里；
-    本文件测的是面板/提交的 X 契约，默认跳过出生自带项。
+    任何角色出生自带 BIRTH_DAOWEN（现为【聚能】，原【透支】），它同样出现在
+    daowen_options 里；本文件测的是面板/提交的 X 契约，默认按
+    engine/gamedata.py::BIRTH_DAOWEN 跳过出生自带项，不写死旧名。
     """
     for option in actor["daowen_options"]:
         if name is not None:
             if option["name"] == name:
                 return option
-        elif option["name"] != "透支":
+        elif option["name"] not in BIRTH_DAOWEN:
             return option
     raise AssertionError(f"面板里没有可测的道纹选项：{actor['daowen_options']}")
 

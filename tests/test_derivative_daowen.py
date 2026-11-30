@@ -54,8 +54,8 @@ def _enter_combat(e: GameEngine) -> None:
 
 
 def test_touzhi_derivatives_are_now_owned_by_juneng():
+    """【聚能】（原【透支】）是母本，衍生池里有燃命/折年/搏命。"""
     assert set(derivative_rules.pool_of("聚能")) >= {"燃命", "折年", "搏命"}
-    assert not derivative_rules.pool_of("透支")
 
 
 @pytest.mark.parametrize("action_type", DERIVATIVE_ACTIONS)

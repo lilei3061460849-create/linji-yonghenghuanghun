@@ -213,6 +213,9 @@ def test_escape_rejects_when_action_budget_is_exhausted():
     player = engine.state.player
     for _ in range(player.action_count):        # 用光全部出手
         resolve_player_attack(engine, player.name, [])
+    # 本用例只关心"出手耗尽后逃跑被拒"；把优先权交回玩家，
+    # 否则交替出手门禁会先拒绝（那条错误来自另一条规则，不属本用例）。
+    engine.state.duel_turn = "player_side"
     # 逃跑公式价（2026-11-10）：把靶怪速度抬到玩家+3 → 一次付清3次出手；
     # 剩0次时拒绝且一次不扣。
     engine.state.enemies[0].speed_limit = player.current_speed + 3

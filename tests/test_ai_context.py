@@ -109,7 +109,7 @@ def test_mechanics_digest_covers_daowen_relics_spells_and_regions():
     daowen, relics = bodies["全道纹索引.md"], bodies["物品索引.md"]
     spells, regions = bodies["法术索引.md"], bodies["副本索引.md"]
 
-    for marker in ("杀伐：支付：法力X。", "封印：支付：异变X", "透支：支付：", "变形：支付：法力X。"):
+    for marker in ("杀伐：支付：法力X。", "封印：支付：异变X", "聚能：支付：", "变形：支付：法力X。"):
         assert marker in daowen, marker
     for name in ("不死", "出土", "篡改", "催化", "净化", "流动", "遗忘"):
         assert f"{name}：" in daowen, "已实装效果不能因所属副本尚未开放而被摘要丢弃"

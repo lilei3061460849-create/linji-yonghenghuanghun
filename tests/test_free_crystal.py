@@ -211,7 +211,7 @@ def test_settle_free_crystal_cost_covers_all_eight_types(tmp_path):
             DaoWen(name, "", "冷却", "X", f"{name}X"), x_value=1)
     detail = engine._settle_free_crystal_cost(cooled, "冷却", 10)
     # 2026-11-01：【透支】出生自带，也一起进冷却。
-    assert detail["cooled_daowen"] == ["透支", "固执", "束缚"]
+    assert detail["cooled_daowen"] == ["聚能", "固执", "束缚"]
     assert all(inst.cooldown_remaining == 10 for inst in cooled.dao_wen.values())
     assert all(not inst.can_use() for inst in cooled.dao_wen.values())
 

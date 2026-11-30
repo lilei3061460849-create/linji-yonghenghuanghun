@@ -138,7 +138,7 @@ def test_r11_r17_normal_two_stage_monster_choices(tmp_path):
     prepared = engine.execute_action("prepare_monster_phase", {})
     actor = prepared["result"]["actors"][0]
     # 2026-11-01：出生自带【透支】也出现在怪物选项里（按名排序在前）。
-    assert [o["name"] for o in actor["daowen_options"]] == ["透支", "杀伐"]
+    assert [o["name"] for o in actor["daowen_options"]] == ["聚能", "杀伐"]
     assert {t["name"] for t in actor["attack_target_options"]} == {"轮回者", "友军"}
 
     # 单行动契约：一次出手只能是道纹，或一次攻击；「道纹＋攻击」打包提交被拒。

@@ -49,8 +49,8 @@ def test_trigger_plus_one_step_is_two_tier():
 
 def test_loop_marker_adds_no_tier():
     """循环标记不另计重：两段循环体＋触发 = 3 阶，与不带循环时相同。"""
-    assert _tier("失去生命后", "发动再生X于自身→发动透支X于自身→循环") == \
-        _tier("失去生命后", "发动再生X于自身→发动透支X于自身")
+    assert _tier("失去生命后", "发动再生X于自身→发动聚能X于自身→循环") == \
+        _tier("失去生命后", "发动再生X于自身→发动聚能X于自身")
 
 
 def test_repeated_same_daowen_counts_each_step():
@@ -60,7 +60,7 @@ def test_repeated_same_daowen_counts_each_step():
 
 def test_both_branches_of_condition_count():
     """条件分支两臂各算重：触发＋（则杀伐）＋（否则透支）＝3 阶。"""
-    flow = "若自身 法力 大于等于 2 则 发动杀伐X于攻击者 否则 发动透支X于自身"
+    flow = "若自身 法力 大于等于 2 则 发动杀伐X于攻击者 否则 发动聚能X于自身"
     assert _tier("受到伤害前", flow) == 3
 
 

@@ -140,7 +140,7 @@ def test_scarlet_relic_has_no_battle_start_decision():
 # 多途径道纹一律收成一条途径；【透支】母本只留枯竭X→X法力，
 # 生命4X／血限2X／速度X 三条同效果途径改为衍生道纹【燃命】【折年】【搏命】。
 
-def _cast_touzhi(name="透支", x=1, extra=None):
+def _cast_touzhi(name="聚能", x=1, extra=None):
     engine = _setup()
     player = engine.state.player
     _grant(engine, [name])
@@ -155,15 +155,20 @@ def _cast_touzhi(name="透支", x=1, extra=None):
     return engine, player, snap, r
 
 
-def test_touzhi_only_exhaust_channel():
-    """母本只有枯竭X：不动生命/血限/速度，本次 X 法力仍到账。"""
+def test_juneng_pays_actions_not_resources():
+    """【聚能】（原【透支】母本）的现行口径：支付X次出手换取法限10X%的法力。
+
+    它不再有枯竭/生命/血限/速度通道——那些是衍生道纹【燃命】【折年】【搏命】。
+    本用例同时钉住：不产生 pending_exhaust_mana（旧母本的枯竭代价已不存在）。
+    """
     engine, player, snap, r = _cast_touzhi()
     assert r["success"], r
     assert player.current_hp == snap["hp"]
     assert player.blood_limit == snap["bl"]
     assert player.current_speed == snap["sp"]
-    assert player.current_mana == 1
-    assert player.pending_exhaust_mana == 1
+    assert player.pending_exhaust_mana == 0, "【聚能】只付出手，不产生枯竭代价"
+    assert r["execution"]["effects"], "必须真的结算出手换法力"
+    assert player.actions_used_this_round >= 1, "代价是出手"
 
 
 def test_ranxue_derivative_costs_life():
@@ -214,13 +219,15 @@ def test_zheshou_heart_offsets_same_channel_cost():
     assert player.current_mana == 1
 
 
-def test_touzhi_legacy_channel_param_is_ignored():
-    """旧多途径入口已删除：传 touzhi_cost 也只按母本唯一的枯竭途径结算。"""
+def test_legacy_channel_param_is_ignored():
+    """旧多途径入口已删除：传 touzhi_cost 也只按母本【聚能】的唯一代价（出手）结算。"""
     engine, player, snap, r = _cast_touzhi(extra={"touzhi_cost": "异变"})
     assert r["success"], r
     assert player.current_hp == snap["hp"]
-    assert player.pending_exhaust_mana == 1
-    assert player.current_mana == 1
+    assert player.blood_limit == snap["bl"]
+    assert player.current_speed == snap["sp"]
+    assert player.mutation_count == 0, "不得把旧通道参数当成异变代价"
+    assert player.pending_exhaust_mana == 0
 
 
 def test_jidai_cannot_outpace_chaopin():
@@ -266,7 +273,8 @@ def test_nixingzhe_grant_is_idempotent_for_birth_daowen():
     assert r["success"], r
     assert e.state.player.current_hp == hp0 - 10
     assert e.state.shards == shards0 + 10, "已掌握时改为10碎片（条文原文）"
-    assert "聚能" in e.state.player.dao_wen and "透支" not in e.state.player.dao_wen
+    assert "聚能" in e.state.player.dao_wen
+    assert "透支" not in e.state.player.dao_wen, "旧名不得作为独立道纹出现"
 
 
 # ==================== F4：四件处理器 ====================

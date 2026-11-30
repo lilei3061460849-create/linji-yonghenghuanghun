@@ -259,7 +259,7 @@ def test_pierce_status_drives_attack_resolution():
 
 # ---------- 进化·原初X 借用轮回者道纹（裁定）----------
 
-def _plight_engine(player_daowen=("杀伐", "庇护", "透支")):
+def _plight_engine(player_daowen=("杀伐", "庇护", "聚能")):
     from engine.api import GameEngine
     from engine.models import Entity, DaoWen, DaoWenInstance
     e = GameEngine(db_path="/tmp/evo.db", rng_seed=1)
