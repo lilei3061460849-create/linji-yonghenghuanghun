@@ -25,32 +25,11 @@ from ..models import MONSTER_MANA_RELIC
 
 
 class CostPaymentMixin:
-    # ============ 【操纵】：目标接下来X次非施法行动由施法者控制 ============
+    # ============ 【操纵】：目标接下来X次出手的行动选择由施法者控制 ============
 
     def caozuo_status_of(self, entity: Entity):
         """返回该实体身上仍生效的【操纵】状态（方法名沿用旧名 caozuo_*）。"""
         return next((s for s in entity.get_status_effects("操纵") if not s.is_expired), None)
-
-    @staticmethod
-    def caozuo_attack_matches(order: dict, hits) -> bool:
-        # 预指定的若不是【攻击】，本次攻击一律不合规（不能让匹配函数自己 KeyError）。
-        if order.get("action") != "攻击":
-            return False
-        ordered_hits = order.get("hits")
-        if not isinstance(hits, list):
-            return False
-        if ordered_hits is None:
-            return all(isinstance(hit, dict) and hit.get("target_ref") == order["target_ref"]
-                       for hit in hits)
-        if len(hits) != len(ordered_hits):
-            return False
-        for hit, ordered in zip(hits, ordered_hits):
-            if not isinstance(hit, dict):
-                return False
-            if any(hit.get(key) != ordered.get(key)
-                   for key in ("target_ref", "damage", "dodge", "parry", "blood_shadow")):
-                return False
-        return True
 
     def caozuo_consumes_use(self, entity: Entity, status) -> None:
         """消耗 1 次【操纵】名额；名额归零时移除状态。"""
@@ -63,31 +42,14 @@ class CostPaymentMixin:
         status.value = remaining
 
     def caozuo_check(self, entity: Entity, kind: str, payload=None):
-        """【操纵】生效时，目标接下来 X 次非施法行动都必须等于施法者给出的指令。
+        """目标每作出一次行动选择，消耗 1 次【操纵】名额。
 
-        （【操作】改名【操纵】，作用范围由「下一次」改为「下X次」。）
-        每次通过校验消耗 1 次名额，名额用完状态消失。
-        返回 None＝放行（含作废/消费两种情形）；返回 dict＝拒绝本次行动。
-        施法（`cast` 系列）不在【操纵】管辖内，调用方不经过本函数。
+        具体选择由施法者控制，不在发动时预先指定。调用方只应在一次行动
+        真正被接受时调用；无效提交由外层行动事务回滚，不会白白消耗名额。
         """
         status = self.caozuo_status_of(entity)
         if status is None:
             return None
-        order = status.effect_data.get("order")
-        if order is None:
-            # 施法者没有给出指令：效果作废，代价不退，目标照常行动。
-            entity.status_effects.remove(status)
-            return None
-        matched = ((kind == "攻击" and self.caozuo_attack_matches(order, payload))
-                   or (kind == "使用消耗品" and order.get("action") == kind
-                       and order.get("item") == payload)
-                   or (kind == "跳过" and order.get("action") == kind))
-        if not matched:
-            caster = status.effect_data.get("caster_name") or "施法者"
-            return {"success": False,
-                    "error": (f"{entity.name}受【操纵】影响：接下来"
-                              f"{status.effect_data.get('remaining_uses', 1)}次行动"
-                              f"必须按{caster}指定的【{order.get('action')}】执行")}
         self.caozuo_consumes_use(entity, status)
         return None
 

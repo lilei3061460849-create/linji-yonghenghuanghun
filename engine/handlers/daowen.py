@@ -62,10 +62,8 @@ class DaowenHandlersMixin:
 
         name = params.get("daowen_name", "")
         x = params.get("x", 1)
-        # 【操纵】：发动道纹不是「施法」，属于被【操纵】管辖的非施法行动。
-        caozuo_error = self.combat.caozuo_check(actor, "发动道纹")
-        if caozuo_error:
-            return caozuo_error
+        if actor.has_status("束缚"):
+            return {"success": False, "error": f"{actor.name}受【束缚】影响，无法发动天生道纹"}
         if name == "唤潮":
             return self._action_tidecall(params, actor)
         if name == "蜃景":
@@ -88,6 +86,11 @@ class DaowenHandlersMixin:
                            "note": f"X=0：【{name}】视为无效，{actor.name}放弃本次发动"
                                    f"（不消耗出手、不支付代价）"},
             }
+
+        # 【操纵】由施法者控制目标本次行动选择；X=0 放弃不消耗名额。
+        caozuo_error = self.combat.caozuo_check(actor, "发动道纹")
+        if caozuo_error:
+            return caozuo_error
 
         dw_instance = actor.dao_wen[name]
 
@@ -169,15 +172,6 @@ class DaowenHandlersMixin:
                    or entry.get("dodge", False) and entry.get("blood_shadow", False)
                    for entry in pact_entries):
                 return {"success": False, "error": "共罪目标的dodge/blood_shadow必须为互斥布尔值"}
-        if name == "操纵":
-            if not (target_ref or target_name):
-                return {"success": False, "error": "操纵需要显式指定的[目标]"}
-            try:
-                from ..daowen import normalize_caozuo_order
-                params = dict(params, caozuo_order=normalize_caozuo_order(
-                    params.get("caozuo_order")))
-            except ValueError as exc:
-                return {"success": False, "error": f"操纵指令无效：{exc}"}
         if name in ("赦免", "贿赂"):
             picked = [str(n) for n in (params.get("relic_names") or []) if n]
             if len(picked) != x or len(set(picked)) != x:
@@ -239,7 +233,7 @@ class DaowenHandlersMixin:
             if name == "净化":
                 resolve_kw["cost_choices"] = params.get("cost_choices")
             resolve_kw["y"] = daowen_y
-            # 【透支】【再生】【连击】都收成单途径，
+            # 【聚能】【再生】【连击】都收成单途径，
             # 其余通道改由各自的衍生道纹独立承载；旧参数名（touzhi_cost /
             # lianji_cost / zaisheng_cost）不再接线，提交它们也不改变结算。
             # 2026-10-31：【怜悯】封锁一种支付途径（缺省法力）。
@@ -247,9 +241,6 @@ class DaowenHandlersMixin:
                 resolve_kw["blocked_type"] = params.get("lianmin_cost", "法力")
             if name in ("赦免", "贿赂"):
                 resolve_kw["relic_names"] = list(params.get("relic_names") or [])
-            if name == "操纵":
-                # 剩余次数＝X（由「下一次」改为「下X次」）。
-                resolve_kw["order"] = params.get("caozuo_order")
             # 2026-11-08 四副本补齐：带显式选择的道纹把选择透传给计算层。
             if name in ("重铸", "回炉"):
                 resolve_kw["item_name"] = str(params.get("item_name") or "")
@@ -530,11 +521,13 @@ class DaowenHandlersMixin:
                 return {"success": False, "error": custom_cost_error}
 
         if self.state.phase == "in_combat":
-            # 道纹施放属于法术行动；束缚下必须沿用 use_daowen 门禁，而非普通主动行动门禁。
-            # 必须把法术行动类型传递到出手扣除阶段，避免束缚门禁二次误拦截。
-            # 与前置 can_act(action_type="use_daowen") 保持同一门禁语义。
-            # 这条路径覆盖 cast(kind="daowen")，不能降级成普通主动行动。
-            budget_error = self._consume_action_or_error(actor, action_type="use_daowen")
+            # 【聚能】支付X次出手；其他天生道纹默认支付1次。
+            if name == "聚能":
+                budget_error = self._consume_actions_or_error(
+                    actor, x, action_label=f"聚能X={x}", action_type="use_daowen",
+                    force_consume=True)
+            else:
+                budget_error = self._consume_action_or_error(actor, action_type="use_daowen")
             if budget_error:
                 return budget_error
 
@@ -685,6 +678,9 @@ class DaowenHandlersMixin:
             return {"success": False, "error": built["error"]}
         # 定义是一个主动行动，固定1手；效果步骤在实际施法时逐步支付，
         # 自动触发不再额外收费。阶级仍用于定义约束，不再是预付价格。
+        caozuo_error = self.combat.caozuo_check(player, "自定义法术")
+        if caozuo_error:
+            return caozuo_error
         tier = built["spell"].rank
         budget_error = self._consume_actions_or_error(
             player, 1, action_type="define_spell")

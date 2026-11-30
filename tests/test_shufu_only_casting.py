@@ -1,8 +1,4 @@
-"""【束缚】X：受束缚者只能施法。
-
-束缚把可选行动压到只剩「施法」一项。闪避、招架本身就是行动（只是不占出手预算），
-所以同样不可选——这里把三件事钉住：闪避被封、招架被封、解除后可照常使用。
-"""
+"""【束缚】不限制招架与闪避的回归测试。"""
 import os
 import sys
 
@@ -31,63 +27,36 @@ def _engine():
 
 
 def _bind(target):
-    target.add_status(StatusEffect("束缚", 2, 1, "镇魂铁钉"))
+    target.add_status(StatusEffect("束缚", 2, 1, "测试束缚"))
 
 
-def test_shufu_blocks_dodge():
-    """闪避是行动，束缚下不可选：不扣速度，伤害照常落地。"""
+def test_shufu_does_not_block_dodge():
     engine, player, target = _engine()
     _bind(target)
-    hp0, speed0 = target.current_hp, target.current_speed
-
-    r = engine.combat.resolve_attack(player, target, hit_index=0,
-                                     is_must_hit=False, dodge=True)
-
-    assert r.get("dodge_success") is False, r
-    assert "束缚" in r.get("dodge_fail_reason", ""), r
-    assert target.current_speed == speed0, "被封的闪避不得支付速度"
-    assert target.current_hp < hp0, "闪避被封 → 伤害照常落地"
+    speed0 = target.current_speed
+    result = engine.combat.resolve_attack(
+        player, target, hit_index=0, is_must_hit=False, dodge=True)
+    assert result.get("dodge_success") is True, result
+    assert target.current_speed == speed0 - 1
 
 
-def test_shufu_blocks_parry():
-    """招架同样是行动，束缚下不可选：不扣速度，伤害照常落地。"""
+def test_shufu_does_not_block_parry():
     engine, player, target = _engine()
     _bind(target)
-    hp0, speed0 = target.current_hp, target.current_speed
-
-    r = engine.combat.resolve_attack(player, target, hit_index=0,
-                                     is_must_hit=False, parry=True)
-
-    assert not r.get("parry_success"), r
-    assert "束缚" in r.get("parry_fail_reason", ""), r
-    assert target.current_speed == speed0, "被封的招架不得支付速度"
-    assert target.current_hp < hp0, "招架被封 → 伤害照常落地"
+    speed0 = target.current_speed
+    result = engine.combat.resolve_attack(
+        player, target, hit_index=0, is_must_hit=False, parry=True)
+    assert result.get("parry_success") is True, result
+    assert target.current_speed == speed0 - 1
 
 
 def test_unbound_target_still_dodges_and_parries():
-    """同一套结算、只差一个束缚状态：解除后闪避与招架照常成功。"""
     engine, player, target = _engine()
-    r = engine.combat.resolve_attack(player, target, hit_index=0,
-                                     is_must_hit=False, dodge=True)
-    assert r.get("dodge_success") is True, r
-
-    engine, player, target = _engine()
-    r = engine.combat.resolve_attack(player, target, hit_index=0,
-                                     is_must_hit=False, parry=True)
-    assert r.get("parry_success") is True, r
-
-
-def test_shufu_blocks_blood_shadow_before_its_early_return():
-    """血影不能抢在束缚检查前结算；受束缚者只能硬扛本击。"""
-    engine, player, target = _engine()
-    _bind(target)
-    # 若没有束缚，模拟目标确实持有血影，确保测试命中原先的提前返回路径。
-    engine.state.side_has = lambda entity, name: name == "血影"
-    hp0 = target.current_hp
-
     result = engine.combat.resolve_attack(
-        player, target, hit_index=0, is_must_hit=False, blood_shadow=True)
+        player, target, hit_index=0, is_must_hit=False, dodge=True)
+    assert result.get("dodge_success") is True, result
 
-    assert result.get("blood_shadow_success") is not True, result
-    assert "束缚" in result.get("blood_shadow_fail_reason", ""), result
-    assert target.current_hp < hp0, "血影被束缚封锁后，攻击仍应正常结算"
+    engine, player, target = _engine()
+    result = engine.combat.resolve_attack(
+        player, target, hit_index=0, is_must_hit=False, parry=True)
+    assert result.get("parry_success") is True, result

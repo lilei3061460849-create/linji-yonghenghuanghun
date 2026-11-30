@@ -134,8 +134,7 @@ class CombatHandlersMixin:
         # 消耗品再选应对（不耗出手也不耗应对）。必中次数覆盖本击时被动行动被封锁。
         items_pool = (self.state.consumables if target is self.state.player
                       else getattr(target, "consumables", []) or [])
-        bound = bool(target and target.has_status("束缚"))
-        item_options = [] if bound else [
+        item_options = [
             {"name": c.name, "uses": int(c.current_uses), "effect": c.effect}
             for c in items_pool if not c.is_depleted and c.name != "万钧印"
         ]
@@ -143,11 +142,11 @@ class CombatHandlersMixin:
             "target_ref": ref,
             "target": entry.get("name"),
             "can_tank": True,
-            "can_parry": not bound and bool(entry.get("can_parry")) and speed > 0,
+            "can_parry": bool(entry.get("can_parry")) and speed > 0,
             # 【粘滞】承载期：闪避需额外支付X点速度，速度不足1+X时不可宣告。
-            "can_dodge": (not bound and bool(entry.get("can_dodge"))
+            "can_dodge": (bool(entry.get("can_dodge"))
                           and speed > self.combat.structure_dodge_extra(target)),
-            "can_blood_shadow": not bound and bool(entry.get("can_blood_shadow")),
+            "can_blood_shadow": bool(entry.get("can_blood_shadow")),
             # 【必中】剩余次数覆盖本击时，闪避无效（与结算同一判定）。
             "dodge_locked": bizhong > index,
             "speed_left": speed,
@@ -158,7 +157,7 @@ class CombatHandlersMixin:
             "item_locked": bizhong > index,
             # 万钧印（可选改道）：持有未耗尽的万钧印且攻击者不是自己时可用；
             # 同样是被选中的响应，【必中】覆盖本击时一并锁死。
-            "can_wanjunyin": (not bound and self.combat._wanjunyin_item(target) is not None
+            "can_wanjunyin": (self.combat._wanjunyin_item(target) is not None
                               and attacker is not target),
             "wanjunyin_uses": (getattr(self.combat._wanjunyin_item(target),
                                        "current_uses", 0) or 0),
@@ -272,11 +271,12 @@ class CombatHandlersMixin:
         duel_error = self._check_duel_turn_or_error(attacker)
         if duel_error:
             return duel_error
-        caozuo_error = self.combat.caozuo_check(attacker, "攻击", hits)
-        if caozuo_error:
-            return caozuo_error
         spent_now = False
         if not pending.get("action_spent"):
+            # 一次攻击行动只消耗一次【操纵】名额；逐击推进不能重复扣名额。
+            caozuo_error = self.combat.caozuo_check(attacker, "攻击", hits)
+            if caozuo_error:
+                return caozuo_error
             # 出手只扣一次：第一击落下时占掉这次主动出手，后面几击是同一次出手。
             budget_error = self._consume_action_or_error(attacker)
             if budget_error:
@@ -390,10 +390,6 @@ class CombatHandlersMixin:
         entry = legal.get(ref) or {}
         defender = self._attack_defender_options(pending, ref)
         target = self.combat._combat_entity_refs().get(ref)
-        if (target is not None and target.has_status("束缚")
-                and choice in {"parry", "dodge", "blood_shadow", "use_item", "wanjunyin"}):
-            return {"success": False,
-                    "error": f"{target.name}受【束缚】影响，只能施法，不能进行任何被动响应行动"}
         if choice == "wanjunyin":
             # 万钧印（按物品索引=持有者选择）：把这一击改为攻击者对自己发动。
             if defender.get("item_locked"):
@@ -479,81 +475,13 @@ class CombatHandlersMixin:
             return {"success": False, "error": "hits必须是列表"}
         return self._apply_attack_hits(pending, hits)
 
-    @ACTION_REGISTRY.action("focus", group="combat")
-    def _action_focus(self, params: dict) -> dict:
-        """聚能：消耗1次主动出手，恢复50%已损法力，向上取整。"""
-        actor_ref = params.get("actor_ref", "player:0")
-        refs = self.combat._combat_entity_refs()
-        actor = refs.get(actor_ref)
-        if actor is None or not actor.is_alive:
-            return {"success": False, "error": "actor_ref不是当前存活行动者"}
-        duel_err = self._check_duel_turn_or_error(actor)
-        if duel_err:
-            return duel_err
-        if not self.combat.can_act(actor):
-            return {"success": False, "error": f"{actor.name}当前无法行动"}
-        # 出手机会校验
-        budget_err = self._consume_action_or_error(actor)
-        if budget_err:
-            return budget_err
-        # 恢复已损法力的50%，向上取整；满法力时聚能不产生资源。
-        import math
-        missing_mana = max(0, actor.mana_limit - actor.current_mana)
-        gain = math.ceil(missing_mana * 50 / 100)
-        if gain <= 0:
-            return {"success": True, "action": f"{actor.name}聚能",
-                    "result": {"actor": actor.name, "mana_gained": 0,
-                               "mana_before": actor.current_mana,
-                               "mana_after": actor.current_mana,
-                               "note": f"{actor.name}当前法力已满，聚能未获法力"}}
-        mana_before = actor.current_mana
-        # 2026-10-08：走统一入口，【勾魂】（无法获得[法力]）期间增益不生效
-        gained = actor.gain_mana(gain)
-        return {"success": True, "action": f"{actor.name}聚能",
-                "result": {"actor": actor.name, "mana_gained": gained,
-                           "mana_before": mana_before,
-                           "mana_after": actor.current_mana}}
-
     @ACTION_REGISTRY.action("declare_parry", group="combat")
     def _action_declare_parry(self, params: dict) -> dict:
         """兼容旧调用；招架现已改为每一击在 resolve_attack 中提交。"""
         return {"success": False,
                 "error": "招架不再是回合姿态；请在resolve_attack的对应hit中提交parry=true"}
 
-    # ---------- 2026-09-28 新回合动作：cast/focus/rest ----------
-
-    @ACTION_REGISTRY.action("declare_wish", group="combat")
-    def _action_declare_wish(self, params: dict) -> dict:
-        """声明许愿（消耗玩家1出手）：轮回者向"某人"祈求。
-
-        愿望没有固定的可行范围，也不存在"无法实现"的愿望；"某人"会以能够
-        实现愿望、但最符合其扭曲本质的方式实现；代价与扭曲方式由愿望本身
-        决定，不预先公开。引擎只提交现场状态，实现方式与代价由 DM 裁定。
-        """
-        player = self.state.player
-        if not player:
-            return {"success": False, "error": "没有玩家"}
-        wish_text = params.get("wish_text", "")
-        if not isinstance(wish_text, str) or not wish_text.strip():
-            return {"success": False, "error": "必须写明许下的愿望（wish_text）"}
-        wish_text = wish_text.strip()
-        target = self.combat._combat_entity_refs().get(params.get("target_ref", ""))
-        if params.get("target_ref") and not target:
-            return {"success": False, "error": "target_ref不是当前合法目标"}
-
-        budget_error = self._consume_action_or_error(player)
-        if budget_error:
-            return budget_error
-
-        interrupt = self.combat.initiate_wish(player, wish_text, target)
-        self._pending_interrupts.append(interrupt)
-
-        return {
-            "success": True,
-            "action": "声明许愿",
-            "interrupt": interrupt.to_dict(),
-            "instruction": "需要DM裁定「某人」以何种扭曲方式实现愿望及轮回者付出的代价"
-        }
+    # ---------- 2026-09-28 新回合动作：cast/rest ----------
 
     def _escape_action_cost(self, escaper: "Entity") -> int:
         """逃跑出手价（2026-11-10 公式化）：max(1, 敌方当前速度 − 我方当前速度)。
@@ -783,9 +711,9 @@ class CombatHandlersMixin:
         cast = None
         for name, inst in ally.dao_wen.items():
             # 背负：自我伤害类，自主角色不得自行发动。
-            # 透支：只把资源换成法力、不改变战场，自主角色不为此花掉唯一次出手
+            # 聚能：只把出手机会换成法力，不直接改变战场，自主角色不主动选择
             # （2026-11-01 出生自带给每个人之后，不排除会挤掉真正的攻击）。
-            if not ally.can_use_daowen(name) or name in {"背负", "透支"}:
+            if not ally.can_use_daowen(name) or name in {"背负", "聚能"}:
                 continue
             daowen_x = self._ally_daowen_x(ally, name, target)
             if daowen_x < 1:

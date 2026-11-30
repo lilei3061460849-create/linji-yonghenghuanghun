@@ -182,30 +182,6 @@ class AvailableActionsMixin:
         elif phase == "in_combat":
             available = self._get_combat_actions()
             player = self.state.player
-            if player and player.has_status("束缚"):
-                subphase = self.state.combat_subphase
-                allowed_by_subphase = {
-                    CombatSubphase.PLAYER_ACTIONS.value: {
-                        "cast", "define_spell", "use_daowen",
-                        "prepare_monster_phase"},
-                    CombatSubphase.AWAIT_ROUND_START.value: {"round_start"},
-                }
-                allowed = allowed_by_subphase.get(subphase)
-                if allowed is not None:
-                    available["actions"] = [
-                        action for action in available.get("actions", [])
-                        if action.get("action_type") in allowed
-                        and (action.get("action_type") not in {"cast", "define_spell"}
-                             or action.get("available", True))
-                    ]
-                    available["binding_restriction"] = (
-                        "【束缚】持续期间仅能施法：施放法术cast/define_spell，"
-                        "或直接发动道纹use_daowen（法术由道纹构成，发动单个道纹同属施法）；"
-                        "prepare_monster_phase/round_start只用于推进战斗流程。"
-                    )
-                    existing_note = available.get("note", "")
-                    available["note"] = "；".join(
-                        part for part in (existing_note, available["binding_restriction"]) if part)
             if player and self.combat.chenni_round_blocked(player):
                 allowed_by_subphase = {
                     CombatSubphase.PLAYER_ACTIONS.value: {
@@ -877,12 +853,8 @@ class AvailableActionsMixin:
         idle_allies = [a for a in ally_options
                        if refs[a["ref"]].actions_used_this_round
                        < self.combat.single_round_action_count(refs[a["ref"]])]
-        # 聚能消耗1出手；【跳过】不消耗出手，但会结束当前方回合。
+        # 【跳过】不消耗出手，但会结束当前方回合。
         actions.extend([
-            {"action_type": "focus",
-             "params_schema": {"actor_ref": actor_options},
-             "available": bool(player is not None and player.is_alive),
-             "note": "聚能：消耗1次出手，恢复50%已损法力（向上取整）"},
             {"action_type": "skip",
              "params_schema": {"actor_ref": actor_options},
              "available": bool(player is not None and player.is_alive),
@@ -890,7 +862,6 @@ class AvailableActionsMixin:
         ])
         actions.extend([
             {"action_type": "prepare_attack", "params_schema": {"actor_ref": actor_options}},
-            {"action_type": "declare_wish", "params_schema": {"wish_text": "string", "target_ref": target_options}},
             {"action_type": "declare_escape", "params_schema": {},
              "available": bool(player is not None and player.is_alive),
              "note": (f"逃跑：一次付清{self._escape_action_cost(player) if player else '?'}次出手"
@@ -916,7 +887,7 @@ class AvailableActionsMixin:
         actions.append({
             "action_type": "derive_daowen",
             "params_schema": {
-                "source_daowen": derivative_parents or "需先持有母本道纹（杀伐／透支／再生）",
+                "source_daowen": derivative_parents or "需先持有母本道纹（杀伐／聚能／再生）",
                 "recipient": "player（默认）或现存朋友/员工/临时朋友名称或runtime_id",
                 "cost": "【转换】×1 + 血限2 + 灵魂碎片3",
                 "note": "从该母本衍生池随机列出至多3个未持有选项，随后用 "
@@ -972,6 +943,11 @@ class AvailableActionsMixin:
             except Exception:
                 continue
             ctype = calc.get("cost_type")
+            # 【聚能】以X次出手为代价；候选上限不能超过当前剩余出手。
+            action_cost = int(calc.get("action_cost", 0) or 0)
+            if action_cost > max(0, self._action_budget_of(actor)
+                                 - actor.actions_used_this_round):
+                continue
             # 2026-11-09：多途径收成单途径后，【再生】只看法力，【献锋】只看攻击力。
             if ctype == "攻击力" and calc.get("cost_attack", 0) > actor.effective_attack_power():
                 continue
@@ -1055,8 +1031,8 @@ class AvailableActionsMixin:
     # ==================== 核心行动接口 ====================
 
     _COMBAT_ONLY_ACTIONS = {
-        "prepare_attack", "resolve_attack", "attack", "declare_wish", "declare_escape",
-        "declare_parry", "cast", "focus", "rest", "skip",
+        "prepare_attack", "resolve_attack", "attack", "declare_escape",
+        "declare_parry", "cast", "rest", "skip",
         "deploy_employee", "lianxin_in_battle", "declare_evolution",
         "prepare_monster_phase", "resolve_monster_phase", "monster_phase",
         "round_start", "round_end",
@@ -1070,25 +1046,9 @@ class AvailableActionsMixin:
     }
 
     _PRIORITY_GATED_ACTIONS = {
-        "use_daowen", "cast", "focus", "rest", "skip",
-        "prepare_attack", "resolve_attack", "declare_wish", "declare_escape",
+        "use_daowen", "cast", "rest", "skip",
+        "prepare_attack", "resolve_attack", "declare_escape",
         "deploy_employee", "define_spell", "command_ally", "resolve_ally_phases",
-    }
-
-    # 需要执行【束缚】行动分类的主动入口。回合推进、怪物阶段提交、强制选择和战终结算
-    # 不在此列；这些是流程/反应，不是目标主动使用的行动。
-    _BOUND_RESTRICTED_ACTIONS = {
-        "declare_parry", "use_daowen", "use_resonance", "consume_item",
-        "cast", "focus", "prepare_attack", "resolve_attack",
-        "declare_wish", "declare_escape", "deploy_employee",
-        "define_spell", "undefine_spell", "lianxin_in_battle",
-        "declare_evolution", "activate_duel_relic", "use_black_card",
-        "use_crime_vault", "fire_godfather_revolver", "select_shared_dragon_heart",
-        "declare_fuyuebei_toll", "devour_monster",
-        "declare_tail_sacrifice",
-        "enslave_as_chizu", "blood_feast", "use_truth_eye",
-        "command_ally", "resolve_ally_phases",
-        "unlock_dragon_trait",
     }
 
     def _bound_action_actor(self, action_type: str, params: dict) -> Optional[Entity]:
@@ -1106,28 +1066,3 @@ class AvailableActionsMixin:
             if len(matches) == 1:
                 return matches[0]
         return self.state.player
-
-    @staticmethod
-    def _is_allowed_bound_spell_action(action_type: str, params: dict) -> bool:
-        """束缚只放行施法：瞬发、自定义法术，以及规则定义中同属施法的单个道纹发动。"""
-        if action_type in {"define_spell", "use_daowen"}:
-            return True
-        if action_type != "cast":
-            return False
-        if "flow" in params or "huangfu_spell" in params:
-            return params.get("kind") in (None, "flow", "instant")
-        return params.get("kind") in {"spell", "daowen"}
-
-    def _is_bound_ally_spell_command(self, ally: Entity, params: dict) -> bool:
-        """束缚的友方仅可被命令施放已由【黄符】授予的瞬发法术。"""
-        instruction = params.get("instruction", "")
-        if not isinstance(instruction, str):
-            return False
-        for verb in self._ALLY_DAOWEN_VERBS:
-            if instruction.startswith(verb):
-                rest = instruction[len(verb):].strip()
-                spell_name = rest.split()[0] if rest else ""
-                return (bool(spell_name)
-                        and any(spell.name == spell_name for spell in ally.spells)
-                        and (ally.runtime_id, spell_name) in self.state.huangfu_grants())
-        return False

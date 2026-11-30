@@ -10,7 +10,7 @@ from ..enums import GamePhase, CombatSubphase
 
 
 def handle_deploy_employee(engine: Any, params: Dict[str, Any]) -> Dict[str, Any]:
-    """派遣[员工]出战：消耗玩家1出手"""
+    """派遣[员工]出战：不消耗轮回者出手"""
     employee_ref = params.get("employee_ref", "")
     emp = None
     if isinstance(employee_ref, str) and employee_ref.startswith("employee:"):
@@ -36,16 +36,12 @@ def handle_deploy_employee(engine: Any, params: Dict[str, Any]) -> Dict[str, Any
     duel_error = engine._check_duel_turn_or_error(engine.state.player)
     if duel_error:
         return duel_error
-    budget_error = engine._consume_action_or_error(engine.state.player)
-    if budget_error:
-        return budget_error
     emp.is_deployed = True
     emp.deployed_at_round = max(1, engine.state.current_round)
-    engine._advance_duel_turn()
     return {
         "success": True, "action": "派遣员工",
         "result": {"employee": name, "deployed_at_round": emp.deployed_at_round},
-        "note": "本次派遣已消耗玩家1出手",
+        "note": "派遣不消耗轮回者出手",
         "state": engine.combat._get_combat_state(),
     }
 
