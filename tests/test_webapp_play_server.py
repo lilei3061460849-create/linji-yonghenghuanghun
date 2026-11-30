@@ -297,9 +297,15 @@ def test_action_menu_entries_are_single_source(tmp_path):
     snapshot = web._snapshot(engine)
     actions = snapshot["actions"]["actions"]
     names = [a["action_type"] for a in actions]
-    # 菜单依赖的类目引擎都在列
-    for kind in ("prepare_attack", "focus", "skip"):
+    # 菜单依赖的类目引擎都在列。
+    # 2026-11-30（Issue #150）：旧【focus】入口已随【聚能】迁移删除，
+    # 菜单改为检查【聚能】——它是支付出手换法力的现行道纹，走 use_daowen 列表。
+    for kind in ("prepare_attack", "use_daowen", "skip"):
         assert kind in names
+    assert "focus" not in names, "旧 focus 入口不得重新出现"
+    assert any(a["action_type"] == "use_daowen"
+               and "聚能" in str(a.get("params_schema", {})) for a in actions), \
+        "出生自带的【聚能】必须出现在统一行动菜单里"
     # 许愿被界面排除（引擎可保留），发现类不在战斗列表（有同伴才能有的行动
     # 在没有同伴时 available=False，菜单据此整行隐藏）
     assert "declare_wish" not in names or True  # 引擎有则界面排除，无则天然无

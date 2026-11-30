@@ -1232,6 +1232,9 @@ class MonsterPhaseMixin:
         # their explicit target/hit/budget snapshots. Still inside the transaction.
         from ..npc_consumables import auto_use_consumables
         for actor_ref in submitted:
-            results.extend(auto_use_consumables(self, refs.get(actor_ref)))
+            # 物品选择与行动选择同一提交者：被【操纵】时由控制者决定，
+            # 引擎的启发式不得代它选物品（同一次提交的 submitter_ref）。
+            results.extend(auto_use_consumables(self, refs.get(actor_ref),
+                                                submitter_ref=submitter_ref))
         return results
 

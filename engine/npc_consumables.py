@@ -387,15 +387,27 @@ _AID_DEBUFFS = frozenset({"坏死", "勾魂", "退化", "伤痕", "畸变", "蒙
                          "弱化", "干扰", "手雷减攻", "加害", "大梦"})
 
 
-def auto_use_consumables(combat, actor, opponents=None):
+def auto_use_consumables(combat, actor, opponents=None, *, submitter_ref: str = ""):
     """一次自主决策扫描实有物品；每个副本各尝试一次，不占出手/推进时间。
 
     怪物在本次完整提交后调用；自主盟友/地图NPC在选择动作前调用。
     未在战场的单位、耗尽/被动物品、无合适目标不使用、不扣耐久。
+
+    **【操纵】边界（Issue #150 C 项）**：使用消耗品是【操纵】明确覆盖的行动，
+    因此被操纵角色的物品选择必须来自持有选择权者，不能由引擎的启发式代选。
+    `submitter_ref` 是这次「替它选物品」的人；与其它行动入口同一口径——
+    调用方传入提交者身份，控制权不在提交者手里时整轮扫描直接放弃（零副作用），
+    而不是先花掉物品再判断权限。不消耗出手/不推进时间这一点保持不变。
+
+    这些不占出手的主动使用是否各占一次【操纵】名额，用户尚未裁定；
+    在裁定前不给它们单独计数，也不把它们改成消耗出手。
     """
     state = combat.state
     if (actor is None or actor is state.player or not actor.is_alive
             or actor.is_departed or actor.has_retreated or state.is_sealed_away(actor)):
+        return []
+    if combat.caozuo_check(actor, "使用消耗品",
+                           {"controller_ref": submitter_ref}, consume=False):
         return []
     if opponents is None:
         if actor not in state.get_all_player_side() + state.get_all_enemy_side():

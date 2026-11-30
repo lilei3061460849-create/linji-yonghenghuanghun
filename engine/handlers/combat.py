@@ -724,6 +724,8 @@ class CombatHandlersMixin:
         prefix, index, ally = candidate
         ally_ref = f"{prefix}:{index}"
         target = min(enemies, key=lambda e: e.current_hp)
+        # 物品与行动同一口径：被【操纵】的同伴，其物品选择权在控制者手里，
+        # 引擎按规则写死的自主扫描不得代它选（详见 npc_consumables 的边界说明）。
         entry = {"ally": ally.name, "actions": [],
                  "consumables": auto_use_consumables(self.combat, ally)}
         cast = None
