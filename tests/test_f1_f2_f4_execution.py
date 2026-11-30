@@ -287,7 +287,14 @@ def test_zhenhun_nail_shackles_and_optional_zero_speed():
     assert r["success"], r
     assert m.has_status("束缚")
     assert engine.state.consumables[0].current_uses == 2
-    assert not engine.combat.can_act(m)
+    # 规则正文：束缚X「使[目标]无法发动天生道纹，持续X」——它只封天生道纹，
+    # 不夺走出手，也不禁止攻击/施法/消耗品，所以目标仍然可以行动。
+    assert engine.combat.can_act(m)
+    engine.state.duel_turn = "opponent_side"  # 交替出手：轮到怪物侧才能提交它的道纹
+    blocked = engine.execute_action("use_daowen", {
+        "actor_ref": f"enemy:{engine.state.enemies.index(m)}",
+        "daowen_name": "杀伐", "x": 1, "target_ref": "player:0"})
+    assert blocked["success"] is False and "束缚" in blocked["error"]
     # 非轮回者目标拒绝速度归零
     r = engine.execute_action(
         "consume_item", {"name": "镇魂铁钉", "target_ref": "enemy:0", "zero_speed": True})

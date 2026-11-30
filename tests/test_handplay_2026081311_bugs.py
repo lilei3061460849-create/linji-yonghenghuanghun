@@ -173,8 +173,8 @@ def test_wusuoqiu_points_redeem_at_standard_rate():
     assert any("无所求" in a for a in r["result"]["applied"])
     assert engine.state.attribute_points == 1, "第一次拒绝只给1点，不足以兑换"
     assert p.mana_limit == ml and p.speed_limit == sp, "1点属性点换不到任何面板"
-    # 再拒绝一次（遗忘书屋）攒够 2 点，按正文兑 1 点法限
-    _resolve_reject(engine, "遗忘书屋", 4)
+    # 再拒绝一次（无名碑林）攒够 2 点，按正文兑 1 点法限
+    _resolve_reject(engine, "无名碑林", 2)
     assert engine.state.attribute_points == 2
     rr = engine.execute_action("redeem_attribute_points", {"allocations": {"mana_points": 2}})
     assert rr["success"], rr
@@ -198,8 +198,9 @@ def test_wusuoqiu_points_accumulate_in_pool():
     engine = _engine("wusuoqiu_accum")
     engine.state.relics.append(Relic(name="无所求", effect=""))
     base = engine.state.attribute_points
-    # 祭坛2＝拒绝：无事发生；遗忘书屋4＝拒绝：无事发生
-    for event, oid in (("祭坛", 2), ("遗忘书屋", 4)):
+    # 祭坛2＝拒绝：无事发生；无名碑林2＝拒绝：无事发生
+    # （遗忘书屋只有 1=《禁忌法典》/2=《自我剖析》/3=拒绝 三个选项，旧 option 4 已不存在）
+    for event, oid in (("祭坛", 2), ("无名碑林", 2)):
         _resolve_reject(engine, event, oid)
     assert engine.state.attribute_points == base + 2, "两次真拒绝应累计2点属性点"
 

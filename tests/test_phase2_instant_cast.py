@@ -357,7 +357,8 @@ def test_instant_stress_three_steps_third_interrupted():
 
 
 def test_instant_second_step_reads_real_mana_after_first():
-    # 0 法力起手：透支（流血代价）先产法力，杀伐再花掉——只有逐步读取真实法力才能成立
+    # 0 法力起手：聚能（支付出手）先产法力，杀伐再花掉——只有逐步读取真实法力才能成立。
+    # 【聚能X】给的是[法限]的10X%：法限30、X=2 → ceil(30×2/10)=6 点法力。
     engine = _setup("p2_rolling", mana=0)
     player, foe = engine.state.player, engine.state.enemies[0]
     hp_foe0 = foe.current_hp
@@ -365,9 +366,9 @@ def test_instant_second_step_reads_real_mana_after_first():
                  [{"x": 2}, {"x": 2, "dodge": False}], target=foe)
     assert resp["success"], resp
     assert _statuses(resp) == [STEP_COMPLETED, STEP_COMPLETED]
-    assert resp["result"]["step_results"][0]["mana_gained"] == 2
+    assert resp["result"]["step_results"][0]["mana_gained"] == 6
     assert foe.current_hp < hp_foe0
-    assert player.current_mana == 0
+    assert player.current_mana == 4  # 6 点法力、杀伐X=2 花掉 2 点
 
 
 def test_execution_interrupts_when_daowen_becomes_unusable():
@@ -622,7 +623,10 @@ def test_instant_silence_mask_interrupts_cost_daowen_step():
     player, foe = engine.state.player, engine.state.enemies[0]
     engine.state.relics.append(Relic("缄默面具", ""))
     hp_foe0 = foe.current_hp
-    resp = _cast(engine, "发动杀伐X于目标→发动聚能X于自身",
+    # 【缄默面具】只封"支付代价"的道纹；【聚能】付出的是出手（行动预算，不是代价），
+    # 因此这里用真付生命代价的【燃命】作为第二步，验证拦截发生在单步前置里。
+    _give(player, "燃命")
+    resp = _cast(engine, "发动杀伐X于目标→发动燃命X于自身",
                  [{"x": 1, "dodge": False}, {"x": 1}], target=foe)
     assert resp["success"], resp
     sr = resp["result"]["step_results"]
