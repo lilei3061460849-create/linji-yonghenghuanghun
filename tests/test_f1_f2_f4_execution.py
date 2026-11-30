@@ -245,21 +245,28 @@ def test_jidai_cannot_outpace_chaopin():
                          f"经超频买回{bought}速度，净{net:+d}——非负即可无限永动")
 
 
-def test_nixingzhe_grants_touzhi_daowen():
+def test_nixingzhe_grant_is_idempotent_for_birth_daowen():
     e = GameEngine(db_path="/tmp/test_f2_nixingzhe.db", rng_seed=1)
     e.execute_action("setup_attributes", {
         "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
-    finish_initial_daowen(e)
+    # only_prefer=False：这个用例要看「出生自带道纹」本身，
+    # 不能被夹具的"只保留偏好道纹"旁路清掉【聚能】。
+    finish_initial_daowen(e, only_prefer=False)
     e.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     e.execute_action("setup_choose_region", {"region": "龙心谷"})
     e.state.phase = "pre_battle"
     e.event_pool.current = "逆行者"
-    assert "透支" not in e.state.player.dao_wen
+    # 【聚能】出生自带（见 engine/gamedata.py::BIRTH_DAOWEN），
+    # 因此「接过余火」对任何角色都走"已掌握 → 10[碎片]"这一支；
+    # 旧口径断言的【透支】已被并入【聚能】，不能再要求授予一个旧名。
+    assert "聚能" in e.state.player.dao_wen
     hp0 = e.state.player.current_hp
+    shards0 = e.state.shards
     r = e.execute_action("resolve_event", {"event": "逆行者", "option_id": 2})
     assert r["success"], r
     assert e.state.player.current_hp == hp0 - 10
-    assert "透支" in e.state.player.dao_wen
+    assert e.state.shards == shards0 + 10, "已掌握时改为10碎片（条文原文）"
+    assert "聚能" in e.state.player.dao_wen and "透支" not in e.state.player.dao_wen
 
 
 # ==================== F4：四件处理器 ====================

@@ -1230,11 +1230,13 @@ class MonsterPhaseMixin:
                     break
         # Only after all submitted attacks/casts: automatic items cannot invalidate
         # their explicit target/hit/budget snapshots. Still inside the transaction.
-        from ..npc_consumables import auto_use_consumables
+        # 引擎自主用物品（不占出手、不推进时间）只可能出自引擎自己的决策，
+        # 不存在"轮到控制者替它选物品"这一手。因此物品扫描固定按"引擎自己"
+        # 提交；选择权在别处时 auto_use_consumables 直接放弃（零副作用）。
+        # 这样同一种子跑两次的日志也一致，不会把运行期随机 id 带进结果。
+        from ..npc_consumables import AUTONOMOUS_SUBMITTER, auto_use_consumables
         for actor_ref in submitted:
-            # 物品选择与行动选择同一提交者：被【操纵】时由控制者决定，
-            # 引擎的启发式不得代它选物品（同一次提交的 submitter_ref）。
             results.extend(auto_use_consumables(self, refs.get(actor_ref),
-                                                submitter_ref=submitter_ref))
+                                                submitter_ref=AUTONOMOUS_SUBMITTER))
         return results
 

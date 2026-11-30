@@ -23,6 +23,10 @@ from .models import StatusEffect
 from .enums import GamePhase
 from .consumables import WING_MODES, WING_STATUS_LIFESTEAL, WING_STATUS_SUPPRESS
 
+# 引擎自主决策的提交者标识：不是任何具体角色，代表"引擎按规则自动选"。
+# 被【操纵】的角色选择权在控制者手里时，它与这个标识不等，扫描即放弃。
+AUTONOMOUS_SUBMITTER = "engine:auto"
+
 TOOL_NAMES = frozenset({"反怪物电击枪", "备用血泵", "强光探照灯", "高压水枪", "储能电池", "急救箱", "干扰仪", "高爆手雷"})
 NAMED_COMBAT_ITEMS = frozenset({"定命丸", "灼罪钉", "怒火针", "破障晶", "洗劫面具"})
 

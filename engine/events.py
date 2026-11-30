@@ -725,16 +725,21 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         applied.append("赴火者作为朋友加入")
         return {"applied": applied, "instructions": instructions}
     elif event_name == "逆行者" and text.startswith("接过余火"):
-        # 2026-10-14：【余火印】整段删除（extra 方案废弃），改授【透支】道纹；
+        # 2026-10-14：【余火印】整段删除（extra 方案废弃），改授出生道纹；
         # 已掌握时改为获得10碎片，避免生命10买空气。
+        # 2026-11-30（Issue #150）：旧名【透支】已并入注册名【聚能】。
+        # 【聚能】是所有角色出生自带的道纹，所以这条"学会"分支在现行架构下
+        # 永远只会走到"已掌握→10碎片"。保留原文案与支付不变（条文仍是
+        # 「生命10，学会道纹」），只把名字换成现行注册名，不再授予一个
+        # 运行期不存在的旧名道纹。
         _pay_numeric("生命", 10)
         applied.append("生命10")
-        if "透支" not in engine.state.player.dao_wen:
-            _grant_daowen(engine.state.player, "透支", 1)
-            applied.append("学会道纹·透支")
+        if "聚能" not in engine.state.player.dao_wen:
+            _grant_daowen(engine.state.player, "聚能", 1)
+            applied.append("学会道纹·聚能")
         else:
             engine.state.shards += 10
-            applied.append("已掌握透支，改为获得10碎片")
+            applied.append("已掌握聚能，改为获得10碎片")
         return {"applied": applied, "instructions": instructions}
     elif event_name == "皮衣店" and text.startswith("试穿"):
         engine.state.event_modifiers["next_battle_first_round_shield"] = 30
