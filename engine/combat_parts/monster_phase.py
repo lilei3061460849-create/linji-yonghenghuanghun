@@ -27,7 +27,11 @@ class MonsterPhaseMixin:
     # 怪物已激活的道纹 / 已进化的怪物（均按战斗重置）
     _monster_activated: dict = {}
     _monster_evolved: set = set()  # 进化（原初X）：本场已进化的怪物 id 集合
-    _monster_daowen_round_used: dict = {}  # 本回合已发动的道纹（DM裁定2026-08-18：跨回合可重复发动）
+    # 本回合已发动的道纹记录（只作观察/战报口径，**不再作发动门禁**）。
+    # 2026-11-30（Issue #150 用户裁决）：取消「同一回合同一道纹只能用一次」。
+    # 现在同回合重复发动与跨回合重复发动同一条规则：冷却/【唯一】/冰冻等
+    # 由 can_use 统一管辖，重复发动按同一 X 计费，不再有一条只针对怪物阶段的限制。
+    _monster_daowen_round_used: dict = {}
 
     def reset_monster_activation(self):
         """战始重置怪物激活状态与战斗遗物状态"""
@@ -46,13 +50,13 @@ class MonsterPhaseMixin:
         self.state.dead_monsters = []
 
     def _monster_round_used(self, monster: Entity) -> set:
-        """该怪物本回合已发动的道纹集合（换回合自动清空）。
+        """该怪物本回合已发动的道纹集合（换回合自动清空）；仅供观察与战报。
 
-        DM裁定（2026-08-18）：怪物可在不同回合重复发动同一
-        道纹（冷却类由 can_use 管辖），每回合每道纹至多一次。
-        原「重复发动则 X 累加 +2×副本阶级」的递增机制已废止，
-        重复发动按同一 X 计费。
-        _monster_activated 保留为持续激活口径，不再作发动门禁。
+        2026-11-30（Issue #150，用户裁决「没必要了」）：原先「每回合每道纹至多
+        一次」是只挂在怪物阶段上的额外限制，与「同一套规则适用于同类对象」冲突，
+        已删除。怪物重复发动道纹与任何角色同口径：冷却/【唯一】/冰冻/debuff 由
+        `can_use` 管，回合一内反复发动按同一 X 计费，每次各占一次出手。
+        本集合保留是为了让战报/预演仍能读到"本回合它都发了些什么"。
         """
         rec = self._monster_daowen_round_used.get(id(monster))
         if rec is None or rec[0] != self.state.current_round:
@@ -144,7 +148,6 @@ class MonsterPhaseMixin:
                                 "reason": "本回合出手已用完"})
                 continue
             activated = self._monster_activated.get(id(monster), set())
-            round_used = self._monster_round_used(monster)
             daowen_options = []
             # 删除白板限制——增援怪/回场怪进场当回合即可发动道纹
             # （R1 首发怪同理）。spawned_round 仍作为出生回合的记录字段保留，但不再
@@ -165,8 +168,9 @@ class MonsterPhaseMixin:
             )
             if not monster.has_status("干扰") and not is_seal_reentry_whiteboard:
                 for name, inst in monster.dao_wen.items():
-                    # 【唯一】（2026-11-02 修复1）：锁死的道纹不再公布为可选行动
-                    if (name in round_used or not monster.can_use_daowen(name)
+                    # 【唯一】（2026-11-02 修复1）：锁死的道纹不再公布为可选行动。
+                    # 2026-11-30：不再按"本回合已发动过"过滤（回合内可重复发动）。
+                    if (not monster.can_use_daowen(name)
                             or name not in DaoWenEngine.list_all()):
                         continue
                     rewritten_as = (self._resonance_rewrites.get(id(monster)) or {}).get(name)
@@ -411,6 +415,7 @@ class MonsterPhaseMixin:
                               hard_cap: int | None = None) -> int:
         """求该道纹此刻可负担的最大 X。返回 0 表示连 X=1 都付不起（prepare 应过滤掉）。"""
         cap = hard_cap if hard_cap is not None else self._DAOWEN_X_PROBE_CAP
+        cap = min(cap, self._monster_x_exchange_cap(monster, effective_name))
         best = 0
         # 探测从 X=1 起步（波及 X≥2 下限 repealed，X=1 合法，
         # X_MIN 装置已整套拔除；上限若连 X=1 都够不到则直接判不可发动）。
@@ -435,14 +440,35 @@ class MonsterPhaseMixin:
             best = x
         return best
 
+    @staticmethod
+    def _monster_x_exchange_cap(monster: Entity, effective_name: str) -> int:
+        """纯交换型道纹（【聚能】）的 X 上限：没有"值得换"的量就别换。
+
+        【聚能】X 支付 X 次出手、换来法限 10X% 的法力。怪物一旦把 X 顶到
+        法限所允许的最大值，就会把整回合出手全烧成法力，然后既没有出手打人，
+        法力也已经满了——这不是策略，是把自己的回合空转掉。
+
+        这里给的是**决策端的上限**（怪物自主选择时最多换到这个 X），
+        与规则代价无关：规则仍允许更大的 X，也允许 X 继续放大到法限对应的上限；
+        只是引擎替怪物做决策时不该主动选择"换来用不掉的法力"。
+        判定标准写成"剩余法力空间 / 每 X 换到的法力"，与【聚能】条文同源
+        （法限 10X%），不另写一张数值表。
+        """
+        if effective_name != "聚能":
+            return MonsterPhaseMixin._DAOWEN_X_PROBE_CAP
+        space = max(0, int(monster.mana_limit) - int(monster.current_mana))
+        if space <= 0:
+            return 0
+        per_x = max(1, math.ceil(int(monster.mana_limit) / 10))
+        return max(1, math.ceil(space / per_x))
+
     def _resolve_monster_daowen_choice(
         self, monster: Entity, choice: dict, refs: dict[str, Entity], activated: set,
         prepared_option: dict,
     ) -> dict:
         name = choice.get("name", "")
         inst = monster.dao_wen.get(name)
-        if (inst is None or name in self._monster_round_used(monster)
-                or not inst.can_use()):
+        if inst is None or not inst.can_use():
             raise ValueError(f"{monster.name}不能发动道纹【{name}】")
         if name not in DaoWenEngine.list_all():
             raise ValueError(f"未知道纹【{name}】")
@@ -785,8 +811,7 @@ class MonsterPhaseMixin:
         """
         name = choice.get("name", "")
         inst = monster.dao_wen.get(name)
-        if (inst is None or name in self._monster_round_used(monster)
-                or not inst.can_use()):
+        if inst is None or not inst.can_use():
             raise ValueError(f"{monster.name}不能发动道纹【{name}】")
         if name not in DaoWenEngine.list_all():
             raise ValueError(f"未知道纹【{name}】")

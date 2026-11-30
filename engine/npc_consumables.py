@@ -397,14 +397,14 @@ def auto_use_consumables(combat, actor, opponents=None, *, submitter_ref: str = 
     怪物在本次完整提交后调用；自主盟友/地图NPC在选择动作前调用。
     未在战场的单位、耗尽/被动物品、无合适目标不使用、不扣耐久。
 
-    **【操纵】边界（Issue #150 C 项）**：使用消耗品是【操纵】明确覆盖的行动，
-    因此被操纵角色的物品选择必须来自持有选择权者，不能由引擎的启发式代选。
-    `submitter_ref` 是这次「替它选物品」的人；与其它行动入口同一口径——
-    调用方传入提交者身份，控制权不在提交者手里时整轮扫描直接放弃（零副作用），
-    而不是先花掉物品再判断权限。不消耗出手/不推进时间这一点保持不变。
+    **【操纵】边界（Issue #150 C 项，2026-11-30 用户裁决）**：使用消耗品是
+    【操纵】明确覆盖的行动，因此被操纵角色的物品选择必须来自持有选择权者，
+    不能由引擎的启发式代选。`submitter_ref` 是这次「替它选物品」的人。
 
-    这些不占出手的主动使用是否各占一次【操纵】名额，用户尚未裁定；
-    在裁定前不给它们单独计数，也不把它们改成消耗出手。
+    裁决原文："占，凡是别人按照你的要求行动都扣操纵名额。" 所以这类**不占出手**
+    的主动使用，每实际用掉一件就各扣 1 次【操纵】名额（不改成消耗出手，
+    出手预算与名额是两本账）。权限先校验、物品后花：校验不通过时整轮扫描
+    直接放弃，零副作用；只有真的用出去的那一件才扣名额。
     """
     state = combat.state
     if (actor is None or actor is state.player or not actor.is_alive
@@ -498,6 +498,10 @@ def auto_use_consumables(combat, actor, opponents=None, *, submitter_ref: str = 
                 continue
             result = consume_ordinary(combat, item, actor)
         if result and result.get("success"):
+            # 每件实际用掉的物品各扣 1 次【操纵】名额（被操纵时才存在名额）。
+            status = combat.caozuo_status_of(actor)
+            if status is not None:
+                combat.caozuo_consumes_use(actor, status)
             logs.append({"type": "npc_consumable", "actor": actor.name,
                          "actor_id": actor.runtime_id, "item": name,
                          "uses_remaining": item.current_uses, "detail": result})

@@ -71,11 +71,12 @@ def _pick_monster_daowen(engine, actor):
     （DM裁定2026-08-18：自保→输出→控制→机制，含半血/收割/连续压制修正）。
     本文件仅保留候选过滤与空候选回退的原有语义。
     """
-    # 2026-11-01：【透支】只把资源换成法力、不改变战场。自动角色能普攻时不为它
+    # 【聚能】（原【透支】）只把出手换成法力、不改变战场。自动角色能普攻时不为它
     # 花掉唯一次出手，故把这类补给项从候选里摘掉（摘空 → 调用方照常提交攻击）。
+    # 名字取注册名：旧名【透支】已并入【聚能】，写旧名等于这条过滤永远不生效。
     if actor.get("attack_target_options"):
         actor["daowen_options"] = [o for o in actor.get("daowen_options", [])
-                                   if o.get("name") not in ("透支",)]
+                                   if o.get("name") not in ("聚能",)]
     from sim.monster_targets import pick_monster_daowen_option
     opts = actor["daowen_options"]
     if not opts:
