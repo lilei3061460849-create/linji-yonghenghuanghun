@@ -57,11 +57,13 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
     }
     
     # 怪物异变代价道纹：仅用于怪物发动时的异变代价倍率，不代表道纹归属类别。
-    MONSTER_MUTATION_COST_DAOWEN = ("全力", "必中", "飞行")  # 保留怪物发动这三种异变代价道纹时的专用代价倍率
+    # 怪物出厂自带的原始道纹（配置集合；代价一律取自各道纹自己的条文，
+    # 不存在「怪物专用倍率」）。异变代价的数值只由 DaoWenEngine 的 cost_mutation 给出：
+    # 全力异变5X、必中异变X、飞行冷却X、封印异变X……全员同口径。
+    MONSTER_MUTATION_COST_DAOWEN = ("全力", "必中", "飞行")
     ORIGINAL_MONSTER_DAOWEN = MONSTER_MUTATION_COST_DAOWEN  # 旧代码/测试兼容别名
-    # 这三种道纹每次实际发动时支付异变5X（X 恒为面板/借用时写定的值；
-    # 道纹递增机制已废止）；效果持续期间（未再次发动）不再重复计费。
-    # 必中为次数型（下X次选择[目标]无法闪避），余数记在 entity._bizhong_left。
+    # 【原初X】的固有汇率：借用道纹本身支付异变5X，这是原初条文的一部分，
+    # 与「怪物身份」无关（轮回者经残韵/事件发动原初同样付 5X）。
     YUANCHU_COST_RATE = 5
     # 波及X（2026-08-21）：你发动的道纹同时作用于所有拥有波及效果的目标。
     # 数值键：效果的总数值在所有目标（本次[目标]+波及目标，均排除施法者自身）

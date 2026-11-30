@@ -328,9 +328,6 @@ def make_monster_entity(monster_def: dict):
         m.dao_wen[dw_name] = DaoWenInstance(
             dao_wen=DaoWen(name=dw_name, formula="", cost_type="", cost_formula="", effect_formula=""),
             x_value=(x if x is not None else 0), x_free=(x is None))
-    from .gamedata import ORIGINAL_MONSTER_DAOWEN
-    if any(name in ORIGINAL_MONSTER_DAOWEN for name in m.dao_wen):
-        m._had_monster_daowen = True
     # 注意：不在此设 is_flying。飞行是状态，由消耗品（血翼／烬翼）的飞行选项结算。
     # （已删除"登场回合不出道纹"的白板限制）。
     return m

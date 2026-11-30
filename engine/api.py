@@ -48,7 +48,7 @@ from .events import EventPool, TWISTED_TOOL_LIBRARY
 from .rule_repository import RuleRepository
 from .spell_execution import InterruptReason, SpellExecution
 from .dungeons import DEFAULT_INDEX
-from .gamedata import (REGION_EXCLUSIVE_DAOWEN, MONSTER_MUTATION_COST_DAOWEN,
+from .gamedata import (REGION_EXCLUSIVE_DAOWEN,
                        SHAFA_LOOP_DAOWEN,
                        UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN, FIRST_EMBRACE_DAOWEN,
                        learnability_error)
@@ -2619,8 +2619,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """
         if source not in holder.dao_wen or self._conversion_capacity_error(holder, source, dest):
             return False
-        if holder.entity_type == "怪物" and source in MONSTER_MUTATION_COST_DAOWEN:
-            holder._had_monster_daowen = True
         old = holder.dao_wen[source]
         if dest not in holder.dao_wen:
             converted = DaoWenInstance(DaoWen(

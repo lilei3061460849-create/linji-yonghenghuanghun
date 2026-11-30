@@ -122,7 +122,15 @@ class CostPaymentMixin:
         return None
 
     def pay_daowen_numeric_cost(self,name,calc,caster,*,dragon_heart_use=0,cost_share_target_ref=""):
-        """同一份数值代价结算：正常效果与被闪避/血影免去效果的发动共用，不双付。"""
+        """同一份数值代价结算：正常效果与被闪避/血影免去效果的发动共用，不双付。
+
+        幂等按 calc 记账：同一份 calc（同一次发动）无论被哪条路径调用几次，
+        数值代价只真正结算一次，后续调用原样返回第一次的结算结果。
+        这样「代价先付、再判迷失/救赎、最后结算效果」与「效果层顺带支付」
+        两条路径不会重复扣费（Issue #150 D）。
+        """
+        if "_numeric_cost_paid" in calc:
+            return calc["_numeric_cost_paid"]
         cost_spec = None
         if "cost_hp" in calc:
             cost_spec = ("生命", calc["cost_hp"], "bleed_cost")
@@ -138,8 +146,10 @@ class CostPaymentMixin:
             cost_spec = ("速限", calc["cost_speed_limit"], "speed_cap_cost")
         elif "cost_speed" in calc:
             cost_spec = ("速度", calc["cost_speed"], "fatigue_cost")
-        elif "cost_mutation" in calc and caster.entity_type != "怪物":
-            # 怪物原始道纹在两阶段怪物流程中已先支付异变5X；此处只补轮回者/同伴的同类代价。
+        elif "cost_mutation" in calc:
+            # 异变代价对所有角色同口径：数值取自道纹自己条文里的 cost_mutation
+            # （全力异变5X、必中异变X、封印异变X……）。怪物在发动阶段同样经这里
+            # 支付，与轮回者/朋友/员工没有区别；不再按身份跳过。
             cost_spec = ("异变", calc["cost_mutation"], "mutation_cost")
         if cost_spec is not None:
             cost_type, amount, effect_type = cost_spec
@@ -155,9 +165,11 @@ class CostPaymentMixin:
                 # 保留既有公开字段，同时以owner/shared_with暴露共罪拆分详情。
                 cost_effect["actual_damage"] = payment["actual_paid"]
                 cost_effect["hp_after"] = caster.current_hp
+            calc["_numeric_cost_paid"] = cost_effect
             return cost_effect
         elif cost_share_target_ref:
             raise ValueError("该道纹没有可由【共罪】共同承担的数值代价")
+        calc["_numeric_cost_paid"] = None
         return None
 
 

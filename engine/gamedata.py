@@ -27,7 +27,8 @@ RACE_EXCLUSIVE_DAOWEN = {
 # 血族专属道纹集合当前为空；原【消灾】已转换为消耗品【逆命筹】。
 BLOODLINE_EXCLUSIVE_DAOWEN = frozenset()
 
-# 仅保留怪物发动异变代价道纹时的特殊代价倍率；不是道纹分类或学习门禁。
+# 怪物出厂自带的原始道纹（配置集合，不是道纹分类、不是学习门禁，
+# 也**不携带任何专用代价倍率**：代价一律取自各道纹自己的条文）。
 MONSTER_MUTATION_COST_DAOWEN = {"全力", "必中", "飞行"}
 # 旧代码/测试兼容别名：不再用于归属分类。
 ORIGINAL_MONSTER_DAOWEN = MONSTER_MUTATION_COST_DAOWEN

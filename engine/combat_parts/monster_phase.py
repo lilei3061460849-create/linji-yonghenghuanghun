@@ -700,27 +700,19 @@ class MonsterPhaseMixin:
                         "reason": mana_error, "trigger_spell_logs": trigger_logs}
 
         # 残韵改写只替换本次结算：不支付源道纹代价，也不将源道纹记为已激活。
-        mutation_cost_paid = False
         if rewritten_as:
             consumed = self.consume_resonance_rewrite(monster, name)
             if consumed != rewritten_as:
                 raise ValueError("残韵改写已变化，请重新prepare_monster_phase")
-        # 三种异变代价道纹与封印照常支付异变；只有非怪物角色可能触发迷失。
-        elif ((name in self.MONSTER_MUTATION_COST_DAOWEN and calc.get("cost_type") != "冷却")
-              or name == "封印"):
-            mutation_cost = (self.YUANCHU_COST_RATE * effective_x
-                             if name in self.MONSTER_MUTATION_COST_DAOWEN else effective_x)
-            paid = monster.add_mutation(mutation_cost)
-            mutation_cost_paid = mutation_cost > 0
-            if paid.get("lost"):
-                self._resolve_mutation_lost(monster, {
-                    "timing": "monster_action", "source": name, "source_type": "daowen",
-                    "actor": monster, "target": monster, "mechanic": "cost",
-                    "subtype": "mutation", "amount": mutation_cost,
-                    "tags": {"daowen", "active_payment"}})
-                return {"monster": monster.name, "lost": name,
-                        "note": "支付异变后触发【迷失】"}
-
+        else:
+            # 数值代价先付（异变/生命/血限/法限/速度/碎片…），与效果是否命中无关：
+            # 效果层随后经 pay_daowen_numeric_cost 再走一次时按 calc 幂等，不会重复扣费。
+            # 付完立刻查救赎——代价可能正好把怪物推入救赎条件。
+            self.pay_daowen_numeric_cost(effective_name, calc, monster)
+            redemption = self._monster_post_payment_redemption(
+                monster, name, effective_x, effective_name, trigger_logs)
+            if redemption:
+                return redemption
         if not rewritten_as:
             activated.add(name)
             self._monster_round_used(monster).add(name)
@@ -730,14 +722,6 @@ class MonsterPhaseMixin:
         monster.actions_used_this_round += 1
         self.consume_tamper(monster,tamper_rule)
         self.pay_daowen_cooldown(effective_name,calc,monster)
-        if mutation_cost_paid:
-            redemption = self.check_redemption(monster)
-            if redemption:
-                return {"monster": monster.name, "daowen_activated": name,
-                        "x": effective_x, "resolves_as": effective_name,
-                        "interrupted_by_redemption": True, "redemption": redemption,
-                        "trigger_spell_logs": trigger_logs}
-
         aoe_targets_override = None
         if effective_name == "波及":
             # 波及X：按显式提交逐目标建立/解除波及标记（持续∞，[战终]清除）。
@@ -777,18 +761,22 @@ class MonsterPhaseMixin:
                     target, "生命", 10,
                     cost_share_target_ref=choice.get("cost_share_target_ref", ""),
                     cost_context={"timing": "reaction", "source": "血影", "source_type": "relic", "tags": {"active_payment"}})
-                return {"monster": monster.name, "daowen_activated": name,
-                        "resolves_as": effective_name, "target": target.name, "blood_shadow": True,
-                        "trigger_spell_logs": trigger_logs}
+                return (self._monster_post_payment_redemption(
+                            monster, name, effective_x, effective_name, trigger_logs)
+                        or {"monster": monster.name, "daowen_activated": name,
+                            "resolves_as": effective_name, "target": target.name,
+                            "blood_shadow": True, "trigger_spell_logs": trigger_logs})
             elif dodge and target.has_status("束缚"):
                 # 【束缚】只能施法：道纹提交的闪避同样不可用（与 resolve_attack 同口径）。
                 pass
             elif dodge:
                 self.pay_daowen_numeric_cost(effective_name,calc,monster)
                 self._spend_dodge_speed(target, choice.get("dodge_relic_target_ref"))
-                return {"monster": monster.name, "daowen_activated": name,
-                        "resolves_as": effective_name, "target": target.name, "dodged": True,
-                        "trigger_spell_logs": trigger_logs}
+                return (self._monster_post_payment_redemption(
+                            monster, name, effective_x, effective_name, trigger_logs)
+                        or {"monster": monster.name, "daowen_activated": name,
+                            "resolves_as": effective_name, "target": target.name,
+                            "dodged": True, "trigger_spell_logs": trigger_logs})
 
         execution = self.apply_daowen_effect(
             effective_name, calc, monster, target,
@@ -797,6 +785,24 @@ class MonsterPhaseMixin:
         return {"monster": monster.name, "daowen_activated": name, "x": effective_x,
                 "resolves_as": effective_name, "resonance_rewrite": bool(rewritten_as),
                 "target": target.name, "execution": execution,
+                "trigger_spell_logs": trigger_logs}
+
+    def _monster_post_payment_redemption(self, monster: Entity, name: str,
+                                         effective_x: int, effective_name: str,
+                                         trigger_logs: list) -> Optional[dict]:
+        """代价已付、效果尚未结算时统一做一次救赎检查。
+
+        异变/削血/法限等代价都可能让怪物在「代价付完」这一刻落入救赎条件。
+        无论本次效果随后是被闪避、被血影取消，还是正常结算，检查位置都一样：
+        代价一付完就查，查中即中止（代价先付、效果不落地——与中断法则同精神）。
+        条件本身只由 check_redemption 判定，不按「付了哪种代价」另开分支。
+        """
+        redemption = self.check_redemption(monster)
+        if not redemption:
+            return None
+        return {"monster": monster.name, "daowen_activated": name,
+                "x": effective_x, "resolves_as": effective_name,
+                "interrupted_by_redemption": True, "redemption": redemption,
                 "trigger_spell_logs": trigger_logs}
 
     def _validate_monster_daowen_schema(
