@@ -53,12 +53,12 @@ def _enter_combat(e: GameEngine) -> None:
     e.state.shards = 10
 
 
-@pytest.mark.parametrize("action_type", DERIVATIVE_ACTIONS)
 def test_touzhi_derivatives_are_now_owned_by_juneng():
     assert set(derivative_rules.pool_of("聚能")) >= {"燃命", "折年", "搏命"}
     assert not derivative_rules.pool_of("透支")
 
 
+@pytest.mark.parametrize("action_type", DERIVATIVE_ACTIONS)
 def test_derivative_actions_are_declared_in_combat(action_type):
     spec = ACTION_REGISTRY.get(action_type)
     assert spec is not None

@@ -57,6 +57,22 @@ SHAFA_LOOP_DAOWEN = (
     "操纵", "束缚", "迟滞", "封印",
 )
 
+# 任意角色出生自带的道纹（见 engine/models.py::Entity 构造不变量）。
+# 「是否已经选过初始道纹」必须按这份名单判定，不能按旧名【透支】：
+# 【透支】已并入【聚能】并只保留读入兼容别名（engine/daowen.py::LEGACY_DAOWEN_ALIASES）。
+BIRTH_DAOWEN = ("聚能",)
+
+
+def has_chosen_initial_daowen(entity) -> bool:
+    """该角色是否已经拥有【发现】得到的初始道纹（出生自带的不算）。
+
+    开局【发现】、选择初始道纹与选择残韵三处共用本函数，
+    避免同一「初始道纹是否已选」的口径在多个入口各写一遍（Issue #150）。
+    """
+    if entity is None:
+        return False
+    return any(name not in BIRTH_DAOWEN for name in getattr(entity, "dao_wen", {}) or {})
+
 
 # 所属副本尚未接入运行时，但计算已实现；局外学习仍按专属道纹拒绝。
 UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN = {
