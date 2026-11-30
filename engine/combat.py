@@ -877,26 +877,6 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         }
         # 万钧印（消耗品，按物品索引=持有者选择）：应对窗口显式请求（wanjunyin=True）
         # 才把这一击改为攻击者对自己发动，触发消耗1点耐久；默认不触发。
-        # 【束缚】禁止目标采取任何被动响应行动。必须先于血影与万钧印结算，
-        # 否则这两条防御旁路会绕过闪避/招架之后的束缚检查。
-        if target.has_status("束缚"):
-            if blood_shadow:
-                result["blood_shadow_success"] = False
-                result["blood_shadow_fail_reason"] = "受【束缚】影响，不能使用被动行动（血影）"
-                blood_shadow = False
-            if wanjunyin is True:
-                result["wanjunyin_success"] = False
-                result["wanjunyin_fail_reason"] = "受【束缚】影响，不能使用被动行动（万钧印改道）"
-                wanjunyin = False
-            if dodge:
-                result["dodge_success"] = False
-                result["dodge_fail_reason"] = "受【束缚】影响，只能施法，无法闪避"
-                dodge = False
-            if parry:
-                result["parry_success"] = False
-                result["parry_fail_reason"] = "受【束缚】影响，只能施法，无法招架"
-                parry = False
-
         # 被改道的一次自攻不会再被改道（_wanjunyin_converted 防 A→B→A 递归）。
         if (not _wanjunyin_converted and wanjunyin is True
                 and attacker is not target and attacker.is_alive
@@ -1217,12 +1197,8 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         return any((entity.runtime_id, spell.name) in grants for spell in entity.spells)
 
     def entity_can_take_active_action(self, entity: Entity) -> bool:
-        """该角色本次是否还能主动行动；【束缚】者仅放行法术行动。"""
-        if self.can_act(entity):
-            return True
-        return (entity.has_status("束缚")
-                and self.can_act(entity, action_type="cast")
-                and self.entity_has_spell_action_option(entity))
+        """该角色本次是否还能主动行动。"""
+        return self.can_act(entity)
 
     def side_can_act(self, side: str) -> bool:
         """该侧是否还有未用完的出手预算（存活且未撤退；get_all_* 已排除死者/撤退者）。
@@ -2153,21 +2129,10 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         return effects
 
     def can_act(self, entity: Entity, action_type: str | None = None) -> bool:
-        """判断实体能否执行指定主动行动。
-
-        【束缚】期间仅放行施法入口（瞬发、自定义法术及直接发动单个道纹）；不传行动类型时
-        按普通行动判断，仍返回不可行动。被【封印】暂离者不在场上，任何行动都不可用。
-        被动响应由受击结算的统一响应门禁处理。
-        """
-        # 2026-11-01：【必中】改口径为「目标无法行动」，任何行动都不可用。
-        # 【束缚】放行施法；法术由道纹构成，直接发动单个道纹同属施法（基础定义·施法）。
-        # 协力施法的发起/填入/发动同属施法操作，一并放行。
+        """判断实体能否执行主动行动；被【封印】暂离者不可行动。"""
         return (entity.is_alive
                 and not self.state.is_sealed_away(entity)
-                and not self.chenni_round_blocked(entity)
-                and (not entity.has_status("束缚")
-                     or action_type in {"cast", "define_spell", "use_daowen",
-                                        "declare_spell", "fill_spell", "release_spell"}))
+                and not self.chenni_round_blocked(entity))
 
     def yapo_target_lock_holder(self, attacker: Entity, target: Entity) -> Optional[Entity]:
         """返回限制这次选目标的【压迫】持有者；没有压迫限制则返回None。

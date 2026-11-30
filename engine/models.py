@@ -578,11 +578,10 @@ class Entity:
             self.relics.append(
                 Relic(name=MONSTER_MANA_RELIC, effect=MONSTER_MANA_RELIC_EFFECT,
                       tags=["怪物自带"]))
-        # 【透支】移出杀伐闭环，改为任意角色出生自带（X每次自选）。
-        # 造物不是角色，不在此列；任何构造路径（工厂/旧档/旧封存）都补齐同一不变量。
-        if self.entity_type != "造物" and "透支" not in self.dao_wen:
-            self.dao_wen["透支"] = DaoWenInstance(
-                dao_wen=DaoWen(name="透支", formula="透支X", cost_type="",
+        # 【聚能】出生自带；造物不是角色，不在此列。任何构造路径都补齐同一不变量。
+        if self.entity_type != "造物" and "聚能" not in self.dao_wen:
+            self.dao_wen["聚能"] = DaoWenInstance(
+                dao_wen=DaoWen(name="聚能", formula="聚能X", cost_type="",
                                cost_formula="", effect_formula=""),
                 x_free=True)
         if self.entity_type != "轮回者":
@@ -860,7 +859,7 @@ class Entity:
         """攻击力＝ 当前法力。
 
         实时读取当前法力，不做快照：法力掉到 0 时每击 0 点，法力被补回来
-        （守夜灯/承露盏/共罪/透支/再生等任何回蓝、怪物的[回始]回满）后攻击力**同步回升**，
+        （守夜灯/承露盏/共罪/聚能/再生等任何回蓝、怪物的[回始]回满）后攻击力**同步回升**，
         并非单调下降。花蓝前要先算清这一笔对后续每击的连带影响。
 
         两处覆盖（均走状态层，故对轮回者/怪物/朋友/员工同口径生效）：
@@ -1211,7 +1210,7 @@ class Entity:
         - 2026-09-09 DM裁定：改为**法力消耗翻倍**，在 spend_mana 里乘 2。
         - 恢复「无法获得[法力]」原意，翻倍逻辑撤销。
           此时战斗内已有多个法力来源（聚能/储能电池/守夜灯/承露盏/
-          透支/法术），效果重新有对象；判定位统一收敛到
+          法术），效果重新有对象；判定位统一收敛到
           `can_gain_mana()` / `gain_mana()`，不再散落各处。
         """
         amount = self.mana_cost(amount)

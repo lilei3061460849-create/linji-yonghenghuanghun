@@ -79,11 +79,11 @@ _SHAFA_PIERCE = "对[目标]造成5X点伤害，无视格挡。"
 _SHAFA_LIFE_LOSS = "使[目标]直接失去5X点生命。"
 _SHAFA_OTHERS = "除[目标]外，所有角色失去5X点生命。"
 
-# ---- 透支衍生：母本只留【枯竭X】一条途径 ----
+# ---- 聚能衍生：沿用已确认的固定收益与各自支付途径 ----
 # 生命4X、血限2X、速度X 三条沿用原倍率：4:1 是【再生】闭环净值归零的硬约束，
 # 速度 k=1 是「卖速买速」不永动的硬约束，均不可抬汇率。
-_TOZHI_GAIN = "你获得X点法力。"
-_TOZHI_GAIN_2X = "你获得2X点法力。"
+_JUNENG_GAIN = "你获得X点法力。"
+_JUNENG_GAIN_2X = "你获得2X点法力。"
 
 # ---- 再生衍生：母本只留【法力X】一条途径 ----
 # 【献锋】支付本回合攻击力X，回复4X生命；该倍率经真实引擎1:1/1:4对照实验验证。
@@ -114,15 +114,15 @@ DERIVATIVE_SPECS: tuple[DerivativeSpec, ...] = (
                    "支付：法力X", _SHAFA_OTHERS,
                    "代价是法力X（不是速度）。除目标外所有角色失去生命；"
                    "把[目标]选成自己就是「敌方与友方全体失血、你不失血」。", 5),
-    # 透支：母本只留【枯竭X】一条途径。
-    DerivativeSpec("燃命", "透支", "生命", 4, "mana_gain",
-                   "支付：生命4X", _TOZHI_GAIN,
+    # 聚能：基础收益由支付X次出手取得；衍生收益保持固定倍率。
+    DerivativeSpec("燃命", "聚能", "生命", 4, "mana_gain",
+                   "支付：生命4X", _JUNENG_GAIN,
                    "生命通道：4:1 已是最简比，且与【再生】闭环守恒，不可抬。"),
-    DerivativeSpec("折年", "透支", "血限", 1, "mana_gain",
-                   "支付：血限X", _TOZHI_GAIN,
+    DerivativeSpec("折年", "聚能", "血限", 1, "mana_gain",
+                   "支付：血限X", _JUNENG_GAIN,
                    "血限通道：费率 1:1（原 2:2 约成最简比，效率不变，门槛减半）。"),
-    DerivativeSpec("搏命", "透支", "速度", 1, "mana_gain",
-                   "支付：速度X", _TOZHI_GAIN,
+    DerivativeSpec("搏命", "聚能", "速度", 1, "mana_gain",
+                   "支付：速度X", _JUNENG_GAIN,
                    "速度通道：k=1，卖 X 速度得 X 法力，避免与【超频】永动。"),
     # 再生：母本只留【法力X】一条途径。
     DerivativeSpec("献锋", "再生", "攻击力", 1, "heal",
@@ -342,10 +342,10 @@ def validate() -> None:
         assert spec.effect_kind in _EFFECT_FIELDS, f"非法效果形态：{spec.name}"
         assert not is_derivative(spec.parent), f"母本不得是衍生道纹：{spec.parent}"
         assert spec.rate >= 1, f"汇率必须为正整数：{spec.name}"
-        # 母本与衍生必须同域：杀伐域只产出「失去生命」，透支域只产法力，再生域只回复。
+        # 母本与衍生必须同域：杀伐域只产出「失去生命」，聚能域只产法力，再生域只回复。
         domain = {"multi_hit": "杀伐", "damage": "杀伐", "ignore_shield": "杀伐",
                   "life_loss": "杀伐", "others_life_loss": "杀伐",
-                  "mana_gain": "透支", "heal": "再生",
+                  "mana_gain": "聚能", "heal": "再生",
                   "growth_heal": "再生", "self_heal": "再生"}[spec.effect_kind]
         assert domain == spec.parent, f"{spec.name}的效果越过母本法则领域：{domain}≠{spec.parent}"
     # 旧名一个都不能还留在现役表里，否则改名等于没改。

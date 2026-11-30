@@ -174,7 +174,7 @@ SYSTEM_PROMPT = """你是第四宇宙游戏的AI玩家。你的任务是根据�
 - 每个**动作槽位**提交**一条**决策；槽位数量由引擎的当前出手预算决定（基础2次，叠加【疯狂】+X、
   遗物 +1、【蓄锐·增】+1 等修正；怪物侧另有自己的预算）。不要假定任何固定的每回合次数，
   更不要把多次独立行动打包进同一条提交
-- 槽位用完、或不想再出手时，提交 prepare_monster_phase 结束己方行动阶段
+- 槽位用完、或不想再出手时，提交当前可用行动中的 skip 结束当前方回合；prepare_monster_phase 仅用于准备敌方行动，不能用来结束己方回合
 - 他人回合的闪避/招架/反应法术，由你在 resolve_attack / resolve_monster_phase 里逐项显式提交，
   引擎不会替你补默认值
 - 招架不是主动行动：在 resolve_attack 的单击中提交 parry=true，先消耗1速度；真刀免疫伤害并返还1速度，空刀不返还
@@ -215,7 +215,7 @@ SYSTEM_PROMPT = """你是第四宇宙游戏的AI玩家。你的任务是根据�
 - cast：施法（带flow时=瞬发法术；params: flow, target_ref, steps[{x, target_ref?, dodge, trigger_spell_choices}], max_iterations?）
 - prepare_attack / resolve_attack：两阶段攻击（先prepare拿一次性token，再逐击显式提交闪避、招架、血影与反应法术）
 - declare_evolution（怪物进化·发动原初X）
-- focus：聚能，1次出手→恢复50%已损法力（向上取整）
+- 【聚能X】：通过 use_daowen 发动，支付X次出手，获得相当于法限10X%的法力；不得再调用旧 focus 行动
 - rest：蓄锐，1次出手→下[回始]获得【蓄锐·增】（出手+1，持续1回合）
 - prepare_monster_phase / resolve_monster_phase：怪物阶段两阶段接口。交替出手下每次只能提交1个行动者的1个行动（道纹或普攻，二选一）；提交后重新prepare继续下一个行动者，直到行动权交回轮回者侧。波及使用者优先提交（prepare快照内的波及目标在阶段执行中可能先阵亡）
 - battle_start / round_start / round_end / battle_end：阶段推进；存在候选时必须显式提交
@@ -466,7 +466,7 @@ def _region_cost_tags(region: str) -> set:
         tag = _COST_TO_TAG.get(calc.get("cost_type"))
         if tag:
             tags.add(tag)
-        # 产出资源也算协同（如【透支】多代价换法力、【超频】买速度）
+        # 产出资源也算协同（如【聚能】以出手换法力、【超频】买速度）
         if calc.get("mana_gain") or calc.get("speed_boost"):
             tags.add("速度")
     return tags
@@ -598,8 +598,8 @@ class PlaceholderBackend(AIBackend):
                 hit_count = actor["base_hits_per_attack"]
                 options = actor["daowen_options"]
                 if options and actor["attack_target_options"]:
-                    # 【透支】只把资源换成法力、不改变战场：能普攻就不为它花掉唯一次出手。
-                    options = [o for o in options if o["name"] != "透支"]
+                    # 【聚能】以X次出手换取法力；能普攻时不优先消耗这项资源转换行动。
+                    options = [o for o in options if o["name"] != "聚能"]
                 if options:
                     option = options[0]
                     dao = {"name": option["name"], "dodge": False, "blood_shadow": False,

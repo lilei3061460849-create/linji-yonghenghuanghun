@@ -606,15 +606,14 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 "prepare_attack": CombatSubphase.PLAYER_ACTIONS.value,
                 "resolve_attack": CombatSubphase.PLAYER_ACTIONS.value,
                 "cast": CombatSubphase.PLAYER_ACTIONS.value,
-                "focus": CombatSubphase.PLAYER_ACTIONS.value,
                 "rest": CombatSubphase.PLAYER_ACTIONS.value,
                 "skip": CombatSubphase.PLAYER_ACTIONS.value,
             }.get(action_type)
             player_actions = {
                 "declare_parry",
                 "use_daowen", "use_resonance", "consume_item",
-                "cast", "focus", "rest", "skip",
-                "declare_wish", "declare_escape", "deploy_employee",
+                "cast", "rest", "skip",
+                "declare_escape", "deploy_employee",
                 "define_spell", "undefine_spell",
                 # 协力施法：发起/填入/发动都是行动阶段的施法类操作。
                 "declare_spell", "fill_spell", "release_spell", "cancel_spell",
@@ -647,22 +646,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     priority_error = self._check_duel_turn_or_error(actor)
                     if priority_error:
                         return priority_error
-            if action_type in self._BOUND_RESTRICTED_ACTIONS:
-                actor = self._bound_action_actor(action_type, params)
-                if (actor is not None and actor.has_status("束缚")
-                        and not self._is_allowed_bound_spell_action(action_type, params)):
-                    return {"success": False,
-                            "error": (f"{actor.name}受【束缚】影响，持续期间只能进行法术行动"
-                                      "（cast(flow=...)或define_spell/cast(kind=spell)），"
-                                      "其他主动行动不可用")}
-
-            if action_type == "command_ally":
-                ally = self.combat._combat_entity_refs().get(params.get("ally_ref", ""))
-                if (ally is not None and ally.has_status("束缚")
-                        and not self._is_bound_ally_spell_command(ally, params)):
-                    return {"success": False,
-                            "error": (f"{ally.name}受【束缚】影响，只能施放【黄符】授予的瞬发法术；"
-                                      "不能执行其他命令行动")}
         return None
 
     def _execute_nested_action(self, action_type: str, params: dict = None) -> dict:
@@ -830,7 +813,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         activity_actor = None
         activity_before = None
         if self.state.phase == "in_combat":
-            active_types = {"use_daowen", "cast", "consume_item", "use_resonance", "focus",
+            active_types = {"use_daowen", "cast", "consume_item", "use_resonance",
                             "resolve_attack", "attack_respond_hit", "resolve_monster_phase",
                             "lianxin_in_battle", "activate_resource", "release_spell"}
             if action_type in active_types:
@@ -995,7 +978,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         # 回合动作重构
         #   attack  → 普攻（等价 prepare_attack+resolve_attack 单步封装；或走prepare/resolve两步）
         #   cast    → 施法（=发动道纹或瞬发自定义施法）
-        #   focus   → 聚能：消耗1出手，恢复50%已损法力（向上取整）
         #   skip/rest → 跳过：结束当前方回合，不耗出手（rest仅为旧调用别名）
         elif action_type in {"skip", "rest"}:
             return self._action_rest(params)
@@ -2109,7 +2091,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             self.state.is_blacklisted = True
 
     # ==================== 出手预算校验 ====================
-    # 覆盖：attack/use_daowen/deploy_employee/declare_wish 消耗1出手；
+    # 覆盖：attack/use_daowen/deploy_employee 消耗出手；
     # declare_escape（逃跑）一次付清公式价出手（2026-11-10：max(1, 敌方最高当前
     # 速度−自身当前速度)，见 handlers/combat._escape_action_cost）；
     # consume_item(明确不消耗出手)、use_resonance(可任意时刻插队)不受此约束。
@@ -2138,9 +2120,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             return {"success": False,
                     "error": f"{entity.name}被【必中】封锁回合外行动，无法插队"}
         if not self.combat.can_act(entity, action_type=action_type):
-            error = (f"{entity.name}受【束缚】影响，只能进行法术行动"
-                     if entity.has_status("束缚") else f"{entity.name}当前无法出手")
-            return {"success": False, "error": error}
+            return {"success": False, "error": f"{entity.name}当前无法出手"}
         breath = self.combat.apply_opposing_longxi(entity)
         if breath and not entity.is_alive:
             return {"success": False, "error": f"{entity.name}被龙息命零",
@@ -2158,19 +2138,22 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
     def _consume_actions_or_error(self, entity: "Entity", count: int,
                                     action_label: str | None = None,
-                                    *, action_type: str | None = None) -> Optional[dict]:
-        """原子消耗多次出手；X阶法术/逃跑必须一次付清X次出手机会。"""
+                                    *, action_type: str | None = None,
+                                    force_consume: bool = False) -> Optional[dict]:
+        """原子消耗多次出手；X阶法术/逃跑必须一次付清X次出手机会。
+
+        force_consume 用于规则明确要求怪物也支付出手的行动（如【聚能】）。
+        """
         if not isinstance(count, int) or isinstance(count, bool) or count < 1:
             return {"success": False, "error": "出手消耗必须是正整数"}
         if self.combat.chenni_round_blocked(entity):
             return {"success": False,
                     "error": f"{entity.name}的本次回合已被【沉溺】中断"}
-        if entity.entity_type == "怪物" and not self.state.in_final_duel:
+        if (entity.entity_type == "怪物" and not self.state.in_final_duel
+                and not force_consume):
             return None
         if not self.combat.can_act(entity, action_type=action_type):
-            error = (f"{entity.name}受【束缚】影响，只能进行法术行动"
-                     if entity.has_status("束缚") else f"{entity.name}当前无法出手")
-            return {"success": False, "error": error}
+            return {"success": False, "error": f"{entity.name}当前无法出手"}
         budget = self._action_budget_of(entity)
         remaining = budget - entity.actions_used_this_round
         if remaining < count:
@@ -2205,7 +2188,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         return None
 
     def _has_spell_action_option(self, entity: "Entity") -> bool:
-        """行动余量判断：束缚者须有可用于瞬发或自定义施法的道纹/黄符法术。"""
+        """该角色是否有可用于瞬发或自定义施法的道纹/黄符法术。"""
         return self.combat.entity_has_spell_action_option(entity)
 
     def _entity_can_take_active_action(self, entity: "Entity") -> bool:
@@ -2752,6 +2735,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 or self.state.is_sealed_away(actor)):
             return {"reason": InterruptReason.CASTER_UNAVAILABLE.value,
                     "detail": f"{actor.name}已死亡、撤退或暂离，后续步骤中断"}
+        caozuo_error = self.combat.caozuo_check(actor, "施展自定义法术")
+        if caozuo_error:
+            return caozuo_error.get("error")
         error = self._consume_action_or_error(actor, action_type="cast")
         return error.get("error") if error else None
 

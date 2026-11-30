@@ -28,54 +28,6 @@ RELICIZED_DAOWEN_SLOTS = {name: f"？？〔{name}〕" for name in (
 RELOCATED_DAOWEN_SLOTS = {name: f"（待补）〔{name}〕" for name in ("增殖",)}
 
 
-# 【操纵】可以被施法者预指定的行动种类（施法本身不在其中）。
-# 【操作】改名【操纵】，作用次数由「下一次」改为「下X次」。
-CAOZUO_ORDER_ACTIONS = ("攻击", "跳过", "使用消耗品")
-
-
-def normalize_caozuo_order(order):
-    """规范化【操纵】的指令。None＝未给指令（到点作废、代价不退）。"""
-    if order is None:
-        return None
-    if not isinstance(order, dict):
-        raise ValueError("操纵的预指定行动必须是对象")
-    kind = order.get("action")
-    if kind == "跳过":
-        return {"action": "跳过"}
-    if kind == "使用消耗品":
-        item = order.get("item")
-        if not isinstance(item, str) or not item:
-            raise ValueError("操作的消耗品预指定缺少item")
-        return {"action": "使用消耗品", "item": item}
-    if kind == "攻击":
-        target_ref = order.get("target_ref")
-        if not isinstance(target_ref, str) or not target_ref:
-            raise ValueError("操作的攻击预指定缺少target_ref")
-        hits = order.get("hits")
-        if hits is not None:
-            if not isinstance(hits, list) or not hits:
-                raise ValueError("操作的攻击预指定hits必须是非空列表")
-            normalized = []
-            for hit in hits:
-                if not isinstance(hit, dict):
-                    raise ValueError("操作的攻击预指定每一击必须是对象")
-                hit_ref = hit.get("target_ref")
-                if not isinstance(hit_ref, str) or not hit_ref:
-                    raise ValueError("操作的攻击预指定每一击必须带target_ref")
-                damage = hit.get("damage", 0)
-                if not isinstance(damage, int) or isinstance(damage, bool) or damage < 0:
-                    raise ValueError("操作的攻击预指定每击damage必须是非负整数")
-                normalized.append({
-                    "target_ref": hit_ref, "damage": damage,
-                    "dodge": bool(hit.get("dodge", False)),
-                    "parry": bool(hit.get("parry", False)),
-                    "blood_shadow": bool(hit.get("blood_shadow", False)),
-                })
-            hits = normalized
-        return {"action": "攻击", "target_ref": target_ref, "hits": hits}
-    raise ValueError(f"操纵的预指定行动只能用{'/'.join(CAOZUO_ORDER_ACTIONS)}")
-
-
 def is_reserved_slot(name) -> bool:
     """该名字是否为闭环上的非道纹占位节点；带内部标识的空位也算占位。"""
     return name in PLACEHOLDER_SLOTS or (
@@ -88,7 +40,7 @@ def is_reserved_slot(name) -> bool:
 # 【血债】改名【连击】并扩为多支付道纹，旧名只许在读入边界被映射。
 # 【血债】→【连击】是 2026-10-22 的改名；2026-11-09 第二轮的衍生道纹改名
 # （连珠→虚耗等）同样只在读入边界生效，别名表以 engine/derivatives.py 为唯一事实源。
-LEGACY_DAOWEN_ALIASES = {"血债": "连击", "操作": "操纵",
+LEGACY_DAOWEN_ALIASES = {"血债": "连击", "操作": "操纵", "透支": "聚能",
                          **derivative_rules.DERIVATIVE_ALIASES}
 
 
@@ -265,7 +217,7 @@ class DaoWenEngine:
         names = "、".join(entity.name for entity in picked) or "目标"
         return {
             "dao_wen": "共罪", "x": x, "targets": picked,
-            # 流血（生命）5X：统一代价总线按 cost_hp 结算（与透支/连击的流血通道同口径）。
+            # 流血（生命）5X：统一代价总线按 cost_hp 结算（与聚能衍生/连击的生命支付通道同口径）。
             "cost_type": CostType.BLEED.value, "cost": 5 * x, "cost_hp": 5 * x,
             "duration": -1,
             # 支付名额 = X 个非自身目标 + 发动者本人，每人严格 1 份、去重后共 X+1 人；
@@ -332,7 +284,7 @@ class DaoWenEngine:
     
     @staticmethod
     def calculate_shufu(x: int, target: Entity = None) -> dict:
-        """束缚X：支付：冷却2X。使[目标]只能施法（瞬发或自定义法术），其余主动行动不可用，持续X。"""
+        """束缚X：支付：冷却2X。使[目标]无法发动天生道纹，持续X。"""
         target_name = target.name if target is not None else "未选定目标"
         return {
             "dao_wen": "束缚",
@@ -340,29 +292,19 @@ class DaoWenEngine:
             "cost_type": CostType.COOLDOWN.value,
             "cost": 2 * x,
             "duration": x,
-            "effect": "只能施法（瞬发或自定义法术），其余主动行动不可用",
-            "summary": (f"冷却{2 * x}场，使{target_name}只能施法（瞬发或自定义法术），"
-                        f"其余主动行动不可用，持续{x}")
+            "effect": "无法发动天生道纹",
+            "summary": f"冷却{2 * x}场，使{target_name}无法发动天生道纹，持续{x}"
         }
     
     @staticmethod
-    def calculate_touzhi(x: int) -> dict:
-        """透支X：支付：枯竭X。你获得X点法力。
-
-        与【再生X】构成生命⇄法力闭环，净值不产生免费资源；
-        实际上限由【癌变】(本场累计回复=2×血限) 自然封死。
-        3X→4X。与【再生X】(支付：法力X→回复4X生命) 对齐为
-        严格 4:1 双向汇率，闭环净值归零，不再每轮白赚生命。
-        多途径道纹收成一条途径，母本只留【枯竭X】；
-        生命4X／血限2X／速度X 三条改由【透支衍生·燃命／折年／搏命】独立承载。
-        （速度通道的 k=1 结论继续沿用：卖X速度得kX法力可经【超频】买回 kX/2 速度，
-        k≥2 即永动，故取 k=1。）
-        """
+    def calculate_juneng(x: int, caster: Entity = None) -> dict:
+        """聚能X：支付X次出手。获得相当于法限10X%的法力。"""
+        mana_gain = math.ceil((caster.mana_limit if caster is not None else 0) * x / 10)
         return {
-            "dao_wen": "透支", "x": x,
-            "cost_type": CostType.EXHAUST.value, "cost_mana_limit": x,
-            "mana_gain": x,
-            "summary": f"支付枯竭{x}，获得{x}点法力",
+            "dao_wen": "聚能", "x": x,
+            "action_cost": x,
+            "mana_gain": mana_gain,
+            "summary": f"支付{x}次出手，获得相当于法限{10 * x}%的法力",
         }
     
     @staticmethod
@@ -525,24 +467,16 @@ class DaoWenEngine:
 
     # 原【操作】改名【操纵】（旧名只允许在读入边界映射）。
     @staticmethod
-    def calculate_caozuo(x: int, target: Entity = None, order: Optional[dict] = None) -> dict:
-        """操纵X：支付：法限X。使[目标]接下来X次除施法外的行动由你控制。
-
-        控制的实现方式仍是「施法者在发动/控制时给出指令」：`order` 由【操纵】状态
-        记录，目标每做一次非施法行动都必须照此执行，并消耗 1 次名额；名额用完状态
-        消失。未给出指令时状态作废、代价不退（沿用既有口径）。
-        """
+    def calculate_caozuo(x: int, target: Entity = None) -> dict:
+        """操纵X：支付：法限X。由施法者控制[目标]接下来X次出手的行动选择。"""
         target_name = target.name if target is not None else "未选定目标"
         return {
             "dao_wen": "操纵",
             "x": x,
             "cost_type": CostType.SHRINK.value,
             "cost_mana_cap": x,
-            "caozuo_order": order,
             "manipulation_uses": x,
-            "summary": (f"支付：法限{x}，{target_name}接下来{x}次除施法外的行动由施法者控制"
-                        if order else
-                        f"支付：法限{x}，{target_name}接下来{x}次除施法外的行动由施法者控制（未预指定，将作废）"),
+            "summary": f"支付：法限{x}，由施法者控制{target_name}接下来{x}次出手的行动选择",
         }
 
     # 饥饿为扭曲都市新增道纹（四面体二，与增殖反转）。
@@ -1420,7 +1354,7 @@ class DaoWenEngine:
             "血契": cls.calculate_xueqi,
             "增殖": cls.calculate_zengzhi,
             "束缚": cls.calculate_shufu,
-            "透支": cls.calculate_touzhi,
+            "聚能": cls.calculate_juneng,
             "操纵": cls.calculate_caozuo,
             # 四面体补位新增/漏项补回。
             "饥饿": cls.calculate_ji_e,

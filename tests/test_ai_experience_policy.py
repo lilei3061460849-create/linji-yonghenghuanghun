@@ -19,6 +19,15 @@ def test_ai_knowledge_base_contains_current_engineering_and_collaboration_policy
     text = KNOWLEDGE.read_text(encoding="utf-8")
     assert "## AI开发协作规范" in text
     assert "### 1. 游戏规则优先于架构统一" in text
+    assert "### 1.1 同类对象遵循统一规则，禁止未声明的隐性特例" in text
+    for marker in (
+        "同类对象必须遵循同一套正式规则",
+        "对象身份、阵营、来源、所属阶段、AI/玩家控制身份或调用入口",
+        "例外可以存在，但必须显式且有正式依据",
+        "适用对象、触发条件、改变的行为",
+        "消除所有没有正式规则依据的隐性特例",
+    ):
+        assert marker in text, marker
     for marker in (
         "## AI角色扮演、协作规范与推演铁律",
         "### 职责划分",

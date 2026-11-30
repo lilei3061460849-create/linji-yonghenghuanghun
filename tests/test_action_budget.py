@@ -6,7 +6,7 @@ DM裁定记录：
   造物不另设上限；怪物与玩家侧共用交替优先权及同一预算。
 - 普攻本身不消耗速度；速度消耗只来自正文明确的闪避等机制。
 - 消耗1出手的动作：attack、use_daowen(含指挥朋友/员工)、deploy_employee(消耗玩家的出手)、
-  declare_wish；declare_escape（逃跑）一次付清公式价出手
+  declare_escape（逃跑）一次付清公式价出手
   （2026-11-10：max(1, 敌方最高当前速度−自身当前速度)，最低为1）。
 - 不消耗出手：consume_item(原文明确)、use_resonance(可任意时刻插队)。
 - 预算按回合重置(round_start时归零本回合已用出手数)。
@@ -30,12 +30,6 @@ from engine.models import Entity, DaoWen, DaoWenInstance, Consumable, StatusEffe
 
 def _give_daowen(entity: Entity, name: str):
     entity.dao_wen[name] = DaoWenInstance(DaoWen(name=name, formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
-
-
-def _isolate_player_budget(engine):
-    """预算单元测试显式给回玩家优先权；交替行为由窗口专项另行验证。"""
-    engine.state.duel_turn = "player_side"
-    engine.state.combat_subphase = "player_actions"
 
 
 def _new_engine(db_suffix: str, speed_points: int = 8) -> GameEngine:
@@ -146,9 +140,9 @@ def test_creation_uses_common_action_budget_without_special_cap():
     assert weakened.action_count == 0
 
 
-def test_deploy_employee_consumes_player_budget_not_employee():
-    """正常路径：deploy_employee扣的是玩家的出手，不是被部署员工的出手"""
-    engine = _new_engine("deploy_budget")   # 玩家基础1次出手
+def test_deploy_employee_does_not_consume_player_budget():
+    """派遣员工不消耗轮回者出手，也不占用其基础出手预算。"""
+    engine = _new_engine("deploy_budget")
     engine.state.employees.append(Entity(
         name="小李", entity_type="员工", blood_limit=96, current_hp=96,
         attack_count=4, attack_power=8, is_deployed=False,
@@ -156,9 +150,9 @@ def test_deploy_employee_consumes_player_budget_not_employee():
     player = engine.state.player
     r = engine.execute_action("deploy_employee", {"name": "小李"})
     assert r["success"] is True
-    assert player.actions_used_this_round == 1
+    assert player.actions_used_this_round == 0
     r2 = resolve_player_attack(engine, player.name, [])
-    assert r2["success"] is False, "deploy_employee已用掉基础1手，且优先权已让出"
+    assert r2["success"] is True, "派遣不应占用轮回者基础出手"
 
 
 def test_consume_item_and_resonance_do_not_consume_budget():
@@ -213,17 +207,12 @@ def test_failed_target_lookup_does_not_consume_budget():
 # 错误输入 / 非法配置
 # ========================================================================
 
-def test_declare_wish_and_escape_consume_budget_and_reject_when_exhausted():
-    """错误输入：出手耗尽后声明许愿/逃跑必须被拒绝"""
+def test_escape_rejects_when_action_budget_is_exhausted():
+    """错误输入：出手耗尽后逃跑必须被拒绝"""
     engine = _new_engine("wit_escape_budget")   # 固定2次出手
     player = engine.state.player
     for _ in range(player.action_count):        # 用光全部出手
         resolve_player_attack(engine, player.name, [])
-    _isolate_player_budget(engine)
-    r_wit = engine.execute_action("declare_wish", {"wish_text": "愿望测试", "target_ref": "enemy:0"})
-    assert r_wit["success"] is False
-    assert "出手已用完" in r_wit["error"]
-
     # 逃跑公式价（2026-11-10）：把靶怪速度抬到玩家+3 → 一次付清3次出手；
     # 剩0次时拒绝且一次不扣。
     engine.state.enemies[0].speed_limit = player.current_speed + 3
