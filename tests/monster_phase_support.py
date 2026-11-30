@@ -59,6 +59,10 @@ def resolve_monster_phase(combat, daowen_choices=None, *, dodge=False, target_re
                     if not destination_options:
                         raise ValueError("流动prepare没有可用接收目标")
                     dao["flow_target_ref"] = destination_options[0]
+            elif int(option.get("forget_daowen") or 0) > 0:
+                # 失忆代价：提交方显式给出要失去的道纹（引擎不再代选）。
+                dao["forget_daowen"] = list(
+                    option.get("forget_daowen_options", []))[:int(option["forget_daowen"])]
             elif option["resolves_as"] == "变形":
                 enemy_index = int(key.split(":", 1)[1])
                 hit_count = combat.state.enemies[enemy_index].attack_power

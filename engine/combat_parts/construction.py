@@ -58,9 +58,12 @@ class ConstructionMixin:
         return self.structure_layers(target, "粘滞")
 
     def construction_options(self, attacker: Entity) -> list[dict]:
-        """按攻击者当前血限给出的可声明结构清单（prepare_attack 用）。"""
-        if getattr(attacker, "entity_type", "") != "轮回者":
-            return []
+        """按攻击者当前血限给出的可声明结构清单（prepare_attack 用）。
+
+        条文：「规则不限定构建者**的身份**」——所以这里不看 entity_type，
+        谁发起普通攻击谁就能声明结构（轮回者、朋友、员工、造物、怪物同口径）。
+        门槛只有承载（当前[血限]）与是否已实装；不另设「学校毕业生」之类的身份限制。
+        """
         options = []
         for name, meta in CONSTRUCTS.items():
             options.append({
@@ -76,8 +79,6 @@ class ConstructionMixin:
             return None
         if name not in IMPLEMENTED_CONSTRUCTS:
             return f"未实装的构造术「{name}」，可选：{sorted(IMPLEMENTED_CONSTRUCTS)}"
-        if getattr(attacker, "entity_type", "") != "轮回者":
-            return f"{attacker.name}不是轮回者，不能构建构造术"
         carry = CONSTRUCTS[name]["carry"]
         if int(attacker.blood_limit) < carry:
             return f"构建【{name}】需要当前[血限]≥{carry}（{attacker.name}当前{attacker.blood_limit}）"

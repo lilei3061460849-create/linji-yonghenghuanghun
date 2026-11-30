@@ -1,7 +1,7 @@
 """构造术一期：构建门槛、逐击挂层与永焰/脆化/震爆/粘滞结算。
 
 规则事实源：《规则正文·构造术》（2026-11-10）。
-- 构建声明在 prepare_attack 锁定（一次攻击一种结构，轮回者限定）；
+- 构建声明在 prepare_attack 锁定（一次攻击一种结构；不限定构建者身份）；
 - 承载＝攻击者当前[血限]的门槛校验（不扣减）；
 - 每击造成≥1点伤害才 +1 层（空刀/闪避/招架/全吸收不构建）；
 - 结构层 scope=BATTLE，[战终]清除。
@@ -98,13 +98,23 @@ def test_structure_declaration_threshold_and_eligibility():
     assert p.blood_limit == 10
 
 
-def test_structure_rejected_for_non_reincarnator():
-    """怪物不是学校毕业生：不能构建结构。"""
+def test_structure_declaration_is_open_to_every_identity():
+    """条文：「规则不限定构建者的身份」——怪物也能声明结构。
+
+    唯一门槛是承载（当前[血限]≥结构需求）与是否已实装；不存在「轮回者专用」的
+    隐性身份分支（2026-11-30 统一性审计）。
+    """
     engine = _engine("struct_monster")
     _spiky_monster(engine)
     m = engine.state.enemies[0]
-    assert engine.combat.validate_structure_declaration(m, "永焰") is not None
-    assert engine.combat.construction_options(m) == []
+    m.blood_limit = 20
+    assert engine.combat.validate_structure_declaration(m, "永焰") is None
+    options = {o["name"]: o for o in engine.combat.construction_options(m)}
+    assert set(options) == {"永焰", "脆化", "震爆", "粘滞"}
+    assert all(o["eligible"] for o in options.values()), options
+    # 承载不足照样拒绝：门槛与身份无关
+    m.blood_limit = 9
+    assert "血限" in engine.combat.validate_structure_declaration(m, "永焰")
 
 
 # ---------------------------------------------------------------- 逐击挂层

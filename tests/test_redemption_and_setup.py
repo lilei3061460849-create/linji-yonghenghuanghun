@@ -258,8 +258,13 @@ def test_jinghua_rejects_non_positive_x():
 
 # ---------- 救赎 ----------
 
-def test_redemption_fires_at_low_hp_even_with_transform_left():
-    """正常：残血且卸掉最后一张原始道纹，转化道纹留下也触发救赎。"""
+def test_redemption_fires_on_next_life_change_after_transform():
+    """残血怪被残韵改换道纹后，在下一次生命变化时按下限条件救赎。
+
+    2026-11-30 审计 B：救赎只在**生命/血限/异变**变化后检查（条文原话，见
+    `engine/redemption_triggers.py`）。「道纹种类不影响常规救赎判定」不等于
+    「改道纹也要查一次」——残韵只改种类，因此检查点落在随后的真实生命变化上。
+    """
     engine = _ready_combat(_engine("rd_path"))
     engine.state.resonance["反转"] = 1
     monster = Entity(name="脑蜘蛛", entity_type="怪物", blood_limit=204, current_hp=20,
@@ -272,7 +277,10 @@ def test_redemption_fires_at_low_hp_even_with_transform_left():
         "source_daowen": "全力", "resonance_type": "反转", "target_ref": "enemy:0",
     })
     assert r["success"]
-    assert r.get("redemption")
+    # 改道纹本身不触发救赎……
+    assert not r.get("redemption") and not engine.state.pending_redemption
+    # ……下一次生命变化后立即按条件救赎（异变0 ≤ 49、生命20 ≤ 41）。
+    engine.combat._apply_hostile_damage(monster, 1, "普通", engine.state.player)
     assert engine.state.pending_redemption
     assert "全速" in engine.state.pending_redemption["dao_wen"]
     assert "全力" not in engine.state.pending_redemption["dao_wen"]

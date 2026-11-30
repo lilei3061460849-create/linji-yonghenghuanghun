@@ -785,9 +785,10 @@ class DaowenHandlersMixin:
         dest = result["target"]
         holder_changed = self._permanently_convert_daowen(holder, source, dest)
         granted = self._grant_transformed_daowen(actor, dest)
+        # 残韵只改变道纹**种类**。条文明确「道纹种类不影响常规救赎判定」，
+        # 且救赎只在生命/血限/异变变化后检查（engine/redemption_triggers.py），
+        # 因此这里不设救赎检查点——不以"目标是怪物"为由另开一条通路。
         redemption = None
-        if holder.entity_type == "怪物":
-            redemption = self.combat.check_redemption(holder)
 
         second = params.get("second_target_ref", "")
         second_source_daowen = params.get("second_source_daowen", "")
@@ -831,8 +832,8 @@ class DaowenHandlersMixin:
                             second_log = f"同魂笔：{second_entity.name}的{second_source_daowen}永久变为{new_name}，施法者同时永久获得{new_name}"
                         else:
                             second_log = f"同魂笔：{second_entity.name}的{second_source_daowen}永久变为{new_name}；施法者已持有{new_name}"
-                        if second_entity.entity_type == "怪物" and not redemption:
-                            redemption = self.combat.check_redemption(second_entity)
+                        # 同上：只改道纹种类，不新增救赎检查点（道纹已计入阈值公式，
+                        # 但判定只在生命/血限/异变变化后触发）。
                     else:
                         second_log = f"同魂笔：{r2.get('error', '未知原因')}，未生效"
         payload = {

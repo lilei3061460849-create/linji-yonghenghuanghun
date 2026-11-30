@@ -59,9 +59,13 @@ def _forget_names(engine, count, keep="典当"):
     return [n for n in player.dao_wen if n != keep][:count]
 
 
-def _apply_monster_daowen(engine, caster, name, x, target=None):
+def _apply_monster_daowen(engine, caster, name, x, target=None, forget_daowen=None):
     target = target or caster
     calc = DaoWenEngine.resolve(name, x, target=target, caster=caster)
+    if forget_daowen is not None:
+        # 失忆代价：与玩家侧同一提交契约，由提交方显式给出要失去的道纹。
+        calc["forget_daowen_names"] = engine.combat.resolve_forget_daowen(
+            caster, name, int(calc.get("forget_daowen") or 0), forget_daowen)
     return engine.combat.apply_daowen_effect(name, calc, caster, target)
 
 
@@ -173,14 +177,19 @@ def test_boundary_diandang_rejected_when_less_than_2x_owned():
 
 
 def test_monster_diandang_grants_instantly_without_pending():
-    """怪物发动【典当】（借用/面板）：没有发现界面，即时随机授予，不进 pending。"""
+    """怪物发动【典当】（借用/面板）：没有发现界面，即时随机授予，不进 pending。
+
+    失忆代价与玩家同一契约：要失去哪 2 种道纹由提交方显式给出（2026-11-30 裁定 A），
+    引擎不再按持有顺序代选。
+    """
     engine = _setup()
     m = _add_monster(engine, shards=0)
     m.dao_wen = {}
     from engine.models import DaoWen as _D, DaoWenInstance as _I
     for n in ("典当", "全力"):
         m.dao_wen[n] = _I(_D(name=n, formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
-    out = _apply_monster_daowen(engine, m, "典当", 1, engine.state.player)
+    out = _apply_monster_daowen(engine, m, "典当", 1, engine.state.player,
+                                forget_daowen=["典当", "全力"])
     kinds = [e["type"] for e in out.get("effects", [])]
     assert "amnesia" in kinds and "diandang_granted" in kinds
     assert len(m.dao_wen) == 1, f"忘记2种、即时获得1种，实{m.dao_wen.keys()}"

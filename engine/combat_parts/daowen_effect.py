@@ -1834,11 +1834,8 @@ class DaowenEffectMixin:
             count = int(calc["forget_daowen"])
             requested = calc.get("forget_daowen_names",
                                  calc.get("forget_daowen_selection"))
-            if requested is None and caster is not self.state.player:
-                # 怪物/NPC 没有选纹界面：由引擎按持有顺序确定性代选，并把选择写回
-                # calc，使结算日志与玩家侧走同一条显式通道（玩家侧绝不代选）。
-                requested = list(caster.dao_wen)[:count]
-                calc["forget_daowen_names"] = requested
+            # 不按身份分叉：怪物/NPC 与玩家一样必须由提交方显式选出要失去的道纹，
+            # 引擎绝不按持有顺序代选（见《规则正文·代价》失忆条与统一性审计 A 项）。
             chosen = self.resolve_forget_daowen(caster, name, count, requested)
             for forgotten in chosen:
                 # forget_for_cost 只记账（amnesia_refundable 用于战报展示）；

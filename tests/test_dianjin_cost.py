@@ -53,3 +53,45 @@ def test_amnesia_named_cost_cannot_exceed_owned_daowen():
     r = e.execute_action("use_daowen", {"daowen_name": "点金", "x": x})
     assert not r["success"] and f"失忆{x}无法支付" in r["error"]
     assert e.state.shards == before and "点金" in e.state.player.dao_wen
+
+
+def _amnesia_monster(engine):
+    """给怪物装【点金】+两种可被遗忘的道纹（面板 X=1）。"""
+    from engine.models import DaoWen as _D, DaoWenInstance as _I
+    m = engine.state.enemies[0]
+    m.dao_wen = {}
+    for n in ("点金", "杀伐", "庇护"):
+        m.dao_wen[n] = _I(_D(name=n, formula="", cost_type="消耗", cost_formula="X",
+                             effect_formula=""), x_value=1)
+    return m
+
+
+def test_monster_amnesia_requires_explicit_selection():
+    """怪物失忆代价与玩家同一契约：不提交忘纹名单 → 本次不发动，且不留半截状态。"""
+    e = _setup(mana=20)
+    _add_monster(e, shards=0)
+    m = _amnesia_monster(e)
+    out = e.combat.resolve_monster_phase(
+        [{"actor_ref": "enemy:0",
+          "daowen": {"name": "点金", "dodge": False, "blood_shadow": False,
+                     "trigger_spell_choices": {}, "x": 1},
+          "attack_actions": []}],
+        prepared=e.combat.prepare_monster_phase())
+    assert not any(entry.get("daowen_activated") == "点金" for entry in out), out
+    assert set(m.dao_wen) == {"点金", "杀伐", "庇护"}, "未发动就不得销毁任何道纹"
+    assert m.shards == 0, "未发动就不得发放碎片"
+
+
+def test_monster_amnesia_settles_after_controller_picks_names():
+    """提交方显式给出忘纹名单后按同一结算通道生效：失去该种道纹、获得 80X 碎片。"""
+    from tests.monster_phase_support import resolve_monster_phase
+    e = _setup(mana=20)
+    _add_monster(e, shards=0)
+    m = _amnesia_monster(e)
+    option = next(o for o in e.combat.prepare_monster_phase()["actors"][0]["daowen_options"]
+                  if o["name"] == "点金")
+    assert option["forget_daowen"] == 1 and "杀伐" in option["forget_daowen_options"]
+    out = resolve_monster_phase(e.combat, {"enemy:0": "点金"})
+    assert any(entry.get("daowen_activated") == "点金" for entry in out), out
+    assert len(m.dao_wen) == 2, f"失忆1应永久销毁1种道纹，实剩{m.dao_wen}"
+    assert m.shards == 80

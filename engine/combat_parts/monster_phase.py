@@ -307,6 +307,9 @@ class MonsterPhaseMixin:
                         "dodge_target_options": dodge_target_options,
                         "trigger_spell_options": self.prepare_daowen_trigger_spells(monster),
                         "extra_choice_schema":self.daowen_extra_choice_schema(monster,effective_name,refs),
+                        # 失忆代价：提交方须显式给出要永久失去的道纹（与玩家同契约）。
+                        "forget_daowen": int(preview_calc.get("forget_daowen") or 0),
+                        "forget_daowen_options": list(monster.dao_wen),
                     })
             attack_targets = (list(hostile_rivals) if hostile_rivals else [
                 target for target in player_refs
@@ -546,6 +549,17 @@ class MonsterPhaseMixin:
                     "reason": f"【唯一】生效中：已经用过【{effective_name}】，本次无法发动"}
         # 先完成完整闪避提交的静态校验，再支付任何代价或改变激活状态。
         calc = DaoWenEngine.resolve(effective_name, effective_x, target=target, caster=monster)
+        # 失忆代价：由提交方在 daowen 里显式给出 forget_daowen（道纹名数组），
+        # 与玩家侧同一契约；缺失即拒绝，引擎不按持有顺序代选。
+        if int(calc.get("forget_daowen") or 0) > 0:
+            try:
+                calc["forget_daowen_names"] = self.resolve_forget_daowen(
+                    monster, effective_name, int(calc["forget_daowen"]),
+                    choice.get("forget_daowen"))
+            except ValueError as exc:
+                return {"monster": monster.name, "daowen_skipped": name,
+                        "resolves_as": effective_name, "reason": str(exc),
+                        "error": str(exc)}
         if effective_name == "冰冻":
             calc["freeze_daowen"] = freeze_choices
         if effective_name == "催化":
