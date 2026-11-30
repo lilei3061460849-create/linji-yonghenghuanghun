@@ -297,6 +297,26 @@ class DaoWenEngine:
         }
     
     @staticmethod
+    def calculate_zhaohuan(x: int) -> dict:
+        """召唤X（来源：育兽术）：支付：法力2X＋1次出手。召唤1只【胚兽】作为[造物]。
+
+        面板按 X 决定：血限/当前生命 6X、法限/当前法力 X、速限/当前速度 X；
+        不携带道纹，不继承召唤者的面板、偏爱或遗物，[战终]消散、不产[碎片]。
+        形态与本能是育兽术的叙事口径，战斗数值只按本条结算。
+        出手在 `handlers/daowen` 的统一入口按 1 次结算，不写进 calc。
+        """
+        if not isinstance(x, int) or isinstance(x, bool) or x < 1:
+            raise ValueError("召唤X必须为正整数")
+        return {
+            "dao_wen": "召唤", "x": x,
+            "cost_type": CostType.MANA.value, "cost": 2 * x,
+            "summon_creations": 1,
+            "creation_blood_limit": 6 * x, "creation_speed_limit": x,
+            "creation_mana_limit": x,
+            "summary": f"支付：{2 * x}法力＋1次出手，召唤1只胚兽（血限{6 * x}／速限{x}／法限{x}）",
+        }
+
+    @staticmethod
     def calculate_juneng(x: int, caster: Entity = None) -> dict:
         """聚能X：支付X次出手。获得相当于法限10X%的法力。"""
         mana_gain = math.ceil((caster.mana_limit if caster is not None else 0) * x / 10)
@@ -1355,6 +1375,7 @@ class DaoWenEngine:
             "增殖": cls.calculate_zengzhi,
             "束缚": cls.calculate_shufu,
             "聚能": cls.calculate_juneng,
+            "召唤": cls.calculate_zhaohuan,
             "操纵": cls.calculate_caozuo,
             # 四面体补位新增/漏项补回。
             "饥饿": cls.calculate_ji_e,
@@ -1411,6 +1432,9 @@ class DaoWenEngine:
             "回响": cls.calculate_huixiang,
             # ---- 乱葬岗（二阶）----
             "分裂": cls.calculate_fenlie,
+            # 召唤（来源：育兽术）：通用可学习道纹，不属任何四面体（位置待定），
+            # 不进开局【发现】池——与【聚能】同口径。
+            "召唤": cls.calculate_zhaohuan,
             "凋零": cls.calculate_diaoling,
             "勾魂": cls.calculate_gouhun,
             "招魂": cls.calculate_zhaohun,

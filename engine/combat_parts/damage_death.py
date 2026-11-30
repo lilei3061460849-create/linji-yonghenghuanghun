@@ -1140,6 +1140,41 @@ class DamageDeathMixin:
             creations.append(creation)
         return creations
 
+    def _spawn_summon_creatures(self, caster, count: int, calc: dict) -> list[Entity]:
+        """【召唤】的胚兽落地：与【分裂】同一套造物口径，面板取自 calc。"""
+        creations = []
+        for _ in range(max(0, count)):
+            existing_names = {
+                entity.name for entity in (
+                    [self.state.player] + list(self.state.friends)
+                    + list(self.state.employees) + list(self.state.temp_friends)
+                    + list(self.state.enemies)
+                ) if entity is not None
+            }
+            base_name = f"{caster.name}·胚兽"
+            name = base_name
+            suffix = 2
+            while name in existing_names:
+                name = f"{base_name}{suffix}"
+                suffix += 1
+            blood = int(calc.get("creation_blood_limit") or 1)
+            speed = int(calc.get("creation_speed_limit") or 1)
+            mana = int(calc.get("creation_mana_limit") or 1)
+            creation = Entity(
+                name=name, entity_type="造物",
+                blood_limit=blood, current_hp=blood,
+                speed_limit=speed, current_speed=speed,
+                mana_limit=mana, current_mana=mana,
+                copy_creator_runtime_id=caster.runtime_id,
+            )
+            self._bind_hp_hook(creation)
+            if self.state.on_enemy_side(caster):
+                self.state.enemies.append(creation)
+            else:
+                self.state.temp_friends.append(creation)
+            creations.append(creation)
+        return creations
+
     # ---- F2 全量：罪孽/扭曲专属道纹的公共辅助 ----
     def _resolve_reflect_aftermath(self, attacker: Entity, amount: int,
                                    damage_ctx: EffectContext, reflector: Entity) -> dict:

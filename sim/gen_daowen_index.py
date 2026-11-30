@@ -164,6 +164,8 @@ CATEGORY["怜悯"] = "unimpl"      # 2026-11-02：怜悯随永夜庭四面体移
 # 【封印】回四面体二（随 SHAFA_LOOP_DAOWEN 标 shaifa），【篡改】回四面体四，列「其他通用」。
 CATEGORY["聚能"] = "other"  # 原【透支】已并入【聚能】
 CATEGORY["篡改"] = "other"
+# 召唤（来源：育兽术）：不属任何四面体、四面体位置待定，列「其他通用」。
+CATEGORY["召唤"] = "other"
 # 2026-11-09：衍生道纹不属任何四面体，单列一节；事实源是 engine/derivatives.py。
 for _n in derivative_rules.DERIVED_DAOWEN:
     CATEGORY[_n] = "derivative"
@@ -183,7 +185,7 @@ for n, region in UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN.items():
     CATEGORY[n] = "unimpl"
 
 # 「其他通用」按显式顺序渲染（不属于通用四面体、也不属于任何副本四面体的通用道纹）。
-OTHER_DAOWEN = ["聚能", "篡改"]
+OTHER_DAOWEN = ["聚能", "篡改", "召唤"]  # 召唤：来源育兽术，不属任何四面体（位置待定）
 
 assert set(CATEGORY) == (set(DaoWenEngine._registry) | set(DRAFT_DAOWEN)), (
     set(CATEGORY) ^ (set(DaoWenEngine._registry) | set(DRAFT_DAOWEN)))

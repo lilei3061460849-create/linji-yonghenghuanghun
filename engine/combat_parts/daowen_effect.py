@@ -2041,6 +2041,20 @@ class DaowenEffectMixin:
                 "attack_power": 1, "attack_count": 1, "action_budget": 1,
                 "names": [creation.name for creation in creations],
             })
+        if name == "召唤" and calc.get("summon_creations"):
+            # 召唤X（来源：育兽术）：召唤1只【胚兽】作为造物，面板按 X。
+            # 与【分裂】【招魂】共用同一套造物落地口径：同阵营、[战终]消散、
+            # 不携带道纹、不继承施法者构筑，也不产[碎片]。
+            creations = self._spawn_summon_creatures(caster, int(calc["summon_creations"]),
+                                                     calc)
+            result["effects"].append({
+                "type": "summon", "source": "育兽术",
+                "creations": len(creations),
+                "blood_limit": calc.get("creation_blood_limit"),
+                "speed_limit": calc.get("creation_speed_limit"),
+                "mana_limit": calc.get("creation_mana_limit"),
+                "names": [creation.name for creation in creations],
+            })
         if name == "招魂" and calc.get("revive_temp_friend"):
             # 招魂X：唤回本场已死亡的X个角色；每个造物固定12生命，持续∞（战终清除）。
             dead = list(getattr(self.state, "dead_monsters", []) or [])
