@@ -88,7 +88,12 @@ class DaowenHandlersMixin:
             }
 
         # 【操纵】由施法者控制目标本次行动选择；X=0 放弃不消耗名额。
-        caozuo_error = self.combat.caozuo_check(actor, "发动道纹")
+        # actor_ref 同时就是「谁在替这个角色做选择」：控制权转移后由控制者提交，
+        # 目标本人提交会被统一门禁拒绝（见 CombatEngine.caozuo_check）。
+        caozuo_error = self.combat.caozuo_check(
+            actor, "发动道纹",
+            {"controller_ref": str(params.get("controller_ref")
+                                   or params.get("actor_ref") or "")})
         if caozuo_error:
             return caozuo_error
 
@@ -678,7 +683,10 @@ class DaowenHandlersMixin:
             return {"success": False, "error": built["error"]}
         # 定义是一个主动行动，固定1手；效果步骤在实际施法时逐步支付，
         # 自动触发不再额外收费。阶级仍用于定义约束，不再是预付价格。
-        caozuo_error = self.combat.caozuo_check(player, "自定义法术")
+        caozuo_error = self.combat.caozuo_check(
+            player, "自定义法术",
+            {"controller_ref": str(params.get("controller_ref")
+                                   or params.get("actor_ref") or "")})
         if caozuo_error:
             return caozuo_error
         tier = built["spell"].rank

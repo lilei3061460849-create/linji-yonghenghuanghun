@@ -28,8 +28,40 @@ class CostPaymentMixin:
     # ============ 【操纵】：目标接下来X次出手的行动选择由施法者控制 ============
 
     def caozuo_status_of(self, entity: Entity):
-        """返回该实体身上仍生效的【操纵】状态（方法名沿用旧名 caozuo_*）。"""
+        """返回该实体身上仍生效的【操纵】状态（方法名沿用旧名 caozuo_*）。
+
+        可以同时存在多条（不同施法者先后施加）：按施加顺序排在前面的一条生效，
+        剩余条数作为后续投入保留在状态列表里，不覆盖、不合并——与【篡改】多条并存
+        时的取值口径一致。
+        """
         return next((s for s in entity.get_status_effects("操纵") if not s.is_expired), None)
+
+    def caozuo_controller_ref(self, entity: Entity) -> str:
+        """该实体此刻的行动选择权由谁持有；空串＝由它本人选择。"""
+        status = self.caozuo_status_of(entity)
+        if status is None:
+            return ""
+        return str(getattr(status, "controller_runtime_id", "")
+                   or (status.effect_data or {}).get("caster_ref") or "")
+
+    def _controller_identity(self, submitted: str) -> str:
+        """把提交者写法统一成稳定身份 runtime_id（认引用名，也认 runtime_id）。"""
+        if not submitted:
+            return ""
+        entity = self._combat_entity_refs().get(submitted)
+        if entity is not None:
+            return str(entity.runtime_id)
+        return submitted
+
+    def caozuo_controller_of(self, entity: Entity) -> Optional[Entity]:
+        """【操纵】控制者实体；控制者已离场（死亡/暂离/撤退）时返回 None。"""
+        ref = self.caozuo_controller_ref(entity)
+        if not ref:
+            return None
+        for entity_candidate in self._combat_entity_refs().values():
+            if str(entity_candidate.runtime_id) == ref:
+                return entity_candidate
+        return None
 
     def caozuo_consumes_use(self, entity: Entity, status) -> None:
         """消耗 1 次【操纵】名额；名额归零时移除状态。"""
@@ -41,16 +73,52 @@ class CostPaymentMixin:
         status.effect_data["remaining_uses"] = remaining
         status.value = remaining
 
-    def caozuo_check(self, entity: Entity, kind: str, payload=None):
-        """目标每作出一次行动选择，消耗 1 次【操纵】名额。
+    def caozuo_check(self, entity: Entity, kind: str, payload=None, *, consume: bool = True):
+        """【操纵】的唯一校验口：验证「这次是替谁做选择」，并消耗 1 次名额。
 
-        具体选择由施法者控制，不在发动时预先指定。调用方只应在一次行动
-        真正被接受时调用；无效提交由外层行动事务回滚，不会白白消耗名额。
+        规则：控制[目标]接下来X次出手的行动选择，包括攻击、发动天生道纹、
+        施展自定义法术、使用消耗品与跳过。因此：
+
+        * 目标身上有【操纵】时，**必须**由持有选择权的施法者提交这次行动；
+          目标本人或第三方提交一律拒绝（`payload` 或关键字 `controller_ref`
+          给出本次提交者，缺省视为目标本人）。
+        * 控制者已离场时状态随即失效（不消耗名额，普通规则接手）。
+        * 校验通过才扣名额；行动后续失败由事务整体回滚，不会白扣。
+
+        调用点在各行动处理器内、真正结算之前，因此任何入口（玩家、怪物阶段、
+        友方命令、未来统一行动菜单）都无法绕过本关。
         """
         status = self.caozuo_status_of(entity)
         if status is None:
             return None
-        self.caozuo_consumes_use(entity, status)
+        controller_ref = self.caozuo_controller_ref(entity)
+        if not controller_ref:
+            return None
+        controller = self.caozuo_controller_of(entity)
+        if controller is None:
+            # 控制者已死亡/暂离/撤退：控制权回到目标本人，状态不再生效。
+            if status in entity.status_effects:
+                entity.status_effects.remove(status)
+            return None
+        submitted = ""
+        if isinstance(payload, dict):
+            submitted = str(payload.get("controller_ref") or payload.get("actor_ref") or "")
+        elif isinstance(payload, str):
+            submitted = payload
+        # 提交者可能以「战场引用名」（player:0 / enemy:1）或稳定身份传入；
+        # 两者都必须认，否则同一控制者会因为调用入口写法不同而被误判。
+        submitted = self._controller_identity(submitted or str(getattr(entity, "runtime_id", "")))
+        if submitted != controller_ref:
+            who = controller.name
+            return {
+                "success": False,
+                "error": f"{entity.name}正处于【{status.name}】：本次行动选择必须由{who}提交"
+                         f"（controller_ref={controller_ref}），不能由目标本人或第三方代交",
+                "controlled_by": {"ref": controller_ref, "name": who},
+                "remaining_uses": int(status.effect_data.get("remaining_uses", 0) or 0),
+            }
+        if consume:
+            self.caozuo_consumes_use(entity, status)
         return None
 
     def pay_daowen_numeric_cost(self,name,calc,caster,*,dragon_heart_use=0,cost_share_target_ref=""):

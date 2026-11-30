@@ -2330,9 +2330,13 @@ class DaowenEffectMixin:
             if target is None:
                 raise ValueError("操纵需要显式目标")
             uses = max(1, int(calc.get("manipulation_uses") or calc.get("x") or 1))
+            # 控制者写进两侧：effect_data 保留旧字段（旧存档/旧调用兼容），
+            # controller_runtime_id 与【篡改】共用同一「选择权持有者」语义，
+            # 统一行动入口据此禁止目标本人越权选择。见 CombatEngine.caozuo_*。
             target.add_status(self._daowen_status(
                 daowen_order=daowen_order, name="操纵", value=uses,
                 remaining_rounds=-1, source=caster.name,
+                controller_runtime_id=str(caster.runtime_id),
                 effect_data={"caster_ref": str(caster.runtime_id),
                              "caster_name": caster.name,
                              "remaining_uses": uses,

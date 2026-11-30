@@ -423,6 +423,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 "control_loop_frames": copy.deepcopy(execution._control_loop_frames),
                 "loop_stop_reason": execution.loop_stop_reason,
                 "loop_iterations": execution.loop_iterations,
+                # 【操纵】提交者随法术一起存档：读档后继续结算的步骤仍受同一门禁。
+                "submitter_ref": getattr(execution, "submitter_ref", ""),
                 "caster_key": caster_key,
                 "attacker_key": attacker_key,
                 "caster_side": frame["caster_side"],
@@ -513,7 +515,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                                      saved["branch_trace"], saved["frozen_at_start"],
                                      saved["control_loop_frames"])
             execution.loop_stop_reason = saved.get("loop_stop_reason", "")
-            self._bind_spell_step_payment(execution)
+            self._bind_spell_step_payment(execution, saved.get("submitter_ref", ""))
             self.combat._spell_stack.append({
                 "execution": execution,
                 "caster_side": saved["caster_side"],
@@ -2730,20 +2732,34 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     def _other_spell_side(side: str) -> str:
         return "opponent_side" if side == "player_side" else "player_side"
 
-    def _spell_step_payment(self, actor: Entity, _step, _index):
+    def _spell_step_payment(self, actor: Entity, _step, _index, *, submitter_ref: str = ""):
+        """每个实际效果步骤开始前的统一扣费（施法与瞬发共用）。
+
+        【操纵】覆盖「施展自定义法术」：因此**每一步**都是一次行动选择，
+        由谁提交这次施法（submitter_ref）决定它是否合法，并通过才扣1次名额。
+        """
         if (not actor.is_alive or actor.has_retreated
                 or self.state.is_sealed_away(actor)):
             return {"reason": InterruptReason.CASTER_UNAVAILABLE.value,
                     "detail": f"{actor.name}已死亡、撤退或暂离，后续步骤中断"}
-        caozuo_error = self.combat.caozuo_check(actor, "施展自定义法术")
+        caozuo_error = self.combat.caozuo_check(
+            actor, "施展自定义法术", {"controller_ref": submitter_ref})
         if caozuo_error:
             return caozuo_error.get("error")
         error = self._consume_action_or_error(actor, action_type="cast")
         return error.get("error") if error else None
 
-    def _bind_spell_step_payment(self, execution) -> None:
+    def _bind_spell_step_payment(self, execution, submitter_ref: str = "") -> None:
+        """把扣费回调绑到这次施法上。
+
+        submitter_ref 必须随法术一起走：法术进入施法栈后，后续步骤由
+        `_resume_spell_stack` 结算，调用入口拿不到原始 params，故在此固化，
+        否则【操纵】在第二步之后会被静默绕过。
+        """
+        execution.submitter_ref = submitter_ref
         execution.before_step = (
-            lambda step, index: self._spell_step_payment(execution.caster, step, index))
+            lambda step, index: self._spell_step_payment(
+                execution.caster, step, index, submitter_ref=submitter_ref))
 
     def _spell_window_payload(self) -> Optional[dict]:
         if not self.combat._spell_stack:
@@ -2964,7 +2980,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             execution.before_step = (
                 lambda step, index: _coop_step_payment(execution.caster, step, index))
         else:
-            self._bind_spell_step_payment(execution)
+            self._bind_spell_step_payment(
+                execution, str(params.get("controller_ref") or actor_ref))
         execution.run_to_window()
         # 若对方已用【跳过】结束回合，其后续空档自动让过；原法术自己的
         # 后续步骤仍按真实预算逐步支付，不视为新的回合外插队。
@@ -3028,7 +3045,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         duel_err = self._check_duel_turn_or_error(actor)
         if duel_err:
             return duel_err
-        caozuo_error = self.combat.caozuo_check(actor, "跳过")
+        caozuo_error = self.combat.caozuo_check(
+            actor, "跳过",
+            {"controller_ref": str(params.get("controller_ref") or actor_ref)})
         if caozuo_error:
             return caozuo_error
         # 只有显式 skip/rest 触发；敌方无合法行动时的自动跳过不触发遗物。

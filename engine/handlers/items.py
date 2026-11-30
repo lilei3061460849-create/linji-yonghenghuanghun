@@ -42,7 +42,10 @@ class ItemHandlersMixin:
             return {"success": False, "error": f"找不到可用消耗品: {item_name}"}
 
         # 【操纵】：使用者本次出手的行动选择由施法者控制。
-        caozuo_error = self.combat.caozuo_check(item_user, "使用消耗品", item_name)
+        caozuo_error = self.combat.caozuo_check(
+            item_user, "使用消耗品",
+            {"controller_ref": str(params.get("controller_ref")
+                                   or params.get("actor_ref") or "")})
         if caozuo_error:
             return caozuo_error
 

@@ -992,12 +992,20 @@ class MonsterPhaseMixin:
         self.dice = snap["dice"]
         self._split_clones_spawned = snap["split_spawned"]
 
-    def resolve_monster_phase(self, choices: list[dict], prepared: dict) -> list[dict]:
-        """怪物阶段的公开入口（开帧后转实现体 `_resolve_monster_phase_impl`）。"""
-        with resolution_frame(self, KIND_EFFECT, "怪物阶段"):
-            return self._resolve_monster_phase_impl(choices, prepared)
+    def resolve_monster_phase(self, choices: list[dict], prepared: dict,
+                              *, submitter_ref: str = "") -> list[dict]:
+        """怪物阶段的公开入口（开帧后转实现体 `_resolve_monster_phase_impl`）。
 
-    def _resolve_monster_phase_impl(self, choices: list[dict], prepared: dict) -> list[dict]:
+        `submitter_ref` 是**本次提交行动选择的人**（runtime_id）：平时由引擎按
+        「谁在驱动这份提交」传入，【操纵】门禁据此确认敌方这一手是否真的由施法者决定。
+        留空表示没有控制权转移，由角色本人选择。
+        """
+        with resolution_frame(self, KIND_EFFECT, "怪物阶段"):
+            return self._resolve_monster_phase_impl(choices, prepared,
+                                                    submitter_ref=submitter_ref)
+
+    def _resolve_monster_phase_impl(self, choices: list[dict], prepared: dict,
+                                    *, submitter_ref: str = "") -> list[dict]:
         """严格按传入的prepare快照验证并结算；任何非法输入由API事务整体回滚。"""
         if not isinstance(choices, list):
             raise ValueError("choices必须是列表")
@@ -1027,13 +1035,15 @@ class MonsterPhaseMixin:
         self._validate_monster_phase_static(submitted, prepared)
         snapshot = self._monster_phase_snapshot()
         try:
-            return self._execute_monster_phase(submitted, prepared, expected)
+            return self._execute_monster_phase(submitted, prepared, expected,
+                                               submitter_ref=submitter_ref)
         except Exception:
             self._monster_phase_restore(snapshot)
             raise
 
     def _execute_monster_phase(
         self, submitted: dict[str, dict], prepared: dict, expected: dict[str, dict],
+        *, submitter_ref: str = "",
     ) -> list[dict]:
         """校验全部通过后的怪物阶段执行（原 resolve_monster_phase 执行体，语义不变）。"""
         refs = self._combat_entity_refs()
@@ -1070,7 +1080,8 @@ class MonsterPhaseMixin:
                                for hit in (action.get("hits") or [])]
             else:
                 _cz_kind, _cz_payload = "跳过", None
-            _cz_error = self.caozuo_check(monster, _cz_kind, _cz_payload)
+            _cz_error = self.caozuo_check(monster, _cz_kind,
+                                          {"controller_ref": submitter_ref})
             if _cz_error:
                 raise ValueError(_cz_error["error"])
             options = {o["name"] for o in expected[actor_ref]["daowen_options"]}

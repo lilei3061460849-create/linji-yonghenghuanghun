@@ -117,8 +117,16 @@ class CoopSpellHandlersMixin:
         name = spell.get("name") or "协力法术"
         return f"{name}（{spell.get('caster_name')}发起，空位{total}，已填{filled}）"
 
-    def _coop_common_gates(self, actor, action_label: str) -> Optional[dict]:
-        """协力施法四个动作共用的阶段/存活/轮次门禁。"""
+    def _coop_common_gates(self, actor, action_label: str, *,
+                           submitted_by: str = "",
+                           consumes_control: bool = False) -> Optional[dict]:
+        """协力施法四个动作共用的阶段/存活/轮次门禁。
+
+        【操纵】只覆盖「攻击／天生道纹／施展自定义法术／使用消耗品／跳过」五种行动。
+        协力施法的**发起与填入**不在其列（不花出手、不结算，属于准备动作），
+        真正施放由 release_spell 的步骤结算把关；因此只有 consumes_control=True
+        的入口（发动/取消）在这里扣【操纵】名额。
+        """
         if self.state.phase != GamePhase.IN_COMBAT.value:
             return {"success": False, "error": "协力施法只能在战斗中进行"}
         if self.state.combat_subphase != CombatSubphase.PLAYER_ACTIONS.value:
@@ -130,9 +138,11 @@ class CoopSpellHandlersMixin:
         duel_err = self._check_duel_turn_or_error(actor)
         if duel_err:
             return duel_err
-        caozuo_error = self.combat.caozuo_check(actor, action_label)
-        if caozuo_error:
-            return caozuo_error
+        if consumes_control:
+            caozuo_error = self.combat.caozuo_check(
+                actor, action_label, {"controller_ref": submitted_by})
+            if caozuo_error:
+                return caozuo_error
         if not self.combat.can_act(actor, action_type="fill_spell"):
             error = (f"{actor.name}受【束缚】影响，只能进行法术行动"
                      if actor.has_status("束缚") else f"{actor.name}当前无法{action_label}")
@@ -148,7 +158,9 @@ class CoopSpellHandlersMixin:
         """发起协力法术：开 N 个道纹空位（可含条件分支），不花出手、不结算。"""
         refs = self.combat._combat_entity_refs()
         actor = refs.get(str(params.get("actor_ref") or "player:0"))
-        gate = self._coop_common_gates(actor, "发起协力施法")
+        gate = self._coop_common_gates(
+            actor, "发起协力施法", submitted_by=str(params.get("controller_ref") or ""),
+            consumes_control=False)
         if gate:
             return gate
 
@@ -218,7 +230,9 @@ class CoopSpellHandlersMixin:
         """往协力法术的空位填入一枚道纹：登记决策，填入者支付 1 次出手。"""
         refs = self.combat._combat_entity_refs()
         actor = refs.get(str(params.get("actor_ref") or "player:0"))
-        gate = self._coop_common_gates(actor, "填入协力法术")
+        gate = self._coop_common_gates(
+            actor, "填入协力法术", submitted_by=str(params.get("controller_ref") or ""),
+            consumes_control=False)
         if gate:
             return gate
 
@@ -375,7 +389,9 @@ class CoopSpellHandlersMixin:
             return {"success": False,
                     "error": f"只有施法者（{spell['caster_name']}）能发动这条协力法术"}
         actor = refs.get(actor_ref)
-        gate = self._coop_common_gates(actor, "发动协力法术")
+        gate = self._coop_common_gates(
+            actor, "发动协力法术", submitted_by=str(params.get("controller_ref") or ""),
+            consumes_control=True)
         if gate:
             return gate
 
@@ -430,6 +446,8 @@ class CoopSpellHandlersMixin:
         if actor_ref != spell["caster_ref"]:
             return {"success": False,
                     "error": f"只有施法者（{spell['caster_name']}）能取消这条协力法术"}
+        # 取消是施法者撤回自己还没落地的法术，不结算、不花出手、不改任何数值，
+        # 不属于【操纵】覆盖的五种行动；不给它扣名额，否则控制者撤一次法术就白赔一次控制。
         spell["status"] = "cancelled"
         self.state.open_spells = [s for s in self.state.open_spells if s is not spell]
         return {
