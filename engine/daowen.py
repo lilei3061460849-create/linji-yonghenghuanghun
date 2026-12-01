@@ -1086,11 +1086,11 @@ class DaoWenEngine:
 
     @staticmethod
     def calculate_zhenli(x: int, target: Entity = None) -> dict:
-        """真理X：支付：冷却2场。提出 X 句陈述，由 DM 逐句裁定真伪；任一句被判定为说谎，目标立即命零。
+        """真理X：支付：冷却2场。提出X句陈述，要求[目标]逐句言明真理；任一句被DM判定为说谎，目标立即命零。
 
-        X 决定陈述句数。拒绝回答或无法回答不等于说谎；不附带禁言效果。
-        注意：当前计算结果仍含旧版 silence_rounds 字段，DM 说谎裁定到统一死亡管线尚未接入；
-        该字段只反映旧实现，不代表现行规则。实现缺口跟踪于 Issue #102。
+        X 决定陈述句数。拒绝回答或无法回答不等于说谎；【真理】不附带禁言效果
+        （2026-11-17 用户裁定：禁言不是【真理】的效果）。DM 的说谎裁定经
+        GameEngine.submit_ruling 走统一死亡判定入口（_check_hp_zero_death）。
         """
         target_name = target.name if target is not None else "未选定目标"
         return {
@@ -1098,9 +1098,8 @@ class DaoWenEngine:
             "cost_type": CostType.COOLDOWN.value, "cost": 2,
             "truth_required": True,
             "truth_sentences": x,
-            "silence_rounds": x,
             "summary": (f"冷却2场，向{target_name}提出{x}句陈述，要求其逐句言明真理；"
-                        f"任一句无法言明则无法开口，持续{x}；真伪由DM裁定"),
+                        f"任一句被DM判定为说谎，目标立即命零"),
         }
 
     @staticmethod

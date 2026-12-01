@@ -269,17 +269,17 @@ class DaowenEffectMixin:
             raise ValueError("真理已被封印或无法发动")
         inst.cooldown_remaining=max(inst.cooldown_remaining,2)
         interrupt=Interrupt(interrupt_type=InterruptType.CUSTOM,
-            context={"ability":"真理","target":target.name,"statement":statement,
-                     "sentences":sentences,"silence_rounds":x},
-            description=f"对{target.name}发动【真理X={x}】，要求逐句言明真理；任一句无法言明则无法开口，持续{x}回合。请DM逐句裁定是否属实。",
+            context={"ability":"真理","target":target.name,"target_runtime_id":str(getattr(target,"runtime_id","")),
+                     "statement":statement,"sentences":sentences},
+            description=f"对{target.name}发动【真理X={x}】，要求逐句言明真理；任一句被判定为说谎，目标立即命零。请DM逐句裁定是否属实。",
             options=[{"id":"truth","label":"属实","description":"按DM裁定的真实内容生效"},
-                     {"id":"silence","label":"无法开口","description":"对方拒绝或无法说出真话，只能沉默"}],
+                     {"id":"lie","label":"说谎","description":"DM判定任一句为说谎：目标立即命零（走统一死亡判定）"}],
             state_snapshot=self.state.to_dict())
         if not hasattr(self.state,"pending_daowen_interrupts"):
             self.state.pending_daowen_interrupts=[]
         self.state.pending_daowen_interrupts.append(interrupt)
         return {"type":"catalysed_daowen","holder":actor.name,"daowen":"真理",
-                "result":{"interrupt":interrupt.to_dict(),"sentences":sentences,"silence_rounds":x}}
+                "result":{"interrupt":interrupt.to_dict(),"sentences":sentences}}
 
     def execute_catalysis(self, calc, caster):
         from ..spell_dsl import ActionStep

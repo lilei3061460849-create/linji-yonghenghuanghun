@@ -509,6 +509,57 @@ def test_legacy_truth_eye_save_migrates_relic_and_cooldown(tmp_path):
     assert "真理" not in restored.state.first_embrace_traits
 
 
+def test_truth_dm_lie_ruling_kills_target_through_unified_death_entry():
+    """【真理】DM 裁定（2026-11-17 用户裁定）：任一句判定为说谎 → 目标立即命零。
+
+    - 发动只产生 DM 中断，不再附带"无法开口"选项，结果里没有 silence_rounds；
+    - 裁定属实：目标存活；
+    - 裁定说谎：目标经统一死亡判定入口命零（current_hp=0、is_alive=False，
+      且走的是 _check_hp_zero_death，而不是只改文案或直接翻 is_alive）。
+    """
+    engine = _new_engine(dbsuffix="truth_lie")
+    _grant(engine, 5)
+    enemy = _start_battle_with_enemy(engine, hp=50)
+    result = engine.execute_action("use_daowen", {
+        "daowen_name": "真理", "target_ref": "enemy:0", "statement": "你藏着钥匙"})
+    assert result["success"] is True
+    assert "silence_rounds" not in result["result"]
+    interrupt = result["result"]["interrupt"]
+    assert [option["id"] for option in interrupt["options"]] == ["truth", "lie"]
+    assert "无法开口" not in interrupt["description"]
+
+    # 裁定属实：无事发生
+    truth = engine.submit_ruling(interrupt_type="自定义", ruling_text="属实",
+                                 ruling_data={"verdict": "truth"})
+    assert truth["success"] is True
+    assert truth["truth_verdict"]["lied"] is False
+    assert enemy.is_alive and enemy.current_hp == 50
+
+    # 再次发动（冷却归零以便复现）并裁定说谎：走统一死亡入口
+    engine.state.player.dao_wen["真理"].cooldown_remaining = 0
+    again = engine.execute_action("use_daowen", {
+        "daowen_name": "真理", "target_ref": "enemy:0", "statement": "你把钥匙丢了"})
+    assert again["success"] is True
+    calls = []
+    original = engine.combat._check_hp_zero_death
+
+    def _spy(entity, ctx=None, *, bypass_hp_floor=False):
+        calls.append((entity, bypass_hp_floor))
+        return original(entity, ctx=ctx, bypass_hp_floor=bypass_hp_floor)
+
+    engine.combat._check_hp_zero_death = _spy
+    try:
+        lie = engine.submit_ruling(interrupt_type="自定义", ruling_text="第二句说谎",
+                                   ruling_data={"verdict": "lie"})
+    finally:
+        engine.combat._check_hp_zero_death = original
+    assert lie["success"] is True
+    assert lie["truth_verdict"]["lied"] is True and lie["truth_verdict"]["died"] is True
+    assert calls == [(enemy, True)]
+    assert enemy.current_hp == 0 and enemy.is_alive is False
+    assert engine._pending_interrupts == []
+
+
 # ========================================================================
 # 6. 寒冰法力
 # ========================================================================
