@@ -7,6 +7,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.makedirs("/tmp/linji_tests", exist_ok=True)
 
 from engine.api import GameEngine
+from engine.dm_rulings import Interrupt
+from engine.enums import InterruptType
 from engine.models import Entity, StatusEffect
 from engine.daowen import DaoWenEngine, ResonanceEngine
 from engine.dice import DiceEngine
@@ -50,8 +52,8 @@ def test_setup():
     assert result["result"]["relic_choices"] == relic_choices
     assert len(relic_choices) == 3 and len(set(relic_choices)) == 3
     assert engine.state.pending_initial_daowen_choices == []
-    # 2026-11-01：【透支】出生自带，属性分配后玩家已持有它。
-    assert list(engine.state.player.dao_wen) == ["透支"]
+    # 出生自带道纹：原【透支】已并入【聚能】（Issue #150），属性分配后玩家即持有【聚能】。
+    assert list(engine.state.player.dao_wen) == ["聚能"]
     print("  ✓ 属性分配正确，先列出3件遗物发现候选")
 
     blocked = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": "杀伐"})
@@ -66,7 +68,7 @@ def test_setup():
     assert picked_relic["result"]["daowen_choices"] == choices
     assert len(choices) == 3 and len(set(choices)) == 3
     assert set(choices) <= set(SHAFA_LOOP_DAOWEN)
-    assert list(engine.state.player.dao_wen) == ["透支"]  # 出生自带
+    assert list(engine.state.player.dao_wen) == ["聚能"]  # 出生自带（原【透支】已并入）
     print(f"  ✓ 显式选择开局遗物【{relic_choices[0]}】后，列出3个杀伐闭环发现候选")
 
     blocked = engine.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
@@ -81,12 +83,12 @@ def test_setup():
 
     illegal = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": "狂暴"})
     assert not illegal["success"]
-    assert list(engine.state.player.dao_wen) == ["透支"]  # 出生自带
+    assert list(engine.state.player.dao_wen) == ["聚能"]  # 出生自带（原【透支】已并入）
     print("  ✓ 非发现候选被拒绝")
 
     picked = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": choices[0]})
     assert picked["success"]
-    assert set(engine.state.player.dao_wen) == {choices[0], "透支"}
+    assert set(engine.state.player.dao_wen) == {choices[0], "聚能"}
     repeat = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": choices[0]})
     assert not repeat["success"]
     removed = engine.execute_action("setup_choose_daowen", {"daowen": "波及"})
@@ -317,15 +319,23 @@ def test_dm_rulings():
                      attack_count=2, attack_power=5)
     engine.state.enemies.append(monster)
     
-    # 声明许愿（轮回者向"某人"祈求）
-    result = engine.execute_action("declare_wish", {"wish_text": "让这只怪物消失", "target_ref": "enemy:0"})
-    assert result["success"]
-    assert result["interrupt"]["interrupt_type"] == "许愿"
-    print("  ✓ 许愿中断触发")
+    # 许愿已从可提交的程序行动中移除（Issue #150 已确认：许愿是叙事特权，
+    # 不再是玩家侧 action_type）。这里钉住删除本身，再用仍在的程序入口
+    # （探索中断 → DM 裁定）验证裁定系统的完整链路。
+    gone = engine.execute_action("declare_wish", {"wish_text": "让这只怪物消失",
+                                                  "target_ref": "enemy:0"})
+    assert gone["success"] is False and "declare_wish" in gone["error"], gone
+    engine._pending_interrupts.append(Interrupt(
+        interrupt_type=InterruptType.UNSEEN_SCENE,
+        context={"scene": "某人注视着轮回者"},
+        description="许愿（叙事特权）等待DM裁定", options=[], state_snapshot={}))
+    result = {"interrupt": engine._pending_interrupts[0].to_dict()}
+    assert result["interrupt"]["interrupt_type"] == "未见场景"
+    print("  ✓ 叙事特权只能走 DM 裁定，不再是玩家行动")
     
     # DM裁定（"某人"以扭曲方式实现愿望，代价不公开）
     result = engine.submit_ruling(
-        "许愿",
+        "未见场景",
         "愿望实现：怪物消失，但轮回者失去全部法力并本场无法恢复",
         {}
     )
@@ -334,7 +344,7 @@ def test_dm_rulings():
     print(f"  ✓ DM裁定保存，ID={result['ruling_id']}")
     
     # 查询先例
-    precedent = engine.check_precedent("许愿", {"target_ref": "enemy:0"})
+    precedent = engine.check_precedent("未见场景", {"target_ref": "enemy:0"})
     assert precedent["found"]
     print(f"  ✓ 查询到{precedent['count']}个先例")
     
@@ -1002,17 +1012,18 @@ def test_evolution_yuanchu():
     combat3.round_start(); combat3.round_start()
     resolve_monster_phase(combat3, {"借用怪": "必中"})  # 第2回合显式选择借用的减速2
     total1 = m_b.mutation_count
-    assert total1 == 20 + 2 * m_b.mana_limit, "进化10 + 发动10 + 两次偏爱回始异变"
-    assert m_b.is_alive, "20层应存活"
+    # 进化原初2 门票异变10（原初条文 5X）；借用的【必中2】按条文再付异变2。
+    assert total1 == 12 + 2 * m_b.mana_limit, "进化10 + 必中2付异变2 + 两次偏爱回始异变"
+    assert m_b.is_alive, "12层应存活"
     # 道纹递增（每次发动 X+2×副本阶级）已废止，
     # X 保持借用时写定的数值不变，重复发动按同一个 X 计费。
     assert m_b.dao_wen["必中"].x_value == 2, "递增已废止，X应保持借用的2"
     combat3.round_start()
     resolve_monster_phase(combat3, {"借用怪": "必中"})
     total2 = m_b.mutation_count
-    assert total2 == total1 + m_b.mana_limit + 10 and m_b.is_alive, "回始偏爱与再次发动各自计入"
+    assert total2 == total1 + m_b.mana_limit + 2 and m_b.is_alive, "回始偏爱与再次发动各自计入"
     assert m_b.dao_wen["必中"].x_value == 2
-    print(f"  ✓ 借用门票与发动按X=2分别付10异变，偏爱回始另累计，最终{total2}层")
+    print(f"  ✓ 借用门票10层、借来的【必中2】按条文付2层，偏爱回始另累计，最终{total2}层")
     print("  ✓ 进化（原初X）与迷失测试通过")
 
 
@@ -1139,8 +1150,9 @@ def test_original_daowen_only_charges_mutation_on_activation():
         c = CombatEngine(st, DiceEngine()); c.reset_monster_activation()
         return st, c
 
-    # 正常：必中2激活只付X；持续期间不重复计费（后续回合改发免费的庇护，
-    # 准则9下怪物有合法道纹选项时必须出招，故给填充道纹而非空过）。
+    # 正常：【必中X】按条文付异变X（X=2 → 2 层），持续期间不重复计费
+    # （后续回合改发免费的庇护，准则下怪物有合法道纹选项时必须出招，故给填充道纹而非空过）。
+    # 2026-11-30 裁定：删除怪物专用 5X 倍率——5X 只来自道纹自己的条文（全力 异变5X）。
     m1 = mk("持续怪", [("必中", 2)])
     m1.dao_wen["庇护"] = DaoWenInstance(
         dao_wen=DaoWen(name="庇护", formula="", cost_type="消耗", cost_formula="X",
@@ -1149,12 +1161,13 @@ def test_original_daowen_only_charges_mutation_on_activation():
     # 删除白板后怪物每回合都有合法选项就必须出招，首回合先发填充道纹【庇护】
     c1.round_start(); resolve_monster_phase(c1, {"持续怪": "庇护"})
     c1.round_start(); resolve_monster_phase(c1, {"持续怪": "必中"})
-    assert m1.mutation_count == 10 + 2 * m1.mana_limit and m1.is_alive
+    # 【必中X】条文＝支付异变X：必中2 付 2 层（不是怪物专用的 5X=10）。
+    assert m1.mutation_count == 2 + 2 * m1.mana_limit and m1.is_alive
     for _ in range(3):
         before = m1.mutation_count
         c1.round_start(); resolve_monster_phase(c1, {"持续怪": "庇护"})
         assert m1.mutation_count == before + m1.mana_limit and m1.is_alive
-    print("  ✓ 减速2发动支付异变10，持续期间不再支付代价，偏爱回始仍累计异变")
+    print("  ✓ 必中2发动支付异变2，持续期间不再支付代价，偏爱回始仍累计异变")
 
     # 边界：次数型必中同样只在激活时付一次，不存在额外豁免分支。
     m2 = mk("次数怪", [("必中", 3)])
@@ -1165,8 +1178,8 @@ def test_original_daowen_only_charges_mutation_on_activation():
     c2.round_start(); resolve_monster_phase(c2, {"次数怪": "庇护"})
     c2.round_start(); resolve_monster_phase(c2, {"次数怪": "必中"})
     c2.round_start(); resolve_monster_phase(c2, {"次数怪": "庇护"})
-    assert m2.mutation_count == 15 + 3 * m2.mana_limit and m2.is_alive
-    print("  ✓ 必中3首次支付异变15，未再发动则不再计费")
+    assert m2.mutation_count == 3 + 3 * m2.mana_limit and m2.is_alive
+    print("  ✓ 必中3首次支付异变3，未再发动则不再计费")
 
     # 怪物免于迷失：首次发动越过50层，效果不中断且角色存活。
     m3 = mk("临界怪", [("必中", 2)])
@@ -1177,7 +1190,8 @@ def test_original_daowen_only_charges_mutation_on_activation():
     _, c3 = mkbed(m3)
     c3.round_start(); resolve_monster_phase(c3, {"临界怪": "庇护"})
     c3.round_start(); result = resolve_monster_phase(c3, {"临界怪": "必中"})
-    assert m3.is_alive and m3.mutation_count == Entity.MUTATION_COLLAPSE_THRESHOLD + 2 * m3.mana_limit
+    assert m3.is_alive and m3.mutation_count == (Entity.MUTATION_COLLAPSE_THRESHOLD - 10 + 2
+                                                 + 2 * m3.mana_limit)
     assert not any(entry.get("collapsed") or entry.get("lost") for entry in result)
     print("  ✓ 怪物首次发动越过50层异变仍存活，效果不中断")
 
@@ -1306,7 +1320,12 @@ def test_twisted_tool_library():
 
 
 def test_shuwu_codex_grants_20_shards():
-    """回归：遗忘书屋禁忌法典opt2（失忆1+自选遗物与20碎片）必须到账20碎片（r7实测漏发bug）。"""
+    """回归：遗忘书屋《禁忌法典》= 选项1（失忆1＋自选遗物与20碎片）必须到账20碎片。
+
+    旧用例写的是 option_id=2（《自我剖析》：枯竭1＋自选残韵），与条文不符；
+    选项号以《规则正文·通用事件池》列出顺序为唯一契约（见下方
+    test_shuwu_option_ids_match_document_order）。
+    """
     engine = GameEngine(db_path="/tmp/linji_tests/test_shuwu.db", rng_seed=7)
     engine.execute_action("setup_attributes", {"name": "t", "blood_points": 11, "speed_points": 8, "mana_points": 6})
     finish_initial_daowen(engine)
@@ -1316,12 +1335,31 @@ def test_shuwu_codex_grants_20_shards():
     pool_name = engine.state.relics_pool[0].name
     engine.event_pool.current = "遗忘书屋"
     before = engine.state.shards
-    r = engine.execute_action("resolve_event", {"event": "遗忘书屋", "option_id": 2,
+    r = engine.execute_action("resolve_event", {"event": "遗忘书屋", "option_id": 1,
                                                 "daowen_names": [held[0]], "relic_name": pool_name})
     assert r["success"], r
     assert engine.state.shards == before + 20, f"应+20碎片，实{engine.state.shards - before}"
     assert held[0] not in engine.state.player.dao_wen, "失忆道纹应被移除"
     assert any(x.name == pool_name for x in engine.state.relics), "自选遗物应到账"
+
+
+def test_shuwu_option_ids_match_document_order():
+    """选项号契约：解析出来的 option_id 必须与条文列出顺序一致。
+
+    《自我剖析》必须要求显式 resonance_type（残韵三选一不允许随机），
+    《禁忌法典》不需要残韵。
+    """
+    engine = GameEngine(db_path="/tmp/linji_tests/test_shuwu_ids.db", rng_seed=7)
+    options = {o["id"]: o["text"] for o in engine.event_pool.events["遗忘书屋"]["options"]}
+    assert options[1].startswith("阅读《禁忌法典》")
+    assert options[2].startswith("阅读《自我剖析》")
+    engine.execute_action("setup_attributes", {"name": "t", "blood_points": 11,
+                                               "speed_points": 8, "mana_points": 6})
+    finish_initial_daowen(engine)
+    engine.state.phase = "pre_battle"
+    engine.event_pool.current = "遗忘书屋"
+    missing = engine.execute_action("resolve_event", {"event": "遗忘书屋", "option_id": 2})
+    assert not missing["success"] and "resonance_type" in missing["error"]
 if __name__ == "__main__":
     # 手工维护的测试清单容易与文件内容脱节（曾经引用已删除的 test_flying_and_split，
     # 直跑直接 NameError）。统一交给 pytest 收集，避免第二份"该跑哪些测试"的真相。

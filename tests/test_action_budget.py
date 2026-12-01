@@ -213,6 +213,9 @@ def test_escape_rejects_when_action_budget_is_exhausted():
     player = engine.state.player
     for _ in range(player.action_count):        # 用光全部出手
         resolve_player_attack(engine, player.name, [])
+    # 本用例只关心"出手耗尽后逃跑被拒"；把优先权交回玩家，
+    # 否则交替出手门禁会先拒绝（那条错误来自另一条规则，不属本用例）。
+    engine.state.duel_turn = "player_side"
     # 逃跑公式价（2026-11-10）：把靶怪速度抬到玩家+3 → 一次付清3次出手；
     # 剩0次时拒绝且一次不扣。
     engine.state.enemies[0].speed_limit = player.current_speed + 3
@@ -277,3 +280,38 @@ def test_rules_text_gives_every_role_one_base_action_without_creation_cap():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+# ========================================================================
+# 怪物出手记账：与其它角色同口径（Issue #150 A/统一行动入口）
+# ========================================================================
+
+def test_monster_action_spending_shares_the_same_budget_entry():
+    """怪物结算一手后，其出手记账与其它角色走同一个入口，并真实推进。
+
+    曾经 `_consume_action_or_error` / `charge_reaction_penalty` 对怪物直接 return None
+    （「怪物在非死斗战斗中不出手记账」），与正文「所有角色基础 1 次出手」相悖。
+    """
+    engine = _new_engine("monster_budget")
+    monster = engine.state.enemies[0]
+    # 通用修正：基础1次 + 【疯狂】1次 = 2 次
+    monster.add_status(StatusEffect(name="疯狂", value=1, remaining_rounds=1, source="test"))
+    before = monster.actions_used_this_round
+    assert engine._consume_action_or_error(monster, action_type="use_daowen") is None
+    assert monster.actions_used_this_round == before + 1
+
+    # 用完预算后再出手被拒（同一预算、同一条错误路径）
+    while monster.actions_used_this_round < engine.combat.single_round_action_count(monster):
+        engine._consume_action_or_error(monster)
+    denied = engine._consume_action_or_error(monster)
+    assert denied and "出手已用完" in denied["error"]
+
+
+def test_latecomer_penalty_charges_monster_action_budget():
+    """【迟滞】的回合外加价同样扣怪物的出手，不再对怪物豁免。"""
+    engine = _new_engine("monster_chi")
+    monster = engine.state.enemies[0]
+    monster.add_status(StatusEffect("迟滞", 1, 1, "test"))   # action_cost_penalty 由状态派生
+    monster.actions_used_this_round = 0
+    assert engine.combat.charge_reaction_penalty(monster, "闪避") is None
+    assert monster.actions_used_this_round == 1

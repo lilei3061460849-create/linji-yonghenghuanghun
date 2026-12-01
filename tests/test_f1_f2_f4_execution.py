@@ -140,7 +140,7 @@ def test_scarlet_relic_has_no_battle_start_decision():
 # 多途径道纹一律收成一条途径；【透支】母本只留枯竭X→X法力，
 # 生命4X／血限2X／速度X 三条同效果途径改为衍生道纹【燃命】【折年】【搏命】。
 
-def _cast_touzhi(name="透支", x=1, extra=None):
+def _cast_touzhi(name="聚能", x=1, extra=None):
     engine = _setup()
     player = engine.state.player
     _grant(engine, [name])
@@ -155,15 +155,20 @@ def _cast_touzhi(name="透支", x=1, extra=None):
     return engine, player, snap, r
 
 
-def test_touzhi_only_exhaust_channel():
-    """母本只有枯竭X：不动生命/血限/速度，本次 X 法力仍到账。"""
+def test_juneng_pays_actions_not_resources():
+    """【聚能】（原【透支】母本）的现行口径：支付X次出手换取法限10X%的法力。
+
+    它不再有枯竭/生命/血限/速度通道——那些是衍生道纹【燃命】【折年】【搏命】。
+    本用例同时钉住：不产生 pending_exhaust_mana（旧母本的枯竭代价已不存在）。
+    """
     engine, player, snap, r = _cast_touzhi()
     assert r["success"], r
     assert player.current_hp == snap["hp"]
     assert player.blood_limit == snap["bl"]
     assert player.current_speed == snap["sp"]
-    assert player.current_mana == 1
-    assert player.pending_exhaust_mana == 1
+    assert player.pending_exhaust_mana == 0, "【聚能】只付出手，不产生枯竭代价"
+    assert r["execution"]["effects"], "必须真的结算出手换法力"
+    assert player.actions_used_this_round >= 1, "代价是出手"
 
 
 def test_ranxue_derivative_costs_life():
@@ -214,13 +219,15 @@ def test_zheshou_heart_offsets_same_channel_cost():
     assert player.current_mana == 1
 
 
-def test_touzhi_legacy_channel_param_is_ignored():
-    """旧多途径入口已删除：传 touzhi_cost 也只按母本唯一的枯竭途径结算。"""
+def test_legacy_channel_param_is_ignored():
+    """旧多途径入口已删除：传 touzhi_cost 也只按母本【聚能】的唯一代价（出手）结算。"""
     engine, player, snap, r = _cast_touzhi(extra={"touzhi_cost": "异变"})
     assert r["success"], r
     assert player.current_hp == snap["hp"]
-    assert player.pending_exhaust_mana == 1
-    assert player.current_mana == 1
+    assert player.blood_limit == snap["bl"]
+    assert player.current_speed == snap["sp"]
+    assert player.mutation_count == 0, "不得把旧通道参数当成异变代价"
+    assert player.pending_exhaust_mana == 0
 
 
 def test_jidai_cannot_outpace_chaopin():
@@ -245,21 +252,29 @@ def test_jidai_cannot_outpace_chaopin():
                          f"经超频买回{bought}速度，净{net:+d}——非负即可无限永动")
 
 
-def test_nixingzhe_grants_touzhi_daowen():
+def test_nixingzhe_grant_is_idempotent_for_birth_daowen():
     e = GameEngine(db_path="/tmp/test_f2_nixingzhe.db", rng_seed=1)
     e.execute_action("setup_attributes", {
         "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
-    finish_initial_daowen(e)
+    # only_prefer=False：这个用例要看「出生自带道纹」本身，
+    # 不能被夹具的"只保留偏好道纹"旁路清掉【聚能】。
+    finish_initial_daowen(e, only_prefer=False)
     e.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     e.execute_action("setup_choose_region", {"region": "龙心谷"})
     e.state.phase = "pre_battle"
     e.event_pool.current = "逆行者"
-    assert "透支" not in e.state.player.dao_wen
+    # 【聚能】出生自带（见 engine/gamedata.py::BIRTH_DAOWEN），
+    # 因此「接过余火」对任何角色都走"已掌握 → 10[碎片]"这一支；
+    # 旧口径断言的【透支】已被并入【聚能】，不能再要求授予一个旧名。
+    assert "聚能" in e.state.player.dao_wen
     hp0 = e.state.player.current_hp
+    shards0 = e.state.shards
     r = e.execute_action("resolve_event", {"event": "逆行者", "option_id": 2})
     assert r["success"], r
     assert e.state.player.current_hp == hp0 - 10
-    assert "透支" in e.state.player.dao_wen
+    assert e.state.shards == shards0 + 10, "已掌握时改为10碎片（条文原文）"
+    assert "聚能" in e.state.player.dao_wen
+    assert "透支" not in e.state.player.dao_wen, "旧名不得作为独立道纹出现"
 
 
 # ==================== F4：四件处理器 ====================
@@ -272,7 +287,14 @@ def test_zhenhun_nail_shackles_and_optional_zero_speed():
     assert r["success"], r
     assert m.has_status("束缚")
     assert engine.state.consumables[0].current_uses == 2
-    assert not engine.combat.can_act(m)
+    # 规则正文：束缚X「使[目标]无法发动天生道纹，持续X」——它只封天生道纹，
+    # 不夺走出手，也不禁止攻击/施法/消耗品，所以目标仍然可以行动。
+    assert engine.combat.can_act(m)
+    engine.state.duel_turn = "opponent_side"  # 交替出手：轮到怪物侧才能提交它的道纹
+    blocked = engine.execute_action("use_daowen", {
+        "actor_ref": f"enemy:{engine.state.enemies.index(m)}",
+        "daowen_name": "杀伐", "x": 1, "target_ref": "player:0"})
+    assert blocked["success"] is False and "束缚" in blocked["error"]
     # 非轮回者目标拒绝速度归零
     r = engine.execute_action(
         "consume_item", {"name": "镇魂铁钉", "target_ref": "enemy:0", "zero_speed": True})

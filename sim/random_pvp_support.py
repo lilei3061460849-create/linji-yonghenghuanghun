@@ -11,6 +11,7 @@ from pathlib import Path
 
 from engine.api import GameEngine
 from engine.daowen import DaoWenEngine
+from engine.gamedata import BIRTH_DAOWEN
 from engine.enums import GamePhase
 
 ATTRIBUTE_BUDGET = 25
@@ -92,7 +93,11 @@ def create_random_character(
         registered = set(DaoWenEngine.list_all())
         if any(name not in registered for name in daowen_names):
             raise RuntimeError("流派配置包含未注册道纹")
-        player.dao_wen = {"透支": player.dao_wen["透支"]} if "透支" in player.dao_wen else {}
+        # 只保留出生自带道纹（现行注册名由 BIRTH_DAOWEN 给出）。
+        # 旧写法写死【透支】，改名并入【聚能】后这里永远匹配不到，
+        # 流派角色会静默丢掉出生道纹（daowen_count 3 而不是 3+1）。
+        player.dao_wen = {name: player.dao_wen[name] for name in BIRTH_DAOWEN
+                          if name in player.dao_wen}
         for name in daowen_names:
             engine._grant_named_daowen(player, name)
         engine._init_relic_pool()

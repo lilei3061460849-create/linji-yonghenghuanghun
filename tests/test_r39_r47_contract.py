@@ -344,7 +344,10 @@ def test_r43_all_implemented_event_options_have_a_runtime_route(tmp_path):
             assert result["success"], (event_name, option["id"], result)
             assert not result.get("result", {}).get("instructions"), (event_name, option["id"], result)
             checked += 1
-    assert checked == 88  # 当前已接入的事件选项数；删除/迁移事件后同步更新此契约
+    # 当前已接入的事件选项数；删除/迁移事件后同步更新此契约。
+    # 2026-11-30：无名将军墓删除"拔戟试锋→兵煞"分支后由 88 降为 87（《副本/乱葬岗》只有
+    # 供奉／拜祭退避两项）。
+    assert checked == 87
 
 
 # R44：统一向上取整

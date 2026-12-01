@@ -201,11 +201,18 @@ def test_illegal_dodge_no_speed_rolls_back():
     assert after == before, "非法 dodge 必须零副作用（含速度被回滚为 0）"
 
 
-def test_illegal_reused_daowen_this_round_no_side_effects():
-    """非法/重复使用本回合道纹：round_used 已含该道纹仍提交 → 静态校验拦截，零副作用。"""
+def test_repeated_daowen_this_round_is_legal():
+    """本回合重复发动同一道纹合法（2026-11-30 裁决：取消每回合每道纹一次）。
+
+    round_used 只是观察/战报记录，不再作门禁；真正的限制只剩道纹自己的
+    can_use（冷却/【唯一】/冰冻）与出手预算。两条路径都必须能走：
+      * 静态 schema 校验（validate）不再因为 round_used 抛错；
+      * 实际结算按同一 X 计费并照常生效。
+    """
     e, m, prep = _arena()
     actor = next(iter(_actors(prep)))
-    # 模拟本回合已用过 烁金（引擎记录 round_used）
+    e.state.shards = 100
+    m.shards = 100
     e.combat._monster_round_used(m).add("烁金")
     before = _snapshot(e)
 
@@ -213,13 +220,13 @@ def test_illegal_reused_daowen_this_round_no_side_effects():
         "actor_ref": actor,
         "daowen": {"name": "烁金", "dodge": False, "blood_shadow": False,
                    "trigger_spell_choices": {}, "target_ref": "player:0"},
-        "attack_actions": _legal_hits(e, prep, actor),
+        "attack_actions": [],
     }
-    with pytest.raises(ValueError):
-        e.combat.resolve_monster_phase([choice], prep["result"])
+    e.combat.resolve_monster_phase([choice], prep["result"])
 
     after = _snapshot(e)
-    assert after == before, "重复使用本回合道纹必须零副作用"
+    assert after != before, "同一回合内重复发动必须真的结算"
+    assert e.state.shards < before["player_shards"], "烁金应按同一 X 再次烧碎片"
 
 
 def test_api_level_failure_leaves_no_side_effects():

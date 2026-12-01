@@ -21,6 +21,7 @@ from ..resolution import KIND_EFFECT, KIND_EVOLVE, resolution_frame
 from ..personality import remove_personality
 from ..models import MONSTER_MANA_RELIC
 from ..rules_source import special_events
+from ..redemption_triggers import REDEMPTION_TRIGGERS  # noqa: F401  (登记表：见模块 docstring)
 
 
 class MonsterLifeMixin:
@@ -243,7 +244,12 @@ class MonsterLifeMixin:
                                    for item in self.state.pending_redemption_candidates))
 
     def check_redemption(self, monster: Entity, *, force: bool = False) -> Optional[dict]:
-        """救赎：生命不超过血限20%且异变不超过49；自由结晶保留强制例外。"""
+        """救赎判定的**唯一入口**：生命≤20%血限且异变≤49；自由结晶保留强制例外。
+
+        触发时机不由本函数决定，而由 `engine/redemption_triggers.py` 的登记表决定
+        （条文：每次生命、血限或异变变化后立即检查）。调用点必须落在登记表的三条
+        通路之一，不得按身份/阶段/代价类型另开检查点。
+        """
         if (monster is None or monster.entity_type != "怪物" or not monster.is_alive
                 or monster.current_hp <= 0 or monster.blood_limit <= 0):
             return None

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from ..events import TWISTED_TOOL_LIBRARY
+from ..gamedata import has_chosen_initial_daowen
 from ..models import Consumable, DaoWen, DaoWenInstance, Entity, Relic
 
 from ..action_registry import ACTION_REGISTRY
@@ -41,7 +42,10 @@ class ItemHandlersMixin:
             return {"success": False, "error": f"找不到可用消耗品: {item_name}"}
 
         # 【操纵】：使用者本次出手的行动选择由施法者控制。
-        caozuo_error = self.combat.caozuo_check(item_user, "使用消耗品", item_name)
+        caozuo_error = self.combat.caozuo_check(
+            item_user, "使用消耗品",
+            {"controller_ref": str(params.get("controller_ref")
+                                   or params.get("actor_ref") or "")})
         if caozuo_error:
             return caozuo_error
 
@@ -198,8 +202,11 @@ class ItemHandlersMixin:
             result["result"].update(next_round)
             result["note"] = "交易仍在发现中：继续从当前候选里选择。"
         # 开局流程：先发现遗物，再发现初始道纹。
+        # 2026-11-30（Issue #150）：原判断用已并入【聚能】的旧名【透支】；
+        # 旧名现在只是读入兼容别名，出生自带道纹已改为【聚能】，
+        # 继续按旧名判断会让开局发现永远不再触发。与 setup 侧共用同一口径。
         if (source == "开局发现" and self.state.player is not None
-                and not any(n != "透支" for n in self.state.player.dao_wen)
+                and not has_chosen_initial_daowen(self.state.player)
                 and not self.state.pending_initial_daowen_choices):
             discovery = self._offer_initial_daowen_discovery("开局发现")
             if not discovery.get("success"):

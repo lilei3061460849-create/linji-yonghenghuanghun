@@ -232,6 +232,6 @@ def test_mana_gain_sources_unaffected_by_gouhun_status():
     p.current_mana = 0
     p.add_status(StatusEffect(name="勾魂", value=1, remaining_rounds=3, source="寄骨蝇"))
     for source, amount in (("守夜灯", 3), ("承露盏", 2), ("聚能", 5),
-                           ("储能电池", 12), ("共罪", 1), ("透支", 4), ("法术", 7)):
+                           ("储能电池", 12), ("共罪", 1), ("聚能", 4), ("法术", 7)):
         before = p.current_mana
         assert p.gain_mana(amount) == min(amount, cap - before), f"{source} 应照常获得法力"

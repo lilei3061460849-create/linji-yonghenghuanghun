@@ -38,7 +38,7 @@ def test_numeric_cost_bypasses_the_shield_damage_channel():
     """边界：数值型代价全额扣生命，不进入普通伤害/格挡通道。"""
     _, combat, player, _ = _arena(bl=100, hp=100, shield=12)
     combat.pay_numeric_cost(player, "流血", 8, cost_context={
-        "timing": "player_action", "source": "透支", "source_type": "daowen",
+        "timing": "player_action", "source": "聚能", "source_type": "daowen",
         "actor": player, "target": player, "mechanic": "cost",
         "subtype": "bleed", "amount": 8, "tags": {"active_payment"}})
     assert player.current_hp == 92, "代价须全额支付"
@@ -98,7 +98,7 @@ def test_chenglu_feeds_the_touzhi_regeneration_loop():
     _, combat, player, _ = _arena(mana=0, mana_limit=20, bl=200, hp=200,
                                   relics=("承露盏",))
     combat.pay_numeric_cost(player, "流血", 12, cost_context={
-        "timing": "player_action", "source": "透支", "source_type": "daowen",
+        "timing": "player_action", "source": "聚能", "source_type": "daowen",
         "actor": player, "target": player, "mechanic": "cost",
         "subtype": "bleed", "amount": 12, "tags": {"active_payment"}})
     assert player.current_mana == 1, "透支流血12 → 承露盏返1法力"

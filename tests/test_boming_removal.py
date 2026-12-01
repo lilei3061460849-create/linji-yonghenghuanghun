@@ -31,7 +31,7 @@ def test_boming_is_not_registered():
     if "搏命" in DaoWenEngine._registry:
         spec = derivative_rules.spec_of("搏命")
         assert (spec.parent, spec.cost_kind, spec.rate, spec.effect_kind) == \
-            ("透支", "速度", 1, "mana_gain")
+            ("聚能", "速度", 1, "mana_gain")
         assert not hasattr(DaoWenEngine, "calculate_boming")
     from engine.gamedata import REGION_EXCLUSIVE_DAOWEN
 
@@ -74,4 +74,5 @@ def test_jianghua_is_still_gone():
     assert not hasattr(DaoWenEngine, "calculate_boming")
     if "搏命" in DaoWenEngine.list_all():
         from engine import derivatives as derivative_rules
-        assert derivative_rules.spec_of("搏命").parent == "透支"
+        # 母本归属随【透支】并入【聚能】（Issue #150）。
+        assert derivative_rules.spec_of("搏命").parent == "聚能"

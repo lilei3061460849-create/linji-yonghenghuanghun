@@ -23,13 +23,16 @@ def test_project_rules_are_extracted_from_their_authoritative_documents():
     # 2026-11-02：篡改由荒疫移入通用，定义搬进通用正文 → 19 → 20。
     # 2026-11-02 效果正文补全：净化属荒疫古城专属，条文只留在副本定义与
     # 规则正文·副本专属道纹节，通用区不再重复一份 → 20 → 19。
-    assert len(facts["common_daowen"]) == 19
+    assert len(facts["common_daowen"]) == 20
     # 2026-10-31：共罪回到永夜庭主环并写进副本定义 → 副本专属道纹 44 → 45；
     # 同日罪孽都市删【抢劫】【勒索】、补【烁金】【交易】【赦免】【贿赂】→ 45 → 47。
     # 2026-11-02 四面体大改：罪孽补【典当】【假钞】定义、扭曲补【饥饿】【扭曲】、
     # 沉沦海补【涌潮】→ 47 → 50。
     assert len(facts["dungeon_daowen"]) == 61  # 2026-11-08 四副本补纹(+12)、【长夜】删除(-1)
-    assert len(facts["spells"]) == 10  # 2026-09-16：删「血溅五步」（无引擎流程的空名字）
+    # 2026-11-30（Issue #150）：法术大全补回【镇魔印】条目（引擎 SPELL_FLOWS 与
+    # BUILTIN_SPELL_DAOWEN 一直有它，只有《死者之书》缺条文，本测试的下一条
+    # 断言早就要求它在 spells 里）。10 → 11。
+    assert len(facts["spells"]) == 11  # 2026-09-16：删「血溅五步」（无引擎流程的空名字）
     assert len(facts["dungeons"]) == 8
     assert len(facts["monsters"]) == 48  # 36 + 乱葬岗12(已实现)
     diff = sync.diff_project_daowen()
@@ -38,11 +41,17 @@ def test_project_rules_are_extracted_from_their_authoritative_documents():
     assert set(diff["draft_only"]) == set()
     # diff 的范围是「通用＋已实现副本」；草案和种族道纹有自己的事实源，不能为使
     # 双向列表为空而被误搬进通用正文。除此之外不允许出现新的 engine-only 缺口。
-    from engine.gamedata import RACE_EXCLUSIVE_DAOWEN, UNIMPLEMENTED_DAOWEN
+    from engine.gamedata import (RACE_EXCLUSIVE_DAOWEN, UNIMPLEMENTED_DAOWEN,
+                                 UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN)
     draft_names = {row["name"] for row in facts["dungeon_daowen"]
                    if row.get("status") != "已实现"} | set(UNIMPLEMENTED_DAOWEN)
     race_names = {name for names in RACE_EXCLUSIVE_DAOWEN.values() for name in names}
-    assert set(diff["in_engine_only"]) <= draft_names | race_names
+    # 2026-11-30（Issue #150）：出生自带的【聚能】条文已补进通用正文
+    # （规则正文「道纹体系」节），不再靠白名单解释缺口。
+    # 归属上已移出通用区的【共罪】按「副本未开放」登记，属已声明缺口。
+    unimplemented_region = set(UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN)
+    assert set(diff["in_engine_only"]) <= (draft_names | race_names
+                                           | unimplemented_region)
 
     spell_names = {spell["name"] for spell in facts["spells"]}
     item_names = {item["name"] for item in facts["items"]}

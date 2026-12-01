@@ -106,12 +106,12 @@ def test_juneng_is_a_daowen_and_pays_x_actions_for_ten_percent_mana_each():
 
 
 def test_juneng_action_cost_is_not_skipped_for_monsters():
+    """怪物也真实支付出手：同一条记账入口，没有 force 开关，也没有怪物豁免。"""
     engine, _, monster, _ = _engine()
     grant_extra_actions(monster, 1)
 
     error = engine._consume_actions_or_error(
-        monster, 2, action_label="聚能X=2",
-        action_type="use_daowen", force_consume=True)
+        monster, 2, action_label="聚能X=2", action_type="use_daowen")
 
     assert error is None
     assert monster.actions_used_this_round == 2

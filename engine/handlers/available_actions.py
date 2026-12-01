@@ -658,29 +658,7 @@ class AvailableActionsMixin:
         for actor_ref, actor in refs.items():
             if actor is player or not self.state.on_player_side(actor):
                 continue
-            for name, instance in actor.dao_wen.items():
-                if not actor.can_use_daowen(name):
-                    continue
-                fixed_x = instance.x_value if instance.x_value > 0 else 1
-                # 波及X（固定X）：合法目标不足X时该指令永远无法发动——
-                # 与玩家侧同一规则。
-                if name in ("波及", "共罪"):
-                    wave_candidates = [e for e in refs.values()
-                                       if e.is_alive and e is not actor]
-                    required_targets = fixed_x
-                    if len(wave_candidates) < required_targets:
-                        actions.append({"action_type": "use_daowen", "available": False,
-                                        "params_schema": {"actor_ref": actor_ref,
-                                                          "daowen_name": name, "x": fixed_x},
-                                        "reason": f"{name}{fixed_x}需要{required_targets}个目标，"
-                                                  f"当前仅{len(wave_candidates)}个存活非自身角色"})
-                        continue
-                actions.append({"action_type": "use_daowen", "available": True,
-                                "params_schema": {"actor_ref": actor_ref, "daowen_name": name,
-                                                  "x": fixed_x, "target_ref": target_options,
-                                                  "dodge": "boolean", "blood_shadow": "boolean",
-                                                  "trigger_spell_choices": "complete object",
-                                                  **self.combat.daowen_extra_choice_schema(actor,name,refs)}})
+            actions.extend(self._non_player_actor_actions(actor_ref, actor, refs, target_options))
         # 法术大全中的预定义法术也通过统一的自定义施法入口定义；没有额外状态。
         known = {sp.name: sp for sp in player.spells}
         available_builtin = set(self.combat.buildable_spells(player))
@@ -876,9 +854,13 @@ class AvailableActionsMixin:
             {"action_type": "command_ally", "params_schema": {
                 "ally_ref": ally_options, "instruction": "语言命令，如：攻击 余烬侍者 / 发动 再生 / 护卫 3",
                 "available": bool(ally_options)}},
-            {"action_type": "resolve_ally_phases", "params_schema": {},
+            {"action_type": "resolve_ally_phases", "params_schema": {
+                "actor_ref": ally_options,
+                "action": "攻击用 prepare_attack/resolve_attack；发动道纹用 use_daowen；"
+                          "施法用 cast；用消耗品用 consume_item；结束该友方回合用 skip",
+                "note": "无指令时直接为该友方提交它自己的一个行动（规则正文·战斗行动「友方自主行动」）"},
              "available": bool(idle_allies),
-             "note": "让一名未出手的[朋友]/[员工]自主完成一个行动（无命令时）"},
+             "note": "驱动一名未出手的[朋友]/[员工]进行它的行动（一次一个，各占该友方自己的出手）"},
         ])
         # 衍生是**局内**的独立 0 出手行动；代价不变。
         # 它不占主动出手、不结束回合，也不因本回合出手用尽而不可用。
@@ -908,6 +890,56 @@ class AvailableActionsMixin:
                 "duel_turn": self.state.duel_turn,
                 "ended_turn_sides": sorted(self.combat._ended_turn_sides),
                 "spell_window": self._spell_window_payload(), "actions": actions}
+
+    def _non_player_actor_actions(self, actor_ref: str, actor, refs: dict,
+                                  target_options: list[dict]) -> list[dict]:
+        """非玩家角色（朋友/员工/造物；同样适用于敌方参战者）的可用行动。
+
+        Issue #150 A 项：行动菜单不能按身份写死。这里的规则只有一条——
+        **按该实体实际持有的能力生成行动**，与玩家侧同一套资格规则；
+        控制权不在这名角色手里时（【操纵】），它没有自己的选择，菜单由控制者决定，
+        因此不再替它列菜单，而是直接公布控制者身份。
+
+        保留的领域差异：只有领域规则授权的那部分（例如怪物阶段快照）才另立协议，
+        不复写一遍"哪些道纹能发、目标怎么选"。
+        """
+        controller_ref = self.combat.caozuo_controller_ref(actor)
+        if controller_ref and controller_ref != str(actor.runtime_id):
+            return [{
+                "action_type": "controlled_actor",
+                "params_schema": {"controller_ref": controller_ref,
+                                  "actor_ref": actor_ref},
+                "available": False,
+                "note": (f"{actor.name}的行动选择权在{self.combat.caozuo_controller_of(actor).name if self.combat.caozuo_controller_of(actor) else '其控制者'}"
+                         f"手里（【{self.combat.caozuo_status_of(actor).name}】）："
+                         f"本次行动须由控制者用 controller_ref={controller_ref} 提交，"
+                         "角色本人不能自行选择"),
+            }]
+        actions: list[dict] = []
+        for name, instance in actor.dao_wen.items():
+                if not actor.can_use_daowen(name):
+                    continue
+                fixed_x = instance.x_value if instance.x_value > 0 else 1
+                # 波及X（固定X）：合法目标不足X时该指令永远无法发动——
+                # 与玩家侧同一规则。
+                if name in ("波及", "共罪"):
+                    wave_candidates = [e for e in refs.values()
+                                       if e.is_alive and e is not actor]
+                    required_targets = fixed_x
+                    if len(wave_candidates) < required_targets:
+                        actions.append({"action_type": "use_daowen", "available": False,
+                                        "params_schema": {"actor_ref": actor_ref,
+                                                          "daowen_name": name, "x": fixed_x},
+                                        "reason": f"{name}{fixed_x}需要{required_targets}个目标，"
+                                                  f"当前仅{len(wave_candidates)}个存活非自身角色"})
+                        continue
+                actions.append({"action_type": "use_daowen", "available": True,
+                                "params_schema": {"actor_ref": actor_ref, "daowen_name": name,
+                                                  "x": fixed_x, "target_ref": target_options,
+                                                  "dodge": "boolean", "blood_shadow": "boolean",
+                                                  "trigger_spell_choices": "complete object",
+                                                  **self.combat.daowen_extra_choice_schema(actor,name,refs)}})
+        return actions
 
     def _max_legal_daowen_x(self, actor: Entity, name: str, y: int = 1) -> int:
         """按真实代价口径枚举当前可提交的最大X，不把当前法力直接冒充上限。

@@ -98,7 +98,7 @@ def test_choose_discovered_honors_prefer_only_when_offered():
     prefer = offered[1]
     chosen = choose_discovered_initial_daowen(engine, prefer=prefer)
     assert chosen["picked"] == prefer
-    assert set(engine.state.player.dao_wen) == {"透支", prefer}  # 出生自带透支
+    assert set(engine.state.player.dao_wen) == {"聚能", prefer}  # 出生自带【聚能】（原【透支】）
 
 
 def test_choose_discovered_rejects_missing_pending():
@@ -218,7 +218,7 @@ def _kb_with_elite_history():
     """构造含确认精英的知识库：甲构筑高分3评、乙构筑低分3评、丙单次幻影高分。"""
     k = {"generation": 10, "trials": {}, "pair_scores": {}, "history": [], "best": None}
     for _ in range(3):
-        bl.update(k, "封印", ["杀伐", "增殖", "透支"], 4.0)     # 确认精英
+        bl.update(k, "封印", ["杀伐", "增殖", "聚能"], 4.0)     # 确认精英
         bl.update(k, "固执", ["背负", "消灾", "定型"], 1.0)     # 确认低分
     bl.update(k, "波及", ["固化", "僵化", "退化"], 9.9)         # 单次幻影最高分
     bl.update(k, "波及", ["固化", "僵化", "退化"], 0.1)         # 幻影现形：均值5.0
@@ -234,7 +234,7 @@ def test_elite_library_ranks_by_mean_and_filters_single_eval():
     bl.update(k, "波及", ["固化", "僵化", "退化"], 0.01)  # 5评均值≈2.0
     lib = bl.elite_library(k)
     assert lib, "有≥2次评估的构筑，库不应为空"
-    assert lib[0][1] == ("封印", ("杀伐", "增殖", "透支")), \
+    assert lib[0][1] == ("封印", ("杀伐", "增殖", "聚能")), \
         f"库首应是均值最高者，实际 {lib[0]}"
     phantom = ("波及", ("固化", "僵化", "退化"))
     assert all(key != phantom for _, key in lib[:1]), "幻影被当成库首=选择器事故"
@@ -266,13 +266,13 @@ def test_propose_legacy_uses_single_best(monkeypatch):
     import random
     monkeypatch.setattr(bl, "PRIOR_MODE", "legacy")
     k = {"generation": 0, "trials": {}, "pair_scores": {}, "history": [], "best": None}
-    bl.update(k, "封印", ["杀伐", "增殖", "透支"], 8.0)
+    bl.update(k, "封印", ["杀伐", "增殖", "聚能"], 8.0)
     rng = random.Random(0)
     # legacy 下 best 存在时 50% 概率走变异通道；40次内必出现携带 best 前缀的提案
     seen_from_best = False
     for _ in range(40):
         starter, learn = bl.propose(k, rng, "龙心谷")
-        shared = len(set(learn) & {"杀伐", "增殖", "透支"})
+        shared = len(set(learn) & {"杀伐", "增殖", "聚能"})
         if starter == "封印" and shared >= 2:
             seen_from_best = True
             break

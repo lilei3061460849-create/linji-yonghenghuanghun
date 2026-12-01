@@ -54,6 +54,10 @@ COST_AMOUNT_KEYS = ("cost", "cost_shards", "cost_hp", "cost_blood_limit", "cost_
                     "cost_mana_cap")  # 2026-10-14：【透支·枯竭通道】；2026-10-31：碎片计价；2026-11-01：法限计价（操作）；2026-11-09：衍生道纹的假碎片／攻击力单途径
 
 
+# 以「出手」为代价的道纹（规则正文：聚能X：支付：X次出手）。
+ACTION_COST_DAOWEN = frozenset({"聚能"})
+
+
 def test_daowen_registry_every_daowen_has_positive_cost_channel():
     """现行道纹 X=1 时必有金额>0 的资源或特殊机制代价通道。"""
     DaoWenEngine.register_all()
@@ -76,6 +80,11 @@ def test_daowen_registry_every_daowen_has_positive_cost_channel():
             kw["cost_choices"]=[{"type":"血限"}]
         calc = DaoWenEngine.resolve(name, 1, **kw)
         amounts = [(k, calc[k]) for k in COST_AMOUNT_KEYS if k in calc]
+        if name in ACTION_COST_DAOWEN:
+            # 出手型道纹（【聚能】）的代价是行动预算，不是任何一种资源：
+            # 条文写明「支付：X次出手」，成交价记在 action_cost，不进资源账。
+            assert calc.get("action_cost", 0) > 0, f"{name}：出手型道纹必须有 action_cost"
+            continue
         assert amounts, f"{name}：无代价金额键（疑似免费道纹？）"
         assert all(v is not None and v > 0 for _, v in amounts), f"{name}：代价金额非正 {amounts}"
 

@@ -90,10 +90,12 @@ def test_zaisheng_derivative_heals_x():
 
 def test_mothers_keep_exactly_one_channel():
     assert DaoWenEngine.resolve("杀伐", 2)["cost_type"] == "消耗"
-    assert DaoWenEngine.resolve("透支", 2)["cost_mana_limit"] == 2
+    # 2026-11-30（Issue #150）：母本【透支】已并入【聚能】——支付X次出手、按法限10X%获得法力。
+    calc = DaoWenEngine.resolve("聚能", 2)
+    assert calc["action_cost"] == 2  # 出手即代价；【聚能】不用资源代价通道
     assert DaoWenEngine.resolve("再生", 2)["cost"] == 2
     # 旧多途径入口不再是形参：传入 cost_channel 也不得改出第二条途径。
-    for name in ("透支", "再生", "杀伐"):
+    for name in ("聚能", "再生", "杀伐"):
         base = DaoWenEngine.resolve(name, 1)
         assert DaoWenEngine.resolve(name, 1, cost_channel="生命") == base
 
@@ -134,7 +136,8 @@ def test_monster_panel_old_name_normalized():
         "name": "旧面板怪", "blood_limit": 30, "attack_count": 1, "attack_power": 1,
         "dao_wen": {"血债": 2},
     })
-    assert list(m.dao_wen) == ["透支", "连击"]
+    # 出生自带已由【透支】改为【聚能】（旧名只保留读入别名）。
+    assert list(m.dao_wen) == ["聚能", "连击"]
     assert m.dao_wen["连击"].dao_wen.name == "连击"
 
 
@@ -147,7 +150,7 @@ def test_load_migration_renames_entity_daowen(tmp_path):
         x_value=3)
     p.dao_wen["血债"].dao_wen.name = "血债"
     assert e._migrate_legacy_xuezhai_names() is True
-    assert list(p.dao_wen) == ["透支", "连击"]
+    assert list(p.dao_wen) == ["聚能", "连击"]
     assert p.dao_wen["连击"].dao_wen.name == "连击"
     assert p.dao_wen["连击"].x_value == 3
     assert e._migrate_legacy_xuezhai_names() is False

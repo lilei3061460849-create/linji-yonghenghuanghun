@@ -531,7 +531,7 @@ def test_placeholder_ai_casts_wave_without_rejection(tmp_path):
                                     Entity("石背熊", "怪物", blood_limit=100, current_hp=100,
                                            attack_count=1, attack_power=3)])
     _dw(player, "波及", 0)
-    player.dao_wen.pop("透支", None)  # 2026-11-01：出生自带透支，本用例要「唯一道纹」
+    player.dao_wen.pop("聚能", None)  # 2026-11-01：出生自带透支，本用例要「唯一道纹」
     player.current_mana = 100
     ai = AIPlayer(e, backend=PlaceholderBackend(), auto_validate=False)
 
@@ -556,7 +556,7 @@ def test_monster_without_attack_targets_phase_still_settles(tmp_path):
     player.is_flying = True  # 怪物不飞行 → 选不中玩家 → 无合法攻击目标
     # 2026-11-01：出生自带【透支】可支付（生命/血限/枯竭/速度），会让怪物永远有可选行动；
     # 本用例要的是「没有任何可支付道纹」这一支，先摘掉透支。
-    e.state.enemies[0].dao_wen.pop("透支", None)
+    e.state.enemies[0].dao_wen.pop("聚能", None)
 
     prep = e.execute_action("prepare_monster_phase", {})
     # 怪物没有任何合法行动（无攻击目标、需目标道纹也无目标）时，prepare按【跳过】

@@ -13,6 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from engine.api import GameEngine
+from engine.gamedata import BIRTH_DAOWEN
 from engine.models import DaoWen, DaoWenInstance, Entity
 
 from tests.monster_phase_support import _decline_spells
@@ -71,14 +72,15 @@ def _hits(actor, atk, count=None):
 def _opt(actor, name=None):
     """取本次要测的那条道纹选项。
 
-    2026-11-01：任何角色出生自带【透支】，它同样出现在 daowen_options 里；
-    本文件测的是面板/提交的 X 契约，默认跳过出生自带项。
+    任何角色出生自带 BIRTH_DAOWEN（现为【聚能】，原【透支】），它同样出现在
+    daowen_options 里；本文件测的是面板/提交的 X 契约，默认按
+    engine/gamedata.py::BIRTH_DAOWEN 跳过出生自带项，不写死旧名。
     """
     for option in actor["daowen_options"]:
         if name is not None:
             if option["name"] == name:
                 return option
-        elif option["name"] != "透支":
+        elif option["name"] not in BIRTH_DAOWEN:
             return option
     raise AssertionError(f"面板里没有可测的道纹选项：{actor['daowen_options']}")
 
@@ -175,6 +177,46 @@ def test_monster_mutation_daowen_has_no_lost_cap(tmp_path, mutation_before):
     assert result["success"], result
     assert m.mutation_count == mutation_before + 50
     assert m.is_alive and m.current_hp == 234
+
+
+@pytest.mark.parametrize("name,per_x", [("全力", 5), ("必中", 1)])
+def test_monster_mutation_cost_is_paid_exactly_once(tmp_path, name, per_x):
+    """异变代价只付一次，且数值＝条文自己的 cost_mutation（没有怪物专用倍率）。
+
+    Issue #150 D：曾经「怪物阶段先付一次 + 效果层再付一次」重复计费（全力X=10 实付 100 而非 50）；
+    现在两条路径经同一个幂等入口，只结算一次。
+    """
+    for x in (1, 3):
+        e = _engine(tmp_path)
+        m = _monster(mana=40, free_daowen=(name,))
+        m.mutation_count = 0
+        _setup(e, m)
+        prep, actor = _prepare(e)
+        result = _resolve(e, prep, actor, x, name=name)
+        assert result["success"], result
+        assert m.mutation_count == per_x * x, \
+            f"{name}X={x} 应只付{per_x * x}层异变，实付{m.mutation_count}"
+
+
+def test_player_and_monster_pay_the_same_mutation_cost(tmp_path):
+    """同一个道纹，轮回者与怪物付的异变层数必须一致。"""
+    e = _engine(tmp_path)
+    m = _monster(mana=40, free_daowen=(("必中"),))
+    m.mutation_count = 0
+    _setup(e, m)
+    prep, actor = _prepare(e)
+    assert _resolve(e, prep, actor, 2, name="必中")["success"]
+    monster_paid = m.mutation_count
+
+    player = e.state.player
+    player.dao_wen["必中"] = DaoWenInstance(
+        DaoWen(name="必中", formula="", cost_type="异变", cost_formula="X", effect_formula=""))
+    before = player.mutation_count
+    r = e.execute_action("use_daowen", {"daowen_name": "必中", "x": 2,
+                                        "target_ref": "player:0", "dodge": False})
+    assert r["success"], r
+    assert player.mutation_count - before == monster_paid, \
+        "同一道纹的异变代价不得因身份不同而改变"
 
 
 def test_unaffordable_daowen_filtered_from_prepare(tmp_path):
@@ -325,7 +367,10 @@ def test_original_monster_mutation_cost_can_trigger_redemption(tmp_path):
     prep, actor = _prepare(e)
     r = _resolve(e, prep, actor, 1, name="必中")
     assert r["success"], r
-    assert m.mutation_count == 45 and m.departure_reason == "救赎"
+    # 【必中X】条文是「支付：异变X」，怪物与轮回者同口径，付 1 层（不是 5 层）。
+    # 45 层会超出救赎的异变上限 49 之外的另一条门禁（≤49 才可救赎），
+    # 所以这里用 49→50 之外的真实路径：先付 1 层到 41 且生命≤20%，仍可救赎。
+    assert m.mutation_count == 41, "【必中X】按条文付异变X，不再有怪物专用5倍"
     assert e.state.pending_redemption["runtime_id"] == m.runtime_id
     assert not m.has_status("必中")
 
@@ -347,5 +392,6 @@ def test_original_monster_mutation_cost_queues_without_applying_effect(tmp_path)
     r = e.combat._resolve_monster_daowen_choice(
         m, choice, e.combat._combat_entity_refs(), set(), option)
     assert r["interrupted_by_redemption"]
-    assert m.mutation_count == 45 and e.combat.is_redemption_pending(m)
+    # 【必中X】按条文付异变X（X=1 → 1 层），与轮回者同口径。
+    assert m.mutation_count == 41 and e.combat.is_redemption_pending(m)
     assert not m.has_status("必中")

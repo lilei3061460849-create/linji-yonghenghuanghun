@@ -27,7 +27,11 @@ class MonsterPhaseMixin:
     # 怪物已激活的道纹 / 已进化的怪物（均按战斗重置）
     _monster_activated: dict = {}
     _monster_evolved: set = set()  # 进化（原初X）：本场已进化的怪物 id 集合
-    _monster_daowen_round_used: dict = {}  # 本回合已发动的道纹（DM裁定2026-08-18：跨回合可重复发动）
+    # 本回合已发动的道纹记录（只作观察/战报口径，**不再作发动门禁**）。
+    # 2026-11-30（Issue #150 用户裁决）：取消「同一回合同一道纹只能用一次」。
+    # 现在同回合重复发动与跨回合重复发动同一条规则：冷却/【唯一】/冰冻等
+    # 由 can_use 统一管辖，重复发动按同一 X 计费，不再有一条只针对怪物阶段的限制。
+    _monster_daowen_round_used: dict = {}
 
     def reset_monster_activation(self):
         """战始重置怪物激活状态与战斗遗物状态"""
@@ -46,13 +50,13 @@ class MonsterPhaseMixin:
         self.state.dead_monsters = []
 
     def _monster_round_used(self, monster: Entity) -> set:
-        """该怪物本回合已发动的道纹集合（换回合自动清空）。
+        """该怪物本回合已发动的道纹集合（换回合自动清空）；仅供观察与战报。
 
-        DM裁定（2026-08-18）：怪物可在不同回合重复发动同一
-        道纹（冷却类由 can_use 管辖），每回合每道纹至多一次。
-        原「重复发动则 X 累加 +2×副本阶级」的递增机制已废止，
-        重复发动按同一 X 计费。
-        _monster_activated 保留为持续激活口径，不再作发动门禁。
+        2026-11-30（Issue #150，用户裁决「没必要了」）：原先「每回合每道纹至多
+        一次」是只挂在怪物阶段上的额外限制，与「同一套规则适用于同类对象」冲突，
+        已删除。怪物重复发动道纹与任何角色同口径：冷却/【唯一】/冰冻/debuff 由
+        `can_use` 管，回合一内反复发动按同一 X 计费，每次各占一次出手。
+        本集合保留是为了让战报/预演仍能读到"本回合它都发了些什么"。
         """
         rec = self._monster_daowen_round_used.get(id(monster))
         if rec is None or rec[0] != self.state.current_round:
@@ -144,7 +148,6 @@ class MonsterPhaseMixin:
                                 "reason": "本回合出手已用完"})
                 continue
             activated = self._monster_activated.get(id(monster), set())
-            round_used = self._monster_round_used(monster)
             daowen_options = []
             # 删除白板限制——增援怪/回场怪进场当回合即可发动道纹
             # （R1 首发怪同理）。spawned_round 仍作为出生回合的记录字段保留，但不再
@@ -165,8 +168,9 @@ class MonsterPhaseMixin:
             )
             if not monster.has_status("干扰") and not is_seal_reentry_whiteboard:
                 for name, inst in monster.dao_wen.items():
-                    # 【唯一】（2026-11-02 修复1）：锁死的道纹不再公布为可选行动
-                    if (name in round_used or not monster.can_use_daowen(name)
+                    # 【唯一】（2026-11-02 修复1）：锁死的道纹不再公布为可选行动。
+                    # 2026-11-30：不再按"本回合已发动过"过滤（回合内可重复发动）。
+                    if (not monster.can_use_daowen(name)
                             or name not in DaoWenEngine.list_all()):
                         continue
                     rewritten_as = (self._resonance_rewrites.get(id(monster)) or {}).get(name)
@@ -303,6 +307,9 @@ class MonsterPhaseMixin:
                         "dodge_target_options": dodge_target_options,
                         "trigger_spell_options": self.prepare_daowen_trigger_spells(monster),
                         "extra_choice_schema":self.daowen_extra_choice_schema(monster,effective_name,refs),
+                        # 失忆代价：提交方须显式给出要永久失去的道纹（与玩家同契约）。
+                        "forget_daowen": int(preview_calc.get("forget_daowen") or 0),
+                        "forget_daowen_options": list(monster.dao_wen),
                     })
             attack_targets = (list(hostile_rivals) if hostile_rivals else [
                 target for target in player_refs
@@ -411,6 +418,7 @@ class MonsterPhaseMixin:
                               hard_cap: int | None = None) -> int:
         """求该道纹此刻可负担的最大 X。返回 0 表示连 X=1 都付不起（prepare 应过滤掉）。"""
         cap = hard_cap if hard_cap is not None else self._DAOWEN_X_PROBE_CAP
+        cap = min(cap, self._monster_x_exchange_cap(monster, effective_name))
         best = 0
         # 探测从 X=1 起步（波及 X≥2 下限 repealed，X=1 合法，
         # X_MIN 装置已整套拔除；上限若连 X=1 都够不到则直接判不可发动）。
@@ -435,14 +443,35 @@ class MonsterPhaseMixin:
             best = x
         return best
 
+    @staticmethod
+    def _monster_x_exchange_cap(monster: Entity, effective_name: str) -> int:
+        """纯交换型道纹（【聚能】）的 X 上限：没有"值得换"的量就别换。
+
+        【聚能】X 支付 X 次出手、换来法限 10X% 的法力。怪物一旦把 X 顶到
+        法限所允许的最大值，就会把整回合出手全烧成法力，然后既没有出手打人，
+        法力也已经满了——这不是策略，是把自己的回合空转掉。
+
+        这里给的是**决策端的上限**（怪物自主选择时最多换到这个 X），
+        与规则代价无关：规则仍允许更大的 X，也允许 X 继续放大到法限对应的上限；
+        只是引擎替怪物做决策时不该主动选择"换来用不掉的法力"。
+        判定标准写成"剩余法力空间 / 每 X 换到的法力"，与【聚能】条文同源
+        （法限 10X%），不另写一张数值表。
+        """
+        if effective_name != "聚能":
+            return MonsterPhaseMixin._DAOWEN_X_PROBE_CAP
+        space = max(0, int(monster.mana_limit) - int(monster.current_mana))
+        if space <= 0:
+            return 0
+        per_x = max(1, math.ceil(int(monster.mana_limit) / 10))
+        return max(1, math.ceil(space / per_x))
+
     def _resolve_monster_daowen_choice(
         self, monster: Entity, choice: dict, refs: dict[str, Entity], activated: set,
         prepared_option: dict,
     ) -> dict:
         name = choice.get("name", "")
         inst = monster.dao_wen.get(name)
-        if (inst is None or name in self._monster_round_used(monster)
-                or not inst.can_use()):
+        if inst is None or not inst.can_use():
             raise ValueError(f"{monster.name}不能发动道纹【{name}】")
         if name not in DaoWenEngine.list_all():
             raise ValueError(f"未知道纹【{name}】")
@@ -520,6 +549,17 @@ class MonsterPhaseMixin:
                     "reason": f"【唯一】生效中：已经用过【{effective_name}】，本次无法发动"}
         # 先完成完整闪避提交的静态校验，再支付任何代价或改变激活状态。
         calc = DaoWenEngine.resolve(effective_name, effective_x, target=target, caster=monster)
+        # 失忆代价：由提交方在 daowen 里显式给出 forget_daowen（道纹名数组），
+        # 与玩家侧同一契约；缺失即拒绝，引擎不按持有顺序代选。
+        if int(calc.get("forget_daowen") or 0) > 0:
+            try:
+                calc["forget_daowen_names"] = self.resolve_forget_daowen(
+                    monster, effective_name, int(calc["forget_daowen"]),
+                    choice.get("forget_daowen"))
+            except ValueError as exc:
+                return {"monster": monster.name, "daowen_skipped": name,
+                        "resolves_as": effective_name, "reason": str(exc),
+                        "error": str(exc)}
         if effective_name == "冰冻":
             calc["freeze_daowen"] = freeze_choices
         if effective_name == "催化":
@@ -674,27 +714,21 @@ class MonsterPhaseMixin:
                         "reason": mana_error, "trigger_spell_logs": trigger_logs}
 
         # 残韵改写只替换本次结算：不支付源道纹代价，也不将源道纹记为已激活。
-        mutation_cost_paid = False
         if rewritten_as:
             consumed = self.consume_resonance_rewrite(monster, name)
             if consumed != rewritten_as:
                 raise ValueError("残韵改写已变化，请重新prepare_monster_phase")
-        # 三种异变代价道纹与封印照常支付异变；只有非怪物角色可能触发迷失。
-        elif ((name in self.MONSTER_MUTATION_COST_DAOWEN and calc.get("cost_type") != "冷却")
-              or name == "封印"):
-            mutation_cost = (self.YUANCHU_COST_RATE * effective_x
-                             if name in self.MONSTER_MUTATION_COST_DAOWEN else effective_x)
-            paid = monster.add_mutation(mutation_cost)
-            mutation_cost_paid = mutation_cost > 0
-            if paid.get("lost"):
-                self._resolve_mutation_lost(monster, {
-                    "timing": "monster_action", "source": name, "source_type": "daowen",
-                    "actor": monster, "target": monster, "mechanic": "cost",
-                    "subtype": "mutation", "amount": mutation_cost,
-                    "tags": {"daowen", "active_payment"}})
-                return {"monster": monster.name, "lost": name,
-                        "note": "支付异变后触发【迷失】"}
-
+        else:
+            # 数值代价先付（异变/生命/血限/法限/速度/碎片…），与效果是否命中无关：
+            # 效果层随后经 pay_daowen_numeric_cost 再走一次时按 calc 幂等，不会重复扣费。
+            payment = self.pay_daowen_numeric_cost(effective_name, calc, monster)
+            # 只有异变代价会把怪物推向【救赎】：付完立刻查一次，
+            # 查中即中止本次效果（代价先付、效果不落地）。其它代价不新增检查点。
+            if payment and payment.get("cost_type") == "异变":
+                redemption = self._monster_post_payment_redemption(
+                    monster, name, effective_x, effective_name, trigger_logs)
+                if redemption:
+                    return redemption
         if not rewritten_as:
             activated.add(name)
             self._monster_round_used(monster).add(name)
@@ -704,14 +738,6 @@ class MonsterPhaseMixin:
         monster.actions_used_this_round += 1
         self.consume_tamper(monster,tamper_rule)
         self.pay_daowen_cooldown(effective_name,calc,monster)
-        if mutation_cost_paid:
-            redemption = self.check_redemption(monster)
-            if redemption:
-                return {"monster": monster.name, "daowen_activated": name,
-                        "x": effective_x, "resolves_as": effective_name,
-                        "interrupted_by_redemption": True, "redemption": redemption,
-                        "trigger_spell_logs": trigger_logs}
-
         aoe_targets_override = None
         if effective_name == "波及":
             # 波及X：按显式提交逐目标建立/解除波及标记（持续∞，[战终]清除）。
@@ -751,18 +777,22 @@ class MonsterPhaseMixin:
                     target, "生命", 10,
                     cost_share_target_ref=choice.get("cost_share_target_ref", ""),
                     cost_context={"timing": "reaction", "source": "血影", "source_type": "relic", "tags": {"active_payment"}})
-                return {"monster": monster.name, "daowen_activated": name,
-                        "resolves_as": effective_name, "target": target.name, "blood_shadow": True,
-                        "trigger_spell_logs": trigger_logs}
+                return (self._monster_post_payment_redemption(
+                            monster, name, effective_x, effective_name, trigger_logs)
+                        or {"monster": monster.name, "daowen_activated": name,
+                            "resolves_as": effective_name, "target": target.name,
+                            "blood_shadow": True, "trigger_spell_logs": trigger_logs})
             elif dodge and target.has_status("束缚"):
                 # 【束缚】只能施法：道纹提交的闪避同样不可用（与 resolve_attack 同口径）。
                 pass
             elif dodge:
                 self.pay_daowen_numeric_cost(effective_name,calc,monster)
                 self._spend_dodge_speed(target, choice.get("dodge_relic_target_ref"))
-                return {"monster": monster.name, "daowen_activated": name,
-                        "resolves_as": effective_name, "target": target.name, "dodged": True,
-                        "trigger_spell_logs": trigger_logs}
+                return (self._monster_post_payment_redemption(
+                            monster, name, effective_x, effective_name, trigger_logs)
+                        or {"monster": monster.name, "daowen_activated": name,
+                            "resolves_as": effective_name, "target": target.name,
+                            "dodged": True, "trigger_spell_logs": trigger_logs})
 
         execution = self.apply_daowen_effect(
             effective_name, calc, monster, target,
@@ -771,6 +801,23 @@ class MonsterPhaseMixin:
         return {"monster": monster.name, "daowen_activated": name, "x": effective_x,
                 "resolves_as": effective_name, "resonance_rewrite": bool(rewritten_as),
                 "target": target.name, "execution": execution,
+                "trigger_spell_logs": trigger_logs}
+
+    def _monster_post_payment_redemption(self, monster: Entity, name: str,
+                                         effective_x: int, effective_name: str,
+                                         trigger_logs: list) -> Optional[dict]:
+        """付出**异变**代价后、效果尚未结算时做一次救赎检查。
+
+        只有异变会把怪物推向救赎条件，因此只在异变代价付完这一刻查（与轮回者无关的
+        生命损失不再被当成额外检查点）。查中即中止本次效果：
+        代价先付、效果不落地——与中断法则同精神；条件本身只由 check_redemption 判定。
+        """
+        redemption = self.check_redemption(monster)
+        if not redemption:
+            return None
+        return {"monster": monster.name, "daowen_activated": name,
+                "x": effective_x, "resolves_as": effective_name,
+                "interrupted_by_redemption": True, "redemption": redemption,
                 "trigger_spell_logs": trigger_logs}
 
     def _validate_monster_daowen_schema(
@@ -785,8 +832,7 @@ class MonsterPhaseMixin:
         """
         name = choice.get("name", "")
         inst = monster.dao_wen.get(name)
-        if (inst is None or name in self._monster_round_used(monster)
-                or not inst.can_use()):
+        if inst is None or not inst.can_use():
             raise ValueError(f"{monster.name}不能发动道纹【{name}】")
         if name not in DaoWenEngine.list_all():
             raise ValueError(f"未知道纹【{name}】")
@@ -992,12 +1038,20 @@ class MonsterPhaseMixin:
         self.dice = snap["dice"]
         self._split_clones_spawned = snap["split_spawned"]
 
-    def resolve_monster_phase(self, choices: list[dict], prepared: dict) -> list[dict]:
-        """怪物阶段的公开入口（开帧后转实现体 `_resolve_monster_phase_impl`）。"""
-        with resolution_frame(self, KIND_EFFECT, "怪物阶段"):
-            return self._resolve_monster_phase_impl(choices, prepared)
+    def resolve_monster_phase(self, choices: list[dict], prepared: dict,
+                              *, submitter_ref: str = "") -> list[dict]:
+        """怪物阶段的公开入口（开帧后转实现体 `_resolve_monster_phase_impl`）。
 
-    def _resolve_monster_phase_impl(self, choices: list[dict], prepared: dict) -> list[dict]:
+        `submitter_ref` 是**本次提交行动选择的人**（runtime_id）：平时由引擎按
+        「谁在驱动这份提交」传入，【操纵】门禁据此确认敌方这一手是否真的由施法者决定。
+        留空表示没有控制权转移，由角色本人选择。
+        """
+        with resolution_frame(self, KIND_EFFECT, "怪物阶段"):
+            return self._resolve_monster_phase_impl(choices, prepared,
+                                                    submitter_ref=submitter_ref)
+
+    def _resolve_monster_phase_impl(self, choices: list[dict], prepared: dict,
+                                    *, submitter_ref: str = "") -> list[dict]:
         """严格按传入的prepare快照验证并结算；任何非法输入由API事务整体回滚。"""
         if not isinstance(choices, list):
             raise ValueError("choices必须是列表")
@@ -1027,13 +1081,15 @@ class MonsterPhaseMixin:
         self._validate_monster_phase_static(submitted, prepared)
         snapshot = self._monster_phase_snapshot()
         try:
-            return self._execute_monster_phase(submitted, prepared, expected)
+            return self._execute_monster_phase(submitted, prepared, expected,
+                                               submitter_ref=submitter_ref)
         except Exception:
             self._monster_phase_restore(snapshot)
             raise
 
     def _execute_monster_phase(
         self, submitted: dict[str, dict], prepared: dict, expected: dict[str, dict],
+        *, submitter_ref: str = "",
     ) -> list[dict]:
         """校验全部通过后的怪物阶段执行（原 resolve_monster_phase 执行体，语义不变）。"""
         refs = self._combat_entity_refs()
@@ -1070,7 +1126,8 @@ class MonsterPhaseMixin:
                                for hit in (action.get("hits") or [])]
             else:
                 _cz_kind, _cz_payload = "跳过", None
-            _cz_error = self.caozuo_check(monster, _cz_kind, _cz_payload)
+            _cz_error = self.caozuo_check(monster, _cz_kind,
+                                          {"controller_ref": submitter_ref})
             if _cz_error:
                 raise ValueError(_cz_error["error"])
             options = {o["name"] for o in expected[actor_ref]["daowen_options"]}
@@ -1219,8 +1276,13 @@ class MonsterPhaseMixin:
                     break
         # Only after all submitted attacks/casts: automatic items cannot invalidate
         # their explicit target/hit/budget snapshots. Still inside the transaction.
-        from ..npc_consumables import auto_use_consumables
+        # 引擎自主用物品（不占出手、不推进时间）只可能出自引擎自己的决策，
+        # 不存在"轮到控制者替它选物品"这一手。因此物品扫描固定按"引擎自己"
+        # 提交；选择权在别处时 auto_use_consumables 直接放弃（零副作用）。
+        # 这样同一种子跑两次的日志也一致，不会把运行期随机 id 带进结果。
+        from ..npc_consumables import AUTONOMOUS_SUBMITTER, auto_use_consumables
         for actor_ref in submitted:
-            results.extend(auto_use_consumables(self, refs.get(actor_ref)))
+            results.extend(auto_use_consumables(self, refs.get(actor_ref),
+                                                submitter_ref=AUTONOMOUS_SUBMITTER))
         return results
 

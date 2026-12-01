@@ -858,7 +858,10 @@ def test_duel_side_has_rejects_friend_and_missing_trait():
 
 
 def test_duel_deploy_employee_advances_turn():
-    """正常：死斗派遣花 1 出手；本侧出手全花完后才换到对手（员工也有自己的出手）。"""
+    """正常：死斗派遣不花轮回者出手；本侧出手全花完后才换边（员工也有自己的出手）。
+
+    规则正文·战斗行动：派遣[员工]「不消耗轮回者出手」。
+    """
     path = "data/test_duel_deploy_turn.json"
     _cleanup(path)
     sealed = _new_candidate("deploy_sealed", path, speed_points=4, name="对手")
@@ -874,19 +877,22 @@ def test_duel_deploy_employee_advances_turn():
     assert r["success"], r
     emp = next(e for e in challenger.state.employees if e.name == "打手")
     assert emp.is_deployed is True
-    assert challenger.state.player.actions_used_this_round == 1, "派遣花一次出手"
-    # 单行动契约：出手没花完就还是本侧优先权；花完才换边。
-    player = challenger.state.player
-    player_budget = challenger.combat.single_round_action_count(player)
-    while player.actions_used_this_round < player_budget:
-        assert resolve_player_attack(challenger, "挑战者", [])["success"]
-    # 派遣进来的打手有自己的出手，本侧仍未耗尽，优先权不换边。
+    assert challenger.state.player.actions_used_this_round == 0, "派遣不消耗轮回者出手"
     assert challenger.state.duel_turn == "player_side"
-    assert resolve_player_attack(challenger, "打手", [])["success"]
+    # 单行动契约：轮回者自己那一次出手用掉后立即换边；没轮到本侧时再出手被拒。
+    player = challenger.state.player
+    assert challenger.combat.single_round_action_count(player) == 1
+    assert resolve_player_attack(challenger, "挑战者", [])["success"]
     assert challenger.state.duel_turn == "opponent_side"
     twice = resolve_player_attack(challenger, "挑战者", [])
     assert twice["success"] is False
     assert "交替出手" in twice["error"]
+    # 派遣进来的打手有自己的出手预算：对手行动完、优先权回到本侧后仍可出手。
+    opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
+    assert resolve_player_attack(challenger, opp.name, [])["success"]
+    assert challenger.state.duel_turn == "player_side"
+    assert resolve_player_attack(challenger, "打手", [])["success"]
+    assert challenger.state.duel_turn == "opponent_side"
     _cleanup(path)
 
 

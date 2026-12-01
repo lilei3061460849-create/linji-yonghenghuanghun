@@ -262,7 +262,10 @@ class StatusEffect:
     daowen_order: Optional[int] = None  # 发动该状态的道纹在持有者序列中的位置，越小越先
     effect_sequence: int = 0  # 仅相反输出约束覆盖使用，不参与自然窗口排序
     effect_data: dict = field(default_factory=dict)  # 明确约束所需快照；非历史状态回滚
-    controller_runtime_id: Optional[str] = None  # 篡改目标选择权的持有者，稳定身份而非名字
+    # 选择权持有者（稳定身份而非名字）：【篡改】用它改写目标选择，
+    # 【操纵】用它表示「这段时间由谁替目标决定行动」。两者是同一语义
+    # 「这个状态把某次选择权交给了谁」，故共用字段，不另造平行机制。
+    controller_runtime_id: Optional[str] = None
     
     def __setstate__(self, state):
         self.__dict__.update(state)
@@ -1313,6 +1316,13 @@ class Entity:
                 # 相反效果之间不能把早先已被覆盖的数值并入后来新施加的一次，造成旧效果复活。
                 if crossed_opposition(self, existing, effect):
                     break
+                # 选择权持有者不同的同名状态不能合并：把「由 A 决定」并入「由 B 决定」
+                # 等于让后一次施加静默吞掉前一次已付的代价，且两边的选择权无从区分。
+                # 这类状态（【操纵】【篡改】）按来源各存一条，生效顺序仍由列表顺序决定。
+                if (getattr(existing, "controller_runtime_id", None)
+                        and getattr(effect, "controller_runtime_id", None)
+                        and existing.controller_runtime_id != effect.controller_runtime_id):
+                    continue
                 if existing.merge_with(effect):
                     return
         self.status_effects.append(effect)

@@ -1834,11 +1834,8 @@ class DaowenEffectMixin:
             count = int(calc["forget_daowen"])
             requested = calc.get("forget_daowen_names",
                                  calc.get("forget_daowen_selection"))
-            if requested is None and caster is not self.state.player:
-                # 怪物/NPC 没有选纹界面：由引擎按持有顺序确定性代选，并把选择写回
-                # calc，使结算日志与玩家侧走同一条显式通道（玩家侧绝不代选）。
-                requested = list(caster.dao_wen)[:count]
-                calc["forget_daowen_names"] = requested
+            # 不按身份分叉：怪物/NPC 与玩家一样必须由提交方显式选出要失去的道纹，
+            # 引擎绝不按持有顺序代选（见《规则正文·代价》失忆条与统一性审计 A 项）。
             chosen = self.resolve_forget_daowen(caster, name, count, requested)
             for forgotten in chosen:
                 # forget_for_cost 只记账（amnesia_refundable 用于战报展示）；
@@ -2042,6 +2039,20 @@ class DaowenEffectMixin:
                 "type": "fenlie", "creations": len(creations),
                 "blood_limit": 1, "speed_limit": 1, "mana_limit": 1,
                 "attack_power": 1, "attack_count": 1, "action_budget": 1,
+                "names": [creation.name for creation in creations],
+            })
+        if name == "召唤" and calc.get("summon_creations"):
+            # 召唤X（来源：育兽术）：召唤1只【胚兽】作为造物，面板按 X。
+            # 与【分裂】【招魂】共用同一套造物落地口径：同阵营、[战终]消散、
+            # 不携带道纹、不继承施法者构筑，也不产[碎片]。
+            creations = self._spawn_summon_creatures(caster, int(calc["summon_creations"]),
+                                                     calc)
+            result["effects"].append({
+                "type": "summon", "source": "育兽术",
+                "creations": len(creations),
+                "blood_limit": calc.get("creation_blood_limit"),
+                "speed_limit": calc.get("creation_speed_limit"),
+                "mana_limit": calc.get("creation_mana_limit"),
                 "names": [creation.name for creation in creations],
             })
         if name == "招魂" and calc.get("revive_temp_friend"):
@@ -2330,9 +2341,13 @@ class DaowenEffectMixin:
             if target is None:
                 raise ValueError("操纵需要显式目标")
             uses = max(1, int(calc.get("manipulation_uses") or calc.get("x") or 1))
+            # 控制者写进两侧：effect_data 保留旧字段（旧存档/旧调用兼容），
+            # controller_runtime_id 与【篡改】共用同一「选择权持有者」语义，
+            # 统一行动入口据此禁止目标本人越权选择。见 CombatEngine.caozuo_*。
             target.add_status(self._daowen_status(
                 daowen_order=daowen_order, name="操纵", value=uses,
                 remaining_rounds=-1, source=caster.name,
+                controller_runtime_id=str(caster.runtime_id),
                 effect_data={"caster_ref": str(caster.runtime_id),
                              "caster_name": caster.name,
                              "remaining_uses": uses,

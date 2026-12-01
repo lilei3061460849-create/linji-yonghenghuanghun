@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Any, Dict
 from ..models import Entity
 from ..enums import EntityType
-from ..gamedata import SHAFA_LOOP_DAOWEN
+from ..gamedata import SHAFA_LOOP_DAOWEN, has_chosen_initial_daowen
 
 
 def handle_setup_attributes(engine: Any, params: Dict[str, Any]) -> Dict[str, Any]:
@@ -156,8 +156,8 @@ def handle_setup_choose_initial_daowen(engine: Any, params: Dict[str, Any]) -> D
     choices = list(engine.state.pending_initial_daowen_choices)
     if not choices:
         return {"success": False, "error": "当前没有待选择的初始道纹发现"}
-    # 2026-11-01：【聚能】是出生自带，不算「已选过初始道纹」。
-    if any(name != "聚能" for name in engine.state.player.dao_wen):
+    # 出生自带道纹不算「已选过初始道纹」；口径与开局【发现】共用 gamedata 的唯一实现。
+    if has_chosen_initial_daowen(engine.state.player):
         return {"success": False, "error": "初始道纹已经选择，不能重复选择"}
     name = params.get("daowen_name", "")
     if name not in choices:
@@ -179,8 +179,8 @@ def handle_setup_choose_resonance(engine: Any, params: Dict[str, Any]) -> Dict[s
     """选择初始残韵"""
     if engine.state.player is None:
         return {"success": False, "error": "请先分配初始属性"}
-    # 出生自带的【聚能】不满足前置；必须先完成初始道纹发现。
-    if not any(name != "聚能" for name in engine.state.player.dao_wen):
+    # 出生自带道纹不满足前置；必须先完成初始道纹发现（与发现侧同一口径）。
+    if not has_chosen_initial_daowen(engine.state.player):
         return {"success": False, "error": "选择残韵前必须先发现初始道纹"}
     if sum(engine.state.resonance.values()) > 0:
         return {"success": False, "error": "初始残韵已经选择，不能重复选择"}

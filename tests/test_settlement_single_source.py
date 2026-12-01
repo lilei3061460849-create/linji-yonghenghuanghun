@@ -95,7 +95,7 @@ def _arena(bl: int = 300, hp: int = 300, mana: int = 20, shield: int = 0,
 def _bleed_cost(combat: CombatEngine, ent: Entity, amount: int) -> None:
     """付一笔【流血】数值代价（不进入攻击防御或格挡通道）。"""
     combat.pay_numeric_cost(ent, "流血", amount, cost_context={
-        "timing": "player_action", "source": "透支", "source_type": "daowen",
+        "timing": "player_action", "source": "聚能", "source_type": "daowen",
         "actor": ent, "target": ent, "mechanic": "cost",
         "subtype": "bleed", "amount": amount, "tags": {"active_payment"}})
 

@@ -88,7 +88,12 @@ class DaowenHandlersMixin:
             }
 
         # 【操纵】由施法者控制目标本次行动选择；X=0 放弃不消耗名额。
-        caozuo_error = self.combat.caozuo_check(actor, "发动道纹")
+        # actor_ref 同时就是「谁在替这个角色做选择」：控制权转移后由控制者提交，
+        # 目标本人提交会被统一门禁拒绝（见 CombatEngine.caozuo_check）。
+        caozuo_error = self.combat.caozuo_check(
+            actor, "发动道纹",
+            {"controller_ref": str(params.get("controller_ref")
+                                   or params.get("actor_ref") or "")})
         if caozuo_error:
             return caozuo_error
 
@@ -524,8 +529,7 @@ class DaowenHandlersMixin:
             # 【聚能】支付X次出手；其他天生道纹默认支付1次。
             if name == "聚能":
                 budget_error = self._consume_actions_or_error(
-                    actor, x, action_label=f"聚能X={x}", action_type="use_daowen",
-                    force_consume=True)
+                    actor, x, action_label=f"聚能X={x}", action_type="use_daowen")
             else:
                 budget_error = self._consume_action_or_error(actor, action_type="use_daowen")
             if budget_error:
@@ -678,7 +682,10 @@ class DaowenHandlersMixin:
             return {"success": False, "error": built["error"]}
         # 定义是一个主动行动，固定1手；效果步骤在实际施法时逐步支付，
         # 自动触发不再额外收费。阶级仍用于定义约束，不再是预付价格。
-        caozuo_error = self.combat.caozuo_check(player, "自定义法术")
+        caozuo_error = self.combat.caozuo_check(
+            player, "自定义法术",
+            {"controller_ref": str(params.get("controller_ref")
+                                   or params.get("actor_ref") or "")})
         if caozuo_error:
             return caozuo_error
         tier = built["spell"].rank
@@ -778,9 +785,10 @@ class DaowenHandlersMixin:
         dest = result["target"]
         holder_changed = self._permanently_convert_daowen(holder, source, dest)
         granted = self._grant_transformed_daowen(actor, dest)
+        # 残韵只改变道纹**种类**。条文明确「道纹种类不影响常规救赎判定」，
+        # 且救赎只在生命/血限/异变变化后检查（engine/redemption_triggers.py），
+        # 因此这里不设救赎检查点——不以"目标是怪物"为由另开一条通路。
         redemption = None
-        if holder.entity_type == "怪物":
-            redemption = self.combat.check_redemption(holder)
 
         second = params.get("second_target_ref", "")
         second_source_daowen = params.get("second_source_daowen", "")
@@ -824,8 +832,8 @@ class DaowenHandlersMixin:
                             second_log = f"同魂笔：{second_entity.name}的{second_source_daowen}永久变为{new_name}，施法者同时永久获得{new_name}"
                         else:
                             second_log = f"同魂笔：{second_entity.name}的{second_source_daowen}永久变为{new_name}；施法者已持有{new_name}"
-                        if second_entity.entity_type == "怪物" and not redemption:
-                            redemption = self.combat.check_redemption(second_entity)
+                        # 同上：只改道纹种类，不新增救赎检查点（道纹已计入阈值公式，
+                        # 但判定只在生命/血限/异变变化后触发）。
                     else:
                         second_log = f"同魂笔：{r2.get('error', '未知原因')}，未生效"
         payload = {

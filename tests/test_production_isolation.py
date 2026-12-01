@@ -178,12 +178,13 @@ def test_production_path_imports_and_decides_with_experimental_ai_blocked(tmp_pa
 
         class _LLM(AIBackend):
             def decide(self, state, available_actions, context=""):
-                return AIDecision("focus", {}, "在屏蔽实验 AI 的环境里决策")
+                # 【聚能】已不是生产行动（旧 focus 亦已删除）；用通用的【跳过】验证生产路径。
+                return AIDecision("skip", {}, "在屏蔽实验 AI 的环境里决策")
 
         ai = AIPlayer(engine, backend=_LLM())
         result = ai.play_turn("隔离验证")
         assert result["result"]["success"], result
-        assert result["action"] == "focus"
+        assert result["action"] == "skip"
 
         class _Target:
             is_alive = True

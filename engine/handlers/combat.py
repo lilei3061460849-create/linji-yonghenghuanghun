@@ -43,6 +43,16 @@ class CombatHandlersMixin:
             return {"success": False, "error": f"{attacker.name}当前无法行动"}
         if attacker.actions_used_this_round >= self._action_budget_of(attacker):
             return {"success": False, "error": f"{attacker.name}本回合出手已用完"}
+        # 【操纵】：被控制者的攻击，必须由持有选择权的施法者提交。
+        # 攻击是两阶段（prepare→逐击→resolve），在 prepare 就拦住可以让非法提交
+        # 零副作用；真正扣名额仍只在第一击落地时发生一次（见 _apply_attack_hits）。
+        caozuo_error = self.combat.caozuo_check(
+            attacker, "攻击",
+            {"controller_ref": str(params.get("controller_ref")
+                                   or params.get("actor_ref") or "")},
+            consume=False)
+        if caozuo_error:
+            return caozuo_error
 
         target_refs = [ref for ref, entity in refs.items()
                        if self.state.on_player_side(entity) != self.state.on_player_side(attacker)
@@ -104,6 +114,9 @@ class CombatHandlersMixin:
         token = uuid.uuid4().hex
         self.state.pending_attack = {
             "token": token, "round": self.state.current_round, "options": options,
+            # 本次攻击的提交者（【操纵】用）：攻击者与选择者可能不是同一个人。
+            "submitter_ref": str(params.get("controller_ref")
+                                 or params.get("actor_ref") or ""),
             # 逐击推进用：已结算几击、已落地的选择、本击是否已声明、出手是否已扣。
             "hit_index": 0, "hits_done": [], "declared": None, "action_spent": False,
         }
@@ -274,7 +287,9 @@ class CombatHandlersMixin:
         spent_now = False
         if not pending.get("action_spent"):
             # 一次攻击行动只消耗一次【操纵】名额；逐击推进不能重复扣名额。
-            caozuo_error = self.combat.caozuo_check(attacker, "攻击", hits)
+            caozuo_error = self.combat.caozuo_check(
+                attacker, "攻击",
+                {"controller_ref": str(pending.get("submitter_ref") or "")})
             if caozuo_error:
                 return caozuo_error
             # 出手只扣一次：第一击落下时占掉这次主动出手，后面几击是同一次出手。
@@ -642,6 +657,9 @@ class CombatHandlersMixin:
         try:
             results = self.combat.resolve_monster_phase(
                 params.get("choices"), prepared=pending["options"],
+                # 【操纵】：params.controller_ref 是提交这次选择的人；缺省＝由引擎驱动，
+                # 没有人替敌方选择，此时控制权门禁按「非控制者提交」拒绝。
+                submitter_ref=str(params.get("controller_ref") or ""),
             )
         except Exception as exc:
             # 状态已回滚、pending保持有效：同token修正后重交即可（不要重新prepare）
@@ -706,6 +724,8 @@ class CombatHandlersMixin:
         prefix, index, ally = candidate
         ally_ref = f"{prefix}:{index}"
         target = min(enemies, key=lambda e: e.current_hp)
+        # 物品与行动同一口径：被【操纵】的同伴，其物品选择权在控制者手里，
+        # 引擎按规则写死的自主扫描不得代它选（详见 npc_consumables 的边界说明）。
         entry = {"ally": ally.name, "actions": [],
                  "consumables": auto_use_consumables(self.combat, ally)}
         cast = None
