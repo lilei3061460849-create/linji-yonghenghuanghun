@@ -63,7 +63,7 @@ class DaowenHandlersMixin:
         name = params.get("daowen_name", "")
         x = params.get("x", 1)
         if actor.has_status("束缚"):
-            return {"success": False, "error": f"{actor.name}受【束缚】影响，无法发动天生道纹"}
+            return {"success": False, "error": f"{actor.name}受【束缚】影响，无法发动道纹（攻击行动除外）"}
         if name == "唤潮":
             return self._action_tidecall(params, actor)
         if name == "蜃景":
@@ -533,7 +533,7 @@ class DaowenHandlersMixin:
                 return {"success": False, "error": custom_cost_error}
 
         if self.state.phase == "in_combat":
-            # 【聚能】支付X次出手；其他天生道纹默认支付1次。
+            # 【聚能】支付X次出手；其他道纹默认支付1次。
             if name == "聚能":
                 budget_error = self._consume_actions_or_error(
                     actor, x, action_label=f"聚能X={x}", action_type="use_daowen")

@@ -76,7 +76,7 @@ class CostPaymentMixin:
     def caozuo_check(self, entity: Entity, kind: str, payload=None, *, consume: bool = True):
         """【操纵】的唯一校验口：验证「这次是替谁做选择」，并消耗 1 次名额。
 
-        规则：控制[目标]接下来X次出手的行动选择，包括攻击、发动天生道纹、
+        规则：控制[目标]接下来X次出手的行动选择，包括【太极】（攻击行动）、发动其他道纹、
         施展自定义法术、使用消耗品与跳过。因此：
 
         * 目标身上有【操纵】时，**必须**由持有选择权的施法者提交这次行动；

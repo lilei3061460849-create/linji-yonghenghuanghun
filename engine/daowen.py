@@ -284,7 +284,7 @@ class DaoWenEngine:
     
     @staticmethod
     def calculate_shufu(x: int, target: Entity = None) -> dict:
-        """束缚X：支付：冷却2X。使[目标]无法发动天生道纹，持续X。"""
+        """束缚X：支付：冷却2X。使[目标]无法发动道纹（以攻击行动发动的【太极】不受本条影响），持续X。"""
         target_name = target.name if target is not None else "未选定目标"
         return {
             "dao_wen": "束缚",
@@ -292,8 +292,8 @@ class DaoWenEngine:
             "cost_type": CostType.COOLDOWN.value,
             "cost": 2 * x,
             "duration": x,
-            "effect": "无法发动天生道纹",
-            "summary": f"冷却{2 * x}场，使{target_name}无法发动天生道纹，持续{x}"
+            "effect": "无法发动道纹（攻击行动除外）",
+            "summary": f"冷却{2 * x}场，使{target_name}无法发动道纹（攻击行动除外），持续{x}"
         }
     
     @staticmethod

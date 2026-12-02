@@ -216,10 +216,9 @@ def test_monster_with_only_innate_daowen_still_attacks_in_monster_phase():
 
 
 def test_placeholder_backend_prefers_attack_over_innate_daowen():
-    # 占位后端按 available_actions["action_type"] 识别待提交的怪物阶段；这里按它的契约直接喂
-    # prepare 快照（注：引擎 get_available_actions 自 2026-11-10 起不再在顶层放 action_type，
-    # 这条分支在线上实际不可达——属既有接线问题，已另行报告，不在本测试范围内掩盖）。
-    from engine.ai_player import PlaceholderBackend
+    # 占位后端按引擎 available_actions 顶层 action_type 识别待提交的怪物阶段（2026-12-01 补回该键，
+    # 此前占位 AI 遇怪物阶段只能 noop），端到端走 play_turn：普攻全部出手、不选先天道纹。
+    from engine.ai_player import AIPlayer, PlaceholderBackend
     e, p, m, _ = _engine()
     e.state.enemies = [m]
     m.speed_limit = m.current_speed = 2
@@ -227,15 +226,21 @@ def test_placeholder_backend_prefers_attack_over_innate_daowen():
     e.state.duel_turn = "opponent_side"
     prepared = e.execute_action("prepare_monster_phase", {})
     assert prepared["success"], prepared
-    options = prepared["result"]
-    assert any(o["name"] in INNATE_DAOWEN for o in options["actors"][0]["daowen_options"])
-    decision = PlaceholderBackend().decide(e.get_state(), {
-        "action_type": "resolve_monster_phase", "token": options["token"], "actors": options["actors"]})
+    snapshot = prepared["result"]["actors"][0]
+    assert any(o["name"] in INNATE_DAOWEN for o in snapshot["daowen_options"])
+    actions = e.get_available_actions()
+    assert actions.get("action_type") == "resolve_monster_phase" and actions.get("token")
+    decision = PlaceholderBackend().decide(e.get_state(), actions)
     assert decision.action_type == "resolve_monster_phase", decision
     actor = decision.params["choices"][0]
-    snapshot = options["actors"][0]
     assert actor["daowen"] is None                                  # 不选先天道纹
     assert len(actor["attack_actions"]) == snapshot["base_attack_actions"]
+    ai = AIPlayer(e, backend=PlaceholderBackend(), auto_validate=False)
+    hp_before = p.current_hp
+    r = ai.play_turn()
+    assert r["action"] == "resolve_monster_phase" and r["result"]["success"], r
+    expected = snapshot["base_attack_actions"] * snapshot["base_hits_per_attack"] * 4
+    assert p.current_hp == hp_before - expected
 
 
 def test_ally_autonomous_action_skips_innate_and_attacks():
