@@ -17,6 +17,7 @@ import pytest
 
 from engine import derivatives as derivative_rules
 from engine.api import GameEngine
+from engine.gamedata import INNATE_DAOWEN
 from engine.daowen import DaoWenEngine, normalize_daowen_name
 from engine.models import Entity, DaoWen, DaoWenInstance
 from engine.monsters import make_monster_entity
@@ -137,7 +138,7 @@ def test_monster_panel_old_name_normalized():
         "dao_wen": {"血债": 2},
     })
     # 出生自带已由【透支】改为【聚能】（旧名只保留读入别名）。
-    assert list(m.dao_wen) == ["聚能", "连击"]
+    assert list(m.dao_wen) == list(INNATE_DAOWEN) + ["连击"]
     assert m.dao_wen["连击"].dao_wen.name == "连击"
 
 
@@ -150,7 +151,7 @@ def test_load_migration_renames_entity_daowen(tmp_path):
         x_value=3)
     p.dao_wen["血债"].dao_wen.name = "血债"
     assert e._migrate_legacy_xuezhai_names() is True
-    assert list(p.dao_wen) == ["聚能", "连击"]
+    assert list(p.dao_wen) == list(INNATE_DAOWEN) + ["连击"]
     assert p.dao_wen["连击"].dao_wen.name == "连击"
     assert p.dao_wen["连击"].x_value == 3
     assert e._migrate_legacy_xuezhai_names() is False

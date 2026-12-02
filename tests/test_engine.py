@@ -13,7 +13,7 @@ from engine.models import Entity, StatusEffect
 from engine.daowen import DaoWenEngine, ResonanceEngine
 from engine.dice import DiceEngine
 from engine.enums import CostType, EntityType
-from engine.gamedata import SHAFA_LOOP_DAOWEN
+from engine.gamedata import INNATE_DAOWEN, SHAFA_LOOP_DAOWEN
 from tests.monster_phase_support import resolve_monster_phase
 from tests.setup_support import finish_initial_daowen, grant_extra_actions
 import math
@@ -52,8 +52,8 @@ def test_setup():
     assert result["result"]["relic_choices"] == relic_choices
     assert len(relic_choices) == 3 and len(set(relic_choices)) == 3
     assert engine.state.pending_initial_daowen_choices == []
-    # 出生自带道纹：原【透支】已并入【聚能】（Issue #150），属性分配后玩家即持有【聚能】。
-    assert list(engine.state.player.dao_wen) == ["聚能"]
+    # 先天道纹出生自带（聚能／召唤／日灼／月蚀，2026-12-01 用户裁定），属性分配后玩家即持有。
+    assert list(engine.state.player.dao_wen) == list(INNATE_DAOWEN)
     print("  ✓ 属性分配正确，先列出3件遗物发现候选")
 
     blocked = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": "杀伐"})
@@ -68,7 +68,7 @@ def test_setup():
     assert picked_relic["result"]["daowen_choices"] == choices
     assert len(choices) == 3 and len(set(choices)) == 3
     assert set(choices) <= set(SHAFA_LOOP_DAOWEN)
-    assert list(engine.state.player.dao_wen) == ["聚能"]  # 出生自带（原【透支】已并入）
+    assert list(engine.state.player.dao_wen) == list(INNATE_DAOWEN)  # 先天道纹出生自带
     print(f"  ✓ 显式选择开局遗物【{relic_choices[0]}】后，列出3个杀伐闭环发现候选")
 
     blocked = engine.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
@@ -83,12 +83,12 @@ def test_setup():
 
     illegal = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": "狂暴"})
     assert not illegal["success"]
-    assert list(engine.state.player.dao_wen) == ["聚能"]  # 出生自带（原【透支】已并入）
+    assert list(engine.state.player.dao_wen) == list(INNATE_DAOWEN)  # 先天道纹出生自带
     print("  ✓ 非发现候选被拒绝")
 
     picked = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": choices[0]})
     assert picked["success"]
-    assert set(engine.state.player.dao_wen) == {choices[0], "聚能"}
+    assert set(engine.state.player.dao_wen) == {choices[0], *INNATE_DAOWEN}
     repeat = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": choices[0]})
     assert not repeat["success"]
     removed = engine.execute_action("setup_choose_daowen", {"daowen": "波及"})

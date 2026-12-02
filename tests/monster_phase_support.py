@@ -1,6 +1,8 @@
 """测试专用：为两阶段怪物API构造完整显式选择；不属于生产决策层。"""
 from __future__ import annotations
 
+from engine.gamedata import INNATE_DAOWEN
+
 
 def _decline_spells(option):
     return {
@@ -27,7 +29,15 @@ def resolve_monster_phase(combat, daowen_choices=None, *, dodge=False, target_re
         action_count = actor["base_attack_actions"]
         hit_count = actor["base_hits_per_attack"]
         if requested == "__first__" and actor["daowen_options"]:
-            requested = actor["daowen_options"][0]["name"]
+            # 与生产决策层（ai_player.PlaceholderBackend / 盟友自主行动）同一原则：
+            # 有合法普攻时不选先天道纹（聚能/召唤是资源转换；日灼/月蚀被普攻【太极】
+            # 严格占优——每击同源、总伤上限不更高、还要额外付速度/法力）。
+            candidates = actor["daowen_options"]
+            if actor["attack_target_options"] and actor["base_attack_actions"] > 0:
+                candidates = [o for o in candidates
+                              if o.get("resolves_as", o["name"]) not in INNATE_DAOWEN]
+            if candidates:
+                requested = candidates[0]["name"]
         if requested is not None and requested != "__first__":
             option = next(o for o in actor["daowen_options"] if o["name"] == requested)
             dao = {"name": requested, "dodge": False, "blood_shadow": False,

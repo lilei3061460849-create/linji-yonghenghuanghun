@@ -16,6 +16,7 @@ from ..dm_rulings import Interrupt
 from ..combat_events import CombatEvent, CombatEventType, register_combat_event_observer
 from ..combat_hooks import CombatHookManager
 from ..effect_context import EffectContext, make_context, normalize_context
+from ..gamedata import INNATE_DAOWEN
 from ..mechanisms import MECHANISMS, Phase, TriggerBus, TriggerContext
 from ..resolution import KIND_EFFECT, resolution_frame
 from ..personality import remove_personality
@@ -339,6 +340,10 @@ class MonsterPhaseMixin:
             # （与【波及】目标数限制同族：prepare不得给出无法满足的义务）。
             base_actions = (0 if not attack_targets
                             else self._monster_attack_actions(monster, activated))
+            # 选项呈现顺序：后天道纹在前、先天道纹在后（稳定排序，只改顺序不隐藏任何合法选项）。
+            # 先天道纹人人出生自带，是基线能力；角色真正的构筑是后天道纹，应排在前面。
+            # "取第一个"式的提交方（测试驱动/探针）由此保持原有语义：先看后天，再看先天。
+            daowen_options.sort(key=lambda o: o.get("resolves_as", o["name"]) in INNATE_DAOWEN)
             if base_actions <= 0 and not daowen_options:
                 skipped.append({"actor_ref": actor_ref, "monster": monster.name,
                                 "reason": "没有可支付的道纹或合法攻击目标"})

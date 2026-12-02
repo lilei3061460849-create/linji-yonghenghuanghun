@@ -122,7 +122,7 @@ class CoopSpellHandlersMixin:
                            consumes_control: bool = False) -> Optional[dict]:
         """协力施法四个动作共用的阶段/存活/轮次门禁。
 
-        【操纵】只覆盖「攻击／天生道纹／施展自定义法术／使用消耗品／跳过」五种行动。
+        【操纵】只覆盖「【太极】（攻击行动）／其他道纹／施展自定义法术／使用消耗品／跳过」五种行动。
         协力施法的**发起与填入**不在其列（不花出手、不结算，属于准备动作），
         真正施放由 release_spell 的步骤结算把关；因此只有 consumes_control=True
         的入口（发动/取消）在这里扣【操纵】名额。

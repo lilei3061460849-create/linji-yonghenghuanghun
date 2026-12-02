@@ -11,6 +11,7 @@ import uuid
 
 from .enums import EffectScope, EffectPolarity
 from .effect_context import EffectContext, make_context, normalize_context
+from .gamedata import BIRTH_DAOWEN
 from .resolution import KIND_HEAL, note_delta, resolution_frame
 from .combat_events import (CombatEvent, CombatEventType, engine_for_state,
                             get_combat_event_observer)
@@ -581,12 +582,15 @@ class Entity:
             self.relics.append(
                 Relic(name=MONSTER_MANA_RELIC, effect=MONSTER_MANA_RELIC_EFFECT,
                       tags=["怪物自带"]))
-        # 【聚能】出生自带；造物不是角色，不在此列。任何构造路径都补齐同一不变量。
-        if self.entity_type != "造物" and "聚能" not in self.dao_wen:
-            self.dao_wen["聚能"] = DaoWenInstance(
-                dao_wen=DaoWen(name="聚能", formula="聚能X", cost_type="",
-                               cost_formula="", effect_formula=""),
-                x_free=True)
+        # 先天道纹出生自带（聚能／召唤／日灼／月蚀，见 gamedata.INNATE_DAOWEN）；
+        # 造物不是角色，不在此列。任何构造路径都补齐同一不变量——不按来源/身份另开入口。
+        if self.entity_type != "造物":
+            for innate_name in BIRTH_DAOWEN:
+                if innate_name not in self.dao_wen:
+                    self.dao_wen[innate_name] = DaoWenInstance(
+                        dao_wen=DaoWen(name=innate_name, formula=f"{innate_name}X",
+                                       cost_type="", cost_formula="", effect_formula=""),
+                        x_free=True)
         if self.entity_type != "轮回者":
             if self.current_mana == 0 and self.mana_limit > 0:
                 self.current_mana = self.mana_limit
@@ -896,6 +900,15 @@ class Entity:
     def _kind_capacity(self, kind: str) -> int:
         from .death_pages import resource_keys
         return max(0, self.load_capacity - sum(k != kind for k, _ in resource_keys(self)))
+
+    @property
+    def acquired_daowen(self) -> dict:
+        """后天道纹（占死者之页、计入命零碎片公式的那部分）。
+
+        先天道纹（BIRTH_DAOWEN）出生自带：不占死者之页，也不计入命零碎片的
+        "道纹数×5"（2026-12-01 用户裁定）。页数/容量/碎片三处都只认这份名单。
+        """
+        return {name: inst for name, inst in self.dao_wen.items() if name not in BIRTH_DAOWEN}
 
     @property
     def daowen_capacity(self) -> int:

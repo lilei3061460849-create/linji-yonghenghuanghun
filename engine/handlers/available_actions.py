@@ -155,8 +155,15 @@ class AvailableActionsMixin:
             # （没有 actions 数组），网页统一行动菜单读 S.actions.actions 会拿到空——
             # 表现为「B 方准备行动后：引擎当前没有可选战斗行动」。改回标准形状；
             # pending["options"]（actors/token 等）仍摊平在顶层供界面展示。
+            # 2026-12-01：补回顶层 action_type/params_schema——与攻击待决（resolve_attack 等）
+            # 同一形状；占位 AI（PlaceholderBackend）按顶层 action_type 识别待提交阶段，
+            # 2026-11-10 只留 actions 数组后它拿不到 action_type，怪物阶段只能 noop。
             return {
                 "phase": "怪物阶段待提交",
+                "action_type": "resolve_monster_phase",
+                "token": pending["token"],                      # 顶层同形（后端直读 token）
+                "params_schema": {"token": pending["token"],
+                                  "choices": "恰好一个actor的一个行动：daowen或attack_actions，不得打包"},
                 "actions": [
                     {"action_type": "resolve_monster_phase",
                      "params_schema": {"token": pending["token"],
@@ -477,12 +484,15 @@ class AvailableActionsMixin:
             return self._get_battle_start_actions()
         if subphase == CombatSubphase.MONSTER_ACTIONS.value:
             pending = self.state.pending_monster_phase or {}
-            return {"phase": subphase, "actions": [
-                {"action_type": "resolve_monster_phase", "params_schema": {
-                    "token": pending.get("token", "string"),
-                    "choices": "恰好一个actor的一个行动：daowen或attack_actions，不得打包",
-                }}
-            ], "note": "怪物决策已准备；提交一个行动后统一恢复优先权与施法栈",
+            monster_phase_schema = {"token": pending.get("token", "string"),
+                                    "choices": "恰好一个actor的一个行动：daowen或attack_actions，不得打包"}
+            return {"phase": subphase,
+                    "action_type": "resolve_monster_phase",       # 顶层同形，见上方说明
+                    "token": pending.get("token"),
+                    "params_schema": monster_phase_schema,
+                    "actions": [
+                        {"action_type": "resolve_monster_phase", "params_schema": monster_phase_schema}
+                    ], "note": "怪物决策已准备；提交一个行动后统一恢复优先权与施法栈",
                     "spell_window": self._spell_window_payload()}
         if subphase == CombatSubphase.AWAIT_ROUND_END.value:
             return self._get_battle_end_actions()
@@ -881,7 +891,7 @@ class AvailableActionsMixin:
                          >= derivative_rules.DERIVE_RESONANCE_COST
                          and self.state.shards >= derivative_rules.DERIVE_SHARD_COST
                          and player.blood_limit > derivative_rules.DERIVE_BLOOD_LIMIT_COST
-                         and len(player.dao_wen) < player.daowen_capacity
+                         and len(player.acquired_daowen) < player.daowen_capacity
                          and not getattr(self.state, "pending_derivative_choices", []),
             "note": "局内【衍生】：占0次主动出手、不结束回合；代价【转换】×1＋血限2＋灵魂碎片3。"
                     "刷新选项另付血限2；领取／刷新／放弃也都不占出手",

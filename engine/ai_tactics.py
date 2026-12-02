@@ -600,16 +600,17 @@ class TacticalAI:
             if len(candidates) >= x:
                 p["dodge_targets"] = candidates[:x]
                 p["target_ref"] = candidates[0]["target_ref"]
-        if name == "冰冻":
+        if name in {"冰冻", "勾魂"}:
+            # 冰冻：冻结目标 X 种道纹；勾魂（2026-11-08 重做）：转移须显式指定 X 种道纹，
+            # 接收方[造物]缺省由 handler 取己方第一个。选取顺序：**后天优先、先天补足**——
+            # 先天道纹人人出生自带、是基线能力，先动目标真正的构筑更有价值。
             target_entity = self.engine.combat._combat_entity_refs().get(p.get("target_ref"))
             if target_entity is not None:
-                p["freeze_daowen"] = list(target_entity.dao_wen)[:min(x, len(target_entity.dao_wen))]
-        if name == "勾魂":
-            # 2026-11-08 重做：转移须显式指定道纹（取目标前 X 种）；
-            # 接收方[造物]缺省由 handler 取己方第一个。
-            target_entity = self.engine.combat._combat_entity_refs().get(p.get("target_ref"))
-            if target_entity is not None:
-                p["daowen_names"] = list(target_entity.dao_wen)[:min(x, len(target_entity.dao_wen))]
+                picked = _pick_daowen_names(target_entity, x)
+                if name == "冰冻":
+                    p["freeze_daowen"] = picked
+                else:
+                    p["daowen_names"] = picked
         if name in {"流动", "遗忘"}:
             refs = self.engine.combat._combat_entity_refs()
             target_entity = refs.get(p.get("target_ref"))
@@ -1635,6 +1636,14 @@ def monster_threat(entity) -> int:
         elif cost_type:
             score += 4
     return score
+
+
+def _pick_daowen_names(entity, x: int) -> list[str]:
+    """按"后天优先、先天补足"取目标前 X 种道纹名（X 超过持有时取全部）。"""
+    from .gamedata import INNATE_DAOWEN
+    names = list(entity.dao_wen)
+    ordered = [n for n in names if n not in INNATE_DAOWEN] + [n for n in names if n in INNATE_DAOWEN]
+    return ordered[:min(int(x), len(ordered))]
 
 
 def choose_attack_target(attack_target_options: list[dict], refs: dict) -> str:

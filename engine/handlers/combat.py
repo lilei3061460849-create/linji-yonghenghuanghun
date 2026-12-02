@@ -14,6 +14,7 @@ from ..action_registry import ACTION_REGISTRY
 from ..combat_events import register_combat_event_observer
 from ..consumables import apply_battle_end_durability_recovery
 from ..effect_context import make_context, normalize_context
+from ..gamedata import INNATE_DAOWEN
 from ..enums import (CombatSubphase, EffectPolarity, EffectScope, GamePhase,
                      TriggerTiming)
 from ..models import Entity, StatusEffect
@@ -731,9 +732,12 @@ class CombatHandlersMixin:
         cast = None
         for name, inst in ally.dao_wen.items():
             # 背负：自我伤害类，自主角色不得自行发动。
-            # 聚能：只把出手机会换成法力，不直接改变战场，自主角色不主动选择
-            # （2026-11-01 出生自带给每个人之后，不排除会挤掉真正的攻击）。
-            if not ally.can_use_daowen(name) or name in {"背负", "聚能"}:
+            # 先天道纹（聚能／召唤／日灼／月蚀）出生自带、人人都有，自主角色不主动选择：
+            #   聚能／召唤只把出手机会换成资源/造物，不直接改变战场（2026-11-01 原则）；
+            #   日灼／月蚀被普攻【太极】严格占优——每击伤害与普攻同源（法力／速度），
+            #   总伤上限不高于普攻的"速度×法力"，却要额外支付速度／法力。
+            # 不排除会把真正的攻击/后天道纹挤掉（2026-12-01 用户裁定先天集合后显式化）。
+            if not ally.can_use_daowen(name) or name == "背负" or name in INNATE_DAOWEN:
                 continue
             daowen_x = self._ally_daowen_x(ally, name, target)
             if daowen_x < 1:
@@ -1388,7 +1392,8 @@ class CombatHandlersMixin:
                 removed.append({"name": monster.name, "way": way, "ctx": leave_ctx.to_dict()})
                 continue
             if not monster.is_alive:
-                reward = math.ceil(monster.battle_start_blood_limit * 0.02) + len(monster.dao_wen) * 5
+                # 2026-12-01 用户裁定：公式只计**后天**道纹数（先天道纹出生自带、不计入）。
+                reward = math.ceil(monster.battle_start_blood_limit * 0.02) + len(monster.acquired_daowen) * 5
                 shard_reward += reward
                 death_parent = normalize_context(getattr(monster, "_death_ctx", None))
                 reward_ctx = make_context(
@@ -1400,7 +1405,8 @@ class CombatHandlersMixin:
                 death_rewards.append({"name": monster.name, "reward": reward, "ctx": reward_ctx.to_dict()})
 
         # 2026-09-16 裁定（清单 B4）：【碎片】命零公式以正文为准，禁止改写。
-        # shard_reward 恒等于 Σ(⌈战始血限×2%⌉ + 道纹数×5)，任何副本/事件增益
+        # 2026-12-01 用户裁定：正文改为「后天道纹数×5」（先天道纹不占页、不计入）。
+        # shard_reward 恒等于 Σ(⌈战始血限×2%⌉ + 后天道纹数×5)，任何副本/事件增益
         # 都不得乘进或并入这一笔；事件收益改为下面单独列项的「战终奖金」，
         # 名目与来源可逐条核对。
         modifiers = self.state.event_modifiers

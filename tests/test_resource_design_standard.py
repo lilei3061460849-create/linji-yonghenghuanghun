@@ -33,8 +33,9 @@ ITEM_INDEX = ROOT / "物品索引.md"
 RULES_TEXT = ROOT / "规则正文.md"
 KNOWLEDGE = ROOT / "AI_EXPERIENCE.md"
 
-# 「X 不影响任何效果字段」的已知例外。【真理】改为「X 句话」
-# 后，X 同时抬高陈述句数与无法开口回合数，故例外清空：任何道纹的 X 都必须有效。
+# 「X 不影响任何效果字段」的已知例外清空：任何道纹的 X 都必须有效。
+# 【真理】的 X＝陈述句数（truth_sentences）；2026-11-17 用户裁定禁言不是【真理】的
+# 效果，旧 silence_rounds 字段随之删除，X 不再同时抬高"无法开口回合数"。
 X_DOES_NOT_SCALE: set[str] = set()
 
 # 遗物条文中出现 X 变量的已知违例。「遗物彻底重做、不保留原效果」
@@ -133,7 +134,7 @@ def test_every_registered_daowen_name_is_exactly_two_chars():
 # 只有这些字段代表已经识别的实际结算量/效果规模。摘要、目标对象、选择索引、
 # 资源支付、内部元数据即使随 X 变化，也不能单独证明 X 有效。
 X_EFFECT_FIELDS = {
-    "action_cost_penalty", "attack_bonus", "attack_count_to_speed_limit",
+    "action_cost_penalty", "attack_actions", "attack_bonus", "attack_count_to_speed_limit",
     "attack_power_to_mana_limit", "attack_reduction", "bizhong_gain",
     "blood_pact_multiplier", "block_target_rounds", "borrow_daowen_count",
     "catalysis_count", "consumable_destroy_threshold", "consumable_durability_gain",
@@ -150,7 +151,7 @@ X_EFFECT_FIELDS = {
     "relic_discovery", "relic_disable", "relic_enable", "relic_names", "relic_steal",
     "revive_count",
     "remove_status_count", "replay_numeric", "shard_burn", "shard_gain",
-    "share_slots", "shelter_charges", "silence_rounds", "speed_boost",
+    "share_slots", "shelter_charges", "speed_boost",
     "split_creations", "tamper_activations", "target_heal",
     "target_life_loss", "targets", "temp_hp", "transfer_daowen_count",
     "transfer_daowen_names", "transfer_status_count", "truth_sentences",
@@ -332,13 +333,14 @@ def test_consumable_without_registered_handler_is_rejected(engine):
 
 # ==================== 真理：X = 陈述句数 + 局外明示 ====================
 
-def test_zhenli_x_equals_sentence_count_and_scales_duration():
-    """真理的 X 是句数，同时抬高无法开口的回合数——X 不再是摆设。"""
+def test_zhenli_x_equals_sentence_count_and_has_no_silence():
+    """真理的 X 是句数；禁言不是【真理】的效果（2026-11-17 用户裁定），不得再返回 silence_rounds。"""
     DaoWenEngine.register_all()
     one = DaoWenEngine.resolve("真理", 1)
     three = DaoWenEngine.resolve("真理", 3)
     assert one["truth_sentences"] == 1 and three["truth_sentences"] == 3
-    assert one["silence_rounds"] == 1 and three["silence_rounds"] == 3
+    assert "silence_rounds" not in one and "silence_rounds" not in three
+    assert "无法开口" not in three["summary"] and "命零" in three["summary"]
 
 
 def test_zhenli_enforces_declared_sentence_count(engine):
@@ -366,8 +368,12 @@ def test_zhenli_enforces_declared_sentence_count(engine):
         "statement": "第一句。第二句！第三句？"})
     assert right["success"], right
     assert right["result"]["sentences"] == ["第一句", "第二句", "第三句"]
-    assert right["result"]["silence_rounds"] == 3
+    assert "silence_rounds" not in right["result"]
+    interrupt = right["result"]["interrupt"]
+    assert [opt["id"] for opt in interrupt["options"]] == ["truth", "lie"]
+    assert interrupt["context"]["target_runtime_id"] == str(monster.runtime_id)
     engine.submit_ruling(interrupt_type="自定义", ruling_text="逐句属实")
+    assert monster.is_alive, "裁定属实时目标不得命零"
     engine.state.enemies.remove(monster)
 
 

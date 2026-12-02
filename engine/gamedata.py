@@ -61,7 +61,81 @@ SHAFA_LOOP_DAOWEN = (
 # 任意角色出生自带的道纹（见 engine/models.py::Entity 构造不变量）。
 # 「是否已经选过初始道纹」必须按这份名单判定，不能按旧名【透支】：
 # 【透支】已并入【聚能】并只保留读入兼容别名（engine/daowen.py::LEGACY_DAOWEN_ALIASES）。
-BIRTH_DAOWEN = ("聚能",)
+#
+# 2026-12-01 道纹正式分类（用户裁定）：按**获取方式**只分两类——先天／后天。
+#   先天道纹：出生自带，任意角色（[造物]除外）构造即持有；不进任何发现/学习/残韵/衍生池，
+#             也不占残韵四面体节点。【聚能】【召唤】【日灼】【月蚀】。
+#   后天道纹：通过叙事中的修习/发现/学习/残韵/衍生获得。【太极】出自武学/武术修习；
+#             杀伐闭环等通用道纹出自开局【发现】、局外【学习】与残韵；副本专属出自本副本；
+#             衍生道纹出自局内【衍生】。
+# 分类只看获取方式；来源/修习途径/残韵关联/获取条件另行记录（见 daowen_origin），
+# 不构成第三种分类，也不再按"通用核心/副本专属/初拥/血族"等归属维度另立分类。
+INNATE_DAOWEN = ("聚能", "召唤", "日灼", "月蚀")
+# 旧名兼容：出生自带集合＝先天道纹集合（两处必须同义，调用方只认 BIRTH_DAOWEN）。
+BIRTH_DAOWEN = INNATE_DAOWEN
+# 后天·武学/武术修习：不在学习/残韵/典当/衍生池；其结算路径是攻击行动（prepare_attack/
+# resolve_attack，机制不变），不经 use_daowen 单步发动。
+MARTIAL_DAOWEN = ("太极",)
+
+
+def daowen_classification(name: str) -> str:
+    """道纹的正式分类：先天／后天（按获取方式，只有这两类）。"""
+    return "先天" if name in INNATE_DAOWEN else "后天"
+
+
+def daowen_origin(name: str) -> dict:
+    """道纹的来源／修习途径／获取条件（与分类分列；供索引与规则文档渲染）。
+
+    只描述获取方式，不带数值效果；未知条目按后天通用口径处理。
+    """
+    if name in INNATE_DAOWEN:
+        return {
+            "class": "先天",
+            "source": "出生自带",
+            "path": "无需修习",
+            "acquire": "任意角色（[造物]除外）出生即持有；不进发现/学习/残韵/衍生池",
+        }
+    if name in MARTIAL_DAOWEN:
+        return {
+            "class": "后天",
+            "source": "武学／武术修习",
+            "path": "武学／武术修习",
+            "acquire": "经武学修习获得；以攻击行动发动（攻击行动＝本道纹，机制不变）",
+        }
+    if name in FIRST_EMBRACE_DAOWEN:
+        return {"class": "后天", "source": "初拥之夜", "path": "初拥之夜选项",
+                "acquire": "仅由初拥之夜对应选项授予；不可学习、典当或残韵获得"}
+    race_owner = next((race for race, pool in RACE_EXCLUSIVE_DAOWEN.items() if name in pool), None)
+    if race_owner is not None:
+        return {"class": "后天", "source": f"{race_owner}专属机制", "path": f"{race_owner}专属获取途径",
+                "acquire": f"仅通过{race_owner}专属机制获得；不计入副本学习池"}
+    if name in BLOODLINE_EXCLUSIVE_DAOWEN:
+        return {"class": "后天", "source": "血族专属机制", "path": "血族专属获取途径",
+                "acquire": "仅通过血族专属机制获得"}
+    unimpl_owner = UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN.get(name)
+    if unimpl_owner is not None:
+        return {"class": "后天", "source": unimpl_owner, "path": f"{unimpl_owner}专属（副本未开放）",
+                "acquire": "所属副本尚未开放：当前不可学习或经残韵获得"}
+    region_owner = next((r for r, pool in REGION_EXCLUSIVE_DAOWEN.items() if name in pool), None)
+    if region_owner is not None:
+        return {"class": "后天", "source": region_owner, "path": "残韵（本副本怪物）→ 本副本【学习】",
+                "acquire": "先经残韵从本副本怪物转化获得至少一种，此后可学习本副本其它专属；其它副本不可学"}
+    if name in SHAFA_LOOP_DAOWEN:
+        return {"class": "后天", "source": "通用（四面体一·二）", "path": "开局【发现】／局外【学习】／残韵",
+                "acquire": "开局发现初始道纹只从本闭环抽；通用道纹可经学习/残韵获得"}
+    if name in ("全力", "必中", "飞行", "全速", "强化", "弱化", "压迫"):
+        return {"class": "后天", "source": "通用（四面体三·四）", "path": "局外【学习】／残韵",
+                "acquire": "通用道纹，可通过局外【学习】直接习得，也可经残韵获得"}
+    if name in ("篡改",):
+        return {"class": "后天", "source": "通用（四面体四）", "path": "残韵",
+                "acquire": "随四面体四经残韵获得；不进开局发现池"}
+    from .derivatives import is_derivative
+    if is_derivative(name):
+        from .derivatives import spec_of
+        parent = spec_of(name).parent
+        return {"class": "后天", "source": f"衍生（母本【{parent}】）", "path": "局内【衍生】",
+                "acquire": "母本＋【转换】×1＋血限2＋灵魂碎片3，从该母本衍生池【发现】获得；只此一途"}
+    return {"class": "后天", "source": "通用", "path": "残韵／学习", "acquire": "按所属闭环与学习门禁获得"}
 
 
 def has_chosen_initial_daowen(entity) -> bool:
@@ -113,6 +187,11 @@ def learnability_error(name, *, owned, region, known) -> str | None:
     if is_derivative(name):
         return (f"【{name}】是衍生道纹，只能在战斗中用 0 出手【衍生】行动，"
                 "由母本支付【转换】+血限2+碎片3经衍生发现获得")
+    # 先天道纹出生自带；后天·武学修习道纹经叙事修习获得——二者都不进学习/典当/残韵池。
+    if name in INNATE_DAOWEN:
+        return f"【{name}】是先天道纹，出生自带，不能通过学习、典当或残韵获得"
+    if name in MARTIAL_DAOWEN:
+        return f"【{name}】通过武学／武术修习获得，不在学习、典当或残韵池"
     if name in UNIMPLEMENTED_DAOWEN:
         owner = UNIMPLEMENTED_DAOWEN[name]
         return f"【{name}】是{owner}专属道纹，尚未接入运行时，当前不能学习或通过残韵获得"
