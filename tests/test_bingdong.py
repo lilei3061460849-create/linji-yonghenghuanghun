@@ -56,18 +56,20 @@ def test_bingdong_clamps_x_before_cooldown_and_pauses_existing_effects():
     player.add_status(StatusEffect("飞行", value=1, remaining_rounds=3, source="test"))
     target.add_status(StatusEffect("飞行", value=2, remaining_rounds=3, source="test"))
 
-    # 提交X=5，目标实际只有3种（含出生自带【透支】）：支付、冷却与冻结数量一起降到3。
-    result = _cast(engine, 5, ["杀伐", "飞行", "聚能"])
+    # 目标持有 6 种（先天 4 种 + 杀伐 + 飞行）。提交 X=7 超过持有数：支付、冷却与冻结数量一起降到 6。
+    frozen_all = list(target.dao_wen)
+    result = _cast(engine, 7, frozen_all)
     assert result["success"] is True, result
-    assert result["calculation"]["x"] == 3
-    assert result["calculation"]["cost"] == 3
-    assert player.dao_wen["冰冻"].cooldown_remaining == 3
+    assert result["calculation"]["x"] == 6
+    assert result["calculation"]["cost"] == 6
+    assert player.dao_wen["冰冻"].cooldown_remaining == 6
     assert player.actions_used_this_round == 1
     assert target.dao_wen["杀伐"].ice_frozen
     assert target.dao_wen["飞行"].ice_frozen
     assert not target.dao_wen["杀伐"].can_use()
     assert not target.dao_wen["飞行"].can_use()
     assert not target.dao_wen["聚能"].can_use()
+    assert all(not inst.can_use() for inst in target.dao_wen.values())
 
     # 既有飞行状态进入暂停区，不再让目标获得飞行保护，也不再倒计。
     assert not target.has_status("飞行")
@@ -78,9 +80,9 @@ def test_bingdong_clamps_x_before_cooldown_and_pauses_existing_effects():
     ice = target.get_status_effects("冰冻")[0]
     assert ice.remaining_rounds == -1
     # 冻结名单内容为准，顺序不作契约。
-    assert sorted(ice.effect_data["frozen_daowen"]) == ["杀伐", "聚能", "飞行"]
+    assert sorted(ice.effect_data["frozen_daowen"]) == sorted(frozen_all)
     exported = target.to_dict()
-    assert sorted(exported["ice_frozen_daowen"]) == ["杀伐", "聚能", "飞行"]
+    assert sorted(exported["ice_frozen_daowen"]) == sorted(frozen_all)
     assert [status["name"] for status in exported["paused_status_effects"]] == ["飞行"]
     import pickle
     restored = pickle.loads(pickle.dumps(target))
@@ -170,7 +172,8 @@ def test_tactical_ai_submits_bingdong_choices_for_stable_target():
     ai = TacticalAI(engine)
     params = ai._params("冰冻", 5, target.name)
     assert params["target_ref"] == "enemy:0"
-    assert params["freeze_daowen"] == ["聚能", "杀伐", "再生"]
+    # 后天优先（杀伐、再生），先天补足至 X=5。
+    assert params["freeze_daowen"] == ["杀伐", "再生", "聚能", "召唤", "日灼"]
 
 
 def test_instant_spell_bingdong_uses_same_clamped_cost_and_effect():
@@ -180,12 +183,12 @@ def test_instant_spell_bingdong_uses_same_clamped_cost_and_effect():
     _give(target, "再生")
     execution = engine.combat.build_instant_execution(
         player, "发动冰冻X于目标", target,
-        [{"x": 5, "freeze_daowen": ["杀伐", "再生", "聚能"], "dodge": False}],
+        [{"x": 5, "freeze_daowen": ["杀伐", "再生", "聚能", "召唤", "日灼"], "dodge": False}],
         engine.combat._combat_entity_refs())
     results = execution.run_all()
     assert results[0].status.value == "completed"
-    assert results[0].x == 3
-    assert player.dao_wen["冰冻"].cooldown_remaining == 3
+    assert results[0].x == 5
+    assert player.dao_wen["冰冻"].cooldown_remaining == 5
     assert target.dao_wen["杀伐"].ice_frozen
     assert target.dao_wen["再生"].ice_frozen
     assert target.dao_wen["聚能"].ice_frozen

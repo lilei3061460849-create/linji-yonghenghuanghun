@@ -31,6 +31,7 @@ from .ai_rules import (
     try_use_black_card, try_use_crime_vault,
 )
 from .ai_memory import context_for_ai, ensure_memory, remember_action
+from .gamedata import INNATE_DAOWEN
 
 
 class AIDecision:
@@ -598,8 +599,11 @@ class PlaceholderBackend(AIBackend):
                 hit_count = actor["base_hits_per_attack"]
                 options = actor["daowen_options"]
                 if options and actor["attack_target_options"]:
-                    # 【聚能】以X次出手换取法力；能普攻时不优先消耗这项资源转换行动。
-                    options = [o for o in options if o["name"] != "聚能"]
+                    # 先天道纹（聚能／召唤／日灼／月蚀）人人出生自带；能普攻时不优先：
+                    #   聚能／召唤以出手/法力换资源或造物，不直接改变战场（原【聚能】原则）；
+                    #   日灼／月蚀被普攻【太极】严格占优（每击同源、总伤上限不高、还要额外付速度／法力）。
+                    options = [o for o in options
+                               if o.get("resolves_as", o["name"]) not in INNATE_DAOWEN]
                 if options:
                     option = options[0]
                     dao = {"name": option["name"], "dodge": False, "blood_shadow": False,

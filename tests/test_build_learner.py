@@ -14,6 +14,7 @@ import sys
 
 import pytest
 
+from engine.gamedata import INNATE_DAOWEN
 from tests.setup_support import finish_initial_daowen
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -98,7 +99,7 @@ def test_choose_discovered_honors_prefer_only_when_offered():
     prefer = offered[1]
     chosen = choose_discovered_initial_daowen(engine, prefer=prefer)
     assert chosen["picked"] == prefer
-    assert set(engine.state.player.dao_wen) == {"聚能", prefer}  # 出生自带【聚能】（原【透支】）
+    assert set(engine.state.player.dao_wen) == {*INNATE_DAOWEN, prefer}  # 先天道纹出生自带
 
 
 def test_choose_discovered_rejects_missing_pending():

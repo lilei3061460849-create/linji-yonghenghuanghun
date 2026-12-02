@@ -23,6 +23,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.enums import CombatSubphase
+from engine.gamedata import INNATE_DAOWEN
 from engine.ai_tactics import daowen_text_kind
 from engine.combat import MEDIOCRITY_ROUNDS
 
@@ -162,6 +163,10 @@ def _resolve_opponent_one(e, log=None, 对话=None):
             cache = {}
             e._duel_probe_cache = cache
         for name, inst in sorted(ent.dao_wen.items()):
+            # 先天道纹（聚能／召唤／日灼／月蚀）出生自带、人人都有：普攻是本函数的兜底候选，
+            # 日灼／月蚀被普攻【太极】严格占优，聚能／召唤只是资源转换——不进打分候选。
+            if name in INNATE_DAOWEN:
+                continue
             if inst is None or not inst.can_use():
                 continue
             probe = cache.get(name)

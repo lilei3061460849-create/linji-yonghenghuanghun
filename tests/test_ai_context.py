@@ -83,8 +83,11 @@ def test_action_digest_is_only_the_combat_action_section():
                    if relpath == "规则正文.md"}
     assert set(rule_blocks) == {"机制速查·行动", "机制速查·构造术"}, set(rule_blocks)
     body = rule_blocks["机制速查·行动"]
-    # 2026-11-30：【攻击】已符文化为「攻击 X：失去 X 次出手，发动 X 次攻击。」
-    assert "攻击 X：失去 X 次出手" in body
+    # 2026-12-01：【攻击】行动条目道纹化为【太极X】（后天道纹，武学／武术修习），
+    # 战斗行动节只留指引句，正式条文在道纹体系节；机制不变（出手X、上限＝速度×法力）。
+    assert "攻击行动即道纹【太极X】" in body
+    assert "总伤害上限＝当前速度×当前法力" in body
+    assert "攻击 X：失去 X 次出手" not in body  # 旧条目不得残留
     assert "招架（回合外，不占出手，仅对攻击）" in body
     # 只摘一节：篇幅有界，且其余章节标题一个都不许出现
     assert len(body) < 3000, f"行动摘录过长，疑似整篇规则被塞进来：{len(body)} 字"

@@ -881,7 +881,7 @@ class AvailableActionsMixin:
                          >= derivative_rules.DERIVE_RESONANCE_COST
                          and self.state.shards >= derivative_rules.DERIVE_SHARD_COST
                          and player.blood_limit > derivative_rules.DERIVE_BLOOD_LIMIT_COST
-                         and len(player.dao_wen) < player.daowen_capacity
+                         and len(player.acquired_daowen) < player.daowen_capacity
                          and not getattr(self.state, "pending_derivative_choices", []),
             "note": "局内【衍生】：占0次主动出手、不结束回合；代价【转换】×1＋血限2＋灵魂碎片3。"
                     "刷新选项另付血限2；领取／刷新／放弃也都不占出手",

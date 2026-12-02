@@ -1726,7 +1726,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             if target_entity is None:
                 return {"success": False,
                         "error": f"学习道纹的接收者【{recipient}】不存在或已离场；未来朋友可先选择recipient=pending"}
-            owned_names = set(target_entity.dao_wen)
+            # 页额度只数后天道纹：先天道纹出生自带、不占死者之页（2026-12-01 用户裁定）。
+            owned_names = set(target_entity.acquired_daowen)
             new_names = [name for name in names if name not in owned_names]
             cap = target_entity.daowen_capacity
             if len(owned_names) + len(new_names) > cap:
@@ -2603,7 +2604,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         # 普通一换一不新增页；出土保留原纹后才需要承载新增种类。
         if (source != dest and source in holder.dao_wen and dest not in holder.dao_wen
                 and self._excavation_rule(holder) is not None
-                and len(holder.dao_wen) >= holder.daowen_capacity):
+                and len(holder.acquired_daowen) >= holder.daowen_capacity):
             return f"{holder.name}出土保留原纹后无空余死者之页承载{dest}，变化未生效"
         return None
 
@@ -2652,7 +2653,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             return False
         # ②：残韵转化补给施法者的这一份是真正的获得，
         # 同样受【承载上限】约束；超出额度就**不授予**（持有者的一换一照常发生）。
-        if len(player.dao_wen) >= player.daowen_capacity:
+        if len(player.acquired_daowen) >= player.daowen_capacity:
             return False
         player.dao_wen[dest] = DaoWenInstance(DaoWen(
             name=dest, formula=f"{dest}X", cost_type="消耗",

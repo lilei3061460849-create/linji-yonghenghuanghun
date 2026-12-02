@@ -1256,6 +1256,46 @@ class DaowenEffectMixin:
                 result["effects"].append({"type": "damage", "target": target.name, **dmg})
                 if dmg.get("actual_damage", 0) > 0:
                     caster.damage_dealt_this_round += dmg["actual_damage"]
+        if "hit_damage_from" in calc and "hits" in calc:
+            # 【日灼】/【月蚀】（先天道纹）：X 击，每击伤害＝**结算时**发动者的当前法力
+            # （日灼）或当前速度（月蚀）。X 是击数不是倍率。每一击都是独立的一次伤害，
+            # 逐击走统一敌对伤害入口（_apply_hostile_damage）——格挡、招架减伤、庇护
+            # 免疫等按"单次伤害/单次被选中"生效的规则对每一击分别结算；目标中途命零即停。
+            per_hit = (caster.current_mana if calc["hit_damage_from"] == "法力"
+                       else caster.current_speed)
+            hit_groups: list[tuple[Entity, int]] = []
+            if "hits" in wave_pieces:
+                # 波及：总击数按波及规则平分到各目标。
+                hit_groups = [(wt, piece) for wt, piece in
+                              zip(wave_status_targets, wave_pieces["hits"])]
+            else:
+                hit_groups = [(target, int(calc["hits"]))]
+            for hit_target, piece in hit_groups:
+                if hit_target is None or not target_effect_allowed(hit_target):
+                    continue
+                total_act = 0
+                total_abs = 0
+                landed = 0
+                for _ in range(int(piece)):
+                    if not hit_target.is_alive or not target_effect_allowed(hit_target):
+                        break
+                    landed += 1
+                    dmg_i = self._apply_hostile_damage(
+                        hit_target, per_hit, source=caster,
+                        ctx={"timing": "monster_action" if caster.entity_type == "怪物" else "player_action",
+                             "source": name, "source_type": "daowen", "actor": caster, "target": hit_target,
+                             "mechanic": "damage", "subtype": "daowen_hit", "amount": per_hit,
+                             "tags": {"daowen", "multi_hit"}})
+                    total_act += dmg_i.get("actual_damage", 0)
+                    total_abs += dmg_i.get("shield_absorbed", 0)
+                if total_act > 0:
+                    caster.damage_dealt_this_round += total_act
+                result["effects"].append({
+                    "type": "damage", "target": hit_target.name, "hits": landed,
+                    "per_hit": per_hit, "raw_damage": per_hit * landed,
+                    "actual_damage": total_act, "shield_absorbed": total_abs,
+                    "hp_after": hit_target.current_hp, "died": not hit_target.is_alive,
+                })
         if name == "连击" or ("hits" in calc and calc.get("damage_per_hit") == 1 and "target_damage" not in calc):
             hits = calc.get("hits", 1)
             if "hits" in wave_pieces:
@@ -2042,13 +2082,13 @@ class DaowenEffectMixin:
                 "names": [creation.name for creation in creations],
             })
         if name == "召唤" and calc.get("summon_creations"):
-            # 召唤X（来源：育兽术）：召唤1只【胚兽】作为造物，面板按 X。
+            # 召唤X（先天道纹）：召唤1只【胚兽】作为造物，面板按 X。
             # 与【分裂】【招魂】共用同一套造物落地口径：同阵营、[战终]消散、
             # 不携带道纹、不继承施法者构筑，也不产[碎片]。
             creations = self._spawn_summon_creatures(caster, int(calc["summon_creations"]),
                                                      calc)
             result["effects"].append({
-                "type": "summon", "source": "育兽术",
+                "type": "summon", "source": "召唤",
                 "creations": len(creations),
                 "blood_limit": calc.get("creation_blood_limit"),
                 "speed_limit": calc.get("creation_speed_limit"),

@@ -298,11 +298,12 @@ class DaoWenEngine:
     
     @staticmethod
     def calculate_zhaohuan(x: int) -> dict:
-        """召唤X（来源：育兽术）：支付：法力2X＋1次出手。召唤1只【胚兽】作为[造物]。
+        """召唤X：支付：法力2X＋1次出手。召唤1只【胚兽】作为[造物]，面板按X决定。
 
+        先天道纹（出生自带，2026-12-01 用户裁定）：不属任何四面体，不进发现/学习池。
         面板按 X 决定：血限/当前生命 6X、法限/当前法力 X、速限/当前速度 X；
         不携带道纹，不继承召唤者的面板、偏爱或遗物，[战终]消散、不产[碎片]。
-        形态与本能是育兽术的叙事口径，战斗数值只按本条结算。
+        胚兽的形态与本能由叙事决定，战斗数值只按本条结算。
         出手在 `handlers/daowen` 的统一入口按 1 次结算，不写进 calc。
         """
         if not isinstance(x, int) or isinstance(x, bool) or x < 1:
@@ -325,6 +326,49 @@ class DaoWenEngine:
             "action_cost": x,
             "mana_gain": mana_gain,
             "summary": f"支付{x}次出手，获得相当于法限{10 * x}%的法力",
+        }
+
+    # ---- 先天道纹：日灼／月蚀（2026-12-01 用户裁定）----
+    # X＝击数，不是倍率。每击伤害在**结算时**读取发动者的当前法力（日灼）／当前速度（月蚀）。
+    # 每一击都是独立的一次"伤害"（不是直接失去生命）：逐击走统一敌对伤害入口，
+    # 格挡、招架减伤、庇护免疫等对单次伤害生效的规则按击结算。
+    @staticmethod
+    def calculate_rizhuo(x: int, target: Entity = None) -> dict:
+        """日灼X：支付：速度X。对[目标]造成X击伤害，每击伤害等同结算时你的当前法力。"""
+        target_name = target.name if target is not None else "未选定目标"
+        return {
+            "dao_wen": "日灼", "x": x,
+            "cost_type": CostType.FATIGUE.value, "cost_speed": x,
+            "hits": x, "hit_damage_from": "法力",
+            "summary": f"支付：速度{x}，对{target_name}造成{x}击伤害，每击等同你的当前法力",
+        }
+
+    @staticmethod
+    def calculate_yueshi(x: int, target: Entity = None) -> dict:
+        """月蚀X：支付：法力X。对[目标]造成X击伤害，每击伤害等同结算时你的当前速度。"""
+        target_name = target.name if target is not None else "未选定目标"
+        return {
+            "dao_wen": "月蚀", "x": x,
+            "cost_type": CostType.MANA.value, "cost": x,
+            "hits": x, "hit_damage_from": "速度",
+            "summary": f"支付：法力{x}，对{target_name}造成{x}击伤害，每击等同你的当前速度",
+        }
+
+    # ---- 后天道纹：太极（武学／武术修习；原【攻击】行动道纹化改名，机制不变）----
+    # 它的结算路径是攻击行动（prepare_attack／resolve_attack 两阶段逐击流程），不是 use_daowen
+    # 单步：X＝攻击次数（每次攻击各占1次出手、击数＝当前速度、总伤害上限＝当前速度×当前法力）。
+    # 本计算器只提供索引/规则同步需要的统一登记，不另写一套攻击结算。
+    @staticmethod
+    def calculate_taiji(x: int, target: Entity = None) -> dict:
+        """太极X：支付：X次出手。发动X次攻击，每次攻击击数＝当前速度，总伤害上限＝当前速度×当前法力，逐击分配≥0的伤害。"""
+        target_name = target.name if target is not None else "未选定目标"
+        return {
+            "dao_wen": "太极", "x": x,
+            "action_cost": x,
+            "attack_actions": x,
+            "hits_per_action": "当前速度",
+            "damage_cap_per_action": "当前速度×当前法力",
+            "summary": f"支付{x}次出手，对{target_name}发动{x}次攻击（击数＝当前速度，总伤害上限＝当前速度×当前法力）",
         }
     
     @staticmethod
@@ -1373,8 +1417,13 @@ class DaoWenEngine:
             "血契": cls.calculate_xueqi,
             "增殖": cls.calculate_zengzhi,
             "束缚": cls.calculate_shufu,
+            # 先天道纹（出生自带）：聚能／召唤／日灼／月蚀。
             "聚能": cls.calculate_juneng,
             "召唤": cls.calculate_zhaohuan,
+            "日灼": cls.calculate_rizhuo,
+            "月蚀": cls.calculate_yueshi,
+            # 后天道纹·武学修习：太极（原【攻击】行动道纹化，结算走攻击行动）。
+            "太极": cls.calculate_taiji,
             "操纵": cls.calculate_caozuo,
             # 四面体补位新增/漏项补回。
             "饥饿": cls.calculate_ji_e,
@@ -1431,9 +1480,6 @@ class DaoWenEngine:
             "回响": cls.calculate_huixiang,
             # ---- 乱葬岗（二阶）----
             "分裂": cls.calculate_fenlie,
-            # 召唤（来源：育兽术）：通用可学习道纹，不属任何四面体（位置待定），
-            # 不进开局【发现】池——与【聚能】同口径。
-            "召唤": cls.calculate_zhaohuan,
             "凋零": cls.calculate_diaoling,
             "勾魂": cls.calculate_gouhun,
             "招魂": cls.calculate_zhaohun,

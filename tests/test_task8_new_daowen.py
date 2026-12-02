@@ -57,7 +57,7 @@ class TestStructure20261108:
         names = set(DaoWenEngine.list_all())
         # 2026-11-09 第二轮改造：衍生改名，删【竭伐】（枯竭通道）与【伪伐】、增【冲击】，
         # 后续扩展至87，以下断言与当前注册表同步。
-        assert len(names) == 88
+        assert len(names) == 91  # 2026-12-01：新增【太极】【日灼】【月蚀】，88→91
         for n in ("脆弱", "连击", "虚耗", "断脉", "买命", "冲击",
                   "燃命", "折年", "搏命", "献锋"):
             assert n in names

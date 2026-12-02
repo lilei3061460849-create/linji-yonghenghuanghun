@@ -134,7 +134,7 @@ def test_every_registered_daowen_name_is_exactly_two_chars():
 # 只有这些字段代表已经识别的实际结算量/效果规模。摘要、目标对象、选择索引、
 # 资源支付、内部元数据即使随 X 变化，也不能单独证明 X 有效。
 X_EFFECT_FIELDS = {
-    "action_cost_penalty", "attack_bonus", "attack_count_to_speed_limit",
+    "action_cost_penalty", "attack_actions", "attack_bonus", "attack_count_to_speed_limit",
     "attack_power_to_mana_limit", "attack_reduction", "bizhong_gain",
     "blood_pact_multiplier", "block_target_rounds", "borrow_daowen_count",
     "catalysis_count", "consumable_destroy_threshold", "consumable_durability_gain",
