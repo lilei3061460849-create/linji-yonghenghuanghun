@@ -36,6 +36,8 @@ def test_monster_cooldown_daowen_sets_cooldown_and_cannot_repeat(tmp_path):
     assert started["success"], started
     m = Entity("靶怪", "怪物", blood_limit=80, current_hp=80, attack_count=1, attack_power=1)
     e.state.enemies[:] = [m]
+    from tests.attack_support import arm_monster
+    arm_monster(m)                      # 裁定 B：怪物攻击须经【太极】且占 2 出手
 
     # 第1回合（空手：怪物此时没有道纹）
     e.execute_action("round_start", {"relic_choices": {}})
@@ -97,6 +99,8 @@ def test_monster_bleed_cost_daowen_deducts_monster_hp(tmp_path):
     assert started["success"], started
     m = Entity("靶怪", "怪物", blood_limit=80, current_hp=80, attack_count=1, attack_power=1)
     e.state.enemies[:] = [m]
+    from tests.attack_support import arm_monster
+    arm_monster(m)                      # 裁定 B：怪物攻击须经【太极】且占 2 出手
 
     # 第1回合（空手：怪物此时没有道纹）
     e.execute_action("round_start", {"relic_choices": {}})
@@ -153,6 +157,8 @@ def test_monster_cannot_cast_when_hp_insufficient_for_cost(tmp_path):
         x_value=50
     )
     e.state.enemies[:] = [m]
+    from tests.attack_support import arm_monster
+    arm_monster(m)                      # 裁定 B：怪物攻击须经【太极】且占 2 出手
 
     e.execute_action("round_start", {"relic_choices": {}})
     assert e.execute_action("skip", {"actor_ref": "player:0"})["success"]

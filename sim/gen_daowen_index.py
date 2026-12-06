@@ -29,6 +29,10 @@ from engine.gamedata import (  # noqa: E402
     FIRST_EMBRACE_DAOWEN,
     RACE_EXCLUSIVE_DAOWEN,
     BLOODLINE_EXCLUSIVE_DAOWEN,
+    INNATE_DAOWEN,
+    MARTIAL_DAOWEN,
+    daowen_classification,
+    daowen_origin,
 )
 from engine.dungeons import load_dungeon_documents  # noqa: E402
 
@@ -130,7 +134,7 @@ def target_label(name):
     if name == "必中":
         return "需显式选定"
     if name == "封印":
-        return "X个怪物（引擎自动选定）"
+        return "需显式选定（任意角色）"
     doc = effects[name]
     if "所有敌方" in doc:
         return "敌方全体"
@@ -162,10 +166,15 @@ CATEGORY["怜悯"] = "unimpl"      # 2026-11-02：怜悯随永夜庭四面体移
 # 由荒疫古城移入通用，二者不属于杀伐发现池，列「其他通用」。
 # 2026-11-07 曾互换【封印】/【篡改】的四面体位置；再次调换：
 # 【封印】回四面体二（随 SHAFA_LOOP_DAOWEN 标 shaifa），【篡改】回四面体四，列「其他通用」。
-CATEGORY["聚能"] = "other"  # 原【透支】已并入【聚能】
 CATEGORY["篡改"] = "other"
-# 召唤（来源：育兽术）：不属任何四面体、四面体位置待定，列「其他通用」。
-CATEGORY["召唤"] = "other"
+# 2026-12-01 用户裁定：道纹按获取方式只分先天／后天两类。
+#   先天（出生自带）：聚能（原【透支】已并入）／召唤（原"来源：育兽术"已删除）／日灼／月蚀，
+#   不属任何四面体，不进发现/学习/残韵/衍生池，不占死者之页。
+#   后天·武学修习：太极（原【攻击】行动道纹化，结算仍走攻击行动）。
+for _n in INNATE_DAOWEN:
+    CATEGORY[_n] = "innate"
+for _n in MARTIAL_DAOWEN:
+    CATEGORY[_n] = "martial"
 # 2026-11-09：衍生道纹不属任何四面体，单列一节；事实源是 engine/derivatives.py。
 for _n in derivative_rules.DERIVED_DAOWEN:
     CATEGORY[_n] = "derivative"
@@ -185,7 +194,9 @@ for n, region in UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN.items():
     CATEGORY[n] = "unimpl"
 
 # 「其他通用」按显式顺序渲染（不属于通用四面体、也不属于任何副本四面体的通用道纹）。
-OTHER_DAOWEN = ["聚能", "篡改", "召唤"]  # 召唤：来源育兽术，不属任何四面体（位置待定）
+OTHER_DAOWEN = ["篡改"]  # 由荒疫古城移入通用；不属杀伐发现池，不属任何四面体
+INNATE_NAMES = list(INNATE_DAOWEN)
+MARTIAL_NAMES = list(MARTIAL_DAOWEN)
 
 assert set(CATEGORY) == (set(DaoWenEngine._registry) | set(DRAFT_DAOWEN)), (
     set(CATEGORY) ^ (set(DaoWenEngine._registry) | set(DRAFT_DAOWEN)))
@@ -195,7 +206,7 @@ NOTES = {
     "血契": "按你的名义支付量让目标额外支付X倍同种资源，不是代付；目标资源不足扣至0，生命不足正常命零。血契不能局外生效。",
     "萎缩": "只禁止获得速度，不削减速限，也不阻止失去或支付速度；与超频是同域反转，既有增殖边保留为显式分叉。",
     "唯一": "任何方式成功使用过的道纹都进入历史；持续X内不能再次使用。",
-    "封印": "玩家支付异变X，使一个显式选定的目标怪物延后X回合再入场；暂离仍阻塞战终，回场当回合沿用增援白板，最终命零正常进入死亡与碎片结算。",
+    "封印": "支付异变X，使一个显式选定的[目标]（任意角色，不限怪物）延后X回合再入场；暂离仍阻塞战终，回场当回合沿用增援白板，最终命零正常进入死亡与碎片结算。",
     "分裂": "每次发动创造X个独立造物；三项依次为1血限/当前生命、1速限/当前速度、1法限/当前法力，按通用规则得到1击数与1攻击力；与所有角色共用基础1次出手及通用修正，不另设专用上限，无道纹、不继承施法者构筑，[战终]消散。",
     "凋零": "一次性瞬发效果，只在施放当次按场上快照判定；不挂持续状态，后续生命变化及新单位入场不会再次触发。只判定除[目标]外其他在场角色的当前生命，施法者并非目标时同样参与判定；直接判死而非伤害。",
     "压迫": "纯目标限制：除本次显式[目标]外，所有角色仅能显式选择自身为[目标]，持续X回合；状态挂在该目标身上，不检查生命、不判死。与飞行互为反转。",
@@ -206,13 +217,20 @@ NOTES = {
     # 2026-11-30（Issue #150）：【透支】已并入【聚能】，注册表里只有【聚能】；
     # 旧名只保留读入兼容别名（engine/daowen.py::LEGACY_DAOWEN_ALIASES），
     # 注记必须跟着注册名走，否则每次重生成都会把已删条目印回索引。
-    "聚能": "不在任何闭环内：任意角色出生自带，支付X次出手换取法限10X%的法力。",
-    "操纵": "控制者亲自替目标选择并提交行动：攻击、发动天生道纹、施展自定义法术、使用消耗品与跳过。每次行动被接受才消耗1次名额，名额用完状态消失；非法提交不扣名额、零副作用。控制者离场后控制权回到目标本人。",
+    "聚能": "先天道纹：任意角色（含[造物]）出生自带；支付2X次出手，获得等同你20X%属性点的法力和速度（当前法力／速度各加⌈20X%×属性点⌉，按上限封顶；属性点＝你身上的三维属性点总和，按兑换口径由血限÷6＋速限×2＋法限×2反推，不是局外未兑换的点数池）；不在任何闭环内，不进任何获取池，不占死者之页。",
+    "召唤": "先天道纹：任意角色（含[造物]）出生自带；支付法力2X（不占出手），召唤1只X属性点的[造物]为你而战、持续∞（血限6X／速限X／法限X）。与【分裂】【招魂】共用同一套造物口径（同阵营、除先天外无道纹、不继承构筑、[战终]消散、不产[碎片]），不另开召唤系统。",
+    "日灼": "先天道纹：X是击数不是倍率；每击伤害在结算时读取发动者的当前法力，每一击独立走统一伤害入口（格挡／庇护免疫按击结算；招架只对攻击生效，不作用于本条），目标中途命零即停。",
+    "月蚀": "先天道纹：X是击数不是倍率；每击伤害在结算时读取发动者的当前速度，每一击独立走统一伤害入口（格挡／庇护免疫按击结算；招架只对攻击生效，不作用于本条），目标中途命零即停。",
+    "太极": "后天道纹（武学／武术修习）：原【攻击】行动条目改为本道纹——支付2X次出手、每次攻击总伤害上限＝当前速度×当前法力、逐击分配≥0；以攻击行动（prepare_attack／resolve_attack）发动。没有\"普攻\"：不持有【太极】不能攻击；基础出手1，一次攻击（X=1）须2次出手，怪物同口径（引擎过渡口径：非玩家角色构造即带【太极】，获取途径待裁定）。",
+    "操纵": "控制者亲自替目标选择并提交行动：【太极】（攻击行动）、发动其他道纹、施展自定义法术、使用消耗品与跳过。每次行动被接受才消耗1次名额，名额用完状态消失；非法提交不扣名额、零副作用。控制者离场后控制权回到目标本人。",
     "饥饿": "施加时立即把[血限]压到当前生命（不产生失血）；持续X，到期还原施加前的[血限]。",
     "扭曲": "累积治疗量即[癌变]用的累计回复量：×2^X 后立即按癌变阈值复核一次。",
     "淬火": "当前耐久+X，不超过各自的耐久上限（满耐久条目无收益）。",
     "涌潮": "法限变为∞期间当前法力可突破法限；到期把当前法力压回原法限。与遗物【苍白之花】同域，但可作用于任意目标。",
     "迟滞": "每一次行动所需出手+1，含闪避、招架这类零出手的回合外行动。",
+    # 2026-12-02 §六：【庇护】改为免疫被选中；【招架】不是道纹（通用规则·§七，不登记、不进本索引）。
+    "庇护": "免疫的是「被敌方选为[目标]」这一事件本身：攻击按击（一击一次选中）、道纹按一次发动各消耗1次；"
+            "被免疫的那次效果整体不结算，不是减免也不是格挡。必中不拦庇护（庇护不是回合外行动）。",
 }
 
 def tetra_chain(region):
@@ -237,6 +255,7 @@ A("查道纹用这份。每条写清：怎么支付、效果是什么、作用�
 A("规则的完整叙述以[规则正文](规则正文.md)为准，这里只做速查。")
 A("")
 A(f"本索引收录 {len(DaoWenEngine._registry) + len(DRAFT_DAOWEN)} 条道纹："
+  f"先天 {len(INNATE_NAMES)}、武学修习 {len(MARTIAL_NAMES)}、"
   f"通用核心（四面体一·二）{len(SHAFA_LOOP_DAOWEN)}、衍生道纹 {len(derivative_rules.DERIVATIVE_SPECS)}、"
   f"副本专属 {sum(len(region_daowen_order(r)) for r in REGION_EXCLUSIVE_DAOWEN)}、"
   f"鲛族 {sum(len(pool) for pool in RACE_EXCLUSIVE_DAOWEN.values())}、"
@@ -248,6 +267,8 @@ A("")
 A("## 目录")
 A("")
 A("- [总览表](#总览表)")
+A(f"- [先天道纹（{len(INNATE_NAMES)}）](#先天道纹{len(INNATE_NAMES)})")
+A(f"- [武学修习道纹（{len(MARTIAL_NAMES)}）](#武学修习道纹{len(MARTIAL_NAMES)})")
 A(f"- [通用核心（四面体一·二，{len(SHAFA_LOOP_DAOWEN)}）](#通用核心四面体一二{len(SHAFA_LOOP_DAOWEN)})")
 A(f"- [其他通用道纹（{len(OTHER_DAOWEN)}）](#其他通用道纹{len(OTHER_DAOWEN)})")
 A(f"- [衍生道纹（{len(derivative_rules.DERIVATIVE_SPECS)}）](#衍生道纹{len(derivative_rules.DERIVATIVE_SPECS)})")
@@ -266,18 +287,19 @@ A("")
 # 总览表
 A("## 总览表")
 A("")
-A("| 道纹 | 分类 | 支付方式 | [目标] | 残韵路径（双向） | 承载怪物 |")
-A("| --- | --- | --- | --- | --- | --- |")
+A("| 道纹 | 分类 | 来源／修习途径 | 支付方式 | [目标] | 残韵路径（双向） | 承载怪物 |")
+A("| --- | --- | --- | --- | --- | --- | --- |")
 CAT_LABEL = {
     "shaifa": "通用核心", "common": "通用",
     "扭曲都市": "扭曲专属", "罪孽都市": "罪孽专属", "龙心谷": "龙心专属",
     "乱葬岗": "乱葬专属", "沉沦海": "沉沦海专属", "荒疫古城": "荒疫专属", "鲛族": "鲛族专属",
     "bloodline": "血族专属", "other": "其他通用", "first_embrace": "初拥专属", "unimpl": "副本未开放",
-    "derivative": "衍生",
+    "derivative": "衍生", "innate": "先天", "martial": "武学修习",
 }
 for name in sorted(DaoWenEngine._registry, key=lambda n: (list(CATEGORY).index(n), n)):
     pass
-order = (list(SHAFA_LOOP_DAOWEN) + ["全力", "必中", "飞行", "全速", "压迫", "弱化", "强化"] + ["共罪", "怜悯"]
+order = (INNATE_NAMES + MARTIAL_NAMES
+         + list(SHAFA_LOOP_DAOWEN) + ["全力", "必中", "飞行", "全速", "压迫", "弱化", "强化"] + ["共罪", "怜悯"]
          + [n for r in REGION_EXCLUSIVE_DAOWEN for n in region_daowen_order(r)]
          + [n for pool in RACE_EXCLUSIVE_DAOWEN.values() for n in sorted(pool)]
          + sorted(BLOODLINE_EXCLUSIVE_DAOWEN)
@@ -290,7 +312,8 @@ for name in order:
         out = "—（不属于残韵闭环）"
     c = carriers.get(name, [])
     cstr = "、".join(c[:6]) + (f"…+{len(c)-6}" if len(c) > 6 else "") or "—"
-    A(f"| {name} | {CAT_LABEL[CATEGORY[name]]} | {costs[name]} | {target_label(name)} | {out} | {cstr} |")
+    origin = daowen_origin(name)
+    A(f"| {name} | {daowen_classification(name)} | {origin['source']}／{origin['path']} | {costs[name]} | {target_label(name)} | {out} | {cstr} |")
 A("")
 A("> 「…」表示承载怪物超过 6 种，逐条见下方分类小节。")
 A("")
@@ -311,7 +334,10 @@ def section(title, names, note_lines=(), loop=None, loop_title=None):
         # 条目正文必须以道纹名开头：旧模板漏了名字，只渲染成「X：支付：…」。
         A(f"{name}X：{costs[name]}。{effects[name]}" if effects[name]
           else f"{name}X：{costs[name]}。")
-        meta = [f"[目标]：{target_label(name)}"]
+        origin = daowen_origin(name)
+        meta = [f"分类：{daowen_classification(name)}（按获取方式）",
+                f"来源：{origin['source']}", f"修习途径：{origin['path']}",
+                f"获取条件：{origin['acquire']}", f"[目标]：{target_label(name)}"]
         if name in DRAFT_DAOWEN:
             meta.append("执行状态：当前定义尚未实现")
         if name == "共罪":
@@ -325,14 +351,22 @@ def section(title, names, note_lines=(), loop=None, loop_title=None):
             A(f"> 注：{NOTES[name]}")
         A("")
 
+section(f"先天道纹（{len(INNATE_NAMES)}）", INNATE_NAMES,
+        note_lines=["**道纹分类（按获取方式，只有两类）**：先天＝出生自带，后天＝通过叙事中的修习／发现／学习／残韵／衍生获得。来源／修习途径／残韵关联／获取条件另行记录（见总览表与各条目注记），不构成第三类。",
+                    "先天道纹：任意角色（含[造物]——先天＝任何角色天生就有）出生即持有；不属任何四面体，不进开局【发现】、局外【学习】、残韵、衍生任何获取池；不占死者之页，也不计入命零碎片的\"道纹数×5\"。",
+                    "所有道纹不分先天后天，一律走同一套登记／持有／发动／结算；不按来源、身份或阵营另开入口。"])
+
+section(f"武学修习道纹（{len(MARTIAL_NAMES)}）", MARTIAL_NAMES,
+        note_lines=["后天道纹：经武学／武术修习获得；不在学习／典当／残韵／衍生池。",
+                    "【太极】即原【攻击】行动条目（道纹化改名）：支付2X次出手，以攻击行动的两阶段逐击流程发动，不经单步施法；没有\"普攻\"，不持有【太极】不能攻击。"])
+
 section(f"通用核心（四面体一·二，{len(SHAFA_LOOP_DAOWEN)}）", list(SHAFA_LOOP_DAOWEN),
         note_lines=["开局【发现】初始道纹只从本闭环抽（随机列出3种未持有候选，显式选1；杀伐不是默认起手）。",
                     "通用核心道纹为人类侧基础概念，局外可经学习/残韵获得。"],
         loop="通用")
 
 section(f"其他通用道纹（{len(OTHER_DAOWEN)}）", OTHER_DAOWEN,
-        note_lines=["不属于通用四面体一·二（发现池），也不属于任何副本专属池。",
-                    "【聚能】不在任何四面体内：任意角色出生自带，支付X次出手换取法限10X%的法力；",
+        note_lines=["后天道纹：不属于通用四面体一·二（发现池），也不属于任何副本专属池。",
                     "【封印】属通用，关系见通用四面体四。"])
 
 DERIVATIVE_NAMES = [s.name for s in derivative_rules.DERIVATIVE_SPECS]
@@ -398,6 +432,7 @@ A("---")
 A("")
 A("## 道纹归属与学习规则")
 A("")
+A("0. **道纹分类（按获取方式，只有两类）**：先天＝出生自带（【聚能】【召唤】【日灼】【月蚀】；不进任何获取池，不占死者之页）；后天＝通过叙事中的修习／发现／学习／残韵／衍生获得（【太极】出自武学／武术修习）。以下 1–8 条是**来源与获取条件**，不构成第三种分类。")
 A("1. **通用核心（四面体一·二）**：开局发现初始道纹的来源；人类侧基础概念。")
 A("2. **副本专属**：学习门槛=先经残韵从本副本怪物转化获得至少一种；其它副本专属不可学。")
 A("3. **通用道纹**：全力、必中、飞行、全速、压迫、弱化、强化均属于通用道纹，开放局外【学习】。")

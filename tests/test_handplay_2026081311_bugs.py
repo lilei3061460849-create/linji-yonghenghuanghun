@@ -11,6 +11,7 @@ import os
 import sys
 
 from tests.setup_support import finish_initial_daowen
+from tests.attack_support import arm_monster
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
@@ -271,6 +272,7 @@ def test_grenade_cuts_hits_not_actions():
     engine = _engine("nade_happy")
     m = Entity(name="畸变行者", entity_type="怪物", blood_limit=210, current_hp=210,
                attack_count=3, attack_power=8)
+    arm_monster(m)  # 裁定 B：攻击付 2 出手，夹具怪要有 2 出手才有"1 次攻击"
     engine.state.enemies = [m]
     engine.state.current_round = 2
     engine.combat.reset_monster_activation()

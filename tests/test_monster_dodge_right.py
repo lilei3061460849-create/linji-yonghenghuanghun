@@ -56,6 +56,9 @@ def _setup(e, monster, player_power):
     e.state.player.current_mana = player_power
     e.state.player.attack_count = 1
     e.state.player.current_speed = 1
+    # 裁定 B（2026-12-02）：轮回者攻击须经【太极】且占 2 出手——夹具补齐前提。
+    from tests.attack_support import arm_attacker
+    arm_attacker(e.state.player)
     assert begin_round(e)["success"]
     # 先手通用规则：靶怪速限通常高于轮回者，[回始]优先权归怪物；本文件验的是
     # 行动方替怪物算出的闪避决策，故声明本回合轮到轮回者。

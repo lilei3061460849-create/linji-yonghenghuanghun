@@ -34,6 +34,11 @@ def duel(tmp_path, monkeypatch):
     server.SESSION["last_world"] = None
     server.SESSION["attack"] = None
     assert server._execute("round_start", {"relic_choices": {}})["success"]
+    # 裁定 B（2026-12-02）：攻击须经【太极】且占 2 出手——双方夹具补齐前提（获取途径待裁定）。
+    from tests.attack_support import arm_attacker
+    arm_attacker(engine.state.player)
+    for enemy in engine.state.enemies:
+        arm_attacker(enemy)
     return engine
 
 
@@ -123,8 +128,8 @@ def test_target_dying_mid_attack_still_finishes_the_hand(duel):
     assert done["success"], done
     assert done["result"]["finished"] is True
     assert not engine.state.pending_attack
-    # 剩下的击全部以「目标已命零」跳过，且出手只算一次
-    assert engine.state.player.actions_used_this_round == 1
+    # 剩下的击全部以「目标已命零」跳过，且出手只在第一击扣一次（【太极】2 出手，裁定 B）
+    assert engine.state.player.actions_used_this_round == 2
 
 
 def test_priority_hands_over_only_when_the_hand_is_finished(duel):
@@ -164,6 +169,11 @@ def duel_with_item(tmp_path, monkeypatch):
     server.SESSION["last_world"] = None
     server.SESSION["attack"] = None
     assert server._execute("round_start", {"relic_choices": {}})["success"]
+    # 裁定 B（2026-12-02）：攻击须经【太极】且占 2 出手——双方夹具补齐前提（获取途径待裁定）。
+    from tests.attack_support import arm_attacker
+    arm_attacker(engine.state.player)
+    for enemy in engine.state.enemies:
+        arm_attacker(enemy)
     return engine
 
 

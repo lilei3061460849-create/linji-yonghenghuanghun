@@ -34,9 +34,9 @@ def test_two_attacks_are_nullified_then_damage_returns():
     assert e.execute_action("consume_item", {"name": "强光探照灯", "target_ref": "enemy:0"})["success"]
     m.current_mana = 10
     for _ in range(2):
-        e.combat.resolve_attack(m, p, dodge=False, parry=False, spell_choices={"before": {}, "after": {}})
+        e.combat.resolve_attack(m, p, dodge=False, spell_choices={"before": {}, "after": {}})
         assert p.current_hp == 100
-    e.combat.resolve_attack(m, p, dodge=False, parry=False, spell_choices={"before": {}, "after": {}})
+    e.combat.resolve_attack(m, p, dodge=False, spell_choices={"before": {}, "after": {}})
     assert p.current_hp < 100
 
 

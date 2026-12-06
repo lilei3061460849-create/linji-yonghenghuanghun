@@ -34,6 +34,7 @@ from engine import battle_report as BR                  # noqa: E402
 from tests.setup_support import (  # noqa: E402
     begin_battle, begin_round, finish_initial_daowen, strip_monster_relics,
 )
+from tests.attack_support import arm_attacker  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -203,6 +204,7 @@ def test_layered_trigger_chain_settles_each_layer_once(tmp_path):
         "effect_flow": "发动再生X于自身→发动杀伐X于攻击者"})
     assert "error" not in built, built
     foe.spells.append(built["spell"])
+    arm_attacker(p)  # 裁定 B：攻击者须持有【太极】且出手 ≥2
 
     prepared = e.execute_action("prepare_attack", {"actor_ref": "player:0"})
     assert prepared["success"], prepared

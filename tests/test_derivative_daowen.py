@@ -206,8 +206,9 @@ def test_fragile_resolve_and_hp_loss_repeats_x_plus_one_times(engine):
     assert not [s for s in player.status_effects if s.name == "脆弱"]
 
 
-def test_fragile_is_not_consumed_by_fully_sheltered_loss(engine):
-    """被【庇护】整笔免掉的失血不算「失去生命」，脆弱不消费。"""
+def test_fragile_counts_every_life_loss_and_shelter_does_not_touch_raw_loss(engine):
+    """【庇护】（2026-12-02 §六）免疫的是「被敌方选中」，不再在生命写入钩子上拦失血：
+    直接失血照常按【脆弱】倍放大并消费脆弱，庇护次数不耗。"""
     _enter_combat(engine)
     player = engine.state.player
     player.blood_limit = 200
@@ -217,11 +218,9 @@ def test_fragile_is_not_consumed_by_fully_sheltered_loss(engine):
     player.add_status(StatusEffect(name="脆弱", value=2, remaining_rounds=-1,
                                    source="测试"))
     player.current_hp -= 3
-    assert player.current_hp == 80
-    assert player.get_status_value("脆弱") == 2
-    player.current_hp -= 3
     assert player.current_hp == 80 - 3 * 3 == 71
-    assert player.get_status_value("脆弱") == 0
+    assert player.get_status_value("脆弱") == 0, "失血放大后脆弱消费"
+    assert player.get_status_value("庇护") == 1, "不是被选中，庇护次数不耗"
 
 
 def test_fengjian_uses_user_ruled_four_to_one_healing_rate():

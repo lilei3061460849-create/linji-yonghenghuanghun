@@ -1,5 +1,6 @@
 """资源支付、杀伐／庇护、共罪／血契、萎缩／唯一与强化的行为契约。"""
 import json
+import math
 
 import pytest
 
@@ -78,31 +79,63 @@ def test_resource_taxonomy_and_legacy_aliases():
     assert "出手" not in RESOURCE_TYPES
 
 
-def test_juneng_is_innate_for_every_non_creation_and_touzhi_is_legacy_alias():
+def test_juneng_is_innate_for_every_role_including_creations_and_touzhi_is_legacy_alias():
+    """先天＝任何角色天生就有（2026-12-02 用户裁定）：[造物]同样持有【聚能】。"""
     player = Entity("轮回者", "轮回者", blood_limit=20, current_hp=20)
     monster = Entity("怪物", "怪物", blood_limit=20, current_hp=20)
     creation = Entity("造物", "造物", blood_limit=20, current_hp=20)
 
     assert "聚能" in player.dao_wen and "透支" not in player.dao_wen
     assert "聚能" in monster.dao_wen and "透支" not in monster.dao_wen
-    assert "聚能" not in creation.dao_wen
+    assert "聚能" in creation.dao_wen and "透支" not in creation.dao_wen
     assert DaoWen(name="透支", formula="", cost_type="",
                   cost_formula="", effect_formula="").name == "聚能"
 
 
-def test_juneng_is_a_daowen_and_pays_x_actions_for_ten_percent_mana_each():
+def test_juneng_pays_2x_actions_for_20x_percent_of_attribute_points_as_mana_and_speed():
+    """聚能X（2026-12-02 用户裁定）：支付 2X 次出手，获得等同你 20X% 属性点的法力和速度。
+
+    "属性点"＝发动者三维属性点总和（按兑换口径由血限/速限/法限反推）。
+    引擎口径（假设，待复核）：20X%×属性点 向上取整后作为当前法力/当前速度的平加值，各自封顶。
+    """
     engine, player, _, _ = _engine()
     _give(player, "聚能")
-    grant_extra_actions(player, 1)
+    grant_extra_actions(player, 3)                 # 基础 1 + 3 = 4 出手，恰好付 X=2
+    # 钉住三维：血限 60（10点）＋速限 10（20点）＋法限 10（20点）＝ 50 点
+    player.blood_limit, player.speed_limit, player.mana_limit = 60, 10, 10
+    assert player.attribute_points_total == 50
     player.current_mana = 0
+    player.current_speed = 0
 
     result = _cast(engine, "聚能", 2, target_ref="player:0")
 
     assert result["success"] is True, result
-    assert player.current_mana == 20
+    assert result["calculation"]["action_cost"] == 4
+    assert result["calculation"]["attribute_points"] == 50
+    gain = math.ceil(50 * 2 * 20 / 100)            # 20X%×属性点 = ceil(50×40%) = 20
+    assert result["calculation"]["mana_gain"] == gain and result["calculation"]["speed_gain"] == gain
+    assert player.current_mana == min(gain, player.mana_limit) == 10   # 条文值 20，到账按法限封顶
+    assert player.current_speed == min(gain, player.speed_limit) == 10  # 速限封顶
+    assert player.actions_used_this_round == 4
+
+
+def test_juneng_gain_is_capped_by_limits_and_zero_points_gain_nothing():
+    engine, player, _, _ = _engine()
+    _give(player, "聚能")
+    grant_extra_actions(player, 1)
+    # 三维钉住：血限 60（10点）＋速限 2（4点）＋法限 100（200点）＝ 214 点 → X=1 得 ceil(42.8)=43
+    player.blood_limit, player.speed_limit, player.mana_limit = 60, 2, 100
+    player.current_mana, player.current_speed = 3, 1
+    result = _cast(engine, "聚能", 1, target_ref="player:0")
+    assert result["success"] is True, result
+    assert result["calculation"]["attribute_points"] == 214
+    assert player.current_mana == 3 + 43 and player.current_speed == 2    # 速度被速限 2 封顶
     assert player.actions_used_this_round == 2
-    assert result["calculation"]["action_cost"] == 2
-    assert result["calculation"]["mana_gain"] == 20
+    # 三维全零的角色（属性点 0）什么都换不到：模型层直接验证。
+    zero = Entity("零属性", "造物", blood_limit=0, current_hp=1, speed_limit=0, mana_limit=0)
+    assert zero.attribute_points_total == 0
+    calc = DaoWenEngine.resolve("聚能", 3, caster=zero)
+    assert calc["mana_gain"] == 0 and calc["speed_gain"] == 0
 
 
 def test_juneng_action_cost_is_not_skipped_for_monsters():
@@ -111,7 +144,7 @@ def test_juneng_action_cost_is_not_skipped_for_monsters():
     grant_extra_actions(monster, 1)
 
     error = engine._consume_actions_or_error(
-        monster, 2, action_label="聚能X=2", action_type="use_daowen")
+        monster, 2, action_label="聚能X=1", action_type="use_daowen")
 
     assert error is None
     assert monster.actions_used_this_round == 2
@@ -119,18 +152,18 @@ def test_juneng_action_cost_is_not_skipped_for_monsters():
 
 def test_juneng_available_x_respects_remaining_action_budget():
     engine, player, _, _ = _engine()
-    grant_extra_actions(player, 1)
-    player.actions_used_this_round = 1
+    grant_extra_actions(player, 3)                 # 预算 4
+    player.actions_used_this_round = 1             # 剩 3 → X=1（2 出手）可、X=2（4 出手）不可
 
     assert engine._max_legal_daowen_x(player, "聚能") == 1
 
 
-def test_juneng_rejects_when_x_actions_cannot_be_paid_atomically():
+def test_juneng_rejects_when_2x_actions_cannot_be_paid_atomically():
     engine, player, _, _ = _engine()
     _give(player, "聚能")
-    player.current_mana = 0
+    player.current_mana = 0                        # 基础出手 1，付不起 X=1 的 2 出手
 
-    result = _cast(engine, "聚能", 2, target_ref="player:0")
+    result = _cast(engine, "聚能", 1, target_ref="player:0")
 
     assert result["success"] is False
     assert "需一次付清2次出手" in result["error"]
@@ -167,7 +200,7 @@ def test_shelter_blocks_external_losses_by_count_then_expires_by_charges():
     assert target.current_hp == 56
 
 
-def test_shelter_does_not_block_own_resource_payment():
+def test_shelter_does_not_block_own_resource_payment_or_direct_life_loss():
     engine, player, external, _ = _engine()
     _give(player, "庇护")
     assert _cast(engine, "庇护", 1, target_ref="player:0")["success"] is True
@@ -177,10 +210,11 @@ def test_shelter_does_not_block_own_resource_payment():
              "tags": {"active_payment"}})
     assert payment["actual_paid"] == 3
     assert player.current_hp == 77 and player.has_status("庇护")
+    # 直接失血也不是「被敌方选中」（2026-12-02 §六）：照常失血，庇护次数不耗
     loss = engine.combat._raw_hp_loss(
         player, 4, ctx={"actor": external, "target": player, "source": "外部"})
-    assert loss["lost"] == 0
-    assert player.current_hp == 77 and not player.has_status("庇护")
+    assert loss["lost"] == 4
+    assert player.current_hp == 73 and player.get_status_value("庇护") == 1
 
 
 def test_blood_pact_uses_nominal_mana_before_discount():

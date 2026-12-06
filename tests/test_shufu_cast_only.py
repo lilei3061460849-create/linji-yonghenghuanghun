@@ -1,4 +1,4 @@
-"""【束缚】仅禁止发动天生道纹的回归测试。"""
+"""【束缚】仅禁止经施法发动道纹的回归测试（攻击行动【太极】不受影响，与原攻击一致）。"""
 
 from engine.daowen import DaoWenEngine
 from engine.models import Consumable, Entity, StatusEffect
@@ -25,8 +25,8 @@ def test_shufu_calculation_only_forbids_innate_daowen():
     target = Entity(name="目标", entity_type="轮回者")
     calc = DaoWenEngine.calculate_shufu(3, target=target)
     assert calc["duration"] == 3
-    assert calc["effect"] == "无法发动天生道纹"
-    assert "无法发动天生道纹" in calc["summary"]
+    assert calc["effect"] == "无法发动道纹（攻击行动除外）"
+    assert "无法发动道纹（攻击行动除外）" in calc["summary"]
     assert "持续3" in calc["summary"]
 
 
@@ -49,14 +49,14 @@ def test_bound_actor_cannot_activate_innate_daowen_directly(tmp_path):
         "daowen_name": "杀伐", "x": 1, "target_ref": "enemy:0",
     })
     assert not direct["success"], direct
-    assert "无法发动天生道纹" in direct["error"]
+    assert "无法发动道纹（攻击行动除外）" in direct["error"]
 
     via_cast = engine.execute_action("cast", {
         "kind": "daowen", "daowen_name": "杀伐", "x": 1,
         "target_ref": "enemy:0",
     })
     assert not via_cast["success"], via_cast
-    assert "无法发动天生道纹" in via_cast["error"]
+    assert "无法发动道纹（攻击行动除外）" in via_cast["error"]
 
 
 def test_bound_actor_can_still_cast_spell_flow(tmp_path):
@@ -90,8 +90,11 @@ def test_bound_target_keeps_passive_attack_responses_and_items(tmp_path):
     options = engine._attack_defender_options(pending, "player:0")
     assert options["can_tank"] is True
     assert options["can_dodge"] is True
-    assert options["can_parry"] is True
     assert options["can_blood_shadow"] is True
+    # 【招架】是通用规则（逐击 parry=true，2026-12-02），不再是道纹、也没有"经法术招架"入口；
+    # 受击方的被动应答（招架/闪避/血影/道具）都不受【束缚】影响。
+    assert "parry_via_spell" not in options
+    assert options.get("can_parry") is True
     assert options["can_use_item"] is True
     assert options["item_options"][0]["name"] == "应急药"
 

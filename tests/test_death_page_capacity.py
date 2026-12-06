@@ -1,6 +1,7 @@
 """死者之页容量回归。
 
 2026-10-27：十张死者之页，与血限脱钩。
+2026-12-01：**先天道纹不占死者之页**（聚能／召唤／日灼／月蚀 出生自带），只有后天道纹每种一页。
 2026-11-01（重构1）：**遗物脱离页数体系**——只统计道纹／消耗品／法器；
 遗物的承载改为"已启用件数 ≤ ceil(血限/30)"，见 test_relic_enabled_limit.py。
 """
@@ -20,7 +21,7 @@ def test_everyone_defaults_to_ten_independent_of_blood(blood):
     p = Entity("P", "怪物", blood_limit=blood)
     assert p.load_capacity == 10
     p.relics.clear()  # 怪物默认自带痛苦的偏爱，清除后再测试空页。
-    p.dao_wen.clear()  # 2026-11-01：出生自带的【透支】另占一页，本用例测空页口径。
+    p.dao_wen.clear()  # 清空只为测"空页"口径；先天道纹本就不占页（2026-12-01）。
     assert p.daowen_capacity == 10
     grant_dw(p, "杀伐")
     p.relics.append(Relic("叠鳞甲", ""))
@@ -38,24 +39,24 @@ def test_everyone_defaults_to_ten_independent_of_blood(blood):
 
 def test_four_categories_share_pages_and_duplicates_do_not_charge_twice(tmp_path):
     e = engine(tmp_path); p = e.state.player
-    # 2026-11-01：【透支】出生自带占1页，故只再发6种道纹凑满10页。
+    # 先天道纹不占页；发6种后天道纹 + 消耗品1 + 法器1 = 8 页，余 2。
     for i in range(6): grant_dw(p, f"纹{i}")
     e.state.relics = [Relic("甲", "", enabled=False)]
     e.state.consumables = [Consumable("乙", "", 2, 2), Consumable("乙", "", 0, 2)]
     e.state.artifacts_owned = ["丙"]
     bind_resources(e.state)
-    # 道纹7 + 消耗品乙1 + 法器丙1 = 9 页；遗物甲已不占页。
-    assert p.pages_used == 9
+    # 后天道纹6 + 消耗品乙1 + 法器丙1 = 8 页；遗物甲与先天道纹都不占页。
+    assert p.pages_used == 8
     assert can_accept(p, "消耗品", "乙") and can_accept(p, "消耗品", "丁")
     assert p.daowen_capacity == 8
     del p.dao_wen["纹0"]
-    assert p.pages_used == 8 and can_accept(p, "消耗品", "丁")
+    assert p.pages_used == 7 and can_accept(p, "消耗品", "丁")
 
 
 @pytest.mark.parametrize("kind", ["道纹", "法器", "消耗品"])
 def test_transaction_rejects_eleventh_kind_without_charging_or_advancing_rng(tmp_path, monkeypatch, kind):
     e = engine(tmp_path); p = e.state.player
-    for i in range(9): grant_dw(p, str(i))  # 另1页是出生自带的【透支】
+    for i in range(10): grant_dw(p, str(i))  # 先天道纹不占页：10 种后天道纹刚好满页
     e.state.shards = 20
     rng = e.dice._rng.getstate()
     def fake_action(action, params):
@@ -69,7 +70,7 @@ def test_transaction_rejects_eleventh_kind_without_charging_or_advancing_rng(tmp
     monkeypatch.setattr(e, "_dispatch_action", fake_action)
     result = e.execute_action("world_status", {})
     assert not result["success"] and "死者之页" in result["error"]
-    assert p.pages_used == 10 and len(p.dao_wen) == 10
+    assert p.pages_used == 10 and len(p.acquired_daowen) == 10
     assert e.state.shards == 20 and e.dice._rng.getstate() == rng
     assert not e.state.artifacts_owned and not e.state.relics and not e.state.consumables
 
@@ -87,7 +88,7 @@ def test_full_pages_leave_map_item_and_allow_same_type_pickup(tmp_path):
     from engine.world_consumables import collect_consumables
     e = engine(tmp_path)
     world, npc = pickup_world(e)
-    for i in range(9): grant_dw(npc, str(i))  # 另1页是出生自带的【透支】
+    for i in range(10): grant_dw(npc, str(i))  # 先天道纹不占页：10 种后天道纹刚好满页
     world.actors[npc.runtime_id].x = 3
     assert collect_consumables(world, e.state) == []
     assert world.map.locations["consumable_1"]["active"]
@@ -103,7 +104,7 @@ def test_relics_never_occupy_death_pages(tmp_path):
     e.state.relics = [Relic(str(i), "") for i in range(9)]
     bind_resources(e.state)
     pages_before = p.pages_used
-    assert pages_before == len(p.dao_wen)          # 【透支】出生自带
+    assert pages_before == len(p.acquired_daowen)  # 只有后天道纹占页（先天不占，2026-12-01）
     assert e.state.set_active_relics([str(i) for i in range(9)])[0]
     assert all(r.enabled for r in e.state.relics)
     assert p.pages_used == pages_before, "遗物进出启用状态都不改变页数"
@@ -125,7 +126,7 @@ def test_player_map_full_pages_does_not_roll_back_movement(tmp_path):
     e = engine(tmp_path)
     world, npc = pickup_world(e)
     p = e.state.player
-    for i in range(9): grant_dw(p, str(i))  # 另1页是出生自带的【透支】
+    for i in range(10): grant_dw(p, str(i))  # 先天道纹不占页：10 种后天道纹刚好满页
     world.actors[npc.runtime_id].x, world.actors[npc.runtime_id].y = 6, 6
     world.actors[p.runtime_id].x = 2
     e.state.world_state = world.to_dict()
@@ -141,4 +142,4 @@ def test_full_player_consumables_are_not_lost_in_character_snapshot(tmp_path):
     e.state.consumables = [Consumable("破障晶", "", 1, 2)]
     p = e._deserialize_entity_full(e._serialize_entity_full(e.state.player))
     assert p.consumables[0].name == "破障晶" and p.consumables[0].current_uses == 1
-    assert p.pages_used == 2  # 出生自带的【透支】占1页，消耗品占1页
+    assert p.pages_used == 1  # 只有消耗品占1页；先天道纹不占页（2026-12-01）

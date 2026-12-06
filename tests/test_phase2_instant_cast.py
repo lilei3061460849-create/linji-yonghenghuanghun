@@ -9,6 +9,7 @@ combat.build_instant_execution(...) 验证；不针对具体法术名写任何�
 """
 import copy
 import os
+import math
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -357,18 +358,24 @@ def test_instant_stress_three_steps_third_interrupted():
 
 
 def test_instant_second_step_reads_real_mana_after_first():
-    # 0 法力起手：聚能（支付出手）先产法力，杀伐再花掉——只有逐步读取真实法力才能成立。
-    # 【聚能X】给的是[法限]的10X%：法限30、X=2 → ceil(30×2/10)=6 点法力。
+    # 0 法力起手：聚能（支付 2X 出手）先产法力，杀伐再花掉——只有逐步读取真实法力才能成立。
+    # 【聚能X】（2026-12-02 用户裁定）给的是 20X%×属性点：属性点＝角色三维属性点总和
+    # （Entity.attribute_points_total，按兑换口径由血限/速限/法限反推），X=2 → ceil(40%)。
     engine = _setup("p2_rolling", mana=0)
     player, foe = engine.state.player, engine.state.enemies[0]
+    nominal = math.ceil(player.attribute_points_total * 2 * 20 / 100)   # 条文值（20X%×属性点）
+    gain = min(nominal, player.mana_limit)                               # 实际到账（按法限封顶）
+    assert gain >= 2, "本用例需要聚能X=2 至少产出 2 点法力供杀伐X=2 花费"
     hp_foe0 = foe.current_hp
+    used0 = player.actions_used_this_round
     resp = _cast(engine, "发动聚能X于自身→发动杀伐X于目标",
                  [{"x": 2}, {"x": 2, "dodge": False}], target=foe)
     assert resp["success"], resp
     assert _statuses(resp) == [STEP_COMPLETED, STEP_COMPLETED]
-    assert resp["result"]["step_results"][0]["mana_gained"] == 6
+    assert resp["result"]["step_results"][0]["mana_gained"] == nominal  # 报告条文值，到账按法限封顶
     assert foe.current_hp < hp_foe0
-    assert player.current_mana == 4  # 6 点法力、杀伐X=2 花掉 2 点
+    assert player.current_mana == gain - 2  # 聚能产出的法力，杀伐X=2 花掉 2 点
+    assert player.actions_used_this_round - used0 == 4 + 1, "聚能X=2 一步付 4 出手，杀伐一步付 1"
 
 
 def test_execution_interrupts_when_daowen_becomes_unusable():

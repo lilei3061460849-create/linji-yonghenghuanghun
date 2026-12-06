@@ -155,7 +155,7 @@ def test_diandang_x2_forgets_4_and_pends_2_groups_with_capacity_gate():
     player.death_page_count = 2
     assert player.daowen_capacity == 2
     _grant(engine, ["典当", "庇护", "再生", "束缚"])   # 连初始杀伐共5种
-    assert len(player.dao_wen) == 5
+    assert len(player.acquired_daowen) == 5  # 先天道纹不占页、不计入额度
     m = Entity(name="靶怪", entity_type="怪物", blood_limit=100, current_hp=100)
     engine.state.enemies.append(m)
     engine.state.phase = "in_combat"

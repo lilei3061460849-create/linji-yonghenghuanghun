@@ -11,7 +11,7 @@ from .. import derivatives as derivative_rules
 from ..action_registry import ACTION_REGISTRY
 from ..daowen import DaoWenEngine, ResonanceEngine
 from ..enums import CombatSubphase, GamePhase
-from ..gamedata import learnability_error
+from ..gamedata import MARTIAL_DAOWEN, learnability_error
 from ..models import DaoWen, DaoWenInstance
 
 
@@ -63,13 +63,20 @@ class DaowenHandlersMixin:
         name = params.get("daowen_name", "")
         x = params.get("x", 1)
         if actor.has_status("束缚"):
-            return {"success": False, "error": f"{actor.name}受【束缚】影响，无法发动天生道纹"}
+            return {"success": False, "error": f"{actor.name}受【束缚】影响，无法发动道纹（攻击行动除外）"}
         if name == "唤潮":
             return self._action_tidecall(params, actor)
         if name == "蜃景":
             return self._action_shenjing(params, actor)
         target_name = params.get("target", "")
         target_ref = params.get("target_ref", "")
+
+        # 【太极】（后天·武学修习）的结算路径是攻击行动（prepare_attack／resolve_attack
+        # 两阶段逐击流程），不是 use_daowen 单步；这里明确指路，不另写一套攻击结算。
+        if name in MARTIAL_DAOWEN:
+            return {"success": False,
+                    "error": f"【{name}】以攻击行动发动（prepare_attack→attack_declare_hit／"
+                             f"attack_respond_hit／resolve_attack，逐击流程），不经 use_daowen"}
 
         if name not in actor.dao_wen:
             return {"success": False, "error": f"{actor.name}未持有道纹: {name}"}
@@ -263,6 +270,8 @@ class DaowenHandlersMixin:
                 resolve_kw["to_kind"] = str(params.get("to_kind") or "")
             if name == "勾魂":
                 resolve_kw["daowen_names"] = list(params.get("daowen_names") or [])
+            # 2026-12-02：【聚能】"你的属性点"＝发动者三维属性点总和，由 DaoWenEngine.resolve
+            # 从 caster（actor）推导（Entity.attribute_points_total），这里不再透传局外属性点池。
             calc = DaoWenEngine.resolve(name, x, **resolve_kw)
             if name == "冰冻":
                 calc["freeze_daowen"] = freeze_choices
@@ -526,14 +535,21 @@ class DaowenHandlersMixin:
                 return {"success": False, "error": custom_cost_error}
 
         if self.state.phase == "in_combat":
-            # 【聚能】支付X次出手；其他天生道纹默认支付1次。
-            if name == "聚能":
+            if name == "召唤":
+                # 【召唤】2026-12-02 用户裁定：只支付法力2X，0 出手——不占本回合出手预算。
+                # 仍须 can_act（被封锁者不能施法），但不消耗出手。
+                if not self.combat.can_act(actor):
+                    return {"success": False, "error": f"{actor.name}当前无法出手"}
+            elif name == "聚能":
+                # 【聚能】2026-12-02 用户裁定：支付 2X 次出手。
                 budget_error = self._consume_actions_or_error(
-                    actor, x, action_label=f"聚能X={x}", action_type="use_daowen")
+                    actor, 2 * x, action_label=f"聚能X={x}", action_type="use_daowen")
+                if budget_error:
+                    return budget_error
             else:
                 budget_error = self._consume_action_or_error(actor, action_type="use_daowen")
-            if budget_error:
-                return budget_error
+                if budget_error:
+                    return budget_error
 
         dodge_value = params.get("dodge", False)
         blood_shadow_value = params.get("blood_shadow", False)
@@ -871,7 +887,8 @@ class DaowenHandlersMixin:
             return {"success": False, "error": f"接收者【{recipient}】不存在或已离场"}
         if name in target.dao_wen:
             return {"success": False, "error": f"【{target.name}】已经拥有道纹【{name}】"}
-        if len(target.dao_wen) >= target.daowen_capacity:
+        # 页额度只数后天道纹：先天道纹出生自带、不占死者之页（2026-12-01 用户裁定）。
+        if len(target.acquired_daowen) >= target.daowen_capacity:
             return {"success": False,
                     "error": f"【{target.name}】死者之页承载已满，当前道纹额度{target.daowen_capacity}种"}
         target.dao_wen[name] = DaoWenInstance(
@@ -911,10 +928,10 @@ class DaowenHandlersMixin:
             return {"success": False, "error": "只能选择本组发现列出的道纹",
                     "choices": valid}
         cap = player.daowen_capacity
-        if len(player.dao_wen) >= cap:
+        if len(player.acquired_daowen) >= cap:
             return {"success": False,
                     "error": (f"死者之页承载不足：当前最多允许{cap}种道纹"
-                              f"（四类共用{player.load_capacity}张死者之页），已持有{len(player.dao_wen)}种；"
+                              f"（四类共用{player.load_capacity}张死者之页），已持有后天道纹{len(player.acquired_daowen)}种；"
                               f"本组发现保留，腾出额度后可重试")}
         player.dao_wen[choice] = DaoWenInstance(DaoWen(
             name=choice, formula="", cost_type="消耗",
@@ -1013,7 +1030,7 @@ class DaowenHandlersMixin:
             return {"success": False, "error": "衍生发现需要灵魂碎片3"}
         if recipient.blood_limit <= derivative_rules.DERIVE_BLOOD_LIMIT_COST:
             return {"success": False, "error": "血限不足以支付衍生发现的血限2"}
-        if len(recipient.dao_wen) >= recipient.daowen_capacity:
+        if len(recipient.acquired_daowen) >= recipient.daowen_capacity:
             return {"success": False,
                     "error": (f"【{recipient.name}】没有空余死者之页承载新的衍生道纹；"
                               "每个衍生道纹独立占用 1 张死者之页")}
@@ -1086,7 +1103,7 @@ class DaowenHandlersMixin:
             state.pending_derivative_choices = []
             return {"success": True, "action": "领取衍生道纹",
                     "result": {"granted": None, "note": f"已持有【{name}】，本次发现作废"}}
-        if len(recipient.dao_wen) >= recipient.daowen_capacity:
+        if len(recipient.acquired_daowen) >= recipient.daowen_capacity:
             return {"success": False,
                     "error": (f"【{recipient.name}】没有空余死者之页承载【{name}】；"
                               "本次发现保留，腾出空页后可重试")}

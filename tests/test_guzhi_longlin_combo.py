@@ -1,5 +1,6 @@
 """龙鳞遗物固定先减1，再结算固执；道纹序列不能重排固定遗物减伤。"""
 from engine.api import GameEngine
+from engine.gamedata import INNATE_DAOWEN
 from engine.combat import CombatEngine
 from engine.dice import DiceEngine
 from engine.models import DaoWen, DaoWenInstance, Entity, GameState, StatusEffect, Relic
@@ -54,7 +55,7 @@ def test_daowen_sequence_position_survives_entity_seal_roundtrip():
     engine.state = GameState(player=target)
     sealed = engine._serialize_entity_full(target)
     restored = engine._deserialize_entity_full(sealed)
-    assert list(restored.dao_wen) == ["聚能", "龙鳞", "固执"]  # 出生自带透支
+    assert list(restored.dao_wen) == [*INNATE_DAOWEN, "龙鳞", "固执"]  # 先天道纹出生自带
     assert {s.name: s.daowen_order for s in restored.status_effects} == {"固执": 1, "龙鳞": 0}
     assert restored.ordered_statuses()[0].name == "龙鳞"
 

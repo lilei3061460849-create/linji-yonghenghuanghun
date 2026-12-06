@@ -41,7 +41,7 @@ from engine.api import GameEngine
 from engine.ai_tactics import TacticalAI
 from engine.daowen import DaoWenEngine
 from engine.gamedata import (REGION_EXCLUSIVE_DAOWEN, ORIGINAL_MONSTER_DAOWEN,
-                             MONSTER_TRANSFORM_DAOWEN, SHAFA_LOOP_DAOWEN)
+                             MONSTER_TRANSFORM_DAOWEN, SHAFA_LOOP_DAOWEN, INNATE_DAOWEN)
 
 KNOWLEDGE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                          "data", "build_knowledge.json")
@@ -71,12 +71,18 @@ def _pick_monster_daowen(engine, actor):
     （DM裁定2026-08-18：自保→输出→控制→机制，含半血/收割/连续压制修正）。
     本文件仅保留候选过滤与空候选回退的原有语义。
     """
-    # 【聚能】（原【透支】）只把出手换成法力、不改变战场。自动角色能普攻时不为它
-    # 花掉唯一次出手，故把这类补给项从候选里摘掉（摘空 → 调用方照常提交攻击）。
-    # 名字取注册名：旧名【透支】已并入【聚能】，写旧名等于这条过滤永远不生效。
-    if actor.get("attack_target_options"):
+    # 先天道纹（聚能／召唤／日灼／月蚀）人人出生自带。聚能／召唤只把出手/法力换成资源或造物、
+    # 不直接改变战场；日灼／月蚀被【太极】攻击严格占优（每击同源、总伤上限不更高、还要额外付
+    # 速度／法力）。自动角色能攻击时不为它们花掉出手机会，故从候选里摘掉（摘空 → 照常提交攻击）。
+    # 名字按注册名与 resolves_as 双向取（2026-11-01 教训：写旧名【透支】等于过滤永远不生效）。
+    # 裁定 B（2026-12-02）：攻击＝【太极X】付 2X 出手，出厂出手 1 → 攻击不了（base_attack_actions=0）。
+    # 攻击不了时与 ai_player.PlaceholderBackend 同口径：聚能／召唤仍摘掉，日灼／月蚀留作兜底。
+    if actor.get("attack_target_options") and int(actor.get("base_attack_actions") or 0) > 0:
         actor["daowen_options"] = [o for o in actor.get("daowen_options", [])
-                                   if o.get("name") not in ("聚能",)]
+                                   if o.get("resolves_as", o.get("name")) not in INNATE_DAOWEN]
+    else:
+        actor["daowen_options"] = [o for o in actor.get("daowen_options", [])
+                                   if o.get("resolves_as", o.get("name")) not in ("聚能", "召唤")]
     from sim.monster_targets import pick_monster_daowen_option
     opts = actor["daowen_options"]
     if not opts:
@@ -469,7 +475,7 @@ def _resolve_monster_turn(engine):
                     else:
                         spell_choices = _decline_spells(target_option)
                     hit = {"target_ref": target_ref, "dodge": want_dodge,
-                           "parry": False, "blood_shadow": False,
+                           "blood_shadow": False,
                            "damage": hit_damages[hit_index], "spell_choices": spell_choices}
                     # 回锋刀：闪避触发反击必须显式提交合法敌方目标
                     if want_dodge and target_option and target_option.get("dodge_relic_target_options"):

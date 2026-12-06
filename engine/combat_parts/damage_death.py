@@ -288,32 +288,16 @@ class DamageDeathMixin:
         except TypeError:
             pass
 
-    def _shelter_hp_loss(self, entity: Entity, old: int, new: int) -> int:
-        """庇护：非目标自身导致的下一次失去生命被免疫；返回允许写入的生命值。"""
-        if new >= old:
-            return new
-        statuses = [status for status in list(getattr(entity, "status_effects", []))
-                    if status.name == "庇护" and not status.is_expired and status.value > 0]
-        if not statuses:
-            return new
-        ctx = normalize_context(getattr(self, "_hp_loss_ctx", None))
-        if ctx is not None and ctx.actor is entity:
-            return new
-        statuses.sort(key=lambda status: getattr(status, "effect_sequence", 0) or 0)
-        status = statuses[0]
-        status.value -= 1
-        status.effect_data["blocked_losses"] = int(status.effect_data.get("blocked_losses", 0)) + 1
-        status.effect_data["last_blocked_source"] = ctx.source if ctx is not None else "未知来源"
-        if status.value <= 0:
-            entity.status_effects.remove(status)
-        return old
+    # 2026-12-02：【庇护】的失血拦截 `_shelter_hp_loss` 已删除——庇护改为"免疫敌方将其
+    # 选为[目标]的下X次效果"，消耗点在选中时（CombatEngine.consume_shelter_on_selection），
+    # 不再作用于生命写入。
 
     def _fragile_hp_loss(self, entity: Entity, old: int, new: int) -> int:
         """【脆弱】：目标「下次失去生命」重复 X 次 → 本次实际失血按 X+1 份合并落地。
 
-        。挂在与【庇护】同一个 ``Entity.current_hp`` 写入钩子上，
-        因此攻击伤害、代价失血、直接失血、血限压顶等任何**真实**降血通道都生效；
-        被【庇护】整笔免掉（写回 old）时不算失去生命，脆弱不消费。
+        挂在 ``Entity.current_hp`` 写入钩子上，因此攻击伤害、代价失血、直接失血、
+        血限压顶等任何**真实**降血通道都生效（【庇护】自 2026-12-02 起改在"被选中"
+        时整笔免疫，不再经过本钩子）。
 
         口径（规则正文同步写明）：重复份不另开「失去生命前/后」反应窗口，也不再
         触发另一层脆弱——同一笔结算内合并落地，避免「脆弱→不死不休→连击」无界
@@ -703,7 +687,7 @@ class DamageDeathMixin:
             if cuihua_bonus > 0:
                 amount = validate_damage_amount(
                     amount + cuihua_bonus, "CombatEngine.脆化加成.result")
-        # 攻击招架只在 resolve_attack 的逐击攻击路径中结算；此通用伤害入口不处理招架。
+        # 攻击招架只在 resolve_attack 的逐击攻击路径中结算（通用规则·§七）；此通用伤害入口不处理招架。
         # 道纹持续状态则在格挡之后进入同一 X 排序窗口。
         # 癫狂之脑（通用遗物池，2026-10-03 新增）：你受到的**攻击伤害**翻倍。
         # 只翻攻击行动造成的伤害（subtype=attack；含被万钧印改道的自攻）；

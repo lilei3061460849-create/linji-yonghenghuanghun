@@ -7,6 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine
 from engine.enums import EntityType
 from engine.models import DaoWen, DaoWenInstance, Entity
+from tests.attack_support import NONPLAYER_DEFAULT_DAOWEN_SET
 
 
 def test_legacy_entity_type_migrates_during_save_load_without_rewriting_build(tmp_path):
@@ -34,7 +35,7 @@ def test_legacy_entity_type_migrates_during_save_load_without_rewriting_build(tm
     assert loaded.current_hp == 7 and loaded.blood_limit == 20
     assert loaded.current_mana == 4 and loaded.mana_limit == 9
     assert loaded.current_speed == 2 and loaded.speed_limit == 3
-    assert set(loaded.dao_wen) == {"庇护"}
+    assert set(loaded.dao_wen) == {"庇护", *NONPLAYER_DEFAULT_DAOWEN_SET}  # 旧档保留【庇护】；出厂自带（先天＋过渡【太极】）由读档补齐
     assert loaded.dao_wen["庇护"].x_value == 2
 
 

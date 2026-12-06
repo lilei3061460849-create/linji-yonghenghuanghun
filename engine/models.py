@@ -11,6 +11,7 @@ import uuid
 
 from .enums import EffectScope, EffectPolarity
 from .effect_context import EffectContext, make_context, normalize_context
+from .gamedata import BIRTH_DAOWEN, MONSTER_DEFAULT_MARTIAL, non_page_daowen
 from .resolution import KIND_HEAL, note_delta, resolution_frame
 from .combat_events import (CombatEvent, CombatEventType, engine_for_state,
                             get_combat_event_observer)
@@ -438,7 +439,9 @@ class Entity:
     # ---- 蓄锐：消耗1出手换取下回合+1出手 ----
     # 用 Entity.field 方式声明：
     _xurui_pending: int = field(default=0)
-    # 旧版回合姿态式招架的存档兼容字段；现行逐击招架使用攻击提交参数，这些字段不参与规则结算。
+    # 旧版回合姿态式招架的存档兼容字段；现行招架是通用规则（规则正文·§七：逐击在攻击
+    # 提交中选 parry，支付1速度，真刀免疫并返还），不是道纹，这些字段不参与规则结算，
+    # 只为旧存档读入保留。
     parrying_this_round: bool = False
     parry_uses_remaining_this_round: int = 0
     parry_locked_this_round: bool = False
@@ -581,17 +584,30 @@ class Entity:
             self.relics.append(
                 Relic(name=MONSTER_MANA_RELIC, effect=MONSTER_MANA_RELIC_EFFECT,
                       tags=["怪物自带"]))
-        # 【聚能】出生自带；造物不是角色，不在此列。任何构造路径都补齐同一不变量。
-        if self.entity_type != "造物" and "聚能" not in self.dao_wen:
-            self.dao_wen["聚能"] = DaoWenInstance(
-                dao_wen=DaoWen(name="聚能", formula="聚能X", cost_type="",
-                               cost_formula="", effect_formula=""),
-                x_free=True)
+        # 先天道纹出生自带（聚能／召唤／日灼／月蚀，见 gamedata.INNATE_DAOWEN）。
+        # 2026-12-02 用户裁定：先天＝任何角色天生就有，[造物]同样持有（原"[造物]除外"已删）。
+        # 任何构造路径都补齐同一不变量——不按来源/身份另开入口。
+        for innate_name in BIRTH_DAOWEN:
+            if innate_name not in self.dao_wen:
+                self.dao_wen[innate_name] = DaoWenInstance(
+                    dao_wen=DaoWen(name=innate_name, formula=f"{innate_name}X",
+                                   cost_type="", cost_formula="", effect_formula=""),
+                    x_free=True)
         if self.entity_type != "轮回者":
             if self.current_mana == 0 and self.mana_limit > 0:
                 self.current_mana = self.mana_limit
             if self.current_speed == 0 and self.speed_limit > 0:
                 self.current_speed = self.speed_limit
+        # 2026-12-02 用户裁定 B：攻击须经【太极】（后天·武学／武术修习），没有"普攻"。
+        # 非玩家角色（怪物／朋友／员工／造物）构造即带【太极】，否则它们永远无法攻击。
+        # 过渡口径（见 gamedata.MONSTER_DEFAULT_MARTIAL）：用户裁定获取途径后改此一处。
+        if self.entity_type in ("怪物", "朋友", "员工", "造物"):
+            for martial_name in MONSTER_DEFAULT_MARTIAL:
+                if martial_name not in self.dao_wen:
+                    self.dao_wen[martial_name] = DaoWenInstance(
+                        dao_wen=DaoWen(name=martial_name, formula=f"{martial_name}X",
+                                       cost_type="", cost_formula="", effect_formula=""),
+                        x_free=True)
         # 构造期结束标志：__init__ 里 attack_count/attack_power 的赋值会先于本方法触发
         # 下面的写穿垫片，若垫片在构造期就生效，会和这里的"由旧面板推定上限"重复计数
         # （例如 speed_limit=2 + attack_count=1 会被顶成 3）。故构造期只由本方法负责，
@@ -705,17 +721,16 @@ class Entity:
                 and any(status.name == "不死" and not status.is_expired
                         for status in self.__dict__.get("status_effects", ()))):
             value = 1
-        # 庇护／脆弱统一拦截实际生命写入。2026-11-09：轮回者在正式流程里
-        # 只绑「拦截钩子」`_hp_intercept_ref`（不绑完整的 `_hp_engine_ref`），
-        # 因此本块要兼容两种弱引用；完整绑定仍以 `_hp_engine_ref` 为准。
+        # 【脆弱】在实际生命写入上拦截。2026-11-09：轮回者在正式流程里只绑「拦截
+        # 钩子」`_hp_intercept_ref`（不绑完整的 `_hp_engine_ref`），因此本块要兼容两种
+        # 弱引用；完整绑定仍以 `_hp_engine_ref` 为准。
+        # 2026-12-02：【庇护】不再在此拦截失血——它改为"免疫被敌方选中"（选中时整笔
+        # 免疫，见 CombatEngine.consume_shelter_on_selection），不选中的失血不受其约束。
         if name == "current_hp" and old is not None and value < old:
             eng = (self.__dict__.get("_hp_intercept_ref")
                    or self.__dict__.get("_hp_engine_ref"))
             owner = eng() if eng is not None else None
             if owner is not None:
-                value = owner._shelter_hp_loss(self, old, value)
-                # 2026-11-09：【脆弱】的重复在【庇护】之后结算——被整笔免掉的
-                # 失血（value 回到 old）不算「失去生命」，脆弱不消费。
                 value = owner._fragile_hp_loss(self, old, value)
         # 萎缩：任何来源都不能使当前速度增加；下降、封顶与速限变化不受影响。
         if (name == "current_speed" and isinstance(old, int) and value > old
@@ -898,6 +913,17 @@ class Entity:
         return max(0, self.load_capacity - sum(k != kind for k, _ in resource_keys(self)))
 
     @property
+    def acquired_daowen(self) -> dict:
+        """后天道纹（占死者之页、计入命零碎片公式的那部分）。
+
+        先天道纹（BIRTH_DAOWEN）出生自带：不占死者之页，也不计入命零碎片的
+        "道纹数×5"（2026-12-01 用户裁定）。【太极】是武学修习，同样不占页
+        （2026-12-02）。页数/容量/碎片三处都只认 gamedata.non_page_daowen 这份名单。
+        """
+        skip = non_page_daowen()
+        return {name: inst for name, inst in self.dao_wen.items() if name not in skip}
+
+    @property
     def daowen_capacity(self) -> int:
         return self._kind_capacity("道纹")
 
@@ -932,6 +958,21 @@ class Entity:
         对每一次行动生效，含闪避、招架这类原本零出手的回合外行动。
         """
         return max(0, self.get_status_value("迟滞"))
+
+    @property
+    def attribute_points_total(self) -> int:
+        """角色三维属性点总和——【聚能】"你的属性点"取这里（2026-12-02）。
+
+        按兑换口径由血限／速限／法限反推：1点＝6[血限]、2点＝1[速限]、2点＝1[法限]，
+        即 血限÷6 ＋ 速限×2 ＋ 法限×2（血限四舍五入到整点）。不取局外未分配的
+        属性点池（GameState.attribute_points）——开局分配后那个池通常是 0，
+        而且【怪物】／【造物】根本没有池；"你的属性点"指的是角色身上的点数。
+        """
+        try:
+            blood = int(self.blood_limit)
+        except (TypeError, ValueError):
+            blood = 0
+        return int(round(blood / 6)) + 2 * int(self.speed_limit or 0) + 2 * int(self.mana_limit or 0)
 
     @property
     def action_count(self) -> int:
@@ -1249,6 +1290,14 @@ class Entity:
         if isinstance(limit, int) and self.current_mana > limit:
             self.current_mana = limit
         return self.current_mana - before
+
+    def gain_speed(self, amount: int) -> int:
+        """获得[速度]的统一入口（【聚能】2026-12-02），返回**实际**获得量（按速限封顶）。"""
+        if amount <= 0:
+            return 0
+        before = self.current_speed
+        self.current_speed = min(self.speed_limit, self.current_speed + amount)
+        return self.current_speed - before
 
     def get_status_effects(self, name: str) -> list[StatusEffect]:
         return [s for s in self.status_effects if s.name == name]

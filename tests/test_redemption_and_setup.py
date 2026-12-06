@@ -9,9 +9,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
-from engine.gamedata import SHAFA_LOOP_DAOWEN, ORIGINAL_MONSTER_DAOWEN
+from engine.gamedata import INNATE_DAOWEN, SHAFA_LOOP_DAOWEN, ORIGINAL_MONSTER_DAOWEN
 from engine.models import DaoWen, DaoWenInstance, Entity, Relic
 from tests.setup_support import finish_initial_daowen
+from tests.attack_support import NONPLAYER_DEFAULT_DAOWEN
 
 
 def _engine(suffix, seed=11):
@@ -63,10 +64,10 @@ def test_initial_daowen_discovery_normal():
     choices = picked_relic["result"]["daowen_choices"]
     assert len(choices) == 3 and len(set(choices)) == 3
     assert set(choices) <= set(SHAFA_LOOP_DAOWEN)
-    assert list(engine.state.player.dao_wen) == ["聚能"]  # 出生自带
+    assert list(engine.state.player.dao_wen) == list(INNATE_DAOWEN)  # 先天道纹出生自带
     picked = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": choices[1]})
     assert picked["success"]
-    assert set(engine.state.player.dao_wen) == {choices[1], "聚能"}  # 出生自带
+    assert set(engine.state.player.dao_wen) == {choices[1], *INNATE_DAOWEN}  # 先天道纹出生自带
     assert engine.state.pending_initial_daowen_choices == []
 
 
@@ -97,7 +98,7 @@ def test_initial_daowen_discovery_rejects_illegal():
     choices = list(engine.state.pending_initial_daowen_choices)
     bad = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": "净化"})
     assert not bad["success"]
-    assert list(engine.state.player.dao_wen) == ["聚能"]  # 出生自带
+    assert list(engine.state.player.dao_wen) == list(INNATE_DAOWEN)  # 先天道纹出生自带
     assert engine.state.pending_initial_daowen_choices == choices
     resonance = engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     assert not resonance["success"]
@@ -289,7 +290,7 @@ def test_redemption_fires_on_next_life_change_after_transform():
     assert accept["success"]
     emp = next(e for e in engine.state.employees if e.name == "微光蛛")
     assert emp.entity_type == "员工" and emp.is_deployed is False
-    assert list(emp.dao_wen) == ["聚能"]  # 出生自带
+    assert list(emp.dao_wen) == NONPLAYER_DEFAULT_DAOWEN  # 先天道纹出生自带＋过渡【太极】
     assert emp.blood_limit == math.ceil(204 / 2)
 
 
@@ -326,7 +327,7 @@ def test_redemption_accept_creates_halved_employee_on_standby():
     assert emp.blood_limit == math.ceil(81 / 2)
     assert emp.attack_count == math.ceil(3 / 2)
     assert emp.attack_power == math.ceil(5 / 2)
-    assert list(emp.dao_wen) == ["聚能"]  # 出生自带
+    assert list(emp.dao_wen) == NONPLAYER_DEFAULT_DAOWEN  # 先天道纹出生自带＋过渡【太极】
     assert not engine.state.pending_redemption
     assert engine.state.friends == []
 
@@ -372,7 +373,7 @@ def test_redemption_rejects_bad_accept():
 def test_redemption_finish_pays_exactly_the_kill_reward():
     """【终结】等同击杀：碎片在[战终]按命零公式结算，与普通击杀同额、不重复计。
 
-    公式（engine/api.py battle_end）：⌈[战始]血限×2%⌉ + 道纹数×5。
+    公式（engine/api.py battle_end）：⌈[战始]血限×2%⌉ + 后天道纹数×5（2026-12-01：先天道纹不计入）。
     """
     engine = _ready_combat(_engine("rd_finish"))
     monster = Entity(name="油囊", entity_type="怪物", blood_limit=126, current_hp=126,
@@ -391,8 +392,9 @@ def test_redemption_finish_pays_exactly_the_kill_reward():
 
     end = engine.execute_action("battle_end", {})
     assert end["success"]
-    # 2026-11-01：【透支】出生自带，计入道纹数，故 3 → 4 种。
-    reward = math.ceil(126 * 0.02) + 4 * 5     # 3 + 20 = 23
+    # 2026-12-01 用户裁定：命零碎片公式只计**后天**道纹数；先天道纹（聚能／召唤／日灼／月蚀）
+    # 出生自带、不占死者之页、不计入 → 仍按怪物实际获得的 3 种计。
+    reward = math.ceil(126 * 0.02) + 3 * 5     # 3 + 15 = 18
     assert end["result"]["shard_reward"] == reward
     assert [d["name"] for d in end["result"]["death_shard_rewards"]] == ["油囊"]
     assert end["result"]["removed_via_alt_path"] == []

@@ -3,10 +3,11 @@
 统一后的口径：
 - 面板同源：击数＝`effective_attack_count()`（＝当前速度），攻击力＝`effective_attack_power()`
   （＝当前法力）；prepare 直接给出 `hit_count` / `damage_budget` / `hits_schema`。
-- 逐击契约同名：每击显式提交 `target_ref` / `damage` / `dodge` / `parry` / `blood_shadow`，
+- 逐击契约同名：每击显式提交 `target_ref` / `damage` / `dodge` / `blood_shadow`，
   与玩家侧 `prepare_attack` → `resolve_attack` 完全一致。
-- 怪物也会招架：招架是受击方的回合外行动，与攻击者类型无关——玩家打怪物时，
-  怪物同样可以逐击招架，真刀免疫并返还速度，空刀不返还。
+- 怪物也会招架：【招架】是余次制道纹（2026-12-02 §七），与攻击者类型无关——受击方
+  身上的余次对每一次伤害消耗 1 次并减免等同结算时的当前法力，玩家与怪物同一套结算；
+  它不是逐击字段，旧推演稿带的 `parry` 键一律忽略。
 """
 import pytest
 
@@ -31,6 +32,10 @@ def _arena(*, player_speed=4, player_hp=100, monster_speed=3, monster_mana=5,
     state.enemies = [monster]
     state.phase = "in_combat"
     state.combat_subphase = "player_actions"
+    # 裁定 B（2026-12-02）：攻击须经【太极】且占 2 出手——双方夹具补齐前提（怪物出厂自带太极）。
+    from tests.attack_support import arm_attacker, arm_monster
+    arm_attacker(player)
+    arm_monster(monster)
     return state, CombatEngine(state, DiceEngine(seed=1)), player, monster
 
 
@@ -60,11 +65,13 @@ def test_prepare_exposes_the_same_contract_as_player_attacks():
     actor = combat.prepare_monster_phase()["actors"][0]
     assert actor["hit_count"] == monster.effective_attack_count() == 3
     assert actor["damage_budget"] == 3 * monster.effective_attack_power() == 15
+    assert actor["base_attack_actions"] == 1                     # 预算 2 → 一次【太极】攻击
     assert len(actor["hits_schema"]) == actor["hit_count"]
     for field in ("target_ref", "damage", "dodge", "parry", "blood_shadow"):
         assert field in actor["hits_schema"][0], f"hits_schema 缺字段 {field}"
+    assert "太极" not in {o["name"] for o in actor["daowen_options"]}, "太极只经攻击行动，不是道纹选项"
     target = actor["attack_target_options"][0]
-    assert target["can_parry"] is True and target["can_dodge"] is True
+    assert target["can_parry"] is True and target["can_dodge"] is True   # 招架/闪避都是通用规则
 
 
 def test_monster_allocates_damage_freely_inside_the_budget():
@@ -116,8 +123,32 @@ def test_grenade_reduction_goes_through_the_shared_attack_count():
 # 二、边界：防御走同一套逐击结算
 # ============================================================================
 
+def _engine_arena(tmp_path, *, player_mana=4, player_speed=4, monster_mana=5, monster_speed=3):
+    from engine.api import GameEngine
+
+    engine = GameEngine(rng_seed=7, db_path=str(tmp_path / "arena.db"),
+                        save_dir=str(tmp_path / "saves"))
+    player = Entity(name="贾凡", entity_type="轮回者", blood_limit=100,
+                    current_hp=100, mana_limit=player_mana, current_mana=player_mana,
+                    speed_limit=player_speed, current_speed=player_speed)
+    monster = Entity(name="石像鬼", entity_type="怪物", blood_limit=60,
+                     current_hp=60, mana_limit=monster_mana, current_mana=monster_mana,
+                     speed_limit=monster_speed, current_speed=monster_speed)
+    engine.state.player = player
+    engine.state.enemies = [monster]
+    engine.state.friends = []
+    engine.state.employees = []
+    engine.state.phase = "in_combat"
+    engine.state.combat_subphase = "player_actions"
+    engine.state.current_round = 1
+    from tests.attack_support import arm_attacker, arm_monster
+    arm_attacker(player)
+    arm_monster(monster)
+    return engine, player, monster
+
+
 def test_player_parry_against_monster_hits_negates_a_real_hit():
-    """玩家招架怪物的真刀：免疫该击伤害并返还1点速度。"""
+    """玩家招架怪物的真刀（通用规则·§七）：免疫该击伤害并返还1点速度。"""
     _, combat, player, _ = _arena(monster_speed=3, monster_mana=5, player_speed=4)
     speed_before = player.current_speed
     results = _submit(combat, [_hit("player:0", damage=5, parry=True),
@@ -131,12 +162,12 @@ def test_player_parry_against_monster_hits_negates_a_real_hit():
 
 
 def test_defense_total_is_capped_by_current_speed():
-    """错误：一次攻击内同一目标的闪避+招架总数超过其当前速度必须被拒。"""
+    """错误：一次攻击内同一目标的闪避总数超过其当前速度必须被拒。"""
     _, combat, player, _ = _arena(monster_speed=3, monster_mana=5, player_speed=1)
     hp_before = player.current_hp
-    with pytest.raises(ValueError, match="速度不足以完成全部防御"):
-        _submit(combat, [_hit("player:0", damage=1, parry=True),
-                         _hit("player:0", damage=1, parry=True),
+    with pytest.raises(ValueError, match="速度不足，不能选择闪避"):
+        _submit(combat, [_hit("player:0", damage=1, dodge=True),
+                         _hit("player:0", damage=1, dodge=True),
                          _hit("player:0", damage=0)])
     assert player.current_hp == hp_before, "非法提交必须整体回滚，不得留下伤害"
 
@@ -179,32 +210,19 @@ def test_wrong_hit_count_is_rejected():
 # ============================================================================
 # 四、怪物也会招架：作为受击方走同一套招架结算
 # ============================================================================
-
 def test_monster_can_parry_the_player_attack(tmp_path):
-    """玩家打怪物时，怪物同样可以逐击招架（招架与攻击者类型无关）。"""
-    from engine.api import GameEngine
+    """玩家打怪物时，怪物同样可以逐击招架（通用规则，与攻击者类型无关）。"""
     from tests.attack_support import resolve_attack
 
-    engine = GameEngine(rng_seed=7, db_path=str(tmp_path / "parry.db"),
-                        save_dir=str(tmp_path / "saves"))
-    player = Entity(name="贾凡", entity_type="轮回者", blood_limit=80,
-                    current_hp=80, mana_limit=5, current_mana=5,
-                    speed_limit=2, current_speed=2)
-    monster = Entity(name="石像鬼", entity_type="怪物", blood_limit=80,
-                     current_hp=80, mana_limit=3, current_mana=3,
-                     speed_limit=3, current_speed=3)
-    engine.state.player = player
-    engine.state.enemies = [monster]
-    engine.state.friends = []
-    engine.state.employees = []
-    engine.state.phase = "in_combat"
-    engine.state.combat_subphase = "player_actions"
-    engine.state.current_round = 1
-
+    engine, player, monster = _engine_arena(tmp_path, player_mana=5, player_speed=2,
+                                            monster_mana=3, monster_speed=3)
+    engine.state.duel_turn = "player_side"
     speed_before = monster.current_speed
     out = resolve_attack(engine, parry=True)
     assert out.get("success"), out
     details = out["result"]["hits"]
     assert details[0].get("parry_success") is True
-    assert monster.current_hp == 80, "怪物招架真刀应免疫该击伤害"
+    assert monster.current_hp == 60, "怪物招架真刀应免疫该击伤害"
     assert monster.current_speed == speed_before, "招架真刀应返还速度"
+
+

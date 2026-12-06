@@ -57,7 +57,7 @@ class TestStructure20261108:
         names = set(DaoWenEngine.list_all())
         # 2026-11-09 第二轮改造：衍生改名，删【竭伐】（枯竭通道）与【伪伐】、增【冲击】，
         # 后续扩展至87，以下断言与当前注册表同步。
-        assert len(names) == 88
+        assert len(names) == 91  # 2026-12-01：新增【太极】【日灼】【月蚀】，88→91
         for n in ("脆弱", "连击", "虚耗", "断脉", "买命", "冲击",
                   "燃命", "折年", "搏命", "献锋"):
             assert n in names
@@ -274,10 +274,13 @@ class TestPlagueCityNew:
         ge, ce, player = _player_with("原初")
         player.mutation = 100
         enemy = monster(ge, ["杀伐", "再生"])
+        before = set(player.dao_wen)
         cast(ce, player, "原初", 2, target=enemy)
-        assert "杀伐" in player.dao_wen and "再生" in player.dao_wen
+        # 借来的是自己没有、目标有的随机 2 种（目标出厂还带先天与过渡【太极】，也在候选池里），持续∞ 不到期。
+        gained = set(player.dao_wen) - before
+        assert len(gained) == 2 and gained <= set(enemy.dao_wen), gained
         ce.advance_target_rounds(player, 3)
-        assert "杀伐" in player.dao_wen  # 持续∞ 不到期
+        assert gained <= set(player.dao_wen)  # 持续∞ 不到期
 
     def test_chongyan_requires_history_and_replays(self):
         ge, ce, player = _player_with("重演")

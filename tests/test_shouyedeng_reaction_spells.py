@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine
 from engine.mechanisms import Phase
 from engine.models import Entity, DaoWen, DaoWenInstance, Relic, Spell
+from tests.attack_support import arm_monster
 from tests.setup_support import finish_initial_daowen
 
 
@@ -53,6 +54,7 @@ def _monster_phase_submit(e, spell_x=None, trigger_spell=True):
     m = Entity(name="靶怪", entity_type="怪物", blood_limit=200, current_hp=200,
                attack_count=1, attack_power=3)
     e.state.enemies.append(m)
+    arm_monster(m)  # 裁定 B：靶怪要能普攻（【太极】＋出手 2）
     e.combat.reset_monster_activation()
     e.state.phase = "in_combat"
     e.state.combat_subphase = "player_actions"

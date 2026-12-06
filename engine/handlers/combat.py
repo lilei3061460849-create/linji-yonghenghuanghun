@@ -14,6 +14,7 @@ from ..action_registry import ACTION_REGISTRY
 from ..combat_events import register_combat_event_observer
 from ..consumables import apply_battle_end_durability_recovery
 from ..effect_context import make_context, normalize_context
+from ..gamedata import INNATE_DAOWEN, MARTIAL_DAOWEN
 from ..enums import (CombatSubphase, EffectPolarity, EffectScope, GamePhase,
                      TriggerTiming)
 from ..models import Entity, StatusEffect
@@ -43,6 +44,16 @@ class CombatHandlersMixin:
             return {"success": False, "error": f"{attacker.name}当前无法行动"}
         if attacker.actions_used_this_round >= self._action_budget_of(attacker):
             return {"success": False, "error": f"{attacker.name}本回合出手已用完"}
+        # 2026-12-02 用户裁定 B（§六）：没有"普攻"——攻击必须持有后天道纹【太极】
+        # （武学／武术修习）。不持有者 prepare 直接拒绝，零副作用。
+        if "太极" not in attacker.dao_wen:
+            return {"success": False,
+                    "error": f"{attacker.name}不持有【太极】，无法攻击（攻击须经武学／武术修习）"}
+        # 【太极X】每次攻击占 2X 次出手（X=1 → 2 出手）：预算不足 2 时 prepare 也直接拒绝，
+        # 免得推演端走完逐击声明却在第一击落空。
+        if (self._action_budget_of(attacker) - attacker.actions_used_this_round) < 2:
+            return {"success": False,
+                    "error": f"{attacker.name}剩余出手不足以支付一次【太极】攻击（需2次）"}
         # 【操纵】：被控制者的攻击，必须由持有选择权的施法者提交。
         # 攻击是两阶段（prepare→逐击→resolve），在 prepare 就拦住可以让非法提交
         # 零副作用；真正扣名额仍只在第一击落地时发生一次（见 _apply_attack_hits）。
@@ -123,9 +134,10 @@ class CombatHandlersMixin:
         return {"success": True, "action": "准备攻击", "result": {"token": token, **options}}
 
     # ---------------------------------------------------------------- 普攻逐击
-    # 规则正文·战斗行动：「攻击（占1次主动出手）：声明瞬间锁定击数与总伤害上限，
-    # 逐击分配非负整数伤害……每击按『攻击者确定伤害→目标选择承受/招架/闪避→
-    # 公开伤害→结算』推进。」这是通用规则，不分玩家/怪物、轮回者/微光者：
+    # 规则正文·战斗行动：「攻击（占2次主动出手——道纹【太极X】，2026-12-02 用户裁定 B）：
+    # 声明瞬间锁定击数与总伤害上限，逐击分配非负整数伤害……每击按『攻击者确定伤害→
+    # 目标选择承受/招架/闪避→公开伤害→结算』推进。」这是通用规则，不分玩家/怪物、
+    # 轮回者/微光者；闪避与招架都是通用规则（§七），人人可用、不是道纹：
     # 所以逐击状态挂在 `state.pending_attack` 上，由引擎自己的三个动作推进，
     # 任何调用方（网页、AI、怪物阶段）走的都是同一条路。
     #
@@ -292,8 +304,10 @@ class CombatHandlersMixin:
                 {"controller_ref": str(pending.get("submitter_ref") or "")})
             if caozuo_error:
                 return caozuo_error
-            # 出手只扣一次：第一击落下时占掉这次主动出手，后面几击是同一次出手。
-            budget_error = self._consume_action_or_error(attacker)
+            # 出手只扣一次：第一击落下时占掉这次攻击行动的 2 次出手（【太极X】2X，
+            # 2026-12-02 用户裁定 B；X=1 的一次攻击＝2 出手），后面几击是同一次出手。
+            budget_error = self._consume_actions_or_error(
+                attacker, 2, action_label="太极攻击", action_type="attack")
             if budget_error:
                 return budget_error
             pending["action_spent"] = True
@@ -631,6 +645,33 @@ class CombatHandlersMixin:
                 "result": {"token": token, "spell_logs": spell_logs, **options},
                 "instruction": "请为每个actors条目提交完整选择后调用resolve_monster_phase"}
 
+    def _monster_phase_submitter(self, choices, explicit_ref: str) -> str:
+        """monster_phase 提交者（runtime_id）：显式 controller_ref 优先；缺省时，若本次
+        提交里有被**玩家**【操纵】的行动者，则提交者就是玩家（怪物阶段只由玩家侧
+        客户端驱动，被操纵的怪物的选择权在玩家手里，省略 controller_ref 等于"玩家替它选"）。
+        控制者不是玩家（怪物操纵怪物等）时无法推断，返回空串，由门禁按规则拒绝。
+
+        2026-12-02 补：此前所有客户端（网页、推演/学习器驱动）都不传 controller_ref，
+        玩家一旦发动【操纵】，之后的怪物阶段就永远被拒、战斗卡死（整局报"map combat
+        did not reach a legal battle end"）。本推断只认"玩家是控制者"这一种情形。
+        """
+        if explicit_ref:
+            return explicit_ref
+        player = self.state.player
+        if player is None or not isinstance(choices, list):
+            return ""
+        refs = self.combat._combat_entity_refs()
+        for choice in choices:
+            if not isinstance(choice, dict):
+                continue
+            entity = refs.get(str(choice.get("actor_ref") or ""))
+            if entity is None:
+                continue
+            controller = self.combat.caozuo_controller_ref(entity)
+            if controller and controller == str(player.runtime_id):
+                return controller
+        return ""
+
     @ACTION_REGISTRY.action("resolve_monster_phase", group="combat")
     def _action_resolve_monster_phase(self, params: dict) -> dict:
         """第二阶段：验证完整选择与一次性token，通过后统一结算。
@@ -657,9 +698,12 @@ class CombatHandlersMixin:
         try:
             results = self.combat.resolve_monster_phase(
                 params.get("choices"), prepared=pending["options"],
-                # 【操纵】：params.controller_ref 是提交这次选择的人；缺省＝由引擎驱动，
-                # 没有人替敌方选择，此时控制权门禁按「非控制者提交」拒绝。
-                submitter_ref=str(params.get("controller_ref") or ""),
+                # 【操纵】：params.controller_ref 是提交这次选择的人。缺省时按下面的
+                # 推断补齐（见 _monster_phase_submitter）：怪物阶段从来由玩家侧客户端
+                # （网页/推演驱动）提交，被玩家【操纵】的怪物，其选择权本就在玩家手里，
+                # 省略即视为"玩家在替它选"；控制者不是玩家时仍为空串，门禁照旧拒绝。
+                submitter_ref=self._monster_phase_submitter(params.get("choices"),
+                                                           str(params.get("controller_ref") or "")),
             )
         except Exception as exc:
             # 状态已回滚、pending保持有效：同token修正后重交即可（不要重新prepare）
@@ -729,24 +773,39 @@ class CombatHandlersMixin:
         entry = {"ally": ally.name, "actions": [],
                  "consumables": auto_use_consumables(self.combat, ally)}
         cast = None
-        for name, inst in ally.dao_wen.items():
-            # 背负：自我伤害类，自主角色不得自行发动。
-            # 聚能：只把出手机会换成法力，不直接改变战场，自主角色不主动选择
-            # （2026-11-01 出生自带给每个人之后，不排除会挤掉真正的攻击）。
-            if not ally.can_use_daowen(name) or name in {"背负", "聚能"}:
-                continue
-            daowen_x = self._ally_daowen_x(ally, name, target)
-            if daowen_x < 1:
-                continue
-            use = self._execute_nested_action("use_daowen", {
-                "actor_ref": ally_ref, "daowen_name": name, "x": daowen_x,
-                "target_ref": f"enemy:{self.state.enemies.index(target)}",
-                "dodge": False, "blood_shadow": False, "trigger_spell_choices": {}})
-            if use.get("success"):
-                cast = {"kind": "daowen", "name": name, "target": target.name,
-                        "x": daowen_x, "detail": use.get("result")}
-                break
+        # 2026-12-02 用户裁定 B：攻击＝【太极X】占 2 出手，基础出手 1 的友方攻击不了。
+        # 自主顺序：后天道纹 → 攻击（持有【太极】且预算≥2 才成立）→ 先天伤害项（日灼／月蚀）兜底。
+        # 聚能／召唤只把出手机会换成资源/造物，不直接改变战场（2026-11-01 原则），自主角色不选。
+        innate_damage = {"日灼", "月蚀"}
+        can_attack = ("太极" in ally.dao_wen
+                      and (self._action_budget_of(ally) - ally.actions_used_this_round) >= 2)
+
+        def _try_daowen(names):
+            for name in names:
+                # 背负：自我伤害类，自主角色不得自行发动。【太极】只经攻击行动结算。
+                if not ally.can_use_daowen(name) or name == "背负" or name in MARTIAL_DAOWEN:
+                    continue
+                daowen_x = self._ally_daowen_x(ally, name, target)
+                if daowen_x < 1:
+                    continue
+                use = self._execute_nested_action("use_daowen", {
+                    "actor_ref": ally_ref, "daowen_name": name, "x": daowen_x,
+                    "target_ref": f"enemy:{self.state.enemies.index(target)}",
+                    "dodge": False, "blood_shadow": False, "trigger_spell_choices": {}})
+                if use.get("success"):
+                    return {"kind": "daowen", "name": name, "target": target.name,
+                            "x": daowen_x, "detail": use.get("result")}
+            return None
+
+        cast = _try_daowen([n for n in ally.dao_wen if n not in INNATE_DAOWEN])
+        if cast is None and not can_attack:
+            cast = _try_daowen([n for n in ally.dao_wen if n in innate_damage])
         if cast is None:
+            if not can_attack:
+                # 没有【太极】或出手不足 2，也没有可用道纹：本轮无事可做（不报错、不消耗）。
+                return {"success": True, "action": "朋友/员工自主行动",
+                        "result": {"acted_count": 0, "allies": [entry],
+                                   "note": f"{ally.name}没有可用道纹，也付不起【太极】攻击，本轮无事可做"}}
             prepared = self._execute_nested_action(
                 "prepare_attack", {"actor_ref": ally_ref})
             if not prepared.get("success"):
@@ -1388,7 +1447,8 @@ class CombatHandlersMixin:
                 removed.append({"name": monster.name, "way": way, "ctx": leave_ctx.to_dict()})
                 continue
             if not monster.is_alive:
-                reward = math.ceil(monster.battle_start_blood_limit * 0.02) + len(monster.dao_wen) * 5
+                # 2026-12-01 用户裁定：公式只计**后天**道纹数（先天道纹出生自带、不计入）。
+                reward = math.ceil(monster.battle_start_blood_limit * 0.02) + len(monster.acquired_daowen) * 5
                 shard_reward += reward
                 death_parent = normalize_context(getattr(monster, "_death_ctx", None))
                 reward_ctx = make_context(
@@ -1400,7 +1460,8 @@ class CombatHandlersMixin:
                 death_rewards.append({"name": monster.name, "reward": reward, "ctx": reward_ctx.to_dict()})
 
         # 2026-09-16 裁定（清单 B4）：【碎片】命零公式以正文为准，禁止改写。
-        # shard_reward 恒等于 Σ(⌈战始血限×2%⌉ + 道纹数×5)，任何副本/事件增益
+        # 2026-12-01 用户裁定：正文改为「后天道纹数×5」（先天道纹不占页、不计入）。
+        # shard_reward 恒等于 Σ(⌈战始血限×2%⌉ + 后天道纹数×5)，任何副本/事件增益
         # 都不得乘进或并入这一笔；事件收益改为下面单独列项的「战终奖金」，
         # 名目与来源可逐条核对。
         modifiers = self.state.event_modifiers

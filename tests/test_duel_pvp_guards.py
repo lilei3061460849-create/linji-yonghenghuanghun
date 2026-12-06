@@ -10,6 +10,7 @@ import sys
 import pytest
 
 from tests.setup_support import finish_initial_daowen
+from tests.attack_support import arm_attacker
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
@@ -145,6 +146,7 @@ def test_lord_attack_relays_challenger_dodge(tmp_path):
     from sim.duel_pvp import _resolve_opponent_one
     e = _duel_engine(tmp_path, lord_relics=(), lord_daowen=(), lord_hp=36)
     lord = e.state.enemies[0]
+    arm_attacker(lord)  # 裁定 B：守擂者要能攻击（【太极】＋出手 2）
     # 轮回者攻次=当前速度、攻力=当前法力：写面板无效
     lord.current_speed, lord.current_mana = 4, 5     # 每击5伤 ≥ 闪避阈值(max(3,3.6)=4)
     e.execute_action("round_start", {"relic_choices": {}})

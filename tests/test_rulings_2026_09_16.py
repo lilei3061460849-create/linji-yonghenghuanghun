@@ -141,7 +141,7 @@ def test_shard_formula_never_scaled_by_event_modifiers(tmp_path):
     base = _engine_with_dead_monster(tmp_path)
     r = base.execute_action("battle_end", {})
     assert r["success"], r
-    formula = math.ceil(200 * 0.02) + 2 * 5      # ⌈200×2%⌉ + 2道纹×5 = 4+10 = 14（含出生自带透支）
+    formula = math.ceil(200 * 0.02) + 1 * 5      # ⌈200×2%⌉ + 1种后天道纹×5 = 4+5 = 9（先天不计入，2026-12-01）
     assert r["result"]["shard_reward"] == formula
     assert r["result"]["event_bonus_shards"] == 0
 
@@ -160,7 +160,7 @@ def test_bounty_paid_as_separate_line_item(tmp_path):
     e = _engine_with_dead_monster(tmp_path, bounty_reward=30)
     r = e.execute_action("battle_end", {})
     assert r["success"], r
-    formula = math.ceil(200 * 0.02) + 2 * 5  # 4 + 2道纹（含透支）×5
+    formula = math.ceil(200 * 0.02) + 1 * 5  # 4 + 1种后天道纹×5（先天不计入）
     assert r["result"]["shard_reward"] == formula
     assert r["result"]["event_bonus_shards"] == 30
     assert any(b["name"] == "悬赏金" for b in r["result"]["event_bonuses"])
@@ -171,9 +171,13 @@ def test_bounty_paid_as_separate_line_item(tmp_path):
 # ========================================================================
 
 def test_duel_monster_defender_is_capped_not_unlimited(tmp_path):
-    """所有角色基础1出手；守擂怪物同样封顶，不得无限出手。"""
+    """所有角色基础1出手；守擂怪物同样封顶，不得无限出手。
+
+    裁定 B（2026-12-02）：攻击＝【太极】付 2 出手——夹具给怪物【疯狂】+1（预算 2），
+    它恰好能攻击 1 次，之后必须被预算封顶。
+    """
     from tests.test_final_duel import _new_candidate, _finish_battle_7, _cleanup
-    from tests.attack_support import resolve_attack
+    from tests.attack_support import resolve_attack, arm_attacker
 
     path = str(tmp_path / "duel.json")
     sealed = _new_candidate("b5_sealed", path, speed_points=4, name="对手")
@@ -184,24 +188,26 @@ def test_duel_monster_defender_is_capped_not_unlimited(tmp_path):
     mob = Entity(name="守擂怪物", entity_type="怪物", blood_limit=9999,
                  current_hp=9999, attack_count=1, attack_power=0,
                  speed_limit=0, current_speed=0)
+    arm_attacker(mob)  # 【太极】＋预算 2 → 恰能攻击 1 次
     ch.state.enemies.append(mob)
     player = ch.state.player
+    arm_attacker(player)
     budget = ch._action_budget_of(mob)
-    assert budget == 1, "怪物与其他角色一样，基础出手预算为1"
+    assert budget == 2, "怪物与其他角色一样：基础 1 出手＋【疯狂】+1"
 
     acted = 0
     for _ in range(12):
         if (ch.state.duel_turn == "player_side"
                 and player.actions_used_this_round < ch._action_budget_of(player)):
-            resolve_attack(ch, player.name, [])
+            resolve_attack(ch, player.name, [], arm=False)
             continue
         if ch.state.duel_turn != "opponent_side":
             break
-        if resolve_attack(ch, mob.name, [])["success"]:
+        if resolve_attack(ch, mob.name, [], arm=False)["success"]:
             acted += 1
         if ch.state.combat_subphase == "await_round_end":
             break
-    assert acted <= budget, f"守擂怪物出手 {acted} 次，超出预算 {budget}"
+    assert acted * 2 <= budget, f"守擂怪物攻击 {acted} 次（每次 2 出手），超出预算 {budget}"
     _cleanup(path)
 
 

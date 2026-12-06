@@ -17,11 +17,13 @@ import os
 import sys
 
 from tests.setup_support import finish_initial_daowen
+from tests.attack_support import NONPLAYER_DEFAULT_DAOWEN_SET
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
 from engine.api import GameEngine
+from engine.gamedata import INNATE_DAOWEN
 from engine.daowen import DaoWenEngine
 
 
@@ -83,8 +85,8 @@ def test_zhuiqiuzhe_event_option1_hires_real_employee_with_fixed_panel():
     assert (emp.attack_count, emp.attack_power, emp.blood_limit) == (8, 2, 96)
     assert emp.is_deployed is False, "与DIY雇佣一致，默认待命"
     # 2026-10-03：【活血】删除，追求者面板剩 逆鳞/固执
-    # 两条旧道纹已移到遗物/消耗品，不伪造道纹恢复；只剩出生自带的【透支】。
-    assert set(emp.dao_wen) == {"聚能"}
+    # 两条旧道纹已移到遗物/消耗品，不伪造道纹恢复；只剩出生自带的先天道纹。
+    assert set(emp.dao_wen) == NONPLAYER_DEFAULT_DAOWEN_SET  # 先天 4 种＋过渡【太极】
     # 面板不写死 X：x_free 且 x_value 归零，由发动时自选
     assert all(getattr(v, "x_free", False) and v.x_value == 0
                for v in emp.dao_wen.values())

@@ -18,6 +18,7 @@ from engine.combat import CombatEngine
 from engine.dice import DiceEngine
 from engine.models import DaoWen, DaoWenInstance, Entity, GameState, StatusEffect
 from tests.monster_phase_support import resolve_monster_phase
+from engine.gamedata import INNATE_DAOWEN
 
 
 def _engine(suffix):
@@ -246,7 +247,8 @@ def test_sealing_a_target_removes_it_from_later_monster_choices():
     # 2026-11-01：出生自带【透支】总能支付（生命/血限/枯竭/速度），"无合法行动"不复存在；
     # 本用例验的是封印后无可提交行动，故先摘掉两只怪的透支。
     for _m in (sealer, attacker):
-        _m.dao_wen.pop("聚能", None)
+        for _innate in INNATE_DAOWEN:  # 先天道纹人人自带；本用例要「只剩后天道纹」
+            _m.dao_wen.pop(_innate, None)
     engine.state.enemies.extend([sealer, attacker])
     assert engine.execute_action("round_start", {})["success"]
     hp_before = engine.state.player.current_hp

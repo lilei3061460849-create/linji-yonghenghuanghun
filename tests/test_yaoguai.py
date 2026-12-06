@@ -53,13 +53,13 @@ def pages_used(engine):
 
 def test_banner_houses_six_without_extra_pages_and_rejects_seventh(tmp_path):
     engine = make_engine(tmp_path, banner=True)
-    assert pages_used(engine) == 2  # 幡的一张法器页 + 出生自带【透支】一页。
+    assert pages_used(engine) == 1  # 幡的一张法器页；先天道纹不占页（2026-12-01）。
 
     for index in range(BANNER_CAPACITY):
         result = create(engine, f"妖{index + 1}")
         assert result["success"], result
         assert result["result"]["banner_housed"] is True
-        assert pages_used(engine) == 2  # 幡页 + 透支页
+        assert pages_used(engine) == 1  # 幡页；先天道纹不占页（2026-12-01）
 
     beings = owned_yaoguai(engine.state)
     assert len(beings) == BANNER_CAPACITY
@@ -69,27 +69,29 @@ def test_banner_houses_six_without_extra_pages_and_rejects_seventh(tmp_path):
     assert not denied["success"] and "最多收纳6只" in denied["error"]
     assert len(owned_yaoguai(engine.state)) == BANNER_CAPACITY
     assert engine.state.shards == shards
-    assert pages_used(engine) == 2
+    assert pages_used(engine) == 1
 
 
 def test_unhoused_yaoguai_cost_five_pages_each_and_failed_creation_is_atomic(tmp_path):
     engine = make_engine(tmp_path, banner=False)
     assert create(engine, "甲")["success"]
-    # 2026-11-01：一只妖傀 5 页 + 出生自带【透支】1 页 = 6/10，刚好再放不下一只。
-    assert pages_used(engine) == 6
+    # 一只妖傀 5 页 = 5/10；两只恰好满页（先天道纹不占页，2026-12-01 用户裁定）。
+    assert pages_used(engine) == 5
+    assert create(engine, "乙")["success"]
+    assert pages_used(engine) == 10
 
     shards = engine.state.shards
-    denied = create(engine, "乙")
+    denied = create(engine, "丙")
     assert not denied["success"] and "每只占5张" in denied["error"]
-    assert [being.name for being in owned_yaoguai(engine.state)] == ["甲"]
+    assert [being.name for being in owned_yaoguai(engine.state)] == ["甲", "乙"]
     assert engine.state.shards == shards, "失败不得扣碎片"
-    assert pages_used(engine) == 6
+    assert pages_used(engine) == 10
 
-    # 取得幡后，已有妖傀改为由幡承载；主人只支付幡的一页 + 透支页。
+    # 取得幡后，已有妖傀改为由幡承载；主人只支付幡的一页（先天道纹不占页）。
     engine.state.artifacts_owned.append(BANNER_NAME)
-    assert pages_used(engine) == 2  # 幡页 + 透支页
-    assert create(engine, "乙")["success"]
-    assert pages_used(engine) == 2
+    assert pages_used(engine) == 1  # 幡页
+    assert create(engine, "丙")["success"]
+    assert pages_used(engine) == 1
 
 
 def test_zaosheng_only_creates_and_generic_xiuxing_handles_growth(tmp_path):
@@ -253,4 +255,4 @@ def test_legacy_banner_name_migrates_and_dormancy_save_load_roundtrips(tmp_path)
     assert loaded_being.is_dormant and not loaded_being.is_alive
     assert loaded_being.current_hp == 9
     bind_resources(loaded_engine.state)
-    assert loaded_engine.state.player.pages_used == 2  # 幡页 + 透支页
+    assert loaded_engine.state.player.pages_used == 1  # 幡页；先天道纹不占页

@@ -12,6 +12,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
+from tests.attack_support import arm_all_sides
+
 from webapp import server as web
 from engine.world import WorldState
 
@@ -117,6 +119,9 @@ def test_battle_panel_attack_and_monster_phase_use_real_engine_rules(tmp_path):
     assert web._execute("battle_start", {"world_encounter_id": encounter_id,
                                          "relic_choices": {}})["success"]
     assert web._execute("round_start", {"relic_choices": {}})["success"]
+    # 裁定 B（2026-12-02）：出厂角色不持有【太极】、出手 1 → 攻击不了；本用例验的是面板走
+    # 真实引擎规则（prepare/resolve 两阶段），夹具让双方都能打一手。
+    arm_all_sides(engine)
 
     # 未准备攻击时，便捷入口必须拒绝，而不是凭空结算。
     assert not web._ui_attack({"damages": [1]})["success"]

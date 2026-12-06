@@ -11,6 +11,7 @@ import os
 
 import sim.duel_chronicle as dc
 from sim.win_only_ai import WinOnlyAI, win_only_cls
+from tests.attack_support import arm_attacker
 
 W = dc.WINNER_DIR
 CH_FULL = os.path.join(W, "普攻武斗_69.json")    # 26血/速12/法12
@@ -85,6 +86,7 @@ def test_win_only_pve_playout_signs():
     e.state.energy = 0
     start_battle(e)
     start_round(e)
+    arm_attacker(e.state.player)   # 裁定 B：普攻候选须持【太极】且剩余出手 ≥2（基础 1 付不起）
     ai = WinOnlyAI(e)
     cand = ai._basic_attack_candidates()[0]
     for m in e.state.enemies:

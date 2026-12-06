@@ -2,6 +2,7 @@
 from types import SimpleNamespace
 
 from engine.models import Entity
+from tests.setup_support import grant_extra_actions
 from engine.spell_execution import battlefield_fingerprint
 
 
@@ -52,13 +53,14 @@ def test_mediocrity_tracks_real_focus_without_crediting_other_actor():
     actor = engine.state.player
     # 夹具的"只留偏好道纹"旁路会清掉出生自带的【聚能】，这里显式补回。
     _ensure_juneng(actor)
+    grant_extra_actions(actor, 1)  # 裁定 B 后【聚能X】付 2X 出手：预算抬到 2 才付得起 X=1
     actor.current_mana = 1
     monster = Entity(name="未行动怪", entity_type="怪物", blood_limit=100, current_hp=100,
                      attack_count=1, attack_power=1)
     engine.state.enemies[:] = [monster]
     actor.net_change_this_round = False
     # 旧【focus】入口已随【聚能】迁移删除（Issue #150）；改用现行道纹
-    # 【聚能】：支付 1 次出手换法力，是真的战场净变化。
+    # 【聚能】：支付 2X 次出手换法力与速度（2026-12-02），是真的战场净变化。
     result = engine.execute_action("use_daowen", {"daowen_name": "聚能", "x": 1})
     assert result["success"], result
     assert actor.net_change_this_round
@@ -70,7 +72,9 @@ def test_mediocrity_empty_focus_does_not_count_as_progress():
     engine = _ready_combat(_engine("mediocrity_empty_focus"))
     actor = engine.state.player
     _ensure_juneng(actor)
+    grant_extra_actions(actor, 1)  # 同上：预算抬到 2
     actor.current_mana = actor.mana_limit   # 法力已满：聚能换不到任何东西
+    actor.current_speed = actor.speed_limit  # 速度也满：2026-12-02 起聚能还给速度，满了才算"换不到任何东西"
     actor.net_change_this_round = False
     result = engine.execute_action("use_daowen", {"daowen_name": "聚能", "x": 1})
     assert result["success"], result

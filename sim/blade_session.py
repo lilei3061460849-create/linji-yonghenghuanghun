@@ -8,8 +8,9 @@
 - 每一步都走引擎真实动作（prepare_attack/resolve_attack 两阶段、
   prepare_monster_phase/resolve_monster_phase 两阶段、rest 蓄锐），不做手算；
 - 会话状态＝一份动作流水，任何时刻都能按流水重放出同一战场，跨轮次不漂移；
-- 敌方的闪避/招架逐击声明由 AI 侧提交，轮回者的分刀由用户提交，
-  引擎负责校验（击数、总伤上限、防御次数 ≤ 当前速度）。
+- 敌方的闪避逐击声明由 AI 侧提交，轮回者的分刀由用户提交，
+  引擎负责校验（击数、总伤上限、防御次数 ≤ 当前速度）。【招架】自 2026-12-02
+  起是道纹，经「受到伤害前」条件法术发动（define-spell 定义后在 spell_choices 提交）。
 
 用法：
   python3 sim/blade_session.py open [--hp 54 --speed 4 --mana 4]   # 开局
@@ -20,8 +21,8 @@
   python3 sim/blade_session.py define-spell '<JSON>'               # 现场自创法术（真结算）
 
 动作 JSON：
-  {"type":"attack","damages":[4,4,4,4],"defense":["承受","承受","招架","承受"]}
-      damages 长度必须等于当前击数；defense 逐击写 承受/闪避/招架
+  {"type":"attack","damages":[4,4,4,4],"defense":["承受","承受","闪避","承受"]}
+      damages 长度必须等于当前击数；defense 逐击写 承受/闪避
   {"type":"rest"}                                                  # 蓄锐
 """
 from __future__ import annotations
@@ -79,7 +80,7 @@ def _make_calculator(name: str, mult: int):
     return calculate
 
 SESSION = os.environ.get("BLADE_SESSION", "/tmp/linji_blade/session.json")
-DEFENSE_MAP = {"承受": (False, False), "闪避": (True, False), "招架": (False, True)}
+DEFENSE_MAP = {"承受": False, "闪避": True}
 
 
 def _load() -> dict:
@@ -177,9 +178,9 @@ def _apply_attack(engine: GameEngine, act: dict) -> str:
     defense = act.get("defense") or ["承受"] * options["hit_count"]
     hits = []
     for index in range(options["hit_count"]):
-        dodge, parry = DEFENSE_MAP.get(defense[index], (False, False))
+        dodge = DEFENSE_MAP.get(defense[index], False)
         hits.append({"target_ref": target["ref"], "damage": damages[index], "dodge": dodge,
-                     "parry": parry, "blood_shadow": False, "spell_choices": _decline(target)})
+                     "blood_shadow": False, "spell_choices": _decline(target)})
     resolved = engine.execute_action("resolve_attack", {"token": options["token"], "hits": hits})
     if not resolved.get("success"):
         raise SystemExit(f"攻击被引擎拒绝：{resolved.get('error')}")

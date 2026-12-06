@@ -6,6 +6,7 @@ import os
 import sys
 
 from tests.setup_support import finish_initial_daowen
+from tests.attack_support import arm_monster
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine, TWISTED_TOOL_LIBRARY
@@ -162,6 +163,8 @@ def test_r11_r17_normal_two_stage_monster_choices(tmp_path):
     assert engine.execute_action("round_start", {
         "relic_choices": round_start_relic_choices(engine)})["success"]
     assert engine.execute_action("skip", {"actor_ref": "player:0"})["success"]
+    # 裁定 B：这一回合改走攻击——【太极】付 2 出手，夹具把怪物预算抬到 2（第一回合只发道纹，1 手即尽）。
+    arm_monster(monster)
     prepared2 = engine.execute_action("prepare_monster_phase", {})
     assert prepared2["success"], prepared2.get("error")
     result2 = engine.execute_action("resolve_monster_phase", {
@@ -512,6 +515,7 @@ def test_r25_normal_energy_battery(tmp_path):
 def test_r25_r31_boundary_flight_grenade_and_all_character_cleanup(tmp_path):
     engine = _engine(tmp_path)
     player, monster = _controlled_combat(engine)
+    arm_monster(monster)  # 裁定 B：手雷减的是击数不是出手，前提是出手够攻击一次（2）
     _dw(monster, "飞行", 2)  # 仅持有而未发动，不算飞行。
     engine.state.consumables.extend([
         Consumable("反怪物电击枪", "", 1, 1),

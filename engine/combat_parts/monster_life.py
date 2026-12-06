@@ -548,8 +548,24 @@ class MonsterLifeMixin:
             "timing": self._current_context_timing(), "source": "雕塑", "source_type": "system",
             "target": monster, "mechanic": "leave", "subtype": "sculpture", "tags": {"leave", "no_shards"},
         })
+        # 死者之页承载（2026-12-02）：雕塑是自动落入轮回者消耗品的资源，不是一次"选择"。
+        # 页满时若照常加入，事务层 growth_error 会把承载它的那次行动（通常是 [回终]）整体
+        # 拒掉并回滚，而重试仍会撞上——回合永远结束不了、整局被判无效。沿用世界拾取的先例
+        # （world_consumables：can_accept 不过就不拾取）：角色照常离场，雕塑不保留。
+        from ..death_pages import bind_resources, can_accept
+        sculpture_name = f"{monster.name}雕塑"
+        player = self.state.player
+        if player is not None:
+            bind_resources(self.state)
+            if not can_accept(player, "消耗品", sculpture_name):
+                return {
+                    "type": "sculpture", "monster": monster.name, "reason": reason,
+                    "kept": False, "consumable": None, "durability": durability,
+                    "note": (f"{monster.name}{reason}，但死者之页已满（{player.load_capacity}页），"
+                             f"雕塑【{sculpture_name}】未保留"),
+                }
         consumable = Consumable(
-            name=f"{monster.name}雕塑",
+            name=sculpture_name,
             effect=(f"每消耗1点耐久，对1个目标造成{self.SCULPTURE_DAMAGE}点伤害，"
                     f"或使自身获得{self.SCULPTURE_SHIELD}点格挡"),
             current_uses=durability,

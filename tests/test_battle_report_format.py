@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from tests.setup_support import finish_initial_daowen
+from tests.attack_support import arm_monster
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
@@ -179,8 +180,10 @@ def test_monster_hits_listed_one_per_line(tmp_path):
     e.execute_action("battle_start")
     e.execute_action("round_start", {})
     # 本条只验普攻逐击排版；清空怪物道纹，避免“有合法道纹必须发动”抢走本次行动。
+    # 裁定 B：攻击须持【太极】且出手 ≥2（基础 1 付不起）→ 清空后补回【太极】与预算 2。
     for enemy in e.state.enemies:
         enemy.dao_wen.clear()
+        arm_monster(enemy)
     mp = _resolve_monster_phase(e)
     details = mp["result"]["details"]
     assert details, "resolve_monster_phase 必须上抛逐次出手明细"

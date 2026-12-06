@@ -43,6 +43,9 @@ def engine(tmp_path):
     e.execute_action("setup_choose_region", {"region": "乱葬岗"})
     begin_battle(e)
     begin_round(e)
+    # 裁定 B（2026-12-02）：攻击＝【太极X】占 2 出手；本文件专验 AI 的普攻候选，夹具补齐前提。
+    from tests.attack_support import arm_attacker
+    arm_attacker(e.state.player)
     # 先手已是通用规则（速限→法限→血限→当前生命）：本夹具的面板下怪物速限更高，
     # [回始]优先权会归怪物。本文件只验 AI 的普攻候选与预演，故声明轮到轮回者。
     hand_priority_to_player(e)
@@ -139,9 +142,10 @@ def test_full_pool_shaifa_outscores_basic_attack(engine, monkeypatch):
     assert "普攻" in decisions[0], decisions
     assert kill_probe and kill_probe.get("kind") == "damage", kill_probe
     assert ai.remaining_actions() == 0, "单行动契约：这一手打完，本回合出手已用完"
-    # 满池第一手仍是普攻，但杀伐X=8（8 法力换 64 伤）必须仍是候选：
-    # 单行动契约只是让这一回合只有一次出手，不是把这张牌从候选里删掉。
-    assert "杀伐X=8" in kill_candidates, {
+    # 满池第一手仍是普攻，杀伐也必须仍是候选——裁定 B（2026-12-02）下轮回者预算为 2
+    # （一次【太极】攻击整手付清），AI 的均分口径把杀伐档按 mana//剩余出手 封顶 → X=4；
+    # 候选没被删掉，只是档位按预算均分（不是把这张牌从候选里删掉）。
+    assert any(label.startswith("杀伐X=") for label in kill_candidates), {
         "kill_candidates": kill_candidates,
         "mana": ai.mana(),
         "remaining_actions": ai.remaining_actions(),

@@ -23,6 +23,8 @@ def _fast_player(engine):
     p.speed_limit = 6
     p.current_speed = 6
     p.add_status(StatusEffect(name="疯狂", value=5, remaining_rounds=-1, source="test"))
+    from tests.attack_support import grant_taiji
+    grant_taiji(p)                      # 裁定 B：攻击须经【太极】（预算已由疯狂抬到 6）
     return p
 
 
@@ -199,10 +201,9 @@ def test_yongyan_burns_layers_each_round_start():
 
 
 def test_yongyan_respects_shelter():
-    """永焰是直接失血：目标【庇护】按次免疫（消耗免疫次数）。
-
-    同时验证：被【庇护】整笔免疫的构建击没有真实降血，不挂层（build 前先
-    给庇护时层数为0、庇护照常消耗；要测永焰与庇护的交互，构建后再给庇护）。
+    """【庇护】（2026-12-02 §六）免疫的是「被敌方选为[目标]」：构建击逐击消耗次数，
+    被免疫的击没有真实降血、不挂层；[回始]的永焰烧灼是结构自身的失血、不是被选中，
+    不受庇护影响（庇护次数照留）。
     """
     engine = _engine("struct_yongyan_shelter")
     _fast_player(engine)
@@ -218,7 +219,8 @@ def test_yongyan_respects_shelter():
     assert m.current_hp == 100
     assert engine.combat.structure_layers(m, "永焰") == 0
     assert not any(s.name == "庇护" for s in m.status_effects)
-    # 重新构建后再给庇护：回始烧灼被庇护按次免疫
+    # 重新构建后再给庇护：【庇护】（2026-12-02 §六）只免疫"被敌方选中"，[回始]的永焰
+    # 烧灼是结构自身的失血、不是被选中——不受庇护影响（庇护次数照留）。
     engine.state.duel_turn = "player_side"
     _full_attack(engine, "永焰", [
         {"target_ref": "enemy:0", "damage": 6, "dodge": False,
@@ -230,49 +232,9 @@ def test_yongyan_respects_shelter():
     m.add_status(StatusEffect(name="庇护", value=2, remaining_rounds=-1, source="test"))
     hp_before = m.current_hp
     engine.state.combat_subphase = "await_round_start"
-    engine.execute_action("round_start", {})
-    assert m.current_hp == hp_before, "庇护应整笔免掉永焰烧灼"
-    shelter = next(s for s in m.status_effects if s.name == "庇护")
-    assert shelter.value == 1
-
-
-# ---------------------------------------------------------------- 脆化
-
-def test_cuihua_triggers_only_on_damage_at_least_10():
-    """脆化：本次伤害≥10才触发，触发后伤害+5×X并清空全部层数。
-
-    门槛按**加成前**的本次伤害判定：9点不触发（层数保留），10点触发。
-    """
-    engine = _engine("struct_cuihua")
-    _fast_player(engine)
-    m = _spiky_monster(engine, hp=100)
-    token, _ = _prepare(engine, "脆化")
-    _resolve(engine, token, [
-        {"target_ref": "enemy:0", "damage": 5, "dodge": False,
-         "parry": False, "blood_shadow": False}])
-    assert engine.combat.structure_layers(m, "脆化") == 1
-    assert m.current_hp == 100 - 5
-    # 空刀：不到门槛、不清空
-    token, _ = _prepare(engine)
-    _resolve(engine, token, [
-        {"target_ref": "enemy:0", "damage": 0, "dodge": False,
-         "parry": False, "blood_shadow": False}])
-    assert engine.combat.structure_layers(m, "脆化") == 1
-    assert m.current_hp == 95
-    # 9点伤害：不到门槛，层数保留
-    token, _ = _prepare(engine)
-    _resolve(engine, token, [
-        {"target_ref": "enemy:0", "damage": 9, "dodge": False,
-         "parry": False, "blood_shadow": False}])
-    assert engine.combat.structure_layers(m, "脆化") == 1
-    assert m.current_hp == 95 - 9
-    # 10点伤害：+5×1，清空
-    token, _ = _prepare(engine)
-    _resolve(engine, token, [
-        {"target_ref": "enemy:0", "damage": 10, "dodge": False,
-         "parry": False, "blood_shadow": False}])
-    assert m.current_hp == 86 - 15
-    assert engine.combat.structure_layers(m, "脆化") == 0
+    engine.execute_action("round_start", {"relic_choices": {}})
+    assert m.current_hp == hp_before - 2, "永焰烧灼每层1点，庇护不拦"
+    assert any(s.name == "庇护" and s.value == 2 for s in m.status_effects), "庇护次数未被消耗"
 
 
 def test_cuihua_multilayer_bonus_and_daowen_damage_triggers():

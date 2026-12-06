@@ -1484,7 +1484,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         2: ("不朽之躯", "当前[血限]减半；免疫血限支付；[血限]无法增加"),
         3: ("血翼", "消耗品（耐久3/3）：主动使用后获得【飞行】持续1回合；你每累计失去100%[血限]的生命，耐久+1"),
         4: ("血族尖牙", "代价：血限20，使生命低于自身的一个[目标]转化为听命于你的赤族（诅咒：[回终]赤族支付生命20）"),
-        5: ("真理", "专属道纹：冷却2场；提出X句陈述，要求[目标]逐句言明真理，任一句无法言明则无法开口，持续X回合；真伪由DM逐句裁定"),
+        5: ("真理", "专属道纹：冷却2场；提出X句陈述，要求[目标]逐句言明真理，任一句被DM判定为说谎则目标立即命零；真伪由DM逐句裁定"),
         6: ("寒冰法力", "对[目标]每累计施加10法力，使其本回合出手次数-1"),
         7: ("血影", "当自身被选为非必中判定的[目标]时，可支付生命10，取消本次判定"),
         8: ("血食", "可使一名听命于你的赤族[命零]，自身获得等同于该赤族当前生命的[回复]"),
@@ -1726,7 +1726,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             if target_entity is None:
                 return {"success": False,
                         "error": f"学习道纹的接收者【{recipient}】不存在或已离场；未来朋友可先选择recipient=pending"}
-            owned_names = set(target_entity.dao_wen)
+            # 页额度只数后天道纹：先天道纹出生自带、不占死者之页（2026-12-01 用户裁定）。
+            owned_names = set(target_entity.acquired_daowen)
             new_names = [name for name in names if name not in owned_names]
             cap = target_entity.daowen_capacity
             if len(owned_names) + len(new_names) > cap:
@@ -2276,9 +2277,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                               blood_shadow_cost_share_target_ref: str = "",
                               dodge_relic_target_ref: str = "",
                               wave_count: int = 0, activation_x: int = 0) -> tuple[dict, Optional[list[Entity]]]:
-        """结算显式闪避，并直接返回本次AOE目标，避免跨行动保存临时跳过状态。
-        波及X：按显式提交逐目标建立/解除波及标记，日志返回 wave_marked/wave_unmarked。"""
-        log = {"must_hit": False, "dodged_names": [], "fully_dodged": False}
+        """结算敌方选中受击方时的免疫（【庇护】）与显式闪避，直接返回本次AOE目标，
+        避免跨行动保存临时跳过状态。波及X：按显式提交逐目标建立/解除波及标记，
+        日志返回 wave_marked/wave_unmarked。
+        【庇护】（2026-12-02 §六）：受庇护者被敌方选中即消耗 1 次、本次效果整笔失效
+        （fully_dodged=True 为调用方的"效果未生效"口径）；必中不拦庇护。"""
+        log = {"must_hit": False, "dodged_names": [], "sheltered_names": [], "fully_dodged": False}
         hostile_possible = (target is not None and self._hostile_to(actor, target))
         # 必中X self-buff（remaining_rounds>0）：必中但不消耗次数
         _bizhong_st = next((s for s in actor.status_effects if s.name == "必中"), None)
@@ -2290,6 +2294,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         if hostile_possible and self.combat.bizhong_remaining(actor) > 0:
             log["must_hit"] = self.combat.consume_bizhong(actor)
             if log["must_hit"] and name != "共罪":
+                return log, None
+        if hostile_possible and name not in ("共罪", "波及"):
+            shelter = self.combat.consume_shelter_on_selection(target, actor)
+            if shelter is not None:
+                log["sheltered_names"].append(shelter)
+                log["fully_dodged"] = True
                 return log, None
         if blood_shadow:
             if (target is None or not self._hostile_to(actor, target)
@@ -2328,6 +2338,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 if not hostile or log["must_hit"]:
                     accepted.append(ent)
                     continue
+                shelter = self.combat.consume_shelter_on_selection(ent, actor)
+                if shelter is not None:
+                    log["sheltered_names"].append(shelter)
+                    continue
                 if entry.get("blood_shadow"):
                     if not self.state._relic_active(ent, "血影") or ent.current_hp <= 10:
                         raise ValueError(f"{ent.name}不能使用血影")
@@ -2346,7 +2360,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 else:
                     accepted.append(ent)
             log["blood_pact_targets"] = [entity.name for entity in accepted]
-            # 2026-10-31：目标数随 X，不再写死 2——全体被闪避/血影挡下才算全免。
+            # 2026-10-31：目标数随 X，不再写死 2——全体被庇护免疫/闪避/血影挡下才算全免。
             log["fully_dodged"] = len(accepted) != wave_count
             return log, accepted
 
@@ -2373,6 +2387,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 if log["must_hit"]:
                     marked = self.combat._toggle_wave_mark(ent, actor, activation_x=activation_x)
                     (wave_marked if marked else wave_unmarked).append(ent.name)
+                    continue
+                shelter = self.combat.consume_shelter_on_selection(ent, actor)
+                if shelter is not None:
+                    log["sheltered_names"].append(shelter)
                     continue
                 if entry["blood_shadow"]:
                     if not self.state._relic_active(ent, "血影") or ent.current_hp <= 10:
@@ -2603,7 +2621,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         # 普通一换一不新增页；出土保留原纹后才需要承载新增种类。
         if (source != dest and source in holder.dao_wen and dest not in holder.dao_wen
                 and self._excavation_rule(holder) is not None
-                and len(holder.dao_wen) >= holder.daowen_capacity):
+                and len(holder.acquired_daowen) >= holder.daowen_capacity):
             return f"{holder.name}出土保留原纹后无空余死者之页承载{dest}，变化未生效"
         return None
 
@@ -2652,7 +2670,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             return False
         # ②：残韵转化补给施法者的这一份是真正的获得，
         # 同样受【承载上限】约束；超出额度就**不授予**（持有者的一换一照常发生）。
-        if len(player.dao_wen) >= player.daowen_capacity:
+        if len(player.acquired_daowen) >= player.daowen_capacity:
             return False
         player.dao_wen[dest] = DaoWenInstance(DaoWen(
             name=dest, formula=f"{dest}X", cost_type="消耗",
@@ -2729,11 +2747,29 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     def _other_spell_side(side: str) -> str:
         return "opponent_side" if side == "player_side" else "player_side"
 
-    def _spell_step_payment(self, actor: Entity, _step, _index, *, submitter_ref: str = ""):
+    def _spell_step_action_cost(self, actor: Entity, step, index: int, x: int = 1) -> int:
+        """法术里一步要付的出手数：默认 1；道纹自身声明更多出手（【聚能】2X）时按其声明。
+
+        2026-12-02 用户裁定【聚能X】支付 2X 次出手——直接发动与经法术发动同一口径，
+        不能因为进了法术流程就把 2X 缩成 1。
+        """
+        base = 1
+        daowen_name = getattr(step, "daowen", None)
+        if not daowen_name:
+            return base
+        try:
+            calc = DaoWenEngine.resolve(daowen_name, max(1, int(x or 1)), caster=actor)
+        except Exception:
+            return base
+        return max(base, int(calc.get("action_cost", 0) or 0) or base)
+
+    def _spell_step_payment(self, actor: Entity, _step, _index, *, submitter_ref: str = "",
+                            step_x: int = 1):
         """每个实际效果步骤开始前的统一扣费（施法与瞬发共用）。
 
         【操纵】覆盖「施展自定义法术」：因此**每一步**都是一次行动选择，
-        由谁提交这次施法（submitter_ref）决定它是否合法，并通过才扣1次名额。
+        由谁提交这次施法（submitter_ref）决定它是否合法，并通过才扣名额。
+        扣 1 次；步骤道纹自身声明了更多出手（【聚能】2X）时一次付清。
         """
         if (not actor.is_alive or actor.has_retreated
                 or self.state.is_sealed_away(actor)):
@@ -2743,7 +2779,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             actor, "施展自定义法术", {"controller_ref": submitter_ref})
         if caozuo_error:
             return caozuo_error.get("error")
-        error = self._consume_action_or_error(actor, action_type="cast")
+        cost = self._spell_step_action_cost(actor, _step, _index, step_x)
+        if cost > 1:
+            error = self._consume_actions_or_error(
+                actor, cost, action_label=f"法术步骤·{_step.daowen}", action_type="cast")
+        else:
+            error = self._consume_action_or_error(actor, action_type="cast")
         return error.get("error") if error else None
 
     def _bind_spell_step_payment(self, execution, submitter_ref: str = "") -> None:
@@ -2756,7 +2797,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         execution.submitter_ref = submitter_ref
         execution.before_step = (
             lambda step, index: self._spell_step_payment(
-                execution.caster, step, index, submitter_ref=submitter_ref))
+                execution.caster, step, index, submitter_ref=submitter_ref,
+                step_x=(execution.request.steps[index].x
+                        if index < len(execution.request.steps) else 1)))
 
     def _spell_window_payload(self) -> Optional[dict]:
         if not self.combat._spell_stack:
@@ -4239,7 +4282,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             DaoWen(
                 name="真理", formula="真理X", cost_type="冷却",
                 cost_formula="2场战斗",
-                effect_formula="提出X句陈述，要求目标逐句言明真理；任一句无法言明则无法开口，持续X回合；真伪由DM裁定",
+                effect_formula="提出X句陈述，要求目标逐句言明真理；任一句被DM判定为说谎，目标立即命零；真伪由DM逐句裁定",
                 tags=["初拥之夜", "血族专属"],
             ),
             x_value=1,  # 缺省X；发动时由 use_daowen 的 x 覆盖（自由控X）
@@ -4306,9 +4349,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     def _action_use_truth_daowen(
         self, params: dict, *, actor: Optional[Entity] = None, x: int = 1,
     ) -> dict:
-        """真理X：提出 X 句陈述，要求目标逐句言明真理，否则无法开口。
+        """真理X：提出 X 句陈述，要求目标逐句言明真理；任一句被DM判定为说谎，目标立即命零。
 
-        X = 陈述句数（「X 句话」）；X 同时决定无法开口的持续回合。
+        X = 陈述句数（「X 句话」）。禁言不是【真理】的效果（2026-11-17 用户裁定）：
+        发动只产生 DM 中断，裁定结果由 submit_ruling 按统一死亡判定入口执行。
         局外发动同样允许（【真理】已列入 OUT_OF_COMBAT_DAOWEN 明示项）。
         """
         actor = actor or self.state.player
@@ -4353,21 +4397,23 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         instance.cooldown_remaining = 2
         interrupt = Interrupt(
             interrupt_type=InterruptType.CUSTOM,
-            context={"ability": "真理", "target": subject, "statement": statement,
-                     "sentences": sentences, "silence_rounds": x},
+            context={"ability": "真理", "target": subject,
+                     "target_runtime_id": str(getattr(target, "runtime_id", "") or ""),
+                     "statement": statement, "sentences": sentences},
             description=(f"对{subject}发动【真理X={x}】，要求其逐句言明真理，"
-                         f"任一句无法言明则无法开口，持续{x}回合：\n"
+                         f"任一句被判定为说谎则目标立即命零：\n"
                          + "\n".join(f"{i}. {s}" for i, s in enumerate(sentences, 1))
                          + "\n请DM逐句裁定是否属实。"),
             options=[{"id": "truth", "label": "属实", "description": "按DM裁定的真实内容生效"},
-                     {"id": "silence", "label": "无法开口", "description": "对方拒绝或无法说出真话，只能沉默"}],
+                     {"id": "lie", "label": "说谎",
+                      "description": "DM判定任一句为说谎：目标立即命零（走统一死亡判定）"}],
             state_snapshot=self.state.to_dict(),
         )
         self._pending_interrupts.append(interrupt)
         self.combat.consume_tamper(actor,tamper_rule)
         return {"success": True, "action": f"真理X={x}",
                 "result": {"interrupt": interrupt.to_dict(), "cooldown_battles": 2,
-                           "sentences": sentences, "silence_rounds": x}}
+                           "sentences": sentences}}
 
     def _reload_death_book(self):
         self.state.death_book_legacies = self.death_book.load()
@@ -4540,7 +4586,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         DM提交裁定
         1. 移除待处理中断
         2. 保存到数据库
-        3. 应用裁定效果
+        3. 应用裁定效果（【真理】：DM 判定说谎 → 目标走统一死亡判定命零）
         """
         if not self._pending_interrupts:
             return {"success": False, "error": "没有待处理的中断"}
@@ -4559,6 +4605,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                         "instruction": "非法内容未写入；中断仍在，请改提交合法内容（遗言一句话、≤20字，也可不写遗言）"}
 
         interrupt = self._pending_interrupts.pop(0)
+        truth_verdict = self._apply_truth_ruling(interrupt, ruling_data or {})
 
         # 创建裁定记录
         ruling = DMRuling(
@@ -4581,7 +4628,47 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         }
         if prepared is not None:
             result["death_book"] = self._commit_death_ruling(prepared)
+        if truth_verdict is not None:
+            result["truth_verdict"] = truth_verdict
         return result
+
+    def _apply_truth_ruling(self, interrupt: Interrupt, ruling_data: dict) -> Optional[dict]:
+        """【真理】DM 裁定落地：任一句被判定为说谎 → 目标立即命零。
+
+        规则（2026-11-17 用户裁定）：禁言不是【真理】的效果；说谎即命零，
+        且必须走统一死亡判定入口（CombatEngine._check_hp_zero_death），不直接写
+        is_alive。拒绝回答/无法回答由 DM 如实记录为非说谎，不触发命零。
+        ruling_data 契约：``{"verdict": "lie"}``（或 ``{"lie": True}``）＝说谎；
+        其它一律视为属实。目标按中断上下文里的 runtime_id 定位；局外对象
+        没有场上实体时只记录裁定，不产生引擎结算。
+        """
+        context = getattr(interrupt, "context", None) or {}
+        if context.get("ability") != "真理":
+            return None
+        verdict = str(ruling_data.get("verdict") or "").lower()
+        lied = verdict in {"lie", "说谎", "false"} or ruling_data.get("lie") is True
+        outcome = {"ability": "真理", "target": context.get("target"), "lied": lied,
+                   "sentences": list(context.get("sentences") or [])}
+        if not lied:
+            outcome["note"] = "DM判定陈述属实（或无法回答不等于说谎）：无额外效果"
+            return outcome
+        runtime_id = str(context.get("target_runtime_id") or "")
+        refs = self.combat._combat_entity_refs() if self.state.phase == "in_combat" else {}
+        target = next((entity for entity in refs.values()
+                       if str(getattr(entity, "runtime_id", "")) == runtime_id), None) if runtime_id else None
+        if target is None or not target.is_alive:
+            outcome["note"] = "目标不在场上或已命零：裁定已记录，本次无引擎结算"
+            return outcome
+        ctx = make_context(
+            timing=self.combat._current_context_timing(), source="真理", source_type="daowen",
+            actor=self.state.player, target=target, owner=self.state.player,
+            mechanic="death", subtype="truth_lie", amount=0,
+            tags={"daowen", "execution", "truth"},
+        )
+        died = self.combat._check_hp_zero_death(target, ctx=ctx, bypass_hp_floor=True)
+        outcome.update({"target_ref": next((ref for ref, e in refs.items() if e is target), ""),
+                        "died": bool(died), "hp_after": target.current_hp})
+        return outcome
 
     def check_precedent(self, interrupt_type: str, context: dict) -> dict:
         """

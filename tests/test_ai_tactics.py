@@ -68,18 +68,23 @@ def test_ai_shields_when_facing_lethal_damage(tmp_path):
 
 def test_ai_does_not_offer_legacy_parry_action(tmp_path):
     """招架是 resolve_attack 的逐击参数，不是独立战斗行动。"""
+    from tests.attack_support import arm_attacker
     e = _engine(tmp_path, learn=())
     e.state.player.dao_wen.clear()
     e.state.resonance.clear()
     e.state.player.current_hp = e.state.player.blood_limit
     e.state.enemies[0].attack_count = 1
     e.state.enemies[0].attack_power = 1
+    # 裁定 B：没有任何道纹时唯一能做的就是【太极】攻击——夹具补齐【太极】与 2 出手，
+    # 让 AI 真的有一条行动可走（否则 take_action 返回 None，断言无从谈起）。
+    arm_attacker(e.state.player)
     ai = TacticalAI(e)
 
     result = ai.take_action()
 
     assert result is not None and result.get("success"), result
     assert result.get("action") != "贾凡招架"
+    assert "招架" not in (result.get("action") or "")
 
 
 def test_ai_finishes_killable_target(tmp_path):

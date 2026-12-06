@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
 from engine.models import Entity, DaoWen, DaoWenInstance
+from tests.attack_support import arm_attacker, ATTACK_ACTION_COST
 
 
 def _engine(suffix: str) -> GameEngine:
@@ -40,6 +41,7 @@ def _start_battle(e, ally_name="岩行者", ally_atk=2, ally_ap=4, enemy_hp=100)
     e.state.friends.clear()
     ally = Entity(ally_name, "朋友", blood_limit=54, current_hp=54,
                   attack_count=ally_atk, attack_power=ally_ap)
+    arm_attacker(ally)  # 裁定 B：【太极】攻击付 2 出手，夹具朋友要有 2 出手才听得了"攻击"指令
     e.state.friends.append(ally)
     started_round = begin_round(e)
     assert started_round["success"], started_round
@@ -62,7 +64,7 @@ def test_normal_command_ally_attack():
     assert r["result"]["attacked"] == "靶怪"
     # 朋友 2×4，出手⌈2/3⌉=1，攻击一轮=2次命中×4伤=8
     assert e.state.enemies[0].current_hp == 100 - 8, f"应造成8伤，实{e.state.enemies[0].current_hp}"
-    assert ally.actions_used_this_round == 1
+    assert ally.actions_used_this_round == 2, "一次【太极】攻击付 2 出手（裁定 B）"
 
 
 def test_normal_command_ally_daowen():
@@ -142,15 +144,16 @@ def test_boundary_command_respects_action_budget():
     e = _engine("budget")
     ally = _start_battle(e)
     # 单轮行动窗口按战斗层预算校验，不拿角色总预算代替窗口预算。
+    # 裁定 B：每次攻击付 ATTACK_ACTION_COST（2）出手，能听几次"攻击"指令＝预算 // 2。
     budget = e.combat.single_round_action_count(ally)
-    for i in range(budget):
+    for i in range(max(1, budget // ATTACK_ACTION_COST)):
         # 交替出手：两次主动行动之间必须经过敌方一次行动/跳过，否则第二次命令会
         # 先被优先权闸门拦下，测不到朋友自己的出手预算。这里让敌方按规则【休整】。
         if i:
             back = opponent_passes(e)
             assert back.get("success"), back
         r = e.execute_action("command_ally", {"ally_ref": "friend:0", "instruction": "攻击 靶怪"})
-        assert r["success"], f"第{i+1}次指令应成功（窗口预算{budget}次）"
+        assert r["success"], f"第{i+1}次指令应成功（窗口预算{budget}次出手＝{max(1, budget // ATTACK_ACTION_COST)}次攻击）"
 
     back = opponent_passes(e)
     assert back.get("success"), back

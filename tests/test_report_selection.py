@@ -23,13 +23,15 @@ _s.loader.exec_module(pb)
 # ---------- 正常路径 ----------
 
 def test_play_and_record_reports_hp_before_crown():
-    """正常路径：通关的轮回必须给出进入冠冕前的血量"""
+    """正常路径：通关的轮回必须给出进入冠冕前的血量；阵亡或僵局不参与评选但不是 invalid"""
     r = pb.play_and_record("龙心谷", seed=105)
     assert not r.get("invalid"), r.get("reason")
-    if not r.get("died"):
-        assert r["hp_before_crown"] is not None
-        assert r["cleared"] == 7
-        assert 0 < r["hp_before_crown"] <= 60
+    if r.get("died") or r.get("unresolved"):
+        assert r["hp_before_crown"] is None and not (r.get("cleared") == 7)
+        return
+    assert r["hp_before_crown"] is not None
+    assert r["cleared"] == 7
+    assert 0 < r["hp_before_crown"] <= 60
 
 
 # ---------- 边界条件 ----------
@@ -42,11 +44,12 @@ def test_highest_hp_wins():
     assert finished[0][1] == "罪孽都市"
 
 
-def test_died_runs_excluded():
-    """边界：中途阵亡的轮回 hp_before_crown 为 None，不得参与排序"""
+def test_died_and_unresolved_runs_excluded():
+    """边界：中途阵亡或僵局的轮回 hp_before_crown 为 None，不得参与排序"""
     r = pb.play_and_record("龙心谷", seed=999999)
-    if r.get("died"):
-        assert r["hp_before_crown"] is None
+    assert not r.get("invalid"), r.get("reason")
+    if r.get("died") or r.get("unresolved"):
+        assert r["hp_before_crown"] is None and r["cleared"] < 7
 
 
 def test_batch_selection_defaults_to_ignored_output_not_root_report():

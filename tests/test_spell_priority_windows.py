@@ -1,6 +1,7 @@
 """交替优先权下的可暂停施法窗口专项。"""
 from engine.api import GameEngine
 from engine.models import DaoWen, DaoWenInstance, Entity, StatusEffect
+from tests.attack_support import arm_attacker
 
 
 def _engine(*, player_extra=0):
@@ -148,6 +149,7 @@ def test_counter_kill_interrupts_caster_without_charging_dead_actor():
     monster.attack_power = 20
     flow = "发动再生X于自身→发动再生X于自身→发动再生X于自身"
     assert _cast(engine, "player:0", flow, "player:0", [1, 1, 1])["success"]
+    arm_attacker(monster)  # 裁定 B：怪物要能攻击（【太极】＋出手 2）
 
     prepared = engine.execute_action("prepare_attack", {"actor_ref": "enemy:0"})
     assert prepared["success"], prepared
@@ -164,7 +166,7 @@ def test_counter_kill_interrupts_caster_without_charging_dead_actor():
     assert killed["spell_progress"][-1]["execution_status"] == "interrupted"
     assert killed["spell_progress"][-1]["interrupt_reason"] == "caster_dead"
     assert player.actions_used_this_round == 1
-    assert monster.actions_used_this_round == 1
+    assert monster.actions_used_this_round == 2, "怪物的【太极】攻击已付 2 出手（裁定 B）；死掉的施法者不再被扣"
     assert engine.combat._spell_stack == []
 
 

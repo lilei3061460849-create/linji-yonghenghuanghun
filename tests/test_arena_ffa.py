@@ -212,7 +212,8 @@ def test_free_actions_round_advances_even_without_attacks():
 
     交替出手下每只怪一步：prepare → 提交一个道纹 → 换下一只，全部走完才回终。
     """
-    e = arena.build_arena(_lineup(2), free_actions=True)
+    # 每只怪出厂只有 1 出手：发完一个道纹预算即尽，正好覆盖"没有攻击也能走完回合"。
+    e = arena.build_arena(_lineup(2), free_actions=True, attack_budget=False)
     for _ in range(len(e.state.enemies)):
         res = _prepare(e)
         actor = next(a for a in res["actors"]

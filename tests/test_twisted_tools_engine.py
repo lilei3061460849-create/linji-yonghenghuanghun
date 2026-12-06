@@ -9,6 +9,7 @@ import sys
 import pytest
 
 from tests.setup_support import finish_initial_daowen
+from tests.attack_support import arm_monster
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine, TWISTED_TOOL_LIBRARY
@@ -157,6 +158,7 @@ def test_normal_medkit():
 def test_normal_jammer():
     engine = _setup_engine()
     m = engine.state.enemies[0]
+    arm_monster(m)  # 裁定 B：出手 2 才有攻击可选；【干扰】下只剩攻击、没有道纹选项
     m.dao_wen["疯狂"] = DaoWenInstance(DaoWen(name="疯狂", formula="", cost_type="", cost_formula="", effect_formula=""), x_value=2)
     engine.combat._monster_activated = {id(m): set()}
     _grant_tool(engine, "干扰仪")
@@ -171,6 +173,7 @@ def test_normal_jammer():
 def test_normal_hand_grenade():
     engine = _setup_engine()
     m = engine.state.enemies[0]
+    arm_monster(m)  # 裁定 B：出手 2 → 1 次攻击
     m.attack_count = 3
     m.attack_power = 5
     m.current_hp = 100

@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine
 from engine.models import DaoWen, DaoWenInstance, Entity
 from sim.build_learner import round_start_relic_choices
+from tests.attack_support import arm_monster
 
 
 def _engine(suffix: str, region: str = "乱葬岗") -> GameEngine:
@@ -49,6 +50,7 @@ def _start_battle_with(engine, monster):
     assert bs["success"], bs
     # 用测试指定单怪替换配方出怪（等价于「这场战斗固定就是这只怪」），并清空增援队列
     engine.state.enemies.clear()
+    arm_monster(monster)  # 裁定 B：本文件验的是「轮回者下指令」，夹具单怪须能攻击
     engine.state.enemies.append(monster)
     engine.state.monster_reinforcements = []
     engine.execute_action("round_start", {"relic_choices": round_start_relic_choices(engine)})
