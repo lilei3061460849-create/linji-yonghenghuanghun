@@ -12,14 +12,15 @@
 遗物的"承载"改为**已启用件数上限**＝`ceil(血限 / 30)`，见
 `Entity.enabled_relic_limit` / `Entity.enabled_relic_names`。
 """
-from .gamedata import INNATE_DAOWEN
+from .gamedata import non_page_daowen
 from .yaoguai import UNHOUSED_PAGE_COST, unhoused_yaoguai
 
 
 def resource_keys(entity):
     resources = getattr(entity, "_page_resources", {})
-    # 先天道纹不占页（2026-12-01 用户裁定）：只有后天道纹每种一页。
-    keys = {("道纹", name) for name in entity.dao_wen if name not in INNATE_DAOWEN}
+    # 先天道纹不占页（2026-12-01 用户裁定）；【太极】是武学修习，也不占页（2026-12-02）。
+    skip = non_page_daowen()
+    keys = {("道纹", name) for name in entity.dao_wen if name not in skip}
     # 2026-11-01 重构1：遗物已脱离页数体系，只统计道纹/消耗品/法器。
     for kind, field in (("消耗品", "consumables"), ("法器", "artifacts")):
         for item in resources.get(field, getattr(entity, field, [])) or []:

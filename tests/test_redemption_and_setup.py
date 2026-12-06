@@ -12,6 +12,7 @@ from engine.api import GameEngine
 from engine.gamedata import INNATE_DAOWEN, SHAFA_LOOP_DAOWEN, ORIGINAL_MONSTER_DAOWEN
 from engine.models import DaoWen, DaoWenInstance, Entity, Relic
 from tests.setup_support import finish_initial_daowen
+from tests.attack_support import NONPLAYER_DEFAULT_DAOWEN
 
 
 def _engine(suffix, seed=11):
@@ -289,7 +290,7 @@ def test_redemption_fires_on_next_life_change_after_transform():
     assert accept["success"]
     emp = next(e for e in engine.state.employees if e.name == "微光蛛")
     assert emp.entity_type == "员工" and emp.is_deployed is False
-    assert list(emp.dao_wen) == list(INNATE_DAOWEN)  # 先天道纹出生自带
+    assert list(emp.dao_wen) == NONPLAYER_DEFAULT_DAOWEN  # 先天道纹出生自带＋过渡【太极】
     assert emp.blood_limit == math.ceil(204 / 2)
 
 
@@ -326,7 +327,7 @@ def test_redemption_accept_creates_halved_employee_on_standby():
     assert emp.blood_limit == math.ceil(81 / 2)
     assert emp.attack_count == math.ceil(3 / 2)
     assert emp.attack_power == math.ceil(5 / 2)
-    assert list(emp.dao_wen) == list(INNATE_DAOWEN)  # 先天道纹出生自带
+    assert list(emp.dao_wen) == NONPLAYER_DEFAULT_DAOWEN  # 先天道纹出生自带＋过渡【太极】
     assert not engine.state.pending_redemption
     assert engine.state.friends == []
 

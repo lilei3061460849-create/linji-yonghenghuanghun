@@ -8,7 +8,7 @@
 选取标准（平衡批次内部）
 --------------------
 1. 以**进入【最终的冠冕】前的当前血量**为唯一标准，剩余血量最高者胜出。
-2. 未能走到第7场（中途阵亡）的轮回不参与评选。
+2. 未能走到第7场（中途阵亡、或单场 30 回合仍未分胜负的僵局）的轮回不参与评选。
 3. 凡受 bug 影响的对局一律视为**无效数据**作废，不得作为平衡标准。
    判定方式：对局过程中引擎抛出异常、或任一行动返回未预期的失败即标记为 invalid。
 
@@ -200,7 +200,7 @@ def _resolve_monster_turn(engine):
 def play_and_record(region: str, seed: int, battles: int = 7):
     """
     跑一次完整轮回并录制 §六 格式战报。
-    返回 dict：hp_before_crown / lines / invalid / reason
+    返回 dict：hp_before_crown / lines / invalid / reason / died / unresolved
     """
     lines = []
     engine = GameEngine(db_path="/tmp/pick.db", rng_seed=seed)
@@ -396,6 +396,11 @@ def play_and_record(region: str, seed: int, battles: int = 7):
             if not engine.state.player or not engine.state.player.is_alive:
                 return {"invalid": False, "cleared": battle_no - 1, "died": True,
                         "hp_before_crown": None, "lines": lines}
+            if _active_enemies() or _pending_arrivals():
+                # 30 回合仍未分胜负：双方都造成不了净伤害的僵局（例：庇护余次逐击抵消
+                # 空刀）。这是规则允许的结局、不是 bug，不得误报 invalid，也不参与评选。
+                return {"invalid": False, "cleared": battle_no - 1, "died": False,
+                        "unresolved": True, "hp_before_crown": None, "lines": lines}
 
             # 第7场结束即触发【最终的冠冕】：先记录此刻血量
             hp_now = engine.state.player.current_hp
@@ -433,7 +438,7 @@ def main():
     a = _build_arg_parser().parse_args()
 
     regions = [a.region] if a.region else ["罪孽都市", "扭曲都市", "龙心谷"]
-    finished, died, invalid = [], 0, []
+    finished, died, unresolved, invalid = [], 0, 0, []
 
     for i in range(a.candidates):
         region = regions[i % len(regions)]
@@ -445,10 +450,13 @@ def main():
         if r.get("died"):
             died += 1
             continue
+        if r.get("unresolved"):
+            unresolved += 1
+            continue
         finished.append((r["hp_before_crown"], region, seed, r["lines"]))
 
     print(f"候选轮回 {a.candidates} 次："
-          f"通关 {len(finished)}｜中途阵亡 {died}｜无效(bug) {len(invalid)}")
+          f"通关 {len(finished)}｜中途阵亡 {died}｜僵局 {unresolved}｜无效(bug) {len(invalid)}")
     if invalid:
         print("无效对局明细（已作废，不作为平衡依据）：")
         for rg, sd, why in invalid[:10]:
@@ -467,7 +475,7 @@ def main():
     out = os.path.join(ROOT, a.out)
     body = [HEADER,
             f"> 本批次共 {a.candidates} 次轮回：通关 {len(finished)}、"
-            f"阵亡 {died}、无效作废 {len(invalid)}。",
+            f"阵亡 {died}、僵局 {unresolved}、无效作废 {len(invalid)}。",
             f"> 入选依据：进入【最终的冠冕】前剩余生命 **{hp}**，为本批次最高。",
             ""] + lines
     with open(out, "w", encoding="utf-8") as f:

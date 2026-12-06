@@ -119,7 +119,6 @@ def _manual_basic_attack(e, log):
         "target_ref": target_option["ref"],
         "damage": per_hit_damage,
         "dodge": False,
-        "parry": False,
         "blood_shadow": False,
         "spell_choices": _decline_spells(target_option),
     } for _ in range(attack["hit_count"])]

@@ -173,6 +173,9 @@ def test_daowen_x_scales_strength_duration_or_target_count():
         # 这样 X 的缩放能被真实观察到，而不是被夹具抹平。
         if "caster" in inspect.signature(DaoWenEngine._registry[name]).parameters:
             kwargs["caster"] = kwargs["target"]
+        # 【聚能】（2026-12-02）的效果＝20X%×属性点：不给属性点就永远是 0，X 看起来不缩放。
+        if "attribute_points" in inspect.signature(DaoWenEngine._registry[name]).parameters:
+            kwargs["attribute_points"] = 10
         if name == "净化":
             kwargs["target"].mutation_count = 100
         low = DaoWenEngine.resolve(name, 1, **kwargs)

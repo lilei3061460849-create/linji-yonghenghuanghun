@@ -6,6 +6,7 @@ import pytest
 from engine.ai_player import PlaceholderBackend
 from engine.api import GameEngine
 from engine.models import DaoWen, DaoWenInstance, Entity
+from tests.attack_support import arm_attacker
 from sim import handplay_dungeon_with_winner as handplay
 from sim.handplay_dungeon_with_winner import (
     _choose_rest_plan,
@@ -35,6 +36,10 @@ def _wave_phase_engine(tmp_path):
                cost_formula="X", effect_formula=""),
         x_value=2,
     )
+    # 裁定 B：攻击者须持有【太极】且出手 ≥2。出厂自带的先天道纹（【召唤】不占出手等）
+    # 会被手打驱动当成"有合法道纹必须发动"而抢走普攻，这里只保留【太极】钉住"普攻击杀"这条路径。
+    killer.dao_wen.clear()
+    arm_attacker(killer)
     engine.state.player = player
     engine.state.friends = []
     engine.state.employees = []

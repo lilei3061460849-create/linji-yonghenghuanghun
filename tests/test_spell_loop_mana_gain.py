@@ -18,6 +18,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.models import StatusEffect,  DaoWen, DaoWenInstance, Relic
+from tests.attack_support import arm_monster
 from tests.setup_support import grant_extra_actions
 from tests.test_dragon_heart import _new_engine, _start_with_enemy
 
@@ -51,6 +52,7 @@ def _engine_with_loop_spell(suffix, *, hp, mana, spells=None):
     foe.current_hp = 99999
     foe.attack_power = 5
     foe.attack_count = 1
+    arm_monster(foe)  # 裁定 B：靶怪要能普攻（【太极】＋出手 2）才能触发「失去生命后」
     player.current_hp = hp
     player.current_mana = mana
     return engine
@@ -134,6 +136,7 @@ def _engine_with_branch_spell(suffix, *, mana):
     foe.current_hp = 99999
     foe.attack_power = 6
     foe.attack_count = 3
+    arm_monster(foe)  # 裁定 B：同上
     engine.state.player.current_hp = 40
     engine.state.player.current_mana = mana
     return engine

@@ -8,6 +8,7 @@ import sys
 
 import pytest
 
+from tests.attack_support import arm_attacker
 from tests.setup_support import finish_initial_daowen
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -45,6 +46,10 @@ def _combat(engine, *, attack_count=1, enemy_attack_count=0):
     engine.state.phase = "in_combat"
     engine.state.combat_subphase = "player_actions"
     engine.state.current_round = 1
+    # 裁定 B（2026-12-02）：攻击＝【太极】付 2 出手；本文件验的是两阶段协议本身
+    # （prepare/resolve/token/存档回放），夹具让双方都能攻击一次（【太极】＋出手 2）。
+    arm_attacker(player)
+    arm_attacker(enemy)
     return player, enemy
 
 
@@ -122,7 +127,7 @@ def test_r40_normal_attack_prepare_resolve(tmp_path):
         }],
     })
     assert result["success"] and enemy.current_hp == 80   # 攻力=当前法力=20（原按 attack_power=5 计）
-    assert player.actions_used_this_round == 1
+    assert player.actions_used_this_round == 2, "一次【太极】攻击付 2 出手（裁定 B）"
 
 
 def test_r40_boundary_zero_hit_attack_consumes_one_action(tmp_path):
@@ -132,7 +137,7 @@ def test_r40_boundary_zero_hit_attack_consumes_one_action(tmp_path):
     result = engine.execute_action("resolve_attack", {
         "token": prepared["result"]["token"], "hits": [],
     })
-    assert result["success"] and player.actions_used_this_round == 1
+    assert result["success"] and player.actions_used_this_round == 2, "零击攻击同样付清 2 出手"
 
 
 def test_r40_illegal_unbound_and_outside_snapshot_rejected(tmp_path):
@@ -211,7 +216,13 @@ def test_r42_normal_explicit_spell_x_resolves():
             {"x": 4, "target_ref": "player:0", "dodge": False},
         ]}}, "after": {},
     })
-    assert result["spell_logs"] and player.current_hp == 60 and player.current_mana == 16
+    # 庇护（2026-12-02 §六）免疫的是「被敌方选中」：本击已被选中、8 伤照常落地，
+    # 法力照付（X=4），余次 4 挂在身上等下一次被选中。
+    assert result["spell_logs"] and player.current_hp == 52 and player.current_mana == 16
+    assert player.get_status_value("庇护") == 4
+    again = combat.resolve_attack(enemy, player, spell_choices={
+        "before": {"后发制人": {"use": False}}, "after": {}})
+    assert again.get("shelter") and player.current_hp == 52, "下一次选中整笔免疫"
 
 
 def test_r42_boundary_explicit_decline_takes_damage():

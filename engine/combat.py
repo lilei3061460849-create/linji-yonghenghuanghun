@@ -280,7 +280,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
             "hit_index": hit_index,
             "attack_power": attacker.attack_power,
             "is_must_hit": is_must_hit,
-            # 目标带【必中】debuff 时闪避/招架都不开放，
+            # 目标被【必中】封锁时回合外行动（闪避、招架、反应型条件法术）都不开放，
             # prepare 侧如实回报，免得推演端提交一个注定失败的回合外行动。
             "out_of_turn_blocked": self.out_of_turn_blocked(target),
             "can_dodge": (not is_must_hit and not self.out_of_turn_blocked(target)
@@ -483,6 +483,28 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
                     "budget": budget, "used": entity.actions_used_this_round}
         entity.actions_used_this_round += penalty
         return None
+
+    # ------------------------------------------------------------------
+    # 【庇护】（2026-12-02 §六）：免疫敌方将其选为[目标]的下X次效果。
+    # 每次敌方"选中"消耗 1 次：攻击按击（一击一次选中，与必中同口径）、道纹按一次
+    # 发动。不在生命写入钩子上拦截失血。必中不拦庇护（庇护不是回合外行动）。
+    # ------------------------------------------------------------------
+    def consume_shelter_on_selection(self, target: Entity, actor: Optional[Entity]) -> Optional[dict]:
+        """受庇护者被敌方选中时消耗 1 次并返回日志；不满足（无敌方/无余次）返回 None。"""
+        if target is None or actor is None or not self.state.are_hostile(actor, target):
+            return None
+        statuses = [st for st in list(getattr(target, "status_effects", []) or [])
+                    if st.name == "庇护" and not st.is_expired and st.value > 0]
+        if not statuses:
+            return None
+        statuses.sort(key=lambda st: getattr(st, "effect_sequence", 0) or 0)
+        status = statuses[0]
+        status.value -= 1
+        status.effect_data["blocked_selections"] = int(status.effect_data.get("blocked_selections", 0)) + 1
+        status.effect_data["last_blocked_source"] = actor.name
+        if status.value <= 0:
+            target.status_effects.remove(status)
+        return {"target": target.name, "source": actor.name, "charges_left": max(0, status.value)}
 
     def _note_dodge(self, entity: Entity, relic_target_ref: Optional[str] = None) -> dict:
         """闪避专属句：正文写「每次闪避后」的效果。失速/归零不在这里。
@@ -852,9 +874,14 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         _wanjunyin_converted: bool = False,
     ) -> dict:
         """
-        解析一次攻击
+        解析一次攻击（一击）
         dodge: 目标是否选择闪避（由AI决策）
+        parry: 目标是否选择招架——通用规则（规则正文·§七），人人可用、不是道纹：
+               逐击在伤害公开前支付1点当前速度；该击分配伤害>0 时免疫该击并返还1速度，
+               =0 时不返还。同一击只能选一种防御；一次攻击内同一目标的闪避+招架总数
+               不超过其当前速度。招架不抵消【代价】与非攻击伤害。
         blood_shadow: 目标是否选择用【血影】遗物(支付生命10取消本次判定)代替常规闪避
+        【庇护】（2026-12-02 §六）在选中时整笔免疫（consume_shelter_on_selection）。
         """
         entity_refs = entity_refs or self._combat_entity_refs()
         spell_choices = spell_choices if spell_choices is not None else {"before": {}, "after": {}}
@@ -925,9 +952,18 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         caster_has_bizhong_buff = _has_real_bizhong_buff(attacker)
         # 必中X 改挂**目标**，故目标身上的【必中】debuff 同样封死闪避。
         # 2026-11-01：必中＝发动者侧的「下X次选中」次数，选中即耗1次，该次目标不能
-        # 闪避/招架。目标身上的【必中】debuff 口径已废弃（不再夺走目标的行动）。
+        # 闪避/招架。持续型【必中】另封锁目标的回合外行动（out_of_turn_blocked：闪避、招架、
+        # 反应型条件法术）。目标身上的【必中】debuff 口径已废弃（不再夺走目标的行动）。
         must_hit = (is_must_hit or caster_has_bizhong_buff
                     or self.consume_bizhong(attacker))
+
+        # 【庇护】（2026-12-02 §六）：受击方若带庇护余次，敌方这一次"选中"整笔免疫——本击失效，
+        # 不进入血影/闪避/伤害结算（必中不拦庇护：庇护不是回合外行动，与旧口径一致）。
+        shelter = self.consume_shelter_on_selection(target, attacker)
+        if shelter is not None:
+            result["shelter"] = shelter
+            result["note"] = f"【庇护】：本次选中被免疫，本击失效（剩余 {shelter['charges_left']} 次）"
+            return result
 
         # 血影（初拥之夜遗物，仅玩家自身持有）：非必中判定下，可支付生命10取消本次判定，是常规闪避外的另一选项
         if (blood_shadow and not must_hit and self.state.side_has(target, "血影")):
@@ -942,7 +978,11 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         # 闪避判定
         if dodge:
             nianzhi_extra = self.structure_dodge_extra(target)
-            if must_hit:
+            # 【必中】持续型（Segment 5，2026-12-02）：直接封锁目标的全部回合外行动。
+            if self.out_of_turn_blocked(target):
+                result["dodge_success"] = False
+                result["dodge_fail_reason"] = "被【必中】封锁回合外行动，无法闪避"
+            elif must_hit:
                 result["dodge_success"] = False
                 result["dodge_fail_reason"] = "必中攻击无法闪避"
             elif (penalty := self.charge_reaction_penalty(target, "闪避")) is not None:
@@ -978,7 +1018,11 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         # 逐击招架：与闪避一样先支付1速度，但只免疫攻击伤害，不取消判定。
         # 真刀（分配伤害>0）成功后返还1速度；空刀不返还，因此可骗取速度。
         if parry:
-            if must_hit:
+            if self.out_of_turn_blocked(target):
+                # 【必中】持续型（Segment 5）：招架是回合外行动，同样被封锁；失败不退速度。
+                result["parry_success"] = False
+                result["parry_fail_reason"] = "被【必中】封锁回合外行动，无法招架"
+            elif must_hit:
                 # 必中次数已消耗：本次选中不允许被动行动。招架失败不退速度。
                 result["parry_success"] = False
                 result["parry_fail_reason"] = "必中攻击无法招架"

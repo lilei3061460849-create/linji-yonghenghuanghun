@@ -150,13 +150,15 @@ class DaoWenEngine:
     
     @staticmethod
     def calculate_bihu(x: int, target: Entity = None) -> dict:
-        """庇护X：支付：法力X。使[目标]免疫非[目标]导致的下X次失去生命。
+        """庇护X：支付：法力X。使[目标]免疫敌方将其选为[目标]的下X次效果。
 
-        庇护是**纯次数型**——只有"下X次"次数，没有回合倒计时。
-        旧版同时挂 duration=X（状态既按次数消耗又按回合递减），等于同一个 X
-        被消费两遍：回合先到就白扔剩余次数，次数先用完则"持续X"毫无意义。
-        现状只保留 shelter_charges，状态本身 remaining_rounds=-1（不按回合递减），
-        也不可被【回响】选中（回响只收剩余回合数为正的状态）。
+        2026-12-02 用户裁定（§六）：免疫的对象从"失去生命"改为"被选中"——敌方
+        选取受庇护者作为[目标]的那一次效果整笔失效，每次选中消耗 1 次。攻击按击计
+        （每一击是一次选中，与必中"每次选中消耗1次"同一口径）；道纹按一次发动计
+        （日灼X 的 X 击只消耗 1 次）。不再在生命写入钩子上拦截失血：不选中的失血
+        （永焰、代价、直接失去生命）不受庇护约束；友方/自身发动的效果也不消耗次数。
+        庇护仍是**纯次数型**——只有"下X次"次数，没有回合倒计时（remaining_rounds=-1），
+        也不可被【回响】选中。消耗点见 CombatEngine.consume_shelter_on_selection。
         """
         target_name = target.name if target is not None else "未选定目标"
         return {
@@ -165,9 +167,9 @@ class DaoWenEngine:
             "cost_type": CostType.MANA.value,
             "cost": x,
             "shelter_charges": x,
-            "summary": f"支付：法力{x}，使{target_name}免疫非{target_name}导致的下{x}次失去生命"
+            "summary": f"支付：法力{x}，使{target_name}免疫敌方将其选为目标的下{x}次效果"
         }
-    
+
     # 【脆弱】原【连击】的通用四面体一格改由【脆弱】承接。
     # 纯次数型：状态 value=X、remaining_rounds=-1（不按回合递减），下一次实际
     # 失去生命时由 CombatEngine._fragile_hp_loss 一次性消费。
@@ -298,40 +300,62 @@ class DaoWenEngine:
     
     @staticmethod
     def calculate_zhaohuan(x: int) -> dict:
-        """召唤X：支付：法力2X＋1次出手。召唤1只【胚兽】作为[造物]，面板按X决定。
+        """召唤X：支付：法力2X。召唤1只X属性点的[造物]为你而战，持续∞。
 
+        2026-12-02 用户裁定（先天道纹重定义）：原"＋1次出手"删除——0 出手道纹，
+        不占本回合出手预算（统一入口见 handlers/daowen.use_daowen）。
         先天道纹（出生自带，2026-12-01 用户裁定）：不属任何四面体，不进发现/学习池。
-        面板按 X 决定：血限/当前生命 6X、法限/当前法力 X、速限/当前速度 X；
-        不携带道纹，不继承召唤者的面板、偏爱或遗物，[战终]消散、不产[碎片]。
+        面板＝X 属性点按兑换口径（血1点=6血限／速2点=1速限／法2点=1法限）均分三维：
+        血限/当前生命 6X、速限/当前速度 X、法限/当前法力 X。
+        和所有角色一样天生持有先天道纹（含【召唤】），此外不携带任何后天道纹；
+        不继承召唤者的面板、偏爱或遗物，[战终]消散、不产[碎片]。
         胚兽的形态与本能由叙事决定，战斗数值只按本条结算。
-        出手在 `handlers/daowen` 的统一入口按 1 次结算，不写进 calc。
         """
         if not isinstance(x, int) or isinstance(x, bool) or x < 1:
             raise ValueError("召唤X必须为正整数")
         return {
             "dao_wen": "召唤", "x": x,
             "cost_type": CostType.MANA.value, "cost": 2 * x,
+            # 0 出手：怪物阶段/玩家侧的出手记账都读这个键（缺省 1）。
+            "action_cost": 0,
             "summon_creations": 1,
             "creation_blood_limit": 6 * x, "creation_speed_limit": x,
             "creation_mana_limit": x,
-            "summary": f"支付：{2 * x}法力＋1次出手，召唤1只胚兽（血限{6 * x}／速限{x}／法限{x}）",
+            "summary": f"支付：{2 * x}法力，召唤1只X={x}属性点的胚兽[造物]（血限{6 * x}／速限{x}／法限{x}），持续∞",
         }
 
     @staticmethod
-    def calculate_juneng(x: int, caster: Entity = None) -> dict:
-        """聚能X：支付X次出手。获得相当于法限10X%的法力。"""
-        mana_gain = math.ceil((caster.mana_limit if caster is not None else 0) * x / 10)
+    def calculate_juneng(x: int, caster: Entity = None,
+                         attribute_points: int = 0) -> dict:
+        """聚能X：支付2X次出手。获得等同你20X%属性点的法力和速度。
+
+        2026-12-02 用户裁定（先天道纹重定义）：原"法限10X%法力"删除。
+        "你的属性点"＝发动者三维属性点总和 Entity.attribute_points_total（按兑换口径由
+        血限/速限/法限反推：血限÷6＋速限×2＋法限×2）——不是局外未分配的属性点池
+        （那个池开局分配后通常是 0，且怪物/造物没有池）。调用方可显式传 attribute_points
+        覆盖（测试探针用）；缺省时由 caster 推导；两者都没有时按 0。
+        引擎口径（假设，待复核）：20X%×属性点 作为**当前法力与当前速度的平加值**
+        （向上取整），各自按法限/速限封顶；不做属性点→血/速/法兑换。
+        """
+        if not attribute_points and caster is not None:
+            attribute_points = getattr(caster, "attribute_points_total", 0)
+        try:
+            points = max(0, int(attribute_points or 0))
+        except (TypeError, ValueError):
+            points = 0
+        gain = math.ceil(points * x * 20 / 100)
         return {
             "dao_wen": "聚能", "x": x,
-            "action_cost": x,
-            "mana_gain": mana_gain,
-            "summary": f"支付{x}次出手，获得相当于法限{10 * x}%的法力",
+            "action_cost": 2 * x,
+            "mana_gain": gain, "speed_gain": gain,
+            "attribute_points": points,
+            "summary": f"支付{2 * x}次出手，获得等同20X%属性点的法力和速度（属性点{points}→各+{gain}）",
         }
 
     # ---- 先天道纹：日灼／月蚀（2026-12-01 用户裁定）----
     # X＝击数，不是倍率。每击伤害在**结算时**读取发动者的当前法力（日灼）／当前速度（月蚀）。
     # 每一击都是独立的一次"伤害"（不是直接失去生命）：逐击走统一敌对伤害入口，
-    # 格挡、招架减伤、庇护免疫等对单次伤害生效的规则按击结算。
+    # 格挡、庇护免疫等对单次伤害生效的规则按击结算（招架是只对攻击生效的通用规则，不作用于道纹伤害）。
     @staticmethod
     def calculate_rizhuo(x: int, target: Entity = None) -> dict:
         """日灼X：支付：速度X。对[目标]造成X击伤害，每击伤害等同结算时你的当前法力。"""
@@ -360,15 +384,15 @@ class DaoWenEngine:
     # 本计算器只提供索引/规则同步需要的统一登记，不另写一套攻击结算。
     @staticmethod
     def calculate_taiji(x: int, target: Entity = None) -> dict:
-        """太极X：支付：X次出手。发动X次攻击，每次攻击击数＝当前速度，总伤害上限＝当前速度×当前法力，逐击分配≥0的伤害。"""
+        """太极X：支付：2X次出手。发动X次攻击，每次攻击击数＝当前速度，总伤害上限＝当前速度×当前法力，逐击分配≥0的伤害。"""
         target_name = target.name if target is not None else "未选定目标"
         return {
             "dao_wen": "太极", "x": x,
-            "action_cost": x,
+            "action_cost": 2 * x,
             "attack_actions": x,
             "hits_per_action": "当前速度",
             "damage_cap_per_action": "当前速度×当前法力",
-            "summary": f"支付{x}次出手，对{target_name}发动{x}次攻击（击数＝当前速度，总伤害上限＝当前速度×当前法力）",
+            "summary": f"支付{2 * x}次出手，对{target_name}发动{x}次攻击（击数＝当前速度，总伤害上限＝当前速度×当前法力）",
         }
     
     @staticmethod
@@ -501,8 +525,9 @@ class DaoWenEngine:
         """必中X：支付：异变X。你接下来的X次选中，[目标]无法进行被动行动。
 
         口径：必中是**攻击者侧的次数资源**，不做目标 debuff，
-        也不夺走目标的行动。每次选中[目标]消耗1次，该次选中下目标不能闪避、招架
-        （被动行动见《规则正文·基础定义》）。次数记在发动者 _bizhong_left。
+        也不夺走目标的行动。每次选中[目标]消耗1次，该次选中下目标不能进行回合外
+        行动（闪避、招架、反应型条件法术——见 CombatEngine.out_of_turn_blocked，
+        2026-12-02 Segment 5）。次数记在发动者 _bizhong_left。
         """
         return {
             "dao_wen": "必中",
@@ -1539,6 +1564,9 @@ class DaoWenEngine:
         #   直接发动 → success=False + 明确文案
         #   候选枚举 → 不列入可用反应/可用动作
         caster = kwargs.get("caster")
+        # 【聚能】"你的属性点"＝发动者三维属性点总和（Entity.attribute_points_total，
+        # 2026-12-02）：调用方可显式传 attribute_points；否则由 calculate_juneng 从 caster 推导。
+        # 不再回退到 GameState.attribute_points（那是局外未分配的池，通常为 0）。
 
         # 退化X（扭曲都市专属，持续∞）：使目标每次发动道纹时该次数值-X（最低0）。
         # 在 resolve 统一入口削减（玩家/怪物/同伴所有发动路径都经此），与 sim/balance_sim eff_x 同口径。

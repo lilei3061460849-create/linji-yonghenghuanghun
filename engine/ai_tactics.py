@@ -1177,6 +1177,12 @@ class TacticalAI:
         me = self.player
         if me is None or not me.is_alive or me.effective_attack_count() <= 0:
             return []
+        # 2026-12-02 用户裁定 B：攻击＝【太极X】（后天·武学），每次攻击占 2 次出手——
+        # 不持有【太极】或剩余出手 <2 时根本没有攻击候选（prepare 也会拒绝）。
+        if "太极" not in me.dao_wen:
+            return []
+        if (self.engine._action_budget_of(me) - me.actions_used_this_round) < 2:
+            return []
         return [{"action": "prepare_attack", "params": {},
                  "steps": self._attack_steps(foe.name),
                  "label": f"普攻→{foe.name}", "kind": "attack", "target": foe.name}

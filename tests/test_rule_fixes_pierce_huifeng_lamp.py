@@ -54,8 +54,9 @@ def _monster_phase_no_attack(engine):
                  for _ in range(actor["base_hits_per_attack"])]
                 for _ in range(actor["base_attack_actions"])]
         # 2026-09-15 删除白板后：有合法道纹选项就必须提交一个（本局怪物普遍有道纹）
+        # 裁定 B（2026-12-02）：攻击不了（无【太极】或出手<2）时改为发动一个合法道纹，与决策层同口径。
         dw = None
-        if actor.get("daowen_required"):
+        if actor.get("daowen_required") or not actor["base_attack_actions"]:
             opt = next((o for o in actor["daowen_options"] if o["name"] != "变形"),
                        actor["daowen_options"][0])
             dw = {"name": opt["name"], "dodge": False, "blood_shadow": False,

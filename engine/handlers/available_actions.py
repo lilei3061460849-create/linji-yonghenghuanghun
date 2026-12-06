@@ -981,7 +981,9 @@ class AvailableActionsMixin:
         legal = 0
         for x in range(1, upper + 1):
             try:
-                calc = DaoWenEngine.resolve(name, x, y=y, caster=actor,**probe_kwargs)
+                calc = DaoWenEngine.resolve(name, x, y=y, caster=actor,
+                                            **({"_state": self.state} if name == "聚能" else {}),
+                                            **probe_kwargs)
             except Exception:
                 continue
             ctype = calc.get("cost_type")

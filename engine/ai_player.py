@@ -608,12 +608,23 @@ class PlaceholderBackend(AIBackend):
                 action_count = actor["base_attack_actions"]
                 hit_count = actor["base_hits_per_attack"]
                 options = actor["daowen_options"]
-                if options and actor["attack_target_options"]:
-                    # 先天道纹（聚能／召唤／日灼／月蚀）人人出生自带；能普攻时不优先：
-                    #   聚能／召唤以出手/法力换资源或造物，不直接改变战场（原【聚能】原则）；
-                    #   日灼／月蚀被普攻【太极】严格占优（每击同源、总伤上限不高、还要额外付速度／法力）。
-                    options = [o for o in options
-                               if o.get("resolves_as", o["name"]) not in INNATE_DAOWEN]
+                if options:
+                    # 先天道纹人人出生自带，是基线能力；角色真正的构筑是后天道纹，优先后天。
+                    #   能攻击（base_attack_actions>0，即持有【太极】且预算≥2，2026-12-02 裁定 B）时：
+                    #   先天一律不选——聚能／召唤只把出手机会换成资源/造物（2026-11-01 原则），
+                    #   日灼／月蚀被【太极】攻击严格占优。
+                    #   攻击不了时：只允许先天中的伤害项（日灼／月蚀）作为后天的兜底，
+                    #   聚能／召唤仍不主动选。
+                    innate_damage = {"日灼", "月蚀"}
+                    def _innate(o):
+                        return o.get("resolves_as", o["name"]) in INNATE_DAOWEN
+                    if actor["base_attack_actions"] > 0:
+                        # 能攻击时先天一律不选；只剩先天则不发动道纹（options 为空→攻击）。
+                        options = [o for o in options if not _innate(o)]
+                    else:
+                        options = ([o for o in options if not _innate(o)]
+                                   + [o for o in options
+                                      if o.get("resolves_as", o["name"]) in innate_damage])
                 if options:
                     option = options[0]
                     dao = {"name": option["name"], "dodge": False, "blood_shadow": False,

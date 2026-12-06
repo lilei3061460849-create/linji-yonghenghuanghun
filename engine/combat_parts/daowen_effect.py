@@ -322,7 +322,7 @@ class DaowenEffectMixin:
                     _cooldown_permission=inst)
                 logs.append({"type":"catalysed_daowen","holder":holder.name,
                              "daowen":name,"result":outcome.to_log()})
-                if outcome.status not in (StepStatus.COMPLETED,StepStatus.DODGED,StepStatus.SKIPPED):
+                if outcome.status not in (StepStatus.COMPLETED,StepStatus.DODGED,StepStatus.SHELTERED,StepStatus.SKIPPED):
                     return logs
         return logs
 
@@ -1259,8 +1259,9 @@ class DaowenEffectMixin:
         if "hit_damage_from" in calc and "hits" in calc:
             # 【日灼】/【月蚀】（先天道纹）：X 击，每击伤害＝**结算时**发动者的当前法力
             # （日灼）或当前速度（月蚀）。X 是击数不是倍率。每一击都是独立的一次伤害，
-            # 逐击走统一敌对伤害入口（_apply_hostile_damage）——格挡、招架减伤、庇护
-            # 免疫等按"单次伤害/单次被选中"生效的规则对每一击分别结算；目标中途命零即停。
+            # 逐击走统一敌对伤害入口（_apply_hostile_damage）——格挡、庇护免疫等按
+            # "单次伤害/单次被选中"生效的规则对每一击分别结算（招架是只对攻击生效的通用
+            # 规则，不作用于道纹伤害）；目标中途命零即停。
             per_hit = (caster.current_mana if calc["hit_damage_from"] == "法力"
                        else caster.current_speed)
             hit_groups: list[tuple[Entity, int]] = []
@@ -1276,6 +1277,7 @@ class DaowenEffectMixin:
                 total_act = 0
                 total_abs = 0
                 landed = 0
+                hit_reductions: list = []    # 每击的反应法术/庇护免疫日志，战报要能解释「为什么没掉血」
                 for _ in range(int(piece)):
                     if not hit_target.is_alive or not target_effect_allowed(hit_target):
                         break
@@ -1288,14 +1290,22 @@ class DaowenEffectMixin:
                              "tags": {"daowen", "multi_hit"}})
                     total_act += dmg_i.get("actual_damage", 0)
                     total_abs += dmg_i.get("shield_absorbed", 0)
+                    # 招架（通用规则·§七）只对攻击生效，不抵消道纹伤害，这里不会有招架减免。
+                    if dmg_i.get("reaction_logs") or dmg_i.get("shelter"):
+                        hit_reductions.append({"hit": landed,
+                                               "shelter": dmg_i.get("shelter"),
+                                               "reaction_logs": dmg_i.get("reaction_logs", [])})
                 if total_act > 0:
                     caster.damage_dealt_this_round += total_act
-                result["effects"].append({
+                hit_entry = {
                     "type": "damage", "target": hit_target.name, "hits": landed,
                     "per_hit": per_hit, "raw_damage": per_hit * landed,
                     "actual_damage": total_act, "shield_absorbed": total_abs,
                     "hp_after": hit_target.current_hp, "died": not hit_target.is_alive,
-                })
+                }
+                if hit_reductions:
+                    hit_entry["hit_reductions"] = hit_reductions
+                result["effects"].append(hit_entry)
         if name == "连击" or ("hits" in calc and calc.get("damage_per_hit") == 1 and "target_damage" not in calc):
             hits = calc.get("hits", 1)
             if "hits" in wave_pieces:
@@ -1626,7 +1636,8 @@ class DaowenEffectMixin:
                 if shelter_target is None:
                     continue
                 # 纯次数型：remaining_rounds=-1 只表示"不按回合递减"，
-                # 真实剩余次数在 value；用完即由 _shelter_hp_loss 移除。
+                # 真实剩余次数在 value；每次被敌方选中消耗 1 次，用完即由
+                # CombatEngine.consume_shelter_on_selection 移除（2026-12-02 §六）。
                 shelter_target.add_status(self._daowen_status(
                     daowen_order=daowen_order, name="庇护", value=charges,
                     remaining_rounds=-1, source=caster.name))
@@ -2001,6 +2012,13 @@ class DaowenEffectMixin:
             result["effects"].append({"type": "mana_gain", "source": caster.name,
                                       "mana_gained": gained,
                                       "mana_declared": calc["mana_gain"]})
+        if calc.get("speed_gain", 0) and target_effect_allowed(caster):
+            # 【聚能】2026-12-02：同量加到当前速度，按速限封顶（不走 attack_count 写穿：
+            # 那是旧面板字段的兼容通道，这里只动当前值）。
+            gained_speed = caster.gain_speed(int(calc["speed_gain"]))
+            result["effects"].append({"type": "speed_gain", "source": caster.name,
+                                      "speed_gained": gained_speed,
+                                      "speed_declared": int(calc["speed_gain"])})
 
         # ---- 乱葬岗（二阶）专属道纹效果 ----
         # 删除【镇尸】：与【坏死】是同一效果的两套实现，

@@ -1,22 +1,29 @@
 """道纹两分法（2026-12-01 用户裁定）：先天／后天，按获取方式分类。
 
-- 先天道纹：聚能／召唤／日灼／月蚀——任意角色（[造物]除外）出生自带；不进任何获取池；
-  不占死者之页；不计入命零碎片的"道纹数×5"。
+- 先天道纹：聚能／召唤／日灼／月蚀——**任何角色**（含[造物]）出生自带（2026-12-02 用户
+  裁定"先天＝任何角色天生就有"）；不进任何获取池；不占死者之页；不计入命零碎片的
+  "道纹数×5"。
+- 【招架】不是道纹：与【闪避】同为通用规则（规则正文·§七被动行动），人人可用，不登记
+  任何道纹计算器（2026-12-02 用户裁定）。
 - 后天道纹：经叙事修习／发现／学习／残韵／衍生获得；【太极】出自武学／武术修习，
-  是原【攻击】行动条目的道纹化改名，结算仍走攻击行动。
+  是原【攻击】行动条目的道纹化改名，结算仍走攻击行动；不占死者之页。
+- 裁定 B（2026-12-02）：没有"普攻"——攻击必须持有【太极】，每次攻击支付 2X 次出手；
+  基础出手 1 的角色本回合攻击不了（需【疯狂】/【癫狂之脑】把预算抬到 ≥2）。
+  怪物／朋友／员工／造物构造即带【太极】（过渡口径，获取途径待用户裁定）。
 - 日灼X／月蚀X：X 是击数不是倍率；每击伤害在结算时读取发动者当前法力／当前速度，
   每击独立走统一敌对伤害入口（格挡按击吸收，目标中途命零即停）。
-- 决策层（PlaceholderBackend／盟友自主行动／sim 驱动）在有普攻时不优先选先天：
-  聚能／召唤是资源转换，日灼／月蚀被普攻【太极】严格占优。
+- 决策层：能攻击（预算≥2）时后天道纹优先、先天不抢；攻击不了时先天伤害项
+  （日灼／月蚀）与后天道纹一起按 prepare 顺序取第一个。
 """
 import pytest
 
 from engine.daowen import DaoWenEngine
-from engine.gamedata import (INNATE_DAOWEN, MARTIAL_DAOWEN, BIRTH_DAOWEN,
+from engine.gamedata import (INNATE_DAOWEN, MARTIAL_DAOWEN, BIRTH_DAOWEN, MONSTER_DEFAULT_MARTIAL,
+                             non_page_daowen,
                              daowen_classification, daowen_origin, learnability_error,
                              learnable_daowen_pool, SHAFA_LOOP_DAOWEN)
 from engine.models import Entity, DaoWen, DaoWenInstance
-from tests.test_resource_daowen import _cast, _engine
+from tests.test_resource_daowen import _cast, _engine, _give
 
 DaoWenEngine.register_all()
 
@@ -25,12 +32,17 @@ DaoWenEngine.register_all()
 def test_exactly_two_classes_and_the_innate_set():
     assert INNATE_DAOWEN == ("聚能", "召唤", "日灼", "月蚀")
     assert BIRTH_DAOWEN == INNATE_DAOWEN            # 出生自带集合＝先天集合（同义）
-    assert MARTIAL_DAOWEN == ("太极",)
+    assert MARTIAL_DAOWEN == ("太极",) and MONSTER_DEFAULT_MARTIAL == ("太极",)
     assert set(INNATE_DAOWEN) | set(MARTIAL_DAOWEN) <= set(DaoWenEngine._registry)
+    # 【招架】不是道纹（2026-12-02 用户裁定）：不登记、不分类。
+    assert "招架" not in DaoWenEngine._registry and "招架" not in INNATE_DAOWEN
+    with pytest.raises(ValueError):
+        DaoWenEngine.resolve("招架", 1)
     assert {daowen_classification(n) for n in DaoWenEngine._registry} == {"先天", "后天"}
     for n in INNATE_DAOWEN:
         assert daowen_classification(n) == "先天"
         assert daowen_origin(n)["source"] == "出生自带"
+        assert "造物" in daowen_origin(n)["acquire"] and "除外" not in daowen_origin(n)["acquire"]
     for n in set(DaoWenEngine._registry) - set(INNATE_DAOWEN):
         assert daowen_classification(n) == "后天"
     assert daowen_origin("太极")["path"] == "武学／武术修习"
@@ -39,13 +51,61 @@ def test_exactly_two_classes_and_the_innate_set():
         assert set(daowen_origin(n)) == {"class", "source", "path", "acquire"}
 
 
-def test_innate_daowen_are_granted_at_birth_to_every_role_except_creations():
-    for etype in ("轮回者", "怪物", "朋友", "员工"):
+def test_innate_daowen_are_granted_at_birth_to_every_role_including_creations():
+    """先天＝任何角色天生就有（2026-12-02 用户裁定）：[造物]同样持有。"""
+    for etype in ("轮回者", "怪物", "朋友", "员工", "造物"):
         e = Entity(f"角色-{etype}", etype, blood_limit=10, current_hp=10)
         assert set(INNATE_DAOWEN) <= set(e.dao_wen), (etype, list(e.dao_wen))
         assert all(e.dao_wen[n].x_free for n in INNATE_DAOWEN)
+    # 【太极】（后天·武学）只按过渡口径发给非玩家角色；轮回者不自带（获取途径待裁定）。
+    player = Entity("轮回者", "轮回者", blood_limit=10, current_hp=10)
     creation = Entity("胚兽", "造物", blood_limit=6, current_hp=6)
-    assert creation.dao_wen == {}
+    monster = Entity("怪", "怪物", blood_limit=6, current_hp=6)
+    assert "太极" not in player.dao_wen
+    assert "太极" in creation.dao_wen and "太极" in monster.dao_wen
+    assert set(creation.dao_wen) == set(INNATE_DAOWEN) | set(MONSTER_DEFAULT_MARTIAL)
+
+
+def test_innate_and_martial_daowen_do_not_occupy_death_pages():
+    """先天与【太极】都不占死者之页、不计入碎片公式的"道纹数×5"。"""
+    assert non_page_daowen() == frozenset(INNATE_DAOWEN) | frozenset(MARTIAL_DAOWEN)
+    monster = Entity("怪", "怪物", blood_limit=10, current_hp=10)
+    assert set(monster.dao_wen) <= non_page_daowen()
+    assert monster.pages_used == 0 and monster.acquired_daowen == {}
+    monster.dao_wen["杀伐"] = DaoWenInstance(DaoWen(name="杀伐", formula="", cost_type="",
+                                                 cost_formula="", effect_formula=""))
+    assert monster.pages_used == 1 and set(monster.acquired_daowen) == {"杀伐"}
+
+
+def test_player_without_taiji_cannot_attack_and_taiji_costs_two_actions():
+    """裁定 B：没有普攻——攻击须经【太极】；一次攻击（X=1）占 2 次出手。"""
+    e, p, m, _ = _engine()
+    e.state.duel_turn = "player_side"
+    r = e.execute_action("prepare_attack", {"actor_ref": "player:0"})
+    assert not r["success"] and "太极" in r["error"]
+    assert p.actions_used_this_round == 0                        # 零副作用
+    _give(p, "太极")
+    assert p.action_count == 1                                   # 基础出手 1：付不起 2
+    r = e.execute_action("prepare_attack", {"actor_ref": "player:0"})
+    assert not r["success"] and "出手" in r["error"], r
+    from engine.models import StatusEffect
+    p.add_status(StatusEffect(name="疯狂", remaining_rounds=-1, value=1, source="测试夹具"))
+    assert p.action_count == 2
+    r = e.execute_action("prepare_attack", {"actor_ref": "player:0"})
+    assert r["success"], r
+    assert r["result"]["hit_count"] == p.current_speed
+    hits = [{"target_ref": "enemy:0", "damage": p.effective_attack_power(), "dodge": False,
+             "blood_shadow": False,
+             "spell_choices": {t: {sp["spell_name"]: {"use": False}
+                                   for sp in r["result"]["target_options"][0]["spell_options"].get(t, [])}
+                               for t in ("before", "after")}}
+            for _ in range(r["result"]["hit_count"])]
+    done = e.execute_action("resolve_attack", {"token": r["result"]["token"], "hits": hits})
+    assert done["success"], done
+    assert p.actions_used_this_round == 2                        # 一次攻击＝2 出手
+    # 每击按分配的伤害落地（这里每击＝当前法力），共 hit_count 击；怪物血限 60 封底
+    assert m.current_hp == max(0, 60 - r["result"]["hit_count"] * p.effective_attack_power())
+    assert not m.is_alive                                          # 3 击 × 100 直接命零
 
 
 def test_innate_and_martial_daowen_are_excluded_from_learning_and_discovery_pools():
@@ -61,14 +121,6 @@ def test_innate_and_martial_daowen_are_excluded_from_learning_and_discovery_pool
 
 
 # ---------------------------------------------------------------- 先天不占页 / 碎片公式只计后天
-def test_innate_daowen_do_not_occupy_death_pages_but_acquired_do():
-    e = Entity("页账本", "怪物", blood_limit=10, current_hp=10)
-    assert e.pages_used == 0 and e.daowen_capacity == 10
-    e.dao_wen["杀伐"] = DaoWenInstance(DaoWen(name="杀伐", formula="", cost_type="",
-                                             cost_formula="", effect_formula=""))
-    assert e.pages_used == 1 and set(e.acquired_daowen) == {"杀伐"}
-
-
 def test_shard_formula_counts_only_acquired_daowen(tmp_path):
     from tests.test_relic_fixes import _new_engine
     engine = _new_engine("innate_shard")
@@ -80,6 +132,7 @@ def test_shard_formula_counts_only_acquired_daowen(tmp_path):
     monster.is_alive = False
     engine.state.enemies.append(monster)
     assert set(INNATE_DAOWEN) <= set(monster.dao_wen) and len(monster.acquired_daowen) == 0
+    assert "太极" in monster.dao_wen                                 # 过渡口径：怪物自带
     r = engine.execute_action("battle_end", {})
     assert r["success"], r
     # ⌈100×2%⌉ + 后天道纹数×5 ＝ 2 + 0（先天不计入）
@@ -89,12 +142,14 @@ def test_shard_formula_counts_only_acquired_daowen(tmp_path):
 # ---------------------------------------------------------------- 太极＝攻击行动
 def test_taiji_is_registered_but_resolves_through_the_attack_actions():
     calc = DaoWenEngine.resolve("太极", 2, target=Entity("靶", "怪物", blood_limit=9, current_hp=9))
-    assert calc["action_cost"] == 2 and calc["attack_actions"] == 2
+    assert calc["action_cost"] == 4 and calc["attack_actions"] == 2       # 2X 次出手（裁定 B）
     e, p, m, _ = _engine()
     r = _cast(e, "太极", 1)
     assert not r["success"] and "攻击行动" in r["error"] and "prepare_attack" in r["error"]
     # 真正的发动路径不变：两阶段攻击；指路式拒绝零副作用
     assert p.actions_used_this_round == 0 and p.current_mana == 100
+    from tests.attack_support import arm_attacker
+    arm_attacker(p)
     prepared = e.execute_action("prepare_attack", {"actor_ref": "player:0"})
     assert prepared["success"], prepared
     assert prepared["result"]["hit_count"] == p.current_speed
@@ -196,33 +251,64 @@ def test_x_zero_is_a_refusal_for_hit_damage_daowen():
     assert p.current_speed == 3 and p.current_mana == 5 and m.current_hp == 200
 
 
-# ---------------------------------------------------------------- 决策层：有普攻不选先天
-def test_monster_with_only_innate_daowen_still_attacks_in_monster_phase():
-    """先天仍是 prepare 列出的合法选项（不隐藏），但"取第一个"的提交方不会用它挤掉普攻。"""
-    from tests.monster_phase_support import resolve_monster_phase
+# ---------------------------------------------------------------- 决策层：先天是兜底不是首选
+def _monster_engine_for_decision():
     e, p, m, _ = _engine()
     e.state.enemies = [m]                                         # 交替出手：一次只提交一个角色
     m.speed_limit = m.current_speed = 2                           # 击数＝当前速度
     m.mana_limit = m.current_mana = 4                             # 攻力＝当前法力
-    assert set(m.dao_wen) == set(INNATE_DAOWEN)
+    return e, p, m
+
+
+def _raise_monster_budget(m, attacks=1):
+    from engine.models import StatusEffect
+    need = 2 * attacks - m.action_count
+    if need > 0:
+        m.add_status(StatusEffect(name="疯狂", remaining_rounds=-1, value=need, source="测试夹具"))
+    return m
+
+
+def test_monster_with_budget_one_falls_back_to_innate_damage_not_summon():
+    """裁定 B：基础出手 1 的怪物攻击不了；兜底只取先天伤害项（日灼／月蚀），不选聚能／召唤。"""
+    from tests.monster_phase_support import resolve_monster_phase
+    from engine.gamedata import MONSTER_DEFAULT_MARTIAL
+    e, p, m = _monster_engine_for_decision()
+    assert set(m.dao_wen) == set(INNATE_DAOWEN) | set(MONSTER_DEFAULT_MARTIAL)
+    assert m.action_count == 1
     prepared = e.combat.prepare_monster_phase()
     snapshot = prepared["actors"][0]
     names = [o["name"] for o in snapshot["daowen_options"]]
-    assert names and set(names) <= set(INNATE_DAOWEN), names      # 先天仍是合法选项，不隐藏
-    expected = snapshot["base_attack_actions"] * snapshot["base_hits_per_attack"] * 4
+    assert "太极" not in names                                       # 只经攻击行动，不是道纹选项
+    assert set(names) & set(INNATE_DAOWEN)                           # 先天仍是合法选项，不隐藏
+    assert snapshot["base_attack_actions"] == 0                      # 预算 1 付不起太极 2 出手
     hp_before = p.current_hp
-    resolve_monster_phase(e.combat)                                # 返回逐击明细列表
-    assert p.current_hp == hp_before - expected, "应普攻全部出手，而不是发动先天道纹"
+    mana_before, speed_before = m.current_mana, m.current_speed
+    resolve_monster_phase(e.combat)
+    # 日灼（付速度 2，每击＝法力 4 → 8）或月蚀（付法力 2，每击＝速度 2 → 4）：两者必居其一
+    dealt = hp_before - p.current_hp
+    assert dealt in (2 * mana_before, 2 * speed_before), (dealt, m.current_mana, m.current_speed)
+    assert dealt > 0 and e.state.temp_friends == []                 # 没有召唤、也没有白白跳过
 
 
-def test_placeholder_backend_prefers_attack_over_innate_daowen():
-    # 占位后端按引擎 available_actions 顶层 action_type 识别待提交的怪物阶段（2026-12-01 补回该键，
-    # 此前占位 AI 遇怪物阶段只能 noop），端到端走 play_turn：普攻全部出手、不选先天道纹。
+def test_monster_with_budget_two_attacks_instead_of_innate():
+    """预算 ≥2（【疯狂】）时怪物走【太极】攻击（占 2 出手），不选先天。"""
+    from tests.monster_phase_support import resolve_monster_phase
+    e, p, m = _monster_engine_for_decision()
+    _raise_monster_budget(m)
+    prepared = e.combat.prepare_monster_phase()
+    snapshot = prepared["actors"][0]
+    assert snapshot["base_attack_actions"] == 1
+    hp_before = p.current_hp
+    resolve_monster_phase(e.combat)
+    assert p.current_hp == hp_before - 2 * 4                        # 1 次攻击：速度 2 × 法力 4
+    assert m.actions_used_this_round == 2                           # 一次攻击＝2 出手
+
+
+def test_placeholder_backend_prefers_attack_over_innate_daowen_when_it_can_attack():
+    # 占位后端端到端：预算 2 的怪物普攻全部出手、不选先天道纹。
     from engine.ai_player import AIPlayer, PlaceholderBackend
-    e, p, m, _ = _engine()
-    e.state.enemies = [m]
-    m.speed_limit = m.current_speed = 2
-    m.mana_limit = m.current_mana = 4
+    e, p, m = _monster_engine_for_decision()
+    _raise_monster_budget(m)
     e.state.duel_turn = "opponent_side"
     prepared = e.execute_action("prepare_monster_phase", {})
     assert prepared["success"], prepared
@@ -234,16 +320,33 @@ def test_placeholder_backend_prefers_attack_over_innate_daowen():
     assert decision.action_type == "resolve_monster_phase", decision
     actor = decision.params["choices"][0]
     assert actor["daowen"] is None                                  # 不选先天道纹
-    assert len(actor["attack_actions"]) == snapshot["base_attack_actions"]
+    assert len(actor["attack_actions"]) == snapshot["base_attack_actions"] == 1
     ai = AIPlayer(e, backend=PlaceholderBackend(), auto_validate=False)
     hp_before = p.current_hp
     r = ai.play_turn()
     assert r["action"] == "resolve_monster_phase" and r["result"]["success"], r
-    expected = snapshot["base_attack_actions"] * snapshot["base_hits_per_attack"] * 4
-    assert p.current_hp == hp_before - expected
+    assert p.current_hp == hp_before - snapshot["base_attack_actions"] * snapshot["base_hits_per_attack"] * 4
 
 
-def test_ally_autonomous_action_skips_innate_and_attacks():
+def test_placeholder_backend_falls_back_to_innate_damage_when_attack_is_unaffordable():
+    from engine.ai_player import AIPlayer, PlaceholderBackend
+    e, p, m = _monster_engine_for_decision()
+    e.state.duel_turn = "opponent_side"
+    prepared = e.execute_action("prepare_monster_phase", {})
+    assert prepared["success"], prepared
+    assert prepared["result"]["actors"][0]["base_attack_actions"] == 0
+    decision = PlaceholderBackend().decide(e.get_state(), e.get_available_actions())
+    actor = decision.params["choices"][0]
+    assert actor["daowen"] is not None and actor["daowen"]["name"] in {"日灼", "月蚀"}
+    assert actor["attack_actions"] == []
+    hp_before = p.current_hp
+    r = AIPlayer(e, backend=PlaceholderBackend(), auto_validate=False).play_turn()
+    assert r["result"]["success"], r
+    assert p.current_hp < hp_before
+
+
+def test_ally_autonomous_action_uses_acquired_first_then_innate_damage_then_attack():
+    # 预算 1 的朋友攻击不了：有后天道纹用后天；否则用先天伤害项（日灼／月蚀）。
     e, p, m, _ = _engine()
     friend = Entity("岩行者", "朋友", blood_limit=40, current_hp=40,
                     attack_count=2, attack_power=3)
@@ -254,7 +357,24 @@ def test_ally_autonomous_action_skips_innate_and_attacks():
     assert r["success"], r
     assert r["result"]["acted_count"] == 1
     action = r["result"]["allies"][0]["actions"][0]
+    assert action["kind"] == "daowen" and action["name"] in {"日灼", "月蚀"}
+    assert sum(x.current_hp for x in e.state.enemies) < hp_before
+    assert e.state.temp_friends == []                              # 没有偷偷召唤
+
+
+def test_ally_with_budget_two_attacks_through_taiji():
+    e, p, m, _ = _engine()
+    friend = Entity("岩行者", "朋友", blood_limit=40, current_hp=40,
+                    attack_count=2, attack_power=3)
+    from tests.attack_support import grant_attack_budget
+    grant_attack_budget(friend)
+    e.state.friends.append(friend)
+    e.state.duel_turn = "player_side"
+    hp_before = sum(x.current_hp for x in e.state.enemies)
+    r = e.execute_action("resolve_ally_phases", {})
+    assert r["success"], r
+    action = r["result"]["allies"][0]["actions"][0]
     assert action["kind"] == "attack"
     assert sum(x.current_hp for x in e.state.enemies) == hp_before - 2 * 3
-    assert e.state.temp_friends == []                              # 没有偷偷召唤
-    assert friend.current_speed == friend.speed_limit              # 没有付速度去日灼
+    assert friend.actions_used_this_round == 2                      # 太极 2 出手
+    assert e.state.temp_friends == []

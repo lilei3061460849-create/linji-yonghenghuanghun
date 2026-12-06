@@ -8,6 +8,7 @@ import pytest
 from engine.api import GameEngine
 from engine.models import DaoWen, DaoWenInstance, Entity
 from engine.gamedata import INNATE_DAOWEN
+from tests.attack_support import arm_monster
 
 
 def duel_with_monster(tmp_path, seed=30601):
@@ -25,6 +26,7 @@ def duel_with_monster(tmp_path, seed=30601):
     # 本文件要的是攻击路径，先摘掉全部先天道纹（2026-11-01 原只摘【透支】）。
     for _innate in INNATE_DAOWEN:
         monster.dao_wen.pop(_innate, None)
+    arm_monster(monster)  # 裁定 B：【太极】攻击付 2 出手，夹具怪要有 2 出手才走攻击路径
     # 单行动契约：一手只能是道纹或一次攻击。这里要验「命中提交随实时 attack_count
     # 漂移」，因此这只怪这一手走攻击，不再额外挂【变形】道纹。
     e.state.enemies = [lord, monster]

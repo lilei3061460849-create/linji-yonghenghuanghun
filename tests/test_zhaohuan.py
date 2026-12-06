@@ -1,4 +1,8 @@
-"""召唤X（先天道纹，出生自带；原"来源：育兽术"已删除）：与【分裂】【招魂】同一套造物口径，不另开召唤系统。"""
+"""召唤X（先天道纹，出生自带；原"来源：育兽术"已删除）：与【分裂】【招魂】同一套造物口径，不另开召唤系统。
+
+2026-12-02 用户裁定（先天道纹重定义）：召唤X＝支付：法力2X（0 出手），召唤 1 只 X 属性点的[造物]
+为你而战，持续∞。X 属性点按兑换口径均分三维（血 6X／速 X／法 X），与旧面板数值相同。
+"""
 import pytest
 
 from engine.daowen import DaoWenEngine
@@ -13,18 +17,19 @@ def _summon_engine():
     return e, p
 
 
-def test_panel_scales_with_x_and_takes_one_action():
+def test_panel_scales_with_x_and_costs_mana_only():
     e, p = _summon_engine()
     r = _cast(e, "召唤", 2)
     assert r["success"], r
     (beast,) = e.state.temp_friends
     assert beast.entity_type == "造物"                      # 与【分裂】【招魂】同类落地
-    assert (beast.blood_limit, beast.current_hp) == (12, 12)  # 6X
+    assert (beast.blood_limit, beast.current_hp) == (12, 12)  # X 属性点：血 6X
     assert (beast.speed_limit, beast.current_speed) == (2, 2)  # X
     assert (beast.mana_limit, beast.current_mana) == (2, 2)    # X
-    assert beast.dao_wen == {}                                # 不携带道纹
+    assert set(beast.dao_wen) == {"聚能", "召唤", "日灼", "月蚀", "太极"}   # 先天人人都有（含造物）；太极为过渡口径
     assert p.current_mana == 96                               # 法力2X
-    assert p.actions_used_this_round == 1                     # 1次出手，不是 X 次
+    assert p.actions_used_this_round == 0                     # 0 出手（2026-12-02）
+    assert r["calculation"]["summary"].startswith("支付：4法力")
     effect = next(x for x in r["execution"]["effects"] if x["type"] == "summon")
     assert effect["source"] == "召唤" and effect["creations"] == 1
 
@@ -58,6 +63,6 @@ def test_calc_and_rules_text_agree():
     with pytest.raises(ValueError):
         DaoWenEngine.resolve("召唤", 0)
     text = open("规则正文.md", encoding="utf-8").read()
-    assert "召唤X" in text and "支付：法力2X＋1次出手" in text
+    assert "召唤X" in text and "支付：法力2X（不占出手）" in text  # 2026-12-02 裁定：召唤 0 出手
     assert "来源：育兽术" not in text  # 召唤是先天道纹，不再写育兽术来源
     assert "血限/当前生命 6X、法限/当前法力 X、速限/当前速度 X" in text

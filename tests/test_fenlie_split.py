@@ -16,6 +16,7 @@ from engine.api import GameEngine
 from engine.daowen import DaoWenEngine
 from engine.models import DaoWen, DaoWenInstance, Entity, Relic, StatusEffect
 from tests.attack_support import resolve_attack
+from tests.attack_support import resolve_attack, arm_attacker, NONPLAYER_DEFAULT_DAOWEN_SET
 
 
 def _engine(actor_is_monster: bool = False):
@@ -64,7 +65,9 @@ def _assert_minimal_creation(creation, creator):
     assert creation.action_count == 1
     assert creation.copy_creator_runtime_id == creator.runtime_id
     assert creation.is_created_being is False  # 分裂造物不是【造生】妖怪
-    assert creation.dao_wen == {}
+    # 造物出厂自带先天 4 种＋过渡口径的【太极】（裁定：任何角色天生就有先天道纹），
+    # 但不继承施法者的任何构筑：除出厂集合外什么都没有。
+    assert set(creation.dao_wen) == NONPLAYER_DEFAULT_DAOWEN_SET
     assert creation.preferences == []
     assert creation.relics == []
     assert creation.artifacts == []
@@ -127,11 +130,13 @@ def test_creation_can_attack_once_but_cannot_act_twice_in_one_round():
 
     # 施法者已让出优先权；敌方跳过后才轮到新造物攻击。
     assert engine.execute_action("skip", {"actor_ref": "enemy:0"})["success"]
-    first = resolve_attack(engine, creation.name)
+    # 裁定 B：一次【太极】攻击付 2 出手——夹具把造物抬到 2 出手（出厂 1 攻击不了），打完即尽。
+    arm_attacker(creation)
+    first = resolve_attack(engine, creation.name, arm=False)
     assert first["success"] is True, first
-    assert creation.actions_used_this_round == creation.action_count == 1
+    assert creation.actions_used_this_round == creation.action_count == 2
     assert monster.current_hp == hp_before - 1  # 1法限按通用规则给出1攻击力
-    second = resolve_attack(engine, creation.name)
+    second = resolve_attack(engine, creation.name, arm=False)
     assert second["success"] is False
     assert "出手" in second.get("error", "")
 

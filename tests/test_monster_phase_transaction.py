@@ -50,6 +50,8 @@ def _arena(seed: int = 1):
     # 第 1 回合先让怪物空手（无道纹则 prepare 不列选项、daowen 提交 null），
     # 免得首回合被迫发动道纹污染 activated 基线；烁金在第 1 回合结束后再加。
     m.dao_wen.clear()
+    from tests.attack_support import arm_monster
+    arm_monster(m)                      # 裁定 B：怪物攻击须经【太极】且占 2 出手
     # 第 1 回合走完整两阶段 API：2026-09-15 删除白板后，首回合怪物也要交一个道纹，
     # 这里选一个非【烁金】的选项（保住烁金 X=2，供第 2 回合断言吸金 10X=20）。
     assert e.execute_action("round_start", {"relic_choices": {}})["success"]

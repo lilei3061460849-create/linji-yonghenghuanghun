@@ -141,9 +141,9 @@ def test_no_bizhong_auto_dodge_still_works():
     engine.state.current_round = 0
     engine.combat.round_start()
     # 交替出手：一次提交＝一个行动，故「先发道纹、再普攻」分两步提交。
-    # 用通用【蓄锐·增】把这只怪的出手预算补到 2，不引入任何特例分支。
-    from tests.setup_support import grant_extra_actions
-    grant_extra_actions(m, 1)
+    # 裁定 B（2026-12-02）：普攻＝【太极】占 2 出手 → 全力 1 + 攻击 2 = 预算 3。
+    from tests.attack_support import arm_monster
+    arm_monster(m, attacks=2)                      # 太极 + 预算 4（够 全力1 + 攻击2）
     resolve_monster_phase(engine.combat, {m.name: "全力"}, dodge=True)
     results = resolve_monster_phase(engine.combat, {m.name: None}, dodge=True)
     hits = [d for d in results if d.get("attacker") == m.name]

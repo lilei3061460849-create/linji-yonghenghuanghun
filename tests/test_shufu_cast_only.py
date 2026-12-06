@@ -90,8 +90,11 @@ def test_bound_target_keeps_passive_attack_responses_and_items(tmp_path):
     options = engine._attack_defender_options(pending, "player:0")
     assert options["can_tank"] is True
     assert options["can_dodge"] is True
-    assert options["can_parry"] is True
     assert options["can_blood_shadow"] is True
+    # 【招架】是通用规则（逐击 parry=true，2026-12-02），不再是道纹、也没有"经法术招架"入口；
+    # 受击方的被动应答（招架/闪避/血影/道具）都不受【束缚】影响。
+    assert "parry_via_spell" not in options
+    assert options.get("can_parry") is True
     assert options["can_use_item"] is True
     assert options["item_options"][0]["name"] == "应急药"
 

@@ -546,13 +546,14 @@ def _attack_view(engine: GameEngine) -> dict[str, Any] | None:
             "target": legal.get(hit.get("target_ref"), {}).get("name", "?"),
             "damage": int(hit.get("damage", 0)),
             "choice": ("dodge" if hit.get("dodge") else
-                       "parry" if hit.get("parry") else
                        "blood_shadow" if hit.get("blood_shadow") else "tank"),
         } for index, hit in enumerate(done)],
         "target_options": [{"ref": entry["ref"], "name": entry["name"],
                             "can_dodge": entry["can_dodge"],
-                            "can_parry": entry["can_parry"],
-                            "can_blood_shadow": entry["can_blood_shadow"]}
+                            "can_blood_shadow": entry["can_blood_shadow"],
+                            # 【招架】：经「受到伤害前」反应法术发动（2026-12-02），不再是逐击字段
+                            "parry_spells": [sp["spell_name"] for sp in (entry.get("spell_options") or {}).get("before") or []
+                                             if any(slot.get("daowen") == "招架" for slot in sp.get("steps") or [])]}
                            for entry in options["target_options"]],
     }
     view["damage_left"] = view["damage_budget"] - view["damage_used"]
@@ -605,6 +606,8 @@ def _ui_attack_respond(params: dict[str, Any]) -> dict[str, Any]:
         "dodge_relic_target_ref": params.get("dodge_relic_target_ref", ""),
         "item_name": params.get("item_name", ""),
         "item_target_ref": params.get("item_target_ref", ""),
+        # 受击方经「受到伤害前」反应法术发动的条目（如【招架】）
+        "use_spells": list(params.get("use_spells") or []),
     })
     _log(_describe("attack_respond_hit", params or {}, result))
     if not result.get("success"):
@@ -672,7 +675,7 @@ def _ui_attack(params: dict[str, Any]) -> dict[str, Any]:
         hits.append({
             "target_ref": target_ref, "damage": damage,
             "dodge": bool(dodge_flags[index]) if index < len(dodge_flags) else False,
-            "parry": False, "blood_shadow": False,
+            "blood_shadow": False,
             "spell_choices": json.loads(json.dumps(spell_choices)),
         })
     return _execute("resolve_attack", {"token": pending.get("token"), "hits": hits})

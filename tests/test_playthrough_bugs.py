@@ -12,6 +12,7 @@ import math
 import sys
 
 from tests.setup_support import finish_initial_daowen, hand_priority_to_enemy
+from tests.attack_support import arm_attacker
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
@@ -355,6 +356,7 @@ def test_unevolved_monster_does_not_cast_shaifa():
     engine.execute_action("battle_start", {})
     monster = Entity(name="普通怪", entity_type="怪物", blood_limit=80, current_hp=80,
                      attack_count=1, attack_power=0)
+    arm_attacker(monster)   # 裁定 B：基础出手 1 付不起攻击（需 2）；补足后走"普攻 0 伤"这条对照路径
     _put_enemy(engine, monster)
     _advance_to_active_round(engine)
     hp_before = engine.state.player.current_hp

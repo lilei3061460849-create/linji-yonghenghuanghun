@@ -270,6 +270,8 @@ class DaowenHandlersMixin:
                 resolve_kw["to_kind"] = str(params.get("to_kind") or "")
             if name == "勾魂":
                 resolve_kw["daowen_names"] = list(params.get("daowen_names") or [])
+            # 2026-12-02：【聚能】"你的属性点"＝发动者三维属性点总和，由 DaoWenEngine.resolve
+            # 从 caster（actor）推导（Entity.attribute_points_total），这里不再透传局外属性点池。
             calc = DaoWenEngine.resolve(name, x, **resolve_kw)
             if name == "冰冻":
                 calc["freeze_daowen"] = freeze_choices
@@ -533,14 +535,21 @@ class DaowenHandlersMixin:
                 return {"success": False, "error": custom_cost_error}
 
         if self.state.phase == "in_combat":
-            # 【聚能】支付X次出手；其他道纹默认支付1次。
-            if name == "聚能":
+            if name == "召唤":
+                # 【召唤】2026-12-02 用户裁定：只支付法力2X，0 出手——不占本回合出手预算。
+                # 仍须 can_act（被封锁者不能施法），但不消耗出手。
+                if not self.combat.can_act(actor):
+                    return {"success": False, "error": f"{actor.name}当前无法出手"}
+            elif name == "聚能":
+                # 【聚能】2026-12-02 用户裁定：支付 2X 次出手。
                 budget_error = self._consume_actions_or_error(
-                    actor, x, action_label=f"聚能X={x}", action_type="use_daowen")
+                    actor, 2 * x, action_label=f"聚能X={x}", action_type="use_daowen")
+                if budget_error:
+                    return budget_error
             else:
                 budget_error = self._consume_action_or_error(actor, action_type="use_daowen")
-            if budget_error:
-                return budget_error
+                if budget_error:
+                    return budget_error
 
         dodge_value = params.get("dodge", False)
         blood_shadow_value = params.get("blood_shadow", False)

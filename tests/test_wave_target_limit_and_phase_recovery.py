@@ -25,6 +25,7 @@ from engine.models import DaoWen, DaoWenInstance, Entity
 from sim.monster_targets import pick_wave_dodge_targets
 from tests.setup_support import finish_initial_daowen
 from engine.gamedata import INNATE_DAOWEN
+from tests.attack_support import arm_monster
 
 
 def _engine(tmp_path, seed: int = 20260822) -> GameEngine:
@@ -52,13 +53,18 @@ def _dw(entity: Entity, name: str, x: int = 1) -> None:
         x_value=x)
 
 
-def _controlled_combat(engine: GameEngine, monsters: list[Entity]) -> Entity:
+def _controlled_combat(engine: GameEngine, monsters: list[Entity], *, attack_budget: bool = True) -> Entity:
+    """attack_budget=False：怪物保持出厂 1 出手（发完一个道纹回合即尽），用于只验道纹的用例。"""
     player = Entity("轮回者", "轮回者", blood_limit=100, current_hp=100,
                     mana_limit=100, current_mana=100, speed_limit=9, current_speed=9,
                     attack_count=1, attack_power=2)
     engine.state.player = player
     engine.state.friends = []
     engine.state.employees = []
+    # 裁定 B：夹具怪默认要有 2 出手才能走攻击路径（【太极】付 2 出手）。
+    if attack_budget:
+        for m in monsters:
+            arm_monster(m)
     engine.state.enemies = monsters
     engine.state.phase = "in_combat"
     engine.state.combat_subphase = "player_actions"
@@ -340,6 +346,14 @@ def test_failed_resolve_stays_resubmittable_with_same_token(tmp_path):
                           {"token": token, "choices": [good]})
     assert ok["success"], ok
     _pass_player_priority(e)  # 轮回者仍有剩余出手，先交回优先权再回终
+    # 裁定 B：夹具怪有 2 出手，一手道纹后还剩 1 手（不够攻击）——再让敌方结算一手道纹才到回终。
+    if e.state.combat_subphase != "await_round_end":
+        prepared, actor = _prepared_monster_option(e)
+        ok2 = e.execute_action("resolve_monster_phase", {
+            "token": prepared["result"]["token"],
+            "choices": [{"actor_ref": actor["actor_ref"], "daowen": _legal_daowen(actor),
+                         "attack_actions": []}]})
+        assert ok2["success"], ok2
     assert e.execute_action("round_end", {})["success"]
 
 
@@ -371,7 +385,7 @@ def test_user_original_playthrough_no_longer_stucks(tmp_path):
     每回合发动波及=给玩家种/摘标记，同样不得卡死。）"""
     e = _engine(tmp_path, seed=20260822)
     _full_setup(e)
-    _controlled_combat(e, [_magma_lizard()])
+    _controlled_combat(e, [_magma_lizard()], attack_budget=False)  # 每回合一手波及即耗尽预算
     e.state.combat_subphase = "await_round_start"  # 从完整回合循环开始
     for _ in range(3):
         e.state.player.current_hp = e.state.player.blood_limit  # 夹具：避免死者之页中断干扰

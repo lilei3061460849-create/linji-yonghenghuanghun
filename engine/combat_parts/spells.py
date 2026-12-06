@@ -1004,8 +1004,24 @@ class SpellReactionMixin:
                 reason=InterruptReason.SHARDS_INSUFFICIENT, detail=shard_error,
                 trigger_spell_logs=trigger_logs, iteration=iteration)
 
-        # --- 闪避（敌对目标；速度不足=正常中断） ---
+        # --- 【庇护】（敌对目标带余次）：本次选中整笔免疫，代价照付（2026-12-02 §六）---
         hostile = self.state.on_player_side(caster) != self.state.on_player_side(target)
+        shelter_log = self.consume_shelter_on_selection(target, caster) if hostile else None
+        if shelter_log is not None:
+            missed_cost=self.pay_daowen_numeric_cost(daowen,calc,caster,
+                dragon_heart_use=entry_dict.get("dragon_heart_use",0),
+                cost_share_target_ref=entry_dict.get("cost_share_target_ref",""))
+            self.pay_daowen_cooldown(daowen,calc,caster)
+            self.consume_tamper(caster, tamper_rule)
+            caster.mark_daowen_used(daowen)
+            return StepResult(
+                status=StepStatus.SHELTERED, daowen=daowen, x=x,
+                target_ref=target_ref, target_name=target.name,
+                cost_paid=cost_paid, execution={"effects": [missed_cost] if missed_cost else []},
+                detail=f"【庇护】：{target.name}免疫本次选中（剩余 {shelter_log['charges_left']} 次）",
+                trigger_spell_logs=trigger_logs, iteration=iteration)
+
+        # --- 闪避（敌对目标；速度不足=正常中断） ---
         if hostile and dodge_flag:
             if target.current_speed < 1:
                 return StepResult(
@@ -1256,7 +1272,7 @@ class SpellReactionMixin:
             if result.status == StepStatus.COMPLETED and result.execution is not None:
                 previous_damage["value"] = sum(
                     e.get("actual_damage", 0) for e in result.execution.get("effects", []))
-            elif result.status == StepStatus.DODGED:
+            elif result.status in (StepStatus.DODGED, StepStatus.SHELTERED):
                 previous_damage["value"] = 0
 
         entries = self._ordered_trigger_entries(

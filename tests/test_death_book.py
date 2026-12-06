@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 from tests.setup_support import finish_initial_daowen
+from tests.attack_support import arm_attacker
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
@@ -116,10 +117,12 @@ def test_player_mingling_queues_interrupt_and_approve_writes_file(tmp_path):
     engine, book = _engine(tmp_path, "approve")
     engine.state.player.current_hp = 1
     engine.state.enemies.clear()
-    engine.state.enemies.append(Entity(
+    hitman = Entity(
         name="打手", entity_type="怪物", blood_limit=80, current_hp=80,
         mana_limit=20, current_mana=20, speed_limit=1, current_speed=1,
-        attack_count=1, attack_power=20))
+        attack_count=1, attack_power=20)
+    arm_attacker(hitman)   # 裁定 B：攻击须持【太极】且出手 ≥2
+    engine.state.enemies.append(hitman)
     engine.state.combat_subphase = "player_actions"
     skipped = engine.execute_action("skip", {"actor_ref": "player:0"})
     assert skipped["success"], skipped

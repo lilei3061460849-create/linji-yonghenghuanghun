@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 
 from webapp import lab, server
+from tests.attack_support import arm_all_sides
 
 
 @pytest.fixture(autouse=True)
@@ -36,6 +37,9 @@ def _install(engine):
     server.SESSION["last_world"] = None
     server.SESSION["attack"] = None
     assert server._execute("round_start", {"relic_choices": {}})["success"]
+    # 裁定 B（2026-12-02）：角色卡 daowen=[] 的单位不持有【太极】、出厂出手只有 1，攻击不了；
+    # 本文件验的是阵营/槽位/队友结构，不是攻击门禁——夹具让双方都能打一手。
+    arm_all_sides(engine)
 
 
 def _play_hand(engine, actor_ref, target_ref, damage=0):

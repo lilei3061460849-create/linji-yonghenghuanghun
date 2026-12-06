@@ -8,6 +8,7 @@
 - F4：镇魂铁钉/替死鬼/赶尸铃/黄符 处理器补齐。
 """
 import os
+import math
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -144,7 +145,9 @@ def _cast_touzhi(name="聚能", x=1, extra=None):
     engine = _setup()
     player = engine.state.player
     _grant(engine, [name])
-    player.current_mana = 0
+    from tests.setup_support import grant_extra_actions
+    grant_extra_actions(player, 2 * x)            # 裁定 B 后【聚能】X 付 2X 出手
+    player.current_mana = 0                       # 【聚能】的"属性点"由三维反推（Entity.attribute_points_total）
     _add_monster(engine)
     params = {"daowen_name": name, "x": x}
     if extra:
@@ -156,19 +159,24 @@ def _cast_touzhi(name="聚能", x=1, extra=None):
 
 
 def test_juneng_pays_actions_not_resources():
-    """【聚能】（原【透支】母本）的现行口径：支付X次出手换取法限10X%的法力。
+    """【聚能】（原【透支】母本）的现行口径（2026-12-02 用户裁定）：支付 2X 次出手，
+    换取等同 20X% 属性点的法力和速度。
 
-    它不再有枯竭/生命/血限/速度通道——那些是衍生道纹【燃命】【折年】【搏命】。
+    它不再有枯竭/生命/血限通道——那些是衍生道纹【燃命】【折年】【搏命】。
     本用例同时钉住：不产生 pending_exhaust_mana（旧母本的枯竭代价已不存在）。
     """
     engine, player, snap, r = _cast_touzhi()
     assert r["success"], r
     assert player.current_hp == snap["hp"]
     assert player.blood_limit == snap["bl"]
-    assert player.current_speed == snap["sp"]
     assert player.pending_exhaust_mana == 0, "【聚能】只付出手，不产生枯竭代价"
     assert r["execution"]["effects"], "必须真的结算出手换法力"
-    assert player.actions_used_this_round >= 1, "代价是出手"
+    assert player.actions_used_this_round == 2, "代价是 2X 次出手"
+    # 20X%×属性点（三维反推）：当前法力、当前速度各 +gain（平加，各自按上限封顶）
+    gain = math.ceil(player.attribute_points_total * 1 * 20 / 100)   # X=1
+    assert gain > 0 and r["calculation"]["mana_gain"] == gain
+    assert player.current_mana == min(gain, player.mana_limit)
+    assert player.current_speed == min(snap["sp"] + gain, player.speed_limit)
 
 
 def test_ranxue_derivative_costs_life():

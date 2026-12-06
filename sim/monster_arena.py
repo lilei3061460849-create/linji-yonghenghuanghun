@@ -46,7 +46,7 @@ sys.path.insert(0, str(ROOT / "sim"))
 from engine.ai_preview import ActionPreview          # noqa: E402
 from engine.api import GameEngine                    # noqa: E402
 from engine.daowen import DaoWenEngine               # noqa: E402
-from engine.models import Entity                            # noqa: E402
+from engine.models import Entity, StatusEffect             # noqa: E402
 from engine.monsters import make_monster_entity, parse_monster_pool  # noqa: E402
 from tests.setup_support import begin_battle, begin_round, finish_initial_daowen  # noqa: E402
 
@@ -84,8 +84,13 @@ def monster_pool(region: str = "扭曲都市") -> list[dict]:
 
 
 def build_arena(lineup: list[dict], *, seed: int = 0, rng_seed: int = 7,
-                hp_scale: float = 0.25, free_actions: bool = False):
-    """建一座养蛊场：玩家侧只当观众（不参战），enemies 全是互斗的怪物。"""
+                hp_scale: float = 0.25, free_actions: bool = False,
+                attack_budget: bool = True):
+    """建一座养蛊场：玩家侧只当观众（不参战），enemies 全是互斗的怪物。
+
+    attack_budget=True：给每只参赛怪 +1 出手（【疯狂】+1），让它们在裁定 B（【太极】付 2 出手）
+    下每回合能打一次——场景参数，不是规则改动；False 时按出厂 1 出手走（攻击不了）。
+    """
     tmp = Path(tempfile.mkdtemp())
     e = GameEngine(db_path=str(tmp / "arena.db"), save_dir=str(tmp),
                    sealed_candidate_path=str(tmp / "x.json"), rng_seed=rng_seed + seed)
@@ -104,6 +109,11 @@ def build_arena(lineup: list[dict], *, seed: int = 0, rng_seed: int = 7,
         # 让比赛在十几回合内分出胜负，训练循环才跑得动。伤害/代价/道纹一律照原规则。
         m.blood_limit = max(30, int(m.blood_limit * hp_scale))
         m.current_hp = m.blood_limit
+        # 裁定 B（2026-12-02）：攻击＝【太极X】，付 2X 次出手；所有角色出厂出手只有 1 次，
+        # 正式战斗里的怪物默认攻击不了。养蛊场要的是"能打架"的样本，所以这里作为场景
+        # 参数给每只参赛怪 +1 出手（【疯狂】+1，与正文修正项同口径）——不是规则改动。
+        if attack_budget:
+            m.add_status(StatusEffect(name="疯狂", remaining_rounds=-1, value=1, source="养蛊场"))
         monsters.append(m)
     e.state.enemies = monsters
     # 用通用属性表达这件事，引擎里没有任何「养蛊场模式」分支：

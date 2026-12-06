@@ -186,7 +186,9 @@ def test_attack_and_daowen_share_one_pool():
     assert e.combat.bizhong_remaining(p) == 1
     # ② 普攻判定从同一份里再扣 1
     # 交替出手：两次主动行动之间必须经过敌方【跳过】；并给轮回者第二次出手额度。
-    grant_extra_actions(p, 1)
+    # 裁定 B（2026-12-02）：普攻＝【太极】占 2 出手 → 补【太极】并把剩余出手抬到 2。
+    from tests.attack_support import arm_attacker
+    arm_attacker(p, attacks=2)                     # 太极 + 预算 4：杀伐 1 后仍剩 ≥2
     opponent_passes(e)
     p.current_speed = 1   # 攻次=当前速度：压到1，本条只提交1个hit
     prep = e.execute_action("prepare_attack", {})

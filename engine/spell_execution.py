@@ -88,6 +88,7 @@ class ExecutionStatus(str, Enum):
 class StepStatus(str, Enum):
     COMPLETED = "completed"      # 正常完成，效果已落地
     DODGED = "dodged"            # 目标闪避，未造成效果但代价已付
+    SHELTERED = "sheltered"      # 目标受【庇护】免疫本次选中（2026-12-02），未造成效果但代价已付
     SKIPPED = "skipped"          # 该步有条件跳过（目标已失效/坠落目标未飞行等）
     INTERRUPTED = "interrupted"  # 本步失败导致**整个法术**中断
     FAILED = "failed"            # 系统级失败（引擎/程序错误）
@@ -367,6 +368,9 @@ class StepResult:
                    "execution": self.execution}
         elif self.status == StepStatus.DODGED:
             log = {"daowen": self.daowen, "target": self.target_name, "dodged": True}
+        elif self.status == StepStatus.SHELTERED:
+            log = {"daowen": self.daowen, "target": self.target_name, "sheltered": True,
+                   **({"detail": self.detail} if self.detail else {})}
         elif self.status == StepStatus.SKIPPED:
             log = {"daowen": self.daowen, "skipped": self.detail or True}
         else:
@@ -648,7 +652,7 @@ class SpellExecution:
 
     def _executed_count(self) -> int:
         return sum(1 for r in self.results
-                   if r.status in (StepStatus.COMPLETED, StepStatus.DODGED))
+                   if r.status in (StepStatus.COMPLETED, StepStatus.DODGED, StepStatus.SHELTERED))
 
     def _run_action(self, step, *, iteration: int) -> None:
         index = self._step_index.get(id(step))

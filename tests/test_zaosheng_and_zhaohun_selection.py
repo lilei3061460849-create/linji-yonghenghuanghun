@@ -12,6 +12,7 @@ from engine.gamedata import INNATE_DAOWEN
 from engine.models import DaoWen, DaoWenInstance, Entity, Relic
 from engine.yaoguai import BANNER_NAME, owned_yaoguai
 from tests.setup_support import finish_initial_daowen
+from tests.attack_support import NONPLAYER_DEFAULT_DAOWEN
 
 
 def _grant_daowen(entity, name):
@@ -200,8 +201,8 @@ def test_zaosheng_signature_daowen_does_not_charge_owner_pages():
     result = _create(e)
     assert result["success"], result
     being = owned_yaoguai(e.state)[0]
-    # 签名道纹 1 种 + 先天道纹 4 种（出生自带）；只有签名道纹占妖怪自己的页。
-    assert len(being.dao_wen) == 1 + len(INNATE_DAOWEN), f"签名道纹 + 先天：{list(being.dao_wen)}"
+    # 签名道纹 1 种 + 先天道纹 4 种（出生自带）+ 过渡口径的【太极】（非玩家角色出厂带）；只有签名道纹占妖怪自己的页。
+    assert len(being.dao_wen) == 1 + len(NONPLAYER_DEFAULT_DAOWEN), f"签名道纹 + 先天：{list(being.dao_wen)}"
     assert any(r.name == "痛苦的偏爱" for r in being.relics) or True
     # 偏爱遗物若在场，也不占页（重构1）；先天道纹也不占页（2026-12-01）。
     assert being.pages_used == len(being.acquired_daowen) == 1 <= being.load_capacity

@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine
 from engine.models import Consumable, Entity
 from tests.setup_support import finish_initial_daowen
+from tests.attack_support import arm_monster
 
 
 def _engine(tmp_path, region="扭曲都市", seed=31):
@@ -208,6 +209,7 @@ def test_wanjunyin_redirect_is_a_respond_window_choice(tmp_path):
     player = engine.state.player
     enemy = Entity("靶怪", "怪物", blood_limit=100, current_hp=100,
                    attack_count=2, attack_power=10)
+    arm_monster(enemy)  # 裁定 B：靶怪要能攻击（【太极】＋出手 2）
     engine.state.enemies = [enemy]
     engine.state.consumables = [_tool("万钧印")]
     assert engine.execute_action("prepare_attack", {"actor_ref": "enemy:0"})["success"]

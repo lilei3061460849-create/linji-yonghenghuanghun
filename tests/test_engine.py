@@ -701,7 +701,8 @@ def test_spells_trigger():
             p.spells.append(Spell(name=sn, required_daowen=req, trigger_condition="", effect_flow=""))
         return p
 
-    # 后发制人：受伤害前→庇护，应挡掉伤害
+    # 后发制人：受伤害前→庇护。【庇护】（2026-12-02 §六）免疫的是「被敌方选中」：本击的
+    # 选中已经发生、挡不下这 20 伤；庇护余次挂在身上，下一次被选中才整笔免疫。
     st = GameState(); st.player = mkplayer([("后发制人",["庇护"])])
     m = Entity(name="打手", entity_type="怪物", blood_limit=120, current_hp=120, attack_count=1, attack_power=20)
     st.enemies.append(m)
@@ -712,9 +713,14 @@ def test_spells_trigger():
         ]}},
         "after": {},
     })
-    assert st.player.current_hp == 60, f"后发制人应挡掉20伤，实HP{st.player.current_hp}"
     assert "spell_logs" in r and r["spell_logs"], "应触发后发制人"
-    print(f"  ✓ 后发制人：受伤害前发动庇护，挡掉20伤(HP仍{st.player.current_hp})")
+    assert st.player.current_hp == 40, f"本击的选中已发生，20伤照常落地，实HP{st.player.current_hp}"
+    assert st.player.get_status_value("庇护") == 10, "庇护余次已挂在身上"
+    r_next = combat.resolve_attack(m, st.player, spell_choices={
+        "before": {"后发制人": {"use": False}}, "after": {}})
+    assert r_next.get("shelter") and st.player.current_hp == 40, "下一次被选中整笔免疫"
+    assert st.player.get_status_value("庇护") == 9
+    print(f"  ✓ 后发制人：受伤害前发动庇护，本击照常落地，下一次选中免疫(HP{st.player.current_hp})")
 
     # 生生不息：失血后→再生
     st2 = GameState(); st2.player = mkplayer([("生生不息",["再生"])])

@@ -140,7 +140,7 @@ def fight(engine: GameEngine, encounter_id: str, timeline: list[dict[str, Any]],
                 damage = min(max(0, int(engine.state.player.effective_attack_power())), remaining)
                 remaining -= damage
                 hits.append({"target_ref": target["ref"], "damage": damage,
-                             "dodge": False, "parry": False, "blood_shadow": False,
+                             "dodge": False, "blood_shadow": False,
                              "spell_choices": decline_spells(target)})
             resolved = call(engine, "resolve_attack", {"token": prepared["token"], "hits": hits})
             timeline.append({"type": "player_attack", "battle": engine.state.current_battle,

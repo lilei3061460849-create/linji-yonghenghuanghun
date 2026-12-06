@@ -5,6 +5,7 @@ from engine.monsters import make_monster_entity, parse_monster_pool
 from engine.daowen import ResonanceEngine
 from engine.custom_resources import validate_spec
 from engine.gamedata import INNATE_DAOWEN
+from tests.attack_support import NONPLAYER_DEFAULT_DAOWEN_SET
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,7 +27,7 @@ def test_legacy_panel_retypes_relic_without_losing_ability():
     m = make_monster_entity({"name": "旧面板", "blood_limit": 100,
                              "mana_limit": 5, "speed_limit": 2,
                              "dao_wen": {"疯狂": 3, "减速": 2, "杀伐": None}})
-    assert set(m.dao_wen) == {"杀伐", *INNATE_DAOWEN}  # 先天道纹出生自带
+    assert set(m.dao_wen) == {"杀伐", *NONPLAYER_DEFAULT_DAOWEN_SET}  # 先天道纹出生自带＋过渡【太极】
     assert {"疯狂", "减速"} <= {r.name for r in m.relics}
 
 

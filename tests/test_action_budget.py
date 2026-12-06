@@ -5,7 +5,7 @@ DM裁定记录：
 - 出手次数：所有角色按`action_count`（基础1次 +【疯狂】/【无力】/【蓄锐·增】等修正）；
   造物不另设上限；怪物与玩家侧共用交替优先权及同一预算。
 - 普攻本身不消耗速度；速度消耗只来自正文明确的闪避等机制。
-- 消耗1出手的动作：attack、use_daowen(含指挥朋友/员工)、deploy_employee(消耗玩家的出手)、
+- 消耗出手的动作：attack（＝【太极X】，付 2X 出手，2026-12-02 裁定 B）、use_daowen(含指挥朋友/员工，1手)、deploy_employee(消耗玩家的出手)、
   declare_escape（逃跑）一次付清公式价出手
   （2026-11-10：max(1, 敌方最高当前速度−自身当前速度)，最低为1）。
 - 不消耗出手：consume_item(原文明确)、use_resonance(可任意时刻插队)。
@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-from tests.attack_support import resolve_attack as resolve_player_attack
+from tests.attack_support import resolve_attack as resolve_player_attack, grant_taiji
 from tests.monster_phase_support import resolve_monster_phase
 from engine.api import GameEngine
 from engine.models import Entity, DaoWen, DaoWenInstance, Consumable, StatusEffect, Relic
@@ -68,14 +68,26 @@ def _new_engine(db_suffix: str, speed_points: int = 8) -> GameEngine:
 # ========================================================================
 
 def test_player_action_count_formula_and_budget_enforced():
-    """所有角色基础1出手；用后既不能抢优先权，也没有第二份预算。"""
+    """所有角色基础1出手；用后既不能抢优先权，也没有第二份预算。
+
+    裁定 B（2026-12-02）：攻击＝【太极X】，付 2X 次出手，没有"普攻"。先钉门禁——
+    不持有【太极】攻击不了；持有【太极】但只剩 1 手也攻击不了；再把预算抬到 2
+    （【疯狂】+1，与正文修正项同口径）：一次攻击付清 2 手，第二次被拒。
+    """
     engine = _new_engine("player_budget", speed_points=8)
     player = engine.state.player
     assert player.action_count == 1
-    first = resolve_player_attack(engine, player.name, [])
+    no_taiji = resolve_player_attack(engine, player.name, [], arm=False)
+    assert no_taiji["success"] is False and "【太极】" in no_taiji["error"], no_taiji
+    grant_taiji(player)
+    one_hand = resolve_player_attack(engine, player.name, [], arm=False)
+    assert one_hand["success"] is False and "需2次" in one_hand["error"], one_hand
+    assert player.actions_used_this_round == 0, "门禁拒绝不扣出手"
+    grant_extra_actions(player, 1)  # 预算 2
+    first = resolve_player_attack(engine, player.name, [], arm=False)
     assert first["success"] is True, first
-    assert player.actions_used_this_round == 1
-    second = resolve_player_attack(engine, player.name, [])
+    assert player.actions_used_this_round == 2, "一次【太极】攻击付 2 出手"
+    second = resolve_player_attack(engine, player.name, [], arm=False)
     assert second["success"] is False
     assert "出手" in second["error"]
 
@@ -177,18 +189,21 @@ def test_consume_item_and_resonance_do_not_consume_budget():
 # ========================================================================
 
 def test_ally_command_daowen_shares_same_budget_pool_as_attack():
-    """边界：同一实体的攻击与道纹共用同一份出手预算，不是分别独立计数"""
+    """边界：同一实体的攻击与道纹共用同一份出手预算，不是分别独立计数
+
+    裁定 B：一次【太极】攻击付 2 手，道纹付 1 手——夹具补到 3 手，正好一手攻击＋一次道纹。"""
     engine = _new_engine("shared_pool")
     player = engine.state.player
-    grant_extra_actions(player, 1)  # 夹具补到2手，验证攻击/道纹确实共用同一池
+    grant_extra_actions(player, 2)  # 夹具补到3手（攻击 2 ＋ 道纹 1），验证攻击/道纹确实共用同一池
     player.dao_wen["杀伐"] = DaoWenInstance(DaoWen(name="杀伐", formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
     r1 = resolve_player_attack(engine, player.name, [])
     assert r1["success"] is True
+    assert player.actions_used_this_round == 2
     assert engine.execute_action("skip", {"actor_ref": "enemy:0"})["success"]
     r2 = engine.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target": "靶怪"})
     assert r2["success"] is True, "第2次出手仍可发动道纹（与攻击共用同一份预算）"
     r3 = engine.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target": "靶怪"})
-    assert r3["success"] is False, "2次出手用完后，再发动道纹应被拒绝"
+    assert r3["success"] is False, "3次出手用完后，再发动道纹应被拒绝"
 
 
 def test_failed_target_lookup_does_not_consume_budget():

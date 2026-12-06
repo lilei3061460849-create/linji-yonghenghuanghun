@@ -2277,9 +2277,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                               blood_shadow_cost_share_target_ref: str = "",
                               dodge_relic_target_ref: str = "",
                               wave_count: int = 0, activation_x: int = 0) -> tuple[dict, Optional[list[Entity]]]:
-        """结算显式闪避，并直接返回本次AOE目标，避免跨行动保存临时跳过状态。
-        波及X：按显式提交逐目标建立/解除波及标记，日志返回 wave_marked/wave_unmarked。"""
-        log = {"must_hit": False, "dodged_names": [], "fully_dodged": False}
+        """结算敌方选中受击方时的免疫（【庇护】）与显式闪避，直接返回本次AOE目标，
+        避免跨行动保存临时跳过状态。波及X：按显式提交逐目标建立/解除波及标记，
+        日志返回 wave_marked/wave_unmarked。
+        【庇护】（2026-12-02 §六）：受庇护者被敌方选中即消耗 1 次、本次效果整笔失效
+        （fully_dodged=True 为调用方的"效果未生效"口径）；必中不拦庇护。"""
+        log = {"must_hit": False, "dodged_names": [], "sheltered_names": [], "fully_dodged": False}
         hostile_possible = (target is not None and self._hostile_to(actor, target))
         # 必中X self-buff（remaining_rounds>0）：必中但不消耗次数
         _bizhong_st = next((s for s in actor.status_effects if s.name == "必中"), None)
@@ -2291,6 +2294,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         if hostile_possible and self.combat.bizhong_remaining(actor) > 0:
             log["must_hit"] = self.combat.consume_bizhong(actor)
             if log["must_hit"] and name != "共罪":
+                return log, None
+        if hostile_possible and name not in ("共罪", "波及"):
+            shelter = self.combat.consume_shelter_on_selection(target, actor)
+            if shelter is not None:
+                log["sheltered_names"].append(shelter)
+                log["fully_dodged"] = True
                 return log, None
         if blood_shadow:
             if (target is None or not self._hostile_to(actor, target)
@@ -2329,6 +2338,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 if not hostile or log["must_hit"]:
                     accepted.append(ent)
                     continue
+                shelter = self.combat.consume_shelter_on_selection(ent, actor)
+                if shelter is not None:
+                    log["sheltered_names"].append(shelter)
+                    continue
                 if entry.get("blood_shadow"):
                     if not self.state._relic_active(ent, "血影") or ent.current_hp <= 10:
                         raise ValueError(f"{ent.name}不能使用血影")
@@ -2347,7 +2360,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 else:
                     accepted.append(ent)
             log["blood_pact_targets"] = [entity.name for entity in accepted]
-            # 2026-10-31：目标数随 X，不再写死 2——全体被闪避/血影挡下才算全免。
+            # 2026-10-31：目标数随 X，不再写死 2——全体被庇护免疫/闪避/血影挡下才算全免。
             log["fully_dodged"] = len(accepted) != wave_count
             return log, accepted
 
@@ -2374,6 +2387,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 if log["must_hit"]:
                     marked = self.combat._toggle_wave_mark(ent, actor, activation_x=activation_x)
                     (wave_marked if marked else wave_unmarked).append(ent.name)
+                    continue
+                shelter = self.combat.consume_shelter_on_selection(ent, actor)
+                if shelter is not None:
+                    log["sheltered_names"].append(shelter)
                     continue
                 if entry["blood_shadow"]:
                     if not self.state._relic_active(ent, "血影") or ent.current_hp <= 10:
@@ -2730,11 +2747,29 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     def _other_spell_side(side: str) -> str:
         return "opponent_side" if side == "player_side" else "player_side"
 
-    def _spell_step_payment(self, actor: Entity, _step, _index, *, submitter_ref: str = ""):
+    def _spell_step_action_cost(self, actor: Entity, step, index: int, x: int = 1) -> int:
+        """法术里一步要付的出手数：默认 1；道纹自身声明更多出手（【聚能】2X）时按其声明。
+
+        2026-12-02 用户裁定【聚能X】支付 2X 次出手——直接发动与经法术发动同一口径，
+        不能因为进了法术流程就把 2X 缩成 1。
+        """
+        base = 1
+        daowen_name = getattr(step, "daowen", None)
+        if not daowen_name:
+            return base
+        try:
+            calc = DaoWenEngine.resolve(daowen_name, max(1, int(x or 1)), caster=actor)
+        except Exception:
+            return base
+        return max(base, int(calc.get("action_cost", 0) or 0) or base)
+
+    def _spell_step_payment(self, actor: Entity, _step, _index, *, submitter_ref: str = "",
+                            step_x: int = 1):
         """每个实际效果步骤开始前的统一扣费（施法与瞬发共用）。
 
         【操纵】覆盖「施展自定义法术」：因此**每一步**都是一次行动选择，
-        由谁提交这次施法（submitter_ref）决定它是否合法，并通过才扣1次名额。
+        由谁提交这次施法（submitter_ref）决定它是否合法，并通过才扣名额。
+        扣 1 次；步骤道纹自身声明了更多出手（【聚能】2X）时一次付清。
         """
         if (not actor.is_alive or actor.has_retreated
                 or self.state.is_sealed_away(actor)):
@@ -2744,7 +2779,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             actor, "施展自定义法术", {"controller_ref": submitter_ref})
         if caozuo_error:
             return caozuo_error.get("error")
-        error = self._consume_action_or_error(actor, action_type="cast")
+        cost = self._spell_step_action_cost(actor, _step, _index, step_x)
+        if cost > 1:
+            error = self._consume_actions_or_error(
+                actor, cost, action_label=f"法术步骤·{_step.daowen}", action_type="cast")
+        else:
+            error = self._consume_action_or_error(actor, action_type="cast")
         return error.get("error") if error else None
 
     def _bind_spell_step_payment(self, execution, submitter_ref: str = "") -> None:
@@ -2757,7 +2797,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         execution.submitter_ref = submitter_ref
         execution.before_step = (
             lambda step, index: self._spell_step_payment(
-                execution.caster, step, index, submitter_ref=submitter_ref))
+                execution.caster, step, index, submitter_ref=submitter_ref,
+                step_x=(execution.request.steps[index].x
+                        if index < len(execution.request.steps) else 1)))
 
     def _spell_window_payload(self) -> Optional[dict]:
         if not self.combat._spell_stack:

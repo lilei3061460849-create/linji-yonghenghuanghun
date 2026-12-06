@@ -7,6 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 from engine.world import WorldActorState, WorldClock, WorldMap, WorldState
 from engine.gamedata import INNATE_DAOWEN
+from tests.attack_support import NONPLAYER_DEFAULT_DAOWEN, NONPLAYER_DEFAULT_DAOWEN_SET
 
 
 def _open_map(width=7, height=7):
@@ -1017,9 +1018,9 @@ def test_repeated_zaosheng_creates_another_map_yaoguai_without_growing_the_first
     being = beings[0]
     assert being.created_by_runtime_id == engine.state.player.runtime_id
     assert len(being.preferences) == 1
-    assert len(being.dao_wen) == 1 + len(INNATE_DAOWEN)  # 造生给定的 1 种 + 先天道纹出生自带
-    # 造生给定的是「签名道纹」，出生自带的【透支】不算。
-    signature_daowen = next(name for name in being.dao_wen if name not in INNATE_DAOWEN)
+    assert len(being.dao_wen) == 1 + len(NONPLAYER_DEFAULT_DAOWEN)  # 造生给定的 1 种 + 出厂自带（先天 4＋过渡【太极】）
+    # 造生给定的是「签名道纹」，出厂自带的先天道纹／【太极】不算。
+    signature_daowen = next(name for name in being.dao_wen if name not in NONPLAYER_DEFAULT_DAOWEN_SET)
     assert first["result"]["signature_daowen"] == signature_daowen
     assert being.runtime_id in engine.state.world_state["actors"]
 
@@ -1049,8 +1050,8 @@ def test_repeated_zaosheng_creates_another_map_yaoguai_without_growing_the_first
     assert being.created_being_vision_range == 1
     assert engine.state.world_state["actors"][being.runtime_id]["vision_range"] == 1
     assert len(being.preferences) == 1
-    assert set(being.dao_wen) == {signature_daowen, *INNATE_DAOWEN}
-    assert len(second_being.preferences) == 1 and len(second_being.dao_wen) == 1 + len(INNATE_DAOWEN)
+    assert set(being.dao_wen) == {signature_daowen, *NONPLAYER_DEFAULT_DAOWEN_SET}
+    assert len(second_being.preferences) == 1 and len(second_being.dao_wen) == 1 + len(NONPLAYER_DEFAULT_DAOWEN)
 
 
 def test_reincarnator_trade_requires_fair_offer_and_transfers_atomically(tmp_path):
@@ -2184,7 +2185,9 @@ def test_seeded_open_world_run_reaches_crown_ending_and_exports_engine_events():
     """
     from engine.world import CROWN_HOLD_WORLD_TURNS
 
-    crown_seed = 2
+    # 2026-12-02 裁定 B 后轮回者不再自带普攻（攻击须经【太极】修习，获取途径待裁定），
+    # 原 seed=2 的结局变为"玩家阵亡"；按本用例的约定换钉一个仍把冠冕带出副本的种子。
+    crown_seed = 23
     replay = run_playthrough(crown_seed, include_winner_snapshot=True,
                              blood_points=11, speed_points=6, mana_points=8)
     final = replay["final_state"]
@@ -2289,8 +2292,10 @@ def test_replay_terminates_on_a_crown_ending_instead_of_hanging():
     """
     # 2026-11-01：开局池换血（透支出生自带、操作/迟滞入环）后，原种子 8 会在
     # 地图遭遇里阵亡；改用仍能走到冠冕的种子，断言口径不变。
+    # 2026-12-02：裁定 B 后轮回者不再自带普攻（攻击须经【太极】修习），种子 4 改为
+    # 地图遭遇阵亡；同样换钉一个仍走到冠冕离场的种子（含 world_wait、含 1 场遭遇）。
     replay = run_playthrough(
-        seed=4, region="龙心谷", player_name="测试轮回者",
+        seed=32, region="龙心谷", player_name="测试轮回者",
         blood_points=11, speed_points=6, mana_points=8,
     )
 

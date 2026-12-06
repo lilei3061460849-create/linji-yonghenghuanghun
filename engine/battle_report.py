@@ -181,6 +181,10 @@ def format_round_start(round_no: int, rs_result: dict, player: Any, enemies: lis
     return lines
 
 
+_NUMERIC_COST_CN = {"fatigue_cost": "速度", "exhaust_cost": "枯竭登记", "mana_cap_cost": "法限",
+                    "speed_cap_cost": "速限", "mutation_cost": "异变"}
+
+
 def _render_effect(eff: dict | str) -> str:
     """把引擎的结构化效果或已有机制日志转成文字，不另造数值。"""
     if isinstance(eff,str):
@@ -269,6 +273,15 @@ def _render_effect(eff: dict | str) -> str:
         return f"{eff.get('caster')} 发动【背负】：替 {eff.get('target')} 承担受到伤害"
     if t == "shanghen":
         return f"{eff.get('target')} 获得【伤痕】"
+    # 数值代价的支付回执（【日灼】速度X、【枯竭】登记、【异变】代价……）：只陈述谁付了什么、
+    # 付了多少；不把 rule-engine 的 ctx（含进程级递增 event_id）倒进战报——那是调试上下文，
+    # 不是对局事实，且会让同一 seed 的两份战报无谓地不一致。
+    if t in _NUMERIC_COST_CN:
+        who = eff.get("payer") or eff.get("entity") or eff.get("target")
+        text = f"{who} 支付{_NUMERIC_COST_CN[t]} {eff.get('actual_paid', eff.get('paid'))}"
+        if "speed_before" in eff and "speed_after" in eff:
+            text += f"（速度 {eff['speed_before']}→{eff['speed_after']}）"
+        return text
     if t == "nilin_setup":
         return f"{eff.get('target')} 获得【逆鳞】"
     if t == "self_attack":
@@ -279,9 +292,10 @@ def _render_effect(eff: dict | str) -> str:
            "shield_absorbed": "格挡吸收", "hp_before": "生命(前)",
            "hp_after": "生命(后)", "died": "是否命零", "duration": "持续",
            "status": "状态", "note": "说明", "damage_type": "伤害类型"}
-    # 已知字段译成中文；未知字段保持 键=值 原样透传（不推算、不编造数值）
+    # 已知字段译成中文；未知字段保持 键=值 原样透传（不推算、不编造数值）。
+    # ctx / rule_trace 是 rule-engine 的调试上下文（含进程级递增 event_id），不是对局事实，不进战报。
     parts = [(f"{_CN[k]}{v}" if k in _CN else f"{k}={v}") for k, v in eff.items()
-             if k != "type" and v not in (None, "", 0, False)]
+             if k not in ("type", "ctx", "rule_trace") and v not in (None, "", 0, False)]
     head = f"结算·{t}" if t else "结算"
     return head + ("：" + "，".join(parts) if parts else "")
 

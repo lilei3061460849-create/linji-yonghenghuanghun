@@ -16,7 +16,7 @@ from ..dm_rulings import Interrupt
 from ..combat_events import CombatEvent, CombatEventType, register_combat_event_observer
 from ..combat_hooks import CombatHookManager
 from ..effect_context import EffectContext, make_context, normalize_context
-from ..gamedata import INNATE_DAOWEN
+from ..gamedata import INNATE_DAOWEN, MARTIAL_DAOWEN
 from ..mechanisms import MECHANISMS, Phase, TriggerBus, TriggerContext
 from ..resolution import KIND_EFFECT, resolution_frame
 from ..personality import remove_personality
@@ -71,17 +71,32 @@ class MonsterPhaseMixin:
             self._resonance_rewrites.pop(id(entity), None)
         return dest
 
-    def _monster_attack_actions(self, m: Entity, activated: set) -> int:
-        """怪物攻击出手数 = 1 + 疯狂X(自身状态)。
+    # 2026-12-02 用户裁定 B：攻击＝【太极X】，每次攻击支付 2X 次出手（X=1 → 2 出手），
+    # 且必须持有后天道纹【太极】；没有"普攻"。怪物同口径（「5对」）。
+    ATTACK_ACTION_COST = 2
 
+    def monster_can_attack(self, m: Entity) -> bool:
+        """怪物能否攻击：持有【太极】且剩余出手 ≥ 2（太极 2X，2026-12-02 用户裁定 B）。"""
+        if "太极" not in m.dao_wen:
+            return False
+        remaining = self.single_round_action_count(m) - m.actions_used_this_round
+        return remaining >= self.ATTACK_ACTION_COST
+
+    def _monster_attack_actions(self, m: Entity, activated: set) -> int:
+        """怪物本回合可发起的攻击次数 = 剩余出手 // 2（【太极X】2X 次出手，2026-12-02 用户裁定 B）。
+
+        基础出手 1 → 0 次攻击；【疯狂】/【癫狂之脑】等把预算抬到 ≥2 才能攻击 1 次。
+        不持有【太极】的怪物不能攻击（prepare 直接给 0 个攻击组，但仍可发动道纹）。
         疯狂2026-08-17全局裁定：发动方把疯狂状态盖到所有角色，怪物从自身状态读+X。
         发动当回合的状态在resolve阶段才落下，prepare在本回合道纹结算前已快照出手数，
         因此疯狂自下回合生效的时序不变。
         高爆手雷修改的是每轮攻击中的"攻击次数"，不再同时削减攻击出手数。
         2026-10-03：【狂暴】道纹删除，原"+1 出手"加成随之移除。
         """
-        # 新旧入口共用同一出手预算：疯狂只修正预算，不再额外生成攻击组。
-        return 1 if m.actions_used_this_round < self.single_round_action_count(m) else 0
+        if "太极" not in m.dao_wen:
+            return 0
+        remaining = self.single_round_action_count(m) - m.actions_used_this_round
+        return max(0, remaining // self.ATTACK_ACTION_COST)
 
     def _combat_entity_refs(self) -> dict[str, Entity]:
         """为两阶段决策提供本场稳定的显式目标引用，避免同名实体歧义。
@@ -169,6 +184,9 @@ class MonsterPhaseMixin:
             )
             if not monster.has_status("干扰") and not is_seal_reentry_whiteboard:
                 for name, inst in monster.dao_wen.items():
+                    # 【太极】只经攻击行动结算（裁定 B），不是可发动的道纹选项。
+                    if name in MARTIAL_DAOWEN:
+                        continue
                     # 【唯一】（2026-11-02 修复1）：锁死的道纹不再公布为可选行动。
                     # 2026-11-30：不再按"本回合已发动过"过滤（回合内可重复发动）。
                     if (not monster.can_use_daowen(name)
@@ -322,8 +340,8 @@ class MonsterPhaseMixin:
             for target_option in attack_targets:
                 entity = refs[target_option["ref"]]
                 blood_pact_options = self.blood_shadow_cost_share_options(entity)
-                # 怪物攻击与玩家攻击同一套逐击契约，
-                # 目标侧可选防御也照同一套字段暴露（闪避/招架都要付当前速度）。
+                # 怪物攻击与玩家攻击同一套逐击契约，目标侧可选防御也照同一套字段暴露
+                # （闪避/招架都要付当前速度；招架是通用规则·§七，人人可用，不是道纹）。
                 target_option["can_dodge"] = entity.current_speed > 0
                 target_option["can_parry"] = entity.current_speed > 0
                 target_option["can_blood_shadow"] = (
@@ -382,8 +400,16 @@ class MonsterPhaseMixin:
         return {"round": self.state.current_round, "actors": actors, "skipped": skipped}
 
     def _monster_can_pay_calc_cost(self, caster: Entity, calc: dict) -> bool:
-        """怪物候选预检与实际支付共用资源校验；血契额外支付不在此预检。"""
-        if caster is None or caster.entity_type != "怪物":
+        """怪物阶段候选预检与实际支付共用资源校验；血契额外支付不在此预检。
+
+        2026-12-02：预检覆盖怪物阶段里**所有**自行付款的行动者（怪物、[造物]、对垒
+        轮回者等），不再只看 entity_type=="怪物"。此前非怪物一律放行，prepare 会给
+        法力 3 的胚兽公布 X=30 的【召唤】（法力 60），驱动方每次挑中都被 resolve 跳过
+        （daowen_skipped），出手永远用不完、回合结算不到头（整局停在"map combat did
+        not reach a legal battle end"）。先天【召唤】出生自带后，造物也会再召唤，这条
+        路径必然被走到。实际结算用的是同一个 validate_numeric_cost，预检口径一致。
+        """
+        if caster is None:
             return True
         for key, resource in (
                 ("cost_hp", "生命"), ("cost_blood_limit", "血限"),
@@ -398,6 +424,11 @@ class MonsterPhaseMixin:
             except ValueError:
                 return False
         if calc.get("forget_daowen", 0) > len(getattr(caster, "dao_wen", {}) or {}):
+            return False
+        # 出手代价（【聚能】2X 次；【召唤】0 次）：付不起就不公布，与玩家侧
+        # available_actions 的候选上限同口径。
+        action_cost = int(calc.get("action_cost", 0) or 0)
+        if action_cost > max(0, self.single_round_action_count(caster) - caster.actions_used_this_round):
             return False
         if calc.get("cost_type") == "消耗" and calc.get("cost", 0) > 0:
             try:
@@ -452,22 +483,24 @@ class MonsterPhaseMixin:
     def _monster_x_exchange_cap(monster: Entity, effective_name: str) -> int:
         """纯交换型道纹（【聚能】）的 X 上限：没有"值得换"的量就别换。
 
-        【聚能】X 支付 X 次出手、换来法限 10X% 的法力。怪物一旦把 X 顶到
-        法限所允许的最大值，就会把整回合出手全烧成法力，然后既没有出手打人，
-        法力也已经满了——这不是策略，是把自己的回合空转掉。
+        【聚能】X 支付 2X 次出手，换来等同 20X% 属性点的法力**和速度**（2026-12-02 用户
+        裁定重定义；每 X 约换 ⌈属性点×20%⌉ 点，属性点＝monster.attribute_points_total）。
+        怪物一旦把 X 顶到上限，就会把整回合出手全烧成已经满了的资源，然后既没有出手
+        打人、法力速度也都满了——这不是策略，是把自己的回合空转掉。
 
-        这里给的是**决策端的上限**（怪物自主选择时最多换到这个 X），
-        与规则代价无关：规则仍允许更大的 X，也允许 X 继续放大到法限对应的上限；
-        只是引擎替怪物做决策时不该主动选择"换来用不掉的法力"。
-        判定标准写成"剩余法力空间 / 每 X 换到的法力"，与【聚能】条文同源
-        （法限 10X%），不另写一张数值表。
+        这里给的是**决策端的上限**（怪物自主选择时最多换到这个 X），与规则代价无关：
+        规则仍允许更大的 X；只是引擎替怪物做决策时不该主动选择"换来用不掉的资源"。
+        判定标准写成"剩余空间 / 每 X 换到的量"，与【聚能】条文同源，不另写数值表；
+        法力与速度取剩余空间较大者——换来的两者同量，任一有空间就不算白换。
         """
         if effective_name != "聚能":
             return MonsterPhaseMixin._DAOWEN_X_PROBE_CAP
-        space = max(0, int(monster.mana_limit) - int(monster.current_mana))
+        mana_space = max(0, int(monster.mana_limit) - int(monster.current_mana))
+        speed_space = max(0, int(monster.speed_limit) - int(monster.current_speed))
+        space = max(mana_space, speed_space)
         if space <= 0:
             return 0
-        per_x = max(1, math.ceil(int(monster.mana_limit) / 10))
+        per_x = max(1, math.ceil(int(monster.attribute_points_total) * 20 / 100))
         return max(1, math.ceil(space / per_x))
 
     def _resolve_monster_daowen_choice(
@@ -740,7 +773,14 @@ class MonsterPhaseMixin:
             # 道纹递增（升级）机制已废止。X 恒为面板/借用时写定的值，
             # 重复发动按同一 X 计费，不再随发动次数累加。
         monster.mark_daowen_used(effective_name)
-        monster.actions_used_this_round += 1
+        # 出手记账按条文（2026-12-02 用户裁定，任何角色同口径）：calc["action_cost"]
+        # 给出本次发动占用几次出手——【聚能】2X、【召唤】0；没有该键的道纹仍是 1 次。
+        # prepare 探测与反应后预检（_monster_can_pay_calc_cost）已按同一口径过滤，
+        # 这里再守一次预算，超付即整次提交回滚。
+        action_cost = max(0, int(calc.get("action_cost", 1) or 0))
+        if monster.actions_used_this_round + action_cost > self.single_round_action_count(monster):
+            raise ValueError(f"{monster.name}剩余出手不足以发动【{name}X={effective_x}】（需{action_cost}次）")
+        monster.actions_used_this_round += action_cost
         self.consume_tamper(monster,tamper_rule)
         self.pay_daowen_cooldown(effective_name,calc,monster)
         aoe_targets_override = None
@@ -1138,6 +1178,7 @@ class MonsterPhaseMixin:
             options = {o["name"] for o in expected[actor_ref]["daowen_options"]}
             if not options and dao_choice is not None:
                 raise ValueError(f"{monster.name}本次没有合法道纹选项，daowen必须为null")
+            dao_cast = False
             for dao_obj in (dao_choice,):
                 if not isinstance(dao_obj, dict):
                     continue
@@ -1148,6 +1189,7 @@ class MonsterPhaseMixin:
                 dao_result = self._resolve_monster_daowen_choice(
                     monster, dao_obj, refs, activated, prepared_option,
                 )
+                dao_cast = dao_cast or bool(dao_result.get("daowen_activated"))
                 results.append(dao_result)
                 if not monster.is_alive or self.is_redemption_pending(monster):
                     break
@@ -1155,9 +1197,10 @@ class MonsterPhaseMixin:
                 continue
 
             attack_actions = choice.get("attack_actions")
-            # 只交道纹也需要记账：道纹结算未必自增 actions_used_this_round，
-            # 而子阶段路由按「本回合是否已出手」判断回合是否走完。
-            if isinstance(dao_choice, dict):
+            # 只交道纹也需要记账：跳过（付不起）或被反应法术打断的发动没有在结算内
+            # 扣过出手，这里按 1 次计，免得同一候选被驱动方反复挑中、回合结算不到头。
+            # 成功发动的出手已在结算内按条文扣过（【聚能】2X、【召唤】0），不再另加。
+            if isinstance(dao_choice, dict) and not dao_cast:
                 monster.actions_used_this_round = max(monster.actions_used_this_round, 1)
             # 出手数按prepare快照校验：2026-08-17疯狂全局裁定后，状态在本actor
             # 道纹结算中即盖到全场，若此处按当前状态重算会把"自下回合生效"提前到
@@ -1192,15 +1235,18 @@ class MonsterPhaseMixin:
                 hits = attack_action["hits"]
                 if len(hits) != hits_per_action:
                     raise ValueError(f"{monster.name}每个攻击出手必须提交{hits_per_action}次命中选择")
-                monster.actions_used_this_round += 1
+                # 【太极】2X：一次攻击行动占 2 次出手（2026-12-02 用户裁定 B，怪物同口径）。
+                if (monster.actions_used_this_round + self.ATTACK_ACTION_COST
+                        > self.single_round_action_count(monster)):
+                    raise ValueError(f"{monster.name}剩余出手不足以支付一次攻击（需{self.ATTACK_ACTION_COST}）")
+                monster.actions_used_this_round += self.ATTACK_ACTION_COST
                 legal_attack_options = {
                     target["ref"]: target for target in expected[actor_ref]["attack_target_options"]
                 }
                 for hit_index, hit in enumerate(hits):
                     if not isinstance(hit, dict):
                         raise ValueError("每次攻击必须是包含target_ref的对象")
-                    # 与玩家攻击同一套逐击字段——
-                    # 每击显式提交 damage（伤害分配）与 parry（目标招架）。
+                    # 每击显式提交 damage（伤害分配）与 parry（目标招架，通用规则·§七）。
                     # 旧推演稿未带这两项时按「等伤一刀、不招架」补齐（与玩家侧同口径）。
                     hit.setdefault("damage", monster.effective_attack_power())
                     hit.setdefault("parry", False)

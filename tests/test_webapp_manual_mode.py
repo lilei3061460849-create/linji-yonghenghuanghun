@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 
 from webapp import lab, server
+from tests.attack_support import arm_all_sides
 
 
 @pytest.fixture
@@ -47,6 +48,9 @@ def _install_duel(roster_file, manual_both=True, **b_overrides):
     server.SESSION["engine"] = prepared["engine"]
     server.SESSION["log"] = []
     server.SESSION["last_world"] = None
+    # 裁定 B（2026-12-02）：角色卡不持有【太极】、出厂出手 1 → 攻击不了；本文件验的是
+    # 推演/手动模式的流程，夹具让甲乙双方都能各打一手（【太极】＋出手 2）。
+    arm_all_sides(prepared["engine"])
     return prepared["engine"], prepared
 
 
@@ -56,6 +60,7 @@ def _battle(engine):
 
 def _player_attacks(engine):
     assert server._execute("round_start", {"relic_choices": {}})["success"]
+    arm_all_sides(engine)  # 回始可能换对象，按最新引用再夹具一次（幂等）
     prepared = server._execute("prepare_attack", {"actor_ref": "player:0"})
     assert prepared["success"], prepared
     options = engine.state.pending_attack["options"]

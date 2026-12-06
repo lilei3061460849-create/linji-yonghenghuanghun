@@ -3,6 +3,11 @@ from __future__ import annotations
 
 from engine.gamedata import INNATE_DAOWEN
 
+# 裁定 B（2026-12-02）：攻击＝【太极X】，须持有【太极】且剩余出手 ≥2；出厂出手只有 1，
+# 所以"怪物每回合普攻一次"的旧夹具在裁定 B 下等价于"补【太极】＋把剩余出手抬到 2"。
+# 这里只在怪物本来就会攻击（没选道纹）时才补；专门验证门禁的用例传 arm=False。
+INNATE_DAMAGE = {"日灼", "月蚀"}
+
 
 def _decline_spells(option):
     return {
@@ -11,33 +16,68 @@ def _decline_spells(option):
     }
 
 
-def resolve_monster_phase(combat, daowen_choices=None, *, dodge=False, target_refs=None):
+def _requested_name(actor, daowen_choices):
+    return daowen_choices.get(actor["actor_ref"], daowen_choices.get(actor["monster"], "__first__"))
+
+
+def _pick_requested(actor, requested):
+    """按生产决策层（ai_player.PlaceholderBackend / 盟友自主行动）同一原则挑默认道纹。
+
+    能攻击（持有【太极】且预算≥2）时不选先天；攻击不了时只拿先天中的伤害项
+    （日灼/月蚀）兜底，聚能/召唤（资源转换）不主动选。返回 None 表示"本回合攻击"。
+    """
+    if requested != "__first__" or not actor["daowen_options"]:
+        return requested
+    candidates = actor["daowen_options"]
+    if actor["attack_target_options"] and actor["base_attack_actions"] > 0:
+        # 能攻击时先天一律不选；若此时只剩先天，则本回合攻击。
+        candidates = [o for o in candidates
+                      if o.get("resolves_as", o["name"]) not in INNATE_DAOWEN]
+    else:
+        candidates = ([o for o in candidates if o.get("resolves_as", o["name"]) not in INNATE_DAOWEN]
+                      + [o for o in candidates if o.get("resolves_as", o["name"]) in INNATE_DAMAGE])
+    return candidates[0]["name"] if candidates else None
+
+
+def _arm_would_attackers(combat, prepared, daowen_choices) -> bool:
+    """给"本次会攻击却攻击不了"的怪物补齐前提（【太极】＋剩余出手 2）。
+
+    prepare 快照里的 actor["monster"] 只是名字，实体要经 actor_ref 回查。
+    """
+    from tests.attack_support import arm_attacker
+    refs = combat._combat_entity_refs()
+    armed = False
+    for actor in prepared["actors"]:
+        if _pick_requested(actor, _requested_name(actor, daowen_choices)) is not None:
+            continue  # 本回合发动道纹，不需要攻击预算
+        if actor["base_attack_actions"] > 0 or not actor["attack_target_options"]:
+            continue
+        arm_attacker(refs[actor["actor_ref"]], attacks=1)
+        armed = True
+    return armed
+
+
+def resolve_monster_phase(combat, daowen_choices=None, *, dodge=False, target_refs=None, arm=True):
     """直接调用CombatEngine的prepare/resolve，供计算单元测试复用。
 
     daowen_choices: {actor_ref或怪物名: 道纹名/None}；未提供时选第一个合法项。
     target_refs: {actor_ref或怪物名: 目标ref}，默认取prepare列出的第一个合法目标。
+    arm: 默认 True——怪物本会攻击却因裁定 B（无【太极】/出手不足）攻击不了时，先补齐
+    夹具再 prepare；验证门禁的用例传 arm=False。
     """
     daowen_choices = daowen_choices or {}
     target_refs = target_refs or {}
     prepared = combat.prepare_monster_phase()
+    if arm and _arm_would_attackers(combat, prepared, daowen_choices):
+        prepared = combat.prepare_monster_phase()
     choices = []
     for actor in prepared["actors"]:
         key = actor["actor_ref"]
         monster = actor["monster"]
-        requested = daowen_choices.get(key, daowen_choices.get(monster, "__first__"))
+        requested = _pick_requested(actor, _requested_name(actor, daowen_choices))
         dao = None
         action_count = actor["base_attack_actions"]
         hit_count = actor["base_hits_per_attack"]
-        if requested == "__first__" and actor["daowen_options"]:
-            # 与生产决策层（ai_player.PlaceholderBackend / 盟友自主行动）同一原则：
-            # 有合法普攻时不选先天道纹（聚能/召唤是资源转换；日灼/月蚀被普攻【太极】
-            # 严格占优——每击同源、总伤上限不更高、还要额外付速度/法力）。
-            candidates = actor["daowen_options"]
-            if actor["attack_target_options"] and actor["base_attack_actions"] > 0:
-                candidates = [o for o in candidates
-                              if o.get("resolves_as", o["name"]) not in INNATE_DAOWEN]
-            if candidates:
-                requested = candidates[0]["name"]
         if requested is not None and requested != "__first__":
             option = next(o for o in actor["daowen_options"] if o["name"] == requested)
             dao = {"name": requested, "dodge": False, "blood_shadow": False,

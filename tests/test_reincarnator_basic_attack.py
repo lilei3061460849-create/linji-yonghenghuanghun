@@ -33,6 +33,13 @@ def _engine(suffix, **points):
     return e
 
 
+def _arm(e):
+    """裁定 B（2026-12-02）：攻击须经【太极】且占 2 出手——需要普攻的用例补齐前提。"""
+    from tests.attack_support import arm_attacker
+    arm_attacker(e.state.player)
+    return e
+
+
 # ==================== 1. 加点：1点=1速限/6血限，2点=1法限 ====================
 
 def test_points_buy_speed_at_one_to_one_and_mana_at_two_to_one():
@@ -111,13 +118,14 @@ def test_action_count_is_fixed_one():
 
 def test_basic_attack_lands_current_speed_times_current_mana():
     """正常路径：普攻总伤 = 当前速度 × 当前法力（目标速度0→不闪避→伤害确定）。"""
-    e = _engine("hit", blood_points=1, speed_points=16, mana_points=8)
+    e = _arm(_engine("hit", blood_points=1, speed_points=16, mana_points=8))
     p = e.state.player
     m = Entity(name="靶尸", entity_type="怪物", blood_limit=200, current_hp=200,
                attack_count=1, attack_power=1, speed_limit=0, current_speed=0)
     e.state.enemies[:] = [m]
     e.state.phase = "in_combat"
     r = resolve_attack(e)
+    assert p.actions_used_this_round == 2, "一次【太极】攻击占 2 出手"
     assert r.get("success"), r
     expect = p.effective_attack_count() * p.effective_attack_power()   # 8 × 4 = 32
     assert m.current_hp == 200 - expect, (m.current_hp, expect)

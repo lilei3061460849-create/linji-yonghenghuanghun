@@ -75,10 +75,21 @@ class DaoWenAuditInventoryTests(unittest.TestCase):
 
     def test_shelter_is_a_pure_count_based_protection(self):
         by_name = {r['name']: r for r in self.rows}
-        self.assertEqual(by_name['庇护']['review'], '暂未发现结构违规')
+        # 2026-12-02 用户裁定改为「免疫被敌方选中的下X次效果」：新定义尚未经人工按统一定义复核，
+        # 清单只能如实标「待按统一定义复核」，不得自动标合规。
+        self.assertEqual(by_name['庇护']['review'], '待按统一定义复核')
         calc = DaoWenEngine.resolve('庇护', 3)
         self.assertEqual(calc['shelter_charges'], 3)
         self.assertNotIn('duration', calc)
+
+    def test_parry_is_a_universal_rule_not_a_daowen(self):
+        """2026-12-02 用户裁定：【招架】不是道纹（通用规则·§七），清单与注册表都不收它。"""
+        self.assertNotIn('招架', {r['name'] for r in self.rows})
+        self.assertNotIn('招架', DaoWenEngine._registry)
+        with self.assertRaises(ValueError):
+            DaoWenEngine.resolve('招架', 3)
+        rules = (ROOT / '规则正文.md').read_text(encoding='utf-8')
+        self.assertIn('招架（回合外，不占出手，仅对攻击）：逐击在伤害公开前支付1点当前速度', rules)
 
     def test_retired_kuizeng_is_only_an_archived_design(self):
         self.assertNotIn('馈赠', {r['name'] for r in self.rows})

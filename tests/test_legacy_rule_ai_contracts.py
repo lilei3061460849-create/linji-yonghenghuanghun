@@ -13,13 +13,16 @@ def test_legacy_declare_parry_action_is_not_offered_or_executable(tmp_path):
 
     result = e.execute_action("declare_parry", {})
     assert not result["success"]
-    assert "resolve_attack" in result["error"]
+    # 2026-12-02：招架是通用规则，不再是道纹——入口指向 resolve_attack 的逐击 parry 参数。
+    assert "resolve_attack" in result["error"] and "parry" in result["error"], result["error"]
 
 
-@pytest.mark.xfail(strict=True, reason="2026-09-10 攻次/攻力改制后，1×1 面板下"
-                                        "普攻（免费1伤）与杀伐（1法力1伤）的真实取舍已改变")
 def test_legacy_one_by_one_daowen_outscores_basic_attack(tmp_path):
-    """与招架无关的历史实验 AI 排序断言，继续作为 strict xfail 留档。"""
+    """与招架无关的历史实验 AI 排序断言。
+
+    2026-09-10 攻次/攻力改制后曾是 strict xfail（普攻免费 1 伤占优）；2026-12-02 裁定 B 后
+    没有【太极】就不能攻击（本夹具轮回者不持有【太极】），道纹是唯一输出，断言重新成立。
+    """
     from engine.ai_tactics import TacticalAI
 
     e = _engine(tmp_path, learn=("杀伐",))
