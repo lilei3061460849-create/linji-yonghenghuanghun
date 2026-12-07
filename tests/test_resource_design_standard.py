@@ -151,7 +151,7 @@ X_EFFECT_FIELDS = {
     "relic_discovery", "relic_disable", "relic_enable", "relic_names", "relic_steal",
     "revive_count",
     "remove_status_count", "replay_numeric", "shard_burn", "shard_gain",
-    "share_slots", "shelter_charges", "speed_boost",
+    "share_slots", "shelter_charges", "speed_boost", "parry_charges",
     "split_creations", "tamper_activations", "target_heal",
     "target_life_loss", "targets", "temp_hp", "transfer_daowen_count",
     "transfer_daowen_names", "transfer_status_count", "truth_sentences",

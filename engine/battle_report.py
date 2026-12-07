@@ -273,7 +273,7 @@ def _render_effect(eff: dict | str) -> str:
         return f"{eff.get('caster')} 发动【背负】：替 {eff.get('target')} 承担受到伤害"
     if t == "shanghen":
         return f"{eff.get('target')} 获得【伤痕】"
-    # 数值代价的支付回执（【日灼】速度X、【枯竭】登记、【异变】代价……）：只陈述谁付了什么、
+    # 数值代价的支付回执（【阴阳】法力X、【枯竭】登记、【异变】代价……）：只陈述谁付了什么、
     # 付了多少；不把 rule-engine 的 ctx（含进程级递增 event_id）倒进战报——那是调试上下文，
     # 不是对局事实，且会让同一 seed 的两份战报无谓地不一致。
     if t in _NUMERIC_COST_CN:

@@ -467,6 +467,100 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         if not self.state.hp_overflow_exempt(entity):
             entity.current_hp = min(entity.current_hp, entity.effective_blood_limit())
 
+    # ------------------------------------------------------------------
+    # 【招架】（【庇护】的衍生道纹；2026-12-06 用户裁定）
+    # 支付1点当前法力；成功招架后返还本次支付的法力。适用于任意伤害（攻击与道纹
+    # 伤害都在结算入口调用本方法），受【束缚】限制。预先施加的招架状态在敌方回合
+    # 生效不构成回合外行动；临时主动发动响应属于回合外行动，受【必中】限制。
+    # ------------------------------------------------------------------
+    def has_parry_daowen(self, entity: Entity) -> bool:
+        return entity is not None and "招架" in (getattr(entity, "dao_wen", {}) or {})
+
+    def parry_block_reason(self, entity: Entity, *, must_hit: bool = False,
+                           check_budget: bool = True) -> Optional[str]:
+        """此刻不能临时主动招架的原因；None＝可以宣告。预挂状态不走本方法。"""
+        if entity is None or not entity.is_alive:
+            return "目标已离场"
+        # 预先施加的招架状态自带付款额度：它在敌方回合生效不构成回合外行动，
+        # 因此不受【必中】与【束缚】的临时发动限制（必中不抹去已存在的状态）。
+        if entity.has_status("招架"):
+            return None
+        if not self.has_parry_daowen(entity):
+            return "不持有【招架】（【庇护】衍生道纹，须先获得）"
+        if entity.has_status("束缚"):
+            return "受【束缚】限制，无法发动道纹（含【招架】）"
+        if must_hit or self.out_of_turn_blocked(entity):
+            return "【必中】封锁回合外行动，无法临时发动【招架】"
+        if entity.current_mana < 1:
+            return "法力不足（招架需支付1点当前法力）"
+        if check_budget and self.charge_reaction_penalty(entity, "招架") is not None:
+            return "本回合出手不足（【迟滞】）"
+        return None
+
+    def _declare_parry(self, target: Entity, *, damage: Optional[int],
+                       declaring_actor: Optional[Entity] = None,
+                       must_hit: bool = False) -> tuple[Optional[dict], int]:
+        """发动一次【招架】，返回 (结算结果, 本次被招架的伤害值)。
+
+        - 支付法力发生在伤害公开之后：先按分配值确定本次伤害，支付1点当前法力，
+          再按支付后的法力刷新本次伤害（法力即伤害值）。
+        - 成功招架（支付后本次伤害>0）＝整次免疫该伤害并返还本次支付的法力；
+          空刀（支付后本次伤害=0）＝免疫该伤害但不返还。
+        - 预挂状态（"招架"状态层）优先于临时主动发动：它不构成回合外行动，
+          不受【必中】封锁，每次受到伤害消耗1层，返还同样命名的付款额度。
+        """
+        if target is None or not target.is_alive:
+            return None, 0
+        target_name = target.name
+        pre_status = next((st for st in (getattr(target, "status_effects", []) or [])
+                           if st.name == "招架" and not st.is_expired), None)
+        if pre_status is None:
+            reason = self.parry_block_reason(target, must_hit=must_hit)
+            if reason is not None:
+                return {"parry_attempted": True, "parry_success": False,
+                        "parry_fail_reason": reason}, 0
+            self.pay_resource(
+                target, "法力", 1,
+                ctx={"timing": self._current_context_timing(), "source": "招架",
+                     "source_type": "daowen", "actor": target, "target": target,
+                     "tags": {"parry", "active_payment"}})
+            paid = 1
+            pre_applied = False
+        else:
+            charged = max(0, int(getattr(pre_status, "value", 0) or 0))
+            paid = charged
+            pre_status.value = charged - 1
+            if pre_status.value <= 0:
+                target.status_effects.remove(pre_status)
+            pre_applied = True
+        # 本次被招架的伤害：攻击取本次分配的击伤；未分配时按攻击方当前攻击力。
+        if damage is None:
+            revealed = (declaring_actor.effective_attack_power() if declaring_actor
+                        else target.effective_attack_power())
+        else:
+            revealed = int(damage)
+        # 构造术【震爆】：宣告招架成立（法力已付）即引爆——清空层数并受X点结构伤害；
+        # 不属于被招架的那次伤害，不影响免疫与返还。
+        outcome: dict = {"parry_attempted": True, "parry_success": revealed > 0,
+                         "parry_paid_mana": paid, "parry_state": bool(pre_applied)}
+        zhenbao_log = self.consume_zhenbao_on_parry(target, declaring_actor)
+        if zhenbao_log:
+            outcome["zhenbao"] = zhenbao_log
+            outcome["target_died"] = bool(zhenbao_log.get("target_died", False))
+        if revealed > 0:
+            if paid > 0:
+                target.gain_mana(paid)      # 返还照常按[法限]封顶
+                self.clamp_immortal_body(target)
+                outcome["parry_refunded"] = paid
+            else:
+                outcome["parry_refunded"] = 0
+            outcome["note"] = (f"招架成功：{target_name}免疫本次{revealed}点伤害"
+                               + (f"并返还{paid}点法力" if paid else ""))
+        else:
+            outcome["note"] = f"招架空刀：{target_name}免疫0点伤害，未返还法力"
+        outcome["parry_damage"] = revealed
+        return outcome, revealed
+
     def charge_reaction_penalty(self, entity: Entity, label: str):
         """【迟滞】等「行动所需出手+1」修正对回合外防御行动的扣账。
 
@@ -1015,50 +1109,17 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
                                                f"{nianzhi_extra}点速度）"
                                                if nianzhi_extra else "速度不足")
         
-        # 逐击招架：与闪避一样先支付1速度，但只免疫攻击伤害，不取消判定。
-        # 真刀（分配伤害>0）成功后返还1速度；空刀不返还，因此可骗取速度。
+        # 逐击招架（【庇护】的衍生道纹，2026-12-06 用户裁定）：支付1点当前法力，
+        # 成功招架后返还本次支付的法力；适用于任意伤害、受【束缚】限制。
         if parry:
-            if self.out_of_turn_blocked(target):
-                # 【必中】持续型（Segment 5）：招架是回合外行动，同样被封锁；失败不退速度。
-                result["parry_success"] = False
-                result["parry_fail_reason"] = "被【必中】封锁回合外行动，无法招架"
-            elif must_hit:
-                # 必中次数已消耗：本次选中不允许被动行动。招架失败不退速度。
-                result["parry_success"] = False
-                result["parry_fail_reason"] = "必中攻击无法招架"
-            elif target.current_speed < 1:
-                result["parry_fail_reason"] = "速度不足"
-            elif (penalty := self.charge_reaction_penalty(target, "招架")) is not None:
-                result["parry_success"] = False
-                result["parry_fail_reason"] = penalty["reason"]
-            else:
-                self.pay_resource(
-                    target, "速度", 1,
-                    ctx={"timing": self._current_context_timing(), "source": "招架",
-                         "source_type": "action", "actor": target, "target": target,
-                         "tags": {"parry", "active_payment"}})
-                result["speed_after_parry_cost"] = target.current_speed
-                # 构造术【震爆】：宣告招架成立（速度已付）即引爆——清空层数
-                # 并受X点结构伤害；不属于被招架的这次攻击，不影响免疫与返还。
-                zhenbao_log = self.consume_zhenbao_on_parry(target, attacker)
-                if zhenbao_log:
-                    result["zhenbao"] = zhenbao_log
-                    result["target_died"] = bool(result.get("target_died")) \
-                        or zhenbao_log.get("target_died", False)
-                revealed = (attacker.effective_attack_power()
-                            if allocated_damage is None else allocated_damage)
-                if revealed > 0:
-                    self._gain_speed(target, 1, ctx={
-                        "timing": self._current_context_timing(), "source": "招架",
-                        "source_type": "action", "actor": target, "target": target,
-                        "tags": {"parry", "speed_refund"}})
-                    result["parry_success"] = True
-                    result["damage_dealt"] = 0
-                    result["speed_after_parry"] = target.current_speed
-                    result["note"] = "招架真刀：免疫本次攻击伤害并返还1速度"
+            outcome, declared_damage = self._declare_parry(
+                target, damage=allocated_damage,
+                declaring_actor=attacker, must_hit=must_hit)
+            if outcome is not None:
+                result.update(outcome)
+                # 失败原因已写进 parry_fail_reason：不支付法力、本次照常结算伤害。
+                if outcome.get("parry_success") or "parry_fail_reason" not in outcome:
                     return result
-                result["note"] = "招架空刀：未返还速度"
-                return result
 
         # 伤害结算。新白刃战由攻击者为每击自由分配非负整数伤害（玩家侧与怪物阶段
         # 均显式传 allocated_damage）；未传的旧调用仍按当前攻击力结算，兼容

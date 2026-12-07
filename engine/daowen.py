@@ -40,7 +40,9 @@ def is_reserved_slot(name) -> bool:
 # 【血债】改名【连击】并扩为多支付道纹，旧名只许在读入边界被映射。
 # 【血债】→【连击】是 2026-10-22 的改名；2026-11-09 第二轮的衍生道纹改名
 # （连珠→虚耗等）同样只在读入边界生效，别名表以 engine/derivatives.py 为唯一事实源。
+# 日灼／月蚀：2026-12-06 用户裁定由【阴阳】取代，旧档面板与旧存档在读入边界落到【阴阳】。
 LEGACY_DAOWEN_ALIASES = {"血债": "连击", "操作": "操纵", "透支": "聚能",
+                         "日灼": "阴阳", "月蚀": "阴阳",
                          **derivative_rules.DERIVATIVE_ALIASES}
 
 
@@ -155,7 +157,7 @@ class DaoWenEngine:
         2026-12-02 用户裁定（§六）：免疫的对象从"失去生命"改为"被选中"——敌方
         选取受庇护者作为[目标]的那一次效果整笔失效，每次选中消耗 1 次。攻击按击计
         （每一击是一次选中，与必中"每次选中消耗1次"同一口径）；道纹按一次发动计
-        （日灼X 的 X 击只消耗 1 次）。不再在生命写入钩子上拦截失血：不选中的失血
+        （阴阳X 的 X 次伤害只消耗 1 次选中）。不再在生命写入钩子上拦截失血：不选中的失血
         （永焰、代价、直接失去生命）不受庇护约束；友方/自身发动的效果也不消耗次数。
         庇护仍是**纯次数型**——只有"下X次"次数，没有回合倒计时（remaining_rounds=-1），
         也不可被【回响】选中。消耗点见 CombatEngine.consume_shelter_on_selection。
@@ -169,6 +171,9 @@ class DaoWenEngine:
             "shelter_charges": x,
             "summary": f"支付：法力{x}，使{target_name}免疫敌方将其选为目标的下{x}次效果"
         }
+
+    # 【招架】是【庇护】的衍生道纹（2026-12-06 用户裁定）：事实源在 engine/derivatives.py
+    # 的「庇护 → 招架」条目，计算函数由衍生注册循环统一挂进注册表，这里不写第二套。
 
     # 【脆弱】原【连击】的通用四面体一格改由【脆弱】承接。
     # 纯次数型：状态 value=X、remaining_rounds=-1（不按回合递减），下一次实际
@@ -286,7 +291,10 @@ class DaoWenEngine:
     
     @staticmethod
     def calculate_shufu(x: int, target: Entity = None) -> dict:
-        """束缚X：支付：冷却2X。使[目标]无法发动道纹（以攻击行动发动的【太极】不受本条影响），持续X。"""
+        """束缚X：支付：冷却2X。使[目标]无法发动道纹（含以攻击行动发动的【太极】），持续X。
+
+        2026-12-06 用户裁定：【束缚】禁止目标发动所有道纹，不设太极豁免。
+        """
         target_name = target.name if target is not None else "未选定目标"
         return {
             "dao_wen": "束缚",
@@ -352,48 +360,28 @@ class DaoWenEngine:
             "summary": f"支付{2 * x}次出手，获得等同20X%属性点的法力和速度（属性点{points}→各+{gain}）",
         }
 
-    # ---- 先天道纹：日灼／月蚀（2026-12-01 用户裁定）----
-    # X＝击数，不是倍率。每击伤害在**结算时**读取发动者的当前法力（日灼）／当前速度（月蚀）。
-    # 每一击都是独立的一次"伤害"（不是直接失去生命）：逐击走统一敌对伤害入口，
-    # 格挡、庇护免疫等对单次伤害生效的规则按击结算（招架是只对攻击生效的通用规则，不作用于道纹伤害）。
+    # ---- 先天道纹：【阴阳】（2026-12-06 用户裁定，取代原【日灼】／【月蚀】）----
+    # 【阴阳 X】：支付 X 法力，对[目标]造成 X 次等同于支付后当前法力的伤害。
+    # 支付与伤害读取是**同一串行过程**：先付 X 法力，再按支付后的当前法力逐击取伤害，
+    # 每一击都是独立的一次伤害（不是直接失去生命），逐击走统一敌对伤害入口——
+    # 格挡、庇护免疫、招架（【庇护】衍生道纹，对任何伤害生效）都按击结算；目标中途命零即停。
+    # 原【日灼】【月蚀】不再是现行道纹，只保留读入兼容别名（见 LEGACY_DAOWEN_ALIASES）。
     @staticmethod
-    def calculate_rizhuo(x: int, target: Entity = None) -> dict:
-        """日灼X：支付：速度X。对[目标]造成X击伤害，每击伤害等同结算时你的当前法力。"""
+    def calculate_yinyang(x: int, target: Entity = None) -> dict:
+        """阴阳X：支付：法力X。对[目标]造成X次伤害，每次伤害等同支付后的当前法力。"""
         target_name = target.name if target is not None else "未选定目标"
         return {
-            "dao_wen": "日灼", "x": x,
-            "cost_type": CostType.FATIGUE.value, "cost_speed": x,
-            "hits": x, "hit_damage_from": "法力",
-            "summary": f"支付：速度{x}，对{target_name}造成{x}击伤害，每击等同你的当前法力",
-        }
-
-    @staticmethod
-    def calculate_yueshi(x: int, target: Entity = None) -> dict:
-        """月蚀X：支付：法力X。对[目标]造成X击伤害，每击伤害等同结算时你的当前速度。"""
-        target_name = target.name if target is not None else "未选定目标"
-        return {
-            "dao_wen": "月蚀", "x": x,
+            "dao_wen": "阴阳", "x": x,
             "cost_type": CostType.MANA.value, "cost": x,
-            "hits": x, "hit_damage_from": "速度",
-            "summary": f"支付：法力{x}，对{target_name}造成{x}击伤害，每击等同你的当前速度",
+            "hits": x, "hit_damage_from": "支付后法力",
+            "summary": f"支付：法力{x}，对{target_name}造成{x}次伤害，每次伤害等同支付后的当前法力",
         }
 
-    # ---- 后天道纹：太极（武学／武术修习；原【攻击】行动道纹化改名，机制不变）----
+    # ---- 后天道纹：太极（【阴阳】的衍生道纹；2026-12-06 用户裁定）----
     # 它的结算路径是攻击行动（prepare_attack／resolve_attack 两阶段逐击流程），不是 use_daowen
     # 单步：X＝攻击次数（每次攻击各占1次出手、击数＝当前速度、总伤害上限＝当前速度×当前法力）。
-    # 本计算器只提供索引/规则同步需要的统一登记，不另写一套攻击结算。
-    @staticmethod
-    def calculate_taiji(x: int, target: Entity = None) -> dict:
-        """太极X：支付：2X次出手。发动X次攻击，每次攻击击数＝当前速度，总伤害上限＝当前速度×当前法力，逐击分配≥0的伤害。"""
-        target_name = target.name if target is not None else "未选定目标"
-        return {
-            "dao_wen": "太极", "x": x,
-            "action_cost": 2 * x,
-            "attack_actions": x,
-            "hits_per_action": "当前速度",
-            "damage_cap_per_action": "当前速度×当前法力",
-            "summary": f"支付{2 * x}次出手，对{target_name}发动{x}次攻击（击数＝当前速度，总伤害上限＝当前速度×当前法力）",
-        }
+    # 事实源是 engine/derivatives.py 的「阴阳 → 太极」条目；这里只转发，不写第二套实现。
+    calculate_taiji = staticmethod(derivative_rules.calculator_for("太极"))
     
     @staticmethod
     def calculate_fengyin(x: int, target: Entity = None) -> dict:
@@ -1442,12 +1430,11 @@ class DaoWenEngine:
             "血契": cls.calculate_xueqi,
             "增殖": cls.calculate_zengzhi,
             "束缚": cls.calculate_shufu,
-            # 先天道纹（出生自带）：聚能／召唤／日灼／月蚀。
+            # 先天道纹（出生自带）：聚能／召唤／阴阳（2026-12-06：阴阳取代日灼／月蚀）。
             "聚能": cls.calculate_juneng,
             "召唤": cls.calculate_zhaohuan,
-            "日灼": cls.calculate_rizhuo,
-            "月蚀": cls.calculate_yueshi,
-            # 后天道纹·武学修习：太极（原【攻击】行动道纹化，结算走攻击行动）。
+            "阴阳": cls.calculate_yinyang,
+            # 后天道纹：太极（【阴阳】的衍生道纹，结算走攻击行动）。
             "太极": cls.calculate_taiji,
             "操纵": cls.calculate_caozuo,
             # 四面体补位新增/漏项补回。

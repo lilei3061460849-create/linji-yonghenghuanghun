@@ -853,7 +853,7 @@ class AvailableActionsMixin:
             {"action_type": "declare_escape", "params_schema": {},
              "available": bool(player is not None and player.is_alive),
              "note": (f"逃跑：一次付清{self._escape_action_cost(player) if player else '?'}次出手"
-                      "（max(1, 敌方最高当前速度−自身当前速度)），"
+                      "（max(1, 敌方最高法限−自身法限)），"
                       "以当前状态强制脱离本场战斗（最终死斗/【不离】不可）")},
             {"action_type": "choose_diandang_daowen",
              "params_schema": {"daowen_name": list(self.state.pending_diandang_discoveries[0])

@@ -48,7 +48,11 @@ class CombatHandlersMixin:
         # （武学／武术修习）。不持有者 prepare 直接拒绝，零副作用。
         if "太极" not in attacker.dao_wen:
             return {"success": False,
-                    "error": f"{attacker.name}不持有【太极】，无法攻击（攻击须经武学／武术修习）"}
+                    "error": f"{attacker.name}不持有【太极】（【阴阳】的衍生道纹），无法攻击"}
+        # 【束缚】禁止发动一切道纹——【太极】也不例外（2026-12-06 用户裁定）。
+        if attacker.has_status("束缚"):
+            return {"success": False,
+                    "error": f"{attacker.name}受【束缚】影响，无法发动道纹（含【太极】攻击）"}
         # 【太极X】每次攻击占 2X 次出手（X=1 → 2 出手）：预算不足 2 时 prepare 也直接拒绝，
         # 免得推演端走完逐击声明却在第一击落空。
         if (self._action_budget_of(attacker) - attacker.actions_used_this_round) < 2:
@@ -94,7 +98,9 @@ class CombatHandlersMixin:
                 "ref": ref, "name": target.name,
                 "can_dodge": (target.current_speed
                               > self.combat.structure_dodge_extra(target)),
-                "can_parry": target.current_speed > 0,
+                # 【招架】是【庇护】的衍生道纹：须持有、受【束缚】与【必中】限制、
+                # 且支付得起1点当前法力（2026-12-06 裁定）。
+                "can_parry": self.combat.parry_block_reason(target, check_budget=False) is None,
                 "can_blood_shadow": (self.state._relic_active(target, "血影")
                                      and (target.current_hp > 10 or bool(blood_pact_options))),
                 "blood_shadow_cost_share_target_options": blood_pact_options,
@@ -167,7 +173,7 @@ class CombatHandlersMixin:
             "target_ref": ref,
             "target": entry.get("name"),
             "can_tank": True,
-            "can_parry": bool(entry.get("can_parry")) and speed > 0,
+            "can_parry": bool(entry.get("can_parry")) and not bizhong > index,
             # 【粘滞】承载期：闪避需额外支付X点速度，速度不足1+X时不可宣告。
             "can_dodge": (bool(entry.get("can_dodge"))
                           and speed > self.combat.structure_dodge_extra(target)),
@@ -258,6 +264,14 @@ class CombatHandlersMixin:
                     elif rr not in allowed:
                         return {"success": False,
                                 "error": "回锋刀触发必须显式提交合法dodge_relic_target_ref"}
+            if hit["parry"]:
+                # 【招架】是【庇护】的衍生道纹（2026-12-06 裁定）：须持有、受【束缚】与
+                # 【必中】封锁，且支付得起1点当前法力；不再消耗速度。
+                _parry_reason = self.combat.parry_block_reason(
+                    target, must_hit=self.combat.bizhong_remaining(attacker) > offset + index,
+                    check_budget=False)
+                if _parry_reason:
+                    return {"success": False, "error": f"{target.name}无法招架：{_parry_reason}"}
             if hit["blood_shadow"]:
                 if not legal[ref]["can_blood_shadow"]:
                     return {"success": False, "error": f"{target.name}不能使用血影"}
@@ -283,15 +297,14 @@ class CombatHandlersMixin:
         if allocated_damage > int(options["damage_budget"]):
             return {"success": False,
                     "error": f"分配总伤害{allocated_damage}超过上限{options['damage_budget']}"}
-        # 闪避和招架都预付1速度；招架真刀会在单击结算后返还。
+        # 只有闪避预付1点速度；招架改付1点当前法力（成功即返还），不再占用速度额度。
         # 逐击提交时，先前那几击已经真的花掉速度（current_speed 已减少），
         # 所以这里只校验本次提交，不会重复扣。
         for ref in legal:
-            defense_spend = sum(1 for hit in hits if hit["target_ref"] == ref
-                                and (hit["dodge"] or hit["parry"]))
+            defense_spend = sum(1 for hit in hits if hit["target_ref"] == ref and hit["dodge"])
             target = refs.get(ref)
             if target is not None and defense_spend > target.current_speed:
-                return {"success": False, "error": f"{target.name}速度不足以完成全部防御"}
+                return {"success": False, "error": f"{target.name}速度不足以完成全部闪避"}
 
         duel_error = self._check_duel_turn_or_error(attacker)
         if duel_error:
@@ -468,9 +481,10 @@ class CombatHandlersMixin:
                     "error": f"{entry.get('name')}当前不能闪避"
                              f"（剩余速度 {defender['speed_left']}）"}
         if choice == "parry" and not defender["can_parry"]:
+            _why = self.combat.parry_block_reason(
+                self.combat._combat_entity_refs().get(entry.get("target_ref")), check_budget=False)
             return {"success": False,
-                    "error": f"{entry.get('name')}当前不能招架"
-                             f"（剩余速度 {defender['speed_left']}）"}
+                    "error": f"{entry.get('name')}当前不能招架" + (f"：{_why}" if _why else "")}
         if choice == "blood_shadow" and not defender["can_blood_shadow"]:
             return {"success": False, "error": f"{entry.get('name')}现在不能使用血影"}
         spell_choices = {
@@ -513,25 +527,27 @@ class CombatHandlersMixin:
     # ---------- 2026-09-28 新回合动作：cast/rest ----------
 
     def _escape_action_cost(self, escaper: "Entity") -> int:
-        """逃跑出手价（2026-11-10 公式化）：max(1, 敌方当前速度 − 我方当前速度)。
+        """逃跑出手价（2026-12-06 用户裁定口径）：max(1, 敌方最高法限 − 自身法限)。
 
-        敌方当前速度取敌方侧存活单位的**最高**当前速度（多怪取最高、无存活
-        敌方视为0）；我方取发动逃跑者自身当前速度；差值≤0按「最低为1」收口。
-        怪物逃跑仍走DM追击裁定，不进本公式。
+        敌方取敌方侧存活单位的**最高**[法限]（多怪取最高、无存活敌方视为0）；
+        我方取发动逃跑者自身的[法限]；差值≤0 按「最低为1」收口。
+        旧口径「敌方当前速度 − 我方当前速度」已由用户裁定替换，不再使用。
+        逃跑的完整改制（统一为道纹发动流程、层数判定、支付资源）仍待裁定：
+        当前仍按一次付清公式价出手结算。怪物逃跑走DM追击裁定，不进本公式。
         """
         escaper_on_player = self.state.on_player_side(escaper)
         everyone = self.state.get_all_player_side() + self.state.get_all_enemy_side()
-        enemy_top_speed = max(
-            (int(e.current_speed) for e in everyone
+        enemy_top_mana_limit = max(
+            (int(e.mana_limit) for e in everyone
              if e is not escaper and e.is_alive
              and self.state.on_player_side(e) != escaper_on_player),
             default=0)
-        return max(1, enemy_top_speed - int(escaper.current_speed))
+        return max(1, enemy_top_mana_limit - int(escaper.mana_limit))
 
     @ACTION_REGISTRY.action("declare_escape", group="combat")
     def _action_declare_escape(self, params: dict) -> dict:
         """逃跑（2026-10-13 改制；2026-11-10 公式化出手价）：轮回者行动，
-        一次付清 max(1, 敌方当前速度−我方当前速度) 次出手
+        一次付清 max(1, 敌方最高法限−自身法限) 次出手
         （敌方取敌方侧存活单位最高当前速度），以当前状态强制脱离本场战斗，
         不再走DM追击裁定。
 
@@ -557,7 +573,7 @@ class CombatHandlersMixin:
         return {
             "success": True, "action": "逃跑·强制脱战",
             "result": {"actions_paid": cost,
-                       "cost_formula": "max(1, 敌方最高当前速度−自身当前速度)",
+                       "cost_formula": "max(1, 敌方最高法限−自身法限)",
                        "actions_used": escaper.actions_used_this_round,
                        "note": "本场战斗结束，未击败任何怪物，不产生击杀碎片奖励"},
         }
@@ -774,9 +790,9 @@ class CombatHandlersMixin:
                  "consumables": auto_use_consumables(self.combat, ally)}
         cast = None
         # 2026-12-02 用户裁定 B：攻击＝【太极X】占 2 出手，基础出手 1 的友方攻击不了。
-        # 自主顺序：后天道纹 → 攻击（持有【太极】且预算≥2 才成立）→ 先天伤害项（日灼／月蚀）兜底。
+        # 自主顺序：后天道纹 → 攻击（持有【太极】且预算≥2 才成立）→ 先天伤害项（阴阳）兜底。
         # 聚能／召唤只把出手机会换成资源/造物，不直接改变战场（2026-11-01 原则），自主角色不选。
-        innate_damage = {"日灼", "月蚀"}
+        innate_damage = {"阴阳"}
         can_attack = ("太极" in ally.dao_wen
                       and (self._action_budget_of(ally) - ally.actions_used_this_round) >= 2)
 

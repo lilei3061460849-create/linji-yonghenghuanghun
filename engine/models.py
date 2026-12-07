@@ -584,7 +584,7 @@ class Entity:
             self.relics.append(
                 Relic(name=MONSTER_MANA_RELIC, effect=MONSTER_MANA_RELIC_EFFECT,
                       tags=["怪物自带"]))
-        # 先天道纹出生自带（聚能／召唤／日灼／月蚀，见 gamedata.INNATE_DAOWEN）。
+        # 先天道纹出生自带（聚能／召唤／阴阳，见 gamedata.INNATE_DAOWEN）。
         # 2026-12-02 用户裁定：先天＝任何角色天生就有，[造物]同样持有（原"[造物]除外"已删）。
         # 任何构造路径都补齐同一不变量——不按来源/身份另开入口。
         for innate_name in BIRTH_DAOWEN:

@@ -343,7 +343,8 @@ class MonsterPhaseMixin:
                 # 怪物攻击与玩家攻击同一套逐击契约，目标侧可选防御也照同一套字段暴露
                 # （闪避/招架都要付当前速度；招架是通用规则·§七，人人可用，不是道纹）。
                 target_option["can_dodge"] = entity.current_speed > 0
-                target_option["can_parry"] = entity.current_speed > 0
+                target_option["can_parry"] = self.parry_block_reason(
+                    entity, check_budget=False) is None
                 target_option["can_blood_shadow"] = (
                     self.state.side_has(entity, "血影")
                     and (entity.current_hp > 10 or bool(blood_pact_options)))
@@ -1246,7 +1247,7 @@ class MonsterPhaseMixin:
                 for hit_index, hit in enumerate(hits):
                     if not isinstance(hit, dict):
                         raise ValueError("每次攻击必须是包含target_ref的对象")
-                    # 每击显式提交 damage（伤害分配）与 parry（目标招架，通用规则·§七）。
+                    # 每击显式提交 damage（伤害分配）与 parry（目标招架：【庇护】衍生道纹）。
                     # 旧推演稿未带这两项时按「等伤一刀、不招架」补齐（与玩家侧同口径）。
                     hit.setdefault("damage", monster.effective_attack_power())
                     hit.setdefault("parry", False)
@@ -1287,8 +1288,11 @@ class MonsterPhaseMixin:
                         self.consume_bizhong(monster)
                     if hit["dodge"] and not must_hit and target.current_speed < 1:
                         raise ValueError(f"{target.name}速度不足，不能选择闪避")
-                    if hit["parry"] and not must_hit and target.current_speed < 1:
-                        raise ValueError(f"{target.name}速度不足，不能选择招架")
+                    if hit["parry"] and not must_hit:
+                        _parry_reason = self.parry_block_reason(
+                            target, must_hit=must_hit, check_budget=False)
+                        if _parry_reason:
+                            raise ValueError(f"{target.name}无法招架：{_parry_reason}")
                     # 一次攻击内同一目标的闪避与招架总数不得超过其当前速度（与玩家侧同口径）。
                     if (hit["dodge"] or hit["parry"]) and not must_hit:
                         defense_spend[hit["target_ref"]] = (

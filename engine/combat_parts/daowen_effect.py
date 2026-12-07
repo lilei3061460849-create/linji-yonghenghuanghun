@@ -1257,13 +1257,16 @@ class DaowenEffectMixin:
                 if dmg.get("actual_damage", 0) > 0:
                     caster.damage_dealt_this_round += dmg["actual_damage"]
         if "hit_damage_from" in calc and "hits" in calc:
-            # 【日灼】/【月蚀】（先天道纹）：X 击，每击伤害＝**结算时**发动者的当前法力
-            # （日灼）或当前速度（月蚀）。X 是击数不是倍率。每一击都是独立的一次伤害，
-            # 逐击走统一敌对伤害入口（_apply_hostile_damage）——格挡、庇护免疫等按
-            # "单次伤害/单次被选中"生效的规则对每一击分别结算（招架是只对攻击生效的通用
-            # 规则，不作用于道纹伤害）；目标中途命零即停。
-            per_hit = (caster.current_mana if calc["hit_damage_from"] == "法力"
-                       else caster.current_speed)
+            # 【阴阳】（先天道纹，2026-12-06 裁定取代【日灼】／【月蚀】）：X 次伤害，
+            # 每次伤害＝**支付后**发动者的当前法力。X 是次数不是倍率。每一次都是独立的一次
+            # 伤害，逐击走统一敌对伤害入口（_apply_hostile_damage）——格挡、庇护免疫、招架
+            # （【庇护】衍生道纹，对任何伤害生效）等按"单次伤害/单次被选中"生效的规则对每
+            # 一次分别结算；目标中途命零即停。
+            per_hit = {
+                "支付后法力": caster.current_mana,
+                "法力": caster.current_mana,
+                "速度": caster.current_speed,
+            }[calc["hit_damage_from"]]
             hit_groups: list[tuple[Entity, int]] = []
             if "hits" in wave_pieces:
                 # 波及：总击数按波及规则平分到各目标。
@@ -1290,7 +1293,7 @@ class DaowenEffectMixin:
                              "tags": {"daowen", "multi_hit"}})
                     total_act += dmg_i.get("actual_damage", 0)
                     total_abs += dmg_i.get("shield_absorbed", 0)
-                    # 招架（通用规则·§七）只对攻击生效，不抵消道纹伤害，这里不会有招架减免。
+                    # 招架（【庇护】衍生道纹，2026-12-06 裁定）对任意伤害生效，包括本条。
                     if dmg_i.get("reaction_logs") or dmg_i.get("shelter"):
                         hit_reductions.append({"hit": landed,
                                                "shelter": dmg_i.get("shelter"),

@@ -62,8 +62,9 @@ class DaowenHandlersMixin:
 
         name = params.get("daowen_name", "")
         x = params.get("x", 1)
+        # 2026-12-06 用户裁定：【束缚】禁止目标发动所有道纹，包括以攻击行动发动的【太极】。
         if actor.has_status("束缚"):
-            return {"success": False, "error": f"{actor.name}受【束缚】影响，无法发动道纹（攻击行动除外）"}
+            return {"success": False, "error": f"{actor.name}受【束缚】影响，无法发动道纹（含【太极】）"}
         if name == "唤潮":
             return self._action_tidecall(params, actor)
         if name == "蜃景":
