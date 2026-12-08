@@ -2220,8 +2220,8 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
             logs.extend(self._dispatch_phase(Phase.BATTLE_END, target=player))
         return logs
 
-    # 【买路财】遗物删除（撤退改制为轮回者【逃跑】行动，
-    # 按公式价一次付清出手强制脱战；见 handlers/combat._action_declare_escape）。
+    # 【买路财】遗物删除；撤退现由【逃离】道纹独占（2026-12-07 用户裁定：
+    # 旧的独立「逃跑」行动 declare_escape 整体删除，见 handlers/combat.py 的注记）。
     # 原 buyaicai_escape_cost
     # 与 api._action_retreat_via_toll 一并移除。
 
