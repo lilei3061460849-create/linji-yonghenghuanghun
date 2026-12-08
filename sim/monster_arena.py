@@ -426,7 +426,10 @@ def run_match(lineup: list[dict], weights: dict, *, seed: int = 0, max_rounds: i
                         stats[me_index]["dmg_out"] += delta
                         dealt += delta
                         from_others[j] = from_others.get(j, 0) + delta
-                if j != me_index and not m.is_alive and before_hp[j] > 0:
+                # 【离场】不是击杀（2026-12-07）：【逃离】达成后目标 is_alive=False，
+                # 但它只是脱离战斗、不给碎片，也**不得**记成对方的击杀。
+                if (j != me_index and not m.is_alive and before_hp[j] > 0
+                        and not getattr(m, "removed_without_kill", False)):
                     stats[me_index]["kills"] += 1
             if dealt <= 0:
                 stats[me_index]["zero_damage_rounds"] += 1

@@ -26,7 +26,7 @@ def test_three_daowen_are_written_into_dragon_valley_text_and_index():
     assert "支付待定" not in dungeon
 
     index = (ROOT / "全道纹索引.md").read_text(encoding="utf-8")
-    assert "本索引收录 91 条道纹" in index  # 2026-12-01：+太极/日灼/月蚀；2026-12-06：阴阳入、日灼月蚀出、招架入
+    assert "本索引收录 92 条道纹" in index  # 2026-12-07：【破碎】顶替【庇护】、庇护升先天 → 92
     assert "尚未接入运行时的草案节点" not in index
     for name in NAMES:
         assert f"### {name}\n" in index
@@ -36,7 +36,7 @@ def test_three_daowen_are_written_into_dragon_valley_text_and_index():
 
 def test_three_daowen_are_registered_runtime_and_learnable_in_region():
     DaoWenEngine.register_all()
-    assert len(DaoWenEngine._registry) == 91  # 2026-12-01：新增【太极】【日灼】【月蚀】，88→91
+    assert len(DaoWenEngine._registry) == 92  # 2026-12-07：【破碎】顶替【庇护】的四面体一位置 → 92
     assert REGION_EXCLUSIVE_DAOWEN["龙心谷"] == {"锻造", "熔化", "炽热", "淬火", "百炼", "锈蚀", "重铸", "回炉"}
     for name in NAMES:
         assert name in DaoWenEngine._registry

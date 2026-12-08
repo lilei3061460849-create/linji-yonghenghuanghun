@@ -2,6 +2,7 @@
 from engine.api import GameEngine
 from engine.daowen import DaoWenEngine, ResonanceEngine
 from engine.enums import EffectScope
+from engine.gamedata import BIRTH_DAOWEN
 from engine.models import DaoWen, DaoWenInstance, Entity, StatusEffect
 
 
@@ -56,11 +57,14 @@ def test_bingdong_clamps_x_before_cooldown_and_pauses_existing_effects():
     player.add_status(StatusEffect("飞行", value=1, remaining_rounds=3, source="test"))
     target.add_status(StatusEffect("飞行", value=2, remaining_rounds=3, source="test"))
 
-    # 目标持有数＝出厂自带（先天 3 种【聚能】【召唤】【阴阳】＋过渡口径的【太极】）+ 杀伐 + 飞行 = 6。
-    # 【招架】是【庇护】的衍生道纹（2026-12-06），未持有就不在面板上，也不是出厂自带。
-    # 提交 X 超过持有数：支付、冷却与冻结数量一起降到持有数（断言按实际持有数计，不写死）。
+    # 目标持有数＝出厂自带（先天【聚能】【召唤】【阴阳】【庇护】【逃离】＋过渡口径的【太极】）
+    # + 杀伐 + 飞行 = 8。【招架】是【庇护】的衍生道纹（2026-12-06），未持有就不在面板上，
+    # 也不是出厂自带。提交 X 超过持有数：支付、冷却与冻结数量一起降到持有数（按实际持有数计）。
+    # 冷却类 X≤7，出厂自带 5 先天已达上限，故本用例先摘掉【逃离】再测「超量降到持有数」。
+    target.dao_wen.pop("逃离", None)
     frozen_all = list(target.dao_wen)
-    assert len(frozen_all) == 6 and "太极" in frozen_all and "招架" not in frozen_all
+    assert len(frozen_all) == len(BIRTH_DAOWEN) - 1 + 1 + 2, frozen_all
+    assert "太极" in frozen_all and "招架" not in frozen_all
     result = _cast(engine, len(frozen_all) + 1, frozen_all)
     assert result["success"] is True, result
     assert result["calculation"]["x"] == len(frozen_all)

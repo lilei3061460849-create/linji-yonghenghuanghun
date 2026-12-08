@@ -79,6 +79,13 @@ class DaowenHandlersMixin:
                     "error": f"【{name}】以攻击行动发动（prepare_attack→attack_declare_hit／"
                              f"attack_respond_hit／resolve_attack，逐击流程），不经 use_daowen"}
 
+        # 【逃离】的不可离场情形在**支付之前**拒绝：最终死斗与【不离】下发动它
+        # 不可能达成任何结果，收法力等于设陷阱。判定实现只有一份（CombatEngine）。
+        if name == "逃离":
+            blocked = self.combat._escape_blocked_reason()
+            if blocked:
+                return {"success": False, "error": blocked}
+
         if name not in actor.dao_wen:
             return {"success": False, "error": f"{actor.name}未持有道纹: {name}"}
 

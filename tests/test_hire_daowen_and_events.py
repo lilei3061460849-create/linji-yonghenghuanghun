@@ -171,12 +171,12 @@ if __name__ == "__main__":
 
 
 def test_hire_with_one_available_transformed_choice_never_rolls_empty_pool(monkeypatch):
-    monkeypatch.setattr(DaoWenEngine,"HIRE_COMMON_DAOWEN",["全速"])
+    monkeypatch.setattr(DaoWenEngine,"HIRE_COMMON_DAOWEN",["破碎"])
     engine=_new_engine("single_pool")
     r=engine.execute_action("pre_battle_action",{"sub_action":"雇佣","name":"单候选",
         "blood_alloc":17,"atk_bundles":1})
     assert r["success"],r
-    assert r["result"]["discovered_daowen_choices"]==["全速"]
+    assert r["result"]["discovered_daowen_choices"]==["破碎"]
 
 
 def test_empty_hiring_pool_rejects_before_creating_employee_and_refunds_energy(monkeypatch):

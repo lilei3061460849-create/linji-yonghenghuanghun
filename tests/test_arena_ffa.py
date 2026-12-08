@@ -128,13 +128,20 @@ def test_arena_ffa_allows_single_actor_submission():
 
 
 def test_ffa_self_kill_is_scored_zero():
-    """自己行动导致自己死亡（如【凡庸】空转自爆）＝失败品，适应度 0。"""
+    """自己行动导致自己死亡（如【凡庸】空转自爆）＝失败品，适应度 0。
+
+    场景控制：双方摘掉【逃离】（2026-12-07 升为先天天生）。否则对手第一回合就能
+    用法力把空转者「送出战场」，本用例要观察的【凡庸】空转判据根本轮不到触发。
+    """
+    def _setup(e):
+        for monster in e.state.enemies:
+            monster.dao_wen.pop("逃离", None)
+        idle = e.state.enemies[0]
+        idle.mana_limit = 0                      # 攻击力＝当前法力＝0 → 每回合 0 伤
+        idle.current_mana = 0
+        idle.blood_limit = idle.current_hp = 5_000
     res = arena.run_match(_lineup(2), dict(arena.DEFAULT_WEIGHTS), seed=0, max_rounds=7,
-                          setup=lambda e: (
-                              setattr(e.state.enemies[0], "mana_limit", 0),
-                              setattr(e.state.enemies[0], "current_mana", 0),
-                              setattr(e.state.enemies[0], "blood_limit", 5_000),
-                              setattr(e.state.enemies[0], "current_hp", 5_000)))
+                          setup=_setup)
     assert res["stats"][0]["self_kill"] is True, "连续 0 伤空转应当被【凡庸】判定为失败品"
     assert arena.fitness(res, 0, dict(arena.DEFAULT_WEIGHTS)) == 0.0
 

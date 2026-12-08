@@ -144,6 +144,8 @@ X_EFFECT_FIELDS = {
     "damage", "target_damage", "others_life_loss", "total_damage", "delay_rounds", "diaoling_threshold",
     "duration", "extend_duration", "extra_target_rounds", "fake_shards",
     "fragile_repeats", "freeze_count", "heal_accumulation_doublings", "hits",
+    # 2026-12-07：【破碎】复制次数（每次伤害额外复制X次）、【逃离】层数（X层）。
+    "damage_copy_times", "escape_layers",
     "hunger_blood_limit", "infect_daowen_count", "infect_daowen_names",
     "item_steal", "mana_gain", "manipulation_uses", "map_illusions",
     "map_terrain_count", "mark_targets", "merge_creations", "preserve_daowen_changes",

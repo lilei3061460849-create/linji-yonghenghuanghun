@@ -30,7 +30,8 @@ DaoWenEngine.register_all()
 
 # ---------------------------------------------------------------- 分类
 def test_exactly_two_classes_and_the_innate_set():
-    assert INNATE_DAOWEN == ("聚能", "召唤", "阴阳")
+    # 2026-12-07 用户裁定：【庇护】升为先天；【逃离】也是先天（脱离战斗只能经它发动）。
+    assert INNATE_DAOWEN == ("聚能", "召唤", "阴阳", "庇护", "逃离")
     assert BIRTH_DAOWEN == INNATE_DAOWEN            # 出生自带集合＝先天集合（同义）
     assert MARTIAL_DAOWEN == ("太极",) and MONSTER_DEFAULT_MARTIAL == ("太极",)
     assert set(INNATE_DAOWEN) | set(MARTIAL_DAOWEN) <= set(DaoWenEngine._registry)

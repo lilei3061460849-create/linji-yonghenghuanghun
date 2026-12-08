@@ -198,14 +198,16 @@ def test_settle_free_crystal_cost_covers_all_eight_types(tmp_path):
 
     # 失忆：最多失去当前持有的全部道纹（8种<10，全失）
     amnesiac = Entity("失忆靶", "怪物", blood_limit=100, current_hp=100)
-    for name in ("杀伐", "再生", "庇护"):
+    # 2026-12-07：【庇护】是先天道纹（构造即持有），失忆靶的第三种后天改用【脆弱】。
+    for name in ("杀伐", "再生", "脆弱"):
         amnesiac.dao_wen[name] = DaoWenInstance(
             DaoWen(name, "", "消耗", "X", f"{name}X"), x_value=1)
     detail = engine._settle_free_crystal_cost(amnesiac, "失忆", 10)
     # 2026-11-01 先例：出生自带的道纹同样算可被失忆指定（当时 3＋1＝4）；
-    # 2026-12-01 先天集合为 3 种（聚能／召唤／阴阳，2026-12-06 阴阳取代日灼月蚀）→ 3＋3＝6；
-    # 裁定 B 后怪物出厂另带过渡【太极】→ 3＋3＋1＝7。先天/过渡【太极】能否被失忆尚未另行裁定，沿用先例。
-    assert detail["paid"] == 7 and amnesiac.dao_wen == {}
+    # 2026-12-01 先天集合为 3 种（聚能／召唤／阴阳，2026-12-06 阴阳取代日灼月蚀）；
+    # 2026-12-07：【庇护】【逃离】升先天 → 5 种；裁定 B 后怪物出厂另带过渡【太极】→ 5＋3＋1＝9。
+    # 先天/过渡【太极】能否被失忆尚未另行裁定，沿用先例。
+    assert detail["paid"] == 9 and amnesiac.dao_wen == {}
 
     # 冷却：目标持有的全部道纹进入冷却10场
     cooled = Entity("冷却靶", "怪物", blood_limit=100, current_hp=100)

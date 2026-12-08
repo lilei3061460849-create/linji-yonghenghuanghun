@@ -54,14 +54,14 @@ STEP_TIME_LIMIT = 3.0        # 单步墙钟上限（秒）：终止性证据
 # 测试监听器不是游戏内资源；轮换保留20个，避免测试装置无限累积后自行撞生产保险丝。
 MAX_ACTIVE_FUZZ_MECHANISMS = 20
 
-DAOWEN_POOL = ["杀伐", "再生", "庇护", "连击", "坠落", "聚能", "分裂", "压制",
+DAOWEN_POOL = ["杀伐", "再生", "脆弱", "连击", "坠落", "聚能", "分裂", "压制",
                "贯穿", "增殖", "变形", "迷失", "焦热", "咆哮"]
 ILLEGAL_DAOWEN = ["不存在的道纹", "", "杀伐X", None]
 BAD_PARAMS = [
     {"daowen_name": "杀伐"},                                  # 缺目标
     {"daowen_name": "杀伐", "x": 0},                          # X=0
     {"daowen_name": "再生", "x": -3},                         # 负 X
-    {"daowen_name": "庇护", "x": 999},                        # 超额 X
+    {"daowen_name": "脆弱", "x": 999},                        # 超额 X
     {"daowen_name": "杀伐", "x": 1, "target": "不存在的目标"},  # 悬垂目标
     {"daowen_name": "杀伐", "x": "一"},                        # 非数字 X
     {},                                                       # 空参数
@@ -382,7 +382,7 @@ def test_exception_mid_resolution_leaves_context_clean(tmp_path, monkeypatch):
     assert ctx.depth == 0
     engine.combat.round_start({})
     assert engine.execute_action("use_daowen",
-                                 {"daowen_name": "庇护", "x": 1,
+                                 {"daowen_name": "再生", "x": 1,
                                   "target": "贾凡"}).get("success") is True
     assert_battle_invariants(engine, context="异常之后")
 

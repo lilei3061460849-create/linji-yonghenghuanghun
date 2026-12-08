@@ -526,57 +526,11 @@ class CombatHandlersMixin:
 
     # ---------- 2026-09-28 新回合动作：cast/rest ----------
 
-    def _escape_action_cost(self, escaper: "Entity") -> int:
-        """逃跑出手价（2026-12-06 用户裁定口径）：max(1, 敌方最高法限 − 自身法限)。
-
-        敌方取敌方侧存活单位的**最高**[法限]（多怪取最高、无存活敌方视为0）；
-        我方取发动逃跑者自身的[法限]；差值≤0 按「最低为1」收口。
-        旧口径「敌方当前速度 − 我方当前速度」已由用户裁定替换，不再使用。
-        逃跑的完整改制（统一为道纹发动流程、层数判定、支付资源）仍待裁定：
-        当前仍按一次付清公式价出手结算。怪物逃跑走DM追击裁定，不进本公式。
-        """
-        escaper_on_player = self.state.on_player_side(escaper)
-        everyone = self.state.get_all_player_side() + self.state.get_all_enemy_side()
-        enemy_top_mana_limit = max(
-            (int(e.mana_limit) for e in everyone
-             if e is not escaper and e.is_alive
-             and self.state.on_player_side(e) != escaper_on_player),
-            default=0)
-        return max(1, enemy_top_mana_limit - int(escaper.mana_limit))
-
-    @ACTION_REGISTRY.action("declare_escape", group="combat")
-    def _action_declare_escape(self, params: dict) -> dict:
-        """逃跑（2026-10-13 改制；2026-11-10 公式化出手价）：轮回者行动，
-        一次付清 max(1, 敌方最高法限−自身法限) 次出手
-        （敌方取敌方侧存活单位最高当前速度），以当前状态强制脱离本场战斗，
-        不再走DM追击裁定。
-
-        前置：非最终死斗；未持有生效中的【不离】（所有角色无法离场）；
-        本轮剩余出手≥本次出手价（原子消费，不足则一次不扣）。
-        脱战清理口径沿用原【买路财】撤退：敌方清空、造物解散、员工撤部署、
-        朋友/员工撤退标记重置、阶段回 pre_battle；不产生击杀碎片奖励。
-        """
-        escaper = self.state.player
-        if not escaper:
-            return {"success": False, "error": "没有玩家"}
-        blocked = self._escape_blocked_reason()
-        if blocked:
-            return {"success": False, "error": blocked}
-
-        cost = self._escape_action_cost(escaper)
-        budget_error = self._consume_actions_or_error(
-            escaper, cost, action_label="逃跑")
-        if budget_error:
-            return budget_error
-
-        self._force_disengage(reason="逃跑")
-        return {
-            "success": True, "action": "逃跑·强制脱战",
-            "result": {"actions_paid": cost,
-                       "cost_formula": "max(1, 敌方最高法限−自身法限)",
-                       "actions_used": escaper.actions_used_this_round,
-                       "note": "本场战斗结束，未击败任何怪物，不产生击杀碎片奖励"},
-        }
+    # 2026-12-07 用户裁定：旧的独立「逃跑」行动（declare_escape /
+    # _escape_action_cost）整体删除——所有脱离战斗统一走【逃离】道纹的发动流程，
+    # 见 DaowenHandlersMixin._action_use_daowen / DaowenEffectMixin._apply_taoli_effect。
+    # 【血翼／烬翼·立刻逃跑】的遗物效果仍是内部直接脱战，共用
+    # GameEngine._force_disengage（唯一脱战实现）。
 
     @ACTION_REGISTRY.action("declare_evolution", group="combat")
     def _action_declare_evolution(self, params: dict) -> dict:
@@ -735,7 +689,11 @@ class CombatHandlersMixin:
         # 只由一条通用规则决定：任一侧还有能出手的参战者，就回到 player_actions
         # 继续交替；双方都没有余手才进入 await_round_end。
         # 死斗、养蛊场、普通战斗共用这一条——不再按模式分支。
-        if self._duel_side_can_act("player_side") or self._duel_side_can_act("opponent_side"):
+        # 【逃离】达标的行动会在结算里直接脱战（phase 已回到 pre_battle）：
+        # 那场战斗已经结束，不能再把子阶段写成 await_round_end。
+        if self.state.phase != GamePhase.IN_COMBAT.value:
+            self.state.combat_subphase = ""
+        elif self._duel_side_can_act("player_side") or self._duel_side_can_act("opponent_side"):
             self.state.combat_subphase = CombatSubphase.PLAYER_ACTIONS.value
         else:
             self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value

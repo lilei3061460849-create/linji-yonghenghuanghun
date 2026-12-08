@@ -99,10 +99,11 @@ def _resolve_prepared_monsters(engine: GameEngine, daowen_name: str | None = Non
 # ========================================================================
 
 def test_resonance_on_enemy_grants_dest_and_rewrites_next_activation():
-    """正常路径：反转敌方【全力】→ 敌人永久变为【全速】，贾凡同时永久获得【全速】。
+    """正常路径：反转敌方【脆弱】→ 敌人永久变为【破碎】，贾凡同时永久获得【破碎】。
 
-    2026-10-03：原用例把敌方【狂暴】反转成其转化分支；【狂暴】删除后该边不存在，
-    改用 2026-11-02 四面体三的 全力→(反转)→全速。
+    2026-10-03：原用例把敌方【狂暴】反转成其转化分支；【狂暴】删除后该边不存在。
+    2026-12-07：【全速】改名【破碎】并迁入四面体一，四面体三第四位留空待补，
+    故改用四面体一现行边 脆弱→(反转)→破碎。
     """
     engine = _engine("res_happy")
     engine.state.resonance["反转"] = 1
@@ -110,19 +111,19 @@ def test_resonance_on_enemy_grants_dest_and_rewrites_next_activation():
     monster = Entity(name="通缉犯", entity_type="怪物", blood_limit=80, current_hp=80,
                      attack_count=1, attack_power=5, mana_limit=11, current_mana=11,
                      speed_limit=4, current_speed=4)
-    _give_daowen(monster, "全力", x=1)
+    _give_daowen(monster, "脆弱", x=1)
     monster._had_monster_daowen = True
     _put_enemy(engine, monster)
     engine.execute_action("round_start", {})
 
     r = engine.execute_action("use_resonance", {
-        "source_daowen": "全力", "resonance_type": "反转", "target_ref": "enemy:0",
+        "source_daowen": "脆弱", "resonance_type": "反转", "target_ref": "enemy:0",
     })
     assert r["success"], r
-    assert r["granted_daowen"] == "全速"
-    assert "全速" in engine.state.player.dao_wen
-    assert "全力" not in monster.dao_wen
-    assert "全速" in monster.dao_wen
+    assert r["granted_daowen"] == "破碎"
+    assert "破碎" in engine.state.player.dao_wen
+    assert "脆弱" not in monster.dao_wen
+    assert "破碎" in monster.dao_wen
     assert engine.state.resonance["反转"] == 0
 
     finish_round(engine)
@@ -130,13 +131,13 @@ def test_resonance_on_enemy_grants_dest_and_rewrites_next_activation():
     hand_priority_to_enemy(engine)
     prepared = engine.execute_action("prepare_monster_phase", {})
     actor = prepared["result"]["actors"][0]
-    option = next(o for o in actor["daowen_options"] if o["name"] == "全速")
-    assert option, "改写后的【加速】应成为怪物可发动道纹"
+    option = next(o for o in actor["daowen_options"] if o["name"] == "破碎")
+    assert option, "改写后的【破碎】应成为怪物可发动道纹"
     phase = engine.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"],
         "choices": [{
             "actor_ref": actor["actor_ref"],
-            "daowen": {"name": "全速", "target_ref": "player:0",
+            "daowen": {"name": "破碎", "target_ref": "player:0",
                        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {}},
             # 交替出手：一次提交＝一个行动，发道纹时不再捆绑攻击组。
             "attack_actions": [],
@@ -144,35 +145,35 @@ def test_resonance_on_enemy_grants_dest_and_rewrites_next_activation():
     })
     assert phase["success"], phase
     details = phase["result"]["details"]
-    activated = [d for d in details if d.get("daowen_activated") == "全速"]
-    assert activated, f"应发动永久改写后的全速: {details}"
-    # 全速：使[目标]攻击次数等同其速限，持续X——落到玩家身上就是「全速」状态。
-    assert engine.state.player.has_status("全速"), "改写后的道纹必须真实生效"
-    assert "全速" in monster.dao_wen and "全力" not in monster.dao_wen
+    activated = [d for d in details if d.get("daowen_activated") == "破碎"]
+    assert activated, f"应发动永久改写后的破碎: {details}"
+    # 破碎：目标接下来受到的每次伤害额外复制X次，持续1——落到玩家身上就是「破碎」状态。
+    assert engine.state.player.has_status("破碎"), "改写后的道纹必须真实生效"
+    assert "破碎" in monster.dao_wen and "脆弱" not in monster.dao_wen
 
 
 def test_resonance_no_duplicate_when_caster_already_owns_dest():
     """边界：施法者已持有变化后道纹则不重复获得；目标道纹仍永久变化。"""
     engine = _engine("res_bound")
     engine.state.resonance["反转"] = 1
-    _give_daowen(engine.state.player, "全速")
+    _give_daowen(engine.state.player, "破碎")
     engine.execute_action("battle_start", {})
     monster = Entity(name="唯一全力", entity_type="怪物", blood_limit=80, current_hp=80,
                      attack_count=1, attack_power=4)
-    _give_daowen(monster, "全力", x=1)
-    _give_daowen(monster, "全力", x=1)
+    _give_daowen(monster, "脆弱", x=1)
+    _give_daowen(monster, "脆弱", x=1)
     monster._had_monster_daowen = True
     _put_enemy(engine, monster)
     engine.execute_action("round_start", {})
 
     r = engine.execute_action("use_resonance", {
-        "source_daowen": "全力", "resonance_type": "反转",
+        "source_daowen": "脆弱", "resonance_type": "反转",
     })
     assert r["success"], r
     assert r["granted_daowen"] is None
-    assert list(engine.state.player.dao_wen).count("全速") == 1
-    assert "全力" not in monster.dao_wen
-    assert "全速" in monster.dao_wen
+    assert list(engine.state.player.dao_wen).count("破碎") == 1
+    assert "脆弱" not in monster.dao_wen
+    assert "破碎" in monster.dao_wen
 
 
 def test_resonance_fails_without_holder_or_stock():

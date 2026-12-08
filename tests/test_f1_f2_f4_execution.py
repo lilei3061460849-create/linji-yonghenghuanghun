@@ -121,7 +121,9 @@ def test_zengzhi_pending_void_on_escape():
         "use_daowen", {"daowen_name": "增殖", "x": 1, "target_ref": "enemy:0"})["success"]
     assert "zengzhi_pending" not in engine.state.event_modifiers
     assert engine.execute_action("skip", {"actor_ref": "enemy:0"})["success"]
-    esc = engine.execute_action("declare_escape", {})
+    _grant(engine, ["逃离"])          # 夹具清空过道纹：补回先天【逃离】
+    esc = engine.execute_action("use_daowen",
+                                {"daowen_name": "逃离", "x": 1, "target_ref": "player:0"})
     assert esc["success"], esc
     assert "zengzhi_pending" not in engine.state.event_modifiers
 

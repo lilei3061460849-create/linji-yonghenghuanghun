@@ -5,9 +5,9 @@ DM裁定记录：
 - 出手次数：所有角色按`action_count`（基础1次 +【疯狂】/【无力】/【蓄锐·增】等修正）；
   造物不另设上限；怪物与玩家侧共用交替优先权及同一预算。
 - 普攻本身不消耗速度；速度消耗只来自正文明确的闪避等机制。
-- 消耗出手的动作：attack（＝【太极X】，付 2X 出手，2026-12-02 裁定 B）、use_daowen(含指挥朋友/员工，1手)、deploy_employee(消耗玩家的出手)、
-  declare_escape（逃跑）一次付清公式价出手
-  （2026-12-06 用户裁定：max(1, 敌方最高法限−自身法限)，最低为1）。
+- 消耗出手的动作：attack（＝【太极X】，付 2X 出手，2026-12-02 裁定 B）、use_daowen(含指挥朋友/员工，1手)、deploy_employee(消耗玩家的出手)。
+  2026-12-07 用户裁定：旧的独立「逃跑」行动（declare_escape）整体删除，
+  脱离战斗统一走【逃离】道纹（use_daowen，1 手 + 法力X）。
 - 不消耗出手：consume_item(原文明确)、use_resonance(可任意时刻插队)。
 - 预算按回合重置(round_start时归零本回合已用出手数)。
 
@@ -60,6 +60,11 @@ def _new_engine(db_suffix: str, speed_points: int = 8) -> GameEngine:
     # 本夹具只测基础1出手，清空随机遗物以隔离其他被动效果。
     engine.state.relics.clear()
     engine.state.player.current_mana = 999
+    # 2026-12-07：【逃离】是先天道纹，但本夹具在开局会清空玩家道纹（只留发现的1种），
+    # 这里显式补回一条，使「道纹走 1 次出手」的断言可独立验证。
+    if "逃离" not in engine.state.player.dao_wen:
+        _give_daowen(engine.state.player, "逃离")
+        engine.state.player.dao_wen["逃离"].x_free = True
     return engine
 
 
@@ -222,46 +227,41 @@ def test_failed_target_lookup_does_not_consume_budget():
 # 错误输入 / 非法配置
 # ========================================================================
 
-def test_escape_rejects_when_action_budget_is_exhausted():
-    """错误输入：出手耗尽后逃跑必须被拒绝"""
+def test_escape_daowen_rejected_when_action_budget_is_exhausted():
+    """错误输入：出手耗尽后【逃离】必须被拒绝（且不扣法力、不加层数）"""
     engine = _new_engine("wit_escape_budget")   # 固定2次出手
     player = engine.state.player
     for _ in range(player.action_count):        # 用光全部出手
         resolve_player_attack(engine, player.name, [])
-    # 本用例只关心"出手耗尽后逃跑被拒"；把优先权交回玩家，
+    # 本用例只关心"出手耗尽后被拒"；把优先权交回玩家，
     # 否则交替出手门禁会先拒绝（那条错误来自另一条规则，不属本用例）。
     engine.state.duel_turn = "player_side"
-    # 逃跑公式价（2026-12-06 裁定）：把靶怪法限抬到玩家+3 → 一次付清3次出手；
-    # 剩0次时拒绝且一次不扣。
-    engine.state.enemies[0].mana_limit = player.mana_limit + 3
+    assert "逃离" in player.dao_wen               # 先天道纹：出生自带
     used_before = player.actions_used_this_round
-    r_escape = engine.execute_action("declare_escape", {})
-    assert r_escape["success"] is False
-    assert "一次付清3次出手" in r_escape["error"]
-    assert player.actions_used_this_round == used_before
-
-
-def test_escape_requires_three_remaining_and_consumes_atomically():
-    """边界：出手不足公式价时逃跑被拒（不足一次不扣）；预算恰达时一次付清。"""
-    engine = _new_engine("escape_atomic")
-    player = engine.state.player
-    assert player.action_count < 3
-    # 靶怪法限=玩家+3 → 公式价=3（最低为1不影响本例）
-    engine.state.enemies[0].mana_limit = player.mana_limit + 3
-    used_before = player.actions_used_this_round
-    r = engine.execute_action("declare_escape", {})
+    mana_before = player.current_mana
+    r = engine.execute_action("use_daowen",
+                              {"daowen_name": "逃离", "x": 1, "target_ref": "player:0"})
     assert r["success"] is False
-    assert "一次付清3次出手" in r["error"]
-    assert player.actions_used_this_round == used_before, "原子消费：不足时一次不扣"
+    assert "出手已用完" in r["error"] or "无法出手" in r["error"], r["error"]
+    assert player.actions_used_this_round == used_before
+    assert player.current_mana == mana_before and player.escape_layers == 0
 
-    from engine.models import StatusEffect
-    player.add_status(StatusEffect(name="疯狂", value=2, remaining_rounds=-1, source="test"))
-    player.actions_used_this_round = 0
-    # 预算恰达门槛（基础1+疯狂2=3）：逃跑成功，一次付清3
-    r2 = engine.execute_action("declare_escape", {})
-    assert r2["success"], r2
-    assert r2["result"]["actions_paid"] == 3
-    assert player.actions_used_this_round == 3
+
+def test_escape_daowen_pays_mana_and_needs_one_action():
+    """【逃离】支付法力X、占 1 次出手；层数不足门槛时不脱离，层数保留累计。"""
+    engine = _new_engine("escape_daowen")
+    player = engine.state.player
+    enemy = engine.state.enemies[0]
+    enemy.mana_limit = player.mana_limit + 5          # 门槛 5
+    used_before = player.actions_used_this_round
+    mana_before = player.current_mana
+    r = engine.execute_action("use_daowen",
+                              {"daowen_name": "逃离", "x": 2, "target_ref": "player:0"})
+    assert r["success"], r
+    assert player.actions_used_this_round == used_before + 1     # 与其它道纹同口径
+    assert player.current_mana == mana_before - 2                # 法力X
+    assert player.escape_layers == 2                             # 未达门槛，保留累计
+    assert engine.state.enemies and engine.state.phase == "in_combat"
 
 
 def test_deploy_employee_rejected_when_player_budget_exhausted():

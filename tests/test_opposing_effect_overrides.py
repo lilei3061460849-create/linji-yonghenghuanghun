@@ -23,14 +23,19 @@ def test_later_force_power_wins_without_x_or_infinity_priority(big):
 
 
 def test_later_speed_force_overrides_old_reduction_but_new_reduction_applies():
+    """攻次域：后生效的锁定覆盖早先的减攻；锁定之后的新减攻照常生效。
+
+    2026-12-07：旧【全速】的「攻击次数＝速限」覆盖随改名【破碎】整体废止，
+    本域现存的「锁定类」力量只有【定型】（在其生效时快照攻次）。
+    """
     p=actor();p.add_status(st('手雷减攻',value=2))
     assert p.effective_attack_count()==1
-    p.add_status(st('全速'))
-    assert p.effective_attack_count()==8
+    p.add_status(st('定型'))
+    assert p.effective_attack_count()==1        # 锁定当下攻次，覆盖其前的减攻
     p.add_status(st('手雷减攻',value=1))
-    assert p.effective_attack_count()==7  # 旧2点不能被跨过全速后合并复活。
-    p.add_status(st('全速'))
-    assert p.effective_attack_count()==8
+    assert p.effective_attack_count()==0        # 锁定之后的新减攻照常生效，旧减攻不复活
+    p.add_status(st('定型'))
+    assert p.effective_attack_count()==0        # 再次锁定按当前值快照
 
 
 def test_expiry_removes_only_its_own_override_and_earlier_live_rule_remains():
@@ -52,11 +57,11 @@ def test_dingxing_snapshots_outputs_without_freezing_mana_or_speed_payment():
     assert p.effective_attack_power()==3 and p.effective_attack_count()==3
     p.add_status(st('全力'))
     assert p.effective_attack_power()==10 and p.effective_attack_count()==3
-    p.add_status(st('全速'))
-    assert p.effective_attack_count()==8
+    p.add_status(st('手雷减攻'))
+    assert p.effective_attack_count()==2        # 定型锁 3 之后的新减攻照常生效
     p.add_status(st('定型'))
     p.mana_limit=20;p.speed_limit=20
-    assert p.effective_attack_power()==10 and p.effective_attack_count()==8
+    assert p.effective_attack_power()==10 and p.effective_attack_count()==2
 
 
 def test_direct_legacy_statuses_use_list_order_until_new_application_is_stamped():
@@ -78,7 +83,7 @@ def test_snapshot_preserves_conflict_order_and_lock_values():
 
 
 def test_real_dingxing_cast_locks_post_payment_panel_then_later_force_can_override():
-    e=_engine('override_api');p=e.state.player;_give(p,'定型');_give(p,'全速')
+    e=_engine('override_api');p=e.state.player;_give(p,'定型');_give(p,'全力')
     _monster(e);e.execute_action('round_start',{})
     result=e.execute_action('use_daowen',{'daowen_name':'定型','x':2,'target_ref':'player:0'})
     assert result['success'],result
@@ -88,9 +93,10 @@ def test_real_dingxing_cast_locks_post_payment_panel_then_later_force_can_overri
     # 交替出手：两次主动行动之间必须经过敌方一手，否则第二次发动会被优先权闸门拦下。
     back=opponent_passes(e)
     assert back.get('success'),back
-    result=e.execute_action('use_daowen',{'daowen_name':'全速','x':1,'target_ref':'player:0'})
+    # 2026-12-07：旧【全速】的攻次覆盖已废止；改以【全力】验证攻击力域的后生效覆盖。
+    result=e.execute_action('use_daowen',{'daowen_name':'全力','x':1,'target_ref':'player:0'})
     assert result['success'],result
-    assert p.effective_attack_count()==p.speed_limit
+    assert p.effective_attack_power()==p.mana_limit
 
 
 def test_pickle_legacy_status_adds_missing_override_metadata():

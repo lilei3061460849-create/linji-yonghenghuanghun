@@ -427,6 +427,13 @@ def play_and_record(region: str, seed: int, battles: int = 7):
                 return {"invalid": False, "cleared": battle_no - 1, "died": False,
                         "unresolved": True, "hp_before_crown": None, "lines": lines}
 
+            # 【逃离】达标后战斗已经结束（phase 回到 pre_battle、enemies 清空）：
+            # 本场没有战斗可结算，也不产碎片——是合法的「没打赢」，不是引擎错误。
+            if engine.state.phase != "in_combat":
+                return {"invalid": False, "cleared": battle_no - 1, "died": False,
+                        "unresolved": True, "escaped": True,
+                        "hp_before_crown": None, "lines": lines}
+
             # 第7场结束即触发【最终的冠冕】：先记录此刻血量
             hp_now = engine.state.player.current_hp
             be = engine.execute_action("battle_end", {})

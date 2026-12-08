@@ -35,7 +35,7 @@ NAMED_EFFECTS = {
     "杀伐": KIND_DAMAGE,
     "再生": KIND_HEAL,
     "脆弱": KIND_EFFECT,        # 脆弱挂一次性次数型状态（道纹效果帧）
-    "庇护": KIND_EFFECT,        # 护盾来自道纹效果帧
+    "破碎": KIND_EFFECT,        # 破碎挂次数型复制状态（道纹效果帧）
     "死亡": KIND_DEATH,
     "分裂": KIND_SPLIT,
     "进化": KIND_EVOLVE,
@@ -111,7 +111,8 @@ def test_every_effect_entry_opens_a_frame_before_touching_state():
     assert "resolution_frame" in events.resolve_option_effect.__code__.co_names
 
 
-@pytest.mark.parametrize("effect", ["杀伐", "再生", "庇护", "脆弱"])
+# 2026-12-07：【庇护】升为先天道纹（不进学习/发现池），改用【破碎】取样。
+@pytest.mark.parametrize("effect", ["杀伐", "再生", "破碎", "脆弱"])
 def test_named_daowen_effects_resolve_inside_a_frame(tmp_path, effect):
     engine = build_battle_engine(tmp_path, name=f"eff_{effect}")
     ctx = engine.combat.resolution

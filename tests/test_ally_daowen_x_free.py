@@ -115,7 +115,7 @@ def test_mutation_choice_shrinks_as_mutation_accumulates():
 def test_cooldown_daowen_never_locks_for_many_battles():
     """冷却类代价跨战斗生效，X 越大锁的场次越多 —— 一律取 1。"""
     ally = _ally("追求者", hp=96, ac=8, ap=2)
-    assert pick_ally_daowen_x(ally, "全速", ally) == 1
+    assert pick_ally_daowen_x(ally, "迟滞", ally) == 1
 
 
 def test_duration_scaling_daowen_respects_battle_horizon():

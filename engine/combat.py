@@ -103,6 +103,9 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         #     自身引发的失血不得再次触发反应（否则以牙还牙/连击会互相连锁死循环）。
         #   _attack_after_window_target 是当前攻击中、其失血由 resolve_attack 的
         #     反应窗口结算的目标；该目标失血不再重复走 hook（避免与窗口双发）。
+        # 【逃离】脱战回调：由 GameEngine 注入 _force_disengage（见 api.GameEngine.__init__）。
+        # 刻意放实例属性而非 state/存档，避免引擎随快照被序列化。
+        self._disengage_hook = None
         self._resolving_life_lost_reactions = 0
         # 自由结晶代价结算窗口内，仅延迟被支付对象的救赎。
         self._redemption_deferred: set[str] = set()
@@ -583,6 +586,74 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
     # 每次敌方"选中"消耗 1 次：攻击按击（一击一次选中，与必中同口径）、道纹按一次
     # 发动。不在生命写入钩子上拦截失血。必中不拦庇护（庇护不是回合外行动）。
     # ------------------------------------------------------------------
+    def _escape_blocked_reason(self) -> str:
+        """【逃离】前置校验：最终死斗与【不离】不可脱离。返回错误文案，空串表示可脱离。"""
+        if self.state.in_final_duel:
+            return "最终死斗无法逃跑"
+        if any(r.name == "不离" for r in self.state.relics
+               if getattr(r, "enabled", True) and self.state.sealed_relics.get(r.name, 0) <= 0):
+            return "【不离】：所有角色无法离场"
+        return ""
+
+    def _escape_disengage(self, reason: str = "逃离") -> dict:
+        """【逃离】达标后的脱战收尾（与遗物【血翼】共用 GameEngine._force_disengage）。
+
+        脱战的唯一实现是 GameEngine._force_disengage（含遗物临时突破收口），
+        构造时以 `_disengage_hook` 注入；没有注入（脱离 GameEngine 的纯计算/
+        沙盒场景）时退化为状态层清理，保证「脱离本场战斗」这条规则仍然成立。
+        """
+        hook = getattr(self, "_disengage_hook", None)
+        if hook is not None:
+            return hook(reason=reason)
+        self.state.enemies.clear()
+        self.state.temp_friends.clear()
+        for emp in self.state.employees:
+            if emp.is_alive and not emp.is_debt_bound:
+                emp.is_deployed = False
+                emp.deployed_at_round = 0
+        for ally in self.state.friends + self.state.employees:
+            ally.has_retreated = False
+        self.state.phase = "pre_battle"
+        self.state.combat_subphase = ""
+        return {"note": "本场战斗结束，未击败任何怪物，不产生击杀碎片奖励", "reason": reason}
+
+    # ==================== 【逃离】（先天道纹，2026-12-07 用户裁定）====================
+    def enemy_top_mana_limit(self, escaper: Entity) -> int:
+        """【逃离】门槛用的是「敌方法限」：敌方侧存活单位的最高[法限]，无存活敌方为0。
+
+        口径与旧逃跑公式（已删除的 _escape_action_cost）一致，只换成层数判定：
+        上限取**最高**（多怪取最高），不看当前法力、也不看速度。
+        """
+        if escaper is None:
+            return 0
+        escaper_on_player = self.state.on_player_side(escaper)
+        everyone = self.state.get_all_player_side() + self.state.get_all_enemy_side()
+        return max((int(entity.mana_limit) for entity in everyone
+                    if entity is not escaper and entity.is_alive
+                    and self.state.on_player_side(entity) != escaper_on_player),
+                   default=0)
+
+    def escape_threshold(self, escaper: Entity) -> int:
+        """【逃离】的门槛：敌方法限 − 目标法限，负值或零按 0 收口。
+
+        层数 ≥ 门槛即脱离本场战斗；门槛为 0 时任意正的X立刻脱离。
+        """
+        if escaper is None:
+            return 0
+        return max(0, self.enemy_top_mana_limit(escaper) - int(escaper.mana_limit))
+
+    def add_escape_layers(self, entity: Entity, layers: int) -> int:
+        """累加【逃离】层数，返回累加后的总层数。
+
+        层数存在实体上（`escape_layers`），不随回合清空：未达门槛时保留，
+        下次发动继续叠加，直到达到门槛才一次性脱离。
+        """
+        if entity is None:
+            return 0
+        entity.escape_layers = max(0, int(getattr(entity, "escape_layers", 0) or 0)
+                                   + max(0, int(layers or 0)))
+        return entity.escape_layers
+
     def consume_shelter_on_selection(self, target: Entity, actor: Optional[Entity]) -> Optional[dict]:
         """受庇护者被敌方选中时消耗 1 次并返回日志；不满足（无敌方/无余次）返回 None。"""
         if target is None or actor is None or not self.state.are_hostile(actor, target):
