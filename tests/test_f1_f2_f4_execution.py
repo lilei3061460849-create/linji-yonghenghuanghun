@@ -295,8 +295,8 @@ def test_zhenhun_nail_shackles_and_optional_zero_speed():
     assert r["success"], r
     assert m.has_status("束缚")
     assert engine.state.consumables[0].current_uses == 2
-    # 规则正文：束缚X「使[目标]无法发动道纹（攻击行动除外），持续X」——它只封经施法发动的道纹（攻击行动不封），
-    # 不夺走出手，也不禁止攻击/施法/消耗品，所以目标仍然可以行动。
+    # 规则正文：束缚X「使[目标]无法发动道纹（含以攻击行动发动的【太极】），持续X」（2026-12-06 裁定）。
+    # 它不夺走出手，也不禁止施法与消耗品，所以目标仍然可以行动。
     assert engine.combat.can_act(m)
     engine.state.duel_turn = "opponent_side"  # 交替出手：轮到怪物侧才能提交它的道纹
     blocked = engine.execute_action("use_daowen", {

@@ -266,6 +266,7 @@ class MonsterPhaseMixin:
                         max_x = self._monster_max_daowen_x(
                             monster, effective_name, preview_target,
                             hard_cap=len(dodge_target_options) if effective_name == "波及" else None)
+
                         # 波及 X 下限 repealed，X=1 合法——
                         # 合法目标只有 1 个时波及降 X 到 1 照常给出（单目标全值）。
                         if max_x < 1:
@@ -451,6 +452,24 @@ class MonsterPhaseMixin:
     # 代价随 X 单调递增（杀伐 X² 之类的超线性亦然），故首次失败即可停止，不必二分。
     _DAOWEN_X_PROBE_CAP = 30
 
+    def _monster_damage_max_x(self, monster: Entity, effective_name: str,
+                              target: Entity, max_x: int) -> int:
+        """伤害随 X 递减的道纹（当前只有【阴阳】）：取总伤最大的 X。
+
+        【阴阳 X】造成 X 次伤害、每次等同支付后的当前法力，总伤＝X×(当前法力−X)，
+        故取 X = ⌊当前法力/2⌋ 并在 1..max_x 内收口。非本条道纹原样返回 max_x。
+        这是决策端的最优取值，不改变规则允许的 X 范围。
+        """
+        if effective_name != "阴阳" or max_x <= 0:
+            return max_x
+        mana = max(0, int(getattr(monster, "current_mana", 0) or 0))
+        best_x, best_total = 1, -1
+        for x in range(1, max_x + 1):
+            total = x * max(0, mana - x)
+            if total > best_total:
+                best_x, best_total = x, total
+        return best_x
+
     def _monster_max_daowen_x(self, monster: Entity, effective_name: str, target: Entity,
                               hard_cap: int | None = None) -> int:
         """求该道纹此刻可负担的最大 X。返回 0 表示连 X=1 都付不起（prepare 应过滤掉）。"""
@@ -478,6 +497,10 @@ class MonsterPhaseMixin:
                 if calc.get("cost_mutation", 0) >= headroom:
                     break
             best = x
+        # 【阴阳】的伤害随"支付后法力"递减（X×(当前法力−X)），"取可负担上限"会
+        # 主动选到 0 伤害；怪物自主选择时收口到给出最大总伤的 X。
+        if effective_name == "阴阳":
+            best = self._monster_damage_max_x(monster, effective_name, target, best)
         return best
 
     @staticmethod

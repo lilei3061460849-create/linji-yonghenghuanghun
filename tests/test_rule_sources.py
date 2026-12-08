@@ -24,7 +24,8 @@ def test_project_rules_are_extracted_from_their_authoritative_documents():
     # 2026-11-02 效果正文补全：净化属荒疫古城专属，条文只留在副本定义与
     # 规则正文·副本专属道纹节，通用区不再重复一份 → 20 → 19。
     # 2026-12-01：新增【太极】【日灼】【月蚀】三条通用正文条目 → 20 → 23。
-    assert len(facts["common_daowen"]) == 23
+    # 2026-12-06：阴阳取代日灼/月蚀（-2+1）；太极、招架改为衍生道纹、不再计入通用道纹 → 21。
+    assert len(facts["common_daowen"]) == 21
     # 2026-10-31：共罪回到永夜庭主环并写进副本定义 → 副本专属道纹 44 → 45；
     # 同日罪孽都市删【抢劫】【勒索】、补【烁金】【交易】【赦免】【贿赂】→ 45 → 47。
     # 2026-11-02 四面体大改：罪孽补【典当】【假钞】定义、扭曲补【饥饿】【扭曲】、
@@ -44,8 +45,12 @@ def test_project_rules_are_extracted_from_their_authoritative_documents():
     # 双向列表为空而被误搬进通用正文。除此之外不允许出现新的 engine-only 缺口。
     from engine.gamedata import (RACE_EXCLUSIVE_DAOWEN, UNIMPLEMENTED_DAOWEN,
                                  UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN)
-    draft_names = {row["name"] for row in facts["dungeon_daowen"]
-                   if row.get("status") != "已实现"} | set(UNIMPLEMENTED_DAOWEN)
+    # 2026-12-06：衍生道纹（太极、招架等）的事实源是 engine/derivatives.py，
+    # 条文写在《规则正文·衍生道纹》节，不参与通用道纹抽取，故属已声明缺口。
+    from engine import derivatives as derivative_rules
+    draft_names = ({row["name"] for row in facts["dungeon_daowen"]
+                    if row.get("status") != "已实现"} | set(UNIMPLEMENTED_DAOWEN)
+                   | set(derivative_rules.DERIVED_DAOWEN))
     race_names = {name for names in RACE_EXCLUSIVE_DAOWEN.values() for name in names}
     # 2026-11-30（Issue #150）：出生自带的【聚能】条文已补进通用正文
     # （规则正文「道纹体系」节），不再靠白名单解释缺口。

@@ -302,8 +302,8 @@ class DaoWenEngine:
             "cost_type": CostType.COOLDOWN.value,
             "cost": 2 * x,
             "duration": x,
-            "effect": "无法发动道纹（攻击行动除外）",
-            "summary": f"冷却{2 * x}场，使{target_name}无法发动道纹（攻击行动除外），持续{x}"
+            "effect": "无法发动道纹（含以攻击行动发动的【太极】）",
+            "summary": f"冷却{2 * x}场，使{target_name}无法发动道纹（含【太极】），持续{x}"
         }
     
     @staticmethod

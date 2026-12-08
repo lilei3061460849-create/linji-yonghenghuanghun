@@ -7,7 +7,7 @@ DM裁定记录：
 - 普攻本身不消耗速度；速度消耗只来自正文明确的闪避等机制。
 - 消耗出手的动作：attack（＝【太极X】，付 2X 出手，2026-12-02 裁定 B）、use_daowen(含指挥朋友/员工，1手)、deploy_employee(消耗玩家的出手)、
   declare_escape（逃跑）一次付清公式价出手
-  （2026-11-10：max(1, 敌方最高当前速度−自身当前速度)，最低为1）。
+  （2026-12-06 用户裁定：max(1, 敌方最高法限−自身法限)，最低为1）。
 - 不消耗出手：consume_item(原文明确)、use_resonance(可任意时刻插队)。
 - 预算按回合重置(round_start时归零本回合已用出手数)。
 
@@ -231,10 +231,9 @@ def test_escape_rejects_when_action_budget_is_exhausted():
     # 本用例只关心"出手耗尽后逃跑被拒"；把优先权交回玩家，
     # 否则交替出手门禁会先拒绝（那条错误来自另一条规则，不属本用例）。
     engine.state.duel_turn = "player_side"
-    # 逃跑公式价（2026-11-10）：把靶怪速度抬到玩家+3 → 一次付清3次出手；
+    # 逃跑公式价（2026-12-06 裁定）：把靶怪法限抬到玩家+3 → 一次付清3次出手；
     # 剩0次时拒绝且一次不扣。
-    engine.state.enemies[0].speed_limit = player.current_speed + 3
-    engine.state.enemies[0].current_speed = engine.state.enemies[0].speed_limit
+    engine.state.enemies[0].mana_limit = player.mana_limit + 3
     used_before = player.actions_used_this_round
     r_escape = engine.execute_action("declare_escape", {})
     assert r_escape["success"] is False
@@ -247,9 +246,8 @@ def test_escape_requires_three_remaining_and_consumes_atomically():
     engine = _new_engine("escape_atomic")
     player = engine.state.player
     assert player.action_count < 3
-    # 靶怪速度=玩家+3 → 公式价=3（最低为1不影响本例）
-    engine.state.enemies[0].speed_limit = player.current_speed + 3
-    engine.state.enemies[0].current_speed = engine.state.enemies[0].speed_limit
+    # 靶怪法限=玩家+3 → 公式价=3（最低为1不影响本例）
+    engine.state.enemies[0].mana_limit = player.mana_limit + 3
     used_before = player.actions_used_this_round
     r = engine.execute_action("declare_escape", {})
     assert r["success"] is False

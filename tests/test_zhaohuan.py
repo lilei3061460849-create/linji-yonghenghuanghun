@@ -26,7 +26,7 @@ def test_panel_scales_with_x_and_costs_mana_only():
     assert (beast.blood_limit, beast.current_hp) == (12, 12)  # X 属性点：血 6X
     assert (beast.speed_limit, beast.current_speed) == (2, 2)  # X
     assert (beast.mana_limit, beast.current_mana) == (2, 2)    # X
-    assert set(beast.dao_wen) == {"聚能", "召唤", "日灼", "月蚀", "太极"}   # 先天人人都有（含造物）；太极为过渡口径
+    assert set(beast.dao_wen) == {"聚能", "召唤", "阴阳", "太极"}   # 先天人人都有（含造物）；太极为过渡口径
     assert p.current_mana == 96                               # 法力2X
     assert p.actions_used_this_round == 0                     # 0 出手（2026-12-02）
     assert r["calculation"]["summary"].startswith("支付：4法力")

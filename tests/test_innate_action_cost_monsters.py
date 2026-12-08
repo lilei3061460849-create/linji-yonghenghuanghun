@@ -10,7 +10,7 @@ from tests.attack_support import arm_attacker
 from tests.setup_support import grant_extra_actions
 from tests.test_resource_daowen import _give
 
-INNATE_ONLY = ("聚能", "召唤", "日灼", "月蚀", "太极")
+INNATE_ONLY = ("聚能", "召唤", "阴阳", "太极")
 
 
 def _engine(monster_mana=0, monster_speed=1, monster_mana_limit=10):

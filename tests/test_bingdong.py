@@ -56,10 +56,11 @@ def test_bingdong_clamps_x_before_cooldown_and_pauses_existing_effects():
     player.add_status(StatusEffect("飞行", value=1, remaining_rounds=3, source="test"))
     target.add_status(StatusEffect("飞行", value=2, remaining_rounds=3, source="test"))
 
-    # 目标持有数＝出厂自带（先天 4 种＋过渡口径的【太极】；【招架】是通用规则不是道纹）+ 杀伐 + 飞行 = 7。
+    # 目标持有数＝出厂自带（先天 3 种【聚能】【召唤】【阴阳】＋过渡口径的【太极】）+ 杀伐 + 飞行 = 6。
+    # 【招架】是【庇护】的衍生道纹（2026-12-06），未持有就不在面板上，也不是出厂自带。
     # 提交 X 超过持有数：支付、冷却与冻结数量一起降到持有数（断言按实际持有数计，不写死）。
     frozen_all = list(target.dao_wen)
-    assert len(frozen_all) == 7 and "太极" in frozen_all and "招架" not in frozen_all
+    assert len(frozen_all) == 6 and "太极" in frozen_all and "招架" not in frozen_all
     result = _cast(engine, len(frozen_all) + 1, frozen_all)
     assert result["success"] is True, result
     assert result["calculation"]["x"] == len(frozen_all)
@@ -185,7 +186,7 @@ def test_instant_spell_bingdong_uses_same_clamped_cost_and_effect():
     _give(target, "再生")
     execution = engine.combat.build_instant_execution(
         player, "发动冰冻X于目标", target,
-        [{"x": 5, "freeze_daowen": ["杀伐", "再生", "聚能", "召唤", "日灼"], "dodge": False}],
+        [{"x": 5, "freeze_daowen": ["杀伐", "再生", "聚能", "召唤", "阴阳"], "dodge": False}],
         engine.combat._combat_entity_refs())
     results = execution.run_all()
     assert results[0].status.value == "completed"

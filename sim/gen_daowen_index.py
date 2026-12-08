@@ -255,7 +255,7 @@ A("查道纹用这份。每条写清：怎么支付、效果是什么、作用�
 A("规则的完整叙述以[规则正文](规则正文.md)为准，这里只做速查。")
 A("")
 A(f"本索引收录 {len(DaoWenEngine._registry) + len(DRAFT_DAOWEN)} 条道纹："
-  f"先天 {len(INNATE_NAMES)}、武学修习 {len(MARTIAL_NAMES)}、"
+  f"先天 {len(INNATE_NAMES)}、"
   f"通用核心（四面体一·二）{len(SHAFA_LOOP_DAOWEN)}、衍生道纹 {len(derivative_rules.DERIVATIVE_SPECS)}、"
   f"副本专属 {sum(len(region_daowen_order(r)) for r in REGION_EXCLUSIVE_DAOWEN)}、"
   f"鲛族 {sum(len(pool) for pool in RACE_EXCLUSIVE_DAOWEN.values())}、"
@@ -268,7 +268,6 @@ A("## 目录")
 A("")
 A("- [总览表](#总览表)")
 A(f"- [先天道纹（{len(INNATE_NAMES)}）](#先天道纹{len(INNATE_NAMES)})")
-A(f"- [武学修习道纹（{len(MARTIAL_NAMES)}）](#武学修习道纹{len(MARTIAL_NAMES)})")
 A(f"- [通用核心（四面体一·二，{len(SHAFA_LOOP_DAOWEN)}）](#通用核心四面体一二{len(SHAFA_LOOP_DAOWEN)})")
 A(f"- [其他通用道纹（{len(OTHER_DAOWEN)}）](#其他通用道纹{len(OTHER_DAOWEN)})")
 A(f"- [衍生道纹（{len(derivative_rules.DERIVATIVE_SPECS)}）](#衍生道纹{len(derivative_rules.DERIVATIVE_SPECS)})")
@@ -298,7 +297,8 @@ CAT_LABEL = {
 }
 for name in sorted(DaoWenEngine._registry, key=lambda n: (list(CATEGORY).index(n), n)):
     pass
-order = (INNATE_NAMES + MARTIAL_NAMES
+# 2026-12-06：【太极】是【阴阳】的衍生道纹，只在「衍生道纹」一节出现（不重复列武学修习）。
+order = (INNATE_NAMES
          + list(SHAFA_LOOP_DAOWEN) + ["全力", "必中", "飞行", "全速", "压迫", "弱化", "强化"] + ["共罪", "怜悯"]
          + [n for r in REGION_EXCLUSIVE_DAOWEN for n in region_daowen_order(r)]
          + [n for pool in RACE_EXCLUSIVE_DAOWEN.values() for n in sorted(pool)]
@@ -356,10 +356,6 @@ section(f"先天道纹（{len(INNATE_NAMES)}）", INNATE_NAMES,
                     "先天道纹：任意角色（含[造物]——先天＝任何角色天生就有）出生即持有；不属任何四面体，不进开局【发现】、局外【学习】、残韵、衍生任何获取池；不占死者之页，也不计入命零碎片的\"道纹数×5\"。",
                     "所有道纹不分先天后天，一律走同一套登记／持有／发动／结算；不按来源、身份或阵营另开入口。"])
 
-section(f"武学修习道纹（{len(MARTIAL_NAMES)}）", MARTIAL_NAMES,
-        note_lines=["后天道纹：经武学／武术修习获得；不在学习／典当／残韵／衍生池。",
-                    "【太极】即原【攻击】行动条目（道纹化改名）：支付2X次出手，以攻击行动的两阶段逐击流程发动，不经单步施法；没有\"普攻\"，不持有【太极】不能攻击。"])
-
 section(f"通用核心（四面体一·二，{len(SHAFA_LOOP_DAOWEN)}）", list(SHAFA_LOOP_DAOWEN),
         note_lines=["开局【发现】初始道纹只从本闭环抽（随机列出3种未持有候选，显式选1；杀伐不是默认起手）。",
                     "通用核心道纹为人类侧基础概念，局外可经学习/残韵获得。"],
@@ -381,6 +377,7 @@ section(f"衍生道纹（{len(DERIVATIVE_NAMES)}）", DERIVATIVE_NAMES,
             "衍生道纹严格受限于母本道纹的法则领域，不可跨界产生其他道纹的法则效果；其本质是法则内部的收益置换——改变支付途径，或牺牲灵活性、安全性、适用性来换更高数值汇率或特殊机制。",
             "只能通过衍生发现获取：不进学习／典当／开局发现池，不占残韵四面体节点；衍生道纹自身不能再作母本。完整口径见[规则正文](规则正文.md#衍生道纹)。",
             "多途径道纹一律只留一条途径：母本【杀伐】法力X→生命-X²、【聚能】出手X→获得法力、【再生】法力X→回复4X生命；其余同效果途径全部列为衍生道纹。",
+            "【太极】是【阴阳】的衍生道纹（2026-12-06 用户裁定），承接原【攻击】行动：支付2X次出手，以攻击行动的两阶段逐击流程发动，不经单步施法；没有\"普攻\"，不持有【太极】不能攻击。它不进入派生【发现】池，按攻击行动入口直接结算。",
         ])
 
 section("通用道纹（四面体三·四，7）",

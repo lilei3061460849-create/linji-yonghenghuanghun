@@ -112,8 +112,11 @@ def fight(engine: GameEngine, encounter_id: str, timeline: list[dict[str, Any]],
                 redemption = call(engine, "resolve_redemption", {"option": "终结"})
                 timeline.append({"type": "redemption", "result": redemption})
             if not engine.state.player.is_alive:
-                return {"encounter_id": encounter_id, "result": "defeat",
-                        "player_hp": engine.state.player.current_hp}
+                # fight() 的契约是返回结局字符串；此前这里返回 dict，
+                # 调用方按 `outcome == "player_dead"` 判定时永远不成立，
+                # 于是玩家阵亡被记成兜底的 "player died"（甚至误判为未结束）。
+                replays.append(_save_battle_replay(engine, encounter_id, "player_dead"))
+                return "player_dead"
             call(engine, "round_start")
             continue
         if engine.state.duel_turn == "player_side":
