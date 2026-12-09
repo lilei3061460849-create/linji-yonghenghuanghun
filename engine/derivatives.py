@@ -101,13 +101,12 @@ _ZAISHENG_HEAL = "为[目标]回复4X点生命。"
 # 代价1X、效果4X（1:4），不再沿用原始4:4的1:1简化结果。
 DERIVATIVE_SPECS: tuple[DerivativeSpec, ...] = (
     # 庇护：【招架】是庇护的衍生道纹，适用于任意伤害；受【束缚】限制（2026-12-06 用户裁定）。
-    # 2026-12-09 用户裁定：支付X法力；每击先减目标当前法力，0伤害与≥法力的击消耗1层，
-    # 0<伤害<法力的击完全免疫且不消耗层；法力不返还。
+    # 2026-12-09 用户裁定：支付X点法力；每次受伤若0＜伤害＜目标当前法力则免疫且招架不变，
+    # 否则招架−1并承受 伤害−目标当前法力（≥0部分）；法力不返还。
     DerivativeSpec("招架", "庇护", "法力", 1, "parry",
-                   "支付：法力X",
-                   "招架X：每次受到伤害时，逐击结算——伤害为0，或伤害不小于目标当前法力时，消耗1层；"
-                   "伤害为正且小于目标当前法力时，免疫该击且不消耗层；消耗的伤害先减去目标当前法力。",
-                   "承接原通用招架规则，改为庇护衍生的道纹：支付法力X（不返还），按击减免伤害，"
+                   "支付X点法力",
+                   "每次受到伤害时，若0＜伤害＜目标当前法力，则免疫且招架不变；否则招架−1，并受到伤害−目标当前法力，≥0的伤害。",
+                   "承接原通用招架规则，改为庇护衍生的道纹：支付X点法力（不返还），按击减免伤害，"
                    "适用范围为任意伤害。", 1),
     # 杀伐：效果同在「让目标失去生命」这一法则领域内，形态各不相同。
     DerivativeSpec("连击", "杀伐", "生命", 2, "multi_hit",
@@ -324,9 +323,7 @@ def calculation(name: str, x: int, target=None) -> dict:
         effect = f"你回复{spec.effect_amount(x)}点生命"
     elif spec.effect_kind == "parry":
         calc["parry_charges"] = spec.effect_amount(x)
-        calc["refund_on_success"] = True
-        effect = (f"招架{spec.effect_amount(x)}次针对{target_name}的伤害"
-                  "；成功招架后返还本次支付的法力")
+        effect = (f"招架{spec.effect_amount(x)}层针对{target_name}的伤害（逐击减免，法力不返还）")
     elif spec.effect_kind == "attack_action":
         # 只登记攻击行动的结构参数，真实结算仍由 prepare_attack／resolve_attack 完成。
         calc["attack_actions"] = spec.effect_amount(x)

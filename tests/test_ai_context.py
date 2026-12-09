@@ -91,7 +91,7 @@ def test_action_digest_is_only_the_combat_action_section():
     assert "总伤害上限＝当前速度×当前法力" not in body
     assert "攻击 X：失去 X 次出手" not in body  # 旧条目不得残留
     assert "招架X（【庇护】的衍生道纹，对任意伤害生效" in body
-    assert "支付：法力X" in body  # 2026-12-09：招架改为支付法力X、逐击减免
+    assert "支付X点法力" in body  # 2026-12-09：招架改为支付X点法力、逐击减免
     # 只摘一节：篇幅有界，且其余章节标题一个都不许出现
     assert len(body) < 3000, f"行动摘录过长，疑似整篇规则被塞进来：{len(body)} 字"
     for other in ("基础定义", "道纹体系", "核心规则", "怪物准则", "特殊事件", "通用事件池"):
