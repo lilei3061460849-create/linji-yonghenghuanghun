@@ -29,7 +29,9 @@ def test_shufu_calculation_forbids_all_daowen_including_taiji():
     target = Entity(name="目标", entity_type="轮回者")
     calc = DaoWenEngine.calculate_shufu(3, target=target)
     assert calc["duration"] == 3
-    assert "无法发动道纹" in calc["effect"] and "太极" in calc["effect"]
+    # 2026-12-09 攻击流程/【太极】删除后，效果文本只声明「无法发动道纹」；
+    # 束缚不设豁免的口径不变（含道纹在内的一切道纹发动都被禁）。
+    assert "无法发动道纹" in calc["effect"]
     assert "无法发动道纹" in calc["summary"]
     assert "持续3" in calc["summary"]
 
@@ -43,8 +45,8 @@ def test_bound_actor_can_take_other_actions_and_is_not_cast_only(tmp_path):
     action_types = {action["action_type"] for action in available["actions"]}
     assert "cast" in action_types
     assert "binding_restriction" not in available
-    # 【太极】也是道纹：受【束缚】时 prepare 直接拒绝，零副作用。
-    assert engine.execute_action("prepare_attack", {"actor_ref": "player:0"})["success"] is False
+    # （旧「束缚时 prepare_attack 直接拒绝」随2026-12-09攻击流程删除，
+    #  道纹直发被拒由 test_bound_actor_cannot_activate_innate_daowen_directly 锁定。）
 
 
 def test_bound_actor_cannot_activate_innate_daowen_directly(tmp_path):
@@ -76,32 +78,29 @@ def test_bound_actor_can_still_cast_spell_flow(tmp_path):
 
 
 def test_bound_target_keeps_passive_attack_responses_and_items(tmp_path):
-    engine, player, _target = _bound_engine(tmp_path, "responses")
+    """2026-12-09 攻击流程删除：防守方逐击选项窗口（_attack_defender_options /
+    pending_attack）随之废止。受束缚的受击方仍可闪避与使用道具（都不是道纹），
+    宣告【招架】（道纹）依旧被拒——原窗口语义按现存入口逐条迁移。"""
+    engine, player, target = _bound_engine(tmp_path, "responses")
     engine.state.consumables = [Consumable("应急药", "回复1", 1, 1)]
-    pending = {
-        "options": {
-            "actor_ref": "enemy:0",
-            "target_options": [{
-                "ref": "player:0", "name": player.name,
-                # 招架是【庇护】衍生道纹：不持有就不能宣告（旧夹具默认值已过时）
-                "can_dodge": True, "can_parry": False, "can_blood_shadow": True,
-                "blood_shadow_cost_share_target_options": [], "spell_options": {},
-            }],
-        },
-        "hit_index": 0,
-        "declared": {"target_ref": "player:0", "damage": 1},
-    }
-    engine.state.pending_attack = pending
-    options = engine._attack_defender_options(pending, "player:0")
-    assert options["can_tank"] is True
-    assert options["can_dodge"] is True
-    assert options["can_blood_shadow"] is True
-    # 【招架】是【庇护】的衍生道纹（2026-12-06）：作为道纹受【束缚】限制，不能临时主动发动；
-    # 闪避、血影与道具不是道纹，照常可用。
-    assert "parry_via_spell" not in options
-    assert options.get("can_parry") is False
-    assert options["can_use_item"] is True
-    assert options["item_options"][0]["name"] == "应急药"
+    # 闪避不是道纹：受束缚的受击方照常可闪
+    dodged = engine.combat.resolve_attack(
+        target, player, dodge=True, allocated_damage=5)
+    assert dodged.get("dodge_success") is True, dodged
+    # 道具不是道纹：受束缚照常可用（不消耗出手）
+    used = engine.execute_action("consume_item", {"name": "应急药"})
+    assert used.get("success"), used
+    # 【招架】是【庇护】衍生道纹：受束缚不能临时主动发动，不付法力、伤害照常落地
+    from engine.models import DaoWen, DaoWenInstance
+    player.dao_wen["招架"] = DaoWenInstance(
+        DaoWen(name="招架", formula="招架X", cost_type="消耗", cost_formula="X",
+               effect_formula=""), x_free=True)
+    parried = engine.combat.resolve_attack(
+        target, player, parry=True, allocated_damage=5)
+    assert parried.get("parry_attempted") is True, parried
+    assert parried.get("parry_success") is False, parried
+    assert "束缚" in parried.get("parry_fail_reason", ""), parried
+    assert parried["damage_dealt"] == 5, parried
 
 
 def test_shackling_item_status_only_blocks_innate_daowen(tmp_path):

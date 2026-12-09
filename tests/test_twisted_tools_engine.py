@@ -165,10 +165,13 @@ def test_normal_jammer():
     r = engine.execute_action("consume_item", {"name": "干扰仪"})
     assert r["success"]
     assert m.has_status("干扰")
-    # 两阶段接口不得列出任何可发动道纹。
+    # 两阶段接口不得列出任何可发动道纹。2026-12-09 攻击流程删除后，【干扰】怪
+    # 既无道纹也无攻击可选 → 整只被跳过（旧口径「列出但 daowen_options 为空」
+    # 依赖攻击入口兜底，随攻击流程一并废止）。对照：未受干扰时同怪列出先天道纹。
     engine.state.current_round = 2
     prepared = engine.execute_action("prepare_monster_phase", {})
-    assert prepared["result"]["actors"][0]["daowen_options"] == []
+    assert prepared["result"]["actors"] == []
+    assert prepared["result"]["skipped"], prepared["result"]
 
 def test_normal_hand_grenade():
     engine = _setup_engine()
@@ -185,7 +188,9 @@ def test_normal_hand_grenade():
     assert m.current_hp == 85
     assert m.has_status("手雷减攻")
     # 正文：本回合攻击次数-1。出手数不变，每出手少打一下。
-    assert engine.combat._monster_attack_actions(m, set()) == 1
+    # 2026-12-09 攻击流程删除后怪物攻击出手恒为 0，「每出手少打一下」没有可作用
+    # 的入口；状态照挂、面板不得被改写（否则会误触雕塑）。
+    assert engine.combat._monster_attack_actions(m, set()) == 0
     assert m.attack_count == 3, "面板攻击次数不应被改写（否则会误触雕塑）"
 
 # ---------- 边界 ----------
