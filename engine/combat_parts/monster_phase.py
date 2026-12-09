@@ -1043,7 +1043,11 @@ class MonsterPhaseMixin:
                         f"{monster.name}的attack_actions只能是0或{expected_actions}个")
                 attack_slots = len(attack_actions) // expected_actions
             dao_slots = 1 if isinstance(dao_choice, dict) else 0
-            if attack_slots + dao_slots != 1:
+            # 2026-12-09：【太极】删除后，无攻击目标且无合法道纹选项的怪物本回合没有任何可选行动，
+            # 允许空过（不占出手、不结算）；其余情形仍须恰好提交1个行动。
+            idle_pass = (attack_slots + dao_slots == 0 and expected_actions <= 0
+                         and not options and not attack_actions)
+            if attack_slots + dao_slots != 1 and not idle_pass:
                 raise ValueError(
                     f"{monster.name}每次必须提交且只能提交1个行动"
                     f"（收到攻击{attack_slots}＋道纹{dao_slots}）")

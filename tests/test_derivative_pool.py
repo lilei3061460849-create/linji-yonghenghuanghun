@@ -140,7 +140,7 @@ def test_monster_panel_old_name_normalized():
         "dao_wen": {"血债": 2},
     })
     # 出生自带已由【透支】改为【聚能】（旧名只保留读入别名）；【太极】为非玩家角色的过渡口径。
-    assert list(m.dao_wen) == list(INNATE_DAOWEN) + ["太极", "连击"]
+    assert list(m.dao_wen) == list(INNATE_DAOWEN) + ["连击"]  # 2026-12-09：【太极】已删除
     assert m.dao_wen["连击"].dao_wen.name == "连击"
 
 

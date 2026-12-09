@@ -55,7 +55,7 @@ COST_AMOUNT_KEYS = ("cost", "cost_shards", "cost_hp", "cost_blood_limit", "cost_
 
 
 # 以「出手」为代价的道纹（规则正文：聚能X：支付：X次出手）。
-ACTION_COST_DAOWEN = frozenset({"聚能", "太极"})  # 2026-12-01：【太极】（原攻击）同为出手型
+ACTION_COST_DAOWEN = frozenset({"聚能"})  # 2026-12-09：【太极】已删除
 
 
 def test_daowen_registry_every_daowen_has_positive_cost_channel():

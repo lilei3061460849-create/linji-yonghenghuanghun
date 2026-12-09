@@ -28,7 +28,7 @@ def test_panel_scales_with_x_and_costs_mana_only():
     assert (beast.speed_limit, beast.current_speed) == (2, 2)  # X
     assert (beast.mana_limit, beast.current_mana) == (2, 2)    # X
     # 先天人人都有（含造物，2026-12-07 起含【庇护】【逃离】）；【太极】为过渡口径。
-    assert set(beast.dao_wen) == set(INNATE_DAOWEN) | {"太极"}
+    assert set(beast.dao_wen) == set(INNATE_DAOWEN)  # 2026-12-09：【太极】已删除
     assert p.current_mana == 96                               # 法力2X
     assert p.actions_used_this_round == 0                     # 0 出手（2026-12-02）
     assert r["calculation"]["summary"].startswith("支付：4法力")
