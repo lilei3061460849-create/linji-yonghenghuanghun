@@ -381,7 +381,7 @@ class DaoWenEngine:
 
     @staticmethod
     def calculate_yinyang(x: int, target: Entity = None, hit_damages=None) -> dict:
-        """阴阳X：支付：法力X。对[目标]造成X次伤害，每击伤害由施法者自选，总和≤X²。"""
+        """阴阳X：支付X点法力，对[目标]造成X次0～∞伤害，总和≤X²。"""
         target_name = target.name if target is not None else "未选定目标"
         if hit_damages is None:
             hit_damages = [x] * x          # 未指定：每击 X（总和恰为 X²）
