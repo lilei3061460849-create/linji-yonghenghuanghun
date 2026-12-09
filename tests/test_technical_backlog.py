@@ -8,7 +8,6 @@ import pytest
 from engine.api import GameEngine
 from engine.models import DaoWen, DaoWenInstance, Entity
 from engine.gamedata import INNATE_DAOWEN
-from tests.attack_support import arm_monster
 
 
 def duel_with_monster(tmp_path, seed=30601):
@@ -22,13 +21,13 @@ def duel_with_monster(tmp_path, seed=30601):
                   mana_limit=5, current_mana=5, speed_limit=2, current_speed=2)
     monster = Entity("多攻次怪", "怪物", blood_limit=100, current_hp=100,
                      attack_count=2, attack_power=7, mana_limit=10, current_mana=10)
-    # 先天道纹（聚能／召唤／日灼／月蚀）出生自带，会让怪物这一手转去换法力/召唤/灼击；
-    # 本文件要的是攻击路径，先摘掉全部先天道纹（2026-11-01 原只摘【透支】）。
+    # 2026-12-09 攻击入口删除后，怪物这一手只能走道纹。摘掉全部先天道纹再补
+    # 单一载体【阴阳】（x_free，X 由驱动器预演评分），让守擂驱动器的选择确定。
     for _innate in INNATE_DAOWEN:
         monster.dao_wen.pop(_innate, None)
-    arm_monster(monster)  # 裁定 B：【太极】攻击付 2 出手，夹具怪要有 2 出手才走攻击路径
-    # 单行动契约：一手只能是道纹或一次攻击。这里要验「命中提交随实时 attack_count
-    # 漂移」，因此这只怪这一手走攻击，不再额外挂【变形】道纹。
+    monster.dao_wen["阴阳"] = DaoWenInstance(
+        DaoWen(name="阴阳", formula="", cost_type="消耗", cost_formula="X", effect_formula=""),
+        x_free=True)
     e.state.enemies = [lord, monster]
     e.state.in_final_duel = True
     e.state.phase = "in_combat"
@@ -38,15 +37,21 @@ def duel_with_monster(tmp_path, seed=30601):
 
 
 @pytest.mark.parametrize("seed", [30601, 7])
-def test_duel_monster_submits_all_hits_after_shape_change(tmp_path, seed):
+def test_duel_monster_submits_single_daowen_step(tmp_path, seed):
+    """守擂一步只结算1个 actor：裁定 B 后攻击入口删除，怪物这一手走单槽道纹【阴阳】。
+
+    旧口径「按 attack_count 提交全部命中」随攻击流程作废（2026-12-09）；
+    驱动器契约不变：prepare→挑道纹→同 token 提交→返回 acted_ref。
+    """
     from sim.duel_common import _resolve_monster_turn_one
     e = duel_with_monster(tmp_path, seed)
     result, acted_ref = _resolve_monster_turn_one(e, {"enemy:0"})
     assert result.get("success"), result
     assert acted_ref == "enemy:1"
-    assert e.state.enemies[1].attack_count == 2
-    assert e.state.player.current_hp == 300 - 2 * e.state.enemies[1].effective_attack_power()
-    assert sum("hit_index" in item for item in result["result"]["details"]) == 2
+    details = result["result"]["details"]
+    assert sum("daowen_activated" in item for item in details) == 1
+    # 预演评分给阴阳 X=5 → 25 点直伤落到挑战者（单槽道纹，不附加任何攻击组）
+    assert e.state.player.current_hp == 300 - 25
 
 
 def test_real_slow_duel_reports_resource_timeout_without_a_verdict(tmp_path):
@@ -86,30 +91,14 @@ def test_build_summary_separates_resource_timeouts_from_invalid_and_loss():
 
 
 def test_duel_recovers_real_hit_schema_drift_without_double_execution(tmp_path, monkeypatch):
-    from sim.duel_common import _resolve_monster_turn_one
-    e = duel_with_monster(tmp_path)
-    execute = e.execute_action
-    errors = []
+    """（已作废→跳过）攻击入口删除后，命中提交快照漂移的恢复路径不存在。
 
-    def drifting_snapshot(action, params):
-        result = execute(action, params)
-        if action == "prepare_monster_phase" and result.get("success"):
-            # 故障注入只改变现场面板；报错、事务回滚和最终提交全部由真实引擎处理。
-            e.state.enemies[1].attack_count += 1
-        elif action == "resolve_monster_phase" and not result.get("success"):
-            errors.append(result["error"])
-        return result
-
-    monkeypatch.setattr(e, "execute_action", drifting_snapshot)
-    result, ref = _resolve_monster_turn_one(e, {"enemy:0"})
-    assert errors and "必须提交3次命中" in errors[0]
-    assert result.get("success"), result
-    assert ref == "enemy:1"
-    details = result["result"]["details"]
-    assert sum("hit_index" in item for item in details) == 3
-    # 攻击提交里不应出现道纹结算（防止重复执行同一出手）。
-    assert sum("daowen_activated" in item for item in details) == 0
-    assert e.state.player.current_hp == 300 - 3 * e.state.enemies[1].effective_attack_power()
+    2026-12-09 裁定：prepare 恒给 base_attack_actions=0，任何攻击提交都在
+    命中数校验之前被 base0 闸门拒绝，「必须提交N次命中」的漂移错误不可达，
+    同 token 重试逻辑随之不可测。失败提交零副作用/修正重交的等价契约已由
+    test_wave_target_limit_and_phase_recovery::test_failed_resolve_stays_resubmittable_with_same_token 覆盖。
+    """
+    pytest.skip("攻击入口已删除：命中提交漂移恢复路径随攻击流程作废，无等价契约可迁移")
 
 
 def test_play_does_not_reclassify_a_timeout_as_invalid_or_log_a_loss(monkeypatch):
