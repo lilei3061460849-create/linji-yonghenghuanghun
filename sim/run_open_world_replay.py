@@ -60,6 +60,53 @@ def decline_spells(target_option: dict[str, Any]) -> dict[str, dict[str, dict[st
             for timing in ("before", "after")}
 
 
+# 玩家侧没有【太极】时的攻击兜底候选（按序尝试）。
+# 裁定 B（2026-12-02）：攻击＝【太极X】，没有"普攻"；轮回者出厂不持有【太极】
+# （获取途径待裁定），所以只靠 prepare_attack 的 driver 会在遭遇里一手都打不出去。
+# 2026-12-06 起【日灼】【月蚀】由先天【阴阳】取代，它是人人自带的真实伤害来源，
+# 因此"打不了太极"不等于"没有可执行的攻击"——driver 必须改走它。
+INNATE_ATTACK_FALLBACK = ("阴阳",)
+
+
+def _cast_innate_attack(engine: GameEngine, actor_ref: str) -> dict[str, Any] | None:
+    """用先天攻击道纹（当前只有【阴阳】）对首个合法敌对目标出手一次。
+
+    返回成功时的行动结果；没有任何可付得起的先天攻击道纹时返回 None，
+    交由调用方按"本轮确实无事可做"处理（不要静默当成胜利或失败）。
+    """
+    refs = engine.combat._combat_entity_refs()
+    actor = refs.get(actor_ref)
+    if actor is None or not actor.is_alive:
+        return None
+    target_ref = next((ref for ref, entity in refs.items()
+                       if entity is not None and entity.is_alive
+                       and entity is not actor
+                       and engine.state.are_hostile(actor, entity)), "")
+    if not target_ref:
+        return None
+    for name in INNATE_ATTACK_FALLBACK:
+        instance = actor.dao_wen.get(name)
+        if instance is None or not instance.can_use():
+            continue
+        # X 取"伤害总额最大"的那一档：阴阳每击伤害＝**支付后**的当前法力，
+        # 所以一次付清（X=法力）会打出 0 点——总伤＝(法力−X)×X，在 X≈法力/2 处取峰。
+        mana = int(actor.current_mana)
+        best_x, best_damage = 0, 0
+        for candidate in range(1, mana + 1):
+            total = (mana - candidate) * candidate
+            if total > best_damage:
+                best_x, best_damage = candidate, total
+        if best_x < 1:
+            continue
+        result = engine.execute_action("use_daowen", {
+            "daowen_name": name, "x": best_x, "target_ref": target_ref,
+            "actor_ref": actor_ref, "trigger_spell_choices": {},
+        })
+        if result.get("success"):
+            return result
+    return None
+
+
 def _save_battle_replay(engine: GameEngine, encounter_id: str, outcome: str) -> dict[str, Any]:
     replay = build_replay_payload(engine.state, battle_no=engine.state.current_battle)
     replay["world_encounter_id"] = encounter_id
@@ -122,6 +169,16 @@ def fight(engine: GameEngine, encounter_id: str, timeline: list[dict[str, Any]],
         if engine.state.duel_turn == "player_side":
             prepared_result = engine.execute_action("prepare_attack", {})
             if not prepared_result.get("success"):
+                # 轮回者出厂不持有【太极】（裁定 B：没有"普攻"），此时 prepare_attack
+                # 必然报「不持有【太极】」，但这不等于玩家没有攻击手段——先天【阴阳】
+                # 是人人自带的真实伤害来源，必须真的打出去。否则双方都交不出行动，
+                # 连续五回合无净变化会直接触发【凡庸】把人炸死（种子 1 实测）。
+                cast = _cast_innate_attack(engine, "player:0")
+                if cast is not None:
+                    timeline.append({"type": "player_daowen", "battle": engine.state.current_battle,
+                                     "round": engine.state.current_round,
+                                     "reason": prepared_result.get("error"), "result": cast})
+                    continue
                 # 场上只剩够不着的目标（如【飞行】：非飞行者不可选中）时，本 driver
                 # 没有可执行的真实攻击；交出这次出手等对手行动，而不是崩掉整局。
                 skipped = call(engine, "skip", {"actor_ref": "player:0"})
