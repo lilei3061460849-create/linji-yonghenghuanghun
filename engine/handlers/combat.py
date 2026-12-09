@@ -247,71 +247,47 @@ class CombatHandlersMixin:
         entry = {"ally": ally.name, "actions": [],
                  "consumables": auto_use_consumables(self.combat, ally)}
         cast = None
-        # 2026-12-02 用户裁定 B：攻击＝【太极X】占 2 出手，基础出手 1 的友方攻击不了。
-        # 自主顺序：后天道纹 → 攻击（持有【太极】且预算≥2 才成立）→ 先天伤害项（阴阳）兜底。
-        # 聚能／召唤只把出手机会换成资源/造物，不直接改变战场（2026-11-01 原则），自主角色不选。
+        # 自主顺序（2026-12-09 裁定：攻击＝阴阳，攻击流程与太极已删除）：
+        # 后天道纹 → 先天伤害项（阴阳）。聚能／召唤只把出手机会换成资源/造物，自主角色不选。
         innate_damage = {"阴阳"}
-        can_attack = ("太极" in ally.dao_wen
-                      and (self._action_budget_of(ally) - ally.actions_used_this_round) >= 2)
 
         def _try_daowen(names):
             for name in names:
-                # 背负：自我伤害类，自主角色不得自行发动。【太极】只经攻击行动结算。
-                if not ally.can_use_daowen(name) or name == "背负" or name in MARTIAL_DAOWEN:
+                # 背负：自我伤害类，自主角色不得自行发动。
+                if not ally.can_use_daowen(name) or name == "背负":
                     continue
                 daowen_x = self._ally_daowen_x(ally, name, target)
                 if daowen_x < 1:
                     continue
+                extra = {}
+                if name == "阴阳":
+                    # 默认逐击分配：X 次，每次 X 点（总和 X²，满足上限）。
+                    extra["hit_damages"] = [daowen_x] * daowen_x
                 use = self._execute_nested_action("use_daowen", {
                     "actor_ref": ally_ref, "daowen_name": name, "x": daowen_x,
                     "target_ref": f"enemy:{self.state.enemies.index(target)}",
-                    "dodge": False, "blood_shadow": False, "trigger_spell_choices": {}})
+                    "dodge": False, "blood_shadow": False, "trigger_spell_choices": {}, **extra})
                 if use.get("success"):
                     return {"kind": "daowen", "name": name, "target": target.name,
                             "x": daowen_x, "detail": use.get("result")}
             return None
 
         cast = _try_daowen([n for n in ally.dao_wen if n not in INNATE_DAOWEN])
-        if cast is None and not can_attack:
+        if cast is None:
             cast = _try_daowen([n for n in ally.dao_wen if n in innate_damage])
         if cast is None:
-            if not can_attack:
-                # 没有【太极】或出手不足 2，也没有可用道纹：本轮无事可做（不报错、不消耗）。
-                return {"success": True, "action": "朋友/员工自主行动",
-                        "result": {"acted_count": 0, "allies": [entry],
-                                   "note": f"{ally.name}没有可用道纹，也付不起【太极】攻击，本轮无事可做"}}
-            prepared = self._execute_nested_action(
-                "prepare_attack", {"actor_ref": ally_ref})
-            if not prepared.get("success"):
-                return prepared
-            option = next(
-                (o for o in prepared["result"]["target_options"]
-                 if o["ref"] == f"enemy:{self.state.enemies.index(target)}"),
-                prepared["result"]["target_options"][0])
-            hits = [{
-                "target_ref": option["ref"], "dodge": False, "blood_shadow": False,
-                "spell_choices": {
-                    timing: {sp["spell_name"]: {"use": False}
-                             for sp in option.get("spell_options", {}).get(timing, [])}
-                    for timing in ("before", "after", "damage_after", "life_before")
-                },
-            } for _ in range(prepared["result"]["hit_count"])]
-            resolved = self._execute_nested_action("resolve_attack", {
-                "token": prepared["result"]["token"], "hits": hits})
-            if not resolved.get("success"):
-                return resolved
-            cast = {"kind": "attack", "target": target.name,
-                    "detail": resolved.get("result")}
+            return {"success": True, "action": "朋友/员工自主行动",
+                    "result": {"acted_count": 0, "allies": [entry],
+                               "note": f"{ally.name}没有可用道纹，本轮无事可做"}}
         entry["actions"].append(cast)
         return {"success": True, "action": "朋友/员工自主行动",
                 "result": {"acted_count": 1, "allies": [entry]}}
 
     @ACTION_REGISTRY.action("command_ally", group="combat")
     def _action_command_ally(self, params: dict) -> dict:
-        """轮回者用语言命令[朋友]/[员工]行动（攻击/发动道纹/护卫/黄符施法）。
+        """轮回者用语言命令[朋友]/[员工]行动（发动道纹/护卫/黄符施法）。
 
         指令格式（白名单，非命中即拒绝，不猜测）：
-          「攻击 <目标名>」「打 <目标名>」 → 一轮攻击
           「发动 <道纹名>」「用 <道纹名> [打/对 <目标名>]」 → 发动道纹
           「发动 <法术名> [打 <目标名>]」+ spell_steps → 施放【黄符】授予的法术
             （2026-10-14 审计F4；法术须经黄符获授且在本场有效）
@@ -325,7 +301,7 @@ class CombatHandlersMixin:
         instruction = params.get("instruction", "")
         if not isinstance(instruction, str) or not instruction.strip():
             return {"success": False,
-                    "error": "指令为空；合法格式：攻击 <目标名> / 发动 <道纹名> / 护卫 [X]"}
+                    "error": "指令为空；合法格式：发动 <道纹名> [打 <目标名>] / 护卫 [X]"}
         instruction = instruction.strip()
         refs = self.combat._combat_entity_refs()
         ally = refs.get(ally_ref)
@@ -383,31 +359,6 @@ class CombatHandlersMixin:
                 return matches[0] if len(matches) == 1 else None
             return min(enemies, key=lambda e: e.current_hp)
 
-        # ---- 攻击指令：必须指令开头就是攻击动词（"攻击 X"或"打 X"） ----
-        for verb in self._ALLY_ATTACK_VERBS:
-            if instruction.startswith(verb):
-                rest = instruction.split(verb, 1)[1].strip()
-                target = _resolve_target(rest)
-                if target is None:
-                    return {"success": False,
-                            "error": f"找不到目标「{rest}」；合法格式：攻击 <目标名>"}
-                prepared = self._execute_nested_action("prepare_attack", {"actor_ref": ally_ref})
-                if not prepared.get("success"):
-                    return prepared
-                option = next((o for o in prepared["result"]["target_options"]
-                               if o["ref"] == f"enemy:{self.state.enemies.index(target)}"), None)
-                if option is None:
-                    option = prepared["result"]["target_options"][0]
-                hits = [{"target_ref": option["ref"], "dodge": False, "blood_shadow": False,
-                         "spell_choices": {timing: {sp["spell_name"]: {"use": False}
-                                                    for sp in option.get("spell_options", {}).get(timing, [])}
-                                           for timing in ("before", "after", "damage_after", "life_before")}}
-                        for _ in range(prepared["result"]["hit_count"])]
-                resolved = self._execute_nested_action("resolve_attack", {
-                    "token": prepared["result"]["token"], "hits": hits})
-                return {"success": True, "action": f"命令{ally.name}攻击{target.name}",
-                        "result": {"ally": ally.name, "instruction": instruction,
-                                   "attacked": target.name, "detail": resolved.get("result")}}
         # ---- 道纹指令：必须指令开头就是道纹动词；中间的"打/对"是目标分隔符 ----
         for verb in self._ALLY_DAOWEN_VERBS:
             if instruction.startswith(verb):
@@ -467,7 +418,7 @@ class CombatHandlersMixin:
                                    "daowen": daowen, "target": target.name,
                                    "detail": use.get("result")}}
         return {"success": False,
-                "error": "无法解析指令；合法格式：攻击 <目标名> 或 发动 <道纹名> [打 <目标名>]"}
+                "error": "无法解析指令；合法格式：发动 <道纹名> [打 <目标名>]"}
 
     @ACTION_REGISTRY.action("round_start", group="combat")
     def _action_round_start(self, params: dict) -> dict:

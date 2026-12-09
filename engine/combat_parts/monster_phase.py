@@ -76,11 +76,11 @@ class MonsterPhaseMixin:
     ATTACK_ACTION_COST = 2
 
     def monster_can_attack(self, m: Entity) -> bool:
-        """怪物能否攻击：持有【太极】且剩余出手 ≥ 2（太极 2X，2026-12-02 用户裁定 B）。"""
-        if "太极" not in m.dao_wen:
-            return False
-        remaining = self.single_round_action_count(m) - m.actions_used_this_round
-        return remaining >= self.ATTACK_ACTION_COST
+        """怪物没有独立攻击行动（2026-12-09 裁定：攻击＝阴阳，攻击流程与太极已删除）。
+
+        怪物的直接伤害只经【阴阳】道纹发动（resolve_monster_phase 的道纹选项）。
+        """
+        return False
 
     def _monster_attack_actions(self, m: Entity, activated: set) -> int:
         """怪物本回合可发起的攻击次数 = 剩余出手 // 2（【太极X】2X 次出手，2026-12-02 用户裁定 B）。
@@ -93,10 +93,7 @@ class MonsterPhaseMixin:
         高爆手雷修改的是每轮攻击中的"攻击次数"，不再同时削减攻击出手数。
         2026-10-03：【狂暴】道纹删除，原"+1 出手"加成随之移除。
         """
-        if "太极" not in m.dao_wen:
-            return 0
-        remaining = self.single_round_action_count(m) - m.actions_used_this_round
-        return max(0, remaining // self.ATTACK_ACTION_COST)
+        return 0
 
     def _combat_entity_refs(self) -> dict[str, Entity]:
         """为两阶段决策提供本场稳定的显式目标引用，避免同名实体歧义。
