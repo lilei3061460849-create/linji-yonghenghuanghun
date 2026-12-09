@@ -120,10 +120,15 @@ def test_dragon_bloodline_instakills_monsters_and_doubles_nonmonster_damage():
     # DM裁定 2026-09-10：轮回者攻次=当前速度、攻力=当前法力，写面板无效
     player.current_speed = 1
     player.current_mana = 5
+    # 2026-12-09 攻击流程删除：直伤只经【阴阳】；finish_initial_daowen 剥离了
+    # 先天道纹，夹具补上统一伤害载体。
+    player.dao_wen["阴阳"] = DaoWenInstance(
+        DaoWen(name="阴阳", formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
     _resolve_full_attack(engine, player.name, monster)
     assert monster.is_alive is False, "怪物应被直接命零"
 
     non_monster = Entity(name="敌方轮回者", entity_type="轮回者", blood_limit=100, current_hp=100)
+    player.current_mana = 5   # 上一击【阴阳】X=1 耗了 1 法力，钉回攻力 5 再验翻倍
     dmg = engine.combat.resolve_attack(player, non_monster, is_must_hit=True)
     assert dmg["damage_dealt"] == 10, "龙族血脉翻倍：攻力(当前法力)5×2"
 
@@ -144,7 +149,8 @@ def test_dragon_might_monsters_always_target_player():
     engine.state.enemies.append(monster)
     engine.state.friends.append(Entity(name="队友", entity_type="朋友", blood_limit=30, current_hp=30, is_deployed=True))
     engine.execute_action("round_start", {})
-    results = resolve_monster_phase(engine.combat, {"怪物": None})
+    # 不指定道纹 → 夹具默认挑合法项（裁定B后怪物回合只能提交道纹，攻击入口已删）
+    results = resolve_monster_phase(engine.combat, {})
     targets = {r["target"] for r in results if "target" in r}
     assert targets == {player.name}
 
@@ -196,7 +202,8 @@ def test_dragon_breath_deals_10_times_round_damage_before_each_monster_acts():
     monster = Entity(name="怪物", entity_type="怪物", blood_limit=100, current_hp=100, attack_power=1, attack_count=1)
     engine.state.enemies.append(monster)
     engine.execute_action("round_start", {})  # current_round -> 1
-    results = resolve_monster_phase(engine.combat, {"怪物": None})
+    # 不指定道纹 → 夹具默认挑合法项（怪物须以道纹行动，攻击入口已删）
+    results = resolve_monster_phase(engine.combat, {})
     breath_entries = [r for r in results if r.get("dragon_breath")]
     assert breath_entries and breath_entries[0]["dragon_breath"] == 10
     assert monster.current_hp == 90
@@ -212,7 +219,8 @@ def test_dragon_breath_can_kill_monster_before_it_acts():
     weak = Entity(name="弱怪", entity_type="怪物", blood_limit=5, current_hp=5, attack_power=1, attack_count=1)
     engine.state.enemies.append(weak)
     engine.execute_action("round_start", {})
-    results = resolve_monster_phase(engine.combat, {"弱怪": None})
+    # 不指定道纹 → 夹具默认挑合法项（怪物须以道纹行动，攻击入口已删）
+    results = resolve_monster_phase(engine.combat, {})
     assert weak.is_alive is False
     assert not any(r.get("attacker") == "弱怪" for r in results), "已被龙息命零的怪物不应再发动攻击"
 
