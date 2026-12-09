@@ -63,15 +63,19 @@ def _give_daowen(entity: Entity, name: str):
 # ========================================================================
 
 def test_friend_attack_commanded_by_player_hits_enemy_side():
-    """正常路径：指令[朋友]攻击，目标自动限定为敌方阵营，伤害真实结算"""
+    """正常路径：[朋友]造成伤害，目标自动限定为敌方阵营，伤害真实结算。
+
+    2026-12-09 攻击流程删除：朋友的伤害输出=发动道纹【阴阳】（出厂先天），
+    目标仍按阵营自动限定为敌方。"""
     engine = _new_engine_with_enemy("friend_attack")
     engine.state.friends.append(Entity(name="岩行者", entity_type="朋友", blood_limit=54, current_hp=54,
                                         attack_count=2, attack_power=4))
     enemy = engine.state.enemies[0]
+    hp_before = enemy.current_hp
     r = resolve_player_attack(engine, "岩行者", [0, 0])
     assert r["success"] is True
-    assert r["result"]["attacker"] == "岩行者"
-    assert len(r["result"]["hits"]) == 2
+    assert r["calculation"]["dao_wen"] == "阴阳"
+    assert enemy.current_hp == hp_before - 1, "阴阳 X=1 默认逐击 [1]，伤害应落在敌方身上"
 
 
 def test_deployed_employee_can_be_commanded_to_use_daowen_on_enemy():
@@ -117,19 +121,23 @@ def test_player_self_cast_unaffected_backward_compatible():
 def test_zero_attack_count_ally_still_has_one_action_but_zero_hits():
     """边界：出手预算与攻击次数解耦，基础 1 次，不再由攻击次数推导。
 
-    0 攻击次数的盟友出手预算不再是 0，它仍有 1 次出手，
-    只是[攻次]=[当前速度]=0 → 普攻 0 击（这 1 次出手可以拿去发动道纹，纯辅助定位成立）。
-    本测试锁定：此类角色行动**不崩溃、不报"出手已用完"**，且确实打不出命中。
+    0 攻击次数的盟友出手预算不再是 0，它仍有 1 次出手，可以拿去发动道纹
+    （2026-12-09：伤害只经道纹，攻次字段不再参与行动门禁；纯辅助定位成立）。
+    本测试锁定：此类角色行动**不崩溃、不报"出手已用完"**，伤害经道纹真实落地。
     """
     engine = _new_engine_with_enemy("zero_atk")
     friend = Entity(name="纯辅助", entity_type="朋友", blood_limit=30, current_hp=30,
                      attack_count=0, attack_power=0)
+    # 道纹代价与攻次无关：给 1 点法力驱动先天【阴阳】（一池制，测试内显式给）
+    friend.mana_limit = 1
+    friend.current_mana = 1
     engine.state.friends.append(friend)
     assert friend.action_count == 1
     assert friend.effective_attack_count() == 0, "攻次=当前速度=0"
+    hp_before = engine.state.enemies[0].current_hp
     r = resolve_player_attack(engine, "纯辅助", [])
     assert r["success"] is True, "有出手可用，不应被拒"
-    assert r.get("hits") in (None, 0, []), f"0攻次不应产生命中，实{r.get('hits')}"
+    assert engine.state.enemies[0].current_hp < hp_before, "伤害经道纹落地"
 
 
 def test_undeployed_employee_cannot_be_commanded():
