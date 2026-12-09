@@ -1,9 +1,13 @@
 """守夜灯法力与反应法术。
 
 现行规则：守夜灯在持有者每次经历回合的【回增】相位，获得等同于当前世界回合数的法力。
-本文件仍用同一套反应法术夹具，验证：授予量＝世界回合数、法力留存不清空、
-以及"法力不足"在结算期表现为带原因的 interrupted（不是提交错误、不吞成异常）。
+本文件验证：授予量＝世界回合数、怪物阶段不清空法力、以及"法力不足"在结算期表现为
+带原因的 interrupted（不是提交错误、不吞成异常）。
 （世界回合数由引擎在[回始]递增，测试里直接设定 `state.current_round` 取值。）
+
+2026-12-09 裁定：攻击入口删除后，反应法术的触发载体改为道纹伤害——怪物提交【阴阳】
+命中玩家，玩家侧反应法术经 `_fire_auto_reaction` 统一入口自动触发（显式 X 提交的
+中断契约另见 tests/test_phase2_instant_cast.py、tests/test_spell_executor_semantics.py）。
 """
 import sys
 import os
@@ -13,7 +17,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine
 from engine.mechanisms import Phase
 from engine.models import Entity, DaoWen, DaoWenInstance, Relic, Spell
-from tests.attack_support import arm_monster
 from tests.setup_support import finish_initial_daowen
 
 
@@ -46,41 +49,39 @@ def _engine(tmp_path):
     return e
 
 
-def _monster_phase_submit(e, spell_x=None, trigger_spell=True):
-    """构造怪物攻击玩家的提交：怪物普攻1次，玩家可提交先发制人反应。
+def _monster_phase_submit(e, hit_damages=(3, 0)):
+    """构造怪物【阴阳】命中玩家的提交（2026-12-09：直接伤害只经阴阳）。
 
+    玩家侧反应法术在道纹伤害落地前经 `_fire_auto_reaction` 自动触发，无需显式
+    spell_choices。hit_damages 为逐击自选伤害（总和 ≤ X²）。
     返回 (prepared, choice) 供 resolve 使用。
     """
     m = Entity(name="靶怪", entity_type="怪物", blood_limit=200, current_hp=200,
-               attack_count=1, attack_power=3)
+               mana_limit=50, current_mana=10)
     e.state.enemies.append(m)
-    arm_monster(m)  # 裁定 B：靶怪要能普攻（【太极】＋出手 2）
     e.combat.reset_monster_activation()
     e.state.phase = "in_combat"
     e.state.combat_subphase = "player_actions"
     e.state.current_round = 2
     prepared = e.combat.prepare_monster_phase()
     actor = next(a for a in prepared["actors"] if a["actor_ref"] == "enemy:0")
-    target_option = next(t for t in actor["attack_target_options"] if t["ref"] == "player:0")
-    spell_choices = {timing: {} for timing in ("before", "after")}
-    for sp in target_option.get("spell_options", {}).get("before", []) or []:
-        if sp["spell_name"] == "先发制人" and trigger_spell:
-            if spell_x is None:
-                spell_x = 2
-            spell_choices["before"]["先发制人"] = {
-                "use": True,
-                "steps": [{"x": spell_x, "target_ref": sp["steps"][0]["target_ref"],
-                           "dodge": False}],
-            }
-        else:
-            spell_choices["before"][sp["spell_name"]] = {"use": False}
-    for sp in target_option.get("spell_options", {}).get("after", []) or []:
-        spell_choices["after"][sp["spell_name"]] = {"use": False}
-    hits = [{"target_ref": "player:0", "dodge": False, "blood_shadow": False,
-             "spell_choices": spell_choices} for _ in range(actor["base_hits_per_attack"])]
-    choice = {"actor_ref": actor["actor_ref"], "daowen": None,
-              "attack_actions": [{"hits": hits} for _ in range(actor["base_attack_actions"])]}
+    hits = list(hit_damages)
+    choice = {"actor_ref": actor["actor_ref"],
+              "daowen": {"name": "阴阳", "x": len(hits), "hit_damages": hits,
+                         "dodge": False, "blood_shadow": False,
+                         "trigger_spell_choices": {}, "target_ref": "player:0"},
+              "attack_actions": []}
     return prepared, choice
+
+
+def _reaction_logs(res):
+    """从怪物阶段结算行里收集玩家侧自动反应法术日志。"""
+    logs = []
+    for row in res:
+        for fx in ((row.get("execution") or {}).get("effects") or []):
+            for hr in (fx.get("hit_reductions") or []):
+                logs.extend(hr.get("reaction_logs") or [])
+    return logs
 
 
 def test_shouyedeng_mana_enables_reaction_spell(tmp_path):
@@ -93,19 +94,18 @@ def test_shouyedeng_mana_enables_reaction_spell(tmp_path):
     e.state.current_round = 10  # 世界第10回合，每次经历回合授予10点法力
     assert _grant_round_increase(e, p)["gained"] == 10
     assert p.current_mana == 10
-    prepared, choice = _monster_phase_submit(e, spell_x=2)  # 消耗2 ≤ 2
+    prepared, choice = _monster_phase_submit(e, hit_damages=(3, 0))  # 两击合计3点
     res = e.combat.resolve_monster_phase([choice], prepared)
-    # 先发制人应已触发（怪物受到反打伤害）
-    fired = any(
-        lg.get("spell") == "先发制人" and lg.get("execution")
-        for hit in res for lg in (hit.get("spell_logs") or []))
-    assert fired, "先发制人应使用守夜灯法力触发"
-    # 执行后法力扣除正确：0 +10(守夜灯) -2(先发制人) = 8；不再有[敌回终]清空
-    assert p.current_mana == 8, f"法力应只被法术消耗扣光，实{p.current_mana}"
-    # 靶怪是[怪物]（读面板 1击×3伤），反打不抵消来袭：玩家应恰好掉 3 点。
-    # 旧写法 "<= 57" 是把当时血限60硬编进断言（60-3=57）；血限随加点定价变成66后失效。
+    # 先发制人应已触发（怪物受到反打伤害）——道纹伤害的自动反应窗口
+    logs = [lg for lg in _reaction_logs(res)
+            if lg.get("spell") == "先发制人" and lg.get("execution")]
+    assert logs, "先发制人应使用守夜灯法力触发"
+    # 自动反应按可支付上限选 X：预算10 → 杀伐 X=10（0+10-10=0）；不再有[敌回终]清空
+    assert logs[0]["x"] == 10
+    assert p.current_mana == 0, f"法力应只被法术消耗，实{p.current_mana}"
+    # 反打不抵消来袭：玩家应恰好掉 3 点（阴阳逐击自选 [3,0]）。
     assert p.current_hp == p.blood_limit - 3, \
-        f"守夜灯法力被用于反打，玩家仍应受靶怪那 3 点伤害，实{p.blood_limit - p.current_hp}"
+        f"守夜灯法力被用于反打，玩家仍应受那 3 点伤害，实{p.blood_limit - p.current_hp}"
 
 
 def test_shouyedeng_mana_persists_after_monster_phase(tmp_path):
@@ -118,13 +118,14 @@ def test_shouyedeng_mana_persists_after_monster_phase(tmp_path):
     e.state.current_round = 10
     _grant_round_increase(e, p)  # 第10回合＝10点法力
     assert p.current_mana == 10
-    prepared, choice = _monster_phase_submit(e, spell_x=1)  # 只花1法力
+    # 0 伤命中不触发反应（没有可扣的消耗），未花掉的法力应全部留在池里
+    prepared, choice = _monster_phase_submit(e, hit_damages=(0,))
     res = e.combat.resolve_monster_phase([choice], prepared)
     assert not [x for x in res if x.get("type") == "shouyedeng_grant"], \
         "授予发生在经历回合的[回增]，怪物阶段不应再授予"
     assert not [x for x in res if x.get("type") == "shouyedeng_clear"], \
         "守夜灯法力不再清空"
-    assert p.current_mana == 9, f"10授予-1消耗=9应留存，实{p.current_mana}"
+    assert p.current_mana == 10, f"怪物阶段不应清空守夜灯法力，实{p.current_mana}"
 
 
 def test_shouyedeng_grants_for_each_experienced_round(tmp_path):
@@ -144,22 +145,28 @@ def test_shouyedeng_grants_for_each_experienced_round(tmp_path):
     assert p.current_mana == 10
 
 
-def test_insufficient_real_mana_interrupts_at_runtime(tmp_path):
-    """守夜灯授予量不足以覆盖法术消耗 → 执行期中断（资源问题是中断，不是提交错误）。"""
+def test_insufficient_real_mana_downgrades_x_at_runtime(tmp_path):
+    """守夜灯授予量（2点）不足想要的大 X → 自动反应按可支付上限降 X 执行。
+
+    资源问题不是提交错误、不吞成异常；显式提交路径的 mana_insufficient 中断契约
+    见 test_no_shouyedeng_mana_zero_interrupts_at_runtime 与
+    tests/test_phase2_instant_cast.py。
+    """
     e = _engine(tmp_path)
     e.state.relics.append(Relic(name="守夜灯", effect="", tags=[]))
     p = e.state.player
     p.current_mana = 0
     p.mana_limit = 4
     e.state.current_round = 2
-    _grant_round_increase(e, p)  # 第2回合授予2；先发制人 X=3 需3 > 2
-    prepared, choice = _monster_phase_submit(e, spell_x=3)
+    _grant_round_increase(e, p)  # 第2回合授予2；自动反应挑可支付上限 X=2
+    prepared, choice = _monster_phase_submit(e, hit_damages=(3, 0))
     res = e.combat.resolve_monster_phase([choice], prepared)
-    logs = [lg for hit in res for lg in (hit.get("spell_logs") or [])
-            if lg.get("spell") == "先发制人"]
-    assert logs and logs[0].get("interrupted") == "mana_insufficient", logs
-    assert not p.has_status("勾魂"), "中断后无副作用"
-    assert p.current_mana == 2, "法力不足时不得扣除未能支付的法力"
+    logs = [lg for lg in _reaction_logs(res)
+            if lg.get("spell") == "先发制人" and lg.get("execution")]
+    assert logs, "法力不足时应降 X 执行而不是提交失败"
+    assert logs[0]["x"] == 2, f"自动反应按可支付上限选 X，实{logs[0]['x']}"
+    assert p.current_mana == 0, f"2点法力应被法术花掉，实{p.current_mana}"
+    assert not p.has_status("勾魂"), "执行后无副作用"
 
 
 def test_no_shouyedeng_mana_zero_interrupts_at_runtime(tmp_path):
@@ -167,21 +174,23 @@ def test_no_shouyedeng_mana_zero_interrupts_at_runtime(tmp_path):
     e = _engine(tmp_path)
     p = e.state.player
     p.current_mana = 0
-    prepared, choice = _monster_phase_submit(e, spell_x=2)
+    prepared, choice = _monster_phase_submit(e, hit_damages=(3, 0))
     res = e.combat.resolve_monster_phase([choice], prepared)
-    logs = [lg for hit in res for lg in (hit.get("spell_logs") or [])
-            if lg.get("spell") == "先发制人"]
+    logs = [lg for lg in _reaction_logs(res) if lg.get("spell") == "先发制人"]
     assert logs and logs[0].get("interrupted") == "mana_insufficient", logs
+    # 中断零副作用：法力不扣、伤害照常落地、怪物阶段完成
+    assert p.current_mana == 0
+    assert p.current_hp == p.blood_limit - 3
 
 
 def test_normal_mana_source_works_without_shouyedeng(tmp_path):
     """不影响普通法力来源：无守夜灯、法力充足时反应法术照常触发。"""
     e = _engine(tmp_path)
     p = e.state.player
-    p.current_mana = 20  # 普通法力（如回始补满）
-    prepared, choice = _monster_phase_submit(e, spell_x=3)
+    p.current_mana = 5  # 普通法力（如回始补满）
+    prepared, choice = _monster_phase_submit(e, hit_damages=(3, 0))
     res = e.combat.resolve_monster_phase([choice], prepared)
-    fired = any(
-        lg.get("spell") == "先发制人" and lg.get("execution")
-        for hit in res for lg in (hit.get("spell_logs") or []))
-    assert fired, "普通法力下先发制人应触发"
+    logs = [lg for lg in _reaction_logs(res)
+            if lg.get("spell") == "先发制人" and lg.get("execution")]
+    assert logs, "普通法力下先发制人应触发"
+    assert p.current_mana == 0

@@ -607,7 +607,14 @@ class MonsterPhaseMixin:
                     "resolves_as": effective_name,
                     "reason": f"【唯一】生效中：已经用过【{effective_name}】，本次无法发动"}
         # 先完成完整闪避提交的静态校验，再支付任何代价或改变激活状态。
-        calc = DaoWenEngine.resolve(effective_name, effective_x, target=target, caster=monster)
+        # 2026-12-09 裁定：【阴阳】每击伤害由施法者自选——怪物提交接口同样透传
+        # hit_damages（非法分配在计算层抛错，由 resolve 的快照回滚保证零副作用）。
+        if effective_name == "阴阳" and choice.get("hit_damages") is not None:
+            calc = DaoWenEngine.resolve(effective_name, effective_x, target=target,
+                                        caster=monster,
+                                        hit_damages=choice.get("hit_damages"))
+        else:
+            calc = DaoWenEngine.resolve(effective_name, effective_x, target=target, caster=monster)
         # 失忆代价：由提交方在 daowen 里显式给出 forget_daowen（道纹名数组），
         # 与玩家侧同一契约；缺失即拒绝，引擎不按持有顺序代选。
         if int(calc.get("forget_daowen") or 0) > 0:
