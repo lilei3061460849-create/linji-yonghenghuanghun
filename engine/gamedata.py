@@ -75,33 +75,27 @@ SHAFA_LOOP_DAOWEN = (
 #             【逃离】也是先天——所有角色出生自带，脱离战斗只能经它发动。
 #   后天道纹：通过叙事中的修习/发现/学习/残韵/衍生获得；杀伐闭环等通用道纹出自开局
 #             【发现】、局外【学习】与残韵；副本专属出自本副本；衍生道纹出自局内【衍生】。
-#             【太极】是【阴阳】的衍生道纹（2026-12-06 用户裁定），不再是独立的武学修习道纹。
+#             （【太极】已于 2026-12-09 用户裁定删除。）
 #   【招架】是【庇护】的衍生道纹（2026-12-06 用户裁定），受【束缚】限制；【闪避】已废止。
 # 分类只看获取方式；来源/修习途径/残韵关联/获取条件另行记录（见 daowen_origin），
 # 不构成第三种分类，也不再按"通用核心/副本专属/初拥/血族"等归属维度另立分类。
 INNATE_DAOWEN = ("聚能", "召唤", "阴阳", "庇护", "逃离")
 # 旧名兼容：出生自带集合＝先天道纹集合（两处必须同义，调用方只认 BIRTH_DAOWEN）。
 BIRTH_DAOWEN = INNATE_DAOWEN
-# 攻击行动入口：【太极】的结算路径是攻击行动（prepare_attack/resolve_attack，机制不变），
-# 不经 use_daowen 单步发动。2026-12-06 用户裁定：【太极】是【阴阳】的衍生道纹
-# （登记见 engine/derivatives.py），不再是独立的武学修习道纹，也不再单列第三类来源。
-MARTIAL_DAOWEN = ("太极",)
+# 2026-12-09 用户裁定：删除【太极】（攻击行动随之退出）。原后天武学/攻击入口集合保留为空，
+# 只为旧调用方的集合语义（成员判断）不变；不得再登记新的攻击行动道纹。
+MARTIAL_DAOWEN: tuple = ()
 
 
 def non_page_daowen() -> frozenset:
     """不占死者之页、不计入命零碎片"道纹数×5"的道纹集合。
 
-    先天道纹出生自带（2026-12-01 用户裁定）；【太极】是【阴阳】的衍生道纹，其结算走攻击
-    行动而非死者之页承载（2026-12-02 裁定 B 后由构造发放，见 MONSTER_DEFAULT_MARTIAL；
-    2026-12-06 裁定迁移为【阴阳】衍生）。页数/容量/碎片三处都只认这份名单
+    先天道纹出生自带（2026-12-01 用户裁定）。页数/容量/碎片三处都只认这份名单
     （models.acquired_daowen / death_pages.resource_keys）。
     """
     return frozenset(INNATE_DAOWEN) | frozenset(MARTIAL_DAOWEN)
-# 2026-12-02 用户裁定 B：攻击＝【太极X】，没有"普攻"。2026-12-06 用户裁定：
-# 【太极】是【阴阳】的衍生道纹。怪物/朋友/员工/造物是否自带【太极】仍待用户裁定获取
-# 途径；为维持"怪物会攻击"这一既有行为，引擎暂按"非玩家角色构造即持有【太极】"过渡
-# （MONSTER_DEFAULT_MARTIAL），该裁定落定后只需改这一处。
-MONSTER_DEFAULT_MARTIAL = ("太极",)
+# 2026-12-09 用户裁定：删除【太极】，非玩家角色不再构造即持有任何攻击道纹。
+MONSTER_DEFAULT_MARTIAL: tuple = ()
 
 
 def daowen_classification(name: str) -> str:
@@ -120,13 +114,6 @@ def daowen_origin(name: str) -> dict:
             "source": "出生自带",
             "path": "无需修习",
             "acquire": "任意角色（含[造物]）出生即持有；不进发现/学习/残韵/衍生池",
-        }
-    if name in MARTIAL_DAOWEN:
-        return {
-            "class": "后天",
-            "source": "衍生（母本【阴阳】）",
-            "path": "攻击行动（逐击结算，不经 use_daowen）",
-            "acquire": "【太极】是【阴阳】的衍生道纹；结算仍走攻击行动，不占死者之页",
         }
     if name in FIRST_EMBRACE_DAOWEN:
         return {"class": "后天", "source": "初拥之夜", "path": "初拥之夜选项",
@@ -208,10 +195,6 @@ def learnability_error(name, *, owned, region, known) -> str | None:
     返回 None = 可学；否则返回拒绝文案（逐字沿用旧实现）。
     【典当】的发现池与【学习】同口径，共用本函数——改学习门禁时两处一起变。
     """
-    # 【太极】是【阴阳】的衍生道纹，但结算走攻击行动而非 0 出手【衍生】行动——
-    # 它比通用衍生口径先判，否则会被下面的 is_derivative 误报成「只能经衍生发现」。
-    if name in MARTIAL_DAOWEN:
-        return f"【{name}】是【阴阳】的衍生道纹，走攻击行动，不在学习、典当或残韵池"
     # 衍生道纹只能由母本经局内 0 出手【衍生】取得，不走学习/典当/发现池。
     from .derivatives import is_derivative
     if is_derivative(name):

@@ -1256,35 +1256,33 @@ class DaowenEffectMixin:
                 result["effects"].append({"type": "damage", "target": target.name, **dmg})
                 if dmg.get("actual_damage", 0) > 0:
                     caster.damage_dealt_this_round += dmg["actual_damage"]
-        if "hit_damage_from" in calc and "hits" in calc:
-            # 【阴阳】（先天道纹，2026-12-06 裁定取代【日灼】／【月蚀】）：X 次伤害，
-            # 每次伤害＝**支付后**发动者的当前法力。X 是次数不是倍率。每一次都是独立的一次
-            # 伤害，逐击走统一敌对伤害入口（_apply_hostile_damage）——格挡、庇护免疫、招架
-            # （【庇护】衍生道纹，对任何伤害生效）等按"单次伤害/单次被选中"生效的规则对每
-            # 一次分别结算；目标中途命零即停。
-            per_hit = {
-                "支付后法力": caster.current_mana,
-                "法力": caster.current_mana,
-                "速度": caster.current_speed,
-            }[calc["hit_damage_from"]]
-            hit_groups: list[tuple[Entity, int]] = []
+        if "hit_damages" in calc and "hits" in calc:
+            # 【阴阳】（2026-12-09 用户裁定）：X 次伤害，每击伤害由施法者自选（已在计算层校验：
+            # 非负整数、总和≤X²）。每一击都是独立的一次伤害，逐击走统一敌对伤害入口
+            # （_apply_hostile_damage）——格挡、庇护免疫、招架按击结算；目标中途命零即停。
+            all_values = [int(v) for v in calc["hit_damages"]]
+            hit_groups: list[tuple[Entity, list[int]]] = []
             if "hits" in wave_pieces:
-                # 波及：总击数按波及规则平分到各目标。
-                hit_groups = [(wt, piece) for wt, piece in
-                              zip(wave_status_targets, wave_pieces["hits"])]
+                # 波及：总击数按波及规则平分到各目标；每个目标取连续一段逐击值。
+                offset = 0
+                for wt, piece in zip(wave_status_targets, wave_pieces["hits"]):
+                    hit_groups.append((wt, all_values[offset:offset + int(piece)]))
+                    offset += int(piece)
             else:
-                hit_groups = [(target, int(calc["hits"]))]
-            for hit_target, piece in hit_groups:
+                hit_groups = [(target, all_values)]
+            for hit_target, values in hit_groups:
                 if hit_target is None or not target_effect_allowed(hit_target):
                     continue
                 total_act = 0
                 total_abs = 0
                 landed = 0
+                raw_total = 0
                 hit_reductions: list = []    # 每击的反应法术/庇护免疫日志，战报要能解释「为什么没掉血」
-                for _ in range(int(piece)):
+                for per_hit in values:
                     if not hit_target.is_alive or not target_effect_allowed(hit_target):
                         break
                     landed += 1
+                    raw_total += per_hit
                     dmg_i = self._apply_hostile_damage(
                         hit_target, per_hit, source=caster,
                         ctx={"timing": "monster_action" if caster.entity_type == "怪物" else "player_action",
@@ -1293,16 +1291,17 @@ class DaowenEffectMixin:
                              "tags": {"daowen", "multi_hit"}})
                     total_act += dmg_i.get("actual_damage", 0)
                     total_abs += dmg_i.get("shield_absorbed", 0)
-                    # 招架（【庇护】衍生道纹，2026-12-06 裁定）对任意伤害生效，包括本条。
-                    if dmg_i.get("reaction_logs") or dmg_i.get("shelter"):
+                    # 招架（【庇护】衍生道纹，对任意伤害生效）按击结算，见 parry_hit_adjust。
+                    if dmg_i.get("reaction_logs") or dmg_i.get("shelter") or dmg_i.get("parry"):
                         hit_reductions.append({"hit": landed,
                                                "shelter": dmg_i.get("shelter"),
+                                               "parry": dmg_i.get("parry"),
                                                "reaction_logs": dmg_i.get("reaction_logs", [])})
                 if total_act > 0:
                     caster.damage_dealt_this_round += total_act
                 hit_entry = {
                     "type": "damage", "target": hit_target.name, "hits": landed,
-                    "per_hit": per_hit, "raw_damage": per_hit * landed,
+                    "per_hit": values, "raw_damage": raw_total,
                     "actual_damage": total_act, "shield_absorbed": total_abs,
                     "hp_after": hit_target.current_hp, "died": not hit_target.is_alive,
                 }

@@ -689,15 +689,19 @@ class DamageDeathMixin:
         # 预先施加的「招架」状态——后者在敌方回合内生效，不构成回合外行动。
         # 【代价】与直接失去生命不是伤害，不走招架。
         parry_failure: Optional[dict] = None
-        if not parry and amount > 0 and target.has_status("招架"):
-            parry = True        # 预挂招架状态：每次受到伤害消耗1层
-        if parry and amount > 0:
-            outcome, _ = self._declare_parry(target, damage=amount, declaring_actor=source)
-            if outcome is not None and outcome.get("parry_success"):
-                return {"raw_damage": amount, "actual_damage": 0, "shield_absorbed": 0,
+        if not parry and target.has_status("招架"):
+            parry = True        # 预挂招架状态：每次受到伤害（含0伤害）消耗层数规则见 parry_hit_adjust
+        if parry and target.is_alive and damage_type != "代价":
+            raw_amount = amount
+            outcome, amount = self._declare_parry(target, damage=amount, declaring_actor=source)
+            if outcome is not None and outcome.get("parry_success") and amount <= 0:
+                return {"raw_damage": raw_amount, "actual_damage": 0, "shield_absorbed": 0,
                         "hp_after": target.current_hp, "died": False,
                         "parry": outcome, "note": outcome.get("note", "")}
-            parry_failure = outcome    # 失败如实记录在明细里：照常结算伤害
+            if outcome is not None and outcome.get("parry_success"):
+                parry_failure = outcome    # 减免后仍有余量：余量照常结算，明细记录招架
+            elif outcome is not None:
+                parry_failure = outcome    # 招架失败（无资格/法力不足等）：如实记录，照常结算
         # 结算生命周期：深度/预算保险丝与可追踪性统一由 ResolutionContext 记账
         # （见 engine/resolution.py）。阈值 64 与既有 MAX_EFFECT_CHAIN_DEPTH 同义，
         # 实测合法峰值 5，故行为不变——只在真出现 A→B→A 循环时截断成可诊断异常。

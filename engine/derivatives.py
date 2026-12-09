@@ -90,12 +90,6 @@ _SHAFA_OTHERS = "除[目标]外，所有角色失去5X点生命。"
 _JUNENG_GAIN = "你获得X点法力。"
 _JUNENG_GAIN_2X = "你获得2X点法力。"
 
-# ---- 阴阳衍生：母本【阴阳】只留一条途径，【太极】承接原攻击机制 ----
-# 2026-12-06 用户裁定：【太极 X】是【阴阳】的衍生道纹；原独立的【攻击 X】名称与道纹入口
-# 废止。太极的效果条文沿用原攻击机制（支付 2X 次出手、逐击分配伤害上限＝速度×法力），
-# 结算走攻击行动（prepare_attack／resolve_attack），不经 use_daowen 单步、也不经衍生发现。
-_TAIJI_EFFECT = "发动X次攻击，每次攻击总伤害上限＝当前速度×当前法力，逐击分配≥0的伤害。"
-
 # ---- 再生衍生：母本只留【法力X】一条途径 ----
 # 【献锋】支付本回合攻击力X，回复4X生命；该倍率经真实引擎1:1/1:4对照实验验证。
 _ZAISHENG_HEAL = "为[目标]回复4X点生命。"
@@ -106,19 +100,14 @@ _ZAISHENG_HEAL = "为[目标]回复4X点生命。"
 # 同一条规则套到衍生道纹：可约分的倍率写成最简比；【献锋】确认采用
 # 代价1X、效果4X（1:4），不再沿用原始4:4的1:1简化结果。
 DERIVATIVE_SPECS: tuple[DerivativeSpec, ...] = (
-    # 阴阳：【太极】承接原攻击机制，只保留分类与衍生关系；不占死者之页。
-    # （【招架】是【庇护】的衍生道纹，2026-12-06 用户裁定；条见下方庇护段。）
-    DerivativeSpec("太极", "阴阳", "出手", 2, "attack_action",
-                   "支付：2X次出手", _TAIJI_EFFECT,
-                   "攻击行动结算：以 prepare_attack／resolve_attack 两阶段逐击流程发动，"
-                   "不经 use_daowen 单步，也不经衍生发现行动；无额外数值汇率。", 1,
-                   discoverable=False),
-    # 庇护：【招架】是庇护的衍生道纹，适用于任意伤害；发动时支付当前法力，
-    # 成功招架后返还本次支付的法力；作为道纹受【束缚】限制（2026-12-06 用户裁定）。
+    # 庇护：【招架】是庇护的衍生道纹，适用于任意伤害；受【束缚】限制（2026-12-06 用户裁定）。
+    # 2026-12-09 用户裁定：支付X点法力；每次受伤若0＜伤害＜目标当前法力则免疫且招架不变，
+    # 否则招架−1并承受 伤害−目标当前法力（≥0部分）；法力不返还。
     DerivativeSpec("招架", "庇护", "法力", 1, "parry",
-                   "支付：法力X", "招架一次针对[目标]的伤害；成功招架后返还本次支付的法力。",
-                   "承接原通用招架规则，改为庇护衍生的道纹：不再消耗速度，改为支付并返还法力，"
-                   "适用范围由「仅攻击」扩大到任意伤害。", 1),
+                   "支付X点法力",
+                   "每次受到伤害时，若0＜伤害＜目标当前法力，则免疫且招架不变；否则招架−1，并受到伤害−目标当前法力，≥0的伤害。",
+                   "承接原通用招架规则，改为庇护衍生的道纹：支付X点法力（不返还），按击减免伤害，"
+                   "适用范围为任意伤害。", 1),
     # 杀伐：效果同在「让目标失去生命」这一法则领域内，形态各不相同。
     DerivativeSpec("连击", "杀伐", "生命", 2, "multi_hit",
                    "支付：生命2X", "选择[目标]X次，每次对其造成1点伤害。",
@@ -213,8 +202,7 @@ def parent_of(name: str) -> str | None:
 def pool_of(parent: str) -> tuple[str, ...]:
     """母本的「衍生发现」池（静态条目在前，自定义条目按名称稳定排序）。
 
-    只收 discoverable=True 的条目：攻击行动入口（【太极】）虽是衍生道纹，但由攻击
-    行动承载，不会被 0 出手【衍生】行动发现。
+    只收 discoverable=True 的条目（【太极】已于 2026-12-09 删除，无不可发现条目）。
     """
     static = tuple(spec.name for spec in DERIVATIVE_SPECS
                    if spec.parent == parent and spec.discoverable)
@@ -257,7 +245,6 @@ _COST_FIELDS = {
     "碎片": ("碎片", "cost_shards"),
     "假碎片": ("碎片", "cost_fake_shards"),
     "攻击力": ("攻击力", "cost_attack"),
-    # 【太极】按攻击行动一次付清 2X 次出手（裁定 B），不是法力/生命类资源。
     "出手": (CostType.COOLDOWN.value, "action_cost"),
 }
 
@@ -336,9 +323,7 @@ def calculation(name: str, x: int, target=None) -> dict:
         effect = f"你回复{spec.effect_amount(x)}点生命"
     elif spec.effect_kind == "parry":
         calc["parry_charges"] = spec.effect_amount(x)
-        calc["refund_on_success"] = True
-        effect = (f"招架{spec.effect_amount(x)}次针对{target_name}的伤害"
-                  "；成功招架后返还本次支付的法力")
+        effect = (f"招架{spec.effect_amount(x)}层针对{target_name}的伤害（逐击减免，法力不返还）")
     elif spec.effect_kind == "attack_action":
         # 只登记攻击行动的结构参数，真实结算仍由 prepare_attack／resolve_attack 完成。
         calc["attack_actions"] = spec.effect_amount(x)
@@ -396,18 +381,16 @@ def validate() -> None:
     assert len(DERIVATIVE_SPECS) == len(BY_NAME), "衍生道纹重名"
     for spec in DERIVATIVE_SPECS:
         assert len(spec.name) == 2, f"衍生道纹名必须二字：{spec.name}"
-        # 【太极】是攻击行动入口，不受「衍生发现」的二字/单途径假设以外的额外约束。
         assert spec.cost_kind in _COST_FIELDS, f"非法支付途径：{spec.name}"
         assert spec.effect_kind in _EFFECT_FIELDS, f"非法效果形态：{spec.name}"
         assert not is_derivative(spec.parent), f"母本不得是衍生道纹：{spec.parent}"
         assert spec.rate >= 1, f"汇率必须为正整数：{spec.name}"
         # 母本与衍生必须同域：杀伐域只产出「失去生命」，聚能域只产法力，再生域只回复，
-    # 阴阳域只产出攻击行动（【太极】承接原攻击机制）。
         domain = {"multi_hit": "杀伐", "damage": "杀伐", "ignore_shield": "杀伐",
                   "life_loss": "杀伐", "others_life_loss": "杀伐",
                   "mana_gain": "聚能", "heal": "再生",
                   "growth_heal": "再生", "self_heal": "再生",
-                  "attack_action": "阴阳", "parry": "庇护"}[spec.effect_kind]
+                  "parry": "庇护"}[spec.effect_kind]
         assert domain == spec.parent, f"{spec.name}的效果越过母本法则领域：{domain}≠{spec.parent}"
     # 旧名一个都不能还留在现役表里，否则改名等于没改。
     for legacy, current in DERIVATIVE_ALIASES.items():

@@ -88,14 +88,15 @@ def arm_all_sides(engine, *, attacks=1):
 
 def resolve_attack(engine, attacker_name=None, target_selections=None, *, dodge=False,
                    parry=False, blood_shadow=False, damages=None, arm=True, attacks=1):
-    """走 prepare_attack → resolve_attack 的完整两阶段提交。
+    """测试夹具：直接伤害＝【阴阳】（2026-12-09 裁定：攻击流程与太极已删除）。
 
-    arm=True（默认）：先把攻击者夹具化——补【太极】、把剩余出手抬到 ≥2×attacks，
-    让"攻击"在这条辅助路径上永远是一个合法的载体行动；专门验证"没有【太极】攻击不了"
-    "出手不够攻击不了"这类门禁的用例传 arm=False，或直接调 execute_action("prepare_attack")。
-    夹具是事务性的：prepare_attack 失败（轮不到、目标非法……）即回滚夹具副作用，
-    保证"失败的攻击零副作用"这条旧语义不被夹具抬高预算所破坏。
+    X＝击数（damages 的长度，缺省 1）；每击伤害＝damages[i]（缺省 X）；总和须 ≤X²。
+    支付 X 点法力。arm=True 时先把施法者法力补到够付 X。
+    dodge／parry／blood_shadow 已无对应的独立防御入口，传入即报错，相关用例须改写。
+    返回 use_daowen 的结果。
     """
+    if dodge or parry or blood_shadow:
+        raise ValueError("闪避／招架／血影已不是攻击的逐击选项，请改用庇护／招架道纹")
     if engine.state.in_final_duel and engine.state.combat_subphase == "await_round_start":
         started = engine.execute_action("round_start", {"relic_choices": {}})
         if not started.get("success"):
@@ -106,28 +107,22 @@ def resolve_attack(engine, attacker_name=None, target_selections=None, *, dodge=
     else:
         matches = [ref for ref, entity in refs.items() if entity.name == attacker_name]
         if len(matches) != 1:
-            return engine.execute_action("prepare_attack", {"actor_ref": "invalid"})
+            return {"success": False, "error": f"找不到施法者{attacker_name}"}
         actor_ref = matches[0]
-    snapshot = None
+    actor = refs[actor_ref]
+    hit_damages = list(damages) if damages is not None else [1]
+    x = len(hit_damages)
     if arm:
-        snapshot = _arm_snapshot(refs[actor_ref], attacks)
-    prepared = engine.execute_action("prepare_attack", {"actor_ref": actor_ref})
-    if not prepared.get("success"):
-        if snapshot is not None:
-            _arm_rollback(refs[actor_ref], snapshot)
-        return prepared
-    result = prepared["result"]
-    target_selections = target_selections or []
-    hits = []
-    for index in range(result["hit_count"]):
-        selected = target_selections[index] if index < len(target_selections) else 0
-        option = result["target_options"][selected]
-        hits.append({
-            "target_ref": option["ref"],
-            "damage": (damages[index] if damages is not None
-                       else engine.combat._combat_entity_refs()[actor_ref].effective_attack_power()),
-            "dodge": bool(dodge), "parry": bool(parry),
-            "blood_shadow": bool(blood_shadow),
-            "spell_choices": decline_spell_choices(option),
-        })
-    return engine.execute_action("resolve_attack", {"token": result["token"], "hits": hits})
+        from engine.models import StatusEffect  # noqa: F401
+        if actor.current_mana < x:
+            actor.current_mana = x
+    alive = [ref for ref, ent in refs.items() if ent.is_alive and ent.entity_type != actor.entity_type
+             and engine.state.are_hostile(actor, ent)]
+    if not alive:
+        return {"success": False, "error": "没有可选的敌对目标"}
+    selected = (target_selections or [0])[0]
+    target_ref = alive[min(selected, len(alive) - 1)]
+    return engine.execute_action("use_daowen", {
+        "actor_ref": actor_ref, "daowen_name": "阴阳", "x": x,
+        "target_ref": target_ref, "hit_damages": hit_damages,
+        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {}})

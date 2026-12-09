@@ -11,7 +11,7 @@ import uuid
 
 from .enums import EffectScope, EffectPolarity
 from .effect_context import EffectContext, make_context, normalize_context
-from .gamedata import BIRTH_DAOWEN, MONSTER_DEFAULT_MARTIAL, non_page_daowen
+from .gamedata import BIRTH_DAOWEN, non_page_daowen
 from .resolution import KIND_HEAL, note_delta, resolution_frame
 from .combat_events import (CombatEvent, CombatEventType, engine_for_state,
                             get_combat_event_observer)
@@ -602,16 +602,6 @@ class Entity:
                 self.current_mana = self.mana_limit
             if self.current_speed == 0 and self.speed_limit > 0:
                 self.current_speed = self.speed_limit
-        # 2026-12-02 用户裁定 B：攻击须经【太极】（后天·武学／武术修习），没有"普攻"。
-        # 非玩家角色（怪物／朋友／员工／造物）构造即带【太极】，否则它们永远无法攻击。
-        # 过渡口径（见 gamedata.MONSTER_DEFAULT_MARTIAL）：用户裁定获取途径后改此一处。
-        if self.entity_type in ("怪物", "朋友", "员工", "造物"):
-            for martial_name in MONSTER_DEFAULT_MARTIAL:
-                if martial_name not in self.dao_wen:
-                    self.dao_wen[martial_name] = DaoWenInstance(
-                        dao_wen=DaoWen(name=martial_name, formula=f"{martial_name}X",
-                                       cost_type="", cost_formula="", effect_formula=""),
-                        x_free=True)
         # 构造期结束标志：__init__ 里 attack_count/attack_power 的赋值会先于本方法触发
         # 下面的写穿垫片，若垫片在构造期就生效，会和这里的"由旧面板推定上限"重复计数
         # （例如 speed_limit=2 + attack_count=1 会被顶成 3）。故构造期只由本方法负责，

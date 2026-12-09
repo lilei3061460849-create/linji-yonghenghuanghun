@@ -278,6 +278,8 @@ class DaowenHandlersMixin:
                 resolve_kw["to_kind"] = str(params.get("to_kind") or "")
             if name == "勾魂":
                 resolve_kw["daowen_names"] = list(params.get("daowen_names") or [])
+            if name == "阴阳":
+                resolve_kw["hit_damages"] = params.get("hit_damages")
             # 2026-12-02：【聚能】"你的属性点"＝发动者三维属性点总和，由 DaoWenEngine.resolve
             # 从 caster（actor）推导（Entity.attribute_points_total），这里不再透传局外属性点池。
             calc = DaoWenEngine.resolve(name, x, **resolve_kw)
