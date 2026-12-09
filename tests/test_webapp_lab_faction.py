@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 
 from webapp import lab, server
-from tests.attack_support import arm_all_sides
+from engine.npc_consumables import auto_use_consumables
 
 
 @pytest.fixture(autouse=True)
@@ -35,25 +35,28 @@ def _install(engine):
     server.SESSION["engine"] = engine
     server.SESSION["log"] = []
     server.SESSION["last_world"] = None
-    server.SESSION["attack"] = None
     assert server._execute("round_start", {"relic_choices": {}})["success"]
-    # 裁定 B（2026-12-02）：角色卡 daowen=[] 的单位不持有【太极】、出厂出手只有 1，攻击不了；
-    # 本文件验的是阵营/槽位/队友结构，不是攻击门禁——夹具让双方都能打一手。
-    arm_all_sides(engine)
 
 
-def _play_hand(engine, actor_ref, target_ref, damage=0):
-    """一个出手方的一整手（逐击全硬扛）。"""
-    prepared = server._ui_attack_prepare({"actor_ref": actor_ref})
-    assert prepared["success"], prepared
-    for _ in range(prepared["attack"]["hit_count"]):
-        assert server._ui_attack_declare(
-            {"target_ref": target_ref, "damage": damage})["success"]
-        assert server._ui_attack_respond({"choice": "tank"})["success"]
+def _play_hand(engine, actor_ref, target_ref):
+    """现行规则的一手（2026-12-09 攻击流程删除）：双方都经发动道纹【阴阳】。
+
+    A 侧走 use_daowen；B 侧走推演怪物阶段面板（_ui_monster_prepare/_ui_monster_phase）。
+    """
+    if actor_ref == "player:0":
+        result = server._execute("use_daowen", {"daowen_name": "阴阳", "x": 1,
+                                                "target_ref": target_ref})
+        assert result["success"], result
+    else:
+        prepared = server._ui_monster_prepare()
+        assert prepared["success"], prepared
+        result = server._ui_monster_phase({"manual": True, "daowen_name": "阴阳",
+                                           "target_ref": target_ref, "dodge": False})
+        assert result["success"], result
 
 
 def _play_both_hands(engine):
-    """按当前交替出手次序，双方各打一手。"""
+    """按当前交替出手次序，双方各行动一手。"""
     turn = engine.state.duel_turn
     first = "player:0" if turn == "player_side" else "enemy:0"
     second = "enemy:0" if first == "player:0" else "player:0"
@@ -139,11 +142,12 @@ def test_reincarnator_with_monster_teammates_vs_reincarnator():
 
     _install(engine)
     _play_hand(engine, "player:0", "enemy:0")
-    # B 手：怪物队友在玩家侧 → 是对面侧的合法逐击目标
-    prepared = server._ui_attack_prepare({"actor_ref": "enemy:0"})
+    # B 手：怪物队友在玩家侧 → 是对面侧的合法道纹目标（阴阳可选中 friend:0）
+    prepared = server._ui_monster_prepare()
     assert prepared["success"], prepared
-    assert server._ui_attack_declare({"target_ref": "friend:0", "damage": 0})["success"]
-    assert server._ui_attack_respond({"choice": "tank"})["success"]
+    result = server._ui_monster_phase({"manual": True, "daowen_name": "阴阳",
+                                       "target_ref": "friend:0", "dodge": False})
+    assert result["success"], result
 
 
 def test_reincarnator_vs_monster_card_with_teammates():
@@ -210,50 +214,50 @@ def test_card_companions_on_both_sides():
     _play_hand(engine, "player:0", "enemy:0")
 
 
-def test_enemy_side_raizhe_rival_uses_own_consumable_in_respond_window():
-    """敌方侧的轮回者（卡建对手）应对窗口用**自己携带的**消耗品。"""
+def test_enemy_side_raizhe_rival_uses_own_consumable():
+    """敌方侧的轮回者（卡建对手）受伤时用**自己携带的**消耗品池。
+
+    2026-12-09 攻击流程删除后，逐击应对窗口不复存在；受击恢复改走阵营中立的
+    `auto_use_consumables` 自动入口（与 test_npc_consumables 同口径），这里钉住
+    卡建对手的消耗品**归属**：动的是乙自己那份池子。
+    """
     a = lab.save_sheet(_sheet(name="轮甲", blood_limit=80))
     b = lab.save_sheet(_sheet(name="轮乙", speed_limit=3,
                               consumables=[{"name": "备用血泵", "uses": 2}]))
     prepared = lab.duel({"a": {"id": a["id"]}, "b": {"id": b["id"]},
                          "manual_both": True, "seed": 4})
     engine = prepared["engine"]
-    rival = engine.state.enemies[0]
-    assert rival.entity_type == "轮回者" and rival.name == "轮乙"
+    assert engine.state.enemies[0].entity_type == "轮回者"
+    assert engine.state.enemies[0].name == "轮乙"
 
     _install(engine)
-    # 甲打乙：乙（敌方侧轮回者）被选中，先吃自己的备用血泵再硬扛
-    assert server._ui_attack_prepare({})["success"]
-    assert server._ui_attack_declare({"target_ref": "enemy:0", "damage": 1})["success"]
+    rival = engine.state.enemies[0]
+    assert [(c.name, c.current_uses) for c in rival.consumables] == [("备用血泵", 2)]
     rival.current_hp = 30
-    cur = server._attack_view(engine)["current"]
-    assert [(i["name"], i["uses"]) for i in cur["item_options"]] == [("备用血泵", 2)]
-    step = server._ui_attack_respond({"choice": "use_item", "item_name": "备用血泵"})
-    assert step["success"], step
+    logs = auto_use_consumables(engine.combat, rival)
+    assert logs, "受伤的卡建对手应自动使用自己的消耗品"
     assert rival.current_hp == 50                       # 回复 20 落在乙身上
-    assert engine.state.pending_attack                  # 窗口保持开放
-    assert server._ui_attack_respond({"choice": "tank"})["success"]
+    assert [(c.name, c.current_uses) for c in rival.consumables] == [("备用血泵", 1)]
 
 
 def test_monster_defender_consumes_from_its_own_pool():
-    """消耗品逻辑按阵营中立：怪物单位带消耗品也能被动使用（用自己那份）。"""
+    """消耗品逻辑按阵营中立：怪物单位带消耗品也能被动使用（用自己那份）。
+
+    2026-12-09：逐击应对窗口已随攻击流程删除，被动恢复走 `auto_use_consumables`。
+    """
     a = lab.save_sheet(_sheet(name="轮甲", blood_limit=80))
     b = lab.save_sheet(_sheet(name="怪乙", faction="怪物", speed_limit=2,
                               consumables=[{"name": "备用血泵", "uses": 1}]))
     prepared = lab.duel({"a": {"id": a["id"]}, "b": {"id": b["id"]},
                          "manual_both": True, "seed": 4})
     engine = prepared["engine"]
-    rival = engine.state.enemies[0]
-    assert rival.entity_type == "怪物"
+    assert engine.state.enemies[0].entity_type == "怪物"
 
     _install(engine)
-    prepared = server._ui_attack_prepare({})
-    for _ in range(prepared["attack"]["hit_count"] - 1):
-        assert server._ui_attack_declare({"target_ref": "enemy:0", "damage": 0})["success"]
-        assert server._ui_attack_respond({"choice": "tank"})["success"]
-    assert server._ui_attack_declare({"target_ref": "enemy:0", "damage": 1})["success"]
+    rival = engine.state.enemies[0]
+    assert [(c.name, c.current_uses) for c in rival.consumables] == [("备用血泵", 1)]
     rival.current_hp = 40
-    step = server._ui_attack_respond({"choice": "use_item", "item_name": "备用血泵"})
-    assert step["success"], step
+    logs = auto_use_consumables(engine.combat, rival)
+    assert logs, "受伤的怪物单位应自动使用自己的消耗品"
     assert rival.current_hp == 60
-    assert server._ui_attack_respond({"choice": "tank"})["success"]
+    assert rival.consumables[0].current_uses == 0

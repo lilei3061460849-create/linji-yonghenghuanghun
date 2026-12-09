@@ -12,8 +12,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-from tests.attack_support import arm_all_sides
-
 from webapp import server as web
 from engine.world import WorldState
 
@@ -119,27 +117,18 @@ def test_battle_panel_attack_and_monster_phase_use_real_engine_rules(tmp_path):
     assert web._execute("battle_start", {"world_encounter_id": encounter_id,
                                          "relic_choices": {}})["success"]
     assert web._execute("round_start", {"relic_choices": {}})["success"]
-    # 裁定 B（2026-12-02）：出厂角色不持有【太极】、出手 1 → 攻击不了；本用例验的是面板走
-    # 真实引擎规则（prepare/resolve 两阶段），夹具让双方都能打一手。
-    arm_all_sides(engine)
+    # 直伤只经道纹：敌方怪物阶段要能支付道纹代价（出厂夹具没给法力）
+    target = engine.state.enemies[0]
+    target.mana_limit = 10
+    target.current_mana = 10
 
-    # 未准备攻击时，便捷入口必须拒绝，而不是凭空结算。
-    assert not web._ui_attack({"damages": [1]})["success"]
-
-    prepared = web._execute("prepare_attack", {"actor_ref": "player:0"})
-    assert prepared["success"], prepared
-    snapshot = web._snapshot(engine)
-    pending = snapshot["battle"]["pending_attack"]
-    assert pending["hit_count"] >= 1
-    before = snapshot["battle"]["combatants"][-1]["hp"]
-
-    damages = [pending["damage_budget"] // max(1, pending["hit_count"])] * pending["hit_count"]
-    resolved = web._ui_attack({"target_ref": pending["target_options"][0]["ref"],
-                               "damages": damages})
-    assert resolved["success"], resolved
-
-    after_snapshot = web._snapshot(engine)
-    after = after_snapshot["battle"]["combatants"][-1]["hp"]
+    # 玩家侧：面板走真实引擎规则（use_daowen 发动道纹【阴阳】直接伤害）。
+    # 2026-12-09：prepare_attack/逐击便捷入口已随攻击流程删除，不存在凭空结算的旁路。
+    before = web._snapshot(engine)["battle"]["combatants"][-1]["hp"]
+    acted = web._execute("use_daowen", {"daowen_name": "阴阳", "x": 1,
+                                        "target_ref": "enemy:0"})
+    assert acted["success"], acted
+    after = web._snapshot(engine)["battle"]["combatants"][-1]["hp"]
     assert after < before
 
     # 敌方阶段：界面用 prepare + 合法提交助手结算，不能手搓非法结构。
@@ -285,7 +274,7 @@ def test_battle_save_exit_and_load_roundtrip(tmp_path, monkeypatch):
     assert restored["battle"]["round"] == 1
     assert restored["player"]["hp"] == player_hp
     names = [a["action_type"] for a in restored["actions"]["actions"]]
-    assert "prepare_attack" in names, "读档后应能接着行动"
+    assert "use_daowen" in names, "读档后应能接着行动"
 
     deleted = web._battle_save_delete({"slot": "测试存档"})
     assert deleted["success"]
@@ -294,8 +283,8 @@ def test_battle_save_exit_and_load_roundtrip(tmp_path, monkeypatch):
 
 def test_action_menu_entries_are_single_source(tmp_path):
     """统一行动菜单的口径：旧的重复入口不再同时出现——
-    prepare_attack 由菜单「攻击」承担；同伴行动只在 available 时出现；
-    许愿/发现类不进菜单（许愿是叙事、发现走弹窗）。"""
+    攻击入口已随 2026-12-09 攻击流程删除（伤害经 use_daowen 发动道纹）；
+    同伴行动只在 available 时出现；许愿/发现类不进菜单（许愿是叙事、发现走弹窗）。"""
     engine, _, _ = _battle_engine(tmp_path)
     assert web._execute("battle_start", {})["success"]
     assert web._execute("round_start", {"relic_choices": {}})["success"]
@@ -305,8 +294,9 @@ def test_action_menu_entries_are_single_source(tmp_path):
     # 菜单依赖的类目引擎都在列。
     # 2026-11-30（Issue #150）：旧【focus】入口已随【聚能】迁移删除，
     # 菜单改为检查【聚能】——它是支付出手换法力的现行道纹，走 use_daowen 列表。
-    for kind in ("prepare_attack", "use_daowen", "skip"):
+    for kind in ("use_daowen", "skip"):
         assert kind in names
+    assert "prepare_attack" not in names, "攻击入口不得重新出现在行动菜单里"
     assert "focus" not in names, "旧 focus 入口不得重新出现"
     assert any(a["action_type"] == "use_daowen"
                and "聚能" in str(a.get("params_schema", {})) for a in actions), \
