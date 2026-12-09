@@ -86,12 +86,12 @@ def test_arena_ffa_lets_monsters_fight_each_other():
 
     rival = e.state.enemies[1]
     hp_before = rival.current_hp
-    hit = {"dodge": False, "blood_shadow": False, "spell_choices": {"before": {}, "after": {}}}
-    choice = {"actor_ref": "enemy:0", "daowen": None,
-              "attack_actions": [{"hits": [dict(hit, target_ref="enemy:1")
-                                           for _ in range(max(1, actor["base_hits_per_attack"]))]}
-                                 for _ in range(max(1, actor["base_attack_actions"]))]}
-    # 一次提交只含一个行动：本用例测「怪物能打怪物」，只提交攻击组。
+    # 一次提交只含一个行动。裁定 B（2026-12-02）后怪物普攻＝【太极】且 prepare
+    # 恒给 base_attack_actions=0（不持太极不能攻击），打怪改走单槽道纹。
+    choice = {"actor_ref": "enemy:0",
+              "daowen": {"name": "阴阳", "x": 1, "dodge": False, "blood_shadow": False,
+                         "target_ref": "enemy:1"},
+              "attack_actions": []}
     out = e.execute_action("resolve_monster_phase",
                            {"token": res["token"], "choices": [choice]})
     assert out["success"], out.get("error")
@@ -104,10 +104,11 @@ def test_arena_ffa_allows_single_actor_submission():
     res = _prepare(e)
     hit = {"dodge": False, "blood_shadow": False, "spell_choices": {"before": {}, "after": {}}}
     actor = res["actors"][0]
-    one = {"actor_ref": actor["actor_ref"], "daowen": None,
-           "attack_actions": [{"hits": [dict(hit, target_ref=actor["attack_target_options"][0]["ref"])
-                                        for _ in range(max(1, actor["base_hits_per_attack"]))]}
-                              for _ in range(max(1, actor["base_attack_actions"]))]}
+    # 裁定 B 后怪物普攻恒为 0 组（不持太极不能攻击）：合法单槽行动＝一个道纹。
+    one = {"actor_ref": actor["actor_ref"],
+           "daowen": {"name": "阴阳", "x": 1, "dodge": False, "blood_shadow": False,
+                      "target_ref": actor["attack_target_options"][0]["ref"]},
+           "attack_actions": []}
     ok = e.execute_action("resolve_monster_phase", {"token": res["token"], "choices": [one]})
     assert ok["success"], f"养蛊场应当接受单 actor 提交: {ok.get('error')}"
     assert e.state.combat_subphase == "player_actions", "还有怪物没出手，子阶段应退回玩家行动阶段"
@@ -128,21 +129,22 @@ def test_arena_ffa_allows_single_actor_submission():
 
 
 def test_ffa_self_kill_is_scored_zero():
-    """自己行动导致自己死亡（如【凡庸】空转自爆）＝失败品，适应度 0。
+    """自己折腾没了自己（连续空转喂出【凡庸】）＝失败品，适应度 0。
 
-    场景控制：双方摘掉【逃离】（2026-12-07 升为先天天生）。否则对手第一回合就能
-    用法力把空转者「送出战场」，本用例要观察的【凡庸】空转判据根本轮不到触发。
+    场景控制（2026-12-09 迁移）：裁定 B 后怪物普攻＝【太极】且 prepare 恒给
+    base_attack_actions=0，旧的「0 伤普攻空转」路径已不存在；改为摘光双方道纹
+    （含先天天生的【逃离】【全力】），让全场都只能空转——回终的【凡庸】连续
+    五回合无净变化把它们自己结算掉。回终由 run_match 的「整轮无人出手→强制
+    回终」兜底推进，否则子阶段卡死、凡庸永远等不到结算。
     """
     def _setup(e):
         for monster in e.state.enemies:
-            monster.dao_wen.pop("逃离", None)
+            monster.dao_wen.clear()              # 摘光道纹（含先天）→ 双方空转
         idle = e.state.enemies[0]
-        idle.mana_limit = 0                      # 攻击力＝当前法力＝0 → 每回合 0 伤
-        idle.current_mana = 0
-        idle.blood_limit = idle.current_hp = 5_000
+        idle.blood_limit = idle.current_hp = 5_000   # 血厚：这条命不是对手拿走的
     res = arena.run_match(_lineup(2), dict(arena.DEFAULT_WEIGHTS), seed=0, max_rounds=7,
                           setup=_setup)
-    assert res["stats"][0]["self_kill"] is True, "连续 0 伤空转应当被【凡庸】判定为失败品"
+    assert res["stats"][0]["self_kill"] is True, "连续空转应当被【凡庸】判定为失败品"
     assert arena.fitness(res, 0, dict(arena.DEFAULT_WEIGHTS)) == 0.0
 
 
@@ -193,7 +195,9 @@ def test_free_actions_switch_no_longer_allows_bundled_submission():
         {"actor_ref": "enemy:0", "daowen": dao(opt),
          "attack_actions": [{"hits": [_hit(ref) for _ in range(hits)]}]}]})
     assert not out["success"], "道纹与攻击不得打包成同一次提交"
-    assert "1个行动" in out["error"], out["error"]
+    # 打包必被拒；报错文案取决于哪条闸门先命中（base_attack_actions=0 的
+    # 「attack_actions必须为空」或单行动契约的「1个行动」）。
+    assert "1个行动" in out["error"] or "attack_actions" in out["error"], out["error"]
 
     # 同一次提交塞两个道纹 → 必须被拒
     e, res = _free_env()
@@ -242,30 +246,36 @@ def test_free_actions_round_advances_even_without_attacks():
 
 
 def test_single_action_contract_rejects_bundling_without_any_switch():
-    """单行动契约无需开关：单槽攻击照常合法，但「道纹＋攻击」打包仍被拒。"""
+    """单行动契约无需开关：单槽道纹照常合法，但「道纹＋攻击」打包仍被拒。
+
+    裁定 B（2026-12-02）后怪物普攻＝【太极】且 prepare 恒给 base_attack_actions=0
+    （不持太极不能攻击），养蛊场里合法的单槽行动只剩道纹——契约本身不变：
+    一次提交恰好一个真实行动。
+    """
     e = arena.build_arena(_lineup(2))
     res = _prepare(e)
     a = next(x for x in res["actors"] if x["actor_ref"] == "enemy:0")
     ref = a["attack_target_options"][0]["ref"]
-    hits = max(1, a["base_hits_per_attack"])
     ok = e.execute_action("resolve_monster_phase", {"token": res["token"], "choices": [
-        {"actor_ref": "enemy:0", "daowen": None,
-         "attack_actions": [{"hits": [_hit(ref) for _ in range(hits)]}]}]})
+        {"actor_ref": "enemy:0",
+         "daowen": {"name": "阴阳", "x": 1, "dodge": False, "blood_shadow": False,
+                    "target_ref": ref},
+         "attack_actions": []}]})
     assert ok["success"], ok.get("error")
 
     e2 = arena.build_arena(_lineup(2))
     res2 = _prepare(e2)
     a2 = next(x for x in res2["actors"] if x["actor_ref"] == "enemy:0")
-    opt = a2["daowen_options"][0]
     ref2 = a2["attack_target_options"][0]["ref"]
-    dx = {"name": opt["name"], "x": 1, "dodge": False, "blood_shadow": False}
-    if opt.get("requires_target"):
-        dx["target_ref"] = ref2
+    dx = {"name": "阴阳", "x": 1, "dodge": False, "blood_shadow": False,
+          "target_ref": ref2}
     out = e2.execute_action("resolve_monster_phase", {"token": res2["token"], "choices": [
         {"actor_ref": "enemy:0", "daowen": dx,
          "attack_actions": [{"hits": [_hit(ref2) for _ in range(max(1, a2["base_hits_per_attack"]))]}]}]})
     assert not out["success"], "不得把道纹与攻击打包"
-    assert "1个行动" in out["error"], out["error"]
+    # 打包必被拒；报错文案取决于哪条闸门先命中（base_attack_actions=0 的
+    # 「attack_actions必须为空」或单行动契约的「1个行动」）。
+    assert "1个行动" in out["error"] or "attack_actions" in out["error"], out["error"]
 
 
 def test_self_kill_rule_has_teeth():
