@@ -291,7 +291,7 @@ class DaoWenEngine:
     
     @staticmethod
     def calculate_shufu(x: int, target: Entity = None) -> dict:
-        """束缚X：支付：冷却2X。使[目标]无法发动道纹（含以攻击行动发动的【太极】），持续X。
+        """束缚X：支付：冷却2X。使[目标]无法发动道纹，持续X。
 
         2026-12-06 用户裁定：【束缚】禁止目标发动所有道纹，不设太极豁免。
         """
@@ -302,8 +302,8 @@ class DaoWenEngine:
             "cost_type": CostType.COOLDOWN.value,
             "cost": 2 * x,
             "duration": x,
-            "effect": "无法发动道纹（含以攻击行动发动的【太极】）",
-            "summary": f"冷却{2 * x}场，使{target_name}无法发动道纹（含【太极】），持续{x}"
+            "effect": "无法发动道纹",
+            "summary": f"冷却{2 * x}场，使{target_name}无法发动道纹，持续{x}"
         }
     
     @staticmethod
@@ -360,28 +360,43 @@ class DaoWenEngine:
             "summary": f"支付{2 * x}次出手，获得等同20X%属性点的法力和速度（属性点{points}→各+{gain}）",
         }
 
-    # ---- 先天道纹：【阴阳】（2026-12-06 用户裁定，取代原【日灼】／【月蚀】）----
-    # 【阴阳 X】：支付 X 法力，对[目标]造成 X 次等同于支付后当前法力的伤害。
-    # 支付与伤害读取是**同一串行过程**：先付 X 法力，再按支付后的当前法力逐击取伤害，
-    # 每一击都是独立的一次伤害（不是直接失去生命），逐击走统一敌对伤害入口——
-    # 格挡、庇护免疫、招架（【庇护】衍生道纹，对任何伤害生效）都按击结算；目标中途命零即停。
-    # 原【日灼】【月蚀】不再是现行道纹，只保留读入兼容别名（见 LEGACY_DAOWEN_ALIASES）。
+    # ---- 先天道纹：【阴阳】（2026-12-09 用户裁定：每击伤害由施法者自选）----
+    # 【阴阳 X】：支付：法力X。对[目标]造成X次伤害，每次伤害由施法者自选（非负整数），
+    # 总和 ≤ X²。支付与伤害是同一串行过程：先付 X 法力，再逐击结算；每一击都是独立的
+    # 一次伤害（不是直接失去生命），逐击走统一敌对伤害入口——格挡、庇护免疫、招架都按击
+    # 结算；目标中途命零即停。未指定分配时每击 X 点（总和 X²）。
     @staticmethod
-    def calculate_yinyang(x: int, target: Entity = None) -> dict:
-        """阴阳X：支付：法力X。对[目标]造成X次伤害，每次伤害等同支付后的当前法力。"""
+    def yinyang_allocation_error(x: int, hit_damages) -> Optional[str]:
+        """阴阳分配校验：返回错误文案，None＝合法。"""
+        if not isinstance(x, int) or isinstance(x, bool) or x < 1:
+            return "阴阳X必须≥1且为整数"
+        if not isinstance(hit_damages, (list, tuple)) or len(hit_damages) != x:
+            return f"阴阳X={x}需要恰好{x}个逐击伤害（hit_damages）"
+        for v in hit_damages:
+            if not isinstance(v, int) or isinstance(v, bool) or v < 0:
+                return "阴阳每击伤害必须为非负整数"
+        if sum(hit_damages) > x * x:
+            return f"阴阳逐击伤害总和{sum(hit_damages)}超过上限X²={x * x}"
+        return None
+
+    @staticmethod
+    def calculate_yinyang(x: int, target: Entity = None, hit_damages=None) -> dict:
+        """阴阳X：支付：法力X。对[目标]造成X次伤害，每击伤害由施法者自选，总和≤X²。"""
         target_name = target.name if target is not None else "未选定目标"
+        if hit_damages is None:
+            hit_damages = [x] * x          # 未指定：每击 X（总和恰为 X²）
+        hit_damages = [int(v) for v in hit_damages]
+        err = DaoWenEngine.yinyang_allocation_error(x, hit_damages)
+        if err:
+            raise ValueError(err)
         return {
             "dao_wen": "阴阳", "x": x,
             "cost_type": CostType.MANA.value, "cost": x,
-            "hits": x, "hit_damage_from": "支付后法力",
-            "summary": f"支付：法力{x}，对{target_name}造成{x}次伤害，每次伤害等同支付后的当前法力",
+            "hits": x, "hit_damages": hit_damages,
+            "summary": (f"支付：法力{x}，对{target_name}造成{x}次伤害，"
+                        f"逐击伤害{hit_damages}（总和≤{x * x}）"),
         }
 
-    # ---- 后天道纹：太极（【阴阳】的衍生道纹；2026-12-06 用户裁定）----
-    # 它的结算路径是攻击行动（prepare_attack／resolve_attack 两阶段逐击流程），不是 use_daowen
-    # 单步：X＝攻击次数（每次攻击各占1次出手、击数＝当前速度、总伤害上限＝当前速度×当前法力）。
-    # 事实源是 engine/derivatives.py 的「阴阳 → 太极」条目；这里只转发，不写第二套实现。
-    calculate_taiji = staticmethod(derivative_rules.calculator_for("太极"))
     
     @staticmethod
     def calculate_fengyin(x: int, target: Entity = None) -> dict:
@@ -1463,8 +1478,6 @@ class DaoWenEngine:
             "聚能": cls.calculate_juneng,
             "召唤": cls.calculate_zhaohuan,
             "阴阳": cls.calculate_yinyang,
-            # 后天道纹：太极（【阴阳】的衍生道纹，结算走攻击行动）。
-            "太极": cls.calculate_taiji,
             "操纵": cls.calculate_caozuo,
             # 四面体补位新增/漏项补回。
             "饥饿": cls.calculate_ji_e,
