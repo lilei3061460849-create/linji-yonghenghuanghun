@@ -119,36 +119,6 @@ class AvailableActionsMixin:
                 "actions": actions,
                 "queued_events_remaining": len(self.state.pending_event_queue),
             }
-        if self.state.pending_attack:
-            # 逐击是通用规则：默认下一步是「谁来定这一击」，而不是整手一次交。
-            pending = self.state.pending_attack
-            options = pending["options"]
-            declared = pending.get("declared")
-            if declared:
-                return {
-                    "phase": "本击待应对",
-                    "action_type": "attack_respond_hit",
-                    "params_schema": {"choice": "tank / parry / dodge / blood_shadow",
-                                      "token": pending["token"]},
-                    "declared": declared,
-                    "target": self._attack_defender_options(pending, declared["target_ref"]),
-                    **options,
-                }
-            if int(pending.get("hit_index", 0)) < int(options["hit_count"]):
-                return {
-                    "phase": "本击待声明",
-                    "action_type": "attack_declare_hit",
-                    "params_schema": {"target_ref": [o["ref"] for o in options["target_options"]],
-                                      "damage": "非负整数；本击X，整手总和不得超过damage_budget",
-                                      "token": pending["token"]},
-                    **options,
-                }
-            return {
-                "phase": "攻击待收尾",
-                "action_type": "resolve_attack",
-                "params_schema": {"token": pending["token"], "hits": options["hits_schema"]},
-                **options,
-            }
         if self.state.pending_monster_phase:
             pending = self.state.pending_monster_phase
             # 2026-11-10 统一形状：这里原来返回顶层 action_type/params_schema 的旧形状
@@ -849,7 +819,6 @@ class AvailableActionsMixin:
              "note": "跳过：结束你的回合，不消耗出手并保留当前出手数量"},
         ])
         actions.extend([
-            {"action_type": "prepare_attack", "params_schema": {"actor_ref": actor_options}},
             {"action_type": "choose_diandang_daowen",
              "params_schema": {"daowen_name": list(self.state.pending_diandang_discoveries[0])
                                if self.state.pending_diandang_discoveries else "string"},
@@ -861,7 +830,7 @@ class AvailableActionsMixin:
                 "available": bool(ally_options)}},
             {"action_type": "resolve_ally_phases", "params_schema": {
                 "actor_ref": ally_options,
-                "action": "攻击用 prepare_attack/resolve_attack；发动道纹用 use_daowen；"
+                "action": "发动道纹（含【阴阳】）用 use_daowen；"
                           "施法用 cast；用消耗品用 consume_item；结束该友方回合用 skip",
                 "note": "无指令时直接为该友方提交它自己的一个行动（规则正文·战斗行动「友方自主行动」）"},
              "available": bool(idle_allies),
@@ -1070,8 +1039,7 @@ class AvailableActionsMixin:
     # ==================== 核心行动接口 ====================
 
     _COMBAT_ONLY_ACTIONS = {
-        "prepare_attack", "resolve_attack", "attack",
-        "declare_parry", "cast", "rest", "skip",
+        "cast", "rest", "skip",
         "deploy_employee", "lianxin_in_battle", "declare_evolution",
         "prepare_monster_phase", "resolve_monster_phase", "monster_phase",
         "round_start", "round_end",
@@ -1086,17 +1054,13 @@ class AvailableActionsMixin:
 
     _PRIORITY_GATED_ACTIONS = {
         "use_daowen", "cast", "rest", "skip",
-        "prepare_attack", "resolve_attack",
         "deploy_employee", "define_spell", "command_ally", "resolve_ally_phases",
     }
 
     def _bound_action_actor(self, action_type: str, params: dict) -> Optional[Entity]:
-        """定位一次主动行动的执行者；两阶段攻击从pending快照读取攻击者。"""
+        """定位一次主动行动的执行者。"""
         refs = self.combat._combat_entity_refs()
         actor_ref = params.get("actor_ref")
-        if action_type == "resolve_attack":
-            pending = self.state.pending_attack or {}
-            actor_ref = (pending.get("options") or {}).get("actor_ref", actor_ref)
         if actor_ref:
             return refs.get(actor_ref)
         if action_type == "use_daowen" and params.get("actor"):

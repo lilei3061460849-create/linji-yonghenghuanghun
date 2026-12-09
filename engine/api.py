@@ -553,7 +553,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             derivative_pending_allowed = {
                 "choose_derivative_daowen", "refresh_derivative_choices",
                 "save_game", "load_game", "restart_battle", "submit_ruling",
-                "resolve_attack", "prepare_attack", "prepare_monster_phase",
+                "prepare_monster_phase",
                 "resolve_monster_phase", "round_start", "round_end", "battle_end",
                 "skip", "resolve_ally_phases", "monster_phase",
                 "choose_discovered_relic", "discard_discovered_relic",
@@ -609,8 +609,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 "prepare_monster_phase": CombatSubphase.PLAYER_ACTIONS.value,
                 "resolve_monster_phase": CombatSubphase.MONSTER_ACTIONS.value,
                 "round_end": CombatSubphase.AWAIT_ROUND_END.value,
-                "prepare_attack": CombatSubphase.PLAYER_ACTIONS.value,
-                "resolve_attack": CombatSubphase.PLAYER_ACTIONS.value,
                 "cast": CombatSubphase.PLAYER_ACTIONS.value,
                 "rest": CombatSubphase.PLAYER_ACTIONS.value,
                 "skip": CombatSubphase.PLAYER_ACTIONS.value,
@@ -737,17 +735,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 "error": "必须先从发现候选中选择1件消耗品",
                 "choices": list(self.state.pending_item_choices),
             }
-        if self.state.pending_attack and action_type not in {
-                "resolve_attack", "attack_declare_hit", "attack_respond_hit"}:
-            return {
-                "success": False,
-                "error": "已有待提交的攻击决策，请先继续逐击或调用resolve_attack",
-                "token": self.state.pending_attack.get("token"),
-                "recoverable": True,
-                "instruction": "攻击pending仍有效（上次提交失败已被整体回滚）；"
-                               "用上方token继续 attack_declare_hit/attack_respond_hit，"
-                               "或调用resolve_attack批量提交",
-            }
         if self.state.pending_monster_phase and action_type not in {"resolve_monster_phase", "restart_battle"}:
             return {
                 "success": False,
@@ -818,18 +805,16 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         activity_before = None
         if self.state.phase == "in_combat":
             active_types = {"use_daowen", "cast", "consume_item", "use_resonance",
-                            "resolve_attack", "attack_respond_hit", "resolve_monster_phase",
+                            "resolve_monster_phase",
                             "lianxin_in_battle", "activate_resource", "release_spell"}
             if action_type in active_types:
                 refs = self.combat._combat_entity_refs()
                 actor_ref = params.get("actor_ref")
-                if action_type in {"resolve_attack", "attack_respond_hit"}:
-                    actor_ref = (self.state.pending_attack or {}).get("options", {}).get("actor_ref")
-                elif action_type == "resolve_monster_phase":
+                if action_type == "resolve_monster_phase":
                     choices = params.get("choices") or []
                     actor_ref = choices[0].get("actor_ref") if len(choices) == 1 and isinstance(choices[0], dict) else None
                 activity_actor = refs.get(actor_ref) if actor_ref else (
-                    None if action_type in {"resolve_attack", "attack_respond_hit", "resolve_monster_phase"}
+                    None if action_type == "resolve_monster_phase"
                     else self.state.player)
                 if activity_actor is not None:
                     activity_before = battlefield_fingerprint(self, exclude_mediocrity=True)
@@ -861,10 +846,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                         and not self.combat._spell_stack):
                     if action_spent:
                         self.combat._priority_passes = 0
-                        # 逐击普攻占到本次出手后，优先权要等这一手打完才交出去：
-                        # 否则第 1 击结算完就换边，剩下的击数永远打不出去。
-                        if not self.state.pending_attack:
-                            self._advance_duel_turn()
+                        self._advance_duel_turn()
                 if result.get("success"):
                     side_logs = self._settle_side_turn_end_spells(side_capacity_before, params)
                     if side_logs:
@@ -884,12 +866,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     result.setdefault("instruction",
                                       "提交被拒绝且已整体回滚（零副作用），token仍有效；"
                                       "请修正选择后用同一token重新调用resolve_monster_phase")
-                elif action_type == "resolve_attack" and self.state.pending_attack:
-                    result.setdefault("recoverable", True)
-                    result.setdefault("token", self.state.pending_attack.get("token"))
-                    result.setdefault("instruction",
-                                      "提交被拒绝且已整体回滚（零副作用），token仍有效；"
-                                      "请修正选择后用同一token重新调用resolve_attack")
 
             # 特殊道纹通过状态队列递交DM中断，不与CombatEngine共享可变别名。
             self._collect_daowen_interrupts()
@@ -954,9 +930,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             if action_type == "resolve_monster_phase" and self.state.pending_monster_phase:
                 error_result["recoverable"] = True
                 error_result["token"] = self.state.pending_monster_phase.get("token")
-            elif action_type == "resolve_attack" and self.state.pending_attack:
-                error_result["recoverable"] = True
-                error_result["token"] = self.state.pending_attack.get("token")
             self._last_result = error_result
             return error_result
 
@@ -980,13 +953,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         if spec is not None:
             return getattr(self, spec.handler)(params)
         # 回合动作重构
-        #   attack  → 普攻（等价 prepare_attack+resolve_attack 单步封装；或走prepare/resolve两步）
         #   cast    → 施法（=发动道纹或瞬发自定义施法）
         #   skip/rest → 跳过：结束当前方回合，不耗出手（rest仅为旧调用别名）
         elif action_type in {"skip", "rest"}:
             return self._action_rest(params)
-        elif action_type == "attack":
-            return {"success": False, "error": "旧attack已移除；请使用prepare_attack/resolve_attack"}
         else:
             return {"success": False, "error": f"未知行动类型: {action_type}"}
 
