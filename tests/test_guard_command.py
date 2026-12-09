@@ -147,6 +147,9 @@ def test_guard_command_forces_redirect_without_cost():
     e.state.friends.append(fr)
     m = Entity("血僵", "怪物", blood_limit=270, current_hp=270,
                attack_count=4, attack_power=19)
+    # 2026-12-09 攻击流程删除后怪物输出走先天【阴阳】（提交不带 X 时按可负担上限
+    # 回退）；钉死法力 4 → X=4＝4 击，与「护卫 4」的挡伤次数前提对齐。
+    m.mana_limit = m.current_mana = 4
     _start_battle_with(e, m)
     p = e.state.player
     actions_before = fr.actions_used_this_round
@@ -196,7 +199,9 @@ def test_ally_commands_rejected_outside_player_action_subphase():
     r = e.execute_action("command_ally", {
         "ally_ref": "friend:0", "instruction": "护卫 1"})
     assert not r["success"], r
-    assert "子阶段" in r["error"]
+    # 交替优先权下本侧已交权，先撞「阵营已结束本回合」闸门；旧世界只可能撞
+    # 子阶段闸门——两种拒绝都意味着「不能在怪物阶段/回合结束阶段插队」。
+    assert "子阶段" in r["error"] or "已结束本回合" in r["error"], r["error"]
 
 
 def test_guard_command_bad_x_rejected():

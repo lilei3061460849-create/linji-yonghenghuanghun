@@ -182,10 +182,11 @@ def test_daowen_damage_is_not_double_counted_anywhere(tmp_path):
 # ===========================================================================
 
 def test_layered_trigger_chain_settles_each_layer_once(tmp_path):
-    """攻击 →（失去生命后）再生自身 → 杀伐攻击者：三层各结算一次，且能解释最终状态。
+    """直伤 →（失去生命后）再生自身 → 杀伐攻击者：三层各结算一次，且能解释最终状态。
 
     用的是真实反应窗口（CombatEngine._fire_auto_reaction）与真实法术构建入口
-    （_build_custom_spell），不手搓模拟链。
+    （_build_custom_spell），不手搓模拟链。2026-12-09 攻击流程删除：伤害改走
+    阴阳直伤入口，多步链经自动反应路径结算（预算公平修复后不再第一步饿死）。
     """
     e = _battle_engine(tmp_path, "layers")
     p, foe = e.state.player, e.state.enemies[0]
@@ -204,36 +205,31 @@ def test_layered_trigger_chain_settles_each_layer_once(tmp_path):
         "effect_flow": "发动再生X于自身→发动杀伐X于攻击者"})
     assert "error" not in built, built
     foe.spells.append(built["spell"])
-    arm_attacker(p)  # 裁定 B：攻击者须持有【太极】且出手 ≥2
-
-    prepared = e.execute_action("prepare_attack", {"actor_ref": "player:0"})
-    assert prepared["success"], prepared
-    opt = prepared["result"]["target_options"][0]
-    steps = [{"daowen": "再生", "x": 1, "dodge": False, "target_ref": _ref(e, foe)},
-             {"daowen": "杀伐", "x": 2, "dodge": False, "target_ref": _ref(e, p)}]
-    hits = [{"target_ref": opt["ref"], "dodge": False, "blood_shadow": False,
-             "spell_choices": {"before": {}, "after": {"反咬": {"use": True, "steps": steps}}}}
-            for _ in range(prepared["result"]["hit_count"])]
-    r = e.execute_action("resolve_attack", {"token": prepared["result"]["token"], "hits": hits})
+    # 2026-12-09：直伤只经【阴阳】；finish_initial_daowen 剥离了先天道纹
+    from engine.models import DaoWen as _DaoWen, DaoWenInstance as _DaoWenInstance
+    p.dao_wen["阴阳"] = _DaoWenInstance(
+        _DaoWen(name="阴阳", formula="", cost_type="消耗", cost_formula="X",
+                effect_formula=""))
+    from tests.attack_support import resolve_attack as _resolve_attack
+    r = _resolve_attack(e, damages=[1])   # X=1，一击 1 点，逼出「失去生命后」窗口
     assert r["success"], r
 
-    hits_result = r["result"]["hits"]
-    assert hits_result, "至少结算一次命中"
-    for hit in hits_result:
-        logs = hit.get("spell_logs") or []
-        daowen_seq = [log.get("daowen") for log in logs if isinstance(log, dict)]
-        assert daowen_seq == ["再生", "杀伐"], (
-            f"一次失血只应把这条链各触发一次，实际序列 {daowen_seq}")
+    # 一次失血一条统一账（entity._hp_loss_events）：反应链日志挂在该笔账上
+    records = getattr(foe, "_hp_loss_events", None) or []
+    last = next((rec for rec in reversed(records) if rec.get("reaction_logs")), None)
+    assert last is not None, "阴阳直伤必须记入统一失血账并挂上反应日志"
+    logs = last["reaction_logs"]
+    daowen_seq = [log.get("daowen") for log in logs if isinstance(log, dict)]
+    assert daowen_seq == ["再生", "杀伐"], (
+        f"一次失血只应把这条链各触发一次，实际序列 {daowen_seq}")
 
     # 各层记录之和 == 最终状态的变化（能解释「为什么变成这样」）
-    dealt = sum(h["damage_dealt"] for h in hits_result)
+    dealt = last.get("amount", 0)
     healed = sum(eff.get("actual_heal", 0)
-                 for h in hits_result for log in (h.get("spell_logs") or [])
-                 if isinstance(log, dict)
+                 for log in logs if isinstance(log, dict)
                  for eff in ((log.get("execution") or {}).get("effects") or []))
     countered = sum(_life_loss(eff)
-                    for h in hits_result for log in (h.get("spell_logs") or [])
-                    if isinstance(log, dict)
+                    for log in logs if isinstance(log, dict)
                     for eff in ((log.get("execution") or {}).get("effects") or [])
                     if eff.get("type") in ("damage", "target_life_loss"))
     assert foe.current_hp == 300 - dealt + healed, (foe.current_hp, dealt, healed)
@@ -312,7 +308,9 @@ def test_full_dodge_cancels_a_spell_step(tmp_path):
 
 
 def test_full_dodge_cancels_an_attack(tmp_path):
-    """攻击的每一击都能被闪避：伤害为 0、只扣速度。"""
+    """伤害可被完全闪避：伤害为 0、只扣速度。
+    2026-12-09 攻击流程删除：逐击闪避入口随 prepare/resolve_attack 废止，
+    道纹伤害的闪避判定走 use_daowen(dodge=True)（同一套闪避规则）。"""
     e = _battle_engine(tmp_path, "dodge_atk")
     foe = e.state.enemies[0]
     foe.blood_limit = 500
@@ -320,16 +318,12 @@ def test_full_dodge_cancels_an_attack(tmp_path):
     foe.speed_limit = 9        # 2026-11-01 重构2：当前速度写入处封顶在[速限]
     foe.current_speed = 9
 
-    from tests.attack_support import resolve_attack
-    r = resolve_attack(e, attacker_name="贾凡", target_selections=[0], dodge=True)
+    r = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 2,
+                                        "target_ref": _ref(e, foe), "dodge": True})
     assert r["success"], r
-    hits = r["result"]["hits"]
-    assert hits, "至少结算一次命中"
-    for hit in hits:
-        assert hit["dodge_success"] is True
-        assert hit["damage_dealt"] == 0
-        assert hit["hp_lost"] == 0
-    assert foe.current_hp == 500
+    assert r["dodge"].get("fully_dodged") is True, r["dodge"]
+    assert foe.current_hp == 500, "完全闪避 → 伤害 0"
+    assert foe.current_speed == 8, "完全闪避只扣 1 点速度"
 
 
 def test_dodge_needs_speed(tmp_path):
