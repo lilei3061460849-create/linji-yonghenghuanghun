@@ -15,7 +15,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
 from engine.combat import CombatEngine
-from engine.combat_events import CombatEventType
 from engine.dice import DiceEngine
 from engine.models import DaoWen, DaoWenInstance, Entity
 from tests.setup_support import finish_initial_daowen, hand_priority_to_enemy
@@ -47,31 +46,16 @@ def _arena(seed: int = 1):
     # 前提被打破；事务回滚与具体怪无关，钉死 attack_count=1 恢复非法前提。
     m.attack_count = 1
     m.shards = 100
-    # 第 1 回合先让怪物空手（无道纹则 prepare 不列选项、daowen 提交 null），
-    # 免得首回合被迫发动道纹污染 activated 基线；烁金在第 1 回合结束后再加。
+    # 第 1 回合让怪物空手（清空道纹）：2026-12-09 攻击入口删除后，无道纹且无攻击的
+    # 怪物本回合合法空过（prepare 走「敌方无合法行动并跳过」分支，不占出手）；
+    # 烁金在第 1 回合结束后再加，保住 X=2 供第 2 回合断言吸金 10X=20。
     m.dao_wen.clear()
-    from tests.attack_support import arm_monster
-    arm_monster(m)                      # 裁定 B：怪物攻击须经【太极】且占 2 出手
-    # 第 1 回合走完整两阶段 API：2026-09-15 删除白板后，首回合怪物也要交一个道纹，
-    # 这里选一个非【烁金】的选项（保住烁金 X=2，供第 2 回合断言吸金 10X=20）。
+    # 第 1 回合走完整两阶段 API：空过由 prepare 的跳过分支收口，无需 resolve 提交。
     assert e.execute_action("round_start", {"relic_choices": {}})["success"]
     hand_priority_to_enemy(e)  # 交替出手：声明轮回者本回合已交出优先权
     prep1 = e.execute_action("prepare_monster_phase", {})
     assert prep1["success"], prep1
-    from tests.monster_phase_support import _decline_spells as _ds
-    choices1 = []
-    for a in prep1["result"]["actors"]:
-        tgt = a["attack_target_options"][0]["ref"]
-        to = next(t for t in a["attack_target_options"] if t["ref"] == tgt)
-        hits = [{"target_ref": tgt, "dodge": False, "blood_shadow": False,
-                 "spell_choices": _ds(to)} for _ in range(a["base_hits_per_attack"])]
-        assert a["daowen_required"] is False, "第1回合怪物无道纹，不得要求提交"
-        choices1.append({"actor_ref": a["actor_ref"], "daowen": None,
-                         "attack_actions": [{"hits": hits}
-                                            for _ in range(a["base_attack_actions"])]})
-    assert e.execute_action("resolve_monster_phase",
-                            {"token": prep1["result"]["token"],
-                             "choices": choices1})["success"]
+    assert prep1.get("skipped") is True, prep1  # 无道纹无攻击＝合法空过
     assert e.execute_action("round_end", {})["success"]
     # 第 2 回合：怪物获得烁金，可发动道纹
     m.dao_wen["烁金"] = DaoWenInstance(
@@ -158,18 +142,19 @@ def test_illegal_hits_count_rolls_back_all_side_effects():
 
 
 def test_illegal_attack_actions_count_no_side_effects():
-    """非法 attack schema（attack_actions 数量错误）：静态校验执行前拦截，道纹不得执行。"""
+    """非法 attack schema（攻击入口已删除）：attack_actions 只要非空即静态拦截，道纹不得执行。"""
     e, m, prep = _arena()
     actor = next(iter(_actors(prep)))
     before = _snapshot(e)
 
-    legal_hits = _legal_hits(e, prep, actor)
-    # 故意少提交一个 attack_action（合法数量 +1）
+    # 2026-12-09：base_attack_actions 恒为 0，任何攻击组提交都是非法输入
     choice = {
         "actor_ref": actor,
         "daowen": {"name": "烁金", "dodge": False, "blood_shadow": False,
                    "trigger_spell_choices": {}, "target_ref": "player:0"},
-        "attack_actions": legal_hits + legal_hits[:1],
+        "attack_actions": [{"hits": [{"target_ref": "player:0", "dodge": False,
+                                      "blood_shadow": False,
+                                      "spell_choices": {"before": {}, "after": {}}}]}],
     }
     with pytest.raises(ValueError):
         e.combat.resolve_monster_phase([choice], prep["result"])
@@ -179,28 +164,27 @@ def test_illegal_attack_actions_count_no_side_effects():
 
 
 def test_illegal_dodge_no_speed_rolls_back():
-    """非法 dodge（目标速度 0 仍提交闪避）：执行阶段动态校验失败 → 整体回滚。"""
+    """非法道纹选择：提交 prepare 之外的道纹名 → 执行前拦截、整体零副作用。
+
+    2026-12-09 裁定：闪避已随攻击流程废止（PR #154），旧「攻击里 dodge 速度校验」
+    不复存在；本用例保留原性质——非法提交不得留下任何战斗副作用（含资源与事件流），
+    改用非法道纹名触发同一静态校验通道。
+    """
     e, m, prep = _arena()
     actor = next(iter(_actors(prep)))
-    m.dao_wen.pop("必中", None)   # 移除必中，让 dodge 的速度校验真正生效
-    assert e.combat.bizhong_remaining(m) == 0
-    e.state.player.current_speed = 0
     before = _snapshot(e)
 
-    legal_hits = _legal_hits(e, prep, actor)
-    # 把第一个 hit 改成 dodge=True（速度 0 → 非法）
-    legal_hits[0]["hits"][0]["dodge"] = True
     choice = {
         "actor_ref": actor,
-        "daowen": {"name": "烁金", "dodge": False, "blood_shadow": False,
+        "daowen": {"name": "不存在的道纹", "dodge": False, "blood_shadow": False,
                    "trigger_spell_choices": {}, "target_ref": "player:0"},
-        "attack_actions": legal_hits,
+        "attack_actions": [],
     }
     with pytest.raises(ValueError):
         e.combat.resolve_monster_phase([choice], prep["result"])
 
     after = _snapshot(e)
-    assert after == before, "非法 dodge 必须零副作用（含速度被回滚为 0）"
+    assert after == before, "非法道纹提交必须零副作用"
 
 
 def test_repeated_daowen_this_round_is_legal():
@@ -257,14 +241,14 @@ def test_api_level_failure_leaves_no_side_effects():
 
 
 def test_legal_submission_behavior_unchanged():
-    """合法提交行为完全不变：道纹生效、攻击结算、事件流正常。"""
+    """合法提交行为完全不变：道纹生效、事件流正常、同回合可重复发动。"""
     e, m, prep = _arena()
     actor = next(iter(_actors(prep)))
     e.state.shards = 100
     m.shards = 100
 
-    # 交替出手：一次提交只承载一个行动，道纹与攻击必须分两次提交。
-    # 本用例要观察两份结算，故按通用规则用【蓄锐·增】把怪物出手预算补到 2。
+    # 交替出手：一次提交只承载一个行动。
+    # 2026-12-09 攻击入口删除后，第二手同样提交道纹（同回合重复发动合法）。
     from tests.setup_support import grant_extra_actions
     grant_extra_actions(m, 1)
 
@@ -282,14 +266,18 @@ def test_legal_submission_behavior_unchanged():
     assert m.shards == 100, f"烁金只烧目标碎片，施法者不入账: {m.shards}"
     assert e.state.shards == 80
 
-    # 第二手：重新 prepare 后只提交攻击组
+    # 第二手：重新 prepare 后重复发动同一道纹（2026-11-30 裁决：回合内可重复）
     prep2 = e.combat.prepare_monster_phase()
-    attack_choice = {"actor_ref": actor, "daowen": None,
-                     "attack_actions": _legal_hits(e, {"result": prep2}, actor)}
-    results = e.combat.resolve_monster_phase([attack_choice], prep2)
-    attack_rows = [r for r in results if r.get("attacker") == m.name
-                   and "damage_dealt" in r]
-    assert attack_rows, "合法提交必须结算攻击"
-    # 事件流有伤害事件
-    assert any(ev.event_type == CombatEventType.DAMAGE_APPLIED
-               for ev in e.state.combat_events)
+    repeat_choice = {
+        "actor_ref": actor,
+        "daowen": {"name": "烁金", "dodge": False, "blood_shadow": False,
+                   "trigger_spell_choices": {}, "target_ref": "player:0"},
+        "attack_actions": [],
+    }
+    results = e.combat.resolve_monster_phase([repeat_choice], prep2)
+    daowen_rows = [r for r in results if r.get("daowen_activated") == "烁金"]
+    assert daowen_rows, "合法提交必须结算道纹"
+    assert e.state.shards == 60, "第二次烁金再烧 20 碎片"
+    # 结算明细落在返回行的 execution.effects（直接调用结算器不经 API 事件登记）
+    effects = [fx for row in daowen_rows for fx in row["execution"]["effects"]]
+    assert any(fx.get("type") == "shard_burn" for fx in effects), "合法提交必须写出结算效果"
