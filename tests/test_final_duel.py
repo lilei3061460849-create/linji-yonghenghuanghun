@@ -70,6 +70,10 @@ def _new_candidate(db_suffix, sealed_path, speed_points=8, region="龙心谷", n
     engine.state.relics = []
     engine.state.player.dao_wen["杀伐"] = DaoWenInstance(
         DaoWen(name="杀伐", formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
+    # 2026-12-09 攻击流程删除：直伤只经【阴阳】；finish_initial_daowen 剥离了先天
+    # 道纹，死斗夹具（挑战者与封存对手同走本入口）补上统一伤害载体。
+    engine.state.player.dao_wen["阴阳"] = DaoWenInstance(
+        DaoWen(name="阴阳", formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
     return engine
 
 
@@ -601,16 +605,15 @@ def test_duel_leftover_actions_continue_when_other_exhausted():
     challenger.execute_action("round_start", {})
 
     # 本用例要验的是「对手出手用尽后余手连动」。所有角色基础出手 1，用【疯狂】制造出手差；
-    # 裁定 B（2026-12-02）下一次攻击＝【太极】付 2 出手，所以预算要按 2 的倍数给：
-    # 挑战者 1+3=4（2 次攻击），对手夹具补到 2（1 次攻击）。
-    ATTACK_COST = 2
+    # 2026-12-09 攻击流程删除后一次行动＝发动一次道纹＝付 1 出手：
+    # 挑战者 1+3=4（4 次行动），对手夹具补到 2（2 次行动）。
+    ATTACK_COST = 1
     player.add_status(StatusEffect(name="疯狂", value=3, remaining_rounds=-1, source="test"))
     arm_attacker(player)
-    arm_attacker(opp)  # 对手：补【太极】＋预算 2
-    # 2026-11-09 放开速限后攻次翻倍，原伤害会在余手打完前打死对手；
-    # 本用例只量出手预算，把双方攻力压到 1（攻力=当前法力）隔离伤害。
-    player.current_mana = 1
-    opp.current_mana = 1
+    arm_attacker(opp)  # 对手：补预算（疯狂+1 → 2）
+    # 本用例只量出手预算：阴阳 X=1 每次 1 点伤害、1 点法力，给足法力池隔离伤害。
+    player.current_mana = 10
+    opp.current_mana = 10
     player_budget = challenger.combat.single_round_action_count(player)
     opp_budget = challenger.combat.single_round_action_count(opp)
     assert player_budget > opp_budget, "本用例需要本侧出手多于对方"
@@ -626,6 +629,7 @@ def test_duel_leftover_actions_continue_when_other_exhausted():
         r_o = resolve_player_attack(challenger, opp.name, [], arm=False)
         assert r_o["success"] is True, r_o
         assert challenger.state.duel_turn == "player_side"
+
 
     assert opp.actions_used_this_round == opp_attacks * ATTACK_COST
     assert player.actions_used_this_round == opp_attacks * ATTACK_COST
@@ -684,17 +688,19 @@ def test_duel_last_leftover_then_both_exhausted_rejects():
     opp.relics = []
     challenger.execute_action("round_start", {})
 
-    # 裁定 B：一次攻击＝【太极】付 2 出手。挑战者【疯狂】+5 → 预算 6（3 次攻击），
-    # 对手夹具补到 2（1 次攻击）；双方各打完后预算正好同时归零。
+    # 2026-12-09：一次行动＝发动一次道纹＝付 1 出手。挑战者【疯狂】+5 → 预算 6
+    # （6 次行动），对手夹具补到 2（2 次行动）；双方各打完后预算正好同时归零。
     player.add_status(StatusEffect(name="疯狂", value=5, remaining_rounds=-1, source="test"))
     arm_attacker(player)
     arm_attacker(opp)
-    # 2026-11-09：只量预算，双方攻力压到 1，免得余手没打完就把对手打死
-    player.current_mana = 1
-    opp.current_mana = 1
-    assert resolve_player_attack(challenger, "挑战者", [], arm=False)["success"]
-    assert resolve_player_attack(challenger, opp.name, [], arm=False)["success"]
+    # 只量预算：阴阳 X=1 每次 1 点伤害、1 点法力，给足法力池免得余手没打完就断供。
+    player.current_mana = 10
+    opp.current_mana = 10
+    # 严格交替两轮（各 2 手），随后对手耗尽、本侧余手连动 4 次。
     for _ in range(2):
+        assert resolve_player_attack(challenger, "挑战者", [], arm=False)["success"]
+        assert resolve_player_attack(challenger, opp.name, [], arm=False)["success"]
+    for _ in range(4):
         r = resolve_player_attack(challenger, "挑战者", [], arm=False)
         assert r["success"] is True, r
 
@@ -730,7 +736,7 @@ def test_duel_still_rejects_wrong_side_while_other_has_actions():
     twice = resolve_player_attack(challenger, "挑战者", [])
     assert twice["success"] is False
     assert "交替出手" in twice["error"]
-    assert challenger.state.player.actions_used_this_round == 2, "一次【太极】攻击付 2 出手"
+    assert challenger.state.player.actions_used_this_round == 1, "一次道纹行动付 1 出手"
 
     opp_ok = resolve_player_attack(challenger, opp.name, [])
     assert opp_ok["success"] is True
@@ -927,12 +933,13 @@ def test_duel_deploy_stays_when_opponent_exhausted():
         name="后援", entity_type="员工", blood_limit=24, current_hp=24,
         attack_count=3, attack_power=6, is_deployed=False))
     challenger.execute_action("round_start", {})
-    # 同上：用【疯狂】+3 保证对手耗尽后挑战者仍有余手可派遣员工
+    # 同上：用【疯狂】+3 保证对手耗尽后挑战者仍有余手可派遣员工；
+    # 2026-12-09 一次行动付 1 出手：对手基础预算 1，交替一轮正好打光。
     challenger.state.player.add_status(
         StatusEffect(name="疯狂", value=3, remaining_rounds=-1, source="test"))
     assert resolve_player_attack(challenger, "挑战者", [])["success"]
     assert resolve_player_attack(challenger, opp.name, [])["success"]
-    assert opp.actions_used_this_round == 2, "一次【太极】攻击付 2 出手，对手预算（夹具 2）正好用尽"
+    assert opp.actions_used_this_round == 1, "对手基础预算 1 正好用尽"
     assert challenger.state.duel_turn == "player_side"
     r = challenger.execute_action("deploy_employee", {"name": "后援"})
     assert r["success"], r
@@ -959,7 +966,7 @@ def test_duel_deploy_rejected_on_wrong_turn():
     assert "交替出手" in r["error"]
     emp = next(e for e in challenger.state.employees if e.name == "待命")
     assert emp.is_deployed is False
-    assert challenger.state.player.actions_used_this_round == 2, "一次【太极】攻击付 2 出手"
+    assert challenger.state.player.actions_used_this_round == 1, "一次道纹行动付 1 出手"
     _cleanup(path)
 
 
