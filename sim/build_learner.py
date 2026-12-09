@@ -1509,6 +1509,16 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
             return {"cleared": cleared, "won": False, "invalid": False, "final_daowen": (sorted(e.state.player.dao_wen) if getattr(e.state, "player", None) else []),
                                 "consumable_uses": sum(v for k2, v in getattr(ai, "used", {}).items() if str(k2).startswith("消耗品")),
                     "pm": _postmortem(e, cleared, todo), "death_trace": (_death_trace_payload(e, cleared, round_snapshots) if death_trace else None)}
+        if e.state.phase != "in_combat":
+            # 【逃离】达标后已经脱战（phase 回到 pre_battle、enemies 清空）：本场没有
+            # 战斗可结算，也不产碎片。这是合法的「没打赢」，不是引擎错误——不能
+            # 拿 battle_end 去撞「只有进行中的战斗可以结算战终」判无效局。
+            return {"cleared": cleared, "won": False, "invalid": False, "escaped": True,
+                    "final_daowen": (sorted(e.state.player.dao_wen)
+                                     if getattr(e.state, "player", None) else []),
+                    "consumable_uses": sum(v for k2, v in getattr(ai, "used", {}).items()
+                                           if str(k2).startswith("消耗品")),
+                    "pm": _postmortem(e, cleared, todo)}
         _resolve_pending_choices(e)   # 战后【救赎】等待结算门禁（api.py:824）会挡住 battle_end
         # 第7场战终的【最终的冠冕】可能把玩家封存/移出 state，battle_end 之后再读
         # state.player 会读到 None，把终局构筑读成空表。故先留一份快照。

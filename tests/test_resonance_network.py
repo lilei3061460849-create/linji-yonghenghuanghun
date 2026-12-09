@@ -15,7 +15,8 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from engine.daowen import ResonanceEngine as R, is_reserved_slot, display_resonance_node
+from engine.daowen import (RESERVED_SLOT, ResonanceEngine as R, is_reserved_slot,
+                           display_resonance_node)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -93,21 +94,26 @@ def test_transform_paths_are_bidirectional():
 def test_monster_transform_branch_is_reversible():
     """正常路径：原始怪物道纹与转化道纹同处通用四面体三，路径双向。
 
-    2026-11-02 四面体三：反转 强化⇄弱化、全力⇄全速 ｜ 转换 强化⇄全力、弱化⇄全速 ｜
-    曲解 强化⇄全速、弱化⇄全力。每个节点在每种残韵上只有一个出口，不再需要显式选目标。
+    2026-12-07 用户裁定：原【全速】改名为【破碎】并迁入通用四面体一，
+    四面体三的第四位**留空待补**（登记为闭环占位节点：可查得、不可获得）——
+    反转 强化⇄弱化、全力⇄（待补）｜ 转换 强化⇄全力、弱化⇄（待补）｜
+    曲解 强化⇄（待补）、弱化⇄全力。补位道纹由用户后续裁定，此处不发明。
     """
     assert R.find_transformation("弱化", "反转") == "强化"
-    assert R.find_transformation("全力", "反转") == "全速"
+    assert R.find_transformation("全力", "反转") == RESERVED_SLOT
     assert R.find_transformation("强化", "转换") == "全力"
-    assert R.find_transformation("弱化", "转换") == "全速"
+    assert R.find_transformation("弱化", "转换") == RESERVED_SLOT
     assert R.find_transformation("弱化", "曲解") == "全力"
-    assert R.find_transformation("强化", "曲解") == "全速"
+    assert R.find_transformation("强化", "曲解") == RESERVED_SLOT
     assert R.find_transformation("寄生", "曲解") is None  # 自愈删除后不补新路径
     assert R.get_available_resonance("全力") == [
-        {"resonance_type": "反转", "target_daowen": "全速", "direction": "正向", "loop": "通用四面体三"},
+        {"resonance_type": "反转", "target_daowen": RESERVED_SLOT, "direction": "正向",
+         "loop": "通用四面体三", "reserved": True},
         {"resonance_type": "转换", "target_daowen": "强化", "direction": "反向", "loop": "通用四面体三"},
         {"resonance_type": "曲解", "target_daowen": "弱化", "direction": "反向", "loop": "通用四面体三"},
     ]
+    # 空位不可获得：发动时直接拒绝，不消耗残韵、不改牌面。
+    assert R.apply_resonance("全力", "反转", True, True)["success"] is False
 
 
 def test_generic_core_is_four_tetrahedra():
@@ -120,17 +126,19 @@ def test_generic_core_is_four_tetrahedra():
     generic = R.tetrahedra_of_region("通用")
     assert set(generic) == {"通用四面体一", "通用四面体二", "通用四面体三", "通用四面体四"}
     assert len(R.edges_of_region("通用")) == 24  # 4 个四面体 × 6 条无向边
+    # 2026-12-07：【庇护】升先天离场、【破碎】顶替其位；四面体三第四位待补。
     assert set(R.nodes_of_region("通用")) == {
-        "杀伐", "再生", "庇护", "脆弱",
+        "杀伐", "再生", "破碎", "脆弱",
         "操纵", "束缚", "迟滞", "篡改",
-        "强化", "弱化", "全力", "全速",
+        "强化", "弱化", "全力", RESERVED_SLOT,
         "必中", "飞行", "压迫", "封印",
     }
-    assert R.find_transformation("脆弱", "反转") == "庇护"
+    assert R.find_transformation("脆弱", "反转") == "破碎"
     assert R.find_transformation("操纵", "转换") == "迟滞"
     # 【篡改】与【封印】再次调换（封印回四面体二、篡改回四面体四）。
     assert R.find_transformation("迟滞", "反转") == "封印"
-    assert R.find_transformation("杀伐", "曲解") == "庇护"
+    # 2026-12-07：【庇护】升先天离场，曲解 杀伐⇄破碎。
+    assert R.find_transformation("杀伐", "曲解") == "破碎"
     assert R.find_transformation("束缚", "曲解") == "迟滞"
     # 扭曲都市的两组节点不再同环：超频在四面体一、增殖在四面体二。
     assert R.find_transformation("超频", "反转") == "萎缩"

@@ -1598,9 +1598,13 @@ class TacticalAI:
         c = self.try_consumable()
         if c:
             results.append(c)
-        # 轮回者的主动出手预算由 action_count（基础2次 + 修正）给出，
-        # 不能再用速限/3；速度只在闪避等正文明确的机制里发生变化。
-        for _ in range(max(1, self.player.action_count)):
+        # 出手预算只有一个口径：CombatEngine.single_round_action_count
+        # （基础 1 次 + 【疯狂】/【癫狂之脑】等通用修正）。此前这里直接读
+        # player.action_count，凡有全场修正（如某只怪物携带遗物【疯狂】：所有角色
+        # 出手+1）时玩家就会漏掉那一次出手，出手预算永远用不完、回合推不到
+        # await_round_end，战斗卡死在 player_actions。
+        budget = self.engine.combat.single_round_action_count(self.player)
+        for _ in range(max(1, budget)):
             if not self.alive_enemies() or not self.player.is_alive:
                 break
             r = self.take_action()

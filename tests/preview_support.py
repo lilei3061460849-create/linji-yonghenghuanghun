@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from typing import Optional
 
-DEFAULT_DAOWEN = ("庇护", "再生", "冲击", "杀伐", "脆弱")
+# 2026-12-07：【庇护】升为先天道纹（学习池外），改用顶替其四面体一位的【破碎】。
+DEFAULT_DAOWEN = ("破碎", "再生", "冲击", "杀伐", "脆弱")
 
 
 def build_battle_engine(tmp_path, name: str = "a", seed: int = 4,

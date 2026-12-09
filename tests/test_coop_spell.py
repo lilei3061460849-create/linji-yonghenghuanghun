@@ -72,20 +72,21 @@ def test_declare_costs_no_action_and_filler_pays_one(roster_file):
 
 def test_cross_side_fill_and_release_flow(roster_file):
     """B 方轮回者也能往空位填自己的道纹；玩家没有的道纹借入结算、事后归还。"""
-    # B 方带【庇护】（A 方没有）：才能真正测到借入/归还
-    # （透支人人出生自带，借不借都分不出来；怪物道纹常带变形等实体替换副作用）。
+    # B 方带【脆弱】（A 方没有）：才能真正测到借入/归还
+    # （先天道纹人人出生自带，借不借都分不出来——2026-12-07 起【庇护】也属先天；
+    # 怪物道纹常带变形等实体替换副作用）。
     prepared = lab.duel({
         "a": {"name": "甲", "mode": "free", "blood_limit": 60, "speed_limit": 9,
               "mana_limit": 8, "daowen": ["杀伐", "再生"], "relics": [],
               "resonance": "转换"},
         "b": {"name": "乙", "mode": "free", "blood_limit": 60, "speed_limit": 2,
-              "mana_limit": 8, "daowen": ["庇护"], "relics": [], "resonance": "转换"},
+              "mana_limit": 8, "daowen": ["脆弱"], "relics": [], "resonance": "转换"},
         "region": "罪孽都市", "direct": True,
     })
     engine = prepared["engine"]
     engine.execute_action("round_start", {"relic_choices": {}})
     player = engine.state.player
-    assert "庇护" not in player.dao_wen
+    assert "脆弱" not in player.dao_wen
 
     spell_id = engine.execute_action("declare_spell", {"slots": 2,
                                                        "cast_target_ref": "enemy:0"}
@@ -93,10 +94,10 @@ def test_cross_side_fill_and_release_flow(roster_file):
     assert engine.execute_action("fill_spell", {
         "spell_id": spell_id, "slot": 0, "daowen_name": "杀伐", "x": 1,
         "target_mode": "target"})["success"]
-    # A 填完轮到 B（轮回者填入付 1 手后换边）：B 把庇护填进空位1
+    # A 填完轮到 B（轮回者填入付 1 手后换边）：B 把脆弱填进空位1
     filled = engine.execute_action("fill_spell", {
         "spell_id": spell_id, "slot": 1, "actor_ref": "enemy:0",
-        "daowen_name": "庇护", "x": 1, "target_mode": "self"})
+        "daowen_name": "脆弱", "x": 1, "target_mode": "self"})
     assert filled["success"], filled
     # B 填完换回 A；A 这一手已付掉（基础1手/回合）则推进到新回合再发动
     # ——协力法术跨回合保留，正是这条规则的存在意义。
@@ -109,13 +110,13 @@ def test_cross_side_fill_and_release_flow(roster_file):
     released = engine.execute_action("release_spell", {"spell_id": spell_id})
     assert released["success"], released
     coop = released["result"]["coop"]
-    assert "杀伐" in coop["flow"] and "庇护" in coop["flow"], coop
-    assert "庇护" in coop["temp_granted"], coop
+    assert "杀伐" in coop["flow"] and "脆弱" in coop["flow"], coop
+    assert "脆弱" in coop["temp_granted"], coop
     # 发动后在步骤间开敌方窗口：B 跳过窗口行动，法术续跑完最后一步并收尾。
     if engine.combat._spell_stack:
         assert engine.execute_action("skip", {"actor_ref": "enemy:0"})["success"]
     # 借来的道纹结算后归还：施法者不应凭空多出道纹
-    assert "庇护" not in engine.state.player.dao_wen
+    assert "脆弱" not in engine.state.player.dao_wen
 
 
 def test_empty_slots_are_skipped_and_all_blank_release_is_rejected(roster_file):

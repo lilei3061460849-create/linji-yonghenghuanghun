@@ -12,6 +12,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
+from engine.gamedata import BIRTH_DAOWEN
 from engine.models import Consumable, Entity, Relic
 from tests.setup_support import finish_initial_daowen
 
@@ -23,11 +24,13 @@ def _grant(entity, name):
 
 
 def _fill_to(player, n):
-    """把玩家道纹补到 n 种（多的删掉、少的用杀伐闭环里的通用道纹补上）。"""
-    for name in list(player.dao_wen)[n:]:
+    """把玩家的**后天道纹**补到 n 种（先天道纹不占页，不参与计数）。"""
+    page = [name for name in player.dao_wen if name not in BIRTH_DAOWEN]
+    for name in page[n:]:
         player.dao_wen.pop(name, None)
-    for name in ("杀伐", "再生", "庇护", "束缚", "连击"):
-        if len(player.dao_wen) >= n:
+    # 2026-12-07：【庇护】升先天（不占页），补页改用【破碎】。
+    for name in ("杀伐", "再生", "破碎", "束缚", "连击"):
+        if len([x for x in player.dao_wen if x not in BIRTH_DAOWEN]) >= n:
             break
         if name not in player.dao_wen:
             _grant(player, name)
@@ -127,18 +130,21 @@ def test_resonance_transform_keeps_holder_count_and_stays_within_capacity():
     _grant(monster, "全力")                 # 残韵转化的是**目标怪物**的道纹
     e.state.enemies = [monster]
     e.state.resonance["反转"] = 1
+    e.state.resonance["曲解"] = 1
     e.state.phase = "in_combat"
     e.state.combat_subphase = "player_actions"
 
     r = e.execute_action("use_resonance", {"source_daowen": "全力",
-                                           "resonance_type": "反转",
+                                           "resonance_type": "曲解",
+                                           "target_daowen": "弱化",
                                            "target_ref": "enemy:0"})
     assert r["success"], r
     assert len(monster.dao_wen) == 1, "持有者一换一，种类数不变"
-    # 2026-11-02 四面体三：全力 --反转--> 全速（弱化是强化／全速的邻居）。
-    assert "全速" in monster.dao_wen and "全力" not in monster.dao_wen
-    # 施法者另获一份【蒙蔽】；血限30 → 额度1，此时刚好等于额度，未超。
-    assert list(p.dao_wen) == ["全速"], "施法者获得转化后道纹"
+    # 2026-12-07：四面体三第四位待补，全力 --反转--> 空占位不可获得；
+    # 改用同一四面体里仍有真实终点的 全力 --曲解--> 弱化。
+    assert "弱化" in monster.dao_wen and "全力" not in monster.dao_wen
+    # 施法者另获一份【弱化】；血限30 → 额度1，此时刚好等于额度，未超。
+    assert list(p.dao_wen) == ["弱化"], "施法者获得转化后道纹"
     assert len(p.dao_wen) <= p.daowen_capacity
 
 
@@ -153,18 +159,21 @@ def test_resonance_grant_beyond_capacity_is_refused():
     p.blood_limit = 30                      # 额度 1 种
     _fill_to(p, 1)
     e.state.artifacts_owned = [f"占页法器{i}" for i in range(9)]
-    held = list(p.dao_wen)[0]
+    held = [x for x in p.dao_wen if x not in BIRTH_DAOWEN][0]
     monster = Entity("M", "怪物", blood_limit=50, current_hp=50)
     _grant(monster, "全力")
     e.state.enemies = [monster]
     e.state.resonance["反转"] = 1
+    e.state.resonance["曲解"] = 1
     e.state.phase = "in_combat"
     e.state.combat_subphase = "player_actions"
 
     r = e.execute_action("use_resonance", {"source_daowen": "全力",
-                                           "resonance_type": "反转",
+                                           "resonance_type": "曲解",
+                                           "target_daowen": "弱化",
                                            "target_ref": "enemy:0"})
     assert r["success"], r
     assert not r.get("granted_daowen"), f"超额时不应授予：{r.get('granted_daowen')}"
-    assert list(p.dao_wen) == [held], f"施法者道纹不得增加：{list(p.dao_wen)}"
-    assert "全速" in monster.dao_wen and "全力" not in monster.dao_wen, "持有者的一换一照常"
+    assert [x for x in p.dao_wen if x not in BIRTH_DAOWEN] == [held], \
+        f"施法者道纹不得增加：{list(p.dao_wen)}"
+    assert "弱化" in monster.dao_wen and "全力" not in monster.dao_wen, "持有者的一换一照常"

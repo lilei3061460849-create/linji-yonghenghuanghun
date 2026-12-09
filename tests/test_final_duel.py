@@ -197,11 +197,20 @@ def test_escape_forbidden_during_duel():
     challenger = _new_candidate("escape_challenger", path, name="挑战者")
     _finish_battle_7(challenger)
 
-    # 出手权先归本侧，才轮到「死斗不可逃」这条校验（否则先撞上交替出手门禁）。
+    # 死斗中【逃离】在支付前就被拒绝：不扣法力、不加层数（2026-12-07 裁定后的唯一脱战入口）。
+    from engine.models import DaoWen, DaoWenInstance
+    challenger.state.player.dao_wen["逃离"] = DaoWenInstance(
+        DaoWen(name="逃离", formula="逃离X", cost_type="消耗", cost_formula="X",
+               effect_formula=""), x_free=True)
     challenger.state.duel_turn = "player_side"
-    r = challenger.execute_action("declare_escape", {})
+    challenger.state.combat_subphase = "player_actions"
+    mana_before = challenger.state.player.current_mana
+    r = challenger.execute_action(
+        "use_daowen", {"daowen_name": "逃离", "x": 1, "target_ref": "player:0"})
     assert r["success"] is False
     assert "最终死斗无法逃跑" in r["error"]
+    assert challenger.state.player.current_mana == mana_before
+    assert challenger.state.player.escape_layers == 0
     _cleanup(path)
 
 

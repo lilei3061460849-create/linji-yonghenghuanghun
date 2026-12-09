@@ -1,8 +1,7 @@
-"""【束缚】不限制闪避，也不限制招架（回归测试）。
+"""【束缚】不限制闪避与已经存在的招架状态；临时主动发动【招架】被拒绝（回归测试）。
 
-【束缚】封的是受击方的直接发动道纹；闪避与招架都是回合外的通用规则（规则正文·§七
-「被动行动」），不是道纹、不需要持有任何东西，受击时逐击照常可选
-（直接发动被【束缚】拒绝、条件法术照常的口径见 test_shufu_cast_only / test_parry_universal_rule）。
+2026-12-06 用户裁定：【招架】是【庇护】的衍生道纹，作为道纹受【束缚】限制；
+但预先施加的招架状态在敌方回合生效不构成回合外行动，照常结算。
 """
 import os
 import sys
@@ -47,15 +46,35 @@ def test_shufu_does_not_block_dodge():
     assert target.current_speed == speed0 - 1
 
 
-def test_shufu_does_not_block_parry():
+def _grant_parry(entity):
+    from engine.models import DaoWen, DaoWenInstance
+    entity.dao_wen["招架"] = DaoWenInstance(
+        DaoWen(name="招架", formula="招架X", cost_type="消耗", cost_formula="X",
+               effect_formula=""), x_free=True)
+
+
+def test_shufu_blocks_a_fresh_parry_declaration():
+    """临时主动发动【招架】是道纹 → 受【束缚】限制；不付法力、伤害照常落地。"""
     engine, player, target = _engine()
+    _grant_parry(target)
     _bind(target)
-    speed0 = target.current_speed
+    mana0 = target.current_mana
     result = engine.combat.resolve_attack(
         player, target, hit_index=0, is_must_hit=False, parry=True, allocated_damage=10)
-    assert result.get("parry_attempted") is True and result.get("parry_success") is True, result
-    assert result["damage_dealt"] == 0, "真刀被招架：免疫该击伤害"
-    assert target.current_speed == speed0, "逐击付 1 点速度，真刀返还 1 点"
+    assert result.get("parry_attempted") is True and result.get("parry_success") is False, result
+    assert "束缚" in result.get("parry_fail_reason", "")
+    assert target.current_mana == mana0
+    assert result["damage_dealt"] == 10
+
+
+def test_shufu_does_not_erase_a_pre_applied_parry_state():
+    """预挂招架状态不是回合外行动：它照常消耗1层并免疫该次伤害。"""
+    engine, player, target = _engine()
+    target.add_status(StatusEffect("招架", -1, 1, "测试"))
+    _bind(target)
+    result = engine.combat.resolve_attack(
+        player, target, hit_index=0, is_must_hit=False, parry=True, allocated_damage=10)
+    assert result.get("parry_success") is True and result["damage_dealt"] == 0, result
 
 
 def test_unbound_target_still_dodges_and_parries():
@@ -65,6 +84,7 @@ def test_unbound_target_still_dodges_and_parries():
     assert result.get("dodge_success") is True, result
 
     engine, player, target = _engine()
+    _grant_parry(target)
     result = engine.combat.resolve_attack(
         player, target, hit_index=0, is_must_hit=False, parry=True, allocated_damage=10)
     assert result.get("parry_success") is True and result["damage_dealt"] == 0, result

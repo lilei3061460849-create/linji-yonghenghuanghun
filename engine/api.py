@@ -134,6 +134,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         self.state = GameState()
         self.dice = DiceEngine(seed=rng_seed)
         self.combat = CombatEngine(self.state, self.dice)
+        # 【逃离】达标后的脱战必须只有一份实现（含遗物收口）：战斗引擎回调本类。
+        # 挂在 combat 上而非 state 上——state 会被快照 deepcopy / 存档 pickle，
+        # 不能带上引擎反向引用。
+        self.combat._disengage_hook = self._force_disengage
         self.rulings_db = DMRulingsDB(db_path)
         self.save_dir = save_dir
         self.autosave = bool(autosave)
@@ -615,7 +619,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 "declare_parry",
                 "use_daowen", "use_resonance", "consume_item",
                 "cast", "rest", "skip",
-                "declare_escape", "deploy_employee",
+                "deploy_employee",
                 "define_spell", "undefine_spell",
                 # 协力施法：发起/填入/发动都是行动阶段的施法类操作。
                 "declare_spell", "fill_spell", "release_spell", "cancel_spell",
@@ -636,8 +640,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 required = CombatSubphase.AWAIT_ROUND_START.value
             if action_type == "activate_duel_relic" and self.state.in_final_duel:
                 required = CombatSubphase.AWAIT_ROUND_START.value
-            if action_type == "declare_escape" and self.state.in_final_duel:
-                required = None
             if required and subphase != required:
                 return {"success": False,
                         "error": f"【{action_type}】要求战斗子阶段{required}，当前为{subphase}"}
@@ -2095,8 +2097,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
     # ==================== 出手预算校验 ====================
     # 覆盖：attack/use_daowen/deploy_employee 消耗出手；
-    # declare_escape（逃跑）一次付清公式价出手（2026-11-10：max(1, 敌方最高当前
-    # 速度−自身当前速度)，见 handlers/combat._escape_action_cost）；
+    # 2026-12-07 用户裁定：旧的「逃跑」行动入口删除，脱离战斗统一走【逃离】道纹，
+    # 与其它道纹同口径消耗 1 次出手（支付法力X）、不再另设公式价。
     # consume_item(明确不消耗出手)、use_resonance(可任意时刻插队)不受此约束。
 
     def _action_budget_of(self, entity: "Entity") -> int:
@@ -3101,18 +3103,15 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                            "note": "结束你的回合；不消耗出手，保留当前出手数量"}}
 
     def _escape_blocked_reason(self) -> str:
-        """逃跑前置校验：最终死斗与【不离】不可逃。返回错误文案，空串表示可逃。"""
-        if self.state.in_final_duel:
-            return "最终死斗无法逃跑"
-        if any(r.name == "不离" for r in self.state.relics
-               if getattr(r, "enabled", True) and self.state.sealed_relics.get(r.name, 0) <= 0):
-            return "【不离】：所有角色无法离场"
-        return ""
+        """离场前置校验：最终死斗与【不离】不可脱离（实现只有一份，见 CombatEngine）。"""
+        return self.combat._escape_blocked_reason()
 
     def _force_disengage(self, *, reason: str) -> dict:
         """强制脱战（清理口径 = 原买路财撤退，不改语义）。
 
-        `declare_escape`（按公式付清出手价）与【血翼/烬翼·立刻逃跑】（付 1 耐久）共用。
+        调用方只剩两类：玩家发动【逃离】道纹且层数达标，以及
+        【血翼／烬翼·立刻逃跑】的遗物效果。旧的独立「逃跑」行动入口已删除
+        （2026-12-07 用户裁定），脱离战斗不得再有第二条玩家路径。
         """
         self.state.enemies.clear()
         self.state.temp_friends.clear()
@@ -3128,6 +3127,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         for ally in self.state.friends + self.state.employees:
             ally.has_retreated = False
         self.state.phase = "pre_battle"
+        # 脱战是本场战斗的**终点**：把战斗子阶段一并归零。否则调用方会看到
+        # 「pre_battle + await_round_end」这种不存在的组合，继续交 round_end
+        # 而被判「只能在战斗中执行」（2026-12-07 【逃离】接入后暴露）。
+        self.state.combat_subphase = ""
         return {"note": "本场战斗结束，未击败任何怪物，不产生击杀碎片奖励", "reason": reason}
 
     def _settle_free_crystal_cost(self, target: Entity, cost_type: str, amount: int) -> dict:

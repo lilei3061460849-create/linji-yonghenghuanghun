@@ -1175,7 +1175,7 @@ class DaowenEffectMixin:
 
         # 【冷却X】代价：规则正文「冷却X：使用后该道纹记为【X(0)/Y】，[战终]后已完成
         # 战斗场数+1，达到Y时才能再次使用」。此前从未写入 cooldown_remaining，
-        # 导致 固执/束缚/畸变/全速 可在同一场里无限重复发动（束缚因此支配全局）。
+        # 导致 固执/束缚/畸变/破碎 可在同一场里无限重复发动（束缚因此支配全局）。
         result.update(self.pay_daowen_cooldown(name,calc,caster))
 
         def target_effect_allowed(entity: Entity) -> bool:
@@ -1257,13 +1257,16 @@ class DaowenEffectMixin:
                 if dmg.get("actual_damage", 0) > 0:
                     caster.damage_dealt_this_round += dmg["actual_damage"]
         if "hit_damage_from" in calc and "hits" in calc:
-            # 【日灼】/【月蚀】（先天道纹）：X 击，每击伤害＝**结算时**发动者的当前法力
-            # （日灼）或当前速度（月蚀）。X 是击数不是倍率。每一击都是独立的一次伤害，
-            # 逐击走统一敌对伤害入口（_apply_hostile_damage）——格挡、庇护免疫等按
-            # "单次伤害/单次被选中"生效的规则对每一击分别结算（招架是只对攻击生效的通用
-            # 规则，不作用于道纹伤害）；目标中途命零即停。
-            per_hit = (caster.current_mana if calc["hit_damage_from"] == "法力"
-                       else caster.current_speed)
+            # 【阴阳】（先天道纹，2026-12-06 裁定取代【日灼】／【月蚀】）：X 次伤害，
+            # 每次伤害＝**支付后**发动者的当前法力。X 是次数不是倍率。每一次都是独立的一次
+            # 伤害，逐击走统一敌对伤害入口（_apply_hostile_damage）——格挡、庇护免疫、招架
+            # （【庇护】衍生道纹，对任何伤害生效）等按"单次伤害/单次被选中"生效的规则对每
+            # 一次分别结算；目标中途命零即停。
+            per_hit = {
+                "支付后法力": caster.current_mana,
+                "法力": caster.current_mana,
+                "速度": caster.current_speed,
+            }[calc["hit_damage_from"]]
             hit_groups: list[tuple[Entity, int]] = []
             if "hits" in wave_pieces:
                 # 波及：总击数按波及规则平分到各目标。
@@ -1290,7 +1293,7 @@ class DaowenEffectMixin:
                              "tags": {"daowen", "multi_hit"}})
                     total_act += dmg_i.get("actual_damage", 0)
                     total_abs += dmg_i.get("shield_absorbed", 0)
-                    # 招架（通用规则·§七）只对攻击生效，不抵消道纹伤害，这里不会有招架减免。
+                    # 招架（【庇护】衍生道纹，2026-12-06 裁定）对任意伤害生效，包括本条。
                     if dmg_i.get("reaction_logs") or dmg_i.get("shelter"):
                         hit_reductions.append({"hit": landed,
                                                "shelter": dmg_i.get("shelter"),
@@ -1643,6 +1646,43 @@ class DaowenEffectMixin:
                     remaining_rounds=-1, source=caster.name))
                 result["effects"].append({"type": "shelter", "target": shelter_target.name,
                                           "charges": charges})
+        if "escape_layers" in calc:
+            # 【逃离】（先天道纹，2026-12-07 用户裁定）：支付法力X → 获得X层逃离；
+            # 层数 ≥ 敌方法限 − 目标法限 时立刻脱离本场战斗。
+            # 旧的独立「逃跑」行动入口已删除，这里就是唯一的玩家脱战路径
+            # （【血翼／烬翼·立刻逃跑】是遗物效果，走 GameEngine._force_disengage）。
+            escape_targets = wave_status_targets if has_wave_targets else [target]
+            for escape_target in escape_targets:
+                if escape_target is None or not target_effect_allowed(escape_target):
+                    continue
+                layers = self.add_escape_layers(escape_target, int(calc["escape_layers"]))
+                threshold = self.escape_threshold(escape_target)
+                effect = {"type": "escape_layers", "target": escape_target.name,
+                          "layers_added": int(calc["escape_layers"]),
+                          "layers_total": layers,
+                          "threshold": threshold,
+                          "enemy_top_mana_limit": self.enemy_top_mana_limit(escape_target),
+                          "escaped": False}
+                if layers >= threshold:
+                    blocked = self._escape_blocked_reason()
+                    if blocked:
+                        # 最终死斗/【不离】不是「这次没够」而是「这里不能逃」：
+                        # 已获得层数如实保留，但本次不脱离，并把原因写进明细。
+                        effect["blocked_by"] = blocked
+                    elif self.state.on_player_side(escape_target):
+                        # 轮回者一侧达成：整场战斗结束（唯一的玩家脱战入口）。
+                        effect["escaped"] = True
+                        effect["disengage"] = self._escape_disengage(reason="逃离")
+                        escape_target.escape_layers = 0
+                    else:
+                        # 敌方一侧达成：脱离的是**它自己**，不是整场战斗。
+                        # 走既有的统一【离场】入口（不视为击杀、不给碎片），
+                        # 绝不清空 enemies —— 否则一只怪物逃走就等于玩家脱战。
+                        effect["escaped"] = True
+                        self._remove_from_combat(escape_target, "逃离")
+                        effect["departed"] = True
+                        escape_target.escape_layers = 0
+                result["effects"].append(effect)
         if "shield_drain" in calc and target_effect_allowed(target):  # 通用格挡扣减
             lost = min(target.shield, calc["shield_drain"]); target.shield -= lost
             result["effects"].append({"type": "shield_drain", "target": target.name, "lost": lost})
@@ -1722,7 +1762,8 @@ class DaowenEffectMixin:
                         if redemption:
                             result["effects"].append(redemption)
         # ---- 攻击面板修改 ----
-        _panel_keys = ("attack_boost", "attack_bonus", "attack_reduction", "attack_fixed", "attack_count_fixed")
+        _panel_keys = ("attack_boost", "attack_bonus", "attack_reduction", "attack_fixed",
+                       "attack_count_fixed")
         # 波及扩散：attack_boost/reduction 数值平分；attack_fixed/attack_count_fixed
         # （固定面板为状态类）对波及目标原样生效。
         # 目标可选的道纹（如【变形】）未指定目标时兜底为施法者，避免 [None]
@@ -1780,17 +1821,6 @@ class DaowenEffectMixin:
                     name, EffectPolarity.NEUTRAL.value)
                 result["effects"].append({"type": "attack_fixed", "target": panel_target.name,
                                           "attack_power": panel_target.attack_power})
-            # 【全速】（原名【迟滞】）：攻击次数锁定 = [速限]，持续X。
-            # 走状态层（models.py::effective_attack_count 读取），不再写遗留字段
-            # attack_count——那样对不写穿的轮回者无效。
-            if (not panel_locked) and calc.get("attack_count_to_speed_limit"):
-                panel_target.add_status(self._daowen_status(daowen_order=daowen_order,
-                    name="全速", value=1,
-                    remaining_rounds=calc.get("duration", x), source=caster.name))
-                result["effects"].append({
-                    "type": "attack_count_to_speed_limit", "target": panel_target.name,
-                    "attack_count": panel_target.effective_attack_count(),
-                    "duration": calc.get("duration", x)})
             if (not panel_locked) and "attack_count_fixed" in calc:
                 self._battle_delta(
                     panel_target, "attack_count", calc["attack_count_fixed"] - panel_target.attack_count,

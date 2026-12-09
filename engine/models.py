@@ -486,6 +486,10 @@ class Entity:
         self.is_alive = False
         self.removed_without_kill = True  # 兼容旧字段：离场一律不视为击杀
 
+    # 【逃离】层数（2026-12-07 用户裁定）：达到「敌方法限−自身法限」即脱离本场战斗。
+    # 未达门槛时保留并累计，不随回合清空；脱离后不再使用。
+    escape_layers: int = 0
+
     # 兼容：is_proliferated 旧名（增生）→ 现名 癌变，is_cancer 为别名
     @property
     def is_cancer(self) -> bool:
@@ -584,7 +588,7 @@ class Entity:
             self.relics.append(
                 Relic(name=MONSTER_MANA_RELIC, effect=MONSTER_MANA_RELIC_EFFECT,
                       tags=["怪物自带"]))
-        # 先天道纹出生自带（聚能／召唤／日灼／月蚀，见 gamedata.INNATE_DAOWEN）。
+        # 先天道纹出生自带（聚能／召唤／阴阳，见 gamedata.INNATE_DAOWEN）。
         # 2026-12-02 用户裁定：先天＝任何角色天生就有，[造物]同样持有（原"[造物]除外"已删）。
         # 任何构造路径都补齐同一不变量——不按来源/身份另开入口。
         for innate_name in BIRTH_DAOWEN:
@@ -858,16 +862,15 @@ class Entity:
         同口径持有[速限]/[法限]，该理由不再成立，故去掉类型分支。
         普攻不会支付速度；只有当前速度已经因闪避等明确机制变化时，后续派生攻击次数才会随面板变化。
 
-        【全速】覆盖：生效期间攻击次数锁定 = [速限]。
-        由于 clamp_immortal_body 已让「当前速度≤[速限]」无条件成立，本效果实为
-        增益——把被削的速度补满到上限，并免疫后续减速。走状态层，对全体角色生效。
+        2026-12-07 用户裁定：旧【全速】的「攻击次数＝[速限]」覆盖整体废止，
+        该道纹改名为【破碎】并改为伤害复制效果（不碰攻击次数）。此处不再有
+        道纹级覆盖，只有【手雷减攻】与【定型】两条。
 
         【手雷减攻】只减普攻次数，不减速度、也不减出手预算（2026-10-25 起对全体同口径：
         怪物阶段不再单独读旧面板字段 attack_count 算击数，击数一律走本方法）。
         """
         from .effect_overrides import resolve
         hits = resolve(self, "attack_count", self.current_speed, {
-            "全速": lambda status, old: self.speed_limit,
             "手雷减攻": lambda status, old: old-status.value,
             "定型": lambda status, old: status.effect_data.setdefault("attack_count", old),
         })
@@ -1343,7 +1346,7 @@ class Entity:
                 "负岳索", "加速", "愤怒", "蓄锐·增",
             }
             debuffs = {
-                "弱化", "无力", "减速", "全速", "束缚", "封印", "冰冻",
+                "弱化", "无力", "减速", "破碎", "束缚", "封印", "冰冻",
                 "坏死", "退化", "定型", "畸变", "加害", "伤痕", "沉溺",
                 "寄生", "蒙蔽", "手雷减攻", "被背负", "脆弱",  # 2026-10-11 删【衰败】
                 "献锋",  # 2026-11-09：本回合攻击力减益（代价）

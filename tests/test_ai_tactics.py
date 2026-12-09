@@ -20,7 +20,14 @@ from engine.ai_tactics import TacticalAI
 from engine.models import DaoWen, DaoWenInstance
 
 
-def _engine(tmp_path, seed=4, learn=("庇护", "再生", "冲击")):
+def _grant_innate(entity, name):
+    """夹具旁路：finish_initial_daowen(only_prefer) 只留一种道纹，需要时把先天补回。"""
+    entity.dao_wen[name] = DaoWenInstance(
+        DaoWen(name=name, formula=f"{name}X", cost_type="", cost_formula="", effect_formula=""),
+        x_free=True)
+
+
+def _engine(tmp_path, seed=4, learn=("再生", "冲击"), want_innate=("庇护",)):
     e = GameEngine(db_path=str(tmp_path / "ai.db"), rng_seed=seed)
     e.execute_action("setup_attributes",
                      {"name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
@@ -30,6 +37,8 @@ def _engine(tmp_path, seed=4, learn=("庇护", "再生", "冲击")):
     e.execute_action("choose_discovered_relic", {"relic_name": setup["result"]["relic_choices"][0]})
     for dw in learn:
         e.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": dw})
+    if "庇护" in want_innate:
+        _grant_innate(e.state.player, "庇护")
     e.state.energy = 0
     choices = {}
     relic = e.state.relics[0].name
@@ -152,12 +161,14 @@ def test_resonance_only_targets_existing_paths(tmp_path):
 
 def test_ai_never_bypasses_engine_validation(tmp_path):
     """非法配置：AI 未持有的道纹必被引擎拒绝，AI 不得绕过校验改状态"""
-    e = _engine(tmp_path, learn=())  # 只有初始道纹杀伐
+    e = _engine(tmp_path, learn=())  # 只有初始道纹杀伐＋先天道纹
     ai = TacticalAI(e, verbose=True)
     before = e.state.player.current_hp
-    ai.try_survive()  # 没有庇护/再生，应全部失败
+    ai.try_survive()  # 没有再生/脆弱，应全部失败
     assert e.state.player.current_hp == before
-    assert "庇护" not in e.state.player.dao_wen
+    # 【庇护】自 2026-12-07 起是先天道纹（出生自带，不能经学习/残韵获得）。
+    assert "再生" not in e.state.player.dao_wen
+    assert "破碎" not in e.state.player.dao_wen
 
 
 def test_ai_does_not_crash_without_any_daowen(tmp_path):
@@ -293,12 +304,13 @@ def test_ai_can_use_resonance_on_monster_daowen(tmp_path):
     """
     正常路径：残韵闭环补齐后，AI 必须能对怪物原始道纹发动残韵。
     修复前 CLOSED_LOOPS 只有杀伐/切割两轨，对怪物原始道纹发动必然失败。
-    当前以仍有完整残韵出边的【全力】验证该路径。
+    2026-12-07：【全速】改名【破碎】后迁出四面体三，其位留空待补，
+    【全力】的「反转/转换」只通向占位节点；改用仍有完整出边的【弱化】验证。
     """
     e = _engine(tmp_path, learn=())
     e.state.player.dao_wen.clear()
-    e.state.enemies[0].dao_wen["全力"] = DaoWenInstance(
-        DaoWen("全力", "", "异变", "5X", "全力X"), x_value=1,
+    e.state.enemies[0].dao_wen["弱化"] = DaoWenInstance(
+        DaoWen("弱化", "", "异变", "5X", "弱化X"), x_value=1,
     )
     ai = TacticalAI(e)
     r = ai.try_resonance()

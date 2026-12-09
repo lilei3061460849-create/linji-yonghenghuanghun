@@ -79,14 +79,14 @@ def test_retired_wajie_has_no_preview_or_ai_cast_path(tmp_path):
 
 # ---------- 边界条件 ----------
 
-def test_quansu_recast_marker_is_battle_local(tmp_path):
-    """全速标记按场次隔离：上一场用过不封锁下一场"""
+def test_posui_recast_marker_is_battle_local(tmp_path):
+    """【破碎】（原【全速】）的每场一次标记按场次隔离：上一场用过不封锁下一场"""
     e = _engine(tmp_path)
-    _give(e.state.player, "全速", cost_type="冷却")
+    _give(e.state.player, "破碎")
     ai = TacticalAI(e)
-    ai.used[f"buff:全速:{e.state.current_battle - 1}"] = 1  # 模拟上一场已用
+    ai.used[f"buff:破碎:{e.state.current_battle - 1}"] = 1  # 模拟上一场已用
     r = ai.try_buff()
-    assert r is not None, "全速的每场一次标记不得跨场封锁"
+    assert r is not None, "破碎的每场一次标记不得跨场封锁"
 
 
 def test_buff_not_cast_without_enemies(tmp_path):
@@ -102,13 +102,13 @@ def test_buff_not_cast_without_enemies(tmp_path):
 def test_buff_once_per_battle(tmp_path):
     """每张增益每场至多一次"""
     e = _engine(tmp_path)
-    _give(e.state.player, "全速")
+    _give(e.state.player, "破碎")
     e.state.enemies[0].shield = 10
     ai = TacticalAI(e)
     assert ai.try_buff() is not None
     e.state.enemies[0].shield = 10
     again = ai.try_buff()
-    assert again is None or "全速" not in str(again), "同场不得重复挂全速"
+    assert again is None or "破碎" not in str(again), "同场不得重复挂破碎"
 
 
 # ---------- 错误输入 ----------

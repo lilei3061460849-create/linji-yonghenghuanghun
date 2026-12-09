@@ -122,3 +122,94 @@ def test_validator_does_not_mutate_payload():
     before = copy.deepcopy(payload)
     validate_complete_playthrough(payload)
     assert payload == before
+
+
+# ---------------------------------------------------------------- 玩家侧攻击兜底
+# 2026-12-07：CI 的 replay job 变红过一次，根因不在校验器，而在 driver 的决策——
+# 轮回者出厂不持有【太极】（裁定 B：没有"普攻"），driver 只把 prepare_attack 的失败
+# 当成"无事可做"，于是玩家连续五回合没有任何净变化，直接触发【凡庸】自爆。
+# 先天【阴阳】是人人自带的真实伤害来源，"打不了太极"不等于"没有攻击手段"。
+from sim.run_open_world_replay import INNATE_ATTACK_FALLBACK, _cast_innate_attack  # noqa: E402
+
+
+class _FakeDaoWen:
+    def __init__(self, *, usable: bool = True) -> None:
+        self.usable = usable
+
+    def can_use(self) -> bool:
+        return self.usable
+
+
+class _FakeEntity:
+    def __init__(self, name: str, *, mana: int, dao_wen: dict | None = None) -> None:
+        self.name = name
+        self.current_mana = mana
+        self.dao_wen = dao_wen or {}
+        self.is_alive = True
+
+
+class _FakeState:
+    def __init__(self) -> None:
+        self.player = _FakeEntity("测试轮回者", mana=3)
+        self.enemy = _FakeEntity("流浪轮回者·1", mana=3)
+
+    def are_hostile(self, actor, target) -> bool:
+        return actor is not target
+
+
+class _FakeCombat:
+    def __init__(self, refs: dict) -> None:
+        self._refs = refs
+
+    def _combat_entity_refs(self) -> dict:
+        return self._refs
+
+
+class _FakeEngine:
+    """只实现 `_cast_innate_attack` 用到的那一小块引擎接口。"""
+
+    def __init__(self, *, player_daowen: dict, mana: int = 3) -> None:
+        self.state = _FakeState()
+        self.state.player.dao_wen = player_daowen
+        self.state.player.current_mana = mana
+        self.combat = _FakeCombat({"player:0": self.state.player, "enemy:0": self.state.enemy})
+        self.calls: list[dict] = []
+        self.accept = True
+
+    def execute_action(self, action: str, params: dict) -> dict:
+        self.calls.append({"action": action, "params": params})
+        return {"success": self.accept, "action": "use_daowen"}
+
+
+def test_innate_attack_fallback_uses_yinyang_when_taiji_is_missing():
+    assert INNATE_ATTACK_FALLBACK == ("阴阳",)
+
+
+def test_innate_attack_fallback_never_dumps_all_mana():
+    """阴阳每击伤害＝**支付后**法力，X＝全部法力会打出 0 点：必须取总伤峰值那一档。"""
+    engine = _FakeEngine(player_daowen={"阴阳": _FakeDaoWen()}, mana=3)
+    result = _cast_innate_attack(engine, "player:0")
+    assert result is not None
+    params = engine.calls[0]["params"]
+    assert params["daowen_name"] == "阴阳"
+    assert params["target_ref"] == "enemy:0"
+    # 3 法力：X=1 → (3−1)×1=2；X=2 → (3−2)×2=2（并列取先到的更小 X）
+    assert params["x"] == 1
+
+
+def test_innate_attack_fallback_reports_none_when_unusable():
+    engine = _FakeEngine(player_daowen={"阴阳": _FakeDaoWen(usable=False)})
+    assert _cast_innate_attack(engine, "player:0") is None
+    assert engine.calls == []
+
+
+def test_innate_attack_fallback_reports_none_without_mana():
+    engine = _FakeEngine(player_daowen={"阴阳": _FakeDaoWen()}, mana=0)
+    assert _cast_innate_attack(engine, "player:0") is None
+    assert engine.calls == []
+
+
+def test_innate_attack_fallback_returns_none_when_cast_is_rejected():
+    engine = _FakeEngine(player_daowen={"阴阳": _FakeDaoWen()})
+    engine.accept = False
+    assert _cast_innate_attack(engine, "player:0") is None

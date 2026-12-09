@@ -171,11 +171,11 @@ def test_resonance():
     assert result["target"] == "脆弱"
     print("  ✓ 再生 --曲解--> 脆弱")
 
-    # 全力 → 反转 → 全速（2026-11-02 四面体三：反转 强化⇄弱化、全力⇄全速）
+    # 2026-12-07：【全速】改名为【破碎】并迁入四面体一，其位在四面体三留空待补，
+    # 故「全力 --反转-->」现在只通向闭环空占位节点，不可获得。
     result = ResonanceEngine.apply_resonance("全力", "反转", False, True)
-    assert result["success"]
-    assert result["target"] == "全速"
-    print("  ✓ 全力 --反转--> 全速")
+    assert not result["success"] and result.get("reserved"), result
+    print("  ✓ 全力 --反转--> 空占位（待补），不可获得")
 
     # 强化 → 反转 → 弱化（同域翻极性）
     result = ResonanceEngine.apply_resonance("强化", "反转", False, True)
@@ -571,8 +571,8 @@ def test_out_of_combat_actions():
     assert player.current_hp == expected_hp, f"休整2档应回{heal_amt2}→{expected_hp}，实{player.current_hp}"
     print(f"  ✓ 休整2档：HP20→{player.current_hp}")
 
-    # 学习道纹：若开局已发现庇护则改学波及
-    learn_name = "庇护" if "庇护" not in player.dao_wen else "波及"
+    # 学习道纹：【庇护】自 2026-12-07 起是先天道纹（学习池外），改用【脆弱】。
+    learn_name = "脆弱"
     r = engine.execute_action("pre_battle_action", {"sub_action":"学习","sub":"daowen","name": learn_name})
     assert r["success"], f"学习失败: {r}"
     assert learn_name in player.dao_wen, f"{learn_name}应已加入玩家道纹"

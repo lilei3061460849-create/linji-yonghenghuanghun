@@ -3,7 +3,8 @@
 必中是**发动者侧的次数资源**，不是挂在目标身上的硬控：
   · 发动时记 X 次，每次选中[目标]扣 1 次；
   · 被选中的那一次，目标不能闪避（回合外行动）；
-  · 【招架】（2026-12-02 余次制道纹）不是行动：已挂在身上的余次照常减免，必中不抹去；
+  · 【招架】是【庇护】衍生道纹（2026-12-06 裁定）：敌方回合临时主动发动属回合外行动，
+    受必中封锁；而预先挂在身上的招架状态照常生效，必中不抹去已存在的状态；
   · 次数用完即失效，目标的一切主动行动始终不受影响（那是【束缚】的领域）。
 """
 import os
@@ -69,9 +70,12 @@ def test_bizhong_blocks_dodge_and_consumes_one_charge():
 
 
 def test_bizhong_blocks_parry_and_consumes_one_charge():
-    """招架是通用规则·§七（人人可用的回合外行动），【必中】持续型同样封锁它（Segment 5）。"""
+    """招架＝【庇护】衍生道纹的回合外临时发动；【必中】持续型同样封锁它（Segment 5）。"""
     engine, player, target = _engine()
     _cast_bizhong(engine, player, x=2)
+    target.dao_wen["招架"] = DaoWenInstance(
+        DaoWen(name="招架", formula="招架X", cost_type="消耗", cost_formula="X",
+               effect_formula=""), x_free=True)
 
     r = engine.combat.resolve_attack(player, target, hit_index=0,
                                      is_must_hit=False, parry=True)

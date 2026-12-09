@@ -43,9 +43,13 @@ def _learn(e, name):
 # ---------- 正常路径 ----------
 
 def test_common_daowen_always_learnable():
-    """正常路径：通用核心道纹不受副本门禁限制"""
+    """正常路径：通用核心道纹不受副本门禁限制
+
+    2026-12-07：【庇护】升为先天道纹（出生自带、学习池外），
+    四面体一的位置由【破碎】顶替，本用例改用 破碎/再生/脆弱。
+    """
     e = _engine("龙心谷")
-    for dw in ("庇护", "再生", "脆弱"):
+    for dw in ("破碎", "再生", "脆弱"):
         assert _learn(e, dw)["success"], f"通用道纹{dw}应可学习"
 
 
@@ -100,8 +104,11 @@ def test_can_learn_same_region_after_owning_one():
 
 
 def test_all_seven_common_daowen_are_learnable_outside_battle():
-    """七种道纹已归入通用道纹，局外学习统一开放。"""
-    for dw in ("全力", "必中", "飞行", "全速", "强化", "弱化", "压迫"):
+    """七种道纹已归入通用道纹，局外学习统一开放。
+
+    2026-12-07：【全速】改名【破碎】（学习池保留同名位，仍在通用道纹集合里）。
+    """
+    for dw in ("全力", "必中", "飞行", "破碎", "强化", "弱化", "压迫"):
         e = _engine("龙心谷")
         r = _learn(e, dw)
         assert r["success"], f"通用道纹{dw}应可通过局外【学习】习得：{r.get('error')}"

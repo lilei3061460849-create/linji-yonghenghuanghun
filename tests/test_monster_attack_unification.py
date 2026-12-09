@@ -5,9 +5,8 @@
   （＝当前法力）；prepare 直接给出 `hit_count` / `damage_budget` / `hits_schema`。
 - 逐击契约同名：每击显式提交 `target_ref` / `damage` / `dodge` / `blood_shadow`，
   与玩家侧 `prepare_attack` → `resolve_attack` 完全一致。
-- 怪物也会招架：【招架】是余次制道纹（2026-12-02 §七），与攻击者类型无关——受击方
-  身上的余次对每一次伤害消耗 1 次并减免等同结算时的当前法力，玩家与怪物同一套结算；
-  它不是逐击字段，旧推演稿带的 `parry` 键一律忽略。
+- 怪物也会招架：【招架】是【庇护】的衍生道纹（2026-12-06 用户裁定），与攻击者类型无关——
+  持有者支付1点当前法力，成功招架后返还本次支付的法力，适用任意伤害；玩家与怪物同一套结算。
 """
 import pytest
 
@@ -71,7 +70,8 @@ def test_prepare_exposes_the_same_contract_as_player_attacks():
         assert field in actor["hits_schema"][0], f"hits_schema 缺字段 {field}"
     assert "太极" not in {o["name"] for o in actor["daowen_options"]}, "太极只经攻击行动，不是道纹选项"
     target = actor["attack_target_options"][0]
-    assert target["can_parry"] is True and target["can_dodge"] is True   # 招架/闪避都是通用规则
+    # 招架是【庇护】衍生道纹：不持有就不能宣告；闪避仍是通用规则。
+    assert target["can_parry"] is False and target["can_dodge"] is True
 
 
 def test_monster_allocates_damage_freely_inside_the_budget():
@@ -147,10 +147,19 @@ def _engine_arena(tmp_path, *, player_mana=4, player_speed=4, monster_mana=5, mo
     return engine, player, monster
 
 
+def _grant_parry(entity):
+    from engine.models import DaoWen, DaoWenInstance
+    entity.dao_wen["招架"] = DaoWenInstance(
+        DaoWen(name="招架", formula="招架X", cost_type="消耗", cost_formula="X",
+               effect_formula=""), x_free=True)
+
+
 def test_player_parry_against_monster_hits_negates_a_real_hit():
-    """玩家招架怪物的真刀（通用规则·§七）：免疫该击伤害并返还1点速度。"""
-    _, combat, player, _ = _arena(monster_speed=3, monster_mana=5, player_speed=4)
+    """玩家招架怪物的真刀（【庇护】衍生道纹）：免疫该击伤害并返还本次支付的法力。"""
+    state, combat, player, _ = _arena(monster_speed=3, monster_mana=5, player_speed=4)
+    _grant_parry(state.player)
     speed_before = player.current_speed
+    mana_before = player.current_mana
     results = _submit(combat, [_hit("player:0", damage=5, parry=True),
                                _hit("player:0", damage=0),
                                _hit("player:0", damage=0)])
@@ -158,7 +167,8 @@ def test_player_parry_against_monster_hits_negates_a_real_hit():
     assert parried.get("parry_success") is True
     assert parried.get("damage_dealt") == 0
     assert player.current_hp == 100, "招架真刀不应掉血"
-    assert player.current_speed == speed_before, "招架真刀应返还速度"
+    assert player.current_speed == speed_before, "招架不再支付速度"
+    assert player.current_mana == mana_before, "招架真刀应返还本次支付的法力"
 
 
 def test_defense_total_is_capped_by_current_speed():
@@ -211,18 +221,20 @@ def test_wrong_hit_count_is_rejected():
 # 四、怪物也会招架：作为受击方走同一套招架结算
 # ============================================================================
 def test_monster_can_parry_the_player_attack(tmp_path):
-    """玩家打怪物时，怪物同样可以逐击招架（通用规则，与攻击者类型无关）。"""
+    """玩家打怪物时，怪物同样可以逐击招架（【庇护】衍生道纹，与攻击者类型无关）。"""
     from tests.attack_support import resolve_attack
 
     engine, player, monster = _engine_arena(tmp_path, player_mana=5, player_speed=2,
                                             monster_mana=3, monster_speed=3)
     engine.state.duel_turn = "player_side"
+    _grant_parry(monster)
     speed_before = monster.current_speed
+    mana_before = monster.current_mana
     out = resolve_attack(engine, parry=True)
     assert out.get("success"), out
     details = out["result"]["hits"]
     assert details[0].get("parry_success") is True
     assert monster.current_hp == 60, "怪物招架真刀应免疫该击伤害"
-    assert monster.current_speed == speed_before, "招架真刀应返还速度"
+    assert monster.current_speed == speed_before and monster.current_mana == mana_before
 
 

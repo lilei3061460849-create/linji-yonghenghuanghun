@@ -138,17 +138,19 @@ def test_tonghunbi_grants_caster_real_daowen_from_second_target():
     engine.execute_action("battle_start", {})
     engine.state.enemies.clear()
     enemy = Entity(name="怪甲", entity_type="怪物", blood_limit=100, current_hp=100)
-    _give_daowen(enemy, "全力", cost_type="异变")
+    # 2026-12-07：四面体三第四位待补，全力--反转--> 无可获得终点；
+    # 改用四面体一现行边 脆弱--反转--> 破碎。
+    _give_daowen(enemy, "脆弱", cost_type="异变")
     engine.state.enemies.append(enemy)
     engine.execute_action("round_start", {})
 
     r = engine.execute_action("use_resonance", {
         "source_daowen": "杀伐", "resonance_type": "反转", "target_daowen": "再生",
-        "second_target_ref": "enemy:0", "second_source_daowen": "全力",
+        "second_target_ref": "enemy:0", "second_source_daowen": "脆弱",
     })
     assert r["success"] is True
-    assert "全速" in engine.state.player.dao_wen, "施法者应永久获得全力反转后的全速"
-    assert "全力" not in enemy.dao_wen and "全速" in enemy.dao_wen
+    assert "破碎" in engine.state.player.dao_wen, "施法者应永久获得脆弱反转后的破碎"
+    assert "脆弱" not in enemy.dao_wen and "破碎" in enemy.dao_wen
 
 
 def test_first_cup_doubles_heal_and_no_longer_blocks_cancer():

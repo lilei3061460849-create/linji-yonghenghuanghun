@@ -1,19 +1,19 @@
 """道纹两分法（2026-12-01 用户裁定）：先天／后天，按获取方式分类。
 
-- 先天道纹：聚能／召唤／日灼／月蚀——**任何角色**（含[造物]）出生自带（2026-12-02 用户
+- 先天道纹：聚能／召唤／阴阳——**任何角色**（含[造物]）出生自带（2026-12-02 用户
   裁定"先天＝任何角色天生就有"）；不进任何获取池；不占死者之页；不计入命零碎片的
   "道纹数×5"。
-- 【招架】不是道纹：与【闪避】同为通用规则（规则正文·§七被动行动），人人可用，不登记
-  任何道纹计算器（2026-12-02 用户裁定）。
-- 后天道纹：经叙事修习／发现／学习／残韵／衍生获得；【太极】出自武学／武术修习，
-  是原【攻击】行动条目的道纹化改名，结算仍走攻击行动；不占死者之页。
+- 【招架】是【庇护】的衍生道纹（2026-12-06 用户裁定）：适用于任意伤害，支付并返还
+  当前法力，受【束缚】限制；它登记在注册表里，见 tests/test_parry_universal_rule.py。
+- 后天道纹：经叙事修习／发现／学习／残韵／衍生获得；【太极】是【阴阳】的衍生道纹
+  （2026-12-06 用户裁定），结算仍走攻击行动；不占死者之页。
 - 裁定 B（2026-12-02）：没有"普攻"——攻击必须持有【太极】，每次攻击支付 2X 次出手；
   基础出手 1 的角色本回合攻击不了（需【疯狂】/【癫狂之脑】把预算抬到 ≥2）。
   怪物／朋友／员工／造物构造即带【太极】（过渡口径，获取途径待用户裁定）。
-- 日灼X／月蚀X：X 是击数不是倍率；每击伤害在结算时读取发动者当前法力／当前速度，
+- 阴阳X：支付 X 法力，对[目标]造成 X 次伤害，每次伤害等同**支付后**的当前法力；
   每击独立走统一敌对伤害入口（格挡按击吸收，目标中途命零即停）。
 - 决策层：能攻击（预算≥2）时后天道纹优先、先天不抢；攻击不了时先天伤害项
-  （日灼／月蚀）与后天道纹一起按 prepare 顺序取第一个。
+  （阴阳）与后天道纹一起按 prepare 顺序取第一个。
 """
 import pytest
 
@@ -30,14 +30,14 @@ DaoWenEngine.register_all()
 
 # ---------------------------------------------------------------- 分类
 def test_exactly_two_classes_and_the_innate_set():
-    assert INNATE_DAOWEN == ("聚能", "召唤", "日灼", "月蚀")
+    # 2026-12-07 用户裁定：【庇护】升为先天；【逃离】也是先天（脱离战斗只能经它发动）。
+    assert INNATE_DAOWEN == ("聚能", "召唤", "阴阳", "庇护", "逃离")
     assert BIRTH_DAOWEN == INNATE_DAOWEN            # 出生自带集合＝先天集合（同义）
     assert MARTIAL_DAOWEN == ("太极",) and MONSTER_DEFAULT_MARTIAL == ("太极",)
     assert set(INNATE_DAOWEN) | set(MARTIAL_DAOWEN) <= set(DaoWenEngine._registry)
-    # 【招架】不是道纹（2026-12-02 用户裁定）：不登记、不分类。
-    assert "招架" not in DaoWenEngine._registry and "招架" not in INNATE_DAOWEN
-    with pytest.raises(ValueError):
-        DaoWenEngine.resolve("招架", 1)
+    # 【招架】是【庇护】的衍生道纹（2026-12-06 用户裁定）：登记，但不是先天。
+    assert "招架" in DaoWenEngine._registry and "招架" not in INNATE_DAOWEN
+    assert daowen_classification("招架") == "后天"
     assert {daowen_classification(n) for n in DaoWenEngine._registry} == {"先天", "后天"}
     for n in INNATE_DAOWEN:
         assert daowen_classification(n) == "先天"
@@ -45,9 +45,9 @@ def test_exactly_two_classes_and_the_innate_set():
         assert "造物" in daowen_origin(n)["acquire"] and "除外" not in daowen_origin(n)["acquire"]
     for n in set(DaoWenEngine._registry) - set(INNATE_DAOWEN):
         assert daowen_classification(n) == "后天"
-    assert daowen_origin("太极")["path"] == "武学／武术修习"
+    assert daowen_origin("太极")["source"] == "衍生（母本【阴阳】）"
     # 来源／修习途径／获取条件分列记录，不构成第三类
-    for n in ("杀伐", "太极", "日灼", "连击"):
+    for n in ("杀伐", "太极", "阴阳", "连击"):
         assert set(daowen_origin(n)) == {"class", "source", "path", "acquire"}
 
 
@@ -57,7 +57,7 @@ def test_innate_daowen_are_granted_at_birth_to_every_role_including_creations():
         e = Entity(f"角色-{etype}", etype, blood_limit=10, current_hp=10)
         assert set(INNATE_DAOWEN) <= set(e.dao_wen), (etype, list(e.dao_wen))
         assert all(e.dao_wen[n].x_free for n in INNATE_DAOWEN)
-    # 【太极】（后天·武学）只按过渡口径发给非玩家角色；轮回者不自带（获取途径待裁定）。
+    # 【太极】（【阴阳】衍生）只按过渡口径发给非玩家角色；轮回者不自带（获取途径待裁定）。
     player = Entity("轮回者", "轮回者", blood_limit=10, current_hp=10)
     creation = Entity("胚兽", "造物", blood_limit=6, current_hp=6)
     monster = Entity("怪", "怪物", blood_limit=6, current_hp=6)
@@ -112,7 +112,7 @@ def test_innate_and_martial_daowen_are_excluded_from_learning_and_discovery_pool
     kw = dict(owned=set(), region="罪孽都市", known=DaoWenEngine.list_all())
     for n in INNATE_DAOWEN:
         assert learnability_error(n, **kw) and "先天" in learnability_error(n, **kw)
-    assert learnability_error("太极", **kw) and "武学" in learnability_error("太极", **kw)
+    assert learnability_error("太极", **kw) and "衍生" in learnability_error("太极", **kw)
     # 对照：通用道纹在门禁下可学（不是把所有道纹一刀切拒掉）
     assert learnability_error("全力", **kw) is None
     pool = set(learnable_daowen_pool(owned=set(), region="罪孽都市", known=DaoWenEngine.list_all()))
@@ -155,7 +155,7 @@ def test_taiji_is_registered_but_resolves_through_the_attack_actions():
     assert prepared["result"]["hit_count"] == p.current_speed
 
 
-# ---------------------------------------------------------------- 日灼 / 月蚀
+# ---------------------------------------------------------------- 阴阳（取代日灼／月蚀）
 def _hit_engine():
     e, p, m, _ = _engine()
     p.current_mana, p.mana_limit = 5, 100
@@ -172,83 +172,78 @@ def _damage(r):
 
 
 def test_calc_carries_hit_source_not_a_precomputed_damage():
-    """每击伤害在结算时读取：calc 只带来源（法力／速度），不带预算好的伤害值。"""
+    """每次伤害在结算时读取：calc 只带来源（支付后法力），不带预算好的伤害值。"""
     target = Entity("靶", "怪物", blood_limit=9, current_hp=9)
-    rz = DaoWenEngine.resolve("日灼", 2, target=target)
-    ys = DaoWenEngine.resolve("月蚀", 2, target=target)
-    assert (rz["hits"], rz["hit_damage_from"], rz["cost_speed"], rz["cost_type"]) == (2, "法力", 2, "速度")
-    assert (ys["hits"], ys["hit_damage_from"], ys["cost"], ys["cost_type"]) == (2, "速度", 2, "消耗")
-    for calc in (rz, ys):
-        assert not any(k in calc for k in ("target_damage", "total_damage", "damage_per_hit"))
+    calc = DaoWenEngine.resolve("阴阳", 2, target=target)
+    assert (calc["hits"], calc["hit_damage_from"], calc["cost"], calc["cost_type"]) == (2, "支付后法力", 2, "消耗")
+    assert not any(k in calc for k in ("target_damage", "total_damage", "damage_per_hit"))
 
 
-def test_rizhuo_pays_speed_and_deals_x_hits_each_equal_to_current_mana():
+def test_yinyang_pays_mana_and_hits_for_post_payment_mana():
     e, p, m = _hit_engine()
-    r = _cast(e, "日灼", 2)
+    r = _cast(e, "阴阳", 2)
     assert r["success"], r
-    assert p.current_speed == 1 and p.current_mana == 5          # 速度X，不动法力
+    assert p.current_mana == 3 and p.current_speed == 3           # 支付法力2，不动速度
     dmg = _damage(r)
-    assert dmg["hits"] == 2 and dmg["per_hit"] == 5
-    assert m.current_hp == 200 - 2 * 5                            # X 击 × 当前法力，不是倍率
-    assert dmg["raw_damage"] == 10 and dmg["actual_damage"] == 10
+    assert dmg["hits"] == 2 and dmg["per_hit"] == 3               # 支付后当前法力
+    assert m.current_hp == 200 - 2 * 3                             # X 次 × 当前法力，不是倍率
+    assert dmg["raw_damage"] == 6 and dmg["actual_damage"] == 6
 
 
-def test_rizhuo_reads_mana_at_resolution():
+def test_yinyang_reads_mana_after_payment_at_resolution():
     e, p, m = _hit_engine()
-    r = _cast(e, "日灼", 1)
-    assert r["success"] and _damage(r)["per_hit"] == 5
+    r = _cast(e, "阴阳", 1)
+    assert r["success"] and _damage(r)["per_hit"] == 4             # 5-1＝4
     p.current_mana = 7
-    p.current_speed = 3
-    r = _cast(e, "日灼", 1)
-    assert r["success"] and _damage(r)["per_hit"] == 7           # 按结算时的当前法力
-
-
-def test_yueshi_pays_mana_and_deals_x_hits_each_equal_to_current_speed():
-    e, p, m = _hit_engine()
-    r = _cast(e, "月蚀", 2)
-    assert r["success"], r
-    assert p.current_mana == 3 and p.current_speed == 3           # 法力X，不动速度
-    dmg = _damage(r)
-    assert dmg["hits"] == 2 and dmg["per_hit"] == 3
-    assert m.current_hp == 200 - 2 * 3
+    r = _cast(e, "阴阳", 1)
+    assert r["success"] and _damage(r)["per_hit"] == 6             # 7-1＝6
 
 
 def test_each_hit_is_a_separate_damage_and_stops_when_target_dies():
     e, p, m = _hit_engine()
-    m.blood_limit = 7
-    m.current_hp = 7
-    r = _cast(e, "日灼", 3)                                        # 每击 5：第二击已命零
+    p.current_mana = 5
+    r = _cast(e, "阴阳", 5)                                        # 支付后法力 0：每击 0 点
+    assert r["success"], r
+    m.blood_limit = 5
+    m.current_hp = 5
+    p.current_mana = 7
+    r = _cast(e, "阴阳", 3)                                        # 支付后 4：每击 3 点
     assert r["success"], r
     dmg = _damage(r)
     assert dmg["died"] is True and m.current_hp == 0 and not m.is_alive
-    assert dmg["hits"] == 2                                         # 命中 2 击即停，不出第三击
+    assert dmg["hits"] == 2                                        # 命中 2 击即停，不出第三击
 
 
 def test_hit_damage_daowen_respect_block_per_hit():
     e, p, m = _hit_engine()
-    m.shield = 4                                                   # 格挡按击吸收：4 全吸在第一击
-    r = _cast(e, "日灼", 2)
+    m.shield = 2                                                   # 格挡按击吸收
+    r = _cast(e, "阴阳", 2)                                        # 支付后法力 3：两击各 3
     assert r["success"], r
     dmg = _damage(r)
-    assert dmg["shield_absorbed"] == 4
-    assert dmg["actual_damage"] == 10 - 4 and m.current_hp == 200 - 6
+    assert dmg["shield_absorbed"] == 2
+    assert dmg["actual_damage"] == 6 - 2 and m.current_hp == 200 - 4
 
 
 def test_hit_damage_daowen_cannot_exceed_affordable_x():
     e, p, m = _hit_engine()
-    r = _cast(e, "日灼", 4)                                        # 只有 3 速度
+    r = _cast(e, "阴阳", 6)                                        # 只有 5 法力
     assert not r["success"], r
-    r = _cast(e, "月蚀", 6)                                        # 只有 5 法力
-    assert not r["success"], r
-    assert p.current_speed == 3 and p.current_mana == 5 and m.current_hp == 200
+    assert p.current_mana == 5 and p.current_speed == 3 and m.current_hp == 200
 
 
 def test_x_zero_is_a_refusal_for_hit_damage_daowen():
     e, p, m = _hit_engine()
-    for name in ("日灼", "月蚀"):
-        r = _cast(e, name, 0)
-        assert r["success"] and r.get("skipped") is True, (name, r)
-    assert p.current_speed == 3 and p.current_mana == 5 and m.current_hp == 200
+    r = _cast(e, "阴阳", 0)
+    assert r["success"] and r.get("skipped") is True, r
+    assert p.current_mana == 5 and p.current_speed == 3 and m.current_hp == 200
+
+
+def test_rizhuo_and_yueshi_are_only_legacy_read_aliases():
+    """日灼／月蚀不再是现行道纹，只在读入边界映射到【阴阳】。"""
+    from engine.daowen import normalize_daowen_name
+    for legacy in ("日灼", "月蚀"):
+        assert legacy not in DaoWenEngine._registry
+        assert normalize_daowen_name(legacy) == "阴阳"
 
 
 # ---------------------------------------------------------------- 决策层：先天是兜底不是首选
@@ -269,7 +264,7 @@ def _raise_monster_budget(m, attacks=1):
 
 
 def test_monster_with_budget_one_falls_back_to_innate_damage_not_summon():
-    """裁定 B：基础出手 1 的怪物攻击不了；兜底只取先天伤害项（日灼／月蚀），不选聚能／召唤。"""
+    """裁定 B：基础出手 1 的怪物攻击不了；兜底只取先天伤害项（阴阳），不选聚能／召唤。"""
     from tests.monster_phase_support import resolve_monster_phase
     from engine.gamedata import MONSTER_DEFAULT_MARTIAL
     e, p, m = _monster_engine_for_decision()
@@ -282,12 +277,11 @@ def test_monster_with_budget_one_falls_back_to_innate_damage_not_summon():
     assert set(names) & set(INNATE_DAOWEN)                           # 先天仍是合法选项，不隐藏
     assert snapshot["base_attack_actions"] == 0                      # 预算 1 付不起太极 2 出手
     hp_before = p.current_hp
-    mana_before, speed_before = m.current_mana, m.current_speed
     resolve_monster_phase(e.combat)
-    # 日灼（付速度 2，每击＝法力 4 → 8）或月蚀（付法力 2，每击＝速度 2 → 4）：两者必居其一
+    # 阴阳（付法力 X，每击＝支付后法力）：X 与击数由兜底逻辑自选，只要求真实造成伤害。
     dealt = hp_before - p.current_hp
-    assert dealt in (2 * mana_before, 2 * speed_before), (dealt, m.current_mana, m.current_speed)
-    assert dealt > 0 and e.state.temp_friends == []                 # 没有召唤、也没有白白跳过
+    assert dealt > 0, (dealt, m.current_mana, m.current_speed)
+    assert e.state.temp_friends == []                               # 没有召唤、也没有白白跳过
 
 
 def test_monster_with_budget_two_attacks_instead_of_innate():
@@ -337,7 +331,7 @@ def test_placeholder_backend_falls_back_to_innate_damage_when_attack_is_unafford
     assert prepared["result"]["actors"][0]["base_attack_actions"] == 0
     decision = PlaceholderBackend().decide(e.get_state(), e.get_available_actions())
     actor = decision.params["choices"][0]
-    assert actor["daowen"] is not None and actor["daowen"]["name"] in {"日灼", "月蚀"}
+    assert actor["daowen"] is not None and actor["daowen"]["name"] == "阴阳"
     assert actor["attack_actions"] == []
     hp_before = p.current_hp
     r = AIPlayer(e, backend=PlaceholderBackend(), auto_validate=False).play_turn()
@@ -346,7 +340,7 @@ def test_placeholder_backend_falls_back_to_innate_damage_when_attack_is_unafford
 
 
 def test_ally_autonomous_action_uses_acquired_first_then_innate_damage_then_attack():
-    # 预算 1 的朋友攻击不了：有后天道纹用后天；否则用先天伤害项（日灼／月蚀）。
+    # 预算 1 的朋友攻击不了：有后天道纹用后天；否则用先天伤害项（阴阳）。
     e, p, m, _ = _engine()
     friend = Entity("岩行者", "朋友", blood_limit=40, current_hp=40,
                     attack_count=2, attack_power=3)
@@ -357,7 +351,7 @@ def test_ally_autonomous_action_uses_acquired_first_then_innate_damage_then_atta
     assert r["success"], r
     assert r["result"]["acted_count"] == 1
     action = r["result"]["allies"][0]["actions"][0]
-    assert action["kind"] == "daowen" and action["name"] in {"日灼", "月蚀"}
+    assert action["kind"] == "daowen" and action["name"] == "阴阳"
     assert sum(x.current_hp for x in e.state.enemies) < hp_before
     assert e.state.temp_friends == []                              # 没有偷偷召唤
 

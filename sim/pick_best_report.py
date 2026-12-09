@@ -335,49 +335,74 @@ def play_and_record(region: str, seed: int, battles: int = 7):
                             return invalid
                         continue
                     break
+                # 交替出手：一个世界回合内双方都可能各出手多次。引擎只在双方余手都用尽
+                # 时才打开 round_end（子阶段 await_round_end），所以这里必须反复
+                # 「玩家行动 → 朋友/员工 → 怪物阶段」直到本回合真的收尾，
+                # 而不是每回合只走一遍就把 round_end 交上去（旧写法会以
+                # 「round_end 要求 await_round_end，当前为 player_actions」判无效局）。
                 idx = 1
-                for res in ai.take_turn():
-                    lines.extend(BR.format_player_action(
-                        idx, engine.state.player.name, res))
-                    idx += 1
-                ai.resolve_pending_redemption()
-                # [朋友]/[员工]自主出手
-                ap = engine.execute_action("resolve_ally_phases", {})
-                for entry in (ap.get("result", {}).get("allies") or []):
-                    for act in entry.get("actions", []):
-                        lines.extend(BR.format_player_action(idx, entry["ally"], act.get("detail") or {}))
-                        idx += 1
-
-                # 怪物准则·困境：陷入困境时强制在【逃跑】与【进化】中二选一，每场限一次。
-                # 引擎只负责标注困境，须由扮演怪物方的 AI 主动调用，
-                # 此前战报生成器从不调用，导致该机制在战报中从未出现。
-                lines.extend(_resolve_monster_plight(engine, rng))
-                if not engine.state.player or not engine.state.player.is_alive:
-                    break
-                if not _active_enemies():
-                    if _pending_arrivals():
-                        invalid = _advance_empty_round()
-                        if invalid:
-                            return invalid
-                        continue
-                    lines.extend(BR.format_round_end({}, engine.state.player,
-                                                     engine.state.enemies))
-                    break
-                # 每次只结算一个 actor：推进到双方都无出手权（await_round_end）。
                 details: list = []
                 mp = {"result": {}}
-                for _ in range(12):
+                battle_over = False
+                for _alt in range(12):
                     if engine.state.combat_subphase == "await_round_end":
                         break
+                    acts = ai.take_turn()
+                    for res in acts:
+                        lines.extend(BR.format_player_action(
+                            idx, engine.state.player.name, res))
+                        idx += 1
+                    ai.resolve_pending_redemption()
+                    if not engine.state.player or not engine.state.player.is_alive:
+                        battle_over = True
+                        break
+                    if not acts:
+                        # 本回合还有出手额度，但没有任何合法/值得做的行动：
+                        # 按规则【跳过】结束己方回合（不占主动出手），否则优先权
+                        # 会永远悬在玩家侧，双方都收不掉这个回合。
+                        engine.execute_action("skip", {})
+                        if engine.state.combat_subphase == "await_round_end":
+                            break
+                    # [朋友]/[员工]自主出手
+                    ap = engine.execute_action("resolve_ally_phases", {})
+                    for entry in (ap.get("result", {}).get("allies") or []):
+                        for act in entry.get("actions", []):
+                            lines.extend(BR.format_player_action(idx, entry["ally"], act.get("detail") or {}))
+                            idx += 1
+
+                    # 怪物准则·困境：陷入困境时强制在【逃跑】与【进化】中二选一，每场限一次。
+                    # 引擎只负责标注困境，须由扮演怪物方的 AI 主动调用，
+                    # 此前战报生成器从不调用，导致该机制在战报中从未出现。
+                    lines.extend(_resolve_monster_plight(engine, rng))
+                    if not engine.state.player or not engine.state.player.is_alive:
+                        battle_over = True
+                        break
+                    if not _active_enemies():
+                        if _pending_arrivals():
+                            invalid = _advance_empty_round()
+                            if invalid:
+                                return invalid
+                        else:
+                            lines.extend(BR.format_round_end({}, engine.state.player,
+                                                             engine.state.enemies))
+                            battle_over = True
+                        break
+                    # 每次只结算一个 actor：推进到双方都无出手权（await_round_end）。
                     mp = _resolve_monster_turn(engine)
                     if not mp.get("success"):
                         # 同上：命零后的死者之页中断不是 bug，跳出怪物阶段走死亡结算。
                         if not engine.state.player or not engine.state.player.is_alive:
+                            battle_over = True
                             break
                         return {"invalid": True,
                                 "reason": f"monster_phase:{mp.get('error')}"}
                     details.extend(mp.get("result", {}).get("details", []))
+                    if mp["result"].get("player_dead"):
+                        battle_over = True
+                        break
                 lines.extend(BR.format_monster_hits(idx, details))
+                if battle_over:
+                    break
                 re_ = engine.execute_action("round_end", {})
                 if not re_.get("success"):
                     # 怪物阶段致轮回者命零：死者之页中断挡住 round_end 属正常结局，
@@ -401,6 +426,13 @@ def play_and_record(region: str, seed: int, battles: int = 7):
                 # 空刀）。这是规则允许的结局、不是 bug，不得误报 invalid，也不参与评选。
                 return {"invalid": False, "cleared": battle_no - 1, "died": False,
                         "unresolved": True, "hp_before_crown": None, "lines": lines}
+
+            # 【逃离】达标后战斗已经结束（phase 回到 pre_battle、enemies 清空）：
+            # 本场没有战斗可结算，也不产碎片——是合法的「没打赢」，不是引擎错误。
+            if engine.state.phase != "in_combat":
+                return {"invalid": False, "cleared": battle_no - 1, "died": False,
+                        "unresolved": True, "escaped": True,
+                        "hp_before_crown": None, "lines": lines}
 
             # 第7场结束即触发【最终的冠冕】：先记录此刻血量
             hp_now = engine.state.player.current_hp

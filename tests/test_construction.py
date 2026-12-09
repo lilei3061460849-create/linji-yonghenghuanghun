@@ -1,4 +1,4 @@
-"""构造术一期：构建门槛、逐击挂层与永焰/脆化/震爆/粘滞结算。
+"""构造术一期：构建门槛、逐击挂层与永焰/脆化/震爆/粘滞结算（招架＝【庇护】衍生道纹）。
 
 规则事实源：《规则正文·构造术》（2026-11-10）。
 - 构建声明在 prepare_attack 锁定（一次攻击一种结构；不限定构建者身份）；
@@ -29,11 +29,16 @@ def _fast_player(engine):
 
 
 def _spiky_monster(engine, name="靶怪", hp=100):
-    """带速度的怪物（能招架/闪避）。"""
+    """带速度/法力的怪物（能闪避，且因持有【招架】而能招架）。"""
+    from engine.models import DaoWen, DaoWenInstance
     m = Entity(name=name, entity_type="怪物", blood_limit=hp, current_hp=hp,
                mana_limit=20, current_mana=20,
                speed_limit=4, current_speed=4,
                attack_count=2, attack_power=3)
+    # 【招架】是【庇护】的衍生道纹（2026-12-06）：不持有就不能宣告，夹具显式授予。
+    m.dao_wen["招架"] = DaoWenInstance(
+        DaoWen(name="招架", formula="招架X", cost_type="消耗", cost_formula="X",
+               effect_formula=""), x_free=True)
     engine.state.enemies.append(m)
     return m
 
@@ -294,7 +299,7 @@ def test_zhenbao_detonates_on_real_parry():
          "parry": False, "blood_shadow": False}])
     assert engine.combat.structure_layers(m, "震爆") == 1
     hp_before = m.current_hp
-    speed_before = m.current_speed
+    mana_before = m.current_mana
     token, _ = _prepare(engine)
     r = _resolve(engine, token, [
         {"target_ref": "enemy:0", "damage": 5, "dodge": False,
@@ -305,7 +310,7 @@ def test_zhenbao_detonates_on_real_parry():
     assert hit["zhenbao"]["damage"] == 1
     assert hit["zhenbao"]["layers"] == 1
     assert m.current_hp == hp_before - 1
-    assert m.current_speed == speed_before, "招架-1速度+返还1速度"
+    assert m.current_mana == mana_before, "招架付1点法力+真刀返还1点"
     assert engine.combat.structure_layers(m, "震爆") == 0
 
 
@@ -330,8 +335,8 @@ def test_zhenbao_detonates_on_empty_parry_and_stacks():
         {"target_ref": "enemy:0", "damage": 0, "dodge": False,
          "parry": True, "blood_shadow": False}])
     hit = r["result"]["hits"][0]
-    assert hit["parry_success"] is False, "空刀招架不返还速度、不算成功招架"
-    assert hit["note"] == "招架空刀：未返还速度"
+    assert hit["parry_success"] is False, "空刀招架不返还法力、不算成功招架"
+    assert hit["note"] == "招架空刀：靶怪免疫0点伤害，未返还法力"
     assert hit["zhenbao"]["damage"] == 3
     assert m.current_hp == hp_before - 3
     assert engine.combat.structure_layers(m, "震爆") == 0

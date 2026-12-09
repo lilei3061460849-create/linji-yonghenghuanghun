@@ -317,6 +317,60 @@ class DamageDeathMixin:
         loss = old - new
         return max(0, old - loss * (repeats + 1))
 
+    # ---------- 【破碎】（2026-12-07 用户裁定，取代旧【全速】）----------
+    def _consume_posui(self, entity: Entity) -> list[int]:
+        """取走【破碎】全部层数并移除状态，返回各层数值（空列表＝未生效）。
+
+        「接下来受到的每次伤害」是一个固定窗口：窗口内的每次伤害都按登记时的 X
+        复制，不是逐次递减的次数量。消费点固定在 _apply_hostile_damage 入口
+        （每次敌对伤害结算一次），故一次攻击的多段伤害各算一次窗口。
+        """
+        statuses = [status for status in list(getattr(entity, "status_effects", []) or [])
+                    if status.name == "破碎" and not status.is_expired and status.value > 0]
+        if not statuses:
+            return []
+        values = [max(0, int(status.value)) for status in statuses]
+        for status in statuses:
+            entity.status_effects.remove(status)
+        return values
+
+    def _apply_posui_copies(self, target: Entity, amount: int,
+                            copies: int, damage_ctx: EffectContext) -> list[dict]:
+        """按原伤害数值逐份复制，固定值直接扣生命。
+
+        口径（2026-12-07 用户裁定）：
+          * 复制份与原伤害**数值完全相同**——不重算来源、法力、攻击段数或任何伤害修正；
+          * 复制份不再过护盾/减伤/倍率（裁定「按固定值直接扣生命」）；
+          * 每份仍是一笔真实的「失去生命」：登记失血账、判命零，并参与「失去生命后」
+            反应；但不另开「受到伤害前/后」窗口，也不再触发另一层【破碎】。
+        """
+        effects: list[dict] = []
+        for index in range(max(0, int(copies))):
+            if target is None or not target.is_alive or amount <= 0:
+                break
+            hp_before = target.current_hp
+            self._hp_loss_recording += 1  # 由随后的 _record_hp_loss_event 接管
+            previous_ctx = self._hp_loss_ctx
+            self._hp_loss_ctx = damage_ctx
+            try:
+                target.current_hp = max(0, target.current_hp - amount)
+            finally:
+                self._hp_loss_recording -= 1
+                self._hp_loss_ctx = previous_ctx
+            lost = max(0, hp_before - target.current_hp)
+            record = self._record_hp_loss_event(
+                target, lost, damage_ctx, subtype="damage_copy",
+                tags_extra={"posui"})
+            died = (self._check_hp_zero_death(target, ctx=damage_ctx)
+                    if target.current_hp <= 0 else False)
+            effects.append({
+                "type": "damage_copy", "index": index + 1,
+                "target": target.name, "amount": amount, "lost": lost,
+                "hp_after": target.current_hp, "died": died,
+                "hp_loss_ctx": record,
+            })
+        return effects
+
     def _engine_owns(self, entity: Entity) -> bool:
         if entity is None:
             return False
@@ -585,10 +639,14 @@ class DamageDeathMixin:
     def _apply_hostile_damage(self, target: Entity, amount: int,
                               damage_type: str = DamageType.NORMAL.value,
                               source: Optional[Entity] = None,
-                              ctx: Optional[EffectContext | dict] = None) -> dict:
+                              ctx: Optional[EffectContext | dict] = None,
+                              parry: bool = False) -> dict:
         """
         对target造成外部/敌对伤害的统一入口（通过 HookManager 全生命周期调度）。
         ctx 为兼容层来源上下文，不改变既有伤害结算顺序和返回核心字段。
+
+        parry=True：受击方在本次结算前宣告【招架】（【庇护】衍生道纹，2026-12-06 裁定）。
+        招架适用于任意伤害，不只攻击；攻击的逐击路径走 resolve_attack 的同名结算。
         """
         # 【百炼】窗口标记：使用消耗品期间伤害数值翻倍（同步窗口内设置）。
         _bailian_mult = int(getattr(self.state, "_consumable_effect_multiplier", 1) or 1)
@@ -627,19 +685,50 @@ class DamageDeathMixin:
             return {"raw_damage": amount, "actual_damage": 0, "shield_absorbed": 0,
                     "hp_after": target.current_hp, "died": False,
                     "blocked_by": "蒙蔽"}
+        # 【招架】（【庇护】衍生道纹）：适用于任意伤害。显式宣告，或目标身上挂着
+        # 预先施加的「招架」状态——后者在敌方回合内生效，不构成回合外行动。
+        # 【代价】与直接失去生命不是伤害，不走招架。
+        parry_failure: Optional[dict] = None
+        if not parry and amount > 0 and target.has_status("招架"):
+            parry = True        # 预挂招架状态：每次受到伤害消耗1层
+        if parry and amount > 0:
+            outcome, _ = self._declare_parry(target, damage=amount, declaring_actor=source)
+            if outcome is not None and outcome.get("parry_success"):
+                return {"raw_damage": amount, "actual_damage": 0, "shield_absorbed": 0,
+                        "hp_after": target.current_hp, "died": False,
+                        "parry": outcome, "note": outcome.get("note", "")}
+            parry_failure = outcome    # 失败如实记录在明细里：照常结算伤害
         # 结算生命周期：深度/预算保险丝与可追踪性统一由 ResolutionContext 记账
         # （见 engine/resolution.py）。阈值 64 与既有 MAX_EFFECT_CHAIN_DEPTH 同义，
         # 实测合法峰值 5，故行为不变——只在真出现 A→B→A 循环时截断成可诊断异常。
         hp_before = target.current_hp
         shield_before = getattr(target, "shield", 0)
+        # 【破碎】（2026-12-07 用户裁定，取代旧【全速】）：目标接下来受到的
+        # **每次**伤害额外复制X次。层数在本次结算入口取一次快照——复制份属于
+        # 同一次结算窗口，不因为多段伤害而在各段之间递减；窗口在本次结算结束后
+        # 一次性消费（与【脆弱】的合并落地同一口径，避免复制份自我增殖）。
+        posui_values = self._consume_posui(target) if amount > 0 and damage_type != "代价" else []
         with resolution_frame(self, KIND_DAMAGE, damage_ctx.source,
                               getattr(target, "name", "?"), amount):
             self._hp_loss_recording += 1  # 伤害失血由 _record_hp_loss_event 接管，抑制兜底钩子
             try:
                 detail = self._apply_hostile_damage_inner(
                     target, amount, damage_type, source, damage_ctx, legacy_ctx)
+                if parry_failure is not None:
+                    detail["parry"] = parry_failure
                 # 饥荒的偏爱：造成实际伤害后，削减目标等量法限；当前法力同步封顶。
                 # 只在统一敌对伤害入口结算，避免道纹/攻击等不同来源重复触发。
+                # 复制份在原件完整落地（含招架/庇护整笔免疫、格挡、减伤、命零）之后
+                # 才结算：原伤害没落地就没有"受到的伤害"可复制。
+                if posui_values and detail.get("actual_damage", 0) > 0:
+                    copies = sum(posui_values)
+                    detail["posui"] = {
+                        "copies": copies,
+                        "layers": posui_values,
+                        "damage_copied": amount,
+                        "effects": self._apply_posui_copies(
+                            target, amount, copies, damage_ctx),
+                    }
                 if (source is not None and "饥荒的偏爱" in getattr(source, "preferences", [])
                         and isinstance(detail, dict) and not detail.get("no_op")):
                     mana_loss = min(max(0, int(getattr(target, "mana_limit", 0))),
@@ -687,7 +776,8 @@ class DamageDeathMixin:
             if cuihua_bonus > 0:
                 amount = validate_damage_amount(
                     amount + cuihua_bonus, "CombatEngine.脆化加成.result")
-        # 攻击招架只在 resolve_attack 的逐击攻击路径中结算（通用规则·§七）；此通用伤害入口不处理招架。
+        # 攻击的逐击招架在 resolve_attack 结算（同一套 _declare_parry）；此处只处理
+        # 显式 parry 参数与预挂状态的通用伤害，不重复结算。
         # 道纹持续状态则在格挡之后进入同一 X 排序窗口。
         # 癫狂之脑（通用遗物池，2026-10-03 新增）：你受到的**攻击伤害**翻倍。
         # 只翻攻击行动造成的伤害（subtype=attack；含被万钧印改道的自攻）；

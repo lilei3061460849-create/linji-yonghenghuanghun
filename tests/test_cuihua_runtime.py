@@ -6,11 +6,11 @@ from tests.test_daowen_wiring import _engine,_give,_monster
 def setup(suffix):
     e=_engine('cuihua_'+suffix);p=e.state.player
     e.state.relics=[]  # 隔离随机遗物；本套件不测试其被动效果。
-    _give(p,'催化');_give(p,'不死');_give(p,'全速')
+    _give(p,'催化');_give(p,'不死');_give(p,'迟滞')
     a=_monster(e,'目标',hp=100)
     e.execute_action('round_start',{})
     p.dao_wen['不死'].cooldown_remaining=5
-    p.dao_wen['全速'].cooldown_remaining=7
+    p.dao_wen['迟滞'].cooldown_remaining=7
     return e,p,a
 
 
@@ -43,11 +43,11 @@ def test_selected_source_cannot_then_be_used_normally_while_still_cooling():
 
 def test_two_distinct_types_each_fire_once_with_their_own_x():
     e,p,a=setup('two');speed=p.current_speed
-    result=call(e,[step(x=3),step('全速',x=1)],x=2)
+    result=call(e,[step(x=3),step('迟滞',x=1)],x=2)
     assert result['success'],result
     assert p.get_status_effects('不死')[0].remaining_rounds==3
-    assert p.has_status('全速') and p.dao_wen['催化'].cooldown_remaining==4
-    assert [part['daowen'] for part in result['execution']['effects']]==['不死','全速']
+    assert p.has_status('迟滞') and p.dao_wen['催化'].cooldown_remaining==4
+    assert [part['daowen'] for part in result['execution']['effects']]==['不死','迟滞']
 
 
 @pytest.mark.parametrize('mode',['missing','duplicate','not_cooling','frozen','wrong_target','x_zero','wrong_count'])
@@ -149,7 +149,7 @@ def test_public_action_schema_lists_required_catalysis_candidates_without_mutati
     action=next(row for row in actions if row['action_type']=='use_daowen'
         and row['params_schema'].get('daowen_name')=='催化')
     schema=action['params_schema']['catalysis_steps']
-    assert schema['required'] and {row['name'] for row in schema['holders']['player:0']}=={'不死','全速'}
+    assert schema['required'] and {row['name'] for row in schema['holders']['player:0']}=={'不死','迟滞'}
     assert {name:dict(inst.__dict__) for name,inst in p.dao_wen.items()}==before
 
 

@@ -50,13 +50,14 @@ def test_learning_two_daowen_applies_all_names(tmp_path):
     # 而夹具 11/8/6 → [血限]66 只有 2 种额度。抬到 90 得 3 种额度；只改本条、
     # 不动共享夹具，因为「休整」额度按血限百分比计，别处断言依赖 [血限]66。
     engine.state.player.blood_limit = 90
-    # 开局仅持【杀伐】，一次学习 再生/庇护 两个转化道纹。
+    # 开局仅持【杀伐】，一次学习 再生/破碎 两个通用核心道纹。
+    # 2026-12-07：【庇护】升先天（学习池外），四面体一的位置由【破碎】顶替。
     r = engine.execute_action("pre_battle_action", {
         "sub_action": "学习", "sub": "daowen", "tier": 2,
-        "names": ["再生", "庇护"],
+        "names": ["再生", "破碎"],
     })
     assert r["success"], r.get("error")
-    assert {"再生", "庇护"} <= set(engine.state.player.dao_wen)
+    assert {"再生", "破碎"} <= set(engine.state.player.dao_wen)
 
 
 def test_spell_learning_sub_is_retired_but_daowen_still_works(tmp_path):

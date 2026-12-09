@@ -300,20 +300,22 @@ def test_evolution_pool_tracks_player_build():
     边界：借用池随玩家构筑变化 —— 这正是该裁定的设计目的。
     玩家越依赖某条公式化路线，越可能被怪物复制反制。
     """
-    e1, _ = _plight_engine(("杀伐", "庇护", "怜悯"))
+    e1, _ = _plight_engine(("杀伐", "脆弱", "怜悯"))
     opts1 = e1.combat.get_plight_evolution_options()[0]["borrowable_daowen"]
     e2, _ = _plight_engine(("切割", "贯穿"))
     opts2 = e2.combat.get_plight_evolution_options()[0]["borrowable_daowen"]
-    assert set(opts1) == {"杀伐", "庇护", "怜悯"}
-    assert set(opts2) == {"杀伐", "切割", "贯穿"}
+    # 先天道纹（聚能/召唤/阴阳/庇护/逃离）不计入借用池：它们不是构筑变量。
+    assert {"杀伐", "脆弱", "怜悯"} <= set(opts1)
+    assert "庇护" not in opts1 and "聚能" not in opts1
+    assert {"杀伐", "切割", "贯穿"} <= set(opts2)
     assert opts1 != opts2, "借用池必须随玩家构筑变化"
 
 
 def test_evolution_still_costs_mutation():
     """边界：改动不得绕过原有代价（异变5X）与每场一次限制"""
-    e, m = _plight_engine(("庇护",))
-    r = e.execute_action("declare_evolution", {"monster": "困境怪", "daowen": "庇护", "x": 2})
+    e, m = _plight_engine(("脆弱",))
+    r = e.execute_action("declare_evolution", {"monster": "困境怪", "daowen": "脆弱", "x": 2})
     assert r["success"]
     assert m.mutation_count == 10, "异变代价应为5X=10"
-    r2 = e.execute_action("declare_evolution", {"monster": "困境怪", "daowen": "庇护", "x": 1})
+    r2 = e.execute_action("declare_evolution", {"monster": "困境怪", "daowen": "脆弱", "x": 1})
     assert not r2["success"], "每场战斗限一次"

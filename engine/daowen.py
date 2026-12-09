@@ -40,7 +40,9 @@ def is_reserved_slot(name) -> bool:
 # 【血债】改名【连击】并扩为多支付道纹，旧名只许在读入边界被映射。
 # 【血债】→【连击】是 2026-10-22 的改名；2026-11-09 第二轮的衍生道纹改名
 # （连珠→虚耗等）同样只在读入边界生效，别名表以 engine/derivatives.py 为唯一事实源。
+# 日灼／月蚀：2026-12-06 用户裁定由【阴阳】取代，旧档面板与旧存档在读入边界落到【阴阳】。
 LEGACY_DAOWEN_ALIASES = {"血债": "连击", "操作": "操纵", "透支": "聚能",
+                         "日灼": "阴阳", "月蚀": "阴阳",
                          **derivative_rules.DERIVATIVE_ALIASES}
 
 
@@ -82,7 +84,7 @@ class DaoWenEngine:
 
     # 雇佣发现池：七种原怪物道纹已统一归入通用道纹；雇佣仍从这七种中发现候选。
     HIRE_COMMON_DAOWEN = [
-        "全力", "必中", "飞行", "全速", "强化", "弱化", "压迫",
+        "全力", "必中", "飞行", "破碎", "强化", "弱化", "压迫",
     ]
 
     # 波及X：选择X个目标建立/解除无限期效果分摊关系；X决定目标数与法力消耗。
@@ -155,7 +157,7 @@ class DaoWenEngine:
         2026-12-02 用户裁定（§六）：免疫的对象从"失去生命"改为"被选中"——敌方
         选取受庇护者作为[目标]的那一次效果整笔失效，每次选中消耗 1 次。攻击按击计
         （每一击是一次选中，与必中"每次选中消耗1次"同一口径）；道纹按一次发动计
-        （日灼X 的 X 击只消耗 1 次）。不再在生命写入钩子上拦截失血：不选中的失血
+        （阴阳X 的 X 次伤害只消耗 1 次选中）。不再在生命写入钩子上拦截失血：不选中的失血
         （永焰、代价、直接失去生命）不受庇护约束；友方/自身发动的效果也不消耗次数。
         庇护仍是**纯次数型**——只有"下X次"次数，没有回合倒计时（remaining_rounds=-1），
         也不可被【回响】选中。消耗点见 CombatEngine.consume_shelter_on_selection。
@@ -169,6 +171,9 @@ class DaoWenEngine:
             "shelter_charges": x,
             "summary": f"支付：法力{x}，使{target_name}免疫敌方将其选为目标的下{x}次效果"
         }
+
+    # 【招架】是【庇护】的衍生道纹（2026-12-06 用户裁定）：事实源在 engine/derivatives.py
+    # 的「庇护 → 招架」条目，计算函数由衍生注册循环统一挂进注册表，这里不写第二套。
 
     # 【脆弱】原【连击】的通用四面体一格改由【脆弱】承接。
     # 纯次数型：状态 value=X、remaining_rounds=-1（不按回合递减），下一次实际
@@ -286,7 +291,10 @@ class DaoWenEngine:
     
     @staticmethod
     def calculate_shufu(x: int, target: Entity = None) -> dict:
-        """束缚X：支付：冷却2X。使[目标]无法发动道纹（以攻击行动发动的【太极】不受本条影响），持续X。"""
+        """束缚X：支付：冷却2X。使[目标]无法发动道纹（含以攻击行动发动的【太极】），持续X。
+
+        2026-12-06 用户裁定：【束缚】禁止目标发动所有道纹，不设太极豁免。
+        """
         target_name = target.name if target is not None else "未选定目标"
         return {
             "dao_wen": "束缚",
@@ -294,8 +302,8 @@ class DaoWenEngine:
             "cost_type": CostType.COOLDOWN.value,
             "cost": 2 * x,
             "duration": x,
-            "effect": "无法发动道纹（攻击行动除外）",
-            "summary": f"冷却{2 * x}场，使{target_name}无法发动道纹（攻击行动除外），持续{x}"
+            "effect": "无法发动道纹（含以攻击行动发动的【太极】）",
+            "summary": f"冷却{2 * x}场，使{target_name}无法发动道纹（含【太极】），持续{x}"
         }
     
     @staticmethod
@@ -352,48 +360,28 @@ class DaoWenEngine:
             "summary": f"支付{2 * x}次出手，获得等同20X%属性点的法力和速度（属性点{points}→各+{gain}）",
         }
 
-    # ---- 先天道纹：日灼／月蚀（2026-12-01 用户裁定）----
-    # X＝击数，不是倍率。每击伤害在**结算时**读取发动者的当前法力（日灼）／当前速度（月蚀）。
-    # 每一击都是独立的一次"伤害"（不是直接失去生命）：逐击走统一敌对伤害入口，
-    # 格挡、庇护免疫等对单次伤害生效的规则按击结算（招架是只对攻击生效的通用规则，不作用于道纹伤害）。
+    # ---- 先天道纹：【阴阳】（2026-12-06 用户裁定，取代原【日灼】／【月蚀】）----
+    # 【阴阳 X】：支付 X 法力，对[目标]造成 X 次等同于支付后当前法力的伤害。
+    # 支付与伤害读取是**同一串行过程**：先付 X 法力，再按支付后的当前法力逐击取伤害，
+    # 每一击都是独立的一次伤害（不是直接失去生命），逐击走统一敌对伤害入口——
+    # 格挡、庇护免疫、招架（【庇护】衍生道纹，对任何伤害生效）都按击结算；目标中途命零即停。
+    # 原【日灼】【月蚀】不再是现行道纹，只保留读入兼容别名（见 LEGACY_DAOWEN_ALIASES）。
     @staticmethod
-    def calculate_rizhuo(x: int, target: Entity = None) -> dict:
-        """日灼X：支付：速度X。对[目标]造成X击伤害，每击伤害等同结算时你的当前法力。"""
+    def calculate_yinyang(x: int, target: Entity = None) -> dict:
+        """阴阳X：支付：法力X。对[目标]造成X次伤害，每次伤害等同支付后的当前法力。"""
         target_name = target.name if target is not None else "未选定目标"
         return {
-            "dao_wen": "日灼", "x": x,
-            "cost_type": CostType.FATIGUE.value, "cost_speed": x,
-            "hits": x, "hit_damage_from": "法力",
-            "summary": f"支付：速度{x}，对{target_name}造成{x}击伤害，每击等同你的当前法力",
-        }
-
-    @staticmethod
-    def calculate_yueshi(x: int, target: Entity = None) -> dict:
-        """月蚀X：支付：法力X。对[目标]造成X击伤害，每击伤害等同结算时你的当前速度。"""
-        target_name = target.name if target is not None else "未选定目标"
-        return {
-            "dao_wen": "月蚀", "x": x,
+            "dao_wen": "阴阳", "x": x,
             "cost_type": CostType.MANA.value, "cost": x,
-            "hits": x, "hit_damage_from": "速度",
-            "summary": f"支付：法力{x}，对{target_name}造成{x}击伤害，每击等同你的当前速度",
+            "hits": x, "hit_damage_from": "支付后法力",
+            "summary": f"支付：法力{x}，对{target_name}造成{x}次伤害，每次伤害等同支付后的当前法力",
         }
 
-    # ---- 后天道纹：太极（武学／武术修习；原【攻击】行动道纹化改名，机制不变）----
+    # ---- 后天道纹：太极（【阴阳】的衍生道纹；2026-12-06 用户裁定）----
     # 它的结算路径是攻击行动（prepare_attack／resolve_attack 两阶段逐击流程），不是 use_daowen
     # 单步：X＝攻击次数（每次攻击各占1次出手、击数＝当前速度、总伤害上限＝当前速度×当前法力）。
-    # 本计算器只提供索引/规则同步需要的统一登记，不另写一套攻击结算。
-    @staticmethod
-    def calculate_taiji(x: int, target: Entity = None) -> dict:
-        """太极X：支付：2X次出手。发动X次攻击，每次攻击击数＝当前速度，总伤害上限＝当前速度×当前法力，逐击分配≥0的伤害。"""
-        target_name = target.name if target is not None else "未选定目标"
-        return {
-            "dao_wen": "太极", "x": x,
-            "action_cost": 2 * x,
-            "attack_actions": x,
-            "hits_per_action": "当前速度",
-            "damage_cap_per_action": "当前速度×当前法力",
-            "summary": f"支付{2 * x}次出手，对{target_name}发动{x}次攻击（击数＝当前速度，总伤害上限＝当前速度×当前法力）",
-        }
+    # 事实源是 engine/derivatives.py 的「阴阳 → 太极」条目；这里只转发，不写第二套实现。
+    calculate_taiji = staticmethod(derivative_rules.calculator_for("太极"))
     
     @staticmethod
     def calculate_fengyin(x: int, target: Entity = None) -> dict:
@@ -707,29 +695,58 @@ class DaoWenEngine:
         }
 
     @staticmethod
-    def calculate_quansu(x: int, target: Entity = None) -> dict:
-        """全速X（原名【迟滞】）：支付：冷却X。使[目标]攻击次数等同其速限，持续X
+    def calculate_posui(x: int, target: Entity = None) -> dict:
+        """破碎X：支付：法力X。使[目标]接下来受到的每次伤害额外复制X次，持续1。
 
-        重做并改名。旧版「攻击次数固定为1」是减益，写的是遗留字段
-        attack_count，属性模型统一后（攻击次数=当前速度）对轮回者无效。
-
-        新版改为**锁定为[速限]**：生效期间[目标]的攻击次数恒等于其[速限]。
-        由于 2026-09-13 全局钳制规则（clamp_immortal_body）已让「当前速度≤[速限]」
-        无条件成立，本效果实为**增益**：把被削的速度补满到上限，并免疫后续减速。
-        因语义由减益翻转为增益，原名「迟滞」名不副实，故改名【全速】。
-
-        走状态层（状态名"全速"），由 models.py::effective_attack_count 读取，
-        对轮回者/怪物/朋友/员工同口径生效。
+        2026-12-07 用户裁定（Issue #150）：
+          * 名称：原【全速】改名为【破碎】（旧名的「攻击次数＝速限」效果整体废止）。
+            原【全速】所在的通用四面体三位置随名称一起撤销，等待用户后续补位；
+            当前占用通用四面体一的【庇护】原位置（庇护升为先天道纹而离场）。
+          * 支付：法力X。原条文是「冷却X」，但冷却类道纹受 X≤1 约束，
+            而新效果要能按 X=3 结算，故用户裁定改为法力X。
+          * 效果：每次伤害**额外复制X次**，复制份与原伤害数值完全相同——
+            不重新计算来源、法力、攻击段数或任何伤害修正；过一次护盾/减伤的是
+            原件，复制份按固定值直接扣生命（`_apply_posui_copy`）。
+          * 与原伤害的关系：原伤害100、X=3 → 共承受 4 次 100 点。
+            与遗物【灼罪钉】的「每次受到伤害数值+1」不同，不得混淆。
+          * 持续1：只覆盖接下来这一次结算窗口内的每次伤害，回合结束即消散
+            （状态 remaining_rounds=1，走回终递减）。
         """
         target_name = target.name if target is not None else "未选定目标"
         return {
-            "dao_wen": "全速",
+            "dao_wen": "破碎",
             "x": x,
-            "cost_type": CostType.COOLDOWN.value,
+            "cost_type": CostType.MANA.value,
             "cost": x,
-            "attack_count_to_speed_limit": True,
-            "duration": x,
-            "summary": f"冷却{x}场，使{target_name}攻击次数等同其速限，持续{x}"
+            "damage_copy_times": x,
+            "duration": 1,
+            "summary": f"支付：法力{x}，使{target_name}接下来受到的每次伤害额外复制{x}次，持续1",
+        }
+
+    @staticmethod
+    def calculate_taoli(x: int, target: Entity = None,
+                        enemy_top_mana_limit: int = 0) -> dict:
+        """逃离X（先天道纹）：支付：法力X。使[目标]获得X层逃离。
+
+        2026-12-07 用户裁定（Issue #150）：
+          * 所有脱离战斗统一为这条道纹的发动流程，**旧独立「逃跑」行动入口删除**；
+            【血翼／烬翼·立刻逃跑】的遗物效果仍照旧直接脱战（内部辅助函数保留）。
+          * 层数判定：逃离层数 ≥ 敌方法限 − 目标法限 时立刻脱离本场战斗。
+            敌方法限取敌方侧存活单位的最高[法限]（无存活敌方按 0）；
+            差值为负或零时门槛为 0 → 任意正的X都满足，立即脱离。
+          * 层数用之不尽的余量保留在实体上（`escape_layers`），未达门槛时
+            不脱离、层数累计，下次发动可继续叠加。
+          * X 是层数而非法力倍率：支付法力X 换 X 层。
+        """
+        target_name = target.name if target is not None else "未选定目标"
+        return {
+            "dao_wen": "逃离",
+            "x": x,
+            "cost_type": CostType.MANA.value,
+            "cost": x,
+            "escape_layers": x,
+            "enemy_top_mana_limit": max(0, int(enemy_top_mana_limit or 0)),
+            "summary": f"支付：法力{x}，使{target_name}获得{x}层逃离",
         }
     
 
@@ -1442,12 +1459,11 @@ class DaoWenEngine:
             "血契": cls.calculate_xueqi,
             "增殖": cls.calculate_zengzhi,
             "束缚": cls.calculate_shufu,
-            # 先天道纹（出生自带）：聚能／召唤／日灼／月蚀。
+            # 先天道纹（出生自带）：聚能／召唤／阴阳（2026-12-06：阴阳取代日灼／月蚀）。
             "聚能": cls.calculate_juneng,
             "召唤": cls.calculate_zhaohuan,
-            "日灼": cls.calculate_rizhuo,
-            "月蚀": cls.calculate_yueshi,
-            # 后天道纹·武学修习：太极（原【攻击】行动道纹化，结算走攻击行动）。
+            "阴阳": cls.calculate_yinyang,
+            # 后天道纹：太极（【阴阳】的衍生道纹，结算走攻击行动）。
             "太极": cls.calculate_taiji,
             "操纵": cls.calculate_caozuo,
             # 四面体补位新增/漏项补回。
@@ -1474,7 +1490,9 @@ class DaoWenEngine:
             "必中": cls.calculate_bizhong,
             # 怪物转化（2026-10-11 A14：无神/借力/衰败 已删）
             "弱化": cls.calculate_ruhua,
-            "全速": cls.calculate_quansu,
+            "破碎": cls.calculate_posui,
+            # 先天道纹：所有角色出生自带，脱离战斗只能经它发动（2026-12-07）。
+            "逃离": cls.calculate_taoli,
             "压迫": cls.calculate_yapo,
             # 扭曲都市
             "变形": cls.calculate_bianxing,
@@ -1641,9 +1659,9 @@ class ResonanceEngine:
         # ---- 通用（四面体一~四）----
         # 【连击】替换为【脆弱】；原【连击】拆散成【杀伐】衍生池。
         "通用四面体一": [
-            ("杀伐", "反转", "再生"), ("脆弱", "反转", "庇护"),
-            ("杀伐", "转换", "脆弱"), ("再生", "转换", "庇护"),
-            ("杀伐", "曲解", "庇护"), ("再生", "曲解", "脆弱"),
+            ("杀伐", "反转", "再生"), ("脆弱", "反转", "破碎"),
+            ("杀伐", "转换", "脆弱"), ("再生", "转换", "破碎"),
+            ("杀伐", "曲解", "破碎"), ("再生", "曲解", "脆弱"),
         ],
         # 【篡改】与【封印】再次调换（继 2026-11-07 互换后
         # 改回）——四面体二含【封印】、四面体四含【篡改】，效果条文不变。
@@ -1652,10 +1670,15 @@ class ResonanceEngine:
             ("操纵", "转换", "迟滞"), ("束缚", "转换", "封印"),
             ("操纵", "曲解", "封印"), ("束缚", "曲解", "迟滞"),
         ],
+        # 2026-12-07 用户裁定：原【全速】改名为【破碎】并迁入通用四面体一
+        # （顶替升为先天道纹的【庇护】）。四面体三的第四个位置**留空待补**——
+        # 用户明确要求「先放着，这批大改之后再改」，不得自行发明补位道纹。
+        # 空位用闭环占位节点（RESERVED_SLOT）登记，边数/入度/出度保持完整可验证，
+        # 但残韵查得到、不能获得；补位裁定落定后只改这一处四元组。
         "通用四面体三": [
-            ("强化", "反转", "弱化"), ("全力", "反转", "全速"),
-            ("强化", "转换", "全力"), ("弱化", "转换", "全速"),
-            ("强化", "曲解", "全速"), ("弱化", "曲解", "全力"),
+            ("强化", "反转", "弱化"), ("全力", "反转", RESERVED_SLOT),
+            ("强化", "转换", "全力"), ("弱化", "转换", RESERVED_SLOT),
+            ("强化", "曲解", RESERVED_SLOT), ("弱化", "曲解", "全力"),
         ],
         "通用四面体四": [
             ("必中", "反转", "飞行"), ("压迫", "反转", "篡改"),

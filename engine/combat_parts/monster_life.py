@@ -81,10 +81,9 @@ class MonsterLifeMixin:
         
         return None
     
-    # 逃跑改制——【逃跑】是轮回者行动，按公式价一次付清出手
-    # （max(1, 敌方最高当前速度−自身当前速度)）、以当前状态强制脱离本场战斗，
-    # 不再走DM追击裁定。原 initiate_escape（追击中断）
-    # 随改制删除；declare_escape 的新实现见 engine/api.py。
+    # 脱战现在只有一条玩家路径：【逃离】道纹（2026-12-07 用户裁定）。
+    # 旧的独立「逃跑」行动 declare_escape 与它的公式价已整体删除；
+    # 实现见 engine/combat.py 的 _escape_blocked_reason / _escape_disengage。
     # ========== 进化（原初X，引擎直接结算，无需DM中断） ==========
     
     def execute_evolution(self, monster: Entity, daowen_name: str, x: int) -> dict:
