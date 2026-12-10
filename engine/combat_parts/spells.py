@@ -1647,9 +1647,29 @@ class SpellReactionMixin:
         program = self._flow_program(flow)
         budget = holder.current_mana if budget is None else budget
         predicted = {id(s) for s in self._predict_flat_steps(flow.get("steps", []), holder, attacker)}
+        # 预算公平（2026-12-09）：预测会走到、且从同一法力预算付款（消耗型）的后续
+        # 步骤各留 1 点法力——否则第一步按共享预算贪心取满 X 会把后续步骤全部饿死，
+        # 多步链永远 use=false，与本方法「X=1 都超出预算才放弃触发」的口径相悖
+        # （攻击窗口显式提交删除后，多步链只剩这条自动路径）。非消耗型步骤（生命/
+        # 速度等）不占法力预算，不预留——否则零种子法力的自持循环会被误杀。
+        slots = list(iter_action_slots(program))
+
+        def _is_mana_step(step) -> bool:
+            try:
+                calc = DaoWenEngine.resolve(self._step_daowen(step), 1,
+                                            target=None, caster=holder)
+                return calc.get("cost_type") == "消耗"
+            except Exception:
+                return True   # 读不出代价时保守预留
+
+        later_mana_steps = [
+            sum(1 for _i2, s2, _o2 in slots
+                if _i2 > idx and id(s2) in predicted and _is_mana_step(s2))
+            for idx, _s, _o in slots
+        ]
         steps = []
         consumed = 0
-        for _idx, step, _optional in iter_action_slots(program):
+        for pos, (_idx, step, _optional) in enumerate(slots):
             daowen = self._step_daowen(step)
             role = self._step_role(step)
             if role == "any":
@@ -1670,7 +1690,8 @@ class SpellReactionMixin:
                 steps.append({"x": 1, "target_ref": None, "dodge": False})
                 continue
             predicted_here = id(step) in predicted
-            x = self._max_auto_life_lost_x(daowen, target, holder, budget)
+            x = self._max_auto_life_lost_x(
+                daowen, target, holder, max(0, budget - later_mana_steps[pos]))
             if x is None:
                 if predicted_here:
                     return {"use": False}

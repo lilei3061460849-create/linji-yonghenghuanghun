@@ -66,13 +66,24 @@ def _define_spells(engine, spells):
         assert result["result"]["wired"] is True
 
 
+def _reaction_options(engine):
+    """玩家侧反应法术资格集（与怪物阶段公布同一来源 prepare_spell_reactions）。"""
+    return engine.combat.prepare_spell_reactions(
+        engine.state.player, engine.state.enemies[0])
+
+
 def _fire(engine, max_iterations, x=3):
-    """让怪物普攻一次触发【失去生命后】，提交 max_iterations 轮上限。"""
+    """直接结算一次攻击命中触发【失去生命后】，提交 max_iterations 轮上限。
+
+    2026-12-09 裁定删除玩家侧 prepare_attack 与怪物 attack_actions 提交入口后，
+    显式反应窗口仍由 resolve_attack（逐击结算实现，世界 NPC 遭遇等生产调用方保留）
+    承载；循环法术的决策槽位/max_iterations 契约不变。
+    """
     combat = engine.combat
-    prepared = combat.prepare_monster_phase()
-    actor = prepared["actors"][0]
-    target = actor["attack_target_options"][0]
-    options = target["spell_options"]
+    foe = engine.state.enemies[0]
+    player = engine.state.player
+    refs = combat._combat_entity_refs()
+    options = _reaction_options(engine)
     assert any(s["spell_name"] == "周天自持" and s["loop"] for s in options["after"])
     schema = next(s for s in options["after"] if s["spell_name"] == "周天自持")
     # 每个决策槽位一条；循环体在每个决策槽位上各列一次（不是每轮一条）。
@@ -86,14 +97,10 @@ def _fire(engine, max_iterations, x=3):
         "damage_after": {s["spell_name"]: {"use": False} for s in options["damage_after"]},
         "life_before": {s["spell_name"]: {"use": False} for s in options["life_before"]},
     }
-    choices = [{
-        "actor_ref": actor["actor_ref"],
-        "daowen": None,
-        "attack_actions": [{"hits": [{"target_ref": target["ref"], "dodge": False,
-                                      "blood_shadow": False,
-                                      "spell_choices": spell_choices}]}],
-    }]
-    return combat.resolve_monster_phase(choices, prepared=prepared)
+    result = combat.resolve_attack(foe, player,
+                                   allocated_damage=foe.attack_power,
+                                   spell_choices=spell_choices, entity_refs=refs)
+    return [result]
 
 
 def _spell_logs(result, name="周天自持"):
@@ -153,12 +160,12 @@ def _branch_steps(x=1):
     ]
 
 
-def _branch_choices(option, *, use, decision=None, max_iterations=1):
-    """按 prepare 返回的真实资格集生成一份完整反应提交（两个分支的槽位都覆盖）。"""
+def _branch_choices(options, *, use, decision=None, max_iterations=1):
+    """按 prepare 公布的真实资格集生成一份完整反应提交（两个分支的槽位都覆盖）。"""
     spell_choices = {
         timing: {
             s["spell_name"]: {"use": False}
-            for s in option["spell_options"].get(timing, [])
+            for s in options.get(timing, [])
         }
         for timing in ("before", "after", "damage_after", "life_before")
     }
@@ -169,25 +176,24 @@ def _branch_choices(option, *, use, decision=None, max_iterations=1):
 
 
 def _resolve_branch_phase(engine, hits):
-    """通过 CombatEngine 的 prepare/resolve 合约结算一次真实怪物阶段。
+    """逐击直接结算（resolve_attack 显式反应窗口），复用同一份提交。
 
     hits: [(use, spell_choices), ...]，每次命中一份提交；把同一份 dict 传给
     多个命中，就是"同一份提交在多次命中中复用"（条件分支冻结的真实场景）。
+    2026-12-09：attack_actions 提交入口已删除，逐击显式窗口改经 resolve_attack。
     """
-    prepared = engine.combat.prepare_monster_phase()
-    actor = prepared["actors"][0]
-    target = actor["attack_target_options"][0]
-    option = target
-    choices = [{
-        "actor_ref": actor["actor_ref"],
-        "daowen": None,
-        "attack_actions": [{"hits": [
-            {"target_ref": target["ref"], "dodge": False, "blood_shadow": False,
-             "spell_choices": _branch_choices(option, use=use, decision=decision)}
-            for use, decision in hits
-        ]}],
-    }]
-    return engine.combat.resolve_monster_phase(choices, prepared)
+    combat = engine.combat
+    foe = engine.state.enemies[0]
+    player = engine.state.player
+    refs = combat._combat_entity_refs()
+    options = _reaction_options(engine)
+    results = []
+    for index, (use, decision) in enumerate(hits):
+        spell_choices = _branch_choices(options, use=use, decision=decision)
+        results.append(combat.resolve_attack(
+            foe, player, hit_index=index, allocated_damage=foe.attack_power,
+            spell_choices=spell_choices, entity_refs=refs))
+    return results
 
 
 def test_blood_splash_branch_evaluated_at_execution_and_frozen_across_hits():
@@ -309,10 +315,9 @@ def test_unaffordable_pure_cost_loop_interrupts_without_crashing():
     player = engine.state.player
 
     combat = engine.combat
-    prepared = combat.prepare_monster_phase()
-    actor = prepared["actors"][0]
-    target = actor["attack_target_options"][0]
-    options = target["spell_options"]
+    foe = engine.state.enemies[0]
+    refs = combat._combat_entity_refs()
+    options = _reaction_options(engine)
     after = {s["spell_name"]: {"use": False} for s in options["after"]}
     assert "纯耗周天" in after
     after["纯耗周天"] = {"use": True,
@@ -324,14 +329,9 @@ def test_unaffordable_pure_cost_loop_interrupts_without_crashing():
         "damage_after": {s["spell_name"]: {"use": False} for s in options["damage_after"]},
         "life_before": {s["spell_name"]: {"use": False} for s in options["life_before"]},
     }
-    choices = [{
-        "actor_ref": actor["actor_ref"],
-        "daowen": None,
-        "attack_actions": [{"hits": [{"target_ref": target["ref"], "dodge": False,
-                                      "blood_shadow": False,
-                                      "spell_choices": spell_choices}]}],
-    }]
-    result = combat.resolve_monster_phase(choices, prepared=prepared)
+    result = [combat.resolve_attack(foe, player,
+                                    allocated_damage=foe.attack_power,
+                                    spell_choices=spell_choices, entity_refs=refs)]
     logs = [log for detail in result for log in detail.get("spell_logs", [])
             if log.get("spell") == "纯耗周天"]
     assert logs and logs[0]["interrupted"] == "mana_insufficient"

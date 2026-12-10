@@ -4,11 +4,12 @@ pytest 风格测试 - 里程碑4b：出手预算校验
 DM裁定记录：
 - 出手次数：所有角色按`action_count`（基础1次 +【疯狂】/【无力】/【蓄锐·增】等修正）；
   造物不另设上限；怪物与玩家侧共用交替优先权及同一预算。
-- 普攻本身不消耗速度；速度消耗只来自正文明确的闪避等机制。
-- 消耗出手的动作：attack（＝【太极X】，付 2X 出手，2026-12-02 裁定 B）、use_daowen(含指挥朋友/员工，1手)、deploy_employee(消耗玩家的出手)。
+- 2026-12-09 用户裁定：独立攻击流程与【太极】已删除，不再存在消耗 2X 出手的攻击行动；
+  消耗出手的代表行动是 use_daowen（含指挥朋友/员工，1手）。
   2026-12-07 用户裁定：旧的独立「逃跑」行动（declare_escape）整体删除，
   脱离战斗统一走【逃离】道纹（use_daowen，1 手 + 法力X）。
-- 不消耗出手：consume_item(原文明确)、use_resonance(可任意时刻插队)。
+- 不消耗出手：consume_item(原文明确)、use_resonance(可任意时刻插队)、
+  派遣员工（规则正文：不消耗轮回者出手）。
 - 预算按回合重置(round_start时归零本回合已用出手数)。
 
 运行方式：
@@ -65,6 +66,10 @@ def _new_engine(db_suffix: str, speed_points: int = 8) -> GameEngine:
     if "逃离" not in engine.state.player.dao_wen:
         _give_daowen(engine.state.player, "逃离")
         engine.state.player.dao_wen["逃离"].x_free = True
+    # 2026-12-09：finish_initial_daowen 的 only_prefer 会清掉先天道纹；补回【阴阳】，
+    # 使「出手预算」断言有一个真实可发动的 1 手行动（攻击入口已删除）。
+    if "阴阳" not in engine.state.player.dao_wen:
+        _give_daowen(engine.state.player, "阴阳")
     return engine
 
 
@@ -75,26 +80,22 @@ def _new_engine(db_suffix: str, speed_points: int = 8) -> GameEngine:
 def test_player_action_count_formula_and_budget_enforced():
     """所有角色基础1出手；用后既不能抢优先权，也没有第二份预算。
 
-    裁定 B（2026-12-02）：攻击＝【太极X】，付 2X 次出手，没有"普攻"。先钉门禁——
-    不持有【太极】攻击不了；持有【太极】但只剩 1 手也攻击不了；再把预算抬到 2
-    （【疯狂】+1，与正文修正项同口径）：一次攻击付清 2 手，第二次被拒。
+    2026-12-09 裁定：攻击入口（prepare_attack/【太极】）已删除——预算消耗的代表
+    行动是 use_daowen（1 手）。先钉基础预算：一次行动付 1 手，用尽后同一入口拒绝，
+    门禁拒绝零副作用。
     """
     engine = _new_engine("player_budget", speed_points=8)
     player = engine.state.player
     assert player.action_count == 1
-    no_taiji = resolve_player_attack(engine, player.name, [], arm=False)
-    assert no_taiji["success"] is False and "【太极】" in no_taiji["error"], no_taiji
-    grant_taiji(player)
-    one_hand = resolve_player_attack(engine, player.name, [], arm=False)
-    assert one_hand["success"] is False and "需2次" in one_hand["error"], one_hand
-    assert player.actions_used_this_round == 0, "门禁拒绝不扣出手"
-    grant_extra_actions(player, 1)  # 预算 2
     first = resolve_player_attack(engine, player.name, [], arm=False)
     assert first["success"] is True, first
-    assert player.actions_used_this_round == 2, "一次【太极】攻击付 2 出手"
+    assert player.actions_used_this_round == 1, "一次道纹行动付 1 出手"
+    # 优先权已翻到敌方；交回玩家后预算已尽——同一入口拒绝且不扣出手
+    engine.state.duel_turn = "player_side"
     second = resolve_player_attack(engine, player.name, [], arm=False)
     assert second["success"] is False
-    assert "出手" in second["error"]
+    assert "出手" in second["error"], second
+    assert player.actions_used_this_round == 1, "门禁拒绝不扣出手"
 
 
 def test_budget_resets_at_round_start():
@@ -193,22 +194,29 @@ def test_consume_item_and_resonance_do_not_consume_budget():
 # 边界条件
 # ========================================================================
 
-def test_ally_command_daowen_shares_same_budget_pool_as_attack():
-    """边界：同一实体的攻击与道纹共用同一份出手预算，不是分别独立计数
+def test_daowen_actions_share_one_budget_pool():
+    """边界：同一实体的道纹行动共用同一份出手预算，不是分别独立计数。
 
-    裁定 B：一次【太极】攻击付 2 手，道纹付 1 手——夹具补到 3 手，正好一手攻击＋一次道纹。"""
+    2026-12-09 裁定：攻击入口已删除——夹具补到 2 手，两次 use_daowen 正好耗尽
+    同一池，第三次（交回优先权后）被预算门禁拒绝。
+    """
     engine = _new_engine("shared_pool")
     player = engine.state.player
-    grant_extra_actions(player, 2)  # 夹具补到3手（攻击 2 ＋ 道纹 1），验证攻击/道纹确实共用同一池
+    grant_extra_actions(player, 1)  # 夹具补到2手（道纹 1＋道纹 1），验证共用同一池
     player.dao_wen["杀伐"] = DaoWenInstance(DaoWen(name="杀伐", formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
-    r1 = resolve_player_attack(engine, player.name, [])
+    r1 = engine.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target": "靶怪"})
     assert r1["success"] is True
-    assert player.actions_used_this_round == 2
-    assert engine.execute_action("skip", {"actor_ref": "enemy:0"})["success"]
+    assert player.actions_used_this_round == 1
+    # 交替出手：把优先权交回玩家（skip 会结束敌方整侧本回合，不属本用例）
+    engine.state.duel_turn = "player_side"
     r2 = engine.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target": "靶怪"})
-    assert r2["success"] is True, "第2次出手仍可发动道纹（与攻击共用同一份预算）"
+    assert r2["success"] is True, "第2次出手仍可发动道纹（与前一次共用同一份预算）"
+    assert player.actions_used_this_round == 2
+    # 预算用尽：交回优先权后，预算门禁拒绝（不是交替出手门禁）
+    engine.state.duel_turn = "player_side"
     r3 = engine.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target": "靶怪"})
-    assert r3["success"] is False, "3次出手用完后，再发动道纹应被拒绝"
+    assert r3["success"] is False, "2次出手用完后，再发动道纹应被拒绝"
+    assert "出手" in r3["error"], r3["error"]
 
 
 def test_failed_target_lookup_does_not_consume_budget():

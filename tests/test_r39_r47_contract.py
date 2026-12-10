@@ -60,29 +60,44 @@ def _decline_spells(option):
 
 
 def _resolve_empty_monster_phase(engine):
-    # 交替优先权下先由玩家方显式跳过；若双方都已无合法行动，回终门禁已可直接打开。
+    """把本轮驱动到回终：玩家侧显式跳过，怪物侧逐动直到双方余手耗尽。
+
+    2026-12-09 攻击流程删除：怪物侧唯一行动=发动道纹（取直伤【阴阳】——固定
+    单体、不召唤新单位，回终断言不受干扰）；夹具 arm_attacker 给怪物 2 手预算，
+    所以要循环到耗尽而不是只 resolve 一次。
+    """
+    from engine.monster_phase_submit import daowen_submission
     if engine.state.duel_turn != "opponent_side":
         skipped = engine.execute_action("skip", {"actor_ref": "player:0"})
         assert skipped["success"], skipped
         if engine.state.combat_subphase == "await_round_end":
             return skipped
-    prepared = engine.execute_action("prepare_monster_phase", {})
-    assert prepared["success"], prepared
-    if prepared["result"].get("token") is None:
-        return prepared
-    choices = []
-    for actor in prepared["result"]["actors"]:
-        target_option = actor["attack_target_options"][0] if actor["attack_target_options"] else None
-        attacks = [{"hits": [{
-            "target_ref": target_option["ref"], "dodge": False, "blood_shadow": False,
-            "spell_choices": _decline_spells(target_option),
-        } for _ in range(actor["base_hits_per_attack"])]}
-                   for _ in range(actor["base_attack_actions"])]
-        choices.append({"actor_ref": actor["actor_ref"], "daowen": None,
-                        "attack_actions": attacks})
-    return engine.execute_action("resolve_monster_phase", {
-        "token": prepared["result"]["token"], "choices": choices,
-    })
+    last = None
+    for _ in range(8):  # 安全阀：单回合出手有限（本夹具最多 2+2）
+        if engine.state.combat_subphase == "await_round_end":
+            return last or {"success": True}
+        if engine.state.duel_turn != "opponent_side":
+            skipped = engine.execute_action("skip", {"actor_ref": "player:0"})
+            last = skipped
+            if not skipped.get("success"):
+                return skipped
+            continue
+        prepared = engine.execute_action("prepare_monster_phase", {})
+        assert prepared["success"], prepared
+        if prepared["result"].get("token") is None:
+            return prepared
+        choices = []
+        for actor in prepared["result"]["actors"]:
+            options = actor.get("daowen_options") or []
+            pick = next((o for o in options if o.get("name") == "阴阳"), options[0])
+            choices.append({"actor_ref": actor["actor_ref"],
+                            "daowen": daowen_submission(pick),
+                            "attack_actions": []})
+        last = engine.execute_action("resolve_monster_phase", {
+            "token": prepared["result"]["token"], "choices": choices,
+        })
+        assert last["success"], last
+    return last
 
 
 # R39：战斗子阶段
@@ -117,45 +132,43 @@ def test_r39_illegal_repeated_transitions_are_atomic(tmp_path):
 # R40：两阶段攻击
 
 def test_r40_normal_attack_prepare_resolve(tmp_path):
+    """R40「两阶段攻击」已随 2026-12-09 攻击流程删除：prepare_attack=未知行动类型；
+    玩家直伤经 use_dowen 单阶段结算，一次行动付 1 出手。"""
     engine = _engine(tmp_path); player, enemy = _combat(engine)
-    prepared = engine.execute_action("prepare_attack", {"actor_ref": "player:0"})
-    option = prepared["result"]["target_options"][0]
-    result = engine.execute_action("resolve_attack", {
-        "token": prepared["result"]["token"], "hits": [{
-            "target_ref": option["ref"], "dodge": False, "blood_shadow": False,
-            "spell_choices": _decline_spells(option),
-        }],
+    assert not engine.execute_action("prepare_attack", {"actor_ref": "player:0"})["success"]
+    result = engine.execute_action("use_daowen", {
+        "daowen_name": "阴阳", "x": 5, "target_ref": "enemy:0",
+        "hit_damages": [4, 4, 4, 4, 4],   # 合计 20 ≤ X²=25，对齐旧 20 点伤害断言
     })
-    assert result["success"] and enemy.current_hp == 80   # 攻力=当前法力=20（原按 attack_power=5 计）
-    assert player.actions_used_this_round == 2, "一次【太极】攻击付 2 出手（裁定 B）"
+    assert result["success"] and enemy.current_hp == 80
+    assert player.actions_used_this_round == 1, "一次道纹行动付 1 出手"
 
 
 def test_r40_boundary_zero_hit_attack_consumes_one_action(tmp_path):
+    """R40 边界（零击攻击付清出手）已随攻击流程删除；
+    现行边界：被拒绝的行动不消耗出手（资源门禁只在成功时记账）。"""
     engine = _engine(tmp_path); player, _ = _combat(engine, attack_count=0)
-    prepared = engine.execute_action("prepare_attack", {"actor_ref": "player:0"})
-    assert prepared["result"]["hit_count"] == 0
-    result = engine.execute_action("resolve_attack", {
-        "token": prepared["result"]["token"], "hits": [],
-    })
-    assert result["success"] and player.actions_used_this_round == 2, "零击攻击同样付清 2 出手"
+    bad = engine.execute_action("use_daowen", {"daowen_name": "阴阳", "x": 1,
+                                               "target_ref": "enemy:99"})
+    assert not bad["success"]
+    assert player.actions_used_this_round == 0
 
 
 def test_r40_illegal_unbound_and_outside_snapshot_rejected(tmp_path):
+    """R40 非法输入：旧 attack/dodge_decision 入口已删除（未知行动类型）；
+    道纹越界目标被拒且零副作用（不掉血、不耗出手）。
+    （待提交 token 不被非法提交吞掉的契约由怪物阶段承接：
+      tests/test_monster_phase_transaction.py。）"""
     engine = _engine(tmp_path); player, enemy = _combat(engine)
     assert not engine.execute_action("attack", {})["success"]
     assert not engine.execute_action("dodge_decision", {
         "attacker": "P", "target": "M", "dodge": False,
     })["success"]
-    prepared = engine.execute_action("prepare_attack", {"actor_ref": "player:0"})
     hp = enemy.current_hp
-    bad = engine.execute_action("resolve_attack", {
-        "token": prepared["result"]["token"], "hits": [{
-            "target_ref": "friend:99", "dodge": False, "blood_shadow": False,
-            "spell_choices": {"before": {}, "after": {}},
-        }],
-    })
-    assert not bad["success"] and enemy.current_hp == hp and player.actions_used_this_round == 0
-    assert engine.state.pending_attack["token"] == prepared["result"]["token"]
+    bad = engine.execute_action("use_daowen", {"daowen_name": "阴阳", "x": 1,
+                                               "target_ref": "friend:99"})
+    assert not bad["success"] and enemy.current_hp == hp
+    assert player.actions_used_this_round == 0
 
 
 # R41：可执行 action schema
@@ -574,14 +587,21 @@ def test_r47_normal_full_round_trip(tmp_path):
 
 
 def test_r47_boundary_pending_and_rng_round_trip(tmp_path):
+    """待提交协议往返：pending_attack 已随攻击删除，由 pending_monster_phase 承接。"""
     engine = _engine(tmp_path, seed=9); _combat(engine)
     roll = engine.dice.auto_roll("before_save", ["a", "b"], context="test")
-    prepared = engine.execute_action("prepare_attack", {"actor_ref": "player:0"})
+    if engine.state.duel_turn != "opponent_side":
+        skipped = engine.execute_action("skip", {"actor_ref": "player:0"})
+        assert skipped["success"], skipped
+    prepared = engine.execute_action("prepare_monster_phase", {})
+    assert prepared["success"], prepared
     token = prepared["result"]["token"]
+    assert token
     engine.save_game("pending")
-    engine.state.pending_attack = {}; engine.dice.auto_roll("mutated", [1, 2], context="test")
+    engine.state.pending_monster_phase = {}
+    engine.dice.auto_roll("mutated", [1, 2], context="test")
     assert engine.load_game("pending")["success"]
-    assert engine.state.pending_attack["token"] == token
+    assert engine.state.pending_monster_phase["token"] == token
     assert engine.dice.get_history()[-1]["pool_name"] == "before_save"
     assert roll["selected"] in ("a", "b")
 

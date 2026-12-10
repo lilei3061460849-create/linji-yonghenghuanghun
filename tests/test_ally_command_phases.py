@@ -3,8 +3,11 @@
 需求：轮回者可通过语言命令朋友/员工行为（command_ally）；
 无命令时朋友/员工自主出手（resolve_ally_phases，规则正文：微光者会根据情况对敌方出手）。
 
-覆盖：正常路径（语言命令攻击/道纹、自主出手）/ 边界（目标缺省、出手预算、无敌人停手）/
+覆盖：正常路径（语言命令道纹、自主出手）/ 边界（目标缺省、出手预算、无敌人停手）/
 错误输入（非法指令、未知目标、未持有道纹、已用完出手）。
+
+2026-12-09 攻击流程删除：指令白名单只剩「发动 <道纹名> [打 <目标名>] / 护卫 [X]」，
+「攻击」指令不再存在；伤害统一经道纹（先天【阴阳】）。
 """
 import os
 import sys
@@ -15,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
 from engine.models import Entity, DaoWen, DaoWenInstance
-from tests.attack_support import arm_attacker, ATTACK_ACTION_COST
+from tests.attack_support import arm_attacker
 
 
 def _engine(suffix: str) -> GameEngine:
@@ -41,7 +44,7 @@ def _start_battle(e, ally_name="岩行者", ally_atk=2, ally_ap=4, enemy_hp=100)
     e.state.friends.clear()
     ally = Entity(ally_name, "朋友", blood_limit=54, current_hp=54,
                   attack_count=ally_atk, attack_power=ally_ap)
-    arm_attacker(ally)  # 裁定 B：【太极】攻击付 2 出手，夹具朋友要有 2 出手才听得了"攻击"指令
+    arm_attacker(ally)  # 夹具给朋友 2 手预算（疯狂+1），命令/连动用例要多手窗口
     e.state.friends.append(ally)
     started_round = begin_round(e)
     assert started_round["success"], started_round
@@ -56,15 +59,21 @@ def _give_daowen(ally, name):
 # ---------- 正常路径 ----------
 
 def test_normal_command_ally_attack():
-    """正常路径：语言命令「攻击 靶怪」让朋友攻击目标。"""
+    """正常路径：语言命令「发动 阴阳 打 靶怪」让朋友造成直接伤害。
+
+    2026-12-09：「攻击」指令已随攻击流程删除，朋友的伤害输出=发动道纹
+    （出厂先天【阴阳】）；一次命令付 1 出手。"""
     e = _engine("atk")
     ally = _start_battle(e)
-    r = e.execute_action("command_ally", {"ally_ref": "friend:0", "instruction": "攻击 靶怪"})
+    r = e.execute_action("command_ally", {"ally_ref": "friend:0",
+                                         "instruction": "发动 阴阳 打 靶怪"})
     assert r["success"], r
-    assert r["result"]["attacked"] == "靶怪"
-    # 朋友 2×4，出手⌈2/3⌉=1，攻击一轮=2次命中×4伤=8
-    assert e.state.enemies[0].current_hp == 100 - 8, f"应造成8伤，实{e.state.enemies[0].current_hp}"
-    assert ally.actions_used_this_round == 2, "一次【太极】攻击付 2 出手（裁定 B）"
+    assert r["result"]["daowen"] == "阴阳"
+    assert r["result"]["target"] == "靶怪"
+    # 一池制决策器为该夹具选 X=2：默认逐击 [2,2] → 4 伤
+    assert e.state.enemies[0].current_hp == 100 - 4, \
+        f"应造成4伤，实{e.state.enemies[0].current_hp}"
+    assert ally.actions_used_this_round == 1, "一次道纹命令付 1 出手"
 
 
 def test_normal_command_ally_daowen():
@@ -102,18 +111,20 @@ def test_normal_auto_prefers_daowen_when_owned():
 
 
 def test_boundary_auto_skips_self_harm_daowen():
-    """边界：持【背负】（替敌方承担伤害）的朋友自主出手跳过道纹改用攻击。
+    """边界：持【背负】（替敌方承担伤害）的朋友自主出手跳过该道纹。
 
-    背负对敌使用=施法者替敌方挡刀，自主出手不得帮敌人。"""
+    背负对敌使用=施法者替敌方挡刀，自主出手不得帮敌人。
+    2026-12-09：攻击流程删除后，跳过背负的兜底=先天伤害道纹【阴阳】
+    （不再是「改用攻击」）。"""
     e = _engine("beifu")
     ally = _start_battle(e)
     _give_daowen(ally, "背负")
     r = e.execute_action("resolve_ally_phases", {})
     assert r["success"]
     kinds = [a["kind"] for entry in r["result"]["allies"] for a in entry["actions"]]
-    # 2026-09-16：出手次数全体固定 2（旧口径为攻次/3=1），故这里会得到 2 次行动。
-    # 本测试的意图是"跳过道纹"而非"只出手一次"，故断言全部行动都是攻击、不含道纹。
-    assert kinds and set(kinds) == {"attack"}, f"持背负应跳过道纹、全部改用攻击，实{kinds}"
+    names = [a.get("name") for entry in r["result"]["allies"] for a in entry["actions"]]
+    assert kinds and set(kinds) == {"daowen"}, f"跳过背负后应改发可用道纹，实{kinds}"
+    assert "背负" not in names, f"自主出手不得发动背负，实{names}"
 
 
 # ---------- 边界条件 ----------
@@ -124,9 +135,10 @@ def test_boundary_command_without_target_defaults_to_lowest_hp_enemy():
     _start_battle(e)
     e.state.enemies.append(Entity("弱怪", "怪物", blood_limit=50, current_hp=10,
                                   attack_count=0, attack_power=0))
-    r = e.execute_action("command_ally", {"ally_ref": "friend:0", "instruction": "攻击"})
+    r = e.execute_action("command_ally", {"ally_ref": "friend:0",
+                                         "instruction": "发动 阴阳"})
     assert r["success"], r
-    assert r["result"]["attacked"] == "弱怪", "应默认攻击血最少的敌人"
+    assert r["result"]["target"] == "弱怪", "缺省目标应选血最少的敌人"
 
 
 def test_boundary_auto_stops_when_no_enemies():
@@ -144,20 +156,22 @@ def test_boundary_command_respects_action_budget():
     e = _engine("budget")
     ally = _start_battle(e)
     # 单轮行动窗口按战斗层预算校验，不拿角色总预算代替窗口预算。
-    # 裁定 B：每次攻击付 ATTACK_ACTION_COST（2）出手，能听几次"攻击"指令＝预算 // 2。
+    # 2026-12-09：一次道纹命令付 1 出手，能听几次＝预算 // 1。
     budget = e.combat.single_round_action_count(ally)
-    for i in range(max(1, budget // ATTACK_ACTION_COST)):
+    for i in range(max(1, budget)):
         # 交替出手：两次主动行动之间必须经过敌方一次行动/跳过，否则第二次命令会
         # 先被优先权闸门拦下，测不到朋友自己的出手预算。这里让敌方按规则【休整】。
         if i:
             back = opponent_passes(e)
             assert back.get("success"), back
-        r = e.execute_action("command_ally", {"ally_ref": "friend:0", "instruction": "攻击 靶怪"})
-        assert r["success"], f"第{i+1}次指令应成功（窗口预算{budget}次出手＝{max(1, budget // ATTACK_ACTION_COST)}次攻击）"
+        r = e.execute_action("command_ally", {"ally_ref": "friend:0",
+                                             "instruction": "发动 阴阳 打 靶怪"})
+        assert r["success"], f"第{i+1}次指令应成功（窗口预算{budget}次出手＝{budget}次命令）"
 
     back = opponent_passes(e)
     assert back.get("success"), back
-    r2 = e.execute_action("command_ally", {"ally_ref": "friend:0", "instruction": "攻击 靶怪"})
+    r2 = e.execute_action("command_ally", {"ally_ref": "friend:0",
+                                           "instruction": "发动 阴阳 打 靶怪"})
     assert not r2["success"]
     assert "出手已用完" in r2["error"]
 
@@ -177,7 +191,8 @@ def test_error_unknown_target_rejected():
     """错误输入：指令目标不存在被拒绝。"""
     e = _engine("badtgt")
     _start_battle(e)
-    r = e.execute_action("command_ally", {"ally_ref": "friend:0", "instruction": "攻击 不存在"})
+    r = e.execute_action("command_ally", {"ally_ref": "friend:0",
+                                         "instruction": "发动 阴阳 打 不存在"})
     assert not r["success"]
     assert "找不到目标" in r["error"]
 

@@ -9,6 +9,8 @@
 import os
 import sys
 
+import pytest
+
 from tests.setup_support import finish_initial_daowen
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -74,8 +76,16 @@ def _full_attack(engine, structure, real_hits, empty_fill=True):
     return r
 
 
+# 2026-12-09 裁定删除独立攻击流程（prepare/resolve_attack）后，构造术的构建声明与
+# 逐击挂层失去入口：《规则正文·构造术》仍写「普通攻击声明时提交结构名」，而普通攻击
+# 已不存在，新入口（是否改挂【阴阳】发动、粘滞的闪避宣告已随闪避废止等）尚待用户裁定。
+# 按 Issue #150 E8：不擅自发明入口，阻塞用例集中列出（见 PR #155 待裁定清单）。
+_blocked_declaration_entry = pytest.mark.skip(
+    reason="构造术构建入口待裁定：规则正文仍以普通攻击为入口，攻击流程已删除（PR #155）")
+
 # ---------------------------------------------------------------- 构建门槛
 
+@_blocked_declaration_entry
 def test_structure_declaration_threshold_and_eligibility():
     """承载是门槛校验：血限不足拒绝、足够放行；非轮回者与未实装名拒绝。"""
     engine = _engine("struct_gate")
@@ -126,6 +136,7 @@ def test_structure_declaration_is_open_to_every_identity():
 
 # ---------------------------------------------------------------- 逐击挂层
 
+@_blocked_declaration_entry
 def test_layers_stack_per_damaging_hit_only():
     """造成≥1点伤害的击逐击+1层；空刀、闪避、招架、全吸收不构建。"""
     engine = _engine("struct_layers")
@@ -166,6 +177,7 @@ def test_layers_stack_per_damaging_hit_only():
     assert engine.combat.structure_layers(m, "永焰") == 2
 
 
+@_blocked_declaration_entry
 def test_one_structure_per_attack_declaration():
     """一次攻击只能构建一种结构：同一 pending 内全部击都挂同一结构。"""
     engine = _engine("struct_single")
@@ -182,6 +194,7 @@ def test_one_structure_per_attack_declaration():
 
 # ---------------------------------------------------------------- 永焰
 
+@_blocked_declaration_entry
 def test_yongyan_burns_layers_each_round_start():
     """永焰：回始目标失去X点生命（直接失血）；多层按层数烧。"""
     engine = _engine("struct_yongyan")
@@ -205,6 +218,7 @@ def test_yongyan_burns_layers_each_round_start():
     assert m.current_hp == hp_before - 2
 
 
+@_blocked_declaration_entry
 def test_yongyan_respects_shelter():
     """【庇护】（2026-12-02 §六）免疫的是「被敌方选为[目标]」：构建击逐击消耗次数，
     被免疫的击没有真实降血、不挂层；[回始]的永焰烧灼是结构自身的失血、不是被选中，
@@ -242,6 +256,7 @@ def test_yongyan_respects_shelter():
     assert any(s.name == "庇护" and s.value == 2 for s in m.status_effects), "庇护次数未被消耗"
 
 
+@_blocked_declaration_entry
 def test_cuihua_multilayer_bonus_and_daowen_damage_triggers():
     """脆化多层：+5×X一次结算，全部层数一起清空；道纹伤害（统一入口）同样触发。
 
@@ -288,6 +303,7 @@ def test_cuihua_ignores_cost_channel_and_direct_hp_loss():
 
 # ---------------------------------------------------------------- 震爆
 
+@_blocked_declaration_entry
 def test_zhenbao_detonates_on_real_parry():
     """震爆：真刀招架成立→招架免疫照旧+返还速度，但引爆层数受X点伤害。"""
     engine = _engine("struct_zhenbao")
@@ -314,6 +330,7 @@ def test_zhenbao_detonates_on_real_parry():
     assert engine.combat.structure_layers(m, "震爆") == 0
 
 
+@_blocked_declaration_entry
 def test_zhenbao_detonates_on_empty_parry_and_stacks():
     """震爆：空刀招架同样引爆（宣告即触发）；多层一次全清、伤害=层数。"""
     engine = _engine("struct_zhenbao_empty")
@@ -342,6 +359,7 @@ def test_zhenbao_detonates_on_empty_parry_and_stacks():
     assert engine.combat.structure_layers(m, "震爆") == 0
 
 
+@_blocked_declaration_entry
 def test_zhenbao_not_consumed_when_parry_blocked():
     """必中封锁招架：招架不成立，震爆不引爆。"""
     engine = _engine("struct_zhenbao_musthit")
@@ -363,6 +381,7 @@ def test_zhenbao_not_consumed_when_parry_blocked():
 
 # ---------------------------------------------------------------- 粘滞
 
+@_blocked_declaration_entry
 def test_nianzhi_dodge_costs_extra_speed_then_clears():
     """粘滞：闪避成功付1+X点速度并清空；速度不足1+X时不能宣告闪避。"""
     engine = _engine("struct_nianzhi")
@@ -389,6 +408,7 @@ def test_nianzhi_dodge_costs_extra_speed_then_clears():
     assert engine.combat.structure_layers(m, "粘滞") == 0
 
 
+@_blocked_declaration_entry
 def test_nianzhi_gate_blocks_dodge_declaration():
     """粘滞承载期速度不足：defender选项与结算闸门都拒绝闪避、不扣速度。"""
     engine = _engine("struct_nianzhi_gate")
@@ -417,6 +437,7 @@ def test_nianzhi_gate_blocks_dodge_declaration():
 
 # ---------------------------------------------------------------- 生命周期
 
+@_blocked_declaration_entry
 def test_structures_cleared_at_battle_end():
     """结构层 scope=BATTLE：[战终]清除（层数不跨战斗）。"""
     engine = _engine("struct_cleanup")
@@ -434,6 +455,7 @@ def test_structures_cleared_at_battle_end():
     assert engine.combat.structure_layers(m, "永焰") == 0
 
 
+@_blocked_declaration_entry
 def test_structures_are_continuous_effects_for_liudong():
     """裁定③：结构层按持续Y类——在【流动】/【遗忘】候选（非过期状态）之列。"""
     engine = _engine("struct_liudong_class")

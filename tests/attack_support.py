@@ -116,8 +116,10 @@ def resolve_attack(engine, attacker_name=None, target_selections=None, *, dodge=
         from engine.models import StatusEffect  # noqa: F401
         if actor.current_mana < x:
             actor.current_mana = x
-    alive = [ref for ref, ent in refs.items() if ent.is_alive and ent.entity_type != actor.entity_type
-             and engine.state.are_hostile(actor, ent)]
+    # 只按阵营判敌对（are_hostile）：同型对决（轮回者 vs 轮回者，如死斗）同样是
+    # 合法目标——旧的 entity_type 过滤会把死斗对手滤成「没有可选的敌对目标」。
+    alive = [ref for ref, ent in refs.items()
+             if ent.is_alive and engine.state.are_hostile(actor, ent)]
     if not alive:
         return {"success": False, "error": "没有可选的敌对目标"}
     selected = (target_selections or [0])[0]

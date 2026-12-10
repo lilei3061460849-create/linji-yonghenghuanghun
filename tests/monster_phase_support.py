@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from engine.gamedata import INNATE_DAOWEN
 
-# 裁定 B（2026-12-02）：攻击＝【太极X】，须持有【太极】且剩余出手 ≥2；出厂出手只有 1，
-# 所以"怪物每回合普攻一次"的旧夹具在裁定 B 下等价于"补【太极】＋把剩余出手抬到 2"。
-# 这里只在怪物本来就会攻击（没选道纹）时才补；专门验证门禁的用例传 arm=False。
-INNATE_DAMAGE = {"日灼", "月蚀"}
+# 2026-12-09 用户裁定：【太极】与独立攻击流程已删除，直接伤害只经【阴阳】；
+# 怪物出手数恒为 0（_monster_attack_actions 返回 0），每个怪物回合必须提交一个道纹行动。
+# 先天伤害项＝【阴阳】（日灼／月蚀已由阴阳取代，只在读入边界映射）。
+INNATE_DAMAGE = {"阴阳"}
 
 
 def _decline_spells(option):
@@ -23,14 +23,15 @@ def _requested_name(actor, daowen_choices):
 def _pick_requested(actor, requested):
     """按生产决策层（ai_player.PlaceholderBackend / 盟友自主行动）同一原则挑默认道纹。
 
-    能攻击（持有【太极】且预算≥2）时不选先天；攻击不了时只拿先天中的伤害项
-    （日灼/月蚀）兜底，聚能/召唤（资源转换）不主动选。返回 None 表示"本回合攻击"。
+    2026-12-09 裁定：攻击流程与【太极】已删除，base_attack_actions 恒为 0，
+    怪物回合只能提交道纹。兜底只拿先天中的伤害项（阴阳），聚能/召唤（资源转换）
+    不主动选。返回 None 仅出现在调用方显式要求"不发动道纹"的旧口径用例里。
     """
     if requested != "__first__" or not actor["daowen_options"]:
         return requested
     candidates = actor["daowen_options"]
     if actor["attack_target_options"] and actor["base_attack_actions"] > 0:
-        # 能攻击时先天一律不选；若此时只剩先天，则本回合攻击。
+        # 攻击入口已删除：base_attack_actions 恒为 0，此分支仅保留兼容旧快照。
         candidates = [o for o in candidates
                       if o.get("resolves_as", o["name"]) not in INNATE_DAOWEN]
     else:
@@ -40,7 +41,7 @@ def _pick_requested(actor, requested):
 
 
 def _arm_would_attackers(combat, prepared, daowen_choices) -> bool:
-    """给"本次会攻击却攻击不了"的怪物补齐前提（【太极】＋剩余出手 2）。
+    """兼容保留：2026-12-09 攻击入口删除后 base_attack_actions 恒为 0，本函数不再夹具化任何怪物。
 
     prepare 快照里的 actor["monster"] 只是名字，实体要经 actor_ref 回查。
     """
@@ -62,8 +63,7 @@ def resolve_monster_phase(combat, daowen_choices=None, *, dodge=False, target_re
 
     daowen_choices: {actor_ref或怪物名: 道纹名/None}；未提供时选第一个合法项。
     target_refs: {actor_ref或怪物名: 目标ref}，默认取prepare列出的第一个合法目标。
-    arm: 默认 True——怪物本会攻击却因裁定 B（无【太极】/出手不足）攻击不了时，先补齐
-    夹具再 prepare；验证门禁的用例传 arm=False。
+    arm: 2026-12-09 攻击入口删除后无实际作用（怪物不再需要攻击夹具），保留参数兼容。
     """
     daowen_choices = daowen_choices or {}
     target_refs = target_refs or {}

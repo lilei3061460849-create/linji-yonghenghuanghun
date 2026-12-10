@@ -103,13 +103,15 @@ def _prepared_monster_option(engine: GameEngine, actor_ref: str = "enemy:0") -> 
 def _submission_for(actor: dict, option: dict | None = None) -> dict:
     """按 prepare 快照构造一次怪物阶段提交。
 
-    option 缺省时提交「不发动道纹」；给了就按其合法目标/波及目标构造。
+    option 缺省时挑一个合法道纹（裁定 B 后攻击组恒为 0 组，null「不发动道纹」
+    提交已非法）；给了就按其合法目标/波及目标构造。
     目标类道纹必须带 target_ref，否则引擎以「目标不在prepare合法选项中」拒绝。
     """
+    if option is None:
+        return {"actor_ref": actor["actor_ref"], "daowen": _legal_daowen(actor),
+                "attack_actions": []}
     choice = {"actor_ref": actor["actor_ref"], "daowen": None,
               "attack_actions": _attack_block(actor)}
-    if option is None:
-        return choice
     dao: dict = {"name": option["name"], "dodge": False, "blood_shadow": False}
     if option.get("requires_target") and option.get("target_options"):
         dao["target_ref"] = option["target_options"][0]["ref"]
@@ -273,10 +275,10 @@ def test_wave_marks_exactly_x_targets(tmp_path):
 
     _pass_player_priority(e)  # 交替出手：轮回者先交回优先权
     prepared2, other_actor = _prepared_monster_option(e, "enemy:1")
+    # 裁定 B 后攻击组恒为 0 组：另一只怪也走单槽道纹行动。
     ok = e.execute_action("resolve_monster_phase", {
         "token": prepared2["result"]["token"],
-        "choices": [{"actor_ref": "enemy:1", "daowen": None,
-                     "attack_actions": _attack_block(other_actor)}]})
+        "choices": [_submission_for(other_actor)]})
     assert ok["success"], ok
     assert not other.has_status("波及"), "未被波及选中的怪不得因他人结算而被标记"
 
@@ -312,7 +314,7 @@ def test_wave_over_submit_rejected_and_rolled_back(tmp_path):
 # ============ BUG-02：失败提交后战斗不得卡死 ============
 
 def test_failed_resolve_stays_resubmittable_with_same_token(tmp_path):
-    """非法提交（少交命中）→ 失败带token/instruction；同token修正重交成功，回终畅通。"""
+    """非法提交（攻击0＋道纹0的空提交）→ 失败带token/instruction；同token修正重交成功，回终畅通。"""
     e = _engine(tmp_path)
     _full_setup(e)
     _controlled_combat(e, [_magma_lizard()])
@@ -320,10 +322,9 @@ def test_failed_resolve_stays_resubmittable_with_same_token(tmp_path):
     token = prepared["result"]["token"]
     before = _snapshot(e)
 
-    # 非法提交：少交命中（一次提交＝一个行动，这里只交攻击组）。
-    bad_choice = {"actor_ref": actor["actor_ref"], "daowen": None,
-                  "attack_actions": _attack_block(actor)}
-    bad_choice["attack_actions"][0]["hits"] = bad_choice["attack_actions"][0]["hits"][:-1]
+    # 非法提交：裁定 B 后攻击组恒为 0 组，「攻击0＋道纹0」的空提交必被拒
+    # （旧口径「少交命中」已随攻击入口删除，等价迁移为空提交）。
+    bad_choice = {"actor_ref": actor["actor_ref"], "daowen": None, "attack_actions": []}
     failed = e.execute_action("resolve_monster_phase",
                               {"token": token, "choices": [bad_choice]})
     assert failed["success"] is False

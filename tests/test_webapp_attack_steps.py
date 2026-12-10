@@ -1,11 +1,18 @@
-"""逐击普攻（A 分伤害 → B 选应对 → 回到 A）：服务端状态机的回归。
+"""战斗界面契约（2026-12-09 攻击流程删除后的替代覆盖）。
 
-用户口径（2026-11-09）：普攻不是一次性把 N 刀全打出去。A 选中目标并决定这一击
-的 X 值 → 交棒给 B，B 从可用被动行动里选（硬扛/招架/闪避/血影）→ A 还有余击就
-回到起点，没有就结束这一次出手。
+旧文件锁定的逐击状态机（declare/respond/auto、伤害预算、闪避速度预算、
+目标中途命零、一次出手内优先权、应对窗口消耗品、必中锁被动行动）随攻击
+流程整体删除（PR #154 引擎侧、PR #155 webapp 侧）。替代覆盖：
 
-引擎仍然是「一次出手原子结算」，所以这里钉的是界面层状态机：每一步只暴露当前
-这一击，最后把累积的逐击选择拼成一次 resolve_attack 提交。
+- 攻击 UI 入口不再存在：`_ui_attack_*` 服务端函数与 `/api/ui_attack_*`
+  端点已移除，`prepare_attack` 不在引擎行动注册表里；
+- 玩家侧伤害经统一行动菜单发动道纹（use_daowen，如【阴阳】/【杀伐】），
+  出手预算=单次行动门禁（替代旧「伤害预算」）；
+- B 方=推演怪物阶段面板：必须从 prepare 公布的道纹选项里点选，不替用户挑
+  （非法道纹报错，替代旧「应对顺序/闪避速度」这类提交门禁）；
+- 受击消耗品走阵营中立 `auto_use_consumables`
+  （tests/test_webapp_lab_faction.py 钉住归属）；
+- 必中锁被动行动的引擎口径见 tests/test_bizhong_daowen_paths.py。
 """
 import os
 import sys
@@ -32,219 +39,78 @@ def duel(tmp_path, monkeypatch):
     server.SESSION["engine"] = engine
     server.SESSION["log"] = []
     server.SESSION["last_world"] = None
-    server.SESSION["attack"] = None
     assert server._execute("round_start", {"relic_choices": {}})["success"]
-    # 裁定 B（2026-12-02）：攻击须经【太极】且占 2 出手——双方夹具补齐前提（获取途径待裁定）。
-    from tests.attack_support import arm_attacker
-    arm_attacker(engine.state.player)
-    for enemy in engine.state.enemies:
-        arm_attacker(enemy)
     return engine
 
 
-def test_attack_is_declared_and_defended_hit_by_hit(duel):
+def test_attack_ui_entry_points_are_removed(duel):
+    """攻击 UI 的服务端入口已删除；prepare_attack 不在引擎行动表里。"""
     engine = duel
-    prepared = server._ui_attack_prepare({})
-    assert prepared["success"], prepared
-    attack = prepared["attack"]
-    assert attack["phase"] == "declare"
-    assert attack["hit_index"] == 1
-    hit_count = attack["hit_count"]
-    assert hit_count > 1
+    for name in ("_ui_attack_prepare", "_ui_attack_declare", "_ui_attack_respond",
+                 "_ui_attack_auto", "_ui_attack", "_attack_view"):
+        assert not hasattr(server, name), f"{name} 应随攻击流程删除"
 
-    # 第 1 击：A 分 1 点 → 交棒 B
-    step = server._ui_attack_declare({"target_ref": "enemy:0", "damage": 1})
-    assert step["success"], step
-    assert step["attack"]["phase"] == "respond"
-    assert step["attack"]["current"]["target"] == "乙"
-    # 还没结算：引擎的 pending_attack 仍在，敌人血量未变
-    assert engine.state.pending_attack
-    assert engine.state.enemies[0].current_hp == 200
+    prepared = server._execute("prepare_attack", {"actor_ref": "player:0"})
+    assert prepared["success"] is False
+    assert "未知行动类型" in prepared["error"]
 
-    # B 选闪避 → 回到 A 的第 2 击
-    step = server._ui_attack_respond({"choice": "dodge"})
-    assert step["success"], step
-    assert step["attack"]["phase"] == "declare"
-    assert step["attack"]["hit_index"] == 2
-    assert step["attack"]["hits"] == [{"index": 1, "target": "乙",
-                                       "damage": 1, "choice": "dodge"}]
+    names = [a["action_type"] for a in server._snapshot(engine)["actions"]["actions"]]
+    assert "prepare_attack" not in names
+    assert "attack_declare_hit" not in names
+    # 快照不再暴露逐击草稿
+    assert "pending_attack" not in server._snapshot(engine)["battle"]
 
-    # 余下全部硬扛：引擎逐击结算，最后一击收尾
-    done = server._ui_attack_auto({})
-    assert done["success"], done
-    assert done["result"]["finished"] is True
-    assert done["result"]["hit_index"] == hit_count
-    assert done["result"]["hits"][-1]["damage_dealt"] > 0    # 硬扛吃满
-    assert not engine.state.pending_attack
-    # 第 1 击闪避掉了、其余落地：乙的血量必须真的掉了
+
+def test_player_battle_action_is_daowen_with_round_budget(duel):
+    """玩家侧战斗行动=发动道纹；单次行动预算（替代旧「伤害预算」）。"""
+    engine = duel
+    player = engine.state.player
+    actions = [a["action_type"]
+               for a in server._snapshot(engine)["actions"]["actions"]]
+    assert "use_daowen" in actions, actions
+
+    first = server._execute("use_daowen", {"daowen_name": "杀伐", "x": 1,
+                                           "target_ref": "enemy:0"})
+    assert first["success"], first
     assert engine.state.enemies[0].current_hp < 200
+    # 出手预算=本回合 1 次：第二次被引擎门禁挡住（不是提交错误）
+    second = server._execute("use_daowen", {"daowen_name": "杀伐", "x": 1,
+                                            "target_ref": "enemy:0"})
+    assert second["success"] is False
+    assert "出手" in second["error"]
+    # 行动耗尽 → 优先权交给 B 方
+    assert engine.state.duel_turn == "opponent_side"
 
 
-def test_declare_cannot_exceed_the_damage_budget(duel):
-    prepared = server._ui_attack_prepare({})
-    budget = prepared["attack"]["damage_budget"]
-    step = server._ui_attack_declare({"target_ref": "enemy:0", "damage": budget + 1})
-    assert step["success"] is False
-    assert "预算" in step["error"]
-    # 被拒的一击不该吃掉预算，也不该推进到 B 方
-    again = server._ui_attack_prepare({})
-    assert again["attack"]["damage_left"] == budget
-
-
-def test_defence_needs_speed_and_order_is_enforced(duel):
+def test_manual_monster_panel_requires_a_prepare_option_daowen(duel):
+    """B 方点选面板必须落在 prepare 公布的道纹选项里，不替用户挑。"""
     engine = duel
-    server._ui_attack_prepare({})
-    # 顺序：还没分配伤害就先让 B 应对，必须报错
-    early = server._ui_attack_respond({"choice": "dodge"})
-    assert early["success"] is False
-    assert "分配伤害" in early["error"]
+    server._execute("use_daowen", {"daowen_name": "杀伐", "x": 1,
+                                   "target_ref": "enemy:0"})
+    assert engine.state.duel_turn == "opponent_side"
 
-    # 乙速限 2：第 3 次闪避必须被挡（闪避各占 1 点速度）
-    for _ in range(2):
-        assert server._ui_attack_declare({"target_ref": "enemy:0", "damage": 1})["success"]
-        assert server._ui_attack_respond({"choice": "dodge"})["success"]
-    assert server._ui_attack_declare({"target_ref": "enemy:0", "damage": 1})["success"]
-    blocked = server._ui_attack_respond({"choice": "dodge"})
-    assert blocked["success"] is False
-    assert "速度" in blocked["error"]
-    assert engine.state.pending_attack          # 没被这次拒绝弄丢
+    prepared = server._ui_monster_prepare()
+    assert prepared["success"], prepared
+    options = prepared["result"]["actors"][0]["daowen_options"]
+    assert options, "怪物侧应总有可用道纹（出厂自带）"
+    available = {o["name"] for o in options}
 
+    # 没点选道纹 → 报错并列出可选项（旧「不使用道纹=空组」路径已随攻击删除）
+    missing = server._ui_monster_phase({"manual": True})
+    assert missing["success"] is False
+    assert "道纹" in missing["error"]
 
-def test_target_dying_mid_attack_still_finishes_the_hand(duel):
-    """逐击中途把人打死：剩下的击数照常走完（记空刀），不能把这一手卡住。"""
-    engine = duel
-    rival = engine.state.enemies[0]
-    rival.current_hp = 1
-    prepared = server._ui_attack_prepare({"actor_ref": "player:0"})
-    budget = prepared["attack"]["damage_budget"]
+    # 非法道纹 → 同样报错让用户重选
+    bad = server._ui_monster_phase({"manual": True, "daowen_name": "不存在的道纹"})
+    assert bad["success"] is False
+    assert "不存在的道纹" in bad["error"]
 
-    step = server._ui_attack_declare({"target_ref": "enemy:0", "damage": budget})
-    assert step["success"], step
-    step = server._ui_attack_respond({"choice": "tank"})
-    assert step["success"], step
-    assert rival.current_hp == 0 and not rival.is_alive
-
-    done = server._ui_attack_auto({})
-    assert done["success"], done
-    assert done["result"]["finished"] is True
-    assert not engine.state.pending_attack
-    # 剩下的击全部以「目标已命零」跳过，且出手只在第一击扣一次（【太极】2 出手，裁定 B）
-    assert engine.state.player.actions_used_this_round == 2
-
-
-def test_priority_hands_over_only_when_the_hand_is_finished(duel):
-    """一次出手内优先权不换边：否则第 1 击结算完就换人，剩下的击永远打不出去。"""
-    engine = duel
-    prepared = server._ui_attack_prepare({"actor_ref": "player:0"})
-    hit_count = prepared["attack"]["hit_count"]
+    # 合法点选【阴阳】→ 造成伤害并换回 A 方（召唤会拉出新单位、优先权留在 B 侧，
+    # 故这里固定选直伤道纹）
+    assert "阴阳" in available
+    hp_before = engine.state.player.current_hp
+    ok = server._ui_monster_phase({"manual": True, "daowen_name": "阴阳",
+                                   "target_ref": "player:0", "dodge": False})
+    assert ok["success"], ok
+    assert engine.state.player.current_hp < hp_before
     assert engine.state.duel_turn == "player_side"
-    for index in range(hit_count):
-        assert server._ui_attack_declare(
-            {"target_ref": "enemy:0", "damage": 0})["success"]
-        assert server._ui_attack_respond({"choice": "tank"})["success"]
-        if index < hit_count - 1:
-            assert engine.state.duel_turn == "player_side"
-    assert engine.state.duel_turn == "opponent_side"     # 这一手打完了才交棒
-
-
-# ==== 消耗品=主动且被动行动（）====
-# 被普攻选中时也能先用一件消耗品再选应对：不耗出手、不耗应对，窗口保持开放；
-# 【必中】次数覆盖本击时被动行动整体被锁（规则正文·被动行动定义已加入「使用消耗品」）。
-@pytest.fixture
-def duel_with_item(tmp_path, monkeypatch):
-    """同 duel，但甲（玩家）带一件扭曲工具【备用血泵】（3 耐久，自身回复 20）。"""
-    monkeypatch.setenv("LINJI_CHARACTERS_FILE", str(tmp_path / "chars.json"))
-    a = lab.save_sheet({"name": "甲", "mode": "free", "blood_limit": 90,
-                        "speed_limit": 6, "mana_limit": 2,
-                        "daowen": [], "relics": [],
-                        "consumables": [{"name": "备用血泵", "uses": 3}]})
-    b = lab.save_sheet({"name": "乙", "mode": "free", "blood_limit": 200,
-                        "speed_limit": 2, "mana_limit": 2,
-                        "daowen": [], "relics": [], "consumables": []})
-    prepared = lab.duel({"a": {"id": a["id"]}, "b": {"id": b["id"]},
-                         "manual_both": True, "seed": 4})
-    engine = prepared["engine"]
-    server.SESSION["engine"] = engine
-    server.SESSION["log"] = []
-    server.SESSION["last_world"] = None
-    server.SESSION["attack"] = None
-    assert server._execute("round_start", {"relic_choices": {}})["success"]
-    # 裁定 B（2026-12-02）：攻击须经【太极】且占 2 出手——双方夹具补齐前提（获取途径待裁定）。
-    from tests.attack_support import arm_attacker
-    arm_attacker(engine.state.player)
-    for enemy in engine.state.enemies:
-        arm_attacker(enemy)
-    return engine
-
-
-def _finish_this_hand():
-    """余下所有击全部硬扛并结算。"""
-    done = server._ui_attack_auto({})
-    assert done["success"], done
-
-
-def test_defender_consumable_options_surface_in_the_respond_window(duel_with_item):
-    engine = duel_with_item
-    # 甲打乙：乙（敌方）没有消耗品，选项为空且不可用
-    assert server._ui_attack_prepare({})["success"]
-    assert server._ui_attack_declare({"target_ref": "enemy:0", "damage": 1})["success"]
-    cur = server._attack_view(engine)["current"]
-    assert cur["item_options"] == [] and cur["can_use_item"] is False
-    refused = server._ui_attack_respond({"choice": "use_item", "item_name": "备用血泵"})
-    assert refused["success"] is False
-    assert "没有可用消耗品" in refused["error"]
-    assert engine.state.pending_attack          # 拒绝不弄丢窗口
-    _finish_this_hand()
-
-    # 乙打甲：甲的消耗品出现在应对选项里
-    assert server._ui_attack_prepare({"actor_ref": "enemy:0"})["success"]
-    assert server._ui_attack_declare({"target_ref": "player:0", "damage": 1})["success"]
-    cur = server._attack_view(engine)["current"]
-    assert [(i["name"], i["uses"]) for i in cur["item_options"]] == [("备用血泵", 3)]
-    assert cur["can_use_item"] is True and cur["item_locked"] is False
-
-
-def test_defender_can_use_a_consumable_before_choosing_the_response(duel_with_item):
-    engine = duel_with_item
-    # 甲先把这一手打完（伤害 0），轮到乙出手
-    assert server._ui_attack_prepare({})["success"]
-    for _ in range(server._attack_view(engine)["hit_count"]):
-        assert server._ui_attack_declare({"target_ref": "enemy:0", "damage": 0})["success"]
-        assert server._ui_attack_respond({"choice": "tank"})["success"]
-    hands_after_a = engine.state.player.actions_used_this_round
-
-    # 乙第 1 击打甲：甲先吃【备用血泵】再硬扛——不耗应对、不耗出手、窗口保持开放
-    assert server._ui_attack_prepare({"actor_ref": "enemy:0"})["success"]
-    assert server._ui_attack_declare({"target_ref": "player:0", "damage": 1})["success"]
-    engine.state.player.current_hp = 50
-    step = server._ui_attack_respond({"choice": "use_item", "item_name": "备用血泵"})
-    assert step["success"], step
-    assert engine.state.player.current_hp == 70          # 回复 20 真实落地
-    assert engine.state.pending_attack                   # 窗口没关，本击还没结算
-    cur = server._attack_view(engine)["current"]
-    assert [(i["name"], i["uses"]) for i in cur["item_options"]] == [("备用血泵", 2)]
-    step = server._ui_attack_respond({"choice": "tank"})
-    assert step["success"], step
-    assert engine.state.player.actions_used_this_round == hands_after_a   # 出手数没变
-
-
-def test_bizhong_locks_the_respond_window_consumable(duel_with_item):
-    """【必中】次数覆盖本击：被动行动整体被锁，消耗品也用不了。"""
-    engine = duel_with_item
-    assert server._ui_attack_prepare({})["success"]
-    for _ in range(server._attack_view(engine)["hit_count"]):
-        assert server._ui_attack_declare({"target_ref": "enemy:0", "damage": 0})["success"]
-        assert server._ui_attack_respond({"choice": "tank"})["success"]
-
-    # 给乙（攻击方）2 次必中，再让它打甲
-    engine.combat.grant_bizhong(engine.state.enemies[0], 2)
-    assert server._ui_attack_prepare({"actor_ref": "enemy:0"})["success"]
-    assert server._ui_attack_declare({"target_ref": "player:0", "damage": 1})["success"]
-    cur = server._attack_view(engine)["current"]
-    assert cur["item_locked"] is True and cur["can_use_item"] is False
-    assert cur["dodge_locked"] is True
-    refused = server._ui_attack_respond({"choice": "use_item", "item_name": "备用血泵"})
-    assert refused["success"] is False
-    assert "必中" in refused["error"] and "被动行动" in refused["error"]
-    assert engine.state.pending_attack
-    _finish_this_hand()

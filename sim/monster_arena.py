@@ -369,6 +369,7 @@ def run_match(lineup: list[dict], weights: dict, *, seed: int = 0, max_rounds: i
         rounds_played = rnd
         round_start_hp = {i: e.state.enemies[i].current_hp for i in range(len(lineup))}
         from_others: dict[int, int] = {}
+        acted = 0
         # 每回合轮转先手：避免固定 0 号怪物永远先动
         order = alive[rnd % len(alive):] + alive[:rnd % len(alive)]
         for me_index in order:
@@ -405,6 +406,7 @@ def run_match(lineup: list[dict], weights: dict, *, seed: int = 0, max_rounds: i
                 log.append({"round": rnd, "monster": monster.name, "error": out.get("error", "")})
                 continue
             stats[me_index]["rounds_acted"] += 1
+            acted += 1
             stats[me_index]["casts"] += sum(
                 1 for key in ("daowen", "daowen_2") if isinstance(cand.get(key), dict))
             groups = max(1, int(actor.get("base_attack_actions") or 1))
@@ -441,6 +443,12 @@ def run_match(lineup: list[dict], weights: dict, *, seed: int = 0, max_rounds: i
                             "how": "自己出手后自己命零",
                             "daowen": (cand.get("daowen") or {}).get("name", ""),
                             "scores": scores})
+        # 模拟器兜底（2026-12-09）：整轮没有一只怪成功出手时（全员无合法选项、
+        # 预算耗尽或提交被拒），子阶段不会自行走到 await_round_end——不兜底就会
+        # 卡死刷错，回终的【凡庸】等结算永远等不到。模拟器必须给规则层完整的
+        # 结算机会（见 AI_EXPERIENCE「凡庸」条），这里直接声明本轮回终。
+        if acted == 0 and sum(1 for m in e.state.enemies if m.is_alive) > 1:
+            e.state.combat_subphase = "await_round_end"
         if e.state.combat_subphase == "await_round_end" and sum(
                 1 for m in e.state.enemies if m.is_alive) > 1:
             e.execute_action("round_end", {})

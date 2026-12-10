@@ -879,133 +879,6 @@ function maybeScrollBattle(){
   setTimeout(() => { try { target.scrollIntoView({block: "start", behavior: "smooth"}); } catch(e){} }, 80);
 }
 
-/* ---- 逐击普攻（A 分伤害 → B 选应对 → 循环） ---- */
-let ATK = null;   // 服务端草稿的一步快照：{phase, hit_index, hit_count, ...}
-
-async function attackPrepare(actorRef){
-  if (busy) return; busy = true;
-  ATK = null;
-  try {
-    const data = await api("/api/ui_attack_prepare", {actor_ref: actorRef || "player:0"});
-    if (!data.success){ toast("准备攻击失败：" + (data.error || "未知错误")); return; }
-    ATK = data.attack || null;
-    render();
-  } catch(e){ toast("请求失败：" + e.message); }
-  finally { busy = false; }
-}
-
-async function attackSend(path, body){
-  if (busy) return; busy = true;
-  try {
-    const data = await api(path, body || {});
-    if (!data.success){ toast("失败：" + (data.error || "未知错误")); return; }
-    if (data.attack){ ATK = data.attack; }
-    else {
-      ATK = null;
-      const r = (data.result && (data.result.result || data.result)) || {};
-      const hits = r.hits || [];
-      if (hits.length){
-        toast("这一手打完了：" + hits.map(h => h.skipped ? "（目标已命零）"
-          : `${h.target || ""} ${h.damage_dealt ?? 0}`).join(" / "));
-      }
-      const snap = await fetch("/api/snapshot").then(r2 => r2.json()).catch(() => null);
-      if (snap){ S = snap; }
-    }
-    render();
-  } catch(e){ toast("请求失败：" + e.message); }
-  finally { busy = false; }
-}
-
-function attackPanel(b){
-  const wrap = el("div","stack");
-  if (!ATK){
-    const again = el("button","primary","继续这次出手（逐击）");
-    again.onclick = () => attackPrepare(ATK && ATK.actor_ref);
-    wrap.append(el("div","banner","这次出手还没打完：按「逐击」重新列出当前这一击。"), again);
-    return wrap;
-  }
-  const a = ATK;
-  const head = a.phase === "respond"
-    ? `第 ${a.hit_index}/${a.hit_count} 击 · ${a.actor} 打 ${a.current.target} ${a.current.damage} 点：轮到 ${a.current.target} 选应对`
-    : `第 ${a.hit_index}/${a.hit_count} 击 · ${a.actor} 分配本击伤害（预算 ${a.damage_budget}，已分配 ${a.damage_used}，剩 ${a.damage_left}）`;
-  wrap.append(el("div","banner", head));
-
-  if (a.phase === "declare"){
-    const targetSelect = el("select");
-    for (const t of a.target_options){
-      const o = el("option", null, t.name); o.value = t.ref; targetSelect.append(o);
-    }
-    const remain = Math.max(1, a.hit_count - a.hit_index + 1);
-    const input = el("input"); input.type = "number"; input.min = "0"; input.step = "1";
-    input.value = Math.max(0, Math.floor(a.damage_left / remain));
-    const tbox = el("label","field"); tbox.append(el("span",null,"目标"), targetSelect);
-    const dbox = el("label","field"); dbox.append(el("span",null,"X（本击伤害）"), input);
-    const go = el("button","primary","确定 → 交给对方应对");
-    go.onclick = () => attackSend("/api/ui_attack_declare",
-      {target_ref: targetSelect.value, damage: Number(input.value) || 0});
-    const bar = el("div","row"); bar.append(tbox, dbox, go);
-    wrap.append(bar);
-  } else {
-    const c = a.current;
-    wrap.append(el("div","hint", `剩余速度 ${c.speed_left}（闪避占 1 点；招架余次自动减免，或经条件法术「受到伤害前」付速度X当场发动）`
-      + (c.dodge_locked ? " · 本击被【必中】锁定，闪避与反应法术均无效" : "")));
-    const bar = el("div","row");
-    const mk = (label, choice, disabled, hint) => {
-      const btn = el("button", choice === "tank" ? "primary" : "", label);
-      btn.disabled = !!disabled;
-      if (hint) btn.title = hint;
-      btn.onclick = () => attackSend("/api/ui_attack_respond", choice === "parry_spell"
-        ? {choice: "tank", use_spells: c.parry_spells} : {choice});
-      return btn;
-    };
-    bar.append(
-      mk("硬扛（不吃速度）", "tank", false),
-      mk("招架（条件法术，-1 速度，本次减免=当前法力）", "parry_spell",
-         !(c.parry_spells && c.parry_spells.length) || c.speed_left <= 0,
-         (c.parry_spells && c.parry_spells.length) ? "发动「受到伤害前→发动招架X」条件法术（X=1），新余次随即被本击消耗；也可在自己的回合用道纹【招架X】预存余次" : "未定义含【招架】的「受到伤害前」法术；也可在自己的回合用道纹【招架X】预存余次"),
-      mk("闪避（-1 速度）", "dodge", !c.can_dodge || c.speed_left <= 0,
-         c.can_dodge ? "" : "当前不能闪避"),
-      mk("血影（-10 生命）", "blood_shadow",
-         !c.can_blood_shadow || c.blood_shadow_needs_target,
-         c.can_blood_shadow ? "" : "需要【血影】遗物"),
-      mk(`万钧印改道（耐久-1，剩 ${c.wanjunyin_uses ?? 0}）`, "wanjunyin",
-         !c.can_wanjunyin || c.item_locked,
-         c.can_wanjunyin ? "这一击改为攻击者对自己发动" : "需要持有万钧印"),
-    );
-    wrap.append(bar);
-    // 消耗品=主动且被动行动（）：被选中时可先用一件消耗品，
-    // 再接着选应对；不耗出手也不耗应对。必中覆盖本击时整体锁定。
-    const items = c.item_options || [];
-    if (c.item_locked){
-      wrap.append(el("div","hint","本击被【必中】锁定：被动行动（含使用消耗品）都不可用"));
-    } else if (items.length){
-      const itemSel = el("select");
-      for (const it of items){
-        const o = el("option", null, `${it.name}（剩 ${it.uses} 次）`);
-        o.value = it.name; itemSel.append(o);
-      }
-      const useBtn = el("button","", "先用消耗品（不耗应对，接着选）");
-      useBtn.onclick = () => attackSend("/api/ui_attack_respond",
-        {choice: "use_item", item_name: itemSel.value});
-      const ibar = el("div","row"); ibar.append(itemSel, useBtn);
-      wrap.append(ibar);
-    }
-    const fast = el("button","", "余下全部硬扛并结算");
-    fast.onclick = () => attackSend("/api/ui_attack_auto", {});
-    wrap.append(fast);
-  }
-  if (a.hits && a.hits.length){
-    const log = el("div","hits");
-    for (const h of a.hits){
-      const label = {tank:"硬扛", dodge:"闪避", blood_shadow:"血影",
-                     wanjunyin:"万钧印改道"}[h.choice] || h.choice;
-      log.append(el("div","hit", `第 ${h.index} 击 · ${h.target} · X=${h.damage} → ${label}`));
-    }
-    wrap.append(log);
-  }
-  return wrap;
-}
-
 /* ==== 统一行动菜单（）====
    轮到谁，谁的名字旁只有一个「行动」按钮；菜单按引擎 available_actions 动态生成，
    该角色没有的类目整行消失，不显示灰色摆设；每个行动全界面只有一个入口；
@@ -1021,7 +894,7 @@ const MENU_EXCLUDED = new Set([
   "round_start", "round_end", "battle_end",
   "prepare_monster_phase", "resolve_monster_phase",
   // 菜单里有专门类目的
-  "prepare_attack", "focus", "skip", "rest",
+  "focus", "skip", "rest",
   "use_daowen", "cast", "declare_spell", "fill_spell", "release_spell", "cancel_spell",
   "consume_item", "use_resonance",
   "resolve_ally_phases", "command_ally", "deploy_employee",
@@ -1094,7 +967,7 @@ function manualEnemyControls(actorRef){
     wrap.append(el("div", "hint", "这一手没有可执行的动作，直接结束回合即可。"));
     return wrap;
   }
-  wrap.append(el("div", "kv", `轮到 ${actor.monster || actor.actor_ref}：${(actor.attack_target_options || []).length ? `可攻击 ${actor.hit_count} 击、总伤害上限 ${actor.damage_budget}` : "没有攻击目标"}`));
+  wrap.append(el("div", "kv", `轮到 ${actor.monster || actor.actor_ref}：可发动 ${(actor.daowen_options || []).map(d => d.name).join("、") || "（无可用道纹）"}`));
   let targetSelect = null;
   const targets = actor.attack_target_options || [];
   if (targets.length){
@@ -1102,12 +975,11 @@ function manualEnemyControls(actorRef){
     for (const t of targets){
       const o = el("option", null, `${t.name}（${t.ref}）`); o.value = t.ref; targetSelect.append(o);
     }
-    const trow = el("div", "field"); trow.append(el("label", null, "攻击目标"), targetSelect);
+    const trow = el("div", "field"); trow.append(el("label", null, "目标"), targetSelect);
     wrap.append(trow);
   }
   let daowenSelect = el("select");
-  const none = el("option", null, "（不使用道纹，进行普通攻击）"); none.value = "";
-  daowenSelect.append(none);
+  // 2026-12-09 攻击流程删除：怪物侧唯一行动是发动道纹，默认选中第一个合法选项。
   for (const d of (actor.daowen_options || [])){
     const o = el("option", null, `道纹：${d.name}${d.x ? ` X=${d.x}` : ""}`); o.value = d.name;
     daowenSelect.append(o);
@@ -1116,7 +988,7 @@ function manualEnemyControls(actorRef){
   wrap.append(draw);
   const dodgeWrap = el("label", "kv"); dodgeWrap.style.margin = "6px 0";
   const dodge = el("input"); dodge.type = "checkbox";
-  dodgeWrap.append(dodge, document.createTextNode(" 这次攻击尝试闪避"));
+  dodgeWrap.append(dodge, document.createTextNode(" 目标尝试闪避（dodge）"));
   wrap.append(dodgeWrap);
   const row = el("div", "row");
   const go = el("button", "primary", "执行这次行动");
@@ -1181,21 +1053,16 @@ function actionMenuFor(c){
   const isPlayer = c.side === "player";
   const menu = el("div", "stack action-menu");
 
-  /* 攻击（全界面唯一普攻入口）。B 方两态：已「准备」→ 直接显示点选面板；
-     未准备 → 「攻击」按钮先准备。 */
-  if (isPlayer){
-    const p = rel("prepare_attack")[0];
-    if (p && entryAvailable(p) && c.attack_count > 0){
-      menu.append(menuItem("攻击（逐击：定目标、分伤害）", () => attackPrepare(R), false, false, "attack-lead"));
-    }
-  } else {
+  /* B 方（推演）两态：已「准备」→ 直接显示点选面板；未准备 → 先准备怪物阶段。
+     （2026-12-09 攻击流程删除：玩家侧伤害经「施法 ▾」发动道纹，如【阴阳】。） */
+  if (!isPlayer){
     const bPending = MANUAL && (MANUAL.actors || [])[0]
       && MANUAL.actors[0].actor_ref === R;
     if (bPending){
       menu.append(manualEnemyControls(R));
     } else if (S.battle.manual_both
                && acts.some(a => a.action_type === "prepare_monster_phase")){
-      menu.append(menuItem("攻击（逐击：定目标、分伤害）", () => monsterPrepare(R), false, false, "attack-lead"));
+      menu.append(menuItem("行动（点选目标/道纹）", () => monsterPrepare(R), false, false, "attack-lead"));
     }
   }
 
@@ -1384,7 +1251,7 @@ function renderBattle(){
     const myTurn = b.round_started !== false && !b.peaceful && c.alive && c.ref
       && c.actions_left > 0
       && (b.duel_turn === "player_side") === (c.side === "player");
-    const canMenu = has("prepare_attack") || has("use_daowen") || has("cast")
+    const canMenu = has("use_daowen") || has("cast")
       || has("declare_spell") || has("fill_spell") || has("focus")
       || has("consume_item") || has("use_resonance") || has("skip")
       || has("prepare_monster_phase") || avail.length > 0;
@@ -1415,12 +1282,6 @@ function renderBattle(){
     body.append(el("div","banner dead","你已倒下，这一局的胜负由世界继续写下去。"));
     return;
   }
-  if (b.pending_attack){
-    /* 普攻逐击流程：A 分配本击目标与 X → 切到 B 选应对 → A 还有余击就回到起点，
-       否则一次性结算这一次出手。 */
-    body.append(attackPanel(b));
-  }
-
   /* 底部公共区：只放流程按钮，不绑定角色 */
   const row = el("div","row"); row.style.marginTop = "8px";
   if (has("round_start")){

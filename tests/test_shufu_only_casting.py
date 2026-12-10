@@ -68,13 +68,14 @@ def test_shufu_blocks_a_fresh_parry_declaration():
 
 
 def test_shufu_does_not_erase_a_pre_applied_parry_state():
-    """预挂招架状态不是回合外行动：它照常消耗1层并免疫该次伤害。"""
+    """预挂招架状态不是回合外行动：照常按 parry_hit_adjust 结算（2026-12-09 裁定）。
+    d=10 ≥ 当前法力 m=6 → 承担 d−m=4 并消耗 1 层（旧「免疫」口径已废止）。"""
     engine, player, target = _engine()
     target.add_status(StatusEffect("招架", -1, 1, "测试"))
     _bind(target)
     result = engine.combat.resolve_attack(
         player, target, hit_index=0, is_must_hit=False, parry=True, allocated_damage=10)
-    assert result.get("parry_success") is True and result["damage_dealt"] == 0, result
+    assert result.get("parry_success") is True and result["damage_dealt"] == 4, result
 
 
 def test_unbound_target_still_dodges_and_parries():
@@ -85,6 +86,8 @@ def test_unbound_target_still_dodges_and_parries():
 
     engine, player, target = _engine()
     _grant_parry(target)
+    # 未受束缚可临时发动：付 1 法力（6→5，不返还），再按当前法力减免 10−5=5
     result = engine.combat.resolve_attack(
         player, target, hit_index=0, is_must_hit=False, parry=True, allocated_damage=10)
-    assert result.get("parry_success") is True and result["damage_dealt"] == 0, result
+    assert result.get("parry_success") is True and result["damage_dealt"] == 5, result
+    assert target.current_mana == 5, "主动发动付1不返还"

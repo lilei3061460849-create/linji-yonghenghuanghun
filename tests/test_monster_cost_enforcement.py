@@ -40,39 +40,36 @@ def test_monster_cooldown_daowen_sets_cooldown_and_cannot_repeat(tmp_path):
     assert started["success"], started
     m = Entity("靶怪", "怪物", blood_limit=80, current_hp=80, attack_count=1, attack_power=1)
     e.state.enemies[:] = [m]
-    from tests.attack_support import arm_monster
-    arm_monster(m)                      # 裁定 B：怪物攻击须经【太极】且占 2 出手
 
-    # 第1回合（空手：怪物此时没有道纹）
-    e.execute_action("round_start", {"relic_choices": {}})
-    e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target": m.name})
-    pmp1 = e.execute_action("prepare_monster_phase", {})
-    actor1 = pmp1["result"]["actors"][0]
-    assert actor1["daowen_required"] is False, "怪物无道纹时不得要求提交道纹"
-    e.execute_action("resolve_monster_phase", {
-        "token": pmp1["result"]["token"],
-        "choices": [{
-            "actor_ref": actor1["actor_ref"],
-            "daowen": None,
-            "attack_actions": [{"hits": [{"target_ref": "player:0", "dodge": False, "blood_shadow": False, "spell_choices": {"before": {}, "after": {}}}] * actor1["base_hits_per_attack"]}] * actor1["base_attack_actions"]
-        }]
+    # 第一回合提交先天阴阳；独立攻击入口已删除，空行动不合法。
+    assert e.execute_action("round_start", {"relic_choices": {}})["success"]
+    assert e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target": m.name})["success"]
+    prepared = e.execute_action("prepare_monster_phase", {})
+    assert prepared["success"], prepared
+    actor = prepared["result"]["actors"][0]
+    resolved = e.execute_action("resolve_monster_phase", {
+        "token": prepared["result"]["token"],
+        "choices": [{"actor_ref": actor["actor_ref"],
+                     "daowen": {"name": "阴阳", "x": 1, "target_ref": "player:0", "dodge": False, "blood_shadow": False},
+                     "attack_actions": []}],
     })
-    e.execute_action("round_end", {})
+    assert resolved["success"], resolved
+    assert e.execute_action("round_end", {})["success"]
 
     # 第2回合：怪物获得【迟滞】（2026-09-15 删除白板后，怪物持有道纹即当回合可发动）
     m.dao_wen["迟滞"] = DaoWenInstance(
         DaoWen(name="迟滞", formula="", cost_type="冷却", cost_formula="X", effect_formula=""),
         x_value=3
     )
-    e.execute_action("round_start", {"relic_choices": {}})
-    e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target": m.name})
+    assert e.execute_action("round_start", {"relic_choices": {}})["success"]
+    assert e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target": m.name})["success"]
     pmp2 = e.execute_action("prepare_monster_phase", {})
     actor2 = pmp2["result"]["actors"][0]
     daowen_names = [opt["name"] for opt in actor2["daowen_options"]]
     assert "迟滞" in daowen_names
 
     # 提交发动迟滞
-    e.execute_action("resolve_monster_phase", {
+    resolved = e.execute_action("resolve_monster_phase", {
         "token": pmp2["result"]["token"],
         "choices": [{
             "actor_ref": actor2["actor_ref"],
@@ -80,7 +77,8 @@ def test_monster_cooldown_daowen_sets_cooldown_and_cannot_repeat(tmp_path):
             "attack_actions": []
         }]
     })
-    e.execute_action("round_end", {})
+    assert resolved["success"], resolved
+    assert e.execute_action("round_end", {})["success"]
 
     # 验证（口径）：怪物使用冷却代价类道纹 X 值只能≤1——
     # 面板即便写 X=3，也一律按 X=1 结算，进入冷却1场；can_use 为 False
@@ -88,8 +86,8 @@ def test_monster_cooldown_daowen_sets_cooldown_and_cannot_repeat(tmp_path):
     assert m.dao_wen["迟滞"].can_use() is False
 
     # 下一回合（第3回合）：prepare 不应再列出【迟滞】（防复读）
-    e.execute_action("round_start", {"relic_choices": {}})
-    e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target": m.name})
+    assert e.execute_action("round_start", {"relic_choices": {}})["success"]
+    assert e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target": m.name})["success"]
     pmp3 = e.execute_action("prepare_monster_phase", {})
     actor3 = pmp3["result"]["actors"][0]
     daowen_names3 = [opt["name"] for opt in actor3["daowen_options"]]
@@ -103,39 +101,36 @@ def test_monster_bleed_cost_daowen_deducts_monster_hp(tmp_path):
     assert started["success"], started
     m = Entity("靶怪", "怪物", blood_limit=80, current_hp=80, attack_count=1, attack_power=1)
     e.state.enemies[:] = [m]
-    from tests.attack_support import arm_monster
-    arm_monster(m)                      # 裁定 B：怪物攻击须经【太极】且占 2 出手
 
-    # 第1回合（空手：怪物此时没有道纹）
-    e.execute_action("round_start", {"relic_choices": {}})
-    e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target": m.name})
-    pmp1 = e.execute_action("prepare_monster_phase", {})
-    actor1 = pmp1["result"]["actors"][0]
-    assert actor1["daowen_required"] is False, "怪物无道纹时不得要求提交道纹"
-    e.execute_action("resolve_monster_phase", {
-        "token": pmp1["result"]["token"],
-        "choices": [{
-            "actor_ref": actor1["actor_ref"],
-            "daowen": None,
-            "attack_actions": [{"hits": [{"target_ref": "player:0", "dodge": False, "blood_shadow": False, "spell_choices": {"before": {}, "after": {}}}] * actor1["base_hits_per_attack"]}] * actor1["base_attack_actions"]
-        }]
+    # 第一回合提交先天阴阳；独立攻击入口已删除，空行动不合法。
+    assert e.execute_action("round_start", {"relic_choices": {}})["success"]
+    assert e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target": m.name})["success"]
+    prepared = e.execute_action("prepare_monster_phase", {})
+    assert prepared["success"], prepared
+    actor = prepared["result"]["actors"][0]
+    resolved = e.execute_action("resolve_monster_phase", {
+        "token": prepared["result"]["token"],
+        "choices": [{"actor_ref": actor["actor_ref"],
+                     "daowen": {"name": "阴阳", "x": 1, "target_ref": "player:0", "dodge": False, "blood_shadow": False},
+                     "attack_actions": []}],
     })
-    e.execute_action("round_end", {})
+    assert resolved["success"], resolved
+    assert e.execute_action("round_end", {})["success"]
 
     # 第2回合：怪物获得连击后发动（删除白板后，持有即可发动）
     m.dao_wen["连击"] = DaoWenInstance(
         DaoWen(name="连击", formula="", cost_type="流血", cost_formula="X", effect_formula=""),
         x_value=2
     )
-    e.execute_action("round_start", {"relic_choices": {}})
-    e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target": m.name})
+    assert e.execute_action("round_start", {"relic_choices": {}})["success"]
+    assert e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target": m.name})["success"]
     hp_after_player_hit = m.current_hp
 
     pmp2 = e.execute_action("prepare_monster_phase", {})
     actor2 = pmp2["result"]["actors"][0]
     assert "连击" in [opt["name"] for opt in actor2["daowen_options"]]
 
-    e.execute_action("resolve_monster_phase", {
+    resolved = e.execute_action("resolve_monster_phase", {
         "token": pmp2["result"]["token"],
         "choices": [{
             "actor_ref": actor2["actor_ref"],
@@ -144,6 +139,7 @@ def test_monster_bleed_cost_daowen_deducts_monster_hp(tmp_path):
         }]
     })
 
+    assert resolved["success"], resolved
     # 验证：怪物生命真实扣除了连击2的代价（2026-11-09 最简比 生命2X：2×2=4点）
     assert m.current_hp == hp_after_player_hit - 4, f"怪物发动连击2应扣4生命，实扣{hp_after_player_hit - m.current_hp}"
 
@@ -161,8 +157,6 @@ def test_monster_cannot_cast_when_hp_insufficient_for_cost(tmp_path):
         x_value=50
     )
     e.state.enemies[:] = [m]
-    from tests.attack_support import arm_monster
-    arm_monster(m)                      # 裁定 B：怪物攻击须经【太极】且占 2 出手
 
     e.execute_action("round_start", {"relic_choices": {}})
     assert e.execute_action("skip", {"actor_ref": "player:0"})["success"]

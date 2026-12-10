@@ -12,7 +12,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 
 from webapp import lab, server
-from tests.attack_support import arm_all_sides
 
 
 @pytest.fixture
@@ -48,9 +47,6 @@ def _install_duel(roster_file, manual_both=True, **b_overrides):
     server.SESSION["engine"] = prepared["engine"]
     server.SESSION["log"] = []
     server.SESSION["last_world"] = None
-    # 裁定 B（2026-12-02）：角色卡不持有【太极】、出厂出手 1 → 攻击不了；本文件验的是
-    # 推演/手动模式的流程，夹具让甲乙双方都能各打一手（【太极】＋出手 2）。
-    arm_all_sides(prepared["engine"])
     return prepared["engine"], prepared
 
 
@@ -58,16 +54,14 @@ def _battle(engine):
     return server._battle_view(engine)
 
 
-def _player_attacks(engine):
+def _player_acts(engine):
+    """A 方按现行规则行动一次（发动道纹），交出优先权给 B 方。
+
+    2026-12-09 攻击流程删除后，玩家侧直伤经 use_daowen 发动【阴阳】/【杀伐】。
+    """
     assert server._execute("round_start", {"relic_choices": {}})["success"]
-    arm_all_sides(engine)  # 回始可能换对象，按最新引用再夹具一次（幂等）
-    prepared = server._execute("prepare_attack", {"actor_ref": "player:0"})
-    assert prepared["success"], prepared
-    options = engine.state.pending_attack["options"]
-    result = server._ui_attack({
-        "target_ref": "enemy:0",
-        "damages": [1] * int(options["hit_count"]),
-    })
+    result = server._execute("use_daowen", {"daowen_name": "杀伐", "x": 1,
+                                            "target_ref": "enemy:0"})
     assert result["success"], result
     return result
 
@@ -95,20 +89,22 @@ def test_turn_flips_after_each_side_acts(roster_file):
     engine, _ = _install_duel(roster_file)
     assert _battle(engine)["duel_turn"] == "player_side"
 
-    _player_attacks(engine)
+    _player_acts(engine)
     assert _battle(engine)["duel_turn"] == "opponent_side"
 
     prepared = server._ui_monster_prepare()
     assert prepared["success"], prepared
     actors = prepared["result"]["actors"]
     assert [a["actor_ref"] for a in actors] == ["enemy:0"]
+    # 2026-12-09：怪物侧行动=发动道纹，prepare 公布道纹选项与目标
+    assert actors[0]["daowen_options"]
     assert actors[0]["attack_target_options"]
-    assert "base_hits_per_attack" in actors[0]
 
     player = engine.state.player
     hp_before = player.current_hp
     result = server._ui_monster_phase({
-        "manual": True, "target_ref": "player:0", "dodge": False})
+        "manual": True, "daowen_name": "阴阳",
+        "target_ref": "player:0", "dodge": False})
     assert result["success"], result
     assert player.current_hp < hp_before
     # 交替出手：B 方行动完自动回到 A 方。
@@ -117,20 +113,21 @@ def test_turn_flips_after_each_side_acts(roster_file):
 
 def test_manual_mode_never_calls_the_ai_choice_builder(roster_file, monkeypatch):
     engine, _ = _install_duel(roster_file)
-    _player_attacks(engine)
+    _player_acts(engine)
 
     def boom(*args, **kwargs):
         raise AssertionError("推演模式不应调用 AI 的 _monster_choices")
 
     monkeypatch.setattr(server, "_monster_choices", boom)
     assert server._ui_monster_prepare()["success"]
-    result = server._ui_monster_phase({"manual": True, "target_ref": "player:0"})
+    result = server._ui_monster_phase({"manual": True, "daowen_name": "阴阳",
+                                       "target_ref": "player:0"})
     assert result["success"], result
 
 
 def test_invalid_daowen_is_a_user_error_and_side_can_be_ended(roster_file):
     engine, _ = _install_duel(roster_file)
-    _player_attacks(engine)
+    _player_acts(engine)
 
     prepared = server._ui_monster_prepare()
     assert prepared["success"]
@@ -154,8 +151,8 @@ def test_pending_monster_phase_keeps_standard_actions_shape(roster_file):
     界面显示「引擎当前没有可选战斗行动」；这里钉住：pending 期间
     avail=[resolve_monster_phase, skip]，且 B 方仍能结束回合（先清 pending）。"""
     engine, _ = _install_duel(roster_file)
-    # A 先打一手，交出优先权（_player_attacks 自带 round_start）
-    _player_attacks(engine)
+    # A 先打一手，交出优先权（_player_acts 自带 round_start）
+    _player_acts(engine)
     assert _battle(engine)["duel_turn"] == "opponent_side"
 
     # B 准备行动：留下 pending

@@ -290,17 +290,7 @@ def _battle_view(engine: GameEngine) -> dict[str, Any] | None:
         "enemies_alive": sum(1 for entity in state.enemies
                              if entity.is_alive and not entity.is_departed),
         "peaceful": state.phase == "battle_end",
-        "pending_attack": None,
     }
-    if state.pending_attack:
-        pending = state.pending_attack
-        options = pending["options"]
-        view["pending_attack"] = {
-            "token": pending.get("token"),
-            "hit_count": options["hit_count"],
-            "damage_budget": options["damage_budget"],
-            "target_options": options["target_options"],
-        }
     if state.world_encounter_id:
         view["world_encounter_id"] = state.world_encounter_id
     # 协力施法（）：把未发动的协力法术摊平成界面好渲染的视图。
@@ -517,170 +507,6 @@ def _execute(action: str, params: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def _attack_view(engine: GameEngine) -> dict[str, Any] | None:
-    """把引擎里那一手的 pending 翻译成界面要显示的这一步。
-
-    逐击是引擎的通用规则（`attack_declare_hit` / `attack_respond_hit`），网页只做
-    显示器：不自己攒状态，也没有「只有玩家能逐击」的特权。
-    """
-    pending = engine.state.pending_attack
-    if not pending:
-        return None
-    options = pending["options"]
-    legal = {entry["ref"]: entry for entry in options["target_options"]}
-    done = list(pending.get("hits_done") or [])
-    declared = pending.get("declared")
-    hit_count = int(options["hit_count"])
-    offset = int(pending.get("hit_index", 0))
-    view: dict[str, Any] = {
-        "actor": options["actor"],
-        "actor_ref": options["actor_ref"],
-        "phase": "respond" if declared else "declare",
-        "hit_index": min(hit_count, offset + 1),
-        "hit_count": hit_count,
-        "remaining": max(0, hit_count - offset),
-        "damage_budget": int(options["damage_budget"]),
-        "damage_used": sum(int(hit.get("damage", 0)) for hit in done),
-        "hits": [{
-            "index": index + 1,
-            "target": legal.get(hit.get("target_ref"), {}).get("name", "?"),
-            "damage": int(hit.get("damage", 0)),
-            "choice": ("dodge" if hit.get("dodge") else
-                       "blood_shadow" if hit.get("blood_shadow") else "tank"),
-        } for index, hit in enumerate(done)],
-        "target_options": [{"ref": entry["ref"], "name": entry["name"],
-                            "can_dodge": entry["can_dodge"],
-                            "can_blood_shadow": entry["can_blood_shadow"],
-                            # 【招架】：经「受到伤害前」反应法术发动（2026-12-02），不再是逐击字段
-                            "parry_spells": [sp["spell_name"] for sp in (entry.get("spell_options") or {}).get("before") or []
-                                             if any(slot.get("daowen") == "招架" for slot in sp.get("steps") or [])]}
-                           for entry in options["target_options"]],
-    }
-    view["damage_left"] = view["damage_budget"] - view["damage_used"]
-    if declared:
-        defender = engine._attack_defender_options(pending, declared["target_ref"])
-        view["current"] = {**defender, "damage": int(declared["damage"])}
-    return view
-
-
-def _ui_attack_prepare(params: dict[str, Any]) -> dict[str, Any]:
-    """开始一次逐击出手（任何一方都可以：actor_ref 决定是谁出手）。"""
-    engine: GameEngine = SESSION["engine"]
-    if engine is None:
-        return {"success": False, "error": "还没有开局"}
-    if engine.state.pending_attack:
-        return {"success": True, "attack": _attack_view(engine)}
-    actor_ref = str(params.get("actor_ref") or "player:0")
-    prepared = engine.execute_action("prepare_attack", {"actor_ref": actor_ref})
-    _log(_describe("prepare_attack", {"actor_ref": actor_ref}, prepared))
-    if not prepared.get("success"):
-        return prepared
-    return {"success": True, "attack": _attack_view(engine)}
-
-
-def _ui_attack_declare(params: dict[str, Any]) -> dict[str, Any]:
-    """攻击方定这一击的目标与 X。"""
-    engine: GameEngine = SESSION["engine"]
-    pending = engine.state.pending_attack if engine else None
-    if not pending:
-        return {"success": False, "error": "请先点『准备攻击』"}
-    result = engine.execute_action("attack_declare_hit", {
-        "token": pending.get("token"),
-        "target_ref": params.get("target_ref"),
-        "damage": params.get("damage"),
-    })
-    if not result.get("success"):
-        return result
-    return {"success": True, "attack": _attack_view(engine)}
-
-
-def _ui_attack_respond(params: dict[str, Any]) -> dict[str, Any]:
-    """防守方选应对，本击立刻结算；还有余击就回到攻击方。"""
-    engine: GameEngine = SESSION["engine"]
-    pending = engine.state.pending_attack if engine else None
-    if not pending:
-        return {"success": False, "error": "没有进行中的攻击"}
-    result = engine.execute_action("attack_respond_hit", {
-        "choice": params.get("choice") or "tank",
-        "cost_share_target_ref": params.get("cost_share_target_ref", ""),
-        "dodge_relic_target_ref": params.get("dodge_relic_target_ref", ""),
-        "item_name": params.get("item_name", ""),
-        "item_target_ref": params.get("item_target_ref", ""),
-        # 受击方经「受到伤害前」反应法术发动的条目（如【招架】）
-        "use_spells": list(params.get("use_spells") or []),
-    })
-    _log(_describe("attack_respond_hit", params or {}, result))
-    if not result.get("success"):
-        return result
-    view = _attack_view(engine)
-    if view is not None:
-        return {"success": True, "attack": view}
-    return result          # 这一手打完了：返回逐击结算结果
-
-
-def _ui_attack_auto(params: dict[str, Any]) -> dict[str, Any]:
-    """省事：余下所有击按「硬扛」打出去（伤害按剩余预算均分）。"""
-    engine: GameEngine = SESSION["engine"]
-    pending = engine.state.pending_attack if engine else None
-    if not pending:
-        return {"success": False, "error": "没有进行中的攻击"}
-    last: dict[str, Any] = {"success": False, "error": "没有需要结算的击"}
-    guard = 0
-    while engine.state.pending_attack and guard < 64:
-        guard += 1
-        pending = engine.state.pending_attack
-        options = pending["options"]
-        declared = pending.get("declared")
-        if declared:
-            last = engine.execute_action("attack_respond_hit", {"choice": "tank"})
-            if not last.get("success"):
-                return last
-            continue
-        remaining = max(1, int(options["hit_count"]) - int(pending.get("hit_index", 0)))
-        left = int(options["damage_budget"]) - int(_attack_view(engine)["damage_used"])
-        damage = max(0, left // remaining)
-        target_ref = (pending["hits_done"][-1]["target_ref"] if pending.get("hits_done")
-                      else options["target_options"][0]["ref"])
-        last = engine.execute_action("attack_declare_hit", {
-            "target_ref": target_ref, "damage": damage})
-        if not last.get("success"):
-            return last
-    _log(_describe("attack_respond_hit", {"choice": "tank"}, last))
-    return last
-
-
-def _ui_attack(params: dict[str, Any]) -> dict[str, Any]:
-    engine: GameEngine = SESSION["engine"]
-    pending = engine.state.pending_attack
-    if not pending:
-        return {"success": False, "error": "请先点『准备攻击』"}
-    options = pending["options"]
-    legal = {entry["ref"]: entry for entry in options["target_options"]}
-    target_ref = params.get("target_ref")
-    if target_ref not in legal:
-        target_ref = options["target_options"][0]["ref"]
-    target = legal[target_ref]
-    hit_count = int(options["hit_count"])
-    raw = params.get("damages") or []
-    damages = [max(0, int(raw[index])) if index < len(raw) else 0
-               for index in range(hit_count)]
-    if sum(damages) > int(options["damage_budget"]):
-        return {"success": False,
-                "error": f"总伤害 {sum(damages)} 超出本回合预算 {options['damage_budget']}"}
-    spell_choices = {timing: {spell["spell_name"]: {"use": False} for spell in spells}
-                     for timing, spells in (target.get("spell_options") or {}).items()}
-    dodge_flags = list(params.get("dodge") or [])
-    hits = []
-    for index, damage in enumerate(damages):
-        hits.append({
-            "target_ref": target_ref, "damage": damage,
-            "dodge": bool(dodge_flags[index]) if index < len(dodge_flags) else False,
-            "blood_shadow": False,
-            "spell_choices": json.loads(json.dumps(spell_choices)),
-        })
-    return _execute("resolve_attack", {"token": pending.get("token"), "hits": hits})
-
-
 def _monster_choices(engine: GameEngine, actors: list[dict],
                      dodge_refs: set[str]) -> list[dict]:
     """把 prepare 快照转成合法提交。
@@ -734,9 +560,9 @@ def _manual_monster_choices(engine: GameEngine, actors: list[dict],
                            params: dict[str, Any]) -> list[dict]:
     """推演模式：把**用户点选**翻译成 resolve_monster_phase 的合法提交。
 
-    与 `_monster_choices`（AI 口径）并列，不做任何启发式：目标就是用户选的
-    目标；用户点「不使用」/「跳过」就交空组；道纹必须落在 prepare 给出的
-    合法选项里，否则报错让用户重选（不替用户挑）。
+    与 `_monster_choices`（AI 口径）并列，不做任何启发式：2026-12-09 攻击流程
+    删除后，怪物侧唯一行动是发动道纹（直伤只经【阴阳】）——道纹必须落在
+    prepare 给出的合法选项里，否则报错让用户重选（不替用户挑）。
     """
     choices: list[dict] = []
     for actor in actors:
@@ -744,37 +570,22 @@ def _manual_monster_choices(engine: GameEngine, actors: list[dict],
         daowen_name = str(params.get("daowen_name") or "")
         option = next((o for o in (actor.get("daowen_options") or [])
                        if o.get("name") == daowen_name), None)
-        if daowen_name and option is None:
-            raise ValueError(f"{name}当前没有可用的道纹【{daowen_name}】（残韵/代价不足或不在选项中）")
-        if option is not None:
-            choices.append({"actor_ref": actor["actor_ref"],
-                            "daowen": daowen_submission(option),
-                            "attack_actions": []})
-            continue
-        targets = actor.get("attack_target_options") or []
-        action_count = int(actor.get("base_attack_actions") or 0)
-        hit_count = int(actor.get("base_hits_per_attack") or 0)
-        if not targets or action_count <= 0 or hit_count <= 0:
-            # 没有合法攻击目标：引擎要求 actions 组数恰好等于 base_attack_actions，
-            # 空组即「这次什么都不做」。
-            choices.append({"actor_ref": actor["actor_ref"], "daowen": None,
-                            "attack_actions": [{"hits": []}
-                                               for _ in range(max(0, action_count))]})
-            continue
-        legal = {t["ref"]: t for t in targets}
-        target_ref = str(params.get("target_ref") or "")
-        if target_ref not in legal:
-            target_ref = targets[0]["ref"]
-        target_option = legal[target_ref]
-        dodge = bool(params.get("dodge"))
-        spells = decline_reaction_spell_choices(target_option)
-        hits = [{"target_ref": target_ref, "dodge": dodge,
-                 "blood_shadow": False,
-                 "spell_choices": json.loads(json.dumps(spells))}
-                for _ in range(hit_count)]
-        choices.append({"actor_ref": actor["actor_ref"], "daowen": None,
-                        "attack_actions": [{"hits": json.loads(json.dumps(hits))}
-                                           for _ in range(action_count)]})
+        if option is None:
+            available = "、".join(
+                str(o.get("name") or "") for o in actor.get("daowen_options") or []) or "无"
+            raise ValueError(
+                f"{name}当前没有可用的道纹【{daowen_name}】"
+                f"（残韵/代价不足或不在选项中；可选：{available}）")
+        target_ref = str(params.get("target_ref") or "") or None
+        if option.get("requires_target"):
+            legal_refs = {str(t.get("ref")) for t in option.get("target_options") or []}
+            if target_ref not in legal_refs:
+                target_ref = None  # daowen_submission 回落到首个合法目标
+        choices.append({"actor_ref": actor["actor_ref"],
+                        "daowen": daowen_submission(
+                            option, target_ref=target_ref,
+                            dodge=bool(params.get("dodge"))),
+                        "attack_actions": []})
     return choices
 
 
@@ -1103,34 +914,6 @@ class Handler(BaseHTTPRequestHandler):
                     result = _execute(action, payload.get("params") or {})
                     self._json({"success": bool(result.get("success")),
                                 "result": result,
-                                "snapshot": _snapshot(SESSION["engine"])})
-                elif path == "/api/ui_attack_prepare":
-                    result = _ui_attack_prepare(payload)
-                    self._json({"success": bool(result.get("success")),
-                                "error": result.get("error"),
-                                "attack": result.get("attack"),
-                                "snapshot": _snapshot(SESSION["engine"])})
-                elif path == "/api/ui_attack_declare":
-                    result = _ui_attack_declare(payload)
-                    self._json({"success": bool(result.get("success")),
-                                "error": result.get("error"),
-                                "attack": result.get("attack"),
-                                "snapshot": _snapshot(SESSION["engine"])})
-                elif path == "/api/ui_attack_respond":
-                    result = _ui_attack_respond(payload)
-                    self._json({"success": bool(result.get("success")),
-                                "error": result.get("error"),
-                                "attack": result.get("attack"),
-                                "result": result if result.get("attack") is None else None,
-                                "snapshot": _snapshot(SESSION["engine"])})
-                elif path == "/api/ui_attack_auto":
-                    result = _ui_attack_auto(payload)
-                    self._json({"success": bool(result.get("success")),
-                                "result": result,
-                                "snapshot": _snapshot(SESSION["engine"])})
-                elif path == "/api/ui_attack":
-                    result = _ui_attack(payload)
-                    self._json({"success": bool(result.get("success")), "result": result,
                                 "snapshot": _snapshot(SESSION["engine"])})
                 elif path == "/api/ui_end_side":
                     result = _ui_end_side(payload)

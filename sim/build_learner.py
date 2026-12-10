@@ -77,12 +77,19 @@ def _pick_monster_daowen(engine, actor):
     # 名字按注册名与 resolves_as 双向取（2026-11-01 教训：写旧名【透支】等于过滤永远不生效）。
     # 裁定 B（2026-12-02）：攻击＝【太极X】付 2X 出手，出厂出手 1 → 攻击不了（base_attack_actions=0）。
     # 攻击不了时与 ai_player.PlaceholderBackend 同口径：聚能／召唤仍摘掉，日灼／月蚀留作兜底。
+    # 2026-12-09：攻击出手为 0 且摘空（怪只剩聚能／召唤）时必须保留原候选——交空过
+    # （daowen=null）会被引擎按「空过不占出手」放行，怪物永远「还能出手」，交替驱动
+    # 空转到 round_end 判无效（测试实证：断角羊 seed30601）。摘空即回退，让怪至少
+    # 花掉一次真实出手（聚能换资源也算推进战局）。
     if actor.get("attack_target_options") and int(actor.get("base_attack_actions") or 0) > 0:
         actor["daowen_options"] = [o for o in actor.get("daowen_options", [])
                                    if o.get("resolves_as", o.get("name")) not in INNATE_DAOWEN]
     else:
-        actor["daowen_options"] = [o for o in actor.get("daowen_options", [])
-                                   if o.get("resolves_as", o.get("name")) not in ("聚能", "召唤")]
+        _filtered = [o for o in actor.get("daowen_options", [])
+                     if o.get("resolves_as", o.get("name")) not in ("聚能", "召唤")]
+        if not _filtered and actor.get("daowen_options"):
+            _filtered = list(actor["daowen_options"])
+        actor["daowen_options"] = _filtered
     from sim.monster_targets import pick_monster_daowen_option
     opts = actor["daowen_options"]
     if not opts:
@@ -1473,11 +1480,23 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
                     and not getattr(e.state, "delayed_monster_reentries", None)):  # 增援/封印延迟回场未到不算清场
                     _battle_over = True
                     break   # 困境怪全逃跑=清场（不视为击杀）
+                # 【逃离】达标可在任一步脱战（phase 回 pre_battle、子阶段清零、敌清空）：
+                # 增援/延迟回场挂着时上面的清场检查看不到脱战，再交 prepare 会按
+                # 「只能在战斗中执行」判无效局（2026-12-09 扭曲都市 seed=2 实证）。
+                # 脱战是合法结局——交回主流程按 escaped 结算，不是引擎错误。
+                if e.state.phase != "in_combat":
+                    _battle_over = True
+                    break
                 mp = _resolve_monster_turn(e)
                 if not mp.get("success"):
                     return {"cleared": cleared, "won": False, "invalid": True,
                             "reason": f"monster_phase: {mp.get('error')}"}
                 if mp["result"].get("player_dead"):
+                    _battle_over = True
+                    break
+                # 怪物阶段内自己发动【逃离】脱战（resolve 成功但战斗已结束）：
+                # 同上，必须立刻收束，否则下一轮 prepare 撞阶段门禁判无效。
+                if e.state.phase != "in_combat":
                     _battle_over = True
                     break
                 if e.state.combat_subphase == "await_round_end":
