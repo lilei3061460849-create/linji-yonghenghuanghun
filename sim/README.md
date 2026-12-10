@@ -48,7 +48,6 @@ python3 sim/duels/manual_handplay.py              # 例：手动死斗
 | `monster_relic_probe.py` | 原型验证：给怪物配备"反制型遗物"，能否打破公式化打法？ |
 | `probe_arena_head2head.py` | 对抗性配对探针：训练权重 / 默认权重 / 纯随机，三者同场对打。 |
 | `probe_arena_weight_divergence.py` | 对照探针：两套权重到底有没有改变怪物的实际行为？ |
-| `probe_attack_only_cap.py` | 实验探针（2026-09-10）：一池制法力 + 攻次=速/攻力=法 的新经济下，普攻流上限在哪里。 |
 | `probe_boba_min_x.py` | 探针：验【波及】X=1 合法（repealed 了 2026-10-03 的 X≥2 下限）。 |
 | `probe_combo_full.py` | （无 docstring） |
 | `probe_custom_spell_triggers.py` | 真实引擎冒烟：逐一实测各触发时机能否在自创法术上真正触发。 |

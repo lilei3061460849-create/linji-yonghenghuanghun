@@ -994,10 +994,10 @@ def test_evolution_yuanchu():
     r10 = resolve_monster_phase(combat2, {"自毁怪": "全力"})
     assert m_col.mutation_count == Entity.MUTATION_COLLAPSE_THRESHOLD + 2 * m_col.mana_limit
     assert m_col.is_alive and m_col.current_hp == 120
-    # 单行动契约：怪物一回合只有一次出手，本回合花在道纹上；再下一回合才轮到它普攻。
+    # 单行动契约：怪物一回合只有一次出手，本回合花在道纹上；下一回合同样只能再走一手道纹。
     combat2.round_start()
-    r10b = resolve_monster_phase(combat2, {"自毁怪": None})
-    assert st2.player.current_hp < 60, "怪物越过50层后仍应发动道纹并正常攻击"
+    r10b = resolve_monster_phase(combat2, {"自毁怪": "阴阳"})
+    assert st2.player.current_hp < 60, "怪物越过50层后仍应正常发动道纹"
     assert not any(e.get("collapsed") or e.get("lost") for e in r10b)
     assert not any(e.get("collapsed") or e.get("lost") for e in r10)
     print(f"  ✓ 怪物异变{m_col.mutation_count}层仍存活，正常攻击，玩家HP={st2.player.current_hp}")

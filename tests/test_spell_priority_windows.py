@@ -1,7 +1,6 @@
 """交替优先权下的可暂停施法窗口专项。"""
 from engine.api import GameEngine
 from engine.models import DaoWen, DaoWenInstance, Entity, StatusEffect
-from tests.attack_support import arm_attacker
 
 
 def _engine(*, player_extra=0):
@@ -146,27 +145,20 @@ def test_nested_counter_spell_finishes_before_outer_next_step():
 def test_counter_kill_interrupts_caster_without_charging_dead_actor():
     engine, player, monster = _engine(player_extra=2)
     player.blood_limit = player.current_hp = 10
-    monster.attack_power = 20
     flow = "发动再生X于自身→发动再生X于自身→发动再生X于自身"
     assert _cast(engine, "player:0", flow, "player:0", [1, 1, 1])["success"]
-    arm_attacker(monster)  # 裁定 B：怪物要能攻击（【太极】＋出手 2）
-
-    prepared = engine.execute_action("prepare_attack", {"actor_ref": "enemy:0"})
-    assert prepared["success"], prepared
-    killed = engine.execute_action("resolve_attack", {
-        "token": prepared["result"]["token"],
-        "hits": [{
-            "target_ref": "player:0", "damage": 20,
-            "dodge": False, "parry": False, "blood_shadow": False,
-            "spell_choices": {"before": {}, "after": {}},
-        }],
-    })
+    # 攻击流程 API 入口已删 2026-12-09：怪物改以【杀伐】补刀（X²=16 ≥ 10 血），
+    # 走法术窗口内敌方优先权的道纹入口。
+    killed = engine.execute_action("use_daowen", {
+        "actor_ref": "enemy:0", "daowen_name": "杀伐", "x": 4,
+        "target_ref": "player:0", "dodge": False, "blood_shadow": False,
+        "trigger_spell_choices": {}})
     assert killed["success"], killed
     assert not player.is_alive
     assert killed["spell_progress"][-1]["execution_status"] == "interrupted"
     assert killed["spell_progress"][-1]["interrupt_reason"] == "caster_dead"
     assert player.actions_used_this_round == 1
-    assert monster.actions_used_this_round == 2, "怪物的【太极】攻击已付 2 出手（裁定 B）；死掉的施法者不再被扣"
+    assert monster.actions_used_this_round == 1, "怪物的杀伐付 1 出手；死掉的施法者不再被扣"
     assert engine.combat._spell_stack == []
 
 

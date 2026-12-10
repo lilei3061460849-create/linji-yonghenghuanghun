@@ -13,8 +13,9 @@ def test_legacy_declare_parry_action_is_not_offered_or_executable(tmp_path):
 
     result = e.execute_action("declare_parry", {})
     assert not result["success"]
-    # 2026-12-02：招架是通用规则，不再是道纹——入口指向 resolve_attack 的逐击 parry 参数。
-    assert "resolve_attack" in result["error"] and "parry" in result["error"], result["error"]
+    # 2026-12-09 攻击流程删除后，declare_parry 不再有专门的拒绝文案——
+    # 与所有已删除入口一样走未知行动类型（预演/执行同源拒绝）。
+    assert "未知行动类型" in result["error"] and "declare_parry" in result["error"], result["error"]
 
 
 def test_legacy_one_by_one_daowen_outscores_basic_attack(tmp_path):

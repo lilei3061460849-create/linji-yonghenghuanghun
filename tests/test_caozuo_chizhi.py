@@ -6,8 +6,10 @@
 
 因此本文件测的不是「次数递减」，而是：
 1. 被操纵者的行动**必须由控制者提交**，目标本人越权会被拒绝；
-2. 覆盖五种已确认行动（攻击行动/道纹/自定义法术/消耗品/跳过），
+2. 覆盖仍存在的四种行动（道纹/自定义法术/消耗品/跳过），
    并逐一证明「本人提交＝被拒且零副作用」「控制者提交＝真的结算」；
+   攻击行动入口已于 2026-12-09 随攻击流程删除，旧攻击动作只保留「未知行动类型」
+   拒绝契约（见 test_dead_attack_entry_rejected_before_caozuo_gate）；
 3. 名额只在行动真正被接受时扣；非法提交不白扣；
 4. 控制者离场后控制权回到目标本人，状态失效。
 
@@ -78,53 +80,32 @@ def test_caozuo_does_not_preselect_action_and_records_controller():
     assert p.mana_limit == cap_before - 2, '操纵X支付法限X'
 
 
-# ------------------------------------------------------- 端到端：五种行动
+# ----------------------------------------- 端到端：仍存在的四种行动
+# 攻击流程（prepare/declare/respond/resolve）已随批次删除 2026-12-09：派发层在
+# 【操纵】闸门**之前**就以「未知行动类型」拒绝，控制者身份也不能让死入口复活。
 
-def test_target_cannot_choose_for_itself_attack():
-    """攻击：被操纵的目标本人提交 prepare_attack 必须被拒，且不消耗名额。"""
-    e, p, a = setup('attack_self')
+
+def test_dead_attack_entry_rejected_before_caozuo_gate():
+    """死入口：prepare_attack 一律「未知行动类型」且零副作用，本人/控制者提交都一样。"""
+    e, p, a = setup('attack_dead')
     apply_caozuo(e, p, a, x=2)
     before = a.actions_used_this_round
+    # 目标本人提交（旧断言是「操纵」违规；现在连闸门都到不了）
     r = e.execute_action('prepare_attack', {'actor_ref': 'enemy:0'})
     assert r['success'] is False
-    assert '操纵' in r['error'] and p.name in r['error']
+    assert '未知行动类型' in r['error'], r['error']
+    assert '操纵' not in r['error'], '死入口不应误报为操纵违规'
     assert a.actions_used_this_round == before, '非法提交不得消耗出手'
     assert _remaining(e, a) == 2, '非法提交不得消耗【操纵】名额'
     assert e.state.pending_attack in ({}, None), '非法提交不得留下攻击快照'
-
-
-def test_controller_chooses_attack_for_target_end_to_end():
-    """攻击：控制者提交 prepare→逐击→resolve，目标真的挨打，名额只扣一次。"""
-    e, p, a = setup('attack_controller')
-    apply_caozuo(e, p, a, x=3)
-    prep = e.execute_action('prepare_attack',
-                            {'actor_ref': 'enemy:0', 'controller_ref': 'player:0'})
-    assert prep['success'], prep
-    assert _remaining(e, a) == 3, 'prepare 阶段还不该扣名额'
-
-    declared = e.execute_action('attack_declare_hit', {
-        'token': prep['result']['token'], 'target_ref': 'player:0', 'damage': 5})
-    assert declared['success'], declared
-    hp_before = p.current_hp
-    responded = e.execute_action('attack_respond_hit', {
-        'token': prep['result']['token'], 'choice': 'tank'})
-    assert responded['success'], responded
-    assert p.current_hp <= hp_before
-    assert _remaining(e, a) == 2, '一次攻击行动只扣1次名额'
-
-    # 继续走完剩余击数，名额不再因逐击重复扣。
-    while e.state.pending_attack:
-        token = e.state.pending_attack['token']
-        if e.state.pending_attack.get('declared'):
-            r = e.execute_action('attack_respond_hit', {'token': token, 'choice': 'tank'})
-        elif int(e.state.pending_attack.get('hit_index', 0)) < int(
-                e.state.pending_attack['options']['hit_count']):
-            r = e.execute_action('attack_declare_hit', {
-                'token': token, 'target_ref': 'player:0', 'damage': 0})
-        else:
-            r = e.execute_action('resolve_attack', {'token': token, 'hits': []})
-        assert r['success'], r
-    assert _remaining(e, a) == 2
+    # 控制者代提交同样被派发层拒绝——不存在「控制者可绕过」的旧攻击路径
+    r2 = e.execute_action('prepare_attack',
+                          {'actor_ref': 'enemy:0', 'controller_ref': 'player:0'})
+    assert r2['success'] is False
+    assert '未知行动类型' in r2['error'], r2['error']
+    assert a.actions_used_this_round == before, '非法提交不得消耗出手'
+    assert _remaining(e, a) == 2, '非法提交不得消耗【操纵】名额'
+    assert e.state.pending_attack in ({}, None), '非法提交不得留下攻击快照'
 
 
 def test_controller_chooses_daowen_for_target():

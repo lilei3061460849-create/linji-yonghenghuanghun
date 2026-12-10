@@ -293,7 +293,8 @@ class DaoWenEngine:
     def calculate_shufu(x: int, target: Entity = None) -> dict:
         """束缚X：支付：冷却2X。使[目标]无法发动道纹，持续X。
 
-        2026-12-06 用户裁定：【束缚】禁止目标发动所有道纹，不设太极豁免。
+        2026-12-06 用户裁定：【束缚】禁止目标发动所有道纹，不设任何豁免
+        （原文针对【太极】豁免问题；【太极】已于 2026-12-09 删除）。
         """
         target_name = target.name if target is not None else "未选定目标"
         return {

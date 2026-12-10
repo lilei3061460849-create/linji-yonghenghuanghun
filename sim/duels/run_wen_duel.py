@@ -246,30 +246,35 @@ def run(seed: int, name: str, slots: str, out_path: str):
         if crown.get("outcome") == "duel_start":
             duel_log = []
             def challenger_action():
+                """挑战者普攻（2026-12-09 攻击流程 API 删除后走战斗层公开入口）。"""
                 p = e.state.player
                 if not p or not p.is_alive or p.actions_used_this_round >= p.action_count:
                     return False
                 before_duel_action = snapshot(e)
-                prep = e.execute_action("prepare_attack", {"actor_ref": "player:0"})
-                if not prep.get("success"):
-                    return False
-                options = prep.get("result", {}).get("target_options") or []
-                target = next((o for o in options if o.get("ref", "").startswith("enemy:")), None)
+                refs = e.combat._combat_entity_refs()
+                target = next((ent for ref, ent in refs.items()
+                               if ref.startswith("enemy:") and ent.is_alive), None)
                 if target is None:
                     return False
-                from sim.build_learner import _decline_spells
-                hits = [{
-                    "target_ref": target["ref"], "dodge": False,
-                    "blood_shadow": False, "spell_choices": _decline_spells(target),
-                } for _ in range(prep["result"].get("hit_count", 1))]
-                resolved = e.execute_action("resolve_attack", {
-                    "token": prep["result"]["token"], "hits": hits,
-                })
-                if not resolved.get("success"):
+                # 反应法术按槽位显式「不发动」提交（校验要求对 eligible 法术逐一覆盖）
+                decline = {key: {name: {"use": False}
+                                 for name in e.combat._eligible_spell_flows(target, trigger)}
+                           for key, trigger in e.combat._REACTION_SPELL_SLOTS}
+                hits = []
+                for hit_index in range(max(1, p.effective_attack_count())):
+                    if not p.is_alive or not target.is_alive:
+                        break
+                    hits.append(e.combat.resolve_attack(
+                        p, target, hit_index=hit_index, dodge=False, parry=False,
+                        spell_choices=decline))
+                if not hits:
                     return False
+                # 战斗层入口不走 execute_action：手动补记出手并换边
+                p.actions_used_this_round += 1
+                e._advance_duel_turn()
                 duel_log.append({
-                    "action": "challenger_prepare_resolve_attack",
-                    "target": target.get("name"), "hit_count": len(hits),
+                    "action": "challenger_combat_resolve_attack",
+                    "target": target.name, "hit_count": len(hits),
                     "before": before_duel_action, "after": snapshot(e),
                 })
                 return True

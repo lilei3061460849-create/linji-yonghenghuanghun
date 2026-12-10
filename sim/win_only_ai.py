@@ -360,17 +360,7 @@ class WinOnlyAI(TacticalAI):
     def _dynamic_action(self):
         candidates = []
         candidates.extend(self._daowen_candidates())
-        basic_candidates = self._basic_attack_candidates()
-        candidates.extend(basic_candidates)
-        # 普攻必须保留在提案裁剪中；否则大量道纹候选会把它截掉，导致
-        # WinOnlyAI连“先打一下再控场”的基本方案都看不到。
-        if basic_candidates:
-            reserve = min(len(basic_candidates), MAX_CANDIDATE_PREVIEWS)
-            non_basic = [cand for cand in candidates if cand not in basic_candidates]
-            candidates = (non_basic[:MAX_CANDIDATE_PREVIEWS - reserve]
-                          + basic_candidates[:reserve])
-        else:
-            candidates = candidates[:MAX_CANDIDATE_PREVIEWS]
+        candidates = candidates[:MAX_CANDIDATE_PREVIEWS]
         immediate_damage_available = False
         immediate_damage_candidates: set[int] = set()
         # 残韵候选已按威胁预筛，并附带一个基础分：既含「我要压制什么」（威胁），

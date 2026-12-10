@@ -474,7 +474,6 @@ def test_h_full_battle_path_produces_no_legacy_context(tmp_path):
     缓冲（回始/回终清空，供活血等效果消费），所以必须在回终之前采样。
     """
     from tests.setup_support import begin_battle, begin_round, finish_initial_daowen
-    from tests.attack_support import resolve_attack
     from engine.api import GameEngine
 
     engine = GameEngine(db_path=str(tmp_path / "chain_e2e.db"), rng_seed=7)
@@ -506,7 +505,12 @@ def test_h_full_battle_path_produces_no_legacy_context(tmp_path):
 
     for _ in range(2):
         assert begin_round(engine)["success"]
-        assert resolve_attack(engine)["success"]
+        # 攻击流程 API 入口已删 2026-12-09：走战斗层公开入口产生伤害事件
+        # （返回逐击结果 dict，无 success 键）。
+        foes = [x for x in engine.state.enemies if x.is_alive]
+        if foes:
+            hit = engine.combat.resolve_attack(player, foes[0])
+            assert hit["target"] == foes[0].name and "damage_dealt" in hit, hit
         engine.execute_action("use_daowen",
                               {"daowen_name": "杀伐", "x": 2, "target_ref": "enemy:0"})
         _sample()

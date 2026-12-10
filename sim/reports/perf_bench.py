@@ -184,7 +184,8 @@ def _probe_action(engine) -> tuple[str, dict]:
     if "冲击" in player.dao_wen and alive:
         return "use_daowen", {"daowen_name": "冲击", "x": 1, "target": alive[0].name}
     if alive:
-        return "prepare_attack", {"target": alive[0].name}
+        # 攻击流程已删（2026-12-09）：兜底改用先天【阴阳】（人人自带的真实伤害）
+        return "use_daowen", {"daowen_name": "阴阳", "x": 1, "target": alive[0].name}
     return "round_end", {}
 
 

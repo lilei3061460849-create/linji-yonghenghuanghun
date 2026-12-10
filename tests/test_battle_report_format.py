@@ -17,7 +17,6 @@ from pathlib import Path
 import pytest
 
 from tests.setup_support import finish_initial_daowen
-from tests.attack_support import arm_monster
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
@@ -52,21 +51,23 @@ def _resolve_monster_phase(e):
         return prepared
     choices = []
     for actor in prepared["result"]["actors"]:
-        attacks = [{"hits": [
-            {"target_ref": actor["attack_target_options"][0]["ref"], "dodge": False, "blood_shadow": False, "spell_choices": {"before": {}, "after": {}}}
-            for _ in range(actor["base_hits_per_attack"])
-        ]} for _ in range(actor["base_attack_actions"])]
-        # 2026-09-15 删除白板后：有合法道纹选项时必须提交一个（选首个，且避开会改形态的变形）
+        # 2026-12-09：怪物攻击流程删除，一次提交只能是一个道纹。
+        # 优先选先天【阴阳】（逐击直伤），其余兜底选任意非【变形】项。
+        options = list(actor["daowen_options"])
+        opt = (next((o for o in options if o["name"] == "阴阳"), None)
+               or next((o for o in options if o["name"] != "变形"), None))
+        attacks = []
         dw = None
-        if actor.get("daowen_required"):
-            opt = next((o for o in actor["daowen_options"] if o["name"] != "变形"),
-                       actor["daowen_options"][0])
+        if opt is not None:
             dw = {"name": opt["name"], "dodge": False, "blood_shadow": False,
-                  "trigger_spell_choices": {}}
+                  "trigger_spell_choices": {
+                      ref: {s["spell_name"]: {"use": False} for s in spells}
+                      for ref, spells in opt.get("trigger_spell_options", {}).items()}}
             if opt.get("requires_target"):
-                dw["target_ref"] = actor["attack_target_options"][0]["ref"]
-        if dw is not None:
-            attacks = []
+                dw["target_ref"] = opt["target_options"][0]["ref"]
+            if opt.get("dodge_submission") == "per_target":
+                from sim.monster_targets import pick_wave_dodge_targets
+                dw["dodge_targets"] = pick_wave_dodge_targets(opt)
         choices.append({"actor_ref": actor["actor_ref"], "daowen": dw,
                         "attack_actions": attacks})
     return e.execute_action("resolve_monster_phase", {
@@ -173,40 +174,34 @@ def test_enemy_panel_matches_spec_shape(tmp_path):
 
 
 def test_monster_hits_listed_one_per_line(tmp_path):
-    """正常路径：怪物每一击单独成行，禁止合并结算。
-    一轮攻击(attack_count 次)同属一个攻击出手，共用出手号并标注第N/M击，
-    但每击仍独立成行（每次攻击独立判定闪避，规则正文）。"""
+    """正常路径：怪物每个行动各占一行，禁止合并结算。
+    2026-12-09 怪物攻击流程删除：怪物只能经道纹行动，攻击逐击排版
+    （共用出手号＋第N/M击）由 test_multi_hit_round_shares_one_action_number /
+    test_single_hit_has_no_hit_marker 钉住；本用例走真实 prepare/resolve 管线。"""
+    from engine.models import Entity
     e = _new_engine(tmp_path)
     e.execute_action("battle_start")
     e.execute_action("round_start", {})
-    # 本条只验普攻逐击排版；清空怪物道纹，避免“有合法道纹必须发动”抢走本次行动。
-    # 裁定 B：攻击须持【太极】且出手 ≥2（基础 1 付不起）→ 清空后补回【太极】与预算 2。
-    for enemy in e.state.enemies:
-        enemy.dao_wen.clear()
-        arm_monster(enemy)
+    # 固定一个可行动（有Mana→可阴阳）的怪物替换随机出怪。
+    e.state.enemies = [Entity(name="沙包怪", entity_type="怪物", blood_limit=120, current_hp=120,
+                              attack_count=3, attack_power=8)]
+    e.state.current_round = 2
+    e.combat.reset_monster_activation()
     mp = _resolve_monster_phase(e)
     details = mp["result"]["details"]
     assert details, "resolve_monster_phase 必须上抛逐次出手明细"
     lines = BR.format_monster_hits(1, details)
     assert len(lines) == len(details), "出手行数必须等于实际出手次数"
 
-    seen = []
-    for ln, d in zip(lines, details):
-        m = re.match(r"^[　]*出手(\d+)（.+?）(?:·第(\d+)/(\d+)击)?：", ln)
+    nums = []
+    for i, (ln, d) in enumerate(zip(lines, details), start=1):
+        m = re.match(r"^[　]*出手(\d+)（(.+?)）", ln)
         assert m, ln
-        seen.append((int(m.group(1)), m.group(2), m.group(3)))
-        total = d.get("hit_total") or 1
-        if total > 1:
-            assert m.group(3) == str(total), f"多击应标注总击数：{ln}"
-            assert m.group(2) == str(d.get("hit_index")), f"击序号应与引擎一致：{ln}"
-
-    # 出手号必须从 1 开始且单调不减；同一出手内的多击共用同一个号
-    nums = [n for n, _, _ in seen]
+        assert m.group(2) == d.get("monster") or m.group(2) == d.get("attacker"), ln
+        nums.append(int(m.group(1)))
+    # 出手号必须从 1 开始且单调不减
     assert nums[0] == 1
     assert all(b - a in (0, 1) for a, b in zip(nums, nums[1:])), nums
-    for (n, hi, tot), d in zip(seen, details):
-        if tot and int(tot) > 1 and hi != "1":
-            assert n == nums[nums.index(n)], "同一出手的后续击必须复用出手号"
 
 
 def test_multi_hit_round_shares_one_action_number():

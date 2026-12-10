@@ -6,7 +6,6 @@ import pytest
 from engine.ai_player import PlaceholderBackend
 from engine.api import GameEngine
 from engine.models import DaoWen, DaoWenInstance, Entity
-from tests.attack_support import arm_attacker
 from sim import handplay_dungeon_with_winner as handplay
 from sim.handplay_dungeon_with_winner import (
     _choose_rest_plan,
@@ -28,6 +27,7 @@ def _wave_phase_engine(tmp_path):
     player = Entity("测试轮回者", "轮回者", blood_limit=10, current_hp=10,
                     mana_limit=10, current_mana=10, speed_limit=0, current_speed=0)
     killer = Entity("先手杀手", "怪物", blood_limit=100, current_hp=100,
+                    mana_limit=10, current_mana=10,
                     attack_count=1, attack_power=50)
     wave_monster = Entity("血僵", "怪物", blood_limit=100, current_hp=100,
                           attack_count=1, attack_power=10)
@@ -36,10 +36,13 @@ def _wave_phase_engine(tmp_path):
                cost_formula="X", effect_formula=""),
         x_value=2,
     )
-    # 裁定 B：攻击者须持有【太极】且出手 ≥2。出厂自带的先天道纹（【召唤】不占出手等）
-    # 会被手打驱动当成"有合法道纹必须发动"而抢走普攻，这里只保留【太极】钉住"普攻击杀"这条路径。
+    # 攻击流程已删（2026-12-09）：杀手的击杀路径改为后天【杀伐】X=4（X²=16 ≥ 10 血）。
+    # 出厂先天道纹清空，只留这一条，钉住"波及先手、杀手后手击杀"的顺序契约
+    # （先天道纹不占出手，会被手打驱动当成"有合法道纹必须发动"而抢在波及之前）。
     killer.dao_wen.clear()
-    arm_attacker(killer)
+    killer.dao_wen["杀伐"] = DaoWenInstance(
+        DaoWen(name="杀伐", formula="", cost_type="消耗", cost_formula="X",
+               effect_formula=""), x_value=4)
     engine.state.player = player
     engine.state.friends = []
     engine.state.employees = []
@@ -166,48 +169,63 @@ def test_rejected_rest_fails_fast_without_replaying_the_same_action():
     ]
 
 
-def test_real_winner_without_kill_daowen_uses_two_phase_basic_attack():
+def test_real_winner_without_kill_daowen_uses_basic_attack_entry():
+    """无杀伐的真实胜者走战斗层普攻入口（2026-12-09 攻击流程 API 删除后）。"""
     player = SimpleNamespace(
-        is_alive=True, action_count=1, current_hp=60, blood_limit=60,
-        current_mana=4, shield=0, dao_wen={},
+        is_alive=True, action_count=1, actions_used_this_round=0,
+        current_hp=60, blood_limit=60, current_mana=4, shield=0, dao_wen={},
         effective_attack_power=lambda: 4,
+        effective_attack_count=lambda: 2,
     )
     target = SimpleNamespace(
         is_alive=True, name="test target", current_hp=100,
         attack_count=0, attack_power=0,
     )
-    target_option = {
-        "ref": "enemy:0", "spell_options": {"before": [], "after": []},
-    }
 
     class BasicAttackEngine:
         def __init__(self):
-            self.state = SimpleNamespace(player=player, enemies=[target])
-            self.combat = SimpleNamespace(
-                _combat_entity_refs=lambda: {"player:0": player, "enemy:0": target}
+            self.state = SimpleNamespace(
+                player=player, enemies=[target], duel_turn="player_side")
+            self.advanced = False
+            combat = SimpleNamespace(
+                _combat_entity_refs=lambda: {"player:0": player, "enemy:0": target},
+                single_round_action_count=lambda ent: 1,
+                is_targetable=lambda attacker, tgt: True,
+                _REACTION_SPELL_SLOTS=(("before", "受到伤害前"),
+                                        ("after", "受到伤害后")),
+                _eligible_spell_flows=lambda holder, trigger: {},
+                attacks=[],
             )
 
-        def execute_action(self, action, params):
-            if action == "prepare_attack":
-                return {"success": True, "result": {
-                    "token": "attack-token", "hit_count": 2,
-                    "target_options": [target_option],
-                }}
-            assert action == "resolve_attack"
-            assert params["token"] == "attack-token"
-            assert [hit["damage"] for hit in params["hits"]] == [4, 4]
-            assert all(hit["target_ref"] == "enemy:0" for hit in params["hits"])
-            target.current_hp -= 8
-            return {"success": True, "result": {
-                "hits": [{"damage_dealt": 4}, {"damage_dealt": 4}],
-            }}
+            def resolve_attack(attacker, tgt, *, hit_index=0, dodge=False,
+                               parry=False, allocated_damage=None,
+                               spell_choices=None, **kw):
+                # 反应法术必须按槽位显式全拒绝
+                assert spell_choices == {"before": {}, "after": {}}
+                combat.attacks.append((hit_index, allocated_damage))
+                tgt.current_hp -= allocated_damage
+                return {"damage_dealt": allocated_damage, "target": tgt.name}
+
+            combat.resolve_attack = resolve_attack
+            self.combat = combat
+
+        def _check_duel_turn_or_error(self, actor):
+            return None
+
+        def _advance_duel_turn(self):
+            self.advanced = True
 
     log = []
-    result = manual_player_turn(BasicAttackEngine(), log)
+    engine = BasicAttackEngine()
+    result = manual_player_turn(engine, log)
 
     assert len(result) == 1
     assert target.current_hp == 92
     assert any("普攻2击" in line for line in log)
+    # 战斗层入口不走 execute_action：手动补记出手并换边
+    assert engine.combat.attacks == [(0, 4), (1, 4)]
+    assert player.actions_used_this_round == 1
+    assert engine.advanced is True
 
 
 def test_tier_two_loader_rejects_legacy_candidates_wrapper_before_setup(tmp_path):

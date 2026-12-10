@@ -24,7 +24,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tests.setup_support import finish_initial_daowen
-from tests.attack_support import resolve_attack as do_attack
+from tests.attack_support import ensure_innate
 
 from engine.api import GameEngine
 from engine.enums import GamePhase
@@ -212,30 +212,30 @@ def test_dodge_and_damage_results_are_shown(tmp_path):
     """6：闪避与伤害必须作为公开可观察结果正常出现。"""
     e = _duel_engine(tmp_path)
     e.execute_action("round_start", {"relic_choices": {}})
-    # DM裁定 2026-09-10：轮回者攻次=当前速度、攻力=当前法力，写 attack_power/count 无效。
-    # 夹具给了 速度9/法力20 → 一手 9击×20 = 180 伤，会把 40 血的守擂乙直接打死，
-    # 后面那条"守擂还手"就找不到存活行动者了。这里压到 1击×5伤，让它活着。
-    e.state.player.current_speed = 1
+    # 2026-12-09 攻击流程删除：轮回者直伤＝【阴阳】（支付X法力、X击、总和≤X²）。
+    # 夹具咬死 5 点伤害（2+2+1），让守擂乙活着——后面"改由渲染层钉闪避行"不再受血量影响。
     e.state.player.current_mana = 5
-    r1 = do_attack(e, "挑战者甲", [], dodge=False)
+    ensure_innate(e.state.player)
+    r1 = e.execute_action("use_daowen", {"actor_ref": "player:0", "daowen_name": "阴阳", "x": 3,
+                                         "target_ref": "enemy:0", "hit_damages": [2, 2, 1],
+                                         "dodge": False, "blood_shadow": False,
+                                         "trigger_spell_choices": {}})
     assert r1["success"], r1
     entries = []
-    DP.record_attack(entries, e.state.current_round,
-                     actor_side="player_side", actor_name="挑战者甲",
-                     target_side="opponent_side", hits=r1["result"]["hits"])
+    DP.record_daowen(entries, e.state.current_round,
+                     actor_side="player_side", actor_name="挑战者甲", result=r1,
+                     target_side="opponent_side", target_name="守擂乙")
     text = "\n".join(DP.render_report(entries))
-    assert "守擂乙 受到5点伤害" in text   # 攻力=当前法力=5
+    assert "守擂乙 受到5点伤害" in text
 
-    e.state.duel_turn = "opponent_side"
-    # 轮回者攻力=当前法力、攻次=当前速度，写面板无效
-    e.state.enemies[0].current_mana = 6
-    e.state.enemies[0].current_speed = 1
-    r2 = do_attack(e, "守擂乙", [], dodge=True)
-    assert r2["success"], r2
+    # 引擎不再产出带 dodge_success 的命中（攻击流程删除；阴阳不可闪避），
+    # 闪避行的排版契约退化为渲染层断言（与战报格式化器喂合成明细同口径）。
+    hits2 = [{"attacker": "守擂乙", "target": "挑战者甲", "dodge_success": True,
+              "dodge_attempted": True, "damage_dealt": 0, "hp_lost": 0}]
     entries2 = []
     DP.record_attack(entries2, e.state.current_round,
                      actor_side="opponent_side", actor_name="守擂乙",
-                     target_side="player_side", hits=r2["result"]["hits"])
+                     target_side="player_side", hits=hits2)
     text2 = "\n".join(DP.render_report(entries2))
     assert "挑战者甲 选择闪避，判定完全失效" in text2
 
@@ -245,14 +245,17 @@ def test_death_and_retreat_are_observable(tmp_path):
     e = _duel_engine(tmp_path)
     e.execute_action("round_start", {"relic_choices": {}})
     e.state.enemies[0].current_hp = 3
-    e.state.player.attack_power = 10
-    e.state.player.attack_count = 1
-    r = do_attack(e, "挑战者甲", [], dodge=False)
-    assert r["success"]
+    e.state.player.current_mana = 5
+    ensure_innate(e.state.player)
+    r = e.execute_action("use_daowen", {"actor_ref": "player:0", "daowen_name": "阴阳", "x": 2,
+                                        "target_ref": "enemy:0", "hit_damages": [2, 1],
+                                        "dodge": False, "blood_shadow": False,
+                                        "trigger_spell_choices": {}})
+    assert r["success"], r
     entries = []
-    DP.record_attack(entries, e.state.current_round,
-                     actor_side="player_side", actor_name="挑战者甲",
-                     target_side="opponent_side", hits=r["result"]["hits"])
+    DP.record_daowen(entries, e.state.current_round,
+                     actor_side="player_side", actor_name="挑战者甲", result=r,
+                     target_side="opponent_side", target_name="守擂乙")
     text = "\n".join(DP.render_report(entries))
     assert "命零" in text
 

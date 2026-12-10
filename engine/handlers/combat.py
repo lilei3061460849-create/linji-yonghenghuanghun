@@ -14,7 +14,7 @@ from ..action_registry import ACTION_REGISTRY
 from ..combat_events import register_combat_event_observer
 from ..consumables import apply_battle_end_durability_recovery
 from ..effect_context import make_context, normalize_context
-from ..gamedata import INNATE_DAOWEN, MARTIAL_DAOWEN
+from ..gamedata import INNATE_DAOWEN
 from ..enums import (CombatSubphase, EffectPolarity, EffectScope, GamePhase,
                      TriggerTiming)
 from ..models import Entity, StatusEffect

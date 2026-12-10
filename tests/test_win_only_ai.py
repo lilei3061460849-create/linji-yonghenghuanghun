@@ -11,7 +11,6 @@ import os
 
 import sim.duel_chronicle as dc
 from sim.win_only_ai import WinOnlyAI, win_only_cls
-from tests.attack_support import arm_attacker
 
 W = dc.WINNER_DIR
 CH_FULL = os.path.join(W, "普攻武斗_69.json")    # 26血/速12/法12
@@ -86,9 +85,9 @@ def test_win_only_pve_playout_signs():
     e.state.energy = 0
     start_battle(e)
     start_round(e)
-    arm_attacker(e.state.player)   # 裁定 B：普攻候选须持【太极】且剩余出手 ≥2（基础 1 付不起）
     ai = WinOnlyAI(e)
-    cand = ai._basic_attack_candidates()[0]
+    # 旧普攻候选已删除（2026-12-09 裁定）：伤害候选只能来自道纹（杀伐）。
+    cand = next(c for c in ai._daowen_candidates() if c.get("kind") == "damage")
     for m in e.state.enemies:
         m.current_hp = 1
     assert ai._playout_score(cand) == 1      # 收割残局 → 胜 +1
@@ -135,9 +134,6 @@ class _VetoProbe(WinOnlyAI):
     def _daowen_candidates(self):
         return [{"label": lb, "action": f"cast_{lb}", "params": {"x": 1}}
                 for lb in self._labels_scores]
-
-    def _basic_attack_candidates(self):
-        return []
 
     def _resonance_candidates(self):
         return []

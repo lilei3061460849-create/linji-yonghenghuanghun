@@ -9,8 +9,9 @@
   - 首回合白板（怪不出道纹）
 根本没有专门的 PvP 程序执行 PvP 规则。
 
-本驱动让守擂方走与挑战者相同的玩家侧接口（use_daowen / prepare_attack /
-resolve_attack），引擎对 in_final_duel 的 opponent 侧已放行，且自动走：
+本驱动让守擂方走与挑战者相同的玩家侧接口（use_daowen / use_resonance；
+普攻兜底走战斗层公开入口 combat.resolve_attack），引擎对 in_final_duel 的
+opponent 侧已放行，且自动走：
   - 法力制（发动消耗道纹扣守擂主将法力）
   - 轮回者出手次数按 Entity.action_count（基础1次，统一应用疯狂／无力等修正）；朋友/员工 = 攻击次数/3
   - 道纹 X 自由控（由本驱动决策，与挑战者同策略）
@@ -133,7 +134,6 @@ def _resolve_opponent_one(e, log=None, 对话=None):
     全部被引擎拒绝才退回普攻,普攻也不行才让行。
     每次仍只行动一步,保持"逐出手交替"的 PvP 语义。
     """
-    from sim.build_learner import _decline_spells
     if log is None:            # 不得用 `log = log or []`:空列表是 falsy,会静默丢弃调用方的日志缓冲(2026-08-26 修复守擂日志丢失)
         log = []
     refs = e.combat._combat_entity_refs()
@@ -231,32 +231,38 @@ def _resolve_opponent_one(e, log=None, 对话=None):
                 log.append(f"  {best[2]}{dodge_note}")
                 _defender_line(e, 对话, ent)
                 return True
-    # 普攻兜底（prepare_attack/resolve_attack，走玩家侧攻击接口；逐击闪避由
-    # choose_dodge 按每击伤害与速度预算决定——挑战者侧的闪避终于存在）
-    prep = e.execute_action("prepare_attack", {"actor_ref": ref})
-    if not prep.get("success"):
+    # 普攻兜底（2026-12-09 攻击流程 API 删除后走战斗层公开入口）：击数/攻力按
+    # effective 换算（攻次=当前速度、攻力=当前法力），逐击闪避由 choose_dodge
+    # 按每击伤害与速度预算决定——挑战者侧的闪避终于存在。
+    if p is None or not p.is_alive:
         return False
-    target_ref = "player:0"
-    option = next((o for o in prep["result"]["target_options"] if o["ref"] == target_ref),
-                  prep["result"]["target_options"][0])
     from engine.ai_tactics import choose_dodge
-    # DM裁定 2026-09-10：轮回者攻力=当前法力，面板 attack_power 恒为 0。
-    # 这里过去直读面板，守擂是轮回者时每击伤害被当成 1 点，永远够不到闪避阈值，
-    # PvP 的闪避中继等于失效。必须走 effective_attack_power()。
+    # DM裁定 2026-09-10：轮回者攻力=当前法力，面板 attack_power 恒为 0；
+    # 必须走 effective_attack_power()，否则守擂每击伤害被当成 1 点，
+    # 永远够不到闪避阈值，PvP 的闪避中继等于失效。
     per_hit_damage = ent.effective_attack_power() or 1
-    hits = [{"target_ref": option["ref"],
-             "dodge": choose_dodge(e, per_hit_damage),
-             "blood_shadow": False,
-             "spell_choices": _decline_spells(option)}
-            for _ in range(prep["result"]["hit_count"])]
-    res = e.execute_action("resolve_attack", {"token": prep["result"]["token"], "hits": hits})
-    if res.get("success"):
-        n_dodge = sum(1 for h in hits if h["dodge"])
-        log.append(f"  守擂{ent.name} 普攻（{prep['result']['hit_count']}击"
-                   + (f",{n_dodge}击被闪避" if n_dodge else "") + "）")
-        _defender_line(e, 对话, ent)
-        return True
-    return False
+    hit_count = max(1, ent.effective_attack_count())
+    # 反应法术按槽位显式「不发动」提交（校验要求对 eligible 法术逐一覆盖）
+    decline = {key: {name: {"use": False}
+                     for name in e.combat._eligible_spell_flows(p, trigger)}
+               for key, trigger in e.combat._REACTION_SPELL_SLOTS}
+    n_dodge = 0
+    for hit_index in range(hit_count):
+        if not ent.is_alive or not p.is_alive:
+            break
+        dodge_this = choose_dodge(e, per_hit_damage)
+        n_dodge += 1 if dodge_this else 0
+        e.combat.resolve_attack(ent, p, hit_index=hit_index,
+                                dodge=dodge_this, parry=False,
+                                spell_choices=decline)
+    # 战斗层入口不走 execute_action：手动补记出手消耗并换边，
+    # 与 execute_action 的 action_spent → _advance_duel_turn 同口径。
+    ent.actions_used_this_round += 1
+    e._advance_duel_turn()
+    log.append(f"  守擂{ent.name} 普攻（{hit_count}击"
+               + (f",{n_dodge}击被闪避" if n_dodge else "") + "）")
+    _defender_line(e, 对话, ent)
+    return True
 
 
 # 性格维度：给死斗双方各seed一个**确定、彼此不同**的人格画像（由名字哈希导出）。
@@ -680,7 +686,7 @@ def run_duel_pvp(e, player_act=None, max_rounds=60, max_steps=400, log=None,
                     acted = _resolve_opponent_one(e, log, 对话)
                 if not acted:
                     e.state.duel_turn = "player_side"  # 守擂无行动 → 让回挑战者
-        # 本回合双方在死斗里都经"玩家侧接口"驱动（use_daowen/resolve_attack/普攻），
+        # 本回合双方在死斗里都经"玩家侧接口"驱动（use_daowen/普攻走战斗层入口），
         # 这些 action 只在双方都不能行动时才把 subphase 推到 await_round_end；但守擂侧
         # 由 _resolve_opponent_one 驱动、不触发该收尾，subphase 会停在 player_actions，
         # 使次回合 round_start 撞 guard 失败 → 法力永不回填 → 死锁卫冕。

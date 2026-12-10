@@ -16,7 +16,7 @@ from engine.api import GameEngine
 from engine.daowen import DaoWenEngine
 from engine.models import DaoWen, DaoWenInstance, Entity, Relic, StatusEffect
 from tests.attack_support import resolve_attack
-from tests.attack_support import resolve_attack, arm_attacker, NONPLAYER_DEFAULT_DAOWEN_SET
+from tests.attack_support import resolve_attack, NONPLAYER_DEFAULT_DAOWEN_SET
 
 
 def _engine(actor_is_monster: bool = False):
@@ -119,26 +119,23 @@ def test_cast_pays_bleed_and_creates_exactly_x_minimal_creations():
     assert len(effect["names"]) == 3
 
 
-def test_creation_can_attack_once_but_cannot_act_twice_in_one_round():
+def test_creation_is_inertial_meat_shield():
+    """造物是纯肉身：可被集火、吃回始/回终结算，但不可被命令/自主出手（行尸
+    2026-10-14 审计F4 口径，与【招魂】的造物一致；2026-12-09 攻击流程删除后
+    再无独立攻击入口，use_daowen 同样拒绝以造物为行动者）。"""
     engine, player, monster, _ = _engine()
-    # 单行动契约：造物只有 1 次出手。给施法者补一次出手，让本侧不至于因造物打完就整轮结束，
-    # 这样第二次尝试撞到的是「出手已用完」，而不是回终门禁。
-    player.add_status(StatusEffect(name="疯狂", value=1, remaining_rounds=-1, source="test"))
     assert _cast(engine, x=1)["success"] is True
     creation = engine.state.temp_friends[0]
     hp_before = monster.current_hp
 
-    # 施法者已让出优先权；敌方跳过后才轮到新造物攻击。
+    # 施法者已让出优先权；敌方跳过后，造物不占双方任何出手。
     assert engine.execute_action("skip", {"actor_ref": "enemy:0"})["success"]
-    # 裁定 B：一次【太极】攻击付 2 出手——夹具把造物抬到 2 出手（出厂 1 攻击不了），打完即尽。
-    arm_attacker(creation)
-    first = resolve_attack(engine, creation.name, arm=False)
-    assert first["success"] is True, first
-    assert creation.actions_used_this_round == creation.action_count == 2
-    assert monster.current_hp == hp_before - 1  # 1法限按通用规则给出1攻击力
-    second = resolve_attack(engine, creation.name, arm=False)
-    assert second["success"] is False
-    assert "出手" in second.get("error", "")
+    # 直接伤害入口对造物关闭：不能被当作行动者提交【阴阳】。
+    denied = resolve_attack(engine, creation.name, arm=False)
+    assert denied["success"] is False
+    assert "行动者" in denied.get("error", "")
+    assert monster.current_hp == hp_before
+    assert creation.actions_used_this_round == 0
 
 
 def test_creations_do_not_inherit_caster_build():

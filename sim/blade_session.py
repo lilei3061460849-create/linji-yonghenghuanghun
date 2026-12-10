@@ -5,7 +5,7 @@
 剧情推演时经常需要「我当角色、AI 当敌方」逐步交手。本脚本不新增任何规则，
 只把仓库现行口径接成一条可复现的会话：
 
-- 每一步都走引擎真实动作（prepare_attack/resolve_attack 两阶段、
+- 每一步都走引擎真实动作（普攻走战斗层 combat.resolve_attack 逐击结算、
   prepare_monster_phase/resolve_monster_phase 两阶段、rest 蓄锐），不做手算；
 - 会话状态＝一份动作流水，任何时刻都能按流水重放出同一战场，跨轮次不漂移；
 - 敌方的闪避逐击声明由 AI 侧提交，轮回者的分刀由用户提交，
@@ -96,13 +96,6 @@ def _save(session: dict) -> None:
         json.dump(session, f, ensure_ascii=False, indent=2)
 
 
-def _decline(option: dict) -> dict:
-    """按接口要求显式拒绝全部反应法术（不代玩家/敌方决定是否用法术）。"""
-    return {timing: {spell["spell_name"]: {"use": False}
-                     for spell in option.get("spell_options", {}).get(timing, [])}
-            for timing in ("before", "after")}
-
-
 def new_engine(setup: dict) -> GameEngine:
     """按 1属性点=6血限、2属性点=1速限=1法限 折算面板，并清成白板战斗。"""
     hp, speed, mana = setup["hp"], setup["speed"], setup["mana"]
@@ -167,65 +160,93 @@ def inject_enemy(engine: GameEngine, spec: dict) -> Entity:
 
 
 def _apply_attack(engine: GameEngine, act: dict) -> str:
-    prepared = engine.execute_action("prepare_attack", {"actor_ref": "player:0"})
-    if not prepared.get("success"):
-        raise SystemExit(f"准备攻击失败：{prepared.get('error')}")
-    options = prepared["result"]
-    target = options["target_options"][0]
-    damages = act["damages"]
-    if len(damages) != options["hit_count"]:
-        raise SystemExit(f"击数不符：本次{options['hit_count']}击，收到{len(damages)}个伤害值")
-    defense = act.get("defense") or ["承受"] * options["hit_count"]
-    hits = []
-    for index in range(options["hit_count"]):
-        dodge = DEFENSE_MAP.get(defense[index], False)
-        hits.append({"target_ref": target["ref"], "damage": damages[index], "dodge": dodge,
-                     "blood_shadow": False, "spell_choices": _decline(target)})
-    resolved = engine.execute_action("resolve_attack", {"token": options["token"], "hits": hits})
-    if not resolved.get("success"):
-        raise SystemExit(f"攻击被引擎拒绝：{resolved.get('error')}")
-    dealt = [hit.get("damage_dealt") for hit in resolved["result"]["hits"]]
-    notes = [hit["note"] for hit in resolved["result"]["hits"] if hit.get("note")]
+    """玩家普攻（2026-12-09 攻击流程 API 删除后走战斗层公开入口）。
+
+    分刀（逐击伤害）与逐击防御（敌方闪避）仍逐击提交；击数＝当前攻次
+    （effective_attack_count），总伤上限＝击数×当前攻力（与旧 prepare 同口径）。
+    闸门镜像旧 prepare/resolve：交替出手＋出手预算，结算后手动补记出手并换边
+    （与 execute_action 的 action_spent → _advance_duel_turn 同口径）。
+    """
     attacker = engine.state.player
-    return (f"轮回者攻击：击数{options['hit_count']}／总伤上限{options['damage_budget']}，"
+    err = engine._check_duel_turn_or_error(attacker)
+    if err:
+        raise SystemExit(f"准备攻击失败：{err['error']}")
+    if attacker.actions_used_this_round >= engine._action_budget_of(attacker):
+        raise SystemExit("准备攻击失败：本回合出手已用尽")
+    refs = engine.combat._combat_entity_refs()
+    targets = [ent for ref, ent in refs.items()
+               if ref.startswith("enemy:") and ent.is_alive
+               and engine.combat.is_targetable(attacker, ent)]
+    if not targets:
+        raise SystemExit("准备攻击失败：普攻没有合法目标")
+    target = targets[0]
+    hit_count = max(1, attacker.effective_attack_count())
+    damages = act["damages"]
+    if len(damages) != hit_count:
+        raise SystemExit(f"击数不符：本次{hit_count}击，收到{len(damages)}个伤害值")
+    damage_budget = hit_count * attacker.effective_attack_power()
+    if sum(damages) > damage_budget:
+        raise SystemExit(f"总伤超限：分刀合计{sum(damages)}，上限{damage_budget}")
+    defense = act.get("defense") or ["承受"] * hit_count
+    dodge_decl = sum(1 for index in range(hit_count)
+                     if DEFENSE_MAP.get(defense[index], False))
+    if dodge_decl > attacker.current_speed:
+        raise SystemExit(f"防御次数超限：声明闪避{dodge_decl}击 > 当前速度"
+                         f"{attacker.current_speed}")
+    # 反应法术按槽位显式「不发动」提交（校验要求对 eligible 法术逐一覆盖）
+    decline = {key: {name: {"use": False}
+                     for name in engine.combat._eligible_spell_flows(target, trigger)}
+               for key, trigger in engine.combat._REACTION_SPELL_SLOTS}
+    hits = []
+    for index in range(hit_count):
+        if not attacker.is_alive or not target.is_alive:
+            break
+        dodge = DEFENSE_MAP.get(defense[index], False)
+        hits.append(engine.combat.resolve_attack(
+            attacker, target, hit_index=index, dodge=dodge, parry=False,
+            allocated_damage=damages[index], spell_choices=decline))
+    attacker.actions_used_this_round += 1
+    engine._advance_duel_turn()
+    dealt = [hit.get("damage_dealt") for hit in hits]
+    notes = [hit.get("note") for hit in hits if hit.get("note")]
+    return (f"轮回者攻击：击数{len(hits)}／总伤上限{damage_budget}，"
             f"分刀{damages}，敌方逐击{defense} → 落地{dealt}"
             + (f"（{'；'.join(notes)}）" if notes else "")
             + f"｜余出手{engine._action_budget_of(attacker) - attacker.actions_used_this_round}")
 
 
 def _apply_enemy(engine: GameEngine, dodge_hits: int) -> str:
+    """敌方阶段（2026-12-09 攻击流程删除后：敌方只发动道纹，出手数恒为 0）。
+
+    选牌复用 PlaceholderBackend 的怪物阶段决策（波及/冰冻/流动等 schema 全兼容）；
+    用户的「闪避击数」参数保留为兼容——非 0 表示轮回者对敌方**敌向**道纹选中
+    尝试闪避（道纹选择的 dodge 标志；波及走 dodge_targets，由选牌逻辑给出）。
+    """
     prepared = engine.execute_action("prepare_monster_phase", {})
     if not prepared.get("success"):
         raise SystemExit(f"准备敌方阶段失败：{prepared.get('error')}")
-    choices, detail = [], []
-    for actor in prepared["result"]["actors"]:
-        target = actor["attack_target_options"][0]
-        enemy = engine.state.enemies[int(actor["actor_ref"].split(":")[1])]
-        hits = [{"target_ref": target["ref"], "dodge": index < dodge_hits,
-                 "blood_shadow": False, "spell_choices": _decline(target)}
-                for index in range(actor["base_hits_per_attack"])]
-        attacks = [{"hits": hits} for _ in range(actor["base_attack_actions"])]
-        choices.append({"actor_ref": actor["actor_ref"],
-                        "daowen": None if not actor["daowen_options"] else "__first__",
-                        "attack_actions": attacks})
-        detail.append(f"{actor['base_attack_actions']}次攻击×{actor['base_hits_per_attack']}击"
-                      f"×攻击力{enemy.attack_power}")
+    from engine.ai_player import PlaceholderBackend
+    decision = PlaceholderBackend().decide(
+        {"state": engine.state.to_dict()},
+        {"action_type": "resolve_monster_phase", **prepared["result"]})
+    if decision.action != "resolve_monster_phase":
+        raise SystemExit(f"敌方阶段无可行动者：{decision.reason}")
+    choices = decision.params["choices"]
+    detail = []
+    for choice in choices:
+        dao = choice.get("daowen")
+        if isinstance(dao, dict) and dao.get("name"):
+            detail.append(f"【{dao['name']}】")
+            if dodge_hits and dao.get("target_ref") == "player:0" \
+                    and "dodge_targets" not in dao:
+                dao["dodge"] = True
+        else:
+            detail.append("无合法道纹")
     resolved = engine.execute_action("resolve_monster_phase",
                                      {"token": prepared["result"]["token"], "choices": choices})
     if not resolved.get("success"):
         raise SystemExit(f"敌方阶段被拒：{resolved.get('error')}")
-    line = f"敌方攻击：{'；'.join(detail)}，轮回者闪避{dodge_hits}击"
-    ended = engine.execute_action("round_end", {})
-    if not ended.get("success"):
-        raise SystemExit(f"round_end 失败：{ended.get('error')}")
-    if engine.state.combat_subphase == "await_round_start":
-        started = engine.execute_action("round_start", {"relic_choices": {}})
-        if not started.get("success"):
-            raise SystemExit(f"round_start 失败：{started.get('error')}")
-        line += f"｜第{engine.state.current_round}回合开始"
-    return line
-
-
+    line = f"敌方道纹：{'；'.join(detail)}，轮回者闪避声明{dodge_hits}击"
 def _apply(engine: GameEngine, act: dict) -> str:
     kind = act["type"]
     if kind == "attack":

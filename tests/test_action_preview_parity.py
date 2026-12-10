@@ -76,10 +76,12 @@ CASES = [
     ("use_daowen", {"daowen_name": "再生", "x": 1, "target": "贾凡"}),
     ("use_daowen", {"daowen_name": "不存在"}),
     ("round_end", {}),
+    # 已删除的旧攻击/招架入口（2026-12-09）：预演与正式执行必须**同样**以
+    # 「未知行动类型」拒绝——预演不得给死入口开特殊成功口径。
     ("prepare_attack", {}),
-    # 结构审查补充：这三条路径与 use_daowen 走不同内部实现
-    # （旧招架动作的兼容拒绝 / 残韵转换 / 瞬发法术执行器），预演须与正式执行同源。
     ("declare_parry", {}),
+    # 结构审查补充：这两条路径与 use_daowen 走不同内部实现
+    # （残韵转换 / 瞬发法术执行器），预演须与正式执行同源。
     ("use_resonance", {"source_daowen": "再生", "resonance_type": "反转"}),
     ("cast", {"flow": "发动杀伐X于目标", "steps": [{"x": 1}], "target_ref": "enemy:0"}),
 ]
@@ -118,20 +120,42 @@ def test_preview_equals_formal_execution(engines, action, params):
     assert bool((pv.get("result") or {}).get("success")) == bool(res_a.get("success"))
 
 
-def test_preview_sequence_attack_two_phase(engines):
-    """两阶段动作（prepare_attack → resolve_attack）整串预演的等价性。"""
+def test_preview_sequence_monster_phase_two_phase(engines):
+    """两阶段动作（prepare_monster_phase → resolve_monster_phase）整串预演的等价性。"""
     a, b = engines
+    # 怪物两阶段只在敌方优先权下可准备（round_start 后优先权在玩家侧）
+    a.state.duel_turn = "opponent_side"
     before = _fingerprint(a.state)
+
+    def _choice(prev):
+        """从 prepare 结果的 actors/daowen_options 构造完整提交（照夹具口径）。"""
+        result = prev.get("result") or {}
+        choices = []
+        for actor in result.get("actors", []):
+            opts = actor.get("daowen_options") or []
+            opt = next((o for o in opts if o["name"] == "阴阳"),
+                       opts[0] if opts else None)
+            dao = None
+            if opt is not None:
+                dao = {"name": opt["name"], "dodge": False, "blood_shadow": False,
+                       "trigger_spell_choices": {
+                           ref: {s["spell_name"]: {"use": False} for s in spells}
+                           for ref, spells in
+                           opt.get("trigger_spell_options", {}).items()}}
+                if opt.get("requires_target"):
+                    dao["target_ref"] = opt["target_options"][0]["ref"]
+            choices.append({"actor_ref": actor["actor_ref"], "daowen": dao,
+                            "attack_actions": []})
+        return {"token": result.get("token"), "choices": choices}
+
     pv = ActionPreview(a).preview_sequence([
-        ("prepare_attack", {}),
-        ("resolve_attack", lambda prev: {
-            "token": (prev.get("result") or {}).get("token"),
-            "target": "怪物",
-            "dodge": False,
-        }),
+        ("prepare_monster_phase", {}),
+        ("resolve_monster_phase", _choice),
     ])
     assert _fingerprint(a.state) == before, "预演泄漏：真实状态被改动"
     assert pv.get("results") is not None
+    assert len(pv["results"]) == 2, pv["results"]
+    assert all(r.get("success") for r in pv["results"]), pv["results"]
 
 
 def test_preview_leaves_combat_runtime_untouched(engines):

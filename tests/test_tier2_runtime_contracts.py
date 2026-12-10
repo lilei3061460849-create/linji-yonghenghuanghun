@@ -47,12 +47,20 @@ def test_tier2_spawn_and_real_multi_round_submission_contract(tmp_path, seed):
             "relic_choices": round_start_relic_choices(e)})["success"]
         # 交替出手：驱动每步只结算一个怪物 actor，并把玩家侧优先权交出去；
         # 反复推进到双方都无出手权（await_round_end）才允许回终。
+        # 怪物全部【逃离】时战斗会提前结束（合法结局）——驱动必须停，而不是继续
+        # 对已离场的战斗提交怪物阶段（seed=30601 即走这条路）。
+        battle_over = False
         for _ in range(12):
             if e.state.combat_subphase == "await_round_end":
+                break
+            if e.state.phase != "in_combat":
+                battle_over = True
                 break
             result = _resolve_monster_turn(e)
             assert result["success"], result
         assert all(m.mutation_count >= 0 for m in e.state.enemies)
+        if battle_over:
+            break
         end = e.execute_action("round_end", {})
         assert end["success"], end
     assert e.state.current_round == 2

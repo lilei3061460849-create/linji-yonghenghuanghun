@@ -97,41 +97,52 @@ def _prepare_before_battle(e) -> None:
 
 
 # 玩家自己回合的手操策略（不用TacticalAI，用最简显式规则）
-# 若缺少输出道纹，仍须走两阶段普攻；绝不能把「没有杀伐」当作「跳过行动」。
+# 若缺少输出道纹，仍须走战斗层普攻入口；绝不能把「没有杀伐」当作「跳过行动」。
 
 def _manual_basic_attack(e, log):
-    prepared = e.execute_action("prepare_attack", {"actor_ref": "player:0"})
-    if not prepared.get("success"):
-        log.append(f"  普攻准备失败：{prepared.get('error')}")
-        return prepared
-    attack = prepared["result"]
+    """普攻兜底（2026-12-09 攻击流程 API 删除后走战斗层公开入口）。
+
+    镜像旧 prepare/resolve 的闸门：交替出手（_check_duel_turn_or_error）+
+    出手预算（single_round_action_count）；击数/攻力按 effective 换算
+    （攻次=当前速度、攻力=当前法力），结算后手动补记出手并换边
+    （与 execute_action 的 action_spent → _advance_duel_turn 同口径）。
+    """
+    p = e.state.player
+    err = e._check_duel_turn_or_error(p)
+    if err:
+        log.append(f"  普攻准备失败：{err['error']}")
+        return err
+    if p.actions_used_this_round >= e.combat.single_round_action_count(p):
+        result = {"success": False, "error": "本回合出手已用尽"}
+        log.append(f"  普攻未执行：{result['error']}")
+        return result
     refs = e.combat._combat_entity_refs()
-    targets = [option for option in attack["target_options"]
-               if option["ref"] in refs and refs[option["ref"]].is_alive]
+    targets = [ent for ref, ent in refs.items()
+               if ref.startswith("enemy:") and ent.is_alive
+               and e.combat.is_targetable(p, ent)]
     if not targets:
         result = {"success": False, "error": "普攻没有合法目标"}
         log.append(f"  普攻未执行：{result['error']}")
         return result
-    target_option = min(targets, key=lambda option: refs[option["ref"]].current_hp)
-    target = refs[target_option["ref"]]
-    per_hit_damage = e.state.player.effective_attack_power()
-    hits = [{
-        "target_ref": target_option["ref"],
-        "damage": per_hit_damage,
-        "dodge": False,
-        "blood_shadow": False,
-        "spell_choices": _decline_spells(target_option),
-    } for _ in range(attack["hit_count"])]
-    resolved = e.execute_action("resolve_attack", {
-        "token": attack["token"], "hits": hits,
-    })
-    if not resolved.get("success"):
-        log.append(f"  普攻结算失败：{resolved.get('error')}")
-        return resolved
-    damage = sum(hit.get("damage_dealt", 0)
-                 for hit in resolved.get("result", {}).get("hits", []))
-    log.append(f"  普攻{attack['hit_count']}击攻击{target.name} → {damage}伤")
-    return resolved
+    target = min(targets, key=lambda ent: ent.current_hp)
+    per_hit_damage = p.effective_attack_power()
+    hit_count = max(1, p.effective_attack_count())
+    # 反应法术按槽位显式「不发动」提交（校验要求对 eligible 法术逐一覆盖）
+    decline = {key: {name: {"use": False}
+                     for name in e.combat._eligible_spell_flows(target, trigger)}
+               for key, trigger in e.combat._REACTION_SPELL_SLOTS}
+    hits = []
+    for hit_index in range(hit_count):
+        if not p.is_alive or not target.is_alive:
+            break
+        hits.append(e.combat.resolve_attack(
+            p, target, hit_index=hit_index, dodge=False, parry=False,
+            allocated_damage=per_hit_damage, spell_choices=decline))
+    p.actions_used_this_round += 1
+    e._advance_duel_turn()
+    damage = sum(hit.get("damage_dealt", 0) for hit in hits)
+    log.append(f"  普攻{len(hits)}击攻击{target.name} → {damage}伤")
+    return {"success": True, "result": {"hits": hits}}
 
 
 def _pick_monster_daowen(engine, actor):

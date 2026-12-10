@@ -6,11 +6,10 @@
 from engine.api import GameEngine
 from engine.models import Entity
 
-from tests.attack_support import arm_attacker
 from tests.setup_support import grant_extra_actions
 from tests.test_resource_daowen import _give
 
-INNATE_ONLY = ("聚能", "召唤", "阴阳", "太极")
+INNATE_ONLY = ("聚能", "召唤", "阴阳")
 
 
 def _engine(monster_mana=0, monster_speed=1, monster_mana_limit=10):
@@ -74,10 +73,9 @@ def test_monster_juneng_not_offered_when_one_action_cannot_cover_2x():
         assert "聚能" not in {o["name"] for o in actor["daowen_options"]}, actor["daowen_options"]
 
 
-def test_monster_zhaohuan_costs_zero_actions_and_leaves_attack_budget():
+def test_monster_zhaohuan_costs_zero_actions():
     engine, _, monster = _engine(monster_mana=4)
-    _only(monster, "召唤", "太极")
-    arm_attacker(monster, attacks=1)                # 【太极】＋预算 2
+    _only(monster, "召唤")
     monster.mana_limit, monster.current_mana = 4, 4
     prepared = engine.combat.prepare_monster_phase()
     actor = next(a for a in prepared["actors"] if a["monster"] == "甲")
@@ -92,11 +90,9 @@ def test_monster_zhaohuan_costs_zero_actions_and_leaves_attack_budget():
     assert [e.name for e in engine.state.enemies if e.entity_type == "造物"] == ["甲·胚兽"]
     creation = next(e for e in engine.state.enemies if e.entity_type == "造物")
     assert (creation.blood_limit, creation.speed_limit, creation.mana_limit) == (12, 2, 2)
-    assert set(INNATE_ONLY) - {"太极"} <= set(creation.dao_wen), "胚兽天生持有先天道纹"
+    assert set(INNATE_ONLY) <= set(creation.dao_wen), "胚兽天生持有先天道纹"
 
-    # 同一回合：召唤没花掉出手，剩下的 2 出手仍够一次【太极】攻击。
-    prepared = engine.combat.prepare_monster_phase()
-    actor = next(a for a in prepared["actors"] if a["monster"] == "甲")
-    assert actor["base_attack_actions"] == 1
-    results = _resolve(engine, prepared, monster, attack=True)
-    assert monster.actions_used_this_round == 2
+    # 同一回合：召唤没花掉出手——剩余出手仍等于完整预算（2026-12-09 攻击流程删除，
+    # 剩余出手只能再走一手道纹；本夹具双召唤后法力为0，场面上已无可支付的行动）。
+    assert monster.actions_used_this_round == 0
+    assert engine.combat.single_round_action_count(monster) == 1

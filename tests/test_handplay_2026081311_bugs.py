@@ -3,7 +3,7 @@
 1. 同名重复怪 + 封印尸体：declare_evolution 必须命中活着的那只
 2. 「拒绝改造」不是拒绝类：流血/碎片照常，无所求不触发
 3. 备用血泵 / 急救箱 必须走 Entity.heal（癌变记账 + 战终回吐）
-4. 高爆手雷减本回合攻击次数（每出手少打一下），不改面板、不减出手数
+4. 高爆手雷造成15点伤害并施加【手雷减攻】状态（2026-12-09 起怪物无独立攻击出手，面板【攻击次数】不动）
 
 每条覆盖正常 / 边界 / 错误输入。
 """
@@ -11,7 +11,6 @@ import os
 import sys
 
 from tests.setup_support import finish_initial_daowen
-from tests.attack_support import arm_monster
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
@@ -267,12 +266,12 @@ def test_missing_pump_does_not_heal():
 # 4. 高爆手雷减攻击次数
 # ========================================================================
 
-def test_grenade_cuts_hits_not_actions():
-    """正常路径：3×5 怪挨手雷后本回合只打 2 下，出手数仍为 1。"""
+def test_grenade_leaves_attack_panel_untouched():
+    """正常路径：挨手雷后面板【攻击次数】保持 3；（2026-12-09 怪物攻击流程删除，
+    怪物只能经【阴阳】道纹输出，手雷不再削减任何攻击击数）。"""
     engine = _engine("nade_happy")
     m = Entity(name="畸变行者", entity_type="怪物", blood_limit=210, current_hp=210,
                attack_count=3, attack_power=8)
-    arm_monster(m)  # 裁定 B：攻击付 2 出手，夹具怪要有 2 出手才有"1 次攻击"
     engine.state.enemies = [m]
     engine.state.current_round = 2
     engine.combat.reset_monster_activation()
@@ -283,15 +282,15 @@ def test_grenade_cuts_hits_not_actions():
     assert r["success"], r
     assert m.current_hp == 195
     assert m.attack_count == 3
-    assert engine.combat._monster_attack_actions(m, set()) == 1
-    details = resolve_monster_phase(engine.combat, {m.name: None})
-    hits = [d for d in details if "damage_dealt" in d or "dodge_success" in d]
-    assert len(hits) == 2, f"应打2下，实{len(hits)} {details}"
-    assert all(d.get("hit_total") == 2 for d in hits)
+    assert engine.combat._monster_attack_actions(m, set()) == 0
+    assert m.has_status("手雷减攻")
+    details = resolve_monster_phase(engine.combat, {m.name: "阴阳"})
+    assert any(d.get("daowen_activated") == "阴阳" for d in details)
 
 
-def test_grenade_can_zero_hits_without_sculpting():
-    """边界：1次攻击的怪挨手雷后本回合0下，攻击次数面板仍为1，不雕塑。"""
+def test_grenade_does_not_sculpt_monster():
+    """边界：面板【攻击次数】=1 的怪挨手雷后不触发雕塑；（2026-12-09 怪物攻击流程删除，
+    怪物只能经【阴阳】道纹输出）。"""
     engine = _engine("nade_bound")
     m = Entity(name="眼树", entity_type="怪物", blood_limit=198, current_hp=198,
                attack_count=1, attack_power=13)
@@ -301,10 +300,11 @@ def test_grenade_can_zero_hits_without_sculpting():
     engine.state.consumables.append(Consumable(
         name="高爆手雷", effect="造成15点伤害，并使其本回合攻击次数-1",
         current_uses=2, max_uses=2))
-    engine.execute_action("consume_item", {"name": "高爆手雷", "target": "眼树"})
-    details = resolve_monster_phase(engine.combat, {m.name: None})
-    hits = [d for d in details if "damage_dealt" in d or "dodge_success" in d]
-    assert hits == []
+    r2 = engine.execute_action("consume_item", {"name": "高爆手雷", "target": "眼树"})
+    assert r2["success"], r2
+    assert m.current_hp == 183
+    details = resolve_monster_phase(engine.combat, {m.name: "阴阳"})
+    assert any(d.get("daowen_activated") == "阴阳" for d in details)
     assert m.attack_count == 1
     assert m.is_alive and not m.is_sculptured
 

@@ -228,8 +228,8 @@ def test_active_prompt_does_not_hardcode_fixed_two_action_contract():
     assert "每回合固定2次" not in compact, "提示词仍把固定 2 次当成 AI 契约"
     assert "固定2次" not in compact
     assert "动作槽位" in SYSTEM_PROMPT
-    # 槽位数由引擎给出（基础 2 次 + 修正），不是提示词写死的常数
-    assert "基础2次" in compact
+    # 槽位数由引擎给出（基础 1 次 + 修正），不是提示词写死的常数
+    assert "基础1次" in compact
     assert "槽位数量由引擎" in compact or "槽位数由引擎" in compact
 
 

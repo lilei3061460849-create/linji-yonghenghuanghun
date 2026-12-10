@@ -156,7 +156,7 @@ class ActionPreview:
         return self.preview_sequence([(action_type, params or {})])
 
     def preview_sequence(self, steps: list) -> dict:
-        """预演一串动作（普攻 prepare_attack → resolve_attack 两段就是这种）。
+        """预演一串动作（两阶段提交如怪物阶段 prepare→resolve 就是这种）。
 
         step = (action_type, params)，params 也可以是 callable——收前一步的返回，
         用来串 token 这类只有运行时才知道的值。AI 不复制任何引擎公式，只转发引擎

@@ -12,7 +12,6 @@ import math
 import sys
 
 from tests.setup_support import finish_initial_daowen, hand_priority_to_enemy
-from tests.attack_support import arm_attacker
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
@@ -72,6 +71,11 @@ def _advance_to_active_round(engine: GameEngine) -> None:
 def _resolve_prepared_monsters(engine: GameEngine, daowen_name: str | None = None):
     hand_priority_to_enemy(engine)   # 交替出手：声明轮回者本回合已交出优先权
     prepared = engine.execute_action("prepare_monster_phase", {})
+    if not prepared.get("result", {}).get("actors"):
+        # 怪物没有任何可支付的道纹或合法攻击目标：prepare 直接按【跳过】收掉敌方回合，
+        # 不产生 pending 决策，也就无需 resolve（2026-12-09 攻击流程删除后，无出路即无行动）。
+        return {"success": True, "result": {"details": [], "skipped": True,
+                                            "entries": 0, "player_dead": False}}
     choices = []
     for actor in prepared["result"]["actors"]:
         dao = None
@@ -357,7 +361,8 @@ def test_unevolved_monster_does_not_cast_shaifa():
     engine.execute_action("battle_start", {})
     monster = Entity(name="普通怪", entity_type="怪物", blood_limit=80, current_hp=80,
                      attack_count=1, attack_power=0)
-    arm_attacker(monster)   # 裁定 B：基础出手 1 付不起攻击（需 2）；补足后走"普攻 0 伤"这条对照路径
+    # 2026-12-09：怪物攻击流程已删除，普通怪（0攻击力/0法力）本就没有任何可支付的行动，
+    # prepare 直接按【跳过】结算——对照"未进化的怪不会发动杀伐"依旧成立。
     _put_enemy(engine, monster)
     _advance_to_active_round(engine)
     hp_before = engine.state.player.current_hp
