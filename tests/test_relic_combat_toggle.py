@@ -124,17 +124,14 @@ def test_toggle_blocked_on_opponent_turn_and_routes_to_enemy_reincarnator():
     assert r3["result"]["actor"] == "换装师"
 
 
-def test_toggle_rejected_during_pending_attack_and_setup():
-    """边界：攻击待提交与开局阶段都不允许整理。"""
+def test_toggle_rejected_during_setup():
+    """边界：开局阶段不允许整理。
+
+    攻击待提交（pending_attack）闸门已随独立攻击流程删除（2026-12-09 裁定），
+    现在战斗中随时可整理，只剩阶段与交替出手校验。
+    """
     e = _engine("gates")
     _arm_relics(e, ["甲遗物"])
-    e.state.phase = "in_combat"
-    e.state.current_round = 1
-    e.state.duel_turn = "player_side"
-    e.state.pending_attack = {"token": "x", "options": {}, "hit_index": 0}
-    r = e.execute_action("toggle_relic", {"relic_name": "甲遗物"})
-    assert not r["success"] and "待提交的攻击" in r["error"]
-    e.state.pending_attack = {}
 
     e.state.phase = "setup"
     r2 = e.execute_action("toggle_relic", {"relic_name": "甲遗物"})

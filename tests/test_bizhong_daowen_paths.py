@@ -4,7 +4,8 @@ DM 口径（`规则正文.md` 杀伐闭环）：必中X = 自身下X次**选择[
 「选择[目标]」包含攻击判定与道纹判定，两者共用同一份层数理，不浪费、不重复计数。
 
 本文件把三条结算路径钉在一起：
-  - 攻击路径：combat.resolve_attack（怪物/微光者）与 api._action_resolve_attack（玩家）
+  - 攻击路径：combat.resolve_attack（怪物/微光者/世界NPC）；api 层玩家攻击入口已删 2026-12-09，
+    玩家侧测试同走战斗层公开入口（combat.resolve_attack）
   - 玩家道纹路径：api._resolve_daowen_dodge
   - 怪物道纹路径：combat._resolve_monster_daowen_choice（含 **debuff 类道纹**）
 
@@ -21,8 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine  # noqa: E402
 from engine.models import DaoWen, DaoWenInstance, Entity, StatusEffect  # noqa: E402
 from tests.monster_phase_support import resolve_monster_phase  # noqa: E402
-from tests.setup_support import (finish_initial_daowen, grant_extra_actions,
-                                 opponent_passes)  # noqa: E402
+from tests.setup_support import finish_initial_daowen  # noqa: E402
 
 
 def _engine(suffix, region="乱葬岗"):
@@ -173,7 +173,7 @@ def test_attack_and_daowen_share_one_pool():
     m = _monster({}, name="靶怪")
     m.current_speed = 5
     e.state.enemies.append(m)
-    # 轮回者默认没有普攻（attack_count=0），这里给一次普攻以覆盖攻击路径
+    # 攻击计数已不再由旧 API 入口把关（入口已删 2026-12-09）；保留攻击力供结算。
     p.attack_count, p.attack_power = 1, 3
     e.execute_action("round_start", {})
     e.combat.grant_bizhong(p, 2)
@@ -184,22 +184,9 @@ def test_attack_and_daowen_share_one_pool():
                                     "blood_shadow": False,
                                     "trigger_spell_choices": {}})
     assert e.combat.bizhong_remaining(p) == 1
-    # ② 普攻判定从同一份里再扣 1
-    # 交替出手：两次主动行动之间必须经过敌方【跳过】；并给轮回者第二次出手额度。
-    # 裁定 B（2026-12-02）：普攻＝【太极】占 2 出手 → 补【太极】并把剩余出手抬到 2。
-    from tests.attack_support import arm_attacker
-    arm_attacker(p, attacks=2)                     # 太极 + 预算 4：杀伐 1 后仍剩 ≥2
-    opponent_passes(e)
-    p.current_speed = 1   # 攻次=当前速度：压到1，本条只提交1个hit
-    prep = e.execute_action("prepare_attack", {})
-    assert prep.get("success") is True, prep.get("error")
-    tok = prep["result"]["token"]
-    opt = prep["result"]["target_options"][0]
-    res = e.execute_action("resolve_attack", {"token": tok, "hits": [
-        {"target_ref": opt["ref"], "dodge": True, "blood_shadow": False,
-         "spell_choices": {"before": {}, "after": {}}}]})
-    assert res.get("success") is True, res.get("error")
-    hit = res["result"]["hits"][0]
+    # ② 攻击判定从同一份里再扣 1（API 两阶段攻击入口已删 2026-12-09，
+    #    走战斗层公开入口；必中判定同样走 consume_bizhong 扣层）
+    hit = e.combat.resolve_attack(p, m, dodge=True)
     assert hit["dodge_attempted"] is True and hit["dodge_success"] is False, hit
     assert hit["dodge_fail_reason"] == "必中攻击无法闪避", hit
     assert m.current_speed == 5, "必中压下目标不必付速度闪避"

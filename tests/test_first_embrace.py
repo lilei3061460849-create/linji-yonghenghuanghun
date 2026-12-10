@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-from tests.attack_support import resolve_attack as resolve_player_attack
+from tests.attack_support import resolve_attack as resolve_player_attack, ensure_innate
 from engine.api import GameEngine
 from engine.consumables import make_wing_item
 from engine.daowen import DaoWenEngine
@@ -166,6 +166,7 @@ def test_option1_blood_lineage_heals_when_damage_dealt_else_bleeds_20():
     """正常路径：本回合造成过伤害则[回终]回复等量，否则流血20"""
     engine = _new_engine(dbsuffix="bloodline")
     player = engine.state.player
+    ensure_innate(player)   # only_prefer 旁路剥掉先天；阴阳是唯一直接伤害入口，补回
     _grant(engine, 1)
     enemy = _start_battle_with_enemy(engine)
     player.attack_count = 1

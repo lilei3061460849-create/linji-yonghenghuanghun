@@ -11,7 +11,7 @@ from .. import derivatives as derivative_rules
 from ..action_registry import ACTION_REGISTRY
 from ..daowen import DaoWenEngine, ResonanceEngine
 from ..enums import CombatSubphase, GamePhase
-from ..gamedata import MARTIAL_DAOWEN, learnability_error
+from ..gamedata import learnability_error
 from ..models import DaoWen, DaoWenInstance
 
 
@@ -62,22 +62,15 @@ class DaowenHandlersMixin:
 
         name = params.get("daowen_name", "")
         x = params.get("x", 1)
-        # 2026-12-06 用户裁定：【束缚】禁止目标发动所有道纹，包括以攻击行动发动的【太极】。
+        # 2026-12-06 用户裁定：【束缚】禁止目标发动所有道纹，含临时主动发动的【招架】。
         if actor.has_status("束缚"):
-            return {"success": False, "error": f"{actor.name}受【束缚】影响，无法发动道纹（含【太极】）"}
+            return {"success": False, "error": f"{actor.name}受【束缚】影响，无法发动道纹（含【招架】）"}
         if name == "唤潮":
             return self._action_tidecall(params, actor)
         if name == "蜃景":
             return self._action_shenjing(params, actor)
         target_name = params.get("target", "")
         target_ref = params.get("target_ref", "")
-
-        # 【太极】（后天·武学修习）的结算路径是攻击行动（prepare_attack／resolve_attack
-        # 两阶段逐击流程），不是 use_daowen 单步；这里明确指路，不另写一套攻击结算。
-        if name in MARTIAL_DAOWEN:
-            return {"success": False,
-                    "error": f"【{name}】以攻击行动发动（prepare_attack→attack_declare_hit／"
-                             f"attack_respond_hit／resolve_attack，逐击流程），不经 use_daowen"}
 
         # 【逃离】的不可离场情形在**支付之前**拒绝：最终死斗与【不离】下发动它
         # 不可能达成任何结果，收法力等于设陷阱。判定实现只有一份（CombatEngine）。

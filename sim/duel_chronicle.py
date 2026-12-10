@@ -7,7 +7,7 @@
 preview_sequence，这正是报告在案「假账」混入实录的根因。
 
 用法：
-    python3 sim/duel_chronicle.py SEED [--swap] [--no-bridge] [--no-dodge]
+    python3 sim/duel_chronicle.py SEED [--swap] [--no-bridge]
 输出：人类可读的逐手实录（stdout）。
 """
 from __future__ import annotations
@@ -41,7 +41,7 @@ class RecordingAI:            # 默认由 main 换成 LegacyAwareAI 子类注入
 
 
 def chronicle(challenger_path: str, defender_path: str, seed: int,
-              bridge: bool = True, duel_dodge: bool = True,
+              bridge: bool = True,
               ai_cls=None) -> dict:
     from sim.legacy_mentor import LegacyAwareAI
 
@@ -59,7 +59,6 @@ def chronicle(challenger_path: str, defender_path: str, seed: int,
         base = _Rec
     _INSTANCES.clear()
 
-    os.environ["LJ_AI_DUEL_DODGE"] = "1" if duel_dodge else "0"
     tmp_seal = tempfile.mktemp(suffix=".json")
     shutil.copy(defender_path, tmp_seal)
     e = GameEngine(db_path=tempfile.mktemp(suffix=".db"), rng_seed=seed,
@@ -137,7 +136,7 @@ def chronicle(challenger_path: str, defender_path: str, seed: int,
     verdict = run_duel_pvp(e, None, max_rounds=30, max_steps=400, log=[],
                            use_tactical=True, ai_cls=base, max_wall_seconds=300)
     mentors = [round(ai.mentor.adherence, 2) for ai in _INSTANCES]
-    return {"seed": seed, "bridge": bridge, "duel_dodge": duel_dodge,
+    return {"seed": seed, "bridge": bridge,
             "challenger": os.path.basename(challenger_path)[:-5],
             "defender": os.path.basename(defender_path)[:-5],
             "actions": cap, "verdict": verdict, "adherence": mentors}
@@ -147,9 +146,8 @@ def render(rec: dict) -> str:
     if rec.get("error"):
         return f"seed={rec['seed']} 错误: {rec['error']}"
     v = rec["verdict"]
-    dodge_note = "闪避开" if rec["duel_dodge"] else "闪避关"
     lines = [f"### seed={rec['seed']}｜{rec['challenger']}（挑战席）vs "
-             f"{rec['defender']}（守擂席）｜遗言桥{'开' if rec['bridge'] else '关'}｜{dodge_note}"
+             f"{rec['defender']}（守擂席）｜遗言桥{'开' if rec['bridge'] else '关'}"
              f"｜信从度{rec['adherence']}",
              f"- 判定：**{v.get('winner')}**，第{v.get('rounds')}回合 —— {v.get('reason')}"]
     rnd = 0
@@ -163,25 +161,9 @@ def render(rec: dict) -> str:
             continue
         if act in ("battle_start", "battle_end", "resolve_ally_phases") or not started:
             continue   # resolve_ally_phases：每步调用的空动作（实录 125 行全是它）
-        if act == "prepare_attack":
-            continue                      # 真正文在 resolve_attack
         p = a.get("params") or {}
         res = a.get("result") or {}
-        if act == "resolve_attack":
-            opts = (p.get("hits") or [])
-            n_dodge_decl = sum(1 for h in opts if h.get("dodge"))
-            per = ((res.get("result") or {}).get("hits")) or []
-            n_dodge_ok = sum(1 for h in per if h.get("dodge_success"))
-            dmg = sum(h.get("damage_dealt", 0) for h in per)
-            sh = sum(h.get("shield_absorbed", 0) for h in per)
-            tgt = (per[0].get("target") if per else "?")
-            atk = (per[0].get("attacker") if per else "?")
-            sides = "挑战→守擂" if "enemy" in str((opts[0].get("target_ref") if opts else "")) else "守擂→挑战"
-            lines.append(f"  - {atk} 普攻{len(opts)}击 → {tgt}（{sides}）："
-                         f"声明闪避{n_dodge_decl}击/成功{n_dodge_ok}击，"
-                         f"总伤{dmg}" + (f"，被盾吸收{sh}" if sh else "")
-                         + ("" if dmg or n_dodge_ok else "，0伤（攻力=当前法力=空手）"))
-        elif act in ("use_daowen", "use_resonance"):
+        if act in ("use_daowen", "use_resonance"):
             name = p.get("daowen_name") or f"残韵·{p.get('resonance_type')}"
             x = p.get("x", "")
             lines.append(f"  - {name}X={x} → {p.get('target', '')}"
@@ -195,13 +177,11 @@ def main() -> None:
     ap.add_argument("seed", type=int)
     ap.add_argument("--swap", action="store_true", help="守擂快照坐挑战席（换席）")
     ap.add_argument("--no-bridge", action="store_true", help="双方用基础 TacticalAI")
-    ap.add_argument("--no-dodge", action="store_true", help="关闪避（复现站桩口径）")
     args = ap.parse_args()
     ch = os.path.join(WINNER_DIR, "普攻武斗_69.json")
     de = os.path.join(WINNER_DIR, "普攻武斗_429.json")
     c, d = (de, ch) if args.swap else (ch, de)
-    rec = chronicle(c, d, args.seed, bridge=not args.no_bridge,
-                    duel_dodge=not args.no_dodge)
+    rec = chronicle(c, d, args.seed, bridge=not args.no_bridge)
     print(render(rec))
 
 

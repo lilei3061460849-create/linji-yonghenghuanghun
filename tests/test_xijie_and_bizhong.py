@@ -130,24 +130,20 @@ def test_bizhong_x_costs_x_mutation():
 
 
 def test_no_bizhong_auto_dodge_still_works():
-    """没必中buff时闪避照常成功。"""
+    """没必中buff时闪避照常成功（2026-12-09：怪物攻击流程已删除，
+    改由轮回者攻击怪物验证同一侧——必中是施法者侧 buff，未持必中的轮回者不享受）。"""
     engine = _engine()
     player = engine.state.player
     player.current_speed = 4
-    # 2026-10-25：【疯狂】遗物化，本用例只需要「怪物发动一条道纹后攻击」，
-    # 改用仍在册的【全力】。
-    m = _monster(engine, hits=1, atk=8, daowen={"全力": 1})
+    m = _monster(engine, hits=1, atk=8)
     engine.combat.reset_monster_activation()
     engine.state.current_round = 0
     engine.combat.round_start()
-    # 交替出手：一次提交＝一个行动，故「先发道纹、再普攻」分两步提交。
-    # 裁定 B（2026-12-02）：普攻＝【太极】占 2 出手 → 全力 1 + 攻击 2 = 预算 3。
-    from tests.attack_support import arm_monster
-    arm_monster(m, attacks=2)                      # 太极 + 预算 4（够 全力1 + 攻击2）
-    resolve_monster_phase(engine.combat, {m.name: "全力"}, dodge=True)
-    results = resolve_monster_phase(engine.combat, {m.name: None}, dodge=True)
-    hits = [d for d in results if d.get("attacker") == m.name]
-    assert hits and hits[0].get("dodge_success") is True
+    hp0 = m.current_hp
+    res = engine.combat.resolve_attack(player, m, hit_index=0,
+                                       is_must_hit=False, dodge=True)
+    assert res.get("dodge_success") is True
+    assert m.current_hp == hp0
 
 
 def test_bizhong_does_not_affect_other_attackers():

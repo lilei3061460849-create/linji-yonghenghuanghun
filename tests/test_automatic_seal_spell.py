@@ -10,7 +10,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine
 from engine.ai_tactics import TacticalAI
 from engine.models import DaoWen, DaoWenInstance, Entity
-from tests.attack_support import arm_attacker, resolve_attack
 from tests.setup_support import finish_initial_daowen
 
 
@@ -62,17 +61,20 @@ def test_defined_seal_spell_triggers_at_own_turn_end():
     p = e.state.player
     assert e.execute_action("round_start", {})["success"]
     monster = e.state.enemies[0]
-    arm_attacker(p)   # 裁定 B：玩家普攻须持【太极】且出手 ≥2（基础 1 付不起）
 
     speed_before = p.current_speed
     mutation_before = p.mutation_count
-    # 真实 TacticalAI 执行本回合主动行动；镇魔印不应被当作主动封印候选。
+    hp_before = monster.current_hp
+    # 真实 TacticalAI 执行本回合主动行动（单行动契约：一手【杀伐】）；
+    # 镇魔印不应被当作主动封印候选。
     actions = TacticalAI(e).take_turn()
     assert len(actions) == 1, actions
-    assert "攻击" in actions[0].get("action", ""), actions
-    assert p.actions_used_this_round == p.action_count == 2   # 一次【太极】攻击付 2 出手
-    assert p.current_speed == speed_before, "普攻不应消耗速度"
-    assert monster.current_hp < monster.blood_limit, "普攻必须先造成真实伤害"
+    assert "杀伐" in actions[0].get("action", ""), actions
+    assert p.actions_used_this_round == p.action_count == 1   # 基础 1 出手
+    assert p.current_speed == speed_before, "道纹不应消耗速度"
+    # 注意：本夹具玩家遗物【蚀命刻尺】会让目标付 1 血限作代价，故与 blood_limit 比较
+    # 会互相抵消——真实伤害以行动前快照为准。
+    assert monster.current_hp < hp_before, "杀伐必须先造成真实伤害"
 
     # 「自身回合结束」触发点：本侧最后一次出手后自动结算，不需要手动 spell_choices。
     side_logs = actions[-1]["result"].get("side_turn_end_spell_logs", {})
@@ -82,7 +84,7 @@ def test_defined_seal_spell_triggers_at_own_turn_end():
     assert p.mutation_count == mutation_before + 1, "封印的异变X必须由法术自己付"
     assert e.state.enemies == [], "自动法术结算后当前怪物应暂离"
     assert len(e.state.delayed_monster_reentries) == 1
-    assert p.actions_used_this_round == 2, "自动法术不应额外消耗主动出手（仍只是那次攻击的 2 出手）"
+    assert p.actions_used_this_round == 1, "自动法术不应额外消耗主动出手（仍只是那 1 出手）"
 
 
 def test_automatic_seal_spell_does_not_need_manual_spell_choices():
@@ -90,7 +92,11 @@ def test_automatic_seal_spell_does_not_need_manual_spell_choices():
     _arm_seal_spell(e)
     assert e.execute_action("round_start", {})["success"]
     # 单行动契约：一轮一次出手；这一手打完后「自身回合结束」法术即自动结算。
-    assert resolve_attack(e)["success"]
+    r = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1,
+                                        "target_ref": "enemy:0", "dodge": False,
+                                        "blood_shadow": False,
+                                        "trigger_spell_choices": {}})
+    assert r["success"], r
 
     # prepare_monster_phase 不提交 spell_choices；已定义的“自身回合结束”法术
     # 在真实触发点自动选择参数，普通法术才继续走显式 spell_choices 契约。

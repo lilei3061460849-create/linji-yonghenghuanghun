@@ -15,7 +15,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine
 from engine.models import Consumable, Entity
 from tests.setup_support import finish_initial_daowen
-from tests.attack_support import arm_monster
 
 
 def _engine(tmp_path, region="扭曲都市", seed=31):
@@ -200,23 +199,19 @@ def test_gaizao_shard_ladder_matches_item_count(tmp_path):
     assert [item.name for item in engine.state.consumables] == before
 
 
-def test_wanjunyin_redirect_is_a_respond_window_choice(tmp_path):
-    """按物品索引=持有者选择：应对窗口显式选「万钧印改道」才把这一击打回攻击者。"""
+def test_wanjunyin_redirect_is_an_explicit_request(tmp_path):
+    """按物品索引=持有者选择：显式请求（wanjunyin=True）才把这一击打回攻击者。"""
     engine = _engine(tmp_path)
     engine.state.phase = "in_combat"
-    engine.state.combat_subphase = "player_actions"
-    engine.state.duel_turn = "opponent_side"
     player = engine.state.player
     enemy = Entity("靶怪", "怪物", blood_limit=100, current_hp=100,
                    attack_count=2, attack_power=10)
-    arm_monster(enemy)  # 裁定 B：靶怪要能攻击（【太极】＋出手 2）
     engine.state.enemies = [enemy]
     engine.state.consumables = [_tool("万钧印")]
-    assert engine.execute_action("prepare_attack", {"actor_ref": "enemy:0"})["success"]
-    assert engine.execute_action("attack_declare_hit",
-                                 {"target_ref": "player:0", "damage": 10})["success"]
-    step = engine.execute_action("attack_respond_hit", {"choice": "wanjunyin"})
-    assert step["success"], step
+    # 攻击流程 API 入口已删 2026-12-09：走战斗层公开入口，显式请求改道。
+    step = engine.combat.resolve_attack(enemy, player, allocated_damage=10,
+                                        wanjunyin=True)
+    assert step["wanjunyin"]["converted_to"] == enemy.name
     assert enemy.current_hp == 90, "改道：这一击打回攻击者自己"
     assert player.current_hp == player.blood_limit
     assert engine.state.consumables[0].current_uses == 2

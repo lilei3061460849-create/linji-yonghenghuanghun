@@ -86,7 +86,7 @@ class CombatWatchdog:
         total_hp_now = sum(current_snapshot.values())
 
         is_stagnant = False
-        if action_name in ("use_daowen", "attack", "resolve_attack", "resolve_monster_phase"):
+        if action_name in ("use_daowen", "resolve_monster_phase"):
             if total_hp_now >= total_hp_before and total_hp_now > 0:
                 self.consecutive_stagnant_actions += 1
                 is_stagnant = True

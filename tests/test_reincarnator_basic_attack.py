@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine  # noqa: E402
 from engine.models import Entity  # noqa: E402
-from tests.attack_support import resolve_attack  # noqa: E402
+from tests.attack_support import resolve_attack, ensure_innate  # noqa: E402
 from tests.setup_support import finish_initial_daowen  # noqa: E402
 
 
@@ -30,13 +30,6 @@ def _engine(suffix, **points):
     e.execute_action("setup_choose_region", {"region": "乱葬岗"})
     e.state.phase = "in_combat"
     e.state.current_round = 2          # 跳过白板回合
-    return e
-
-
-def _arm(e):
-    """裁定 B（2026-12-02）：攻击须经【太极】且占 2 出手——需要普攻的用例补齐前提。"""
-    from tests.attack_support import arm_attacker
-    arm_attacker(e.state.player)
     return e
 
 
@@ -116,19 +109,20 @@ def test_action_count_is_fixed_one():
 
 # ==================== 3. 普攻落地 ====================
 
-def test_basic_attack_lands_current_speed_times_current_mana():
-    """正常路径：普攻总伤 = 当前速度 × 当前法力（目标速度0→不闪避→伤害确定）。"""
-    e = _arm(_engine("hit", blood_points=1, speed_points=16, mana_points=8))
+def test_yinyang_lands_x_squared_damage():
+    """正常路径（2026-12-09 攻击入口删除）：直接伤害＝【阴阳】——
+    支付 X 法力、X 击、逐击伤害之和≤X²。"""
+    e = _engine("hit", blood_points=1, speed_points=16, mana_points=8)
+    ensure_innate(e.state.player)   # only_prefer 旁路会剥掉先天，补回
     p = e.state.player
     m = Entity(name="靶尸", entity_type="怪物", blood_limit=200, current_hp=200,
                attack_count=1, attack_power=1, speed_limit=0, current_speed=0)
     e.state.enemies[:] = [m]
     e.state.phase = "in_combat"
-    r = resolve_attack(e)
-    assert p.actions_used_this_round == 2, "一次【太极】攻击占 2 出手"
+    r = resolve_attack(e, damages=[4, 4, 4, 4])   # 阴阳 X=4，总伤16=X²
     assert r.get("success"), r
-    expect = p.effective_attack_count() * p.effective_attack_power()   # 8 × 4 = 32
-    assert m.current_hp == 200 - expect, (m.current_hp, expect)
+    assert m.current_hp == 200 - 16, m.current_hp
+    assert p.current_mana == p.mana_limit - 4, "【阴阳 X=4】支付 4 点法力"
 
 
 def test_spending_mana_weakens_the_basic_attack():

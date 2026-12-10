@@ -6,7 +6,6 @@ import os
 import sys
 
 from tests.setup_support import finish_initial_daowen
-from tests.attack_support import arm_monster
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine, TWISTED_TOOL_LIBRARY
@@ -157,32 +156,31 @@ def test_r11_r17_normal_two_stage_monster_choices(tmp_path):
     assert result["success"], result.get("error")
     assert friend.current_hp == friend_hp - 4, "杀伐X=2 → 生命-4（不是伤害，闪避与否都直接掉血）"
 
-    # 下一回合改走攻击：每段命中各自带显式闪避选择（玩家闪、友军不闪）。
+    # 下一回合改走先天【阴阳】（2026-12-09：怪物攻击流程删除，直接伤害只经道纹；
+    # 阴阳逐击不可闪避，只走格挡/庇护/招架/反应法术）。
     assert engine.execute_action("skip", {"actor_ref": "player:0"})["success"]
     assert engine.execute_action("round_end", {})["success"]
     assert engine.execute_action("round_start", {
         "relic_choices": round_start_relic_choices(engine)})["success"]
     assert engine.execute_action("skip", {"actor_ref": "player:0"})["success"]
-    # 裁定 B：这一回合改走攻击——【太极】付 2 出手，夹具把怪物预算抬到 2（第一回合只发道纹，1 手即尽）。
-    arm_monster(monster)
     prepared2 = engine.execute_action("prepare_monster_phase", {})
     assert prepared2["success"], prepared2.get("error")
+    actor2 = prepared2["result"]["actors"][0]
+    option2 = next(o for o in actor2["daowen_options"] if o["name"] == "阴阳")
+    hp_before = player.current_hp
     result2 = engine.execute_action("resolve_monster_phase", {
         "token": prepared2["result"]["token"],
         "choices": [{
             "actor_ref": "enemy:0",
-            "daowen": None,
-            "attack_actions": [{"hits": [
-                {"target_ref": "player:0", "dodge": True, "blood_shadow": False,
-                 "spell_choices": {"before": {}, "after": {}}},
-                {"target_ref": "friend:0", "dodge": False, "blood_shadow": False,
-                 "spell_choices": {"before": {}, "after": {}}},
-            ]}],
+            "daowen": {"name": "阴阳", "target_ref": "player:0", "dodge": False, "blood_shadow": False,
+                       "trigger_spell_choices": {
+                           holder_ref: {spell["spell_name"]: {"use": False} for spell in spells}
+                           for holder_ref, spells in option2.get("trigger_spell_options", {}).items()}},
+            "attack_actions": [],
         }],
     })
     assert result2["success"], result2.get("error")
-    assert player.current_speed == 8, "闪避一段 → 扣 1 点当前速度"
-    assert friend.current_hp < friend_hp - 4, "未闪避的命中照常扣血"
+    assert player.current_hp < hp_before, "阴阳照常逐击结算，玩家掉血"
 
 
 def test_r11_r17_boundary_relic_and_first_aid_require_explicit_choices(tmp_path):
@@ -515,7 +513,6 @@ def test_r25_normal_energy_battery(tmp_path):
 def test_r25_r31_boundary_flight_grenade_and_all_character_cleanup(tmp_path):
     engine = _engine(tmp_path)
     player, monster = _controlled_combat(engine)
-    arm_monster(monster)  # 裁定 B：手雷减的是击数不是出手，前提是出手够攻击一次（2）
     _dw(monster, "飞行", 2)  # 仅持有而未发动，不算飞行。
     engine.state.consumables.extend([
         Consumable("反怪物电击枪", "", 1, 1),
@@ -525,8 +522,8 @@ def test_r25_r31_boundary_flight_grenade_and_all_character_cleanup(tmp_path):
     assert shot["result"]["flying_bonus"] == 0
     nade = engine.execute_action("consume_item", {"name": "高爆手雷", "target": "甲怪"})
     assert nade["success"]
-    assert engine.combat._monster_attack_actions(monster, set()) == 1
-    assert max(0, monster.attack_count - monster.get_status_value("手雷减攻")) == 1
+    assert engine.combat._monster_attack_actions(monster, set()) == 0
+    assert monster.get_status_value("手雷减攻") == 1
 
     friend = Entity("F", "朋友", blood_limit=50, current_hp=40,
                     speed_limit=3, current_speed=1, attack_count=1, attack_power=1)

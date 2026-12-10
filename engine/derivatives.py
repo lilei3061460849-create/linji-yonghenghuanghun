@@ -40,13 +40,12 @@ class DerivativeSpec:
     cost_kind: str          # 生命／法限／血限／速度／碎片／攻击力
     rate: int               # 代价 = rate × X
     effect_kind: str        # multi_hit / damage / ignore_shield / life_loss /
-                            # others_life_loss / mana_gain / heal / attack_action
+                            # others_life_loss / mana_gain / heal / parry
     cost_text: str          # 条文「支付：…」的原样短句（X 保留字面）
     effect_text: str        # 条文效果句（X 保留字面）
     note: str = ""          # 汇率裁定理由（只进注释/索引，不进结算）
     effect_rate: int = 0    # 效果量 = effect_rate × X；0 表示按种类取默认（见 _DEFAULT_EFFECT_RATE）
     # 是否进入母本的「衍生发现」池（局内 0 出手【衍生】行动的候选）。
-    # 攻击行动入口（【太极】）走 prepare_attack／resolve_attack，不由衍生发现授予。
     discoverable: bool = True
 
     def effect_amount(self, x: int) -> int:
@@ -66,7 +65,6 @@ _DEFAULT_EFFECT_RATE = {
     "heal": 4,               # 4X 点回复
     "growth_heal": 8,        # 8X 点回复，且计入累计治疗量时按双倍
     "self_heal": 6,          # 6X 点自身回复
-    "attack_action": 1,      # 攻击行动结算，不产生数值（见 notes/结算路径）
     "parry": 1,              # 【招架】：单次伤害的招架响应，不按 X 计量
 }
 
@@ -265,7 +263,6 @@ _EFFECT_FIELDS = {
     "heal": "target_heal",
     "growth_heal": "target_heal",
     "self_heal": "target_heal",
-    "attack_action": "attack_actions",
     "parry": "parry_charges",
 }
 
@@ -324,15 +321,6 @@ def calculation(name: str, x: int, target=None) -> dict:
     elif spec.effect_kind == "parry":
         calc["parry_charges"] = spec.effect_amount(x)
         effect = (f"招架{spec.effect_amount(x)}层针对{target_name}的伤害（逐击减免，法力不返还）")
-    elif spec.effect_kind == "attack_action":
-        # 只登记攻击行动的结构参数，真实结算仍由 prepare_attack／resolve_attack 完成。
-        calc["attack_actions"] = spec.effect_amount(x)
-        calc["hits_per_action"] = "当前速度"
-        calc["damage_cap_per_action"] = "当前速度×当前法力"
-        calc.pop("cost_type", None)   # 出手不是资源类代价
-        calc["cost_type"] = "出手"
-        effect = (f"对{target_name}发动{spec.effect_amount(x)}次攻击"
-                  "（击数＝当前速度，总伤害上限＝当前速度×当前法力）")
     else:  # pragma: no cover - 事实源自检兜底
         raise ValueError(f"衍生道纹{name}的效果种类非法：{spec.effect_kind}")
     # 摘要里写的是**实际金额**，不是把字面 "X" 替换成 X 值：

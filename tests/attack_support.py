@@ -1,16 +1,6 @@
 """测试专用：为两阶段攻击接口构造完整显式提交。"""
 from __future__ import annotations
 
-
-def decline_spell_choices(option):
-    spell_options = option.get("spell_options", {})
-    return {
-        timing: {spell["spell_name"]: {"use": False}
-                 for spell in spell_options.get(timing, [])}
-        for timing in ("before", "after")
-    }
-
-
 # ---------------------------------------------------------------- 裁定 B（2026-12-02）
 # 攻击＝【太极X】：必须持有后天道纹【太极】（武学／武术修习，获取途径待用户裁定），
 # 每次攻击占 2X 次出手（X=1 → 2 出手），没有"普攻"。所有角色基础出手只有 1 次，所以
@@ -84,6 +74,19 @@ def arm_all_sides(engine, *, attacks=1):
     for entity in engine.combat._combat_entity_refs().values():
         arm_attacker(entity, attacks=attacks)
     return engine
+
+
+def ensure_innate(entity):
+    """把先天道纹补齐（finish_initial_daowen 的 only_prefer 旁路会把它们一并剥掉，补回）。"""
+    from engine.models import DaoWen, DaoWenInstance
+    from engine.gamedata import BIRTH_DAOWEN
+    for name in BIRTH_DAOWEN:
+        if name not in entity.dao_wen:
+            entity.dao_wen[name] = DaoWenInstance(
+                DaoWen(name=name, formula=f"{name}X", cost_type="", cost_formula="",
+                       effect_formula=""),
+                x_free=True)
+    return entity
 
 
 def resolve_attack(engine, attacker_name=None, target_selections=None, *, dodge=False,

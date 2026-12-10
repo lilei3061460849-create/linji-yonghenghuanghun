@@ -76,18 +76,19 @@ def test_ai_shields_when_facing_lethal_damage(tmp_path):
 
 
 def test_ai_does_not_offer_legacy_parry_action(tmp_path):
-    """招架是 resolve_attack 的逐击参数，不是独立战斗行动。"""
-    from tests.attack_support import arm_attacker
+    """旧攻击/招架入口已删除（2026-12-09 裁定）：AI 只提交现行行动，绝无 declare_parry。"""
     e = _engine(tmp_path, learn=())
-    e.state.player.dao_wen.clear()
     e.state.resonance.clear()
     e.state.player.current_hp = e.state.player.blood_limit
     e.state.enemies[0].attack_count = 1
     e.state.enemies[0].attack_power = 1
-    # 裁定 B：没有任何道纹时唯一能做的就是【太极】攻击——夹具补齐【太极】与 2 出手，
-    # 让 AI 真的有一条行动可走（否则 take_action 返回 None，断言无从谈起）。
-    arm_attacker(e.state.player)
+    # 夹具 finish_initial_daowen 只留【杀伐】：AI 应从道纹候选里选，
+    # 不再依赖已删除的【太极】普攻兜底（否则 take_action 返回 None）。
     ai = TacticalAI(e)
+
+    candidates = ai._daowen_candidates()
+    assert candidates, "杀伐在手时应有道纹候选"
+    assert all(c.get("action") == "use_daowen" for c in candidates), candidates
 
     result = ai.take_action()
 

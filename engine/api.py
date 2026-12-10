@@ -614,7 +614,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 "skip": CombatSubphase.PLAYER_ACTIONS.value,
             }.get(action_type)
             player_actions = {
-                "declare_parry",
                 "use_daowen", "use_resonance", "consume_item",
                 "cast", "rest", "skip",
                 "deploy_employee",

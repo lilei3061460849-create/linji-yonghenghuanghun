@@ -16,7 +16,7 @@ from ..dm_rulings import Interrupt
 from ..combat_events import CombatEvent, CombatEventType, register_combat_event_observer
 from ..combat_hooks import CombatHookManager
 from ..effect_context import EffectContext, make_context, normalize_context
-from ..gamedata import INNATE_DAOWEN, MARTIAL_DAOWEN
+from ..gamedata import INNATE_DAOWEN
 from ..mechanisms import MECHANISMS, Phase, TriggerBus, TriggerContext
 from ..resolution import KIND_EFFECT, resolution_frame
 from ..personality import remove_personality
@@ -181,9 +181,6 @@ class MonsterPhaseMixin:
             )
             if not monster.has_status("干扰") and not is_seal_reentry_whiteboard:
                 for name, inst in monster.dao_wen.items():
-                    # 【太极】只经攻击行动结算（裁定 B），不是可发动的道纹选项。
-                    if name in MARTIAL_DAOWEN:
-                        continue
                     # 【唯一】（2026-11-02 修复1）：锁死的道纹不再公布为可选行动。
                     # 2026-11-30：不再按"本回合已发动过"过滤（回合内可重复发动）。
                     if (not monster.can_use_daowen(name)

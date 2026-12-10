@@ -176,7 +176,7 @@ class TacticalAI:
                    for e in self.alive_enemies())
 
     def remaining_actions(self) -> int:
-        # 2026-09-10：出手次数不再由速度换算，改读 action_count（全体角色基础2次，
+        # 2026-09-10：出手次数不再由速度换算，改读 action_count（全体角色基础1次，
         # 遗物/无力/蓄锐·增的修正已含在属性里；朋友/员工不再按攻次算）。
         # 沿用 ceil(速限/3) 会让 AI 按旧口径估预算，法力分配跟着算错。
         total = max(1, self.player.action_count)
@@ -968,35 +968,29 @@ class TacticalAI:
         ends_battle = False              # 是否存在「本手即终结战斗」的候选
         candidates = []
         candidates.extend(self._daowen_candidates())
-        basic_candidates = self._basic_attack_candidates()
-        candidates.extend(basic_candidates)
         for bonus, cand in self._resonance_candidates():
             candidates.append(cand)   # 残韵候选已按威胁预筛，附带基础分
-        # 普攻与真实斩杀档都必须穿过预演预算闸门：否则大量按名称排序的
-        # 道纹候选会把后面的斩杀候选截掉，AI明明有一手可终结战斗却重复普攻。
+        # 真实斩杀档必须穿过预演预算闸门：否则大量按名称排序的
+        # 道纹候选会把后面的斩杀候选截掉，AI明明有一手可终结战斗却不出手。
         if len(candidates) > MAX_CANDIDATE_PREVIEWS:
-            basic_ids = {id(cand) for cand in basic_candidates}
             priority_damage_candidates = [
-                cand for cand in candidates
-                if cand.get("priority_damage") and id(cand) not in basic_ids
+                cand for cand in candidates if cand.get("priority_damage")
             ]
-            reserve_basic = min(len(basic_candidates), MAX_CANDIDATE_PREVIEWS)
             reserve_priority_damage = min(
-                len(priority_damage_candidates), MAX_CANDIDATE_PREVIEWS - reserve_basic)
-            reserved_ids = basic_ids | {id(cand) for cand in priority_damage_candidates}
+                len(priority_damage_candidates), MAX_CANDIDATE_PREVIEWS)
+            reserved_ids = {id(cand) for cand in priority_damage_candidates}
             regular_candidates = [
                 cand for cand in candidates if id(cand) not in reserved_ids
             ]
-            regular_slots = MAX_CANDIDATE_PREVIEWS - reserve_basic - reserve_priority_damage
+            regular_slots = MAX_CANDIDATE_PREVIEWS - reserve_priority_damage
             candidates = (
                 regular_candidates[:regular_slots]
                 + priority_damage_candidates[:reserve_priority_damage]
-                + basic_candidates[:reserve_basic]
             )
         immediate_damage_available = False
         immediate_damage_candidates: set[int] = set()
         for cand in candidates:
-            # 普攻是两段动作，预演必须整串跑完才看得见伤害
+            # 两段动作序列（steps）的候选预演整串跑完才看得见后果
             pv = (self.previewer.preview_sequence(cand["steps"]) if cand.get("steps")
                   else self.previewer.preview(cand["action"], cand["params"]))
             res = pv.get("result") or {}
@@ -1084,109 +1078,7 @@ class TacticalAI:
             self.log.append(f"[跳过] {best['label']}: {r.get('error')}")
         return None
 
-    # ---------- 普攻（DM裁定 2026-09-09，实验旗标 LJ_AI_BASIC_ATTACK=1） ----------
-
-    @staticmethod
-    def _target_worth_dodging(target, per_hit: int, hp_left: int) -> bool:
-        """目标侧的闪避判据——**轮回者与怪物共用同一口径**。
-
-        闪避要花 1 点当前速度，而[攻击次数]=当前速度，等于用一次出手换一次免伤，
-        所以只在两种情形值得闪：
-          1. 致命击：这一击会把自己打死（per_hit >= 剩余生命）；
-          2. 闪比反打划算：单次伤害高于自己的攻击力——站着挨这一下，
-             比省下速度去反打更亏。
-
-        判据放在这里而不是散在各个调用点，是为了让"给怪物闪避权"只改一处闸门，
-        不必复制一份可能漂移的判据。
-        """
-        return per_hit >= hp_left or per_hit > target.effective_attack_power()
-
-    @staticmethod
-    def _decline_spell_choices(option: dict) -> dict:
-        """逐击法术反应全部不使用——接口要求按目标 spell_options 完整提交。"""
-        spell_options = option.get("spell_options", {}) or {}
-        return {timing: {spell["spell_name"]: {"use": False}
-                         for spell in spell_options.get(timing, [])}
-                for timing in ("before", "after")}
-
-    def _attack_steps(self, target_name: str) -> list:
-        """普攻两段动作；resolve 的 token/hits 由 prepare 的返回串联。"""
-        actor_ref = self._actor_ref or "player:0"
-
-        def _resolve(prev: dict) -> dict:
-            res = prev.get("result") or {}
-            opts = res.get("target_options") or []
-            option = next((o for o in opts if o.get("name") == target_name), None)
-            if option is None:
-                return {"token": res.get("token"), "hits": []}
-            # 闪避中继（2026-09-10，用户指出"后手方站着让人打"）：2026-08-26 的 PvP
-            # 闪避中继修在旧驱动 _resolve_opponent_one（use_tactical=False 分支）里，
-            # 双方改由 TacticalAI 驱动后 _resolve 写死 dodge=False，中继成孤儿——
-            # 死斗双方从未行使 规则正文《基础定义》的闪避权。这里按**目标侧**口径逐击补齐：
-            #   · 只在最终死斗且目标是轮回者时启用（PvE 怪物闪避口径不变）；
-            #   · 必中覆盖的击不提交闪避（提交会被引擎整包拒绝）；
-            #   · 预算=目标当前速度（每闪1次-1，逐击递减；闪避=自己攻次-1，
-            #     因此只有"致命击"或"伤害>自己攻力（闪比反打划算）"才值得闪）；
-            #   · LJ_AI_DUEL_DODGE=0 关闸复现旧行为（全程 dodge=False）。
-            dodge_on = (os.environ.get("LJ_AI_DUEL_DODGE", "1") != "0"
-                        and self.engine.state.in_final_duel)
-            # 怪物同样享有闪避权（此前只有最终死斗里的轮回者会闪）。
-            # 判据与轮回者完全同口径——见 _target_worth_dodging；怪物"不一定用"，
-            # 只在致命击或"闪比反打划算"时才花那 1 点速度。
-            # LJ_AI_MONSTER_DODGE=0 关闸复现旧行为（怪物全程不闪）。
-            monster_dodge_on = os.environ.get("LJ_AI_MONSTER_DODGE", "1") != "0"
-            attacker = self.engine.combat._combat_entity_refs().get(actor_ref)
-            target = self.engine.combat._combat_entity_refs().get(option["ref"])
-            dodgeable = bool(target is not None and attacker is not None
-                             and option.get("can_dodge")
-                             and ((dodge_on and target.entity_type == "轮回者")
-                                  or (monster_dodge_on and target.entity_type == "怪物")))
-            if dodgeable:
-                from engine.combat import CombatEngine as _CE
-                bizhong = _CE.bizhong_remaining(self.engine.combat, attacker)
-                per_hit = attacker.effective_attack_power()
-                # 攻击力与剩余生命由 _target_worth_dodging 逐个击实时读取
-                hp_left, budget = target.current_hp, target.current_speed
-            hits = []
-            for i in range(res.get("hit_count", 0)):
-                dodge = False
-                if dodgeable and budget > 0 and bizhong <= i:
-                    if self._target_worth_dodging(target, per_hit, hp_left):
-                        dodge = True
-                        budget -= 1
-                if dodgeable and not dodge:
-                    hp_left = max(0, hp_left - per_hit)
-                hits.append({"target_ref": option["ref"], "dodge": dodge,
-                             "blood_shadow": False,
-                             "spell_choices": self._decline_spell_choices(option)})
-            return {"token": res.get("token"), "hits": hits}
-
-        return [("prepare_attack", {"actor_ref": actor_ref}), ("resolve_attack", _resolve)]
-
-    def _basic_attack_candidates(self) -> list:
-        """普攻候选。
-
-        DM裁定 2026-09-09：法力改一池制（[战始]给满、[回始]不回填）后，只靠法力型
-        道纹会在池子花干后无事可做——实测同批种子通关率 3%→0%、平均经历场数
-        1.56→0.87。普攻因此必须是常驻候选，与道纹一起参与打分。
-        DM裁定 2026-09-10：普攻候选**默认开启**；如需复现旧行为（无普攻候选），
-        设 LJ_AI_BASIC_ATTACK=0 显式关闸。
-        """
-        if os.environ.get("LJ_AI_BASIC_ATTACK", "1") == "0":
-            return []
-        me = self.player
-        if me is None or not me.is_alive or me.effective_attack_count() <= 0:
-            return []
-        # 2026-12-02 用户裁定 B：攻击＝【太极X】（后天·武学），每次攻击占 2 次出手——
-        # 不持有【太极】或剩余出手 <2 时根本没有攻击候选（prepare 也会拒绝）。
-        if "太极" not in me.dao_wen:
-            return []
-        if (self.engine._action_budget_of(me) - me.actions_used_this_round) < 2:
-            return []
-        return [{"action": "prepare_attack", "params": {},
-                 "steps": self._attack_steps(foe.name),
-                 "label": f"普攻→{foe.name}", "kind": "attack", "target": foe.name}
-                for foe in self.alive_enemies()]
+    # ---------- 两阶段攻击入口已删除（2026-12-09 用户裁定：【太极】与独立攻击流程废止） ----------
 
     def _run_steps(self, steps: list) -> dict:
         """按序执行一串动作（params 可为 callable，收前一步返回）；失败即停。"""
@@ -1592,7 +1484,7 @@ class TacticalAI:
         self._damage_done_battle = False
 
     def take_turn(self) -> list[dict]:
-        """执行本回合全部主动出手；普攻不支付当前速度。"""
+        """执行本回合全部主动出手。"""
         results = []
         self._refresh_personality()
         c = self.try_consumable()

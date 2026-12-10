@@ -205,9 +205,8 @@ def test_settle_free_crystal_cost_covers_all_eight_types(tmp_path):
     detail = engine._settle_free_crystal_cost(amnesiac, "失忆", 10)
     # 2026-11-01 先例：出生自带的道纹同样算可被失忆指定（当时 3＋1＝4）；
     # 2026-12-01 先天集合为 3 种（聚能／召唤／阴阳，2026-12-06 阴阳取代日灼月蚀）；
-    # 2026-12-07：【庇护】【逃离】升先天 → 5 种；裁定 B 后怪物出厂另带过渡【太极】→ 5＋3＋1＝9。
-    # 先天/过渡【太极】能否被失忆尚未另行裁定，沿用先例。
-    assert detail["paid"] == 9 and amnesiac.dao_wen == {}
+    # 2026-12-07：【庇护】【逃离】升先天 → 5 种；2026-12-09 裁定删除【太极】 → 5＋3＝8。
+    assert detail["paid"] == 8 and amnesiac.dao_wen == {}
 
     # 冷却：目标持有的全部道纹进入冷却10场
     cooled = Entity("冷却靶", "怪物", blood_limit=100, current_hp=100)
@@ -216,8 +215,7 @@ def test_settle_free_crystal_cost_covers_all_eight_types(tmp_path):
             DaoWen(name, "", "冷却", "X", f"{name}X"), x_value=1)
     detail = engine._settle_free_crystal_cost(cooled, "冷却", 10)
     # 2026-11-01 先例：出生自带的道纹也一起进冷却；先天集合为 3 种（聚能／召唤／阴阳）；
-    # 裁定 B 后怪物出厂另带过渡【太极】（登记顺序：先天 3 → 太极 → 后加的）。
-    # （先天/过渡【太极】能否被冷却/失忆尚未另行裁定，沿用先例。）
+    # 2026-12-09 裁定删除【太极】：出厂仅先天 5 种（登记顺序：先天 → 后加的）。
     assert detail["cooled_daowen"] == [*INNATE_DAOWEN, *MONSTER_DEFAULT_MARTIAL, "固执", "束缚"]
     assert all(inst.cooldown_remaining == 10 for inst in cooled.dao_wen.values())
     assert all(not inst.can_use() for inst in cooled.dao_wen.values())

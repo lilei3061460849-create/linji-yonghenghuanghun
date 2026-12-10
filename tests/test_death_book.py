@@ -4,7 +4,6 @@ import sys
 from pathlib import Path
 
 from tests.setup_support import finish_initial_daowen
-from tests.attack_support import arm_attacker
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
@@ -121,17 +120,23 @@ def test_player_mingling_queues_interrupt_and_approve_writes_file(tmp_path):
         name="打手", entity_type="怪物", blood_limit=80, current_hp=80,
         mana_limit=20, current_mana=20, speed_limit=1, current_speed=1,
         attack_count=1, attack_power=20)
-    arm_attacker(hitman)   # 裁定 B：攻击须持【太极】且出手 ≥2
+    # 2026-12-09：怪物攻击流程删除，打手只能走道纹——以先天【阴阳】（伤害入口）击杀 1 血玩家。
     engine.state.enemies.append(hitman)
     engine.state.combat_subphase = "player_actions"
     skipped = engine.execute_action("skip", {"actor_ref": "player:0"})
     assert skipped["success"], skipped
     prepared = engine.execute_action("prepare_monster_phase", {})
     assert prepared["success"], prepared
+    opt = next(o for o in prepared["result"]["actors"][0]["daowen_options"] if o["name"] == "阴阳")
     r = engine.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"],
-        "choices": [{"actor_ref": "enemy:0", "daowen": None,
-                     "attack_actions": [{"hits": [{"target_ref": "player:0", "dodge": False, "blood_shadow": False, "spell_choices": {"before": {}, "after": {}}}]}]}],
+        "choices": [{"actor_ref": "enemy:0",
+                     "daowen": {"name": "阴阳", "target_ref": "player:0", "dodge": False,
+                                "blood_shadow": False,
+                                "trigger_spell_choices": {
+                                    ref: {s["spell_name"]: {"use": False} for s in spells}
+                                    for ref, spells in opt.get("trigger_spell_options", {}).items()}},
+                     "attack_actions": []}],
     })
     assert r["result"]["player_dead"] is True
     assert r.get("interrupt", {}).get("interrupt_type") == "死者之页"
