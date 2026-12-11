@@ -185,26 +185,26 @@ class DaowenHandlersMixin:
                    or entry.get("dodge", False) and entry.get("blood_shadow", False)
                    for entry in pact_entries):
                 return {"success": False, "error": "共罪目标的dodge/blood_shadow必须为互斥布尔值"}
-        if name in ("赦免", "贿赂"):
+        if name == "明灭":
             picked = [str(n) for n in (params.get("relic_names") or []) if n]
             if len(picked) != x or len(set(picked)) != x:
                 return {"success": False,
-                        "error": f"{name}X={x}必须显式指定{x}件互不重复的遗物"}
-            if name == "赦免":
-                pool = self.state.relics if actor is self.state.player else getattr(actor, "relics", [])
-                known = {r.name for r in pool}
-                missing = [n for n in picked if n not in known]
-                if missing:
-                    return {"success": False, "error": f"赦免只能启用自己持有的遗物：未持有{missing}"}
-            else:
-                tgt = refs.get(target_ref) if target_ref else None
-                if tgt is None:
-                    return {"success": False, "error": "贿赂需要显式指定target_ref"}
-                pool = self.state.relics if tgt is self.state.player else getattr(tgt, "relics", [])
-                enabled = {r.name for r in pool if getattr(r, "enabled", True)}
-                missing = [n for n in picked if n not in enabled]
-                if missing:
-                    return {"success": False, "error": f"贿赂只能作用于目标已启用的遗物：不符{missing}"}
+                        "error": f"明灭X={x}必须显式指定{x}件互不重复的遗物"}
+            tgt = refs.get(target_ref) if target_ref else None
+            if tgt is None:
+                return {"success": False, "error": "明灭需要显式指定target_ref"}
+            pool = self.state.relics if tgt is self.state.player else getattr(tgt, "relics", [])
+            known = {r.name for r in pool}
+            missing = [n for n in picked if n not in known]
+            if missing:
+                return {"success": False, "error": f"明灭只能作用于目标持有的遗物：未持有{missing}"}
+            # 2026-12-11 用户裁定：【偏执】遗物别人不能改变其启用状态；只有持有者本人可以操作。
+            for relic in pool:
+                if relic.name not in picked:
+                    continue
+                if bool(getattr(relic, "is_eternal", False)) and tgt is not actor:
+                    return {"success": False,
+                            "error": f"【偏执】遗物「{relic.name}」只能由持有者本人操作，不能被【明灭】改变状态"}
 
         if target is not actor and not self.combat.is_targetable(actor, target):
             locked_by = self.combat.yapo_target_lock_holder(actor, target)
@@ -252,7 +252,7 @@ class DaowenHandlersMixin:
             # 2026-10-31：【怜悯】封锁一种支付途径（缺省法力）。
             if name == "怜悯":
                 resolve_kw["blocked_type"] = params.get("lianmin_cost", "法力")
-            if name in ("赦免", "贿赂"):
+            if name == "明灭":
                 resolve_kw["relic_names"] = list(params.get("relic_names") or [])
             # 2026-11-08 四副本补齐：带显式选择的道纹把选择透传给计算层。
             if name in ("重铸", "回炉"):

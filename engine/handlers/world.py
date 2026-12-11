@@ -1572,6 +1572,9 @@ class WorldHandlersMixin:
                     self.state.relics.remove(player_relic)
                     target_entity.relics.append(player_relic)
                 if target_relic is not None:
+                    if bool(getattr(target_relic, "is_eternal", False)):
+                        return {"success": False,
+                                "error": f"【偏执】遗物「{target_relic.name}」只能由持有者本人操作，无法通过交易转移"}
                     target_entity.relics.remove(target_relic)
                     self.state.relics.append(target_relic)
                     self.state.note_relic_gained(target_relic)

@@ -65,7 +65,7 @@ PREVIEW_CASES = [
     ("prepare_monster_phase", {}),
     ("resolve_monster_phase", {"token": "不存在的token"}),
     ("round_end", {}),
-    ("consume_item", {"name": "活性土壤"}),
+    ("use_relic", {"name": "活性土壤"}),
     ("resolve_event", {"event": "不存在的事件", "option_id": 1}),
     ("这个行动不存在", {}),
 ]

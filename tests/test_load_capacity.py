@@ -1,7 +1,6 @@
 """死者之页承载：道纹／法器／消耗品共十页；遗物自 2026-11-01 起脱离页数体系。
 
-保留真实学习/发现/残韵路由守护。遗物现在的承载口径是"已启用件数
-≤ ceil(血限/30)"，专测见 tests/test_relic_enabled_limit.py。
+2026-12-10：启用槽上限/免费配装已删除；遗物状态由明灭负责，不再有“同时启用件数”上限。
 """
 from __future__ import annotations
 
@@ -53,16 +52,14 @@ def _engine():
 
 
 
-def test_low_blood_does_not_limit_pages_but_does_limit_enabled_relics():
+def test_low_blood_does_not_limit_death_pages():
     p = Entity("T", "轮回者", blood_limit=1)
     p.dao_wen.clear()  # 2026-11-01：出生自带的【透支】另占一页，本用例测空页口径。
     assert p.load_capacity == p.daowen_capacity == 10
-    # 重构1：遗物承载改指"可同时启用的件数"＝ceil(血限/30)
-    assert p.relic_capacity == p.enabled_relic_limit == 1
     p.blood_limit = 900
-    assert p.load_capacity == 10 and p.enabled_relic_limit == 30
+    assert p.load_capacity == 10
     p.blood_limit = 31
-    assert p.enabled_relic_limit == 2, "31~60 血限可启用 2 件"
+    assert p.load_capacity == 10
 
 
 def test_learn_daowen_over_capacity_is_rejected_without_spending():

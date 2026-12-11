@@ -8,23 +8,12 @@ ROOT = Path(__file__).resolve().parent.parent
 MANA_DAOWEN = (
     "杀伐", "庇护", "波及",
     "弱化",
-    "变形", "定型", "超频", "坏死",
+    # 2026-12-10：定型已删除。
+    "变形", "超频", "坏死",
     "烁金", "假钞",
     "勾魂", "招魂", "净化",
 )
 
-
-def test_rebirth_cost_channels_and_healing_are_unified():
-    mana = DaoWenEngine.calculate_zaisheng(3)
-    assert mana["cost"] == 3
-    assert mana["target_heal"] == 12
-    assert "支付：法力3" in mana["summary"]
-
-    # 2026-11-09：攻击力通道已拆为衍生道纹【献锋】。
-    attack = DaoWenEngine.resolve("献锋", 3)
-    assert attack["cost_attack"] == 3        # 1:4，且只是本回合减益
-    assert attack["target_heal"] == 12
-    assert "支付：本回合攻击力3" in attack["summary"]
 
 
 def test_self_feed_is_not_a_registered_daowen_and_path_points_to_rebirth():

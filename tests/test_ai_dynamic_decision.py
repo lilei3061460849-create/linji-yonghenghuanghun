@@ -77,7 +77,8 @@ def test_state_driven_low_threat_prefers_offense(tmp_path):
     # 一阶25点面板下首击可能直接击杀目标；只验证低威胁窗口的首个决策推进输出，
     # 不把“必须还有第二手”误当成AI不变量。
     act = _nth_action(e, [], n=1, threat=(3, 4))
-    assert ("杀伐" in act or "普攻" in act or "结算一轮攻击" in act), f"低威胁应输出: {act}"
+    # 2026-12-10：阴阳也是直接伤害输出，允许。
+    assert ("杀伐" in act or "阴阳" in act or "普攻" in act or "结算一轮攻击" in act), f"低威胁应输出: {act}"
 
 
 # DM裁定 2026-09-10 把杀伐从 2X 提到 5X，输出分数整体放大约 4 倍，压过了
@@ -109,7 +110,8 @@ def test_state_driven_killable_target_gets_finished(tmp_path):
     action = _nth_action(e, [], n=1)
     # 不变量是「这一手把可收割目标收掉」，而非固定用哪张牌：杀伐改为 X² 后
     # 收割 6 血需 3 法力，零成本的满额普攻同样一击致死且打分更高——择优即可。
-    assert ("杀伐" in action or "普攻" in action or "结算一轮攻击" in action), \
+    # 2026-12-10：阴阳也是直接伤害输出，允许。
+    assert ("杀伐" in action or "阴阳" in action or "普攻" in action or "结算一轮攻击" in action), \
         f"可收割局面未推进输出: {action}"
     assert not m.is_alive or m.current_hp <= 0, "收割候选应被优先执行"
 

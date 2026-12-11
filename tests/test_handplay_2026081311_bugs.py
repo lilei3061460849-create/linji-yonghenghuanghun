@@ -229,7 +229,7 @@ def test_blood_pump_goes_through_heal():
     p.current_hp = 30
     engine.state.consumables.append(Consumable(
         name="备用血泵", effect="使自身获得20点［回复］", current_uses=3, max_uses=3))
-    r = engine.execute_action("consume_item", {"name": "备用血泵"})
+    r = engine.execute_action("use_relic", {"name": "备用血泵"})
     assert r["success"], r
     assert p.current_hp == 50
     assert r["result"]["healed"] == 20
@@ -244,7 +244,7 @@ def test_medkit_overheal_counts_double_for_cancer():
     assert p.current_hp == p.blood_limit == 66   # 11血点×6（DM裁定 2026-09-10）
     engine.state.consumables.append(Consumable(
         name="急救箱", effect="使自身获得[回复25]", current_uses=2, max_uses=2))
-    r = engine.execute_action("consume_item", {"name": "急救箱"})
+    r = engine.execute_action("use_relic", {"name": "急救箱"})
     assert r["success"]
     assert p.current_hp == 66   # 满血时实回复0，当前生命仍等于血限66
     assert r["result"]["healed"] == 0
@@ -256,7 +256,7 @@ def test_missing_pump_does_not_heal():
     engine = _engine("pump_invalid")
     p = engine.state.player
     p.current_hp = 30
-    r = engine.execute_action("consume_item", {"name": "备用血泵"})
+    r = engine.execute_action("use_relic", {"name": "备用血泵"})
     assert r["success"] is False
     assert p.current_hp == 30
     assert p.total_healed == 0
@@ -278,7 +278,7 @@ def test_grenade_leaves_attack_panel_untouched():
     engine.state.consumables.append(Consumable(
         name="高爆手雷", effect="造成15点伤害，并使其本回合攻击次数-1",
         current_uses=2, max_uses=2))
-    r = engine.execute_action("consume_item", {"name": "高爆手雷", "target": "畸变行者"})
+    r = engine.execute_action("use_relic", {"name": "高爆手雷", "target": "畸变行者"})
     assert r["success"], r
     assert m.current_hp == 195
     assert m.attack_count == 3
@@ -300,7 +300,7 @@ def test_grenade_does_not_sculpt_monster():
     engine.state.consumables.append(Consumable(
         name="高爆手雷", effect="造成15点伤害，并使其本回合攻击次数-1",
         current_uses=2, max_uses=2))
-    r2 = engine.execute_action("consume_item", {"name": "高爆手雷", "target": "眼树"})
+    r2 = engine.execute_action("use_relic", {"name": "高爆手雷", "target": "眼树"})
     assert r2["success"], r2
     assert m.current_hp == 183
     details = resolve_monster_phase(engine.combat, {m.name: "阴阳"})
@@ -315,7 +315,7 @@ def test_grenade_missing_target_refunds_durability():
     engine.state.enemies = []
     item = Consumable(name="高爆手雷", effect="...", current_uses=2, max_uses=2)
     engine.state.consumables.append(item)
-    r = engine.execute_action("consume_item", {"name": "高爆手雷", "target": "没有这只怪"})
+    r = engine.execute_action("use_relic", {"name": "高爆手雷", "target": "没有这只怪"})
     assert r["success"] is False
     assert item.current_uses == 2
 

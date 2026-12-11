@@ -471,111 +471,13 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
             entity.current_hp = min(entity.current_hp, entity.effective_blood_limit())
 
     # ------------------------------------------------------------------
-    # 【招架】（【庇护】的衍生道纹；2026-12-06 用户裁定）
-    # 支付X点当前法力，法力不返还；逐击按 parry_hit_adjust 结算。适用于任意伤害（攻击与道纹
-    # 伤害都在结算入口调用本方法），受【束缚】限制。预先施加的招架状态在敌方回合
-    # 生效不构成回合外行动；临时主动发动响应属于回合外行动，受【必中】限制。
+    # 【招架】已于 2026-12-10 用户裁定删除：不再保留道纹/状态/触发入口。
     # ------------------------------------------------------------------
-    def has_parry_daowen(self, entity: Entity) -> bool:
-        return entity is not None and "招架" in (getattr(entity, "dao_wen", {}) or {})
-
-    def parry_block_reason(self, entity: Entity, *, must_hit: bool = False,
-                           check_budget: bool = True, x: int = 1) -> Optional[str]:
-        """此刻不能临时主动招架的原因；None＝可以宣告。预挂状态不走本方法。"""
-        if entity is None or not entity.is_alive:
-            return "目标已离场"
-        # 预先施加的招架状态自带付款额度：它在敌方回合生效不构成回合外行动，
-        # 因此不受【必中】与【束缚】的临时发动限制（必中不抹去已存在的状态）。
-        if entity.has_status("招架"):
-            return None
-        if not self.has_parry_daowen(entity):
-            return "不持有【招架】（【庇护】衍生道纹，须先获得）"
-        if entity.has_status("束缚"):
-            return "受【束缚】限制，无法发动道纹（含【招架】）"
-        if must_hit or self.out_of_turn_blocked(entity):
-            return "【必中】封锁回合外行动，无法临时发动【招架】"
-        if entity.current_mana < x:
-            return f"法力不足（招架X={x}需支付{x}点当前法力）"
-        if check_budget and self.charge_reaction_penalty(entity, "招架") is not None:
-            return "本回合出手不足（【迟滞】）"
-        return None
-
-    @staticmethod
-    def parry_hit_adjust(raw: int, mana: int) -> tuple[int, bool, bool]:
-        """招架逐击结算（2026-12-09 用户裁定）。
-
-        d＝原始伤害，m＝目标当前法力。返回 (承受伤害, 是否消耗1层, 是否完全免疫)：
-        - d＝0：消耗1层，不受伤（0 伤害也计入层数）；
-        - 0<d<m：完全免疫，不消耗层；
-        - d≥m：消耗1层，承受 d−m（d＝m 时 0 伤）。
-        """
-        if raw <= 0:
-            return 0, True, True
-        if raw < mana:
-            return 0, False, True
-        return raw - mana, True, False
-
-    def _declare_parry(self, target: Entity, *, damage: Optional[int],
-                       declaring_actor: Optional[Entity] = None,
-                       must_hit: bool = False, x: int = 1) -> tuple[Optional[dict], int]:
-        """结算一次针对 target 的伤害的【招架】，返回 (结算明细, 承受伤害)。
-
-        - 预挂状态（「招架」状态层）优先：不构成回合外行动，不受【必中】封锁，不付法力。
-        - 临时主动发动：支付 X 点当前法力（不返还），挂上 X 层招架，再结算本击。
-        - 每击规则见 parry_hit_adjust；层数归零即移除状态。
-        """
-        if target is None or not target.is_alive:
-            return None, 0
-        target_name = target.name
-        raw = (int(damage) if damage is not None else
-               int((declaring_actor or target).effective_attack_power()))
-        pre_status = next((st for st in (getattr(target, "status_effects", []) or [])
-                           if st.name == "招架" and not st.is_expired), None)
-        paid = 0
-        if pre_status is None:
-            reason = self.parry_block_reason(target, must_hit=must_hit, x=x)
-            if reason is not None:
-                return {"parry_attempted": True, "parry_success": False,
-                        "parry_fail_reason": reason}, raw
-            self.pay_resource(
-                target, "法力", x,
-                ctx={"timing": self._current_context_timing(), "source": "招架",
-                     "source_type": "daowen", "actor": target, "target": target,
-                     "tags": {"parry", "active_payment"}})
-            paid = x
-            pre_status = StatusEffect(name="招架", remaining_rounds=-1, value=x, source="招架")
-            target.add_status(pre_status)
-        layers_before = int(pre_status.value or 0)
-        dealt, consumed, immune = self.parry_hit_adjust(raw, target.current_mana)
-        if consumed:
-            pre_status.value = layers_before - 1
-            if pre_status.value <= 0:
-                target.status_effects.remove(pre_status)
-        outcome: dict = {"parry_attempted": True,
-                         "parry_success": immune or dealt < raw,
-                         "parry_paid_mana": paid,
-                         "parry_layers_before": layers_before,
-                         "parry_layers_after": max(0, layers_before - (1 if consumed else 0)),
-                         "parry_damage": raw, "parry_damage_taken": dealt}
-        # 构造术【震爆】：宣告招架即引爆——清空层数并受X点结构伤害；
-        # 不属于被招架的那次伤害，不影响本击结算。
-        zhenbao_log = self.consume_zhenbao_on_parry(target, declaring_actor)
-        if zhenbao_log:
-            outcome["zhenbao"] = zhenbao_log
-            outcome["target_died"] = bool(zhenbao_log.get("target_died", False))
-        if immune:
-            outcome["note"] = f"招架：{target_name}免疫本次{raw}点伤害（未消耗层数）" if raw > 0 \
-                else f"招架：{target_name}承受0点伤害，消耗1层招架"
-        elif dealt < raw:
-            outcome["note"] = f"招架：{target_name}的{raw}点伤害减去当前法力后承受{dealt}点，消耗1层招架"
-        else:
-            outcome["note"] = f"招架：{target_name}承受{dealt}点伤害（伤害不低于法力，但未减免）"
-        return outcome, dealt
 
     def charge_reaction_penalty(self, entity: Entity, label: str):
         """【迟滞】等「行动所需出手+1」修正对回合外防御行动的扣账。
 
-        闪避、招架原本零出手；有该修正时按修正值真实记出手，剩余不足则本次防御
+        闪避等原本零出手的回合外防御行动；有该修正时按修正值真实记出手，剩余不足则本次防御
         不能进行。返回 None＝可继续；返回 dict＝不能进行及原因。
         全员同口径：怪物与其它角色一样有出手预算，也照此记账。
         """
@@ -1188,20 +1090,11 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
                                                f"{nianzhi_extra}点速度）"
                                                if nianzhi_extra else "速度不足")
         
-        # 逐击招架（【庇护】的衍生道纹，2026-12-09 用户裁定）：支付X点当前法力，
-        # 每击按 parry_hit_adjust 结算（减去目标当前法力、0 伤害也消耗层数）；
-        # 适用于任意伤害、受【束缚】限制。
+        # 【招架】已于 2026-12-10 用户裁定删除；parry 参数仅为兼容旧调用保留，不再生效。
         if parry:
-            outcome, declared_damage = self._declare_parry(
-                target, damage=allocated_damage,
-                declaring_actor=attacker, must_hit=must_hit)
-            if outcome is not None:
-                result.update(outcome)
-                # 失败原因已写进 parry_fail_reason：不支付法力、本次照常结算伤害。
-                if "parry_fail_reason" not in outcome:
-                    if declared_damage <= 0:
-                        return result
-                    allocated_damage = declared_damage
+            result["parry_attempted"] = True
+            result["parry_success"] = False
+            result["parry_fail_reason"] = "招架已删除"
 
         # 伤害结算。新白刃战由攻击者为每击自由分配非负整数伤害（玩家侧与怪物阶段
         # 均显式传 allocated_damage）；未传的旧调用仍按当前攻击力结算，兼容

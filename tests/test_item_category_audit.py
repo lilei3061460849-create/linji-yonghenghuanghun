@@ -136,7 +136,7 @@ def test_consume_twisted_tool_costs_no_action_and_decrements():
     engine.state.player.current_mana = 0
     item = _grant_consumable(engine, "储能电池", uses=3,
                              effect=TWISTED_TOOL_LIBRARY["储能电池"][1])
-    r = engine.execute_action("consume_item", {"name": "储能电池"})
+    r = engine.execute_action("use_relic", {"name": "储能电池"})
     assert r["success"], r
     assert item.current_uses == 2 and engine.state.player.current_mana == 12
     assert engine.state.player.actions_used_this_round == 0
@@ -145,7 +145,7 @@ def test_consume_twisted_tool_costs_no_action_and_decrements():
 def test_consume_sculpture_costs_no_action_and_decrements():
     engine = _setup()
     item = _grant_consumable(engine, "石块", uses=2, kind="sculpture")
-    r = engine.execute_action("consume_item", {"name": "石块", "mode": "shield"})
+    r = engine.execute_action("use_relic", {"name": "石块", "mode": "shield"})
     assert r["success"], r
     assert item.current_uses == 1 and engine.state.player.shield == 20
     assert engine.state.player.actions_used_this_round == 0
@@ -157,9 +157,9 @@ def test_consume_dedicated_and_generic_cost_no_action_and_decrement():
     jia = _grant_consumable(engine, "假钞贴", uses=2)
     # 肉块分发键是 kind 不是名字（与引擎授予口径一致，见 monster_life 癌变奖励）。
     meat = _grant_consumable(engine, "无限肉块", uses=1, kind="infinite_meat")
-    assert engine.execute_action("consume_item", {"name": "假钞贴"})["success"]
+    assert engine.execute_action("use_relic", {"name": "假钞贴"})["success"]
     assert jia.current_uses == 1 and engine.state.fake_shards == 20
-    assert engine.execute_action("consume_item", {"name": "无限肉块"})["success"]
+    assert engine.execute_action("use_relic", {"name": "无限肉块"})["success"]
     assert meat.current_uses == 0 and meat.is_depleted
     assert engine.state.player.current_hp == 60
     assert engine.state.player.actions_used_this_round == 0
@@ -175,11 +175,11 @@ def test_granted_but_unusable_consumables_snapshot():
     engine = _setup()
     for name in ("镇魂铁钉", "黄符"):
         _grant_consumable(engine, name, uses=1)
-        r = engine.execute_action("consume_item", {"name": name})
+        r = engine.execute_action("use_relic", {"name": name})
         assert "没有已注册的效果处理器" not in r.get("error", ""), (name, r)
         engine.state.consumables.pop()
     _grant_consumable(engine, "赶尸铃", uses=1)
-    assert engine.execute_action("consume_item", {"name": "赶尸铃"})["success"]
+    assert engine.execute_action("use_relic", {"name": "赶尸铃"})["success"]
     engine.state.consumables.pop()
     import inspect
     from engine.combat_parts import damage_death

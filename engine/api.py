@@ -573,8 +573,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     "error": "当前开放世界行动尚处于第一阶段，只能在局外阶段调用；战斗/世界统一主循环尚未接通"}
         if action_type in ("pre_battle_action", "resolve_event", "upgrade_doctor") and phase != "pre_battle":
             return {"success": False, "error": "局外行动/事件只能在局外阶段执行"}
-        # set_active_relics / toggle_relic：局外与战斗中都可整理（2026-11-10 裁定），
-        # 阶段校验在 handler 内做（setup 阶段仍拒绝）。
+        # 2026-12-10：免费配装/启用槽上限已删除；遗物启用/停用由明灭负责。
         if (action_type in ("derive_daowen", "refresh_derivative_choices",
                             "choose_derivative_daowen") and phase != "in_combat"):
             return {"success": False,
@@ -614,7 +613,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 "skip": CombatSubphase.PLAYER_ACTIONS.value,
             }.get(action_type)
             player_actions = {
-                "use_daowen", "use_resonance", "consume_item",
+                "use_daowen", "use_resonance", "use_relic",
                 "cast", "rest", "skip",
                 "deploy_employee",
                 "define_spell", "undefine_spell",
@@ -630,7 +629,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             }
             if action_type in player_actions:
                 required = CombatSubphase.PLAYER_ACTIONS.value
-            if action_type == "consume_item" and params.get("name") == "活性土壤":
+            if action_type == "use_relic" and params.get("name") == "活性土壤":
                 required = CombatSubphase.AWAIT_ROUND_START.value
             if action_type in ("use_black_card", "select_shared_dragon_heart",
                                "use_crime_vault"):
@@ -690,6 +689,11 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """
         if params is None:
             params = {}
+        # E3 兼容：消耗品/法器已并入遗物；旧 action 名保留为静默别名。
+        _action_aliases = {
+            "consume_item": "use_relic",
+        }
+        action_type = _action_aliases.get(action_type, action_type)
         from .death_pages import bind_resources
         bind_resources(self.state)
 
@@ -803,7 +807,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         activity_actor = None
         activity_before = None
         if self.state.phase == "in_combat":
-            active_types = {"use_daowen", "cast", "consume_item", "use_resonance",
+            active_types = {"use_daowen", "cast", "use_relic", "use_resonance",
                             "resolve_monster_phase",
                             "lianxin_in_battle", "activate_resource", "release_spell"}
             if action_type in active_types:
@@ -824,7 +828,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         } if not nested_action else {}
         try:
             # 消耗品的显式[目标]同样算“锁定过”；失败行动由事务快照回滚记录。
-            if action_type == "consume_item" and params.get("target_ref"):
+            if action_type == "use_relic" and params.get("target_ref"):
                 self.combat.note_target_lock(
                     self.state.player,
                     self.combat._combat_entity_refs().get(params.get("target_ref")))
@@ -2068,7 +2072,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     # 覆盖：attack/use_daowen/deploy_employee 消耗出手；
     # 2026-12-07 用户裁定：旧的「逃跑」行动入口删除，脱离战斗统一走【逃离】道纹，
     # 与其它道纹同口径消耗 1 次出手（支付法力X）、不再另设公式价。
-    # consume_item(明确不消耗出手)、use_resonance(可任意时刻插队)不受此约束。
+    # use_relic(原消耗品/可用遗物，明确不消耗出手)、use_resonance(可任意时刻插队)不受此约束。
 
     def _action_budget_of(self, entity: "Entity") -> int:
         """本回合出手预算的唯一口径。
@@ -2266,7 +2270,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             log["must_hit"] = self.combat.consume_bizhong(actor)
             if log["must_hit"] and name != "共罪":
                 return log, None
-        if hostile_possible and name not in ("共罪", "波及"):
+        # 阴阳X：每一击都是一次选中，庇护按逐击在伤害循环中消耗（#150 批次A）。
+        if hostile_possible and name not in ("共罪", "波及", "阴阳"):
             shelter = self.combat.consume_shelter_on_selection(target, actor)
             if shelter is not None:
                 log["sheltered_names"].append(shelter)
@@ -3084,10 +3089,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """
         self.state.enemies.clear()
         self.state.temp_friends.clear()
-        # 2026-11-01 重构1：逃跑/血翼脱战同样要收口战斗期的遗物临时突破
-        # （清掉【交易】的"本场"遗物，再把已启用件数压回 ceil(血限/30)）。
+        # 2026-12-10：启用槽上限/临时突破已删除；脱战仅清理本场遗物。
         self._clear_battle_only_relics()
-        self.state.enforce_enabled_relic_limit()
         # 2026-10-14：逃跑不走战终结算，【增殖】战终待决随脱战作废（不得带入下场）。
         for emp in self.state.employees:
             if emp.is_alive and not emp.is_debt_bound:
@@ -3140,7 +3143,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     "paid": amount, "cooled_daowen": cooled}
         return self.combat.pay_numeric_cost(target, cost_type, amount, forced=True, ctx=ctx)
 
-    def _consume_merged_item(self, item: Consumable, params: dict,
+    def _use_merged_relic(self, item, params: dict,
                              actor: Entity | None = None) -> dict:
         """使用【改造】合成条目：按原顺序逐条结算全部来源效果。
 
@@ -3174,7 +3177,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             if isinstance(own, dict):
                 source_params.update(own)
             try:
-                outcome = self._consume_item_effect(temp, source_params, actor=actor)
+                outcome = self._use_relic_effect(temp, source_params, actor=actor)
             except Exception as exc:  # 单条效果异常不拖垮其余来源
                 outcome = {"success": False, "error": f"效果结算异常：{exc}"}
             executed += 1
@@ -3212,7 +3215,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         return [entity for ref, entity in refs.items()
                 if self.state.on_player_side(entity) and entity.is_alive]
 
-    def _consume_item_effect(self, item: Consumable, params: dict,
+    def _use_relic_effect(self, item, params: dict,
                              actor: Entity | None = None) -> dict:
         """单件消耗品的真实结算（改造合成条目也复用这条管线）。
 
@@ -3224,7 +3227,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
         # 扭曲工具库消耗品：引擎侧真实结算（F3）
         if item.name in TWISTED_TOOL_LIBRARY:
-            return self._consume_twisted_tool(item, params, actor=actor)
+            return self._use_twisted_tool_relic(item, params, actor=actor)
 
         # 翼类消耗品：每次使用选一个模式，耗 1 点耐久。
         #   血翼：噬血（本回合你失去的生命改为回复）／飞行1／立刻逃跑
@@ -3327,7 +3330,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         # 2026-10-14 审计F4：镇魂铁钉处理器补齐（此前发而无用）；替死鬼/赶尸铃/黄符见下。
         if item.name in {"绝息淤泥", "活性土壤", "假钞贴", "破障晶", "洗劫面具", "赤泉囊", "龙血瓶",
                           "镇魂铁钉", "赶尸铃", "黄符", "逆命筹", "怒火针", "灼罪钉", "定命丸"}:
-            return self._consume_named_event_item(item, params, actor=actor)
+            return self._use_named_event_relic(item, params, actor=actor)
 
         # 自定义消耗品（2026-10-23）：声明里的 effects 由 verbs 执行，不占出手。
         # 触发式（trigger 非空）的消耗品走机制自动结算，不接受手动使用。
@@ -3352,7 +3355,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
         return consume_ordinary(self.combat, item, actor)
 
-    def _consume_named_event_item(self, item: Consumable, params: dict,
+    def _use_named_event_relic(self, item, params: dict,
                                   actor: Entity | None = None) -> dict:
         # 使用者按 actor 结算（缺省玩家）；个别条目涉及的
         # 世界侧副作用（逃跑标记、[朋友]、假碎片）仍是全局状态，保持原样。
@@ -3556,7 +3559,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         result.update({"uses_remaining": item.current_uses, "is_depleted": item.is_depleted})
         return {"success": True, "action": f"使用消耗品【{name}】", "result": result}
 
-    def _consume_twisted_tool(self, item: Consumable, params: dict,
+    def _use_twisted_tool_relic(self, item, params: dict,
                               actor: Entity | None = None) -> dict:
         actor = self.state.player if actor is None else actor
         return consume_tool(self.combat, item, params, actor,
@@ -3743,10 +3746,11 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "pending_exhaust_mana": int(getattr(e, "pending_exhaust_mana", 0) or 0),
             "death_page_count": e.load_capacity,
             "artifacts": list(getattr(e, "artifacts", [])),
-            "relics": [r.to_dict() for r in e.relics],
-            "consumables": [dataclasses.asdict(item) for item in
-                            (self.state.consumables if e is self.state.player
-                             else getattr(e, "consumables", []))],
+            # E3：新存档不暴露独立 consumables 类别；耐久遗物并入 relics。
+            "relics": [r.to_dict() for r in e.relics] + [
+                dataclasses.asdict(item) for item in
+                ((self.state.consumables if e is self.state.player
+                  else getattr(e, "consumables", [])) or [])],
             "status_effects": [{"name": s.name, "value": s.value,
                                  "remaining_rounds": s.remaining_rounds,
                                 "effect_sequence": getattr(s, "effect_sequence", 0),
@@ -3781,7 +3785,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         e.pending_exhaust_mana = int(d.get("pending_exhaust_mana", 0) or 0)
         e.death_page_count = d.get("death_page_count", 10)
         e.artifacts = list(d.get("artifacts", []))
-        e.consumables = [Consumable(**item) for item in d.get("consumables", [])]
+        # E3：旧存档有独立 consumables 键；新存档耐久遗物并入 relics。
+        raw_consumables = list(d.get("consumables", []) or [])
+        e.consumables = [Consumable(**item) for item in raw_consumables]
         e.reversible_cost_layers = dict(d.get("reversible_cost_layers", {}))
         e.forgotten_cost_daowen = [DaoWenInstance(
             **{**item, "dao_wen": DaoWen(**item["dao_wen"])})
@@ -3818,9 +3824,29 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 int(sp.get("completion_order", 0) or 0))
         for relic in d.get("relics", []):
             relic = {**relic, "name": "叠鳞甲" if relic.get("name") == "龙鳞" else relic.get("name")}
-            e.relics.append(Relic(name=relic["name"], effect=relic.get("effect", ""),
-                                  tags=list(relic.get("tags") or []),
-                                  enabled=bool(relic.get("enabled", True))))
+            r = Relic(
+                name=relic.get("name", ""),
+                effect=relic.get("effect", ""),
+                tags=list(relic.get("tags") or []),
+                enabled=bool(relic.get("enabled", True)),
+                eternal=bool(relic.get("eternal", False)),
+                current_uses=relic.get("current_uses"),
+                max_uses=relic.get("max_uses"),
+                kind=relic.get("kind", "normal"),
+                dragon_heart_type=relic.get("dragon_heart_type", ""),
+                progress=int(relic.get("progress", 0) or 0),
+                merged_sources=list(relic.get("merged_sources") or []),
+            )
+            # E3：新存档把耐久遗物（原消耗品）并入 relics；运行时仍放回 consumables 兼容旧代码。
+            if r.current_uses is not None and not raw_consumables:
+                # 用 Consumable 兼容子类保留旧相等性/类型预期。
+                e.consumables.append(Consumable(
+                    name=r.name, effect=r.effect, current_uses=r.current_uses,
+                    max_uses=r.max_uses, kind=r.kind, dragon_heart_type=r.dragon_heart_type,
+                    progress=r.progress, merged_sources=r.merged_sources,
+                    tags=r.tags, enabled=r.enabled, eternal=r.eternal))
+            else:
+                e.relics.append(r)
         for st in d.get("status_effects", []):
             if st["name"] == "清算":
                 continue
@@ -4435,7 +4461,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             return "duel"
         if action_type == "round_end":
             return "mediocrity"
-        if action_type == "consume_item":
+        if action_type == "use_relic":
             return "collapse"
         return "attack"
 
@@ -4668,6 +4694,60 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             values = list(getattr(state, field_name, []) or [])
             setattr(state, field_name,
                     [BANNER_NAME if name == "万魂幡" else name for name in values])
+
+        # E3：消耗品/法器并入遗物。旧存档兼容：把耐久遗物留在 consumables 运行时容器；
+        # 新存档可能已把耐久遗物折叠进 relics，则拆回 consumables 供旧代码使用。
+        def _migrate_e3_entity(ent):
+            if not isinstance(ent, Entity):
+                return
+            cons = list(getattr(ent, "consumables", []) or [])
+            relics = list(getattr(ent, "relics", []) or [])
+            if not cons:
+                durable = [r for r in relics if getattr(r, "current_uses", None) is not None]
+                if durable:
+                    ent.consumables = [Consumable(
+                        name=r.name, effect=r.effect, current_uses=r.current_uses,
+                        max_uses=r.max_uses, kind=getattr(r, "kind", "normal"),
+                        dragon_heart_type=getattr(r, "dragon_heart_type", ""),
+                        progress=getattr(r, "progress", 0),
+                        merged_sources=list(getattr(r, "merged_sources", []) or []),
+                        tags=list(getattr(r, "tags", []) or []),
+                        enabled=getattr(r, "enabled", True),
+                        eternal=getattr(r, "eternal", False)) if not isinstance(r, Consumable) else r
+                        for r in durable]
+                    ent.relics = [r for r in relics if getattr(r, "current_uses", None) is None]
+            # 法器名兼容：artifact-kind relic -> artifacts_owned 视图由 state 侧处理。
+        _migrate_e3_entity(getattr(state, "player", None))
+        for _fname in ("friends", "employees", "temp_friends", "enemies", "dead_monsters"):
+            for _ent in (getattr(state, _fname, []) or []):
+                _migrate_e3_entity(_ent)
+        for _entry in (getattr(state, "delayed_monster_reentries", []) or []):
+            if isinstance(_entry, dict):
+                _migrate_e3_entity(_entry.get("monster"))
+        # state.consumables（玩家侧真实容器）同样迁移
+        state_cons = list(getattr(state, "consumables", []) or [])
+        state_relics = list(getattr(state, "relics", []) or [])
+        if not state_cons:
+            durable = [r for r in state_relics if getattr(r, "current_uses", None) is not None]
+            if durable:
+                state.consumables = [Consumable(
+                    name=r.name, effect=r.effect, current_uses=r.current_uses,
+                    max_uses=r.max_uses, kind=getattr(r, "kind", "normal"),
+                    dragon_heart_type=getattr(r, "dragon_heart_type", ""),
+                    progress=getattr(r, "progress", 0),
+                    merged_sources=list(getattr(r, "merged_sources", []) or []),
+                    tags=list(getattr(r, "tags", []) or []),
+                    enabled=getattr(r, "enabled", True),
+                    eternal=getattr(r, "eternal", False)) if not isinstance(r, Consumable) else r
+                    for r in durable]
+                state.relics = [r for r in state_relics if getattr(r, "current_uses", None) is None]
+        # 法器：artifact-kind relic 补回 artifacts_owned（运行时兼容）
+        for _r in list(getattr(state, "relics", []) or []):
+            if getattr(_r, "kind", "") == "artifact" and _r.name not in (getattr(state, "artifacts_owned", []) or []):
+                state.artifacts_owned = list(getattr(state, "artifacts_owned", []) or []) + [_r.name]
+        for _r in list(getattr(state, "relics", []) or []):
+            if getattr(_r, "kind", "") == "opponent_artifact" and _r.name not in (getattr(state, "opponent_artifacts_owned", []) or []):
+                state.opponent_artifacts_owned = list(getattr(state, "opponent_artifacts_owned", []) or []) + [_r.name]
         # 旧版 pickle 没有历史碎片峰值；只能以读档时真实余额作为可恢复的基线。
         if "shards_peak" not in getattr(state, "__dict__", {}):
             state.shards_peak = max(0, int(getattr(state, "shards", 0)))

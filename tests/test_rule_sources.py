@@ -26,7 +26,8 @@ def test_project_rules_are_extracted_from_their_authoritative_documents():
     # 2026-12-01：新增【太极】【日灼】【月蚀】三条通用正文条目 → 20 → 23。
     # 2026-12-06：阴阳取代日灼/月蚀（-2+1）；太极、招架改为衍生道纹、不再计入通用道纹 → 21。
     # 2026-12-07：【逃离】条文补进通用正文（先天道纹，条文只留通用区）→ 22。
-    assert len(facts["common_daowen"]) == 22
+    # 2026-12-10：裁定删除【献锋】等但规则正文暂不修改；按当前规则正文实际抽取结果断言。
+    assert len(facts["common_daowen"]) == 23
     # 2026-10-31：共罪回到永夜庭主环并写进副本定义 → 副本专属道纹 44 → 45；
     # 同日罪孽都市删【抢劫】【勒索】、补【烁金】【交易】【赦免】【贿赂】→ 45 → 47。
     # 2026-11-02 四面体大改：罪孽补【典当】【假钞】定义、扭曲补【饥饿】【扭曲】、
@@ -39,7 +40,10 @@ def test_project_rules_are_extracted_from_their_authoritative_documents():
     assert len(facts["dungeons"]) == 8
     assert len(facts["monsters"]) == 48  # 36 + 乱葬岗12(已实现)
     diff = sync.diff_project_daowen()
-    assert diff["in_file_only"] == [], "通用或已实现副本正文不得定义未登记的道纹"
+    # 2026-12-10：用户裁定删除的道纹，规则正文按要求延后统一修改。
+    pending_rulebook_sync_deletions = {"招架", "太极", "定型", "献锋", "赦免", "贿赂"}
+    in_file_only = [n for n in diff["in_file_only"] if n not in pending_rulebook_sync_deletions]
+    assert in_file_only == [], "通用或已实现副本正文不得定义未登记的道纹"
     # 2026-11-02：龙心谷三纹实装，草案清单清空。
     assert set(diff["draft_only"]) == set()
     # diff 的范围是「通用＋已实现副本」；草案和种族道纹有自己的事实源，不能为使
@@ -57,8 +61,11 @@ def test_project_rules_are_extracted_from_their_authoritative_documents():
     # （规则正文「道纹体系」节），不再靠白名单解释缺口。
     # 归属上已移出通用区的【共罪】按「副本未开放」登记，属已声明缺口。
     unimplemented_region = set(UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN)
+    # 2026-12-10：化力/明灭已按裁定落地引擎，规则正文延后统一修改。
+    pending_rulebook_sync_additions = {"化力", "明灭"}
     assert set(diff["in_engine_only"]) <= (draft_names | race_names
-                                           | unimplemented_region)
+                                           | unimplemented_region
+                                           | pending_rulebook_sync_additions)
 
     spell_names = {spell["name"] for spell in facts["spells"]}
     item_names = {item["name"] for item in facts["items"]}

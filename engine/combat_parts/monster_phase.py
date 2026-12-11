@@ -335,11 +335,9 @@ class MonsterPhaseMixin:
             for target_option in attack_targets:
                 entity = refs[target_option["ref"]]
                 blood_pact_options = self.blood_shadow_cost_share_options(entity)
-                # 怪物攻击与玩家攻击同一套逐击契约，目标侧可选防御也照同一套字段暴露
-                # （闪避/招架都要付当前速度；招架是通用规则·§七，人人可用，不是道纹）。
+                # 招架已于 2026-12-10 用户裁定删除；只保留闪避等仍有效的防御字段。
                 target_option["can_dodge"] = entity.current_speed > 0
-                target_option["can_parry"] = self.parry_block_reason(
-                    entity, check_budget=False) is None
+                target_option["can_parry"] = False
                 target_option["can_blood_shadow"] = (
                     self.state.side_has(entity, "血影")
                     and (entity.current_hp > 10 or bool(blood_pact_options)))
@@ -1316,13 +1314,11 @@ class MonsterPhaseMixin:
                         self.consume_bizhong(monster)
                     if hit["dodge"] and not must_hit and target.current_speed < 1:
                         raise ValueError(f"{target.name}速度不足，不能选择闪避")
-                    if hit["parry"] and not must_hit:
-                        _parry_reason = self.parry_block_reason(
-                            target, must_hit=must_hit, check_budget=False)
-                        if _parry_reason:
-                            raise ValueError(f"{target.name}无法招架：{_parry_reason}")
-                    # 一次攻击内同一目标的闪避与招架总数不得超过其当前速度（与玩家侧同口径）。
-                    if (hit["dodge"] or hit["parry"]) and not must_hit:
+                    # 招架已删除：忽略旧参数。
+                    if hit.get("parry"):
+                        hit["parry"] = False
+                    # 一次攻击内同一目标的闪避次数不得超过其当前速度（与玩家侧同口径）。
+                    if hit["dodge"] and not must_hit:
                         defense_spend[hit["target_ref"]] = (
                             defense_spend.get(hit["target_ref"], 0) + 1)
                         if defense_spend[hit["target_ref"]] > speed_snapshot.get(hit["target_ref"], 0):

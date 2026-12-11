@@ -57,7 +57,10 @@ def _monster_cast(e, monster, daowen_name, target_ref):
     e.state.combat_subphase = "player_actions"
     e.state.current_round = 2  # 跳过白板回合
     prepared = e.combat.prepare_monster_phase()
-    actor = next(a for a in prepared["actors"] if a["actor_ref"] == "enemy:0")
+    # 按名称定位施法怪物（避免 battle_start 默认怪占据 enemy:0）。
+    actor = next((a for a in prepared["actors"] if a.get("name") == monster.name), None)
+    if actor is None:
+        actor = next(a for a in prepared["actors"] if a["actor_ref"] == "enemy:0")
     opt = next(o for o in actor["daowen_options"] if o["name"] == daowen_name)
     dao = {"name": daowen_name, "dodge": False, "blood_shadow": False,
            "trigger_spell_choices": {}}
@@ -99,11 +102,16 @@ def test_monster_gouhun_transfers_player_daowen(tmp_path):
     m.mana_limit = m.current_mana = 50
     e.state.enemies.append(m)
     creation = Entity(name="尸傀", entity_type="造物", blood_limit=30, current_hp=30)
+    # 2026-12-10：Entity 会自动带先天道纹；清空以便验证转移。
+    creation.dao_wen.clear()
     e.state.enemies.append(creation)
     e.combat.reset_monster_activation()
+    before_player = set(p.dao_wen)
     r = _monster_cast(e, m, "勾魂", "player:0")
     assert r, r
-    assert "杀伐" not in p.dao_wen and "杀伐" in creation.dao_wen, "道纹应被转移到造物身上"
+    transferred = before_player - set(p.dao_wen)
+    assert len(transferred) == 2, transferred
+    assert transferred <= set(creation.dao_wen), "道纹应被转移到造物身上"
     assert not p.has_status("勾魂"), "新勾魂不挂持续状态"
 
     # 法力：增益照常，已持有的一分不扣，消耗也不翻倍

@@ -526,12 +526,9 @@ class CombatHandlersMixin:
         from ..monsters import (make_monster_entity, roll_spawn_plan,
                                scale_monster_def_for_endless, assign_monster_preferences)
         relic_choices = params.get("relic_choices", {})
-        # 自定义启用：[战始]可提交 active_relics 选定
-        # 本场生效的遗物（持有占页，生效数不另限），必须在战始遗物结算之前先生效。
+        # 2026-12-10：启用槽上限/免费配装已删除；遗物状态由明灭负责。
         if params.get("active_relics") is not None:
-            ok, error = self.state.set_active_relics(params.get("active_relics"))
-            if not ok:
-                return {"success": False, "error": error}
+            return {"success": False, "error": "启用槽上限已删除；遗物启用/停用请用先天道纹【明灭】（含自指）"}
         # 先完成全部静态校验，再抽怪；非法遗物参数不得消耗正式随机源。
         self.combat.validate_battle_start_relic_choices(relic_choices)
         world_encounter_id = params.get("world_encounter_id")
@@ -840,10 +837,8 @@ class CombatHandlersMixin:
         relic_end = self.combat.process_relics(TriggerTiming.BATTLE_END)
         # 【交易】发现的遗物只在本场战斗内有效：战终结算完再移除。
         cleared_battle_relics = self._clear_battle_only_relics()
-        # 2026-11-01 重构1（方案A 收口）：战斗中的临时突破（【赦免】强制启用、
-        # 【交易】发现、【豪夺】夺取）在战终、临时遗物清除与到期归还之后压回
-        # ceil(血限/30)：按持有顺序保留前 N 件为启用，其余转 enabled=False。
-        disabled_relics = self.state.enforce_enabled_relic_limit()
+        # 2026-12-10 裁定：启用槽上限/临时突破/战终收口已删除，遗物状态由明灭负责。
+        disabled_relics = []
         # 全局法术【战终】：必须在本函数下方"清除局内状态/法力相关计数"之前
         # 结算，否则法术依赖的道纹/法力/状态在校验时已经被清空，永远无法
         # 满足条件（与遗物战终结算 relic_end 同一时序原则：先结算再清理）。

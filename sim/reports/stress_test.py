@@ -110,7 +110,7 @@ def _checked_exec(self, action_type, params=None):
         return r   # preview 副本执行：探测后果用，不计入真实行为统计
     p = self.state.player
     # consume_item 后玩家命零 = 已知残骸/消耗品崩解类（try_consumable 未走预演）
-    if action_type == "consume_item" and p is not None and not p.is_alive:
+    if action_type == "use_relic" and p is not None and not p.is_alive:
         STATS["known_consumable_suicide"] += 1
         KNOWN_CONSUMABLE_SEEDS.add(rt.current_seed)
         rec_issue("known_consumable", rt.current_seed,

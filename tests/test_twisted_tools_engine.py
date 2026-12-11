@@ -60,7 +60,7 @@ def test_normal_electric_gun():
     _grant_tool(engine, "反怪物电击枪")
     m.is_flying = False
     m.current_hp = 100
-    r = engine.execute_action("consume_item", {"name": "反怪物电击枪", "target": m.name})
+    r = engine.execute_action("use_relic", {"name": "反怪物电击枪", "target": m.name})
     assert r["success"]
     assert r["result"]["damage"] == 25
     assert m.current_hp == 75
@@ -68,7 +68,7 @@ def test_normal_electric_gun():
     m.current_hp = 100
     m.is_flying = True
     _grant_tool(engine, "反怪物电击枪")
-    r = engine.execute_action("consume_item", {"name": "反怪物电击枪", "target": m.name})
+    r = engine.execute_action("use_relic", {"name": "反怪物电击枪", "target": m.name})
     assert r["success"]
     assert r["result"]["damage"] == 40
     assert r["result"]["flying_bonus"] == 15
@@ -83,7 +83,7 @@ def test_normal_blood_pump():
     p.current_hp = 50
     th0 = p.total_healed
     _grant_tool(engine, "备用血泵")
-    r = engine.execute_action("consume_item", {"name": "备用血泵"})
+    r = engine.execute_action("use_relic", {"name": "备用血泵"})
     assert r["success"]
     assert r["result"]["healed"] == 10  # 50->60 cap
     assert r["result"]["shield_gained"] == 0
@@ -92,7 +92,7 @@ def test_normal_blood_pump():
     p.current_hp = 10  # 16% 
     p.shield = 0
     _grant_tool(engine, "备用血泵")
-    r = engine.execute_action("consume_item", {"name": "备用血泵"})
+    r = engine.execute_action("use_relic", {"name": "备用血泵"})
     assert r["success"]
     # 10+20=30, 30/60=50% -> actually 30 not ≤18, so no shield. Need lower start to trigger.
     # Let's start at 5 hp -> 5+20=25, 25/60=41% still not. Need start 0? Actually heal 20 from 15 gives 35 (58%) not trigger.
@@ -100,7 +100,7 @@ def test_normal_blood_pump():
     p.current_hp = 1
     p.shield = 0
     _grant_tool(engine, "备用血泵")
-    r = engine.execute_action("consume_item", {"name": "备用血泵"})
+    r = engine.execute_action("use_relic", {"name": "备用血泵"})
     assert r["success"]
     # 1+20=21, 21/60=35% still not ≤30%. Actually need start  -? The spec checks after heal, so to get ≤18, need start ≤ -2 impossible.
     # Check our engine logic: checks after heal, so shield rarely triggers. That's per spec; sim does same.
@@ -111,7 +111,7 @@ def test_normal_flashlight():
     engine = _setup_engine()
     m = engine.state.enemies[0]
     _grant_tool(engine, "强光探照灯")
-    r = engine.execute_action("consume_item", {"name": "强光探照灯", "target": m.name})
+    r = engine.execute_action("use_relic", {"name": "强光探照灯", "target": m.name})
     assert r["success"]
     assert m.has_status("蒙蔽")
     assert m.get_status_value("蒙蔽") == 2
@@ -123,7 +123,7 @@ def test_normal_water_gun():
     m.add_status(StatusEffect(name="疯狂", value=1, remaining_rounds=-1, source="test"))
     assert len(m.status_effects) == 2
     _grant_tool(engine, "高压水枪")
-    r = engine.execute_action("consume_item", {"name": "高压水枪"})
+    r = engine.execute_action("use_relic", {"name": "高压水枪"})
     assert r["success"]
     assert r["result"]["cleared_enemies"] == [m.name]
     # 爆裂 should be cleared (remaining 2 >0), 疯狂 permanent (-1) should remain
@@ -135,7 +135,7 @@ def test_normal_battery():
     p = engine.state.player
     p.current_mana = 5
     _grant_tool(engine, "储能电池")
-    r = engine.execute_action("consume_item", {"name": "储能电池"})
+    r = engine.execute_action("use_relic", {"name": "储能电池"})
     assert r["success"]
     assert r["result"]["mana_gained"] == 12
     assert p.current_mana == 17
@@ -147,7 +147,7 @@ def test_normal_medkit():
     p.add_status(StatusEffect(name="坏死", value=0, remaining_rounds=2, source="test"))
     p.add_status(StatusEffect(name="蒙蔽", value=1, remaining_rounds=-1, source="test"))
     _grant_tool(engine, "急救箱")
-    r = engine.execute_action("consume_item", {"name": "急救箱", "remove_status": "坏死"})
+    r = engine.execute_action("use_relic", {"name": "急救箱", "remove_status": "坏死"})
     assert r["success"]
     # 先回复、后清除：坏死尚在时本次回复为0，不可由工具绕过禁疗。
     assert r["result"]["healed"] == 0
@@ -162,7 +162,7 @@ def test_normal_jammer():
     m.dao_wen["疯狂"] = DaoWenInstance(DaoWen(name="疯狂", formula="", cost_type="", cost_formula="", effect_formula=""), x_value=2)
     engine.combat._monster_activated = {id(m): set()}
     _grant_tool(engine, "干扰仪")
-    r = engine.execute_action("consume_item", {"name": "干扰仪"})
+    r = engine.execute_action("use_relic", {"name": "干扰仪"})
     assert r["success"]
     assert m.has_status("干扰")
     # 两阶段接口不得列出任何可发动道纹。2026-12-09 攻击流程删除后，【干扰】怪
@@ -182,7 +182,7 @@ def test_normal_hand_grenade():
     m.current_hp = 100
     engine.combat._monster_activated = {id(m): set()}
     _grant_tool(engine, "高爆手雷")
-    r = engine.execute_action("consume_item", {"name": "高爆手雷", "target": m.name})
+    r = engine.execute_action("use_relic", {"name": "高爆手雷", "target": m.name})
     assert r["success"]
     assert r["result"]["damage"] == 15
     assert m.current_hp == 85
@@ -200,11 +200,11 @@ def test_boundary_depleted_tool_rejected():
     # 用不回血的工具耗尽：血泵走 heal() 后满血连用会叠癌变、抛死者之页，挡不住这条断言。
     c = _grant_tool(engine, "干扰仪")
     for _ in range(2):
-        engine.execute_action("consume_item", {"name": "干扰仪"})
+        engine.execute_action("use_relic", {"name": "干扰仪"})
     assert c.is_depleted
-    r = engine.execute_action("consume_item", {"name": "干扰仪"})
+    r = engine.execute_action("use_relic", {"name": "干扰仪"})
     assert not r["success"]
-    assert "找不到可用消耗品" in r["error"]
+    assert "找不到可用遗物" in r["error"]
 
 def test_boundary_water_gun_no_continuous():
     engine = _setup_engine()
@@ -212,14 +212,14 @@ def test_boundary_water_gun_no_continuous():
     # No continuous effects
     m.status_effects = [StatusEffect(name="疯狂", value=1, remaining_rounds=-1, source="test")]
     _grant_tool(engine, "高压水枪")
-    r = engine.execute_action("consume_item", {"name": "高压水枪"})
+    r = engine.execute_action("use_relic", {"name": "高压水枪"})
     assert r["success"]
     assert r["result"]["cleared_enemies"] == []  # nothing to clear
 
 def test_boundary_electric_gun_needs_target():
     engine = _setup_engine()
     _grant_tool(engine, "反怪物电击枪")
-    r = engine.execute_action("consume_item", {"name": "反怪物电击枪"})
+    r = engine.execute_action("use_relic", {"name": "反怪物电击枪"})
     assert not r["success"]
     # Should not consume durability on failure
     c = next(c for c in engine.state.consumables if c.name == "反怪物电击枪")
@@ -229,7 +229,7 @@ def test_boundary_electric_gun_needs_target():
 
 def test_error_invalid_tool_name():
     engine = _setup_engine()
-    r = engine.execute_action("consume_item", {"name": "不存在的工具"})
+    r = engine.execute_action("use_relic", {"name": "不存在的工具"})
     assert not r["success"]
 
 def test_error_tool_on_wrong_region_still_works_but_grant_limited():
@@ -238,7 +238,7 @@ def test_error_tool_on_wrong_region_still_works_but_grant_limited():
     engine = _setup_engine(region="罪孽都市")
     # Manually grant (simulates already owned)
     _grant_tool(engine, "备用血泵")
-    r = engine.execute_action("consume_item", {"name": "备用血泵"})
+    r = engine.execute_action("use_relic", {"name": "备用血泵"})
     assert r["success"]
 
 def test_error_grant_old_tool_via_event_only_in_twisted():

@@ -181,7 +181,7 @@ def test_consume_item_and_resonance_do_not_consume_budget():
     engine.state.consumables.append(Consumable(name="急救箱", effect="使自身获得[回复25]", current_uses=2, max_uses=2))
     for _ in range(player.action_count):           # 用光全部出手
         resolve_player_attack(engine, player.name, [])
-    r_item = engine.execute_action("consume_item", {"name": "急救箱"})
+    r_item = engine.execute_action("use_relic", {"name": "急救箱"})
     assert r_item["success"] is True, "消耗品不应受出手预算限制"
 
     engine.state.resonance["反转"] = 1

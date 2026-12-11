@@ -16,16 +16,22 @@ from ..action_registry import ACTION_REGISTRY
 class ItemHandlersMixin:
     """宿主类：`GameEngine`。"""
 
-    @ACTION_REGISTRY.action("consume_item", group="items")
-    def _action_consume_item(self, params: dict) -> dict:
-        """使用消耗品（雕塑/普通/扭曲工具库8件，遵守现有消耗品规则，使用不消耗出手）
+    @ACTION_REGISTRY.action("use_relic", group="items")
+    def _action_use_relic(self, params: dict) -> dict:
+        """使用遗物（原消耗品/可使用遗物；使用不消耗出手）。
+
+        E3：消耗品/法器并入遗物后，主动使用统一走 use_relic。
+        兼容旧存档/旧调用：consume_item 仍可分发到此处理器。
 
         阵营自选：使用者由 ``actor_ref`` 决定，不再硬编码
-        玩家——轮回者侧、怪物侧的任何参战单位都用**自己携带的**消耗品。
+        玩家——轮回者侧、怪物侧的任何参战单位都用**自己携带的**可用遗物。
         """
         item_name = params.get("name", "")
         item_user = self.state.player
-        pool = self.state.consumables
+        pool = list(getattr(self.state, "consumables", []) or [])
+        # E3 统一：有耐久的遗物也可通过 use_relic 使用。
+        pool += [r for r in getattr(self.state, "relics", []) or []
+                 if getattr(r, "current_uses", None) is not None]
         actor_ref = str(params.get("actor_ref") or "")
         if actor_ref and actor_ref != "player:0":
             found = self.combat._combat_entity_refs().get(actor_ref)
@@ -33,13 +39,15 @@ class ItemHandlersMixin:
                 return {"success": False, "error": f"actor_ref不是当前参战单位：{actor_ref}"}
             item_user = found
             pool = list(getattr(found, "consumables", []) or [])
+            pool += [r for r in getattr(found, "relics", []) or []
+                     if getattr(r, "current_uses", None) is not None]
         item = None
         for c in pool:
             if c.name == item_name and not c.is_depleted:
                 item = c
                 break
         if item is None:
-            return {"success": False, "error": f"找不到可用消耗品: {item_name}"}
+            return {"success": False, "error": f"找不到可用遗物: {item_name}"}
 
         # 【操纵】：使用者本次出手的行动选择由施法者控制。
         caozuo_error = self.combat.caozuo_check(
@@ -63,16 +71,16 @@ class ItemHandlersMixin:
             self.state._consumable_effect_multiplier = 2
             try:
                 if item.merged_sources:
-                    return self._consume_merged_item(item, params, actor=item_user)
-                return self._consume_item_effect(item, params, actor=item_user)
+                    return self._use_merged_relic(item, params, actor=item_user)
+                return self._use_relic_effect(item, params, actor=item_user)
             finally:
                 self.state._consumable_effect_multiplier = 1
 
         # 【改造】合成的条目：逐条结算被并入的原始效果，最后只扣它自己的1点耐久。
         if item.merged_sources:
-            return self._consume_merged_item(item, params, actor=item_user)
+            return self._use_merged_relic(item, params, actor=item_user)
 
-        return self._consume_item_effect(item, params, actor=item_user)
+        return self._use_relic_effect(item, params, actor=item_user)
 
     def _relic_swap_actor(self):
         """遗物启用整理的操作者：局外＝玩家；战斗中＝当前交替出手侧的轮回者。
@@ -103,53 +111,8 @@ class ItemHandlersMixin:
             return {"success": False, "error": duel_error}
         return None
 
-    @ACTION_REGISTRY.action("set_active_relics", group="items")
-    def _action_set_active_relics(self, params: dict) -> dict:
-        """整组改选遗物启用集合：局外与战斗中均可（2026-11-10 裁定）。
-
-        战斗中＝不占出手的整理动作：受交替出手约束（轮到你才能改你的），
-        启用件数仍受 `ceil(血限/30)` 上限约束，不消耗出手也不交优先权。
-        """
-        guard = self._guard_relic_swap()
-        if guard:
-            return guard
-        actor = self._relic_swap_actor()
-        names = params.get("relic_names", params.get("active_relics"))
-        ok, error = self.state.set_active_relics(names, entity=actor)
-        if not ok:
-            return {"success": False, "error": error}
-        pool = self.state._relic_pool_for(actor)
-        enabled = {r.name for r in pool if getattr(r, "enabled", True)}
-        return {"success": True, "action": "自定义启用遗物",
-                "result": {"actor": actor.name,
-                           "enabled": sorted(enabled),
-                           "disabled": sorted({r.name for r in pool} - enabled),
-                           "limit": actor.enabled_relic_limit,
-                           "capacity": actor.load_capacity if actor else 0,
-                           "death_pages": actor.load_capacity if actor else 0}}
-
-    @ACTION_REGISTRY.action("toggle_relic", group="items")
-    def _action_toggle_relic(self, params: dict) -> dict:
-        """切换单件遗物启用/停用：局外与战斗中均可（2026-11-10 裁定）。
-
-        与 set_active_relics（整组改选）互补：本行动只翻一件。
-        战斗中＝不占出手的整理动作，受交替出手与启用槽上限约束。
-        """
-        guard = self._guard_relic_swap()
-        if guard:
-            return guard
-        actor = self._relic_swap_actor()
-        name = params.get("relic_name", params.get("name"))
-        ok, result = self.state.toggle_relic(name, entity=actor)
-        if not ok:
-            return {"success": False, "error": result}
-        pool = self.state._relic_pool_for(actor)
-        enabled = sorted(r.name for r in pool if getattr(r, "enabled", True))
-        return {"success": True, "action": "切换遗物启用",
-                "result": {"relic": name, "enabled": result,
-                           "actor": actor.name, "limit": actor.enabled_relic_limit,
-                           "enabled_relics": enabled,
-                           "capacity": actor.load_capacity if actor else 0}}
+    # 2026-12-10 裁定：删除 set_active_relics / toggle_relic 免费配装。
+    # 遗物启用/停用由先天道纹【明灭】负责（含自指，付生命12X）。
 
     @ACTION_REGISTRY.action("choose_discovered_relic", group="items")
     def _action_choose_discovered_relic(self, params: dict) -> dict:
@@ -246,11 +209,12 @@ class ItemHandlersMixin:
 
     @ACTION_REGISTRY.action("choose_discovered_item", group="items")
     def _action_choose_discovered_item(self, params: dict) -> dict:
+        """E3 兼容：原“消耗品发现”统一为可用遗物发现；动作名保留为旧存档/旧调用别名。"""
         choice = params.get("item_name", "")
         if not self.state.pending_item_choices:
-            return {"success": False, "error": "当前没有待选择的消耗品发现"}
+            return {"success": False, "error": "当前没有待选择的遗物发现"}
         if choice not in self.state.pending_item_choices:
-            return {"success": False, "error": "只能选择本次发现列出的消耗品",
+            return {"success": False, "error": "只能选择本次发现列出的遗物",
                     "choices": list(self.state.pending_item_choices)}
         # 2026-11-02【锻造】实装：候选池扩到全部固定规格消耗品
         # （扭曲都市工具库 + 事件消耗品），两者规格都是既有登记，不接受自定义物品。
@@ -273,24 +237,24 @@ class ItemHandlersMixin:
         self.state.pending_item_choices = []
         self.state.pending_item_source = ""
         self.state.pending_item_bonus_uses = 0
-        return {"success": True, "action": "选择发现消耗品",
+        return {"success": True, "action": "选择发现遗物",
                 "result": {"item": choice, "durability": current_uses,
                            "max_durability": max_uses, "source": source}}
 
     @ACTION_REGISTRY.action("discard_discovered_item", group="items")
     def _action_discard_discovered_item(self, params: dict) -> dict:
-        """放弃本次消耗品发现（与 discard_discovered_relic 对称的出口）。
+        """放弃本次可用遗物发现（与 discard_discovered_relic 对称的出口；E3 兼容动作名）。
 
         死者之页承载不足时「选择」会被事务拒掉，而「必须先选 1 件」的门禁又拦住
         其他一切动作——没有这个出口就是死局。发现不等于必须拿走。
         """
         choices = list(self.state.pending_item_choices)
         if not choices:
-            return {"success": False, "error": "当前没有待选择的消耗品发现"}
+            return {"success": False, "error": "当前没有待选择的遗物发现"}
         source = self.state.pending_item_source
         self.state.pending_item_choices = []
         self.state.pending_item_source = ""
         self.state.pending_item_bonus_uses = 0
-        return {"success": True, "action": "放弃发现消耗品",
+        return {"success": True, "action": "放弃发现遗物",
                 "result": {"discarded_choices": choices, "source": source,
-                           "note": "本次发现不取任何消耗品，待选列表已清空"}}
+                           "note": "本次发现不取任何遗物，待选列表已清空"}}

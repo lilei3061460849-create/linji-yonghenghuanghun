@@ -59,12 +59,16 @@ class TestStructure20261108:
         # 后续扩展至87，以下断言与当前注册表同步。
         # 2026-12-01：新增【太极】【日灼】【月蚀】，88→91；
         # 2026-12-07：【破碎】顶替升先天的【庇护】占位 → 92（2026-12-09 删除【太极】后为 91）。
-        assert len(names) == 91  # 2026-12-09：删除【太极】
+        # 2026-12-10：删除【招架】【定型】【献锋】【赦免】【贿赂】，新增先天【化力】【明灭】 → 88。
+        assert len(names) == 88
         for n in ("脆弱", "连击", "虚耗", "断脉", "买命", "冲击",
-                  "燃命", "折年", "搏命", "献锋"):
+                  "燃命", "折年", "搏命"):
             assert n in names
-        for n in ("血伐", "竭伐", "碎伐", "伪伐", "燃血", "折寿", "疾贷", "舍力", "连珠"):
-            assert n not in names, f"{n} 是已改名的旧道纹，不得留在现役表"
+        for n in ("血伐", "竭伐", "碎伐", "伪伐", "燃血", "折寿", "疾贷", "舍力", "连珠",
+                  "招架", "太极", "定型", "献锋", "赦免", "贿赂"):
+            assert n not in names, f"{n} 是已改名/删除的旧道纹，不得留在现役表"
+        for n in ("化力", "明灭"):
+            assert n in names
         for n in ("百炼", "锈蚀", "重铸", "回炉", "合体", "化尸", "立冢", "借尸",
                   "索取", "逆血", "永生", "初拥", "感染", "重演", "原初", "病变"):
             assert n in names
@@ -174,7 +178,7 @@ class TestDragonValleyNew:
         ge, ce, player = _player_with("锈蚀")
         ge.state.consumables.append(item("大力丸", 2, 2))
         cast(ce, player, "锈蚀", 2, target=player)
-        res = ge.execute_action("consume_item", {"name": "大力丸"})
+        res = ge.execute_action("use_relic", {"name": "大力丸"})
         assert res["success"] is False
         assert "锈蚀" in res["error"]
 
@@ -274,11 +278,13 @@ class TestPlagueCityNew:
 
     def test_yuanchu_borrows_unowned_permanently(self):
         ge, ce, player = _player_with("原初")
+        # 默认夹具会保留杀伐；本用例要借入“自己没有、目标有”的2种，故先移除杀伐。
+        player.dao_wen.pop("杀伐", None)
         player.mutation = 100
         enemy = monster(ge, ["杀伐", "再生"])
         before = set(player.dao_wen)
         cast(ce, player, "原初", 2, target=enemy)
-        # 借来的是自己没有、目标有的随机 2 种（目标出厂还带先天与过渡【太极】，也在候选池里），持续∞ 不到期。
+        # 借来的是自己没有、目标有的随机 2 种（目标出厂可能还带先天道纹，也在候选池里），持续∞ 不到期。
         gained = set(player.dao_wen) - before
         assert len(gained) == 2 and gained <= set(enemy.dao_wen), gained
         ce.advance_target_rounds(player, 3)

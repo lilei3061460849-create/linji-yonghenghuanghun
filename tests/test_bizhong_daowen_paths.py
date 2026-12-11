@@ -119,6 +119,12 @@ def test_bizhong_makes_debuff_unresistable_and_consumes_layer():
     m.mana_limit = m.current_mana = 100
     e.state.enemies.append(m)
     creation = _enemy_creation(e)
+    # 2026-12-10：Entity 会自动带先天道纹；清空以便验证转移。
+    creation.dao_wen.clear()
+    # 让杀伐排在前面，确保怪物自动挑选时能选中（monster 取前X个）。
+    if "杀伐" in p.dao_wen:
+        sha = p.dao_wen.pop("杀伐")
+        p.dao_wen = {"杀伐": sha, **p.dao_wen}
     e.combat.grant_bizhong(m, 2)
     prepared = e.combat.prepare_monster_phase()
     actor = next(a for a in prepared["actors"] if a["actor_ref"] == "enemy:0")
@@ -233,6 +239,12 @@ def test_monster_cast_bizhong_self_then_forces_debuff():
 
     # 下一回合：怪物放勾魂 → 怪物处于必中姿态 → 玩家无法闪避/抵抗 → 勾魂生效
     creation = _enemy_creation(e)
+    # 2026-12-10：Entity 会自动带先天道纹；清空以便验证转移。
+    creation.dao_wen.clear()
+    # 让杀伐排在前面，确保怪物自动挑选时能选中（monster 取前X个）。
+    if "杀伐" in p.dao_wen:
+        sha = p.dao_wen.pop("杀伐")
+        p.dao_wen = {"杀伐": sha, **p.dao_wen}
     e.state.current_round = 3
     m.actions_used_this_round = 0   # 手工推进回合：同步重置通用出手预算
     e.combat.reset_monster_activation()

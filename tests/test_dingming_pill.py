@@ -20,20 +20,20 @@ def test_use_twice_and_reject_exhausted_item():
     e, p, m, item = ready()
     mana = p.current_mana
     for remaining in (1, 0):
-        r = e.execute_action("consume_item", {"name": "定命丸"})
+        r = e.execute_action("use_relic", {"name": "定命丸"})
         assert r["success"], r
         assert item.current_uses == remaining
         assert p.has_status("固执")
         assert next(s for s in p.status_effects if s.name == "固执").remaining_rounds == 1
     assert p.current_mana == mana
     assert p.actions_used_this_round == 0
-    assert not e.execute_action("consume_item", {"name": "定命丸"})["success"]
+    assert not e.execute_action("use_relic", {"name": "定命丸"})["success"]
     assert item.current_uses == 0
 
 
 def test_original_cap_includes_damage_bleeding_and_expires():
     e, p, m, item = ready()
-    assert e.execute_action("consume_item", {"name": "定命丸"})["success"]
+    assert e.execute_action("use_relic", {"name": "定命丸"})["success"]
     e.combat._apply_hostile_damage(p, 50, source=m)
     assert p.current_hp == 99
     e.combat._apply_numeric_cost_part(p, "流血", 20)
@@ -51,7 +51,7 @@ def test_illegal_use_does_not_spend_durability(phase, target):
     params = {"name": "定命丸"}
     if target:
         params["target_ref"] = target
-    assert not e.execute_action("consume_item", params)["success"]
+    assert not e.execute_action("use_relic", params)["success"]
     assert item.current_uses == 2
     assert not p.has_status("固执")
 

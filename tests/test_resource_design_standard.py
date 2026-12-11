@@ -159,6 +159,8 @@ X_EFFECT_FIELDS = {
     "transfer_daowen_names", "transfer_status_count", "truth_sentences",
     "convert_cost_layers", "cost_reductions", "layers", "demand_amount",
     "discover_daowen", "mana_gain",
+    # 2026-12-10：化力=抵消次数，明灭=切换遗物件数（均随X缩放）。
+    "negate_charges", "relic_toggle",
 }
 
 
@@ -242,7 +244,7 @@ def test_inverse_fate_consumable_registers_one_reroll_and_spends_durability(engi
     )
     engine.state.consumables.append(item)
     try:
-        used = engine.execute_action("consume_item", {"name": "逆命筹"})
+        used = engine.execute_action("use_relic", {"name": "逆命筹"})
         assert used["success"], used
         assert item.current_uses == 0
         assert engine.dice.rerolls_pending == 1
@@ -330,7 +332,7 @@ def test_consumable_without_registered_handler_is_rejected(engine):
     item = Consumable(name="临时测试道具", effect="此处写一段没人解析得动的效果",
                       current_uses=2, max_uses=2, kind="normal")
     engine.state.consumables.append(item)
-    result = engine.execute_action("consume_item", {"name": item.name})
+    result = engine.execute_action("use_relic", {"name": item.name})
     assert not result["success"]
     assert "没有已注册的效果处理器" in result["error"]
     assert item.current_uses == 2, "被拒绝的消耗品不得扣耐久"

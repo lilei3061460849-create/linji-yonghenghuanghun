@@ -60,6 +60,11 @@ def engine_undirected_edges() -> set:
 
 # ---------- 正常路径 ----------
 
+# 2026-12-10 用户裁定删除，但《规则正文.md》按用户要求延后统一修改。
+# 在规则正文同步前，这些道纹的旧边允许“引擎已删、正文待同步”。
+PENDING_RULEBOOK_SYNC_DELETIONS = {"招架", "太极", "定型", "献锋", "赦免", "贿赂"}
+
+
 def test_all_readme_monster_transforms_registered():
     """正常路径：规则正文声明的每一条怪物原始道纹转化都必须在引擎中登记。
 
@@ -70,7 +75,9 @@ def test_all_readme_monster_transforms_registered():
     assert spec, "未能从规则正文解析出四面体关系"
     missing = [e for e in spec
                if tuple(sorted([(e[0], e[1]), (e[2], e[1])])) not in engine_undirected_edges()]
-    assert not missing, f"引擎缺失规则正文声明的转化：{sorted(missing)}"
+    pending = [e for e in missing if e[0] in PENDING_RULEBOOK_SYNC_DELETIONS or e[2] in PENDING_RULEBOOK_SYNC_DELETIONS]
+    real_missing = [e for e in missing if e not in pending]
+    assert not real_missing, f"引擎缺失规则正文声明的转化：{sorted(real_missing)}"
 
 
 
@@ -206,7 +213,9 @@ def test_disaster_ward_is_removed_from_sin_city_loop():
     assert not any(src == "消灾" or dst == "消灾" for src, _, dst in edges)
     assert R.get_available_resonance("消灾") == []
     assert R.find_transformation("假钞", "曲解") == "点金"
-    assert R.find_transformation("交易", "转换") == "赦免"
+    # 2026-12-10：赦免已删除，原位置为待补空位（不重排）。
+    tx_conv = R.find_transformation("交易", "转换")
+    assert tx_conv is not None and "待补" in str(tx_conv)
 
 
 def test_region_tetrahedra_are_complete_graphs():

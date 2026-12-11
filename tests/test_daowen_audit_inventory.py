@@ -82,19 +82,14 @@ class DaoWenAuditInventoryTests(unittest.TestCase):
         self.assertEqual(calc['shelter_charges'], 3)
         self.assertNotIn('duration', calc)
 
-    def test_parry_is_a_bihu_derived_daowen(self):
-        """2026-12-06 用户裁定：【招架】改为【庇护】的衍生道纹，清单与注册表都收它。
 
-        它不再是"人人可用的通用规则"，也不同时按通用规则存在——只保留衍生道纹一条事实源。
-        """
-        self.assertIn('招架', {r['name'] for r in self.rows})
-        self.assertIn('招架', DaoWenEngine._registry)
-        from engine import derivatives as derivative_rules
-        spec = next(s for s in derivative_rules.DERIVATIVE_SPECS if s.name == '招架')
-        self.assertEqual(spec.parent, '庇护')
-        rules = (ROOT / '规则正文.md').read_text(encoding='utf-8')
-        self.assertIn('招架X（【庇护】的衍生道纹，对任意伤害生效', rules)
-        self.assertNotIn('招架（回合外，不占出手，仅对攻击）', rules)
+    def test_parry_is_deleted_per_latest_ruling(self):
+        # 2026-12-10 用户裁定：删除【招架】。审查清单可保留其“已删除/待清理”记录，但不得再标为 runtime。
+        by_name = {r['name']: r for r in self.rows}
+        self.assertNotIn('招架', DaoWenEngine._registry)
+        if '招架' in by_name:
+            self.assertFalse(by_name['招架'].get('runtime'))
+            self.assertEqual(by_name['招架'].get('review'), '明确重审')
 
     def test_retired_kuizeng_is_only_an_archived_design(self):
         self.assertNotIn('馈赠', {r['name'] for r in self.rows})

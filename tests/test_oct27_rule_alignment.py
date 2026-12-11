@@ -4,12 +4,6 @@ from engine.daowen import DaoWenEngine
 from engine.models import Entity
 
 
-def test_dingxing_uses_current_main_rule():
-    result = DaoWenEngine.resolve("定型", 3)
-    assert result["cost"] == 6 and result["duration"] == 3
-    assert "无法被改变" in result["effect"]
-    assert "无法增加" not in Path("副本/扭曲都市.md").read_text()
-
 
 def test_necrosis_is_five_x():
     for x in (1, 2, 7):

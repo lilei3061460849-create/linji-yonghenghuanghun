@@ -32,7 +32,7 @@ def test_retired_daowen_entry_is_rejected_without_cost():
 def test_lamp_blocks_two_damage_instances_then_damage_returns():
     """物品固定施加两层；伤害类衍生道纹（虚耗）连吃两次无效，第三次恢复。"""
     engine, player, monster, item = _ready_with_lamp()
-    result = engine.execute_action("consume_item", {
+    result = engine.execute_action("use_relic", {
         "name": item.name, "target_ref": "enemy:0",
     })
     assert result["success"], result
@@ -61,7 +61,7 @@ def test_lamp_blocks_two_damage_instances_then_damage_returns():
 def test_lamp_does_not_block_life_loss_daowen():
     """杀伐是「使[目标]生命-X²」——失去生命不是【伤害】，强光探照灯挡不住它。"""
     engine, player, monster, item = _ready_with_lamp()
-    assert engine.execute_action("consume_item", {
+    assert engine.execute_action("use_relic", {
         "name": item.name, "target_ref": "enemy:0",
     })["success"]
     hp = player.current_hp
@@ -78,7 +78,7 @@ def test_lamp_spends_durability_not_mana_or_actions_and_rejects_exhaustion():
     actions = player.actions_used_this_round
 
     for expected_uses, expected_stacks in ((1, 2), (0, 4)):
-        result = engine.execute_action("consume_item", {
+        result = engine.execute_action("use_relic", {
             "name": item.name, "target_ref": "enemy:0",
         })
         assert result["success"], result
@@ -87,7 +87,7 @@ def test_lamp_spends_durability_not_mana_or_actions_and_rejects_exhaustion():
         assert player.current_mana == mana
         assert player.actions_used_this_round == actions
 
-    result = engine.execute_action("consume_item", {
+    result = engine.execute_action("use_relic", {
         "name": item.name, "target_ref": "enemy:0",
     })
     assert not result["success"]
@@ -98,7 +98,7 @@ def test_lamp_spends_durability_not_mana_or_actions_and_rejects_exhaustion():
 def test_lamp_invalid_target_does_not_spend_durability():
     engine, player, monster, item = _ready_with_lamp()
     for target_ref in ("player:0", "enemy:99", ""):
-        result = engine.execute_action("consume_item", {
+        result = engine.execute_action("use_relic", {
             "name": item.name, "target_ref": target_ref,
         })
         assert not result["success"], result

@@ -87,7 +87,7 @@ def test_merged_item_executes_every_source_effect(tmp_path):
     player.mana_limit = 40          # 夹具法限只有3，先抬高才看得见储能电池的12点
     hp_before, mana_before = player.current_hp, player.current_mana
 
-    used = engine.execute_action("consume_item", {"name": "备用血泵"})
+    used = engine.execute_action("use_relic", {"name": "备用血泵"})
     assert used["success"], used.get("error")
     assert player.current_mana == mana_before + 12, "储能电池的效果必须一并结算"
     assert player.current_hp == hp_before + 20, "备用血泵的回血必须一并结算"
@@ -147,7 +147,7 @@ def test_wing_and_sculpture_sources_use_per_source_params(tmp_path):
     engine.state.phase = "in_combat"
     host = engine.state.consumables[0]
     host.current_uses = 3
-    result = engine.execute_action("consume_item", {
+    result = engine.execute_action("use_relic", {
         "name": "血翼",
         "source_params": {"血翼": {"mode": "fly"}},
     })

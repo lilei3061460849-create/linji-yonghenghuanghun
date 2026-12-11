@@ -206,10 +206,10 @@ def test_r11_r17_boundary_relic_and_first_aid_require_explicit_choices(tmp_path)
         StatusEffect("坏死", -1, 1), StatusEffect("蒙蔽", 2, 1),
     ]
     uses = engine.state.consumables[-1].current_uses
-    missing_status = engine.execute_action("consume_item", {"name": "急救箱"})
+    missing_status = engine.execute_action("use_relic", {"name": "急救箱"})
     assert not missing_status["success"]
     assert engine.state.consumables[-1].current_uses == uses
-    chosen = engine.execute_action("consume_item", {"name": "急救箱", "remove_status": "蒙蔽"})
+    chosen = engine.execute_action("use_relic", {"name": "急救箱", "remove_status": "蒙蔽"})
     assert chosen["success"]
     assert engine.state.player.has_status("坏死") and not engine.state.player.has_status("蒙蔽")
 
@@ -460,7 +460,7 @@ def test_r18_r24_normal_named_event_item_and_explicit_tool_discovery(tmp_path):
     assert [r.name for r in engine.state.relics] == ["猩红果实"]
     assert len(engine.state.pending_item_choices) == 3
     available = engine.get_available_actions()
-    assert available["phase"] == "消耗品发现待选"
+    assert available["phase"] == "遗物发现待选"
     assert len(available["actions"]) == 3
     choice = engine.state.pending_item_choices[1]
     assert engine.execute_action("choose_discovered_item", {"item_name": choice})["success"]
@@ -506,7 +506,7 @@ def test_r25_normal_energy_battery(tmp_path):
     player, _ = _controlled_combat(engine)
     player.current_mana = 0
     engine.state.consumables.append(Consumable("储能电池", "", 1, 1))
-    battery = engine.execute_action("consume_item", {"name": "储能电池"})
+    battery = engine.execute_action("use_relic", {"name": "储能电池"})
     assert battery["success"] and player.current_mana == 12
 
 
@@ -518,9 +518,9 @@ def test_r25_r31_boundary_flight_grenade_and_all_character_cleanup(tmp_path):
         Consumable("反怪物电击枪", "", 1, 1),
         Consumable("高爆手雷", "", 1, 1),
     ])
-    shot = engine.execute_action("consume_item", {"name": "反怪物电击枪", "target": "甲怪"})
+    shot = engine.execute_action("use_relic", {"name": "反怪物电击枪", "target": "甲怪"})
     assert shot["result"]["flying_bonus"] == 0
-    nade = engine.execute_action("consume_item", {"name": "高爆手雷", "target": "甲怪"})
+    nade = engine.execute_action("use_relic", {"name": "高爆手雷", "target": "甲怪"})
     assert nade["success"]
     assert engine.combat._monster_attack_actions(monster, set()) == 0
     assert monster.get_status_value("手雷减攻") == 1
@@ -545,7 +545,7 @@ def test_r25_r31_illegal_sculpture_and_live_battle_end(tmp_path):
     _, monster = _controlled_combat(engine)
     sculpture = Consumable("雕像", "", 2, 2, kind="sculpture")
     engine.state.consumables.append(sculpture)
-    bad = engine.execute_action("consume_item", {"name": "雕像", "mode": "damage", "target": "不存在"})
+    bad = engine.execute_action("use_relic", {"name": "雕像", "mode": "damage", "target": "不存在"})
     assert not bad["success"]
     assert engine.state.consumables[0].current_uses == 2
     live = engine.execute_action("battle_end", {})

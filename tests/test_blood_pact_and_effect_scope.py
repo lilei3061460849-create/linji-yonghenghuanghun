@@ -469,7 +469,7 @@ def test_active_soil_mana_payment_uses_gongzui_bus(tmp_path):
     engine.state.current_round = 0
     engine.state.consumables = [Consumable("活性土壤", "", 1, 1)]
     before = [entity.current_mana for entity in (player, ally, second)]
-    result = engine.execute_action("consume_item", {
+    result = engine.execute_action("use_relic", {
         "name": "活性土壤", "x": 3, "dm_approved": True,
         "friend": {"name": "新同伴", "attack_count": 1,
                    "attack_power": 1, "blood_limit": 6},
@@ -490,7 +490,7 @@ def test_huangfu_imprint_mana_payment_uses_gongzui_bus(tmp_path):
                            rank=3, trigger="瞬发")]
     engine.state.consumables = [Consumable("黄符", "", 1, 1)]
     before = sum(entity.current_mana for entity in (player, ally, second))
-    result = engine.execute_action("consume_item", {
+    result = engine.execute_action("use_relic", {
         "name": "黄符", "imprint_spell": "刻印术"})
     assert result["success"], result
     after = sum(entity.current_mana for entity in (player, ally, second))
@@ -548,7 +548,7 @@ def test_active_soil_payment_failure_is_atomic(tmp_path):
     before_actions = player.actions_used_this_round
     before_friends = len(engine.state.friends)
 
-    result = engine.execute_action("consume_item", {
+    result = engine.execute_action("use_relic", {
         "name": "活性土壤", "x": 3, "dm_approved": True,
         "friend": {"name": "不应创生", "attack_count": 1,
                    "attack_power": 1, "blood_limit": 6},
@@ -573,7 +573,7 @@ def test_huangfu_imprint_payment_failure_is_atomic(tmp_path):
         entity.current_mana = 0
     before_actions = player.actions_used_this_round
 
-    result = engine.execute_action("consume_item", {
+    result = engine.execute_action("use_relic", {
         "name": "黄符", "imprint_spell": "刻印术"})
 
     assert result["success"] is False
@@ -622,7 +622,7 @@ def test_active_soil_payment_receipt_includes_xueqi(tmp_path):
     engine.state.enemies = [enemy]
     _bind_xueqi(player, enemy, 2)
 
-    result = engine.execute_action("consume_item", {
+    result = engine.execute_action("use_relic", {
         "name": "活性土壤", "x": 3, "dm_approved": True,
         "friend": {"name": "新同伴", "attack_count": 1,
                    "attack_power": 1, "blood_limit": 6},
@@ -649,7 +649,7 @@ def test_huangfu_imprint_payment_receipt_includes_xueqi(tmp_path):
     engine.state.enemies = [enemy]
     _bind_xueqi(player, enemy, 2)
 
-    result = engine.execute_action("consume_item", {
+    result = engine.execute_action("use_relic", {
         "name": "黄符", "imprint_spell": "刻印术"})
 
     assert result["success"], result

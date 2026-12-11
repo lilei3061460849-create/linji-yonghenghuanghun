@@ -293,7 +293,7 @@ def test_zhenhun_nail_shackles_and_optional_zero_speed():
     engine = _setup()
     engine.state.consumables = [Consumable("镇魂铁钉", "束缚", 3, 3)]
     m = _add_monster(engine)
-    r = engine.execute_action("consume_item", {"name": "镇魂铁钉", "target_ref": "enemy:0"})
+    r = engine.execute_action("use_relic", {"name": "镇魂铁钉", "target_ref": "enemy:0"})
     assert r["success"], r
     assert m.has_status("束缚")
     assert engine.state.consumables[0].current_uses == 2
@@ -307,7 +307,7 @@ def test_zhenhun_nail_shackles_and_optional_zero_speed():
     assert blocked["success"] is False and "束缚" in blocked["error"]
     # 非轮回者目标拒绝速度归零
     r = engine.execute_action(
-        "consume_item", {"name": "镇魂铁钉", "target_ref": "enemy:0", "zero_speed": True})
+        "use_relic", {"name": "镇魂铁钉", "target_ref": "enemy:0", "zero_speed": True})
     assert not r["success"]
 
     # 轮回者目标：额外-1耐久，速度归零
@@ -317,7 +317,7 @@ def test_zhenhun_nail_shackles_and_optional_zero_speed():
                  speed_limit=5, current_speed=5, attack_count=1, attack_power=5)
     engine2.state.enemies = [foe]
     r = engine2.execute_action(
-        "consume_item", {"name": "镇魂铁钉", "target_ref": "enemy:0", "zero_speed": True})
+        "use_relic", {"name": "镇魂铁钉", "target_ref": "enemy:0", "zero_speed": True})
     assert r["success"], r
     assert foe.current_speed == 0
     assert engine2.state.consumables[0].current_uses == 1
@@ -351,7 +351,7 @@ def test_ganshi_bell_summons_two_and_dissolves_at_battle_end():
     engine = _setup()
     engine.state.consumables = [Consumable("赶尸铃", "召唤", 1, 1)]
     _add_monster(engine)
-    r = engine.execute_action("consume_item", {"name": "赶尸铃"})
+    r = engine.execute_action("use_relic", {"name": "赶尸铃"})
     assert r["success"], r
     assert [(t.blood_limit, t.attack_power, t.attack_count) for t in engine.state.temp_friends] == [
         (36, 1, 4), (36, 1, 4)]
@@ -365,7 +365,7 @@ def test_ganshi_bell_summons_two_and_dissolves_at_battle_end():
     engine2 = _setup()
     engine2.state.phase = "pre_battle"
     engine2.state.consumables = [Consumable("赶尸铃", "召唤", 1, 1)]
-    r = engine2.execute_action("consume_item", {"name": "赶尸铃"})
+    r = engine2.execute_action("use_relic", {"name": "赶尸铃"})
     assert not r["success"]
 
 
@@ -383,7 +383,7 @@ def test_huangfu_imprint_and_deliver_and_command_cast():
     engine = _huangfu_setup()
     player = engine.state.player
     player.current_mana = 10
-    r = engine.execute_action("consume_item", {"name": "黄符", "imprint_spell": "试火"})
+    r = engine.execute_action("use_relic", {"name": "黄符", "imprint_spell": "试火"})
     assert r["success"], r
     assert player.current_mana == 9  # 刻印耗法力=阶级
     assert engine.state.consumables[0].current_uses == 1  # 刻印不耗耐久
@@ -393,7 +393,7 @@ def test_huangfu_imprint_and_deliver_and_command_cast():
                speed_limit=5, current_speed=5, attack_count=2, attack_power=3)
     engine.state.friends = [f]
     m = _add_monster(engine)
-    r = engine.execute_action("consume_item", {"name": "黄符", "target_ref": "friend:0"})
+    r = engine.execute_action("use_relic", {"name": "黄符", "target_ref": "friend:0"})
     assert r["success"], r
     assert [sp.name for sp in f.spells] == ["试火"]
     assert (f.runtime_id, "试火") in engine.state.huangfu_grants()
@@ -412,31 +412,31 @@ def test_huangfu_imprint_and_deliver_and_command_cast():
 def test_huangfu_rejects_unlearned_reactive_and_double_imprint():
     engine = _huangfu_setup()
     engine.state.player.current_mana = 10
-    r = engine.execute_action("consume_item", {"name": "黄符", "imprint_spell": "不存在"})
+    r = engine.execute_action("use_relic", {"name": "黄符", "imprint_spell": "不存在"})
     assert not r["success"]
 
     engine2 = _huangfu_setup(spell_trigger="受到伤害前")
     engine2.state.player.current_mana = 10
-    r = engine2.execute_action("consume_item", {"name": "黄符", "imprint_spell": "试火"})
+    r = engine2.execute_action("use_relic", {"name": "黄符", "imprint_spell": "试火"})
     assert not r["success"] and "瞬发" in r["error"]
 
     engine3 = _huangfu_setup()
     engine3.state.player.current_mana = 10
-    assert engine3.execute_action("consume_item", {"name": "黄符", "imprint_spell": "试火"})["success"]
-    r = engine3.execute_action("consume_item", {"name": "黄符", "imprint_spell": "试火"})
+    assert engine3.execute_action("use_relic", {"name": "黄符", "imprint_spell": "试火"})["success"]
+    r = engine3.execute_action("use_relic", {"name": "黄符", "imprint_spell": "试火"})
     assert not r["success"]
 
 
 def test_huangfu_grant_expires_at_battle_end():
     engine = _huangfu_setup()
     engine.state.player.current_mana = 10
-    assert engine.execute_action("consume_item", {"name": "黄符", "imprint_spell": "试火"})["success"]
+    assert engine.execute_action("use_relic", {"name": "黄符", "imprint_spell": "试火"})["success"]
     engine.state.phase = "in_combat"
     f = Entity("阿友", "朋友", blood_limit=40, current_hp=40, mana_limit=10, current_mana=10,
                speed_limit=5, current_speed=5, attack_count=2, attack_power=3)
     engine.state.friends = [f]
     m = _add_monster(engine)
-    assert engine.execute_action("consume_item", {"name": "黄符", "target_ref": "friend:0"})["success"]
+    assert engine.execute_action("use_relic", {"name": "黄符", "target_ref": "friend:0"})["success"]
     assert f.spells and engine.state.huangfu_grants()
     m.is_alive = False
     engine.state.enemies = []

@@ -1283,6 +1283,12 @@ class DaowenEffectMixin:
                         break
                     landed += 1
                     raw_total += per_hit
+                    # 2026-12-10 #150：庇护按“选中”逐次消耗；阴阳每击都是一次选中（0伤也算）。
+                    shelter = self.consume_shelter_on_selection(hit_target, caster)
+                    if shelter is not None:
+                        hit_reductions.append({"hit": landed, "shelter": shelter,
+                                               "reaction_logs": []})
+                        continue
                     dmg_i = self._apply_hostile_damage(
                         hit_target, per_hit, source=caster,
                         ctx={"timing": "monster_action" if caster.entity_type == "怪物" else "player_action",
@@ -1645,6 +1651,21 @@ class DaowenEffectMixin:
                     remaining_rounds=-1, source=caster.name))
                 result["effects"].append({"type": "shelter", "target": shelter_target.name,
                                           "charges": charges})
+        if "negate_charges" in calc:
+            negate_targets = wave_status_targets if has_wave_targets else [target]
+            pieces = (self._divide_flat(calc["negate_charges"], len(negate_targets))
+                      if len(negate_targets) > 1 else [calc["negate_charges"]])
+            for negate_target, charges in zip(negate_targets, pieces):
+                if not target_effect_allowed(negate_target):
+                    continue
+                if negate_target is None:
+                    continue
+                # 【化力 X】：支付X点法力。目标抵消 X 次0～∞伤害（2026-12-10 裁定原文）
+                negate_target.add_status(self._daowen_status(
+                    daowen_order=daowen_order, name="化力", value=charges,
+                    remaining_rounds=-1, source=caster.name))
+                result["effects"].append({"type": "huali_negate", "target": negate_target.name,
+                                          "charges": charges})
         if "escape_layers" in calc:
             # 【逃离】（先天道纹，2026-12-07 用户裁定）：支付法力X → 获得X层逃离；
             # 层数 ≥ 敌方法限 − 目标法限 时立刻脱离本场战斗。
@@ -1776,7 +1797,7 @@ class DaowenEffectMixin:
         for panel_idx, panel_target in enumerate(panel_targets):
             if not target_effect_allowed(panel_target):
                 continue
-            panel_locked = panel_target.has_status("定型") and any(k in calc for k in _panel_keys)
+            panel_locked = False  # 【定型】已于2026-12-10裁定删除
             if panel_locked:
                 result["effects"].append({"type": "dingxing_block", "target": panel_target.name})
             if (not panel_locked) and "attack_boost" in calc:
@@ -1936,26 +1957,20 @@ class DaowenEffectMixin:
                 self._lose_shards_of(target, burned)
             result["effects"].append({"type": "shard_burn", "target": target.name,
                                       "lost": burned})
-        if "relic_enable" in calc and target_effect_allowed(caster):
-            names = [str(n) for n in (calc.get("relic_names") or []) if n]
-            pool = self.state.relics if caster is self.state.player else getattr(caster, "relics", [])
-            changed = []
-            for relic in pool:
-                if relic.name in names and not getattr(relic, "enabled", True):
-                    relic.enabled = True
-                    changed.append(relic.name)
-            result["effects"].append({"type": "relic_enable", "target": caster.name,
-                                      "enabled": changed})
-        if "relic_disable" in calc and target_effect_allowed(target):
+        if "relic_toggle" in calc and target_effect_allowed(target):
             names = [str(n) for n in (calc.get("relic_names") or []) if n]
             pool = self.state.relics if target is self.state.player else getattr(target, "relics", [])
             changed = []
             for relic in pool:
-                if relic.name in names and getattr(relic, "enabled", True):
-                    relic.enabled = False
-                    changed.append(relic.name)
-            result["effects"].append({"type": "relic_disable", "target": target.name,
-                                      "disabled": changed})
+                if relic.name not in names:
+                    continue
+                # 2026-12-11 用户裁定：偏执遗物别人不能改变其启用状态；只有持有者本人可以操作。
+                if bool(getattr(relic, "is_eternal", False)) and target is not caster:
+                    continue
+                relic.enabled = not bool(getattr(relic, "enabled", True))
+                changed.append({"name": relic.name, "enabled": bool(relic.enabled)})
+            result["effects"].append({"type": "relic_toggle", "target": target.name,
+                                      "changed": changed})
         if "shard_gain" in calc and target_effect_allowed(caster):  # 点金：支付失忆X后获得80X真碎片
             if caster is self.state.player:
                 self.state.shards += calc["shard_gain"]

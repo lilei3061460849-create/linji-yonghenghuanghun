@@ -39,7 +39,7 @@ def test_shufu_calculation_forbids_all_daowen_including_taiji():
 def test_bound_actor_can_take_other_actions_and_is_not_cast_only(tmp_path):
     engine, player, _target = _bound_engine(tmp_path)
     assert engine.combat.can_act(player)
-    for action_type in ("cast", "define_spell", "focus", "consume_item"):
+    for action_type in ("cast", "define_spell", "focus", "use_relic"):
         assert engine.combat.can_act(player, action_type=action_type)
     available = engine.get_available_actions()
     action_types = {action["action_type"] for action in available["actions"]}
@@ -79,8 +79,8 @@ def test_bound_actor_can_still_cast_spell_flow(tmp_path):
 
 def test_bound_target_keeps_passive_attack_responses_and_items(tmp_path):
     """2026-12-09 攻击流程删除：防守方逐击选项窗口（_attack_defender_options /
-    pending_attack）随之废止。受束缚的受击方仍可闪避与使用道具（都不是道纹），
-    宣告【招架】（道纹）依旧被拒——原窗口语义按现存入口逐条迁移。"""
+    pending_attack）随之废止。受束缚的受击方仍可闪避与使用道具（都不是道纹）。
+    2026-12-10：招架已删除，原“招架被束缚拒绝”分支移除。"""
     engine, player, target = _bound_engine(tmp_path, "responses")
     engine.state.consumables = [Consumable("应急药", "回复1", 1, 1)]
     # 闪避不是道纹：受束缚的受击方照常可闪
@@ -88,19 +88,8 @@ def test_bound_target_keeps_passive_attack_responses_and_items(tmp_path):
         target, player, dodge=True, allocated_damage=5)
     assert dodged.get("dodge_success") is True, dodged
     # 道具不是道纹：受束缚照常可用（不消耗出手）
-    used = engine.execute_action("consume_item", {"name": "应急药"})
+    used = engine.execute_action("use_relic", {"name": "应急药"})
     assert used.get("success"), used
-    # 【招架】是【庇护】衍生道纹：受束缚不能临时主动发动，不付法力、伤害照常落地
-    from engine.models import DaoWen, DaoWenInstance
-    player.dao_wen["招架"] = DaoWenInstance(
-        DaoWen(name="招架", formula="招架X", cost_type="消耗", cost_formula="X",
-               effect_formula=""), x_free=True)
-    parried = engine.combat.resolve_attack(
-        target, player, parry=True, allocated_damage=5)
-    assert parried.get("parry_attempted") is True, parried
-    assert parried.get("parry_success") is False, parried
-    assert "束缚" in parried.get("parry_fail_reason", ""), parried
-    assert parried["damage_dealt"] == 5, parried
 
 
 def test_shackling_item_status_only_blocks_innate_daowen(tmp_path):

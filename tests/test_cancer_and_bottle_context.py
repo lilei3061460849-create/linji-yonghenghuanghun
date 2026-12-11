@@ -61,7 +61,7 @@ def test_dragon_blood_bottle_extract_heal_has_context(tmp_path):
     bottle = Consumable("龙血瓶", "", current_uses=10, max_uses=10)
     engine.state.consumables = [bottle]
 
-    result = engine.execute_action("consume_item", {
+    result = engine.execute_action("use_relic", {
         "name": "龙血瓶", "amount": 4, "target_ref": "player:0",
     })
 
@@ -107,7 +107,7 @@ def test_bottle_heals_player_side_monster_then_redeems(tmp_path):
     engine.state.combat_subphase = "player_actions"
     bottle = Consumable("龙血瓶", "", current_uses=10, max_uses=10)
     engine.state.consumables = [bottle]
-    result = engine.execute_action("consume_item", {"name": "龙血瓶", "amount": 4, "target_ref": "friend:0"})
+    result = engine.execute_action("use_relic", {"name": "龙血瓶", "amount": 4, "target_ref": "friend:0"})
     assert result["success"], result
     heal = result["result"]["heal"]
     assert heal["actual_heal"] == 4 and m.total_healed == 4
@@ -126,7 +126,7 @@ def test_bottle_heals_ineligible_monster_normally(tmp_path):
     engine.state.combat_subphase = "player_actions"
     bottle = Consumable("龙血瓶", "", current_uses=10, max_uses=10)
     engine.state.consumables = [bottle]
-    result = engine.execute_action("consume_item", {"name": "龙血瓶", "amount": 4, "target_ref": "friend:0"})
+    result = engine.execute_action("use_relic", {"name": "龙血瓶", "amount": 4, "target_ref": "friend:0"})
     assert result["success"], result
     assert result["result"]["heal"]["actual_heal"] == 4 and m.current_hp == 24
     assert m.total_healed == 4 and not engine.state.pending_redemption
@@ -143,7 +143,7 @@ def test_bottle_cancer_precedes_redemption(tmp_path):
     engine.state.phase = "in_combat"
     engine.state.combat_subphase = "player_actions"
     engine.state.consumables = [Consumable("龙血瓶", "", current_uses=10, max_uses=10)]
-    result = engine.execute_action("consume_item", {"name": "龙血瓶", "amount": 4, "target_ref": "friend:0"})
+    result = engine.execute_action("use_relic", {"name": "龙血瓶", "amount": 4, "target_ref": "friend:0"})
     assert result["success"], result
     assert result["result"]["heal"]["cancer"] and m.is_proliferated
     assert not engine.state.pending_redemption

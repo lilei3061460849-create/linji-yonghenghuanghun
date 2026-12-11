@@ -34,7 +34,6 @@ def test_everyone_defaults_to_ten_independent_of_blood(blood):
     # 遗物完全不进账本；持有再多也不涨页。
     p.relics.extend(Relic(f"额外{i}", "") for i in range(5))
     assert p.pages_used == 3
-    assert p.relic_capacity == p.enabled_relic_limit == 1   # ceil(1/30)
 
 
 def test_four_categories_share_pages_and_duplicates_do_not_charge_twice(tmp_path):
@@ -98,19 +97,19 @@ def test_full_pages_leave_map_item_and_allow_same_type_pickup(tmp_path):
 
 
 def test_relics_never_occupy_death_pages(tmp_path):
-    """2026-11-01 重构1：持有 9 件遗物不占任何死者之页。"""
+    """2026-11-01 重构1：持有遗物不占死者之页；2026-12-10：启用槽上限已删除。"""
     e = engine(tmp_path); p = e.state.player
-    p.blood_limit = 300          # ceil(300/30)=10 个启用槽，避免撞启用上限
-    e.state.relics = [Relic(str(i), "") for i in range(9)]
+    p.blood_limit = 1
+    e.state.relics = [Relic(str(i), "", enabled=True) for i in range(12)]
     bind_resources(e.state)
     pages_before = p.pages_used
     assert pages_before == len(p.acquired_daowen)  # 只有后天道纹占页（先天不占，2026-12-01）
-    assert e.state.set_active_relics([str(i) for i in range(9)])[0]
     assert all(r.enabled for r in e.state.relics)
-    assert p.pages_used == pages_before, "遗物进出启用状态都不改变页数"
-    assert e.state.toggle_relic("0") == (True, False)
+    # 启用/停用状态变化不影响死者之页（状态由明灭负责）
+    e.state.relics[0].enabled = False
     assert p.pages_used == pages_before
-    assert e.state.toggle_relic("0") == (True, True)
+    e.state.relics[0].enabled = True
+    assert p.pages_used == pages_before
 
 
 def test_legacy_overload_is_not_confiscated_but_cannot_grow(tmp_path):

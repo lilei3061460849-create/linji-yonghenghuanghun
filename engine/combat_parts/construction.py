@@ -8,7 +8,8 @@
 - 【脆化】伤害加成：`damage_death.py::_apply_hostile_damage_inner` 调
   `consume_cuihua_on_damage`；
 - 【震爆】招架引爆 / 【粘滞】闪避加价：`combat.py::resolve_attack` 的
-  招架/闪避分支调 `consume_zhenbao_on_parry` / `structure_dodge_extra` +
+  闪避分支调 `structure_dodge_extra` +
+  （2026-12-10：招架已删除，震爆招架触发路径已移除）
   `consume_nianzhi_on_dodge`。
 
 结构层是普通 StatusEffect（remaining_rounds=-1、scope=BATTLE）：
@@ -153,32 +154,6 @@ class ConstructionMixin:
                  "amount": -layers, "tags": {"structure", "active_payment"}})
         return {"structure": "粘滞", "extra_speed_paid": min(layers, before),
                 "speed_after": int(target.current_speed)}
-
-    def consume_zhenbao_on_parry(self, target: Entity,
-                                 attacker: Optional[Entity]) -> dict:
-        """【震爆】：目标宣告招架（速度已付、招架成立）时引爆——清空层数并受X点伤害。
-
-        这是结构自身的伤害，不属于被招架的那次攻击（招架的免疫只针对该击）。
-        来源记为构建者（状态被【流动】转移后随对象走）；构建者不在场时回退本次
-        攻击者。空刀招架同样引爆（宣告即触发）。
-        """
-        status = self._structure_status(target, "震爆")
-        if status is None:
-            return {}
-        layers = int(status.value)
-        target.status_effects.remove(status)
-        source = self._structure_builder(status, attacker)
-        damage = self._apply_hostile_damage(
-            target, layers, "普通", source,
-            ctx={"timing": self._current_context_timing(), "source": "震爆",
-                 "source_type": "structure", "actor": source, "target": target,
-                 "mechanic": "damage", "subtype": "structure",
-                 "amount": layers, "tags": {"structure"}})
-        return {"structure": "震爆", "layers": layers,
-                "damage": damage.get("actual_damage", 0),
-                "shield_absorbed": damage.get("shield_absorbed", 0),
-                "target_hp_after": damage.get("hp_after", target.current_hp),
-                "target_died": damage.get("died", False)}
 
     def tick_yongyan(self, entity: Entity) -> Optional[dict]:
         """【永焰】：[回始]目标失去 X 点生命（X=层数；直接失血，走统一失血钩子）。"""

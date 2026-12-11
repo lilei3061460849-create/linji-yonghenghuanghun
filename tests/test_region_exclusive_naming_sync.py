@@ -55,6 +55,10 @@ MISSING_RULE_TEXT_DEFINITIONS = {
 }
 
 
+# 2026-12-10 用户裁定删除，但《规则正文.md》按用户要求延后统一修改。
+PENDING_RULEBOOK_SYNC_DELETIONS = {"招架", "太极", "定型", "献锋", "赦免", "贿赂"}
+
+
 def test_rule_text_daowen_names_match_the_engine_exactly():
     """命名一致性（硬）：`规则正文.md` 里写了 `- 【X】` 的，必须与引擎同名同集合。
 
@@ -65,10 +69,13 @@ def test_rule_text_daowen_names_match_the_engine_exactly():
     for region in REGIONS:
         engine_set = set(REGION_EXCLUSIVE_DAOWEN[region])
         in_rules = _bullet_daowen(rules_text, region)
-        extra = in_rules - engine_set
+        extra = in_rules - engine_set - PENDING_RULEBOOK_SYNC_DELETIONS
+        pending = (in_rules - engine_set) & PENDING_RULEBOOK_SYNC_DELETIONS
+        # pending 允许存在（规则正文待统一修改）；其他 extra 不允许。
         assert not extra, (
             f"{region}：规则正文.md 定义了引擎里没有的专属道纹 {sorted(extra)}"
             f"（改名/新增未同步到 `engine/gamedata.py`？）")
+        _ = pending
 
 
 def test_rule_text_definition_coverage_gap_is_exactly_the_registered_list():

@@ -464,15 +464,14 @@ def _regions_by_name() -> dict[str, dict[str, Any]]:
 def _replace_relics(engine: GameEngine, names: list[str]) -> list[str]:
     """把开局随机发现的遗物换成用户勾选的名单。
 
-    启用槽位沿用引擎口径 ``ceil(血限/30)``：超出的照常持有、只是停用。
+    2026-12-10：启用槽上限已删除，默认启用。
     """
     defs = dict(GameEngine.RELIC_DEFS)
     engine.state.pending_relic_choices = []
     engine.state.pending_relic_source = ""
-    limit = engine.state.player.enabled_relic_limit
     engine.state.relics = [
-        Relic(name=name, effect=defs[name], enabled=index < limit)
-        for index, name in enumerate(names)
+        Relic(name=name, effect=defs[name], enabled=True)
+        for name in names
     ]
     taken = {relic.name for relic in engine.state.relics}
     pool = list(getattr(engine.state, "relics_pool", []) or [])
@@ -616,10 +615,10 @@ def _entity_from_sheet(engine: GameEngine, sheet: dict[str, Any],
         engine._grant_named_daowen(entity, daowen_name)
     if sheet["relics"]:
         defs = dict(GameEngine.RELIC_DEFS)
-        limit = entity.enabled_relic_limit
+        # 2026-12-10：启用槽上限已删除，默认启用。
         entity.relics.extend(
-            Relic(name=relic_name, effect=defs.get(relic_name, ""), enabled=index < limit)
-            for index, relic_name in enumerate(dict.fromkeys(sheet["relics"])))
+            Relic(name=relic_name, effect=defs.get(relic_name, ""), enabled=True)
+            for relic_name in dict.fromkeys(sheet["relics"]))
     if faction == "怪物":
         # 怪物阵营逻辑：碎片与副本怪物同口径初始化（罪孽都市按专属道纹数值×2）。
         engine.combat.init_monster_shards(entity)

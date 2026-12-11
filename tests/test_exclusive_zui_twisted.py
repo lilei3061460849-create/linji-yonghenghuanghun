@@ -141,15 +141,15 @@ def test_monster_xijie_steals_player_shards_fake_first():
 # ==================== 典当（2026-10-13 顶替【逼债】的闭环格）====================
 
 def test_normal_diandang_forgets_2x_and_pends_discovery():
-    engine = _setup(); _grant(engine, ["典当", "杀伐", "庇护"])
+    engine = _setup(); _grant(engine, ["典当", "杀伐", "篡改"])
     player = engine.state.player
     m = _add_monster(engine, shards=10)
     r = engine.execute_action("use_daowen", {
         "daowen_name": "典当", "x": 1, "target": m.name,
-        "forget_daowen": _forget_names(engine, 2)})
+        "forget_daowen": ["杀伐", "篡改"]})
     assert r["success"], r
-    # 代价失忆2：只销毁调用方显式点名的两种（这里是杀伐、庇护），典当自身保留
-    assert "杀伐" not in player.dao_wen and "庇护" not in player.dao_wen
+    # 代价失忆2：只销毁调用方显式点名的两种（这里是杀伐、篡改），典当自身保留
+    assert "杀伐" not in player.dao_wen and "篡改" not in player.dao_wen
     assert "典当" in player.dao_wen
     # 发现获得1种：pending 一组3选1（学习口径：已持有/异副本专属不出池）
     queue = engine.state.pending_diandang_discoveries
@@ -282,7 +282,7 @@ def test_normal_nimingchou_rerolls_next_auto_roll():
     engine = _setup()
     item = _give_nimingchou(engine)
     engine.state.fake_shards = 60
-    r = engine.execute_action("consume_item", {"name": "逆命筹"})
+    r = engine.execute_action("use_relic", {"name": "逆命筹"})
     assert r["success"], r
     assert item.current_uses == 0
     assert engine.state.fake_shards == 60, "消耗品只扣耐久，不沿用旧道纹碎片价格"
@@ -297,7 +297,7 @@ def test_nimingchou_does_not_spend_real_shards():
     _give_nimingchou(engine)
     engine.state.shards = 10
     engine.state.fake_shards = 0
-    r = engine.execute_action("consume_item", {"name": "逆命筹"})
+    r = engine.execute_action("use_relic", {"name": "逆命筹"})
     assert r["success"], r
     assert engine.state.shards == 10
     assert engine.dice.rerolls_pending == 1
@@ -308,7 +308,7 @@ def test_nimingchou_out_of_combat_has_same_durability_cost():
     item = _give_nimingchou(engine)
     engine.state.phase = "pre_battle"
     engine.state.shards = 10
-    r = engine.execute_action("consume_item", {"name": "逆命筹"})
+    r = engine.execute_action("use_relic", {"name": "逆命筹"})
     assert r["success"], r
     assert item.current_uses == 0
     assert engine.state.shards == 10
@@ -318,7 +318,7 @@ def test_error_nimingchou_depleted_is_rejected_without_shard_cost():
     engine = _setup()
     _give_nimingchou(engine, uses=0)
     engine.state.shards = 4
-    r = engine.execute_action("consume_item", {"name": "逆命筹"})
+    r = engine.execute_action("use_relic", {"name": "逆命筹"})
     assert not r["success"]
     assert engine.state.shards == 4
     assert engine.dice.rerolls_pending == 0

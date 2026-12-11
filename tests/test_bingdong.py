@@ -57,13 +57,14 @@ def test_bingdong_clamps_x_before_cooldown_and_pauses_existing_effects():
     player.add_status(StatusEffect("飞行", value=1, remaining_rounds=3, source="test"))
     target.add_status(StatusEffect("飞行", value=2, remaining_rounds=3, source="test"))
 
-    # 目标持有数＝出厂自带（先天【聚能】【召唤】【阴阳】【庇护】【逃离】）+ 杀伐 + 飞行 = 7。
-    # 【招架】是【庇护】的衍生道纹（2026-12-06），未持有就不在面板上，也不是出厂自带。
-    # 提交 X 超过持有数：支付、冷却与冻结数量一起降到持有数（按实际持有数计）。
-    # 冷却类 X≤7，出厂自带 5 先天已达上限，故本用例先摘掉【逃离】再测「超量降到持有数」。
-    target.dao_wen.pop("逃离", None)
+    # 目标持有数＝出厂自带先天 + 杀伐 + 飞行。
+    # 2026-12-10：先天道纹新增【化力】【明灭】（共7个）；冷却类 X≤7，
+    # 故本用例摘掉多余先天道纹，使“超量降到持有数”仍可在 X≤7 内验证。
+    for extra in ("逃离", "明灭", "化力"):
+        target.dao_wen.pop(extra, None)
     frozen_all = list(target.dao_wen)
-    assert len(frozen_all) == len(BIRTH_DAOWEN) - 1 + 2, frozen_all
+    expected = len(BIRTH_DAOWEN) - 3 + 2
+    assert len(frozen_all) == expected, frozen_all
     assert "招架" not in frozen_all
     result = _cast(engine, len(frozen_all) + 1, frozen_all)
     assert result["success"] is True, result

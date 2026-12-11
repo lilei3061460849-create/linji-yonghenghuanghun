@@ -188,7 +188,7 @@ def test_jiahai_status_consumable_guzhi_and_anger_consumable():
     enemy_ref = next(ref for ref, entity in engine.combat._combat_entity_refs().items()
                      if entity is m)
     try:
-        used = engine.execute_action("consume_item", {
+        used = engine.execute_action("use_relic", {
             "name": "灼罪钉", "target_ref": enemy_ref,
         })
         assert used["success"], used
@@ -202,7 +202,7 @@ def test_jiahai_status_consumable_guzhi_and_anger_consumable():
     p.current_hp = 50
     pill = Consumable("定命丸", "每次失去生命最多1，持续1回合", 2, 2)
     engine.state.consumables.append(pill)
-    assert engine.execute_action("consume_item", {"name": "定命丸"})["success"]
+    assert engine.execute_action("use_relic", {"name": "定命丸"})["success"]
     assert pill.current_uses == 1
     assert p.has_status("固执")
     d2 = p.take_damage(20)
@@ -220,7 +220,7 @@ def test_jiahai_status_consumable_guzhi_and_anger_consumable():
     player_ref = next(ref for ref, entity in engine.combat._combat_entity_refs().items()
                       if entity is p)
     try:
-        used = engine.execute_action("consume_item", {
+        used = engine.execute_action("use_relic", {
             "name": "怒火针", "target_ref": player_ref,
         })
         assert used["success"], used

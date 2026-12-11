@@ -22,6 +22,8 @@ def _engine(tmp_path):
 
 def test_predefined_spell_rejects_missing_daowen(tmp_path):
     e = _engine(tmp_path)
+    # 庇护现为先天道纹，夹具会保留它；本用例刻意移除以验证缺前置道纹时拒绝。
+    e.state.player.dao_wen.pop("庇护", None)
     before = ([s.name for s in e.state.player.spells], e.state.player.actions_used_this_round)
     result = e.execute_action("define_spell", {"spell_name": "借力打力"})
     assert not result["success"]

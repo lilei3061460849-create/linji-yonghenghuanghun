@@ -105,7 +105,7 @@ def test_guheng_case_preview_reports_self_attack_death():
     before_hp = e.state.player.current_hp
     before_mut = e.state.player.mutation_count
 
-    pv = ai.previewer.preview("consume_item", {"name": "残骸"})
+    pv = ai.previewer.preview("use_relic", {"name": "残骸"})
     diff = pv["diff"]
     assert pv["result"] is not None and pv["result"].get("success"), pv["result"]
     assert diff["player_dead"] is True, "预演必须判定轮回者命零"

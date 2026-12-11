@@ -1225,7 +1225,7 @@ def test_consumable_mutation_wiring():
     engine = mk_engine()
     engine.state.consumables.append(Consumable(
         name="残骸", effect="局内使用恢复20生命并获得异变10", current_uses=1, max_uses=1))
-    r = engine.execute_action("consume_item", {"name": "残骸"})
+    r = engine.execute_action("use_relic", {"name": "残骸"})
     assert r["success"], f"使用残骸应成功: {r}"
     p = engine.state.player
     assert p.mutation_count == 10, f"残骸应+10异变，实{p.mutation_count}"
@@ -1237,7 +1237,7 @@ def test_consumable_mutation_wiring():
     engine2 = mk_engine(mut=T - 10)
     engine2.state.consumables.append(Consumable(
         name="残骸", effect="局内使用恢复20生命并获得异变10", current_uses=1, max_uses=1))
-    r2 = engine2.execute_action("consume_item", {"name": "残骸"})
+    r2 = engine2.execute_action("use_relic", {"name": "残骸"})
     assert r2["success"] and r2["result"]["mutation"]["collapsed"], f"{T-10}+10应迷失: {r2}"
     p2 = engine2.state.player
     assert p2.mutation_count == T and not p2.is_alive and p2.current_hp == 0, \
@@ -1248,10 +1248,10 @@ def test_consumable_mutation_wiring():
     engine3 = mk_engine()
     engine3.state.consumables.append(Consumable(
         name="无异变测试品", effect="回复0", current_uses=1, max_uses=1))
-    r3 = engine3.execute_action("consume_item", {"name": "无异变测试品"})
+    r3 = engine3.execute_action("use_relic", {"name": "无异变测试品"})
     assert r3["success"] and r3["result"]["mutation"] is None, "无异变文本应不触碰异变"
     assert engine3.state.player.mutation_count == 0
-    r4 = engine3.execute_action("consume_item", {"name": "不存在的道具"})
+    r4 = engine3.execute_action("use_relic", {"name": "不存在的道具"})
     assert not r4["success"], "找不到的消耗品应拒绝"
     assert engine3.state.player.mutation_count == 0, "被拒绝的使用不得加异变"
     print("  ✓ 对照：普通消耗品mutation=None且不触及异变；不存在道具拒绝且不扣层")

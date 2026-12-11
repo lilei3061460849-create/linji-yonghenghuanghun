@@ -229,7 +229,7 @@ def test_collapse_and_mediocrity_both_trigger_inheritance(tmp_path):
     engine.state.player.mutation_count = T - 10
     engine.state.consumables.append(Consumable(
         name="残骸", effect="局内使用恢复20生命并获得异变10", current_uses=1, max_uses=1))
-    r = engine.execute_action("consume_item", {"name": "残骸"})
+    r = engine.execute_action("use_relic", {"name": "残骸"})
     assert r["result"]["mutation"]["collapsed"] is True
     assert r["interrupt"]["interrupt_type"] == "死者之页"
     assert r["interrupt"]["context"]["cause"] == "collapse"
