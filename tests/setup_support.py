@@ -70,8 +70,10 @@ def finish_initial_daowen(engine, prefer: str = "杀伐", only_prefer: bool = Tr
         player.dao_wen[prefer] = DaoWenInstance(DaoWen(
             name=prefer, formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
     if only_prefer and prefer:
+        from engine.gamedata import INNATE_DAOWEN
+        keep = {prefer} | set(INNATE_DAOWEN)
         for name in list(player.dao_wen):
-            if name != prefer:
+            if name not in keep:
                 del player.dao_wen[name]
     return {"success": True, "daowen": list(player.dao_wen)}
 

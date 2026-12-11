@@ -132,72 +132,85 @@ class Spell:
         }
 
 
-@dataclass
+@dataclass(init=False)
 class Relic:
-    """遗物"""
+    """遗物（E3 统一类别：原消耗品/法器并入遗物；耐久/用途是遗物属性，不是独立类别）。"""
     name: str
     effect: str
-    tags: list[str] = field(default_factory=list)
+    tags: list[str]
     # 遗物持有数量不受死者之页限制；enabled=False 表示仍持有、但暂不生效。
-    # 常规同时启用件数另受 Entity.enabled_relic_limit 限制；旧档缺此键一律默认 True。
-    enabled: bool = True
+    # 2026-12-10：启用槽上限已删除；状态由明灭等规则负责。旧档缺此键一律默认 True。
+    enabled: bool
+    # 【偏执】（2026-12-11 用户裁定）：别人对该遗物产生的一切操作或影响均受到限制；
+    # 只有持有者本人可以操作自己的【偏执】遗物。正常使用/触发造成的耐久变化照常发生。
+    # 旧名“永恒”；字段名 eternal 保留为兼容存储名。
+    eternal: bool
+    # 耐久/使用次数（原消耗品字段；普通无耐久遗物保持 None/不写入）。
+    current_uses: Optional[int]
+    max_uses: Optional[int]
+    # kind: normal(普通) / sculpture(雕塑，1耐久=15伤害或20格挡)
+    #       / dragon_heart(龙心谷"炼心"产出，耐久=可抵消的同类型代价点数)
+    #       / artifact(原法器迁移标记)
+    kind: str
+    # dragon_heart 专用：可抵消的代价类型（生命/血限/速度）
+    dragon_heart_type: str
+    # 计数型消耗品的进度（如血翼累计失去血限换耐久）。
+    progress: int
+    # 【改造】并入的来源快照；未参与过改造时为空。
+    merged_sources: list
+
+    def __init__(self, name: str = "", effect: str = "", tags=None, enabled: bool = True,
+                 eternal: bool = False, current_uses: Optional[int] = None,
+                 max_uses: Optional[int] = None, kind: str = "normal",
+                 dragon_heart_type: str = "", progress: int = 0,
+                 merged_sources=None, **_ignored):
+        self.name = name
+        self.effect = effect
+        self.tags = list(tags or [])
+        self.enabled = bool(enabled)
+        self.eternal = bool(eternal)
+        self.current_uses = None if current_uses is None else int(current_uses)
+        self.max_uses = None if max_uses is None else int(max_uses)
+        self.kind = kind or "normal"
+        self.dragon_heart_type = dragon_heart_type or ""
+        self.progress = int(progress or 0)
+        self.merged_sources = list(merged_sources or [])
+        self.__post_init__()
 
     def __post_init__(self):
         # 实体、本局遗物与死斗对手的旧档都会重新构造 Relic，描述统一随规则升级。
         if self.name == MONSTER_MANA_RELIC:
             self.effect = MONSTER_MANA_RELIC_EFFECT
 
-    def to_dict(self) -> dict:
-        # getattr 防旧 pickle 存档：旧对象没有 enabled 字段，按默认启用读。
-        return {"name": self.name, "effect": self.effect, "tags": self.tags,
-                "enabled": getattr(self, "enabled", True)}
+    @property
+    def is_eternal(self) -> bool:
+        """【偏执】词条（旧名：永恒）：仅持有者本人可操作。"""
+        if bool(getattr(self, "eternal", False)):
+            return True
+        tags = getattr(self, "tags", []) or []
+        return "偏执" in tags or "永恒" in tags
 
-
-# 每只怪物出厂自带的遗物：[回始]获得法限等量的法力和异变。
-# 定义在此而非 monsters.py：授予发生在 Entity.__post_init__，效果判定在 combat.py，
-# 两侧都要引用，放 models 可避免 monsters ↔ combat 的循环导入。
-MONSTER_MANA_RELIC = "痛苦的偏爱"
-MONSTER_MANA_RELIC_EFFECT = "[回始]获得等同[法限]的法力和【异变】"
-
-
-@dataclass
-class Consumable:
-    """消耗品"""
-    name: str
-    effect: str
-    current_uses: int = 1
-    max_uses: int = 1
-    # kind: normal(普通) / sculpture(雕塑，1耐久=15伤害或20格挡)
-    #       / dragon_heart(龙心谷"炼心"产出，耐久=可抵消的同类型代价点数)
-    kind: str = "normal"
-    # dragon_heart 专用：可抵消的代价类型（生命/血限/速度）
-    dragon_heart_type: str = ""
-    # 计数型消耗品的进度（2026-10-23：血翼「累计失去100%[血限]的生命」）。
-    # 满一个阈值即兑换 1 点耐久，余数留在这里继续滚存。
-    progress: int = 0
-    # 【改造】（扭曲都市专属行动，2026-11-01 由【维修】改做）并入本条的其它消耗品。
-    # 每项是原条目的字段快照（name/effect/kind/...）：使用本条时按顺序逐条结算这些
-    # 原始效果，本条自身效果留在 name/effect 与第一项里，不重复登记。
-    merged_sources: list = field(default_factory=list)
+    # ---- 耐久/可用性（兼容原 Consumable 语义） ----
+    @property
+    def has_durability(self) -> bool:
+        return getattr(self, "max_uses", None) is not None
 
     @property
     def is_depleted(self) -> bool:
-        return self.current_uses <= 0
+        uses = getattr(self, "current_uses", None)
+        return uses is not None and int(uses) <= 0
 
     # 被动型效果来源：它们在持有期间自动生效，不能手动「使用」。
     PASSIVE_SOURCE_KINDS = ("dragon_heart",)
     PASSIVE_SOURCE_NAMES = ("万钧印",)
 
     def effect_sources(self) -> list:
-        """本条目的全部效果来源（自身 ＋ 改造并入的来源）。
-
-        未参与过改造时只有自身一项；被动型来源（龙心／万钧印）也在这里，
-        所以持有判定（如万钧印改道、龙心抵扣代价）在改造后同样能看见它们。
-        """
-        if self.merged_sources:
-            return [dict(source) for source in self.merged_sources]
+        """本条目的全部效果来源（自身 ＋ 改造并入的来源）。"""
+        merged = getattr(self, "merged_sources", None) or []
+        if merged:
+            return [dict(source) for source in merged]
         return [{"name": self.name, "effect": self.effect, "kind": self.kind,
-                 "dragon_heart_type": self.dragon_heart_type}]
+                 "dragon_heart_type": getattr(self, "dragon_heart_type", "")}]
 
     def source_named(self, name: str) -> Optional[dict]:
         """按名称取一个已被并入（或自身）的效果来源。"""
@@ -215,33 +228,117 @@ class Consumable:
                 or source.get("name") in cls.PASSIVE_SOURCE_NAMES)
 
     def use(self) -> int:
+        if self.current_uses is None:
+            return -1
         if self.is_depleted:
             return 0
         self.current_uses -= 1
-        return self.current_uses
+        return int(self.current_uses)
 
-    def merge(self, other: 'Consumable') -> bool:
-        """合并相同消耗品（雕塑等绑定特定怪物的不可合并）"""
+    def merge(self, other: "Relic") -> bool:
+        """合并相同可叠耐久遗物（雕塑/特殊kind不可合并）。"""
         if self.name != other.name or self.effect != other.effect:
             return False
-        if self.kind != "normal" or other.kind != "normal":
+        if getattr(self, "kind", "normal") != "normal" or getattr(other, "kind", "normal") != "normal":
             return False
-        self.current_uses += other.current_uses
-        self.max_uses += other.max_uses
+        if self.current_uses is None or other.current_uses is None:
+            return False
+        self.current_uses = int(self.current_uses) + int(other.current_uses)
+        self.max_uses = int(self.max_uses or 0) + int(other.max_uses or 0)
         return True
 
     def to_dict(self) -> dict:
-        return {
-            "name": self.name,
-            "effect": self.effect,
-            "current_uses": self.current_uses,
-            "max_uses": self.max_uses,
-            "is_depleted": self.is_depleted,
-            "kind": self.kind,
-            "dragon_heart_type": self.dragon_heart_type,
-            "progress": self.progress,
-            "merged_sources": [dict(source) for source in self.merged_sources],
-        }
+        # getattr 防旧 pickle 存档：旧对象没有新增字段时按默认值读。
+        d = {"name": self.name, "effect": self.effect, "tags": list(getattr(self, "tags", []) or []),
+             "enabled": getattr(self, "enabled", True)}
+        if self.is_eternal:
+            d["eternal"] = True
+        if getattr(self, "current_uses", None) is not None:
+            d["current_uses"] = int(self.current_uses)
+            d["max_uses"] = int(self.max_uses or 0)
+            d["is_depleted"] = self.is_depleted
+        kind = getattr(self, "kind", "normal")
+        if kind and kind != "normal":
+            d["kind"] = kind
+        dragon_heart_type = getattr(self, "dragon_heart_type", "")
+        if dragon_heart_type:
+            d["dragon_heart_type"] = dragon_heart_type
+        progress = int(getattr(self, "progress", 0) or 0)
+        if progress:
+            d["progress"] = progress
+        merged = getattr(self, "merged_sources", None) or []
+        if merged:
+            d["merged_sources"] = [dict(source) for source in merged]
+        return d
+
+
+# 每只怪物出厂自带的遗物：[回始]获得法限等量的法力和异变。
+# 定义在此而非 monsters.py：授予发生在 Entity.__post_init__，效果判定在 combat.py，
+# 两侧都要引用，放 models 可避免 monsters ↔ combat 的循环导入。
+MONSTER_MANA_RELIC = "痛苦的偏爱"
+MONSTER_MANA_RELIC_EFFECT = "[回始]获得等同[法限]的法力和【异变】"
+
+
+class Consumable(Relic):
+    """兼容旧名：原“消耗品”已并入遗物（E3）。新代码应使用 Relic。
+
+    保留旧构造签名 Consumable(name, effect, current_uses=1, max_uses=1, kind="normal", ...)
+    以兼容现有代码与旧存档反序列化。
+    """
+
+    def __init__(self, name: str = "", effect: str = "", current_uses: int = 1, max_uses: int = 1,
+                 kind: str = "normal", dragon_heart_type: str = "", progress: int = 0,
+                 merged_sources: list = None, **kwargs):
+        # 容忍旧字典里的 is_depleted/未知键。
+        tags = kwargs.pop("tags", []) or []
+        enabled = kwargs.pop("enabled", True)
+        eternal = kwargs.pop("eternal", False)
+        kwargs.pop("is_depleted", None)
+        # 允许全关键字构造（Consumable(**d)）。
+        if "name" in kwargs:
+            name = kwargs.pop("name")
+        if "effect" in kwargs:
+            effect = kwargs.pop("effect")
+        if "current_uses" in kwargs:
+            current_uses = kwargs.pop("current_uses")
+        if "max_uses" in kwargs:
+            max_uses = kwargs.pop("max_uses")
+        if "kind" in kwargs:
+            kind = kwargs.pop("kind")
+        if "dragon_heart_type" in kwargs:
+            dragon_heart_type = kwargs.pop("dragon_heart_type")
+        if "progress" in kwargs:
+            progress = kwargs.pop("progress")
+        if "merged_sources" in kwargs:
+            merged_sources = kwargs.pop("merged_sources")
+        # 忽略其余未知旧字段，避免旧档阻塞。
+        super().__init__(
+            name=name, effect=effect, tags=list(tags), enabled=enabled, eternal=eternal,
+            current_uses=int(current_uses) if current_uses is not None else None,
+            max_uses=int(max_uses) if max_uses is not None else None,
+            kind=kind or "normal", dragon_heart_type=dragon_heart_type or "",
+            progress=int(progress or 0), merged_sources=list(merged_sources or []),
+        )
+
+
+def _coerce_relic(value) -> Relic:
+    """旧存档/旧代码兼容：Consumable 或 dict -> Relic。"""
+    if isinstance(value, Relic):
+        return value
+    if isinstance(value, dict):
+        d = dict(value)
+        # 旧消耗品字典（有 current_uses/max_uses）仍走 Consumable 构造以保留默认。
+        if "current_uses" in d or "max_uses" in d or d.get("kind") in ("sculpture", "dragon_heart"):
+            return Consumable(**d)
+        d.pop("is_depleted", None)
+        return Relic(**{k: v for k, v in d.items() if k in {
+            "name", "effect", "tags", "enabled", "eternal", "current_uses", "max_uses",
+            "kind", "dragon_heart_type", "progress", "merged_sources",
+        }})
+    raise TypeError(f"无法转换为遗物: {type(value)!r}")
+
+# 兼容旧代码引用 Consumable.PASSIVE_SOURCE_*/source_is_passive（Relic 已承载）。
+
 
 
 @dataclass
@@ -877,7 +974,7 @@ class Entity:
         - 【龙族利爪】：攻击力 = 当前法力×2。
         - 【全力】：攻击力锁定 = [法限]，不再随当前法力下降。
         同域相反约束按实际后生效覆盖，不以名字、X、资源种类或∞固定优先级。
-        【定型】锁定其生效时的攻击力/攻击次数；费用仍正常改变法力/速度资源。
+        费用仍正常改变法力/速度资源。
         """
         from .effect_overrides import resolve
         power = resolve(self, "attack_power", self.current_mana, {
@@ -885,9 +982,6 @@ class Entity:
             "全力": lambda status, old: self.mana_limit,
             "强化": lambda status, old: old + status.value,
             "弱化": lambda status, old: old - status.value,
-            # 2026-11-09：【献锋】的攻击力代价是**本回合**减益（状态随回终到期复原）。
-            "献锋": lambda status, old: old - status.value,
-            "定型": lambda status, old: status.effect_data.setdefault("attack_power", old),
         })
         return max(0, power)
 
@@ -920,18 +1014,7 @@ class Entity:
     def daowen_capacity(self) -> int:
         return self._kind_capacity("道纹")
 
-    @property
-    def enabled_relic_limit(self) -> int:
-        """常规可同时启用的遗物件数＝ceil(血限 / 30)（向上取整）。
-
-        （重构1）：遗物不再占死者之页，改为**启用槽位**限制。
-        1~30 血限 → 1 件；31~60 → 2 件；61~90 → 3 件，以此类推。
-        战斗中的临时突破（【赦免】强制启用、【交易】发现、【豪夺】夺取来的
-        已启用遗物）不走本上限；战终再由
-        `GameState.enforce_enabled_relic_limit` 压回。
-        """
-        blood = int(getattr(self, "blood_limit", 0) or 0)
-        return max(0, (max(0, blood) + 29) // 30)
+    # 2026-12-10 裁定：删除启用槽上限（ceil(血限/30)）及配套。遗物启用/停用状态由明灭负责。
 
     @property
     def enabled_relics(self) -> list:
@@ -939,10 +1022,7 @@ class Entity:
         return [r for r in getattr(self, "relics", []) or []
                 if getattr(r, "enabled", True)]
 
-    @property
-    def relic_capacity(self) -> int:
-        """"遗物承载"现在的含义＝可同时启用的件数（旧"占页数"口径已废弃）。"""
-        return self.enabled_relic_limit
+    # 2026-12-10 裁定：启用槽上限已删除，relic_capacity 不再有语义。
 
     @property
     def action_cost_penalty(self) -> int:
@@ -1423,7 +1503,7 @@ class Entity:
             "death_page_count": self.load_capacity, "pages_used": self.pages_used,
             "deferred_damage": [dict(entry) for entry in getattr(self, "deferred_damage", [])],
             "pending_exhaust_mana": int(getattr(self, "pending_exhaust_mana", 0) or 0),
-            "consumables": [item.to_dict() for item in getattr(self, "consumables", [])],
+            # E3：新存档不再暴露独立 consumables 类别；耐久遗物并入 relics。
             "amnesia_refundable": [inst.dao_wen.name for inst in self.refundable_daowen()],
             "daowen_cooldowns": {
                 k: {"battles": int(getattr(v, "cooldown_remaining", 0)),
@@ -1433,7 +1513,7 @@ class Entity:
             "ice_frozen_daowen": [k for k, v in self.dao_wen.items()
                                   if getattr(v, "ice_frozen", False)],
             "spells": [s.name for s in self.spells],
-            "relics": [r.to_dict() for r in self.relics],
+            "relics": [r.to_dict() for r in self.relics] + [c.to_dict() for c in getattr(self, "consumables", []) or []],
             "status_effects": [
                 {"name": s.name, "value": s.value, "rounds": s.remaining_rounds,
                  "source": s.source, "scope": s.scope, "polarity": s.polarity,
@@ -2045,44 +2125,14 @@ class GameState:
         return {r.name for r in self.relics if getattr(r, "enabled", True)}
 
     def note_relic_gained(self, relic: Relic) -> None:
-        """合法获得遗物的统一归口：默认启用，启用槽位满则**停用入库**。
+        """合法获得遗物的统一归口：默认启用（2026-12-10：启用槽上限已删除）。
 
-        （重构1）：
-        - 持有不再受十页限制（遗物已脱离死者之页），所以这里永不报错/回滚；
-        - 常规获得（世界事件、地图拾取、商店、开局发现…）按
-          `ceil(血限/30)` 的启用槽位归位：满了就 `enabled=False` 入库，
-          玩家可事后用 `set_active_relics` / `toggle_relic` 换进来；
-        - **战斗中**获得的遗物（【交易】发现、【豪夺】夺取…）直接启用，
-          允许临时突破上限，战终统一压回，见 `enforce_enabled_relic_limit`。
+        持有不再受十页限制（遗物已脱离死者之页），所以这里永不报错/回滚。
+        遗物启用/停用状态由明灭负责；不再有启用槽上限/临时突破/战终收口。
         """
-        if self.phase == "in_combat":
-            relic.enabled = True
-            return
-        limit = self.player.enabled_relic_limit if self.player is not None else 0
-        already = len([r for r in self.relics
-                       if getattr(r, "enabled", True) and r is not relic])
-        relic.enabled = already < limit
+        relic.enabled = True
 
-    def enforce_enabled_relic_limit(self) -> list:
-        """把已启用遗物压回 `ceil(血限/30)`，按持有顺序保留前 N 件。
-
-        战终（含【交易】临时遗物清除、到期归还之后）调用一次；返回被停用
-        的遗物名，便于写进战终结算日志。返回空表示没有超限。
-        """
-        player = self.player
-        if player is None:
-            return []
-        limit = player.enabled_relic_limit
-        kept = 0
-        disabled = []
-        for relic in self.relics:
-            if not getattr(relic, "enabled", True):
-                continue
-            kept += 1
-            if kept > limit:
-                relic.enabled = False
-                disabled.append(relic.name)
-        return disabled
+    # 2026-12-10 裁定：删除 enforce_enabled_relic_limit（启用槽上限全套删除）。
 
     def _relic_pool_for(self, entity: Optional[Entity]) -> list:
         """按实体归属找遗物池（与 _relic_object 的三分支同一口径）。"""
@@ -2094,66 +2144,8 @@ class GameState:
             return self.opponent_relics
         return getattr(entity, "relics", None) or []
 
-    def set_active_relics(self, names, entity: Optional[Entity] = None) -> tuple:
-        """把遗物的启用集合设为 names（战始/局外/战斗中整理）。
-
-        2026-11-10 裁定：启用槽**战斗中也可切换**。entity 缺省＝玩家；
-        传敌方轮回者/怪物等实体时改操作其归属池（口径同 _relic_object）。
-        返回 (True, None) 或 (False, 错误文案)。启用件数不得超过
-        `ceil(血限/30)`；未列名的已持有遗物一律置为停用（仍持有，不丢弃）。
-        """
-        target = entity if entity is not None else self.player
-        if target is None:
-            return False, "没有玩家"
-        if (not isinstance(names, list)
-                or any(not isinstance(n, str) or not n for n in names)):
-            return False, "active_relics必须是遗物名字符串列表"
-        if len(set(names)) != len(names):
-            return False, "active_relics不得重复"
-        pool = self._relic_pool_for(target)
-        owned = {r.name for r in pool}
-        unknown = [n for n in names if n not in owned]
-        if unknown:
-            return False, f"未持有遗物：{'、'.join(unknown)}"
-        limit = target.enabled_relic_limit
-        if len(names) > limit:
-            return False, (f"同时启用的遗物不得超过{limit}件"
-                           f"（ceil(血限{target.blood_limit}/30)={limit}），"
-                           f"当前提交{len(names)}件")
-        wanted = set(names)
-        for relic in pool:
-            relic.enabled = relic.name in wanted
-        return True, None
-
-    def toggle_relic(self, name, entity: Optional[Entity] = None) -> tuple:
-        """切换单件遗物的启用/停用（2026-11-10 起**战斗中也可用**）。
-
-        entity 缺省＝玩家；传敌方轮回者/怪物等实体时操作其归属池。
-        返回 (True, 现在是否启用) 或 (False, 错误文案)。停用永远允许；
-        **启用**受 `ceil(血限/30)` 的启用槽位限制：槽位已满时须先停用
-        另一件，或改用 `set_active_relics` 一次性改选。
-        """
-        target = entity if entity is not None else self.player
-        if target is None:
-            return False, "没有玩家"
-        if not isinstance(name, str) or not name:
-            return False, "relic_name必须是遗物名字符串"
-        pool = self._relic_pool_for(target)
-        relic = next((r for r in pool if r.name == name), None)
-        if relic is None:
-            return False, f"未持有遗物：{name}"
-        if getattr(relic, "enabled", True):
-            relic.enabled = False
-            return True, False
-        limit = target.enabled_relic_limit
-        # 玩家侧遗物挂在 GameState.relics（不是 player.relics），统一经归属池读。
-        enabled_now = len([r for r in pool if getattr(r, "enabled", True)])
-        if enabled_now >= limit:
-            return False, (f"已启用遗物{enabled_now}件，达到上限{limit}件"
-                           f"（ceil(血限{target.blood_limit}/30)）；"
-                           f"请先停用一件，或用set_active_relics一次性改选")
-        relic.enabled = True
-        return True, True
+    # 2026-12-10 裁定：删除 set_active_relics/toggle_relic 免费配装。
+    # 遗物启用/停用状态由明灭负责（本人自指也走明灭，付生命12X）。
 
     def huangfu_grants(self) -> set:
         """【黄符】授予登记：{(ally_runtime_id, spell_name)}。
@@ -2440,11 +2432,17 @@ class GameState:
             "employees": [e.to_dict() for e in self.employees],
             "temp_friends": [t.to_dict() for t in self.temp_friends],
             "enemies": [e.to_dict() for e in self.enemies],
-            "relics": [r.to_dict() for r in self.relics],
-            "consumables": [c.to_dict() for c in self.consumables],
+            # E3：新存档不暴露独立 consumables/artifacts 类别；耐久遗物与法器并入 relics。
+            "relics": (
+                [r.to_dict() for r in self.relics]
+                + [c.to_dict() for c in (getattr(self, "consumables", []) or [])]
+                + [{"name": n, "effect": "", "kind": "artifact", "tags": ["法器遗物"], "enabled": True}
+                   for n in (getattr(self, "artifacts_owned", []) or [])
+                   if not any(getattr(r, "name", "") == n and getattr(r, "kind", "") == "artifact"
+                              for r in self.relics)]
+            ),
             "resonance": self.resonance,
             "dragon_hearts": [d.to_dict() for d in self.dragon_hearts],
-            "artifacts": self.artifacts,
             "death_book_wisdom": self.death_book_wisdom,
             "death_book_legacies": self.death_book_legacies,
             "sealed_candidate": self.sealed_candidate,

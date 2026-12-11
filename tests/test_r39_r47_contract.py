@@ -413,7 +413,7 @@ def test_r44_illegal_no_negative_from_zero(tmp_path):
 def test_r45_normal_fake_note_applies_before_durability(tmp_path):
     engine = _engine(tmp_path); player, _ = _combat(engine)
     engine.state.consumables = [Consumable("假钞贴", "使用后获得20[假碎片]", 2, 2)]
-    result = engine.execute_action("consume_item", {"name": "假钞贴"})
+    result = engine.execute_action("use_relic", {"name": "假钞贴"})
     assert result["success"] and engine.state.fake_shards == 20
     assert engine.state.consumables[0].current_uses == 1
 
@@ -423,7 +423,7 @@ def test_r45_boundary_red_spring_requires_exact_eight(tmp_path):
     engine.event_pool.current = None  # 本测试只覆盖物品；待结算事件会按全局门禁阻止其它行动。
     engine.state.consumables = [Consumable("赤泉囊", "", 6, 6)]
     engine.state.player.current_hp = 50
-    result = engine.execute_action("consume_item", {
+    result = engine.execute_action("use_relic", {
         "name": "赤泉囊", "heal_allocations": [{"target_ref": "player:0", "amount": 8}],
     })
     assert result["success"] and engine.state.player.current_hp == 58
@@ -433,7 +433,7 @@ def test_r45_boundary_red_spring_requires_exact_eight(tmp_path):
 def test_r45_illegal_unknown_effect_does_not_consume(tmp_path):
     engine = _engine(tmp_path); _combat(engine)
     engine.state.consumables = [Consumable("未知物", "无法解析", 2, 2)]
-    result = engine.execute_action("consume_item", {"name": "未知物"})
+    result = engine.execute_action("use_relic", {"name": "未知物"})
     assert not result["success"] and engine.state.consumables[0].current_uses == 2
 
 
@@ -446,20 +446,20 @@ def test_r45_all_current_named_consumable_handlers(tmp_path):
         Consumable("活性土壤", "", 1, 1),
     ]
     engine.state.consumables = items
-    shot = engine.execute_action("consume_item", {"name": "破障晶", "mode": "发射", "target_ref": "enemy:0"})
+    shot = engine.execute_action("use_relic", {"name": "破障晶", "mode": "发射", "target_ref": "enemy:0"})
     assert shot["success"] and enemy.current_hp == 85 and enemy.shield == 20
-    mask = engine.execute_action("consume_item", {"name": "洗劫面具"})
+    mask = engine.execute_action("use_relic", {"name": "洗劫面具"})
     assert mask["success"] and engine.combat.bizhong_remaining(player) == 2
-    bottle = engine.execute_action("consume_item", {
+    bottle = engine.execute_action("use_relic", {
         "name": "龙血瓶", "amount": 3, "target_ref": "player:0",
     })
     assert bottle["success"] and player.current_hp == 83 and items[2].current_uses == 7
-    mud = engine.execute_action("consume_item", {"name": "绝息淤泥"})
+    mud = engine.execute_action("use_relic", {"name": "绝息淤泥"})
     assert mud["success"] and engine.state.event_modifiers["escape_at_battle_end"] is True
     engine.state.combat_subphase = "await_round_start"
     engine.state.current_round = 0
     player.current_mana = 5
-    soil = engine.execute_action("consume_item", {
+    soil = engine.execute_action("use_relic", {
         "name": "活性土壤", "x": 5, "dm_approved": True,
         "friend": {"name": "芽", "attack_count": 0, "attack_power": 0, "blood_limit": 6},
     })

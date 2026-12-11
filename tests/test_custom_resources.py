@@ -126,7 +126,7 @@ def test_define_consumable_uses_declared_effects_and_durability():
 
     item = next(c for c in engine.state.consumables if c.name == "回春散")
     before = engine.state.player.actions_used_this_round
-    used = engine.execute_action("consume_item", {"name": "回春散"})
+    used = engine.execute_action("use_relic", {"name": "回春散"})
     assert used["success"], used
     assert engine.state.player.current_hp == 55
     assert item.current_uses == 1
@@ -293,7 +293,7 @@ def test_triggered_consumable_cannot_be_used_manually():
     }
     assert engine.execute_action("define_resource", {"spec": spec})["success"]
     item = next(c for c in engine.state.consumables if c.name == "余烬粉")
-    denied = engine.execute_action("consume_item", {"name": "余烬粉"})
+    denied = engine.execute_action("use_relic", {"name": "余烬粉"})
     assert not denied["success"]
     assert "被动触发型" in denied["error"]
     assert item.current_uses == 2

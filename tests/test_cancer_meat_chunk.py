@@ -78,7 +78,7 @@ def test_meat_chunk_heals_ten_and_excludes_cancer_accumulation(tmp_path):
     total_before = player.total_healed
     battle_before = player.healed_this_battle
 
-    r = engine.execute_action("consume_item", {"name": "无限肉块"})
+    r = engine.execute_action("use_relic", {"name": "无限肉块"})
 
     assert r["success"], r
     assert r["result"]["heal"]["actual_heal"] == 10

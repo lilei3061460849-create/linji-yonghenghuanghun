@@ -99,7 +99,8 @@ def test_can_learn_same_region_after_owning_one():
     e.state.player.dao_wen["超频"] = DaoWenInstance(
         DaoWen(name="超频", formula="", cost_type="消耗",
                cost_formula="X", effect_formula=""))
-    for dw in ("定型", "坏死"):
+    # 2026-12-10：定型已删除，改用仍有效的同区道纹。
+    for dw in ("变形", "坏死"):
         assert _learn(e, dw)["success"], f"同副本专属道纹{dw}应可学习"
 
 
@@ -130,7 +131,8 @@ def test_first_exclusive_cannot_be_learned_directly():
     """边界：未持有任何本副本专属道纹时，不能直接学习第一个"""
     e = _engine("龙心谷")
     e = _engine("扭曲都市")
-    r = _learn(e, "定型")
+    # 2026-12-10：定型已删除，改用仍有效的同区道纹。
+    r = _learn(e, "变形")
     assert not r["success"]
     assert "残韵" in r["error"]
 

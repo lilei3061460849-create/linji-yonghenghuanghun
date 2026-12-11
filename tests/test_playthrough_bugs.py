@@ -383,7 +383,7 @@ def test_canhai_heals_twenty_and_adds_mutation_ten():
     p.current_hp = 25
     engine.state.consumables.append(Consumable(
         name="残骸", effect="局内使用恢复20生命并获得异变10", current_uses=1, max_uses=1))
-    r = engine.execute_action("consume_item", {"name": "残骸"})
+    r = engine.execute_action("use_relic", {"name": "残骸"})
     assert r["success"], r
     assert p.current_hp == 45
     assert r["result"]["heal"]["actual_heal"] == 20
@@ -398,7 +398,7 @@ def test_canhai_at_full_hp_tracks_overheal():
     assert p.current_hp == p.blood_limit == EXP_BLOOD
     engine.state.consumables.append(Consumable(
         name="残骸", effect="局内使用恢复20生命并获得异变10", current_uses=1, max_uses=1))
-    r = engine.execute_action("consume_item", {"name": "残骸"})
+    r = engine.execute_action("use_relic", {"name": "残骸"})
     assert r["success"]
     assert p.current_hp == EXP_BLOOD
     assert r["result"]["heal"]["actual_heal"] == 0
@@ -413,7 +413,7 @@ def test_canhai_missing_item_fails():
     engine = _engine("canhai_invalid")
     p = engine.state.player
     p.current_hp = 25
-    r = engine.execute_action("consume_item", {"name": "残骸"})
+    r = engine.execute_action("use_relic", {"name": "残骸"})
     assert r["success"] is False
     assert p.current_hp == 25
     assert p.mutation_count == 0

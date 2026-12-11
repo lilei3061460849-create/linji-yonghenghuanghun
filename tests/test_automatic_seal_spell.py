@@ -65,11 +65,12 @@ def test_defined_seal_spell_triggers_at_own_turn_end():
     speed_before = p.current_speed
     mutation_before = p.mutation_count
     hp_before = monster.current_hp
-    # 真实 TacticalAI 执行本回合主动行动（单行动契约：一手【杀伐】）；
+    # 真实 TacticalAI 执行本回合主动行动（单行动契约：一手主动道纹）；
     # 镇魔印不应被当作主动封印候选。
     actions = TacticalAI(e).take_turn()
     assert len(actions) == 1, actions
-    assert "杀伐" in actions[0].get("action", ""), actions
+    # 2026-12-10：阴阳等先天道纹也是合法主动输出，不强绑定杀伐。
+    assert any(k in actions[0].get("action", "") for k in ("杀伐", "阴阳", "普攻", "结算一轮攻击")), actions
     assert p.actions_used_this_round == p.action_count == 1   # 基础 1 出手
     assert p.current_speed == speed_before, "道纹不应消耗速度"
     # 注意：本夹具玩家遗物【蚀命刻尺】会让目标付 1 血限作代价，故与 blood_limit 比较

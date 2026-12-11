@@ -16,19 +16,19 @@ def setup():
 def test_shot_preserves_shield_and_can_use_both_modes():
     e, p, m, item = setup()
     m.shield = 100
-    assert e.execute_action("consume_item", {"name": item.name, "mode": "发射", "target_ref": "enemy:0"})["success"]
+    assert e.execute_action("use_relic", {"name": item.name, "mode": "发射", "target_ref": "enemy:0"})["success"]
     assert m.current_hp == 85 and m.shield == 100
-    assert e.execute_action("consume_item", {"name": item.name, "mode": "破障"})["success"]
+    assert e.execute_action("use_relic", {"name": item.name, "mode": "破障"})["success"]
     e.combat._apply_hostile_damage(m, 9, source=p)
     assert m.current_hp == 76 and m.shield == 100
     assert item.current_uses == 0
-    assert not e.execute_action("consume_item", {"name": item.name, "mode": "破障"})["success"]
+    assert not e.execute_action("use_relic", {"name": item.name, "mode": "破障"})["success"]
 
 
 def test_buff_refreshes_expires_and_does_not_ignore_reduction_or_cap():
     e, p, m, item = setup()
     for _ in range(2):
-        assert e.execute_action("consume_item", {"name": item.name, "mode": "破障"})["success"]
+        assert e.execute_action("use_relic", {"name": item.name, "mode": "破障"})["success"]
     assert sum(s.remaining_rounds for s in p.status_effects if s.name == "贯穿") == 1
     m.shield = 100
     m.relics.append(Relic("叠鳞甲", ""))
@@ -47,16 +47,16 @@ def test_buff_refreshes_expires_and_does_not_ignore_reduction_or_cap():
     {"mode": "发射", "target_ref": "player:0"}, {"mode": "破障", "target_ref": "enemy:0"}])
 def test_invalid_requests_do_not_spend(params):
     e, p, m, item = setup()
-    assert not e.execute_action("consume_item", {"name": item.name, **params})["success"]
+    assert not e.execute_action("use_relic", {"name": item.name, **params})["success"]
     assert item.current_uses == 2 and not p.has_status("贯穿")
 
 
 def test_outside_combat_or_dead_target_rejected():
     e, p, m, item = setup()
     m.is_alive = False
-    assert not e.execute_action("consume_item", {"name": item.name, "mode": "发射", "target_ref": "enemy:0"})["success"]
+    assert not e.execute_action("use_relic", {"name": item.name, "mode": "发射", "target_ref": "enemy:0"})["success"]
     e.state.phase = "pre_battle"
-    assert not e.execute_action("consume_item", {"name": item.name, "mode": "破障"})["success"]
+    assert not e.execute_action("use_relic", {"name": item.name, "mode": "破障"})["success"]
     assert item.current_uses == 2
 
 

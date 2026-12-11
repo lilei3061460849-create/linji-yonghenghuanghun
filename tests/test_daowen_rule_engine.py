@@ -99,14 +99,12 @@ def test_zaisheng_merges_self_feeding_as_an_alternate_attack_cost():
     target = Entity("目标", "轮回者", blood_limit=100, current_hp=20,
                     mana_limit=10, current_mana=10)
     mana = DaoWenEngine.resolve("再生", 2, target=target)
-    attack = DaoWenEngine.resolve("献锋", 2, target=target)
 
     assert mana["cost_type"] == "消耗"
     assert mana["cost"] == 2
     assert mana["target_heal"] == 8
-    assert attack["cost_type"] == "攻击力"
-    assert attack["cost_attack"] == 2      # 2026-11-09 最简比：本回合攻击力1X
-    assert attack["target_heal"] == 8
+    # 2026-12-10 用户裁定删除【献锋】（原为再生衍生/攻击力支付途径）。
+    assert "献锋" not in DaoWenEngine.list_all()
     assert "自食" not in DaoWenEngine.list_all()
     # 2026-11-02 四面体三：曲解 强化⇄全速、弱化⇄全力（原「全力→曲解→再生」撤边）。
     assert ("弱化", "曲解", "全力") in ResonanceEngine.edges_of_region("通用")

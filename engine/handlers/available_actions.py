@@ -75,7 +75,7 @@ class AvailableActionsMixin:
             }
         if self.state.pending_item_choices:
             return {
-                "phase": "消耗品发现待选",
+                "phase": "遗物发现待选",
                 "actions": [{"type": "choose_discovered_item",
                              "item_name": name} for name in self.state.pending_item_choices],
                 "source": self.state.pending_item_source,
@@ -235,15 +235,8 @@ class AvailableActionsMixin:
                 "sub_action": "共鸣",
                 "tier": {1: "随机列3件候选并显式选择1件", 2: "支付15碎片自选"},
                 "name": "2档必填，当前遗物池名称"}},
-            {"action_type": "set_active_relics", "params_schema": {
-                "relic_names": "生效遗物名列表（自定义启用）：持有占死者之页，生效数不另限；"
-                               "未列名遗物仍持有、只是不生效；也可改在 battle_start 时用 active_relics 提交"},
-             "note": (f"当前生效：{sorted(self.state.enabled_relic_names())}；"
-                      f"死者之页：{self.state.player.pages_used}/{self.state.player.load_capacity}张"
-                      if self.state.player else "当前无玩家")},
-            {"action_type": "toggle_relic", "params_schema": {
-                "relic_name": "要切换启用/停用的单件遗物名；停用不释放死者之页，启用不另限数量"},
-             "note": "与 set_active_relics 互补：本行动只翻一件的启用状态"},
+            # 2026-12-10：set_active_relics / toggle_relic 已删除（启用槽上限/免费配装删除）。
+            # 遗物启用/停用由先天道纹【明灭】负责（含自指）。
         ]
         for region_action in self._get_region_actions():
             actions.append({
@@ -390,20 +383,21 @@ class AvailableActionsMixin:
     def _get_region_actions(self) -> list[dict]:
         if self.state.current_region == "扭曲都市":
             mergeable = []
-            for index, item in enumerate(self.state.consumables):
+            for index, item in enumerate(getattr(self.state, "consumables", []) or []):
                 mergeable.append({
-                    "item_ref": f"consumable:{index}", "name": item.name,
-                    "effect": item.effect, "current_uses": item.current_uses,
-                    "max_uses": item.max_uses,
+                    "item_ref": f"relic_item:{index}", "name": item.name,
+                    "effect": item.effect,
+                    "current_uses": getattr(item, "current_uses", None),
+                    "max_uses": getattr(item, "max_uses", None),
                     "passive_sources": [source["name"] for source in item.effect_sources()
-                                        if Consumable.source_is_passive(source)],
+                                        if item.source_is_passive(source)],
                     "sources": [source["name"] for source in item.effect_sources()]})
             return [{"id": "改造", "params_schema": {
-                "tier": {2: "合并2件不同名消耗品（0碎片）",
-                         3: "合并3件不同名消耗品（5碎片）",
-                         4: "合并4件不同名消耗品（12碎片）"},
+                "tier": {2: "合并2件不同名可用遗物（0碎片）",
+                         3: "合并3件不同名可用遗物（5碎片）",
+                         4: "合并4件不同名可用遗物（12碎片）"},
                 "names": mergeable,
-                "target": "接收全部效果的消耗品名，必须是names之一",
+                "target": "接收全部效果的遗物名，必须是names之一",
                 "constraint": ("names数量必须等于tier且互不同名；"
                                "被并入的条目从持有中移除，其当前耐久与耐久上限一并叠加到目标条目；"
                                "效果叠加为目标条目的效果文本；使用目标条目时逐条结算全部来源效果。"
@@ -565,9 +559,9 @@ class AvailableActionsMixin:
                     "spell_choices": "若触发法术，按法术选项完整提交",
                     **({"lianmin_cost": list(DaoWenEngine.PAYABLE_TYPES)}
                        if name == "怜悯" else {}),
-                    **({"relic_name": "目标可夺取的遗物或消耗品名；目标有多件时必须显式指定，同名跨种类时另加item_kind=relic/consumable，无可夺对象则本次发动被拒绝且不支付代价"}
+                    **({"relic_name": "目标可夺取的遗物名；目标有多件时必须显式指定，无可夺对象则本次发动被拒绝且不支付代价"}
                        if name == "豪夺" else {}),
-                    **({"item_name": "目标要重铸/销毁的那件消耗品名；目标有多件时必须显式指定，无消耗品则本次发动被拒绝且不支付代价"}
+                    **({"item_name": "目标要重铸/销毁的那件遗物名；目标有多件时必须显式指定，无可用遗物则本次发动被拒绝且不支付代价"}
                        if name in ("重铸", "回炉") else {}),
                     **({"corpse_name": "场上尸体名；多具时可显式指定，缺省取最近一具；无尸体则本次发动被拒绝且不支付代价"}
                        if name == "借尸" else {}),
@@ -623,18 +617,7 @@ class AvailableActionsMixin:
                 "action_type": "use_daowen", "available": max_x >= 1,
                 "params_schema": params_schema,
             })
-        # 遗物启用切换：战斗中不占出手、不结束回合（2026-11-10 裁定）；局外同一入口。
-        if self.state.relics:
-            actions.append({
-                "action_type": "toggle_relic",
-                "params_schema": {
-                    "relic_name": [{"name": r.name,
-                                    "enabled": bool(getattr(r, "enabled", True))}
-                                   for r in self.state.relics],
-                    "limit": player.enabled_relic_limit},
-                "note": "切换单件遗物启用/停用：不占出手、不结束回合；"
-                        "启用件数≤ceil(血限/30)，轮到你才能改",
-            })
+        # 2026-12-10：免费配装/启用槽上限已删除；遗物状态由明灭负责。
         for actor_ref, actor in refs.items():
             if actor is player or not self.state.on_player_side(actor):
                 continue
@@ -754,17 +737,26 @@ class AvailableActionsMixin:
                 "resonance_type": [n for n, v in self.state.resonance.items() if v > 0],
                 "source_daowen": "道纹名", "target_ref": target_options,
             }})
-        for item in self.state.consumables:
-            if not item.is_depleted:
+        # E3：可用遗物统一通过 use_relic 暴露（含原消耗品与有耐久遗物）。
+        seen_names = set()
+        for source in (list(getattr(self.state, "consumables", []) or []),
+                       [r for r in getattr(self.state, "relics", []) or []
+                        if getattr(r, "current_uses", None) is not None]):
+            for item in source:
+                if item.is_depleted or getattr(item, "current_uses", None) is None:
+                    continue
+                if item.name in seen_names:
+                    continue
+                seen_names.add(item.name)
                 schema: dict[str, Any] = {"name": item.name, "target_ref": target_options}
-                entry: dict[str, Any] = {"action_type": "consume_item",
+                entry: dict[str, Any] = {"action_type": "use_relic",
                                          "params_schema": schema,
                                          "uses_remaining": item.current_uses}
                 if item.name == "破障晶":
                     schema["mode"] = {"发射": "15点伤害，无视格挡与闪避", "破障": "自身本回合伤害无视格挡"}
                 if item.name in WING_MODES:
                     schema["mode"] = dict(WING_MODES[item.name])
-                    entry["note"] = "翼类消耗品：每次使用选一个 mode，耗 1 点耐久"
+                    entry["note"] = "翼类遗物：每次使用选一个 mode，耗 1 点耐久"
                 actions.append(entry)
         plight_options = self.combat.get_plight_evolution_options()
         actions.append({"action_type": "declare_evolution", "available": bool(plight_options),
@@ -831,7 +823,7 @@ class AvailableActionsMixin:
             {"action_type": "resolve_ally_phases", "params_schema": {
                 "actor_ref": ally_options,
                 "action": "发动道纹（含【阴阳】）用 use_daowen；"
-                          "施法用 cast；用消耗品用 consume_item；结束该友方回合用 skip",
+                          "施法用 cast；用可用遗物用 use_relic；结束该友方回合用 skip",
                 "note": "无指令时直接为该友方提交它自己的一个行动（规则正文·战斗行动「友方自主行动」）"},
              "available": bool(idle_allies),
              "note": "驱动一名未出手的[朋友]/[员工]进行它的行动（一次一个，各占该友方自己的出手）"},

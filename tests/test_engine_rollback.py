@@ -29,7 +29,7 @@ NATURAL_FAILURES = [
     ("use_daowen", {"daowen_name": "根本不存在的道纹", "x": 1}, ""),
     ("define_spell", {"spell": {"name": "", "required_daowen": [], "trigger_condition": "",
                                 "effect_flow": ""}}, ""),
-    ("consume_item", {"item_name": "不存在的消耗品"}, ""),
+    ("use_relic", {"item_name": "不存在的消耗品"}, ""),
 ]
 
 

@@ -685,23 +685,24 @@ class DamageDeathMixin:
             return {"raw_damage": amount, "actual_damage": 0, "shield_absorbed": 0,
                     "hp_after": target.current_hp, "died": False,
                     "blocked_by": "蒙蔽"}
-        # 【招架】（【庇护】衍生道纹）：适用于任意伤害。显式宣告，或目标身上挂着
-        # 预先施加的「招架」状态——后者在敌方回合内生效，不构成回合外行动。
-        # 【代价】与直接失去生命不是伤害，不走招架。
-        parry_failure: Optional[dict] = None
-        if not parry and target.has_status("招架"):
-            parry = True        # 预挂招架状态：每次受到伤害（含0伤害）消耗层数规则见 parry_hit_adjust
-        if parry and target.is_alive and damage_type != "代价":
-            raw_amount = amount
-            outcome, amount = self._declare_parry(target, damage=amount, declaring_actor=source)
-            if outcome is not None and outcome.get("parry_success") and amount <= 0:
-                return {"raw_damage": raw_amount, "actual_damage": 0, "shield_absorbed": 0,
+        # 【招架】已于 2026-12-10 用户裁定删除（预挂状态/临时宣告均不再生效）。
+        # parry 参数仅为兼容旧调用保留。
+        _ = parry  # compat no-op
+        # 【化力 X】：目标抵消 X 次0～∞伤害（2026-12-10 裁定原文）
+        # 次数型：每次受到伤害消耗1层；0伤害也消耗（按字面“0～∞伤害”）。
+        if damage_type != "代价":
+            huali_status = next((st for st in (getattr(target, "status_effects", []) or [])
+                                 if st.name == "化力" and not st.is_expired and int(getattr(st, "value", 0) or 0) > 0), None)
+            if huali_status is not None:
+                huali_status.value = int(huali_status.value or 0) - 1
+                if huali_status.value <= 0:
+                    try:
+                        target.status_effects.remove(huali_status)
+                    except ValueError:
+                        huali_status.value = 0
+                return {"raw_damage": amount, "actual_damage": 0, "shield_absorbed": 0,
                         "hp_after": target.current_hp, "died": False,
-                        "parry": outcome, "note": outcome.get("note", "")}
-            if outcome is not None and outcome.get("parry_success"):
-                parry_failure = outcome    # 减免后仍有余量：余量照常结算，明细记录招架
-            elif outcome is not None:
-                parry_failure = outcome    # 招架失败（无资格/法力不足等）：如实记录，照常结算
+                        "blocked_by": "化力", "huali_charges_left": max(0, int(getattr(huali_status, "value", 0) or 0))}
         # 结算生命周期：深度/预算保险丝与可追踪性统一由 ResolutionContext 记账
         # （见 engine/resolution.py）。阈值 64 与既有 MAX_EFFECT_CHAIN_DEPTH 同义，
         # 实测合法峰值 5，故行为不变——只在真出现 A→B→A 循环时截断成可诊断异常。
@@ -718,8 +719,7 @@ class DamageDeathMixin:
             try:
                 detail = self._apply_hostile_damage_inner(
                     target, amount, damage_type, source, damage_ctx, legacy_ctx)
-                if parry_failure is not None:
-                    detail["parry"] = parry_failure
+
                 # 饥荒的偏爱：造成实际伤害后，削减目标等量法限；当前法力同步封顶。
                 # 只在统一敌对伤害入口结算，避免道纹/攻击等不同来源重复触发。
                 # 复制份在原件完整落地（含招架/庇护整笔免疫、格挡、减伤、命零）之后
@@ -1396,8 +1396,10 @@ class DamageDeathMixin:
         sealed_names = {k for k, v in (tgt_sealed or {}).items() if v > 0}
         already_stolen = {k for k, v in (tgt_stolen or {}).items()
                           if isinstance(v, dict) and v.get("remaining", 0) > 0}
+        # 2026-12-11 用户裁定：【偏执】遗物不可被【豪夺】等外部操作夺取。
         return [relic.name for relic in tgt_list
-                if relic.name not in sealed_names and relic.name not in already_stolen]
+                if relic.name not in sealed_names and relic.name not in already_stolen
+                and not bool(getattr(relic, "is_eternal", False))]
 
     def _consumable_container_of(self, entity: Entity) -> list:
         """实体实际存放消耗品的列表（玩家侧 = GameState.consumables）。"""
@@ -1425,7 +1427,8 @@ class DamageDeathMixin:
                           if isinstance(v, dict) and v.get("remaining", 0) > 0}
         return [item.name for item in tgt_list
                 if item.name not in already_stolen
-                and int(getattr(item, "current_uses", 0)) > 0]
+                and int(getattr(item, "current_uses", 0)) > 0
+                and not bool(getattr(item, "is_eternal", False))]
 
     def _item_steal_candidates(self, target: Entity) -> list[tuple[str, str]]:
         """【豪夺】可夺对象 [(种类, 名称)]：遗物在前、消耗品在后。

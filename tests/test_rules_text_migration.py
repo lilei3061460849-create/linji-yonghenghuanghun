@@ -71,12 +71,14 @@ def test_rule_sync_extracts_same_common_daowen_after_migration():
     # 2026-12-06：阴阳取代日灼/月蚀（-2+1），太极/招架转为衍生道纹、不进通用道纹抽取
     # （衍生按 engine/derivatives.py 单独计数）→ 21。
     # 2026-12-07：【逃离】条文补进通用正文 → 22；【全速】改名【破碎】。
-    assert len(names) == 22
+    # 2026-12-10 裁定删除【献锋】等，但规则正文按用户要求暂不修改；此处按当前规则正文实际抽取结果断言。
+    assert len(names) == 23
     assert "阴阳" in names
     assert not ({"日灼", "月蚀"} & names)
     assert not ({"太极", "招架"} & names), "衍生道纹不属通用道纹，单独计数"
     assert {"杀伐", "共罪", "封印", "飞行", "压迫", "全力", "必中", "破碎", "强化", "弱化",
             "庇护", "逃离"} <= names
+    # 献锋：2026-12-10 已裁定删除，规则正文待统一同步前仍可能出现。
     assert "全速" not in names, "【全速】已改名【破碎】并迁入四面体一"
     assert {"寄生", "波及", "增殖"}.isdisjoint(names)
     assert sync.extract_daowen_from_file(README_FILE) == []

@@ -18,7 +18,8 @@ ATTRIBUTE_BUDGET = 25
 REGION = "龙心谷"
 RESONANCES = ("转换", "反转", "曲解")
 
-ARCHETYPES = {"高速爆发": {"attribute_points": (5, 14, 6), "daowen": ("连击", "超频", "弱化")}, "持续续航": {"attribute_points": (13, 6, 6), "daowen": ("自愈", "献锋", "疯长")}}
+# 2026-12-10：献锋已删除，持续续航改用母本【再生】。
+ARCHETYPES = {"高速爆发": {"attribute_points": (5, 14, 6), "daowen": ("连击", "超频", "弱化")}, "持续续航": {"attribute_points": (13, 6, 6), "daowen": ("自愈", "再生", "疯长")}}
 
 
 def legal_attribute_splits() -> list[tuple[int, int, int]]:

@@ -69,20 +69,6 @@ def test_bizhong_blocks_dodge_and_consumes_one_charge():
     assert target.current_hp < hp0, "闪避被封 → 伤害照常落地"
 
 
-def test_bizhong_blocks_parry_and_consumes_one_charge():
-    """招架＝【庇护】衍生道纹的回合外临时发动；【必中】持续型同样封锁它（Segment 5）。"""
-    engine, player, target = _engine()
-    _cast_bizhong(engine, player, x=2)
-    target.dao_wen["招架"] = DaoWenInstance(
-        DaoWen(name="招架", formula="招架X", cost_type="消耗", cost_formula="X",
-               effect_formula=""), x_free=True)
-
-    r = engine.combat.resolve_attack(player, target, hit_index=0,
-                                     is_must_hit=False, parry=True)
-    assert not r.get("parry_success"), r
-    assert "必中" in r.get("parry_fail_reason", ""), r
-    assert engine.combat.bizhong_remaining(player) == 1
-
 
 def test_charges_run_out_and_defence_works_again():
     engine, player, target = _engine()

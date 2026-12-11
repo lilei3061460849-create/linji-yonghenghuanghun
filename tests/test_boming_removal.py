@@ -37,8 +37,9 @@ def test_boming_is_not_registered():
 
     assert "搏命" not in REGION_EXCLUSIVE_DAOWEN["扭曲都市"]
     # 2026-11-02：扭曲都市四面体补齐【饥饿】【扭曲】两个空位。
+    # 2026-12-10：裁定删除【定型】，扭曲都市四面体一留空位待后续补齐。
     assert REGION_EXCLUSIVE_DAOWEN["扭曲都市"] == {
-        "变形", "定型", "超频", "增殖", "坏死", "萎缩", "饥饿", "扭曲"}
+        "变形", "超频", "增殖", "坏死", "萎缩", "饥饿", "扭曲"}
 
 
 def test_twisted_tetrahedra_keep_zengzhi_in_the_second_one():

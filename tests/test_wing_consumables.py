@@ -62,7 +62,7 @@ def test_blood_wing_lifesteal_heals_equal_to_damage_dealt(tmp_path):
     e = _in_battle(tmp_path)
     player = e.state.player
     player.current_hp = 30
-    assert e.execute_action("consume_item", {"name": "血翼", "mode": "lifesteal"})["success"]
+    assert e.execute_action("use_relic", {"name": "血翼", "mode": "lifesteal"})["success"]
     assert player.has_status("噬血")
     target = _enemy(e)
     before = player.current_hp
@@ -87,7 +87,7 @@ def test_blood_wing_lifesteal_expires_at_round_end(tmp_path):
     """边界：「持续1」= 状态 remaining_rounds 1 且回终到期。"""
     e = _in_battle(tmp_path)
     player = e.state.player
-    e.execute_action("consume_item", {"name": "血翼", "mode": "lifesteal"})
+    e.execute_action("use_relic", {"name": "血翼", "mode": "lifesteal"})
     assert player.get_status_value("噬血") == 1
     e.state.combat_subphase = "await_round_end"
     e.execute_action("round_end", {})
@@ -100,7 +100,7 @@ def test_ember_wing_suppress_blocks_special_events(tmp_path):
     """正常路径：本回合不触发凡庸／癌变／迷失。"""
     e = _in_battle(tmp_path)
     player = e.state.player
-    assert e.execute_action("consume_item", {"name": "烬翼", "mode": "suppress"})["success"]
+    assert e.execute_action("use_relic", {"name": "烬翼", "mode": "suppress"})["success"]
     assert e.state.suppresses_special_events(player)
 
     # 癌变：即使累计回复远超阈值也不触发
@@ -126,7 +126,7 @@ def test_ember_wing_suppress_expires_at_round_end(tmp_path):
     """边界：熄事持续1，回终到期后特殊事件恢复触发。"""
     e = _in_battle(tmp_path)
     player = e.state.player
-    e.execute_action("consume_item", {"name": "烬翼", "mode": "suppress"})
+    e.execute_action("use_relic", {"name": "烬翼", "mode": "suppress"})
     e.state.combat_subphase = "await_round_end"
     e.execute_action("round_end", {})
     assert not player.has_status("熄事")
@@ -141,7 +141,7 @@ def test_wing_fly_mode_grants_flight(tmp_path, name):
     """正常路径：mode=fly 获得【飞行】1回合并扣1耐久。"""
     e = _in_battle(tmp_path)
     player = e.state.player
-    r = e.execute_action("consume_item", {"name": name, "mode": "fly"})
+    r = e.execute_action("use_relic", {"name": name, "mode": "fly"})
     assert r["success"], r
     assert player.get_status_value("飞行") == 1
     assert _wing(e, name).current_uses == _wing(e, name).max_uses - 1
@@ -153,7 +153,7 @@ def test_wing_flee_mode_leaves_battle_without_action_cost(tmp_path, name):
     e = _in_battle(tmp_path)
     player = e.state.player
     actions_before = player.actions_used_this_round
-    r = e.execute_action("consume_item", {"name": name, "mode": "flee"})
+    r = e.execute_action("use_relic", {"name": name, "mode": "flee"})
     assert r["success"], r
     assert e.state.phase == "pre_battle"
     assert e.state.enemies == []
@@ -167,7 +167,7 @@ def test_wing_flee_blocked_in_final_duel_and_keeps_durability(tmp_path, name):
     e = _in_battle(tmp_path)
     e.state.in_final_duel = True
     before = _wing(e, name).current_uses
-    r = e.execute_action("consume_item", {"name": name, "mode": "flee"})
+    r = e.execute_action("use_relic", {"name": name, "mode": "flee"})
     assert r["success"] is False
     assert _wing(e, name).current_uses == before
 
@@ -179,8 +179,8 @@ def test_wing_requires_valid_mode(tmp_path, name):
     """错误输入：缺 mode 或 mode 非法时拒绝，且不扣耐久。"""
     e = _in_battle(tmp_path)
     before = _wing(e, name).current_uses
-    assert e.execute_action("consume_item", {"name": name})["success"] is False
-    assert e.execute_action("consume_item", {"name": name, "mode": "不存在"})["success"] is False
+    assert e.execute_action("use_relic", {"name": name})["success"] is False
+    assert e.execute_action("use_relic", {"name": name, "mode": "不存在"})["success"] is False
     assert _wing(e, name).current_uses == before
 
 
@@ -188,8 +188,8 @@ def test_wing_mode_is_item_specific(tmp_path):
     """错误输入：血翼不能用烬翼的专属模式，反之亦然。"""
     e = _in_battle(tmp_path)
     before = _wing(e, "血翼").current_uses
-    assert e.execute_action("consume_item", {"name": "血翼", "mode": "suppress"})["success"] is False
-    assert e.execute_action("consume_item", {"name": "烬翼", "mode": "lifesteal"})["success"] is False
+    assert e.execute_action("use_relic", {"name": "血翼", "mode": "suppress"})["success"] is False
+    assert e.execute_action("use_relic", {"name": "烬翼", "mode": "lifesteal"})["success"] is False
     assert _wing(e, "血翼").current_uses == before
 
 
@@ -198,7 +198,7 @@ def test_depleted_wing_is_unusable_but_not_destroyed(tmp_path, name):
     """边界：耐久归零后不可用，但条目保留（不自动销毁）。"""
     e = _in_battle(tmp_path)
     _wing(e, name).current_uses = 0
-    r = e.execute_action("consume_item", {"name": name, "mode": "fly"})
+    r = e.execute_action("use_relic", {"name": name, "mode": "fly"})
     assert r["success"] is False
     assert any(c.name == name and c.is_depleted for c in e.state.consumables)
 
@@ -241,7 +241,7 @@ def test_lifesteal_heal_counts_toward_cancer_threshold(tmp_path):
     e = _in_battle(tmp_path)
     player = e.state.player
     player.current_hp = 10
-    e.execute_action("consume_item", {"name": "血翼", "mode": "lifesteal"})
+    e.execute_action("use_relic", {"name": "血翼", "mode": "lifesteal"})
     before = player.total_healed
     target = _enemy(e)
     dealt = e.combat.resolve_attack(player, target, is_must_hit=True)["damage_dealt"]
@@ -252,7 +252,7 @@ def test_suppress_prevents_cancer_death_that_lifesteal_would_cause(tmp_path):
     """边界：噬血攒出的癌变，在【熄事】当回合不结算（角色存活）。"""
     e = _in_battle(tmp_path)
     player = e.state.player
-    e.execute_action("consume_item", {"name": "烬翼", "mode": "suppress"})
+    e.execute_action("use_relic", {"name": "烬翼", "mode": "suppress"})
     player.total_healed = e.combat.cancer_threshold_of(player)
     e.combat.settle_victory_paths()
     assert player.is_alive

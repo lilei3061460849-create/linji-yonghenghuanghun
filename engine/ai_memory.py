@@ -160,7 +160,7 @@ def infer_evidence(facts: dict, memory: dict) -> list[tuple[str, int, str]]:
     blood_limit = max(1, facts.get("blood_limit", 0) or 1)
     high_pressure = facts.get("threat_before", 0) >= max(1, hp * 0.5)
     is_defense = (facts.get("shield_gain", 0) > 0
-                  or "招架" in action or "招架" in label or "庇护" in label)
+                  or "庇护" in action or "庇护" in label)
     is_attack = facts.get("enemy_damage", 0) > 0 or "攻击" in action or "普攻" in label
 
     if facts.get("hp_loss", 0) >= 3 or facts.get("blood_limit_loss", 0) > 0:
@@ -211,8 +211,6 @@ def _lesson_for(facts: dict) -> str | None:
     label = facts.get("label") or facts.get("action") or "这次行动"
     if facts.get("hp_loss", 0) >= 3:
         return f"{label}让我付出了生命代价，硬撑不是免费的。"
-    if "招架" in str(facts.get("action", "")) and facts.get("hp_loss", 0) == 0:
-        return "招架让我活过了本轮，保留退路也算一种胜利。"
     if facts.get("enemy_damage", 0) > 0 and facts.get("mana_spent", 0) > 0:
         return f"{label}证明主动出手可以改变局面，但法力不能白白浪费。"
     if facts.get("shield_gain", 0) > 0:

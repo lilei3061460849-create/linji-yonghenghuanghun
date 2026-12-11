@@ -60,10 +60,8 @@ class MonsterLifeMixin:
         if monster.has_status("退化"):
             difficulty_signals.append("道纹数值被退化")
         
-        # 5. 定型阻止改变
-        if monster.has_status("定型"):
-            difficulty_signals.append("被定型无法改变属性")
-        
+        # 【定型】已于2026-12-10裁定删除。
+
         # 6. 坏死无法回复
         if monster.has_status("坏死"):
             difficulty_signals.append("无法获得回复")

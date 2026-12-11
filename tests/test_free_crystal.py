@@ -85,7 +85,7 @@ def test_free_crystal_aging_cost_on_healthy_monster(tmp_path, single_cost):
     engine.state.enemies.append(monster)
     _grant_crystal(engine)
 
-    r = engine.execute_action("consume_item", {
+    r = engine.execute_action("use_relic", {
         "name": "自由结晶", "target_ref": "enemy:0"})
 
     assert r["success"], r
@@ -111,7 +111,7 @@ def test_free_crystal_forces_redemption_on_low_hp_monster(tmp_path, single_cost)
     engine.state.enemies.append(monster)
     _grant_crystal(engine)
 
-    r = engine.execute_action("consume_item", {
+    r = engine.execute_action("use_relic", {
         "name": "自由结晶", "target_ref": "enemy:0"})
 
     assert r["success"], r
@@ -132,7 +132,7 @@ def test_free_crystal_no_redemption_above_twenty_percent(tmp_path, single_cost):
     engine.state.enemies.append(monster)
     _grant_crystal(engine)
 
-    r = engine.execute_action("consume_item", {
+    r = engine.execute_action("use_relic", {
         "name": "自由结晶", "target_ref": "enemy:0"})
 
     assert r["success"], r
@@ -152,7 +152,7 @@ def test_free_crystal_bleed_can_kill_before_redemption(tmp_path, single_cost):
     engine.state.enemies.append(monster)
     _grant_crystal(engine)
 
-    r = engine.execute_action("consume_item", {
+    r = engine.execute_action("use_relic", {
         "name": "自由结晶", "target_ref": "enemy:0"})
 
     assert r["success"], r
@@ -168,7 +168,7 @@ def test_free_crystal_usable_on_reincarnator(tmp_path, single_cost):
     player = _battle_state(engine)
     _grant_crystal(engine)
 
-    r = engine.execute_action("consume_item", {
+    r = engine.execute_action("use_relic", {
         "name": "自由结晶", "target_ref": "player:0"})
 
     assert r["success"], r
@@ -184,7 +184,7 @@ def test_free_crystal_requires_living_combat_target(tmp_path, single_cost):
     _battle_state(engine)
     crystal = _grant_crystal(engine)
 
-    r = engine.execute_action("consume_item", {
+    r = engine.execute_action("use_relic", {
         "name": "自由结晶", "target_ref": "enemy:99"})
 
     assert not r["success"]
@@ -206,7 +206,8 @@ def test_settle_free_crystal_cost_covers_all_eight_types(tmp_path):
     # 2026-11-01 先例：出生自带的道纹同样算可被失忆指定（当时 3＋1＝4）；
     # 2026-12-01 先天集合为 3 种（聚能／召唤／阴阳，2026-12-06 阴阳取代日灼月蚀）；
     # 2026-12-07：【庇护】【逃离】升先天 → 5 种；2026-12-09 裁定删除【太极】 → 5＋3＝8。
-    assert detail["paid"] == 8 and amnesiac.dao_wen == {}
+    # 2026-12-10：新增先天【化力】【明灭】 → 7＋3＝10。
+    assert detail["paid"] == len(INNATE_DAOWEN) + 3 and amnesiac.dao_wen == {}
 
     # 冷却：目标持有的全部道纹进入冷却10场
     cooled = Entity("冷却靶", "怪物", blood_limit=100, current_hp=100)
@@ -252,7 +253,7 @@ def test_free_crystal_retains_forced_mutation_exception(tmp_path, single_cost):
                      speed_limit=10, current_speed=10)
     engine.state.enemies.append(monster)
     _grant_crystal(engine)
-    r = engine.execute_action("consume_item", {
+    r = engine.execute_action("use_relic", {
         "name": "自由结晶", "target_ref": "enemy:0"})
     assert r["success"] and r["result"]["redemption"] is not None
     assert engine.state.pending_redemption["mutation"] == 50
@@ -266,7 +267,7 @@ def test_free_crystal_nonlethal_life_payment_finishes_before_forced_redemption(t
                      attack_count=1, attack_power=1, mutation_count=49)
     engine.state.enemies.append(monster)
     _grant_crystal(engine)
-    result = engine.execute_action("consume_item", {"name": "自由结晶", "target_ref": "enemy:0"})
+    result = engine.execute_action("use_relic", {"name": "自由结晶", "target_ref": "enemy:0"})
     assert result["success"], result
     assert monster.current_hp == 10
     assert result["result"]["cost_detail"]["owner"]["paid"] == 10
@@ -282,7 +283,7 @@ def test_crystal_mutation_payment_defers_regular_redemption(tmp_path, single_cos
                      attack_count=1, attack_power=1, mutation_count=20)
     engine.state.enemies.append(monster)
     _grant_crystal(engine)
-    result = engine.execute_action("consume_item", {"name": "自由结晶", "target_ref": "enemy:0"})
+    result = engine.execute_action("use_relic", {"name": "自由结晶", "target_ref": "enemy:0"})
     assert result["success"] and monster.mutation_count == 30
     assert result["result"]["cost_detail"]["owner"]["paid"] == 10
     assert "redemption" not in result["result"]["cost_detail"]["owner"]

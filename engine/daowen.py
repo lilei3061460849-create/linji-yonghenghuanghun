@@ -26,6 +26,9 @@ RELICIZED_DAOWEN_SLOTS = {name: f"？？〔{name}〕" for name in (
 )}
 # 迁入其它闭环的原位也要独立命名，避免不同闭环的待补节点在残韵查询中互相碰撞。
 RELOCATED_DAOWEN_SLOTS = {name: f"（待补）〔{name}〕" for name in ("增殖",)}
+# 2026-12-10 裁定删除后留下的空位（不得自行补位/重排）。
+DELETED_DAOWEN_SLOTS = {name: f"（待补）〔{name}〕" for name in ("赦免", "贿赂", "定型")}
+
 
 
 def is_reserved_slot(name) -> bool:
@@ -139,7 +142,7 @@ class DaoWenEngine:
         """再生X：支付：法力X。为[目标]回复4X点生命。
 
         多途径道纹收成一条途径。【攻击力4X】通道改由
-        【再生衍生·献锋】独立承载（见 engine/derivatives.py），母本不再接受通道参数。
+        【再生衍生·献锋】已于2026-12-10裁定删除；其余再生衍生见 engine/derivatives.py。
         """
         target_name = target.name if target is not None else "未选定目标"
         heal = 4 * x
@@ -154,12 +157,12 @@ class DaoWenEngine:
     def calculate_bihu(x: int, target: Entity = None) -> dict:
         """庇护X：支付：法力X。使[目标]免疫敌方将其选为[目标]的下X次效果。
 
-        2026-12-02 用户裁定（§六）：免疫的对象从"失去生命"改为"被选中"——敌方
-        选取受庇护者作为[目标]的那一次效果整笔失效，每次选中消耗 1 次。攻击按击计
-        （每一击是一次选中，与必中"每次选中消耗1次"同一口径）；道纹按一次发动计
-        （阴阳X 的 X 次伤害只消耗 1 次选中）。不再在生命写入钩子上拦截失血：不选中的失血
-        （永焰、代价、直接失去生命）不受庇护约束；友方/自身发动的效果也不消耗次数。
-        庇护仍是**纯次数型**——只有"下X次"次数，没有回合倒计时（remaining_rounds=-1），
+        2026-12-02/12-10 裁定：免疫的对象是"被选中"——敌方选取受庇护者作为[目标]
+        的效果失效，按选中逐次消耗 1 次。攻击按击计（每一击是一次选中）；道纹/法术
+        若一次结算产生多次选中（如阴阳X 的 X 次逐击），按逐次选中各消耗 1 次。
+        0 伤击仍是一次选中/一次伤害实例，照样耗庇护次数。
+        不再在生命写入钩子上拦截失血：不选中的失血（永焰、代价、直接失去生命）不受庇护约束；
+        友方/自身发动的效果也不消耗次数。庇护仍是纯次数型（remaining_rounds=-1），
         也不可被【回响】选中。消耗点见 CombatEngine.consume_shelter_on_selection。
         """
         target_name = target.name if target is not None else "未选定目标"
@@ -172,8 +175,7 @@ class DaoWenEngine:
             "summary": f"支付：法力{x}，使{target_name}免疫敌方将其选为目标的下{x}次效果"
         }
 
-    # 【招架】是【庇护】的衍生道纹（2026-12-06 用户裁定）：事实源在 engine/derivatives.py
-    # 的「庇护 → 招架」条目，计算函数由衍生注册循环统一挂进注册表，这里不写第二套。
+    # 【招架】已于 2026-12-10 用户裁定删除（原为【庇护】衍生道纹）。
 
     # 【脆弱】原【连击】的通用四面体一格改由【脆弱】承接。
     # 纯次数型：状态 value=X、remaining_rounds=-1（不按回合递减），下一次实际
@@ -361,11 +363,12 @@ class DaoWenEngine:
             "summary": f"支付{2 * x}次出手，获得等同20X%属性点的法力和速度（属性点{points}→各+{gain}）",
         }
 
-    # ---- 先天道纹：【阴阳】（2026-12-09 用户裁定：每击伤害由施法者自选）----
-    # 【阴阳 X】：支付：法力X。对[目标]造成X次伤害，每次伤害由施法者自选（非负整数），
-    # 总和 ≤ X²。支付与伤害是同一串行过程：先付 X 法力，再逐击结算；每一击都是独立的
-    # 一次伤害（不是直接失去生命），逐击走统一敌对伤害入口——格挡、庇护免疫、招架都按击
-    # 结算；目标中途命零即停。未指定分配时每击 X 点（总和 X²）。
+    # ---- 先天道纹：【阴阳】（2026-12-10 用户裁定：原文逐字采用）----
+    # 【阴阳 X】：`支付 X 点法力，对目标造成 X 次0～∞伤害，0≤总和≤X²`
+    # 2026-12-09 用户裁定补充（与上文原文兼容）：每击伤害由施法者自选（非负整数），
+    # 总和 ≤ X²；支付与伤害是同一串行过程：先付 X 法力，再逐击结算；每一击都是独立的
+    # 一次伤害（不是直接失去生命），逐击走统一敌对伤害入口；目标中途命零即停。
+    # 未指定分配时每击 X 点（总和 X²）。
     @staticmethod
     def yinyang_allocation_error(x: int, hit_damages) -> Optional[str]:
         """阴阳分配校验：返回错误文案，None＝合法。"""
@@ -382,20 +385,32 @@ class DaoWenEngine:
 
     @staticmethod
     def calculate_yinyang(x: int, target: Entity = None, hit_damages=None) -> dict:
-        """阴阳X：支付X点法力，对[目标]造成X次0～∞伤害，总和≤X²。"""
+        """阴阳 X：支付 X 点法力，对目标造成 X 次0～∞伤害，0≤总和≤X²"""
         target_name = target.name if target is not None else "未选定目标"
         if hit_damages is None:
             hit_damages = [x] * x          # 未指定：每击 X（总和恰为 X²）
-        hit_damages = [int(v) for v in hit_damages]
+        # 先校验再规范化：禁止 int() 截断掩盖非法输入（如 1.5/True）。
         err = DaoWenEngine.yinyang_allocation_error(x, hit_damages)
         if err:
             raise ValueError(err)
+        hit_damages = [int(v) for v in hit_damages]
         return {
             "dao_wen": "阴阳", "x": x,
             "cost_type": CostType.MANA.value, "cost": x,
             "hits": x, "hit_damages": hit_damages,
-            "summary": (f"支付：法力{x}，对{target_name}造成{x}次伤害，"
-                        f"逐击伤害{hit_damages}（总和≤{x * x}）"),
+            "summary": (f"支付 X 点法力，对{target_name}造成 {x} 次0～∞伤害，0≤总和≤{x * x}；本次逐击{hit_damages}"),
+        }
+
+    @staticmethod
+    def calculate_huali(x: int, target: Entity = None) -> dict:
+        """化力 X：支付X点法力。目标抵消 X 次0～∞伤害"""
+        target_name = target.name if target is not None else "未选定目标"
+        return {
+            "dao_wen": "化力", "x": x,
+            "cost_type": CostType.MANA.value, "cost": x,
+            "negate_charges": x,
+            "target_name": target_name,
+            "summary": f"支付X点法力。{target_name}抵消 {x} 次0～∞伤害",
         }
 
     
@@ -530,7 +545,7 @@ class DaoWenEngine:
 
         口径：必中是**攻击者侧的次数资源**，不做目标 debuff，
         也不夺走目标的行动。每次选中[目标]消耗1次，该次选中下目标不能进行回合外
-        行动（闪避、招架、反应型条件法术——见 CombatEngine.out_of_turn_blocked，
+        行动（反应型条件法术等回合外行动——见 CombatEngine.out_of_turn_blocked，
         2026-12-02 Segment 5）。次数记在发动者 _bizhong_left。
         """
         return {
@@ -697,7 +712,7 @@ class DaoWenEngine:
         """迟滞X：支付：冷却X。使[目标]行动所需出手+1，持续X。
 
         「行动」按通用口径覆盖所有行动：攻击、施法、发动道纹、普通行动，
-        以及闪避、招架这类原本零出手的回合外行动。
+        以及原本零出手的回合外行动。
         """
         target_name = target.name if target is not None else "未选定目标"
         return {
@@ -802,20 +817,6 @@ class DaoWenEngine:
             "duration": x,
             "effect": "当前速度与当前法力互换",
             "summary": f"支付：{x}法力，使[目标]当前速度与当前法力互换（超出上限部分蒸发），持续{x}"
-        }
-    
-    @staticmethod
-    def calculate_dingxing(x: int, target: Entity = None) -> dict:
-        """定型X：支付：法力2X。使[目标]攻击次数与攻击力无法被改变，持续X"""
-        target_name = target.name if target is not None else "未选定目标"
-        return {
-            "dao_wen": "定型",
-            "x": x,
-            "cost_type": CostType.MANA.value,
-            "cost": 2 * x,
-            "duration": x,
-            "effect": "攻击次数与攻击力无法被改变",
-            "summary": f"支付：{2 * x}法力，使{target_name}攻击次数与攻击力无法被改变，持续{x}"
         }
     
 
@@ -935,29 +936,19 @@ class DaoWenEngine:
         }
 
     @staticmethod
-    def calculate_shemian(x: int, relic_names: Optional[list] = None) -> dict:
-        """赦免X：支付：碎片2X。选择X件遗物，将其状态变为启用。"""
+    def calculate_mingmie(x: int, target: Entity = None,
+                           relic_names: Optional[list] = None) -> dict:
+        """明灭 X：支付生命12X，目标的 X 件遗物变为相反状态"""
         picked = list(relic_names or [])
         if picked and len(picked) != x:
-            raise ValueError("赦免需要恰好X件遗物")
-        return {
-            "dao_wen": "赦免", "x": x, "cost_type": "碎片", "cost_real_shards": 2 * x,
-            "relic_enable": x, "relic_names": picked,
-            "summary": f"支付：{2 * x}碎片，使{picked or 'X件遗物'}变为启用",
-        }
-
-    @staticmethod
-    def calculate_huilu(x: int, target: Entity = None,
-                        relic_names: Optional[list] = None) -> dict:
-        """贿赂X：支付：碎片10X。使[目标]X件已启用遗物变为未启用。"""
-        picked = list(relic_names or [])
-        if picked and len(picked) != x:
-            raise ValueError("贿赂需要恰好X件遗物")
+            raise ValueError("明灭需要恰好X件遗物")
         target_name = target.name if target is not None else "未选定目标"
         return {
-            "dao_wen": "贿赂", "x": x, "cost_type": "碎片", "cost_real_shards": 10 * x,
-            "relic_disable": x, "relic_names": picked,
-            "summary": f"支付：{10 * x}碎片，使{target_name}{x}件已启用遗物变为未启用",
+            "dao_wen": "明灭", "x": x,
+            "cost_type": CostType.BLEED.value, "cost": 12 * x, "cost_hp": 12 * x,
+            "relic_toggle": x, "relic_names": picked,
+            "target_name": target_name,
+            "summary": f"支付生命{12 * x}，{target_name}的 {x} 件遗物变为相反状态",
         }
 
     @staticmethod
@@ -1475,10 +1466,12 @@ class DaoWenEngine:
             "血契": cls.calculate_xueqi,
             "增殖": cls.calculate_zengzhi,
             "束缚": cls.calculate_shufu,
-            # 先天道纹（出生自带）：聚能／召唤／阴阳（2026-12-06：阴阳取代日灼／月蚀）。
+            # 先天道纹（出生自带）：聚能／召唤／阴阳／化力／明灭。
             "聚能": cls.calculate_juneng,
             "召唤": cls.calculate_zhaohuan,
             "阴阳": cls.calculate_yinyang,
+            "化力": cls.calculate_huali,
+            "明灭": cls.calculate_mingmie,
             "操纵": cls.calculate_caozuo,
             # 四面体补位新增/漏项补回。
             "饥饿": cls.calculate_ji_e,
@@ -1510,7 +1503,6 @@ class DaoWenEngine:
             "压迫": cls.calculate_yapo,
             # 扭曲都市
             "变形": cls.calculate_bianxing,
-            "定型": cls.calculate_dingxing,
             "超频": cls.calculate_chaopin,
             "萎缩": cls.calculate_weisuo,
             "坏死": cls.calculate_huaisi,
@@ -1519,10 +1511,9 @@ class DaoWenEngine:
             # 【逼债】删除，【典当】顶替其闭环格（点金—转换—典当—反转—豪夺）。
             "典当": cls.calculate_diandang,
             "豪夺": cls.calculate_haoduo,
-            # 【抢劫】【勒索】删除，主环改由烁金/假钞/交易/赦免/贿赂/豪夺/典当/点金构成。
+            # 【抢劫】【勒索】已删除；【赦免】【贿赂】已于2026-12-10裁定删除（遗物状态控制由先天道纹【明灭】承接）。
+            # 当前罪孽都市主环：烁金/假钞/交易/豪夺/典当/点金等（以最新裁定为准）。
             "烁金": cls.calculate_shuojin,
-            "赦免": cls.calculate_shemian,
-            "贿赂": cls.calculate_huilu,
             "交易": cls.calculate_jiaoyi,
             "假钞": cls.calculate_jiachao,
             # 龙心谷
@@ -1705,16 +1696,20 @@ class ResonanceEngine:
             ("点金", "转换", "典当"), ("烁金", "转换", "假钞"),
             ("点金", "曲解", "假钞"), ("烁金", "曲解", "典当"),
         ],
+        # 2026-12-10 用户裁定：删除【赦免】【贿赂】（由先天道纹【明灭】承接遗物状态控制）。
+        # 四面体二因此出现空位；保留结构仅作缺口记录，不自行重排、不发明替代道纹。
         "罪孽都市·四面体二": [
-            ("交易", "反转", "豪夺"), ("赦免", "反转", "贿赂"),
-            ("交易", "转换", "赦免"), ("豪夺", "转换", "贿赂"),
-            ("交易", "曲解", "贿赂"), ("豪夺", "曲解", "赦免"),
+            ("交易", "反转", "豪夺"), (DELETED_DAOWEN_SLOTS["赦免"], "反转", DELETED_DAOWEN_SLOTS["贿赂"]),
+            ("交易", "转换", DELETED_DAOWEN_SLOTS["赦免"]), ("豪夺", "转换", DELETED_DAOWEN_SLOTS["贿赂"]),
+            ("交易", "曲解", DELETED_DAOWEN_SLOTS["贿赂"]), ("豪夺", "曲解", DELETED_DAOWEN_SLOTS["赦免"]),
         ],
         # ---- 扭曲都市（四面体一~二）----
+        # 2026-12-10 用户裁定：删除【定型】。
+        # 四面体一因此出现空位；保留结构仅作缺口记录，不自行重排、不发明替代道纹。
         "扭曲都市·四面体一": [
-            ("超频", "反转", "萎缩"), ("变形", "反转", "定型"),
-            ("超频", "转换", "变形"), ("萎缩", "转换", "定型"),
-            ("超频", "曲解", "定型"), ("萎缩", "曲解", "变形"),
+            ("超频", "反转", "萎缩"), ("变形", "反转", DELETED_DAOWEN_SLOTS["定型"]),
+            ("超频", "转换", "变形"), ("萎缩", "转换", DELETED_DAOWEN_SLOTS["定型"]),
+            ("超频", "曲解", DELETED_DAOWEN_SLOTS["定型"]), ("萎缩", "曲解", "变形"),
         ],
         "扭曲都市·四面体二": [
             ("增殖", "反转", "饥饿"), ("扭曲", "反转", "坏死"),

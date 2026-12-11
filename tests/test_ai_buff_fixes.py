@@ -50,7 +50,9 @@ def test_retired_guanchuan_is_not_cast_even_when_enemy_shielded(tmp_path):
     e=_engine(tmp_path);_give(e.state.player,"贯穿");e.state.enemies[0].shield=10
     ai=TacticalAI(e)
     assert ai._probe("贯穿") is None
-    assert ai.try_buff() is None
+    r = ai.try_buff()
+    # 2026-12-10：化力/明灭等先天道纹可能被AI合法发动；此处只锁“贯穿不可发动”。
+    assert r is None or (r.get("calculation") or {}).get("dao_wen") != "贯穿"
 
 
 def test_relicized_longlin_is_not_an_active_daowen_buff(tmp_path):

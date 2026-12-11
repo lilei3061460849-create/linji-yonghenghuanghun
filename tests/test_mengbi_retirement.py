@@ -21,17 +21,17 @@ def test_lamp_uses_durability_and_keeps_status_effect():
     e, p, m, _ = setup()
     e.state.consumables = [Consumable("强光探照灯", "", 2, 2)]
     for remaining in (1, 0):
-        r = e.execute_action("consume_item", {"name": "强光探照灯", "target_ref": "enemy:0"})
+        r = e.execute_action("use_relic", {"name": "强光探照灯", "target_ref": "enemy:0"})
         assert r["success"], r
         assert m.get_status_value("蒙蔽") >= 2
         assert e.state.consumables[0].current_uses == remaining
-    assert not e.execute_action("consume_item", {"name": "强光探照灯", "target_ref": "enemy:0"})["success"]
+    assert not e.execute_action("use_relic", {"name": "强光探照灯", "target_ref": "enemy:0"})["success"]
 
 
 def test_two_attacks_are_nullified_then_damage_returns():
     e, p, m, _ = setup()
     e.state.consumables = [Consumable("强光探照灯", "", 2, 2)]
-    assert e.execute_action("consume_item", {"name": "强光探照灯", "target_ref": "enemy:0"})["success"]
+    assert e.execute_action("use_relic", {"name": "强光探照灯", "target_ref": "enemy:0"})["success"]
     m.current_mana = 10
     for _ in range(2):
         e.combat.resolve_attack(m, p, dodge=False, spell_choices={"before": {}, "after": {}})

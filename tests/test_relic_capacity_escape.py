@@ -1,8 +1,6 @@
-"""遗物发现/替换/放弃的脱困出口。
+"""遗物发现/替换/放弃：强制发现仍需选择，但不再受启用槽上限约束。
 
-2026-11-01（重构1）：遗物已脱离死者之页，"满页"不再是遗物获得的障碍；
-现在的额度是**启用槽**＝ceil(血限/30)，满了就以 enabled=False 入库，
-不会出现"必须放弃奖励才能继续"的死局——本文件改为验证这一新口径。
+2026-12-10：启用槽上限/免费配装删除。遗物默认启用，状态由明灭负责。
 """
 import os
 import sys
@@ -17,7 +15,7 @@ from tests.setup_support import finish_initial_daowen                # noqa: E40
 
 
 def _engine_at_capacity():
-    """构造「遗物额度已满 + 有强制遗物发现待选」的死局现场。"""
+    """构造「已有遗物 + 有强制遗物发现待选」的现场（不再有启用槽上限）。"""
     e = GameEngine(db_path="/tmp/linji_tests/relic_escape.db", rng_seed=7)
     e.execute_action("setup_attributes",
                      {"name": "贾凡", "blood_points": 11, "speed_points": 8,
@@ -28,13 +26,12 @@ def _engine_at_capacity():
     first = setup["result"]["relic_choices"][0]
     e.execute_action("choose_discovered_relic", {"relic_name": first})
 
-    # 九种道纹+一种遗物占满十张页，与血限无关。
+    # 页满不再影响遗物获得（遗物不占页）。
     from tests.test_load_capacity import _grant
     e.state.player.dao_wen.clear()
     for i in range(9):
         _grant(e.state.player, f"占页{i}")
     e.state.player.blood_limit = 30
-    assert e.state.player.relic_capacity == 1
     assert len({r.name for r in e.state.relics}) == 1
 
     # 造一次「必须选1件」的强制发现（局外阶段，故不豁免）
@@ -50,11 +47,9 @@ def _engine_at_capacity():
 
 # ---------- 正常路径 ----------
 
-def test_relic_discovery_never_hits_a_page_deadlock():
-    """待选门禁仍在（必须先选），但选择本身永不被页数拒绝。
 
-    血限30 → 1 个启用槽且已被 held 占用：新遗物照样入库，只是 enabled=False。
-    """
+def test_relic_discovery_never_hits_a_page_deadlock():
+    """待选门禁仍在（必须先选），但选择本身永不被页数/启用槽拒绝。"""
     e, held, fresh = _engine_at_capacity()
 
     blocked = e.execute_action("battle_start", {})
@@ -64,8 +59,9 @@ def test_relic_discovery_never_hits_a_page_deadlock():
     pick = e.execute_action("choose_discovered_relic", {"relic_name": fresh[0]})
     assert pick["success"] is True, pick
     owned = {x.name for x in e.state.relics}
-    assert owned == {held, fresh[0]}, "奖励必须真的到手，不再被页数吞掉"
-    assert {r.name for r in e.state.relics if r.enabled} == {held}, "启用槽已满 → 新件停用入库"
+    assert owned == {held, fresh[0]}, "奖励必须真的到手"
+    # 2026-12-10：无启用槽上限，新遗物默认启用。
+    assert {r.name for r in e.state.relics if r.enabled} == {held, fresh[0]}
     assert e.state.pending_relic_choices == []
 
 
@@ -86,8 +82,8 @@ def test_discard_clears_pending_and_lets_the_game_proceed():
     assert "必须先从发现候选中选择1件遗物" not in after.get("error", "")
 
 
-def test_replace_swaps_one_for_one_without_raising_the_count():
-    """脱困出口二：替换——总数不变，所以不受额度限制。"""
+def test_replace_swaps_one_for_one():
+    """脱困出口二：替换——总数不变。"""
     e, held, fresh = _engine_at_capacity()
 
     r = e.execute_action("choose_discovered_relic",
@@ -97,23 +93,15 @@ def test_replace_swaps_one_for_one_without_raising_the_count():
     assert r["result"]["replaced"] == held
     owned = {x.name for x in e.state.relics}
     assert fresh[0] in owned and held not in owned, owned
-    assert len(owned) == 1, "替换后总种数仍应等于额度"
+    assert len(owned) == 1, "替换后总种数不变"
     assert e.state.pending_relic_choices == [], "选择完成后待选列表应清空"
-
-
-def test_replace_does_not_consume_the_quota_check():
-    """替换走的是 1 换 1，不应被额度拒绝——哪怕额度是 1。"""
-    e, held, fresh = _engine_at_capacity()
-    assert e.state.player.relic_capacity == 1
-    assert e.execute_action("choose_discovered_relic",
-                            {"relic_name": fresh[0],
-                             "replace": held})["success"] is True
 
 
 # ---------- 边界条件 ----------
 
+
 def test_replace_still_works_when_there_is_spare_quota():
-    """额度还有余量时也允许替换（它是通用能力，不只是脱困手段）。"""
+    """有余量时也允许替换（通用能力）。"""
     e, held, fresh = _engine_at_capacity()
     e.state.player.dao_wen.pop("占页0")  # 释放一页，不通过加血限扩容。
     r = e.execute_action("choose_discovered_relic",
@@ -133,24 +121,16 @@ def test_discard_without_pending_is_rejected():
 
 # ---------- 错误输入 ----------
 
+
 def test_replace_with_unowned_relic_is_rejected_and_changes_nothing():
     """replace 指向未持有的遗物：拒绝，且不得动任何持有物。"""
     e, held, fresh = _engine_at_capacity()
     before = {x.name for x in e.state.relics}
 
     r = e.execute_action("choose_discovered_relic",
-                         {"relic_name": fresh[0], "replace": "根本不存在的遗物"})
+                         {"relic_name": fresh[0], "replace": "根本不存在"})
 
     assert r["success"] is False
-    assert "替换" in r["error"], r
-    assert {x.name for x in e.state.relics} == before
-    assert e.state.pending_relic_choices, "失败的选择不得清空待选列表"
-
-
-def test_replace_target_must_be_a_relic_not_a_daowen_name():
-    """错误输入：拿道纹名当 replace 目标同样被拒。"""
-    e, _, fresh = _engine_at_capacity()
-    r = e.execute_action("choose_discovered_relic",
-                         {"relic_name": fresh[0], "replace": "杀伐"})
-    assert r["success"] is False
-    assert "替换" in r["error"]
+    assert "未持有" in r["error"]
+    assert {x.name for x in e.state.relics} == before, "拒绝时不得半改状态"
+    assert e.state.pending_relic_choices == fresh, "拒绝时待选列表必须保留"

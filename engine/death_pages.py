@@ -10,7 +10,7 @@
 持有遗物的总数量不受十页限制，因此战斗中的【交易】临时遗物、【豪夺】
 夺取/归还、世界事件授予遗物都不会触发页数超载或整行动回滚。
 遗物的"承载"改为**已启用件数上限**＝`ceil(血限 / 30)`，见
-`Entity.enabled_relic_limit` / `Entity.enabled_relic_names`。
+`Entity.enabled_relic_names`（2026-12-10：启用槽上限已删除，状态由明灭负责）。
 """
 from .gamedata import non_page_daowen
 from .yaoguai import UNHOUSED_PAGE_COST, unhoused_yaoguai

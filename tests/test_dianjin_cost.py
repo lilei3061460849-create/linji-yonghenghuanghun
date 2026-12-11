@@ -3,25 +3,29 @@ from tests.test_exclusive_zui_twisted import _setup, _grant, _add_monster
 
 def test_dianjin_pays_amnesia_not_mana_and_gains_shards():
     e = _setup(mana=20)
-    _grant(e, ["点金", "杀伐", "庇护"])
+    _grant(e, ["点金", "杀伐", "篡改"])
     _add_monster(e, shards=0)
     p = e.state.player
     mana = p.current_mana
     shards = e.state.shards
+    innate = set(getattr(p, "innate_daowen", []) or [])
     # 失忆X必须显式给出要永久销毁的X种道纹（严禁按顺序代选）。
     r = e.execute_action("use_daowen", {
-        "daowen_name": "点金", "x": 2, "forget_daowen": ["杀伐", "庇护"]})
+        "daowen_name": "点金", "x": 2, "forget_daowen": ["杀伐", "篡改"]})
     assert r["success"], r
     assert p.current_mana == mana
     assert e.state.shards == shards + 160
-    assert len(p.dao_wen) == 1
-    assert set(p.dao_wen) == {"点金"}
+    assert "杀伐" not in p.dao_wen
+    assert "篡改" not in p.dao_wen
+    assert "点金" in p.dao_wen
+    # 先天道纹不应被点金的遗忘代价误伤。
+    assert innate <= set(p.dao_wen)
 
 
 def test_dianjin_requires_explicit_forget_selection():
     """未提交 forget_daowen / 数量不符 / 道纹不存在 → 拒绝，且一分代价都不扣。"""
     e = _setup(mana=20)
-    _grant(e, ["点金", "杀伐", "庇护"])
+    _grant(e, ["点金", "杀伐", "篡改"])
     _add_monster(e, shards=0)
     p = e.state.player
     before_shards = e.state.shards
@@ -60,7 +64,7 @@ def _amnesia_monster(engine):
     from engine.models import DaoWen as _D, DaoWenInstance as _I
     m = engine.state.enemies[0]
     m.dao_wen = {}
-    for n in ("点金", "杀伐", "庇护"):
+    for n in ("点金", "杀伐", "篡改"):
         m.dao_wen[n] = _I(_D(name=n, formula="", cost_type="消耗", cost_formula="X",
                              effect_formula=""), x_value=1)
     return m
@@ -78,7 +82,7 @@ def test_monster_amnesia_requires_explicit_selection():
           "attack_actions": []}],
         prepared=e.combat.prepare_monster_phase())
     assert not any(entry.get("daowen_activated") == "点金" for entry in out), out
-    assert set(m.dao_wen) == {"点金", "杀伐", "庇护"}, "未发动就不得销毁任何道纹"
+    assert set(m.dao_wen) == {"点金", "杀伐", "篡改"}, "未发动就不得销毁任何道纹"
     assert m.shards == 0, "未发动就不得发放碎片"
 
 

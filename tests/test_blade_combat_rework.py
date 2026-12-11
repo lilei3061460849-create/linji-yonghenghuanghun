@@ -44,25 +44,6 @@ def _grant_parry(entity):
                effect_formula=""), x_free=True)
 
 
-def test_parry_pays_mana_per_hit_and_reduces_damage_by_current_mana():
-    """招架＝【庇护】衍生道纹（2026-12-09 裁定，parry_hit_adjust）：逐击付 1 点
-    当前法力（不返还）；d≥m 承担 d−m 并消耗 1 层，空刀 0 伤也消耗 1 层。
-    口径由 test_parry_yinyang_2026_12_09.py（2026-12-09 裁定）锁定；旧的
-    「真刀免疫并返还」随攻击流程一并废止。"""
-    e = _engine("parry_hits", blood_points=1, speed_points=8, mana_points=16)
-    m = _target(e, speed=4)
-    m.mana_limit = m.current_mana = 3
-    _grant_parry(m)
-    real = e.combat.resolve_attack(e.state.player, m, parry=True, allocated_damage=8)
-    # 付 1 法力（3→2，不返还）后按当前法力减免：8−2=6，消耗 1 层（层尽移除）
-    assert real.get("parry_success") is True and real["damage_dealt"] == 6, real
-    assert m.current_hp == 194 and m.current_mana == 2, "真刀：付1不返还，承受 d−m"
-    assert m.current_speed == 4, "招架不再支付速度"
-    empty = e.combat.resolve_attack(e.state.player, m, parry=True, allocated_damage=0)
-    # 空刀：0 伤也计入层数；再次主动发动付 1（2→1，不返还）
-    assert empty.get("parry_attempted") is True and empty.get("parry_success"), empty
-    assert empty.get("parry_damage_taken") == 0 and m.current_mana == 1, "空刀：付1不返还"
-
 
 def test_dodge_still_cancels_attack_for_a_certain_speed_cost():
     e = _engine("dodge_certain", blood_points=1, speed_points=8, mana_points=16)

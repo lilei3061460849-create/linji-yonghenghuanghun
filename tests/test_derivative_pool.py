@@ -9,7 +9,8 @@
 * 取消枯竭途径（枯竭是特殊机制代价，不是资源）；
 * 原「法力通道」改收【法限】——法力本身已经是母本【杀伐】的支付途径；
 * 改名：连珠→虚耗、血伐→断脉、碎伐／伪伐→买命、燃血→燃命、折寿→折年、
-  疾贷→搏命、舍力→献锋；旧名只在读入边界归一。
+  疾贷→搏命；旧名只在读入边界归一。
+  2026-12-10：删除【献锋】及其旧名【舍力】。
 
 本文件锁：每条衍生只有一条支付途径；同域不同形态；战斗中真实落账；旧名边界。
 """
@@ -36,7 +37,6 @@ from tests.setup_support import begin_battle, finish_initial_daowen, hand_priori
     ("燃命", "cost_hp", 28, "生命"),
     ("折年", "cost_blood_limit", 7, "血限"),
     ("搏命", "cost_speed", 7, "速度"),
-    ("献锋", "cost_attack", 7, "攻击力"),
     ("疯长", "cost_mana_cap", 7, "法限"),
     ("自愈", "cost_speed", 7, "速度"),
 ])
@@ -50,7 +50,7 @@ def test_derivative_has_exactly_one_channel(name, cost_key, amount, cost_type):
                    if k != "cost_type" and (k.startswith("cost_") or k == "cost")]
     assert amount_keys == [cost_key], f"{name} 出现了第二条支付途径: {amount_keys}"
     kind = derivative_rules.spec_of(name).cost_kind
-    label = "本回合攻击力" if kind == "攻击力" else kind   # 献锋的攻击力只是本回合减益
+    label = "本回合攻击力" if kind == "攻击力" else kind
     assert f"支付：{label}{amount}" in calc["summary"]
 
 
@@ -83,10 +83,6 @@ def test_shafa_derivatives_have_distinct_damage_forms(name, key, value):
 def test_touzhi_derivatives_gain_mana(name, mana):
     """透支域都换成法力，且都压成最简比 1 法力 : 1 倍率。"""
     assert DaoWenEngine.resolve(name, 7)["mana_gain"] == mana
-
-
-def test_zaisheng_derivative_heals_x():
-    assert DaoWenEngine.resolve("献锋", 7)["target_heal"] == 28
 
 
 def test_mothers_keep_exactly_one_channel():
@@ -122,7 +118,7 @@ def test_old_name_not_registered():
 @pytest.mark.parametrize("legacy,current", [
     ("血债", "连击"), ("连珠", "虚耗"), ("血伐", "断脉"), ("碎伐", "买命"),
     ("伪伐", "买命"), ("燃血", "燃命"), ("折寿", "折年"), ("疾贷", "搏命"),
-    ("舍力", "献锋"), ("竭伐", "连击"),
+    ("竭伐", "连击"),
 ])
 def test_normalize_maps_every_legacy_name(legacy, current):
     assert normalize_daowen_name(legacy) == current
@@ -273,10 +269,10 @@ def test_battle_old_name_submission_rejected(tmp_path):
     assert m.current_hp == 80
 
 
-# ---------- 再生池：献锋／疯长／自愈 三条 ----------
+# ---------- 再生池：疯长／自愈（献锋已于2026-12-10裁定删除） ----------
 
-def test_zaisheng_pool_has_three_entries():
-    assert derivative_rules.pool_of("再生") == ("献锋", "疯长", "自愈")
+def test_zaisheng_pool_has_two_entries_after_xianfeng_removed():
+    assert derivative_rules.pool_of("再生") == ("疯长", "自愈")
 
 
 def test_battle_growth_derivative_double_counts_healing(tmp_path):

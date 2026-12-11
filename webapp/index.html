@@ -896,14 +896,13 @@ const MENU_EXCLUDED = new Set([
   // 菜单里有专门类目的
   "focus", "skip", "rest",
   "use_daowen", "cast", "declare_spell", "fill_spell", "release_spell", "cancel_spell",
-  "consume_item", "use_resonance",
+  "use_relic", "use_resonance",
   "resolve_ally_phases", "command_ally", "deploy_employee",
   // 不进菜单的：危险区单独放、许愿是叙事、发现类走弹窗
   "restart_battle", "declare_escape", "declare_wish",
   "choose_discovered_relic", "choose_discovered_item", "choose_derivative_daowen",
   "refresh_derivative_choices", "choose_diandang_daowen", "resolve_redemption",
   "choose_hired_daowen",
-  "toggle_relic",  // 菜单里有专门类目（遗物启用切换）
 ]);
 
 function entryRefs(entry){
@@ -1087,7 +1086,7 @@ function actionMenuFor(c){
   }
 
   /* 消耗品 */
-  const items = rel("consume_item").filter(entryAvailable);
+  const items = rel("use_relic").filter(entryAvailable);
   if (items.length){
     menu.append(menuItem(OPEN_SUB === "items" ? "消耗品 ▴" : `消耗品 ▾（${items.length}）`,
       () => { OPEN_SUB = OPEN_SUB === "items" ? "" : "items"; OPEN_MENU = R; render(); },
@@ -1104,11 +1103,11 @@ function actionMenuFor(c){
             const o = el("option", null, t.name); o.value = t.ref; sel.append(o);
           }
           const use = el("button", "", "使用");
-          use.onclick = () => act("consume_item", {name, target_ref: sel.value});
+          use.onclick = () => act("use_relic", {name, target_ref: sel.value});
           row.append(sel, use);
         } else {
           const use = el("button", "", "使用");
-          use.onclick = () => act("consume_item", {name});
+          use.onclick = () => act("use_relic", {name});
           row.append(use);
         }
         box.append(row);
@@ -1124,24 +1123,7 @@ function actionMenuFor(c){
     menu.append(genericActionForm(res));
   }
 
-  /* 遗物启用切换：战斗中不占出手（轮到谁才能改谁的），局外也可整理 */
-  const relicEntry = rel("toggle_relic")[0];
-  if (relicEntry && entryAvailable(relicEntry)){
-    const opts = (relicEntry.params_schema || {}).relic_name || [];
-    if (opts.length){
-      const boxWrap = el("div", "stack menu-panel");
-      boxWrap.append(el("div", "hint",
-        `遗物启用（不占出手；上限 ${(relicEntry.params_schema || {}).limit ?? "?"} 件）：`));
-      for (const t of opts){
-        const row = el("div", "row");
-        const b = el("button", t.enabled ? "primary" : "", t.enabled ? "停用 " + t.name : "启用 " + t.name);
-        b.onclick = () => act("toggle_relic", {relic_name: t.name});
-        row.append(b);
-        boxWrap.append(row);
-      }
-      menu.append(boxWrap);
-    }
-  }
+  /* 2026-12-10：启用槽上限/免费配装已删除，遗物状态由明灭负责。 */
 
   /* 同伴：只在玩家方且场上真有同伴/员工时出现 */
   const allyEntries = ["resolve_ally_phases", "command_ally", "deploy_employee"]
@@ -1253,7 +1235,7 @@ function renderBattle(){
       && (b.duel_turn === "player_side") === (c.side === "player");
     const canMenu = has("use_daowen") || has("cast")
       || has("declare_spell") || has("fill_spell") || has("focus")
-      || has("consume_item") || has("use_resonance") || has("skip")
+      || has("use_relic") || has("use_resonance") || has("skip")
       || has("prepare_monster_phase") || avail.length > 0;
     if (myTurn && canMenu && (c.side === "player" || b.manual_both)){
       const btn = el("button", "mini" + (OPEN_MENU === c.ref ? " primary" : ""), "行动");
