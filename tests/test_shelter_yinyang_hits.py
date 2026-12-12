@@ -1,6 +1,6 @@
-"""庇护逐击回归（#150 批次A）。
+"""庇护选中回归（#150 批次A）。
 
-裁定：庇护按“选中”逐次消耗；阴阳X 的 X 次逐击各算一次选中（0伤击也算）。
+裁定：攻击按击选中；阴阳按击选中；其他道纹按实际目标选中次数计。
 不选中的失血不消耗庇护。
 """
 import os
@@ -96,3 +96,21 @@ def test_non_selection_hp_loss_does_not_consume_shelter():
     assert p.current_hp == before_hp - 3
     shelter_left = sum(s.value for s in p.status_effects if s.name == "庇护")
     assert shelter_left == 2
+
+
+
+def test_regular_daowen_selection_is_blocked_by_shelter():
+    """庇护统一拦截普通道纹，而不依赖道纹效果分支内的特判。"""
+    e = _engine()
+    p = e.state.player
+    p.current_mana = 99
+    p.mana_limit = 99
+    from engine.models import Entity
+    enemy = Entity(name="靶怪", entity_type="怪物", blood_limit=200, current_hp=200)
+    e.state.enemies.append(enemy)
+    enemy.add_status(StatusEffect(name="庇护", value=1, remaining_rounds=-1, source="test"))
+    _give_dw(p, "化力", x=1)
+    r = e.execute_action("use_daowen", {"daowen_name": "化力", "target_ref": "enemy:0", "x": 1})
+    assert r["success"], r
+    assert not any(s.name == "化力" for s in enemy.status_effects)
+    assert not any(s.name == "庇护" for s in enemy.status_effects)

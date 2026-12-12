@@ -628,6 +628,18 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
             target.status_effects.remove(status)
         return {"target": target.name, "source": actor.name, "charges_left": max(0, status.value)}
 
+    def resolve_hostile_selection(self, actor: Entity, target: Entity) -> dict:
+        """敌对目标统一选中入口：校验可选中性并处理庇护。
+
+        攻击每击调用一次；道纹每次发动调用一次，内部伤害段数不重复计数。
+        """
+        if not self.is_targetable(actor, target):
+            return {"selected": False, "reason": "untargetable"}
+        shelter = self.consume_shelter_on_selection(target, actor)
+        if shelter is not None:
+            return {"selected": False, "reason": "shelter", "shelter": shelter}
+        return {"selected": True}
+
     def _note_dodge(self, entity: Entity, relic_target_ref: Optional[str] = None) -> dict:
         """闪避专属句：正文写「每次闪避后」的效果。失速/归零不在这里。
 
@@ -917,6 +929,64 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         n -= max(0, int(getattr(entity, "heavy_shackles_action_penalty", 0)))
         return max(0, n)
 
+    def validate_action_budget(
+        self, entity: Entity, count: int, *, action_label: str | None = None,
+        action_type: str | None = None, allow_zero: bool = False,
+    ) -> Optional[dict]:
+        """纯校验主动行动资格与实际出手成本，不支付资源、不触发事件。"""
+        if (not isinstance(count, int) or isinstance(count, bool) or count < 0
+                or (count == 0 and not allow_zero)):
+            return {"success": False, "error": "出手消耗必须是正整数"}
+        if self.chenni_round_blocked(entity):
+            return {"success": False,
+                    "error": f"{entity.name}的本次回合已被【沉溺】中断"}
+        if (self._spell_stack and not self._resuming_spell_stack
+                and self.out_of_turn_blocked(entity)):
+            return {"success": False,
+                    "error": f"{entity.name}被【必中】封锁回合外行动，无法插队"}
+        if not self.can_act(entity, action_type=action_type):
+            return {"success": False, "error": f"{entity.name}当前无法出手"}
+        budget = self.single_round_action_count(entity)
+        cost = count + max(0, int(getattr(entity, "action_cost_penalty", 0) or 0))
+        remaining = max(0, budget - entity.actions_used_this_round)
+        if entity.actions_used_this_round + cost > budget:
+            if count <= 1:
+                error = (f"{entity.name}本回合出手已用完"
+                         f"({entity.actions_used_this_round}/{budget}"
+                         + (f"，本次行动需{cost}次" if cost > 1 else "") + ")")
+            else:
+                what = action_label if action_label else f"{count}阶法术"
+                error = (f"{what}需一次付清{cost}次出手，{entity.name}本回合仅剩{remaining}次"
+                         f"({entity.actions_used_this_round}/{budget})")
+            return {"success": False, "error": error}
+        return None
+
+    def consume_action_budget(
+        self, entity: Entity, count: int, *, action_label: str | None = None,
+        action_type: str | None = None, apply_longxi: bool = True,
+        allow_zero: bool = False,
+    ) -> Optional[dict]:
+        """主动行动统一扣账；先纯预检，再结算龙息，最后记出手。"""
+        error = self.validate_action_budget(
+            entity, count, action_label=action_label, action_type=action_type,
+            allow_zero=allow_zero)
+        if error:
+            return error
+        if apply_longxi:
+            breath = self.apply_opposing_longxi(entity)
+            if breath and not entity.is_alive:
+                return {"success": False, "error": f"{entity.name}被龙息命零",
+                        "dragon_breath": breath}
+        # 龙息可能改变行动者状态；扣账前再校验一次，避免资格/预算被反应改变后仍成交。
+        error = self.validate_action_budget(
+            entity, count, action_label=action_label, action_type=action_type,
+            allow_zero=allow_zero)
+        if error:
+            return error
+        entity.actions_used_this_round += (
+            count + max(0, int(getattr(entity, "action_cost_penalty", 0) or 0)))
+        return None
+
     def _current_context_timing(self) -> str:
         forced = getattr(self, "_forced_context_timing", "")
         if forced:
@@ -1071,12 +1141,13 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         must_hit = (is_must_hit or caster_has_bizhong_buff
                     or self.consume_bizhong(attacker))
 
-        # 【庇护】（2026-12-02 §六）：受击方若带庇护余次，敌方这一次"选中"整笔免疫——本击失效，
-        # 不进入血影/闪避/伤害结算（必中不拦庇护：庇护不是回合外行动，与旧口径一致）。
-        shelter = self.consume_shelter_on_selection(target, attacker)
-        if shelter is not None:
+        # 攻击每击都是一次独立选中；在必中选中计数之后结算庇护。
+        selection = self.resolve_hostile_selection(attacker, target)
+        if not selection["selected"]:
+            shelter = selection.get("shelter")
             result["shelter"] = shelter
-            result["note"] = f"【庇护】：本次选中被免疫，本击失效（剩余 {shelter['charges_left']} 次）"
+            result["note"] = (f"【庇护】：本次选中被免疫，本击失效（剩余 {shelter['charges_left']} 次）"
+                             if shelter else "目标当前不可被选中")
             return result
 
         # 血影（初拥之夜遗物，仅玩家自身持有）：非必中判定下，可支付生命10取消本次判定，是常规闪避外的另一选项

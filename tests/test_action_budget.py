@@ -336,3 +336,29 @@ def test_latecomer_penalty_charges_monster_action_budget():
     monster.actions_used_this_round = 0
     assert engine.combat.charge_reaction_penalty(monster, "闪避") is None
     assert monster.actions_used_this_round == 1
+
+
+def test_multi_action_budget_includes_haste_penalty_once():
+    """多出手行动同样承担【迟滞】的每次行动+1修正。"""
+    engine = _new_engine("multi_action_chi")
+    player = engine.state.player
+    player.add_status(StatusEffect("疯狂", 2, 1, "test"))
+    player.add_status(StatusEffect("迟滞", 1, 1, "test"))
+    assert engine.combat.single_round_action_count(player) == 3
+
+    result = engine._consume_actions_or_error(
+        player, 2, action_label="聚能X=1", action_type="use_daowen")
+    assert result is None
+    assert player.actions_used_this_round == 3
+
+
+
+def test_zero_base_cost_action_still_pays_latecomer_penalty():
+    """基础0出手的主动行动仍受【迟滞】修正，并经过统一行动资格门禁。"""
+    engine = _new_engine("zero_cost_chi")
+    player = engine.state.player
+    player.add_status(StatusEffect("迟滞", 1, 1, "test"))
+    result = engine._consume_action_budget(
+        player, 0, action_type="use_daowen", allow_zero=True)
+    assert result is None
+    assert player.actions_used_this_round == 1

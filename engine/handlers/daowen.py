@@ -477,6 +477,14 @@ class DaowenHandlersMixin:
                         "result": {"trigger_spell_logs": trigger_logs, "daowen_resolved": False}}
             return {"success": False, "error": early.detail}
 
+        # 行动预算必须在法力/碎片等资源支付前校验；真正扣账仍在支付后统一提交。
+        if self.state.phase == "in_combat":
+            action_cost = 0 if name == "召唤" else (2 * x if name == "聚能" else 1)
+            budget_error = self.combat.validate_action_budget(
+                actor, action_cost, action_type="use_daowen", allow_zero=(action_cost == 0))
+            if budget_error:
+                return budget_error
+
         # 检查法力是否足够（代价道纹不消耗法力）
         # 裁定：微光者（[朋友]/[员工]）**同样支付法力**。
         # 旧注释称其"不持有法力、发动道纹不支付法力，只消耗出手"，自我论证是
@@ -513,10 +521,11 @@ class DaowenHandlersMixin:
 
         if self.state.phase == "in_combat":
             if name == "召唤":
-                # 【召唤】2026-12-02 用户裁定：只支付法力2X，0 出手——不占本回合出手预算。
-                # 仍须 can_act（被封锁者不能施法），但不消耗出手。
-                if not self.combat.can_act(actor):
-                    return {"success": False, "error": f"{actor.name}当前无法出手"}
+                # 【召唤】基础出手成本为0；仍走统一行动资格入口，【迟滞】会增加实际成本。
+                budget_error = self._consume_action_budget(
+                    actor, 0, action_type="use_daowen", allow_zero=True)
+                if budget_error:
+                    return budget_error
             elif name == "聚能":
                 # 【聚能】2026-12-02 用户裁定：支付 2X 次出手。
                 budget_error = self._consume_actions_or_error(

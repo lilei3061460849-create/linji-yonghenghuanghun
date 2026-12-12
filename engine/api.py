@@ -2088,66 +2088,26 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             return 0
         return self.combat.single_round_action_count(entity)
 
+    def _consume_action_budget(self, entity: "Entity", count: int, *,
+                               action_label: str | None = None,
+                               action_type: str | None = None,
+                               allow_zero: bool = False) -> Optional[dict]:
+        return self.combat.consume_action_budget(
+            entity, count, action_label=action_label, action_type=action_type,
+            allow_zero=allow_zero)
+
     def _consume_action_or_error(self, entity: "Entity", *,
                                  action_type: str | None = None) -> Optional[dict]:
-        """消耗1次真实出手；施法每个效果步骤与各普通行动共用此入口。
-
-        所有类型角色都真实记账；持续【必中】同时封锁新的回合外主动插队。
-        """
-        if self.combat.chenni_round_blocked(entity):
-            return {"success": False,
-                    "error": f"{entity.name}的本次回合已被【沉溺】中断"}
-        if (self.combat._spell_stack and not self.combat._resuming_spell_stack
-                and self.combat.out_of_turn_blocked(entity)):
-            return {"success": False,
-                    "error": f"{entity.name}被【必中】封锁回合外行动，无法插队"}
-        if not self.combat.can_act(entity, action_type=action_type):
-            return {"success": False, "error": f"{entity.name}当前无法出手"}
-        breath = self.combat.apply_opposing_longxi(entity)
-        if breath and not entity.is_alive:
-            return {"success": False, "error": f"{entity.name}被龙息命零",
-                    "dragon_breath": breath}
-        budget = self._action_budget_of(entity)
-        # 【迟滞】：每一次行动所需出手+1（含闪避/招架这类原本零出手的行动）。
-        cost = 1 + int(getattr(entity, "action_cost_penalty", 0) or 0)
-        if entity.actions_used_this_round + cost > budget:
-            return {"success": False,
-                    "error": f"{entity.name}本回合出手已用完"
-                             f"({entity.actions_used_this_round}/{budget}"
-                             + (f"，本次行动需{cost}次" if cost > 1 else "") + ")"}
-        entity.actions_used_this_round += cost
-        return None
+        """消耗1次真实出手；施法每个效果步骤与各普通行动共用此入口。"""
+        return self._consume_action_budget(entity, 1, action_type=action_type)
 
     def _consume_actions_or_error(self, entity: "Entity", count: int,
-                                    action_label: str | None = None,
-                                    *, action_type: str | None = None,
-                                    ) -> Optional[dict]:
-        """原子消耗多次出手；X阶法术/逃跑必须一次付清X次出手机会。
-
-        全员同口径：轮回者、朋友、员工、造物、怪物都真实消耗自己的出手预算
-        （规则正文·[速限]：所有角色基础 1 次出手，怪物不另开预算）。
-        怪物阶段同样逐次记账，不存在「怪物不付出手」的身份分支。
-        """
-        if not isinstance(count, int) or isinstance(count, bool) or count < 1:
-            return {"success": False, "error": "出手消耗必须是正整数"}
-        if self.combat.chenni_round_blocked(entity):
-            return {"success": False,
-                    "error": f"{entity.name}的本次回合已被【沉溺】中断"}
-        if not self.combat.can_act(entity, action_type=action_type):
-            return {"success": False, "error": f"{entity.name}当前无法出手"}
-        budget = self._action_budget_of(entity)
-        remaining = budget - entity.actions_used_this_round
-        if remaining < count:
-            what = action_label if action_label else f"{count}阶法术"
-            return {"success": False,
-                    "error": f"{what}需一次付清{count}次出手，{entity.name}本回合仅剩{remaining}次"
-                             f"({entity.actions_used_this_round}/{budget})"}
-        # 龙息只在这次施法声明时结算一次，不按阶级重复触发。
-        breath = self.combat.apply_opposing_longxi(entity)
-        if breath and not entity.is_alive:
-            return {"success": False, "error": f"{entity.name}被龙息命零", "dragon_breath": breath}
-        entity.actions_used_this_round += count
-        return None
+                                  action_label: str | None = None,
+                                  *, action_type: str | None = None,
+                                  ) -> Optional[dict]:
+        """原子消耗多次出手；与单次行动共用同一资格、反应和预算规则。"""
+        return self._consume_action_budget(
+            entity, count, action_label=action_label, action_type=action_type)
 
     # ==================== 最终死斗·交替出手校验 ====================
 
@@ -2268,19 +2228,20 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         _real_self_buff = bool(_bizhong_st and _bizhong_st.remaining_rounds > 0)
         if hostile_possible and _real_self_buff:
             log["must_hit"] = True
-            if name != "共罪":
-                return log, None
         if hostile_possible and self.combat.bizhong_remaining(actor) > 0:
             log["must_hit"] = self.combat.consume_bizhong(actor)
-            if log["must_hit"] and name != "共罪":
-                return log, None
-        # 阴阳X：每一击都是一次选中，庇护按逐击在伤害循环中消耗（#150 批次A）。
+
+        # 单目标道纹（包括阴阳）每次发动只选中一次；必中不能绕过庇护。
         if hostile_possible and name not in ("共罪", "波及", "阴阳"):
-            shelter = self.combat.consume_shelter_on_selection(target, actor)
-            if shelter is not None:
-                log["sheltered_names"].append(shelter)
-                log["fully_dodged"] = True
-                return log, None
+            selection = self.combat.resolve_hostile_selection(actor, target)
+            if not selection["selected"]:
+                if selection.get("shelter") is not None:
+                    log["sheltered_names"].append(selection["shelter"])
+                    log["fully_dodged"] = True
+                    return log, None
+                raise ValueError(f"{target.name}当前不可被选中")
+        if log["must_hit"] and name not in ("共罪", "波及"):
+            return log, None
         if blood_shadow:
             if (target is None or not self._hostile_to(actor, target)
                     or not self.state._relic_active(target, "血影") or target.current_hp <= 10):
@@ -2315,12 +2276,17 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             accepted = []
             for entry, ent in entries.values():
                 hostile = self._hostile_to(actor, ent)
-                if not hostile or log["must_hit"]:
+                if not hostile:
                     accepted.append(ent)
                     continue
-                shelter = self.combat.consume_shelter_on_selection(ent, actor)
-                if shelter is not None:
-                    log["sheltered_names"].append(shelter)
+                selection = self.combat.resolve_hostile_selection(actor, ent)
+                if not selection["selected"]:
+                    if selection.get("shelter") is not None:
+                        log["sheltered_names"].append(selection["shelter"])
+                        continue
+                    raise ValueError(f"{ent.name}当前不可被选中")
+                if log["must_hit"]:
+                    accepted.append(ent)
                     continue
                 if entry.get("blood_shadow"):
                     if not self.state._relic_active(ent, "血影") or ent.current_hp <= 10:
@@ -2364,13 +2330,15 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 ent = refs.get(entry["target_ref"])
                 if ent is None or not ent.is_alive or ent is actor:
                     raise ValueError("波及目标必须为当前存活的非自身角色")
+                selection = self.combat.resolve_hostile_selection(actor, ent)
+                if not selection["selected"]:
+                    if selection.get("shelter") is not None:
+                        log["sheltered_names"].append(selection["shelter"])
+                        continue
+                    raise ValueError(f"{ent.name}当前不可被选中")
                 if log["must_hit"]:
                     marked = self.combat._toggle_wave_mark(ent, actor, activation_x=activation_x)
                     (wave_marked if marked else wave_unmarked).append(ent.name)
-                    continue
-                shelter = self.combat.consume_shelter_on_selection(ent, actor)
-                if shelter is not None:
-                    log["sheltered_names"].append(shelter)
                     continue
                 if entry["blood_shadow"]:
                     if not self.state._relic_active(ent, "血影") or ent.current_hp <= 10:

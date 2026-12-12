@@ -740,8 +740,9 @@ class CombatHandlersMixin:
         # DM裁定 2026-09-09：法力不再每[回始]回填，改为**一池制**——[战始]给满
         # 等同[法限]的一池，整场只出不进，[战终]复原（与[速度]同口径）。
         # 先赋值再结算战始遗物，遗物额外法力因此叠在满池之上，不会被赋值冲掉。
-        if self.state.player and self.state.player.is_alive:
-            self.state.player.current_mana = self.state.player.mana_limit
+        # 一池制适用于所有参战者，不只轮回者；怪物的【某人的偏爱】仍在后续回始补充。
+        for entity in self.state.get_all_player_side() + self.state.active_enemies():
+            entity.current_mana = entity.mana_limit
         # 本场实体（含战始抽出的怪物与轮回者）全部重绑失血拦截钩子；
         # 深拷贝快照与读档会剔除弱引用，不重绑则【脆弱】/【庇护】静默失效。
         self.combat._bind_intercept_hooks()
@@ -930,11 +931,8 @@ class CombatHandlersMixin:
             self.combat.release_battle_ice(entity)
             entity.status_effects = [s for s in entity.status_effects
                                      if s.scope in persistent_scopes]
-            # 账本清空一律走唯一入口（引擎/机制两层的口径都从 ledger 模块取）
-            entity.current_speed = entity.speed_limit
-            # DM裁定 2026-09-09：法力与速度同口径——只在[战终]复原（[回始]不再回填）。
-            if entity.entity_type == "轮回者":
-                entity.current_mana = entity.mana_limit
+            # 当前法力/速度的复原放在作用域回滚之后，避免先按临时上限补满、
+            # 再回滚上限时只被下压、不随恢复后的上限补回。
             entity.is_flying = False
             entity.hp_lost_this_round = 0
             entity.actions_used_this_round = 0
@@ -951,6 +949,11 @@ class CombatHandlersMixin:
                     delattr(entity, attr)
         scoped_rollbacks = self.state.rollback_scoped_effects(EffectScope.BATTLE.value)
         self.state.rollback_scoped_effects(EffectScope.ROUND.value)
+        # 先回滚局内/回合内上限变化，再按最终上限复原当前资源。
+        # 否则临时降低法限/速限时，先补到临时上限、后恢复上限，会留下未补满的资源。
+        for entity in all_characters:
+            entity.current_speed = entity.speed_limit
+            entity.current_mana = entity.mana_limit
         # 生命周期（Part 6）：battle 作用域的法术绑定随战终失效。
         # 必须在【战终】全局法术结算之后执行（上面 spell_logs），
         # 否则战终法术自己要用的 battle 法术会先被清掉。

@@ -426,7 +426,8 @@ class MonsterPhaseMixin:
         # 出手代价（【聚能】2X 次；【召唤】0 次）：付不起就不公布，与玩家侧
         # available_actions 的候选上限同口径。
         action_cost = int(calc.get("action_cost", 1) or 0)
-        if action_cost > max(0, self.single_round_action_count(caster) - caster.actions_used_this_round):
+        if self.validate_action_budget(
+                caster, action_cost, action_type="use_daowen", allow_zero=True):
             return False
         if calc.get("cost_type") == "消耗" and calc.get("cost", 0) > 0:
             try:
@@ -748,9 +749,11 @@ class MonsterPhaseMixin:
         # prepare 探测与反应后预检（_monster_can_pay_calc_cost）已按同一口径过滤，
         # 这里再守一次预算，超付即整次提交回滚。
         action_cost = max(0, int(calc.get("action_cost", 1) or 0))
-        if monster.actions_used_this_round + action_cost > self.single_round_action_count(monster):
-            raise ValueError(f"{monster.name}剩余出手不足以发动【{name}X={effective_x}】（需{action_cost}次）")
-        monster.actions_used_this_round += action_cost
+        budget_error = self.consume_action_budget(
+            monster, action_cost, action_label=f"【{name}X={effective_x}】",
+            action_type="use_daowen", apply_longxi=False, allow_zero=True)
+        if budget_error:
+            raise ValueError(budget_error["error"])
         # 残韵改写只替换本次结算：不支付源道纹代价，也不将源道纹记为已激活。
         if rewritten_as:
             consumed = self.consume_resonance_rewrite(monster, name)
@@ -781,10 +784,14 @@ class MonsterPhaseMixin:
             wave_marked: list[str] = []
             wave_unmarked: list[str] = []
             for entity, want_dodge, entry in aoe_dodge_choices:
+                if must_hit_preview and self.bizhong_remaining(monster) > 0:
+                    self.consume_bizhong(monster)
+                selection = self.resolve_hostile_selection(monster, entity)
+                if not selection["selected"]:
+                    if selection.get("shelter") is not None:
+                        continue
+                    raise ValueError(f"{entity.name}当前不可被选中")
                 if must_hit_preview:
-                    # 次数型必中扣1次，状态型必中（monster.has_status("必中")）不扣
-                    if self.bizhong_remaining(monster) > 0:
-                        self.consume_bizhong(monster)
                     marked = self._toggle_wave_mark(entity, monster, activation_x=effective_x)
                     (wave_marked if marked else wave_unmarked).append(entity.name)
                 elif entry["blood_shadow"]:
@@ -805,9 +812,20 @@ class MonsterPhaseMixin:
                     "target": target.name, "execution": execution,
                     "trigger_spell_logs": trigger_logs}
         elif requires_target and hostile:
+            if must_hit_preview and self.bizhong_remaining(monster) > 0:
+                self.consume_bizhong(monster)
+            if effective_name != "阴阳":
+                selection = self.resolve_hostile_selection(monster, target)
+                if not selection["selected"]:
+                    if selection.get("shelter") is not None:
+                        return {"monster": monster.name, "daowen_activated": name,
+                                "resolves_as": effective_name, "target": target.name,
+                                "shelter": selection["shelter"],
+                                "execution": {"effects": [], "shelter": selection["shelter"]},
+                                "trigger_spell_logs": trigger_logs}
+                    raise ValueError(f"{target.name}当前不可被选中")
             if must_hit_preview:
-                if self.bizhong_remaining(monster) > 0:
-                    self.consume_bizhong(monster)
+                pass
             elif blood_shadow:
                 self.pay_daowen_numeric_cost(effective_name,calc,monster)
                 self.pay_numeric_cost(
@@ -1222,10 +1240,11 @@ class MonsterPhaseMixin:
                 if len(hits) != hits_per_action:
                     raise ValueError(f"{monster.name}每个攻击出手必须提交{hits_per_action}次命中选择")
                 # 【太极】2X：一次攻击行动占 2 次出手（2026-12-02 用户裁定 B，怪物同口径）。
-                if (monster.actions_used_this_round + self.ATTACK_ACTION_COST
-                        > self.single_round_action_count(monster)):
-                    raise ValueError(f"{monster.name}剩余出手不足以支付一次攻击（需{self.ATTACK_ACTION_COST}）")
-                monster.actions_used_this_round += self.ATTACK_ACTION_COST
+                budget_error = self.consume_action_budget(
+                    monster, self.ATTACK_ACTION_COST, action_label="攻击",
+                    action_type="attack", apply_longxi=False)
+                if budget_error:
+                    raise ValueError(budget_error["error"])
                 legal_attack_options = {
                     target["ref"]: target for target in expected[actor_ref]["attack_target_options"]
                 }
