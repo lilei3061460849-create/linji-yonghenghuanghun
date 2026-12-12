@@ -1,5 +1,5 @@
 """
-pytest - 物品索引与去重（遗物／消耗品／法器）
+pytest - 物品索引与去重（遗物）
 
 对应三项裁定中的第③项：
 - 各事件/副本处不再重复抄写物品效果，只写名称
@@ -46,10 +46,10 @@ def item_links() -> list:
 
 # ---------- 正常路径 ----------
 
-def test_index_file_exists_and_has_four_sections():
-    """正常路径：索引存在且包含四大分类"""
+def test_index_file_groups_relics_by_origin_and_durability():
+    """正常路径：索引按来源与耐久分组，不再设独立种类"""
     txt = read(INDEX)
-    for sec in ["遗物池", "事件遗物", "消耗品", "法器"]:
+    for sec in ["遗物池", "事件遗物", "有耐久的遗物", "副本专属遗物"]:
         assert sec in txt, f"索引缺少分类：{sec}"
 
 

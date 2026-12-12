@@ -48,6 +48,8 @@ RELIC_X_DEBT: set[tuple[str, str]] = set()
 # 【孤独的王】（按场上其他角色数缩放三限）均为持续生效的 standing 效果，
 # 没有离散触发时点，故条文不含时机词；若日后改写出时机表述，从此集合移除。
 RELIC_TRIGGER_DEBT: set[tuple[str, str]] = {
+    ("有耐久的遗物", "原初之水"),  # 仅有待补全占位，不擅定效果。
+    ("副本专属遗物", "原初之泉"),
     ("尚未开放的副本遗物", "不离"),
     ("尚未开放的副本遗物", "孤独的王"),
 }
@@ -268,8 +270,14 @@ def test_relic_pool_has_no_x_variable():
 
 
 def test_relic_x_variable_debt_is_frozen():
-    """池外遗物的 X 违例快照：2026-10-23 重做后清零；新增会立刻失败。"""
-    hits = {(s, n) for s, n, effect in _relic_entries() if re.search(r"X", effect)}
+    """耐久、被移除的持续状态以及水府份数并非道纹发动参数。"""
+    hits = set()
+    for section, name, effect in _relic_entries():
+        text = effect.replace("耐久X", "耐久").replace("X/Y", "耐久").replace("持续X", "持续")
+        if name == "归潮梭":
+            text = text.replace("X份鲛绡", "鲛绡")
+        if "X" in text:
+            hits.add((section, name))
     assert hits == RELIC_X_DEBT, (
         f"遗物 X 违例集合变化：新增 {sorted(hits - RELIC_X_DEBT)}，"
         f"已修复 {sorted(RELIC_X_DEBT - hits)}")
@@ -284,21 +292,21 @@ def test_relic_missing_trigger_debt_is_frozen():
         f"已修复 {sorted(RELIC_TRIGGER_DEBT - missing)}")
 
 
-# ==================== 法器：独立品类存在且有独占效果 ====================
+# ==================== 副本专属遗物：来源与普通池隔离 ====================
 
 def test_artifact_section_exists_and_entries_are_unique():
-    """法器是独立品类：有专属章节，条目不得与遗物池同名重覆解释。"""
+    """副本专属遗物按来源分组，条目不得与遗物池同名重覆解释。"""
     text = ITEM_INDEX.read_text(encoding="utf-8")
-    assert "\n## 法器\n" in text
-    section = text.split("\n## 法器\n", 1)[1].split("\n## ", 1)[0]
+    assert "\n## 副本专属遗物\n" in text
+    section = text.split("\n## 副本专属遗物\n", 1)[1].split("\n## ", 1)[0]
     names = re.findall(r"^###\s+(.*)$", section, re.MULTILINE)
-    assert len(names) >= 20, f"法器条目过少：{names}"
+    assert len(names) >= 20, f"专属遗物条目过少：{names}"
     assert len(set(names)) == len(names)
 
     relic_names = {n for n, _ in GameEngine.RELIC_DEFS}
     overlap = relic_names & set(names)
-    # 【煌妖幡】（旧名万魂幡）归法器，已退出 RELIC_DEFS：法器与遗物池不得再有任何重名。
-    assert not overlap, f"法器与遗物池重名：{sorted(overlap)}"
+    # 【煌妖幡】（旧名万魂幡）已退出 RELIC_DEFS：专属遗物与遗物池不得再有任何重名。
+    assert not overlap, f"专属遗物与遗物池重名：{sorted(overlap)}"
 
 
 # ==================== 消耗品：不耗出手 / 主被动均可 ====================

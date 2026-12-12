@@ -60,7 +60,10 @@ def test_project_rules_are_extracted_from_their_authoritative_documents():
                                            | unimplemented_region)
 
     spell_names = {spell["name"] for spell in facts["spells"]}
+    assert {item["kind"] for item in facts["items"]} == {"relic"}
+    assert {item["category"] for item in facts["items"]} == {"遗物"}
     item_names = {item["name"] for item in facts["items"]}
+    assert "副本地图的遗物来源" not in item_names
     assert {"先发制人", "咎由自取", "血炼周天", "镇魔印"} <= spell_names
     assert {"血誓戒", "冥婚契约", "归潮梭", "灾厄轮盘"} <= item_names
     assert "遗忘书屋" not in item_names, "事件不得再被误识别为遗物"
