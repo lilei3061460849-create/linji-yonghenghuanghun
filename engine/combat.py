@@ -915,6 +915,8 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         n -= entity.get_status_value("手雷减攻")  # 旧档状态名；仅扣本回合出手，不再改击数
         # 沉重枷锁不再全场被动减手，只读取主动跳过留下的本回合扣减。
         n -= max(0, int(getattr(entity, "heavy_shackles_action_penalty", 0)))
+        # 【跳过】结转的出手在下一回合转为本回合额外预算；与当回合修正分开记账。
+        n += max(0, int(getattr(entity, "bonus_actions_this_round", 0) or 0))
         return max(0, n)
 
     def _current_context_timing(self) -> str:
@@ -1473,6 +1475,10 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
                 })
             if e.departure_reason == "救赎" or self.is_redemption_pending(e):
                 continue
+            # 上一回合【跳过】留下的出手在此转为本回合预算；待结转值清零，
+            # 防止同一批出手在后续回合重复领取。
+            e.bonus_actions_this_round = max(0, int(getattr(e, "saved_actions", 0) or 0))
+            e.saved_actions = 0
             apply_verb(self, "reset_fields", {"target": e, "fields": {
                 "hp_lost_this_round": 0,
                 "_hp_loss_events": [], "_speed_change_events": [], "_blood_limit_events": [],
