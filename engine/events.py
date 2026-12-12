@@ -53,7 +53,6 @@ EVENT_CONSUMABLES = {
     "破障晶": (2, "发射：对目标造成15点忽略格挡与闪避的伤害；破障：自身伤害无视格挡持续1回合"),
     "灼罪钉": (1, "对[目标]施加加害状态，使其每次受到伤害+1，持续2回合"),
     "怒火针": (1, "对一名存活目标施加愤怒，使其法力消耗减半，持续2回合"),
-    "洗劫面具": (2, "使自身下2次攻击附带【必中】"),
     "赤泉囊": (6, "局外使用后产生8点恢复量；下两场[战始]失去4生命"),
     "龙血瓶": (10, "储存超出血限的回复量，并可自由提取分配"),
 }
@@ -582,29 +581,6 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             applied.append(f"获得{x}张黄符")
             return {"applied": applied, "instructions": instructions}
         # 选项3挂门离开：无事发生
-
-    if event_name == "无名将军墓":
-        # 条文只有两个选项：供奉／拜祭退避（《副本/乱葬岗》）。
-        # 旧「拔戟试锋→兵煞」分支已删除：它不在条文里，且附煞机制早已废止
-        # （DaoWen.sha_qi 只作旧存档兼容字段），留着就是一条无人可走的隐性特例。
-        if text.startswith("供奉"):
-            _pay_numeric("碎片", 20)
-            applied.append("失去20碎片")
-            ally = next((a for a in engine.state.friends + engine.state.employees if a.is_alive), None)
-            if ally is not None:
-                from .models import Relic
-                # 【重甲兵躯】新版为「无法闪避，招架不再消耗速度」，
-                # 不再附带[血限]+15，故此处只发放遗物本体，不改面板。
-                ally.relics.append(Relic(name="重甲兵躯", effect="你无法闪避，招架不再消耗速度"))
-                applied.append(f"{ally.name}获得重甲兵躯")
-            else:
-                from .models import Relic
-                gained = Relic(name="重甲兵躯", effect="你无法闪避，招架不再消耗速度")
-                engine.state.relics.append(gained)
-                engine.state.note_relic_gained(gained)
-                applied.append("无队友，自身获得重甲兵躯")
-            return {"applied": applied, "instructions": instructions}
-        # 选项3拜祭退避：无事发生
 
     # ---- 专属具名事件：龙心谷"追求者"（面板与道纹数值均为文档写死的固定值，不走通用正则） ----
     if event_name == "追求者":

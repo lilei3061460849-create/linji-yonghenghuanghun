@@ -369,9 +369,7 @@ def test_r43_all_implemented_event_options_have_a_runtime_route(tmp_path):
             assert not result.get("result", {}).get("instructions"), (event_name, option["id"], result)
             checked += 1
     # 当前已接入的事件选项数；删除/迁移事件后同步更新此契约。
-    # 2026-11-30：无名将军墓删除"拔戟试锋→兵煞"分支后由 88 降为 87（《副本/乱葬岗》只有
-    # 供奉／拜祭退避两项）。
-    assert checked == 87
+    assert checked == 86
 
 
 # R44：统一向上取整
@@ -441,19 +439,17 @@ def test_r45_all_current_named_consumable_handlers(tmp_path):
     engine = _engine(tmp_path); player, enemy = _combat(engine)
     player.current_hp = 80; enemy.shield = 20
     items = [
-        Consumable("破障晶", "", 2, 2), Consumable("洗劫面具", "", 2, 2),
+        Consumable("破障晶", "", 2, 2),
         Consumable("龙血瓶", "", 10, 10), Consumable("绝息淤泥", "", 1, 1),
         Consumable("活性土壤", "", 1, 1),
     ]
     engine.state.consumables = items
     shot = engine.execute_action("use_relic", {"name": "破障晶", "mode": "发射", "target_ref": "enemy:0"})
     assert shot["success"] and enemy.current_hp == 85 and enemy.shield == 20
-    mask = engine.execute_action("use_relic", {"name": "洗劫面具"})
-    assert mask["success"] and engine.combat.bizhong_remaining(player) == 2
     bottle = engine.execute_action("use_relic", {
         "name": "龙血瓶", "amount": 3, "target_ref": "player:0",
     })
-    assert bottle["success"] and player.current_hp == 83 and items[2].current_uses == 7
+    assert bottle["success"] and player.current_hp == 83 and items[1].current_uses == 7
     mud = engine.execute_action("use_relic", {"name": "绝息淤泥"})
     assert mud["success"] and engine.state.event_modifiers["escape_at_battle_end"] is True
     engine.state.combat_subphase = "await_round_start"

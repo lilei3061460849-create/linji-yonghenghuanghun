@@ -1497,18 +1497,15 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         ("噬伤血囊", "任意角色受到伤害时，你回复该次实际伤害的20%"),
         ("倍速齿轮", "你获得速度时，实际获得的速度翻倍"),
         ("沉重枷锁", "当你选择跳过时，本场战斗中曾以你为目标的敌方角色出手-1。"),
-        ("失速冥灯", "任意角色每失去一次速度，其速限降低2"),
         ("寂灭面具", "阻止命零触发的效果"),
         ("衰变沙漏", "任意角色每次发动道纹时，该次道纹数值降低1，最低为0"),
         ("蚀界残钟", "每回终，所有角色各自失去等同于其当前法力×当前速度的血限"),
         ("窥隙法匣", "每次成功闪避后，下回合获得10点法力"),
-        ("逐影胫骨", "每累计成功闪避两次，速度+1"),
         # 引擎早有实现（combat_hooks 的造物吸血），此前漏登记，补进遗物池。
         ("共生血囊", "由你创造的造物造成伤害时，造物按目标实际减少的生命回复；"
                      "超出造物生命上限的回复量改为回复创造者"),
         # 两条旧怪物道纹遗物化，进通用遗物池。
         ("疯狂", "所有角色每回合出手次数+1"),
-        ("减速", "［战始］所有敌人的当前速度减半"),
     ]
 
     def _init_relic_pool(self):
@@ -1973,8 +1970,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         for monster_def in self.monster_pool.get(self.state.current_region, []):
             for daowen_name, x_value in (monster_def.get("dao_wen") or {}).items():
                 signature_values.setdefault(str(daowen_name), x_value)
+        from .gamedata import INNATE_DAOWEN
+        # 出生自带的道纹不是额外的签名道纹。
+        for innate in INNATE_DAOWEN:
+            signature_values.pop(innate, None)
         if not signature_values:
-            signature_values = {str(daowen_name): None for daowen_name in MONSTER_DAOWEN}
+            signature_values = {str(name): None for name in MONSTER_DAOWEN if name not in INNATE_DAOWEN}
         signature_name = str(self.dice.auto_roll(
             "created_being_signature_daowen", sorted(signature_values),
             context=f"{name}造生：抽取一次性专属道纹")["selected"])
@@ -3329,7 +3330,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
         # 正文具名消耗品：全部在扣耐久前完成参数校验；未实现项不得“成功但只扣耐久”。
         # 2026-10-14 审计F4：镇魂铁钉处理器补齐（此前发而无用）；替死鬼/赶尸铃/黄符见下。
-        if item.name in {"绝息淤泥", "活性土壤", "假钞贴", "破障晶", "洗劫面具", "赤泉囊", "龙血瓶",
+        if item.name in {"绝息淤泥", "活性土壤", "假钞贴", "破障晶", "赤泉囊", "龙血瓶",
                           "镇魂铁钉", "赶尸铃", "黄符", "逆命筹", "怒火针", "灼罪钉", "定命丸"}:
             return self._use_named_event_relic(item, params, actor=actor)
 

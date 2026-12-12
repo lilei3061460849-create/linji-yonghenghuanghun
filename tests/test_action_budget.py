@@ -289,13 +289,13 @@ def test_deploy_employee_rejected_when_player_budget_exhausted():
 
 
 def test_rules_text_gives_every_role_one_base_action_without_creation_cap():
-    """[速限]条目须写明全体基础1手，且不得恢复造物专用夹顶。"""
+    """[造物]条目须写明全体基础1手，且不得恢复造物专用夹顶。"""
     from pathlib import Path
 
     rules = (Path(__file__).resolve().parents[1] / "规则正文.md").read_text(encoding="utf-8")
-    line = next(l for l in rules.splitlines() if l.startswith("[速限]（速度上限）："))
-    assert "所有角色的出手预算基础均为 1 次" in line
-    assert "[造物]不另设专用上限" in line
+    line = next(l for l in rules.splitlines() if l.startswith("[造物]："))
+    assert "出手预算与所有角色共用基础1次" in line
+    assert "不另设专用上限" in line
     assert "攻击次数" not in line
 
 

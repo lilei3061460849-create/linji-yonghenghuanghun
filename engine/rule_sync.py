@@ -179,7 +179,7 @@ class RuleSync:
         for line_number, line in enumerate(lines, 1):
             # 标准格式：道纹X（可选说明）：效果；副本正文统一使用此格式。
             standard = re.match(
-                r"^(?:\d+\.)?([\u4e00-\u9fff]{2})X(?:（[^）]*）)?[：:](.+)$", line)
+                r"^(?:\d+\.)?【?([\u4e00-\u9fff]{2})\s*X】?(?:（[^）]*）)?[：:](.+)$", line)
             if standard:
                 name, description = standard.groups()
                 if is_common_only(name):

@@ -127,10 +127,10 @@ def test_generated_rule_descriptions_match_the_authoritative_documents():
     items = (ROOT / "物品索引.md").read_text(encoding="utf-8")
     assert "### 定命丸" in items
     assert "### 叠鳞甲" in items
-    # 具体物品条目只在《物品索引》（正文引用它作为物品事实源），正文只给消耗品通则；
+    # 具体物品条目只在《物品索引》（正文引用它作为物品事实源），正文只给遗物通则；
     # 因此这里在物品索引里校验条目本身，在正文里校验通则。
     assert "消耗品（耐久2/2）：使用后，你每次失去的生命不会超过1，持续1。" in items
-    assert "**消耗品：** 名称不限" in common_rules
+    assert "**遗物：** 名称不限" in common_rules
     assert "龙鳞X：支付：法力2X" not in dungeon
     assert "| 龙鳞 |" not in index and "| 固执 |" not in index
 

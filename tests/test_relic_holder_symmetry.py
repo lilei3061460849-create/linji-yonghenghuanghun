@@ -4,7 +4,6 @@
 而已」——A 方与 B 方在规则层完全对称，只是阵容/归属不同。遗物效果必须由
 **实际持有者**结算，而不是写死玩家：
 
-- 【减速】[战始]：持有者让**自己的敌对侧**当前速度减半；
 - 【回锋刀】[回始]：持有者按 3×（速限−当前速度）造伤，敌方没有「显式提交
   目标」这一步，走确定性缺省目标；
 - 【忘忧香】：溢出回复 1:1 转格挡，敌方轮回者从 `opponent_relics` 读取；
@@ -44,29 +43,6 @@ def _rival(engine, *, speed_limit=10, current_speed=None, hp=90):
     )
     engine.state.enemies.append(rival)
     return rival
-
-
-def test_opponent_su_jian_slows_player_side():
-    """B 方持【减速】：[战始]让 A 方当前速度减半（与 A 方持有时打 B 方同口径）。"""
-    engine, player = _engine()
-    _rival(engine)
-    engine.state.opponent_relics = [Relic(name="减速", effect="", enabled=True)]
-
-    engine.combat.process_relics(TriggerTiming.BATTLE_START, {"relic_choices": {}})
-
-    assert player.current_speed == 5
-
-
-def test_player_su_jian_still_slows_enemy_side():
-    """A 方持【减速】的原有口径不变（回归保护）。"""
-    engine, player = _engine()
-    rival = _rival(engine)
-    engine.state.relics = [Relic(name="减速", effect="", enabled=True)]
-
-    engine.combat.process_relics(TriggerTiming.BATTLE_START, {"relic_choices": {}})
-
-    assert player.current_speed == 10
-    assert rival.current_speed == 5
 
 
 def test_opponent_huifeng_round_start_damages_player():

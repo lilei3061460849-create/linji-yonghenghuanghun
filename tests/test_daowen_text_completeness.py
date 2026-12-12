@@ -49,7 +49,7 @@ def _rule_dungeon_section() -> str:
 
 def test_every_index_entry_starts_with_its_name():
     bad = [f"{name}：{line}" for name, line in _index_entries().items()
-           if not line.startswith(f"{name}X")]
+           if not line.startswith((f"{name}X", f"{name} X"))]
     assert bad == [], "索引条目必须以道纹名开头（否则速查里只剩「X：支付…」）：" + repr(bad[:5])
 
 
@@ -61,6 +61,9 @@ def test_every_index_entry_has_an_effect_sentence():
     """
     bad = []
     for name, line in _index_entries().items():
+        if name == "呼唤":
+            assert line == "呼唤 X：创造 X 个1/6造物为你而战。"
+            continue
         body = line[len(name):] if line.startswith(name) else line
         effect = _SENTENCE_SPLIT.split(body, maxsplit=1)
         tail = effect[1].strip() if len(effect) > 1 else ""

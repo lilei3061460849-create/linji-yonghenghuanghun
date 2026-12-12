@@ -28,7 +28,7 @@ from .consumables import WING_MODES, WING_STATUS_LIFESTEAL, WING_STATUS_SUPPRESS
 AUTONOMOUS_SUBMITTER = "engine:auto"
 
 TOOL_NAMES = frozenset({"反怪物电击枪", "备用血泵", "强光探照灯", "高压水枪", "储能电池", "急救箱", "干扰仪", "高爆手雷"})
-NAMED_COMBAT_ITEMS = frozenset({"定命丸", "灼罪钉", "怒火针", "破障晶", "洗劫面具"})
+NAMED_COMBAT_ITEMS = frozenset({"定命丸", "灼罪钉", "怒火针", "破障晶"})
 
 
 def consume_tool(combat, item, params, actor, opponents):
@@ -223,9 +223,6 @@ def consume_named_combat_item(combat, item, params, actor, *, opponents=None, in
                 "amount": 15, "tags": {"consumable", "ignore_shield", "ignore_dodge"},
             })
             result.update({"mode": mode, "target": target.name, "damage": detail})
-    elif name == "洗劫面具":
-        item.use(); combat.grant_bizhong(player, 2)
-        result.update({"guaranteed_hits": 2, "remaining": combat.bizhong_remaining(player)})
     else:
         return {"success": False, "error": "非通用战斗消耗品"}
     result.update({"uses_remaining": item.current_uses, "is_depleted": item.is_depleted})
@@ -474,8 +471,6 @@ def auto_use_consumables(combat, actor, opponents=None, *, submitter_ref: str = 
             elif name == "灼罪钉":
                 if target_ref is None or target.has_status("加害"):
                     continue
-            elif name == "洗劫面具" and combat.bizhong_remaining(actor) > 0:
-                continue
             elif name == "破障晶":
                 # Piercing is useful before an autonomous attack. Using this after
                 # an explicit monster submission still prepares the next attack.

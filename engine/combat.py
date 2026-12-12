@@ -396,7 +396,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
 
         遗物按**持有者阵营**结算：轮回者持有时从玩家遗物池/敌方轮回者遗物池
         读取，其他实体读自身 `relics`；统一由 `_relic_active` 判定（含封印、
-        `enabled` 槽位与归属）。全场效果（如【减速】、【回锋刀】）应遍历
+        `enabled` 槽位与归属）。全场效果（如【回锋刀】）应遍历
         本列表，而不是只看玩家。
         """
         entities = self.state.get_all_player_side() + self.state.get_all_enemy_side()
@@ -618,15 +618,6 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         if self._relic_active(entity, "窥隙法匣"):
             entity._kuixi_pending_mana = getattr(entity, "_kuixi_pending_mana", 0) + 10
             extra["kuixi_pending_mana"] = entity._kuixi_pending_mana
-        if self._relic_active(entity, "逐影胫骨"):
-            entity._zhuying_dodges = getattr(entity, "_zhuying_dodges", 0) + 1
-            if entity._zhuying_dodges >= 2:
-                entity._zhuying_dodges -= 2
-                extra["zhuying_speed"] = self._gain_speed(entity, 1, ctx={
-                    "timing": self._current_context_timing(), "source": "逐影胫骨", "source_type": "relic",
-                    "actor": entity, "target": entity, "owner": entity, "mechanic": "speed_change",
-                    "subtype": "current_speed", "amount": 1, "tags": {"relic", "dodge_followup"},
-                })
         return extra
 
     def _spend_dodge_speed(self, entity: Entity, relic_target_ref: Optional[str] = None) -> dict:
@@ -779,12 +770,6 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         speed_ctx = self._record_speed_change_event(entity, -lost, ctx, field="current_speed")
         if lost and before > 0 and entity.current_speed == 0:
             self._trigger_bifengling_zero(entity)
-        # 失速冥灯：只要场上有未封印持有者，任何角色每次实际失速都损失2点速限。
-        # 用战斗账本登记，战终逆向清除；不改速度变化事件本身，也不重复扣当前速度。
-        if lost and self._any_active_relic("失速冥灯"):
-            self._battle_delta(entity, "speed_limit", -2, "失速冥灯",
-                               EffectPolarity.DEBUFF.value)
-            entity.current_speed = min(entity.current_speed, entity.speed_limit)
         self._trigger_huifeng_on_speed_change(
             entity, -lost, relic_target_ref, require_target=require_huifeng,
             speed_ctx=speed_ctx)
@@ -2061,37 +2046,6 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
                 target = refs[choices["负岳索"]["target_ref"]]
                 target.add_status(StatusEffect("负岳索", -1, 1, "负岳索"))
                 logs.append(f"负岳索：保护{target.name}首次受伤")
-            if "减速" in relics:
-                # 【减速】（2026-10-25 遗物化）：战始所有敌人当前速度减半，
-                # 走唯一失速入口，速度类遗物照常收到真实信号。
-                for foe in self.state.get_all_enemy_side():
-                    lost = foe.current_speed - math.ceil(foe.current_speed / 2)
-                    if lost <= 0:
-                        continue
-                    self._lose_current_speed(foe, lost, ctx={
-                        "timing": "battle_start", "source": "减速", "source_type": "relic",
-                        "actor": player, "target": foe, "owner": player,
-                        "mechanic": "speed_change", "subtype": "current_speed",
-                        "amount": -lost, "tags": {"relic", "battle_start"},
-                    })
-                    logs.append(f"减速：{foe.name}当前速度-{lost}")
-            # 【减速】敌方轮回者持有者的对称段：让玩家侧当前速度减半。
-            # 双方同持时各自只影响「持有者的敌对侧」，互不叠加（同一持有者只结算一次）。
-            opposite_slow = [h for h in self._relic_holders("减速")
-                             if h is not player and h.is_alive]
-            if opposite_slow:
-                owner = opposite_slow[0]
-                for foe in self.state.get_all_player_side():
-                    lost = foe.current_speed - math.ceil(foe.current_speed / 2)
-                    if lost <= 0:
-                        continue
-                    self._lose_current_speed(foe, lost, ctx={
-                        "timing": "battle_start", "source": "减速", "source_type": "relic",
-                        "actor": owner, "target": foe, "owner": owner,
-                        "mechanic": "speed_change", "subtype": "current_speed",
-                        "amount": -lost, "tags": {"relic", "battle_start"},
-                    })
-                    logs.append(f"减速：{owner.name}使{foe.name}当前速度-{lost}")
             if "炉心坠" in relics:
                 heart = next(item for item in self.state.consumables
                              if item.name == choices["炉心坠"]["heart_name"] and item.kind == "dragon_heart")

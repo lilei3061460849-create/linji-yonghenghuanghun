@@ -120,22 +120,6 @@ def test_chongzhong_jiasuo_does_nothing_when_target_has_no_remaining_action():
     assert combat.single_round_action_count(target) == 1
 
 
-def test_shisu_mingdeng_reduces_speed_limit_only_when_speed_is_actually_lost():
-    state, _, target, combat = _combat()
-    state.relics.append(Relic(name="失速冥灯", effect="", tags=[]))
-
-    assert combat._lose_current_speed(target, 1) == 1
-    assert target.current_speed == 1
-    assert target.speed_limit == 8
-
-    assert combat._lose_current_speed(target, 99) == 1
-    assert target.current_speed == 0
-    assert target.speed_limit == 6
-
-    assert combat._lose_current_speed(target, 1) == 0
-    assert target.speed_limit == 6
-
-
 def test_shijie_zhong_clock_erodes_each_living_roles_own_mana_times_speed():
     state, player, target, combat = _combat()
     state.relics.append(Relic(name="蚀界残钟", effect="", tags=[]))

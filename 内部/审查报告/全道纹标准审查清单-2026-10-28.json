@@ -1687,48 +1687,6 @@
         }
       ],
       "tags": []
-    },
-    {
-      "name": "定型",
-      "runtime": false,
-      "review": "明确重审",
-      "note": "2026-12-10 用户裁定删除。引擎/规则源已移除；副本/审查文本残留待规则正文统一同步后清理。",
-      "sources": [
-        {
-          "path": "engine/daowen.py",
-          "line": 30,
-          "text": "DELETED_DAOWEN_SLOTS = {name: f\"（待补）〔{name}〕\" for name in (\"赦免\", \"贿赂\", \"定型\", \"分裂\")}"
-        }
-      ],
-      "tags": []
-    },
-    {
-      "name": "赦免",
-      "runtime": false,
-      "review": "明确重审",
-      "note": "2026-12-10 用户裁定删除。遗物状态控制并入先天【共鸣】。引擎/规则源已移除；副本/审查文本残留待规则正文统一同步后清理。",
-      "sources": [
-        {
-          "path": "engine/daowen.py",
-          "line": 30,
-          "text": "DELETED_DAOWEN_SLOTS = {name: f\"（待补）〔{name}〕\" for name in (\"赦免\", \"贿赂\", \"定型\", \"分裂\")}"
-        }
-      ],
-      "tags": []
-    },
-    {
-      "name": "贿赂",
-      "runtime": false,
-      "review": "明确重审",
-      "note": "2026-12-10 用户裁定删除。遗物状态控制并入先天【共鸣】。引擎/规则源已移除；副本/审查文本残留待规则正文统一同步后清理。",
-      "sources": [
-        {
-          "path": "engine/daowen.py",
-          "line": 30,
-          "text": "DELETED_DAOWEN_SLOTS = {name: f\"（待补）〔{name}〕\" for name in (\"赦免\", \"贿赂\", \"定型\", \"分裂\")}"
-        }
-      ],
-      "tags": []
     }
   ],
   "pending_designs": []

@@ -224,13 +224,13 @@ MONSTER_PREFERENCE_POOL = (
 # 怪物随机遗物池（X阶怪物 = X种随机偏爱 + X种随机遗物）。
 # 只收「效果由逐实体判定结算」的遗物：这些判定读持有者自身的 relics，
 # 换到怪物身上照样成立。依赖局外／事件／玩家专属入口的遗物（同魂笔、
-# 无所求、忘忧香、灾厄轮盘、蚀命刻尺、失速冥灯、衰变沙漏、蚀界残钟）
+# 无所求、忘忧香、灾厄轮盘、蚀命刻尺、衰变沙漏、蚀界残钟）
 # 不在池内——怪物抽到也不会结算，等于空遗物。
 # 【共生血囊】入池：它的判定锚在「创建者持有该遗物」，
 # 怪物成为造物创建者时同样成立。
 MONSTER_RELIC_POOL = (
-    "疯狂", "减速", "癫狂之脑", "千荆甲", "活血衣", "增生药剂", "承露盏",
-    "守夜灯", "避风铃", "回锋刀", "窥隙法匣", "逐影胫骨", "逆血龙鳞",
+    "疯狂", "癫狂之脑", "千荆甲", "活血衣", "增生药剂", "承露盏",
+    "守夜灯", "避风铃", "回锋刀", "窥隙法匣", "逆血龙鳞",
     "噬伤血囊", "倍速齿轮", "寂灭面具", "沉重枷锁", "共生血囊",
 )
 
@@ -312,7 +312,7 @@ def make_monster_entity(monster_def: dict):
     relic_defs = dict(GameEngine.RELIC_DEFS)
     panel_relics = list(monster_def.get("relics", []))
     # Compatibility for old saved panels: retype, do not silently drop abilities.
-    panel_relics += [n for n in monster_def["dao_wen"] if n in {"疯狂", "减速", "龙鳞", "裂变"}]
+    panel_relics += [n for n in monster_def["dao_wen"] if n in {"疯狂", "龙鳞", "裂变"}]
     for relic_name in dict.fromkeys(panel_relics):
         relic_name = {"龙鳞": "叠鳞甲", "裂变": "缓厄沙漏"}.get(relic_name, relic_name)
         if not any(r.name == relic_name for r in m.relics):

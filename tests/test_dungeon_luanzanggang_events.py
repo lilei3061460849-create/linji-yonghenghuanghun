@@ -1,7 +1,7 @@
 """乱葬岗（二阶）专属事件契约测试。
 
 覆盖6事件：纸人冥婚/镇尸棺材钉/悬木红煞/孤坟香案/赶尸栈房/无名将军墓。
-正常路径（各选项核心效果）/ 边界（无队友供奉/无员工替身）/ 错误输入（缺参拒绝）。
+正常路径（各选项核心效果）/ 边界（无员工替身）/ 错误输入（缺参拒绝）。
 """
 import os
 import sys
@@ -182,38 +182,20 @@ def test_ganshi_option2_missing_x_rejected():
 
 # ---------- 无名将军墓 ----------
 
-def test_wuming_option1_armor_to_ally():
-    """正常路径：供奉——失去20碎片，一名队友获得【重甲兵躯】（不改面板）。
-
-    条文以《副本/乱葬岗》为准：该事件只有两个选项（供奉／拜祭退避）。
-    旧用例假设的「拔戟试锋→兵煞」不在条文里，且附煞机制已删除，
-    引擎里那段不可达分支一并删除。
-    """
-    e = _engine("wm1")
-    ally = e.state.friends[0]
-    bl0 = ally.blood_limit
-    shards0 = e.state.shards
-    r = _resolve(e, "无名将军墓", 1)
-    assert r["success"], r
-    assert e.state.shards == shards0 - 20
-    assert any(x.name == "重甲兵躯" for x in ally.relics)
-    assert ally.blood_limit == bl0  # 2026-11-07 新版：只发遗物本体，不改面板
-
-
-def test_wuming_option2_is_reject_without_side_effects():
+def test_wuming_only_retreat_remains():
     """边界：拜祭退避＝无事发生，不扣资源、不发遗物。"""
     e = _engine("wm2")
     ally = e.state.friends[0]
     shards0, hp0 = e.state.shards, e.state.player.current_hp
-    r = _resolve(e, "无名将军墓", 2)
+    r = _resolve(e, "无名将军墓", 1)
     assert r["success"], r
     assert e.state.shards == shards0
     assert e.state.player.current_hp == hp0
     assert not any(x.name == "重甲兵躯" for x in ally.relics)
 
 
-def test_wuming_option3_does_not_exist():
-    """错误输入：条文只有两个选项，提交不存在的选项必须被拒。"""
+def test_wuming_option2_does_not_exist():
+    """错误输入：条文只有一个选项，提交不存在的选项必须被拒。"""
     e = _engine("wm3x")
-    r = _resolve(e, "无名将军墓", 3)
+    r = _resolve(e, "无名将军墓", 2)
     assert not r["success"]
