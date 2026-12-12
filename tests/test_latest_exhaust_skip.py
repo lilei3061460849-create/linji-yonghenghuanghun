@@ -5,7 +5,7 @@ from engine.api import GameEngine
 from engine.combat import CombatEngine
 from engine.daowen import DaoWenEngine
 from engine.dice import DiceEngine
-from engine.models import Entity, GameState
+from engine.models import DaoWen, DaoWenInstance, Entity, GameState
 from tests.test_spell_priority_windows import _cast, _daowen, _engine, _skip
 
 
@@ -124,6 +124,50 @@ def test_skip_ends_side_turn_without_spending_or_resetting_actions():
     assert engine.execute_action("round_start", {})["success"]
     assert engine.combat._ended_turn_sides == set()
     assert player.actions_used_this_round == 0
+    assert player.saved_actions == 0
+    assert player.bonus_actions_this_round == 1
+    assert engine.combat.single_round_action_count(player) == 2
+
+
+def test_skipped_actions_accumulate_and_can_pay_for_gather():
+    engine, player, monster = _engine()
+    player.current_mana = 0
+    player.dao_wen["聚能"] = DaoWenInstance(
+        DaoWen(name="聚能", formula="", cost_type="出手",
+               cost_formula="2X", effect_formula=""), x_value=0, x_free=True)
+
+    # 第一回合跳过，保存基础1次出手。
+    assert _skip(engine, "player:0")["success"]
+    assert player.saved_actions == 1
+    assert _skip(engine, "enemy:0")["success"]
+    assert engine.execute_action("round_end", {})["success"]
+    assert engine.execute_action("round_start", {})["success"]
+    assert player.bonus_actions_this_round == 1
+    assert engine.combat.single_round_action_count(player) == 2
+
+    # 第二回合再次跳过，连同本回合新获得的出手一起结转。
+    assert _skip(engine, "player:0")["success"]
+    assert player.saved_actions == 2
+    assert _skip(engine, "enemy:0")["success"]
+    assert engine.execute_action("round_end", {})["success"]
+    assert engine.execute_action("round_start", {})["success"]
+    assert player.bonus_actions_this_round == 2
+    assert engine.combat.single_round_action_count(player) == 3
+
+    # 两次结转出手足以支付聚能X1的2次出手代价。
+    gathered = _daowen(engine, "player:0", "player:0", "聚能", 1)
+    assert gathered["success"], gathered
+    assert player.actions_used_this_round == 2
+    assert player.current_mana > 0
+
+    # 用掉2手后，剩余1手仍可通过跳过结转，不会把已花的2手重复带走。
+    assert _skip(engine, "enemy:0")["success"]
+    assert _skip(engine, "player:0")["success"]
+    assert player.saved_actions == 1
+    assert engine.execute_action("round_end", {})["success"]
+    assert engine.execute_action("round_start", {})["success"]
+    assert player.bonus_actions_this_round == 1
+    assert engine.combat.single_round_action_count(player) == 2
 
 
 def test_ended_side_cannot_start_action_and_spell_windows_auto_pass():
