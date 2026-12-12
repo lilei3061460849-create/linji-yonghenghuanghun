@@ -775,6 +775,15 @@ class MonsterPhaseMixin:
         monster.mark_daowen_used(effective_name)
         self.consume_tamper(monster,tamper_rule)
         self.pay_daowen_cooldown(effective_name,calc,monster)
+        # 怪物自主发动道纹也走同一目标选中入口。
+        if requires_target and hostile and effective_name != "波及":
+            selection = self.resolve_hostile_selection(monster, target)
+            if not selection["selected"]:
+                return {"monster": monster.name, "daowen_activated": name,
+                        "resolves_as": effective_name, "target": target.name,
+                        "shelter": selection.get("shelter"),
+                        "execution": {"effects": [], "shelter": selection.get("shelter")},
+                        "trigger_spell_logs": trigger_logs}
         aoe_targets_override = None
         if effective_name == "波及":
             # 波及X：按显式提交逐目标建立/解除波及标记（持续∞，[战终]清除）。

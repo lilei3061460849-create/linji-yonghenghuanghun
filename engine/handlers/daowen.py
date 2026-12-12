@@ -535,6 +535,31 @@ class DaowenHandlersMixin:
         if dodge_value and blood_shadow_value:
             return {"success": False, "error": "不能同时闪避并使用血影"}
         dodge = dodge_value
+        # 道纹一次发动只产生一次主目标选中；内部多段伤害不逐段重复消耗庇护。
+        selection = self.combat.resolve_hostile_selection(actor, target)
+        if not selection["selected"]:
+            if selection["reason"] == "shelter":
+                self.combat.commit_selections(actor, selections)
+                self.combat.pay_daowen_cooldown(name, calc, actor)
+                missed_numeric_cost = self.combat.pay_daowen_numeric_cost(
+                    name, calc, actor,
+                    dragon_heart_use=params.get("dragon_heart_use", 0),
+                    cost_share_target_ref=params.get("cost_share_target_ref", ""))
+                self.combat.consume_tamper(actor, tamper_rule)
+                actor.mark_daowen_used(name)
+                if self.state.in_final_duel and not self._duel_side_can_act("player_side") and not self._duel_side_can_act("opponent_side"):
+                    self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
+                return {
+                    "success": True,
+                    "action": f"发动道纹【{name}X={x}】" + (f"（{actor.name}听从指令发动）" if is_command else ""),
+                    "calculation": calc,
+                    "numeric_cost": missed_numeric_cost,
+                    "execution": {"daowen": name, "effects": [], "shelter": selection["shelter"]},
+                    "shelter": selection["shelter"],
+                    "trigger_spell_logs": trigger_logs,
+                    "state": self.combat._get_combat_state(),
+                }
+            return {"success": False, "error": f"{target.name}当前不可被选中"}
         dodge_targets = list(params.get("dodge_targets") or [])
         dodge_log, aoe_targets_override = self._resolve_daowen_dodge(
             name, actor, target, dodge, dodge_targets,

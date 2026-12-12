@@ -1013,7 +1013,8 @@ class SpellReactionMixin:
 
         # --- 【庇护】（敌对目标带余次）：本次选中整笔免疫，代价照付（2026-12-02 §六）---
         hostile = self.state.on_player_side(caster) != self.state.on_player_side(target)
-        shelter_log = self.consume_shelter_on_selection(target, caster) if hostile else None
+        selection = self.resolve_hostile_selection(caster, target) if hostile else {"selected": True}
+        shelter_log = selection.get("shelter") if not selection.get("selected") else None
         if shelter_log is not None:
             missed_cost=self.pay_daowen_numeric_cost(daowen,calc,caster,
                 dragon_heart_use=entry_dict.get("dragon_heart_use",0),

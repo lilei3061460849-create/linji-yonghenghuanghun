@@ -1333,12 +1333,7 @@ class DaowenEffectMixin:
                         break
                     landed += 1
                     raw_total += per_hit
-                    # 2026-12-10 #150：庇护按“选中”逐次消耗；阴阳每击都是一次选中（0伤也算）。
-                    shelter = self.consume_shelter_on_selection(hit_target, caster)
-                    if shelter is not None:
-                        hit_reductions.append({"hit": landed, "shelter": shelter,
-                                               "reaction_logs": []})
-                        continue
+                    # 阴阳是一次道纹发动；多段伤害仍属于同一次选中。
                     dmg_i = self._apply_hostile_damage(
                         hit_target, per_hit, source=caster,
                         ctx={"timing": "monster_action" if caster.entity_type == "怪物" else "player_action",
