@@ -740,8 +740,9 @@ class CombatHandlersMixin:
         # DM裁定 2026-09-09：法力不再每[回始]回填，改为**一池制**——[战始]给满
         # 等同[法限]的一池，整场只出不进，[战终]复原（与[速度]同口径）。
         # 先赋值再结算战始遗物，遗物额外法力因此叠在满池之上，不会被赋值冲掉。
-        if self.state.player and self.state.player.is_alive:
-            self.state.player.current_mana = self.state.player.mana_limit
+        # 一池制适用于所有己方参战者，不只轮回者；怪物由其自身遗物在回始补充。
+        for entity in self.state.get_all_player_side():
+            entity.current_mana = entity.mana_limit
         # 本场实体（含战始抽出的怪物与轮回者）全部重绑失血拦截钩子；
         # 深拷贝快照与读档会剔除弱引用，不重绑则【脆弱】/【庇护】静默失效。
         self.combat._bind_intercept_hooks()
@@ -933,7 +934,7 @@ class CombatHandlersMixin:
             # 账本清空一律走唯一入口（引擎/机制两层的口径都从 ledger 模块取）
             entity.current_speed = entity.speed_limit
             # DM裁定 2026-09-09：法力与速度同口径——只在[战终]复原（[回始]不再回填）。
-            if entity.entity_type == "轮回者":
+            if self.state.on_player_side(entity):
                 entity.current_mana = entity.mana_limit
             entity.is_flying = False
             entity.hp_lost_this_round = 0
