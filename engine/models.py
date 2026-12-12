@@ -970,6 +970,9 @@ class Entity:
         self.__dict__.setdefault("daowen_use_history", set())
         self.__dict__.setdefault("heavy_shackles_action_penalty", 0)
         self.__dict__.setdefault("hostile_targeters_this_battle", set())
+        # 旧版存档没有跨回合出手结转字段；反序列化时补齐默认值。
+        self.__dict__.setdefault("saved_actions", 0)
+        self.__dict__.setdefault("bonus_actions_this_round", 0)
 
     
     def mark_daowen_used(self, name: str) -> None:
