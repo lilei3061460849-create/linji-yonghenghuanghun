@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import os as _os
 from pathlib import Path
 import sys
 import tempfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+_ROOT = _os.path.dirname(_os.path.abspath(__file__))
+while _ROOT != _os.path.dirname(_ROOT) and not _os.path.isdir(_os.path.join(_ROOT, "engine")):
+    _ROOT = _os.path.dirname(_ROOT)
+sys.path.insert(0, _ROOT)
 
 from engine import derivatives
 from engine.api import GameEngine

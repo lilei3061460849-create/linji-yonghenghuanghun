@@ -125,7 +125,7 @@ def test_shared_dragon_heart_selects_type(engine):
     bs, artifact_logs = start_battle(engine)
     assert bs.get("success"), bs
     assert any(l.get("action") == "共心环" and l.get("success") for l in artifact_logs)
-    assert engine.state.shared_dragon_heart_type == "流血"
+    assert engine.state.shared_dragon_heart_type == "生命"  # 旧存档名称只在读入时兼容
 
 
 def test_start_battle_and_start_round_keep_working(engine):
