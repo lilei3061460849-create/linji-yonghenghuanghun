@@ -40,7 +40,6 @@ class DerivativeSpec:
     cost_kind: str          # 生命／法限／血限／速度／碎片／攻击力
     rate: int               # 代价 = rate × X
     effect_kind: str        # multi_hit / damage / ignore_shield / life_loss /
-                            # others_life_loss / mana_gain / heal / parry
     cost_text: str          # 条文「支付：…」的原样短句（X 保留字面）
     effect_text: str        # 条文效果句（X 保留字面）
     note: str = ""          # 汇率裁定理由（只进注释/索引，不进结算）
@@ -65,7 +64,6 @@ _DEFAULT_EFFECT_RATE = {
     "heal": 4,               # 4X 点回复
     "growth_heal": 8,        # 8X 点回复，且计入累计治疗量时按双倍
     "self_heal": 6,          # 6X 点自身回复
-    "parry": 1,              # 【招架】：单次伤害的招架响应，不按 X 计量
 }
 
 
@@ -100,7 +98,7 @@ DERIVATIVE_SPECS: tuple[DerivativeSpec, ...] = (
     # 杀伐：效果同在「让目标失去生命」这一法则领域内，形态各不相同。
     DerivativeSpec("连击", "杀伐", "生命", 2, "multi_hit",
                    "支付：生命2X", "选择[目标]X次，每次对其造成1点伤害。",
-                   "杀伐池里唯一的低伤多段：单次 1 点，格挡/闪避按段结算。"
+                   "杀伐池里唯一的低伤多段：单次 1 点，格挡按段结算。"
                    "费率 2生命:1伤害，写成最简比（原 10:5）。", 1),
     DerivativeSpec("虚耗", "杀伐", "法限", 1, "damage",
                    "支付：法限X", _SHAFA_DAMAGE,
@@ -185,7 +183,6 @@ def parent_of(name: str) -> str | None:
 def pool_of(parent: str) -> tuple[str, ...]:
     """母本的「衍生发现」池（静态条目在前，自定义条目按名称稳定排序）。
 
-    只收 discoverable=True 的条目（【太极】已于 2026-12-09 删除，无不可发现条目）。
     """
     static = tuple(spec.name for spec in DERIVATIVE_SPECS
                    if spec.parent == parent and spec.discoverable)
@@ -248,7 +245,6 @@ _EFFECT_FIELDS = {
     "heal": "target_heal",
     "growth_heal": "target_heal",
     "self_heal": "target_heal",
-    "parry": "parry_charges",
 }
 
 
@@ -303,14 +299,10 @@ def calculation(name: str, x: int, target=None) -> dict:
         calc["target_heal"] = spec.effect_amount(x)
         calc["self_target_only"] = True
         effect = f"你回复{spec.effect_amount(x)}点生命"
-    elif spec.effect_kind == "parry":
-        calc["parry_charges"] = spec.effect_amount(x)
-        effect = (f"招架{spec.effect_amount(x)}层针对{target_name}的伤害（逐击减免，法力不返还）")
     else:  # pragma: no cover - 事实源自检兜底
         raise ValueError(f"衍生道纹{name}的效果种类非法：{spec.effect_kind}")
     # 摘要里写的是**实际金额**，不是把字面 "X" 替换成 X 值：
     # 「法力4X」在 X=7 时应为「法力28」，若用 str.replace 会得到「法力47」。
-    # 【献锋】的攻击力是**本回合**减益，摘要必须写清楚，免得被读成永久失去。
     if spec.cost_kind == "出手":
         calc["summary"] = f"支付{amount}次出手，{effect}"
     else:
@@ -363,7 +355,7 @@ def validate() -> None:
                   "life_loss": "杀伐", "others_life_loss": "杀伐",
                   "mana_gain": "聚能", "heal": "再生",
                   "growth_heal": "再生", "self_heal": "再生",
-                  "parry": "庇护"}[spec.effect_kind]
+                  }[spec.effect_kind]
         assert domain == spec.parent, f"{spec.name}的效果越过母本法则领域：{domain}≠{spec.parent}"
     # 旧名一个都不能还留在现役表里，否则改名等于没改。
     for legacy, current in DERIVATIVE_ALIASES.items():

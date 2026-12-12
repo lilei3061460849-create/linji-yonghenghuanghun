@@ -451,7 +451,7 @@ class Entity:
     name: str
     entity_type: str
     runtime_id: str = field(default_factory=lambda: uuid.uuid4().hex)
-    # 分裂造物的创建者身份；供遗物被动追踪归属，不依赖可能重名的实体名称。
+    # 呼唤造物的创建者身份；供遗物被动追踪归属，不依赖可能重名的实体名称。
     copy_creator_runtime_id: str = ""
     # 开放世界位置字段：所有角色共用；地图系统尚未分配位置时为None。
     world_region: str = ""
@@ -467,7 +467,7 @@ class Entity:
     camp: str = ""
     # 怪物/妖怪共用的固有偏爱；每种偏爱在同一实体上最多出现一次。
     preferences: list[str] = field(default_factory=list)
-    # 【造生】的妖怪是具有专属身份的朋友，不是分裂道纹产生的造物。
+    # 【造生】的妖怪是具有专属身份的朋友，不是【召唤】系道纹产生的造物。
     # 字段名保留 created_being 以兼容既有存档与开放世界记录。
     is_created_being: bool = False
     created_by_runtime_id: str = ""
@@ -536,8 +536,7 @@ class Entity:
     # ---- 蓄锐：消耗1出手换取下回合+1出手 ----
     # 用 Entity.field 方式声明：
     _xurui_pending: int = field(default=0)
-    # 旧版回合姿态式招架的存档兼容字段；现行招架是通用规则（规则正文·§七：逐击在攻击
-    # 提交中选 parry，支付1速度，真刀免疫并返还），不是道纹，这些字段不参与规则结算，
+    # 旧版招架的存档兼容字段；【招架】已从现行规则删除。这些字段不参与规则结算，
     # 只为旧存档读入保留。
     parrying_this_round: bool = False
     parry_uses_remaining_this_round: int = 0
@@ -947,19 +946,13 @@ class Entity:
 
         此前口径把换算限定在轮回者身上，理由是怪物不持有法力；怪物与微光者现已与轮回者
         同口径持有[速限]/[法限]，该理由不再成立，故去掉类型分支。
-        普攻不会支付速度；只有当前速度已经因闪避等明确机制变化时，后续派生攻击次数才会随面板变化。
+        普攻不会支付速度；当前速度变化后，后续派生攻击次数随面板变化。
 
-        2026-12-07 用户裁定：旧【全速】的「攻击次数＝[速限]」覆盖整体废止，
-        该道纹改名为【破碎】并改为伤害复制效果（不碰攻击次数）。此处不再有
-        道纹级覆盖，只有【手雷减攻】与【定型】两条。
-
-        【手雷减攻】只减普攻次数，不减速度、也不减出手预算（2026-10-25 起对全体同口径：
-        怪物阶段不再单独读旧面板字段 attack_count 算击数，击数一律走本方法）。
+        旧【全速】覆盖已废止；现行【破碎】不修改攻击次数。怪物与其他角色统一通过本方法计算击数。
         """
         from .effect_overrides import resolve
         hits = resolve(self, "attack_count", self.current_speed, {
             "手雷减攻": lambda status, old: old-status.value,
-            "定型": lambda status, old: status.effect_data.setdefault("attack_count", old),
         })
         return max(0, hits)
 
@@ -1004,8 +997,8 @@ class Entity:
         """后天道纹（占死者之页、计入命零碎片公式的那部分）。
 
         先天道纹（BIRTH_DAOWEN）出生自带：不占死者之页，也不计入命零碎片的
-        "道纹数×5"（2026-12-01 用户裁定）。【太极】是武学修习，同样不占页
-        （2026-12-02）。页数/容量/碎片三处都只认 gamedata.non_page_daowen 这份名单。
+        "道纹数×5"（2026-12-01 用户裁定）。页数/容量/碎片三处都只认
+        gamedata.non_page_daowen 这份名单。
         """
         skip = non_page_daowen()
         return {name: inst for name, inst in self.dao_wen.items() if name not in skip}
@@ -1028,7 +1021,7 @@ class Entity:
     def action_cost_penalty(self) -> int:
         """【迟滞】等「行动所需出手+1」的通用修正。
 
-        对每一次行动生效，含闪避、招架这类原本零出手的回合外行动。
+        对每一次行动生效，包括零出手的回合外行动。
         """
         return max(0, self.get_status_value("迟滞"))
 
@@ -1417,9 +1410,8 @@ class Entity:
             }
             debuffs = {
                 "弱化", "无力", "减速", "破碎", "束缚", "封印", "冰冻",
-                "坏死", "退化", "定型", "畸变", "加害", "伤痕", "沉溺",
+                "坏死", "退化", "畸变", "加害", "伤痕", "沉溺",
                 "寄生", "蒙蔽", "手雷减攻", "被背负", "脆弱",  # 2026-10-11 删【衰败】
-                "献锋",  # 2026-11-09：本回合攻击力减益（代价）
                 "永焰", "脆化", "震爆", "粘滞",  # 2026-11-10：法力结构（血液结构）层
             }
             if effect.name in buffs:
@@ -1427,9 +1419,6 @@ class Entity:
             elif effect.name in debuffs:
                 effect.polarity = EffectPolarity.DEBUFF.value
         from .effect_overrides import crossed_opposition
-        if effect.name == "定型":
-            effect.effect_data = {"attack_power": self.effective_attack_power(),
-                                  "attack_count": self.effective_attack_count()}
         self._effect_sequence = max(getattr(self, "_effect_sequence", 0), len(self.status_effects),
             max((getattr(status, "effect_sequence", 0) for status in self.status_effects), default=0)) + 1
         effect.effect_sequence = self._effect_sequence
