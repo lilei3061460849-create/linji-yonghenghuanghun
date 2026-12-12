@@ -502,9 +502,9 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             _pay_numeric("枯竭", 3)
             applied.append("枯竭3")
             engine.state.consumables.append(Consumable(
-                name="镇魂铁钉", effect="对[目标]施加【束缚2】；若[目标]是轮回者，可选择耐久额外-1使其速度归零",
+                name="镇魂铁钉", effect="对[目标]施加【束缚2】；若[目标]是轮回者，可选择额外消耗1点耐久，使其当前法力归零",
                 current_uses=3, max_uses=3))
-            applied.append("获得消耗品镇魂铁钉（耐久3/3）")
+            applied.append("获得遗物镇魂铁钉（耐久3/3）")
             return {"applied": applied, "instructions": instructions}
         if text.startswith("贴符加固"):
             memory_cost = 1

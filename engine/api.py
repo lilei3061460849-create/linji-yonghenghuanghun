@@ -1499,7 +1499,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         ("沉重枷锁", "当你选择跳过时，本场战斗中曾以你为目标的敌方角色出手-1。"),
         ("寂灭面具", "阻止命零触发的效果"),
         ("衰变沙漏", "任意角色每次发动道纹时，该次道纹数值降低1，最低为0"),
-        ("蚀界残钟", "每回终，所有角色各自失去等同于其当前法力×当前速度的血限"),
+        ("蚀界残钟", "每回终，所有角色各自失去等同于其当前法力×当前回合数的血限"),
         ("窥隙法匣", "每次成功闪避后，下回合获得10点法力"),
         # 引擎早有实现（combat_hooks 的造物吸血），此前漏登记，补进遗物池。
         ("共生血囊", "由你创造的造物造成伤害时，造物按目标实际减少的生命回复；"
@@ -3458,27 +3458,24 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                                "tags": {"consumable", "stored_heal"},
                            })})
         elif name == "镇魂铁钉":
-            # 2026-10-14 审计F4：对[目标]施加【束缚2】；目标是轮回者时可额外耐久-1使其速度归零。
             target = refs.get(params.get("target_ref", ""))
             if target is None or not target.is_alive:
                 return {"success": False, "error": "镇魂铁钉必须显式指定合法存活target_ref"}
-            zero_speed = params.get("zero_speed", False)
-            if zero_speed and target.entity_type != "轮回者":
-                return {"success": False, "error": "镇魂铁钉的速度归零只对[轮回者]目标可用"}
-            if zero_speed and item.current_uses < 2:
-                return {"success": False, "error": "镇魂铁钉耐久不足，无法额外-1使速度归零"}
+            zero_mana = params.get("zero_mana", False)
+            if "zero_speed" in params or not isinstance(zero_mana, bool):
+                return {"success": False, "error": "额外消耗耐久使法力归零请用布尔参数zero_mana"}
+            if zero_mana and target.entity_type != "轮回者":
+                return {"success": False, "error": "镇魂铁钉的法力归零只对[轮回者]目标可用"}
+            if zero_mana and item.current_uses < 2:
+                return {"success": False, "error": "镇魂铁钉耐久不足，无法额外-1使法力归零"}
             item.use()
             target.add_status(StatusEffect("束缚", 2, 1, "镇魂铁钉"))
             result.update({"target": target.name, "shackled_rounds": 2})
-            if zero_speed:
+            if zero_mana:
                 item.use()
-                lost = self.combat._lose_current_speed(target, target.current_speed, ctx={
-                    "timing": self.state.combat_subphase or self.state.phase, "source": "镇魂铁钉",
-                    "source_type": "consumable", "actor": player, "target": target,
-                    "mechanic": "speed_change", "subtype": "current_speed",
-                    "amount": target.current_speed, "tags": {"consumable"},
-                })
-                result.update({"zero_speed": True, "speed_lost": lost})
+                lost = target.current_mana
+                target.current_mana = 0
+                result.update({"zero_mana": True, "mana_lost": lost})
         elif name == "赶尸铃":
             # 2026-10-14 审计F4：召唤2具【行尸】（1攻×4次/36血）为造物；
             # 战终自动解体（temp_friends 战终清理）。行尸不可被命令/自主出手，

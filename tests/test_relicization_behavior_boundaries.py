@@ -120,17 +120,18 @@ def test_chongzhong_jiasuo_does_nothing_when_target_has_no_remaining_action():
     assert combat.single_round_action_count(target) == 1
 
 
-def test_shijie_zhong_clock_erodes_each_living_roles_own_mana_times_speed():
+def test_shijie_zhong_clock_erodes_each_living_roles_own_mana_times_round():
     state, player, target, combat = _combat()
     state.relics.append(Relic(name="蚀界残钟", effect="", tags=[]))
+    state.current_round = 3
     player.current_mana, player.current_speed = 5, 2
     target.blood_limit, target.current_hp = 80, 40
     target.current_mana, target.current_speed = 3, 2
 
     combat.round_end()
 
-    assert player.blood_limit == 90
-    assert target.blood_limit == 74
+    assert player.blood_limit == 85
+    assert target.blood_limit == 71
     assert player.current_hp == 50
     assert target.current_hp == 40
 

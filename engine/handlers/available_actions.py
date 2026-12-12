@@ -754,6 +754,8 @@ class AvailableActionsMixin:
             entry: dict[str, Any] = {"action_type": "use_relic",
                                      "params_schema": schema,
                                      "uses_remaining": item.current_uses}
+            if item.name == "镇魂铁钉" and item.current_uses >= 2:
+                schema["zero_mana"] = "可选布尔值，仅轮回者目标，额外消耗1点耐久使其法力归零"
             if item.name in WING_MODES:
                 schema["mode"] = dict(WING_MODES[item.name])
                 entry["note"] = "翼类遗物：每次使用选一个 mode，耗 1 点耐久"

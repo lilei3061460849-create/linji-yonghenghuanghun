@@ -289,7 +289,7 @@ def test_nixingzhe_grant_is_idempotent_for_birth_daowen():
 
 # ==================== F4：四件处理器 ====================
 
-def test_zhenhun_nail_shackles_and_optional_zero_speed():
+def test_zhenhun_nail_shackles_and_optional_zero_mana():
     engine = _setup()
     engine.state.consumables = [Consumable("镇魂铁钉", "束缚", 3, 3)]
     m = _add_monster(engine)
@@ -305,21 +305,25 @@ def test_zhenhun_nail_shackles_and_optional_zero_speed():
         "actor_ref": f"enemy:{engine.state.enemies.index(m)}",
         "daowen_name": "杀伐", "x": 1, "target_ref": "player:0"})
     assert blocked["success"] is False and "束缚" in blocked["error"]
-    # 非轮回者目标拒绝速度归零
+    # 非轮回者目标拒绝法力归零
     r = engine.execute_action(
-        "use_relic", {"name": "镇魂铁钉", "target_ref": "enemy:0", "zero_speed": True})
+        "use_relic", {"name": "镇魂铁钉", "target_ref": "enemy:0", "zero_mana": True})
     assert not r["success"]
 
-    # 轮回者目标：额外-1耐久，速度归零
+    # 轮回者目标：额外-1耐久，法力归零
     engine2 = _setup()
     engine2.state.consumables = [Consumable("镇魂铁钉", "束缚", 3, 3)]
     foe = Entity("敌对轮回者", "轮回者", blood_limit=60, current_hp=60,
-                 speed_limit=5, current_speed=5, attack_count=1, attack_power=5)
+                 mana_limit=7, current_mana=7, speed_limit=5, current_speed=5, attack_count=1, attack_power=5)
     engine2.state.enemies = [foe]
     r = engine2.execute_action(
-        "use_relic", {"name": "镇魂铁钉", "target_ref": "enemy:0", "zero_speed": True})
+        "use_relic", {"name": "镇魂铁钉", "target_ref": "enemy:0", "zero_mana": True})
     assert r["success"], r
-    assert foe.current_speed == 0
+    assert foe.current_mana == 0 and foe.current_speed == 5
+    assert r["result"]["mana_lost"] == 7
+    for invalid in ({"zero_mana": True}, {"zero_speed": True}, {"zero_mana": "false"}):
+        assert not engine2.execute_action("use_relic", {
+            "name": "镇魂铁钉", "target_ref": "enemy:0", **invalid})["success"]
     assert engine2.state.consumables[0].current_uses == 1
 
 
