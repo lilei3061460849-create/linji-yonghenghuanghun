@@ -152,7 +152,8 @@ def test_skipped_actions_accumulate_and_can_pay_for_gather():
     assert player.saved_actions == 2
     assert _skip(engine, "enemy:0")["success"]
     assert engine.execute_action("round_end", {})["success"]
-    assert engine.execute_action("round_start", {})["success"]
+    round_started = engine.execute_action("round_start", {})
+    assert round_started["success"], round_started
     assert player.bonus_actions_this_round == 2
     assert engine.combat.single_round_action_count(player) == 3
 
