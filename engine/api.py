@@ -3326,22 +3326,26 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
         # 自定义消耗品（2026-10-23）：声明里的 effects 由 verbs 执行，不占出手。
         # 触发式（trigger 非空）的消耗品走机制自动结算，不接受手动使用。
-        custom_item = custom_resources.get_consumable(item.name)
+        custom_item = custom_resources.get_relic(item.name)
         if custom_item is not None:
             if custom_item.spec.get("trigger") is not None:
                 return {"success": False,
-                        "error": f"消耗品【{item.name}】是被动触发型，不能手动使用"}
+                        "error": f"遗物【{item.name}】是被动触发型，不能手动使用"}
             target_ref = params.get("target_ref", "")
             refs = self.combat._combat_entity_refs()
-            target = refs.get(target_ref, actor) if target_ref else actor
+            target = refs.get(target_ref) if target_ref else actor
             if target_ref and target is None:
                 return {"success": False, "error": "target_ref不是当前合法目标"}
-            remaining = item.use()
+            if custom_item.spec.get("costs_action") and self.state.phase == "in_combat":
+                error = self._consume_action_or_error(actor)
+                if error:
+                    return error
+            remaining = item.use() if item.current_uses is not None else None
             logs = custom_resources.apply_effects(
                 self.combat, custom_item.spec["effects"],
                 actor=actor, target=target,
-                x=int(params.get("x", 1)), source=item.name)
-            return {"success": True, "action": f"使用消耗品【{item.name}】",
+                x=1, source=item.name)
+            return {"success": True, "action": f"使用遗物【{item.name}】",
                     "result": {"uses_remaining": remaining, "effects": logs},
                     "state": self.combat._get_combat_state()}
 
@@ -4694,52 +4698,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             setattr(state, field_name,
                     [BANNER_NAME if name == "万魂幡" else name for name in values])
 
-        # E3：消耗品/法器并入遗物。旧存档兼容：把耐久遗物留在 consumables 运行时容器；
-        # 新存档可能已把耐久遗物折叠进 relics，则拆回 consumables 供旧代码使用。
-        def _migrate_e3_entity(ent):
-            if not isinstance(ent, Entity):
-                return
-            cons = list(getattr(ent, "consumables", []) or [])
-            relics = list(getattr(ent, "relics", []) or [])
-            if not cons:
-                durable = [r for r in relics if getattr(r, "current_uses", None) is not None]
-                if durable:
-                    ent.consumables = [Consumable(
-                        name=r.name, effect=r.effect, current_uses=r.current_uses,
-                        max_uses=r.max_uses, kind=getattr(r, "kind", "normal"),
-                        dragon_heart_type=getattr(r, "dragon_heart_type", ""),
-                        progress=getattr(r, "progress", 0),
-                        merged_sources=list(getattr(r, "merged_sources", []) or []),
-                        tags=list(getattr(r, "tags", []) or []),
-                        enabled=getattr(r, "enabled", True),
-                        eternal=getattr(r, "eternal", False)) if not isinstance(r, Consumable) else r
-                        for r in durable]
-                    ent.relics = [r for r in relics if getattr(r, "current_uses", None) is None]
-            # 法器名兼容：artifact-kind relic -> artifacts_owned 视图由 state 侧处理。
-        _migrate_e3_entity(getattr(state, "player", None))
-        for _fname in ("friends", "employees", "temp_friends", "enemies", "dead_monsters"):
-            for _ent in (getattr(state, _fname, []) or []):
-                _migrate_e3_entity(_ent)
-        for _entry in (getattr(state, "delayed_monster_reentries", []) or []):
-            if isinstance(_entry, dict):
-                _migrate_e3_entity(_entry.get("monster"))
-        # state.consumables（玩家侧真实容器）同样迁移
-        state_cons = list(getattr(state, "consumables", []) or [])
-        state_relics = list(getattr(state, "relics", []) or [])
-        if not state_cons:
-            durable = [r for r in state_relics if getattr(r, "current_uses", None) is not None]
-            if durable:
-                state.consumables = [Consumable(
-                    name=r.name, effect=r.effect, current_uses=r.current_uses,
-                    max_uses=r.max_uses, kind=getattr(r, "kind", "normal"),
-                    dragon_heart_type=getattr(r, "dragon_heart_type", ""),
-                    progress=getattr(r, "progress", 0),
-                    merged_sources=list(getattr(r, "merged_sources", []) or []),
-                    tags=list(getattr(r, "tags", []) or []),
-                    enabled=getattr(r, "enabled", True),
-                    eternal=getattr(r, "eternal", False)) if not isinstance(r, Consumable) else r
-                    for r in durable]
-                state.relics = [r for r in state_relics if getattr(r, "current_uses", None) is None]
+        # 两种容器由 held_relics 统一读取。不要把已迁移的耐久遗物拆回旧栏，
+        # 否则读档后被动触发器失去持有者，且重复复制会丢掉对象身份。
         # 法器：artifact-kind relic 补回 artifacts_owned（运行时兼容）
         for _r in list(getattr(state, "relics", []) or []):
             if getattr(_r, "kind", "") == "artifact" and _r.name not in (getattr(state, "artifacts_owned", []) or []):
@@ -4880,6 +4840,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         self._battle_restart_snapshot = restored.get("battle_restart_snapshot")
         self._restore_combat_runtime(restored["combat_runtime"])
         resource_report = custom_resources.restore_specs(save_data.get("custom_resources"))
+        self._restore_custom_relics()
         return {"success": True, "filepath": filepath, "version": self.SAVE_FORMAT_VERSION,
                 "custom_resources": resource_report,
                 "state": self.state.to_dict()}

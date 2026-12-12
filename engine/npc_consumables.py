@@ -402,7 +402,7 @@ def auto_use_consumables(combat, actor, opponents=None, *, submitter_ref: str = 
         if (item.is_depleted or item.name in {
                 "万钧印", "自由结晶", "绝息淤泥", "活性土壤", "假钞贴", "赤泉囊", "龙血瓶",
                 "镇魂铁钉", "赶尸铃", "黄符", "逆命筹"}
-                or custom_resources.get_consumable(item.name) is not None):
+                or custom_resources.get_relic(item.name) is not None):
             continue
         target = min(enemies, key=lambda e: (e.current_hp, e.runtime_id))
         target_ref = next((ref for ref, entity in refs.items() if entity is target), None)

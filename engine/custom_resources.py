@@ -2,8 +2,7 @@
 
 设计定位
 --------
-「当场设计」＝把新资源现场装进战场再重打。道纹注册为可发动的计算函数；遗物与法器
-编译成 `Mechanism`，复用引擎已有触发分发；消耗品复用既有使用入口。
+「当场设计」＝把新资源现场装进战场再重打。道纹注册为可发动的计算函数；触发式遗物编译成 `Mechanism`，主动遗物走 use_relic。
 声明式资源 → 编译成引擎已有的执行构件，而不是在 combat.py 里加新的 if。
 
 复用的现有机制（不新增结算管线）
@@ -18,14 +17,12 @@
 - 代价：数值代价走 `CombatEngine.pay_numeric_cost`（龙心抵扣、共罪拆分、反应链
   全部照常），法力走 `pay_daowen_mana`，碎片走 `shards` 动词。
 
-四条设计标准的机械校验
+资源设计标准的机械校验
 ----------------------
-- 总纲：道纹/遗物/法器必须填 `uniqueness`（为什么现有资源做不到）；消耗品豁免。
+- 总纲：道纹和无耐久遗物必须填 `uniqueness`；有限耐久的物品沿用原豁免。
 - 道纹：名称二字；必须选择一个非衍生 `base_daowen` 作为基础；效果设计必须遵循其法则领域；
   名称/基础关系进入运行期衍生索引；必须有 X；X 必须改变至少一处数值；默认局内，局外须 `out_of_combat=True`。
-- 遗物：不得出现 X；必须有 `trigger`。
-- 法器：必须有 `effects` 与 `uniqueness`；不受遗物的 X/触发限制。
-- 消耗品：`uses ≥ 1`；`effects` 必填；可有 `trigger` 变为被动型。
+- 遗物：无 X。可选 `uses ≥ 1` 表示耐久；可选 `trigger` 表示被动，否则主动使用。
 
 v2 新增（2026-10-30）
 --------------------
@@ -53,12 +50,12 @@ from typing import Any, Callable, Iterable, Optional
 
 from .mechanisms import (
     MECHANISMS, Mechanism, Phase, Trigger,
-    apply_verb, relic_active, entity_has_artifact, verb_names,
+    apply_verb, relic_active, verb_names,
 )
 from .enums import normalize_payment_type, RESOURCE_TYPES
 from . import derivatives as derivative_rules
 
-CATEGORIES = ("道纹", "遗物", "法器", "消耗品")
+CATEGORIES = ("道纹", "遗物")
 
 # 与《规则正文·代价》一致的可数值化代价；法力单独走法力通道。
 NUMERIC_COST_TYPES = ("生命", "血限", "枯竭", "法限", "速度", "速限", "异变")
@@ -152,7 +149,7 @@ def _validate_effect(effect: Any, *, category: str, index: int) -> None:
         evaluate(effect["amount"], 1)  # 语法校验；X=1 只为解析
     if category == "遗物" and declares_x(effect.get("amount")):
         raise CustomResourceError(
-            f"effects[{index}]：遗物不得含 X 变量（遗物是常驻触发，没有 X 旋钮）")
+            f"effects[{index}]：遗物不得含 X 变量")
 
 
 def _validate_trigger(trigger: Any, *, category: str) -> None:
@@ -178,12 +175,17 @@ def validate_spec(spec: dict) -> dict:
         if isinstance(effect, dict) and isinstance(effect.get("cost_type"), str):
             effect["cost_type"] = normalize_payment_type(effect["cost_type"])
     name = spec.get("name")
+    # 兼容旧声明，仅在读入时认旧名称；注册、导出、发放、激活均用同一种类。
+    if spec.get("category") == "消耗品":
+        spec.setdefault("uses", 1)
+        spec["category"] = "遗物"
+    if spec.get("category") == "法器":
+        spec["category"] = "遗物"
     category = spec.get("category")
     _require(isinstance(name, str) and name.strip(), "name 不能为空")
     _require(category in CATEGORIES, f"category 只支持 {CATEGORIES}")
 
-    # 总纲：道纹/遗物/法器必须说明「现有资源为什么做不到」；消耗品豁免。
-    if category != "消耗品":
+    if category == "道纹" or "uses" not in spec:
         _require(isinstance(spec.get("uniqueness"), str) and spec["uniqueness"].strip(),
                  f"{category}必须填写 uniqueness：现有任何资源都无法实现的效果，才有资格新增")
 
@@ -224,25 +226,14 @@ def validate_spec(spec: dict) -> dict:
         _require(spec.get("target", "target") in TARGET_TOKENS,
                  f"道纹 target 只支持 {TARGET_TOKENS}")
 
-    elif category == "遗物":
-        _require(not any(declares_x(effect.get("amount")) for effect in effects),
-                 "遗物不得含 X 变量")
-        _require("trigger" in spec, "遗物必须声明触发时机 trigger")
-        _validate_trigger(spec["trigger"], category=category)
-
-    elif category == "法器":
-        _require(spec.get("effects"), "法器必须声明明确效果")
+    else:
+        _require(not any(declares_x(e.get("duration")) for e in effects), "遗物持续时间不得含 X 变量")
+        if "uses" in spec:
+            _require(type(spec["uses"]) is int and spec["uses"] >= 1,
+                     "遗物 uses 必须是 ≥1 的整数")
         if "trigger" in spec:
             _validate_trigger(spec["trigger"], category=category)
-        _require(isinstance(spec.get("costs_action", False), bool),
-                 "costs_action 必须是布尔值")
-
-    else:  # 消耗品
-        uses = spec.get("uses", 1)
-        _require(isinstance(uses, int) and not isinstance(uses, bool) and uses >= 1,
-                 "消耗品 uses 必须是 ≥1 的整数")
-        if "trigger" in spec:
-            _validate_trigger(spec["trigger"], category=category)
+        _require(isinstance(spec.get("costs_action", False), bool), "costs_action 必须是布尔值")
 
     return spec
 
@@ -435,7 +426,7 @@ def clear() -> None:
         DaoWenEngine.register_all()
 
 
-# ---- 遗物 / 被动消耗品 → Mechanism ----
+# ---- 触发式遗物 → Mechanism ----
 
 def _make_mechanism(spec: dict) -> Mechanism:
     name = spec["name"]
@@ -446,19 +437,18 @@ def _make_mechanism(spec: dict) -> Mechanism:
         actor = ctx.target
         if combat is None or actor is None:
             return None
-        if category == "消耗品" and not _consume_durability(combat.state, name):
-            return None
+        if "uses" in spec:
+            item = next((item for item in combat.state.held_relics(actor, durable=True)
+                         if item.name == name and item.enabled and not item.is_depleted), None)
+            if item is None:
+                return None
+            item.use()
         logs = apply_effects(combat, spec["effects"], actor=actor, target=actor,
                              x=1, source=name)
         return [f"{name}：{log['verb']}→{log['target']}（{log['amount']}）"
                 for log in logs]
 
-    condition = None
-    if category == "遗物":
-        condition = relic_active(name)
-    elif category == "法器":
-        condition = entity_has_artifact(name)
-
+    condition = relic_active(name)
     trigger = spec["trigger"]
     return Mechanism(
         name=f"自定义{category}·{name}",
@@ -468,15 +458,6 @@ def _make_mechanism(spec: dict) -> Mechanism:
         condition=condition,
         priority=int(spec.get("priority", 60)),
     )
-
-
-def _consume_durability(state, name: str) -> bool:
-    """被动消耗品触发时扣 1 点耐久；没有可用耐久则不结算。"""
-    for item in getattr(state, "consumables", []):
-        if item.name == name and getattr(item, "current_uses", 0) > 0:
-            item.current_uses -= 1
-            return True
-    return False
 
 
 # ---- 道纹 → DaoWenEngine 注册表 ----
@@ -638,7 +619,7 @@ def pay_custom_cost(engine, actor, instance, calc: dict,
     return f"暂不支代价类型：{cost_type}"
 
 
-# ---- 消耗品 ----
+# ---- 资源查询 ----
 
 def allows_out_of_combat(name: str) -> bool:
     """道纹声明里的局外许可（默认 False：只有明写 out_of_combat=True 才允许）。"""
@@ -648,9 +629,9 @@ def allows_out_of_combat(name: str) -> bool:
                 and resource.spec.get("out_of_combat", False))
 
 
-def get_consumable(name: str) -> Optional[CustomResource]:
+def get_relic(name: str) -> Optional[CustomResource]:
     resource = _REGISTRY.get(name)
-    return resource if resource is not None and resource.category == "消耗品" else None
+    return resource if resource is not None and resource.category == "遗物" else None
 
 
 # ---- 文件加载 ----

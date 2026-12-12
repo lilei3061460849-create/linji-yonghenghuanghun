@@ -107,7 +107,7 @@ def test_define_artifact_activates_via_action():
         "effects": [{"verb": "heal", "target": "self", "amount": 3}],
     }
     assert engine.execute_action("define_resource", {"spec": spec})["success"]
-    assert "测试法器" in engine.state.artifacts_owned
+    assert engine.state._relic_active(engine.state.player, "测试法器")
 
     before = engine.state.player.actions_used_this_round
     used = engine.execute_action("activate_resource", {"name": "测试法器"})
@@ -124,7 +124,7 @@ def test_define_consumable_uses_declared_effects_and_durability():
     spec = json.loads((EXAMPLES / "consumable_huichun.json").read_text(encoding="utf-8"))
     assert engine.execute_action("define_resource", {"spec": spec})["success"]
 
-    item = next(c for c in engine.state.consumables if c.name == "回春散")
+    item = next(c for c in engine.state.relics if c.name == "回春散")
     before = engine.state.player.actions_used_this_round
     used = engine.execute_action("use_relic", {"name": "回春散"})
     assert used["success"], used
@@ -137,7 +137,7 @@ def test_examples_load_without_code_changes():
     """数据驱动：整个目录一次载入，四类资源各至少一件。"""
     registered = custom_resources.load_specs(EXAMPLES)
     categories = {resource.category for resource in registered}
-    assert categories == {"道纹", "遗物", "消耗品"}
+    assert categories == {"道纹", "遗物"}
     assert len(registered) == 4
 
 
@@ -210,7 +210,7 @@ def test_custom_passive_artifact_triggers_only_for_monster_holder():
     result = engine.execute_action("define_resource", {
         "spec": spec, "recipient_ref": monster.runtime_id})
     assert result["success"], result
-    assert "怪物潮铃" in monster.artifacts
+    assert engine.state._relic_active(monster, "怪物潮铃")
     assert "怪物潮铃" not in engine.state.artifacts_owned
 
     monster.current_mana = 0
@@ -224,7 +224,7 @@ def test_monster_resource_rejects_non_object_declaration_without_crashing():
     result = engine.execute_action("define_resource", {
         "specs": [None], "recipient_ref": monster.runtime_id})
     assert not result["success"]
-    assert "怪物侧当前仅支持" in result["error"]
+    assert "对象" in result["error"]
 
 
 def test_custom_active_artifact_can_be_activated_by_monster_holder():
@@ -292,7 +292,7 @@ def test_triggered_consumable_cannot_be_used_manually():
         "effects": [{"verb": "shield", "target": "self", "amount": 5}],
     }
     assert engine.execute_action("define_resource", {"spec": spec})["success"]
-    item = next(c for c in engine.state.consumables if c.name == "余烬粉")
+    item = next(c for c in engine.state.relics if c.name == "余烬粉")
     denied = engine.execute_action("use_relic", {"name": "余烬粉"})
     assert not denied["success"]
     assert "被动触发型" in denied["error"]
@@ -314,8 +314,8 @@ def test_triggered_consumable_cannot_be_used_manually():
     ({"name": "怪词", "category": "道纹", "base_daowen": "杀伐", "uniqueness": "x",
       "cost": {"type": "法力", "amount": "X"},
       "effects": [{"verb": "not_a_verb", "amount": "X"}]}, "未注册"),
-    ({"name": "无时机", "category": "遗物", "uniqueness": "x",
-      "effects": [{"verb": "mana", "target": "self", "amount": 2}]}, "触发时机"),
+    ({"name": "非法时机", "category": "遗物", "uniqueness": "x", "trigger": 1,
+      "effects": [{"verb": "mana", "target": "self", "amount": 2}]}, "trigger"),
     ({"name": "无可比", "category": "法器",
       "effects": [{"verb": "mana", "target": "self", "amount": 2}]}, "uniqueness"),
     ({"name": "零耐久", "category": "消耗品", "uses": 0,
@@ -385,3 +385,43 @@ def test_clear_unregisters_mechanisms():
     assert any(name.startswith("自定义遗物·") for name in MECHANISMS.names())
     custom_resources.clear()
     assert not any(name.startswith("自定义遗物·") for name in MECHANISMS.names())
+
+
+def test_durable_trigger_uses_only_its_owner_after_load(tmp_path):
+    engine = _engine()
+    engine.save_dir = str(tmp_path)
+    monster = _enemy(engine)
+    spec = {"name": "归主铃", "category": "消耗品", "uses": 2,
+            "trigger": {"kind": "phase", "key": "round_start"},
+            "effects": [{"verb": "mana", "target": "self", "amount": 2}]}
+    assert engine.execute_action("define_resource", {
+        "spec": spec, "recipient_ref": monster.runtime_id})["success"]
+    assert custom_resources.get("归主铃").spec["category"] == "遗物"
+    assert engine.save_game("holder")["success"]
+    custom_resources.clear()
+    assert engine.load_game("holder")["success"]
+    monster = engine.state.enemies[0]
+    item = engine.state._relic_object(monster, "归主铃")
+    monster.current_mana = 0
+    for enabled, expected in [(False, 2), (True, 1), (True, 0), (True, 0)]:
+        item.enabled = enabled
+        engine.combat._dispatch_phase("round_start", target=monster)
+        assert item.current_uses == expected
+        assert monster.current_mana == (2 - expected) * 2
+
+
+def test_active_custom_relic_respects_seal_and_action_cost():
+    engine = _engine()
+    _enemy(engine)
+    spec = {"name": "迟铃", "category": "遗物", "uniqueness": "付出出手测试",
+            "costs_action": True,
+            "effects": [{"verb": "mana", "target": "self", "amount": 2}]}
+    assert engine.execute_action("define_resource", {"spec": spec})["success"]
+    engine.state.sealed_relics["迟铃"] = 1
+    assert not engine.execute_action("activate_resource", {"name": "迟铃"})["success"]
+    player = engine.state.player
+    assert player.actions_used_this_round == 0
+    engine.state.sealed_relics.clear()
+    assert engine.execute_action("use_relic", {"name": "迟铃"})["success"]
+    assert player.actions_used_this_round == 1
+    assert engine.state._relic_object(player, "迟铃").current_uses is None

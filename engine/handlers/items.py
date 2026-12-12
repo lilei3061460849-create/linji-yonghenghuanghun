@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+from .. import custom_resources
 from ..events import TWISTED_TOOL_LIBRARY
 from ..gamedata import has_chosen_initial_daowen
 from ..models import Consumable, DaoWen, DaoWenInstance, Entity, Relic
@@ -26,7 +27,6 @@ class ItemHandlersMixin:
         阵营自选：使用者由 ``actor_ref`` 决定，不再硬编码
         玩家——轮回者侧、怪物侧的任何参战单位都用**自己携带的**可用遗物。
         """
-        item_name = params.get("name", "")
         item_user = self.state.player
         actor_ref = str(params.get("actor_ref") or "")
         if actor_ref and actor_ref != "player:0":
@@ -34,9 +34,14 @@ class ItemHandlersMixin:
             if found is None:
                 return {"success": False, "error": f"actor_ref不是当前参战单位：{actor_ref}"}
             item_user = found
-        item = next((entry for entry in self.state.held_relics(item_user, durable=True)
+        return self._use_held_relic(params, item_user)
+
+    def _use_held_relic(self, params, item_user):
+        item_name = params.get("name", "")
+        custom = custom_resources.get_relic(item_name)
+        item = next((entry for entry in self.state.held_relics(item_user, durable=custom is None)
                      if entry.name == item_name and not entry.is_depleted and entry.enabled), None)
-        if item is None:
+        if item is None or (item_user is self.state.player and self.state.sealed_relics.get(item_name, 0) > 0):
             return {"success": False, "error": f"找不到可用遗物: {item_name}"}
 
         try:

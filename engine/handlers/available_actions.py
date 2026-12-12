@@ -739,7 +739,12 @@ class AvailableActionsMixin:
             }})
         # E3：可用遗物统一通过 use_relic 暴露（含原消耗品与有耐久遗物）。
         seen_names = set()
-        for item in self.state.held_relics(player, durable=True):
+        for item in self.state.held_relics(player):
+            custom = custom_resources.get_relic(item.name)
+            if custom is not None and custom.spec.get("trigger"):
+                continue
+            if (custom is None and item.current_uses is None) or self.state.sealed_relics.get(item.name, 0) > 0:
+                continue
             if item.is_depleted or not item.enabled or item.affected_by_status(player, "锈蚀"):
                 continue
             if item.name in seen_names:

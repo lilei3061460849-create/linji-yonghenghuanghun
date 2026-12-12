@@ -2177,7 +2177,7 @@ class GameState:
             return self.relics
         if entity.base_entity_type == "轮回者" and self.on_enemy_side(entity):
             return self.opponent_relics
-        return getattr(entity, "relics", None) or []
+        return entity.relics
 
     # 2026-12-10 裁定：删除 set_active_relics/toggle_relic 免费配装。
     # 遗物启用/停用状态由明灭负责（本人自指也走明灭，付生命12X）。
