@@ -169,6 +169,11 @@ def test_skipped_actions_accumulate_and_can_pay_for_gather():
     assert player.bonus_actions_this_round == 1
     assert engine.combat.single_round_action_count(player) == 2
 
+    # 下一场战斗开始时，任何实体都不能继承上一场的结转出手。
+    engine.combat.reset_monster_activation()
+    assert player.saved_actions == 0
+    assert player.bonus_actions_this_round == 0
+
 
 def test_ended_side_cannot_start_action_and_spell_windows_auto_pass():
     engine, player, monster = _engine(player_extra=2)
