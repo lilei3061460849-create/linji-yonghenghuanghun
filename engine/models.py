@@ -555,8 +555,6 @@ class Entity:
     departure_reason: str = ""   # 离场原因（雕塑/癌变/还债/救赎/逃跑/...）
     hp_lost_this_round: int = 0   # 本回合累计失去的生命（回始归零）
     actions_used_this_round: int = 0  # 本回合已消耗的出手次数（回始归零，用于出手预算校验）
-    saved_actions: int = 0  # 跳过后待结转到下一回合的剩余出手
-    bonus_actions_this_round: int = 0  # 本回合开始时结转的额外出手预算
     # 【沉重枷锁】只扣当前回合尚未使用的出手；回始归零，不累积到下回合。
     heavy_shackles_action_penalty: int = 0
     # 本场曾以该角色为目标的敌方 runtime_id；供沉重枷锁跳过触发查询。
@@ -707,6 +705,10 @@ class Entity:
     battle_start_hp: int = 0
     # 赤族诅咒标记：entity_type=="赤族"的实体[回终]固定支付生命20；is_chizu_of记录其主人名字(仅用于血食校验)
     is_chizu_of: str = ""
+
+    # 本回合的结转预算；放在字段末尾，避免改变旧版 Entity 的位置参数顺序。
+    saved_actions: int = 0  # 跳过后待结转到下一回合的剩余出手
+    bonus_actions_this_round: int = 0  # 本回合开始时结转的额外出手预算
 
     def __post_init__(self):
         # 旧面板、旧封存字典与直接构造共用的术语迁移；不追溯修改其它面板字段。
