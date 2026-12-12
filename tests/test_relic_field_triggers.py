@@ -8,6 +8,8 @@ from __future__ import annotations
 import os
 import sys
 
+import pytest
+
 from tests.setup_support import (
     begin_battle, begin_round, finish_initial_daowen, strip_monster_relics,
 )
@@ -40,8 +42,8 @@ def _give(entity, name, x=1):
 
 # ---------- 避风铃 ----------
 
-def test_lamp_zero_from_fatigue_grants_15(tmp_path):
-    """正常路径：疲惫把当前速度打到0，避风铃+15；没有闪避，不加3。"""
+def test_lamp_zero_from_fatigue_grants_nothing(tmp_path):
+    """对照：疲惫只改变速度，不再触发避风铃（归零句已改听法力）。"""
     e = _engine(tmp_path, "bell_fat")
     begin_battle(e)
     p = e.state.player
@@ -50,7 +52,7 @@ def test_lamp_zero_from_fatigue_grants_15(tmp_path):
     p.shield = 0
     e.combat.pay_numeric_cost(p, "疲惫", 4)
     assert p.current_speed == 0
-    assert p.shield == 15
+    assert p.shield == 0
 
 
 def test_lamp_zero_from_mana_payment_grants_15(tmp_path):
@@ -83,33 +85,32 @@ def test_lamp_already_zero_does_not_regrant(tmp_path):
     assert p.shield == 0
 
 
-def test_lamp_zero_from_atrophy_overflow(tmp_path):
-    """第二条来源：萎缩把速限压到当前速度以下，溢出失速归零也+15。"""
+def test_lamp_zero_from_mana_limit_pressure(tmp_path):
+    """第二条来源：法限被压到当前法力以下时，法限缺口同样算归零外的一条途径——
+    这里验「当前法力从>0被压到0」也走统一支付口并给15格挡。"""
     e = _engine(tmp_path, "bell_atrophy")
     begin_battle(e)
     p = e.state.player
     e.state.relics.append(Relic("避风铃", ""))
-    p.speed_limit = 6
-    p.current_speed = 3
+    p.mana_limit = 6
+    p.current_mana = 3
     p.shield = 0
-    # 代价名现行写法：「速限」（旧名「萎缩」现指法限-X，不再压速限）。
-    e.combat.pay_numeric_cost(p, "速限", 6)
-    assert p.speed_limit == 0
-    assert p.current_speed == 0
+    e.combat.pay_numeric_cost(p, "法力", 3)
+    assert p.current_mana == 0
     assert p.shield == 15
 
 
 def test_lamp_sealed_zero_does_not_grant(tmp_path):
-    """非法：封印期间当前速度归零不加15。"""
+    """非法：封印期间当前法力归零不加15。"""
     e = _engine(tmp_path, "bell_seal")
     begin_battle(e)
     p = e.state.player
     e.state.relics.append(Relic("避风铃", ""))
     e.state.sealed_relics["避风铃"] = 1
-    p.current_speed = 2
+    p.current_mana = 2
     p.shield = 0
-    e.combat.pay_numeric_cost(p, "疲惫", 2)
-    assert p.current_speed == 0
+    e.combat.pay_numeric_cost(p, "法力", 2)
+    assert p.current_mana == 0
     assert p.shield == 0
 
 
@@ -127,8 +128,9 @@ def test_xijie_steals_from_huifeng_damage(tmp_path):
     e.state.shards = 0
     hp = m.current_hp
     e.combat._remember_huifeng_target(p, "enemy:0")
-    e.combat._lose_current_speed(p, 2)
-    # 2026-11-02：回锋刀每次速度变化固定 5 伤（旧版 3×失去点数=6）。
+    p.current_mana = 5
+    p.spend_mana(2)
+    # 2026-12-12 批次一：回锋刀每次当前法力变化固定 5 伤。
     assert m.current_hp == hp - 5
     assert e.state.shards == 5
     assert m.shards == 15
@@ -143,9 +145,9 @@ def test_xijie_absent_does_not_steal_from_huifeng(tmp_path):
     m.shards = 20
     e.state.shards = 0
     e.combat._remember_huifeng_target(p, "enemy:0")
-    e.combat._lose_current_speed(p, 2)
-    assert e.state.shards == 0
-    assert m.shards == 20
+    p.current_mana = 5
+    p.spend_mana(2)
+    assert e.state.shards == 0 and m.shards == 20
 
 
 # ---------- 焦黑发丝听命零 ----------
@@ -269,6 +271,42 @@ def test_farewell_does_not_apply_to_monsters(tmp_path):
     e.state.enemies.append(mon)
     e.combat._on_entity_death(mon, ctx={"timing": "test", "source": "测试", "source_type": "test"})
     assert p.current_mana == 0 and mon.current_mana == 4, "送别只认朋友/员工"
+
+
+def test_huifeng_round_start_uses_mana_gap_and_player_choice(tmp_path):
+    """回锋刀[回始]：3×(法限−当前法力)，玩家须显式提交目标（批次一改判）。"""
+    e = _engine(tmp_path, "huifeng_rs")
+    p = e.state.player
+    p.mana_limit = 10
+    e.state.relics.append(Relic("回锋刀", ""))
+    begin_battle(e, relic_choices={})
+    m = e.state.enemies[0]
+    p.current_mana = 6  # 缺口 4 → 12 伤
+    before = m.current_hp
+    r = begin_round(e, relic_choices={"回锋刀": {"enemy_index": 0}})
+    assert r["success"], r.get("error")
+    assert m.current_hp == before - 12
+
+
+def test_huifeng_requires_explicit_round_start_target(tmp_path):
+    """回始缺口>0 时必须显式提交目标，否则整单拒绝（引擎抛错，动作层判失败）。"""
+    e = _engine(tmp_path, "huifeng_demand")
+    p = e.state.player
+    p.mana_limit = 10
+    e.state.relics.append(Relic("回锋刀", ""))
+    begin_battle(e, relic_choices={})
+    p.current_mana = 6
+    with pytest.raises(ValueError):
+        e.combat.validate_round_start_relic_choices({})
+
+
+def test_huifeng_ignores_mana_full_pool_assignments(tmp_path):
+    """战始整池赋值不触发回锋刀（只认规则性法力变化）。"""
+    e = _engine(tmp_path, "huifeng_pool")
+    e.state.relics.append(Relic("回锋刀", ""))
+    r = e.execute_action("battle_start", {"relic_choices": {}})
+    assert r["success"], r.get("error")
+    assert all(not (x.get("source") == "回锋刀") for x in e.combat.combat_log)
 
 
 def test_baisu_gear_doubles_mana_gain_not_speed(tmp_path):

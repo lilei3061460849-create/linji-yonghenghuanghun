@@ -193,11 +193,11 @@ def test_granted_but_unusable_consumables_snapshot():
 # ==================== 遗物：被动（触发/选择不耗出手） ====================
 
 def test_relic_round_start_choice_costs_no_action():
-    """回锋刀回始目标选择：打伤害但不耗出手。"""
+    """回锋刀回始目标选择：打伤害但不耗出手（批次一：缺口按法限算）。"""
     engine = _setup()
     player = engine.state.player
-    player.speed_limit = 10
-    player.current_speed = 6  # 缺口 4 → 伤害 12
+    player.mana_limit = 10
+    player.current_mana = 6  # 缺口 4 → 伤害 12
     engine.state.relics = [Relic("回锋刀", "")]
     m = _add_monster(engine, hp=100)
     logs = engine.combat.process_relics(TriggerTiming.ROUND_START, {

@@ -466,7 +466,8 @@ def test_r45_all_current_named_consumable_handlers(tmp_path):
 
 def test_r46_normal_event_relic_battle_start_matrix(tmp_path):
     # 攻次=当前速度。2026-12-12 批次二：避风铃已改判为「成功抵消伤害+3格挡 /
-    # 当前法力归零+15格挡」，闪避本身不再给格挡，这里只验回锋刀的失速 5 点伤害。
+    # 当前法力归零+15格挡」，闪避本身不再给格挡；批次一又让回锋刀改听法力，
+    # 故闪避（失速）不再触发回锋刀。
     engine = _engine(tmp_path); player, enemy = _combat(engine, attack_count=6)
     friend = Entity("F", "朋友", blood_limit=30, current_hp=30)
     engine.state.friends = [friend]
@@ -530,15 +531,19 @@ def test_r46_event_relic_round_and_battle_end_effects(tmp_path):
 
 def test_r46_boundary_death_dodge_dragon_and_might_triggers(tmp_path):
     # 攻次=当前速度。2026-12-12 批次二：避风铃已改判为「成功抵消伤害+3格挡 /
-    # 当前法力归零+15格挡」，闪避本身不再给格挡，这里只验回锋刀的失速 5 点伤害。
+    # 当前法力归零+15格挡」，闪避本身不再给格挡；批次一又让回锋刀改听法力，
+    # 故闪避（失速）不再触发回锋刀。
     engine = _engine(tmp_path); player, enemy = _combat(engine, attack_count=6)
     friend = Entity("F", "朋友", blood_limit=30, current_hp=30)
     engine.state.friends = [friend]
     engine.state.relics = [Relic("避风铃", ""), Relic("回锋刀", ""),
                            Relic("焦黑发丝", ""), Relic("龙威", "", tags=["龙族"])]
     engine.combat._spend_dodge_speed(player, "enemy:0")
-    # 2026-11-02：回锋刀每次速度实际变化固定 5 点伤害（旧版 3×失去点数）。
-    assert player.shield == 0 and enemy.current_hp == 95
+    assert player.shield == 0 and enemy.current_hp == 100, "闪避不再触发回锋刀/避风铃"
+    # 批次一：回锋刀改听「当前法力实际变化」，每次固定 5 点伤害。
+    player.current_mana -= 1
+    player.notify_mana_changed(player.current_mana + 1, player.current_mana)
+    assert enemy.current_hp == 95
     engine.state.relics.append(Relic("龙族血脉", "", tags=["龙族"]))
     # 2026-12-12 批次二：焦黑发丝改为获得法力2，法限留出空间。
     player.mana_limit = max(player.mana_limit, player.current_mana + 2)

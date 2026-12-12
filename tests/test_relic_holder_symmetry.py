@@ -4,7 +4,7 @@
 而已」——A 方与 B 方在规则层完全对称，只是阵容/归属不同。遗物效果必须由
 **实际持有者**结算，而不是写死玩家：
 
-- 【回锋刀】[回始]：持有者按 3×（速限−当前速度）造伤，敌方没有「显式提交
+- 【回锋刀】[回始]：持有者按 3×（法限−当前法力）造伤，敌方没有「显式提交
   目标」这一步，走确定性缺省目标；
 - 【忘忧香】：溢出回复 1:1 转格挡，敌方轮回者从 `opponent_relics` 读取；
 - 【同魂笔】：施法者持有即生效，B 方发动残韵时同样能影响第二个目标。
@@ -34,11 +34,12 @@ def _engine():
     return engine, player
 
 
-def _rival(engine, *, speed_limit=10, current_speed=None, hp=90):
+def _rival(engine, *, mana_limit=10, current_mana=None, hp=90):
     rival = Entity(
         name="乙", entity_type="轮回者", blood_limit=hp, current_hp=hp,
-        speed_limit=speed_limit,
-        current_speed=speed_limit if current_speed is None else current_speed,
+        mana_limit=mana_limit,
+        current_mana=mana_limit if current_mana is None else current_mana,
+        speed_limit=10, current_speed=10,
         attack_count=1, attack_power=5,
     )
     engine.state.enemies.append(rival)
@@ -46,9 +47,9 @@ def _rival(engine, *, speed_limit=10, current_speed=None, hp=90):
 
 
 def test_opponent_huifeng_round_start_damages_player():
-    """B 方持【回锋刀】：[回始]按速度缺口造 3×伤，目标取玩家（唯一敌对存活单位）。"""
+    """B 方持【回锋刀】：[回始]按法限缺口造 3×伤，目标取玩家（唯一敌对存活单位）。"""
     engine, player = _engine()
-    _rival(engine, speed_limit=6, current_speed=2)
+    _rival(engine, mana_limit=6, current_mana=2)
     engine.state.opponent_relics = [Relic(name="回锋刀", effect="", enabled=True)]
     hp_before = player.current_hp
 
@@ -58,9 +59,9 @@ def test_opponent_huifeng_round_start_damages_player():
     assert any("回锋刀" in log for log in logs)
 
 
-def test_opponent_huifeng_does_nothing_without_speed_gap():
+def test_opponent_huifeng_does_nothing_without_mana_gap():
     engine, player = _engine()
-    _rival(engine, speed_limit=6, current_speed=6)
+    _rival(engine, mana_limit=6, current_mana=6)
     engine.state.opponent_relics = [Relic(name="回锋刀", effect="", enabled=True)]
     hp_before = player.current_hp
 

@@ -623,15 +623,17 @@ def test_relic_effects():
     assert st.player.shield == 43, f"抵消10伤后应+3挡，实{st.player.shield}"
     print("  ✓ 避风铃：抵消伤害后+3格挡")
 
-    # 回锋刀：回始对敌造伤(3×失速)
-    st2 = GameState(); st2.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60, speed_limit=8, current_speed=5)
+    # 回锋刀（2026-12-12 批次一）：[回始]对敌造 3×(法限−当前法力) 伤
+    st2 = GameState(); st2.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
+                                           mana_limit=8, current_mana=5,
+                                           speed_limit=8, current_speed=5)
     st2.relics = [Relic(name="回锋刀", effect="")]
     m2 = Entity(name="靶", entity_type="怪物", blood_limit=120, current_hp=120, attack_count=1, attack_power=1)
     st2.enemies.append(m2)
     combat2 = CombatEngine(st2, DiceEngine())
     combat2.round_start({"回锋刀": {"enemy_index": 0}})  # 显式选择回锋刀目标
-    assert m2.current_hp < 120, f"回锋刀应造伤，实HP{m2.current_hp}"
-    print(f"  ✓ 回锋刀：回始造伤(失速3→9伤)，靶HP120→{m2.current_hp}")
+    assert m2.current_hp == 120 - 9, f"回锋刀应造9伤，实HP{m2.current_hp}"
+    print(f"  ✓ 回锋刀：回始造伤(法限缺口3→9伤)，靶HP120→{m2.current_hp}")
 
     # 第一杯（重做）：你受到的[回复]与失去的生命翻倍；
     # 旧「免疫癌变」（原钱袋效果）条款已废止 → 持有者照样癌变。

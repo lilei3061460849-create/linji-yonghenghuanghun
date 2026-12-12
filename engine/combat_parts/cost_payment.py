@@ -474,6 +474,8 @@ class CostPaymentMixin:
         elif cost_type == "法力":
             before = payer.current_mana
             payer.current_mana = max(0, before - amount)
+            # 2026-12-12 批次一：【回锋刀】听当前法力实际变化（支付侧统一上报）。
+            payer.notify_mana_changed(before, payer.current_mana)
             detail = {"mana_before": before, "mana_after": payer.current_mana}
             # 【避风铃】（2026-12-12 批次一裁定）：当前法力归零时获得15点格挡。
             if before > 0 and payer.current_mana == 0:
@@ -549,6 +551,7 @@ class CostPaymentMixin:
                 continue
             before = max(0, int(entity.current_mana))
             entity.current_mana = max(0, before - pending)
+            entity.notify_mana_changed(before, entity.current_mana)
             entity.pending_exhaust_mana = 0
             ledger = getattr(entity, "reversible_cost_layers", None)
             if isinstance(ledger, dict):

@@ -1480,7 +1480,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         ("叠鳞甲", "你受到的所有伤害-1，最低为0。"),
         ("血誓戒", "[回始]首次主动支付生命时，获得等同于本次实际支付生命的格挡；若支付后生命≤30%，改为获得等量生命"),
         ("同魂笔", "当你对[目标]发动残韵时，可以选择另一个[目标]，使其拥有的一种道纹受到同种残韵影响。"),
-        ("回锋刀", "每当你的当前速度发生实际变化时（增加或减少均算），对[目标]造成5点伤害；[回始]，对[目标]造成3×（你的[速限]-你的当前速度）的伤害。"),
+        ("回锋刀", "每当你的当前法力发生实际变化时（增加或减少均算），对[目标]造成5点伤害；[回始]，对[目标]造成3×（你的[法限]-你的当前法力）的伤害。"),
         ("避风铃", "每次成功抵消伤害后获得3格挡；当前法力归零时获得15格挡"),
         ("守夜灯", "[回增]，你获得等同于增加后当前回合数的法力。"),
         ("无所求", "每当你在事件中选择「拒绝」类选项，永久获得1点属性点。"),
@@ -3478,6 +3478,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 item.use()
                 lost = target.current_mana
                 target.current_mana = 0
+                # 2026-12-12 批次一：镇魂铁钉的置零属于“当前法力实际变化”。
+                target.notify_mana_changed(lost, 0)
                 result.update({"zero_mana": True, "mana_lost": lost})
         elif name == "赶尸铃":
             # 2026-10-14 审计F4：召唤2具【行尸】（1攻×4次/36血）为造物；

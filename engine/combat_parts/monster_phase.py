@@ -348,10 +348,9 @@ class MonsterPhaseMixin:
                     and (entity.current_hp > 10 or bool(blood_pact_options)))
                 target_option["blood_shadow_cost_share_target_options"] = blood_pact_options
                 target_option["spell_options"] = self.prepare_spell_reactions(entity, monster)
-                target_option["dodge_relic_target_options"] = [
-                    candidate for candidate in all_targets
-                    if self.state.on_player_side(refs[candidate["ref"]]) != self.state.on_player_side(entity)
-                ] if self.state.side_has(entity, "回锋刀") else []
+                # 2026-12-12 批次一：回锋刀改听当前法力变化，闪避不再触发它，
+                # 因此不再在防御提交里索要「回锋刀目标」；字段保留为空列表以兼容旧读方。
+                target_option["dodge_relic_target_options"] = []
             # 没有任何合法攻击目标（如solo对手飞行而怪物不飞）→ 本回合不出手。
             # 否则怪物阶段无法被满足：每击都必须引用合法目标，提交永远失败
             # （与【波及】目标数限制同族：prepare不得给出无法满足的义务）。
@@ -386,7 +385,7 @@ class MonsterPhaseMixin:
                     "target_ref": [o["ref"] for o in attack_targets],
                     "damage": "非负整数；所有击的总和不得超过damage_budget",
                     "dodge": "boolean", "parry": "boolean", "blood_shadow": "boolean",
-                    "dodge_relic_target_ref": "持有回锋刀且闪避时必填",
+                    "dodge_relic_target_ref": "兼容字段：回锋刀已改听法力，闪避不再需要",
                     "spell_choices": "按目标spell_options完整提交",
                 } for _ in range(hit_count)],
                 # 兼容旧键：2026-10-25 起与 hit_count 同值，仅供旧推演稿读取。
@@ -707,14 +706,6 @@ class MonsterPhaseMixin:
                 if entry["blood_shadow"] and (must_hit_preview or not self.state.side_has(entity, "血影")
                                                 or entity.current_hp <= 10):
                     raise ValueError(f"{entity.name}不能使用血影")
-                if want_dodge and not must_hit_preview and self.state.side_has(entity, "回锋刀"):
-                    allowed = {t_opt["ref"] for t_opt in prepared_option["target_options"]
-                               if not self.state.on_player_side(refs[t_opt["ref"]])}
-                    # 唯一候选时引擎自动取缺省目标（2026-11-02），多目标才要求显式提交。
-                    if not entry.get("dodge_relic_target_ref") and len(allowed) == 1:
-                        pass
-                    elif entry.get("dodge_relic_target_ref") not in allowed:
-                        raise ValueError("回锋刀触发必须显式提交合法目标")
                 aoe_dodge_choices.append((entity, want_dodge, entry))
             if dodge not in (None, False):
                 raise ValueError("波及使用dodge_targets，不接受dodge=true")
@@ -728,13 +719,6 @@ class MonsterPhaseMixin:
             if blood_shadow and (must_hit_preview or not self.state.side_has(target, "血影")
                                  or target.current_hp <= 10):
                 raise ValueError(f"{target.name}不能使用血影")
-            if dodge and not must_hit_preview and self.state.side_has(target, "回锋刀"):
-                allowed = {entry["ref"] for entry in prepared_option["target_options"]
-                           if self.state.on_player_side(refs[entry["ref"]]) != self.state.on_player_side(target)}
-                if not choice.get("dodge_relic_target_ref") and len(allowed) == 1:
-                    pass
-                elif choice.get("dodge_relic_target_ref") not in allowed:
-                    raise ValueError("回锋刀触发必须显式提交合法目标")
             if choice.get("dodge_targets") not in (None, []):
                 raise ValueError(f"道纹【{effective_name}】不接受dodge_targets")
         else:
@@ -1058,10 +1042,6 @@ class MonsterPhaseMixin:
                     option = legal_attack_options[hit["target_ref"]]
                     if hit["blood_shadow"] and not option.get("can_blood_shadow"):
                         raise ValueError(f"{target.name}不能使用血影")
-                    if hit["dodge"] and self.state.side_has(target, "回锋刀"):
-                        allowed = {entry["ref"] for entry in option["dodge_relic_target_options"]}
-                        if hit.get("dodge_relic_target_ref") not in allowed:
-                            raise ValueError("回锋刀触发必须显式提交合法目标")
                     self.validate_spell_reaction_submission(
                         target, monster, hit.get("spell_choices"), refs,
                     )
@@ -1305,10 +1285,6 @@ class MonsterPhaseMixin:
                     option = legal_attack_options[hit["target_ref"]]
                     if hit["blood_shadow"] and not option.get("can_blood_shadow"):
                         raise ValueError(f"{target.name}不能使用血影")
-                    if hit["dodge"] and not must_hit and self.state.side_has(target, "回锋刀"):
-                        allowed = {entry["ref"] for entry in option["dodge_relic_target_options"]}
-                        if hit.get("dodge_relic_target_ref") not in allowed:
-                            raise ValueError("回锋刀触发必须显式提交合法目标")
                     self.validate_spell_reaction_submission(
                         target, monster, hit.get("spell_choices"), refs,
                     )

@@ -147,9 +147,9 @@ def test_round_start_gap_damage_is_separate_from_zhesu(tmp_path):
     e = _engine(tmp_path, "hf_gap")
     e.state.relics.append(Relic("回锋刀", ""))
     p = e.state.player
-    p.speed_limit = max(p.speed_limit, 8)
-    p.current_speed = p.speed_limit
+    p.mana_limit = max(p.mana_limit, 8)
     begin_battle(e, relic_choices={})
+    p.current_mana = p.mana_limit
     # 2026-10-12 出怪下界 1→2：第1场可能出 2 只怪。本条要验的是「失速即时伤」与
     # 「回始缺口伤」两条独立条款的数值，靶子必须唯一且活得过 30 点总伤，
     # 否则第二只怪参战/靶子提前阵亡都会把断言变成 0 == 负数。
@@ -158,16 +158,14 @@ def test_round_start_gap_damage_is_separate_from_zhesu(tmp_path):
     m = e.state.enemies[0]
     m.blood_limit = max(m.blood_limit, 200)
     m.current_hp = m.blood_limit
-    # 战中失速5点（不依赖任何战始遗物联动）→ 回锋刀按"一次变化=5伤"即时结算
-    e.combat._lose_current_speed(p, 5, "enemy:0", require_huifeng=True, ctx={
-        "timing": "player_action", "source": "普通攻击", "source_type": "attack",
-        "actor": p, "target": p, "mechanic": "speed_change", "subtype": "current_speed",
-        "amount": -5, "tags": set(),
-    })
+    # 战中失去法力5点（不依赖任何战始遗物联动）→ 回锋刀按"一次变化=5伤"即时结算
+    e.combat._remember_huifeng_target(p, "enemy:0")
+    p.current_mana -= 5
+    p.notify_mana_changed(p.current_mana + 5, p.current_mana)
     after_loss = m.current_hp
     begin_round(e, relic_choices={"回锋刀": {"enemy_index": 0}})
-    assert after_loss == m.blood_limit - 5      # 一次速度变化固定 5 伤，与幅度无关
-    assert m.current_hp == after_loss - 15      # 回始按缺口(速限-当前速度)=5 再打15
+    assert after_loss == m.blood_limit - 5      # 一次法力变化固定 5 伤，与幅度无关
+    assert m.current_hp == after_loss - 15      # 回始按缺口(法限-当前法力)=5 再打15
 
 
 def test_round_start_huifeng_fizzles_when_no_enemy_alive(tmp_path):
@@ -179,8 +177,8 @@ def test_round_start_huifeng_fizzles_when_no_enemy_alive(tmp_path):
     e = _engine(tmp_path, "hf_empty")
     e.state.relics.append(Relic("回锋刀", ""))
     p = e.state.player
-    p.speed_limit = max(p.speed_limit, 8)
-    p.current_speed = p.speed_limit - 5  # 缺口5 → 缺口伤15
+    p.mana_limit = max(p.mana_limit, 8)
+    p.current_mana = p.mana_limit - 5  # 缺口5 → 缺口伤15
     begin_battle(e, relic_choices={})
     e.state.enemies[:] = e.state.enemies[:1]
     m = e.state.enemies[0]

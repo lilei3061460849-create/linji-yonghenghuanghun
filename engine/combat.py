@@ -394,6 +394,20 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         events.append(record)
         return record
 
+    def on_mana_changed(self, entity: Entity, old: int, new: int) -> None:
+        """规则性「当前法力实际变化」上报：触发【回锋刀】。
+
+        改判依据（2026-12-12 批次一裁定）：【回锋刀】= 当前法力发生实际变化时，
+        对目标造成 5 点伤害；[回始]对目标造成 3×(法限−当前法力) 点伤害。
+
+        刻意**只**在规则性统一入口上报（获得/支付/失去/置零），不挂在
+        `Entity.__setattr__` 上：战始与战终的整池赋值、读档复原、局外赋值都不是
+        「当前法力实际变化」这条规则要听的对象。
+        """
+        if entity is None or old == new or not self._engine_owns(entity):
+            return
+        self._trigger_huifeng_on_mana_change(entity, new - old)
+
     def _gain_speed(
         self, entity: Entity, amount: int,
         ctx: Optional[EffectContext | dict] = None,
@@ -407,10 +421,8 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         entity.current_speed += amount
         self.clamp_immortal_body(entity)
         gained = entity.current_speed - before
-        speed_ctx = self._record_speed_change_event(entity, gained, ctx, field="current_speed")
-        # 【回锋刀】：当前速度**实际发生变化**就触发——
-        # 获得与失去双向都算，每次固定 5 点伤害。封顶导致没有实际变化时不触发。
-        self._trigger_huifeng_on_speed_change(entity, gained, speed_ctx=speed_ctx)
+        self._record_speed_change_event(entity, gained, ctx, field="current_speed")
+        # 2026-12-12 批次一裁定：【回锋刀】改听当前法力变化，速度变化不再触发。
         return gained
 
     def _relic_active(self, entity: Entity, name: str) -> bool:
@@ -749,10 +761,24 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         *, require_target: bool = False,
         speed_ctx: Optional[dict] = None,
     ) -> Optional[dict]:
-        """【回锋刀】（版）：当前速度**实际变化**时触发。
+        """兼容旧名：按「当前法力实际变化」结算【回锋刀】。
 
-        - 触发条件：结算后 `当前速度 != 变化前速度`，**获得与失去都算**，与变化
-          幅度无关（旧版只认失速、并按 `3 × 失去点数` 造伤，已废除）。
+        2026-12-12 批次一裁定：回锋刀由速度迁移到法力——「当前法力发生实际变化
+        时，对目标造成5点伤害」。速度变化不再触发；旧调用点保留本名以免漏接，
+        实际触发条件仍由法力变化给出（`delta` 只作日志字段）。
+        """
+        return self._trigger_huifeng_on_mana_change(
+            holder, delta, explicit_ref, require_target=require_target,
+            mana_ctx=speed_ctx)
+
+    def _trigger_huifeng_on_mana_change(
+        self, holder: Entity, delta: int, explicit_ref: Optional[str] = None,
+        *, require_target: bool = False,
+        mana_ctx: Optional[dict] = None,
+    ) -> Optional[dict]:
+        """【回锋刀】：当前法力**实际变化**时触发（增加与减少均算）。
+
+        - 触发条件：结算后 `当前法力 != 变化前法力`，与变化幅度无关。
         - 伤害数值：每次固定 **5 点**。
         - 目标：显式提交 → 已记住的目标 → 当前法术步骤主目标 → 唯一/首个敌方
           存活单位。缺参数时**绝不抛错**（`require_target` 保留形参只为兼容旧
@@ -766,15 +792,15 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         self._remember_huifeng_target(holder, ref)
         damage = 5
         detail = self._apply_hostile_damage(target, damage, source=holder, ctx={
-            "timing": (speed_ctx or {}).get("timing") or self._current_context_timing(),
+            "timing": (mana_ctx or {}).get("timing") or self._current_context_timing(),
             "source": "回锋刀", "source_type": "relic", "actor": holder, "target": target,
             "owner": holder, "mechanic": "damage", "subtype": "relic", "amount": damage,
-            "tags": {"relic", "speed_change_followup"},
-            "parent_event_id": (speed_ctx or {}).get("event_id"),
+            "tags": {"relic", "mana_change_followup"},
+            "parent_event_id": (mana_ctx or {}).get("event_id"),
         })
         if holder is not None and detail.get("actual_damage", 0) > 0:
             holder.damage_dealt_this_round += detail["actual_damage"]
-        return {"target": target.name, "speed_delta": delta, "damage": damage, **detail}
+        return {"target": target.name, "mana_delta": delta, "damage": damage, **detail}
 
     def _trigger_huifeng_on_speed_loss(
         self, holder: Entity, lost: int, explicit_ref: Optional[str] = None,
@@ -793,18 +819,13 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         *, require_huifeng: bool = False,
         ctx: Optional[EffectContext | dict] = None,
     ) -> int:
-        """失去当前速度的唯一入口。回锋刀固定5点伤害；避风铃在当前速度归零时+15。"""
+        """失去当前速度的唯一入口（只记速度账；回锋刀已改听法力）。"""
         if entity is None or amount <= 0:
             return 0
         before = entity.current_speed
         entity.current_speed = max(0, entity.current_speed - amount)
         lost = before - entity.current_speed
-        speed_ctx = self._record_speed_change_event(entity, -lost, ctx, field="current_speed")
-        if lost and before > 0 and entity.current_speed == 0:
-            self._trigger_bifengling_zero(entity)
-        self._trigger_huifeng_on_speed_change(
-            entity, -lost, relic_target_ref, require_target=require_huifeng,
-            speed_ctx=speed_ctx)
+        self._record_speed_change_event(entity, -lost, ctx, field="current_speed")
         # 冥气X：[目标]每失去一次速度[速限]-2，持续X。
         # 累计局内后果（同畸变/伤痕），经 BATTLE 账本登记，[战终]逆向清除。
         if lost and entity.has_status("冥气"):
@@ -814,12 +835,6 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
                                    EffectPolarity.DEBUFF.value)
                 entity.current_speed = min(entity.current_speed, entity.speed_limit)
         return lost
-
-    def _trigger_bifengling_zero(self, entity: Entity) -> None:
-        """避风铃：当前速度归零时获得15点格挡。只认字段变为0。"""
-        if not self._relic_active(entity, "避风铃"):
-            return
-        entity.gain_shield(15)
 
     def _trigger_bifengling_mana_zero(self, entity: Entity) -> None:
         """避风铃：当前法力归零时获得15点格挡。只认支付后 从>0 变为0。"""
@@ -1479,7 +1494,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
                 continue
             effects.extend(self.settle_deferred_damage(entity, entries))
 
-        # 遗物：回始触发（回锋刀按速限缺口造伤）。
+        # 遗物：回始触发（回锋刀按法限缺口造伤）。
         relic_logs = self.process_relics(TriggerTiming.ROUND_START, {"relic_choices": relic_choices or {}})
         effects.extend({"type": "relic", "log": l} for l in relic_logs)
         # 【守夜灯】改到[回终]结算（见 round_end），[回始]不再授予。
@@ -2000,7 +2015,8 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
             return
         active = {r.name for r in self.state.relics if getattr(r, "enabled", True) and self.state.sealed_relics.get(r.name, 0) <= 0}
         player = self.state.player
-        damage = 3 * max(0, player.speed_limit - player.current_speed) if player else 0
+        # 2026-12-12 批次一裁定：回锋刀[回始]按 3×(法限−当前法力) 造伤（原速限缺口）。
+        damage = 3 * max(0, player.mana_limit - player.current_mana) if player else 0
         if "回锋刀" in active and damage > 0:
             legal = [i for i, enemy in enumerate(self.state.enemies) if enemy.is_alive]
             if not legal:
@@ -2040,7 +2056,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
             if not self.chenni_round_blocked(player):
                 self.validate_round_start_relic_choices(choices)
                 if "回锋刀" in relics:
-                    d = 3 * max(0, player.speed_limit - player.current_speed)
+                    d = 3 * max(0, player.mana_limit - player.current_mana)
                     if d > 0 and any(enemy.is_alive for enemy in self.state.enemies):
                         enemy = self.state.enemies[choices["回锋刀"]["enemy_index"]]
                         self._remember_huifeng_target(player, f"enemy:{choices['回锋刀']['enemy_index']}")
@@ -2057,7 +2073,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
             for holder in self._relic_holders("回锋刀"):
                 if holder is player or not holder.is_alive:
                     continue
-                d = 3 * max(0, holder.speed_limit - holder.current_speed)
+                d = 3 * max(0, holder.mana_limit - holder.current_mana)
                 if d <= 0:
                     continue
                 ref, target = self._resolve_huifeng_target(holder)

@@ -926,6 +926,26 @@ class Entity:
             return
         owner._on_entity_hp_fallen(self, old, new)
 
+    def notify_mana_changed(self, old: int, new: int) -> None:
+        """上报一次「当前法力实际变化」（只由规则性统一入口调用）。
+
+        2026-12-12 批次一：回锋刀改听法力变化。刻意**不**挂在 `__setattr__` 上：
+        战始/战终的整池赋值、读档复原、测试夹具直接改字段都不是规则性变化，
+        唯一天然入口是这里（gain_mana / spend_mana / 支付 / 失去法力 / 置零）。
+        """
+        if old == new:
+            return
+        eng = (self.__dict__.get("_hp_engine_ref")
+               or self.__dict__.get("_hp_intercept_ref"))
+        if eng is None:
+            return  # 未绑定引擎（模型层/局外/深拷贝快照）→ 纯数据，不触发战斗反应
+        owner = eng()
+        if owner is None:
+            return
+        handler = getattr(owner, "on_mana_changed", None)
+        if handler is not None:
+            handler(self, old, new)
+
     def __getstate__(self):
         """存档/快照序列化时剔除战斗期引擎弱引用（不可 pickle）。"""
         state = self.__dict__.copy()
@@ -1366,7 +1386,9 @@ class Entity:
         amount = self.mana_cost(amount)
         if self.current_mana < amount:
             return False
+        before = self.current_mana
         self.current_mana -= amount
+        self.notify_mana_changed(before, self.current_mana)
         return True
 
     def _relic_active_named(self, name: str) -> bool:
@@ -1424,6 +1446,7 @@ class Entity:
         limit = getattr(self, "mana_limit", None)
         if isinstance(limit, int) and self.current_mana > limit:
             self.current_mana = limit
+        self.notify_mana_changed(before, self.current_mana)
         return self.current_mana - before
 
     def gain_speed(self, amount: int) -> int:
