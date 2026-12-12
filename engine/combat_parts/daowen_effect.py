@@ -126,6 +126,16 @@ class DaowenEffectMixin:
             schema["tamper"]={"required":True,"controller_id":getattr(rule,"controller_runtime_id",None),
                 "target_ref":"由控制者选择本次道纹范围内的合法目标引用",
                 "target_refs":"波及/共罪须提交全部目标引用，且与防御提交对应"}
+        if name in ("重铸", "回炉"):
+            schema["item_name"] = {"options": {
+                ref: [item.name for item in self.state.held_relics(target, operator=actor, durable=True)]
+                for ref, target in refs.items()}}
+        if name == "明灭":
+            schema["relic_names"] = {
+                "required": True, "exact_count": "min(X,目标持有的遗物件数)",
+                "options": {ref: [item.name for item in self.state.held_relics(target, operator=actor)]
+                            for ref, target in refs.items()},
+            }
         if name == "变形":
             from ..enums import EntityType
             schema["identity"] = {"required": True, "options": [kind.value for kind in EntityType]}
@@ -361,11 +371,35 @@ class DaowenEffectMixin:
 
     FORGE_DISCOVERY_CHOICES = 3
 
-    def _consumable_holder_list(self, target):
-        """取目标实际持有消耗品的**同一个列表对象**（便于原地削减/删除条目）。"""
-        if target is self.state.player:
-            return self.state.consumables
-        return getattr(target, "consumables", None) or []
+    def prepare_mingmie(self, actor, target, x, picked):
+        if target is None:
+            raise ValueError("明灭需要显式目标")
+        owned = list(self.state.held_relics(target))
+        if not owned:
+            raise ValueError("明灭目标没有遗物")
+        x = min(x, len(owned))
+        if (not isinstance(picked, (list, tuple)) or len(picked) != x
+                or not all(isinstance(n, str) and n for n in picked) or len(set(picked)) != x):
+            raise ValueError(f"明灭X={x}必须显式指定{x}件互不重复的遗物")
+        for name in picked:
+            matches = [item for item in owned if item.name == name]
+            if len(matches) != 1:
+                raise ValueError(f"明灭必须唯一指定目标持有的遗物：{name}")
+            if matches[0].is_eternal and target is not actor:
+                raise ValueError(f"【偏执】遗物「{name}」只能由持有者本人操作")
+        return x, list(picked)
+
+    def prepare_durability_item(self, caster, target, name, wanted):
+        if target is None:
+            raise ValueError(f"{name}需要显式目标")
+        items = list(self.state.held_relics(target, operator=caster, durable=True))
+        if wanted:
+            items = [item for item in items if item.name == wanted]
+        if not items:
+            raise ValueError(f"【{name}】目标没有可操作的耐久遗物，不能影响他人的【偏执】遗物")
+        if len(items) > 1 and caster is self.state.player:
+            raise ValueError(f"【{name}】必须用item_name唯一指定一件遗物")
+        return items[0]
 
     @staticmethod
     def _fixed_spec_consumable_pool() -> list[str]:
@@ -921,6 +955,10 @@ class DaowenEffectMixin:
         aoe_targets_override: Optional[list[Entity]] = None,
     ) -> dict:
         """应用道纹效果；aoe_targets_override用于绑定两阶段决策的目标快照。"""
+        if name == "明灭":
+            actual, names = self.prepare_mingmie(caster, target, calc["x"], calc.get("relic_names"))
+            if actual != calc["x"]:
+                calc.update(DaoWenEngine.calculate_mingmie(actual, target, names))
         if name == "豪夺":
             # 夺取对象必须确定，且**在任何代价支付之前**判定。
             # 无可夺遗物 → 报错中止（不扣碎片、不消耗出手）；目标有多件可夺遗物
@@ -971,21 +1009,9 @@ class DaowenEffectMixin:
             self.prepare_liudong_yiwang(name, calc, caster, target)
         # ---- 2026-11-08 四副本补齐道纹：发动前校验（全部在支付之前） ----
         if name in ("重铸", "回炉"):
-            if target is None:
-                raise ValueError(f"{name}需要显式目标")
-            item_names = [i.name for i in self._consumable_holder_list(target)
-                          if getattr(i, "current_uses", None) is not None]
-            if not item_names:
-                raise ValueError(f"【{name}】{target.name}没有消耗品，本次发动不成立，不支付代价")
             key = "recast_item_name" if name == "重铸" else "reforge_destroy_item_name"
-            wanted = str(calc.get(key) or "").strip()
-            if wanted and wanted not in item_names:
-                raise ValueError(f"【{name}】目标没有消耗品「{wanted}」，可选 {item_names}")
-            if not wanted:
-                if len(item_names) > 1 and caster is self.state.player:
-                    raise ValueError(f"【{name}】{target.name}有多件消耗品{item_names}，必须显式指定item_name")
-                wanted = item_names[0]
-            calc[key] = wanted
+            selected_item = self.prepare_durability_item(caster, target, name, calc.get(key))
+            calc[key] = selected_item.name
         if name == "勾魂":
             if target is None:
                 raise ValueError("勾魂需要显式目标")
@@ -1078,7 +1104,7 @@ class DaowenEffectMixin:
                 if len(history) > 1 and caster is self.state.player:
                     raise ValueError(f"【重演】{target.name}本场已发动过{history}，必须显式指定replay_daowen")
                 wanted = history[-1]
-            if wanted in ("变形", "净化", "催化", "冰冻", "流动", "遗忘", "真理", "共罪", "波及"):
+            if wanted in ("明灭", "变形", "净化", "催化", "冰冻", "流动", "遗忘", "真理", "共罪", "波及"):
                 raise ValueError(f"【重演】{wanted}需要额外选择，不能被重演")
             calc["replay_daowen_name"] = wanted
             replay_calc = DaoWenEngine.resolve(wanted, int(calc.get("replay_numeric") or calc.get("x", 1)),
@@ -1934,7 +1960,7 @@ class DaowenEffectMixin:
                                       "lost": burned})
         if "relic_toggle" in calc and target_effect_allowed(target):
             names = [str(n) for n in (calc.get("relic_names") or []) if n]
-            pool = self.state.relics if target is self.state.player else getattr(target, "relics", [])
+            pool = self.state.held_relics(target, operator=caster)
             changed = []
             for relic in pool:
                 if relic.name not in names:
@@ -2300,6 +2326,8 @@ class DaowenEffectMixin:
                     if not target_effect_allowed(et) or not et.is_alive:
                         continue
                     data = {"source_daowen": name}
+                    if name in ("百炼", "锈蚀"):
+                        data["operator_id"] = caster.runtime_id
                     if name == "变形":
                         data["identity"] = calc["identity"]
                     et.add_status(self._daowen_status(daowen_order=daowen_order, name=status_name,
@@ -2456,7 +2484,7 @@ class DaowenEffectMixin:
             if target is None:
                 raise ValueError("淬火需要显式目标")
             gain = max(1, int(calc.get("consumable_durability_gain") or x))
-            items = self._consumable_holder_list(target)
+            items = self.state.held_relics(target, operator=caster, durable=True)
             touched = []
             for item in list(items):
                 if getattr(item, "current_uses", None) is None:
@@ -2476,7 +2504,7 @@ class DaowenEffectMixin:
             #   熔化：直接销毁目标当前耐久 ≤ X 的条目（含 0 耐久），切断后续恢复/同名合并。
             if target is None:
                 raise ValueError(f"{name}需要显式目标")
-            items = self._consumable_holder_list(target)
+            items = self.state.held_relics(target, operator=caster, durable=True)
             touched, destroyed = [], []
             if name == "炽热":
                 loss = max(1, int(calc.get("consumable_durability_loss") or x))
@@ -2498,7 +2526,7 @@ class DaowenEffectMixin:
                         continue
                     if int(item.current_uses) > threshold:
                         continue
-                    items.remove(item)
+                    self.state.discard_held_relic(target, item)
                     destroyed.append({"item": item.name,
                                       "durability": int(item.current_uses)})
                 result["effects"].append({
@@ -2514,10 +2542,7 @@ class DaowenEffectMixin:
         # ---- 2026-11-08 四副本补齐道纹结算 ----
         if name == "重铸" and (target is None or target_effect_allowed(target)):
             # 【重铸】：选中条目的当前耐久与耐久上限同取 X～2X 的随机整数。
-            items = self._consumable_holder_list(target)
-            item = next((i for i in items if i.name == calc.get("recast_item_name")), None)
-            if item is None:
-                raise ValueError("【重铸】选中的消耗品已不存在")
+            item = selected_item
             lo, hi = int(calc["recast_min"]), int(calc["recast_max"])
             roll = self.dice.auto_roll(
                 f"chongzhu_{caster.runtime_id}_{item.name}",
@@ -2532,11 +2557,8 @@ class DaowenEffectMixin:
 
         if name == "回炉" and (target is None or target_effect_allowed(target)):
             # 【回炉】：销毁选中条目，再为[目标]发现 1 个耐久为 X 的消耗品（锻造同池）。
-            items = self._consumable_holder_list(target)
-            item = next((i for i in items if i.name == calc.get("reforge_destroy_item_name")), None)
-            if item is None:
-                raise ValueError("【回炉】选中的消耗品已不存在")
-            items.remove(item)
+            item = selected_item
+            self.state.discard_held_relic(target, item)
             result["effects"].append({
                 "type": "consumable_destroyed", "target": target.name,
                 "item": item.name, "via": "回炉"})

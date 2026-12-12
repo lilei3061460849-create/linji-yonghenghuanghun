@@ -634,7 +634,7 @@ class SpellReactionMixin:
                 dodge=bool(entry.get("dodge")),
                 dodge_relic_target_ref=entry.get("dodge_relic_target_ref"),
                 extra={**dict(entry.get("extra") or {}),
-                       **{key: entry[key] for key in ("status_index", "status_indices", "flow_target_ref", "tamper", "catalysis_steps", "freeze_daowen", "identity", "creation_mana_limit", "cost_channel", "cost_choices", "cost_share_target_ref", "dragon_heart_use", "y")
+                       **{key: entry[key] for key in ("status_index", "status_indices", "flow_target_ref", "tamper", "catalysis_steps", "freeze_daowen", "relic_names", "item_name", "identity", "creation_mana_limit", "cost_channel", "cost_choices", "cost_share_target_ref", "dragon_heart_use", "y")
                           if key in entry}},
             ))
         return out
@@ -964,7 +964,12 @@ class SpellReactionMixin:
 
         # --- 道纹计算 ---
         try:
+            if daowen in ("重铸", "回炉"):
+                self.prepare_durability_item(caster, target, daowen, entry_dict.get("item_name"))
+            if daowen == "明灭":
+                x, _ = self.prepare_mingmie(caster, target, x, entry_dict.get("relic_names"))
             calc = DaoWenEngine.resolve(daowen, x, target=target, caster=caster,
+                relic_names=entry_dict.get("relic_names"), item_name=entry_dict.get("item_name", ""),
                 identity=entry_dict.get("identity") or "",
                 **{key: entry_dict[key] for key in ("cost_channel", "cost_choices", "y", "creation_mana_limit")
                    if key in entry_dict})
@@ -1554,7 +1559,7 @@ class SpellReactionMixin:
                 dodge_relic_target_ref=entry.get("dodge_relic_target_ref"),
                 # 每一步都是一次"发动道纹"：敌方「目标发动道纹前」反应的逐步提交
                 extra={"trigger_spell_choices": entry.get("trigger_spell_choices", {}),
-                       **{key: entry[key] for key in ("status_index", "status_indices", "flow_target_ref", "tamper", "catalysis_steps", "freeze_daowen", "identity", "creation_mana_limit", "cost_channel", "cost_choices", "cost_share_target_ref", "dragon_heart_use", "y")
+                       **{key: entry[key] for key in ("status_index", "status_indices", "flow_target_ref", "tamper", "catalysis_steps", "freeze_daowen", "relic_names", "item_name", "identity", "creation_mana_limit", "cost_channel", "cost_choices", "cost_share_target_ref", "dragon_heart_use", "y")
                           if key in entry}},
             ))
 

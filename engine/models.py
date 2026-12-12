@@ -217,6 +217,11 @@ class Relic:
         return next((source for source in self.effect_sources()
                      if source.get("name") == name), None)
 
+    def affected_by_status(self, owner, name: str) -> bool:
+        """偏执只拒绝其他角色施加的遗物修正，不阻断持有者自身使用或触发。"""
+        return any(not s.is_expired and (not self.is_eternal or s.effect_data.get("operator_id") == owner.runtime_id)
+                   for s in owner.get_status_effects(name))
+
     def is_passive_source(self) -> bool:
         """整条只承载被动效果（自身与全部来源都不需要手动使用）。"""
         sources = self.effect_sources()
@@ -2122,7 +2127,7 @@ class GameState:
             return None
         if entity is self.player:
             pool = self.relics
-        elif entity.entity_type == "轮回者" and self.on_enemy_side(entity):
+        elif entity.base_entity_type == "轮回者" and self.on_enemy_side(entity):
             pool = self.opponent_relics
         else:
             pool = getattr(entity, "relics", ()) or ()
@@ -2142,13 +2147,35 @@ class GameState:
 
     # 2026-12-10 裁定：删除 enforce_enabled_relic_limit（启用槽上限全套删除）。
 
+    def held_relics(self, owner: Entity, *, operator: Entity | None = None, durable=False):
+        """统一枚举遗物和旧档耐久条目，返回实际对象，避免两个入口重复生效。"""
+        if owner is None:
+            return
+        legacy = self.consumables if owner is self.player else getattr(owner, "consumables", ())
+        seen = set()
+        for pool in (legacy or (), self._relic_pool_for(owner)):
+            for item in pool:
+                if id(item) in seen or (durable and getattr(item, "current_uses", None) is None):
+                    continue
+                seen.add(id(item))
+                if operator is not None and operator is not owner and item.is_eternal:
+                    continue
+                yield item
+
+    def discard_held_relic(self, owner: Entity, item: Relic) -> None:
+        """按对象移除，不能误删另一件同名或值相同的遗物。"""
+        legacy = self.consumables if owner is self.player else getattr(owner, "consumables", [])
+        for pool in (legacy, self._relic_pool_for(owner)):
+            if pool:
+                pool[:] = [entry for entry in pool if entry is not item]
+
     def _relic_pool_for(self, entity: Optional[Entity]) -> list:
         """按实体归属找遗物池（与 _relic_object 的三分支同一口径）。"""
         if entity is None:
             return []
         if entity is self.player:
             return self.relics
-        if entity.entity_type == "轮回者" and self.on_enemy_side(entity):
+        if entity.base_entity_type == "轮回者" and self.on_enemy_side(entity):
             return self.opponent_relics
         return getattr(entity, "relics", None) or []
 
@@ -2221,7 +2248,7 @@ class GameState:
                     or name in self.first_embrace_traits
                     or name in self.artifacts_owned
                     or any(r.name == name for r in self.relics))
-        if entity.entity_type == "轮回者" and self.on_enemy_side(entity):
+        if entity.base_entity_type == "轮回者" and self.on_enemy_side(entity):
             return (name in self.opponent_dragon_traits
                     or name in self.opponent_first_embrace_traits
                     or name in self.opponent_artifacts_owned
@@ -2233,27 +2260,27 @@ class GameState:
     def side_body_shield(self, entity: Entity) -> int:
         if entity is self.player:
             return self.dragon_body_shield_rounds
-        if entity is not None and entity.entity_type == "轮回者" and self.on_enemy_side(entity):
+        if entity is not None and entity.base_entity_type == "轮回者" and self.on_enemy_side(entity):
             return self.opponent_dragon_body_shield_rounds
         return 0
 
     def side_tail_declared(self, entity: Entity) -> str:
         if entity is self.player:
             return self.dragon_tail_sacrifice_declared
-        if entity is not None and entity.entity_type == "轮回者" and self.on_enemy_side(entity):
+        if entity is not None and entity.base_entity_type == "轮回者" and self.on_enemy_side(entity):
             return self.opponent_dragon_tail_sacrifice_declared
         return ""
 
     def clear_side_tail_declared(self, entity: Entity) -> None:
         if entity is self.player:
             self.dragon_tail_sacrifice_declared = ""
-        elif entity is not None and entity.entity_type == "轮回者" and self.on_enemy_side(entity):
+        elif entity is not None and entity.base_entity_type == "轮回者" and self.on_enemy_side(entity):
             self.opponent_dragon_tail_sacrifice_declared = ""
 
     def remove_side_relic(self, entity: Entity, name: str) -> bool:
         if entity is self.player:
             return self.remove_relic(name)
-        if entity is not None and entity.entity_type == "轮回者" and self.on_enemy_side(entity):
+        if entity is not None and entity.base_entity_type == "轮回者" and self.on_enemy_side(entity):
             for i, r in enumerate(self.opponent_relics):
                 if r.name == name:
                     del self.opponent_relics[i]

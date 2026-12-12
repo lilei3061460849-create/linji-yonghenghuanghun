@@ -420,7 +420,9 @@ def auto_use_consumables(combat, actor, opponents=None, *, submitter_ref: str = 
                      else state.get_all_player_side())
     logs = []
     refs = combat._combat_entity_refs()
-    for item in list(actor.consumables):
+    for item in list(state.held_relics(actor, durable=True)):
+        if not item.enabled or item.affected_by_status(actor, "锈蚀"):
+            continue
         if not actor.is_alive or actor.is_departed:
             break
         enemies = [e for e in opponents if e is not actor and e.is_alive and not e.is_departed]

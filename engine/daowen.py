@@ -614,7 +614,7 @@ class DaoWenEngine:
     # 淬火为龙心谷新增道纹（四面体，与炽热反转）。
     @staticmethod
     def calculate_cuihuo(x: int, target: Entity = None) -> dict:
-        """淬火X：支付：法力2X。使[目标]所有消耗品的当前耐久+X（不超过各自的耐久上限）。
+        """淬火X：支付：法力2X。使[目标]所有遗物的当前耐久+X（不超过各自的耐久上限）。
         """
         if x < 1:
             raise ValueError("X必须为正整数")
@@ -623,13 +623,13 @@ class DaoWenEngine:
             "dao_wen": "淬火", "x": x,
             "cost_type": CostType.MANA.value, "cost": 2 * x,
             "consumable_durability_gain": x,
-            "summary": f"支付：法力{2 * x}，使{target_name}所有消耗品当前耐久+{x}",
+            "summary": f"支付：法力{2 * x}，使{target_name}所有遗物当前耐久+{x}",
         }
 
     # 炽热为龙心谷新增道纹，与【熔化】互为反转，效果方向相反。
     @staticmethod
     def calculate_chire(x: int, target: Entity = None) -> dict:
-        """炽热X：支付：法力3X。使[目标]所有消耗品的当前耐久-X，最低为0；只削当前耐久，不销毁条目。
+        """炽热X：支付：法力3X。使[目标]所有遗物的当前耐久-X，最低为0；只削当前耐久，不销毁条目。
 
         0 耐久只是不能使用，仍可被具体维修/物品效果恢复，这一点与【熔化】相反。
         """
@@ -640,13 +640,13 @@ class DaoWenEngine:
             "dao_wen": "炽热", "x": x,
             "cost_type": CostType.MANA.value, "cost": 3 * x,
             "consumable_durability_loss": x,
-            "summary": f"支付：法力{3 * x}，使{target_name}所有消耗品当前耐久-{x}（最低0，不销毁）",
+            "summary": f"支付：法力{3 * x}，使{target_name}所有遗物当前耐久-{x}（最低0，不销毁）",
         }
 
     # 熔化为龙心谷新增道纹，移除条目本身（与炽热只削耐久相反）。
     @staticmethod
     def calculate_ronghua(x: int, target: Entity = None) -> dict:
-        """熔化X：支付：法力5X。销毁[目标]所有当前耐久≤X的消耗品条目（含0耐久）。
+        """熔化X：支付：法力5X。销毁[目标]所有当前耐久≤X的遗物条目（含0耐久）。
 
         与【炽热】不同，这里是移除条目本身，切断之后对原条目的恢复与同名合并路径。
         """
@@ -657,15 +657,15 @@ class DaoWenEngine:
             "dao_wen": "熔化", "x": x,
             "cost_type": CostType.MANA.value, "cost": 5 * x,
             "consumable_destroy_threshold": x,
-            "summary": f"支付：法力{5 * x}，销毁{target_name}当前耐久≤{x}的全部消耗品",
+            "summary": f"支付：法力{5 * x}，销毁{target_name}当前耐久≤{x}的全部遗物",
         }
 
-    # 锻造为龙心谷新增道纹，只发现既有固定规格消耗品。
+    # 锻造为龙心谷新增道纹，只发现既有固定规格遗物。
     @staticmethod
     def calculate_duanzao(x: int) -> dict:
-        """锻造X：支付：法力5X。发现一个既有固定规格消耗品，给予其X点耐久（当前耐久与耐久上限同取X）。
+        """锻造X：支付：法力5X。发现一个既有固定规格遗物，给予其X点耐久（当前耐久与耐久上限同取X）。
 
-        不接受自定义物品名称或效果：候选池只含已登记的固定规格消耗品。
+        不接受自定义物品名称或效果：候选池只含已登记的固定规格遗物。
         """
         if x < 1:
             raise ValueError("X必须为正整数")
@@ -673,7 +673,7 @@ class DaoWenEngine:
             "dao_wen": "锻造", "x": x,
             "cost_type": CostType.MANA.value, "cost": 5 * x,
             "consumable_forge_uses": x,
-            "summary": f"支付：法力{5 * x}，发现一个消耗品并给予其{x}耐久",
+            "summary": f"支付：法力{5 * x}，发现一个遗物并给予其{x}耐久",
         }
 
     # 涌潮为沉沦海新增道纹，效果与遗物【苍白之花】同域。
@@ -878,12 +878,12 @@ class DaoWenEngine:
     # 原【抵扣】改名【豪夺】。
     @staticmethod
     def calculate_haoduo(x: int, target: Entity = None) -> dict:
-        """豪夺X：支付：5X碎片，夺取[目标]1件遗物或消耗品持续X。
+        """豪夺X：支付：5X碎片，夺取[目标]1件遗物持续X。
 
-        夺取=把目标的一件遗物或消耗品转移到己方（施法者）临时持有，持续X，到期归还。
+        夺取=把目标的一件遗物转移到己方（施法者）临时持有，持续X，到期归还。
         与旧【抵扣】（只封印）的区别：夺取期间施法者**真正持有**该遗物并能触发其被动，
         目标在这段时间里不能触发该遗物。
-        加强：可夺对象由遗物扩为遗物/消耗品；消耗品夺取期间可使用，
+        加强：可夺对象由遗物扩为遗物；遗物夺取期间可使用，
         到期按归还时剩余耐久还回（已用完的只剩空壳，一并归还）。
         """
         target_name = target.name if target is not None else "未选定目标"
@@ -893,7 +893,7 @@ class DaoWenEngine:
             # 不写 cost_type=MANA，避免被当成法力支付）。
             "cost_type": "代价", "cost_shards": 5 * x,
             "relic_steal": 1, "item_steal": 1, "duration": x,
-            "summary": f"支付：{5*x}碎片，夺取{target_name}一件遗物或消耗品，持续{x}"
+            "summary": f"支付：{5*x}碎片，夺取{target_name}一件遗物，持续{x}"
         }
 
     # 【抢劫】【勒索】删除，补入主环四纹。
@@ -1164,7 +1164,7 @@ class DaoWenEngine:
 
     @staticmethod
     def calculate_bailian(x: int, target: Entity = None) -> dict:
-        """百炼X：支付：法力5X。使[目标]使用消耗品的效果数值翻倍，持续X。"""
+        """百炼X：支付：法力5X。使[目标]使用遗物的效果数值翻倍，持续X。"""
         if x < 1:
             raise ValueError("X必须为正整数")
         target_name = target.name if target is not None else "未选定目标"
@@ -1172,12 +1172,12 @@ class DaoWenEngine:
             "dao_wen": "百炼", "x": x,
             "cost_type": CostType.MANA.value, "cost": 5 * x,
             "consumable_effect_multiplier": 2, "duration": x,
-            "summary": f"支付：法力{5 * x}，使{target_name}使用消耗品的效果数值翻倍，持续{x}",
+            "summary": f"支付：法力{5 * x}，使{target_name}使用遗物的效果数值翻倍，持续{x}",
         }
 
     @staticmethod
     def calculate_xiushi(x: int, target: Entity = None) -> dict:
-        """锈蚀X：支付：法力5X。使[目标]无法使用消耗品，持续X。"""
+        """锈蚀X：支付：法力5X。使[目标]无法使用遗物，持续X。"""
         if x < 1:
             raise ValueError("X必须为正整数")
         target_name = target.name if target is not None else "未选定目标"
@@ -1185,12 +1185,12 @@ class DaoWenEngine:
             "dao_wen": "锈蚀", "x": x,
             "cost_type": CostType.MANA.value, "cost": 5 * x,
             "consumable_use_blocked": True, "duration": x,
-            "summary": f"支付：法力{5 * x}，使{target_name}无法使用消耗品，持续{x}",
+            "summary": f"支付：法力{5 * x}，使{target_name}无法使用遗物，持续{x}",
         }
 
     @staticmethod
     def calculate_chongzhu(x: int, target: Entity = None, item_name: str = "") -> dict:
-        """重铸X：支付：法力3X。选择[目标]1个消耗品，从X～2X中随机抽取整数作为其当前耐久与耐久上限。"""
+        """重铸X：支付：法力3X。选择[目标]1个遗物，从X～2X中随机抽取整数作为其当前耐久与耐久上限。"""
         if x < 1:
             raise ValueError("X必须为正整数")
         target_name = target.name if target is not None else "未选定目标"
@@ -1199,12 +1199,12 @@ class DaoWenEngine:
             "cost_type": CostType.MANA.value, "cost": 3 * x,
             "recast_item_name": str(item_name or ""),
             "recast_min": x, "recast_max": 2 * x,
-            "summary": f"支付：法力{3 * x}，重铸{target_name}的1个消耗品，耐久在{x}～{2 * x}间随机",
+            "summary": f"支付：法力{3 * x}，重铸{target_name}的1个遗物，耐久在{x}～{2 * x}间随机",
         }
 
     @staticmethod
     def calculate_huilu_item(x: int, target: Entity = None, item_name: str = "") -> dict:
-        """回炉X：支付：法力3X。销毁[目标]的1个消耗品，为其发现1个耐久为X的消耗品。"""
+        """回炉X：支付：法力3X。销毁[目标]的1个遗物，为其发现1个耐久为X的遗物。"""
         if x < 1:
             raise ValueError("X必须为正整数")
         target_name = target.name if target is not None else "未选定目标"
@@ -1213,7 +1213,7 @@ class DaoWenEngine:
             "cost_type": CostType.MANA.value, "cost": 3 * x,
             "reforge_destroy_item_name": str(item_name or ""),
             "reforge_discovery_uses": x,
-            "summary": f"支付：法力{3 * x}，销毁{target_name}的1个消耗品并为其发现1个耐久{x}的消耗品",
+            "summary": f"支付：法力{3 * x}，销毁{target_name}的1个遗物并为其发现1个耐久{x}的遗物",
         }
 
     @staticmethod

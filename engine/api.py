@@ -4159,8 +4159,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         self.combat.reset_monster_activation()
         self.state.in_final_duel = True
         self.state.opponent_relics = [
-            Relic(name=r.get("name", ""), effect=r.get("effect", ""), tags=r.get("tags") or [],
-                  enabled=bool(r.get("enabled", True)))
+            Relic(**r)
             for r in (candidate_snapshot.get("relics") or [])
             if r.get("name")
         ]

@@ -186,25 +186,10 @@ class DaowenHandlersMixin:
                    for entry in pact_entries):
                 return {"success": False, "error": "共罪目标的dodge/blood_shadow必须为互斥布尔值"}
         if name == "明灭":
-            picked = [str(n) for n in (params.get("relic_names") or []) if n]
-            if len(picked) != x or len(set(picked)) != x:
-                return {"success": False,
-                        "error": f"明灭X={x}必须显式指定{x}件互不重复的遗物"}
-            tgt = refs.get(target_ref) if target_ref else None
-            if tgt is None:
-                return {"success": False, "error": "明灭需要显式指定target_ref"}
-            pool = self.state.relics if tgt is self.state.player else getattr(tgt, "relics", [])
-            known = {r.name for r in pool}
-            missing = [n for n in picked if n not in known]
-            if missing:
-                return {"success": False, "error": f"明灭只能作用于目标持有的遗物：未持有{missing}"}
-            # 2026-12-11 用户裁定：【偏执】遗物别人不能改变其启用状态；只有持有者本人可以操作。
-            for relic in pool:
-                if relic.name not in picked:
-                    continue
-                if bool(getattr(relic, "is_eternal", False)) and tgt is not actor:
-                    return {"success": False,
-                            "error": f"【偏执】遗物「{relic.name}」只能由持有者本人操作，不能被【明灭】改变状态"}
+            try:
+                x, picked = self.combat.prepare_mingmie(actor, target, x, params.get("relic_names"))
+            except ValueError as exc:
+                return {"success": False, "error": str(exc)}
 
         if target is not actor and not self.combat.is_targetable(actor, target):
             locked_by = self.combat.yapo_target_lock_holder(actor, target)
@@ -253,7 +238,7 @@ class DaowenHandlersMixin:
             if name == "怜悯":
                 resolve_kw["blocked_type"] = params.get("lianmin_cost", "法力")
             if name == "明灭":
-                resolve_kw["relic_names"] = list(params.get("relic_names") or [])
+                resolve_kw["relic_names"] = picked
             # 2026-11-08 四副本补齐：带显式选择的道纹把选择透传给计算层。
             if name in ("重铸", "回炉"):
                 resolve_kw["item_name"] = str(params.get("item_name") or "")
@@ -383,21 +368,11 @@ class DaowenHandlersMixin:
             calc["haoduo_item_kind"] = wanted_kind
 
         if name in ("重铸", "回炉"):
-            # 与【豪夺】同口径：无可操作消耗品/多件未指定时必须在扣费前拒绝。
-            item_names = [i.name for i in self.combat._consumable_holder_list(target)
-                          if getattr(i, "current_uses", None) is not None]
-            if not item_names:
-                return {"success": False,
-                        "error": f"【{name}】{target.name}没有消耗品，本次发动不成立，不支付代价"}
-            wanted_item = str(params.get("item_name") or "").strip()
-            if wanted_item and wanted_item not in item_names:
-                return {"success": False,
-                        "error": f"【{name}】目标没有消耗品「{wanted_item}」，可选 {item_names}"}
-            if not wanted_item and len(item_names) > 1 and actor is self.state.player:
-                return {"success": False,
-                        "error": f"【{name}】{target.name}有多件消耗品{item_names}，必须用item_name显式指定"}
             key = "recast_item_name" if name == "重铸" else "reforge_destroy_item_name"
-            calc[key] = wanted_item or item_names[0]
+            try:
+                calc[key] = self.combat.prepare_durability_item(actor, target, name, calc.get(key)).name
+            except ValueError as exc:
+                return {"success": False, "error": str(exc)}
 
         if name == "借尸":
             corpses = [e for e in getattr(self.state, "dead_monsters", []) or []]

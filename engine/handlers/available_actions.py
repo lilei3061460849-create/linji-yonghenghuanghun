@@ -739,25 +739,22 @@ class AvailableActionsMixin:
             }})
         # E3：可用遗物统一通过 use_relic 暴露（含原消耗品与有耐久遗物）。
         seen_names = set()
-        for source in (list(getattr(self.state, "consumables", []) or []),
-                       [r for r in getattr(self.state, "relics", []) or []
-                        if getattr(r, "current_uses", None) is not None]):
-            for item in source:
-                if item.is_depleted or getattr(item, "current_uses", None) is None:
-                    continue
-                if item.name in seen_names:
-                    continue
-                seen_names.add(item.name)
-                schema: dict[str, Any] = {"name": item.name, "target_ref": target_options}
-                entry: dict[str, Any] = {"action_type": "use_relic",
-                                         "params_schema": schema,
-                                         "uses_remaining": item.current_uses}
-                if item.name == "破障晶":
-                    schema["mode"] = {"发射": "15点伤害，无视格挡与闪避", "破障": "自身本回合伤害无视格挡"}
-                if item.name in WING_MODES:
-                    schema["mode"] = dict(WING_MODES[item.name])
-                    entry["note"] = "翼类遗物：每次使用选一个 mode，耗 1 点耐久"
-                actions.append(entry)
+        for item in self.state.held_relics(player, durable=True):
+            if item.is_depleted or not item.enabled or item.affected_by_status(player, "锈蚀"):
+                continue
+            if item.name in seen_names:
+                continue
+            seen_names.add(item.name)
+            schema: dict[str, Any] = {"name": item.name, "target_ref": target_options}
+            entry: dict[str, Any] = {"action_type": "use_relic",
+                                     "params_schema": schema,
+                                     "uses_remaining": item.current_uses}
+            if item.name == "破障晶":
+                schema["mode"] = {"发射": "15点伤害，无视格挡与闪避", "破障": "自身本回合伤害无视格挡"}
+            if item.name in WING_MODES:
+                schema["mode"] = dict(WING_MODES[item.name])
+                entry["note"] = "翼类遗物：每次使用选一个 mode，耗 1 点耐久"
+            actions.append(entry)
         plight_options = self.combat.get_plight_evolution_options()
         actions.append({"action_type": "declare_evolution", "available": bool(plight_options),
                         "params_schema": {"monster": "string", "daowen": "string", "x": "integer"},

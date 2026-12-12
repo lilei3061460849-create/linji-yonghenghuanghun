@@ -200,6 +200,12 @@ class MonsterPhaseMixin:
                          if refs[target["ref"]] is monster
                          or self.state.are_hostile(monster, refs[target["ref"]])]
                         if requires_target else [])
+                    if effective_name in ("重铸", "回炉"):
+                        legal_targets = [option for option in legal_targets
+                                         if any(self.state.held_relics(refs[option["ref"]], operator=monster, durable=True))]
+                    if effective_name == "明灭":
+                        legal_targets = [option for option in legal_targets
+                                         if any(self.state.held_relics(refs[option["ref"]], operator=monster))]
                     if effective_name == "冰冻":
                         legal_targets = [option for option in legal_targets
                                          if refs[option["ref"]].dao_wen]
@@ -591,7 +597,15 @@ class MonsterPhaseMixin:
         # 先完成完整闪避提交的静态校验，再支付任何代价或改变激活状态。
         # 2026-12-09 裁定：【阴阳】每击伤害由施法者自选——怪物提交接口同样透传
         # hit_damages（非法分配在计算层抛错，由 resolve 的快照回滚保证零副作用）。
-        if effective_name == "变形":
+        if effective_name == "明灭":
+            effective_x, picked = self.prepare_mingmie(monster, target, effective_x, choice.get("relic_names"))
+            calc = DaoWenEngine.resolve(effective_name, effective_x, target=target, caster=monster,
+                                        relic_names=picked)
+        elif effective_name in ("重铸", "回炉"):
+            item = self.prepare_durability_item(monster, target, effective_name, choice.get("item_name"))
+            calc = DaoWenEngine.resolve(effective_name, effective_x, target=target, caster=monster,
+                                        item_name=item.name)
+        elif effective_name == "变形":
             calc = DaoWenEngine.resolve(effective_name, effective_x, target=target, caster=monster,
                                         identity=choice.get("identity") or "")
         elif effective_name == "召唤":
