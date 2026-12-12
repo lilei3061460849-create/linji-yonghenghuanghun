@@ -1,6 +1,6 @@
 """资源设计标准的机械护栏（落地）。
 
-四类资源的类型定义与结构写在《规则正文》「基础定义」；《AI_EXPERIENCE.md》只保留新增资源资格与资源转换标准：
+道纹和遗物的类型定义与结构写在《规则正文》「基础定义」；《AI_EXPERIENCE.md》只保留新增资源资格与资源转换标准：
 
 - **新增资源资格**：新增道纹、遗物、法器，必须实现现有资源无论如何组合都无法实现的效果；消耗品不受此限制。
 - **资源转换标准**：凡是不符合自身类型定义的资源，应转换为其他符合其自身定义的资源类型；效果强度过高时优先转换为消耗品，效果强度过低时优先转换为遗物。
@@ -140,7 +140,7 @@ X_EFFECT_FIELDS = {
     "catalysis_count", "consumable_destroy_threshold", "consumable_durability_gain",
     "consumable_durability_loss", "consumable_effect_multiplier", "consumable_forge_uses",
     "corpse_copies", "creation_attack_count", "creation_attack_power",
-    "creation_blood_limit", "creation_mana_limit", "creation_speed_limit",
+    "creation_mana_limit", "creation_blood_limit",
     "damage", "target_damage", "others_life_loss", "total_damage", "delay_rounds", "diaoling_threshold",
     "duration", "extend_duration", "extra_target_rounds", "fake_shards",
     "fragile_repeats", "freeze_count", "heal_accumulation_doublings", "hits",
@@ -154,7 +154,7 @@ X_EFFECT_FIELDS = {
     "revive_count",
     "remove_status_count", "replay_numeric", "shard_burn", "shard_gain",
     "share_slots", "shelter_charges", "speed_boost", "parry_charges",
-    "split_creations", "tamper_activations", "target_heal",
+    "summon_creations", "tamper_activations", "target_heal",
     "target_life_loss", "targets", "temp_hp", "transfer_daowen_count",
     "transfer_daowen_names", "transfer_status_count", "truth_sentences",
     "convert_cost_layers", "cost_reductions", "layers", "demand_amount",
@@ -303,16 +303,17 @@ def test_artifact_section_exists_and_entries_are_unique():
 
 # ==================== 消耗品：不耗出手 / 主被动均可 ====================
 
-def test_four_resource_type_definitions_live_in_rules_text():
-    """四类资源的类型定义统一以《规则正文》为事实源，知识库只保留跨类型设计原则。"""
+def test_resource_type_definitions_live_in_rules_text():
+    """道纹和遗物的类型定义统一以《规则正文》为事实源，知识库只保留跨类型设计原则。"""
     rules = RULES_TEXT.read_text(encoding="utf-8")
     assert ("**道纹：**" in rules and "必有 X 变量" in rules
             and "效果强度、持续时间或目标数量" in rules and "无触发时机" in rules)
     assert "**遗物：**" in rules and "不得自带第二种货币" in rules
-    assert "**法器：**" in rules and "明确且独特的效果" in rules
-    assert "**消耗品：**" in rules and "主动与被动均可生效" in rules
-    assert "使用时不消耗出手" in rules
-    assert "消耗品（X/Y）" in rules
+    assert "**法器：**" not in rules and "**消耗品：**" not in rules
+    assert "统一承载原遗物、法器、消耗品与残韵的物品用途" in rules
+    assert "可主动使用、被动响应、自动触发或提供持续效果" in rules
+    assert "未注明主动使用消耗出手时，默认不消耗出手" in rules
+    assert "遗物耐久（X/Y）" in rules
 
     knowledge = KNOWLEDGE.read_text(encoding="utf-8")
     assert "现有资源无论如何组合都无法实现的效果" in knowledge

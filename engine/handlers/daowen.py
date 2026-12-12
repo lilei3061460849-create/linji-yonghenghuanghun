@@ -224,7 +224,7 @@ class DaowenHandlersMixin:
                         "error": f"{actor.name}本回合出手已用完({actor.actions_used_this_round}/{budget})"}
 
         # 调用道纹引擎计算
-        # 保留通用第二参数通道；现行【分裂】只有X（造物数量），不再读取Y。
+        # 保留通用第二参数通道；现行【呼唤】只有X（造物数量），不再读取Y。
         daowen_y = params.get("y")
         if not isinstance(daowen_y, int) or isinstance(daowen_y, bool) or daowen_y < 1:
             daowen_y = 1
@@ -1114,9 +1114,10 @@ class DaowenHandlersMixin:
             return {"success": False,
                     "error": (f"【{recipient.name}】没有空余死者之页承载【{name}】；"
                               "本次发现保留，腾出空页后可重试")}
+        spec = derivative_rules.BY_NAME.get(name)
         recipient.dao_wen[name] = DaoWenInstance(DaoWen(
-            name=name, formula=f"{name}X", cost_type="消耗",
-            cost_formula="X", effect_formula=""))
+            name=name, formula=f"{name}X", cost_type=spec.cost_kind if spec else "消耗",
+            cost_formula=spec.cost_text if spec else "X", effect_formula=spec.effect_text if spec else ""))
         state.pending_derivative_choices = []
         state.pending_derivative_parent = ""
         state.pending_derivative_recipient = ""

@@ -4315,12 +4315,13 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         return migrated
 
     def _migrate_legacy_xuezhai_names(self) -> bool:
-        """旧档【血债】→【连击】（改名只发生在读入边界）。
+        """按当前旧名映射迁移道纹（改名只发生在读入边界）。
 
         遍历状态内全部实体的道纹表：键序不变地改键、实例定义名同步归一。
         引擎注册表不收旧名，迁移完成后旧名提交照常报未知道纹。
         """
         from .daowen import normalize_daowen_name
+        from . import derivatives as derivative_rules
         state = self.state
         entities: list = []
         if state.player is not None:
@@ -4334,14 +4335,19 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 continue
             seen.add(id(entity))
             dao_wen = getattr(entity, "dao_wen", None)
-            if not dao_wen or "血债" not in dao_wen:
+            if not dao_wen or all(normalize_daowen_name(key) == key for key in dao_wen):
                 continue
             rebuilt = {}
             for key, inst in dao_wen.items():
                 new_key = normalize_daowen_name(key)
                 if getattr(inst, "dao_wen", None) is not None:
                     inst.dao_wen.name = new_key
-                rebuilt[new_key] = inst
+                if key == "分裂":
+                    inst.dao_wen.cost_type = inst.dao_wen.cost_formula = ""
+                    inst.dao_wen.formula = "呼唤X"
+                    inst.dao_wen.effect_formula = derivative_rules.spec_of(new_key).effect_text
+                if new_key not in rebuilt or new_key == key:
+                    rebuilt[new_key] = inst
             dao_wen.clear()
             dao_wen.update(rebuilt)
             migrated = True

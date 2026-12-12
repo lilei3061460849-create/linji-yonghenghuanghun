@@ -377,7 +377,7 @@ JIAOHHEIFASI = Mechanism(
         entity_type("怪物", of="target"),
         relic_active("焦黑发丝", of="player"),   # 玩家持有且未封印（抵扣X）
     ),
-    # 旧位置=_on_entity_death 内 ENTITY_DIED 发出点（招魂/分裂之前）；命零反应第一位
+    # 旧位置=_on_entity_death 内 ENTITY_DIED 发出点（招魂/呼唤之前）；命零反应第一位
     priority=10,
 )
 

@@ -52,7 +52,10 @@ PANEL = re.compile(r'^([\u4e00-\u9fff\w·]+)[（(](\d+)(?:[×x](\d+)|/(\d+))/(\d
 effects, costs, params_of = {}, {}, {}
 for name, fn in DaoWenEngine._registry.items():
     rule_definition = DAOWEN_RULES.get(name)
-    if rule_definition is not None:
+    if name in derivative_rules.BY_NAME and not derivative_rules.spec_of(name).cost_text:
+        costs[name] = "—"
+        effects[name] = derivative_rules.spec_of(name).effect_text
+    elif rule_definition is not None:
         raw_cost = rule_definition.cost_text("X")
         if rule_definition.cost_type == "消耗":
             costs[name] = f"支付：法力{raw_cost.removeprefix('消耗')}"
@@ -327,7 +330,8 @@ def section(title, names, note_lines=(), loop=None, loop_title=None):
     for name in names:
         A(f"### {name}")
         # 条目正文必须以道纹名开头：旧模板漏了名字，只渲染成「X：支付：…」。
-        A(f"{name}X：{costs[name]}。{effects[name]}" if effects[name]
+        A(derivative_rules.docstring_of(name) if name in derivative_rules.BY_NAME else
+          f"{name}X：{costs[name]}。{effects[name]}" if effects[name]
           else f"{name}X：{costs[name]}。")
         origin = daowen_origin(name)
         meta = [f"分类：{daowen_classification(name)}（按获取方式）",

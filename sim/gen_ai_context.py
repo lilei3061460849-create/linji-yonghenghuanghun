@@ -170,7 +170,9 @@ def extract_daowen(root: Path, relpath: str) -> str:
             continue
         name = heading.group(1)
         named = f"{name}X："
-        if effect.startswith(named):
+        if effect.startswith(f"{name} X："):
+            out.append(effect)
+        elif effect.startswith(named):
             # 现行索引条目以道纹名开头（「杀伐X：支付：…」），速查行沿用「名：效果」旧格式。
             out.append(f"{name}：{effect[len(named):]}")
         elif effect.startswith("X："):

@@ -2102,26 +2102,13 @@ class DaowenEffectMixin:
         # 【缄默】已遗物化（缄默面具），不再是道纹：这里原有的一段
         # `if name == "缄默" and calc.get("silence_death_triggers")` 分支永远走不到
         # （DaoWenEngine.register_all() 里没有"缄默"），2026-11-02 删除。
-        if name == "分裂" and calc.get("split_creations"):
-            # X只决定独立造物数量；每只固定1/1/1，不读取施法者构筑。
-            creations = self._spawn_fenlie_creations(caster, calc["split_creations"])
+        if calc.get("summon_creations"):
+            count = calc["summon_creations"]
+            creations = (self._spawn_huhuan_creations(caster, count) if name == "呼唤"
+                         else self._spawn_summon_creatures(caster, count, calc))
             result["effects"].append({
-                "type": "fenlie", "creations": len(creations),
-                "blood_limit": 1, "speed_limit": 1, "mana_limit": 1,
-                "attack_power": 1, "attack_count": 1, "action_budget": 1,
-                "names": [creation.name for creation in creations],
-            })
-        if name == "召唤" and calc.get("summon_creations"):
-            # 召唤X（先天道纹）：召唤1只【胚兽】作为造物，面板按 X。
-            # 与【分裂】【招魂】共用同一套造物落地口径：同阵营、[战终]消散、
-            # 天生持有先天道纹，不产[碎片]。
-            creations = self._spawn_summon_creatures(caster, int(calc["summon_creations"]),
-                                                     calc)
-            result["effects"].append({
-                "type": "summon", "source": "召唤",
-                "creations": len(creations),
-                "blood_limit": calc.get("creation_blood_limit"),
-                "mana_limit": calc.get("creation_mana_limit"),
+                "type": "summon", "source": name, "creations": len(creations),
+                "mana_limit": calc["creation_mana_limit"], "blood_limit": calc["creation_blood_limit"],
                 "names": [creation.name for creation in creations],
             })
         if name == "招魂" and calc.get("revive_temp_friend"):

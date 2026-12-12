@@ -574,7 +574,7 @@ class CostPaymentMixin:
 
         Entity.add_mutation 出于模型层职责只翻 is_alive / lost，不知道战斗上下文；
         所有调用点都必须用本上下文把事件交给 _on_entity_death / _resolve_mutation_lost，
-        否则迷失不会触发对应的[命零]效果（焦黑发丝/招魂尸体/分裂）。
+        否则迷失不会触发对应的[命零]效果（焦黑发丝/招魂尸体/呼唤）。
 
         subtype 取值：
           * "collapse" —— 非怪物迷失命零的兼容标识；怪物不触发迷失；

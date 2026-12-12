@@ -1,5 +1,5 @@
 {
-  "scope": "38运行时+15未注册草案+2自定义示例；馈赠/失血/料敌/看破/攻心/嗜血已废弃，感染旧效废弃后已有新草案；非全部合规声明（2026-12-06 更新：阴阳取代日灼/月蚀；招架并入庇护衍生。）",
+  "scope": "运行时道纹、未注册草案及自定义示例的审查记录，不代表全部合规。",
   "rows": [
     {
       "runtime": true,
@@ -237,15 +237,18 @@
       "runtime": true,
       "sources": [
         {
-          "path": "副本/乱葬岗.md",
-          "line": 1,
-          "text": "1.分裂X：支付：生命3X。创造X个1/1/1的造物为你而战。"
+          "path": "规则正文.md",
+          "line": 329,
+          "text": "呼唤 X：创造 X 个1/6造物为你而战。"
         }
       ],
-      "name": "分裂",
+      "name": "呼唤",
       "review": "暂未发现结构违规",
-      "tags": [],
-      "note": "生命3X，每次创造X个独立的1血限/1速限/1法限造物；按通用规则得到1击数与1攻击力，所有角色共用基础1次出手及通用修正，不另设造物专用上限；无道纹、不继承构筑，[战终]消散。"
+      "tags": [
+        "衍生",
+        "造物"
+      ],
+      "note": "【召唤】衍生。X为造物数量，法限1、血限6。"
     },
     {
       "runtime": true,
@@ -1694,7 +1697,7 @@
         {
           "path": "engine/daowen.py",
           "line": 30,
-          "text": "DELETED_DAOWEN_SLOTS = {name: f\"（待补）〔{name}〕\" for name in (\"赦免\", \"贿赂\", \"定型\")}"
+          "text": "DELETED_DAOWEN_SLOTS = {name: f\"（待补）〔{name}〕\" for name in (\"赦免\", \"贿赂\", \"定型\", \"分裂\")}"
         }
       ],
       "tags": []
@@ -1708,7 +1711,7 @@
         {
           "path": "engine/daowen.py",
           "line": 30,
-          "text": "DELETED_DAOWEN_SLOTS = {name: f\"（待补）〔{name}〕\" for name in (\"赦免\", \"贿赂\", \"定型\")}"
+          "text": "DELETED_DAOWEN_SLOTS = {name: f\"（待补）〔{name}〕\" for name in (\"赦免\", \"贿赂\", \"定型\", \"分裂\")}"
         }
       ],
       "tags": []
@@ -1722,7 +1725,7 @@
         {
           "path": "engine/daowen.py",
           "line": 30,
-          "text": "DELETED_DAOWEN_SLOTS = {name: f\"（待补）〔{name}〕\" for name in (\"赦免\", \"贿赂\", \"定型\")}"
+          "text": "DELETED_DAOWEN_SLOTS = {name: f\"（待补）〔{name}〕\" for name in (\"赦免\", \"贿赂\", \"定型\", \"分裂\")}"
         }
       ],
       "tags": []

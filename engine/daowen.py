@@ -27,7 +27,7 @@ RELICIZED_DAOWEN_SLOTS = {name: f"？？〔{name}〕" for name in (
 # 迁入其它闭环的原位也要独立命名，避免不同闭环的待补节点在残韵查询中互相碰撞。
 RELOCATED_DAOWEN_SLOTS = {name: f"（待补）〔{name}〕" for name in ("增殖",)}
 # 2026-12-10 裁定删除后留下的空位（不得自行补位/重排）。
-DELETED_DAOWEN_SLOTS = {name: f"（待补）〔{name}〕" for name in ("赦免", "贿赂", "定型")}
+DELETED_DAOWEN_SLOTS = {name: f"（待补）〔{name}〕" for name in ("赦免", "贿赂", "定型", "分裂")}
 
 
 
@@ -1061,28 +1061,6 @@ class DaoWenEngine:
     # ========== 乱葬岗（二阶）专属道纹 ==========
 
     @staticmethod
-    def calculate_fenlie(x: int) -> dict:
-        """分裂X：支付：生命3X。创造X个1/1/1的造物为你而战。
-
-        每只造物固定为1血限/当前生命、1速限/当前速度、1法限/当前法力；
-        按通用面板换算得到1次击数与1攻击力；造物与所有角色共用基础1次出手及通用修正，
-        不另设专用上限。不携带道纹，不继承施法者的面板、偏爱或遗物，[战终]消散。
-        """
-        # 提交端要求 X≥1；此处允许【退化】在 resolve 入口把有效 X 降为0。
-        if not isinstance(x, int) or isinstance(x, bool) or x < 0:
-            raise ValueError("分裂X必须是非负整数")
-        return {
-            "dao_wen": "分裂", "x": x,
-            "cost_type": CostType.BLEED.value, "cost_hp": 3 * x,
-            "split_creations": x,
-            "creation_blood_limit": 1, "creation_speed_limit": 1,
-            "creation_mana_limit": 1,
-            "creation_attack_power": 1, "creation_attack_count": 1,
-            "summary": f"生命{3 * x}，创造{x}个1/1/1的造物",
-        }
-
-
-    @staticmethod
     def calculate_yapo(x: int, target: Entity = None) -> dict:
         """压迫X：支付：法力10X。除[目标]外，所有角色仅能显式选择自身为[目标]，持续X。
 
@@ -1499,7 +1477,6 @@ class DaoWenEngine:
             "沉溺": cls.calculate_chenni,
             "回响": cls.calculate_huixiang,
             # ---- 乱葬岗（二阶）----
-            "分裂": cls.calculate_fenlie,
             "凋零": cls.calculate_diaoling,
             "勾魂": cls.calculate_gouhun,
             "招魂": cls.calculate_zhaohun,
@@ -1690,9 +1667,9 @@ class ResonanceEngine:
         ],
         # ---- 乱葬岗（四面体一~二，2026-11-08 最终结构）----
         "乱葬岗·四面体一": [
-            ("分裂", "反转", "合体"), ("化尸", "反转", "勾魂"),
-            ("分裂", "转换", "化尸"), ("合体", "转换", "勾魂"),
-            ("分裂", "曲解", "勾魂"), ("合体", "曲解", "化尸"),
+            (DELETED_DAOWEN_SLOTS["分裂"], "反转", "合体"), ("化尸", "反转", "勾魂"),
+            (DELETED_DAOWEN_SLOTS["分裂"], "转换", "化尸"), ("合体", "转换", "勾魂"),
+            (DELETED_DAOWEN_SLOTS["分裂"], "曲解", "勾魂"), ("合体", "曲解", "化尸"),
         ],
         "乱葬岗·四面体二": [
             ("招魂", "反转", "凋零"), ("立冢", "反转", "借尸"),

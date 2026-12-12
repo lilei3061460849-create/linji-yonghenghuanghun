@@ -1,4 +1,4 @@
-"""【凋零】一次性当前生命阈值判死与目标、分裂交互回归。"""
+"""【凋零】一次性当前生命阈值判死与目标、呼唤交互回归。"""
 from engine.api import GameEngine
 from engine.daowen import DaoWenEngine, ResonanceEngine
 from engine.gamedata import REGION_EXCLUSIVE_DAOWEN, learnability_error
@@ -62,9 +62,9 @@ def test_cost_ownership_and_no_unconfirmed_resonance_edge():
     assert "凋零" in REGION_EXCLUSIVE_DAOWEN["乱葬岗"]
     known = set(DaoWenEngine.list_all())
     assert learnability_error(
-        "凋零", owned={"分裂"}, region="乱葬岗", known=known) is None
+        "凋零", owned={"勾魂"}, region="乱葬岗", known=known) is None
     assert "当前副本无法习得" in learnability_error(
-        "凋零", owned={"分裂"}, region="龙心谷", known=known)
+        "凋零", owned={"勾魂"}, region="龙心谷", known=known)
     # 2026-11-08 乱葬岗·四面体二（最终结构）：凋零 反转⇄招魂、转换⇄借尸、曲解⇄立冢。
     assert ResonanceEngine.find_transformation("凋零", "反转") == "招魂"
     assert ResonanceEngine.find_transformation("凋零", "转换") == "借尸"
@@ -160,14 +160,14 @@ def test_creations_entering_after_cast_are_not_executed():
     monster.current_hp = 50
     _give(player, "凋零")
     assert _cast(engine, "凋零", 1)["success"] is True
-    _give(player, "分裂", cost_type="流血", cost_formula="3X")
+    _give(player, "呼唤", cost_type="", cost_formula="")
 
     _next_round(engine)
-    result = _cast(engine, "分裂", 3)
+    result = _cast(engine, "呼唤", 3)
     assert result["success"] is True, result
-    assert player.current_hp == 191
+    assert player.current_hp == 200
     assert len(engine.state.temp_friends) == 3
-    assert all(creation.is_alive and creation.current_hp == 1
+    assert all(creation.is_alive and creation.current_hp == 6
                for creation in engine.state.temp_friends)
     effects = result["execution"]["effects"]
     assert not [effect for effect in effects if isinstance(effect, dict)

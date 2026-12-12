@@ -1,5 +1,5 @@
 """CombatEngine 分片：伤害上下文、生命损失记录、承露、「失去生命后」统一拦截与绑定、统一死亡判定、
-血限变化、敌对伤害、_on_entity_death、分裂克隆、碎片/封印/洗劫等公共辅助
+血限变化、敌对伤害、_on_entity_death、造物入场、碎片/封印/洗劫等公共辅助
 
 方法体自 engine/combat.py 原样搬来（逐字节），行为与对外契约不变；
 CombatEngine 仍是唯一入口（门面类继承本 Mixin）。
@@ -1176,67 +1176,30 @@ class DamageDeathMixin:
             yaoguai_recovery = self._recover_dormant_yaoguai_on_monster_death(entity, death_ctx)
             if yaoguai_recovery:
                 entity._death_ctx["yaoguai_recovery"] = yaoguai_recovery
-        # 【分裂】只在主动发动时创造造物（见 _spawn_fenlie_creations），
-        # [命零]不再附带创生效果。
 
-    def _spawn_fenlie_creations(self, caster, count: int) -> list[Entity]:
-        """【分裂】创造 count 个独立的1血限/1速限/1法限造物。"""
-        with resolution_frame(self, KIND_SPLIT, "分裂",
-                              getattr(caster, "name", "?"), count):
-            return self._spawn_fenlie_creations_inner(caster, count)
-
-    def _spawn_fenlie_creations_inner(self, caster, count: int) -> list[Entity]:
-        """分裂实现体；造物不读取或继承施法者构筑。"""
-        creations = []
-        for _ in range(max(0, count)):
-            existing_names = {
-                entity.name for entity in (
-                    [self.state.player] + list(self.state.friends)
-                    + list(self.state.employees) + list(self.state.temp_friends)
-                    + list(self.state.enemies)
-                ) if entity is not None
-            }
-            base_name = f"{caster.name}·造物"
-            name = base_name
-            suffix = 2
-            while name in existing_names:
-                name = f"{base_name}{suffix}"
-                suffix += 1
-            creation = Entity(
-                name=name, entity_type="造物",
-                blood_limit=1, current_hp=1,
-                mana_limit=1, current_mana=1,
-                speed_limit=1, current_speed=1,
-                attack_count=1, attack_power=1,
-                copy_creator_runtime_id=caster.runtime_id,
-            )
-            self._bind_hp_hook(creation)
-            if self.state.on_enemy_side(caster):
-                self.state.enemies.append(creation)
-            else:
-                self.state.temp_friends.append(creation)
-            creations.append(creation)
-        return creations
+    def _spawn_huhuan_creations(self, caster, count: int) -> list[Entity]:
+        """与召唤共用造物入场管线，并保留独立的创生结算帧。"""
+        from ..derivatives import calculation
+        with resolution_frame(self, KIND_SPLIT, "呼唤", caster.name, count):
+            return self._spawn_summon_creatures(caster, count, calculation("呼唤", count))
 
     def _spawn_summon_creatures(self, caster, count: int, calc: dict) -> list[Entity]:
-        """【召唤】的胚兽落地：与【分裂】同一套造物口径，面板取自 calc。"""
+        """同一批造物共用面板，名字、运行身份和后续状态各自独立。"""
         creations = []
-        for _ in range(max(0, count)):
-            existing_names = {
-                entity.name for entity in (
-                    [self.state.player] + list(self.state.friends)
-                    + list(self.state.employees) + list(self.state.temp_friends)
-                    + list(self.state.enemies)
-                ) if entity is not None
-            }
-            base_name = f"{caster.name}·胚兽"
-            name = base_name
-            suffix = 2
+        existing_names = {
+            entity.name for entity in (
+                [self.state.player] + list(self.state.friends) + list(self.state.employees)
+                + list(self.state.temp_friends) + list(self.state.enemies)
+            ) if entity is not None
+        }
+        base_name = f"{caster.name}·" + ("胚兽" if calc["dao_wen"] == "召唤" else "造物")
+        name, suffix = base_name, 2
+        mana, blood = calc["creation_mana_limit"], calc["creation_blood_limit"]
+        for _ in range(count):
             while name in existing_names:
                 name = f"{base_name}{suffix}"
                 suffix += 1
-            mana = calc["creation_mana_limit"]
-            blood = calc["creation_blood_limit"]
+            existing_names.add(name)
             creation = Entity(
                 name=name, entity_type="造物",
                 blood_limit=blood, current_hp=blood,

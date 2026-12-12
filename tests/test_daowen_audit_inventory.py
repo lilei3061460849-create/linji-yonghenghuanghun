@@ -292,21 +292,17 @@ class DaoWenAuditInventoryTests(unittest.TestCase):
         self.assertIn('| A15 | 嗜血原回终草案、延迟伤害兑换回复',
                       (ROOT / '内部/废稿汇总.md').read_text(encoding='utf-8'))
 
-    def test_split_index_tracks_implemented_creation_rule(self):
+    def test_call_is_only_derived_from_summon(self):
+        from engine import derivatives
         index = (ROOT / '全道纹索引.md').read_text(encoding='utf-8')
-        entry = index.split('### 分裂\n', 1)[1].split('### ', 1)[0]
-        self.assertIn('支付：生命3X', entry)
-        self.assertIn('创造X个1/1/1的造物', entry)
-        self.assertIn('每次发动创造X个独立造物', entry)
-        self.assertIn('1血限/当前生命、1速限/当前速度、1法限/当前法力', entry)
-        self.assertIn('与所有角色共用基础1次出手及通用修正', entry)
-        self.assertIn('不另设专用上限', entry)
-        self.assertNotIn('每回合最多出手1次', entry)
-        self.assertIn('[战终]消散', entry)
-        self.assertNotIn('尚未实现', entry)
-        row = next(r for r in self.rows if r['name'] == '分裂')
-        self.assertTrue(row['runtime'])
-        self.assertEqual(row['review'], '暂未发现结构违规')
+        self.assertNotIn('### 分裂\n', index)
+        entry = index.split('### 呼唤\n', 1)[1].split('### ', 1)[0]
+        self.assertIn('呼唤 X：创造 X 个1/6造物为你而战。', entry)
+        self.assertIn('母本【召唤】', entry)
+        self.assertEqual(derivatives.parent_of('呼唤'), '召唤')
+        self.assertIn('呼唤', derivatives.pool_of('召唤'))
+        self.assertNotIn('分裂', DaoWenEngine.list_all())
+        self.assertTrue(next(r for r in self.rows if r['name'] == '呼唤')['runtime'])
 
     def test_diaoling_is_reviewed_runtime_graveyard_daowen(self):
         dungeon = (ROOT / '副本/乱葬岗.md').read_text(encoding='utf-8')

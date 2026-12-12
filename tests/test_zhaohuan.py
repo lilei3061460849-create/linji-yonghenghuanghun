@@ -19,7 +19,7 @@ def test_panel_scales_with_x_and_costs_mana_only():
     r = _cast(e, "召唤", 2)
     assert r["success"], r
     (beast,) = e.state.temp_friends
-    assert beast.entity_type == "造物"                      # 与【分裂】【招魂】同类落地
+    assert beast.entity_type == "造物"                      # 与【呼唤】【招魂】同类落地
     assert (beast.mana_limit, beast.current_mana) == (0, 0)
     assert (beast.blood_limit, beast.current_hp) == (12, 12)
     assert (beast.speed_limit, beast.current_speed) == (0, 0)

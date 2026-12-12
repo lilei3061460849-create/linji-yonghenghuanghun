@@ -1,10 +1,4 @@
-"""【分裂】X个1/1/1造物规则。
-
-分裂X：流血3X，每次发动创造X个1血限/1速限/1法限的造物。
-攻击面板按通用规则换算，造物每回合最多出手1次；不携带道纹、不继承施法者构筑，[战终]消散。
-
-运行方式：python -m pytest tests/test_fenlie_split.py -v
-"""
+"""呼唤 X：创造 X 个1/6造物为你而战。"""
 import os
 import sys
 
@@ -15,7 +9,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine
 from engine.daowen import DaoWenEngine
 from engine.models import DaoWen, DaoWenInstance, Entity, Relic, StatusEffect
-from tests.attack_support import resolve_attack
 from tests.attack_support import resolve_attack, NONPLAYER_DEFAULT_DAOWEN_SET
 
 
@@ -38,9 +31,9 @@ def _engine(actor_is_monster: bool = False):
     engine.state.combat_subphase = "player_actions"
     engine.state.current_round = 2
     actor = monster if actor_is_monster else player
-    actor.dao_wen["分裂"] = DaoWenInstance(
-        DaoWen(name="分裂", formula="", cost_type="流血",
-               cost_formula="3X", effect_formula="创造X个1/1/1造物"),
+    actor.dao_wen["呼唤"] = DaoWenInstance(
+        DaoWen(name="呼唤", formula="", cost_type="",
+               cost_formula="", effect_formula="创造 X 个1/6造物为你而战。"),
         x_value=0, x_free=True)
     return engine, player, monster, actor
 
@@ -48,7 +41,7 @@ def _engine(actor_is_monster: bool = False):
 def _cast(engine, *, x=3, actor_ref=""):
     extra = {"actor_ref": actor_ref} if actor_ref else {}
     return engine.execute_action("use_daowen", {
-        **extra, "daowen_name": "分裂", "x": x,
+        **extra, "daowen_name": "呼唤", "x": x,
         "target_ref": "enemy:0" if actor_ref else "player:0",
         "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
     })
@@ -56,57 +49,47 @@ def _cast(engine, *, x=3, actor_ref=""):
 
 def _assert_minimal_creation(creation, creator):
     assert creation.entity_type == "造物"
-    assert creation.blood_limit == creation.current_hp == 1
     assert creation.mana_limit == creation.current_mana == 1
-    assert creation.speed_limit == creation.current_speed == 1
-    assert creation.attack_power == 1 and creation.attack_count == 1
-    assert creation.effective_attack_power() == 1
-    assert creation.effective_attack_count() == 1
+    assert creation.blood_limit == creation.current_hp == 6
+    assert creation.speed_limit == creation.current_speed == 0
     assert creation.action_count == 1
     assert creation.copy_creator_runtime_id == creator.runtime_id
-    assert creation.is_created_being is False  # 分裂造物不是【造生】妖怪
-    # 造物出厂自带先天 4 种＋过渡口径的【太极】（裁定：任何角色天生就有先天道纹），
-    # 但不继承施法者的任何构筑：除出厂集合外什么都没有。
+    assert creation.is_created_being is False  # 呼唤造物不是【造生】妖怪
     assert set(creation.dao_wen) == NONPLAYER_DEFAULT_DAOWEN_SET
     assert creation.preferences == []
     assert creation.relics == []
     assert creation.artifacts == []
 
 
-def test_cost_is_3x_and_x_is_the_number_of_minimal_creations():
+def test_call_creates_x_units_without_a_resource_cost():
     for x in (1, 2, 3, 5):
-        calc = DaoWenEngine.resolve("分裂", x)
-        assert calc["cost_type"] == "生命"
-        assert calc["cost_hp"] == 3 * x
-        assert calc["split_creations"] == x
-        assert calc["creation_blood_limit"] == 1
-        assert calc["creation_speed_limit"] == 1
-        assert calc["creation_mana_limit"] == 1
-        assert calc["creation_attack_power"] == 1
-        assert calc["creation_attack_count"] == 1
-        assert "y" not in calc
+        calc = DaoWenEngine.resolve("呼唤", x)
+        assert not any(k.startswith("cost") for k in calc)
+        assert calc["derivative_of"] == "召唤"
+        assert calc["summon_creations"] == x
+        assert (calc["creation_mana_limit"], calc["creation_blood_limit"]) == (1, 6)
 
 
 @pytest.mark.parametrize("x", [-1, True, 1.5, "3"])
-def test_split_rejects_invalid_effective_x(x):
-    with pytest.raises(ValueError, match="分裂X必须是非负整数"):
-        DaoWenEngine.resolve("分裂", x)
+def test_call_rejects_invalid_effective_x(x):
+    with pytest.raises(ValueError, match="呼唤X必须是非负整数"):
+        DaoWenEngine.resolve("呼唤", x)
 
 
 def test_decay_can_reduce_effective_count_to_zero_after_valid_submission():
     caster = Entity("施法者", "轮回者", blood_limit=20, current_hp=20)
     caster.add_status(StatusEffect(name="退化", value=2, remaining_rounds=1))
-    calc = DaoWenEngine.resolve("分裂", 2, caster=caster)
+    calc = DaoWenEngine.resolve("呼唤", 2, caster=caster)
     assert calc["x"] == 0
-    assert calc["cost_hp"] == 0
-    assert calc["split_creations"] == 0
+    assert calc["summon_creations"] == 0
 
 
-def test_cast_pays_bleed_and_creates_exactly_x_minimal_creations():
+def test_cast_uses_one_action_and_creates_exactly_x_minimal_creations():
     engine, player, _, _ = _engine()
     result = _cast(engine, x=3)
     assert result["success"] is True, result
-    assert player.current_hp == 191
+    assert player.current_hp == 200 and player.current_mana == 99
+    assert player.actions_used_this_round == 1
     assert player.blood_limit == 200
     assert len(engine.state.temp_friends) == 3
     assert len({creation.runtime_id for creation in engine.state.temp_friends}) == 3
@@ -114,7 +97,7 @@ def test_cast_pays_bleed_and_creates_exactly_x_minimal_creations():
     for creation in engine.state.temp_friends:
         _assert_minimal_creation(creation, player)
     effect = next(effect for effect in result["execution"]["effects"]
-                  if isinstance(effect, dict) and effect.get("type") == "fenlie")
+                  if isinstance(effect, dict) and effect.get("type") == "summon" and effect["source"] == "呼唤")
     assert effect["creations"] == 3
     assert len(effect["names"]) == 3
 
@@ -153,10 +136,10 @@ def test_creations_do_not_inherit_caster_build():
         _assert_minimal_creation(creation, player)
 
 
-def test_monster_split_adds_x_minimal_creations_to_enemy_side():
+def test_monster_call_adds_x_minimal_creations_to_enemy_side():
     engine, _, monster, _ = _engine(actor_is_monster=True)
     enemies_before = len(engine.state.enemies)
-    creations = engine.combat._spawn_fenlie_creations(monster, 3)
+    creations = engine.combat._spawn_huhuan_creations(monster, 3)
     assert len(creations) == 3
     assert len(engine.state.enemies) == enemies_before + 3
     assert engine.state.enemies[-3:] == creations
@@ -167,8 +150,8 @@ def test_monster_split_adds_x_minimal_creations_to_enemy_side():
 
 def test_repeated_casts_append_distinct_units_x_per_call():
     engine, _, monster, _ = _engine(actor_is_monster=True)
-    first = engine.combat._spawn_fenlie_creations(monster, 2)
-    second = engine.combat._spawn_fenlie_creations(monster, 3)
+    first = engine.combat._spawn_huhuan_creations(monster, 2)
+    second = engine.combat._spawn_huhuan_creations(monster, 3)
     assert len(first) == 2 and len(second) == 3
     assert not ({entity.runtime_id for entity in first}
                 & {entity.runtime_id for entity in second})
@@ -183,25 +166,12 @@ def test_no_creation_on_caster_death_without_casting():
     assert engine.state.temp_friends == []
 
 
-def test_bleed_is_refused_atomically_when_current_hp_cannot_pay_3x():
+def test_call_does_not_consume_last_hit_points():
     engine, player, _, _ = _engine()
-    player.current_hp = 8  # X=3需支付9
+    player.current_hp = 1
     result = _cast(engine, x=3)
-    assert result["success"] is False
-    assert "生命" in result.get("error", "")
-    assert player.current_hp == 8
-    assert engine.state.temp_friends == []
-
-
-def test_paying_last_hp_kills_caster_but_all_paid_creations_still_enter():
-    engine, player, _, _ = _engine()
-    player.current_hp = 9
-    result = _cast(engine, x=3)
-    assert result["success"] is True, result
-    assert player.current_hp == 0 and player.is_alive is False
+    assert result["success"] and player.is_alive and player.current_hp == 1
     assert len(engine.state.temp_friends) == 3
-    for creation in engine.state.temp_friends:
-        _assert_minimal_creation(creation, player)
 
 
 def test_all_creations_disperse_at_battle_end():
@@ -214,3 +184,32 @@ def test_all_creations_disperse_at_battle_end():
     ended = engine.execute_action("battle_end", {})
     assert ended["success"] is True, ended
     assert engine.state.temp_friends == []
+
+
+def test_discover_from_summon_then_cast():
+    engine, player, _, _ = _engine()
+    del player.dao_wen["呼唤"]
+    engine.state.resonance = {"转换": 1}
+    engine.state.shards = 3
+    offered = engine.execute_action("derive_daowen", {"source_daowen": "召唤"})
+    assert offered["success"], offered
+    assert offered["result"]["choices"] == ["呼唤"]
+    assert engine.execute_action("choose_derivative_daowen", {"daowen_name": "呼唤"})["success"]
+    assert player.blood_limit == 198 and player.actions_used_this_round == 0
+    assert engine.state.resonance["转换"] == engine.state.shards == 0
+    assert "呼唤" in player.acquired_daowen
+    assert _cast(engine, x=2)["success"]
+    assert len(engine.state.temp_friends) == 2
+
+
+def test_legacy_name_is_read_only_not_a_second_ability():
+    engine, player, _, _ = _engine()
+    player.dao_wen["分裂"] = player.dao_wen.pop("呼唤")
+    old = player.dao_wen["分裂"].dao_wen
+    old.name, old.cost_type, old.cost_formula = "分裂", "生命", "3X"
+    assert engine._migrate_legacy_xuezhai_names()
+    assert "分裂" not in player.dao_wen and "呼唤" in player.dao_wen
+    assert not old.cost_formula and not old.cost_type
+    assert not engine._migrate_legacy_xuezhai_names()
+    with pytest.raises(ValueError):
+        DaoWenEngine.resolve("分裂", 2)

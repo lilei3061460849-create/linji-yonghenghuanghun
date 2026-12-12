@@ -835,7 +835,7 @@ class AvailableActionsMixin:
         actions.append({
             "action_type": "derive_daowen",
             "params_schema": {
-                "source_daowen": derivative_parents or "需先持有母本道纹（杀伐／聚能／再生）",
+                "source_daowen": derivative_parents or "需先持有母本道纹（杀伐／聚能／再生／召唤）",
                 "recipient": "player（默认）或现存朋友/员工/临时朋友名称或runtime_id",
                 "cost": "【转换】×1 + 血限2 + 灵魂碎片3",
                 "note": "从该母本衍生池随机列出至多3个未持有选项，随后用 "
@@ -910,7 +910,7 @@ class AvailableActionsMixin:
     def _max_legal_daowen_x(self, actor: Entity, name: str, y: int = 1) -> int:
         """按真实代价口径枚举当前可提交的最大X，不把当前法力直接冒充上限。
 
-        y 为预留双参数第二参数；现行【分裂】只有X（造物数量），不读取Y。
+        y 为预留双参数第二参数；现行【呼唤】只有X（造物数量），不读取Y。
         【真理】的X=陈述句数：只受实际写出的句子上限约束，
         这里给出一个宽松上限，最终以提交的陈述句数为准。
         """

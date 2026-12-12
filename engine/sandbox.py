@@ -90,7 +90,7 @@ COMBAT_RUNTIME_ATTRS = (
     "_monster_daowen_round_used",  # 本回合已发动道纹（每回合每道纹至多一次）
     "_resonance_rewrites",         # 残韵改写映射（按实体）
     # 删【三相残韵盘】：_sanxiang_consumed 运行态一并移除。
-    "_split_clones_spawned",       # 【分裂】本场已创生数量
+    "_split_clones_spawned",       # 【呼唤】本场已创生数量
     "_monster_evolved",            # 本场已进化怪物（每场一次）
     # _effect_chain_depth 是 resolution.depth 的视图，由 resolution 快照恢复。
     "_redemption_deferred",        # 自由结晶代价窗口，预演必须原地恢复
@@ -149,7 +149,7 @@ def snapshot_engine_side(engine: Any) -> dict:
     return {
         "runtime": {k: copy_runtime_value(getattr(combat, k, None))
                     for k in COMBAT_RUNTIME_ATTRS},
-        # 有些运行态是惰性创建的（如 _split_clones_spawned 首次分裂才出现）。
+        # 有些运行态是惰性创建的（如 _split_clones_spawned 首次呼唤才出现）。
         # 保存时必须记下「本来没有」，否则恢复会凭空创建出这个属性——那也是污染。
         "runtime_absent": tuple(k for k in COMBAT_RUNTIME_ATTRS
                                 if not hasattr(combat, k)),
