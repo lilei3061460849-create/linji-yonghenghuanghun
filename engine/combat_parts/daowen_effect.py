@@ -1710,10 +1710,11 @@ class DaowenEffectMixin:
                     continue
                 if negate_target is None:
                     continue
-                # 【化力 X】：支付X点法力。目标抵消 X 次0～∞伤害（2026-12-10 裁定原文）
+                # 【化力 X】：支付X点法力。目标抵消 X 次0～∞伤害，持续1回合。
+                # 次数保存在 value；重复施加只叠加次数，不延长持续时间。
                 negate_target.add_status(self._daowen_status(
                     daowen_order=daowen_order, name="化力", value=charges,
-                    remaining_rounds=-1, source=caster.name))
+                    remaining_rounds=1, source=caster.name))
                 result["effects"].append({"type": "huali_negate", "target": negate_target.name,
                                           "charges": charges})
         if "escape_layers" in calc:
