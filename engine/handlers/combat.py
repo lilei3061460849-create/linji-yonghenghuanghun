@@ -740,8 +740,8 @@ class CombatHandlersMixin:
         # DM裁定 2026-09-09：法力不再每[回始]回填，改为**一池制**——[战始]给满
         # 等同[法限]的一池，整场只出不进，[战终]复原（与[速度]同口径）。
         # 先赋值再结算战始遗物，遗物额外法力因此叠在满池之上，不会被赋值冲掉。
-        # 一池制适用于所有己方参战者，不只轮回者；怪物由其自身遗物在回始补充。
-        for entity in self.state.get_all_player_side():
+        # 一池制适用于所有参战者，不只轮回者；怪物的【某人的偏爱】仍在后续回始补充。
+        for entity in self.state.get_all_player_side() + self.state.get_all_enemy_side():
             entity.current_mana = entity.mana_limit
         # 本场实体（含战始抽出的怪物与轮回者）全部重绑失血拦截钩子；
         # 深拷贝快照与读档会剔除弱引用，不重绑则【脆弱】/【庇护】静默失效。
@@ -953,8 +953,7 @@ class CombatHandlersMixin:
         # 否则临时降低法限/速限时，先补到临时上限、后恢复上限，会留下未补满的资源。
         for entity in all_characters:
             entity.current_speed = entity.speed_limit
-            if self.state.on_player_side(entity):
-                entity.current_mana = entity.mana_limit
+            entity.current_mana = entity.mana_limit
         # 生命周期（Part 6）：battle 作用域的法术绑定随战终失效。
         # 必须在【战终】全局法术结算之后执行（上面 spell_logs），
         # 否则战终法术自己要用的 battle 法术会先被清掉。
