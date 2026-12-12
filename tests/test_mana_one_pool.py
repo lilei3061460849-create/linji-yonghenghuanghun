@@ -256,6 +256,7 @@ def test_battle_end_refills_resources_after_scoped_limits_are_rolled_back():
 
     e.state.apply_scoped_delta(player, "mana_limit", -2, scope="battle", source="测试临时法限下降")
     e.state.apply_scoped_delta(player, "speed_limit", -1, scope="battle", source="测试临时速限下降")
+    e.combat.clamp_immortal_body(player)
     assert player.current_mana == base_mana_limit - 2
     assert player.current_speed == base_speed_limit - 1
 
