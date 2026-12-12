@@ -131,6 +131,8 @@ def test_skip_ends_side_turn_without_spending_or_resetting_actions():
 
 def test_skipped_actions_accumulate_and_can_pay_for_gather():
     engine, player, monster = _engine()
+    # 保证每次回始都由玩家先手，测试只验证出手结转，不依赖平手随机结果。
+    player.mana_limit = 101
     player.current_mana = 0
     player.dao_wen["聚能"] = DaoWenInstance(
         DaoWen(name="聚能", formula="", cost_type="出手",
