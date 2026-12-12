@@ -426,7 +426,8 @@ class MonsterPhaseMixin:
         # 出手代价（【聚能】2X 次；【召唤】0 次）：付不起就不公布，与玩家侧
         # available_actions 的候选上限同口径。
         action_cost = int(calc.get("action_cost", 1) or 0)
-        if action_cost > max(0, self.single_round_action_count(caster) - caster.actions_used_this_round):
+        if self.validate_action_budget(
+                caster, action_cost, action_type="use_daowen", allow_zero=True):
             return False
         if calc.get("cost_type") == "消耗" and calc.get("cost", 0) > 0:
             try:
