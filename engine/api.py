@@ -2268,19 +2268,20 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         _real_self_buff = bool(_bizhong_st and _bizhong_st.remaining_rounds > 0)
         if hostile_possible and _real_self_buff:
             log["must_hit"] = True
-            if name != "共罪":
-                return log, None
         if hostile_possible and self.combat.bizhong_remaining(actor) > 0:
             log["must_hit"] = self.combat.consume_bizhong(actor)
-            if log["must_hit"] and name != "共罪":
-                return log, None
-        # 阴阳X：每一击都是一次选中，庇护按逐击在伤害循环中消耗（#150 批次A）。
-        if hostile_possible and name not in ("共罪", "波及", "阴阳"):
-            shelter = self.combat.consume_shelter_on_selection(target, actor)
-            if shelter is not None:
-                log["sheltered_names"].append(shelter)
-                log["fully_dodged"] = True
-                return log, None
+
+        # 单目标道纹（包括阴阳）每次发动只选中一次；必中不能绕过庇护。
+        if hostile_possible and name not in ("共罪", "波及"):
+            selection = self.combat.resolve_hostile_selection(actor, target)
+            if not selection["selected"]:
+                if selection.get("shelter") is not None:
+                    log["sheltered_names"].append(selection["shelter"])
+                    log["fully_dodged"] = True
+                    return log, None
+                raise ValueError(f"{target.name}当前不可被选中")
+        if log["must_hit"] and name not in ("共罪", "波及"):
+            return log, None
         if blood_shadow:
             if (target is None or not self._hostile_to(actor, target)
                     or not self.state._relic_active(target, "血影") or target.current_hp <= 10):
@@ -2315,12 +2316,17 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             accepted = []
             for entry, ent in entries.values():
                 hostile = self._hostile_to(actor, ent)
-                if not hostile or log["must_hit"]:
+                if not hostile:
                     accepted.append(ent)
                     continue
-                shelter = self.combat.consume_shelter_on_selection(ent, actor)
-                if shelter is not None:
-                    log["sheltered_names"].append(shelter)
+                selection = self.combat.resolve_hostile_selection(actor, ent)
+                if not selection["selected"]:
+                    if selection.get("shelter") is not None:
+                        log["sheltered_names"].append(selection["shelter"])
+                        continue
+                    raise ValueError(f"{ent.name}当前不可被选中")
+                if log["must_hit"]:
+                    accepted.append(ent)
                     continue
                 if entry.get("blood_shadow"):
                     if not self.state._relic_active(ent, "血影") or ent.current_hp <= 10:
@@ -2364,13 +2370,15 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 ent = refs.get(entry["target_ref"])
                 if ent is None or not ent.is_alive or ent is actor:
                     raise ValueError("波及目标必须为当前存活的非自身角色")
+                selection = self.combat.resolve_hostile_selection(actor, ent)
+                if not selection["selected"]:
+                    if selection.get("shelter") is not None:
+                        log["sheltered_names"].append(selection["shelter"])
+                        continue
+                    raise ValueError(f"{ent.name}当前不可被选中")
                 if log["must_hit"]:
                     marked = self.combat._toggle_wave_mark(ent, actor, activation_x=activation_x)
                     (wave_marked if marked else wave_unmarked).append(ent.name)
-                    continue
-                shelter = self.combat.consume_shelter_on_selection(ent, actor)
-                if shelter is not None:
-                    log["sheltered_names"].append(shelter)
                     continue
                 if entry["blood_shadow"]:
                     if not self.state._relic_active(ent, "血影") or ent.current_hp <= 10:
