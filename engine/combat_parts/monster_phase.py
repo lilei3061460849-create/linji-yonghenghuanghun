@@ -814,15 +814,16 @@ class MonsterPhaseMixin:
         elif requires_target and hostile:
             if must_hit_preview and self.bizhong_remaining(monster) > 0:
                 self.consume_bizhong(monster)
-            selection = self.resolve_hostile_selection(monster, target)
-            if not selection["selected"]:
-                if selection.get("shelter") is not None:
-                    return {"monster": monster.name, "daowen_activated": name,
-                            "resolves_as": effective_name, "target": target.name,
-                            "shelter": selection["shelter"],
-                            "execution": {"effects": [], "shelter": selection["shelter"]},
-                            "trigger_spell_logs": trigger_logs}
-                raise ValueError(f"{target.name}当前不可被选中")
+            if effective_name != "阴阳":
+                selection = self.resolve_hostile_selection(monster, target)
+                if not selection["selected"]:
+                    if selection.get("shelter") is not None:
+                        return {"monster": monster.name, "daowen_activated": name,
+                                "resolves_as": effective_name, "target": target.name,
+                                "shelter": selection["shelter"],
+                                "execution": {"effects": [], "shelter": selection["shelter"]},
+                                "trigger_spell_logs": trigger_logs}
+                    raise ValueError(f"{target.name}当前不可被选中")
             if must_hit_preview:
                 pass
             elif blood_shadow:

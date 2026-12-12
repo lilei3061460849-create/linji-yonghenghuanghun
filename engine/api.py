@@ -2230,7 +2230,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             log["must_hit"] = self.combat.consume_bizhong(actor)
 
         # 单目标道纹（包括阴阳）每次发动只选中一次；必中不能绕过庇护。
-        if hostile_possible and name not in ("共罪", "波及"):
+        if hostile_possible and name not in ("共罪", "波及", "阴阳"):
             selection = self.combat.resolve_hostile_selection(actor, target)
             if not selection["selected"]:
                 if selection.get("shelter") is not None:
