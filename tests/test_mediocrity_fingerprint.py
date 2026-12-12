@@ -60,7 +60,7 @@ def test_mediocrity_tracks_real_focus_without_crediting_other_actor():
     engine.state.enemies[:] = [monster]
     actor.net_change_this_round = False
     # 旧【focus】入口已随【聚能】迁移删除（Issue #150）；改用现行道纹
-    # 【聚能】：支付 2X 次出手换法力与速度（2026-12-02），是真的战场净变化。
+    # 【聚能】：支付 2X 次出手换法力，是真的战场净变化。
     result = engine.execute_action("use_daowen", {"daowen_name": "聚能", "x": 1})
     assert result["success"], result
     assert actor.net_change_this_round
@@ -74,7 +74,7 @@ def test_mediocrity_empty_focus_does_not_count_as_progress():
     _ensure_juneng(actor)
     grant_extra_actions(actor, 1)  # 同上：预算抬到 2
     actor.current_mana = actor.mana_limit   # 法力已满：聚能换不到任何东西
-    actor.current_speed = actor.speed_limit  # 速度也满：2026-12-02 起聚能还给速度，满了才算"换不到任何东西"
+    actor.current_speed = 0  # 速度未满也不能从聚能获益
     actor.net_change_this_round = False
     result = engine.execute_action("use_daowen", {"daowen_name": "聚能", "x": 1})
     assert result["success"], result
