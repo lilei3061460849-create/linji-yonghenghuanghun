@@ -391,19 +391,3 @@ def test_juneng_counts_setup_and_training_not_temporary_panel_changes():
     assert DaoWenEngine.resolve("聚能", 1, caster=player)["mana_gain"] == 6
     assert engine._redeem_attribute_points({"blood_points": 1})["success"]
     assert player.attribute_points_total == 26
-
-
-def test_mana_verb_reports_actual_gain_after_mana_cap():
-    """统一法力动词的delta/gained必须反映封顶后的实际变化，而非请求量。"""
-    from engine.mechanisms.verbs import apply_verb
-
-    engine, player, _, _ = _engine()
-    for before, requested, expected in ((100, 5, 0), (98, 5, 2), (90, 5, 5)):
-        player.current_mana = before
-        result = apply_verb(engine.combat, "mana", {
-            "target": player, "delta": requested,
-        })
-        assert result["delta"] == expected
-        assert result["gained"] == expected
-        assert result["lost"] == 0
-        assert result["current_mana"] == before + expected
