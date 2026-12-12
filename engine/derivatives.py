@@ -245,7 +245,6 @@ _EFFECT_FIELDS = {
     "heal": "target_heal",
     "growth_heal": "target_heal",
     "self_heal": "target_heal",
-    "parry": "parry_charges",
 }
 
 
@@ -356,7 +355,7 @@ def validate() -> None:
                   "life_loss": "杀伐", "others_life_loss": "杀伐",
                   "mana_gain": "聚能", "heal": "再生",
                   "growth_heal": "再生", "self_heal": "再生",
-                  "parry": "庇护"}[spec.effect_kind]
+                  }[spec.effect_kind]
         assert domain == spec.parent, f"{spec.name}的效果越过母本法则领域：{domain}≠{spec.parent}"
     # 旧名一个都不能还留在现役表里，否则改名等于没改。
     for legacy, current in DERIVATIVE_ALIASES.items():
