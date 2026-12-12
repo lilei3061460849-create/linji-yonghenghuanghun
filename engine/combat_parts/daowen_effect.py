@@ -1725,6 +1725,19 @@ class DaowenEffectMixin:
             for escape_target in escape_targets:
                 if escape_target is None or not target_effect_allowed(escape_target):
                     continue
+                # 【庇护】免疫敌方选中目标后的整笔效果。逃离同样先选中目标再施加
+                # 逃离层数，因此必须在累加层数/判定脱离前经过与阴阳逐击相同的选中拦截。
+                shelter = self.consume_shelter_on_selection(escape_target, caster)
+                if shelter is not None:
+                    result["effects"].append({
+                        "type": "escape_layers", "target": escape_target.name,
+                        "layers_added": 0,
+                        "layers_total": int(getattr(escape_target, "escape_layers", 0) or 0),
+                        "threshold": self.escape_threshold(escape_target),
+                        "enemy_top_mana_limit": self.enemy_top_mana_limit(escape_target),
+                        "escaped": False, "shelter": shelter,
+                    })
+                    continue
                 layers = self.add_escape_layers(escape_target, int(calc["escape_layers"]))
                 threshold = self.escape_threshold(escape_target)
                 effect = {"type": "escape_layers", "target": escape_target.name,
