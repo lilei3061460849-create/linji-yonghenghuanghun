@@ -1446,9 +1446,9 @@ class Entity:
             return 0
         before = self.current_mana
         self.current_mana += amount
-        limit = getattr(self, "mana_limit", None)
-        if isinstance(limit, int) and self.current_mana > limit:
-            self.current_mana = limit
+        ceiling = self._current_ceiling("current_mana")
+        if ceiling != math.inf and self.current_mana > ceiling:
+            self.current_mana = ceiling
         self.notify_mana_changed(before, self.current_mana)
         return self.current_mana - before
 
