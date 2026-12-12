@@ -978,11 +978,7 @@ class Entity:
 
         旧【全速】覆盖已废止；现行【破碎】不修改攻击次数。怪物与其他角色统一通过本方法计算击数。
         """
-        from .effect_overrides import resolve
-        hits = resolve(self, "attack_count", self.current_speed, {
-            "手雷减攻": lambda status, old: old-status.value,
-        })
-        return max(0, hits)
+        return max(0, self.current_speed)
 
     def effective_attack_power(self) -> int:
         """攻击力＝ 当前法力。

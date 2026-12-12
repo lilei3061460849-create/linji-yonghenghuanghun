@@ -859,6 +859,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
             n += 1
         if self._any_active_relic("疯狂"):
             n += 1
+        n -= entity.get_status_value("手雷减攻")  # 旧档状态名；仅扣本回合出手，不再改击数
         # 沉重枷锁不再全场被动减手，只读取主动跳过留下的本回合扣减。
         n -= max(0, int(getattr(entity, "heavy_shackles_action_penalty", 0)))
         return max(0, n)

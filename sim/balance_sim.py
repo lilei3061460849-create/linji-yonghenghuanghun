@@ -433,7 +433,7 @@ def monster_attack_round(m, player, combat, rng, must_hit):
         return 0
     hp_before = player.current_hp
     nilin_applied = False
-    for _ in range(max(0, m.attack_count - getattr(m, "_nade_minus", 0))):  # 高爆手雷：攻击次数-1
+    for _ in range(max(0, m.attack_count)):
         if not player.is_alive or not m.is_alive:
             break
         dmg = m.attack_power

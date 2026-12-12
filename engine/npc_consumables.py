@@ -145,7 +145,7 @@ def consume_tool(combat, item, params, actor, opponents):
             m.add_status(StatusEffect(name="干扰", value=1, remaining_rounds=1, source="干扰仪"))
             jammed.append(m.name)
         result.update({"jammed": jammed})
-    # 8. 高爆手雷：目标15伤害 + 本回合攻击次数-1
+    # 8. 高爆手雷：目标15伤害 + 本回合出手次数-1
     elif name == "高爆手雷":
         target = selected_enemy()
         if target is None:
@@ -156,7 +156,7 @@ def consume_tool(combat, item, params, actor, opponents):
             "actor": player, "target": target, "mechanic": "damage", "subtype": "consumable",
             "amount": 15, "tags": {"consumable"},
         })
-        # 攻击次数-1：用状态标记，本回合内 _monster_attack_actions 会读取
+        # 本回合出手-1，由 single_round_action_count 统一读取
         can_apply = target.departure_reason != "救赎" and not combat.is_redemption_pending(target)
         if can_apply:
             target.add_status(StatusEffect(name="手雷减攻", value=1, remaining_rounds=1, source="高爆手雷"))

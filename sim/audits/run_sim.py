@@ -115,7 +115,7 @@ def tools_phase(player, monsters, activated, rnd):
         player.current_hp = min(player.blood_limit, player.current_hp + 25)
         neg = [s for s in player.status_effects if s.remaining_rounds > 0 or s.name in ("坏死","退化","伤痕","畸变","蒙蔽")]
         if neg: player.status_effects.remove(neg[0])
-    # 高爆手雷：集火目标15伤害+本回合攻击次数-1
+    # 高爆手雷：集火目标15伤害+本回合出手次数-1
     if focus is not None and _has(player, "高爆手雷"):
         _use(player, "高爆手雷")
         bs.hit_monster(player, focus, 15, monsters)
@@ -270,6 +270,7 @@ def run_multi_battle(player, monster_defs, rng):
             if not m.is_alive or not player.is_alive: continue
             must_hit = "必中" in activated[id(m)]
             n_act = bs.get_monster_attack_actions(m, activated[id(m)])
+            n_act = max(0, n_act - m._nade_minus)
             for i in range(n_act):
                 if not player.is_alive: break
                 bs.monster_attack_round(m, player, combat, rng, must_hit)

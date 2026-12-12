@@ -15,7 +15,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
 from engine.models import Consumable, DaoWen, DaoWenInstance, Entity, Relic, StatusEffect
-from tests.monster_phase_support import resolve_monster_phase
 
 
 def _engine(suffix: str, region: str = "扭曲都市") -> GameEngine:
@@ -263,7 +262,7 @@ def test_missing_pump_does_not_heal():
 
 
 # ========================================================================
-# 4. 高爆手雷减攻击次数
+# 4. 高爆手雷减出手次数
 # ========================================================================
 
 def test_grenade_leaves_attack_panel_untouched():
@@ -276,7 +275,7 @@ def test_grenade_leaves_attack_panel_untouched():
     engine.state.current_round = 2
     engine.combat.reset_monster_activation()
     engine.state.consumables.append(Consumable(
-        name="高爆手雷", effect="造成15点伤害，并使其本回合攻击次数-1",
+        name="高爆手雷", effect="造成15点伤害，并使其本回合出手次数-1",
         current_uses=2, max_uses=2))
     r = engine.execute_action("use_relic", {"name": "高爆手雷", "target": "畸变行者"})
     assert r["success"], r
@@ -284,8 +283,8 @@ def test_grenade_leaves_attack_panel_untouched():
     assert m.attack_count == 3
     assert engine.combat._monster_attack_actions(m, set()) == 0
     assert m.has_status("手雷减攻")
-    details = resolve_monster_phase(engine.combat, {m.name: "阴阳"})
-    assert any(d.get("daowen_activated") == "阴阳" for d in details)
+    assert engine.combat.single_round_action_count(m) == 0
+    assert engine.combat.prepare_monster_phase()["actors"] == []
 
 
 def test_grenade_does_not_sculpt_monster():
@@ -298,13 +297,13 @@ def test_grenade_does_not_sculpt_monster():
     engine.state.current_round = 2
     engine.combat.reset_monster_activation()
     engine.state.consumables.append(Consumable(
-        name="高爆手雷", effect="造成15点伤害，并使其本回合攻击次数-1",
+        name="高爆手雷", effect="造成15点伤害，并使其本回合出手次数-1",
         current_uses=2, max_uses=2))
     r2 = engine.execute_action("use_relic", {"name": "高爆手雷", "target": "眼树"})
     assert r2["success"], r2
     assert m.current_hp == 183
-    details = resolve_monster_phase(engine.combat, {m.name: "阴阳"})
-    assert any(d.get("daowen_activated") == "阴阳" for d in details)
+    assert engine.combat.single_round_action_count(m) == 0
+    assert engine.combat.prepare_monster_phase()["actors"] == []
     assert m.attack_count == 1
     assert m.is_alive and not m.is_sculptured
 
