@@ -2088,12 +2088,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             return 0
         return self.combat.single_round_action_count(entity)
 
-    def _consume_action_or_error(self, entity: "Entity", *,
-                                 action_type: str | None = None) -> Optional[dict]:
-        """消耗1次真实出手；施法每个效果步骤与各普通行动共用此入口。
-
-        所有类型角色都真实记账；持续【必中】同时封锁新的回合外主动插队。
-        """
+    def _consume_action_budget(self, entity: "Entity", count: int, *,
+                               action_label: str | None = None,
+                               action_type: str | None = None) -> Optional[dict]:
+        """所有主动行动共用的资格、反应与出手预算结算入口。"""
+        if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+            return {"success": False, "error": "出手消耗必须是正整数"}
         if self.combat.chenni_round_blocked(entity):
             return {"success": False,
                     "error": f"{entity.name}的本次回合已被【沉溺】中断"}
@@ -2103,51 +2103,40 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     "error": f"{entity.name}被【必中】封锁回合外行动，无法插队"}
         if not self.combat.can_act(entity, action_type=action_type):
             return {"success": False, "error": f"{entity.name}当前无法出手"}
+        # 龙息按一次行动尝试结算，不因本次需要多次出手而重复触发。
         breath = self.combat.apply_opposing_longxi(entity)
         if breath and not entity.is_alive:
             return {"success": False, "error": f"{entity.name}被龙息命零",
                     "dragon_breath": breath}
         budget = self._action_budget_of(entity)
-        # 【迟滞】：每一次行动所需出手+1（含闪避/招架这类原本零出手的行动）。
-        cost = 1 + int(getattr(entity, "action_cost_penalty", 0) or 0)
+        # 【迟滞】：每一次行动所需出手+1；多出手行动同样不能绕过该修正。
+        cost = count + max(0, int(getattr(entity, "action_cost_penalty", 0) or 0))
+        remaining = max(0, budget - entity.actions_used_this_round)
         if entity.actions_used_this_round + cost > budget:
-            return {"success": False,
-                    "error": f"{entity.name}本回合出手已用完"
-                             f"({entity.actions_used_this_round}/{budget}"
-                             + (f"，本次行动需{cost}次" if cost > 1 else "") + ")"}
+            if count == 1:
+                error = (f"{entity.name}本回合出手已用完"
+                         f"({entity.actions_used_this_round}/{budget}"
+                         + (f"，本次行动需{cost}次" if cost > 1 else "") + ")")
+            else:
+                what = action_label if action_label else f"{count}阶法术"
+                error = (f"{what}需一次付清{cost}次出手，{entity.name}本回合仅剩{remaining}次"
+                         f"({entity.actions_used_this_round}/{budget})")
+            return {"success": False, "error": error}
         entity.actions_used_this_round += cost
         return None
 
-    def _consume_actions_or_error(self, entity: "Entity", count: int,
-                                    action_label: str | None = None,
-                                    *, action_type: str | None = None,
-                                    ) -> Optional[dict]:
-        """原子消耗多次出手；X阶法术/逃跑必须一次付清X次出手机会。
+    def _consume_action_or_error(self, entity: "Entity", *,
+                                 action_type: str | None = None) -> Optional[dict]:
+        """消耗1次真实出手；施法每个效果步骤与各普通行动共用此入口。"""
+        return self._consume_action_budget(entity, 1, action_type=action_type)
 
-        全员同口径：轮回者、朋友、员工、造物、怪物都真实消耗自己的出手预算
-        （规则正文·[速限]：所有角色基础 1 次出手，怪物不另开预算）。
-        怪物阶段同样逐次记账，不存在「怪物不付出手」的身份分支。
-        """
-        if not isinstance(count, int) or isinstance(count, bool) or count < 1:
-            return {"success": False, "error": "出手消耗必须是正整数"}
-        if self.combat.chenni_round_blocked(entity):
-            return {"success": False,
-                    "error": f"{entity.name}的本次回合已被【沉溺】中断"}
-        if not self.combat.can_act(entity, action_type=action_type):
-            return {"success": False, "error": f"{entity.name}当前无法出手"}
-        budget = self._action_budget_of(entity)
-        remaining = budget - entity.actions_used_this_round
-        if remaining < count:
-            what = action_label if action_label else f"{count}阶法术"
-            return {"success": False,
-                    "error": f"{what}需一次付清{count}次出手，{entity.name}本回合仅剩{remaining}次"
-                             f"({entity.actions_used_this_round}/{budget})"}
-        # 龙息只在这次施法声明时结算一次，不按阶级重复触发。
-        breath = self.combat.apply_opposing_longxi(entity)
-        if breath and not entity.is_alive:
-            return {"success": False, "error": f"{entity.name}被龙息命零", "dragon_breath": breath}
-        entity.actions_used_this_round += count
-        return None
+    def _consume_actions_or_error(self, entity: "Entity", count: int,
+                                  action_label: str | None = None,
+                                  *, action_type: str | None = None,
+                                  ) -> Optional[dict]:
+        """原子消耗多次出手；与单次行动共用同一资格、反应和预算规则。"""
+        return self._consume_action_budget(
+            entity, count, action_label=action_label, action_type=action_type)
 
     # ==================== 最终死斗·交替出手校验 ====================
 
