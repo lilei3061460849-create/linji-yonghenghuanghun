@@ -3085,6 +3085,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         self.state.temp_friends.clear()
         # 2026-12-10：启用槽上限/临时突破已删除；脱战仅清理本场遗物。
         self._clear_battle_only_relics()
+        self.state.reset_sculpture_checks()
         # 2026-10-14：逃跑不走战终结算，【增殖】战终待决随脱战作废（不得带入下场）。
         for emp in self.state.employees:
             if emp.is_alive and not emp.is_debt_bound:
@@ -4150,6 +4151,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
         self.state.enemies = opponent_side
         self.state.current_round = 0
+        self.state.reset_sculpture_checks()
         self.combat.reset_monster_activation()
         self.state.in_final_duel = True
         self.state.opponent_relics = [

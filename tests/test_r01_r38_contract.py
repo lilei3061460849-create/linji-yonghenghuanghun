@@ -115,11 +115,14 @@ def test_r01_r10_illegal_phase_and_missing_target_are_atomic(tmp_path):
     assert engine.state.player.current_mana == mana
     assert engine.state.player.actions_used_this_round == used
 
-    # R10：任意非轮回者均适用雕塑，轮回者不适用。
-    # DM裁定 2026-09-10：雕塑触发条件为攻次与攻力**都**为0
+    # R10：朋友与其他角色一样，连续两个回终法力为0才触发。
     friend = Entity("零攻朋友", "朋友", blood_limit=20, current_hp=20,
                     attack_count=0, attack_power=0)
     engine.state.friends.append(friend)
+    engine.state.current_round = 1
+    engine.combat.settle_victory_paths()
+    assert not friend.is_sculptured
+    engine.state.current_round = 2
     settled = engine.combat.settle_victory_paths()
     assert any(x.get("monster") == "零攻朋友" for x in settled)
 

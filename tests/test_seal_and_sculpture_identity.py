@@ -1,11 +1,11 @@
-"""封印延迟回场；雕塑对任何非轮回者；轮回者开局攻面板 0×0。
+"""封印延迟回场；雕塑按连续两个回终的法力判定。
 
 封印X：支付异变X，使一个目标延后X回合再入场；暂离不是死亡或永久离场。
 
 封印的目标由"只限怪物"放开为**任意目标**（含[朋友]/[员工]/
 造物/敌对轮回者，以及施法者自己）。回场一律回原阵营原下标。
 暂离不是死亡或永久离场。
-雕塑：用户裁定对任何非轮回者（怪物/微光者/赤族等）；轮回者不触发。
+雕塑：适用于所有角色，包括双方轮回者。
 """
 import os
 import sys
@@ -302,25 +302,28 @@ def test_setup_reincarnator_attack_panel_derives_from_speed_and_mana():
     p = engine.state.player
     assert p.effective_attack_count() == p.current_speed == 12
     assert p.effective_attack_power() == p.current_mana == 40
-    # DM裁定 2026-09-09：轮回者既有攻击力，雕塑不再排除轮回者
-    assert engine.combat._can_be_sculptured(p) is True
+
+
+def _two_zero_checks(combat):
+    combat.state.current_round = 1
+    assert not combat.settle_victory_paths()
+    assert not combat.settle_victory_paths()  # 同一回合重复检查不得累计
+    combat.state.current_round = 2
+    return combat.settle_victory_paths()
 
 
 def test_sculpture_monster_and_weiguang_on_both_sides():
-    """正常路径：怪物与己方微光者攻力归 0 都化为雕塑。"""
+    """正常路径：怪物与己方微光者连续两个回终法力为0都化为雕塑。"""
     state = GameState()
-    # DM裁定 2026-09-10：轮回者攻次=当前速度、攻力=当前法力，写 attack_count/attack_power
-    # 面板无效；不给当前速度/法力的话玩家自己就是 0×0，会先被雕塑、污染计数断言。
     state.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
                           speed_limit=1, current_speed=1, mana_limit=1, current_mana=1)
-    # DM裁定 2026-09-10：雕塑触发条件为攻次与攻力**都**为0（原「攻力归0即可」废止）
     m = _monster("石像鬼", hp=100, atk=0, power=0)
     friend = Entity(name="岩行者", entity_type="朋友", blood_limit=40, current_hp=40,
                     attack_count=0, attack_power=0, is_deployed=True)
     state.enemies.append(m)
     state.friends.append(friend)
     combat = CombatEngine(state, DiceEngine())
-    paths = combat.settle_victory_paths()
+    paths = _two_zero_checks(combat)
     kinds = [p["type"] for p in paths]
     assert kinds.count("sculpture") == 2
     assert m.is_sculptured and not m.is_alive
@@ -330,10 +333,8 @@ def test_sculpture_monster_and_weiguang_on_both_sides():
 
 
 def test_sculpture_employee_and_temp_friend_zero_count():
-    """边界：攻次与攻力**都**归 0 才触发（DM裁定 2026-09-10）；仍留 3×1 的微光者不触发。"""
+    """边界：两回终零法力触发；仍有法力的微光者不触发。"""
     state = GameState()
-    # DM裁定 2026-09-10：轮回者攻次=当前速度、攻力=当前法力，写 attack_count/attack_power
-    # 面板无效；不给当前速度/法力的话玩家自己就是 0×0，会先被雕塑、污染计数断言。
     state.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
                           speed_limit=1, current_speed=1, mana_limit=1, current_mana=1)
     emp = Entity(name="打手", entity_type="员工", blood_limit=48, current_hp=48,
@@ -346,18 +347,14 @@ def test_sculpture_employee_and_temp_friend_zero_count():
     state.temp_friends.append(temp)
     state.friends.append(ok)
     combat = CombatEngine(state, DiceEngine())
-    paths = combat.settle_victory_paths()
+    paths = _two_zero_checks(combat)
     assert sum(1 for p in paths if p["type"] == "sculpture") == 2
     assert emp.is_sculptured and temp.is_sculptured
     assert ok.is_alive and not ok.is_sculptured
 
 
 def test_sculpture_includes_chizu_and_reincarnator():
-    """DM裁定 2026-09-09：赤族攻力归 0 雕塑；**双方轮回者 0×0 同样雕塑**。
-
-    旧口径下这条断言是「只 1 座雕塑、双方轮回者存活」；裁定后 0×0 的轮回者
-    与怪物同理，攻次/攻力归 0 即失去攻击手段 → 化为雕塑。
-    """
+    """赤族与双方轮回者均适用连续两个回终零法力规则。"""
     state = GameState()
     player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
                     attack_count=0, attack_power=0)
@@ -369,7 +366,7 @@ def test_sculpture_includes_chizu_and_reincarnator():
     state.enemies.append(foe)
     state.friends.append(chizu)
     combat = CombatEngine(state, DiceEngine())
-    paths = combat.settle_victory_paths()
+    paths = _two_zero_checks(combat)
     assert sum(1 for p in paths if p["type"] == "sculpture") == 3
     assert chizu.is_sculptured and not chizu.is_alive
     assert player.is_sculptured and not player.is_alive
@@ -379,7 +376,7 @@ def test_sculpture_includes_chizu_and_reincarnator():
 
 
 def test_sculpture_on_infinite_blood_limit_monster_uses_initial_blood_limit():
-    """增殖（无限血限）中的怪物攻次/攻力双零，照常触发雕塑，耐久按初始血限算。
+    """增殖（无限血限）中的怪物连续两回终法力为0，照常触发雕塑，耐久按初始血限算。
 
     2026-11-07 用户确认：雕塑耐久 = 初始[血限]×5%，初始取[战始]快照
     （battle_start_blood_limit）。∞ 只是状态「无限血限」，账本仍是有限原值；
@@ -399,7 +396,7 @@ def test_sculpture_on_infinite_blood_limit_monster_uses_initial_blood_limit():
     assert monster.battle_start_blood_limit == 200
     monster.blood_limit = 100  # 中途压低当前血限：耐久仍按初始快照，不追溯
 
-    paths = CombatEngine(state, DiceEngine()).settle_victory_paths()
+    paths = _two_zero_checks(CombatEngine(state, DiceEngine()))
     sculptures = [p for p in paths if p["type"] == "sculpture"]
     assert len(sculptures) == 1, paths
     assert monster.is_sculptured and not monster.is_alive
@@ -414,7 +411,7 @@ def test_sculpture_on_infinite_blood_limit_monster_uses_initial_blood_limit():
 
 
 def test_sculpture_now_includes_zero_attack_reincarnator():
-    """DM裁定 2026-09-09：只剩轮回者时，攻次/攻力 0 同样产生雕塑（旧口径为不产生）。"""
+    """只剩轮回者时，连续两个回终法力为0同样产生雕塑。"""
     state = GameState()
     player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
                     attack_count=0, attack_power=0)
@@ -423,8 +420,55 @@ def test_sculpture_now_includes_zero_attack_reincarnator():
                  attack_count=0, attack_power=0)
     state.enemies.append(foe)
     combat = CombatEngine(state, DiceEngine())
-    paths = combat.settle_victory_paths()
+    paths = _two_zero_checks(combat)
     assert sum(1 for p in paths if p["type"] == "sculpture") == 2
     assert player.is_sculptured and foe.is_sculptured
     assert {c.name for c in state.consumables if c.kind == "sculpture"} == {
         "贾凡雕塑", "敌对轮回者雕塑"}
+
+
+def test_sculpture_zero_mana_streak_resets_on_recovery_or_absence():
+    state = GameState(current_round=1)
+    state.player = Entity("轮回者", "轮回者", blood_limit=100, current_hp=100, mana_limit=5, current_mana=5)
+    a, b = (_monster("同名") for _ in range(2))
+    a.current_mana = b.current_mana = 0
+    state.enemies = [a, b]
+    combat = CombatEngine(state, DiceEngine())
+    combat.round_end()
+    assert state.zero_mana_rounds == {a.runtime_id: 1, b.runtime_id: 1}
+    a.gain_mana(1)
+    state.enemies.remove(b)
+    state.current_round += 1
+    combat.round_end()
+    assert not state.zero_mana_rounds
+    a.current_mana = 0
+    state.enemies.append(b)
+    state.current_round += 1
+    combat.round_end()
+    assert a.is_alive and b.is_alive
+    state.current_round += 1
+    combat.round_end()
+    assert a.is_sculptured and b.is_sculptured
+
+
+def test_sculpture_after_load_not_on_payment_or_spawn(tmp_path):
+    engine = _engine("sculpture_save")
+    engine.save_dir = str(tmp_path)
+    state = engine.state
+    state.phase = "in_combat"
+    state.current_round = 1
+    player = state.player
+    player.current_mana = 1
+    assert player.spend_mana(1)
+    assert not player.is_sculptured
+    state.temp_friends = [Entity("零法造物", "造物", blood_limit=6, current_hp=6,
+                                 mana_limit=0, current_mana=0, attack_power=0)]
+    engine.combat.round_end()
+    assert state.zero_mana_rounds[player.runtime_id] == 1
+    assert not state.temp_friends[0].is_sculptured
+    assert engine.save_game("sculpture")["success"]
+    assert engine.load_game("sculpture")["success"]
+    state = engine.state
+    state.current_round = 2
+    engine.combat.round_end()
+    assert state.player.is_sculptured and state.temp_friends[0].is_sculptured

@@ -576,7 +576,7 @@ class Entity:
     shards: int = 0              # 怪物自带碎片（罪孽都市）/ 负值表示负债（还债）
     fake_shards: int = 0         # 假碎片（罪孽都市：假钞产出；战斗中失去碎片时优先失去假碎片）
     total_healed: int = 0        # 累计受到的恢复量（癌变；含过量部分，按原值计，双倍机制已删）
-    is_sculptured: bool = False  # 已化为雕塑（攻击次数和攻击力同时归0）
+    is_sculptured: bool = False  # 已化为雕塑（连续两个回终法力为0）
     is_proliferated: bool = False  # 已被癌变吸收进死者之书（旧名 增生，已统一为 癌变；保留字段名兼容）
     is_debt_bound: bool = False  # 已因还债成为员工
 
@@ -1575,6 +1575,9 @@ class GameState:
     # 战斗内强制顺序；正式战始会置为 await_round_start。
     combat_subphase: str = "player_actions"
     current_round: int = 0
+    # 雕塑只按同一场战斗内连续的回终快照计数，按实体而非名称区分。
+    sculpture_check_round: int = -1
+    zero_mana_rounds: dict[str, int] = field(default_factory=dict)
     current_battle: int = 0     # 第几场战斗
     current_region: str = ""    # 当前副本
     # 已完成法术的全局完成序号；同条件触发按完成先来后到。
@@ -2404,6 +2407,7 @@ class GameState:
             "phase": self.phase,
             "combat_subphase": self.combat_subphase,
             "current_round": self.current_round,
+            "zero_mana_rounds": dict(getattr(self, "zero_mana_rounds", {})),
             "current_battle": self.current_battle,
             "current_region": self.current_region,
             "open_spells": [dict(spell) for spell in getattr(self, "open_spells", [])],
@@ -2559,6 +2563,10 @@ class GameState:
     def active_enemies(self) -> list[Entity]:
         """仍构成战斗障碍的敌人列表。"""
         return [e for e in self.enemies if self.enemy_combat_active(e)]
+
+    def reset_sculpture_checks(self) -> None:
+        self.sculpture_check_round = -1
+        self.zero_mana_rounds = {}
 
     def battle_won(self) -> bool:
         """战斗胜利＝敌方全部角色均已命零/永久离场，且没有待进场增援或封印暂离的单位。

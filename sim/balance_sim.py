@@ -483,6 +483,7 @@ def run_battle(md, policy, rng, player_dw=None):
     activated = set()  # 怪物已激活的道纹（白板第1回合为空）
     player.current_mana = 0  # 战始清零；回始再获得等同法限的法力
     for rnd in range(1, max_rounds+1):
+        state.current_round = rnd
         if not player.is_alive:
             return {"win": False, "path": "death", "rounds": rnd}
         if not monster.is_alive:

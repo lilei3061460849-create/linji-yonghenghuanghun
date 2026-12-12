@@ -425,18 +425,13 @@ def test_full_flow():
 
 
 def test_sculpture_and_proliferation():
-    """测试雕塑（攻击力归0）与癌变（恢复达阈值）路径"""
+    """测试雕塑（连续两个回终法力为0）与癌变（恢复达阈值）路径"""
     print("\n=== 测试：雕塑 / 癌变 胜利路径 ===")
     from engine.combat import CombatEngine
     from engine.dice import DiceEngine
     from engine.models import GameState
 
-    # --- 雕塑：把攻击力打到0 ---
     state = GameState()
-    # DM裁定 2026-09-09：轮回者有普攻面板（初始 1×1），且雕塑不再排除轮回者——
-    # 夹具必须给出合法面板，否则本条要测的「怪物雕塑」会被玩家自己的雕塑干扰。
-    # DM裁定 2026-09-10：轮回者攻次=当前速度、攻力=当前法力，写 attack_count/attack_power
-    # 面板无效——必须给当前速度/当前法力，否则玩家自己先满足雕塑条件、干扰本条断言。
     player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
                     speed_limit=1, current_speed=1, mana_limit=1, current_mana=1)
     state.player = player
@@ -444,15 +439,17 @@ def test_sculpture_and_proliferation():
                attack_count=2, attack_power=10)
     state.enemies.append(m)
     combat = CombatEngine(state, DiceEngine())
-    m.attack_power = 0  # 模拟被弱化/僵化到0
-    m.attack_count = 0  # DM裁定 2026-09-10：雕塑触发条件为攻次与攻力**都**为0
+    m.current_mana = 0
+    state.current_round = 1
+    assert not combat.settle_victory_paths()
+    state.current_round = 2
     paths = combat.settle_victory_paths()
     assert any(p["type"] == "sculpture" for p in paths), "应触发雕塑"
     assert m.is_sculptured and not m.is_alive
     sc = [c for c in state.consumables if c.kind == "sculpture"][0]
     assert sc.name == "石像鬼雕塑"
     assert sc.current_uses == 5  # 100血限×5%=5
-    print(f"  ✓ 攻击力归0→触发雕塑，生成【{sc.name}】（{sc.current_uses}/{sc.max_uses}）")
+    print(f"  ✓ 连续两回终零法力→触发雕塑，生成【{sc.name}】（{sc.current_uses}/{sc.max_uses}）")
     # 使用雕塑造伤
     target = Entity(name="靶怪", entity_type="怪物", blood_limit=50, current_hp=50)
     state.enemies.append(target)

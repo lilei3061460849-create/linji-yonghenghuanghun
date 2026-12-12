@@ -272,13 +272,10 @@ class MonsterLifeMixin:
             # 告知复合效果中止针对该目标的后续部分；该目标轮到时仍须重新校验。
             return {"type": "redemption_pending", "monster": monster.name,
                     "runtime_id": monster.runtime_id, "cause": "free_crystal" if force else "low_hp_low_mutation"}
-        if (self._can_be_sculptured(monster) and monster.effective_attack_count() <= 0
-                and monster.effective_attack_power() <= 0):
-            return self._sculpture_monster(monster)
         return self._queue_redemption(monster, "free_crystal" if force else "low_hp_low_mutation")
 
     def recheck_redemption_candidates(self) -> list[dict]:
-        """待决消除后重检仍在场的怪；同拍雕塑优先，最多新增一个救赎。"""
+        """待决消除后重检仍在场的怪；最多新增一个救赎，不额外推进回终计数。"""
         if self.state.pending_redemption or self.state.phase != "in_combat":
             return []
         effects = []
@@ -294,10 +291,6 @@ class MonsterLifeMixin:
             if not candidate["force"] and (monster.current_hp > self.redemption_hp_threshold(monster)
                     or monster.mutation_count > self.REDEMPTION_MUTATION_MAX):
                 continue
-            if (self._can_be_sculptured(monster) and monster.effective_attack_count() <= 0
-                    and monster.effective_attack_power() <= 0):
-                effects.append(self._sculpture_monster(monster))
-                continue
             redemption = self.check_redemption(monster, force=candidate["force"])
             if redemption:
                 effects.append(redemption)
@@ -310,11 +303,6 @@ class MonsterLifeMixin:
                     or monster.current_hp <= 0 or monster.blood_limit <= 0
                     or monster.current_hp > self.redemption_hp_threshold(monster)
                     or monster.mutation_count > self.REDEMPTION_MUTATION_MAX):
-                continue
-            if (self._can_be_sculptured(monster)
-                    and monster.effective_attack_count() <= 0
-                    and monster.effective_attack_power() <= 0):
-                effects.append(self._sculpture_monster(monster))
                 continue
             redemption = self.check_redemption(monster)
             if redemption:
@@ -354,36 +342,35 @@ class MonsterLifeMixin:
                 "原地只剩下一个昏迷的微光者"
             ),
         }
-    def _can_be_sculptured(self, entity: Entity) -> bool:
-        """雕塑对任何角色生效（DM裁定 2026-09-09）。
-
-        旧口径排除轮回者，理由是轮回者攻次/攻力恒为 0×0、没有普攻面板，
-        「归 0」对他们没有意义。轮回者既有普攻（初始 1×1，属性点 1:1 追加），
-        攻次/攻力归 0 就是真的失去攻击手段，与怪物同理，故不再排除。
-        """
-        return True
-
-    def settle_victory_paths(self) -> list[dict]:
-        """
-        回终多路径胜利结算（依次检查：雕塑 / 癌变 / 还债）
-        雕塑：任何非轮回者（怪物/微光者/赤族等），不视为击杀，不提供碎片。
-        还债：怪物转为债务员工；轮回者、朋友、员工等其他角色被债务吞噬。
-        癌变对任一角色生效。
-        """
+    def _settle_sculptures(self, suppressed: set[str]) -> list[dict]:
+        """在回终结算一次，先拍下双方的法力，再执行离场，避免离场连锁改变同拍判定。"""
+        state = self.state
+        turn = state.current_round
+        if turn <= 0 or state.sculpture_check_round == turn:
+            return []
+        previous = getattr(state, "zero_mana_rounds", {}) if state.sculpture_check_round == turn - 1 else {}
+        threshold = special_events.threshold("diaosu")
+        zero = {e.runtime_id: e for e in state.get_all_enemy_side() + state.get_all_player_side()
+                if e.current_mana == 0 and not e.is_sculptured and not state.is_sealed_away(e)}
+        state.sculpture_check_round = turn
+        state.zero_mana_rounds = {key: previous.get(key, 0) + 1 for key in zero}
         results = []
+        for key, entity in zero.items():
+            if (state.zero_mana_rounds[key] >= threshold and key not in suppressed
+                    and not state.suppresses_special_events(entity) and entity.is_alive):
+                results.append(self._sculpture_monster(entity))
+                del state.zero_mana_rounds[key]
+        return results
+
+    def settle_victory_paths(self, *, suppressed_sculptures: set[str] | None = None) -> list[dict]:
+        """回终：先检查双方雕塑，再处理救赎、癌变和还债。"""
+        results = self._settle_sculptures(suppressed_sculptures or set())
         for monster in list(self.state.enemies):
             if not monster.is_alive or monster.is_sculptured \
                     or monster.is_proliferated or monster.is_debt_bound:
                 continue
             # 【烬翼·熄事】：本回合不触发任何特殊事件（还债/救赎/癌变/雕塑一并跳过）。
             if self.state.suppresses_special_events(monster):
-                continue
-
-            # 1. 雕塑：攻击次数**和**攻击力都归0（DM裁定 2026-09-10，原为「之一归0」）
-            if self._can_be_sculptured(monster) and (
-                    monster.effective_attack_count() <= 0
-                    and monster.effective_attack_power() <= 0):
-                results.append(self._sculpture_monster(monster))
                 continue
 
             # 2. 救赎：生命≤血限20%且异变≤49
@@ -432,11 +419,6 @@ class MonsterLifeMixin:
                                 "debt": -debt_balance,
                                 "threshold": self.DEBT_THRESHOLD + debt_peak,
                                 "note": f"{ally.name}碎片余额{debt_balance}触及动态还债线，被祭坛嚼碎并死亡"})
-                continue
-            if (self._can_be_sculptured(ally)
-                    and ally.effective_attack_count() <= 0
-                    and ally.effective_attack_power() <= 0):
-                results.append(self._sculpture_monster(ally))
                 continue
             cancer = self.check_cancer(ally)
             if cancer:
@@ -518,7 +500,7 @@ class MonsterLifeMixin:
         }
 
     def _sculpture_monster(self, monster: Entity) -> dict:
-        """雕塑：任一角色攻击次数和攻击力同时归0→化为雕塑消耗品（耐久=初始血限5%）"""
+        """雕塑：任一角色连续两个回终法力为0→化为雕塑遗物（耐久=初始血限5%）"""
         if self.state.suppresses_special_events(monster):
             # 【烬翼·熄事】：本回合不触发特殊事件；雕塑不成立，角色留在场上。
             return {"type": "sculpture", "monster": monster.name, "suppressed": True,
@@ -530,16 +512,7 @@ class MonsterLifeMixin:
         base = monster.battle_start_blood_limit or monster.blood_limit
         durability = max(special_events.durability_min("diaosu"),
                          math.ceil(base * special_events.durability_ratio("diaosu")))
-        count_zero = monster.effective_attack_count() <= 0
-        power_zero = monster.effective_attack_power() <= 0
-        if count_zero and power_zero:
-            reason = "攻击次数和攻击力归0"
-        elif count_zero:
-            reason = "攻击次数归0"
-        elif power_zero:
-            reason = "攻击力归0"
-        else:
-            reason = "攻击手段归0"
+        reason = f"连续{special_events.threshold('diaosu')}个回终法力为0"
         monster.is_sculptured = True
         self._remove_from_combat(monster, "雕塑", ctx={
             "timing": self._current_context_timing(), "source": "雕塑", "source_type": "system",

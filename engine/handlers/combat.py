@@ -630,6 +630,7 @@ class CombatHandlersMixin:
         # 事件流按场重置：只在本场战斗内可观测，避免长模拟无界增长。
         self.state.combat_events = []
         self.state.current_round = 0
+        self.state.reset_sculpture_checks()
         self.combat.reset_monster_activation()
         self.combat._priority_passes = 0
         self.combat._ended_turn_sides.clear()
@@ -829,6 +830,7 @@ class CombatHandlersMixin:
         relic_end = self.combat.process_relics(TriggerTiming.BATTLE_END)
         # 【交易】发现的遗物只在本场战斗内有效：战终结算完再移除。
         cleared_battle_relics = self._clear_battle_only_relics()
+        self.state.reset_sculpture_checks()
         # 2026-12-10 裁定：启用槽上限/临时突破/战终收口已删除，遗物状态由明灭负责。
         disabled_relics = []
         # 全局法术【战终】：必须在本函数下方"清除局内状态/法力相关计数"之前

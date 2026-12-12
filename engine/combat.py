@@ -1768,6 +1768,9 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         # 朋友/员工/怪物没有法限，不走这条。
         # DM裁定 2026-09-09：[敌回终]不再清空法力（法力一池制，只在[战终]复原）。
         
+        # 熄事会随本轮状态递减过期；本回终仍受保护，但不抹去法力记录。
+        suppressed_sculptures = {e.runtime_id for e in self.state.get_all_player_side() + self.state.get_all_enemy_side()
+                                 if self.state.suppresses_special_events(e)}
         # 持续效果递减。
         for entity in self.state.get_all_player_side() + self.state.get_all_enemy_side():
             if self.chenni_round_blocked(entity):
@@ -1876,7 +1879,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
                                     "daowen": transplanted})
 
         # 多路径胜利结算（雕塑/癌变/还债）
-        settled = self.settle_victory_paths()
+        settled = self.settle_victory_paths(suppressed_sculptures=suppressed_sculptures)
         if settled:
             effects.extend(settled)
 

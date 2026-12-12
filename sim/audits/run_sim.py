@@ -234,6 +234,7 @@ def run_multi_battle(player, monster_defs, rng):
     paths_used = []
     max_rounds = 30
     for rnd in range(1, max_rounds+1):
+        state.current_round = rnd
         if not player.is_alive:
             return {"win": False, "paths": paths_used}
         if not alive_monsters(monsters):

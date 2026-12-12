@@ -3,7 +3,7 @@
 
 用真实一阶胜者，逐回合显式决策，验证敌人能否通过非击杀路径被移除：
   癌变 = 累计恢复量 ≥ 血限×2（超出血限按双倍计）
-  雕塑 = 攻击次数和攻击力同时归0（任意角色）
+  雕塑 = 连续2个回终法力均为0（任意角色）
   凡庸 = 连续5回合未出手 或 连续5回合未能使敌对角色生命减少
   封印 = 直接移出X个怪物
 
@@ -141,7 +141,7 @@ def strategy_turn(e, strategy: str, log):
                     out.append(r)
                     continue
         elif strategy == "石化" and "弱化" in p.dao_wen:
-            # 石化：弱化X → 攻击力-∞ → 归0 → 雕塑
+            # 弱化仅提供防御，不直接触发雕塑；仍须对手连续两回终法力为0
             x = min(p.current_mana // 3, m.attack_power)
             if x >= 1:
                 r = e.execute_action("use_daowen", {"daowen_name": "弱化", "x": x,
