@@ -178,7 +178,7 @@ def _verb_mana(combat, spec, ctx):
         gained = target.current_mana - before
         if gained:
             combat._record_mana_change_event(target, gained, spec.get("ctx"))
-        return {"delta": delta, "gained": delta, "lost": 0,
+        return {"delta": gained, "gained": gained, "lost": 0,
                 "current_mana": target.current_mana}
     if delta < 0:
         lost = min(target.current_mana, -delta)
