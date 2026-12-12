@@ -172,7 +172,7 @@ def test_shelter_blocks_enemy_escape_selection():
         DaoWen(name="逃离", formula="逃离X", cost_type="", cost_formula="", effect_formula=""),
         x_free=True,
     )
-    engine.state.duel_turn = "enemy_side"
+    engine.state.duel_turn = "opponent_side"
 
     result = engine.execute_action("use_daowen", {
         "daowen_name": "逃离", "x": 1, "target_ref": "player:0",

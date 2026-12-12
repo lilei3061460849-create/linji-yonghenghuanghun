@@ -2,6 +2,7 @@
 import pytest
 
 from tests.test_ai_tactics import _engine
+from engine.models import Entity
 
 
 def test_legacy_declare_parry_action_is_not_offered_or_executable(tmp_path):
@@ -40,7 +41,9 @@ def test_rule_ai_budget_reads_action_count_not_hardcoded_two(tmp_path):
     from engine.ai_tactics import TacticalAI
 
     e = _engine(tmp_path, learn=())
-    stub = type("_Stub", (), {"action_count": 5, "actions_used_this_round": 1,
-                              "current_mana": 0})()
+    stub = Entity(name="测试轮回者", entity_type="轮回者", blood_limit=10, current_hp=10)
+    stub.action_count = 5
+    stub.actions_used_this_round = 1
+    stub.current_mana = 0
     ai = TacticalAI(e, actor=stub)
     assert ai.remaining_actions() == 4
