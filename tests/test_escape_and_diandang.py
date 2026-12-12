@@ -156,6 +156,39 @@ def test_enemy_side_escape_only_removes_that_unit():
     assert enemy.departure_reason == "逃离"
 
 
+def test_shelter_blocks_enemy_escape_selection():
+    """庇护免疫敌方选中目标后的效果：敌方不能用逃离移走受庇护者。"""
+    engine = _new_engine("shelter_escape")
+    player = engine.state.player
+    enemy = Entity(name="试图逃跑的怪", entity_type="怪物",
+                   blood_limit=100, current_hp=100)
+    _start_with_enemy(engine, enemy)
+    player.mana_limit = 10
+    player.current_mana = 10
+    enemy.mana_limit = 2
+    enemy.current_mana = 2
+    player.add_status(StatusEffect(name="庇护", value=1, remaining_rounds=-1, source="test"))
+    enemy.dao_wen["逃离"] = DaoWenInstance(
+        DaoWen(name="逃离", formula="逃离X", cost_type="", cost_formula="", effect_formula=""),
+        x_free=True,
+    )
+    engine.state.duel_turn = "opponent_side"
+
+    result = engine.execute_action("use_daowen", {
+        "daowen_name": "逃离", "x": 1, "target_ref": "player:0",
+        "actor_ref": "enemy:0",
+    })
+    assert result["success"], result
+    assert engine.state.phase == "in_combat"
+    assert player.escape_layers == 0
+    assert player.is_alive
+    assert sum(s.value for s in player.status_effects if s.name == "庇护") == 0
+    blocked = next(e for e in result["execution"]["effects"] if e["type"] == "escape_layers")
+    assert blocked["escaped"] is False
+    assert blocked["layers_added"] == 0
+    assert blocked["shelter"]["charges_left"] == 0
+
+
 def test_escape_rejected_before_payment_by_buli_and_final_duel():
     """错误输入：【不离】/最终死斗下不能在支付前发动——不扣法力、不加层数。"""
     engine = _new_engine("buli")

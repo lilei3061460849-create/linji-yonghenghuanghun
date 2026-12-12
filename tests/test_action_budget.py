@@ -10,7 +10,7 @@ DM裁定记录：
   脱离战斗统一走【逃离】道纹（use_daowen，1 手 + 法力X）。
 - 不消耗出手：consume_item(原文明确)、use_resonance(可任意时刻插队)、
   派遣员工（规则正文：不消耗轮回者出手）。
-- 预算按回合重置(round_start时归零本回合已用出手数)。
+- 回始归零本回合已用出手数；【跳过】未使用的出手结转到下一回合，继续累计。
 
 运行方式：
     python -m pytest tests/test_action_budget.py -v

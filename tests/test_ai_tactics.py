@@ -64,6 +64,17 @@ def test_ai_uses_full_action_budget(tmp_path):
     assert len(results) == expected, f"只出手{len(results)}次，未用满预算(应为{expected}次)"
 
 
+def test_ai_remaining_actions_includes_carried_budget(tmp_path):
+    e = _engine(tmp_path)
+    player = e.state.player
+    player.bonus_actions_this_round = 2
+    player.actions_used_this_round = 1
+
+    ai = TacticalAI(e)
+
+    assert ai.remaining_actions() == e.combat.single_round_action_count(player) - 1
+    assert ai.remaining_actions() == 2
+
 def test_ai_shields_when_facing_lethal_damage(tmp_path):
     """正常路径：面临致死伤害时应优先庇护，而不是继续输出"""
     e = _engine(tmp_path)

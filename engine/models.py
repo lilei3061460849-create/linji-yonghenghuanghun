@@ -709,6 +709,10 @@ class Entity:
     # 赤族诅咒标记：entity_type=="赤族"的实体[回终]固定支付生命20；is_chizu_of记录其主人名字(仅用于血食校验)
     is_chizu_of: str = ""
 
+    # 本回合的结转预算；放在字段末尾，避免改变旧版 Entity 的位置参数顺序。
+    saved_actions: int = 0  # 跳过后待结转到下一回合的剩余出手
+    bonus_actions_this_round: int = 0  # 本回合开始时结转的额外出手预算
+
     def __post_init__(self):
         # 旧面板、旧封存字典与直接构造共用的术语迁移；不追溯修改其它面板字段。
         self.entity_type = normalize_entity_type(self.entity_type)
@@ -969,6 +973,9 @@ class Entity:
         self.__dict__.setdefault("daowen_use_history", set())
         self.__dict__.setdefault("heavy_shackles_action_penalty", 0)
         self.__dict__.setdefault("hostile_targeters_this_battle", set())
+        # 旧版存档没有跨回合出手结转字段；反序列化时补齐默认值。
+        self.__dict__.setdefault("saved_actions", 0)
+        self.__dict__.setdefault("bonus_actions_this_round", 0)
 
     
     def mark_daowen_used(self, name: str) -> None:
@@ -1557,6 +1564,8 @@ class Entity:
             "attack_count": self.attack_count,
             "attack_power": self.attack_power,
             "action_count": self.action_count,
+            "saved_actions": int(getattr(self, "saved_actions", 0) or 0),
+            "bonus_actions_this_round": int(getattr(self, "bonus_actions_this_round", 0) or 0),
             "shield": self.shield,
             "is_flying": self.is_flying,
             "is_alive": self.is_alive,
