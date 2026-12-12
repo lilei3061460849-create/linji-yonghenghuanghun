@@ -44,6 +44,17 @@ class MonsterPhaseMixin:
             e.saved_actions = 0
             e.bonus_actions_this_round = 0
             e.hostile_targeters_this_battle.clear()
+        # 连同封印暂离、待命员工等非当前在场实体一起清理，避免旧战斗的出手结转
+        # 在它们之后重新参战时泄漏到新战斗。
+        all_entities = ([self.state.player] if self.state.player else []) + (
+            self.state.friends + self.state.employees + self.state.temp_friends + self.state.enemies)
+        seen_entities = set()
+        for entity in all_entities:
+            if entity is None or id(entity) in seen_entities:
+                continue
+            seen_entities.add(id(entity))
+            entity.saved_actions = 0
+            entity.bonus_actions_this_round = 0
         self._monster_activated = {}
         self._monster_evolved = set()  # 进化（原初X）：每场战斗限一次
         self._monster_daowen_round_used = {}
