@@ -1628,7 +1628,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         cycle_fields = (
             "hp_lost_this_round", "_hp_loss_events", "_speed_change_events",
             "_blood_limit_events", "actions_used_this_round",
-            "heavy_shackles_action_penalty",
+            "heavy_shackles_action_penalty", "bonus_actions_this_round",
             "blood_oath_used_this_round", "mana_inflicted_this_round",
             "damage_dealt_this_round", "net_change_this_round",
         )
