@@ -310,43 +310,33 @@ class DaoWenEngine:
         }
     
     @staticmethod
-    def calculate_zhaohuan(x: int) -> dict:
-        """召唤X：支付：法力2X。召唤1只X属性点的[造物]为你而战，持续∞。
+    def calculate_zhaohuan(x: int, creation_mana_limit: int = 0) -> dict:
+        """召唤X：支付法力2X。召唤1只X属性点的[造物]为你而战，持续∞。
 
-        2026-12-02 用户裁定（先天道纹重定义）：原"＋1次出手"删除——0 出手道纹，
-        不占本回合出手预算（统一入口见 handlers/daowen.use_daowen）。
-        先天道纹（出生自带，2026-12-01 用户裁定）：不属任何四面体，不进发现/学习池。
-        面板＝X 属性点按兑换口径（血1点=6血限／速2点=1速限／法2点=1法限）均分三维：
-        血限/当前生命 6X、速限/当前速度 X、法限/当前法力 X。
-        和所有角色一样天生持有先天道纹（含【召唤】），此外不携带任何后天道纹；
-        不继承召唤者的面板、偏爱或遗物，[战终]消散、不产[碎片]。
-        胚兽的形态与本能由叙事决定，战斗数值只按本条结算。
+        属性点由施法者自由分配到法限／血限（2点=1法限、1点=6血限）。
+        指定法限后，剩余点数全部分配给血限；未指定时全部分配给血限。
         """
         if not isinstance(x, int) or isinstance(x, bool) or x < 1:
             raise ValueError("召唤X必须为正整数")
+        if type(creation_mana_limit) is not int or not 0 <= creation_mana_limit <= x // 2:
+            raise ValueError(f"召唤造物法限必须是0至{x // 2}的整数")
+        blood = 6 * (x - 2 * creation_mana_limit)
         return {
             "dao_wen": "召唤", "x": x,
             "cost_type": CostType.MANA.value, "cost": 2 * x,
             # 0 出手：怪物阶段/玩家侧的出手记账都读这个键（缺省 1）。
             "action_cost": 0,
             "summon_creations": 1,
-            "creation_blood_limit": 6 * x, "creation_speed_limit": x,
-            "creation_mana_limit": x,
-            "summary": f"支付：{2 * x}法力，召唤1只X={x}属性点的胚兽[造物]（血限{6 * x}／速限{x}／法限{x}），持续∞",
+            "creation_mana_limit": creation_mana_limit, "creation_blood_limit": blood,
+            "summary": f"支付：{2 * x}法力，召唤1只X={x}属性点的胚兽[造物]（法限{creation_mana_limit}／血限{blood}），持续∞",
         }
 
     @staticmethod
     def calculate_juneng(x: int, caster: Entity = None,
                          attribute_points: int = 0) -> dict:
-        """聚能X：支付2X次出手。获得等同你20X%属性点的法力和速度。
+        """聚能X：支付2X次出手。获得等同你20X%属性点的法力。
 
-        2026-12-02 用户裁定（先天道纹重定义）：原"法限10X%法力"删除。
-        "你的属性点"＝发动者三维属性点总和 Entity.attribute_points_total（按兑换口径由
-        血限/速限/法限反推：血限÷6＋速限×2＋法限×2）——不是局外未分配的属性点池
-        （那个池开局分配后通常是 0，且怪物/造物没有池）。调用方可显式传 attribute_points
-        覆盖（测试探针用）；缺省时由 caster 推导；两者都没有时按 0。
-        引擎口径（假设，待复核）：20X%×属性点 作为**当前法力与当前速度的平加值**
-        （向上取整），各自按法限/速限封顶；不做属性点→血/速/法兑换。
+        以发动者的属性点总数计算，向上取整，实际到账按法限封顶。
         """
         if not attribute_points and caster is not None:
             attribute_points = getattr(caster, "attribute_points_total", 0)
@@ -358,9 +348,9 @@ class DaoWenEngine:
         return {
             "dao_wen": "聚能", "x": x,
             "action_cost": 2 * x,
-            "mana_gain": gain, "speed_gain": gain,
+            "mana_gain": gain,
             "attribute_points": points,
-            "summary": f"支付{2 * x}次出手，获得等同20X%属性点的法力和速度（属性点{points}→各+{gain}）",
+            "summary": f"支付{2 * x}次出手，获得等同20X%属性点的法力（属性点{points}→+{gain}）",
         }
 
     # ---- 先天道纹：【阴阳】（2026-12-10 用户裁定：原文逐字采用）----
@@ -1587,7 +1577,7 @@ class DaoWenEngine:
         #   直接发动 → success=False + 明确文案
         #   候选枚举 → 不列入可用反应/可用动作
         caster = kwargs.get("caster")
-        # 【聚能】"你的属性点"＝发动者三维属性点总和（Entity.attribute_points_total，
+        # 【聚能】"你的属性点"＝发动者属性点总和（Entity.attribute_points_total，
         # 2026-12-02）：调用方可显式传 attribute_points；否则由 calculate_juneng 从 caster 推导。
         # 不再回退到 GameState.attribute_points（那是局外未分配的池，通常为 0）。
 

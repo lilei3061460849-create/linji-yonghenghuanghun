@@ -2056,13 +2056,6 @@ class DaowenEffectMixin:
             result["effects"].append({"type": "mana_gain", "source": caster.name,
                                       "mana_gained": gained,
                                       "mana_declared": calc["mana_gain"]})
-        if calc.get("speed_gain", 0) and target_effect_allowed(caster):
-            # 【聚能】2026-12-02：同量加到当前速度，按速限封顶（不走 attack_count 写穿：
-            # 那是旧面板字段的兼容通道，这里只动当前值）。
-            gained_speed = caster.gain_speed(int(calc["speed_gain"]))
-            result["effects"].append({"type": "speed_gain", "source": caster.name,
-                                      "speed_gained": gained_speed,
-                                      "speed_declared": int(calc["speed_gain"])})
 
         # ---- 乱葬岗（二阶）专属道纹效果 ----
         # 删除【镇尸】：与【坏死】是同一效果的两套实现，
@@ -2146,14 +2139,13 @@ class DaowenEffectMixin:
         if name == "召唤" and calc.get("summon_creations"):
             # 召唤X（先天道纹）：召唤1只【胚兽】作为造物，面板按 X。
             # 与【分裂】【招魂】共用同一套造物落地口径：同阵营、[战终]消散、
-            # 不携带道纹、不继承施法者构筑，也不产[碎片]。
+            # 天生持有先天道纹，不产[碎片]。
             creations = self._spawn_summon_creatures(caster, int(calc["summon_creations"]),
                                                      calc)
             result["effects"].append({
                 "type": "summon", "source": "召唤",
                 "creations": len(creations),
                 "blood_limit": calc.get("creation_blood_limit"),
-                "speed_limit": calc.get("creation_speed_limit"),
                 "mana_limit": calc.get("creation_mana_limit"),
                 "names": [creation.name for creation in creations],
             })

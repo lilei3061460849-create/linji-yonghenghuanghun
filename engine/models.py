@@ -1027,18 +1027,12 @@ class Entity:
 
     @property
     def attribute_points_total(self) -> int:
-        """角色三维属性点总和——【聚能】"你的属性点"取这里（2026-12-02）。
-
-        按兑换口径由血限／速限／法限反推：1点＝6[血限]、2点＝1[速限]、2点＝1[法限]，
-        即 血限÷6 ＋ 速限×2 ＋ 法限×2（血限四舍五入到整点）。不取局外未分配的
-        属性点池（GameState.attribute_points）——开局分配后那个池通常是 0，
-        而且【怪物】／【造物】根本没有池；"你的属性点"指的是角色身上的点数。
-        """
+        """【聚能】按法限和血限折算角色属性点，不计旧速限或未分配点数。"""
         try:
             blood = int(self.blood_limit)
         except (TypeError, ValueError):
             blood = 0
-        return int(round(blood / 6)) + 2 * int(self.speed_limit or 0) + 2 * int(self.mana_limit or 0)
+        return 2 * int(self.mana_limit or 0) + int(round(blood / 6))
 
     @property
     def action_count(self) -> int:
@@ -1358,7 +1352,7 @@ class Entity:
         return self.current_mana - before
 
     def gain_speed(self, amount: int) -> int:
-        """获得[速度]的统一入口（【聚能】2026-12-02），返回**实际**获得量（按速限封顶）。"""
+        """获得[速度]的统一入口，返回**实际**获得量（按速限封顶）。"""
         if amount <= 0:
             return 0
         before = self.current_speed

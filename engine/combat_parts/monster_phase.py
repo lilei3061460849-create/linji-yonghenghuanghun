@@ -497,23 +497,10 @@ class MonsterPhaseMixin:
 
     @staticmethod
     def _monster_x_exchange_cap(monster: Entity, effective_name: str) -> int:
-        """纯交换型道纹（【聚能】）的 X 上限：没有"值得换"的量就别换。
-
-        【聚能】X 支付 2X 次出手，换来等同 20X% 属性点的法力**和速度**（2026-12-02 用户
-        裁定重定义；每 X 约换 ⌈属性点×20%⌉ 点，属性点＝monster.attribute_points_total）。
-        怪物一旦把 X 顶到上限，就会把整回合出手全烧成已经满了的资源，然后既没有出手
-        打人、法力速度也都满了——这不是策略，是把自己的回合空转掉。
-
-        这里给的是**决策端的上限**（怪物自主选择时最多换到这个 X），与规则代价无关：
-        规则仍允许更大的 X；只是引擎替怪物做决策时不该主动选择"换来用不掉的资源"。
-        判定标准写成"剩余空间 / 每 X 换到的量"，与【聚能】条文同源，不另写数值表；
-        法力与速度取剩余空间较大者——换来的两者同量，任一有空间就不算白换。
-        """
+        """自主决策只换到法力满为止，不限制规则允许的 X。"""
         if effective_name != "聚能":
             return MonsterPhaseMixin._DAOWEN_X_PROBE_CAP
-        mana_space = max(0, int(monster.mana_limit) - int(monster.current_mana))
-        speed_space = max(0, int(monster.speed_limit) - int(monster.current_speed))
-        space = max(mana_space, speed_space)
+        space = max(0, int(monster.mana_limit) - int(monster.current_mana))
         if space <= 0:
             return 0
         per_x = max(1, math.ceil(int(monster.attribute_points_total) * 20 / 100))
@@ -604,7 +591,10 @@ class MonsterPhaseMixin:
         # 先完成完整闪避提交的静态校验，再支付任何代价或改变激活状态。
         # 2026-12-09 裁定：【阴阳】每击伤害由施法者自选——怪物提交接口同样透传
         # hit_damages（非法分配在计算层抛错，由 resolve 的快照回滚保证零副作用）。
-        if effective_name == "阴阳" and choice.get("hit_damages") is not None:
+        if effective_name == "召唤":
+            calc = DaoWenEngine.resolve(effective_name, effective_x, target=target, caster=monster,
+                                        creation_mana_limit=choice.get("creation_mana_limit", 0))
+        elif effective_name == "阴阳" and choice.get("hit_damages") is not None:
             calc = DaoWenEngine.resolve(effective_name, effective_x, target=target,
                                         caster=monster,
                                         hit_damages=choice.get("hit_damages"))

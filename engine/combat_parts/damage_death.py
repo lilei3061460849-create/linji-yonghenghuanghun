@@ -1235,13 +1235,12 @@ class DamageDeathMixin:
             while name in existing_names:
                 name = f"{base_name}{suffix}"
                 suffix += 1
-            blood = int(calc.get("creation_blood_limit") or 1)
-            speed = int(calc.get("creation_speed_limit") or 1)
-            mana = int(calc.get("creation_mana_limit") or 1)
+            mana = calc["creation_mana_limit"]
+            blood = calc["creation_blood_limit"]
             creation = Entity(
                 name=name, entity_type="造物",
                 blood_limit=blood, current_hp=blood,
-                speed_limit=speed, current_speed=speed,
+                speed_limit=0, current_speed=0,
                 mana_limit=mana, current_mana=mana,
                 copy_creator_runtime_id=caster.runtime_id,
             )
