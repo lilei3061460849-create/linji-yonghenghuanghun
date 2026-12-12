@@ -415,7 +415,10 @@ class StatusEffect:
         """合并同名效果，并按最后一次施加刷新来源及统一排序锚点。"""
         if self.name != other.name:
             return False
-        if self.is_permanent or other.is_permanent:
+        if self.name == "化力":
+            # 化力的次数可以叠加，但持续时间固定为1回合，不随重复施加延长。
+            self.remaining_rounds = 1
+        elif self.is_permanent or other.is_permanent:
             self.remaining_rounds = -1
         else:
             self.remaining_rounds += other.remaining_rounds
