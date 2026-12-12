@@ -932,12 +932,15 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
     def consume_action_budget(
         self, entity: Entity, count: int, *, action_label: str | None = None,
         action_type: str | None = None, apply_longxi: bool = True,
+        allow_zero: bool = False,
     ) -> Optional[dict]:
         """主动行动共用的资格、反应与出手预算结算入口。
 
+        allow_zero 供【召唤】等基础出手为0的主动行动使用；【迟滞】仍会增加实际成本。
         apply_longxi=False 仅供已在本行动入口结算过龙息的怪物阶段复用预算门禁。
         """
-        if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+        if (not isinstance(count, int) or isinstance(count, bool) or count < 0
+                or (count == 0 and not allow_zero)):
             return {"success": False, "error": "出手消耗必须是正整数"}
         if self.chenni_round_blocked(entity):
             return {"success": False,
@@ -957,7 +960,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         cost = count + max(0, int(getattr(entity, "action_cost_penalty", 0) or 0))
         remaining = max(0, budget - entity.actions_used_this_round)
         if entity.actions_used_this_round + cost > budget:
-            if count == 1:
+            if count <= 1:
                 error = (f"{entity.name}本回合出手已用完"
                          f"({entity.actions_used_this_round}/{budget}"
                          + (f"，本次行动需{cost}次" if cost > 1 else "") + ")")
