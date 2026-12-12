@@ -50,8 +50,9 @@ def test_duel_monster_submits_single_daowen_step(tmp_path, seed):
     assert acted_ref == "enemy:1"
     details = result["result"]["details"]
     assert sum("daowen_activated" in item for item in details) == 1
-    # 预演评分给阴阳 X=5 → 25 点直伤落到挑战者（单槽道纹，不附加任何攻击组）
-    assert e.state.player.current_hp == 300 - 25
+    # 按现行 X² 评分选择可支付上限 X=10 → 100 点直伤落到挑战者（单槽道纹，不附加任何攻击组）
+    assert e.state.player.current_hp == 300 - 100
+    assert e.state.enemies[1].current_mana == 0
 
 
 def test_real_slow_duel_reports_resource_timeout_without_a_verdict(tmp_path):

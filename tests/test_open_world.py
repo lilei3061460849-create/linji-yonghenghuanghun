@@ -2289,9 +2289,9 @@ def test_replay_terminates_on_a_crown_ending_instead_of_hanging():
     2026-10-31：世界层强制会合死斗已删除，这里退化为"跑完整局、终局合法、
     导出可校验"——不再要求世界自己把两名幸存者拽到地图中心。
     """
-    # 此种子实际进入等待分支，再以冠冕离场；不把战斗次数当作等待的前提。
+    # 此种子同时覆盖真实遭遇、等待和冠冕离场，能校验导出的战斗。
     replay = run_playthrough(
-        seed=1, region="龙心谷", player_name="测试轮回者",
+        seed=11, region="龙心谷", player_name="测试轮回者",
         blood_points=11, speed_points=6, mana_points=8,
     )
 
