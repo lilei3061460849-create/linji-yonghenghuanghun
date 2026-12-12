@@ -56,6 +56,7 @@ def handle_setup_attributes(engine: Any, params: Dict[str, Any]) -> Dict[str, An
     player = Entity(
         name=params.get("name", "轮回者"),
         entity_type=EntityType.REINCARNATOR.value,
+        earned_attribute_points=mana_points + blood_points,
         blood_limit=blood_limit,
         current_hp=blood_limit,
         mana_limit=mana_limit,

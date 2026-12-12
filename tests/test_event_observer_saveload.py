@@ -55,12 +55,13 @@ def test_cross_engine_load_rebinds_observer_and_event_mechanisms_fire(tmp_path):
 
     m2 = e2.state.enemies[0]
     p2 = e2.state.player
-    speed_before = p2.current_speed
+    mana_before = p2.current_mana
+    p2.mana_limit = max(p2.mana_limit, mana_before + 2)
 
-    # 命零 → 焦黑发丝（ENTITY_DIED 事件机制）必须触发
+    # 命零 → 焦黑发丝（ENTITY_DIED 事件机制）必须触发（批次二：获得法力2）
     e2.combat._apply_hostile_damage(m2, 60, source=p2)
     assert m2.is_alive is False
-    assert p2.current_speed == speed_before + 2, "跨进程读档后焦黑发丝必须生效"
+    assert p2.current_mana == mana_before + 2, "跨进程读档后焦黑发丝必须生效"
 
     # 洗劫·夺碎片（DAMAGE_APPLIED 事件机制）在加载战斗中仍生效
     state2 = e2.state
@@ -144,7 +145,8 @@ def test_cross_engine_load_continue_battle_full_round(tmp_path):
     m2 = e2.state.enemies[0]
 
     hp_before = m2.current_hp
-    sp_before = p2.current_speed
+    mana_before2 = p2.current_mana
+    p2.mana_limit = max(p2.mana_limit, mana_before2 + 2)
     shards_before = e2.state.shards
 
     # 回合 1 回始：洞察·结算/畸变·标记 等 ROUND_START 机制在加载后的引擎中照常结算
@@ -166,7 +168,7 @@ def test_cross_engine_load_continue_battle_full_round(tmp_path):
     kill_dmg = m2.current_hp + 10
     e2.combat._apply_hostile_damage(m2, kill_dmg, source=p2)
     assert m2.is_alive is False
-    assert p2.current_speed == sp_before + 2, "读档后焦黑发丝必须继续生效"
+    assert p2.current_mana == mana_before2 + 2, "读档后焦黑发丝必须继续生效"
 
     # 回终：加载后事件机制 + 回终相位照常
     e2.combat.round_end()

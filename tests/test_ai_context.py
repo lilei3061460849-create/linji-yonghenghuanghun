@@ -83,15 +83,12 @@ def test_action_digest_is_only_the_combat_action_section():
                    if relpath == "规则正文.md"}
     assert set(rule_blocks) == {"机制速查·行动", "机制速查·构造术"}, set(rule_blocks)
     body = rule_blocks["机制速查·行动"]
-    # 2026-12-01：【攻击】行动条目道纹化为【太极X】（后天道纹），战斗行动节只留指引句，
-    # 正式条文在道纹体系节；机制不变（出手X、上限＝速度×法力）。
-    # 2026-12-06：【招架】改为【庇护】衍生道纹（付法力）。
-    # 2026-12-09：删除【太极】（攻击行动随之退出），不再断言太极条文。
     assert "攻击行动即道纹【太极X】" not in body
     assert "总伤害上限＝当前速度×当前法力" not in body
     assert "攻击 X：失去 X 次出手" not in body  # 旧条目不得残留
-    assert "招架X（【庇护】的衍生道纹，对任意伤害生效" in body
-    assert "支付X点法力" in body  # 2026-12-09：招架改为支付X点法力、逐击减免
+    assert "招架X" not in body
+    assert "玩家选择道纹即直接发动" in body
+    assert "支付2X次出手。获得等同你20X%属性点的法力。" in body
     # 只摘一节：篇幅有界，且其余章节标题一个都不许出现
     assert len(body) < 3000, f"行动摘录过长，疑似整篇规则被塞进来：{len(body)} 字"
     for other in ("基础定义", "道纹体系", "核心规则", "怪物准则", "特殊事件", "通用事件池"):
@@ -120,7 +117,7 @@ def test_mechanics_digest_covers_daowen_relics_spells_and_regions():
         assert marker in daowen, marker
     for name in ("不死", "出土", "篡改", "催化", "净化", "流动", "遗忘"):
         assert f"{name}：" in daowen, "已实装效果不能因所属副本尚未开放而被摘要丢弃"
-    assert "分裂：支付：生命3X。创造X个1/1/1的造物为你而战。" in daowen
+    assert "呼唤 X：创造 X 个1/6造物为你而战。" in daowen
     assert "凋零：支付：法力10X。除[目标]外，当前生命≤X的角色立即死亡。" in daowen
     assert "沉溺：支付：法力10X。使[目标]无法经历X个回合。" in daowen
 

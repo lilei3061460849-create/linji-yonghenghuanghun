@@ -195,8 +195,9 @@ def test_wangyouxiang_registered_in_revised_relic_pool():
     engine = _new_engine("wangyou_registered")
     names = {n for n, _ in engine.RELIC_DEFS}
     assert "忘忧香" in names
-    # 当前池另含【叠鳞甲】与【寂灭面具】，共29件；缄默面具仍是事件遗物。
-    assert len(engine.RELIC_DEFS) == 29
+    # 当前池另含【叠鳞甲】与【寂灭面具】，共26件；缄默面具仍是事件遗物。
+    assert len(engine.RELIC_DEFS) == 26
+    assert names.isdisjoint({"减速", "失速冥灯", "逐影胫骨"})
     assert {"叠鳞甲", "寂灭面具"} <= names
     assert "缄默面具" not in names
     assert "共罪" not in names

@@ -95,16 +95,6 @@ class DaowenHandlersMixin:
                                    f"（不消耗出手、不支付代价）"},
             }
 
-        # 【操纵】由施法者控制目标本次行动选择；X=0 放弃不消耗名额。
-        # actor_ref 同时就是「谁在替这个角色做选择」：控制权转移后由控制者提交，
-        # 目标本人提交会被统一门禁拒绝（见 CombatEngine.caozuo_check）。
-        caozuo_error = self.combat.caozuo_check(
-            actor, "发动道纹",
-            {"controller_ref": str(params.get("controller_ref")
-                                   or params.get("actor_ref") or "")})
-        if caozuo_error:
-            return caozuo_error
-
         dw_instance = actor.dao_wen[name]
 
         if name == "真理":
@@ -127,6 +117,11 @@ class DaowenHandlersMixin:
         import inspect
         DaoWenEngine.register_all()
         requires_target = "target" in inspect.signature(DaoWenEngine._registry[name]).parameters
+        count = self.combat.selection_count(name, x, requires_target or name in ("波及", "共罪"))
+        try:
+            selections = self.combat.plan_selections(actor, count, params)
+        except ValueError as exc:
+            return {"success": False, "error": str(exc)}
         if name in ("波及", "共罪") and not (target_ref or target_name):
             # 多目标道纹：从dodge_targets取首个引用作为通用目标。
             submitted = list(params.get("dodge_targets") or [])
@@ -186,25 +181,10 @@ class DaowenHandlersMixin:
                    for entry in pact_entries):
                 return {"success": False, "error": "共罪目标的dodge/blood_shadow必须为互斥布尔值"}
         if name == "明灭":
-            picked = [str(n) for n in (params.get("relic_names") or []) if n]
-            if len(picked) != x or len(set(picked)) != x:
-                return {"success": False,
-                        "error": f"明灭X={x}必须显式指定{x}件互不重复的遗物"}
-            tgt = refs.get(target_ref) if target_ref else None
-            if tgt is None:
-                return {"success": False, "error": "明灭需要显式指定target_ref"}
-            pool = self.state.relics if tgt is self.state.player else getattr(tgt, "relics", [])
-            known = {r.name for r in pool}
-            missing = [n for n in picked if n not in known]
-            if missing:
-                return {"success": False, "error": f"明灭只能作用于目标持有的遗物：未持有{missing}"}
-            # 2026-12-11 用户裁定：【偏执】遗物别人不能改变其启用状态；只有持有者本人可以操作。
-            for relic in pool:
-                if relic.name not in picked:
-                    continue
-                if bool(getattr(relic, "is_eternal", False)) and tgt is not actor:
-                    return {"success": False,
-                            "error": f"【偏执】遗物「{relic.name}」只能由持有者本人操作，不能被【明灭】改变状态"}
+            try:
+                x, picked = self.combat.prepare_mingmie(actor, target, x, params.get("relic_names"))
+            except ValueError as exc:
+                return {"success": False, "error": str(exc)}
 
         if target is not actor and not self.combat.is_targetable(actor, target):
             locked_by = self.combat.yapo_target_lock_holder(actor, target)
@@ -224,7 +204,7 @@ class DaowenHandlersMixin:
                         "error": f"{actor.name}本回合出手已用完({actor.actions_used_this_round}/{budget})"}
 
         # 调用道纹引擎计算
-        # 保留通用第二参数通道；现行【分裂】只有X（造物数量），不再读取Y。
+        # 保留通用第二参数通道；现行【呼唤】只有X（造物数量），不再读取Y。
         daowen_y = params.get("y")
         if not isinstance(daowen_y, int) or isinstance(daowen_y, bool) or daowen_y < 1:
             daowen_y = 1
@@ -253,7 +233,7 @@ class DaowenHandlersMixin:
             if name == "怜悯":
                 resolve_kw["blocked_type"] = params.get("lianmin_cost", "法力")
             if name == "明灭":
-                resolve_kw["relic_names"] = list(params.get("relic_names") or [])
+                resolve_kw["relic_names"] = picked
             # 2026-11-08 四副本补齐：带显式选择的道纹把选择透传给计算层。
             if name in ("重铸", "回炉"):
                 resolve_kw["item_name"] = str(params.get("item_name") or "")
@@ -273,7 +253,11 @@ class DaowenHandlersMixin:
                 resolve_kw["daowen_names"] = list(params.get("daowen_names") or [])
             if name == "阴阳":
                 resolve_kw["hit_damages"] = params.get("hit_damages")
-            # 2026-12-02：【聚能】"你的属性点"＝发动者三维属性点总和，由 DaoWenEngine.resolve
+            if name == "变形":
+                resolve_kw["identity"] = params.get("identity") or ""
+            if name == "召唤":
+                resolve_kw["creation_mana_limit"] = params.get("creation_mana_limit", 0)
+            # 【聚能】属性点由 DaoWenEngine.resolve
             # 从 caster（actor）推导（Entity.attribute_points_total），这里不再透传局外属性点池。
             calc = DaoWenEngine.resolve(name, x, **resolve_kw)
             if name == "冰冻":
@@ -379,21 +363,11 @@ class DaowenHandlersMixin:
             calc["haoduo_item_kind"] = wanted_kind
 
         if name in ("重铸", "回炉"):
-            # 与【豪夺】同口径：无可操作消耗品/多件未指定时必须在扣费前拒绝。
-            item_names = [i.name for i in self.combat._consumable_holder_list(target)
-                          if getattr(i, "current_uses", None) is not None]
-            if not item_names:
-                return {"success": False,
-                        "error": f"【{name}】{target.name}没有消耗品，本次发动不成立，不支付代价"}
-            wanted_item = str(params.get("item_name") or "").strip()
-            if wanted_item and wanted_item not in item_names:
-                return {"success": False,
-                        "error": f"【{name}】目标没有消耗品「{wanted_item}」，可选 {item_names}"}
-            if not wanted_item and len(item_names) > 1 and actor is self.state.player:
-                return {"success": False,
-                        "error": f"【{name}】{target.name}有多件消耗品{item_names}，必须用item_name显式指定"}
             key = "recast_item_name" if name == "重铸" else "reforge_destroy_item_name"
-            calc[key] = wanted_item or item_names[0]
+            try:
+                calc[key] = self.combat.prepare_durability_item(actor, target, name, calc.get(key)).name
+            except ValueError as exc:
+                return {"success": False, "error": str(exc)}
 
         if name == "借尸":
             corpses = [e for e in getattr(self.state, "dead_monsters", []) or []]
@@ -572,6 +546,7 @@ class DaowenHandlersMixin:
             wave_count=(x if name == "共罪" else int(calc.get("mark_targets", 0))),
             activation_x=x,
         )
+        self.combat.commit_selections(actor, selections)
         self.combat.pay_daowen_cooldown(name,calc,actor)
         if name == "共罪":
             # 共罪：把本次实际提交并接受的目标整组交给效果层，不再写死两个字段。
@@ -701,12 +676,6 @@ class DaowenHandlersMixin:
             return {"success": False, "error": built["error"]}
         # 定义是一个主动行动，固定1手；效果步骤在实际施法时逐步支付，
         # 自动触发不再额外收费。阶级仍用于定义约束，不再是预付价格。
-        caozuo_error = self.combat.caozuo_check(
-            player, "自定义法术",
-            {"controller_ref": str(params.get("controller_ref")
-                                   or params.get("actor_ref") or "")})
-        if caozuo_error:
-            return caozuo_error
         tier = built["spell"].rank
         budget_error = self._consume_actions_or_error(
             player, 1, action_type="define_spell")
@@ -1110,9 +1079,10 @@ class DaowenHandlersMixin:
             return {"success": False,
                     "error": (f"【{recipient.name}】没有空余死者之页承载【{name}】；"
                               "本次发现保留，腾出空页后可重试")}
+        spec = derivative_rules.BY_NAME.get(name)
         recipient.dao_wen[name] = DaoWenInstance(DaoWen(
-            name=name, formula=f"{name}X", cost_type="消耗",
-            cost_formula="X", effect_formula=""))
+            name=name, formula=f"{name}X", cost_type=spec.cost_kind if spec else "消耗",
+            cost_formula=spec.cost_text if spec else "X", effect_formula=spec.effect_text if spec else ""))
         state.pending_derivative_choices = []
         state.pending_derivative_parent = ""
         state.pending_derivative_recipient = ""

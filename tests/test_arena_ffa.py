@@ -30,9 +30,6 @@ def _lineup(n: int = 2) -> list[dict]:
     return [dict(d) for d in eligible[:n]]
 
 
-# 2026-10-25：怪物攻击并入玩家同一套面板后，击数＝[攻击次数]＝当前速度。
-# 这里统一用 X=1 发动候选道纹：满 X 发动的【变形】会把法力付光再与速度互换，
-# 结果当回合速度归零、可出手击数变成 0（那是真实后果，不是本文件要测的东西）。
 def _prepare(e):
     prep = e.execute_action("prepare_monster_phase", {})
     assert prep["success"], prep.get("error")
@@ -187,6 +184,8 @@ def test_free_actions_switch_no_longer_allows_bundled_submission():
 
     def dao(o):
         cand = {"name": o["name"], "x": 1, "dodge": False, "blood_shadow": False}
+        if o["name"] == "变形":
+            cand["identity"] = "怪物"
         if o.get("requires_target"):
             cand["target_ref"] = ref
         return cand
@@ -234,6 +233,8 @@ def test_free_actions_round_advances_even_without_attacks():
         assert opts, "测试怪应当有合法道纹"
         target_ref = actor["attack_target_options"][0]["ref"]
         dx = {"name": opts[0]["name"], "x": 1, "dodge": False, "blood_shadow": False}
+        if opts[0]["name"] == "变形":
+            dx["identity"] = "怪物"
         if opts[0].get("requires_target"):
             dx["target_ref"] = target_ref
         choice = {"actor_ref": actor["actor_ref"], "daowen": dx, "attack_actions": []}
@@ -290,7 +291,7 @@ def test_self_kill_rule_has_teeth():
 def test_ffa_kill_is_rewarded():
     """击杀对手 = 加分（适应度里含击杀项，且赢家不为 0）。"""
     res = arena.run_match(_lineup(2), dict(arena.DEFAULT_WEIGHTS), seed=0, max_rounds=8,
-                          setup=lambda e: setattr(e.state.enemies[1], "current_hp", 1))
+                          setup=lambda e: setattr(e.state.enemies[0], "current_hp", 1))
     killer = [i for i, s in res["stats"].items() if s["kills"] > 0]
     assert killer, "应当出现击杀"
     assert res["stats"][killer[0]]["self_kill"] is False

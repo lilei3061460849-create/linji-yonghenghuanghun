@@ -179,7 +179,7 @@ class RuleSync:
         for line_number, line in enumerate(lines, 1):
             # 标准格式：道纹X（可选说明）：效果；副本正文统一使用此格式。
             standard = re.match(
-                r"^(?:\d+\.)?([\u4e00-\u9fff]{2})X(?:（[^）]*）)?[：:](.+)$", line)
+                r"^(?:\d+\.)?【?([\u4e00-\u9fff]{2})\s*X】?(?:（[^）]*）)?[：:](.+)$", line)
             if standard:
                 name, description = standard.groups()
                 if is_common_only(name):
@@ -343,7 +343,7 @@ class RuleSync:
                 if item["kind"] == "relic"]
 
     def extract_items_from_file(self, filepath: str = "物品索引.md") -> list[dict]:
-        """从物品索引的 Markdown 标题结构提取遗物、消耗品与法器。
+        """所有物品均为遗物；章节记录来源或持有特征，不决定种类。
 
         重名条目或没有效果正文的条目属于非法配置，会立即拒绝。
         """
@@ -378,16 +378,11 @@ class RuleSync:
             if not body:
                 raise ValueError(f"物品条目缺少效果正文：{name}")
 
-            if "消耗品" in current_section:
-                kind = "consumable"
-            elif "法器" in current_section:
-                kind = "artifact"
-            else:
-                kind = "relic"
             items.append({
                 "name": name,
-                "kind": kind,
-                "category": current_section,
+                "kind": "relic",
+                "category": "遗物",
+                "section": current_section,
                 "effect": "\n".join(body),
                 "source": filepath,
             })

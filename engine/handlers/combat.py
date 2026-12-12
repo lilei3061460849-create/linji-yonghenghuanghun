@@ -116,15 +116,7 @@ class CombatHandlersMixin:
                 "instruction": "请为每个actors条目提交完整选择后调用resolve_monster_phase"}
 
     def _monster_phase_submitter(self, choices, explicit_ref: str) -> str:
-        """monster_phase 提交者（runtime_id）：显式 controller_ref 优先；缺省时，若本次
-        提交里有被**玩家**【操纵】的行动者，则提交者就是玩家（怪物阶段只由玩家侧
-        客户端驱动，被操纵的怪物的选择权在玩家手里，省略 controller_ref 等于"玩家替它选"）。
-        控制者不是玩家（怪物操纵怪物等）时无法推断，返回空串，由门禁按规则拒绝。
-
-        2026-12-02 补：此前所有客户端（网页、推演/学习器驱动）都不传 controller_ref，
-        玩家一旦发动【操纵】，之后的怪物阶段就永远被拒、战斗卡死（整局报"map combat
-        did not reach a legal battle end"）。本推断只认"玩家是控制者"这一种情形。
-        """
+        """兼容由玩家客户端代交目标的旧请求；不代交行动选择。"""
         if explicit_ref:
             return explicit_ref
         player = self.state.player
@@ -168,10 +160,6 @@ class CombatHandlersMixin:
         try:
             results = self.combat.resolve_monster_phase(
                 params.get("choices"), prepared=pending["options"],
-                # 【操纵】：params.controller_ref 是提交这次选择的人。缺省时按下面的
-                # 推断补齐（见 _monster_phase_submitter）：怪物阶段从来由玩家侧客户端
-                # （网页/推演驱动）提交，被玩家【操纵】的怪物，其选择权本就在玩家手里，
-                # 省略即视为"玩家在替它选"；控制者不是玩家时仍为空串，门禁照旧拒绝。
                 submitter_ref=self._monster_phase_submitter(params.get("choices"),
                                                            str(params.get("controller_ref") or "")),
             )
@@ -242,8 +230,6 @@ class CombatHandlersMixin:
         prefix, index, ally = candidate
         ally_ref = f"{prefix}:{index}"
         target = min(enemies, key=lambda e: e.current_hp)
-        # 物品与行动同一口径：被【操纵】的同伴，其物品选择权在控制者手里，
-        # 引擎按规则写死的自主扫描不得代它选（详见 npc_consumables 的边界说明）。
         entry = {"ally": ally.name, "actions": [],
                  "consumables": auto_use_consumables(self.combat, ally)}
         cast = None
@@ -260,12 +246,16 @@ class CombatHandlersMixin:
                 if daowen_x < 1:
                     continue
                 extra = {}
+                if params.get("target_ref"):
+                    extra["controller_ref"] = params.get("controller_ref") or "player:0"
+                if name == "变形":
+                    extra["identity"] = "造物"
                 if name == "阴阳":
                     # 默认逐击分配：X 次，每次 X 点（总和 X²，满足上限）。
                     extra["hit_damages"] = [daowen_x] * daowen_x
                 use = self._execute_nested_action("use_daowen", {
                     "actor_ref": ally_ref, "daowen_name": name, "x": daowen_x,
-                    "target_ref": f"enemy:{self.state.enemies.index(target)}",
+                    "target_ref": params.get("target_ref") or f"enemy:{self.state.enemies.index(target)}",
                     "dodge": False, "blood_shadow": False, "trigger_spell_choices": {}, **extra})
                 if use.get("success"):
                     return {"kind": "daowen", "name": name, "target": target.name,
@@ -385,6 +375,7 @@ class CombatHandlersMixin:
                         spell_target_ref = next((ref for ref, ent in refs.items() if ent is target), "")
                         cast = self._execute_nested_action("cast", {
                             "actor_ref": ally_ref, "huangfu_spell": daowen,
+                            "controller_ref": params.get("controller_ref") or "player:0",
                             "target_ref": spell_target_ref, "steps": steps,
                             "max_iterations": params.get("spell_max_iterations")})
                         if not cast.get("success"):
@@ -409,6 +400,7 @@ class CombatHandlersMixin:
                                      f"（一池制余量不足或代价付不起）"}
                 use = self._execute_nested_action("use_daowen", {
                     "actor_ref": ally_ref, "daowen_name": daowen, "x": daowen_x,
+                    "controller_ref": params.get("controller_ref") or "player:0",
                     "target_ref": target_ref,
                     "dodge": False, "blood_shadow": False, "trigger_spell_choices": {}})
                 if not use.get("success"):
@@ -638,6 +630,7 @@ class CombatHandlersMixin:
         # 事件流按场重置：只在本场战斗内可观测，避免长模拟无界增长。
         self.state.combat_events = []
         self.state.current_round = 0
+        self.state.reset_sculpture_checks()
         self.combat.reset_monster_activation()
         self.combat._priority_passes = 0
         self.combat._ended_turn_sides.clear()
@@ -837,6 +830,7 @@ class CombatHandlersMixin:
         relic_end = self.combat.process_relics(TriggerTiming.BATTLE_END)
         # 【交易】发现的遗物只在本场战斗内有效：战终结算完再移除。
         cleared_battle_relics = self._clear_battle_only_relics()
+        self.state.reset_sculpture_checks()
         # 2026-12-10 裁定：启用槽上限/临时突破/战终收口已删除，遗物状态由明灭负责。
         disabled_relics = []
         # 全局法术【战终】：必须在本函数下方"清除局内状态/法力相关计数"之前
@@ -955,9 +949,6 @@ class CombatHandlersMixin:
             for attr in runtime_counter_attrs:
                 if hasattr(entity, attr):
                     delattr(entity, attr)
-            if hasattr(entity, "_bianxing_original"):
-                entity.attack_power, entity.attack_count = entity._bianxing_original
-                delattr(entity, "_bianxing_original")
         scoped_rollbacks = self.state.rollback_scoped_effects(EffectScope.BATTLE.value)
         self.state.rollback_scoped_effects(EffectScope.ROUND.value)
         # 生命周期（Part 6）：battle 作用域的法术绑定随战终失效。

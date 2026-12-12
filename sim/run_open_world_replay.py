@@ -29,11 +29,9 @@ from sim.produce_real_winners import (
 )
 
 SEED = 1
-# 录像用的固定加点：原始怪物道纹收敛为 {全力, 必中} 后，1 号种子在默认面板
-# (9/8/8) 下连一场普通遭遇都碰不上（另一名最终候选先被世界威胁淘汰，终局走
-# sole survivor），回放校验因此不过。13/6/6 是同一颗种子里仍能打到普通遭遇、
-# 且通过全部终局校验的那套面板。
-CANONICAL_BUILD = {"blood_points": 13, "speed_points": 6, "mana_points": 6}
+# 固定种子 1，25 点配置。现行阴阳按 X² 结算，旧 13/6/6 在普通遭遇中死亡。
+# 11/6/8 覆盖实际地图战斗和冠冕离场；不要求玩家取胜，也不跳过失败校验。
+CANONICAL_BUILD = {"blood_points": 11, "speed_points": 6, "mana_points": 8}
 MAX_WORLD_TURNS = 120  # Safety ceiling only; hitting it is an incomplete run, never a win.
 OUT = ROOT / "data" / "open_world_replay"
 PLAYER_NAME = "测试轮回者"
@@ -78,14 +76,8 @@ def _cast_innate_attack(engine: GameEngine, actor_ref: str) -> dict[str, Any] | 
         instance = actor.dao_wen.get(name)
         if instance is None or not instance.can_use():
             continue
-        # X 取"伤害总额最大"的那一档：阴阳每击伤害＝**支付后**的当前法力，
-        # 所以一次付清（X=法力）会打出 0 点——总伤＝(法力−X)×X，在 X≈法力/2 处取峰。
-        mana = int(actor.current_mana)
-        best_x, best_damage = 0, 0
-        for candidate in range(1, mana + 1):
-            total = (mana - candidate) * candidate
-            if total > best_damage:
-                best_x, best_damage = candidate, total
+        # 阴阳默认 X 击各 X 点，最大总伤取可支付的最大 X。
+        best_x = int(actor.current_mana)
         if best_x < 1:
             continue
         result = engine.execute_action("use_daowen", {
@@ -149,11 +141,7 @@ def fight(engine: GameEngine, encounter_id: str, timeline: list[dict[str, Any]],
                 redemption = call(engine, "resolve_redemption", {"option": "终结"})
                 timeline.append({"type": "redemption", "result": redemption})
             if not engine.state.player.is_alive:
-                # fight() 的契约是返回结局字符串；此前这里返回 dict，
-                # 调用方按 `outcome == "player_dead"` 判定时永远不成立，
-                # 于是玩家阵亡被记成兜底的 "player died"（甚至误判为未结束）。
-                replays.append(_save_battle_replay(engine, encounter_id, "player_dead"))
-                return "player_dead"
+                break  # 统一导出战斗结果；雕塑是永久离场，不是阵亡。
             call(engine, "round_start")
             continue
         if engine.state.duel_turn == "player_side":
@@ -183,7 +171,8 @@ def fight(engine: GameEngine, encounter_id: str, timeline: list[dict[str, Any]],
         redemption = call(engine, "resolve_redemption", {"option": "终结"})
         timeline.append({"type": "redemption", "result": redemption})
 
-    outcome = ("player_dead" if not engine.state.player.is_alive else
+    outcome = ("player_sculptured" if engine.state.player.is_sculptured else
+               "player_dead" if not engine.state.player.is_alive else
                "player_won" if not _has_remaining_enemies(engine) else "stopped")
     replays.append(_save_battle_replay(engine, encounter_id, outcome))
     timeline.append({"type": "battle_snapshot", "world_turn": world.clock.turn,
@@ -363,6 +352,9 @@ def _run_playthrough_impl(seed: int = SEED, max_world_turns: int = MAX_WORLD_TUR
             encounter = encounter_for_player(engine)
             if encounter is not None:
                 outcome = fight(engine, encounter.encounter_id, timeline, replays)
+                if outcome == "player_sculptured":
+                    stop_reason = "player sculptured in map encounter"
+                    break
                 if outcome == "player_dead":
                     stop_reason = "player died in map encounter"
                     break

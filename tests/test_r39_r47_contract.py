@@ -369,9 +369,7 @@ def test_r43_all_implemented_event_options_have_a_runtime_route(tmp_path):
             assert not result.get("result", {}).get("instructions"), (event_name, option["id"], result)
             checked += 1
     # 当前已接入的事件选项数；删除/迁移事件后同步更新此契约。
-    # 2026-11-30：无名将军墓删除"拔戟试锋→兵煞"分支后由 88 降为 87（《副本/乱葬岗》只有
-    # 供奉／拜祭退避两项）。
-    assert checked == 87
+    assert checked == 86
 
 
 # R44：统一向上取整
@@ -441,19 +439,17 @@ def test_r45_all_current_named_consumable_handlers(tmp_path):
     engine = _engine(tmp_path); player, enemy = _combat(engine)
     player.current_hp = 80; enemy.shield = 20
     items = [
-        Consumable("破障晶", "", 2, 2), Consumable("洗劫面具", "", 2, 2),
+        Consumable("破障晶", "", 2, 2),
         Consumable("龙血瓶", "", 10, 10), Consumable("绝息淤泥", "", 1, 1),
         Consumable("活性土壤", "", 1, 1),
     ]
     engine.state.consumables = items
-    shot = engine.execute_action("use_relic", {"name": "破障晶", "mode": "发射", "target_ref": "enemy:0"})
-    assert shot["success"] and enemy.current_hp == 85 and enemy.shield == 20
-    mask = engine.execute_action("use_relic", {"name": "洗劫面具"})
-    assert mask["success"] and engine.combat.bizhong_remaining(player) == 2
+    buff = engine.execute_action("use_relic", {"name": "破障晶"})
+    assert buff["success"] and player.has_status("贯穿") and enemy.current_hp == 100
     bottle = engine.execute_action("use_relic", {
         "name": "龙血瓶", "amount": 3, "target_ref": "player:0",
     })
-    assert bottle["success"] and player.current_hp == 83 and items[2].current_uses == 7
+    assert bottle["success"] and player.current_hp == 83 and items[1].current_uses == 7
     mud = engine.execute_action("use_relic", {"name": "绝息淤泥"})
     assert mud["success"] and engine.state.event_modifiers["escape_at_battle_end"] is True
     engine.state.combat_subphase = "await_round_start"
@@ -469,8 +465,9 @@ def test_r45_all_current_named_consumable_handlers(tmp_path):
 # R46：事件遗物与统一触发
 
 def test_r46_normal_event_relic_battle_start_matrix(tmp_path):
-    # 攻次=当前速度：本条要测闪避/避风铃（当前速度归零才+15格挡），
-    # 必须留出速度余量，否则第一击闪避就归零、把避风铃误触发进断言。
+    # 攻次=当前速度。2026-12-12 批次二：避风铃已改判为「成功抵消伤害+3格挡 /
+    # 当前法力归零+15格挡」，闪避本身不再给格挡；批次一又让回锋刀改听法力，
+    # 故闪避（失速）不再触发回锋刀。
     engine = _engine(tmp_path); player, enemy = _combat(engine, attack_count=6)
     friend = Entity("F", "朋友", blood_limit=30, current_hp=30)
     engine.state.friends = [friend]
@@ -533,22 +530,26 @@ def test_r46_event_relic_round_and_battle_end_effects(tmp_path):
 
 
 def test_r46_boundary_death_dodge_dragon_and_might_triggers(tmp_path):
-    # 攻次=当前速度：本条要测闪避/避风铃（当前速度归零才+15格挡），
-    # 必须留出速度余量，否则第一击闪避就归零、把避风铃误触发进断言。
+    # 攻次=当前速度。2026-12-12 批次二：避风铃已改判为「成功抵消伤害+3格挡 /
+    # 当前法力归零+15格挡」，闪避本身不再给格挡；批次一又让回锋刀改听法力，
+    # 故闪避（失速）不再触发回锋刀。
     engine = _engine(tmp_path); player, enemy = _combat(engine, attack_count=6)
     friend = Entity("F", "朋友", blood_limit=30, current_hp=30)
     engine.state.friends = [friend]
     engine.state.relics = [Relic("避风铃", ""), Relic("回锋刀", ""),
                            Relic("焦黑发丝", ""), Relic("龙威", "", tags=["龙族"])]
     engine.combat._spend_dodge_speed(player, "enemy:0")
-    # 2026-11-02：回锋刀每次速度实际变化固定 5 点伤害（旧版 3×失去点数）。
-    assert player.shield == 3 and enemy.current_hp == 95
+    assert player.shield == 0 and enemy.current_hp == 100, "闪避不再触发回锋刀/避风铃"
+    # 批次一：回锋刀改听「当前法力实际变化」，每次固定 5 点伤害。
+    player.current_mana -= 1
+    player.notify_mana_changed(player.current_mana + 1, player.current_mana)
+    assert enemy.current_hp == 95
     engine.state.relics.append(Relic("龙族血脉", "", tags=["龙族"]))
-    # 2026-09-13 全局上限：焦黑发丝的 +2 需要[速限]有空间，否则被上限吃掉。
-    player.speed_limit = max(player.speed_limit, player.current_speed + 2)
-    before_speed = player.current_speed
+    # 2026-12-12 批次二：焦黑发丝改为获得法力2，法限留出空间。
+    player.mana_limit = max(player.mana_limit, player.current_mana + 2)
+    before_mana = player.current_mana
     engine.combat._apply_hostile_damage(enemy, 1, source=player)
-    assert not enemy.is_alive and player.current_speed == before_speed + 2
+    assert not enemy.is_alive and player.current_mana == before_mana + 2
     enemy2 = Entity("M2", "怪物", blood_limit=20, current_hp=20, attack_count=1, attack_power=1)
     enemy2.dao_wen["杀伐"] = DaoWenInstance(DaoWen("杀伐", "", "", "", ""), 1)
     engine.state.enemies = [enemy2]

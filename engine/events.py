@@ -22,7 +22,7 @@ EVENT_RELICS = {
     # 重做：旧战始疲惫与战终恢复效果废止，改为被动。
     "苍白之花": "你的当前法力可以超出[法限]",
     "缄默面具": "无法再使用任何附带「代价」的道纹，每场[战终][法限]+X",
-    "焦黑发丝": "每当场上有一个怪物死亡时，你的速度+2",
+    "焦黑发丝": "每当场上有一个怪物死亡时，你获得2点法力",
     "皮衣": "上回合失去生命时，下回合获得等量格挡",
     "帮派令": "[战始]获得【洗劫3】",
     "防弹插板": "[血限]+10，且[战始]获得15格挡",
@@ -41,7 +41,7 @@ TWISTED_TOOL_LIBRARY = {
     "储能电池": (3, "立即获得12点法力。"),
     "急救箱": (2, "使自身获得[回复25]，并清除自身身上一种“持续X”的负面减益。"),
     "干扰仪": (2, "使全场所有敌方[目标]本回合无法发动自身道纹"),
-    "高爆手雷": (2, "对一个[目标]造成15点伤害，并使其本回合攻击次数-1"),
+    "高爆手雷": (2, "对一个[目标]造成15点伤害，并使其本回合出手次数-1"),
     "万钧印": (3, "有[目标]发动攻击时，可将其改为该攻击者对自己发动攻击；每触发一次消耗1点耐久。"),
 }
 
@@ -50,10 +50,9 @@ EVENT_CONSUMABLES = {
     "绝息淤泥": (1, "使用后屏蔽自身灵魂位置，使本次[战终]立刻逃脱"),
     "活性土壤": (1, "[战始]可失去X法力，以X点属性点打造一名[朋友]"),
     "假钞贴": (2, "使用后获得20[假碎片]"),
-    "破障晶": (2, "发射：对目标造成15点忽略格挡与闪避的伤害；破障：自身伤害无视格挡持续1回合"),
+    "破障晶": (2, "你造成的伤害无视格挡，持续1。"),
     "灼罪钉": (1, "对[目标]施加加害状态，使其每次受到伤害+1，持续2回合"),
     "怒火针": (1, "对一名存活目标施加愤怒，使其法力消耗减半，持续2回合"),
-    "洗劫面具": (2, "使自身下2次攻击附带【必中】"),
     "赤泉囊": (6, "局外使用后产生8点恢复量；下两场[战始]失去4生命"),
     "龙血瓶": (10, "储存超出血限的回复量，并可自由提取分配"),
 }
@@ -175,6 +174,12 @@ class EventPool:
             self.current = None
 
 
+def _event_mana_cost(text: str) -> int:
+    """只识别选项首个支付字段，不误扣道纹说明或获得法力的数值。"""
+    match = re.match(r"^[^：，。]+：法力(\d+)(?:[，。；]|$)", text)
+    return int(match.group(1)) if match else 0
+
+
 def _event_preflight(text: str, engine, params: dict) -> Optional[str]:
     """在任何支付或随机前校验条件与完整参数。"""
     player = engine.state.player
@@ -198,6 +203,7 @@ def _event_preflight(text: str, engine, params: dict) -> Optional[str]:
     fatigue = sum(int(v) for v in re.findall(r"速度\s*(\d+)", text))
     cost_share_ref = params.get("cost_share_target_ref", "")
     numeric_costs = {
+        "法力": _event_mana_cost(text),
         "生命": bleed, "血限": aging, "枯竭": exhaustion,
         "法限": shrink, "速度": fatigue,
     }
@@ -503,9 +509,9 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             _pay_numeric("枯竭", 3)
             applied.append("枯竭3")
             engine.state.consumables.append(Consumable(
-                name="镇魂铁钉", effect="对[目标]施加【束缚2】；若[目标]是轮回者，可选择耐久额外-1使其速度归零",
+                name="镇魂铁钉", effect="对[目标]施加【束缚2】；若[目标]是轮回者，可选择额外消耗1点耐久，使其当前法力归零",
                 current_uses=3, max_uses=3))
-            applied.append("获得消耗品镇魂铁钉（耐久3/3）")
+            applied.append("获得遗物镇魂铁钉（耐久3/3）")
             return {"applied": applied, "instructions": instructions}
         if text.startswith("贴符加固"):
             memory_cost = 1
@@ -582,29 +588,6 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             applied.append(f"获得{x}张黄符")
             return {"applied": applied, "instructions": instructions}
         # 选项3挂门离开：无事发生
-
-    if event_name == "无名将军墓":
-        # 条文只有两个选项：供奉／拜祭退避（《副本/乱葬岗》）。
-        # 旧「拔戟试锋→兵煞」分支已删除：它不在条文里，且附煞机制早已废止
-        # （DaoWen.sha_qi 只作旧存档兼容字段），留着就是一条无人可走的隐性特例。
-        if text.startswith("供奉"):
-            _pay_numeric("碎片", 20)
-            applied.append("失去20碎片")
-            ally = next((a for a in engine.state.friends + engine.state.employees if a.is_alive), None)
-            if ally is not None:
-                from .models import Relic
-                # 【重甲兵躯】新版为「无法闪避，招架不再消耗速度」，
-                # 不再附带[血限]+15，故此处只发放遗物本体，不改面板。
-                ally.relics.append(Relic(name="重甲兵躯", effect="你无法闪避，招架不再消耗速度"))
-                applied.append(f"{ally.name}获得重甲兵躯")
-            else:
-                from .models import Relic
-                gained = Relic(name="重甲兵躯", effect="你无法闪避，招架不再消耗速度")
-                engine.state.relics.append(gained)
-                engine.state.note_relic_gained(gained)
-                applied.append("无队友，自身获得重甲兵躯")
-            return {"applied": applied, "instructions": instructions}
-        # 选项3拜祭退避：无事发生
 
     # ---- 专属具名事件：龙心谷"追求者"（面板与道纹数值均为文档写死的固定值，不走通用正则） ----
     if event_name == "追求者":
@@ -839,6 +822,9 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             _pay_numeric("生命", hp)
             applied.append(f"生命{hp}")
 
+    if mana_cost := _event_mana_cost(text):
+        _pay_numeric("法力", mana_cost)
+        applied.append(f"法力{mana_cost}")
     # 现行资源支付名；旧支付词只在存档读入边界归一，不在这里保留另一套玩法。
     for m in re.finditer(r'生命\s*(\d+)', text):
         hurt(int(m.group(1)))

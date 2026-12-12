@@ -5,8 +5,9 @@
 1. **全系统除法一律向上取整**：`ceil(M/N)=(M+N-1)//N`。共罪组内每个角色只占
    1 份名额（去重），每份都扣 `ceil(M/N)`，**严禁**随机分配余数——2 人分担
    1 点生命时两人各扣 1 点，而不是一人 1、一人 0。
-2. **【回锋刀】**：当前速度发生**实际变化**（增加或减少）即触发，每次固定
-   **5 点**伤害；缺 `dodge_relic_target_ref` 时自动取缺省目标，绝不抛错。
+2. **【回锋刀】**：当前法力发生**实际变化**（增加或减少）即触发，每次固定
+   **5 点**伤害；缺目标引用时自动取缺省目标，绝不抛错。
+   （2026-12-12 批次一裁定由速度迁移到法力，速度变化不再触发。）
 3. **反向豁免道纹**（【凋零】【压迫】）与【波及】的多目标：所有被选中的
    `[目标]` 属于**同一个豁免集合**，绝不能分次循环导致 A 杀 B、B 杀 A。
 """
@@ -28,6 +29,7 @@ from engine.models import Entity, GameState, Relic, StatusEffect
 def _state() -> tuple[GameState, CombatEngine, Entity, Entity]:
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=60, current_hp=60,
+                    mana_limit=10, current_mana=10,
                     speed_limit=10, current_speed=10)
     enemy = Entity("M", "怪物", blood_limit=100, current_hp=100)
     state.player = player
@@ -104,24 +106,25 @@ def _with_huifeng(state: GameState) -> None:
     state.relics = [Relic("回锋刀", "")]
 
 
-def test_huifeng_triggers_on_speed_gain_with_fixed_five_damage():
+def test_huifeng_triggers_on_mana_gain_with_fixed_five_damage():
     state, combat, player, enemy = _state()
     _with_huifeng(state)
     combat._remember_huifeng_target(player, "enemy:0")
-    player.current_speed = 5          # 留出加速空间，否则上限把变化吃掉
+    player.current_mana = 3          # 留出加蓝空间，否则法限把变化吃掉
     hp = enemy.current_hp
-    gained = combat._gain_speed(player, 3)
+    gained = player.gain_mana(3)
     assert gained == 3
     assert enemy.current_hp == hp - 5          # 固定5点，不再是3×点数
 
 
-def test_huifeng_triggers_on_speed_loss_with_fixed_five_damage():
+def test_huifeng_triggers_on_mana_loss_with_fixed_five_damage():
     state, combat, player, enemy = _state()
     _with_huifeng(state)
     combat._remember_huifeng_target(player, "enemy:0")
+    player.current_mana = 6
     hp = enemy.current_hp
-    combat._lose_current_speed(player, 4)
-    assert player.current_speed == 6
+    assert player.spend_mana(4) is True
+    assert player.current_mana == 2
     assert enemy.current_hp == hp - 5
 
 
@@ -129,8 +132,9 @@ def test_huifeng_autopicks_default_target_without_explicit_ref_1v1():
     """1v1 且调用方没有提交目标引用：自动打唯一的敌对存活单位，不抛错。"""
     state, combat, player, enemy = _state()
     _with_huifeng(state)
+    player.current_mana = 6
     hp = enemy.current_hp
-    combat._lose_current_speed(player, 1)      # 无 relic_target_ref
+    player.spend_mana(1)      # 无 relic_target_ref
     assert enemy.current_hp == hp - 5
 
 
@@ -140,23 +144,36 @@ def test_huifeng_defaults_to_current_spell_target_when_several_enemies():
     second = Entity("M2", "怪物", blood_limit=100, current_hp=100)
     state.enemies = [first, second]
     _with_huifeng(state)
+    player.current_mana = 6
     hp_first, hp_second = first.current_hp, second.current_hp
     combat._huifeng_spell_target = second
     try:
-        combat._lose_current_speed(player, 1)
+        player.spend_mana(1)
     finally:
         combat._huifeng_spell_target = None
     assert second.current_hp == hp_second - 5
     assert first.current_hp == hp_first
 
 
-def test_huifeng_does_not_fire_when_speed_is_capped_by_limit():
-    """速限封顶导致当前速度没有实际变化 → 不触发。"""
+def test_huifeng_does_not_fire_when_mana_is_capped_by_limit():
+    """法限封顶导致当前法力没有实际变化 → 不触发。"""
     state, combat, player, enemy = _state()
     _with_huifeng(state)
-    player.current_speed = player.speed_limit
+    player.current_mana = player.mana_limit
     hp = enemy.current_hp
-    assert combat._gain_speed(player, 2) == 0
+    assert player.gain_mana(2) == 0
+    assert enemy.current_hp == hp
+
+
+def test_huifeng_does_not_fire_on_speed_change_any_more():
+    """批次一改判后，速度变化（获得/失去）不再触发回锋刀。"""
+    state, combat, player, enemy = _state()
+    _with_huifeng(state)
+    combat._remember_huifeng_target(player, "enemy:0")
+    player.current_speed = 5
+    hp = enemy.current_hp
+    combat._gain_speed(player, 2)
+    combat._lose_current_speed(player, 2)
     assert enemy.current_hp == hp
 
 

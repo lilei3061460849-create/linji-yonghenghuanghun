@@ -14,11 +14,11 @@
 """
 from typing import Optional
 MONSTER_SELF_DAOWEN = {
-    "庇护", "再生", "固执", "疯狂", "全力", "龙鳞",
+    "庇护", "化力", "逃离", "再生", "固执", "疯狂", "全力", "龙鳞",
     "狂暴", "必中", "超频", "急速", "加速", "飞行", "自食", "招魂", "变形",
     "净化", "消灾", "增殖", "假钞",
     # 怪物面板实测补充（2026-08-21 分类覆盖审计）：
-    "分裂",  # 分裂：命零创造自身造物 → 自用
+    "呼唤",  # 呼唤：主动创造同阵营造物 → 自用
     "逆鳞",  # 逆鳞：目标受伤积层→下次伤害加成 → 怪物自用（自强化）
     "背负",  # 背负：目标受伤由自身承担 → 怪物无友方，自施=无操作（不帮玩家）
 }
@@ -74,7 +74,7 @@ MONSTER_DAOWEN_MECH = {
     "必中", "飞行",
     # 转化（自身机制）
     # 副本专属（纯机制：无直接对敌伤害/控制收益）
-    "变形", "分裂", "消灾", "招魂",
+    "变形", "呼唤", "消灾", "招魂",
 }
 # 2026-11-01：通用道纹补入优先级表。
 # 操作／迟滞都是对敌限制，归控制组；
@@ -153,6 +153,8 @@ def pick_monster_daowen_x(engine, monster, option, choice_tpl: dict, token: str)
     for x in sorted({1, max(1, max_x // 2), max_x}):
         trial = copy.deepcopy(choice_tpl)
         trial["daowen"]["x"] = x
+        from engine.monster_phase_submit import choose_daowen_extras
+        choose_daowen_extras(option, trial["daowen"])
         out = preview.preview("resolve_monster_phase",
                               {"token": token, "choices": [trial]})
         res = out.get("result") or {}

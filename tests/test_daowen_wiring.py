@@ -318,7 +318,7 @@ def test_relicized_trigger_daowen_registry_and_flight_is_real_daowen():
     engine = _engine("bone_angel_no_flight")
     bone_angel = _monster(engine, name="骨天使", hp=30, atk=7, ap=3)
     _give(bone_angel, "变形")
-    calc = DaoWenEngine.resolve("变形", 1, target=bone_angel, caster=bone_angel)
+    calc = DaoWenEngine.resolve("变形", 1, target=bone_angel, caster=bone_angel, identity="微光者")
     engine.combat.apply_daowen_effect("变形", calc, bone_angel, bone_angel)
     assert not bone_angel.has_status("飞行"), "【变形】不得附带飞行状态"
 

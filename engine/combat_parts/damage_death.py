@@ -1,5 +1,5 @@
 """CombatEngine 分片：伤害上下文、生命损失记录、承露、「失去生命后」统一拦截与绑定、统一死亡判定、
-血限变化、敌对伤害、_on_entity_death、分裂克隆、碎片/封印/洗劫等公共辅助
+血限变化、敌对伤害、_on_entity_death、造物入场、碎片/封印/洗劫等公共辅助
 
 方法体自 engine/combat.py 原样搬来（逐字节），行为与对外契约不变；
 CombatEngine 仍是唯一入口（门面类继承本 Mixin）。
@@ -382,6 +382,42 @@ class DamageDeathMixin:
                 if e is entity:
                     return True
         return False
+
+    def _on_entity_departed(self, entity: Entity, reason: str = "") -> None:
+        """统一离场通知：朋友/员工永久离场时同样结算【送别】。"""
+        self._settle_farewell(entity)
+
+    def _settle_farewell(self, departed: Entity) -> None:
+        """【送别】：朋友/员工死亡或离场时，持有者继承其剩余法力。
+
+        死亡与永久离场走同一个结算点（`_on_entity_death` 与离场入口都会到这里）；
+        用持有者的 `farewell_settled[runtime_id]=剩余法力` 幂等，避免死亡管线
+        （离场→命零、两次通知）重复继承同一份法力。
+        """
+        if departed is None:
+            return
+        if not any(getattr(departed, "entity_type", "") == kind for kind in ("朋友", "员工")):
+            return
+        # 条文是「你的[朋友]或[员工]」：持有人在己方轮回者一侧，不看单位自己的 relics
+        # （朋友/员工自带遗物不继承该条）。
+        owner = self.state.player
+        if owner is None or owner is departed or not owner.is_alive:
+            return
+        if not self.state._relic_active(owner, "送别"):
+            return
+        rid = getattr(departed, "runtime_id", "")
+        if not rid:
+            return
+        settled = owner.farewell_settled
+        mana = max(0, int(getattr(departed, "current_mana", 0) or 0))
+        if rid in settled and settled[rid] >= mana:
+            return
+        settled[rid] = mana
+        if mana <= 0:
+            return
+        departed.current_mana = 0
+        gained = owner.gain_mana(mana)
+        self.clamp_immortal_body(owner)
 
     def _on_entity_hp_fallen(self, entity: Entity, old: int, new: int) -> None:
         """Entity.__setattr__ 兜底钩子：任何未被既有入口接管的生命下降都走这里。
@@ -984,6 +1020,7 @@ class DamageDeathMixin:
 
         previous_hp_loss_ctx = self._hp_loss_ctx
         self._hp_loss_ctx = damage_ctx
+        previous_shield = getattr(target, "shield", 0)
         try:
             detail = target.take_damage(
                 amount, apply_type,
@@ -993,6 +1030,11 @@ class DamageDeathMixin:
         finally:
             self._hp_loss_ctx = previous_hp_loss_ctx
         self._attach_damage_context(detail, damage_ctx, legacy_ctx)
+        # 【避风铃】（2026-12-12 批次一裁定）：每次成功抵消伤害后获得3点格挡。
+        absorbed = max(0, previous_shield - getattr(target, "shield", 0))
+        if absorbed > 0 and target.is_alive and self._relic_active(target, "避风铃"):
+            target.gain_shield(3)
+            detail["avoid_wind_shield"] = 3
         actual = detail.get("actual_damage", 0)
         actual_life_loss = max(0, detail.get("hp_before", target.current_hp)
                                - detail.get("hp_after", target.current_hp))
@@ -1130,6 +1172,8 @@ class DamageDeathMixin:
             return
         if getattr(entity, "_death_triggers_emitted", False):
             return
+        # 【送别】（2026-12-12 批次二裁定）：朋友/员工死亡或离场时，持有者继承其剩余法力。
+        self._settle_farewell(entity)
         parent = normalize_context(ctx)
         # 死因优先级：离场原因 > 调用方显式给出的死亡上下文 subtype > 兜底 hp_zero。
         # （【迷失】【迷失·命零】【凡庸】【尸爆】等特殊死因靠这一步才能留在 _death_ctx 里。）
@@ -1176,72 +1220,34 @@ class DamageDeathMixin:
             yaoguai_recovery = self._recover_dormant_yaoguai_on_monster_death(entity, death_ctx)
             if yaoguai_recovery:
                 entity._death_ctx["yaoguai_recovery"] = yaoguai_recovery
-        # 【分裂】只在主动发动时创造造物（见 _spawn_fenlie_creations），
-        # [命零]不再附带创生效果。
 
-    def _spawn_fenlie_creations(self, caster, count: int) -> list[Entity]:
-        """【分裂】创造 count 个独立的1血限/1速限/1法限造物。"""
-        with resolution_frame(self, KIND_SPLIT, "分裂",
-                              getattr(caster, "name", "?"), count):
-            return self._spawn_fenlie_creations_inner(caster, count)
-
-    def _spawn_fenlie_creations_inner(self, caster, count: int) -> list[Entity]:
-        """分裂实现体；造物不读取或继承施法者构筑。"""
-        creations = []
-        for _ in range(max(0, count)):
-            existing_names = {
-                entity.name for entity in (
-                    [self.state.player] + list(self.state.friends)
-                    + list(self.state.employees) + list(self.state.temp_friends)
-                    + list(self.state.enemies)
-                ) if entity is not None
-            }
-            base_name = f"{caster.name}·造物"
-            name = base_name
-            suffix = 2
-            while name in existing_names:
-                name = f"{base_name}{suffix}"
-                suffix += 1
-            creation = Entity(
-                name=name, entity_type="造物",
-                blood_limit=1, current_hp=1,
-                mana_limit=1, current_mana=1,
-                speed_limit=1, current_speed=1,
-                attack_count=1, attack_power=1,
-                copy_creator_runtime_id=caster.runtime_id,
-            )
-            self._bind_hp_hook(creation)
-            if self.state.on_enemy_side(caster):
-                self.state.enemies.append(creation)
-            else:
-                self.state.temp_friends.append(creation)
-            creations.append(creation)
-        return creations
+    def _spawn_huhuan_creations(self, caster, count: int) -> list[Entity]:
+        """与召唤共用造物入场管线，并保留独立的创生结算帧。"""
+        from ..derivatives import calculation
+        with resolution_frame(self, KIND_SPLIT, "呼唤", caster.name, count):
+            return self._spawn_summon_creatures(caster, count, calculation("呼唤", count))
 
     def _spawn_summon_creatures(self, caster, count: int, calc: dict) -> list[Entity]:
-        """【召唤】的胚兽落地：与【分裂】同一套造物口径，面板取自 calc。"""
+        """同一批造物共用面板，名字、运行身份和后续状态各自独立。"""
         creations = []
-        for _ in range(max(0, count)):
-            existing_names = {
-                entity.name for entity in (
-                    [self.state.player] + list(self.state.friends)
-                    + list(self.state.employees) + list(self.state.temp_friends)
-                    + list(self.state.enemies)
-                ) if entity is not None
-            }
-            base_name = f"{caster.name}·胚兽"
-            name = base_name
-            suffix = 2
+        existing_names = {
+            entity.name for entity in (
+                [self.state.player] + list(self.state.friends) + list(self.state.employees)
+                + list(self.state.temp_friends) + list(self.state.enemies)
+            ) if entity is not None
+        }
+        base_name = f"{caster.name}·" + ("胚兽" if calc["dao_wen"] == "召唤" else "造物")
+        name, suffix = base_name, 2
+        mana, blood = calc["creation_mana_limit"], calc["creation_blood_limit"]
+        for _ in range(count):
             while name in existing_names:
                 name = f"{base_name}{suffix}"
                 suffix += 1
-            blood = int(calc.get("creation_blood_limit") or 1)
-            speed = int(calc.get("creation_speed_limit") or 1)
-            mana = int(calc.get("creation_mana_limit") or 1)
+            existing_names.add(name)
             creation = Entity(
                 name=name, entity_type="造物",
                 blood_limit=blood, current_hp=blood,
-                speed_limit=speed, current_speed=speed,
+                speed_limit=0, current_speed=0,
                 mana_limit=mana, current_mana=mana,
                 copy_creator_runtime_id=caster.runtime_id,
             )

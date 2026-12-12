@@ -2,8 +2,8 @@
 
 规则口径（物品索引·自由结晶；规则正文·凡庸/救赎）：
 - 凡庸怪物炸裂掉落【自由结晶】（1/1）；
-- 对[目标]使用后，使其随机付出一种代价，共计10（随机池＝生命/血限/枯竭/
-  法限/速度/失忆/异变/冷却八种数值代价；唯一不入池）；
+- 对[目标]使用后，使其随机付出一种代价，共计10（随机池＝生命/法限/枯竭/
+  血限/失忆/异变/冷却七种数值代价；唯一不入池）；
 - 若目标是生命≤20%[血限]的怪物，代价结算后仍存活的，强制触发救赎事件
   （保留绕过常规异变条件的强制例外）；
 - 1/1 用完即耗尽。
@@ -99,7 +99,7 @@ def test_free_crystal_aging_cost_on_healthy_monster(tmp_path, single_cost):
 
 def test_free_crystal_forces_redemption_on_low_hp_monster(tmp_path, single_cost):
     """正常路径：生命≤20%血限的怪物被强制救赎——即使持有原始道纹。"""
-    single_cost("速度")
+    single_cost("枯竭")
     engine = _engine(tmp_path)
     _battle_state(engine)
     monster = Entity("垂死怪", "怪物", blood_limit=100, current_hp=20,
@@ -115,7 +115,7 @@ def test_free_crystal_forces_redemption_on_low_hp_monster(tmp_path, single_cost)
         "name": "自由结晶", "target_ref": "enemy:0"})
 
     assert r["success"], r
-    assert monster.current_speed == 0, "速度10应扣光当前速度"
+    assert monster.pending_exhaust_mana == 10 and monster.current_speed == 10
     assert r["result"]["redemption"] is not None, "≤20%血限必须强制救赎"
     assert engine.state.pending_redemption is not None
     assert engine.state.pending_redemption["cause"] == "free_crystal"
@@ -231,21 +231,26 @@ def test_settle_free_crystal_cost_covers_all_eight_types(tmp_path):
     engine._settle_free_crystal_cost(bled, "生命", 10)
     assert bled.current_hp == 90
 
-    # 血限/法限/速度结算对应面板；枯竭只登记下一次战始扣蓝。
+    # 法限/血限结算对应面板；枯竭只登记下一次战始扣蓝。
     aged = Entity("血限靶", "怪物", blood_limit=100, current_hp=100,
                   mana_limit=20, current_mana=20, speed_limit=8, current_speed=8)
     engine._settle_free_crystal_cost(aged, "血限", 10)
     engine._settle_free_crystal_cost(aged, "枯竭", 10)
     engine._settle_free_crystal_cost(aged, "萎缩", 10)  # 旧存档输入迁移为法限
-    engine._settle_free_crystal_cost(aged, "速度", 10)
     assert aged.blood_limit == 90
     assert aged.mana_limit == 10 and aged.current_mana == 10
     assert aged.pending_exhaust_mana == 10
-    assert aged.speed_limit == 8 and aged.current_speed == 0
+    assert aged.speed_limit == aged.current_speed == 8
+
+
+def test_free_crystal_has_seven_costs_no_speed_or_replacement():
+    assert set(engine_api.FREE_CRYSTAL_COST_POOL) == {"生命", "法限", "枯竭", "血限", "失忆", "异变", "冷却"}
+    assert len(engine_api.FREE_CRYSTAL_COST_POOL) == 7
+    assert engine_api.FREE_CRYSTAL_COST_AMOUNT == 10
 
 
 def test_free_crystal_retains_forced_mutation_exception(tmp_path, single_cost):
-    single_cost("速度")
+    single_cost("枯竭")
     engine = _engine(tmp_path)
     _battle_state(engine)
     monster = Entity("高异变怪", "怪物", blood_limit=100, current_hp=20,

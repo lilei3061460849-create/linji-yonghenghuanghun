@@ -60,6 +60,7 @@ _DEFAULT_EFFECT_RATE = {
     "ignore_shield": 5,      # 5X 点
     "life_loss": 5,          # 5X 点
     "others_life_loss": 5,   # 5X 点
+    "summon": 1,
     "mana_gain": 1,          # X 点法力
     "heal": 4,               # 4X 点回复
     "growth_heal": 8,        # 8X 点回复，且计入累计治疗量时按双倍
@@ -114,7 +115,9 @@ DERIVATIVE_SPECS: tuple[DerivativeSpec, ...] = (
                    "支付：法力X", _SHAFA_OTHERS,
                    "代价是法力X（不是速度）。除目标外所有角色失去生命；"
                    "把[目标]选成自己就是「敌方与友方全体失血、你不失血」。", 5),
-    # 聚能：基础收益由支付X次出手取得；衍生收益保持固定倍率。
+    DerivativeSpec("呼唤", "召唤", "", 0, "summon", "", "创造 X 个1/6造物为你而战。",
+                   "每个造物法限1、血限6，X决定数量。"),
+    # 聚能：基础收益由支付2X次出手取得；衍生收益保持固定倍率。
     DerivativeSpec("燃命", "聚能", "生命", 4, "mana_gain",
                    "支付：生命4X", _JUNENG_GAIN,
                    "生命通道：4:1 已是最简比，且与【再生】闭环守恒，不可抬。"),
@@ -160,6 +163,7 @@ def unregister_custom_derivative(name: str) -> None:
 # 燃血→燃命、折寿→折年、疾贷→搏命、舍力→献锋；竭伐（枯竭通道）与伪伐（假碎片
 # 通道）两条途径被用户取消，旧档按「最接近的现役条目」落地：竭伐→连击、伪伐→买命。
 DERIVATIVE_ALIASES: dict[str, str] = {
+    "分裂": "呼唤",
     "连珠": "虚耗",
     "血伐": "断脉",
     "竭伐": "连击",
@@ -236,6 +240,7 @@ _COST_FIELDS = {
 #   others_life_loss  除目标外所有角色失去生命（群体，含自己与友方）
 #   mana_gain / heal  同母本同域收益
 _EFFECT_FIELDS = {
+    "summon": "summon_creations",
     "multi_hit": "hits",
     "damage": "target_damage",
     "ignore_shield": "target_damage",
@@ -251,6 +256,15 @@ _EFFECT_FIELDS = {
 def calculation(name: str, x: int, target=None) -> dict:
     """生成一条衍生道纹的标准 calc（与 DaoWenEngine 其它条目同形）。"""
     spec = spec_of(name)
+    if spec.effect_kind == "summon":
+        if type(x) is not int or x < 0:
+            raise ValueError(f"{name}X必须是非负整数")
+        return {
+            "dao_wen": name, "x": x, "derivative_of": spec.parent,
+            "summon_creations": spec.effect_amount(x),
+            "creation_mana_limit": 1, "creation_blood_limit": 6,
+            "summary": spec.effect_text.replace("X", str(x)),
+        }
     cost_type, cost_key = _COST_FIELDS[spec.cost_kind]
     amount = spec.rate * x
     target_name = target.name if target is not None else "未选定目标"
@@ -314,6 +328,8 @@ def calculation(name: str, x: int, target=None) -> dict:
 def docstring_of(name: str) -> str:
     """供 `全道纹索引` 生成器解析的单行条文（格式与其它 calculate_* 一致）。"""
     spec = spec_of(name)
+    if not spec.cost_text:
+        return f"{name} X：{spec.effect_text}"
     return f"{name}X：{spec.cost_text}。{spec.effect_text}"
 
 
@@ -333,7 +349,7 @@ def calculator_for(name: str):
 
     calc.__name__ = f"calculate_{name}"
     calc.__doc__ = docstring_of(name)
-    if spec.effect_kind in ("mana_gain", "self_heal"):
+    if spec.effect_kind in ("mana_gain", "self_heal", "summon"):
         setattr(calc, "__signature__", inspect.Signature([
             inspect.Parameter("x", inspect.Parameter.POSITIONAL_OR_KEYWORD,
                               annotation=int),
@@ -346,12 +362,14 @@ def validate() -> None:
     assert len(DERIVATIVE_SPECS) == len(BY_NAME), "衍生道纹重名"
     for spec in DERIVATIVE_SPECS:
         assert len(spec.name) == 2, f"衍生道纹名必须二字：{spec.name}"
-        assert spec.cost_kind in _COST_FIELDS, f"非法支付途径：{spec.name}"
+        if spec.cost_kind:
+            assert spec.cost_kind in _COST_FIELDS and spec.rate >= 1, f"非法支付途径：{spec.name}"
+        else:
+            assert spec.rate == 0 and not spec.cost_text and spec.effect_kind == "summon"
         assert spec.effect_kind in _EFFECT_FIELDS, f"非法效果形态：{spec.name}"
         assert not is_derivative(spec.parent), f"母本不得是衍生道纹：{spec.parent}"
-        assert spec.rate >= 1, f"汇率必须为正整数：{spec.name}"
         # 母本与衍生必须同域：杀伐域只产出「失去生命」，聚能域只产法力，再生域只回复，
-        domain = {"multi_hit": "杀伐", "damage": "杀伐", "ignore_shield": "杀伐",
+        domain = {"summon": "召唤", "multi_hit": "杀伐", "damage": "杀伐", "ignore_shield": "杀伐",
                   "life_loss": "杀伐", "others_life_loss": "杀伐",
                   "mana_gain": "聚能", "heal": "再生",
                   "growth_heal": "再生", "self_heal": "再生",

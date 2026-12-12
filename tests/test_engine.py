@@ -425,18 +425,13 @@ def test_full_flow():
 
 
 def test_sculpture_and_proliferation():
-    """测试雕塑（攻击力归0）与癌变（恢复达阈值）路径"""
+    """测试雕塑（连续两个回终法力为0）与癌变（恢复达阈值）路径"""
     print("\n=== 测试：雕塑 / 癌变 胜利路径 ===")
     from engine.combat import CombatEngine
     from engine.dice import DiceEngine
     from engine.models import GameState
 
-    # --- 雕塑：把攻击力打到0 ---
     state = GameState()
-    # DM裁定 2026-09-09：轮回者有普攻面板（初始 1×1），且雕塑不再排除轮回者——
-    # 夹具必须给出合法面板，否则本条要测的「怪物雕塑」会被玩家自己的雕塑干扰。
-    # DM裁定 2026-09-10：轮回者攻次=当前速度、攻力=当前法力，写 attack_count/attack_power
-    # 面板无效——必须给当前速度/当前法力，否则玩家自己先满足雕塑条件、干扰本条断言。
     player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
                     speed_limit=1, current_speed=1, mana_limit=1, current_mana=1)
     state.player = player
@@ -444,15 +439,17 @@ def test_sculpture_and_proliferation():
                attack_count=2, attack_power=10)
     state.enemies.append(m)
     combat = CombatEngine(state, DiceEngine())
-    m.attack_power = 0  # 模拟被弱化/僵化到0
-    m.attack_count = 0  # DM裁定 2026-09-10：雕塑触发条件为攻次与攻力**都**为0
+    m.current_mana = 0
+    state.current_round = 1
+    assert not combat.settle_victory_paths()
+    state.current_round = 2
     paths = combat.settle_victory_paths()
     assert any(p["type"] == "sculpture" for p in paths), "应触发雕塑"
     assert m.is_sculptured and not m.is_alive
     sc = [c for c in state.consumables if c.kind == "sculpture"][0]
     assert sc.name == "石像鬼雕塑"
     assert sc.current_uses == 5  # 100血限×5%=5
-    print(f"  ✓ 攻击力归0→触发雕塑，生成【{sc.name}】（{sc.current_uses}/{sc.max_uses}）")
+    print(f"  ✓ 连续两回终零法力→触发雕塑，生成【{sc.name}】（{sc.current_uses}/{sc.max_uses}）")
     # 使用雕塑造伤
     target = Entity(name="靶怪", entity_type="怪物", blood_limit=50, current_hp=50)
     state.enemies.append(target)
@@ -541,12 +538,11 @@ def test_daowen_effects_wired():
     assert engine.state.shards == shards_before, "烁金销毁碎片，玩家不获得"
     print(f"  ✓ 烁金：靶怪碎片20→0，玩家碎片不变")
 
-    # 变形（自身攻击力/攻击次数互换）：玩家默认 0×0，互换后仍为 0×0，只验证逻辑跑通
     engine.state.player.actions_used_this_round = 0
     engine.state.duel_turn = "player_side"
-    r = engine.execute_action("use_daowen", {"daowen_name":"变形","x":1})
+    r = engine.execute_action("use_daowen", {"daowen_name":"变形","x":1,"target_ref":"player:0","identity":"微光者"})
     assert r["success"], r
-    print("  ✓ 变形：攻击力/攻击次数互换执行成功")
+    assert player.entity_type == "微光者"
     print("  ✓ 道纹效果落地测试通过")
 
 
@@ -614,25 +610,30 @@ def test_relic_effects():
     from engine.combat import CombatEngine
     from engine.dice import DiceEngine
 
-    # 避风铃：闪避+3挡
+    # 避风铃（2026-12-12 批次二）：成功抵消伤害后+3格挡；闪避不再给格挡。
     st = GameState(); st.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60, speed_limit=8, current_speed=8)
     st.relics = [Relic(name="避风铃", effect="")]
     m = Entity(name="打手", entity_type="怪物", blood_limit=120, current_hp=120, attack_count=1, attack_power=10)
     st.enemies.append(m)
     combat = CombatEngine(st, DiceEngine())
     r = combat.resolve_attack(m, st.player, dodge=True)
-    assert r["dodge_success"] and st.player.shield == 3, f"避风铃应+3挡，实{st.player.shield}"
-    print("  ✓ 避风铃：闪避后+3格挡")
+    assert r["dodge_success"] and st.player.shield == 0, f"闪避不再给格挡，实{st.player.shield}"
+    st.player.shield = 50
+    combat._apply_hostile_damage(st.player, 10, source=m)
+    assert st.player.shield == 43, f"抵消10伤后应+3挡，实{st.player.shield}"
+    print("  ✓ 避风铃：抵消伤害后+3格挡")
 
-    # 回锋刀：回始对敌造伤(3×失速)
-    st2 = GameState(); st2.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60, speed_limit=8, current_speed=5)
+    # 回锋刀（2026-12-12 批次一）：[回始]对敌造 3×(法限−当前法力) 伤
+    st2 = GameState(); st2.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
+                                           mana_limit=8, current_mana=5,
+                                           speed_limit=8, current_speed=5)
     st2.relics = [Relic(name="回锋刀", effect="")]
     m2 = Entity(name="靶", entity_type="怪物", blood_limit=120, current_hp=120, attack_count=1, attack_power=1)
     st2.enemies.append(m2)
     combat2 = CombatEngine(st2, DiceEngine())
     combat2.round_start({"回锋刀": {"enemy_index": 0}})  # 显式选择回锋刀目标
-    assert m2.current_hp < 120, f"回锋刀应造伤，实HP{m2.current_hp}"
-    print(f"  ✓ 回锋刀：回始造伤(失速3→9伤)，靶HP120→{m2.current_hp}")
+    assert m2.current_hp == 120 - 9, f"回锋刀应造9伤，实HP{m2.current_hp}"
+    print(f"  ✓ 回锋刀：回始造伤(法限缺口3→9伤)，靶HP120→{m2.current_hp}")
 
     # 第一杯（重做）：你受到的[回复]与失去的生命翻倍；
     # 旧「免疫癌变」（原钱袋效果）条款已废止 → 持有者照样癌变。

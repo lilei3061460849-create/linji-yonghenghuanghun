@@ -187,9 +187,10 @@ def test_normal_hand_grenade():
     assert r["result"]["damage"] == 15
     assert m.current_hp == 85
     assert m.has_status("手雷减攻")
-    # 正文：本回合攻击次数-1。出手数不变，每出手少打一下。
-    # 2026-12-09 攻击流程删除后怪物攻击出手恒为 0，「每出手少打一下」没有可作用
-    # 的入口；状态照挂、面板不得被改写（否则会误触雕塑）。
+    assert engine.combat.single_round_action_count(m) == 1
+    assert m.effective_attack_count() == m.current_speed
+    m.tick_status_effects()
+    assert engine.combat.single_round_action_count(m) == 2
     assert engine.combat._monster_attack_actions(m, set()) == 0
     assert m.attack_count == 3, "面板攻击次数不应被改写（否则会误触雕塑）"
 

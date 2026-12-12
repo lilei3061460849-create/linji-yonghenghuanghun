@@ -39,13 +39,18 @@ class SupplyOutputAuditTests(unittest.TestCase):
         self.assertEqual(t.current_hp, 100000 - 12 * 4)
 
     def test_gear_overclock_fatigue_cycle_feeds_huifeng(self):
+        # 倍速齿轮已按批次二改判为「获得法力翻倍」，不再放大速度；本用例保留
+        # 【回锋刀】双向触发链，并钉死齿轮对速度循环不再生效。
         c = arena('倍速齿轮', '回锋刀');p = c.state.player;t = c.state.enemies[0]
+        p.current_speed = 1
         c._remember_huifeng_target(p, 'enemy:0')
-        before = p.current_speed, p.current_mana, p.speed_limit, p.current_hp
         for _ in range(12):
             cast_paid(c, '超频', 1)
-            cast_paid(c, '搏命', 2)
-        self.assertEqual((p.current_speed, p.current_mana, p.speed_limit, p.current_hp), before)
+            cast_paid(c, '搏命', 1)
+        # 超频 +1 / 搏命 -1：齿轮不再翻倍速度，速度回到 1；超频支付法力1后
+        # 由【倍速齿轮】按获得法力翻倍补回，故法力净额不变。
+        self.assertEqual((p.current_speed, p.current_mana, p.speed_limit, p.current_hp),
+                         (1, 20, 10, 90))
         # 2026-11-02：回锋刀双向触发，每轮"超频(加速) + 搏命(失速)"各 5 点 → 10 点。
         self.assertEqual(t.current_hp, 100000 - 12 * 10)
 

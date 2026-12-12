@@ -13,7 +13,7 @@ import math
 from ..action_registry import ACTION_REGISTRY
 from ..consumables import WING_EMBER, make_wing_item
 from ..dm_rulings import Interrupt
-from ..enums import EffectPolarity, EffectScope, InterruptType
+from ..enums import EffectPolarity, EffectScope, InterruptType, normalize_payment_type
 from ..events import TWISTED_TOOL_LIBRARY
 from ..models import DaoWen, DaoWenInstance
 from ..yaoguai import BANNER_NAME
@@ -202,13 +202,12 @@ class EndgameHandlersMixin:
     @ACTION_REGISTRY.action("select_shared_dragon_heart", group="endgame")
     def _action_select_shared_dragon_heart(self, params: dict) -> dict:
         """共心环(龙心谷终音)：[战始]选定自身拥有的一枚【××龙心】类型，本场自身/朋友/员工均可用它抵消同类型代价"""
-        if "共心环" not in self.state.artifacts_owned:
+        if not self.state._relic_active(self.state.player, "共心环"):
             return {"success": False, "error": "没有共心环"}
         if self.state.shared_dragon_heart_type:
             return {"success": False, "error": "共心环本场战始已经选择龙心"}
-        heart_type = params.get("dragon_heart_type", "")
-        heart = next((c for c in self.state.consumables
-                      if c.kind == "dragon_heart" and c.dragon_heart_type == heart_type), None)
+        heart_type = normalize_payment_type(params.get("dragon_heart_type", ""))
+        heart = self.combat.available_dragon_heart(self.state.player, heart_type)
         if heart is None:
             return {"success": False, "error": f"自身没有持有{heart_type}龙心"}
         self.state.shared_dragon_heart_type = heart_type
@@ -310,7 +309,7 @@ class EndgameHandlersMixin:
             "amount": 12, "tags": {"relic"},
         })
         heart_name = params.get("dragon_heart", "")
-        heart = next((c for c in self.state.consumables if c.name == heart_name and c.kind == "dragon_heart"), None)
+        heart = next((c for c in self.combat.owned_dragon_hearts() if c.name == heart_name), None)
         if heart is not None:
             heart.current_uses += 6
             heart.max_uses += 6

@@ -429,9 +429,12 @@ class AvailableActionsMixin:
         actions = [{"action_type": "round_start", "params_schema": round_start_schema}]
         if "黑金名片" in self.state.artifacts_owned:
             actions.insert(0, {"action_type": "use_black_card", "params_schema": {}})
-        if "共心环" in self.state.artifacts_owned:
+        if (not self.state.shared_dragon_heart_type
+                and self.state._relic_active(self.state.player, "共心环")):
             actions.insert(0, {"action_type": "select_shared_dragon_heart",
-                               "params_schema": {"dragon_heart_type": "owned cost type"}})
+                               "params_schema": {"dragon_heart_type": [
+                                   cost for cost in sorted(self.combat.DRAGON_HEART_COSTS)
+                                   if self.combat.available_dragon_heart(self.state.player, cost)]}})
         if "罪业金库" in self.state.artifacts_owned:
             actions.insert(0, {"action_type": "use_crime_vault", "params_schema": {"x": "integer"}})
         if self.state.in_final_duel:
@@ -739,25 +742,27 @@ class AvailableActionsMixin:
             }})
         # E3：可用遗物统一通过 use_relic 暴露（含原消耗品与有耐久遗物）。
         seen_names = set()
-        for source in (list(getattr(self.state, "consumables", []) or []),
-                       [r for r in getattr(self.state, "relics", []) or []
-                        if getattr(r, "current_uses", None) is not None]):
-            for item in source:
-                if item.is_depleted or getattr(item, "current_uses", None) is None:
-                    continue
-                if item.name in seen_names:
-                    continue
-                seen_names.add(item.name)
-                schema: dict[str, Any] = {"name": item.name, "target_ref": target_options}
-                entry: dict[str, Any] = {"action_type": "use_relic",
-                                         "params_schema": schema,
-                                         "uses_remaining": item.current_uses}
-                if item.name == "破障晶":
-                    schema["mode"] = {"发射": "15点伤害，无视格挡与闪避", "破障": "自身本回合伤害无视格挡"}
-                if item.name in WING_MODES:
-                    schema["mode"] = dict(WING_MODES[item.name])
-                    entry["note"] = "翼类遗物：每次使用选一个 mode，耗 1 点耐久"
-                actions.append(entry)
+        for item in self.state.held_relics(player):
+            custom = custom_resources.get_relic(item.name)
+            if custom is not None and custom.spec.get("trigger"):
+                continue
+            if (custom is None and item.current_uses is None) or self.state.sealed_relics.get(item.name, 0) > 0:
+                continue
+            if item.is_depleted or not item.enabled or item.affected_by_status(player, "锈蚀"):
+                continue
+            if item.name in seen_names:
+                continue
+            seen_names.add(item.name)
+            schema: dict[str, Any] = {"name": item.name, "target_ref": target_options}
+            entry: dict[str, Any] = {"action_type": "use_relic",
+                                     "params_schema": schema,
+                                     "uses_remaining": item.current_uses}
+            if item.name == "镇魂铁钉" and item.current_uses >= 2:
+                schema["zero_mana"] = "可选布尔值，仅轮回者目标，额外消耗1点耐久使其法力归零"
+            if item.name in WING_MODES:
+                schema["mode"] = dict(WING_MODES[item.name])
+                entry["note"] = "翼类遗物：每次使用选一个 mode，耗 1 点耐久"
+            actions.append(entry)
         plight_options = self.combat.get_plight_evolution_options()
         actions.append({"action_type": "declare_evolution", "available": bool(plight_options),
                         "params_schema": {"monster": "string", "daowen": "string", "x": "integer"},
@@ -835,7 +840,7 @@ class AvailableActionsMixin:
         actions.append({
             "action_type": "derive_daowen",
             "params_schema": {
-                "source_daowen": derivative_parents or "需先持有母本道纹（杀伐／聚能／再生）",
+                "source_daowen": derivative_parents or "需先持有母本道纹（杀伐／聚能／再生／召唤）",
                 "recipient": "player（默认）或现存朋友/员工/临时朋友名称或runtime_id",
                 "cost": "【转换】×1 + 血限2 + 灵魂碎片3",
                 "note": "从该母本衍生池随机列出至多3个未持有选项，随后用 "
@@ -863,24 +868,11 @@ class AvailableActionsMixin:
 
         Issue #150 A 项：行动菜单不能按身份写死。这里的规则只有一条——
         **按该实体实际持有的能力生成行动**，与玩家侧同一套资格规则；
-        控制权不在这名角色手里时（【操纵】），它没有自己的选择，菜单由控制者决定，
-        因此不再替它列菜单，而是直接公布控制者身份。
+        【操纵】只改变选中目标的提交者，不隐藏本人行动菜单。
 
         保留的领域差异：只有领域规则授权的那部分（例如怪物阶段快照）才另立协议，
         不复写一遍"哪些道纹能发、目标怎么选"。
         """
-        controller_ref = self.combat.caozuo_controller_ref(actor)
-        if controller_ref and controller_ref != str(actor.runtime_id):
-            return [{
-                "action_type": "controlled_actor",
-                "params_schema": {"controller_ref": controller_ref,
-                                  "actor_ref": actor_ref},
-                "available": False,
-                "note": (f"{actor.name}的行动选择权在{self.combat.caozuo_controller_of(actor).name if self.combat.caozuo_controller_of(actor) else '其控制者'}"
-                         f"手里（【{self.combat.caozuo_status_of(actor).name}】）："
-                         f"本次行动须由控制者用 controller_ref={controller_ref} 提交，"
-                         "角色本人不能自行选择"),
-            }]
         actions: list[dict] = []
         for name, instance in actor.dao_wen.items():
                 if not actor.can_use_daowen(name):
@@ -910,7 +902,7 @@ class AvailableActionsMixin:
     def _max_legal_daowen_x(self, actor: Entity, name: str, y: int = 1) -> int:
         """按真实代价口径枚举当前可提交的最大X，不把当前法力直接冒充上限。
 
-        y 为预留双参数第二参数；现行【分裂】只有X（造物数量），不读取Y。
+        y 为预留双参数第二参数；现行【呼唤】只有X（造物数量），不读取Y。
         【真理】的X=陈述句数：只受实际写出的句子上限约束，
         这里给出一个宽松上限，最终以提交的陈述句数为准。
         """

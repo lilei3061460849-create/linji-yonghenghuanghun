@@ -75,14 +75,16 @@ class TestStructure20261108:
 
     @pytest.mark.parametrize("region,expected", [
         ("龙心谷", {"淬火", "炽热", "百炼", "锈蚀", "锻造", "熔化", "回炉", "重铸"}),
-        ("乱葬岗", {"分裂", "合体", "化尸", "勾魂", "招魂", "凋零", "立冢", "借尸"}),
+        ("乱葬岗", {"合体", "化尸", "勾魂", "招魂", "凋零", "立冢", "借尸"}),
         ("永夜庭", {"血契", "共罪", "怜悯", "索取", "不死", "永生", "逆血", "初拥"}),
         ("荒疫古城", {"出土", "感染", "原初", "唯一", "净化", "病变", "催化", "重演"}),
     ])
     def test_final_tetrahedra(self, region, expected):
         from engine.gamedata import UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN
         assert len(ResonanceEngine.tetrahedra_of_region(region)) == 2
-        assert set(ResonanceEngine.nodes_of_region(region)) == expected
+        from engine.daowen import DELETED_DAOWEN_SLOTS
+        slots = {DELETED_DAOWEN_SLOTS["分裂"]} if region == "乱葬岗" else set()
+        assert set(ResonanceEngine.nodes_of_region(region)) == expected | slots
         pool = (UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN if region == "永夜庭"
                 else REGION_EXCLUSIVE_DAOWEN[region])
         assert {n for n, r in pool.items() if r == region} == expected \

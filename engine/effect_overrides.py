@@ -8,7 +8,6 @@ STATUS_DOMAINS = {
     '强化': frozenset({'attack_power'}),
     '弱化': frozenset({'attack_power'}),
     '龙族利爪': frozenset({'attack_power'}),
-    '手雷减攻': frozenset({'attack_count'}),
 }
 
 

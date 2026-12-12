@@ -52,7 +52,10 @@ PANEL = re.compile(r'^([\u4e00-\u9fff\w·]+)[（(](\d+)(?:[×x](\d+)|/(\d+))/(\d
 effects, costs, params_of = {}, {}, {}
 for name, fn in DaoWenEngine._registry.items():
     rule_definition = DAOWEN_RULES.get(name)
-    if rule_definition is not None:
+    if name in derivative_rules.BY_NAME and not derivative_rules.spec_of(name).cost_text:
+        costs[name] = "—"
+        effects[name] = derivative_rules.spec_of(name).effect_text
+    elif rule_definition is not None:
         raw_cost = rule_definition.cost_text("X")
         if rule_definition.cost_type == "消耗":
             costs[name] = f"支付：法力{raw_cost.removeprefix('消耗')}"
@@ -327,7 +330,8 @@ def section(title, names, note_lines=(), loop=None, loop_title=None):
     for name in names:
         A(f"### {name}")
         # 条目正文必须以道纹名开头：旧模板漏了名字，只渲染成「X：支付：…」。
-        A(f"{name}X：{costs[name]}。{effects[name]}" if effects[name]
+        A(derivative_rules.docstring_of(name) if name in derivative_rules.BY_NAME else
+          f"{name}X：{costs[name]}。{effects[name]}" if effects[name]
           else f"{name}X：{costs[name]}。")
         origin = daowen_origin(name)
         meta = [f"分类：{daowen_classification(name)}（按获取方式）",
@@ -371,7 +375,7 @@ section(f"衍生道纹（{len(DERIVATIVE_NAMES)}）", DERIVATIVE_NAMES,
             "每个衍生道纹独立占用 1 张死者之页；对本次结果不满意可重新支付血限2刷新选项。",
             "衍生道纹严格受限于母本道纹的法则领域，不可跨界产生其他道纹的法则效果；其本质是法则内部的收益置换——改变支付途径，或牺牲灵活性、安全性、适用性来换更高数值汇率或特殊机制。",
             "只能通过衍生发现获取：不进学习／典当／开局发现池，不占残韵四面体节点；衍生道纹自身不能再作母本。完整口径见[规则正文](规则正文.md#衍生道纹)。",
-            "多途径道纹一律只留一条途径：母本【杀伐】法力X→生命-X²、【聚能】出手X→获得法力、【再生】法力X→回复4X生命；其余同效果途径全部列为衍生道纹。",
+            "多途径道纹一律只留一条途径：母本【杀伐】法力X→生命-X²、【聚能】出手2X→获得法力、【再生】法力X→回复4X生命；其余同效果途径全部列为衍生道纹。",
         ])
 
 section("通用道纹（四面体三·四，6）",
@@ -380,7 +384,7 @@ section("通用道纹（四面体三·四，6）",
                     "残韵关系（双向）：四面体三：反转 强化⇄弱化、全力⇄（待补）；转换 强化⇄全力、弱化⇄（待补）；曲解 强化⇄（待补）、弱化⇄全力。",
                     "四面体四：反转 必中⇄飞行、压迫⇄篡改；转换 必中⇄压迫、飞行⇄篡改；曲解 必中⇄篡改、飞行⇄压迫。",
                     "怪物重复发动同一道纹按同一X计费；怪物使用冷却代价类道纹时X≤1。"])
-A("> 旧道纹【愤怒】已转换为消耗品【怒火针】，固定使指定目标法力消耗减半，持续2回合；详见[物品索引](物品索引.md#怒火针)。")
+A("> 旧道纹【愤怒】已转换为遗物【怒火针】，固定使指定目标法力消耗减半，持续2回合；详见[物品索引](物品索引.md#怒火针)。")
 A("")
 
 for region in REGION_EXCLUSIVE_DAOWEN:
@@ -393,11 +397,11 @@ for region in REGION_EXCLUSIVE_DAOWEN:
         notes.append("【涌潮】与【冰冻】互为反转，效果与遗物【苍白之花】同域。")
     if region == "龙心谷":
         notes.append("龙心谷满 8 纹、两组四面体（2026-11-08 最终结构）：四面体一=淬火/炽热/百炼/锈蚀，四面体二=锻造/熔化/回炉/重铸。")
-        notes.append("【锻造】只发现既有固定规格消耗品，不接受自定义物品名称或效果；领取时耐久按本次 X 覆盖。")
+        notes.append("【锻造】只发现既有固定规格遗物，不接受自定义物品名称或效果；领取时耐久按本次 X 覆盖。")
     section(f"{region}专属（{len(ns)}）", list(ns), note_lines=notes,
             loop=region, loop_title=region)
     if region == "龙心谷":
-        A("> 原龙心谷专属道纹【加害】已正式转换为消耗品【灼罪钉】，固定使指定目标每次受到伤害+1，持续2回合；详见[物品索引](物品索引.md#灼罪钉)。")
+        A("> 原龙心谷专属道纹【加害】已正式转换为遗物【灼罪钉】，固定使指定目标每次受到伤害+1，持续2回合；详见[物品索引](物品索引.md#灼罪钉)。")
         A("")
 
 for race, pool in RACE_EXCLUSIVE_DAOWEN.items():
@@ -409,7 +413,7 @@ if BLOODLINE_EXCLUSIVE_DAOWEN:
             note_lines=["仅通过血族专属机制获得；不计入任何副本专属学习池。",
                         "血族专属获取机制尚未接入；当前不可通过局外学习、【典当】发现或残韵获得。"])
 else:
-    A("> 原血族专属道纹【消灾】已改为消耗品【逆命筹】，详见[物品索引](物品索引.md#逆命筹)。")
+    A("> 原血族专属道纹【消灾】已改为遗物【逆命筹】，详见[物品索引](物品索引.md#逆命筹)。")
 
 section(f"初拥专属（{len(FIRST_EMBRACE_DAOWEN)}）", sorted(FIRST_EMBRACE_DAOWEN),
         note_lines=["初拥之夜专属道纹：仅由对应初拥选项授予，不可通过局外学习、【典当】发现或残韵获得。"])
@@ -427,7 +431,7 @@ A("0. **道纹分类（按获取方式，只有两类）**：先天＝出生自�
 A("1. **通用核心（四面体一·二）**：开局发现初始道纹的来源；人类侧基础概念。")
 A("2. **副本专属**：学习门槛=先经残韵从本副本怪物转化获得至少一种；其它副本专属不可学。")
 A("3. **通用道纹**：全力、必中、飞行、压迫、弱化、强化均属于通用道纹，开放局外【学习】。【破碎】（原【全速】）属通用核心四面体一。")
-A("4. **血族专属转换消耗品**：【逆命筹】当前尚无专属获取机制。")
+A("4. **血族专属转换遗物**：【逆命筹】当前尚无专属获取机制。")
 A("5. **初拥专属**：【真理】仅由初拥之夜选项5授予，不可通过局外学习、【典当】发现或残韵获得。")
 A("6. **角色道纹唯一**：同名道纹不重复存在；通过残韵获得的道纹X按自由规则（自由控X）自定义。")
 A("7. **道纹默认局内发动**；局外发动须条文明示，当前明示项为【真理】【唤潮】【蜃景】；【唤潮】【蜃景】仅作用于开放地图。")

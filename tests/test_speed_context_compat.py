@@ -12,7 +12,9 @@ from engine.models import Entity, GameState, Relic
 
 def _state() -> tuple[GameState, CombatEngine, Entity, Entity]:
     state = GameState(phase="in_combat", combat_subphase="player_actions")
-    player = Entity("P", "轮回者", blood_limit=60, current_hp=60, speed_limit=10, current_speed=10)
+    player = Entity("P", "轮回者", blood_limit=60, current_hp=60,
+                    mana_limit=10, current_mana=10,
+                    speed_limit=10, current_speed=10)
     enemy = Entity("M", "怪物", blood_limit=100, current_hp=100)
     state.player = player
     state.enemies = [enemy]
@@ -38,7 +40,8 @@ def test_fatigue_cost_records_speed_change_with_cost_parent():
     assert events[0]["source"] == "苍白之花"
 
 
-def test_huifeng_damage_records_speed_loss_parent_event():
+def test_huifeng_damage_records_mana_loss_parent_event():
+    """批次一：回锋刀改听法力；失速不再触发，失蓝按固定 5 点结算。"""
     state, combat, player, enemy = _state()
     state.relics = [Relic("回锋刀", "")]
 
@@ -50,19 +53,23 @@ def test_huifeng_damage_records_speed_loss_parent_event():
 
     assert lost == 2
     assert player.current_speed == 8
-    # 2026-11-02：每次速度实际变化固定 5 点伤害（旧版为 3×失去点数）。
-    assert enemy.current_hp == 95
+    assert enemy.current_hp == 100, "失速不再触发回锋刀"
     speed_event = getattr(player, "_speed_change_events", [])[0]
     assert speed_event["amount"] == -2
-    # 回锋刀实际造成伤害已经落地，damage_dealt_this_round 仍保持旧逻辑累加。
+
+    # 失蓝 → 固定 5 点伤害，伤害来源仍是"回锋刀"。
+    combat._remember_huifeng_target(player, "enemy:0")
+    player.current_mana = 5
+    player.spend_mana(1)
+    assert enemy.current_hp == 95
     assert player.damage_dealt_this_round == 5
 
     enemy.current_hp = 100
-    detail = combat._trigger_huifeng_on_speed_loss(player, 1, "enemy:0", speed_ctx={
-        "timing": "battle_start", "event_id": "speed-parent-1",
+    detail = combat._trigger_huifeng_on_mana_change(player, -1, "enemy:0", mana_ctx={
+        "timing": "battle_start", "event_id": "mana-parent-1",
     })
     assert detail["ctx"]["source"] == "回锋刀"
-    assert detail["ctx"]["parent_event_id"] == "speed-parent-1"
+    assert detail["ctx"]["parent_event_id"] == "mana-parent-1"
 
 
 def test_daowen_speed_boost_records_speed_change_context():

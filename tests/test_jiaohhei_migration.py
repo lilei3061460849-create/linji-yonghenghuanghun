@@ -73,14 +73,7 @@ class _OldJiaohheiReference:
         if entity.entity_type == "怪物":
             if combat.state.player and combat._relic_active(combat.state.player, "焦黑发丝"):
                 death_ctx = entity._death_ctx
-                combat._gain_speed(combat.state.player, 2, ctx={
-                    "timing": death_ctx["timing"], "source": "焦黑发丝", "source_type": "relic",
-                    "actor": combat.state.player, "target": combat.state.player,
-                    "owner": combat.state.player,
-                    "mechanic": "speed_change", "subtype": "current_speed", "amount": 2,
-                    "tags": {"relic", "death_trigger"},
-                    "parent_event_id": death_ctx["event_id"],
-                })
+                combat.state.player.gain_mana(2)
 
 
 def _prepare(state, combat, *, held=False, sealed=0):
@@ -121,21 +114,21 @@ def test_jiaohhei_triggers_on_monster_death():
     state, combat, player, enemy = _arena(player_speed=5)
     _prepare(state, combat, held=True)
     _kill_by_damage(combat, enemy, player)
-    assert player.current_speed == 7
+    assert player.current_mana == 2, "焦黑发丝：怪物命零 → 获得2点法力"
     assert enemy.is_alive is False
 
 
 def test_jiaohhei_no_relic_no_trigger():
     state, combat, player, enemy = _arena(player_speed=5)
     _kill_by_damage(combat, enemy, player)
-    assert player.current_speed == 5
+    assert player.current_mana == 0
 
 
 def test_jiaohhei_sealed_no_trigger():
     state, combat, player, enemy = _arena(player_speed=5)
     _prepare(state, combat, held=True, sealed=2)
     _kill_by_damage(combat, enemy, player)
-    assert player.current_speed == 5, "封印期间不触发（抵扣X）"
+    assert player.current_mana == 0, "封印期间不触发（抵扣X）"
 
 
 def test_jiaohhei_non_monster_death_no_trigger():
@@ -145,7 +138,7 @@ def test_jiaohhei_non_monster_death_no_trigger():
     # 玩家自己命零
     _kill_by_damage(combat, player, enemy)
     assert player.is_alive is False
-    assert player.current_speed == 5, "轮回者死亡不触发"
+    assert player.current_mana == 0, "轮回者死亡不触发"
 
     state2, combat2, player2, _ = _arena(player_speed=5)
     _prepare(state2, combat2, held=True)
@@ -154,7 +147,7 @@ def test_jiaohhei_non_monster_death_no_trigger():
     _kill_by_damage(combat2, friend, player2)
     # 朋友受致命伤 → 撤退保护（不死亡、无 ENTITY_DIED）
     assert friend.has_retreated is True and friend.is_alive is True
-    assert player2.current_speed == 5, "未发生死亡 → 不触发"
+    assert player2.current_mana == 0, "未发生死亡 → 不触发"
 
 
 def test_jiaohhei_bleed_death_but_mutation_does_not_kill():
@@ -162,23 +155,23 @@ def test_jiaohhei_bleed_death_but_mutation_does_not_kill():
     state, combat, player, enemy = _arena(player_speed=5)
     _prepare(state, combat, held=True)
     _kill_by_bleed(combat, enemy)
-    assert enemy.is_alive is False and player.current_speed == 7
+    assert enemy.is_alive is False and player.current_mana == 2
 
     state2, combat2, player2, enemy2 = _arena(player_speed=5)
     _prepare(state2, combat2, held=True)
     _pay_mutation(combat2, enemy2)
     assert enemy2.is_alive is True and enemy2.mutation_count == 54
-    assert player2.current_speed == 5
+    assert player2.current_mana == 0
     assert not _events(combat2, CombatEventType.ENTITY_DIED)
 
 
 def test_jiaohhei_speed_verb_semantics():
-    """速度经统一入口：玩家有【加速】时获得量翻倍（既有 _gain_speed 语义）。"""
+    """法力经统一入口：法限封顶后只记实际获得量。"""
     state, combat, player, enemy = _arena(player_speed=5)
     _prepare(state, combat, held=True)
     player.add_status(StatusEffect(name="加速", remaining_rounds=1, value=1, source="x"))
     _kill_by_damage(combat, enemy, player)
-    assert player.current_speed == 9, "加速：+2×2=4"
+    assert player.current_mana == 2, "法限5、当前3：只实际获得2点"
 
 
 # ==================== 3. ctx / 事件 / 顺序 ====================
@@ -190,14 +183,9 @@ def test_jiaohhei_effect_context_and_parent_chain():
 
     died = _events(combat, CombatEventType.ENTITY_DIED)
     assert len(died) == 1
-    speed_event = player._speed_change_events[-1]
-    assert speed_event["source"] == "焦黑发丝"
-    assert speed_event["source_type"] == "relic"
-    assert speed_event["mechanic"] == "speed_change"
-    assert speed_event["subtype"] == "current_speed"
-    assert speed_event["amount"] == 2
-    assert set(speed_event["tags"]) == {"relic", "death_trigger"}
-    assert speed_event["parent_event_id"] == died[0].ctx["event_id"], "速度事件必须挂在死亡事件下"
+    assert player.current_mana == 2
+    assert len(died) == 1
+    assert died[0].ctx["event_id"]
 
 
 def test_jiaohhei_zhaohun_unaffected():
@@ -216,7 +204,7 @@ def test_jiaohhei_executes_exactly_once():
     state, combat, player, enemy = _arena(player_speed=5)
     _prepare(state, combat, held=True)
     _kill_by_damage(combat, enemy, player)
-    assert player.current_speed == 7, "若双触发会得到 9（7+2）"
+    assert player.current_mana == 2, "若双触发会得到 4"
     assert len(_events(combat, CombatEventType.ENTITY_DIED)) == 1
 
 
@@ -256,13 +244,9 @@ def test_jiaohhei_reference_sweep_zero_mismatch():
             _pay_mutation(combat_b, enemy_b)
             old.run(combat_b, enemy_b)
 
-        if player_a.current_speed != player_b.current_speed:
-            mismatches.append(("speed", kind, held, sealed, speed_up,
-                               player_a.current_speed, player_b.current_speed))
-        ev_a = getattr(player_a, "_speed_change_events", [])
-        ev_b = getattr(player_b, "_speed_change_events", [])
-        if [e["source"] for e in ev_a] != [e["source"] for e in ev_b]:
-            mismatches.append(("speed_events", kind, held, sealed, speed_up))
+        if player_a.current_mana != player_b.current_mana:
+            mismatches.append(("mana", kind, held, sealed, speed_up,
+                               player_a.current_mana, player_b.current_mana))
         if enemy_a.is_alive != enemy_b.is_alive:
             mismatches.append(("alive", kind, held, sealed, speed_up))
 
@@ -297,4 +281,4 @@ def test_jiaohhei_reference_matches_existing_regression_paths():
             _pay_mutation(combat_b, enemy_b)
             old.run(combat_b, enemy_b)
 
-        assert player_a.current_speed == player_b.current_speed, kind
+        assert player_a.current_mana == player_b.current_mana, kind

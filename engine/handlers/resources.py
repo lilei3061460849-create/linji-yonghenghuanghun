@@ -10,7 +10,7 @@ from .. import custom_resources
 from ..events import TWISTED_TOOL_LIBRARY
 from ..consumables import WING_BLOOD, WING_EMBER
 from ..daowen import DaoWenEngine
-from ..models import Consumable, DaoWen, DaoWenInstance, Entity, Relic
+from ..models import DaoWen, DaoWenInstance, Entity, Relic
 
 
 class ResourceHandlersMixin:
@@ -63,15 +63,6 @@ class ResourceHandlersMixin:
         if params.get("grant", True) and recipient is None:
             return {"success": False,
                     "error": "自定义资源接收者不存在或名称不唯一；请提交 recipient_ref/runtime_id"}
-        if recipient is not None and recipient.entity_type == "怪物":
-            unsupported = [
-                spec.get("category") if isinstance(spec, dict) else type(spec).__name__
-                for spec in payload
-                if not isinstance(spec, dict) or spec.get("category") not in {"遗物", "法器"}
-            ]
-            if unsupported:
-                return {"success": False,
-                        "error": "怪物侧当前仅支持自定义遗物与法器；道纹和消耗品仍走各自既有规则"}
         # 先校验整批声明，再开始注册/授予。不能让后续非法项把前面的
         # 成功项留在注册表或实体持有栏里，造成“动作失败但状态已改变”。
         validated: list[dict] = []
@@ -115,70 +106,52 @@ class ResourceHandlersMixin:
                 cost_formula=str(spec["cost"].get("amount", "X")),
                 effect_formula=spec.get("summary", "")))
             return {"granted": True, "slot": "dao_wen", "recipient": recipient.name}
-        if category == "遗物":
-            if recipient is self.state.player:
-                self.state.grant_relic(name, spec.get("summary", ""), tag="自定义")
-            else:
-                if any(relic.name == name for relic in recipient.relics):
-                    return {"granted": False, "reason": "已持有"}
-                recipient.relics.append(Relic(name=name, effect=spec.get("summary", ""),
-                                               tags=["自定义"]))
-            return {"granted": True, "slot": "relics", "recipient": recipient.name}
-        if category == "消耗品":
-            uses = int(spec.get("uses", 1))
-            item = Consumable(name=name, effect=spec.get("summary", ""),
-                              current_uses=uses, max_uses=uses, kind="custom")
-            if recipient is self.state.player:
-                self.state.consumables.append(item)
-            else:
-                recipient.consumables.append(item)
-            return {"granted": True, "slot": "consumables", "recipient": recipient.name}
-        if name not in recipient.artifacts:
-            recipient.artifacts.append(name)
-        if recipient is self.state.player and name not in self.state.artifacts_owned:
-            self.state.artifacts_owned.append(name)
-        return {"granted": True, "slot": "artifacts", "recipient": recipient.name}
+        if any(item.name == name for item in self.state.held_relics(recipient)):
+            return {"granted": False, "reason": "已持有"}
+        uses = spec.get("uses")
+        item = Relic(name=name, effect=spec.get("summary", ""), tags=["自定义"],
+                     current_uses=uses, max_uses=uses, kind="custom")
+        self.state._relic_pool_for(recipient).append(item)
+        self.state.note_relic_gained(item)
+        return {"granted": True, "slot": "relics", "recipient": recipient.name}
+
+    def _restore_custom_relics(self):
+        """旧档按名字保存的法器、旧耐久栏中的声明，恢复成同一持有对象。"""
+        state = self.state
+        for owner in state.get_all_player_side() + state.get_all_enemy_side():
+            if owner is None:
+                continue
+            pool = state._relic_pool_for(owner)
+            legacy = state.consumables if owner is state.player else owner.consumables
+            for item in list(legacy):
+                if custom_resources.get_relic(item.name):
+                    legacy.remove(item)
+                    if not any(r.name == item.name for r in pool):
+                        pool.append(item)
+            names = [owner.artifacts]
+            if owner is state.player:
+                names.append(state.artifacts_owned)
+            elif pool is state.opponent_relics:
+                names.append(state.opponent_artifacts_owned)
+            for entries in names:
+                for name in list(entries):
+                    resource = custom_resources.get_relic(name)
+                    if resource:
+                        self._grant_custom_resource(resource, owner)
+                        entries.remove(name)
 
     @ACTION_REGISTRY.action("activate_resource", group="resources",
                           allowed_phases=("pre_battle", "in_combat"))
     def _action_activate_resource(self, params: dict) -> dict:
-        """主动使用一件自定义资源（法器，或无触发时机的自定义消耗品以外的主动项）。
-
-        法器默认不占出手（「不受限其他资源规则」）；声明 costs_action=True 时占 1 次。
-        """
+        """旧激活入口只负责解析原持有者写法；实际使用统一走 use_relic。"""
         name = params.get("name", "")
-        resource = custom_resources.get(name)
-        if resource is None:
-            return {"success": False, "error": f"没有自定义资源【{name}】"}
-        if resource.category == "消耗品":
-            return {"success": False, "error": "消耗品请用 consume_item 使用"}
-        if resource.category == "道纹":
-            return {"success": False, "error": "道纹请用 use_daowen 发动"}
-        if resource.category == "遗物":
-            return {"success": False, "error": "遗物是被动触发，不能主动激活"}
-
-        spec = resource.spec
-        player = self._resolve_custom_resource_recipient(
-            str(params.get("owner_ref") or params.get("recipient_ref") or ""))
-        if player is None:
-            return {"success": False, "error": "法器持有者不存在或名称不唯一"}
-        if spec.get("trigger") is not None:
-            return {"success": False, "error": f"【{name}】是触发式资源，不能主动激活"}
-        if name not in getattr(player, "artifacts", ()) and not (
-                player is self.state.player and name in self.state.artifacts_owned):
-            return {"success": False, "error": f"【{player.name}】未持有法器【{name}】"}
-        if spec.get("costs_action") and self.state.phase == "in_combat":
-            budget_error = self._consume_action_or_error(player)
-            if budget_error:
-                return budget_error
-        target = self.combat._combat_entity_refs().get(
-            params.get("target_ref", "entity:0"), player)
-        logs = custom_resources.apply_effects(
-            self.combat, spec["effects"], actor=player, target=target or player,
-            x=int(params.get("x", 1)), source=name)
-        return {"success": True, "action": f"激活法器【{name}】",
-                "result": {"effects": logs},
-                "state": self.combat._get_combat_state()}
+        if not custom_resources.get_relic(name):
+            return {"success": False, "error": f"没有自定义遗物【{name}】"}
+        ref = params.get("owner_ref") or params.get("recipient_ref") or params.get("actor_ref") or ""
+        owner = self._resolve_custom_resource_recipient(str(ref))
+        if owner is None:
+            return {"success": False, "error": "遗物持有者不存在或名称不唯一"}
+        return self._use_held_relic(params, owner)
 
     @ACTION_REGISTRY.action("list_resources", group="resources",
                           allowed_phases=("pre_battle", "in_combat"))

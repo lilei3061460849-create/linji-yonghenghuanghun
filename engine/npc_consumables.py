@@ -24,11 +24,11 @@ from .enums import GamePhase
 from .consumables import WING_MODES, WING_STATUS_LIFESTEAL, WING_STATUS_SUPPRESS
 
 # 引擎自主决策的提交者标识：不是任何具体角色，代表"引擎按规则自动选"。
-# 被【操纵】的角色选择权在控制者手里时，它与这个标识不等，扫描即放弃。
+# 被【操纵】的角色需要选中时，自动扫描不能代替控制者指定目标。
 AUTONOMOUS_SUBMITTER = "engine:auto"
 
 TOOL_NAMES = frozenset({"反怪物电击枪", "备用血泵", "强光探照灯", "高压水枪", "储能电池", "急救箱", "干扰仪", "高爆手雷"})
-NAMED_COMBAT_ITEMS = frozenset({"定命丸", "灼罪钉", "怒火针", "破障晶", "洗劫面具"})
+NAMED_COMBAT_ITEMS = frozenset({"定命丸", "灼罪钉", "怒火针", "破障晶"})
 
 
 def consume_tool(combat, item, params, actor, opponents):
@@ -145,7 +145,7 @@ def consume_tool(combat, item, params, actor, opponents):
             m.add_status(StatusEffect(name="干扰", value=1, remaining_rounds=1, source="干扰仪"))
             jammed.append(m.name)
         result.update({"jammed": jammed})
-    # 8. 高爆手雷：目标15伤害 + 本回合攻击次数-1
+    # 8. 高爆手雷：目标15伤害 + 本回合出手次数-1
     elif name == "高爆手雷":
         target = selected_enemy()
         if target is None:
@@ -156,7 +156,7 @@ def consume_tool(combat, item, params, actor, opponents):
             "actor": player, "target": target, "mechanic": "damage", "subtype": "consumable",
             "amount": 15, "tags": {"consumable"},
         })
-        # 攻击次数-1：用状态标记，本回合内 _monster_attack_actions 会读取
+        # 本回合出手-1，由 single_round_action_count 统一读取
         can_apply = target.departure_reason != "救赎" and not combat.is_redemption_pending(target)
         if can_apply:
             target.add_status(StatusEffect(name="手雷减攻", value=1, remaining_rounds=1, source="高爆手雷"))
@@ -201,31 +201,12 @@ def consume_named_combat_item(combat, item, params, actor, *, opponents=None, in
         if (not in_battle and combat.state.phase != GamePhase.IN_COMBAT.value) or not player.is_alive:
             return {"success": False, "error": "破障晶只能由存活角色在战斗中使用"}
         mode = params.get("mode")
-        if mode not in {"发射", "破障"}:
-            return {"success": False, "error": "破障晶必须选择mode：发射／破障"}
-        if mode == "破障":
-            if params.get("target_ref") not in (None, "", actor_ref):
-                return {"success": False, "error": "破障模式仅对使用者自身生效"}
-            item.use()
-            player.status_effects[:] = [s for s in player.status_effects if s.name != "贯穿"]
-            player.add_status(StatusEffect("贯穿", 1, value=1, source=name))
-            result.update({"mode": mode, "target": player.name, "duration": 1})
-        else:
-            target = refs.get(params.get("target_ref", ""))
-            if (target is None or not target.is_alive
-                    or (target not in opponents if opponents is not None else
-                        combat.state.on_player_side(target) == combat.state.on_player_side(player))):
-                return {"success": False, "error": "发射模式必须指定合法存活敌方target_ref"}
-            item.use()
-            detail = combat._apply_hostile_damage(target, 15, "无视格挡", player, ctx={
-                "timing": combat.state.combat_subphase or combat.state.phase, "source": name, "source_type": "consumable",
-                "actor": player, "target": target, "mechanic": "damage", "subtype": "consumable",
-                "amount": 15, "tags": {"consumable", "ignore_shield", "ignore_dodge"},
-            })
-            result.update({"mode": mode, "target": target.name, "damage": detail})
-    elif name == "洗劫面具":
-        item.use(); combat.grant_bizhong(player, 2)
-        result.update({"guaranteed_hits": 2, "remaining": combat.bizhong_remaining(player)})
+        if mode not in (None, "破障") or params.get("target_ref") not in (None, "", actor_ref):
+            return {"success": False, "error": "破障晶仅对使用者自身生效"}
+        item.use()
+        player.status_effects[:] = [s for s in player.status_effects if s.name != "贯穿"]
+        player.add_status(StatusEffect("贯穿", 1, value=1, source=name))
+        result.update({"target": player.name, "duration": 1})
     else:
         return {"success": False, "error": "非通用战斗消耗品"}
     result.update({"uses_remaining": item.current_uses, "is_depleted": item.is_depleted})
@@ -397,21 +378,11 @@ def auto_use_consumables(combat, actor, opponents=None, *, submitter_ref: str = 
     怪物在本次完整提交后调用；自主盟友/地图NPC在选择动作前调用。
     未在战场的单位、耗尽/被动物品、无合适目标不使用、不扣耐久。
 
-    **【操纵】边界（Issue #150 C 项，2026-11-30 用户裁决）**：使用消耗品是
-    【操纵】明确覆盖的行动，因此被操纵角色的物品选择必须来自持有选择权者，
-    不能由引擎的启发式代选。`submitter_ref` 是这次「替它选物品」的人。
-
-    裁决原文："占，凡是别人按照你的要求行动都扣操纵名额。" 所以这类**不占出手**
-    的主动使用，每实际用掉一件就各扣 1 次【操纵】名额（不改成消耗出手，
-    出手预算与名额是两本账）。权限先校验、物品后花：校验不通过时整轮扫描
-    直接放弃，零副作用；只有真的用出去的那一件才扣名额。
+    【操纵】不阻止自主使用无目标遗物。需要选中时，自动决策不能越权。
     """
     state = combat.state
     if (actor is None or actor is state.player or not actor.is_alive
             or actor.is_departed or actor.has_retreated or state.is_sealed_away(actor)):
-        return []
-    if combat.caozuo_check(actor, "使用消耗品",
-                           {"controller_ref": submitter_ref}, consume=False):
         return []
     if opponents is None:
         if actor not in state.get_all_player_side() + state.get_all_enemy_side():
@@ -420,7 +391,9 @@ def auto_use_consumables(combat, actor, opponents=None, *, submitter_ref: str = 
                      else state.get_all_player_side())
     logs = []
     refs = combat._combat_entity_refs()
-    for item in list(actor.consumables):
+    for item in list(state.held_relics(actor, durable=True)):
+        if not item.enabled or item.affected_by_status(actor, "锈蚀"):
+            continue
         if not actor.is_alive or actor.is_departed:
             break
         enemies = [e for e in opponents if e is not actor and e.is_alive and not e.is_departed]
@@ -429,79 +402,89 @@ def auto_use_consumables(combat, actor, opponents=None, *, submitter_ref: str = 
         if (item.is_depleted or item.name in {
                 "万钧印", "自由结晶", "绝息淤泥", "活性土壤", "假钞贴", "赤泉囊", "龙血瓶",
                 "镇魂铁钉", "赶尸铃", "黄符", "逆命筹"}
-                or custom_resources.get_consumable(item.name) is not None):
+                or custom_resources.get_relic(item.name) is not None):
             continue
         target = min(enemies, key=lambda e: (e.current_hp, e.runtime_id))
         target_ref = next((ref for ref, entity in refs.items() if entity is target), None)
         params = {"target_ref": target_ref}
         name = item.name
+        targeted = name in {"反怪物电击枪", "高爆手雷", "强光探照灯", "怒火针", "灼罪钉"} or item.kind == "sculpture"
+        try:
+            selections = combat.plan_selections(actor, int(targeted), {"controller_ref": submitter_ref})
+        except ValueError:
+            continue
         result = None
-        if name in TOOL_NAMES:
-            if name == "备用血泵" and (actor.current_hp >= actor.blood_limit or actor.has_status("坏死")):
-                continue
-            if name == "急救箱":
-                debuffs = [s for s in actor.status_effects if s.name in _AID_DEBUFFS]
-                # The player tool validator requires an explicit status if *any* sustained effect exists.
-                # Never remove a beneficial effect just to satisfy it.
-                if actor.status_effects and not debuffs:
+        # 【百炼】（2026-12-12）：这一次使用遗物的效果数值翻倍。与玩家路径
+        # （handlers/items.py:_resolve_active_relic）使用同一标记、同一同步窗口；
+        # 结算结束（含提前 continue/异常）无条件复位，不串到后续结算。
+        bailian = item.affected_by_status(actor, "百炼")
+        if bailian:
+            state._consumable_effect_multiplier = 2
+        try:
+            if name in TOOL_NAMES:
+                if name == "备用血泵" and (actor.current_hp >= actor.blood_limit or actor.has_status("坏死")):
                     continue
-                if not debuffs and actor.current_hp >= actor.blood_limit:
+                if name == "急救箱":
+                    debuffs = [s for s in actor.status_effects if s.name in _AID_DEBUFFS]
+                    # The player tool validator requires an explicit status if *any* sustained effect exists.
+                    # Never remove a beneficial effect just to satisfy it.
+                    if actor.status_effects and not debuffs:
+                        continue
+                    if not debuffs and actor.current_hp >= actor.blood_limit:
+                        continue
+                    if debuffs:
+                        params["remove_status"] = debuffs[0].name
+                if name == "储能电池" and (actor.current_mana >= actor.mana_limit or actor.has_status("勾魂")):
                     continue
-                if debuffs:
-                    params["remove_status"] = debuffs[0].name
-            if name == "储能电池" and (actor.current_mana >= actor.mana_limit or actor.has_status("勾魂")):
-                continue
-            if name == "强光探照灯" and target.has_status("蒙蔽"):
-                continue
-            if name == "高压水枪" and not any(s.remaining_rounds > 0 for e in enemies for s in e.status_effects):
-                continue
-            if name == "干扰仪" and not any(e.dao_wen and not e.has_status("干扰") for e in enemies):
-                continue
-            if name in {"反怪物电击枪", "高爆手雷", "强光探照灯"} and target_ref is None:
-                continue
-            result = consume_tool(combat, item, params, actor, enemies)
-        elif name in NAMED_COMBAT_ITEMS:
-            if name == "定命丸":
-                if actor.has_status("固执"):
+                if name == "强光探照灯" and target.has_status("蒙蔽"):
                     continue
-                params = {}
-            elif name == "怒火针":
-                if actor.has_status("愤怒") or not actor.dao_wen:
+                if name == "高压水枪" and not any(s.remaining_rounds > 0 for e in enemies for s in e.status_effects):
                     continue
-                params["target_ref"] = next((ref for ref, e in refs.items() if e is actor), None)
-            elif name == "灼罪钉":
-                if target_ref is None or target.has_status("加害"):
+                if name == "干扰仪" and not any(e.dao_wen and not e.has_status("干扰") for e in enemies):
                     continue
-            elif name == "洗劫面具" and combat.bizhong_remaining(actor) > 0:
-                continue
-            elif name == "破障晶":
-                # Piercing is useful before an autonomous attack. Using this after
-                # an explicit monster submission still prepares the next attack.
-                if actor.has_status("贯穿") or not any(e.shield > 0 for e in enemies):
+                if name in {"反怪物电击枪", "高爆手雷", "强光探照灯"} and target_ref is None:
                     continue
-                params = {"mode": "破障"}
-            result = consume_named_combat_item(combat, item, params, actor,
-                                               opponents=enemies, in_battle=True)
-        elif name in WING_MODES:
-            if actor.has_status("飞行") or actor.is_flying:
-                continue
-            result = consume_wing(combat, item, {"mode": "fly"}, actor)
-        elif item.kind == "sculpture":
-            result = combat.use_sculpture(item, target=target, mode="damage", actor=actor)
-        elif item.kind == "infinite_meat":
-            if actor.current_hp >= actor.blood_limit or actor.has_status("坏死"):
-                continue
-            result = consume_infinite_meat(combat, item, actor)
-        elif (re.search(r"恢复\d+生命|\[回复\]\s*\d+|回复\d+", item.effect or "")
-              and not re.search(r"获得异变\d+", item.effect or "")):
-            if actor.current_hp >= actor.blood_limit or actor.has_status("坏死"):
-                continue
-            result = consume_ordinary(combat, item, actor)
+                result = consume_tool(combat, item, params, actor, enemies)
+            elif name in NAMED_COMBAT_ITEMS:
+                if name == "定命丸":
+                    if actor.has_status("固执"):
+                        continue
+                    params = {}
+                elif name == "怒火针":
+                    if actor.has_status("愤怒") or not actor.dao_wen:
+                        continue
+                    params["target_ref"] = next((ref for ref, e in refs.items() if e is actor), None)
+                elif name == "灼罪钉":
+                    if target_ref is None or target.has_status("加害"):
+                        continue
+                elif name == "破障晶":
+                    # Piercing is useful before an autonomous attack. Using this after
+                    # an explicit monster submission still prepares the next attack.
+                    if actor.has_status("贯穿") or not any(e.shield > 0 for e in enemies):
+                        continue
+                    params = {"mode": "破障"}
+                result = consume_named_combat_item(combat, item, params, actor,
+                                                   opponents=enemies, in_battle=True)
+            elif name in WING_MODES:
+                if actor.has_status("飞行") or actor.is_flying:
+                    continue
+                result = consume_wing(combat, item, {"mode": "fly"}, actor)
+            elif item.kind == "sculpture":
+                result = combat.use_sculpture(item, target=target, mode="damage", actor=actor)
+            elif item.kind == "infinite_meat":
+                if actor.current_hp >= actor.blood_limit or actor.has_status("坏死"):
+                    continue
+                result = consume_infinite_meat(combat, item, actor)
+            elif (re.search(r"恢复\d+生命|\[回复\]\s*\d+|回复\d+", item.effect or "")
+                  and not re.search(r"获得异变\d+", item.effect or "")):
+                if actor.current_hp >= actor.blood_limit or actor.has_status("坏死"):
+                    continue
+                result = consume_ordinary(combat, item, actor)
+        finally:
+            if bailian:
+                state._consumable_effect_multiplier = 1
         if result and result.get("success"):
-            # 每件实际用掉的物品各扣 1 次【操纵】名额（被操纵时才存在名额）。
-            status = combat.caozuo_status_of(actor)
-            if status is not None:
-                combat.caozuo_consumes_use(actor, status)
+            combat.commit_selections(actor, selections)
             logs.append({"type": "npc_consumable", "actor": actor.name,
                          "actor_id": actor.runtime_id, "item": name,
                          "uses_remaining": item.current_uses, "detail": result})

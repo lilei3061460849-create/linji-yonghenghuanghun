@@ -227,3 +227,28 @@ def test_npc_consumption_survives_entity_save_encoding(tmp_path):
     assert e.load_game("npc-items")["success"]
     assert e.state.enemies[0].runtime_id == npc.runtime_id
     assert e.state.enemies[0].consumables[0].current_uses == 1
+
+
+def test_npc_bailian_doubles_consumable_effect_and_resets_window():
+    """【百炼】：NPC 自主使用遗物同样享受「效果数值翻倍」，窗口用完即复位。
+
+    玩家路径的窗口在 handlers/items.py；NPC 自动决策走
+    auto_use_consumables，两条路径必须读同一个标记。回复翻倍体现在
+    actual_heal（heal_ctx.amount 记基础值 10）。
+    """
+    combat, npc = arena()
+    npc.add_status(StatusEffect("百炼", 1, value=1))
+    npc.consumables = [item("绷带", "恢复10生命")]
+    logs = auto_use_consumables(combat, npc)
+    assert len(logs) == 1
+    assert npc.current_hp == 50                      # 30 + 10×2
+    heal = logs[0]["detail"]["result"]["heal"]
+    assert heal["actual_heal"] == 20
+    assert combat.state._consumable_effect_multiplier == 1
+
+    # 窗口只活在这一次使用内：状态消失后，后续使用不再翻倍。
+    npc.status_effects.clear()
+    npc.current_hp = 30
+    npc.consumables = [item("绷带", "恢复10生命")]
+    auto_use_consumables(combat, npc)
+    assert npc.current_hp == 40

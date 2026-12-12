@@ -99,9 +99,9 @@ from .rollback import EngineSnapshot
 
 
 
-# 自由结晶随机代价池：代价一节中可数值化的八种代价，共计10。
+# 自由结晶随机代价池：代价一节中可数值化的七种代价，共计10。
 # 【唯一】无数值、无法按 X=10 结算，不入池（见 物品索引.md#自由结晶）。
-FREE_CRYSTAL_COST_POOL = ("生命", "血限", "枯竭", "法限", "速度", "失忆", "异变", "冷却")
+FREE_CRYSTAL_COST_POOL = ("生命", "法限", "枯竭", "血限", "失忆", "异变", "冷却")
 FREE_CRYSTAL_COST_AMOUNT = 10
 
 # 局外可发动的道纹白名单（默认局内，局外须明示）。
@@ -562,7 +562,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             if action_type not in derivative_pending_allowed:
                 return {"success": False,
                         "error": "衍生发现尚未选择，请领取、刷新或放弃本次结果（0出手，不结束回合）"}
+        # 自主遭遇和地图事件可能同拍出现。先处理强制救赎，不能让两个待决互锁。
         if (self.event_pool.current is not None
+                and not (self.state.pending_redemption and action_type == "resolve_redemption")
                 and action_type not in {"resolve_event", "choose_discovered_relic", "choose_discovered_item"}):
             return {"success": False,
                     "error": f"事件【{self.event_pool.current}】尚未结算，不能执行其它行动"}
@@ -1406,12 +1408,13 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         # DM裁定 2026-09-10：修行给的属性点**先入池**，不强制当场花掉——
         # 档位点数（1/3/5）与 2 点一档的比价不再互相卡死，余点攒着随时兑。
         self.state.attribute_points += points
+        player = self.state.player
+        player.earned_attribute_points = player.attribute_points_total + points
         redeemed = self._redeem_attribute_points(vals, target=params.get("target", "player")) if allocations else None
         if redeemed is not None and not redeemed.get("success"):
             return redeemed
         gained = ((redeemed or {}).get("result") or {}).get(
             "gained", {"blood": 0, "speed": 0, "mana": 0})
-        player = self.state.player
         return {"success": True, "action": "修行",
                 "result": {"points_gained": points, "shard_cost": cost,
                            "allocations": {k: vals[k] for k in alloc_keys},
@@ -1477,8 +1480,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         ("叠鳞甲", "你受到的所有伤害-1，最低为0。"),
         ("血誓戒", "[回始]首次主动支付生命时，获得等同于本次实际支付生命的格挡；若支付后生命≤30%，改为获得等量生命"),
         ("同魂笔", "当你对[目标]发动残韵时，可以选择另一个[目标]，使其拥有的一种道纹受到同种残韵影响。"),
-        ("回锋刀", "每当你的当前速度发生实际变化时（增加或减少均算），对[目标]造成5点伤害；[回始]，对[目标]造成3×（你的[速限]-你的当前速度）的伤害。"),
-        ("避风铃", "每次闪避后获得3格挡；当前速度归零时获得15格挡"),
+        ("回锋刀", "每当你的当前法力发生实际变化时（增加或减少均算），对[目标]造成5点伤害；[回始]，对[目标]造成3×（你的[法限]-你的当前法力）的伤害。"),
+        ("避风铃", "每次成功抵消伤害后获得3格挡；当前法力归零时获得15格挡"),
         ("守夜灯", "[回增]，你获得等同于增加后当前回合数的法力。"),
         ("无所求", "每当你在事件中选择「拒绝」类选项，永久获得1点属性点。"),
         ("忘忧香", "你受到溢出的回复时将其转化为等量格挡"),
@@ -1494,20 +1497,17 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         ("逆血龙鳞", "本回合你每失去1点生命，造成的伤害+1"),
         ("蚀命刻尺", "任意角色每次失去生命时，使其支付血限1"),
         ("噬伤血囊", "任意角色受到伤害时，你回复该次实际伤害的20%"),
-        ("倍速齿轮", "你获得速度时，实际获得的速度翻倍"),
+        ("倍速齿轮", "你获得法力时，实际获得的法力翻倍"),
         ("沉重枷锁", "当你选择跳过时，本场战斗中曾以你为目标的敌方角色出手-1。"),
-        ("失速冥灯", "任意角色每失去一次速度，其速限降低2"),
         ("寂灭面具", "阻止命零触发的效果"),
         ("衰变沙漏", "任意角色每次发动道纹时，该次道纹数值降低1，最低为0"),
-        ("蚀界残钟", "每回终，所有角色各自失去等同于其当前法力×当前速度的血限"),
-        ("窥隙法匣", "每次成功闪避后，下回合获得10点法力"),
-        ("逐影胫骨", "每累计成功闪避两次，速度+1"),
+        ("蚀界残钟", "每回终，所有角色各自失去等同于其当前法力×当前回合数的血限"),
+        ("窥隙法匣", "每次成功中断法术后，下回合获得10点法力"),
         # 引擎早有实现（combat_hooks 的造物吸血），此前漏登记，补进遗物池。
         ("共生血囊", "由你创造的造物造成伤害时，造物按目标实际减少的生命回复；"
                      "超出造物生命上限的回复量改为回复创造者"),
         # 两条旧怪物道纹遗物化，进通用遗物池。
         ("疯狂", "所有角色每回合出手次数+1"),
-        ("减速", "［战始］所有敌人的当前速度减半"),
     ]
 
     def _init_relic_pool(self):
@@ -1972,8 +1972,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         for monster_def in self.monster_pool.get(self.state.current_region, []):
             for daowen_name, x_value in (monster_def.get("dao_wen") or {}).items():
                 signature_values.setdefault(str(daowen_name), x_value)
+        from .gamedata import INNATE_DAOWEN
+        # 出生自带的道纹不是额外的签名道纹。
+        for innate in INNATE_DAOWEN:
+            signature_values.pop(innate, None)
         if not signature_values:
-            signature_values = {str(daowen_name): None for daowen_name in MONSTER_DAOWEN}
+            signature_values = {str(name): None for name in MONSTER_DAOWEN if name not in INNATE_DAOWEN}
         signature_name = str(self.dice.auto_roll(
             "created_being_signature_daowen", sorted(signature_values),
             context=f"{name}造生：抽取一次性专属道纹")["selected"])
@@ -2743,18 +2747,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                             step_x: int = 1):
         """每个实际效果步骤开始前的统一扣费（施法与瞬发共用）。
 
-        【操纵】覆盖「施展自定义法术」：因此**每一步**都是一次行动选择，
-        由谁提交这次施法（submitter_ref）决定它是否合法，并通过才扣名额。
         扣 1 次；步骤道纹自身声明了更多出手（【聚能】2X）时一次付清。
         """
         if (not actor.is_alive or actor.has_retreated
                 or self.state.is_sealed_away(actor)):
             return {"reason": InterruptReason.CASTER_UNAVAILABLE.value,
                     "detail": f"{actor.name}已死亡、撤退或暂离，后续步骤中断"}
-        caozuo_error = self.combat.caozuo_check(
-            actor, "施展自定义法术", {"controller_ref": submitter_ref})
-        if caozuo_error:
-            return caozuo_error.get("error")
         cost = self._spell_step_action_cost(actor, _step, _index, step_x)
         if cost > 1:
             error = self._consume_actions_or_error(
@@ -2984,6 +2982,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     actor.dao_wen.pop(daowen, None)
                 return {"success": False, "error": f"【黄符】施法支付失败：{exc}"}
 
+        execution.submitter_ref = str(params.get("controller_ref") or actor_ref)
         if coop_release:
             # 协力法术：每格出手已由填入者支付；这里只校验施法者仍在场上，
             # 不再消耗任何人的出手。
@@ -3061,11 +3060,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         duel_err = self._check_duel_turn_or_error(actor)
         if duel_err:
             return duel_err
-        caozuo_error = self.combat.caozuo_check(
-            actor, "跳过",
-            {"controller_ref": str(params.get("controller_ref") or actor_ref)})
-        if caozuo_error:
-            return caozuo_error
         # 只有显式 skip/rest 触发；敌方无合法行动时的自动跳过不触发遗物。
         shackle_effects = self.combat.resolve_heavy_shackles_on_skip(actor)
         self._advance_priority_skip()
@@ -3091,6 +3085,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         self.state.temp_friends.clear()
         # 2026-12-10：启用槽上限/临时突破已删除；脱战仅清理本场遗物。
         self._clear_battle_only_relics()
+        self.state.reset_sculpture_checks()
         # 2026-10-14：逃跑不走战终结算，【增殖】战终待决随脱战作废（不得带入下场）。
         for emp in self.state.employees:
             if emp.is_alive and not emp.is_debt_bound:
@@ -3108,7 +3103,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     def _settle_free_crystal_cost(self, target: Entity, cost_type: str, amount: int) -> dict:
         """自由结晶：强制目标付出指定代价共计 amount。
 
-        生命/血限/枯竭/法限/速度/异变走统一代价结算入口 _apply_numeric_cost_part
+        生命/法限/枯竭/血限/异变走统一代价结算入口 _apply_numeric_cost_part
         （含致死判定、不朽之躯免疫、异变迷失等既有口径）；失忆与冷却没有
         现成结算体，在这里按 物品索引.md#自由结晶 的定义实现：失忆＝随机失去至多
         X 种自身道纹，冷却＝其持有的全部道纹进入冷却 X 场。
@@ -3328,28 +3323,32 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
         # 正文具名消耗品：全部在扣耐久前完成参数校验；未实现项不得“成功但只扣耐久”。
         # 2026-10-14 审计F4：镇魂铁钉处理器补齐（此前发而无用）；替死鬼/赶尸铃/黄符见下。
-        if item.name in {"绝息淤泥", "活性土壤", "假钞贴", "破障晶", "洗劫面具", "赤泉囊", "龙血瓶",
+        if item.name in {"绝息淤泥", "活性土壤", "假钞贴", "破障晶", "赤泉囊", "龙血瓶",
                           "镇魂铁钉", "赶尸铃", "黄符", "逆命筹", "怒火针", "灼罪钉", "定命丸"}:
             return self._use_named_event_relic(item, params, actor=actor)
 
         # 自定义消耗品（2026-10-23）：声明里的 effects 由 verbs 执行，不占出手。
         # 触发式（trigger 非空）的消耗品走机制自动结算，不接受手动使用。
-        custom_item = custom_resources.get_consumable(item.name)
+        custom_item = custom_resources.get_relic(item.name)
         if custom_item is not None:
             if custom_item.spec.get("trigger") is not None:
                 return {"success": False,
-                        "error": f"消耗品【{item.name}】是被动触发型，不能手动使用"}
+                        "error": f"遗物【{item.name}】是被动触发型，不能手动使用"}
             target_ref = params.get("target_ref", "")
             refs = self.combat._combat_entity_refs()
-            target = refs.get(target_ref, actor) if target_ref else actor
+            target = refs.get(target_ref) if target_ref else actor
             if target_ref and target is None:
                 return {"success": False, "error": "target_ref不是当前合法目标"}
-            remaining = item.use()
+            if custom_item.spec.get("costs_action") and self.state.phase == "in_combat":
+                error = self._consume_action_or_error(actor)
+                if error:
+                    return error
+            remaining = item.use() if item.current_uses is not None else None
             logs = custom_resources.apply_effects(
                 self.combat, custom_item.spec["effects"],
                 actor=actor, target=target,
-                x=int(params.get("x", 1)), source=item.name)
-            return {"success": True, "action": f"使用消耗品【{item.name}】",
+                x=1, source=item.name)
+            return {"success": True, "action": f"使用遗物【{item.name}】",
                     "result": {"uses_remaining": remaining, "effects": logs},
                     "state": self.combat._get_combat_state()}
 
@@ -3462,27 +3461,26 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                                "tags": {"consumable", "stored_heal"},
                            })})
         elif name == "镇魂铁钉":
-            # 2026-10-14 审计F4：对[目标]施加【束缚2】；目标是轮回者时可额外耐久-1使其速度归零。
             target = refs.get(params.get("target_ref", ""))
             if target is None or not target.is_alive:
                 return {"success": False, "error": "镇魂铁钉必须显式指定合法存活target_ref"}
-            zero_speed = params.get("zero_speed", False)
-            if zero_speed and target.entity_type != "轮回者":
-                return {"success": False, "error": "镇魂铁钉的速度归零只对[轮回者]目标可用"}
-            if zero_speed and item.current_uses < 2:
-                return {"success": False, "error": "镇魂铁钉耐久不足，无法额外-1使速度归零"}
+            zero_mana = params.get("zero_mana", False)
+            if "zero_speed" in params or not isinstance(zero_mana, bool):
+                return {"success": False, "error": "额外消耗耐久使法力归零请用布尔参数zero_mana"}
+            if zero_mana and target.entity_type != "轮回者":
+                return {"success": False, "error": "镇魂铁钉的法力归零只对[轮回者]目标可用"}
+            if zero_mana and item.current_uses < 2:
+                return {"success": False, "error": "镇魂铁钉耐久不足，无法额外-1使法力归零"}
             item.use()
             target.add_status(StatusEffect("束缚", 2, 1, "镇魂铁钉"))
             result.update({"target": target.name, "shackled_rounds": 2})
-            if zero_speed:
+            if zero_mana:
                 item.use()
-                lost = self.combat._lose_current_speed(target, target.current_speed, ctx={
-                    "timing": self.state.combat_subphase or self.state.phase, "source": "镇魂铁钉",
-                    "source_type": "consumable", "actor": player, "target": target,
-                    "mechanic": "speed_change", "subtype": "current_speed",
-                    "amount": target.current_speed, "tags": {"consumable"},
-                })
-                result.update({"zero_speed": True, "speed_lost": lost})
+                lost = target.current_mana
+                target.current_mana = 0
+                # 2026-12-12 批次一：镇魂铁钉的置零属于“当前法力实际变化”。
+                target.notify_mana_changed(lost, 0)
+                result.update({"zero_mana": True, "mana_lost": lost})
         elif name == "赶尸铃":
             # 2026-10-14 审计F4：召唤2具【行尸】（1攻×4次/36血）为造物；
             # 战终自动解体（temp_friends 战终清理）。行尸不可被命令/自主出手，
@@ -3709,7 +3707,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """完整序列化单个实体(用于封存候选人，需能无损还原道纹X值/法术/状态/面板等)"""
         from dataclasses import asdict
         return {
-            "name": e.name, "entity_type": e.entity_type, "runtime_id": e.runtime_id,
+            "name": e.name, "entity_type": e.base_entity_type, "runtime_id": e.runtime_id,
+            "earned_attribute_points": e.earned_attribute_points,
             "world_region": e.world_region, "world_x": e.world_x, "world_y": e.world_y,
             "is_neutral": e.is_neutral,
             "preferences": list(getattr(e, "preferences", [])),
@@ -3764,6 +3763,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     def _deserialize_entity_full(self, d: dict) -> Entity:
         """按_serialize_entity_full的格式还原实体"""
         e = Entity(name=d["name"], entity_type=d["entity_type"],
+                   earned_attribute_points=d.get("earned_attribute_points"),
                    runtime_id=d.get("runtime_id") or uuid.uuid4().hex,
                    world_region=d.get("world_region", ""), world_x=d.get("world_x"),
                    world_y=d.get("world_y"), is_neutral=d.get("is_neutral", False),
@@ -4153,11 +4153,11 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
         self.state.enemies = opponent_side
         self.state.current_round = 0
+        self.state.reset_sculpture_checks()
         self.combat.reset_monster_activation()
         self.state.in_final_duel = True
         self.state.opponent_relics = [
-            Relic(name=r.get("name", ""), effect=r.get("effect", ""), tags=r.get("tags") or [],
-                  enabled=bool(r.get("enabled", True)))
+            Relic(**r)
             for r in (candidate_snapshot.get("relics") or [])
             if r.get("name")
         ]
@@ -4312,12 +4312,13 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         return migrated
 
     def _migrate_legacy_xuezhai_names(self) -> bool:
-        """旧档【血债】→【连击】（改名只发生在读入边界）。
+        """按当前旧名映射迁移道纹（改名只发生在读入边界）。
 
         遍历状态内全部实体的道纹表：键序不变地改键、实例定义名同步归一。
         引擎注册表不收旧名，迁移完成后旧名提交照常报未知道纹。
         """
         from .daowen import normalize_daowen_name
+        from . import derivatives as derivative_rules
         state = self.state
         entities: list = []
         if state.player is not None:
@@ -4331,14 +4332,19 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 continue
             seen.add(id(entity))
             dao_wen = getattr(entity, "dao_wen", None)
-            if not dao_wen or "血债" not in dao_wen:
+            if not dao_wen or all(normalize_daowen_name(key) == key for key in dao_wen):
                 continue
             rebuilt = {}
             for key, inst in dao_wen.items():
                 new_key = normalize_daowen_name(key)
                 if getattr(inst, "dao_wen", None) is not None:
                     inst.dao_wen.name = new_key
-                rebuilt[new_key] = inst
+                if key == "分裂":
+                    inst.dao_wen.cost_type = inst.dao_wen.cost_formula = ""
+                    inst.dao_wen.formula = "呼唤X"
+                    inst.dao_wen.effect_formula = derivative_rules.spec_of(new_key).effect_text
+                if new_key not in rebuilt or new_key == key:
+                    rebuilt[new_key] = inst
             dao_wen.clear()
             dao_wen.update(rebuilt)
             migrated = True
@@ -4695,52 +4701,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             setattr(state, field_name,
                     [BANNER_NAME if name == "万魂幡" else name for name in values])
 
-        # E3：消耗品/法器并入遗物。旧存档兼容：把耐久遗物留在 consumables 运行时容器；
-        # 新存档可能已把耐久遗物折叠进 relics，则拆回 consumables 供旧代码使用。
-        def _migrate_e3_entity(ent):
-            if not isinstance(ent, Entity):
-                return
-            cons = list(getattr(ent, "consumables", []) or [])
-            relics = list(getattr(ent, "relics", []) or [])
-            if not cons:
-                durable = [r for r in relics if getattr(r, "current_uses", None) is not None]
-                if durable:
-                    ent.consumables = [Consumable(
-                        name=r.name, effect=r.effect, current_uses=r.current_uses,
-                        max_uses=r.max_uses, kind=getattr(r, "kind", "normal"),
-                        dragon_heart_type=getattr(r, "dragon_heart_type", ""),
-                        progress=getattr(r, "progress", 0),
-                        merged_sources=list(getattr(r, "merged_sources", []) or []),
-                        tags=list(getattr(r, "tags", []) or []),
-                        enabled=getattr(r, "enabled", True),
-                        eternal=getattr(r, "eternal", False)) if not isinstance(r, Consumable) else r
-                        for r in durable]
-                    ent.relics = [r for r in relics if getattr(r, "current_uses", None) is None]
-            # 法器名兼容：artifact-kind relic -> artifacts_owned 视图由 state 侧处理。
-        _migrate_e3_entity(getattr(state, "player", None))
-        for _fname in ("friends", "employees", "temp_friends", "enemies", "dead_monsters"):
-            for _ent in (getattr(state, _fname, []) or []):
-                _migrate_e3_entity(_ent)
-        for _entry in (getattr(state, "delayed_monster_reentries", []) or []):
-            if isinstance(_entry, dict):
-                _migrate_e3_entity(_entry.get("monster"))
-        # state.consumables（玩家侧真实容器）同样迁移
-        state_cons = list(getattr(state, "consumables", []) or [])
-        state_relics = list(getattr(state, "relics", []) or [])
-        if not state_cons:
-            durable = [r for r in state_relics if getattr(r, "current_uses", None) is not None]
-            if durable:
-                state.consumables = [Consumable(
-                    name=r.name, effect=r.effect, current_uses=r.current_uses,
-                    max_uses=r.max_uses, kind=getattr(r, "kind", "normal"),
-                    dragon_heart_type=getattr(r, "dragon_heart_type", ""),
-                    progress=getattr(r, "progress", 0),
-                    merged_sources=list(getattr(r, "merged_sources", []) or []),
-                    tags=list(getattr(r, "tags", []) or []),
-                    enabled=getattr(r, "enabled", True),
-                    eternal=getattr(r, "eternal", False)) if not isinstance(r, Consumable) else r
-                    for r in durable]
-                state.relics = [r for r in state_relics if getattr(r, "current_uses", None) is None]
+        # 两种容器由 held_relics 统一读取。不要把已迁移的耐久遗物拆回旧栏，
+        # 否则读档后被动触发器失去持有者，且重复复制会丢掉对象身份。
         # 法器：artifact-kind relic 补回 artifacts_owned（运行时兼容）
         for _r in list(getattr(state, "relics", []) or []):
             if getattr(_r, "kind", "") == "artifact" and _r.name not in (getattr(state, "artifacts_owned", []) or []):
@@ -4762,7 +4724,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         for item in getattr(state, "consumables", []):
             if item.name == "穿甲弹":
                 item.name = "破障晶"
-                item.effect = "发射：15点伤害无视格挡与闪避；破障：自身伤害无视格挡持续1回合"
+            if item.name == "破障晶":
+                item.effect = "你造成的伤害无视格挡，持续1。"
         for relic in list(getattr(state, "relics", [])) + list(getattr(state, "relics_pool", [])):
             if relic.name == "龙鳞":
                 relic.name = "叠鳞甲"
@@ -4880,6 +4843,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         self._battle_restart_snapshot = restored.get("battle_restart_snapshot")
         self._restore_combat_runtime(restored["combat_runtime"])
         resource_report = custom_resources.restore_specs(save_data.get("custom_resources"))
+        self._restore_custom_relics()
         return {"success": True, "filepath": filepath, "version": self.SAVE_FORMAT_VERSION,
                 "custom_resources": resource_report,
                 "state": self.state.to_dict()}

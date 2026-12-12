@@ -1,7 +1,6 @@
 """回避触发型道纹遗物的边界回归。
 
-覆盖【窥隙法匣】的延迟法力与失去遗物后的待领取清理，以及【逐影胫骨】
-和原道纹【急速】同时存在时各自独立的闪避计数器。测试直接走 CombatEngine
+覆盖【窥隙法匣】的延迟法力与失去遗物后的待领取清理，以及【急速】的闪避计数器。测试直接走 CombatEngine
 的成功闪避后处理与回始入口，不通过 Hook 单测替代正式分发路径。
 """
 import os
@@ -73,38 +72,29 @@ def test_kuixi_stacks_successful_dodges_and_clears_when_relic_removed(tmp_path):
     assert p._kuixi_pending_mana == 0, "失效的待领取额度应被清除"
 
 
-def test_zhuying_and_jisu_keep_independent_dodge_counters(tmp_path):
+def test_jisu_dodge_counter(tmp_path):
     e = _engine(tmp_path)
     p = e.state.player
     p.current_speed = 1
     p.speed_limit = 20
     p.add_status(StatusEffect(name="急速", value=1, remaining_rounds=5, source="test"))
-    e.state.relics.append(Relic(name="逐影胫骨", effect="", tags=[]))
 
     first = e.combat._note_dodge(p)
     assert first.get("jisu_speed") is None
-    assert first.get("zhuying_speed") is None
     assert p._jisu_dodges == 1
-    assert p._zhuying_dodges == 1
     assert p.current_speed == 1
 
     second = e.combat._note_dodge(p)
     assert second["jisu_speed"] == 1
-    assert second["zhuying_speed"] == 1
     assert p._jisu_dodges == 0
-    assert p._zhuying_dodges == 0
-    assert p.current_speed == 3, "两种效果分别触发，不能互相吞掉计数"
+    assert p.current_speed == 2
 
     third = e.combat._note_dodge(p)
     assert third.get("jisu_speed") is None
-    assert third.get("zhuying_speed") is None
     assert p._jisu_dodges == 1
-    assert p._zhuying_dodges == 1
-    assert p.current_speed == 3
+    assert p.current_speed == 2
 
     fourth = e.combat._note_dodge(p)
     assert fourth["jisu_speed"] == 1
-    assert fourth["zhuying_speed"] == 1
     assert p._jisu_dodges == 0
-    assert p._zhuying_dodges == 0
-    assert p.current_speed == 5
+    assert p.current_speed == 3

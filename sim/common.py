@@ -50,9 +50,6 @@ def _resolve_monster_turn_smart(engine):
                 has_guanchuan = True
             elif option.get("name") == "逆鳞":
                 will_activate_nilin = True
-            elif option.get("name") == "变形" and monster is not None:
-                hit_count = monster.attack_power
-                per_hit = monster.attack_count
             elif option.get("name") == "减速":
                 max_d = max(0, max_d - option.get("x_value", option.get("x", 5)))
             dao = {"name": option["name"], "dodge": False, "blood_shadow": False,
@@ -60,6 +57,8 @@ def _resolve_monster_turn_smart(engine):
                                              for holder, spells in option.get("trigger_spell_options", {}).items()}}
             if option["requires_target"]:
                 dao["target_ref"] = option["target_options"][0]["ref"]
+                from engine.monster_phase_submit import choose_daowen_extras
+                choose_daowen_extras(option, dao)
             if option["dodge_submission"] == "per_target":
                 from sim.monster_targets import pick_wave_dodge_targets
                 dao["dodge_targets"] = pick_wave_dodge_targets(option)

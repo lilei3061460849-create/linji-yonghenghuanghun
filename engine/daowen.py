@@ -5,7 +5,7 @@
 from __future__ import annotations
 from typing import Optional, Any
 from .models import Entity, StatusEffect, DaoWen, DaoWenInstance
-from .enums import CostType, RESOURCE_TYPES, normalize_payment_type
+from .enums import EntityType, CostType, RESOURCE_TYPES, normalize_payment_type
 from .rule_engine import daowen_migration_status, get_daowen_rule
 from .gamedata import UNIMPLEMENTED_DAOWEN, RACE_EXCLUSIVE_DAOWEN, BLOODLINE_EXCLUSIVE_DAOWEN
 from . import derivatives as derivative_rules
@@ -27,7 +27,7 @@ RELICIZED_DAOWEN_SLOTS = {name: f"？？〔{name}〕" for name in (
 # 迁入其它闭环的原位也要独立命名，避免不同闭环的待补节点在残韵查询中互相碰撞。
 RELOCATED_DAOWEN_SLOTS = {name: f"（待补）〔{name}〕" for name in ("增殖",)}
 # 2026-12-10 裁定删除后留下的空位（不得自行补位/重排）。
-DELETED_DAOWEN_SLOTS = {name: f"（待补）〔{name}〕" for name in ("赦免", "贿赂", "定型")}
+DELETED_DAOWEN_SLOTS = {name: f"（待补）〔{name}〕" for name in ("赦免", "贿赂", "定型", "分裂")}
 
 
 
@@ -310,43 +310,32 @@ class DaoWenEngine:
         }
     
     @staticmethod
-    def calculate_zhaohuan(x: int) -> dict:
-        """召唤X：支付：法力2X。召唤1只X属性点的[造物]为你而战，持续∞。
+    def calculate_zhaohuan(x: int, creation_mana_limit: int = 0) -> dict:
+        """召唤X：支付法力2X。召唤1只X属性点的[造物]为你而战，持续∞。属性点由施法者自由分配到法限／血限（2点=1法限、1点=6血限）。
 
-        2026-12-02 用户裁定（先天道纹重定义）：原"＋1次出手"删除——0 出手道纹，
-        不占本回合出手预算（统一入口见 handlers/daowen.use_daowen）。
-        先天道纹（出生自带，2026-12-01 用户裁定）：不属任何四面体，不进发现/学习池。
-        面板＝X 属性点按兑换口径（血1点=6血限／速2点=1速限／法2点=1法限）均分三维：
-        血限/当前生命 6X、速限/当前速度 X、法限/当前法力 X。
-        和所有角色一样天生持有先天道纹（含【召唤】），此外不携带任何后天道纹；
-        不继承召唤者的面板、偏爱或遗物，[战终]消散、不产[碎片]。
-        胚兽的形态与本能由叙事决定，战斗数值只按本条结算。
+        指定法限后，剩余点数全部分配给血限；未指定时全部分配给血限。
         """
         if not isinstance(x, int) or isinstance(x, bool) or x < 1:
             raise ValueError("召唤X必须为正整数")
+        if type(creation_mana_limit) is not int or not 0 <= creation_mana_limit <= x // 2:
+            raise ValueError(f"召唤造物法限必须是0至{x // 2}的整数")
+        blood = 6 * (x - 2 * creation_mana_limit)
         return {
             "dao_wen": "召唤", "x": x,
             "cost_type": CostType.MANA.value, "cost": 2 * x,
             # 0 出手：怪物阶段/玩家侧的出手记账都读这个键（缺省 1）。
             "action_cost": 0,
             "summon_creations": 1,
-            "creation_blood_limit": 6 * x, "creation_speed_limit": x,
-            "creation_mana_limit": x,
-            "summary": f"支付：{2 * x}法力，召唤1只X={x}属性点的胚兽[造物]（血限{6 * x}／速限{x}／法限{x}），持续∞",
+            "creation_mana_limit": creation_mana_limit, "creation_blood_limit": blood,
+            "summary": f"支付：{2 * x}法力，召唤1只X={x}属性点的胚兽[造物]（法限{creation_mana_limit}／血限{blood}），持续∞",
         }
 
     @staticmethod
     def calculate_juneng(x: int, caster: Entity = None,
                          attribute_points: int = 0) -> dict:
-        """聚能X：支付2X次出手。获得等同你20X%属性点的法力和速度。
+        """聚能X：支付2X次出手。获得等同你20X%属性点的法力。
 
-        2026-12-02 用户裁定（先天道纹重定义）：原"法限10X%法力"删除。
-        "你的属性点"＝发动者三维属性点总和 Entity.attribute_points_total（按兑换口径由
-        血限/速限/法限反推：血限÷6＋速限×2＋法限×2）——不是局外未分配的属性点池
-        （那个池开局分配后通常是 0，且怪物/造物没有池）。调用方可显式传 attribute_points
-        覆盖（测试探针用）；缺省时由 caster 推导；两者都没有时按 0。
-        引擎口径（假设，待复核）：20X%×属性点 作为**当前法力与当前速度的平加值**
-        （向上取整），各自按法限/速限封顶；不做属性点→血/速/法兑换。
+        以发动者的属性点总数计算，向上取整，实际到账按法限封顶。
         """
         if not attribute_points and caster is not None:
             attribute_points = getattr(caster, "attribute_points_total", 0)
@@ -358,9 +347,9 @@ class DaoWenEngine:
         return {
             "dao_wen": "聚能", "x": x,
             "action_cost": 2 * x,
-            "mana_gain": gain, "speed_gain": gain,
+            "mana_gain": gain,
             "attribute_points": points,
-            "summary": f"支付{2 * x}次出手，获得等同20X%属性点的法力和速度（属性点{points}→各+{gain}）",
+            "summary": f"支付{2 * x}次出手，获得等同20X%属性点的法力（属性点{points}→+{gain}）",
         }
 
     # ---- 先天道纹：【阴阳】（2026-12-10 用户裁定：原文逐字采用）----
@@ -576,7 +565,7 @@ class DaoWenEngine:
     # 原【操作】改名【操纵】（旧名只允许在读入边界映射）。
     @staticmethod
     def calculate_caozuo(x: int, target: Entity = None) -> dict:
-        """操纵X：支付：法限X。由施法者控制[目标]接下来X次出手的行动选择。"""
+        """操纵X：支付：法限X。[目标]接下来X次选中的目标由你决定。"""
         target_name = target.name if target is not None else "未选定目标"
         return {
             "dao_wen": "操纵",
@@ -584,7 +573,7 @@ class DaoWenEngine:
             "cost_type": CostType.SHRINK.value,
             "cost_mana_cap": x,
             "manipulation_uses": x,
-            "summary": f"支付：法限{x}，由施法者控制{target_name}接下来{x}次出手的行动选择",
+            "summary": f"支付：法限{x}，{target_name}接下来{x}次选中的目标由你决定",
         }
 
     # 饥饿为扭曲都市新增道纹（四面体二，与增殖反转）。
@@ -625,7 +614,7 @@ class DaoWenEngine:
     # 淬火为龙心谷新增道纹（四面体，与炽热反转）。
     @staticmethod
     def calculate_cuihuo(x: int, target: Entity = None) -> dict:
-        """淬火X：支付：法力2X。使[目标]所有消耗品的当前耐久+X（不超过各自的耐久上限）。
+        """淬火X：支付：法力2X。使[目标]所有遗物的当前耐久+X（不超过各自的耐久上限）。
         """
         if x < 1:
             raise ValueError("X必须为正整数")
@@ -634,13 +623,13 @@ class DaoWenEngine:
             "dao_wen": "淬火", "x": x,
             "cost_type": CostType.MANA.value, "cost": 2 * x,
             "consumable_durability_gain": x,
-            "summary": f"支付：法力{2 * x}，使{target_name}所有消耗品当前耐久+{x}",
+            "summary": f"支付：法力{2 * x}，使{target_name}所有遗物当前耐久+{x}",
         }
 
     # 炽热为龙心谷新增道纹，与【熔化】互为反转，效果方向相反。
     @staticmethod
     def calculate_chire(x: int, target: Entity = None) -> dict:
-        """炽热X：支付：法力3X。使[目标]所有消耗品的当前耐久-X，最低为0；只削当前耐久，不销毁条目。
+        """炽热X：支付：法力3X。使[目标]所有遗物的当前耐久-X，最低为0；只削当前耐久，不销毁条目。
 
         0 耐久只是不能使用，仍可被具体维修/物品效果恢复，这一点与【熔化】相反。
         """
@@ -651,13 +640,13 @@ class DaoWenEngine:
             "dao_wen": "炽热", "x": x,
             "cost_type": CostType.MANA.value, "cost": 3 * x,
             "consumable_durability_loss": x,
-            "summary": f"支付：法力{3 * x}，使{target_name}所有消耗品当前耐久-{x}（最低0，不销毁）",
+            "summary": f"支付：法力{3 * x}，使{target_name}所有遗物当前耐久-{x}（最低0，不销毁）",
         }
 
     # 熔化为龙心谷新增道纹，移除条目本身（与炽热只削耐久相反）。
     @staticmethod
     def calculate_ronghua(x: int, target: Entity = None) -> dict:
-        """熔化X：支付：法力5X。销毁[目标]所有当前耐久≤X的消耗品条目（含0耐久）。
+        """熔化X：支付：法力5X。销毁[目标]所有当前耐久≤X的遗物条目（含0耐久）。
 
         与【炽热】不同，这里是移除条目本身，切断之后对原条目的恢复与同名合并路径。
         """
@@ -668,15 +657,15 @@ class DaoWenEngine:
             "dao_wen": "熔化", "x": x,
             "cost_type": CostType.MANA.value, "cost": 5 * x,
             "consumable_destroy_threshold": x,
-            "summary": f"支付：法力{5 * x}，销毁{target_name}当前耐久≤{x}的全部消耗品",
+            "summary": f"支付：法力{5 * x}，销毁{target_name}当前耐久≤{x}的全部遗物",
         }
 
-    # 锻造为龙心谷新增道纹，只发现既有固定规格消耗品。
+    # 锻造为龙心谷新增道纹，只发现既有固定规格遗物。
     @staticmethod
     def calculate_duanzao(x: int) -> dict:
-        """锻造X：支付：法力5X。发现一个既有固定规格消耗品，给予其X点耐久（当前耐久与耐久上限同取X）。
+        """锻造X：支付：法力5X。发现一个既有固定规格遗物，给予其X点耐久（当前耐久与耐久上限同取X）。
 
-        不接受自定义物品名称或效果：候选池只含已登记的固定规格消耗品。
+        不接受自定义物品名称或效果：候选池只含已登记的固定规格遗物。
         """
         if x < 1:
             raise ValueError("X必须为正整数")
@@ -684,7 +673,7 @@ class DaoWenEngine:
             "dao_wen": "锻造", "x": x,
             "cost_type": CostType.MANA.value, "cost": 5 * x,
             "consumable_forge_uses": x,
-            "summary": f"支付：法力{5 * x}，发现一个消耗品并给予其{x}耐久",
+            "summary": f"支付：法力{5 * x}，发现一个遗物并给予其{x}耐久",
         }
 
     # 涌潮为沉沦海新增道纹，效果与遗物【苍白之花】同域。
@@ -789,36 +778,19 @@ class DaoWenEngine:
     
 
     @staticmethod
-    def calculate_bianxing(x: int) -> dict:
-        """变形X：支付：法力X。使[目标]当前速度与当前法力互换，持续X
-
-        注意**故意不声明 target 形参**：api.py 的判定是"计算函数声明了 target 就
-        强制要求显式指定目标，禁止静默改为自身"。而 要的是
-        **可选目标**：指定了就作用于该目标，不指定则作用于自身。故此处不声明，
-        由 combat.py 的 ``swap_target = target if target else caster`` 兜底。
-
-        重做。旧版「使自身攻击力与攻击次数互换」写的是遗留字段
-        attack_power / attack_count，属性模型统一后（攻击力=当前法力、攻击次数=
-        当前速度）对不写穿的轮回者无效，且只能对自己用。
-
-        新版直接互换**当前速度**与**当前法力**，可指定目标（不指定时默认自身）。
-        互换后两者各自被上限钳制（当前速度≤[速限]、当前法力≤[法限]），
-        **被钳掉的部分凭空消失**——这正是本道纹的收益来源：
-            例：敌方 20/3/10（血限/速度/法力，速限3）
-                互换 → 速度10、法力3 → 速度被速限钳回3
-                结果 20/3/3 —— 目标凭空失去 7 点法力（攻击力同步下降 7）。
-        持续X结束后还原互换前的当前速度/当前法力，但被钳掉的部分不返还。
-        """
+    def calculate_bianxing(x: int, target: Entity = None, identity: str | None = None) -> dict:
+        """变形X：支付：法力X。改变[目标]身份，持续X。"""
+        # 候选及费用探测尚未选择身份。实际发动由各入口传入选择。
+        if identity is not None:
+            try:
+                identity = EntityType(identity).value
+            except (ValueError, TypeError):
+                raise ValueError("变形须选择程序中已有的身份") from None
         return {
-            "dao_wen": "变形",
-            "x": x,
-            "cost_type": CostType.MANA.value,
-            "cost": x,
-            "duration": x,
-            "effect": "当前速度与当前法力互换",
-            "summary": f"支付：{x}法力，使[目标]当前速度与当前法力互换（超出上限部分蒸发），持续{x}"
+            "dao_wen": "变形", "x": x, "cost_type": CostType.MANA.value, "cost": x,
+            "duration": x, "identity": identity,
+            "summary": f"支付：{x}法力，改变[目标]身份为{identity or '所选身份'}，持续{x}",
         }
-    
 
     @staticmethod
     def calculate_chaopin(x: int) -> dict:
@@ -906,12 +878,12 @@ class DaoWenEngine:
     # 原【抵扣】改名【豪夺】。
     @staticmethod
     def calculate_haoduo(x: int, target: Entity = None) -> dict:
-        """豪夺X：支付：5X碎片，夺取[目标]1件遗物或消耗品持续X。
+        """豪夺X：支付：5X碎片，夺取[目标]1件遗物持续X。
 
-        夺取=把目标的一件遗物或消耗品转移到己方（施法者）临时持有，持续X，到期归还。
+        夺取=把目标的一件遗物转移到己方（施法者）临时持有，持续X，到期归还。
         与旧【抵扣】（只封印）的区别：夺取期间施法者**真正持有**该遗物并能触发其被动，
         目标在这段时间里不能触发该遗物。
-        加强：可夺对象由遗物扩为遗物/消耗品；消耗品夺取期间可使用，
+        加强：可夺对象由遗物扩为遗物；遗物夺取期间可使用，
         到期按归还时剩余耐久还回（已用完的只剩空壳，一并归还）。
         """
         target_name = target.name if target is not None else "未选定目标"
@@ -921,7 +893,7 @@ class DaoWenEngine:
             # 不写 cost_type=MANA，避免被当成法力支付）。
             "cost_type": "代价", "cost_shards": 5 * x,
             "relic_steal": 1, "item_steal": 1, "duration": x,
-            "summary": f"支付：{5*x}碎片，夺取{target_name}一件遗物或消耗品，持续{x}"
+            "summary": f"支付：{5*x}碎片，夺取{target_name}一件遗物，持续{x}"
         }
 
     # 【抢劫】【勒索】删除，补入主环四纹。
@@ -1089,28 +1061,6 @@ class DaoWenEngine:
     # ========== 乱葬岗（二阶）专属道纹 ==========
 
     @staticmethod
-    def calculate_fenlie(x: int) -> dict:
-        """分裂X：支付：生命3X。创造X个1/1/1的造物为你而战。
-
-        每只造物固定为1血限/当前生命、1速限/当前速度、1法限/当前法力；
-        按通用面板换算得到1次击数与1攻击力；造物与所有角色共用基础1次出手及通用修正，
-        不另设专用上限。不携带道纹，不继承施法者的面板、偏爱或遗物，[战终]消散。
-        """
-        # 提交端要求 X≥1；此处允许【退化】在 resolve 入口把有效 X 降为0。
-        if not isinstance(x, int) or isinstance(x, bool) or x < 0:
-            raise ValueError("分裂X必须是非负整数")
-        return {
-            "dao_wen": "分裂", "x": x,
-            "cost_type": CostType.BLEED.value, "cost_hp": 3 * x,
-            "split_creations": x,
-            "creation_blood_limit": 1, "creation_speed_limit": 1,
-            "creation_mana_limit": 1,
-            "creation_attack_power": 1, "creation_attack_count": 1,
-            "summary": f"生命{3 * x}，创造{x}个1/1/1的造物",
-        }
-
-
-    @staticmethod
     def calculate_yapo(x: int, target: Entity = None) -> dict:
         """压迫X：支付：法力10X。除[目标]外，所有角色仅能显式选择自身为[目标]，持续X。
 
@@ -1214,7 +1164,7 @@ class DaoWenEngine:
 
     @staticmethod
     def calculate_bailian(x: int, target: Entity = None) -> dict:
-        """百炼X：支付：法力5X。使[目标]使用消耗品的效果数值翻倍，持续X。"""
+        """百炼X：支付：法力5X。使[目标]使用遗物的效果数值翻倍，持续X。"""
         if x < 1:
             raise ValueError("X必须为正整数")
         target_name = target.name if target is not None else "未选定目标"
@@ -1222,12 +1172,12 @@ class DaoWenEngine:
             "dao_wen": "百炼", "x": x,
             "cost_type": CostType.MANA.value, "cost": 5 * x,
             "consumable_effect_multiplier": 2, "duration": x,
-            "summary": f"支付：法力{5 * x}，使{target_name}使用消耗品的效果数值翻倍，持续{x}",
+            "summary": f"支付：法力{5 * x}，使{target_name}使用遗物的效果数值翻倍，持续{x}",
         }
 
     @staticmethod
     def calculate_xiushi(x: int, target: Entity = None) -> dict:
-        """锈蚀X：支付：法力5X。使[目标]无法使用消耗品，持续X。"""
+        """锈蚀X：支付：法力5X。使[目标]无法使用遗物，持续X。"""
         if x < 1:
             raise ValueError("X必须为正整数")
         target_name = target.name if target is not None else "未选定目标"
@@ -1235,12 +1185,12 @@ class DaoWenEngine:
             "dao_wen": "锈蚀", "x": x,
             "cost_type": CostType.MANA.value, "cost": 5 * x,
             "consumable_use_blocked": True, "duration": x,
-            "summary": f"支付：法力{5 * x}，使{target_name}无法使用消耗品，持续{x}",
+            "summary": f"支付：法力{5 * x}，使{target_name}无法使用遗物，持续{x}",
         }
 
     @staticmethod
     def calculate_chongzhu(x: int, target: Entity = None, item_name: str = "") -> dict:
-        """重铸X：支付：法力3X。选择[目标]1个消耗品，从X～2X中随机抽取整数作为其当前耐久与耐久上限。"""
+        """重铸X：支付：法力3X。选择[目标]1个遗物，从X～2X中随机抽取整数作为其当前耐久与耐久上限。"""
         if x < 1:
             raise ValueError("X必须为正整数")
         target_name = target.name if target is not None else "未选定目标"
@@ -1249,12 +1199,12 @@ class DaoWenEngine:
             "cost_type": CostType.MANA.value, "cost": 3 * x,
             "recast_item_name": str(item_name or ""),
             "recast_min": x, "recast_max": 2 * x,
-            "summary": f"支付：法力{3 * x}，重铸{target_name}的1个消耗品，耐久在{x}～{2 * x}间随机",
+            "summary": f"支付：法力{3 * x}，重铸{target_name}的1个遗物，耐久在{x}～{2 * x}间随机",
         }
 
     @staticmethod
     def calculate_huilu_item(x: int, target: Entity = None, item_name: str = "") -> dict:
-        """回炉X：支付：法力3X。销毁[目标]的1个消耗品，为其发现1个耐久为X的消耗品。"""
+        """回炉X：支付：法力3X。销毁[目标]的1个遗物，为其发现1个耐久为X的遗物。"""
         if x < 1:
             raise ValueError("X必须为正整数")
         target_name = target.name if target is not None else "未选定目标"
@@ -1263,7 +1213,7 @@ class DaoWenEngine:
             "cost_type": CostType.MANA.value, "cost": 3 * x,
             "reforge_destroy_item_name": str(item_name or ""),
             "reforge_discovery_uses": x,
-            "summary": f"支付：法力{3 * x}，销毁{target_name}的1个消耗品并为其发现1个耐久{x}的消耗品",
+            "summary": f"支付：法力{3 * x}，销毁{target_name}的1个遗物并为其发现1个耐久{x}的遗物",
         }
 
     @staticmethod
@@ -1527,7 +1477,6 @@ class DaoWenEngine:
             "沉溺": cls.calculate_chenni,
             "回响": cls.calculate_huixiang,
             # ---- 乱葬岗（二阶）----
-            "分裂": cls.calculate_fenlie,
             "凋零": cls.calculate_diaoling,
             "勾魂": cls.calculate_gouhun,
             "招魂": cls.calculate_zhaohun,
@@ -1587,7 +1536,7 @@ class DaoWenEngine:
         #   直接发动 → success=False + 明确文案
         #   候选枚举 → 不列入可用反应/可用动作
         caster = kwargs.get("caster")
-        # 【聚能】"你的属性点"＝发动者三维属性点总和（Entity.attribute_points_total，
+        # 【聚能】"你的属性点"＝发动者属性点总和（Entity.attribute_points_total，
         # 2026-12-02）：调用方可显式传 attribute_points；否则由 calculate_juneng 从 caster 推导。
         # 不再回退到 GameState.attribute_points（那是局外未分配的池，通常为 0）。
 
@@ -1718,9 +1667,9 @@ class ResonanceEngine:
         ],
         # ---- 乱葬岗（四面体一~二，2026-11-08 最终结构）----
         "乱葬岗·四面体一": [
-            ("分裂", "反转", "合体"), ("化尸", "反转", "勾魂"),
-            ("分裂", "转换", "化尸"), ("合体", "转换", "勾魂"),
-            ("分裂", "曲解", "勾魂"), ("合体", "曲解", "化尸"),
+            (DELETED_DAOWEN_SLOTS["分裂"], "反转", "合体"), ("化尸", "反转", "勾魂"),
+            (DELETED_DAOWEN_SLOTS["分裂"], "转换", "化尸"), ("合体", "转换", "勾魂"),
+            (DELETED_DAOWEN_SLOTS["分裂"], "曲解", "勾魂"), ("合体", "曲解", "化尸"),
         ],
         "乱葬岗·四面体二": [
             ("招魂", "反转", "凋零"), ("立冢", "反转", "借尸"),

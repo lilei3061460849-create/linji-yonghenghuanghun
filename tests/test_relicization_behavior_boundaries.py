@@ -30,17 +30,19 @@ def _combat():
     return state, player, target, CombatEngine(state, DiceEngine())
 
 
-def test_baisu_gear_doubles_actual_speed_gain_and_respects_cap():
+def test_baisu_gear_doubles_actual_mana_gain_and_respects_cap():
     state, player, _, combat = _combat()
     state.relics.append(Relic(name="倍速齿轮", effect="", tags=[]))
 
-    assert combat._gain_speed(player, 2) == 4
-    assert player.current_speed == 7
+    player.current_mana = 0
+    assert player.gain_mana(2) == 4, "倍速齿轮：获得2 → 实际4"
+    assert player.current_mana == 4
 
-    assert combat._gain_speed(player, 1) == 2
-    assert player.current_speed == 9
-    assert combat._gain_speed(player, 1) == 1  # 最后1点受速限截断
-    assert player.current_speed == player.speed_limit == 10
+    # 封顶按声明翻倍后的值：先给足空间再验。
+    player.mana_limit = 20
+    player.current_mana = 10
+    assert player.gain_mana(6) == 10, "声明6×2=12，法限20只再容10"
+    assert player.current_mana == player.mana_limit
 
 
 def test_nixue_longlin_adds_actual_life_loss_to_damage_for_this_round():
@@ -120,33 +122,18 @@ def test_chongzhong_jiasuo_does_nothing_when_target_has_no_remaining_action():
     assert combat.single_round_action_count(target) == 1
 
 
-def test_shisu_mingdeng_reduces_speed_limit_only_when_speed_is_actually_lost():
-    state, _, target, combat = _combat()
-    state.relics.append(Relic(name="失速冥灯", effect="", tags=[]))
-
-    assert combat._lose_current_speed(target, 1) == 1
-    assert target.current_speed == 1
-    assert target.speed_limit == 8
-
-    assert combat._lose_current_speed(target, 99) == 1
-    assert target.current_speed == 0
-    assert target.speed_limit == 6
-
-    assert combat._lose_current_speed(target, 1) == 0
-    assert target.speed_limit == 6
-
-
-def test_shijie_zhong_clock_erodes_each_living_roles_own_mana_times_speed():
+def test_shijie_zhong_clock_erodes_each_living_roles_own_mana_times_round():
     state, player, target, combat = _combat()
     state.relics.append(Relic(name="蚀界残钟", effect="", tags=[]))
+    state.current_round = 3
     player.current_mana, player.current_speed = 5, 2
     target.blood_limit, target.current_hp = 80, 40
     target.current_mana, target.current_speed = 3, 2
 
     combat.round_end()
 
-    assert player.blood_limit == 90
-    assert target.blood_limit == 74
+    assert player.blood_limit == 85
+    assert target.blood_limit == 71
     assert player.current_hp == 50
     assert target.current_hp == 40
 

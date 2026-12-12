@@ -10,7 +10,7 @@ from tests.setup_support import finish_initial_daowen
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
-from engine.daowen import DaoWenEngine, ResonanceEngine, RESERVED_SLOT, RELICIZED_DAOWEN_SLOTS
+from engine.daowen import DaoWenEngine, DELETED_DAOWEN_SLOTS, ResonanceEngine, RESERVED_SLOT, RELICIZED_DAOWEN_SLOTS
 from engine.models import Entity, GameState
 from engine.dice import DiceEngine
 from engine.combat import CombatEngine
@@ -24,7 +24,7 @@ def test_dungeon_daowen_registered():
     2026-10-03 删【尸爆】；2026-10-08 删【镇尸】（与【坏死】硬重复）。
     """
     DaoWenEngine.register_all()
-    for name in ("分裂", "勾魂", "凋零", "招魂"):
+    for name in ( "勾魂", "凋零", "招魂"):
         assert name in DaoWenEngine._registry, f"{name} 未注册"
         r = DaoWenEngine.resolve(name, 2, target=Entity("T", "怪物", blood_limit=100, current_hp=100),
                                  caster=Entity("C", "轮回者", blood_limit=60, current_hp=60))
@@ -34,15 +34,15 @@ def test_dungeon_daowen_registered():
 def test_dungeon_resonance_tetrahedron_complete():
     """正常路径：乱葬岗两组四面体（各 4 节点 6 边）全部可达。
 
-    2026-11-08 用户最终结构：四面体一=分裂/合体/化尸/勾魂，
+    2026-11-08 用户最终结构：四面体一=待补/合体/化尸/勾魂，
     四面体二=招魂/凋零/立冢/借尸；任两节点恰好一条边，三种残韵各两条。
     """
     DaoWenEngine.register_all()
     expected = {
         "乱葬岗·四面体一": [
-            ("分裂", "反转", "合体"), ("化尸", "反转", "勾魂"),
-            ("分裂", "转换", "化尸"), ("合体", "转换", "勾魂"),
-            ("分裂", "曲解", "勾魂"), ("合体", "曲解", "化尸"),
+            (DELETED_DAOWEN_SLOTS["分裂"], "反转", "合体"), ("化尸", "反转", "勾魂"),
+            (DELETED_DAOWEN_SLOTS["分裂"], "转换", "化尸"), ("合体", "转换", "勾魂"),
+            (DELETED_DAOWEN_SLOTS["分裂"], "曲解", "勾魂"), ("合体", "曲解", "化尸"),
         ],
         "乱葬岗·四面体二": [
             ("招魂", "反转", "凋零"), ("立冢", "反转", "借尸"),
@@ -56,7 +56,8 @@ def test_dungeon_resonance_tetrahedron_complete():
         for edge in expected_edges:
             assert edge in edges, f"{loop_name}缺少边 {edge}"
         nodes = {n for src, _, dst in edges for n in (src, dst)}
-        assert all(name in DaoWenEngine._registry for name in nodes)
+        assert all(name in DaoWenEngine._registry or name == DELETED_DAOWEN_SLOTS["分裂"] for name in nodes)
+        assert not {"分裂", "呼唤"} & nodes
         assert all(slot not in nodes for slot in RELICIZED_DAOWEN_SLOTS.values())
 
 
@@ -69,11 +70,11 @@ def test_reserved_slot_not_obtainable():
     stock = {"转换": 3, "曲解": 3}
     # 2026-11-02：占位符整批撤销，任何旧占位名都不再是残韵结果。
     r = ResonanceEngine.apply_resonance(
-        "分裂", "转换", True, True, dict(stock),
-        target_daowen=RELICIZED_DAOWEN_SLOTS["缄默"])
+        "化尸", "转换", True, True, stock,
+        target_daowen=DELETED_DAOWEN_SLOTS["分裂"])
     assert r["success"] is False
     assert stock["转换"] == 3, "非法目标不得消耗残韵"
-    # 真实边照常成立：勾魂 --转换--> 合体（2026-11-08 四面体一：转换 分裂⇄化尸、合体⇄勾魂）。
+    # 真实边照常成立：勾魂 --转换--> 合体（2026-11-08 四面体一：转换 待补⇄化尸、合体⇄勾魂）。
     r2 = ResonanceEngine.apply_resonance("勾魂", "转换", True, True, dict(stock),
                                          target_daowen="合体")
     assert r2["success"] is True and r2["target"] == "合体"

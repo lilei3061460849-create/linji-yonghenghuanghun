@@ -88,10 +88,10 @@ def test_touzhi_derivatives_gain_mana(name, mana):
 def test_mothers_keep_exactly_one_channel():
     assert DaoWenEngine.resolve("杀伐", 2)["cost_type"] == "消耗"
     # 2026-11-30（Issue #150）：母本【透支】已并入【聚能】；2026-12-02 用户裁定：支付 2X 次出手、
-    # 获得 20X% 属性点的法力和速度。
+    # 获得 20X% 属性点的法力。
     calc = DaoWenEngine.resolve("聚能", 2, attribute_points=10)
     assert calc["action_cost"] == 4  # 2X 出手即代价；【聚能】不用资源代价通道
-    assert calc["mana_gain"] == calc["speed_gain"] == 4
+    assert calc["mana_gain"] == 4 and "speed_gain" not in calc
     assert DaoWenEngine.resolve("再生", 2)["cost"] == 2
     # 旧多途径入口不再是形参：传入 cost_channel 也不得改出第二条途径。
     for name in ("聚能", "再生", "杀伐"):

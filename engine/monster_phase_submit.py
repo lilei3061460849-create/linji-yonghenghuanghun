@@ -43,6 +43,26 @@ def _decline_trigger_choices(option: dict) -> dict:
     }
 
 
+def choose_daowen_extras(option: dict, out: dict) -> None:
+    """自动行动者根据最终目标、X 和准备快照选具体参数；手动提交不代填。"""
+    schema = option.get("extra_choice_schema", {})
+    ref = out.get("target_ref")
+    if "identity" in schema:
+        out["identity"] = "造物"
+    if "relic_names" in schema:
+        names = schema["relic_names"]["options"].get(ref, [])
+        x = min(int(out.get("x") or option.get("x") or 1), len(names))
+        if option.get("x_free"):
+            out["x"] = x
+        out["relic_names"] = names[:x]
+    if "item_name" in schema:
+        items = schema["item_name"]["options"].get(ref, [])
+        if items:
+            out["item_name"] = items[0]
+    if "freeze_daowen" in schema:
+        out["freeze_daowen"] = schema["freeze_daowen"]["options"].get(ref, [])[:1]
+
+
 def daowen_submission(option: dict, *, target_ref: Optional[str] = None,
                       dodge: bool = False, blood_shadow: bool = False,
                       trigger_decisions: Optional[dict] = None) -> dict:
@@ -63,6 +83,7 @@ def daowen_submission(option: dict, *, target_ref: Optional[str] = None,
         if target_ref is None:
             target_ref = option["target_options"][0]["ref"]
         out["target_ref"] = target_ref
+    choose_daowen_extras(option, out)
     if option.get("dodge_submission") == "per_target":
         # 波及：必须恰好提交 X 个目标（多提交/少提交都会被拒）。
         # 实现本来就在 engine/ai_rules.py，sim/monster_targets.py 只是再导出。
@@ -84,7 +105,7 @@ def daowen_choice_from(actor: dict, *, first: bool = True, **kwargs) -> Optional
 
 def attack_actions(actor: dict, *, engine=None, daowen_option: Optional[dict] = None,
                    dodge: bool = False, spell_uses: Optional[dict] = None) -> list[dict]:
-    """按 prepare 快照构造 attack_actions（含 疯狂/狂暴/变形 的次数修正）。
+    """按 prepare 快照构造 attack_actions（含 疯狂/狂暴 的次数修正）。
 
     spell_uses: {timing: {spell_name: decision}}，用于把某一击的法术从"谢绝"改为
     真实提交；每次命中的对象各自独立（同一个 dict 不能复用给多击，否则引擎的
@@ -100,9 +121,6 @@ def attack_actions(actor: dict, *, engine=None, daowen_option: Optional[dict] = 
             action_count += int(daowen_option.get("x", 0) or 0)
         elif resolves_as == "狂暴":
             action_count += 1
-        elif resolves_as == "变形" and engine is not None:
-            idx = int(str(actor["actor_ref"]).split(":", 1)[1])
-            hit_count = int(engine.state.enemies[idx].attack_power)
     targets = actor.get("attack_target_options") or []
     if not targets or action_count <= 0 or hit_count <= 0:
         return []

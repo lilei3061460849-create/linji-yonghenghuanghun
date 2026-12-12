@@ -217,6 +217,11 @@ class Relic:
         return next((source for source in self.effect_sources()
                      if source.get("name") == name), None)
 
+    def affected_by_status(self, owner, name: str) -> bool:
+        """偏执只拒绝其他角色施加的遗物修正，不阻断持有者自身使用或触发。"""
+        return any(not s.is_expired and (not self.is_eternal or s.effect_data.get("operator_id") == owner.runtime_id)
+                   for s in owner.get_status_effects(name))
+
     def is_passive_source(self) -> bool:
         """整条只承载被动效果（自身与全部来源都不需要手动使用）。"""
         sources = self.effect_sources()
@@ -361,7 +366,7 @@ class StatusEffect:
     effect_sequence: int = 0  # 仅相反输出约束覆盖使用，不参与自然窗口排序
     effect_data: dict = field(default_factory=dict)  # 明确约束所需快照；非历史状态回滚
     # 选择权持有者（稳定身份而非名字）：【篡改】用它改写目标选择，
-    # 【操纵】用它表示「这段时间由谁替目标决定行动」。两者是同一语义
+    # 【操纵】用它表示「下次选中时由谁决定目标」。两者是同一语义
     # 「这个状态把某次选择权交给了谁」，故共用字段，不另造平行机制。
     controller_runtime_id: Optional[str] = None
     
@@ -445,11 +450,32 @@ class LongJiXin:
         }
 
 
+class _EntityIdentity:
+    """实体保留原身份；变形的生效、暂停、转移和清除跟随状态本身。"""
+
+    def __get__(self, entity, owner=None):
+        if entity is None:
+            raise AttributeError("entity_type")  # dataclass 必填字段，没有默认值
+        for status in reversed(entity.__dict__.get("status_effects", ())):
+            if status.name == "变形" and not status.is_expired and status.effect_data.get("identity"):
+                return status.effect_data["identity"]
+        return entity.base_entity_type
+
+    def __set__(self, entity, value):
+        # 仍以旧键保存，兼容旧档和战斗快照。
+        entity.__dict__["entity_type"] = normalize_entity_type(value)
+
+
 @dataclass
 class Entity:
     """游戏实体（轮回者/怪物/朋友/员工通用基础）"""
     name: str
-    entity_type: str
+    entity_type: str = _EntityIdentity()
+
+    @property
+    def base_entity_type(self) -> str:
+        return self.__dict__["entity_type"]
+
     runtime_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     # 呼唤造物的创建者身份；供遗物被动追踪归属，不依赖可能重名的实体名称。
     copy_creator_runtime_id: str = ""
@@ -550,7 +576,7 @@ class Entity:
     shards: int = 0              # 怪物自带碎片（罪孽都市）/ 负值表示负债（还债）
     fake_shards: int = 0         # 假碎片（罪孽都市：假钞产出；战斗中失去碎片时优先失去假碎片）
     total_healed: int = 0        # 累计受到的恢复量（癌变；含过量部分，按原值计，双倍机制已删）
-    is_sculptured: bool = False  # 已化为雕塑（攻击次数和攻击力同时归0）
+    is_sculptured: bool = False  # 已化为雕塑（连续两个回终法力为0）
     is_proliferated: bool = False  # 已被癌变吸收进死者之书（旧名 增生，已统一为 癌变；保留字段名兼容）
     is_debt_bound: bool = False  # 已因还债成为员工
 
@@ -581,6 +607,22 @@ class Entity:
         self.departure_reason = reason
         self.is_alive = False
         self.removed_without_kill = True  # 兼容旧字段：离场一律不视为击杀
+        self._fire_departure(reason)
+
+    def _fire_departure(self, reason: str) -> None:
+        """离场通知（【送别】等以「死亡或离场」为口径的遗物在此结算）。
+
+        与 `_fire_hp_loss` 同一弱引用口径：只对本引擎自有的战斗实体上报，
+        模型层/深拷贝快照不触发。
+        """
+        eng = (self.__dict__.get("_hp_engine_ref")
+               or self.__dict__.get("_hp_intercept_ref"))
+        owner = eng() if eng is not None else None
+        if owner is None:
+            return
+        handler = getattr(owner, "_on_entity_departed", None)
+        if handler is not None:
+            handler(self, reason)
 
     # 【逃离】层数（2026-12-07 用户裁定）：达到「敌方法限−自身法限」即脱离本场战斗。
     # 未达门槛时保留并累计，不随回合清空；脱离后不再使用。
@@ -637,6 +679,12 @@ class Entity:
     blood_oath_used_this_round: bool = False
     # [战始]时的血限快照，用于击杀碎片按战始血限结算（增殖等战斗中改变血限不影响此值）
     battle_start_blood_limit: int = 0
+    # 轮回者按开局分配和修行记账；无分配记录的实体及旧档按两维折算。
+    earned_attribute_points: int | None = None
+
+    # 送别（永夜庭旧日回响三遗物）：自身[朋友]/[员工]死亡或离场时继承其剩余法力。
+    # 同一次死亡/离场只结算一次；继承量走 gain_mana（法限封顶），不重复计入。
+    farewell_settled: dict[str, int] = field(default_factory=dict)
 
     # 寒冰法力（初拥之夜遗物）：本回合内，持有该遗物者对我方发动道纹累计消耗的法力（含对自己发动）
     # 回始归零；每满10点使当前回合出手次数-1（以叠加"无力"状态实现）
@@ -796,7 +844,7 @@ class Entity:
         #   当前生命 ≤ 血限（豁免：猩红果实 / 无限血限）
         #   当前法力 ≤ 法限（豁免：苍白之花）
         #   当前速度 ≤ 速限（无豁免；【萎缩】另有"不许涨"的更强约束在下面）
-        # 同时，上限本身被调低时（弱化/血限削减/变形…）当前值随之下压，
+        # 同时，上限本身被调低时（弱化/血限削减…）当前值随之下压，
         # 保证"任何时刻读到的当前值都落在 0~上限 闭区间"。
         if name in ("blood_limit", "mana_limit", "speed_limit"):
             pass      # 上限本身的写入不加钳制；写入后由下面的 _clamp_current 下压当前值。
@@ -836,7 +884,7 @@ class Entity:
         if name == "shards_peak" and old is not None:
             value = max(int(value), int(old))
         object.__setattr__(self, name, value)
-        # 上限本身被调低（弱化/血限削减/变形互换…）时，**下压当前值仍由既有
+        # 上限本身被调低（弱化/血限削减…）时，**下压当前值仍由既有
         # 管线负责**（`CombatEngine._apply_blood_limit_change` 的 clamp_hp、
         # `clamp_immortal_body`、弱化的 rollback_scoped_sources 等）——那些地方
         # 需要按顺序登记"失去生命前/后"上下文，若在这里抢先下压会吞掉
@@ -847,7 +895,7 @@ class Entity:
         if name == "current_hp" and old is not None and value < old:
             self._fire_hp_loss(old, value)
         # ---- 2026-09-16 属性模型统一：旧面板字段写穿到新的上限/当前值 ----
-        # 统一后 [攻次]=[当前速度]、[攻力]=[当前法力]，但历史代码（含【变形】互换）
+        # 统一后 [攻次]=[当前速度]、[攻力]=[当前法力]，但历史代码
         # 仍直接写 attack_count/attack_power。非轮回者在此同步写穿，否则换算读到 0×0。
         # 轮回者**不写穿**：它的 attack_count/attack_power 是建号遗留字段、换算根本不读
         # （如「龙族利爪」曾写死 3/1，若写穿会把玩家真实的法限/速限直接冲掉）。
@@ -877,6 +925,26 @@ class Entity:
         if getattr(owner, "_resolving_life_lost_reactions", 0) > 0:
             return
         owner._on_entity_hp_fallen(self, old, new)
+
+    def notify_mana_changed(self, old: int, new: int) -> None:
+        """上报一次「当前法力实际变化」（只由规则性统一入口调用）。
+
+        2026-12-12 批次一：回锋刀改听法力变化。刻意**不**挂在 `__setattr__` 上：
+        战始/战终的整池赋值、读档复原、测试夹具直接改字段都不是规则性变化，
+        唯一天然入口是这里（gain_mana / spend_mana / 支付 / 失去法力 / 置零）。
+        """
+        if old == new:
+            return
+        eng = (self.__dict__.get("_hp_engine_ref")
+               or self.__dict__.get("_hp_intercept_ref"))
+        if eng is None:
+            return  # 未绑定引擎（模型层/局外/深拷贝快照）→ 纯数据，不触发战斗反应
+        owner = eng()
+        if owner is None:
+            return
+        handler = getattr(owner, "on_mana_changed", None)
+        if handler is not None:
+            handler(self, old, new)
 
     def __getstate__(self):
         """存档/快照序列化时剔除战斗期引擎弱引用（不可 pickle）。"""
@@ -950,11 +1018,7 @@ class Entity:
 
         旧【全速】覆盖已废止；现行【破碎】不修改攻击次数。怪物与其他角色统一通过本方法计算击数。
         """
-        from .effect_overrides import resolve
-        hits = resolve(self, "attack_count", self.current_speed, {
-            "手雷减攻": lambda status, old: old-status.value,
-        })
-        return max(0, hits)
+        return max(0, self.current_speed)
 
     def effective_attack_power(self) -> int:
         """攻击力＝ 当前法力。
@@ -1027,18 +1091,14 @@ class Entity:
 
     @property
     def attribute_points_total(self) -> int:
-        """角色三维属性点总和——【聚能】"你的属性点"取这里（2026-12-02）。
-
-        按兑换口径由血限／速限／法限反推：1点＝6[血限]、2点＝1[速限]、2点＝1[法限]，
-        即 血限÷6 ＋ 速限×2 ＋ 法限×2（血限四舍五入到整点）。不取局外未分配的
-        属性点池（GameState.attribute_points）——开局分配后那个池通常是 0，
-        而且【怪物】／【造物】根本没有池；"你的属性点"指的是角色身上的点数。
-        """
+        """【聚能】不受战斗期间临时面板变化影响。"""
+        if self.earned_attribute_points is not None:
+            return self.earned_attribute_points
         try:
             blood = int(self.blood_limit)
         except (TypeError, ValueError):
             blood = 0
-        return int(round(blood / 6)) + 2 * int(self.speed_limit or 0) + 2 * int(self.mana_limit or 0)
+        return 2 * int(self.mana_limit or 0) + int(round(blood / 6))
 
     @property
     def action_count(self) -> int:
@@ -1326,8 +1386,36 @@ class Entity:
         amount = self.mana_cost(amount)
         if self.current_mana < amount:
             return False
+        before = self.current_mana
         self.current_mana -= amount
+        self.notify_mana_changed(before, self.current_mana)
         return True
+
+    def _relic_active_named(self, name: str) -> bool:
+        """实体层查询「本实体或其所属轮回者是否实际持有并启用该遗物」。
+
+        结算模型层仍从战斗引擎取权威判定（含封印、enabled），拿不到引擎时
+        退到本局遗物/自身遗物列表——与 `GameState._relic_active` 同一口径。
+        """
+        if self.has_status(name):
+            return True  # 旧实现经状态层挂载（读档兼容）
+        eng = (self.__dict__.get("_hp_engine_ref")
+               or self.__dict__.get("_hp_intercept_ref"))
+        owner = eng() if eng is not None else None
+        if owner is not None:
+            try:
+                return bool(owner.state._relic_active(self, name))
+            except Exception:
+                pass
+        holder = self.__dict__.get("_hp_state_ref")
+        state = holder() if holder is not None else None
+        if state is not None:
+            try:
+                return bool(state._relic_active(self, name))
+            except Exception:
+                pass
+        return any(getattr(r, "name", "") == name and getattr(r, "enabled", True)
+                   for r in (getattr(self, "relics", ()) or ()))
 
     def can_gain_mana(self) -> bool:
         """当前是否允许获得[法力]。
@@ -1348,6 +1436,9 @@ class Entity:
         """
         if amount <= 0:
             return 0
+        if self._relic_active_named("倍速齿轮"):
+            # 倍速齿轮（2026-12-12 批次二）：获得法力时，实际获得的法力翻倍。
+            amount *= 2
         if not self.can_gain_mana():
             return 0
         before = self.current_mana
@@ -1355,10 +1446,11 @@ class Entity:
         limit = getattr(self, "mana_limit", None)
         if isinstance(limit, int) and self.current_mana > limit:
             self.current_mana = limit
+        self.notify_mana_changed(before, self.current_mana)
         return self.current_mana - before
 
     def gain_speed(self, amount: int) -> int:
-        """获得[速度]的统一入口（【聚能】2026-12-02），返回**实际**获得量（按速限封顶）。"""
+        """获得[速度]的统一入口，返回**实际**获得量（按速限封顶）。"""
         if amount <= 0:
             return 0
         before = self.current_speed
@@ -1555,6 +1647,9 @@ class GameState:
     # 战斗内强制顺序；正式战始会置为 await_round_start。
     combat_subphase: str = "player_actions"
     current_round: int = 0
+    # 雕塑只按同一场战斗内连续的回终快照计数，按实体而非名称区分。
+    sculpture_check_round: int = -1
+    zero_mana_rounds: dict[str, int] = field(default_factory=dict)
     current_battle: int = 0     # 第几场战斗
     current_region: str = ""    # 当前副本
     # 已完成法术的全局完成序号；同条件触发按完成先来后到。
@@ -2103,7 +2198,7 @@ class GameState:
             return None
         if entity is self.player:
             pool = self.relics
-        elif entity.entity_type == "轮回者" and self.on_enemy_side(entity):
+        elif entity.base_entity_type == "轮回者" and self.on_enemy_side(entity):
             pool = self.opponent_relics
         else:
             pool = getattr(entity, "relics", ()) or ()
@@ -2123,15 +2218,37 @@ class GameState:
 
     # 2026-12-10 裁定：删除 enforce_enabled_relic_limit（启用槽上限全套删除）。
 
+    def held_relics(self, owner: Entity, *, operator: Entity | None = None, durable=False):
+        """统一枚举遗物和旧档耐久条目，返回实际对象，避免两个入口重复生效。"""
+        if owner is None:
+            return
+        legacy = self.consumables if owner is self.player else getattr(owner, "consumables", ())
+        seen = set()
+        for pool in (legacy or (), self._relic_pool_for(owner)):
+            for item in pool:
+                if id(item) in seen or (durable and getattr(item, "current_uses", None) is None):
+                    continue
+                seen.add(id(item))
+                if operator is not None and operator is not owner and item.is_eternal:
+                    continue
+                yield item
+
+    def discard_held_relic(self, owner: Entity, item: Relic) -> None:
+        """按对象移除，不能误删另一件同名或值相同的遗物。"""
+        legacy = self.consumables if owner is self.player else getattr(owner, "consumables", [])
+        for pool in (legacy, self._relic_pool_for(owner)):
+            if pool:
+                pool[:] = [entry for entry in pool if entry is not item]
+
     def _relic_pool_for(self, entity: Optional[Entity]) -> list:
         """按实体归属找遗物池（与 _relic_object 的三分支同一口径）。"""
         if entity is None:
             return []
         if entity is self.player:
             return self.relics
-        if entity.entity_type == "轮回者" and self.on_enemy_side(entity):
+        if entity.base_entity_type == "轮回者" and self.on_enemy_side(entity):
             return self.opponent_relics
-        return getattr(entity, "relics", None) or []
+        return entity.relics
 
     # 2026-12-10 裁定：删除 set_active_relics/toggle_relic 免费配装。
     # 遗物启用/停用状态由明灭负责（本人自指也走明灭，付生命12X）。
@@ -2202,7 +2319,7 @@ class GameState:
                     or name in self.first_embrace_traits
                     or name in self.artifacts_owned
                     or any(r.name == name for r in self.relics))
-        if entity.entity_type == "轮回者" and self.on_enemy_side(entity):
+        if entity.base_entity_type == "轮回者" and self.on_enemy_side(entity):
             return (name in self.opponent_dragon_traits
                     or name in self.opponent_first_embrace_traits
                     or name in self.opponent_artifacts_owned
@@ -2214,27 +2331,27 @@ class GameState:
     def side_body_shield(self, entity: Entity) -> int:
         if entity is self.player:
             return self.dragon_body_shield_rounds
-        if entity is not None and entity.entity_type == "轮回者" and self.on_enemy_side(entity):
+        if entity is not None and entity.base_entity_type == "轮回者" and self.on_enemy_side(entity):
             return self.opponent_dragon_body_shield_rounds
         return 0
 
     def side_tail_declared(self, entity: Entity) -> str:
         if entity is self.player:
             return self.dragon_tail_sacrifice_declared
-        if entity is not None and entity.entity_type == "轮回者" and self.on_enemy_side(entity):
+        if entity is not None and entity.base_entity_type == "轮回者" and self.on_enemy_side(entity):
             return self.opponent_dragon_tail_sacrifice_declared
         return ""
 
     def clear_side_tail_declared(self, entity: Entity) -> None:
         if entity is self.player:
             self.dragon_tail_sacrifice_declared = ""
-        elif entity is not None and entity.entity_type == "轮回者" and self.on_enemy_side(entity):
+        elif entity is not None and entity.base_entity_type == "轮回者" and self.on_enemy_side(entity):
             self.opponent_dragon_tail_sacrifice_declared = ""
 
     def remove_side_relic(self, entity: Entity, name: str) -> bool:
         if entity is self.player:
             return self.remove_relic(name)
-        if entity is not None and entity.entity_type == "轮回者" and self.on_enemy_side(entity):
+        if entity is not None and entity.base_entity_type == "轮回者" and self.on_enemy_side(entity):
             for i, r in enumerate(self.opponent_relics):
                 if r.name == name:
                     del self.opponent_relics[i]
@@ -2362,6 +2479,7 @@ class GameState:
             "phase": self.phase,
             "combat_subphase": self.combat_subphase,
             "current_round": self.current_round,
+            "zero_mana_rounds": dict(getattr(self, "zero_mana_rounds", {})),
             "current_battle": self.current_battle,
             "current_region": self.current_region,
             "open_spells": [dict(spell) for spell in getattr(self, "open_spells", [])],
@@ -2517,6 +2635,10 @@ class GameState:
     def active_enemies(self) -> list[Entity]:
         """仍构成战斗障碍的敌人列表。"""
         return [e for e in self.enemies if self.enemy_combat_active(e)]
+
+    def reset_sculpture_checks(self) -> None:
+        self.sculpture_check_round = -1
+        self.zero_mana_rounds = {}
 
     def battle_won(self) -> bool:
         """战斗胜利＝敌方全部角色均已命零/永久离场，且没有待进场增援或封印暂离的单位。

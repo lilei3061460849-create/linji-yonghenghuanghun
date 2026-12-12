@@ -359,8 +359,8 @@ def test_instant_stress_three_steps_third_interrupted():
 
 def test_instant_second_step_reads_real_mana_after_first():
     # 0 法力起手：聚能（支付 2X 出手）先产法力，杀伐再花掉——只有逐步读取真实法力才能成立。
-    # 【聚能X】（2026-12-02 用户裁定）给的是 20X%×属性点：属性点＝角色三维属性点总和
-    # （Entity.attribute_points_total，按兑换口径由血限/速限/法限反推），X=2 → ceil(40%)。
+    # 【聚能X】（2026-12-02 用户裁定）给的是 20X%×属性点：属性点＝角色属性点总和
+    # （Entity.attribute_points_total，按兑换口径由法限/血限反推），X=2 → ceil(40%)。
     engine = _setup("p2_rolling", mana=0)
     player, foe = engine.state.player, engine.state.enemies[0]
     nominal = math.ceil(player.attribute_points_total * 2 * 20 / 100)   # 条文值（20X%×属性点）
@@ -670,3 +670,12 @@ def test_instant_buymai_pays_shards_like_use_daowen():
     assert resp["result"]["execution_status"] == EXECUTION_COMPLETED
     assert engine.state.fake_shards == 55  # 60 - 5
     assert foe.current_hp == foe.blood_limit - 5
+
+
+def test_summon_spell_step_preserves_chosen_allocation():
+    engine = _engine_with_daowens('summon_allocation', daowens=('召唤', '再生'))
+    resp = _cast(engine, '发动召唤X于自身→发动再生X于自身',
+                 [{'x': 3, 'creation_mana_limit': 1}, {'x': 1}])
+    assert resp['success'], resp
+    (creation,) = engine.state.temp_friends
+    assert (creation.mana_limit, creation.blood_limit) == (1, 6)

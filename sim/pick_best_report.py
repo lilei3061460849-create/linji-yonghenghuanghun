@@ -65,11 +65,6 @@ def _pick_monster_daowen(engine, actor):
     （DM裁定2026-08-18：自保→输出→控制→机制，含半血/收割/连续压制修正）。
     本文件仅保留候选过滤与空候选回退的原有语义。
     """
-    # 2026-11-01：【透支】只把资源换成法力、不改变战场。自动角色能普攻时不为它
-    # 花掉唯一次出手，故把这类补给项从候选里摘掉（摘空 → 调用方照常提交攻击）。
-    if actor.get("attack_target_options"):
-        actor["daowen_options"] = [o for o in actor.get("daowen_options", [])
-                                   if o.get("name") not in ("透支",)]
     from sim.monster_targets import pick_monster_daowen_option
     opts = actor["daowen_options"]
     if not opts:
@@ -167,12 +162,11 @@ def _resolve_monster_turn(engine):
                                                for holder, spells in option.get("trigger_spell_options", {}).items()}}
             if option["requires_target"]:
                 dao["target_ref"] = pick_monster_daowen_target(engine, actor["actor_ref"], option)
+                from engine.monster_phase_submit import choose_daowen_extras
+                choose_daowen_extras(option, dao)
             if option["dodge_submission"] == "per_target":
                 from sim.monster_targets import pick_wave_dodge_targets
                 dao["dodge_targets"] = pick_wave_dodge_targets(option)
-            if option["resolves_as"] == "变形":
-                enemy_index = int(actor["actor_ref"].split(":", 1)[1])
-                hit_count = engine.state.enemies[enemy_index].attack_power
         refs = engine.combat._combat_entity_refs()
         monster = refs.get(actor["actor_ref"])
         per_hit = monster.attack_power if monster is not None else 0
@@ -237,12 +231,18 @@ def play_and_record(region: str, seed: int, battles: int = 7):
             for _ in range(12):
                 if engine.state.combat_subphase == "await_round_end":
                     break
+                if engine.state.duel_turn == "player_side":
+                    passed = engine.execute_action("skip", {})
+                    if not passed["success"]:
+                        return {"invalid": True, "reason": passed.get("error")}
+                    continue
                 monster_phase = _resolve_monster_turn(engine)
                 if not monster_phase.get("success"):
                     # 玩家在怪物阶段命零 → 死者之页中断属正常结局，交给外层死亡分支。
                     if not engine.state.player or not engine.state.player.is_alive:
                         break
                     return {"invalid": True, "reason": f"monster_phase:{monster_phase.get('error')}"}
+            ai.resolve_pending_redemption()
             result = engine.execute_action("round_end", {})
             if not result.get("success"):
                 return {"invalid": True, "reason": f"round_end:{result.get('error')}"}
@@ -403,6 +403,9 @@ def play_and_record(region: str, seed: int, battles: int = 7):
                 lines.extend(BR.format_monster_hits(idx, details))
                 if battle_over:
                     break
+                if engine.state.combat_subphase == "await_round_start":
+                    continue  # 等待增援时 _advance_empty_round 已结算回终。
+                ai.resolve_pending_redemption()
                 re_ = engine.execute_action("round_end", {})
                 if not re_.get("success"):
                     # 怪物阶段致轮回者命零：死者之页中断挡住 round_end 属正常结局，

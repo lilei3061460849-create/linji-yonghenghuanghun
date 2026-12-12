@@ -106,7 +106,7 @@ def _digest(text: str) -> str:
 
 _SECTION_RE = re.compile(r"^##\s+(.*\S)\s*$")
 _SUBSECTION_RE = re.compile(r"^###\s+(.*\S)\s*$")
-_RELIC_CHAPTERS = ("遗物池", "事件遗物", "怪物自带遗物", "血族遗物", "龙族遗物", "消耗品")
+_RELIC_CHAPTERS = ("遗物池", "事件遗物", "怪物自带遗物", "血族遗物", "龙族遗物", "有耐久的遗物", "副本专属遗物")
 
 
 def _read_raw(root: Path, relpath: str) -> str:
@@ -170,7 +170,9 @@ def extract_daowen(root: Path, relpath: str) -> str:
             continue
         name = heading.group(1)
         named = f"{name}X："
-        if effect.startswith(named):
+        if effect.startswith(f"{name} X："):
+            out.append(effect)
+        elif effect.startswith(named):
             # 现行索引条目以道纹名开头（「杀伐X：支付：…」），速查行沿用「名：效果」旧格式。
             out.append(f"{name}：{effect[len(named):]}")
         elif effect.startswith("X："):
@@ -209,7 +211,7 @@ def extract_structures(root: Path, relpath: str) -> str:
 
 
 def extract_relics(root: Path, relpath: str) -> str:
-    """物品速查：遗物与已登记消耗品；占位条目及分类标题跳过。"""
+    """物品速查：遗物（含耐久与专属物品）；占位条目及分类标题跳过。"""
     lines = _read_raw(root, relpath).splitlines()
     out: list[str] = []
     chapter = ""

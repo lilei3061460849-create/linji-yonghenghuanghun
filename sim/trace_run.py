@@ -61,6 +61,7 @@ def battle(player, defs, log, relics, rng):
     log.append(f"  敌方：{'、'.join(d['name']+'('+str(d['ac'])+'×'+str(d['ap'])+'/'+str(d['hp'])+')' for d in defs)}")
     log.append(f"  贾凡入场：HP{player.current_hp}/{player.blood_limit} 法{player.mana_limit} 速{player.speed_limit}(出手{max(1, player.action_count)})")
     for rnd in range(1, 30):
+        state.current_round = rnd
         if not player.is_alive: log.append(f"  ✗ 贾凡阵亡（第{rnd}回合）"); return False
         if not alive_ms(monsters): break
         player.current_mana += player.mana_limit; player.shield = 0

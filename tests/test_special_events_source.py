@@ -2,8 +2,8 @@
 
 特殊事件正文只留在《死者之书》，规则正文只留指针——书是唯一正本。
 
-雕塑批（2026-10-09）。雕塑是 规则正文「特殊事件」节里的**非致死**特殊事件（攻次攻力
-双归零 → 永久离场化为消耗品，非[命零]），2026-10-08 样板批只移植了致死类三事件
+雕塑批（2026-10-09）。雕塑是 规则正文「特殊事件」节里的**非致死**特殊事件（连续两个回终
+法力为0 → 永久离场化为消耗品，非[命零]），2026-10-08 样板批只移植了致死类三事件
 （迷失/癌变/凡庸），雕塑不符合 lethal schema 漏网至今。本文件守护新管线：
 
     data/rules/special_events.toml ──► 引擎常量（MonsterLifeMixin.SCULPTURE_*）
@@ -64,6 +64,9 @@ def test_sculpture_durability_follows_the_toml():
     m = _monster("石像鬼", blood_limit=234)
     state.enemies.append(m)
     combat = CombatEngine(state, DiceEngine())
+    state.current_round = 1
+    assert not combat.settle_victory_paths()
+    state.current_round = 2
     combat.settle_victory_paths()
     consumable = next(c for c in state.consumables if c.kind == "sculpture")
     assert consumable.max_uses == 12, consumable.max_uses  # ceil(234×0.05)=12
@@ -78,7 +81,11 @@ def test_sculpture_durability_follows_the_toml():
                                mana_limit=1, current_mana=1)
         m2 = _monster("石像鬼", blood_limit=234)
         state2.enemies.append(m2)
-        CombatEngine(state2, DiceEngine()).settle_victory_paths()
+        combat2 = CombatEngine(state2, DiceEngine())
+        state2.current_round = 1
+        assert not combat2.settle_victory_paths()
+        state2.current_round = 2
+        combat2.settle_victory_paths()
         consumable2 = next(c for c in state2.consumables if c.kind == "sculpture")
         assert consumable2.max_uses == 24, "耐久没有真的走 toml 的 durability_ratio"
     finally:

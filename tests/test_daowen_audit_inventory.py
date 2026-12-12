@@ -232,9 +232,8 @@ class DaoWenAuditInventoryTests(unittest.TestCase):
         dungeon = (ROOT / '副本/荒疫古城.md').read_text(encoding='utf-8')
         self.assertNotIn('篡改X：支付', dungeon)
         rules = (ROOT / '规则正文.md').read_text(encoding='utf-8')
-        self.assertIn('篡改X（2026-11-02 由荒疫古城移入通用；2026-11-07 与【封印】互换、2026-11-08 再次调换，关系见通用四面体四）：'
-                      '支付：生命3X。使[目标]接下来X次发动道纹时的目标由你选择。', rules)
-        self.assertIn('**通用·四面体四**：反转 必中⇄飞行、压迫⇄篡改', rules)
+        self.assertIn('篡改X：支付：生命3X。使[目标]接下来X次发动道纹时的目标由你选择。', rules)
+        self.assertIn('通用·四面体四：反转 必中⇄飞行、压迫⇄篡改', rules)
         row = next(r for r in self.rows if r['name'] == '篡改')
         self.assertEqual(row['review'], '暂未发现结构违规')
         self.assertTrue(row['runtime'])
@@ -293,21 +292,17 @@ class DaoWenAuditInventoryTests(unittest.TestCase):
         self.assertIn('| A15 | 嗜血原回终草案、延迟伤害兑换回复',
                       (ROOT / '内部/废稿汇总.md').read_text(encoding='utf-8'))
 
-    def test_split_index_tracks_implemented_creation_rule(self):
+    def test_call_is_only_derived_from_summon(self):
+        from engine import derivatives
         index = (ROOT / '全道纹索引.md').read_text(encoding='utf-8')
-        entry = index.split('### 分裂\n', 1)[1].split('### ', 1)[0]
-        self.assertIn('支付：生命3X', entry)
-        self.assertIn('创造X个1/1/1的造物', entry)
-        self.assertIn('每次发动创造X个独立造物', entry)
-        self.assertIn('1血限/当前生命、1速限/当前速度、1法限/当前法力', entry)
-        self.assertIn('与所有角色共用基础1次出手及通用修正', entry)
-        self.assertIn('不另设专用上限', entry)
-        self.assertNotIn('每回合最多出手1次', entry)
-        self.assertIn('[战终]消散', entry)
-        self.assertNotIn('尚未实现', entry)
-        row = next(r for r in self.rows if r['name'] == '分裂')
-        self.assertTrue(row['runtime'])
-        self.assertEqual(row['review'], '暂未发现结构违规')
+        self.assertNotIn('### 分裂\n', index)
+        entry = index.split('### 呼唤\n', 1)[1].split('### ', 1)[0]
+        self.assertIn('呼唤 X：创造 X 个1/6造物为你而战。', entry)
+        self.assertIn('母本【召唤】', entry)
+        self.assertEqual(derivatives.parent_of('呼唤'), '召唤')
+        self.assertIn('呼唤', derivatives.pool_of('召唤'))
+        self.assertNotIn('分裂', DaoWenEngine.list_all())
+        self.assertTrue(next(r for r in self.rows if r['name'] == '呼唤')['runtime'])
 
     def test_diaoling_is_reviewed_runtime_graveyard_daowen(self):
         dungeon = (ROOT / '副本/乱葬岗.md').read_text(encoding='utf-8')
@@ -330,7 +325,7 @@ class DaoWenAuditInventoryTests(unittest.TestCase):
     def test_rule_boundary_and_examples_remain_explicit(self):
         rules = (ROOT / '规则正文.md').read_text(encoding='utf-8')
         # 正文只留玩法边界与例子；判定指引（按语义判定、疑义处理）搬到《教案-涌现案例.md》附二。
-        for phrase in ('允许：持续规则', '不允许：内嵌触发', '坏死禁止回复', '锈蚀禁止使用消耗品',
+        for phrase in ('允许：持续规则', '不允许：内嵌触发', '坏死禁止回复', '锈蚀禁止使用遗物',
                        '共罪分担代价', '波及平分道纹效果',
                        '回终回复生命', '受击后获得法力', '状态结束时再生效'):
             self.assertIn(phrase, rules)

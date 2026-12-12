@@ -1,12 +1,12 @@
 """效果结算入口的唯一性契约（Phase 4）。
 
-需求原话：「杀伐/再生/脆弱/庇护/死亡/复活/分裂/进化/三相 全部走同一条路径，
+需求原话：「杀伐/再生/脆弱/庇护/死亡/复活/呼唤/进化/三相 全部走同一条路径，
 不得绕开结算入口做状态变更」。
 
 本文件把这个要求变成可执行的断言，而不是靠命名约定：
 
 * 每次效果结算都必须在**结算帧内**发生（`resolution.depth >= 1`）；
-* 关键汇点（伤害/回复/代价/命零/分裂/进化/选项/攻击/怪物阶段）必须真的被记账；
+* 关键汇点（伤害/回复/代价/命零/呼唤/进化/选项/攻击/怪物阶段）必须真的被记账；
 * 汇点被调用时若不在任何结算帧内，即为「绕过结算入口」——直接失败；
 * 包装层不得改变行为：与包装前同样的输入必须产出同样的结果（对照在
   tests/test_action_preview_parity.py 与 sim/behavior_trace.py 里）。
@@ -37,7 +37,7 @@ NAMED_EFFECTS = {
     "脆弱": KIND_EFFECT,        # 脆弱挂一次性次数型状态（道纹效果帧）
     "破碎": KIND_EFFECT,        # 破碎挂次数型复制状态（道纹效果帧）
     "死亡": KIND_DEATH,
-    "分裂": KIND_SPLIT,
+    "呼唤": KIND_SPLIT,
     "进化": KIND_EVOLVE,
 }
 
@@ -213,7 +213,7 @@ def test_out_of_battle_option_effect_uses_the_same_frame(tmp_path):
 
 
 def test_split_and_death_frames_are_reachable(tmp_path):
-    """分裂/死亡必须在真实对局里可达（否则契约是空的）。"""
+    """呼唤/死亡必须在真实对局里可达（否则契约是空的）。"""
     engine = build_battle_engine(tmp_path, name="split_death")
     ctx = engine.combat.resolution
     seen: list[str] = []

@@ -33,9 +33,10 @@ def test_damage_death_records_death_context_parent_event():
 
 def test_charred_hair_speed_gain_parent_is_death_event():
     state = GameState(phase="in_combat", combat_subphase="player_actions")
-    # 2026-09-13 全局上限：当前速度不得超过[速限]。留出 2 点空间，
-    # 否则焦黑发丝的 +2 会被上限吃掉，看不到本例要验的来源归因。
-    player = Entity("P", "轮回者", blood_limit=60, current_hp=60, speed_limit=7, current_speed=5)
+    # 2026-12-12 批次二：焦黑发丝改为获得[法力]2。法限留出空间，
+    # 否则 +2 会被法限吃掉，看不到本例要验的来源归因。
+    player = Entity("P", "轮回者", blood_limit=60, current_hp=60,
+                    mana_limit=7, current_mana=5)
     enemy = Entity("M", "怪物", blood_limit=10, current_hp=10)
     state.player = player
     state.enemies = [enemy]
@@ -48,10 +49,11 @@ def test_charred_hair_speed_gain_parent_is_death_event():
         "amount": 15, "tags": {"daowen"}, "event_id": "damage-kill-2",
     })
 
-    assert player.current_speed == 7
-    speed_events = getattr(player, "_speed_change_events", [])
-    assert speed_events[-1]["source"] == "焦黑发丝"
-    assert speed_events[-1]["parent_event_id"] == enemy._death_ctx["event_id"]
+    assert player.current_mana == 7
+    mana_events = (getattr(player, "_mana_change_events", [])
+                   or getattr(player, "_speed_change_events", []))
+    assert mana_events[-1]["source"] == "焦黑发丝"
+    assert mana_events[-1]["parent_event_id"] == enemy._death_ctx["event_id"]
 
 
 def test_raw_hp_loss_death_records_legacy_death_context():

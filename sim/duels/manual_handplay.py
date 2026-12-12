@@ -64,6 +64,8 @@ def _resolve_monster_turn_smart(engine):
                                              for holder, spells in option.get("trigger_spell_options", {}).items()}}
             if option["requires_target"]:
                 dao["target_ref"] = option["target_options"][0]["ref"]
+                from engine.monster_phase_submit import choose_daowen_extras
+                choose_daowen_extras(option, dao)
             if option["dodge_submission"] == "per_target":
                 from sim.monster_targets import pick_wave_dodge_targets
                 dao["dodge_targets"] = pick_wave_dodge_targets(option)
@@ -502,6 +504,8 @@ def run_full_handplay_session(seed=42):
                                                      for holder, spells in option.get("trigger_spell_options", {}).items()}}
                     if option["requires_target"]:
                         dao["target_ref"] = option["target_options"][0]["ref"]
+                        from engine.monster_phase_submit import choose_daowen_extras
+                        choose_daowen_extras(option, dao)
                     if option["dodge_submission"] == "per_target":
                         from sim.monster_targets import pick_wave_dodge_targets
                         dao["dodge_targets"] = pick_wave_dodge_targets(option)

@@ -103,60 +103,51 @@ def test_posui_layers_are_single_window_and_copied_life_loss_is_recorded():
                for record in getattr(m, "_hp_loss_events", []))
 
 
-# ==================== 【变形】当前速度 ↔ 当前法力互换 ====================
-
-def test_bianxing_swaps_speed_and_mana_with_clamping():
-    """用户举的例子：敌方 20/3/10（血限/速度/法力，速限3）
-    → 互换后速度10被速限钳回3、法力3 → 20/3/3，凭空失去 7 点法力。"""
+def test_bianxing_uses_all_program_identities_and_expires_without_rewriting_resources():
+    from engine.enums import EntityType
     state, combat, player = _arena()
-    t = _monster(speed=3, speed_limit=3, mana=10, mana_limit=10, hp=20)
-    assert (t.blood_limit, t.current_speed, t.current_mana) == (20, 3, 10)
+    target = _monster()
+    state.enemies.append(target)
+    choices = combat.daowen_extra_choice_schema(player, "变形")["identity"]["options"]
+    assert set(choices) == {kind.value for kind in EntityType}
+    assert {"怪物", "轮回者", "微光者", "造物", "员工", "朋友", "赤族", "鲛族"} <= set(choices)
+    for identity in choices:
+        calc = DaoWenEngine.resolve("变形", 2, target=target, identity=identity)
+        combat.apply_daowen_effect("变形", calc, player, target)
+        assert target.entity_type == identity
+        assert target.to_dict()["entity_type"] == identity
+        assert target.base_entity_type == "怪物"
+        target.tick_status_effects()
+        assert target.entity_type == identity
+        target.current_mana = 4
+        target.tick_status_effects()
+        assert target.entity_type == "怪物"
+        assert (target.current_speed, target.current_mana) == (3, 4)
 
-    calc = DaoWenEngine.resolve("变形", 1, target=t)
-    combat.apply_daowen_effect("变形", calc, player, t)
 
-    assert (t.blood_limit, t.current_speed, t.current_mana) == (20, 3, 3)
-    # 攻击力=当前法力，同步掉了 7 点
-    assert t.effective_attack_power() == 3
+def test_bianxing_validates_before_spending_and_roundtrips():
+    from tests.test_resource_daowen import _engine, _cast, _give
+    engine, player, target, _ = _engine()
+    _give(player, "变形")
+    for params in ({}, {"identity": "不存在的身份"}, {"identity": "造物", "target_ref": ""}):
+        assert not _cast(engine, "变形", 1, **params)["success"]
+        assert player.current_mana == 100 and player.actions_used_this_round == 0
+    result = _cast(engine, "变形", 2, identity="造物")
+    assert result["success"], result
+    assert player.current_mana == 98 and target.entity_type == "造物"
+    restored = engine._deserialize_entity_full(engine._serialize_entity_full(target))
+    assert restored.entity_type == "造物"
+    restored.status_effects.clear()
+    assert restored.entity_type == "怪物"
 
 
-def test_bianxing_defaults_to_caster_without_target():
-    """不指定目标时作用于自身（可选目标，不是强制目标）。"""
+def test_bianxing_follows_transferred_status_not_original_target():
     state, combat, player = _arena()
-    # 玩家速限6/法限20，取 2↔5 互换不会被任一上限钳掉
-    player.current_speed, player.current_mana = 2, 5
-    calc = DaoWenEngine.resolve("变形", 1)
-    combat.apply_daowen_effect("变形", calc, player, None)
-    assert (player.current_speed, player.current_mana) == (5, 2)
-
-
-def test_bianxing_does_not_require_explicit_target_in_api():
-    """api.py 的"声明 target 即强制指定目标"规则不适用于变形：目标是可选的。"""
-    import inspect
-    DaoWenEngine.register_all()
-    assert "target" not in inspect.signature(DaoWenEngine._registry["变形"]).parameters
-
-
-def test_bianxing_restores_after_duration_but_lost_part_is_gone():
-    """持续结束后还原互换前的速度/法力；但被上限钳掉的部分不返还。"""
-    state, combat, player = _arena()
-    t = _monster(speed=3, speed_limit=3, mana=10, mana_limit=10, hp=20)
-    calc = DaoWenEngine.resolve("变形", 1, target=t)
-    combat.apply_daowen_effect("变形", calc, player, t)
-    assert (t.current_speed, t.current_mana) == (3, 3)
-
-    assert t._bianxing_original == (3, 10), "记录的是互换前的当前速度/法力"
-    t.current_speed, t.current_mana = t._bianxing_original
-    delattr(t, "_bianxing_original")
-    assert (t.current_speed, t.current_mana) == (3, 10)
-
-
-def test_bianxing_blocked_by_dingxing():
-    """【定型】期间变形被挡下，且不留空状态。"""
-    state, combat, player = _arena()
-    t = _monster()
-    t.add_status(StatusEffect("定型", 1, 2))
-    calc = DaoWenEngine.resolve("变形", 1, target=t)
-    combat.apply_daowen_effect("变形", calc, player, t)
-    assert not t.has_status("变形")
-    assert (t.current_speed, t.current_mana) == (3, 10)
+    target = _monster()
+    state.enemies.append(target)
+    calc = DaoWenEngine.resolve("变形", 1, target=target, identity="员工")
+    combat.apply_daowen_effect("变形", calc, player, target)
+    player.add_status(target.status_effects.pop())
+    assert (target.entity_type, player.entity_type) == ("怪物", "员工")
+    player.tick_status_effects()
+    assert player.entity_type == "轮回者"

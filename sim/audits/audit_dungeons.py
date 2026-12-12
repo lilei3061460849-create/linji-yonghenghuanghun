@@ -46,7 +46,7 @@ def parse_monsters(path: str) -> list[dict]:
         if not m:
             continue
         name, hp, ml, sl, dw_raw = m.groups()
-        # 面板不再写死 X，道纹段写作「分裂，狂暴，…」。
+        # 面板不再写死 X，道纹段写作「呼唤，狂暴，…」。
         # 解析必须与 engine/monsters.py 同口径、且同样**兼容带 X 的旧写法**，
         # 否则面板迁移后审计会把道纹数读成 0、误报"道纹数≠5"。
         # 按「，」切词而非 findall：后者会把行内说明文字里的汉字+数字也当道纹。

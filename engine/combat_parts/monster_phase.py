@@ -90,7 +90,6 @@ class MonsterPhaseMixin:
         疯狂2026-08-17全局裁定：发动方把疯狂状态盖到所有角色，怪物从自身状态读+X。
         发动当回合的状态在resolve阶段才落下，prepare在本回合道纹结算前已快照出手数，
         因此疯狂自下回合生效的时序不变。
-        高爆手雷修改的是每轮攻击中的"攻击次数"，不再同时削减攻击出手数。
         2026-10-03：【狂暴】道纹删除，原"+1 出手"加成随之移除。
         """
         return 0
@@ -200,6 +199,12 @@ class MonsterPhaseMixin:
                          if refs[target["ref"]] is monster
                          or self.state.are_hostile(monster, refs[target["ref"]])]
                         if requires_target else [])
+                    if effective_name in ("重铸", "回炉"):
+                        legal_targets = [option for option in legal_targets
+                                         if any(self.state.held_relics(refs[option["ref"]], operator=monster, durable=True))]
+                    if effective_name == "明灭":
+                        legal_targets = [option for option in legal_targets
+                                         if any(self.state.held_relics(refs[option["ref"]], operator=monster))]
                     if effective_name == "冰冻":
                         legal_targets = [option for option in legal_targets
                                          if refs[option["ref"]].dao_wen]
@@ -343,10 +348,9 @@ class MonsterPhaseMixin:
                     and (entity.current_hp > 10 or bool(blood_pact_options)))
                 target_option["blood_shadow_cost_share_target_options"] = blood_pact_options
                 target_option["spell_options"] = self.prepare_spell_reactions(entity, monster)
-                target_option["dodge_relic_target_options"] = [
-                    candidate for candidate in all_targets
-                    if self.state.on_player_side(refs[candidate["ref"]]) != self.state.on_player_side(entity)
-                ] if self.state.side_has(entity, "回锋刀") else []
+                # 2026-12-12 批次一：回锋刀改听当前法力变化，闪避不再触发它，
+                # 因此不再在防御提交里索要「回锋刀目标」；字段保留为空列表以兼容旧读方。
+                target_option["dodge_relic_target_options"] = []
             # 没有任何合法攻击目标（如solo对手飞行而怪物不飞）→ 本回合不出手。
             # 否则怪物阶段无法被满足：每击都必须引用合法目标，提交永远失败
             # （与【波及】目标数限制同族：prepare不得给出无法满足的义务）。
@@ -381,7 +385,7 @@ class MonsterPhaseMixin:
                     "target_ref": [o["ref"] for o in attack_targets],
                     "damage": "非负整数；所有击的总和不得超过damage_budget",
                     "dodge": "boolean", "parry": "boolean", "blood_shadow": "boolean",
-                    "dodge_relic_target_ref": "持有回锋刀且闪避时必填",
+                    "dodge_relic_target_ref": "兼容字段：回锋刀已改听法力，闪避不再需要",
                     "spell_choices": "按目标spell_options完整提交",
                 } for _ in range(hit_count)],
                 # 兼容旧键：2026-10-25 起与 hit_count 同值，仅供旧推演稿读取。
@@ -421,7 +425,7 @@ class MonsterPhaseMixin:
             return False
         # 出手代价（【聚能】2X 次；【召唤】0 次）：付不起就不公布，与玩家侧
         # available_actions 的候选上限同口径。
-        action_cost = int(calc.get("action_cost", 0) or 0)
+        action_cost = int(calc.get("action_cost", 1) or 0)
         if action_cost > max(0, self.single_round_action_count(caster) - caster.actions_used_this_round):
             return False
         if calc.get("cost_type") == "消耗" and calc.get("cost", 0) > 0:
@@ -443,24 +447,6 @@ class MonsterPhaseMixin:
     # 「上限只受法限或者代价限制」。试探上限时逐个 X 递增，取第一个付不起的 X 之前的值。
     # 代价随 X 单调递增（杀伐 X² 之类的超线性亦然），故首次失败即可停止，不必二分。
     _DAOWEN_X_PROBE_CAP = 30
-
-    def _monster_damage_max_x(self, monster: Entity, effective_name: str,
-                              target: Entity, max_x: int) -> int:
-        """伤害随 X 递减的道纹（当前只有【阴阳】）：取总伤最大的 X。
-
-        【阴阳 X】造成 X 次伤害、每次等同支付后的当前法力，总伤＝X×(当前法力−X)，
-        故取 X = ⌊当前法力/2⌋ 并在 1..max_x 内收口。非本条道纹原样返回 max_x。
-        这是决策端的最优取值，不改变规则允许的 X 范围。
-        """
-        if effective_name != "阴阳" or max_x <= 0:
-            return max_x
-        mana = max(0, int(getattr(monster, "current_mana", 0) or 0))
-        best_x, best_total = 1, -1
-        for x in range(1, max_x + 1):
-            total = x * max(0, mana - x)
-            if total > best_total:
-                best_x, best_total = x, total
-        return best_x
 
     def _monster_max_daowen_x(self, monster: Entity, effective_name: str, target: Entity,
                               hard_cap: int | None = None) -> int:
@@ -489,31 +475,14 @@ class MonsterPhaseMixin:
                 if calc.get("cost_mutation", 0) >= headroom:
                     break
             best = x
-        # 【阴阳】的伤害随"支付后法力"递减（X×(当前法力−X)），"取可负担上限"会
-        # 主动选到 0 伤害；怪物自主选择时收口到给出最大总伤的 X。
-        if effective_name == "阴阳":
-            best = self._monster_damage_max_x(monster, effective_name, target, best)
         return best
 
     @staticmethod
     def _monster_x_exchange_cap(monster: Entity, effective_name: str) -> int:
-        """纯交换型道纹（【聚能】）的 X 上限：没有"值得换"的量就别换。
-
-        【聚能】X 支付 2X 次出手，换来等同 20X% 属性点的法力**和速度**（2026-12-02 用户
-        裁定重定义；每 X 约换 ⌈属性点×20%⌉ 点，属性点＝monster.attribute_points_total）。
-        怪物一旦把 X 顶到上限，就会把整回合出手全烧成已经满了的资源，然后既没有出手
-        打人、法力速度也都满了——这不是策略，是把自己的回合空转掉。
-
-        这里给的是**决策端的上限**（怪物自主选择时最多换到这个 X），与规则代价无关：
-        规则仍允许更大的 X；只是引擎替怪物做决策时不该主动选择"换来用不掉的资源"。
-        判定标准写成"剩余空间 / 每 X 换到的量"，与【聚能】条文同源，不另写数值表；
-        法力与速度取剩余空间较大者——换来的两者同量，任一有空间就不算白换。
-        """
+        """自主决策只换到法力满为止，不限制规则允许的 X。"""
         if effective_name != "聚能":
             return MonsterPhaseMixin._DAOWEN_X_PROBE_CAP
-        mana_space = max(0, int(monster.mana_limit) - int(monster.current_mana))
-        speed_space = max(0, int(monster.speed_limit) - int(monster.current_speed))
-        space = max(mana_space, speed_space)
+        space = max(0, int(monster.mana_limit) - int(monster.current_mana))
         if space <= 0:
             return 0
         per_x = max(1, math.ceil(int(monster.attribute_points_total) * 20 / 100))
@@ -604,7 +573,21 @@ class MonsterPhaseMixin:
         # 先完成完整闪避提交的静态校验，再支付任何代价或改变激活状态。
         # 2026-12-09 裁定：【阴阳】每击伤害由施法者自选——怪物提交接口同样透传
         # hit_damages（非法分配在计算层抛错，由 resolve 的快照回滚保证零副作用）。
-        if effective_name == "阴阳" and choice.get("hit_damages") is not None:
+        if effective_name == "明灭":
+            effective_x, picked = self.prepare_mingmie(monster, target, effective_x, choice.get("relic_names"))
+            calc = DaoWenEngine.resolve(effective_name, effective_x, target=target, caster=monster,
+                                        relic_names=picked)
+        elif effective_name in ("重铸", "回炉"):
+            item = self.prepare_durability_item(monster, target, effective_name, choice.get("item_name"))
+            calc = DaoWenEngine.resolve(effective_name, effective_x, target=target, caster=monster,
+                                        item_name=item.name)
+        elif effective_name == "变形":
+            calc = DaoWenEngine.resolve(effective_name, effective_x, target=target, caster=monster,
+                                        identity=choice.get("identity") or "")
+        elif effective_name == "召唤":
+            calc = DaoWenEngine.resolve(effective_name, effective_x, target=target, caster=monster,
+                                        creation_mana_limit=choice.get("creation_mana_limit", 0))
+        elif effective_name == "阴阳" and choice.get("hit_damages") is not None:
             calc = DaoWenEngine.resolve(effective_name, effective_x, target=target,
                                         caster=monster,
                                         hit_damages=choice.get("hit_damages"))
@@ -723,14 +706,6 @@ class MonsterPhaseMixin:
                 if entry["blood_shadow"] and (must_hit_preview or not self.state.side_has(entity, "血影")
                                                 or entity.current_hp <= 10):
                     raise ValueError(f"{entity.name}不能使用血影")
-                if want_dodge and not must_hit_preview and self.state.side_has(entity, "回锋刀"):
-                    allowed = {t_opt["ref"] for t_opt in prepared_option["target_options"]
-                               if not self.state.on_player_side(refs[t_opt["ref"]])}
-                    # 唯一候选时引擎自动取缺省目标（2026-11-02），多目标才要求显式提交。
-                    if not entry.get("dodge_relic_target_ref") and len(allowed) == 1:
-                        pass
-                    elif entry.get("dodge_relic_target_ref") not in allowed:
-                        raise ValueError("回锋刀触发必须显式提交合法目标")
                 aoe_dodge_choices.append((entity, want_dodge, entry))
             if dodge not in (None, False):
                 raise ValueError("波及使用dodge_targets，不接受dodge=true")
@@ -744,13 +719,6 @@ class MonsterPhaseMixin:
             if blood_shadow and (must_hit_preview or not self.state.side_has(target, "血影")
                                  or target.current_hp <= 10):
                 raise ValueError(f"{target.name}不能使用血影")
-            if dodge and not must_hit_preview and self.state.side_has(target, "回锋刀"):
-                allowed = {entry["ref"] for entry in prepared_option["target_options"]
-                           if self.state.on_player_side(refs[entry["ref"]]) != self.state.on_player_side(target)}
-                if not choice.get("dodge_relic_target_ref") and len(allowed) == 1:
-                    pass
-                elif choice.get("dodge_relic_target_ref") not in allowed:
-                    raise ValueError("回锋刀触发必须显式提交合法目标")
             if choice.get("dodge_targets") not in (None, []):
                 raise ValueError(f"道纹【{effective_name}】不接受dodge_targets")
         else:
@@ -774,6 +742,15 @@ class MonsterPhaseMixin:
                 return {"monster": monster.name, "daowen_skipped": name,
                         "reason": mana_error, "trigger_spell_logs": trigger_logs}
 
+        # 生命支付可能触发救赎并使全场出手加成失效，不能事后倒查已经成交的预算。
+        # 出手记账按条文（2026-12-02 用户裁定，任何角色同口径）：calc["action_cost"]
+        # 给出本次发动占用几次出手——【聚能】2X、【召唤】0；没有该键的道纹仍是 1 次。
+        # prepare 探测与反应后预检（_monster_can_pay_calc_cost）已按同一口径过滤，
+        # 这里再守一次预算，超付即整次提交回滚。
+        action_cost = max(0, int(calc.get("action_cost", 1) or 0))
+        if monster.actions_used_this_round + action_cost > self.single_round_action_count(monster):
+            raise ValueError(f"{monster.name}剩余出手不足以发动【{name}X={effective_x}】（需{action_cost}次）")
+        monster.actions_used_this_round += action_cost
         # 残韵改写只替换本次结算：不支付源道纹代价，也不将源道纹记为已激活。
         if rewritten_as:
             consumed = self.consume_resonance_rewrite(monster, name)
@@ -796,14 +773,6 @@ class MonsterPhaseMixin:
             # 道纹递增（升级）机制已废止。X 恒为面板/借用时写定的值，
             # 重复发动按同一 X 计费，不再随发动次数累加。
         monster.mark_daowen_used(effective_name)
-        # 出手记账按条文（2026-12-02 用户裁定，任何角色同口径）：calc["action_cost"]
-        # 给出本次发动占用几次出手——【聚能】2X、【召唤】0；没有该键的道纹仍是 1 次。
-        # prepare 探测与反应后预检（_monster_can_pay_calc_cost）已按同一口径过滤，
-        # 这里再守一次预算，超付即整次提交回滚。
-        action_cost = max(0, int(calc.get("action_cost", 1) or 0))
-        if monster.actions_used_this_round + action_cost > self.single_round_action_count(monster):
-            raise ValueError(f"{monster.name}剩余出手不足以发动【{name}X={effective_x}】（需{action_cost}次）")
-        monster.actions_used_this_round += action_cost
         self.consume_tamper(monster,tamper_rule)
         self.pay_daowen_cooldown(effective_name,calc,monster)
         aoe_targets_override = None
@@ -998,7 +967,7 @@ class MonsterPhaseMixin:
           - 每次命中的 target_ref/dodge/blood_shadow 布尔/血影资格/回锋刀目标/法术提交
 
         依赖执行后状态的数量校验（hits 命中数、目标当前速度、目标存活性）不在此
-        判定——它们必须按执行时的真实状态校验（如【变形】会改变命中数），失败由
+        判定——它们必须按执行时的真实状态校验，失败由
         resolve_monster_phase 的快照回滚保证零副作用。
         """
         expected = {actor["actor_ref"]: actor for actor in prepared["actors"]}
@@ -1073,10 +1042,6 @@ class MonsterPhaseMixin:
                     option = legal_attack_options[hit["target_ref"]]
                     if hit["blood_shadow"] and not option.get("can_blood_shadow"):
                         raise ValueError(f"{target.name}不能使用血影")
-                    if hit["dodge"] and self.state.side_has(target, "回锋刀"):
-                        allowed = {entry["ref"] for entry in option["dodge_relic_target_options"]}
-                        if hit.get("dodge_relic_target_ref") not in allowed:
-                            raise ValueError("回锋刀触发必须显式提交合法目标")
                     self.validate_spell_reaction_submission(
                         target, monster, hit.get("spell_choices"), refs,
                     )
@@ -1114,9 +1079,7 @@ class MonsterPhaseMixin:
                               *, submitter_ref: str = "") -> list[dict]:
         """怪物阶段的公开入口（开帧后转实现体 `_resolve_monster_phase_impl`）。
 
-        `submitter_ref` 是**本次提交行动选择的人**（runtime_id）：平时由引擎按
-        「谁在驱动这份提交」传入，【操纵】门禁据此确认敌方这一手是否真的由施法者决定。
-        留空表示没有控制权转移，由角色本人选择。
+        submitter_ref 只标识选中目标的决定者。
         """
         with resolution_frame(self, KIND_EFFECT, "怪物阶段"):
             return self._resolve_monster_phase_impl(choices, prepared,
@@ -1189,19 +1152,6 @@ class MonsterPhaseMixin:
             dao_choice = choice.get("daowen")
             if choice.get("daowen_2") is not None:
                 raise ValueError(f"{monster.name}每次只能提交1个行动，不接受daowen_2")
-            # 【操纵】：这次提交必须等于施法者指令（每次消耗1次名额）。
-            if isinstance(dao_choice, dict):
-                _cz_kind, _cz_payload = "发动道纹", None
-            elif choice.get("attack_actions"):
-                _cz_kind = "攻击"
-                _cz_payload = [hit for action in choice["attack_actions"]
-                               for hit in (action.get("hits") or [])]
-            else:
-                _cz_kind, _cz_payload = "跳过", None
-            _cz_error = self.caozuo_check(monster, _cz_kind,
-                                          {"controller_ref": submitter_ref})
-            if _cz_error:
-                raise ValueError(_cz_error["error"])
             options = {o["name"] for o in expected[actor_ref]["daowen_options"]}
             if not options and dao_choice is not None:
                 raise ValueError(f"{monster.name}本次没有合法道纹选项，daowen必须为null")
@@ -1213,9 +1163,18 @@ class MonsterPhaseMixin:
                     option for option in expected[actor_ref]["daowen_options"]
                     if option["name"] == dao_obj["name"]
                 )
+                name = prepared_option.get("resolves_as") or dao_obj["name"]
+                selected_x = dao_obj.get("x") if prepared_option.get("x_free") else None
+                if selected_x is not None and (type(selected_x) is not int):
+                    raise ValueError(f"道纹【{name}】的x必须是整数")
+                selections = self.plan_selections(monster, self.selection_count(
+                    name, selected_x or prepared_option["x"], prepared_option.get("requires_target")
+                    or name in ("共罪", "波及")), {"controller_ref": submitter_ref, **dao_obj})
                 dao_result = self._resolve_monster_daowen_choice(
                     monster, dao_obj, refs, activated, prepared_option,
                 )
+                if dao_result.get("daowen_activated") and not dao_result.get("interrupted_by_spell"):
+                    self.commit_selections(monster, selections)
                 dao_cast = dao_cast or bool(dao_result.get("daowen_activated"))
                 results.append(dao_result)
                 if not monster.is_alive or self.is_redemption_pending(monster):
@@ -1246,7 +1205,7 @@ class MonsterPhaseMixin:
                     f"{monster.name}的attack_actions只能是0或{expected_actions}个")
             # 出手数按 prepare 快照校验（快照即契约）；但**击数与伤害预算在出手时取当前面板**
             # ——[攻击次数]＝[当前速度]、[攻击力]＝[当前法力] 都是实时量，本 actor 的道纹
-            # 结算可能已经改过速度/法力（如【变形】把两者互换），照玩家侧同一口径重取。
+            # 结算可能已经改过速度/法力，照玩家侧同一口径重取。
             defense_spend: dict[str, int] = {}
             # 防御额度按提交前的速度快照计（闪避/招架在结算中会实时扣速度，
             # 若按实时值再比一次就会把自己花掉的速度重复计入）。
@@ -1326,10 +1285,6 @@ class MonsterPhaseMixin:
                     option = legal_attack_options[hit["target_ref"]]
                     if hit["blood_shadow"] and not option.get("can_blood_shadow"):
                         raise ValueError(f"{target.name}不能使用血影")
-                    if hit["dodge"] and not must_hit and self.state.side_has(target, "回锋刀"):
-                        allowed = {entry["ref"] for entry in option["dodge_relic_target_options"]}
-                        if hit.get("dodge_relic_target_ref") not in allowed:
-                            raise ValueError("回锋刀触发必须显式提交合法目标")
                     self.validate_spell_reaction_submission(
                         target, monster, hit.get("spell_choices"), refs,
                     )
@@ -1355,10 +1310,6 @@ class MonsterPhaseMixin:
                     break
         # Only after all submitted attacks/casts: automatic items cannot invalidate
         # their explicit target/hit/budget snapshots. Still inside the transaction.
-        # 引擎自主用物品（不占出手、不推进时间）只可能出自引擎自己的决策，
-        # 不存在"轮到控制者替它选物品"这一手。因此物品扫描固定按"引擎自己"
-        # 提交；选择权在别处时 auto_use_consumables 直接放弃（零副作用）。
-        # 这样同一种子跑两次的日志也一致，不会把运行期随机 id 带进结果。
         from ..npc_consumables import AUTONOMOUS_SUBMITTER, auto_use_consumables
         for actor_ref in submitted:
             results.extend(auto_use_consumables(self, refs.get(actor_ref),

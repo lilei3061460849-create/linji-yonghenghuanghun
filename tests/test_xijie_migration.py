@@ -235,7 +235,8 @@ def test_xijie_steal_then_kill_death_chain():
     state.enemies = [enemy]
     state.relics = [Relic(name="焦黑发丝", effect="")]
     combat = CombatEngine(state, DiceEngine())
-    sp_before = player.current_speed
+    player.current_mana = 40  # 法限 50：留出焦黑发丝 +2 的空间
+    mana_before = player.current_mana
 
     _damage(combat, player, enemy, 15)
 
@@ -243,8 +244,8 @@ def test_xijie_steal_then_kill_death_chain():
     assert enemy.shards == 0 and state.shards == 8
     # 死亡：ENTITY_DIED
     assert enemy.is_alive is False
-    # 焦黑发丝：速度 +2
-    assert player.current_speed == sp_before + 2
+    # 焦黑发丝（批次二）：法力 +2
+    assert player.current_mana == mana_before + 2
 
     # 事件流：DAMAGE_APPLIED 必须先于 ENTITY_DIED
     types = [e.event_type for e in combat.event_stream]

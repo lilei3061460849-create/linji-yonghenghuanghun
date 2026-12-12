@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+from .. import custom_resources
 from ..events import TWISTED_TOOL_LIBRARY
 from ..gamedata import has_chosen_initial_daowen
 from ..models import Consumable, DaoWen, DaoWenInstance, Entity, Relic
@@ -26,48 +27,45 @@ class ItemHandlersMixin:
         阵营自选：使用者由 ``actor_ref`` 决定，不再硬编码
         玩家——轮回者侧、怪物侧的任何参战单位都用**自己携带的**可用遗物。
         """
-        item_name = params.get("name", "")
         item_user = self.state.player
-        pool = list(getattr(self.state, "consumables", []) or [])
-        # E3 统一：有耐久的遗物也可通过 use_relic 使用。
-        pool += [r for r in getattr(self.state, "relics", []) or []
-                 if getattr(r, "current_uses", None) is not None]
         actor_ref = str(params.get("actor_ref") or "")
         if actor_ref and actor_ref != "player:0":
             found = self.combat._combat_entity_refs().get(actor_ref)
             if found is None:
                 return {"success": False, "error": f"actor_ref不是当前参战单位：{actor_ref}"}
             item_user = found
-            pool = list(getattr(found, "consumables", []) or [])
-            pool += [r for r in getattr(found, "relics", []) or []
-                     if getattr(r, "current_uses", None) is not None]
-        item = None
-        for c in pool:
-            if c.name == item_name and not c.is_depleted:
-                item = c
-                break
-        if item is None:
+        return self._use_held_relic(params, item_user)
+
+    def _use_held_relic(self, params, item_user):
+        item_name = params.get("name", "")
+        custom = custom_resources.get_relic(item_name)
+        item = next((entry for entry in self.state.held_relics(item_user, durable=custom is None)
+                     if entry.name == item_name and not entry.is_depleted and entry.enabled), None)
+        if item is None or (item_user is self.state.player and self.state.sealed_relics.get(item_name, 0) > 0):
             return {"success": False, "error": f"找不到可用遗物: {item_name}"}
 
-        # 【操纵】：使用者本次出手的行动选择由施法者控制。
-        caozuo_error = self.combat.caozuo_check(
-            item_user, "使用消耗品",
-            {"controller_ref": str(params.get("controller_ref")
-                                   or params.get("actor_ref") or "")})
-        if caozuo_error:
-            return caozuo_error
+        try:
+            selections = self.combat.plan_selections(
+                item_user, int(bool(params.get("target_ref")) and item.name not in {"破障晶", "定命丸"}), params)
+        except ValueError as exc:
+            return {"success": False, "error": str(exc)}
+        result = self._resolve_active_relic(item, params, item_user)
+        if result.get("success"):
+            self.combat.commit_selections(item_user, selections)
+        return result
 
+    def _resolve_active_relic(self, item, params, item_user):
         if item.name == "万钧印":
             return {"success": False, "error": "万钧印在受到攻击时自动触发，不可主动使用"}
 
         # 【锈蚀】（2026-11-08）：生效中无法使用消耗品；拒绝在扣耐久之前。
-        if item_user.has_status("锈蚀"):
-            return {"success": False, "error": "【锈蚀】生效中：无法使用消耗品"}
+        if item.affected_by_status(item_user, "锈蚀"):
+            return {"success": False, "error": "【锈蚀】生效中：无法使用遗物"}
 
         # 【百炼】（2026-11-08）：本次使用消耗品的效果数值翻倍——在真实
         # 结算窗口内挂倍率标记，回复/伤害的统一入口据此放大（窗口同步执行，
         # 不会串到道纹等其他结算）。
-        if item_user.has_status("百炼"):
+        if item.affected_by_status(item_user, "百炼"):
             self.state._consumable_effect_multiplier = 2
             try:
                 if item.merged_sources:
@@ -81,38 +79,6 @@ class ItemHandlersMixin:
             return self._use_merged_relic(item, params, actor=item_user)
 
         return self._use_relic_effect(item, params, actor=item_user)
-
-    def _relic_swap_actor(self):
-        """遗物启用整理的操作者：局外＝玩家；战斗中＝当前交替出手侧的轮回者。
-
-        2026-11-10 裁定：启用槽战斗中可切换（不占出手、不结束回合）。
-        敌方回合解析为敌方轮回者（其遗物池是 state.opponent_relics）；
-        找不到敌方轮回者（纯怪物战）时返回 None，由调用方拒绝。
-        """
-        if self.state.phase != "in_combat":
-            return self.state.player
-        side = self.state.duel_turn or "player_side"
-        if side == "opponent_side":
-            return next((e for e in self.state.get_all_enemy_side()
-                         if e.entity_type == "轮回者"), None)
-        return self.state.player
-
-    def _guard_relic_swap(self) -> dict | None:
-        """阶段与交替出手校验；返回错误 dict 或 None。"""
-        if self.state.phase not in ("pre_battle", "in_combat"):
-            return {"success": False,
-                    "error": "遗物启用整理只能在局外阶段或战斗中执行"}
-        actor = self._relic_swap_actor()
-        if actor is None:
-            return {"success": False,
-                    "error": "当前出手侧没有可整理遗物的轮回者"}
-        duel_error = self._check_duel_turn_or_error(actor)
-        if duel_error:
-            return {"success": False, "error": duel_error}
-        return None
-
-    # 2026-12-10 裁定：删除 set_active_relics / toggle_relic 免费配装。
-    # 遗物启用/停用由先天道纹【明灭】负责（含自指，付生命12X）。
 
     @ACTION_REGISTRY.action("choose_discovered_relic", group="items")
     def _action_choose_discovered_relic(self, params: dict) -> dict:

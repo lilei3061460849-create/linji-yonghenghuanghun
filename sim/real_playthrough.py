@@ -241,6 +241,8 @@ def _monster_phase_fallback(engine):
                        for holder, spells in option.get("trigger_spell_options", {}).items()}}
             if option.get("requires_target"):
                 dao["target_ref"] = option["target_options"][0]["ref"]
+                from engine.monster_phase_submit import choose_daowen_extras
+                choose_daowen_extras(option, dao)
             if option.get("dodge_submission") == "per_target":
                 dao["dodge_targets"] = [
                     {"target_ref": t["ref"], "dodge": False, "blood_shadow": False}

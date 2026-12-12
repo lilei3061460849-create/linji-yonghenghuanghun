@@ -68,10 +68,15 @@ def test_queue_roundtrip_and_identical_names(tmp_path):
 def test_sculpture_precedes_redemption_for_eligible_target():
     e = _ready_combat(_engine("queue_sculpture"))
     m = monster("雕塑优先")
-    m.attack_count = m.attack_power = 0
+    m.current_mana = 0
+    m.current_hp = 100
     e.state.enemies[:] = [m]
-    effect = e.combat.check_redemption(m)
-    assert effect["type"] == "sculpture"
+    e.state.current_round = 1
+    assert not e.combat.settle_victory_paths()
+    m.current_hp = 20
+    e.state.current_round = 2
+    effects = e.combat.settle_victory_paths()
+    assert any(effect["type"] == "sculpture" for effect in effects)
     assert m.is_sculptured and m.departure_reason == "雕塑"
     assert not e.state.pending_redemption
 
@@ -204,7 +209,7 @@ def test_custom_effect_stops_for_queued_target_but_not_other_target():
     assert [c["runtime_id"] for c in e.state.pending_redemption_candidates] == [queued.runtime_id]
 
 
-def test_mutation_verb_honors_free_crystal_defer_and_sculpture_priority():
+def test_mutation_verb_honors_free_crystal_defer_without_advancing_sculpture():
     from engine.mechanisms.verbs import apply_verb
     e = _ready_combat(_engine("mutation_deferred"))
     m = monster("延迟")
@@ -214,9 +219,9 @@ def test_mutation_verb_honors_free_crystal_defer_and_sculpture_priority():
     apply_verb(e.combat, "mutation", {"target": m, "layers": -1})
     assert m.is_alive and not e.state.pending_redemption
     e.combat._redemption_deferred.clear()
-    m.attack_count = m.attack_power = 0
+    m.current_mana = 0
     event = e.combat.check_redemption(m, force=True)
-    assert event["type"] == "sculpture" and m.is_sculptured
+    assert event["type"] == "redemption" and not m.is_sculptured
 
 
 def test_mutation_raising_to_50_does_not_redeem_and_later_reduction_does():
@@ -382,7 +387,7 @@ def test_mutation_payment_completes_before_redemption():
     assert m.departure_reason == "救赎"
 
 
-def test_mutation_payment_ineligible_and_sculpture_priority():
+def test_mutation_payment_ineligible_then_redeems_before_round_end():
     e = _ready_combat(_engine("cost_mutation_ineligible"))
     m = monster("未满足")
     m.mutation_count = 49
@@ -391,10 +396,10 @@ def test_mutation_payment_ineligible_and_sculpture_priority():
     assert payment["owner"]["paid"] == 1 and m.mutation_count == 50
     assert m.is_alive and not e.state.pending_redemption
     m.mutation_count = 40
-    m.attack_count = m.attack_power = 0
+    m.current_mana = 0
     payment = e.combat.pay_numeric_cost(m, "异变", 1)
-    assert payment["owner"]["redemption"]["type"] == "sculpture"
-    assert m.departure_reason == "雕塑" and not e.state.pending_redemption
+    assert payment["owner"]["redemption"]["type"] == "redemption"
+    assert m.departure_reason == "救赎" and e.state.pending_redemption
 
 
 def test_mutation_payment_callback_occurs_once_and_redeems_its_target():
@@ -982,3 +987,16 @@ def test_shared_member_echo_does_not_interrupt_later_payer(monkeypatch):
     assert result["actual_paid"] == 2
     assert e.state.pending_redemption["runtime_id"] == first.runtime_id
     assert [c["runtime_id"] for c in e.state.pending_redemption_candidates] == [payer.runtime_id, echo.runtime_id]
+
+
+def test_pending_map_event_waits_for_simultaneous_redemption():
+    e = _ready_combat(_engine("queue_map_event"))
+    m = monster("甲")
+    e.state.enemies[:] = [m]
+    assert e.combat.check_redemption(m)
+    e.state.phase = "pre_battle"
+    e.event_pool.current = "无魂泥潭"
+    assert not e.execute_action("resolve_event", {"event": "无魂泥潭", "option_id": 1})["success"]
+    assert e.execute_action("resolve_redemption", {"option": "终结"})["success"]
+    assert not e.state.pending_redemption and e.event_pool.current == "无魂泥潭"
+    assert not e.execute_action("world_wait", {"turns": 1})["success"]

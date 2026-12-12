@@ -8,7 +8,7 @@
      帮派令：[战始]获得【洗劫3】；
      衰败：[回始]对自己造成 ceil(当前生命×10X/100) 点伤害，走完整伤害管线；
      畸变·结算：[回终]失去(攻击力×攻击次数)点血限，血限压 0 连带命零统一判定；
-     焦黑发丝：怪物命零 → 玩家速度+2（经统一速度入口）；
+     焦黑发丝：怪物命零 → 玩家获得2点法力（经统一法入口）；
      洞察·结算：[回始]待结算法力经 mana 动词获得（含不朽之躯钳制）；
      畸变·标记：纯报告条目，无动词；狂暴·标记随【狂暴】道纹删除）；
   2. priority 保持原值或按旧代码位置固化：加害=20、龙鳞遗物=30（固定减伤先于道纹状态链）；
@@ -332,21 +332,22 @@ GANGPAILING = Mechanism(
 # 回始相位机制现为：洞察·结算(30) → 畸变·标记(60)。
 
 def _jiaohheifasi_effect(ctx: TriggerContext, targets: list) -> None:
-    """旧 _on_entity_death 焦黑发丝块语义（逐字复刻）：
+    """【焦黑发丝】（用户裁定，2026-12-12 批次二）：每当场上有一个怪物死亡时，
+    你获得2点法力。
 
-    怪物命零 → 玩家速度 +2，经 speed 动词 → _gain_speed（加速等既有语义原样）；
-    速度事件 ctx 挂在死亡事件下（timing/parent_event_id 取自死亡事件 ctx）。
+    经 mana 动词走统一法入口（法限封顶、绑定钳制原样），来源 ctx 挂在死亡事件下
+    （timing/parent_event_id 取自死亡事件 ctx）。速度字段随批次二删除。
     """
     death_ctx = (ctx.event.ctx or {}) if ctx.event is not None else {}
     player = ctx.resolve("player")
-    apply_verb(ctx.combat, "speed", {
+    apply_verb(ctx.combat, "mana", {
         "target": player,
         "delta": 2,
         "ctx": {
             "timing": death_ctx.get("timing", ""),
             "source": "焦黑发丝", "source_type": "relic",
             "actor": player, "target": player, "owner": player,
-            "mechanic": "speed_change", "subtype": "current_speed", "amount": 2,
+            "mechanic": "mana", "subtype": "current_mana", "amount": 2,
             "tags": {"relic", "death_trigger"},
             "parent_event_id": death_ctx.get("event_id"),
         },
@@ -377,7 +378,7 @@ JIAOHHEIFASI = Mechanism(
         entity_type("怪物", of="target"),
         relic_active("焦黑发丝", of="player"),   # 玩家持有且未封印（抵扣X）
     ),
-    # 旧位置=_on_entity_death 内 ENTITY_DIED 发出点（招魂/分裂之前）；命零反应第一位
+    # 旧位置=_on_entity_death 内 ENTITY_DIED 发出点（招魂/呼唤之前）；命零反应第一位
     priority=10,
 )
 

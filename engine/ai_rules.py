@@ -157,14 +157,15 @@ def round_start_relic_choices(engine) -> dict:
 
 def try_select_shared_dragon_heart(engine, commit: bool = True) -> Optional[dict]:
     """共心环：[战始]选择一枚自身拥有的【××龙心】类型，本场全员可共享抵消代价。"""
-    if "共心环" not in engine.state.artifacts_owned:
+    if not engine.state._relic_active(engine.state.player, "共心环"):
         return None
     if engine.state.shared_dragon_heart_type:
         return None
-    heart = next((c for c in engine.state.consumables if c.kind == "dragon_heart"), None)
-    if heart is None:
+    cost = next((cost for cost in sorted(engine.combat.DRAGON_HEART_COSTS)
+                 if engine.combat.available_dragon_heart(engine.state.player, cost)), None)
+    if cost is None:
         return None
-    params = {"dragon_heart_type": heart.dragon_heart_type}
+    params = {"dragon_heart_type": cost}
     if not commit:
         return {"_plan": True, "action_type": "select_shared_dragon_heart", "params": params}
     return engine.execute_action("select_shared_dragon_heart", params)

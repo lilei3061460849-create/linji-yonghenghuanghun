@@ -28,7 +28,8 @@ def test_legacy_panel_retypes_relic_without_losing_ability():
                              "mana_limit": 5, "speed_limit": 2,
                              "dao_wen": {"疯狂": 3, "减速": 2, "杀伐": None}})
     assert set(m.dao_wen) == {"杀伐", *NONPLAYER_DEFAULT_DAOWEN_SET}  # 先天道纹出生自带＋过渡【太极】
-    assert {"疯狂", "减速"} <= {r.name for r in m.relics}
+    assert "疯狂" in {r.name for r in m.relics}
+    assert "减速" not in {r.name for r in m.relics}
 
 
 def test_merfolk_rewards_are_independent_options_not_resonance_nodes():

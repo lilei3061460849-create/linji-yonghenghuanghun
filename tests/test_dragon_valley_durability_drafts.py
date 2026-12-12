@@ -2,9 +2,9 @@
 
 用户 2026-11-02：「龙心谷的三个道纹直接实装」。三纹原本只有正文定义、支付待定、
 不可发动；现在按下列口径接入运行时（支付由实装方按既有草案定价）：
-- 炽热X：法力3X，目标所有消耗品当前耐久-X（最低0），保留条目；
+- 炽热X：法力3X，目标所有遗物当前耐久-X（最低0），保留条目；
 - 熔化X：法力5X，销毁目标当前耐久≤X 的条目（含0），切断恢复路径；
-- 锻造X：法力5X，从既有固定规格消耗品池发现 3 选 1，领取时耐久按本次 X 覆盖。
+- 锻造X：法力5X，从既有固定规格遗物池发现 3 选 1，领取时耐久按本次 X 覆盖。
 """
 from pathlib import Path
 
@@ -20,9 +20,9 @@ NAMES = ("炽热", "熔化", "锻造")
 
 def test_three_daowen_are_written_into_dragon_valley_text_and_index():
     dungeon = (ROOT / "副本/龙心谷.md").read_text(encoding="utf-8")
-    assert "3.炽热X：支付：法力3X。使[目标]所有消耗品的当前耐久-X，最低为0。" in dungeon
-    assert "2.熔化X：支付：法力5X。销毁[目标]所有当前耐久≤X的消耗品条目（含0耐久）。" in dungeon
-    assert "1.锻造X：支付：法力5X。发现一个固定规格消耗品" in dungeon
+    assert "3.炽热X：支付：法力3X。使[目标]所有遗物的当前耐久-X，最低为0。" in dungeon
+    assert "2.熔化X：支付：法力5X。销毁[目标]所有当前耐久≤X的遗物条目（含0耐久）。" in dungeon
+    assert "1.锻造X：支付：法力5X。发现一个固定规格遗物" in dungeon
     assert "支付待定" not in dungeon
 
     index = (ROOT / "全道纹索引.md").read_text(encoding="utf-8")
@@ -67,7 +67,7 @@ def test_costs_match_the_documented_formulas():
 
 
 def _combat_with_player(suffix):
-    """复用 test_daowen_wiring 的战斗夹具；本文件只测三纹的消耗品结算。"""
+    """复用 test_daowen_wiring 的战斗夹具；本文件只测三纹的遗物结算。"""
     from tests.test_daowen_wiring import _engine, _give, _monster
     engine = _engine(f"dragon_{suffix}")
     _give(engine.state.player, "炽热")
@@ -138,7 +138,7 @@ def test_duanzao_discovers_only_fixed_spec_consumables_with_x_durability():
     assert len(choices) == 3, choices
     from engine.events import EVENT_CONSUMABLES, TWISTED_TOOL_LIBRARY
     fixed = {**TWISTED_TOOL_LIBRARY, **EVENT_CONSUMABLES}
-    assert set(choices) <= set(fixed), "锻造只发现既有固定规格消耗品"
+    assert set(choices) <= set(fixed), "锻造只发现既有固定规格遗物"
     chosen = choices[0]
     picked = engine.execute_action("choose_discovered_item", {"item_name": chosen})
     assert picked["success"], picked
@@ -150,7 +150,7 @@ def test_duanzao_discovers_only_fixed_spec_consumables_with_x_durability():
 
 def test_forge_is_limited_to_existing_fixed_consumables():
     dungeon = (ROOT / "副本/龙心谷.md").read_text(encoding="utf-8")
-    assert "只发现既有固定规格消耗品，不接受自定义物品名称或效果" in dungeon
+    assert "只发现既有固定规格遗物，不接受自定义物品名称或效果" in dungeon
 
 
 def test_forge_requires_no_custom_item_name():

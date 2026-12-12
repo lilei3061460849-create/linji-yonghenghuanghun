@@ -149,7 +149,7 @@ def _cast_touzhi(name="聚能", x=1, extra=None):
     _grant(engine, [name])
     from tests.setup_support import grant_extra_actions
     grant_extra_actions(player, 2 * x)            # 裁定 B 后【聚能】X 付 2X 出手
-    player.current_mana = 0                       # 【聚能】的"属性点"由三维反推（Entity.attribute_points_total）
+    player.current_mana = 0                       # 【聚能】的"属性点"由法限与血限反推（Entity.attribute_points_total）
     _add_monster(engine)
     params = {"daowen_name": name, "x": x}
     if extra:
@@ -162,7 +162,7 @@ def _cast_touzhi(name="聚能", x=1, extra=None):
 
 def test_juneng_pays_actions_not_resources():
     """【聚能】（原【透支】母本）的现行口径（2026-12-02 用户裁定）：支付 2X 次出手，
-    换取等同 20X% 属性点的法力和速度。
+    换取等同 20X% 属性点的法力。
 
     它不再有枯竭/生命/血限通道——那些是衍生道纹【燃命】【折年】【搏命】。
     本用例同时钉住：不产生 pending_exhaust_mana（旧母本的枯竭代价已不存在）。
@@ -174,11 +174,11 @@ def test_juneng_pays_actions_not_resources():
     assert player.pending_exhaust_mana == 0, "【聚能】只付出手，不产生枯竭代价"
     assert r["execution"]["effects"], "必须真的结算出手换法力"
     assert player.actions_used_this_round == 2, "代价是 2X 次出手"
-    # 20X%×属性点（三维反推）：当前法力、当前速度各 +gain（平加，各自按上限封顶）
+    # 20X%×属性点，按法限封顶
     gain = math.ceil(player.attribute_points_total * 1 * 20 / 100)   # X=1
     assert gain > 0 and r["calculation"]["mana_gain"] == gain
     assert player.current_mana == min(gain, player.mana_limit)
-    assert player.current_speed == min(snap["sp"] + gain, player.speed_limit)
+    assert player.current_speed == snap["sp"]
 
 
 def test_ranxue_derivative_costs_life():
@@ -289,7 +289,7 @@ def test_nixingzhe_grant_is_idempotent_for_birth_daowen():
 
 # ==================== F4：四件处理器 ====================
 
-def test_zhenhun_nail_shackles_and_optional_zero_speed():
+def test_zhenhun_nail_shackles_and_optional_zero_mana():
     engine = _setup()
     engine.state.consumables = [Consumable("镇魂铁钉", "束缚", 3, 3)]
     m = _add_monster(engine)
@@ -305,21 +305,25 @@ def test_zhenhun_nail_shackles_and_optional_zero_speed():
         "actor_ref": f"enemy:{engine.state.enemies.index(m)}",
         "daowen_name": "杀伐", "x": 1, "target_ref": "player:0"})
     assert blocked["success"] is False and "束缚" in blocked["error"]
-    # 非轮回者目标拒绝速度归零
+    # 非轮回者目标拒绝法力归零
     r = engine.execute_action(
-        "use_relic", {"name": "镇魂铁钉", "target_ref": "enemy:0", "zero_speed": True})
+        "use_relic", {"name": "镇魂铁钉", "target_ref": "enemy:0", "zero_mana": True})
     assert not r["success"]
 
-    # 轮回者目标：额外-1耐久，速度归零
+    # 轮回者目标：额外-1耐久，法力归零
     engine2 = _setup()
     engine2.state.consumables = [Consumable("镇魂铁钉", "束缚", 3, 3)]
     foe = Entity("敌对轮回者", "轮回者", blood_limit=60, current_hp=60,
-                 speed_limit=5, current_speed=5, attack_count=1, attack_power=5)
+                 mana_limit=7, current_mana=7, speed_limit=5, current_speed=5, attack_count=1, attack_power=5)
     engine2.state.enemies = [foe]
     r = engine2.execute_action(
-        "use_relic", {"name": "镇魂铁钉", "target_ref": "enemy:0", "zero_speed": True})
+        "use_relic", {"name": "镇魂铁钉", "target_ref": "enemy:0", "zero_mana": True})
     assert r["success"], r
-    assert foe.current_speed == 0
+    assert foe.current_mana == 0 and foe.current_speed == 5
+    assert r["result"]["mana_lost"] == 7
+    for invalid in ({"zero_mana": True}, {"zero_speed": True}, {"zero_mana": "false"}):
+        assert not engine2.execute_action("use_relic", {
+            "name": "镇魂铁钉", "target_ref": "enemy:0", **invalid})["success"]
     assert engine2.state.consumables[0].current_uses == 1
 
 

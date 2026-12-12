@@ -87,6 +87,9 @@ def _resolve_prepared_monsters(engine: GameEngine, daowen_name: str | None = Non
             if option["dodge_submission"] == "per_target":
                 from sim.monster_targets import pick_wave_dodge_targets
                 dao["dodge_targets"] = pick_wave_dodge_targets(option)
+        if dao is None and actor["daowen_options"]:
+            from engine.monster_phase_submit import daowen_choice_from
+            dao = daowen_choice_from(actor)
         attacks = [{"hits": [{"target_ref": "player:0", "dodge": False, "blood_shadow": False, "spell_choices": {"before": {}, "after": {}}}
                               for _ in range(actor["base_hits_per_attack"])]}
                    for _ in range(actor["base_attack_actions"])]
@@ -361,12 +364,12 @@ def test_unevolved_monster_does_not_cast_shaifa():
     engine.execute_action("battle_start", {})
     monster = Entity(name="普通怪", entity_type="怪物", blood_limit=80, current_hp=80,
                      attack_count=1, attack_power=0)
-    # 2026-12-09：怪物攻击流程已删除，普通怪（0攻击力/0法力）本就没有任何可支付的行动，
-    # prepare 直接按【跳过】结算——对照"未进化的怪不会发动杀伐"依旧成立。
+    # 零法力仍能支付生命发动明灭，不能空交；但不能借用玩家的杀伐。
     _put_enemy(engine, monster)
     _advance_to_active_round(engine)
     hp_before = engine.state.player.current_hp
     phase = _resolve_prepared_monsters(engine)
+    assert phase["success"], phase
     details = phase["result"]["details"]
     assert not any("杀伐" in str(d.get("daowen_activated", "")) for d in details)
     assert engine.state.player.current_hp == hp_before

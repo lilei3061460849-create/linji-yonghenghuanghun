@@ -107,11 +107,11 @@ def test_full_battle_cycle_all_mechanism_types_fire():
     assert enemy.shards == 18, f"洗劫夺 2 碎片: {enemy.shards}"
     assert state.shards == 2
 
-    # 击杀敌人 -> 焦黑发丝 +2 速度
-    speed_before = player.current_speed
+    # 击杀敌人 -> 焦黑发丝 +2 法力
+    mana_before = player.current_mana
     combat._apply_hostile_damage(enemy, enemy.current_hp + 10, source=player)
     assert enemy.is_alive is False
-    assert player.current_speed == speed_before + 2, "焦黑发丝必须在组合场景生效"
+    assert player.current_mana == mana_before + 2, "焦黑发丝必须在组合场景生效"
 
     # 回终：畸变·结算条目（此时敌人已死 -> 不产生条目；玩家无畸变）
     res_end = combat.round_end()
@@ -348,10 +348,10 @@ def test_extreme_zero_hp_and_overkill():
     enemy = state.enemies[0]
     enemy.blood_limit = 1
     enemy.current_hp = 0
-    sp_before = state.player.current_speed
+    state.player.current_mana = 0
     combat._apply_hostile_damage(enemy, 100, source=state.player)
     assert enemy.current_hp == 0 and enemy.is_alive is False
-    assert state.player.current_speed == sp_before + 2
+    assert state.player.current_mana == 2
     assert [e.event_type for e in combat.event_stream] == \
         [CombatEventType.DAMAGE_APPLIED, CombatEventType.ENTITY_DIED]
 
@@ -447,7 +447,7 @@ def test_golden_event_sequence_scripted_round():
 
 
 def test_multi_death_jiaohheifasi_fires_per_monster():
-    """两个怪物先后死亡：焦黑发丝按怪物数量各触发一次（+2 速度 × 2）。"""
+    """两个怪物先后死亡：焦黑发丝按怪物数量各触发一次（+2 法力 × 2）。"""
     state, combat = _arena(relics=[Relic("焦黑发丝", "")])
     player = state.player
     m1 = state.enemies[0]
@@ -456,11 +456,11 @@ def test_multi_death_jiaohheifasi_fires_per_monster():
     m2 = Entity("M2", "怪物", blood_limit=5, current_hp=5)
     state.enemies = [m1, m2]
 
-    sp0 = player.current_speed
+    player.current_mana = 0
     combat._apply_hostile_damage(m1, 10, source=player)
-    assert player.current_speed == sp0 + 2, f"第一只死亡后速度={player.current_speed}"
+    assert player.current_mana == 2, f"第一只死亡后法力={player.current_mana}"
     combat._apply_hostile_damage(m2, 10, source=player)
-    assert player.current_speed == sp0 + 4, f"第二只死亡后速度={player.current_speed}"
+    assert player.current_mana == 4, f"第二只死亡后法力={player.current_mana}"
 
     died = [e for e in combat.event_stream if e.event_type == CombatEventType.ENTITY_DIED]
     assert len(died) == 2, "两个死亡事件"
