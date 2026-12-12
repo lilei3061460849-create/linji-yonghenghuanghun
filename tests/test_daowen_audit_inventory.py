@@ -232,9 +232,8 @@ class DaoWenAuditInventoryTests(unittest.TestCase):
         dungeon = (ROOT / '副本/荒疫古城.md').read_text(encoding='utf-8')
         self.assertNotIn('篡改X：支付', dungeon)
         rules = (ROOT / '规则正文.md').read_text(encoding='utf-8')
-        self.assertIn('篡改X（2026-11-02 由荒疫古城移入通用；2026-11-07 与【封印】互换、2026-11-08 再次调换，关系见通用四面体四）：'
-                      '支付：生命3X。使[目标]接下来X次发动道纹时的目标由你选择。', rules)
-        self.assertIn('**通用·四面体四**：反转 必中⇄飞行、压迫⇄篡改', rules)
+        self.assertIn('篡改X：支付：生命3X。使[目标]接下来X次发动道纹时的目标由你选择。', rules)
+        self.assertIn('通用·四面体四：反转 必中⇄飞行、压迫⇄篡改', rules)
         row = next(r for r in self.rows if r['name'] == '篡改')
         self.assertEqual(row['review'], '暂未发现结构违规')
         self.assertTrue(row['runtime'])
@@ -330,7 +329,7 @@ class DaoWenAuditInventoryTests(unittest.TestCase):
     def test_rule_boundary_and_examples_remain_explicit(self):
         rules = (ROOT / '规则正文.md').read_text(encoding='utf-8')
         # 正文只留玩法边界与例子；判定指引（按语义判定、疑义处理）搬到《教案-涌现案例.md》附二。
-        for phrase in ('允许：持续规则', '不允许：内嵌触发', '坏死禁止回复', '锈蚀禁止使用消耗品',
+        for phrase in ('允许：持续规则', '不允许：内嵌触发', '坏死禁止回复', '锈蚀禁止使用遗物',
                        '共罪分担代价', '波及平分道纹效果',
                        '回终回复生命', '受击后获得法力', '状态结束时再生效'):
             self.assertIn(phrase, rules)
