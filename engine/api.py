@@ -3710,7 +3710,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """完整序列化单个实体(用于封存候选人，需能无损还原道纹X值/法术/状态/面板等)"""
         from dataclasses import asdict
         return {
-            "name": e.name, "entity_type": e.entity_type, "runtime_id": e.runtime_id,
+            "name": e.name, "entity_type": e.base_entity_type, "runtime_id": e.runtime_id,
+            "earned_attribute_points": e.earned_attribute_points,
             "world_region": e.world_region, "world_x": e.world_x, "world_y": e.world_y,
             "is_neutral": e.is_neutral,
             "preferences": list(getattr(e, "preferences", [])),
@@ -3765,6 +3766,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     def _deserialize_entity_full(self, d: dict) -> Entity:
         """按_serialize_entity_full的格式还原实体"""
         e = Entity(name=d["name"], entity_type=d["entity_type"],
+                   earned_attribute_points=d.get("earned_attribute_points"),
                    runtime_id=d.get("runtime_id") or uuid.uuid4().hex,
                    world_region=d.get("world_region", ""), world_x=d.get("world_x"),
                    world_y=d.get("world_y"), is_neutral=d.get("is_neutral", False),

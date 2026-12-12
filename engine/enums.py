@@ -112,6 +112,11 @@ class DamageType(Enum):
 class EntityType(Enum):
     """实体类型"""
     REINCARNATOR = "轮回者"
+    GLIMMER = "微光者"
+    RED_CLAN = "赤族"
+    MERFOLK = "鲛族"
+    SPECIAL = "特殊角色"
+    YAO = "妖怪"
     MONSTER = "怪物"
     FRIEND = "朋友"
     EMPLOYEE = "员工"

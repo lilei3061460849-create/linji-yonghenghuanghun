@@ -232,7 +232,7 @@ def apply_control_to_player(name, m, player):
 USE_EXCLUSIVE = True
 
 # 激活顺序（接在通用优先级之后；每回合至多激活1个，激活=出手）
-EXCLUSIVE_PRIORITY = ["变形", "逆鳞", "假钞", "加害", "点金", "赎金",
+EXCLUSIVE_PRIORITY = ["逆鳞", "假钞", "加害", "点金", "赎金",
                       "清算", "龙鳞", "爆裂", "裂变", "伤痕", "退化", "畸变", "活血",
                       "背负", "超频", "定型", "抵扣"]  # 消灾只改写骰点；该简化模拟无生产骰点管线，故不模拟/不激活
 REDIRECT_ATTRS = ("_beifu_left", "_beifu_target", "_nilin")   # 2026-10-11 删【嫁祸】
@@ -335,8 +335,6 @@ def exclusive_round_end(player, monsters):
                 if st.remaining_rounds <= 0:
                     if st.name == "逆鳞":
                         ent._nilin = 0
-                    if st.name == "变形":  # 变形到期还原互换
-                        ent.attack_power, ent.attack_count = ent.attack_count, ent.attack_power
                     ent.status_effects.remove(st)
         if isinstance(ent, Entity) and ent.entity_type == "怪物" and ent.has_status("活血") and ent.is_alive:
             x = ent.get_status_value("活血")
@@ -348,10 +346,7 @@ def exclusive_round_end(player, monsters):
 def apply_exclusive(act, m, player, monsters, rng):
     """怪物激活副本专属道纹的效果施加（对照规则正文定义；空转型照激活记计数）"""
     x = m.dao_wen[act].x_value
-    if act == "变形":      # 自身攻击力与攻击次数互换，持续X
-        m.attack_power, m.attack_count = m.attack_count, m.attack_power
-        m.add_status(StatusEffect("变形", remaining_rounds=x, value=x))
-    elif act == "逆鳞":    # 代价流血X（自流失血也叠层）；持续X内每次失血+1层，下次伤害+全部层
+    if act == "逆鳞":    # 代价流血X（自流失血也叠层）；持续X内每次失血+1层，下次伤害+全部层
         m.current_hp = max(0, m.current_hp - x); m.hp_lost_this_round += x
         m._nilin = getattr(m, "_nilin", 0) + x
         if m.current_hp <= 0: m.is_alive = False; return

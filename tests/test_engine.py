@@ -541,12 +541,11 @@ def test_daowen_effects_wired():
     assert engine.state.shards == shards_before, "烁金销毁碎片，玩家不获得"
     print(f"  ✓ 烁金：靶怪碎片20→0，玩家碎片不变")
 
-    # 变形（自身攻击力/攻击次数互换）：玩家默认 0×0，互换后仍为 0×0，只验证逻辑跑通
     engine.state.player.actions_used_this_round = 0
     engine.state.duel_turn = "player_side"
-    r = engine.execute_action("use_daowen", {"daowen_name":"变形","x":1})
+    r = engine.execute_action("use_daowen", {"daowen_name":"变形","x":1,"target_ref":"player:0","identity":"微光者"})
     assert r["success"], r
-    print("  ✓ 变形：攻击力/攻击次数互换执行成功")
+    assert player.entity_type == "微光者"
     print("  ✓ 道纹效果落地测试通过")
 
 

@@ -579,27 +579,15 @@ def test_r32_r38_normal_deform_burn_and_transform_restore(tmp_path):
     assert monster.current_speed == 4, "烁金不再附带失速"
     assert engine.state.shards == 0
 
-    # 【变形】重做：互换**当前速度 ↔ 当前法力**
-    # （旧版写遗留字段 attack_power / attack_count，属性统一后对轮回者无效）
-    # 本夹具 speed_limit=9 / mana_limit=100，故 5↔2 互换不会被上限钳掉。
-    player.current_speed, player.current_mana = 5, 2
-    transformed = DaoWenEngine.resolve("变形", 1, caster=player, target=player)
-    engine.combat.apply_daowen_effect("变形", transformed, player, player)
-    assert (player.current_speed, player.current_mana) == (2, 5)
-    engine.combat.round_end()
-    assert (player.current_speed, player.current_mana) == (5, 2), "持续结束后还原互换前的速度/法力"
-
-    # R33：定型只锁攻击力/攻击次数；速度变化仍合法，且被挡的变形不挂空状态。
+    # 身份变化不改写面板，也不受旧面板锁定状态限制。
     player.add_status(StatusEffect("定型", 2, 1))
-    speed_before = player.current_speed
-    # 2026-10-25：【减速】遗物化，改用同样改当前速度的【超频】（此处只验证速度变化合法）
-    boost = DaoWenEngine.resolve("超频", 1, target=player, caster=monster)
-    engine.combat.apply_daowen_effect("超频", boost, monster, player)
-    assert player.current_speed == speed_before + 1
-    # 被【定型】挡下的变形：不再改写任何面板（旧断言查的是遗留字段 attack_power/attack_count）
-    speed_after_slow, mana_after_slow = player.current_speed, player.current_mana
+    player.current_speed, player.current_mana = 5, 2
+    transformed = DaoWenEngine.resolve("变形", 1, caster=player, target=player, identity="微光者")
     engine.combat.apply_daowen_effect("变形", transformed, player, player)
-    assert (player.current_speed, player.current_mana) == (speed_after_slow, mana_after_slow)
+    assert player.entity_type == "微光者"
+    assert (player.current_speed, player.current_mana) == (5, 2)
+    engine.combat.round_end()
+    assert player.entity_type == "轮回者"
     assert not player.has_status("变形")
 
 

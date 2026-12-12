@@ -273,6 +273,8 @@ class DaowenHandlersMixin:
                 resolve_kw["daowen_names"] = list(params.get("daowen_names") or [])
             if name == "阴阳":
                 resolve_kw["hit_damages"] = params.get("hit_damages")
+            if name == "变形":
+                resolve_kw["identity"] = params.get("identity") or ""
             if name == "召唤":
                 resolve_kw["creation_mana_limit"] = params.get("creation_mana_limit", 0)
             # 【聚能】属性点由 DaoWenEngine.resolve

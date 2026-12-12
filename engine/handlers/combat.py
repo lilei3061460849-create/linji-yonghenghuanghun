@@ -260,6 +260,8 @@ class CombatHandlersMixin:
                 if daowen_x < 1:
                     continue
                 extra = {}
+                if name == "变形":
+                    extra["identity"] = "造物"
                 if name == "阴阳":
                     # 默认逐击分配：X 次，每次 X 点（总和 X²，满足上限）。
                     extra["hit_damages"] = [daowen_x] * daowen_x
@@ -955,9 +957,6 @@ class CombatHandlersMixin:
             for attr in runtime_counter_attrs:
                 if hasattr(entity, attr):
                     delattr(entity, attr)
-            if hasattr(entity, "_bianxing_original"):
-                entity.attack_power, entity.attack_count = entity._bianxing_original
-                delattr(entity, "_bianxing_original")
         scoped_rollbacks = self.state.rollback_scoped_effects(EffectScope.BATTLE.value)
         self.state.rollback_scoped_effects(EffectScope.ROUND.value)
         # 生命周期（Part 6）：battle 作用域的法术绑定随战终失效。

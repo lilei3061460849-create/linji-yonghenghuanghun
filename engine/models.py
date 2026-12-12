@@ -445,11 +445,32 @@ class LongJiXin:
         }
 
 
+class _EntityIdentity:
+    """实体保留原身份；变形的生效、暂停、转移和清除跟随状态本身。"""
+
+    def __get__(self, entity, owner=None):
+        if entity is None:
+            raise AttributeError("entity_type")  # dataclass 必填字段，没有默认值
+        for status in reversed(entity.__dict__.get("status_effects", ())):
+            if status.name == "变形" and not status.is_expired and status.effect_data.get("identity"):
+                return status.effect_data["identity"]
+        return entity.base_entity_type
+
+    def __set__(self, entity, value):
+        # 仍以旧键保存，兼容旧档和战斗快照。
+        entity.__dict__["entity_type"] = normalize_entity_type(value)
+
+
 @dataclass
 class Entity:
     """游戏实体（轮回者/怪物/朋友/员工通用基础）"""
     name: str
-    entity_type: str
+    entity_type: str = _EntityIdentity()
+
+    @property
+    def base_entity_type(self) -> str:
+        return self.__dict__["entity_type"]
+
     runtime_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     # 呼唤造物的创建者身份；供遗物被动追踪归属，不依赖可能重名的实体名称。
     copy_creator_runtime_id: str = ""
@@ -798,7 +819,7 @@ class Entity:
         #   当前生命 ≤ 血限（豁免：猩红果实 / 无限血限）
         #   当前法力 ≤ 法限（豁免：苍白之花）
         #   当前速度 ≤ 速限（无豁免；【萎缩】另有"不许涨"的更强约束在下面）
-        # 同时，上限本身被调低时（弱化/血限削减/变形…）当前值随之下压，
+        # 同时，上限本身被调低时（弱化/血限削减…）当前值随之下压，
         # 保证"任何时刻读到的当前值都落在 0~上限 闭区间"。
         if name in ("blood_limit", "mana_limit", "speed_limit"):
             pass      # 上限本身的写入不加钳制；写入后由下面的 _clamp_current 下压当前值。
@@ -838,7 +859,7 @@ class Entity:
         if name == "shards_peak" and old is not None:
             value = max(int(value), int(old))
         object.__setattr__(self, name, value)
-        # 上限本身被调低（弱化/血限削减/变形互换…）时，**下压当前值仍由既有
+        # 上限本身被调低（弱化/血限削减…）时，**下压当前值仍由既有
         # 管线负责**（`CombatEngine._apply_blood_limit_change` 的 clamp_hp、
         # `clamp_immortal_body`、弱化的 rollback_scoped_sources 等）——那些地方
         # 需要按顺序登记"失去生命前/后"上下文，若在这里抢先下压会吞掉
@@ -849,7 +870,7 @@ class Entity:
         if name == "current_hp" and old is not None and value < old:
             self._fire_hp_loss(old, value)
         # ---- 2026-09-16 属性模型统一：旧面板字段写穿到新的上限/当前值 ----
-        # 统一后 [攻次]=[当前速度]、[攻力]=[当前法力]，但历史代码（含【变形】互换）
+        # 统一后 [攻次]=[当前速度]、[攻力]=[当前法力]，但历史代码
         # 仍直接写 attack_count/attack_power。非轮回者在此同步写穿，否则换算读到 0×0。
         # 轮回者**不写穿**：它的 attack_count/attack_power 是建号遗留字段、换算根本不读
         # （如「龙族利爪」曾写死 3/1，若写穿会把玩家真实的法限/速限直接冲掉）。

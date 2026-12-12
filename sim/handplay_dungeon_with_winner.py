@@ -280,9 +280,6 @@ def _build_actor_choice(e, prepared, actor, log, dodge_budget, *, decline_spells
     if option is not None:
         if option is not None:
             dao = _monster_daowen_submission(e, actor, option)
-            if option["resolves_as"] == "变形":
-                enemy_index = int(actor["actor_ref"].split(":", 1)[1])
-                hit_count = e.state.enemies[enemy_index].attack_power
     monster = refs.get(actor["actor_ref"])
     per_hit = monster.attack_power if monster is not None else 0
     target_ref = choose_attack_target(actor["attack_target_options"], refs)

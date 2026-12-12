@@ -170,9 +170,6 @@ def _resolve_monster_turn(engine):
             if option["dodge_submission"] == "per_target":
                 from sim.monster_targets import pick_wave_dodge_targets
                 dao["dodge_targets"] = pick_wave_dodge_targets(option)
-            if option["resolves_as"] == "变形":
-                enemy_index = int(actor["actor_ref"].split(":", 1)[1])
-                hit_count = engine.state.enemies[enemy_index].attack_power
         refs = engine.combat._combat_entity_refs()
         monster = refs.get(actor["actor_ref"])
         per_hit = monster.attack_power if monster is not None else 0

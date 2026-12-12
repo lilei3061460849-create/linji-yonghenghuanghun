@@ -600,6 +600,8 @@ class TacticalAI:
             if len(candidates) >= x:
                 p["dodge_targets"] = candidates[:x]
                 p["target_ref"] = candidates[0]["target_ref"]
+        if name == "变形":
+            p["identity"] = "造物"
         if name in {"冰冻", "勾魂"}:
             # 冰冻：冻结目标 X 种道纹；勾魂（2026-11-08 重做）：转移须显式指定 X 种道纹，
             # 接收方[造物]缺省由 handler 取己方第一个。选取顺序：**后天优先、先天补足**——

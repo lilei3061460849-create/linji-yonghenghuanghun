@@ -609,6 +609,8 @@ class PlaceholderBackend(AIBackend):
                                holder: {spell["spell_name"]: {"use": False} for spell in spells}
                                for holder, spells in option.get("trigger_spell_options", {}).items()}}
                     if option["requires_target"]: dao["target_ref"] = option["target_options"][0]["ref"]
+                    if option.get("resolves_as") == "变形":
+                        dao["identity"] = "造物"
                     if option.get("resolves_as") == "冰冻":
                         ice_schema = option.get("extra_choice_schema", {}).get("freeze_daowen", {})
                         ice_options = ice_schema.get("options", {}).get(dao.get("target_ref"), [])

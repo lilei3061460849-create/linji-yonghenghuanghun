@@ -591,7 +591,10 @@ class MonsterPhaseMixin:
         # 先完成完整闪避提交的静态校验，再支付任何代价或改变激活状态。
         # 2026-12-09 裁定：【阴阳】每击伤害由施法者自选——怪物提交接口同样透传
         # hit_damages（非法分配在计算层抛错，由 resolve 的快照回滚保证零副作用）。
-        if effective_name == "召唤":
+        if effective_name == "变形":
+            calc = DaoWenEngine.resolve(effective_name, effective_x, target=target, caster=monster,
+                                        identity=choice.get("identity") or "")
+        elif effective_name == "召唤":
             calc = DaoWenEngine.resolve(effective_name, effective_x, target=target, caster=monster,
                                         creation_mana_limit=choice.get("creation_mana_limit", 0))
         elif effective_name == "阴阳" and choice.get("hit_damages") is not None:
@@ -988,7 +991,7 @@ class MonsterPhaseMixin:
           - 每次命中的 target_ref/dodge/blood_shadow 布尔/血影资格/回锋刀目标/法术提交
 
         依赖执行后状态的数量校验（hits 命中数、目标当前速度、目标存活性）不在此
-        判定——它们必须按执行时的真实状态校验（如【变形】会改变命中数），失败由
+        判定——它们必须按执行时的真实状态校验，失败由
         resolve_monster_phase 的快照回滚保证零副作用。
         """
         expected = {actor["actor_ref"]: actor for actor in prepared["actors"]}
@@ -1236,7 +1239,7 @@ class MonsterPhaseMixin:
                     f"{monster.name}的attack_actions只能是0或{expected_actions}个")
             # 出手数按 prepare 快照校验（快照即契约）；但**击数与伤害预算在出手时取当前面板**
             # ——[攻击次数]＝[当前速度]、[攻击力]＝[当前法力] 都是实时量，本 actor 的道纹
-            # 结算可能已经改过速度/法力（如【变形】把两者互换），照玩家侧同一口径重取。
+            # 结算可能已经改过速度/法力，照玩家侧同一口径重取。
             defense_spend: dict[str, int] = {}
             # 防御额度按提交前的速度快照计（闪避/招架在结算中会实时扣速度，
             # 若按实时值再比一次就会把自己花掉的速度重复计入）。

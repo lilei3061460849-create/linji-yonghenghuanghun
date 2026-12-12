@@ -50,9 +50,6 @@ def _resolve_monster_turn_smart(engine):
                 has_guanchuan = True
             elif option.get("name") == "逆鳞":
                 will_activate_nilin = True
-            elif option.get("name") == "变形" and monster is not None:
-                hit_count = monster.attack_power
-                per_hit = monster.attack_count
             elif option.get("name") == "减速":
                 max_d = max(0, max_d - option.get("x_value", option.get("x", 5)))
             dao = {"name": option["name"], "dodge": False, "blood_shadow": False,

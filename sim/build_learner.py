@@ -436,15 +436,13 @@ def _resolve_monster_turn(engine):
                 dao = {"name": option["name"], "dodge": False, "blood_shadow": False,
                        "trigger_spell_choices": {holder: {sp["spell_name"]: {"use": False} for sp in spells}
                                                  for holder, spells in option.get("trigger_spell_options", {}).items()}}
+                if option.get("resolves_as") == "变形":
+                    dao["identity"] = "造物"
                 if option["requires_target"]:
                     dao["target_ref"] = pick_monster_daowen_target(engine, actor["actor_ref"], option)
                 if option["dodge_submission"] == "per_target":
                     from sim.monster_targets import pick_wave_dodge_targets
                     dao["dodge_targets"] = pick_wave_dodge_targets(option)
-                if option["resolves_as"] == "变形":
-                    enemy_index = int(actor["actor_ref"].split(":", 1)[1])
-                    hits_n = hit_overrides.get(actor["actor_ref"],
-                                               engine.state.enemies[enemy_index].attack_power)
             monster = refs_all.get(actor["actor_ref"])
             per_hit = monster.attack_power if monster is not None else 0
             target_option = next((o for o in actor["attack_target_options"]

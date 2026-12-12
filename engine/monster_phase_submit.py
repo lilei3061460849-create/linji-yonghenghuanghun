@@ -59,6 +59,8 @@ def daowen_submission(option: dict, *, target_ref: Optional[str] = None,
         for spell_name, decision in spells.items():
             if spell_name in out["trigger_spell_choices"][holder_ref]:
                 out["trigger_spell_choices"][holder_ref][spell_name] = decision
+    if "identity" in option.get("extra_choice_schema", {}):
+        out["identity"] = "造物"
     if option.get("requires_target"):
         if target_ref is None:
             target_ref = option["target_options"][0]["ref"]
@@ -84,7 +86,7 @@ def daowen_choice_from(actor: dict, *, first: bool = True, **kwargs) -> Optional
 
 def attack_actions(actor: dict, *, engine=None, daowen_option: Optional[dict] = None,
                    dodge: bool = False, spell_uses: Optional[dict] = None) -> list[dict]:
-    """按 prepare 快照构造 attack_actions（含 疯狂/狂暴/变形 的次数修正）。
+    """按 prepare 快照构造 attack_actions（含 疯狂/狂暴 的次数修正）。
 
     spell_uses: {timing: {spell_name: decision}}，用于把某一击的法术从"谢绝"改为
     真实提交；每次命中的对象各自独立（同一个 dict 不能复用给多击，否则引擎的
@@ -100,9 +102,6 @@ def attack_actions(actor: dict, *, engine=None, daowen_option: Optional[dict] = 
             action_count += int(daowen_option.get("x", 0) or 0)
         elif resolves_as == "狂暴":
             action_count += 1
-        elif resolves_as == "变形" and engine is not None:
-            idx = int(str(actor["actor_ref"]).split(":", 1)[1])
-            hit_count = int(engine.state.enemies[idx].attack_power)
     targets = actor.get("attack_target_options") or []
     if not targets or action_count <= 0 or hit_count <= 0:
         return []

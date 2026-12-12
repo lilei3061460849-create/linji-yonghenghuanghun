@@ -5,7 +5,7 @@
 from __future__ import annotations
 from typing import Optional, Any
 from .models import Entity, StatusEffect, DaoWen, DaoWenInstance
-from .enums import CostType, RESOURCE_TYPES, normalize_payment_type
+from .enums import EntityType, CostType, RESOURCE_TYPES, normalize_payment_type
 from .rule_engine import daowen_migration_status, get_daowen_rule
 from .gamedata import UNIMPLEMENTED_DAOWEN, RACE_EXCLUSIVE_DAOWEN, BLOODLINE_EXCLUSIVE_DAOWEN
 from . import derivatives as derivative_rules
@@ -778,36 +778,19 @@ class DaoWenEngine:
     
 
     @staticmethod
-    def calculate_bianxing(x: int) -> dict:
-        """变形X：支付：法力X。使[目标]当前速度与当前法力互换，持续X
-
-        注意**故意不声明 target 形参**：api.py 的判定是"计算函数声明了 target 就
-        强制要求显式指定目标，禁止静默改为自身"。而 要的是
-        **可选目标**：指定了就作用于该目标，不指定则作用于自身。故此处不声明，
-        由 combat.py 的 ``swap_target = target if target else caster`` 兜底。
-
-        重做。旧版「使自身攻击力与攻击次数互换」写的是遗留字段
-        attack_power / attack_count，属性模型统一后（攻击力=当前法力、攻击次数=
-        当前速度）对不写穿的轮回者无效，且只能对自己用。
-
-        新版直接互换**当前速度**与**当前法力**，可指定目标（不指定时默认自身）。
-        互换后两者各自被上限钳制（当前速度≤[速限]、当前法力≤[法限]），
-        **被钳掉的部分凭空消失**——这正是本道纹的收益来源：
-            例：敌方 20/3/10（血限/速度/法力，速限3）
-                互换 → 速度10、法力3 → 速度被速限钳回3
-                结果 20/3/3 —— 目标凭空失去 7 点法力（攻击力同步下降 7）。
-        持续X结束后还原互换前的当前速度/当前法力，但被钳掉的部分不返还。
-        """
+    def calculate_bianxing(x: int, target: Entity = None, identity: str | None = None) -> dict:
+        """变形X：支付：法力X。改变[目标]身份，持续X。"""
+        # 候选及费用探测尚未选择身份。实际发动由各入口传入选择。
+        if identity is not None:
+            try:
+                identity = EntityType(identity).value
+            except (ValueError, TypeError):
+                raise ValueError("变形须选择程序中已有的身份") from None
         return {
-            "dao_wen": "变形",
-            "x": x,
-            "cost_type": CostType.MANA.value,
-            "cost": x,
-            "duration": x,
-            "effect": "当前速度与当前法力互换",
-            "summary": f"支付：{x}法力，使[目标]当前速度与当前法力互换（超出上限部分蒸发），持续{x}"
+            "dao_wen": "变形", "x": x, "cost_type": CostType.MANA.value, "cost": x,
+            "duration": x, "identity": identity,
+            "summary": f"支付：{x}法力，改变[目标]身份为{identity or '所选身份'}，持续{x}",
         }
-    
 
     @staticmethod
     def calculate_chaopin(x: int) -> dict:

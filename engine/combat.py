@@ -1679,12 +1679,6 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
                         target._nilin = 0
                     if "飞行" in expired and not self._is_flying(target):
                         target.is_flying = False
-                    if "变形" in expired and hasattr(target, "_bianxing_original"):
-                        target.current_speed, target.current_mana = target._bianxing_original
-                        delattr(target, "_bianxing_original")
-                        self.clamp_immortal_body(target)
-                        effects.append({"type": "bianxing_restore", "entity": target.name,
-                                        "current_speed": target.current_speed, "current_mana": target.current_mana})
 
                 if "无限血限" in expired and target.is_alive:
                     redemption = self.check_redemption(target)
@@ -1851,16 +1845,6 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
                     entity._nilin = 0
                 if "飞行" in expired and not self._is_flying(entity):
                     entity.is_flying = False
-                if "变形" in expired and hasattr(entity, "_bianxing_original"):
-                    # 2026-09-17 重做：还原的是互换前的**当前速度与当前法力**
-                    # （旧版还原遗留字段 attack_power/attack_count）。
-                    # 注意：互换时被上限钳掉的部分不会随还原回来——那是永久损失。
-                    entity.current_speed, entity.current_mana = entity._bianxing_original
-                    delattr(entity, "_bianxing_original")
-                    self.clamp_immortal_body(entity)
-                    effects.append({"type": "bianxing_restore", "entity": entity.name,
-                                    "current_speed": entity.current_speed,
-                                    "current_mana": entity.current_mana})
                 # 干扰/手雷减攻到期自动由 tick 清理，无需额外
             if "无限血限" in expired and entity.is_alive:
                 redemption = self.check_redemption(entity)

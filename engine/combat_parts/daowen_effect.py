@@ -126,6 +126,9 @@ class DaowenEffectMixin:
             schema["tamper"]={"required":True,"controller_id":getattr(rule,"controller_runtime_id",None),
                 "target_ref":"由控制者选择本次道纹范围内的合法目标引用",
                 "target_refs":"波及/共罪须提交全部目标引用，且与防御提交对应"}
+        if name == "变形":
+            from ..enums import EntityType
+            schema["identity"] = {"required": True, "options": [kind.value for kind in EntityType]}
         if name == "召唤":
             schema["creation_mana_limit"] = {
                 "type": "integer", "minimum": 0, "maximum": "floor(X/2)", "default": 0,
@@ -175,7 +178,7 @@ class DaowenEffectMixin:
                         continue
                     targets=[target_ref for target_ref,target in refs.items()
                              if target.is_alive and self.is_targetable(holder,target)
-                             and (self._daowen_requires_target(called) or called=="变形" or target is holder)]
+                             and (self._daowen_requires_target(called) or target is holder)]
                     options.append({"name":called,"x":"持有者提交合法正整数；不改变固定X及怪物冷却道纹X上限",
                         "target_refs":targets,"cooldown_battles":inst.cooldown_remaining,
                         "cooldown_rounds":getattr(inst,"cooldown_rounds_remaining",0),
@@ -232,10 +235,11 @@ class DaowenEffectMixin:
                 called_target=refs.get(entry.get("target_ref"))
                 if called_target is None or not called_target.is_alive or not self.is_targetable(holder,called_target):
                     raise ValueError("催化调用必须选择合法目标")
-                if not self._daowen_requires_target(name) and name!="变形" and called_target is not holder:
+                if not self._daowen_requires_target(name) and called_target is not holder:
                     raise ValueError("催化不扩大被调用道纹的目标范围")
                 called_target,_=self.resolve_tampered_target(holder,called_target,name,entry,refs)
-                calc_step=DaoWenEngine.resolve(name,x,target=called_target,caster=holder)
+                calc_step=DaoWenEngine.resolve(name,x,target=called_target,caster=holder,
+                    identity=entry.get("identity") or "", creation_mana_limit=entry.get("creation_mana_limit", 0))
                 if holder.entity_type=="怪物" and calc_step.get("cost_type")=="冷却" and x>1:
                     raise ValueError("怪物冷却道纹仍受普通X上限约束")
                 if name=="真理":
@@ -344,7 +348,7 @@ class DaowenEffectMixin:
         selected = refs.get(decision.get("target_ref"))
         if selected is None or not selected.is_alive or not self.is_targetable(actor, selected):
             raise ValueError("篡改不能选择非法、死亡或不可选中的目标")
-        if (not self._daowen_requires_target(name) and name != "变形"
+        if (not self._daowen_requires_target(name)
                 and selected is not actor):
             raise ValueError("篡改不扩大合法目标范围：自身道纹仍只能作用于自身")
         if name in ("波及", "共罪"):
@@ -748,10 +752,6 @@ class DaowenEffectMixin:
             entity._nilin = 0
         if "飞行" in names and not self._is_flying(entity):
             entity.is_flying = False
-        if "变形" in names and not entity.has_status("变形") and hasattr(entity, "_bianxing_original"):
-            entity.current_speed, entity.current_mana = entity._bianxing_original
-            delattr(entity, "_bianxing_original")
-            self.clamp_immortal_body(entity)
         # 各状态的清理、面板回滚及命零先完成，再处理解除无限血限带来的生命封顶。
         if "无限血限" in names and entity.is_alive:
             self.check_redemption(entity)
@@ -1078,7 +1078,7 @@ class DaowenEffectMixin:
                 if len(history) > 1 and caster is self.state.player:
                     raise ValueError(f"【重演】{target.name}本场已发动过{history}，必须显式指定replay_daowen")
                 wanted = history[-1]
-            if wanted in ("净化", "催化", "冰冻", "流动", "遗忘", "真理", "共罪", "波及"):
+            if wanted in ("变形", "净化", "催化", "冰冻", "流动", "遗忘", "真理", "共罪", "波及"):
                 raise ValueError(f"【重演】{wanted}需要额外选择，不能被重演")
             calc["replay_daowen_name"] = wanted
             replay_calc = DaoWenEngine.resolve(wanted, int(calc.get("replay_numeric") or calc.get("x", 1)),
@@ -1114,7 +1114,7 @@ class DaowenEffectMixin:
                 try:
                     reduced_calc = DaoWenEngine.resolve(
                         name, reduced_x, y=original_calc.get("y", 1),
-                        target=target, caster=caster, _skip_status_decay=True)
+                        target=target, caster=caster, identity=original_calc.get("identity"), _skip_status_decay=True)
                 except (TypeError, ValueError, KeyError):
                     reduced_calc = {}
                 if reduced_calc:
@@ -1147,7 +1147,7 @@ class DaowenEffectMixin:
         # 数值型效果的总数值在所有目标（本次[目标]+波及目标，均排除施法者自身）间平分，
         # 无法整除时每份向上取整（，ceil）；
         # 状态类效果对波及目标原样生效。
-        # 目标可选的道纹（如【变形】）未指定目标时兜底为施法者，避免 [None]
+        # 目标可选的道纹未指定目标时兜底为施法者，避免 [None]
         # 波及 X≥2 下限 repealed——effective 非空即走分路，
         # 不再有「不足 2 个不分」的特判：平分份数=目标数，单目标时 _divide_flat(v,1)=[v]，
         # 全值落于该目标，与多目标完全同一条链路。
@@ -1791,7 +1791,7 @@ class DaowenEffectMixin:
                        "attack_count_fixed")
         # 波及扩散：attack_boost/reduction 数值平分；attack_fixed/attack_count_fixed
         # （固定面板为状态类）对波及目标原样生效。
-        # 目标可选的道纹（如【变形】）未指定目标时兜底为施法者，避免 [None]
+        # 目标可选的道纹未指定目标时兜底为施法者，避免 [None]
         # 2026-10-09：单标记也走波及面板（has_wave_targets 即有效目标非空），
         # 不再用「>1」门槛——否则 1 标记时状态类面板会回退打给主目标/施法者，
         # 与多标记"面板落在波及目标上"的语义不一致。
@@ -1852,36 +1852,6 @@ class DaowenEffectMixin:
                     name, EffectPolarity.NEUTRAL.value)
                 result["effects"].append({"type": "attack_count_fixed", "target": panel_target.name,
                                           "attack_count": panel_target.attack_count})
-        bianxing_blocked = False
-        if name == "变形" and target_effect_allowed(target if target else caster):
-            # 变形改为可选目标，不指定时作用于施法者。
-            # 【定型】的判定对象随之改为**被变形者**（旧版固定查施法者，
-            # 在"目标是别人"的场景下会误判）。
-            _bx_target = target if target else caster
-            if _bx_target.has_status("定型"):
-                bianxing_blocked = True
-                result["effects"].append({"type": "dingxing_block", "target": _bx_target.name})
-            else:
-                # 重做：改为**[目标]当前速度 ↔ 当前法力互换**，
-                # 互换后各自被上限钳制（clamp_immortal_body：当前速度≤[速限]、
-                # 当前法力≤[法限]），被钳掉的部分**凭空消失**，不返还。
-                #   例：敌方 20/3/10（血限/速度/法力，速限3）→ 互换得 速度10、法力3
-                #       → 速度被速限钳回 3 → 结果 20/3/3：目标凭空失去 7 点法力。
-                # 旧版「自身攻击力与攻击次数互换」写遗留字段 attack_power/attack_count，
-                # 属性模型统一后（攻击力=当前法力、攻击次数=当前速度）对轮回者无效，
-                # 且只能对自己用。新版可指定目标，不指定时默认自身。
-                swap_target = target if target else caster
-                if not hasattr(swap_target, "_bianxing_original"):
-                    swap_target._bianxing_original = (swap_target.current_speed,
-                                                       swap_target.current_mana)
-                swap_target.current_speed, swap_target.current_mana = (
-                    swap_target.current_mana, swap_target.current_speed)
-                # 互换后立即钳制：超出上限的部分直接蒸发（全局钳制规则）
-                self.clamp_immortal_body(swap_target)
-                result["effects"].append({"type": "swap", "target": swap_target.name,
-                                          "current_speed": swap_target.current_speed,
-                                          "current_mana": swap_target.current_mana})
-
         # ---- 速度修改 ----
         if "speed_boost" in calc:
             if "speed_boost" in wave_pieces:
@@ -2309,7 +2279,6 @@ class DaowenEffectMixin:
             })
 
         if ("duration" in calc and calc.get("duration") is not None and calc["duration"] != 0
-              and not (name == "变形" and bianxing_blocked)
               # 波及标记由 use_daowen/怪物结算逐目标处理，不走通用状态块
               # 乱葬岗道纹已在上方乱葬岗段自行 add_status，跳过通用状态处理避免重复叠加
               # 【豪夺】同样跳过：它的"持续X回合"由 _steal_one_relic 挂一份带
@@ -2323,15 +2292,6 @@ class DaowenEffectMixin:
                                "逆血", "借尸", "初拥", "原初")):
             duration = calc["duration"]  # 0不生效；只有显式-1表示持续∞。
             effect_target = target if target else caster
-            # 自身作用型道纹（变形/超频等）作用于施法者
-            # 【点金】即时结算失忆代价与碎片收益，不挂持续状态。
-            # 故从自身作用名单移除；状态【洗劫】本身保留，仍由【帮派令】发放。
-            # 【超频】改为自由选择目标（选到谁给谁加速），不再属于
-            # "自身作用型"。它原本留在本名单里也无效——其 calc 无 duration 键，
-            # 进不了本状态块，实际效果一直是下方数值段给 target 加速。
-            # 【变形】改为可自由选择目标（不指定时默认自身），
-            # 故移出"自身作用型"名单，状态随之挂到目标身上（到期还原也落在目标）。
-            # 【压迫】挂在本次显式[目标]身上，不再强制挂回施法者。
             self_targeted = name in ("飞行", "必中", "固执", "贯穿")
             if calc.get("infinite_blood_limit"):
                 status_name = "无限血限"
@@ -2352,9 +2312,11 @@ class DaowenEffectMixin:
                 for et in wave_status_targets:
                     if not target_effect_allowed(et) or not et.is_alive:
                         continue
+                    data = {"source_daowen": name}
+                    if name == "变形":
+                        data["identity"] = calc["identity"]
                     et.add_status(self._daowen_status(daowen_order=daowen_order, name=status_name,
-                        remaining_rounds=duration, value=x, source=caster.name,
-                        effect_data={"source_daowen": name}))
+                        remaining_rounds=duration, value=x, source=caster.name, effect_data=data))
                     result["effects"].append({"type": "status_added", "target": et.name,
                                               "status": status_name, "duration": duration, "value": x})
 
