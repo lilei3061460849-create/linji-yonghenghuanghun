@@ -477,6 +477,14 @@ class DaowenHandlersMixin:
                         "result": {"trigger_spell_logs": trigger_logs, "daowen_resolved": False}}
             return {"success": False, "error": early.detail}
 
+        # 行动预算必须在法力/碎片等资源支付前校验；真正扣账仍在支付后统一提交。
+        if self.state.phase == "in_combat":
+            action_cost = 0 if name == "召唤" else (2 * x if name == "聚能" else 1)
+            budget_error = self.combat.validate_action_budget(
+                actor, action_cost, action_type="use_daowen", allow_zero=(action_cost == 0))
+            if budget_error:
+                return budget_error
+
         # 检查法力是否足够（代价道纹不消耗法力）
         # 裁定：微光者（[朋友]/[员工]）**同样支付法力**。
         # 旧注释称其"不持有法力、发动道纹不支付法力，只消耗出手"，自我论证是

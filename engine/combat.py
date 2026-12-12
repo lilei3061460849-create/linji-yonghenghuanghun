@@ -929,16 +929,11 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         n -= max(0, int(getattr(entity, "heavy_shackles_action_penalty", 0)))
         return max(0, n)
 
-    def consume_action_budget(
+    def validate_action_budget(
         self, entity: Entity, count: int, *, action_label: str | None = None,
-        action_type: str | None = None, apply_longxi: bool = True,
-        allow_zero: bool = False,
+        action_type: str | None = None, allow_zero: bool = False,
     ) -> Optional[dict]:
-        """主动行动共用的资格、反应与出手预算结算入口。
-
-        allow_zero 供【召唤】等基础出手为0的主动行动使用；【迟滞】仍会增加实际成本。
-        apply_longxi=False 仅供已在本行动入口结算过龙息的怪物阶段复用预算门禁。
-        """
+        """纯校验主动行动资格与实际出手成本，不支付资源、不触发事件。"""
         if (not isinstance(count, int) or isinstance(count, bool) or count < 0
                 or (count == 0 and not allow_zero)):
             return {"success": False, "error": "出手消耗必须是正整数"}
@@ -951,11 +946,6 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
                     "error": f"{entity.name}被【必中】封锁回合外行动，无法插队"}
         if not self.can_act(entity, action_type=action_type):
             return {"success": False, "error": f"{entity.name}当前无法出手"}
-        if apply_longxi:
-            breath = self.apply_opposing_longxi(entity)
-            if breath and not entity.is_alive:
-                return {"success": False, "error": f"{entity.name}被龙息命零",
-                        "dragon_breath": breath}
         budget = self.single_round_action_count(entity)
         cost = count + max(0, int(getattr(entity, "action_cost_penalty", 0) or 0))
         remaining = max(0, budget - entity.actions_used_this_round)
@@ -969,7 +959,32 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
                 error = (f"{what}需一次付清{cost}次出手，{entity.name}本回合仅剩{remaining}次"
                          f"({entity.actions_used_this_round}/{budget})")
             return {"success": False, "error": error}
-        entity.actions_used_this_round += cost
+        return None
+
+    def consume_action_budget(
+        self, entity: Entity, count: int, *, action_label: str | None = None,
+        action_type: str | None = None, apply_longxi: bool = True,
+        allow_zero: bool = False,
+    ) -> Optional[dict]:
+        """主动行动统一扣账；先纯预检，再结算龙息，最后记出手。"""
+        error = self.validate_action_budget(
+            entity, count, action_label=action_label, action_type=action_type,
+            allow_zero=allow_zero)
+        if error:
+            return error
+        if apply_longxi:
+            breath = self.apply_opposing_longxi(entity)
+            if breath and not entity.is_alive:
+                return {"success": False, "error": f"{entity.name}被龙息命零",
+                        "dragon_breath": breath}
+        # 龙息可能改变行动者状态；扣账前再校验一次，避免资格/预算被反应改变后仍成交。
+        error = self.validate_action_budget(
+            entity, count, action_label=action_label, action_type=action_type,
+            allow_zero=allow_zero)
+        if error:
+            return error
+        entity.actions_used_this_round += (
+            count + max(0, int(getattr(entity, "action_cost_penalty", 0) or 0)))
         return None
 
     def _current_context_timing(self) -> str:
