@@ -4771,7 +4771,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         for item in getattr(state, "consumables", []):
             if item.name == "穿甲弹":
                 item.name = "破障晶"
-                item.effect = "发射：15点伤害无视格挡与闪避；破障：自身伤害无视格挡持续1回合"
+            if item.name == "破障晶":
+                item.effect = "你造成的伤害无视格挡，持续1。"
         for relic in list(getattr(state, "relics", [])) + list(getattr(state, "relics_pool", [])):
             if relic.name == "龙鳞":
                 relic.name = "叠鳞甲"

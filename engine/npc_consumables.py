@@ -201,28 +201,12 @@ def consume_named_combat_item(combat, item, params, actor, *, opponents=None, in
         if (not in_battle and combat.state.phase != GamePhase.IN_COMBAT.value) or not player.is_alive:
             return {"success": False, "error": "破障晶只能由存活角色在战斗中使用"}
         mode = params.get("mode")
-        if mode not in {"发射", "破障"}:
-            return {"success": False, "error": "破障晶必须选择mode：发射／破障"}
-        if mode == "破障":
-            if params.get("target_ref") not in (None, "", actor_ref):
-                return {"success": False, "error": "破障模式仅对使用者自身生效"}
-            item.use()
-            player.status_effects[:] = [s for s in player.status_effects if s.name != "贯穿"]
-            player.add_status(StatusEffect("贯穿", 1, value=1, source=name))
-            result.update({"mode": mode, "target": player.name, "duration": 1})
-        else:
-            target = refs.get(params.get("target_ref", ""))
-            if (target is None or not target.is_alive
-                    or (target not in opponents if opponents is not None else
-                        combat.state.on_player_side(target) == combat.state.on_player_side(player))):
-                return {"success": False, "error": "发射模式必须指定合法存活敌方target_ref"}
-            item.use()
-            detail = combat._apply_hostile_damage(target, 15, "无视格挡", player, ctx={
-                "timing": combat.state.combat_subphase or combat.state.phase, "source": name, "source_type": "consumable",
-                "actor": player, "target": target, "mechanic": "damage", "subtype": "consumable",
-                "amount": 15, "tags": {"consumable", "ignore_shield", "ignore_dodge"},
-            })
-            result.update({"mode": mode, "target": target.name, "damage": detail})
+        if mode not in (None, "破障") or params.get("target_ref") not in (None, "", actor_ref):
+            return {"success": False, "error": "破障晶仅对使用者自身生效"}
+        item.use()
+        player.status_effects[:] = [s for s in player.status_effects if s.name != "贯穿"]
+        player.add_status(StatusEffect("贯穿", 1, value=1, source=name))
+        result.update({"target": player.name, "duration": 1})
     else:
         return {"success": False, "error": "非通用战斗消耗品"}
     result.update({"uses_remaining": item.current_uses, "is_depleted": item.is_depleted})

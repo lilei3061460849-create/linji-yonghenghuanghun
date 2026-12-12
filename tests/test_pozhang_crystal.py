@@ -13,14 +13,16 @@ def setup():
     return e, p, m, item
 
 
-def test_shot_preserves_shield_and_can_use_both_modes():
+def test_only_self_buff_and_no_launch():
     e, p, m, item = setup()
     m.shield = 100
-    assert e.execute_action("use_relic", {"name": item.name, "mode": "发射", "target_ref": "enemy:0"})["success"]
-    assert m.current_hp == 85 and m.shield == 100
+    assert not e.execute_action("use_relic", {"name": item.name, "mode": "发射", "target_ref": "enemy:0"})["success"]
+    assert m.current_hp == 100 and m.shield == 100
     assert e.execute_action("use_relic", {"name": item.name, "mode": "破障"})["success"]
     e.combat._apply_hostile_damage(m, 9, source=p)
-    assert m.current_hp == 76 and m.shield == 100
+    assert m.current_hp == 91 and m.shield == 100
+    assert item.current_uses == 1
+    assert e.execute_action("use_relic", {"name": item.name})["success"]
     assert item.current_uses == 0
     assert not e.execute_action("use_relic", {"name": item.name, "mode": "破障"})["success"]
 
@@ -43,7 +45,7 @@ def test_buff_refreshes_expires_and_does_not_ignore_reduction_or_cap():
     assert m.current_hp == 99 and m.shield < 100
 
 
-@pytest.mark.parametrize("params", [{}, {"mode": "x"}, {"mode": "发射"},
+@pytest.mark.parametrize("params", [{"mode": "x"}, {"mode": "发射"},
     {"mode": "发射", "target_ref": "player:0"}, {"mode": "破障", "target_ref": "enemy:0"}])
 def test_invalid_requests_do_not_spend(params):
     e, p, m, item = setup()

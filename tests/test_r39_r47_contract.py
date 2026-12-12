@@ -444,8 +444,8 @@ def test_r45_all_current_named_consumable_handlers(tmp_path):
         Consumable("活性土壤", "", 1, 1),
     ]
     engine.state.consumables = items
-    shot = engine.execute_action("use_relic", {"name": "破障晶", "mode": "发射", "target_ref": "enemy:0"})
-    assert shot["success"] and enemy.current_hp == 85 and enemy.shield == 20
+    buff = engine.execute_action("use_relic", {"name": "破障晶"})
+    assert buff["success"] and player.has_status("贯穿") and enemy.current_hp == 100
     bottle = engine.execute_action("use_relic", {
         "name": "龙血瓶", "amount": 3, "target_ref": "player:0",
     })
