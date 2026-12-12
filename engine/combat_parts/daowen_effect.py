@@ -126,6 +126,11 @@ class DaowenEffectMixin:
             schema["tamper"]={"required":True,"controller_id":getattr(rule,"controller_runtime_id",None),
                 "target_ref":"由控制者选择本次道纹范围内的合法目标引用",
                 "target_refs":"波及/共罪须提交全部目标引用，且与防御提交对应"}
+        if name == "召唤":
+            schema["creation_mana_limit"] = {
+                "type": "integer", "minimum": 0, "maximum": "floor(X/2)", "default": 0,
+                "note": "每1法限消耗2点，余点按每点6血限分配。",
+            }
         if name == "冰冻":
             schema["freeze_daowen"] = {
                 "required": True,

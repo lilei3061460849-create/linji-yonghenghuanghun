@@ -376,3 +376,18 @@ def test_upper_limit_payment_clamps_current_value_and_save_defaults():
     instance = DaoWenInstance(DaoWen("杀伐", "", "", "", ""))
     assert instance.can_use() is True
     assert not hasattr(instance, "spent_unique")
+
+
+def test_juneng_counts_setup_and_training_not_temporary_panel_changes():
+    engine = GameEngine(autosave=False)
+    assert engine.execute_action("setup_attributes", {"mana_points": 10, "blood_points": 15})["success"]
+    player = engine.state.player
+    assert player.attribute_points_total == 25
+    player.blood_limit += 60
+    player.mana_limit += 10
+    assert DaoWenEngine.resolve("聚能", 1, caster=player)["mana_gain"] == 5
+    assert engine._pre_battle_xiuxing({"tier": 1})["success"]
+    assert player.attribute_points_total == 26
+    assert DaoWenEngine.resolve("聚能", 1, caster=player)["mana_gain"] == 6
+    assert engine._redeem_attribute_points({"blood_points": 1})["success"]
+    assert player.attribute_points_total == 26

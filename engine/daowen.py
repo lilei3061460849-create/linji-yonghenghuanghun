@@ -311,9 +311,8 @@ class DaoWenEngine:
     
     @staticmethod
     def calculate_zhaohuan(x: int, creation_mana_limit: int = 0) -> dict:
-        """召唤X：支付法力2X。召唤1只X属性点的[造物]为你而战，持续∞。
+        """召唤X：支付法力2X。召唤1只X属性点的[造物]为你而战，持续∞。属性点由施法者自由分配到法限／血限（2点=1法限、1点=6血限）。
 
-        属性点由施法者自由分配到法限／血限（2点=1法限、1点=6血限）。
         指定法限后，剩余点数全部分配给血限；未指定时全部分配给血限。
         """
         if not isinstance(x, int) or isinstance(x, bool) or x < 1:

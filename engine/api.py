@@ -1406,12 +1406,13 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         # DM裁定 2026-09-10：修行给的属性点**先入池**，不强制当场花掉——
         # 档位点数（1/3/5）与 2 点一档的比价不再互相卡死，余点攒着随时兑。
         self.state.attribute_points += points
+        player = self.state.player
+        player.earned_attribute_points = player.attribute_points_total + points
         redeemed = self._redeem_attribute_points(vals, target=params.get("target", "player")) if allocations else None
         if redeemed is not None and not redeemed.get("success"):
             return redeemed
         gained = ((redeemed or {}).get("result") or {}).get(
             "gained", {"blood": 0, "speed": 0, "mana": 0})
-        player = self.state.player
         return {"success": True, "action": "修行",
                 "result": {"points_gained": points, "shard_cost": cost,
                            "allocations": {k: vals[k] for k in alloc_keys},

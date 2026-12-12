@@ -670,3 +670,12 @@ def test_instant_buymai_pays_shards_like_use_daowen():
     assert resp["result"]["execution_status"] == EXECUTION_COMPLETED
     assert engine.state.fake_shards == 55  # 60 - 5
     assert foe.current_hp == foe.blood_limit - 5
+
+
+def test_summon_spell_step_preserves_chosen_allocation():
+    engine = _engine_with_daowens('summon_allocation', daowens=('召唤', '再生'))
+    resp = _cast(engine, '发动召唤X于自身→发动再生X于自身',
+                 [{'x': 3, 'creation_mana_limit': 1}, {'x': 1}])
+    assert resp['success'], resp
+    (creation,) = engine.state.temp_friends
+    assert (creation.mana_limit, creation.blood_limit) == (1, 6)

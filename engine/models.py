@@ -637,6 +637,8 @@ class Entity:
     blood_oath_used_this_round: bool = False
     # [战始]时的血限快照，用于击杀碎片按战始血限结算（增殖等战斗中改变血限不影响此值）
     battle_start_blood_limit: int = 0
+    # 轮回者按开局分配和修行记账；无分配记录的实体及旧档按两维折算。
+    earned_attribute_points: int | None = None
 
     # 寒冰法力（初拥之夜遗物）：本回合内，持有该遗物者对我方发动道纹累计消耗的法力（含对自己发动）
     # 回始归零；每满10点使当前回合出手次数-1（以叠加"无力"状态实现）
@@ -1027,7 +1029,9 @@ class Entity:
 
     @property
     def attribute_points_total(self) -> int:
-        """【聚能】按法限和血限折算角色属性点，不计旧速限或未分配点数。"""
+        """【聚能】不受战斗期间临时面板变化影响。"""
+        if self.earned_attribute_points is not None:
+            return self.earned_attribute_points
         try:
             blood = int(self.blood_limit)
         except (TypeError, ValueError):
