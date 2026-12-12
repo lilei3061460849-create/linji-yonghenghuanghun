@@ -29,11 +29,9 @@ from sim.produce_real_winners import (
 )
 
 SEED = 1
-# 录像用的固定加点：原始怪物道纹收敛为 {全力, 必中} 后，1 号种子在默认面板
-# (9/8/8) 下连一场普通遭遇都碰不上（另一名最终候选先被世界威胁淘汰，终局走
-# sole survivor），回放校验因此不过。13/6/6 是同一颗种子里仍能打到普通遭遇、
-# 且通过全部终局校验的那套面板。
-CANONICAL_BUILD = {"blood_points": 13, "speed_points": 6, "mana_points": 6}
+# 固定种子 1，25 点配置。现行阴阳按 X² 结算，旧 13/6/6 在普通遭遇中死亡。
+# 11/6/8 覆盖实际地图战斗和冠冕离场；不要求玩家取胜，也不跳过失败校验。
+CANONICAL_BUILD = {"blood_points": 11, "speed_points": 6, "mana_points": 8}
 MAX_WORLD_TURNS = 120  # Safety ceiling only; hitting it is an incomplete run, never a win.
 OUT = ROOT / "data" / "open_world_replay"
 PLAYER_NAME = "测试轮回者"

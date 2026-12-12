@@ -562,7 +562,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             if action_type not in derivative_pending_allowed:
                 return {"success": False,
                         "error": "衍生发现尚未选择，请领取、刷新或放弃本次结果（0出手，不结束回合）"}
+        # 自主遭遇和地图事件可能同拍出现。先处理强制救赎，不能让两个待决互锁。
         if (self.event_pool.current is not None
+                and not (self.state.pending_redemption and action_type == "resolve_redemption")
                 and action_type not in {"resolve_event", "choose_discovered_relic", "choose_discovered_item"}):
             return {"success": False,
                     "error": f"事件【{self.event_pool.current}】尚未结算，不能执行其它行动"}

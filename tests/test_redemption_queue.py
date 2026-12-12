@@ -982,3 +982,16 @@ def test_shared_member_echo_does_not_interrupt_later_payer(monkeypatch):
     assert result["actual_paid"] == 2
     assert e.state.pending_redemption["runtime_id"] == first.runtime_id
     assert [c["runtime_id"] for c in e.state.pending_redemption_candidates] == [payer.runtime_id, echo.runtime_id]
+
+
+def test_pending_map_event_waits_for_simultaneous_redemption():
+    e = _ready_combat(_engine("queue_map_event"))
+    m = monster("甲")
+    e.state.enemies[:] = [m]
+    assert e.combat.check_redemption(m)
+    e.state.phase = "pre_battle"
+    e.event_pool.current = "无魂泥潭"
+    assert not e.execute_action("resolve_event", {"event": "无魂泥潭", "option_id": 1})["success"]
+    assert e.execute_action("resolve_redemption", {"option": "终结"})["success"]
+    assert not e.state.pending_redemption and e.event_pool.current == "无魂泥潭"
+    assert not e.execute_action("world_wait", {"turns": 1})["success"]
