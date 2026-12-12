@@ -1333,7 +1333,14 @@ class DaowenEffectMixin:
                         break
                     landed += 1
                     raw_total += per_hit
-                    # 阴阳是一次道纹发动；多段伤害仍属于同一次选中。
+                    # 阴阳X击＝X次选中：每一击独立消耗一次庇护，0伤击也计一次。
+                    selection = self.resolve_hostile_selection(caster, hit_target)
+                    if not selection["selected"]:
+                        if selection.get("shelter") is not None:
+                            hit_reductions.append({"hit": landed, "shelter": selection["shelter"],
+                                                   "reaction_logs": []})
+                            continue
+                        raise ValueError(f"{hit_target.name}当前不可被选中")
                     dmg_i = self._apply_hostile_damage(
                         hit_target, per_hit, source=caster,
                         ctx={"timing": "monster_action" if caster.entity_type == "怪物" else "player_action",
