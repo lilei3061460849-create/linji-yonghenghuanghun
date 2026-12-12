@@ -96,3 +96,26 @@ def test_kujie_cost_defers_mana_loss_without_changing_mana_limit():
     assert (player_bare.current_mana, player_bare.mana_limit) == (10, 10)
     combat_bare.settle_battle_start_exhaust()
     assert (player_bare.current_mana, player_bare.mana_limit) == (6, 10)
+
+
+def test_gain_mana_respects_pale_flower_overflow_exemption():
+    """法力统一获得入口必须尊重苍白之花豁免，而非在实体层二次无条件封顶。"""
+    _, combat, player = _arena(relic=True)
+    gained = player.gain_mana(5)
+    assert gained == 5
+    assert player.current_mana == 15
+    combat.clamp_immortal_body(player)
+    assert player.current_mana == 15
+
+    _, _, bare = _arena(relic=False)
+    gained = bare.gain_mana(5)
+    assert gained == 0
+    assert bare.current_mana == bare.mana_limit
+
+
+def test_gain_mana_respects_sealed_pale_flower_exemption():
+    """苍白之花被封存时，统一获得入口恢复普通法限封顶。"""
+    _, _, player = _arena(relic=True, sealed=1)
+    gained = player.gain_mana(5)
+    assert gained == 0
+    assert player.current_mana == player.mana_limit
