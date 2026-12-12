@@ -99,9 +99,9 @@ from .rollback import EngineSnapshot
 
 
 
-# 自由结晶随机代价池：代价一节中可数值化的八种代价，共计10。
+# 自由结晶随机代价池：代价一节中可数值化的七种代价，共计10。
 # 【唯一】无数值、无法按 X=10 结算，不入池（见 物品索引.md#自由结晶）。
-FREE_CRYSTAL_COST_POOL = ("生命", "血限", "枯竭", "法限", "速度", "失忆", "异变", "冷却")
+FREE_CRYSTAL_COST_POOL = ("生命", "法限", "枯竭", "血限", "失忆", "异变", "冷却")
 FREE_CRYSTAL_COST_AMOUNT = 10
 
 # 局外可发动的道纹白名单（默认局内，局外须明示）。
@@ -3100,7 +3100,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     def _settle_free_crystal_cost(self, target: Entity, cost_type: str, amount: int) -> dict:
         """自由结晶：强制目标付出指定代价共计 amount。
 
-        生命/血限/枯竭/法限/速度/异变走统一代价结算入口 _apply_numeric_cost_part
+        生命/法限/枯竭/血限/异变走统一代价结算入口 _apply_numeric_cost_part
         （含致死判定、不朽之躯免疫、异变迷失等既有口径）；失忆与冷却没有
         现成结算体，在这里按 物品索引.md#自由结晶 的定义实现：失忆＝随机失去至多
         X 种自身道纹，冷却＝其持有的全部道纹进入冷却 X 场。

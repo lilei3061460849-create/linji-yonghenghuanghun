@@ -429,9 +429,12 @@ class AvailableActionsMixin:
         actions = [{"action_type": "round_start", "params_schema": round_start_schema}]
         if "黑金名片" in self.state.artifacts_owned:
             actions.insert(0, {"action_type": "use_black_card", "params_schema": {}})
-        if "共心环" in self.state.artifacts_owned:
+        if (not self.state.shared_dragon_heart_type
+                and self.state._relic_active(self.state.player, "共心环")):
             actions.insert(0, {"action_type": "select_shared_dragon_heart",
-                               "params_schema": {"dragon_heart_type": "owned cost type"}})
+                               "params_schema": {"dragon_heart_type": [
+                                   cost for cost in sorted(self.combat.DRAGON_HEART_COSTS)
+                                   if self.combat.available_dragon_heart(self.state.player, cost)]}})
         if "罪业金库" in self.state.artifacts_owned:
             actions.insert(0, {"action_type": "use_crime_vault", "params_schema": {"x": "integer"}})
         if self.state.in_final_duel:

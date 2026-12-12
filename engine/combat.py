@@ -1929,7 +1929,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
                 raise ValueError(f"负岳索必须显式选择朋友/员工target_ref，可选{sorted(legal)}")
         if "炉心坠" in active:
             decision = choices.get("炉心坠")
-            hearts = {item.name for item in self.state.consumables if item.kind == "dragon_heart"}
+            hearts = {item.name for item in self.owned_dragon_hearts()}
             if not isinstance(decision, dict) or decision.get("heart_name") not in hearts:
                 raise ValueError(f"炉心坠必须显式选择龙心heart_name，可选{sorted(hearts)}")
         if "烙痕钉" in active:
@@ -2048,8 +2048,8 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
                 target.add_status(StatusEffect("负岳索", -1, 1, "负岳索"))
                 logs.append(f"负岳索：保护{target.name}首次受伤")
             if "炉心坠" in relics:
-                heart = next(item for item in self.state.consumables
-                             if item.name == choices["炉心坠"]["heart_name"] and item.kind == "dragon_heart")
+                heart = next(item for item in self.owned_dragon_hearts()
+                             if item.name == choices["炉心坠"]["heart_name"])
                 heart.current_uses += 10; heart.max_uses += 10
                 logs.append(f"炉心坠：{heart.name}耐久+10")
             if "烙痕钉" in relics:

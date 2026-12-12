@@ -158,7 +158,7 @@ def _register_aging_probe(engine, monkeypatch, name="血限样本", amount_per_x
 
 
 def test_different_cost_types_produce_different_named_hearts(monkeypatch):
-    """正常路径：不同代价类型(生命/血限/速度)炼心后应产生对应命名的独立龙心，互不混用"""
+    """正常路径：不同代价类型(生命/血限)炼心后应产生对应命名的独立龙心，互不混用"""
     engine = _new_engine("types_ok")
     probe = _register_aging_probe(engine, monkeypatch)
     engine.execute_action("pre_battle_action", {"sub_action": "炼心"})
@@ -248,3 +248,41 @@ def test_no_pending_lianxin_does_not_create_heart():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+def test_lianxin_skips_speed_and_mana_without_consuming_pending():
+    engine = _new_engine("eligible")
+    player = engine.state.player
+    engine.state.pending_lianxin = True
+    for cost in ("速度", "法力"):
+        engine.combat.pay_numeric_cost(player, cost, 1)
+        assert engine.state.pending_lianxin
+        assert not any(c.kind == "dragon_heart" for c in engine.state.held_relics(player))
+    engine.combat.pay_numeric_cost(player, "生命", 1)
+    assert not engine.state.pending_lianxin
+    assert any(c.name == "生命龙心" for c in engine.state.held_relics(player))
+
+
+def test_shared_heart_respects_holder_seal_and_external_restrictions():
+    from engine.models import Relic
+    engine = _new_engine("shared")
+    state = engine.state
+    friend = Entity("同伴", "朋友")
+    enemy = Entity("对手", "怪物")
+    state.friends.append(friend)
+    heart = Relic(name="生命龙心", current_uses=3, max_uses=3, kind="dragon_heart", dragon_heart_type="生命")
+    state.relics.extend([heart, Relic(name="共心环")])
+    state.shared_dragon_heart_type = "生命"
+    offset = engine.combat._offset_with_dragon_heart
+    assert offset(enemy, "生命", 2, 1) == (2, 0)
+    assert offset(friend, "生命", 2, 1) == (1, 1)
+    state.sealed_relics[heart.name] = 1
+    assert offset(state.player, "生命", 2, 1) == (2, 0)
+    state.sealed_relics.clear()
+    heart.enabled = False
+    assert offset(state.player, "生命", 2, 1) == (2, 0)
+    heart.enabled = True
+    heart.tags.append("偏执")
+    assert offset(friend, "生命", 2, 1) == (2, 0)
+    assert offset(state.player, "生命", 2, 1) == (1, 1)
+    assert heart.current_uses == 1

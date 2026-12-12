@@ -45,3 +45,19 @@ def test_error_ally_join_costs_are_paid():
     assert r2["success"]
     assert e2.state.shards == s0 - 10, f"应失去10碎片，实{s0 - e2.state.shards}"
     assert any(f.name == "赴火者" for f in e2.state.friends)
+
+
+def test_bridge_relic_costs_four_mana_and_rejects_shortfall():
+    e = _engine()
+    e.event_pool.current = "断桥余烬"
+    player = e.state.player
+    speed = player.current_speed
+    player.current_mana = 3
+    params = {"event": "断桥余烬", "option_id": 2}
+    assert not e.execute_action("resolve_event", params)["success"]
+    assert player.current_mana == 3 and not e.state.side_has(player, "负岳索")
+    player.current_mana = 4
+    result = e.execute_action("resolve_event", params)
+    assert result["success"], result
+    assert player.current_mana == 0 and player.current_speed == speed
+    assert e.state.side_has(player, "负岳索")

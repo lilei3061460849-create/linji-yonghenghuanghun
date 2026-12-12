@@ -929,15 +929,17 @@ class CostPaymentMixin:
                             "payment": payment})
         return effects
 
-    @staticmethod
-    def _dragon_heart_matches(item: Consumable, cost_type: str) -> bool:
+    DRAGON_HEART_COSTS = frozenset({"生命", "法限", "血限", "枯竭", "异变"})
+
+    @classmethod
+    def _dragon_heart_matches(cls, item: Consumable, cost_type: str) -> bool:
         """该条目是否携带匹配类型的【××龙心】（含【改造】并入的情形）。
 
         龙心是被动效果：持有期间按耐久抵扣对应代价。改造把它并进别的条目后，
         名字不再等于「××龙心」，所以按 effect_sources() 逐个来源判定；
         抵扣消耗的是合成后共用的耐久池（item.current_uses）。
         """
-        if item.is_depleted:
+        if cost_type not in cls.DRAGON_HEART_COSTS or item.is_depleted or not item.enabled:
             return False
         legacy = next((old for old, new in LEGACY_COST_ALIASES.items() if new == cost_type), None)
         expected = {f"{cost_type}龙心", f"{legacy}龙心" if legacy else ""}
@@ -949,6 +951,25 @@ class CostPaymentMixin:
             if source.get("name") in expected:
                 return True
         return False
+
+    def available_dragon_heart(self, payer: Entity, cost_type: str):
+        """抵扣和共心环均只使用真正可用的龙心；合成条目按宿主启用、封印及偏执判定。"""
+        state = self.state
+        if payer is not state.player and not (
+            state._relic_active(state.player, "共心环")
+            and any(payer is ally for ally in (*state.friends, *state.employees))
+            and normalize_payment_type(state.shared_dragon_heart_type) == cost_type
+        ):
+            return None
+        return next((item for item in state.held_relics(state.player, operator=payer, durable=True)
+                     if state.sealed_relics.get(item.name, 0) <= 0
+                     and self._dragon_heart_matches(item, cost_type)), None)
+
+    def owned_dragon_hearts(self):
+        """可被炉心坠、吞骸龙胃补充耐久的独立龙心，包括耐久为零的条目。"""
+        return (item for item in self.state.held_relics(self.state.player, durable=True)
+                if item.kind == "dragon_heart"
+                and normalize_payment_type(item.dragon_heart_type) in self.DRAGON_HEART_COSTS)
 
     def _pay_numeric_cost_inner(
         self,
@@ -971,16 +992,10 @@ class CostPaymentMixin:
         cost_type = normalize_payment_type(cost_type)
         if not isinstance(dragon_heart_use, int) or isinstance(dragon_heart_use, bool) or dragon_heart_use < 0:
             raise ValueError("dragon_heart_use必须是非负整数")
-        if payer is not self.state.player:
-            shared_ok = ("共心环" in self.state.artifacts_owned
-                         and self.state.shared_dragon_heart_type == cost_type)
-            if not shared_ok:
-                dragon_heart_use = 0
         heart = None
         offset = 0
         if dragon_heart_use > 0 and amount > 0:
-            heart = next((item for item in self.state.consumables
-                          if self._dragon_heart_matches(item, cost_type)), None)
+            heart = self.available_dragon_heart(payer, cost_type)
             if heart is not None:
                 offset = min(dragon_heart_use, heart.current_uses, amount)
         remaining = amount - offset
@@ -1167,8 +1182,7 @@ class CostPaymentMixin:
         """
         if dragon_heart_use <= 0 or amount <= 0:
             return amount, 0
-        heart = next((c for c in self.state.consumables
-                      if self._dragon_heart_matches(c, cost_type)), None)
+        heart = self.available_dragon_heart(payer, cost_type)
         if heart is None:
             return amount, 0
         offset = min(dragon_heart_use, heart.current_uses, amount)
@@ -1184,9 +1198,12 @@ class CostPaymentMixin:
         """
         if not (payer is self.state.player and self.state.pending_lianxin and actual_paid > 0):
             return
+        if cost_type not in self.DRAGON_HEART_COSTS:
+            return
         self.state.pending_lianxin = False
         heart_name = f"{cost_type}龙心"
-        existing = next((c for c in self.state.consumables if c.name == heart_name and c.kind == "dragon_heart"), None)
+        existing = next((c for c in self.state.held_relics(payer, durable=True)
+                         if c.name == heart_name and c.kind == "dragon_heart"), None)
         if existing:
             existing.current_uses += actual_paid
             existing.max_uses += actual_paid

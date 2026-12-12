@@ -283,7 +283,7 @@ def test_shared_dragon_heart_ring_requires_owned_heart_of_that_type():
         name="衰老龙心", effect="", current_uses=3, max_uses=3,
         kind="dragon_heart", dragon_heart_type="衰老"))
     ok = engine.execute_action("select_shared_dragon_heart", {"dragon_heart_type": "衰老"})
-    assert ok["success"] and engine.state.shared_dragon_heart_type == "衰老"
+    assert ok["success"] and engine.state.shared_dragon_heart_type == "血限"
 
 
 def test_fuyuebei_toll_protects_ally_from_retreat_and_costs_player_20():

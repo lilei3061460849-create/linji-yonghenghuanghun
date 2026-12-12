@@ -174,6 +174,12 @@ class EventPool:
             self.current = None
 
 
+def _event_mana_cost(text: str) -> int:
+    """只识别选项首个支付字段，不误扣道纹说明或获得法力的数值。"""
+    match = re.match(r"^[^：，。]+：法力(\d+)(?:[，。；]|$)", text)
+    return int(match.group(1)) if match else 0
+
+
 def _event_preflight(text: str, engine, params: dict) -> Optional[str]:
     """在任何支付或随机前校验条件与完整参数。"""
     player = engine.state.player
@@ -197,6 +203,7 @@ def _event_preflight(text: str, engine, params: dict) -> Optional[str]:
     fatigue = sum(int(v) for v in re.findall(r"速度\s*(\d+)", text))
     cost_share_ref = params.get("cost_share_target_ref", "")
     numeric_costs = {
+        "法力": _event_mana_cost(text),
         "生命": bleed, "血限": aging, "枯竭": exhaustion,
         "法限": shrink, "速度": fatigue,
     }
@@ -815,6 +822,9 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             _pay_numeric("生命", hp)
             applied.append(f"生命{hp}")
 
+    if mana_cost := _event_mana_cost(text):
+        _pay_numeric("法力", mana_cost)
+        applied.append(f"法力{mana_cost}")
     # 现行资源支付名；旧支付词只在存档读入边界归一，不在这里保留另一套玩法。
     for m in re.finditer(r'生命\s*(\d+)', text):
         hurt(int(m.group(1)))
