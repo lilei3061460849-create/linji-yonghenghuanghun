@@ -41,6 +41,8 @@ class MonsterPhaseMixin:
             e.hp_lost_this_battle = 0
             e.chenglu_paid = 0
             e.heavy_shackles_action_penalty = 0
+            e.saved_actions = 0
+            e.bonus_actions_this_round = 0
             e.hostile_targeters_this_battle.clear()
         self._monster_activated = {}
         self._monster_evolved = set()  # 进化（原初X）：每场战斗限一次
