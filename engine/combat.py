@@ -628,6 +628,18 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
             target.status_effects.remove(status)
         return {"target": target.name, "source": actor.name, "charges_left": max(0, status.value)}
 
+    def resolve_hostile_selection(self, actor: Entity, target: Entity) -> dict:
+        """敌对目标统一选中入口：校验可选中性并处理庇护。
+
+        攻击每击调用一次；道纹每次发动调用一次，内部伤害段数不重复计数。
+        """
+        if not self.is_targetable(actor, target):
+            return {"selected": False, "reason": "untargetable"}
+        shelter = self.consume_shelter_on_selection(target, actor)
+        if shelter is not None:
+            return {"selected": False, "reason": "shelter", "shelter": shelter}
+        return {"selected": True}
+
     def _note_dodge(self, entity: Entity, relic_target_ref: Optional[str] = None) -> dict:
         """闪避专属句：正文写「每次闪避后」的效果。失速/归零不在这里。
 
@@ -1045,10 +1057,15 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         # 不能拿原目标的 spell_choices 去校验攻击者对自己造成的自攻。
         self.validate_spell_reaction_submission(target, attacker, spell_choices, entity_refs)
 
-        # 飞行：非飞行者无法选中飞行目标
-        if not self.is_targetable(attacker, target):
-            result["cant_target"] = True
-            result["note"] = "飞行目标无法被非飞行者选中"
+        selection = self.resolve_hostile_selection(attacker, target)
+        if not selection["selected"]:
+            if selection["reason"] == "shelter":
+                shelter = selection["shelter"]
+                result["shelter"] = shelter
+                result["note"] = f"【庇护】：本次选中被免疫，本击失效（剩余 {shelter['charges_left']} 次）"
+            else:
+                result["cant_target"] = True
+                result["note"] = "飞行目标无法被非飞行者选中"
             return result
 
         # 必中：三种口径（2026-09-28 必中X=self-buff最终口径）
@@ -1070,14 +1087,6 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         # 反应型条件法术）。目标身上的【必中】debuff 口径已废弃（不再夺走目标的行动）。
         must_hit = (is_must_hit or caster_has_bizhong_buff
                     or self.consume_bizhong(attacker))
-
-        # 【庇护】（2026-12-02 §六）：受击方若带庇护余次，敌方这一次"选中"整笔免疫——本击失效，
-        # 不进入血影/闪避/伤害结算（必中不拦庇护：庇护不是回合外行动，与旧口径一致）。
-        shelter = self.consume_shelter_on_selection(target, attacker)
-        if shelter is not None:
-            result["shelter"] = shelter
-            result["note"] = f"【庇护】：本次选中被免疫，本击失效（剩余 {shelter['charges_left']} 次）"
-            return result
 
         # 血影（初拥之夜遗物，仅玩家自身持有）：非必中判定下，可支付生命10取消本次判定，是常规闪避外的另一选项
         if (blood_shadow and not must_hit and self.state.side_has(target, "血影")):
