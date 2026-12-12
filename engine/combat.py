@@ -1663,6 +1663,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
                 if hasattr(target, "_blood_limit_events"):
                     target._blood_limit_events = []
                 target.actions_used_this_round = 0
+                target.bonus_actions_this_round = 0
                 target.heavy_shackles_action_penalty = 0
                 target.damage_dealt_this_round = 0
                 target.net_change_this_round = False
