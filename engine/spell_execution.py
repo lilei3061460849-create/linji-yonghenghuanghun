@@ -662,6 +662,7 @@ class SpellExecution:
                        f"步骤未登记进决策索引表: {step!r}")
             return
         entry = self.request.steps[index] if index < len(self.request.steps) else StepRequest()
+        selections = []
         if self._replay_mode and self._replay_results:
             recorded = self._replay_results.pop(0)
             if (recorded.step_key != str(index)
@@ -672,8 +673,17 @@ class SpellExecution:
             result = copy.deepcopy(recorded)
             payment_error = None
         else:
-            payment_error = (self.before_step(step, index)
-                             if self.before_step is not None else None)
+            try:
+                # 自动解析身份的步骤无目标选择；回放既有结果不重复消费。
+                if self.before_step is not None and entry.target_ref:
+                    count = self.engine.selection_count(step.daowen, entry.x, True)
+                    selections = self.engine.plan_selections(self.caster, count, {
+                        "controller_ref": getattr(self, "submitter_ref", "")})
+            except ValueError as exc:
+                payment_error = {"reason": InterruptReason.TARGET_INVALID.value, "detail": str(exc)}
+            else:
+                payment_error = (self.before_step(step, index)
+                                 if self.before_step is not None else None)
         if self._replay_mode:
             pass  # 上面已恢复记录；不得重新支付或执行效果。
         elif payment_error:
@@ -705,6 +715,8 @@ class SpellExecution:
                 step_key=str(index),
                 iteration=iteration,
             )
+            if selections and result.status in (StepStatus.COMPLETED, StepStatus.DODGED, StepStatus.SHELTERED):
+                self.engine.commit_selections(self.caster, selections)
         if not result.step_key:
             result.step_key = str(index)
         if not result.iteration:

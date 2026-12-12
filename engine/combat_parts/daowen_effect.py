@@ -120,6 +120,10 @@ class DaowenEffectMixin:
         """只公布决策需求与候选，不替角色选X/目标，也不给实例写入选择token。"""
         refs=refs or self._combat_entity_refs()
         schema={}
+        controller = self.caozuo_controller_of(actor)
+        if controller is not None:
+            schema["controller_ref"] = str(controller.runtime_id)
+            schema["controller_refs"] = "多名选择者时按选中顺序提交，行动由本人选择"
         rule=next((status for status in actor.status_effects
                    if status.name=="篡改" and not status.is_expired and status.value>0),None)
         if rule is not None:
@@ -2413,13 +2417,13 @@ class DaowenEffectMixin:
                                       "penalty": penalty, "duration": duration})
 
         if name == "操纵" and (target is None or target_effect_allowed(target)):
-            # 【操纵】：不预设具体行动；由施法者在目标每次出手时控制其行动选择。
+            # 【操纵】：不改变行动选择，仅在选中时由施法者指定目标。
             if target is None:
                 raise ValueError("操纵需要显式目标")
             uses = max(1, int(calc.get("manipulation_uses") or calc.get("x") or 1))
             # 控制者写进两侧：effect_data 保留旧字段（旧存档/旧调用兼容），
             # controller_runtime_id 与【篡改】共用同一「选择权持有者」语义，
-            # 统一行动入口据此禁止目标本人越权选择。见 CombatEngine.caozuo_*。
+            # 按实际选中次数消费。见 plan_selections。
             target.add_status(self._daowen_status(
                 daowen_order=daowen_order, name="操纵", value=uses,
                 remaining_rounds=-1, source=caster.name,
@@ -2428,7 +2432,7 @@ class DaowenEffectMixin:
                              "caster_name": caster.name,
                              "remaining_uses": uses,
                              "source_daowen": "操纵"}))
-            result["effects"].append({"type": "action_control", "target": target.name,
+            result["effects"].append({"type": "target_control", "target": target.name,
                                       "controller": caster.name, "uses": uses})
 
         if name == "饥饿" and (target is None or target_effect_allowed(target)):

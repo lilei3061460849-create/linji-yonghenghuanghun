@@ -424,8 +424,6 @@ class WorldHandlersMixin:
                 if target is None or not target.is_alive:
                     target_actor.alive = False
                     continue
-                # 地图互战的 NPC 同样是「引擎自主决策」；被【操纵】时物品选择权
-                # 归控制者，自主扫描不越过它（同 npc_consumables 的边界）。
                 item_logs = auto_use_consumables(
                     self.combat, attacker,
                     [entity_by_id[a.actor_id] for a in targets if a.actor_id in entity_by_id])

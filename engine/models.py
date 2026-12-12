@@ -366,7 +366,7 @@ class StatusEffect:
     effect_sequence: int = 0  # 仅相反输出约束覆盖使用，不参与自然窗口排序
     effect_data: dict = field(default_factory=dict)  # 明确约束所需快照；非历史状态回滚
     # 选择权持有者（稳定身份而非名字）：【篡改】用它改写目标选择，
-    # 【操纵】用它表示「这段时间由谁替目标决定行动」。两者是同一语义
+    # 【操纵】用它表示「下次选中时由谁决定目标」。两者是同一语义
     # 「这个状态把某次选择权交给了谁」，故共用字段，不另造平行机制。
     controller_runtime_id: Optional[str] = None
     

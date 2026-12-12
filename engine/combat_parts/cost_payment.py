@@ -25,7 +25,7 @@ from ..models import MONSTER_MANA_RELIC
 
 
 class CostPaymentMixin:
-    # ============ 【操纵】：目标接下来X次出手的行动选择由施法者控制 ============
+    # ============ 【操纵】：接下来X次选中的目标由施法者决定 ============
 
     def caozuo_status_of(self, entity: Entity):
         """返回该实体身上仍生效的【操纵】状态（方法名沿用旧名 caozuo_*）。
@@ -37,7 +37,7 @@ class CostPaymentMixin:
         return next((s for s in entity.get_status_effects("操纵") if not s.is_expired), None)
 
     def caozuo_controller_ref(self, entity: Entity) -> str:
-        """该实体此刻的行动选择权由谁持有；空串＝由它本人选择。"""
+        """该实体下次选中的目标选择权由谁持有；空串＝由它本人选择。"""
         status = self.caozuo_status_of(entity)
         if status is None:
             return ""
@@ -73,53 +73,45 @@ class CostPaymentMixin:
         status.effect_data["remaining_uses"] = remaining
         status.value = remaining
 
-    def caozuo_check(self, entity: Entity, kind: str, payload=None, *, consume: bool = True):
-        """【操纵】的唯一校验口：验证「这次是替谁做选择」，并消耗 1 次名额。
+    @staticmethod
+    def selection_count(name: str, x: int, has_target: bool) -> int:
+        """阴阳按击，群选按人数；不把伤害复制、无目标行动算成选中。"""
+        if not has_target or x <= 0:
+            return 0
+        return x if name in {"阴阳", "共罪", "波及"} else 1
 
-        规则：控制[目标]接下来X次出手的行动选择，包括【太极】（攻击行动）、发动其他道纹、
-        施展自定义法术、使用消耗品与跳过。因此：
-
-        * 目标身上有【操纵】时，**必须**由持有选择权的施法者提交这次行动；
-          目标本人或第三方提交一律拒绝（`payload` 或关键字 `controller_ref`
-          给出本次提交者，缺省视为目标本人）。
-        * 控制者已离场时状态随即失效（不消耗名额，普通规则接手）。
-        * 校验通过才扣名额；行动后续失败由事务整体回滚，不会白扣。
-
-        调用点在各行动处理器内、真正结算之前，因此任何入口（玩家、怪物阶段、
-        友方命令、未来统一行动菜单）都无法绕过本关。
-        """
-        status = self.caozuo_status_of(entity)
-        if status is None:
-            return None
-        controller_ref = self.caozuo_controller_ref(entity)
-        if not controller_ref:
-            return None
-        controller = self.caozuo_controller_of(entity)
-        if controller is None:
-            # 控制者已死亡/暂离/撤退：控制权回到目标本人，状态不再生效。
-            if status in entity.status_effects:
+    def plan_selections(self, entity: Entity, count: int, payload: dict):
+        """仅校验目标的选择者。先快照，成功选中后再扣，避免吃掉本次新加的状态。"""
+        plan = []
+        if count <= 0:
+            return plan
+        selectors = payload.get("controller_refs")
+        if selectors is not None and not isinstance(selectors, list):
+            raise ValueError("controller_refs 必须按选中顺序提交列表")
+        live = {str(e.runtime_id): e for e in self._combat_entity_refs().values()}
+        for status in entity.get_status_effects("操纵"):
+            if status.is_expired:
+                continue
+            owner = str(status.controller_runtime_id or status.effect_data.get("caster_ref", ""))
+            if owner not in live:
                 entity.status_effects.remove(status)
-            return None
-        submitted = ""
-        if isinstance(payload, dict):
-            submitted = str(payload.get("controller_ref") or payload.get("actor_ref") or "")
-        elif isinstance(payload, str):
-            submitted = payload
-        # 提交者可能以「战场引用名」（player:0 / enemy:1）或稳定身份传入；
-        # 两者都必须认，否则同一控制者会因为调用入口写法不同而被误判。
-        submitted = self._controller_identity(submitted or str(getattr(entity, "runtime_id", "")))
-        if submitted != controller_ref:
-            who = controller.name
-            return {
-                "success": False,
-                "error": f"{entity.name}正处于【{status.name}】：本次行动选择必须由{who}提交"
-                         f"（controller_ref={controller_ref}），不能由目标本人或第三方代交",
-                "controlled_by": {"ref": controller_ref, "name": who},
-                "remaining_uses": int(status.effect_data.get("remaining_uses", 0) or 0),
-            }
-        if consume:
+                continue
+            uses = min(count - len(plan), int(status.effect_data.get("remaining_uses", status.value)))
+            for _ in range(uses):
+                selector = payload.get("controller_ref") or entity.runtime_id
+                if selectors is not None:
+                    selector = selectors[len(plan)] if len(plan) < len(selectors) else ""
+                if self._controller_identity(str(selector)) != owner:
+                    raise ValueError(f"【操纵】第{len(plan)+1}次选中的目标须由{live[owner].name}"
+                                     f"指定（controller_ref={owner}）；行动仍由{entity.name}选择")
+                plan.append(status)
+            if len(plan) == count:
+                break
+        return plan
+
+    def commit_selections(self, entity: Entity, plan) -> None:
+        for status in plan:
             self.caozuo_consumes_use(entity, status)
-        return None
 
     def pay_daowen_numeric_cost(self,name,calc,caster,*,dragon_heart_use=0,cost_share_target_ref=""):
         """同一份数值代价结算：正常效果与被闪避/血影免去效果的发动共用，不双付。

@@ -39,14 +39,17 @@ class ItemHandlersMixin:
         if item is None:
             return {"success": False, "error": f"找不到可用遗物: {item_name}"}
 
-        # 【操纵】：使用者本次出手的行动选择由施法者控制。
-        caozuo_error = self.combat.caozuo_check(
-            item_user, "使用消耗品",
-            {"controller_ref": str(params.get("controller_ref")
-                                   or params.get("actor_ref") or "")})
-        if caozuo_error:
-            return caozuo_error
+        try:
+            selections = self.combat.plan_selections(
+                item_user, int(bool(params.get("target_ref")) and item.name not in {"破障晶", "定命丸"}), params)
+        except ValueError as exc:
+            return {"success": False, "error": str(exc)}
+        result = self._resolve_active_relic(item, params, item_user)
+        if result.get("success"):
+            self.combat.commit_selections(item_user, selections)
+        return result
 
+    def _resolve_active_relic(self, item, params, item_user):
         if item.name == "万钧印":
             return {"success": False, "error": "万钧印在受到攻击时自动触发，不可主动使用"}
 

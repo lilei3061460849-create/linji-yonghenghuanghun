@@ -2745,18 +2745,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                             step_x: int = 1):
         """每个实际效果步骤开始前的统一扣费（施法与瞬发共用）。
 
-        【操纵】覆盖「施展自定义法术」：因此**每一步**都是一次行动选择，
-        由谁提交这次施法（submitter_ref）决定它是否合法，并通过才扣名额。
         扣 1 次；步骤道纹自身声明了更多出手（【聚能】2X）时一次付清。
         """
         if (not actor.is_alive or actor.has_retreated
                 or self.state.is_sealed_away(actor)):
             return {"reason": InterruptReason.CASTER_UNAVAILABLE.value,
                     "detail": f"{actor.name}已死亡、撤退或暂离，后续步骤中断"}
-        caozuo_error = self.combat.caozuo_check(
-            actor, "施展自定义法术", {"controller_ref": submitter_ref})
-        if caozuo_error:
-            return caozuo_error.get("error")
         cost = self._spell_step_action_cost(actor, _step, _index, step_x)
         if cost > 1:
             error = self._consume_actions_or_error(
@@ -2986,6 +2980,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     actor.dao_wen.pop(daowen, None)
                 return {"success": False, "error": f"【黄符】施法支付失败：{exc}"}
 
+        execution.submitter_ref = str(params.get("controller_ref") or actor_ref)
         if coop_release:
             # 协力法术：每格出手已由填入者支付；这里只校验施法者仍在场上，
             # 不再消耗任何人的出手。
@@ -3063,11 +3058,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         duel_err = self._check_duel_turn_or_error(actor)
         if duel_err:
             return duel_err
-        caozuo_error = self.combat.caozuo_check(
-            actor, "跳过",
-            {"controller_ref": str(params.get("controller_ref") or actor_ref)})
-        if caozuo_error:
-            return caozuo_error
         # 只有显式 skip/rest 触发；敌方无合法行动时的自动跳过不触发遗物。
         shackle_effects = self.combat.resolve_heavy_shackles_on_skip(actor)
         self._advance_priority_skip()

@@ -95,16 +95,6 @@ class DaowenHandlersMixin:
                                    f"（不消耗出手、不支付代价）"},
             }
 
-        # 【操纵】由施法者控制目标本次行动选择；X=0 放弃不消耗名额。
-        # actor_ref 同时就是「谁在替这个角色做选择」：控制权转移后由控制者提交，
-        # 目标本人提交会被统一门禁拒绝（见 CombatEngine.caozuo_check）。
-        caozuo_error = self.combat.caozuo_check(
-            actor, "发动道纹",
-            {"controller_ref": str(params.get("controller_ref")
-                                   or params.get("actor_ref") or "")})
-        if caozuo_error:
-            return caozuo_error
-
         dw_instance = actor.dao_wen[name]
 
         if name == "真理":
@@ -127,6 +117,11 @@ class DaowenHandlersMixin:
         import inspect
         DaoWenEngine.register_all()
         requires_target = "target" in inspect.signature(DaoWenEngine._registry[name]).parameters
+        count = self.combat.selection_count(name, x, requires_target or name in ("波及", "共罪"))
+        try:
+            selections = self.combat.plan_selections(actor, count, params)
+        except ValueError as exc:
+            return {"success": False, "error": str(exc)}
         if name in ("波及", "共罪") and not (target_ref or target_name):
             # 多目标道纹：从dodge_targets取首个引用作为通用目标。
             submitted = list(params.get("dodge_targets") or [])
@@ -551,6 +546,7 @@ class DaowenHandlersMixin:
             wave_count=(x if name == "共罪" else int(calc.get("mark_targets", 0))),
             activation_x=x,
         )
+        self.combat.commit_selections(actor, selections)
         self.combat.pay_daowen_cooldown(name,calc,actor)
         if name == "共罪":
             # 共罪：把本次实际提交并接受的目标整组交给效果层，不再写死两个字段。
@@ -680,12 +676,6 @@ class DaowenHandlersMixin:
             return {"success": False, "error": built["error"]}
         # 定义是一个主动行动，固定1手；效果步骤在实际施法时逐步支付，
         # 自动触发不再额外收费。阶级仍用于定义约束，不再是预付价格。
-        caozuo_error = self.combat.caozuo_check(
-            player, "自定义法术",
-            {"controller_ref": str(params.get("controller_ref")
-                                   or params.get("actor_ref") or "")})
-        if caozuo_error:
-            return caozuo_error
         tier = built["spell"].rank
         budget_error = self._consume_actions_or_error(
             player, 1, action_type="define_spell")

@@ -24,7 +24,7 @@ from .enums import GamePhase
 from .consumables import WING_MODES, WING_STATUS_LIFESTEAL, WING_STATUS_SUPPRESS
 
 # 引擎自主决策的提交者标识：不是任何具体角色，代表"引擎按规则自动选"。
-# 被【操纵】的角色选择权在控制者手里时，它与这个标识不等，扫描即放弃。
+# 被【操纵】的角色需要选中时，自动扫描不能代替控制者指定目标。
 AUTONOMOUS_SUBMITTER = "engine:auto"
 
 TOOL_NAMES = frozenset({"反怪物电击枪", "备用血泵", "强光探照灯", "高压水枪", "储能电池", "急救箱", "干扰仪", "高爆手雷"})
@@ -378,21 +378,11 @@ def auto_use_consumables(combat, actor, opponents=None, *, submitter_ref: str = 
     怪物在本次完整提交后调用；自主盟友/地图NPC在选择动作前调用。
     未在战场的单位、耗尽/被动物品、无合适目标不使用、不扣耐久。
 
-    **【操纵】边界（Issue #150 C 项，2026-11-30 用户裁决）**：使用消耗品是
-    【操纵】明确覆盖的行动，因此被操纵角色的物品选择必须来自持有选择权者，
-    不能由引擎的启发式代选。`submitter_ref` 是这次「替它选物品」的人。
-
-    裁决原文："占，凡是别人按照你的要求行动都扣操纵名额。" 所以这类**不占出手**
-    的主动使用，每实际用掉一件就各扣 1 次【操纵】名额（不改成消耗出手，
-    出手预算与名额是两本账）。权限先校验、物品后花：校验不通过时整轮扫描
-    直接放弃，零副作用；只有真的用出去的那一件才扣名额。
+    【操纵】不阻止自主使用无目标遗物。需要选中时，自动决策不能越权。
     """
     state = combat.state
     if (actor is None or actor is state.player or not actor.is_alive
             or actor.is_departed or actor.has_retreated or state.is_sealed_away(actor)):
-        return []
-    if combat.caozuo_check(actor, "使用消耗品",
-                           {"controller_ref": submitter_ref}, consume=False):
         return []
     if opponents is None:
         if actor not in state.get_all_player_side() + state.get_all_enemy_side():
@@ -418,6 +408,11 @@ def auto_use_consumables(combat, actor, opponents=None, *, submitter_ref: str = 
         target_ref = next((ref for ref, entity in refs.items() if entity is target), None)
         params = {"target_ref": target_ref}
         name = item.name
+        targeted = name in {"反怪物电击枪", "高爆手雷", "强光探照灯", "怒火针", "灼罪钉"} or item.kind == "sculpture"
+        try:
+            selections = combat.plan_selections(actor, int(targeted), {"controller_ref": submitter_ref})
+        except ValueError:
+            continue
         result = None
         if name in TOOL_NAMES:
             if name == "备用血泵" and (actor.current_hp >= actor.blood_limit or actor.has_status("坏死")):
@@ -479,10 +474,7 @@ def auto_use_consumables(combat, actor, opponents=None, *, submitter_ref: str = 
                 continue
             result = consume_ordinary(combat, item, actor)
         if result and result.get("success"):
-            # 每件实际用掉的物品各扣 1 次【操纵】名额（被操纵时才存在名额）。
-            status = combat.caozuo_status_of(actor)
-            if status is not None:
-                combat.caozuo_consumes_use(actor, status)
+            combat.commit_selections(actor, selections)
             logs.append({"type": "npc_consumable", "actor": actor.name,
                          "actor_id": actor.runtime_id, "item": name,
                          "uses_remaining": item.current_uses, "detail": result})

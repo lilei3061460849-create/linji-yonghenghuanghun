@@ -1121,9 +1121,7 @@ class MonsterPhaseMixin:
                               *, submitter_ref: str = "") -> list[dict]:
         """怪物阶段的公开入口（开帧后转实现体 `_resolve_monster_phase_impl`）。
 
-        `submitter_ref` 是**本次提交行动选择的人**（runtime_id）：平时由引擎按
-        「谁在驱动这份提交」传入，【操纵】门禁据此确认敌方这一手是否真的由施法者决定。
-        留空表示没有控制权转移，由角色本人选择。
+        submitter_ref 只标识选中目标的决定者。
         """
         with resolution_frame(self, KIND_EFFECT, "怪物阶段"):
             return self._resolve_monster_phase_impl(choices, prepared,
@@ -1196,19 +1194,6 @@ class MonsterPhaseMixin:
             dao_choice = choice.get("daowen")
             if choice.get("daowen_2") is not None:
                 raise ValueError(f"{monster.name}每次只能提交1个行动，不接受daowen_2")
-            # 【操纵】：这次提交必须等于施法者指令（每次消耗1次名额）。
-            if isinstance(dao_choice, dict):
-                _cz_kind, _cz_payload = "发动道纹", None
-            elif choice.get("attack_actions"):
-                _cz_kind = "攻击"
-                _cz_payload = [hit for action in choice["attack_actions"]
-                               for hit in (action.get("hits") or [])]
-            else:
-                _cz_kind, _cz_payload = "跳过", None
-            _cz_error = self.caozuo_check(monster, _cz_kind,
-                                          {"controller_ref": submitter_ref})
-            if _cz_error:
-                raise ValueError(_cz_error["error"])
             options = {o["name"] for o in expected[actor_ref]["daowen_options"]}
             if not options and dao_choice is not None:
                 raise ValueError(f"{monster.name}本次没有合法道纹选项，daowen必须为null")
@@ -1220,9 +1205,15 @@ class MonsterPhaseMixin:
                     option for option in expected[actor_ref]["daowen_options"]
                     if option["name"] == dao_obj["name"]
                 )
+                name = prepared_option.get("effective_name") or dao_obj["name"]
+                selections = self.plan_selections(monster, self.selection_count(
+                    name, int(dao_obj.get("x", 1)), prepared_option.get("requires_target")
+                    or name in ("共罪", "波及")), {"controller_ref": submitter_ref, **dao_obj})
                 dao_result = self._resolve_monster_daowen_choice(
                     monster, dao_obj, refs, activated, prepared_option,
                 )
+                if dao_result.get("daowen_activated"):
+                    self.commit_selections(monster, selections)
                 dao_cast = dao_cast or bool(dao_result.get("daowen_activated"))
                 results.append(dao_result)
                 if not monster.is_alive or self.is_redemption_pending(monster):
@@ -1362,10 +1353,6 @@ class MonsterPhaseMixin:
                     break
         # Only after all submitted attacks/casts: automatic items cannot invalidate
         # their explicit target/hit/budget snapshots. Still inside the transaction.
-        # 引擎自主用物品（不占出手、不推进时间）只可能出自引擎自己的决策，
-        # 不存在"轮到控制者替它选物品"这一手。因此物品扫描固定按"引擎自己"
-        # 提交；选择权在别处时 auto_use_consumables 直接放弃（零副作用）。
-        # 这样同一种子跑两次的日志也一致，不会把运行期随机 id 带进结果。
         from ..npc_consumables import AUTONOMOUS_SUBMITTER, auto_use_consumables
         for actor_ref in submitted:
             results.extend(auto_use_consumables(self, refs.get(actor_ref),

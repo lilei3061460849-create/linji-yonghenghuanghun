@@ -858,24 +858,11 @@ class AvailableActionsMixin:
 
         Issue #150 A 项：行动菜单不能按身份写死。这里的规则只有一条——
         **按该实体实际持有的能力生成行动**，与玩家侧同一套资格规则；
-        控制权不在这名角色手里时（【操纵】），它没有自己的选择，菜单由控制者决定，
-        因此不再替它列菜单，而是直接公布控制者身份。
+        【操纵】只改变选中目标的提交者，不隐藏本人行动菜单。
 
         保留的领域差异：只有领域规则授权的那部分（例如怪物阶段快照）才另立协议，
         不复写一遍"哪些道纹能发、目标怎么选"。
         """
-        controller_ref = self.combat.caozuo_controller_ref(actor)
-        if controller_ref and controller_ref != str(actor.runtime_id):
-            return [{
-                "action_type": "controlled_actor",
-                "params_schema": {"controller_ref": controller_ref,
-                                  "actor_ref": actor_ref},
-                "available": False,
-                "note": (f"{actor.name}的行动选择权在{self.combat.caozuo_controller_of(actor).name if self.combat.caozuo_controller_of(actor) else '其控制者'}"
-                         f"手里（【{self.combat.caozuo_status_of(actor).name}】）："
-                         f"本次行动须由控制者用 controller_ref={controller_ref} 提交，"
-                         "角色本人不能自行选择"),
-            }]
         actions: list[dict] = []
         for name, instance in actor.dao_wen.items():
                 if not actor.can_use_daowen(name):

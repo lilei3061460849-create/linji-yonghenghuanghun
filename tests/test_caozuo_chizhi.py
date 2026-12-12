@@ -1,17 +1,4 @@
-"""【操纵】真实控制权转移 + 【迟滞】行动加价。
-
-【操纵X】的正式条文（《规则正文·道纹体系》）：
-「支付：法限X。控制[目标]接下来X次出手的行动选择，包括【太极】（攻击行动）、发动其他道纹、
-施展自定义法术、使用消耗品与跳过。」
-
-因此本文件测的不是「次数递减」，而是：
-1. 被操纵者的行动**必须由控制者提交**，目标本人越权会被拒绝；
-2. 覆盖仍存在的四种行动（道纹/自定义法术/消耗品/跳过），
-   并逐一证明「本人提交＝被拒且零副作用」「控制者提交＝真的结算」；
-   攻击行动入口已于 2026-12-09 随攻击流程删除，旧攻击动作只保留「未知行动类型」
-   拒绝契约（见 test_dead_attack_entry_rejected_before_caozuo_gate）；
-3. 名额只在行动真正被接受时扣；非法提交不白扣；
-4. 控制者离场后控制权回到目标本人，状态失效。
+"""【操纵】只决定选中的目标；【迟滞】增加行动代价。
 
 夹具沿用 `tests/test_daowen_wiring.py`（直接构造合法战斗阶段），
 涉及出手预算的用例自行把预算抬高，测的是控制权而不是预算。
@@ -37,7 +24,7 @@ def setup(suffix, budget=3):
     a.add_status(StatusEffect(name='疯狂', value=max(0, budget - 1),
                               remaining_rounds=-1, source='test'))
     e.execute_action('round_start', {})
-    # 【操纵】是「替目标选行动」，被控制者必须真的有机会行动：交给敌方优先权。
+    # 被操纵者自行发动道纹：交给敌方优先权。
     e.state.duel_turn = 'opponent_side'
     return e, p, a
 
@@ -108,8 +95,8 @@ def test_dead_attack_entry_rejected_before_caozuo_gate():
     assert e.state.pending_attack in ({}, None), '非法提交不得留下攻击快照'
 
 
-def test_controller_chooses_daowen_for_target():
-    """道纹：目标本人提交被拒；控制者提交则真的发动并扣名额。"""
+def test_actor_chooses_daowen_and_controller_selects_target():
+    """本人选道纹；选中目标须由施法者确认。"""
     e, p, a = setup('daowen')
     apply_caozuo(e, p, a, x=2)
     blocked = e.execute_action('use_daowen', {
@@ -126,42 +113,63 @@ def test_controller_chooses_daowen_for_target():
         'target_ref': 'player:0', 'dodge': False, 'blood_shadow': False,
         'trigger_spell_choices': {}})
     assert ok['success'], ok
-    assert p.current_hp < hp_before, '控制者替目标发动的道纹必须真的结算'
+    assert p.current_hp < hp_before, '本人发动的道纹必须真的结算'
     assert _remaining(e, a) == 1
 
 
-def test_controller_chooses_consumable_for_target():
-    """消耗品：目标本人用物品被拒；控制者提交则真的生效。"""
+def test_targetless_item_and_skip_do_not_consume_selection():
     e, p, a = setup('item')
     apply_caozuo(e, p, a, x=1)
     item = Consumable('回复药', '回复10点生命', 1, 1)
     a.consumables = [item]
     a.current_hp = 50
-
-    blocked = e.execute_action('consume_item', {'actor_ref': 'enemy:0', 'name': '回复药'})
-    assert blocked['success'] is False and '操纵' in blocked['error']
-    assert item.current_uses == 1 and a.current_hp == 50
-
-    ok = e.execute_action('consume_item', {
-        'actor_ref': 'enemy:0', 'controller_ref': 'player:0', 'name': '回复药'})
-    assert ok['success'], ok
-    assert item.current_uses == 0, '控制者提交的消耗品必须真的使用'
-    assert _remaining(e, a) is None, 'X=1 用完后状态移除'
+    ok = e.execute_action('use_relic', {'actor_ref': 'enemy:0', 'name': '回复药'})
+    assert ok['success'] and a.current_hp == 60
+    assert item.current_uses == 0 and _remaining(e, a) == 1
+    assert e.execute_action('skip', {'actor_ref': 'enemy:0'})['success']
+    assert _remaining(e, a) == 1
 
 
-def test_controller_chooses_skip_for_target():
-    """跳过：目标本人 skip 被拒；控制者 skip 结束其回合。"""
-    e, p, a = setup('skip')
+def test_active_relic_target_consumes_one_selection():
+    e, p, a = setup('targeted_item')
     apply_caozuo(e, p, a, x=1)
-    blocked = e.execute_action('skip', {'actor_ref': 'enemy:0'})
-    assert blocked['success'] is False and '操纵' in blocked['error']
-    ok = e.execute_action('skip', {'actor_ref': 'enemy:0', 'controller_ref': 'player:0'})
-    assert ok['success'], ok
-    assert _remaining(e, a) is None
+    a.relics = [Consumable('灼罪钉', '', 1, 1)]
+    params = {'actor_ref': 'enemy:0', 'name': '灼罪钉', 'target_ref': 'player:0'}
+    assert not e.execute_action('use_relic', params)['success']
+    assert _remaining(e, a) == 1 and a.relics[0].current_uses == 1
+    result = e.execute_action('use_relic', dict(params, controller_ref='player:0'))
+    assert result['success'], result
+    assert p.has_status('加害') and _remaining(e, a) is None
 
 
-def test_controller_chooses_custom_spell_for_target():
-    """自定义法术：瞬发施法逐步结算，每一步都由控制者提交才成立。
+def test_zero_hits_count_as_selections_and_controllers_queue():
+    e, p, a = setup('multi')
+    _give(a, '阴阳')
+    second = _monster(e, '第二施术者', hp=80)
+    apply_caozuo(e, p, a, x=1)
+    apply_caozuo(e, second, a, x=2)
+    params = {'actor_ref': 'enemy:0', 'daowen_name': '阴阳', 'x': 2,
+              'target_ref': 'player:0', 'hit_damages': [0, 0], 'dodge': False,
+              'blood_shadow': False, 'trigger_spell_choices': {}}
+    invalid = e.execute_action('use_daowen', dict(params, controller_ref='player:0'))
+    assert not invalid['success'] and _remaining(e, a) == 1
+    result = e.execute_action('use_daowen', dict(params, controller_refs=['player:0', 'enemy:1']))
+    assert result['success'], result
+    assert e.combat.caozuo_controller_of(a) is second and _remaining(e, a) == 1
+
+
+def test_no_target_summon_is_actor_choice():
+    e, p, a = setup('summon')
+    _give(a, '召唤')
+    apply_caozuo(e, p, a, x=1)
+    result = e.execute_action('use_daowen', {'actor_ref': 'enemy:0', 'daowen_name': '召唤', 'x': 1,
+                                           'dodge': False, 'blood_shadow': False, 'trigger_spell_choices': {}})
+    assert result['success'], result
+    assert _remaining(e, a) == 1
+
+
+def test_spell_checks_each_selected_target():
+    """自定义法术：瞬发施法逐步结算，只校验步骤选中目标的决定者。
 
     目标本人提交第一步会被【操纵】拒绝（零副作用）；控制者提交同一步则真的结算。
     """
@@ -185,7 +193,7 @@ def test_controller_chooses_custom_spell_for_target():
         'actor_ref': 'enemy:0', 'controller_ref': 'player:0',
         'flow': flow, 'steps': steps})
     assert ok['success'], ok
-    assert p.current_hp < hp_before, '控制者替目标施放的法术必须真的结算'
+    assert p.current_hp < hp_before, '本人施放的法术必须真的结算'
     assert _remaining(e, a) == 1
 
 
@@ -209,7 +217,7 @@ def test_controller_leaving_releases_control():
     apply_caozuo(e, p, a, x=2)
     p.is_alive = False
     assert e.combat.caozuo_controller_of(a) is None
-    assert e.combat.caozuo_check(a, '跳过') is None
+    assert e.combat.plan_selections(a, 1, {}) == []
     assert e.combat.caozuo_status_of(a) is None
 
 

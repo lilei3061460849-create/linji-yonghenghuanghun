@@ -565,7 +565,7 @@ class DaoWenEngine:
     # 原【操作】改名【操纵】（旧名只允许在读入边界映射）。
     @staticmethod
     def calculate_caozuo(x: int, target: Entity = None) -> dict:
-        """操纵X：支付：法限X。由施法者控制[目标]接下来X次出手的行动选择。"""
+        """操纵X：支付：法限X。[目标]接下来X次选中的目标由你决定。"""
         target_name = target.name if target is not None else "未选定目标"
         return {
             "dao_wen": "操纵",
@@ -573,7 +573,7 @@ class DaoWenEngine:
             "cost_type": CostType.SHRINK.value,
             "cost_mana_cap": x,
             "manipulation_uses": x,
-            "summary": f"支付：法限{x}，由施法者控制{target_name}接下来{x}次出手的行动选择",
+            "summary": f"支付：法限{x}，{target_name}接下来{x}次选中的目标由你决定",
         }
 
     # 饥饿为扭曲都市新增道纹（四面体二，与增殖反转）。
