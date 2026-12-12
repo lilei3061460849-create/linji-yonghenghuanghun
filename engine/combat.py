@@ -1057,15 +1057,10 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         # 不能拿原目标的 spell_choices 去校验攻击者对自己造成的自攻。
         self.validate_spell_reaction_submission(target, attacker, spell_choices, entity_refs)
 
-        selection = self.resolve_hostile_selection(attacker, target)
-        if not selection["selected"]:
-            if selection["reason"] == "shelter":
-                shelter = selection["shelter"]
-                result["shelter"] = shelter
-                result["note"] = f"【庇护】：本次选中被免疫，本击失效（剩余 {shelter['charges_left']} 次）"
-            else:
-                result["cant_target"] = True
-                result["note"] = "飞行目标无法被非飞行者选中"
+        # 飞行：非飞行者无法选中飞行目标
+        if not self.is_targetable(attacker, target):
+            result["cant_target"] = True
+            result["note"] = "飞行目标无法被非飞行者选中"
             return result
 
         # 必中：三种口径（2026-09-28 必中X=self-buff最终口径）
@@ -1087,6 +1082,15 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         # 反应型条件法术）。目标身上的【必中】debuff 口径已废弃（不再夺走目标的行动）。
         must_hit = (is_must_hit or caster_has_bizhong_buff
                     or self.consume_bizhong(attacker))
+
+        # 攻击每击都是一次独立选中；在必中选中计数之后结算庇护。
+        selection = self.resolve_hostile_selection(attacker, target)
+        if not selection["selected"]:
+            shelter = selection.get("shelter")
+            result["shelter"] = shelter
+            result["note"] = (f"【庇护】：本次选中被免疫，本击失效（剩余 {shelter['charges_left']} 次）"
+                             if shelter else "目标当前不可被选中")
+            return result
 
         # 血影（初拥之夜遗物，仅玩家自身持有）：非必中判定下，可支付生命10取消本次判定，是常规闪避外的另一选项
         if (blood_shadow and not must_hit and self.state.side_has(target, "血影")):
