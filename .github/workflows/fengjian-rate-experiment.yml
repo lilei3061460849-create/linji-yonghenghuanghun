@@ -1,4 +1,4 @@
-name: Fengjian rate A-B real engine experiment
+name: Regeneration derivative retirement regression
 
 on:
   push:
@@ -8,18 +8,18 @@ on:
       - ".github/workflows/fengjian-rate-experiment.yml"
       - "engine/**"
       - "tests/setup_support.py"
-      - "sim/alt_path_test.py"
+      - "tests/test_derivative_pool.py"
   pull_request:
     paths:
       - "sim/audits/fengjian_rate_experiment.py"
       - ".github/workflows/fengjian-rate-experiment.yml"
       - "engine/**"
       - "tests/setup_support.py"
-      - "sim/alt_path_test.py"
+      - "tests/test_derivative_pool.py"
   workflow_dispatch:
     inputs:
       runs:
-        description: "Paired fixed seeds for both rate arms"
+        description: "Fixed seeds to check both retired names"
         required: false
         default: "8"
 
@@ -39,7 +39,7 @@ jobs:
           cache-dependency-path: requirements-dev.txt
       - name: Install test dependencies
         run: python -m pip install --upgrade pip && python -m pip install -r requirements-dev.txt
-      - name: Run paired real-engine matches
+      - name: Check real-engine discovery and rejected retired names
         env:
           EXPERIMENT_RUNS: ${{ github.event.inputs.runs || '8' }}
         run: |
@@ -49,11 +49,11 @@ jobs:
             --runs "${EXPERIMENT_RUNS}" \
             --output-dir artifacts/fengjian-rate \
             2>&1 | tee artifacts/fengjian-rate/run.log
-      - name: Upload results and problem log
+      - name: Upload retirement checks and log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: fengjian-rate-ab-${{ github.run_number }}
+          name: derivative-retirement-${{ github.run_number }}
           path: artifacts/fengjian-rate/**
           if-no-files-found: warn
           retention-days: 30
