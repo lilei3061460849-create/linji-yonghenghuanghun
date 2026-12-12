@@ -2185,8 +2185,9 @@ def test_seeded_open_world_run_reaches_crown_ending_and_exports_engine_events():
     """
     from engine.world import CROWN_HOLD_WORLD_TURNS
 
-    # 阴阳按 X² 选择最大可支付 X；此种子含真实遭遇和持冠离场。
-    crown_seed = 4
+    # 阴阳按 X² 选择最大可支付 X；2026-12-12 雕塑改判后原种子 4 的玩家
+    # 连续两个回终零法力化雕塑，改钉仍含真实遭遇和持冠离场的种子 29。
+    crown_seed = 29
     replay = run_playthrough(crown_seed, include_winner_snapshot=True,
                              blood_points=11, speed_points=6, mana_points=8)
     final = replay["final_state"]
@@ -2279,7 +2280,7 @@ def test_eight_reincarnators_spawn_in_one_open_world_and_report_actual_outcome()
     else:
         # 玩家死亡会结束当前驱动器，不得伪造 NPC 冠冕赢家。
         # 两种法律允许的收束：死在遭遇战、或冠冕被别的幸存者带走。
-        assert final["stop_reason"] in {"player died in map encounter", "crown lost"}
+        assert final["stop_reason"] in {"player died in map encounter", "player sculptured in map encounter", "crown lost"}
         assert final["crown_taken_by"] is None
 
 
@@ -2288,10 +2289,12 @@ def test_replay_terminates_on_a_crown_ending_instead_of_hanging():
 
     2026-10-31：世界层强制会合死斗已删除，这里退化为"跑完整局、终局合法、
     导出可校验"——不再要求世界自己把两名幸存者拽到地图中心。
+    2026-12-12：雕塑改按连续两个回终法力为0判定后，原种子 11 的玩家会先
+    化为雕塑（永久离场，不是阵亡）；改钉同一地区仍走完冠冕离场的种子 12。
     """
     # 此种子同时覆盖真实遭遇、等待和冠冕离场，能校验导出的战斗。
     replay = run_playthrough(
-        seed=11, region="龙心谷", player_name="测试轮回者",
+        seed=12, region="龙心谷", player_name="测试轮回者",
         blood_points=11, speed_points=6, mana_points=8,
     )
 

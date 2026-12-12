@@ -141,11 +141,7 @@ def fight(engine: GameEngine, encounter_id: str, timeline: list[dict[str, Any]],
                 redemption = call(engine, "resolve_redemption", {"option": "终结"})
                 timeline.append({"type": "redemption", "result": redemption})
             if not engine.state.player.is_alive:
-                # fight() 的契约是返回结局字符串；此前这里返回 dict，
-                # 调用方按 `outcome == "player_dead"` 判定时永远不成立，
-                # 于是玩家阵亡被记成兜底的 "player died"（甚至误判为未结束）。
-                replays.append(_save_battle_replay(engine, encounter_id, "player_dead"))
-                return "player_dead"
+                break  # 统一导出战斗结果；雕塑是永久离场，不是阵亡。
             call(engine, "round_start")
             continue
         if engine.state.duel_turn == "player_side":
@@ -175,7 +171,8 @@ def fight(engine: GameEngine, encounter_id: str, timeline: list[dict[str, Any]],
         redemption = call(engine, "resolve_redemption", {"option": "终结"})
         timeline.append({"type": "redemption", "result": redemption})
 
-    outcome = ("player_dead" if not engine.state.player.is_alive else
+    outcome = ("player_sculptured" if engine.state.player.is_sculptured else
+               "player_dead" if not engine.state.player.is_alive else
                "player_won" if not _has_remaining_enemies(engine) else "stopped")
     replays.append(_save_battle_replay(engine, encounter_id, outcome))
     timeline.append({"type": "battle_snapshot", "world_turn": world.clock.turn,
@@ -355,6 +352,9 @@ def _run_playthrough_impl(seed: int = SEED, max_world_turns: int = MAX_WORLD_TUR
             encounter = encounter_for_player(engine)
             if encounter is not None:
                 outcome = fight(engine, encounter.encounter_id, timeline, replays)
+                if outcome == "player_sculptured":
+                    stop_reason = "player sculptured in map encounter"
+                    break
                 if outcome == "player_dead":
                     stop_reason = "player died in map encounter"
                     break

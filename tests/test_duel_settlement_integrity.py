@@ -296,7 +296,7 @@ def test_death_attribution_names_cancer():
 def test_sculpture_loss_is_distinguished_from_death():
     """②裁定（2026-09-10 用户）：死斗判定必须区分 被击杀/化雕塑/凡庸/迷失。
 
-    化雕塑是「攻次与攻力双0离场」（离场不是命零）——判负原因不得写成「阵亡」。
+    化雕塑是「连续两个回终法力为0而离场」（离场不是命零）——判负原因不得写成「阵亡」。
     """
     from sim.duel_pvp import _DEATH_CAUSE_LABELS, death_attribution_note
 

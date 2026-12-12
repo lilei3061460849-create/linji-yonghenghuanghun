@@ -472,3 +472,35 @@ def test_sculpture_after_load_not_on_payment_or_spawn(tmp_path):
     state.current_round = 2
     engine.combat.round_end()
     assert state.player.is_sculptured and state.temp_friends[0].is_sculptured
+
+
+def test_sculpture_suppression_blocks_trigger_and_disengagement_clears_streak():
+    engine = _engine("sculpture_suppress")
+    state = engine.state
+    state.phase = "in_combat"
+    state.current_round = 1
+    player = state.player
+    player.current_mana = 0
+    engine.combat.round_end()
+    player.add_status(StatusEffect("熄事", 1, 1, "烬翼"))
+    state.current_round = 2
+    engine.combat.round_end()
+    assert player.is_alive and not player.has_status("熄事")
+    assert state.zero_mana_rounds[player.runtime_id] == 2
+    engine._force_disengage(reason="逃离")
+    assert not state.zero_mana_rounds
+    assert state.sculpture_check_round == -1
+
+
+def test_sculpture_requires_adjacent_rounds_and_not_zero_attack_stats():
+    state = GameState(current_round=1)
+    target = _monster("零法")
+    state.enemies = [target]
+    target.current_mana = 0
+    assert target.effective_attack_count() > 0
+    combat = CombatEngine(state, DiceEngine())
+    assert not combat.settle_victory_paths()
+    state.current_round = 3
+    assert not combat.settle_victory_paths()
+    state.current_round = 4
+    assert combat.settle_victory_paths()[0]["type"] == "sculpture"

@@ -600,7 +600,7 @@ python sim/audit_monsters.py
 
 - 死斗判负原因必须区分 被击杀/化雕塑/凡庸/迷失/自付代价，不许一律写「阵亡」。
 - 落地：`sim/duel_pvp.py` 判定存活检查纳入离场标记（`is_sculptured`/`is_departed`，
-  化雕塑是「攻次与攻力双0离场」不是命零）→ 专属文案「化雕塑（攻次与攻力双0离场，
+  化雕塑是「连续两个回终法力为0而离场」不是命零）→ 专属文案「化雕塑（连续两个回终法力为0而离场，
   判负；非被击杀）」；`_DEATH_CAUSE_LABELS` 补 `sculpture→化雕塑`（凡庸/迷失/癌变/
   自付代价已有归因，2026-08-30 裁定的 `death_attribution_note`）。`duel_common`
   交替驱动同口径。守卫：`tests/test_duel_settlement_integrity.py::test_sculpture_loss_is_distinguished_from_death`。

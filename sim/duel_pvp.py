@@ -600,14 +600,14 @@ def run_duel_pvp(e, player_act=None, max_rounds=60, max_steps=400, log=None,
         p = e.state.player
         if p is not None and (getattr(p, "is_sculptured", False)
                               or getattr(p, "is_departed", False)):
-            return "挑战者化雕塑（攻次与攻力双0离场，判负；非被击杀）"
+            return "挑战者化雕塑（连续两个回终法力为0而离场，判负；非被击杀）"
         return death_attribution_note(p, "挑战者")
 
     def lord_death_reason() -> str:
         lord = _lord()
         if lord is not None and (getattr(lord, "is_sculptured", False)
                                  or getattr(lord, "is_departed", False)):
-            return "守擂主将化雕塑（攻次与攻力双0离场，判负；非被击杀）"
+            return "守擂主将化雕塑（连续两个回终法力为0而离场，判负；非被击杀）"
         return death_attribution_note(lord, "守擂主将")
 
     # 「连续 N 回合双方面板零净变化」= 真死锁(互瞪):法力每回合已回填,仍无任何

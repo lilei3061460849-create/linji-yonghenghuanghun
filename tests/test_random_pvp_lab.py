@@ -65,7 +65,7 @@ def test_sculpture_loss_is_a_decisive_but_distinct_outcome():
     result = classify_outcome({
         "winner": "challenger",
         "rounds": 4,
-        "reason": "守擂主将化雕塑（攻次与攻力双0离场，判负；非被击杀）",
+        "reason": "守擂主将化雕塑（连续两个回终法力为0而离场，判负；非被击杀）",
         "error": False,
     })
     assert result["winner"] == "challenger"

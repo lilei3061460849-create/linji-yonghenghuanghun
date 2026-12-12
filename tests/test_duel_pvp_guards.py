@@ -30,8 +30,6 @@ def _duel_engine(tmp_path, *, lord_relics=("共罪",), lord_hp=1, lord_daowen=("
     p = e.state.player
     p.current_hp = challenger_hp
     p.current_speed = challenger_speed
-    # DM裁定 2026-09-09：轮回者普攻面板初始 1×1（雕塑不再排除轮回者，
-    # 0×0 的守擂会在第2回合被雕塑化，凡庸就没机会先结算了）
     lord = Entity("守擂", "轮回者", blood_limit=36, current_hp=lord_hp,
                   attack_count=1, attack_power=1,
                   mana_limit=30, current_mana=0, speed_limit=12, current_speed=12)
@@ -90,6 +88,8 @@ def test_mediocrity_fires_before_deadlock_guard(tmp_path):
     assert DEADLOCK_MIN_ROUNDS > MEDIOCRITY_ROUNDS, (
         "死锁兜底阈值必须严格大于凡庸阈值,否则兜底会抢在规则之前结束战斗")
     e = _duel_engine(tmp_path, lord_relics=(), lord_daowen=())   # 守擂无牌
+    e.state.enemies[0].current_mana = 1  # 隔离两回终零法力触发的雕塑，专测凡庸。
+    e.state.enemies[0].dao_wen.clear()  # 包括自动注入的先天阴阳。
     e.state.player.dao_wen.clear()                               # 挑战者无牌
     calls = []
     def act():                    # 模拟 build_learner 闭包恒 True 的最坏情形
@@ -166,3 +166,14 @@ def test_choose_dodge_budget_still_gates(tmp_path):
     e.state.player.current_speed = 8
     assert choose_dodge(e, 1) is False, "1 点伤害低于阈值不应浪费速度闪避"
     assert choose_dodge(e, 12) is True, "高伤命中应当闪避"
+
+
+def test_zero_mana_lord_sculptured_before_mediocrity(tmp_path):
+    from sim.duel_pvp import run_duel_pvp, MEDIOCRITY_ROUNDS
+    engine = _duel_engine(tmp_path, lord_relics=(), lord_daowen=())
+    engine.state.player.dao_wen.clear()
+    result = run_duel_pvp(engine, lambda: True, max_rounds=MEDIOCRITY_ROUNDS + 3,
+                          max_steps=200, max_wall_seconds=25.0, log=[])
+    assert result["winner"] == "challenger"
+    assert "守擂主将化雕塑" in result["reason"] and "连续两个回终法力为0" in result["reason"]
+    assert result["rounds"] < MEDIOCRITY_ROUNDS
