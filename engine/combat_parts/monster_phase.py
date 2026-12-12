@@ -748,12 +748,11 @@ class MonsterPhaseMixin:
         # prepare 探测与反应后预检（_monster_can_pay_calc_cost）已按同一口径过滤，
         # 这里再守一次预算，超付即整次提交回滚。
         action_cost = max(0, int(calc.get("action_cost", 1) or 0))
-        if action_cost > 0:
-            budget_error = self.consume_action_budget(
-                monster, action_cost, action_label=f"【{name}X={effective_x}】",
-                action_type="use_daowen", apply_longxi=False)
-            if budget_error:
-                raise ValueError(budget_error["error"])
+        budget_error = self.consume_action_budget(
+            monster, action_cost, action_label=f"【{name}X={effective_x}】",
+            action_type="use_daowen", apply_longxi=False, allow_zero=True)
+        if budget_error:
+            raise ValueError(budget_error["error"])
         # 残韵改写只替换本次结算：不支付源道纹代价，也不将源道纹记为已激活。
         if rewritten_as:
             consumed = self.consume_resonance_rewrite(monster, name)

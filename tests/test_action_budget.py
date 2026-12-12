@@ -350,3 +350,15 @@ def test_multi_action_budget_includes_haste_penalty_once():
         player, 2, action_label="聚能X=1", action_type="use_daowen")
     assert result is None
     assert player.actions_used_this_round == 3
+
+
+
+def test_zero_base_cost_action_still_pays_latecomer_penalty():
+    """基础0出手的主动行动仍受【迟滞】修正，并经过统一行动资格门禁。"""
+    engine = _new_engine("zero_cost_chi")
+    player = engine.state.player
+    player.add_status(StatusEffect("迟滞", 1, 1, "test"))
+    result = engine._consume_action_budget(
+        player, 0, action_type="use_daowen", allow_zero=True)
+    assert result is None
+    assert player.actions_used_this_round == 1

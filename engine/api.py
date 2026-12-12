@@ -2090,9 +2090,11 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
     def _consume_action_budget(self, entity: "Entity", count: int, *,
                                action_label: str | None = None,
-                               action_type: str | None = None) -> Optional[dict]:
+                               action_type: str | None = None,
+                               allow_zero: bool = False) -> Optional[dict]:
         return self.combat.consume_action_budget(
-            entity, count, action_label=action_label, action_type=action_type)
+            entity, count, action_label=action_label, action_type=action_type,
+            allow_zero=allow_zero)
 
     def _consume_action_or_error(self, entity: "Entity", *,
                                  action_type: str | None = None) -> Optional[dict]:
