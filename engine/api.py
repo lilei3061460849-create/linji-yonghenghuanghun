@@ -2192,8 +2192,17 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         return logs
 
     def _advance_priority_skip(self) -> None:
-        """【跳过】结束当前方回合，不消耗也未消耗其剩余出手。"""
+        """【跳过】结束当前方回合，并把该方所有参战者的剩余出手结转到下一回合。"""
         current = self.state.duel_turn or "player_side"
+        if current not in self.combat._ended_turn_sides:
+            entities = (self.state.get_all_player_side() if current == "player_side"
+                        else self.state.get_all_enemy_side())
+            for entity in entities:
+                if (not entity.is_alive or getattr(entity, "has_retreated", False)
+                        or not getattr(entity, "in_combat", True)):
+                    continue
+                budget = self._action_budget_of(entity)
+                entity.saved_actions = max(0, budget - entity.actions_used_this_round)
         self.combat._ended_turn_sides.add(current)
         self.combat._priority_passes = 0
         other = "opponent_side" if current == "player_side" else "player_side"
@@ -3061,14 +3070,16 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         if duel_err:
             return duel_err
         # 只有显式 skip/rest 触发；敌方无合法行动时的自动跳过不触发遗物。
+        action_budget = self._action_budget_of(actor)
         shackle_effects = self.combat.resolve_heavy_shackles_on_skip(actor)
         self._advance_priority_skip()
         return {"success": True, "action": f"{actor.name}跳过",
                 "result": {"actor": actor.name,
                            "actions_used": actor.actions_used_this_round,
-                           "action_budget": self._action_budget_of(actor),
+                           "action_budget": action_budget,
+                           "saved_actions": actor.saved_actions,
                            "heavy_shackles": shackle_effects,
-                           "note": "结束你的回合；不消耗出手，保留当前出手数量"}}
+                           "note": "结束你的回合；不消耗出手，剩余出手结转到下一回合"}}
 
     def _escape_blocked_reason(self) -> str:
         """离场前置校验：最终死斗与【不离】不可脱离（实现只有一份，见 CombatEngine）。"""
