@@ -45,6 +45,7 @@ sys.path.insert(0, str(ROOT / "sim"))
 
 from engine.ai_preview import ActionPreview          # noqa: E402
 from engine.api import GameEngine                    # noqa: E402
+from engine.monster_phase_submit import choose_daowen_extras  # noqa: E402
 from engine.daowen import DaoWenEngine               # noqa: E402
 from engine.models import Entity, StatusEffect             # noqa: E402
 from engine.monsters import make_monster_entity, parse_monster_pool  # noqa: E402
@@ -180,6 +181,7 @@ def _candidates(actor: dict, rivals: list[dict]) -> list[dict]:
                     cand = {"name": opt["name"], "x": x, "dodge": False, "blood_shadow": False}
                     if tref:
                         cand["target_ref"] = tref
+                    choose_daowen_extras(opt, cand)
                     if opt["name"] == "波及":
                         cand["dodge_targets"] = [{"target_ref": r, "dodge": False,
                                                   "blood_shadow": False}
@@ -227,6 +229,7 @@ def _candidates(actor: dict, rivals: list[dict]) -> list[dict]:
                 cand = {"name": opt["name"], "x": x, "dodge": False, "blood_shadow": False}
                 if tref:
                     cand["target_ref"] = tref
+                choose_daowen_extras(opt, cand)
                 if opt["name"] == "波及":
                     cand["dodge_targets"] = [{"target_ref": r, "dodge": False,
                                               "blood_shadow": False}
@@ -405,6 +408,11 @@ def run_match(lineup: list[dict], weights: dict, *, seed: int = 0, max_rounds: i
             if not out.get("success"):
                 log.append({"round": rnd, "monster": monster.name, "error": out.get("error", "")})
                 continue
+            # 养蛊场不雇佣员工。按正式入口选择终结后才统计击杀，逃离仍不算击杀。
+            while e.state.pending_redemption:
+                ruling = e.execute_action("resolve_redemption", {"option": "终结"})
+                if not ruling.get("success"):
+                    raise RuntimeError(ruling.get("error"))
             stats[me_index]["rounds_acted"] += 1
             acted += 1
             stats[me_index]["casts"] += sum(

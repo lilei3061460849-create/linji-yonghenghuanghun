@@ -50,11 +50,6 @@ def _pick_monster_daowen(engine, actor):
     （DM裁定2026-08-18：自保→输出→控制→机制，含半血/收割/连续压制修正）。
     本文件仅保留候选过滤与空候选回退的原有语义。
     """
-    # 2026-11-01：【透支】只把资源换成法力、不改变战场。自动角色能普攻时不为它
-    # 花掉唯一次出手，故把这类补给项从候选里摘掉（摘空 → 调用方照常提交攻击）。
-    if actor.get("attack_target_options"):
-        actor["daowen_options"] = [o for o in actor.get("daowen_options", [])
-                                   if o.get("name") not in ("透支",)]
     from sim.monster_targets import pick_monster_daowen_option
     opts = actor["daowen_options"]
     if not opts:
@@ -190,6 +185,8 @@ def _resolve_monster_turn_with_spells(engine):
                                              for holder, spells in option.get("trigger_spell_options", {}).items()}}
             if option["requires_target"]:
                 dao["target_ref"] = pick_monster_daowen_target(engine, actor["actor_ref"], option)
+                from engine.monster_phase_submit import choose_daowen_extras
+                choose_daowen_extras(option, dao)
             if option["dodge_submission"] == "per_target":
                 from sim.monster_targets import pick_wave_dodge_targets
                 dao["dodge_targets"] = pick_wave_dodge_targets(option)
@@ -244,6 +241,8 @@ def _resolve_monster_turn_with_spells(engine):
                                              for holder, spells in option.get("trigger_spell_options", {}).items()}}
             if option["requires_target"]:
                 dao["target_ref"] = pick_monster_daowen_target(engine, actor["actor_ref"], option)
+                from engine.monster_phase_submit import choose_daowen_extras
+                choose_daowen_extras(option, dao)
             if option["dodge_submission"] == "per_target":
                 from sim.monster_targets import pick_wave_dodge_targets
                 dao["dodge_targets"] = pick_wave_dodge_targets(option)

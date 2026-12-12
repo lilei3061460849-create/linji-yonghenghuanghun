@@ -14,7 +14,7 @@
 """
 from typing import Optional
 MONSTER_SELF_DAOWEN = {
-    "庇护", "再生", "固执", "疯狂", "全力", "龙鳞",
+    "庇护", "化力", "逃离", "再生", "固执", "疯狂", "全力", "龙鳞",
     "狂暴", "必中", "超频", "急速", "加速", "飞行", "自食", "招魂", "变形",
     "净化", "消灾", "增殖", "假钞",
     # 怪物面板实测补充（2026-08-21 分类覆盖审计）：
@@ -153,6 +153,8 @@ def pick_monster_daowen_x(engine, monster, option, choice_tpl: dict, token: str)
     for x in sorted({1, max(1, max_x // 2), max_x}):
         trial = copy.deepcopy(choice_tpl)
         trial["daowen"]["x"] = x
+        from engine.monster_phase_submit import choose_daowen_extras
+        choose_daowen_extras(option, trial["daowen"])
         out = preview.preview("resolve_monster_phase",
                               {"token": token, "choices": [trial]})
         res = out.get("result") or {}

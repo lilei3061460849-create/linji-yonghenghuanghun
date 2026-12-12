@@ -82,6 +82,8 @@ def _resolve_monster_turn_one(e, skip_refs: set):
                                          for holder, spells in option.get("trigger_spell_options", {}).items()}}
         if option["requires_target"]:
             dao["target_ref"] = pick_monster_daowen_target(e, actor["actor_ref"], option)
+            from engine.monster_phase_submit import choose_daowen_extras
+            choose_daowen_extras(option, dao)
         if option["dodge_submission"] == "per_target":
             from sim.monster_targets import pick_wave_dodge_targets
             dao["dodge_targets"] = pick_wave_dodge_targets(option)
@@ -108,6 +110,8 @@ def _resolve_monster_turn_one(e, skip_refs: set):
         if monster is not None:
             dao["x"] = pick_monster_daowen_x(e, monster, option, choice,
                                              prepared["result"]["token"])
+            if option["requires_target"]:
+                choose_daowen_extras(option, dao)
     # 快照之后的道纹/反应可改变现场命中数。失败提交会整体回滚，沿用同 token
     # 补齐契约要求的逐击对象后重交，不能重复 prepare 或吞错假装行动成功。
     import copy

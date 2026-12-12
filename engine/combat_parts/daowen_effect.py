@@ -6,6 +6,7 @@ CombatEngine 仍是唯一入口（门面类继承本 Mixin）。
 from __future__ import annotations
 
 import math
+from collections import Counter
 import weakref
 import uuid
 from typing import Optional, Any
@@ -137,7 +138,8 @@ class DaowenEffectMixin:
         if name == "明灭":
             schema["relic_names"] = {
                 "required": True, "exact_count": "min(X,目标持有的遗物件数)",
-                "options": {ref: [item.name for item in self.state.held_relics(target, operator=actor)]
+                "options": {ref: [key for key, item in self.mingmie_choices(target).items()
+                            if actor is target or not item.is_eternal]
                             for ref, target in refs.items()},
             }
         if name == "变形":
@@ -375,10 +377,24 @@ class DaowenEffectMixin:
 
     FORGE_DISCOVERY_CHOICES = 3
 
+    def mingmie_choices(self, target):
+        """同名不同规格可共存；只给重名项附序号，不写回物品或存档。"""
+        owned = list(self.state.held_relics(target))
+        counts = Counter(item.name for item in owned)
+        choices = {}
+        for index, item in enumerate(owned, 1):
+            key = item.name
+            if counts[key] > 1:
+                key = f"{key}#{index}"
+                while key in counts or key in choices:
+                    key += "#"
+            choices[key] = item
+        return choices
+
     def prepare_mingmie(self, actor, target, x, picked):
         if target is None:
             raise ValueError("明灭需要显式目标")
-        owned = list(self.state.held_relics(target))
+        owned = self.mingmie_choices(target)
         if not owned:
             raise ValueError("明灭目标没有遗物")
         x = min(x, len(owned))
@@ -386,10 +402,9 @@ class DaowenEffectMixin:
                 or not all(isinstance(n, str) and n for n in picked) or len(set(picked)) != x):
             raise ValueError(f"明灭X={x}必须显式指定{x}件互不重复的遗物")
         for name in picked:
-            matches = [item for item in owned if item.name == name]
-            if len(matches) != 1:
+            if name not in owned:
                 raise ValueError(f"明灭必须唯一指定目标持有的遗物：{name}")
-            if matches[0].is_eternal and target is not actor:
+            if owned[name].is_eternal and target is not actor:
                 raise ValueError(f"【偏执】遗物「{name}」只能由持有者本人操作")
         return x, list(picked)
 
@@ -1964,14 +1979,10 @@ class DaowenEffectMixin:
                                       "lost": burned})
         if "relic_toggle" in calc and target_effect_allowed(target):
             names = [str(n) for n in (calc.get("relic_names") or []) if n]
-            pool = self.state.held_relics(target, operator=caster)
+            pool = self.mingmie_choices(target)
             changed = []
-            for relic in pool:
-                if relic.name not in names:
-                    continue
-                # 2026-12-11 用户裁定：偏执遗物别人不能改变其启用状态；只有持有者本人可以操作。
-                if bool(getattr(relic, "is_eternal", False)) and target is not caster:
-                    continue
+            for key in names:
+                relic = pool[key]
                 relic.enabled = not bool(getattr(relic, "enabled", True))
                 changed.append({"name": relic.name, "enabled": bool(relic.enabled)})
             result["effects"].append({"type": "relic_toggle", "target": target.name,

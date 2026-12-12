@@ -78,14 +78,8 @@ def _cast_innate_attack(engine: GameEngine, actor_ref: str) -> dict[str, Any] | 
         instance = actor.dao_wen.get(name)
         if instance is None or not instance.can_use():
             continue
-        # X 取"伤害总额最大"的那一档：阴阳每击伤害＝**支付后**的当前法力，
-        # 所以一次付清（X=法力）会打出 0 点——总伤＝(法力−X)×X，在 X≈法力/2 处取峰。
-        mana = int(actor.current_mana)
-        best_x, best_damage = 0, 0
-        for candidate in range(1, mana + 1):
-            total = (mana - candidate) * candidate
-            if total > best_damage:
-                best_x, best_damage = candidate, total
+        # 阴阳默认 X 击各 X 点，最大总伤取可支付的最大 X。
+        best_x = int(actor.current_mana)
         if best_x < 1:
             continue
         result = engine.execute_action("use_daowen", {

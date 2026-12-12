@@ -291,7 +291,7 @@ def test_self_kill_rule_has_teeth():
 def test_ffa_kill_is_rewarded():
     """击杀对手 = 加分（适应度里含击杀项，且赢家不为 0）。"""
     res = arena.run_match(_lineup(2), dict(arena.DEFAULT_WEIGHTS), seed=0, max_rounds=8,
-                          setup=lambda e: setattr(e.state.enemies[1], "current_hp", 1))
+                          setup=lambda e: setattr(e.state.enemies[0], "current_hp", 1))
     killer = [i for i, s in res["stats"].items() if s["kills"] > 0]
     assert killer, "应当出现击杀"
     assert res["stats"][killer[0]]["self_kill"] is False

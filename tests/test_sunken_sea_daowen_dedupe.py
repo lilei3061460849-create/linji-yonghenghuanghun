@@ -51,5 +51,5 @@ def test_deleted_sunken_sea_daowen_and_panel_tags_are_gone():
     assert "扭曲都市专属（7）" in index
     assert "沉沦海专属（8）" in index  # 补【涌潮】
     assert "鲛族专属（2）" in index
-    assert "褪鳞蟹（264/18/3，唤潮，庇护，遗物【减速】）" in dungeon
+    assert "褪鳞蟹（264/18/3，唤潮，庇护）" in dungeon
     assert "珊瑚囚徒（276/20/3，唤潮，蜃景，连击，庇护）" in dungeon

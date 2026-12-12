@@ -43,6 +43,26 @@ def _decline_trigger_choices(option: dict) -> dict:
     }
 
 
+def choose_daowen_extras(option: dict, out: dict) -> None:
+    """自动行动者根据最终目标、X 和准备快照选具体参数；手动提交不代填。"""
+    schema = option.get("extra_choice_schema", {})
+    ref = out.get("target_ref")
+    if "identity" in schema:
+        out["identity"] = "造物"
+    if "relic_names" in schema:
+        names = schema["relic_names"]["options"].get(ref, [])
+        x = min(int(out.get("x") or option.get("x") or 1), len(names))
+        if option.get("x_free"):
+            out["x"] = x
+        out["relic_names"] = names[:x]
+    if "item_name" in schema:
+        items = schema["item_name"]["options"].get(ref, [])
+        if items:
+            out["item_name"] = items[0]
+    if "freeze_daowen" in schema:
+        out["freeze_daowen"] = schema["freeze_daowen"]["options"].get(ref, [])[:1]
+
+
 def daowen_submission(option: dict, *, target_ref: Optional[str] = None,
                       dodge: bool = False, blood_shadow: bool = False,
                       trigger_decisions: Optional[dict] = None) -> dict:
@@ -59,12 +79,11 @@ def daowen_submission(option: dict, *, target_ref: Optional[str] = None,
         for spell_name, decision in spells.items():
             if spell_name in out["trigger_spell_choices"][holder_ref]:
                 out["trigger_spell_choices"][holder_ref][spell_name] = decision
-    if "identity" in option.get("extra_choice_schema", {}):
-        out["identity"] = "造物"
     if option.get("requires_target"):
         if target_ref is None:
             target_ref = option["target_options"][0]["ref"]
         out["target_ref"] = target_ref
+    choose_daowen_extras(option, out)
     if option.get("dodge_submission") == "per_target":
         # 波及：必须恰好提交 X 个目标（多提交/少提交都会被拒）。
         # 实现本来就在 engine/ai_rules.py，sim/monster_targets.py 只是再导出。

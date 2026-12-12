@@ -191,6 +191,8 @@ def _monster_daowen_submission(e, actor, option):
     }
     if option["requires_target"]:
         dao["target_ref"] = pick_monster_daowen_target(e, actor["actor_ref"], option)
+        from engine.monster_phase_submit import choose_daowen_extras
+        choose_daowen_extras(option, dao)
     if option.get("dodge_submission") == "per_target":
         dao["dodge_targets"] = pick_wave_dodge_targets(option)
     return dao

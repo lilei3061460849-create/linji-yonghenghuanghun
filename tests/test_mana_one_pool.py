@@ -104,7 +104,7 @@ def test_round_start_does_not_refill():
     r = begin_round(e)
     assert r["success"], r
     assert [x for x in r["result"].get("effects", [])
-            if x.get("type") == "mana_refill"] == [], "一池制：不得有回填条目"
+            if isinstance(x, dict) and x.get("type") == "mana_refill"] == [], "一池制：不得有回填条目"
     assert p.current_mana == 1, f"回始不得回填，实{p.current_mana}"
 
 

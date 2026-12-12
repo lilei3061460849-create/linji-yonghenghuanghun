@@ -68,3 +68,14 @@ def test_holder_can_toggle_and_use_protected_relic_but_outsider_cannot_rust_it()
     result = engine.execute_action('use_relic', {'name': item.name})
     assert result['success'], result
     assert item.current_uses == 1 and player.current_mana > 0
+
+
+def test_mingmie_duplicate_names_only_toggle_the_selected_copy():
+    engine, player, target, _ = _engine()
+    target.relics = [Relic('甲', current_uses=1, max_uses=3), Relic('甲', tags=['偏执'])]
+    options = engine.combat.daowen_extra_choice_schema(player, '明灭')['relic_names']['options']['enemy:0']
+    assert len(options) == 1
+    result = _cast(engine, '明灭', 1, relic_names=options)
+    assert result['success'], result
+    assert [item.enabled for item in target.relics] == [False, True]
+    assert all(item.name == '甲' for item in target.relics)

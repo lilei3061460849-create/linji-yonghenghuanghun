@@ -609,13 +609,8 @@ class PlaceholderBackend(AIBackend):
                                holder: {spell["spell_name"]: {"use": False} for spell in spells}
                                for holder, spells in option.get("trigger_spell_options", {}).items()}}
                     if option["requires_target"]: dao["target_ref"] = option["target_options"][0]["ref"]
-                    if option.get("resolves_as") == "变形":
-                        dao["identity"] = "造物"
-                    if option.get("resolves_as") == "冰冻":
-                        ice_schema = option.get("extra_choice_schema", {}).get("freeze_daowen", {})
-                        ice_options = ice_schema.get("options", {}).get(dao.get("target_ref"), [])
-                        # 怪物冷却型道纹固定X=1；prepare已排除0种道纹的目标。
-                        dao["freeze_daowen"] = list(ice_options[:1])
+                    from .monster_phase_submit import choose_daowen_extras
+                    choose_daowen_extras(option, dao)
                     if option.get("resolves_as") in {"流动", "遗忘"}:
                         extra_schema = option.get("extra_choice_schema", {})
                         status_options = extra_schema.get("status_indices", {}).get("options", {})

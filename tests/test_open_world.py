@@ -2185,12 +2185,8 @@ def test_seeded_open_world_run_reaches_crown_ending_and_exports_engine_events():
     """
     from engine.world import CROWN_HOLD_WORLD_TURNS
 
-    # 2026-12-02 裁定 B 后轮回者不再自带普攻（攻击须经【太极】修习，获取途径待裁定），
-    # 原 seed=2 的结局变为"玩家阵亡"；按本用例的约定换钉一个仍把冠冕带出副本的种子。
-    # 2026-12-07（Issue #150）：阴阳取最大总伤 X、招架改为【庇护】衍生道纹后，
-    # 原 seed=23 的结局同样变成"玩家阵亡"；本用例要求"整局含至少一场真实遭遇战"，
-    # 故换钉 seed=91（玩家赢下 1 场遭遇战，30 条战斗事件，第 20 世界回合带冠冕离场）。
-    crown_seed = 91
+    # 阴阳按 X² 选择最大可支付 X；此种子含真实遭遇和持冠离场。
+    crown_seed = 4
     replay = run_playthrough(crown_seed, include_winner_snapshot=True,
                              blood_points=11, speed_points=6, mana_points=8)
     final = replay["final_state"]
@@ -2293,12 +2289,9 @@ def test_replay_terminates_on_a_crown_ending_instead_of_hanging():
     2026-10-31：世界层强制会合死斗已删除，这里退化为"跑完整局、终局合法、
     导出可校验"——不再要求世界自己把两名幸存者拽到地图中心。
     """
-    # 2026-11-01：开局池换血（透支出生自带、操作/迟滞入环）后，原种子 8 会在
-    # 地图遭遇里阵亡；改用仍能走到冠冕的种子，断言口径不变。
-    # 2026-12-02：裁定 B 后轮回者不再自带普攻（攻击须经【太极】修习），种子 4 改为
-    # 地图遭遇阵亡；同样换钉一个仍走到冠冕离场的种子（含 world_wait、含 1 场遭遇）。
+    # 此种子实际进入等待分支，再以冠冕离场；不把战斗次数当作等待的前提。
     replay = run_playthrough(
-        seed=32, region="龙心谷", player_name="测试轮回者",
+        seed=1, region="龙心谷", player_name="测试轮回者",
         blood_points=11, speed_points=6, mana_points=8,
     )
 

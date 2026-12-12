@@ -185,16 +185,15 @@ def test_innate_attack_fallback_uses_yinyang_when_taiji_is_missing():
     assert INNATE_ATTACK_FALLBACK == ("阴阳",)
 
 
-def test_innate_attack_fallback_never_dumps_all_mana():
-    """阴阳每击伤害＝**支付后**法力，X＝全部法力会打出 0 点：必须取总伤峰值那一档。"""
+def test_innate_attack_fallback_uses_x_squared_budget():
+    """未指定分配时 X 次各 X 点，与支付后的剩余法力无关。"""
     engine = _FakeEngine(player_daowen={"阴阳": _FakeDaoWen()}, mana=3)
     result = _cast_innate_attack(engine, "player:0")
     assert result is not None
     params = engine.calls[0]["params"]
     assert params["daowen_name"] == "阴阳"
     assert params["target_ref"] == "enemy:0"
-    # 3 法力：X=1 → (3−1)×1=2；X=2 → (3−2)×2=2（并列取先到的更小 X）
-    assert params["x"] == 1
+    assert params["x"] == 3
 
 
 def test_innate_attack_fallback_reports_none_when_unusable():

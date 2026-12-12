@@ -71,16 +71,7 @@ def _pick_monster_daowen(engine, actor):
     （DM裁定2026-08-18：自保→输出→控制→机制，含半血/收割/连续压制修正）。
     本文件仅保留候选过滤与空候选回退的原有语义。
     """
-    # 先天道纹（聚能／召唤／日灼／月蚀）人人出生自带。聚能／召唤只把出手/法力换成资源或造物、
-    # 不直接改变战场；日灼／月蚀被【太极】攻击严格占优（每击同源、总伤上限不更高、还要额外付
-    # 速度／法力）。自动角色能攻击时不为它们花掉出手机会，故从候选里摘掉（摘空 → 照常提交攻击）。
-    # 名字按注册名与 resolves_as 双向取（2026-11-01 教训：写旧名【透支】等于过滤永远不生效）。
-    # 裁定 B（2026-12-02）：攻击＝【太极X】付 2X 出手，出厂出手 1 → 攻击不了（base_attack_actions=0）。
-    # 攻击不了时与 ai_player.PlaceholderBackend 同口径：聚能／召唤仍摘掉，日灼／月蚀留作兜底。
-    # 2026-12-09：攻击出手为 0 且摘空（怪只剩聚能／召唤）时必须保留原候选——交空过
-    # （daowen=null）会被引擎按「空过不占出手」放行，怪物永远「还能出手」，交替驱动
-    # 空转到 round_end 判无效（测试实证：断角羊 seed30601）。摘空即回退，让怪至少
-    # 花掉一次真实出手（聚能换资源也算推进战局）。
+    # 优先直接生效的道纹。没有其他选择时保留资源和召唤选项。
     if actor.get("attack_target_options") and int(actor.get("base_attack_actions") or 0) > 0:
         actor["daowen_options"] = [o for o in actor.get("daowen_options", [])
                                    if o.get("resolves_as", o.get("name")) not in INNATE_DAOWEN]
@@ -377,6 +368,8 @@ def _resolve_monster_turn(engine):
       4. 全部重试有界（len(actors)+2），不收敛才把失败交上层（判无效局）。
     """
     import re as _re
+    # 救赎与发现队列也阻塞跳过，必须先结算。
+    _resolve_pending_choices(engine)
     # 所有战斗共用交替优先权；调用方结束我方决策后，显式交出剩余优先权。
     # 若轮回者一侧本回合已经交过优先权（`_ended_turn_sides` 已有记录），再【跳过】
     # 会被引擎按「所在阵营已结束本回合」拒绝——这一步只在还没交权时才做。
@@ -391,10 +384,6 @@ def _resolve_monster_turn(engine):
     if engine.state.combat_subphase == "await_round_end":
         return {"success": True, "skipped": True,
                 "result": {"details": [], "player_dead": not engine.state.player.is_alive}}
-    # 等待结算池（发现遗物/道具等）会门禁 prepare_monster_phase。以前先手固定归轮回者，
-    # 这些池总能在玩家出手前被清掉；先手改为通用规则后，怪物可能先手，池子会先挡住
-    # 怪物阶段（实测报「必须先从发现候选中选择1件遗物」）。驱动在此清一次。
-    _resolve_pending_choices(engine)
     prepared = engine.execute_action("prepare_monster_phase", {})
     if not prepared.get("success"):
         return prepared
@@ -436,10 +425,10 @@ def _resolve_monster_turn(engine):
                 dao = {"name": option["name"], "dodge": False, "blood_shadow": False,
                        "trigger_spell_choices": {holder: {sp["spell_name"]: {"use": False} for sp in spells}
                                                  for holder, spells in option.get("trigger_spell_options", {}).items()}}
-                if option.get("resolves_as") == "变形":
-                    dao["identity"] = "造物"
                 if option["requires_target"]:
                     dao["target_ref"] = pick_monster_daowen_target(engine, actor["actor_ref"], option)
+                    from engine.monster_phase_submit import choose_daowen_extras
+                    choose_daowen_extras(option, dao)
                 if option["dodge_submission"] == "per_target":
                     from sim.monster_targets import pick_wave_dodge_targets
                     dao["dodge_targets"] = pick_wave_dodge_targets(option)

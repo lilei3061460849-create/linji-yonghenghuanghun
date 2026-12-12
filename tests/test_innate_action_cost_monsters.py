@@ -108,3 +108,32 @@ def test_monster_summon_allocation_is_advertised_and_honored():
     _resolve(engine, prepared, monster, dao={"name": "召唤", "creation_mana_limit": 1})
     creation = next(e for e in engine.state.enemies if e.entity_type == "造物")
     assert (creation.mana_limit, creation.blood_limit) == (1, 6)
+
+
+def test_monster_submission_provides_distinct_mingmie_choices():
+    from engine.models import Relic
+    from engine.monster_phase_submit import daowen_submission
+    engine, _, monster = _engine()
+    _only(monster, '明灭')
+    engine.state.relics = [Relic('甲'), Relic('甲'), Relic('乙', tags=['偏执'])]
+    prepared = engine.combat.prepare_monster_phase()
+    option = prepared['actors'][0]['daowen_options'][0]
+    dao = daowen_submission(option, target_ref='player:0')
+    assert len(set(dao['relic_names'])) == dao['x'] == 2
+    _resolve(engine, prepared, monster, dao=dao)
+    assert [r.enabled for r in engine.state.relics] == [False, False, True]
+    assert monster.current_hp == 36
+
+
+def test_monster_yinyang_can_use_all_mana_and_consumes_control_per_hit():
+    from engine.daowen import DaoWenEngine
+    engine, player, monster = _engine(monster_mana=4)
+    _only(monster, '阴阳')
+    calc = DaoWenEngine.calculate_caozuo(4, monster)
+    engine.combat.apply_daowen_effect('操纵', calc, player, monster)
+    prepared = engine.combat.prepare_monster_phase()
+    assert prepared['actors'][0]['daowen_options'][0]['max_x'] == 4
+    _resolve(engine, prepared, monster, dao={'name': '阴阳', 'target_ref': 'player:0',
+             'controller_ref': 'player:0', 'dodge': False, 'blood_shadow': False})
+    assert monster.current_mana == 0 and player.current_hp == 64
+    assert not monster.has_status('操纵')

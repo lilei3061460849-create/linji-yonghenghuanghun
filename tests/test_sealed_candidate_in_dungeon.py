@@ -132,7 +132,7 @@ def test_sealed_candidate_fights_in_dungeon():
             break
         _drain_redemption()
         for _ in range(12):
-            if e.state.combat_subphase == "await_round_end":
+            if e.state.phase != "in_combat" or e.state.combat_subphase == "await_round_end":
                 break
             _drain_redemption()
             if not e.state.player or not e.state.player.is_alive:
@@ -140,6 +140,9 @@ def test_sealed_candidate_fights_in_dungeon():
             mp = _resolve_monster_turn(e)
             assert mp["success"], mp
         if not e.state.player or not e.state.player.is_alive:
+            break
+        if e.state.phase == "pre_battle":  # 【逃离】已达标，不再提交回终。
+            survived = True
             break
         _drain_redemption()
         assert e.execute_action("round_end", {})["success"]

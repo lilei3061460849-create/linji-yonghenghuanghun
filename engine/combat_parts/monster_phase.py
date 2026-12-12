@@ -427,7 +427,7 @@ class MonsterPhaseMixin:
             return False
         # 出手代价（【聚能】2X 次；【召唤】0 次）：付不起就不公布，与玩家侧
         # available_actions 的候选上限同口径。
-        action_cost = int(calc.get("action_cost", 0) or 0)
+        action_cost = int(calc.get("action_cost", 1) or 0)
         if action_cost > max(0, self.single_round_action_count(caster) - caster.actions_used_this_round):
             return False
         if calc.get("cost_type") == "消耗" and calc.get("cost", 0) > 0:
@@ -449,24 +449,6 @@ class MonsterPhaseMixin:
     # 「上限只受法限或者代价限制」。试探上限时逐个 X 递增，取第一个付不起的 X 之前的值。
     # 代价随 X 单调递增（杀伐 X² 之类的超线性亦然），故首次失败即可停止，不必二分。
     _DAOWEN_X_PROBE_CAP = 30
-
-    def _monster_damage_max_x(self, monster: Entity, effective_name: str,
-                              target: Entity, max_x: int) -> int:
-        """伤害随 X 递减的道纹（当前只有【阴阳】）：取总伤最大的 X。
-
-        【阴阳 X】造成 X 次伤害、每次等同支付后的当前法力，总伤＝X×(当前法力−X)，
-        故取 X = ⌊当前法力/2⌋ 并在 1..max_x 内收口。非本条道纹原样返回 max_x。
-        这是决策端的最优取值，不改变规则允许的 X 范围。
-        """
-        if effective_name != "阴阳" or max_x <= 0:
-            return max_x
-        mana = max(0, int(getattr(monster, "current_mana", 0) or 0))
-        best_x, best_total = 1, -1
-        for x in range(1, max_x + 1):
-            total = x * max(0, mana - x)
-            if total > best_total:
-                best_x, best_total = x, total
-        return best_x
 
     def _monster_max_daowen_x(self, monster: Entity, effective_name: str, target: Entity,
                               hard_cap: int | None = None) -> int:
@@ -495,10 +477,6 @@ class MonsterPhaseMixin:
                 if calc.get("cost_mutation", 0) >= headroom:
                     break
             best = x
-        # 【阴阳】的伤害随"支付后法力"递减（X×(当前法力−X)），"取可负担上限"会
-        # 主动选到 0 伤害；怪物自主选择时收口到给出最大总伤的 X。
-        if effective_name == "阴阳":
-            best = self._monster_damage_max_x(monster, effective_name, target, best)
         return best
 
     @staticmethod
@@ -781,6 +759,15 @@ class MonsterPhaseMixin:
                 return {"monster": monster.name, "daowen_skipped": name,
                         "reason": mana_error, "trigger_spell_logs": trigger_logs}
 
+        # 生命支付可能触发救赎并使全场出手加成失效，不能事后倒查已经成交的预算。
+        # 出手记账按条文（2026-12-02 用户裁定，任何角色同口径）：calc["action_cost"]
+        # 给出本次发动占用几次出手——【聚能】2X、【召唤】0；没有该键的道纹仍是 1 次。
+        # prepare 探测与反应后预检（_monster_can_pay_calc_cost）已按同一口径过滤，
+        # 这里再守一次预算，超付即整次提交回滚。
+        action_cost = max(0, int(calc.get("action_cost", 1) or 0))
+        if monster.actions_used_this_round + action_cost > self.single_round_action_count(monster):
+            raise ValueError(f"{monster.name}剩余出手不足以发动【{name}X={effective_x}】（需{action_cost}次）")
+        monster.actions_used_this_round += action_cost
         # 残韵改写只替换本次结算：不支付源道纹代价，也不将源道纹记为已激活。
         if rewritten_as:
             consumed = self.consume_resonance_rewrite(monster, name)
@@ -803,14 +790,6 @@ class MonsterPhaseMixin:
             # 道纹递增（升级）机制已废止。X 恒为面板/借用时写定的值，
             # 重复发动按同一 X 计费，不再随发动次数累加。
         monster.mark_daowen_used(effective_name)
-        # 出手记账按条文（2026-12-02 用户裁定，任何角色同口径）：calc["action_cost"]
-        # 给出本次发动占用几次出手——【聚能】2X、【召唤】0；没有该键的道纹仍是 1 次。
-        # prepare 探测与反应后预检（_monster_can_pay_calc_cost）已按同一口径过滤，
-        # 这里再守一次预算，超付即整次提交回滚。
-        action_cost = max(0, int(calc.get("action_cost", 1) or 0))
-        if monster.actions_used_this_round + action_cost > self.single_round_action_count(monster):
-            raise ValueError(f"{monster.name}剩余出手不足以发动【{name}X={effective_x}】（需{action_cost}次）")
-        monster.actions_used_this_round += action_cost
         self.consume_tamper(monster,tamper_rule)
         self.pay_daowen_cooldown(effective_name,calc,monster)
         aoe_targets_override = None
@@ -1205,14 +1184,17 @@ class MonsterPhaseMixin:
                     option for option in expected[actor_ref]["daowen_options"]
                     if option["name"] == dao_obj["name"]
                 )
-                name = prepared_option.get("effective_name") or dao_obj["name"]
+                name = prepared_option.get("resolves_as") or dao_obj["name"]
+                selected_x = dao_obj.get("x") if prepared_option.get("x_free") else None
+                if selected_x is not None and (type(selected_x) is not int):
+                    raise ValueError(f"道纹【{name}】的x必须是整数")
                 selections = self.plan_selections(monster, self.selection_count(
-                    name, int(dao_obj.get("x", 1)), prepared_option.get("requires_target")
+                    name, selected_x or prepared_option["x"], prepared_option.get("requires_target")
                     or name in ("共罪", "波及")), {"controller_ref": submitter_ref, **dao_obj})
                 dao_result = self._resolve_monster_daowen_choice(
                     monster, dao_obj, refs, activated, prepared_option,
                 )
-                if dao_result.get("daowen_activated"):
+                if dao_result.get("daowen_activated") and not dao_result.get("interrupted_by_spell"):
                     self.commit_selections(monster, selections)
                 dao_cast = dao_cast or bool(dao_result.get("daowen_activated"))
                 results.append(dao_result)
