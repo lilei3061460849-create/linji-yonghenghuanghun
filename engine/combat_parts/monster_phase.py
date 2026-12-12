@@ -748,9 +748,12 @@ class MonsterPhaseMixin:
         # prepare 探测与反应后预检（_monster_can_pay_calc_cost）已按同一口径过滤，
         # 这里再守一次预算，超付即整次提交回滚。
         action_cost = max(0, int(calc.get("action_cost", 1) or 0))
-        if monster.actions_used_this_round + action_cost > self.single_round_action_count(monster):
-            raise ValueError(f"{monster.name}剩余出手不足以发动【{name}X={effective_x}】（需{action_cost}次）")
-        monster.actions_used_this_round += action_cost
+        if action_cost > 0:
+            budget_error = self.consume_action_budget(
+                monster, action_cost, action_label=f"【{name}X={effective_x}】",
+                action_type="use_daowen", apply_longxi=False)
+            if budget_error:
+                raise ValueError(budget_error["error"])
         # 残韵改写只替换本次结算：不支付源道纹代价，也不将源道纹记为已激活。
         if rewritten_as:
             consumed = self.consume_resonance_rewrite(monster, name)
@@ -1236,10 +1239,11 @@ class MonsterPhaseMixin:
                 if len(hits) != hits_per_action:
                     raise ValueError(f"{monster.name}每个攻击出手必须提交{hits_per_action}次命中选择")
                 # 【太极】2X：一次攻击行动占 2 次出手（2026-12-02 用户裁定 B，怪物同口径）。
-                if (monster.actions_used_this_round + self.ATTACK_ACTION_COST
-                        > self.single_round_action_count(monster)):
-                    raise ValueError(f"{monster.name}剩余出手不足以支付一次攻击（需{self.ATTACK_ACTION_COST}）")
-                monster.actions_used_this_round += self.ATTACK_ACTION_COST
+                budget_error = self.consume_action_budget(
+                    monster, self.ATTACK_ACTION_COST, action_label="攻击",
+                    action_type="attack", apply_longxi=False)
+                if budget_error:
+                    raise ValueError(budget_error["error"])
                 legal_attack_options = {
                     target["ref"]: target for target in expected[actor_ref]["attack_target_options"]
                 }

@@ -929,6 +929,46 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         n -= max(0, int(getattr(entity, "heavy_shackles_action_penalty", 0)))
         return max(0, n)
 
+    def consume_action_budget(
+        self, entity: Entity, count: int, *, action_label: str | None = None,
+        action_type: str | None = None, apply_longxi: bool = True,
+    ) -> Optional[dict]:
+        """主动行动共用的资格、反应与出手预算结算入口。
+
+        apply_longxi=False 仅供已在本行动入口结算过龙息的怪物阶段复用预算门禁。
+        """
+        if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+            return {"success": False, "error": "出手消耗必须是正整数"}
+        if self.chenni_round_blocked(entity):
+            return {"success": False,
+                    "error": f"{entity.name}的本次回合已被【沉溺】中断"}
+        if (self._spell_stack and not self._resuming_spell_stack
+                and self.out_of_turn_blocked(entity)):
+            return {"success": False,
+                    "error": f"{entity.name}被【必中】封锁回合外行动，无法插队"}
+        if not self.can_act(entity, action_type=action_type):
+            return {"success": False, "error": f"{entity.name}当前无法出手"}
+        if apply_longxi:
+            breath = self.apply_opposing_longxi(entity)
+            if breath and not entity.is_alive:
+                return {"success": False, "error": f"{entity.name}被龙息命零",
+                        "dragon_breath": breath}
+        budget = self.single_round_action_count(entity)
+        cost = count + max(0, int(getattr(entity, "action_cost_penalty", 0) or 0))
+        remaining = max(0, budget - entity.actions_used_this_round)
+        if entity.actions_used_this_round + cost > budget:
+            if count == 1:
+                error = (f"{entity.name}本回合出手已用完"
+                         f"({entity.actions_used_this_round}/{budget}"
+                         + (f"，本次行动需{cost}次" if cost > 1 else "") + ")")
+            else:
+                what = action_label if action_label else f"{count}阶法术"
+                error = (f"{what}需一次付清{cost}次出手，{entity.name}本回合仅剩{remaining}次"
+                         f"({entity.actions_used_this_round}/{budget})")
+            return {"success": False, "error": error}
+        entity.actions_used_this_round += cost
+        return None
+
     def _current_context_timing(self) -> str:
         forced = getattr(self, "_forced_context_timing", "")
         if forced:
