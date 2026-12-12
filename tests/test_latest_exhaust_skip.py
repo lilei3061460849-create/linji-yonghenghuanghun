@@ -179,6 +179,20 @@ def test_skipped_actions_accumulate_and_can_pay_for_gather():
     assert player.bonus_actions_this_round == 0
 
 
+def test_legacy_entity_state_defaults_new_carried_action_fields():
+    _, player, _ = _engine()
+    legacy_state = player.__getstate__()
+    legacy_state.pop("saved_actions", None)
+    legacy_state.pop("bonus_actions_this_round", None)
+
+    restored = Entity.__new__(Entity)
+    restored.__setstate__(legacy_state)
+
+    assert restored.saved_actions == 0
+    assert restored.bonus_actions_this_round == 0
+    assert restored.to_dict()["saved_actions"] == 0
+    assert restored.to_dict()["bonus_actions_this_round"] == 0
+
 def test_ended_side_cannot_start_action_and_spell_windows_auto_pass():
     engine, player, monster = _engine(player_extra=2)
     assert _daowen(engine, "player:0", "enemy:0")["success"]
