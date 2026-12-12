@@ -172,8 +172,12 @@ def _verb_mana(combat, spec, ctx):
     delta = int(spec.get("delta", spec.get("amount", 0)))
     if delta > 0:
         # 2026-10-08：走统一入口，【勾魂】（无法获得[法力]）期间增益不生效
+        before = target.current_mana
         target.gain_mana(delta)
         combat.clamp_immortal_body(target)
+        gained = target.current_mana - before
+        if gained:
+            combat._record_mana_change_event(target, gained, spec.get("ctx"))
         return {"delta": delta, "gained": delta, "lost": 0,
                 "current_mana": target.current_mana}
     if delta < 0:

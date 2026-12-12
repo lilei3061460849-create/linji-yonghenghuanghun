@@ -53,18 +53,21 @@ def test_lamp_zero_from_fatigue_grants_15(tmp_path):
     assert p.shield == 15
 
 
-def test_lamp_zero_from_dodge_grants_3_plus_15(tmp_path):
-    """边界：闪避1→0，闪避句+3，归零句+15。"""
+def test_lamp_zero_from_mana_payment_grants_15(tmp_path):
+    """边界：支付法力到0，归零句+15；闪避本身不再触发3点格挡。"""
     e = _engine(tmp_path, "bell_dodge")
     begin_battle(e)
     p, m = e.state.player, e.state.enemies[0]
     e.state.relics.append(Relic("避风铃", ""))
-    p.current_speed = 1
+    p.current_mana = 1
     p.shield = 0
-    extra = e.combat._spend_dodge_speed(p)
-    assert p.current_speed == 0
-    assert extra["avoid_wind_shield"] == 3
-    assert p.shield == 18
+    e.combat.pay_numeric_cost(p, "法力", 1)
+    assert p.current_mana == 0
+    assert p.shield == 15, "当前法力归零：+15格挡"
+    # 闪避句已按批次一裁定移除：闪避本身不再补3点格挡。
+    p.current_speed = 2
+    e.combat._spend_dodge_speed(p, relic_target_ref="enemy:0")
+    assert p.current_speed < 2 and p.shield == 15
 
 
 def test_lamp_already_zero_does_not_regrant(tmp_path):
@@ -148,18 +151,16 @@ def test_xijie_absent_does_not_steal_from_huifeng(tmp_path):
 # ---------- 焦黑发丝听命零 ----------
 
 def test_jiaohhei_on_bleed_death(tmp_path):
-    """正常路径：怪物因流血代价命零，焦黑发丝仍+2当前速度。"""
+    """正常路径：怪物因流血代价命零，焦黑发丝仍获得2点法力。"""
     e = _engine(tmp_path, "hair_bleed")
     begin_battle(e)
     p, m = e.state.player, e.state.enemies[0]
     e.state.relics.append(Relic("焦黑发丝", ""))
-    # 2026-09-13 全局上限：满速时 +2 会被吃掉，先腾空间再验"焦黑发丝触发了"
-    p.current_speed = max(0, p.speed_limit - 2)
-    speed = p.current_speed
+    p.current_mana = 0
     m.current_hp = 3
     e.combat._pay_bleed_cost(m, 5)
     assert not m.is_alive
-    assert p.current_speed == speed + 2
+    assert p.current_mana == 2
 
 
 def test_jiaohhei_sealed_does_not_trigger(tmp_path):
@@ -169,12 +170,10 @@ def test_jiaohhei_sealed_does_not_trigger(tmp_path):
     p, m = e.state.player, e.state.enemies[0]
     e.state.relics.append(Relic("焦黑发丝", ""))
     e.state.sealed_relics["焦黑发丝"] = 2
-    # 2026-09-13 全局上限：满速时 +2 会被吃掉，先腾空间再验"焦黑发丝触发了"
-    p.current_speed = max(0, p.speed_limit - 2)
-    speed = p.current_speed
+    p.current_mana = 0
     e.combat._apply_hostile_damage(m, m.current_hp + 10, source=p)
     assert not m.is_alive
-    assert p.current_speed == speed
+    assert p.current_mana == 0
 
 
 def test_jiaohhei_does_not_trigger_on_monster_mutation(tmp_path):
@@ -198,9 +197,7 @@ def test_jiaohhei_on_qianjingjia_reflect(tmp_path):
     begin_battle(e)
     p, m = e.state.player, e.state.enemies[0]
     e.state.relics.append(Relic("焦黑发丝", ""))
-    # 2026-09-13 全局上限：满速时 +2 会被吃掉，先腾空间再验"焦黑发丝触发了"
-    p.current_speed = max(0, p.speed_limit - 2)
-    speed = p.current_speed
+    p.current_mana = 0
     e.state.relics.append(Relic("千荆甲", ""))
     m.current_hp = 4
     e.combat._apply_hostile_damage(p, 10, source=m, ctx={
@@ -208,7 +205,7 @@ def test_jiaohhei_on_qianjingjia_reflect(tmp_path):
         "actor": m, "target": p, "mechanic": "damage", "subtype": "attack",
         "amount": 10, "tags": {"attack"}})
     assert not m.is_alive
-    assert p.current_speed == speed + 2
+    assert p.current_mana == 2
 
 
 # ---------- 寒冰法力听施加法力 ----------
@@ -238,3 +235,97 @@ def test_frost_mana_below_ten_no_stack(tmp_path):
     assert m.get_status_value("无力") == 0
     e.combat.note_mana_inflicted(p, m, 1)
     assert m.get_status_value("无力") == 1
+
+
+# ---------- 批次二（2026-12-12）：速度→法力迁移 ----------
+
+def test_farewell_inherits_departed_ally_mana_once(tmp_path):
+    """送别：朋友死亡时继承其剩余法力；同一人只结算一次。"""
+    from engine.models import Entity
+    e = _engine(tmp_path, "farewell")
+    begin_battle(e)
+    p = e.state.player
+    e.state.relics.append(Relic("送别", ""))
+    p.current_mana = 0
+    ally = Entity("阿七", "朋友", blood_limit=10, current_hp=10, current_mana=3)
+    ally.is_alive = False  # 死亡事实先行（_on_entity_death 只负责触发结算）
+    e.state.friends.append(ally)
+    e.combat._on_entity_death(ally, ctx={"timing": "test", "source": "测试", "source_type": "test"})
+    assert ally.current_mana == 0 and p.current_mana == 3
+    e.combat._on_entity_death(ally, ctx={"timing": "test", "source": "测试", "source_type": "test"})
+    assert p.current_mana == 3, "同一次死亡不得重复继承"
+
+
+def test_farewell_does_not_apply_to_monsters(tmp_path):
+    from engine.models import Entity
+    e = _engine(tmp_path, "farewell_mon")
+    begin_battle(e)
+    p = e.state.player
+    e.state.relics.append(Relic("送别", ""))
+    p.current_mana = 0
+    mon = Entity("怪", "怪物", blood_limit=10, current_hp=10, current_mana=4,
+                 mana_limit=4, attack_power=4, attack_count=1)
+    mon.is_alive = False
+    e.state.enemies.append(mon)
+    e.combat._on_entity_death(mon, ctx={"timing": "test", "source": "测试", "source_type": "test"})
+    assert p.current_mana == 0 and mon.current_mana == 4, "送别只认朋友/员工"
+
+
+def test_baisu_gear_doubles_mana_gain_not_speed(tmp_path):
+    e = _engine(tmp_path, "gear")
+    begin_battle(e)
+    p = e.state.player
+    e.state.relics.append(Relic("倍速齿轮", ""))
+    p.current_mana = 0
+    p.mana_limit = max(p.mana_limit, 10)
+    p.current_speed = 1
+    assert e.combat._gain_speed(p, 1) == 1, "齿轮不再翻倍速度"
+    assert p.gain_mana(2) == 4, "齿轮使实际获得的法力翻倍"
+
+
+def test_bell_shield_on_damage_absorbed_grants_3(tmp_path):
+    e = _engine(tmp_path, "bell_absorb")
+    begin_battle(e)
+    p, m = e.state.player, e.state.enemies[0]
+    e.state.relics.append(Relic("避风铃", ""))
+    p.shield = 100
+    p.current_speed = max(1, p.current_speed)
+    e.combat._apply_hostile_damage(p, 10, source=m)
+    assert p.shield == 93, "抵消10伤后再得3格挡"
+
+
+def test_kuixi_mana_after_spell_interrupt_only(tmp_path):
+    """窥隙法匣：成功中断法术后，下回合获得10点法力（不再听闪避）。"""
+    from engine.spell_execution import ExecutionStatus, InterruptReason, StepResult
+    e = _engine(tmp_path, "kuixi_interrupt")
+    begin_battle(e)
+    p = e.state.player
+    e.state.relics.append(Relic("窥隙法匣", ""))
+
+    class _Exec:
+        engine = e.combat
+        caster = p
+        status = ExecutionStatus.RUNNING
+        interrupt_reason = InterruptReason.NONE
+        interrupt_detail = ""
+
+    _Exec._stop = __import__("engine.spell_execution", fromlist=["x"]).SpellExecution._stop
+    _Exec._stop(_Exec(), ExecutionStatus.INTERRUPTED, InterruptReason.MANA_INSUFFICIENT, "x")
+    assert p._kuixi_pending_mana == 10
+
+
+def test_farewell_settles_on_friend_departure(tmp_path):
+    """送别：条文是「死亡或离场」，永久离场也要继承剩余法力。"""
+    from engine.models import Entity
+    e = _engine(tmp_path, "farewell_depart")
+    begin_battle(e)
+    p = e.state.player
+    p.mana_limit = 10
+    p.current_mana = 0
+    e.state.relics.append(Relic("送别", ""))
+    ally = Entity("阿七", "朋友", blood_limit=10, current_hp=10, current_mana=4,
+                  mana_limit=4)
+    e.state.friends.append(ally)
+    e.combat._bind_hp_hook(ally)
+    ally.depart_battle("还债")
+    assert ally.is_departed and p.current_mana == 4

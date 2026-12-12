@@ -179,7 +179,8 @@ def test_step6_shield_fully_absorbs_damage_no_true_damage(tmp_path):
     res = e.combat._apply_hostile_damage(p, 20, "普通", None)
     assert res["shield_absorbed"] == 20
     assert res["actual_damage"] == 0
-    assert p.shield == 5
+    # 2026-12-12 批次二：避风铃改为「成功抵消伤害后获得3格挡」，故 25-20+3=8。
+    assert p.shield == 8
     assert p.current_hp == hp_before, "格挡充足时生命不得扣除"
 
 

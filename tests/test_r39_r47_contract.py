@@ -465,8 +465,8 @@ def test_r45_all_current_named_consumable_handlers(tmp_path):
 # R46：事件遗物与统一触发
 
 def test_r46_normal_event_relic_battle_start_matrix(tmp_path):
-    # 攻次=当前速度：本条要测闪避/避风铃（当前速度归零才+15格挡），
-    # 必须留出速度余量，否则第一击闪避就归零、把避风铃误触发进断言。
+    # 攻次=当前速度。2026-12-12 批次二：避风铃已改判为「成功抵消伤害+3格挡 /
+    # 当前法力归零+15格挡」，闪避本身不再给格挡，这里只验回锋刀的失速 5 点伤害。
     engine = _engine(tmp_path); player, enemy = _combat(engine, attack_count=6)
     friend = Entity("F", "朋友", blood_limit=30, current_hp=30)
     engine.state.friends = [friend]
@@ -529,8 +529,8 @@ def test_r46_event_relic_round_and_battle_end_effects(tmp_path):
 
 
 def test_r46_boundary_death_dodge_dragon_and_might_triggers(tmp_path):
-    # 攻次=当前速度：本条要测闪避/避风铃（当前速度归零才+15格挡），
-    # 必须留出速度余量，否则第一击闪避就归零、把避风铃误触发进断言。
+    # 攻次=当前速度。2026-12-12 批次二：避风铃已改判为「成功抵消伤害+3格挡 /
+    # 当前法力归零+15格挡」，闪避本身不再给格挡，这里只验回锋刀的失速 5 点伤害。
     engine = _engine(tmp_path); player, enemy = _combat(engine, attack_count=6)
     friend = Entity("F", "朋友", blood_limit=30, current_hp=30)
     engine.state.friends = [friend]
@@ -538,13 +538,13 @@ def test_r46_boundary_death_dodge_dragon_and_might_triggers(tmp_path):
                            Relic("焦黑发丝", ""), Relic("龙威", "", tags=["龙族"])]
     engine.combat._spend_dodge_speed(player, "enemy:0")
     # 2026-11-02：回锋刀每次速度实际变化固定 5 点伤害（旧版 3×失去点数）。
-    assert player.shield == 3 and enemy.current_hp == 95
+    assert player.shield == 0 and enemy.current_hp == 95
     engine.state.relics.append(Relic("龙族血脉", "", tags=["龙族"]))
-    # 2026-09-13 全局上限：焦黑发丝的 +2 需要[速限]有空间，否则被上限吃掉。
-    player.speed_limit = max(player.speed_limit, player.current_speed + 2)
-    before_speed = player.current_speed
+    # 2026-12-12 批次二：焦黑发丝改为获得法力2，法限留出空间。
+    player.mana_limit = max(player.mana_limit, player.current_mana + 2)
+    before_mana = player.current_mana
     engine.combat._apply_hostile_damage(enemy, 1, source=player)
-    assert not enemy.is_alive and player.current_speed == before_speed + 2
+    assert not enemy.is_alive and player.current_mana == before_mana + 2
     enemy2 = Entity("M2", "怪物", blood_limit=20, current_hp=20, attack_count=1, attack_power=1)
     enemy2.dao_wen["杀伐"] = DaoWenInstance(DaoWen("杀伐", "", "", "", ""), 1)
     engine.state.enemies = [enemy2]

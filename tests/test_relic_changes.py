@@ -91,4 +91,4 @@ def test_relic_wording_uses_requested_concise_descriptions():
     assert "持有者" not in index
     assert "战斗被动" not in api
     assert '("噬伤血囊", "任意角色受到伤害时，你回复该次实际伤害的20%")' in api
-    assert '("倍速齿轮", "你获得速度时，实际获得的速度翻倍")' in api
+    assert '("倍速齿轮", "你获得法力时，实际获得的法力翻倍")' in api

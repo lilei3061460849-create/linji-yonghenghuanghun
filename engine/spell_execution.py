@@ -445,6 +445,16 @@ class SpellExecution:
         self.status = status
         self.interrupt_reason = reason
         self.interrupt_detail = detail
+        if (status == ExecutionStatus.INTERRUPTED and reason != InterruptReason.NONE
+                and not getattr(self, "_kuixi_noted", False)):
+            # 【窥隙法匣】（2026-12-12 批次一裁定）：每次成功中断法术后，下回合获得10点法力。
+            # 只记在成功中断（规则中断）上：系统失败（FAILED）与重放不重复记账。
+            self._kuixi_noted = True
+            engine = self.engine
+            if getattr(engine, "_relic_active", None) is not None and engine._relic_active(
+                    self.caster, "窥隙法匣"):
+                self.caster._kuixi_pending_mana = int(
+                    getattr(self.caster, "_kuixi_pending_mana", 0) or 0) + 10
 
     # -- 主驱动 --
     def _drive(self):

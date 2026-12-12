@@ -30,17 +30,19 @@ def _combat():
     return state, player, target, CombatEngine(state, DiceEngine())
 
 
-def test_baisu_gear_doubles_actual_speed_gain_and_respects_cap():
+def test_baisu_gear_doubles_actual_mana_gain_and_respects_cap():
     state, player, _, combat = _combat()
     state.relics.append(Relic(name="倍速齿轮", effect="", tags=[]))
 
-    assert combat._gain_speed(player, 2) == 4
-    assert player.current_speed == 7
+    player.current_mana = 0
+    assert player.gain_mana(2) == 4, "倍速齿轮：获得2 → 实际4"
+    assert player.current_mana == 4
 
-    assert combat._gain_speed(player, 1) == 2
-    assert player.current_speed == 9
-    assert combat._gain_speed(player, 1) == 1  # 最后1点受速限截断
-    assert player.current_speed == player.speed_limit == 10
+    # 封顶按声明翻倍后的值：先给足空间再验。
+    player.mana_limit = 20
+    player.current_mana = 10
+    assert player.gain_mana(6) == 10, "声明6×2=12，法限20只再容10"
+    assert player.current_mana == player.mana_limit
 
 
 def test_nixue_longlin_adds_actual_life_loss_to_damage_for_this_round():

@@ -239,25 +239,26 @@ def test_d_death_notification_is_idempotent():
     """同一实体多次死亡通知只产生一次 ENTITY_DIED 与一次死后效果。"""
     _, combat, player, enemy = _arena(enemy_hp=8)
     combat.state.relics = [Relic("焦黑发丝", "")]
-    player.current_speed = 5
+    player.current_mana = 5
+    player.mana_limit = max(player.mana_limit, 7)
 
     combat._apply_hostile_damage(enemy, 20, source=player, ctx={
         "timing": "player_action", "source": "杀伐", "source_type": "daowen",
         "actor": player, "target": enemy, "mechanic": "damage", "subtype": "daowen",
         "amount": 20, "tags": {"daowen"},
     })
-    speed_after_first = player.current_speed
+    mana_after_first = player.current_mana
 
     # 再从别的入口重复宣告死亡
     combat._on_entity_death(enemy)
     combat._check_hp_zero_death(enemy)
 
     assert len(_events(combat, CombatEventType.ENTITY_DIED)) == 1
-    assert player.current_speed == speed_after_first == 7, "焦黑发丝只能触发一次"
+    assert player.current_mana == mana_after_first == 7, "焦黑发丝只能触发一次"
 
 
 def test_d_dodge_grants_shield_once_through_engine_path():
-    """避风铃有 legacy(_note_dodge) 与 Hook 两套实现；引擎路径只能加一次 3 点格挡。"""
+    """2026-12-12 批次二：避风铃的「闪避+3格挡」已删，闪避本身不再补格挡。"""
     state, combat, player, _ = _arena()
     state.relics = [Relic("避风铃", "")]
     player.shield = 0
@@ -265,7 +266,7 @@ def test_d_dodge_grants_shield_once_through_engine_path():
 
     combat._spend_dodge_speed(player)
 
-    assert player.shield == 3, "旧逻辑 + Hook 双触发会变成 6"
+    assert player.shield == 0, "闪避不再触发避风铃"
     assert player.current_speed == 4
 
 
@@ -275,7 +276,8 @@ def test_e_unified_death_pipeline_from_hp_zero():
     """HP=0 → 统一命零判定 → ENTITY_DIED → 死后效果（焦黑发丝 / 尸体登记）。"""
     state, combat, player, enemy = _arena(enemy_hp=10)
     state.relics = [Relic("焦黑发丝", "")]
-    player.current_speed = 3
+    player.current_mana = 3
+    player.mana_limit = max(player.mana_limit, 5)
 
     detail = combat._apply_hostile_damage(enemy, 10, source=player, ctx={
         "timing": "player_action", "source": "杀伐", "source_type": "daowen",
@@ -287,8 +289,8 @@ def test_e_unified_death_pipeline_from_hp_zero():
     assert enemy._death_ctx["parent_event_id"] == "E-1"
     death_events = _events(combat, CombatEventType.ENTITY_DIED)
     assert len(death_events) == 1 and death_events[0].target_name == "M"
-    # 死后效果
-    assert player.current_speed == 5
+    # 死后效果（批次二：焦黑发丝获得法力2）
+    assert player.current_mana == 5
     assert enemy in state.dead_monsters
 
 

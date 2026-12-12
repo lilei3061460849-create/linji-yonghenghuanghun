@@ -383,6 +383,42 @@ class DamageDeathMixin:
                     return True
         return False
 
+    def _on_entity_departed(self, entity: Entity, reason: str = "") -> None:
+        """统一离场通知：朋友/员工永久离场时同样结算【送别】。"""
+        self._settle_farewell(entity)
+
+    def _settle_farewell(self, departed: Entity) -> None:
+        """【送别】：朋友/员工死亡或离场时，持有者继承其剩余法力。
+
+        死亡与永久离场走同一个结算点（`_on_entity_death` 与离场入口都会到这里）；
+        用持有者的 `farewell_settled[runtime_id]=剩余法力` 幂等，避免死亡管线
+        （离场→命零、两次通知）重复继承同一份法力。
+        """
+        if departed is None:
+            return
+        if not any(getattr(departed, "entity_type", "") == kind for kind in ("朋友", "员工")):
+            return
+        # 条文是「你的[朋友]或[员工]」：持有人在己方轮回者一侧，不看单位自己的 relics
+        # （朋友/员工自带遗物不继承该条）。
+        owner = self.state.player
+        if owner is None or owner is departed or not owner.is_alive:
+            return
+        if not self.state._relic_active(owner, "送别"):
+            return
+        rid = getattr(departed, "runtime_id", "")
+        if not rid:
+            return
+        settled = owner.farewell_settled
+        mana = max(0, int(getattr(departed, "current_mana", 0) or 0))
+        if rid in settled and settled[rid] >= mana:
+            return
+        settled[rid] = mana
+        if mana <= 0:
+            return
+        departed.current_mana = 0
+        gained = owner.gain_mana(mana)
+        self.clamp_immortal_body(owner)
+
     def _on_entity_hp_fallen(self, entity: Entity, old: int, new: int) -> None:
         """Entity.__setattr__ 兜底钩子：任何未被既有入口接管的生命下降都走这里。
 
@@ -984,6 +1020,7 @@ class DamageDeathMixin:
 
         previous_hp_loss_ctx = self._hp_loss_ctx
         self._hp_loss_ctx = damage_ctx
+        previous_shield = getattr(target, "shield", 0)
         try:
             detail = target.take_damage(
                 amount, apply_type,
@@ -993,6 +1030,11 @@ class DamageDeathMixin:
         finally:
             self._hp_loss_ctx = previous_hp_loss_ctx
         self._attach_damage_context(detail, damage_ctx, legacy_ctx)
+        # 【避风铃】（2026-12-12 批次一裁定）：每次成功抵消伤害后获得3点格挡。
+        absorbed = max(0, previous_shield - getattr(target, "shield", 0))
+        if absorbed > 0 and target.is_alive and self._relic_active(target, "避风铃"):
+            target.gain_shield(3)
+            detail["avoid_wind_shield"] = 3
         actual = detail.get("actual_damage", 0)
         actual_life_loss = max(0, detail.get("hp_before", target.current_hp)
                                - detail.get("hp_after", target.current_hp))
@@ -1130,6 +1172,8 @@ class DamageDeathMixin:
             return
         if getattr(entity, "_death_triggers_emitted", False):
             return
+        # 【送别】（2026-12-12 批次二裁定）：朋友/员工死亡或离场时，持有者继承其剩余法力。
+        self._settle_farewell(entity)
         parent = normalize_context(ctx)
         # 死因优先级：离场原因 > 调用方显式给出的死亡上下文 subtype > 兜底 hp_zero。
         # （【迷失】【迷失·命零】【凡庸】【尸爆】等特殊死因靠这一步才能留在 _death_ctx 里。）

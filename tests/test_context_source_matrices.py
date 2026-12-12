@@ -129,7 +129,7 @@ def test_heal_source_matrix_contexts_and_bottle_storage():
 
 
 def test_speed_source_matrix_contexts():
-    """同为当前速度变化：疲惫、闪避、道纹增速、焦黑发丝均记录speed_change。"""
+    """当前速度变化记 speed_change；焦黑发丝（批次二改判）改为记 mana_change。"""
     state, combat, player = _state_with_player(Relic("回锋刀", ""), Relic("焦黑发丝", ""))
     enemy = state.enemies[0]
 
@@ -149,18 +149,21 @@ def test_speed_source_matrix_contexts():
     assert player._speed_change_events[-1]["source"] == "超频"
     assert player._speed_change_events[-1]["amount"] == 3
 
+    # 2026-12-12 批次二：焦黑发丝改为获得法力2，不再改速度，归因改记 mana_change。
     enemy.current_hp = 0
     enemy.is_alive = False
-    # 2026-09-13 全局上限：满速时焦黑发丝的 +2 会被吃掉而不记事件；
-    # 本例验的是"来源归因写对了"，先腾出上限空间。
-    player.current_speed = max(0, player.speed_limit - 2)
+    player.current_mana = 0
+    player.mana_limit = 10
+    speed_events_before = len(player._speed_change_events)
     combat._on_entity_death(enemy, ctx={
         "timing": "player_action", "source": "杀伐", "source_type": "daowen",
         "actor": player, "target": enemy, "mechanic": "death", "subtype": "hp_zero",
         "event_id": "death-speed-matrix", "tags": {"death"},
     })
-    assert player._speed_change_events[-1]["source"] == "焦黑发丝"
-    assert player._speed_change_events[-1]["parent_event_id"] == enemy._death_ctx["event_id"]
+    assert player.current_mana == 2
+    assert len(player._speed_change_events) == speed_events_before, "焦黑发丝不再记速度"
+    assert player._mana_change_events[-1]["source"] == "焦黑发丝"
+    assert player._mana_change_events[-1]["parent_event_id"] == enemy._death_ctx["event_id"]
 
 
 def test_death_vs_leave_resolution_matrix(tmp_path):

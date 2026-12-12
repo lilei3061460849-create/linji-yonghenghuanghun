@@ -357,6 +357,43 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         events.append(record)
         return record
 
+    def _record_mana_change_event(
+        self, entity: Entity, amount: int,
+        ctx: Optional[EffectContext | dict] = None,
+    ) -> Optional[dict]:
+        """记录一次当前法力变化（来源归因），与 `_record_speed_change_event` 同构。
+
+        2026-12-12 批次二：焦黑发丝等遗物由速度改判为法力后，来源归因需要一条
+        法力账（`_mana_change_events`），供死亡上下文/来源矩阵按来源断言。
+        """
+        if entity is None or amount == 0:
+            return None
+        parent = normalize_context(ctx)
+        if parent is not None and (parent.subtype == "current_mana"
+                                   or parent.mechanic == "mana_change"):
+            mana_ctx = parent
+        else:
+            mana_ctx = make_context(
+                timing=parent.timing if parent else self._current_context_timing(),
+                source=parent.source if parent else "legacy_mana_change",
+                source_type=parent.source_type if parent else "legacy",
+                actor=parent.actor if parent else entity,
+                target=entity,
+                owner=parent.owner if parent else None,
+                mechanic="mana_change",
+                subtype="current_mana",
+                amount=amount,
+                tags=(set(parent.tags) if parent else {"legacy_context"}),
+                parent_event_id=parent.event_id if parent else None,
+            )
+        record = mana_ctx.to_dict()
+        events = getattr(entity, "_mana_change_events", None)
+        if events is None:
+            entity._mana_change_events = []
+            events = entity._mana_change_events
+        events.append(record)
+        return record
+
     def _gain_speed(
         self, entity: Entity, amount: int,
         ctx: Optional[EffectContext | dict] = None,
@@ -365,9 +402,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
             return 0
         if entity.has_status("加速"):
             amount *= 2
-        # 倍速齿轮：遗物只监听“实际获得速度”入口；与道纹【加速】可叠乘。
-        if self._relic_active(entity, "倍速齿轮"):
-            amount *= 2
+        # 倍速齿轮已按批次二裁定改为法力翻倍（见 gain_mana / 法力支付口），不再监听速度。
         before = entity.current_speed
         entity.current_speed += amount
         self.clamp_immortal_body(entity)
@@ -589,7 +624,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
 
         | | 避风铃 | 守夜灯 |
         | --- | --- | --- |
-        | 触发 | 每次**闪避**后（本函数）+ 当前速度**归零**时（`_on_speed_zero` 分支） | [回增]／[回终]相位，回合序号增加后统一结算 |
+        | 触发 | 每次**成功抵消伤害**后（`take_damage` 格挡吸收口）+ 当前法力**归零**时（法力支付口） | [回增]／[回终]相位，回合序号增加后统一结算 |
         | 资源 | 格挡（3 / 15） | 法力（= 增加后当前回合数） |
         | 结算层 | 战斗闪避管线 | 机制声明层（`engine/mechanisms/`） |
 
@@ -597,9 +632,6 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         闪避管线与相位管线焊在一起，改任一边都会牵动另一边。
         """
         extra = {}
-        if self._relic_active(entity, "避风铃"):
-            entity.gain_shield(3)
-            extra["avoid_wind_shield"] = 3
         if entity.has_status("急速"):
             entity._jisu_dodges = getattr(entity, "_jisu_dodges", 0) + 1
             if entity._jisu_dodges >= 2:
@@ -785,6 +817,12 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
 
     def _trigger_bifengling_zero(self, entity: Entity) -> None:
         """避风铃：当前速度归零时获得15点格挡。只认字段变为0。"""
+        if not self._relic_active(entity, "避风铃"):
+            return
+        entity.gain_shield(15)
+
+    def _trigger_bifengling_mana_zero(self, entity: Entity) -> None:
+        """避风铃：当前法力归零时获得15点格挡。只认支付后 从>0 变为0。"""
         if not self._relic_active(entity, "避风铃"):
             return
         entity.gain_shield(15)
@@ -1377,7 +1415,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
             seen_entities.add(id(e))
             if self.chenni_round_blocked(e):
                 continue
-            # 窥隙法匣：成功闪避时记下的法力只在下一回始领取，不与当次闪避即时结算。
+            # 窥隙法匣：成功中断法术后记下的法力只在下一回始领取，不与当次即时结算。
             # 它使用独立 pending；绝不能清理洞察状态的 _dongcha_pending。
             pending_kuixi = int(getattr(e, "_kuixi_pending_mana", 0) or 0)
             if pending_kuixi > 0 and self._relic_active(e, "窥隙法匣"):

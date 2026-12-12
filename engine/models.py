@@ -607,6 +607,22 @@ class Entity:
         self.departure_reason = reason
         self.is_alive = False
         self.removed_without_kill = True  # 兼容旧字段：离场一律不视为击杀
+        self._fire_departure(reason)
+
+    def _fire_departure(self, reason: str) -> None:
+        """离场通知（【送别】等以「死亡或离场」为口径的遗物在此结算）。
+
+        与 `_fire_hp_loss` 同一弱引用口径：只对本引擎自有的战斗实体上报，
+        模型层/深拷贝快照不触发。
+        """
+        eng = (self.__dict__.get("_hp_engine_ref")
+               or self.__dict__.get("_hp_intercept_ref"))
+        owner = eng() if eng is not None else None
+        if owner is None:
+            return
+        handler = getattr(owner, "_on_entity_departed", None)
+        if handler is not None:
+            handler(self, reason)
 
     # 【逃离】层数（2026-12-07 用户裁定）：达到「敌方法限−自身法限」即脱离本场战斗。
     # 未达门槛时保留并累计，不随回合清空；脱离后不再使用。
@@ -665,6 +681,10 @@ class Entity:
     battle_start_blood_limit: int = 0
     # 轮回者按开局分配和修行记账；无分配记录的实体及旧档按两维折算。
     earned_attribute_points: int | None = None
+
+    # 送别（永夜庭旧日回响三遗物）：自身[朋友]/[员工]死亡或离场时继承其剩余法力。
+    # 同一次死亡/离场只结算一次；继承量走 gain_mana（法限封顶），不重复计入。
+    farewell_settled: dict[str, int] = field(default_factory=dict)
 
     # 寒冰法力（初拥之夜遗物）：本回合内，持有该遗物者对我方发动道纹累计消耗的法力（含对自己发动）
     # 回始归零；每满10点使当前回合出手次数-1（以叠加"无力"状态实现）
@@ -1349,6 +1369,32 @@ class Entity:
         self.current_mana -= amount
         return True
 
+    def _relic_active_named(self, name: str) -> bool:
+        """实体层查询「本实体或其所属轮回者是否实际持有并启用该遗物」。
+
+        结算模型层仍从战斗引擎取权威判定（含封印、enabled），拿不到引擎时
+        退到本局遗物/自身遗物列表——与 `GameState._relic_active` 同一口径。
+        """
+        if self.has_status(name):
+            return True  # 旧实现经状态层挂载（读档兼容）
+        eng = (self.__dict__.get("_hp_engine_ref")
+               or self.__dict__.get("_hp_intercept_ref"))
+        owner = eng() if eng is not None else None
+        if owner is not None:
+            try:
+                return bool(owner.state._relic_active(self, name))
+            except Exception:
+                pass
+        holder = self.__dict__.get("_hp_state_ref")
+        state = holder() if holder is not None else None
+        if state is not None:
+            try:
+                return bool(state._relic_active(self, name))
+            except Exception:
+                pass
+        return any(getattr(r, "name", "") == name and getattr(r, "enabled", True)
+                   for r in (getattr(self, "relics", ()) or ()))
+
     def can_gain_mana(self) -> bool:
         """当前是否允许获得[法力]。
 
@@ -1368,6 +1414,9 @@ class Entity:
         """
         if amount <= 0:
             return 0
+        if self._relic_active_named("倍速齿轮"):
+            # 倍速齿轮（2026-12-12 批次二）：获得法力时，实际获得的法力翻倍。
+            amount *= 2
         if not self.can_gain_mana():
             return 0
         before = self.current_mana

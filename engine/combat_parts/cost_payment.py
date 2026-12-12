@@ -475,6 +475,9 @@ class CostPaymentMixin:
             before = payer.current_mana
             payer.current_mana = max(0, before - amount)
             detail = {"mana_before": before, "mana_after": payer.current_mana}
+            # 【避风铃】（2026-12-12 批次一裁定）：当前法力归零时获得15点格挡。
+            if before > 0 and payer.current_mana == 0:
+                self._trigger_bifengling_mana_zero(payer)
         elif cost_type in {"碎片", "假碎片"}:
             pool = self.state if payer is self.state.player else payer
             if cost_type == "碎片":

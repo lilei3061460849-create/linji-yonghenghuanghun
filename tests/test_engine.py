@@ -610,15 +610,18 @@ def test_relic_effects():
     from engine.combat import CombatEngine
     from engine.dice import DiceEngine
 
-    # 避风铃：闪避+3挡
+    # 避风铃（2026-12-12 批次二）：成功抵消伤害后+3格挡；闪避不再给格挡。
     st = GameState(); st.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60, speed_limit=8, current_speed=8)
     st.relics = [Relic(name="避风铃", effect="")]
     m = Entity(name="打手", entity_type="怪物", blood_limit=120, current_hp=120, attack_count=1, attack_power=10)
     st.enemies.append(m)
     combat = CombatEngine(st, DiceEngine())
     r = combat.resolve_attack(m, st.player, dodge=True)
-    assert r["dodge_success"] and st.player.shield == 3, f"避风铃应+3挡，实{st.player.shield}"
-    print("  ✓ 避风铃：闪避后+3格挡")
+    assert r["dodge_success"] and st.player.shield == 0, f"闪避不再给格挡，实{st.player.shield}"
+    st.player.shield = 50
+    combat._apply_hostile_damage(st.player, 10, source=m)
+    assert st.player.shield == 43, f"抵消10伤后应+3挡，实{st.player.shield}"
+    print("  ✓ 避风铃：抵消伤害后+3格挡")
 
     # 回锋刀：回始对敌造伤(3×失速)
     st2 = GameState(); st2.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60, speed_limit=8, current_speed=5)
