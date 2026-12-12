@@ -555,6 +555,8 @@ class Entity:
     departure_reason: str = ""   # 离场原因（雕塑/癌变/还债/救赎/逃跑/...）
     hp_lost_this_round: int = 0   # 本回合累计失去的生命（回始归零）
     actions_used_this_round: int = 0  # 本回合已消耗的出手次数（回始归零，用于出手预算校验）
+    saved_actions: int = 0  # 跳过后待结转到下一回合的剩余出手
+    bonus_actions_this_round: int = 0  # 本回合开始时结转的额外出手预算
     # 【沉重枷锁】只扣当前回合尚未使用的出手；回始归零，不累积到下回合。
     heavy_shackles_action_penalty: int = 0
     # 本场曾以该角色为目标的敌方 runtime_id；供沉重枷锁跳过触发查询。
@@ -1554,6 +1556,8 @@ class Entity:
             "attack_count": self.attack_count,
             "attack_power": self.attack_power,
             "action_count": self.action_count,
+            "saved_actions": self.saved_actions,
+            "bonus_actions_this_round": self.bonus_actions_this_round,
             "shield": self.shield,
             "is_flying": self.is_flying,
             "is_alive": self.is_alive,
