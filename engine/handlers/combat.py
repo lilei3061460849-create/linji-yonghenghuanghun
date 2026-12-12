@@ -741,7 +741,7 @@ class CombatHandlersMixin:
         # 等同[法限]的一池，整场只出不进，[战终]复原（与[速度]同口径）。
         # 先赋值再结算战始遗物，遗物额外法力因此叠在满池之上，不会被赋值冲掉。
         # 一池制适用于所有参战者，不只轮回者；怪物的【某人的偏爱】仍在后续回始补充。
-        for entity in self.state.get_all_player_side() + self.state.get_all_enemy_side():
+        for entity in self.state.get_all_player_side() + self.state.active_enemies():
             entity.current_mana = entity.mana_limit
         # 本场实体（含战始抽出的怪物与轮回者）全部重绑失血拦截钩子；
         # 深拷贝快照与读档会剔除弱引用，不重绑则【脆弱】/【庇护】静默失效。
