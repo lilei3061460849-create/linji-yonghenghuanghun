@@ -162,7 +162,7 @@ def test_skipped_actions_accumulate_and_can_pay_for_gather():
     gathered = _daowen(engine, "player:0", "player:0", "聚能", 1)
     assert gathered["success"], gathered
     assert player.actions_used_this_round == 2
-    assert player.current_mana > 0
+    assert player.current_mana > 1
 
     # 用掉2手后，剩余1手仍可通过跳过结转，不会把已花的2手重复带走。
     assert _skip(engine, "enemy:0")["success"]
