@@ -74,11 +74,13 @@ class CostPaymentMixin:
         status.value = remaining
 
     @staticmethod
-    def selection_count(name: str, x: int, has_target: bool) -> int:
-        """阴阳按击，群选按人数；不把伤害复制、无目标行动算成选中。"""
+    def selection_count(name: str, x: int, has_target: bool, *, target_count: int | None = None) -> int:
+        """按实际选中单位计数：显式目标数优先；阴阳按击数；其余单体一次。"""
         if not has_target or x <= 0:
             return 0
-        return x if name in {"阴阳", "共罪", "波及"} else 1
+        if isinstance(target_count, int) and target_count > 0:
+            return target_count
+        return x if name == "阴阳" else 1
 
     def plan_selections(self, entity: Entity, count: int, payload: dict):
         """仅校验目标的选择者。先快照，成功选中后再扣，避免吃掉本次新加的状态。"""

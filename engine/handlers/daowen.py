@@ -117,7 +117,9 @@ class DaowenHandlersMixin:
         import inspect
         DaoWenEngine.register_all()
         requires_target = "target" in inspect.signature(DaoWenEngine._registry[name]).parameters
-        count = self.combat.selection_count(name, x, requires_target or name in ("波及", "共罪"))
+        explicit_targets = params.get("dodge_targets") or params.get("targets") or []
+        target_count = len(explicit_targets) if isinstance(explicit_targets, list) and explicit_targets else None
+        count = self.combat.selection_count(name, x, requires_target or name in ("波及", "共罪"), target_count=target_count)
         try:
             selections = self.combat.plan_selections(actor, count, params)
         except ValueError as exc:
