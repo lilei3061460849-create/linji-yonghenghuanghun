@@ -2233,11 +2233,19 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         if hostile_possible and _real_self_buff:
             log["must_hit"] = True
             log["_real_self_buff"] = True
-        # 共罪/波及按目标逐个选中；其余道纹保持行动级一次消费（兼容既有口径）。
+        # 共罪/波及按目标逐个选中；阴阳按击数消耗；其余单目标按一次选中消耗。
         if hostile_possible and name not in ("共罪", "波及") and self.combat.bizhong_remaining(actor) > 0:
-            log["must_hit"] = self.combat.consume_bizhong(actor)
-            if log["must_hit"]:
+            consume_times = activation_x if name == "阴阳" and activation_x > 0 else 1
+            consumed = 0
+            for _ in range(consume_times):
+                if self.combat.consume_bizhong(actor):
+                    consumed += 1
+                else:
+                    break
+            if consumed > 0:
+                log["must_hit"] = True
                 log["bizhong_consumed"] = True
+                log["bizhong_consumed_count"] = consumed
 
         # 单目标道纹（包括阴阳）每次发动只选中一次；必中不能绕过庇护。
         if hostile_possible and name not in ("共罪", "波及", "阴阳"):
