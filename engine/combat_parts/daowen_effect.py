@@ -2596,6 +2596,8 @@ class DaowenEffectMixin:
                         survivor.add_status(_copy.deepcopy(status))
                 survivor.current_hp = min(survivor.current_hp, survivor.blood_limit) \
                     if not self.state.hp_overflow_exempt(survivor) else survivor.current_hp
+                if survivor.current_hp <= 0 and survivor.is_alive:
+                    self._check_hp_zero_death(survivor)
                 for other in merged_away:
                     for container in (self.state.temp_friends, self.state.friends,
                                       self.state.employees, self.state.enemies):

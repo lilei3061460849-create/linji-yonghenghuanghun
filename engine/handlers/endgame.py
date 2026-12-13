@@ -100,6 +100,8 @@ class EndgameHandlersMixin:
                 # 2026-10-14：【猩红果实】持有者豁免血限压顶（生命可超血限）。
                 if not self.state.hp_overflow_exempt(player):
                     player.current_hp = min(player.current_hp, player.blood_limit)
+                    if player.current_hp <= 0 and player.is_alive:
+                        self.combat._check_hp_zero_death(player)
         else:
             pass  # 封存血脉：不清空pending_first_embrace，保留触发权
 
@@ -142,6 +144,8 @@ class EndgameHandlersMixin:
                 scope=EffectScope.BATTLE.value, polarity=EffectPolarity.DEBUFF.value,
                 source="黑金名片")
             e.current_hp = min(e.current_hp, e.blood_limit)
+            if e.current_hp <= 0 and e.is_alive:
+                self.combat._check_hp_zero_death(e)
             halved.append({"name": e.name, "new_blood_limit": e.blood_limit})
         self.state.shards -= total_cost
         self.state.event_modifiers["black_card_used_battle"] = self.state.current_battle
