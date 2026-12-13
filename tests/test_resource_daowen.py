@@ -336,7 +336,7 @@ def test_qianghua_grants_extra_attack_without_original_attack_and_ruohua_reverse
     assert target.effective_attack_power() == 4
     status = next(s for s in target.status_effects if s.name == "强化")
     assert status.value == 4 and status.remaining_rounds == -1
-    assert "额外攻击力" in result["calculation"]["summary"]
+    assert "造成的伤害增加" in result["calculation"]["summary"]
 
     assert _cast(engine, "弱化", 1)["success"] is True
     assert target.effective_attack_power() == 3

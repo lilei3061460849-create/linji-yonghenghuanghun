@@ -22,7 +22,7 @@ def test_zengzhi_cooldown_and_infinite_limit():
 
 
 @pytest.mark.parametrize("kind,attr", [("血限", "blood_limit"), ("枯竭", "mana_limit"),
-                                        ("法限", "mana_limit"), ("速度", "current_speed")])
+                                        ("法限", "mana_limit")])
 def test_purification_requires_owned_cost_and_cannot_inflate(kind, attr):
     e = _engine("latest_" + kind)
     _give(e.state.player, "净化")

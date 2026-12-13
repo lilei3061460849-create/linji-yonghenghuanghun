@@ -57,7 +57,7 @@ def normalize_daowen_name(name):
 # 【净化】可逆的数值类代价：只包含可以按层数回退的当前状态。
 # 失忆（已失去的道纹）、冷却、唯一、生命／流血、法力、碎片等属于已经发生的历史结果，
 # 不在净化范围内——它们没有可逆层数账本，也不允许凭空退回。
-PURIFIABLE_COST_KINDS = ("血限", "枯竭", "法限", "速度", "异变")
+PURIFIABLE_COST_KINDS = ("血限", "枯竭", "法限", "异变")
 
 
 def purifiable_cost_layers(entity: Entity, kind: str) -> int:
@@ -428,17 +428,10 @@ class DaoWenEngine:
     
     @staticmethod
     def calculate_quanli(x: int, target: Entity = None) -> dict:
-        """全力X：支付：异变5X。使[目标]攻击力等同其法限，持续X
+        """全力X：支付：异变5X。使[目标]造成的伤害等同其法限，持续X
 
-        重做。旧版「攻击力+X，持续∞」写的是遗留字段 attack_power，
-        属性模型统一后（攻击力=当前法力）对不写穿的轮回者完全无效。
-
-        新版改为**锁定**：生效期间[目标]的攻击力恒等于其[法限]，不再随当前法力
-        下降而下降——即"不用担心法力降低导致攻击输出降低"。法力本身照常被支付：
-        （它仍是施法资源），只是攻击力不再跟着掉。
-
-        实现走状态层（状态名"全力"），由 models.py::effective_attack_power 读取，
-        故对轮回者/怪物/朋友/员工同口径生效。
+        实现走状态层（状态名"全力"），由伤害/攻击力计算读取。
+        生效期间[目标]的伤害按其法限计，不再随当前法力下降而下降。
         """
         target_name = target.name if target is not None else "未选定目标"
         return {
@@ -448,14 +441,14 @@ class DaoWenEngine:
             "cost_mutation": 5 * x,
             "attack_power_to_mana_limit": True,
             "duration": x,
-            "summary": f"异变+{5*x}，使{target_name}攻击力等同其法限，持续{x}"
+            "summary": f"异变+{5*x}，使{target_name}造成的伤害等同其法限，持续{x}"
         }
     
     @staticmethod
     def calculate_qianghua(x: int, target: Entity = None) -> dict:
-        """强化X：支付：法力X与生命2X。使[目标]获得2X额外攻击力，持续∞。
+        """强化X：支付：法力X与生命2X。使[目标]造成的伤害增加2X，持续∞。
 
-        2026-11-09：明确为「一条复合途径、两种资源同时支付」，不是多途径二选一。
+        一条复合途径、两种资源同时支付。
         """
         if x < 1:
             raise ValueError("X必须为正整数")
@@ -463,14 +456,14 @@ class DaoWenEngine:
         return {
             "dao_wen": "强化", "x": x, "cost_type": CostType.MANA.value,
             "cost": x, "cost_hp": 2 * x, "attack_bonus": 2 * x, "duration": -1,
-            "summary": f"支付：法力{x}与生命{2*x}，使{target_name}获得{2*x}额外攻击力，持续∞",
+            "summary": f"支付：法力{x}与生命{2*x}，使{target_name}造成的伤害增加{2*x}，持续∞",
         }
 
     @staticmethod
     def calculate_jinghua(x: int, target: Entity = None, cost_choices: list[dict] | None = None) -> dict:
         """净化X：支付：法力20X。选择目标拥有的数值类代价及各层数，可混选，总层数不超过X。
 
-        仅血限、枯竭、法限、速度、异变；失忆、冷却与已经失去的生命不在范围内。
+        仅限法限、枯竭、血限、异变；失忆、冷却与已经失去的生命不在范围内。
         可混选多种代价：每项显式给出 layers（单选项省略 layers 时默认吃满 X），
         所有 layers 之和不得超过 X；代价恒按声明的 X 支付 20X，未用完的层数不返还。
         """
@@ -484,7 +477,7 @@ class DaoWenEngine:
                 raise ValueError("净化选择必须是对象")
             kind = normalize_payment_type(item.get("type", ""))
             if kind not in allowed:
-                raise ValueError("净化仅支持数值类代价：血限/枯竭/法限/速度/异变，不支持失忆、冷却或已经失去的生命")
+                raise ValueError("净化仅支持数值类代价：血限/枯竭/法限/异变，不支持失忆、冷却或已经失去的生命")
             normalized.append({"type": kind, "layers": item.get("layers")})
         kinds = [item["type"] for item in normalized]
         if len(set(kinds)) != len(kinds):
@@ -549,7 +542,7 @@ class DaoWenEngine:
 
     @staticmethod
     def calculate_ruhua(x: int, target: Entity = None) -> dict:
-        """弱化X：支付：法力2X。使[目标]攻击力-X，持续∞"""
+        """弱化X：支付：法力2X。使[目标]造成的伤害-X，持续∞"""
         target_name = target.name if target is not None else "未选定目标"
         return {
             "dao_wen": "弱化",
@@ -558,7 +551,7 @@ class DaoWenEngine:
             "cost": 2 * x,
             "attack_reduction": x,
             "duration": -1,
-            "summary": f"支付：{2 * x}法力，使{target_name}攻击力-{x}，永久"
+            "summary": f"支付：{2 * x}法力，使{target_name}造成的伤害-{x}，持续∞"
         }
     
 

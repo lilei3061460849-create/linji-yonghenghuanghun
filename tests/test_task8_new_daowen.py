@@ -321,7 +321,7 @@ class TestPlagueCityNew:
         enemy.current_hp = 20
         enemy.mutation_count = 50
         result = cast(ce, player, "病变", 1, target=enemy,
-                      from_kind="异变", to_kind="速度")
+                      from_kind="异变", to_kind="法限")
         assert enemy.mutation_count == 49
         assert any(e["type"] == "redemption" for e in result["effects"])
         assert ge.state.pending_redemption["name"] == enemy.name
