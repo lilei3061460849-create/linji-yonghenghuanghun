@@ -2228,7 +2228,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         _real_self_buff = bool(_bizhong_st and _bizhong_st.remaining_rounds > 0)
         if hostile_possible and _real_self_buff:
             log["must_hit"] = True
-        if hostile_possible and self.combat.bizhong_remaining(actor) > 0:
+            log["_real_self_buff"] = True
+        # 共罪/波及按目标逐个选中；其余道纹保持行动级一次消费（兼容既有口径）。
+        if hostile_possible and name not in ("共罪", "波及") and self.combat.bizhong_remaining(actor) > 0:
             log["must_hit"] = self.combat.consume_bizhong(actor)
             if log["must_hit"]:
                 log["bizhong_consumed"] = True
@@ -2281,32 +2283,41 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 if not hostile:
                     accepted.append(ent)
                     continue
-                selection = self.combat.resolve_hostile_selection(actor, ent)
+                selection = self.combat.begin_hostile_selection(actor, ent)
                 if not selection["selected"]:
+                    self.combat.end_hostile_selection(ent, selection)
                     if selection.get("shelter") is not None:
                         log["sheltered_names"].append(selection["shelter"])
                         continue
                     raise ValueError(f"{ent.name}当前不可被选中")
-                if log["must_hit"]:
+                hit_must_hit = bool(log.get("_real_self_buff") or selection.get("bizhong_consumed"))
+                if hit_must_hit:
+                    log["must_hit"] = True
+                    if selection.get("bizhong_consumed"):
+                        log["bizhong_consumed"] = True
+                    self.combat.end_hostile_selection(ent, selection)
                     accepted.append(ent)
                     continue
-                if entry.get("blood_shadow"):
-                    if not self.state._relic_active(ent, "血影") or ent.current_hp <= 10:
-                        raise ValueError(f"{ent.name}不能使用血影")
-                    self.combat.pay_numeric_cost(
-                        ent, "生命", 10,
-                        cost_share_target_ref=entry.get("cost_share_target_ref", ""),
-                        cost_context={"timing": "reaction", "source": "血影",
-                                      "source_type": "relic", "tags": {"active_payment"}})
-                    log["dodged_names"].append({"name": ent.name, "blood_shadow": True})
-                elif entry.get("dodge"):
-                    if ent.current_speed < 1:
-                        raise ValueError(f"{ent.name}速度不足")
-                    extra = self.combat._spend_dodge_speed(
-                        ent, entry.get("dodge_relic_target_ref"))
-                    log["dodged_names"].append({"name": ent.name, "speed_after": ent.current_speed, **extra})
-                else:
-                    accepted.append(ent)
+                try:
+                    if entry.get("blood_shadow"):
+                        if not self.state._relic_active(ent, "血影") or ent.current_hp <= 10:
+                            raise ValueError(f"{ent.name}不能使用血影")
+                        self.combat.pay_numeric_cost(
+                            ent, "生命", 10,
+                            cost_share_target_ref=entry.get("cost_share_target_ref", ""),
+                            cost_context={"timing": "reaction", "source": "血影",
+                                          "source_type": "relic", "tags": {"active_payment"}})
+                        log["dodged_names"].append({"name": ent.name, "blood_shadow": True})
+                    elif entry.get("dodge"):
+                        if ent.current_speed < 1:
+                            raise ValueError(f"{ent.name}速度不足")
+                        extra = self.combat._spend_dodge_speed(
+                            ent, entry.get("dodge_relic_target_ref"))
+                        log["dodged_names"].append({"name": ent.name, "speed_after": ent.current_speed, **extra})
+                    else:
+                        accepted.append(ent)
+                finally:
+                    self.combat.end_hostile_selection(ent, selection)
             log["blood_pact_targets"] = [entity.name for entity in accepted]
             # 2026-10-31：目标数随 X，不再写死 2——全体被庇护免疫/闪避/血影挡下才算全免。
             log["fully_dodged"] = len(accepted) != wave_count
@@ -2332,32 +2343,41 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 ent = refs.get(entry["target_ref"])
                 if ent is None or not ent.is_alive or ent is actor:
                     raise ValueError("波及目标必须为当前存活的非自身角色")
-                selection = self.combat.resolve_hostile_selection(actor, ent)
+                selection = self.combat.begin_hostile_selection(actor, ent)
                 if not selection["selected"]:
+                    self.combat.end_hostile_selection(ent, selection)
                     if selection.get("shelter") is not None:
                         log["sheltered_names"].append(selection["shelter"])
                         continue
                     raise ValueError(f"{ent.name}当前不可被选中")
-                if log["must_hit"]:
+                hit_must_hit = bool(log.get("_real_self_buff") or selection.get("bizhong_consumed"))
+                if hit_must_hit:
+                    log["must_hit"] = True
+                    if selection.get("bizhong_consumed"):
+                        log["bizhong_consumed"] = True
+                    self.combat.end_hostile_selection(ent, selection)
                     marked = self.combat._toggle_wave_mark(ent, actor, activation_x=activation_x)
                     (wave_marked if marked else wave_unmarked).append(ent.name)
                     continue
-                if entry["blood_shadow"]:
-                    if not self.state._relic_active(ent, "血影") or ent.current_hp <= 10:
-                        raise ValueError(f"{ent.name}不能使用血影")
-                    self.combat.pay_numeric_cost(
-                        ent, "生命", 10,
-                        cost_share_target_ref=entry.get("cost_share_target_ref", ""),
-                        cost_context={"timing": "reaction", "source": "血影", "source_type": "relic", "tags": {"active_payment"}})
-                    log["dodged_names"].append({"name": ent.name, "blood_shadow": True})
-                elif entry["dodge"]:
-                    if ent.current_speed < 1:
-                        raise ValueError(f"{ent.name}速度不足")
-                    extra = self.combat._spend_dodge_speed(ent, entry.get("dodge_relic_target_ref"))
-                    log["dodged_names"].append({"name": ent.name, "speed_after": ent.current_speed, **extra})
-                else:
-                    marked = self.combat._toggle_wave_mark(ent, actor, activation_x=activation_x)
-                    (wave_marked if marked else wave_unmarked).append(ent.name)
+                try:
+                    if entry["blood_shadow"]:
+                        if not self.state._relic_active(ent, "血影") or ent.current_hp <= 10:
+                            raise ValueError(f"{ent.name}不能使用血影")
+                        self.combat.pay_numeric_cost(
+                            ent, "生命", 10,
+                            cost_share_target_ref=entry.get("cost_share_target_ref", ""),
+                            cost_context={"timing": "reaction", "source": "血影", "source_type": "relic", "tags": {"active_payment"}})
+                        log["dodged_names"].append({"name": ent.name, "blood_shadow": True})
+                    elif entry["dodge"]:
+                        if ent.current_speed < 1:
+                            raise ValueError(f"{ent.name}速度不足")
+                        extra = self.combat._spend_dodge_speed(ent, entry.get("dodge_relic_target_ref"))
+                        log["dodged_names"].append({"name": ent.name, "speed_after": ent.current_speed, **extra})
+                    else:
+                        marked = self.combat._toggle_wave_mark(ent, actor, activation_x=activation_x)
+                        (wave_marked if marked else wave_unmarked).append(ent.name)
+                finally:
+                    self.combat.end_hostile_selection(ent, selection)
             log["wave_marked"] = wave_marked
             log["wave_unmarked"] = wave_unmarked
             log["fully_dodged"] = False
