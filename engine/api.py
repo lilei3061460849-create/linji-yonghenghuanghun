@@ -3927,8 +3927,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         return side
 
     def _duel_priority_key(self, e: Entity) -> tuple:
-        """先手顺序：速限→法限→血限→当前生命，数值越大越先手"""
-        return (e.speed_limit, e.mana_limit, e.blood_limit, e.current_hp)
+        """先手顺序：法限→血限→当前生命，数值越大越先手"""
+        return (e.mana_limit, e.blood_limit, e.current_hp)
 
     def _read_seal_payload(self) -> dict:
         """封存槽文件的原始 payload（{"candidates": …, "progression": …}）；缺失/坏文件→空。"""
@@ -4215,13 +4215,13 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         artifact_logs = self._apply_terminal_artifacts_on_battle_start()
 
         challenger_key = self._duel_priority_key(challenger_player)
-        opponent_key = self._duel_priority_key(opponent_leader) if opponent_leader else (0, 0, 0, 0)
+        opponent_key = self._duel_priority_key(opponent_leader) if opponent_leader else (0, 0, 0)
         complete_tie = challenger_key == opponent_key
         if complete_tie:
             roll = self.dice.auto_roll(
                 "final_duel_complete_tie_first",
                 ["player_side", "opponent_side"],
-                context="最终死斗四项先手属性完全平局：随机首手",
+                context="最终死斗先手属性完全平局：随机首手",
             )
             first_mover = roll["selected"]
         else:

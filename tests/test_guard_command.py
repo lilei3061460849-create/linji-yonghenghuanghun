@@ -54,7 +54,7 @@ def _start_battle_with(engine, monster):
     engine.state.enemies.append(monster)
     engine.state.monster_reinforcements = []
     engine.execute_action("round_start", {"relic_choices": round_start_relic_choices(engine)})
-    # 先手通用规则（速限→法限→血限→当前生命）：夹具的单怪速限更高时会先手。
+    # 先手通用规则（法限→血限→当前生命）：测试显式给玩家先手以稳定断言。
     # 本文件验的是「轮回者下指令」，故声明本回合轮到轮回者。
     hand_priority_to_player(engine)
 

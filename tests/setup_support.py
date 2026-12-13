@@ -145,10 +145,10 @@ def opponent_passes(engine) -> dict:
 def hand_priority_to_player(engine) -> dict:
     """把本回合优先权直接标记给轮回者（夹具的状态声明，不改任何资源）。
 
-    先手已是通用规则（规则正文·战斗行动：[速限]→[法限]→[血限]→当前生命，
-    大者先手），速限更高的怪物会在[回始]拿到优先权。只验玩家侧机制的夹具用本
-    函数把状态声明成「轮到轮回者」，与 `hand_priority_to_enemy` 完全对称——它
-    不执行行动、不改资源，也不触发「对方跳过」类遗物。
+    先手已是通用规则（规则正文·战斗行动：[法限]→[血限]→当前生命，
+    大者先手）。只验玩家侧机制的夹具用本函数把状态声明成「轮到轮回者」，
+    与 `hand_priority_to_enemy` 完全对称——它不执行行动、不改资源，也不触发
+    「对方跳过」类遗物。
     """
     if engine.state.duel_turn == "player_side":
         return {"success": True, "changed": False, "note": "优先权已在轮回者"}

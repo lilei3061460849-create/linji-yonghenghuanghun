@@ -1467,15 +1467,14 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
 
     @staticmethod
     def _duel_priority_key_of(entity) -> tuple:
-        """先手四项：速限→法限→血限→当前生命，数值大者先手（与最终死斗同一口径）。"""
-        return (entity.speed_limit, entity.mana_limit,
-                entity.blood_limit, entity.current_hp)
+        """先手三项：法限→血限→当前生命，数值大者先手。"""
+        return (entity.mana_limit, entity.blood_limit, entity.current_hp)
 
     def _stats_priority_side(self) -> str:
-        """按四项先手属性决定回始先手——**通用规则**，所有战斗同一口径。
+        """按先手属性决定回始先手——**通用规则**，所有战斗同一口径。
 
-        规则正文·战斗行动：[速限]→[法限]→[血限]→当前生命，数值大者先手；
-        四项完全相同则随机首手、之后每回合交替（不再有
+        规则正文·战斗行动：[法限]→[血限]→当前生命，数值大者先手；
+        三项完全相同则随机首手、之后每回合交替（不再有
         「仅死斗适用」，也不再限制开放地图对局）。
         先手方若本回合已无出手权（沉溺/无力/预算耗尽），交给另一侧，避免死在
         「拿不到优先权」的一侧。
@@ -1500,7 +1499,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
             if not first:
                 roll = self.dice.auto_roll(
                     "duel_priority_tie_first", ["player_side", "opponent_side"],
-                    context="四项先手完全平局：随机首手")
+                    context="先手三项完全平局：随机首手")
                 first = roll["selected"]
                 self.state.event_modifiers["duel_priority_tie_first"] = first
             # 用「第几次平局」计数交替，不用 current_round 奇偶：回始时回合号已经
@@ -1516,7 +1515,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         return side
 
     def _initial_priority_side(self) -> str:
-        """回始先手：一律按四项先手属性判定（见 `_stats_priority_side`）。
+        """回始先手：一律按先手属性判定（见 `_stats_priority_side`）。
 
         旧实现在这里写「轮回者侧优先」，那等于给玩家一个结构性先手红利，
         也把先手规则锁进了死斗兼容路径；两者都已按删除。

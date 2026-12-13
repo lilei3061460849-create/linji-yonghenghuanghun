@@ -1870,7 +1870,7 @@ class GameState:
     # 最终的冠冕/第8场死斗：进行中标记 + 当前该谁出手("player_side"/"opponent_side")
     in_final_duel: bool = False
     duel_turn: str = ""
-    # 四项先手属性完全相同时：首回合随机，之后每回合交换先手方。
+    # 先手三项属性完全相同时：首回合随机，之后每回合交换先手方。
     duel_tie_alternating: bool = False
     duel_round_first: str = ""
     duel_rounds_started: int = 0

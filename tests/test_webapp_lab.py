@@ -353,7 +353,7 @@ def test_inject_enemies_guards_are_explicit(roster_file):
 
 
 def test_duel_first_move_uses_the_engine_priority_rule(roster_file):
-    """A/B 必须对称：先手按 速限→法限→血限→当前生命 判定，不能默认 A 先手。
+    """A/B 必须对称：先手按 法限→血限→当前生命 判定，不能默认 A 先手。
 
     这条同时钉住方向性——把两张卡对调，先手方必须跟着对调。
     """
