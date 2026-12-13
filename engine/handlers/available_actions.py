@@ -558,7 +558,6 @@ class AvailableActionsMixin:
                     "x": {"type": "integer", "minimum": min_x, "maximum": max_x},
                     "target_ref": target_options,
                     "dodge": "敌对单目标时必填布尔值",
-                    "blood_shadow": "目标持有血影时必填布尔值",
                     "spell_choices": "若触发法术，按法术选项完整提交",
                     **({"lianmin_cost": list(DaoWenEngine.PAYABLE_TYPES)}
                        if name == "怜悯" else {}),
@@ -599,7 +598,8 @@ class AvailableActionsMixin:
                         "exact_count": "X", "targets": selectable,
                         "entry": {"target_ref": "存活非自身目标引用",
                                   "dodge": "敌对目标可选布尔值",
-                                  "blood_shadow": "可选布尔值"},
+                                  # 2026-12-13: 血影已删除
+                                  },
                     }
             if name in ("点金", "典当"):
                 # 失忆代价必须显式选纹：把候选直接公布，
@@ -894,7 +894,7 @@ class AvailableActionsMixin:
                 actions.append({"action_type": "use_daowen", "available": True,
                                 "params_schema": {"actor_ref": actor_ref, "daowen_name": name,
                                                   "x": fixed_x, "target_ref": target_options,
-                                                  "dodge": "boolean", "blood_shadow": "boolean",
+                                                  "dodge": "boolean",
                                                   "trigger_spell_choices": "complete object",
                                                   **self.combat.daowen_extra_choice_schema(actor,name,refs)}})
         return actions

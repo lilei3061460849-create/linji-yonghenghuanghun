@@ -256,7 +256,7 @@ class CombatHandlersMixin:
                 use = self._execute_nested_action("use_daowen", {
                     "actor_ref": ally_ref, "daowen_name": name, "x": daowen_x,
                     "target_ref": params.get("target_ref") or f"enemy:{self.state.enemies.index(target)}",
-                    "dodge": False, "blood_shadow": False, "trigger_spell_choices": {}, **extra})
+                    "dodge": False, "trigger_spell_choices": {}, **extra})
                 if use.get("success"):
                     return {"kind": "daowen", "name": name, "target": target.name,
                             "x": daowen_x, "detail": use.get("result")}
@@ -402,7 +402,7 @@ class CombatHandlersMixin:
                     "actor_ref": ally_ref, "daowen_name": daowen, "x": daowen_x,
                     "controller_ref": params.get("controller_ref") or "player:0",
                     "target_ref": target_ref,
-                    "dodge": False, "blood_shadow": False, "trigger_spell_choices": {}})
+                    "dodge": False, "trigger_spell_choices": {}})
                 if not use.get("success"):
                     return use
                 return {"success": True, "action": f"命令{ally.name}发动{daowen}",

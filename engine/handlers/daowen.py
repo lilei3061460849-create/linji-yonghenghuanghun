@@ -62,9 +62,11 @@ class DaowenHandlersMixin:
 
         name = params.get("daowen_name", "")
         x = params.get("x", 1)
-        # 2026-12-06 用户裁定：【束缚】禁止目标发动所有道纹，含临时主动发动的【招架】。
+        # 2026-12-13 裁定：【束缚】只禁止发动先天道纹，不禁止后天道纹。
         if actor.has_status("束缚"):
-            return {"success": False, "error": f"{actor.name}受【束缚】影响，无法发动道纹（含【招架】）"}
+            from ..gamedata import BIRTH_DAOWEN
+            if name in BIRTH_DAOWEN:
+                return {"success": False, "error": f"{actor.name}受【束缚】影响，无法发动先天道纹【{name}】"}
         if name == "唤潮":
             return self._action_tidecall(params, actor)
         if name == "蜃景":
@@ -177,11 +179,10 @@ class DaowenHandlersMixin:
                    or not self.combat.is_targetable(actor, refs[ref])
                    for ref in pact_refs):
                 return {"success": False, "error": "共罪目标必须为当前可选的存活角色"}
+            # 2026-12-13：血影已删除；旧字段若出现则忽略。
             if any(("dodge" in entry and not isinstance(entry["dodge"], bool))
-                   or ("blood_shadow" in entry and not isinstance(entry["blood_shadow"], bool))
-                   or entry.get("dodge", False) and entry.get("blood_shadow", False)
                    for entry in pact_entries):
-                return {"success": False, "error": "共罪目标的dodge/blood_shadow必须为互斥布尔值"}
+                return {"success": False, "error": "共罪目标的dodge必须为布尔值"}
         if name == "明灭":
             try:
                 x, picked = self.combat.prepare_mingmie(actor, target, x, params.get("relic_names"))
@@ -540,18 +541,12 @@ class DaowenHandlersMixin:
                     return budget_error
 
         dodge_value = params.get("dodge", False)
-        blood_shadow_value = params.get("blood_shadow", False)
-        if not isinstance(dodge_value, bool) or not isinstance(blood_shadow_value, bool):
-            return {"success": False, "error": "dodge与blood_shadow必须是布尔值"}
-        if dodge_value and blood_shadow_value:
-            return {"success": False, "error": "不能同时闪避并使用血影"}
+        if not isinstance(dodge_value, bool):
+            return {"success": False, "error": "dodge必须是布尔值"}
         dodge = dodge_value
         dodge_targets = list(params.get("dodge_targets") or [])
         dodge_log, aoe_targets_override = self._resolve_daowen_dodge(
             name, actor, target, dodge, dodge_targets,
-            blood_shadow=bool(params.get("blood_shadow", False)),
-            blood_shadow_cost_share_target_ref=params.get(
-                "blood_shadow_cost_share_target_ref", ""),
             dodge_relic_target_ref=params.get("dodge_relic_target_ref", ""),
             # 2026-10-31：共罪的目标数=X（不借用波及的 mark_targets 字段）。
             wave_count=(x if name == "共罪" else int(calc.get("mark_targets", 0))),
@@ -582,36 +577,25 @@ class DaowenHandlersMixin:
             }
 
         dragon_heart_use = params.get("dragon_heart_use", 0)
-        bizhong_oot_selection = None
-        if (dodge_log.get("bizhong_consumed") and target is not None
-                and self._hostile_to(actor, target)
-                and name not in ("共罪", "波及")):
-            marks = int(getattr(target, "_selection_oot_block_marks", 0) or 0)
-            target._selection_oot_block_marks = marks + 1
-            bizhong_oot_selection = {"oot_blocked": True}
-        try:
-            if calc.get("custom_effects") is not None:
-                # 自定义道纹：效果由声明驱动，统一走 verbs 入口；目标由声明决定。
-                logs = custom_resources.apply_effects(
-                    self.combat, calc["custom_effects"], actor=actor, target=target,
-                    x=x, source=name)
-                execution = {"daowen": name, "effects": logs,
-                             "custom": True, "x": x}
-            else:
-                # 【回锋刀】缺省目标的依据之一：本次发动的 [目标]（2026-11-02）。
-                previous_spell_target = getattr(self.combat, "_huifeng_spell_target", None)
-                self.combat._huifeng_spell_target = target
-                try:
-                    execution = self._execute_daowen_effect(
-                        name, calc, actor, target, dragon_heart_use,
-                        cost_share_target_ref=params.get("cost_share_target_ref", ""),
-                        aoe_targets_override=aoe_targets_override,
-                    )
-                finally:
-                    self.combat._huifeng_spell_target = previous_spell_target
-        finally:
-            if bizhong_oot_selection:
-                self.combat.end_hostile_selection(target, bizhong_oot_selection)
+        if calc.get("custom_effects") is not None:
+            # 自定义道纹：效果由声明驱动，统一走 verbs 入口；目标由声明决定。
+            logs = custom_resources.apply_effects(
+                self.combat, calc["custom_effects"], actor=actor, target=target,
+                x=x, source=name)
+            execution = {"daowen": name, "effects": logs,
+                         "custom": True, "x": x}
+        else:
+            # 【回锋刀】缺省目标的依据之一：本次发动的 [目标]（2026-11-02）。
+            previous_spell_target = getattr(self.combat, "_huifeng_spell_target", None)
+            self.combat._huifeng_spell_target = target
+            try:
+                execution = self._execute_daowen_effect(
+                    name, calc, actor, target, dragon_heart_use,
+                    cost_share_target_ref=params.get("cost_share_target_ref", ""),
+                    aoe_targets_override=aoe_targets_override,
+                )
+            finally:
+                self.combat._huifeng_spell_target = previous_spell_target
         if name == "交易":
             # 【交易】发现X件遗物：逐次 3 选 1，本场战斗内有效（战终清除）。
             self.state.pending_relic_discovery_rounds = max(0, int(x) - 1)

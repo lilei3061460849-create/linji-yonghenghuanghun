@@ -47,9 +47,10 @@ def test_blood_item_is_stored_as_relic(tmp_path):
     """正常路径：初拥遗物项目必须真的出现在 relics 里"""
     e = _engine(tmp_path)
     e.state.pending_first_embrace = True
-    r = e.execute_action("choose_first_embrace", {"choice": 7})  # 血影
+    # 2026-12-13 裁定：血影删除；改用血族血脉验证初拥遗物入池。
+    r = e.execute_action("choose_first_embrace", {"choice": 1})
     assert r["success"], r.get("error")
-    assert "血影" in [x.name for x in e.state.relics]
+    assert "血族血脉" in [x.name for x in e.state.relics]
 
 
 def test_truth_is_stored_as_bloodline_daowen_not_relic(tmp_path):

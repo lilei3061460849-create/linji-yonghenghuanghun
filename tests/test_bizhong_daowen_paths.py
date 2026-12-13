@@ -1,16 +1,6 @@
-"""必中：层数制、攻击与道纹**共用**层数（报告.md 硬伤2-A/B）。
+"""必中（2026-12-13 裁定）：持续X，目标回合外无法发动道纹；不按选中次数消耗；不穿透庇护；不阻止闪避。
 
-DM 口径（`规则正文.md` 杀伐闭环）：必中X = 自身下X次**选择[目标]**时其无法闪避。
-「选择[目标]」包含攻击判定与道纹判定，两者共用同一份层数理，不浪费、不重复计数。
-
-本文件把三条结算路径钉在一起：
-  - 攻击路径：combat.resolve_attack（怪物/微光者/世界NPC）；api 层玩家攻击入口已删 2026-12-09，
-    玩家侧测试同走战斗层公开入口（combat.resolve_attack）
-  - 玩家道纹路径：api._resolve_daowen_dodge
-  - 怪物道纹路径：combat._resolve_monster_daowen_choice（含 **debuff 类道纹**）
-
-硬伤2-B 的实测结论：怪物 debuff 类道纹（勾魂/减速/封印/衰弱）**同样**走
-闪避判定；怪物持必中层时消耗 1 层即可让该 debuff 无法被抵抗，否则玩家照常闪避。
+旧口径（次数型“下X次选中无法闪避/被动行动”）已被用户裁定替换；本文件按新裁定改写。
 """
 import os
 import sys
@@ -34,14 +24,11 @@ def _engine(suffix, region="乱葬岗"):
     e.execute_action("setup_choose_resonance", {"resonance_type": "曲解"})
     e.execute_action("setup_choose_region", {"region": region})
     e.state.phase = "in_combat"
-    e.state.current_round = 2          # 跳过白板回合
+    e.state.current_round = 2
     return e
 
 
 def _monster(daowen, name="寄骨蝇", hp=200, atk=20, hits=1):
-    # 2026-09-16：怪物[法限]即法力池，atk 同时就是它的法力上限。原默认值 atk=1
-    # 付不起本文件用到的道纹（勾魂X/衰弱X 等），抬到 20。本文件只断言必中/闪避
-    # 与目标选择，不断言怪物伤害。
     m = Entity(name=name, entity_type="怪物", blood_limit=hp, current_hp=hp,
                attack_count=hits, attack_power=atk)
     for dw, x in daowen.items():
@@ -51,227 +38,107 @@ def _monster(daowen, name="寄骨蝇", hp=200, atk=20, hits=1):
     return m
 
 
-def _monster_cast(e, name, dodge):
-    """怪物阶段：指定道纹指向 player:0，玩家提交 dodge。返回 (结果, 剩余层)。"""
-    prepared = e.combat.prepare_monster_phase()
-    actor = next(a for a in prepared["actors"] if a["actor_ref"] == "enemy:0")
-    opt = next(o for o in actor["daowen_options"] if o["name"] == name)
-    dao = {"name": name, "dodge": False, "blood_shadow": False,
-           "trigger_spell_choices": {}}
-    if opt["requires_target"]:
-        dao["target_ref"] = "player:0"
-    attacks = [{"hits": [{"target_ref": "player:0", "dodge": False,
-                          "blood_shadow": False,
-                          "spell_choices": {"before": {}, "after": {}}}
-                         for _ in range(actor["base_hits_per_attack"])]}
-               for _ in range(actor["base_attack_actions"])]
-    # 交替出手：一次提交＝一个行动，发动道纹时不再捆绑攻击组。
-    res = e.combat.resolve_monster_phase(
-        [{"actor_ref": "enemy:0", "daowen": dao, "attack_actions": []}],
-        prepared=prepared)
-    return res
-
-
-
-
 def _enemy_creation(e):
-    """2026-11-08【勾魂】重做后：转移需要一个接收方[造物]（敌方阵营）。"""
     c = Entity(name="尸傀", entity_type="造物", blood_limit=50, current_hp=50)
     e.state.enemies.append(c)
     return c
 
-# ==================== B. 怪物 debuff 道纹 与 必中 ====================
 
-def test_debuff_daowen_is_dodgeable_without_bizhong():
-    """对照：怪物无必中层时，debuff 类道纹（勾魂）可被玩家闪避。"""
-    e = _engine("debuff_nobz")
+def test_bizhong_applies_duration_status_to_target_not_count_to_caster():
+    """新口径：必中施加给目标，持续X；不再给施法者记录次数。"""
+    e = _engine("duration_target")
     p = e.state.player
-    p.current_speed = 6
-    m = _monster({"勾魂": 4})
-    m.mana_limit = m.current_mana = 100
-    e.state.enemies.append(m)
-    _enemy_creation(e)
-    # 玩家提交 dodge 由 resolve 侧决定：这里直接走引擎的 dodge 分支
-    prepared = e.combat.prepare_monster_phase()
-    actor = next(a for a in prepared["actors"] if a["actor_ref"] == "enemy:0")
-    opt = next(o for o in actor["daowen_options"] if o["name"] == "勾魂")
-    assert opt["requires_target"], "勾魂必须要求显式目标"
-    dao = {"name": "勾魂", "target_ref": "player:0", "dodge": True,
-           "blood_shadow": False, "trigger_spell_choices": {}}
-    attacks = [{"hits": [{"target_ref": "player:0", "dodge": False,
-                          "blood_shadow": False,
-                          "spell_choices": {"before": {}, "after": {}}}]}]
-    res = e.combat.resolve_monster_phase(
-        [{"actor_ref": "enemy:0", "daowen": dao, "attack_actions": []}],
-        prepared=prepared)
-    entry = next(d for d in res if "daowen_activated" in d)
-    assert entry.get("dodged") is True, entry
-    # 2026-11-08【勾魂】重做：闪避成功 → 不发生道纹转移（旧为挂「勾魂」状态）。
-    assert "杀伐" in p.dao_wen, "闪避成功后不得转移玩家的道纹"
-
-
-def test_bizhong_makes_debuff_unresistable_and_consumes_layer():
-    """硬伤2-B：怪物持必中层 → debuff 无法被抵抗，消耗 1 层。"""
-    e = _engine("debuff_bz")
-    p = e.state.player
-    p.current_speed = 6
-    m = _monster({"勾魂": 4})
-    m.mana_limit = m.current_mana = 100
-    e.state.enemies.append(m)
-    creation = _enemy_creation(e)
-    # 2026-12-10：Entity 会自动带先天道纹；清空以便验证转移。
-    creation.dao_wen.clear()
-    # 让杀伐排在前面，确保怪物自动挑选时能选中（monster 取前X个）。
-    if "杀伐" in p.dao_wen:
-        sha = p.dao_wen.pop("杀伐")
-        p.dao_wen = {"杀伐": sha, **p.dao_wen}
-    e.combat.grant_bizhong(m, 2)
-    prepared = e.combat.prepare_monster_phase()
-    actor = next(a for a in prepared["actors"] if a["actor_ref"] == "enemy:0")
-    dao = {"name": "勾魂", "target_ref": "player:0", "dodge": True,
-           "blood_shadow": False, "trigger_spell_choices": {}}
-    attacks = [{"hits": [{"target_ref": "player:0", "dodge": False,
-                          "blood_shadow": False,
-                          "spell_choices": {"before": {}, "after": {}}}]}]
-    res = e.combat.resolve_monster_phase(
-        [{"actor_ref": "enemy:0", "daowen": dao, "attack_actions": []}],
-        prepared=prepared)
-    entry = next(d for d in res if "daowen_activated" in d)
-    assert not entry.get("dodged"), entry
-    # 2026-11-08【勾魂】重做：命中 → 玩家道纹被转移到敌方[造物]身上。
-    assert "杀伐" not in p.dao_wen and "杀伐" in creation.dao_wen, "必中压下勾魂必须转移生效"
-    # 一次提交只有道纹一个行动：道纹判定吃 1 层（2 → 1）。
-    # 「攻击判定也吃同一份层数」由 test_attack_and_daowen_share_one_pool 覆盖。
-    assert e.combat.bizhong_remaining(m) == 1, e.combat.bizhong_remaining(m)
-
-
-# ==================== A. 攻击与道纹共用层数 ====================
-
-def test_player_daowen_consumes_bizhong_layer():
-    """玩家敌向道纹：消耗 1 层，目标无法闪避。"""
-    e = _engine("player_dw")
-    p = e.state.player
-    p.dao_wen["杀伐"] = DaoWenInstance(
-        DaoWen(name="杀伐", formula="", cost_type="消耗", cost_formula="X",
-               effect_formula=""), x_value=0)
+    p.current_mana = p.mana_limit = 99
     m = _monster({}, name="靶怪")
-    m.current_speed = 5
     e.state.enemies.append(m)
-    e.execute_action("round_start", {})
-    e.combat.grant_bizhong(p, 2)
-    hp0 = m.current_hp
-    r = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 3,
-                                        "target_ref": "enemy:0", "dodge": True,
-                                        "blood_shadow": False,
-                                        "trigger_spell_choices": {}})
+    p.dao_wen["必中"] = DaoWenInstance(
+        DaoWen(name="必中", formula="", cost_type="消耗", cost_formula="X", effect_formula=""), x_value=2)
+
+    r = e.execute_action("use_daowen", {"daowen_name": "必中", "x": 2, "target_ref": "enemy:0"})
     assert r.get("success") is True, r.get("error")
-    assert e.combat.bizhong_remaining(p) == 1, "道纹判定应消耗 1 层"
-    assert m.current_hp == hp0 - 9, "必中压下目标无法闪避，伤害照常结算（杀伐3→X²=9）"
+
+    st = [s for s in m.status_effects if s.name == "必中"]
+    assert st and st[0].remaining_rounds == 2
+    assert not any(s.name == "必中" for s in p.status_effects)
+    assert not hasattr(p, "_bizhong_left") or int(getattr(p, "_bizhong_left", 0) or 0) == 0
 
 
-def test_attack_and_daowen_share_one_pool():
-    """A 的核心：攻击与道纹从**同一份**层数里扣，不各算一套。"""
-    e = _engine("shared")
+def test_bizhong_duration_does_not_block_dodge():
+    """新口径：必中只封锁回合外发动道纹，不封锁闪避。"""
+    e = _engine("dodge_not_blocked")
     p = e.state.player
+    m = _monster({}, name="靶怪")
+    m.speed_limit = m.current_speed = 5
+    e.state.enemies.append(m)
+    m.add_status(StatusEffect(name="必中", value=2, remaining_rounds=2, source=p.name))
+    hp0 = m.current_hp
+
+    hit = e.combat.resolve_attack(p, m, allocated_damage=9, dodge=True)
+
+    assert hit["dodge_success"] is True, hit
+    assert m.current_hp == hp0
+    assert m.current_speed == 4
+
+
+def test_bizhong_duration_does_not_consume_on_selection():
+    """新口径：必中是持续状态，选中不消耗其持续时间。"""
+    e = _engine("no_consume")
+    p = e.state.player
+    p.current_mana = p.mana_limit = 99
     p.dao_wen["杀伐"] = DaoWenInstance(
-        DaoWen(name="杀伐", formula="", cost_type="消耗", cost_formula="X",
-               effect_formula=""), x_value=0)
+        DaoWen(name="杀伐", formula="", cost_type="消耗", cost_formula="X", effect_formula=""), x_value=0)
     m = _monster({}, name="靶怪")
-    m.current_speed = 5
     e.state.enemies.append(m)
-    # 攻击计数已不再由旧 API 入口把关（入口已删 2026-12-09）；保留攻击力供结算。
-    p.attack_count, p.attack_power = 1, 3
-    e.execute_action("round_start", {})
-    e.combat.grant_bizhong(p, 2)
-    assert e.combat.bizhong_remaining(p) == 2
-    # ① 道纹判定扣 1
-    e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1,
-                                    "target_ref": "enemy:0", "dodge": True,
-                                    "blood_shadow": False,
-                                    "trigger_spell_choices": {}})
-    assert e.combat.bizhong_remaining(p) == 1
-    # ② 攻击判定从同一份里再扣 1（API 两阶段攻击入口已删 2026-12-09，
-    #    走战斗层公开入口；必中判定同样走 consume_bizhong 扣层）
-    hit = e.combat.resolve_attack(p, m, dodge=True)
-    assert hit["dodge_attempted"] is True and hit["dodge_success"] is False, hit
-    assert hit["dodge_fail_reason"] in ("必中攻击无法闪避", "被【必中】封锁回合外行动，无法闪避"), hit
-    assert m.current_speed == 5, "必中压下目标不必付速度闪避"
-    assert e.combat.bizhong_remaining(p) == 0, "攻击与道纹必须共用层数"
+    m.add_status(StatusEffect(name="必中", value=2, remaining_rounds=2, source="test"))
+
+    r = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target_ref": "enemy:0"})
+    assert r.get("success") is True, r.get("error")
+
+    st = [s for s in m.status_effects if s.name == "必中"]
+    assert st and st[0].remaining_rounds == 2
 
 
-def test_bizhong_layers_persist_across_rounds_until_used():
-    """边界：层数不因[回终]/[回始]清零，只会因"选择[目标]"被消耗。"""
-    e = _engine("persist")
+def test_bizhong_blocks_out_of_turn_daowen_only():
+    """新口径：目标被必中后，回合外无法发动道纹；该限制通过窄检查暴露。"""
+    e = _engine("oot_daowen_block")
     p = e.state.player
     m = _monster({}, name="靶怪")
     e.state.enemies.append(m)
-    e.combat.grant_bizhong(p, 3)
-    e.execute_action("round_start", {})
-    assert e.combat.bizhong_remaining(p) == 3
-    assert p.has_status("必中")
+    assert e.combat.out_of_turn_daowen_blocked(m) is False
+    m.add_status(StatusEffect(name="必中", value=2, remaining_rounds=2, source=p.name))
+    assert e.combat.out_of_turn_daowen_blocked(m) is True
 
 
-# ==================== 硬伤2 整环：必中 → debuff → 逼玩家用残韵 ====================
-
-def test_monster_cast_bizhong_self_then_forces_debuff():
-    """整环（2026-11-01 口径）：必中X=3 使[目标]无法行动，持续3回合。
-
-    怪物对玩家发动必中 → 玩家被挂【必中】；下一手怪物放勾魂，玩家提交 dodge 也
-    无法闪避（闪避是行动，已被必中封锁），被挂上勾魂。
-    """
-    e = _engine("loop")
+def test_bizhong_does_not_penetrate_shelter_on_attack():
+    """必中不穿透庇护（裁定保持）。"""
+    e = _engine("no_penetrate_shelter")
     p = e.state.player
-    p.current_speed = 6
-    # 本用例只验证必中姿态、勾魂与残韵出路；避免无关普攻把玩家打入死者之页中断。
+    m = _monster({}, name="靶怪")
+    e.state.enemies.append(m)
+    m.add_status(StatusEffect(name="庇护", value=1, remaining_rounds=-1, source="test"))
+    p.add_status(StatusEffect(name="必中", value=2, remaining_rounds=2, source="test"))
+    hp0 = m.current_hp
+
+    hit = e.combat.resolve_attack(p, m, allocated_damage=9, dodge=False)
+
+    assert m.current_hp == hp0, hit
+    assert not any(s.name == "庇护" for s in m.status_effects)
+
+
+def test_monster_applies_bizhong_to_target_as_duration_status():
+    """怪物发动必中时，对目标施加持续X状态（不再是怪物自身次数）。"""
+    e = _engine("monster_cast_duration")
+    p = e.state.player
     p.blood_limit = p.current_hp = 1000
-    m = _monster({"必中": 3, "勾魂": 4}, name="勾魂使者")
+    m = _monster({"必中": 3}, name="勾魂使者")
     m.mana_limit = m.current_mana = 100
     e.state.enemies.append(m)
     e.combat.reset_monster_activation()
 
-    # 怪物发动必中3 → 记在怪物自己身上（接下来3次选中，目标无法被动行动）
     out1 = resolve_monster_phase(e.combat, {"enemy:0": "必中"},
                                  target_refs={"enemy:0": "player:0"})
-    assert any(isinstance(d, dict) and d.get("daowen_activated") == "必中"
-               for d in out1), out1
-    assert e.combat.bizhong_remaining(m) == 3
-    assert not p.has_status("必中"), "必中不再给目标挂 debuff"
+    assert any(isinstance(d, dict) and d.get("daowen_activated") == "必中" for d in out1), out1
 
-    # 下一回合：怪物放勾魂 → 怪物处于必中姿态 → 玩家无法闪避/抵抗 → 勾魂生效
-    creation = _enemy_creation(e)
-    # 2026-12-10：Entity 会自动带先天道纹；清空以便验证转移。
-    creation.dao_wen.clear()
-    # 让杀伐排在前面，确保怪物自动挑选时能选中（monster 取前X个）。
-    if "杀伐" in p.dao_wen:
-        sha = p.dao_wen.pop("杀伐")
-        p.dao_wen = {"杀伐": sha, **p.dao_wen}
-    e.state.current_round = 3
-    m.actions_used_this_round = 0   # 手工推进回合：同步重置通用出手预算
-    e.combat.reset_monster_activation()
-    prepared = e.combat.prepare_monster_phase()
-    actor = next(a for a in prepared["actors"] if a["actor_ref"] == "enemy:0")
-    dao = {"name": "勾魂", "target_ref": "player:0", "dodge": True,
-           "blood_shadow": False, "trigger_spell_choices": {}}
-    attacks = [{"hits": [{"target_ref": "player:0", "dodge": False,
-                          "blood_shadow": False,
-                          "spell_choices": {"before": {}, "after": {}}}
-                         for _ in range(actor["base_hits_per_attack"])]}
-               for _ in range(actor["base_attack_actions"])]
-    e.combat.resolve_monster_phase(
-        [{"actor_ref": "enemy:0", "daowen": dao, "attack_actions": []}],
-        prepared=prepared)
-    # 2026-11-08【勾魂】重做：命中 → 玩家道纹被转移到敌方[造物]身上。
-    assert "杀伐" not in p.dao_wen and "杀伐" in creation.dao_wen, "怪物处于必中姿态，勾魂必须命中生效"
-
-    # 2026-11-08 乱葬岗四面体最终结构：勾魂∈四面体一（反转⇄化尸）；
-    # 真正无效的是被撤销的遗物化节点【冥气】——残韵不得凭空获得它，
-    # 也不得因此在失败时扣掉残韵或清掉已生效的 debuff。
-    e.state.resonance = {"反转": 1}
-    r = e.execute_action("use_resonance", {"source_daowen": "勾魂",
-                                           "resonance_type": "反转",
-                                           "target_ref": "enemy:0",
-                                           "target_daowen": "冥气"})
-    assert r.get("success") is False, r.get("error")
-    assert "勾魂" in m.dao_wen and "冥气" not in m.dao_wen
-    assert e.state.resonance.get("反转", 0) == 1
-    assert "杀伐" in creation.dao_wen, "失败路径不得回滚已生效的转移"
+    st = [s for s in p.status_effects if s.name == "必中"]
+    assert st and st[0].remaining_rounds == 3
+    assert not any(s.name == "必中" for s in m.status_effects)

@@ -1464,13 +1464,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         4: ("血族尖牙", "代价：血限20，使生命低于自身的一个[目标]转化为听命于你的赤族（诅咒：[回终]赤族支付生命20）"),
         5: ("真理", "专属道纹：冷却2场；提出X句陈述，要求[目标]逐句言明真理，任一句被DM判定为说谎则目标立即命零；真伪由DM逐句裁定"),
         6: ("寒冰法力", "对[目标]每累计施加10法力，使其本回合出手次数-1"),
-        7: ("血影", "当自身被选为非必中判定的[目标]时，可支付生命10，取消本次判定"),
-        8: ("血食", "可使一名听命于你的赤族[命零]，自身获得等同于该赤族当前生命的[回复]"),
-        9: ("封存血脉", "保留触发权，随时再次触发初拥之夜"),
+        7: ("血食", "可使一名听命于你的赤族[命零]，自身获得等同于该赤族当前生命的[回复]"),
+        8: ("封存血脉", "保留触发权，随时再次触发初拥之夜"),
     }
     # 选项 → 发放的消耗品（不占遗物位）：选项3 授予【血翼】。
     FIRST_EMBRACE_CONSUMABLES = {3: WING_BLOOD}
-    FIRST_EMBRACE_RETAIN_CHOICE = 9
+    FIRST_EMBRACE_RETAIN_CHOICE = 8
 
     # 遗物池定义（27件；【发现】只列候选，效果在对应触发时点应用）
     # 【买路财】改制为轮回者【逃跑】行动，【三相残韵盘】删除
@@ -2220,66 +2219,35 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                               blood_shadow_cost_share_target_ref: str = "",
                               dodge_relic_target_ref: str = "",
                               wave_count: int = 0, activation_x: int = 0) -> tuple[dict, Optional[list[Entity]]]:
-        """结算敌方选中受击方时的免疫（【庇护】）与显式闪避，直接返回本次AOE目标，
-        避免跨行动保存临时跳过状态。波及X：按显式提交逐目标建立/解除波及标记，
-        日志返回 wave_marked/wave_unmarked。
-        【庇护】（2026-12-02 §六）：受庇护者被敌方选中即消耗 1 次、本次效果整笔失效
-        （fully_dodged=True 为调用方的"效果未生效"口径）；必中不拦庇护。"""
+        """结算敌方选中受击方时的庇护与显式闪避。
+
+        2026-12-13 裁定：选中顺序固定为 合法性 -> 庇护（唯一入口 resolve_selection）。
+        必中是持续状态（目标回合外无法发动道纹），不按选中消耗、不穿透庇护、不阻止闪避。
+        血影机制已删除。
+        """
         log = {"must_hit": False, "dodged_names": [], "sheltered_names": [], "fully_dodged": False}
         hostile_possible = (target is not None and self._hostile_to(actor, target))
-        # 必中X self-buff（remaining_rounds>0）：必中但不消耗次数
-        _bizhong_st = next((s for s in actor.status_effects if s.name == "必中"), None)
-        _real_self_buff = bool(_bizhong_st and _bizhong_st.remaining_rounds > 0)
-        if hostile_possible and _real_self_buff:
-            log["must_hit"] = True
-            log["_real_self_buff"] = True
-        # 共罪/波及按目标逐个选中；阴阳按击数消耗；其余单目标按一次选中消耗。
-        if hostile_possible and name not in ("共罪", "波及") and self.combat.bizhong_remaining(actor) > 0:
-            consume_times = activation_x if name == "阴阳" and activation_x > 0 else 1
-            consumed = 0
-            for _ in range(consume_times):
-                if self.combat.consume_bizhong(actor):
-                    consumed += 1
-                else:
-                    break
-            if consumed > 0:
-                log["must_hit"] = True
-                log["bizhong_consumed"] = True
-                log["bizhong_consumed_count"] = consumed
 
-        # 单目标道纹（包括阴阳）每次发动只选中一次；必中不能绕过庇护。
+        # 单目标道纹（包括阴阳）每次发动的选中在此处统一结算（共罪/波及逐目标处理）。
         if hostile_possible and name not in ("共罪", "波及", "阴阳"):
-            selection = self.combat.resolve_hostile_selection(actor, target)
+            selection = self.combat.resolve_selection(actor, target)
             if not selection["selected"]:
                 if selection.get("shelter") is not None:
                     log["sheltered_names"].append(selection["shelter"])
                     log["fully_dodged"] = True
                     return log, None
                 raise ValueError(f"{target.name}当前不可被选中")
-        if log["must_hit"] and name not in ("共罪", "波及"):
-            return log, None
-        if blood_shadow:
-            if (target is None or not self._hostile_to(actor, target)
-                    or not self.state._relic_active(target, "血影") or target.current_hp <= 10):
-                raise ValueError("当前判定不能使用血影")
-            self.combat.pay_numeric_cost(
-                target, "生命", 10,
-                cost_share_target_ref=blood_shadow_cost_share_target_ref,
-                cost_context={"timing": "reaction", "source": "血影", "source_type": "relic", "tags": {"active_payment"}})
-            log["blood_shadow"] = True
-            log["fully_dodged"] = True
-            return log, None
+
         if name == "共罪":
             refs = self.combat._combat_entity_refs()
             if not isinstance(dodge_targets, list) or len(dodge_targets) != wave_count:
                 raise ValueError(f"共罪必须显式提交恰好{wave_count}个目标")
             entries = {}
             for entry in dodge_targets:
-                if (not isinstance(entry, dict) or not isinstance(entry.get("target_ref"), str)
-                        or not isinstance(entry.get("dodge", False), bool)
-                        or not isinstance(entry.get("blood_shadow", False), bool)
-                        or entry.get("dodge", False) and entry.get("blood_shadow", False)):
-                    raise ValueError("共罪每个目标必须提交target_ref及合法的dodge/blood_shadow")
+                if not isinstance(entry, dict) or not isinstance(entry.get("target_ref"), str):
+                    raise ValueError("共罪每个目标必须提交target_ref")
+                if not isinstance(entry.get("dodge", False), bool):
+                    raise ValueError("共罪每个目标必须提交合法的dodge布尔值")
                 ref = entry["target_ref"]
                 if ref in entries:
                     raise ValueError("共罪目标不得重复")
@@ -2295,44 +2263,22 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 if not hostile:
                     accepted.append(ent)
                     continue
-                selection = self.combat.begin_hostile_selection(actor, ent)
+                selection = self.combat.resolve_selection(actor, ent)
                 if not selection["selected"]:
-                    self.combat.end_hostile_selection(ent, selection)
                     if selection.get("shelter") is not None:
                         log["sheltered_names"].append(selection["shelter"])
                         continue
                     raise ValueError(f"{ent.name}当前不可被选中")
-                hit_must_hit = bool(log.get("_real_self_buff") or selection.get("bizhong_consumed"))
-                if hit_must_hit:
-                    log["must_hit"] = True
-                    if selection.get("bizhong_consumed"):
-                        log["bizhong_consumed"] = True
-                    self.combat.end_hostile_selection(ent, selection)
+                if entry.get("dodge"):
+                    if ent.current_speed < 1:
+                        raise ValueError(f"{ent.name}速度不足")
+                    extra = self.combat._spend_dodge_speed(ent, entry.get("dodge_relic_target_ref"))
+                    log["dodged_names"].append({"name": ent.name, "speed_after": ent.current_speed, **extra})
+                else:
                     accepted.append(ent)
-                    continue
-                try:
-                    if entry.get("blood_shadow"):
-                        if not self.state._relic_active(ent, "血影") or ent.current_hp <= 10:
-                            raise ValueError(f"{ent.name}不能使用血影")
-                        self.combat.pay_numeric_cost(
-                            ent, "生命", 10,
-                            cost_share_target_ref=entry.get("cost_share_target_ref", ""),
-                            cost_context={"timing": "reaction", "source": "血影",
-                                          "source_type": "relic", "tags": {"active_payment"}})
-                        log["dodged_names"].append({"name": ent.name, "blood_shadow": True})
-                    elif entry.get("dodge"):
-                        if ent.current_speed < 1:
-                            raise ValueError(f"{ent.name}速度不足")
-                        extra = self.combat._spend_dodge_speed(
-                            ent, entry.get("dodge_relic_target_ref"))
-                        log["dodged_names"].append({"name": ent.name, "speed_after": ent.current_speed, **extra})
-                    else:
-                        accepted.append(ent)
-                finally:
-                    self.combat.end_hostile_selection(ent, selection)
             log["blood_pact_targets"] = [entity.name for entity in accepted]
-            # 2026-10-31：目标数随 X，不再写死 2——全体被庇护免疫/闪避/血影挡下才算全免。
-            log["fully_dodged"] = len(accepted) != wave_count
+            # 全体被庇护免疫/闪避挡下才算全免；部分目标被挡不影响已选中目标。
+            log["fully_dodged"] = (len(accepted) == 0)
             return log, accepted
 
         if name == "波及":
@@ -2342,10 +2288,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             received = {}
             for entry in dodge_targets:
                 if (not isinstance(entry, dict) or not isinstance(entry.get("target_ref"), str)
-                        or not isinstance(entry.get("dodge"), bool)
-                        or not isinstance(entry.get("blood_shadow"), bool)
-                        or entry["dodge"] and entry["blood_shadow"]):
-                    raise ValueError("波及每个目标必须提交合法target_ref/dodge/blood_shadow")
+                        or not isinstance(entry.get("dodge"), bool)):
+                    raise ValueError("波及每个目标必须提交合法target_ref/dodge")
                 if entry["target_ref"] in received:
                     raise ValueError("波及dodge_targets不能重复")
                 received[entry["target_ref"]] = entry
@@ -2355,45 +2299,26 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 ent = refs.get(entry["target_ref"])
                 if ent is None or not ent.is_alive or ent is actor:
                     raise ValueError("波及目标必须为当前存活的非自身角色")
-                selection = self.combat.begin_hostile_selection(actor, ent)
+                selection = self.combat.resolve_selection(actor, ent)
                 if not selection["selected"]:
-                    self.combat.end_hostile_selection(ent, selection)
                     if selection.get("shelter") is not None:
                         log["sheltered_names"].append(selection["shelter"])
                         continue
                     raise ValueError(f"{ent.name}当前不可被选中")
-                hit_must_hit = bool(log.get("_real_self_buff") or selection.get("bizhong_consumed"))
-                if hit_must_hit:
-                    log["must_hit"] = True
-                    if selection.get("bizhong_consumed"):
-                        log["bizhong_consumed"] = True
-                    self.combat.end_hostile_selection(ent, selection)
+                if entry["dodge"]:
+                    if ent.current_speed < 1:
+                        raise ValueError(f"{ent.name}速度不足")
+                    extra = self.combat._spend_dodge_speed(ent, entry.get("dodge_relic_target_ref"))
+                    log["dodged_names"].append({"name": ent.name, "speed_after": ent.current_speed, **extra})
+                else:
                     marked = self.combat._toggle_wave_mark(ent, actor, activation_x=activation_x)
                     (wave_marked if marked else wave_unmarked).append(ent.name)
-                    continue
-                try:
-                    if entry["blood_shadow"]:
-                        if not self.state._relic_active(ent, "血影") or ent.current_hp <= 10:
-                            raise ValueError(f"{ent.name}不能使用血影")
-                        self.combat.pay_numeric_cost(
-                            ent, "生命", 10,
-                            cost_share_target_ref=entry.get("cost_share_target_ref", ""),
-                            cost_context={"timing": "reaction", "source": "血影", "source_type": "relic", "tags": {"active_payment"}})
-                        log["dodged_names"].append({"name": ent.name, "blood_shadow": True})
-                    elif entry["dodge"]:
-                        if ent.current_speed < 1:
-                            raise ValueError(f"{ent.name}速度不足")
-                        extra = self.combat._spend_dodge_speed(ent, entry.get("dodge_relic_target_ref"))
-                        log["dodged_names"].append({"name": ent.name, "speed_after": ent.current_speed, **extra})
-                    else:
-                        marked = self.combat._toggle_wave_mark(ent, actor, activation_x=activation_x)
-                        (wave_marked if marked else wave_unmarked).append(ent.name)
-                finally:
-                    self.combat.end_hostile_selection(ent, selection)
             log["wave_marked"] = wave_marked
             log["wave_unmarked"] = wave_unmarked
             log["fully_dodged"] = False
             return log, None
+
+        # 普通单体（含阴阳的动作级闪避；阴阳逐击庇护在效果层处理）
         if not dodge or target is None or not self._hostile_to(actor, target):
             return log, None
         if target.current_speed < 1:

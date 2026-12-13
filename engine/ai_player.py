@@ -176,9 +176,9 @@ SYSTEM_PROMPT = """你是第四宇宙游戏的AI玩家。你的任务是根据�
   遗物 +1、【蓄锐·增】+1 等修正；怪物侧另有自己的预算）。不要假定任何固定的每回合次数，
   更不要把多次独立行动打包进同一条提交
 - 槽位用完、或不想再出手时，提交当前可用行动中的 skip 结束当前方回合；prepare_monster_phase 仅用于准备敌方行动，不能用来结束己方回合
-- 敌方攻击你的逐击防御（闪避/血影/反应法术），由你在 resolve_monster_phase 的逐击字段里
+- 敌方攻击你的逐击防御（闪避/反应法术），由你在 resolve_monster_phase 的逐击字段里
   显式提交，引擎不会替你补默认值
-- 闪避逐击提交，稳定消耗1速度并取消整次判定；同一击只能选择闪避或血影之一
+- 闪避逐击提交，稳定消耗1速度并取消整次判定
 
 道纹体系（2026-12-01 两分法）与出手取舍（以提升胜率为唯一标准）：
 - 道纹按获取方式只分两类：先天（聚能／召唤／阴阳，人人出生自带）／后天（修习、发现、学习、
@@ -217,7 +217,7 @@ SYSTEM_PROMPT = """你是第四宇宙游戏的AI玩家。你的任务是根据�
 常见 action_type（细节以"可用行动"里的 params_schema / note 为准）：
 - setup_attributes / setup_choose_initial_daowen / setup_choose_resonance / setup_choose_region
 - pre_battle_action（局外行动）、choose_discovered_relic / choose_discovered_item
-- use_daowen：发动一次道纹（params: daowen_name, x, target_ref, dodge, blood_shadow, spell_choices）
+- use_daowen：发动一次道纹（params: daowen_name, x, target_ref, dodge, spell_choices）
 - define_spell：统一自定义施法；法术大全条目用 spell_name，完全自定义法术用 spell；定义后立即生效
 - define_spell：战斗中自创触发型法术（params: spell{name, required_daowen, trigger_condition, effect_flow, lifecycle}）
 - cast：施法（带flow时=瞬发法术；params: flow, target_ref, steps[{x, target_ref?, dodge, trigger_spell_choices}], max_iterations?）
@@ -604,7 +604,7 @@ class PlaceholderBackend(AIBackend):
                                   if o.get("resolves_as", o["name"]) in innate_damage])
                 if options:
                     option = options[0]
-                    dao = {"name": option["name"], "dodge": False, "blood_shadow": False,
+                    dao = {"name": option["name"], "dodge": False,
                            "trigger_spell_choices": {
                                holder: {spell["spell_name"]: {"use": False} for spell in spells}
                                for holder, spells in option.get("trigger_spell_options", {}).items()}}
@@ -659,7 +659,7 @@ class PlaceholderBackend(AIBackend):
                     else:
                         x = int(x_schema)
                     params = {"daowen_name": schema["daowen_name"], "x": x,
-                              "dodge": False, "blood_shadow": False,
+                              "dodge": False,
                               "trigger_spell_choices": {}}
                     if "actor_ref" in schema: params["actor_ref"] = schema["actor_ref"]
                     # 失忆代价（点金/典当）：AI 必须自己把要永久销毁的道纹列出来。
@@ -677,7 +677,7 @@ class PlaceholderBackend(AIBackend):
                         candidates = [r for r, e in refs.items()
                                       if e.is_alive and e is not actor]
                         params["dodge_targets"] = [{"target_ref": r, "dodge": False,
-                                                    "blood_shadow": False}
+                                                    }
                                                    for r in candidates[:x]]
                     elif enemies:
                         params["target_ref"] = enemies[0]["ref"]

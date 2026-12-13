@@ -72,17 +72,14 @@ def test_relic_supply_can_be_removed_after_prefix_and_before_later_cost():
     assert p.blood_limit==blood-1   # 2026-11-09 最简比：血限1X
 
 
-def test_bizhong_blocks_passive_actions_not_reaction_spells():
-    """2026-11-01 口径：必中只封被动行动（闪避/招架），不封反应型法术。
-
-    旧口径（必中封锁"回合外行动"整类，含反应法术）随 2026-11-01 改动一并废止：
-    必中现在记在发动者身上的"下X次选中"，只让那几次选中无法被闪避/招架。
-    """
+def test_bizhong_blocks_out_of_turn_daowen_reaction_spells():
+    """2026-12-13 裁定：必中持续X，目标回合外无法发动道纹（含反应法术发动道纹）；不封锁闪避等非道纹反制。"""
+    from engine.models import StatusEffect
     e,p,a=setup('locked');seal_reaction(e,a)
-    e.combat.apply_daowen_effect('必中',DaoWenEngine.resolve('必中',1),p,None)
-    assert e.combat.bizhong_remaining(p)==1
-    # 反应法术窗口不受必中影响：必中不是"封锁一切响应"的通用反制。
-    assert e.combat.prepare_daowen_trigger_spells(p)!={}
+    # 对a（反应方）施加必中：a回合外无法发动道纹，反应法术窗口被封锁。
+    a.add_status(StatusEffect(name="必中", value=2, remaining_rounds=2, source=p.name))
+    assert e.combat.out_of_turn_daowen_blocked(a) is True
+    assert e.combat.prepare_daowen_trigger_spells(p)=={}
 
 
 def test_instant_steps_use_the_single_derivative_channel():

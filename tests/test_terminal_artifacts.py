@@ -152,14 +152,15 @@ def test_crimson_fang_triggers_first_embrace_then_seals():
     assert challenger.state.pending_first_embrace is True
     assert not os.path.exists(sealed), "初拥之夜完成前不应封存"
 
-    r2 = challenger.execute_action("choose_first_embrace", {"choice": 9})  # 封存血脉，保留触发权
+    # 2026-12-13 裁定：血影删除，封存血脉顺延为8号。
+    r2 = challenger.execute_action("choose_first_embrace", {"choice": 8})  # 封存血脉，保留触发权
     assert r2["success"] is True
-    assert os.path.exists(sealed), "即便选9号，只要是猩红尖牙触发的这次，完成选择后也应封存"
+    assert os.path.exists(sealed), "即便选8号，只要是猩红尖牙触发的这次，完成选择后也应封存"
 
     import json
     with open(sealed, encoding="utf-8") as f:
         snapshot = json.load(f)["candidates"]["2"][0]  # 一阶死斗胜者进入二阶进阶封存
-    assert snapshot["pending_first_embrace"] is True, "封存快照应保留9号的再次触发权"
+    assert snapshot["pending_first_embrace"] is True, "封存快照应保留8号的再次触发权"
     assert "猩红尖牙" in snapshot["artifacts_owned"]
     _cleanup(sealed)
 

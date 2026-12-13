@@ -183,38 +183,20 @@ class CostPaymentMixin:
         return {"cooldown_set":inst.cooldown_remaining}
 
 
-    def bizhong_remaining(self, entity: Entity) -> int:
-        """必中X剩余可选目标次数；对应状态被【冰冻】暂停时不可消费。"""
-        raw = max(0, int(getattr(entity, "_bizhong_left", 0) or 0))
-        if raw and not entity.has_status("必中") and any(
-                status.name == "必中"
-                for status in getattr(entity, "paused_status_effects", [])):
-            return 0
-        return raw
+    def grant_bizhong(self, target: Entity, x: int, *, source: str = "") -> int:
+        """对目标施加【必中】持续状态：回合外无法发动道纹，持续X。
 
-    def grant_bizhong(self, entity: Entity, x: int) -> int:
-        """获得下X次选择[目标]时无法被闪避。次数叠加。"""
+        2026-12-13 裁定：必中从次数型改为持续状态，不再按选中消耗次数。
+        """
         if not isinstance(x, int) or isinstance(x, bool) or x < 1:
-            return self.bizhong_remaining(entity)
-        entity._bizhong_left = self.bizhong_remaining(entity) + x
-        entity.status_effects = [s for s in entity.status_effects if s.name != "必中"]
-        entity.add_status(StatusEffect(
-            name="必中", value=entity._bizhong_left, remaining_rounds=-1, source=entity.name))
-        return entity._bizhong_left
-
-    def consume_bizhong(self, entity: Entity) -> bool:
-        """消耗一次必中余数。还有余数则本次选择[目标]无法闪避。"""
-        left = self.bizhong_remaining(entity)
-        if left <= 0:
-            return False
-        entity._bizhong_left = left - 1
-        if entity._bizhong_left <= 0:
-            entity.status_effects = [s for s in entity.status_effects if s.name != "必中"]
-        else:
-            for s in entity.status_effects:
-                if s.name == "必中":
-                    s.value = entity._bizhong_left
-        return True
+            return 0
+        if target is None:
+            return 0
+        target.status_effects = [s for s in target.status_effects if s.name != "必中"]
+        target.add_status(StatusEffect(
+            name="必中", value=x, remaining_rounds=x,
+            source=source or getattr(target, "name", "")))
+        return x
 
     def _on_cost_paid(self, payer: Entity, cost_ctx: Optional[EffectContext] = None) -> Optional[dict]:
         """烙痕钉等“每付出一次代价”效果的统一触发点。"""

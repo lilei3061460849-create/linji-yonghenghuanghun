@@ -293,10 +293,9 @@ class DaoWenEngine:
     
     @staticmethod
     def calculate_shufu(x: int, target: Entity = None) -> dict:
-        """束缚X：支付：冷却2X。使[目标]无法发动道纹，持续X。
+        """束缚X：支付：冷却2X。使[目标]无法发动先天道纹，持续X。
 
-        2026-12-06 用户裁定：【束缚】禁止目标发动所有道纹，不设任何豁免
-        （原文针对【太极】豁免问题；【太极】已于 2026-12-09 删除）。
+        2026-12-13 用户裁定：束缚只禁止发动先天道纹，不禁止后天道纹。
         """
         target_name = target.name if target is not None else "未选定目标"
         return {
@@ -305,8 +304,8 @@ class DaoWenEngine:
             "cost_type": CostType.COOLDOWN.value,
             "cost": 2 * x,
             "duration": x,
-            "effect": "无法发动道纹",
-            "summary": f"冷却{2 * x}场，使{target_name}无法发动道纹，持续{x}"
+            "effect": "无法发动先天道纹",
+            "summary": f"冷却{2 * x}场，使{target_name}无法发动先天道纹，持续{x}"
         }
     
     @staticmethod
@@ -522,21 +521,20 @@ class DaoWenEngine:
         }
 
     @staticmethod
-    def calculate_bizhong(x: int) -> dict:
-        """必中X：支付：异变X。你接下来的X次选中，[目标]无法进行被动行动。
+    def calculate_bizhong(x: int, target: Entity = None) -> dict:
+        """必中X：支付：异变X。使[目标]回合外无法发动道纹，持续X。
 
-        口径：必中是**攻击者侧的次数资源**，不做目标 debuff，
-        也不夺走目标的行动。每次选中[目标]消耗1次，该次选中下目标不能进行回合外
-        行动（反应型条件法术等回合外行动——见 CombatEngine.out_of_turn_blocked，
-        2026-12-02 Segment 5）。次数记在发动者 _bizhong_left。
+        2026-12-13 用户裁定：必中改为持续状态（持续X），不再按选中次数消耗；
+        只封锁目标回合外发动道纹，不封锁闪避等其他回合外反制手段，不穿透庇护。
         """
+        target_name = target.name if target is not None else "未选定目标"
         return {
             "dao_wen": "必中",
             "x": x,
             "cost_type": CostType.MUTATION.value,
             "cost_mutation": x,
-            "bizhong_gain": x,   # 记在发动者身上的「下X次选中」次数
-            "summary": f"异变+{x}，你接下来的{x}次选中，[目标]无法进行被动行动"
+            "duration": x,
+            "summary": f"异变+{x}，使{target_name}回合外无法发动道纹，持续{x}"
         }
     
 

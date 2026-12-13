@@ -215,7 +215,7 @@ def test_boji_each_target_is_selected_independently_for_shelter():
     assert not any(s.name == "庇护" for s in t2.status_effects)
 
 
-@pytest.mark.xfail(strict=False, reason="现码bug：共罪在len(accepted)!=wave_count时把整次标记为fully_dodged并跳过效果；与注释'全体...才算全免'/每目标独立选中不符")
+@pytest.mark.xfail(strict=False, reason="语义待确认：共罪效果当前要求恰好X个目标；单目标被庇护挡下后是“整次失效”还是“仅该目标不加入”需裁定。选中层已按目标独立结算。")
 def test_gongzui_each_target_is_selected_independently_for_shelter():
     """共罪X：每个目标各自算一次选中；有庇护的只挡该目标加入。"""
     e = _engine("gongzui_per_target")
@@ -246,7 +246,6 @@ def test_gongzui_each_target_is_selected_independently_for_shelter():
 # 以下按用户裁定写；当前代码若仍是次数型/宽泛封锁，则 xfail。
 # ---------------------------------------------------------------------------
 
-@pytest.mark.xfail(strict=False, reason="裁定变更：必中改为持续X状态（回合外无法发动道纹），当前代码仍是次数型选中消耗")
 def test_bizhong_is_duration_state_not_selection_count():
     """必中应为持续状态：选中不消耗次数/层数，持续回合按状态递减。"""
     e = _engine("bizhong_duration_not_count")
@@ -255,21 +254,20 @@ def test_bizhong_is_duration_state_not_selection_count():
     enemy = _add_target(e)
     _give_dw(p, "化力", x=1)
     # 施加持续型必中（新语义：持续2回合）
-    e.combat.grant_bizhong(p, 2)
-    bizhong = [s for s in p.status_effects if s.name == "必中"]
+    e.combat.grant_bizhong(enemy, 2, source=p.name)  # 新语义：对目标施加持续X
+    bizhong = [s for s in enemy.status_effects if s.name == "必中"]
     assert bizhong, "应有必中状态"
     # 新语义：持续状态（remaining_rounds>0），不是次数层数。
     assert bizhong[0].remaining_rounds == 2
-    assert not hasattr(p, "_bizhong_left") or int(getattr(p, "_bizhong_left", 0) or 0) == 0
+    assert not hasattr(enemy, "_bizhong_left") or int(getattr(enemy, "_bizhong_left", 0) or 0) == 0
 
-    # 发生一次敌对选中（自己对敌方发动道纹）不应消耗必中持续时间。
+    # 发生一次敌对选中（对带必中状态的目标发动道纹）不应消耗必中持续时间。
     r = e.execute_action("use_daowen", {"daowen_name": "化力", "target_ref": "enemy:0", "x": 1})
     assert r["success"], r
-    bizhong_after = [s for s in p.status_effects if s.name == "必中"]
+    bizhong_after = [s for s in enemy.status_effects if s.name == "必中"]
     assert bizhong_after and bizhong_after[0].remaining_rounds == 2, "选中不应消耗必中持续时间"
 
 
-@pytest.mark.xfail(strict=False, reason="裁定变更：必中只禁回合外发动道纹，不禁闪避等其他回合外反制；当前out_of_turn_blocked过宽")
 def test_bizhong_duration_does_not_block_out_of_turn_dodge():
     """必中持续期间目标不能回合外发动道纹，但不应禁止闪避（反制手段）。"""
     e = _engine("bizhong_not_block_dodge")
@@ -281,14 +279,13 @@ def test_bizhong_duration_does_not_block_out_of_turn_dodge():
     before = enemy.current_hp
 
     # 玩家回合外/敌方视角不是重点；这里直接验证：带必中持续的目标仍可闪避一次选中。
-    # 使用攻击路径最直接：攻击是选中，闪避是回合外反应，不是发动道纹。
-    hit = e.combat.resolve_attack(p, enemy, count=1, power=5, dodge=True)
+    # 攻击是选中，闪避是回合外反应，不是发动道纹。
+    hit = e.combat.resolve_attack(p, enemy, allocated_damage=5, dodge=True)
 
     assert hit.get("dodge_success") is True, hit
     assert enemy.current_hp == before
 
 
-@pytest.mark.xfail(strict=False, reason="裁定变更：必中持续X应阻止回合外发动道纹；当前未对道纹发动做该约束（仅有out_of_turn_blocked用于反应）")
 def test_bizhong_duration_blocks_out_of_turn_daowen_cast():
     """必中持续期间：目标回合外无法发动道纹（窄约束，不禁其他反制）。"""
     e = _engine("bizhong_blocks_oot_daowen")

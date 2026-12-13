@@ -791,8 +791,7 @@ class DaowenEffectMixin:
                 if not relic_name:
                     continue
                 self._release_stolen_relic_anywhere(relic_name, reason="遗忘")
-        if "必中" in names and not entity.has_status("必中"):
-            entity._bizhong_left = 0
+        # 2026-12-13：必中改为持续状态，无次数计数器。
         if "无限血限" in names and not entity.has_status("无限血限"):
             if not self.state.hp_overflow_exempt(entity):
                 entity.current_hp = min(entity.current_hp, entity.blood_limit)
@@ -838,10 +837,6 @@ class DaowenEffectMixin:
                 status for status in recipient.status_effects
                 if all(status is not chosen for chosen in selected)
             ]
-            move_bizhong = (name == "流动" and any(status.name == "必中" for status in selected)
-                            and not recipient.has_status("必中"))
-            bizhong_left = max(0, int(getattr(recipient, "_bizhong_left", 0) or 0)) \
-                if move_bizhong else 0
             # 流动：状态只是搬家（豪夺账本/篡改控制器都跟着对象继续有效）
             # 遗忘：状态真的消失 → 挂靠机制就地结算（豪夺立即归还）
             self._settle_removed_statuses(recipient, selected, moving=(name == "流动"))
@@ -856,9 +851,7 @@ class DaowenEffectMixin:
                 destination._effect_sequence = max(
                     getattr(destination, "_effect_sequence", 0),
                     getattr(status, "effect_sequence", 0))
-            if move_bizhong:
-                destination._bizhong_left = (
-                    max(0, int(getattr(destination, "_bizhong_left", 0) or 0)) + bizhong_left)
+            # 2026-12-13：必中为持续状态，随status对象迁移即可，无次数计数器。
             self.reconcile_ice(destination)
             result["effects"].append({
                 "type": "statuses_transferred", "source": recipient.name,
@@ -2267,20 +2260,6 @@ class DaowenEffectMixin:
                 "note": f"{target.name}延后{reentry['delay_rounds']}回合，于第{reentry['return_round']}回合始再入场",
             })
 
-        # ---- 旧必中（施法者自身次数型buff）入口已在 2026-09-28 改为自身持续X回合状态：
-        #      保留兼容分支，防止老存档调用 calc["guaranteed_hits"]。
-        if "guaranteed_hits" in calc and target_effect_allowed(caster):
-            self.grant_bizhong(caster, int(calc["guaranteed_hits"]))
-            result["effects"].append({"type": "bizhong", "target": caster.name,
-                                      "count": calc["guaranteed_hits"],
-                                      "remaining": self.bizhong_remaining(caster)})
-        # 必中X：攻击者侧次数资源，不做目标 debuff。
-        # 「你接下来的X次选中，[目标]无法进行被动行动」——每次选中扣1次，
-        # 扣减与判定统一走 CombatEngine.consume_bizhong()。
-        if "bizhong_gain" in calc and target_effect_allowed(caster):
-            gained = self.grant_bizhong(caster, int(calc["bizhong_gain"]))
-            result["effects"].append({
-                "type": "bizhong_charges", "count": gained, "entity": caster.name})
 
         if name == "冰冻" and (target is None or target_effect_allowed(target)):
             selected = list(calc.get("freeze_daowen") or [])
@@ -2324,7 +2303,8 @@ class DaowenEffectMixin:
                                "逆血", "借尸", "初拥", "原初")):
             duration = calc["duration"]  # 0不生效；只有显式-1表示持续∞。
             effect_target = target if target else caster
-            self_targeted = name in ("飞行", "必中", "固执", "贯穿")
+            # 2026-12-13：必中改为对目标施加的持续状态（回合外无法发动道纹），不再是自身次数buff。
+            self_targeted = name in ("飞行", "固执", "贯穿")
             if calc.get("infinite_blood_limit"):
                 status_name = "无限血限"
             elif calc.get("infinite_mana_limit"):

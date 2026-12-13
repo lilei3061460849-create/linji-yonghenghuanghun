@@ -387,11 +387,14 @@ def test_original_monster_mutation_cost_queues_without_applying_effect(tmp_path)
     actor = next(a for a in prep["result"]["actors"] if a["actor_ref"] == "enemy:1")
     option = _opt(actor, "必中")
     e.combat.check_redemption(first)
-    choice = {"name": "必中", "x": 1, "dodge": False, "blood_shadow": False,
+    # 2026-12-13 裁定：必中改为对目标施加持续状态（需要target_ref）；血影字段已删除。
+    choice = {"name": "必中", "x": 1, "target_ref": "player:0", "dodge": False,
               "trigger_spell_choices": {}}
     r = e.combat._resolve_monster_daowen_choice(
         m, choice, e.combat._combat_entity_refs(), set(), option)
     assert r["interrupted_by_redemption"]
     # 【必中X】按条文付异变X（X=1 → 1 层），与轮回者同口径。
     assert m.mutation_count == 41 and e.combat.is_redemption_pending(m)
+    # 新语义：必中应施加给目标而非施法者；救赎中断后目标也不应被施加。
     assert not m.has_status("必中")
+    assert not e.state.player.has_status("必中")

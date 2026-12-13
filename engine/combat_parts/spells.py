@@ -278,10 +278,9 @@ class SpellReactionMixin:
         if holder is None or not holder.is_alive:
             return flows
         self._ensure_spell_completion_orders(self._combat_entity_refs())
-        # 【必中】X =「你选中的目标无法进行回合外行动，持续X」。
-        # 反应型法术就是最典型的回合外行动，故在此统一拦掉——被封锁者连提案都没有，
-        # prepare 侧也就不会把它列进可选反应。新增反应窗口自动继承这道闸。
-        if self.out_of_turn_blocked(holder):
+        # 【必中】（2026-12-13 裁定）：持续X，目标回合外无法发动道纹。
+        # 反应型法术会发动道纹，故在此统一拦掉；不影响闪避等非道纹反制。
+        if self.out_of_turn_daowen_blocked(holder):
             return flows
         for name, flow in self._builtin_spell_flows(holder).items():
             if flow.get("trigger") != trigger:
@@ -1043,11 +1042,9 @@ class SpellReactionMixin:
                     trigger_spell_logs=trigger_logs, iteration=iteration)
 
         try:
-            # --- 闪避（敌对目标；必中/回合外行动封锁时不能闪避；速度不足=正常中断） ---
+            # --- 闪避（敌对目标；速度不足=正常中断）。必中不封锁闪避（只封锁回合外发动道纹）。 ---
             if hostile and dodge_flag:
-                if self.out_of_turn_blocked(target):
-                    dodge_flag = False
-                elif target.current_speed < 1:
+                if target.current_speed < 1:
                     return StepResult(
                         status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
                         target_ref=target_ref, target_name=target.name, cost_paid=cost_paid,
@@ -1641,8 +1638,7 @@ class SpellReactionMixin:
                or calc.get("target_life_loss") or 0)
         if not dmg:
             return False
-        if self.bizhong_remaining(holder) > 0:
-            return False
+        # 必中不再阻止闪避（2026-12-13：必中只封锁回合外发动道纹）。
         if target.current_speed < 1:
             return False
         if not self.is_targetable(holder, target):

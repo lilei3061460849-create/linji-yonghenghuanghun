@@ -121,18 +121,22 @@ def test_bingdong_target_with_zero_daowen_auto_skips_without_cost():
     assert player.actions_used_this_round == 0
 
 
-def test_bingdong_pauses_bizhong_counter_without_erasing_it():
+def test_bingdong_pauses_bizhong_duration_status_without_erasing_it():
+    """2026-12-13 裁定：必中改为持续状态；冰冻应暂停该状态而非擦除。"""
     engine, player, target = _engine()
     _give(player, "冰冻")
     _give(target, "必中")
-    engine.combat.grant_bizhong(target, 2)
-    assert engine.combat.bizhong_remaining(target) == 2
+    # 目标身上有持续型必中
+    target.add_status(StatusEffect(name="必中", value=2, remaining_rounds=2, source="test"))
+    assert engine.combat.out_of_turn_daowen_blocked(target) is True
     assert _cast(engine, 1, ["必中"])["success"] is True
-    assert engine.combat.bizhong_remaining(target) == 0
-    assert not engine.combat.consume_bizhong(target)
-    assert target._bizhong_left == 2
+    # 冰冻期间状态被冻结/暂停，不能继续封锁回合外道纹
+    assert not target.has_status("必中")
+    assert engine.combat.out_of_turn_daowen_blocked(target) is False
     engine.combat.release_battle_ice(target)
-    assert engine.combat.bizhong_remaining(target) == 2
+    st = [s for s in target.status_effects if s.name == "必中"]
+    assert st and st[0].remaining_rounds == 2
+    assert engine.combat.out_of_turn_daowen_blocked(target) is True
 
 
 def test_bingdong_pauses_effective_stat_overrides_not_only_status_display():

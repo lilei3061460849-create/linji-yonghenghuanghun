@@ -153,7 +153,8 @@ def test_combat_detail_passes_retreat_flag():
     from engine.combat import CombatEngine, DamageType
     st, ally = _state_with_ally(ally_hp=5)
     c = _combat(st)
-    r = c.resolve_attack(st.enemies[0], ally, hit_index=1, dodge=False, blood_shadow=False,
+    # 2026-12-13 裁定：血影已删除。
+    r = c.resolve_attack(st.enemies[0], ally, hit_index=1, dodge=False,
                          spell_choices={"before": {}, "after": {}})
     assert r.get("retreated") is True, f"应透传撤退标记，实{r}"
     assert r["damage_dealt"] == 0

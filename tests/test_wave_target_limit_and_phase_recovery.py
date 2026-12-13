@@ -604,7 +604,9 @@ def test_pick_wave_dodge_targets_exactly_x_hostiles_first():
     }
     picked = pick_wave_dodge_targets(option)
     assert [p["target_ref"] for p in picked] == ["player:0", "friend:0"]
-    assert all(p["dodge"] is False and p["blood_shadow"] is False for p in picked)
+    # 2026-12-13 裁定：血影已删除，不再出现在dodge_targets提交中。
+    assert all(p["dodge"] is False for p in picked)
+    assert all("blood_shadow" not in p for p in picked)
 
     # 对侧不足X时以其余合法目标补齐
     option["x"] = 3

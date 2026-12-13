@@ -131,9 +131,7 @@ class CoopSpellHandlersMixin:
         if duel_err:
             return duel_err
         if not self.combat.can_act(actor, action_type="fill_spell"):
-            error = (f"{actor.name}受【束缚】影响，只能进行法术行动"
-                     if actor.has_status("束缚") else f"{actor.name}当前无法{action_label}")
-            return {"success": False, "error": error}
+            return {"success": False, "error": f"{actor.name}当前无法{action_label}"}
         return None
 
     # ------------------------------------------------------------------

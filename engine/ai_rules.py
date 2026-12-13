@@ -87,7 +87,7 @@ def pick_wave_dodge_targets(option: dict) -> list[dict]:
     hostiles = [t for t in candidates if not str(t.get("ref", "")).startswith("enemy:")]
     others = [t for t in candidates if str(t.get("ref", "")).startswith("enemy:")]
     picked = (hostiles + others)[:need]
-    return [{"target_ref": t["ref"], "dodge": False, "blood_shadow": False}
+    return [{"target_ref": t["ref"], "dodge": False}
             for t in picked]
 
 

@@ -84,44 +84,21 @@ def test_xijie_expired_no_longer_steals():
     assert engine.state.shards == shards0
 
 
-# ==================== 必中X（self-buff，持续X回合）====================
+# ==================== 必中X（2026-12-13 裁定：目标持续状态）====================
 
-def test_bizhong_self_buff_makes_all_your_targets_unable_to_dodge():
-    """对自己发动必中X=2：施法者进入必中姿态持续2回合——期间你选的任何目标都无法闪避。"""
+def test_bizhong_is_duration_debuff_on_target():
+    """必中改为对目标施加持续X状态：回合外无法发动道纹，不按选中次数消耗。"""
     engine = _engine()
     player = engine.state.player
-    player.current_speed = 1
     m = _monster(engine, hits=1, atk=8)
-    engine.combat.reset_monster_activation()
-    engine.state.current_round = 0
-    engine.combat.round_start()
-    # 玩家对自己施必中2（self-buff，不需要target）
-    calc = DaoWenEngine.resolve("必中", 2)
-    # 必中＝发动者侧「接下来X次选中」，不做目标 debuff。
-    assert "bizhong_gain" in calc and calc["cost_mutation"] == 2
-    engine.combat.apply_daowen_effect("必中", calc, player, target=None)
-    assert engine.combat.bizhong_remaining(player) == 2
-    assert player.mutation_count == 2
-    # 玩家打怪：每次选中扣1次，该次目标无法闪避
-    hp0 = m.current_hp
-    engine.combat.resolve_attack(player, m, hit_index=0, is_must_hit=False, dodge=True)
-    assert m.current_hp < hp0, "必中次数下目标无法闪避"
-    assert engine.combat.bizhong_remaining(player) == 1
-    # 次数耗尽后闪避恢复
-    engine.combat.resolve_attack(player, m, hit_index=0, is_must_hit=False, dodge=True)
-    assert engine.combat.bizhong_remaining(player) == 0
-
-
-def test_bizhong_refreshes_duration():
-    """重复施放必中X＝次数叠加（下X次选中），不再有持续回合。"""
-    combat = CombatEngine(GameState(), DiceEngine(seed=1))
-    player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60)
-    calc1 = DaoWenEngine.resolve("必中", 1)
-    combat.apply_daowen_effect("必中", calc1, player, target=None)
-    calc2 = DaoWenEngine.resolve("必中", 3)
-    combat.apply_daowen_effect("必中", calc2, player, target=None)
-    assert combat.bizhong_remaining(player) == 1 + 3
-    assert player.mutation_count == 1 + 3
+    engine.state.player.current_mana = 99
+    calc = DaoWenEngine.resolve("必中", 2, target=m)
+    assert calc["duration"] == 2
+    assert calc["cost_mutation"] == 2
+    engine.combat.apply_daowen_effect("必中", calc, player, target=m)
+    st = [s for s in m.status_effects if s.name == "必中"]
+    assert st and st[0].remaining_rounds == 2
+    assert not any(s.name == "必中" for s in player.status_effects)
 
 
 def test_bizhong_x_costs_x_mutation():
@@ -129,30 +106,18 @@ def test_bizhong_x_costs_x_mutation():
     assert calc["cost_mutation"] == 5
 
 
-def test_no_bizhong_auto_dodge_still_works():
-    """没必中buff时闪避照常成功（2026-12-09：怪物攻击流程已删除，
-    改由轮回者攻击怪物验证同一侧——必中是施法者侧 buff，未持必中的轮回者不享受）。"""
+def test_bizhong_does_not_block_dodge():
+    """2026-12-13 裁定：必中只封锁回合外发动道纹，不封锁闪避。"""
     engine = _engine()
     player = engine.state.player
-    player.current_speed = 4
     m = _monster(engine, hits=1, atk=8)
+    m.speed_limit = m.current_speed = 4
     engine.combat.reset_monster_activation()
     engine.state.current_round = 0
     engine.combat.round_start()
+    m.add_status(StatusEffect(name="必中", value=2, remaining_rounds=2, source=player.name))
     hp0 = m.current_hp
     res = engine.combat.resolve_attack(player, m, hit_index=0,
                                        is_must_hit=False, dodge=True)
     assert res.get("dodge_success") is True
     assert m.current_hp == hp0
-
-
-def test_bizhong_does_not_affect_other_attackers():
-    """只有必中持有者自己的攻击必中——队友打同一目标不享受必中。"""
-    combat = CombatEngine(GameState(), DiceEngine(seed=1))
-    A = Entity(name="A", entity_type="轮回者", blood_limit=60, current_hp=60)
-    B = Entity(name="B", entity_type="轮回者", blood_limit=60, current_hp=60)
-    T = Entity(name="T", entity_type="怪物", blood_limit=60, current_hp=60)
-    calc = DaoWenEngine.resolve("必中", 2)
-    combat.apply_daowen_effect("必中", calc, A, target=None)
-    assert combat.caster_has_bizhong(A) if hasattr(combat, 'caster_has_bizhong') else A.has_status("必中")
-    assert not B.has_status("必中"), "必中是self-buff，不影响队友"
