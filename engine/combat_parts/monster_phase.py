@@ -779,31 +779,35 @@ class MonsterPhaseMixin:
         self.consume_tamper(monster,tamper_rule)
         self.pay_daowen_cooldown(effective_name,calc,monster)
         aoe_targets_override = None
+        selection = None
         if effective_name == "波及":
             # 波及X：按显式提交逐目标建立/解除波及标记（持续∞，[战终]清除）。
             wave_marked: list[str] = []
             wave_unmarked: list[str] = []
             for entity, want_dodge, entry in aoe_dodge_choices:
-                if must_hit_preview and self.bizhong_remaining(monster) > 0:
-                    self.consume_bizhong(monster)
-                selection = self.resolve_hostile_selection(monster, entity)
+                selection = self.begin_hostile_selection(monster, entity)
                 if not selection["selected"]:
+                    self.end_hostile_selection(entity, selection)
                     if selection.get("shelter") is not None:
                         continue
                     raise ValueError(f"{entity.name}当前不可被选中")
-                if must_hit_preview:
-                    marked = self._toggle_wave_mark(entity, monster, activation_x=effective_x)
-                    (wave_marked if marked else wave_unmarked).append(entity.name)
-                elif entry["blood_shadow"]:
-                    self.pay_numeric_cost(
-                        entity, "生命", 10,
-                        cost_share_target_ref=entry.get("cost_share_target_ref", ""),
-                        cost_context={"timing": "reaction", "source": "血影", "source_type": "relic", "tags": {"active_payment"}})
-                elif want_dodge:
-                    self._spend_dodge_speed(entity, entry.get("dodge_relic_target_ref"))
-                else:
-                    marked = self._toggle_wave_mark(entity, monster, activation_x=effective_x)
-                    (wave_marked if marked else wave_unmarked).append(entity.name)
+                hit_must_hit = bool(must_hit_preview or selection.get("bizhong_consumed"))
+                try:
+                    if hit_must_hit:
+                        marked = self._toggle_wave_mark(entity, monster, activation_x=effective_x)
+                        (wave_marked if marked else wave_unmarked).append(entity.name)
+                    elif entry["blood_shadow"]:
+                        self.pay_numeric_cost(
+                            entity, "生命", 10,
+                            cost_share_target_ref=entry.get("cost_share_target_ref", ""),
+                            cost_context={"timing": "reaction", "source": "血影", "source_type": "relic", "tags": {"active_payment"}})
+                    elif want_dodge:
+                        self._spend_dodge_speed(entity, entry.get("dodge_relic_target_ref"))
+                    else:
+                        marked = self._toggle_wave_mark(entity, monster, activation_x=effective_x)
+                        (wave_marked if marked else wave_unmarked).append(entity.name)
+                finally:
+                    self.end_hostile_selection(entity, selection)
             execution = self.apply_daowen_effect(effective_name, calc, monster, target)
             execution["wave_marked"] = wave_marked
             execution["wave_unmarked"] = wave_unmarked
@@ -812,11 +816,11 @@ class MonsterPhaseMixin:
                     "target": target.name, "execution": execution,
                     "trigger_spell_logs": trigger_logs}
         elif requires_target and hostile:
-            if must_hit_preview and self.bizhong_remaining(monster) > 0:
-                self.consume_bizhong(monster)
+            selection = None
             if effective_name != "阴阳":
-                selection = self.resolve_hostile_selection(monster, target)
+                selection = self.begin_hostile_selection(monster, target)
                 if not selection["selected"]:
+                    self.end_hostile_selection(target, selection)
                     if selection.get("shelter") is not None:
                         return {"monster": monster.name, "daowen_activated": name,
                                 "resolves_as": effective_name, "target": target.name,
@@ -824,9 +828,20 @@ class MonsterPhaseMixin:
                                 "execution": {"effects": [], "shelter": selection["shelter"]},
                                 "trigger_spell_logs": trigger_logs}
                     raise ValueError(f"{target.name}当前不可被选中")
+                must_hit_preview = must_hit_preview or bool(selection.get("bizhong_consumed"))
+            else:
+                # 阴阳逐击选中在效果层处理；此处仅消费一次次数型必中（行动级兼容）。
+                if must_hit_preview and self.bizhong_remaining(monster) > 0:
+                    self.consume_bizhong(monster)
+                    # 行动级必中：标记本次行动目标回合外行动封锁。
+                    marks = int(getattr(target, "_selection_oot_block_marks", 0) or 0)
+                    target._selection_oot_block_marks = marks + 1
+                    selection = {"selected": True, "bizhong_consumed": True, "oot_blocked": True}
             if must_hit_preview:
                 pass
             elif blood_shadow:
+                if selection is not None:
+                    self.end_hostile_selection(target, selection)
                 self.pay_daowen_numeric_cost(effective_name,calc,monster)
                 self.pay_numeric_cost(
                     target, "生命", 10,
@@ -841,6 +856,8 @@ class MonsterPhaseMixin:
                 # 【束缚】只能施法：道纹提交的闪避同样不可用（与 resolve_attack 同口径）。
                 pass
             elif dodge:
+                if selection is not None:
+                    self.end_hostile_selection(target, selection)
                 self.pay_daowen_numeric_cost(effective_name,calc,monster)
                 self._spend_dodge_speed(target, choice.get("dodge_relic_target_ref"))
                 return (self._monster_post_payment_redemption(
@@ -849,14 +866,18 @@ class MonsterPhaseMixin:
                             "resolves_as": effective_name, "target": target.name,
                             "dodged": True, "trigger_spell_logs": trigger_logs})
 
-        execution = self.apply_daowen_effect(
-            effective_name, calc, monster, target,
-            aoe_targets_override=aoe_targets_override,
-        )
-        return {"monster": monster.name, "daowen_activated": name, "x": effective_x,
-                "resolves_as": effective_name, "resonance_rewrite": bool(rewritten_as),
-                "target": target.name, "execution": execution,
-                "trigger_spell_logs": trigger_logs}
+        try:
+            execution = self.apply_daowen_effect(
+                effective_name, calc, monster, target,
+                aoe_targets_override=aoe_targets_override,
+            )
+            return {"monster": monster.name, "daowen_activated": name, "x": effective_x,
+                    "resolves_as": effective_name, "resonance_rewrite": bool(rewritten_as),
+                    "target": target.name, "execution": execution,
+                    "trigger_spell_logs": trigger_logs}
+        finally:
+            if selection is not None:
+                self.end_hostile_selection(target, selection)
 
     def _monster_post_payment_redemption(self, monster: Entity, name: str,
                                          effective_x: int, effective_name: str,

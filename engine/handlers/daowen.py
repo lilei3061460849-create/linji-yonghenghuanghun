@@ -580,25 +580,36 @@ class DaowenHandlersMixin:
             }
 
         dragon_heart_use = params.get("dragon_heart_use", 0)
-        if calc.get("custom_effects") is not None:
-            # 自定义道纹：效果由声明驱动，统一走 verbs 入口；目标由声明决定。
-            logs = custom_resources.apply_effects(
-                self.combat, calc["custom_effects"], actor=actor, target=target,
-                x=x, source=name)
-            execution = {"daowen": name, "effects": logs,
-                         "custom": True, "x": x}
-        else:
-            # 【回锋刀】缺省目标的依据之一：本次发动的 [目标]（2026-11-02）。
-            previous_spell_target = getattr(self.combat, "_huifeng_spell_target", None)
-            self.combat._huifeng_spell_target = target
-            try:
-                execution = self._execute_daowen_effect(
-                    name, calc, actor, target, dragon_heart_use,
-                    cost_share_target_ref=params.get("cost_share_target_ref", ""),
-                    aoe_targets_override=aoe_targets_override,
-                )
-            finally:
-                self.combat._huifeng_spell_target = previous_spell_target
+        bizhong_oot_selection = None
+        if (dodge_log.get("bizhong_consumed") and target is not None
+                and self._hostile_to(actor, target)
+                and name not in ("共罪", "波及")):
+            marks = int(getattr(target, "_selection_oot_block_marks", 0) or 0)
+            target._selection_oot_block_marks = marks + 1
+            bizhong_oot_selection = {"oot_blocked": True}
+        try:
+            if calc.get("custom_effects") is not None:
+                # 自定义道纹：效果由声明驱动，统一走 verbs 入口；目标由声明决定。
+                logs = custom_resources.apply_effects(
+                    self.combat, calc["custom_effects"], actor=actor, target=target,
+                    x=x, source=name)
+                execution = {"daowen": name, "effects": logs,
+                             "custom": True, "x": x}
+            else:
+                # 【回锋刀】缺省目标的依据之一：本次发动的 [目标]（2026-11-02）。
+                previous_spell_target = getattr(self.combat, "_huifeng_spell_target", None)
+                self.combat._huifeng_spell_target = target
+                try:
+                    execution = self._execute_daowen_effect(
+                        name, calc, actor, target, dragon_heart_use,
+                        cost_share_target_ref=params.get("cost_share_target_ref", ""),
+                        aoe_targets_override=aoe_targets_override,
+                    )
+                finally:
+                    self.combat._huifeng_spell_target = previous_spell_target
+        finally:
+            if bizhong_oot_selection:
+                self.combat.end_hostile_selection(target, bizhong_oot_selection)
         if name == "交易":
             # 【交易】发现X件遗物：逐次 3 选 1，本场战斗内有效（战终清除）。
             self.state.pending_relic_discovery_rounds = max(0, int(x) - 1)

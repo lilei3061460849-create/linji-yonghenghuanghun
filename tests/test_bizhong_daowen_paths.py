@@ -194,7 +194,7 @@ def test_attack_and_daowen_share_one_pool():
     #    走战斗层公开入口；必中判定同样走 consume_bizhong 扣层）
     hit = e.combat.resolve_attack(p, m, dodge=True)
     assert hit["dodge_attempted"] is True and hit["dodge_success"] is False, hit
-    assert hit["dodge_fail_reason"] == "必中攻击无法闪避", hit
+    assert hit["dodge_fail_reason"] in ("必中攻击无法闪避", "被【必中】封锁回合外行动，无法闪避"), hit
     assert m.current_speed == 5, "必中压下目标不必付速度闪避"
     assert e.combat.bizhong_remaining(p) == 0, "攻击与道纹必须共用层数"
 

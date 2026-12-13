@@ -1011,72 +1011,91 @@ class SpellReactionMixin:
                 reason=InterruptReason.SHARDS_INSUFFICIENT, detail=shard_error,
                 trigger_spell_logs=trigger_logs, iteration=iteration)
 
-        # --- 【庇护】（敌对目标带余次）：本次选中整笔免疫，代价照付（2026-12-02 §六）---
+        # --- 统一选中事件（庇护/次数型必中） ---
+        # 阴阳的选中按每击在 apply_daowen_effect 内部处理；此处只处理非阴阳步骤的
+        # 单次选中。次数型必中在选中时消耗并封锁该次选中的回合外行动。
         hostile = self.state.on_player_side(caster) != self.state.on_player_side(target)
-        selection = (self.resolve_hostile_selection(caster, target)
-                     if hostile and daowen != "阴阳" else {"selected": True})
-        shelter_log = selection.get("shelter") if not selection.get("selected") else None
-        if shelter_log is not None:
-            missed_cost=self.pay_daowen_numeric_cost(daowen,calc,caster,
-                dragon_heart_use=entry_dict.get("dragon_heart_use",0),
-                cost_share_target_ref=entry_dict.get("cost_share_target_ref",""))
-            self.pay_daowen_cooldown(daowen,calc,caster)
-            self.consume_tamper(caster, tamper_rule)
-            caster.mark_daowen_used(daowen)
-            return StepResult(
-                status=StepStatus.SHELTERED, daowen=daowen, x=x,
-                target_ref=target_ref, target_name=target.name,
-                cost_paid=cost_paid, execution={"effects": [missed_cost] if missed_cost else []},
-                detail=f"【庇护】：{target.name}免疫本次选中（剩余 {shelter_log['charges_left']} 次）",
-                trigger_spell_logs=trigger_logs, iteration=iteration)
-
-        # --- 闪避（敌对目标；速度不足=正常中断） ---
-        if hostile and dodge_flag:
-            if target.current_speed < 1:
+        selection = None
+        if hostile and daowen != "阴阳":
+            selection = self.begin_hostile_selection(caster, target)
+            if not selection["selected"]:
+                self.end_hostile_selection(target, selection)
+                if selection["reason"] == "shelter":
+                    shelter_log = selection["shelter"]
+                    missed_cost=self.pay_daowen_numeric_cost(daowen,calc,caster,
+                        dragon_heart_use=entry_dict.get("dragon_heart_use",0),
+                        cost_share_target_ref=entry_dict.get("cost_share_target_ref",""))
+                    self.pay_daowen_cooldown(daowen,calc,caster)
+                    self.consume_tamper(caster, tamper_rule)
+                    caster.mark_daowen_used(daowen)
+                    return StepResult(
+                        status=StepStatus.SHELTERED, daowen=daowen, x=x,
+                        target_ref=target_ref, target_name=target.name,
+                        cost_paid=cost_paid, execution={"effects": [missed_cost] if missed_cost else []},
+                        detail=f"【庇护】：{target.name}免疫本次选中（剩余 {shelter_log['charges_left']} 次）",
+                        trigger_spell_logs=trigger_logs, iteration=iteration)
                 return StepResult(
-                    status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
-                    target_ref=target_ref, target_name=target.name, cost_paid=cost_paid,
-                    reason=InterruptReason.SPEED_INSUFFICIENT,
-                    detail="目标速度不足以闪避",
+                    status=StepStatus.FAILED, daowen=daowen, x=x,
+                    target_ref=target_ref, target_name=target.name,
+                    cost_paid=cost_paid,
+                    reason=InterruptReason.INVALID_INPUT,
+                    detail=f"{target.name}当前不可被选中",
                     trigger_spell_logs=trigger_logs, iteration=iteration)
-            missed_cost=self.pay_daowen_numeric_cost(daowen,calc,caster,
-                dragon_heart_use=entry_dict.get("dragon_heart_use",0),
-                cost_share_target_ref=entry_dict.get("cost_share_target_ref",""))
-            self._spend_dodge_speed(target, dodge_relic)
-            self.pay_daowen_cooldown(daowen,calc,caster)
-            self.consume_tamper(caster, tamper_rule)
-            caster.mark_daowen_used(daowen)
-            return StepResult(
-                status=StepStatus.DODGED, daowen=daowen, x=x,
-                target_ref=target_ref, target_name=target.name,
-                cost_paid=cost_paid,execution={"effects":[missed_cost] if missed_cost else []}, trigger_spell_logs=trigger_logs, iteration=iteration)
 
-        # --- 真正执行道纹效果 ---
-        self.pay_daowen_cooldown(daowen,calc,caster)
-        # 【回锋刀】的缺省目标需要知道"当前法术步骤的主目标"（2026-11-02）。
-        previous_spell_target = getattr(self, "_huifeng_spell_target", None)
-        self._huifeng_spell_target = target
         try:
-            execution = self.apply_daowen_effect(daowen,calc,caster,target,
-                dragon_heart_use=entry_dict.get("dragon_heart_use",0),
-                cost_share_target_ref=entry_dict.get("cost_share_target_ref",""))
-        except Exception as exc:
-            return StepResult(
-                status=StepStatus.FAILED, daowen=daowen, x=x,
-                target_ref=target_ref, target_name=target.name,
-                cost_paid=cost_paid,
-                reason=InterruptReason.INVALID_INPUT,
-                detail=f"道纹{daowen}执行失败: {exc}",
-                trigger_spell_logs=trigger_logs, iteration=iteration)
-        finally:
-            self._huifeng_spell_target = previous_spell_target
+            # --- 闪避（敌对目标；必中/回合外行动封锁时不能闪避；速度不足=正常中断） ---
+            if hostile and dodge_flag:
+                if self.out_of_turn_blocked(target):
+                    dodge_flag = False
+                elif target.current_speed < 1:
+                    return StepResult(
+                        status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
+                        target_ref=target_ref, target_name=target.name, cost_paid=cost_paid,
+                        reason=InterruptReason.SPEED_INSUFFICIENT,
+                        detail="目标速度不足以闪避",
+                        trigger_spell_logs=trigger_logs, iteration=iteration)
+                else:
+                    missed_cost=self.pay_daowen_numeric_cost(daowen,calc,caster,
+                        dragon_heart_use=entry_dict.get("dragon_heart_use",0),
+                        cost_share_target_ref=entry_dict.get("cost_share_target_ref",""))
+                    self._spend_dodge_speed(target, dodge_relic)
+                    self.pay_daowen_cooldown(daowen,calc,caster)
+                    self.consume_tamper(caster, tamper_rule)
+                    caster.mark_daowen_used(daowen)
+                    return StepResult(
+                        status=StepStatus.DODGED, daowen=daowen, x=x,
+                        target_ref=target_ref, target_name=target.name,
+                        cost_paid=cost_paid,execution={"effects":[missed_cost] if missed_cost else []}, trigger_spell_logs=trigger_logs, iteration=iteration)
 
-        self.consume_tamper(caster, tamper_rule)
-        return StepResult(
-            status=StepStatus.COMPLETED, daowen=daowen, x=x,
-            target_ref=target_ref, target_name=target.name,
-            cost_paid=cost_paid, mana_gained=calc.get("mana_gain", 0) or 0,
-            execution=execution, trigger_spell_logs=trigger_logs, iteration=iteration)
+            # --- 真正执行道纹效果 ---
+            self.pay_daowen_cooldown(daowen,calc,caster)
+            # 【回锋刀】的缺省目标需要知道“当前法术步骤的主目标”（2026-11-02）。
+            previous_spell_target = getattr(self, "_huifeng_spell_target", None)
+            self._huifeng_spell_target = target
+            try:
+                execution = self.apply_daowen_effect(daowen,calc,caster,target,
+                    dragon_heart_use=entry_dict.get("dragon_heart_use",0),
+                    cost_share_target_ref=entry_dict.get("cost_share_target_ref",""))
+            except Exception as exc:
+                return StepResult(
+                    status=StepStatus.FAILED, daowen=daowen, x=x,
+                    target_ref=target_ref, target_name=target.name,
+                    cost_paid=cost_paid,
+                    reason=InterruptReason.INVALID_INPUT,
+                    detail=f"道纹{daowen}执行失败: {exc}",
+                    trigger_spell_logs=trigger_logs, iteration=iteration)
+            finally:
+                self._huifeng_spell_target = previous_spell_target
+
+            self.consume_tamper(caster, tamper_rule)
+            return StepResult(
+                status=StepStatus.COMPLETED, daowen=daowen, x=x,
+                target_ref=target_ref, target_name=target.name,
+                cost_paid=cost_paid, mana_gained=calc.get("mana_gain", 0) or 0,
+                execution=execution, trigger_spell_logs=trigger_logs, iteration=iteration)
+        finally:
+            if selection is not None:
+                self.end_hostile_selection(target, selection)
 
     # ==================================================================
     # 五点五、生命周期（Part 6）

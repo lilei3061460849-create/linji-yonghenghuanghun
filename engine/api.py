@@ -2230,6 +2230,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             log["must_hit"] = True
         if hostile_possible and self.combat.bizhong_remaining(actor) > 0:
             log["must_hit"] = self.combat.consume_bizhong(actor)
+            if log["must_hit"]:
+                log["bizhong_consumed"] = True
 
         # 单目标道纹（包括阴阳）每次发动只选中一次；必中不能绕过庇护。
         if hostile_possible and name not in ("共罪", "波及", "阴阳"):

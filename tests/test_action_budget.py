@@ -342,7 +342,10 @@ def test_multi_action_budget_includes_haste_penalty_once():
     """多出手行动同样承担【迟滞】的每次行动+1修正。"""
     engine = _new_engine("multi_action_chi")
     player = engine.state.player
-    player.add_status(StatusEffect("疯狂", 2, 1, "test"))
+    # 疯狂状态为+1出手；再叠【癫狂之脑】遗物+1，使基础预算达到3。
+    player.add_status(StatusEffect("疯狂", 1, 1, "test"))
+    from engine.models import Relic
+    engine.state.relics.append(Relic(name="癫狂之脑", effect="所有角色每回合出手次数+1"))
     player.add_status(StatusEffect("迟滞", 1, 1, "test"))
     assert engine.combat.single_round_action_count(player) == 3
 
