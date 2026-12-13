@@ -1812,6 +1812,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         for name in names:
             item = next((c for c in self.state.consumables if c.name == name), None)
             if item is None:
+                item = next((c for c in self.state.relics
+                             if c.name == name and isinstance(c, Consumable)), None)
+            if item is None:
                 return {"success": False, "error": f"未持有消耗品【{name}】"}
             resolved[name] = item
         if cost > 0 and self.state.shards < cost:  # 负债口径：0费档不属于支出
@@ -1836,6 +1839,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         target.max_uses += absorbed_max
         removed = [item.name for item in merged[1:]]
         self.state.consumables = [c for c in self.state.consumables if c not in merged[1:]]
+        self.state.relics[:] = [c for c in self.state.relics if c not in merged[1:]]
         self.state.shards -= cost
         return {
             "success": True, "action": "改造",

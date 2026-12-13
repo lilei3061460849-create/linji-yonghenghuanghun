@@ -1419,7 +1419,13 @@ class TacticalAI:
                 return None
         elif p.current_hp > p.blood_limit * 0.4:
             return None
-        for item in list(self.engine.state.consumables):
+        pool = list(self.engine.state.consumables)
+        seen = {id(x) for x in pool}
+        for r in list(self.engine.state.relics):
+            if id(r) not in seen and r.__class__.__name__ == "Consumable":
+                pool.append(r)
+                seen.add(id(r))
+        for item in pool:
             if getattr(item, "current_uses", 0) <= 0:
                 continue
             params = {"name": item.name}

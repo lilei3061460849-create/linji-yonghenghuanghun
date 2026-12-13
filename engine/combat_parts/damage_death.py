@@ -944,6 +944,9 @@ class DamageDeathMixin:
                 and preview_adjusted > 0 and preview_adjusted >= target.current_hp):
             ghost = next((c for c in self.state.consumables
                           if c.name == "替死鬼" and not c.is_depleted), None)
+            if ghost is None:
+                ghost = next((c for c in self.state.relics
+                              if isinstance(c, Consumable) and c.name == "替死鬼" and not c.is_depleted), None)
             if ghost is not None:
                 ghost.use()
                 transfer_ctx = make_context(

@@ -317,7 +317,18 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         return self._wanjunyin_item(target) is not None
 
     def _held_consumables(self, entity):
-        return self.state.consumables if entity is self.state.player else entity.consumables
+        primary = self.state.consumables if entity is self.state.player else (getattr(entity, "consumables", None) or [])
+        relic_pool = self.state.relics if entity is self.state.player else (getattr(entity, "relics", None) or [])
+        seen: set[int] = set()
+        out = []
+        for pool in (primary, relic_pool):
+            for item in pool:
+                if id(item) in seen:
+                    continue
+                if isinstance(item, Consumable):
+                    seen.add(id(item))
+                    out.append(item)
+        return out
 
     def _incoming_adjust(self, target: Entity, amount: int, damage_type: str = "普通") -> int:
         if amount <= 0 or damage_type == "代价" or target is None:
