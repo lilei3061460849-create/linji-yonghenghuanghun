@@ -187,16 +187,42 @@ def consume_named_combat_item(combat, item, params, actor, *, opponents=None, in
         target = refs.get(params.get("target_ref", ""))
         if target is None or not target.is_alive:
             return {"success": False, "error": "灼罪钉必须显式指定合法存活target_ref"}
-        item.use()
-        target.add_status(StatusEffect(name="加害", value=1, remaining_rounds=2, source=name))
-        result.update({"target": target.name, "duration": 2, "incoming_damage_bonus": 1})
+        selection = None
+        if combat.state.are_hostile(player, target):
+            selection = combat.begin_hostile_selection(player, target)
+            if not selection["selected"]:
+                item.use()
+                combat.end_hostile_selection(target, selection)
+                result.update({"target": target.name, "shelter": selection.get("shelter"), "blocked": True})
+                result.update({"uses_remaining": item.current_uses, "is_depleted": item.is_depleted})
+                return {"success": True, "action": f"使用消耗品【{name}】", "result": result}
+        try:
+            item.use()
+            target.add_status(StatusEffect(name="加害", value=1, remaining_rounds=2, source=name))
+            result.update({"target": target.name, "duration": 2, "incoming_damage_bonus": 1})
+        finally:
+            if selection is not None:
+                combat.end_hostile_selection(target, selection)
     elif name == "怒火针":
         target = refs.get(params.get("target_ref", ""))
         if target is None or not target.is_alive:
             return {"success": False, "error": "怒火针必须显式指定合法存活target_ref"}
-        item.use()
-        target.add_status(StatusEffect(name="愤怒", value=1, remaining_rounds=2, source=name))
-        result.update({"target": target.name, "duration": 2, "mana_cost_halved": True})
+        selection = None
+        if combat.state.are_hostile(player, target):
+            selection = combat.begin_hostile_selection(player, target)
+            if not selection["selected"]:
+                item.use()
+                combat.end_hostile_selection(target, selection)
+                result.update({"target": target.name, "shelter": selection.get("shelter"), "blocked": True})
+                result.update({"uses_remaining": item.current_uses, "is_depleted": item.is_depleted})
+                return {"success": True, "action": f"使用消耗品【{name}】", "result": result}
+        try:
+            item.use()
+            target.add_status(StatusEffect(name="愤怒", value=1, remaining_rounds=2, source=name))
+            result.update({"target": target.name, "duration": 2, "mana_cost_halved": True})
+        finally:
+            if selection is not None:
+                combat.end_hostile_selection(target, selection)
     elif name == "破障晶":
         if (not in_battle and combat.state.phase != GamePhase.IN_COMBAT.value) or not player.is_alive:
             return {"success": False, "error": "破障晶只能由存活角色在战斗中使用"}
