@@ -3270,42 +3270,59 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             target = self.combat._combat_entity_refs().get(target_ref)
             if target is None or not target.is_alive:
                 return {"success": False, "error": "自由结晶只能对当前参战的存活目标使用"}
-            redemption_eligible = (
-                target.entity_type == "怪物"
-                and target.blood_limit > 0
-                and target.current_hp <= self.combat.redemption_hp_threshold(target))
-            remaining = item.use()
-            roll = self.dice.auto_roll(
-                f"free_crystal_cost_{target.name}_{remaining}",
-                list(FREE_CRYSTAL_COST_POOL),
-                context=f"自由结晶：{target.name}随机付出一种代价，共计{FREE_CRYSTAL_COST_AMOUNT}")
-            cost_type = roll["record"]["selected_value"]
-            # 强制救赎必须在整份代价结算后发生；仅延迟本目标，不抑制其他目标。
-            deferred = getattr(self.combat, "_redemption_deferred", set())
-            self.combat._redemption_deferred = deferred
-            already_deferred = target.runtime_id in deferred
-            deferred.add(target.runtime_id)
+            selection = None
+            if actor is not None and target is not actor and self.state.are_hostile(actor, target):
+                selection = self.combat.begin_hostile_selection(actor, target)
+                if not selection["selected"]:
+                    remaining = item.use()
+                    self.combat.end_hostile_selection(target, selection)
+                    if selection.get("reason") == "shelter":
+                        return {"success": True,
+                                "action": f"对【{target.name}】使用自由结晶",
+                                "result": {"target": target.name, "shelter": selection.get("shelter"),
+                                           "uses_remaining": remaining},
+                                "state": self.combat._get_combat_state()}
+                    return {"success": False, "error": f"{target.name}当前不可被选中"}
             try:
-                cost_detail = self._settle_free_crystal_cost(target, cost_type, FREE_CRYSTAL_COST_AMOUNT)
+                redemption_eligible = (
+                    target.entity_type == "怪物"
+                    and target.blood_limit > 0
+                    and target.current_hp <= self.combat.redemption_hp_threshold(target))
+                remaining = item.use()
+                roll = self.dice.auto_roll(
+                    f"free_crystal_cost_{target.name}_{remaining}",
+                    list(FREE_CRYSTAL_COST_POOL),
+                    context=f"自由结晶：{target.name}随机付出一种代价，共计{FREE_CRYSTAL_COST_AMOUNT}")
+                cost_type = roll["record"]["selected_value"]
+                # 强制救赎必须在整份代价结算后发生；仅延迟本目标，不抑制其他目标。
+                deferred = getattr(self.combat, "_redemption_deferred", set())
+                self.combat._redemption_deferred = deferred
+                already_deferred = target.runtime_id in deferred
+                deferred.add(target.runtime_id)
+                try:
+                    cost_detail = self._settle_free_crystal_cost(target, cost_type, FREE_CRYSTAL_COST_AMOUNT)
+                finally:
+                    if not already_deferred:
+                        deferred.discard(target.runtime_id)
+                redemption = None
+                if target.is_alive and not already_deferred:
+                    redemption = self.combat.check_redemption(target, force=redemption_eligible)
+                return {
+                    "success": True,
+                    "action": f"对【{target.name}】使用自由结晶",
+                    "result": {
+                        "target": target.name,
+                        "cost_type": cost_type,
+                        "cost_amount": FREE_CRYSTAL_COST_AMOUNT,
+                        "cost_detail": cost_detail,
+                        "uses_remaining": remaining,
+                        "redemption": redemption,
+                    },
+                    "state": self.combat._get_combat_state(),
+                }
             finally:
-                if not already_deferred:
-                    deferred.discard(target.runtime_id)
-            redemption = None
-            if target.is_alive and not already_deferred:
-                redemption = self.combat.check_redemption(target, force=redemption_eligible)
-            return {
-                "success": True,
-                "action": f"对【{target.name}】使用自由结晶",
-                "result": {
-                    "target": target.name,
-                    "cost_type": cost_type,
-                    "cost_amount": FREE_CRYSTAL_COST_AMOUNT,
-                    "cost_detail": cost_detail,
-                    "uses_remaining": remaining,
-                    "redemption": redemption,
-                },
-                "state": self.combat._get_combat_state(),
-            }
+                if selection is not None:
+                    self.combat.end_hostile_selection(target, selection)
 
         # 【无限肉块】：恢复10生命（5→10），但本次恢复不计入癌变累计治疗量。
         if item.kind == "infinite_meat":
