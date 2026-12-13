@@ -70,12 +70,22 @@ def consume_tool(combat, item, params, actor, opponents):
         # 只有当前飞行状态算飞行；仅“持有”飞行道纹不算已经飞行。
         flying = target.is_flying or target.has_status("飞行")
         dmg = 25 + (15 if flying else 0)
-        detail = combat._apply_hostile_damage(target, dmg, source=player, ctx={
-            "timing": combat.state.combat_subphase or combat.state.phase, "source": "反怪物电击枪", "source_type": "consumable",
-            "actor": player, "target": target, "mechanic": "damage", "subtype": "consumable",
-            "amount": dmg, "tags": {"consumable"},
-        })
-        result.update({"target": target.name, "damage": dmg, "flying_bonus": 15 if flying else 0, "hp_after": target.current_hp, "detail": detail})
+        selection = None
+        if combat.state.are_hostile(player, target):
+            selection = combat.begin_hostile_selection(player, target)
+        try:
+            if selection is not None and not selection.get("selected", True):
+                result.update({"target": target.name, "shelter": selection.get("shelter"), "blocked": True, "flying_bonus": 15 if flying else 0})
+            else:
+                detail = combat._apply_hostile_damage(target, dmg, source=player, ctx={
+                    "timing": combat.state.combat_subphase or combat.state.phase, "source": "反怪物电击枪", "source_type": "consumable",
+                    "actor": player, "target": target, "mechanic": "damage", "subtype": "consumable",
+                    "amount": dmg, "tags": {"consumable"},
+                })
+                result.update({"target": target.name, "damage": dmg, "flying_bonus": 15 if flying else 0, "hp_after": target.current_hp, "detail": detail})
+        finally:
+            if selection is not None:
+                combat.end_hostile_selection(target, selection)
         # 2026-10-03：原“击落”（施【坠落1】）随道纹删除移除。
     # 2. 备用血泵：回复20（走 heal，计入癌变/战终回吐），≤30% 额外30格挡
     elif name == "备用血泵":
@@ -101,20 +111,37 @@ def consume_tool(combat, item, params, actor, opponents):
         if target is None:
             item.current_uses += 1
             return {"success": False, "error": "找不到敌方target_ref"}
-        target.add_status(StatusEffect(name="蒙蔽", value=2, remaining_rounds=-1, source="强光探照灯"))
-        result.update({"target": target.name, "蒙蔽": 2})
+        selection = combat.begin_hostile_selection(player, target) if combat.state.are_hostile(player, target) else None
+        try:
+            if selection is not None and not selection.get("selected", True):
+                result.update({"target": target.name, "shelter": selection.get("shelter"), "blocked": True})
+            else:
+                target.add_status(StatusEffect(name="蒙蔽", value=2, remaining_rounds=-1, source="强光探照灯"))
+                result.update({"target": target.name, "蒙蔽": 2})
+        finally:
+            if selection is not None:
+                combat.end_hostile_selection(target, selection)
     # 4. 高压水枪：清除全场敌方所有持续X效果
     elif name == "高压水枪":
         cleared = []
+        sheltered = []
         for m in opponents:
             if m.departure_reason == "救赎" or combat.is_redemption_pending(m):
                 continue
-            removed = [s for s in m.status_effects if s.remaining_rounds > 0]
-            m.status_effects = [s for s in m.status_effects if s.remaining_rounds <= 0]
-            if removed:
-                combat._settle_removed_statuses(m, removed, moving=False)
-                cleared.append(m.name)
-        result.update({"cleared_enemies": cleared})
+            selection = combat.begin_hostile_selection(player, m) if combat.state.are_hostile(player, m) else None
+            try:
+                if selection is not None and not selection.get("selected", True):
+                    sheltered.append(m.name)
+                    continue
+                removed = [s for s in m.status_effects if s.remaining_rounds > 0]
+                m.status_effects = [s for s in m.status_effects if s.remaining_rounds <= 0]
+                if removed:
+                    combat._settle_removed_statuses(m, removed, moving=False)
+                    cleared.append(m.name)
+            finally:
+                if selection is not None:
+                    combat.end_hostile_selection(m, selection)
+        result.update({"cleared_enemies": cleared, "sheltered": sheltered})
     # 5. 储能电池：使用后立即获得12法力
     elif name == "储能电池":
         # 2026-10-08：走统一入口，【勾魂】期间不生效
@@ -141,27 +168,44 @@ def consume_tool(combat, item, params, actor, opponents):
     # 7. 干扰仪：全场敌方本回合无法发动道纹（加干扰1状态）
     elif name == "干扰仪":
         jammed = []
+        sheltered = []
         for m in opponents:
-            m.add_status(StatusEffect(name="干扰", value=1, remaining_rounds=1, source="干扰仪"))
-            jammed.append(m.name)
-        result.update({"jammed": jammed})
+            selection = combat.begin_hostile_selection(player, m) if combat.state.are_hostile(player, m) else None
+            try:
+                if selection is not None and not selection.get("selected", True):
+                    sheltered.append(m.name)
+                    continue
+                m.add_status(StatusEffect(name="干扰", value=1, remaining_rounds=1, source="干扰仪"))
+                jammed.append(m.name)
+            finally:
+                if selection is not None:
+                    combat.end_hostile_selection(m, selection)
+        result.update({"jammed": jammed, "sheltered": sheltered})
     # 8. 高爆手雷：目标15伤害 + 本回合出手次数-1
     elif name == "高爆手雷":
         target = selected_enemy()
         if target is None:
             item.current_uses += 1
             return {"success": False, "error": "找不到敌方target_ref"}
-        detail = combat._apply_hostile_damage(target, 15, source=player, ctx={
-            "timing": combat.state.combat_subphase or combat.state.phase, "source": "高爆手雷", "source_type": "consumable",
-            "actor": player, "target": target, "mechanic": "damage", "subtype": "consumable",
-            "amount": 15, "tags": {"consumable"},
-        })
-        # 本回合出手-1，由 single_round_action_count 统一读取
-        can_apply = target.departure_reason != "救赎" and not combat.is_redemption_pending(target)
-        if can_apply:
-            target.add_status(StatusEffect(name="手雷减攻", value=1, remaining_rounds=1, source="高爆手雷"))
-        result.update({"target": target.name, "damage": 15, "detail": detail,
-                       "nade_minus": int(can_apply)})
+        selection = combat.begin_hostile_selection(player, target) if combat.state.are_hostile(player, target) else None
+        try:
+            if selection is not None and not selection.get("selected", True):
+                result.update({"target": target.name, "shelter": selection.get("shelter"), "blocked": True})
+            else:
+                detail = combat._apply_hostile_damage(target, 15, source=player, ctx={
+                    "timing": combat.state.combat_subphase or combat.state.phase, "source": "高爆手雷", "source_type": "consumable",
+                    "actor": player, "target": target, "mechanic": "damage", "subtype": "consumable",
+                    "amount": 15, "tags": {"consumable"},
+                })
+                # 本回合出手-1，由 single_round_action_count 统一读取
+                can_apply = target.departure_reason != "救赎" and not combat.is_redemption_pending(target)
+                if can_apply:
+                    target.add_status(StatusEffect(name="手雷减攻", value=1, remaining_rounds=1, source="高爆手雷"))
+                result.update({"target": target.name, "damage": 15, "detail": detail,
+                               "nade_minus": int(can_apply)})
+        finally:
+            if selection is not None:
+                combat.end_hostile_selection(target, selection)
     else:
         result.update({"note": "未知工具"})
     return {"success": True, "action": f"使用工具【{name}】", "result": result, "state": combat._get_combat_state()}

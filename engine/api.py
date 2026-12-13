@@ -3482,16 +3482,30 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 return {"success": False, "error": "镇魂铁钉的法力归零只对[轮回者]目标可用"}
             if zero_mana and item.current_uses < 2:
                 return {"success": False, "error": "镇魂铁钉耐久不足，无法额外-1使法力归零"}
-            item.use()
-            target.add_status(StatusEffect("束缚", 2, 1, "镇魂铁钉"))
-            result.update({"target": target.name, "shackled_rounds": 2})
-            if zero_mana:
+            selection = None
+            try:
+                if self.state.are_hostile(player, target):
+                    selection = self.combat.begin_hostile_selection(player, target)
+                    if not selection["selected"]:
+                        item.use()
+                        if zero_mana:
+                            item.use()
+                        result.update({"target": target.name, "shelter": selection.get("shelter"), "blocked": True})
+                        result.update({"uses_remaining": item.current_uses, "is_depleted": item.is_depleted})
+                        return {"success": True, "action": f"使用消耗品【{name}】", "result": result}
                 item.use()
-                lost = target.current_mana
-                target.current_mana = 0
-                # 2026-12-12 批次一：镇魂铁钉的置零属于“当前法力实际变化”。
-                target.notify_mana_changed(lost, 0)
-                result.update({"zero_mana": True, "mana_lost": lost})
+                target.add_status(StatusEffect("束缚", 2, 1, "镇魂铁钉"))
+                result.update({"target": target.name, "shackled_rounds": 2})
+                if zero_mana:
+                    item.use()
+                    lost = target.current_mana
+                    target.current_mana = 0
+                    # 2026-12-12 批次一：镇魂铁钉的置零属于“当前法力实际变化”。
+                    target.notify_mana_changed(lost, 0)
+                    result.update({"zero_mana": True, "mana_lost": lost})
+            finally:
+                if selection is not None:
+                    self.combat.end_hostile_selection(target, selection)
         elif name == "赶尸铃":
             # 2026-10-14 审计F4：召唤2具【行尸】（1攻×4次/36血）为造物；
             # 战终自动解体（temp_friends 战终清理）。行尸不可被命令/自主出手，
