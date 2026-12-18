@@ -146,7 +146,9 @@ def _register_aging_probe(engine, monkeypatch, name="血限样本", amount_per_x
 
     def register_all_with_probe(cls):
         original(cls)
-        cls._registry[name] = calc
+        cls.register_calculator(name, calc, category="代价")
+        # 只在当前探针重建期间存在，避免污染后续注册表快照测试。
+        cls._extra_registry.pop(name, None)
 
     monkeypatch.setattr(DaoWenEngine, "register_all",
                         classmethod(register_all_with_probe))

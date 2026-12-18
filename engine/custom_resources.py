@@ -54,7 +54,7 @@ from .mechanisms import (
 )
 from .enums import normalize_payment_type, RESOURCE_TYPES
 from . import derivatives as derivative_rules
-from .daowen_contracts import DaoWenContract
+from .daowen_contracts import DaoWenContract, validate_settlement_category
 
 CATEGORIES = ("道纹", "遗物")
 
@@ -185,6 +185,14 @@ def validate_spec(spec: dict) -> dict:
     category = spec.get("category")
     _require(isinstance(name, str) and name.strip(), "name 不能为空")
     _require(category in CATEGORIES, f"category 只支持 {CATEGORIES}")
+    # JSON 的 category 是“道纹/遗物”资源种类；结算类别必须另用
+    # settlement_category 显式声明，不能把两种语义混在一个字段里。
+    try:
+        validate_settlement_category(spec.get("settlement_category"))
+    except ValueError as exc:
+        raise CustomResourceError(
+            f"资源注册必须声明合法的 settlement_category（注册契约 category）：{exc}"
+        ) from exc
 
     if category == "道纹" or "uses" not in spec:
         _require(isinstance(spec.get("uniqueness"), str) and spec["uniqueness"].strip(),
@@ -415,7 +423,13 @@ class CustomResource:
 
     @property
     def category(self) -> str:
+        """资源种类（道纹/遗物），不是结算类别。"""
         return self.spec["category"]
+
+    @property
+    def settlement_category(self) -> str:
+        """注册契约中的必填结算类别。"""
+        return self.spec["settlement_category"]
 
 
 @dataclass(frozen=True)
@@ -557,6 +571,7 @@ def _daowen_calculator(spec: dict) -> Callable[..., dict]:
         return calc
 
     calculate.__daowen_contract__ = DaoWenContract(
+        category=spec["settlement_category"],
         requires_target=True, inputs=("target", "caster"),
         selection=spec.get("selection", "per_cast"),
     )
@@ -576,9 +591,11 @@ def install_daowen_bridge() -> None:
         for name, calculator in _CUSTOM_DAOWEN.items():
             contract = getattr(calculator, "__daowen_contract__", None)
             if not isinstance(contract, DaoWenContract):
-                contract = DaoWenContract(requires_target=True, inputs=("target", "caster"))
-            cls._registry[name] = calculator
-            cls._contracts[name] = contract
+                raise ValueError(
+                    f"自定义道纹 {name} 缺少含 category 的显式注册契约"
+                )
+            # 不再静默构造空契约；沿用注册时已经校验过的声明。
+            cls._store_registered(name, calculator, contract)
 
     DaoWenEngine.register_all = classmethod(register_all_patched)
     _BRIDGED["installed"] = True
@@ -608,15 +625,19 @@ def register(spec: dict) -> CustomResource:
 
 
 def register_relic_effect(name: str, effect_fn: Callable[[RelicEffectContext], Iterable[dict]],
-                          *, uses: int | None = None, trigger: dict | None = None,
-                          costs_action: bool = False, summary: str = "",
-                          uniqueness: str = "") -> CustomResource:
+                          *, category: str, uses: int | None = None,
+                          trigger: dict | None = None, costs_action: bool = False,
+                          summary: str = "", uniqueness: str = "") -> CustomResource:
     """用一个效果函数和一行注册声明遗物，复用 verbs/unified结算入口。
 
     ``effect_fn`` 接收固定的 ``RelicEffectContext``，返回效果字典列表。
     代码注册的遗物属于代码事实源，不把可执行函数写进存档 JSON； declarative
     声明仍走原 ``register(spec)`` 路径。
     """
+    try:
+        validate_settlement_category(category)
+    except ValueError as exc:
+        raise CustomResourceError(f"遗物注册必须声明合法 category：{exc}") from exc
     if not isinstance(name, str) or not name.strip():
         raise CustomResourceError("遗物名称不能为空")
     if name in _REGISTRY:
@@ -634,6 +655,8 @@ def register_relic_effect(name: str, effect_fn: Callable[[RelicEffectContext], I
     spec = {
         "name": name,
         "category": "遗物",
+        # 资源种类继续使用 category；结算类别单独保存，避免字段语义冲突。
+        "settlement_category": category,
         "summary": summary or name,
         "uniqueness": uniqueness,
         "costs_action": costs_action,

@@ -1,6 +1,7 @@
 {
   "name": "回春散",
   "category": "遗物",
+  "settlement_category": "回血",
   "uses": 2,
   "summary": "使自身获得 15 点回复",
   "effects": [

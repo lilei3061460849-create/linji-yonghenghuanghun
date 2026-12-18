@@ -100,7 +100,7 @@ def test_define_artifact_activates_via_action():
     _enemy(engine)
     engine.state.player.current_hp = 40
     spec = {
-        "name": "测试法器", "category": "法器",
+        "name": "测试法器", "category": "法器", "settlement_category": "回血",
         "uniqueness": "覆盖自定义法器的主动激活入口",
         "summary": "为自身回复3点生命",
         "costs_action": False,
@@ -145,13 +145,13 @@ def test_custom_resource_batch_rejects_all_items_without_partial_registration_or
     engine = _engine()
     monster = _enemy(engine)
     valid = {
-        "name": "批量残烛", "category": "遗物", "uniqueness": "测试批量原子性",
+        "name": "批量残烛", "category": "遗物", "settlement_category": "无", "uniqueness": "测试批量原子性",
         "summary": "回始获得2点法力",
         "trigger": {"kind": "phase", "key": "round_start"},
         "effects": [{"verb": "mana", "target": "self", "amount": 2}],
     }
     invalid = {
-        "name": "批量坏器", "category": "法器", "uniqueness": "测试批量原子性",
+        "name": "批量坏器", "category": "法器", "settlement_category": "无", "uniqueness": "测试批量原子性",
         "effects": [{"verb": "not_a_verb", "target": "self", "amount": 2}],
     }
 
@@ -168,7 +168,7 @@ def test_custom_resource_batch_rejects_all_items_without_partial_registration_or
 def test_custom_resource_batch_rejects_duplicate_names_before_registration():
     engine = _engine()
     first = {
-        "name": "重名资源", "category": "遗物", "uniqueness": "测试批内重名",
+        "name": "重名资源", "category": "遗物", "settlement_category": "无", "uniqueness": "测试批内重名",
         "trigger": {"kind": "phase", "key": "round_start"},
         "effects": [{"verb": "mana", "target": "self", "amount": 1}],
     }
@@ -183,7 +183,7 @@ def test_custom_relic_can_be_granted_to_and_trigger_on_monster():
     engine = _engine()
     monster = _enemy(engine)
     spec = {
-        "name": "怪物残烛", "category": "遗物", "uniqueness": "测试怪物持有路径",
+        "name": "怪物残烛", "category": "遗物", "settlement_category": "无", "uniqueness": "测试怪物持有路径",
         "summary": "回始获得2点法力",
         "trigger": {"kind": "phase", "key": "round_start"},
         "effects": [{"verb": "mana", "target": "self", "amount": 2}],
@@ -203,7 +203,7 @@ def test_custom_passive_artifact_triggers_only_for_monster_holder():
     engine = _engine()
     monster = _enemy(engine)
     spec = {
-        "name": "怪物潮铃", "category": "法器", "uniqueness": "测试怪物法器持有路径",
+        "name": "怪物潮铃", "category": "法器", "settlement_category": "无", "uniqueness": "测试怪物法器持有路径",
         "trigger": {"kind": "phase", "key": "round_start"},
         "effects": [{"verb": "mana", "target": "self", "amount": 2}],
     }
@@ -232,7 +232,7 @@ def test_custom_active_artifact_can_be_activated_by_monster_holder():
     monster = _enemy(engine)
     monster.current_hp = 40
     spec = {
-        "name": "怪物疗匣", "category": "法器", "uniqueness": "测试怪物主动法器路径",
+        "name": "怪物疗匣", "category": "法器", "settlement_category": "回血", "uniqueness": "测试怪物主动法器路径",
         "effects": [{"verb": "heal", "target": "self", "amount": 7}],
     }
     result = engine.execute_action("define_resource", {
@@ -272,7 +272,7 @@ def test_daowen_is_in_battle_only_unless_out_of_combat_true():
 def test_relic_with_x_is_rejected():
     """边界：遗物不得含 X —— 即使只是把 2 写成 2*X。"""
     spec = {
-        "name": "违规遗物", "category": "遗物",
+        "name": "违规遗物", "category": "遗物", "settlement_category": "无",
         "uniqueness": "测试用",
         "trigger": {"kind": "phase", "key": "round_start"},
         "effects": [{"verb": "mana", "target": "self", "amount": "X"}],
@@ -286,7 +286,7 @@ def test_triggered_consumable_cannot_be_used_manually():
     engine = _engine()
     _enemy(engine)
     spec = {
-        "name": "余烬粉", "category": "消耗品", "uses": 2,
+        "name": "余烬粉", "category": "消耗品", "settlement_category": "无", "uses": 2,
         "summary": "受到伤害后获得 5 点格挡",
         "trigger": {"kind": "phase", "key": "round_end"},
         "effects": [{"verb": "shield", "target": "self", "amount": 5}],
@@ -302,23 +302,23 @@ def test_triggered_consumable_cannot_be_used_manually():
 # ==================== 错误输入 ====================
 
 @pytest.mark.parametrize("bad_spec, keyword", [
-    ({"name": "缺基", "category": "道纹", "uniqueness": "x",
+    ({"name": "缺基", "category": "道纹", "settlement_category": "伤害", "uniqueness": "x",
       "cost": {"type": "法力", "amount": "X"},
       "effects": [{"verb": "damage", "amount": "X"}]}, "base_daowen"),
-    ({"name": "三字名", "category": "道纹", "base_daowen": "杀伐", "uniqueness": "x",
+    ({"name": "三字名", "category": "道纹", "settlement_category": "伤害", "base_daowen": "杀伐", "uniqueness": "x",
       "cost": {"type": "法力", "amount": "X"},
       "effects": [{"verb": "damage", "amount": "X"}]}, "二字"),
-    ({"name": "缺X", "category": "道纹", "base_daowen": "杀伐", "uniqueness": "x",
+    ({"name": "缺X", "category": "道纹", "settlement_category": "伤害", "base_daowen": "杀伐", "uniqueness": "x",
       "cost": {"type": "法力", "amount": 1},
       "effects": [{"verb": "damage", "amount": 3}]}, "X"),
-    ({"name": "怪词", "category": "道纹", "base_daowen": "杀伐", "uniqueness": "x",
+    ({"name": "怪词", "category": "道纹", "settlement_category": "伤害", "base_daowen": "杀伐", "uniqueness": "x",
       "cost": {"type": "法力", "amount": "X"},
       "effects": [{"verb": "not_a_verb", "amount": "X"}]}, "未注册"),
-    ({"name": "非法时机", "category": "遗物", "uniqueness": "x", "trigger": 1,
+    ({"name": "非法时机", "category": "遗物", "settlement_category": "无", "uniqueness": "x", "trigger": 1,
       "effects": [{"verb": "mana", "target": "self", "amount": 2}]}, "trigger"),
-    ({"name": "无可比", "category": "法器",
+    ({"name": "无可比", "category": "法器", "settlement_category": "无",
       "effects": [{"verb": "mana", "target": "self", "amount": 2}]}, "uniqueness"),
-    ({"name": "零耐久", "category": "消耗品", "uses": 0,
+    ({"name": "零耐久", "category": "消耗品", "settlement_category": "回血", "uses": 0,
       "effects": [{"verb": "heal", "target": "self", "amount": 1}]}, "uses"),
 ])
 def test_illegal_declarations_are_rejected(bad_spec, keyword):
@@ -331,7 +331,7 @@ def test_illegal_declarations_are_rejected(bad_spec, keyword):
 def test_builtin_name_collision_is_rejected():
     """错误：与内建资源重名必须拒绝（命名全宇宙唯一）。"""
     engine = _engine()
-    spec = {"name": "杀伐", "category": "道纹", "base_daowen": "杀伐", "uniqueness": "重名测试",
+    spec = {"name": "杀伐", "category": "道纹", "settlement_category": "伤害", "base_daowen": "杀伐", "uniqueness": "重名测试",
             "cost": {"type": "法力", "amount": "X"},
             "effects": [{"verb": "damage", "amount": "X"}]}
     result = engine.execute_action("define_resource", {"spec": spec})
@@ -391,7 +391,7 @@ def test_durable_trigger_uses_only_its_owner_after_load(tmp_path):
     engine = _engine()
     engine.save_dir = str(tmp_path)
     monster = _enemy(engine)
-    spec = {"name": "归主铃", "category": "消耗品", "uses": 2,
+    spec = {"name": "归主铃", "category": "消耗品", "settlement_category": "无", "uses": 2,
             "trigger": {"kind": "phase", "key": "round_start"},
             "effects": [{"verb": "mana", "target": "self", "amount": 2}]}
     assert engine.execute_action("define_resource", {
@@ -413,7 +413,7 @@ def test_durable_trigger_uses_only_its_owner_after_load(tmp_path):
 def test_active_custom_relic_respects_seal_and_action_cost():
     engine = _engine()
     _enemy(engine)
-    spec = {"name": "迟铃", "category": "遗物", "uniqueness": "付出出手测试",
+    spec = {"name": "迟铃", "category": "遗物", "settlement_category": "无", "uniqueness": "付出出手测试",
             "costs_action": True,
             "effects": [{"verb": "mana", "target": "self", "amount": 2}]}
     assert engine.execute_action("define_resource", {"spec": spec})["success"]

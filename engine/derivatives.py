@@ -253,6 +253,21 @@ _EFFECT_FIELDS = {
     "self_heal": "target_heal",
 }
 
+# 衍生内容的结算类别也是显式声明，不根据函数签名或名称猜测。新增效果形態
+# 必须同时补这一张表，否则注册时会被 DaoWenContract 的必填校验拒绝。
+DERIVATIVE_SETTLEMENT_CATEGORIES = {
+    "summon": "无",
+    "multi_hit": "伤害",
+    "damage": "伤害",
+    "ignore_shield": "伤害",
+    "life_loss": "直接失血",
+    "others_life_loss": "直接失血",
+    "mana_gain": "无",
+    "heal": "回血",
+    "growth_heal": "回血",
+    "self_heal": "回血",
+}
+
 
 def calculation(name: str, x: int, target=None) -> dict:
     """生成一条衍生道纹的标准 calc（与 DaoWenEngine 其它条目同形）。"""
@@ -352,6 +367,7 @@ def calculator_for(name: str):
     calc.__doc__ = docstring_of(name)
     self_contained = spec.effect_kind in ("mana_gain", "self_heal", "summon")
     calc.__daowen_contract__ = DaoWenContract(
+        category=DERIVATIVE_SETTLEMENT_CATEGORIES.get(spec.effect_kind),
         requires_target=not self_contained,
         inputs=() if self_contained else ("target",),
     )

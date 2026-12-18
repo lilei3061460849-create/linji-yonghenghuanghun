@@ -10,7 +10,7 @@ from .rule_engine import daowen_migration_status, get_daowen_rule
 from .gamedata import UNIMPLEMENTED_DAOWEN, RACE_EXCLUSIVE_DAOWEN, BLOODLINE_EXCLUSIVE_DAOWEN
 from . import derivatives as derivative_rules
 from .daowen_contracts import (
-    DaoWenContract, PER_CAST, contract_for as contract_for_calculator,
+    CONTRACTS, DaoWenContract, PER_CAST, contract_for as contract_for_calculator,
 )
 import math
 
@@ -1399,127 +1399,135 @@ class DaoWenEngine:
     @classmethod
     def register_all(cls):
         """注册所有道纹计算函数"""
-        cls._registry = {
-            "杀伐": cls.calculate_shaifa,
-            "再生": cls.calculate_zaisheng,
-            "庇护": cls.calculate_bihu,
-            # 2026-11-09：【连击】退出通用四面体，其格由【脆弱】承接；
-            # 【连击】本身改作【杀伐衍生】，与其余衍生道纹一起由
-            # engine/derivatives.py 统一注册（见下方 DERIVED_DAOWEN 循环）。
-            "脆弱": cls.calculate_cuiruo,
-            "波及": cls.calculate_boba,
-            "共罪": cls.calculate_gongzui,
-            "血契": cls.calculate_xueqi,
-            "增殖": cls.calculate_zengzhi,
-            "束缚": cls.calculate_shufu,
-            # 先天道纹（出生自带）：聚能／召唤／阴阳／化力／明灭。
-            "聚能": cls.calculate_juneng,
-            "召唤": cls.calculate_zhaohuan,
-            "阴阳": cls.calculate_yinyang,
-            "化力": cls.calculate_huali,
-            "明灭": cls.calculate_mingmie,
-            "操纵": cls.calculate_caozuo,
-            # 四面体补位新增/漏项补回。
-            "饥饿": cls.calculate_ji_e,
-            "扭曲": cls.calculate_niuqu,
-            "淬火": cls.calculate_cuihuo,
-            "炽热": cls.calculate_chire,
-            "熔化": cls.calculate_ronghua,
-            "锻造": cls.calculate_duanzao,
-            "涌潮": cls.calculate_yongchao,
-            "迟滞": cls.calculate_chizhi,
-            "封印": cls.calculate_fengyin,
-            "怜悯": cls.calculate_lianmin,
-            # 怪物原始（【疯狂】【减速】遗物化，退出道纹体系）
-            "全力": cls.calculate_quanli,
-            "强化": cls.calculate_qianghua,
-            "飞行": cls.calculate_feixing,
-            "唯一": cls.calculate_weiyi,
-            "净化": cls.calculate_jinghua,
-            "出土": cls.calculate_chutu,
-            "篡改": cls.calculate_cuangai,
-            "催化": cls.calculate_cuihua,
-            "不死": cls.calculate_busi,
-            "必中": cls.calculate_bizhong,
-            # 怪物转化（2026-10-11 A14：无神/借力/衰败 已删）
-            "弱化": cls.calculate_ruhua,
-            "破碎": cls.calculate_posui,
-            # 先天道纹：所有角色出生自带，脱离战斗只能经它发动（2026-12-07）。
-            "逃离": cls.calculate_taoli,
-            "压迫": cls.calculate_yapo,
-            # 扭曲都市
-            "变形": cls.calculate_bianxing,
-            "超频": cls.calculate_chaopin,
-            "萎缩": cls.calculate_weisuo,
-            "坏死": cls.calculate_huaisi,
-            # 罪孽都市
-            "点金": cls.calculate_dianjin,
-            # 【逼债】删除，【典当】顶替其闭环格（点金—转换—典当—反转—豪夺）。
-            "典当": cls.calculate_diandang,
-            "豪夺": cls.calculate_haoduo,
-            # 【抢劫】【勒索】已删除；【赦免】【贿赂】已于2026-12-10裁定删除（遗物状态控制由先天道纹【明灭】承接）。
-            # 当前罪孽都市主环：烁金/假钞/交易/豪夺/典当/点金等（以最新裁定为准）。
-            "烁金": cls.calculate_shuojin,
-            "交易": cls.calculate_jiaoyi,
-            "假钞": cls.calculate_jiachao,
-            # 龙心谷
-            # ---- 沉沦海（二阶）----
-            "唤潮": cls.calculate_chao,
-            "蜃景": cls.calculate_shenjing,
-            "流动": cls.calculate_liudong,
-            "遗忘": cls.calculate_yiwang,
-            "冰冻": cls.calculate_bingdong,
-            "大梦": cls.calculate_dameng,
-            "沉溺": cls.calculate_chenni,
-            "回响": cls.calculate_huixiang,
-            # ---- 乱葬岗（二阶）----
-            "凋零": cls.calculate_diaoling,
-            "勾魂": cls.calculate_gouhun,
-            "招魂": cls.calculate_zhaohun,
-            # 初拥之夜专属道纹；只允许事件授予，不进入常规学习/残韵池。
-            "真理": cls.calculate_zhenli,
-            # 四副本补齐第二四面体（每副本 8 纹）。
-            "百炼": cls.calculate_bailian,
-            "锈蚀": cls.calculate_xiushi,
-            "重铸": cls.calculate_chongzhu,
-            "回炉": cls.calculate_huilu_item,
-            "合体": cls.calculate_heti,
-            "化尸": cls.calculate_huashi,
-            "立冢": cls.calculate_lizhong,
-            "借尸": cls.calculate_jieshi,
-            "索取": cls.calculate_suoqu,
-            "逆血": cls.calculate_nixue,
-            "永生": cls.calculate_yongsheng,
-            "初拥": cls.calculate_chuyong,
-            "感染": cls.calculate_ganran,
-            "重演": cls.calculate_chongyan,
-            "原初": cls.calculate_yuanchu,
-            "病变": cls.calculate_bingbian,
-        }
+        # 静态内容统一走“函数 + 注册调用”：不保留独立的 DECLARATIONS 表，
+        # 新增道纹只需在同一文件补函数和这一处带 category 的注册。
+        CONTRACTS.clear()
+        cls._registry = {}
+        cls._contracts = CONTRACTS
+        cls._register_static("杀伐", cls.calculate_shaifa, category="直接失血", requires_target=True, inputs=("target",))
+        cls._register_static("再生", cls.calculate_zaisheng, category="回血", requires_target=True, inputs=("target",))
+        cls._register_static("庇护", cls.calculate_bihu, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("脆弱", cls.calculate_cuiruo, category="直接失血", requires_target=True, inputs=("target",))
+        cls._register_static("波及", cls.calculate_boba, category="无")
+        cls._register_static("共罪", cls.calculate_gongzui, category="代价", inputs=("targets",))
+        cls._register_static("血契", cls.calculate_xueqi, category="代价", requires_target=True, inputs=("target",))
+        cls._register_static("增殖", cls.calculate_zengzhi, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("束缚", cls.calculate_shufu, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("聚能", cls.calculate_juneng, category="无", inputs=("caster", "attribute_points"))
+        cls._register_static("召唤", cls.calculate_zhaohuan, category="无", inputs=("creation_mana_limit",))
+        cls._register_static("阴阳", cls.calculate_yinyang, category="伤害", requires_target=True, inputs=("target", "hit_damages"))
+        cls._register_static("化力", cls.calculate_huali, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("明灭", cls.calculate_mingmie, category="无", requires_target=True, inputs=("target", "relic_names"))
+        cls._register_static("操纵", cls.calculate_caozuo, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("饥饿", cls.calculate_ji_e, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("扭曲", cls.calculate_niuqu, category="回血", requires_target=True, inputs=("target",))
+        cls._register_static("淬火", cls.calculate_cuihuo, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("炽热", cls.calculate_chire, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("熔化", cls.calculate_ronghua, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("锻造", cls.calculate_duanzao, category="无")
+        cls._register_static("涌潮", cls.calculate_yongchao, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("迟滞", cls.calculate_chizhi, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("封印", cls.calculate_fengyin, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("怜悯", cls.calculate_lianmin, category="无", requires_target=True, inputs=("target", "blocked_type"))
+        cls._register_static("全力", cls.calculate_quanli, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("强化", cls.calculate_qianghua, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("飞行", cls.calculate_feixing, category="无")
+        cls._register_static("唯一", cls.calculate_weiyi, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("净化", cls.calculate_jinghua, category="代价", requires_target=True, inputs=("target", "cost_choices"))
+        cls._register_static("出土", cls.calculate_chutu, category="无")
+        cls._register_static("篡改", cls.calculate_cuangai, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("催化", cls.calculate_cuihua, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("不死", cls.calculate_busi, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("必中", cls.calculate_bizhong, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("弱化", cls.calculate_ruhua, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("破碎", cls.calculate_posui, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("逃离", cls.calculate_taoli, category="无", requires_target=True, inputs=("target", "enemy_top_mana_limit"))
+        cls._register_static("压迫", cls.calculate_yapo, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("变形", cls.calculate_bianxing, category="无", requires_target=True, inputs=("target", "identity"))
+        cls._register_static("超频", cls.calculate_chaopin, category="无")
+        cls._register_static("萎缩", cls.calculate_weisuo, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("坏死", cls.calculate_huaisi, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("点金", cls.calculate_dianjin, category="无")
+        cls._register_static("典当", cls.calculate_diandang, category="无")
+        cls._register_static("豪夺", cls.calculate_haoduo, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("烁金", cls.calculate_shuojin, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("交易", cls.calculate_jiaoyi, category="无")
+        cls._register_static("假钞", cls.calculate_jiachao, category="无")
+        cls._register_static("唤潮", cls.calculate_chao, category="无")
+        cls._register_static("蜃景", cls.calculate_shenjing, category="无")
+        cls._register_static("流动", cls.calculate_liudong, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("遗忘", cls.calculate_yiwang, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("冰冻", cls.calculate_bingdong, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("大梦", cls.calculate_dameng, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("沉溺", cls.calculate_chenni, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("回响", cls.calculate_huixiang, category="无", requires_target=True, inputs=("target", "status_index"))
+        cls._register_static("凋零", cls.calculate_diaoling, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("勾魂", cls.calculate_gouhun, category="无", requires_target=True, inputs=("target", "daowen_names"))
+        cls._register_static("招魂", cls.calculate_zhaohun, category="无")
+        cls._register_static("真理", cls.calculate_zhenli, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("百炼", cls.calculate_bailian, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("锈蚀", cls.calculate_xiushi, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("重铸", cls.calculate_chongzhu, category="无", requires_target=True, inputs=("target", "item_name"))
+        cls._register_static("回炉", cls.calculate_huilu_item, category="无", requires_target=True, inputs=("target", "item_name"))
+        cls._register_static("合体", cls.calculate_heti, category="无")
+        cls._register_static("化尸", cls.calculate_huashi, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("立冢", cls.calculate_lizhong, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("借尸", cls.calculate_jieshi, category="无", requires_target=True, inputs=("target", "corpse_name"))
+        cls._register_static("索取", cls.calculate_suoqu, category="代价", requires_target=True, inputs=("target", "resource_type"))
+        cls._register_static("逆血", cls.calculate_nixue, category="直接失血", requires_target=True, inputs=("target",))
+        cls._register_static("永生", cls.calculate_yongsheng, category="回血", requires_target=True, inputs=("target",))
+        cls._register_static("初拥", cls.calculate_chuyong, category="直接失血", requires_target=True, inputs=("target",))
+        cls._register_static("感染", cls.calculate_ganran, category="无", requires_target=True, inputs=("target", "daowen_names"))
+        cls._register_static("重演", cls.calculate_chongyan, category="无", requires_target=True, inputs=("target", "replay_name"))
+        cls._register_static("原初", cls.calculate_yuanchu, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("病变", cls.calculate_bingbian, category="代价", requires_target=True, inputs=("target", "from_kind", "to_kind"))
         # 衍生道纹不是四面体节点，也不进学习/开局发现池；但它们是正常可发动的
         # 道纹，公式由 engine/derivatives.py 的单途径汇率表生成，避免第二份实现。
         for derived_name in derivative_rules.DERIVED_DAOWEN:
-            cls._registry[derived_name] = derivative_rules.calculator_for(derived_name)
+            calculator = derivative_rules.calculator_for(derived_name)
+            contract = contract_for_calculator(derived_name, calculator)
+            if contract is None:
+                raise ValueError(f"衍生道纹 {derived_name} 缺少显式注册契约")
+            cls._store_registered(derived_name, calculator, contract)
         # 显式注册的运行期内容在每次静态表重建后仍保留；不依赖函数签名恢复。
-        # 先填静态契约，再让显式注册覆盖同名元数据，避免附属契约覆盖注册声明。
-        cls._contracts = {
-            name: contract
-            for name, calculator in cls._registry.items()
-            if (contract := contract_for_calculator(name, calculator)) is not None
-        }
         for extra_name, (calculator, contract) in cls._extra_registry.items():
-            cls._registry[extra_name] = calculator
-            cls._contracts[extra_name] = contract
+            cls._store_registered(extra_name, calculator, contract)
+        missing = [name for name in cls._registry if name not in cls._contracts]
+        if missing:
+            raise ValueError(f"道纹注册缺少含 category 的显式契约：{missing}")
+
+    @classmethod
+    def _store_registered(cls, name: str, calculator: Any,
+                          contract: DaoWenContract) -> None:
+        """写入兼容注册表和唯一运行时契约缓存。"""
+        if not isinstance(contract, DaoWenContract):
+            raise TypeError(f"{name} 的注册契约必须是 DaoWenContract")
+        cls._registry[name] = calculator
+        cls._contracts[name] = contract
+        CONTRACTS[name] = contract
+
+    @classmethod
+    def _register_static(cls, name: str, calculator: Any, *,
+                         category: str, requires_target: bool = False,
+                         inputs: tuple[str, ...] = (),
+                         selection: str = PER_CAST) -> None:
+        """静态道纹也必须走带必填 category 的注册调用。"""
+        contract = DaoWenContract(
+            category=category, requires_target=requires_target,
+            inputs=tuple(inputs), selection=selection,
+        )
+        cls._store_registered(name, calculator, contract)
 
     @classmethod
     def register_calculator(cls, name: str, calculator: Any, *,
-                            requires_target: bool = False,
+                            category: str, requires_target: bool = False,
                             inputs: tuple[str, ...] = (),
                             selection: str = PER_CAST) -> None:
-        """一次注册“计算函数 + 显式调用契约”，供新增内容使用。
+        """一次注册“计算函数 + 含必填 category 的显式调用契约”。
 
         ``inputs`` 必须逐项列出除 x 外的参数；目标是否必选由
-        ``requires_target`` 声明，不得再根据函数签名猜测。
+        ``requires_target`` 声明，不得再根据函数签名猜测。category 省略或
+        非法时不会写入注册表。
         """
         if not isinstance(name, str) or not name:
             raise ValueError("道纹名称不能为空")
@@ -1528,22 +1536,29 @@ class DaoWenEngine:
         if len(set(inputs)) != len(inputs) or "x" in inputs:
             raise ValueError("inputs 必须是除 x 外的唯一参数名")
         contract = DaoWenContract(
-            requires_target=requires_target, inputs=tuple(inputs), selection=selection,
+            category=category, requires_target=requires_target,
+            inputs=tuple(inputs), selection=selection,
         )
         cls._extra_registry[name] = (calculator, contract)
-        cls._registry[name] = calculator
-        cls._contracts[name] = contract
+        cls._store_registered(name, calculator, contract)
 
     @classmethod
     def contract_for(cls, name: str) -> DaoWenContract:
-        """返回注册契约； legacy 直接写表的旧探针只兼容无额外输入。"""
+        """返回注册契约；直接写入注册表但未声明契约的内容必须报错。"""
         if not cls._registry:
             cls.register_all()
+        if name not in cls._registry:
+            raise ValueError(f"未注册道纹：{name}")
         contract = cls._contracts.get(name)
         if contract is None:
-            calculator = cls._registry.get(name)
-            contract = contract_for_calculator(name, calculator) or DaoWenContract()
-            cls._contracts[name] = contract
+            calculator = cls._registry[name]
+            contract = contract_for_calculator(name, calculator)
+            if contract is None:
+                raise ValueError(
+                    f"道纹 {name} 未声明含 category 的显式注册契约；"
+                    "请使用 register_calculator(category=...)"
+                )
+            cls._store_registered(name, calculator, contract)
         return contract
 
     @classmethod

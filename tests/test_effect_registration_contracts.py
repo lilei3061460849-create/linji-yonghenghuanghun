@@ -10,9 +10,12 @@ from engine.combat_parts.daowen_effect_registry import (
     DAOWEN_EFFECT_REGISTRY,
     PER_CAST,
     PER_HIT,
+    EffectRegistration,
     effect_selection_granularity,
+    register_effect,
 )
 from engine.daowen import DaoWenEngine
+from engine.daowen_contracts import DaoWenContract, SETTLEMENT_CATEGORIES
 from engine.effect_context import (
     EFFECT_CONTEXT_FIELDS,
     context_only,
@@ -101,3 +104,85 @@ def test_hp_loss_event_details_are_projected_before_death(monkeypatch):
 
     with pytest.raises(ValueError, match="未登记字段"):
         engine.combat._raw_hp_loss(player, 1, ctx={"temporary": True})
+
+
+def test_settlement_category_is_required_and_limited_to_five_values():
+    assert SETTLEMENT_CATEGORIES == {"伤害", "直接失血", "代价", "回血", "无"}
+    for category in SETTLEMENT_CATEGORIES:
+        assert DaoWenContract(category=category).category == category
+    with pytest.raises(TypeError):
+        DaoWenContract()
+    with pytest.raises(ValueError, match="category"):
+        DaoWenContract(category="混合")
+
+    handler = lambda **kwargs: set()
+    with pytest.raises(TypeError):
+        EffectRegistration(handler=handler, selection=PER_CAST)
+    with pytest.raises(ValueError, match="category"):
+        EffectRegistration(handler=handler, selection=PER_CAST, category="道纹")
+
+
+def test_calculator_registration_rejects_missing_or_illegal_category():
+    calculator = lambda x: {"dao_wen": "类别探针", "x": x}
+    with pytest.raises(TypeError):
+        DaoWenEngine.register_calculator("类别探针", calculator)
+    with pytest.raises(ValueError, match="category"):
+        DaoWenEngine.register_calculator("类别探针", calculator, category="非法")
+    assert "类别探针" not in DaoWenEngine._registry
+    assert "类别探针" not in DaoWenEngine._extra_registry
+
+
+def test_effect_registration_rejects_missing_or_illegal_category():
+    handler = lambda **kwargs: set()
+    with pytest.raises(TypeError):
+        register_effect("类别探针效果", handler)
+    with pytest.raises(ValueError, match="category"):
+        register_effect("类别探针效果", handler, category="混合")
+    assert "类别探针效果" not in DAOWEN_EFFECT_REGISTRY
+
+
+def test_function_relic_registration_separates_resource_and_settlement_categories():
+    from engine import custom_resources
+
+    with pytest.raises(TypeError):
+        custom_resources.register_relic_effect("类别探针遗物", lambda ctx: [])
+    with pytest.raises(custom_resources.CustomResourceError, match="category"):
+        custom_resources.register_relic_effect(
+            "类别探针遗物", lambda ctx: [], category="道纹",
+        )
+
+    name = "类别探针遗物"
+    try:
+        resource = custom_resources.register_relic_effect(
+            name, lambda ctx: [], category="回血", uses=1,
+        )
+        assert resource.category == "遗物"
+        assert resource.settlement_category == "回血"
+        assert resource.spec["category"] == "遗物"
+        assert resource.spec["settlement_category"] == "回血"
+    finally:
+        custom_resources._REGISTRY.pop(name, None)
+        custom_resources._FUNCTION_RELICS.discard(name)
+
+
+def test_declarative_resources_require_explicit_settlement_category():
+    from engine import custom_resources
+
+    spec = {
+        "name": "类别探针资源", "category": "遗物", "uniqueness": "注册校验",
+        "effects": [{"verb": "heal", "target": "self", "amount": 1}],
+    }
+    with pytest.raises(custom_resources.CustomResourceError, match="settlement_category"):
+        custom_resources.register(spec)
+    with pytest.raises(custom_resources.CustomResourceError, match="category"):
+        custom_resources.register(dict(spec, settlement_category="混合"))
+
+
+def test_every_registered_calculator_has_a_valid_explicit_category():
+    DaoWenEngine.register_all()
+    assert DaoWenEngine._registry
+    for name in DaoWenEngine._registry:
+        assert DaoWenEngine.contract_for(name).category in SETTLEMENT_CATEGORIES, name
+    assert DaoWenEngine.contract_for("杀伐").category == "直接失血"
+    assert DaoWenEngine.contract_for("阴阳").category == "伤害"
+    assert DaoWenEngine.contract_for("再生").category == "回血"

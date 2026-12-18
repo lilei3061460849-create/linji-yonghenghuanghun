@@ -11,7 +11,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..resolution import note_delta
-from ..daowen_contracts import PER_CAST, PER_HIT, SELECTION_GRANULARITIES
+from ..daowen_contracts import (
+    PER_CAST, PER_HIT, SELECTION_GRANULARITIES, validate_settlement_category,
+)
 
 
 EffectHandler = Callable[..., set[str]]
@@ -174,10 +176,14 @@ def apply_bihu_effect(
 
 @dataclass(frozen=True)
 class EffectRegistration:
-    """效果函数及其注册时声明的选中粒度。"""
+    """效果函数、必填结算类别及注册时声明的选中粒度。"""
 
     handler: EffectHandler
     selection: str
+    category: str
+
+    def __post_init__(self) -> None:
+        validate_settlement_category(self.category)
 
 
 # 注册表只收本阶段迁移的三项；其他道纹仍沿用现有通用结算路径。
@@ -189,13 +195,16 @@ _SELECTION_GRANULARITY: dict[str, str] = {}
 
 
 def register_effect(name: str, handler: EffectHandler, *,
-                    selection: str = PER_CAST) -> None:
-    """注册效果并显式声明 ``per_cast`` 或 ``per_hit``。"""
+                    category: str, selection: str = PER_CAST) -> None:
+    """注册效果，并显式声明必填 ``category`` 和选中粒度。"""
     if selection not in SELECTION_GRANULARITIES:
         raise ValueError(f"选中粒度必须是 per_cast/per_hit，收到：{selection!r}")
     if not callable(handler):
         raise TypeError("效果处理函数必须可调用")
-    DAOWEN_EFFECT_REGISTRY[name] = EffectRegistration(handler=handler, selection=selection)
+    registration = EffectRegistration(
+        handler=handler, selection=selection, category=category,
+    )
+    DAOWEN_EFFECT_REGISTRY[name] = registration
     DAOWEN_EFFECTS[name] = handler
     _SELECTION_GRANULARITY[name] = selection
 
@@ -204,9 +213,9 @@ def register_effect(name: str, handler: EffectHandler, *,
 register_daowen_effect = register_effect
 
 
-register_effect("杀伐", apply_shaifa_effect, selection=PER_CAST)
-register_effect("阴阳", apply_yinyang_effect, selection=PER_HIT)
-register_effect("庇护", apply_bihu_effect, selection=PER_CAST)
+register_effect("杀伐", apply_shaifa_effect, category="直接失血", selection=PER_CAST)
+register_effect("阴阳", apply_yinyang_effect, category="伤害", selection=PER_HIT)
+register_effect("庇护", apply_bihu_effect, category="无", selection=PER_CAST)
 
 
 def effect_selection_granularity(name: str) -> str:
