@@ -558,6 +558,11 @@ class Entity:
     departure_reason: str = ""   # 离场原因（雕塑/癌变/还债/救赎/逃跑/...）
     hp_lost_this_round: int = 0   # 本回合累计失去的生命（回始归零）
     actions_used_this_round: int = 0  # 本回合已消耗的出手次数（回始归零，用于出手预算校验）
+    # 跳过结转分为两拍，避免「保存下一回合」立即扩大当前回合预算：
+    # actions_carried_this_round 已进入本回合有效预算；actions_carried_next_round
+    # 只在下一次回始升格，升格时替换而不是叠加，已消耗的出手不会重复结转。
+    actions_carried_this_round: int = 0
+    actions_carried_next_round: int = 0
     # 【沉重枷锁】只扣当前回合尚未使用的出手；回始归零，不累积到下回合。
     heavy_shackles_action_penalty: int = 0
     # 本场曾以该角色为目标的敌方 runtime_id；供沉重枷锁跳过触发查询。
@@ -1109,18 +1114,36 @@ class Entity:
             blood = 0
         return 2 * int(self.mana_limit or 0) + int(round(blood / 6))
 
-    @property
-    def action_count(self) -> int:
-        """所有角色基础每回合1次出手；造物不再另设专门上限。
+    def promote_action_carry(self) -> int:
+        """回始时把上回合跳过保存的结转升格为本回合有效预算。"""
+        carried = max(0, int(getattr(self, "actions_carried_next_round", 0) or 0))
+        self.actions_carried_this_round = carried
+        self.actions_carried_next_round = 0
+        return carried
 
-        出手预算不由速限/攻击次数推导。疯狂、无力及旧档已有的数值修正
-        对所有角色走同一套通用规则；【跳过】本身不产生任何预算修正。
-        """
+    def clear_action_carry(self) -> None:
+        """战始／战终清理本场结转，旧存档缺失字段时也安全执行。"""
+        self.actions_carried_this_round = 0
+        self.actions_carried_next_round = 0
+
+    @property
+    def normal_action_count(self) -> int:
+        """不含跳过结转的正常基础预算；造物不再另设专门上限。"""
         base = 1
         base += self.get_status_value("疯狂")
         base -= self.get_status_value("无力")
         base += self.get_status_value("蓄锐·增")  # 旧档/独立效果兼容，跳过不再产出
         return max(0, base)
+
+    @property
+    def action_count(self) -> int:
+        """当前回合的基础有效预算＝正常基础预算＋已升格的跳过结转。
+
+        出手预算不由速限/攻击次数推导；尚未升格的下回合结转不会提前修改当前回合。
+        遗物、全场及本回合扣减仍在 `CombatEngine.single_round_action_count` 统一叠加。
+        """
+        carried = max(0, int(getattr(self, "actions_carried_this_round", 0) or 0))
+        return self.normal_action_count + carried
 
     @property
     def hp_ratio(self) -> float:
@@ -1563,6 +1586,8 @@ class Entity:
             "attack_count": self.attack_count,
             "attack_power": self.attack_power,
             "action_count": self.action_count,
+            "actions_carried_this_round": int(getattr(self, "actions_carried_this_round", 0) or 0),
+            "actions_carried_next_round": int(getattr(self, "actions_carried_next_round", 0) or 0),
             "shield": self.shield,
             "is_flying": self.is_flying,
             "is_alive": self.is_alive,

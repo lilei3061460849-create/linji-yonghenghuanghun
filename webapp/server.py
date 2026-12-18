@@ -610,7 +610,7 @@ def _ui_monster_prepare() -> dict[str, Any]:
 
 
 def _ui_end_side(params: dict[str, Any]) -> dict[str, Any]:
-    """推演模式：结束当前方的回合并保留剩余出手（引擎【跳过】）。
+    """推演模式：结束当前方的回合，保留并跨回合累积未消耗的出手（引擎【跳过】）。
 
     如果用户先点了「准备 B 方行动」又改主意，pending 快照会挡住 skip，
     所以这里先回滚 pending 再跳过（用户点的是界面按钮，不是 AI 重提）。

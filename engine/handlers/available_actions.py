@@ -144,7 +144,7 @@ class AvailableActionsMixin:
                      "params_schema": {"actor_ref": [
                          {"ref": entry["actor_ref"], "name": entry.get("monster", entry["actor_ref"])}
                          for entry in (pending["options"].get("actors") or [])]},
-                     "note": "结束敌方回合，不消耗出手并保留当前出手数量"},
+                     "note": "结束敌方回合，不消耗出手；保留并跨回合累积未消耗的出手"},
                 ],
                 **pending["options"],
             }
@@ -478,7 +478,7 @@ class AvailableActionsMixin:
             if enemy_actors:
                 actions.append({"action_type": "skip", "params_schema": {
                     "actor_ref": enemy_actors},
-                    "note": "结束敌方回合，不消耗出手并保留当前出手数量"})
+                    "note": "结束敌方回合，不消耗出手；保留并跨回合累积未消耗的出手"})
             # 协力施法：B 方回合里同样可以往协力法术空位填道纹
             # 或（作为施法者的 B 方法术）发动/取消。口径与 A 方回合完全一致。
             refs_now = self.combat._combat_entity_refs()
@@ -814,7 +814,7 @@ class AvailableActionsMixin:
             {"action_type": "skip",
              "params_schema": {"actor_ref": actor_options},
              "available": bool(player is not None and player.is_alive),
-             "note": "跳过：结束你的回合，不消耗出手并保留当前出手数量"},
+             "note": "跳过：结束你的回合，不消耗出手；保留并跨回合累积未消耗的出手"},
         ])
         actions.extend([
             {"action_type": "choose_diandang_daowen",

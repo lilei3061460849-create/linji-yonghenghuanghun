@@ -568,6 +568,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         hook = getattr(self, "_disengage_hook", None)
         if hook is not None:
             return hook(reason=reason)
+        self.clear_action_carry()
         self.state.enemies.clear()
         self.state.temp_friends.clear()
         for emp in self.state.employees:
@@ -964,11 +965,79 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
             })
         return effects
 
+    def _action_carry_entities(self, side: str) -> list[Entity]:
+        """返回某阵营仍在场、能够拥有出手账本的实体，不按身份分支。"""
+        entities = (self.state.get_all_player_side() if side == "player_side"
+                    else self.state.get_all_enemy_side())
+        result = []
+        seen = set()
+        for entity in entities:
+            if id(entity) in seen:
+                continue
+            seen.add(id(entity))
+            if (not entity.is_alive or getattr(entity, "has_retreated", False)
+                    or not getattr(entity, "in_combat", True)
+                    or self.state.is_sealed_away(entity)):
+                continue
+            result.append(entity)
+        return result
+
+    def save_skipped_action_carry(self, side: str) -> list[dict]:
+        """跳过当前阵营回合：保存各实体当时尚未消耗的全部有效出手。
+
+        只写入下一回合字段，不立即改动本回合预算。再次跳过时以“当前有效预算－
+        已实际消耗”重新保存，因此已花出手不会被重复结转，连续跳过也会逐回合累积。
+        """
+        logs = []
+        for entity in self._action_carry_entities(side):
+            budget = self.single_round_action_count(entity)
+            remaining = max(0, budget - entity.actions_used_this_round)
+            entity.actions_carried_next_round = remaining
+            logs.append({
+                "entity": entity.name,
+                "action_budget": budget,
+                "actions_used": entity.actions_used_this_round,
+                "carried_actions": remaining,
+            })
+        return logs
+
+    def clear_action_carry(self) -> None:
+        """战始／战终清理所有可能参战实体的结转，避免跨场继承。"""
+        state = self.state
+        delayed = [
+            entry.get("monster")
+            for entry in (getattr(state, "delayed_monster_reentries", []) or [])
+            if isinstance(entry, dict)
+        ]
+        groups = (
+            [state.player] if state.player is not None else [],
+            state.friends, state.employees, state.temp_friends, state.enemies,
+            getattr(state, "dead_monsters", []) or [],
+            getattr(state, "world_enemy_reserve", []) or [],
+            getattr(state, "world_encounter_entities", []) or [],
+            delayed,
+        )
+        seen = set()
+        for group in groups:
+            for entity in group:
+                if entity is None or id(entity) in seen:
+                    continue
+                seen.add(id(entity))
+                entity.clear_action_carry()
+
     def single_round_action_count(self, entity: Entity) -> int:
-        """所有角色共用基础1出手与同一套修正，不再按类型分预算。"""
+        """所有角色共用基础1出手与同一套修正，不再按类型分预算。
+
+        先把不含结转的正常预算与本回合已升格的结转相加，再应用遗物、全场及
+        本回合扣减；回始保存的是扣减后的剩余量，下一回合再按“正常预算＋结转”计算。
+        """
         if entity is None:
             return 0
-        n = entity.action_count
+        carried = max(0, int(getattr(entity, "actions_carried_this_round", 0) or 0))
+        normal = getattr(entity, "normal_action_count", None)
+        if normal is None:  # 兼容仅实现旧 action_count 接口的轻量测试实体
+            normal = max(0, entity.action_count - carried)
+        n = normal + carried
         if self._relic_active(entity, "癫狂之脑"):
             n += 1
         if self._any_active_relic("疯狂"):
@@ -1558,6 +1627,8 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
                 })
             if e.departure_reason == "救赎" or self.is_redemption_pending(e):
                 continue
+            # 上回合跳过保存的结转只在此回始升格； pending 不在跳过当回合生效。
+            e.promote_action_carry()
             apply_verb(self, "reset_fields", {"target": e, "fields": {
                 "hp_lost_this_round": 0,
                 "_hp_loss_events": [], "_speed_change_events": [], "_blood_limit_events": [],
@@ -1707,6 +1778,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         cycle_fields = (
             "hp_lost_this_round", "_hp_loss_events", "_speed_change_events",
             "_blood_limit_events", "actions_used_this_round",
+            "actions_carried_this_round", "actions_carried_next_round",
             "heavy_shackles_action_penalty",
             "blood_oath_used_this_round", "mana_inflicted_this_round",
             "damage_dealt_this_round", "net_change_this_round",
@@ -1742,6 +1814,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
                 if hasattr(target, "_blood_limit_events"):
                     target._blood_limit_events = []
                 target.actions_used_this_round = 0
+                target.promote_action_carry()
                 target.heavy_shackles_action_penalty = 0
                 target.damage_dealt_this_round = 0
                 target.net_change_this_round = False
