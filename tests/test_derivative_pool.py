@@ -23,7 +23,7 @@ from engine.daowen import DaoWenEngine, normalize_daowen_name
 from engine.models import Entity, DaoWen, DaoWenInstance
 from engine.monsters import make_monster_entity
 
-from tests.setup_support import begin_battle, finish_initial_daowen, hand_priority_to_player
+from tests.setup_support import begin_battle, begin_round, finish_initial_daowen
 
 
 # ---------- 计算层：每条衍生只有一条途径 ----------
@@ -174,8 +174,7 @@ def _setup_battle(tmp_path, daowen_name="连击"):
     m = Entity("靶怪", "怪物", blood_limit=80, current_hp=80,
                attack_count=1, attack_power=1)
     e.state.enemies[:] = [m]
-    e.execute_action("round_start", {"relic_choices": {}})
-    hand_priority_to_player(e)
+    begin_round(e)
     return e, p, m
 
 

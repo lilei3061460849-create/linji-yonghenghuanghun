@@ -12,7 +12,7 @@ import sys
 
 import pytest
 
-from tests.setup_support import finish_initial_daowen
+from tests.setup_support import begin_round, finish_initial_daowen
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
@@ -35,7 +35,7 @@ def _engine(tmp_path, seed=4, learn=("庇护", "再生")):
     relic = e.state.relics[0].name
     # 2026-10-13：【三相残韵盘】删除，战始显式决策预填不再需要。
     e.execute_action("battle_start", {"relic_choices": choices})
-    e.execute_action("round_start", {})
+    assert begin_round(e, priority="player_side")["success"]
     return e
 
 

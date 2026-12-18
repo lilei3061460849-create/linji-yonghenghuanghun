@@ -48,6 +48,14 @@ class DaoWenAuditInventoryTests(unittest.TestCase):
                     self.assertTrue(source['text'])
                     # 源句变化须人工重审；行号仅供导航，不因上方增删行误报。
                     self.assertIn(source['text'], path.read_text(encoding='utf-8'))
+                for check in row.get('verification', []):
+                    path = ROOT / check['path']
+                    self.assertTrue(path.is_file())
+                    self.assertRegex(
+                        path.read_text(encoding='utf-8'),
+                        rf'(?m)^def {re.escape(check["case"])}\(',
+                        f"审查证据引用的专项测试不存在：{check}",
+                    )
 
     def test_persistent_relations_are_not_misclassified_as_triggers(self):
         by_name = {r['name']: r for r in self.rows}

@@ -4,7 +4,8 @@
 """
 
 from engine.daowen import DaoWenEngine
-from engine.models import Consumable, Entity, StatusEffect
+from engine.models import Consumable, DaoWen, DaoWenInstance, Entity, StatusEffect
+from tests.monster_phase_support import resolve_monster_phase
 from tests.test_reincarnator_basic_attack import _engine
 
 

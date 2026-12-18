@@ -12,7 +12,7 @@ import sys
 
 import pytest
 
-from tests.setup_support import finish_initial_daowen, hand_priority_to_player
+from tests.setup_support import begin_round, finish_initial_daowen, hand_priority_to_player
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine

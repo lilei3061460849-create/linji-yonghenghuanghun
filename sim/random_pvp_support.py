@@ -138,8 +138,8 @@ def create_random_character(
     return engine, build
 
 
-def _initiative_key(entity) -> tuple[int, int, int, int]:
-    return (entity.speed_limit, entity.mana_limit, entity.blood_limit, entity.current_hp)
+def _initiative_key(entity) -> tuple[int, int, int]:
+    return (entity.mana_limit, entity.blood_limit, entity.current_hp)
 
 
 def assemble_duel(challenger_engine: GameEngine, defender_engine: GameEngine,

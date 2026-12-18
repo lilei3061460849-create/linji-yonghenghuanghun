@@ -18,6 +18,7 @@ from ..gamedata import INNATE_DAOWEN
 from ..enums import (CombatSubphase, EffectPolarity, EffectScope, GamePhase,
                      TriggerTiming)
 from ..models import Entity, StatusEffect
+from ..monster_phase_contract import MONSTER_PHASE_SUBMISSION_INSTRUCTION
 from ..npc_consumables import auto_use_consumables
 from ..yaoguai import find_owned_yaoguai, owned_yaoguai
 
@@ -56,8 +57,8 @@ class CombatHandlersMixin:
     def _action_prepare_monster_phase(self, params: dict) -> dict:
         """第一阶段：只返回合法选项，绝不替AI选择道纹、目标或闪避。
 
-        只枚举当前敌方优先权下的一个真实行动；侧回终由中央行动路径
-        在该方确实结束或耗尽本回合行动能力时结算，不在准备阶段提前触发。
+        返回当前敌方优先权下所有可行动者的快照；可以逐个actor提交，也可提交完整批次。
+        侧回终由中央行动路径在该方确实结束或耗尽本回合行动能力时结算，不在准备阶段提前触发。
         """
         if self.state.pending_monster_phase:
             return {"success": False, "error": "已有待提交的怪物阶段决策"}
@@ -113,7 +114,7 @@ class CombatHandlersMixin:
         self.state.combat_subphase = CombatSubphase.MONSTER_ACTIONS.value
         return {"success": True, "action": "准备怪物阶段",
                 "result": {"token": token, "spell_logs": spell_logs, **options},
-                "instruction": "请为每个actors条目提交完整选择后调用resolve_monster_phase"}
+                "instruction": MONSTER_PHASE_SUBMISSION_INSTRUCTION}
 
     def _monster_phase_submitter(self, choices, explicit_ref: str) -> str:
         """兼容由玩家客户端代交目标的旧请求；不代交行动选择。"""
@@ -173,8 +174,8 @@ class CombatHandlersMixin:
         # 【敌回终】由中央侧回终结算在该方真正失去行动能力时触发；
         # 单个怪物行动结束不等于整个敌方回合结束。
         enemy_round_end_spells = []
-        # 一次 resolve 只结算 1 个行动者的 1 个行动（严格交替），所以结算后的子阶段
-        # 只由一条通用规则决定：任一侧还有能出手的参战者，就回到 player_actions
+        # resolve 可逐个提交一个actor，也可把prepare快照中的全部actor组成完整批次；
+        # 结算后的子阶段只由一条通用规则决定：任一侧还有能出手的参战者，就回到 player_actions
         # 继续交替；双方都没有余手才进入 await_round_end。
         # 死斗、养蛊场、普通战斗共用这一条——不再按模式分支。
         # 【逃离】达标的行动会在结算里直接脱战（phase 已回到 pre_battle）：

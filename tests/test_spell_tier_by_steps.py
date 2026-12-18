@@ -90,7 +90,7 @@ def test_definition_rejected_when_actions_insufficient(tmp_path):
         "effect_flow": "发动再生X于自身→发动燃命X于自身→循环"}})
 
     assert not result["success"], result
-    assert "仅剩0次" in result["error"], result
+    assert "甲本回合出手已用完(1/1)" == result["error"], result
     assert player.spells == []
     assert player.actions_used_this_round == used, "被拒的定义不得扣出手"
 

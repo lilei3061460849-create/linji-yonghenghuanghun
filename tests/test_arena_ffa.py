@@ -95,11 +95,10 @@ def test_arena_ffa_lets_monsters_fight_each_other():
     assert e.state.enemies[1].current_hp < hp_before, "养蛊场里怪物应当能打掉对手生命"
 
 
-def test_arena_ffa_allows_single_actor_submission():
-    """养蛊场允许逐个 actor 提交（严格交替）；闸门关闭时仍要求一次交齐全部 actor。"""
+def test_arena_ffa_allows_single_and_full_actor_submissions():
+    """养蛊场既能逐个 actor 交替提交，也接受 prepare 快照的完整多 actor 批次。"""
     e = arena.build_arena(_lineup(2))
     res = _prepare(e)
-    hit = {"dodge": False, "blood_shadow": False, "spell_choices": {"before": {}, "after": {}}}
     actor = res["actors"][0]
     # 裁定 B 后怪物普攻恒为 0 组（不持太极不能攻击）：合法单槽行动＝一个道纹。
     one = {"actor_ref": actor["actor_ref"],
@@ -110,19 +109,21 @@ def test_arena_ffa_allows_single_actor_submission():
     assert ok["success"], f"养蛊场应当接受单 actor 提交: {ok.get('error')}"
     assert e.state.combat_subphase == "player_actions", "还有怪物没出手，子阶段应退回玩家行动阶段"
 
-    # 一次提交只能结算一个行动者——这条契约与闸门开关无关（2026-10 统一交替出手）。
+    # 多 actor 批次必须覆盖完整 prepare 快照，且每个 actor 仍只提交一个真实行动。
     e2 = arena.build_arena(_lineup(2))
     res2 = _prepare(e2)
     both = []
     for a2 in res2["actors"]:
         ref2 = a2["attack_target_options"][0]["ref"]
-        both.append({"actor_ref": a2["actor_ref"], "daowen": None,
-                     "attack_actions": [{"hits": [dict(hit, target_ref=ref2)
-                                                  for _ in range(max(1, a2["base_hits_per_attack"]))]}
-                                        for _ in range(max(1, a2["base_attack_actions"]))]})
+        both.append({"actor_ref": a2["actor_ref"],
+                     "daowen": {"name": "阴阳", "x": 1, "dodge": False,
+                                "target_ref": ref2},
+                     "attack_actions": []})
     out2 = e2.execute_action("resolve_monster_phase", {"token": res2["token"], "choices": both})
-    assert not out2["success"], "一次提交多个行动者必须被拒"
-    assert "只能提交1个" in out2["error"], out2["error"]
+    assert out2["success"], f"完整多 actor 批次应被接受: {out2.get('error')}"
+    assert e2.state.pending_monster_phase == {}, "完整批次成功后必须清除 pending token"
+    assert len(out2["result"]["details"]) >= len(res2["actors"]), out2["result"]
+    assert all(m.net_change_this_round for m in e2.state.enemies), "批次内每个真实行动者都应单独记净变化"
 
 
 def test_ffa_self_kill_is_scored_zero():

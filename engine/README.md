@@ -312,7 +312,7 @@ engine.remove_personality(entity)       # 手工清除（幂等）
 | `resolve_final_duel` | （兼容路径）第8场死斗结算；失败时触发【死者之页】中断，可选带`death_book_entry`作草稿。默认开放地图流程不调用 |
 | `submit_ruling`（死者之页） | 轮回者命零后审核其页：`action=approve/edit/reject`；生平由引擎自动总结（`summarize_life`），玩家只自定义`text`（≤20字），通过或修改后写入`死者之书.md`的「## 死者之页」节 |
 | `choose_terminal_artifact` | 带冠冕脱离后按副本领取终音法器并封存(choice=序号)；旧死斗胜利时亦可达 |
-| `choose_first_embrace` | 初拥之夜9选1(choice=1~9，1~8限选1次，9可重复)；选项3 发放消耗品【血翼】3/3，不占遗物位 |
+| `choose_first_embrace` | 初拥之夜8选1(choice=1~8，1~7限选1次，8可重复)；选项3 发放消耗品【血翼】3/3，不占遗物位 |
 | `define_resource` | 声明一条自定义资源（道纹/遗物/法器/消耗品）；`spec` 或 `specs`，默认就地授予。这是「当场设计」的唯一入口，不占出手 |
 | `activate_resource` | 主动激活自定义法器（默认不占出手；`costs_action=true` 才占） |
 | `list_resources` | 列出已注册的自定义资源 |

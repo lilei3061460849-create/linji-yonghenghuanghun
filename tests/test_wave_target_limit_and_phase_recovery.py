@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine
 from engine.models import DaoWen, DaoWenInstance, Entity
 from sim.monster_targets import pick_wave_dodge_targets
-from tests.setup_support import finish_initial_daowen
+from tests.setup_support import begin_round, finish_initial_daowen
 from engine.gamedata import INNATE_DAOWEN
 from tests.attack_support import arm_monster
 
@@ -390,7 +390,7 @@ def test_user_original_playthrough_no_longer_stucks(tmp_path):
     e.state.combat_subphase = "await_round_start"  # 从完整回合循环开始
     for _ in range(3):
         e.state.player.current_hp = e.state.player.blood_limit  # 夹具：避免死者之页中断干扰
-        assert e.execute_action("round_start", {"relic_choices": {}})["success"]
+        assert begin_round(e, priority="player_side")["success"]
         _pass_player_priority(e)  # 交替出手：回始由轮回者先手，交出优先权后敌方才能准备
         prepared, actor = _prepared_monster_option(e)
         # solo 场上【波及】降 X 为 1 持续可选（2026-10-09：X 下限 repealed）——

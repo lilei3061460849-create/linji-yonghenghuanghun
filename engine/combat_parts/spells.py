@@ -754,6 +754,12 @@ class SpellReactionMixin:
         if self.state.is_sealed_away(caster) or caster.is_departed or caster.has_retreated:
             return StepResult(status=StepStatus.INTERRUPTED,daowen=daowen,x=x,
                 reason=InterruptReason.CASTER_UNAVAILABLE,detail="施法者已暂离、离场或撤退"),[]
+        if caster.innate_daowen_blocked_by_shufu(daowen):
+            return StepResult(
+                status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
+                target_name=getattr(target, "name", ""),
+                reason=InterruptReason.DAOWEN_UNUSABLE,
+                detail=f"{caster.name}受【束缚】影响，无法发动先天道纹【{daowen}】"), []
         if target is not None and target is not caster and not self.is_targetable(caster, target):
             return StepResult(
                 status=StepStatus.INTERRUPTED, daowen=daowen, x=x,

@@ -9,7 +9,7 @@ import math
 import os
 import sys
 
-from tests.setup_support import finish_initial_daowen, grant_extra_actions
+from tests.setup_support import begin_round, finish_initial_daowen, grant_extra_actions
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
@@ -59,7 +59,7 @@ def _start_battle_with_enemy(engine, hp=50):
     engine.state.enemies.clear()
     enemy = Entity(name="怪物甲", entity_type="怪物", blood_limit=hp, current_hp=hp)
     engine.state.enemies.append(enemy)
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     return enemy
 
 
@@ -79,7 +79,7 @@ def test_choose_without_pending_rejected():
 
 
 def test_choice_out_of_range_rejected():
-    """边界：choice必须在1~9之间"""
+    """边界：choice必须在1~8之间"""
     engine = _new_engine(dbsuffix="gate2")
     engine.state.pending_first_embrace = True
     assert engine.execute_action("choose_first_embrace", {"choice": 0})["success"] is False
@@ -177,7 +177,7 @@ def test_option1_blood_lineage_heals_when_damage_dealt_else_bleeds_20():
     assert player.current_hp > hp_before_heal
 
     # 第二回合不出手，应改为流血
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     hp_before_bleed = player.current_hp
     r2 = finish_round(engine)
     bleed_effects = [e for e in r2["result"]["effects"] if e["type"] == "blood_lineage_bleed"]
@@ -221,7 +221,7 @@ def test_option2_immortal_body_halves_blood_limit_and_blocks_growth():
     assert player.current_mana == player.mana_limit, \
         f"不朽之躯获得的法力不得超过法限：当前{player.current_mana} 法限{player.mana_limit}"
     engine.state.enemies.clear()
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     assert player.current_mana == player.mana_limit, \
         f"回始获得法限后仍钳在法限：当前{player.current_mana} 法限{player.mana_limit}"
     engine.combat._dispatch_phase(Phase.ROUND_INCREASE, target=player)
@@ -259,7 +259,7 @@ def test_wing_consumable_active_use_grants_flight():
     engine = _new_engine(dbsuffix="wing_use")
     engine.state.consumables.append(make_wing_item("血翼"))
     engine.execute_action("battle_start", {})
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     player = engine.state.player
     r = engine.execute_action("use_relic", {"name": "血翼", "mode": "fly"})
     assert r["success"], r
@@ -274,7 +274,7 @@ def test_wing_consumable_boundary_depleted_is_unusable_but_not_destroyed():
     wing.current_uses = 0
     engine.state.consumables.append(wing)
     engine.execute_action("battle_start", {})
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     r = engine.execute_action("use_relic", {"name": "血翼", "mode": "fly"})
     assert r["success"] is False
     assert any(c.name == "血翼" and c.is_depleted for c in engine.state.consumables)
@@ -285,7 +285,7 @@ def test_wing_consumable_recharges_every_full_blood_limit_lost():
     engine = _new_engine(dbsuffix="wing_recharge")
     engine.state.consumables.append(make_wing_item("血翼"))
     engine.execute_action("battle_start", {})
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     player = engine.state.player
     wing = next(c for c in engine.state.consumables if c.name == "血翼")
     wing.current_uses = 1
@@ -301,7 +301,7 @@ def test_wing_consumable_recharge_caps_at_max_durability():
     engine = _new_engine(dbsuffix="wing_cap")
     engine.state.consumables.append(make_wing_item("血翼"))
     engine.execute_action("battle_start", {})
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     player = engine.state.player
     wing = next(c for c in engine.state.consumables if c.name == "血翼")
     engine.combat.pay_numeric_cost(player, "流血", player.blood_limit)

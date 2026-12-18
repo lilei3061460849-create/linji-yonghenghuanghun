@@ -79,15 +79,40 @@
       "runtime": true,
       "sources": [
         {
+          "path": "规则正文.md",
+          "line": 455,
+          "text": "全力X（支付：异变5X：使[目标]造成的伤害等同其法限，持续X）"
+        },
+        {
+          "path": "全道纹索引.md",
+          "line": 298,
+          "text": "全力X：支付：异变5X。使[目标]造成的伤害等同其法限，持续X。"
+        },
+        {
           "path": "engine/daowen.py",
-          "line": 309,
-          "text": "全力X：支付：异变5X。使[目标]攻击力等同其法限，持续X"
+          "line": 430,
+          "text": "全力X：支付：异变5X。使[目标]造成的伤害等同其法限，持续X"
+        },
+        {
+          "path": "engine/models.py",
+          "line": 1048,
+          "text": "\"全力\": lambda status, old: self.mana_limit,"
         }
       ],
       "name": "全力",
       "review": "暂未发现结构违规",
       "tags": [],
-      "note": "主动建立攻击力等于法限的持续状态，X影响持续；派生属性读取不自动判成事件触发。"
+      "note": "2026-12-13 定义定稿后复核：支付异变5X，使目标造成的伤害等于其法限、持续X，X影响期限。这是发动时建立的持续数值规则，不在未来时机另发一次效果；按《规则正文·基础定义》判为暂未发现结构违规。实现边界另列：运行时目前通过 effective_attack_power 锁定攻击力为法限；本结论不替代“造成的伤害”与攻击力面板之间的一致性核对。所列测试覆盖当前状态/面板实现与持续选择，不宣称已验证所有伤害来源。",
+      "verification": [
+        {
+          "path": "tests/test_engine.py",
+          "case": "test_daowen_effects_wired"
+        },
+        {
+          "path": "tests/test_monster_daowen_x_free.py",
+          "case": "test_persistent_duration_buff_scales_with_expected_rounds"
+        }
+      ]
     },
     {
       "runtime": true,
@@ -471,29 +496,86 @@
       "runtime": true,
       "sources": [
         {
+          "path": "规则正文.md",
+          "line": 459,
+          "text": "弱化X（支付：法力2X：使[目标]造成的伤害-X，持续∞）"
+        },
+        {
+          "path": "全道纹索引.md",
+          "line": 315,
+          "text": "弱化X：支付：法力2X。使[目标]造成的伤害-X，持续∞。"
+        },
+        {
           "path": "engine/daowen.py",
-          "line": 382,
-          "text": "弱化X：支付：法力2X。使[目标]攻击力-X，持续∞"
+          "line": 543,
+          "text": "弱化X：支付：法力2X。使[目标]造成的伤害-X，持续∞"
+        },
+        {
+          "path": "engine/models.py",
+          "line": 1050,
+          "text": "\"弱化\": lambda status, old: old - status.value,"
         }
       ],
       "name": "弱化",
       "review": "暂未发现结构违规",
       "tags": [],
-      "note": "即时减少攻击力，X影响幅度；永久期限本身不是触发时机。"
+      "note": "2026-12-13 定义定稿后复核：支付法力2X，使目标造成的伤害减少X、持续∞；这是持续数值规则，没有未来时机另发独立效果，按《规则正文·基础定义》判为暂未发现结构违规。实现边界另列：运行时以 effective_attack_power 的攻击力减值承载；结构结论不替代该面板实现与“造成的伤害”条文的覆盖范围核对。",
+      "verification": [
+        {
+          "path": "tests/test_engine.py",
+          "case": "test_daowen_effects_wired"
+        },
+        {
+          "path": "tests/test_resource_daowen.py",
+          "case": "test_qianghua_grants_extra_attack_without_original_attack_and_ruohua_reverses_it"
+        }
+      ]
     },
     {
       "runtime": true,
       "sources": [
         {
+          "path": "规则正文.md",
+          "line": 456,
+          "text": "必中X（支付：异变X。使[目标]回合外无法发动道纹，持续X）"
+        },
+        {
+          "path": "全道纹索引.md",
+          "line": 302,
+          "text": "必中X：支付：异变X。使[目标]回合外无法发动道纹，持续X。"
+        },
+        {
           "path": "engine/daowen.py",
-          "line": 539,
-          "text": "必中X：支付：异变X。你接下来的X次选中，[目标]无法进行被动行动。"
+          "line": 525,
+          "text": "必中X：支付：异变X。使[目标]回合外无法发动道纹，持续X。"
         }
       ],
       "name": "必中",
       "review": "暂未发现结构违规",
       "tags": [],
-      "note": "主动建立被动行动禁令；X 是「接下来被选中的次数」而非持续回合数，用完即失效。"
+      "note": "2026-12-13 定义定稿后复核：对目标施加持续X的回合外道纹发动禁令；不按被选中次数消耗，不封锁闪避等其他反制，也不穿透庇护。它是持续行动许可限制，不会在未来时机自动发动一次新效果；按《规则正文·基础定义》判为暂未发现结构违规。专项测试分别锁定目标/持续、次数不消耗、回合外禁令、闪避和庇护边界。",
+      "verification": [
+        {
+          "path": "tests/test_bizhong_daowen_paths.py",
+          "case": "test_bizhong_applies_duration_status_to_target_not_count_to_caster"
+        },
+        {
+          "path": "tests/test_bizhong_daowen_paths.py",
+          "case": "test_bizhong_duration_does_not_block_dodge"
+        },
+        {
+          "path": "tests/test_bizhong_daowen_paths.py",
+          "case": "test_bizhong_duration_does_not_consume_on_selection"
+        },
+        {
+          "path": "tests/test_bizhong_daowen_paths.py",
+          "case": "test_bizhong_blocks_out_of_turn_daowen_only"
+        },
+        {
+          "path": "tests/test_bizhong_daowen_paths.py",
+          "case": "test_bizhong_does_not_penetrate_shelter_on_attack"
+        }
+      ]
     },
     {
       "runtime": true,
@@ -552,14 +634,42 @@
       "sources": [
         {
           "path": "规则正文.md",
-          "line": 276,
-          "text": "束缚X：支付：冷却2X。使[目标]无法发动道纹，持续X。"
+          "line": 278,
+          "text": "束缚X：支付：冷却2X。使[目标]无法发动先天道纹，持续X。"
+        },
+        {
+          "path": "全道纹索引.md",
+          "line": 195,
+          "text": "束缚X：支付：冷却2X。使[目标]无法发动先天道纹，持续X。"
+        },
+        {
+          "path": "engine/daowen.py",
+          "line": 296,
+          "text": "束缚X：支付：冷却2X。使[目标]无法发动先天道纹，持续X。"
         }
       ],
       "name": "束缚",
       "review": "暂未发现结构违规",
       "tags": [],
-      "note": "主动施加行动许可限制，持续X；状态禁令不等于未来事件自动发一次新效果。"
+      "note": "2026-12-13 定义定稿后复核：持续X只禁止目标发动先天道纹；后天道纹、法术流程、闪避与物品不因此被禁。这是持续行动许可限制，不是未来事件自动产生独立效果；按《规则正文·基础定义》判为暂未发现结构违规。专项测试分别锁定先天拒绝、后天可用及法术/反制/物品边界。",
+      "verification": [
+        {
+          "path": "tests/test_shufu_cast_only.py",
+          "case": "test_bound_actor_cannot_activate_innate_daowen_directly"
+        },
+        {
+          "path": "tests/test_shufu_cast_only.py",
+          "case": "test_bound_actor_can_still_activate_acquired_daowen"
+        },
+        {
+          "path": "tests/test_shufu_cast_only.py",
+          "case": "test_bound_actor_can_still_cast_spell_flow"
+        },
+        {
+          "path": "tests/test_shufu_cast_only.py",
+          "case": "test_bound_target_keeps_passive_attack_responses_and_items"
+        }
+      ]
     },
     {
       "runtime": true,
@@ -949,17 +1059,37 @@
       "runtime": true,
       "review": "暂未发现结构违规",
       "tags": [],
-      "note": "法力X与生命2X同时支付，属于一条复合途径。正文为增加伤害，运行时仍按攻击力结算，待 #150 批次 B 迁移。",
+      "note": "2026-12-13 定义定稿后复核：法力X与生命2X同时支付，属于一条复合途径；效果为目标造成的伤害增加2X、持续∞。这是发动时建立的持续数值规则，不在未来时机另发独立效果；按《规则正文·基础定义》判为暂未发现结构违规。实现边界另列：运行时以 effective_attack_power 的攻击力加值承载，沿用 #150 批次 B 的实现口径差异记录；本结论不宣称攻击力实现已覆盖规则所称的全部伤害来源。",
       "sources": [
         {
-          "path": "engine/daowen.py",
-          "line": 456,
-          "text": "强化X：支付：法力X与生命2X。使[目标]获得2X额外攻击力，持续∞。"
+          "path": "规则正文.md",
+          "line": 460,
+          "text": "强化X（支付：法力X与生命2X，一条复合途径、两种资源同时支付：使[目标]造成的伤害增加2X，持续∞）"
         },
         {
-          "path": "规则正文.md",
+          "path": "全道纹索引.md",
+          "line": 319,
+          "text": "强化X：支付：法力X与生命2X。使[目标]造成的伤害增加2X，持续∞。"
+        },
+        {
+          "path": "engine/daowen.py",
           "line": 448,
-          "text": "强化X（支付：法力X与生命2X，一条复合途径、两种资源同时支付：使[目标]造成的伤害增加2X，持续∞）"
+          "text": "强化X：支付：法力X与生命2X。使[目标]造成的伤害增加2X，持续∞。"
+        },
+        {
+          "path": "engine/models.py",
+          "line": 1049,
+          "text": "\"强化\": lambda status, old: old + status.value,"
+        }
+      ],
+      "verification": [
+        {
+          "path": "tests/test_resource_daowen.py",
+          "case": "test_qianghua_grants_extra_attack_without_original_attack_and_ruohua_reverses_it"
+        },
+        {
+          "path": "tests/test_engine.py",
+          "case": "test_daowen_effects_wired"
         }
       ]
     },

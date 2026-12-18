@@ -272,8 +272,8 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         """
         计算单次攻击伤害
         规则：
-        - 闪避：消耗1点当前速度完全闪避
-        - 必中：无法闪避
+        - 闪避：消耗1点当前速度完全闪避（除非该次攻击显式标记为必定命中）
+        - 【必中】：只封锁目标回合外发动道纹，不封锁闪避
         - 格挡：仅抵消外部伤害，不抵消代价
         - 伤害类型决定是否被格挡
         """
@@ -283,8 +283,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
             "hit_index": hit_index,
             "attack_power": attacker.attack_power,
             "is_must_hit": is_must_hit,
-            # 目标被【必中】封锁时回合外行动（闪避、招架、反应型条件法术）都不开放，
-            # prepare 侧如实回报，免得推演端提交一个注定失败的回合外行动。
+            # 【必中】仅封锁回合外发动道纹；不影响这次攻击的闪避、招架等反制。
             "out_of_turn_blocked": self.out_of_turn_blocked(target),
             "can_dodge": (not is_must_hit and not self.out_of_turn_blocked(target)
                           and target.current_speed >= 1),
@@ -2320,8 +2319,13 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
             return None
         return holders[0]
 
-    def is_targetable(self, attacker: Entity, target: Entity) -> bool:
-        """目标是否可被选中：统一结算飞行与压迫的目标限制。"""
+    def is_targetable(self, attacker: Entity, target: Entity, *,
+                      allow_flying_target: bool = False) -> bool:
+        """目标是否可被选中：统一结算飞行与压迫的目标限制。
+
+        特定效果（如反怪物电击枪对飞行目标的加成）可显式允许选中飞行目标；
+        旁观、封印与压迫等其它限制仍然生效。
+        """
         if attacker is None or target is None:
             return False
         if not getattr(attacker, "in_combat", True) or not getattr(target, "in_combat", True):
@@ -2331,7 +2335,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         if self.yapo_target_lock_holder(attacker, target) is not None:
             return False
         if self._is_flying(target):
-            return self._is_flying(attacker)
+            return allow_flying_target or self._is_flying(attacker)
         return True
 
     def _get_combat_state(self) -> dict:

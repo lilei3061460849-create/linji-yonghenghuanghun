@@ -109,7 +109,7 @@ def test_sealed_candidate_fights_in_dungeon():
         if not e.state.player or not e.state.player.is_alive:
             break  # 玩家阵亡：死者之页中断会阻塞后续行动，属正常失败路径
         _drain_redemption()
-        rs = e.execute_action("round_start", {"relic_choices": round_start_relic_choices(e)})
+        rs = begin_round(e, relic_choices=round_start_relic_choices(e), priority=None)
         assert rs["success"], rs
         saw_battle = saw_battle or e.state.current_battle >= 1
         max_round = max(max_round, e.state.current_round)

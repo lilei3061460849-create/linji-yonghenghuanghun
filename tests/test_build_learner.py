@@ -15,7 +15,7 @@ import sys
 import pytest
 
 from engine.gamedata import INNATE_DAOWEN
-from tests.setup_support import finish_initial_daowen
+from tests.setup_support import begin_round, finish_initial_daowen, strip_monster_relics
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
@@ -43,6 +43,14 @@ def _finish_region_setup(engine, region):
 def _start_battle(engine, relic):
     choices = {}   # 2026-10-13：【三相残韵盘】删除，无需预填显式决策
     return engine.execute_action("battle_start", {"relic_choices": choices})
+
+
+def _start_battle_without_random_enemy_relics(engine, relic):
+    """冷却回归只测道纹复用，剥离怪物随机遗物对回合/行动数的改写。"""
+    result = _start_battle(engine, relic)
+    if result.get("success"):
+        strip_monster_relics(engine)
+    return result
 
 
 # ---------- 正常路径 ----------
@@ -547,8 +555,8 @@ def test_cooldown_cost_is_applied():
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     relic = _finish_region_setup(e, "龙心谷")
     e.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "束缚"})
-    _start_battle(e, relic)
-    e.execute_action("round_start", {})
+    _start_battle_without_random_enemy_relics(e, relic)
+    assert begin_round(e, priority="player_side")["success"]
     m = e.state.enemies[0]
     r1 = e.execute_action("use_daowen", {"daowen_name": "束缚", "x": 2, "target": m.name})
     assert r1["success"]
@@ -565,8 +573,8 @@ def test_cooldown_blocks_reuse_in_same_battle():
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     relic = _finish_region_setup(e, "龙心谷")
     e.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "束缚"})
-    _start_battle(e, relic)
-    e.execute_action("round_start", {})
+    _start_battle_without_random_enemy_relics(e, relic)
+    assert begin_round(e, priority="player_side")["success"]
     m = e.state.enemies[0]
     e.execute_action("use_daowen", {"daowen_name": "束缚", "x": 2, "target": m.name})
     # 交替出手：第二次发动要落在「轮回者再出手」的位置，先让敌方按规则【休整】。

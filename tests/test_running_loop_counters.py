@@ -4,13 +4,14 @@ from engine.models import Spell,Relic,StatusEffect
 from engine.spell_execution import StepStatus,InterruptReason
 from engine.spell_dsl import ActionStep
 from tests.test_daowen_wiring import _engine,_give,_monster
+from tests.setup_support import hand_priority_to_player
 
 
 def setup(suffix):
     e=_engine('running_counter_'+suffix);p=e.state.player
     _give(p,'杀伐');_give(p,'折年');_give(p,'不死')
     a=_monster(e,'反制者',hp=10000)
-    e.execute_action('round_start',{})
+    hand_priority_to_player(e)
     e.state.relics=[Relic('不朽之躯','')]
     p.current_mana=5
     return e,p,a

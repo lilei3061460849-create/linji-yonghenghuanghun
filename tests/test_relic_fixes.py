@@ -19,7 +19,7 @@ pytest 风格测试 - 里程碑8：修复5件坏掉/缺失的遗物（血誓戒/
 import os
 import sys
 
-from tests.setup_support import finish_initial_daowen
+from tests.setup_support import begin_round, finish_initial_daowen
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
@@ -57,7 +57,7 @@ def _start_with_enemy(engine, enemy):
     engine.execute_action("battle_start", {"relic_choices": {}})
     engine.state.enemies.clear()
     engine.state.enemies.append(enemy)
-    engine.execute_action("round_start", {})
+    begin_round(engine)
 
 
 # ========================================================================
@@ -142,7 +142,7 @@ def test_tonghunbi_grants_caster_real_daowen_from_second_target():
     # 改用四面体一现行边 脆弱--反转--> 破碎。
     _give_daowen(enemy, "脆弱", cost_type="异变")
     engine.state.enemies.append(enemy)
-    engine.execute_action("round_start", {})
+    begin_round(engine)
 
     r = engine.execute_action("use_resonance", {
         "source_daowen": "杀伐", "resonance_type": "反转", "target_daowen": "再生",
@@ -301,7 +301,7 @@ def test_tonghunbi_rejected_when_second_target_lacks_daowen():
     engine.state.enemies.clear()
     enemy = Entity(name="怪乙", entity_type="怪物", blood_limit=100, current_hp=100)
     engine.state.enemies.append(enemy)
-    engine.execute_action("round_start", {})
+    begin_round(engine)
 
     r = engine.execute_action("use_resonance", {
         "source_daowen": "杀伐", "resonance_type": "反转", "target_daowen": "再生",

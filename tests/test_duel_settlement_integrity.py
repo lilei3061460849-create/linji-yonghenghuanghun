@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine  # noqa: E402
 from engine.models import DaoWen, DaoWenInstance, Entity  # noqa: E402
 from engine.enums import CombatSubphase  # noqa: E402
-from tests.setup_support import finish_initial_daowen  # noqa: E402
+from tests.setup_support import begin_round, finish_initial_daowen  # noqa: E402
 
 
 def _engine(suffix):
@@ -106,7 +106,7 @@ def test_x_zero_is_a_legal_decline():
     p.dao_wen["庇护"] = DaoWenInstance(
         DaoWen(name="庇护", formula="庇护X", cost_type="消耗",
                cost_formula="X", effect_formula=""), x_value=0)
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     mana, used, shield = p.current_mana, p.actions_used_this_round, p.shield
     r = engine.execute_action("use_daowen", {
         "daowen_name": "庇护", "x": 0, "target_ref": "player:0",
@@ -158,7 +158,7 @@ def test_negative_and_bool_x_still_rejected():
     p.dao_wen["庇护"] = DaoWenInstance(
         DaoWen(name="庇护", formula="庇护X", cost_type="消耗",
                cost_formula="X", effect_formula=""), x_value=0)
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     for bad in (-1, True):
         r = engine.execute_action("use_daowen", {
             "daowen_name": "庇护", "x": bad, "target_ref": "player:0",
@@ -174,13 +174,13 @@ def test_round_start_does_not_refill_speed():
     """正常：回始只回填法力，被扣的速度持续保留（DM 裁定：不回满）。"""
     engine = _engine("speed_round")
     p = engine.state.player
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     assert p.current_speed == p.speed_limit, "回始前应是满速"
     p.current_speed = max(0, p.speed_limit - 3)
     reduced = p.current_speed
     engine.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
     engine.execute_action("round_end", {})
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     assert p.current_speed == reduced, "回始不得回满速度；被扣的速度应持续保留"
 
 
@@ -188,7 +188,7 @@ def test_battle_end_refills_speed():
     """正常：速度只在战终回满（与「回始不回满」成对，构成完整口径）。"""
     engine = _engine("speed_battle")
     p = engine.state.player
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     p.current_speed = 0
     engine.state.enemies.clear()
     engine.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
@@ -232,7 +232,7 @@ def test_bleed_cost_death_is_tagged_self_inflicted():
                cost_formula="X", effect_formula=""), x_value=0)
     engine.state.enemies.append(Entity(name="靶", entity_type="怪物",
                                        blood_limit=50, current_hp=50))
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     p.current_hp = 2                       # 只够付一次流血（连击1流血价2），付完即命零
     r = engine.execute_action("use_daowen", {
         "daowen_name": "连击", "x": 1, "target_ref": "enemy:0",
@@ -257,7 +257,7 @@ def test_mana_is_capped_at_mana_limit_for_everyone():
     """
     engine = _engine("mana_over")
     p = engine.state.player
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     p.current_mana = p.mana_limit + 17
     assert not engine.state.side_has(p, "不朽之躯")
     engine.combat.clamp_immortal_body(p)

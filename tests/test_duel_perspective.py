@@ -23,7 +23,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tests.setup_support import finish_initial_daowen
+from tests.setup_support import begin_round, finish_initial_daowen
 from tests.attack_support import ensure_innate
 
 from engine.api import GameEngine
@@ -67,7 +67,6 @@ def _duel_engine(tmp_path, *, lord_relics=("守夜灯",), lord_hp=40, lord_mana=
     e.state.enemies.append(lord)
     e.state.opponent_relics = [Relic(name=n, effect="", tags=[]) for n in lord_relics]
     e.state.in_final_duel = True
-    e.state.duel_turn = "player_side"
     e.state.phase = GamePhase.IN_COMBAT.value
     e.state.combat_subphase = "await_round_start"
     return e
@@ -80,7 +79,7 @@ def _duel_engine(tmp_path, *, lord_relics=("守夜灯",), lord_hp=40, lord_mana=
 def test_perspective_report_hides_opponent_hp_mana_speed(tmp_path):
     """1&3：前台战报文本中不得出现任一方的真实HP/血限/法力/法限/速度数值面板。"""
     e = _duel_engine(tmp_path)
-    r = e.execute_action("round_start", {"relic_choices": {}})
+    r = begin_round(e, priority="player_side")
     assert r["success"]
 
     entries = []
@@ -113,7 +112,7 @@ def test_perspective_report_hides_opponent_hp_mana_speed(tmp_path):
 def test_perspective_report_hides_daowen_relics_resonance(tmp_path):
     """2：前台战报不得出现任一方未被公开揭示的道纹/遗物/残韵具体名称。"""
     e = _duel_engine(tmp_path)
-    e.execute_action("round_start", {"relic_choices": {}})
+    begin_round(e, priority="player_side")
     entries = []
     res = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 5, "target_ref": "enemy:0"})
     assert res["success"]
@@ -132,8 +131,7 @@ def test_perspective_report_hides_daowen_relics_resonance(tmp_path):
 def test_opponent_side_also_cannot_see_challenger_hidden_state(tmp_path):
     """3：对称验证——守擂方（对手）视角同样看不到挑战者的隐藏资源。"""
     e = _duel_engine(tmp_path)
-    e.execute_action("round_start", {"relic_choices": {}})
-    e.state.duel_turn = "opponent_side"
+    begin_round(e, priority="opponent_side")
     res = e.execute_action("use_daowen", {
         "actor_ref": "enemy:0", "daowen_name": "杀伐", "x": 3, "target_ref": "player:0"})
     assert res["success"]
@@ -156,7 +154,7 @@ def test_opponent_side_also_cannot_see_challenger_hidden_state(tmp_path):
 def test_speech_enters_report_and_is_not_fact_checked(tmp_path):
     """4&5：A声称"准备治疗"但实际发动伤害道纹，前台不得替角色澄清或拆穿。"""
     e = _duel_engine(tmp_path)
-    e.execute_action("round_start", {"relic_choices": {}})
+    begin_round(e, priority="player_side")
     entries = []
     DP.record_speech(entries, e.state.current_round, "挑战者甲", "我准备治疗。")
     res = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 5, "target_ref": "enemy:0"})
@@ -180,7 +178,7 @@ def test_speech_enters_report_and_is_not_fact_checked(tmp_path):
 def test_lie_matching_readme_example_exact_shape(tmp_path):
     """5：完全复刻任务书给出的示例——A声明治疗、实际杀伐，前台只写公开结果。"""
     e = _duel_engine(tmp_path)
-    e.execute_action("round_start", {"relic_choices": {}})
+    begin_round(e, priority="player_side")
     entries = []
     DP.record_speech(entries, e.state.current_round, "A", "我准备治疗。")
     res = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 10, "target_ref": "enemy:0"})
@@ -211,7 +209,7 @@ def test_lie_matching_readme_example_exact_shape(tmp_path):
 def test_dodge_and_damage_results_are_shown(tmp_path):
     """6：闪避与伤害必须作为公开可观察结果正常出现。"""
     e = _duel_engine(tmp_path)
-    e.execute_action("round_start", {"relic_choices": {}})
+    begin_round(e, priority="player_side")
     # 2026-12-09 攻击流程删除：轮回者直伤＝【阴阳】（支付X法力、X击、总和≤X²）。
     # 夹具咬死 5 点伤害（2+2+1），让守擂乙活着——后面"改由渲染层钉闪避行"不再受血量影响。
     e.state.player.current_mana = 5
@@ -243,7 +241,7 @@ def test_dodge_and_damage_results_are_shown(tmp_path):
 def test_death_and_retreat_are_observable(tmp_path):
     """6：命零/撤退这类公开可观察结果必须能展示。"""
     e = _duel_engine(tmp_path)
-    e.execute_action("round_start", {"relic_choices": {}})
+    begin_round(e, priority="player_side")
     e.state.enemies[0].current_hp = 3
     e.state.player.current_mana = 5
     ensure_innate(e.state.player)
@@ -267,7 +265,7 @@ def test_death_and_retreat_are_observable(tmp_path):
 def test_undisclosed_daowen_name_never_leaks_by_default(tmp_path):
     """7：即便后台完整知道发动的是【杀伐】，默认也不写入前台。"""
     e = _duel_engine(tmp_path)
-    e.execute_action("round_start", {"relic_choices": {}})
+    begin_round(e, priority="player_side")
     res = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 5, "target_ref": "enemy:0"})
     assert res["success"]
     assert res["calculation"]["dao_wen"] == "杀伐", "后台数据必须真实含有道纹名（审计不受影响）"
@@ -285,7 +283,7 @@ def test_undisclosed_daowen_name_never_leaks_by_default(tmp_path):
 def test_reveal_name_requires_explicit_opt_in(tmp_path):
     """7（边界）：只有调用方显式传入 reveal_name，前台才会写出具体名称。"""
     e = _duel_engine(tmp_path)
-    e.execute_action("round_start", {"relic_choices": {}})
+    begin_round(e, priority="player_side")
     res = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 5, "target_ref": "enemy:0"})
     entries = []
     DP.record_daowen(
@@ -305,7 +303,7 @@ def test_reveal_name_requires_explicit_opt_in(tmp_path):
 def test_no_internal_thoughts_in_report(tmp_path):
     """8：即便驱动脚本手滑往备注里塞心理活动词汇，也不能通过合法 API 写入。"""
     e = _duel_engine(tmp_path)
-    e.execute_action("round_start", {"relic_choices": {}})
+    begin_round(e, priority="player_side")
     res = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 5, "target_ref": "enemy:0"})
     entries = []
     DP.record_speech(entries, e.state.current_round, "挑战者甲", "我准备治疗。")
@@ -328,7 +326,7 @@ def test_personality_never_appears_in_report(tmp_path):
     e = _duel_engine(tmp_path)
     for i in range(5):
         e.update_personality(e.state.player, "risk_preference", 1.0, evidence=f"证据{i}")
-    e.execute_action("round_start", {"relic_choices": {}})
+    begin_round(e, priority="player_side")
     res = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 5, "target_ref": "enemy:0"})
     entries = []
     DP.record_daowen(
@@ -348,7 +346,7 @@ def test_personality_never_appears_in_report(tmp_path):
 def test_audit_section_still_complete_after_assembly(tmp_path):
     """10：assemble_duel_report 拼接后，【后台审计数据】段落必须完整保留现有格式字段。"""
     e = _duel_engine(tmp_path)
-    e.execute_action("round_start", {"relic_choices": {}})
+    begin_round(e, priority="player_side")
     res = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 5, "target_ref": "enemy:0"})
     assert res["success"]
 
@@ -385,7 +383,7 @@ def test_audit_uses_existing_battle_report_functions_unmodified(tmp_path):
     用完全相同的输入调用 format_player_action，输出必须与改动前的规范完全一致
     （通过复用既有测试断言的字段来做最小锚点校验，防止未来有人为了前台改后台）。"""
     e = _duel_engine(tmp_path)
-    e.execute_action("round_start", {"relic_choices": {}})
+    begin_round(e, priority="player_side")
     res = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 5, "target_ref": "enemy:0"})
     lines = BR.format_player_action(1, "挑战者甲", res)
     text = "\n".join(lines)
@@ -434,7 +432,7 @@ def test_non_duel_battle_report_format_untouched(tmp_path):
 def test_saveload_unaffected_by_perspective_module(tmp_path):
     """12：本模块是纯函数、不持有引擎引用，save/load 生命周期完全不受影响。"""
     e = _duel_engine(tmp_path)
-    e.execute_action("round_start", {"relic_choices": {}})
+    begin_round(e, priority="player_side")
     res = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 5, "target_ref": "enemy:0"})
     assert res["success"]
     entries = []
@@ -457,7 +455,7 @@ def test_saveload_unaffected_by_perspective_module(tmp_path):
 def test_transaction_rollback_unaffected(tmp_path):
     """12：非法行动仍然整体回滚，本模块不参与结算，不改变回滚行为。"""
     e = _duel_engine(tmp_path)
-    e.execute_action("round_start", {"relic_choices": {}})
+    begin_round(e, priority="player_side")
     hp_before = e.state.enemies[0].current_hp
     mana_before = e.state.player.current_mana
     bad = e.execute_action("use_daowen", {"daowen_name": "不存在的道纹", "x": 1, "target_ref": "enemy:0"})

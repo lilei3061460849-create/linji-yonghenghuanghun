@@ -172,9 +172,9 @@ SYSTEM_PROMPT = """你是第四宇宙游戏的AI玩家。你的任务是根据�
    选牌；提交被拒就读 error / instruction，自己修正后用同一token重提
 
 决策粒度（动作槽位）：
-- 每个**动作槽位**提交**一条**决策；槽位数量由引擎的当前出手预算决定（基础1次，叠加【疯狂】+X、
+- 每个**玩家动作槽位**提交**一条**决策；槽位数量由引擎的当前出手预算决定（基础1次，叠加【疯狂】+X、
   遗物 +1、【蓄锐·增】+1 等修正；怪物侧另有自己的预算）。不要假定任何固定的每回合次数，
-  更不要把多次独立行动打包进同一条提交
+  也不要在同一 actor 的选择里打包多个独立行动。怪物阶段是明确的批次例外：对 prepare 返回的 actors 每项各提交一个行动
 - 槽位用完、或不想再出手时，提交当前可用行动中的 skip 结束当前方回合；prepare_monster_phase 仅用于准备敌方行动，不能用来结束己方回合
 - 敌方攻击你的逐击防御（闪避/反应法术），由你在 resolve_monster_phase 的逐击字段里
   显式提交，引擎不会替你补默认值
@@ -225,7 +225,7 @@ SYSTEM_PROMPT = """你是第四宇宙游戏的AI玩家。你的任务是根据�
 - 【聚能X】（先天）：通过 use_daowen 发动，支付X次出手，获得相当于法限10X%的法力；不得再调用旧 focus 行动
 - 【阴阳X】（先天）：通过 use_daowen 发动，支付X点法力，对[目标]造成X次0～∞伤害，总和≤X²；未指定时每击X
 - rest：蓄锐，1次出手→下[回始]获得【蓄锐·增】（出手+1，持续1回合）
-- prepare_monster_phase / resolve_monster_phase：怪物阶段两阶段接口。交替出手下每次只能提交1个行动者的1个行动（道纹；攻击流程已删除）；提交后重新prepare继续下一个行动者，直到行动权交回轮回者侧。波及使用者优先提交（prepare快照内的波及目标在阶段执行中可能先阵亡）
+- prepare_monster_phase / resolve_monster_phase：怪物阶段两阶段接口。resolve 可提交一个 actor 的单一行动；若批量提交，choices 必须覆盖 prepare 返回的全部 actors、每个恰好一项。怪物行动是道纹（攻击流程已删除），批次一次性校验/结算；若该侧仍有出手机会，再重新 prepare。波及使用者优先提交（prepare快照内的波及目标在批次执行中可能先阵亡）
 - battle_start / round_start / round_end / battle_end：阶段推进；存在候选时必须显式提交
   relic_choices / spell_choices，不能省略（无候选时不用传）
 - 其余动作（use_resonance / consume_item / command_ally / resolve_ally_phases / deploy_employee /
@@ -581,7 +581,7 @@ class PlaceholderBackend(AIBackend):
                         return AIDecision(plan["action_type"], plan["params"],
                                           "发动可选法器")
             if pending_type == "resolve_monster_phase":
-                # 交替出手：每次只能提交1个行动者的1个行动（道纹；攻击流程已删除）。
+                # 交替出手：一次只提交一个行动者的一个行动（道纹；攻击流程已删除）。
                 # 波及的dodge_targets冻结在prepare快照，故先交波及使用者，避免前序效果杀死目标。
                 actors = list(available_actions.get("actors", []))
                 actors.sort(key=lambda a: 0 if any(
@@ -594,8 +594,7 @@ class PlaceholderBackend(AIBackend):
                 options = actor["daowen_options"]
                 if options:
                     # 先天道纹人人出生自带，是基线能力；角色真正的构筑是后天道纹，优先后天。
-                    #   只允许先天中的伤害项（阴阳）作为后天的兜底；
-                    #   聚能／召唤仍不主动选（2026-11-01 原则）。
+                    # 只允许先天中的伤害项（阴阳）作为后天兜底；聚能／召唤不主动选。
                     innate_damage = {"阴阳"}
                     def _innate(o):
                         return o.get("resolves_as", o["name"]) in INNATE_DAOWEN
@@ -608,7 +607,8 @@ class PlaceholderBackend(AIBackend):
                            "trigger_spell_choices": {
                                holder: {spell["spell_name"]: {"use": False} for spell in spells}
                                for holder, spells in option.get("trigger_spell_options", {}).items()}}
-                    if option["requires_target"]: dao["target_ref"] = option["target_options"][0]["ref"]
+                    if option["requires_target"]:
+                        dao["target_ref"] = option["target_options"][0]["ref"]
                     from .monster_phase_submit import choose_daowen_extras
                     choose_daowen_extras(option, dao)
                     if option.get("resolves_as") in {"流动", "遗忘"}:
@@ -625,7 +625,6 @@ class PlaceholderBackend(AIBackend):
                                 raise ValueError("流动prepare没有可用接收目标")
                             dao["flow_target_ref"] = destination_options[0]
                     if option["dodge_submission"] == "per_target":
-                        # 波及X：必须恰好提交X个目标（候选全量提交会在候选>X时被拒）。
                         dao["dodge_targets"] = pick_wave_dodge_targets(option)
                 return AIDecision("resolve_monster_phase",
                                   {"token": available_actions["token"],

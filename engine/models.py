@@ -1005,8 +1005,14 @@ class Entity:
         return any(status.name == "唯一" and not status.is_expired
                    for status in getattr(self, "status_effects", ()) or ())
 
+    def innate_daowen_blocked_by_shufu(self, name: str) -> bool:
+        """【束缚】只阻止发动出生自带的先天道纹；后天道纹不受影响。"""
+        return name in BIRTH_DAOWEN and self.has_status("束缚")
+
     def can_use_daowen(self, name: str) -> bool:
-        """道纹此刻能否发动：冷却/封印/冰冻 + 【唯一】。所有枚举与闸门共用。"""
+        """道纹此刻能否发动：束缚、冷却/封印/冰冻与【唯一】的共用闸门。"""
+        if self.innate_daowen_blocked_by_shufu(name):
+            return False
         instance = (getattr(self, "dao_wen", {}) or {}).get(name)
         if instance is None or not instance.can_use():
             return False
@@ -1905,7 +1911,7 @@ class GameState:
     # 负岳碑：预先声明保护的稳定实体引用（friend:index / employee:index）。
     fuyuebei_declared: list[str] = field(default_factory=list)
 
-    # 初拥之夜：待选择标记 + 已选过的1~8号遗物(每项限一次，9号不计入) + 已获得的赤族
+    # 初拥之夜：待选择标记；1~7按各自类型授予且不可重复，8号保留触发权。
     pending_first_embrace: bool = False
     # 仅当初拥之夜是由死斗胜利(领取猩红尖牙)触发时为True：完成本次选择(非"封存血脉")后应紧接着完整封存
     seal_pending_after_embrace: bool = False

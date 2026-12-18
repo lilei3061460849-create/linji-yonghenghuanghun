@@ -17,6 +17,7 @@ import pytest
 
 from webapp import lab, server
 from engine.npc_consumables import auto_use_consumables
+from tests.setup_support import begin_round
 
 
 @pytest.fixture(autouse=True)
@@ -35,7 +36,8 @@ def _install(engine):
     server.SESSION["engine"] = engine
     server.SESSION["log"] = []
     server.SESSION["last_world"] = None
-    assert server._execute("round_start", {"relic_choices": {}})["success"]
+    # 阵营/槽位测试不验证属性先手；统一声明 A（玩家）侧先出手。
+    assert begin_round(engine, action_executor=server._execute)["success"]
 
 
 def _play_hand(engine, actor_ref, target_ref):

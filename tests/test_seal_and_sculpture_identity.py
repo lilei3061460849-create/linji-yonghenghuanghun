@@ -10,7 +10,7 @@
 import os
 import sys
 
-from tests.setup_support import finish_initial_daowen
+from tests.setup_support import begin_round, finish_initial_daowen
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
@@ -56,7 +56,7 @@ def test_seal_delays_one_monster_and_reenters_on_scheduled_round():
     a = _monster("怪甲")
     b = _monster("怪乙")
     engine.state.enemies.extend([a, b])
-    engine.execute_action("round_start", {})  # R1
+    begin_round(engine)  # R1
     mana = engine.state.player.current_mana
     r = engine.execute_action("use_daowen", {"daowen_name": "封印", "x": 2, "target": "怪甲"})
     assert r["success"], r
@@ -75,7 +75,7 @@ def test_seal_delays_one_monster_and_reenters_on_scheduled_round():
     # 结束R1、进入R2：尚未回场。
     engine.state.combat_subphase = "await_round_end"
     engine.execute_action("round_end", {})
-    r2 = engine.execute_action("round_start", {})
+    r2 = begin_round(engine)
     assert engine.state.current_round == 2
     assert a not in engine.state.enemies
     assert not any(e.get("type") == "seal_reentry" for e in r2["result"]["effects"])
@@ -83,7 +83,7 @@ def test_seal_delays_one_monster_and_reenters_on_scheduled_round():
     # 进入R3回始：原怪物回场，当回合白板标记由 spawned_round 提供。
     engine.state.combat_subphase = "await_round_end"
     engine.execute_action("round_end", {})
-    r3 = engine.execute_action("round_start", {})
+    r3 = begin_round(engine)
     assert engine.state.current_round == 3
     assert a in engine.state.enemies and a.is_alive
     assert engine.state.delayed_monster_reentries == []
@@ -102,7 +102,7 @@ def test_seal_accepts_any_living_on_field_target():
                  attack_count=1, attack_power=1)
     other = _monster("占位怪")
     engine.state.enemies.extend([foe, other])
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     r = engine.execute_action("use_daowen", {"daowen_name": "封印", "x": 1, "target": foe.name})
     assert r["success"], r
     seal = next(e for e in r["execution"]["effects"] if e["type"] == "seal")
@@ -125,7 +125,7 @@ def test_seal_on_a_friend_returns_them_to_the_friend_slot_not_enemies():
     f1 = Entity(name="乙友", entity_type="微光者", blood_limit=30, current_hp=30,
                 attack_count=0, attack_power=0)
     engine.state.friends.extend([f0, f1])
-    engine.execute_action("round_start", {})  # R1
+    begin_round(engine)  # R1
     r = engine.execute_action("use_daowen", {"daowen_name": "封印", "x": 1, "target": "甲友"})
     assert r["success"], r
     seal = next(e for e in r["execution"]["effects"] if e["type"] == "seal")
@@ -137,7 +137,7 @@ def test_seal_on_a_friend_returns_them_to_the_friend_slot_not_enemies():
     # 回场：回到 friends 的 0 号位（乙友之前），不是追加到末尾、更不是 enemies。
     engine.state.combat_subphase = "await_round_end"
     engine.execute_action("round_end", {})
-    engine.execute_action("round_start", {})  # R2
+    begin_round(engine)  # R2
     assert engine.state.friends == [f0, f1], engine.state.friends
     assert f0 not in engine.state.enemies
     assert not engine.state.is_sealed_away(f0)
@@ -152,7 +152,7 @@ def test_seal_on_self_removes_the_player_from_play_without_counting_as_a_loss():
     都必须尊重这个标记，否则封印自己会变成"无敌但还能行动"。
     """
     engine = _engine("seal_self")
-    engine.execute_action("round_start", {})  # R1
+    begin_round(engine)  # R1
     player = engine.state.player
     foe = _monster("对手怪")
     engine.state.enemies.append(foe)
@@ -177,13 +177,13 @@ def test_seal_on_self_removes_the_player_from_play_without_counting_as_a_loss():
     # R2 尚未回场；R3 回始回到玩家位。
     engine.state.combat_subphase = "await_round_end"
     engine.execute_action("round_end", {})
-    r2 = engine.execute_action("round_start", {})
+    r2 = begin_round(engine)
     assert engine.state.current_round == 2
     assert engine.state.is_sealed_away(player)
     assert not any(e.get("type") == "seal_reentry" for e in r2["result"]["effects"])
     engine.state.combat_subphase = "await_round_end"
     engine.execute_action("round_end", {})
-    r3 = engine.execute_action("round_start", {})
+    r3 = begin_round(engine)
     assert engine.state.current_round == 3
     assert not engine.state.is_sealed_away(player)
     assert engine.state.player is player
@@ -197,7 +197,7 @@ def test_seal_on_self_removes_the_player_from_play_without_counting_as_a_loss():
 def test_seal_still_refuses_units_that_are_not_on_the_field():
     """放开到任意目标不等于放开到任意对象：已离场/已撤退/已在暂离中的不能封印。"""
     engine = _engine("seal_refuse")
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     gone = _monster("已离场怪")
     gone.depart_battle("逃跑")
     engine.state.enemies.append(gone)
@@ -212,7 +212,7 @@ def test_seal_delayed_monster_is_not_an_alt_victory_or_shardless_removal():
     engine = _engine("seal_death")
     monster = _monster("回场怪", hp=80)
     engine.state.enemies.append(monster)
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     r = engine.execute_action("use_daowen", {"daowen_name": "封印", "x": 1, "target": monster.name})
     assert r["success"], r
     assert engine.state.player.mutation_count == 1
@@ -221,7 +221,7 @@ def test_seal_delayed_monster_is_not_an_alt_victory_or_shardless_removal():
 
     engine.state.combat_subphase = "await_round_end"
     engine.execute_action("round_end", {})
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     monster = next(e for e in engine.state.enemies if e.name == "回场怪")
     monster.current_hp = 0
     monster.is_alive = False
@@ -250,7 +250,7 @@ def test_sealing_a_target_removes_it_from_later_monster_choices():
         for _innate in INNATE_DAOWEN:  # 先天道纹人人自带；本用例要「只剩后天道纹」
             _m.dao_wen.pop(_innate, None)
     engine.state.enemies.extend([sealer, attacker])
-    assert engine.execute_action("round_start", {})["success"]
+    assert begin_round(engine)["success"]
     hp_before = engine.state.player.current_hp
 
     # 交出玩家侧优先权，进入怪物阶段：prepare 快照里两只怪都把玩家列为可选目标。

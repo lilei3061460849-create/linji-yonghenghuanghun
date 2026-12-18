@@ -18,6 +18,7 @@ from ..consumables import WING_MODES
 from ..daowen import DaoWenEngine, PURIFIABLE_COST_KINDS, purifiable_cost_layers
 from ..enums import CombatSubphase, GamePhase, RESOURCE_TYPES, TriggerTiming
 from ..models import Consumable, Entity
+from ..monster_phase_contract import MONSTER_PHASE_SUBMISSION_INSTRUCTION
 from ..world import ALLY_SUGGESTIONS, WorldState
 from ..yaoguai import has_banner as has_yaoguai_banner, owned_yaoguai
 
@@ -133,12 +134,12 @@ class AvailableActionsMixin:
                 "action_type": "resolve_monster_phase",
                 "token": pending["token"],                      # 顶层同形（后端直读 token）
                 "params_schema": {"token": pending["token"],
-                                  "choices": "恰好一个actor的一个行动：daowen或attack_actions，不得打包"},
+                                  "choices": MONSTER_PHASE_SUBMISSION_INSTRUCTION},
                 "actions": [
                     {"action_type": "resolve_monster_phase",
                      "params_schema": {"token": pending["token"],
-                                       "choices": "恰好一个actor的一个行动：daowen或attack_actions，不得打包"},
-                     "note": "提交一个行动后统一恢复优先权与施法栈"},
+                                       "choices": MONSTER_PHASE_SUBMISSION_INSTRUCTION},
+                     "note": MONSTER_PHASE_SUBMISSION_INSTRUCTION},
                     {"action_type": "skip",
                      "params_schema": {"actor_ref": [
                          {"ref": entry["actor_ref"], "name": entry.get("monster", entry["actor_ref"])}
@@ -452,14 +453,14 @@ class AvailableActionsMixin:
         if subphase == CombatSubphase.MONSTER_ACTIONS.value:
             pending = self.state.pending_monster_phase or {}
             monster_phase_schema = {"token": pending.get("token", "string"),
-                                    "choices": "恰好一个actor的一个行动：daowen或attack_actions，不得打包"}
+                                    "choices": MONSTER_PHASE_SUBMISSION_INSTRUCTION}
             return {"phase": subphase,
                     "action_type": "resolve_monster_phase",       # 顶层同形，见上方说明
                     "token": pending.get("token"),
                     "params_schema": monster_phase_schema,
                     "actions": [
                         {"action_type": "resolve_monster_phase", "params_schema": monster_phase_schema}
-                    ], "note": "怪物决策已准备；提交一个行动后统一恢复优先权与施法栈",
+                    ], "note": MONSTER_PHASE_SUBMISSION_INSTRUCTION,
                     "spell_window": self._spell_window_payload()}
         if subphase == CombatSubphase.AWAIT_ROUND_END.value:
             return self._get_battle_end_actions()
@@ -473,7 +474,7 @@ class AvailableActionsMixin:
             actions = [{"action_type": "restart_battle", "params_schema": {}}]
             if enemy_actors and "opponent_side" not in self.combat._ended_turn_sides:
                 actions.append({"action_type": "prepare_monster_phase", "params_schema": {},
-                                "note": "准备一个敌方角色的一个真实行动"})
+                                "note": MONSTER_PHASE_SUBMISSION_INSTRUCTION})
             if enemy_actors:
                 actions.append({"action_type": "skip", "params_schema": {
                     "actor_ref": enemy_actors},

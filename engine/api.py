@@ -1454,7 +1454,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         ],
     }
 
-    # 初拥之夜9选1（1~8限选1次，9号可重复触发权）
+    # 初拥之夜8选1（1~7限选1次，8号可重复保留触发权）
     # 【鲜血之翼】改名【血翼】并改为消耗品（耐久3/3）。
     # 选项编号与总数（9选1）不变，只是选项3 从「授予遗物」改为「发放消耗品」。
     FIRST_EMBRACE_OPTIONS = {

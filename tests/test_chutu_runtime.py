@@ -2,13 +2,14 @@
 import pytest
 from engine.models import StatusEffect, Relic
 from tests.test_daowen_wiring import _engine, _give, _monster
+from tests.setup_support import hand_priority_to_player
 
 
 def setup(suffix):
     e = _engine('chutu_' + suffix)
     p = e.state.player
     _give(p, '出土')
-    e.execute_action('round_start', {})
+    hand_priority_to_player(e)
     p.blood_limit = p.current_hp = 100
     return e, p
 

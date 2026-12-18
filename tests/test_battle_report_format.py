@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.setup_support import finish_initial_daowen
+from tests.setup_support import begin_round, finish_initial_daowen
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
@@ -181,7 +181,7 @@ def test_monster_hits_listed_one_per_line(tmp_path):
     from engine.models import Entity
     e = _new_engine(tmp_path)
     e.execute_action("battle_start")
-    e.execute_action("round_start", {})
+    begin_round(e)
     # 固定一个可行动（有Mana→可阴阳）的怪物替换随机出怪。
     e.state.enemies = [Entity(name="沙包怪", entity_type="怪物", blood_limit=120, current_hp=120,
                               attack_count=3, attack_power=8)]
@@ -230,7 +230,7 @@ def test_round_end_reports_shield_clear_and_duration(tmp_path):
     """正常路径：[回终]必须写明格挡清空与持续X-1，并给出回合末资源面板"""
     e = _new_engine(tmp_path)
     e.execute_action("battle_start")
-    e.execute_action("round_start", {})
+    begin_round(e)
     e.state.combat_subphase = "await_round_end"  # 本单元仅校验回终格式，跳过怪物行动内容
     re_ = e.execute_action("round_end", {})
     text = "\n".join(BR.format_round_end(re_["result"], e.state.player, e.state.enemies))
@@ -281,7 +281,7 @@ def test_illegal_daowen_is_recorded_as_failure_not_fabricated(tmp_path):
     """错误输入：发动未持有的道纹必须被引擎拒绝，战报不得伪造伤害数值"""
     e = _new_engine(tmp_path)
     e.execute_action("battle_start")
-    e.execute_action("round_start", {})
+    begin_round(e)
     target = e.state.enemies[0].name
     hp_before = e.state.enemies[0].current_hp
     res = e.execute_action("use_daowen", {"daowen_name": "裂变", "x": 1, "target": target})

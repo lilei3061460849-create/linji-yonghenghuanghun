@@ -4,7 +4,7 @@
 WinOnlyAI 用「整局推演的结局 ±1」做最终裁决（启发式只裁剪提案）。
 本文件守住两件事：
 1. 推演世界切换不泄漏——同 seed 复跑两次逐字节一致（世界换回不干净会立刻发散）；
-2. 结构性结论在 ±1 口径下复现——正席 26 血方胜、换席 4 血方负。
+2. 结构性结论在 ±1 口径下复现。按 2026-12-13 通用先手裁定，16 法限方先手并以阴阳X=16终结；换席后仍由该高法限方获胜。
 """
 import hashlib
 import os
@@ -30,18 +30,16 @@ def test_win_only_world_swap_no_leak_same_seed_identical():
 
 
 def test_win_only_strutsural_verdicts_both_seats():
-    """±1 口径下结构性结论复现：26 血方正席胜，换席 4 血方负。"""
+    """按现行先手规则复现 ±1 结论：16 法限方无论坐哪席都先手并获胜。"""
     v = dc.chronicle(CH_FULL, DF_FULL, 1, ai_cls=WinOnlyAI)["verdict"]
-    assert v["winner"] == "challenger"
+    assert v["winner"] == "defender"  # 16法限守擂方先手
     rec2 = dc.chronicle(DF_FULL, CH_FULL, 1, ai_cls=WinOnlyAI)
     v2 = rec2["verdict"]
-    if v2["winner"] != "defender":
-        # 2026-10-14：R1 全量曾单次翻转（后 17 次复现逐字节一致，根因未定；
-        # 已排除超时伪装/哈希种子/文件内污染/透支搏命代码路径）。
-        # 失败时落盘实录，供下次直接 diff 首个分叉。
+    if v2["winner"] != "challenger":
+        # 失败时保留完整实录，便于定位先手后的首个分叉。
         with open("/tmp/win_only_structural_fail.txt", "w", encoding="utf-8") as f:
             f.write(f"verdict={v2}\n" + dc.render(rec2))
-    assert v2["winner"] == "defender"
+    assert v2["winner"] == "challenger"  # 16法限挑战方先手
 
 
 def test_win_only_is_run_duel_pvp_default():

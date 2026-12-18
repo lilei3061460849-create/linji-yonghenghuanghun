@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine  # noqa: E402
 from engine.consumables import make_wing_item  # noqa: E402
 from engine.models import Entity  # noqa: E402
-from tests.setup_support import finish_initial_daowen  # noqa: E402
+from tests.setup_support import begin_round, finish_initial_daowen  # noqa: E402
 
 
 def _engine(tmp_path, *, energy=0):
@@ -40,7 +40,7 @@ def _in_battle(tmp_path):
     e = _engine(tmp_path)
     e.state.consumables.extend([make_wing_item("血翼"), make_wing_item("烬翼")])
     assert e.execute_action("battle_start", {})["success"]
-    assert e.execute_action("round_start", {})["success"]
+    assert begin_round(e)["success"]
     return e
 
 

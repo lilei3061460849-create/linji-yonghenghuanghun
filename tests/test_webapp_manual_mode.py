@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 
 from webapp import lab, server
+from tests.setup_support import begin_round, hand_priority_to_player
 
 
 @pytest.fixture
@@ -44,6 +45,7 @@ def _install_duel(roster_file, manual_both=True, **b_overrides):
     if manual_both is not None:
         payload["manual_both"] = manual_both
     prepared = lab.duel(payload)
+    hand_priority_to_player(prepared["engine"])
     server.SESSION["engine"] = prepared["engine"]
     server.SESSION["log"] = []
     server.SESSION["last_world"] = None
@@ -59,7 +61,7 @@ def _player_acts(engine):
 
     2026-12-09 攻击流程删除后，玩家侧直伤经 use_daowen 发动【阴阳】/【杀伐】。
     """
-    assert server._execute("round_start", {"relic_choices": {}})["success"]
+    assert begin_round(engine, action_executor=server._execute)["success"]
     result = server._execute("use_daowen", {"daowen_name": "杀伐", "x": 1,
                                             "target_ref": "enemy:0"})
     assert result["success"], result

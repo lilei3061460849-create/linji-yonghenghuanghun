@@ -2883,8 +2883,15 @@ class DaowenEffectMixin:
             import json
             targets = list(calc.get("targets") or [])
             expected = int(calc.get("x", 0) or 0)
+            partial_selection = (
+                aoe_targets_override is not None
+                and 0 < len(targets) < expected
+                and len(aoe_targets_override) == len(targets)
+                and all(target is accepted for target, accepted
+                        in zip(targets, aoe_targets_override))
+            )
             if (not targets
-                    or (expected and len(targets) != expected)
+                    or (expected and len(targets) != expected and not partial_selection)
                     or any(entity is None for entity in targets)
                     or len({id(entity) for entity in targets}) != len(targets)
                     or any(not entity.is_alive and target_effect_allowed(entity) for entity in targets)

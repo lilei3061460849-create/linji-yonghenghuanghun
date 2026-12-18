@@ -13,6 +13,7 @@ import pytest
 from engine.daowen import DaoWenEngine, ResonanceEngine
 from engine.gamedata import REGION_EXCLUSIVE_DAOWEN, UNIMPLEMENTED_DAOWEN, learnability_error
 from engine.models import Consumable
+from tests.setup_support import hand_priority_to_player
 
 ROOT = Path(__file__).resolve().parents[1]
 NAMES = ("炽热", "熔化", "锻造")
@@ -74,7 +75,7 @@ def _combat_with_player(suffix):
     _give(engine.state.player, "熔化")
     _give(engine.state.player, "锻造")
     monster = _monster(engine, "靶怪", hp=100)
-    engine.execute_action("round_start", {})
+    hand_priority_to_player(engine)
     return engine, engine.state.player, monster
 
 

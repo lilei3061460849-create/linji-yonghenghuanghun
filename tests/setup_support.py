@@ -89,14 +89,28 @@ def begin_battle(engine, relic_choices=None):
     return engine.execute_action("battle_start", {"relic_choices": choices})
 
 
-def begin_round(engine, relic_choices=None):
-    """提交可选回始遗物。未列出的可选遗物默认 use=False。"""
+def begin_round(engine, relic_choices=None, *, priority="player_side", action_executor=None):
+    """提交可选回始遗物；通用测试夹具固定玩家侧先手。
+
+    需验证真实属性先手/随机平局的用例显式传 ``priority=None``；需要敌方先手的
+    阶段测试传 ``priority="opponent_side"``。``action_executor`` 可由 Webapp 等
+    边界测试传入适配器，同时保留其公开提交入口。这样普通机制测试不依赖随机属性分配，
+    也不需要逐个测试手改 ``duel_turn``。
+    """
+    if priority not in (None, "player_side", "opponent_side"):
+        raise ValueError("priority须为None/player_side/opponent_side")
     active = {relic.name for relic in engine.state.relics}
     choices = dict(relic_choices or {})
     for name in OPTIONAL_ROUND_START:
         if name in active and name not in choices:
             choices[name] = {"use": False}
-    return engine.execute_action("round_start", {"relic_choices": choices})
+    executor = action_executor or engine.execute_action
+    result = executor("round_start", {"relic_choices": choices})
+    if result.get("success") and priority == "player_side":
+        hand_priority_to_player(engine)
+    elif result.get("success") and priority == "opponent_side":
+        hand_priority_to_enemy(engine)
+    return result
 
 
 def strip_monster_relics(engine) -> None:
@@ -198,20 +212,31 @@ def advance_to_player_turn(engine) -> dict:
     from engine.enums import CombatSubphase
 
     steps = []
-    # 先手按四项属性判定（通用规则），新的一回合也可能仍由怪物先手，因此这里
+    # 先手按三项属性判定（通用规则），新的一回合也可能仍由怪物先手，因此这里
     # 必须循环：敌方【跳过】→ 必要时回终/回始 → 再看优先权落到哪一侧。
     for _ in range(4):
-        if engine.state.duel_turn == "opponent_side":
-            steps.append(("enemy_pass", opponent_passes(engine)))
         subphase = engine.state.combat_subphase
         if subphase == CombatSubphase.AWAIT_ROUND_END.value:
             steps.append(("round_end", engine.execute_action("round_end", {})))
             subphase = engine.state.combat_subphase
         if subphase == CombatSubphase.AWAIT_ROUND_START.value:
-            steps.append(("round_start", begin_round(engine)))
+            # 此 helper 依规则推进；不同于普通机制测试用的 begin_round 默认玩家先手。
+            steps.append(("round_start", begin_round(engine, priority=None)))
+            subphase = engine.state.combat_subphase
+        if (subphase == CombatSubphase.PLAYER_ACTIONS.value
+                and engine.state.duel_turn == "opponent_side"):
+            steps.append(("enemy_pass", opponent_passes(engine)))
         failed = [(name, res) for name, res in steps if not res.get("success")]
         if failed:
             return {"success": False, "steps": steps, "failed": failed}
-        if engine.state.duel_turn != "opponent_side":
+        # 优先权归到玩家侧仍不够：刚经过敌方跳过时双方可能都已耗尽，
+        # 必须继续回终/回始，直到下一次玩家确实处于可行动子阶段。
+        if (engine.state.combat_subphase == CombatSubphase.PLAYER_ACTIONS.value
+                and engine.state.duel_turn == "player_side"
+                and engine._duel_side_can_act("player_side")):
             break
-    return {"success": True, "steps": steps, "duel_turn": engine.state.duel_turn}
+    ready = (engine.state.combat_subphase == CombatSubphase.PLAYER_ACTIONS.value
+             and engine.state.duel_turn == "player_side"
+             and engine._duel_side_can_act("player_side"))
+    return {"success": ready, "steps": steps, "duel_turn": engine.state.duel_turn,
+            **({} if ready else {"error": "未能推进到轮回者可行动阶段"})}

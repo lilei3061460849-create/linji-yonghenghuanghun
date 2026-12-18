@@ -19,7 +19,7 @@ import os
 import sys
 from pathlib import Path
 
-from tests.setup_support import finish_initial_daowen
+from tests.setup_support import begin_round, finish_initial_daowen
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
@@ -50,7 +50,7 @@ def _new_engine(region, name="老张", speed=8, mana=6, dbsuffix="a", sealed="da
 def _start_battle(engine, *, start_round=True):
     result = engine.execute_action("battle_start", {"relic_choices": {}})
     if result.get("success") and start_round:
-        engine.execute_action("round_start", {"relic_choices": {}})
+        assert begin_round(engine, relic_choices={})["success"]
     return result
 
 

@@ -19,7 +19,7 @@ pytest 风格测试 - 里程碑5：撤退机制
 import os
 import sys
 
-from tests.setup_support import finish_initial_daowen
+from tests.setup_support import advance_to_player_turn, begin_round, finish_initial_daowen
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
@@ -44,6 +44,13 @@ def _setup(db_suffix: str):
     return engine
 
 
+def _begin_player_round(engine):
+    """撤退机制夹具不测属性先手，使用共享回始帮助手声明玩家侧优先权。"""
+    result = begin_round(engine, priority="player_side")
+    assert result["success"], result
+    return result
+
+
 # ========================================================================
 # 正常路径
 # ========================================================================
@@ -59,7 +66,7 @@ def test_lethal_attack_on_friend_triggers_retreat_instead_of_death():
     engine.state.enemies.clear()
     engine.state.monster_reinforcements.clear()
     engine.state.enemies.append(monster)
-    engine.execute_action("round_start", {})
+    _begin_player_round(engine)
 
     r = engine.combat.resolve_attack(monster, friend, dodge=False)
     assert r.get("retreated") is True or r["damage_dealt"] == 0
@@ -79,7 +86,7 @@ def test_retreated_ally_removed_from_active_combat_but_stays_on_roster():
     engine.state.enemies.clear()
     engine.state.monster_reinforcements.clear()
     engine.state.enemies.append(monster)
-    engine.execute_action("round_start", {})
+    _begin_player_round(engine)
 
     assert friend in engine.state.get_all_player_side()
     engine.combat.resolve_attack(monster, friend, dodge=False)
@@ -116,7 +123,7 @@ def test_battle_end_resets_retreat_flag_for_next_battle():
     engine.state.enemies.clear()
     engine.state.monster_reinforcements.clear()
     engine.state.enemies.append(monster)
-    engine.execute_action("round_start", {})
+    _begin_player_round(engine)
     engine.combat.resolve_attack(monster, friend, dodge=False)
     assert friend.has_retreated is True
 
@@ -129,7 +136,7 @@ def test_battle_end_resets_retreat_flag_for_next_battle():
     engine.execute_action("battle_start", {})
     engine.state.enemies.clear()
     engine.state.monster_reinforcements.clear()
-    engine.execute_action("round_start", {})
+    _begin_player_round(engine)
     assert friend in engine.state.get_all_player_side(), "下一场应可正常参战"
 
 
@@ -164,7 +171,7 @@ def test_shield_fully_absorbing_lethal_hit_does_not_trigger_retreat():
     engine.state.enemies.clear()
     engine.state.monster_reinforcements.clear()
     engine.state.enemies.append(monster)
-    engine.execute_action("round_start", {})
+    _begin_player_round(engine)
 
     r = engine.combat.resolve_attack(monster, friend, dodge=False)
     assert not r.get("retreated")
@@ -182,7 +189,7 @@ def test_player_and_monster_never_trigger_retreat():
     engine.state.enemies.clear()
     engine.state.monster_reinforcements.clear()
     engine.state.enemies.append(monster)
-    engine.execute_action("round_start", {})
+    _begin_player_round(engine)
 
     r1 = engine.combat.resolve_attack(monster, player, dodge=False)
     assert player.current_hp == 0 and not player.is_alive, "玩家应正常命零，不受撤退保护"
@@ -231,11 +238,13 @@ def test_retreated_employee_cannot_be_redeployed_this_battle():
     engine.state.enemies.clear()
     engine.state.monster_reinforcements.clear()
     engine.state.enemies.append(monster)
-    engine.execute_action("round_start", {})
+    _begin_player_round(engine)
     engine.execute_action("deploy_employee", {"name": "老张"})
     emp.current_hp = 3
     engine.combat.resolve_attack(monster, emp, dodge=False)
     assert emp.has_retreated is True
+    advanced = advance_to_player_turn(engine)
+    assert advanced["success"], advanced
 
     r = engine.execute_action("deploy_employee", {"name": "老张"})
     assert r["success"] is False

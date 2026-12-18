@@ -829,7 +829,7 @@ def duel(payload: dict[str, Any]) -> dict[str, Any]:
     # 敌方回合由用户在下方面板里点选，服务端不再调用 AI 启发式。
     manual_both = bool(payload.get("manual_both"))
     engine.state.event_modifiers["lab_manual_both"] = manual_both
-    # 先手已是引擎的通用规则（速限→法限→血限→当前生命，见规则正文·战斗行动），
+    # 先手已是引擎的通用规则（法限→血限→当前生命，见规则正文·战斗行动），
     # 演武场不再需要任何开关：A 方不会白拿先手，也不需要给 B 方开特权。
     if manual_both:
         notes.append("推演模式：双方都由你操作，B 方回合不使用 AI。")
@@ -887,8 +887,8 @@ def duel(payload: dict[str, Any]) -> dict[str, Any]:
         height = _as_int(payload.get("height", width), "地图高", 5, 41)
         battle = _start_custom_battle(engine, entities, width, height)
 
-    notes.append("先手按通用规则判定（速限→法限→血限→当前生命，大者先手）；"
-                 "四项全同则随机首手、之后每回合交替。")
+    notes.append("先手按通用规则判定（法限→血限→当前生命，大者先手）；"
+                 "三项全同则随机首手、之后每回合交替。")
     a_blood, a_speed, a_mana = _sheet_limits(a_sheet)
     notes.append(f"A方 {a_sheet['name']}（{sheet_faction(a_sheet)}）："
                  f"{a_blood}/{a_speed}/{a_mana}（血限/速限/法限）")

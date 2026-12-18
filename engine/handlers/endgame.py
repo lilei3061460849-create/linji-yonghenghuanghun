@@ -52,7 +52,7 @@ class EndgameHandlersMixin:
             self.state.seal_pending_after_embrace = True
             return {"success": True, "action": "领取终音法器",
                     "result": {"artifact": name, "effect": effect, "first_embrace_pending": True,
-                               "instruction": "已强制触发【初拥之夜】，请调用 choose_first_embrace(choice=1~9) 选择"}}
+                               "instruction": "已强制触发【初拥之夜】，请调用 choose_first_embrace(choice=1~8) 选择"}}
 
         seal = self._finalize_victory_seal(advance_tier=self.state.duel_tier or None)
         return {"success": True, "action": "领取终音法器",
@@ -61,14 +61,14 @@ class EndgameHandlersMixin:
     @ACTION_REGISTRY.action("choose_first_embrace", group="endgame")
     def _action_choose_first_embrace(self, params: dict) -> dict:
         """
-        初拥之夜：9选1。1~8每项限选1次(除9「封存血脉」外)，选择后[回复]30%[血限]。
+        初拥之夜：8选1。1~7每项限选1次（8「封存血脉」保留触发权），选择后[回复]30%[血限]。
         猩红尖牙触发的这一次选择完成后，若仍处于死斗胜利流程中，会紧接着完整封存角色。
         """
         if not self.state.pending_first_embrace:
             return {"success": False, "error": "当前没有待处理的初拥之夜"}
         choice = params.get("choice", 0)
         if choice not in self.FIRST_EMBRACE_OPTIONS:
-            return {"success": False, "error": "choice必须是1~9之间的整数"}
+            return {"success": False, "error": "choice必须是1~8之间的整数"}
         name, effect = self.FIRST_EMBRACE_OPTIONS[choice]
         player = self.state.player
         if not player:
@@ -81,7 +81,7 @@ class EndgameHandlersMixin:
                 already_chosen = (already_chosen or "真理" in player.dao_wen
                                   or any(relic.name == "真理眼" for relic in self.state.relics))
             if already_chosen:
-                return {"success": False, "error": f"{name}已经选过，1~8每项限选1次"}
+                return {"success": False, "error": f"{name}已经选过，1~7每项限选1次（8号封存血脉可重复）"}
 
         if choice != self.FIRST_EMBRACE_RETAIN_CHOICE:
             if name == "真理":

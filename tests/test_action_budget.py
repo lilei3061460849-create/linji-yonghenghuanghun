@@ -18,7 +18,7 @@ DM裁定记录：
 import os
 import sys
 
-from tests.setup_support import finish_initial_daowen, grant_extra_actions
+from tests.setup_support import begin_round, finish_initial_daowen, grant_extra_actions
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
@@ -57,7 +57,7 @@ def _new_engine(db_suffix: str, speed_points: int = 8) -> GameEngine:
     engine.state.enemies.append(Entity(name="靶怪", entity_type="怪物",
                                         blood_limit=10 ** 7, current_hp=10 ** 7,
                                         attack_count=1, attack_power=1))
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     # 本夹具只测基础1出手，清空随机遗物以隔离其他被动效果。
     engine.state.relics.clear()
     engine.state.player.current_mana = 999
@@ -110,7 +110,7 @@ def test_budget_resets_at_round_start():
 
     engine.state.combat_subphase = "await_round_end"  # 单元测试直接同步API子阶段
     engine.execute_action("round_end", {})
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     r3 = resolve_player_attack(engine, player.name, [])
     assert r3["success"] is True, "新回合应重置出手预算"
 

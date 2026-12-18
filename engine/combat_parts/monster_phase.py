@@ -187,6 +187,8 @@ class MonsterPhaseMixin:
                         continue
                     rewritten_as = (self._resonance_rewrites.get(id(monster)) or {}).get(name)
                     effective_name = rewritten_as or name
+                    if monster.innate_daowen_blocked_by_shufu(effective_name):
+                        continue
                     # 唤潮与蜃景是开放地图专用道纹，不能作为战斗阶段的怪物行动。
                     if effective_name in {"唤潮", "蜃景"}:
                         continue
@@ -497,6 +499,10 @@ class MonsterPhaseMixin:
             raise ValueError(f"未知道纹【{name}】")
         rewritten_as = (self._resonance_rewrites.get(id(monster)) or {}).get(name)
         effective_name = rewritten_as or name
+        if monster.innate_daowen_blocked_by_shufu(effective_name):
+            return {"monster": monster.name, "daowen_skipped": name,
+                    "resolves_as": effective_name,
+                    "reason": f"{monster.name}受【束缚】影响，无法发动先天道纹【{effective_name}】"}
         requires_target = self._daowen_requires_target(effective_name)
         target_ref = choice.get("target_ref", "")
         if requires_target:
@@ -850,6 +856,8 @@ class MonsterPhaseMixin:
             raise ValueError(f"未知道纹【{name}】")
         rewritten_as = (self._resonance_rewrites.get(id(monster)) or {}).get(name)
         effective_name = rewritten_as or name
+        if monster.innate_daowen_blocked_by_shufu(effective_name):
+            raise ValueError(f"{monster.name}受【束缚】影响，无法发动先天道纹【{effective_name}】")
         requires_target = self._daowen_requires_target(effective_name)
         target_ref = choice.get("target_ref", "")
         if requires_target:
@@ -1068,14 +1076,18 @@ class MonsterPhaseMixin:
             if ref in submitted:
                 raise ValueError(f"重复提交怪物选择: {ref}")
             submitted[ref] = choice
-        # 死斗交替（对称）：守擂侧每步只结算1个actor，其余本步不动
-        # （逐出手交替与挑战者侧一致，修复守擂方机制性必胜）。
-        # 养蛊场：允许逐个 actor 提交（与死斗同样按「每步只结算 1 个 actor」处理），
-        # 否则先手方会连带结算全场，训练出来的策略会带上出手顺序红利。
-        if len(submitted) != 1 or set(submitted) - set(expected):
+        # 兼容逐个actor交替提交，也允许网页/批处理一次提交完整快照：
+        # 多actor部分提交会使同一批次边界含糊，拒绝并由同token修正重交。
+        refs = set(submitted)
+        expected_refs = set(expected)
+        complete_batch = refs == expected_refs
+        one_actor = len(refs) == 1 and not (refs - expected_refs)
+        if not complete_batch and not one_actor:
+            missing = sorted(expected_refs - refs)
+            extra = sorted(refs - expected_refs)
             raise ValueError(
-                f"交替出手中每次必须且只能提交1个快照内角色的1个行动；"
-                f"收到{sorted(submitted)}，可选{sorted(expected)}")
+                "choices必须提交一个actor的单一行动，或与prepare返回的actors一一对应提交完整批次；"
+                f"缺少{missing}，多余{extra}")
         # 事务一致性（2026-08-19）：先完成全部静态 schema 校验（零副作用），
         # 再执行任何龙息/守夜灯/道纹/攻击。依赖执行后状态的动态校验
         # （hits 命中数、目标速度/存活）在执行阶段进行，失败即快照回滚，
@@ -1095,59 +1107,62 @@ class MonsterPhaseMixin:
     ) -> list[dict]:
         """校验全部通过后的怪物阶段执行（原 resolve_monster_phase 执行体，语义不变）。"""
         refs = self._combat_entity_refs()
+        from ..spell_execution import battlefield_fingerprint
         results: list[dict] = []
         # 守夜灯：改为[回始]授予且不再清空，
         # 故怪物阶段不再有「[敌回始]授予 / [敌回终]清空」这一对动作。
         # 2026-10-03：【爆裂】删除后不再有敌回终专属递减拍（_tick_baolie 已移除）。
         results.extend(prepared["skipped"])
-        for actor_ref in submitted:  # 死斗部分提交：只结算本步提交的actor
+        for actor_ref in submitted:  # 按prepare快照顺序结算本批次全部actor
             monster = refs.get(actor_ref)
             if monster is None or not monster.is_alive:
                 continue
-            choice = submitted[actor_ref]
-            breath = self.apply_opposing_longxi(monster)
-            if breath:
-                results.append({"monster": monster.name, **breath})
-                if not monster.is_alive:
-                    continue
-            activated = self._monster_activated.setdefault(id(monster), set())
-            # 攻击出手数以“道纹结算前”的已激活集合为准：疯狂是[回始]持续效果，
-            # 本回合刚发动时从下回合起生效，prepare列出的 base_attack_actions 也是按
-            # 结算前状态给出的——两处必须一致，否则按 prepare 提交必然失败。
-            activated_before = set(activated)
+            activity_before = battlefield_fingerprint(self, exclude_mediocrity=True)
+            try:
+                choice = submitted[actor_ref]
+                breath = self.apply_opposing_longxi(monster)
+                if breath:
+                    results.append({"monster": monster.name, **breath})
+                    if not monster.is_alive:
+                        continue
+                activated = self._monster_activated.setdefault(id(monster), set())
+                # 攻击出手数以“道纹结算前”的已激活集合为准：疯狂是[回始]持续效果，
+                # 本回合刚发动时从下回合起生效，prepare列出的 base_attack_actions 也是按
+                # 结算前状态给出的——两处必须一致，否则按 prepare 提交必然失败。
+                activated_before = set(activated)
 
-            dao_choice = choice.get("daowen")
-            if choice.get("daowen_2") is not None:
-                raise ValueError(f"{monster.name}每次只能提交1个行动，不接受daowen_2")
-            options = {o["name"] for o in expected[actor_ref]["daowen_options"]}
-            if not options and dao_choice is not None:
-                raise ValueError(f"{monster.name}本次没有合法道纹选项，daowen必须为null")
-            dao_cast = False
-            for dao_obj in (dao_choice,):
-                if not isinstance(dao_obj, dict):
-                    continue
-                prepared_option = next(
-                    option for option in expected[actor_ref]["daowen_options"]
-                    if option["name"] == dao_obj["name"]
-                )
-                name = prepared_option.get("resolves_as") or dao_obj["name"]
-                selected_x = dao_obj.get("x") if prepared_option.get("x_free") else None
-                if selected_x is not None and (type(selected_x) is not int):
-                    raise ValueError(f"道纹【{name}】的x必须是整数")
-                selections = self.plan_selections(monster, self.selection_count(
-                    name, selected_x or prepared_option["x"], prepared_option.get("requires_target")
-                    or name in ("共罪", "波及")), {"controller_ref": submitter_ref, **dao_obj})
-                dao_result = self._resolve_monster_daowen_choice(
-                    monster, dao_obj, refs, activated, prepared_option,
-                )
-                if dao_result.get("daowen_activated") and not dao_result.get("interrupted_by_spell"):
-                    self.commit_selections(monster, selections)
-                dao_cast = dao_cast or bool(dao_result.get("daowen_activated"))
-                results.append(dao_result)
+                dao_choice = choice.get("daowen")
+                if choice.get("daowen_2") is not None:
+                    raise ValueError(f"{monster.name}每次只能提交1个行动，不接受daowen_2")
+                options = {o["name"] for o in expected[actor_ref]["daowen_options"]}
+                if not options and dao_choice is not None:
+                    raise ValueError(f"{monster.name}本次没有合法道纹选项，daowen必须为null")
+                dao_cast = False
+                for dao_obj in (dao_choice,):
+                    if not isinstance(dao_obj, dict):
+                        continue
+                    prepared_option = next(
+                        option for option in expected[actor_ref]["daowen_options"]
+                        if option["name"] == dao_obj["name"]
+                    )
+                    name = prepared_option.get("resolves_as") or dao_obj["name"]
+                    selected_x = dao_obj.get("x") if prepared_option.get("x_free") else None
+                    if selected_x is not None and (type(selected_x) is not int):
+                        raise ValueError(f"道纹【{name}】的x必须是整数")
+                    selections = self.plan_selections(monster, self.selection_count(
+                        name, selected_x or prepared_option["x"], prepared_option.get("requires_target")
+                        or name in ("共罪", "波及")), {"controller_ref": submitter_ref, **dao_obj})
+                    dao_result = self._resolve_monster_daowen_choice(
+                        monster, dao_obj, refs, activated, prepared_option,
+                    )
+                    if dao_result.get("daowen_activated") and not dao_result.get("interrupted_by_spell"):
+                        self.commit_selections(monster, selections)
+                    dao_cast = dao_cast or bool(dao_result.get("daowen_activated"))
+                    results.append(dao_result)
+                    if not monster.is_alive or self.is_redemption_pending(monster):
+                        break
                 if not monster.is_alive or self.is_redemption_pending(monster):
-                    break
-            if not monster.is_alive or self.is_redemption_pending(monster):
-                continue
+                    continue
 
             attack_actions = choice.get("attack_actions")
             # 只交道纹也需要记账：跳过（付不起）或被反应法术打断的发动没有在结算内
@@ -1263,13 +1278,19 @@ class MonsterPhaseMixin:
                     results.append(resolved)
                     if not monster.is_alive:
                         break
-                if not monster.is_alive:
-                    break
+            finally:
+                if battlefield_fingerprint(self, exclude_mediocrity=True) != activity_before:
+                    monster.net_change_this_round = True
         # Only after all submitted attacks/casts: automatic items cannot invalidate
         # their explicit target/hit/budget snapshots. Still inside the transaction.
         from ..npc_consumables import AUTONOMOUS_SUBMITTER, auto_use_consumables
         for actor_ref in submitted:
-            results.extend(auto_use_consumables(self, refs.get(actor_ref),
+            actor = refs.get(actor_ref)
+            before_auto = battlefield_fingerprint(self, exclude_mediocrity=True)
+            results.extend(auto_use_consumables(self, actor,
                                                 submitter_ref=AUTONOMOUS_SUBMITTER))
+            if (actor is not None
+                    and battlefield_fingerprint(self, exclude_mediocrity=True) != before_auto):
+                actor.net_change_this_round = True
         return results
 

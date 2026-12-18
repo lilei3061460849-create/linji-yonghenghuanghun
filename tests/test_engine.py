@@ -15,7 +15,7 @@ from engine.dice import DiceEngine
 from engine.enums import CostType, EntityType
 from engine.gamedata import INNATE_DAOWEN, SHAFA_LOOP_DAOWEN
 from tests.monster_phase_support import resolve_monster_phase
-from tests.setup_support import finish_initial_daowen, grant_extra_actions
+from tests.setup_support import begin_round, finish_initial_daowen, grant_extra_actions
 import math
 
 
@@ -399,7 +399,7 @@ def test_full_flow():
         round_relic_choices["回锋刀"] = {"enemy_index": 0}
     if any(relic.name == "共罪" for relic in engine.state.relics):
         round_relic_choices["共罪"] = {"use": False}
-    result = engine.execute_action("round_start", {"relic_choices": round_relic_choices})
+    result = begin_round(engine, relic_choices=round_relic_choices, priority="player_side")
     assert result["success"], result
     # 回始获得等同当前法限的法力；战始已清零，无遗物时恰好等于法限。
     assert engine.state.player.current_mana >= engine.state.player.mana_limit
@@ -1176,15 +1176,15 @@ def test_original_daowen_only_charges_mutation_on_activation():
         assert m1.mutation_count == before + m1.mana_limit and m1.is_alive
     print("  ✓ 必中2发动支付异变2，持续期间不再支付代价，偏爱回始仍累计异变")
 
-    # 边界：次数型必中同样只在激活时付一次，不存在额外豁免分支。
-    m2 = mk("次数怪", [("必中", 3)])
+    # 边界：持续型必中也只在首次发动时付费；后续回合换用庇护，不重复付必中代价。
+    m2 = mk("重复发动费用怪", [("必中", 3)])
     m2.dao_wen["庇护"] = DaoWenInstance(
         dao_wen=DaoWen(name="庇护", formula="", cost_type="消耗", cost_formula="X",
                        effect_formula=""), x_value=1)
     _, c2 = mkbed(m2)
-    c2.round_start(); resolve_monster_phase(c2, {"次数怪": "庇护"})
-    c2.round_start(); resolve_monster_phase(c2, {"次数怪": "必中"})
-    c2.round_start(); resolve_monster_phase(c2, {"次数怪": "庇护"})
+    c2.round_start(); resolve_monster_phase(c2, {"重复发动费用怪": "庇护"})
+    c2.round_start(); resolve_monster_phase(c2, {"重复发动费用怪": "必中"})
+    c2.round_start(); resolve_monster_phase(c2, {"重复发动费用怪": "庇护"})
     assert m2.mutation_count == 3 + 3 * m2.mana_limit and m2.is_alive
     print("  ✓ 必中3首次支付异变3，未再发动则不再计费")
 

@@ -13,7 +13,7 @@ import pytest
 from engine.api import GameEngine
 from engine.models import DaoWen, DaoWenInstance, Entity
 
-from tests.setup_support import begin_battle, finish_initial_daowen
+from tests.setup_support import begin_battle, begin_round, finish_initial_daowen
 
 
 @pytest.fixture()
@@ -51,7 +51,7 @@ def test_battle_start_and_round_start_keep_hook(engine):
     _setup_to_battle(engine)
     assert begin_battle(engine)["success"]
     _assert_bound(engine, "战始后")
-    assert engine.execute_action("round_start", {"relic_choices": {}})["success"]
+    assert begin_round(engine)["success"]
     _assert_bound(engine, "回始后")
 
 
@@ -59,7 +59,7 @@ def test_fragile_repeats_player_hp_loss_without_manual_hook_binding(engine):
     """3 点伤害 + 【脆弱2】应重复 3 次（共 9 点）；不绑定钩子只会掉 3 点。"""
     _setup_to_battle(engine)
     assert begin_battle(engine)["success"]
-    assert engine.execute_action("round_start", {"relic_choices": {}})["success"]
+    assert begin_round(engine)["success"]
     p = engine.state.player
     foe = Entity("靶怪", "怪物", blood_limit=80, current_hp=80,
                  attack_count=1, attack_power=1)
@@ -81,7 +81,7 @@ def test_fragile_repeats_player_hp_loss_without_manual_hook_binding(engine):
 def test_save_and_load_rebinds_hook(engine, tmp_path):
     _setup_to_battle(engine)
     assert begin_battle(engine)["success"]
-    assert engine.execute_action("round_start", {"relic_choices": {}})["success"]
+    assert begin_round(engine)["success"]
     slot = "hook_check"
     saved = engine.save_game(slot)
     assert saved["success"], saved

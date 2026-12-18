@@ -6,6 +6,7 @@
 from engine.daowen import DaoWenEngine
 from engine.models import Consumable, DaoWen, DaoWenInstance, StatusEffect
 from tests.test_daowen_wiring import _engine, _give, _monster
+from tests.setup_support import hand_priority_to_enemy
 
 
 def setup(suffix, budget=3):
@@ -23,9 +24,7 @@ def setup(suffix, budget=3):
     _give(a, '杀伐')
     a.add_status(StatusEffect(name='疯狂', value=max(0, budget - 1),
                               remaining_rounds=-1, source='test'))
-    e.execute_action('round_start', {})
-    # 被操纵者自行发动道纹：交给敌方优先权。
-    e.state.duel_turn = 'opponent_side'
+    hand_priority_to_enemy(e)  # 此夹具已直接构造 player_actions，不再重复提交回始。
     return e, p, a
 
 

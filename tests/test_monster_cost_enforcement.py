@@ -13,7 +13,8 @@ from engine.api import GameEngine
 from engine.models import Entity, DaoWen, DaoWenInstance
 
 
-from tests.setup_support import begin_battle, finish_initial_daowen
+from tests.setup_support import (begin_battle, begin_round, finish_initial_daowen,
+                                 strip_monster_relics)
 def _setup_engine(tmp_path):
     e = GameEngine(db_path=str(tmp_path / "test.db"), rng_seed=4)
     e.execute_action("setup_attributes", {
@@ -28,6 +29,22 @@ def _setup_engine(tmp_path):
     return e
 
 
+def _begin_player_round(engine):
+    """本文件聚焦支付/冷却；排除怪物随机遗物并明确轮回者侧优先权。"""
+    strip_monster_relics(engine)
+    result = begin_round(engine, priority="player_side")
+    assert result["success"], result
+    return result
+
+
+def _install_test_monster(engine, monster):
+    """支付测试不覆盖出怪波次/雕塑：固定单一活靶并清空无关增援。"""
+    monster.mana_limit = max(monster.mana_limit, 5)
+    monster.current_mana = monster.mana_limit
+    engine.state.enemies[:] = [monster]
+    engine.state.monster_reinforcements.clear()
+
+
 def test_monster_cooldown_daowen_sets_cooldown_and_cannot_repeat(tmp_path):
     """正常路径：怪物发动【迟滞】后，道纹进入冷却，后续回合不再列出，禁止复读。
 
@@ -39,10 +56,10 @@ def test_monster_cooldown_daowen_sets_cooldown_and_cannot_repeat(tmp_path):
     started = begin_battle(e)
     assert started["success"], started
     m = Entity("靶怪", "怪物", blood_limit=80, current_hp=80, attack_count=1, attack_power=1)
-    e.state.enemies[:] = [m]
+    _install_test_monster(e, m)
 
     # 第一回合提交先天阴阳；独立攻击入口已删除，空行动不合法。
-    assert e.execute_action("round_start", {"relic_choices": {}})["success"]
+    assert _begin_player_round(e)["success"]
     assert e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target": m.name})["success"]
     prepared = e.execute_action("prepare_monster_phase", {})
     assert prepared["success"], prepared
@@ -61,7 +78,7 @@ def test_monster_cooldown_daowen_sets_cooldown_and_cannot_repeat(tmp_path):
         DaoWen(name="迟滞", formula="", cost_type="冷却", cost_formula="X", effect_formula=""),
         x_value=3
     )
-    assert e.execute_action("round_start", {"relic_choices": {}})["success"]
+    assert _begin_player_round(e)["success"]
     assert e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target": m.name})["success"]
     pmp2 = e.execute_action("prepare_monster_phase", {})
     actor2 = pmp2["result"]["actors"][0]
@@ -86,7 +103,7 @@ def test_monster_cooldown_daowen_sets_cooldown_and_cannot_repeat(tmp_path):
     assert m.dao_wen["迟滞"].can_use() is False
 
     # 下一回合（第3回合）：prepare 不应再列出【迟滞】（防复读）
-    assert e.execute_action("round_start", {"relic_choices": {}})["success"]
+    assert _begin_player_round(e)["success"]
     assert e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target": m.name})["success"]
     pmp3 = e.execute_action("prepare_monster_phase", {})
     actor3 = pmp3["result"]["actors"][0]
@@ -100,10 +117,10 @@ def test_monster_bleed_cost_daowen_deducts_monster_hp(tmp_path):
     started = begin_battle(e)
     assert started["success"], started
     m = Entity("靶怪", "怪物", blood_limit=80, current_hp=80, attack_count=1, attack_power=1)
-    e.state.enemies[:] = [m]
+    _install_test_monster(e, m)
 
     # 第一回合提交先天阴阳；独立攻击入口已删除，空行动不合法。
-    assert e.execute_action("round_start", {"relic_choices": {}})["success"]
+    assert _begin_player_round(e)["success"]
     assert e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target": m.name})["success"]
     prepared = e.execute_action("prepare_monster_phase", {})
     assert prepared["success"], prepared
@@ -122,7 +139,7 @@ def test_monster_bleed_cost_daowen_deducts_monster_hp(tmp_path):
         DaoWen(name="连击", formula="", cost_type="流血", cost_formula="X", effect_formula=""),
         x_value=2
     )
-    assert e.execute_action("round_start", {"relic_choices": {}})["success"]
+    assert _begin_player_round(e)["success"]
     assert e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target": m.name})["success"]
     hp_after_player_hit = m.current_hp
 
@@ -156,9 +173,9 @@ def test_monster_cannot_cast_when_hp_insufficient_for_cost(tmp_path):
         DaoWen(name="连击", formula="", cost_type="流血", cost_formula="X", effect_formula=""),
         x_value=50
     )
-    e.state.enemies[:] = [m]
+    _install_test_monster(e, m)
 
-    e.execute_action("round_start", {"relic_choices": {}})
+    _begin_player_round(e)
     assert e.execute_action("skip", {"actor_ref": "player:0"})["success"]
     pmp = e.execute_action("prepare_monster_phase", {})
     assert pmp["success"], pmp

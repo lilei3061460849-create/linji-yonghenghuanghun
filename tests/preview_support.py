@@ -20,7 +20,7 @@ def build_battle_engine(tmp_path, name: str = "a", seed: int = 4,
     固定道纹组合，保证同种子两次构造逐字段一致（对照测试的前提）。
     """
     from engine.api import GameEngine
-    from tests.setup_support import finish_initial_daowen
+    from tests.setup_support import begin_round, finish_initial_daowen
 
     engine = GameEngine(db_path=str(tmp_path / f"{name}.db"),
                         save_dir=str(tmp_path / name),
@@ -45,7 +45,7 @@ def build_battle_engine(tmp_path, name: str = "a", seed: int = 4,
     relic = engine.state.relics[0].name if engine.state.relics else ""
     engine.execute_action("battle_start",
                           {"relic_choices": {relic: {"use": False}} if relic else {}})
-    engine.execute_action("round_start", {})
+    assert begin_round(engine, priority="player_side")["success"]
     return engine
 
 

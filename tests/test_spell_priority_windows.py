@@ -235,7 +235,7 @@ def test_paused_spell_save_load_replays_records_without_reapplying_effects(tmp_p
     assert loaded.combat._spell_stack == []
 
 
-def test_bizhong_blocks_counter_action_but_not_skip_or_own_continuation():
+def test_bizhong_blocks_out_of_turn_daowen_but_not_skip_or_own_continuation():
     engine, player, monster = _engine(player_extra=1)
     monster.add_status(StatusEffect(
         name="必中", value=1, remaining_rounds=2, source="测试夹具",
@@ -245,7 +245,7 @@ def test_bizhong_blocks_counter_action_but_not_skip_or_own_continuation():
 
     rejected = _daowen(engine, "enemy:0", "player:0")
     assert rejected["success"] is False
-    # 2026-11-01 口径：必中使目标无法行动（不再区分回合内外）。
+    # 2026-12-13 裁定：必中只禁止目标回合外发动道纹；此处被拒的是敌方插入道纹。
     assert "【必中】" in rejected["error"]
     assert monster.actions_used_this_round == 0
 

@@ -36,6 +36,7 @@ from engine.pollution_guard import (                                    # noqa: 
     assert_runtime_unchanged, snapshot_runtime_state,
 )
 from tests.preview_support import build_battle_engine                   # noqa: E402
+from tests.setup_support import advance_to_player_turn                   # noqa: E402
 
 #: 组合用的「积木」：字母 → 道纹名（与需求里的 A/B/C/D 一一对应）。
 PIECES = {
@@ -93,9 +94,12 @@ def _cast(engine, piece: str, x: int = 1):
     if target:
         params["target_ref"] = target
     result = engine.execute_action("use_daowen", params)
-    if result.get("success") is False and "出手" in str(result.get("error", "")):
-        # 出手预算用完：开一个新回合（回合是规则的一部分，不是绕过）
-        engine.combat.round_start({})
+    error = str(result.get("error", ""))
+    if result.get("success") is False and (
+            "出手" in error or "战斗子阶段" in error):
+        # 交替优先权、出手预算或回合子阶段阻断：按规则跨过敌方一手/回合。
+        advanced = advance_to_player_turn(engine)
+        assert advanced["success"], advanced
         _refill(engine)
         result = engine.execute_action("use_daowen", params)
     return result
@@ -267,8 +271,6 @@ def test_life_loss_plus_regen_and_blood_debt(tmp_path):
     player = engine.state.player
     _grant(engine, "连击", "再生")
     _refill(engine)
-    engine.combat.round_start({})
-    _refill(engine)
 
     hp = player.current_hp
     assert _cast(engine, "D").get("success") is True      # 连击：失去生命
@@ -411,7 +413,7 @@ def test_engine_stays_usable_after_a_tripped_fuse_in_a_combination(tmp_path, mon
                                    {"daowen_name": "杀伐", "x": 1, "target": enemy.name})
     assert result.get("success") is False
     monkeypatch.setattr(ResolutionContext, "MAX_DEPTH", 64)
-    engine.combat.round_start({})
+    # fuse失败事务整体回滚，当前行动权和预算仍有效；用同一侧重试即可。
     _refill(engine)
     assert engine.execute_action("use_daowen",
                                  {"daowen_name": "杀伐", "x": 1,
