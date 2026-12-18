@@ -399,17 +399,28 @@ class RuleValidator:
         return None
     
     def _check_action_count_valid(self, state: GameState, action: dict, result: dict) -> Optional[dict]:
-        """检查出手次数是否合理"""
+        """检查实体面板的基础预算与跳过结转是否一致。
+
+        遗物、全场修正和本回合扣减由 ``CombatEngine.single_round_action_count``
+        统一计算；这里只校验 `Entity.action_count` 自己的两拍账本，避免把合法
+        结转误报为旧的“基础2次”违规。
+        """
         if state.player:
             # 轮回者主动出手次数与速限分离；普攻本身不支付当前速度。
-            expected = max(0, 2 + state.player.get_status_value("疯狂")
-                          - state.player.get_status_value("无力"))
-            actual = state.player.action_count
+            player = state.player
+            carried = max(0, int(getattr(player, "actions_carried_this_round", 0) or 0))
+            normal = getattr(player, "normal_action_count", None)
+            if normal is None:  # 兼容旧式轻量实体
+                normal = max(0, 1 + player.get_status_value("疯狂")
+                             - player.get_status_value("无力")
+                             + player.get_status_value("蓄锐·增"))
+            expected = normal + carried
+            actual = player.action_count
             if actual != expected:
                 return {
                     "severity": "warning",
                     "rule_name": "出手次数计算",
-                    "rule_text": "出手按动作槽位记账：action_count = 基础1次 +【疯狂】/【无力】/【蓄锐·增】修正",
+                    "rule_text": "出手按动作槽位记账：action_count = 正常基础预算 + 已升格的跳过结转",
                     "violation_description": f"实际出手预算{actual}，规则计算应为{expected}",
                     "context": {"action_count": actual, "expected": expected}
                 }

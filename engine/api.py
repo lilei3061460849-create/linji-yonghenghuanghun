@@ -2155,8 +2155,14 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         return logs
 
     def _advance_priority_skip(self) -> None:
-        """【跳过】结束当前方回合，不消耗也未消耗其剩余出手。"""
+        """【跳过】结束当前方回合，并结转其剩余出手到下一回合。
+
+        自动无行动时的跳过与显式 skip/rest 共用这一入口；同一回合同一阵营只
+        结转一次，避免重复保存已经保留过的出手。
+        """
         current = self.state.duel_turn or "player_side"
+        if current not in self.combat._ended_turn_sides:
+            self.combat.save_skipped_action_carry(current)
         self.combat._ended_turn_sides.add(current)
         self.combat._priority_passes = 0
         other = "opponent_side" if current == "player_side" else "player_side"
@@ -3009,6 +3015,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         【血翼／烬翼·立刻逃跑】的遗物效果。旧的独立「逃跑」行动入口已删除
         （2026-12-07 用户裁定），脱离战斗不得再有第二条玩家路径。
         """
+        self.combat.clear_action_carry()
         self.state.enemies.clear()
         self.state.temp_friends.clear()
         # 2026-12-10：启用槽上限/临时突破已删除；脱战仅清理本场遗物。
@@ -4115,6 +4122,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             opponent_leader.resonance = dict(candidate_snapshot.get("resonance") or {})
 
         self.state.enemies = opponent_side
+        self.combat.clear_action_carry()
         self.state.current_round = 0
         self.state.reset_sculpture_checks()
         self.combat.reset_monster_activation()

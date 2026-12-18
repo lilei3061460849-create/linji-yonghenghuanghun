@@ -601,6 +601,11 @@ class CombatHandlersMixin:
             world.record("created_being_summoned", player_id, created_being=being.name,
                          created_being_id=being.runtime_id, path_distance=len(path) - 1)
             self.state.world_state = world.to_dict()
+        # 战始先清理上场前遗留的结转；注入敌方尚未加入 state.enemies，需单独清理。
+        # 此后任何战始效果都只读本场预算，不会继承上一场。
+        self.combat.clear_action_carry()
+        for entity in injected_enemies:
+            entity.clear_action_carry()
         # 在战始产生随机怪物前保存快照；重来会恢复随机源并再次按当前代码抽取。
         self._battle_restart_snapshot = {
             "state": copy.deepcopy(self.state),
@@ -934,6 +939,7 @@ class CombatHandlersMixin:
             entity.is_flying = False
             entity.hp_lost_this_round = 0
             entity.actions_used_this_round = 0
+            entity.clear_action_carry()
             entity.heavy_shackles_action_penalty = 0
             entity.hostile_targeters_this_battle.clear()
             entity.mana_inflicted_this_round = 0
@@ -945,6 +951,8 @@ class CombatHandlersMixin:
             for attr in runtime_counter_attrs:
                 if hasattr(entity, attr):
                     delattr(entity, attr)
+        # 包括世界地图reserve/遭遇实体；战终后不能再携带本场结转。
+        self.combat.clear_action_carry()
         scoped_rollbacks = self.state.rollback_scoped_effects(EffectScope.BATTLE.value)
         self.state.rollback_scoped_effects(EffectScope.ROUND.value)
         # 先回滚局内/回合内上限变化，再按最终上限复原当前资源。
