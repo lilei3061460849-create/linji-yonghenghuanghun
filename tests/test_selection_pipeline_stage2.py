@@ -10,12 +10,10 @@
 - 血影：删除（不再作为反应机制）。
 - 不禁宽泛：只禁回合外发动道纹，不禁止其他回合外反制手段（如闪避）。
 
-与当前代码不符的用例标 xfail，并注明原因。
+本文件只保留与当前裁定一致的可执行断言；不以 xfail 掩盖不匹配的实现。
 """
 import os
 import sys
-
-import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -215,7 +213,6 @@ def test_boji_each_target_is_selected_independently_for_shelter():
     assert not any(s.name == "庇护" for s in t2.status_effects)
 
 
-@pytest.mark.xfail(strict=False, reason="语义待确认：共罪效果当前要求恰好X个目标；单目标被庇护挡下后是“整次失效”还是“仅该目标不加入”需裁定。选中层已按目标独立结算。")
 def test_gongzui_each_target_is_selected_independently_for_shelter():
     """共罪X：每个目标各自算一次选中；有庇护的只挡该目标加入。"""
     e = _engine("gongzui_per_target")
@@ -243,7 +240,6 @@ def test_gongzui_each_target_is_selected_independently_for_shelter():
 
 # ---------------------------------------------------------------------------
 # 必中新语义（持续X，回合外无法发动道纹；不按选中次数消耗）
-# 以下按用户裁定写；当前代码若仍是次数型/宽泛封锁，则 xfail。
 # ---------------------------------------------------------------------------
 
 def test_bizhong_is_duration_state_not_selection_count():
