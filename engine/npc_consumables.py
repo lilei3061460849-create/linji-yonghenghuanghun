@@ -72,7 +72,8 @@ def consume_tool(combat, item, params, actor, opponents):
         dmg = 25 + (15 if flying else 0)
         selection = None
         if combat.state.are_hostile(player, target):
-            selection = combat.begin_hostile_selection(player, target)
+            selection = combat.begin_hostile_selection(
+                player, target, allow_flying_target=True)
         try:
             if selection is not None and not selection.get("selected", True):
                 result.update({"target": target.name, "shelter": selection.get("shelter"), "blocked": True, "flying_bonus": 15 if flying else 0})

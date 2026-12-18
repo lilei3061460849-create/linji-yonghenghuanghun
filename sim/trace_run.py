@@ -73,7 +73,7 @@ def battle(player, defs, log, relics, rng):
                     act = bs.monster_activate(m, activated[id(m)], rng)
                     if act:
                         if act in ("蒙蔽","坏死","减速","僵化"): bs.apply_control_to_player(act, m, player)
-                        log.append(f"    {m.name}道纹出手：激活【{act}{m.dao_wen[act].x_value}】" + (f" 攻击力→{m.attack_power}" if act=="全力" else ""))
+                        log.append(f"    {m.name}道纹出手：激活【{act}{m.dao_wen[act].x_value}】" + (f" 单击伤害→{m.attack_power}" if act=="全力" else ""))
         # 玩家出手
         mana = player.current_mana; acts = max(1, player.action_count)
         al = alive_ms(monsters); inc = sum(m.attack_count*m.attack_power for m in al)
@@ -99,14 +99,13 @@ def battle(player, defs, log, relics, rng):
         for m in monsters:
             if not m.is_alive or not player.is_alive: continue
             n = bs.get_monster_attack_actions(m, activated[id(m)])
-            must = "必中" in activated[id(m)]
             for _ in range(n):
                 if not player.is_alive: break
                 # 手写一轮攻击以便记录避风铃
                 for _ in range(m.attack_count):
                     if not player.is_alive: break
                     dmg = m.attack_power
-                    if dmg > player.shield and player.current_speed > 0 and not must:
+                    if dmg > player.shield and player.current_speed > 0:
                         player.current_speed -= 1
                         if "避风铃" in relics: player.shield += 3
                         continue

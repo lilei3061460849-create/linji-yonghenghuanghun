@@ -1746,7 +1746,7 @@ function renderSingleTab(actorRef){
       row.append(box);
     }
     const checks = {};
-    for (const [key, label] of [["dodge", "闪避"], ["blood_shadow", "血影"]]){
+    for (const [key, label] of [["dodge", "闪避"]]){
       if (!(key in sch)) continue;
       const lab = el("label"); lab.style.marginRight = "10px";
       const cb = el("input"); cb.type = "checkbox";

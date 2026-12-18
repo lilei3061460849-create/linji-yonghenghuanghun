@@ -1164,120 +1164,120 @@ class MonsterPhaseMixin:
                 if not monster.is_alive or self.is_redemption_pending(monster):
                     continue
 
-            attack_actions = choice.get("attack_actions")
-            # 只交道纹也需要记账：跳过（付不起）或被反应法术打断的发动没有在结算内
-            # 扣过出手，这里按 1 次计，免得同一候选被驱动方反复挑中、回合结算不到头。
-            # 成功发动的出手已在结算内按条文扣过（【聚能】2X、【召唤】0），不再另加。
-            if isinstance(dao_choice, dict) and not dao_cast:
-                monster.actions_used_this_round = max(monster.actions_used_this_round, 1)
-            # 出手数按prepare快照校验：2026-08-17疯狂全局裁定后，状态在本actor
-            # 道纹结算中即盖到全场，若此处按当前状态重算会把"自下回合生效"提前到
-            # 本回合，导致按prepare提交必然失败；快照即契约（两处必须一致）。
-            expected_actions = expected[actor_ref]["base_attack_actions"]
-            # 一次提交只承载一个行动：攻击组要么 0 组（本动作是道纹），要么恰好
-            # 快照给出的那一组（base_attack_actions 次攻击）。
-            if not isinstance(attack_actions, list):
-                raise ValueError("attack_actions必须是列表")
-            if expected_actions <= 0:
-                if attack_actions:
-                    raise ValueError(f"{monster.name}本回合没有合法攻击目标，attack_actions必须为空")
-            elif (len(attack_actions) % expected_actions
-                    or len(attack_actions) // expected_actions > 1):
-                raise ValueError(
-                    f"{monster.name}的attack_actions只能是0或{expected_actions}个")
-            # 出手数按 prepare 快照校验（快照即契约）；但**击数与伤害预算在出手时取当前面板**
-            # ——[攻击次数]＝[当前速度]、[攻击力]＝[当前法力] 都是实时量，本 actor 的道纹
-            # 结算可能已经改过速度/法力，照玩家侧同一口径重取。
-            defense_spend: dict[str, int] = {}
-            # 防御额度按提交前的速度快照计（闪避/招架在结算中会实时扣速度，
-            # 若按实时值再比一次就会把自己花掉的速度重复计入）。
-            speed_snapshot: dict[str, int] = {ref: e.current_speed for ref, e in refs.items()}
-            for action_index, attack_action in enumerate(attack_actions):
-                if not isinstance(attack_action, dict) or not isinstance(attack_action.get("hits"), list):
-                    raise ValueError("每个attack_action必须包含hits列表")
-                # 伤害预算按**每次攻击出手**独立计算（与玩家侧一次攻击一份预算同口径）；
-                # 自由行动下的第二次攻击是另一份预算，不与前一份叠加。
-                allocated_total = 0
-                hits_per_action = max(0, monster.effective_attack_count())
-                damage_budget = hits_per_action * monster.effective_attack_power()
-                hits = attack_action["hits"]
-                if len(hits) != hits_per_action:
-                    raise ValueError(f"{monster.name}每个攻击出手必须提交{hits_per_action}次命中选择")
-                # 【太极】2X：一次攻击行动占 2 次出手（2026-12-02 用户裁定 B，怪物同口径）。
-                budget_error = self.consume_action_budget(
-                    monster, self.ATTACK_ACTION_COST, action_label="攻击",
-                    action_type="attack", apply_longxi=False)
-                if budget_error:
-                    raise ValueError(budget_error["error"])
-                legal_attack_options = {
-                    target["ref"]: target for target in expected[actor_ref]["attack_target_options"]
-                }
-                for hit_index, hit in enumerate(hits):
-                    if not isinstance(hit, dict):
-                        raise ValueError("每次攻击必须是包含target_ref的对象")
-                    # 每击显式提交 damage（伤害分配）与 parry（目标招架：【庇护】衍生道纹）。
-                    # 旧推演稿未带这两项时按「等伤一刀、不招架」补齐（与玩家侧同口径）。
-                    hit.setdefault("damage", monster.effective_attack_power())
-                    hit.setdefault("parry", False)
-                    if (not isinstance(hit.get("damage"), int) or isinstance(hit.get("damage"), bool)
-                            or hit["damage"] < 0):
-                        raise ValueError("每击damage必须是非负整数")
-                    if (not isinstance(hit.get("dodge"), bool) or not isinstance(hit.get("parry"), bool)
-                        ):
-                        raise ValueError("每次攻击必须显式提交target_ref、dodge、parry")
-                    if hit["dodge"] and hit["parry"]:
-                        raise ValueError("同一次判定只能选择闪避或招架之一")
-                    allocated_total += hit["damage"]
-                    if allocated_total > damage_budget:
-                        raise ValueError(
-                            f"{monster.name}分配总伤害{allocated_total}超过上限{damage_budget}")
-                    if hit.get("target_ref") not in legal_attack_options:
-                        raise ValueError("怪物攻击目标不在prepare合法选项中")
-                    target = refs.get(hit.get("target_ref", ""))
-                    if target is None or not self.state.are_hostile(monster, target):
-                        raise ValueError("怪物攻击target_ref必须是prepare列出的敌对目标")
-                    # 静态预校验后，同阶段先前的道纹可能已让预选目标暂离/失去可选资格
-                    # （例如怪物先封印玩家，再结算自己预选的玩家普攻）。这与预选目标
-                    # 已命零相同：该击跳过，不把整次合法阶段提交回滚成无效行动。
-                    if not self.is_targetable(monster, target):
-                        results.append({"attacker": monster.name, "target": target.name,
-                                        "skipped": "预选目标已不可选中",
-                                        "hit_index": hit_index + 1})
-                        continue
-                    if not target.is_alive:
-                        results.append({"attacker": monster.name, "target": target.name,
-                                        "skipped": "预选目标已命零", "hit_index": hit_index + 1})
-                        continue
-                    must_hit = False
-                    if hit["dodge"] and target.current_speed < 1:
-                        raise ValueError(f"{target.name}速度不足，不能选择闪避")
-                    # 招架已删除：忽略旧参数。
-                    if hit.get("parry"):
-                        hit["parry"] = False
-                    # 一次攻击内同一目标的闪避次数不得超过其当前速度（与玩家侧同口径）。
-                    if hit["dodge"] and not must_hit:
-                        defense_spend[hit["target_ref"]] = (
-                            defense_spend.get(hit["target_ref"], 0) + 1)
-                        if defense_spend[hit["target_ref"]] > speed_snapshot.get(hit["target_ref"], 0):
-                            raise ValueError(f"{target.name}速度不足以完成全部防御")
-                    self.validate_spell_reaction_submission(
-                        target, monster, hit.get("spell_choices"), refs,
-                    )
-                    attack_target = target
-                    reaction_choices = hit.get("spell_choices")
-                    resolved = self.resolve_attack(
-                        monster, attack_target, dodge=hit["dodge"], parry=hit["parry"],
-                        allocated_damage=hit["damage"],
-                        spell_choices=reaction_choices, entity_refs=refs,
-                        dodge_relic_target_ref=hit.get("dodge_relic_target_ref"),
-                        cost_share_target_ref=hit.get("cost_share_target_ref", ""),
-                    )
-                    resolved.update({"hit_index": hit_index + 1, "hit_total": hits_per_action,
-                                     "attack_action_index": action_index + 1,
-                                     "new_action": (hit_index == 0)})
-                    results.append(resolved)
-                    if not monster.is_alive:
-                        break
+                attack_actions = choice.get("attack_actions")
+                # 只交道纹也需要记账：跳过（付不起）或被反应法术打断的发动没有在结算内
+                # 扣过出手，这里按 1 次计，免得同一候选被驱动方反复挑中、回合结算不到头。
+                # 成功发动的出手已在结算内按条文扣过（【聚能】2X、【召唤】0），不再另加。
+                if isinstance(dao_choice, dict) and not dao_cast:
+                    monster.actions_used_this_round = max(monster.actions_used_this_round, 1)
+                # 出手数按prepare快照校验：2026-08-17疯狂全局裁定后，状态在本actor
+                # 道纹结算中即盖到全场，若此处按当前状态重算会把"自下回合生效"提前到
+                # 本回合，导致按prepare提交必然失败；快照即契约（两处必须一致）。
+                expected_actions = expected[actor_ref]["base_attack_actions"]
+                # 一次提交只承载一个行动：攻击组要么 0 组（本动作是道纹），要么恰好
+                # 快照给出的那一组（base_attack_actions 次攻击）。
+                if not isinstance(attack_actions, list):
+                    raise ValueError("attack_actions必须是列表")
+                if expected_actions <= 0:
+                    if attack_actions:
+                        raise ValueError(f"{monster.name}本回合没有合法攻击目标，attack_actions必须为空")
+                elif (len(attack_actions) % expected_actions
+                        or len(attack_actions) // expected_actions > 1):
+                    raise ValueError(
+                        f"{monster.name}的attack_actions只能是0或{expected_actions}个")
+                # 出手数按 prepare 快照校验（快照即契约）；但**击数与伤害预算在出手时取当前面板**
+                # ——[攻击次数]＝[当前速度]、[攻击力]＝[当前法力] 都是实时量，本 actor 的道纹
+                # 结算可能已经改过速度/法力，照玩家侧同一口径重取。
+                defense_spend: dict[str, int] = {}
+                # 防御额度按提交前的速度快照计（闪避/招架在结算中会实时扣速度，
+                # 若按实时值再比一次就会把自己花掉的速度重复计入）。
+                speed_snapshot: dict[str, int] = {ref: e.current_speed for ref, e in refs.items()}
+                for action_index, attack_action in enumerate(attack_actions):
+                    if not isinstance(attack_action, dict) or not isinstance(attack_action.get("hits"), list):
+                        raise ValueError("每个attack_action必须包含hits列表")
+                    # 伤害预算按**每次攻击出手**独立计算（与玩家侧一次攻击一份预算同口径）；
+                    # 自由行动下的第二次攻击是另一份预算，不与前一份叠加。
+                    allocated_total = 0
+                    hits_per_action = max(0, monster.effective_attack_count())
+                    damage_budget = hits_per_action * monster.effective_attack_power()
+                    hits = attack_action["hits"]
+                    if len(hits) != hits_per_action:
+                        raise ValueError(f"{monster.name}每个攻击出手必须提交{hits_per_action}次命中选择")
+                    # 【太极】2X：一次攻击行动占 2 次出手（2026-12-02 用户裁定 B，怪物同口径）。
+                    budget_error = self.consume_action_budget(
+                        monster, self.ATTACK_ACTION_COST, action_label="攻击",
+                        action_type="attack", apply_longxi=False)
+                    if budget_error:
+                        raise ValueError(budget_error["error"])
+                    legal_attack_options = {
+                        target["ref"]: target for target in expected[actor_ref]["attack_target_options"]
+                    }
+                    for hit_index, hit in enumerate(hits):
+                        if not isinstance(hit, dict):
+                            raise ValueError("每次攻击必须是包含target_ref的对象")
+                        # 每击显式提交 damage（伤害分配）与 parry（目标招架：【庇护】衍生道纹）。
+                        # 旧推演稿未带这两项时按「等伤一刀、不招架」补齐（与玩家侧同口径）。
+                        hit.setdefault("damage", monster.effective_attack_power())
+                        hit.setdefault("parry", False)
+                        if (not isinstance(hit.get("damage"), int) or isinstance(hit.get("damage"), bool)
+                                or hit["damage"] < 0):
+                            raise ValueError("每击damage必须是非负整数")
+                        if (not isinstance(hit.get("dodge"), bool) or not isinstance(hit.get("parry"), bool)
+                            ):
+                            raise ValueError("每次攻击必须显式提交target_ref、dodge、parry")
+                        if hit["dodge"] and hit["parry"]:
+                            raise ValueError("同一次判定只能选择闪避或招架之一")
+                        allocated_total += hit["damage"]
+                        if allocated_total > damage_budget:
+                            raise ValueError(
+                                f"{monster.name}分配总伤害{allocated_total}超过上限{damage_budget}")
+                        if hit.get("target_ref") not in legal_attack_options:
+                            raise ValueError("怪物攻击目标不在prepare合法选项中")
+                        target = refs.get(hit.get("target_ref", ""))
+                        if target is None or not self.state.are_hostile(monster, target):
+                            raise ValueError("怪物攻击target_ref必须是prepare列出的敌对目标")
+                        # 静态预校验后，同阶段先前的道纹可能已让预选目标暂离/失去可选资格
+                        # （例如怪物先封印玩家，再结算自己预选的玩家普攻）。这与预选目标
+                        # 已命零相同：该击跳过，不把整次合法阶段提交回滚成无效行动。
+                        if not self.is_targetable(monster, target):
+                            results.append({"attacker": monster.name, "target": target.name,
+                                            "skipped": "预选目标已不可选中",
+                                            "hit_index": hit_index + 1})
+                            continue
+                        if not target.is_alive:
+                            results.append({"attacker": monster.name, "target": target.name,
+                                            "skipped": "预选目标已命零", "hit_index": hit_index + 1})
+                            continue
+                        must_hit = False
+                        if hit["dodge"] and target.current_speed < 1:
+                            raise ValueError(f"{target.name}速度不足，不能选择闪避")
+                        # 招架已删除：忽略旧参数。
+                        if hit.get("parry"):
+                            hit["parry"] = False
+                        # 一次攻击内同一目标的闪避次数不得超过其当前速度（与玩家侧同口径）。
+                        if hit["dodge"] and not must_hit:
+                            defense_spend[hit["target_ref"]] = (
+                                defense_spend.get(hit["target_ref"], 0) + 1)
+                            if defense_spend[hit["target_ref"]] > speed_snapshot.get(hit["target_ref"], 0):
+                                raise ValueError(f"{target.name}速度不足以完成全部防御")
+                        self.validate_spell_reaction_submission(
+                            target, monster, hit.get("spell_choices"), refs,
+                        )
+                        attack_target = target
+                        reaction_choices = hit.get("spell_choices")
+                        resolved = self.resolve_attack(
+                            monster, attack_target, dodge=hit["dodge"], parry=hit["parry"],
+                            allocated_damage=hit["damage"],
+                            spell_choices=reaction_choices, entity_refs=refs,
+                            dodge_relic_target_ref=hit.get("dodge_relic_target_ref"),
+                            cost_share_target_ref=hit.get("cost_share_target_ref", ""),
+                        )
+                        resolved.update({"hit_index": hit_index + 1, "hit_total": hits_per_action,
+                                         "attack_action_index": action_index + 1,
+                                         "new_action": (hit_index == 0)})
+                        results.append(resolved)
+                        if not monster.is_alive:
+                            break
             finally:
                 if battlefield_fingerprint(self, exclude_mediocrity=True) != activity_before:
                     monster.net_change_this_round = True

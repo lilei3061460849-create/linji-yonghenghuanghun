@@ -634,7 +634,8 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
             target.status_effects.remove(status)
         return {"target": target.name, "source": actor.name, "charges_left": max(0, status.value)}
 
-    def resolve_selection(self, actor: Entity, target: Entity, *, consume_shelter: bool = True) -> dict:
+    def resolve_selection(self, actor: Entity, target: Entity, *, consume_shelter: bool = True,
+                          allow_flying_target: bool = False) -> dict:
         """唯一选中结算入口（阶段3收口）。
 
         顺序固定：
@@ -655,7 +656,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
             "bizhong_consumed": False,
             "oot_blocked": False,
         }
-        if not self.is_targetable(actor, target):
+        if not self.is_targetable(actor, target, allow_flying_target=allow_flying_target):
             result["blocked_by"] = "untargetable"
             result["reason"] = "untargetable"
             return result
@@ -673,9 +674,12 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
         return result
 
     def begin_hostile_selection(self, actor: Entity, target: Entity, *,
-                                consume_bizhong: bool = True) -> dict:
+                                consume_bizhong: bool = True,
+                                allow_flying_target: bool = False) -> dict:
         """兼容入口：转发到 resolve_selection（唯一选中入口）。"""
-        return self.resolve_selection(actor, target, consume_shelter=True)
+        return self.resolve_selection(
+            actor, target, consume_shelter=True,
+            allow_flying_target=allow_flying_target)
 
     def end_hostile_selection(self, target: Entity, selection: Optional[dict]) -> None:
         """兼容空操作：旧“选中OOT标记”已随次数型必中移除。"""

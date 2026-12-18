@@ -252,6 +252,23 @@ def test_option3_grants_wing_consumable_not_relic():
     assert (wing.current_uses, wing.max_uses) == (3, 3)
     assert "血翼" not in [x.name for x in engine.state.relics]
     assert "血翼" not in engine.state.first_embrace_traits
+    assert engine.state.first_embrace_history == ["血翼"]
+
+
+def test_option3_cannot_be_reselected_after_consumable_is_gone():
+    """血翼被消耗/移除后，历史选择仍阻止再次领取。"""
+    engine = _new_engine(dbsuffix="wing_once")
+    assert _grant(engine, 3)["success"]
+    engine.state.consumables.clear()  # 模拟旧机制/外部效果移除已耗尽消耗品
+
+    snapshot = engine._serialize_full_character()
+    assert snapshot["first_embrace_history"] == ["血翼"]
+    assert engine.state.to_dict()["first_embrace_history"] == ["血翼"]
+
+    duplicate = _grant(engine, 3)
+    assert duplicate["success"] is False
+    assert "已经选过" in duplicate["error"]
+    assert not any(item.name == "血翼" for item in engine.state.consumables)
 
 
 def test_wing_consumable_active_use_grants_flight():

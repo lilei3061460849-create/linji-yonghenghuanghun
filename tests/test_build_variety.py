@@ -36,8 +36,7 @@ def _engine(starter="杀伐", learn=(), region="龙心谷", seed=1, tmp="/tmp/bv
     relic = e.state.relics[0].name
     # 2026-10-13：【三相残韵盘】删除，战始显式决策预填不再需要。
     e.execute_action("battle_start", {"relic_choices": choices})
-    e.execute_action("round_start", {})
-    hand_priority_to_player(e)
+    assert begin_round(e)["success"]
     return e
 
 

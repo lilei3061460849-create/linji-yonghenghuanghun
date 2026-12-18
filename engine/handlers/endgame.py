@@ -75,7 +75,14 @@ class EndgameHandlersMixin:
             return {"success": False, "error": "没有玩家"}
 
         if choice != self.FIRST_EMBRACE_RETAIN_CHOICE:
-            already_chosen = name in self.state.first_embrace_traits
+            history = set(getattr(self.state, "first_embrace_history", []) or [])
+            already_chosen = name in history or name in self.state.first_embrace_traits
+            if name == "血翼":
+                # 兼容旧档：旧格式可能尚无历史字段，但仍留有未耗尽或已耗尽的血翼条目。
+                already_chosen = (already_chosen or any(
+                    getattr(item, "name", "") == "血翼"
+                    for item in (getattr(self.state, "consumables", []) or [])
+                ))
             if name == "真理":
                 # 兼容迁移前仍以遗物保存的旧档，及任何已持有同名道纹的状态。
                 already_chosen = (already_chosen or "真理" in player.dao_wen
@@ -95,6 +102,10 @@ class EndgameHandlersMixin:
                 # 其余初拥项目仍以遗物形式存放，继承遗物通用规则。
                 self.state.grant_relic(name, effect, tag="血族")
             self.state.pending_first_embrace = False
+            history = list(getattr(self.state, "first_embrace_history", []) or [])
+            if name not in history:
+                history.append(name)
+            self.state.first_embrace_history = history
             if name == "不朽之躯":
                 player.blood_limit = math.ceil(player.blood_limit / 2)
                 # 2026-10-14：【猩红果实】持有者豁免血限压顶（生命可超血限）。

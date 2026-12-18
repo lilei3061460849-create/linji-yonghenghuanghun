@@ -884,15 +884,15 @@ def test_duel_side_has_rejects_friend_and_missing_trait():
     sealed.state.grant_relic("龙族血脉", "", tag="龙族")
     _finish_battle_7(sealed)
     challenger = _new_candidate("sideerr_challenger", path, speed_points=12, name="挑战者")
-    challenger.state.grant_relic("血影", "", tag="血族")
+    challenger.state.grant_relic("血族血脉", "", tag="血族")
     challenger.state.friends.append(Entity(
         name="跟班", entity_type="朋友", blood_limit=20, current_hp=20))
     _finish_battle_7(challenger)
     friend = next(f for f in challenger.state.friends if f.name == "跟班")
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
-    assert challenger.state.side_has(friend, "血影") is False
+    assert challenger.state.side_has(friend, "血族血脉") is False
     assert challenger.state.side_has(challenger.state.player, "龙族血脉") is False
-    assert challenger.state.side_has(opp, "血影") is False
+    assert challenger.state.side_has(opp, "血族血脉") is False
     _cleanup(path)
 
 

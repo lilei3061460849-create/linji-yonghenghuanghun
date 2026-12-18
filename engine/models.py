@@ -1912,6 +1912,8 @@ class GameState:
     fuyuebei_declared: list[str] = field(default_factory=list)
 
     # 初拥之夜：待选择标记；1~7按各自类型授予且不可重复，8号保留触发权。
+    # 按项目名称记录历史，包含已消耗/移除的项目（尤其是消耗品【血翼】）。
+    first_embrace_history: list[str] = field(default_factory=list)
     pending_first_embrace: bool = False
     # 仅当初拥之夜是由死斗胜利(领取猩红尖牙)触发时为True：完成本次选择(非"封存血脉")后应紧接着完整封存
     seal_pending_after_embrace: bool = False
@@ -2536,6 +2538,7 @@ class GameState:
             "duel_tie_alternating": self.duel_tie_alternating,
             "duel_round_first": self.duel_round_first,
             "sealed_candidates": self.sealed_candidates,
+            "first_embrace_history": list(getattr(self, "first_embrace_history", []) or []),
             "duel_tier": self.duel_tier,
             "duel_defending_snapshot": self.duel_defending_snapshot,
             # 阶级推进 / 无尽模式

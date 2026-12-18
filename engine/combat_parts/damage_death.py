@@ -222,7 +222,7 @@ class DamageDeathMixin:
         """承露盏（遗物）：每累计失去10点生命，获得1点法力。本场累计，战始归零。
 
         挂在 _record_hp_loss_event 这条**唯一失血总账**上，所以不区分来源：
-        透支的生命支付、血影的生命支付、挨打、爆裂反噬……一律计入。这正是它与卖血循环
+        透支的生命支付、挨打、爆裂反噬……一律计入。这正是它与卖血循环
         （血炼周天 = 再生⇄透支）配套的地方——透支每轮支付生命 4X 本来是纯支出，
         现在每满 10 点返还 1 法力。
 
@@ -1331,7 +1331,7 @@ class DamageDeathMixin:
         previous_hp_loss_ctx = self._hp_loss_ctx
         self._hp_loss_ctx = normalize_context(ctx)
         try:
-            # 【第一杯】：直接失血（爆裂反射/遗物灾厄轮盘/血影等）同样属于「失去的生命」。
+            # 【第一杯】：直接失血（爆裂反射/遗物灾厄轮盘等）同样属于「失去的生命」。
             entity.current_hp = max(
                 0, entity.current_hp - max(0, amount) * self.state.life_loss_multiplier(entity))
         finally:

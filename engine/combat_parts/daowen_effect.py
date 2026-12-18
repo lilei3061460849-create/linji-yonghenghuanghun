@@ -1327,7 +1327,7 @@ class DaowenEffectMixin:
                     landed += 1
                     raw_total += per_hit
                     # 阴阳X击＝X次选中：每一击独立消耗一次庇护，0伤击也计一次。
-                    # （次数型必中按选中消耗在 API 统一选中/道纹 dodge 入口处理；此处保留庇护逐击。）
+                    # 必中是持续状态，不在选中结算；此处只处理逐击庇护。
                     selection = self.resolve_hostile_selection(caster, hit_target)
                     if not selection["selected"]:
                         if selection.get("shelter") is not None:

@@ -52,10 +52,10 @@ def _start_battle_with(engine, monster):
     arm_monster(monster)  # 裁定 B：本文件验的是「轮回者下指令」，夹具单怪须能攻击
     engine.state.enemies.append(monster)
     engine.state.monster_reinforcements = []
-    engine.execute_action("round_start", {"relic_choices": round_start_relic_choices(engine)})
-    # 先手通用规则（法限→血限→当前生命）：测试显式给玩家先手以稳定断言。
-    # 本文件验的是「轮回者下指令」，故声明本回合轮到轮回者。
-    hand_priority_to_player(engine)
+    # 本文件验的是「轮回者下指令」，场景明确声明玩家侧先手。
+    result = begin_round(engine, relic_choices=round_start_relic_choices(engine),
+                         priority="player_side")
+    assert result["success"], result
 
 
 def _resolve_monster_phase(engine):

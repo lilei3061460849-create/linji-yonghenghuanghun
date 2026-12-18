@@ -1016,9 +1016,9 @@ class SpellReactionMixin:
                 reason=InterruptReason.SHARDS_INSUFFICIENT, detail=shard_error,
                 trigger_spell_logs=trigger_logs, iteration=iteration)
 
-        # --- 统一选中事件（庇护/次数型必中） ---
+        # --- 统一选中事件（庇护；必中不参与选中消耗） ---
         # 阴阳的选中按每击在 apply_daowen_effect 内部处理；此处只处理非阴阳步骤的
-        # 单次选中。次数型必中在选中时消耗并封锁该次选中的回合外行动。
+        # 单次选中。必中是目标侧持续状态，只在目标回合外发动道纹时检查。
         hostile = self.state.on_player_side(caster) != self.state.on_player_side(target)
         selection = None
         if hostile and daowen != "阴阳":

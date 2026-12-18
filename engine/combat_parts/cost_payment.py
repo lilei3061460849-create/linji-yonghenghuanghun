@@ -116,7 +116,7 @@ class CostPaymentMixin:
             self.caozuo_consumes_use(entity, status)
 
     def pay_daowen_numeric_cost(self,name,calc,caster,*,dragon_heart_use=0,cost_share_target_ref=""):
-        """同一份数值代价结算：正常效果与被闪避/血影免去效果的发动共用，不双付。
+        """同一份数值代价结算：正常效果与被闪避免去效果的发动共用，不双付。
 
         幂等按 calc 记账：同一份 calc（同一次发动）无论被哪条路径调用几次，
         数值代价只真正结算一次，后续调用原样返回第一次的结算结果。
@@ -290,16 +290,6 @@ class CostPaymentMixin:
 
     def _has_active_blood_pact(self, payer: Entity) -> bool:
         return bool(self.blood_pact_targets(payer))
-
-    def blood_shadow_cost_share_options(self, payer: Entity) -> list[dict]:
-        """血影要求所有承担者支付后仍存活，返回可执行的共罪分担引用。"""
-        if not self._has_active_blood_pact(payer) or payer.current_hp <= 5:
-            return []
-        return [
-            {"ref": ref, "name": ally.name}
-            for ref, ally in self.blood_pact_targets(payer).items()
-            if ally.current_hp > 5
-        ]
 
     def _cost_capacity(self, entity: Entity, cost_type: str) -> Optional[int]:
         cost_type = normalize_payment_type(cost_type)

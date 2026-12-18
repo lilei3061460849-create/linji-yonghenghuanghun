@@ -1454,9 +1454,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         ],
     }
 
-    # 初拥之夜8选1（1~7限选1次，8号可重复保留触发权）
-    # 【鲜血之翼】改名【血翼】并改为消耗品（耐久3/3）。
-    # 选项编号与总数（9选1）不变，只是选项3 从「授予遗物」改为「发放消耗品」。
+    # 初拥之夜8选1（1~7限选1次，8号可重复保留触发权）；血影选项删除，后续编号顺延。
+    # 选项3【血翼】为消耗品（耐久3/3），选择历史单独记录，不依赖持有状态。
     FIRST_EMBRACE_OPTIONS = {
         1: ("血族血脉", "[回终]若本回合造成伤害则获得等量[回复]，否则支付生命20"),
         2: ("不朽之躯", "当前[血限]减半；免疫血限支付；[血限]无法增加"),
@@ -3842,6 +3841,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "current_region": s.current_region,
             "artifacts_owned": list(s.artifacts_owned),
             "first_embrace_traits": list(s.first_embrace_traits),
+            "first_embrace_history": list(getattr(s, "first_embrace_history", []) or []),
             "pending_first_embrace": s.pending_first_embrace,
             "chizu_names": list(s.chizu_names),
             "dragon_cost_points": s.dragon_cost_points,
@@ -4731,6 +4731,26 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     status.daowen_order = source_order.get(status.name, owner_order.get(status.name))
         self._migrate_legacy_truth_eye()
         self._migrate_legacy_xuezhai_names()
+        # 旧存档没有初拥选择历史；尽可能从仍持有的血族遗物、真理道纹和血翼消耗品恢复。
+        # 已经消耗且未留存任何物件的旧血翼无法从旧格式推断，未来选择由独立历史字段保证。
+        history = list(getattr(state, "first_embrace_history", []) or [])
+        known_selected = set(history)
+        legacy_selected = set(state.first_embrace_traits)
+        if state.player is not None and "真理" in state.player.dao_wen:
+            legacy_selected.add("真理")
+        held_items = list(getattr(state, "consumables", []) or []) + list(state.relics or [])
+        if any(getattr(item, "name", "") == "血翼" for item in held_items):
+            legacy_selected.add("血翼")
+        selectable_names = {
+            name for option, (name, _effect) in self.FIRST_EMBRACE_OPTIONS.items()
+            if option != self.FIRST_EMBRACE_RETAIN_CHOICE
+        }
+        for option, (name, _effect) in self.FIRST_EMBRACE_OPTIONS.items():
+            if (option != self.FIRST_EMBRACE_RETAIN_CHOICE and name in selectable_names
+                    and name in legacy_selected and name not in known_selected):
+                history.append(name)
+                known_selected.add(name)
+        state.first_embrace_history = history
 
     def save_game(self, slot: str = "auto") -> dict:
         """保存可完整往返的版本化快照；只允许load_game读取本引擎生成的本地文件。"""
