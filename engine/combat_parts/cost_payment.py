@@ -22,6 +22,7 @@ from ..mechanisms import MECHANISMS, Phase, TriggerBus, TriggerContext
 from ..personality import remove_personality
 from ..resolution import KIND_COST, note_delta, resolution_frame
 from ..models import MONSTER_MANA_RELIC
+from .daowen_effect_registry import effect_uses_per_hit_selection
 
 
 class CostPaymentMixin:
@@ -80,7 +81,7 @@ class CostPaymentMixin:
             return 0
         if isinstance(target_count, int) and target_count > 0:
             return target_count
-        return x if name == "阴阳" else 1
+        return x if effect_uses_per_hit_selection(name) else 1
 
     def plan_selections(self, entity: Entity, count: int, payload: dict):
         """仅校验目标的选择者。先快照，成功选中后再扣，避免吃掉本次新加的状态。"""

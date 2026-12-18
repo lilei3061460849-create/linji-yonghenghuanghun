@@ -1,0 +1,186 @@
+"""阶段6：三种道纹效果的普通函数注册表。
+
+这些函数只负责效果落地，不承担数值计算或校验；对应的 calculate_xxx 仍是
+数值结果与输入合法性的唯一来源。生命变化经 CombatEngine/GameState 统一入口，
+庇护状态则经 Entity.add_status 合并入口。
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from ..resolution import note_delta
+
+
+EffectHandler = Callable[..., set[str]]
+
+
+def apply_shaifa_effect(
+    combat: Any,
+    *,
+    calc: dict,
+    target: Any,
+    result: dict,
+    daowen_ctx: Any,
+    wave_status_targets: list,
+    has_wave_targets: bool,
+    target_effect_allowed: Callable[[Any], bool],
+    **_unused: Any,
+) -> set[str]:
+    """【杀伐】直接失去生命；真正写入只经统一 _raw_hp_loss 入口。"""
+    if "target_life_loss" not in calc:
+        return set()
+
+    life_targets = wave_status_targets if has_wave_targets else [target]
+    amount = calc["target_life_loss"]
+    pieces = (combat._divide_flat(amount, len(life_targets))
+              if len(life_targets) > 1 else [amount])
+    for life_target, piece in zip(life_targets, pieces):
+        if (not target_effect_allowed(life_target)
+                or life_target is None or not life_target.is_alive):
+            continue
+        hp_before = life_target.current_hp
+        loss = combat._raw_hp_loss(life_target, piece, ctx=daowen_ctx)
+        note_delta(combat, "hp", hp_before, life_target.current_hp)
+        result["effects"].append({
+            "type": "target_life_loss", "target": life_target.name,
+            "requested": piece, **loss,
+        })
+    return {"target_life_loss"}
+
+
+def apply_yinyang_effect(
+    combat: Any,
+    *,
+    calc: dict,
+    caster: Any,
+    target: Any,
+    result: dict,
+    wave_status_targets: list,
+    wave_pieces: dict,
+    has_wave_targets: bool,
+    target_effect_allowed: Callable[[Any], bool],
+    **_unused: Any,
+) -> set[str]:
+    """【阴阳】逐击选中并逐击伤害；选中、伤害、庇护均走统一结算入口。"""
+    if "hit_damages" not in calc or "hits" not in calc:
+        return set()
+
+    all_values = [int(value) for value in calc["hit_damages"]]
+    hit_groups: list[tuple[Any, list[int]]] = []
+    if "hits" in wave_pieces:
+        # 波及时按分到各目标的击数取连续逐击值；分摊规则仍由统一波及计算提供。
+        offset = 0
+        for wave_target, piece in zip(wave_status_targets, wave_pieces["hits"]):
+            hit_groups.append((wave_target, all_values[offset:offset + int(piece)]))
+            offset += int(piece)
+    else:
+        hit_groups = [(target, all_values)]
+
+    for hit_target, values in hit_groups:
+        if hit_target is None or not target_effect_allowed(hit_target):
+            continue
+        total_actual = 0
+        total_absorbed = 0
+        landed = 0
+        raw_total = 0
+        hit_reductions: list[dict] = []
+        for per_hit in values:
+            if not hit_target.is_alive or not target_effect_allowed(hit_target):
+                break
+            landed += 1
+            raw_total += per_hit
+            # 阴阳X击＝X次选中；0伤击也消耗一次庇护。
+            selection = combat.resolve_selection(caster, hit_target)
+            if not selection["selected"]:
+                if selection.get("shelter") is not None:
+                    hit_reductions.append({
+                        "hit": landed, "shelter": selection["shelter"],
+                        "reaction_logs": [],
+                    })
+                    continue
+                raise ValueError(f"{hit_target.name}当前不可被选中")
+            damage = combat._apply_hostile_damage(
+                hit_target, per_hit, source=caster,
+                ctx={
+                    "timing": "monster_action" if caster.entity_type == "怪物" else "player_action",
+                    "source": "阴阳", "source_type": "daowen", "actor": caster,
+                    "target": hit_target, "mechanic": "damage",
+                    "subtype": "daowen_hit", "amount": per_hit,
+                    "tags": {"daowen", "multi_hit"},
+                },
+            )
+            total_actual += damage.get("actual_damage", 0)
+            total_absorbed += damage.get("shield_absorbed", 0)
+            if damage.get("reaction_logs") or damage.get("shelter") or damage.get("parry"):
+                hit_reductions.append({
+                    "hit": landed,
+                    "shelter": damage.get("shelter"),
+                    "parry": damage.get("parry"),
+                    "reaction_logs": damage.get("reaction_logs", []),
+                })
+        if total_actual > 0:
+            caster.damage_dealt_this_round += total_actual
+        hit_entry = {
+            "type": "damage", "target": hit_target.name, "hits": landed,
+            "per_hit": values, "raw_damage": raw_total,
+            "actual_damage": total_actual, "shield_absorbed": total_absorbed,
+            "hp_after": hit_target.current_hp, "died": not hit_target.is_alive,
+        }
+        if hit_reductions:
+            hit_entry["hit_reductions"] = hit_reductions
+        result["effects"].append(hit_entry)
+
+    return {"hits", "hit_damages"}
+
+
+def apply_bihu_effect(
+    combat: Any,
+    *,
+    calc: dict,
+    caster: Any,
+    result: dict,
+    wave_status_targets: list,
+    has_wave_targets: bool,
+    daowen_order: int,
+    target: Any,
+    target_effect_allowed: Callable[[Any], bool],
+    **_unused: Any,
+) -> set[str]:
+    """【庇护】施加次数状态；状态叠加只经 Entity.add_status。"""
+    if "shelter_charges" not in calc:
+        return set()
+
+    shelter_targets = wave_status_targets if has_wave_targets else [target]
+    charges_total = calc["shelter_charges"]
+    pieces = (combat._divide_flat(charges_total, len(shelter_targets))
+              if len(shelter_targets) > 1 else [charges_total])
+    for shelter_target, charges in zip(shelter_targets, pieces):
+        if not target_effect_allowed(shelter_target) or shelter_target is None:
+            continue
+        # remaining_rounds=-1 表示次数不按回合递减；value 保存实际剩余选中次数。
+        shelter_target.add_status(combat._daowen_status(
+            daowen_order=daowen_order, name="庇护", value=charges,
+            remaining_rounds=-1, source=caster.name,
+        ))
+        result["effects"].append({
+            "type": "shelter", "target": shelter_target.name,
+            "charges": charges,
+        })
+    return {"shelter_charges"}
+
+
+# 注册表只收本阶段迁移的三项；其他道纹仍沿用现有通用结算路径。
+DAOWEN_EFFECTS: dict[str, EffectHandler] = {
+    "杀伐": apply_shaifa_effect,
+    "阴阳": apply_yinyang_effect,
+    "庇护": apply_bihu_effect,
+}
+
+# 阴阳独有的选中次数口径由其处理函数身份标识，调用方无需再硬编码道纹名。
+PER_HIT_SELECTION_EFFECTS = frozenset({apply_yinyang_effect})
+
+
+def effect_uses_per_hit_selection(name: str) -> bool:
+    """该注册效果是否在效果函数内部按击处理选中。"""
+    return DAOWEN_EFFECTS.get(name) in PER_HIT_SELECTION_EFFECTS

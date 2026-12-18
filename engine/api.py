@@ -35,6 +35,7 @@ from .yaoguai import (
 from .daowen import (DaoWenEngine, ResonanceEngine, PURIFIABLE_COST_KINDS,
                      purifiable_cost_layers)
 from .combat import CombatEngine
+from .combat_parts.daowen_effect_registry import effect_uses_per_hit_selection
 from .npc_consumables import (consume_tool, consume_named_combat_item,
                               NAMED_COMBAT_ITEMS, auto_use_consumables, consume_ordinary,
                               consume_infinite_meat, consume_wing, tick_world_item_statuses)
@@ -2228,7 +2229,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         hostile_possible = (target is not None and self._hostile_to(actor, target))
 
         # 单目标道纹（包括阴阳）每次发动的选中在此处统一结算（共罪/波及逐目标处理）。
-        if hostile_possible and name not in ("共罪", "波及", "阴阳"):
+        if (hostile_possible and name not in ("共罪", "波及")
+                and not effect_uses_per_hit_selection(name)):
             selection = self.combat.resolve_selection(actor, target)
             if not selection["selected"]:
                 if selection.get("shelter") is not None:

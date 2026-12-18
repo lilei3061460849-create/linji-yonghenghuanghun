@@ -36,6 +36,7 @@ from __future__ import annotations
 from typing import Optional, Any
 
 from ..models import Entity, Spell, DaoWenInstance
+from .daowen_effect_registry import effect_uses_per_hit_selection
 from ..daowen import DaoWenEngine
 from ..gamedata import FIRST_EMBRACE_DAOWEN
 from ..enums import ActionPhase, TriggerTiming, CostType
@@ -1021,7 +1022,7 @@ class SpellReactionMixin:
         # 单次选中。必中是目标侧持续状态，只在目标回合外发动道纹时检查。
         hostile = self.state.on_player_side(caster) != self.state.on_player_side(target)
         selection = None
-        if hostile and daowen != "阴阳":
+        if hostile and not effect_uses_per_hit_selection(daowen):
             selection = self.begin_hostile_selection(caster, target)
             if not selection["selected"]:
                 self.end_hostile_selection(target, selection)

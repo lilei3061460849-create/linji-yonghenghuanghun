@@ -251,9 +251,6 @@ class CombatHandlersMixin:
                     extra["controller_ref"] = params.get("controller_ref") or "player:0"
                 if name == "变形":
                     extra["identity"] = "造物"
-                if name == "阴阳":
-                    # 默认逐击分配：X 次，每次 X 点（总和 X²，满足上限）。
-                    extra["hit_damages"] = [daowen_x] * daowen_x
                 use = self._execute_nested_action("use_daowen", {
                     "actor_ref": ally_ref, "daowen_name": name, "x": daowen_x,
                     "target_ref": params.get("target_ref") or f"enemy:{self.state.enemies.index(target)}",

@@ -254,7 +254,7 @@ class DaowenHandlersMixin:
                 resolve_kw["to_kind"] = str(params.get("to_kind") or "")
             if name == "勾魂":
                 resolve_kw["daowen_names"] = list(params.get("daowen_names") or [])
-            if name == "阴阳":
+            if "hit_damages" in inspect.signature(DaoWenEngine._registry[name]).parameters:
                 resolve_kw["hit_damages"] = params.get("hit_damages")
             if name == "变形":
                 resolve_kw["identity"] = params.get("identity") or ""

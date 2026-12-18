@@ -25,6 +25,7 @@ from ..personality import remove_personality
 from ..resolution import KIND_EFFECT, resolution_frame
 from ..models import MONSTER_MANA_RELIC
 from ..mechanisms.verbs import apply_verb
+from .daowen_effect_registry import DAOWEN_EFFECTS
 
 
 class DaowenEffectMixin:
@@ -916,7 +917,7 @@ class DaowenEffectMixin:
         """道纹效果结算的**唯一公开入口**（规则层只认这一个名字）。
 
         包装层记录显式目标并开结算帧；目标被闪避不等于未曾锁定。
-        实现体见 `_apply_daowen_effect_impl`（逐字节未改）。
+        实现体见 `_apply_daowen_effect_impl`；阶段6迁移项由函数注册表分发。
         """
         with resolution_frame(self, KIND_EFFECT, "道纹", name,
                               getattr(caster, "name", "?"),
@@ -1234,8 +1235,22 @@ class DaowenEffectMixin:
             result["nilin_bonus"] = nilin_bonus
             # 状态层数虽清空，但 status 本身仍按 duration 存在（仅清空计数）
 
+        # 阶段6迁移项由普通函数按道纹名分发；返回已处理的计算字段，避免通用
+        # 字段落地逻辑重复执行。未迁移的衍生道纹仍保留 target_life_loss 通用路径。
+        handled_effect_fields: set[str] = set()
+        effect_handler = DAOWEN_EFFECTS.get(name)
+        if effect_handler is not None:
+            handled_effect_fields = effect_handler(
+                self, calc=calc, caster=caster, target=target, result=result,
+                daowen_ctx=daowen_ctx, wave_status_targets=wave_status_targets,
+                wave_pieces=wave_pieces, has_wave_targets=has_wave_targets,
+                target_effect_allowed=target_effect_allowed,
+                daowen_order=daowen_order,
+            )
+
         # ---- 伤害类 ----
-        if "target_life_loss" in calc:
+        if ("target_life_loss" in calc
+                and "target_life_loss" not in handled_effect_fields):
             life_targets = wave_status_targets if has_wave_targets else [target]
             pieces = (self._divide_flat(calc["target_life_loss"], len(life_targets))
                       if len(life_targets) > 1 else [calc["target_life_loss"]])
@@ -1299,67 +1314,6 @@ class DaowenEffectMixin:
                 result["effects"].append({"type": "damage", "target": target.name, **dmg})
                 if dmg.get("actual_damage", 0) > 0:
                     caster.damage_dealt_this_round += dmg["actual_damage"]
-        if "hit_damages" in calc and "hits" in calc:
-            # 【阴阳】（2026-12-09 用户裁定）：X 次伤害，每击伤害由施法者自选（已在计算层校验：
-            # 非负整数、总和≤X²）。每一击都是独立的一次伤害，逐击走统一敌对伤害入口
-            # （_apply_hostile_damage）——格挡、庇护免疫、招架按击结算；目标中途命零即停。
-            all_values = [int(v) for v in calc["hit_damages"]]
-            hit_groups: list[tuple[Entity, list[int]]] = []
-            if "hits" in wave_pieces:
-                # 波及：总击数按波及规则平分到各目标；每个目标取连续一段逐击值。
-                offset = 0
-                for wt, piece in zip(wave_status_targets, wave_pieces["hits"]):
-                    hit_groups.append((wt, all_values[offset:offset + int(piece)]))
-                    offset += int(piece)
-            else:
-                hit_groups = [(target, all_values)]
-            for hit_target, values in hit_groups:
-                if hit_target is None or not target_effect_allowed(hit_target):
-                    continue
-                total_act = 0
-                total_abs = 0
-                landed = 0
-                raw_total = 0
-                hit_reductions: list = []    # 每击的反应法术/庇护免疫日志，战报要能解释「为什么没掉血」
-                for per_hit in values:
-                    if not hit_target.is_alive or not target_effect_allowed(hit_target):
-                        break
-                    landed += 1
-                    raw_total += per_hit
-                    # 阴阳X击＝X次选中：每一击独立消耗一次庇护，0伤击也计一次。
-                    # 必中是持续状态，不在选中结算；此处只处理逐击庇护。
-                    selection = self.resolve_hostile_selection(caster, hit_target)
-                    if not selection["selected"]:
-                        if selection.get("shelter") is not None:
-                            hit_reductions.append({"hit": landed, "shelter": selection["shelter"],
-                                                   "reaction_logs": []})
-                            continue
-                        raise ValueError(f"{hit_target.name}当前不可被选中")
-                    dmg_i = self._apply_hostile_damage(
-                        hit_target, per_hit, source=caster,
-                        ctx={"timing": "monster_action" if caster.entity_type == "怪物" else "player_action",
-                             "source": name, "source_type": "daowen", "actor": caster, "target": hit_target,
-                             "mechanic": "damage", "subtype": "daowen_hit", "amount": per_hit,
-                             "tags": {"daowen", "multi_hit"}})
-                    total_act += dmg_i.get("actual_damage", 0)
-                    total_abs += dmg_i.get("shield_absorbed", 0)
-                    # 招架（【庇护】衍生道纹，对任意伤害生效）按击结算，见 parry_hit_adjust。
-                    if dmg_i.get("reaction_logs") or dmg_i.get("shelter") or dmg_i.get("parry"):
-                        hit_reductions.append({"hit": landed,
-                                               "shelter": dmg_i.get("shelter"),
-                                               "parry": dmg_i.get("parry"),
-                                               "reaction_logs": dmg_i.get("reaction_logs", [])})
-                if total_act > 0:
-                    caster.damage_dealt_this_round += total_act
-                hit_entry = {
-                    "type": "damage", "target": hit_target.name, "hits": landed,
-                    "per_hit": values, "raw_damage": raw_total,
-                    "actual_damage": total_act, "shield_absorbed": total_abs,
-                    "hp_after": hit_target.current_hp, "died": not hit_target.is_alive,
-                }
-                if hit_reductions:
-                    hit_entry["hit_reductions"] = hit_reductions
-                result["effects"].append(hit_entry)
         if name == "连击" or ("hits" in calc and calc.get("damage_per_hit") == 1 and "target_damage" not in calc):
             hits = calc.get("hits", 1)
             if "hits" in wave_pieces:
@@ -1680,23 +1634,6 @@ class DaowenEffectMixin:
             elif target_effect_allowed(target):
                 s = calc["target_shield"]; target.gain_shield(s)
                 result["effects"].append({"type": "shield", "target": target.name, "amount": s})
-        if "shelter_charges" in calc:
-            shelter_targets = wave_status_targets if has_wave_targets else [target]
-            pieces = (self._divide_flat(calc["shelter_charges"], len(shelter_targets))
-                      if len(shelter_targets) > 1 else [calc["shelter_charges"]])
-            for shelter_target, charges in zip(shelter_targets, pieces):
-                if not target_effect_allowed(shelter_target):
-                    continue
-                if shelter_target is None:
-                    continue
-                # 纯次数型：remaining_rounds=-1 只表示"不按回合递减"，
-                # 真实剩余次数在 value；每次被敌方选中消耗 1 次，用完即由
-                # CombatEngine.consume_shelter_on_selection 移除（2026-12-02 §六）。
-                shelter_target.add_status(self._daowen_status(
-                    daowen_order=daowen_order, name="庇护", value=charges,
-                    remaining_rounds=-1, source=caster.name))
-                result["effects"].append({"type": "shelter", "target": shelter_target.name,
-                                          "charges": charges})
         if "negate_charges" in calc:
             negate_targets = wave_status_targets if has_wave_targets else [target]
             pieces = (self._divide_flat(calc["negate_charges"], len(negate_targets))
@@ -2296,7 +2233,7 @@ class DaowenEffectMixin:
               # relic_name 的镜像状态并与 stolen_relics 账本同步（回响延长时同时
               # 改账本）。若再走通用状态块就会挂出第二份无 relic_name 的【豪夺】，
               # 两份各自递减、回响也只认其中一份，实为双计。
-              and name not in ("勾魂", "冥气", "缄默", "波及", "共罪", "血契", "庇护", "强化", "弱化", "冰冻",
+              and name not in ("勾魂", "冥气", "缄默", "波及", "共罪", "血契", "强化", "弱化", "冰冻",
                                "怜悯", "迟滞", "操纵", "饥饿", "豪夺",
                                # 2026-11-08：逆血/借尸/初拥需在状态上记快照（见下方专用段），
                                # 原初是借纹而非挂状态，均不走通用状态块。
