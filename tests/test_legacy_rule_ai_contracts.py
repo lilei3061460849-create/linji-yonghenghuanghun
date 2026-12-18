@@ -40,7 +40,10 @@ def test_rule_ai_budget_reads_action_count_not_hardcoded_two(tmp_path):
     from engine.ai_tactics import TacticalAI
 
     e = _engine(tmp_path, learn=())
-    stub = type("_Stub", (), {"action_count": 5, "actions_used_this_round": 1,
-                              "current_mana": 0})()
-    ai = TacticalAI(e, actor=stub)
+    from engine.models import StatusEffect
+
+    player = e.state.player
+    player.add_status(StatusEffect(name="疯狂", value=4, remaining_rounds=1, source="test"))
+    player.actions_used_this_round = 1
+    ai = TacticalAI(e, actor=player)
     assert ai.remaining_actions() == 4

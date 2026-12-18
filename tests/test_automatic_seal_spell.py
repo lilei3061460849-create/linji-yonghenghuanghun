@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine
 from engine.ai_tactics import TacticalAI
 from engine.models import DaoWen, DaoWenInstance, Entity
-from tests.setup_support import finish_initial_daowen
+from tests.setup_support import begin_round, finish_initial_daowen
 
 
 def _engine():
@@ -59,7 +59,7 @@ def test_defined_seal_spell_triggers_at_own_turn_end():
     e = _engine()
     _arm_seal_spell(e)
     p = e.state.player
-    assert e.execute_action("round_start", {})["success"]
+    assert begin_round(e)["success"]
     monster = e.state.enemies[0]
 
     speed_before = p.current_speed
@@ -91,7 +91,7 @@ def test_defined_seal_spell_triggers_at_own_turn_end():
 def test_automatic_seal_spell_does_not_need_manual_spell_choices():
     e = _engine()
     _arm_seal_spell(e)
-    assert e.execute_action("round_start", {})["success"]
+    assert begin_round(e)["success"]
     # 单行动契约：一轮一次出手；这一手打完后「自身回合结束」法术即自动结算。
     r = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1,
                                         "target_ref": "enemy:0", "dodge": False,

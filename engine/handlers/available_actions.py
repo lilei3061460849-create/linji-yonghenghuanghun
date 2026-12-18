@@ -18,6 +18,7 @@ from ..consumables import WING_MODES
 from ..daowen import DaoWenEngine, PURIFIABLE_COST_KINDS, purifiable_cost_layers
 from ..enums import CombatSubphase, GamePhase, RESOURCE_TYPES, TriggerTiming
 from ..models import Consumable, Entity
+from ..monster_phase_contract import MONSTER_PHASE_SUBMISSION_INSTRUCTION
 from ..world import ALLY_SUGGESTIONS, WorldState
 from ..yaoguai import has_banner as has_yaoguai_banner, owned_yaoguai
 
@@ -133,12 +134,12 @@ class AvailableActionsMixin:
                 "action_type": "resolve_monster_phase",
                 "token": pending["token"],                      # 顶层同形（后端直读 token）
                 "params_schema": {"token": pending["token"],
-                                  "choices": "恰好一个actor的一个行动：daowen或attack_actions，不得打包"},
+                                  "choices": MONSTER_PHASE_SUBMISSION_INSTRUCTION},
                 "actions": [
                     {"action_type": "resolve_monster_phase",
                      "params_schema": {"token": pending["token"],
-                                       "choices": "恰好一个actor的一个行动：daowen或attack_actions，不得打包"},
-                     "note": "提交一个行动后统一恢复优先权与施法栈"},
+                                       "choices": MONSTER_PHASE_SUBMISSION_INSTRUCTION},
+                     "note": MONSTER_PHASE_SUBMISSION_INSTRUCTION},
                     {"action_type": "skip",
                      "params_schema": {"actor_ref": [
                          {"ref": entry["actor_ref"], "name": entry.get("monster", entry["actor_ref"])}
@@ -452,14 +453,14 @@ class AvailableActionsMixin:
         if subphase == CombatSubphase.MONSTER_ACTIONS.value:
             pending = self.state.pending_monster_phase or {}
             monster_phase_schema = {"token": pending.get("token", "string"),
-                                    "choices": "恰好一个actor的一个行动：daowen或attack_actions，不得打包"}
+                                    "choices": MONSTER_PHASE_SUBMISSION_INSTRUCTION}
             return {"phase": subphase,
                     "action_type": "resolve_monster_phase",       # 顶层同形，见上方说明
                     "token": pending.get("token"),
                     "params_schema": monster_phase_schema,
                     "actions": [
                         {"action_type": "resolve_monster_phase", "params_schema": monster_phase_schema}
-                    ], "note": "怪物决策已准备；提交一个行动后统一恢复优先权与施法栈",
+                    ], "note": MONSTER_PHASE_SUBMISSION_INSTRUCTION,
                     "spell_window": self._spell_window_payload()}
         if subphase == CombatSubphase.AWAIT_ROUND_END.value:
             return self._get_battle_end_actions()
@@ -473,7 +474,7 @@ class AvailableActionsMixin:
             actions = [{"action_type": "restart_battle", "params_schema": {}}]
             if enemy_actors and "opponent_side" not in self.combat._ended_turn_sides:
                 actions.append({"action_type": "prepare_monster_phase", "params_schema": {},
-                                "note": "准备一个敌方角色的一个真实行动"})
+                                "note": MONSTER_PHASE_SUBMISSION_INSTRUCTION})
             if enemy_actors:
                 actions.append({"action_type": "skip", "params_schema": {
                     "actor_ref": enemy_actors},
@@ -558,7 +559,6 @@ class AvailableActionsMixin:
                     "x": {"type": "integer", "minimum": min_x, "maximum": max_x},
                     "target_ref": target_options,
                     "dodge": "敌对单目标时必填布尔值",
-                    "blood_shadow": "目标持有血影时必填布尔值",
                     "spell_choices": "若触发法术，按法术选项完整提交",
                     **({"lianmin_cost": list(DaoWenEngine.PAYABLE_TYPES)}
                        if name == "怜悯" else {}),
@@ -599,7 +599,8 @@ class AvailableActionsMixin:
                         "exact_count": "X", "targets": selectable,
                         "entry": {"target_ref": "存活非自身目标引用",
                                   "dodge": "敌对目标可选布尔值",
-                                  "blood_shadow": "可选布尔值"},
+                                  # 2026-12-13: 血影已删除
+                                  },
                     }
             if name in ("点金", "典当"):
                 # 失忆代价必须显式选纹：把候选直接公布，
@@ -894,7 +895,7 @@ class AvailableActionsMixin:
                 actions.append({"action_type": "use_daowen", "available": True,
                                 "params_schema": {"actor_ref": actor_ref, "daowen_name": name,
                                                   "x": fixed_x, "target_ref": target_options,
-                                                  "dodge": "boolean", "blood_shadow": "boolean",
+                                                  "dodge": "boolean",
                                                   "trigger_spell_choices": "complete object",
                                                   **self.combat.daowen_extra_choice_schema(actor,name,refs)}})
         return actions

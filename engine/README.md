@@ -312,7 +312,7 @@ engine.remove_personality(entity)       # 手工清除（幂等）
 | `resolve_final_duel` | （兼容路径）第8场死斗结算；失败时触发【死者之页】中断，可选带`death_book_entry`作草稿。默认开放地图流程不调用 |
 | `submit_ruling`（死者之页） | 轮回者命零后审核其页：`action=approve/edit/reject`；生平由引擎自动总结（`summarize_life`），玩家只自定义`text`（≤20字），通过或修改后写入`死者之书.md`的「## 死者之页」节 |
 | `choose_terminal_artifact` | 带冠冕脱离后按副本领取终音法器并封存(choice=序号)；旧死斗胜利时亦可达 |
-| `choose_first_embrace` | 初拥之夜9选1(choice=1~9，1~8限选1次，9可重复)；选项3 发放消耗品【血翼】3/3，不占遗物位 |
+| `choose_first_embrace` | 初拥之夜8选1(choice=1~8，1~7限选1次，8可重复)；选项3 发放消耗品【血翼】3/3，不占遗物位 |
 | `define_resource` | 声明一条自定义资源（道纹/遗物/法器/消耗品）；`spec` 或 `specs`，默认就地授予。这是「当场设计」的唯一入口，不占出手 |
 | `activate_resource` | 主动激活自定义法器（默认不占出手；`costs_action=true` 才占） |
 | `list_resources` | 列出已注册的自定义资源 |
@@ -328,7 +328,7 @@ engine.remove_personality(entity)       # 手工清除（幂等）
 | `enslave_as_chizu` | 初拥之夜·血族尖牙：血限20，将生命低于自身的目标转化为赤族 |
 | `blood_feast` | 初拥之夜·血食：命零一名赤族，回复等量生命 |
 | `choose_diandang_daowen` | 领取【典当】发现：从当前组3选1里选1种获得，不消耗出手 |
-| `prepare_attack` / `resolve_attack` | 两阶段攻击：逐击绑定目标、闪避、血影和法术反应 |
+| `prepare_attack` / `resolve_attack` | 两阶段攻击：逐击绑定目标、闪避和法术反应 |
 | `consume_item` | 使用消耗品 |
 | `declare_wish` | 声明许愿：轮回者向"某人"祈求（消耗1出手） |
 | `declare_evolution` | 旧怪物进化借用接口；尚未同步原初的目标随机X种新定义 |
@@ -416,7 +416,7 @@ python tests/test_engine.py
 抽象计算器未提供状态时不再以999伪装无限；显式有限上限与实际支付校验仍保留。
 这不等于永生或∞当前生命已经实装；不据此推断其正常失血、回复或解除组合。
 
-被闪避/血影免去效果的道纹仍支付声明的数值代价：这些分支与正常效果共用
+被闪避免去效果的道纹仍支付声明的数值代价：这些分支与正常效果共用
 `pay_daowen_numeric_cost`，不能让篡改等道纹因目标闪避而免生命支付，也不在正常命中时重复扣费。
 
 战斗行动schema、怪物两阶段选项及法术槽位会公开篡改的控制者身份和催化的冷却候选/提交要求，

@@ -22,6 +22,7 @@ from engine.models import (DaoWen, DaoWenInstance, Entity, Relic, Spell,
                            StatusEffect)
 from engine.spell_execution import ExecutionStatus, InterruptReason, StepStatus
 from tests.test_daowen_wiring import _engine, _give, _monster
+from tests.setup_support import hand_priority_to_player
 from tests.test_spell_executor_semantics import _cast, _give as _give_dw, _state
 
 
@@ -142,7 +143,8 @@ def _haoduo_setup(suffix):
     e.state.shards = 200
     e.state.player.current_mana = 200
     e.state.player.mana_limit = 200
-    e.execute_action("round_start", {})
+    # _engine 直接构造 player_actions 阶段；声明测试行动侧，不重复提交回始。
+    hand_priority_to_player(e)
     assert e.combat._steal_one_relic(p, m, 3, "防弹插板") == "防弹插板"
     return e, p, m
 

@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine  # noqa: E402
 from engine.ai_tactics import TacticalAI  # noqa: E402
 from engine.models import DaoWen, DaoWenInstance, Entity  # noqa: E402
-from tests.setup_support import finish_initial_daowen  # noqa: E402
+from tests.setup_support import begin_round, finish_initial_daowen  # noqa: E402
 
 
 def _engine(tmp_path, seed=4):
@@ -34,7 +34,7 @@ def _engine(tmp_path, seed=4):
     choices = {}
     # 2026-10-13：【三相残韵盘】删除，战始显式决策预填不再需要。
     e.execute_action("battle_start", {"relic_choices": choices})
-    e.execute_action("round_start", {})
+    assert begin_round(e, priority="player_side")["success"]
     return e
 
 

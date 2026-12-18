@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from tests.setup_support import finish_initial_daowen, opponent_passes
+from tests.setup_support import finish_initial_daowen, hand_priority_to_player, opponent_passes
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
@@ -25,7 +25,8 @@ def _engine(suffix):
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     setup = engine.execute_action("setup_choose_region", {"region": "龙心谷"})
     engine.execute_action("choose_discovered_relic", {"relic_name": setup["result"]["relic_choices"][0]})
-    # 本文件是道纹单元接线测试，直接构造合法战斗阶段，避免随机出怪干扰。
+    # 本文件是道纹单元接线测试，直接构造 player_actions 阶段，避免随机出怪干扰。
+    # 因子阶段已就绪，测试以 hand_priority_to_player 声明行动侧，不再误提交无效回始。
     engine.state.phase = "in_combat"
     p = engine.state.player
     # 多道纹同回合连发需要 7 手预算。全体角色基础1次，改用【疯狂】+6
@@ -60,7 +61,7 @@ def test_boba_marks_and_unmarks_targets():
                  mana_limit=20, current_mana=20, speed_limit=6, current_speed=6)
     engine.state.enemies.append(foe)
     _monster(engine, "靶怪", hp=100, atk=3, ap=6)
-    engine.execute_action("round_start", {})
+    hand_priority_to_player(engine)
     mana = p.current_mana
     refs = engine.combat._combat_entity_refs()
     targets = [{"target_ref": "enemy:0", "dodge": False, "blood_shadow": False},
@@ -92,7 +93,7 @@ def test_boba_spreads_damage_equally_with_random_remainder():
     _give(p, "杀伐")
     foe_a = _monster(engine, "靶怪甲", hp=100, atk=3, ap=6)
     foe_b = _monster(engine, "靶怪乙", hp=100, atk=3, ap=6)
-    engine.execute_action("round_start", {})
+    hand_priority_to_player(engine)
     refs = engine.combat._combat_entity_refs()
     # 波及 X=2：恰好提交 2 个目标（想标记「敌1」须同时提交第2个目标，这里连敌0一起标；
     # 2026-10-09 起 X 下限 repealed，X=1 也合法——单目标全值）
@@ -126,7 +127,7 @@ def test_boba_boundary_and_invalid_submissions():
     p = engine.state.player
     _give(p, "波及")
     m = _monster(engine)
-    engine.execute_action("round_start", {})
+    hand_priority_to_player(engine)
 
     # X=0 = 拒绝发动（DM裁定2026-08-30，报告.md 硬伤1b）：合法跳过、不挂波及标记
     r0 = engine.execute_action("use_daowen", {"daowen_name": "波及", "x": 0, "target": m.name})
@@ -180,7 +181,7 @@ def test_jiahai_status_consumable_guzhi_and_anger_consumable():
     assert any(rule.status_name == "加害" for rule in STATUS_DAMAGE_RULES)
     p = engine.state.player
     m = _monster(engine, ap=10)
-    engine.execute_action("round_start", {})
+    hand_priority_to_player(engine)
 
     item = Consumable(name="灼罪钉", effect="使目标每次受到伤害+1，持续2回合",
                        current_uses=1, max_uses=1)
@@ -246,7 +247,7 @@ def test_huaxiang_dingxing_wushen():
     for n in ("定型", "弱化"):
         _give(p, n)
     m = _monster(engine, ap=8)
-    engine.execute_action("round_start", {})
+    hand_priority_to_player(engine)
 
     m.attack_power = 10
     engine.execute_action("use_daowen", {"daowen_name": "定型", "x": 1, "target": m.name})
@@ -347,7 +348,7 @@ def test_zengzhi_grants_temporary_infinite_blood_limit_and_bypasses_cancer():
     p = engine.state.player
     _give(p, "增殖")
     target = _monster(engine, "增殖靶怪", hp=100)
-    engine.execute_action("round_start", {})
+    hand_priority_to_player(engine)
 
     blood_limit_before = p.blood_limit
     result = engine.execute_action("use_daowen", {
@@ -381,7 +382,7 @@ def test_chengni_advances_target_rounds_without_advancing_world_time():
     target.add_status(StatusEffect(name="测试增益", value=1, remaining_rounds=2, source="test"))
     target.actions_used_this_round = 1
     target.damage_dealt_this_round = 1
-    engine.execute_action("round_start", {})
+    hand_priority_to_player(engine)
     before_round = engine.state.current_round
     result = engine.execute_action("use_daowen", {
         "daowen_name": "大梦", "x": 1, "target": target.name,
@@ -430,7 +431,7 @@ def test_jinghua_purifies_mixed_cost_layers_within_x():
     target.blood_limit = 100
     target.reversible_cost_layers["血限"] = 2
     target.mutation_count = 4
-    engine.execute_action("round_start", {})
+    hand_priority_to_player(engine)
     result = engine.execute_action("use_daowen", {
         "daowen_name": "净化", "x": 3, "target": target.name,
         "cost_choices": [{"type": "衰老", "layers": 1}, {"type": "异变", "layers": 2}],
@@ -455,7 +456,7 @@ def test_jinghua_rejects_total_layers_over_x_without_spending():
     target.blood_limit = 100
     target.reversible_cost_layers["血限"] = 5
     target.mutation_count = 5
-    engine.execute_action("round_start", {})
+    hand_priority_to_player(engine)
     mana_before = p.current_mana
     result = engine.execute_action("use_daowen", {
         "daowen_name": "净化", "x": 2, "target": target.name,

@@ -373,14 +373,15 @@ def test_exception_mid_resolution_leaves_context_clean(tmp_path, monkeypatch):
     monkeypatch.setattr(ResolutionContext, "note", exploding_note)
     enemy = next(e for e in engine.state.enemies if e.is_alive)
     engine.combat.resolution.set_tracing(True)
-    engine.execute_action("use_daowen",
-                          {"daowen_name": "杀伐", "x": 1, "target": enemy.name})
+    failed = engine.execute_action("use_daowen",
+                                   {"daowen_name": "杀伐", "x": 1, "target": enemy.name})
+    assert failed.get("success") is False, failed
     monkeypatch.setattr(ResolutionContext, "note", real_note)
     assert ctx.depth == 0, "异常路径没有收尾"
     meta = ctx.snapshot()
     ctx.restore(meta)                              # 快照/恢复在异常后仍自洽
     assert ctx.depth == 0
-    engine.combat.round_start({})
+    # 结算异常的事务回滚保留当前行动权/预算，同一回合即可验证后续行动可用。
     assert engine.execute_action("use_daowen",
                                  {"daowen_name": "再生", "x": 1,
                                   "target": "贾凡"}).get("success") is True

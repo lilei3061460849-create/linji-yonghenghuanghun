@@ -24,7 +24,7 @@ pytest 风格测试 - 里程碑3：朋友/员工听从轮回者指令，对非�
 import os
 import sys
 
-from tests.setup_support import finish_initial_daowen
+from tests.setup_support import begin_round, finish_initial_daowen
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
@@ -50,7 +50,7 @@ def _new_engine_with_enemy(db_suffix: str, region: str = "龙心谷") -> GameEng
     engine.state.enemies.clear()
     engine.state.enemies.append(Entity(name="测试怪", entity_type="怪物", blood_limit=100, current_hp=100,
                                         attack_count=1, attack_power=1))
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     return engine
 
 

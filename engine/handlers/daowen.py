@@ -62,9 +62,11 @@ class DaowenHandlersMixin:
 
         name = params.get("daowen_name", "")
         x = params.get("x", 1)
-        # 2026-12-06 用户裁定：【束缚】禁止目标发动所有道纹，含临时主动发动的【招架】。
+        # 2026-12-13 裁定：【束缚】只禁止发动先天道纹，不禁止后天道纹。
         if actor.has_status("束缚"):
-            return {"success": False, "error": f"{actor.name}受【束缚】影响，无法发动道纹（含【招架】）"}
+            from ..gamedata import BIRTH_DAOWEN
+            if name in BIRTH_DAOWEN:
+                return {"success": False, "error": f"{actor.name}受【束缚】影响，无法发动先天道纹【{name}】"}
         if name == "唤潮":
             return self._action_tidecall(params, actor)
         if name == "蜃景":
@@ -117,7 +119,9 @@ class DaowenHandlersMixin:
         import inspect
         DaoWenEngine.register_all()
         requires_target = "target" in inspect.signature(DaoWenEngine._registry[name]).parameters
-        count = self.combat.selection_count(name, x, requires_target or name in ("波及", "共罪"))
+        explicit_targets = params.get("dodge_targets") or params.get("targets") or []
+        target_count = len(explicit_targets) if isinstance(explicit_targets, list) and explicit_targets else None
+        count = self.combat.selection_count(name, x, requires_target or name in ("波及", "共罪"), target_count=target_count)
         try:
             selections = self.combat.plan_selections(actor, count, params)
         except ValueError as exc:
@@ -175,11 +179,10 @@ class DaowenHandlersMixin:
                    or not self.combat.is_targetable(actor, refs[ref])
                    for ref in pact_refs):
                 return {"success": False, "error": "共罪目标必须为当前可选的存活角色"}
+            # 2026-12-13：血影已删除；旧字段若出现则忽略。
             if any(("dodge" in entry and not isinstance(entry["dodge"], bool))
-                   or ("blood_shadow" in entry and not isinstance(entry["blood_shadow"], bool))
-                   or entry.get("dodge", False) and entry.get("blood_shadow", False)
                    for entry in pact_entries):
-                return {"success": False, "error": "共罪目标的dodge/blood_shadow必须为互斥布尔值"}
+                return {"success": False, "error": "共罪目标的dodge必须为布尔值"}
         if name == "明灭":
             try:
                 x, picked = self.combat.prepare_mingmie(actor, target, x, params.get("relic_names"))
@@ -251,7 +254,7 @@ class DaowenHandlersMixin:
                 resolve_kw["to_kind"] = str(params.get("to_kind") or "")
             if name == "勾魂":
                 resolve_kw["daowen_names"] = list(params.get("daowen_names") or [])
-            if name == "阴阳":
+            if "hit_damages" in inspect.signature(DaoWenEngine._registry[name]).parameters:
                 resolve_kw["hit_damages"] = params.get("hit_damages")
             if name == "变形":
                 resolve_kw["identity"] = params.get("identity") or ""
@@ -477,6 +480,14 @@ class DaowenHandlersMixin:
                         "result": {"trigger_spell_logs": trigger_logs, "daowen_resolved": False}}
             return {"success": False, "error": early.detail}
 
+        # 行动预算必须在法力/碎片等资源支付前校验；真正扣账仍在支付后统一提交。
+        if self.state.phase == "in_combat":
+            action_cost = 0 if name == "召唤" else (2 * x if name == "聚能" else 1)
+            budget_error = self.combat.validate_action_budget(
+                actor, action_cost, action_type="use_daowen", allow_zero=(action_cost == 0))
+            if budget_error:
+                return budget_error
+
         # 检查法力是否足够（代价道纹不消耗法力）
         # 裁定：微光者（[朋友]/[员工]）**同样支付法力**。
         # 旧注释称其"不持有法力、发动道纹不支付法力，只消耗出手"，自我论证是
@@ -513,10 +524,11 @@ class DaowenHandlersMixin:
 
         if self.state.phase == "in_combat":
             if name == "召唤":
-                # 【召唤】2026-12-02 用户裁定：只支付法力2X，0 出手——不占本回合出手预算。
-                # 仍须 can_act（被封锁者不能施法），但不消耗出手。
-                if not self.combat.can_act(actor):
-                    return {"success": False, "error": f"{actor.name}当前无法出手"}
+                # 【召唤】基础出手成本为0；仍走统一行动资格入口，【迟滞】会增加实际成本。
+                budget_error = self._consume_action_budget(
+                    actor, 0, action_type="use_daowen", allow_zero=True)
+                if budget_error:
+                    return budget_error
             elif name == "聚能":
                 # 【聚能】2026-12-02 用户裁定：支付 2X 次出手。
                 budget_error = self._consume_actions_or_error(
@@ -529,18 +541,12 @@ class DaowenHandlersMixin:
                     return budget_error
 
         dodge_value = params.get("dodge", False)
-        blood_shadow_value = params.get("blood_shadow", False)
-        if not isinstance(dodge_value, bool) or not isinstance(blood_shadow_value, bool):
-            return {"success": False, "error": "dodge与blood_shadow必须是布尔值"}
-        if dodge_value and blood_shadow_value:
-            return {"success": False, "error": "不能同时闪避并使用血影"}
+        if not isinstance(dodge_value, bool):
+            return {"success": False, "error": "dodge必须是布尔值"}
         dodge = dodge_value
         dodge_targets = list(params.get("dodge_targets") or [])
         dodge_log, aoe_targets_override = self._resolve_daowen_dodge(
             name, actor, target, dodge, dodge_targets,
-            blood_shadow=bool(params.get("blood_shadow", False)),
-            blood_shadow_cost_share_target_ref=params.get(
-                "blood_shadow_cost_share_target_ref", ""),
             dodge_relic_target_ref=params.get("dodge_relic_target_ref", ""),
             # 2026-10-31：共罪的目标数=X（不借用波及的 mark_targets 字段）。
             wave_count=(x if name == "共罪" else int(calc.get("mark_targets", 0))),

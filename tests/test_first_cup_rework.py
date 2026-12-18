@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
 from engine.models import Relic, DaoWen, DaoWenInstance, Entity, StatusEffect
-from tests.setup_support import finish_initial_daowen
+from tests.setup_support import begin_round, finish_initial_daowen
 
 
 def _new_engine(db_suffix: str) -> GameEngine:
@@ -51,7 +51,7 @@ def _start_with_enemy(engine, enemy) -> None:
     engine.execute_action("battle_start", {"relic_choices": choices})
     engine.state.enemies.clear()
     engine.state.enemies.append(enemy)
-    engine.execute_action("round_start", {})
+    begin_round(engine)
 
 
 def _cup_engine(db_suffix: str, daowen="杀伐", enemy=None):
@@ -170,7 +170,7 @@ def test_first_cup_doubles_bleed_cost_life_loss():
 
 
 def test_first_cup_doubles_raw_hp_loss():
-    """直接失血（爆裂反噬/遗物【灾厄轮盘】/血影同口径）同样翻倍。"""
+    """直接失血（爆裂反噬/遗物【灾厄轮盘】等）同样翻倍。"""
     engine = _cup_engine("raw_ok")
     player = engine.state.player
     hp_before = player.current_hp

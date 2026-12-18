@@ -45,8 +45,14 @@ class ItemHandlersMixin:
             return {"success": False, "error": f"找不到可用遗物: {item_name}"}
 
         try:
-            selections = self.combat.plan_selections(
-                item_user, int(bool(params.get("target_ref")) and item.name not in {"破障晶", "定命丸"}), params)
+            target_count = 0
+            if item.name not in {"破障晶", "定命丸"}:
+                targets = params.get("targets")
+                if isinstance(targets, list) and targets:
+                    target_count = len(targets)
+                elif params.get("target_ref"):
+                    target_count = 1
+            selections = self.combat.plan_selections(item_user, target_count, params)
         except ValueError as exc:
             return {"success": False, "error": str(exc)}
         result = self._resolve_active_relic(item, params, item_user)

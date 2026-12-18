@@ -7,8 +7,7 @@ import os
 import sys
 import tempfile
 
-from tests.setup_support import (finish_initial_daowen, hand_priority_to_enemy,
-                                 hand_priority_to_player, grant_extra_actions)
+from tests.setup_support import begin_round, finish_initial_daowen, grant_extra_actions
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
@@ -53,10 +52,10 @@ def _start_battle_with(engine, monster):
     arm_monster(monster)  # 裁定 B：本文件验的是「轮回者下指令」，夹具单怪须能攻击
     engine.state.enemies.append(monster)
     engine.state.monster_reinforcements = []
-    engine.execute_action("round_start", {"relic_choices": round_start_relic_choices(engine)})
-    # 先手通用规则（速限→法限→血限→当前生命）：夹具的单怪速限更高时会先手。
-    # 本文件验的是「轮回者下指令」，故声明本回合轮到轮回者。
-    hand_priority_to_player(engine)
+    # 本文件验的是「轮回者下指令」，场景明确声明玩家侧先手。
+    result = begin_round(engine, relic_choices=round_start_relic_choices(engine),
+                         priority="player_side")
+    assert result["success"], result
 
 
 def _resolve_monster_phase(engine):
@@ -349,15 +348,14 @@ def test_alt_path_resolve_monster_turn_with_daowen_monster_no_nameerror():
     e.state.enemies = [monster]
     e.state.monster_reinforcements = []
 
-    # 第 1 回合（白板：怪物只普攻不出道纹）
-    assert e.execute_action("round_start", {"relic_choices": {}})["success"]
-    hand_priority_to_enemy(e)  # 交替出手：声明轮回者本回合已交出优先权
+    # 第 1 回合（白板：怪物只普攻不出道纹）；场景要求敌方先手。
+    assert begin_round(e, relic_choices={}, priority="opponent_side")["success"]
     mp1 = resolve_monster_turn(e, [])
     assert mp1.get("success"), f"第1回合怪物阶段失败: {mp1.get('error')}"
     assert e.execute_action("round_end", {})["success"]
 
-    # 第 2 回合：怪物可发动道纹（脑蜘蛛 坏死/强化/减速）
-    assert e.execute_action("round_start", {"relic_choices": {}})["success"]
+    # 第 2 回合：怪物可发动道纹（脑蜘蛛 坏死/强化/减速）；仍需敌方先手。
+    assert begin_round(e, relic_choices={}, priority="opponent_side")["success"]
     assert e.state.current_round == 2, "必须已进入第2回合"
     # 可见性断言用 combat.prepare_monster_phase（纯枚举、不写状态、不消耗资源），
     # 避免与 resolve_monster_turn 内部 prepare 的 API 级 pending 冲突。
@@ -365,7 +363,6 @@ def test_alt_path_resolve_monster_turn_with_daowen_monster_no_nameerror():
                for o in (a.get("daowen_options") or [])]
     assert options, "第2回合怪物必须暴露道纹选项（白板回合已过）"
 
-    hand_priority_to_enemy(e)
     mp2 = resolve_monster_turn(e, [])   # 修复前此处 NameError
     assert mp2.get("success"), f"第2回合怪物阶段失败: {mp2.get('error')}"
     assert not e.state.pending_monster_phase, "怪物阶段必须已结算完成"

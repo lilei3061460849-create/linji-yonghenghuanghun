@@ -13,7 +13,7 @@ pytest 风格测试 - 里程碑9a：龙心谷"炼心"/【××龙心】消耗品�
 import os
 import sys
 
-from tests.setup_support import finish_initial_daowen
+from tests.setup_support import begin_round, finish_initial_daowen, hand_priority_to_player
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
@@ -45,12 +45,12 @@ def _start_with_enemy(engine):
     engine.execute_action("battle_start", {"relic_choices": {}})
     engine.state.enemies.clear()
     engine.state.enemies.append(Entity(name="靶怪", entity_type="怪物", blood_limit=999, current_hp=999))
-    engine.execute_action("round_start", {})
+    begin_round(engine)
 
 
 def _use_daowen(engine, params):
     # 每次支付是独立探针；重置测试行动权，不修改生产1出手／交替规则。
-    engine.state.duel_turn = "player_side"
+    hand_priority_to_player(engine)
     engine.state.player.actions_used_this_round = 0
     return engine.execute_action("use_daowen", params)
 

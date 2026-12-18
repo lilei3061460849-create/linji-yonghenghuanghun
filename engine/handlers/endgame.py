@@ -52,7 +52,7 @@ class EndgameHandlersMixin:
             self.state.seal_pending_after_embrace = True
             return {"success": True, "action": "领取终音法器",
                     "result": {"artifact": name, "effect": effect, "first_embrace_pending": True,
-                               "instruction": "已强制触发【初拥之夜】，请调用 choose_first_embrace(choice=1~9) 选择"}}
+                               "instruction": "已强制触发【初拥之夜】，请调用 choose_first_embrace(choice=1~8) 选择"}}
 
         seal = self._finalize_victory_seal(advance_tier=self.state.duel_tier or None)
         return {"success": True, "action": "领取终音法器",
@@ -61,27 +61,34 @@ class EndgameHandlersMixin:
     @ACTION_REGISTRY.action("choose_first_embrace", group="endgame")
     def _action_choose_first_embrace(self, params: dict) -> dict:
         """
-        初拥之夜：9选1。1~8每项限选1次(除9「封存血脉」外)，选择后[回复]30%[血限]。
+        初拥之夜：8选1。1~7每项限选1次（8「封存血脉」保留触发权），选择后[回复]30%[血限]。
         猩红尖牙触发的这一次选择完成后，若仍处于死斗胜利流程中，会紧接着完整封存角色。
         """
         if not self.state.pending_first_embrace:
             return {"success": False, "error": "当前没有待处理的初拥之夜"}
         choice = params.get("choice", 0)
         if choice not in self.FIRST_EMBRACE_OPTIONS:
-            return {"success": False, "error": "choice必须是1~9之间的整数"}
+            return {"success": False, "error": "choice必须是1~8之间的整数"}
         name, effect = self.FIRST_EMBRACE_OPTIONS[choice]
         player = self.state.player
         if not player:
             return {"success": False, "error": "没有玩家"}
 
         if choice != self.FIRST_EMBRACE_RETAIN_CHOICE:
-            already_chosen = name in self.state.first_embrace_traits
+            history = set(getattr(self.state, "first_embrace_history", []) or [])
+            already_chosen = name in history or name in self.state.first_embrace_traits
+            if name == "血翼":
+                # 兼容旧档：旧格式可能尚无历史字段，但仍留有未耗尽或已耗尽的血翼条目。
+                already_chosen = (already_chosen or any(
+                    getattr(item, "name", "") == "血翼"
+                    for item in (getattr(self.state, "consumables", []) or [])
+                ))
             if name == "真理":
                 # 兼容迁移前仍以遗物保存的旧档，及任何已持有同名道纹的状态。
                 already_chosen = (already_chosen or "真理" in player.dao_wen
                                   or any(relic.name == "真理眼" for relic in self.state.relics))
             if already_chosen:
-                return {"success": False, "error": f"{name}已经选过，1~8每项限选1次"}
+                return {"success": False, "error": f"{name}已经选过，1~7每项限选1次（8号封存血脉可重复）"}
 
         if choice != self.FIRST_EMBRACE_RETAIN_CHOICE:
             if name == "真理":
@@ -95,11 +102,17 @@ class EndgameHandlersMixin:
                 # 其余初拥项目仍以遗物形式存放，继承遗物通用规则。
                 self.state.grant_relic(name, effect, tag="血族")
             self.state.pending_first_embrace = False
+            history = list(getattr(self.state, "first_embrace_history", []) or [])
+            if name not in history:
+                history.append(name)
+            self.state.first_embrace_history = history
             if name == "不朽之躯":
                 player.blood_limit = math.ceil(player.blood_limit / 2)
                 # 2026-10-14：【猩红果实】持有者豁免血限压顶（生命可超血限）。
                 if not self.state.hp_overflow_exempt(player):
                     player.current_hp = min(player.current_hp, player.blood_limit)
+                    if player.current_hp <= 0 and player.is_alive:
+                        self.combat._check_hp_zero_death(player)
         else:
             pass  # 封存血脉：不清空pending_first_embrace，保留触发权
 
@@ -142,6 +155,8 @@ class EndgameHandlersMixin:
                 scope=EffectScope.BATTLE.value, polarity=EffectPolarity.DEBUFF.value,
                 source="黑金名片")
             e.current_hp = min(e.current_hp, e.blood_limit)
+            if e.current_hp <= 0 and e.is_alive:
+                self.combat._check_hp_zero_death(e)
             halved.append({"name": e.name, "new_blood_limit": e.blood_limit})
         self.state.shards -= total_cost
         self.state.event_modifiers["black_card_used_battle"] = self.state.current_battle

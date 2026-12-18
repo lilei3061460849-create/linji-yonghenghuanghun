@@ -14,6 +14,7 @@ import pytest
 
 from webapp import server as web
 from engine.world import WorldState
+from tests.setup_support import begin_round
 
 
 @pytest.fixture(autouse=True)
@@ -116,7 +117,7 @@ def test_battle_panel_attack_and_monster_phase_use_real_engine_rules(tmp_path):
     encounter_id = attacked["result"]["encounter_id"]
     assert web._execute("battle_start", {"world_encounter_id": encounter_id,
                                          "relic_choices": {}})["success"]
-    assert web._execute("round_start", {"relic_choices": {}})["success"]
+    assert begin_round(engine, action_executor=web._execute)["success"]
     # 直伤只经道纹：敌方怪物阶段要能支付道纹代价（出厂夹具没给法力）
     target = engine.state.enemies[0]
     target.mana_limit = 10
@@ -199,7 +200,7 @@ def test_battle_actions_expose_daowen_and_cast_for_panel(tmp_path):
     use_daowen（含 params_schema）与 cast，否则面板无从下手。"""
     engine, _, _ = _battle_engine(tmp_path)
     assert web._execute("battle_start", {})["success"]
-    assert web._execute("round_start", {"relic_choices": {}})["success"]
+    assert begin_round(engine, action_executor=web._execute)["success"]
 
     actions = web._snapshot(engine)["actions"]["actions"]
     daowen = [a for a in actions if a["action_type"] == "use_daowen"]
@@ -220,7 +221,7 @@ def test_battle_view_exposes_coop_spells_and_fill_entries(tmp_path):
             name="杀伐", formula="杀伐X", cost_type="法力", cost_formula="5X",
             effect_formula="造成X点伤害"))
     assert web._execute("battle_start", {})["success"]
-    assert web._execute("round_start", {"relic_choices": {}})["success"]
+    assert begin_round(engine, action_executor=web._execute)["success"]
 
     declared = web._execute("declare_spell", {"name": "合击", "slots": 2})
     assert declared["success"], declared
@@ -257,7 +258,7 @@ def test_battle_save_exit_and_load_roundtrip(tmp_path, monkeypatch):
     from engine.api import GameEngine
     engine, _, _ = _battle_engine(tmp_path)
     assert web._execute("battle_start", {})["success"]
-    assert web._execute("round_start", {"relic_choices": {}})["success"]
+    assert begin_round(engine, action_executor=web._execute)["success"]
     player_hp = engine.state.player.current_hp
 
     saved = web._battle_save({"slot": "测试存档"})
@@ -287,7 +288,7 @@ def test_action_menu_entries_are_single_source(tmp_path):
     同伴行动只在 available 时出现；许愿/发现类不进菜单（许愿是叙事、发现走弹窗）。"""
     engine, _, _ = _battle_engine(tmp_path)
     assert web._execute("battle_start", {})["success"]
-    assert web._execute("round_start", {"relic_choices": {}})["success"]
+    assert begin_round(engine, action_executor=web._execute)["success"]
     snapshot = web._snapshot(engine)
     actions = snapshot["actions"]["actions"]
     names = [a["action_type"] for a in actions]
@@ -315,7 +316,7 @@ def test_dormant_diandang_entry_is_not_a_pending_discovery(tmp_path):
     占位条目哪天变成 available 缺省（那会让弹窗每次渲染都弹）。"""
     engine, _, _ = _battle_engine(tmp_path)
     assert web._execute("battle_start", {})["success"]
-    assert web._execute("round_start", {"relic_choices": {}})["success"]
+    assert begin_round(engine, action_executor=web._execute)["success"]
     assert engine.state.pending_diandang_discoveries == []
     entry = next(a for a in web._snapshot(engine)["actions"]["actions"]
                  if a["action_type"] == "choose_diandang_daowen")

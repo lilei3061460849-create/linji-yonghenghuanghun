@@ -18,7 +18,7 @@ DM裁定记录：
 import os
 import sys
 
-from tests.setup_support import finish_initial_daowen, grant_extra_actions
+from tests.setup_support import begin_round, finish_initial_daowen, grant_extra_actions
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
@@ -57,7 +57,7 @@ def _new_engine(db_suffix: str, speed_points: int = 8) -> GameEngine:
     engine.state.enemies.append(Entity(name="靶怪", entity_type="怪物",
                                         blood_limit=10 ** 7, current_hp=10 ** 7,
                                         attack_count=1, attack_power=1))
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     # 本夹具只测基础1出手，清空随机遗物以隔离其他被动效果。
     engine.state.relics.clear()
     engine.state.player.current_mana = 999
@@ -110,7 +110,7 @@ def test_budget_resets_at_round_start():
 
     engine.state.combat_subphase = "await_round_end"  # 单元测试直接同步API子阶段
     engine.execute_action("round_end", {})
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     r3 = resolve_player_attack(engine, player.name, [])
     assert r3["success"] is True, "新回合应重置出手预算"
 
@@ -336,3 +336,32 @@ def test_latecomer_penalty_charges_monster_action_budget():
     monster.actions_used_this_round = 0
     assert engine.combat.charge_reaction_penalty(monster, "闪避") is None
     assert monster.actions_used_this_round == 1
+
+
+def test_multi_action_budget_includes_haste_penalty_once():
+    """多出手行动同样承担【迟滞】的每次行动+1修正。"""
+    engine = _new_engine("multi_action_chi")
+    player = engine.state.player
+    # 疯狂状态为+1出手；再叠【癫狂之脑】遗物+1，使基础预算达到3。
+    player.add_status(StatusEffect("疯狂", 1, 1, "test"))
+    from engine.models import Relic
+    engine.state.relics.append(Relic(name="癫狂之脑", effect="所有角色每回合出手次数+1"))
+    player.add_status(StatusEffect("迟滞", 1, 1, "test"))
+    assert engine.combat.single_round_action_count(player) == 3
+
+    result = engine._consume_actions_or_error(
+        player, 2, action_label="聚能X=1", action_type="use_daowen")
+    assert result is None
+    assert player.actions_used_this_round == 3
+
+
+
+def test_zero_base_cost_action_still_pays_latecomer_penalty():
+    """基础0出手的主动行动仍受【迟滞】修正，并经过统一行动资格门禁。"""
+    engine = _new_engine("zero_cost_chi")
+    player = engine.state.player
+    player.add_status(StatusEffect("迟滞", 1, 1, "test"))
+    result = engine._consume_action_budget(
+        player, 0, action_type="use_daowen", allow_zero=True)
+    assert result is None
+    assert player.actions_used_this_round == 1

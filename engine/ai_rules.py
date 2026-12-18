@@ -87,7 +87,7 @@ def pick_wave_dodge_targets(option: dict) -> list[dict]:
     hostiles = [t for t in candidates if not str(t.get("ref", "")).startswith("enemy:")]
     others = [t for t in candidates if str(t.get("ref", "")).startswith("enemy:")]
     picked = (hostiles + others)[:need]
-    return [{"target_ref": t["ref"], "dodge": False, "blood_shadow": False}
+    return [{"target_ref": t["ref"], "dodge": False}
             for t in picked]
 
 
@@ -139,8 +139,8 @@ def round_start_relic_choices(engine) -> dict:
         if alive:
             choices["回锋刀"] = {"enemy_index": alive[0]}
     if "余火印" in active and p is not None:
-        heart = next((item for item in engine.state.consumables
-                      if item.kind == "dragon_heart" and item.current_uses >= 1), None)
+        heart = next((item for item in list(engine.state.consumables) + list(engine.state.relics)
+                      if getattr(item, "kind", "") == "dragon_heart" and getattr(item, "current_uses", 0) >= 1), None)
         x = 0
         if heart is not None and p.current_mana <= p.mana_limit:
             x = min(2, heart.current_uses)

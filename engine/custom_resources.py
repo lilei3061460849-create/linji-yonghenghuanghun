@@ -359,13 +359,29 @@ def apply_effects(combat, effects: Iterable[dict], *, actor, target, x: int = 1,
                 logs.append({"verb": effect["verb"], "target": entity.name,
                              "skipped": "目标已离场或待决救赎"})
                 continue
+            hostile = (actor is not None and entity is not None
+                       and combat.state.are_hostile(actor, entity))
+            selection = None
+            if hostile:
+                selection = combat.begin_hostile_selection(actor, entity)
+                if not selection["selected"]:
+                    logs.append({"verb": effect["verb"], "target": entity.name,
+                                 "skipped": selection.get("reason") or "未选中",
+                                 "shelter": selection.get("shelter"),
+                                 **({"random_roll": roll} if roll else {})})
+                    combat.end_hostile_selection(entity, selection)
+                    continue
             spec = _verb_spec(effect, target=entity, actor=actor, amount=amount,
                               source=source)
             if effect["verb"] == "status" and "duration" in effect:
                 spec["duration"] = int(evaluate(effect["duration"], x))
-            result = apply_verb(combat, effect["verb"], spec,
-                                ctx={"timing": "custom_resource", "source": source,
-                                     "actor": actor, "target": entity})
+            try:
+                result = apply_verb(combat, effect["verb"], spec,
+                                    ctx={"timing": "custom_resource", "source": source,
+                                         "actor": actor, "target": entity})
+            finally:
+                if selection is not None:
+                    combat.end_hostile_selection(entity, selection)
             entry = {"verb": effect["verb"], "target": getattr(entity, "name", ""),
                      "amount": amount, "result": _compact(result)}
             if roll:

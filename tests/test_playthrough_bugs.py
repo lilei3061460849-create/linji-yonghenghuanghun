@@ -11,7 +11,7 @@ import os
 import math
 import sys
 
-from tests.setup_support import finish_initial_daowen, hand_priority_to_enemy
+from tests.setup_support import begin_round, finish_initial_daowen, hand_priority_to_enemy
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
@@ -121,7 +121,7 @@ def test_resonance_on_enemy_grants_dest_and_rewrites_next_activation():
     _give_daowen(monster, "脆弱", x=1)
     monster._had_monster_daowen = True
     _put_enemy(engine, monster)
-    engine.execute_action("round_start", {})
+    begin_round(engine)
 
     r = engine.execute_action("use_resonance", {
         "source_daowen": "脆弱", "resonance_type": "反转", "target_ref": "enemy:0",
@@ -134,7 +134,7 @@ def test_resonance_on_enemy_grants_dest_and_rewrites_next_activation():
     assert engine.state.resonance["反转"] == 0
 
     finish_round(engine)
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     hand_priority_to_enemy(engine)
     prepared = engine.execute_action("prepare_monster_phase", {})
     actor = prepared["result"]["actors"][0]
@@ -171,7 +171,7 @@ def test_resonance_no_duplicate_when_caster_already_owns_dest():
     _give_daowen(monster, "脆弱", x=1)
     monster._had_monster_daowen = True
     _put_enemy(engine, monster)
-    engine.execute_action("round_start", {})
+    begin_round(engine)
 
     r = engine.execute_action("use_resonance", {
         "source_daowen": "脆弱", "resonance_type": "反转",
@@ -191,7 +191,7 @@ def test_resonance_fails_without_holder_or_stock():
     monster = Entity(name="白板怪", entity_type="怪物", blood_limit=50, current_hp=50,
                      attack_count=1, attack_power=1)
     _put_enemy(engine, monster)
-    engine.execute_action("round_start", {})
+    begin_round(engine)
 
     r = engine.execute_action("use_resonance", {
         "source_daowen": "狂暴", "resonance_type": "反转", "target_ref": "enemy:0",
@@ -228,7 +228,7 @@ def test_zhesu_overflow_survives_first_round_start():
     engine.execute_action("battle_start", {"relic_choices": {}})
     assert p.current_mana == EXP_MANA
     p.spend_mana(2)
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     assert p.current_mana == EXP_MANA - 2, f"一池制：回始不回填，应仍{EXP_MANA - 2}，实{p.current_mana}"
 
 
@@ -240,12 +240,12 @@ def test_round_start_does_not_refill_mana():
     engine.execute_action("battle_start", {})
     assert p.current_mana == p.mana_limit == EXP_MANA, "战始给满一池"
     p.current_mana = 3
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     assert p.current_mana == 3, f"回始不得回填，实{p.current_mana}"
 
     finish_round(engine)
     assert p.current_mana == 3, f"回终不得清空，实{p.current_mana}"
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     assert p.current_mana == 3, f"下一回始仍是3，实{p.current_mana}"
 
 
@@ -266,7 +266,7 @@ def test_shouyedeng_bonus_is_its_own_slice():
     engine.execute_action("battle_start", {})
     # 满池时授予会被[法限]全额吃掉，先花干净才看得到授予量。
     p.spend_mana(p.current_mana)
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     round_no = engine.state.current_round
     expected = min(EXP_MANA, round_no)
     assert p.current_mana == expected, (
@@ -275,7 +275,7 @@ def test_shouyedeng_bonus_is_its_own_slice():
     assert p.current_mana == expected, "回终不得清空守夜灯已授予的法力"
     # 下一世界回合也没有通用回填；空池时看到的仍只是新一次守夜灯授予。
     p.spend_mana(p.current_mana)
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     assert p.current_mana == min(EXP_MANA, engine.state.current_round)
 
 
@@ -300,7 +300,7 @@ def test_no_shouyedeng_means_no_round_start_bonus():
     engine = _engine("lamp_invalid")
     p = engine.state.player
     engine.execute_action("battle_start", {})
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     assert p.current_mana == EXP_MANA
     finish_round(engine)
     assert p.current_mana == EXP_MANA

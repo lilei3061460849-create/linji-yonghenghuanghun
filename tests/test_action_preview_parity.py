@@ -25,7 +25,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.ai_preview import ActionPreview          # noqa: E402
-from tests.setup_support import finish_initial_daowen  # noqa: E402
+from tests.setup_support import begin_round, finish_initial_daowen  # noqa: E402
 
 # runtime_id / game_id / token / 事件 id 每次构造都不同，属于身份标识而非规则事实。
 _VOLATILE = {"runtime_id", "game_id", "token", "timestamp", "event_id", "parent_event_id"}
@@ -65,7 +65,7 @@ def _new_engine(tmp_path, name: str, seed: int = 4):
     relic = e.state.relics[0].name if e.state.relics else ""
     # 2026-10-13：【三相残韵盘】删除，战始显式决策预填不再需要。
     e.execute_action("battle_start", {"relic_choices": choices})
-    e.execute_action("round_start", {})
+    begin_round(e)
     return e
 
 

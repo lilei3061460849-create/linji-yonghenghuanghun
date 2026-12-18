@@ -12,7 +12,7 @@
   （非法道纹报错，替代旧「应对顺序/闪避速度」这类提交门禁）；
 - 受击消耗品走阵营中立 `auto_use_consumables`
   （tests/test_webapp_lab_faction.py 钉住归属）；
-- 必中锁被动行动的引擎口径见 tests/test_bizhong_daowen_paths.py。
+- 【必中】封锁回合外发动道纹的引擎口径见 tests/test_bizhong_daowen_paths.py。
 """
 import os
 import sys
@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 
 from webapp import lab, server
+from tests.setup_support import begin_round
 
 
 @pytest.fixture
@@ -39,7 +40,8 @@ def duel(tmp_path, monkeypatch):
     server.SESSION["engine"] = engine
     server.SESSION["log"] = []
     server.SESSION["last_world"] = None
-    assert server._execute("round_start", {"relic_choices": {}})["success"]
+    # 此夹具验证玩家侧行动菜单，不验证属性先手；明确使用 A 方优先权。
+    assert begin_round(engine, action_executor=server._execute)["success"]
     return engine
 
 

@@ -4,6 +4,7 @@
 CombatEngine 仍是唯一入口（门面类继承本 Mixin）。
 """
 from __future__ import annotations
+import inspect
 import math
 import weakref
 from typing import Optional, Any
@@ -21,6 +22,7 @@ from ..mechanisms import MECHANISMS, Phase, TriggerBus, TriggerContext
 from ..resolution import KIND_EFFECT, resolution_frame
 from ..personality import remove_personality
 from ..models import MONSTER_MANA_RELIC
+from .daowen_effect_registry import effect_uses_per_hit_selection
 
 
 class MonsterPhaseMixin:
@@ -187,6 +189,8 @@ class MonsterPhaseMixin:
                         continue
                     rewritten_as = (self._resonance_rewrites.get(id(monster)) or {}).get(name)
                     effective_name = rewritten_as or name
+                    if monster.innate_daowen_blocked_by_shufu(effective_name):
+                        continue
                     # 唤潮与蜃景是开放地图专用道纹，不能作为战斗阶段的怪物行动。
                     if effective_name in {"唤潮", "蜃景"}:
                         continue
@@ -339,14 +343,10 @@ class MonsterPhaseMixin:
                 attack_targets = [target for target in attack_targets if target["ref"] == "player:0"]
             for target_option in attack_targets:
                 entity = refs[target_option["ref"]]
-                blood_pact_options = self.blood_shadow_cost_share_options(entity)
+                blood_pact_options = []
                 # 招架已于 2026-12-10 用户裁定删除；只保留闪避等仍有效的防御字段。
                 target_option["can_dodge"] = entity.current_speed > 0
                 target_option["can_parry"] = False
-                target_option["can_blood_shadow"] = (
-                    self.state.side_has(entity, "血影")
-                    and (entity.current_hp > 10 or bool(blood_pact_options)))
-                target_option["blood_shadow_cost_share_target_options"] = blood_pact_options
                 target_option["spell_options"] = self.prepare_spell_reactions(entity, monster)
                 # 2026-12-12 批次一：回锋刀改听当前法力变化，闪避不再触发它，
                 # 因此不再在防御提交里索要「回锋刀目标」；字段保留为空列表以兼容旧读方。
@@ -384,7 +384,7 @@ class MonsterPhaseMixin:
                 "hits_schema": [{
                     "target_ref": [o["ref"] for o in attack_targets],
                     "damage": "非负整数；所有击的总和不得超过damage_budget",
-                    "dodge": "boolean", "parry": "boolean", "blood_shadow": "boolean",
+                    "dodge": "boolean", "parry": "boolean",
                     "dodge_relic_target_ref": "兼容字段：回锋刀已改听法力，闪避不再需要",
                     "spell_choices": "按目标spell_options完整提交",
                 } for _ in range(hit_count)],
@@ -426,7 +426,8 @@ class MonsterPhaseMixin:
         # 出手代价（【聚能】2X 次；【召唤】0 次）：付不起就不公布，与玩家侧
         # available_actions 的候选上限同口径。
         action_cost = int(calc.get("action_cost", 1) or 0)
-        if action_cost > max(0, self.single_round_action_count(caster) - caster.actions_used_this_round):
+        if self.validate_action_budget(
+                caster, action_cost, action_type="use_daowen", allow_zero=True):
             return False
         if calc.get("cost_type") == "消耗" and calc.get("cost", 0) > 0:
             try:
@@ -500,6 +501,10 @@ class MonsterPhaseMixin:
             raise ValueError(f"未知道纹【{name}】")
         rewritten_as = (self._resonance_rewrites.get(id(monster)) or {}).get(name)
         effective_name = rewritten_as or name
+        if monster.innate_daowen_blocked_by_shufu(effective_name):
+            return {"monster": monster.name, "daowen_skipped": name,
+                    "resolves_as": effective_name,
+                    "reason": f"{monster.name}受【束缚】影响，无法发动先天道纹【{effective_name}】"}
         requires_target = self._daowen_requires_target(effective_name)
         target_ref = choice.get("target_ref", "")
         if requires_target:
@@ -587,10 +592,12 @@ class MonsterPhaseMixin:
         elif effective_name == "召唤":
             calc = DaoWenEngine.resolve(effective_name, effective_x, target=target, caster=monster,
                                         creation_mana_limit=choice.get("creation_mana_limit", 0))
-        elif effective_name == "阴阳" and choice.get("hit_damages") is not None:
-            calc = DaoWenEngine.resolve(effective_name, effective_x, target=target,
-                                        caster=monster,
-                                        hit_damages=choice.get("hit_damages"))
+        elif (choice.get("hit_damages") is not None
+              and "hit_damages" in inspect.signature(
+                  DaoWenEngine._registry[effective_name]).parameters):
+            calc = DaoWenEngine.resolve(
+                effective_name, effective_x, target=target, caster=monster,
+                hit_damages=choice.get("hit_damages"))
         else:
             calc = DaoWenEngine.resolve(effective_name, effective_x, target=target, caster=monster)
         # 失忆代价：由提交方在 daowen 里显式给出 forget_daowen（道纹名数组），
@@ -664,13 +671,7 @@ class MonsterPhaseMixin:
         # 攻击与道纹的先后顺序由提交方（AI/操作者）决定，这正是"先攻后纹还是先纹后攻"的取舍。
         hostile = self.state.on_player_side(target) != self.state.on_player_side(monster)
         dodge = choice.get("dodge")
-        blood_shadow = choice.get("blood_shadow", False)
         aoe_dodge_choices: list[tuple[Entity, bool, dict]] = []
-        # 必中：次数型（bizhong_remaining）+ 新必中X 真self-buff（remaining_rounds>0）
-        def _has_real_buff(ent):
-            s = next((s for s in ent.status_effects if s.name == "必中"), None)
-            return bool(s and s.remaining_rounds > 0)
-        must_hit_preview = (self.bizhong_remaining(monster) > 0 or _has_real_buff(monster))
         if effective_name == "波及":
             # 波及X：选择X个[目标]建立/解除波及效果（持续∞）。每个目标显式提交闪避。
             submitted_dodges = choice.get("dodge_targets")
@@ -687,10 +688,8 @@ class MonsterPhaseMixin:
             received: dict[str, dict] = {}
             for entry in submitted_dodges:
                 if (not isinstance(entry, dict) or not isinstance(entry.get("dodge"), bool)
-                        or not isinstance(entry.get("blood_shadow"), bool)
-                        or not isinstance(entry.get("target_ref"), str)
-                        or entry["dodge"] and entry["blood_shadow"]):
-                    raise ValueError("dodge_targets每项必须包含target_ref与布尔值dodge/blood_shadow")
+                        or not isinstance(entry.get("target_ref"), str)):
+                    raise ValueError("dodge_targets每项必须包含target_ref与布尔值dodge")
                 ref = entry["target_ref"]
                 if ref in received or ref not in expected_refs:
                     raise ValueError("波及dodge_targets必须覆盖X个不重复的合法目标")
@@ -701,28 +700,20 @@ class MonsterPhaseMixin:
                 if entity is None or not entity.is_alive or entity is monster:
                     raise ValueError("prepare中的波及目标已失效，请重新prepare_monster_phase")
                 want_dodge = entry["dodge"]
-                if want_dodge and not must_hit_preview and entity.current_speed < 1:
+                if want_dodge and entity.current_speed < 1:
                     raise ValueError(f"{entity.name}速度不足，不能选择闪避")
-                if entry["blood_shadow"] and (must_hit_preview or not self.state.side_has(entity, "血影")
-                                                or entity.current_hp <= 10):
-                    raise ValueError(f"{entity.name}不能使用血影")
                 aoe_dodge_choices.append((entity, want_dodge, entry))
             if dodge not in (None, False):
                 raise ValueError("波及使用dodge_targets，不接受dodge=true")
         elif requires_target and hostile:
-            if not isinstance(dodge, bool) or not isinstance(blood_shadow, bool):
-                raise ValueError(f"道纹【{effective_name}】必须显式提交布尔值dodge/blood_shadow")
-            if dodge and blood_shadow:
-                raise ValueError("不能同时闪避并使用血影")
-            if dodge and not must_hit_preview and target.current_speed < 1:
+            if not isinstance(dodge, bool):
+                dodge = False
+            if dodge and target.current_speed < 1:
                 raise ValueError(f"{target.name}速度不足，不能选择闪避")
-            if blood_shadow and (must_hit_preview or not self.state.side_has(target, "血影")
-                                 or target.current_hp <= 10):
-                raise ValueError(f"{target.name}不能使用血影")
             if choice.get("dodge_targets") not in (None, []):
                 raise ValueError(f"道纹【{effective_name}】不接受dodge_targets")
         else:
-            if (dodge not in (None, False) or blood_shadow not in (None, False)
+            if (dodge not in (None, False)
                     or choice.get("dodge_targets") not in (None, [])):
                 raise ValueError(f"道纹【{effective_name}】当前结算不接受闪避提交")
 
@@ -748,9 +739,11 @@ class MonsterPhaseMixin:
         # prepare 探测与反应后预检（_monster_can_pay_calc_cost）已按同一口径过滤，
         # 这里再守一次预算，超付即整次提交回滚。
         action_cost = max(0, int(calc.get("action_cost", 1) or 0))
-        if monster.actions_used_this_round + action_cost > self.single_round_action_count(monster):
-            raise ValueError(f"{monster.name}剩余出手不足以发动【{name}X={effective_x}】（需{action_cost}次）")
-        monster.actions_used_this_round += action_cost
+        budget_error = self.consume_action_budget(
+            monster, action_cost, action_label=f"【{name}X={effective_x}】",
+            action_type="use_daowen", apply_longxi=False, allow_zero=True)
+        if budget_error:
+            raise ValueError(budget_error["error"])
         # 残韵改写只替换本次结算：不支付源道纹代价，也不将源道纹记为已激活。
         if rewritten_as:
             consumed = self.consume_resonance_rewrite(monster, name)
@@ -776,23 +769,20 @@ class MonsterPhaseMixin:
         self.consume_tamper(monster,tamper_rule)
         self.pay_daowen_cooldown(effective_name,calc,monster)
         aoe_targets_override = None
+        selection = None
         if effective_name == "波及":
             # 波及X：按显式提交逐目标建立/解除波及标记（持续∞，[战终]清除）。
             wave_marked: list[str] = []
             wave_unmarked: list[str] = []
             for entity, want_dodge, entry in aoe_dodge_choices:
-                if must_hit_preview:
-                    # 次数型必中扣1次，状态型必中（monster.has_status("必中")）不扣
-                    if self.bizhong_remaining(monster) > 0:
-                        self.consume_bizhong(monster)
-                    marked = self._toggle_wave_mark(entity, monster, activation_x=effective_x)
-                    (wave_marked if marked else wave_unmarked).append(entity.name)
-                elif entry["blood_shadow"]:
-                    self.pay_numeric_cost(
-                        entity, "生命", 10,
-                        cost_share_target_ref=entry.get("cost_share_target_ref", ""),
-                        cost_context={"timing": "reaction", "source": "血影", "source_type": "relic", "tags": {"active_payment"}})
-                elif want_dodge:
+                selection = self.resolve_selection(monster, entity)
+                if not selection["selected"]:
+                    if selection.get("shelter") is not None:
+                        continue
+                    raise ValueError(f"{entity.name}当前不可被选中")
+                if want_dodge:
+                    if entity.current_speed < 1:
+                        raise ValueError(f"{entity.name}速度不足")
                     self._spend_dodge_speed(entity, entry.get("dodge_relic_target_ref"))
                 else:
                     marked = self._toggle_wave_mark(entity, monster, activation_x=effective_x)
@@ -805,24 +795,19 @@ class MonsterPhaseMixin:
                     "target": target.name, "execution": execution,
                     "trigger_spell_logs": trigger_logs}
         elif requires_target and hostile:
-            if must_hit_preview:
-                if self.bizhong_remaining(monster) > 0:
-                    self.consume_bizhong(monster)
-            elif blood_shadow:
-                self.pay_daowen_numeric_cost(effective_name,calc,monster)
-                self.pay_numeric_cost(
-                    target, "生命", 10,
-                    cost_share_target_ref=choice.get("cost_share_target_ref", ""),
-                    cost_context={"timing": "reaction", "source": "血影", "source_type": "relic", "tags": {"active_payment"}})
-                return (self._monster_post_payment_redemption(
-                            monster, name, effective_x, effective_name, trigger_logs)
-                        or {"monster": monster.name, "daowen_activated": name,
-                            "resolves_as": effective_name, "target": target.name,
-                            "blood_shadow": True, "trigger_spell_logs": trigger_logs})
-            elif dodge and target.has_status("束缚"):
-                # 【束缚】只能施法：道纹提交的闪避同样不可用（与 resolve_attack 同口径）。
-                pass
-            elif dodge:
+            selection = None
+            if not effect_uses_per_hit_selection(effective_name):
+                selection = self.resolve_selection(monster, target)
+                if not selection["selected"]:
+                    if selection.get("shelter") is not None:
+                        return {"monster": monster.name, "daowen_activated": name,
+                                "resolves_as": effective_name, "target": target.name,
+                                "shelter": selection["shelter"],
+                                "execution": {"effects": [], "shelter": selection["shelter"]},
+                                "trigger_spell_logs": trigger_logs}
+                    raise ValueError(f"{target.name}当前不可被选中")
+            # 阴阳逐击选中在效果层处理（每击一次选中+庇护）；不在此处消耗必中次数（必中已改为持续状态）。
+            if dodge:
                 self.pay_daowen_numeric_cost(effective_name,calc,monster)
                 self._spend_dodge_speed(target, choice.get("dodge_relic_target_ref"))
                 return (self._monster_post_payment_redemption(
@@ -864,7 +849,7 @@ class MonsterPhaseMixin:
         """道纹选择的静态 schema 校验（零副作用）。
 
         只校验与执行状态无关的结构/引用/布尔提交；依赖执行后状态的数值
-        （目标当前速度、血影所需生命、本回合已使用集合）留给执行阶段动态
+        （目标当前速度、本回合已使用集合）留给执行阶段动态
         校验 + 快照回滚兜底，避免把"道纹执行会改变的状态"提前固化。
         """
         name = choice.get("name", "")
@@ -875,6 +860,8 @@ class MonsterPhaseMixin:
             raise ValueError(f"未知道纹【{name}】")
         rewritten_as = (self._resonance_rewrites.get(id(monster)) or {}).get(name)
         effective_name = rewritten_as or name
+        if monster.innate_daowen_blocked_by_shufu(effective_name):
+            raise ValueError(f"{monster.name}受【束缚】影响，无法发动先天道纹【{effective_name}】")
         requires_target = self._daowen_requires_target(effective_name)
         target_ref = choice.get("target_ref", "")
         if requires_target:
@@ -894,7 +881,6 @@ class MonsterPhaseMixin:
             self.prepare_bingdong(target, 1, choice.get("freeze_daowen"))
         hostile = self.state.on_player_side(target) != self.state.on_player_side(monster)
         dodge = choice.get("dodge")
-        blood_shadow = choice.get("blood_shadow", False)
         if effective_name == "波及":
             submitted_dodges = choice.get("dodge_targets")
             # DM裁定2026-08-23自适应降X：与执行阶段同一口径（prepare快照）。
@@ -907,10 +893,8 @@ class MonsterPhaseMixin:
             received: dict[str, dict] = {}
             for entry in submitted_dodges:
                 if (not isinstance(entry, dict) or not isinstance(entry.get("dodge"), bool)
-                        or not isinstance(entry.get("blood_shadow"), bool)
-                        or not isinstance(entry.get("target_ref"), str)
-                        or entry["dodge"] and entry["blood_shadow"]):
-                    raise ValueError("dodge_targets每项必须包含target_ref与布尔值dodge/blood_shadow")
+                        or not isinstance(entry.get("target_ref"), str)):
+                    raise ValueError("dodge_targets每项必须包含target_ref与布尔值dodge")
                 ref = entry["target_ref"]
                 if ref in received or ref not in expected_refs:
                     raise ValueError("波及dodge_targets必须提交X个不重复的合法目标")
@@ -918,14 +902,12 @@ class MonsterPhaseMixin:
             if dodge not in (None, False):
                 raise ValueError("波及使用dodge_targets，不接受dodge=true")
         elif requires_target and hostile:
-            if not isinstance(dodge, bool) or not isinstance(blood_shadow, bool):
-                raise ValueError(f"道纹【{effective_name}】必须显式提交布尔值dodge/blood_shadow")
-            if dodge and blood_shadow:
-                raise ValueError("不能同时闪避并使用血影")
+            if not isinstance(dodge, bool):
+                dodge = False
             if choice.get("dodge_targets") not in (None, []):
                 raise ValueError(f"道纹【{effective_name}】不接受dodge_targets")
         else:
-            if (dodge not in (None, False) or blood_shadow not in (None, False)
+            if (dodge not in (None, False)
                     or choice.get("dodge_targets") not in (None, [])):
                 raise ValueError(f"道纹【{effective_name}】当前结算不接受闪避提交")
 
@@ -964,7 +946,7 @@ class MonsterPhaseMixin:
         在任何执行（龙息/守夜灯/道纹/攻击）之前拦截与执行状态无关的非法输入：
           - 道纹选择/目标引用/闪避提交结构（_validate_monster_daowen_schema）
           - attack_actions 数量（vs prepare 快照）
-          - 每次命中的 target_ref/dodge/blood_shadow 布尔/血影资格/回锋刀目标/法术提交
+          - 每次命中的 target_ref/dodge 布尔/回锋刀目标/法术提交
 
         依赖执行后状态的数量校验（hits 命中数、目标当前速度、目标存活性）不在此
         判定——它们必须按执行时的真实状态校验，失败由
@@ -1028,10 +1010,8 @@ class MonsterPhaseMixin:
                     raise ValueError("每个attack_action必须包含hits列表")
                 for hit in attack_action["hits"]:
                     if (not isinstance(hit, dict) or not isinstance(hit.get("dodge"), bool)
-                            or not isinstance(hit.get("blood_shadow"), bool)):
-                        raise ValueError("每次攻击必须显式提交target_ref、dodge与blood_shadow")
-                    if hit["dodge"] and hit["blood_shadow"]:
-                        raise ValueError("同一次判定不能同时闪避并使用血影")
+                        ):
+                        raise ValueError("每次攻击必须显式提交target_ref与dodge")
                     if hit.get("target_ref") not in legal_attack_options:
                         raise ValueError("怪物攻击目标不在prepare合法选项中")
                     target = refs.get(hit.get("target_ref", ""))
@@ -1040,8 +1020,7 @@ class MonsterPhaseMixin:
                     if not self.is_targetable(monster, target):
                         raise ValueError(f"{target.name}当前不可被{monster.name}选中")
                     option = legal_attack_options[hit["target_ref"]]
-                    if hit["blood_shadow"] and not option.get("can_blood_shadow"):
-                        raise ValueError(f"{target.name}不能使用血影")
+                    pass
                     self.validate_spell_reaction_submission(
                         target, monster, hit.get("spell_choices"), refs,
                     )
@@ -1101,14 +1080,18 @@ class MonsterPhaseMixin:
             if ref in submitted:
                 raise ValueError(f"重复提交怪物选择: {ref}")
             submitted[ref] = choice
-        # 死斗交替（对称）：守擂侧每步只结算1个actor，其余本步不动
-        # （逐出手交替与挑战者侧一致，修复守擂方机制性必胜）。
-        # 养蛊场：允许逐个 actor 提交（与死斗同样按「每步只结算 1 个 actor」处理），
-        # 否则先手方会连带结算全场，训练出来的策略会带上出手顺序红利。
-        if len(submitted) != 1 or set(submitted) - set(expected):
+        # 兼容逐个actor交替提交，也允许网页/批处理一次提交完整快照：
+        # 多actor部分提交会使同一批次边界含糊，拒绝并由同token修正重交。
+        refs = set(submitted)
+        expected_refs = set(expected)
+        complete_batch = refs == expected_refs
+        one_actor = len(refs) == 1 and not (refs - expected_refs)
+        if not complete_batch and not one_actor:
+            missing = sorted(expected_refs - refs)
+            extra = sorted(refs - expected_refs)
             raise ValueError(
-                f"交替出手中每次必须且只能提交1个快照内角色的1个行动；"
-                f"收到{sorted(submitted)}，可选{sorted(expected)}")
+                "choices必须提交一个actor的单一行动，或与prepare返回的actors一一对应提交完整批次；"
+                f"缺少{missing}，多余{extra}")
         # 事务一致性（2026-08-19）：先完成全部静态 schema 校验（零副作用），
         # 再执行任何龙息/守夜灯/道纹/攻击。依赖执行后状态的动态校验
         # （hits 命中数、目标速度/存活）在执行阶段进行，失败即快照回滚，
@@ -1128,191 +1111,190 @@ class MonsterPhaseMixin:
     ) -> list[dict]:
         """校验全部通过后的怪物阶段执行（原 resolve_monster_phase 执行体，语义不变）。"""
         refs = self._combat_entity_refs()
+        from ..spell_execution import battlefield_fingerprint
         results: list[dict] = []
         # 守夜灯：改为[回始]授予且不再清空，
         # 故怪物阶段不再有「[敌回始]授予 / [敌回终]清空」这一对动作。
         # 2026-10-03：【爆裂】删除后不再有敌回终专属递减拍（_tick_baolie 已移除）。
         results.extend(prepared["skipped"])
-        for actor_ref in submitted:  # 死斗部分提交：只结算本步提交的actor
+        for actor_ref in submitted:  # 按prepare快照顺序结算本批次全部actor
             monster = refs.get(actor_ref)
             if monster is None or not monster.is_alive:
                 continue
-            choice = submitted[actor_ref]
-            breath = self.apply_opposing_longxi(monster)
-            if breath:
-                results.append({"monster": monster.name, **breath})
-                if not monster.is_alive:
-                    continue
-            activated = self._monster_activated.setdefault(id(monster), set())
-            # 攻击出手数以“道纹结算前”的已激活集合为准：疯狂是[回始]持续效果，
-            # 本回合刚发动时从下回合起生效，prepare列出的 base_attack_actions 也是按
-            # 结算前状态给出的——两处必须一致，否则按 prepare 提交必然失败。
-            activated_before = set(activated)
-
-            dao_choice = choice.get("daowen")
-            if choice.get("daowen_2") is not None:
-                raise ValueError(f"{monster.name}每次只能提交1个行动，不接受daowen_2")
-            options = {o["name"] for o in expected[actor_ref]["daowen_options"]}
-            if not options and dao_choice is not None:
-                raise ValueError(f"{monster.name}本次没有合法道纹选项，daowen必须为null")
-            dao_cast = False
-            for dao_obj in (dao_choice,):
-                if not isinstance(dao_obj, dict):
-                    continue
-                prepared_option = next(
-                    option for option in expected[actor_ref]["daowen_options"]
-                    if option["name"] == dao_obj["name"]
-                )
-                name = prepared_option.get("resolves_as") or dao_obj["name"]
-                selected_x = dao_obj.get("x") if prepared_option.get("x_free") else None
-                if selected_x is not None and (type(selected_x) is not int):
-                    raise ValueError(f"道纹【{name}】的x必须是整数")
-                selections = self.plan_selections(monster, self.selection_count(
-                    name, selected_x or prepared_option["x"], prepared_option.get("requires_target")
-                    or name in ("共罪", "波及")), {"controller_ref": submitter_ref, **dao_obj})
-                dao_result = self._resolve_monster_daowen_choice(
-                    monster, dao_obj, refs, activated, prepared_option,
-                )
-                if dao_result.get("daowen_activated") and not dao_result.get("interrupted_by_spell"):
-                    self.commit_selections(monster, selections)
-                dao_cast = dao_cast or bool(dao_result.get("daowen_activated"))
-                results.append(dao_result)
-                if not monster.is_alive or self.is_redemption_pending(monster):
-                    break
-            if not monster.is_alive or self.is_redemption_pending(monster):
-                continue
-
-            attack_actions = choice.get("attack_actions")
-            # 只交道纹也需要记账：跳过（付不起）或被反应法术打断的发动没有在结算内
-            # 扣过出手，这里按 1 次计，免得同一候选被驱动方反复挑中、回合结算不到头。
-            # 成功发动的出手已在结算内按条文扣过（【聚能】2X、【召唤】0），不再另加。
-            if isinstance(dao_choice, dict) and not dao_cast:
-                monster.actions_used_this_round = max(monster.actions_used_this_round, 1)
-            # 出手数按prepare快照校验：2026-08-17疯狂全局裁定后，状态在本actor
-            # 道纹结算中即盖到全场，若此处按当前状态重算会把"自下回合生效"提前到
-            # 本回合，导致按prepare提交必然失败；快照即契约（两处必须一致）。
-            expected_actions = expected[actor_ref]["base_attack_actions"]
-            # 一次提交只承载一个行动：攻击组要么 0 组（本动作是道纹），要么恰好
-            # 快照给出的那一组（base_attack_actions 次攻击）。
-            if not isinstance(attack_actions, list):
-                raise ValueError("attack_actions必须是列表")
-            if expected_actions <= 0:
-                if attack_actions:
-                    raise ValueError(f"{monster.name}本回合没有合法攻击目标，attack_actions必须为空")
-            elif (len(attack_actions) % expected_actions
-                    or len(attack_actions) // expected_actions > 1):
-                raise ValueError(
-                    f"{monster.name}的attack_actions只能是0或{expected_actions}个")
-            # 出手数按 prepare 快照校验（快照即契约）；但**击数与伤害预算在出手时取当前面板**
-            # ——[攻击次数]＝[当前速度]、[攻击力]＝[当前法力] 都是实时量，本 actor 的道纹
-            # 结算可能已经改过速度/法力，照玩家侧同一口径重取。
-            defense_spend: dict[str, int] = {}
-            # 防御额度按提交前的速度快照计（闪避/招架在结算中会实时扣速度，
-            # 若按实时值再比一次就会把自己花掉的速度重复计入）。
-            speed_snapshot: dict[str, int] = {ref: e.current_speed for ref, e in refs.items()}
-            for action_index, attack_action in enumerate(attack_actions):
-                if not isinstance(attack_action, dict) or not isinstance(attack_action.get("hits"), list):
-                    raise ValueError("每个attack_action必须包含hits列表")
-                # 伤害预算按**每次攻击出手**独立计算（与玩家侧一次攻击一份预算同口径）；
-                # 自由行动下的第二次攻击是另一份预算，不与前一份叠加。
-                allocated_total = 0
-                hits_per_action = max(0, monster.effective_attack_count())
-                damage_budget = hits_per_action * monster.effective_attack_power()
-                hits = attack_action["hits"]
-                if len(hits) != hits_per_action:
-                    raise ValueError(f"{monster.name}每个攻击出手必须提交{hits_per_action}次命中选择")
-                # 【太极】2X：一次攻击行动占 2 次出手（2026-12-02 用户裁定 B，怪物同口径）。
-                if (monster.actions_used_this_round + self.ATTACK_ACTION_COST
-                        > self.single_round_action_count(monster)):
-                    raise ValueError(f"{monster.name}剩余出手不足以支付一次攻击（需{self.ATTACK_ACTION_COST}）")
-                monster.actions_used_this_round += self.ATTACK_ACTION_COST
-                legal_attack_options = {
-                    target["ref"]: target for target in expected[actor_ref]["attack_target_options"]
-                }
-                for hit_index, hit in enumerate(hits):
-                    if not isinstance(hit, dict):
-                        raise ValueError("每次攻击必须是包含target_ref的对象")
-                    # 每击显式提交 damage（伤害分配）与 parry（目标招架：【庇护】衍生道纹）。
-                    # 旧推演稿未带这两项时按「等伤一刀、不招架」补齐（与玩家侧同口径）。
-                    hit.setdefault("damage", monster.effective_attack_power())
-                    hit.setdefault("parry", False)
-                    if (not isinstance(hit.get("damage"), int) or isinstance(hit.get("damage"), bool)
-                            or hit["damage"] < 0):
-                        raise ValueError("每击damage必须是非负整数")
-                    if (not isinstance(hit.get("dodge"), bool) or not isinstance(hit.get("parry"), bool)
-                            or not isinstance(hit.get("blood_shadow"), bool)):
-                        raise ValueError("每次攻击必须显式提交target_ref、dodge、parry与blood_shadow")
-                    if sum((hit["dodge"], hit["parry"], hit["blood_shadow"])) > 1:
-                        raise ValueError("同一次判定只能选择闪避、招架、血影之一")
-                    allocated_total += hit["damage"]
-                    if allocated_total > damage_budget:
-                        raise ValueError(
-                            f"{monster.name}分配总伤害{allocated_total}超过上限{damage_budget}")
-                    if hit.get("target_ref") not in legal_attack_options:
-                        raise ValueError("怪物攻击目标不在prepare合法选项中")
-                    target = refs.get(hit.get("target_ref", ""))
-                    if target is None or not self.state.are_hostile(monster, target):
-                        raise ValueError("怪物攻击target_ref必须是prepare列出的敌对目标")
-                    # 静态预校验后，同阶段先前的道纹可能已让预选目标暂离/失去可选资格
-                    # （例如怪物先封印玩家，再结算自己预选的玩家普攻）。这与预选目标
-                    # 已命零相同：该击跳过，不把整次合法阶段提交回滚成无效行动。
-                    if not self.is_targetable(monster, target):
-                        results.append({"attacker": monster.name, "target": target.name,
-                                        "skipped": "预选目标已不可选中",
-                                        "hit_index": hit_index + 1})
-                        continue
-                    if not target.is_alive:
-                        results.append({"attacker": monster.name, "target": target.name,
-                                        "skipped": "预选目标已命零", "hit_index": hit_index + 1})
-                        continue
-                    _s = next((s for s in monster.status_effects if s.name == "必中"), None)
-                    _real_buff = bool(_s and _s.remaining_rounds > 0)
-                    must_hit = (self.bizhong_remaining(monster) > 0 or _real_buff)
-                    # 次数型必中余号：每次物理判定消耗1次（consume_bizhong 内部无余号时返回False）
-                    if self.bizhong_remaining(monster) > 0:
-                        self.consume_bizhong(monster)
-                    if hit["dodge"] and not must_hit and target.current_speed < 1:
-                        raise ValueError(f"{target.name}速度不足，不能选择闪避")
-                    # 招架已删除：忽略旧参数。
-                    if hit.get("parry"):
-                        hit["parry"] = False
-                    # 一次攻击内同一目标的闪避次数不得超过其当前速度（与玩家侧同口径）。
-                    if hit["dodge"] and not must_hit:
-                        defense_spend[hit["target_ref"]] = (
-                            defense_spend.get(hit["target_ref"], 0) + 1)
-                        if defense_spend[hit["target_ref"]] > speed_snapshot.get(hit["target_ref"], 0):
-                            raise ValueError(f"{target.name}速度不足以完成全部防御")
-                    option = legal_attack_options[hit["target_ref"]]
-                    if hit["blood_shadow"] and not option.get("can_blood_shadow"):
-                        raise ValueError(f"{target.name}不能使用血影")
-                    self.validate_spell_reaction_submission(
-                        target, monster, hit.get("spell_choices"), refs,
-                    )
-                    # 2026-10-11：【无神】已删除，怪物攻击不再有"目标强制改为自身"的重定向
-                    # （连带去掉当年为重定向准备的空反应提交分支）。
-                    attack_target = target
-                    reaction_choices = hit.get("spell_choices")
-                    resolved = self.resolve_attack(
-                        monster, attack_target, dodge=hit["dodge"], parry=hit["parry"],
-                        allocated_damage=hit["damage"],
-                        blood_shadow=hit["blood_shadow"],
-                        spell_choices=reaction_choices, entity_refs=refs,
-                        dodge_relic_target_ref=hit.get("dodge_relic_target_ref"),
-                        cost_share_target_ref=hit.get("cost_share_target_ref", ""),
-                    )
-                    resolved.update({"hit_index": hit_index + 1, "hit_total": hits_per_action,
-                                     "attack_action_index": action_index + 1,
-                                     "new_action": (hit_index == 0)})
-                    results.append(resolved)
+            activity_before = battlefield_fingerprint(self, exclude_mediocrity=True)
+            try:
+                choice = submitted[actor_ref]
+                breath = self.apply_opposing_longxi(monster)
+                if breath:
+                    results.append({"monster": monster.name, **breath})
                     if not monster.is_alive:
+                        continue
+                activated = self._monster_activated.setdefault(id(monster), set())
+                # 攻击出手数以“道纹结算前”的已激活集合为准：疯狂是[回始]持续效果，
+                # 本回合刚发动时从下回合起生效，prepare列出的 base_attack_actions 也是按
+                # 结算前状态给出的——两处必须一致，否则按 prepare 提交必然失败。
+                activated_before = set(activated)
+
+                dao_choice = choice.get("daowen")
+                if choice.get("daowen_2") is not None:
+                    raise ValueError(f"{monster.name}每次只能提交1个行动，不接受daowen_2")
+                options = {o["name"] for o in expected[actor_ref]["daowen_options"]}
+                if not options and dao_choice is not None:
+                    raise ValueError(f"{monster.name}本次没有合法道纹选项，daowen必须为null")
+                dao_cast = False
+                for dao_obj in (dao_choice,):
+                    if not isinstance(dao_obj, dict):
+                        continue
+                    prepared_option = next(
+                        option for option in expected[actor_ref]["daowen_options"]
+                        if option["name"] == dao_obj["name"]
+                    )
+                    name = prepared_option.get("resolves_as") or dao_obj["name"]
+                    selected_x = dao_obj.get("x") if prepared_option.get("x_free") else None
+                    if selected_x is not None and (type(selected_x) is not int):
+                        raise ValueError(f"道纹【{name}】的x必须是整数")
+                    selections = self.plan_selections(monster, self.selection_count(
+                        name, selected_x or prepared_option["x"], prepared_option.get("requires_target")
+                        or name in ("共罪", "波及")), {"controller_ref": submitter_ref, **dao_obj})
+                    dao_result = self._resolve_monster_daowen_choice(
+                        monster, dao_obj, refs, activated, prepared_option,
+                    )
+                    if dao_result.get("daowen_activated") and not dao_result.get("interrupted_by_spell"):
+                        self.commit_selections(monster, selections)
+                    dao_cast = dao_cast or bool(dao_result.get("daowen_activated"))
+                    results.append(dao_result)
+                    if not monster.is_alive or self.is_redemption_pending(monster):
                         break
-                if not monster.is_alive:
-                    break
+                if not monster.is_alive or self.is_redemption_pending(monster):
+                    continue
+
+                attack_actions = choice.get("attack_actions")
+                # 只交道纹也需要记账：跳过（付不起）或被反应法术打断的发动没有在结算内
+                # 扣过出手，这里按 1 次计，免得同一候选被驱动方反复挑中、回合结算不到头。
+                # 成功发动的出手已在结算内按条文扣过（【聚能】2X、【召唤】0），不再另加。
+                if isinstance(dao_choice, dict) and not dao_cast:
+                    monster.actions_used_this_round = max(monster.actions_used_this_round, 1)
+                # 出手数按prepare快照校验：2026-08-17疯狂全局裁定后，状态在本actor
+                # 道纹结算中即盖到全场，若此处按当前状态重算会把"自下回合生效"提前到
+                # 本回合，导致按prepare提交必然失败；快照即契约（两处必须一致）。
+                expected_actions = expected[actor_ref]["base_attack_actions"]
+                # 一次提交只承载一个行动：攻击组要么 0 组（本动作是道纹），要么恰好
+                # 快照给出的那一组（base_attack_actions 次攻击）。
+                if not isinstance(attack_actions, list):
+                    raise ValueError("attack_actions必须是列表")
+                if expected_actions <= 0:
+                    if attack_actions:
+                        raise ValueError(f"{monster.name}本回合没有合法攻击目标，attack_actions必须为空")
+                elif (len(attack_actions) % expected_actions
+                        or len(attack_actions) // expected_actions > 1):
+                    raise ValueError(
+                        f"{monster.name}的attack_actions只能是0或{expected_actions}个")
+                # 出手数按 prepare 快照校验（快照即契约）；但**击数与伤害预算在出手时取当前面板**
+                # ——[攻击次数]＝[当前速度]、[攻击力]＝[当前法力] 都是实时量，本 actor 的道纹
+                # 结算可能已经改过速度/法力，照玩家侧同一口径重取。
+                defense_spend: dict[str, int] = {}
+                # 防御额度按提交前的速度快照计（闪避/招架在结算中会实时扣速度，
+                # 若按实时值再比一次就会把自己花掉的速度重复计入）。
+                speed_snapshot: dict[str, int] = {ref: e.current_speed for ref, e in refs.items()}
+                for action_index, attack_action in enumerate(attack_actions):
+                    if not isinstance(attack_action, dict) or not isinstance(attack_action.get("hits"), list):
+                        raise ValueError("每个attack_action必须包含hits列表")
+                    # 伤害预算按**每次攻击出手**独立计算（与玩家侧一次攻击一份预算同口径）；
+                    # 自由行动下的第二次攻击是另一份预算，不与前一份叠加。
+                    allocated_total = 0
+                    hits_per_action = max(0, monster.effective_attack_count())
+                    damage_budget = hits_per_action * monster.effective_attack_power()
+                    hits = attack_action["hits"]
+                    if len(hits) != hits_per_action:
+                        raise ValueError(f"{monster.name}每个攻击出手必须提交{hits_per_action}次命中选择")
+                    # 【太极】2X：一次攻击行动占 2 次出手（2026-12-02 用户裁定 B，怪物同口径）。
+                    budget_error = self.consume_action_budget(
+                        monster, self.ATTACK_ACTION_COST, action_label="攻击",
+                        action_type="attack", apply_longxi=False)
+                    if budget_error:
+                        raise ValueError(budget_error["error"])
+                    legal_attack_options = {
+                        target["ref"]: target for target in expected[actor_ref]["attack_target_options"]
+                    }
+                    for hit_index, hit in enumerate(hits):
+                        if not isinstance(hit, dict):
+                            raise ValueError("每次攻击必须是包含target_ref的对象")
+                        # 每击显式提交 damage（伤害分配）与 parry（目标招架：【庇护】衍生道纹）。
+                        # 旧推演稿未带这两项时按「等伤一刀、不招架」补齐（与玩家侧同口径）。
+                        hit.setdefault("damage", monster.effective_attack_power())
+                        hit.setdefault("parry", False)
+                        if (not isinstance(hit.get("damage"), int) or isinstance(hit.get("damage"), bool)
+                                or hit["damage"] < 0):
+                            raise ValueError("每击damage必须是非负整数")
+                        if (not isinstance(hit.get("dodge"), bool) or not isinstance(hit.get("parry"), bool)
+                            ):
+                            raise ValueError("每次攻击必须显式提交target_ref、dodge、parry")
+                        if hit["dodge"] and hit["parry"]:
+                            raise ValueError("同一次判定只能选择闪避或招架之一")
+                        allocated_total += hit["damage"]
+                        if allocated_total > damage_budget:
+                            raise ValueError(
+                                f"{monster.name}分配总伤害{allocated_total}超过上限{damage_budget}")
+                        if hit.get("target_ref") not in legal_attack_options:
+                            raise ValueError("怪物攻击目标不在prepare合法选项中")
+                        target = refs.get(hit.get("target_ref", ""))
+                        if target is None or not self.state.are_hostile(monster, target):
+                            raise ValueError("怪物攻击target_ref必须是prepare列出的敌对目标")
+                        # 静态预校验后，同阶段先前的道纹可能已让预选目标暂离/失去可选资格
+                        # （例如怪物先封印玩家，再结算自己预选的玩家普攻）。这与预选目标
+                        # 已命零相同：该击跳过，不把整次合法阶段提交回滚成无效行动。
+                        if not self.is_targetable(monster, target):
+                            results.append({"attacker": monster.name, "target": target.name,
+                                            "skipped": "预选目标已不可选中",
+                                            "hit_index": hit_index + 1})
+                            continue
+                        if not target.is_alive:
+                            results.append({"attacker": monster.name, "target": target.name,
+                                            "skipped": "预选目标已命零", "hit_index": hit_index + 1})
+                            continue
+                        must_hit = False
+                        if hit["dodge"] and target.current_speed < 1:
+                            raise ValueError(f"{target.name}速度不足，不能选择闪避")
+                        # 招架已删除：忽略旧参数。
+                        if hit.get("parry"):
+                            hit["parry"] = False
+                        # 一次攻击内同一目标的闪避次数不得超过其当前速度（与玩家侧同口径）。
+                        if hit["dodge"] and not must_hit:
+                            defense_spend[hit["target_ref"]] = (
+                                defense_spend.get(hit["target_ref"], 0) + 1)
+                            if defense_spend[hit["target_ref"]] > speed_snapshot.get(hit["target_ref"], 0):
+                                raise ValueError(f"{target.name}速度不足以完成全部防御")
+                        self.validate_spell_reaction_submission(
+                            target, monster, hit.get("spell_choices"), refs,
+                        )
+                        attack_target = target
+                        reaction_choices = hit.get("spell_choices")
+                        resolved = self.resolve_attack(
+                            monster, attack_target, dodge=hit["dodge"], parry=hit["parry"],
+                            allocated_damage=hit["damage"],
+                            spell_choices=reaction_choices, entity_refs=refs,
+                            dodge_relic_target_ref=hit.get("dodge_relic_target_ref"),
+                            cost_share_target_ref=hit.get("cost_share_target_ref", ""),
+                        )
+                        resolved.update({"hit_index": hit_index + 1, "hit_total": hits_per_action,
+                                         "attack_action_index": action_index + 1,
+                                         "new_action": (hit_index == 0)})
+                        results.append(resolved)
+                        if not monster.is_alive:
+                            break
+            finally:
+                if battlefield_fingerprint(self, exclude_mediocrity=True) != activity_before:
+                    monster.net_change_this_round = True
         # Only after all submitted attacks/casts: automatic items cannot invalidate
         # their explicit target/hit/budget snapshots. Still inside the transaction.
         from ..npc_consumables import AUTONOMOUS_SUBMITTER, auto_use_consumables
         for actor_ref in submitted:
-            results.extend(auto_use_consumables(self, refs.get(actor_ref),
+            actor = refs.get(actor_ref)
+            before_auto = battlefield_fingerprint(self, exclude_mediocrity=True)
+            results.extend(auto_use_consumables(self, actor,
                                                 submitter_ref=AUTONOMOUS_SUBMITTER))
+            if (actor is not None
+                    and battlefield_fingerprint(self, exclude_mediocrity=True) != before_auto):
+                actor.net_change_this_round = True
         return results
 

@@ -3,13 +3,14 @@ import pytest
 from engine.daowen import DaoWenEngine
 from engine.models import StatusEffect, Relic
 from tests.test_daowen_wiring import _engine, _give, _monster
+from tests.setup_support import hand_priority_to_player
 
 
 def setup(suffix):
     e = _engine('huixiang_' + suffix)
     _give(e.state.player, '回响')
     t = _monster(e, '回响靶')
-    e.execute_action('round_start', {})
+    hand_priority_to_player(e)
     e.state.player.mana_limit = 100
     e.state.player.current_mana = 100
     return e, e.state.player, t

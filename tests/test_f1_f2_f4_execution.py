@@ -293,18 +293,30 @@ def test_zhenhun_nail_shackles_and_optional_zero_mana():
     engine = _setup()
     engine.state.consumables = [Consumable("镇魂铁钉", "束缚", 3, 3)]
     m = _add_monster(engine)
+    # 让靶怪显式持有一个先天道纹与一个后天道纹，用于区分束缚口径。
+    from engine.models import DaoWen, DaoWenInstance
+    if "化力" not in m.dao_wen:
+        m.dao_wen["化力"] = DaoWenInstance(DaoWen(name="化力", formula="化力X", cost_type="消耗", cost_formula="X", effect_formula=""), x_value=1)
+    if "杀伐" not in m.dao_wen:
+        m.dao_wen["杀伐"] = DaoWenInstance(DaoWen(name="杀伐", formula="杀伐X", cost_type="消耗", cost_formula="X", effect_formula=""), x_value=1)
     r = engine.execute_action("use_relic", {"name": "镇魂铁钉", "target_ref": "enemy:0"})
     assert r["success"], r
     assert m.has_status("束缚")
     assert engine.state.consumables[0].current_uses == 2
-    # 规则正文：束缚X「使[目标]无法发动道纹（含以攻击行动发动的【太极】），持续X」（2026-12-06 裁定）。
-    # 它不夺走出手，也不禁止施法与消耗品，所以目标仍然可以行动。
+    # 2026-12-13 裁定：束缚X「目标无法使用先天道纹，持续X」。
+    # 它不夺走出手，也不禁止施法与消耗品，所以目标仍然可以行动；后天道纹也不被禁止。
     assert engine.combat.can_act(m)
     engine.state.duel_turn = "opponent_side"  # 交替出手：轮到怪物侧才能提交它的道纹
-    blocked = engine.execute_action("use_daowen", {
+    blocked_innate = engine.execute_action("use_daowen", {
+        "actor_ref": f"enemy:{engine.state.enemies.index(m)}",
+        "daowen_name": "化力", "x": 1, "target_ref": "player:0"})
+    assert blocked_innate["success"] is False and "束缚" in blocked_innate["error"]
+    # 后天道纹不受束缚限制（2026-12-13 裁定）。这里不要求杀伐最终成功（可能因其他条件失败），
+    # 只要求失败原因不是束缚。
+    not_blocked = engine.execute_action("use_daowen", {
         "actor_ref": f"enemy:{engine.state.enemies.index(m)}",
         "daowen_name": "杀伐", "x": 1, "target_ref": "player:0"})
-    assert blocked["success"] is False and "束缚" in blocked["error"]
+    assert not (not_blocked.get("success") is False and "束缚" in str(not_blocked.get("error", "")))
     # 非轮回者目标拒绝法力归零
     r = engine.execute_action(
         "use_relic", {"name": "镇魂铁钉", "target_ref": "enemy:0", "zero_mana": True})

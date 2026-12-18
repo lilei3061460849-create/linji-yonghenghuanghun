@@ -3,13 +3,14 @@ import pytest
 from engine.daowen import DaoWenEngine
 from engine.models import StatusEffect
 from tests.test_daowen_wiring import _engine, _give, _monster
+from tests.setup_support import hand_priority_to_player
 
 
 def setup(suffix):
     e=_engine('cuangai_'+suffix);p=e.state.player
     _give(p,'篡改');_give(p,'杀伐')
     a=_monster(e,'原靶',hp=100);b=_monster(e,'改靶',hp=100)
-    e.execute_action('round_start',{})
+    hand_priority_to_player(e)
     p.current_hp=p.blood_limit=100
     return e,p,a,b
 

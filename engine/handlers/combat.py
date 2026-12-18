@@ -18,6 +18,7 @@ from ..gamedata import INNATE_DAOWEN
 from ..enums import (CombatSubphase, EffectPolarity, EffectScope, GamePhase,
                      TriggerTiming)
 from ..models import Entity, StatusEffect
+from ..monster_phase_contract import MONSTER_PHASE_SUBMISSION_INSTRUCTION
 from ..npc_consumables import auto_use_consumables
 from ..yaoguai import find_owned_yaoguai, owned_yaoguai
 
@@ -56,8 +57,8 @@ class CombatHandlersMixin:
     def _action_prepare_monster_phase(self, params: dict) -> dict:
         """第一阶段：只返回合法选项，绝不替AI选择道纹、目标或闪避。
 
-        只枚举当前敌方优先权下的一个真实行动；侧回终由中央行动路径
-        在该方确实结束或耗尽本回合行动能力时结算，不在准备阶段提前触发。
+        返回当前敌方优先权下所有可行动者的快照；可以逐个actor提交，也可提交完整批次。
+        侧回终由中央行动路径在该方确实结束或耗尽本回合行动能力时结算，不在准备阶段提前触发。
         """
         if self.state.pending_monster_phase:
             return {"success": False, "error": "已有待提交的怪物阶段决策"}
@@ -113,7 +114,7 @@ class CombatHandlersMixin:
         self.state.combat_subphase = CombatSubphase.MONSTER_ACTIONS.value
         return {"success": True, "action": "准备怪物阶段",
                 "result": {"token": token, "spell_logs": spell_logs, **options},
-                "instruction": "请为每个actors条目提交完整选择后调用resolve_monster_phase"}
+                "instruction": MONSTER_PHASE_SUBMISSION_INSTRUCTION}
 
     def _monster_phase_submitter(self, choices, explicit_ref: str) -> str:
         """兼容由玩家客户端代交目标的旧请求；不代交行动选择。"""
@@ -173,8 +174,8 @@ class CombatHandlersMixin:
         # 【敌回终】由中央侧回终结算在该方真正失去行动能力时触发；
         # 单个怪物行动结束不等于整个敌方回合结束。
         enemy_round_end_spells = []
-        # 一次 resolve 只结算 1 个行动者的 1 个行动（严格交替），所以结算后的子阶段
-        # 只由一条通用规则决定：任一侧还有能出手的参战者，就回到 player_actions
+        # resolve 可逐个提交一个actor，也可把prepare快照中的全部actor组成完整批次；
+        # 结算后的子阶段只由一条通用规则决定：任一侧还有能出手的参战者，就回到 player_actions
         # 继续交替；双方都没有余手才进入 await_round_end。
         # 死斗、养蛊场、普通战斗共用这一条——不再按模式分支。
         # 【逃离】达标的行动会在结算里直接脱战（phase 已回到 pre_battle）：
@@ -250,13 +251,10 @@ class CombatHandlersMixin:
                     extra["controller_ref"] = params.get("controller_ref") or "player:0"
                 if name == "变形":
                     extra["identity"] = "造物"
-                if name == "阴阳":
-                    # 默认逐击分配：X 次，每次 X 点（总和 X²，满足上限）。
-                    extra["hit_damages"] = [daowen_x] * daowen_x
                 use = self._execute_nested_action("use_daowen", {
                     "actor_ref": ally_ref, "daowen_name": name, "x": daowen_x,
                     "target_ref": params.get("target_ref") or f"enemy:{self.state.enemies.index(target)}",
-                    "dodge": False, "blood_shadow": False, "trigger_spell_choices": {}, **extra})
+                    "dodge": False, "trigger_spell_choices": {}, **extra})
                 if use.get("success"):
                     return {"kind": "daowen", "name": name, "target": target.name,
                             "x": daowen_x, "detail": use.get("result")}
@@ -402,7 +400,7 @@ class CombatHandlersMixin:
                     "actor_ref": ally_ref, "daowen_name": daowen, "x": daowen_x,
                     "controller_ref": params.get("controller_ref") or "player:0",
                     "target_ref": target_ref,
-                    "dodge": False, "blood_shadow": False, "trigger_spell_choices": {}})
+                    "dodge": False, "trigger_spell_choices": {}})
                 if not use.get("success"):
                     return use
                 return {"success": True, "action": f"命令{ally.name}发动{daowen}",
@@ -740,8 +738,9 @@ class CombatHandlersMixin:
         # DM裁定 2026-09-09：法力不再每[回始]回填，改为**一池制**——[战始]给满
         # 等同[法限]的一池，整场只出不进，[战终]复原（与[速度]同口径）。
         # 先赋值再结算战始遗物，遗物额外法力因此叠在满池之上，不会被赋值冲掉。
-        if self.state.player and self.state.player.is_alive:
-            self.state.player.current_mana = self.state.player.mana_limit
+        # 一池制适用于所有参战者，不只轮回者；怪物的【某人的偏爱】仍在后续回始补充。
+        for entity in self.state.get_all_player_side() + self.state.active_enemies():
+            entity.current_mana = entity.mana_limit
         # 本场实体（含战始抽出的怪物与轮回者）全部重绑失血拦截钩子；
         # 深拷贝快照与读档会剔除弱引用，不重绑则【脆弱】/【庇护】静默失效。
         self.combat._bind_intercept_hooks()
@@ -930,11 +929,8 @@ class CombatHandlersMixin:
             self.combat.release_battle_ice(entity)
             entity.status_effects = [s for s in entity.status_effects
                                      if s.scope in persistent_scopes]
-            # 账本清空一律走唯一入口（引擎/机制两层的口径都从 ledger 模块取）
-            entity.current_speed = entity.speed_limit
-            # DM裁定 2026-09-09：法力与速度同口径——只在[战终]复原（[回始]不再回填）。
-            if entity.entity_type == "轮回者":
-                entity.current_mana = entity.mana_limit
+            # 当前法力/速度的复原放在作用域回滚之后，避免先按临时上限补满、
+            # 再回滚上限时只被下压、不随恢复后的上限补回。
             entity.is_flying = False
             entity.hp_lost_this_round = 0
             entity.actions_used_this_round = 0
@@ -951,6 +947,11 @@ class CombatHandlersMixin:
                     delattr(entity, attr)
         scoped_rollbacks = self.state.rollback_scoped_effects(EffectScope.BATTLE.value)
         self.state.rollback_scoped_effects(EffectScope.ROUND.value)
+        # 先回滚局内/回合内上限变化，再按最终上限复原当前资源。
+        # 否则临时降低法限/速限时，先补到临时上限、后恢复上限，会留下未补满的资源。
+        for entity in all_characters:
+            entity.current_speed = entity.speed_limit
+            entity.current_mana = entity.mana_limit
         # 生命周期（Part 6）：battle 作用域的法术绑定随战终失效。
         # 必须在【战终】全局法术结算之后执行（上面 spell_logs），
         # 否则战终法术自己要用的 battle 法术会先被清掉。

@@ -12,6 +12,7 @@ import os
 from engine.daowen import DaoWenEngine
 from engine.models import DaoWen, DaoWenInstance, Relic
 from tests.test_daowen_wiring import _engine, _give, _monster
+from tests.setup_support import hand_priority_to_player
 
 
 def setup(suffix, shards=100):
@@ -22,7 +23,7 @@ def setup(suffix, shards=100):
     m = _monster(e, '靶怪' + suffix, hp=200)
     m.relics = [Relic('防弹插板', '伤害减半')]
     e.state.shards = shards
-    e.execute_action('round_start', {})
+    hand_priority_to_player(e)
     return e, p, m
 
 

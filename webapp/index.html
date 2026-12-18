@@ -1214,7 +1214,7 @@ function renderBattle(){
         ? `当前行动方：B 方（${foesAlive.map(c => c.name).join("、") || "无存活单位"}）`
         : "当前行动方：A 方";
     body.append(el("div","banner", turnText + " · 推演模式（不用 AI，双方都由你操作）"));
-    body.append(el("div","hint", "先手＝速限→法限→血限→当前生命（大者先）；四项全同则随机首手、之后交替。"
+    body.append(el("div","hint", "先手＝法限→血限→当前生命（大者先）；三项全同则随机首手、之后交替。"
       + "每名角色每回合基础 1 次出手，攻击的击数＝当前速度。轮到谁就点谁名字旁的「行动」。"));
   }
   for (const c of b.combatants){
@@ -1746,7 +1746,7 @@ function renderSingleTab(actorRef){
       row.append(box);
     }
     const checks = {};
-    for (const [key, label] of [["dodge", "闪避"], ["blood_shadow", "血影"]]){
+    for (const [key, label] of [["dodge", "闪避"]]){
       if (!(key in sch)) continue;
       const lab = el("label"); lab.style.marginRight = "10px";
       const cb = el("input"); cb.type = "checkbox";

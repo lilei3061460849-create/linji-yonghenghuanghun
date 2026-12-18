@@ -1,11 +1,11 @@
-"""【束缚】禁止目标发动一切道纹（含以攻击行动发动的【太极】）的回归测试。
+"""【束缚】禁止目标发动先天道纹（2026-12-13 用户裁定）。
 
-2026-12-06 用户裁定：【束缚】不设太极豁免；受束缚角色仍可施法流程、闪避与使用物品，
-但临时主动发动【招架】（道纹）与【太极】攻击都被拒绝。
+束缚只禁止发动先天道纹，不禁止后天道纹、施法流程、闪避与使用物品。
 """
 
 from engine.daowen import DaoWenEngine
-from engine.models import Consumable, Entity, StatusEffect
+from engine.models import Consumable, DaoWen, DaoWenInstance, Entity, StatusEffect
+from tests.monster_phase_support import resolve_monster_phase
 from tests.test_reincarnator_basic_attack import _engine
 
 
@@ -25,14 +25,13 @@ def _bound_engine(tmp_path, suffix="innate_only"):
     return engine, player, target
 
 
-def test_shufu_calculation_forbids_all_daowen_including_taiji():
+def test_shufu_calculation_forbids_only_innate_daowen():
     target = Entity(name="目标", entity_type="轮回者")
     calc = DaoWenEngine.calculate_shufu(3, target=target)
     assert calc["duration"] == 3
-    # 2026-12-09 攻击流程/【太极】删除后，效果文本只声明「无法发动道纹」；
-    # 束缚不设豁免的口径不变（含道纹在内的一切道纹发动都被禁）。
-    assert "无法发动道纹" in calc["effect"]
-    assert "无法发动道纹" in calc["summary"]
+    # 2026-12-13 用户裁定：束缚只禁止发动先天道纹，不禁止后天道纹。
+    assert "无法发动先天道纹" in calc["effect"]
+    assert "无法发动先天道纹" in calc["summary"]
     assert "持续3" in calc["summary"]
 
 
@@ -50,19 +49,28 @@ def test_bound_actor_can_take_other_actions_and_is_not_cast_only(tmp_path):
 
 
 def test_bound_actor_cannot_activate_innate_daowen_directly(tmp_path):
-    engine, _player, _target = _bound_engine(tmp_path)
+    engine, player, _target = _bound_engine(tmp_path)
+    # 化力是先天道纹，应被束缚阻止。
+    player.dao_wen["化力"] = player.dao_wen.get("化力") or DaoWenEngine.register_all() or player.dao_wen.get("化力")
+    # 确保持有先天道纹
+    if "化力" not in player.dao_wen:
+        from engine.models import DaoWen, DaoWenInstance
+        player.dao_wen["化力"] = DaoWenInstance(DaoWen(name="化力", formula="", cost_type="消耗", cost_formula="X", effect_formula=""), x_value=1)
     direct = engine.execute_action("use_daowen", {
-        "daowen_name": "杀伐", "x": 1, "target_ref": "enemy:0",
+        "daowen_name": "化力", "x": 1, "target_ref": "enemy:0",
     })
     assert not direct["success"], direct
-    assert "无法发动道纹" in direct["error"]
+    assert "无法发动先天道纹" in direct["error"]
 
-    via_cast = engine.execute_action("cast", {
-        "kind": "daowen", "daowen_name": "杀伐", "x": 1,
-        "target_ref": "enemy:0",
+
+def test_bound_actor_can_still_activate_acquired_daowen(tmp_path):
+    """2026-12-13 裁定：束缚只禁先天道纹，后天道纹可正常发动。"""
+    engine, player, target = _bound_engine(tmp_path, "acquired")
+    # 杀伐不是先天道纹，束缚下应可发动
+    result = engine.execute_action("use_daowen", {
+        "daowen_name": "杀伐", "x": 1, "target_ref": "enemy:0",
     })
-    assert not via_cast["success"], via_cast
-    assert "无法发动道纹" in via_cast["error"]
+    assert result["success"], result
 
 
 def test_bound_actor_can_still_cast_spell_flow(tmp_path):

@@ -179,8 +179,10 @@ class TacticalAI:
         # 2026-09-10：出手次数不再由速度换算，改读 action_count（全体角色基础1次，
         # 遗物/无力/蓄锐·增的修正已含在属性里；朋友/员工不再按攻次算）。
         # 沿用 ceil(速限/3) 会让 AI 按旧口径估预算，法力分配跟着算错。
-        total = max(1, self.player.action_count)
-        return max(0, total - getattr(self.player, "actions_used_this_round", 0))
+        total = self.engine.combat.single_round_action_count(self.player)
+        remaining = max(0, total - getattr(self.player, "actions_used_this_round", 0))
+        cost_per_action = 1 + max(0, int(getattr(self.player, "action_cost_penalty", 0) or 0))
+        return remaining // cost_per_action
 
     def mana_budget(self) -> int:
         """按剩余出手次数均分法力，避免一次梭哈导致后续出手闲置。"""
@@ -569,7 +571,7 @@ class TacticalAI:
         return out
 
     def _params(self, name: str, x: int, target: Optional[str]) -> dict:
-        p: dict = {"daowen_name": name, "x": x, "dodge": False, "blood_shadow": False}
+        p: dict = {"daowen_name": name, "x": x, "dodge": False}
         if self._actor_ref:
             p["actor_ref"] = self._actor_ref   # 守擂者视角：所有道纹都指定施法者
         if target and name != "波及":
@@ -593,7 +595,7 @@ class TacticalAI:
             # 视角重定向：波及目标是「本 AI 视角的敌人」；普通视角取非玩家侧，守擂视角取挑战者侧。
             enemy_ids = {id(e) for e in self.alive_enemies()}
             candidates = [
-                {"target_ref": ref, "dodge": False, "blood_shadow": False}
+                {"target_ref": ref, "dodge": False}
                 for ref, entity in refs.items()
                 if entity.is_alive and id(entity) in enemy_ids
             ]
@@ -1417,7 +1419,13 @@ class TacticalAI:
                 return None
         elif p.current_hp > p.blood_limit * 0.4:
             return None
-        for item in list(self.engine.state.consumables):
+        pool = list(self.engine.state.consumables)
+        seen = {id(x) for x in pool}
+        for r in list(self.engine.state.relics):
+            if id(r) not in seen and r.__class__.__name__ == "Consumable":
+                pool.append(r)
+                seen.add(id(r))
+        for item in pool:
             if getattr(item, "current_uses", 0) <= 0:
                 continue
             params = {"name": item.name}

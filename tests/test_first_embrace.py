@@ -1,19 +1,15 @@
 """
-pytest 风格测试 - 里程碑：初拥之夜（9选1特殊事件）
+pytest 风格测试 - 里程碑：初拥之夜（8选1特殊事件）
 
-原文（FIRST_EMBRACE_OPTIONS，见 engine/api.py）：
-由终音法器"猩红尖牙"强制触发，也可能在其他场景下被再次触发（封存血脉保留触发权）。
-1~8每项限选1次，选择后立即回复30%当前[血限]；选项5【真理】为专属道纹，其余项目为遗物；9号"封存血脉"不消耗触发权、可重复触发。
+2026-12-13 裁定：血影机制删除，初拥之夜对应选项一并移除，后续选项顺延。
 
-覆盖范围：choose_first_embrace 的门槛校验 + 9个选项各自的具体机制效果。
-运行方式：
-    python -m pytest tests/test_first_embrace.py -v
+覆盖范围：choose_first_embrace 的门槛校验 + 各选项机制效果。
 """
 import math
 import os
 import sys
 
-from tests.setup_support import finish_initial_daowen, grant_extra_actions
+from tests.setup_support import begin_round, finish_initial_daowen, grant_extra_actions
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
@@ -63,7 +59,7 @@ def _start_battle_with_enemy(engine, hp=50):
     engine.state.enemies.clear()
     enemy = Entity(name="怪物甲", entity_type="怪物", blood_limit=hp, current_hp=hp)
     engine.state.enemies.append(enemy)
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     return enemy
 
 
@@ -83,7 +79,7 @@ def test_choose_without_pending_rejected():
 
 
 def test_choice_out_of_range_rejected():
-    """边界：choice必须在1~9之间"""
+    """边界：choice必须在1~8之间"""
     engine = _new_engine(dbsuffix="gate2")
     engine.state.pending_first_embrace = True
     assert engine.execute_action("choose_first_embrace", {"choice": 0})["success"] is False
@@ -117,8 +113,8 @@ def test_truth_cannot_be_embedded_as_a_spell_step():
             engine.combat._combat_entity_refs())
 
 
-def test_cannot_reselect_same_trait_1_to_8():
-    """错误输入：1~8号每项限选1次，重复选择被拒绝；9号不受此限制"""
+def test_cannot_reselect_same_trait_1_to_7():
+    """错误输入：1~7号每项限选1次，重复选择被拒绝；8号不受此限制"""
     engine = _new_engine(dbsuffix="gate3")
     r1 = _grant(engine, 1)
     assert r1["success"] is True
@@ -132,10 +128,10 @@ def test_cannot_reselect_same_trait_1_to_8():
     assert r5_dup["success"] is False
     assert "已经选过" in r5_dup["error"]
 
-    r9a = _grant(engine, 9)
-    assert r9a["success"] is True
-    r9b = _grant(engine, 9)
-    assert r9b["success"] is True, "9号可重复选择"
+    r8a = _grant(engine, 8)
+    assert r8a["success"] is True
+    r8b = _grant(engine, 8)
+    assert r8b["success"] is True, "8号可重复选择"
 
 
 def test_heal_30_percent_blood_limit_on_choice():
@@ -143,15 +139,15 @@ def test_heal_30_percent_blood_limit_on_choice():
     engine = _new_engine(dbsuffix="heal")
     player = engine.state.player
     player.current_hp = 1
-    r = _grant(engine, 7)  # 血影
+    r = _grant(engine, 1)
     expected = math.ceil(player.blood_limit * 0.3)
     assert r["result"]["healed"] == min(expected, player.blood_limit - 1)
 
 
-def test_option9_seal_blood_lineage_retains_trigger_right():
-    """正常路径：9号封存血脉不获得血脉，也不清空pending_first_embrace（保留再次触发权）"""
-    engine = _new_engine(dbsuffix="opt9")
-    r = _grant(engine, 9)
+def test_option8_seal_blood_lineage_retains_trigger_right():
+    """正常路径：8号封存血脉不获得血脉，也不清空pending_first_embrace（保留再次触发权）"""
+    engine = _new_engine(dbsuffix="opt8")
+    r = _grant(engine, 8)
     assert r["success"] is True
     assert r["result"]["trait"] == "封存血脉"
     assert engine.state.first_embrace_traits == []
@@ -181,7 +177,7 @@ def test_option1_blood_lineage_heals_when_damage_dealt_else_bleeds_20():
     assert player.current_hp > hp_before_heal
 
     # 第二回合不出手，应改为流血
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     hp_before_bleed = player.current_hp
     r2 = finish_round(engine)
     bleed_effects = [e for e in r2["result"]["effects"] if e["type"] == "blood_lineage_bleed"]
@@ -225,7 +221,7 @@ def test_option2_immortal_body_halves_blood_limit_and_blocks_growth():
     assert player.current_mana == player.mana_limit, \
         f"不朽之躯获得的法力不得超过法限：当前{player.current_mana} 法限{player.mana_limit}"
     engine.state.enemies.clear()
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     assert player.current_mana == player.mana_limit, \
         f"回始获得法限后仍钳在法限：当前{player.current_mana} 法限{player.mana_limit}"
     engine.combat._dispatch_phase(Phase.ROUND_INCREASE, target=player)
@@ -256,6 +252,23 @@ def test_option3_grants_wing_consumable_not_relic():
     assert (wing.current_uses, wing.max_uses) == (3, 3)
     assert "血翼" not in [x.name for x in engine.state.relics]
     assert "血翼" not in engine.state.first_embrace_traits
+    assert engine.state.first_embrace_history == ["血翼"]
+
+
+def test_option3_cannot_be_reselected_after_consumable_is_gone():
+    """血翼被消耗/移除后，历史选择仍阻止再次领取。"""
+    engine = _new_engine(dbsuffix="wing_once")
+    assert _grant(engine, 3)["success"]
+    engine.state.consumables.clear()  # 模拟旧机制/外部效果移除已耗尽消耗品
+
+    snapshot = engine._serialize_full_character()
+    assert snapshot["first_embrace_history"] == ["血翼"]
+    assert engine.state.to_dict()["first_embrace_history"] == ["血翼"]
+
+    duplicate = _grant(engine, 3)
+    assert duplicate["success"] is False
+    assert "已经选过" in duplicate["error"]
+    assert not any(item.name == "血翼" for item in engine.state.consumables)
 
 
 def test_wing_consumable_active_use_grants_flight():
@@ -263,7 +276,7 @@ def test_wing_consumable_active_use_grants_flight():
     engine = _new_engine(dbsuffix="wing_use")
     engine.state.consumables.append(make_wing_item("血翼"))
     engine.execute_action("battle_start", {})
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     player = engine.state.player
     r = engine.execute_action("use_relic", {"name": "血翼", "mode": "fly"})
     assert r["success"], r
@@ -278,7 +291,7 @@ def test_wing_consumable_boundary_depleted_is_unusable_but_not_destroyed():
     wing.current_uses = 0
     engine.state.consumables.append(wing)
     engine.execute_action("battle_start", {})
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     r = engine.execute_action("use_relic", {"name": "血翼", "mode": "fly"})
     assert r["success"] is False
     assert any(c.name == "血翼" and c.is_depleted for c in engine.state.consumables)
@@ -289,7 +302,7 @@ def test_wing_consumable_recharges_every_full_blood_limit_lost():
     engine = _new_engine(dbsuffix="wing_recharge")
     engine.state.consumables.append(make_wing_item("血翼"))
     engine.execute_action("battle_start", {})
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     player = engine.state.player
     wing = next(c for c in engine.state.consumables if c.name == "血翼")
     wing.current_uses = 1
@@ -305,7 +318,7 @@ def test_wing_consumable_recharge_caps_at_max_durability():
     engine = _new_engine(dbsuffix="wing_cap")
     engine.state.consumables.append(make_wing_item("血翼"))
     engine.execute_action("battle_start", {})
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     player = engine.state.player
     wing = next(c for c in engine.state.consumables if c.name == "血翼")
     engine.combat.pay_numeric_cost(player, "流血", player.blood_limit)
@@ -346,12 +359,12 @@ def test_option4_error_target_not_weaker_or_missing():
     assert r2["success"] is False
 
 
-def test_option8_blood_feast_kills_chizu_and_heals_equal_amount():
+def test_option7_blood_feast_kills_chizu_and_heals_equal_amount():
     """正常路径：命零一名赤族，自身获得等同其当前生命的回复"""
     engine = _new_engine(dbsuffix="feast")
     player = engine.state.player
     _grant(engine, 4)
-    _grant(engine, 8)
+    _grant(engine, 7)
     _start_battle_with_enemy(engine, hp=5)
     engine.execute_action("enslave_as_chizu", {"target_ref": "enemy:0"})
     chizu = next(f for f in engine.state.friends if f.name == "怪物甲")
@@ -370,7 +383,7 @@ def test_option8_error_without_trait_or_invalid_chizu():
     engine = _new_engine(dbsuffix="feast_err")
     r = engine.execute_action("blood_feast", {"target_ref": "friend:99"})
     assert r["success"] is False
-    _grant(engine, 8)
+    _grant(engine, 7)
     r2 = engine.execute_action("blood_feast", {"target_ref": "friend:99"})
     assert r2["success"] is False
 
@@ -600,41 +613,3 @@ def test_option6_boundary_below_10_does_not_stack():
     # 累计5+25=30，跨越3个10 => 3层
     assert enemy.mana_inflicted_this_round == 30
     assert enemy.get_status_value("无力") == 3
-
-
-# ========================================================================
-# 7. 血影
-# ========================================================================
-
-def test_option7_blood_shadow_negates_non_must_hit_attack_by_bleeding_10():
-    """正常路径：非必中判定下，可流血10取消本次判定（不同于常规闪避）"""
-    engine = _new_engine(dbsuffix="shadow")
-    player = engine.state.player
-    _grant(engine, 7)
-    engine.execute_action("battle_start", {})
-    engine.state.enemies.clear()
-    attacker = Entity(name="攻击者", entity_type="怪物", blood_limit=30, current_hp=30, attack_power=50)
-    engine.state.enemies.append(attacker)
-    engine.execute_action("round_start", {})
-    player.current_hp = 60
-    hp_before = player.current_hp
-    result = engine.combat.resolve_attack(attacker, player, is_must_hit=False, blood_shadow=True)
-    assert result.get("blood_shadow_success") is True
-    assert player.current_hp == hp_before - 10
-    assert result["damage_dealt"] == 0
-
-
-def test_option7_boundary_must_hit_cannot_be_negated_by_blood_shadow():
-    """边界：必中判定无法用血影取消"""
-    engine = _new_engine(dbsuffix="shadow_must")
-    player = engine.state.player
-    _grant(engine, 7)
-    engine.execute_action("battle_start", {})
-    engine.state.enemies.clear()
-    attacker = Entity(name="攻击者", entity_type="怪物", blood_limit=30, current_hp=30, attack_power=10)
-    engine.state.enemies.append(attacker)
-    engine.execute_action("round_start", {})
-    player.current_hp = 60
-    result = engine.combat.resolve_attack(attacker, player, is_must_hit=True, blood_shadow=True)
-    assert "blood_shadow_success" not in result
-    assert result["damage_dealt"] == 10

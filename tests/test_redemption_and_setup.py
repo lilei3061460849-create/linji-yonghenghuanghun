@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine
 from engine.gamedata import INNATE_DAOWEN, SHAFA_LOOP_DAOWEN, ORIGINAL_MONSTER_DAOWEN
 from engine.models import DaoWen, DaoWenInstance, Entity, Relic
-from tests.setup_support import finish_initial_daowen
+from tests.setup_support import begin_round, finish_initial_daowen
 from tests.attack_support import NONPLAYER_DEFAULT_DAOWEN
 
 
@@ -43,7 +43,8 @@ def _ready_combat(engine, region="罪孽都市"):
         round_choices["回锋刀"] = {"enemy_index": 0}
     if any(r.name == "共罪" for r in engine.state.relics):
         round_choices["共罪"] = {"use": False}
-    engine.execute_action("round_start", {"relic_choices": round_choices})
+    started = begin_round(engine, relic_choices=round_choices, priority="player_side")
+    assert started["success"], started
     return engine
 
 

@@ -3,12 +3,13 @@ import math
 from engine.daowen import DaoWenEngine
 from engine.models import StatusEffect
 from tests.test_daowen_wiring import _engine,_give,_monster
+from tests.setup_support import hand_priority_to_player
 
 
 def setup(suffix):
     e=_engine('infinite_limit_'+suffix);p=e.state.player
     _monster(e,'靶',hp=100)
-    e.execute_action('round_start',{})
+    hand_priority_to_player(e)
     p.add_status(StatusEffect('无限血限',3,value=1,source='增殖'))
     return e,p
 

@@ -12,7 +12,7 @@ import sys
 
 import pytest
 
-from tests.setup_support import finish_initial_daowen, hand_priority_to_player
+from tests.setup_support import begin_round, finish_initial_daowen, hand_priority_to_player
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
@@ -36,7 +36,7 @@ def _engine(starter="杀伐", learn=(), region="龙心谷", seed=1, tmp="/tmp/bv
     relic = e.state.relics[0].name
     # 2026-10-13：【三相残韵盘】删除，战始显式决策预填不再需要。
     e.execute_action("battle_start", {"relic_choices": choices})
-    e.execute_action("round_start", {})
+    assert begin_round(e)["success"]
     return e
 
 
@@ -124,7 +124,7 @@ def test_ai_uses_region_specific_daowen(dw):
     # 不变量仍是「持有即会发动」，给它把法力打空的时间，别把窗口卡在 3 手。
     for _ in range(6):
         ai.new_round()
-        # 先手通用规则（速限→法限→血限→当前生命）：怪物速限更高时[回始]归怪物。
+        # 先手通用规则（法限→血限→当前生命）：先手由属性决定，测试显式给玩家先手。
         # 本例只验「持有专属道纹就会用」，故每一轮都声明轮到轮回者。
         hand_priority_to_player(e)
         ai.take_turn()

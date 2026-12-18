@@ -1,12 +1,13 @@
 """不死：真实冷却/生命下限；不是回复或特殊事件免疫。"""
 from engine.models import StatusEffect
 from tests.test_daowen_wiring import _engine, _give, _monster
+from tests.setup_support import hand_priority_to_player
 
 
 def setup(suffix):
     e = _engine('busi_' + suffix);p = e.state.player
     _give(p, '不死');t = _monster(e, '不死靶', hp=20)
-    e.execute_action('round_start', {})
+    hand_priority_to_player(e)
     return e, p, t
 
 

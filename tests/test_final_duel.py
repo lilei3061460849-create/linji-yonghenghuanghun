@@ -3,7 +3,7 @@ pytest 风格测试 - 里程碑7：最终的冠冕 / 第8场最终死斗
 
 原文：
 "完成第7场后触发【最终的冠冕】：若无封存候选，本次轮回角色被完整封存，玩家以新的轮回者重新开始；
-若已有封存候选，双方进入死斗。先手顺序：[速限]→[法限]→[血限]→当前生命。每轮交替消耗出手次数，
+若已有封存候选，双方进入死斗。先手顺序：[法限]→[血限]→当前生命。每轮交替消耗出手次数，
 残韵可任意时刻插队，无法逃跑。死斗只允许一名轮回者离开。胜者进入下一阶副本，败者失去轮回者身份，
 触发【死者之页】。"
 
@@ -34,6 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 
 from tests.attack_support import resolve_attack as resolve_player_attack, arm_attacker
+from tests.setup_support import begin_round, hand_priority_to_player, hand_priority_to_enemy
 from engine.api import GameEngine
 from engine.models import Entity, DaoWen, DaoWenInstance, StatusEffect
 
@@ -48,15 +49,15 @@ def _cleanup(path):
         os.remove(path)
 
 
-def _new_candidate(db_suffix, sealed_path, speed_points=8, region="龙心谷", name=None,
-                   death_book_path=None):
+def _new_candidate(db_suffix, sealed_path, speed_points=8, mana_points=6,
+                   region="龙心谷", name=None, death_book_path=None):
     kwargs = dict(db_path=f"data/test_duel_{db_suffix}.db", rng_seed=1,
                   sealed_candidate_path=sealed_path)
     if death_book_path:
         kwargs["death_book_path"] = death_book_path
     engine = GameEngine(**kwargs)
-    # DM裁定 2026-09-10：2属性点=1速限=1法限 → 速/法点数须为偶数，奇数余点归血限
-    mana_points = 6
+    # DM裁定 2026-09-10：2属性点=1速限=1法限 → 速/法点数须为偶数，奇数余点归血限。
+    # mana_points 可单独调节，用于构造新先手规则 [法限]→[血限]→当前生命。
     blood_points = 25 - speed_points - mana_points
     params = {"blood_points": blood_points, "speed_points": speed_points, "mana_points": mana_points}
     if name:
@@ -77,20 +78,34 @@ def _new_candidate(db_suffix, sealed_path, speed_points=8, region="龙心谷", n
     return engine
 
 
-def _finish_battle_7(engine):
+def _finish_battle_7(engine, *, priority="player_side"):
     """把角色推进到"第7场战终"并（显式）走旧封存/死斗入口。
 
     2026-10-31 规则变更：【最终的冠冕】不再是第7场后的强制死斗，而是世界地图上
     按时间刷新的争夺目标（见 engine/world.py 与 tests/test_final_crown.py）。
-    战终不再自动触发死斗，因此本文件（测死斗机制本身）显式调用旧入口。
+    战终不再自动触发死斗，因此本文件（测死斗机制本身）显式调用旧入口。普通
+    机制用例通过此共享夹具声明轮回者一方先行动；验证真实先手键的用例传 priority=None。
     """
+    if priority not in (None, "player_side", "opponent_side"):
+        raise ValueError("priority须为None/player_side/opponent_side")
     engine.state.current_battle = 7
     engine.state.enemies.clear()
     engine.state.phase = "in_combat"
     result = engine.execute_action("battle_end", {})
     if result.get("success") and "final_crown" not in (result.get("result") or {}):
         result.setdefault("result", {})["final_crown"] = engine._trigger_final_crown()
+    crown = (result.get("result") or {}).get("final_crown") or {}
+    if result.get("success") and crown.get("outcome") == "duel_start":
+        if priority == "player_side":
+            hand_priority_to_player(engine)
+        elif priority == "opponent_side":
+            hand_priority_to_enemy(engine)
     return result
+
+
+def _begin_duel_round(engine):
+    """常规死斗机制用例：回始后用共享夹具显式声明轮回者优先权。"""
+    return begin_round(engine, priority="player_side")
 
 
 # ========================================================================
@@ -113,20 +128,20 @@ def test_first_candidate_gets_sealed_and_state_resets():
 
 
 def test_second_candidate_triggers_duel_with_correct_first_mover():
-    """正常路径：已有候选时，第二位到达者立即进入死斗；先手按速限比较"""
+    """正常路径：已有候选时，第二位到达者立即进入死斗；先手优先按法限比较。"""
     path = "data/test_duel_order.json"
     _cleanup(path)
-    slow = _new_candidate("order_slow", path, speed_points=4, name="慢速者")  # 速限5
+    slow = _new_candidate("order_slow", path, speed_points=8, mana_points=4, name="低法限者")
     _finish_battle_7(slow)
 
-    fast = _new_candidate("order_fast", path, speed_points=12, name="快速者")  # 速限13
-    r = _finish_battle_7(fast)
+    fast = _new_candidate("order_fast", path, speed_points=8, mana_points=8, name="高法限者")
+    r = _finish_battle_7(fast, priority=None)
     crown = r["result"]["final_crown"]
     assert crown["outcome"] == "duel_start"
     assert fast.state.in_final_duel is True
-    assert crown["first_mover"] == "player_side", "速限13>5，后到达的挑战者应先手"
+    assert crown["first_mover"] == "player_side", "挑战者法限更高，应先手"
     assert fast.state.duel_turn == "player_side"
-    assert crown["opponent_name"] == "慢速者"
+    assert crown["opponent_name"] == "低法限者"
     _cleanup(path)
 
 
@@ -290,16 +305,16 @@ def test_defeat_triggers_reset_without_resealing():
 # ========================================================================
 
 def test_priority_tiebreak_falls_through_to_current_hp():
-    """边界：速限/法限/血限都相同时，按当前生命决出先手"""
+    """边界：法限/血限相同后，按当前生命决出先手"""
     path = "data/test_duel_tiebreak.json"
     _cleanup(path)
     a = _new_candidate("tie_a", path, speed_points=8, name="甲")  # 血10 速8 法7 -> 相同分配
     _finish_battle_7(a)
     b = _new_candidate("tie_b", path, speed_points=8, name="乙")
     b.state.player.current_hp -= 1  # 乙当前生命比甲低
-    r = _finish_battle_7(b)
+    r = _finish_battle_7(b, priority=None)
     crown = r["result"]["final_crown"]
-    assert crown["first_mover"] == "opponent_side", "速限/法限/血限全部相同时，当前生命更高的甲应先手"
+    assert crown["first_mover"] == "opponent_side", "法限/血限相同时，当前生命更高的甲应先手"
     _cleanup(path)
 
 
@@ -314,7 +329,7 @@ def test_name_collision_between_challenger_and_opponent_is_resolved():
 
     opp = challenger.state.enemies[0]
     assert opp.name != challenger.state.player.name, "同名对手必须被改名以保证可寻址"
-    rs = challenger.execute_action("round_start", {})
+    rs = _begin_duel_round(challenger)
     assert rs["success"] is True, rs
     hp_before = opp.current_hp
     r = challenger.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 3, "target": opp.name})
@@ -381,13 +396,13 @@ def test_duel_opponent_reincarnator_can_cast_with_full_pool():
 
     assert challenger.state.player.current_mana == challenger.state.player.mana_limit
     assert opp.current_mana == opp.mana_limit
-    rs = challenger.execute_action("round_start", {})
+    rs = _begin_duel_round(challenger)
     assert rs["success"] is True
     assert [e for e in rs["result"].get("effects", []) if e.get("type") == "mana_refill"] == [], \
         "一池制：[回始]不再回填法力"
     assert challenger.state.player.current_mana == challenger.state.player.mana_limit
 
-    # 挑战者速限更高，先手让出一手后再由对手杀伐
+    # 测试夹具已显式声明挑战者优先权；轮回者让出一手后再由对手杀伐
     skip = challenger.execute_action("use_daowen", {
         "daowen_name": "杀伐", "x": 1, "target": opp.name,
     })
@@ -421,7 +436,7 @@ def test_duel_opponent_wave_hits_player_side_not_self():
     # 单行动契约：基础 1 出手，本用例要对手同一回合先【波及】再【杀伐】，
     # 用【疯狂】+3 把对手预算抬到 4 出手（与挑战者侧同一套加成，不是特例）。
     opp.add_status(StatusEffect(name="疯狂", value=3, remaining_rounds=-1, source="test"))
-    challenger.execute_action("round_start", {})
+    _begin_duel_round(challenger)
     skip = challenger.execute_action("use_daowen", {
         "daowen_name": "杀伐", "x": 1, "target": opp.name,
     })
@@ -470,7 +485,7 @@ def test_duel_target_daowen_can_be_dodged_with_speed():
     challenger = _new_candidate("dodge_challenger", path, speed_points=12, name="挑战贾凡")
     _finish_battle_7(challenger)
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
-    challenger.execute_action("round_start", {})
+    _begin_duel_round(challenger)
     hp = opp.current_hp
     spd = opp.current_speed
     mana = challenger.state.player.current_mana
@@ -494,7 +509,7 @@ def test_duel_target_daowen_no_speed_cannot_dodge():
     challenger = _new_candidate("nododge_challenger", path, speed_points=12, name="挑战贾凡")
     _finish_battle_7(challenger)
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
-    challenger.execute_action("round_start", {})
+    _begin_duel_round(challenger)
     opp.current_speed = 0
     hp = opp.current_hp
     r = challenger.execute_action("use_daowen", {
@@ -532,7 +547,7 @@ def test_duel_opponent_cast_rejected_on_wrong_turn_and_without_mana():
     challenger = _new_candidate("opperr_challenger", path, speed_points=12, name="挑战贾凡")
     _finish_battle_7(challenger)
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
-    challenger.execute_action("round_start", {})
+    _begin_duel_round(challenger)
 
     assert challenger.state.duel_turn == "player_side"
     r1 = challenger.execute_action("use_daowen", {
@@ -541,7 +556,7 @@ def test_duel_opponent_cast_rejected_on_wrong_turn_and_without_mana():
     assert r1["success"] is False
     assert "交替出手" in r1["error"]
 
-    challenger.execute_action("round_start", {})
+    _begin_duel_round(challenger)
     challenger.execute_action("use_daowen", {
         "daowen_name": "杀伐", "x": 1, "target": opp.name,
     })
@@ -569,7 +584,7 @@ def test_duel_round_end_keeps_both_reincarnator_mana():
     challenger.state.relics.clear()
     challenger.state.opponent_relics.clear()
 
-    rs = challenger.execute_action("round_start", {})
+    rs = _begin_duel_round(challenger)
     assert rs["success"] is True
     assert player.current_mana == player.mana_limit
     assert opp.current_mana == opp.mana_limit
@@ -602,7 +617,7 @@ def test_duel_leftover_actions_continue_when_other_exhausted():
                                 if e is opp or e.entity_type != "轮回者"]
     challenger.state.enemies = [opp]
     player = challenger.state.player
-    challenger.execute_action("round_start", {})
+    _begin_duel_round(challenger)
 
     # 本用例要验的是「对手出手用尽后余手连动」。所有角色基础出手 1，用【疯狂】制造出手差；
     # 2026-12-09 攻击流程删除后一次行动＝发动一次道纹＝付 1 出手：
@@ -686,7 +701,7 @@ def test_duel_last_leftover_then_both_exhausted_rejects():
     challenger.state.opponent_relics = []
     player.relics = []
     opp.relics = []
-    challenger.execute_action("round_start", {})
+    _begin_duel_round(challenger)
 
     # 2026-12-09：一次行动＝发动一次道纹＝付 1 出手。挑战者【疯狂】+5 → 预算 6
     # （6 次行动），对手夹具补到 2（2 次行动）；双方各打完后预算正好同时归零。
@@ -726,7 +741,7 @@ def test_duel_still_rejects_wrong_side_while_other_has_actions():
     challenger = _new_candidate("noskip_challenger", path, speed_points=12, name="挑战者")
     _finish_battle_7(challenger)
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
-    challenger.execute_action("round_start", {})
+    _begin_duel_round(challenger)
 
     assert challenger.state.duel_turn == "player_side"
     first = resolve_player_attack(challenger, "挑战者", [])
@@ -801,7 +816,7 @@ def test_duel_opponent_blood_lineage_heals_at_round_end():
     challenger = _new_candidate("opplin_challenger", path, speed_points=12, name="挑战者")
     _finish_battle_7(challenger)
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
-    challenger.execute_action("round_start", {})
+    _begin_duel_round(challenger)
     opp.damage_dealt_this_round = 8
     opp.current_hp = max(1, opp.blood_limit - 20)
     hp = opp.current_hp
@@ -810,7 +825,7 @@ def test_duel_opponent_blood_lineage_heals_at_round_end():
     assert any(e["entity"] == opp.name for e in heals)
     assert opp.current_hp == hp + 8
 
-    challenger.execute_action("round_start", {})
+    _begin_duel_round(challenger)
     hp2 = opp.current_hp
     re2 = finish_duel_round(challenger)
     bleeds = [e for e in re2["result"]["effects"] if e.get("type") == "blood_lineage_bleed"]
@@ -830,7 +845,7 @@ def test_duel_opponent_longxi_hits_challenger_before_act():
     _finish_battle_7(challenger)
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
     player = challenger.state.player
-    challenger.execute_action("round_start", {})
+    _begin_duel_round(challenger)
     hp = player.current_hp
     r = challenger.execute_action("use_daowen", {
         "daowen_name": "杀伐", "x": 1, "target": opp.name,
@@ -869,15 +884,15 @@ def test_duel_side_has_rejects_friend_and_missing_trait():
     sealed.state.grant_relic("龙族血脉", "", tag="龙族")
     _finish_battle_7(sealed)
     challenger = _new_candidate("sideerr_challenger", path, speed_points=12, name="挑战者")
-    challenger.state.grant_relic("血影", "", tag="血族")
+    challenger.state.grant_relic("血族血脉", "", tag="血族")
     challenger.state.friends.append(Entity(
         name="跟班", entity_type="朋友", blood_limit=20, current_hp=20))
     _finish_battle_7(challenger)
     friend = next(f for f in challenger.state.friends if f.name == "跟班")
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
-    assert challenger.state.side_has(friend, "血影") is False
+    assert challenger.state.side_has(friend, "血族血脉") is False
     assert challenger.state.side_has(challenger.state.player, "龙族血脉") is False
-    assert challenger.state.side_has(opp, "血影") is False
+    assert challenger.state.side_has(opp, "血族血脉") is False
     _cleanup(path)
 
 
@@ -895,7 +910,7 @@ def test_duel_deploy_employee_advances_turn():
     challenger.state.employees.append(Entity(
         name="打手", entity_type="员工", blood_limit=24, current_hp=24,
         attack_count=3, attack_power=6, is_deployed=False))
-    challenger.execute_action("round_start", {})
+    _begin_duel_round(challenger)
     assert challenger.state.duel_turn == "player_side"
     r = challenger.execute_action("deploy_employee", {"name": "打手"})
     assert r["success"], r
@@ -932,7 +947,7 @@ def test_duel_deploy_stays_when_opponent_exhausted():
     challenger.state.employees.append(Entity(
         name="后援", entity_type="员工", blood_limit=24, current_hp=24,
         attack_count=3, attack_power=6, is_deployed=False))
-    challenger.execute_action("round_start", {})
+    _begin_duel_round(challenger)
     # 同上：用【疯狂】+3 保证对手耗尽后挑战者仍有余手可派遣员工；
     # 2026-12-09 一次行动付 1 出手：对手基础预算 1，交替一轮正好打光。
     challenger.state.player.add_status(
@@ -958,7 +973,7 @@ def test_duel_deploy_rejected_on_wrong_turn():
     challenger.state.employees.append(Entity(
         name="待命", entity_type="员工", blood_limit=24, current_hp=24,
         attack_count=3, attack_power=6, is_deployed=False))
-    challenger.execute_action("round_start", {})
+    _begin_duel_round(challenger)
     assert resolve_player_attack(challenger, "挑战者", [])["success"]
     assert challenger.state.duel_turn == "opponent_side"
     r = challenger.execute_action("deploy_employee", {"name": "待命"})

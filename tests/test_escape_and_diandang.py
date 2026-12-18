@@ -14,7 +14,7 @@ pytest 风格测试 - 【逃离】道纹 + 新道纹【典当】+【逼债】删
 import os
 import sys
 
-from tests.setup_support import finish_initial_daowen
+from tests.setup_support import begin_round, finish_initial_daowen
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
@@ -57,7 +57,7 @@ def _start_with_enemy(engine: GameEngine, enemy: Entity):
     engine.execute_action("battle_start", {"relic_choices": {}})
     engine.state.enemies.clear()
     engine.state.enemies.append(enemy)
-    engine.execute_action("round_start", {})
+    begin_round(engine)
 
 
 # ==================== 逃离（先天道纹） ====================

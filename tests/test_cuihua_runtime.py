@@ -1,6 +1,7 @@
 import pytest
 from engine.daowen import DaoWenEngine
 from tests.test_daowen_wiring import _engine,_give,_monster
+from tests.setup_support import hand_priority_to_player
 
 
 def setup(suffix):
@@ -8,7 +9,7 @@ def setup(suffix):
     e.state.relics=[]  # 隔离随机遗物；本套件不测试其被动效果。
     _give(p,'催化');_give(p,'不死');_give(p,'迟滞')
     a=_monster(e,'目标',hp=100)
-    e.execute_action('round_start',{})
+    hand_priority_to_player(e)
     p.dao_wen['不死'].cooldown_remaining=5
     p.dao_wen['迟滞'].cooldown_remaining=7
     return e,p,a

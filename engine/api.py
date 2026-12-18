@@ -35,6 +35,7 @@ from .yaoguai import (
 from .daowen import (DaoWenEngine, ResonanceEngine, PURIFIABLE_COST_KINDS,
                      purifiable_cost_layers)
 from .combat import CombatEngine
+from .combat_parts.daowen_effect_registry import effect_uses_per_hit_selection
 from .npc_consumables import (consume_tool, consume_named_combat_item,
                               NAMED_COMBAT_ITEMS, auto_use_consumables, consume_ordinary,
                               consume_infinite_meat, consume_wing, tick_world_item_statuses)
@@ -1454,9 +1455,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         ],
     }
 
-    # 初拥之夜9选1（1~8限选1次，9号可重复触发权）
-    # 【鲜血之翼】改名【血翼】并改为消耗品（耐久3/3）。
-    # 选项编号与总数（9选1）不变，只是选项3 从「授予遗物」改为「发放消耗品」。
+    # 初拥之夜8选1（1~7限选1次，8号可重复保留触发权）；血影选项删除，后续编号顺延。
+    # 选项3【血翼】为消耗品（耐久3/3），选择历史单独记录，不依赖持有状态。
     FIRST_EMBRACE_OPTIONS = {
         1: ("血族血脉", "[回终]若本回合造成伤害则获得等量[回复]，否则支付生命20"),
         2: ("不朽之躯", "当前[血限]减半；免疫血限支付；[血限]无法增加"),
@@ -1464,13 +1464,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         4: ("血族尖牙", "代价：血限20，使生命低于自身的一个[目标]转化为听命于你的赤族（诅咒：[回终]赤族支付生命20）"),
         5: ("真理", "专属道纹：冷却2场；提出X句陈述，要求[目标]逐句言明真理，任一句被DM判定为说谎则目标立即命零；真伪由DM逐句裁定"),
         6: ("寒冰法力", "对[目标]每累计施加10法力，使其本回合出手次数-1"),
-        7: ("血影", "当自身被选为非必中判定的[目标]时，可支付生命10，取消本次判定"),
-        8: ("血食", "可使一名听命于你的赤族[命零]，自身获得等同于该赤族当前生命的[回复]"),
-        9: ("封存血脉", "保留触发权，随时再次触发初拥之夜"),
+        7: ("血食", "可使一名听命于你的赤族[命零]，自身获得等同于该赤族当前生命的[回复]"),
+        8: ("封存血脉", "保留触发权，随时再次触发初拥之夜"),
     }
     # 选项 → 发放的消耗品（不占遗物位）：选项3 授予【血翼】。
     FIRST_EMBRACE_CONSUMABLES = {3: WING_BLOOD}
-    FIRST_EMBRACE_RETAIN_CHOICE = 9
+    FIRST_EMBRACE_RETAIN_CHOICE = 8
 
     # 遗物池定义（27件；【发现】只列候选，效果在对应触发时点应用）
     # 【买路财】改制为轮回者【逃跑】行动，【三相残韵盘】删除
@@ -1812,6 +1811,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         for name in names:
             item = next((c for c in self.state.consumables if c.name == name), None)
             if item is None:
+                item = next((c for c in self.state.relics
+                             if c.name == name and isinstance(c, Consumable)), None)
+            if item is None:
                 return {"success": False, "error": f"未持有消耗品【{name}】"}
             resolved[name] = item
         if cost > 0 and self.state.shards < cost:  # 负债口径：0费档不属于支出
@@ -1836,6 +1838,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         target.max_uses += absorbed_max
         removed = [item.name for item in merged[1:]]
         self.state.consumables = [c for c in self.state.consumables if c not in merged[1:]]
+        self.state.relics[:] = [c for c in self.state.relics if c not in merged[1:]]
         self.state.shards -= cost
         return {
             "success": True, "action": "改造",
@@ -2088,66 +2091,26 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             return 0
         return self.combat.single_round_action_count(entity)
 
+    def _consume_action_budget(self, entity: "Entity", count: int, *,
+                               action_label: str | None = None,
+                               action_type: str | None = None,
+                               allow_zero: bool = False) -> Optional[dict]:
+        return self.combat.consume_action_budget(
+            entity, count, action_label=action_label, action_type=action_type,
+            allow_zero=allow_zero)
+
     def _consume_action_or_error(self, entity: "Entity", *,
                                  action_type: str | None = None) -> Optional[dict]:
-        """消耗1次真实出手；施法每个效果步骤与各普通行动共用此入口。
-
-        所有类型角色都真实记账；持续【必中】同时封锁新的回合外主动插队。
-        """
-        if self.combat.chenni_round_blocked(entity):
-            return {"success": False,
-                    "error": f"{entity.name}的本次回合已被【沉溺】中断"}
-        if (self.combat._spell_stack and not self.combat._resuming_spell_stack
-                and self.combat.out_of_turn_blocked(entity)):
-            return {"success": False,
-                    "error": f"{entity.name}被【必中】封锁回合外行动，无法插队"}
-        if not self.combat.can_act(entity, action_type=action_type):
-            return {"success": False, "error": f"{entity.name}当前无法出手"}
-        breath = self.combat.apply_opposing_longxi(entity)
-        if breath and not entity.is_alive:
-            return {"success": False, "error": f"{entity.name}被龙息命零",
-                    "dragon_breath": breath}
-        budget = self._action_budget_of(entity)
-        # 【迟滞】：每一次行动所需出手+1（含闪避/招架这类原本零出手的行动）。
-        cost = 1 + int(getattr(entity, "action_cost_penalty", 0) or 0)
-        if entity.actions_used_this_round + cost > budget:
-            return {"success": False,
-                    "error": f"{entity.name}本回合出手已用完"
-                             f"({entity.actions_used_this_round}/{budget}"
-                             + (f"，本次行动需{cost}次" if cost > 1 else "") + ")"}
-        entity.actions_used_this_round += cost
-        return None
+        """消耗1次真实出手；施法每个效果步骤与各普通行动共用此入口。"""
+        return self._consume_action_budget(entity, 1, action_type=action_type)
 
     def _consume_actions_or_error(self, entity: "Entity", count: int,
-                                    action_label: str | None = None,
-                                    *, action_type: str | None = None,
-                                    ) -> Optional[dict]:
-        """原子消耗多次出手；X阶法术/逃跑必须一次付清X次出手机会。
-
-        全员同口径：轮回者、朋友、员工、造物、怪物都真实消耗自己的出手预算
-        （规则正文·[速限]：所有角色基础 1 次出手，怪物不另开预算）。
-        怪物阶段同样逐次记账，不存在「怪物不付出手」的身份分支。
-        """
-        if not isinstance(count, int) or isinstance(count, bool) or count < 1:
-            return {"success": False, "error": "出手消耗必须是正整数"}
-        if self.combat.chenni_round_blocked(entity):
-            return {"success": False,
-                    "error": f"{entity.name}的本次回合已被【沉溺】中断"}
-        if not self.combat.can_act(entity, action_type=action_type):
-            return {"success": False, "error": f"{entity.name}当前无法出手"}
-        budget = self._action_budget_of(entity)
-        remaining = budget - entity.actions_used_this_round
-        if remaining < count:
-            what = action_label if action_label else f"{count}阶法术"
-            return {"success": False,
-                    "error": f"{what}需一次付清{count}次出手，{entity.name}本回合仅剩{remaining}次"
-                             f"({entity.actions_used_this_round}/{budget})"}
-        # 龙息只在这次施法声明时结算一次，不按阶级重复触发。
-        breath = self.combat.apply_opposing_longxi(entity)
-        if breath and not entity.is_alive:
-            return {"success": False, "error": f"{entity.name}被龙息命零", "dragon_breath": breath}
-        entity.actions_used_this_round += count
-        return None
+                                  action_label: str | None = None,
+                                  *, action_type: str | None = None,
+                                  ) -> Optional[dict]:
+        """原子消耗多次出手；与单次行动共用同一资格、反应和预算规则。"""
+        return self._consume_action_budget(
+            entity, count, action_label=action_label, action_type=action_type)
 
     # ==================== 最终死斗·交替出手校验 ====================
 
@@ -2256,53 +2219,36 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                               blood_shadow_cost_share_target_ref: str = "",
                               dodge_relic_target_ref: str = "",
                               wave_count: int = 0, activation_x: int = 0) -> tuple[dict, Optional[list[Entity]]]:
-        """结算敌方选中受击方时的免疫（【庇护】）与显式闪避，直接返回本次AOE目标，
-        避免跨行动保存临时跳过状态。波及X：按显式提交逐目标建立/解除波及标记，
-        日志返回 wave_marked/wave_unmarked。
-        【庇护】（2026-12-02 §六）：受庇护者被敌方选中即消耗 1 次、本次效果整笔失效
-        （fully_dodged=True 为调用方的"效果未生效"口径）；必中不拦庇护。"""
+        """结算敌方选中受击方时的庇护与显式闪避。
+
+        2026-12-13 裁定：选中顺序固定为 合法性 -> 庇护（唯一入口 resolve_selection）。
+        必中是持续状态（目标回合外无法发动道纹），不按选中消耗、不穿透庇护、不阻止闪避。
+        血影机制已删除。
+        """
         log = {"must_hit": False, "dodged_names": [], "sheltered_names": [], "fully_dodged": False}
         hostile_possible = (target is not None and self._hostile_to(actor, target))
-        # 必中X self-buff（remaining_rounds>0）：必中但不消耗次数
-        _bizhong_st = next((s for s in actor.status_effects if s.name == "必中"), None)
-        _real_self_buff = bool(_bizhong_st and _bizhong_st.remaining_rounds > 0)
-        if hostile_possible and _real_self_buff:
-            log["must_hit"] = True
-            if name != "共罪":
-                return log, None
-        if hostile_possible and self.combat.bizhong_remaining(actor) > 0:
-            log["must_hit"] = self.combat.consume_bizhong(actor)
-            if log["must_hit"] and name != "共罪":
-                return log, None
-        # 阴阳X：每一击都是一次选中，庇护按逐击在伤害循环中消耗（#150 批次A）。
-        if hostile_possible and name not in ("共罪", "波及", "阴阳"):
-            shelter = self.combat.consume_shelter_on_selection(target, actor)
-            if shelter is not None:
-                log["sheltered_names"].append(shelter)
-                log["fully_dodged"] = True
-                return log, None
-        if blood_shadow:
-            if (target is None or not self._hostile_to(actor, target)
-                    or not self.state._relic_active(target, "血影") or target.current_hp <= 10):
-                raise ValueError("当前判定不能使用血影")
-            self.combat.pay_numeric_cost(
-                target, "生命", 10,
-                cost_share_target_ref=blood_shadow_cost_share_target_ref,
-                cost_context={"timing": "reaction", "source": "血影", "source_type": "relic", "tags": {"active_payment"}})
-            log["blood_shadow"] = True
-            log["fully_dodged"] = True
-            return log, None
+
+        # 单目标道纹（包括阴阳）每次发动的选中在此处统一结算（共罪/波及逐目标处理）。
+        if (hostile_possible and name not in ("共罪", "波及")
+                and not effect_uses_per_hit_selection(name)):
+            selection = self.combat.resolve_selection(actor, target)
+            if not selection["selected"]:
+                if selection.get("shelter") is not None:
+                    log["sheltered_names"].append(selection["shelter"])
+                    log["fully_dodged"] = True
+                    return log, None
+                raise ValueError(f"{target.name}当前不可被选中")
+
         if name == "共罪":
             refs = self.combat._combat_entity_refs()
             if not isinstance(dodge_targets, list) or len(dodge_targets) != wave_count:
                 raise ValueError(f"共罪必须显式提交恰好{wave_count}个目标")
             entries = {}
             for entry in dodge_targets:
-                if (not isinstance(entry, dict) or not isinstance(entry.get("target_ref"), str)
-                        or not isinstance(entry.get("dodge", False), bool)
-                        or not isinstance(entry.get("blood_shadow", False), bool)
-                        or entry.get("dodge", False) and entry.get("blood_shadow", False)):
-                    raise ValueError("共罪每个目标必须提交target_ref及合法的dodge/blood_shadow")
+                if not isinstance(entry, dict) or not isinstance(entry.get("target_ref"), str):
+                    raise ValueError("共罪每个目标必须提交target_ref")
+                if not isinstance(entry.get("dodge", False), bool):
+                    raise ValueError("共罪每个目标必须提交合法的dodge布尔值")
                 ref = entry["target_ref"]
                 if ref in entries:
                     raise ValueError("共罪目标不得重复")
@@ -2315,33 +2261,25 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             accepted = []
             for entry, ent in entries.values():
                 hostile = self._hostile_to(actor, ent)
-                if not hostile or log["must_hit"]:
+                if not hostile:
                     accepted.append(ent)
                     continue
-                shelter = self.combat.consume_shelter_on_selection(ent, actor)
-                if shelter is not None:
-                    log["sheltered_names"].append(shelter)
-                    continue
-                if entry.get("blood_shadow"):
-                    if not self.state._relic_active(ent, "血影") or ent.current_hp <= 10:
-                        raise ValueError(f"{ent.name}不能使用血影")
-                    self.combat.pay_numeric_cost(
-                        ent, "生命", 10,
-                        cost_share_target_ref=entry.get("cost_share_target_ref", ""),
-                        cost_context={"timing": "reaction", "source": "血影",
-                                      "source_type": "relic", "tags": {"active_payment"}})
-                    log["dodged_names"].append({"name": ent.name, "blood_shadow": True})
-                elif entry.get("dodge"):
+                selection = self.combat.resolve_selection(actor, ent)
+                if not selection["selected"]:
+                    if selection.get("shelter") is not None:
+                        log["sheltered_names"].append(selection["shelter"])
+                        continue
+                    raise ValueError(f"{ent.name}当前不可被选中")
+                if entry.get("dodge"):
                     if ent.current_speed < 1:
                         raise ValueError(f"{ent.name}速度不足")
-                    extra = self.combat._spend_dodge_speed(
-                        ent, entry.get("dodge_relic_target_ref"))
+                    extra = self.combat._spend_dodge_speed(ent, entry.get("dodge_relic_target_ref"))
                     log["dodged_names"].append({"name": ent.name, "speed_after": ent.current_speed, **extra})
                 else:
                     accepted.append(ent)
             log["blood_pact_targets"] = [entity.name for entity in accepted]
-            # 2026-10-31：目标数随 X，不再写死 2——全体被庇护免疫/闪避/血影挡下才算全免。
-            log["fully_dodged"] = len(accepted) != wave_count
+            # 全体被庇护免疫/闪避挡下才算全免；部分目标被挡不影响已选中目标。
+            log["fully_dodged"] = (len(accepted) == 0)
             return log, accepted
 
         if name == "波及":
@@ -2351,10 +2289,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             received = {}
             for entry in dodge_targets:
                 if (not isinstance(entry, dict) or not isinstance(entry.get("target_ref"), str)
-                        or not isinstance(entry.get("dodge"), bool)
-                        or not isinstance(entry.get("blood_shadow"), bool)
-                        or entry["dodge"] and entry["blood_shadow"]):
-                    raise ValueError("波及每个目标必须提交合法target_ref/dodge/blood_shadow")
+                        or not isinstance(entry.get("dodge"), bool)):
+                    raise ValueError("波及每个目标必须提交合法target_ref/dodge")
                 if entry["target_ref"] in received:
                     raise ValueError("波及dodge_targets不能重复")
                 received[entry["target_ref"]] = entry
@@ -2364,23 +2300,13 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 ent = refs.get(entry["target_ref"])
                 if ent is None or not ent.is_alive or ent is actor:
                     raise ValueError("波及目标必须为当前存活的非自身角色")
-                if log["must_hit"]:
-                    marked = self.combat._toggle_wave_mark(ent, actor, activation_x=activation_x)
-                    (wave_marked if marked else wave_unmarked).append(ent.name)
-                    continue
-                shelter = self.combat.consume_shelter_on_selection(ent, actor)
-                if shelter is not None:
-                    log["sheltered_names"].append(shelter)
-                    continue
-                if entry["blood_shadow"]:
-                    if not self.state._relic_active(ent, "血影") or ent.current_hp <= 10:
-                        raise ValueError(f"{ent.name}不能使用血影")
-                    self.combat.pay_numeric_cost(
-                        ent, "生命", 10,
-                        cost_share_target_ref=entry.get("cost_share_target_ref", ""),
-                        cost_context={"timing": "reaction", "source": "血影", "source_type": "relic", "tags": {"active_payment"}})
-                    log["dodged_names"].append({"name": ent.name, "blood_shadow": True})
-                elif entry["dodge"]:
+                selection = self.combat.resolve_selection(actor, ent)
+                if not selection["selected"]:
+                    if selection.get("shelter") is not None:
+                        log["sheltered_names"].append(selection["shelter"])
+                        continue
+                    raise ValueError(f"{ent.name}当前不可被选中")
+                if entry["dodge"]:
                     if ent.current_speed < 1:
                         raise ValueError(f"{ent.name}速度不足")
                     extra = self.combat._spend_dodge_speed(ent, entry.get("dodge_relic_target_ref"))
@@ -2392,6 +2318,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             log["wave_unmarked"] = wave_unmarked
             log["fully_dodged"] = False
             return log, None
+
+        # 普通单体（含阴阳的动作级闪避；阴阳逐击庇护在效果层处理）
         if not dodge or target is None or not self._hostile_to(actor, target):
             return log, None
         if target.current_speed < 1:
@@ -3280,42 +3208,59 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             target = self.combat._combat_entity_refs().get(target_ref)
             if target is None or not target.is_alive:
                 return {"success": False, "error": "自由结晶只能对当前参战的存活目标使用"}
-            redemption_eligible = (
-                target.entity_type == "怪物"
-                and target.blood_limit > 0
-                and target.current_hp <= self.combat.redemption_hp_threshold(target))
-            remaining = item.use()
-            roll = self.dice.auto_roll(
-                f"free_crystal_cost_{target.name}_{remaining}",
-                list(FREE_CRYSTAL_COST_POOL),
-                context=f"自由结晶：{target.name}随机付出一种代价，共计{FREE_CRYSTAL_COST_AMOUNT}")
-            cost_type = roll["record"]["selected_value"]
-            # 强制救赎必须在整份代价结算后发生；仅延迟本目标，不抑制其他目标。
-            deferred = getattr(self.combat, "_redemption_deferred", set())
-            self.combat._redemption_deferred = deferred
-            already_deferred = target.runtime_id in deferred
-            deferred.add(target.runtime_id)
+            selection = None
+            if actor is not None and target is not actor and self.state.are_hostile(actor, target):
+                selection = self.combat.begin_hostile_selection(actor, target)
+                if not selection["selected"]:
+                    remaining = item.use()
+                    self.combat.end_hostile_selection(target, selection)
+                    if selection.get("reason") == "shelter":
+                        return {"success": True,
+                                "action": f"对【{target.name}】使用自由结晶",
+                                "result": {"target": target.name, "shelter": selection.get("shelter"),
+                                           "uses_remaining": remaining},
+                                "state": self.combat._get_combat_state()}
+                    return {"success": False, "error": f"{target.name}当前不可被选中"}
             try:
-                cost_detail = self._settle_free_crystal_cost(target, cost_type, FREE_CRYSTAL_COST_AMOUNT)
+                redemption_eligible = (
+                    target.entity_type == "怪物"
+                    and target.blood_limit > 0
+                    and target.current_hp <= self.combat.redemption_hp_threshold(target))
+                remaining = item.use()
+                roll = self.dice.auto_roll(
+                    f"free_crystal_cost_{target.name}_{remaining}",
+                    list(FREE_CRYSTAL_COST_POOL),
+                    context=f"自由结晶：{target.name}随机付出一种代价，共计{FREE_CRYSTAL_COST_AMOUNT}")
+                cost_type = roll["record"]["selected_value"]
+                # 强制救赎必须在整份代价结算后发生；仅延迟本目标，不抑制其他目标。
+                deferred = getattr(self.combat, "_redemption_deferred", set())
+                self.combat._redemption_deferred = deferred
+                already_deferred = target.runtime_id in deferred
+                deferred.add(target.runtime_id)
+                try:
+                    cost_detail = self._settle_free_crystal_cost(target, cost_type, FREE_CRYSTAL_COST_AMOUNT)
+                finally:
+                    if not already_deferred:
+                        deferred.discard(target.runtime_id)
+                redemption = None
+                if target.is_alive and not already_deferred:
+                    redemption = self.combat.check_redemption(target, force=redemption_eligible)
+                return {
+                    "success": True,
+                    "action": f"对【{target.name}】使用自由结晶",
+                    "result": {
+                        "target": target.name,
+                        "cost_type": cost_type,
+                        "cost_amount": FREE_CRYSTAL_COST_AMOUNT,
+                        "cost_detail": cost_detail,
+                        "uses_remaining": remaining,
+                        "redemption": redemption,
+                    },
+                    "state": self.combat._get_combat_state(),
+                }
             finally:
-                if not already_deferred:
-                    deferred.discard(target.runtime_id)
-            redemption = None
-            if target.is_alive and not already_deferred:
-                redemption = self.combat.check_redemption(target, force=redemption_eligible)
-            return {
-                "success": True,
-                "action": f"对【{target.name}】使用自由结晶",
-                "result": {
-                    "target": target.name,
-                    "cost_type": cost_type,
-                    "cost_amount": FREE_CRYSTAL_COST_AMOUNT,
-                    "cost_detail": cost_detail,
-                    "uses_remaining": remaining,
-                    "redemption": redemption,
-                },
-                "state": self.combat._get_combat_state(),
-            }
+                if selection is not None:
+                    self.combat.end_hostile_selection(target, selection)
 
         # 【无限肉块】：恢复10生命（5→10），但本次恢复不计入癌变累计治疗量。
         if item.kind == "infinite_meat":
@@ -3471,16 +3416,30 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 return {"success": False, "error": "镇魂铁钉的法力归零只对[轮回者]目标可用"}
             if zero_mana and item.current_uses < 2:
                 return {"success": False, "error": "镇魂铁钉耐久不足，无法额外-1使法力归零"}
-            item.use()
-            target.add_status(StatusEffect("束缚", 2, 1, "镇魂铁钉"))
-            result.update({"target": target.name, "shackled_rounds": 2})
-            if zero_mana:
+            selection = None
+            try:
+                if self.state.are_hostile(player, target):
+                    selection = self.combat.begin_hostile_selection(player, target)
+                    if not selection["selected"]:
+                        item.use()
+                        if zero_mana:
+                            item.use()
+                        result.update({"target": target.name, "shelter": selection.get("shelter"), "blocked": True})
+                        result.update({"uses_remaining": item.current_uses, "is_depleted": item.is_depleted})
+                        return {"success": True, "action": f"使用消耗品【{name}】", "result": result}
                 item.use()
-                lost = target.current_mana
-                target.current_mana = 0
-                # 2026-12-12 批次一：镇魂铁钉的置零属于“当前法力实际变化”。
-                target.notify_mana_changed(lost, 0)
-                result.update({"zero_mana": True, "mana_lost": lost})
+                target.add_status(StatusEffect("束缚", 2, 1, "镇魂铁钉"))
+                result.update({"target": target.name, "shackled_rounds": 2})
+                if zero_mana:
+                    item.use()
+                    lost = target.current_mana
+                    target.current_mana = 0
+                    # 2026-12-12 批次一：镇魂铁钉的置零属于“当前法力实际变化”。
+                    target.notify_mana_changed(lost, 0)
+                    result.update({"zero_mana": True, "mana_lost": lost})
+            finally:
+                if selection is not None:
+                    self.combat.end_hostile_selection(target, selection)
         elif name == "赶尸铃":
             # 2026-10-14 审计F4：召唤2具【行尸】（1攻×4次/36血）为造物；
             # 战终自动解体（temp_friends 战终清理）。行尸不可被命令/自主出手，
@@ -3884,6 +3843,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "current_region": s.current_region,
             "artifacts_owned": list(s.artifacts_owned),
             "first_embrace_traits": list(s.first_embrace_traits),
+            "first_embrace_history": list(getattr(s, "first_embrace_history", []) or []),
             "pending_first_embrace": s.pending_first_embrace,
             "chizu_names": list(s.chizu_names),
             "dragon_cost_points": s.dragon_cost_points,
@@ -3920,8 +3880,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         return side
 
     def _duel_priority_key(self, e: Entity) -> tuple:
-        """先手顺序：速限→法限→血限→当前生命，数值越大越先手"""
-        return (e.speed_limit, e.mana_limit, e.blood_limit, e.current_hp)
+        """先手顺序：法限→血限→当前生命，数值越大越先手"""
+        return (e.mana_limit, e.blood_limit, e.current_hp)
 
     def _read_seal_payload(self) -> dict:
         """封存槽文件的原始 payload（{"candidates": …, "progression": …}）；缺失/坏文件→空。"""
@@ -4208,13 +4168,13 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         artifact_logs = self._apply_terminal_artifacts_on_battle_start()
 
         challenger_key = self._duel_priority_key(challenger_player)
-        opponent_key = self._duel_priority_key(opponent_leader) if opponent_leader else (0, 0, 0, 0)
+        opponent_key = self._duel_priority_key(opponent_leader) if opponent_leader else (0, 0, 0)
         complete_tie = challenger_key == opponent_key
         if complete_tie:
             roll = self.dice.auto_roll(
                 "final_duel_complete_tie_first",
                 ["player_side", "opponent_side"],
-                context="最终死斗四项先手属性完全平局：随机首手",
+                context="最终死斗先手属性完全平局：随机首手",
             )
             first_mover = roll["selected"]
         else:
@@ -4773,6 +4733,26 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     status.daowen_order = source_order.get(status.name, owner_order.get(status.name))
         self._migrate_legacy_truth_eye()
         self._migrate_legacy_xuezhai_names()
+        # 旧存档没有初拥选择历史；尽可能从仍持有的血族遗物、真理道纹和血翼消耗品恢复。
+        # 已经消耗且未留存任何物件的旧血翼无法从旧格式推断，未来选择由独立历史字段保证。
+        history = list(getattr(state, "first_embrace_history", []) or [])
+        known_selected = set(history)
+        legacy_selected = set(state.first_embrace_traits)
+        if state.player is not None and "真理" in state.player.dao_wen:
+            legacy_selected.add("真理")
+        held_items = list(getattr(state, "consumables", []) or []) + list(state.relics or [])
+        if any(getattr(item, "name", "") == "血翼" for item in held_items):
+            legacy_selected.add("血翼")
+        selectable_names = {
+            name for option, (name, _effect) in self.FIRST_EMBRACE_OPTIONS.items()
+            if option != self.FIRST_EMBRACE_RETAIN_CHOICE
+        }
+        for option, (name, _effect) in self.FIRST_EMBRACE_OPTIONS.items():
+            if (option != self.FIRST_EMBRACE_RETAIN_CHOICE and name in selectable_names
+                    and name in legacy_selected and name not in known_selected):
+                history.append(name)
+                known_selected.add(name)
+        state.first_embrace_history = history
 
     def save_game(self, slot: str = "auto") -> dict:
         """保存可完整往返的版本化快照；只允许load_game读取本引擎生成的本地文件。"""

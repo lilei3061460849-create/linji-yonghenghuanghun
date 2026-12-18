@@ -5,7 +5,7 @@ import json
 import os
 import sys
 
-from tests.setup_support import finish_initial_daowen
+from tests.setup_support import begin_round, finish_initial_daowen
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine, TWISTED_TOOL_LIBRARY
@@ -163,8 +163,7 @@ def test_r11_r17_normal_two_stage_monster_choices(tmp_path):
     # 阴阳逐击不可闪避，只走格挡/庇护/招架/反应法术）。
     assert engine.execute_action("skip", {"actor_ref": "player:0"})["success"]
     assert engine.execute_action("round_end", {})["success"]
-    assert engine.execute_action("round_start", {
-        "relic_choices": round_start_relic_choices(engine)})["success"]
+    assert begin_round(engine, round_start_relic_choices(engine))["success"]
     assert engine.execute_action("skip", {"actor_ref": "player:0"})["success"]
     prepared2 = engine.execute_action("prepare_monster_phase", {})
     assert prepared2["success"], prepared2.get("error")
@@ -200,7 +199,7 @@ def test_r11_r17_boundary_relic_and_first_aid_require_explicit_choices(tmp_path)
         "relic_choices": {"炉心坠": {"heart_name": "衰老龙心"}},
     })
     assert ok["success"]
-    assert engine.execute_action("round_start", {"relic_choices": {}})["success"]
+    assert begin_round(engine)["success"]
 
     engine.state.consumables.append(Consumable(
         "急救箱", TWISTED_TOOL_LIBRARY["急救箱"][1], current_uses=2, max_uses=2,
@@ -347,8 +346,7 @@ def test_r11_r17_aoe_dodge_does_not_leak_into_next_resolution(tmp_path):
         """单行动契约：一轮一次出手；敌方向【跳过】即双方耗尽，可回终开新回合。"""
         assert engine.execute_action("skip", {"actor_ref": "enemy:0"})["success"]
         assert engine.execute_action("round_end", {})["success"]
-        assert engine.execute_action("round_start", {
-            "relic_choices": round_start_relic_choices(engine)})["success"]
+        assert begin_round(engine, round_start_relic_choices(engine))["success"]
 
     # 第一次：甲怪闪避不被标记，乙怪被标记（同一笔提交里逐目标闪避互不影响）
     one = engine.execute_action("use_daowen", {
@@ -610,11 +608,11 @@ def test_r32_r38_boundary_complete_tie_alternates_round_first(tmp_path):
     assert result["complete_tie_alternating"] is True
     assert result["first_mover"] in ("player_side", "opponent_side")
     first = engine.state.duel_round_first
-    engine.execute_action("round_start", {"relic_choices": {}})
+    assert begin_round(engine, relic_choices={}, priority=None)["success"]
     assert engine.state.duel_turn == first
     engine.state.combat_subphase = "await_round_end"  # 边界测试跳过双方出手，仅验证完全平局首手轮换
     engine.execute_action("round_end", {})
-    engine.execute_action("round_start", {"relic_choices": {}})
+    assert begin_round(engine, relic_choices={}, priority=None)["success"]
     assert engine.state.duel_turn != first
 
 
@@ -632,5 +630,5 @@ def test_r32_r38_illegal_non_tie_does_not_enable_tie_rotation_and_remainder_cont
 
     # 非平局不能伪造开启轮换；round_start保持原流程。
     engine.state.duel_round_first = "opponent_side"
-    engine.execute_action("round_start", {"relic_choices": {}})
+    begin_round(engine, priority=None)
     assert engine.state.duel_turn == "player_side"

@@ -51,6 +51,7 @@ def pool_by_region(monsters, region):
 def make_monster(md):
     m = Entity(name=md["name"], entity_type="怪物",
                blood_limit=md["hp"], current_hp=md["hp"],
+               mana_limit=md["ap"], current_mana=md["ap"],
                attack_count=md["ac"], attack_power=md["ap"])
     for n, x in md["dw"].items():
         # 面板不再写死 X，解析结果为 None（发动时自选）。
@@ -121,10 +122,10 @@ def cast_ziyang(player, monster, x):  # 滋养X：治疗血限10X%
     monster.heal(heal)  # heal() 自动按过量双倍计入total_healed
     return heal
 
-def cast_ruohua(player, monster, x):  # 弱化X：攻击力-X（消耗3X）
+def cast_ruohua(player, monster, x):  # 弱化X：造成的伤害-X（消耗2X法力）
     x = eff_x(player, x)
-    if player.current_mana < 3*x: return 0
-    player.current_mana -= 3*x
+    if player.current_mana < 2*x: return 0
+    player.current_mana -= 2*x
     monster.attack_power = max(0, monster.attack_power - x)
     return x
 
@@ -153,7 +154,7 @@ def monster_round_start(m, activated):
 def monster_activate(m, activated, rng):
     """
     怪物道纹出手：激活一个尚未激活的道纹（白板第1回合后开始激活），返回激活名或None
-    成长型：疯狂X攻击出手+X；全力X攻击力+X；狂暴+1攻击出手；必中不可闪避；自愈/庇护回始生效
+    成长型：疯狂X攻击出手+X；全力使每击伤害按[法限]；狂暴+1攻击出手；必中只封锁回合外道纹（本模拟不建模该窗口）；自愈/庇护回始生效
     控场型（对轮回者）：蒙蔽X下X次伤害无效；坏死禁疗；减速速度减半；僵化攻击力固定1
     【异变计费接线，裁定②】原始怪物道纹以【异变】为代价：激活支付异变5×面板X；
     达阈值触发【崩解】直接命零，返回"崩解:道纹名"，本次激活效果中断。
@@ -168,7 +169,7 @@ def monster_activate(m, activated, rng):
                     return "崩解:" + g
             activated.add(g)
             if g == "全力":
-                m.attack_power += m.dao_wen[g].x_value
+                m.attack_power = m.mana_limit
             return g
     if USE_EXCLUSIVE:  # 副本专属层（裁定⑨）：通用层之后，代价未满足的跳过
         for g in EXCLUSIVE_PRIORITY:
@@ -421,8 +422,12 @@ def get_monster_attack_actions(m, activated):
     return n
 
 
-def monster_attack_round(m, player, combat, rng, must_hit):
-    """怪物1轮攻击出手（attack_count次），玩家逐次决定闪避。返回对玩家造成的生命损失。"""
+def monster_attack_round(m, player, combat, rng, must_hit=False):
+    """怪物1轮攻击出手（attack_count次），玩家逐次决定闪避。
+
+    must_hit 仅保留旧调用兼容；现行【必中】只封锁目标回合外发动道纹，不阻止闪避。
+    此近似模拟不建模回合外道纹窗口。
+    """
     # 探照灯等施加的怪物侧蒙蔽：本次攻击出手无效，层数-1
     if m.has_status("蒙蔽"):
         for s in list(m.status_effects):
@@ -442,7 +447,7 @@ def monster_attack_round(m, player, combat, rng, must_hit):
         if USE_EXCLUSIVE and getattr(m, "_nilin", 0) and not nilin_applied:
             dmg += m._nilin; m._nilin = 0; nilin_applied = True  # 逆鳞：下次伤害+全部层后清空
         will_break = dmg > player.shield
-        if will_break and player.current_speed > 0 and not must_hit:
+        if will_break and player.current_speed > 0:
             player.current_speed -= 1  # 闪避成功
             continue
         if dmg <= 0:
@@ -570,7 +575,7 @@ def strategy_kill(state, p, m, combat, actions, rng):
 
 
 def strategy_sculpt(state, p, m, combat, actions, rng):
-    # 弱化把攻击力打到0→雕塑；期间庇护/闪避生存
+    # 弱化把每击伤害压到0→雕塑；期间庇护/闪避生存
     monster_dmg = m.attack_count * m.attack_power
     # 先保证生存
     if monster_dmg > 0:
@@ -579,8 +584,8 @@ def strategy_sculpt(state, p, m, combat, actions, rng):
             cast_bihu(p, need_x)
             actions -= 1
     # 弱化
-    while actions > 0 and m.attack_power > 0 and p.current_mana >= 3:
-        cast_ruohua(p, m, min(m.attack_power, p.current_mana // 3))
+    while actions > 0 and m.attack_power > 0 and p.current_mana >= 2:
+        cast_ruohua(p, m, min(m.attack_power, p.current_mana // 2))
         actions -= 1
     while actions > 0 and p.current_mana > 0 and m.is_alive:
         cast_shaifa(p, m, min(p.current_mana, 7))

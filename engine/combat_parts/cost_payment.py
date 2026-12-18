@@ -22,6 +22,7 @@ from ..mechanisms import MECHANISMS, Phase, TriggerBus, TriggerContext
 from ..personality import remove_personality
 from ..resolution import KIND_COST, note_delta, resolution_frame
 from ..models import MONSTER_MANA_RELIC
+from .daowen_effect_registry import effect_uses_per_hit_selection
 
 
 class CostPaymentMixin:
@@ -74,11 +75,13 @@ class CostPaymentMixin:
         status.value = remaining
 
     @staticmethod
-    def selection_count(name: str, x: int, has_target: bool) -> int:
-        """阴阳按击，群选按人数；不把伤害复制、无目标行动算成选中。"""
+    def selection_count(name: str, x: int, has_target: bool, *, target_count: int | None = None) -> int:
+        """按实际选中单位计数：显式目标数优先；阴阳按击数；其余单体一次。"""
         if not has_target or x <= 0:
             return 0
-        return x if name in {"阴阳", "共罪", "波及"} else 1
+        if isinstance(target_count, int) and target_count > 0:
+            return target_count
+        return x if effect_uses_per_hit_selection(name) else 1
 
     def plan_selections(self, entity: Entity, count: int, payload: dict):
         """仅校验目标的选择者。先快照，成功选中后再扣，避免吃掉本次新加的状态。"""
@@ -114,7 +117,7 @@ class CostPaymentMixin:
             self.caozuo_consumes_use(entity, status)
 
     def pay_daowen_numeric_cost(self,name,calc,caster,*,dragon_heart_use=0,cost_share_target_ref=""):
-        """同一份数值代价结算：正常效果与被闪避/血影免去效果的发动共用，不双付。
+        """同一份数值代价结算：正常效果与被闪避免去效果的发动共用，不双付。
 
         幂等按 calc 记账：同一份 calc（同一次发动）无论被哪条路径调用几次，
         数值代价只真正结算一次，后续调用原样返回第一次的结算结果。
@@ -181,38 +184,20 @@ class CostPaymentMixin:
         return {"cooldown_set":inst.cooldown_remaining}
 
 
-    def bizhong_remaining(self, entity: Entity) -> int:
-        """必中X剩余可选目标次数；对应状态被【冰冻】暂停时不可消费。"""
-        raw = max(0, int(getattr(entity, "_bizhong_left", 0) or 0))
-        if raw and not entity.has_status("必中") and any(
-                status.name == "必中"
-                for status in getattr(entity, "paused_status_effects", [])):
-            return 0
-        return raw
+    def grant_bizhong(self, target: Entity, x: int, *, source: str = "") -> int:
+        """对目标施加【必中】持续状态：回合外无法发动道纹，持续X。
 
-    def grant_bizhong(self, entity: Entity, x: int) -> int:
-        """获得下X次选择[目标]时无法被闪避。次数叠加。"""
+        2026-12-13 裁定：必中从次数型改为持续状态，不再按选中消耗次数。
+        """
         if not isinstance(x, int) or isinstance(x, bool) or x < 1:
-            return self.bizhong_remaining(entity)
-        entity._bizhong_left = self.bizhong_remaining(entity) + x
-        entity.status_effects = [s for s in entity.status_effects if s.name != "必中"]
-        entity.add_status(StatusEffect(
-            name="必中", value=entity._bizhong_left, remaining_rounds=-1, source=entity.name))
-        return entity._bizhong_left
-
-    def consume_bizhong(self, entity: Entity) -> bool:
-        """消耗一次必中余数。还有余数则本次选择[目标]无法闪避。"""
-        left = self.bizhong_remaining(entity)
-        if left <= 0:
-            return False
-        entity._bizhong_left = left - 1
-        if entity._bizhong_left <= 0:
-            entity.status_effects = [s for s in entity.status_effects if s.name != "必中"]
-        else:
-            for s in entity.status_effects:
-                if s.name == "必中":
-                    s.value = entity._bizhong_left
-        return True
+            return 0
+        if target is None:
+            return 0
+        target.status_effects = [s for s in target.status_effects if s.name != "必中"]
+        target.add_status(StatusEffect(
+            name="必中", value=x, remaining_rounds=x,
+            source=source or getattr(target, "name", "")))
+        return x
 
     def _on_cost_paid(self, payer: Entity, cost_ctx: Optional[EffectContext] = None) -> Optional[dict]:
         """烙痕钉等“每付出一次代价”效果的统一触发点。"""
@@ -306,16 +291,6 @@ class CostPaymentMixin:
 
     def _has_active_blood_pact(self, payer: Entity) -> bool:
         return bool(self.blood_pact_targets(payer))
-
-    def blood_shadow_cost_share_options(self, payer: Entity) -> list[dict]:
-        """血影要求所有承担者支付后仍存活，返回可执行的共罪分担引用。"""
-        if not self._has_active_blood_pact(payer) or payer.current_hp <= 5:
-            return []
-        return [
-            {"ref": ref, "name": ally.name}
-            for ref, ally in self.blood_pact_targets(payer).items()
-            if ally.current_hp > 5
-        ]
 
     def _cost_capacity(self, entity: Entity, cost_type: str) -> Optional[int]:
         cost_type = normalize_payment_type(cost_type)

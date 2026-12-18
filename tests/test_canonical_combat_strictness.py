@@ -16,7 +16,7 @@ import os
 import sys
 import pytest
 
-from tests.setup_support import advance_to_player_turn, finish_initial_daowen
+from tests.setup_support import advance_to_player_turn, begin_round, finish_initial_daowen
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
@@ -52,7 +52,7 @@ def test_step1_mana_payment_and_rejection(tmp_path):
     """正常与非法：法力充足时精确扣除，法力不足时严厉拒绝且状态不发生任何改变"""
     e = _setup_engine(tmp_path)
     e.execute_action("battle_start", {})
-    e.execute_action("round_start", {})
+    begin_round(e)
     p = e.state.player
     target = e.state.enemies[0]
     p.current_mana = 10
@@ -96,7 +96,7 @@ def test_step3_dodge_negates_attack_and_triggers_relic(tmp_path):
     """正常路径：声明闪避消耗1点速度，攻击完全失效，触发避风铃获得3点格挡"""
     e = _setup_engine(tmp_path, relic="避风铃")
     e.execute_action("battle_start", {})
-    e.execute_action("round_start", {})
+    begin_round(e)
     p = e.state.player
     target = e.state.enemies[0]
     target.speed_limit = 10

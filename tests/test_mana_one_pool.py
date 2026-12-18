@@ -156,17 +156,26 @@ def test_battle_end_restores_mana_like_speed():
     assert p.current_speed == p.speed_limit, f"战终应复原速度，实{p.current_speed}"
 
 
-def test_battle_end_does_not_grant_mana_to_non_reincarnator():
-    """错误输入/对照：朋友不是轮回者，战终不给它复原法力。"""
-    e = _engine("friend", blood_points=7, speed_points=8, mana_points=10)
-    friend = Entity(name="旁观朋友", entity_type="朋友", blood_limit=20, current_hp=20,
+def test_friend_uses_same_battle_mana_pool_lifecycle_as_reincarnator():
+    """微光者与轮回者共用一池制：战始补满、回始不回填、战终复原。"""
+    e = _engine("friend_pool", blood_points=7, speed_points=8, mana_points=10)
+    friend = Entity(name="参战朋友", entity_type="朋友", blood_limit=20, current_hp=20,
                     mana_limit=10, current_mana=2)
     e.state.friends.append(friend)
+
     begin_battle(e)
+    assert friend.current_mana == friend.mana_limit, "战始必须给参战朋友补满法力"
+    assert friend.spend_mana(8) is True
+    assert friend.current_mana == 2
+
+    _finish_round(e)
+    begin_round(e)
+    assert friend.current_mana == 2, "朋友没有怪物的回始回填遗物，法力池不得回填"
+
     _clear_enemies(e)
     r = e.execute_action("battle_end", {})
     assert r.get("success"), r
-    assert friend.current_mana == 2, f"非轮回者不享受战终复原，实{friend.current_mana}"
+    assert friend.current_mana == friend.mana_limit, "战终必须将参战朋友复原到法限"
 
 
 # ============ 4. 连带裁定：勾魂重做============
@@ -235,3 +244,26 @@ def test_mana_gain_sources_unaffected_by_gouhun_status():
                            ("储能电池", 12), ("共罪", 1), ("聚能", 4), ("法术", 7)):
         before = p.current_mana
         assert p.gain_mana(amount) == min(amount, cap - before), f"{source} 应照常获得法力"
+
+
+def test_battle_end_refills_resources_after_scoped_limits_are_rolled_back():
+    """战终必须先回滚临时法限/速限，再按恢复后的上限复原当前资源。"""
+    e = _engine("scope_limit_rollback", blood_points=7, speed_points=8, mana_points=10)
+    player = e.state.player
+    begin_battle(e)
+    base_mana_limit = player.mana_limit
+    base_speed_limit = player.speed_limit
+
+    e.state.apply_scoped_delta(player, "mana_limit", -2, scope="battle", source="测试临时法限下降")
+    e.state.apply_scoped_delta(player, "speed_limit", -1, scope="battle", source="测试临时速限下降")
+    e.combat.clamp_immortal_body(player)
+    assert player.current_mana == base_mana_limit - 2
+    assert player.current_speed == base_speed_limit - 1
+
+    _clear_enemies(e)
+    result = e.execute_action("battle_end", {})
+    assert result.get("success"), result
+    assert player.mana_limit == base_mana_limit
+    assert player.speed_limit == base_speed_limit
+    assert player.current_mana == base_mana_limit
+    assert player.current_speed == base_speed_limit

@@ -123,9 +123,6 @@ def extract_hit_facts(
         return [{"kind": "no_action"}]
     if detail.get("cant_target"):
         return [{"kind": "cant_target"}]
-    if detail.get("blood_shadow_success"):
-        # 血影：目标支付生命取消判定——生命是隐藏资源变化，只展示"判定被取消"
-        return [{"kind": "cancelled"}]
 
     hostile = actor_side != target_side
     facts: list[dict] = []

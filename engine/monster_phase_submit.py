@@ -66,11 +66,13 @@ def choose_daowen_extras(option: dict, out: dict) -> None:
 def daowen_submission(option: dict, *, target_ref: Optional[str] = None,
                       dodge: bool = False, blood_shadow: bool = False,
                       trigger_decisions: Optional[dict] = None) -> dict:
-    """把 prepare 列出的一个 daowen_option 转成合法提交（不改变语义）。"""
+    """把 prepare 列出的一个 daowen_option 转成合法提交（不改变语义）。
+
+    blood_shadow 参数已废弃（2026-12-13 血影删除），保留仅为兼容旧调用方。
+    """
     out: dict[str, Any] = {
         "name": option["name"],
         "dodge": bool(dodge),
-        "blood_shadow": bool(blood_shadow),
         "trigger_spell_choices": _decline_trigger_choices(option),
     }
     for holder_ref, spells in (trigger_decisions or {}).items():

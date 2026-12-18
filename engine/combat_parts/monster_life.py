@@ -621,6 +621,22 @@ class MonsterLifeMixin:
             return {"success": False, "error": "伤害模式需指定目标"}
         if mode == "shield" and actor is None:
             return {"success": False, "error": "没有玩家，无法获得格挡"}
+        selection = None
+        if mode == "damage":
+            selection = self.begin_hostile_selection(actor, target)
+            if not selection["selected"]:
+                consumable.use()
+                self.end_hostile_selection(target, selection)
+                if selection.get("reason") == "shelter":
+                    return {
+                        "success": True,
+                        "type": "sculpture_damage",
+                        "target": target.name,
+                        "shelter": selection.get("shelter"),
+                        "remaining": consumable.current_uses,
+                        "note": f"雕塑赋能：{target.name}被庇护免疫本次选中",
+                    }
+                return {"success": False, "error": f"{target.name}当前不可被选中"}
         consumable.use()
         if mode == "shield":
             player = actor
@@ -633,11 +649,15 @@ class MonsterLifeMixin:
                 "note": f"雕塑赋能：获得{self.SCULPTURE_SHIELD}点格挡",
             }
         else:
-            dmg = self._apply_hostile_damage(target, self.SCULPTURE_DAMAGE, source=actor, ctx={
-                "timing": self._current_context_timing(), "source": "雕塑", "source_type": "consumable",
-                "actor": actor, "target": target, "mechanic": "damage", "subtype": "sculpture",
-                "amount": self.SCULPTURE_DAMAGE, "tags": {"consumable", "sculpture"},
-            })
+            try:
+                dmg = self._apply_hostile_damage(target, self.SCULPTURE_DAMAGE, source=actor, ctx={
+                    "timing": self._current_context_timing(), "source": "雕塑", "source_type": "consumable",
+                    "actor": actor, "target": target, "mechanic": "damage", "subtype": "sculpture",
+                    "amount": self.SCULPTURE_DAMAGE, "tags": {"consumable", "sculpture"},
+                })
+            finally:
+                if selection is not None:
+                    self.end_hostile_selection(target, selection)
             return {
                 "success": True,
                 "type": "sculpture_damage",

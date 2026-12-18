@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 
 from webapp import lab
+from tests.setup_support import begin_round
 
 
 @pytest.fixture
@@ -36,7 +37,7 @@ def _duel(roster_file):
         "region": region["name"], "direct": True,
     })
     engine = prepared["engine"]
-    engine.execute_action("round_start", {"relic_choices": {}})
+    begin_round(engine, priority="player_side")
     return engine
 
 
@@ -84,7 +85,7 @@ def test_cross_side_fill_and_release_flow(roster_file):
         "region": "罪孽都市", "direct": True,
     })
     engine = prepared["engine"]
-    engine.execute_action("round_start", {"relic_choices": {}})
+    begin_round(engine, priority="player_side")
     player = engine.state.player
     assert "脆弱" not in player.dao_wen
 
@@ -106,7 +107,7 @@ def test_cross_side_fill_and_release_flow(roster_file):
     if engine.state.combat_subphase != "player_actions" or \
             engine.state.duel_turn != "player_side":
         assert engine.execute_action("round_end", {})["success"]
-        engine.execute_action("round_start", {"relic_choices": {}})
+        begin_round(engine, priority="player_side")
     released = engine.execute_action("release_spell", {"spell_id": spell_id})
     assert released["success"], released
     coop = released["result"]["coop"]
@@ -170,7 +171,7 @@ def test_if_branches_skip_blank_arms_and_negate_else_only(roster_file):
         "target_mode": "self"})["success"]
     engine.execute_action("skip", {"actor_ref": "enemy:0"})
     engine.execute_action("round_end", {})
-    engine.execute_action("round_start", {"relic_choices": {}})
+    begin_round(engine, priority="player_side")
     released2 = engine.execute_action("release_spell", {"spell_id": spell2})
     assert released2["success"], released2
     assert released2["result"]["coop"]["flow"] == \
@@ -226,7 +227,7 @@ def test_available_actions_list_coop_entries_for_both_sides(roster_file):
     assert "fill_spell" in names and "release_spell" in names and "cancel_spell" in names
 
     engine.execute_action("round_end", {})
-    engine.execute_action("round_start", {"relic_choices": {}})
+    begin_round(engine, priority="player_side")
     # 构造 B 方回合：A 方跳过（结束 A 方回合），协力行动仍在列表里
     ended = engine.execute_action("skip", {"actor_ref": "player:0"})
     assert ended["success"], ended

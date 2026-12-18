@@ -18,11 +18,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.models import Entity, Relic, StatusEffect  # noqa: E402
+from tests.setup_support import hand_priority_to_player  # noqa: E402
 from tests.test_daowen_wiring import _engine, _give, _monster  # noqa: E402
 
 
 def _world_round_10(engine):
-    engine.execute_action("round_start", {})
+    hand_priority_to_player(engine)
     engine.state.current_round = 10
     return engine
 

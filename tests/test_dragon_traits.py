@@ -13,7 +13,7 @@ pytest 风格测试 - 真龙之心（龙心谷终音法器，代价累积 + 8 �
 import os
 import sys
 
-from tests.setup_support import finish_initial_daowen
+from tests.setup_support import begin_round, finish_initial_daowen
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
@@ -66,7 +66,7 @@ def test_actual_numeric_cost_accumulates_with_heart():
     player = engine.state.player
     _with_heart(engine, points=0)
     engine.execute_action("battle_start", {})
-    engine.execute_action("round_start", {})
+    begin_round(engine)
 
     engine.combat.pay_numeric_cost(player, "流血", 4)
     assert engine.state.dragon_cost_points == 4
@@ -79,7 +79,7 @@ def test_cost_accumulation_requires_holding_artifact():
     engine = _new_engine(dbsuffix="accrue_off")
     player = engine.state.player
     engine.execute_action("battle_start", {})
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     engine.combat.pay_numeric_cost(player, "流血", 5)
     assert engine.state.dragon_cost_points == 0
 
@@ -116,7 +116,7 @@ def test_dragon_bloodline_instakills_monsters_and_doubles_nonmonster_damage():
     engine.state.enemies.clear()
     monster = Entity(name="怪物", entity_type="怪物", blood_limit=999999, current_hp=999999)
     engine.state.enemies.append(monster)
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     # DM裁定 2026-09-10：轮回者攻次=当前速度、攻力=当前法力，写面板无效
     player.current_speed = 1
     player.current_mana = 5
@@ -148,7 +148,7 @@ def test_dragon_might_monsters_always_target_player():
     monster = Entity(name="怪物", entity_type="怪物", blood_limit=30, current_hp=30, attack_power=1, attack_count=1)
     engine.state.enemies.append(monster)
     engine.state.friends.append(Entity(name="队友", entity_type="朋友", blood_limit=30, current_hp=30, is_deployed=True))
-    engine.execute_action("round_start", {})
+    begin_round(engine, priority="opponent_side")
     # 不指定道纹 → 夹具默认挑合法项（裁定B后怪物回合只能提交道纹，攻击入口已删）
     results = resolve_monster_phase(engine.combat, {})
     targets = {r["target"] for r in results if "target" in r}
@@ -201,7 +201,7 @@ def test_dragon_breath_deals_10_times_round_damage_before_each_monster_acts():
     engine.state.enemies.clear()
     monster = Entity(name="怪物", entity_type="怪物", blood_limit=100, current_hp=100, attack_power=1, attack_count=1)
     engine.state.enemies.append(monster)
-    engine.execute_action("round_start", {})  # current_round -> 1
+    begin_round(engine, priority="opponent_side")  # current_round -> 1
     # 不指定道纹 → 夹具默认挑合法项（怪物须以道纹行动，攻击入口已删）
     results = resolve_monster_phase(engine.combat, {})
     breath_entries = [r for r in results if r.get("dragon_breath")]
@@ -218,7 +218,7 @@ def test_dragon_breath_can_kill_monster_before_it_acts():
     engine.state.enemies.clear()
     weak = Entity(name="弱怪", entity_type="怪物", blood_limit=5, current_hp=5, attack_power=1, attack_count=1)
     engine.state.enemies.append(weak)
-    engine.execute_action("round_start", {})
+    begin_round(engine, priority="opponent_side")
     # 不指定道纹 → 夹具默认挑合法项（怪物须以道纹行动，攻击入口已删）
     results = resolve_monster_phase(engine.combat, {})
     assert weak.is_alive is False
@@ -236,7 +236,7 @@ def test_dragon_body_passively_caps_single_hit_at_10():
     _with_heart(engine)
     engine.execute_action("unlock_dragon_trait", {"trait": "震岳龙躯"})
     engine.execute_action("battle_start", {})
-    engine.execute_action("round_start", {})
+    begin_round(engine)
 
     engine.state.enemies.clear()
     heavy = Entity(name="重击怪", entity_type="怪物", blood_limit=50, current_hp=50,
@@ -255,7 +255,7 @@ def test_dragon_body_boundary_leaves_small_hits_untouched():
     _with_heart(engine)
     engine.execute_action("unlock_dragon_trait", {"trait": "震岳龙躯"})
     engine.execute_action("battle_start", {})
-    engine.execute_action("round_start", {})
+    begin_round(engine)
 
     engine.state.enemies.clear()
     light = Entity(name="轻击怪", entity_type="怪物", blood_limit=50, current_hp=50,
@@ -279,7 +279,7 @@ def test_dragon_stomach_devour_heals_and_boosts_dragon_heart():
     _with_heart(engine)
     engine.execute_action("unlock_dragon_trait", {"trait": "吞骸龙胃"})
     engine.execute_action("battle_start", {})
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     engine.state.enemies.clear()
     dead = Entity(name="尸体", entity_type="怪物", blood_limit=30, current_hp=0, is_alive=False)
     engine.state.enemies.append(dead)
@@ -320,7 +320,7 @@ def test_tail_sacrifice_removes_declared_trait_to_negate_lethal_damage():
     engine.execute_action("unlock_dragon_trait", {"trait": "断尾求生"})
     engine.execute_action("unlock_dragon_trait", {"trait": "龙威"})
     engine.execute_action("battle_start", {})
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     engine.execute_action("declare_tail_sacrifice", {"trait": "龙威"})
     player.current_hp = 5
     result = engine.combat._apply_hostile_damage(player, 9999, "普通")
@@ -366,7 +366,7 @@ def test_ember_wing_active_use_grants_flight():
     _with_heart(engine, points=12)
     engine.execute_action("unlock_dragon_trait", {"trait": "烬翼"})
     engine.execute_action("battle_start", {})
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     player = engine.state.player
     r = engine.execute_action("use_relic", {"name": "烬翼", "mode": "fly"})
     assert r["success"], r
@@ -380,7 +380,7 @@ def test_ember_wing_recharges_on_any_monster_death():
     _with_heart(engine, points=12)
     engine.execute_action("unlock_dragon_trait", {"trait": "烬翼"})
     engine.execute_action("battle_start", {})
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     wing = next(c for c in engine.state.consumables if c.name == "烬翼")
     wing.current_uses = 2
     monster = Entity(name="杂兵", entity_type="怪物", blood_limit=20, current_hp=20)
@@ -396,7 +396,7 @@ def test_ember_wing_recharge_ignores_non_monsters_and_caps():
     _with_heart(engine, points=12)
     engine.execute_action("unlock_dragon_trait", {"trait": "烬翼"})
     engine.execute_action("battle_start", {})
-    engine.execute_action("round_start", {})
+    begin_round(engine)
     wing = next(c for c in engine.state.consumables if c.name == "烬翼")
     wing.current_uses = wing.max_uses
     friend = Entity(name="朋友甲", entity_type="朋友", blood_limit=20, current_hp=20)

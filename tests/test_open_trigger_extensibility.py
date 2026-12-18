@@ -88,7 +88,7 @@ def test_unwired_trigger_is_honestly_labelled_by_production_define_spell(tmp_pat
         x_value=0, x_free=True)
     assert begin_battle(e)["success"]
     assert begin_round(e)["success"]
-    # 先手通用规则：怪物速限更高时[回始]归怪物；本用例验的是玩家的定义法术接线。
+    # 先手通用规则按法限→血限→当前生命判定；本用例验的是玩家的定义法术接线。
     hand_priority_to_player(e)
 
     r = e.execute_action("define_spell", {"spell": {

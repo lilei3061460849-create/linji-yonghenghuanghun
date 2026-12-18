@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 
 from webapp import lab, server
+from tests.setup_support import begin_round, hand_priority_to_player
 
 
 @pytest.fixture
@@ -34,16 +35,17 @@ def _sheet(name, **overrides):
 
 def _install_duel(roster_file, manual_both=True, **b_overrides):
     a = lab.save_sheet(_sheet("甲"))
-    # B 方低 1 档速限（2属性点=1速限：甲6点→3速限、乙4点→2速限）：先手按
-    # 「速限→法限→血限→当前生命」确定性判给 A 方。
+    # B 方低 1 档法限（甲4点→法限2，乙2点→法限1）：先手按
+    # 「法限→血限→当前生命」确定性判给 A 方。
     # （现口径：演武场不入副本，开局随机序列与旧版不同——原来这里靠
     #  seed 撞平局随机，先手会随引擎随机源位移而翻转，本就不该依赖。）
-    b = lab.save_sheet(_sheet("乙", speed_points=4, **b_overrides))
+    b = lab.save_sheet(_sheet("乙", mana_points=2, **b_overrides))
     payload = {"a": {"id": a["id"]}, "b": {"id": b["id"]},
                "region": "罪孽都市", "width": 11, "height": 11, "seed": 9}
     if manual_both is not None:
         payload["manual_both"] = manual_both
     prepared = lab.duel(payload)
+    hand_priority_to_player(prepared["engine"])
     server.SESSION["engine"] = prepared["engine"]
     server.SESSION["log"] = []
     server.SESSION["last_world"] = None
@@ -59,7 +61,7 @@ def _player_acts(engine):
 
     2026-12-09 攻击流程删除后，玩家侧直伤经 use_daowen 发动【阴阳】/【杀伐】。
     """
-    assert server._execute("round_start", {"relic_choices": {}})["success"]
+    assert begin_round(engine, action_executor=server._execute)["success"]
     result = server._execute("use_daowen", {"daowen_name": "杀伐", "x": 1,
                                             "target_ref": "enemy:0"})
     assert result["success"], result

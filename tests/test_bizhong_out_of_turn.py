@@ -1,20 +1,12 @@
-"""【必中】X：你接下来的 X 次选中，[目标]无法进行被动行动。
-
-必中是**发动者侧的次数资源**，不是挂在目标身上的硬控：
-  · 发动时记 X 次，每次选中[目标]扣 1 次；
-  · 被选中的那一次，目标不能闪避（回合外行动）；
-  · 【招架】是【庇护】衍生道纹（2026-12-06 裁定）：敌方回合临时主动发动属回合外行动，
-    受必中封锁；而预先挂在身上的招架状态照常生效，必中不抹去已存在的状态；
-  · 次数用完即失效，目标的一切主动行动始终不受影响（那是【束缚】的领域）。
-"""
+"""【必中】（2026-12-13 裁定）：持续X，目标回合外无法发动道纹；不按选中次数消耗；不穿透庇护；不阻止闪避。"""
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from engine.api import GameEngine                                    # noqa: E402
-from engine.daowen import DaoWenEngine                               # noqa: E402
-from engine.models import DaoWen, DaoWenInstance, Entity             # noqa: E402
+from engine.api import GameEngine  # noqa: E402
+from engine.daowen import DaoWenEngine  # noqa: E402
+from engine.models import DaoWen, DaoWenInstance, Entity, StatusEffect  # noqa: E402
 
 
 def _engine():
@@ -41,52 +33,31 @@ def _give(entity, name):
                effect_formula=""), x_value=0, x_free=True)
 
 
-def _cast_bizhong(engine, player, x=3, target=None):
-    """按正式发动路径给必中记账（不指定目标：必中作用于发动者自己）。"""
+def test_bizhong_applies_duration_status_to_target():
+    engine, player, target = _engine()
     _give(player, "必中")
-    return engine.combat.apply_daowen_effect(
-        "必中", DaoWenEngine.resolve("必中", x), player, target)
+    result = engine.combat.apply_daowen_effect("必中", DaoWenEngine.resolve("必中", 3, target=target), player, target)
+    assert result is not None
+    st = [s for s in target.status_effects if s.name == "必中"]
+    assert st and st[0].remaining_rounds == 3
+    assert not any(s.name == "必中" for s in player.status_effects)
 
 
-def test_bizhong_grants_charges_instead_of_a_target_debuff():
+def test_bizhong_blocks_out_of_turn_daowen_not_dodge():
     engine, player, target = _engine()
-    _cast_bizhong(engine, player, x=3)
-    assert engine.combat.bizhong_remaining(player) == 3
-    assert not target.has_status("必中"), "必中不再给目标挂 debuff"
-    assert not player.has_status("必中") or True  # 仅显示用的次数标记
-
-
-def test_bizhong_blocks_dodge_and_consumes_one_charge():
-    engine, player, target = _engine()
-    _cast_bizhong(engine, player, x=3)
+    target.add_status(StatusEffect(name="必中", value=2, remaining_rounds=2, source=player.name))
+    # 只封锁回合外发动道纹
+    assert engine.combat.out_of_turn_daowen_blocked(target) is True
+    # 不封锁闪避
     hp0 = target.current_hp
-
-    r = engine.combat.resolve_attack(player, target, hit_index=0,
-                                     is_must_hit=False, dodge=True)
-    assert r.get("dodge_success") is False, r
-    assert "必中" in r.get("dodge_fail_reason", ""), r
-    assert engine.combat.bizhong_remaining(player) == 2, "每次选中扣 1 次"
-    assert target.current_hp < hp0, "闪避被封 → 伤害照常落地"
+    r = engine.combat.resolve_attack(player, target, hit_index=0, is_must_hit=False, dodge=True)
+    assert r.get("dodge_success") is True, r
+    assert target.current_hp == hp0
 
 
-
-def test_charges_run_out_and_defence_works_again():
+def test_bizhong_does_not_consume_on_selection():
     engine, player, target = _engine()
-    _cast_bizhong(engine, player, x=1)
-
-    first = engine.combat.resolve_attack(player, target, hit_index=0,
-                                         is_must_hit=False, dodge=True)
-    assert first.get("dodge_success") is False
-    assert engine.combat.bizhong_remaining(player) == 0
-
-    second = engine.combat.resolve_attack(player, target, hit_index=0,
-                                          is_must_hit=False, dodge=True)
-    assert second.get("dodge_success") is True, "次数用完后闪避恢复正常"
-
-
-def test_bizhong_does_not_take_away_the_targets_own_actions():
-    """必中不是硬控：目标依然可以主动行动（封锁主动行动是【束缚】的领域）。"""
-    engine, player, target = _engine()
-    _cast_bizhong(engine, player, x=3)
-    assert engine.combat.can_act(target, action_type="cast") is True
-    assert engine.combat.can_act(target, action_type="use_daowen") is True
+    target.add_status(StatusEffect(name="必中", value=2, remaining_rounds=2, source=player.name))
+    engine.combat.resolve_attack(player, target, hit_index=0, is_must_hit=False, dodge=False, allocated_damage=1)
+    st = [s for s in target.status_effects if s.name == "必中"]
+    assert st and st[0].remaining_rounds == 2
