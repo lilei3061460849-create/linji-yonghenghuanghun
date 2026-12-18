@@ -17,7 +17,7 @@ from ..dm_rulings import Interrupt
 from ..combat_events import CombatEvent, CombatEventType, register_combat_event_observer
 from ..consumables import note_blood_wing_hp_loss, note_ember_wing_monster_death
 from ..combat_hooks import CombatHookManager
-from ..effect_context import EffectContext, make_context, normalize_context
+from ..effect_context import EffectContext, context_only, make_context, normalize_context
 from ..mechanisms import MECHANISMS, Phase, TriggerBus, TriggerContext
 from ..personality import remove_personality
 from ..resolution import (KIND_DEATH, KIND_DAMAGE, KIND_SPLIT,
@@ -118,7 +118,9 @@ class DamageDeathMixin:
         parent_ctx 既可能是 EffectContext 也可能是 legacy dict（兜底钩子从
         _hp_loss_ctx 取到），统一经 normalize_context 归一，避免 .timing 直接崩溃。
         """
-        parent_ctx = normalize_context(parent_ctx) if parent_ctx is not None else None
+        # 失血账本可附 reaction_logs/wing_recharge 等详情；只投影固定 ctx 字段。
+        parent_ctx = (normalize_context(context_only(parent_ctx))
+                      if parent_ctx is not None else None)
         ctx = make_context(
             timing=parent_ctx.timing if parent_ctx else self._current_context_timing(),
             source=source_override or (parent_ctx.source if parent_ctx else "legacy_hp_loss"),
@@ -160,6 +162,8 @@ class DamageDeathMixin:
         """
         if entity is None or amount <= 0:
             return None
+        # 该入口也接收刚写入账本的详情字典；先投影，再用于反应与父事件归因。
+        parent_ctx = context_only(parent_ctx)
         # 先触发（沿用既有语义），再把结果写回同一笔失血账。
         if (self._attack_after_window_target is not entity
                 and self._resolving_life_lost_reactions == 0):
@@ -662,7 +666,8 @@ class DamageDeathMixin:
             # 2026-10-14：【猩红果实】持有者豁免血限压顶（生命可超血限）。
             if not self.state.hp_overflow_exempt(entity):
                 entity.current_hp = min(entity.current_hp, entity.effective_blood_limit())
-        died = self._check_hp_zero_death(entity, ctx=bl_ctx or parent) if lethal else False
+        died = (self._check_hp_zero_death(entity, ctx=context_only(bl_ctx or parent))
+                if lethal else False)
         result = {"applied": applied, "ctx": bl_ctx, "died": died}
         # 只有完整的原子血限结算才在此检查；clamp_hp/lethal 关闭的调用方
         # 正在处理复合效果，必须由该调用方在完成相应步骤后自行检查。
@@ -1345,7 +1350,7 @@ class DamageDeathMixin:
         # 真正的死亡通知交给统一入口，重复通知由 _on_entity_death 幂等吸收。
         died = entity.current_hp <= 0
         if died:
-            self._check_hp_zero_death(entity, ctx=hp_loss_ctx or parent)
+            self._check_hp_zero_death(entity, ctx=context_only(hp_loss_ctx or parent))
         result = {"hp_before": before, "hp_after": entity.current_hp, "lost": lost, "died": died}
         if hp_loss_ctx:
             result["hp_loss_ctx"] = hp_loss_ctx

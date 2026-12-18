@@ -54,6 +54,7 @@ from .mechanisms import (
 )
 from .enums import normalize_payment_type, RESOURCE_TYPES
 from . import derivatives as derivative_rules
+from .daowen_contracts import DaoWenContract, validate_settlement_category
 
 CATEGORIES = ("道纹", "遗物")
 
@@ -184,6 +185,14 @@ def validate_spec(spec: dict) -> dict:
     category = spec.get("category")
     _require(isinstance(name, str) and name.strip(), "name 不能为空")
     _require(category in CATEGORIES, f"category 只支持 {CATEGORIES}")
+    # JSON 的 category 是“道纹/遗物”资源种类；结算类别必须另用
+    # settlement_category 显式声明，不能把两种语义混在一个字段里。
+    try:
+        validate_settlement_category(spec.get("settlement_category"))
+    except ValueError as exc:
+        raise CustomResourceError(
+            f"资源注册必须声明合法的 settlement_category（注册契约 category）：{exc}"
+        ) from exc
 
     if category == "道纹" or "uses" not in spec:
         _require(isinstance(spec.get("uniqueness"), str) and spec["uniqueness"].strip(),
@@ -414,10 +423,29 @@ class CustomResource:
 
     @property
     def category(self) -> str:
+        """资源种类（道纹/遗物），不是结算类别。"""
         return self.spec["category"]
+
+    @property
+    def settlement_category(self) -> str:
+        """注册契约中的必填结算类别。"""
+        return self.spec["settlement_category"]
+
+
+@dataclass(frozen=True)
+class RelicEffectContext:
+    """函数式遗物效果的固定输入，不接受任意临时 ctx 键。"""
+
+    combat: Any
+    item: Any
+    params: dict
+    actor: Any
+    target: Any
+    source: str
 
 
 _REGISTRY: dict[str, CustomResource] = {}
+_FUNCTION_RELICS: set[str] = set()
 
 
 def get(name: str) -> Optional[CustomResource]:
@@ -436,10 +464,44 @@ def clear() -> None:
         if resource.category == "道纹":
             derivative_rules.unregister_custom_derivative(resource.name)
     _REGISTRY.clear()
+    _FUNCTION_RELICS.clear()
     _CUSTOM_DAOWEN.clear()
     if _BRIDGED["installed"]:
         from .daowen import DaoWenEngine
         DaoWenEngine.register_all()
+
+
+def relic_effects(resource: CustomResource | dict, *, combat, item, params: dict,
+                  actor, target) -> list[dict]:
+    """取得遗物效果声明；函数式注册与 JSON 声明共用同一执行器。
+
+    函数可以返回一个效果字典或效果字典列表，并只能使用已注册动词。这样新增
+    遗物不需要在 `api.py` 或 Mechanism 分发里另写一条名字分支。
+    """
+    spec = resource.spec if isinstance(resource, CustomResource) else resource
+    effect_fn = spec.get("effect_fn")
+    if effect_fn is None:
+        return spec["effects"]
+    ctx = RelicEffectContext(
+        combat=combat, item=item, params=dict(params or {}), actor=actor,
+        target=target, source=spec["name"],
+    )
+    produced = effect_fn(ctx)
+    if produced is None:
+        return []
+    if isinstance(produced, dict):
+        produced = [produced]
+    if isinstance(produced, (str, bytes)):
+        raise CustomResourceError("函数式遗物效果必须返回效果字典或效果字典列表")
+    try:
+        effects = list(produced)
+    except TypeError as exc:
+        raise CustomResourceError("函数式遗物效果必须返回可迭代的效果字典") from exc
+    for index, effect in enumerate(effects):
+        _validate_effect(effect, category="遗物", index=index)
+        if declares_x(effect.get("duration")):
+            raise CustomResourceError("遗物持续时间不得含 X 变量")
+    return effects
 
 
 # ---- 触发式遗物 → Mechanism ----
@@ -453,13 +515,16 @@ def _make_mechanism(spec: dict) -> Mechanism:
         actor = ctx.target
         if combat is None or actor is None:
             return None
+        item = None
         if "uses" in spec:
             item = next((item for item in combat.state.held_relics(actor, durable=True)
                          if item.name == name and item.enabled and not item.is_depleted), None)
             if item is None:
                 return None
             item.use()
-        logs = apply_effects(combat, spec["effects"], actor=actor, target=actor,
+        effects = relic_effects(spec, combat=combat, item=item, params={},
+                                actor=actor, target=actor)
+        logs = apply_effects(combat, effects, actor=actor, target=actor,
                              x=1, source=name)
         return [f"{name}：{log['verb']}→{log['target']}（{log['amount']}）"
                 for log in logs]
@@ -505,6 +570,11 @@ def _daowen_calculator(spec: dict) -> Callable[..., dict]:
         }
         return calc
 
+    calculate.__daowen_contract__ = DaoWenContract(
+        category=spec["settlement_category"],
+        requires_target=True, inputs=("target", "caster"),
+        selection=spec.get("selection", "per_cast"),
+    )
     return calculate
 
 
@@ -518,7 +588,14 @@ def install_daowen_bridge() -> None:
 
     def register_all_patched(cls):
         original(cls)
-        cls._registry.update(_CUSTOM_DAOWEN)
+        for name, calculator in _CUSTOM_DAOWEN.items():
+            contract = getattr(calculator, "__daowen_contract__", None)
+            if not isinstance(contract, DaoWenContract):
+                raise ValueError(
+                    f"自定义道纹 {name} 缺少含 category 的显式注册契约"
+                )
+            # 不再静默构造空契约；沿用注册时已经校验过的声明。
+            cls._store_registered(name, calculator, contract)
 
     DaoWenEngine.register_all = classmethod(register_all_patched)
     _BRIDGED["installed"] = True
@@ -544,6 +621,58 @@ def register(spec: dict) -> CustomResource:
         resource.mechanism = mechanism
 
     _REGISTRY[name] = resource
+    return resource
+
+
+def register_relic_effect(name: str, effect_fn: Callable[[RelicEffectContext], Iterable[dict]],
+                          *, category: str, uses: int | None = None,
+                          trigger: dict | None = None, costs_action: bool = False,
+                          summary: str = "", uniqueness: str = "") -> CustomResource:
+    """用一个效果函数和一行注册声明遗物，复用 verbs/unified结算入口。
+
+    ``effect_fn`` 接收固定的 ``RelicEffectContext``，返回效果字典列表。
+    代码注册的遗物属于代码事实源，不把可执行函数写进存档 JSON； declarative
+    声明仍走原 ``register(spec)`` 路径。
+    """
+    try:
+        validate_settlement_category(category)
+    except ValueError as exc:
+        raise CustomResourceError(f"遗物注册必须声明合法 category：{exc}") from exc
+    if not isinstance(name, str) or not name.strip():
+        raise CustomResourceError("遗物名称不能为空")
+    if name in _REGISTRY:
+        raise CustomResourceError(f"自定义资源【{name}】已存在")
+    if not callable(effect_fn):
+        raise CustomResourceError("遗物效果必须是可调用函数")
+    if uses is not None and (type(uses) is not int or uses < 1):
+        raise CustomResourceError("遗物 uses 必须是 ≥1 的整数")
+    if uses is None and not uniqueness.strip():
+        raise CustomResourceError("无耐久遗物必须填写 uniqueness")
+    if not isinstance(costs_action, bool):
+        raise CustomResourceError("costs_action 必须是布尔值")
+    if trigger is not None:
+        _validate_trigger(trigger, category="遗物")
+    spec = {
+        "name": name,
+        "category": "遗物",
+        # 资源种类继续使用 category；结算类别单独保存，避免字段语义冲突。
+        "settlement_category": category,
+        "summary": summary or name,
+        "uniqueness": uniqueness,
+        "costs_action": costs_action,
+        "effects": [],
+        "effect_fn": effect_fn,
+    }
+    if uses is not None:
+        spec["uses"] = uses
+    if trigger is not None:
+        spec["trigger"] = trigger
+    resource = CustomResource(spec=spec)
+    if trigger is not None:
+        resource.mechanism = _make_mechanism(spec)
+        MECHANISMS.register(resource.mechanism)
+    _REGISTRY[name] = resource
+    _FUNCTION_RELICS.add(name)
     return resource
 
 
@@ -653,8 +782,13 @@ def get_relic(name: str) -> Optional[CustomResource]:
 # ---- 文件加载 ----
 
 def export_specs() -> list[dict]:
-    """导出当前注册的全部声明（深拷贝），供存档跨会话恢复。"""
-    return [copy.deepcopy(resource.spec) for resource in all_resources()]
+    """导出可跨会话恢复的声明式资源（深拷贝）。
+
+    代码注册的 ``effect_fn`` 不是 JSON 事实源，必须由代码在启动时重新注册；
+    不能把函数对象混入存档，也不能在读档后留下一个没有执行体的空遗物。
+    """
+    return [copy.deepcopy(resource.spec) for resource in all_resources()
+            if resource.name not in _FUNCTION_RELICS]
 
 
 def restore_specs(specs: Iterable[dict] | None) -> dict:

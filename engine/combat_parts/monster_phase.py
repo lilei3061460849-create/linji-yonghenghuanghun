@@ -4,7 +4,6 @@
 CombatEngine 仍是唯一入口（门面类继承本 Mixin）。
 """
 from __future__ import annotations
-import inspect
 import math
 import weakref
 from typing import Optional, Any
@@ -22,7 +21,7 @@ from ..mechanisms import MECHANISMS, Phase, TriggerBus, TriggerContext
 from ..resolution import KIND_EFFECT, resolution_frame
 from ..personality import remove_personality
 from ..models import MONSTER_MANA_RELIC
-from .daowen_effect_registry import effect_uses_per_hit_selection
+from .daowen_effect_registry import selection_is_per_hit
 
 
 class MonsterPhaseMixin:
@@ -128,10 +127,8 @@ class MonsterPhaseMixin:
         return refs
 
     def _daowen_requires_target(self, name: str) -> bool:
-        import inspect
         DaoWenEngine.register_all()
-        func = DaoWenEngine._registry.get(name)
-        return bool(func and "target" in inspect.signature(func).parameters)
+        return DaoWenEngine.requires_target(name)
 
     def prepare_monster_phase(self) -> dict:
         """只枚举合法选择，不决定道纹、目标或闪避，也不改变战斗数值。"""
@@ -593,8 +590,7 @@ class MonsterPhaseMixin:
             calc = DaoWenEngine.resolve(effective_name, effective_x, target=target, caster=monster,
                                         creation_mana_limit=choice.get("creation_mana_limit", 0))
         elif (choice.get("hit_damages") is not None
-              and "hit_damages" in inspect.signature(
-                  DaoWenEngine._registry[effective_name]).parameters):
+              and DaoWenEngine.accepts_input(effective_name, "hit_damages")):
             calc = DaoWenEngine.resolve(
                 effective_name, effective_x, target=target, caster=monster,
                 hit_damages=choice.get("hit_damages"))
@@ -796,7 +792,7 @@ class MonsterPhaseMixin:
                     "trigger_spell_logs": trigger_logs}
         elif requires_target and hostile:
             selection = None
-            if not effect_uses_per_hit_selection(effective_name):
+            if not selection_is_per_hit(effective_name):
                 selection = self.resolve_selection(monster, target)
                 if not selection["selected"]:
                     if selection.get("shelter") is not None:

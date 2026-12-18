@@ -15,6 +15,14 @@ from typing import Any, Mapping, Optional
 
 _event_counter = count(1)
 
+# ctx 是战斗因果来源的固定契约，不是任意扩展字典。新增字段必须先修改这里，
+# 并同步更新 to_dict/normalize_context；调用方不能靠新增临时键绕过归一层。
+EFFECT_CONTEXT_FIELDS = (
+    "timing", "source", "source_type", "actor", "target", "owner",
+    "mechanic", "subtype", "amount", "tags", "event_id", "parent_event_id",
+)
+_EFFECT_CONTEXT_FIELD_SET = frozenset(EFFECT_CONTEXT_FIELDS)
+
 
 @dataclass(frozen=True)
 class EffectContext:
@@ -89,13 +97,34 @@ def make_context(
     )
 
 
+def context_only(ctx: EffectContext | Mapping[str, Any] | None) -> EffectContext | dict | None:
+    """从事件账本/死亡详情字典取出固定 ctx 字段，保留原事件详情不动。
+
+    `_hp_loss_events` 和 `_death_ctx` 还携带 reaction/heal 等详情键；它们不是
+    EffectContext 的扩展字段。需要继续当作父上下文时，必须先投影，不能靠未知键
+    静默丢弃来混用两类数据。
+    """
+    if ctx is None or isinstance(ctx, EffectContext):
+        return ctx
+    if isinstance(ctx, Mapping):
+        return {key: ctx[key] for key in EFFECT_CONTEXT_FIELDS if key in ctx}
+    return ctx
+
+
 def normalize_context(ctx: EffectContext | Mapping[str, Any] | None) -> Optional[EffectContext]:
-    """兼容 dict / EffectContext / None。未知字段被忽略。"""
+    """把 dict / EffectContext / None 归一到固定字段契约。
+
+    旧字典不得携带任意临时字段后静默丢失：未知键是调用方的契约错误，应直接
+    指出字段名，而不是让来源矩阵在不同入口静默变形。
+    """
     if ctx is None:
         return None
     if isinstance(ctx, EffectContext):
         return ctx
     if isinstance(ctx, Mapping):
+        unknown = set(ctx) - _EFFECT_CONTEXT_FIELD_SET
+        if unknown:
+            raise ValueError(f"ctx 含有未登记字段: {sorted(unknown)!r}")
         tags = ctx.get("tags") or ()
         if isinstance(tags, str):
             tags = (tags,)

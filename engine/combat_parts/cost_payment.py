@@ -17,12 +17,12 @@ from ..enums import (ActionPhase, TriggerTiming, InterruptType, DamageType,
 from ..dm_rulings import Interrupt
 from ..combat_events import CombatEvent, CombatEventType, register_combat_event_observer
 from ..combat_hooks import CombatHookManager
-from ..effect_context import EffectContext, make_context, normalize_context
+from ..effect_context import EffectContext, context_only, make_context, normalize_context
 from ..mechanisms import MECHANISMS, Phase, TriggerBus, TriggerContext
 from ..personality import remove_personality
 from ..resolution import KIND_COST, note_delta, resolution_frame
 from ..models import MONSTER_MANA_RELIC
-from .daowen_effect_registry import effect_uses_per_hit_selection
+from .daowen_effect_registry import selection_is_per_hit
 
 
 class CostPaymentMixin:
@@ -81,7 +81,7 @@ class CostPaymentMixin:
             return 0
         if isinstance(target_count, int) and target_count > 0:
             return target_count
-        return x if effect_uses_per_hit_selection(name) else 1
+        return x if selection_is_per_hit(name) else 1
 
     def plan_selections(self, entity: Entity, count: int, payload: dict):
         """仅校验目标的选择者。先快照，成功选中后再扣，避免吃掉本次新加的状态。"""
@@ -1128,7 +1128,7 @@ class CostPaymentMixin:
                 and self._relic_active(payer, "血誓戒")):
             detail["context_warning"] = "生命支付缺少EffectContext；需要来源上下文的监听不会触发"
         if detail.get("died"):
-            self._check_hp_zero_death(payer, ctx=hp_loss_ctx or cost_context)
+            self._check_hp_zero_death(payer, ctx=context_only(hp_loss_ctx or cost_context))
         if (payer is self.state.player and actual > 0 and not payer.blood_oath_used_this_round
                 and self._relic_active(payer, "血誓戒")
                 and self._blood_oath_context_allows(cost_context)):
