@@ -2985,7 +2985,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 "result": cast_result}
 
     def _action_rest(self, params: dict) -> dict:
-        """跳过：结束当前方回合，不消耗出手并保留当前出手数量。"""
+        """跳过：结束当前方回合，不消耗出手；保留并跨回合累积未消耗的出手。"""
         actor_ref = params.get("actor_ref", "player:0")
         refs = self.combat._combat_entity_refs()
         actor = refs.get(actor_ref)
@@ -3002,7 +3002,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                            "actions_used": actor.actions_used_this_round,
                            "action_budget": self._action_budget_of(actor),
                            "heavy_shackles": shackle_effects,
-                           "note": "结束你的回合；不消耗出手，保留当前出手数量"}}
+                           "note": "结束你的回合；不消耗出手，保留并跨回合累积未消耗的出手"}}
 
     def _escape_blocked_reason(self) -> str:
         """离场前置校验：最终死斗与【不离】不可脱离（实现只有一份，见 CombatEngine）。"""

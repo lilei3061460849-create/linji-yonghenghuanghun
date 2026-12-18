@@ -1,5 +1,7 @@
-"""Issue #162：跳过保留并跨回合结转出手的真实引擎回归。"""
+"""Issue #162：跳过保留并跨回合累积未消耗的出手的真实引擎回归。"""
 from __future__ import annotations
+
+from pathlib import Path
 
 from engine.api import GameEngine
 from engine.models import Entity
@@ -310,3 +312,22 @@ def test_save_load_and_new_duel_snapshot_boundary(tmp_path):
     restored = loaded._restore_side_from_snapshot(snapshot)
     assert restored[0].actions_carried_this_round == 0
     assert restored[0].actions_carried_next_round == 0
+
+
+def test_rule_text_and_generated_sources_share_cross_round_carry():
+    """六类交付位置使用同一口径；生成物仍由各自生成器逐字守护。"""
+    root = Path(__file__).resolve().parents[1]
+    phrase = "保留并跨回合累积"
+    old_phrase = "保留当前出手数量"
+    for relpath in (
+        "规则正文.md",
+        "data/rules/game_rules.toml",
+        "engine/handlers/available_actions.py",
+        "engine/api.py",
+        "webapp/server.py",
+        "全道纹索引.md",
+        "AI_CONTEXT.md",
+    ):
+        text = (root / relpath).read_text(encoding="utf-8")
+        assert phrase in text, relpath
+        assert old_phrase not in text, relpath
