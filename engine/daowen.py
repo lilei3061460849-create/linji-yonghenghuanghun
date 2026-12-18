@@ -9,6 +9,9 @@ from .enums import EntityType, CostType, RESOURCE_TYPES, normalize_payment_type
 from .rule_engine import daowen_migration_status, get_daowen_rule
 from .gamedata import UNIMPLEMENTED_DAOWEN, RACE_EXCLUSIVE_DAOWEN, BLOODLINE_EXCLUSIVE_DAOWEN
 from . import derivatives as derivative_rules
+from .daowen_contracts import (
+    DaoWenContract, PER_CAST, contract_for as contract_for_calculator,
+)
 import math
 
 
@@ -1389,7 +1392,9 @@ class DaoWenEngine:
 
     # ========== 统一调度入口 ==========
     
-    _registry: dict = {}  # 运行时注册
+    _registry: dict = {}  # 运行时注册（兼容映射：名字 → 计算函数）
+    _contracts: dict[str, DaoWenContract] = {}
+    _extra_registry: dict[str, tuple[Any, DaoWenContract]] = {}
     
     @classmethod
     def register_all(cls):
@@ -1495,6 +1500,59 @@ class DaoWenEngine:
         # 道纹，公式由 engine/derivatives.py 的单途径汇率表生成，避免第二份实现。
         for derived_name in derivative_rules.DERIVED_DAOWEN:
             cls._registry[derived_name] = derivative_rules.calculator_for(derived_name)
+        # 显式注册的运行期内容在每次静态表重建后仍保留；不依赖函数签名恢复。
+        # 先填静态契约，再让显式注册覆盖同名元数据，避免附属契约覆盖注册声明。
+        cls._contracts = {
+            name: contract
+            for name, calculator in cls._registry.items()
+            if (contract := contract_for_calculator(name, calculator)) is not None
+        }
+        for extra_name, (calculator, contract) in cls._extra_registry.items():
+            cls._registry[extra_name] = calculator
+            cls._contracts[extra_name] = contract
+
+    @classmethod
+    def register_calculator(cls, name: str, calculator: Any, *,
+                            requires_target: bool = False,
+                            inputs: tuple[str, ...] = (),
+                            selection: str = PER_CAST) -> None:
+        """一次注册“计算函数 + 显式调用契约”，供新增内容使用。
+
+        ``inputs`` 必须逐项列出除 x 外的参数；目标是否必选由
+        ``requires_target`` 声明，不得再根据函数签名猜测。
+        """
+        if not isinstance(name, str) or not name:
+            raise ValueError("道纹名称不能为空")
+        if not callable(calculator):
+            raise TypeError("道纹计算函数必须可调用")
+        if len(set(inputs)) != len(inputs) or "x" in inputs:
+            raise ValueError("inputs 必须是除 x 外的唯一参数名")
+        contract = DaoWenContract(
+            requires_target=requires_target, inputs=tuple(inputs), selection=selection,
+        )
+        cls._extra_registry[name] = (calculator, contract)
+        cls._registry[name] = calculator
+        cls._contracts[name] = contract
+
+    @classmethod
+    def contract_for(cls, name: str) -> DaoWenContract:
+        """返回注册契约； legacy 直接写表的旧探针只兼容无额外输入。"""
+        if not cls._registry:
+            cls.register_all()
+        contract = cls._contracts.get(name)
+        if contract is None:
+            calculator = cls._registry.get(name)
+            contract = contract_for_calculator(name, calculator) or DaoWenContract()
+            cls._contracts[name] = contract
+        return contract
+
+    @classmethod
+    def requires_target(cls, name: str) -> bool:
+        return cls.contract_for(name).requires_target
+
+    @classmethod
+    def accepts_input(cls, name: str, input_name: str) -> bool:
+        return cls.contract_for(name).accepts(input_name)
     
     @staticmethod
     def single_round_action_count(entity: Entity) -> int:
@@ -1545,15 +1603,12 @@ class DaoWenEngine:
         # 波及 X≥2 下限 repealed——X_MIN 装置整套拔除，
         # 不再有「低于下限」的拦截；波及 X=1 合法（单目标全值，见 daowen_effect 分路）。
 
-        import inspect
-        sig = inspect.signature(func)
-        params = {}
-        for param_name in sig.parameters:
+        contract = cls.contract_for(dao_wen_name)
+        params = {"x": x}
+        for param_name in contract.inputs:
             if param_name in kwargs:
                 params[param_name] = kwargs[param_name]
-            elif param_name == 'x':
-                params['x'] = x
-        
+
         result = func(**params)
         
         # 检查X上限

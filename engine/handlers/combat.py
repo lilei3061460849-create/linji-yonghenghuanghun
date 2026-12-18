@@ -13,7 +13,7 @@ import uuid
 from ..action_registry import ACTION_REGISTRY
 from ..combat_events import register_combat_event_observer
 from ..consumables import apply_battle_end_durability_recovery
-from ..effect_context import make_context, normalize_context
+from ..effect_context import context_only, make_context, normalize_context
 from ..gamedata import INNATE_DAOWEN
 from ..enums import (CombatSubphase, EffectPolarity, EffectScope, GamePhase,
                      TriggerTiming)
@@ -850,7 +850,7 @@ class CombatHandlersMixin:
                         "救赎" if getattr(monster, "_redeemed", False) else
                         "癌变" if monster.is_proliferated else
                         "还债" if monster.is_debt_bound else "永久离场"))
-                leave_parent = normalize_context(getattr(monster, "_leave_ctx", None))
+                leave_parent = normalize_context(context_only(getattr(monster, "_leave_ctx", None)))
                 leave_ctx = make_context(
                     timing="battle_end", source=way, source_type="system",
                     target=monster, mechanic="combat_resolution", subtype="leave_no_shards",
@@ -863,7 +863,7 @@ class CombatHandlersMixin:
                 # 2026-12-01 用户裁定：公式只计**后天**道纹数（先天道纹出生自带、不计入）。
                 reward = math.ceil(monster.battle_start_blood_limit * 0.02) + len(monster.acquired_daowen) * 5
                 shard_reward += reward
-                death_parent = normalize_context(getattr(monster, "_death_ctx", None))
+                death_parent = normalize_context(context_only(getattr(monster, "_death_ctx", None)))
                 reward_ctx = make_context(
                     timing="battle_end", source="命零碎片奖励", source_type="system",
                     target=monster, mechanic="combat_resolution", subtype="death_shard_reward",

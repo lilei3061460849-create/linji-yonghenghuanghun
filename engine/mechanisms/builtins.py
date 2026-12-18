@@ -27,6 +27,7 @@ from __future__ import annotations
 import math
 
 from ..combat_events import CombatEventType
+from ..effect_context import context_only
 from ..models import StatusEffect
 from ..rule_engine import (
     DAOWEN_RULES, STATUS_DAMAGE_RULES, DamageResolutionContext, RULE_EXECUTOR, rule_matches,
@@ -473,7 +474,7 @@ def _red_curse_effect(ctx: TriggerContext, targets: list) -> dict:
     detail = apply_verb(ctx.combat, "direct_damage", {"target": entity, "amount": 20, "damage_type": "代价"})
     loss = ctx.combat._record_hp_loss_event(entity, detail.get("actual_damage", 0), curse, subtype="cost")
     if detail.get("died"):
-        ctx.combat._check_hp_zero_death(entity, ctx=loss or curse)
+        ctx.combat._check_hp_zero_death(entity, ctx=context_only(loss or curse))
     return {"type": "chizu_curse_bleed", "entity": entity.name,
             "amount": detail["actual_damage"], "died": detail["died"]}
 

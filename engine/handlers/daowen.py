@@ -115,10 +115,9 @@ class DaowenHandlersMixin:
         if is_command and dw_instance.x_value > 0 and x != dw_instance.x_value:
             return {"success": False, "error": f"{actor.name}的【{name}】固定为X={dw_instance.x_value}"}
 
-        # 计算函数声明了target即正文含[目标]：缺少显式目标时判定失效，禁止静默改为自身。
-        import inspect
+        # 计算函数在注册时声明 target：缺少显式目标时判定失效，禁止静默改为自身。
         DaoWenEngine.register_all()
-        requires_target = "target" in inspect.signature(DaoWenEngine._registry[name]).parameters
+        requires_target = DaoWenEngine.requires_target(name)
         explicit_targets = params.get("dodge_targets") or params.get("targets") or []
         target_count = len(explicit_targets) if isinstance(explicit_targets, list) and explicit_targets else None
         count = self.combat.selection_count(name, x, requires_target or name in ("波及", "共罪"), target_count=target_count)
@@ -254,7 +253,7 @@ class DaowenHandlersMixin:
                 resolve_kw["to_kind"] = str(params.get("to_kind") or "")
             if name == "勾魂":
                 resolve_kw["daowen_names"] = list(params.get("daowen_names") or [])
-            if "hit_damages" in inspect.signature(DaoWenEngine._registry[name]).parameters:
+            if DaoWenEngine.accepts_input(name, "hit_damages"):
                 resolve_kw["hit_damages"] = params.get("hit_damages")
             if name == "变形":
                 resolve_kw["identity"] = params.get("identity") or ""

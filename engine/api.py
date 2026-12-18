@@ -35,7 +35,7 @@ from .yaoguai import (
 from .daowen import (DaoWenEngine, ResonanceEngine, PURIFIABLE_COST_KINDS,
                      purifiable_cost_layers)
 from .combat import CombatEngine
-from .combat_parts.daowen_effect_registry import effect_uses_per_hit_selection
+from .combat_parts.daowen_effect_registry import selection_is_per_hit
 from .npc_consumables import (consume_tool, consume_named_combat_item,
                               NAMED_COMBAT_ITEMS, auto_use_consumables, consume_ordinary,
                               consume_infinite_meat, consume_wing, tick_world_item_statuses)
@@ -2230,7 +2230,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
         # 单目标道纹（包括阴阳）每次发动的选中在此处统一结算（共罪/波及逐目标处理）。
         if (hostile_possible and name not in ("共罪", "波及")
-                and not effect_uses_per_hit_selection(name)):
+                and not selection_is_per_hit(name)):
             selection = self.combat.resolve_selection(actor, target)
             if not selection["selected"]:
                 if selection.get("shelter") is not None:
@@ -3289,8 +3289,11 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 if error:
                     return error
             remaining = item.use() if item.current_uses is not None else None
+            effects = custom_resources.relic_effects(
+                custom_item, combat=self.combat, item=item, params=params,
+                actor=actor, target=target)
             logs = custom_resources.apply_effects(
-                self.combat, custom_item.spec["effects"],
+                self.combat, effects,
                 actor=actor, target=target,
                 x=1, source=item.name)
             return {"success": True, "action": f"使用遗物【{item.name}】",

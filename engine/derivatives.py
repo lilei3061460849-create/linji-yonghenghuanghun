@@ -20,6 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .enums import CostType
+from .daowen_contracts import DaoWenContract
 
 
 # 一次衍生发现／刷新的代价（局内 0 出手行动，按《规则正文》原文口径）。
@@ -349,7 +350,12 @@ def calculator_for(name: str):
 
     calc.__name__ = f"calculate_{name}"
     calc.__doc__ = docstring_of(name)
-    if spec.effect_kind in ("mana_gain", "self_heal", "summon"):
+    self_contained = spec.effect_kind in ("mana_gain", "self_heal", "summon")
+    calc.__daowen_contract__ = DaoWenContract(
+        requires_target=not self_contained,
+        inputs=() if self_contained else ("target",),
+    )
+    if self_contained:
         setattr(calc, "__signature__", inspect.Signature([
             inspect.Parameter("x", inspect.Parameter.POSITIONAL_OR_KEYWORD,
                               annotation=int),

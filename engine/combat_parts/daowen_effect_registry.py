@@ -7,9 +7,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from ..resolution import note_delta
+from ..daowen_contracts import PER_CAST, PER_HIT, SELECTION_GRANULARITIES
 
 
 EffectHandler = Callable[..., set[str]]
@@ -170,17 +172,61 @@ def apply_bihu_effect(
     return {"shelter_charges"}
 
 
-# 注册表只收本阶段迁移的三项；其他道纹仍沿用现有通用结算路径。
-DAOWEN_EFFECTS: dict[str, EffectHandler] = {
-    "杀伐": apply_shaifa_effect,
-    "阴阳": apply_yinyang_effect,
-    "庇护": apply_bihu_effect,
-}
+@dataclass(frozen=True)
+class EffectRegistration:
+    """效果函数及其注册时声明的选中粒度。"""
 
-# 阴阳独有的选中次数口径由其处理函数身份标识，调用方无需再硬编码道纹名。
-PER_HIT_SELECTION_EFFECTS = frozenset({apply_yinyang_effect})
+    handler: EffectHandler
+    selection: str
+
+
+# 注册表只收本阶段迁移的三项；其他道纹仍沿用现有通用结算路径。
+# DAOWEN_EFFECTS 保留普通函数映射的兼容接口，政策只读 DAOWEN_EFFECT_REGISTRY，
+# 不再比较函数身份。
+DAOWEN_EFFECT_REGISTRY: dict[str, EffectRegistration] = {}
+DAOWEN_EFFECTS: dict[str, EffectHandler] = {}
+_SELECTION_GRANULARITY: dict[str, str] = {}
+
+
+def register_effect(name: str, handler: EffectHandler, *,
+                    selection: str = PER_CAST) -> None:
+    """注册效果并显式声明 ``per_cast`` 或 ``per_hit``。"""
+    if selection not in SELECTION_GRANULARITIES:
+        raise ValueError(f"选中粒度必须是 per_cast/per_hit，收到：{selection!r}")
+    if not callable(handler):
+        raise TypeError("效果处理函数必须可调用")
+    DAOWEN_EFFECT_REGISTRY[name] = EffectRegistration(handler=handler, selection=selection)
+    DAOWEN_EFFECTS[name] = handler
+    _SELECTION_GRANULARITY[name] = selection
+
+
+# 兼容叫法：新增内容统一使用 register_effect，旧调用仍可使用此别名。
+register_daowen_effect = register_effect
+
+
+register_effect("杀伐", apply_shaifa_effect, selection=PER_CAST)
+register_effect("阴阳", apply_yinyang_effect, selection=PER_HIT)
+register_effect("庇护", apply_bihu_effect, selection=PER_CAST)
+
+
+def effect_selection_granularity(name: str) -> str:
+    """返回注册声明；未迁入函数注册表的通用路径沿用 per_cast。
+
+    纯计算器注册的内容没有独立 effect handler，其选中粒度仍保存在同一份
+    ``DaoWenContract`` 中；不能因为没有 handler 就静默降回 per_cast。
+    """
+    if name in _SELECTION_GRANULARITY:
+        return _SELECTION_GRANULARITY[name]
+    from ..daowen import DaoWenEngine
+    if not DaoWenEngine._registry or name in DaoWenEngine._registry:
+        return DaoWenEngine.contract_for(name).selection
+    return PER_CAST
+
+
+def selection_is_per_hit(name: str) -> bool:
+    return effect_selection_granularity(name) == PER_HIT
 
 
 def effect_uses_per_hit_selection(name: str) -> bool:
-    """该注册效果是否在效果函数内部按击处理选中。"""
-    return DAOWEN_EFFECTS.get(name) in PER_HIT_SELECTION_EFFECTS
+    """旧API兼容包装；政策来源是注册元数据，不是函数身份。"""
+    return selection_is_per_hit(name)
