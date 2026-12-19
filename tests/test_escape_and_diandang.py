@@ -303,3 +303,31 @@ def test_diandang_reject_wrong_choice_lists_valid():
     assert r2["success"] is False
     assert r2.get("choices") == group
     assert len(engine.state.pending_diandang_discoveries) == 1
+
+
+def test_escape_layers_survive_versioned_save_round_trip(tmp_path):
+    """非零逃离层数应随当前版本存档往返，不依赖专门迁移钩子。"""
+    db_path = str(tmp_path / "escape-save.db")
+    save_dir = str(tmp_path / "saves")
+    shared = {
+        "db_path": db_path,
+        "save_dir": save_dir,
+        "autosave": False,
+        "rng_seed": 7,
+        "sealed_candidate_path": str(tmp_path / "sealed.json"),
+        "death_book_path": str(tmp_path / "death_book.md"),
+    }
+    engine = GameEngine(**shared)
+    engine.state.player = Entity(
+        name="存档者", entity_type="轮回者", blood_limit=20, current_hp=20,
+        escape_layers=4,
+    )
+
+    saved = engine.save_game("escape_layers")
+    assert saved["success"], saved
+    engine.state.player.escape_layers = 0
+
+    restored_engine = GameEngine(**shared)
+    loaded = restored_engine.load_game("escape_layers")
+    assert loaded["success"], loaded
+    assert restored_engine.state.player.escape_layers == 4
