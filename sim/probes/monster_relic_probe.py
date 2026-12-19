@@ -122,7 +122,7 @@ def patch_lock_immunity():
     orig = C.CombatEngine.apply_daowen_effect
 
     def wrapper(self, name, calc, caster, target, *a, **k):
-        if name in ("僵化", "定型") and getattr(target, "_relic_immune_lock", False):
+        if name == "僵化" and getattr(target, "_relic_immune_lock", False):
             return {"daowen": name, "effects": [], "immune": "定身符印：免疫锁定"}
         return orig(self, name, calc, caster, target, *a, **k)
     C.CombatEngine.apply_daowen_effect = wrapper

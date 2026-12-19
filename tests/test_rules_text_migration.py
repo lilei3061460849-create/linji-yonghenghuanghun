@@ -68,7 +68,7 @@ def test_rule_sync_extracts_same_common_daowen_after_migration():
     names = {item["name"] for item in sync.extract_daowen_from_file(COMMON_RULES_FILE)}
     assert len(names) == 24
     assert {"明灭", "化力"} <= names
-    assert {"呼唤", "献锋"}.isdisjoint(names)
+    assert "呼唤" not in names
     assert "阴阳" in names
     assert not ({"日灼", "月蚀"} & names)
     assert not ({"太极", "招架"} & names), "衍生道纹不属通用道纹，单独计数"

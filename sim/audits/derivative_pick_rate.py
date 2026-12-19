@@ -34,7 +34,6 @@
 ----
   PYTHONPATH=. python3 sim/audits/derivative_pick_rate.py
   PYTHONPATH=. python3 sim/audits/derivative_pick_rate.py --trials 200000 --verify
-  PYTHONPATH=. python3 sim/audits/derivative_pick_rate.py --write 内部/衍生道纹选取率-2026-11-09.md
 """
 from __future__ import annotations
 
@@ -70,9 +69,6 @@ IRREVERSIBLE = {
     "血限": 2.0,
     "法限": 2.0,
     "速度": 2.0,
-    # 【献锋】的攻击力代价是**本回合**减益（回终复原），
-    # 不再按「永久刻度」计价——按本场可回复资源的 0.5 计。
-    "攻击力": 0.5,
     "碎片": 1.0,
     "枯竭": 2.0,
     "假碎片": 1.0,
@@ -403,9 +399,6 @@ def render(base: dict, profiles: dict[str, dict], tuned: dict[str, dict]) -> str
     lines.append("4. **【搏命】仍然垫底（8.3%）**：速度库存只有 2–10、不可逆权重 2.0，"
                  "付 1 点等于交掉一大截先手；要拉平得改成「速度X → 12X 法力」，"
                  "暂不动。")
-    lines.append("5. **【再生】池从 1 条变 3 条**：加【疯长】【自愈】后，献锋不再是恒 100% 的"
-                 "假高数字——自愈 53.9%／献锋 36.4%／疯长 35.1%，池内离散度和另外两池同量级。"
-                 "献锋的代价在模型里按「本回合减益」计价（权重 0.5），不再当永久刻度。")
     lines.append("")
 
     for label, rep in tuned.items():

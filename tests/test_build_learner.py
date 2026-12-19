@@ -228,7 +228,7 @@ def _kb_with_elite_history():
     k = {"generation": 10, "trials": {}, "pair_scores": {}, "history": [], "best": None}
     for _ in range(3):
         bl.update(k, "封印", ["杀伐", "增殖", "聚能"], 4.0)     # 确认精英
-        bl.update(k, "固执", ["背负", "消灾", "定型"], 1.0)     # 确认低分
+        bl.update(k, "固执", ["背负", "消灾", "僵化"], 1.0)     # 确认低分
     bl.update(k, "波及", ["固化", "僵化", "退化"], 9.9)         # 单次幻影最高分
     bl.update(k, "波及", ["固化", "僵化", "退化"], 0.1)         # 幻影现形：均值5.0
     return k

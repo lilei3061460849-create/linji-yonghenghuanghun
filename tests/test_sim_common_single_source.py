@@ -23,11 +23,10 @@ SIM = ROOT / "sim"
 UNIFIED = {
     "best_cultivate_tier": [
         "authentic_asymmetric_duel.py", "generate_duel_report.py", "high_iq_duel.py",
-        "inter_dungeon_duel.py", "manual_handplay.py", "multi_reincarnation_duel.py",
+        "manual_handplay.py", "multi_reincarnation_duel.py",
     ],
     "_resolve_monster_turn_smart": [
         "authentic_asymmetric_duel.py", "generate_duel_report.py", "high_iq_duel.py",
-        "inter_dungeon_duel.py",
     ],
     "_learn": [
         "probe_custom_spell_triggers.py", "probe_damage_pipeline_triggers.py",

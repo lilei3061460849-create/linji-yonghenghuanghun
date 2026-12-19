@@ -72,7 +72,6 @@ python3 sim/duels/manual_handplay.py              # 例：手动死斗
 | `generate_duel_perspective_report.py` | 真实死斗冒烟：生成一份同时含【当事人视角】与【后台审计数据】的完整死斗战报。 |
 | `generate_duel_report.py` | 真正不对称、真正各具世界观与流派底牌的巅峰死斗推演与战报生成器： |
 | `high_iq_duel.py` | 高智商、高烈度、真正机制博弈的跨副本死斗推演系统： |
-| `inter_dungeon_duel.py` | 跨副本跨流派真实手操推演与死斗巅峰决战： |
 | `manual_handplay.py` | 真实手操推演引擎与战报生成器： |
 | `multi_reincarnation_duel.py` | 多世代真实手操推演与死斗胜者经验沉淀系统： |
 | `produce_duel_winners.py` | 产出经历过死斗的二阶候选人。 |

@@ -10,7 +10,6 @@
 * 原「法力通道」改收【法限】——法力本身已经是母本【杀伐】的支付途径；
 * 改名：连珠→虚耗、血伐→断脉、碎伐／伪伐→买命、燃血→燃命、折寿→折年、
   疾贷→搏命；旧名只在读入边界归一。
-  2026-12-10：删除【献锋】及其旧名【舍力】。
 
 本文件锁：每条衍生只有一条支付途径；同域不同形态；战斗中真实落账；旧名边界。
 """
@@ -268,7 +267,7 @@ def test_battle_old_name_submission_rejected(tmp_path):
     assert m.current_hp == 80
 
 
-# ---------- 再生池：疯长／自愈（献锋已于2026-12-10裁定删除） ----------
+# ---------- 再生池：疯长／自愈 ----------
 
 def test_zaisheng_pool_has_two_entries_after_xianfeng_removed():
     assert derivative_rules.pool_of("再生") == ("疯长", "自愈")

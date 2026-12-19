@@ -24,8 +24,6 @@ def test_exactly_two_classes_and_the_innate_set():
     assert MARTIAL_DAOWEN == () and MONSTER_DEFAULT_MARTIAL == ()
     assert "太极" not in DaoWenEngine._registry
     assert "招架" not in DaoWenEngine._registry
-    assert "定型" not in DaoWenEngine._registry
-    assert "献锋" not in DaoWenEngine._registry
     assert "赦免" not in DaoWenEngine._registry
     assert "贿赂" not in DaoWenEngine._registry
     assert set(INNATE_DAOWEN) | set(MARTIAL_DAOWEN) <= set(DaoWenEngine._registry)

@@ -30,8 +30,8 @@ RELICIZED_DAOWEN_SLOTS = {name: f"？？〔{name}〕" for name in (
 # 迁入其它闭环的原位也要独立命名，避免不同闭环的待补节点在残韵查询中互相碰撞。
 RELOCATED_DAOWEN_SLOTS = {name: f"（待补）〔{name}〕" for name in ("增殖",)}
 # 2026-12-10 裁定删除后留下的空位（不得自行补位/重排）。
-DELETED_DAOWEN_SLOTS = {name: f"（待补）〔{name}〕" for name in ("赦免", "贿赂", "定型", "分裂")}
-TWISTED_CITY_EMPTY_SLOTS = ("（待补）〔扭曲都市-空位一〕", "（待补）〔扭曲都市-空位二〕")
+DELETED_DAOWEN_SLOTS = {name: f"（待补）〔{name}〕" for name in ("赦免", "贿赂", "分裂")}
+TWISTED_CITY_EMPTY_SLOTS = tuple(f"（待补）〔扭曲都市-空位{i}〕" for i in range(1, 4))
 
 
 
@@ -1680,12 +1680,11 @@ class ResonanceEngine:
             ("交易", "曲解", DELETED_DAOWEN_SLOTS["贿赂"]), ("豪夺", "曲解", DELETED_DAOWEN_SLOTS["赦免"]),
         ],
         # ---- 扭曲都市（四面体一~二）----
-        # 2026-12-10 用户裁定：删除【定型】。
-        # 四面体一因此出现空位；保留结构仅作缺口记录，不自行重排、不发明替代道纹。
+        # 保留空位结构，不自行重排或补入替代节点。
         "扭曲都市·四面体一": [
-            (TWISTED_CITY_EMPTY_SLOTS[0], "反转", TWISTED_CITY_EMPTY_SLOTS[1]), ("变形", "反转", DELETED_DAOWEN_SLOTS["定型"]),
-            (TWISTED_CITY_EMPTY_SLOTS[0], "转换", "变形"), (TWISTED_CITY_EMPTY_SLOTS[1], "转换", DELETED_DAOWEN_SLOTS["定型"]),
-            (TWISTED_CITY_EMPTY_SLOTS[0], "曲解", DELETED_DAOWEN_SLOTS["定型"]), (TWISTED_CITY_EMPTY_SLOTS[1], "曲解", "变形"),
+            (TWISTED_CITY_EMPTY_SLOTS[0], "反转", TWISTED_CITY_EMPTY_SLOTS[1]), ("变形", "反转", TWISTED_CITY_EMPTY_SLOTS[2]),
+            (TWISTED_CITY_EMPTY_SLOTS[0], "转换", "变形"), (TWISTED_CITY_EMPTY_SLOTS[1], "转换", TWISTED_CITY_EMPTY_SLOTS[2]),
+            (TWISTED_CITY_EMPTY_SLOTS[0], "曲解", TWISTED_CITY_EMPTY_SLOTS[2]), (TWISTED_CITY_EMPTY_SLOTS[1], "曲解", "变形"),
         ],
         "扭曲都市·四面体二": [
             ("增殖", "反转", "饥饿"), ("扭曲", "反转", "坏死"),
