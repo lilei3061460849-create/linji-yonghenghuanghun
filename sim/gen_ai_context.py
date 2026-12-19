@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """生成第四宇宙世界观与机制速查 AI 上下文。
 
-上下文收录造物学与生物学的完整设定、角色名单，并附机制速查：道纹、遗物、
+上下文收录生物学的完整设定、角色名单，并附机制速查：道纹、遗物、
 法术与已实现副本各取名称与一行效果（外派 AI 不知道具体道纹与
 遗物就会胡说八道）。速查不替代原文——精确数值、边界与结算规则仍按需查询。
 
@@ -84,7 +84,7 @@ class DigestSource:
 
 
 def context_sources() -> list[ContextSource]:
-    """嵌入造物学与生物学完整设定；其他机制按需查询或使用速查。
+    """嵌入生物学完整设定；其他机制按需查询或使用速查。
 
     完整规则、副本机制与战报不批量打包；机制速查见 digest_sources()。
     """
@@ -92,7 +92,7 @@ def context_sources() -> list[ContextSource]:
         ContextSource(
             "世界观正典",
             ROOT / "世界观.md",
-            keep_headings=("《造物学》与《生物学》",),
+            keep_headings=("《生物学》",),
             drop_headings=("收录规则", "待核查区", "正文区"),
             drop_phrases=("战报正文区", "待核查区", "独立性声明", "战报.md", "收录规则", "不随引擎数值调整"),
         ),
@@ -198,18 +198,6 @@ def extract_actions(root: Path, relpath: str) -> str:
                      if line.strip())
 
 
-def extract_structures(root: Path, relpath: str) -> str:
-    """构造术速查：整段摘录规则正文·构造术节（与行动速查同一口径）。"""
-    raw = _read_raw(root, relpath)
-    match = re.search(
-        r"^###\s+构造术\s*$(?P<body>.*?)(?=^###\s|^##\s|\Z)",
-        raw, re.MULTILINE | re.DOTALL)
-    if not match:
-        return ""
-    return "\n".join(line.strip() for line in match.group("body").splitlines()
-                     if line.strip())
-
-
 def extract_relics(root: Path, relpath: str) -> str:
     """物品速查：遗物（含耐久与专属物品）；占位条目及分类标题跳过。"""
     lines = _read_raw(root, relpath).splitlines()
@@ -287,7 +275,6 @@ def digest_sources() -> list[DigestSource]:
     """机制速查与角色名单：只摘名称与一行效果，供外部 AI 避免凭空编造。"""
     return [
         DigestSource("机制速查·行动", "规则正文.md", extract_actions),
-        DigestSource("机制速查·构造术", "规则正文.md", extract_structures),
         DigestSource("机制速查·道纹", "全道纹索引.md", extract_daowen, count_label="条"),
         DigestSource("机制速查·物品", "物品索引.md", extract_relics, count_label="件"),
         DigestSource("机制速查·法术", "法术索引.md", extract_spells, count_label="式"),
@@ -517,7 +504,7 @@ def render_context() -> str:
         "> 只检查一致性则运行 `python3 sim/gen_ai_context.py --check`。",
         ">",
         "> 此文件是世界观与机制速查上下文，供只抓取一个 raw URL 的外部 AI 使用。",
-        "> 它提供造物学与生物学的完整世界观设定、角色名单，并附机制速查：战斗行动、道纹、遗物、法术与已实现副本。",
+        "> 它提供生物学的完整世界观设定、角色名单，并附机制速查：战斗行动、道纹、遗物、法术与已实现副本。",
         "> 速查只保证名称与效果方向；精确数值、边界与结算规则仍以对应原文为准，按需查询。",
         "> 本文件不是新的规则事实源，也不改变角色记忆与规则正本之间的优先级。",
         "",

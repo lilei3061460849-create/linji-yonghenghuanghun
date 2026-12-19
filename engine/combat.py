@@ -35,8 +35,6 @@ MEDIOCRITY_ROUNDS = Entity.MEDIOCRITY_ROUNDS
 #  遗物结算 / 凡庸与目标合法性）。拆分不改变行为与对外契约：CombatEngine 仍是
 # 唯一入口，全部引用方（含 self.combat.X 与 CombatEngine.X）经 MRO 解析不变。
 # 新增分片时请同步 engine/validator.py 的机制护栏扫描范围。
-from .combat_parts.construction import (ConstructionMixin,
-                                            IMPLEMENTED_CONSTRUCTS)
 from .combat_parts.cost_payment import CostPaymentMixin
 from .combat_parts.damage_death import DamageDeathMixin
 from .combat_parts.daowen_effect import DaowenEffectMixin
@@ -45,7 +43,7 @@ from .combat_parts.monster_phase import MonsterPhaseMixin
 from .combat_parts.spells import SpellReactionMixin
 
 
-class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
+class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                    MonsterLifeMixin, DaowenEffectMixin, SpellReactionMixin,
                    MonsterPhaseMixin):
     """战斗计算引擎（门面；实现见 engine/combat_parts/*.py）"""
@@ -1250,24 +1248,18 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
 
             # 闪避判定（闪避不是发动道纹，不受必中封锁）
             if dodge:
-                nianzhi_extra = self.structure_dodge_extra(target)
                 if must_hit:
                     result["dodge_success"] = False
                     result["dodge_fail_reason"] = "必中攻击无法闪避"
                 elif (penalty := self.charge_reaction_penalty(target, "闪避")) is not None:
                     result["dodge_success"] = False
                     result["dodge_fail_reason"] = penalty["reason"]
-                elif target.current_speed >= 1 + nianzhi_extra:
+                elif target.current_speed >= 1:
                     extra = self._spend_dodge_speed(target, dodge_relic_target_ref)
                     result["dodge_success"] = True
                     result["speed_after_dodge"] = target.current_speed
                     if extra:
                         result["dodge_extra"] = extra
-                    # 构造术【粘滞】：宣告闪避成功后额外支付X点速度并清空层数。
-                    nianzhi_log = self.consume_nianzhi_on_dodge(target)
-                    if nianzhi_log:
-                        result["nianzhi"] = nianzhi_log
-                        result["speed_after_dodge"] = target.current_speed
                     # 「闪避时」开放可扩展触发：持有者成功闪避后触发。
                     result["spell_logs"] = self._fire_auto_reaction(
                         target, "闪避时", make_context(
@@ -1278,9 +1270,7 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
                     return result
                 else:
                     result["dodge_success"] = False
-                    result["dodge_fail_reason"] = ("速度不足（粘滞需额外支付"
-                                                   f"{nianzhi_extra}点速度）"
-                                                   if nianzhi_extra else "速度不足")
+                    result["dodge_fail_reason"] = "速度不足"
         
             # 【招架】已于 2026-12-10 用户裁定删除；parry 参数仅为兼容旧调用保留，不再生效。
             if parry:
@@ -1677,21 +1667,6 @@ class CombatEngine(ConstructionMixin, DamageDeathMixin, CostPaymentMixin,
             # round_start 只负责宣布时点，具体机制由声明层按 priority 执行；
             # 机制的报告条目并入 effects，战报格式与迁移前一致。
             effects.extend(self._dispatch_phase(Phase.ROUND_START, target=entity))
-
-        # 构造术【永焰】回始结算：每回始目标失去 X 点生命（X=层数；直接失血，
-        # 走统一失血钩子，受【庇护】等失血规则约束）。独立循环自带去重（迷失
-        # 变身时 player 可能同时出现在两侧列表），沉溺阻断的回合不经历、不烧灼。
-        seen_yongyan: set[int] = set()
-        for entity in self.state.get_all_player_side() + self.state.get_all_enemy_side():
-            if id(entity) in seen_yongyan:
-                continue
-            seen_yongyan.add(id(entity))
-            if (not entity.is_alive or self.is_redemption_pending(entity)
-                    or self.chenni_round_blocked(entity)):
-                continue
-            yongyan_log = self.tick_yongyan(entity)
-            if yongyan_log:
-                effects.append({"type": "structure_tick", **yongyan_log})
 
         # 遗物【灾厄轮盘】回始结算相位；原清算机制已删除。
         effects.extend(self._dispatch_phase_all(

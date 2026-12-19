@@ -202,7 +202,7 @@ python3 -m pytest tests/test_ai_context.py tests/test_daowen_index_guard.py \
 | 引擎道纹公式或 docstring、`CLOSED_LOOPS`、生成器的 `NOTES`/`CATEGORY` | `python3 sim/gen_daowen_index.py` |
 | 下列任一份来源 | `python3 sim/gen_ai_context.py` |
 
-**上下文来源与收录范围以 `sim/gen_ai_context.py` 为准。** 世界观章节收录《造物学》与《生物学》的完整设定；机制速查与角色名单按生成器定义的范围提取。
+**上下文来源与收录范围以 `sim/gen_ai_context.py` 为准。** 世界观章节收录《生物学》的完整设定；机制速查与角色名单按生成器定义的范围提取。
 
 只摘一节或只取名称与一行效果：`规则正文.md`（只摘「战斗行动」整段，其余机制原文不入档）、`全道纹索引.md`、`物品索引.md`、`法术索引.md`、`副本索引.md`（只列已实现副本）、`角色记忆/`（只列身份）。
 
@@ -506,13 +506,6 @@ python sim/audit_monsters.py
 
 
 
-## 构造术【脆化】规则修订（2026-11-16）
-
-- 新条文：**脆化X：目标受到≥10的伤害时，清空全部层数，使该次伤害+5×X 点**（原「下一次受到的伤害+X，触发后清空」作废）。
-- 门槛口径：按**加成前**的本次伤害判定是否≥10；不足 10 点不触发、层数保留等下一次。加成仍属于「受到的伤害」本身，在格挡/护盾与目标侧伤害修正之前并入。代价通道与直接失血照旧不触发。
-- 清空口径：触发时清空目标身上**全部**同名层（可能分散在多个状态条目里），X＝清空前的层数总和；一次触发只结算一次加成，不会因加成后数值变大而重复触发。
-- 实现坐标：`engine/combat_parts/construction.py::consume_cuihua_on_damage`（阈值/每层加成为类常量 `CUIHUA_THRESHOLD=10`、`CUIHUA_BONUS_PER_LAYER=5`），调用点 `engine/combat_parts/damage_death.py::_apply_hostile_damage_inner`。
-- 事实源同步：`规则正文.md`、`世界观.md`，`AI_CONTEXT.md` 经 `sim/gen_ai_context.py` 重新生成；专项测试 `tests/test_construction.py`（改版3例，全套 3239 passed）。
 
 ## 扭曲都市【改造】行动规则（2026-11-01）
 
