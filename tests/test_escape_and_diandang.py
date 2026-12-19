@@ -79,6 +79,7 @@ def test_escape_daowen_reaches_threshold_and_forces_departure():
 
     r = _escape(engine, x=3)
     assert r["success"], r
+    assert r["calculation"]["enemy_top_mana_limit"] == enemy.mana_limit
     assert player.current_mana == mana_before - 3       # 支付法力X
     assert player.actions_used_this_round == 1          # 与其它道纹同口径：1 次出手
     effect = next(e for e in r["execution"]["effects"] if e["type"] == "escape_layers")
@@ -117,6 +118,7 @@ def test_escape_uses_highest_enemy_mana_limit_and_keeps_layers_until_threshold()
 
     r = _escape(engine, x=2)
     assert r["success"], r
+    assert r["calculation"]["enemy_top_mana_limit"] == fast.mana_limit
     assert player.escape_layers == 2                    # 未达门槛：保留
     assert engine.state.phase == "in_combat" and engine.state.enemies
 
@@ -145,6 +147,7 @@ def test_enemy_side_escape_only_removes_that_unit():
 
     r = _escape(engine, x=8, target_ref="enemy:0")
     assert r["success"], r
+    assert r["calculation"]["enemy_top_mana_limit"] == player.mana_limit
     effect = next(e for e in r["execution"]["effects"] if e["type"] == "escape_layers")
     assert effect["threshold"] == 8 and effect["escaped"]
     assert effect.get("departed") is True
