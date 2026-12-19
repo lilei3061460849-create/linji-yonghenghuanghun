@@ -235,29 +235,6 @@ def test_jiahai_status_consumable_guzhi_and_anger_consumable():
 
 
 
-def test_huaxiang_dingxing_wushen():
-    """定型挡弱化。
-
-    2026-10-03：【滑翔/坠落】删除，原「滑翔视同飞行、坠落落地并减半」段落一并移除。
-    【无神】删除，原「无神使敌方轮回者的杀伐改打自己」段落一并移除
-    （引擎里的强制改目标分支同批删除，见 `engine/combat_parts/spells.py`、`api.py`）。
-    """
-    engine = _engine("ctrl")
-    p = engine.state.player
-    for n in ("定型", "弱化"):
-        _give(p, n)
-    m = _monster(engine, ap=8)
-    hand_priority_to_player(engine)
-
-    m.attack_power = 10
-    engine.execute_action("use_daowen", {"daowen_name": "定型", "x": 1, "target": m.name})
-    engine.execute_action("use_daowen", {"daowen_name": "弱化", "x": 3, "target": m.name})
-    assert m.attack_power == 10
-
-
-
-
-
 def test_damage_needle_is_forged_from_dragon_valley_event():
     """熔炉余火真实支付生命10并发放灼罪钉。"""
     engine = _engine("damage_needle_forge")

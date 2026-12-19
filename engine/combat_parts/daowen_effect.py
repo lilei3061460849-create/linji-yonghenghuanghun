@@ -1464,23 +1464,6 @@ class DaowenEffectMixin:
                 if dmg.get("actual_damage", 0) > 0:
                     caster.damage_dealt_this_round += dmg["actual_damage"]
 
-        # ---- 攻击力代价（【再生衍生·献锋】）：**本回合**的攻击力减益 ----
-        # 不是永久失去攻击力，否则配上【波及】就完爆【弱化】。
-        # 走状态层（同名「献锋」），回终由 tick_status_effects 递减到期后自动复原；
-        # 攻击力本身对轮回者由 current_mana 换算，面板字段不能直接扣。
-        if calc.get("cost_type") == "攻击力" and calc.get("cost_attack", 0) > 0:
-            self._refuse_blocked_payment(caster, "攻击力")
-            amount = int(calc["cost_attack"])
-            available = max(0, int(caster.effective_attack_power()))
-            if amount > available:
-                raise ValueError(f"再生攻击力代价需要{amount}点，当前有效攻击力仅{available}")
-            caster.add_status(self._daowen_status(
-                daowen_order=daowen_order, name="献锋", value=amount,
-                remaining_rounds=1, source=name,
-                polarity=EffectPolarity.DEBUFF.value))
-            result["effects"].append({"type": "attack_power_cost", "target": caster.name,
-                                      "paid": amount, "scope": "round",
-                                      "attack_power": caster.effective_attack_power()})
         # ---- 回复类 ----
         def settle_target_heal(recipient: Entity, amount: int, *, percent: bool = False,
                                wave: bool = False, count_multiplier: int = 1) -> None:
@@ -1781,10 +1764,7 @@ class DaowenEffectMixin:
         for panel_idx, panel_target in enumerate(panel_targets):
             if not target_effect_allowed(panel_target):
                 continue
-            panel_locked = False  # 【定型】已于2026-12-10裁定删除
-            if panel_locked:
-                result["effects"].append({"type": "dingxing_block", "target": panel_target.name})
-            if (not panel_locked) and "attack_boost" in calc:
+            if "attack_boost" in calc:
                 piece = (wave_pieces.get("attack_boost") or [calc["attack_boost"]])[panel_idx]
                 self._battle_delta(
                     panel_target, "attack_power", piece,
@@ -1794,7 +1774,7 @@ class DaowenEffectMixin:
             # 【全力】重做：攻击力锁定 = [法限]，持续X。
             # 走状态层（models.py::effective_attack_power 读取），不再写遗留字段
             # attack_power——那样对不写穿的轮回者无效。
-            if (not panel_locked) and calc.get("attack_power_to_mana_limit"):
+            if calc.get("attack_power_to_mana_limit"):
                 panel_target.add_status(self._daowen_status(daowen_order=daowen_order,
                     name="全力", value=1,
                     remaining_rounds=calc.get("duration", x), source=caster.name))
@@ -1802,7 +1782,7 @@ class DaowenEffectMixin:
                     "type": "attack_power_to_mana_limit", "target": panel_target.name,
                     "attack_power": panel_target.effective_attack_power(),
                     "duration": calc.get("duration", x)})
-            if (not panel_locked) and "attack_bonus" in calc:
+            if "attack_bonus" in calc:
                 amount = (wave_pieces.get("attack_bonus") or [calc["attack_bonus"]])[panel_idx]
                 panel_target.add_status(self._daowen_status(
                     daowen_order=daowen_order, name="强化", value=amount,
@@ -1811,7 +1791,7 @@ class DaowenEffectMixin:
                                           "extra_attack_power": amount,
                                           "attack_power": panel_target.effective_attack_power(),
                                           "duration": calc.get("duration", -1)})
-            if (not panel_locked) and "attack_reduction" in calc:
+            if "attack_reduction" in calc:
                 amount = (wave_pieces.get("attack_reduction") or [calc["attack_reduction"]])[panel_idx]
                 panel_target.add_status(self._daowen_status(
                     daowen_order=daowen_order, name="弱化", value=amount,
@@ -1819,13 +1799,13 @@ class DaowenEffectMixin:
                 result["effects"].append({"type": "attack_reduction", "target": panel_target.name,
                                           "attack_power": panel_target.effective_attack_power(),
                                           "duration": calc.get("duration", -1)})
-            if (not panel_locked) and "attack_fixed" in calc:
+            if "attack_fixed" in calc:
                 self._battle_delta(
                     panel_target, "attack_power", calc["attack_fixed"] - panel_target.attack_power,
                     name, EffectPolarity.NEUTRAL.value)
                 result["effects"].append({"type": "attack_fixed", "target": panel_target.name,
                                           "attack_power": panel_target.attack_power})
-            if (not panel_locked) and "attack_count_fixed" in calc:
+            if "attack_count_fixed" in calc:
                 self._battle_delta(
                     panel_target, "attack_count", calc["attack_count_fixed"] - panel_target.attack_count,
                     name, EffectPolarity.NEUTRAL.value)

@@ -145,7 +145,6 @@ class DaoWenEngine:
         """再生X：支付：法力X。为[目标]回复4X点生命。
 
         多途径道纹收成一条途径。【攻击力4X】通道改由
-        【再生衍生·献锋】已于2026-12-10裁定删除；其余再生衍生见 engine/derivatives.py。
         """
         target_name = target.name if target is not None else "未选定目标"
         heal = 4 * x
