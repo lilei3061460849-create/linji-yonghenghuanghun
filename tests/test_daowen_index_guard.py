@@ -32,7 +32,7 @@ def test_daowen_index_is_up_to_date_with_the_engine():
     index_text = INDEX.read_text(encoding="utf-8")
     # 2026-12-10/11 裁定：删除招架/太极/定型/献锋/赦免/贿赂，新增化力/明灭（先天）并更新阴阳。
     # 以生成器实际条数为准。
-    assert "本索引收录 88 条道纹" in index_text
+    assert "本索引收录 86 条道纹" in index_text
     # 2026-11-02：龙心谷三纹实装，草案节点清零，索引不再挂「含N种草案」。
     assert "尚未接入运行时的草案节点" not in index_text
     # 2026-11-02 四面体大改：遗物化占位整批撤销，索引里不应再有「？？」节点。

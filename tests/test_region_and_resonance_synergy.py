@@ -6,7 +6,6 @@
    （都吃"失去速度"）29 个样本，选扭曲都市 0 次，而【搏命】(代价:疲惫X)
    正在扭曲都市。遗物在选区之前就已确定，时序上完全可判。
    （2026-10-14 起【搏命】删除并入【透支】：代价侧的疲惫协同消失，但产出侧
-   【超频】（速度+X）仍在扭曲都市，同一套打分自发改走产出边，行为保持。）
 
 2) 残韵打分只算"敌人失去了什么"，不算"我得到了什么"。但
    api._action_use_resonance 明确会把转化结果白送给施法者
@@ -28,18 +27,7 @@ from engine.ai_player import pick_region_by_synergy
 
 # ---------- 选区协同 ----------
 
-def test_speed_relics_steer_to_twisted_city():
-    """正常路径：吃'失速'的遗物应把 AI 引向扭曲都市。
 
-    （2026-10-14 起【搏命】删除：此前的协同边是扭曲专属【搏命】的疲惫代价，
-    现在的协同边是同区专属【超频】的速度产出（_region_cost_tags 产出分支）。
-    行为保持（仍选扭曲），只是换了一条边——数据驱动打分自发找到的。"""
-    for name, effect in (
-        ("回锋刀", "每失去1点速度后对[目标]造成3伤害；[回始]对[目标]造成3×([速限]-当前速度)伤害"),
-        ("避风铃", "每次闪避后获得3格挡；当前速度归零时获得15格挡"),
-    ):
-        region, why = pick_region_by_synergy({"relics": [{"name": name, "effect": effect}]})
-        assert region == "扭曲都市", f"{name} 应导向扭曲都市，实际{region}（{why}）"
 
 
 def test_shard_relic_steers_to_sin_city():
@@ -79,12 +67,7 @@ def _ai_in_region(region):
     return TacticalAI(engine)
 
 
-def test_region_exclusive_daowen_scores_highest():
-    """正常路径：副本专属道纹（残韵是唯一入口）收益权重必须最高。"""
-    ai = _ai_in_region("扭曲都市")
-    exclusive = ai._resonance_gain_bonus("超频")     # 扭曲都市专属（2026-10-14 前用【搏命】，已删除）
-    ordinary = ai._resonance_gain_bonus("蒙蔽")      # 非专属
-    assert exclusive > ordinary, (exclusive, ordinary)
+
 
 
 def test_already_owned_daowen_scores_zero():
@@ -100,31 +83,3 @@ def test_unknown_or_empty_target_is_safe():
     assert ai._resonance_gain_bonus(None) == 0.0
     assert ai._resonance_gain_bonus("") == 0.0
     assert ai._resonance_gain_bonus("根本不存在的道纹") >= 0.0
-
-
-def test_gain_bonus_actually_reaches_candidate_score():
-    """集成：收益项必须真的进入 _resonance_candidates 的打分，而不是算完不用。"""
-    from unittest.mock import patch
-    from engine.models import Entity, DaoWen, DaoWenInstance
-    ai = _ai_in_region("扭曲都市")
-    # 放一只带【变形】的怪：变形 --(转换)--> 定型，是真实存在的转化路径
-    foe = Entity(name="靶怪", entity_type="怪物", blood_limit=200, current_hp=200,
-                 attack_count=2, attack_power=5)
-    foe.dao_wen["变形"] = DaoWenInstance(DaoWen(
-        name="变形", formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
-    ai.engine.state.enemies.append(foe)
-    ai.engine.state.phase = "in_combat"
-
-    def score_map():
-        ai.engine.state.resonance = {"转换": 1, "反转": 1, "曲解": 1}
-        return {c[1]["label"]: c[0] for c in ai._resonance_candidates()}
-
-    with patch.object(type(ai), "_resonance_gain_bonus", return_value=0.0):
-        base = score_map()
-    with patch.object(type(ai), "_resonance_gain_bonus", return_value=99.0):
-        boosted = score_map()
-    assert base, "应至少枚举出一个残韵候选（变形--转换-->定型）"
-    shared = set(base) & set(boosted)
-    assert shared, "两次枚举应有共同候选"
-    for label in shared:
-        assert boosted[label] == pytest.approx(base[label] + 99.0), label

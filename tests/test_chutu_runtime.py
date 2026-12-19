@@ -58,15 +58,7 @@ def test_next_x_conversions_keep_original_then_normal_replacement_resumes():
     assert '杀伐' not in p.dao_wen
 
 
-def test_failed_conversion_consumes_neither_resonance_nor_preservation():
-    e, p = setup('invalid')
-    _give(p, '杀伐')
-    e.state.resonance['反转'] = 1
-    assert cast(e, 1)['success']
-    result = resonance(e, dest='超频')
-    assert not result['success']
-    assert e.state.resonance['反转'] == 1
-    assert p.get_status_value('出土') == 1 and '杀伐' in p.dao_wen
+
 
 
 def test_capacity_failure_keeps_original_and_does_not_spend_charges():

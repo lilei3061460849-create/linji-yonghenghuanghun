@@ -92,16 +92,7 @@ def test_wave_is_sunken_sea_exclusive():
     assert allowed is None
 
 
-def test_can_learn_same_region_after_owning_one():
-    """正常路径：已持有本副本一种专属道纹后，可学习该副本其他专属道纹"""
-    e = _engine("扭曲都市")
-    # 龙心谷旧测试样本裂变/龙鳞/背负均已退役，改用仍有效的同区道纹。
-    e.state.player.dao_wen["超频"] = DaoWenInstance(
-        DaoWen(name="超频", formula="", cost_type="消耗",
-               cost_formula="X", effect_formula=""))
-    # 2026-12-10：定型已删除，改用仍有效的同区道纹。
-    for dw in ("变形", "坏死"):
-        assert _learn(e, dw)["success"], f"同副本专属道纹{dw}应可学习"
+
 
 
 def test_all_seven_common_daowen_are_learnable_outside_battle():
@@ -159,16 +150,7 @@ def test_gate_applies_to_every_region():
 
 # ---------- 错误输入 ----------
 
-def test_foreign_region_exclusive_always_rejected():
-    """错误输入：其他副本的专属道纹，即使已持有本副本专属道纹也不可学"""
-    e = _engine("龙心谷")
-    e.state.player.dao_wen["裂变"] = DaoWenInstance(
-        DaoWen(name="裂变", formula="", cost_type="消耗",
-               cost_formula="X", effect_formula=""))
-    for foreign in ("超频", "点金", "坏死", "典当", "波及"):   # 遗物化道纹退化已删除；其余异副本专属仍应拒绝
-        r = _learn(e, foreign)
-        assert not r["success"], f"{foreign}属于其他副本，不应可学"
-        assert "专属道纹" in r["error"]
+
 
 
 def test_unknown_daowen_still_rejected():

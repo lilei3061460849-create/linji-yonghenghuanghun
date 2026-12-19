@@ -50,14 +50,7 @@ def test_zhiren_option1_grant_relic_and_costs():
     assert any("异变3" in a for a in r["result"]["applied"])
 
 
-def test_zhiren_option2_shards_and_dodge_block():
-    """正常路径：抢撒殡钱——萎缩2+25碎片+下一场无法闪避。"""
-    e = _engine("zh2")
-    s0 = e.state.shards
-    r = _resolve(e, "纸人冥婚", 2)
-    assert r["success"], r
-    assert e.state.shards == s0 + 25
-    assert e.state.event_modifiers.get("next_battle_no_dodge") is True
+
 
 
 # ---------- 镇尸棺材钉 ----------
@@ -144,13 +137,7 @@ def test_gufen_option1_consumable():
     assert cup.current_uses == cup.max_uses == 3
 
 
-def test_gufen_option2_shards():
-    """正常路径：踢翻香炉——萎缩2+30碎片。"""
-    e = _engine("gf2")
-    s0 = e.state.shards
-    r = _resolve(e, "孤坟香案", 2)
-    assert r["success"], r
-    assert e.state.shards == s0 + 30
+
 
 
 # ---------- 赶尸栈房 ----------

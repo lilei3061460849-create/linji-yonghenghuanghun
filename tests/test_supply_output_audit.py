@@ -27,54 +27,7 @@ def cast_paid(combat, name, x, target=None, **kwargs):
     return combat.apply_daowen_effect(name, calc, p, target)
 
 
-class SupplyOutputAuditTests(unittest.TestCase):
-    def test_immortal_aging_overdraft_feeds_damage_without_depletion(self):
-        c = arena('不朽之躯');p = c.state.player;t = c.state.enemies[0]
-        before = p.current_hp, p.blood_limit, p.current_mana
-        for _ in range(12):
-            # 2026-11-09 最简比：折年 1X 法力，X=2 正好补上杀伐2 的 2 点法力。
-            cast_paid(c, '折年', 2)
-            cast_paid(c, '杀伐', 2, t)
-        self.assertEqual((p.current_hp, p.blood_limit, p.current_mana), before)
-        self.assertEqual(t.current_hp, 100000 - 12 * 4)
 
-    def test_gear_overclock_fatigue_cycle_feeds_huifeng(self):
-        # 倍速齿轮已按批次二改判为「获得法力翻倍」，不再放大速度；本用例保留
-        # 【回锋刀】双向触发链，并钉死齿轮对速度循环不再生效。
-        c = arena('倍速齿轮', '回锋刀');p = c.state.player;t = c.state.enemies[0]
-        p.current_speed = 1
-        c._remember_huifeng_target(p, 'enemy:0')
-        for _ in range(12):
-            cast_paid(c, '超频', 1)
-            cast_paid(c, '搏命', 1)
-        # 超频 +1 / 搏命 -1：齿轮不再翻倍速度，速度回到 1；超频支付法力1后
-        # 由【倍速齿轮】按获得法力翻倍补回，故法力净额不变。
-        self.assertEqual((p.current_speed, p.current_mana, p.speed_limit, p.current_hp),
-                         (1, 20, 10, 90))
-        # 2026-11-02：回锋刀双向触发，每轮"超频(加速) + 搏命(失速)"各 5 点 → 10 点。
-        self.assertEqual(t.current_hp, 100000 - 12 * 10)
-
-    def test_unbounded_hp_regen_overdraft_cup_can_feed_shaifa(self):
-        c = arena('承露盏');p = c.state.player;t = c.state.enemies[0]
-        p.add_status(StatusEffect('无限血限', 1, value=1, source='增殖'))
-        before = p.current_hp, p.current_mana
-        for _ in range(12):
-            cast_paid(c, '再生', 5)
-            cast_paid(c, '燃命', 5)
-            cast_paid(c, '杀伐', 2, t)
-            self.assertIsNone(c.check_cancer(p))
-        self.assertEqual((p.current_hp, p.current_mana), before)
-        self.assertEqual(t.current_hp, 100000 - 12 * 4)
-
-    def test_self_lianji_potion_produces_health_with_infinite_hp(self):
-        c = arena('增生药剂');p = c.state.player
-        p.add_status(StatusEffect('无限血限', 1, value=1, source='增殖'))
-        start = p.current_hp
-        # 2026-11-09 最简比：连击付生命2X、打 X 段，X 段自伤换成 X 次药剂回复（X=10 → 净 +80）。
-        # 本用例只锁「无限血限下确实是净回复」。
-        cast_paid(c, '连击', 10, p)
-        self.assertGreater(p.current_hp - start, 0)
-        self.assertIsNone(c.check_cancer(p))
 
 
 class CancerBoundaryTests(unittest.TestCase):

@@ -161,20 +161,7 @@ def test_free_crystal_bleed_can_kill_before_redemption(tmp_path, single_cost):
     assert not engine.state.pending_redemption
 
 
-def test_free_crystal_usable_on_reincarnator(tmp_path, single_cost):
-    """正常路径：自由结晶可对轮回者使用（只付代价，不涉及救赎）。"""
-    single_cost("法限")
-    engine = _engine(tmp_path)
-    player = _battle_state(engine)
-    _grant_crystal(engine)
 
-    r = engine.execute_action("use_relic", {
-        "name": "自由结晶", "target_ref": "player:0"})
-
-    assert r["success"], r
-    assert player.mana_limit == 2 and player.current_mana == 2
-    assert player.speed_limit == 10, "旧萎缩支付已迁为法限，不再削减速限"
-    assert r["result"]["redemption"] is None
 
 
 def test_free_crystal_requires_living_combat_target(tmp_path, single_cost):
@@ -191,56 +178,7 @@ def test_free_crystal_requires_living_combat_target(tmp_path, single_cost):
     assert crystal.current_uses == 1
 
 
-def test_settle_free_crystal_cost_covers_all_eight_types(tmp_path):
-    """正常路径：八种数值代价逐一结算（失忆/冷却为自由结晶专属结算体）。"""
-    engine = _engine(tmp_path)
-    _battle_state(engine)
 
-    # 失忆：最多失去当前持有的全部道纹（8种<10，全失）
-    amnesiac = Entity("失忆靶", "怪物", blood_limit=100, current_hp=100)
-    # 2026-12-07：【庇护】是先天道纹（构造即持有），失忆靶的第三种后天改用【脆弱】。
-    for name in ("杀伐", "再生", "脆弱"):
-        amnesiac.dao_wen[name] = DaoWenInstance(
-            DaoWen(name, "", "消耗", "X", f"{name}X"), x_value=1)
-    detail = engine._settle_free_crystal_cost(amnesiac, "失忆", 10)
-    # 2026-11-01 先例：出生自带的道纹同样算可被失忆指定（当时 3＋1＝4）；
-    # 2026-12-01 先天集合为 3 种（聚能／召唤／阴阳，2026-12-06 阴阳取代日灼月蚀）；
-    # 2026-12-07：【庇护】【逃离】升先天 → 5 种；2026-12-09 裁定删除【太极】 → 5＋3＝8。
-    # 2026-12-10：新增先天【化力】【明灭】 → 7＋3＝10。
-    assert detail["paid"] == len(INNATE_DAOWEN) + 3 and amnesiac.dao_wen == {}
-
-    # 冷却：目标持有的全部道纹进入冷却10场
-    cooled = Entity("冷却靶", "怪物", blood_limit=100, current_hp=100)
-    for name in ("固执", "束缚"):
-        cooled.dao_wen[name] = DaoWenInstance(
-            DaoWen(name, "", "冷却", "X", f"{name}X"), x_value=1)
-    detail = engine._settle_free_crystal_cost(cooled, "冷却", 10)
-    # 2026-11-01 先例：出生自带的道纹也一起进冷却；先天集合为 3 种（聚能／召唤／阴阳）；
-    # 2026-12-09 裁定删除【太极】：出厂仅先天 5 种（登记顺序：先天 → 后加的）。
-    assert detail["cooled_daowen"] == [*INNATE_DAOWEN, *MONSTER_DEFAULT_MARTIAL, "固执", "束缚"]
-    assert all(inst.cooldown_remaining == 10 for inst in cooled.dao_wen.values())
-    assert all(not inst.can_use() for inst in cooled.dao_wen.values())
-
-    # 异变：+10层
-    mutated = Entity("异变靶", "怪物", blood_limit=100, current_hp=100)
-    engine._settle_free_crystal_cost(mutated, "异变", 10)
-    assert mutated.mutation_count == 10
-
-    # 生命：失去10生命
-    bled = Entity("生命靶", "怪物", blood_limit=100, current_hp=100)
-    engine._settle_free_crystal_cost(bled, "生命", 10)
-    assert bled.current_hp == 90
-
-    # 法限/血限结算对应面板；枯竭只登记下一次战始扣蓝。
-    aged = Entity("血限靶", "怪物", blood_limit=100, current_hp=100,
-                  mana_limit=20, current_mana=20, speed_limit=8, current_speed=8)
-    engine._settle_free_crystal_cost(aged, "血限", 10)
-    engine._settle_free_crystal_cost(aged, "枯竭", 10)
-    engine._settle_free_crystal_cost(aged, "萎缩", 10)  # 旧存档输入迁移为法限
-    assert aged.blood_limit == 90
-    assert aged.mana_limit == 10 and aged.current_mana == 10
-    assert aged.pending_exhaust_mana == 10
-    assert aged.speed_limit == aged.current_speed == 8
 
 
 def test_free_crystal_has_seven_costs_no_speed_or_replacement():

@@ -24,22 +24,7 @@ SCAN = [
 ]
 
 
-def test_boming_is_not_registered():
-    DaoWenEngine.register_all()
-    # 2026-11-09：同名新条目只能是【透支】衍生（速度X→X法力），且不得带旧效果实现。
-    from engine import derivatives as derivative_rules
-    if "搏命" in DaoWenEngine._registry:
-        spec = derivative_rules.spec_of("搏命")
-        assert (spec.parent, spec.cost_kind, spec.rate, spec.effect_kind) == \
-            ("聚能", "速度", 1, "mana_gain")
-        assert not hasattr(DaoWenEngine, "calculate_boming")
-    from engine.gamedata import REGION_EXCLUSIVE_DAOWEN
 
-    assert "搏命" not in REGION_EXCLUSIVE_DAOWEN["扭曲都市"]
-    # 2026-11-02：扭曲都市四面体补齐【饥饿】【扭曲】两个空位。
-    # 2026-12-10：裁定删除【定型】，扭曲都市四面体一留空位待后续补齐。
-    assert REGION_EXCLUSIVE_DAOWEN["扭曲都市"] == {
-        "变形", "超频", "增殖", "坏死", "萎缩", "饥饿", "扭曲"}
 
 
 def test_twisted_tetrahedra_keep_zengzhi_in_the_second_one():

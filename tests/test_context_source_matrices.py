@@ -128,42 +128,7 @@ def test_heal_source_matrix_contexts_and_bottle_storage():
     assert stored["dragon_blood_bottle_ctx"]["parent_event_id"] == stored["heal_ctx"]["event_id"]
 
 
-def test_speed_source_matrix_contexts():
-    """当前速度变化记 speed_change；焦黑发丝（批次二改判）改为记 mana_change。"""
-    state, combat, player = _state_with_player(Relic("回锋刀", ""), Relic("焦黑发丝", ""))
-    enemy = state.enemies[0]
 
-    combat.pay_numeric_cost(player, "疲惫", 2, cost_context={
-        "timing": "battle_start", "source": "苍白之花", "source_type": "relic",
-        "actor": player, "target": player, "mechanic": "cost", "subtype": "fatigue",
-        "amount": 2, "tags": {"active_payment"}, "event_id": "cost-fatigue-matrix",
-    })
-    assert player._speed_change_events[-1]["source"] == "苍白之花"
-    assert player._speed_change_events[-1]["amount"] == -2
-
-    combat._spend_dodge_speed(player, "enemy:0")
-    assert player._speed_change_events[-1]["source"] == "闪避"
-    assert player._speed_change_events[-1]["amount"] == -1
-
-    combat.apply_daowen_effect("超频", {"x": 3, "speed_boost": 3}, player, player)
-    assert player._speed_change_events[-1]["source"] == "超频"
-    assert player._speed_change_events[-1]["amount"] == 3
-
-    # 2026-12-12 批次二：焦黑发丝改为获得法力2，不再改速度，归因改记 mana_change。
-    enemy.current_hp = 0
-    enemy.is_alive = False
-    player.current_mana = 0
-    player.mana_limit = 10
-    speed_events_before = len(player._speed_change_events)
-    combat._on_entity_death(enemy, ctx={
-        "timing": "player_action", "source": "杀伐", "source_type": "daowen",
-        "actor": player, "target": enemy, "mechanic": "death", "subtype": "hp_zero",
-        "event_id": "death-speed-matrix", "tags": {"death"},
-    })
-    assert player.current_mana == 2
-    assert len(player._speed_change_events) == speed_events_before, "焦黑发丝不再记速度"
-    assert player._mana_change_events[-1]["source"] == "焦黑发丝"
-    assert player._mana_change_events[-1]["parent_event_id"] == enemy._death_ctx["event_id"]
 
 
 def test_death_vs_leave_resolution_matrix(tmp_path):

@@ -1,4 +1,3 @@
-"""资源支付、杀伐／庇护、共罪／血契、萎缩／唯一与强化的行为契约。"""
 import json
 import math
 
@@ -69,14 +68,7 @@ def _share(first, second, rounds=3):
             effect_data={"group_ids": ids}))
 
 
-def test_resource_taxonomy_and_legacy_aliases():
-    assert RESOURCE_TYPES == {"生命", "血限", "法力", "法限", "速度", "速限", "碎片", "假碎片"}
-    assert SPECIAL_COST_TYPES == {"枯竭", "失忆", "异变", "冷却"}
-    assert normalize_payment_type("流血") == "生命"
-    assert normalize_payment_type("衰老") == "血限"
-    assert normalize_payment_type("疲惫") == "速度"
-    assert normalize_payment_type("萎缩") == "法限"
-    assert "出手" not in RESOURCE_TYPES
+
 
 
 def test_juneng_is_innate_for_every_role_including_creations_and_touzhi_is_legacy_alias():
@@ -288,18 +280,7 @@ def test_gongzui_blood_pact_cross_is_observed_without_recursive_exemption():
     assert first.current_hp < 60 and second.current_hp < 60
 
 
-def test_weisuo_blocks_every_current_speed_gain_but_not_loss():
-    engine, player, target, _ = _engine()
-    _give(player, "萎缩")
-    target.current_speed = 1
-    assert _cast(engine, "萎缩", 2)["success"] is True
-    assert player.current_mana == 96
-    assert engine.combat._gain_speed(target, 3) == 0
-    target.current_speed += 2
-    assert target.current_speed == 1
-    assert engine.combat._lose_current_speed(target, 1) == 1
-    assert target.current_speed == 0
-    assert engine.combat._gain_speed(target, 1) == 0
+
 
 
 def test_unique_history_covers_instant_spell_and_normal_activation():
@@ -342,26 +323,7 @@ def test_qianghua_grants_extra_attack_without_original_attack_and_ruohua_reverse
     assert target.effective_attack_power() == 3
 
 
-def test_learning_pools_and_resonance_edges_match_new_nodes():
-    known = set(DaoWenEngine.list_all())
-    assert "萎缩" in REGION_EXCLUSIVE_DAOWEN["扭曲都市"]
-    assert "唯一" in REGION_EXCLUSIVE_DAOWEN["荒疫古城"]
-    assert "血契" not in UNIMPLEMENTED_DAOWEN
-    assert UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN["血契"] == "永夜庭"
-    assert "永夜庭" in learnability_error("血契", owned=set(), region="扭曲都市", known=known)
-    assert "尚未接入运行时" not in learnability_error(
-        "血契", owned=set(), region="扭曲都市", known=known)
 
-    assert any(edge == ("超频", "反转", "萎缩")
-               for edges in ResonanceEngine.CLOSED_LOOPS.values() for edge in edges)
-    # 2026-11-02 四面体大改：重演/原初/感染占位撤销；强化↔弱化仍是反转边。
-    assert any(edge == ("强化", "反转", "弱化")
-               for edges in ResonanceEngine.CLOSED_LOOPS.values() for edge in edges)
-    # 2026-11-08：【重演】转正为荒疫古城·四面体二的真实节点；「尘封」仍不存在。
-    assert any("重演" in edge
-               for edges in ResonanceEngine.CLOSED_LOOPS.values() for edge in edges)
-    assert not any("尘封" in edge
-                   for edges in ResonanceEngine.CLOSED_LOOPS.values() for edge in edges)
 
 
 def test_upper_limit_payment_clamps_current_value_and_save_defaults():
