@@ -580,8 +580,7 @@ def test_r32_r38_normal_deform_burn_and_transform_restore(tmp_path):
     assert monster.current_speed == 4, "烁金不再附带失速"
     assert engine.state.shards == 0
 
-    # 身份变化不改写面板，也不受旧面板锁定状态限制。
-    player.add_status(StatusEffect("定型", 2, 1))
+    # 身份变化不改写面板。
     player.current_speed, player.current_mana = 5, 2
     transformed = DaoWenEngine.resolve("变形", 1, caster=player, target=player, identity="微光者")
     engine.combat.apply_daowen_effect("变形", transformed, player, player)

@@ -62,7 +62,7 @@ def engine_undirected_edges() -> set:
 
 # 2026-12-10 用户裁定删除，但《规则正文.md》按用户要求延后统一修改。
 # 在规则正文同步前，这些道纹的旧边允许“引擎已删、正文待同步”。
-PENDING_RULEBOOK_SYNC_DELETIONS = {"招架", "太极", "定型", "献锋", "赦免", "贿赂"}
+PENDING_RULEBOOK_SYNC_DELETIONS = {"招架", "太极", "赦免", "贿赂"}
 
 
 def test_all_readme_monster_transforms_registered():

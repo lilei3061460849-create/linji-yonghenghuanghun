@@ -122,7 +122,6 @@ def test_first_exclusive_cannot_be_learned_directly():
     """边界：未持有任何本副本专属道纹时，不能直接学习第一个"""
     e = _engine("龙心谷")
     e = _engine("扭曲都市")
-    # 2026-12-10：定型已删除，改用仍有效的同区道纹。
     r = _learn(e, "变形")
     assert not r["success"]
     assert "残韵" in r["error"]

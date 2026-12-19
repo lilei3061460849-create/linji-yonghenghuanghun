@@ -47,7 +47,6 @@ def test_deleted_sunken_sea_daowen_and_panel_tags_are_gone():
     assert f"本索引收录 {indexed_count} 条道纹" in index
     assert "【流动】【遗忘】须按X选择持续状态" in index
     assert "通用核心（四面体一·二）8" in index  # 通用四面体一·二共 8 节点
-    # 2026-12-10：裁定删除【定型】，扭曲都市专属 8->7（四面体一留待补空位）。
     assert "扭曲都市专属（5）" in index
     assert "沉沦海专属（8）" in index  # 补【涌潮】
     assert "鲛族专属（2）" in index
