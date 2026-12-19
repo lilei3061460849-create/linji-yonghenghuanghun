@@ -259,6 +259,10 @@ class DaowenHandlersMixin:
                 resolve_kw["identity"] = params.get("identity") or ""
             if name == "召唤":
                 resolve_kw["creation_mana_limit"] = params.get("creation_mana_limit", 0)
+            if DaoWenEngine.accepts_input(name, "enemy_top_mana_limit"):
+                # 计算结果公开返回：报告当前目标所对的敌方最高法限快照；
+                # 效果落地时仍会按当时战斗状态重新计算脱离门槛。
+                resolve_kw["enemy_top_mana_limit"] = self.combat.enemy_top_mana_limit(target)
             # 【聚能】属性点由 DaoWenEngine.resolve
             # 从 caster（actor）推导（Entity.attribute_points_total），这里不再透传局外属性点池。
             calc = DaoWenEngine.resolve(name, x, **resolve_kw)

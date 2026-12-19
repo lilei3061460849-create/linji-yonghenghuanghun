@@ -751,6 +751,7 @@ class DaoWenEngine:
           * 层数用之不尽的余量保留在实体上（`escape_layers`），未达门槛时
             不脱离、层数累计，下次发动可继续叠加。
           * X 是层数而非法力倍率：支付法力X 换 X 层。
+          * `enemy_top_mana_limit` 是发动时的计算快照；效果结算仍从当前战斗状态重算门槛。
         """
         target_name = target.name if target is not None else "未选定目标"
         return {
