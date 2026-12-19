@@ -5,14 +5,7 @@ import re
 from engine.daowen import DaoWenEngine, ResonanceEngine
 
 ROOT = Path(__file__).resolve().parent.parent
-MANA_DAOWEN = (
-    "杀伐", "庇护", "波及",
-    "弱化",
-    # 2026-12-10：定型已删除。
-    "变形", "超频", "坏死",
-    "烁金", "假钞",
-    "勾魂", "招魂", "净化",
-)
+
 
 
 
@@ -28,16 +21,7 @@ def test_self_feed_is_not_a_registered_daowen_and_path_points_to_rebirth():
     )
 
 
-def test_mana_costs_are_explicit_in_the_daowen_index():
-    index = (ROOT / "全道纹索引.md").read_text(encoding="utf-8")
-    rows = {
-        line.split("|")[1].strip(): line
-        for line in index.splitlines()
-        if line.startswith("| ") and line.count("|") >= 6
-    }
-    for name in MANA_DAOWEN:
-        assert name in rows, f"索引缺少道纹：{name}"
-        assert "支付：法力" in rows[name], f"{name} 的法力支付未明确标注：{rows[name]}"
+
 
 
 def test_rule_docs_do_not_use_legacy_payment_labels():

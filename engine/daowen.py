@@ -31,6 +31,7 @@ RELICIZED_DAOWEN_SLOTS = {name: f"？？〔{name}〕" for name in (
 RELOCATED_DAOWEN_SLOTS = {name: f"（待补）〔{name}〕" for name in ("增殖",)}
 # 2026-12-10 裁定删除后留下的空位（不得自行补位/重排）。
 DELETED_DAOWEN_SLOTS = {name: f"（待补）〔{name}〕" for name in ("赦免", "贿赂", "定型", "分裂")}
+TWISTED_CITY_EMPTY_SLOTS = ("（待补）〔扭曲都市-空位一〕", "（待补）〔扭曲都市-空位二〕")
 
 
 
@@ -145,7 +146,6 @@ class DaoWenEngine:
         """再生X：支付：法力X。为[目标]回复4X点生命。
 
         多途径道纹收成一条途径。【攻击力4X】通道改由
-        【再生衍生·献锋】已于2026-12-10裁定删除；其余再生衍生见 engine/derivatives.py。
         """
         target_name = target.name if target is not None else "未选定目标"
         heal = 4 * x
@@ -164,7 +164,7 @@ class DaoWenEngine:
         的效果失效，按选中逐次消耗 1 次。攻击按击计（每一击是一次选中）；道纹/法术
         若一次结算产生多次选中（如阴阳X 的 X 次逐击），按逐次选中各消耗 1 次。
         0 伤击仍是一次选中/一次伤害实例，照样耗庇护次数。
-        不再在生命写入钩子上拦截失血：不选中的失血（永焰、代价、直接失去生命）不受庇护约束；
+        不再在生命写入钩子上拦截失血：不选中的失血与代价不受庇护约束；
         友方/自身发动的效果也不消耗次数。庇护仍是纯次数型（remaining_rounds=-1），
         也不可被【回响】选中。消耗点见 CombatEngine.consume_shelter_on_selection。
         """
@@ -784,38 +784,6 @@ class DaoWenEngine:
             "dao_wen": "变形", "x": x, "cost_type": CostType.MANA.value, "cost": x,
             "duration": x, "identity": identity,
             "summary": f"支付：{x}法力，改变[目标]身份为{identity or '所选身份'}，持续{x}",
-        }
-
-    @staticmethod
-    def calculate_chaopin(x: int) -> dict:
-        """超频X：支付：法力2X。使[目标]速度+X
-
-        目标由发动方自由指定，选到谁就给谁加速度——可以给自己，也可以给队友
-        或敌人。旧版写作"使自身速度+X"，但实现一直是给 target 加速，文案与
-        行为不符；现统一为"自由选择目标"。
-        """
-        return {
-            "dao_wen": "超频",
-            "x": x,
-            "cost_type": CostType.MANA.value,
-            "cost": 2 * x,
-            "speed_boost": x,
-            "summary": f"支付：{2*x}法力，[目标]速度+{x}"
-        }
-    
-    @staticmethod
-    def calculate_weisuo(x: int, target: Entity = None) -> dict:
-        """萎缩X：支付：法力2X。使[目标]无法获得速度，持续X。
-
-        仅禁止获得速度；不削减[速限]，也不阻止失去或支付速度。
-        """
-        if x < 1:
-            raise ValueError("X必须为正整数")
-        target_name = target.name if target is not None else "未选定目标"
-        return {
-            "dao_wen": "萎缩", "x": x, "cost_type": CostType.MANA.value,
-            "cost": 2 * x, "no_speed_gain": True, "duration": x,
-            "summary": f"支付：法力{2*x}，使{target_name}无法获得速度，持续{x}",
         }
 
     @staticmethod
@@ -1444,8 +1412,6 @@ class DaoWenEngine:
         cls._register_static("逃离", cls.calculate_taoli, category="无", requires_target=True, inputs=("target", "enemy_top_mana_limit"))
         cls._register_static("压迫", cls.calculate_yapo, category="无", requires_target=True, inputs=("target",))
         cls._register_static("变形", cls.calculate_bianxing, category="无", requires_target=True, inputs=("target", "identity"))
-        cls._register_static("超频", cls.calculate_chaopin, category="无")
-        cls._register_static("萎缩", cls.calculate_weisuo, category="无", requires_target=True, inputs=("target",))
         cls._register_static("坏死", cls.calculate_huaisi, category="无", requires_target=True, inputs=("target",))
         cls._register_static("点金", cls.calculate_dianjin, category="无")
         cls._register_static("典当", cls.calculate_diandang, category="无")
@@ -1717,9 +1683,9 @@ class ResonanceEngine:
         # 2026-12-10 用户裁定：删除【定型】。
         # 四面体一因此出现空位；保留结构仅作缺口记录，不自行重排、不发明替代道纹。
         "扭曲都市·四面体一": [
-            ("超频", "反转", "萎缩"), ("变形", "反转", DELETED_DAOWEN_SLOTS["定型"]),
-            ("超频", "转换", "变形"), ("萎缩", "转换", DELETED_DAOWEN_SLOTS["定型"]),
-            ("超频", "曲解", DELETED_DAOWEN_SLOTS["定型"]), ("萎缩", "曲解", "变形"),
+            (TWISTED_CITY_EMPTY_SLOTS[0], "反转", TWISTED_CITY_EMPTY_SLOTS[1]), ("变形", "反转", DELETED_DAOWEN_SLOTS["定型"]),
+            (TWISTED_CITY_EMPTY_SLOTS[0], "转换", "变形"), (TWISTED_CITY_EMPTY_SLOTS[1], "转换", DELETED_DAOWEN_SLOTS["定型"]),
+            (TWISTED_CITY_EMPTY_SLOTS[0], "曲解", DELETED_DAOWEN_SLOTS["定型"]), (TWISTED_CITY_EMPTY_SLOTS[1], "曲解", "变形"),
         ],
         "扭曲都市·四面体二": [
             ("增殖", "反转", "饥饿"), ("扭曲", "反转", "坏死"),

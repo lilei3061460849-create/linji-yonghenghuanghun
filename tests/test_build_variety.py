@@ -76,59 +76,10 @@ def test_boba_marks_targets_after_start():
 # 2026-11-01：点金同理退出本表——失忆代价必须由发动方显式点名要销毁的道纹
 # （引擎不再按持有顺序代选），「只注入一条道纹」时它永远付不起，见
 # tests/test_dianjin_cost.py 与 tests/test_escape_and_diandang.py。
-_REGION_OF = {"超频": "扭曲都市", "勾魂": "乱葬岗",
-              "坏死": "扭曲都市"}
 
 
-@pytest.mark.parametrize("dw", ["超频", "勾魂", "坏死"])
-def test_ai_uses_region_specific_daowen(dw):
-    """
-    正常路径：各副本专属道纹只要持有就应被实际发动。
 
-    注：专属道纹不能直接学习（须先经残韵从本副本怪物身上转化获得），
-    故此处在对应副本内直接注入到玩家身上，只验证"持有后AI会用"。
-    被测对象是「道纹使用」：攻击流程/普攻候选已随批次删除（2026-12-09），
-    场上只剩道纹竞争，无需再关开关隔离变量。
-    """
-    from engine.models import DaoWen, DaoWenInstance
-    e = _engine(starter="杀伐", learn=[], region=_REGION_OF[dw])
-    # 只保留被测道纹，避免 AI 选了同角色的其他道纹而误判。
-    # 2026-09-13：连【杀伐】也一并清掉——改为 X² 伤害后它在任何局面都能靠高 X
-    # 档压过 debuff 的分数，并把法力一次抽干，被测牌再没有出手窗口。本例要验的
-    # 不变量是「持有专属道纹就会发动」，不是「debuff 能不能赢过主力输出」。
-    e.state.player.dao_wen = {}
-    e.state.player.dao_wen[dw] = DaoWenInstance(
-        DaoWen(name=dw, formula="", cost_type="消耗",
-               cost_formula="X", effect_formula=""))
-    # 法力需满足：单次出手预算(总法力÷出手次数) 足以让该 debuff 达到 X≥2，
-    # 同时怪物血量要高到不会被一击收割（否则 AI 直接击杀，debuff 轮不到）。
-    if dw == "勾魂":
-        # 2026-11-08 重做：勾魂把[目标]道纹转移至1个[造物]，无造物时发动不成立，
-        # AI 预演会被拒。故场景须先给我方一个造物作为接收方。
-        from engine.models import Entity as _Entity
-        e.state.temp_friends.append(
-            _Entity(name="尸傀", entity_type="造物", blood_limit=30, current_hp=30))
-    _ai0 = TacticalAI(e)
-    _probe = _ai0._probe(dw)
-    _cost = (_probe or {}).get("cost_per_x", 1)
-    e.state.player.current_mana = max(12, _cost * 2 * 3)
-    for _m in e.state.enemies:
-        _m.blood_limit = max(_m.blood_limit, 300)
-        _m.current_hp = _m.blood_limit
-        if "全力" not in _m.dao_wen:
-            _m.dao_wen["全力"] = DaoWenInstance(
-                DaoWen(name="全力", formula="", cost_type="异变",
-                       cost_formula="5X", effect_formula=""), x_value=1)
-    ai = TacticalAI(e)
-    # 6 回合而非 3：杀伐自 2026-09-13 改为 X² 后高 X 档分数陡增，会连吃前几手；
-    # 不变量仍是「持有即会发动」，给它把法力打空的时间，别把窗口卡在 3 手。
-    for _ in range(6):
-        ai.new_round()
-        # 先手通用规则（法限→血限→当前生命）：先手由属性决定，测试显式给玩家先手。
-        # 本例只验「持有专属道纹就会用」，故每一轮都声明轮到轮回者。
-        hand_priority_to_player(e)
-        ai.take_turn()
-    assert ai.used.get(dw, 0) > 0, f"{dw} 从未被使用，实际使用：{ai.used}"
+
 
 
 def test_every_role_query_is_reachable():

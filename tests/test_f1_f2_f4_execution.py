@@ -240,26 +240,7 @@ def test_legacy_channel_param_is_ignored():
     assert player.pending_exhaust_mana == 0
 
 
-def test_jidai_cannot_outpace_chaopin():
-    """核心约束（原【搏命】永动护栏）：搏命 + 超频的闭环必须净亏速度。
 
-    倍率 k=1（速度X→X法力）：卖 X 速度得 X 法力，经超频买回 X/2 速度，
-    净变化恒负，不得永动。改倍率前先看这条。
-    """
-    from engine.daowen import DaoWenEngine
-    DaoWenEngine.register_all()
-    for x in (1, 2, 4, 8):
-        sold = DaoWenEngine.resolve("搏命", x, target=None, caster=None)
-        assert sold["cost_type"] == "速度" and sold["cost_speed"] == x
-        assert sold["mana_gain"] == x
-        mana = sold["mana_gain"]
-        bought = 0
-        while DaoWenEngine.resolve("超频", bought + 1, target=None,
-                                   caster=None)["cost"] <= mana:
-            bought += 1
-        net = bought - sold["cost_speed"]
-        assert net < 0, (f"搏命{x}卖{sold['cost_speed']}速度换{mana}法力，"
-                         f"经超频买回{bought}速度，净{net:+d}——非负即可无限永动")
 
 
 def test_nixingzhe_grant_is_idempotent_for_birth_daowen():

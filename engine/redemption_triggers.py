@@ -28,7 +28,7 @@ REDEMPTION_TRIGGERS: tuple[str, ...] = ("生命", "血限", "异变")
 REDEMPTION_ENTRY_POINTS: dict[str, tuple[str, ...]] = {
     "生命": (
         "CombatEngine._apply_hostile_damage",              # 伤害（含【永生】转化出的治疗）
-        "CombatEngine._raw_hp_loss",                       # 直接失血（永焰、代价外失血）
+        "CombatEngine._raw_hp_loss",                       # 直接失血
         "GameState.apply_heal",                            # 治疗
         "CombatEngine._apply_blood_limit_change",          # 血限变化引发的压顶
         "CombatEngine._check_hp_zero_death",               # 命零前的最后检查

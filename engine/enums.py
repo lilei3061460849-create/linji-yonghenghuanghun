@@ -70,7 +70,7 @@ class CostType(Enum):
     BLEED = "生命"          # 当前生命-X（旧名：流血）
     AGING = "血限"          # 血限-X（旧名：衰老）
     EXHAUST = "枯竭"        # 下一次[战始]当前法力-X
-    SHRINK = "法限"         # 法限-X（旧名：萎缩，旧效果为速限-X）
+    SHRINK = "法限"         # 法限-X
     FATIGUE = "速度"        # 当前速度-X（旧名：疲惫）
     SPEED_LIMIT = "速限"    # 速限-X
     AMNESIA = "失忆"        # 永久失去X种道纹
@@ -82,7 +82,7 @@ RESOURCE_TYPES = frozenset({"生命", "血限", "法力", "法限", "速度", "�
 OUT_OF_COMBAT_RESOURCE_TYPES = frozenset({"耐久", "残韵", "属性点"})
 SPECIAL_COST_TYPES = frozenset({"枯竭", "失忆", "异变", "冷却"})
 LEGACY_COST_ALIASES = {
-    "流血": "生命", "衰老": "血限", "疲惫": "速度", "萎缩": "法限",
+    "流血": "生命", "衰老": "血限", "疲惫": "速度",
 }
 
 

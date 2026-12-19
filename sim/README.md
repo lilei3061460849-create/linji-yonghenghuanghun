@@ -57,7 +57,6 @@ python3 sim/duels/manual_handplay.py              # 例：手动死斗
 | `probe_free_action_compositions.py` | 固定行动构成的对照探针（规则实验：怪物行动自由化）。 |
 | `probe_global_trigger_spells.py` | 真实引擎冒烟：逐一实测【战始/战终/回始/回终/敌回始/敌回终】6种全局时点 |
 | `probe_new_relics.py` | 探针：5 件新遗物的实测表现。 |
-| `probe_region_choice_synergy.py` | 探针：开局拿到【回锋刀】/【避风铃】后，AI 会不会为了【超频】【搏命】进扭曲都市？ |
 | `probe_resonance_targeting.py` | 探针：残韵去向 + 各副本通关率基线/对照。 |
 | `probe_spell_candidates.py` | （无 docstring） |
 | `probe_spell_syntax.py` | （无 docstring） |

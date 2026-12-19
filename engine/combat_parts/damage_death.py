@@ -812,15 +812,6 @@ class DamageDeathMixin:
                 reason="negative_damage_after_multiplier_adjust",
                 original_damage=original_damage,
             )
-        # 构造术【脆化】：目标受到≥10点伤害时清空全部层数，使该次伤害+5×X。
-        # 门槛看加成前的本次伤害；加成在目标侧伤害修正（癫狂之脑翻倍/震岳封顶）
-        # 之前并入，属于"受到的伤害"本身；代价通道不触发；直接失血不走本入口。
-        # 【永生】把伤害转为回复时在入口层提前返回，脆化不消费（无伤害可放大）。
-        if damage_type != "代价":
-            cuihua_bonus = self.consume_cuihua_on_damage(target, amount)
-            if cuihua_bonus > 0:
-                amount = validate_damage_amount(
-                    amount + cuihua_bonus, "CombatEngine.脆化加成.result")
         # 攻击的逐击招架在 resolve_attack 结算（同一套 _declare_parry）；此处只处理
         # 显式 parry 参数与预挂状态的通用伤害，不重复结算。
         # 道纹持续状态则在格挡之后进入同一 X 排序窗口。

@@ -851,7 +851,6 @@ class Entity:
         # 每个调用方自觉调用 clamp_immortal_body。三条不变量：
         #   当前生命 ≤ 血限（豁免：猩红果实 / 无限血限）
         #   当前法力 ≤ 法限（豁免：苍白之花）
-        #   当前速度 ≤ 速限（无豁免；【萎缩】另有"不许涨"的更强约束在下面）
         # 同时，上限本身被调低时（弱化/血限削减…）当前值随之下压，
         # 保证"任何时刻读到的当前值都落在 0~上限 闭区间"。
         if name in ("blood_limit", "mana_limit", "speed_limit"):
@@ -878,11 +877,6 @@ class Entity:
             owner = eng() if eng is not None else None
             if owner is not None:
                 value = owner._fragile_hp_loss(self, old, value)
-        # 萎缩：任何来源都不能使当前速度增加；下降、封顶与速限变化不受影响。
-        if (name == "current_speed" and isinstance(old, int) and value > old
-                and any(status.name == "萎缩" and not status.is_expired
-                        for status in self.__dict__.get("status_effects", ()))):
-            value = old
         # 缄默面具：已有实体获得法限时实际增量翻倍；初始化/读档时旧值为None，不重复放大。
         if (name == "mana_limit" and isinstance(old, int) and isinstance(value, int)
                 and value > old and self.__dict__.get("_silent_mask_active", False)):
@@ -1536,7 +1530,6 @@ class Entity:
                 "弱化", "无力", "减速", "破碎", "束缚", "封印", "冰冻",
                 "坏死", "退化", "畸变", "加害", "伤痕", "沉溺",
                 "寄生", "蒙蔽", "手雷减攻", "被背负", "脆弱",  # 2026-10-11 删【衰败】
-                "永焰", "脆化", "震爆", "粘滞",  # 2026-11-10：法力结构（血液结构）层
             }
             if effect.name in buffs:
                 effect.polarity = EffectPolarity.BUFF.value

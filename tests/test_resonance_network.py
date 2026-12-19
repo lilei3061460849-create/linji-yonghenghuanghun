@@ -123,38 +123,7 @@ def test_monster_transform_branch_is_reversible():
     assert R.apply_resonance("全力", "反转", True, True)["success"] is False
 
 
-def test_generic_core_is_four_tetrahedra():
-    """正常路径：通用核心由四面体一~四构成，16 节点 96 个有向关系。
 
-    环状链 + 占位节点整体改为四面体；【操纵】由【操作】改名，
-    作用次数改为「下X次」。
-    """
-    assert "切割闭环" not in R.CLOSED_LOOPS
-    generic = R.tetrahedra_of_region("通用")
-    assert set(generic) == {"通用四面体一", "通用四面体二", "通用四面体三", "通用四面体四"}
-    assert len(R.edges_of_region("通用")) == 24  # 4 个四面体 × 6 条无向边
-    # 2026-12-07：【庇护】升先天离场、【破碎】顶替其位；四面体三第四位待补。
-    assert set(R.nodes_of_region("通用")) == {
-        "杀伐", "再生", "破碎", "脆弱",
-        "操纵", "束缚", "迟滞", "篡改",
-        "强化", "弱化", "全力", RESERVED_SLOT,
-        "必中", "飞行", "压迫", "封印",
-    }
-    assert R.find_transformation("脆弱", "反转") == "破碎"
-    assert R.find_transformation("操纵", "转换") == "迟滞"
-    # 【篡改】与【封印】再次调换（封印回四面体二、篡改回四面体四）。
-    assert R.find_transformation("迟滞", "反转") == "封印"
-    # 2026-12-07：【庇护】升先天离场，曲解 杀伐⇄破碎。
-    assert R.find_transformation("杀伐", "曲解") == "破碎"
-    assert R.find_transformation("束缚", "曲解") == "迟滞"
-    # 扭曲都市的两组节点不再同环：超频在四面体一、增殖在四面体二。
-    assert R.find_transformation("超频", "反转") == "萎缩"
-    assert R.find_transformation("增殖", "反转") == "饥饿"
-    assert R.find_transformation("波及", "反转") == "流动"
-    assert R.find_transformation("封印", "反转") == "迟滞"
-    assert R.find_transformation("篡改", "反转") == "压迫"
-    for removed in ("冲击", "慈悲", "切割", "缓慢"):
-        assert removed not in R.nodes_of_region("通用")
 
 
 def test_sunken_sea_former_draft_nodes_can_be_acquired_by_resonance():

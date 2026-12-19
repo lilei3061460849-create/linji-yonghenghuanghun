@@ -77,11 +77,11 @@ def test_context_covers_canonical_sources_digests_and_excludes_bulk_mechanics():
 
 
 def test_action_digest_is_only_the_combat_action_section():
-    """边界：规则正文进上下文的两块只能是「战斗行动」与「法力结构」整段摘录，
+    """边界：规则正文进上下文的两块只能是「战斗行动」整段摘录，
     不许夹带别的规则章节。"""
     rule_blocks = {role: body for role, relpath, body, _ in context_blocks()
                    if relpath == "规则正文.md"}
-    assert set(rule_blocks) == {"机制速查·行动", "机制速查·构造术"}, set(rule_blocks)
+    assert set(rule_blocks) == {"机制速查·行动"}, set(rule_blocks)
     body = rule_blocks["机制速查·行动"]
     assert "攻击行动即道纹【太极X】" not in body
     assert "总伤害上限＝当前速度×当前法力" not in body
@@ -93,10 +93,6 @@ def test_action_digest_is_only_the_combat_action_section():
     assert len(body) < 3000, f"行动摘录过长，疑似整篇规则被塞进来：{len(body)} 字"
     for other in ("基础定义", "道纹体系", "核心规则", "怪物准则", "特殊事件", "通用事件池"):
         assert other not in body, f"行动摘录混入了《规则正文》其它章节：{other}"
-    structure_body = rule_blocks["机制速查·构造术"]
-    assert "承载" in structure_body and "永焰X" in structure_body
-    for other in ("基础定义", "道纹体系", "核心规则", "怪物准则", "特殊事件", "通用事件池"):
-        assert other not in structure_body, f"结构摘录混入了《规则正文》其它章节：{other}"
 
 
 def test_context_body_contains_no_code_interface_format_or_future_plans():
@@ -164,9 +160,13 @@ def test_obsolete_roleplay_and_simulation_constraints_are_not_packed():
         assert marker not in text, marker
 
 
-def test_worldview_context_includes_both_creation_and_biology():
+def test_worldview_context_includes_biology_only():
     body = _bodies()["世界观.md"]
-    for marker in ("《造物学》与法力结构", "法力结构", "《生物学》与生命蓝图", "育兽术", "蔓生术", "演化术", "归源术", "两门学科的边界与互补"):
+    assert "生命蓝图" in body
+    for marker in ("法力结构", "造物学", "易容术"):
+        assert marker not in body, marker
+    assert "生命蓝图" in body and "育兽术" in body
+    for marker in ("育兽术", "蔓生术", "演化术", "归源术"):
         assert marker in body, marker
 
 

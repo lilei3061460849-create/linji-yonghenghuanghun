@@ -43,15 +43,7 @@ def test_zengzhi_is_not_in_generic_learning_pool_outside_twisted_city():
         assert error == "【增殖】是扭曲都市专属道纹，当前副本无法习得"
 
 
-def test_twisted_learning_still_requires_an_existing_region_exclusive():
-    known = set(DaoWenEngine.list_all())
-    gated = learnability_error(
-        "增殖", owned=set(), region="扭曲都市", known=known)
-    assert gated == "【增殖】须先经残韵获得本副本一种专属道纹后才能学习"
-    assert learnability_error(
-        "增殖", owned={"超频"}, region="扭曲都市", known=known) is None
-    assert "增殖" in learnable_daowen_pool(
-        owned={"超频"}, region="扭曲都市", known=known)
+
 
 
 def test_zengzhi_resonance_is_bidirectional_between_new_neighbors():

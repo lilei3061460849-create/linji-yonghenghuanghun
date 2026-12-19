@@ -29,7 +29,7 @@ def test_project_rules_are_extracted_from_their_authoritative_documents():
     from engine.gamedata import INNATE_DAOWEN
     assert set(INNATE_DAOWEN) <= {row["name"] for row in facts["common_daowen"]}
     assert len(facts["common_daowen"]) == 24
-    assert len(facts["dungeon_daowen"]) == 57
+    assert len(facts["dungeon_daowen"]) == 55
     # 2026-11-30（Issue #150）：法术大全补回【镇魔印】条目（引擎 SPELL_FLOWS 与
     # BUILTIN_SPELL_DAOWEN 一直有它，只有《死者之书》缺条文，本测试的下一条
     # 断言早就要求它在 spells 里）。10 → 11。

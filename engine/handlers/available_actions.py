@@ -941,10 +941,7 @@ class AvailableActionsMixin:
             if action_cost > max(0, self._action_budget_of(actor)
                                  - actor.actions_used_this_round):
                 continue
-            # 2026-11-09：多途径收成单途径后，【再生】只看法力，【献锋】只看攻击力。
-            if ctype == "攻击力" and calc.get("cost_attack", 0) > actor.effective_attack_power():
-                continue
-            elif ctype == "消耗" and calc.get("cost", 0) > actor.current_mana:
+            if ctype == "消耗" and calc.get("cost", 0) > actor.current_mana:
                 continue
             # 2026-10-13：失忆类代价按持有道纹种数封顶（use_daowen 预检同口径）。
             # 此前 schema 对【点金】X 不设上限、会对【典当】给出永远付不起的X。

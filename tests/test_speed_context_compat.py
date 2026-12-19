@@ -70,32 +70,3 @@ def test_huifeng_damage_records_mana_loss_parent_event():
     })
     assert detail["ctx"]["source"] == "回锋刀"
     assert detail["ctx"]["parent_event_id"] == "mana-parent-1"
-
-
-def test_daowen_speed_boost_records_speed_change_context():
-    _, combat, player, _ = _state()
-    player.current_speed = 4
-
-    result = combat.apply_daowen_effect("超频", {"x": 3, "speed_boost": 3}, player, player)
-
-    assert result["effects"][0]["type"] == "speed_boost"
-    assert player.current_speed == 7
-    events = getattr(player, "_speed_change_events", [])
-    assert len(events) == 1
-    assert events[0]["source"] == "超频"
-    assert events[0]["source_type"] == "daowen"
-    assert events[0]["amount"] == 3
-
-
-def test_speed_events_clear_on_round_boundaries():
-    _, combat, player, _ = _state()
-    player.current_speed -= 1   # 2026-09-13 全局上限：满速时 +1 会被吃掉，记不到事件
-    combat._gain_speed(player, 1, ctx={
-        "timing": "player_action", "source": "超频", "source_type": "daowen",
-        "actor": player, "target": player, "mechanic": "speed_change", "subtype": "current_speed",
-        "amount": 1, "tags": {"daowen"},
-    })
-    assert getattr(player, "_speed_change_events", [])
-
-    combat.round_end()
-    assert getattr(player, "_speed_change_events", []) == []
