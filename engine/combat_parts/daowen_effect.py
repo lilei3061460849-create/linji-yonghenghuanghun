@@ -1196,7 +1196,10 @@ class DaowenEffectMixin:
                 if reduced_calc:
                     calc = dict(original_calc)
                     for key, value in reduced_calc.items():
-                        if not str(key).startswith("cost"):
+                        # 失忆数量是代价的一部分，虽然字段名不以 cost 开头。
+                        # 例如【典当】原本支付失忆2X、发现X，沙漏只把发现量降为X-1；
+                        # 不得在效果重算时把已校验/提交的 forget_daowen 也一起改小。
+                        if not str(key).startswith("cost") and key != "forget_daowen":
                             calc[key] = value
                 else:
                     calc = dict(original_calc)

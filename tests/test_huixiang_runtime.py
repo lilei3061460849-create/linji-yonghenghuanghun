@@ -142,6 +142,31 @@ def test_decay_hourglass_reduces_effect_but_not_cost():
     assert t.status_effects[0].remaining_rounds == 4
 
 
+def test_decay_hourglass_preserves_amnesia_cost_while_reducing_diandang_effect():
+    e, p, _ = setup('decay_amnesia')
+    e.state.relics.append(Relic('衰变沙漏', ''))
+    for name in ('典当', '杀伐', '再生', '庇护'):
+        if name not in p.dao_wen:
+            _give(p, name)
+    hand_priority_to_player(e)
+    forgotten = ['典当', '杀伐', '再生', '庇护']
+    before = set(p.dao_wen)
+
+    result = e.execute_action('use_daowen', {
+        'daowen_name': '典当', 'x': 2, 'forget_daowen': forgotten,
+    })
+
+    assert result['success'], result
+    amnesia = next(effect for effect in result['execution']['effects']
+                   if effect['type'] == 'amnesia')
+    assert amnesia['lost_daowen'] == forgotten
+    assert before - set(p.dao_wen) == set(forgotten)
+    # The relic decays the reward from two discoveries to one, not the paid amnesia count.
+    pending = next(effect for effect in result['execution']['effects']
+                   if effect['type'] == 'diandang_pending')
+    assert len(pending['groups']) == 1
+
+
 def test_instant_spell_step_carries_explicit_status_selection():
     e, p, t = setup('instant')
     t.status_effects.extend([StatusEffect('甲', 2), StatusEffect('乙', 5)])

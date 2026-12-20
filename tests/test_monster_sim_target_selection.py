@@ -12,7 +12,7 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
-from engine.models import Entity, DaoWen, DaoWenInstance
+from engine.models import Entity, DaoWen, DaoWenInstance, StatusEffect
 from sim.monster_targets import (
     MONSTER_HOSTILE_DAOWEN,
     MONSTER_SELF_DAOWEN,
@@ -82,6 +82,21 @@ def test_hostile_defaults_to_player(tmp_path):
     for name in ("杀伐", "勾魂", "弱化"):
         opt, actor = _prepared_option(e, name)
         assert pick_monster_daowen_target(e, actor["actor_ref"], opt) == "player:0", name
+
+
+def test_prepare_excludes_flying_hostile_from_daowen_targets(tmp_path):
+    """怪物prepare不得给主动道纹公布因【飞行】而不可选中的敌方目标。"""
+    e = _engine(tmp_path)
+    e.state.player.add_status(StatusEffect(name="飞行", remaining_rounds=1, value=1))
+    m = _monster_with("攻击怪", {"弱化": 2})
+    e.state.enemies.append(m)
+
+    option, actor = _prepared_option(e, "弱化")
+
+    refs = {entry["ref"] for entry in option["target_options"]}
+    assert "player:0" not in refs
+    assert "enemy:0" in refs
+    assert pick_monster_daowen_target(e, actor["actor_ref"], option) == "enemy:0"
 
 
 def test_self_daowen_no_legal_self_falls_back_not_forced_to_player(tmp_path):

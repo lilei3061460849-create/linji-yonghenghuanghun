@@ -197,8 +197,9 @@ class MonsterPhaseMixin:
                     # 其它怪物自动成为敌对者。不再有「没有敌对者就退回全表」的兜底。
                     legal_targets = (
                         [target for target in all_targets
-                         if refs[target["ref"]] is monster
-                         or self.state.are_hostile(monster, refs[target["ref"]])]
+                         if (refs[target["ref"]] is monster
+                             or self.state.are_hostile(monster, refs[target["ref"]]))
+                         and self.is_targetable(monster, refs[target["ref"]])]
                         if requires_target else [])
                     if effective_name in ("重铸", "回炉"):
                         legal_targets = [option for option in legal_targets

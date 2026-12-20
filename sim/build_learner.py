@@ -420,8 +420,8 @@ def _resolve_monster_turn(engine):
                                                  for holder, spells in option.get("trigger_spell_options", {}).items()}}
                 if option["requires_target"]:
                     dao["target_ref"] = pick_monster_daowen_target(engine, actor["actor_ref"], option)
-                    from engine.monster_phase_submit import choose_daowen_extras
-                    choose_daowen_extras(option, dao)
+                from engine.monster_phase_submit import choose_daowen_extras
+                choose_daowen_extras(option, dao)
                 if option["target_submission"] == "per_target":
                     from sim.monster_targets import pick_wave_targets
                     dao["targets"] = pick_wave_targets(option)

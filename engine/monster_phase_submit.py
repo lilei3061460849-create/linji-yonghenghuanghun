@@ -61,6 +61,9 @@ def choose_daowen_extras(option: dict, out: dict) -> None:
             out["item_name"] = items[0]
     if "freeze_daowen" in schema:
         out["freeze_daowen"] = schema["freeze_daowen"]["options"].get(ref, [])[:1]
+    forget_count = max(0, int(option.get("forget_daowen", 0) or 0))
+    if forget_count:
+        out["forget_daowen"] = list(option.get("forget_daowen_options", []))[:forget_count]
 
 
 def daowen_submission(option: dict, *, target_ref: Optional[str] = None,
