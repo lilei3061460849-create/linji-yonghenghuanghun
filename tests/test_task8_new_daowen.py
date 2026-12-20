@@ -53,17 +53,15 @@ class TestStructure20261108:
     def setup_method(self):
         DaoWenEngine.register_all()
 
-    def test_registry_is_87_and_new_names_registered(self):
+    def test_registry_count_and_current_names(self):
         names = set(DaoWenEngine.list_all())
-        # 2026-11-09 第二轮改造：衍生改名，删【竭伐】（枯竭通道）与【伪伐】、增【冲击】，
-        # 后续扩展至87，以下断言与当前注册表同步。
-        # 2026-12-01：新增【太极】【日灼】【月蚀】，88→91；
-        # 2026-12-07：【破碎】顶替升先天的【庇护】占位 → 92（2026-12-09 删除【太极】后为 91）。
-        assert len(names) == 86
+        # 2026-11-09 衍生改名并删除【竭伐】/【伪伐】，增加【冲击】；
+        # 2026-12 道纹裁定删除招架/太极/赦免/贿赂及【搏命】，现行注册数为85。
+        assert len(names) == 85
         for n in ("脆弱", "连击", "虚耗", "断脉", "买命", "冲击",
-                  "燃命", "折年", "搏命"):
+                  "燃命", "折年"):
             assert n in names
-        for n in ("血伐", "竭伐", "碎伐", "伪伐", "燃血", "折寿", "疾贷", "舍力", "连珠",
+        for n in ("血伐", "竭伐", "碎伐", "伪伐", "燃血", "折寿", "疾贷", "搏命", "舍力", "连珠",
                   "招架", "太极", "赦免", "贿赂"):
             assert n not in names, f"{n} 是已改名/删除的旧道纹，不得留在现役表"
         for n in ("化力", "明灭"):

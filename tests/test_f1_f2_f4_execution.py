@@ -2,9 +2,8 @@
 
 - F1：【猩红果实】重做为纯被动（生命可超血限），旧效果移交道纹【增殖】
   （增殖X → 目标无限血限持续X；代价原衰老X，2026-11-07 改冷却X）。
-- F2：【余火印】删除（extra 整段删，不并入）；【搏命】删除，疲惫换法力并入【透支】。
-  2026-11-09 单途径收束：母本【透支】只留枯竭X；流血4X／衰老2X／疲惫X 三条
-  同效果途径拆为衍生道纹【燃命】【折年】【搏命】，不再有 touzhi_cost 通道参数。
+- F2：【余火印】删除（extra 整段删，不并入）；【搏命】删除，不进入现役衍生池。
+  现役衍生支付途径以 `engine/derivatives.py` 与《规则正文》为准。
 - F4：镇魂铁钉/替死鬼/赶尸铃/黄符 处理器补齐。
 """
 import os
@@ -139,9 +138,8 @@ def test_scarlet_relic_has_no_battle_start_decision():
     assert not any("猩红" in log for log in logs)
 
 
-# ==================== F2：透支单途径 + 三条衍生 ====================
-# 多途径道纹一律收成一条途径；【透支】母本只留枯竭X→X法力，
-# 生命4X／血限2X／速度X 三条同效果途径改为衍生道纹【燃命】【折年】【搏命】。
+# ==================== F2：聚能单途径及现役衍生 ====================
+# 【聚能】只按行动预算换法力；【燃命】【折年】仍是各自的衍生支付途径。
 
 def _cast_touzhi(name="聚能", x=1, extra=None):
     engine = _setup()
@@ -164,7 +162,7 @@ def test_juneng_pays_actions_not_resources():
     """【聚能】（原【透支】母本）的现行口径（2026-12-02 用户裁定）：支付 2X 次出手，
     换取等同 20X% 属性点的法力。
 
-    它不再有枯竭/生命/血限通道——那些是衍生道纹【燃命】【折年】【搏命】。
+    它不再有资源代价通道；【燃命】【折年】各自保留其衍生支付规则。
     本用例同时钉住：不产生 pending_exhaust_mana（旧母本的枯竭代价已不存在）。
     """
     engine, player, snap, r = _cast_touzhi()
@@ -197,16 +195,6 @@ def test_zheshou_derivative_costs_blood_limit():
     assert player.blood_limit == snap["bl"] - 1
     assert player.current_hp == snap["bl"] - 1
     assert player.current_mana == 1
-
-
-def test_jidai_derivative_costs_speed():
-    """【搏命】速度X → X法力，1:1。"""
-    engine, player, snap, r = _cast_touzhi("搏命")
-    assert r["success"], r
-    assert player.current_speed == snap["sp"] - 1
-    assert player.current_mana == 1
-    types = [fx.get("type") for fx in r["execution"]["effects"]]
-    assert "fatigue_cost" in types and "mana_gain" in types
 
 
 def test_zheshou_heart_offsets_same_channel_cost():

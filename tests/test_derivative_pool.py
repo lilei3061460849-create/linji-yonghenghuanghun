@@ -8,8 +8,8 @@
 * 取消假碎片途径（碎片只留【买命】一条，走通用碎片口径：真+假、先假后真）；
 * 取消枯竭途径（枯竭是特殊机制代价，不是资源）；
 * 原「法力通道」改收【法限】——法力本身已经是母本【杀伐】的支付途径；
-* 改名：连珠→虚耗、血伐→断脉、碎伐／伪伐→买命、燃血→燃命、折寿→折年、
-  疾贷→搏命；旧名只在读入边界归一。
+* 改名：连珠→虚耗、血伐→断脉、碎伐／伪伐→买命、燃血→燃命、折寿→折年；旧名只在读入边界归一。
+* 后续删除【搏命】及其旧名【疾贷】的现行映射。
 
 本文件锁：每条衍生只有一条支付途径；同域不同形态；战斗中真实落账；旧名边界。
 """
@@ -35,9 +35,8 @@ from tests.setup_support import begin_battle, begin_round, finish_initial_daowen
     ("冲击", "cost", 7, "消耗"),
     ("燃命", "cost_hp", 28, "生命"),
     ("折年", "cost_blood_limit", 7, "血限"),
-    ("搏命", "cost_speed", 7, "速度"),
     ("疯长", "cost_mana_cap", 7, "法限"),
-    ("自愈", "cost_speed", 7, "速度"),
+    ("自愈", "cost_blood_limit", 7, "血限"),
 ])
 def test_derivative_has_exactly_one_channel(name, cost_key, amount, cost_type):
     DaoWenEngine.register_all()
@@ -78,7 +77,7 @@ def test_shafa_derivatives_have_distinct_damage_forms(name, key, value):
         assert not calc.get("ignore_shield")
 
 
-@pytest.mark.parametrize("name,mana", [("燃命", 7), ("折年", 7), ("搏命", 7)])
+@pytest.mark.parametrize("name,mana", [("燃命", 7), ("折年", 7)])
 def test_touzhi_derivatives_gain_mana(name, mana):
     """透支域都换成法力，且都压成最简比 1 法力 : 1 倍率。"""
     assert DaoWenEngine.resolve(name, 7)["mana_gain"] == mana
@@ -116,12 +115,19 @@ def test_old_name_not_registered():
 
 @pytest.mark.parametrize("legacy,current", [
     ("血债", "连击"), ("连珠", "虚耗"), ("血伐", "断脉"), ("碎伐", "买命"),
-    ("伪伐", "买命"), ("燃血", "燃命"), ("折寿", "折年"), ("疾贷", "搏命"),
-    ("竭伐", "连击"),
+    ("伪伐", "买命"), ("燃血", "燃命"), ("折寿", "折年"), ("竭伐", "连击"),
 ])
 def test_normalize_maps_every_legacy_name(legacy, current):
     assert normalize_daowen_name(legacy) == current
     assert normalize_daowen_name(current) == current
+
+
+def test_deleted_boming_name_is_not_migrated_into_an_active_daowen():
+    assert normalize_daowen_name("疾贷") == "疾贷"
+    with pytest.raises(ValueError, match="未知道纹"):
+        DaoWenEngine.resolve("搏命", 1)
+    with pytest.raises(ValueError, match="未知道纹"):
+        DaoWenEngine.resolve("疾贷", 1)
 
 
 def test_daowen_post_init_normalizes_legacy_derivative_names():
@@ -323,16 +329,19 @@ def test_battle_growth_derivative_double_counts_healing(tmp_path):
     assert heal.get("heal_count_multiplier") == 2
 
 
-def test_battle_self_heal_derivative_only_heals_caster(tmp_path):
-    """【自愈】只作用于自己：付速度X，回 6X 血；指定别人一律拒绝。"""
+def test_battle_self_heal_derivative_only_heals_caster_and_pays_blood_limit(tmp_path):
+    """【自愈】只作用于自己：支付血限X，回复6X生命；指定别人一律拒绝。"""
     e, p, m = _setup_battle(tmp_path, "自愈")
+    blood_limit0 = p.blood_limit
     speed0 = p.current_speed
     p.current_hp = 10
     rejected = _cast(e, m, "自愈", 2)
     assert rejected["success"] is False and "只作用于自身" in rejected["error"]
-    assert p.current_hp == 10 and p.current_speed == speed0
+    assert p.current_hp == 10 and p.blood_limit == blood_limit0
+    assert p.current_speed == speed0
 
     ok = e.execute_action("use_daowen", {"daowen_name": "自愈", "x": 2, "dodge": False})
     assert ok["success"], ok
-    assert p.current_speed == speed0 - 2
+    assert p.blood_limit == blood_limit0 - 2
+    assert p.current_speed == speed0
     assert p.current_hp == 10 + 12, "6X 自身回复"
