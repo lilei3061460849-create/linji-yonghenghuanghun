@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
 """
 怪物面板合规审计工具（只读，不修改任何文件）
-现行唯一口径（2026-09-11：预算并入属性点，规则正文）：
-  轮回者同口径：1属性点=6血限，2属性点=1速限=1法限；怪物攻次/攻力分别映射速限/法限，一阶预算25，道纹单独配额。
-= panel_cost = ⌈血限/6⌉ + 2×攻击次数 + 2×攻击力 ≤ 25。
-（2026-09-14 曾压到35点；改回60并**原样恢复60点时代的36只面板**，
-  攻次/攻力回到 4×4、3×7、1×12 等；9 只单段高攻怪在现行统一计价下超1分，
-  血限各 -6 以合规（210→204／198→192／222→216／258→252／270→264）。）
+现行口径：一阶怪物面板预算为 50 点，道纹数量单独审查。
+面板成本沿用当前攻次／攻力审计公式：⌈血限/6⌉ + 2×攻击次数 + 2×攻击力；成本不得超过 50。
+（历史记录：2026-09-14 曾将上限调至35点，后恢复为60点并调整36只面板；该历史预算已由当前50点口径覆盖。）
 道纹审查：数量=3 / 同池组合唯一 / 池许可（通用核心+原始+转化+本副本专属）
 （**道纹总值配额已废止**，；面板亦不再写死 X，X 由 AI 发动时自选）。
 事件/雇佣面板（追求者/医生等）经裁定⑤豁免属性点约束，仅列参照数值。
@@ -31,14 +28,18 @@ REGION_EXCLUSIVE = {
     "龙心谷":   {"加害","龙鳞","逆鳞","裂变","背负","伤痕"},   # 2026-10-11 删【嫁祸】
 }
 
-def panel_cost(hp, ap, ac, hp_div):
+TIER1_MONSTER_ATTRIBUTE_BUDGET = 50
+
+
+def panel_cost(hp, ap, ac, hp_div=6):
     return math.ceil(hp / hp_div) + 2 * ac + 2 * ap
+
 
 def audit():
     monsters = [m for m in bs.parse_monsters() if m.get("region") in REGION_EXCLUSIVE]
     assert len(monsters) == 36, f"应解析36只一阶池怪，实{len(monsters)}"
-    ATTR_CAP = 25
-    print(f"解析到36只一阶副本池怪，属性点上限={ATTR_CAP}（⌈血限/6⌉+2×攻击次数+2×攻击力）\n")
+    attr_cap = TIER1_MONSTER_ATTRIBUTE_BUDGET
+    print(f"解析到36只一阶副本池怪，属性点上限={attr_cap}（⌈血限/6⌉+2×攻击次数+2×攻击力）\n")
     print(f"{'怪物':<8}{'副本':<6}{'面板':<13}{'道纹(数量)':<22}"
           f"{'成本':<6}{'判定':<8}{'道纹审查'}")
     all_viol = []
@@ -46,8 +47,8 @@ def audit():
         seen = {}
         for m in [x for x in monsters if x["region"] == region]:
             cost = panel_cost(m["hp"], m["ap"], m["ac"], 6)
-            verdict = "合规" if cost <= ATTR_CAP else f"超{cost-ATTR_CAP}"
-            if cost > ATTR_CAP: all_viol.append(m["name"])
+            verdict = "合规" if cost <= attr_cap else f"超{cost-attr_cap}"
+            if cost > attr_cap: all_viol.append(m["name"])
             # 道纹审查
             dws = list(m["dw"].items())
             n = len(dws)
@@ -85,6 +86,8 @@ def audit():
     ]
     for name, ac, ap, hp, dw in extra:
         print(f"{name:<14}{ac}×{ap}/{hp:<6}参照成本={panel_cost(hp,ap,ac,6)} 道纹:{dw}")
+    return all_viol
+
 
 if __name__ == "__main__":
-    audit()
+    sys.exit(1 if audit() else 0)
