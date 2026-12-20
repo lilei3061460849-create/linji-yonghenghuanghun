@@ -59,7 +59,7 @@ from .daowen_contracts import DaoWenContract, validate_settlement_category
 CATEGORIES = ("道纹", "遗物")
 
 # 与《规则正文·代价》一致的可数值化代价；法力单独走法力通道。
-NUMERIC_COST_TYPES = ("生命", "血限", "枯竭", "法限", "速度", "速限", "异变")
+NUMERIC_COST_TYPES = ("生命", "血限", "枯竭", "法限", "异变")
 SUPPORTED_COST_TYPES = ("法力",) + NUMERIC_COST_TYPES + ("碎片", "假碎片", "冷却", "失忆")
 
 TARGET_TOKENS = ("self", "target", "all_enemies", "all_allies",
@@ -72,7 +72,7 @@ _VERB_REQUIRED_KEYS = {
     "depart": (),
     "execute": (),
 }
-_VERB_NEEDS_AMOUNT = {"damage", "heal", "hp_loss", "blood_limit", "speed",
+_VERB_NEEDS_AMOUNT = {"damage", "heal", "hp_loss", "blood_limit",
                       "shield", "mutation", "mana", "shards", "direct_damage"}
 
 # 遗物不写 X：这些词一旦出现即视为声明了变量。
@@ -324,8 +324,6 @@ def _verb_spec(effect: dict, *, target, actor, amount: int, source: str) -> dict
     if verb == "blood_limit":
         spec["delta"] = amount
         spec["polarity"] = effect.get("polarity", "debuff")
-    if verb == "speed":
-        spec["delta"] = amount
     if verb == "mutation":
         spec["layers"] = amount
     if verb == "mana":

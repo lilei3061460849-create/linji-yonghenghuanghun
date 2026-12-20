@@ -12,7 +12,7 @@ from tests.test_reincarnator_basic_attack import _engine
 def _bound_engine(tmp_path, suffix="innate_only"):
     engine = _engine(
         f"shufu_{tmp_path.name}_{suffix}",
-        blood_points=1, speed_points=8, mana_points=16,
+        blood_points=1, mana_points=16,
     )
     player = engine.state.player
     player.add_status(StatusEffect(

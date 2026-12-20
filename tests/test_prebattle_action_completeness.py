@@ -37,6 +37,8 @@ def test_available_prebattle_schemas_use_real_executable_parameter_names(tmp_pat
     assert "custom_spell" not in learning["sub"], "局外自创法术入口已取消"
     assert {"heal_allocations", "tier"} <= set(by_sub_action["休整"])
     assert {"allocations", "tier"} <= set(by_sub_action["修行"])
+    assert set(by_sub_action["修行"]["allocations"]) == {
+        "blood_points", "mana_points", "constraint"}
     assert "探索" not in by_sub_action, "探索已迁入开放世界行动，不再属于局外行动"
     assert {"tier", "names", "target"} <= set(by_sub_action["改造"])
     assert "维修" not in by_sub_action, "维修已按 改为【改造】"
@@ -188,22 +190,23 @@ def test_rest_requires_exact_valid_allocation_and_is_atomic(tmp_path):
     assert (engine.state.player.current_hp, engine.state.shards) == before
 
 
-def test_training_splits_tier_points_between_speed_and_mana(tmp_path):
+def test_training_allocates_only_blood_and_mana(tmp_path):
     engine = _engine(tmp_path)
     player = engine.state.player
-    before = (player.speed_limit, player.mana_limit)
+    before = (player.blood_limit, player.current_hp,
+              player.mana_limit, player.current_mana)
 
-    # 2属性点=1[速限]，2属性点=1[法限]（2026-11-10 改回）
     trained = engine.execute_action("pre_battle_action", {
         "sub_action": "修行", "tier": 4,
-        "allocations": {"speed_points": 4, "mana_points": 0},
+        "allocations": {"blood_points": 0, "mana_points": 4},
     })
 
     assert trained["success"], trained
-    assert (player.speed_limit, player.mana_limit) == (before[0] + 2, before[1])
-    assert (player.current_speed, player.current_mana) == (player.speed_limit, player.mana_limit)
-    assert trained["result"]["allocations"] == {"blood_points": 0, "speed_points": 4, "mana_points": 0}
-    assert trained["result"]["gained"] == {"blood": 0, "speed": 2, "mana": 0}
+    assert (player.blood_limit, player.current_hp,
+            player.mana_limit, player.current_mana) == (
+                before[0], before[1], before[2] + 2, before[3] + 2)
+    assert trained["result"]["allocations"] == {"blood_points": 0, "mana_points": 4}
+    assert trained["result"]["gained"] == {"blood": 0, "mana": 2}
     assert engine.state.shards == 35
 
 
@@ -216,52 +219,47 @@ def test_training_banks_points_when_no_allocations(tmp_path):
     engine = _engine(tmp_path)
     player = engine.state.player
     bank_before = engine.state.attribute_points
-    panel_before = (player.speed_limit, player.mana_limit)
+    panel_before = (player.blood_limit, player.mana_limit)
 
     for _ in range(2):      # tier1 每次只给 1 点，攒两次才够 2 点一档
         r = engine.execute_action("pre_battle_action", {"sub_action": "修行", "tier": 1})
         assert r["success"], r
-        assert (player.speed_limit, player.mana_limit) == panel_before, "存点不改面板"
-        assert r["result"]["gained"] == {"blood": 0, "speed": 0, "mana": 0}
+        assert (player.blood_limit, player.mana_limit) == panel_before, "存点不改面板"
+        assert r["result"]["gained"] == {"blood": 0, "mana": 0}
     assert engine.state.attribute_points == bank_before + 2
 
     # 攒到 2 点后随时兑换（自由动作，不耗精力/碎片）
     shards_before = engine.state.shards
     d = engine.execute_action("redeem_attribute_points",
-                              {"allocations": {"speed_points": 2, "mana_points": 0}})
+                              {"allocations": {"blood_points": 0, "mana_points": 2}})
     assert d["success"], d
-    assert player.speed_limit == panel_before[0] + 1
+    assert player.mana_limit == panel_before[1] + 1
     assert engine.state.attribute_points == bank_before
     assert engine.state.shards == shards_before, \
         "兑换不该消耗碎片"
 
 
-def test_redeem_rejects_odd_mana_and_overspend_and_in_combat(tmp_path):
-    """边界：法限/速限奇数点都买不出半档（2026-11-10 速限改回2点一档）；超额拒绝；战斗内拒绝。"""
+def test_redeem_rejects_odd_mana_overspend_and_speed(tmp_path):
+    """法限须按2点一档；超额、速度分配及战斗内兑换均拒绝。"""
     engine = _engine(tmp_path)
     engine.state.attribute_points = 3
 
     odd = engine.execute_action("redeem_attribute_points",
-                                {"allocations": {"speed_points": 0, "mana_points": 1}})
+                                {"allocations": {"blood_points": 0, "mana_points": 1}})
     assert not odd["success"] and "偶数" in odd["error"]
 
-    odd_speed = engine.execute_action("redeem_attribute_points",
-                                      {"allocations": {"speed_points": 1, "mana_points": 0}})
-    assert not odd_speed["success"] and "偶数" in odd_speed["error"]
-    assert engine.state.attribute_points == 3, "奇数点被拒，池子不变"
-
-    two_speed = engine.execute_action("redeem_attribute_points",
-                                      {"allocations": {"speed_points": 2, "mana_points": 0}})
-    assert two_speed["success"] and engine.state.attribute_points == 1, \
-        "2 属性点正好兑 1 速限"
+    speed = engine.execute_action("redeem_attribute_points",
+                                  {"allocations": {"speed_points": 1, "mana_points": 0}})
+    assert not speed["success"] and "已删除" in speed["error"]
+    assert engine.state.attribute_points == 3, "非法兑换不得改动属性点池"
 
     over = engine.execute_action("redeem_attribute_points",
-                                 {"allocations": {"speed_points": 4, "mana_points": 0}})
+                                 {"allocations": {"mana_points": 4}})
     assert not over["success"] and "属性点不足" in over["error"]
 
     engine.state.phase = "in_combat"
     combat = engine.execute_action("redeem_attribute_points",
-                                   {"allocations": {"speed_points": 2, "mana_points": 0}})
+                                   {"allocations": {"blood_points": 1}})
     assert not combat["success"] and "局外" in combat["error"]
 
 
@@ -273,7 +271,7 @@ def test_training_rejects_invalid_split_atomically(tmp_path):
 
     mismatch = engine.execute_action("pre_battle_action", {
         "sub_action": "修行", "tier": 3,
-        "allocations": {"speed_points": 1, "mana_points": 1},
+        "allocations": {"blood_points": 1, "mana_points": 1},
     })
     assert not mismatch["success"]
     assert (player.speed_limit, player.mana_limit, player.current_speed,
@@ -281,7 +279,7 @@ def test_training_rejects_invalid_split_atomically(tmp_path):
 
     boolean = engine.execute_action("pre_battle_action", {
         "sub_action": "修行", "tier": 1,
-        "allocations": {"speed_points": True, "mana_points": 0},
+        "allocations": {"blood_points": True, "mana_points": 0},
     })
     assert not boolean["success"]
     assert (player.speed_limit, player.mana_limit, player.current_speed,
@@ -302,7 +300,7 @@ def test_training_can_raise_blood_limit(tmp_path):
     trained = engine.execute_action("pre_battle_action", {
         "sub_action": "修行", "tier": 3, "allocations": {"blood_points": 3}})
     assert trained["success"], trained
-    assert trained["result"]["gained"] == {"blood": 18, "speed": 0, "mana": 0}
+    assert trained["result"]["gained"] == {"blood": 18, "mana": 0}
     assert player.blood_limit == bl_before + 18
     assert player.current_hp == hp_before + 18
 
@@ -318,8 +316,10 @@ def test_training_can_raise_blood_limit(tmp_path):
     from engine.models import Relic
     engine.state.relics.append(Relic(name="不朽之躯", effect="[血限]无法增加"))
     engine.state.attribute_points += 2
+    bank_before_blocked_redeem = engine.state.attribute_points
     blocked = engine.execute_action("redeem_attribute_points",
                                     {"allocations": {"blood_points": 2}})
     assert blocked["success"] is False
     assert "不朽之躯" in blocked["error"]
-    assert engine.state.attribute_points == 2, "被拒绝时属性点不得被扣掉"
+    assert engine.state.attribute_points == bank_before_blocked_redeem, \
+        "被拒绝时属性点不得被扣掉"

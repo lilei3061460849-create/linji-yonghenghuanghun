@@ -75,7 +75,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         "target_shield", "shield_drain", "extend_duration", "tamper_activations",
         "blood_limit_reduction", "hp_reduction", "blood_limit_increase", "blood_limit_penalty",
         "attack_boost", "attack_reduction",
-        "speed_boost", "speed_penalty",
         "self_attack_count", "invalid_damage_hits",
     )
     
@@ -277,7 +276,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             "attacker": attacker.name,
             "target": target.name,
             "hit_index": hit_index,
-            "attack_power": attacker.attack_power,
             "out_of_turn_blocked": False,
             "out_of_turn_daowen_blocked": self.out_of_turn_daowen_blocked(target),
         }
@@ -325,45 +323,13 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         return self.hook_manager.apply_incoming_adjust(
             target, amount, damage_type, None, self.state)
 
-    def _record_speed_change_event(
-        self, entity: Entity, amount: int,
-        ctx: Optional[EffectContext | dict] = None,
-        *, field: str = "current_speed",
-    ) -> Optional[dict]:
-        if entity is None or amount == 0:
-            return None
-        parent = normalize_context(ctx)
-        if parent is not None and parent.mechanic == "speed_change":
-            speed_ctx = parent
-        else:
-            speed_ctx = make_context(
-                timing=parent.timing if parent else self._current_context_timing(),
-                source=parent.source if parent else "legacy_speed_change",
-                source_type=parent.source_type if parent else "legacy",
-                actor=parent.actor if parent else entity,
-                target=entity,
-                owner=parent.owner if parent else None,
-                mechanic="speed_change",
-                subtype=field,
-                amount=amount,
-                tags=(set(parent.tags) if parent else {"legacy_context"}),
-                parent_event_id=parent.event_id if parent else None,
-            )
-        record = speed_ctx.to_dict()
-        events = getattr(entity, "_speed_change_events", None)
-        if events is None:
-            entity._speed_change_events = []
-            events = entity._speed_change_events
-        events.append(record)
-        return record
-
     def _record_mana_change_event(
         self, entity: Entity, amount: int,
         ctx: Optional[EffectContext | dict] = None,
     ) -> Optional[dict]:
-        """记录一次当前法力变化（来源归因），与 `_record_speed_change_event` 同构。
+        """记录一次当前法力变化（来源归因）。
 
-        2026-12-12 批次二：焦黑发丝等遗物由速度改判为法力后，来源归因需要一条
+        2026-12-12 批次二：焦黑发丝等遗物由其他资源改判为法力后，来源归因需要一条
         法力账（`_mana_change_events`），供死亡上下文/来源矩阵按来源断言。
         """
         if entity is None or amount == 0:
@@ -407,23 +373,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         if entity is None or old == new or not self._engine_owns(entity):
             return
         self._trigger_huifeng_on_mana_change(entity, new - old)
-
-    def _gain_speed(
-        self, entity: Entity, amount: int,
-        ctx: Optional[EffectContext | dict] = None,
-    ) -> int:
-        if amount <= 0:
-            return 0
-        if entity.has_status("加速"):
-            amount *= 2
-        # 倍速齿轮已按批次二裁定改为法力翻倍（见 gain_mana / 法力支付口），不再监听速度。
-        before = entity.current_speed
-        entity.current_speed += amount
-        self.clamp_immortal_body(entity)
-        gained = entity.current_speed - before
-        self._record_speed_change_event(entity, gained, ctx, field="current_speed")
-        # 2026-12-12 批次一裁定：【回锋刀】改听当前法力变化，速度变化不再触发。
-        return gained
 
     def _relic_active(self, entity: Entity, name: str) -> bool:
         """该实体身上的遗物【name】此刻是否生效（通用的封存判定，18 处调用）。
@@ -505,8 +454,8 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         """当前法力是否允许超出[法限]（唯一豁免：遗物【苍白之花】）。
 
         `物品索引.md:110`「你的当前法力可以超出[法限]。」。
-        只豁免**当前法力**这一项；当前速度≤[速限] 对持有者同样成立。
-        当前生命≤[血限] 另有自己的豁免（2026-10-14【猩红果实】，见
+        只豁免**当前法力**这一项；当前生命≤[血限] 另有自己的豁免
+        （2026-10-14【猩红果实】，见
         `GameState.hp_overflow_exempt`），不在本方法内。
         因为 [攻击力]=当前法力，溢出直接抬高普攻输出——这就是该遗物的全部效果。
         遗物被封印时豁免同时消失（sealed_relics 计数 > 0）。
@@ -517,22 +466,11 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         return self.state.mana_overflow_exempt(entity)
 
     def clamp_immortal_body(self, entity: Entity) -> None:
-        """任何属性都不得超过其上限（全局化）。
-
-        原先这条只在持有【不朽之躯】时生效，其余情况允许当前法力/速度超池。
-        现改为**无条件对所有角色生效**：当前生命≤[血限]、当前法力≤[法限]、
-        当前速度≤[速限]。理由是上限不再只是"初始值"，它同时定义了攻次(速度)
-        与攻力(法力)，超池等于凭空突破面板；【不朽之躯】的原文效果因此成为
-        通用规则的一部分（该遗物本身保留，不再独占此项）。
-
-        只限制"获得"的当前值，不动上限本身；属性点（修行/无所求）提升的是
-        上限，不受本限制。方法名保留兼容既有 12 处调用点与测试。
-        """
+        """把当前生命与法力限制在各自属性上限内（依法定豁免处理）。"""
         if entity is None:
             return
         if not self.mana_overflow_exempt(entity):
             entity.current_mana = min(entity.current_mana, entity.mana_limit)
-        entity.current_speed = min(entity.current_speed, entity.speed_limit)
         # 2026-10-14：【猩红果实】持有者当前生命可超出[血限]，与法力侧镜像。
         if not self.state.hp_overflow_exempt(entity):
             entity.current_hp = min(entity.current_hp, entity.effective_blood_limit())
@@ -860,21 +798,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 return ref, target
         return self._default_huifeng_target(holder)
 
-    def _trigger_huifeng_on_speed_change(
-        self, holder: Entity, delta: int, explicit_ref: Optional[str] = None,
-        *, require_target: bool = False,
-        speed_ctx: Optional[dict] = None,
-    ) -> Optional[dict]:
-        """兼容旧名：按「当前法力实际变化」结算【回锋刀】。
-
-        2026-12-12 批次一裁定：回锋刀由速度迁移到法力——「当前法力发生实际变化
-        时，对目标造成5点伤害」。速度变化不再触发；旧调用点保留本名以免漏接，
-        实际触发条件仍由法力变化给出（`delta` 只作日志字段）。
-        """
-        return self._trigger_huifeng_on_mana_change(
-            holder, delta, explicit_ref, require_target=require_target,
-            mana_ctx=speed_ctx)
-
     def _trigger_huifeng_on_mana_change(
         self, holder: Entity, delta: int, explicit_ref: Optional[str] = None,
         *, require_target: bool = False,
@@ -905,39 +828,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         if holder is not None and detail.get("actual_damage", 0) > 0:
             holder.damage_dealt_this_round += detail["actual_damage"]
         return {"target": target.name, "mana_delta": delta, "damage": damage, **detail}
-
-    def _trigger_huifeng_on_speed_loss(
-        self, holder: Entity, lost: int, explicit_ref: Optional[str] = None,
-        *, require_target: bool = False,
-        speed_ctx: Optional[dict] = None,
-    ) -> Optional[dict]:
-        """兼容入口：失速方向的【回锋刀】触发（固定 5 点，见 speed_change 版本）。"""
-        if lost <= 0:
-            return None
-        return self._trigger_huifeng_on_speed_change(
-            holder, -lost, explicit_ref, require_target=require_target,
-            speed_ctx=speed_ctx)
-
-    def _lose_current_speed(
-        self, entity: Entity, amount: int, *,
-        ctx: Optional[EffectContext | dict] = None,
-    ) -> int:
-        """失去当前速度的唯一入口（只记速度账；回锋刀已改听法力）。"""
-        if entity is None or amount <= 0:
-            return 0
-        before = entity.current_speed
-        entity.current_speed = max(0, entity.current_speed - amount)
-        lost = before - entity.current_speed
-        self._record_speed_change_event(entity, -lost, ctx, field="current_speed")
-        # 冥气X：[目标]每失去一次速度[速限]-2，持续X。
-        # 累计局内后果（同畸变/伤痕），经 BATTLE 账本登记，[战终]逆向清除。
-        if lost and entity.has_status("冥气"):
-            penalty = entity.get_status_value("冥气") or 0
-            if penalty:
-                self._battle_delta(entity, "speed_limit", -penalty, "冥气",
-                                   EffectPolarity.DEBUFF.value)
-                entity.current_speed = min(entity.current_speed, entity.speed_limit)
-        return lost
 
     def _trigger_bifengling_mana_zero(self, entity: Entity) -> None:
         """避风铃：当前法力归零时获得15点格挡。只认支付后 从>0 变为0。"""
@@ -1282,11 +1172,9 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             return result
 
         try:
-            # 伤害结算。新白刃战由攻击者为每击自由分配非负整数伤害（玩家侧与怪物阶段
-            # 均显式传 allocated_damage）；未传的旧调用仍按当前攻击力结算，兼容
-            # NPC 遭遇战等尚未接入逐击契约的入口。
-            damage = (attacker.effective_attack_power()
-                      if allocated_damage is None else allocated_damage)
+            # 此入口仅结算调用方明确提交的伤害；独立普攻及攻击面板已退役，
+            # 缺省调用不再从角色属性推导伤害。
+            damage = 0 if allocated_damage is None else allocated_damage
             # 逆鳞（F2）：下次伤害+全部层数后清空
             if hasattr(attacker, "_nilin") and getattr(attacker, "_nilin", 0) > 0:
                 bonus = attacker._nilin
@@ -1629,7 +1517,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             e.promote_action_carry()
             apply_verb(self, "reset_fields", {"target": e, "fields": {
                 "hp_lost_this_round": 0,
-                "_hp_loss_events": [], "_speed_change_events": [], "_blood_limit_events": [],
+                "_hp_loss_events": [], "_blood_limit_events": [],
                 "actions_used_this_round": 0, "heavy_shackles_action_penalty": 0,
                 "blood_oath_used_this_round": False,
                 "mana_inflicted_this_round": 0, "damage_dealt_this_round": 0}})
@@ -1759,7 +1647,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         # 例如目标已经在世界第10回合出手后再受到【大梦】，其额外回合应按
         # “没有在这个额外回合出手”推进凡庸；结算结束后，第10回合原始行动/伤害记录恢复。
         cycle_fields = (
-            "hp_lost_this_round", "_hp_loss_events", "_speed_change_events",
+            "hp_lost_this_round", "_hp_loss_events",
             "_blood_limit_events", "actions_used_this_round",
             "actions_carried_this_round", "actions_carried_next_round",
             "heavy_shackles_action_penalty",
@@ -1792,8 +1680,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 target.hp_lost_this_round = 0
                 if hasattr(target, "_hp_loss_events"):
                     target._hp_loss_events = []
-                if hasattr(target, "_speed_change_events"):
-                    target._speed_change_events = []
                 if hasattr(target, "_blood_limit_events"):
                     target._blood_limit_events = []
                 target.actions_used_this_round = 0

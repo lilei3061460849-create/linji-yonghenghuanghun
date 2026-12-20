@@ -23,7 +23,7 @@ def _arm_yinyang(engine):
 
 
 def test_attack_damage_can_be_freely_split_with_empty_swings():
-    e = _arm_yinyang(_engine("split", blood_points=1, speed_points=16, mana_points=8))  # X=8刀
+    e = _arm_yinyang(_engine("split", blood_points=1, mana_points=8))  # X=8刀
     m = _target(e)
     r = resolve_attack(e, damages=[0, 2, 10, 20, 0, 0, 0, 0])
     assert r["success"], r
@@ -33,7 +33,7 @@ def test_attack_damage_can_be_freely_split_with_empty_swings():
 
 
 def test_attack_rejects_damage_over_snapshot_budget():
-    e = _arm_yinyang(_engine("over_split", blood_points=1, speed_points=16, mana_points=8))
+    e = _arm_yinyang(_engine("over_split", blood_points=1, mana_points=8))
     _target(e)
     # 阴阳逐击契约（2026-12-09 裁定）：X=8 总和上限 X²=64（旧快照预算32已随攻击流程删除）。
     r = resolve_attack(e, damages=[0, 0, 0, 65, 0, 0, 0, 0])
@@ -41,7 +41,7 @@ def test_attack_rejects_damage_over_snapshot_budget():
 
 
 def test_resolve_attack_has_no_retired_dodge_parameter():
-    e = _engine("retired_dodge", blood_points=1, speed_points=8, mana_points=16)
+    e = _engine("retired_dodge", blood_points=1, mana_points=16)
     m = _target(e, speed=4)
     before = (m.current_hp, m.current_speed)
     with pytest.raises(TypeError, match="dodge"):

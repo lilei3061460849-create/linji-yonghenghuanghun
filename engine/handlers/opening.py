@@ -121,14 +121,13 @@ class OpeningHandlersMixin:
 
     @ACTION_REGISTRY.action("redeem_attribute_points", group="opening")
     def _action_redeem_attribute_points(self, params: dict) -> dict:
-        """自由动作：把存下的属性点兑成面板（不耗精力、不耗碎片）。
+        """自由动作：把存下的属性点兑换为血限或法限（不耗精力、不耗碎片）。
 
-        限局外：兑换会把当前速度/当前法力一并补到新的上限，战斗内兑换等于免费重置
-        法力一池，所以战斗中拒绝。
+        兑换会按新法限补满当前法力，因此仅限局外进行。
         """
         if self.state.phase != "pre_battle":
             return {"success": False,
-                    "error": "属性点只能在局外兑换（战斗内兑换会连带补满当前速度/法力，等于重置一池）"}
+                    "error": "属性点只能在局外兑换（兑换法限会连带补满当前法力）"}
         allocations = params.get("allocations")
         if not isinstance(allocations, dict):
             return {"success": False,

@@ -68,9 +68,8 @@ def battle_start_relic_choices(engine) -> dict:
         affordable = p.current_hp >= 10 + max(10, math.ceil(p.blood_limit * 0.15))
         out["猩红果实"] = {"use": affordable}
     # 2026-10-11：【苍白之花】重做为被动（当前法力可超出[法限]），战始无需决策。
-    # 【回锋刀】的战始目标提交随之删除——它原先挂在「苍白之花是否付疲惫5」上，
-    # 属规则18禁止的硬编码遗物联动；回锋刀只保留索引里的两个触发点：
-    # 「每失去1点速度后」与[回始]（后者由 round_start_relic_choices 决策）。
+    # 【回锋刀】当前法力变化触发由资源支付与法力同步入口自动结算；
+    # [回始] 法力缺口伤害在 round_start_relic_choices 中提交目标。
     return out
 
 
@@ -81,8 +80,7 @@ def battle_start_relic_choices(engine) -> dict:
 def round_start_relic_choices(engine) -> dict:
     """回始遗物显式决策（回锋刀原有；余火印主动使用）。
 
-    - 回锋刀：[回始]对目标造成 3×(速限-当前速度) 伤害，需显式目标。
-      （战中"当前速度实际变化即 5 点伤害"是引擎自动结算的被动句，不进决策。）
+    - 回锋刀：[回始]对目标造成 3×([法限]-当前法力) 伤害，需显式目标。
     - 余火印：消耗龙心耐久X → +2X法力。有可用龙心且法力有缺口时用（X≤2）。
 
     【共罪】删掉与【透支】重合的「流血4X换X法力」后不再是回始
@@ -92,7 +90,7 @@ def round_start_relic_choices(engine) -> dict:
     active = {r.name for r in engine.state.relics
               if getattr(r, "enabled", True) and engine.state.sealed_relics.get(r.name, 0) <= 0}
     p = engine.state.player
-    if "回锋刀" in active and p is not None and p.speed_limit > p.current_speed:
+    if "回锋刀" in active and p is not None and p.mana_limit > p.current_mana:
         alive = [i for i, enemy in enumerate(engine.state.enemies) if enemy.is_alive]
         if alive:
             choices["回锋刀"] = {"enemy_index": alive[0]}
@@ -162,7 +160,8 @@ def try_use_crime_vault(engine, commit: bool = True) -> Optional[dict]:
     if "罪业金库" not in engine.state.artifacts_owned:
         return None
     p = engine.state.player
-    threat = sum(e.attack_count * e.attack_power for e in engine.state.enemies if e.is_alive)
+    threat = sum(max(0, e.current_mana) * max(0, e.action_count)
+                 for e in engine.state.enemies if e.is_alive)
     if p is None or threat <= p.shield:
         return None
     cap = math.floor(engine.state.shards * 0.02)
@@ -243,13 +242,11 @@ def _can_pay(ally: Entity, calc: dict) -> bool:
     for key, capacity in (
             ("cost_hp", getattr(ally, "current_hp", 0)),
             ("cost_blood_limit", getattr(ally, "blood_limit", 0)),
-            ("cost_speed", getattr(ally, "current_speed", 0)),
     ):
         amount = calc.get(key, 0)
         if amount and capacity < amount:
             return False
-    # 发动【消耗】类道纹必须付法力（AI_EXPERIENCE.md:278「怪物与轮回者、微光者
-    # 共用同一套面板数据，同样持有[血限]/[法限]/[速限]」；:1254 微光者一池制）。
+    # 发动【消耗】类道纹必须付法力；怪物、轮回者与微光者使用同一套血限/法限面板。
     if calc.get("cost_type") == "消耗" and calc.get("cost", 0) > 0:
         if getattr(ally, "current_mana", 0) < calc["cost"]:
             return False

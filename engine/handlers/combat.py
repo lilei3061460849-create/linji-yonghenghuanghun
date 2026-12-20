@@ -742,8 +742,7 @@ class CombatHandlersMixin:
                 # 不经过 CombatEngine._apply_blood_limit_change。
                 monster.current_hp += gain
 
-        # DM裁定 2026-09-09：法力不再每[回始]回填，改为**一池制**——[战始]给满
-        # 等同[法限]的一池，整场只出不进，[战终]复原（与[速度]同口径）。
+        # 法力不再每[回始]回填，改为一场战斗一池：[战始]补满，[战终]复原到[法限]。
         # 先赋值再结算战始遗物，遗物额外法力因此叠在满池之上，不会被赋值冲掉。
         # 一池制适用于所有参战者，不只轮回者；怪物的【某人的偏爱】仍在后续回始补充。
         for entity in self.state.get_all_player_side() + self.state.active_enemies():
@@ -937,7 +936,7 @@ class CombatHandlersMixin:
             self.combat.release_battle_ice(entity)
             entity.status_effects = [s for s in entity.status_effects
                                      if s.scope in persistent_scopes]
-            # 当前法力/速度的复原放在作用域回滚之后，避免先按临时上限补满、
+            # 当前法力的复原放在作用域回滚之后，避免先按临时上限补满、
             # 再回滚上限时只被下压、不随恢复后的上限补回。
             entity.is_flying = False
             entity.hp_lost_this_round = 0
@@ -959,9 +958,8 @@ class CombatHandlersMixin:
         scoped_rollbacks = self.state.rollback_scoped_effects(EffectScope.BATTLE.value)
         self.state.rollback_scoped_effects(EffectScope.ROUND.value)
         # 先回滚局内/回合内上限变化，再按最终上限复原当前资源。
-        # 否则临时降低法限/速限时，先补到临时上限、后恢复上限，会留下未补满的资源。
+        # 否则临时降低法限时，先补到临时上限、后恢复上限，会留下未补满的资源。
         for entity in all_characters:
-            entity.current_speed = entity.speed_limit
             entity.current_mana = entity.mana_limit
         # 生命周期（Part 6）：battle 作用域的法术绑定随战终失效。
         # 必须在【战终】全局法术结算之后执行（上面 spell_logs），

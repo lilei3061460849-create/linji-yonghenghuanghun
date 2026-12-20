@@ -1240,7 +1240,6 @@ class DamageDeathMixin:
             creation = Entity(
                 name=name, entity_type="造物",
                 blood_limit=blood, current_hp=blood,
-                speed_limit=0, current_speed=0,
                 mana_limit=mana, current_mana=mana,
                 copy_creator_runtime_id=caster.runtime_id,
             )

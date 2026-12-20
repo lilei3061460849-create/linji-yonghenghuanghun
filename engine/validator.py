@@ -194,7 +194,6 @@ class RuleValidator:
         self._checks = [
             self._check_hp_bounds,
             self._check_mana_bounds,
-            self._check_speed_bounds,
             self._check_shield_non_negative,
             self._check_daowen_not_used_without_holding,
             self._check_cost_mana_sufficient,
@@ -315,18 +314,6 @@ class RuleValidator:
                 }
         return None
     
-    def _check_speed_bounds(self, state: GameState, action: dict, result: dict) -> Optional[dict]:
-        """检查速度边界"""
-        if state.player and state.player.current_speed < 0:
-            return {
-                "severity": "error",
-                "rule_name": "速度下限",
-                "rule_text": "当前速度不能为负数",
-                "violation_description": f"{state.player.name} 当前速度为 {state.player.current_speed}",
-                "context": {"speed": state.player.current_speed}
-            }
-        return None
-    
     def _check_shield_non_negative(self, state: GameState, action: dict, result: dict) -> Optional[dict]:
         """检查格挡非负"""
         for entity in self._get_all_entities(state):
@@ -386,7 +373,7 @@ class RuleValidator:
         """检查属性点分配总和"""
         if action.get("action") == "setup_attributes":
             params = action.get("params", {})
-            total = params.get("blood_points", 0) + params.get("speed_points", 0) + params.get("mana_points", 0)
+            total = params.get("blood_points", 0) + params.get("mana_points", 0)
             if total > 25:
                 return {
                     "severity": "error",

@@ -220,7 +220,6 @@ _COST_FIELDS = {
     "法限": (CostType.SHRINK.value, "cost_mana_cap"),
     "血限": (CostType.AGING.value, "cost_blood_limit"),
     "枯竭": (CostType.EXHAUST.value, "cost_mana_limit"),
-    "速度": (CostType.FATIGUE.value, "cost_speed"),
     # 【买命】走通用【碎片】代价口径（假碎片优先、真碎片补足），不再像旧【碎伐】
     # 那样只认真碎片、也不再保留单独的假碎片途径。
     "碎片": ("碎片", "cost_shards"),

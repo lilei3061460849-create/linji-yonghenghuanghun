@@ -565,7 +565,7 @@ class DaowenHandlersMixin:
         # 旧注释称其"不持有法力、发动道纹不支付法力，只消耗出手"，自我论证是
         # 「与怪物规则一致」——而怪物那条已于 废止
         # （见 engine/combat.py 同位置）。正文 AI_EXPERIENCE.md:278 明载
-        # 「怪物与轮回者、微光者共用同一套面板数据，同样持有[血限]/[法限]/[速限]」，
+        # 怪物、轮回者与微光者共用血限/法限面板与法力支付规则；
         # :1254 明载微光者「仍是一池制，[回始]不回填」——不支出就无所谓"一池制"。
         # 故三类角色同口径支付【消耗】类法力；微光者仍照常额外消耗其出手。
         #
@@ -585,7 +585,7 @@ class DaowenHandlersMixin:
         if shard_error:
             return {"success": False, "error": shard_error}
 
-        # 自定义道纹：法力以外的代价（生命/血限/法限/速度/异变/碎片/冷却…）在占出手前支付，
+        # 自定义道纹：法力以外的代价（生命/血限/法限/异变/碎片/冷却…）在占出手前支付，
         # 付不起就当次发动失败、不消耗出手（与内建道纹同一口径）。
         if calc.get("custom_effects") is not None:
             custom_cost_error = custom_resources.pay_custom_cost(

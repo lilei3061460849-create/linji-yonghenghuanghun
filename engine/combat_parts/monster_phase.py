@@ -400,7 +400,6 @@ class MonsterPhaseMixin:
         for key, resource in (
                 ("cost_hp", "生命"), ("cost_blood_limit", "血限"),
                 ("cost_mana_limit", "枯竭"), ("cost_mana_cap", "法限"),
-                ("cost_speed_limit", "速限"), ("cost_speed", "速度"),
                 ("cost_mutation", "异变")):
             amount = int(calc.get(key, 0) or 0)
             if not amount:

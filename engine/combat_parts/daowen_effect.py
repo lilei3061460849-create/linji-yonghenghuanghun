@@ -505,11 +505,6 @@ class DaowenEffectMixin:
         if kind == "法限":
             entity.mana_limit = int(entity.mana_limit) + amount
             return amount
-        if kind == "速限":
-            entity.speed_limit = int(entity.speed_limit) + amount
-            return amount
-        if kind == "速度":
-            return int(self._gain_speed(entity, amount))
         return 0
 
     def _set_current_hp_without_loss_reactions(self, entity: Entity, value: int) -> None:
@@ -1046,7 +1041,7 @@ class DaowenEffectMixin:
             reductions = calc.get("cost_reductions", {})
             kinds = set(reductions)
             if not kinds or not kinds <= set(PURIFIABLE_COST_KINDS):
-                raise ValueError("净化仅允许减少数值类代价（血限/枯竭/法限/速度/异变），不支持失忆或冷却")
+                raise ValueError("净化仅允许减少数值类代价（血限/枯竭/法限/异变），不支持失忆或冷却")
             if any(int(layers) < 1 for layers in reductions.values()):
                 raise ValueError("净化层数必须为正整数")
             if sum(int(layers) for layers in reductions.values()) > int(calc.get("x", 0) or 0):
@@ -1160,8 +1155,7 @@ class DaowenEffectMixin:
             replay_calc = DaoWenEngine.resolve(wanted, int(calc.get("replay_numeric") or calc.get("x", 1)),
                                                target=target, caster=caster)
             for cost_key in ("cost_hp", "cost_blood_limit", "cost_mana_limit",
-                             "cost_mana_cap", "cost_speed_limit", "cost_speed",
-                             "cost_mutation", "cost_shards", "cost_real_shards",
+                             "cost_mana_cap", "cost_mutation", "cost_shards", "cost_real_shards",
                              "cost_fake_shards", "forget_daowen"):
                 replay_calc.pop(cost_key, None)
             replay_calc["cost_type"] = "重演"
@@ -1562,7 +1556,7 @@ class DaowenEffectMixin:
                 reductions = {kind: int(layers)
                               for kind, layers in calc["cost_reductions"].items()}
                 if not set(reductions) <= set(PURIFIABLE_COST_KINDS):
-                    raise ValueError("净化仅允许减少数值类代价（血限/枯竭/法限/速度/异变）")
+                    raise ValueError("净化仅允许减少数值类代价（血限/枯竭/法限/异变）")
                 max_total = int(calc.get("x", 0) or 0)
                 if sum(reductions.values()) > max_total:
                     raise ValueError("净化总层数不得超过X")
@@ -1605,11 +1599,6 @@ class DaowenEffectMixin:
                     applied["法限"] = amount
                     if isinstance(ledger, dict):
                         ledger["法限"] = max(0, int(ledger.get("法限", 0)) - amount)
-                if reductions.get("速度", 0) > 0:
-                    amount = int(reductions["速度"])
-                    applied["速度"] = self._gain_speed(wt, amount, ctx=daowen_ctx)
-                    if isinstance(ledger, dict):
-                        ledger["速度"] = max(0, int(ledger.get("速度", 0)) - amount)
                 if reductions.get("异变", 0) > 0:
                     amount = int(reductions["异变"])
                     pay = wt.add_mutation(-amount)
@@ -1855,55 +1844,6 @@ class DaowenEffectMixin:
                     name, EffectPolarity.NEUTRAL.value)
                 result["effects"].append({"type": "attack_count_fixed", "target": panel_target.name,
                                           "attack_count": panel_target.attack_count})
-        # ---- 速度修改 ----
-        if "speed_boost" in calc:
-            if "speed_boost" in wave_pieces:
-                pieces = self._divide_flat(calc["speed_boost"], len(wave_status_targets))
-                wave_pieces["speed_boost"] = pieces
-                for wt, piece in zip(wave_status_targets, pieces):
-                    if not target_effect_allowed(wt):
-                        continue
-                    gained = self._gain_speed(wt, piece, ctx={
-                        "timing": "monster_action" if caster.entity_type == "怪物" else "player_action",
-                        "source": name, "source_type": "daowen", "actor": caster, "target": wt,
-                        "owner": caster, "mechanic": "speed_change", "subtype": "current_speed",
-                        "amount": piece, "tags": {"daowen", "wave"},
-                    })
-                    result["effects"].append({"type": "speed_boost", "target": wt.name,
-                                              "speed": wt.current_speed, "gained": gained})
-            elif target_effect_allowed(target):
-                gained = self._gain_speed(target, calc["speed_boost"], ctx={
-                    "timing": "monster_action" if caster.entity_type == "怪物" else "player_action",
-                    "source": name, "source_type": "daowen", "actor": caster, "target": target,
-                    "owner": caster, "mechanic": "speed_change", "subtype": "current_speed",
-                    "amount": calc["speed_boost"], "tags": {"daowen"},
-                })
-                result["effects"].append({"type": "speed_boost", "target": target.name,
-                                          "speed": target.current_speed, "gained": gained})
-        if "speed_halved" in calc:
-            # 速度减半类效果（原【减速】，2026-10-25 遗物化）：对波及目标原样生效。
-            for wt in wave_status_targets:
-                if not target_effect_allowed(wt):
-                    continue
-                lost = wt.current_speed - math.ceil(wt.current_speed / 2)
-                self._lose_current_speed(wt, lost, ctx={
-                    "timing": "monster_action" if caster.entity_type == "怪物" else "player_action",
-                    "source": name, "source_type": "daowen", "actor": caster, "target": wt,
-                    "owner": caster, "mechanic": "speed_change", "subtype": "current_speed",
-                    "amount": -lost, "tags": {"daowen"},
-                })
-                result["effects"].append({"type": "speed_halved", "target": wt.name,
-                                          "speed": wt.current_speed})
-        if "speed_penalty" in calc and target_effect_allowed(target):
-            self._lose_current_speed(target, calc["speed_penalty"], ctx={
-                "timing": "monster_action" if caster.entity_type == "怪物" else "player_action",
-                "source": name, "source_type": "daowen", "actor": caster, "target": target,
-                "owner": caster, "mechanic": "speed_change", "subtype": "current_speed",
-                "amount": -calc["speed_penalty"], "tags": {"daowen"},
-            })
-            result["effects"].append({"type": "speed_penalty", "target": target.name,
-                                      "lost": calc["speed_penalty"], "speed": target.current_speed})
-
         # 【点金】/【典当】的失忆代价：永久失去施法者自选的X（典当为2X）种道纹。
         # **严禁按持有顺序替玩家挑**。要销毁哪几种必须由调用方
         # 经 forget_daowen 显式给出；缺失/数量不符/重复/未持有/选中本次道纹一律报错，
@@ -2088,16 +2028,6 @@ class DaowenEffectMixin:
                 "type": "daowen_transferred", "target": target.name,
                 "creation": creation.name, "transferred": moved,
                 "copied_by_chutu": copied, "skipped_owned": skipped})
-        if name == "冥气" and calc.get("speed_loss_speed_limit"):
-            for st_target in wave_status_targets:
-                if not target_effect_allowed(st_target):
-                    continue
-                st_target.add_status(self._daowen_status(daowen_order=daowen_order, name="冥气", value=calc["speed_loss_speed_limit"],
-                                                  remaining_rounds=calc.get("duration", 1),
-                                                  source=caster.name))
-                result["effects"].append({"type": "mingqi", "target": st_target.name,
-                                          "speed_loss_speed_limit": calc["speed_loss_speed_limit"],
-                                          "duration": calc.get("duration", 1)})
         # 【缄默】已遗物化（缄默面具），不再是道纹：这里原有的一段
         # `if name == "缄默" and calc.get("silence_death_triggers")` 分支永远走不到
         # （DaoWenEngine.register_all() 里没有"缄默"），2026-11-02 删除。
@@ -2545,10 +2475,8 @@ class DaowenEffectMixin:
                 for other in merged_away:
                     survivor.blood_limit += int(other.blood_limit)
                     survivor.mana_limit += int(other.mana_limit)
-                    survivor.speed_limit += int(other.speed_limit)
                     survivor.current_hp += int(other.current_hp)
                     survivor.current_mana += int(other.current_mana)
-                    survivor.current_speed += int(other.current_speed)
                     survivor.attack_count += int(other.attack_count)
                     survivor.attack_power += int(other.attack_power)
                     survivor.shield = int(getattr(survivor, "shield", 0)) + int(getattr(other, "shield", 0))
@@ -2586,7 +2514,6 @@ class DaowenEffectMixin:
                     name=target.name, entity_type=target.entity_type,
                     blood_limit=target.blood_limit, current_hp=0,
                     mana_limit=target.mana_limit, current_mana=0,
-                    speed_limit=target.speed_limit, current_speed=0,
                     attack_count=target.attack_count, attack_power=target.attack_power)
                 for dw_name, dw_inst in target.dao_wen.items():
                     corpse.dao_wen[dw_name] = dw_inst
@@ -2598,7 +2525,7 @@ class DaowenEffectMixin:
 
         if name == "借尸":
             # 【借尸】：仅借用尸体的[血限]、[法限]、当前生命与当前法力；
-            # 速度与攻击面板不变，到期由 _settle_daowen_status_expiry 恢复四项快照。
+            # 到期由 _settle_daowen_status_expiry 恢复这四项快照。
             corpses = [e for e in getattr(self.state, "dead_monsters", []) or []]
             corpse = next((e for e in reversed(corpses)
                            if e.name == calc.get("borrow_corpse_name")), None)
@@ -2793,9 +2720,6 @@ class DaowenEffectMixin:
             elif src == "法限":
                 target.mana_limit = int(target.mana_limit) + layers
                 ledger["法限"] = max(0, int(ledger.get("法限", 0) or 0) - layers)
-            elif src == "速度":
-                self._gain_speed(target, layers, ctx=daowen_ctx)
-                ledger["速度"] = max(0, int(ledger.get("速度", 0) or 0) - layers)
             # 用户裁定：逐次变化后立即检查；目标已救赎离场时，病变后半段不能再施加。
             if target.entity_type == "怪物" and src in {"异变", "血限"}:
                 redemption = redemption or self.check_redemption(target)
@@ -2824,9 +2748,6 @@ class DaowenEffectMixin:
                 target.mana_limit = max(0, int(target.mana_limit) - layers)
                 target.current_mana = min(target.current_mana, target.mana_limit)
                 ledger["法限"] = int(ledger.get("法限", 0) or 0) + layers
-            elif dst == "速度":
-                target.current_speed = max(0, int(target.current_speed) - layers)
-                ledger["速度"] = int(ledger.get("速度", 0) or 0) + layers
             result["effects"].append({
                 "type": "cost_converted", "target": target.name,
                 "from": src, "to": dst, "layers": layers})

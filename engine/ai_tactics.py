@@ -52,13 +52,20 @@ _KIND_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("remove",   ("移出战斗", "移出", "封印")),
     ("heal",     ("回复", "恢复", "治疗")),
     ("shield",   ("格挡",)),
-    ("control",  ("无法行动", "束缚", "蒙蔽", "无法出手", "攻击次数固定",
+    ("control",  ("无法行动", "束缚", "蒙蔽", "无法出手",
                   "强制目标", "缄默", "沉默")),
     ("debuff",   ("削弱", "受到伤害+", "失去生命", "血限", "弱化", "退化", "衰减")),
     ("ramp",     ("重置随机", "获得法力", "法力+")),
-    ("buff",     ("获得", "提升", "免疫", "翻倍", "速度+", "血限+")),
+    ("buff",     ("获得", "提升", "免疫", "翻倍", "血限+")),
     ("damage",   ("伤害",)),
 )
+
+
+def entity_pressure(entity) -> int:
+    """AI 粗略威胁分：按可用法力与当前出手预算估算，不读取退役攻击面板。"""
+    mana = max(0, int(getattr(entity, "current_mana", 0) or 0))
+    actions = max(0, int(getattr(entity, "action_count", 0) or 0))
+    return mana * actions
 
 
 def daowen_text_kind(inst) -> str:
@@ -172,8 +179,7 @@ class TacticalAI:
         return out
 
     def incoming_damage(self) -> int:
-        return sum(e.effective_attack_count() * e.effective_attack_power()
-                   for e in self.alive_enemies())
+        return sum(entity_pressure(e) for e in self.alive_enemies())
 
     def remaining_actions(self) -> int:
         # 2026-09-10：出手次数不再由速度换算，改读 action_count（全体角色基础1次，
@@ -368,8 +374,7 @@ class TacticalAI:
         enemies = self.alive_enemies()
         if not enemies:
             return None
-        return max(enemies,
-                   key=lambda e: e.effective_attack_count() * e.effective_attack_power()).name
+        return max(enemies, key=entity_pressure).name
 
     def _ally_name(self) -> Optional[str]:
         allies = self._allies()
@@ -422,7 +427,6 @@ class TacticalAI:
         cost = max(0, p.get("mana_before", 0) - p.get("mana_after", 0))
         mana_gain = max(0, p.get("mana_after", 0) - p.get("mana_before", 0))
         bl_gain = max(0, p.get("bl_after", 0) - p.get("bl_before", 0))
-        speed_gain = max(0, p.get("speed_after", 0) - p.get("speed_before", 0))
 
         hit_enemy = False        # 伤害类事件命中敌方（含被格挡吸收）
         enemy_raw_damage = 0     # 事件流原始伤害合计（未扣盾，见 dmg 口径注释）
@@ -455,7 +459,7 @@ class TacticalAI:
             kind = "heal"
         elif mana_gain > 0:
             kind = "ramp"
-        elif bl_gain > 0 or speed_gain > 0 or status_on_self:
+        elif bl_gain > 0 or status_on_self:
             kind = "buff"
         elif max(0, p.get("hp_before", 0) - p.get("hp_after", 0)) > 0:
             kind = "harm"      # 自伤不是战术牌（③修复连带：无活敌时 杀伐 自指
@@ -650,11 +654,9 @@ class TacticalAI:
             return []
         out = []
         best: dict = {}
-        enemies = sorted(self.alive_enemies(),
-                         key=lambda e: -e.effective_attack_count() * e.effective_attack_power())
+        enemies = sorted(self.alive_enemies(), key=entity_pressure, reverse=True)
         for enemy in enemies:
-            threat_share = (enemy.effective_attack_count() * enemy.effective_attack_power()
-                            / max(1, self.incoming_damage()))
+            threat_share = entity_pressure(enemy) / max(1, self.incoming_damage())
             for dw in enemy.dao_wen:
                 # 威胁构成可见信息：输出类文本权重高，其余次之
                 text_kind = daowen_text_kind(enemy.dao_wen[dw])
@@ -750,7 +752,6 @@ class TacticalAI:
         own_hp_loss = max(0, hp[0] - hp[1])
         heal = max(0, hp[1] - hp[0])
         bl_loss = max(0, p.get("bl_before", 0) - p.get("bl_after", 0))
-        speed_loss = max(0, p.get("speed_before", 0) - p.get("speed_after", 0))
         mana_spent = max(0, p.get("mana_before", 0) - p.get("mana_after", 0))
         shield_gain = max(0, p.get("shield_after", 0) - p.get("shield_before", 0))
         mutation = max(0, p.get("mutation_delta", 0))
@@ -784,18 +785,17 @@ class TacticalAI:
             pressed.add(target)
         for tname in pressed:
             ent = enemy_by_name[tname]
-            share = (ent.effective_attack_count() * ent.effective_attack_power()
-                     / max(1, self.incoming_damage()))
+            share = entity_pressure(ent) / max(1, self.incoming_damage())
             ratio = ent.current_hp / max(1, ent.blood_limit)
             score += 2.0 + 4.0 * min(1.0, ratio) + 2.0 * min(1.0, share)
-            # DM裁定 2026-09-10：压制期权按 effective 攻次×攻力（面板对轮回者只是 0 占位）。
+            # 压制价值按目标当前法力/出手预算形成的 AI 威胁估值。
             # 期权价值按「本手后目标存活的血量比」折价（2026-09-10 用户质询实锤）：
             # 压制一个本手就会被杀掉的目标毫无价值——不折价时，0 伤害 debuff 会凭
             # +112~128 的虚额压过预演已验证的必杀（119.24 vs 107.6，seed=2 实测）。
             after = next((e.get("hp_after", ent.current_hp) for e in enemies
                           if e.get("name") == tname), ent.current_hp)
             survive = max(0.0, after) / max(1, ent.blood_limit)
-            score += 0.8 * ent.effective_attack_count() * ent.effective_attack_power() * survive
+            score += 0.8 * entity_pressure(ent) * survive
             if label.split("X=")[0].split("→")[0] not in self.used:
                 score += 4.0             # 首次探索加成（每张一次）
         self_status = any(
@@ -813,16 +813,11 @@ class TacticalAI:
         # 凡庸压力：连续未使敌方掉血越久，输出候选越紧迫
         if enemy_hp_loss > 0 and self._rounds_since_damage >= 2:
             score += 1.2 * self._rounds_since_damage
-        # ③修复（批次）：法力=攻力（一池制换算）。每花 1 法力，
-        # 本场剩余每次普攻都少 1 攻力——按「攻次×0.5」的等价火力折价。旧固定
-        # -0.12/点下 盾+1.1/点 ≫ 法力-0.12/点，AI 愿意满法力一手全换盾 → 空手
-        # → 回终化雕塑（换席 seed 9/11/12 实锤）。速度 12 时折价 -6.12/点，
-        # 满池梭哈盾净分为负；正常输出牌（杀伐 5X 伤）仍远正向。
-        ap = self.player.effective_attack_count()
-        score -= mana_spent * (0.12 + 0.5 * ap)
+        # 法力是攻击面板退役后的法术资源；消耗仍按剩余可行动次数折价。
+        actions = max(0, int(getattr(self.player, "action_count", 0) or 0))
+        score -= mana_spent * (0.12 + 0.5 * actions)
         score -= 0.4 * shards_spent
         score -= 0.35 * mutation
-        score -= 0.8 * speed_loss
 
         # ---- 性格调制（倾向而非规则；权重=score×confidence，无性格=0） ----
         w_risk = self._w("risk_preference")          # +冒险 / -求稳
@@ -1216,7 +1211,7 @@ class TacticalAI:
 
     def _best_attack_ally(self):
         allies = self._allies()
-        return max(allies, key=lambda e: e.effective_attack_power() or 0) if allies else None
+        return max(allies, key=lambda e: max(0, int(e.current_mana))) if allies else None
 
     def _tankiest_ally(self):
         allies = self._allies()
@@ -1313,8 +1308,7 @@ class TacticalAI:
         if not enemies:
             return None
         p = self.player
-        top = max(enemies,
-                  key=lambda e: e.effective_attack_count() * e.effective_attack_power())
+        top = max(enemies, key=entity_pressure)
         if top.name in self._controlled_this_round:
             return None
         for name in sorted(self.player.dao_wen):
@@ -1530,9 +1524,8 @@ def monster_threat(entity) -> int:
     """
     if entity is None:
         return 0
-    # DM裁定 2026-09-10：威胁分按 effective 攻次×攻力（怪物回落面板，行为不变）
-    score = ((entity.effective_attack_power() or 0)
-             * (entity.effective_attack_count() or 0))
+    # AI 威胁估值使用法力与出手预算，不读取退役攻击属性。
+    score = entity_pressure(entity)
     for inst in (entity.dao_wen or {}).values():
         dw = getattr(inst, "dao_wen", inst)
         cost_type = getattr(dw, "cost_type", "") or ""

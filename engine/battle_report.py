@@ -6,12 +6,12 @@
     [战始]
     出怪：范围与随机数结果→本场敌人清单
     战斗背景：（名称与影响）
-    敌方面板：名称（攻击次数×攻击力/[血限]，道纹）
-    我方面板：轮回者（[血限]/[法限]/[速限]，出手次数）｜[朋友]与[员工]（攻击次数×攻击力/[血限]，道纹）
+    敌方面板：名称（[血限]/[法限]，道纹）
+    我方面板：轮回者（[血限]/[法限]，出手次数）｜[朋友]与[员工]（[血限]/[法限]，道纹）
     [战始]效果结算：（遗物、法器、法术开启，逐条列出）
 
     第N回合
-    [回始]：资源面板（双方当前生命/[血限]、当前法力/[法限]、当前速度/[速限]、格挡、持续X剩余回合）→[回始]类效果逐条结算
+    [回始]：资源面板（双方当前生命/[血限]、当前法力/[法限]、格挡、持续X剩余回合）→[回始]类效果逐条结算
     出手1（行动者）：发动内容→消耗或代价→目标响应→伤害与效果结算→双方数值变化
     出手2（行动者）：同上
     [回终]：[回终]类效果结算→格挡清空→持续X剩余回合-1→本回合资源面板
@@ -62,28 +62,25 @@ def _status_str(entity: Any) -> str:
 
 
 def enemy_panel(entity: Any) -> str:
-    """敌方面板：名称（攻击次数×攻击力/[血限]，道纹）"""
-    return (f"{entity.name}（{entity.attack_count}×{entity.attack_power}"
-            f"/{entity.blood_limit}，{_daowen_str(entity)}）")
+    """敌方面板：[血限]/[法限]与道纹。"""
+    return f"{entity.name}（{entity.blood_limit}/{entity.mana_limit}，{_daowen_str(entity)}）"
 
 
 def ally_panel(entity: Any) -> str:
-    """[朋友]与[员工]：名称（攻击次数×攻击力/[血限]，道纹）"""
-    return (f"{entity.name}（{entity.attack_count}×{entity.attack_power}"
-            f"/{entity.blood_limit}，{_daowen_str(entity)}）")
+    """[朋友]与[员工]：[血限]/[法限]与道纹。"""
+    return f"{entity.name}（{entity.blood_limit}/{entity.mana_limit}，{_daowen_str(entity)}）"
 
 
 def player_panel(player: Any) -> str:
-    """我方面板·轮回者（[血限]/[法限]/[速限]，出手次数）"""
-    return (f"{player.name}（{player.blood_limit}/{player.mana_limit}"
-            f"/{player.speed_limit}，出手{getattr(player, 'action_count', 0)}次）")
+    """我方面板·轮回者（[血限]/[法限]，出手次数）"""
+    return (f"{player.name}（{player.blood_limit}/{player.mana_limit}，"
+            f"出手{getattr(player, 'action_count', 0)}次）")
 
 
 def resource_line(entity: Any) -> str:
-    """资源面板单行：当前生命/[血限] 当前法力/[法限] 当前速度/[速限] 格挡 持续X"""
+    """资源面板单行：当前生命/[血限] 当前法力/[法限] 格挡 持续X"""
     return (f"{entity.name} 生命{entity.current_hp}/{entity.blood_limit}"
             f" 法力{entity.current_mana}/{entity.mana_limit}"
-            f" 速度{entity.current_speed}/{entity.speed_limit}"
             + (f" 格挡{entity.shield}" if entity.shield else "")
             + (f" 持续[{_status_str(entity)}]" if entity.status_effects else "")
             + (f" 致死进度[{'、'.join(_lethal_progress(entity))}]" if _lethal_progress(entity) else ""))
@@ -92,11 +89,9 @@ def resource_line(entity: Any) -> str:
 def format_setup_discovery(
     *,
     blood_points: int,
-    speed_points: int,
     mana_points: int,
     blood_limit: int,
     mana_limit: int,
-    speed_limit: int,
     action_count: int,
     shards: int,
     daowen_options: list[str],
@@ -119,8 +114,8 @@ def format_setup_discovery(
         raise ValueError("遗物选择必须落在本次发现候选中")
     lines = [
         "[开局]",
-        (f"属性：{blood_points}血/{speed_points}速/{mana_points}法"
-         f"＝{blood_limit}/{mana_limit}/{speed_limit}，出手{action_count}｜碎片{shards}"),
+        (f"属性：{blood_points}血/{mana_points}法"
+         f"＝{blood_limit}/{mana_limit}，出手{action_count}｜碎片{shards}"),
         f"遗物发现：候选〔{'、'.join(relic_opts)}〕→选择【{relic_pick}】",
         f"初始道纹发现：候选〔{'、'.join(dao_opts)}〕→选择【{daowen_pick}】",
         f"残韵：{resonance}",
@@ -181,8 +176,8 @@ def format_round_start(round_no: int, rs_result: dict, player: Any, enemies: lis
     return lines
 
 
-_NUMERIC_COST_CN = {"fatigue_cost": "速度", "exhaust_cost": "枯竭登记", "mana_cap_cost": "法限",
-                    "speed_cap_cost": "速限", "mutation_cost": "异变"}
+_NUMERIC_COST_CN = {"exhaust_cost": "枯竭登记", "mana_cap_cost": "法限",
+                    "mutation_cost": "异变"}
 
 
 def _render_effect(eff: dict | str) -> str:
@@ -249,10 +244,6 @@ def _render_effect(eff: dict | str) -> str:
                 f"于第{eff.get('return_round')}回合始再入场")
     if t == "seal_reentry":
         return f"{eff.get('entity')}结束【封印】暂离，于第{eff.get('round')}回合始重新入场"
-    if t == "speed_boost":
-        return f"{eff.get('entity') or eff.get('target')} 速度+{eff.get('amount')}"
-    if t == "attack_fixed":
-        return f"{eff.get('target')} 攻击力被固定为 {eff.get('value', 1)}"
     if t == "relic":
         return f"遗物：{eff.get('log')}"
     if t == "status_expired":
@@ -279,8 +270,6 @@ def _render_effect(eff: dict | str) -> str:
     if t in _NUMERIC_COST_CN:
         who = eff.get("payer") or eff.get("entity") or eff.get("target")
         text = f"{who} 支付{_NUMERIC_COST_CN[t]} {eff.get('actual_paid', eff.get('paid'))}"
-        if "speed_before" in eff and "speed_after" in eff:
-            text += f"（速度 {eff['speed_before']}→{eff['speed_after']}）"
         return text
     if t == "nilin_setup":
         return f"{eff.get('target')} 获得【逆鳞】"
@@ -360,7 +349,7 @@ def format_monster_hits(start_idx: int, details: list) -> list[str]:
             continue
         atk = d.get("attacker", "?")
         tgt = d.get("target", "?")
-        # 一轮攻击(attack_count 次)同属一个攻击出手：共用出手号，逐击缩进书写。
+        # 同一行动包含多个伤害实例时，共用出手号并按实例序号缩进书写。
         # 每次攻击独立结算，故每击单独成行，不合并。
         total = d.get("hit_total") or 1
         hi = d.get("hit_index") or 1

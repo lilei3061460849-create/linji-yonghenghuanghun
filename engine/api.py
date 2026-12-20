@@ -1433,11 +1433,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         return {"success": True, "action": "休整", "result": payload}
 
     def _pre_battle_xiuxing(self, params: dict) -> dict:
-        """修行：获得属性点并立即分配。
-
-        计价与开局初始分配同口径：1属性点=6[血限]，2属性点=1[速限]，2属性点=1[法限]
-        。
-        不朽之躯不阻止修行：它只锁[血限]增长，不限制属性点本身的增长。"""
+        """修行：获得属性点并立即分配；仅支持血限与法限两维。"""
         tier = params.get("tier", 1)
         tier_map = {1: (1, 0), 2: (2, 15), 3: (3, 35), 4: (4, 65), 5: (5, 100), 6: (6, 150)}
         if not isinstance(tier, int) or isinstance(tier, bool) or tier not in tier_map:
@@ -1445,12 +1441,17 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         points, cost = tier_map[tier]
         if cost > 0 and self.state.shards < cost:  # 负债口径同休整：0费不属于支出
             return {"success": False, "error": f"碎片不足，需要{cost}"}
-        alloc_keys = ("blood_points", "speed_points", "mana_points")
         allocations = params.get("allocations")
-        if allocations is None and params.get("to") in ("blood", "speed", "mana"):
+        if allocations is None and params.get("to") == "speed":
+            return {"success": False, "error": "速度/速限已删除；修行点只能分配到血限或法限"}
+        if allocations is None and params.get("to") in ("blood", "mana"):
             allocations = {f"{params['to']}_points": points}
         if not isinstance(allocations, dict):
             allocations = {}
+        if allocations.get("speed_points", 0) not in (0, None):
+            return {"success": False, "error": "速度/速限已删除；修行点只能分配到血限或法限"}
+
+        alloc_keys = ("blood_points", "mana_points")
         vals: dict = {}
         for key in alloc_keys:
             v = allocations.get(key, 0)
@@ -1465,8 +1466,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                              f"不传 allocations 则全部存进属性点池"}
 
         self.state.shards -= cost
-        # DM裁定 2026-09-10：修行给的属性点**先入池**，不强制当场花掉——
-        # 档位点数（1/3/5）与 2 点一档的比价不再互相卡死，余点攒着随时兑。
+        # 档位点数先入池；未分配的点可后续换成血限或法限。
         self.state.attribute_points += points
         player = self.state.player
         player.earned_attribute_points = player.attribute_points_total + points
@@ -1474,17 +1474,14 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         if redeemed is not None and not redeemed.get("success"):
             return redeemed
         gained = ((redeemed or {}).get("result") or {}).get(
-            "gained", {"blood": 0, "speed": 0, "mana": 0})
+            "gained", {"blood": 0, "mana": 0})
         return {"success": True, "action": "修行",
                 "result": {"points_gained": points, "shard_cost": cost,
                            "allocations": {k: vals[k] for k in alloc_keys},
                            "gained": gained,
                            "attribute_points": self.state.attribute_points,
                            "blood_limit": player.blood_limit,
-                           "speed_limit": player.speed_limit,
                            "mana_limit": player.mana_limit,
-                           "attack_count": player.effective_attack_count(),
-                           "attack_power": player.effective_attack_power(),
                            "action_count": player.action_count}}
 
     # 法术大全注册表（名 → 所需道纹）
@@ -2058,7 +2055,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             blood_limit=max(1, half(player.blood_limit)),
             current_hp=max(1, half(player.blood_limit)),
             mana_limit=half(player.mana_limit), current_mana=half(player.mana_limit),
-            speed_limit=half(player.speed_limit), current_speed=half(player.speed_limit),
             attack_count=half(player.attack_count), attack_power=half(player.attack_power),
         )
         being.is_created_being = True
@@ -2092,7 +2088,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                            "owner_pages_used": player.pages_used,
                            "attributes": {"blood_limit": being.blood_limit,
                                           "mana_limit": being.mana_limit,
-                                          "speed_limit": being.speed_limit,
                                           "attack_count": being.attack_count,
                                           "attack_power": being.attack_power}}}
 
@@ -2631,7 +2626,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         return True
 
     def _redeem_attribute_points(self, allocations: dict, target: str = "player") -> dict:
-        """把属性点池兑给轮回者或指定的朋友/员工/妖怪。"""
+        """把属性点池兑换为血限或法限，支付口径为1点=6血限、2点=1法限。"""
         player = self.state.player
         if player is None:
             return {"success": False, "error": "尚未分配初始属性"}
@@ -2644,7 +2639,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                                   if entity.is_alive and target in (entity.name, entity.runtime_id)), None)
             if target_entity is None:
                 return {"success": False, "error": f"属性点目标【{target}】不存在或已离场"}
-        alloc_keys = ("blood_points", "speed_points", "mana_points")
+        if allocations.get("speed_points", 0) not in (0, None):
+            return {"success": False, "error": "速度/速限已删除；属性点只能兑换血限或法限"}
+        alloc_keys = ("blood_points", "mana_points")
         vals = {}
         for key in alloc_keys:
             v = allocations.get(key, 0)
@@ -2654,43 +2651,33 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         need = sum(vals.values())
         if need == 0:
             return {"success": True, "action": "兑换属性点",
-                    "result": {"gained": {"blood": 0, "speed": 0, "mana": 0},
+                    "result": {"gained": {"blood": 0, "mana": 0},
                                "attribute_points": self.state.attribute_points}}
         if need > self.state.attribute_points:
             return {"success": False,
                     "error": f"属性点不足：需要{need}，池内{self.state.attribute_points}"}
-        # 2026-11-10：速限计价改回 2 点一档；法限仍 2 点一档，速/法点数都须偶数。
         if vals["mana_points"] % 2:
             return {"success": False,
                     "error": "法限按2属性点一档计价，兑换点数必须是偶数",
-                    "instruction": "速限是 2属性点=1速限、血限是 1属性点=6血限；速限点数同样须为偶数"}
-        if vals["speed_points"] % 2:
-            return {"success": False,
-                    "error": "速限按2属性点一档计价，兑换点数必须是偶数",
-                    "instruction": "血限是 1属性点=6血限，不必偶数"}
+                    "instruction": "血限按1属性点=6血限兑换，不必偶数"}
         blood_gain = vals["blood_points"] * 6
         # 不朽之躯：[血限]无法增加，兑血限的点会白扔，直接拒绝而不是静默吞点。
         if blood_gain and self.state._relic_active(target_entity, "不朽之躯"):
             return {"success": False,
                     "error": "【不朽之躯】使[血限]无法增加，不能把属性点兑成血限",
-                    "instruction": "改兑 speed_points / mana_points"}
+                    "instruction": "改兑 mana_points"}
+        mana_gain = vals["mana_points"] // 2
         self.state.attribute_points -= need
-        gained = {"blood": blood_gain,
-                  "speed": vals["speed_points"] // 2,
-                  "mana": vals["mana_points"] // 2}
         if blood_gain:
             target_entity.blood_limit += blood_gain
             target_entity.current_hp += blood_gain
-        target_entity.speed_limit += gained["speed"]
-        target_entity.mana_limit += gained["mana"]
-        target_entity.current_speed = target_entity.speed_limit
+        target_entity.mana_limit += mana_gain
         target_entity.current_mana = target_entity.mana_limit
         return {"success": True, "action": "兑换属性点",
                 "result": {"target": target_entity.name,
-                           "gained": gained,
+                           "gained": {"blood": blood_gain, "mana": mana_gain},
                            "attribute_points": self.state.attribute_points,
                            "blood_limit": target_entity.blood_limit,
-                           "speed_limit": target_entity.speed_limit,
                            "mana_limit": target_entity.mana_limit}}
 
     def _spell_side(self, entity: Entity) -> str:
@@ -2862,7 +2849,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         语义：
         - 提交结构非法（句式/步数/X/目标）= 契约错误：返回 success=False，不扣出手；
         - 结构合法后逐步施展；每个实际效果步骤开始前各扣 1 次主动出手，
-          并以执行时真实法力/速度判定；步骤之间及最后一步后保留相应行动空档；
+          并以执行时真实资源判定；步骤之间及最后一步后保留相应行动空档；
         - 资源不足等正常中断：已结算步骤保留，execution.status=interrupted，
           返回 success=True（施法动作本身发生了）；
         - lifecycle=instant：不写入 entity.spells，不留任何绑定。
@@ -3579,9 +3566,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     # 「有实质的拒绝类选项」，不发放拒绝奖励（正文·事件拒绝奖励）。
     # 必须是"付出/得到"的实质词，不能只写一个「拒绝」：拒绝本身就是这类选项的字面。
     REJECT_BUT_PAID_KEYWORDS = (
-        "失去", "生命", "血限", "枯竭", "法限", "速度", "异变", "失忆", "代价",
+        "失去", "生命", "血限", "枯竭", "法限", "异变", "失忆", "代价",
         "支付", "消耗", "销毁", "献祭", "扣除", "获得", "得到", "回复", "碎片",
-        "属性点", "遗物", "法术", "道纹", "残韵", "生命", "血限", "法力", "速限",
+        "属性点", "遗物", "法术", "道纹", "残韵", "生命", "血限", "法力",
     )
 
     @staticmethod
@@ -3727,7 +3714,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "is_dormant": bool(getattr(e, "is_dormant", False)),
             "blood_limit": e.blood_limit, "current_hp": e.current_hp,
             "mana_limit": e.mana_limit, "current_mana": e.current_mana,
-            "speed_limit": e.speed_limit, "current_speed": e.current_speed,
             "attack_count": e.attack_count, "attack_power": e.attack_power,
             "shield": e.shield, "is_flying": e.is_flying, "is_alive": e.is_alive,
             "shards": e.shards, "shards_peak": e.shards_peak,
@@ -3778,8 +3764,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                    preferences=list(d.get("preferences") or []),
                    blood_limit=d["blood_limit"], current_hp=d["current_hp"],
                    mana_limit=d["mana_limit"], current_mana=d["current_mana"],
-                   speed_limit=d["speed_limit"], current_speed=d["current_speed"],
-                   attack_count=d["attack_count"], attack_power=d["attack_power"],
+                   attack_count=d.get("attack_count", 0), attack_power=d.get("attack_power", 0),
                    shield=d.get("shield", 0), is_flying=d.get("is_flying", False),
                    is_alive=d.get("is_alive", True), shards=d.get("shards", 0),
                    shards_peak=d.get("shards_peak", max(0, int(d.get("shards", 0)))),

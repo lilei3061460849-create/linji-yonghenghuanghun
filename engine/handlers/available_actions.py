@@ -95,7 +95,7 @@ class AvailableActionsMixin:
             for option in event["options"]:
                 schema: dict = {"event": self.event_pool.current, "option_id": option["id"]}
                 if has_wusuoqiu and self._is_reject_option_text(option["text"]):
-                    schema["note"] = "持【无所求】：本选项另获1点属性点（入属性点池，按正文2点一档兑速限/法限、1点一档兑血限）"
+                    schema["note"] = "持【无所求】：本选项另获1点属性点（入属性点池，按正文2点一档兑法限、1点一档兑血限）"
                 if self.event_pool.current == "祭坛" and option["text"].startswith("投资"):
                     schema["x"] = "投入的正整数本金，不超过当前真实碎片余额"
                     schema["multiplier"] = "自选正整数倍率，范围1至(10+本金//100)；每100本金提高1点上限"
@@ -188,8 +188,8 @@ class AvailableActionsMixin:
         actions = []
         if self.state.player is None:
             actions.append({"action_type": "setup_attributes", "params_schema": {
-                "name": "string", "blood_points": "integer", "speed_points": "integer",
-                "mana_points": "integer", "constraint": "sum=25"}})
+                "name": "string", "blood_points": "integer", "mana_points": "integer",
+                "constraint": "blood_points + mana_points <= 25; 1 point = 6 blood_limit; 2 points = 1 mana_limit"}})
         else:
             if self.state.pending_initial_daowen_choices or not self.state.player.dao_wen:
                 actions.append({"action_type": "setup_choose_initial_daowen",
@@ -221,9 +221,8 @@ class AvailableActionsMixin:
             {"action_type": "pre_battle_action", "params_schema": {
                 "sub_action": "修行", "tier": [1, 2, 3, 4, 5, 6],
                 "allocations": {"blood_points": "nonnegative integer",
-                                "speed_points": "nonnegative integer",
                                 "mana_points": "nonnegative integer",
-                                "constraint": "三者之和≤档位属性点+池内余点；1点=6血限，2点=1速限=1法限"},
+                                "constraint": "两者之和≤档位属性点+池内余点；1点=6血限，2点=1法限"},
                 "target": "player（默认）或已存在的朋友/员工/妖怪名称"}},
             {"action_type": "pre_battle_action", "params_schema": {
                 "sub_action": "学习", "sub": ["daowen"],
@@ -573,11 +572,11 @@ class AvailableActionsMixin:
                        if name == "勾魂" else {}),
                     **({"replay_daowen": "目标本场已发动过的道纹名；有多种时必须显式指定，重演以本次X发动且不再另付其代价"}
                        if name == "重演" else {}),
-                    **({"from_kind": ["血限", "枯竭", "法限", "速度", "异变"],
-                        "to_kind": ["血限", "枯竭", "法限", "速度", "异变"],
+                    **({"from_kind": ["血限", "枯竭", "法限", "异变"],
+                        "to_kind": ["血限", "枯竭", "法限", "异变"],
                         "note_bingbian": "病变：将目标至多X层from_kind数值类代价转化为to_kind"}
                        if name == "病变" else {}),
-                    **({"cost_choices": "净化：支付法力20X；显式选择目标拥有的数值类代价及层数，格式为[{type: 血限/枯竭/法限/速度/异变, layers: 正整数}]；可混选多种，所有layers之和不得超过X；单选项省略layers时默认吃满X；不能选择失忆或冷却"} if name == "净化" else {}),
+                    **({"cost_choices": "净化：支付法力20X；显式选择目标拥有的数值类代价及层数，格式为[{type: 血限/枯竭/法限/异变, layers: 正整数}]；可混选多种，所有layers之和不得超过X；单选项省略layers时默认吃满X；不能选择失忆或冷却"} if name == "净化" else {}),
                     "cost_share_target_ref": (
                         [{"ref": ref, "name": entity.name}
                          for ref, entity in self.combat.blood_pact_targets().items()]
@@ -900,7 +899,7 @@ class AvailableActionsMixin:
         if name == "真理":
             return 10
         upper = max(1, actor.current_mana, actor.current_hp, actor.blood_limit,
-                    actor.current_speed, self.state.shards, self.state.fake_shards, 50)
+                    self.state.shards, self.state.fake_shards, 50)
         probe_kwargs={"target":actor}
         if name=="净化":
             # 可混选：以「所有可净化对象中可净化的总层数最多者」为准给出合法上限，
@@ -943,7 +942,6 @@ class AvailableActionsMixin:
                     "血限": calc.get("cost_blood_limit", calc.get("cost", 0)),
                     "枯竭": calc.get("cost_mana_limit", calc.get("cost", 0)),
                     "法限": calc.get("cost_mana_cap", calc.get("cost", 0)),
-                    "速度": calc.get("cost_speed", calc.get("cost", 0)),
                     "异变": calc.get("cost_mutation", calc.get("cost", 0)),
                 }[ctype]
                 candidate_refs = [""]

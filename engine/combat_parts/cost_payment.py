@@ -137,10 +137,6 @@ class CostPaymentMixin:
             cost_spec = ("枯竭", calc["cost_mana_limit"], "exhaust_cost")
         elif "cost_mana_cap" in calc:
             cost_spec = ("法限", calc["cost_mana_cap"], "mana_cap_cost")
-        elif "cost_speed_limit" in calc:
-            cost_spec = ("速限", calc["cost_speed_limit"], "speed_cap_cost")
-        elif "cost_speed" in calc:
-            cost_spec = ("速度", calc["cost_speed"], "fatigue_cost")
         elif "cost_mutation" in calc:
             # 异变代价对所有角色同口径：数值取自道纹自己条文里的 cost_mutation
             # （全力异变5X、必中异变X、封印异变X……）。怪物在发动阶段同样经这里
@@ -301,8 +297,6 @@ class CostPaymentMixin:
             "法力": entity.current_mana,
             # 【涌潮】期间法限视为∞：能支付的"法限"代价随之无上限。
             "法限": entity.effective_mana_limit(),
-            "速度": entity.current_speed,
-            "速限": entity.speed_limit,
             # 支付[碎片]的可用额度＝真碎片＋假碎片。
             # 实际扣除仍先假后真（与"失去碎片"同一优先序），但"能不能付得起"
             # 必须按两池合计判定，否则假碎片在支付通道里等于不存在。
@@ -394,7 +388,7 @@ class CostPaymentMixin:
             return {"payer": payer.name, "cost_type": cost_type,
                     "paid": detail.get("actual_damage", 0), "detail": detail}
 
-        if cost_type in {"血限", "法限", "速度", "速限", "枯竭"}:
+        if cost_type in {"血限", "法限", "枯竭"}:
             ledger = getattr(payer, "reversible_cost_layers", None)
             if ledger is None:
                 payer.reversible_cost_layers = ledger = {}
@@ -403,8 +397,7 @@ class CostPaymentMixin:
                 if cost_type == "枯竭":
                     ledger[cost_type] = ledger.get(cost_type, 0) + amount
                 else:
-                    capacity = {"血限": payer.blood_limit, "法限": payer.mana_limit,
-                                "速度": payer.current_speed, "速限": payer.speed_limit}[cost_type]
+                    capacity = {"血限": payer.blood_limit, "法限": payer.mana_limit}[cost_type]
                     ledger[cost_type] = ledger.get(cost_type, 0) + min(amount, max(0, capacity))
 
         detail = {}
@@ -429,19 +422,6 @@ class CostPaymentMixin:
             payer.mana_limit = max(0, before - amount)
             payer.current_mana = min(payer.current_mana, payer.mana_limit)
             detail = {"mana_limit_before": before, "mana_limit_after": payer.mana_limit}
-        elif cost_type == "速限":
-            before = payer.speed_limit
-            payer.speed_limit = max(0, before - amount)
-            overflow = max(0, payer.current_speed - payer.speed_limit)
-            if overflow:
-                self._lose_current_speed(payer, overflow, ctx=cost_context)
-            else:
-                payer.current_speed = min(payer.current_speed, payer.speed_limit)
-            detail = {"speed_limit_before": before, "speed_limit_after": payer.speed_limit}
-        elif cost_type == "速度":
-            before = payer.current_speed
-            self._lose_current_speed(payer, amount, ctx=cost_context)
-            detail = {"speed_before": before, "speed_after": payer.current_speed}
         elif cost_type == "法力":
             before = payer.current_mana
             payer.current_mana = max(0, before - amount)
@@ -498,8 +478,6 @@ class CostPaymentMixin:
         paid = amount
         if cost_type in {"法力", "碎片", "假碎片"}:
             paid = min(amount, int(detail.get("mana_before", detail.get("resource_before", amount))))
-        elif cost_type == "速度":
-            paid = int(detail["speed_before"]) - int(detail["speed_after"])
         result = {"payer": payer.name, "cost_type": cost_type, "paid": paid,
                   "brand_nail": nail, **detail}
         if cost_type == "血限" and payer.is_alive:
@@ -1049,7 +1027,7 @@ class CostPaymentMixin:
         _paid_here = int(owner_detail.get("paid", 0) or 0)
         if (_paid_here > 0 and payer is self.state.player
                 and "真龙之心" in self.state.artifacts_owned
-                and cost_type in {"生命", "血限", "法限", "速度", "速限", "枯竭"}):
+                and cost_type in {"生命", "血限", "法限", "枯竭"}):
             self.state.dragon_cost_points += _paid_here
         return {
             "cost_type": cost_type,
@@ -1067,7 +1045,7 @@ class CostPaymentMixin:
     def _cost_context_subtype(cost_type: str) -> str:
         return {
             "生命": "bleed", "血限": "aging", "枯竭": "exhaust",
-            "法限": "mana_cap", "速限": "speed_cap", "速度": "fatigue",
+            "法限": "mana_cap",
             "法力": "mana", "碎片": "shards", "假碎片": "fake_shards",
             "异变": "mutation", "冷却": "cooldown", "失忆": "amnesia",
         }.get(cost_type, cost_type)

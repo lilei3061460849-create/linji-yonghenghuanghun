@@ -205,7 +205,7 @@ SYSTEM_PROMPT = """你是第四宇宙游戏的AI玩家。你的任务是根据�
 战斗决策要点：
 - 提交前先看自己的致死进度（迷失/癌变/凡庸）与法力，不要把动作打到阈值上自爆
 - 法力是**一场战斗一池**：消耗后不会自动回填（聚能除外），法力型道纹的取舍要看整场续航
-- 资源（法力/速度/碎片/代价承受力）是稀缺的，优先使用能改变局势的道纹，不要无脑输出；
+- 资源（法力/碎片/代价承受力）是稀缺的，优先使用能改变局势的道纹，不要无脑输出；
   允许冒险（赌一把/低血强杀），但要清楚代价
 
 副本默认入口：
@@ -430,7 +430,6 @@ class DeepSeekBackend(AIBackend):
 
 # 遗物 → 它能把哪类代价/资源转化为收益（读效果文本判定，不写死遗物名单）
 _RELIC_SYNERGY_KEYS = (
-    ("速度", ("失去1点速度", "失速", "速度归零", "当前速度")),
     ("生命", ("生命",)),
     ("碎片", ("碎片",)),
     ("残韵", ("残韵",)),
@@ -454,7 +453,7 @@ def _relic_synergy_tags(relics) -> set:
 
 
 # 道纹 cost_type → 对应的资源标签（与遗物标签同一命名空间）
-_COST_TO_TAG = {"速度": "速度", "生命": "生命", "碎片": "碎片",
+_COST_TO_TAG = {"生命": "生命", "碎片": "碎片",
                 "假碎片": "碎片", "异变": "异变"}
 
 
@@ -521,8 +520,7 @@ class PlaceholderBackend(AIBackend):
                 return AIDecision("setup_attributes", {
                     "name": "AI轮回者",
                     "blood_points": 10,
-                    "speed_points": 8,
-                    "mana_points": 7
+                    "mana_points": 6
                 }, "默认开局分配")
             if not inner.get("resonance"):
                 return AIDecision("setup_choose_resonance", {
@@ -623,8 +621,7 @@ class PlaceholderBackend(AIBackend):
                         dao["targets"] = pick_wave_targets(option)
                 return AIDecision("resolve_monster_phase",
                                   {"token": available_actions["token"],
-                                   "choices": [{"actor_ref": actor["actor_ref"], "daowen": dao,
-                                                "attack_actions": []}]},
+                                   "choices": [{"actor_ref": actor["actor_ref"], "daowen": dao}]},
                                   "提交单个行动者的怪物阶段选择")
             actions = available_actions.get("actions", [])
             for action in actions:
@@ -794,11 +791,9 @@ class AIPlayer:
             "blood_limit": player.blood_limit,
             "mana": player.current_mana,
             "mana_limit": player.mana_limit,
-            "speed": player.current_speed,
-            "speed_limit": player.speed_limit,
             "shield": player.shield,
             "enemy_hp": sum(e.current_hp for e in enemies),
-            "threat": sum(e.effective_attack_count() * e.effective_attack_power()
+            "threat": sum(max(0, e.current_mana) * max(0, e.action_count)
                            for e in enemies),
         }
 

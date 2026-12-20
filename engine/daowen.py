@@ -104,8 +104,6 @@ class DaoWenEngine:
         "血限": lambda state: state.get("blood_limit", math.inf),   # 0≤X≤当前血限
         "枯竭": lambda state: state.get("mana_limit", math.inf),    # 0≤X≤当前法限
         "法限": lambda state: state.get("mana_limit", math.inf),     # 0≤X≤当前法限
-        "速限": lambda state: state.get("speed_limit", math.inf),   # 0≤X≤当前速限
-        "速度": lambda state: state.get("current_speed", math.inf), # 0≤X≤当前速度
         "失忆": lambda state: state.get("daowen_count", math.inf),  # 0≤X≤当前道纹数量
         "异变": lambda state: 50,                # 0≤X≤50
     }

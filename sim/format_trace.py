@@ -38,7 +38,7 @@ def run(region: str = "龙心谷", seed: int = 7, battles: int = 3) -> list[str]
     # rng_seed 交给引擎自身的随机源，保证同一 seed 产出完全一致的战报（可复现）
     engine = GameEngine(db_path="/tmp/format_trace.db", rng_seed=seed)
     setup_attr = engine.execute_action("setup_attributes",
-                          {"name": "贾凡", "blood_points": 10, "speed_points": 8, "mana_points": 6})
+                          {"name": "贾凡", "blood_points": 10, "mana_points": 6})
     # 新开局流程：先发现遗物3选1，再发现初始道纹3选1
     relic_options = list(setup_attr["result"]["relic_choices"])
     optional = set()   # 2026-10-13：【三相残韵盘】删除，无需规避
@@ -64,9 +64,9 @@ def run(region: str = "龙心谷", seed: int = 7, battles: int = 3) -> list[str]
            "",
            ]
     out.extend(BR.format_setup_discovery(
-        blood_points=10, speed_points=8, mana_points=7,
+        blood_points=10, mana_points=6,
         blood_limit=player.blood_limit, mana_limit=player.mana_limit,
-        speed_limit=player.speed_limit, action_count=player.action_count,
+        action_count=player.action_count,
         shards=engine.state.shards,
         daowen_options=daowen_options, daowen_pick=daowen_pick,
         resonance="反转", relic_options=relic_options, relic_pick=starter,

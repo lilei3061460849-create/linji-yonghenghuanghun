@@ -147,7 +147,7 @@ _BATTLE_COUNTER_FIELDS: tuple[str, ...] = (
 def _entity_battle_token(entity, *, exclude_mediocrity: bool = False) -> tuple:
     """单个实体的战场状态指纹（口径见 法术索引.md「中断规则」）。
 
-    收「战场状态」：生命、法力、速度、格挡、飞行/离场标记、状态效果、
+    收「战场状态」：生命、法力、格挡、飞行/离场标记、状态效果、
     道纹层数与层数值，以及 _BATTLE_COUNTER_FIELDS 里会被后续结算读取的计数。
     出手预算、遗物计数、使用历史一类的行动记账不属于战场状态，不参与比对。
     """
@@ -175,7 +175,6 @@ def _entity_battle_token(entity, *, exclude_mediocrity: bool = False) -> tuple:
     return (
         int(getattr(entity, "current_hp", 0) or 0),
         int(getattr(entity, "current_mana", 0) or 0),
-        int(getattr(entity, "current_speed", 0) or 0),
         int(getattr(entity, "shield", 0) or 0),
         bool(getattr(entity, "is_alive", True)),
         bool(getattr(entity, "is_flying", False)),

@@ -22,7 +22,7 @@
 1. **流程表**（SPELL_FLOWS / BUILTIN_SPELL_DAOWEN / _eligible_spell_flows）：
    定义"谁在什么时机可以发动什么法术"。
 2. **提交契约**（prepare/validate 系列）：只校验结构（use/steps/x/target/
-   max_iterations）。法力、速度、道纹可用性等一切"当前局面"问题都属于运行期，
+   max_iterations）。法力、道纹可用性等一切"当前局面"问题都属于运行期，
    由执行器返回 interrupted 结果——契约错误与游戏中断不再混为一谈。
 3. **结算**（resolve 系列 + _execute_single_daowen_step）：全部走同一个单步核心。
 
@@ -487,7 +487,6 @@ class SpellReactionMixin:
             mapping = {
                 "hp": entity.current_hp, "blood_limit": entity.blood_limit,
                 "mana": entity.current_mana, "mana_limit": entity.mana_limit,
-                "speed": entity.current_speed, "speed_limit": entity.speed_limit,
                 "shield": entity.shield,
             }
             return mapping[field]
@@ -626,7 +625,7 @@ class SpellReactionMixin:
     def _validate_decision(self, *, spell_name: str, flow: dict, holder: Entity,
                            attacker: Entity, refs: dict[str, Entity], decision: Any,
                            subject_of) -> None:
-        """结构校验。任何"当前局面"问题（法力/速度/道纹可用性）都不在这里判。"""
+        """结构校验。任何"当前局面"问题（法力/道纹可用性）都不在这里判。"""
         if not isinstance(decision, dict) or not isinstance(decision.get("use"), bool):
             raise ValueError(f"法术{spell_name}必须显式提交use布尔值")
         if not decision["use"]:
@@ -802,7 +801,7 @@ class SpellReactionMixin:
 
         顺序与 use_daowen 完全一致：
           目标可选中（飞行） → 缄默面具 → 「目标发动道纹前」反应 → 施法者死亡。
-        资源（法力/碎片/速度）由调用方紧跟其后支付，判定口径同样唯一
+        资源（法力/碎片）由调用方紧跟其后支付，判定口径同样唯一
         （pay_daowen_mana / pay_daowen_shard_cost）。
 
         返回 (early: StepResult|None, trigger_logs: list[dict])。
@@ -1829,7 +1828,7 @@ class SpellReactionMixin:
         # 步骤各留 1 点法力——否则第一步按共享预算贪心取满 X 会把后续步骤全部饿死，
         # 多步链永远 use=false，与本方法「X=1 都超出预算才放弃触发」的口径相悖
         # （攻击窗口显式提交删除后，多步链只剩这条自动路径）。非消耗型步骤（生命/
-        # 速度等）不占法力预算，不预留——否则零种子法力的自持循环会被误杀。
+        # 资源代价不占法力预算，不预留——否则零种子法力的自持循环会被误杀。
         slots = list(iter_action_slots(program))
 
         def _is_mana_step(step) -> bool:

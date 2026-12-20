@@ -200,12 +200,11 @@ def _event_preflight(text: str, engine, params: dict) -> Optional[str]:
     aging = sum(int(v) for v in re.findall(r"血限\s*(\d+)", text))
     exhaustion = sum(int(v) for v in re.findall(r"枯竭\s*(\d+)", text))
     shrink = sum(int(v) for v in re.findall(r"法限\s*(\d+)", text))
-    fatigue = sum(int(v) for v in re.findall(r"速度\s*(\d+)", text))
     cost_share_ref = params.get("cost_share_target_ref", "")
     numeric_costs = {
         "法力": _event_mana_cost(text),
         "生命": bleed, "血限": aging, "枯竭": exhaustion,
-        "法限": shrink, "速度": fatigue,
+        "法限": shrink,
     }
 
     shard_cost = sum(int(v) for v in re.findall(r"(?:失去|消耗)\s*(\d+)\s*\[?碎片\]?", text))
@@ -313,7 +312,7 @@ def resolve_option_effect(text: str, engine, event_name: str = "", params=None) 
 def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=None) -> dict:
     """
     结算事件选项效果（关键字解释器）。
-    自动扣除常见代价（生命/碎片/血限/法限/速度/枯竭）与应用常见收益（获碎片/血限/残韵/遗物/法术）。
+    自动扣除常见代价（生命/碎片/血限/法限/枯竭）与应用常见收益（获碎片/血限/残韵/遗物/法术）。
     无法解析的特殊效果返回 instruction 交DM。
     event_name不为空时，优先匹配需要精确具名结算的专属事件分支(如龙心谷"追求者")，
     这类事件的收益包含固定面板与固定道纹数值，无法用通用正则安全推断，需按事件名单独处理。
@@ -568,8 +567,6 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         if text.startswith("摇动赶尸铃"):
             _pay_numeric("生命", 12)
             applied.append("生命12")
-            _pay_numeric("速度", 2)
-            applied.append("速度2")
             _grant_item("赶尸铃", "召唤2具【行尸】1×4/36作为[造物]加入本场战斗，战终尸体解体",
                         "consumable")
             return {"applied": applied, "instructions": instructions}
@@ -837,9 +834,6 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
     for m in re.finditer(r'法限\s*(\d+)', text):
         x = int(m.group(1)); _pay_numeric("法限", x)
         applied.append(f"法限{x}")
-    for m in re.finditer(r'速度\s*(\d+)', text):
-        x = int(m.group(1)); _pay_numeric("速度", x)
-        applied.append(f"速度{x}")
     # 失忆（显式指定失去的道纹）
     memory_cost = sum(int(v) for v in re.findall(r'失忆\s*(\d+)', text))
     if '失忆X' in text:
@@ -936,16 +930,11 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             granted.append(name)
         if granted:
             applied.append(f"取得法术定义：{'、'.join(granted)}")
-    # 获得N点[速限]/[法限]：按正文「1属性点 = 1[速限]、2属性点 = 1[法限]」，
-    # 速限与法限同价，各按字面点数加到对应上限（2026-09-16 裁定，清单 A4：
-    # 旧实现给法限加 2×x，与速限口径不一致）。
-    for m in re.finditer(r'获得(\d+)点\s*\[?速限\]?', text):
-        x = int(m.group(1)); player.speed_limit += x; player.current_speed = player.speed_limit; applied.append(f"获得{x}速限")
     for m in re.finditer(r'获得(\d+)点\s*\[?法限\]?', text):
         x = int(m.group(1)); player.mana_limit += x; player.current_mana = player.mana_limit; applied.append(f"获得{x}法限")
     # 属性点：入属性点池，由玩家按正文自行兑换（2026-09-16 裁定，清单 A3：
-    # 旧实现把任意含"属性点"的文本直接吞成 +1 速限，既绕过属性点池，
-    # 也比价错误——属性点入池由玩家自行兑换，2026-11-09 起 1 点就能兑 1 速限）。
+    # 旧实现把任意含"属性点"的文本直接吞成上限，既绕过属性点池，
+    # 也绕过属性点兑换口径——属性点入池后由玩家自行兑换。
     m_attr = re.search(r'获得(\d+)点?\s*属性点|属性点\s*\+(\d+)', text)
     if m_attr:
         pts = int(m_attr.group(1) or m_attr.group(2) or 1)
