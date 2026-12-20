@@ -37,7 +37,7 @@ def _haoduo_monster(x: int = 1, shards: int = 0, fake: int = 0) -> Entity:
 def _activate_haoduo(combat, monster):
     return combat._resolve_monster_daowen_choice(
         monster,
-        {"name": "豪夺", "target_ref": "player:0", "dodge": False, "blood_shadow": False},
+        {"name": "豪夺", "target_ref": "player:0",  },
         {"player:0": combat.state.player}, set(), {})
 
 

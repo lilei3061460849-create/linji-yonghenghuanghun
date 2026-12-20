@@ -3,7 +3,7 @@
 严格按 README《七步原子时序切片流水线》与《推演铁律》审计战斗程序：
 1. 声明与付费：法力与代价精确扣除，不足时严厉拒绝；
 2. 反应法术与守夜灯：受伤害前反应抢攻，回增法力供给；
-3. 闪避与避风铃：速度消耗、判定完全失效、避风铃叠甲；
+3. 已废止的闪避提交被拒绝；避风铃仅由格挡吸收和法力归零规则触发；
 4. 爆裂受到伤害前反噬：反伤先于落地，反噬致死则攻击取消；
 5. 重定向与濒死拦截：嫁祸、背负、撤退、负岳碑、断尾求生；
 6. 格挡吸收与普通伤害：格挡全额吸收，绝无“真实伤害”穿透；
@@ -90,10 +90,10 @@ def test_step2_night_watchman_lamp_reactive_mana(tmp_path):
     assert p.current_mana == 3, "世界第3回合每经历一个回合 = 3点法力"
 
 
-# ==================== 3. 闪避与避风铃测试 ====================
+# ==================== 3. 已废止闪避提交不可复活 ====================
 
-def test_step3_dodge_negates_attack_and_triggers_relic(tmp_path):
-    """正常路径：声明闪避消耗1点速度，攻击完全失效，触发避风铃获得3点格挡"""
+def test_step3_retired_dodge_submission_is_rejected_without_side_effects(tmp_path):
+    """不论目标速度如何，主动道纹的提交均拒绝已废止的dodge字段。"""
     e = _setup_engine(tmp_path, relic="避风铃")
     e.execute_action("battle_start", {})
     begin_round(e)
@@ -101,31 +101,32 @@ def test_step3_dodge_negates_attack_and_triggers_relic(tmp_path):
     target = e.state.enemies[0]
     target.speed_limit = 10
     target.current_speed = 10
-    hp_before = target.current_hp
+    before = (target.current_hp, target.current_speed, p.current_mana,
+              p.actions_used_this_round)
 
-    # 玩家发动杀伐10，目标声明闪避
     res = e.execute_action("use_daowen", {
         "daowen_name": "杀伐", "x": 5, "target_ref": "enemy:0", "dodge": True
     })
-    assert res["success"] is True
-    assert target.current_speed == 9, "消耗1点速度"
-    assert target.current_hp == hp_before, "判定完全失效，目标扣0血"
+    assert not res["success"] and "已废止" in res["error"], res
+    assert (target.current_hp, target.current_speed, p.current_mana,
+            p.actions_used_this_round) == before
 
 
-def test_step3_cannot_dodge_without_speed(tmp_path):
-    """边界条件：速度为0时无法闪避，强制承受全额伤害"""
+def test_step3_no_speed_based_dodge_exception(tmp_path):
+    """速度归零也不会让已废止字段变成合法豁免或免费机制。"""
     e = _setup_engine(tmp_path)
     p = e.state.player
     target = e.state.enemies[0]
     target.current_speed = 0
-    hp_before = target.current_hp
+    before = (target.current_hp, target.current_speed, p.current_mana,
+              p.actions_used_this_round)
 
     res = e.execute_action("use_daowen", {
         "daowen_name": "杀伐", "x": 5, "target_ref": "enemy:0", "dodge": True
     })
-    assert res["success"] is True
-    assert target.current_speed == 0
-    assert target.current_hp == hp_before - 25, "速度为0闪避失败，目标实打实扣除25点生命（杀伐5→5X）"
+    assert not res["success"] and "已废止" in res["error"], res
+    assert (target.current_hp, target.current_speed, p.current_mana,
+            p.actions_used_this_round) == before
 
 
 # ==================== 4. 千荆甲受到伤害前反噬测试（2026-10-03 承接原【爆裂】） ====================

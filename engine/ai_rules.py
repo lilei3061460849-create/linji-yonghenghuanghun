@@ -3,10 +3,8 @@
 本模块只放**生产路径自身需要**的规则级助手，判据是「引擎/正式入口在运行时
 直接调用它」，而不是「模拟脚本喜欢它」：
 
-* ``choose_dodge``：引擎在「道纹伤害 → 自动反应法术」路径上的闪避启发式
-  （``engine/combat_parts/spells.py`` 调用；规则依据是闪避本身，不依赖 TacticalAI）。
-* ``pick_wave_dodge_targets``：把 prepare 给出的波及候选裁成恰好 X 个目标
-  （``engine/ai_player.PlaceholderBackend`` 提交怪物阶段时调用）。
+* ``pick_wave_targets``：把 prepare 给出的波及候选裁成恰好 X 个目标
+  （``engine.ai_player.PlaceholderBackend`` 提交怪物阶段时调用）。
 * 战始/回始可选遗物与法器的显式决策（``PlaceholderBackend`` 调用）：
   引擎强制逐件显式提交，这些函数提供「可以不用，但不能不让用」的离线策略。
 * ``pick_ally_daowen_x``：微光者自选 X 的整场预算分配器
@@ -27,68 +25,28 @@ from .models import Entity
 
 
 # ---------------------------------------------------------------------------
-# 闪避启发式（引擎自动反应路径）
-# ---------------------------------------------------------------------------
-
-
-def choose_dodge(engine, per_hit_damage: int, *, budget_used: int = 0,
-                 max_dodges: int = 2, min_hit_pct: float = 0.10,
-                 entity=None) -> bool:
-    """AI 闪避决策（供 sim 怪物阶段解析器调用，处理轮回者受到的攻击）。
-
-    规则依据（规则正文·基础定义）：被选为[目标]后可消耗 1 点当前速度完全闪避。
-    - 速度不足/必中已由引擎拒绝，这里只做预算与收益判断；
-    - 每回合最多闪避 max_dodges 次（留速度应对残韵/回锋刀等）；
-    - 只闪避会伤 ≥ min_hit_pct×[血限] 的命中，低伤不浪费速度。
-
-    entity：被选定方实体。缺省时取 engine.state.player（历史行为，调用方不变）。
-    2026-08-31 新增该参数，供引擎「道纹伤害 → 自动反应法术」路径指定任意被选定方
-    （死斗里被反打的一方未必是 state.player），使闪避判定不再被跳过
-    （DM 裁定：法术只是自定义触发条件的道纹，道纹要遵守的规则法术一样要遵守；
-    规则正文·战斗行动规定的目标防御选择）。
-    """
-    p = entity
-    if p is None:
-        _state = getattr(engine, "state", None)
-        p = getattr(_state, "player", None) if _state is not None else None
-    if p is None or not p.is_alive:
-        return False
-    if p.current_speed <= budget_used:
-        return False
-    if p.has_status("固执"):
-        return False            # 固执3：单次失去生命≤1，无需闪避
-    if per_hit_damage < max(3, math.ceil(p.blood_limit * min_hit_pct)):
-        return False
-    if budget_used >= max_dodges:
-        return False
-    return True
-
-
-# ---------------------------------------------------------------------------
 # 怪物阶段提交助手（PlaceholderBackend）
 # ---------------------------------------------------------------------------
 
 
-def pick_wave_dodge_targets(option: dict) -> list[dict]:
-    """波及X：从prepare的dodge_target_options中恰好选X个目标（对侧优先）。
+def pick_wave_targets(option: dict) -> list[dict]:
+    """波及X：从prepare的wave_target_options中恰好选X个目标（对侧优先）。
 
-    规则要求显式提交恰好X个不重复目标：此前各解析器把dodge_target_options全量
-    提交，候选数大于X时必然被resolve拒收（2026-08-22 BUG-01配套修复）。
+    规则要求显式提交恰好X个不重复目标；候选数大于X时只选取有效X个。
     DM裁定2026-08-23自适应降X：prepare在面板X>合法目标数时把有效X降到
     wave_effective_x=min(面板X, 候选数)，此处必须按有效X取目标，否则提交数≠
     结算侧mark_count必被拒。
     优先选怪物对侧（玩家方）目标——把后续道纹扩散打到敌方才符合怪物意图；
     对侧不足X时以其余合法目标补齐。
     """
-    candidates = list(option.get("dodge_target_options") or [])
+    candidates = list(option.get("wave_target_options") or [])
     need = int(option.get("wave_effective_x") or 0)
     if not need:
         need = min(int(option.get("x", 0) or 0), len(candidates))
     hostiles = [t for t in candidates if not str(t.get("ref", "")).startswith("enemy:")]
     others = [t for t in candidates if str(t.get("ref", "")).startswith("enemy:")]
     picked = (hostiles + others)[:need]
-    return [{"target_ref": t["ref"], "dodge": False}
-            for t in picked]
+    return [{"target_ref": target["ref"]} for target in picked]
 
 
 # ---------------------------------------------------------------------------
@@ -222,7 +180,7 @@ def try_use_crime_vault(engine, commit: bool = True) -> Optional[dict]:
 # ---------------------------------------------------------------------------
 
 def try_fire_godfather_revolver(engine, commit: bool = True) -> Optional[dict]:
-    """教父左轮：对[目标]打出 30%自身血限×本场使用次数 的【必中】伤害。
+    """教父左轮：对[目标]造成 30%自身血限×本场使用次数 的伤害。
 
     每场 6 发（[战始]回满），不占用出手。能打死就打血最少，否则打血最多。
     """

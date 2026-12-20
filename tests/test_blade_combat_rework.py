@@ -1,4 +1,6 @@
-"""白刃战分刀、招架（【庇护】衍生道纹·逐击，2026-12-06 裁定）与法术阶级出手成本。"""
+"""阴阳分配契约与已废止逐击闪避接口回归。"""
+import pytest
+
 from engine.models import DaoWen, DaoWenInstance, Entity
 from tests.test_reincarnator_basic_attack import _engine
 from tests.attack_support import resolve_attack
@@ -38,15 +40,10 @@ def test_attack_rejects_damage_over_snapshot_budget():
     assert not r["success"] and "超过上限X²=64" in r["error"], r
 
 
-def _grant_parry(entity):
-    entity.dao_wen["招架"] = DaoWenInstance(
-        DaoWen(name="招架", formula="招架X", cost_type="消耗", cost_formula="X",
-               effect_formula=""), x_free=True)
-
-
-
-def test_dodge_still_cancels_attack_for_a_certain_speed_cost():
-    e = _engine("dodge_certain", blood_points=1, speed_points=8, mana_points=16)
+def test_resolve_attack_has_no_retired_dodge_parameter():
+    e = _engine("retired_dodge", blood_points=1, speed_points=8, mana_points=16)
     m = _target(e, speed=4)
-    r = e.combat.resolve_attack(e.state.player, m, dodge=True, allocated_damage=20)
-    assert r["dodge_success"] and m.current_hp == 200 and m.current_speed == 3
+    before = (m.current_hp, m.current_speed)
+    with pytest.raises(TypeError, match="dodge"):
+        e.combat.resolve_attack(e.state.player, m, dodge=True, allocated_damage=20)
+    assert (m.current_hp, m.current_speed) == before

@@ -76,7 +76,7 @@ def _resolve_monster_turn_one(e, skip_refs: set):
     dao = None
     option = _pick_monster_daowen(e, actor) if actor["daowen_options"] else None
     if option is not None:
-        dao = {"name": option["name"], "dodge": False, "blood_shadow": False,
+        dao = {"name": option["name"],
                "trigger_spell_choices": {holder: {sp["spell_name"]: {"use": False}
                                                   for sp in spells}
                                          for holder, spells in option.get("trigger_spell_options", {}).items()}}
@@ -84,16 +84,16 @@ def _resolve_monster_turn_one(e, skip_refs: set):
             dao["target_ref"] = pick_monster_daowen_target(e, actor["actor_ref"], option)
             from engine.monster_phase_submit import choose_daowen_extras
             choose_daowen_extras(option, dao)
-        if option["dodge_submission"] == "per_target":
-            from sim.monster_targets import pick_wave_dodge_targets
-            dao["dodge_targets"] = pick_wave_dodge_targets(option)
+        if option["target_submission"] == "per_target":
+            from sim.monster_targets import pick_wave_targets
+            dao["targets"] = pick_wave_targets(option)
     from engine.ai_tactics import choose_attack_target
     refs = e.combat._combat_entity_refs()
     target_ref = choose_attack_target(actor["attack_target_options"], refs)
     target_option = next((o for o in actor["attack_target_options"] if o["ref"] == target_ref), None)   # 无合法攻击目标时为None（引擎prepare已置base_attack_actions=0）
     attacks = []
     for _ in range(actor["base_attack_actions"]):
-        hits = [{"target_ref": target_ref, "dodge": False, "blood_shadow": False,
+        hits = [{"target_ref": target_ref,
                  "spell_choices": _decline_spells(target_option)}
                 for _ in range(actor["base_hits_per_attack"])]
         attacks.append({"hits": hits})
@@ -132,7 +132,7 @@ def _resolve_monster_turn_one(e, skip_refs: set):
         previous_counts.add(count)
         for attack in choice["attack_actions"]:
             template = (attack["hits"][0] if attack["hits"] else {
-                "target_ref": target_ref, "dodge": False, "blood_shadow": False,
+                "target_ref": target_ref,
                 "spell_choices": _decline_spells(target_option)})
             attack["hits"] = [copy.deepcopy(template) for _ in range(count)]
     return r, actor["actor_ref"]

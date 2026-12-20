@@ -507,8 +507,7 @@ def _execute(action: str, params: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def _monster_choices(engine: GameEngine, actors: list[dict],
-                     dodge_refs: set[str]) -> list[dict]:
+def _monster_choices(engine: GameEngine, actors: list[dict]) -> list[dict]:
     """把 prepare 快照转成合法提交。
 
     与 sim 助手同一口径，但**即使每次攻击的击数为 0 也要交出对应组数的
@@ -543,10 +542,8 @@ def _monster_choices(engine: GameEngine, actors: list[dict],
         else:
             target_option = targets[0]
             base_spells = decline_reaction_spell_choices(target_option)
-            dodge = actor["actor_ref"] in dodge_refs
             attack_actions = [
-                {"hits": [{"target_ref": target_option["ref"], "dodge": dodge,
-                           "blood_shadow": False,
+                {"hits": [{"target_ref": target_option["ref"],
                            "spell_choices": json.loads(json.dumps(base_spells))}
                           for _ in range(hit_count)]}
                 for _ in range(action_count)
@@ -583,8 +580,7 @@ def _manual_monster_choices(engine: GameEngine, actors: list[dict],
                 target_ref = None  # daowen_submission 回落到首个合法目标
         choices.append({"actor_ref": actor["actor_ref"],
                         "daowen": daowen_submission(
-                            option, target_ref=target_ref,
-                            dodge=bool(params.get("dodge"))),
+                            option, target_ref=target_ref),
                         "attack_actions": []})
     return choices
 
@@ -644,11 +640,10 @@ def _ui_monster_phase(params: dict[str, Any]) -> dict[str, Any]:
         except ValueError as exc:
             return {"success": False, "error": str(exc)}
     else:
-        choices = _monster_choices(engine, actors, set(params.get("dodge_refs") or []))
+        choices = _monster_choices(engine, actors)
     result = engine.execute_action("resolve_monster_phase",
                                    {"token": token, "choices": choices})
-    if not result.get("success"):
-        result["error"] = (result.get("error") or "") + "（闪避可能超出速度预算；取消闪避后重试）"
+
     _log(_describe("resolve_monster_phase", params, result))
     return result
 

@@ -19,7 +19,7 @@ def setup(suffix):
 def cast(e, t, x=2, **kw):
     return e.execute_action('use_daowen', {
         'daowen_name': '回响', 'x': x, 'target': t.name,
-        'dodge': False, 'blood_shadow': False, **kw})
+          **kw})
 
 
 def test_api_pays_five_x_and_only_extends_selected_status():
@@ -147,7 +147,7 @@ def test_instant_spell_step_carries_explicit_status_selection():
     t.status_effects.extend([StatusEffect('甲', 2), StatusEffect('乙', 5)])
     execution = e.combat.build_instant_execution(
         p, '发动回响X于目标', t,
-        [{'x': 2, 'dodge': False, 'status_index': 1}],
+        [{'x': 2,  'status_index': 1}],
         e.combat._combat_entity_refs())
     execution.run_all()
     assert p.current_mana == 90

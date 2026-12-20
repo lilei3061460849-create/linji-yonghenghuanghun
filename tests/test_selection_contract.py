@@ -48,18 +48,24 @@ def test_selection_records_target_before_shelter_blocks_effect():
     assert result["blocked_by"] == "shelter"
 
 
-def test_out_of_turn_active_action_gate_distinguishes_automatic_effects():
+def test_out_of_turn_daowen_gate_exempts_other_actions_and_automatic_effects():
     combat, player, enemy = make_combat()
     enemy.status_effects.append(StatusEffect(
         name="必中", value=1, remaining_rounds=2, source="test"))
-    assert combat.out_of_turn_active_action_blocked(enemy, out_of_turn=True)
+    assert combat.out_of_turn_active_action_blocked(
+        enemy, out_of_turn=True, action_kind="use_daowen")
+    assert combat.out_of_turn_active_action_blocked(
+        enemy, out_of_turn=True, action_kind="reaction_spell")
+    assert not combat.out_of_turn_active_action_blocked(
+        enemy, out_of_turn=True, action_kind="use_relic")
     selected = combat.resolve_selection_sequence(player, [enemy]).results[0]
     assert selected["target_has_bizhong"] is True
     assert selected["bizhong_consumed"] is False
+    assert selected["oot_blocked"] is False
     assert not combat.out_of_turn_active_action_blocked(
-        enemy, out_of_turn=True, automatic=True)
+        enemy, out_of_turn=True, automatic=True, action_kind="reaction_spell")
     assert not combat.out_of_turn_active_action_blocked(
-        enemy, out_of_turn=False)
+        enemy, out_of_turn=False, action_kind="use_daowen")
 
 
 def test_noncombat_candidate_is_not_recorded_as_an_actual_selection():

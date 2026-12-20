@@ -56,7 +56,7 @@ def test_lamp_zero_from_fatigue_grants_nothing(tmp_path):
 
 
 def test_lamp_zero_from_mana_payment_grants_15(tmp_path):
-    """边界：支付法力到0，归零句+15；闪避本身不再触发3点格挡。"""
+    """边界：支付法力到0，归零句+15格挡。"""
     e = _engine(tmp_path, "bell_dodge")
     begin_battle(e)
     p, m = e.state.player, e.state.enemies[0]
@@ -66,10 +66,7 @@ def test_lamp_zero_from_mana_payment_grants_15(tmp_path):
     e.combat.pay_numeric_cost(p, "法力", 1)
     assert p.current_mana == 0
     assert p.shield == 15, "当前法力归零：+15格挡"
-    # 闪避句已按批次一裁定移除：闪避本身不再补3点格挡。
-    p.current_speed = 2
-    e.combat._spend_dodge_speed(p, relic_target_ref="enemy:0")
-    assert p.current_speed < 2 and p.shield == 15
+    assert not hasattr(e.combat, "_spend_dodge_speed")
 
 
 def test_lamp_already_zero_does_not_regrant(tmp_path):

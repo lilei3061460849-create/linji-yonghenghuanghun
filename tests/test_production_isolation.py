@@ -8,7 +8,7 @@
 2. **无继承、无兜底**：AIPlayer 不继承 TacticalAI，也没有 tactical_combat 分支；
    LLM 提交失败/非法时不会静默改走规则 AI。
 3. **缺失即证明**：在 engine.ai_tactics 与 engine.ai_preview 被屏蔽（import 直接
-   失败）时，正式路径仍能导入、决策、并调用引擎内的闪避启发式。
+   失败）时，正式路径仍能导入、决策；退役的闪避启发式不再进入生产调用链。
 4. **实验工具保留**：TacticalAI / sim 侧入口仍可用（它们只是被隔离，不是被删除）。
 5. **运行期提示词不含过时知识**：`SYSTEM_PROMPT` 不得把"每回合固定 2 次"当成 AI 契约，
    必须按"动作槽位"描述、并且明确要求 AI 不要自己展开循环/预演引擎。
@@ -159,7 +159,6 @@ def test_production_path_imports_and_decides_with_experimental_ai_blocked(tmp_pa
 
         from engine.api import GameEngine
         from engine.ai_player import AIBackend, AIDecision, AIPlayer
-        from engine.ai_rules import choose_dodge
         from tests.setup_support import begin_battle, begin_round, finish_initial_daowen
 
         root = Path(sys.argv[1])
@@ -186,14 +185,6 @@ def test_production_path_imports_and_decides_with_experimental_ai_blocked(tmp_pa
         assert result["result"]["success"], result
         assert result["action"] == "skip"
 
-        class _Target:
-            is_alive = True
-            current_speed = 5
-            blood_limit = 40
-            def has_status(self, name):
-                return False
-
-        assert choose_dodge(None, 30, entity=_Target()) is True
         for name in BLOCKED:
             assert name not in sys.modules, name
         print("ISOLATED_OK")
@@ -205,15 +196,16 @@ def test_production_path_imports_and_decides_with_experimental_ai_blocked(tmp_pa
     assert "ISOLATED_OK" in proc.stdout
 
 
-def test_experimental_rule_ai_is_kept_but_separated():
-    """契约4：实验工具保留——TacticalAI 与 choose_dodge 再导出仍可用。"""
-    from engine.ai_tactics import TacticalAI, choose_dodge
-    from engine.ai_rules import choose_dodge as production_choose_dodge
+def test_experimental_rule_ai_is_kept_without_retired_dodge_decider():
+    """契约4：实验工具保留；战斗决策层不再导出已废止的闪避选择器。"""
+    from engine.ai_tactics import TacticalAI
+    from engine import ai_tactics, ai_rules
     from sim import optional_actions, monster_targets, ally_targets
 
-    assert choose_dodge is production_choose_dodge, "闪避启发式应只有一份实现"
     assert callable(TacticalAI)
-    assert callable(monster_targets.pick_wave_dodge_targets)
+    assert not hasattr(ai_tactics, "choose_dodge")
+    assert not hasattr(ai_rules, "choose_dodge")
+    assert callable(monster_targets.pick_wave_targets)
     assert callable(optional_actions.battle_start_relic_choices)
     assert callable(ally_targets.pick_ally_daowen_x)
     assert optional_actions.battle_start_relic_choices is \

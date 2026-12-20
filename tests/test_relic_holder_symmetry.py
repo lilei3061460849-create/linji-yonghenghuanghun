@@ -132,6 +132,7 @@ def _tonghunbi_setup(*, b_holds_pen=True):
 
 
 def _cast_by_rival(engine):
+    engine.state.duel_turn = "opponent_side"  # 本用例隔离遗物持有者对称结算
     return engine.execute_action("use_resonance", {
         "actor_ref": "enemy:0", "source_daowen": "杀伐", "resonance_type": "反转",
         "target_ref": "player:0", "second_target_ref": "friend:0",

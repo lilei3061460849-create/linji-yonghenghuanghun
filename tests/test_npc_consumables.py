@@ -100,10 +100,10 @@ def test_wanjunyin_owned_by_npc_and_never_borrowed_from_player():
     npc.consumables = [item("万钧印")]
     assert combat._wanjunyin_holder(npc)
     # 按物品索引=持有者选择：不显式请求（wanjunyin=True）不改道、不耗耐久。
-    combat.resolve_attack(combat.state.player, npc, dodge=False, 
+    combat.resolve_attack(combat.state.player, npc,
                           spell_choices={"before": {}, "after": {}})
     assert npc.consumables[0].current_uses == 2
-    combat.resolve_attack(combat.state.player, npc, dodge=False, 
+    combat.resolve_attack(combat.state.player, npc,
                           spell_choices={"before": {}, "after": {}},
                           wanjunyin=True)
     assert npc.consumables[0].current_uses == 1
@@ -150,7 +150,7 @@ def monster_submission():
     # 交替出手：一次提交＝一个行动（发放道纹时不再捆绑攻击组）；
     # 消耗品在怪物真正出手时自动结算，与提交的是攻击还是道纹无关。
     choice = {"actor_ref": ref,
-              "daowen": {"name": "烁金", "dodge": False, "blood_shadow": False,
+              "daowen": {"name": "烁金",
                          "trigger_spell_choices": {}, "target_ref": "player:0"},
               "attack_actions": []}
     return e, prep, choice

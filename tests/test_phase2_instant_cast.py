@@ -135,7 +135,7 @@ def test_instant_single_step():
     hp0, mana0, used0 = foe.current_hp, player.current_mana, player.actions_used_this_round
     snap0 = _spell_snapshot(player)
 
-    resp = _cast(engine, "发动杀伐X于目标", [{"x": 2, "dodge": False}], target=foe)
+    resp = _cast(engine, "发动杀伐X于目标", [{"x": 2, }], target=foe)
 
     assert resp["success"], resp
     r = resp["result"]
@@ -170,7 +170,7 @@ def test_instant_two_steps_consume_tier_actions():
     used0 = player.actions_used_this_round
 
     resp = _cast(engine, "发动杀伐X于目标→发动再生X于自身",
-                 [{"x": 1, "dodge": False}, {"x": 1}], target=foe)
+                 [{"x": 1, }, {"x": 1}], target=foe)
 
     assert resp["success"], resp
     assert _statuses(resp) == [STEP_COMPLETED, STEP_COMPLETED]
@@ -185,7 +185,7 @@ def test_instant_three_steps_consume_tier_actions():
     player.add_status(StatusEffect(name="疯狂", remaining_rounds=1, value=1, source="test"))
     used0 = player.actions_used_this_round
     resp = _cast(engine, "发动杀伐X于目标→发动再生X于自身→发动庇护X于自身",
-                 [{"x": 1, "dodge": False}, {"x": 1}, {"x": 1}], target=foe)
+                 [{"x": 1, }, {"x": 1}, {"x": 1}], target=foe)
     assert resp["success"], resp
     assert len(resp["result"]["step_results"]) == 3
     # 3步=3种道纹=3阶 → 扣3次出手（旧口径"仍只扣1次"已废）
@@ -210,7 +210,7 @@ def test_instant_each_step_uses_its_own_x(monkeypatch):
     mana0, hp0 = player.current_mana, player.current_hp
 
     resp = _cast(engine, "发动杀伐X于目标→发动再生X于自身",
-                 [{"x": 2, "dodge": False}, {"x": 3}], target=foe)
+                 [{"x": 2, }, {"x": 3}], target=foe)
 
     assert resp["success"], resp
     assert seen == [("杀伐", 2), ("再生", 3)]
@@ -233,7 +233,7 @@ def test_instant_second_step_mana_insufficient_keeps_first():
     hp_foe0, hp0 = foe.current_hp, player.current_hp
 
     resp = _cast(engine, "发动杀伐X于目标→发动再生X于自身",
-                 [{"x": 3, "dodge": False}, {"x": 2}], target=foe)
+                 [{"x": 3, }, {"x": 2}], target=foe)
 
     assert resp["success"], resp  # 施法动作本身发生了；不是异常
     assert _statuses(resp) == [STEP_COMPLETED, STEP_INTERRUPTED]
@@ -257,7 +257,7 @@ def test_instant_first_step_mana_insufficient_stops():
     hp_foe0, hp0, used0 = foe.current_hp, player.current_hp, player.actions_used_this_round
 
     resp = _cast(engine, "发动杀伐X于目标→发动再生X于自身",
-                 [{"x": 3, "dodge": False}, {"x": 1}], target=foe)
+                 [{"x": 3, }, {"x": 1}], target=foe)
 
     assert resp["success"], resp
     assert _statuses(resp) == [STEP_INTERRUPTED]  # 第二步根本没有结果
@@ -281,7 +281,7 @@ def test_instant_does_not_create_binding():
     for _ in range(2):
         player.actions_used_this_round = 0
         resp = _cast(engine, "发动杀伐X于目标→发动再生X于自身",
-                     [{"x": 1, "dodge": False}, {"x": 1}], target=foe, name="试刃")
+                     [{"x": 1, }, {"x": 1}], target=foe, name="试刃")
         assert resp["success"], resp
 
     assert [s.to_dict() for s in player.spells] == spells_before
@@ -302,8 +302,8 @@ def test_instant_target_roles_match_existing_semantics():
     refs = combat._combat_entity_refs()
     execution = combat.build_instant_execution(
         player, "发动杀伐X于目标→发动再生X于自身→发动庇护X于施法者→发动杀伐X于任意目标",
-        foe, [{"x": 1, "dodge": False}, {"x": 1}, {"x": 1},
-              {"x": 1, "target_ref": _ref(engine, foe), "dodge": False}], refs)
+        foe, [{"x": 1, }, {"x": 1}, {"x": 1},
+              {"x": 1, "target_ref": _ref(engine, foe), }], refs)
     assert execution.definition.trigger == TriggerType.IMMEDIATE
     assert execution.definition.lifecycle == Lifecycle.INSTANT
     from engine.spell_dsl import iter_action_steps
@@ -326,7 +326,7 @@ def test_instant_flying_target_rejected_without_consuming_action():
     player, foe = engine.state.player, engine.state.enemies[0]
     foe.is_flying = True
     used0 = player.actions_used_this_round
-    resp = _cast(engine, "发动杀伐X于目标", [{"x": 1, "dodge": False}], target=foe)
+    resp = _cast(engine, "发动杀伐X于目标", [{"x": 1, }], target=foe)
     assert not resp["success"]
     assert player.actions_used_this_round == used0
 
@@ -347,7 +347,7 @@ def test_instant_stress_three_steps_third_interrupted():
     hp_foe0, hp0 = foe.current_hp, player.current_hp
 
     resp = _cast(engine, "发动杀伐X于目标→发动再生X于自身→发动杀伐X于目标",
-                 [{"x": 2, "dodge": False}, {"x": 3}, {"x": 1, "dodge": False}], target=foe)
+                 [{"x": 2, }, {"x": 3}, {"x": 1, }], target=foe)
 
     assert resp["success"], resp  # 没有因为总费用 6>5 在提交时被整体拒绝
     assert _statuses(resp) == [STEP_COMPLETED, STEP_COMPLETED, STEP_INTERRUPTED]
@@ -369,7 +369,7 @@ def test_instant_second_step_reads_real_mana_after_first():
     hp_foe0 = foe.current_hp
     used0 = player.actions_used_this_round
     resp = _cast(engine, "发动聚能X于自身→发动杀伐X于目标",
-                 [{"x": 2}, {"x": 2, "dodge": False}], target=foe)
+                 [{"x": 2}, {"x": 2, }], target=foe)
     assert resp["success"], resp
     assert _statuses(resp) == [STEP_COMPLETED, STEP_COMPLETED]
     assert resp["result"]["step_results"][0]["mana_gained"] == nominal  # 报告条文值，到账按法限封顶
@@ -385,7 +385,7 @@ def test_execution_interrupts_when_daowen_becomes_unusable():
     refs = combat._combat_entity_refs()
     execution = combat.build_instant_execution(
         player, "发动杀伐X于目标→发动再生X于自身", foe,
-        [{"x": 1, "dodge": False}, {"x": 1}], refs)
+        [{"x": 1, }, {"x": 1}], refs)
     # 模拟第一步之后再生被封印：在执行期由 Execution 自己检测为正常中断
     original = combat._execute_single_daowen_step
 
@@ -418,7 +418,7 @@ def test_instant_routes_through_single_step_core(monkeypatch):
 
     monkeypatch.setattr(engine.combat, "_execute_single_daowen_step", spy)
     resp = _cast(engine, "发动杀伐X于目标→发动再生X于自身",
-                 [{"x": 1, "dodge": False}, {"x": 1}], target=foe)
+                 [{"x": 1, }, {"x": 1}], target=foe)
     assert resp["success"]
     assert calls == ["杀伐", "再生"]
 
@@ -428,11 +428,11 @@ def test_instant_routes_through_single_step_core(monkeypatch):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("flow,steps,why", [
-    ("发动杀伐X于目标→循环", [{"x": 1, "dodge": False}], "max_iterations 非整数"),
-    ("发动杀伐X于目标→循环", [{"x": 1, "dodge": False}], "max_iterations 超安全阀"),
-    ("发动杀伐X于目标→发动再生X于自身", [{"x": 1, "dodge": False}], "步数不完整"),
-    ("发动杀伐X于目标", [{"x": 0, "dodge": False}], "X 非法"),
-    ("发动杀伐X于目标", [{"x": 1, "dodge": "no"}], "dodge 非布尔"),
+    ("发动杀伐X于目标→循环", [{"x": 1, }], "max_iterations 非整数"),
+    ("发动杀伐X于目标→循环", [{"x": 1, }], "max_iterations 超安全阀"),
+    ("发动杀伐X于目标→发动再生X于自身", [{"x": 1, }], "步数不完整"),
+    ("发动杀伐X于目标", [{"x": 0, }], "X 非法"),
+    ("发动杀伐X于目标", [{"x": 1, "dodge": False}], "已废止的dodge字段"),
     ("发动不存在X于目标", [{"x": 1}], "非法 AST"),
     ("", [], "空流程"),
 ])
@@ -448,6 +448,8 @@ def test_instant_contract_errors_reject_without_side_effects(flow, steps, why):
         extra["max_iterations"] = 10 ** 9
     resp = _cast(engine, flow, steps, target=foe, **extra)
     assert not resp["success"], why
+    if "dodge" in why:
+        assert "已废止" in resp.get("error", ""), resp
     assert player.actions_used_this_round == used0
     assert player.current_mana == mana0 and foe.current_hp == hp0
 
@@ -474,7 +476,6 @@ def test_trigger_immediate_parsed_and_old_triggers_unchanged():
         "目标发动道纹前": "目标发动道纹前",
         "战斗开始时": "战始", "战终": "战终", "回始": "回始", "回终": "回终",
         "敌回始": "敌回始", "敌回终": "敌回终", "自身回合结束": "自身回合结束",
-        "闪避时": "闪避时",
     }
     for text, canon in expected.items():
         assert parse_trigger(text) == canon, text
@@ -527,7 +528,7 @@ def test_cast_kind_daowen_unchanged():
     player, foe = engine.state.player, engine.state.enemies[0]
     used0, hp0 = player.actions_used_this_round, foe.current_hp
     resp = engine.execute_action("cast", {"kind": "daowen", "daowen_name": "杀伐", "x": 1,
-                                          "target_ref": _ref(engine, foe), "dodge": False,
+                                          "target_ref": _ref(engine, foe),
                                           "trigger_spell_choices": {}})
     assert resp["success"], resp
     assert foe.current_hp < hp0
@@ -556,12 +557,12 @@ def _zyzq_choices(engine, foe):
     """按 prepare 给出的结构，为持有【咎由自取】的敌人提交 use=True 的反应。"""
     prepared = engine.combat.prepare_daowen_trigger_spells(engine.state.player)
     ref = _ref(engine, foe)
-    steps = [{"x": 1, "target_ref": s["target_ref"], "dodge": False}
+    steps = [{"x": 1, "target_ref": s["target_ref"], }
              for s in prepared[ref][0]["steps"]]
     return {ref: {"咎由自取": {"use": True, "steps": steps}}}
 
 
-def test_each_instant_step_triggers_target_before_daowen_reactions():
+def test_instant_step_reaction_requires_a_hostile_target_selection():
     engine = _setup("p2_zyzq", mana=10)
     player, foe = engine.state.player, engine.state.enemies[0]
     _give(foe, "坠落", "杀伐", "连击")
@@ -571,16 +572,17 @@ def test_each_instant_step_triggers_target_before_daowen_reactions():
     choices = _zyzq_choices(engine, foe)
 
     resp = _cast(engine, "发动杀伐X于目标→发动再生X于自身",
-                 [{"x": 1, "dodge": False, "trigger_spell_choices": choices},
+                 [{"x": 1,  "trigger_spell_choices": choices},
                   {"x": 1, "trigger_spell_choices": choices}], target=foe)
 
     assert resp["success"], resp
     sr = resp["result"]["step_results"]
     assert [s["status"] for s in sr] == [STEP_COMPLETED, STEP_COMPLETED]
-    # 两步各自触发了一次咎由自取（每一步都是一次"发动道纹"）
-    for s in sr:
-        assert any(log.get("daowen") == "杀伐" and log.get("execution")
-                   for log in s["trigger_spell_logs"]), s
+    # 只有第一步实际选中对方时开启「目标发动道纹前」响应；第二步以自身为目标，
+    # 不应将对方误当成响应者。
+    assert any(log.get("daowen") == "杀伐" and log.get("execution")
+               for log in sr[0]["trigger_spell_logs"]), sr[0]
+    assert sr[1]["trigger_spell_logs"] == []
     assert foe.current_mana < 20            # 反应方照常付法力
     assert player.current_hp < hp0 + 4      # 被反应打了（再生 4 点也没补回来）
 
@@ -596,7 +598,7 @@ def test_instant_caster_killed_by_reaction_is_normal_interrupt():
     used0, foe_hp0 = player.actions_used_this_round, foe.current_hp
 
     resp = _cast(engine, "发动杀伐X于目标→发动再生X于自身",
-                 [{"x": 1, "dodge": False, "trigger_spell_choices": choices},
+                 [{"x": 1,  "trigger_spell_choices": choices},
                   {"x": 1, "trigger_spell_choices": choices}], target=foe)
 
     assert resp["success"], resp
@@ -615,7 +617,7 @@ def test_instant_missing_trigger_choices_rejected_without_consuming_action():
     _give(foe, "坠落", "杀伐", "连击")
     foe.spells.append(engine.combat.spell_definition(foe, "咎由自取"))
     used0 = player.actions_used_this_round
-    resp = _cast(engine, "发动杀伐X于目标", [{"x": 1, "dodge": False}], target=foe)
+    resp = _cast(engine, "发动杀伐X于目标", [{"x": 1, }], target=foe)
     assert not resp["success"]
     assert "trigger_spell_choices" in resp["error"]
     assert player.actions_used_this_round == used0
@@ -634,7 +636,7 @@ def test_instant_silence_mask_interrupts_cost_daowen_step():
     # 因此这里用真付生命代价的【燃命】作为第二步，验证拦截发生在单步前置里。
     _give(player, "燃命")
     resp = _cast(engine, "发动杀伐X于目标→发动燃命X于自身",
-                 [{"x": 1, "dodge": False}, {"x": 1}], target=foe)
+                 [{"x": 1, }, {"x": 1}], target=foe)
     assert resp["success"], resp
     sr = resp["result"]["step_results"]
     assert [s["status"] for s in sr] == [STEP_COMPLETED, STEP_INTERRUPTED]
@@ -651,7 +653,7 @@ def test_instant_buymai_shards_insufficient_is_normal_interrupt():
     engine.state.shards = 0
     used0 = player.actions_used_this_round
     resp = _cast(engine, "发动买命X于目标",
-                 [{"x": 1, "dodge": False}], target=foe)
+                 [{"x": 1, }], target=foe)
     assert resp["success"], resp
     assert resp["result"]["step_results"][0]["reason"] == REASON_SHARDS_INSUFFICIENT
     assert resp["result"]["execution_status"] == EXECUTION_INTERRUPTED
@@ -665,7 +667,7 @@ def test_instant_buymai_pays_shards_like_use_daowen():
     _give(player, "买命")
     engine.state.fake_shards = 60
     resp = _cast(engine, "发动买命X于目标",
-                 [{"x": 5, "dodge": False}], target=foe)
+                 [{"x": 5, }], target=foe)
     assert resp["success"], resp
     assert resp["result"]["execution_status"] == EXECUTION_COMPLETED
     assert engine.state.fake_shards == 55  # 60 - 5

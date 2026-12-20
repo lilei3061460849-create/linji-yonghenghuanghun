@@ -109,7 +109,7 @@ def _legal_hits(engine, prep, actor):
     hits_per = max(0, engine.state.enemies[int(actor.split(":", 1)[1])].attack_count)
     target_ref = a["attack_target_options"][0]["ref"]
     target_option = next(t for t in a["attack_target_options"] if t["ref"] == target_ref)
-    return [{"hits": [{"target_ref": target_ref, "dodge": False, "blood_shadow": False,
+    return [{"hits": [{"target_ref": target_ref,
                        "spell_choices": _decline_spells(target_option)}
                       for _ in range(hits_per)]}
             for _ in range(a["base_attack_actions"])]
@@ -124,13 +124,13 @@ def test_illegal_hits_count_rolls_back_all_side_effects():
     # 合法道纹 + 攻击只提交 1 次命中（schema 要求 2 次以上）→ 执行阶段动态失败
     choice = {
         "actor_ref": actor,
-        "daowen": {"name": "烁金", "dodge": False, "blood_shadow": False,
+        "daowen": {"name": "烁金",
                    "trigger_spell_choices": {}, "target_ref": "player:0"},
-        "attack_actions": [{"hits": [{"target_ref": "player:0", "dodge": False,
-                                      "blood_shadow": False,
+        "attack_actions": [{"hits": [{"target_ref": "player:0",
+
                                       "spell_choices": {"before": {}, "after": {}}},
-                                     {"target_ref": "player:0", "dodge": False,
-                                      "blood_shadow": False,
+                                     {"target_ref": "player:0",
+
                                       "spell_choices": {"before": {}, "after": {}}}]}],
     }
     with pytest.raises(ValueError):
@@ -149,10 +149,10 @@ def test_illegal_attack_actions_count_no_side_effects():
     # 2026-12-09：base_attack_actions 恒为 0，任何攻击组提交都是非法输入
     choice = {
         "actor_ref": actor,
-        "daowen": {"name": "烁金", "dodge": False, "blood_shadow": False,
+        "daowen": {"name": "烁金",
                    "trigger_spell_choices": {}, "target_ref": "player:0"},
-        "attack_actions": [{"hits": [{"target_ref": "player:0", "dodge": False,
-                                      "blood_shadow": False,
+        "attack_actions": [{"hits": [{"target_ref": "player:0",
+
                                       "spell_choices": {"before": {}, "after": {}}}]}],
     }
     with pytest.raises(ValueError):
@@ -175,7 +175,7 @@ def test_illegal_dodge_no_speed_rolls_back():
 
     choice = {
         "actor_ref": actor,
-        "daowen": {"name": "不存在的道纹", "dodge": False, "blood_shadow": False,
+        "daowen": {"name": "不存在的道纹",
                    "trigger_spell_choices": {}, "target_ref": "player:0"},
         "attack_actions": [],
     }
@@ -203,7 +203,7 @@ def test_repeated_daowen_this_round_is_legal():
 
     choice = {
         "actor_ref": actor,
-        "daowen": {"name": "烁金", "dodge": False, "blood_shadow": False,
+        "daowen": {"name": "烁金",
                    "trigger_spell_choices": {}, "target_ref": "player:0"},
         "attack_actions": [],
     }
@@ -222,13 +222,13 @@ def test_api_level_failure_leaves_no_side_effects():
 
     choice = {
         "actor_ref": actor,
-        "daowen": {"name": "烁金", "dodge": False, "blood_shadow": False,
+        "daowen": {"name": "烁金",
                    "trigger_spell_choices": {}, "target_ref": "player:0"},
-        "attack_actions": [{"hits": [{"target_ref": "player:0", "dodge": False,
-                                      "blood_shadow": False,
+        "attack_actions": [{"hits": [{"target_ref": "player:0",
+
                                       "spell_choices": {"before": {}, "after": {}}},
-                                     {"target_ref": "player:0", "dodge": False,
-                                      "blood_shadow": False,
+                                     {"target_ref": "player:0",
+
                                       "spell_choices": {"before": {}, "after": {}}}]}],
     }
     res = e.execute_action("resolve_monster_phase",
@@ -253,7 +253,7 @@ def test_legal_submission_behavior_unchanged():
 
     dao_choice = {
         "actor_ref": actor,
-        "daowen": {"name": "烁金", "dodge": False, "blood_shadow": False,
+        "daowen": {"name": "烁金",
                    "trigger_spell_choices": {}, "target_ref": "player:0"},
         "attack_actions": [],
     }
@@ -269,7 +269,7 @@ def test_legal_submission_behavior_unchanged():
     prep2 = e.combat.prepare_monster_phase()
     repeat_choice = {
         "actor_ref": actor,
-        "daowen": {"name": "烁金", "dodge": False, "blood_shadow": False,
+        "daowen": {"name": "烁金",
                    "trigger_spell_choices": {}, "target_ref": "player:0"},
         "attack_actions": [],
     }

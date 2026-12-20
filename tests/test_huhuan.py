@@ -43,7 +43,7 @@ def _cast(engine, *, x=3, actor_ref=""):
     return engine.execute_action("use_daowen", {
         **extra, "daowen_name": "呼唤", "x": x,
         "target_ref": "enemy:0" if actor_ref else "player:0",
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+          "trigger_spell_choices": {},
     })
 
 

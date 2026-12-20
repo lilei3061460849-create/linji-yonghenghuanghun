@@ -499,8 +499,6 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             applied.append("法限2")
             engine.state.shards += 25
             applied.append("获得25碎片")
-            engine.state.event_modifiers["next_battle_no_dodge"] = True
-            applied.append("下一场首回合敌人非必中攻击无法闪避")
             return {"applied": applied, "instructions": instructions}
         # 选项3避让旁观：无事发生
 

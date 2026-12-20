@@ -149,7 +149,7 @@ def run_smoke():
         DP.record_speech(perspective_entries, e.state.current_round, "贾希希", "看好了，我要反击了！")
         r3 = e.execute_action("use_daowen", {
             "actor_ref": "enemy:0", "daowen_name": "杀伐", "x": 8, "target_ref": "player:0",
-            "dodge": False, "blood_shadow": False})
+             })
         assert r3["success"], r3
         DP.record_daowen(perspective_entries, e.state.current_round,
                          actor_side="opponent_side", actor_name="贾希希", result=r3,

@@ -79,9 +79,9 @@ def _add_friend(e: GameEngine, name: str = "乙") -> Entity:
 
 def _cast(e: GameEngine, x: int, refs: list[str]) -> dict:
     params = {"actor_ref": "player:0", "daowen_name": "波及", "x": x,
-              "target_ref": refs[0], "dodge": False, "blood_shadow": False,
+              "target_ref": refs[0],
               "trigger_spell_choices": {},
-              "dodge_targets": [{"target_ref": r, "dodge": False, "blood_shadow": False}
+              "targets": [{"target_ref": r,  }
                                 for r in refs[:x]]}
     r = e.execute_action("use_daowen", params)
     return {"x": x, "targets": list(refs[:x]), "ok": bool(r.get("success")),
@@ -128,7 +128,7 @@ def _player_level() -> dict:
         hp_before = foe.current_hp
         kill = e2.execute_action("use_daowen", {
             "actor_ref": "player:0", "daowen_name": "杀伐", "x": 3,
-            "target_ref": "enemy:0", "dodge": False, "blood_shadow": False,
+            "target_ref": "enemy:0",
             "trigger_spell_choices": {}})
         solo_full_value = {
             "wave_x1_ok": r1_solo["ok"], "kill_ok": bool(kill.get("success")),
@@ -163,7 +163,7 @@ def _monster_level() -> dict:
                                      "x": o.get("x"), "x_free": o.get("x_free"),
                                      "max_x": o.get("max_x"), "has_min_x_field": "min_x" in o,
                                      "wave_effective_x": o.get("wave_effective_x"),
-                                     "dodge_target_options": len(o.get("dodge_target_options") or [])})
+                                     "wave_target_options": len(o.get("wave_target_options") or [])})
         return opts
 
     out = {}

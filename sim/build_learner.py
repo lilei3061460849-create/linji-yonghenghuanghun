@@ -104,14 +104,14 @@ def _pick_monster_daowen(engine, actor):
 
 
 def _pick_monster_daowen_avoiding_wave(engine, actor):
-    """波及重试专用（2026-08-22）：波及的X个闪避目标冻结在 prepare 快照
+    """波及重试专用（2026-08-22）：波及的X个目标冻结在 prepare 快照
     （combat.py:4081），阶段内任一目标死亡则该道纹同 token 下永远无法结算；
     报错文案"请重新prepare_monster_phase"具误导性（pending 有效期内 prepare
     会被拒，api.py:854）——正确路径是按 api.py:3598 契约注释用同 token 换选
-    非波及备选道纹重交（dodge_submission=="per_target" 的才排除）。"""
+    非波及备选道纹重交（target_submission=="per_target" 的才排除）。"""
     opts = actor["daowen_options"]
     kept = actor["daowen_options"]
-    actor["daowen_options"] = [o for o in opts if o.get("dodge_submission") != "per_target"]
+    actor["daowen_options"] = [o for o in opts if o.get("target_submission") != "per_target"]
     try:
         picked = _pick_monster_daowen(engine, actor)
     finally:
@@ -144,8 +144,6 @@ def _trigger_spells(option, player_mana):
                     is_self = st.get("target_ref") == "player:0"
                     x = max(1, remaining - 1) if not is_self else 1
                     entry = {"x": x, "target_ref": st.get("target_ref")}
-                    if st.get("target_ref") != "player:0":
-                        entry["dodge"] = False
                     submitted.append(entry)
                     remaining -= x
             # 新契约：每个决策槽位一条 steps；老逻辑只提交一轮，故上限写1，
@@ -172,8 +170,8 @@ def _live_spell_choices(engine, actor_ref, target_ref, use, banned=()):
     combat.py:3362 校验的是结算时**实时**资格集，而 prepare 快照可能已被
     同阶段早前命中消耗——不再按快照提交，改为 prepare_spell_reactions 现场重算。
     use=True 只在持有者本阶段**最后一击**传入（早击一律弃权），于是同阶段永不
-    发生中途消耗，资格集与提交时刻恒一致（此前的"镜像引擎消耗"方案对闪避
-    概率分支无解，已放弃）。
+    发生中途消耗，资格集与提交时刻恒一致（此前的"镜像引擎消耗"方案无法
+    保证提交资格与实际响应窗口一致，已放弃）。
     banned：重试链判定的"提交法力不足"法术名集合——该法术直接弃权。
 
     步骤X记账（2026-08-23 修复"提交的法力不足"无效局）：X不再按1法力/步的
@@ -226,8 +224,6 @@ def _live_spell_choices(engine, actor_ref, target_ref, use, banned=()):
                     step_cost = _spell_step_mana_cost(engine, st.get("daowen", ""),
                                                       x, holder, target_ent)
                     entry = {"x": x, "target_ref": st.get("target_ref")}
-                    if not is_self:
-                        entry["dodge"] = False
                     submitted_steps.append(entry)
                     remaining -= step_cost
                 # 2026-10-02 契约：每步一条决策 + 单轮上限；循环由执行器拥有。
@@ -389,13 +385,11 @@ def _resolve_monster_turn(engine):
         return prepared
     if prepared["result"].get("token") is None:
         return prepared
-    from engine.ai_tactics import choose_dodge, choose_attack_target
+    from engine.ai_tactics import choose_attack_target
 
     refs_all = engine.combat._combat_entity_refs()
     hit_overrides = {}     # actor_ref → 强制命中数/出手
     spell_overrides = {}   # 阶段内资格漂移：报错给出的精确资格名表（timing → [spell]）
-    no_dodge_refs = set()  # 报错"速度不足不能闪避"的受击 ref：重交一律不闪避
-    no_dodge_all = False   # 报错"回锋刀…提交目标"：快照目标阶段内失效，全场弃闪一次
     banned_spells = set()  # 报错"提交的法力不足"的法术：后续一律弃权
     damage_budget_overrides = {}  # 道纹改变实时法力后，按resolve返回的当次预算重交
     wave_retry = False
@@ -415,25 +409,22 @@ def _resolve_monster_turn(engine):
             hold_counts[target_ref] += actor["base_attack_actions"] * hits_n
 
         choices = []
-        dodge_budget = 0
         for actor, hits_n, target_ref in per_actor:
             dao = None
             option = ((_pick_monster_daowen_avoiding_wave(engine, actor)
                        if wave_retry else _pick_monster_daowen(engine, actor))
                       if actor["daowen_options"] else None)
             if option is not None:
-                dao = {"name": option["name"], "dodge": False, "blood_shadow": False,
+                dao = {"name": option["name"],
                        "trigger_spell_choices": {holder: {sp["spell_name"]: {"use": False} for sp in spells}
                                                  for holder, spells in option.get("trigger_spell_options", {}).items()}}
                 if option["requires_target"]:
                     dao["target_ref"] = pick_monster_daowen_target(engine, actor["actor_ref"], option)
                     from engine.monster_phase_submit import choose_daowen_extras
                     choose_daowen_extras(option, dao)
-                if option["dodge_submission"] == "per_target":
-                    from sim.monster_targets import pick_wave_dodge_targets
-                    dao["dodge_targets"] = pick_wave_dodge_targets(option)
-            monster = refs_all.get(actor["actor_ref"])
-            per_hit = monster.attack_power if monster is not None else 0
+                if option["target_submission"] == "per_target":
+                    from sim.monster_targets import pick_wave_targets
+                    dao["targets"] = pick_wave_targets(option)
             target_option = next((o for o in actor["attack_target_options"]
                                   if o["ref"] == target_ref), None)   # 无合法攻击目标时为None
             # 现代逐击契约要求显式damage。先按prepare预算均分；若本 actor 的道纹
@@ -448,10 +439,6 @@ def _resolve_monster_turn(engine):
             for _ in range(actor["base_attack_actions"] if dao is None else 0):
                 hits = []
                 for hit_index in range(hits_n):
-                    want_dodge = (not no_dodge_all and target_ref not in no_dodge_refs
-                                  and choose_dodge(engine, per_hit, budget_used=dodge_budget))
-                    if want_dodge:
-                        dodge_budget += 1
                     # 持有者本阶段最后一击才声明发动；其余现场弃权
                     hold_counts[target_ref] -= 1
                     is_last_hit = hold_counts[target_ref] == 0
@@ -468,18 +455,14 @@ def _resolve_monster_turn(engine):
                                 spell_choices[_tk] = {nm: {"use": False} for nm in _names}
                     else:
                         spell_choices = _decline_spells(target_option)
-                    hit = {"target_ref": target_ref, "dodge": want_dodge,
-                           "blood_shadow": False,
+                    hit = {"target_ref": target_ref,
                            "damage": hit_damages[hit_index], "spell_choices": spell_choices}
-                    # 回锋刀：闪避触发反击必须显式提交合法敌方目标
-                    if want_dodge and target_option and target_option.get("dodge_relic_target_options"):
-                        hit["dodge_relic_target_ref"] = target_option["dodge_relic_target_options"][0]["ref"]
                     hits.append(hit)
                 attacks.append({"hits": hits})
             choices.append({"actor_ref": actor["actor_ref"], "daowen": dao,
                             "attack_actions": attacks})
 
-        choices.sort(key=lambda choice: 0 if "dodge_targets" in (choice.get("daowen") or {}) else 1)
+        choices.sort(key=lambda choice: 0 if "targets" in (choice.get("daowen") or {}) else 1)
         result = engine.execute_action("resolve_monster_phase", {
             "token": prepared["result"]["token"], "choices": choices,
         })
@@ -530,25 +513,12 @@ def _resolve_monster_turn(engine):
             if spell_overrides.get(key) != names:
                 spell_overrides[key] = names
                 continue
-        # 回锋刀：prepare 快照的回避反击目标在阶段内失效（怪死/离场），
-        # 无法定位具体持有者——全场弃闪重交一次（弃闪则不触发回锋刀）。
-        if "回锋刀" in err and not no_dodge_all:
-            no_dodge_all = True
-            continue
         # 法术提交/结算法力不足（阶段内法力被同阶段早前结算抽干/多法术共享池
         # 超支）：该法术本场后续一律弃权（use=False 是合法提交），立即重试。
         m = _re.search(r"法术(?:【)?([^】提交结算]+?)(?:】)?(?:提交|结算)时?的?法力不足", err)
         if m and m.group(1) not in banned_spells:
             banned_spells.add(m.group(1))
             continue
-        # 闪避预算漂移：结算时刻速度被同阶段早前结算压到 0，该目标重交一律不闪避
-        m = _re.search(r"(.+?)速度不足，不能选择闪避", err)
-        if m:
-            tref = next((r for r, ent in refs_all.items()
-                         if getattr(ent, "name", None) == m.group(1)), None)
-            if tref and tref not in no_dodge_refs:
-                no_dodge_refs.add(tref)
-                continue
         # spell_choices 资格集漂移等其余失败：主路径已是现场重算，重试意义有限，
         # 再走一轮（live 重算会带上结算后的最新资格集）
         if attempts < max_attempts:
@@ -907,7 +877,7 @@ def _activity_sources(value, out: set[str]) -> None:
             elif isinstance(candidate, list):
                 out.update(x for x in candidate if isinstance(x, str) and x)
         for key in ("calculation", "execution", "effects", "trigger_spell_logs",
-                    "dodge", "daowen_ctx", "ctx", "result"):
+                    "daowen_ctx", "ctx", "result"):
             if key in value:
                 _activity_sources(value[key], out)
     elif isinstance(value, list):

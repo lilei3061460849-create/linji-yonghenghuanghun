@@ -32,7 +32,7 @@ def _engine(tmp_path, seed=17):
 def _combat(engine, *, attack_count=1, enemy_attack_count=0):
     # DM裁定 2026-09-10：轮回者攻次=当前速度、攻力=当前法力，写 attack_count/attack_power
     # 面板无效。把 attack_count 参数映射到当前速度，参数才能继续驱动攻次。
-    # 速限保留 6（疲惫/闪避要留余量），只把**当前速度**映射为攻次。
+    # 速限保留 6，测试只把**当前速度**映射为攻次。
     # 当前法力保持 20：多条断言依赖它（如缄默面具 +40 法力 → 60）；
     # 代价是攻力=当前法力=20，普攻伤害断言按 20 计。
     player = Entity("P", "轮回者", blood_limit=100, current_hp=100,
@@ -162,7 +162,7 @@ def test_r40_illegal_unbound_and_outside_snapshot_rejected(tmp_path):
     engine = _engine(tmp_path); player, enemy = _combat(engine)
     assert not engine.execute_action("attack", {})["success"]
     assert not engine.execute_action("dodge_decision", {
-        "attacker": "P", "target": "M", "dodge": False,
+        "attacker": "P", "target": "M",
     })["success"]
     hp = enemy.current_hp
     bad = engine.execute_action("use_daowen", {"daowen_name": "阴阳", "x": 1,
@@ -226,7 +226,7 @@ def test_r42_normal_explicit_spell_x_resolves():
     state, player, enemy, combat = _spell_combat()
     result = combat.resolve_attack(enemy, player, spell_choices={
         "before": {"后发制人": {"use": True, "steps": [
-            {"x": 4, "target_ref": "player:0", "dodge": False},
+            {"x": 4, "target_ref": "player:0", },
         ]}}, "after": {},
     })
     # 庇护（2026-12-02 §六）免疫的是「被敌方选中」：本击已被选中、8 伤照常落地，
@@ -248,7 +248,7 @@ def test_r42_boundary_explicit_decline_takes_damage():
 
 def test_r42_illegal_missing_spell_choice_has_no_side_effect():
     _, player, enemy, combat = _spell_combat()
-    with pytest.raises(ValueError, match="逐一覆盖"):
+    with pytest.raises(ValueError, match="必须覆盖实际响应选项"):
         combat.resolve_attack(enemy, player, spell_choices={"before": {}, "after": {}})
     assert (player.current_hp, player.current_mana, enemy.current_hp) == (60, 20, 50)
 
@@ -262,11 +262,11 @@ def test_r42_target_daowen_trigger_is_explicit(tmp_path):
     opponent.spells = [Spell("咎由自取", ["杀伐", "连击"], "目标发动道纹前", "")]
     result = engine.execute_action("use_daowen", {
         "daowen_name": "杀伐", "x": 1, "target_ref": "enemy:0",
-        "dodge": False, "blood_shadow": False,
+
         # 2026-10-03：【坠落】删除后【咎由自取】只剩 杀伐→连击 两步
         "trigger_spell_choices": {"enemy:0": {"咎由自取": {"use": True, "steps": [
-            {"x": 1, "target_ref": "player:0", "dodge": False},
-            {"x": 1, "target_ref": "player:0", "dodge": False},
+            {"x": 1, "target_ref": "player:0", },
+            {"x": 1, "target_ref": "player:0", },
         ]}}},
     })
     assert result["success"] and result["trigger_spell_logs"]
@@ -479,9 +479,8 @@ def test_r45_all_current_named_consumable_handlers(tmp_path):
 # R46：事件遗物与统一触发
 
 def test_r46_normal_event_relic_battle_start_matrix(tmp_path):
-    # 攻次=当前速度。2026-12-12 批次二：避风铃已改判为「成功抵消伤害+3格挡 /
-    # 当前法力归零+15格挡」，闪避本身不再给格挡；批次一又让回锋刀改听法力，
-    # 故闪避（失速）不再触发回锋刀。
+    # 攻次=当前速度。2026-12-12 批次二：避风铃在成功抵消伤害后+3格挡、
+    # 当前法力归零时+15格挡；回锋刀改为响应当前法力变化。
     engine = _engine(tmp_path); player, enemy = _combat(engine, attack_count=6)
     friend = Entity("F", "朋友", blood_limit=30, current_hp=30)
     engine.state.friends = [friend]
@@ -517,7 +516,7 @@ def test_r46_normal_event_relic_battle_start_matrix(tmp_path):
     player.dao_wen["连击"] = DaoWenInstance(DaoWen("连击", "", "流血", "X", ""))
     blocked = engine.execute_action("use_daowen", {
         "daowen_name": "连击", "x": 1, "target_ref": "enemy:0",
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+          "trigger_spell_choices": {},
     })
     assert not blocked["success"] and "缄默面具" in blocked["error"]
 
@@ -543,17 +542,17 @@ def test_r46_event_relic_round_and_battle_end_effects(tmp_path):
     assert (player.blood_limit,) == before
 
 
-def test_r46_boundary_death_dodge_dragon_and_might_triggers(tmp_path):
-    # 攻次=当前速度。2026-12-12 批次二：避风铃已改判为「成功抵消伤害+3格挡 /
-    # 当前法力归零+15格挡」，闪避本身不再给格挡；批次一又让回锋刀改听法力，
-    # 故闪避（失速）不再触发回锋刀。
+def test_r46_boundary_death_dragon_and_might_triggers_without_dodge_hook(tmp_path):
+    # 攻次=当前速度。避风铃听伤害抵消/法力归零；回锋刀听法力变化。
+    # 闪避系统已废止，不保留失速触发入口。
     engine = _engine(tmp_path); player, enemy = _combat(engine, attack_count=6)
     friend = Entity("F", "朋友", blood_limit=30, current_hp=30)
     engine.state.friends = [friend]
     engine.state.relics = [Relic("避风铃", ""), Relic("回锋刀", ""),
                            Relic("焦黑发丝", ""), Relic("龙威", "", tags=["龙族"])]
-    engine.combat._spend_dodge_speed(player, "enemy:0")
-    assert player.shield == 0 and enemy.current_hp == 100, "闪避不再触发回锋刀/避风铃"
+    engine.combat._bind_existing_hp_hooks()  # 夹具在 CombatEngine 初始化后替换了实体
+    assert not hasattr(engine.combat, "_spend_dodge_speed")
+    assert player.shield == 0 and enemy.current_hp == 100
     # 批次一：回锋刀改听「当前法力实际变化」，每次固定 5 点伤害。
     player.current_mana -= 1
     player.notify_mana_changed(player.current_mana + 1, player.current_mana)

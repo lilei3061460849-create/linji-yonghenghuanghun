@@ -254,7 +254,7 @@ def test_ai_still_acts_when_shield_absorbs_all_probe_damage(tmp_path):
 
 
 def test_ai_can_mark_wave_targets(tmp_path):
-    """正常：双怪场面AI能发动波及并显式提交X个目标的闪避选择。"""
+    """正常：双怪场面AI能发动波及并显式提交X个目标。"""
     from engine.models import Entity
     e = _engine(tmp_path, learn=())
     # 波及是沉沦海专属；直接注入以隔离AI多目标提交，不伪造龙心谷学习路径。

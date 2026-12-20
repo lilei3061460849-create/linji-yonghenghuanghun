@@ -207,7 +207,7 @@ def run_playthrough(seed=42):
                 b_lines.append("代价保留项：代价不随[战终]清除")
                 b_lines.append("【死者之页】遗言：")
                 b_lines.append("- 触发点：受到狂暴多段连击破盾命零")
-                b_lines.append("- 岔路：未能在关键轮次保留速度进行闪避")
+                b_lines.append("- 岔路：未能在关键轮次保留足够格挡应对敌方多段攻击")
                 b_lines.append("- 代价预算：愿以血限换法限建立更高格挡")
                 break
 

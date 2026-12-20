@@ -525,10 +525,11 @@ class DaoWenEngine:
 
     @staticmethod
     def calculate_bizhong(x: int, target: Entity = None) -> dict:
-        """必中X：支付：异变X。使[目标]回合外无法发动道纹，持续X。
+        """必中X：支付：异变X。只封锁[目标]回合外主动发动道纹，持续X。
 
-        2026-12-13 用户裁定：必中改为持续状态（持续X），不再按选中次数消耗；
-        只封锁目标回合外发动道纹，不封锁闪避等其他回合外反制手段，不穿透庇护。
+        2026-12-13 用户裁定：必中是目标侧持续状态，不按选中次数扣减；
+        以发动道纹步骤构成的回合外反应法术也受限，非道纹类回合外响应不一概封锁。
+        自动触发与预存状态照常结算。
         """
         target_name = target.name if target is not None else "未选定目标"
         return {
@@ -537,7 +538,7 @@ class DaoWenEngine:
             "cost_type": CostType.MUTATION.value,
             "cost_mutation": x,
             "duration": x,
-            "summary": f"异变+{x}，使{target_name}回合外无法发动道纹，持续{x}"
+            "summary": f"异变+{x}，仅封锁{target_name}回合外主动发动道纹，持续{x}"
         }
     
 

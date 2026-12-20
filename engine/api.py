@@ -48,6 +48,7 @@ from .consumables import (
 from .events import EventPool, TWISTED_TOOL_LIBRARY
 from .rule_repository import RuleRepository
 from .spell_execution import InterruptReason, SpellExecution
+from .selection import SelectionSequence
 from .dungeons import DEFAULT_INDEX
 from .gamedata import (REGION_EXCLUSIVE_DAOWEN,
                        SHAFA_LOOP_DAOWEN,
@@ -423,9 +424,19 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 attacker_key = by_id.get(id(execution.attacker))
             except KeyError as exc:
                 raise ValueError("暂停施法的角色不在当前战斗快照中") from exc
+            def _selection_ref(entity):
+                try:
+                    return by_id[id(entity)]
+                except KeyError as exc:
+                    raise ValueError("暂停选择序列包含不在当前战斗快照中的实体") from exc
+
             frames.append({
                 "definition": execution.definition,
                 "request": copy.deepcopy(execution.request),
+                "selection_sequence": execution.selection_sequence.snapshot(_selection_ref),
+                "trigger_selection_sequence": (
+                    execution.trigger_selection_sequence.snapshot(_selection_ref)
+                    if execution.trigger_selection_sequence is not None else None),
                 "results": copy.deepcopy(execution.results),
                 "run_decisions": dict(execution._run_decisions),
                 "branch_trace": list(execution._branch_trace),
@@ -515,11 +526,20 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 raise ValueError("存档中的施法者已不在战斗实体表中")
             attacker = refs.get(saved.get("attacker_key"))
             resolver = self.combat._instant_target_resolver(attacker)
+            sequence_snapshot = saved.get("selection_sequence")
+            selection_sequence = (
+                SelectionSequence.restore(self.combat, refs, sequence_snapshot)
+                if sequence_snapshot is not None else None)
+            trigger_snapshot = saved.get("trigger_selection_sequence")
+            trigger_selection_sequence = (
+                SelectionSequence.restore(self.combat, refs, trigger_snapshot)
+                if trigger_snapshot is not None else None)
             execution = SpellExecution(
                 engine=self.combat, definition=saved["definition"], caster=caster,
                 attacker=attacker, refs=current_refs, request=saved["request"],
                 trigger_label="瞬发", policy=self.combat.CAST_STEP_POLICY,
-                target_resolver=resolver,
+                target_resolver=resolver, selection_sequence=selection_sequence,
+                trigger_selection_sequence=trigger_selection_sequence,
             )
             execution.restore_paused(saved["results"], saved["run_decisions"],
                                      saved["branch_trace"], saved["frozen_at_start"],
@@ -538,8 +558,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """回滚怪物阶段pending token。
 
         普通提交失败（非法选择等）保持pending有效——战斗状态已整体回滚，
-        prepare快照仍然成立，AI用同一token修正后重交即可（既有契约，见
-        test_r11_r17_aoe_and_control_dodge_are_explicit 的同token重提）。
+        prepare快照仍然成立，AI用同一token修正后重交即可（既有同token重提契约）。
         只有快照本身失效（回合变化等）时才清除token并还原子阶段，
         使错误提示里的"重新prepare_monster_phase"真正可执行。
         """
@@ -628,6 +647,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 # 协力施法：发起/填入/发动都是行动阶段的施法类操作。
                 "declare_spell", "fill_spell", "release_spell", "cancel_spell",
                 "lianxin_in_battle", "declare_evolution", "activate_duel_relic",
+                "activate_resource",
                 "use_black_card", "use_crime_vault", "fire_godfather_revolver",
                 "select_shared_dragon_heart", "declare_fuyuebei_toll",
                 "devour_monster", "declare_tail_sacrifice",
@@ -654,6 +674,20 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     priority_error = self._check_duel_turn_or_error(actor)
                     if priority_error:
                         return priority_error
+
+            # 【必中】只在目标回合外主动发动道纹时封锁；普通遗物／资源等操作
+            # 仍按其自身阶段与优先权规则处理，自动效果和预存状态不经过此门禁。
+            # 跳过/休整是让出优先权，也不构成发动道纹。
+            active_action_types = player_actions | {"activate_resource"}
+            if (action_type in active_action_types - {"skip", "rest"}
+                    and self.combat._spell_stack
+                    and not self.combat._resuming_spell_stack):
+                actor = self._bound_action_actor(action_type, params)
+                if actor is not None and self.combat.out_of_turn_active_action_blocked(
+                        actor, out_of_turn=True, active=True, automatic=False,
+                        action_kind=action_type):
+                    return {"success": False,
+                            "error": f"{actor.name}被【必中】封锁，回合外无法发动道纹"}
         return None
 
     def _execute_nested_action(self, action_type: str, params: dict = None) -> dict:
@@ -840,7 +874,27 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 self.combat.note_target_lock(
                     self.state.player,
                     self.combat._combat_entity_refs().get(params.get("target_ref")))
-            result = self._dispatch_action(action_type, params)
+            selection_sequence = None
+            if action_type in {"use_daowen", "cast", "use_relic", "use_resonance",
+                               "activate_resource"}:
+                selection_actor = self._bound_action_actor(action_type, params)
+                if selection_actor is not None:
+                    selection_sequence = (
+                        self.combat.current_selection_sequence(selection_actor)
+                        or self.combat.begin_selection_sequence(
+                            selection_actor, source=f"action:{action_type}"))
+                    with self.combat.selection_scope(selection_sequence):
+                        result = self._dispatch_action(action_type, params)
+                else:
+                    result = self._dispatch_action(action_type, params)
+            else:
+                result = self._dispatch_action(action_type, params)
+            if selection_sequence is not None and selection_sequence.results:
+                selection_payload = [dict(item) for item in selection_sequence.results]
+                if isinstance(result.get("result"), dict):
+                    result["result"].setdefault("selection_results", selection_payload)
+                else:
+                    result.setdefault("selection_results", selection_payload)
             if (result.get("success") and activity_actor is not None and activity_before is not None
                     and battlefield_fingerprint(self, exclude_mediocrity=True) != activity_before):
                 activity_actor.net_change_this_round = True
@@ -1451,7 +1505,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         "罪孽都市": [
             ("黑金名片", "[战始]，可使场上所有敌方[目标][血限]减半后，付出等量[碎片]（允许负债，负债≤50）"),
             ("罪业金库", "[回始]，可消耗X点[碎片]，获得2X点格挡（X≤2%当前碎片）"),
-            ("教父左轮", "对[目标]打出30%自身[血限]×本场使用次数的【必中】伤害（每场6发，[战始]自动回满）"),
+            ("教父左轮", "对[目标]造成30%自身[血限]×本场使用次数的伤害（每场6发，[战始]自动回满）"),
         ],
         "龙心谷": [
             ("共心环", "[战始]，选择自身拥有的一枚【××龙心】；本场战斗中，自身、[朋友]与[员工]均可消耗该龙心耐久，抵消同类型代价"),
@@ -2224,125 +2278,103 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         target_on_player = target in self.state.get_all_player_side()
         return actor_on_player != target_on_player
 
-    def _resolve_daowen_dodge(self, name: str, actor: Entity, target: Entity,
-                              dodge: bool, dodge_targets: list,
-                              blood_shadow: bool = False,
-                              blood_shadow_cost_share_target_ref: str = "",
-                              dodge_relic_target_ref: str = "",
-                              wave_count: int = 0, activation_x: int = 0) -> tuple[dict, Optional[list[Entity]]]:
-        """结算敌方选中受击方时的庇护与显式闪避。
+    def _resolve_daowen_selections(
+        self, name: str, actor: Entity, target: Entity, target_entries: list,
+        wave_count: int = 0, activation_x: int = 0, *,
+        selection_sequence=None, on_selection=None,
+        record_primary_selection: bool = True,
+    ) -> tuple[dict, Optional[list[Entity]], Optional[dict]]:
+        """Resolve the actual ordered targets for one daowen action.
 
-        2026-12-13 裁定：选中顺序固定为 合法性 -> 庇护（唯一入口 resolve_selection）。
-        必中是持续状态（目标回合外无法发动道纹），不按选中消耗、不穿透庇护、不阻止闪避。
-        血影机制已删除。
+        The sequence records each legal selection, including a selection intercepted
+        by 【庇护】. Deprecated dodge submission fields are rejected.
         """
-        log = {"must_hit": False, "dodged_names": [], "sheltered_names": [], "fully_dodged": False}
-        hostile_possible = (target is not None and self._hostile_to(actor, target))
+        log = {"selection_results": [], "selected_targets": [],
+               "sheltered_names": [], "fully_sheltered": False}
+        selection_sequence = selection_sequence or self.combat.begin_selection_sequence(
+            actor, source=f"daowen:{name}")
+        if selection_sequence.actor is not actor or selection_sequence.combat is not self.combat:
+            raise ValueError("道纹目标选择序列必须属于同一战斗引擎和行动者")
 
-        # 单目标道纹（包括阴阳）每次发动的选中在此处统一结算（共罪/波及逐目标处理）。
-        if (hostile_possible and name not in ("共罪", "波及")
-                and not selection_is_per_hit(name)):
-            selection = self.combat.resolve_selection(actor, target)
+        def _after_selection(entity, selection):
+            log["selection_results"].append(selection)
+            if on_selection is None:
+                return True
+            return on_selection(entity, selection) is not False
+
+        def _select(entity, source):
+            selection = self.combat.resolve_selection(
+                actor, entity, selection_sequence=selection_sequence, source=source)
+            if not _after_selection(entity, selection):
+                log["trigger_interrupted"] = True
+                return selection
             if not selection["selected"]:
-                if selection.get("shelter") is not None:
-                    log["sheltered_names"].append(selection["shelter"])
-                    log["fully_dodged"] = True
-                    return log, None
-                raise ValueError(f"{target.name}当前不可被选中")
+                if selection.get("shelter") is None:
+                    raise ValueError(f"{entity.name}当前不可被选中")
+                log["sheltered_names"].append({
+                    "name": entity.name, "shelter": selection["shelter"]})
+            else:
+                log["selected_targets"].append(entity.name)
+            return selection
 
-        if name == "共罪":
+        submitted_entries = target_entries if isinstance(target_entries, list) else []
+        for entry in submitted_entries:
+            if isinstance(entry, dict) and any(
+                    key in entry for key in ("dodge", "dodge_relic_target_ref")):
+                raise ValueError("【闪避】已废止；目标条目只提交target_ref")
+
+        primary_selection = None
+        if (record_primary_selection and target is not None
+                and name not in ("共罪", "波及")
+                and not selection_is_per_hit(name)):
+            primary_selection = _select(target, f"daowen:{name}")
+            if log.get("trigger_interrupted"):
+                return log, None, primary_selection
+            if primary_selection.get("shelter") is not None:
+                log["fully_sheltered"] = True
+                return log, None, primary_selection
+
+        if name in ("共罪", "波及"):
+            if not isinstance(target_entries, list) or len(target_entries) != wave_count:
+                label = "共罪" if name == "共罪" else "波及"
+                raise ValueError(f"{label}必须显式提交恰好{wave_count}个目标")
             refs = self.combat._combat_entity_refs()
-            if not isinstance(dodge_targets, list) or len(dodge_targets) != wave_count:
-                raise ValueError(f"共罪必须显式提交恰好{wave_count}个目标")
-            entries = {}
-            for entry in dodge_targets:
+            entries_by_ref = {}
+            for entry in target_entries:
                 if not isinstance(entry, dict) or not isinstance(entry.get("target_ref"), str):
-                    raise ValueError("共罪每个目标必须提交target_ref")
-                if not isinstance(entry.get("dodge", False), bool):
-                    raise ValueError("共罪每个目标必须提交合法的dodge布尔值")
+                    raise ValueError(f"{name}每个目标必须提交target_ref")
                 ref = entry["target_ref"]
-                if ref in entries:
-                    raise ValueError("共罪目标不得重复")
-                ent = refs.get(ref)
-                if ent is None or not ent.is_alive:
-                    raise ValueError("共罪目标必须是存活目标")
-                if not self.combat.is_targetable(actor, ent):
-                    raise ValueError(f"{ent.name}处于飞行，无法被选中")
-                entries[ref] = (entry, ent)
+                if ref in entries_by_ref:
+                    raise ValueError(f"{name}目标不得重复")
+                entity = refs.get(ref)
+                if (entity is None or not entity.is_alive or entity is actor
+                        or not self.combat.is_targetable(actor, entity)):
+                    raise ValueError(f"{name}目标必须为当前可选的存活非自身角色")
+                entries_by_ref[ref] = entity
+
             accepted = []
-            for entry, ent in entries.values():
-                hostile = self._hostile_to(actor, ent)
-                if not hostile:
-                    accepted.append(ent)
-                    continue
-                selection = self.combat.resolve_selection(actor, ent)
-                if not selection["selected"]:
-                    if selection.get("shelter") is not None:
-                        log["sheltered_names"].append(selection["shelter"])
-                        continue
-                    raise ValueError(f"{ent.name}当前不可被选中")
-                if entry.get("dodge"):
-                    if ent.current_speed < 1:
-                        raise ValueError(f"{ent.name}速度不足")
-                    extra = self.combat._spend_dodge_speed(ent, entry.get("dodge_relic_target_ref"))
-                    log["dodged_names"].append({"name": ent.name, "speed_after": ent.current_speed, **extra})
-                else:
-                    accepted.append(ent)
-            log["blood_pact_targets"] = [entity.name for entity in accepted]
-            # 全体被庇护免疫/闪避挡下才算全免；部分目标被挡不影响已选中目标。
-            log["fully_dodged"] = (len(accepted) == 0)
-            return log, accepted
+            for entry in target_entries:
+                entity = entries_by_ref[entry["target_ref"]]
+                selection = _select(entity, f"daowen:{name}")
+                if log.get("trigger_interrupted"):
+                    return log, None, primary_selection
+                if selection.get("shelter") is None:
+                    accepted.append(entity)
+                if name == "波及" and selection.get("shelter") is None:
+                    marked = self.combat._toggle_wave_mark(
+                        entity, actor, activation_x=activation_x)
+                    key = "wave_marked" if marked else "wave_unmarked"
+                    log.setdefault(key, []).append(entity.name)
 
-        if name == "波及":
-            refs = self.combat._combat_entity_refs()
-            if not isinstance(dodge_targets, list) or len(dodge_targets) != wave_count:
-                raise ValueError(f"波及必须为{wave_count}个目标显式提交dodge_targets")
-            received = {}
-            for entry in dodge_targets:
-                if (not isinstance(entry, dict) or not isinstance(entry.get("target_ref"), str)
-                        or not isinstance(entry.get("dodge"), bool)):
-                    raise ValueError("波及每个目标必须提交合法target_ref/dodge")
-                if entry["target_ref"] in received:
-                    raise ValueError("波及dodge_targets不能重复")
-                received[entry["target_ref"]] = entry
-            wave_marked: list[str] = []
-            wave_unmarked: list[str] = []
-            for entry in dodge_targets:
-                ent = refs.get(entry["target_ref"])
-                if ent is None or not ent.is_alive or ent is actor:
-                    raise ValueError("波及目标必须为当前存活的非自身角色")
-                selection = self.combat.resolve_selection(actor, ent)
-                if not selection["selected"]:
-                    if selection.get("shelter") is not None:
-                        log["sheltered_names"].append(selection["shelter"])
-                        continue
-                    raise ValueError(f"{ent.name}当前不可被选中")
-                if entry["dodge"]:
-                    if ent.current_speed < 1:
-                        raise ValueError(f"{ent.name}速度不足")
-                    extra = self.combat._spend_dodge_speed(ent, entry.get("dodge_relic_target_ref"))
-                    log["dodged_names"].append({"name": ent.name, "speed_after": ent.current_speed, **extra})
-                else:
-                    marked = self.combat._toggle_wave_mark(ent, actor, activation_x=activation_x)
-                    (wave_marked if marked else wave_unmarked).append(ent.name)
-            log["wave_marked"] = wave_marked
-            log["wave_unmarked"] = wave_unmarked
-            log["fully_dodged"] = False
-            return log, None
+            if name == "共罪":
+                log["blood_pact_targets"] = [entity.name for entity in accepted]
+                log["fully_sheltered"] = not accepted
+                return log, accepted, primary_selection
+            log.setdefault("wave_marked", [])
+            log.setdefault("wave_unmarked", [])
+            return log, None, primary_selection
 
-        # 普通单体（含阴阳的动作级闪避；阴阳逐击庇护在效果层处理）
-        if not dodge or target is None or not self._hostile_to(actor, target):
-            return log, None
-        if target.current_speed < 1:
-            log["dodge_fail_reason"] = "速度不足"
-            return log, None
-        extra = self.combat._spend_dodge_speed(target, dodge_relic_target_ref)
-        entry = {"name": target.name, "speed_after": target.current_speed}
-        if extra:
-            entry.update(extra)
-        log["dodged_names"].append(entry)
-        log["fully_dodged"] = True
-        return log, None
+        return log, None, primary_selection
 
     def _compute_pending_wages(self):
         """战终首次结算：为每个"存活+已部署+非还债"的员工计算应付工资，写入 pending_wage_decisions。
@@ -2503,12 +2535,14 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         self, name: str, calc: dict, caster: Entity, target: Entity,
         dragon_heart_use: int = 0, *, cost_share_target_ref: str = "",
         aoe_targets_override: Optional[list[Entity]] = None,
+        selection_sequence=None, on_selection=None,
     ) -> dict:
         """发动道纹：法力检查后委托combat.apply_daowen_effect。"""
         return self.combat.apply_daowen_effect(
             name, calc, caster, target, dragon_heart_use,
             cost_share_target_ref=cost_share_target_ref,
             aoe_targets_override=aoe_targets_override,
+            selection_sequence=selection_sequence, on_selection=on_selection,
         )
 
     def _find_resonance_holder(self, source: str, target_ref: str):
@@ -2822,7 +2856,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             actor_ref: 施法者（默认 player:0）
             flow: 效果流程文本，如 "发动杀伐X于目标→发动再生X于自身"
             target_ref: 本次施法的[目标]（流程含"于目标"时必填）
-            steps: 每步决策列表 [{x, target_ref?, dodge?}, ...]，一次性完整提交
+            steps: 每步决策列表 [{x, target_ref?}, ...]，一次性完整提交
             name: 可选显示名（默认"瞬发法术"），仅用于日志
 
         语义：

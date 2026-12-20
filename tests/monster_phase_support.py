@@ -58,7 +58,7 @@ def _arm_would_attackers(combat, prepared, daowen_choices) -> bool:
     return armed
 
 
-def resolve_monster_phase(combat, daowen_choices=None, *, dodge=False, target_refs=None, arm=True):
+def resolve_monster_phase(combat, daowen_choices=None, *, target_refs=None, arm=True):
     """直接调用CombatEngine的prepare/resolve，供计算单元测试复用。
 
     daowen_choices: {actor_ref或怪物名: 道纹名/None}；未提供时选第一个合法项。
@@ -80,7 +80,7 @@ def resolve_monster_phase(combat, daowen_choices=None, *, dodge=False, target_re
         hit_count = actor["base_hits_per_attack"]
         if requested is not None and requested != "__first__":
             option = next(o for o in actor["daowen_options"] if o["name"] == requested)
-            dao = {"name": requested, "dodge": False, "blood_shadow": False,
+            dao = {"name": requested,
                    "trigger_spell_choices": {
                        holder_ref: {spell["spell_name"]: {"use": False} for spell in spells}
                        for holder_ref, spells in option.get("trigger_spell_options", {}).items()
@@ -88,10 +88,10 @@ def resolve_monster_phase(combat, daowen_choices=None, *, dodge=False, target_re
             if option["requires_target"]:
                 dao["target_ref"] = target_refs.get(
                     key, target_refs.get(monster, option["target_options"][0]["ref"]))
-            if option["dodge_submission"] == "per_target":
-                # 波及X：恰好提交X个目标（候选全量提交会在候选>X时被拒，2026-08-22）
-                from sim.monster_targets import pick_wave_dodge_targets
-                dao["dodge_targets"] = pick_wave_dodge_targets(option)
+            if option.get("target_submission") == "per_target":
+                # 波及X：恰好提交X个不同目标，沿用当前道纹目标列表契约。
+                from engine.ai_rules import pick_wave_targets
+                dao["targets"] = pick_wave_targets(option)
             elif option["resolves_as"] == "冰冻":
                 ice_schema = option.get("extra_choice_schema", {}).get("freeze_daowen", {})
                 dao["freeze_daowen"] = list(ice_schema.get("options", {}).get(
@@ -120,8 +120,7 @@ def resolve_monster_phase(combat, daowen_choices=None, *, dodge=False, target_re
         target_option = next(target for target in actor["attack_target_options"]
                              if target["ref"] == attack_target)
         # 当前每次提交恰1个行动：选择道纹时不得再捆绑一组攻击。
-        attacks = [{"hits": [{"target_ref": attack_target, "dodge": bool(dodge),
-                               "blood_shadow": False,
+        attacks = [{"hits": [{"target_ref": attack_target,
                                "spell_choices": _decline_spells(target_option)}
                               for _ in range(hit_count)]}
                    for _ in range(action_count if dao is None else 0)]

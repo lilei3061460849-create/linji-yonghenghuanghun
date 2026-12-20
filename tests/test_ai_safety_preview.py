@@ -180,7 +180,7 @@ def test_safe_attack_still_allowed():
     )
     pv = ai.previewer.preview("use_daowen", {
         "daowen_name": "杀伐", "x": 3, "target": "普通怪",
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+          "trigger_spell_choices": {},
     })
     assert pv["diff"]["player_dead"] is False, "未中无神不应自灭"
     assert pv["diff"]["enemies"][0]["hp_after"] < pv["diff"]["enemies"][0]["hp_before"]
@@ -215,7 +215,7 @@ def test_preview_restores_all_state():
 
     before = snap()
     ai.previewer.preview("use_daowen", {
-        "daowen_name": "冲击", "x": 4, "dodge": False, "blood_shadow": False,
+        "daowen_name": "冲击", "x": 4,
         "trigger_spell_choices": {},
     })
     after = snap()

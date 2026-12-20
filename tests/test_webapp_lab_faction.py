@@ -53,7 +53,7 @@ def _play_hand(engine, actor_ref, target_ref):
         prepared = server._ui_monster_prepare()
         assert prepared["success"], prepared
         result = server._ui_monster_phase({"manual": True, "daowen_name": "阴阳",
-                                           "target_ref": target_ref, "dodge": False})
+                                           "target_ref": target_ref, })
         assert result["success"], result
 
 
@@ -148,7 +148,7 @@ def test_reincarnator_with_monster_teammates_vs_reincarnator():
     prepared = server._ui_monster_prepare()
     assert prepared["success"], prepared
     result = server._ui_monster_phase({"manual": True, "daowen_name": "阴阳",
-                                       "target_ref": "friend:0", "dodge": False})
+                                       "target_ref": "friend:0", })
     assert result["success"], result
 
 

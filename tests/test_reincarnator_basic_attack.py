@@ -6,7 +6,7 @@
 2属性点 = 1[法限]**（放开速限，法限仍昂贵），攻次/攻力不再是可购买的独立面板，
 未花完的属性点存入属性点池，随时可兑。
 
-于是输出随资源衰减：闪避花掉速度→击数下降，放法力道纹花掉法力→每击伤害下降。
+攻击输出由轮回者当前速度与法力派生，会随对应资源消耗而变化。
 """
 import os
 import sys
@@ -79,7 +79,7 @@ def test_attack_panel_is_derived_from_current_resources():
     assert (p.speed_limit, p.mana_limit) == (8, 4)
     assert (p.effective_attack_count(), p.effective_attack_power()) == (8, 4)
 
-    p.current_speed = 2                 # 闪避花掉速度 → 击数跟着掉
+    p.current_speed = 2                 # 当前速度决定击数
     p.current_mana = 3                  # 放道纹花掉法力 → 每击伤害跟着掉
     assert (p.effective_attack_count(), p.effective_attack_power()) == (2, 3)
 

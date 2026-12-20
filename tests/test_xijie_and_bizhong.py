@@ -54,8 +54,7 @@ def test_shaifa_without_xijie_does_not_steal():
     engine.combat.reset_monster_activation()
     engine.state.current_round = 1
     shards0 = engine.state.shards
-    engine.combat.resolve_attack(engine.state.player, m, hit_index=0,
-                                 is_must_hit=True, dodge=False)
+    engine.combat.resolve_attack(engine.state.player, m, hit_index=0)
     assert m.shards == 20
     assert engine.state.shards == shards0, "没洗劫时玩家碎片不应增加"
 
@@ -67,7 +66,7 @@ def test_shaifa_with_xijie_status_steals():
     player.current_mana = 5
     player.add_status(StatusEffect(name="洗劫", value=2, remaining_rounds=2, source=player.name))
     shards0 = engine.state.shards
-    engine.combat.resolve_attack(player, m, hit_index=0, is_must_hit=True, dodge=False)
+    engine.combat.resolve_attack(player, m, hit_index=0)
     assert m.shards == 15
     assert engine.state.shards - shards0 == 5, f"洗劫应偷5碎片，实际+{engine.state.shards - shards0}"
 
@@ -79,12 +78,12 @@ def test_xijie_expired_no_longer_steals():
     player.current_mana = 5
     player.add_status(StatusEffect(name="洗劫", value=0, remaining_rounds=0, source=player.name))
     shards0 = engine.state.shards
-    engine.combat.resolve_attack(player, m, hit_index=0, is_must_hit=True, dodge=False)
+    engine.combat.resolve_attack(player, m, hit_index=0)
     assert m.shards == 20
     assert engine.state.shards == shards0
 
 
-# ==================== 必中X（2026-12-13 裁定：目标持续状态）====================
+# ==================== 必中X（2026-12-13 裁定：目标持续状态，窄门禁）====================
 
 def test_bizhong_is_duration_debuff_on_target():
     """必中改为对目标施加持续X状态：回合外无法发动道纹，不按选中次数消耗。"""
@@ -106,18 +105,13 @@ def test_bizhong_x_costs_x_mutation():
     assert calc["cost_mutation"] == 5
 
 
-def test_bizhong_does_not_block_dodge():
-    """2026-12-13 裁定：必中只封锁回合外发动道纹，不封锁闪避。"""
+def test_bizhong_does_not_block_non_daowen_active_action():
+    """2026-12-13 裁定：必中不扩大为所有回合外主动行动封锁。"""
     engine = _engine()
     player = engine.state.player
     m = _monster(engine, hits=1, atk=8)
-    m.speed_limit = m.current_speed = 4
-    engine.combat.reset_monster_activation()
-    engine.state.current_round = 0
-    engine.combat.round_start()
     m.add_status(StatusEffect(name="必中", value=2, remaining_rounds=2, source=player.name))
-    hp0 = m.current_hp
-    res = engine.combat.resolve_attack(player, m, hit_index=0,
-                                       is_must_hit=False, dodge=True)
-    assert res.get("dodge_success") is True
-    assert m.current_hp == hp0
+
+    assert engine.combat.out_of_turn_daowen_blocked(m) is True
+    assert not engine.combat.out_of_turn_active_action_blocked(
+        m, out_of_turn=True, action_kind="use_relic")

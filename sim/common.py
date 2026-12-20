@@ -30,64 +30,54 @@ def _resolve_monster_turn_smart(engine):
     if not prepared.get("success"):
         return prepared
     choices = []
-    p = engine.state.player
-    max_d = p.current_speed if p else 2
-    dodge_budget = 0
-    sim_shield = p.shield if p else 0
     for actor in prepared["result"]["actors"]:
         dao = None
         action_count = actor["base_attack_actions"]
         hit_count = actor["base_hits_per_attack"]
         from sim.duel_common import _pick_monster_daowen
-        has_guanchuan = False
-        will_activate_nilin = False
-        refs = engine.combat._combat_entity_refs()
-        monster = refs.get(actor["actor_ref"])
-        per_hit = monster.attack_power if monster is not None else 0
         option = _pick_monster_daowen(engine, actor) if actor["daowen_options"] else None
         if option is not None:
-            if option.get("name") == "贯穿":
-                has_guanchuan = True
-            elif option.get("name") == "逆鳞":
-                will_activate_nilin = True
-            elif option.get("name") == "减速":
-                max_d = max(0, max_d - option.get("x_value", option.get("x", 5)))
-            dao = {"name": option["name"], "dodge": False, "blood_shadow": False,
-                   "trigger_spell_choices": {holder: {sp["spell_name"]: {"use": False} for sp in spells}
-                                             for holder, spells in option.get("trigger_spell_options", {}).items()}}
+            if option.get("resolves_as") == "疯狂":
+                action_count += int(option.get("x", 0) or 0)
+            elif option.get("resolves_as") == "狂暴":
+                action_count += 1
+            elif option.get("resolves_as") == "变形":
+                index = int(str(actor["actor_ref"]).split(":", 1)[1])
+                hit_count = int(engine.state.enemies[index].attack_power)
+            dao = {
+                "name": option["name"],
+                "trigger_spell_choices": {
+                    holder: {spell["spell_name"]: {"use": False} for spell in spells}
+                    for holder, spells in option.get("trigger_spell_options", {}).items()
+                },
+            }
             if option["requires_target"]:
                 dao["target_ref"] = option["target_options"][0]["ref"]
                 from engine.monster_phase_submit import choose_daowen_extras
                 choose_daowen_extras(option, dao)
-            if option["dodge_submission"] == "per_target":
-                from sim.monster_targets import pick_wave_dodge_targets
-                dao["dodge_targets"] = pick_wave_dodge_targets(option)
-        if monster is not None and (monster.has_status("贯穿") or has_guanchuan):
-            has_guanchuan = True
-        nilin_bonus = (monster.get_status_value("逆鳞") or 0) if (monster is not None and monster.has_status("逆鳞")) else 0
+            if option["target_submission"] == "per_target":
+                from sim.monster_targets import pick_wave_targets
+                dao["targets"] = pick_wave_targets(option)
+
+        refs = engine.combat._combat_entity_refs()
         from engine.ai_tactics import choose_attack_target
         target_ref = choose_attack_target(actor["attack_target_options"], refs)
-        target_option = next((o for o in actor["attack_target_options"] if o["ref"] == target_ref), None)   # 无合法攻击目标时为None（引擎prepare已置base_attack_actions=0）
+        target_option = next(
+            (candidate for candidate in actor["attack_target_options"]
+             if candidate["ref"] == target_ref), None)
         attacks = []
-        for _ in range(action_count):
-            hits = []
-            for _ in range(hit_count):
-                should_dodge = False
-                if target_ref == "player:0":
-                    if dodge_budget < max_d and (has_guanchuan or nilin_bonus > 0 or per_hit >= 12 or (action_count * hit_count >= 3 and sim_shield < per_hit)):
-                        should_dodge = True
-                        dodge_budget += 1
-                    elif sim_shield >= per_hit:
-                        sim_shield -= per_hit
-                        should_dodge = False
-                    elif dodge_budget < max_d and per_hit >= 6:
-                        should_dodge = True
-                        dodge_budget += 1
-                from sim.build_learner import _decline_spells
-                hits.append({"target_ref": target_ref, "dodge": should_dodge, "blood_shadow": False,
-                             "spell_choices": _decline_spells(target_option)})
-            attacks.append({"hits": hits})
-        choices.append({"actor_ref": actor["actor_ref"], "daowen": dao, "attack_actions": attacks})
+        if dao is None and target_option is not None and action_count > 0:
+            from sim.build_learner import _decline_spells
+            attacks = [
+                {"hits": [
+                    {"target_ref": target_ref,
+                     "spell_choices": _decline_spells(target_option)}
+                    for _ in range(hit_count)
+                ]}
+                for _ in range(action_count)
+            ]
+        choices.append({"actor_ref": actor["actor_ref"], "daowen": dao,
+                        "attack_actions": attacks})
     return engine.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"],
         "choices": choices,
@@ -113,12 +103,5 @@ def learn_spell_probe_shortcut(e, definition):
                              "但该时机暂未接入战斗结算管线，本法术目前不会实际触发")
     return {"success": True, "action": "自定义法术(探针)", "result": result}
 
-# ---------------------------------------------------------------------------
-# 刻意**不**合并的两份 `_resolve_monster_turn_smart`：
-#   * `sim/manual_handplay.py`：闪避阈值写成 per_hit >= 14 / >= 7（别处 12 / 6），
-#     且没有"变形"与"减速"分支；
-#   * `sim/multi_reincarnation_duel.py`：同上，另有一处魔法数字。
-# 这两份是不同时期的手调策略，合并会改变它们在批量跑局里的闪避率 → 直接改变
-# 产出的统计数据。是否统一成一套阈值属于**策略裁定**，不是纯重构，故保留原样，
-# 只在各自文件里标注"另有公共版本见 sim/common.py"。
-# ---------------------------------------------------------------------------
+# `sim.duels.manual_handplay` 与 `sim.duels.multi_reincarnation_duel` 直接导入
+# 上面的公共构造器，保证怪物阶段提交统一使用同一份选择与行动构造逻辑。

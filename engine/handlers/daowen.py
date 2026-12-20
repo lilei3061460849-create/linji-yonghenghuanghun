@@ -119,7 +119,7 @@ class DaowenHandlersMixin:
         # 计算函数在注册时声明 target：缺少显式目标时判定失效，禁止静默改为自身。
         DaoWenEngine.register_all()
         requires_target = DaoWenEngine.requires_target(name)
-        explicit_targets = params.get("dodge_targets") or params.get("targets") or []
+        explicit_targets = params.get("targets") or []
         target_count = len(explicit_targets) if isinstance(explicit_targets, list) and explicit_targets else None
         count = self.combat.selection_count(name, x, requires_target or name in ("波及", "共罪"), target_count=target_count)
         try:
@@ -127,8 +127,8 @@ class DaowenHandlersMixin:
         except ValueError as exc:
             return {"success": False, "error": str(exc)}
         if name in ("波及", "共罪") and not (target_ref or target_name):
-            # 多目标道纹：从dodge_targets取首个引用作为通用目标。
-            submitted = list(params.get("dodge_targets") or [])
+            # 多目标道纹：从目标列表取首个引用作为通用目标。
+            submitted = list(params.get("targets") or [])
             if submitted and isinstance(submitted[0], dict) and submitted[0].get("target_ref"):
                 target_ref = submitted[0]["target_ref"]
         if requires_target and not (target_ref or target_name):
@@ -166,7 +166,7 @@ class DaowenHandlersMixin:
             return {"success": False, "error": "听从指令发动道纹必须指定一个非自身目标"}
         if name == "共罪":
             # 共罪选 X 个非自身目标（不再固定 2 个）。
-            pact_entries = list(params.get("dodge_targets") or [])
+            pact_entries = list(params.get("targets") or [])
             if len(pact_entries) != x:
                 return {"success": False, "error": f"共罪X={x}必须显式选择恰好{x}个目标"}
             pact_refs = [entry.get("target_ref") for entry in pact_entries
@@ -179,10 +179,9 @@ class DaowenHandlersMixin:
                    or not self.combat.is_targetable(actor, refs[ref])
                    for ref in pact_refs):
                 return {"success": False, "error": "共罪目标必须为当前可选的存活角色"}
-            # 2026-12-13：血影已删除；旧字段若出现则忽略。
-            if any(("dodge" in entry and not isinstance(entry["dodge"], bool))
+            if any(isinstance(entry, dict) and "dodge" in entry
                    for entry in pact_entries):
-                return {"success": False, "error": "共罪目标的dodge必须为布尔值"}
+                return {"success": False, "error": "【闪避】已废止；共罪targets每项只提交target_ref"}
         if name == "明灭":
             try:
                 x, picked = self.combat.prepare_mingmie(actor, target, x, params.get("relic_names"))
@@ -464,10 +463,8 @@ class DaowenHandlersMixin:
                         "error": f"【重演】{target.name}本场已发动过{history}，必须用replay_daowen显式指定"}
             calc["replay_daowen_name"] = wanted_replay or history[-1]
 
-        # 「发动道纹」的共用前置环节（与法术每一步同一实现，见
-        # CombatEngine._daowen_step_preflight）：缄默面具 → 目标发动道纹前反应 →
-        # 施法者是否存活。顺序与 cast(flow=...) 的每一步完全相同——这就是
-        # R-1 的裁定：法术的一步就是一次发动道纹，只有反应链层数不同。
+        # 共用发动资格预检与法术步骤保持一致；「目标发动道纹前」窗口不在预检中
+        # 按名义目标开启，而由下方实际合法选中回调驱动。
         from ..spell_execution import InterruptReason as _IR
         early, trigger_logs = self.combat._daowen_step_preflight(
             daowen=name, x=x, calc=calc, caster=actor, target=target, refs=refs,
@@ -483,6 +480,77 @@ class DaowenHandlersMixin:
                                                      else f"{actor.name}发动道纹前被反应法术移出战场"),
                         "result": {"trigger_spell_logs": trigger_logs, "daowen_resolved": False}}
             return {"success": False, "error": early.detail}
+
+        # 道纹前响应只能由实际发生的合法目标选择开启；选择序列贯穿普通/多目标与逐击效果。
+        from ..combat_parts.daowen_effect_registry import selection_is_per_hit
+        selection_sequence = (self.combat.current_selection_sequence(actor)
+                              or self.combat.begin_selection_sequence(
+                                  actor, source=f"daowen:{name}"))
+        trigger_window_state = {"resolved": False, "early": None, "logs": []}
+        trigger_entry_extra = {
+            "trigger_spell_choices": params.get("trigger_spell_choices", {}),
+            "status_index": params.get("status_index"),
+            "status_indices": params.get("status_indices", {}),
+            "flow_target_ref": params.get("flow_target_ref"),
+            "catalysis_steps": params.get("catalysis_steps"),
+        }
+
+        def _after_actual_selection(selected_target, event):
+            if not event.get("selection_occurred"):
+                return True
+            if trigger_window_state["resolved"]:
+                return True
+            trigger_window_state["resolved"] = True
+            early_result, logs = self.combat._resolve_daowen_trigger_window(
+                daowen=name, x=x, caster=actor, target=selected_target,
+                refs=refs, entry_extra=trigger_entry_extra,
+                policy=self.combat.CAST_STEP_POLICY,
+                selection_sequence=selection_sequence, selection_result=event)
+            trigger_window_state["early"] = early_result
+            trigger_window_state["logs"] = logs
+            return early_result is None
+
+        if any(key in params for key in ("dodge", "dodge_relic_target_ref", "dodge_targets")):
+            return {"success": False, "error": "【闪避】已废止；多目标道纹请提交targets列表"}
+        target_entries = params.get("targets", [])
+        if not isinstance(target_entries, list):
+            return {"success": False, "error": "targets必须为目标列表"}
+        try:
+            selection_log, aoe_targets_override, _primary_selection = (
+                self._resolve_daowen_selections(
+                    name, actor, target, target_entries,
+                    # 共罪的目标数=X（不借用波及的 mark_targets 字段）。
+                    wave_count=(x if name == "共罪" else int(calc.get("mark_targets", 0))),
+                    activation_x=x, selection_sequence=selection_sequence,
+                    on_selection=_after_actual_selection,
+                    record_primary_selection=bool(requires_target or target_ref or target_name),
+                ))
+        except ValueError as exc:
+            return {"success": False, "error": str(exc)}
+        trigger_logs = list(trigger_window_state["logs"])
+        if trigger_window_state["early"] is not None:
+            early_result = trigger_window_state["early"]
+            if early_result.reason == _IR.TRIGGER_CHOICES_INVALID:
+                return {"success": False, "error": early_result.detail}
+            if early_result.reason in (_IR.CASTER_DEAD, _IR.CASTER_UNAVAILABLE):
+                self.combat.commit_selections(
+                    actor, selections[:sum(bool(r.get("selection_occurred"))
+                                           for r in selection_sequence.results)])
+                return {
+                    "success": True,
+                    "action": (f"{actor.name}发动道纹前被反应法术命零"
+                               if early_result.reason == _IR.CASTER_DEAD
+                               else f"{actor.name}发动道纹前被反应法术移出战场"),
+                    "result": {"trigger_spell_logs": trigger_logs,
+                               "selection_results": [dict(r) for r in selection_sequence.results],
+                               "daowen_resolved": False},
+                }
+            return {"success": False, "error": early_result.detail}
+        if not selection_is_per_hit(name):
+            actual_selection_count = sum(
+                bool(result.get("selection_occurred")) for result in selection_sequence.results)
+            if actual_selection_count:
+                self.combat.commit_selections(actor, selections[:actual_selection_count])
 
         # 行动预算必须在法力/碎片等资源支付前校验；真正扣账仍在支付后统一提交。
         if self.state.phase == "in_combat":
@@ -544,24 +612,11 @@ class DaowenHandlersMixin:
                 if budget_error:
                     return budget_error
 
-        dodge_value = params.get("dodge", False)
-        if not isinstance(dodge_value, bool):
-            return {"success": False, "error": "dodge必须是布尔值"}
-        dodge = dodge_value
-        dodge_targets = list(params.get("dodge_targets") or [])
-        dodge_log, aoe_targets_override = self._resolve_daowen_dodge(
-            name, actor, target, dodge, dodge_targets,
-            dodge_relic_target_ref=params.get("dodge_relic_target_ref", ""),
-            # 2026-10-31：共罪的目标数=X（不借用波及的 mark_targets 字段）。
-            wave_count=(x if name == "共罪" else int(calc.get("mark_targets", 0))),
-            activation_x=x,
-        )
-        self.combat.commit_selections(actor, selections)
         self.combat.pay_daowen_cooldown(name,calc,actor)
         if name == "共罪":
             # 共罪：把本次实际提交并接受的目标整组交给效果层，不再写死两个字段。
             calc["targets"] = list(aoe_targets_override or [])
-        if dodge_log.get("fully_dodged"):
+        if selection_log.get("fully_sheltered"):
             missed_numeric_cost=self.combat.pay_daowen_numeric_cost(name,calc,actor,
                 dragon_heart_use=params.get("dragon_heart_use",0),
                 cost_share_target_ref=params.get("cost_share_target_ref",""))
@@ -574,9 +629,10 @@ class DaowenHandlersMixin:
                 "action": f"发动道纹【{name}X={x}】" + (f"（{actor.name}听从指令发动）" if is_command else ""),
                 "calculation": calc,
                 "numeric_cost":missed_numeric_cost,
-                "execution": {"daowen": name, "effects": [], "dodged": dodge_log},
-                "dodge": dodge_log,
+                "execution": {"daowen": name, "effects": [], "selections": selection_log},
+                "selections": selection_log,
                 "trigger_spell_logs": trigger_logs,
+                "selection_results": [dict(r) for r in selection_sequence.results],
                 "state": self.combat._get_combat_state(),
             }
 
@@ -597,9 +653,35 @@ class DaowenHandlersMixin:
                     name, calc, actor, target, dragon_heart_use,
                     cost_share_target_ref=params.get("cost_share_target_ref", ""),
                     aoe_targets_override=aoe_targets_override,
+                    selection_sequence=selection_sequence,
+                    on_selection=(_after_actual_selection
+                                  if selection_is_per_hit(name) else None),
                 )
             finally:
                 self.combat._huifeng_spell_target = previous_spell_target
+
+        if selection_is_per_hit(name):
+            actual_selection_count = sum(
+                bool(result.get("selection_occurred")) for result in selection_sequence.results)
+            if actual_selection_count:
+                self.combat.commit_selections(actor, selections[:actual_selection_count])
+            trigger_logs = list(trigger_window_state["logs"])
+            early_result = trigger_window_state["early"]
+            if early_result is not None:
+                if early_result.reason == _IR.TRIGGER_CHOICES_INVALID:
+                    return {"success": False, "error": early_result.detail}
+                if early_result.reason in (_IR.CASTER_DEAD, _IR.CASTER_UNAVAILABLE):
+                    self.combat.consume_tamper(actor, tamper_rule)
+                    return {
+                        "success": True,
+                        "action": (f"发动道纹【{name}X={x}】，在道纹前响应中断"),
+                        "calculation": calc,
+                        "execution": execution,
+                        "trigger_spell_logs": trigger_logs,
+                        "selection_results": [dict(r) for r in selection_sequence.results],
+                        "daowen_resolved": False,
+                        "state": self.combat._get_combat_state(),
+                    }
         if name == "交易":
             # 【交易】发现X件遗物：逐次 3 选 1，本场战斗内有效（战终清除）。
             self.state.pending_relic_discovery_rounds = max(0, int(x) - 1)
@@ -612,9 +694,6 @@ class DaowenHandlersMixin:
                  "remaining": self.state.pending_relic_discovery_rounds}
                 if offer.get("success") else {"error": offer.get("error")})
         self.combat.consume_tamper(actor, tamper_rule)
-        if dodge_log.get("dodged_names"):
-            execution = dict(execution)
-            execution["dodged"] = dodge_log
         if self.state.in_final_duel and not self._duel_side_can_act("player_side") and not self._duel_side_can_act("opponent_side"):
             self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
 
@@ -623,8 +702,9 @@ class DaowenHandlersMixin:
             "action": f"发动道纹【{name}X={x}】" + (f"（{actor.name}听从指令发动）" if is_command else ""),
             "calculation": calc,
             "execution": execution,
-            "dodge": dodge_log or None,
+            "selections": selection_log,
             "trigger_spell_logs": trigger_logs,
+            "selection_results": [dict(r) for r in selection_sequence.results],
             "state": self.combat._get_combat_state()
         }
 

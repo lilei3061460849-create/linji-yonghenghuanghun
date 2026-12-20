@@ -109,45 +109,8 @@ def _friend(e, name="缓冲", hp=60, atk=2, ap=3, speed=6):
 # 机制实验室
 # ---------------------------------------------------------------------------
 
-def lab_jisu_dodge_loop():
-    """急速每闪两次+1，无法抵消每次闪避的-1。"""
-    rows = []
-    for label, relics, use_jisu in (
-        ("无急速", [], False),
-        ("急速", [], True),
-        ("急速+避风铃", ["避风铃"], True),
-        ("急速+避风铃+回锋刀", ["避风铃", "回锋刀"], True),
-    ):
-        e = _lab_engine("jisu_" + label)
-        p = e.state.player
-        m = _monster(e, atk=6, ap=10)
-        if use_jisu:
-            _give_dw(p, "急速")
-            e.execute_action("use_daowen", {"daowen_name": "急速", "x": 1, "target_ref": "player:0"})
-        for name in relics:
-            e.state.relics.append(Relic(name=name, effect=""))
-        start_spd = p.current_speed
-        start_hp_m = m.current_hp
-        extras = []
-        for i in range(6):
-            extra = e.combat._spend_dodge_speed(
-                p, "enemy:0" if any(r.name == "回锋刀" for r in e.state.relics) else None)
-            extras.append({"i": i + 1, "speed": p.current_speed, "shield": p.shield, "extra": extra})
-        rows.append({
-            "label": label,
-            "speed_start": start_spd,
-            "speed_after_6_dodges": p.current_speed,
-            "net_speed": p.current_speed - start_spd,
-            "shield": p.shield,
-            "huifeng_damage": start_hp_m - m.current_hp,
-            "has_jisu": p.has_status("急速"),
-            "trace": extras,
-        })
-    return rows
-
-
 def lab_zhesu_huifeng():
-    """疲惫类战始遗物失去当前速度，触发回锋刀每失速3伤；回始再按缺口造伤。
+    """验证疲惫导致的失速不触发回锋刀；回始仍按法力缺口造伤。
 
     原用【折速法印】(疲惫X→6X法力)，该遗物已于 2026-09-13 删除（其效果
     改为道纹【搏命】），此处改用同为疲惫代价的【苍白之花】(疲惫5)。
@@ -167,7 +130,7 @@ def lab_zhesu_huifeng():
     after_bs = {
         "speed": p.current_speed, "mana": p.current_mana,
         "monster_hp": m.current_hp,
-        "折速扣速触发回锋刀即时伤": before_hp != m.current_hp,
+        "失速触发回锋刀即时伤": before_hp != m.current_hp,
         "即时伤": before_hp - m.current_hp,
     }
     e.combat.round_start({"回锋刀": {"enemy_index": 0}})
@@ -176,10 +139,10 @@ def lab_zhesu_huifeng():
         "battle_start": after_bs,
         "round_start_monster_hp": m.current_hp,
         "total_damage": before_hp - m.current_hp,
-        "expected_instant": 3 * 4,
-        "expected_round_start_if_gap4": 3 * 4,
+        "expected_instant": 0,
+        "expected_round_start_if_gap4": 3 * max(0, p.mana_limit - p.current_mana),
         "折速疲惫走代价总线": True,
-        "折速触发每失速3伤": after_bs["折速扣速触发回锋刀即时伤"] is True,
+        "失速不触发回锋刀": after_bs["失速触发回锋刀即时伤"] is False,
     }
 
 
@@ -211,7 +174,7 @@ def lab_blood_pact_qiankewanua():
             # 每个决策槽位一条；循环由执行器逐轮结算（旧 cycles 预展开已废弃）
             "steps": [
                 {"x": 2, "target_ref": "player:0"},
-                {"x": 2, "target_ref": "enemy:0", "dodge": False,
+                {"x": 2, "target_ref": "enemy:0",
                  "cost_share_target_ref": "friend:0"},
             ],
             "max_iterations": 3,
@@ -294,9 +257,9 @@ def lab_chongji_qiege_guanchuan():
     hp_a, bl_a, sh_a = a.current_hp, a.blood_limit, a.shield
     r = e.execute_action("use_daowen", {
         "daowen_name": "冲击", "x": 2,
-        "dodge_targets": [
-            {"target_ref": "enemy:0", "dodge": False, "blood_shadow": False},
-            {"target_ref": "enemy:1", "dodge": False, "blood_shadow": False},
+        "targets": [
+            {"target_ref": "enemy:0",  },
+            {"target_ref": "enemy:1",  },
         ],
     })
     after_impact = {
@@ -425,7 +388,6 @@ def lab_evolution_rhyme():
 
 def run_lab():
     return {
-        "急速闪避": lab_jisu_dodge_loop(),
         "折速回锋": lab_zhesu_huifeng(),
         "共罪千刀万剐": lab_blood_pact_qiankewanua(),
         "寄生滋养癌变": lab_jisheng_and_ziyang(),
@@ -556,14 +518,6 @@ def player_policy(e, spec: ComboSpec):
     threat = sum(m.attack_count * m.attack_power for _, m in alive)
     if p.current_hp < threat and "庇护" in p.dao_wen and p.current_mana >= 2:
         _cast(e, "庇护", min(max(2, (threat - p.shield + 1) // 2), p.current_mana // 2), "player:0")
-
-    if spec.policy == "jisu_dodge":
-        if "急速" in p.dao_wen and not p.has_status("急速") and p.current_mana >= 20:
-            _cast(e, "急速", 1, "player:0")
-        i, m = min(alive, key=lambda t: t[1].current_hp)
-        if "杀伐" in p.dao_wen and p.current_mana > 0:
-            _cast(e, "杀伐", p.current_mana, f"enemy:{i}")
-        return
 
     if spec.policy == "qiege_chongji":
         if "切割" in p.dao_wen and not p.has_status("切割") and p.current_mana >= 3:
@@ -826,10 +780,6 @@ def specs():
         S(name="贯穿+切割", region="扭曲都市", resonance="转换",
           prefer_relics=["守夜灯"], learn=["贯穿", "切割", "庇护"],
           prefer_daowen=["贯穿", "切割", "杀伐"], policy="qiege_guanchuan"),
-        S(name="急速+避风铃+回锋刀(从零)", region="龙心谷", resonance="转换",
-          prefer_relics=["避风铃", "回锋刀"], learn=["庇护", "再生"],
-          hunt=["急速"], lingwu_cycle=["转换"], policy="jisu_dodge",
-          resonance_self=True),
         S(name="寄生猎取", region="龙心谷", resonance="曲解",
           prefer_relics=["守夜灯"], learn=["庇护", "杀伐"],
           hunt=["寄生"], lingwu_cycle=["曲解"], policy="jisheng"),
@@ -851,9 +801,7 @@ def specs():
           hunt=["减速"], lingwu_cycle=["反转"], policy="kill"),
     ]
     for spec in items:
-        if "急速+避风铃" in spec.name:
-            spec.formed_needed = _formed_checker(["避风铃", "回锋刀"], ["急速"])
-        elif spec.name.startswith("寄生"):
+        if spec.name.startswith("寄生"):
             spec.formed_needed = _formed_checker((), ["寄生"])
         elif spec.name.startswith("滋养"):
             spec.formed_needed = _formed_checker((), ["滋养"])
@@ -931,7 +879,6 @@ def main():
     print("=== 机制实验室 ===", flush=True)
     lab = {}
     for key, fn in (
-        ("急速闪避", lab_jisu_dodge_loop),
         ("折速回锋", lab_zhesu_huifeng),
         ("共罪千刀万剐", lab_blood_pact_qiankewanua),
         ("寄生滋养癌变", lab_jisheng_and_ziyang),

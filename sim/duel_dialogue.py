@@ -109,10 +109,6 @@ NEUTRAL = {
         "……是我输了。",
         "技不如人，无话可说。",
     ],
-    "dodge": [
-        "躲开了。",
-        "这点速度，还难不倒我。",
-    ],
     "stall": [
         "（双方僵持）都在等对方先露破绽么？",
         "这么耗下去，有意思么？",
@@ -142,7 +138,7 @@ def render_line(actor: Any, event: str, personality: Optional[dict] = None,
 
     actor: Entity（提供 .name）。
     event: opening / damage_out / damage_in / resonance / low_hp / kill / defeat
-           / dodge / stall。
+           / stall。
     返回形如『玄夜: 你的破绽太明显了，我忍不住就戳了过去。』
     """
     import random as _r
@@ -174,8 +170,6 @@ def render_line(actor: Any, event: str, personality: Optional[dict] = None,
             else _pick(STABLE["negative"] + NEUTRAL["low_hp"], rng)
     elif event == "defeat":
         text = _pick(NEUTRAL["defeat"], rng)
-    elif event == "dodge":
-        text = _pick(NEUTRAL["dodge"], rng)
     elif event == "stall":
         text = _pick(NEUTRAL["stall"], rng)
     else:

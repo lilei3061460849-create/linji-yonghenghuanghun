@@ -5,7 +5,7 @@
 * 有合法道纹选项（``daowen_options`` 非空）时**必须**提交一个 daowen 对象，
   不能省略、不能写 ``null``；没有合法选项时才必须写 ``null``；
 * ``requires_target`` 的道纹，``target_ref`` 必须落在该选项的 ``target_options`` 内；
-* 波及（``dodge_submission == "per_target"``）走 ``dodge_targets``，恰好 X 个不重复目标；
+* 波及（``target_submission == "per_target"``）走 ``targets``，恰好 X 个不重复目标；
 * ``trigger_spell_choices`` 必须覆盖该选项列出的**每个持有者 × 每个法术**；
 * 每次攻击命中的 ``spell_choices`` 必须覆盖 before/after/damage_after/life_before
   四个时机（``damage_after``/``life_before`` 在该方确实无候选时可省略，见
@@ -64,15 +64,10 @@ def choose_daowen_extras(option: dict, out: dict) -> None:
 
 
 def daowen_submission(option: dict, *, target_ref: Optional[str] = None,
-                      dodge: bool = False, blood_shadow: bool = False,
                       trigger_decisions: Optional[dict] = None) -> dict:
-    """把 prepare 列出的一个 daowen_option 转成合法提交（不改变语义）。
-
-    blood_shadow 参数已废弃（2026-12-13 血影删除），保留仅为兼容旧调用方。
-    """
+    """把 prepare 列出的一个 daowen_option 转成合法提交。"""
     out: dict[str, Any] = {
         "name": option["name"],
-        "dodge": bool(dodge),
         "trigger_spell_choices": _decline_trigger_choices(option),
     }
     for holder_ref, spells in (trigger_decisions or {}).items():
@@ -86,13 +81,11 @@ def daowen_submission(option: dict, *, target_ref: Optional[str] = None,
             target_ref = option["target_options"][0]["ref"]
         out["target_ref"] = target_ref
     choose_daowen_extras(option, out)
-    if option.get("dodge_submission") == "per_target":
+    if option.get("target_submission") == "per_target":
         # 波及：必须恰好提交 X 个目标（多提交/少提交都会被拒）。
         # 实现本来就在 engine/ai_rules.py，sim/monster_targets.py 只是再导出。
-        # 搬进 engine/ 后必须直接指向生产侧实现，否则 engine → sim 反向依赖
-        # 会被 tests/test_production_isolation.py 拦下（已实测）。
-        from .ai_rules import pick_wave_dodge_targets
-        out["dodge_targets"] = pick_wave_dodge_targets(option)
+        from .ai_rules import pick_wave_targets
+        out["targets"] = pick_wave_targets(option)
     return out
 
 
@@ -106,7 +99,7 @@ def daowen_choice_from(actor: dict, *, first: bool = True, **kwargs) -> Optional
 
 
 def attack_actions(actor: dict, *, engine=None, daowen_option: Optional[dict] = None,
-                   dodge: bool = False, spell_uses: Optional[dict] = None) -> list[dict]:
+                   spell_uses: Optional[dict] = None) -> list[dict]:
     """按 prepare 快照构造 attack_actions（含 疯狂/狂暴 的次数修正）。
 
     spell_uses: {timing: {spell_name: decision}}，用于把某一击的法术从"谢绝"改为
@@ -133,8 +126,8 @@ def attack_actions(actor: dict, *, engine=None, daowen_option: Optional[dict] = 
             base_choices.setdefault(timing, {})[spell_name] = decision
     return [
         {"hits": [
-            {"target_ref": target_option["ref"], "dodge": bool(dodge),
-             "blood_shadow": False, "spell_choices": copy.deepcopy(base_choices)}
+            {"target_ref": target_option["ref"],
+             "spell_choices": copy.deepcopy(base_choices)}
             for _ in range(hit_count)
         ]}
         for _ in range(action_count)
@@ -143,8 +136,7 @@ def attack_actions(actor: dict, *, engine=None, daowen_option: Optional[dict] = 
 
 def single_actor_choices(actor: dict, *, engine=None, spell_uses: Optional[dict] = None,
                          raw_spell_uses: Optional[dict] = None,
-                         trigger_decisions: Optional[dict] = None,
-                         dodge: bool = False) -> list[dict]:
+                         trigger_decisions: Optional[dict] = None) -> list[dict]:
     """单个 actor 的最小合法提交（探针最常用）。
 
     raw_spell_uses：**原样**提交 spell_choices（不补四时机默认值）——
@@ -153,8 +145,8 @@ def single_actor_choices(actor: dict, *, engine=None, spell_uses: Optional[dict]
     import copy
 
     option = actor["daowen_options"][0] if actor.get("daowen_options") else None
-    dao = (daowen_submission(option, trigger_decisions=trigger_decisions or {},
-                            dodge=dodge) if option else None)
+    dao = (daowen_submission(option, trigger_decisions=trigger_decisions or {})
+           if option else None)
     if raw_spell_uses is not None:
         targets = actor.get("attack_target_options") or []
         count = int(actor.get("base_attack_actions", 0) or 0)
@@ -162,14 +154,13 @@ def single_actor_choices(actor: dict, *, engine=None, spell_uses: Optional[dict]
         if not targets or count <= 0 or hits <= 0:
             acts: list[dict] = []
         else:
-            acts = [{"hits": [{"target_ref": targets[0]["ref"], "dodge": bool(dodge),
-                               "blood_shadow": False,
+            acts = [{"hits": [{"target_ref": targets[0]["ref"],
                                "spell_choices": copy.deepcopy(raw_spell_uses)}
                               for _ in range(hits)]}
                     for _ in range(count)]
     else:
         acts = attack_actions(actor, engine=engine, daowen_option=option,
-                              dodge=dodge, spell_uses=spell_uses)
+                              spell_uses=spell_uses)
     return [{"actor_ref": actor["actor_ref"], "daowen": dao, "attack_actions": acts}]
 
 

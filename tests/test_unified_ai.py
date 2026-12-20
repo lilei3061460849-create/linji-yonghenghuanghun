@@ -58,8 +58,7 @@ def test_ai_player_is_the_combat_and_high_level_entrypoint(tmp_path):
     enemy.attack_count = 1
     enemy.attack_power = 12
 
-    # 2026-10-11：招架已改为 resolve_attack 逐击参数，declare_parry 不再是可选行动。
-    # 现行可选行动里「结束本回合」的规范名是 skip（rest 仅为旧调用别名，不再列出）。
+    # 独立招架行动已删除；「结束本回合」的规范名是 skip（rest 仅为旧调用别名，不再列出）。
     llm = _ScriptedLLM(AIDecision("skip", {}, "致命威胁，先跳过"))
     ai = AIPlayer(engine, backend=llm)
     result = ai.play_turn("战斗中评估本轮威胁")

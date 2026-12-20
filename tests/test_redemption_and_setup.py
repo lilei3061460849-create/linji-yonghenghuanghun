@@ -208,7 +208,7 @@ def test_jinghua_reduces_mutation():
     engine.state.enemies[:] = [monster]
     r = engine.execute_action("use_daowen", {
         "daowen_name": "净化", "x": 5, "target_ref": "enemy:0",
-        "cost_choices": [{"type": "异变"}], "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+        "cost_choices": [{"type": "异变"}],   "trigger_spell_choices": {},
     })
     assert r["success"]
     assert monster.mutation_count == 7
@@ -229,7 +229,7 @@ def test_jinghua_rejects_unowned_mutation():
     engine.state.enemies[:] = [monster]
     r = engine.execute_action("use_daowen", {
         "daowen_name": "净化", "x": 30, "target_ref": "enemy:0",
-        "cost_choices": [{"type": "异变"}], "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+        "cost_choices": [{"type": "异变"}],   "trigger_spell_choices": {},
     })
     assert not r["success"]
     assert monster.mutation_count == 0
@@ -249,7 +249,7 @@ def test_jinghua_rejects_non_positive_x():
     engine.state.enemies[:] = [monster]
     r = engine.execute_action("use_daowen", {
         "daowen_name": "净化", "x": 0, "target_ref": "enemy:0",
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+          "trigger_spell_choices": {},
     })
     assert r["success"] is True
     assert r.get("skipped") is True
@@ -446,8 +446,8 @@ def test_purifying_mutation_to_49_triggers_redemption():
     engine.state.enemies[:] = [monster]
     r = engine.execute_action("use_daowen", {
         "daowen_name": "净化", "x": 1, "target_ref": "enemy:0",
-        "cost_choices": [{"type": "异变"}], "dodge": False,
-        "blood_shadow": False, "trigger_spell_choices": {},
+        "cost_choices": [{"type": "异变"}],
+         "trigger_spell_choices": {},
     })
     assert r["success"], r
     assert monster.mutation_count == 49
@@ -465,8 +465,8 @@ def test_purifying_blood_limit_can_trigger_redemption():
     engine.state.enemies[:] = [monster]
     r = engine.execute_action("use_daowen", {
         "daowen_name": "净化", "x": 1, "target_ref": "enemy:0",
-        "cost_choices": [{"type": "血限"}], "dodge": False,
-        "blood_shadow": False, "trigger_spell_choices": {},
+        "cost_choices": [{"type": "血限"}],
+         "trigger_spell_choices": {},
     })
     assert r["success"], r
     assert (monster.blood_limit, monster.current_hp) == (96, 19)
@@ -570,7 +570,7 @@ def test_purify_stops_other_costs_when_blood_limit_triggers_redemption():
     result = engine.execute_action("use_daowen", {
         "daowen_name": "净化", "x": 2, "target_ref": "enemy:0",
         "cost_choices": [{"type": "血限", "layers": 1}, {"type": "法限", "layers": 1}],
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+          "trigger_spell_choices": {},
     })
     assert result["success"], result
     assert engine.state.pending_redemption["name"] == monster.name

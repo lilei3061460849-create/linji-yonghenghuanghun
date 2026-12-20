@@ -94,6 +94,7 @@ def test_rule_belongs_to_changed_holder_not_resonance_actor():
     _give(m, '杀伐')
     e.state.resonance['反转'] = 1
     assert cast(e, 1)['success']
+    e.state.duel_turn = "player_side"  # 本用例隔离出土归属，不测试交替优先权
     result = resonance(e, target_ref='enemy:0')
     assert result['success'], result
     assert '杀伐' not in m.dao_wen and '再生' in m.dao_wen
@@ -137,6 +138,7 @@ def test_same_soul_pen_uses_second_holders_own_preservation():
     e.state.relics.append(Relic('同魂笔', ''))
     e.state.resonance['反转'] = 1
     assert cast(e, 1)['success']
+    e.state.duel_turn = "player_side"  # 本用例隔离遗物持有者结算，不测试交替优先权
     result = resonance(e, second_target_ref='enemy:0', second_source_daowen='杀伐',
                        second_target_daowen='再生')
     assert result['success'], result

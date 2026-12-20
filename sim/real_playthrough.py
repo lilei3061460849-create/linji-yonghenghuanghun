@@ -10,7 +10,7 @@ AI paths used (repo's unified player):
   - Pre-battle   : sim.build_learner.choose_pre_battle (DEFAULT_POLICY weights)
 
 Every round is logged for AI-decision observation (actions chosen, resources,
-enemy state, dodge decisions, daowen used, death cause).
+enemy state, selected targets, daowen used, death cause).
 """
 import sys, os, json, tempfile, math
 # 2026-11-03：本文件从仓库根搬到 sim/（根目录放一个 test_ 开头、pytest 又不收集
@@ -235,7 +235,7 @@ def _monster_phase_fallback(engine):
             used = engine.combat._monster_round_used(monster)
             legal = [o for o in opts if o["name"] not in used]
             option = (legal or opts)[0]
-            dao = {"name": option["name"], "dodge": False, "blood_shadow": False,
+            dao = {"name": option["name"],
                    "trigger_spell_choices": {
                        holder: {sp["spell_name"]: {"use": False} for sp in spells}
                        for holder, spells in option.get("trigger_spell_options", {}).items()}}
@@ -243,16 +243,16 @@ def _monster_phase_fallback(engine):
                 dao["target_ref"] = option["target_options"][0]["ref"]
                 from engine.monster_phase_submit import choose_daowen_extras
                 choose_daowen_extras(option, dao)
-            if option.get("dodge_submission") == "per_target":
-                dao["dodge_targets"] = [
-                    {"target_ref": t["ref"], "dodge": False, "blood_shadow": False}
-                    for t in option.get("dodge_target_options", [])]
+            if option.get("target_submission") == "per_target":
+                dao["targets"] = [
+                    {"target_ref": t["ref"],  }
+                    for t in option.get("wave_target_options", [])]
             if option.get("resolves_as") == "\u53d8\u5f62":
                 hit_count = engine.state.enemies[m_idx].attack_power
         attack_target = actor["attack_target_options"][0]["ref"]
         target_option = next(t for t in actor["attack_target_options"]
                              if t["ref"] == attack_target)
-        hits = [{"target_ref": attack_target, "dodge": False, "blood_shadow": False,
+        hits = [{"target_ref": attack_target,
                  "spell_choices": {
                      timing: {sp["spell_name"]: {"use": False}
                               for sp in target_option.get("spell_options", {}).get(timing, [])}

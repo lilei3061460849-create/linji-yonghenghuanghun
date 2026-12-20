@@ -64,6 +64,8 @@ def test_daowen_registry_every_daowen_has_positive_cost_channel():
     inventory = json.loads((Path(__file__).resolve().parents[1] /
         "内部/审查报告/全道纹标准审查清单-2026-10-28.json").read_text(encoding="utf-8"))
     expected = {row["name"] for row in inventory["rows"] if row["runtime"]}
+    # 2026-12-14：运行时删除【搏命】后，2026-10-28审查清单作为历史来源保留。
+    expected.discard("搏命")
     assert set(DaoWenEngine._registry) == expected  # 比较确切名称，不以旧数量40冒充覆盖
     # 删除/遗物化边界必须是硬约束，防止后续注册时意外复活旧道纹。
     assert "坠落" not in DaoWenEngine._registry
@@ -100,7 +102,7 @@ def test_use_daowen_in_combat_costs_exactly_one_action():
     assert engine.state.player.actions_used_this_round == 0
     r = engine.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1,
                                              "target_ref": "enemy:0",
-                                             "dodge": False, "blood_shadow": False,
+
                                              "trigger_spell_choices": {}})
     assert r["success"], r
     assert engine.state.player.actions_used_this_round == 1
@@ -113,12 +115,12 @@ def test_retired_xiaozai_is_not_an_out_of_combat_daowen():
     engine.state.phase = "pre_battle"
     engine.state.fake_shards = 100
     r = engine.execute_action("use_daowen", {"daowen_name": "假钞", "x": 1,
-                                             "dodge": False, "blood_shadow": False,
+
                                              "trigger_spell_choices": {}})
     # 默认局内，局外须条文明示；错误文案随之改为「明示」口径。
     assert not r["success"] and "局外发动须条文明示" in r["error"]
     r = engine.execute_action("use_daowen", {"daowen_name": "消灾", "x": 1,
-                                             "dodge": False, "blood_shadow": False,
+
                                              "trigger_spell_choices": {}})
     assert not r["success"] and "局外发动须条文明示" in r["error"]
     assert engine.state.fake_shards == 100

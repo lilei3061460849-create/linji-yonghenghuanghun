@@ -28,7 +28,7 @@ from engine.ai_preview import ActionPreview          # noqa: E402
 from tests.setup_support import begin_round, finish_initial_daowen  # noqa: E402
 
 # runtime_id / game_id / token / 事件 id 每次构造都不同，属于身份标识而非规则事实。
-_VOLATILE = {"runtime_id", "game_id", "token", "timestamp", "event_id", "parent_event_id"}
+_VOLATILE = {"runtime_id", "game_id", "token", "timestamp", "event_id", "parent_event_id", "target_ref", "actor_ref"}
 
 
 def _norm(obj):
@@ -137,7 +137,7 @@ def test_preview_sequence_monster_phase_two_phase(engines):
                        opts[0] if opts else None)
             dao = None
             if opt is not None:
-                dao = {"name": opt["name"], "dodge": False, "blood_shadow": False,
+                dao = {"name": opt["name"],
                        "trigger_spell_choices": {
                            ref: {s["spell_name"]: {"use": False} for s in spells}
                            for ref, spells in

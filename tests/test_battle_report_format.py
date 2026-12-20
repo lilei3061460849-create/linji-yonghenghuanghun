@@ -5,7 +5,7 @@ pytest - 战报格式化器（README《六、战斗推演格式》合规性）
 
 覆盖：
 - 正常路径：完整一场战斗，产出含全部规范字段的战报
-- 边界条件：0个[朋友]/[员工]、无[战始]效果、闪避成功（判定完全失效）
+- 边界条件：0个[朋友]/[员工]、无[战始]效果、旧闪避明细不影响当前战报
 - 错误输入/非法配置：引擎拒绝非法发动时，战报如实记录失败而不伪造数值
 """
 import math
@@ -59,15 +59,15 @@ def _resolve_monster_phase(e):
         attacks = []
         dw = None
         if opt is not None:
-            dw = {"name": opt["name"], "dodge": False, "blood_shadow": False,
+            dw = {"name": opt["name"],
                   "trigger_spell_choices": {
                       ref: {s["spell_name"]: {"use": False} for s in spells}
                       for ref, spells in opt.get("trigger_spell_options", {}).items()}}
             if opt.get("requires_target"):
                 dw["target_ref"] = opt["target_options"][0]["ref"]
-            if opt.get("dodge_submission") == "per_target":
-                from sim.monster_targets import pick_wave_dodge_targets
-                dw["dodge_targets"] = pick_wave_dodge_targets(opt)
+            if opt.get("target_submission") == "per_target":
+                from sim.monster_targets import pick_wave_targets
+                dw["targets"] = pick_wave_targets(opt)
         choices.append({"actor_ref": actor["actor_ref"], "daowen": dw,
                         "attack_actions": attacks})
     return e.execute_action("resolve_monster_phase", {
@@ -255,18 +255,17 @@ def test_no_allies_and_no_start_effects(tmp_path):
     assert "[战始]效果结算：" in text and "无" in text
 
 
-def test_dodge_success_is_written_explicitly(tmp_path):
-    """边界：闪避成功时必须显式写明消耗1点速度且判定完全失效（铁律5）"""
+def test_legacy_dodge_metadata_is_not_rendered():
+    """旧命中字段不会产生闪避叙述；当前战报只渲染实际伤害结算。"""
     detail = [{
         "attacker": "石背熊", "target": "贾凡", "hit_index": 0,
         "dodge_attempted": True, "dodge_success": True,
-        "damage_dealt": 0, "shield_absorbed": 0, "hp_lost": 0,
-        "target_died": False, "speed_after_dodge": 7,
+        "damage_dealt": 5, "shield_absorbed": 3, "hp_lost": 2,
+        "target_died": False,
     }]
     line = BR.format_monster_hits(1, detail)[0]
-    assert "消耗1点速度闪避" in line
-    assert "判定与结算完全失效" in line
-    assert "速度→7" in line
+    assert "闪避" not in line and "dodge" not in line
+    assert "伤害5" in line and "格挡吸收3" in line and "失去生命2" in line
 
 
 def test_empty_details_yields_no_lines():

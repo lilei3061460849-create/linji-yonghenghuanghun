@@ -13,7 +13,7 @@ def setup(suffix):
 
 def cast(e, t, x=2):
     return e.execute_action('use_daowen', {'daowen_name': '不死', 'x': x,
-        'target': t.name, 'dodge': False, 'blood_shadow': False})
+        'target': t.name,  })
 
 
 def test_actual_cooldown_and_no_mana_cost():
@@ -83,7 +83,7 @@ def test_cancer_departure_is_not_prevented():
 def test_instant_spell_uses_the_same_floor_and_cooldown():
     e,p,t=setup('spell');before=p.current_mana
     execution=e.combat.build_instant_execution(p,'发动不死X于目标',t,
-        [{'x':2,'dodge':False}],e.combat._combat_entity_refs())
+        [{'x':2,}],e.combat._combat_entity_refs())
     execution.run_all()
     assert p.current_mana==before and p.dao_wen['不死'].cooldown_remaining==2
     t.take_damage(100)
@@ -105,6 +105,6 @@ def test_spell_zero_duration_keeps_declared_cooldown_without_floor():
     from engine.models import Relic
     e,p,t=setup('spell_zero_duration');e.state.relics.append(Relic('衰变沙漏',''))
     execution=e.combat.build_instant_execution(p,'发动不死X于目标',t,
-        [{'x':1,'dodge':False}],e.combat._combat_entity_refs())
+        [{'x':1,}],e.combat._combat_entity_refs())
     execution.run_all()
     assert p.dao_wen['不死'].cooldown_remaining==1 and not t.has_status('不死')

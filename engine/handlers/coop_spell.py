@@ -265,12 +265,11 @@ class CoopSpellHandlersMixin:
             if cast_target is None or not cast_target.is_alive:
                 return {"success": False, "error": "法术的[目标]已不在场上，不能填于目标格"}
 
-        dodge = params.get("dodge", False)
-        if not isinstance(dodge, bool):
-            return {"success": False, "error": "dodge 必须是布尔值"}
         extra = params.get("extra") or {}
         if not isinstance(extra, dict):
             return {"success": False, "error": "extra 必须是对象（该步的附加决策，结构同瞬发法术 steps）"}
+        if any(key in params for key in ("dodge", "dodge_relic_target_ref")) or "dodge" in extra:
+            return {"success": False, "error": "【闪避】已废止；协力法术提交中不得包含dodge字段"}
 
         # 填入就是一次主动出手：由填入者支付（谁填谁付）。
         error = self._consume_actions_or_error(actor, 1, action_label="填入协力法术空位",
@@ -281,7 +280,7 @@ class CoopSpellHandlersMixin:
         spell["fills"][key] = {
             "daowen_name": name, "x": int(x), "target_mode": mode,
             "target_ref": target_ref, "target_name": target_name,
-            "dodge": dodge, "extra": dict(extra),
+            "extra": dict(extra),
             "filled_by": str(params.get("actor_ref") or "player:0"),
             "filled_by_name": actor.name,
         }
@@ -314,7 +313,7 @@ class CoopSpellHandlersMixin:
         def emit_daowen(fill: dict) -> None:
             mode = fill.get("target_mode") or "target"
             clause = f"发动{fill['daowen_name']}X{_TARGET_MODE_CLAUSE[mode]}"
-            step: dict = {"x": int(fill["x"]), "dodge": bool(fill.get("dodge"))}
+            step: dict = {"x": int(fill["x"])}
             if mode == "any":
                 step["target_ref"] = fill.get("target_ref")
             if fill.get("extra"):

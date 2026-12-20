@@ -26,7 +26,7 @@ from .rule_sync import RuleSync
 from .dm_rulings import Interrupt
 from .ai_rules import (
     battle_start_relic_choices, round_start_relic_choices,
-    pick_wave_dodge_targets,
+    pick_wave_targets,
     try_fire_godfather_revolver, try_select_shared_dragon_heart,
     try_use_black_card, try_use_crime_vault,
 )
@@ -176,9 +176,7 @@ SYSTEM_PROMPT = """你是第四宇宙游戏的AI玩家。你的任务是根据�
   遗物 +1、【蓄锐·增】+1 等修正；怪物侧另有自己的预算）。不要假定任何固定的每回合次数，
   也不要在同一 actor 的选择里打包多个独立行动。怪物阶段是明确的批次例外：对 prepare 返回的 actors 每项各提交一个行动
 - 槽位用完、或不想再出手时，提交当前可用行动中的 skip 结束当前方回合；prepare_monster_phase 仅用于准备敌方行动，不能用来结束己方回合
-- 敌方攻击你的逐击防御（闪避/反应法术），由你在 resolve_monster_phase 的逐击字段里
-  显式提交，引擎不会替你补默认值
-- 闪避逐击提交，稳定消耗1速度并取消整次判定
+- 怪物攻击与合法反应法术按 prepare/resolve 的提交契约显式选择；闪避／招架已废止，不得生成或提交对应字段
 
 道纹体系（2026-12-01 两分法）与出手取舍（以提升胜率为唯一标准）：
 - 道纹按获取方式只分两类：先天（聚能／召唤／阴阳，人人出生自带）／后天（修习、发现、学习、
@@ -217,10 +215,10 @@ SYSTEM_PROMPT = """你是第四宇宙游戏的AI玩家。你的任务是根据�
 常见 action_type（细节以"可用行动"里的 params_schema / note 为准）：
 - setup_attributes / setup_choose_initial_daowen / setup_choose_resonance / setup_choose_region
 - pre_battle_action（局外行动）、choose_discovered_relic / choose_discovered_item
-- use_daowen：发动一次道纹（params: daowen_name, x, target_ref, dodge, spell_choices）
+- use_daowen：发动一次道纹（params: daowen_name, x, target_ref, targets, trigger_spell_choices）；闪避/招架字段已废止
 - define_spell：统一自定义施法；法术大全条目用 spell_name，完全自定义法术用 spell；定义后立即生效
 - define_spell：战斗中自创触发型法术（params: spell{name, required_daowen, trigger_condition, effect_flow, lifecycle}）
-- cast：施法（带flow时=瞬发法术；params: flow, target_ref, steps[{x, target_ref?, dodge, trigger_spell_choices}], max_iterations?）
+- cast：施法（带flow时=瞬发法术；params: flow, target_ref, steps[{x, target_ref?, trigger_spell_choices}], max_iterations?）
 - declare_evolution（怪物进化·发动原初X）
 - 【聚能X】（先天）：通过 use_daowen 发动，支付X次出手，获得相当于法限10X%的法力；不得再调用旧 focus 行动
 - 【阴阳X】（先天）：通过 use_daowen 发动，支付X点法力，对[目标]造成X次0～∞伤害，总和≤X²；未指定时每击X
@@ -579,10 +577,10 @@ class PlaceholderBackend(AIBackend):
                                           "发动可选法器")
             if pending_type == "resolve_monster_phase":
                 # 交替出手：一次只提交一个行动者的一个行动（道纹；攻击流程已删除）。
-                # 波及的dodge_targets冻结在prepare快照，故先交波及使用者，避免前序效果杀死目标。
+                # 波及的目标列表冻结在prepare快照，故先交波及使用者，避免前序效果杀死目标。
                 actors = list(available_actions.get("actors", []))
                 actors.sort(key=lambda a: 0 if any(
-                    o.get("dodge_submission") == "per_target"
+                    o.get("target_submission") == "per_target"
                     for o in (a.get("daowen_options") or [])) else 1)
                 if not actors:
                     return AIDecision("noop", {}, "怪物阶段没有可提交的行动者")
@@ -600,7 +598,7 @@ class PlaceholderBackend(AIBackend):
                                   if o.get("resolves_as", o["name"]) in innate_damage])
                 if options:
                     option = options[0]
-                    dao = {"name": option["name"], "dodge": False,
+                    dao = {"name": option["name"],
                            "trigger_spell_choices": {
                                holder: {spell["spell_name"]: {"use": False} for spell in spells}
                                for holder, spells in option.get("trigger_spell_options", {}).items()}}
@@ -621,8 +619,8 @@ class PlaceholderBackend(AIBackend):
                             if not destination_options:
                                 raise ValueError("流动prepare没有可用接收目标")
                             dao["flow_target_ref"] = destination_options[0]
-                    if option["dodge_submission"] == "per_target":
-                        dao["dodge_targets"] = pick_wave_dodge_targets(option)
+                    if option["target_submission"] == "per_target":
+                        dao["targets"] = pick_wave_targets(option)
                 return AIDecision("resolve_monster_phase",
                                   {"token": available_actions["token"],
                                    "choices": [{"actor_ref": actor["actor_ref"], "daowen": dao,
@@ -655,7 +653,6 @@ class PlaceholderBackend(AIBackend):
                     else:
                         x = int(x_schema)
                     params = {"daowen_name": schema["daowen_name"], "x": x,
-                              "dodge": False,
                               "trigger_spell_choices": {}}
                     if "actor_ref" in schema: params["actor_ref"] = schema["actor_ref"]
                     # 失忆代价（点金/典当）：AI 必须自己把要永久销毁的道纹列出来。
@@ -672,9 +669,7 @@ class PlaceholderBackend(AIBackend):
                         actor = refs.get(schema.get("actor_ref", "")) or engine.state.player
                         candidates = [r for r, e in refs.items()
                                       if e.is_alive and e is not actor]
-                        params["dodge_targets"] = [{"target_ref": r, "dodge": False,
-                                                    }
-                                                   for r in candidates[:x]]
+                        params["targets"] = [{"target_ref": ref} for ref in candidates[:x]]
                     elif enemies:
                         params["target_ref"] = enemies[0]["ref"]
                     return AIDecision("use_daowen", params, "使用合法道纹选项")
@@ -724,8 +719,7 @@ class AIPlayer:
     正式决策。
 
     决策契约：
-    * 开局、选区、事件、局外行动、轮回者自己的战斗行动、敌方攻击的逐击防御
-      （闪避/招架/反应法术，经 resolve_monster_phase 提交）、
+    * 开局、选区、事件、局外行动、轮回者自己的战斗行动、怪物阶段道纹／攻击与合法的反应法术，
       全部由 ``backend``（LLM）根据 ``get_state()`` 与
       ``available_actions`` 决策；**每个动作槽位提交一条决策**，槽位数由引擎的
       当前出手预算决定（基础 1 次，受遗物与【无力】/【蓄锐·增】修正）；
@@ -878,9 +872,8 @@ class AIPlayer:
     def play_turn(self, context: str = "") -> dict:
         """执行一个统一 AI 决策（每个动作槽位一条）。
 
-        所有阶段（含轮回者战斗行动、敌方攻击的逐击防御——经 resolve_monster_phase
-        提交闪避/招架/反应法术）都由后端
-        （LLM）决策。没有规则 AI 分支，也没有兜底：
+        所有阶段（含轮回者战斗行动、怪物阶段选择与合法反应法术）都由后端
+        （LLM）决策。闪避／招架独立机制已废止，不是可提交的防御选项。没有规则 AI 分支，也没有兜底：
         `get_state()` 生成状态与 available_actions，LLM 提交一个动作，
         引擎负责校验、结算与执行期语义（If/Loop、法力不足中断等）。
         """

@@ -133,7 +133,7 @@ def test_battle_panel_attack_and_monster_phase_use_real_engine_rules(tmp_path):
     assert after < before
 
     # 敌方阶段：界面用 prepare + 合法提交助手结算，不能手搓非法结构。
-    monster = web._ui_monster_phase({"dodge_refs": []})
+    monster = web._ui_monster_phase({})
     assert monster["success"], monster
     assert "player_hp" in monster["result"]
 

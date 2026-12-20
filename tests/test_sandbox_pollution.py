@@ -91,7 +91,7 @@ def test_preview_sequence_two_phase_leaves_no_trace(engine):
         ("prepare_attack", {}),
         ("resolve_attack", lambda prev: {
             "token": (prev.get("result") or {}).get("token"),
-            "target": "赌鬼", "dodge": False,
+            "target": "赌鬼",
         }),
     ])
     assert_runtime_unchanged(before, snapshot_runtime_state(engine),

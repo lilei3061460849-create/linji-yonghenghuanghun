@@ -128,7 +128,7 @@ def _resolve_monster_plight(engine, rng) -> list:
 
 def _resolve_monster_turn(engine):
     """平衡模拟器的怪物AI：从prepare合法项中提交完整选择，不调用旧自动入口。"""
-    from engine.ai_tactics import choose_dodge, choose_attack_target
+    from engine.ai_tactics import choose_attack_target
     if engine.state.combat_subphase == "await_round_end":
         # 双方都已无出手权：本阶段无事可做（调用方靠子阶段判断是否收手）。
         return {"success": True, "result": {"details": []},
@@ -157,32 +157,26 @@ def _resolve_monster_turn(engine):
         hit_count = actor["base_hits_per_attack"]
         option = _pick_monster_daowen(engine, actor) if actor["daowen_options"] else None
         if option is not None:
-            dao = {"name": option["name"], "dodge": False, "blood_shadow": False,
+            dao = {"name": option["name"],
                    "trigger_spell_choices": {holder: {sp["spell_name"]: {"use": False} for sp in spells}
                                                for holder, spells in option.get("trigger_spell_options", {}).items()}}
             if option["requires_target"]:
                 dao["target_ref"] = pick_monster_daowen_target(engine, actor["actor_ref"], option)
                 from engine.monster_phase_submit import choose_daowen_extras
                 choose_daowen_extras(option, dao)
-            if option["dodge_submission"] == "per_target":
-                from sim.monster_targets import pick_wave_dodge_targets
-                dao["dodge_targets"] = pick_wave_dodge_targets(option)
+            if option["target_submission"] == "per_target":
+                from sim.monster_targets import pick_wave_targets
+                dao["targets"] = pick_wave_targets(option)
         refs = engine.combat._combat_entity_refs()
-        monster = refs.get(actor["actor_ref"])
-        per_hit = monster.attack_power if monster is not None else 0
         target_ref = choose_attack_target(actor["attack_target_options"], refs)
         target_option = next((option for option in actor["attack_target_options"] if option["ref"] == target_ref), None)   # 无合法攻击目标时为None（引擎prepare已置base_attack_actions=0）
-        dodge_budget = 0
         attacks = []
         # 单行动契约：选了道纹就不再附带攻击。
         for _ in range(0 if dao is not None else action_count):
             hits = []
             for _ in range(hit_count):
-                want_dodge = choose_dodge(engine, per_hit, budget_used=dodge_budget)
-                if want_dodge:
-                    dodge_budget += 1
-                hits.append({"target_ref": target_ref, "dodge": want_dodge,
-                             "blood_shadow": False, "spell_choices": _decline_spells(target_option)})
+                hits.append({"target_ref": target_ref,
+                             "spell_choices": _decline_spells(target_option)})
             attacks.append({"hits": hits})
         choices.append({"actor_ref": actor["actor_ref"], "daowen": dao,
                         "attack_actions": attacks})

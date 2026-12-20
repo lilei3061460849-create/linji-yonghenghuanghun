@@ -55,7 +55,7 @@ class CombatHandlersMixin:
 
     @ACTION_REGISTRY.action("prepare_monster_phase", group="combat")
     def _action_prepare_monster_phase(self, params: dict) -> dict:
-        """第一阶段：只返回合法选项，绝不替AI选择道纹、目标或闪避。
+        """第一阶段：只返回合法选项，绝不替AI选择道纹或目标。
 
         返回当前敌方优先权下所有可行动者的快照；可以逐个actor提交，也可提交完整批次。
         侧回终由中央行动路径在该方确实结束或耗尽本回合行动能力时结算，不在准备阶段提前触发。
@@ -254,7 +254,7 @@ class CombatHandlersMixin:
                 use = self._execute_nested_action("use_daowen", {
                     "actor_ref": ally_ref, "daowen_name": name, "x": daowen_x,
                     "target_ref": params.get("target_ref") or f"enemy:{self.state.enemies.index(target)}",
-                    "dodge": False, "trigger_spell_choices": {}, **extra})
+                    "trigger_spell_choices": {}, **extra})
                 if use.get("success"):
                     return {"kind": "daowen", "name": name, "target": target.name,
                             "x": daowen_x, "detail": use.get("result")}
@@ -400,7 +400,7 @@ class CombatHandlersMixin:
                     "actor_ref": ally_ref, "daowen_name": daowen, "x": daowen_x,
                     "controller_ref": params.get("controller_ref") or "player:0",
                     "target_ref": target_ref,
-                    "dodge": False, "trigger_spell_choices": {}})
+                    "trigger_spell_choices": {}})
                 if not use.get("success"):
                     return use
                 return {"success": True, "action": f"命令{ally.name}发动{daowen}",
@@ -919,9 +919,10 @@ class CombatHandlersMixin:
             EffectScope.COST.value, EffectScope.RUN.value, EffectScope.PERMANENT.value,
         }
         runtime_counter_attrs = (
-            "_jisu_dodges", "_dongcha_pending", "_bizhong_left", "_nilin",
+            "_dongcha_pending", "_bizhong_left", "_nilin",
             "_beifu_left", "_beifu_target",   # 2026-10-11：_jiahuo_* 随【嫁祸】删除
             "_death_triggers_emitted", "_shouyedeng_granted", "_huifeng_target_ref",
+            "_jisu_dodges",  # 旧版闪避计数只作战终清理，不参与现行结算
             "_chenni_blocked_world_round",
         )
         for entity in all_characters:

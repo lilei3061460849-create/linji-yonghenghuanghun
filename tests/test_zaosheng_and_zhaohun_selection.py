@@ -47,7 +47,7 @@ def _zhaohun_engine(corpse_names):
 def _cast(e, x=1, **extra):
     return e.execute_action("use_daowen", {
         "daowen_name": "招魂", "x": x, "target_ref": "player:0",
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+          "trigger_spell_choices": {},
         **extra})
 
 

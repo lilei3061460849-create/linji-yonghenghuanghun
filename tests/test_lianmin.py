@@ -37,7 +37,7 @@ def _cast_lianmin(engine, blocked):
     _give(engine.state.player, "怜悯")
     return engine.execute_action("use_daowen", {
         "daowen_name": "怜悯", "x": 2, "target_ref": "enemy:0",
-        "lianmin_cost": blocked, "dodge": False, "blood_shadow": False,
+        "lianmin_cost": blocked,
     })
 
 

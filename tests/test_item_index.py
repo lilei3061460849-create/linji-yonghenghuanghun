@@ -91,7 +91,7 @@ def test_effect_text_not_duplicated_outside_item_index():
                             if name.endswith(".md")]
     external_text = "\n".join(read(document) for document in documents)
     moved = [
-        "消耗品（耐久2）：对[目标]打出15点忽略【格挡】与【闪避】的伤害",
+        "遗物（耐久2/2）：你造成的伤害无视格挡，持续1。",
         "每场[战始]可选择是否流血10；若选择，则[战终][血限]+2",
         "每场战斗前三回合开始[回始]，所有敌方[目标]受到12点伤害",
         "声明判定错误时，可以将其改判为正确，每场一次",

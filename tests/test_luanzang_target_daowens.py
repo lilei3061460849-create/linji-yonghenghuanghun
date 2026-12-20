@@ -62,7 +62,7 @@ def _monster_cast(e, monster, daowen_name, target_ref):
     if actor is None:
         actor = next(a for a in prepared["actors"] if a["actor_ref"] == "enemy:0")
     opt = next(o for o in actor["daowen_options"] if o["name"] == daowen_name)
-    dao = {"name": daowen_name, "dodge": False, "blood_shadow": False,
+    dao = {"name": daowen_name,
            "trigger_spell_choices": {}}
     if opt["requires_target"]:
         dao["target_ref"] = target_ref
@@ -70,7 +70,7 @@ def _monster_cast(e, monster, daowen_name, target_ref):
     spell_choices = {timing: {s["spell_name"]: {"use": False}
                               for s in target_option.get("spell_options", {}).get(timing, [])}
                      for timing in ("before", "after")}
-    attacks = [{"hits": [{"target_ref": "player:0", "dodge": False, "blood_shadow": False,
+    attacks = [{"hits": [{"target_ref": "player:0",
                           "spell_choices": spell_choices}
                          for _ in range(actor["base_hits_per_attack"])]}
                for _ in range(actor["base_attack_actions"])]
@@ -182,13 +182,13 @@ def test_monster_cast_without_target_is_rejected(tmp_path):
     actor = next(a for a in prepared["actors"] if a["actor_ref"] == "enemy:0")
     opt = next(o for o in actor["daowen_options"] if o["name"] == "勾魂")
     assert opt["requires_target"], "勾魂应要求目标"
-    dao = {"name": "勾魂", "dodge": False, "blood_shadow": False,
+    dao = {"name": "勾魂",
            "trigger_spell_choices": {}}  # 故意不提交 target_ref
     target_option = next(t for t in actor["attack_target_options"] if t["ref"] == "player:0")
     spell_choices = {timing: {s["spell_name"]: {"use": False}
                               for s in target_option.get("spell_options", {}).get(timing, [])}
                      for timing in ("before", "after")}
-    attacks = [{"hits": [{"target_ref": "player:0", "dodge": False, "blood_shadow": False,
+    attacks = [{"hits": [{"target_ref": "player:0",
                           "spell_choices": spell_choices}
                          for _ in range(actor["base_hits_per_attack"])]}
                for _ in range(actor["base_attack_actions"])]

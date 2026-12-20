@@ -22,7 +22,7 @@ def paid_step(e,p,name,target,extra=None):
     ref=next((r for r,t in refs.items() if t is target),'player:0' if target is p else 'enemy:0')
     return e.combat._execute_single_daowen_step(definition=None,
         step=ActionStep(daowen=name,target='any'),
-        entry={'x':1,'target_ref':ref,'dodge':False,**(extra or {})},
+        entry={'x':1,'target_ref':ref,**(extra or {})},
         caster=p,attacker=None,refs=refs,policy=e.combat.CAST_STEP_POLICY)
 
 
@@ -32,7 +32,7 @@ def seal_reaction(e,enemy):
         trigger_condition='目标发动道纹前',effect_flow='发动封印X于目标'))
     expected=e.combat.prepare_daowen_trigger_spells(e.state.player)
     assert 'enemy:0' in expected,expected
-    return {'enemy:0':{'运行中封印':{'use':True,'steps':[{'x':1,'target_ref':'player:0','dodge':False}]}}}
+    return {'enemy:0':{'运行中封印':{'use':True,'steps':[{'x':1,'target_ref':'player:0'}]}}}
 
 
 def test_already_producing_loop_can_be_sealed_at_a_later_step_before_cost_output():
@@ -74,20 +74,23 @@ def test_relic_supply_can_be_removed_after_prefix_and_before_later_cost():
 
 
 def test_bizhong_blocks_out_of_turn_daowen_reaction_spells():
-    """2026-12-13 裁定：必中持续X，目标回合外无法发动道纹（含反应法术发动道纹）；不封锁闪避等非道纹反制。"""
+    """必中持续期间，目标主动发动道纹步骤的回合外反应法术不可用。"""
     from engine.models import StatusEffect
     e,p,a=setup('locked');seal_reaction(e,a)
-    # 对a（反应方）施加必中：a回合外无法发动道纹，反应法术窗口被封锁。
     a.add_status(StatusEffect(name="必中", value=2, remaining_rounds=2, source=p.name))
+    sequence=e.combat.begin_selection_sequence(p, source="test-bizhong-reaction")
+    selection=e.combat.resolve_selection(
+        p, a, selection_sequence=sequence, source="test-bizhong-reaction")
     assert e.combat.out_of_turn_daowen_blocked(a) is True
-    assert e.combat.prepare_daowen_trigger_spells(p)=={}
+    assert e.combat.prepare_daowen_trigger_spells(
+        p, selection_sequence=sequence, selection_result=selection)=={}
 
 
 def test_instant_steps_use_the_single_derivative_channel():
     """2026-11-09：衰老通道已独立为衍生【折年】；不再有可切换的通道参数。"""
     e,p,a=setup('channel');hp=p.current_hp;blood=p.blood_limit
     execution=e.combat.build_instant_execution(p,'发动折年X于自身→发动杀伐X于目标',a,
-        [{'x':1},{'x':1,'dodge':False}],e.combat._combat_entity_refs())
+        [{'x':1},{'x':1}],e.combat._combat_entity_refs())
     execution.run_all()
     assert len(execution.results)==2 and all(r.status==StepStatus.COMPLETED for r in execution.results)
     assert p.current_hp==hp and p.blood_limit==blood and a.current_hp==9999

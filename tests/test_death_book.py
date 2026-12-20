@@ -131,8 +131,8 @@ def test_player_mingling_queues_interrupt_and_approve_writes_file(tmp_path):
     r = engine.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"],
         "choices": [{"actor_ref": "enemy:0",
-                     "daowen": {"name": "阴阳", "target_ref": "player:0", "dodge": False,
-                                "blood_shadow": False,
+                     "daowen": {"name": "阴阳", "target_ref": "player:0",
+
                                 "trigger_spell_choices": {
                                     ref: {s["spell_name"]: {"use": False} for s in spells}
                                     for ref, spells in opt.get("trigger_spell_options", {}).items()}},

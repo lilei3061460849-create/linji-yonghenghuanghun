@@ -169,6 +169,7 @@ def test_normal_jammer():
     # 既无道纹也无攻击可选 → 整只被跳过（旧口径「列出但 daowen_options 为空」
     # 依赖攻击入口兜底，随攻击流程一并废止）。对照：未受干扰时同怪列出先天道纹。
     engine.state.current_round = 2
+    engine.state.duel_turn = "opponent_side"  # 本用例只测干扰造成的怪物行动可满足性
     prepared = engine.execute_action("prepare_monster_phase", {})
     assert prepared["result"]["actors"] == []
     assert prepared["result"]["skipped"], prepared["result"]

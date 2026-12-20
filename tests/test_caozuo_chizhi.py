@@ -100,7 +100,7 @@ def test_actor_chooses_daowen_and_controller_selects_target():
     apply_caozuo(e, p, a, x=2)
     blocked = e.execute_action('use_daowen', {
         'actor_ref': 'enemy:0', 'daowen_name': '杀伐', 'x': 1,
-        'target_ref': 'player:0', 'dodge': False, 'blood_shadow': False,
+        'target_ref': 'player:0',
         'trigger_spell_choices': {}})
     assert blocked['success'] is False and '操纵' in blocked['error']
     assert _remaining(e, a) == 2
@@ -109,7 +109,7 @@ def test_actor_chooses_daowen_and_controller_selects_target():
     ok = e.execute_action('use_daowen', {
         'actor_ref': 'enemy:0', 'controller_ref': 'player:0',
         'daowen_name': '杀伐', 'x': 1,
-        'target_ref': 'player:0', 'dodge': False, 'blood_shadow': False,
+        'target_ref': 'player:0',
         'trigger_spell_choices': {}})
     assert ok['success'], ok
     assert p.current_hp < hp_before, '本人发动的道纹必须真的结算'
@@ -148,8 +148,7 @@ def test_zero_hits_count_as_selections_and_controllers_queue():
     apply_caozuo(e, p, a, x=1)
     apply_caozuo(e, second, a, x=2)
     params = {'actor_ref': 'enemy:0', 'daowen_name': '阴阳', 'x': 2,
-              'target_ref': 'player:0', 'hit_damages': [0, 0], 'dodge': False,
-              'blood_shadow': False, 'trigger_spell_choices': {}}
+              'target_ref': 'player:0', 'hit_damages': [0, 0], 'trigger_spell_choices': {}}
     invalid = e.execute_action('use_daowen', dict(params, controller_ref='player:0'))
     assert not invalid['success'] and _remaining(e, a) == 1
     result = e.execute_action('use_daowen', dict(params, controller_refs=['player:0', 'enemy:1']))
@@ -162,7 +161,7 @@ def test_no_target_summon_is_actor_choice():
     _give(a, '召唤')
     apply_caozuo(e, p, a, x=1)
     result = e.execute_action('use_daowen', {'actor_ref': 'enemy:0', 'daowen_name': '召唤', 'x': 1,
-                                           'dodge': False, 'blood_shadow': False, 'trigger_spell_choices': {}})
+                                           'trigger_spell_choices': {}})
     assert result['success'], result
     assert _remaining(e, a) == 1
 
@@ -175,7 +174,7 @@ def test_spell_checks_each_selected_target():
     e, p, a = setup('spell')
     apply_caozuo(e, p, a, x=2)
     flow = '发动杀伐X于任意目标'
-    steps = [{'x': 1, 'target_ref': 'player:0', 'dodge': False}]
+    steps = [{'x': 1, 'target_ref': 'player:0', }]
 
     hp_before = p.current_hp
     blocked = e.execute_action('cast', {
@@ -241,8 +240,8 @@ def test_second_controller_does_not_override_but_queues():
 
 # --------------------------------------------------------------- 迟滞
 
-def test_chizhi_charges_every_action_extra_action():
-    """迟滞：每一次行动所需出手+1，回合外闪避同样记出手。"""
+def test_chizhi_charges_every_active_action_extra_action():
+    """迟滞：每一次合法主动行动所需出手+1；已废止的闪避不再是行动。"""
     e, p, a = setup('penalty')
     apply_chizhi(e, p, a, x=2)
     assert a.action_cost_penalty == 1
@@ -262,16 +261,6 @@ def test_chizhi_charges_every_action_extra_action():
     assert e._consume_action_or_error(a, action_type='攻击') is None
     assert a.actions_used_this_round == 2, '迟滞下每次行动要花2次出手'
 
-    # 回合外防御：闪避本不占出手，迟滞下同样要付（怪物在非死斗中不记出手，
-    # 故用轮回者验这一条）。
-    apply_chizhi(e, a, p, x=1)
-    assert p.action_cost_penalty == 1
-    budget = e._action_budget_of(p)
-    p.actions_used_this_round = budget
-    assert e.combat.charge_reaction_penalty(p, '闪避') is not None
-    p.actions_used_this_round = budget - 1
-    assert e.combat.charge_reaction_penalty(p, '闪避') is None
-    assert p.actions_used_this_round == budget
 
 
 def test_caozuo_registered_daowen_is_not_dangling():

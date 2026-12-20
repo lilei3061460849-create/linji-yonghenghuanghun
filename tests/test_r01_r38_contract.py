@@ -152,15 +152,15 @@ def test_r11_r17_normal_two_stage_monster_choices(tmp_path):
         "token": prepared["result"]["token"],
         "choices": [{
             "actor_ref": "enemy:0",
-            "daowen": {"name": "杀伐", "target_ref": "friend:0", "dodge": False, "blood_shadow": False},
+            "daowen": {"name": "杀伐", "target_ref": "friend:0",  },
             "attack_actions": [],
         }],
     })
     assert result["success"], result.get("error")
-    assert friend.current_hp == friend_hp - 4, "杀伐X=2 → 生命-4（不是伤害，闪避与否都直接掉血）"
+    assert friend.current_hp == friend_hp - 4, "杀伐X=2 → 生命-4（直接失血，不经格挡）"
 
     # 下一回合改走先天【阴阳】（2026-12-09：怪物攻击流程删除，直接伤害只经道纹；
-    # 阴阳逐击不可闪避，只走格挡/庇护/招架/反应法术）。
+    # 阴阳逐击按格挡、庇护与合法反应法术结算。
     assert engine.execute_action("skip", {"actor_ref": "player:0"})["success"]
     assert engine.execute_action("round_end", {})["success"]
     assert begin_round(engine, round_start_relic_choices(engine))["success"]
@@ -174,7 +174,7 @@ def test_r11_r17_normal_two_stage_monster_choices(tmp_path):
         "token": prepared2["result"]["token"],
         "choices": [{
             "actor_ref": "enemy:0",
-            "daowen": {"name": "阴阳", "target_ref": "player:0", "dodge": False, "blood_shadow": False,
+            "daowen": {"name": "阴阳", "target_ref": "player:0",
                        "trigger_spell_choices": {
                            holder_ref: {spell["spell_name"]: {"use": False} for spell in spells}
                            for holder_ref, spells in option2.get("trigger_spell_options", {}).items()}},
@@ -229,7 +229,7 @@ def test_r11_r17_illegal_incomplete_monster_submission_rolls_back(tmp_path):
     assert engine.state.pending_monster_phase["token"] == prepared["result"]["token"]
 
 
-def test_r11_r17_aoe_and_control_dodge_are_explicit(tmp_path):
+def test_r11_r17_aoe_targets_are_explicit_and_retired_dodge_is_rejected(tmp_path):
     engine = _engine(tmp_path)
     player, monster = _controlled_combat(engine)
     friend = Entity("友军", "朋友", blood_limit=40, current_hp=40,
@@ -240,12 +240,10 @@ def test_r11_r17_aoe_and_control_dodge_are_explicit(tmp_path):
     prepared = engine.execute_action("prepare_monster_phase", {})
     actor = prepared["result"]["actors"][0]
     option = next(o for o in actor["daowen_options"] if o["name"] == "波及")
-    assert option["dodge_submission"] == "per_target"
-    # 单行动契约：一笔提交只能是道纹，这里不再附带攻击块
-    # （dodge_targets 的合法性校验与是否附带攻击无关）。
+    assert option["target_submission"] == "per_target"
     attacks = []
     incomplete = [{"actor_ref": "enemy:0",
-                   "daowen": {"name": "波及", "dodge": False, "blood_shadow": False},
+                   "daowen": {"name": "波及"},
                    "attack_actions": attacks}]
     hp_before = player.current_hp
     bad = engine.execute_action("resolve_monster_phase", {
@@ -254,34 +252,34 @@ def test_r11_r17_aoe_and_control_dodge_are_explicit(tmp_path):
     assert not bad["success"] and player.current_hp == hp_before
     assert not player.has_status("波及")
 
-    duplicated = [{"actor_ref": "enemy:0",
-                   "daowen": {"name": "波及", "dodge": False, "dodge_targets": [
-                       {"target_ref": "player:0", "dodge": False, "blood_shadow": False},
-                       {"target_ref": "player:0", "dodge": True, "blood_shadow": False},
-                   ]},
-                   "attack_actions": attacks}]
-    duplicate_result = engine.execute_action("resolve_monster_phase", {
-        "token": prepared["result"]["token"], "choices": duplicated,
+    retired = [{"actor_ref": "enemy:0",
+                "daowen": {"name": "波及", "targets": [
+                    {"target_ref": "player:0"},
+                    {"target_ref": "friend:0", "dodge": False},
+                ]},
+                "attack_actions": attacks}]
+    rejected = engine.execute_action("resolve_monster_phase", {
+        "token": prepared["result"]["token"], "choices": retired,
     })
-    assert not duplicate_result["success"] and player.current_hp == hp_before
+    assert not rejected["success"] and "已废止" in rejected["error"]
+    assert player.current_hp == hp_before and friend.current_hp == 40
+    assert not player.has_status("波及") and not friend.has_status("波及")
 
     complete = [{"actor_ref": "enemy:0",
-                 "daowen": {"name": "波及", "dodge": False, "dodge_targets": [
-                     {"target_ref": "player:0", "dodge": False, "blood_shadow": False},
-                     {"target_ref": "friend:0", "dodge": True, "blood_shadow": False},
+                 "daowen": {"name": "波及", "targets": [
+                     {"target_ref": "player:0"},
+                     {"target_ref": "friend:0"},
                  ]},
                  "attack_actions": attacks}]
     ok = engine.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"], "choices": complete,
     })
-    assert ok["success"]
-    # 未闪避者被标记；闪避者速度-1且不被标记
-    assert player.has_status("波及")
-    assert friend.current_hp == 40 and friend.current_speed == 1
-    assert not friend.has_status("波及")
+    assert ok["success"], ok
+    assert player.has_status("波及") and friend.has_status("波及")
+    assert friend.current_hp == 40 and friend.current_speed == 2
 
 
-def test_r11_r17_impact_dodge_targets_are_bound_to_prepare_snapshot(tmp_path):
+def test_r11_r17_impact_targets_are_bound_to_prepare_snapshot(tmp_path):
     engine = _engine(tmp_path)
     player, monster = _controlled_combat(engine)
     monster.attack_count = 0
@@ -294,7 +292,7 @@ def test_r11_r17_impact_dodge_targets_are_bound_to_prepare_snapshot(tmp_path):
     token = prepared["result"]["token"]
     option = next(o for o in prepared["result"]["actors"][0]["daowen_options"]
                   if o["name"] == "波及")
-    assert [target["ref"] for target in option["dodge_target_options"]] == ["player:0", "friend:0"]
+    assert [target["ref"] for target in option["wave_target_options"]] == ["player:0", "friend:0"]
 
     # prepare后新增的实体不是本次快照目标：不能额外提交为波及目标。
     late_friend = Entity("迟到友军", "朋友", blood_limit=40, current_hp=40,
@@ -304,9 +302,9 @@ def test_r11_r17_impact_dodge_targets_are_bound_to_prepare_snapshot(tmp_path):
         "token": token,
         "choices": [{
             "actor_ref": "enemy:0",
-            "daowen": {"name": "波及", "dodge": False, "dodge_targets": [
-                {"target_ref": "friend:1", "dodge": False, "blood_shadow": False},
-                {"target_ref": "player:0", "dodge": False, "blood_shadow": False},
+            "daowen": {"name": "波及",  "targets": [
+                {"target_ref": "friend:1",  },
+                {"target_ref": "player:0",  },
             ]},
             "attack_actions": [],
         }],
@@ -320,9 +318,9 @@ def test_r11_r17_impact_dodge_targets_are_bound_to_prepare_snapshot(tmp_path):
         "token": token,
         "choices": [{
             "actor_ref": "enemy:0",
-            "daowen": {"name": "波及", "dodge": False, "dodge_targets": [
-                {"target_ref": "player:0", "dodge": False, "blood_shadow": False},
-                {"target_ref": "friend:0", "dodge": False, "blood_shadow": False},
+            "daowen": {"name": "波及",  "targets": [
+                {"target_ref": "player:0",  },
+                {"target_ref": "friend:0",  },
             ]},
             "attack_actions": [],
         }],
@@ -332,54 +330,45 @@ def test_r11_r17_impact_dodge_targets_are_bound_to_prepare_snapshot(tmp_path):
     assert not late_friend.has_status("波及")
 
 
-def test_r11_r17_aoe_dodge_does_not_leak_into_next_resolution(tmp_path):
+def test_r11_r17_aoe_resolution_has_no_cross_action_dodge_state(tmp_path):
+    """波及目标仅由 targets 决定；道纹之间没有遗留闪避的隐式状态。"""
     engine = _engine(tmp_path)
     player, first = _controlled_combat(engine)
     second = Entity("乙怪", "怪物", blood_limit=100, current_hp=100,
                     speed_limit=2, current_speed=2, attack_count=0, attack_power=1)
     first.speed_limit = first.current_speed = 2
     engine.state.enemies.append(second)
-    _dw(player, "波及", 2)      # 面板固定 X=2 → 每次同时提交甲/乙（2026-10-09 起 X 下限 repealed）
+    _dw(player, "波及", 2)
     _dw(player, "杀伐", 1)
 
     def _end_round():
-        """单行动契约：一轮一次出手；敌方向【跳过】即双方耗尽，可回终开新回合。"""
         assert engine.execute_action("skip", {"actor_ref": "enemy:0"})["success"]
         assert engine.execute_action("round_end", {})["success"]
         assert begin_round(engine, round_start_relic_choices(engine))["success"]
 
-    # 第一次：甲怪闪避不被标记，乙怪被标记（同一笔提交里逐目标闪避互不影响）
     one = engine.execute_action("use_daowen", {
-        "daowen_name": "波及", "x": 2, "dodge_targets": [
-            {"target_ref": "enemy:0", "dodge": True, "blood_shadow": False},
-            {"target_ref": "enemy:1", "dodge": False, "blood_shadow": False},
+        "daowen_name": "波及", "x": 2, "targets": [
+            {"target_ref": "enemy:0"}, {"target_ref": "enemy:1"},
         ],
     })
     assert one["success"], one.get("error")
-    assert not first.has_status("波及") and first.current_speed == 1
-    assert second.has_status("波及")
+    assert first.has_status("波及") and second.has_status("波及")
     _end_round()
 
     two = engine.execute_action("use_daowen", {
-        "daowen_name": "波及", "x": 2, "dodge_targets": [
-            {"target_ref": "enemy:0", "dodge": False, "blood_shadow": False},
-            {"target_ref": "enemy:1", "dodge": False, "blood_shadow": False},
+        "daowen_name": "波及", "x": 2, "targets": [
+            {"target_ref": "enemy:0"}, {"target_ref": "enemy:1"},
         ],
     })
     assert two["success"], two.get("error")
-    assert first.has_status("波及")
-
-    # 三次结算互相独立：本回合各行动不残留旧闪避状态
     assert "_skip_aoe_names" not in vars(engine.combat)
     _end_round()
-    # 杀伐打乙怪：甲怪有波及标记 → 数值平分（杀伐1X → 1点，每份向上取整 → 甲1乙1）
+
     three = engine.execute_action("use_daowen", {
         "daowen_name": "杀伐", "x": 1, "target_ref": "enemy:1",
-        "dodge": False, "blood_shadow": False,
     })
     assert three["success"], three
-    # 杀伐1X 总伤1点在甲/乙间平分，每份 ceil(1/2)=1 → 各承受1点（合计2）。
-    assert first.current_hp + second.current_hp == 100 + 100 - 2
+    assert first.current_hp + second.current_hp == 100 + 100 - 1
 
 
 def test_r11_r17_targets_must_come_from_prepare_and_fail_atomically(tmp_path):
@@ -397,15 +386,15 @@ def test_r11_r17_targets_must_come_from_prepare_and_fail_atomically(tmp_path):
     hp_before = (player.current_hp, late_friend.current_hp)
     mutation_before = monster.mutation_count
     attacks_on_player = [{"hits": [
-        {"target_ref": "player:0", "dodge": False, "blood_shadow": False, "spell_choices": {"before": {}, "after": {}}},
-        {"target_ref": "player:0", "dodge": False, "blood_shadow": False, "spell_choices": {"before": {}, "after": {}}},
+        {"target_ref": "player:0",   "spell_choices": {"before": {}, "after": {}}},
+        {"target_ref": "player:0",   "spell_choices": {"before": {}, "after": {}}},
     ]}]
 
     bad_daowen_target = engine.execute_action("resolve_monster_phase", {
         "token": token,
         "choices": [{
             "actor_ref": "enemy:0",
-            "daowen": {"name": "杀伐", "target_ref": "friend:0", "dodge": False, "blood_shadow": False},
+            "daowen": {"name": "杀伐", "target_ref": "friend:0",  },
             "attack_actions": attacks_on_player,
         }],
     })
@@ -420,8 +409,8 @@ def test_r11_r17_targets_must_come_from_prepare_and_fail_atomically(tmp_path):
             "actor_ref": "enemy:0",
             "daowen": None,
             "attack_actions": [{"hits": [
-                {"target_ref": "friend:0", "dodge": False, "blood_shadow": False, "spell_choices": {"before": {}, "after": {}}},
-                {"target_ref": "player:0", "dodge": False, "blood_shadow": False, "spell_choices": {"before": {}, "after": {}}},
+                {"target_ref": "friend:0",   "spell_choices": {"before": {}, "after": {}}},
+                {"target_ref": "player:0",   "spell_choices": {"before": {}, "after": {}}},
             ]}],
         }],
     })
@@ -432,7 +421,7 @@ def test_r11_r17_targets_must_come_from_prepare_and_fail_atomically(tmp_path):
 
 
 def test_r11_r17_repository_has_no_legacy_automatic_monster_policy():
-    """防回退：生产计算层和模拟调用方都不得保留旧固定优先级/自动闪避入口。"""
+    """防回退：生产计算层和模拟调用方都不得保留旧固定优先级入口。"""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     combat_source = open(os.path.join(root, "engine", "combat.py"), encoding="utf-8").read()
     assert "MONSTER_ACTIVATE_PRIORITY" not in combat_source

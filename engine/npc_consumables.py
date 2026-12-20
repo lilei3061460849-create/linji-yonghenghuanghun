@@ -477,10 +477,21 @@ def auto_use_consumables(combat, actor, opponents=None, *, submitter_ref: str = 
         params = {"target_ref": target_ref}
         name = item.name
         targeted = name in {"反怪物电击枪", "高爆手雷", "强光探照灯", "怒火针", "灼罪钉"} or item.kind == "sculpture"
+        selection_count = (1 if targeted else
+                           len(enemies) if name in {"高压水枪", "干扰仪"} else 0)
         try:
-            selections = combat.plan_selections(actor, int(targeted), {"controller_ref": submitter_ref})
+            selections = combat.plan_selections(
+                actor, selection_count, {"controller_ref": submitter_ref})
         except ValueError:
             continue
+        selection_sequence = combat.begin_selection_sequence(
+            actor, source=f"npc-relic:{name}")
+        selection_start = len(selection_sequence.results)
+
+        def _with_selection_scope(function, *args, **kwargs):
+            with combat.selection_scope(selection_sequence):
+                return function(*args, **kwargs)
+
         result = None
         # 【百炼】（2026-12-12）：这一次使用遗物的效果数值翻倍。与玩家路径
         # （handlers/items.py:_resolve_active_relic）使用同一标记、同一同步窗口；
@@ -512,7 +523,7 @@ def auto_use_consumables(combat, actor, opponents=None, *, submitter_ref: str = 
                     continue
                 if name in {"反怪物电击枪", "高爆手雷", "强光探照灯"} and target_ref is None:
                     continue
-                result = consume_tool(combat, item, params, actor, enemies)
+                result = _with_selection_scope(consume_tool, combat, item, params, actor, enemies)
             elif name in NAMED_COMBAT_ITEMS:
                 if name == "定命丸":
                     if actor.has_status("固执"):
@@ -531,14 +542,16 @@ def auto_use_consumables(combat, actor, opponents=None, *, submitter_ref: str = 
                     if actor.has_status("贯穿") or not any(e.shield > 0 for e in enemies):
                         continue
                     params = {"mode": "破障"}
-                result = consume_named_combat_item(combat, item, params, actor,
-                                                   opponents=enemies, in_battle=True)
+                result = _with_selection_scope(
+                    consume_named_combat_item, combat, item, params, actor,
+                    opponents=enemies, in_battle=True)
             elif name in WING_MODES:
                 if actor.has_status("飞行") or actor.is_flying:
                     continue
                 result = consume_wing(combat, item, {"mode": "fly"}, actor)
             elif item.kind == "sculpture":
-                result = combat.use_sculpture(item, target=target, mode="damage", actor=actor)
+                result = _with_selection_scope(
+                    combat.use_sculpture, item, target=target, mode="damage", actor=actor)
             elif item.kind == "infinite_meat":
                 if actor.current_hp >= actor.blood_limit or actor.has_status("坏死"):
                     continue
@@ -551,8 +564,18 @@ def auto_use_consumables(combat, actor, opponents=None, *, submitter_ref: str = 
         finally:
             if bailian:
                 state._consumable_effect_multiplier = 1
+        action_events = selection_sequence.results[selection_start:]
+        actual_selection_count = sum(
+            bool(event.get("selection_occurred")) for event in action_events)
         if result and result.get("success"):
-            combat.commit_selections(actor, selections)
+            if actual_selection_count:
+                combat.commit_selections(actor, selections[:actual_selection_count])
+            if action_events:
+                detail = result.get("result")
+                if isinstance(detail, dict):
+                    detail.setdefault("selection_results", [dict(event) for event in action_events])
+                else:
+                    result["selection_results"] = [dict(event) for event in action_events]
             logs.append({"type": "npc_consumable", "actor": actor.name,
                          "actor_id": actor.runtime_id, "item": name,
                          "uses_remaining": item.current_uses, "detail": result})

@@ -351,6 +351,11 @@ def apply_effects(combat, effects: Iterable[dict], *, actor, target, x: int = 1,
     随机目标的一次随机结算记录（seed/序号/池大小）写进对应日志，可复现。
     """
     logs: list[dict] = []
+    selection_sequence = (combat.current_selection_sequence(actor)
+                          if actor is not None else None)
+    if actor is not None and selection_sequence is None:
+        selection_sequence = combat.begin_selection_sequence(
+            actor, source=f"custom-resource:{source}")
     for effect in effects:
         amount = evaluate(effect.get("amount", 0), x)
         token = effect.get("target", "target")
@@ -368,17 +373,17 @@ def apply_effects(combat, effects: Iterable[dict], *, actor, target, x: int = 1,
                 logs.append({"verb": effect["verb"], "target": entity.name,
                              "skipped": "目标已离场或待决救赎"})
                 continue
-            hostile = (actor is not None and entity is not None
-                       and combat.state.are_hostile(actor, entity))
             selection = None
-            if hostile:
-                selection = combat.begin_hostile_selection(actor, entity)
+            if selection_sequence is not None:
+                selection = combat.resolve_selection(
+                    actor, entity, selection_sequence=selection_sequence,
+                    source=f"custom-resource:{source}")
                 if not selection["selected"]:
                     logs.append({"verb": effect["verb"], "target": entity.name,
                                  "skipped": selection.get("reason") or "未选中",
                                  "shelter": selection.get("shelter"),
+                                 "selection_result": dict(selection),
                                  **({"random_roll": roll} if roll else {})})
-                    combat.end_hostile_selection(entity, selection)
                     continue
             spec = _verb_spec(effect, target=entity, actor=actor, amount=amount,
                               source=source)
@@ -393,6 +398,8 @@ def apply_effects(combat, effects: Iterable[dict], *, actor, target, x: int = 1,
                     combat.end_hostile_selection(entity, selection)
             entry = {"verb": effect["verb"], "target": getattr(entity, "name", ""),
                      "amount": amount, "result": _compact(result)}
+            if selection is not None:
+                entry["selection_result"] = dict(selection)
             if roll:
                 entry["random_roll"] = roll
             logs.append(entry)

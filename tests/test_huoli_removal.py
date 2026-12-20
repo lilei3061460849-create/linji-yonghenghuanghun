@@ -68,8 +68,9 @@ def test_monster_attack_round_no_half_scale():
     """验证 monster_attack_round 已移除 half 半伤分支，现行一律全伤"""
     import inspect
     sig = inspect.signature(monster_attack_round)
-    # 现行签名应为 (m, player, combat, rng, must_hit) 无 dmg_scale
+    # 现行签名不再包含旧攻击标志或 dmg_scale 参数。
     assert "dmg_scale" not in sig.parameters, "dmg_scale 参数应已随 half 方案删除"
+    assert "must_hit" not in sig.parameters, "旧保证命中攻击标志不属于现行攻击接口"
     # 实战：1 次攻击 10 点应全额结算（无半伤）
     state = GameState()
     player = make_player()
@@ -77,6 +78,6 @@ def test_monster_attack_round_no_half_scale():
     combat = CombatEngine(state, DiceEngine())
     m = make_monster({"name":"测","ac":1,"ap":10,"hp":60,"dw":{},"region":"扭曲都市"})
     player.current_hp = 60; player.shield = 0; player.current_speed = 0
-    lost = monster_attack_round(m, player, combat, __import__("random").Random(0), must_hit=False)
+    lost = monster_attack_round(m, player, combat, __import__("random").Random(0))
     assert lost == 10
     assert player.current_hp == 50

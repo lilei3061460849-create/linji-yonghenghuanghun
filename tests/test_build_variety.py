@@ -61,8 +61,8 @@ def test_boba_marks_targets_after_start():
     e.state.player.current_mana = max(e.state.player.current_mana, 10)   # X=2 → 4 法力
     result = e.execute_action("use_daowen", {
         "daowen_name": "波及", "x": 2,
-        "dodge_targets": [{"target_ref": "enemy:0", "dodge": False, "blood_shadow": False},
-                          {"target_ref": "enemy:1", "dodge": False, "blood_shadow": False}],
+        "targets": [{"target_ref": "enemy:0",  },
+                          {"target_ref": "enemy:1",  }],
         "trigger_spell_choices": {},
     })
     assert result["success"], result
@@ -202,7 +202,7 @@ def test_pierce_status_drives_attack_resolution():
     p, m = e.state.player, e.state.enemies[0]
     p.shield = 60
     m.add_status(StatusEffect(name="贯穿", value=1, remaining_rounds=-1, source="test"))
-    r = e.combat.resolve_attack(m, p, dodge=False)
+    r = e.combat.resolve_attack(m, p, )
     assert r["hp_lost"] > 0, "贯穿攻击应造成实际生命损失"
     assert r["shield_absorbed"] == 0
 

@@ -206,7 +206,6 @@ class RuleValidator:
             self._check_cooldown_valid,
             self._check_frozen_daowen_blocked,
             self._check_flying_targeting,
-            self._check_dodge_speed_cost,
             self._check_shard_non_negative,
             self._check_resonance_available,
             self._check_energy_non_negative,
@@ -508,24 +507,6 @@ class RuleValidator:
                                 "rule_text": "无法被非飞行角色选为目标",
                                 "violation_description": f"对飞行中的{target_name}发动了攻击",
                                 "context": {"target": target_name, "flying": True}
-                            }
-        return None
-    
-    def _check_dodge_speed_cost(self, state: GameState, action: dict, result: dict) -> Optional[dict]:
-        """检查闪避速度消耗"""
-        if action.get("action") == "dodge_decision":
-            params = action.get("params", {})
-            if params.get("dodge"):
-                target_name = params.get("target", "")
-                for e in self._get_all_entities(state):
-                    if e.name == target_name:
-                        if e.current_speed < 0:
-                            return {
-                                "severity": "error",
-                                "rule_name": "闪避速度溢出",
-                                "rule_text": "闪避消耗1点速度，速度不能为负",
-                                "violation_description": f"{target_name} 速度变为 {e.current_speed}",
-                                "context": {"entity": target_name, "speed": e.current_speed}
                             }
         return None
     

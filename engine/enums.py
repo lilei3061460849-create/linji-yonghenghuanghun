@@ -25,7 +25,6 @@ class ActionPhase(Enum):
     """回合内结算阶段"""
     BEFORE_DAMAGE_TAKEN = "受到伤害前"
     DAMAGE_MITIGATION = "抵消伤害时"
-    DODGE = "闪避攻击"
     AFTER_DAMAGE_TAKEN = "受到伤害后"
     BEFORE_LIFE_LOST = "失去生命前"
     AFTER_LIFE_LOST = "失去生命后"
@@ -103,8 +102,7 @@ class DamageType(Enum):
     """伤害类型"""
     NORMAL = "普通"
     IGNORE_SHIELD = "无视格挡"
-    IGNORE_DODGE = "无视闪避"
-    MUST_HIT = "必中"
+    MUST_HIT = "必中"  # 非攻击直接伤害分类；不是攻击接口的命中标志
     REFLECT = "反射"
     COST = "代价"  # 代价绝对无法被格挡吸收
 

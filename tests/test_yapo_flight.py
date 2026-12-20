@@ -37,8 +37,8 @@ def _give(entity, name):
 
 
 def _cast(engine, name, x, target_ref=None):
-    params = {"daowen_name": name, "x": x, "dodge": False,
-              "blood_shadow": False, "trigger_spell_choices": {}}
+    params = {"daowen_name": name, "x": x,
+               "trigger_spell_choices": {}}
     if target_ref is not None:
         params["target_ref"] = target_ref
     return engine.execute_action("use_daowen", params)

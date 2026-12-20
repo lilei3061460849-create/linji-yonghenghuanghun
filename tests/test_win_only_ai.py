@@ -183,7 +183,7 @@ def test_survival_tiebreak_prefers_later_death():
 def test_candidate_merge_tolerates_list_params():
     """提案去重键要能吃下列表参数（2026-10-31 死斗崩溃回归）。
 
-    【波及】的参数是 `dodge_targets=[{...}, {...}]`，【冰冻】是
+    【波及】的参数是 `targets=[{...}, {...}]`，【冰冻】是
     `freeze_daowen=[...]`，【流动/遗忘】是 `status_indices={ref: [...]}`。
     旧实现用 `tuple(sorted(params.items()))` 拼键，列表一进元组就
     `TypeError: unhashable type: 'list'`，整场死斗直接崩在 WinOnlyAI 里。
@@ -192,8 +192,8 @@ def test_candidate_merge_tolerates_list_params():
 
     bobo = {"action": "cast_daowen", "label": "波及X=1",
             "params": {"daowen_name": "波及", "x": 1,
-                       "dodge_targets": [{"target_ref": "enemy:0", "dodge": False},
-                                         {"target_ref": "enemy:1", "dodge": False}]}}
+                       "targets": [{"target_ref": "enemy:0", },
+                                         {"target_ref": "enemy:1", }]}}
     ice = {"action": "cast_daowen", "label": "冰冻X=2",
            "params": {"daowen_name": "冰冻", "x": 2,
                       "freeze_daowen": ["杀伐", "再生"]}}

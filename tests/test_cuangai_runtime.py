@@ -24,14 +24,12 @@ def command(owner,ref):
 
 
 def use(e,a,**kw):
-    return e.execute_action('use_daowen',{'daowen_name':'杀伐','x':2,'target':a.name,
-        'dodge':False,'blood_shadow':False,**kw})
+    return e.execute_action('use_daowen',{'daowen_name':'杀伐','x':2,'target':a.name,**kw})
 
 
 def test_cast_pays_three_x_bleed_and_creates_count_not_duration():
     e,p,a,b=setup('cost');before=p.current_mana
-    result=e.execute_action('use_daowen',{'daowen_name':'篡改','x':2,'target':a.name,
-        'dodge':False,'blood_shadow':False})
+    result=e.execute_action('use_daowen',{'daowen_name':'篡改','x':2,'target':a.name})
     assert result['success'],result
     assert p.current_hp==94 and p.current_mana==before
     rule=a.get_status_effects('篡改')[0]
@@ -91,7 +89,7 @@ def test_same_controller_recasts_follow_normal_additive_charge_rule():
 def test_spell_step_uses_same_target_control():
     e,p,a,b=setup('spell');apply_rule(e,a,p,1)
     execution=e.combat.build_instant_execution(p,'发动杀伐X于目标',a,
-        [{'x':2,'dodge':False,'tamper':command(a,'enemy:1')}], e.combat._combat_entity_refs())
+        [{'x':2,'tamper':command(a,'enemy:1')}], e.combat._combat_entity_refs())
     execution.run_all()
     assert b.current_hp==96 and not p.has_status('篡改')
 
@@ -100,7 +98,7 @@ def test_monster_executes_controller_target_and_pays_its_own_cost():
     e,p,a,b=setup('monster');_give(a,'杀伐');a.dao_wen['杀伐'].x_value=2
     apply_rule(e,p,a,1);mana=a.current_mana
     result=e.combat._resolve_monster_daowen_choice(a,
-        {'name':'杀伐','target_ref':'player:0','dodge':False,'tamper':command(p,'enemy:1')},
+        {'name':'杀伐','target_ref':'player:0','tamper':command(p,'enemy:1')},
         e.combat._combat_entity_refs(),set(),{})
     assert result['target']==b.name and b.current_hp==96
     assert a.current_mana==mana-2 and not a.has_status('篡改')
@@ -132,36 +130,40 @@ def test_truth_special_api_also_obeys_target_control_and_consumes_one():
     assert not p.has_status('篡改')
 
 
-def test_dodged_tampering_still_pays_its_declared_bleed_cost():
-    e,p,a,b=setup('dodged');before=p.current_hp
-    result=e.execute_action('use_daowen',{'daowen_name':'篡改','x':2,'target_ref':'enemy:0',
-        'dodge':True,'blood_shadow':False})
-    assert result['success'],result
-    assert p.current_hp==before-6 and not a.has_status('篡改')
-
-
-def test_dodged_spell_tampering_uses_same_cost_bus_once():
-    e,p,a,b=setup('spell_dodged');before=p.current_hp
-    execution=e.combat.build_instant_execution(p,'发动篡改X于目标',a,
-        [{'x':2,'dodge':True}],e.combat._combat_entity_refs())
-    execution.run_all()
-    assert p.current_hp==before-6 and not a.has_status('篡改')
-
-
-def test_monster_dodged_tampering_pays_bleed_too():
-    e,p,a,b=setup('monster_dodged');_give(a,'篡改');a.dao_wen['篡改'].x_value=2
-    hp=a.current_hp
-    result=e.combat._resolve_monster_daowen_choice(a,
-        {'name':'篡改','target_ref':'player:0','dodge':True},
-        e.combat._combat_entity_refs(),set(),{})
-    assert result['dodged'] and a.current_hp==hp-6 and not p.has_status('篡改')
-
-
-def test_tamper_counts_successful_activation_even_if_controller_target_dodges():
-    e,p,a,b=setup('count_dodged');apply_rule(e,a,p,1)
+def test_retired_target_submission_is_rejected_before_daowen_cost():
+    e,p,a,b=setup('retired_dodge');before_hp=p.current_hp;before_mana=p.current_mana
+    apply_rule(e,a,p,1)
     result=use(e,a,tamper=command(a,'enemy:1'),dodge=True)
+    assert not result['success'] and '已废止' in result['error']
+    assert p.current_hp==before_hp and p.current_mana==before_mana
+    assert p.get_status_value('篡改')==1
+
+
+def test_retired_target_submission_is_rejected_before_spell_step_cost():
+    e,p,a,b=setup('retired_dodge_spell');before_hp=p.current_hp
+    result=e.execute_action('cast',{
+        'flow':'发动篡改X于目标',
+        'steps':[{'x':2,'dodge':True}],
+        'target_ref':'enemy:0'})
+    assert not result['success'] and '已废止' in result['error']
+    assert p.current_hp==before_hp
+
+
+def test_monster_daowen_submission_rejects_retired_dodge_field():
+    e,p,a,b=setup('retired_monster_dodge');_give(a,'篡改');a.dao_wen['篡改'].x_value=2
+    hp=a.current_hp
+    with pytest.raises(ValueError, match='已废止'):
+        e.combat._resolve_monster_daowen_choice(a,
+            {'name':'篡改','target_ref':'player:0','dodge':True},
+            e.combat._combat_entity_refs(),set(),{})
+    assert a.current_hp==hp and p.get_status_value('篡改')==0
+
+
+def test_tamper_counts_successful_activation_and_redirects_target():
+    e,p,a,b=setup('count_redirect');apply_rule(e,a,p,1)
+    result=use(e,a,tamper=command(a,'enemy:1'))
     assert result['success'] and not p.has_status('篡改')
-    assert b.current_hp==100
+    assert b.current_hp==96
 
 
 def test_public_action_schema_exposes_controller_identity_and_required_decision():

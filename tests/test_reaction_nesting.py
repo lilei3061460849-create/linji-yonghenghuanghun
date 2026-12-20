@@ -60,7 +60,7 @@ def _build_submit_for_spell(spell_prepare_entry, x=1):
     """按 schema 的槽位顺序构造 steps（每个决策槽位一条，含两个分支）。"""
     steps = []
     for step in spell_prepare_entry.get("steps", []):
-        entry = {"x": x, "dodge": False}
+        entry = {"x": x, }
         if step.get("target_options"):
             entry["target_ref"] = step["target_options"][0]
         else:
@@ -86,7 +86,7 @@ def _submit_attack(engine):
                 slot[s["spell_name"]] = {"use": False}
         spell_choices[timing] = slot
     res = engine.execute_action("resolve_attack", {"token": tok, "hits": [{
-        "target_ref": target_opt["ref"], "dodge": False, "blood_shadow": False,
+        "target_ref": target_opt["ref"],
         "spell_choices": spell_choices,
     }]})
     return res.get("success"), res

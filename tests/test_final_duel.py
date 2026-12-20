@@ -451,9 +451,9 @@ def test_duel_opponent_wave_hits_player_side_not_self():
     opp.current_mana = 20
     r = challenger.execute_action("use_daowen", {
         "actor": opp.name, "daowen_name": "波及", "x": 2,
-        "dodge_targets": [
-            {"target_ref": "player:0", "dodge": False, "blood_shadow": False},
-            {"target_ref": friend_ref, "dodge": False, "blood_shadow": False},
+        "targets": [
+            {"target_ref": "player:0",  },
+            {"target_ref": friend_ref,  },
         ],
     })
     assert r["success"] is True, r
@@ -466,7 +466,7 @@ def test_duel_opponent_wave_hits_player_side_not_self():
     # 对手发动杀伐4X=8伤打挑战者：波及平分 → 挑战者4 + 队友4，对手自己不掉血
     r2 = challenger.execute_action("use_daowen", {
         "actor": opp.name, "daowen_name": "杀伐", "x": 4, "target_ref": "player:0",
-        "dodge": False, "blood_shadow": False,
+
     })
     assert r2["success"] is True, r2
     assert r2["execution"].get("wave_spread")
@@ -476,48 +476,24 @@ def test_duel_opponent_wave_hits_player_side_not_self():
     _cleanup(path)
 
 
-def test_duel_target_daowen_can_be_dodged_with_speed():
-    """正常路径：杀伐带[目标]，对手有速度时可闪避，法力与出手仍扣除，生命不变"""
-    path = "data/test_duel_dodge.json"
+def test_duel_target_daowen_rejects_retired_dodge_field():
+    """死斗中的目标道纹也不接受已废止的闪避字段（速度不构成豁免）。"""
+    path = "data/test_duel_retired_dodge.json"
     _cleanup(path)
-    sealed = _new_candidate("dodge_sealed", path, speed_points=8, name="封存贾凡")
+    sealed = _new_candidate("retired_dodge_sealed", path, speed_points=8, name="封存贾凡")
     _finish_battle_7(sealed)
-    challenger = _new_candidate("dodge_challenger", path, speed_points=12, name="挑战贾凡")
+    challenger = _new_candidate("retired_dodge_challenger", path, speed_points=12, name="挑战贾凡")
     _finish_battle_7(challenger)
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
     _begin_duel_round(challenger)
-    hp = opp.current_hp
-    spd = opp.current_speed
-    mana = challenger.state.player.current_mana
+    before = (opp.current_hp, opp.current_speed, challenger.state.player.current_mana,
+              challenger.state.player.actions_used_this_round)
     r = challenger.execute_action("use_daowen", {
         "daowen_name": "杀伐", "x": 3, "target": opp.name, "dodge": True,
     })
-    assert r["success"] is True, r
-    assert r["dodge"]["fully_dodged"] is True
-    assert opp.current_hp == hp
-    assert opp.current_speed == spd - 1
-    assert challenger.state.player.current_mana == mana - 3
-    _cleanup(path)
-
-
-def test_duel_target_daowen_no_speed_cannot_dodge():
-    """边界：速度为0时声明闪避失败，杀伐照常结算"""
-    path = "data/test_duel_nododge.json"
-    _cleanup(path)
-    sealed = _new_candidate("nododge_sealed", path, speed_points=8, name="封存贾凡")
-    _finish_battle_7(sealed)
-    challenger = _new_candidate("nododge_challenger", path, speed_points=12, name="挑战贾凡")
-    _finish_battle_7(challenger)
-    opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
-    _begin_duel_round(challenger)
-    opp.current_speed = 0
-    hp = opp.current_hp
-    r = challenger.execute_action("use_daowen", {
-        "daowen_name": "杀伐", "x": 3, "target": opp.name, "dodge": True,
-    })
-    assert r["success"] is True, r
-    assert r["dodge"].get("fully_dodged") is False
-    assert opp.current_hp == hp - 9   # 杀伐3→X²=9
+    assert not r["success"] and "闪避" in r["error"] and "已废止" in r["error"]
+    assert (opp.current_hp, opp.current_speed, challenger.state.player.current_mana,
+            challenger.state.player.actions_used_this_round) == before
     _cleanup(path)
 
 
@@ -798,10 +774,10 @@ def test_duel_opponent_dragon_bloodline_doubles_vs_challenger():
     # DM裁定 2026-09-10：轮回者[攻击力]=当前法力，写 attack_power 面板对轮回者无效，
     # 必须改 current_mana 才能真正设定其攻击力。
     opp.current_mana = 5
-    dmg = challenger.combat.resolve_attack(opp, player, is_must_hit=True)
+    dmg = challenger.combat.resolve_attack(opp, player)
     assert dmg["damage_dealt"] == 10, "龙族血脉对轮回者翻倍：5×2"
     player.current_mana = 5
-    dmg2 = challenger.combat.resolve_attack(player, opp, is_must_hit=True)
+    dmg2 = challenger.combat.resolve_attack(player, opp)
     assert dmg2["damage_dealt"] == 5, "无龙族血脉不翻倍"
     _cleanup(path)
 
@@ -835,7 +811,7 @@ def test_duel_opponent_blood_lineage_heals_at_round_end():
 
 
 def test_duel_opponent_longxi_hits_challenger_before_act():
-    """正常：对手持龙息，挑战者行动前受 10×回合 必中伤害。"""
+    """正常：对手持龙息，挑战者行动前受 10×回合数伤害。"""
     path = "data/test_duel_opp_longxi.json"
     _cleanup(path)
     sealed = _new_candidate("opplx_sealed", path, speed_points=4, name="封存者")

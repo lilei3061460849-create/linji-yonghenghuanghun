@@ -8,7 +8,6 @@ _hp_loss_events）佐证触发，而非手写台词：
   ② 持有者自付【流血】代价      → 失去生命后（自动反应，连击类不耗法力）
   ③ 敌方【普攻】命中            → resolve_attack 反应窗口（受到伤害前 / 失去生命前 /
                                      受到伤害后 / 失去生命后）
-  ④ 持有者【闪避】成功          → 「闪避时」（EXTRA_TRIGGERS 开放时点）
 
 用法：python3 sim/audits/start_cycle_showcase.py [--seed N]
 """
@@ -107,7 +106,7 @@ def _setup_engine(seed: int):
 
 def _step_cycle(trg, x) -> dict:
     """构造一条显式结算步。"""
-    return {"x": x, "target_ref": trg, "dodge": False}
+    return {"x": x, "target_ref": trg, }
 
 
 def main() -> None:
@@ -180,21 +179,9 @@ def main() -> None:
     sc["life_before"]["亡语"] = {"use": True, "steps": [_step_cycle("enemy:0", 2)], "max_iterations": 1}
     sc["damage_after"]["护佑"] = {"use": True, "steps": [_step_cycle("player:0", 15)], "max_iterations": 1}
     sc["after"]["生生不息"] = {"use": True, "steps": [_step_cycle("player:0", 25)], "max_iterations": 1}
-    res = combat.resolve_attack(enemy, p, dodge=False, spell_choices=sc, entity_refs=refs)
+    res = combat.resolve_attack(enemy, p, spell_choices=sc, entity_refs=refs)
     print(f"    命中扣血 {res.get('hp_lost')}（{before}→{p.current_hp}）盾={p.shield} → 窗口触发：")
     _dump(res.get("spell_logs"))
-
-    # ④ 成功闪避 → 「闪避时」（EXTRA_TRIGGERS 开放时点）
-    _hdr("④ 持有者成功闪避 → 「闪避时」（EXTRA_TRIGGERS 开放时点）")
-    p.spells = [Spell(name="护佑·庇护", required_daowen=["庇护"],
-                      trigger_condition="闪避时", effect_flow="发动庇护 X于自身")]
-    p.current_speed = 2
-    p.speed_limit = 2
-    p.current_mana = 10
-    dod = combat.resolve_attack(enemy, p, dodge=True, spell_choices={"before": {}, "after": {}},
-                                entity_refs=refs)
-    print(f"    闪避成功 speed_after={dod.get('speed_after_dodge')} 盾={p.shield} → 触发：")
-    _dump(dod.get("spell_logs"))
 
     print(f"\n[回合结束] 玄夜 hp={p.current_hp}/{p.blood_limit} 法={p.current_mana} 盾={p.shield}"
           f" | 敌={[(m.name, m.current_hp) for m in engine.state.enemies if m.is_alive]}")

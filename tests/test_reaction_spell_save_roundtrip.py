@@ -64,7 +64,7 @@ def _fire_reaction_spell(e, spell_x=2):
     assert steps, "攻击的反应窗口里应带出【先发制人】候选"
     before["先发制人"] = {"use": True,
                        "steps": [{"x": spell_x, "target_ref": steps[0]["target_ref"],
-                                  "dodge": False}]}
+                                  }]}
     after = {sp["spell_name"]: {"use": False} for sp in options.get("after", [])}
     spell_choices = {"before": before, "after": after}
     res = [e.combat.resolve_attack(m, e.state.player, allocated_damage=3,

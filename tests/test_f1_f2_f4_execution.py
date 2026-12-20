@@ -385,7 +385,7 @@ def test_huangfu_imprint_and_deliver_and_command_cast():
 
     r = engine.execute_action("command_ally", {
         "ally_ref": "friend:0", "instruction": "发动 试火 打 靶怪",
-        "spell_steps": [{"x": 1, "dodge": False, "trigger_spell_choices": {}}]})
+        "spell_steps": [{"x": 1,  "trigger_spell_choices": {}}]})
     assert r["success"], r
     assert m.current_hp < 100
     assert f.current_mana == 8  # 1黄符能源 + 1杀伐步骤消耗

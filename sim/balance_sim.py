@@ -154,7 +154,7 @@ def monster_round_start(m, activated):
 def monster_activate(m, activated, rng):
     """
     怪物道纹出手：激活一个尚未激活的道纹（白板第1回合后开始激活），返回激活名或None
-    成长型：疯狂X攻击出手+X；全力使每击伤害按[法限]；狂暴+1攻击出手；必中只封锁回合外道纹（本模拟不建模该窗口）；自愈/庇护回始生效
+    成长型：疯狂X攻击出手+X；全力使每击伤害按[法限]；狂暴+1攻击出手；必中持续X，只封锁目标回合外主动发动道纹（本模拟不建模该窗口）；自愈/庇护回始生效
     控场型（对轮回者）：蒙蔽X下X次伤害无效；坏死禁疗；减速速度减半；僵化攻击力固定1
     【异变计费接线，裁定②】原始怪物道纹以【异变】为代价：激活支付异变5×面板X；
     达阈值触发【崩解】直接命零，返回"崩解:道纹名"，本次激活效果中断。
@@ -287,7 +287,7 @@ def hit_monster(player, m, dmg, monsters, _redirected=False):
 
 
 def _raw_hit_player(player, dmg):
-    """不经护盾/闪避的直接生命损失（爆裂反射等；本模拟不建模遗物【灾厄轮盘】）"""
+    """不经护盾的直接生命损失（爆裂反射等；本模拟不建模遗物【灾厄轮盘】）"""
     player.current_hp = max(0, player.current_hp - dmg)
     player.hp_lost_this_round += dmg
     if player.current_hp <= 0:
@@ -421,10 +421,9 @@ def get_monster_attack_actions(m, activated):
     return n
 
 
-def monster_attack_round(m, player, combat, rng, must_hit=False):
-    """怪物1轮攻击出手（attack_count次），玩家逐次决定闪避。
+def monster_attack_round(m, player, combat, rng):
+    """怪物按 attack_count 次结算攻击；玩家仅以现行格挡和伤害规则应对。
 
-    must_hit 仅保留旧调用兼容；现行【必中】只封锁目标回合外发动道纹，不阻止闪避。
     此近似模拟不建模回合外道纹窗口。
     """
     # 探照灯等施加的怪物侧蒙蔽：本次攻击出手无效，层数-1
@@ -445,10 +444,6 @@ def monster_attack_round(m, player, combat, rng, must_hit=False):
             dmg += m.get_status_value("加害")  # 加害X：造成伤害+X
         if USE_EXCLUSIVE and getattr(m, "_nilin", 0) and not nilin_applied:
             dmg += m._nilin; m._nilin = 0; nilin_applied = True  # 逆鳞：下次伤害+全部层后清空
-        will_break = dmg > player.shield
-        if will_break and player.current_speed > 0:
-            player.current_speed -= 1  # 闪避成功
-            continue
         if dmg <= 0:
             continue
         absorbed = min(player.shield, dmg)
@@ -519,12 +514,11 @@ def run_battle(md, policy, rng, player_dw=None):
         if not monster.is_alive:
             break
         # 怪物攻击出手
-        must_hit = "必中" in activated
         n_act = get_monster_attack_actions(monster, activated)
-        for i in range(n_act):
+        for _ in range(n_act):
             if not player.is_alive:
                 break
-            monster_attack_round(monster, player, combat, rng, must_hit)
+            monster_attack_round(monster, player, combat, rng)
         if not player.is_alive:
             return {"win": False, "path": "death", "rounds": rnd}
 
@@ -574,7 +568,7 @@ def strategy_kill(state, p, m, combat, actions, rng):
 
 
 def strategy_sculpt(state, p, m, combat, actions, rng):
-    # 弱化把每击伤害压到0→雕塑；期间庇护/闪避生存
+    # 弱化把每击伤害压到0→雕塑；期间用庇护减伤生存
     monster_dmg = m.attack_count * m.attack_power
     # 先保证生存
     if monster_dmg > 0:

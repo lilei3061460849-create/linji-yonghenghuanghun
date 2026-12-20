@@ -173,7 +173,7 @@ def _resolve_opponent_one(e, log=None, 对话=None):
             if probe is None:   # X=1 探针:法力单价 + 方向(自身/敌向)
                 pv = previewer.preview("use_daowen", {
                     "actor_ref": ref, "daowen_name": name, "x": 1,
-                    "target_ref": "player:0", "dodge": False, "blood_shadow": False})
+                    "target_ref": "player:0"})
                 cost = ((pv.get("result") or {}).get("calculation") or {}).get("cost")
                 ok = bool((pv.get("result") or {}).get("success"))
                 probe = {"cost": cost if isinstance(cost, int) else 1, "ok_on_player": ok}
@@ -184,8 +184,7 @@ def _resolve_opponent_one(e, log=None, 对话=None):
             for target_ref in ("player:0", ref):
                 for x in xs:
                     params = {"actor_ref": ref, "daowen_name": name, "x": x,
-                              "target_ref": target_ref, "dodge": False,
-                              "blood_shadow": False, "trigger_spell_choices": {}}
+                              "target_ref": target_ref, "trigger_spell_choices": {}}
                     pv = previewer.preview("use_daowen", params)
                     res = pv.get("result") or {}
                     if not res.get("success"):
@@ -215,52 +214,30 @@ def _resolve_opponent_one(e, log=None, 对话=None):
                 best = (score, rparams, rdesc)
         if best is not None and best[0] > 0:
             params = dict(best[1])
-            # 闪避中继(2026-08-26):攻方提交时代目标声明闪避(与怪物阶段解析器同构)。
-            # 挑战者是否闪避由 choose_dodge 按伤害阈值/速度预算决定——修复 PvP 双方
-            # 从不闪避的问题(用户指出:把把死斗第一回合结束)。
-            from engine.ai_tactics import choose_dodge
-            pv_check = previewer.preview("use_daowen", params)
-            exp_dmg = max(0, ((pv_check.get("diff", {}).get("player", {}) or {})
-                              .get("hp_before", 0))
-                          - ((pv_check.get("diff", {}).get("player", {}) or {})
-                             .get("hp_after", 0)))
-            params["dodge"] = choose_dodge(e, exp_dmg) if params.get("target_ref") == "player:0" else False
             r = e.execute_action("use_daowen" if best[1].get("daowen_name") else "use_resonance", params)
             if r.get("success"):
-                dodge_note = "(挑战者闪避)" if params.get("dodge") else ""
-                log.append(f"  {best[2]}{dodge_note}")
+                log.append(f"  {best[2]}")
                 _defender_line(e, 对话, ent)
                 return True
     # 普攻兜底（2026-12-09 攻击流程 API 删除后走战斗层公开入口）：击数/攻力按
-    # effective 换算（攻次=当前速度、攻力=当前法力），逐击闪避由 choose_dodge
-    # 按每击伤害与速度预算决定——挑战者侧的闪避终于存在。
+    # effective 换算（攻次与攻力均由当前面板派生）。
     if p is None or not p.is_alive:
         return False
-    from engine.ai_tactics import choose_dodge
-    # DM裁定 2026-09-10：轮回者攻力=当前法力，面板 attack_power 恒为 0；
-    # 必须走 effective_attack_power()，否则守擂每击伤害被当成 1 点，
-    # 永远够不到闪避阈值，PvP 的闪避中继等于失效。
-    per_hit_damage = ent.effective_attack_power() or 1
     hit_count = max(1, ent.effective_attack_count())
     # 反应法术按槽位显式「不发动」提交（校验要求对 eligible 法术逐一覆盖）
     decline = {key: {name: {"use": False}
                      for name in e.combat._eligible_spell_flows(p, trigger)}
                for key, trigger in e.combat._REACTION_SPELL_SLOTS}
-    n_dodge = 0
     for hit_index in range(hit_count):
         if not ent.is_alive or not p.is_alive:
             break
-        dodge_this = choose_dodge(e, per_hit_damage)
-        n_dodge += 1 if dodge_this else 0
         e.combat.resolve_attack(ent, p, hit_index=hit_index,
-                                dodge=dodge_this, parry=False,
                                 spell_choices=decline)
     # 战斗层入口不走 execute_action：手动补记出手消耗并换边，
     # 与 execute_action 的 action_spent → _advance_duel_turn 同口径。
     ent.actions_used_this_round += 1
     e._advance_duel_turn()
-    log.append(f"  守擂{ent.name} 普攻（{hit_count}击"
-               + (f",{n_dodge}击被闪避" if n_dodge else "") + "）")
+    log.append(f"  守擂{ent.name} 普攻（{hit_count}击）")
     _defender_line(e, 对话, ent)
     return True
 

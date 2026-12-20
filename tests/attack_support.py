@@ -89,17 +89,14 @@ def ensure_innate(entity):
     return entity
 
 
-def resolve_attack(engine, attacker_name=None, target_selections=None, *, dodge=False,
-                   parry=False, blood_shadow=False, damages=None, arm=True, attacks=1):
+def resolve_attack(engine, attacker_name=None, target_selections=None, *,
+                   damages=None, arm=True, attacks=1):
     """测试夹具：直接伤害＝【阴阳】（2026-12-09 裁定：攻击流程与太极已删除）。
 
     X＝击数（damages 的长度，缺省 1）；每击伤害＝damages[i]（缺省 X）；总和须 ≤X²。
     支付 X 点法力。arm=True 时先把施法者法力补到够付 X。
-    dodge／parry／blood_shadow 已无对应的独立防御入口，传入即报错，相关用例须改写。
     返回 use_daowen 的结果。
     """
-    if dodge or parry or blood_shadow:
-        raise ValueError("闪避／招架／血影已不是攻击的逐击选项，请改用庇护／招架道纹")
     if engine.state.in_final_duel and engine.state.combat_subphase == "await_round_start":
         started = engine.execute_action("round_start", {"relic_choices": {}})
         if not started.get("success"):
@@ -130,4 +127,4 @@ def resolve_attack(engine, attacker_name=None, target_selections=None, *, dodge=
     return engine.execute_action("use_daowen", {
         "actor_ref": actor_ref, "daowen_name": "阴阳", "x": x,
         "target_ref": target_ref, "hit_damages": hit_damages,
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {}})
+        "trigger_spell_choices": {}})

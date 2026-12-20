@@ -24,7 +24,7 @@ class DamageHealComparisonTests(unittest.TestCase):
         combat = CombatEngine(state, DiceEngine(seed=1))
         execution = combat.build_instant_execution(
             p, '发动杀伐X于目标→发动再生X于自身', enemy,
-            [{'x': attack_x, 'dodge': False}, {'x': heal_x}], combat._combat_entity_refs())
+            [{'x': attack_x, }, {'x': heal_x}], combat._combat_entity_refs())
         execution.run_all()
         self.assertEqual(execution.status, ExecutionStatus.COMPLETED)
         return p, enemy

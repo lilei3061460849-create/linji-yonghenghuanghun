@@ -127,7 +127,7 @@ def test_amnesia_cost_requires_explicit_forget_choice():
 
     rejected = engine.execute_action("use_daowen", {
         "daowen_name": "刻名", "x": 1, "target": foe.name,
-        "dodge": False, "blood_shadow": False,
+
     })
     assert not rejected["success"]
     assert "forget_daowen" in rejected["error"]
@@ -146,7 +146,7 @@ def test_amnesia_cost_rejects_unknown_name_and_keeps_state():
 
     rejected = engine.execute_action("use_daowen", {
         "daowen_name": "刻名", "x": 1, "target": foe.name,
-        "forget_daowen": "不存在的道纹", "dodge": False, "blood_shadow": False,
+        "forget_daowen": "不存在的道纹",
     })
     assert not rejected["success"]
     assert "不在当前持有道纹中" in rejected["error"]
@@ -163,7 +163,7 @@ def test_amnesia_cost_removes_the_chosen_daowen_and_settles_effect():
 
     accepted = engine.execute_action("use_daowen", {
         "daowen_name": "刻名", "x": 2, "target": foe.name,
-        "forget_daowen": "杀伐", "dodge": False, "blood_shadow": False,
+        "forget_daowen": "杀伐",
     })
     assert accepted["success"], accepted
     assert "杀伐" not in player.dao_wen
@@ -224,7 +224,7 @@ def test_custom_daowen_cost_failure_rolls_back_everything():
 
     rejected = engine.execute_action("use_daowen", {
         "daowen_name": "灼骨", "x": 2, "target": foe.name,
-        "dodge": False, "blood_shadow": False,
+
     })
     assert not rejected["success"], rejected
     assert player.blood_limit == 3

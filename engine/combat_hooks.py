@@ -37,9 +37,6 @@ class CombatHook(Protocol):
     def on_after_damage(self, target: Any, actual_damage: int, shield_absorbed: int, detail: Dict[str, Any], attacker: Optional[Any], state: Any) -> Dict[str, Any]:
         return {}
 
-    def on_dodge(self, entity: Any, state: Any) -> Dict[str, Any]:
-        return {}
-
     def on_round_start(self, entity: Any, is_enemy_turn: bool, state: Any) -> Dict[str, Any]:
         return {}
 
@@ -383,7 +380,7 @@ class CombatHookManager:
 
     两类分发：
       * 通用遍历（apply_multiplier_adjust / apply_incoming_adjust / apply_before_damage /
-        apply_after_damage / apply_dodge）——按 priority 升序执行。
+        apply_after_damage）——按 priority 升序执行。
       * 显式分发（apply_redirection / apply_mitigation / apply_after_damage_pipeline）——
         由 CombatEngine 在伤害管线的固定位置调用。被显式分发的 Hook 标记
         `explicit_dispatch = True`，通用遍历会跳过它们，杜绝“同一效果触发两次”。
@@ -574,17 +571,6 @@ class CombatHookManager:
                 continue
             if hasattr(hook, "on_after_damage"):
                 res = hook.on_after_damage(target, actual_damage, shield_absorbed, detail, attacker, state)
-                if res:
-                    result.update(res)
-        return result
-
-    def apply_dodge(self, entity: Any, state: Any) -> Dict[str, Any]:
-        result = {}
-        for hook in self._hooks:
-            if self._is_explicit(hook):
-                continue
-            if hasattr(hook, "on_dodge"):
-                res = hook.on_dodge(entity, state)
                 if res:
                     result.update(res)
         return result

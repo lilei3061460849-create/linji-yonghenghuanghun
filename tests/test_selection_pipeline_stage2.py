@@ -8,7 +8,7 @@
 - 杀伐等“先选中、再直接失血”的效果，庇护能挡。
 - 不经选中的失血等效果，庇护不挡。
 - 血影：删除（不再作为反应机制）。
-- 不禁宽泛：只禁回合外发动道纹，不禁止其他回合外反制手段（如闪避）。
+- 不禁宽泛：只禁回合外主动发动道纹；非道纹类回合外响应不因必中一概被封；闪避已独立废止。
 
 本文件只保留与当前裁定一致的可执行断言；不以 xfail 掩盖不匹配的实现。
 """
@@ -85,7 +85,7 @@ def test_shelter_blocks_attack_even_with_bizhong_duration():
     p.add_status(StatusEffect(name="必中", value=1, remaining_rounds=2, source="test"))
     hp0 = enemy.current_hp
 
-    hit = e.combat.resolve_attack(p, enemy, allocated_damage=7, dodge=False)
+    hit = e.combat.resolve_attack(p, enemy, allocated_damage=7)
 
     assert enemy.current_hp == hp0, hit
     assert not any(s.name == "庇护" for s in enemy.status_effects)
@@ -201,9 +201,9 @@ def test_boji_each_target_is_selected_independently_for_shelter():
 
     r = e.execute_action("use_daowen", {
         "daowen_name": "波及", "x": 2,
-        "dodge_targets": [
-            {"target_ref": "enemy:0", "dodge": False, "blood_shadow": False},
-            {"target_ref": "enemy:1", "dodge": False, "blood_shadow": False},
+        "targets": [
+            {"target_ref": "enemy:0"},
+            {"target_ref": "enemy:1"},
         ],
     })
 
@@ -226,9 +226,9 @@ def test_gongzui_each_target_is_selected_independently_for_shelter():
 
     r = e.execute_action("use_daowen", {
         "daowen_name": "共罪", "x": 2,
-        "dodge_targets": [
-            {"target_ref": "enemy:0", "dodge": False, "blood_shadow": False},
-            {"target_ref": "enemy:1", "dodge": False, "blood_shadow": False},
+        "targets": [
+            {"target_ref": "enemy:0"},
+            {"target_ref": "enemy:1"},
         ],
     })
 
@@ -264,22 +264,16 @@ def test_bizhong_is_duration_state_not_selection_count():
     assert bizhong_after and bizhong_after[0].remaining_rounds == 2, "选中不应消耗必中持续时间"
 
 
-def test_bizhong_duration_does_not_block_out_of_turn_dodge():
-    """必中持续期间目标不能回合外发动道纹，但不应禁止闪避（反制手段）。"""
-    e = _engine("bizhong_not_block_dodge")
+def test_bizhong_duration_does_not_block_non_daowen_action():
+    """持续必中只封锁目标回合外主动发动道纹，不扩大到其他主动操作。"""
+    e = _engine("bizhong_non_daowen_action")
     p = e.state.player
-    p.current_mana = p.mana_limit = 99
-    enemy = _add_target(e, speed=3)
+    enemy = _add_target(e)
     enemy.add_status(StatusEffect(name="必中", value=1, remaining_rounds=2, source="test"))
-    _give_dw(p, "杀伐", x=1)
-    before = enemy.current_hp
 
-    # 玩家回合外/敌方视角不是重点；这里直接验证：带必中持续的目标仍可闪避一次选中。
-    # 攻击是选中，闪避是回合外反应，不是发动道纹。
-    hit = e.combat.resolve_attack(p, enemy, allocated_damage=5, dodge=True)
-
-    assert hit.get("dodge_success") is True, hit
-    assert enemy.current_hp == before
+    assert e.combat.out_of_turn_daowen_blocked(enemy) is True
+    assert not e.combat.out_of_turn_active_action_blocked(
+        enemy, out_of_turn=True, action_kind="use_relic")
 
 
 def test_bizhong_duration_blocks_out_of_turn_daowen_cast():

@@ -269,12 +269,11 @@ def run_multi_battle(player, monster_defs, rng):
         # 所有怪攻击
         for m in monsters:
             if not m.is_alive or not player.is_alive: continue
-            must_hit = "必中" in activated[id(m)]
             n_act = bs.get_monster_attack_actions(m, activated[id(m)])
             n_act = max(0, n_act - m._nade_minus)
-            for i in range(n_act):
+            for _ in range(n_act):
                 if not player.is_alive: break
-                bs.monster_attack_round(m, player, combat, rng, must_hit)
+                bs.monster_attack_round(m, player, combat, rng)
         if not player.is_alive:
             return {"win": False, "paths": paths_used}
         # 回终

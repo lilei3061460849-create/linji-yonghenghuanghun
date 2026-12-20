@@ -221,13 +221,13 @@ def test_unlisted_daowen_rejected_out_of_combat_and_converted_rune_is_retired(en
 
     blocked = engine.execute_action("use_daowen", {
         "daowen_name": "杀伐", "x": 1,
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {}})
+          "trigger_spell_choices": {}})
     assert not blocked["success"]
     assert "局外发动须条文明示" in blocked["error"], blocked
 
     retired = engine.execute_action("use_daowen", {
         "daowen_name": "消灾", "x": 1,
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {}})
+          "trigger_spell_choices": {}})
     assert not retired["success"], retired
     engine.state.phase = "in_combat"
 

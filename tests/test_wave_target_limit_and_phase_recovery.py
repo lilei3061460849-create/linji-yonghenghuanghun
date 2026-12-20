@@ -2,7 +2,7 @@
 
 BUG-01：【波及X】的X必须受合法目标数量限制——引擎不得给出永远无法结算的选项
         （原故障：龙心谷 熔岩蜥【波及3】solo场上只有1个合法目标，
-        任何提交都被拒"必须为3个目标显式提交dodge_targets"）。
+        任何提交都被拒“必须为3个目标提交 targets”）。
 DM裁定2026-08-23（取代2026-08-22"不足X即过滤"方案）：面板X超过合法目标数时
         自适应降X（有效X=min(面板X,合法目标数)，见 prepare 的 wave_effective_x），
         与玩家侧 _max_legal_daowen_x 口径一致；仅合法目标数为0时才不提供。
@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
 from engine.models import DaoWen, DaoWenInstance, Entity
-from sim.monster_targets import pick_wave_dodge_targets
+from engine.ai_rules import pick_wave_targets
 from tests.setup_support import begin_round, finish_initial_daowen
 from engine.gamedata import INNATE_DAOWEN
 from tests.attack_support import arm_monster
@@ -112,13 +112,14 @@ def _submission_for(actor: dict, option: dict | None = None) -> dict:
                 "attack_actions": []}
     choice = {"actor_ref": actor["actor_ref"], "daowen": None,
               "attack_actions": _attack_block(actor)}
-    dao: dict = {"name": option["name"], "dodge": False, "blood_shadow": False}
+    dao: dict = {"name": option["name"]}
     if option.get("requires_target") and option.get("target_options"):
         dao["target_ref"] = option["target_options"][0]["ref"]
     dao["trigger_spell_choices"] = {
         h: {sp["spell_name"]: {"use": False} for sp in ss}
         for h, ss in option.get("trigger_spell_options", {}).items()}
-    dao["dodge_targets"] = pick_wave_dodge_targets(option)
+    if option.get("target_submission") == "per_target":
+        dao["targets"] = pick_wave_targets(option)
     choice["daowen"] = dao
     # 交替出手：一次提交＝一个行动，发动道纹时不得再捆绑攻击组。
     choice["attack_actions"] = []
@@ -139,8 +140,8 @@ def _decline(option) -> dict:
 def _attack_block(actor: dict) -> list[dict]:
     tgt = actor["attack_target_options"][0]["ref"]
     to = next(t for t in actor["attack_target_options"] if t["ref"] == tgt)
-    hits = [{"target_ref": tgt, "dodge": False, "blood_shadow": False,
-             "spell_choices": _decline(to)} for _ in range(actor["base_hits_per_attack"])]
+    hits = [{"target_ref": tgt, "spell_choices": _decline(to)}
+            for _ in range(actor["base_hits_per_attack"])]
     return [{"hits": hits} for _ in range(actor["base_attack_actions"])]
 
 
@@ -150,13 +151,13 @@ def _legal_daowen(actor: dict) -> dict | None:
     # 2026-11-01：出生自带【透支】也在选项里；本文件要驱动【波及】。
     chosen = next((o for o in actor["daowen_options"] if o["name"] == "波及"),
                   actor["daowen_options"][0])
-    dao = {"name": chosen["name"], "dodge": False, "blood_shadow": False,
+    dao = {"name": chosen["name"],
            "trigger_spell_choices": {h: {sp["spell_name"]: {"use": False} for sp in ss}
                                      for h, ss in chosen.get("trigger_spell_options", {}).items()}}
     if chosen["requires_target"]:
         dao["target_ref"] = chosen["target_options"][0]["ref"]
-    if chosen["dodge_submission"] == "per_target":
-        dao["dodge_targets"] = pick_wave_dodge_targets(chosen)
+    if chosen.get("target_submission") == "per_target":
+        dao["targets"] = pick_wave_targets(chosen)
     return dao
 
 
@@ -208,10 +209,10 @@ def test_wave_adaptive_clamp_solo(tmp_path):
     option = next((o for o in actor["daowen_options"] if o["name"] == "波及"), None)
     assert option is not None, f"solo场上波及降X=1应照常给出: {actor['daowen_options']}"
     assert option["x"] == 3 and option["wave_effective_x"] == 1, option
-    assert len(option["dodge_target_options"]) == 1
+    assert len(option["wave_target_options"]) == 1
     # 提交恰好 1 个目标（有效X=1）——必须真能结算成功，这才是"永不死锁"的实测
     choice = _submission_for(actor, option)
-    assert len(choice["daowen"]["dodge_targets"]) == 1
+    assert choice["daowen"]["targets"] == [{"target_ref": "player:0"}]
     ok = e.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"], "choices": [choice]})
     assert ok["success"], ok
@@ -232,13 +233,13 @@ def test_wave_adaptive_clamp_scales_with_targets(tmp_path):
     actor = _combat_prepared_actor(e)
     option = next(o for o in actor["daowen_options"] if o["name"] == "波及")
     assert option["x"] == 3 and option["wave_effective_x"] == 3
-    assert len(option["dodge_target_options"]) == 3
-    refs = {t["ref"] for t in option["dodge_target_options"]}
+    assert len(option["wave_target_options"]) == 3
+    refs = {t["ref"] for t in option["wave_target_options"]}
     assert refs == {"player:0", "friend:0", "friend:1"}
-    assert option["dodge_submission"] == "per_target"
-    # 降X口径下多交/少交仍被拒（恰好=有效X）
-    pick = pick_wave_dodge_targets(option)
-    assert len(pick) == 3
+    assert option["target_submission"] == "per_target"
+    # 对侧目标优先；提交顺序和目标集均由当前目标选择助手给出。
+    picked = pick_wave_targets(option)
+    assert [entry["target_ref"] for entry in picked] == ["player:0", "friend:0", "friend:1"]
 
 
 def test_wave_marks_exactly_x_targets(tmp_path):
@@ -255,14 +256,12 @@ def test_wave_marks_exactly_x_targets(tmp_path):
     prepared, actor = _prepared_monster_option(e)
     option = next(o for o in actor["daowen_options"] if o["name"] == "波及")
     assert option["x"] == 2
-    assert len(option["dodge_target_options"]) == 4  # 玩家+2友军+另一只怪
+    assert len(option["wave_target_options"]) == 4  # 玩家+2友军+另一只怪
 
-    dao = {"name": "波及", "dodge": False, "blood_shadow": False,
+    dao = {"name": "波及",
            "trigger_spell_choices": {h: {sp["spell_name"]: {"use": False} for sp in ss}
                                      for h, ss in option.get("trigger_spell_options", {}).items()},
-           "dodge_targets": [
-               {"target_ref": "player:0", "dodge": False, "blood_shadow": False},
-               {"target_ref": "friend:0", "dodge": False, "blood_shadow": False}]}
+           "targets": [{"target_ref": "player:0"}, {"target_ref": "friend:0"}]}
     # 交替出手：先结算波及使用者（一步一个行动者），再让另一只怪行动。
     ok = e.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"],
@@ -299,10 +298,8 @@ def test_wave_over_submit_rejected_and_rolled_back(tmp_path):
     before = _snapshot(e)
 
     # 全量提交4个候选（>X=2）→ 必须拒绝
-    dao = {"name": "波及", "dodge": False, "blood_shadow": False,
-           "trigger_spell_choices": {},
-           "dodge_targets": [{"target_ref": t["ref"], "dodge": False, "blood_shadow": False}
-                             for t in option["dodge_target_options"]]}
+    dao = {"name": "波及", "trigger_spell_choices": {},
+           "targets": [{"target_ref": t["ref"]} for t in option["wave_target_options"]]}
     bad = e.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"],
         "choices": [{"actor_ref": "enemy:0", "daowen": dao, "attack_actions": []}]})
@@ -461,13 +458,10 @@ def test_player_wave_cast_at_schema_max_succeeds(tmp_path):
     action = _wave_use_daowen_schema(e)
     x = action["params_schema"]["x"]["maximum"]  # =2（两只怪物）
     ok = e.execute_action("use_daowen", {"daowen_name": "波及", "x": x,
-                                         "dodge": False, "blood_shadow": False,
                                          "trigger_spell_choices": {},
-                                         "dodge_targets": [
-                                             {"target_ref": "enemy:0", "dodge": False,
-                                              "blood_shadow": False},
-                                             {"target_ref": "enemy:1", "dodge": False,
-                                              "blood_shadow": False}]})
+                                         "targets": [
+                                             {"target_ref": "enemy:0"},
+                                             {"target_ref": "enemy:1"}]})
     assert ok["success"], ok
     assert e.state.enemies[0].has_status("波及")
     assert e.state.enemies[1].has_status("波及")
@@ -493,11 +487,8 @@ def test_wave_single_mark_gets_full_value(tmp_path):
     unmarked = e.state.enemies[1]
 
     ok = e.execute_action("use_daowen", {"daowen_name": "波及", "x": 1,
-                                         "dodge": False, "blood_shadow": False,
                                          "trigger_spell_choices": {},
-                                         "dodge_targets": [
-                                             {"target_ref": "enemy:0", "dodge": False,
-                                              "blood_shadow": False}]})
+                                         "targets": [{"target_ref": "enemy:0"}]})
     assert ok["success"], ok
     assert marked.has_status("波及") and not unmarked.has_status("波及")
 
@@ -509,7 +500,6 @@ def test_wave_single_mark_gets_full_value(tmp_path):
     hp_before = marked.current_hp
     ok = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 3,
                                          "target_ref": "enemy:0",
-                                         "dodge": False, "blood_shadow": False,
                                          "trigger_spell_choices": {}})
     assert ok["success"], ok
     assert marked.current_hp == hp_before - 9, \
@@ -590,25 +580,22 @@ def test_monster_without_attack_targets_phase_still_settles(tmp_path):
     assert ended["success"], ended
 
 
-# ============ pick_wave_dodge_targets：恰好X个、对侧优先 ============
+# ============ pick_wave_targets：恰好X个、对侧优先 ============
 
-def test_pick_wave_dodge_targets_exactly_x_hostiles_first():
+def test_pick_wave_targets_exactly_x_hostiles_first():
     option = {
         "x": 2,
-        "dodge_target_options": [
+        "wave_target_options": [
             {"ref": "player:0", "name": "轮回者"},
             {"ref": "enemy:1", "name": "另一只怪"},
             {"ref": "friend:0", "name": "友军"},
             {"ref": "enemy:2", "name": "第三只怪"},
         ],
     }
-    picked = pick_wave_dodge_targets(option)
+    picked = pick_wave_targets(option)
     assert [p["target_ref"] for p in picked] == ["player:0", "friend:0"]
-    # 2026-12-13 裁定：血影已删除，不再出现在dodge_targets提交中。
-    assert all(p["dodge"] is False for p in picked)
-    assert all("blood_shadow" not in p for p in picked)
 
     # 对侧不足X时以其余合法目标补齐
     option["x"] = 3
-    picked = pick_wave_dodge_targets(option)
+    picked = pick_wave_targets(option)
     assert [p["target_ref"] for p in picked] == ["player:0", "friend:0", "enemy:1"]

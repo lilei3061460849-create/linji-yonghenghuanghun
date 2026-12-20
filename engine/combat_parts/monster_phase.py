@@ -131,7 +131,7 @@ class MonsterPhaseMixin:
         return DaoWenEngine.requires_target(name)
 
     def prepare_monster_phase(self) -> dict:
-        """只枚举合法选择，不决定道纹、目标或闪避，也不改变战斗数值。"""
+        """只枚举合法选择，不替提交者决定道纹或目标，也不改变战斗数值。"""
         refs = self._combat_entity_refs()
         player_refs = [
             {"ref": ref, "name": e.name}
@@ -237,12 +237,12 @@ class MonsterPhaseMixin:
                     # 合法目标数为0时本道纹才真正无法发动，prepare才过滤。
                     # （取代2026-08-22 BUG-01的"不足X即过滤"方案：过滤让面板波及
                     # 怪在solo场上1/111场才开得出火，属于非符合预期效果。）
-                    dodge_target_options: list[dict] = []
+                    wave_target_options: list[dict] = []
                     if effective_name == "波及":
-                        dodge_target_options = [target for target in all_targets
+                        wave_target_options = [target for target in all_targets
                                                 if target["ref"] != actor_ref
                                                 and self.is_targetable(monster, refs[target["ref"]])]
-                        if not dodge_target_options:
+                        if not wave_target_options:
                             continue
                     # 过滤当前付不起数值代价的候选（改写后代价可能超出怪物资源）
                     preview_target = (refs[legal_targets[0]["ref"]] if legal_targets else monster)
@@ -265,7 +265,7 @@ class MonsterPhaseMixin:
                     elif getattr(inst, "x_free", False):
                         max_x = self._monster_max_daowen_x(
                             monster, effective_name, preview_target,
-                            hard_cap=len(dodge_target_options) if effective_name == "波及" else None)
+                            hard_cap=len(wave_target_options) if effective_name == "波及" else None)
 
                         # 波及 X 下限 repealed，X=1 合法——
                         # 合法目标只有 1 个时波及降 X 到 1 照常给出（单目标全值）。
@@ -283,7 +283,7 @@ class MonsterPhaseMixin:
                     # 【波及】实际标得到的目标数 = min(面板X, 合法目标数)（DM裁定
                     # 2026-08-23 自适应降 X）。X 下限 repealed——
                     # 降到 X=1 仍可发动（单目标全值），0 个合法目标时上面
-                    # `if not dodge_target_options: continue` 已拦截，故此处无需再过滤。
+                    # `if not wave_target_options: continue` 已拦截，故此处无需再过滤。
                     # 面板 x 仍是展示口径，wave_effective_x 才是实际标数。
                     if effective_name in {"流动", "遗忘"}:
                         wave_target_ids = {id(entity) for entity in self._wave_targets(monster)}
@@ -309,7 +309,7 @@ class MonsterPhaseMixin:
                         continue
                     wave_effective_x = 0
                     if effective_name == "波及":
-                        wave_effective_x = min(effective_x, len(dodge_target_options))
+                        wave_effective_x = min(effective_x, len(wave_target_options))
                     daowen_options.append({
                         "name": name,
                         "resolves_as": effective_name,
@@ -322,9 +322,9 @@ class MonsterPhaseMixin:
                         "wave_effective_x": wave_effective_x,
                         "requires_target": requires_target,
                         "target_options": legal_targets,
-                        "dodge_submission": ("per_target" if effective_name == "波及"
-                                             else ("single_if_hostile" if requires_target else "none")),
-                        "dodge_target_options": dodge_target_options,
+                        "target_submission": ("per_target" if effective_name == "波及"
+                                             else ("single" if requires_target else "none")),
+                        "wave_target_options": wave_target_options,
                         "trigger_spell_options": self.prepare_daowen_trigger_spells(monster),
                         "extra_choice_schema":self.daowen_extra_choice_schema(monster,effective_name,refs),
                         # 失忆代价：提交方须显式给出要永久失去的道纹（与玩家同契约）。
@@ -340,14 +340,7 @@ class MonsterPhaseMixin:
                 attack_targets = [target for target in attack_targets if target["ref"] == "player:0"]
             for target_option in attack_targets:
                 entity = refs[target_option["ref"]]
-                blood_pact_options = []
-                # 招架已于 2026-12-10 用户裁定删除；只保留闪避等仍有效的防御字段。
-                target_option["can_dodge"] = entity.current_speed > 0
-                target_option["can_parry"] = False
                 target_option["spell_options"] = self.prepare_spell_reactions(entity, monster)
-                # 2026-12-12 批次一：回锋刀改听当前法力变化，闪避不再触发它，
-                # 因此不再在防御提交里索要「回锋刀目标」；字段保留为空列表以兼容旧读方。
-                target_option["dodge_relic_target_options"] = []
             # 没有任何合法攻击目标（如solo对手飞行而怪物不飞）→ 本回合不出手。
             # 否则怪物阶段无法被满足：每击都必须引用合法目标，提交永远失败
             # （与【波及】目标数限制同族：prepare不得给出无法满足的义务）。
@@ -363,7 +356,7 @@ class MonsterPhaseMixin:
                 continue
             # 怪物攻击并入玩家同一套攻击机制——
             # 击数＝当前速度（[攻击次数]＝[当前速度]，对全体同口径），
-            # 每击伤害由攻击者在 damage_budget 内自由分配，目标可逐击闪避或招架。
+            # 每击伤害由攻击者在 damage_budget 内自由分配。
             hit_count = max(0, monster.effective_attack_count())
             damage_budget = hit_count * monster.effective_attack_power()
             actors.append({
@@ -381,13 +374,10 @@ class MonsterPhaseMixin:
                 "hits_schema": [{
                     "target_ref": [o["ref"] for o in attack_targets],
                     "damage": "非负整数；所有击的总和不得超过damage_budget",
-                    "dodge": "boolean", "parry": "boolean",
-                    "dodge_relic_target_ref": "兼容字段：回锋刀已改听法力，闪避不再需要",
                     "spell_choices": "按目标spell_options完整提交",
                 } for _ in range(hit_count)],
                 # 兼容旧键：2026-10-25 起与 hit_count 同值，仅供旧推演稿读取。
                 "base_hits_per_attack": hit_count,
-                "dodge_must_be_explicit": True,
                 # 只暴露实际适用的致死进度；怪物不再显示迷失倒计时。
                 "lethal_counters": {k: list(v) for k, v in monster.lethal_counters().items()},
                 "lethal_progress": monster.lethal_progress(),
@@ -542,7 +532,7 @@ class MonsterPhaseMixin:
             if not missing and (not isinstance(submitted_x, int)
                                 or isinstance(submitted_x, bool)):
                 raise ValueError(f"道纹【{name}】的x必须是整数")
-            hard_cap = (len(prepared_option.get("dodge_target_options", []))
+            hard_cap = (len(prepared_option.get("wave_target_options", []))
                         if effective_name == "波及" else None)
             max_x = self._monster_max_daowen_x(monster, effective_name, target,
                                                hard_cap=hard_cap)
@@ -572,7 +562,7 @@ class MonsterPhaseMixin:
             return {"monster": monster.name, "daowen_skipped": name,
                     "resolves_as": effective_name,
                     "reason": f"【唯一】生效中：已经用过【{effective_name}】，本次无法发动"}
-        # 先完成完整闪避提交的静态校验，再支付任何代价或改变激活状态。
+        # 先完成目标与效果参数的静态校验，再支付任何代价或改变激活状态。
         # 2026-12-09 裁定：【阴阳】每击伤害由施法者自选——怪物提交接口同样透传
         # hit_damages（非法分配在计算层抛错，由 resolve 的快照回滚保证零副作用）。
         if effective_name == "明灭":
@@ -665,61 +655,97 @@ class MonsterPhaseMixin:
         # 付不起的情况已由上一闸门挡掉，这里只做实际支付。
         # 注意：法力同时就是[攻击力]，此刻支付会削弱本回合**之后**的普攻——
         # 攻击与道纹的先后顺序由提交方（AI/操作者）决定，这正是"先攻后纹还是先纹后攻"的取舍。
-        hostile = self.state.on_player_side(target) != self.state.on_player_side(monster)
-        dodge = choice.get("dodge")
-        aoe_dodge_choices: list[tuple[Entity, bool, dict]] = []
+        wave_target_choices: list[Entity] = []
         if effective_name == "波及":
-            # 波及X：选择X个[目标]建立/解除波及效果（持续∞）。每个目标显式提交闪避。
-            submitted_dodges = choice.get("dodge_targets")
-            # DM裁定2026-08-23自适应降X：以prepare快照的wave_effective_x为准
-            # （min(面板X, 合法目标数)），驱动与校验始终同一口径。
+            # 波及X：选择X个[目标]建立/解除波及效果（持续∞）。
+            submitted_targets = choice.get("targets")
+            # DM裁定2026-08-23自适应降X：以prepare快照的wave_effective_x为准。
             mark_count = int(prepared_option.get("wave_effective_x")
                              or calc.get("mark_targets", effective_x))
-            if not isinstance(submitted_dodges, list) or len(submitted_dodges) != mark_count:
-                raise ValueError(f"道纹【波及】必须为{mark_count}个目标显式提交dodge_targets")
-            expected_ref_list = [
-                target.get("ref") for target in prepared_option.get("dodge_target_options", [])
-            ]
-            expected_refs = set(expected_ref_list)
-            received: dict[str, dict] = {}
-            for entry in submitted_dodges:
-                if (not isinstance(entry, dict) or not isinstance(entry.get("dodge"), bool)
-                        or not isinstance(entry.get("target_ref"), str)):
-                    raise ValueError("dodge_targets每项必须包含target_ref与布尔值dodge")
+            if not isinstance(submitted_targets, list) or len(submitted_targets) != mark_count:
+                raise ValueError(f"道纹【波及】必须为{mark_count}个目标显式提交targets")
+            expected_refs = {
+                option.get("ref") for option in prepared_option.get("wave_target_options", [])
+            }
+            received: set[str] = set()
+            for entry in submitted_targets:
+                if not isinstance(entry, dict) or not isinstance(entry.get("target_ref"), str):
+                    raise ValueError("波及targets每项必须包含target_ref")
+                if "dodge" in entry:
+                    raise ValueError("【闪避】已废止；波及targets只提交target_ref")
                 ref = entry["target_ref"]
                 if ref in received or ref not in expected_refs:
-                    raise ValueError("波及dodge_targets必须覆盖X个不重复的合法目标")
-                received[ref] = entry
-            for entry in submitted_dodges:
-                ref = entry["target_ref"]
-                entity = refs.get(ref)
+                    raise ValueError("波及targets必须覆盖X个不重复的合法目标")
+                received.add(ref)
+            for entry in submitted_targets:
+                entity = refs.get(entry["target_ref"])
                 if entity is None or not entity.is_alive or entity is monster:
                     raise ValueError("prepare中的波及目标已失效，请重新prepare_monster_phase")
-                want_dodge = entry["dodge"]
-                if want_dodge and entity.current_speed < 1:
-                    raise ValueError(f"{entity.name}速度不足，不能选择闪避")
-                aoe_dodge_choices.append((entity, want_dodge, entry))
-            if dodge not in (None, False):
-                raise ValueError("波及使用dodge_targets，不接受dodge=true")
-        elif requires_target and hostile:
-            if not isinstance(dodge, bool):
-                dodge = False
-            if dodge and target.current_speed < 1:
-                raise ValueError(f"{target.name}速度不足，不能选择闪避")
-            if choice.get("dodge_targets") not in (None, []):
-                raise ValueError(f"道纹【{effective_name}】不接受dodge_targets")
+                wave_target_choices.append(entity)
+            if "dodge" in choice or "dodge_targets" in choice:
+                raise ValueError("【闪避】已废止；波及只提交targets")
         else:
-            if (dodge not in (None, False)
-                    or choice.get("dodge_targets") not in (None, [])):
-                raise ValueError(f"道纹【{effective_name}】当前结算不接受闪避提交")
+            if choice.get("targets") not in (None, []):
+                raise ValueError(f"道纹【{effective_name}】不接受targets")
+            if "dodge" in choice or "dodge_targets" in choice:
+                raise ValueError("【闪避】已废止；道纹提交中不得包含dodge字段")
 
         trigger_choices = choice.get("trigger_spell_choices", {})
-        # 执行阶段：守夜灯法力已在[敌回始]实际授予，无需预计算（extra_mana 默认0）。
-        self.validate_daowen_trigger_spells(monster, trigger_choices, refs)
-        trigger_logs = self.resolve_daowen_trigger_spells(monster, trigger_choices, refs)
-        if not monster.is_alive or self.state.is_sealed_away(monster) or monster.is_departed or monster.has_retreated:
-            return {"monster": monster.name, "daowen_activated": name,
-                    "interrupted_by_spell": True, "trigger_spell_logs": trigger_logs}
+        selection_sequence = self.begin_selection_sequence(
+            monster, source=f"monster-daowen:{effective_name}")
+        selection_results: list[dict] = []
+        trigger_state = {"resolved": False, "logs": [], "interrupted": False}
+
+        def _after_actual_selection(selected_target, event):
+            selection_results.append(event)
+            if not event.get("selection_occurred") or trigger_state["resolved"]:
+                return True
+            trigger_state["resolved"] = True
+            # The static schema was prepared before resolution. Re-check candidates
+            # against this exact selection event and its selection-time 【必中】 snapshot.
+            self.validate_daowen_trigger_spells(
+                monster, trigger_choices, refs, selection_sequence=selection_sequence,
+                selection_result=event)
+            trigger_state["logs"] = self.resolve_daowen_trigger_spells(
+                monster, trigger_choices, refs, selection_sequence=selection_sequence,
+                selection_result=event)
+            if (not monster.is_alive or self.state.is_sealed_away(monster)
+                    or monster.is_departed or monster.has_retreated):
+                trigger_state["interrupted"] = True
+                return False
+            return True
+
+        primary_selection = None
+        wave_selections: list[tuple[Entity, dict]] = []
+        if effective_name == "波及":
+            for selected_target in wave_target_choices:
+                event = self.resolve_selection(
+                    monster, selected_target, selection_sequence=selection_sequence,
+                    source="monster-daowen:波及")
+                wave_selections.append((selected_target, event))
+                if not _after_actual_selection(selected_target, event):
+                    return {"monster": monster.name, "interrupted_by_spell": True,
+                            "trigger_spell_logs": list(trigger_state["logs"]),
+                            "selection_results": [dict(result) for result in selection_results]}
+                if (not event["selected"] and event.get("shelter") is None):
+                    raise ValueError(f"{selected_target.name}当前不可被选中")
+        elif requires_target and not selection_is_per_hit(effective_name):
+            primary_selection = self.resolve_selection(
+                monster, target, selection_sequence=selection_sequence,
+                source=f"monster-daowen:{effective_name}")
+            if not _after_actual_selection(target, primary_selection):
+                return {"monster": monster.name, "interrupted_by_spell": True,
+                        "trigger_spell_logs": list(trigger_state["logs"]),
+                        "selection_results": [dict(result) for result in selection_results]}
+            if (not primary_selection["selected"]
+                    and primary_selection.get("shelter") is None):
+                raise ValueError(f"{target.name}当前不可被选中")
+
+        trigger_logs = list(trigger_state["logs"])
+        if trigger_state["interrupted"]:
+            return {"monster": monster.name, "interrupted_by_spell": True,
+                    "trigger_spell_logs": trigger_logs,
+                    "selection_results": [dict(result) for result in selection_results]}
         if not self._monster_can_pay_calc_cost(monster,calc):
             return {"monster":monster.name,"daowen_skipped":name,"reason":"反应后无法支付代价",
                     "trigger_spell_logs":trigger_logs}
@@ -755,6 +781,8 @@ class MonsterPhaseMixin:
                 redemption = self._monster_post_payment_redemption(
                     monster, name, effective_x, effective_name, trigger_logs)
                 if redemption:
+                    redemption["selection_results"] = [
+                        dict(event) for event in selection_results]
                     return redemption
         if not rewritten_as:
             activated.add(name)
@@ -770,56 +798,48 @@ class MonsterPhaseMixin:
             # 波及X：按显式提交逐目标建立/解除波及标记（持续∞，[战终]清除）。
             wave_marked: list[str] = []
             wave_unmarked: list[str] = []
-            for entity, want_dodge, entry in aoe_dodge_choices:
-                selection = self.resolve_selection(monster, entity)
+            for entity, selection in wave_selections:
                 if not selection["selected"]:
                     if selection.get("shelter") is not None:
                         continue
                     raise ValueError(f"{entity.name}当前不可被选中")
-                if want_dodge:
-                    if entity.current_speed < 1:
-                        raise ValueError(f"{entity.name}速度不足")
-                    self._spend_dodge_speed(entity, entry.get("dodge_relic_target_ref"))
-                else:
-                    marked = self._toggle_wave_mark(entity, monster, activation_x=effective_x)
-                    (wave_marked if marked else wave_unmarked).append(entity.name)
+                marked = self._toggle_wave_mark(entity, monster, activation_x=effective_x)
+                (wave_marked if marked else wave_unmarked).append(entity.name)
             execution = self.apply_daowen_effect(effective_name, calc, monster, target)
             execution["wave_marked"] = wave_marked
             execution["wave_unmarked"] = wave_unmarked
             return {"monster": monster.name, "daowen_activated": name, "x": effective_x,
                     "resolves_as": effective_name, "resonance_rewrite": bool(rewritten_as),
                     "target": target.name, "execution": execution,
-                    "trigger_spell_logs": trigger_logs}
-        elif requires_target and hostile:
-            selection = None
-            if not selection_is_per_hit(effective_name):
-                selection = self.resolve_selection(monster, target)
-                if not selection["selected"]:
-                    if selection.get("shelter") is not None:
-                        return {"monster": monster.name, "daowen_activated": name,
-                                "resolves_as": effective_name, "target": target.name,
-                                "shelter": selection["shelter"],
-                                "execution": {"effects": [], "shelter": selection["shelter"]},
-                                "trigger_spell_logs": trigger_logs}
-                    raise ValueError(f"{target.name}当前不可被选中")
-            # 阴阳逐击选中在效果层处理（每击一次选中+庇护）；不在此处消耗必中次数（必中已改为持续状态）。
-            if dodge:
-                self.pay_daowen_numeric_cost(effective_name,calc,monster)
-                self._spend_dodge_speed(target, choice.get("dodge_relic_target_ref"))
-                return (self._monster_post_payment_redemption(
-                            monster, name, effective_x, effective_name, trigger_logs)
-                        or {"monster": monster.name, "daowen_activated": name,
+                    "trigger_spell_logs": trigger_logs,
+                    "selection_results": [dict(event) for event in selection_results]}
+        elif requires_target:
+            selection = primary_selection
+            if selection is not None and not selection["selected"]:
+                if selection.get("shelter") is not None:
+                    return {"monster": monster.name, "daowen_activated": name,
                             "resolves_as": effective_name, "target": target.name,
-                            "dodged": True, "trigger_spell_logs": trigger_logs})
-
+                            "shelter": selection["shelter"],
+                            "execution": {"effects": [], "shelter": selection["shelter"]},
+                            "trigger_spell_logs": trigger_logs,
+                            "selection_results": [dict(event) for event in selection_results]}
+                raise ValueError(f"{target.name}当前不可被选中")
         execution = self.apply_daowen_effect(
             effective_name, calc, monster, target,
             aoe_targets_override=aoe_targets_override,
+            selection_sequence=selection_sequence,
+            on_selection=(_after_actual_selection
+                          if selection_is_per_hit(effective_name) else None),
         )
+        if trigger_state["interrupted"]:
+            return {"monster": monster.name, "interrupted_by_spell": True,
+                    "trigger_spell_logs": list(trigger_state["logs"]),
+                    "selection_results": [dict(event) for event in selection_results]}
         return {"monster": monster.name, "daowen_activated": name, "x": effective_x,
                 "resolves_as": effective_name, "resonance_rewrite": bool(rewritten_as),
                 "target": target.name, "execution": execution,
-                "trigger_spell_logs": trigger_logs}
+                "trigger_spell_logs": trigger_logs,
+                "selection_results": [dict(event) for event in selection_results]}
 
     def _monster_post_payment_redemption(self, monster: Entity, name: str,
                                          effective_x: int, effective_name: str,
@@ -844,9 +864,8 @@ class MonsterPhaseMixin:
     ) -> None:
         """道纹选择的静态 schema 校验（零副作用）。
 
-        只校验与执行状态无关的结构/引用/布尔提交；依赖执行后状态的数值
-        （目标当前速度、本回合已使用集合）留给执行阶段动态
-        校验 + 快照回滚兜底，避免把"道纹执行会改变的状态"提前固化。
+        只校验与执行状态无关的结构/引用；依赖执行后状态的数值留给执行阶段
+        动态校验 + 快照回滚兜底，避免把"道纹执行会改变的状态"提前固化。
         """
         name = choice.get("name", "")
         inst = monster.dao_wen.get(name)
@@ -875,42 +894,38 @@ class MonsterPhaseMixin:
         if effective_name == "冰冻":
             # 怪物冷却型道纹固定X=1；目标0种时prepare不会给出该选项。
             self.prepare_bingdong(target, 1, choice.get("freeze_daowen"))
-        hostile = self.state.on_player_side(target) != self.state.on_player_side(monster)
-        dodge = choice.get("dodge")
+        if "dodge" in choice or "dodge_targets" in choice:
+            raise ValueError("【闪避】已废止；道纹提交中不得包含dodge字段")
         if effective_name == "波及":
-            submitted_dodges = choice.get("dodge_targets")
+            submitted_targets = choice.get("targets")
             # DM裁定2026-08-23自适应降X：与执行阶段同一口径（prepare快照）。
             mark_count = int(prepared_option.get("wave_effective_x") or inst.x_value)
-            if not isinstance(submitted_dodges, list) or len(submitted_dodges) != mark_count:
-                raise ValueError(f"道纹【波及】必须为{mark_count}个目标显式提交dodge_targets")
+            if not isinstance(submitted_targets, list) or len(submitted_targets) != mark_count:
+                raise ValueError(f"道纹【波及】必须为{mark_count}个目标显式提交targets")
             expected_refs = {
-                t_opt.get("ref") for t_opt in prepared_option.get("dodge_target_options", [])
+                t_opt.get("ref") for t_opt in prepared_option.get("wave_target_options", [])
             }
-            received: dict[str, dict] = {}
-            for entry in submitted_dodges:
-                if (not isinstance(entry, dict) or not isinstance(entry.get("dodge"), bool)
-                        or not isinstance(entry.get("target_ref"), str)):
-                    raise ValueError("dodge_targets每项必须包含target_ref与布尔值dodge")
+            received: set[str] = set()
+            for entry in submitted_targets:
+                if not isinstance(entry, dict) or not isinstance(entry.get("target_ref"), str):
+                    raise ValueError("波及targets每项必须包含target_ref")
+                if "dodge" in entry:
+                    raise ValueError("【闪避】已废止；波及targets只提交target_ref")
                 ref = entry["target_ref"]
                 if ref in received or ref not in expected_refs:
-                    raise ValueError("波及dodge_targets必须提交X个不重复的合法目标")
-                received[ref] = entry
-            if dodge not in (None, False):
-                raise ValueError("波及使用dodge_targets，不接受dodge=true")
-        elif requires_target and hostile:
-            if not isinstance(dodge, bool):
-                dodge = False
-            if choice.get("dodge_targets") not in (None, []):
-                raise ValueError(f"道纹【{effective_name}】不接受dodge_targets")
-        else:
-            if (dodge not in (None, False)
-                    or choice.get("dodge_targets") not in (None, [])):
-                raise ValueError(f"道纹【{effective_name}】当前结算不接受闪避提交")
+                    raise ValueError("波及targets必须提交X个不重复的合法目标")
+                received.add(ref)
+        elif choice.get("targets") not in (None, []):
+            raise ValueError(f"道纹【{effective_name}】不接受targets")
 
         trigger_choices = choice.get("trigger_spell_choices", {})
-        # 2026-10-02：法力预算不再参与静态校验（资源问题一律是执行期中断），
-        # 因此不再需要把守夜灯的预付法力传进来。
-        self.validate_daowen_trigger_spells(monster, trigger_choices, refs)
+        # 目标响应在实际合法选择后才判定；此处只校验外层形状，不能按名义目标
+        # 预先要求一个已被【必中】封锁的角色提交主动响应。
+        if requires_target:
+            if trigger_choices is not None and not isinstance(trigger_choices, dict):
+                raise ValueError("trigger_spell_choices必须是对象")
+        elif trigger_choices not in ({}, None):
+            raise ValueError("未发生目标选择时，trigger_spell_choices必须为空")
 
     def _check_monster_daowen_object(
         self, monster, dao_choice: dict, expected_actor: dict, refs: dict,
@@ -940,13 +955,13 @@ class MonsterPhaseMixin:
         """怪物阶段全部输入的静态 schema 校验（零副作用）。
 
         在任何执行（龙息/守夜灯/道纹/攻击）之前拦截与执行状态无关的非法输入：
-          - 道纹选择/目标引用/闪避提交结构（_validate_monster_daowen_schema）
+          - 道纹选择/目标引用（_validate_monster_daowen_schema）
           - attack_actions 数量（vs prepare 快照）
-          - 每次命中的 target_ref/dodge 布尔/回锋刀目标/法术提交
+          - 每次命中的 target_ref/法术提交
 
-        依赖执行后状态的数量校验（hits 命中数、目标当前速度、目标存活性）不在此
-        判定——它们必须按执行时的真实状态校验，失败由
-        resolve_monster_phase 的快照回滚保证零副作用。
+        依赖执行后状态的数量校验（hits 命中数、目标存活性）不在此判定——
+        它们必须按执行时的真实状态校验，失败由 resolve_monster_phase
+        的快照回滚保证零副作用。
         """
         expected = {actor["actor_ref"]: actor for actor in prepared["actors"]}
         refs = self._combat_entity_refs()
@@ -1005,9 +1020,10 @@ class MonsterPhaseMixin:
                         or not isinstance(attack_action.get("hits"), list)):
                     raise ValueError("每个attack_action必须包含hits列表")
                 for hit in attack_action["hits"]:
-                    if (not isinstance(hit, dict) or not isinstance(hit.get("dodge"), bool)
-                        ):
-                        raise ValueError("每次攻击必须显式提交target_ref与dodge")
+                    if not isinstance(hit, dict):
+                        raise ValueError("每次攻击必须提交包含target_ref的对象")
+                    if any(key in hit for key in ("dodge", "dodge_relic_target_ref", "parry")):
+                        raise ValueError("【闪避】与【招架】已废止；命中提交只接受攻击目标等有效字段")
                     if hit.get("target_ref") not in legal_attack_options:
                         raise ValueError("怪物攻击目标不在prepare合法选项中")
                     target = refs.get(hit.get("target_ref", ""))
@@ -1188,10 +1204,6 @@ class MonsterPhaseMixin:
                 # 出手数按 prepare 快照校验（快照即契约）；但**击数与伤害预算在出手时取当前面板**
                 # ——[攻击次数]＝[当前速度]、[攻击力]＝[当前法力] 都是实时量，本 actor 的道纹
                 # 结算可能已经改过速度/法力，照玩家侧同一口径重取。
-                defense_spend: dict[str, int] = {}
-                # 防御额度按提交前的速度快照计（闪避/招架在结算中会实时扣速度，
-                # 若按实时值再比一次就会把自己花掉的速度重复计入）。
-                speed_snapshot: dict[str, int] = {ref: e.current_speed for ref, e in refs.items()}
                 for action_index, attack_action in enumerate(attack_actions):
                     if not isinstance(attack_action, dict) or not isinstance(attack_action.get("hits"), list):
                         raise ValueError("每个attack_action必须包含hits列表")
@@ -1215,18 +1227,13 @@ class MonsterPhaseMixin:
                     for hit_index, hit in enumerate(hits):
                         if not isinstance(hit, dict):
                             raise ValueError("每次攻击必须是包含target_ref的对象")
-                        # 每击显式提交 damage（伤害分配）与 parry（目标招架：【庇护】衍生道纹）。
-                        # 旧推演稿未带这两项时按「等伤一刀、不招架」补齐（与玩家侧同口径）。
+                        # 每击伤害可在攻击预算内自由分配；未提交时平均按当前攻击力默认。
                         hit.setdefault("damage", monster.effective_attack_power())
-                        hit.setdefault("parry", False)
                         if (not isinstance(hit.get("damage"), int) or isinstance(hit.get("damage"), bool)
                                 or hit["damage"] < 0):
                             raise ValueError("每击damage必须是非负整数")
-                        if (not isinstance(hit.get("dodge"), bool) or not isinstance(hit.get("parry"), bool)
-                            ):
-                            raise ValueError("每次攻击必须显式提交target_ref、dodge、parry")
-                        if hit["dodge"] and hit["parry"]:
-                            raise ValueError("同一次判定只能选择闪避或招架之一")
+                        if any(key in hit for key in ("dodge", "dodge_relic_target_ref", "parry")):
+                            raise ValueError("【闪避】与【招架】已废止；命中提交中不得包含这些字段")
                         allocated_total += hit["damage"]
                         if allocated_total > damage_budget:
                             raise ValueError(
@@ -1248,28 +1255,12 @@ class MonsterPhaseMixin:
                             results.append({"attacker": monster.name, "target": target.name,
                                             "skipped": "预选目标已命零", "hit_index": hit_index + 1})
                             continue
-                        must_hit = False
-                        if hit["dodge"] and target.current_speed < 1:
-                            raise ValueError(f"{target.name}速度不足，不能选择闪避")
-                        # 招架已删除：忽略旧参数。
-                        if hit.get("parry"):
-                            hit["parry"] = False
-                        # 一次攻击内同一目标的闪避次数不得超过其当前速度（与玩家侧同口径）。
-                        if hit["dodge"] and not must_hit:
-                            defense_spend[hit["target_ref"]] = (
-                                defense_spend.get(hit["target_ref"], 0) + 1)
-                            if defense_spend[hit["target_ref"]] > speed_snapshot.get(hit["target_ref"], 0):
-                                raise ValueError(f"{target.name}速度不足以完成全部防御")
-                        self.validate_spell_reaction_submission(
-                            target, monster, hit.get("spell_choices"), refs,
-                        )
-                        attack_target = target
+                        # resolve_attack 记录实际选择，再据同一个 SelectionResult
+                        # 校验与执行回合外主动响应；不能用名义目标预先判定权限。
                         reaction_choices = hit.get("spell_choices")
                         resolved = self.resolve_attack(
-                            monster, attack_target, dodge=hit["dodge"], parry=hit["parry"],
-                            allocated_damage=hit["damage"],
+                            monster, target, allocated_damage=hit["damage"],
                             spell_choices=reaction_choices, entity_refs=refs,
-                            dodge_relic_target_ref=hit.get("dodge_relic_target_ref"),
                             cost_share_target_ref=hit.get("cost_share_target_ref", ""),
                         )
                         resolved.update({"hit_index": hit_index + 1, "hit_total": hits_per_action,

@@ -138,7 +138,7 @@ def test_accumulated_actions_pay_juneng_and_available_x_uses_same_budget(tmp_pat
     # 【聚能 X=2】真实支付 4 次出手，而不是只读到基础 1 手。
     result = engine.execute_action("use_daowen", {
         "actor_ref": "player:0", "daowen_name": "聚能", "x": 2,
-        "target_ref": "player:0", "dodge": False, "trigger_spell_choices": {},
+        "target_ref": "player:0",  "trigger_spell_choices": {},
     })
     assert result.get("success"), result
     assert result["calculation"]["action_cost"] == 4

@@ -203,7 +203,7 @@ class DaowenEffectMixin:
                 candidates[ref]=options
             schema["catalysis_steps"]={"required":True,"holders":candidates,
                 "entry":{"name":"所选冷却道纹名","x":"本次X","target_ref":"本次目标",
-                         "dodge":"目标的普通防御选择","extra":"普通支付/反应/篡改等决策"},
+                         "extra":"普通支付/反应/篡改等决策"},
                 "format":"单持有者提交X项列表；波及时按持有者ref提交有序候选列表，平分种数"}
         return schema
 
@@ -261,8 +261,8 @@ class DaowenEffectMixin:
                     raise ValueError("怪物冷却道纹仍受普通X上限约束")
                 if name=="真理":
                     self.prepare_truth_statement(holder,x,entry.get("statement",""))
-                if not isinstance(entry.get("dodge",False),bool):
-                    raise ValueError("催化调用的dodge必须为布尔值")
+                if "dodge" in entry or "dodge_relic_target_ref" in entry:
+                    raise ValueError("【闪避】已废止；催化步骤不得包含dodge字段")
                 token=getattr(inst,"_catalysis_token",None)
                 if token is None:
                     token=uuid.uuid4().hex;inst._catalysis_token=token
@@ -348,7 +348,7 @@ class DaowenEffectMixin:
                     _cooldown_permission=inst)
                 logs.append({"type":"catalysed_daowen","holder":holder.name,
                              "daowen":name,"result":outcome.to_log()})
-                if outcome.status not in (StepStatus.COMPLETED,StepStatus.DODGED,StepStatus.SHELTERED,StepStatus.SKIPPED):
+                if outcome.status not in (StepStatus.COMPLETED, StepStatus.SHELTERED, StepStatus.SKIPPED):
                     return logs
         return logs
 
@@ -370,10 +370,10 @@ class DaowenEffectMixin:
             raise ValueError("篡改不扩大合法目标范围：自身道纹仍只能作用于自身")
         if name in ("波及", "共罪"):
             controlled_refs = decision.get("target_refs")
-            actual_refs = [entry.get("target_ref") for entry in choices.get("dodge_targets", [])]
+            actual_refs = [entry.get("target_ref") for entry in choices.get("targets", [])]
             if (not isinstance(controlled_refs, list) or controlled_refs != actual_refs
                     or not controlled_refs or decision["target_ref"] != controlled_refs[0]):
-                raise ValueError("篡改多目标道纹须由持有者选择全部target_refs，防御提交须与之对应")
+                raise ValueError("篡改多目标道纹须由持有者选择全部target_refs，目标列表须与之对应")
         return selected, rule
 
     FORGE_DISCOVERY_CHOICES = 3
@@ -947,10 +947,11 @@ class DaowenEffectMixin:
         self, name: str, calc: dict, caster: Entity, target: Entity,
         dragon_heart_use: int = 0, *, cost_share_target_ref: str = "",
         aoe_targets_override: Optional[list[Entity]] = None,
+        selection_sequence=None, on_selection=None,
     ) -> dict:
         """道纹效果结算的**唯一公开入口**（规则层只认这一个名字）。
 
-        包装层记录显式目标并开结算帧；目标被闪避不等于未曾锁定。
+        包装层记录显式目标并开结算帧；效果被【庇护】拦截也不等于未曾锁定。
         实现体见 `_apply_daowen_effect_impl`；阶段6迁移项由函数注册表分发。
         """
         with resolution_frame(self, KIND_EFFECT, "道纹", name,
@@ -959,7 +960,8 @@ class DaowenEffectMixin:
             result = self._apply_daowen_effect_impl(
                 name, calc, caster, target, dragon_heart_use,
                 cost_share_target_ref=cost_share_target_ref,
-                aoe_targets_override=aoe_targets_override)
+                aoe_targets_override=aoe_targets_override,
+                selection_sequence=selection_sequence, on_selection=on_selection)
             if name == "凋零":
                 # 一次性瞬发：只按本次施放快照判死；豁免的是**本次全部[目标]**
                 # 构成的集合（主目标 + 波及目标 + 显式AOE快照），不留持续状态。
@@ -1000,6 +1002,7 @@ class DaowenEffectMixin:
         self, name: str, calc: dict, caster: Entity, target: Entity,
         dragon_heart_use: int = 0, *, cost_share_target_ref: str = "",
         aoe_targets_override: Optional[list[Entity]] = None,
+        selection_sequence=None, on_selection=None,
     ) -> dict:
         """应用道纹效果；aoe_targets_override用于绑定两阶段决策的目标快照。"""
         if name == "明灭":
@@ -1280,6 +1283,7 @@ class DaowenEffectMixin:
                 wave_pieces=wave_pieces, has_wave_targets=has_wave_targets,
                 target_effect_allowed=target_effect_allowed,
                 daowen_order=daowen_order,
+                selection_sequence=selection_sequence, on_selection=on_selection,
             )
 
         # ---- 伤害类 ----
@@ -1440,7 +1444,7 @@ class DaowenEffectMixin:
                 result["nilin_bonus"] = nilin_bonus
                 nilin_bonus = 0
             if aoe_targets_override is not None:
-                # 两阶段怪物决策必须只结算prepare时列出的目标，且已闪避目标已由调用方剔除。
+                # 两阶段怪物决策必须只结算 prepare 时列出的目标。
                 aoe_targets = [e for e in aoe_targets_override if e.is_alive]
             elif caster in self.state.get_all_player_side():
                 aoe_targets = self.state.get_all_enemy_side()
@@ -2257,7 +2261,7 @@ class DaowenEffectMixin:
                                "逆血", "借尸", "初拥", "原初")):
             duration = calc["duration"]  # 0不生效；只有显式-1表示持续∞。
             effect_target = target if target else caster
-            # 2026-12-13：必中改为对目标施加的持续状态（回合外无法发动道纹），不再是自身次数buff。
+            # 2026-12-13：必中改为目标侧持续状态，只封锁其回合外主动发动道纹；不按选中扣次。
             self_targeted = name in ("飞行", "固执", "贯穿")
             if calc.get("infinite_blood_limit"):
                 status_name = "无限血限"
@@ -2353,7 +2357,7 @@ class DaowenEffectMixin:
                                       "duration": calc.get("duration", x)})
 
         if name == "迟滞" and (target is None or target_effect_allowed(target)):
-            # 【迟滞】：每一次行动所需出手+1（含闪避/招架这类零出手的回合外行动）。
+            # 【迟滞】：每一次行动所需出手+1。
             if target is None:
                 raise ValueError("迟滞需要显式目标")
             penalty = max(1, int(calc.get("action_cost_penalty", 1) or 1))
@@ -2955,4 +2959,4 @@ class DaowenEffectMixin:
 
 
 
-    # 法术流程注册表；计算层只描述步骤，不再替持有者选择X、目标或闪避。
+    # 法术流程注册表；计算层只描述步骤，不再替持有者选择X或目标。

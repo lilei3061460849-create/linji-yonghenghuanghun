@@ -2,7 +2,7 @@
 多世代真实手操推演与死斗胜者经验沉淀系统：
 - 第1世代：龙心谷「贾希希」（加害+裂变+连击），通关7场封存为初代冠冕胜者。
 - 第2世代：龙心谷「苏星河」（加害+裂变+连击+高法限），通关7场后在第8场击败贾希希，成为二代冠冕胜者。
-- 第3世代：龙心谷「林渊」（吸取前两代经验：激进修行法限至50+、精准闪避狂暴逆鳞连击、加害裂变极致穿透），通关7场后在第8场巅峰死斗决战二代胜者苏星河，登顶并生成最新权威《报告.md》。
+- 第3世代：龙心谷「林渊」（吸取前两代经验：激进修行法限至50+、狂暴逆鳞连击、加害裂变极致穿透），通关7场后在第8场巅峰死斗决战二代胜者苏星河，登顶并生成最新权威《报告.md》。
 """
 
 # --- 2026-11-04：脚本放进子目录后，不再靠"往上数几层"猜仓库根 ---
@@ -32,78 +32,7 @@ from engine import battle_report as BR
 from sim.optional_actions import battle_start_relic_choices, round_start_relic_choices
 
 
-from sim.common import best_cultivate_tier  # 2026-11-03：6 份逐字相同的副本统一到 sim/common.py
-
-
-    # 2026-11-03 体检：本函数与 sim/common.py 的同名实现**已分叉**（闪避阈值 14/7 vs 12/6，
-    # 且无"变形""减速"分支）。合并会改变批量跑局里的闪避率、进而改变产出的统计，
-    # 属策略裁定而非纯重构，故保留原样；要统一请先改 sim/common.py 再删这里。
-def _resolve_monster_turn_smart(engine):
-    prepared = engine.execute_action("prepare_monster_phase", {})
-    if not prepared.get("success"):
-        return prepared
-    choices = []
-    p = engine.state.player
-    max_d = p.current_speed if p else 2
-    dodge_budget = 0
-    sim_shield = p.shield if p else 0
-    for actor in prepared["result"]["actors"]:
-        dao = None
-        action_count = actor["base_attack_actions"]
-        hit_count = actor["base_hits_per_attack"]
-        from sim.duel_common import _pick_monster_daowen
-        has_guanchuan = False
-        will_activate_nilin = False
-        option = _pick_monster_daowen(engine, actor) if actor["daowen_options"] else None
-        if option is not None:
-            if option.get("name") == "贯穿":
-                has_guanchuan = True
-            elif option.get("name") == "逆鳞":
-                will_activate_nilin = True
-            dao = {"name": option["name"], "dodge": False, "blood_shadow": False,
-                   "trigger_spell_choices": {holder: {sp["spell_name"]: {"use": False} for sp in spells}
-                                             for holder, spells in option.get("trigger_spell_options", {}).items()}}
-            if option["requires_target"]:
-                dao["target_ref"] = option["target_options"][0]["ref"]
-                from engine.monster_phase_submit import choose_daowen_extras
-                choose_daowen_extras(option, dao)
-            if option["dodge_submission"] == "per_target":
-                from sim.monster_targets import pick_wave_dodge_targets
-                dao["dodge_targets"] = pick_wave_dodge_targets(option)
-        refs = engine.combat._combat_entity_refs()
-        monster = refs.get(actor["actor_ref"])
-        per_hit = monster.attack_power if monster is not None else 0
-        if monster is not None and (monster.has_status("贯穿") or has_guanchuan):
-            has_guanchuan = True
-        nilin_bonus = (monster.get_status_value("逆鳞") or 0) if (monster is not None and monster.has_status("逆鳞")) else 0
-        from engine.ai_tactics import choose_attack_target
-        target_ref = choose_attack_target(actor["attack_target_options"], refs)
-        target_option = next((o for o in actor["attack_target_options"] if o["ref"] == target_ref), None)   # 无合法攻击目标时为None（引擎prepare已置base_attack_actions=0）
-        attacks = []
-        for _ in range(action_count):
-            hits = []
-            for _ in range(hit_count):
-                should_dodge = False
-                if target_ref == "player:0":
-                    if dodge_budget < max_d and (has_guanchuan or nilin_bonus > 0 or per_hit >= 12 or (action_count * hit_count >= 3 and sim_shield < per_hit)):
-                        should_dodge = True
-                        dodge_budget += 1
-                    elif sim_shield >= per_hit:
-                        sim_shield -= per_hit
-                        should_dodge = False
-                    elif dodge_budget < max_d and per_hit >= 5:
-                        should_dodge = True
-                        dodge_budget += 1
-                from sim.build_learner import _decline_spells
-                hits.append({"target_ref": target_ref, "dodge": should_dodge, "blood_shadow": False,
-                             "spell_choices": _decline_spells(target_option)})
-            attacks.append({"hits": hits})
-        choices.append({"actor_ref": actor["actor_ref"], "daowen": dao, "attack_actions": attacks})
-    return engine.execute_action("resolve_monster_phase", {
-        "token": prepared["result"]["token"],
-        "choices": choices,
-    })
-
+from sim.common import best_cultivate_tier, _resolve_monster_turn_smart
 
 def run_three_generations():
     sealed_file = "data/sealed_candidate.json"
@@ -604,17 +533,14 @@ def run_three_generations():
                     d_lines.append(f"出手{act_counter}（林渊）：发动【杀伐X={cast_x}】→消耗{cast_x}")
                     if opp2.shield >= raw_dmg:
                         opp2.shield -= raw_dmg
-                        d_lines.append(f"  → 目标苏星河 选择不闪避（格挡吸收{raw_dmg}点伤害，剩余格挡{opp2.shield}）")
-                    elif opp2.current_speed > 0:
-                        opp2.current_speed -= 1
-                        d_lines.append(f"  → 目标苏星河声明消耗1点速度闪避，成功（速度→{opp2.current_speed}），判定与结算完全失效")
+                        d_lines.append(f"  → 目标苏星河 格挡吸收{raw_dmg}点伤害，剩余格挡{opp2.shield}")
                     else:
                         leak = raw_dmg - opp2.shield
                         opp2.shield = 0
                         actual_dmg = leak + (opp2.get_status_value("加害") or 0)
                         hp_bef = opp2.current_hp
                         opp2.current_hp = max(0, opp2.current_hp - actual_dmg)
-                        d_lines.append(f"  → 目标苏星河 无法闪避（速度归0）！受到{actual_dmg}点穿透伤害（生命 {hp_bef}→{opp2.current_hp}）")
+                        d_lines.append(f"  → 目标苏星河 承受{actual_dmg}点穿透伤害（生命 {hp_bef}→{opp2.current_hp}）")
                         if opp2.current_hp == 0:
                             opp2.is_alive = False
                             d_lines.append(f"  → 目标苏星河 [命零]！")
@@ -639,17 +565,14 @@ def run_three_generations():
                     d_lines.append(f"出手{act_counter}（苏星河）：发动【杀伐X={cast_x}】→消耗{cast_x}")
                     if p3.shield >= raw_dmg:
                         p3.shield -= raw_dmg
-                        d_lines.append(f"  → 目标林渊 选择不闪避（格挡吸收{raw_dmg}点伤害，剩余格挡{p3.shield}）")
-                    elif p3.current_speed > 0:
-                        p3.current_speed -= 1
-                        d_lines.append(f"  → 目标林渊声明消耗1点速度闪避，成功（速度→{p3.current_speed}），判定与结算完全失效")
+                        d_lines.append(f"  → 目标林渊 格挡吸收{raw_dmg}点伤害，剩余格挡{p3.shield}")
                     else:
                         leak = raw_dmg - p3.shield
                         p3.shield = 0
                         actual_dmg = leak
                         hp_bef = p3.current_hp
                         p3.current_hp = max(0, p3.current_hp - actual_dmg)
-                        d_lines.append(f"  → 目标林渊 无法闪避！受到{actual_dmg}点伤害（生命 {hp_bef}→{p3.current_hp}）")
+                        d_lines.append(f"  → 目标林渊 承受{actual_dmg}点伤害（生命 {hp_bef}→{p3.current_hp}）")
                         if p3.current_hp == 0:
                             p3.is_alive = False
                             break

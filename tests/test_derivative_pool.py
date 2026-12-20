@@ -185,7 +185,7 @@ def _setup_battle(tmp_path, daowen_name="连击"):
 
 def _cast(e, m, name, x):
     return e.execute_action("use_daowen", {
-        "daowen_name": name, "x": x, "target": m.name, "dodge": False})
+        "daowen_name": name, "x": x, "target": m.name, })
 
 
 def test_derivative_blood_limit_payment_caps_hp_through_real_loss_hooks(tmp_path):
@@ -303,7 +303,7 @@ def test_battle_impact_derivative_hits_everyone_but_the_target(tmp_path):
 def test_battle_old_name_submission_rejected(tmp_path):
     e, p, m = _setup_battle(tmp_path)
     r = e.execute_action("use_daowen", {
-        "daowen_name": "血债", "x": 1, "target": m.name, "dodge": False})
+        "daowen_name": "血债", "x": 1, "target": m.name, })
     assert r["success"] is False
     assert m.current_hp == 80
 
@@ -340,7 +340,7 @@ def test_battle_self_heal_derivative_only_heals_caster_and_pays_blood_limit(tmp_
     assert p.current_hp == 10 and p.blood_limit == blood_limit0
     assert p.current_speed == speed0
 
-    ok = e.execute_action("use_daowen", {"daowen_name": "自愈", "x": 2, "dodge": False})
+    ok = e.execute_action("use_daowen", {"daowen_name": "自愈", "x": 2, })
     assert ok["success"], ok
     assert p.blood_limit == blood_limit0 - 2
     assert p.current_speed == speed0

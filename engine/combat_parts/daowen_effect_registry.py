@@ -64,6 +64,8 @@ def apply_yinyang_effect(
     wave_pieces: dict,
     has_wave_targets: bool,
     target_effect_allowed: Callable[[Any], bool],
+    selection_sequence=None,
+    on_selection=None,
     **_unused: Any,
 ) -> set[str]:
     """【阴阳】逐击选中并逐击伤害；选中、伤害、庇护均走统一结算入口。"""
@@ -81,6 +83,8 @@ def apply_yinyang_effect(
     else:
         hit_groups = [(target, all_values)]
 
+    selection_sequence = selection_sequence or combat.begin_selection_sequence(
+        caster, source="daowen:阴阳")
     for hit_target, values in hit_groups:
         if hit_target is None or not target_effect_allowed(hit_target):
             continue
@@ -89,13 +93,21 @@ def apply_yinyang_effect(
         landed = 0
         raw_total = 0
         hit_reductions: list[dict] = []
+        trigger_stopped = False
         for per_hit in values:
             if not hit_target.is_alive or not target_effect_allowed(hit_target):
                 break
             landed += 1
             raw_total += per_hit
             # 阴阳X击＝X次选中；0伤击也消耗一次庇护。
-            selection = combat.resolve_selection(caster, hit_target)
+            selection = combat.resolve_selection(
+                caster, hit_target, selection_sequence=selection_sequence,
+                source="daowen:阴阳")
+            if on_selection is not None and on_selection(hit_target, selection) is False:
+                trigger_stopped = True
+                hit_reductions.append({"hit": landed, "interrupted_by_trigger": True,
+                                       "reaction_logs": []})
+                break
             if not selection["selected"]:
                 if selection.get("shelter") is not None:
                     hit_reductions.append({
@@ -116,11 +128,10 @@ def apply_yinyang_effect(
             )
             total_actual += damage.get("actual_damage", 0)
             total_absorbed += damage.get("shield_absorbed", 0)
-            if damage.get("reaction_logs") or damage.get("shelter") or damage.get("parry"):
+            if damage.get("reaction_logs") or damage.get("shelter"):
                 hit_reductions.append({
                     "hit": landed,
                     "shelter": damage.get("shelter"),
-                    "parry": damage.get("parry"),
                     "reaction_logs": damage.get("reaction_logs", []),
                 })
         if total_actual > 0:
@@ -134,6 +145,8 @@ def apply_yinyang_effect(
         if hit_reductions:
             hit_entry["hit_reductions"] = hit_reductions
         result["effects"].append(hit_entry)
+        if trigger_stopped:
+            break
 
     return {"hits", "hit_damages"}
 

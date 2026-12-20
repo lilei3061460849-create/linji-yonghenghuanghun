@@ -129,7 +129,7 @@ def test_dragon_bloodline_instakills_monsters_and_doubles_nonmonster_damage():
 
     non_monster = Entity(name="敌方轮回者", entity_type="轮回者", blood_limit=100, current_hp=100)
     player.current_mana = 5   # 上一击【阴阳】X=1 耗了 1 法力，钉回攻力 5 再验翻倍
-    dmg = engine.combat.resolve_attack(player, non_monster, is_must_hit=True)
+    dmg = engine.combat.resolve_attack(player, non_monster)
     assert dmg["damage_dealt"] == 10, "龙族血脉翻倍：攻力(当前法力)5×2"
 
 
@@ -225,7 +225,7 @@ def test_dragon_claw_doubles_attack_power():
 # ========================================================================
 
 def test_dragon_breath_deals_10_times_round_damage_before_each_monster_acts():
-    """正常路径：所有敌方目标行动前，受到10×当前回合数的必中伤害"""
+    """正常路径：所有敌方目标行动前，受到10×当前回合数的伤害"""
     engine = _new_engine(dbsuffix="breath")
     _with_heart(engine)
     engine.execute_action("unlock_dragon_trait", {"trait": "龙息"})
@@ -275,7 +275,7 @@ def test_dragon_body_passively_caps_single_hit_at_10():
                    attack_power=999, attack_count=1)
     engine.state.enemies.append(heavy)
     hp_before = player.current_hp
-    result = engine.combat.resolve_attack(heavy, player, is_must_hit=True)
+    result = engine.combat.resolve_attack(heavy, player)
     assert result["damage_dealt"] == 10
     assert player.current_hp == hp_before - 10
 
@@ -294,7 +294,7 @@ def test_dragon_body_boundary_leaves_small_hits_untouched():
                    attack_power=7, attack_count=1)
     engine.state.enemies.append(light)
     hp_before = player.current_hp
-    result = engine.combat.resolve_attack(light, player, is_must_hit=True)
+    result = engine.combat.resolve_attack(light, player)
     assert result["damage_dealt"] == 7
     assert player.current_hp == hp_before - 7
 

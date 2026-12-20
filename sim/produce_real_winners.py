@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from tests.setup_support import finish_initial_daowen
 
 from engine.api import GameEngine
-from engine.ai_tactics import TacticalAI, choose_dodge, choose_attack_target
+from engine.ai_tactics import TacticalAI, choose_attack_target
 from sim.monster_targets import pick_monster_daowen_target  # noqa: E402
 from sim.build_learner import _decline_spells, _resolve_pending_event, round_start_relic_choices
 
@@ -77,7 +77,6 @@ def _spell_step_entry(step: dict, player_ref: str, mana: int) -> dict:
     hostile = target_ref != player_ref
     entry = {"x": 1, "target_ref": target_ref}
     if hostile:
-        entry["dodge"] = False
         entry["x"] = max(1, mana - 1)  # 攻击步自由控X
     return entry
 
@@ -166,7 +165,6 @@ def _resolve_monster_turn_with_spells(engine):
     if prepared.get("result", {}).get("token") is None:
         return prepared  # 整方无合法行动，API已按【跳过】结束敌方回合
     choices = []
-    dodge_budget = 0
     refs = engine.combat._combat_entity_refs()
     player_ref = "player:0"
     actors = [actor for actor in prepared["result"]["actors"]
@@ -179,7 +177,7 @@ def _resolve_monster_turn_with_spells(engine):
         hit_count = actor["base_hits_per_attack"]
         option = _pick_monster_daowen(engine, actor) if actor["daowen_options"] else None
         if option is not None:
-            dao = {"name": option["name"], "dodge": False, "blood_shadow": False,
+            dao = {"name": option["name"],
                    "trigger_spell_choices": {holder: {sp["spell_name"]: {"use": False}
                                                       for sp in spells}
                                              for holder, spells in option.get("trigger_spell_options", {}).items()}}
@@ -187,14 +185,12 @@ def _resolve_monster_turn_with_spells(engine):
                 dao["target_ref"] = pick_monster_daowen_target(engine, actor["actor_ref"], option)
                 from engine.monster_phase_submit import choose_daowen_extras
                 choose_daowen_extras(option, dao)
-            if option["dodge_submission"] == "per_target":
-                from sim.monster_targets import pick_wave_dodge_targets
-                dao["dodge_targets"] = pick_wave_dodge_targets(option)
+            if option["target_submission"] == "per_target":
+                from sim.monster_targets import pick_wave_targets
+                dao["targets"] = pick_wave_targets(option)
             # Use the hit count from prepare_monster_phase. Attack power is damage,
             # not the number of hit choices required by the engine.
             action_count = 0  # 本次已选择道纹，不再同时提交攻击
-        monster = refs.get(actor["actor_ref"])
-        per_hit = monster.attack_power if monster is not None else 0
         target_ref = choose_attack_target(actor["attack_target_options"], refs)
         target_option = next((o for o in actor["attack_target_options"] if o["ref"] == target_ref), None)   # 无合法攻击目标时为None（引擎prepare已置base_attack_actions=0）
         # 法术法力预算：整个怪物阶段共享（多怪多击会连续触发，逐击递减保证合法）
@@ -203,11 +199,7 @@ def _resolve_monster_turn_with_spells(engine):
         for _ in range(action_count):
             hits = []
             for _ in range(hit_count):
-                want_dodge = choose_dodge(engine, per_hit, budget_used=dodge_budget)
-                if want_dodge:
-                    dodge_budget += 1
-                hit = {"target_ref": target_ref, "dodge": want_dodge,
-                       "blood_shadow": False,
+                hit = {"target_ref": target_ref,
                        "spell_choices": build_spell_choices(target_option, player_ref,
                                                             mana_budget=spell_mana_left)}
                 if target_ref == player_ref:
@@ -217,13 +209,11 @@ def _resolve_monster_turn_with_spells(engine):
                         for sp in eligible.get(timing, []) or []:
                             if hit["spell_choices"].get(timing, {}).get(sp["spell_name"], {}).get("use"):
                                 spell_mana_left = max(0, spell_mana_left - 2)
-                if want_dodge and target_option.get("dodge_relic_target_options"):
-                    hit["dodge_relic_target_ref"] = target_option["dodge_relic_target_options"][0]["ref"]
                 hits.append(hit)
             attacks.append({"hits": hits})
         choices.append({"actor_ref": actor["actor_ref"], "daowen": dao,
                         "attack_actions": attacks})
-    choices.sort(key=lambda choice: 0 if "dodge_targets" in (choice.get("daowen") or {}) else 1)
+    choices.sort(key=lambda choice: 0 if "targets" in (choice.get("daowen") or {}) else 1)
     result = engine.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"], "choices": choices})
     if result.get("success"):
@@ -235,7 +225,7 @@ def _resolve_monster_turn_with_spells(engine):
         hit_count_fb = actor["base_hits_per_attack"]
         option = _pick_monster_daowen(engine, actor) if actor["daowen_options"] else None
         if option is not None:
-            dao = {"name": option["name"], "dodge": False, "blood_shadow": False,
+            dao = {"name": option["name"],
                    "trigger_spell_choices": {holder: {sp["spell_name"]: {"use": False}
                                                       for sp in spells}
                                              for holder, spells in option.get("trigger_spell_options", {}).items()}}
@@ -243,20 +233,20 @@ def _resolve_monster_turn_with_spells(engine):
                 dao["target_ref"] = pick_monster_daowen_target(engine, actor["actor_ref"], option)
                 from engine.monster_phase_submit import choose_daowen_extras
                 choose_daowen_extras(option, dao)
-            if option["dodge_submission"] == "per_target":
-                from sim.monster_targets import pick_wave_dodge_targets
-                dao["dodge_targets"] = pick_wave_dodge_targets(option)
+            if option["target_submission"] == "per_target":
+                from sim.monster_targets import pick_wave_targets
+                dao["targets"] = pick_wave_targets(option)
             # Same rule in fallback: preserve prepare_monster_phase's hit count.
         target_ref = choose_attack_target(actor["attack_target_options"], refs)
         target_option = next((o for o in actor["attack_target_options"] if o["ref"] == target_ref), None)   # 无合法攻击目标时为None（引擎prepare已置base_attack_actions=0）
         attacks = [{"hits": [{
-            "target_ref": target_ref, "dodge": False, "blood_shadow": False,
+            "target_ref": target_ref,
             "spell_choices": _decline_spells(target_option),
         } for _ in range(hit_count_fb)]}
             for _ in range(0 if dao is not None else actor["base_attack_actions"])]
         fallback.append({"actor_ref": actor["actor_ref"], "daowen": dao,
                          "attack_actions": attacks})
-    fallback.sort(key=lambda choice: 0 if "dodge_targets" in (choice.get("daowen") or {}) else 1)
+    fallback.sort(key=lambda choice: 0 if "targets" in (choice.get("daowen") or {}) else 1)
     return engine.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"], "choices": fallback})
 

@@ -68,10 +68,10 @@ python3 sim/duels/manual_handplay.py              # 例：手动死斗
 
 | 文件 | 说明 |
 | --- | --- |
-| `authentic_asymmetric_duel.py` | 真正不对称、真正各具世界观与流派底牌的跨副本巅峰死斗： |
+| `authentic_asymmetric_duel.py` | 历史固定叙事；含旧规则，生成物标记为非当前规则/实测，不用于当前平衡审计。 |
 | `generate_duel_perspective_report.py` | 真实死斗冒烟：生成一份同时含【当事人视角】与【后台审计数据】的完整死斗战报。 |
-| `generate_duel_report.py` | 真正不对称、真正各具世界观与流派底牌的巅峰死斗推演与战报生成器： |
-| `high_iq_duel.py` | 高智商、高烈度、真正机制博弈的跨副本死斗推演系统： |
+| `generate_duel_report.py` | 历史固定叙事战报；含旧规则，生成物标记为非当前规则/实测。 |
+| `high_iq_duel.py` | 历史固定叙事；含旧规则，生成物标记为非当前规则/实测，不用于当前平衡审计。 |
 | `manual_handplay.py` | 真实手操推演引擎与战报生成器： |
 | `multi_reincarnation_duel.py` | 多世代真实手操推演与死斗胜者经验沉淀系统： |
 | `produce_duel_winners.py` | 产出经历过死斗的二阶候选人。 |

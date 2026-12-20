@@ -205,9 +205,9 @@ def test_gongzui_daowen_binds_two_targets_who_share_resource_payments(tmp_path):
     engine.combat.state = state
     result = engine.execute_action("use_daowen", {
         "daowen_name": "共罪", "x": 2,
-        "dodge_targets": [
-            {"target_ref": "friend:0", "dodge": False, "blood_shadow": False},
-            {"target_ref": "friend:1", "dodge": False, "blood_shadow": False},
+        "targets": [
+            {"target_ref": "friend:0",  },
+            {"target_ref": "friend:1",  },
         ],
     })
     assert result["success"] is True, result
@@ -247,35 +247,35 @@ def test_gongzui_targets_must_be_non_self_and_caster_still_adds_a_slot(tmp_path)
     engine.combat.state = state
     result = engine.execute_action("use_daowen", {
         "daowen_name": "共罪", "x": 2,
-        "dodge_targets": [
-            {"target_ref": "player:0", "dodge": False, "blood_shadow": False},
-            {"target_ref": "friend:0", "dodge": False, "blood_shadow": False},
+        "targets": [
+            {"target_ref": "player:0",  },
+            {"target_ref": "friend:0",  },
         ],
     })
     # 自身不再可作为共罪目标（条文改「选择X个非自身目标」）。
-    assert result["success"] is False and "非自身目标" in result["error"], result
+    assert result["success"] is False and "非自身角色" in result["error"], result
 
     result = engine.execute_action("use_daowen", {
         "daowen_name": "共罪", "x": 2,
-        "dodge_targets": [
-            {"target_ref": "friend:0", "dodge": False, "blood_shadow": False},
-            {"target_ref": "friend:0", "dodge": False, "blood_shadow": False},
+        "targets": [
+            {"target_ref": "friend:0",  },
+            {"target_ref": "friend:0",  },
         ],
     })
     assert result["success"] is False, result
 
     result = engine.execute_action("use_daowen", {
         "daowen_name": "共罪", "x": 2,
-        "dodge_targets": [
-            {"target_ref": "friend:0", "dodge": False, "blood_shadow": False},
+        "targets": [
+            {"target_ref": "friend:0",  },
         ],
     })
     assert result["success"] is False and "恰好2个" in result["error"], result
 
     result = engine.execute_action("use_daowen", {
         "daowen_name": "共罪", "x": 1,
-        "dodge_targets": [
-            {"target_ref": "friend:0", "dodge": False, "blood_shadow": False},
+        "targets": [
+            {"target_ref": "friend:0",  },
         ],
     })
     assert result["success"] is True, result
@@ -512,7 +512,7 @@ def test_huangfu_spell_mana_payment_uses_gongzui_bus(tmp_path):
     result = engine.execute_action("cast", {
         "actor_ref": "friend:0", "huangfu_spell": "黄符杀伐", "flow": "占位",
         "target_ref": "enemy:0",
-        "steps": [{"x": 1, "target_ref": "enemy:0", "dodge": False,
+        "steps": [{"x": 1, "target_ref": "enemy:0",
                    "trigger_spell_choices": {}}],
     })
     assert result["success"], result
@@ -600,7 +600,7 @@ def test_huangfu_spell_payment_failure_cleans_temp_daowen(tmp_path):
     result = engine.execute_action("cast", {
         "actor_ref": "friend:0", "huangfu_spell": "黄符杀伐",
         "target_ref": "enemy:0",
-        "steps": [{"x": 1, "target_ref": "enemy:0", "dodge": False,
+        "steps": [{"x": 1, "target_ref": "enemy:0",
                    "trigger_spell_choices": {}}],
     })
 
@@ -675,7 +675,7 @@ def test_huangfu_spell_payment_receipt_includes_xueqi(tmp_path):
     result = engine.execute_action("cast", {
         "actor_ref": "friend:0", "huangfu_spell": "黄符杀伐",
         "target_ref": "enemy:0",
-        "steps": [{"x": 1, "target_ref": "enemy:0", "dodge": False,
+        "steps": [{"x": 1, "target_ref": "enemy:0",
                    "trigger_spell_choices": {}}],
     })
 

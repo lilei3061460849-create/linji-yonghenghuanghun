@@ -79,14 +79,7 @@ ALL_TRIGGERS = (
 #      self._fire_auto_reaction(holder, "<name>", ctx)。
 # 注册后该时点即被 DSL 语法接受（学习/解析阶段不再拒绝），并在事件点时真正触发。
 # ---------------------------------------------------------------------------
-EXTRA_TRIGGERS: list[dict] = [
-    # 闪避时：持有者成功闪避一次攻击后触发（引擎在 resolve_attack 的闪避成功分支接线）。
-    {
-        "name": "闪避时",
-        "keywords": (("闪避", "避开", "躲避", "躲开"), ("时", "后", "成功")),
-        "roles": ("self", "caster", "any", "target", "attacker"),
-    },
-]
+EXTRA_TRIGGERS: list[dict] = []
 
 
 def extra_trigger_names() -> tuple[str, ...]:
@@ -171,7 +164,7 @@ def parse_trigger(text: str) -> str:
             return canonical
     # 开放可扩展：命中已注册的自定义事件触发条件也返回其规范名。
     # 这里对原始文本 raw 匹配（保留“时/后”等被 _TRIGGER_STRIP_TOKENS 剥离的措辞），
-    # 与 _TRIGGER_RULES 对 cleaned 匹配不同，避免“闪避时”被剥成“闪避”而漏配。
+    # 与 _TRIGGER_RULES 对 cleaned 匹配不同。
     for spec in EXTRA_TRIGGERS:
         groups = spec["keywords"]
         if all(any(kw in raw for kw in group) for group in groups):

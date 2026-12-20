@@ -5,7 +5,7 @@
 不能用初始角色。本脚本：
 1. 加载 data/real_winners/winner_XX.json（真实一阶胜者快照）
 2. 以该快照的 player+friends+employees+遗物+碎片 作为起点进入乱葬岗
-3. 真手操：每回合显式决策（有【杀伐】则优先使用，否则提交完整普攻；兼顾庇护与理智闪避），
+3. 真手操：每回合显式决策（有【杀伐】则优先使用，否则提交完整普攻；兼顾庇护与反应法术），
    与 TacticalAI 无关，决策全部来自本脚本的显式 execute_action 调用
 4. 输出逐回合战报（数据全部取自引擎返回值）
 
@@ -23,9 +23,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from tests.setup_support import finish_initial_daowen
 
 from engine.api import GameEngine
-from engine.ai_tactics import choose_dodge, choose_attack_target
+from engine.ai_tactics import choose_attack_target
 from sim.monster_targets import (pick_monster_daowen_target,
-                                 pick_wave_dodge_targets)  # noqa: E402
+                                 pick_wave_targets)  # noqa: E402
 from sim.build_learner import _decline_spells, round_start_relic_choices
 from sim.produce_real_winners import build_spell_choices
 from sim.produce_open_world_winners import validate_open_world_winner_snapshot
@@ -136,8 +136,8 @@ def _manual_basic_attack(e, log):
         if not p.is_alive or not target.is_alive:
             break
         hits.append(e.combat.resolve_attack(
-            p, target, hit_index=hit_index, dodge=False, parry=False,
-            allocated_damage=per_hit_damage, spell_choices=decline))
+            p, target, hit_index=hit_index, allocated_damage=per_hit_damage,
+            spell_choices=decline))
     p.actions_used_this_round += 1
     e._advance_duel_turn()
     damage = sum(hit.get("damage_dealt", 0) for hit in hits)
@@ -183,7 +183,7 @@ def _pick_monster_daowen(engine, actor):
 def _monster_daowen_submission(e, actor, option):
     """Build one complete monster-daowen submission for both primary and retry paths."""
     dao = {
-        "name": option["name"], "dodge": False, "blood_shadow": False,
+        "name": option["name"],
         "trigger_spell_choices": {
             holder: {spell["spell_name"]: {"use": False} for spell in spells}
             for holder, spells in option.get("trigger_spell_options", {}).items()
@@ -193,8 +193,8 @@ def _monster_daowen_submission(e, actor, option):
         dao["target_ref"] = pick_monster_daowen_target(e, actor["actor_ref"], option)
         from engine.monster_phase_submit import choose_daowen_extras
         choose_daowen_extras(option, dao)
-    if option.get("dodge_submission") == "per_target":
-        dao["dodge_targets"] = pick_wave_dodge_targets(option)
+    if option.get("target_submission") == "per_target":
+        dao["targets"] = pick_wave_targets(option)
     return dao
 
 
@@ -204,7 +204,7 @@ def _wave_first(choices):
     A preceding monster can kill a target already frozen in a later wave's prepare
     snapshot. Resolve those per-target choices while their selected targets are alive.
     """
-    choices.sort(key=lambda choice: 0 if "dodge_targets" in (choice.get("daowen") or {}) else 1)
+    choices.sort(key=lambda choice: 0 if "targets" in (choice.get("daowen") or {}) else 1)
     return choices
 
 
@@ -212,11 +212,11 @@ def _wave_actors_first(e, actors):
     """交替出手下逐个提交，因此排序必须作用于行动者本身（波及先于击杀者）。"""
     def rank(actor):
         option = _pick_monster_daowen(e, actor) if actor.get("daowen_options") else None
-        return 0 if option is not None and option.get("dodge_submission") == "per_target" else 1
+        return 0 if option is not None and option.get("target_submission") == "per_target" else 1
     return sorted(actors, key=rank)
 
 def manual_player_turn(e, log):
-    """满法输出+理智闪避+庇护保命（玩家回合）。返回出手列表。"""
+    """满法输出并在需要时使用庇护保命（玩家回合）。返回出手列表。"""
     p = e.state.player
     if p is None or not p.is_alive:
         return []
@@ -271,8 +271,8 @@ def manual_player_turn(e, log):
     return out
 
 
-def _build_actor_choice(e, prepared, actor, log, dodge_budget, *, decline_spells=False):
-    """构建单个行动者的完整提交（道纹契约 + 逐击闪避/反应法术）。"""
+def _build_actor_choice(e, prepared, actor, log, *, decline_spells=False):
+    """构建单个行动者的完整提交（道纹目标与逐击反应法术）。"""
     refs = e.combat._combat_entity_refs()
     player_ref = "player:0"
     dao = None
@@ -282,8 +282,6 @@ def _build_actor_choice(e, prepared, actor, log, dodge_budget, *, decline_spells
     if option is not None:
         if option is not None:
             dao = _monster_daowen_submission(e, actor, option)
-    monster = refs.get(actor["actor_ref"])
-    per_hit = monster.attack_power if monster is not None else 0
     target_ref = choose_attack_target(actor["attack_target_options"], refs)
     # 无合法攻击目标时为None（引擎prepare已置base_attack_actions=0）
     target_option = next((o for o in actor["attack_target_options"] if o["ref"] == target_ref), None)
@@ -293,13 +291,7 @@ def _build_actor_choice(e, prepared, actor, log, dodge_budget, *, decline_spells
     for _ in range(0 if dao is not None else action_count):
         hits = []
         for _ in range(hit_count):
-            want_dodge = False if decline_spells else choose_dodge(
-                e, per_hit, budget_used=dodge_budget)
-            if want_dodge:
-                dodge_budget += 1
-                log.append(f"    闪避{per_hit}伤命中（速度-1）")
-            hit = {"target_ref": target_ref, "dodge": want_dodge,
-                   "blood_shadow": False,
+            hit = {"target_ref": target_ref,
                    "spell_choices": _decline_spells(target_option) if decline_spells
                    else build_spell_choices(target_option, player_ref,
                                             mana_budget=spell_mana_left)}
@@ -309,22 +301,19 @@ def _build_actor_choice(e, prepared, actor, log, dodge_budget, *, decline_spells
                     for sp in eligible.get(timing, []) or []:
                         if hit["spell_choices"].get(timing, {}).get(sp["spell_name"], {}).get("use"):
                             spell_mana_left = max(0, spell_mana_left - 2)
-            if want_dodge and target_option.get("dodge_relic_target_options"):
-                hit["dodge_relic_target_ref"] = target_option["dodge_relic_target_options"][0]["ref"]
             hits.append(hit)
         attacks.append({"hits": hits})
-    return ({"actor_ref": actor["actor_ref"], "daowen": dao,
-             "attack_actions": attacks}, dodge_budget)
+    return {"actor_ref": actor["actor_ref"], "daowen": dao,
+            "attack_actions": attacks}
 
 
 def _resolve_monster_turn_hand(e, log):
-    """怪物阶段：理智闪避 + 反应法术触发（先发制人/后发制人/生生不息）。
+    """怪物阶段：显式提交反应法术（先发制人/后发制人/生生不息）。
 
     交替出手规则下每次只能提交一个行动者（见《规则正文》），因此按行动者逐个
     prepare→resolve，直到敌方行动权用尽或轮回者阵亡。
     """
     results = []
-    dodge_budget = 0
     while True:
         player = e.state.player
         if player is None or not player.is_alive:
@@ -339,15 +328,15 @@ def _resolve_monster_turn_hand(e, log):
         if not actors:
             break
         actor = actors[0]
-        choice, dodge_budget = _build_actor_choice(e, payload, actor, log, dodge_budget)
+        choice = _build_actor_choice(e, payload, actor, log)
         result = e.execute_action("resolve_monster_phase", {
             "token": payload["token"], "choices": [choice]})
         if not result.get("success"):
             primary_error = result.get("error", "未知怪物阶段错误")
             log.append(f"  怪物阶段首提被拒（状态已回滚）：{primary_error}")
-            # 兜底：拒绝全部法术，但仍完整提交道纹契约（含波及的dodge_targets）。
-            fallback_choice, dodge_budget = _build_actor_choice(
-                e, payload, actor, log, dodge_budget, decline_spells=True)
+            # 兜底：拒绝全部法术，但仍完整提交道纹契约（含波及的targets）。
+            fallback_choice = _build_actor_choice(
+                e, payload, actor, log, decline_spells=True)
             result = e.execute_action("resolve_monster_phase", {
                 "token": payload["token"], "choices": [fallback_choice]})
             if result.get("success"):

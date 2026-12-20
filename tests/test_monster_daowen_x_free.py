@@ -65,7 +65,7 @@ def _prepare(e):
 
 def _hits(actor, atk, count=None):
     n = count if count is not None else actor["base_hits_per_attack"]
-    return [{"target_ref": atk["ref"], "dodge": False, "blood_shadow": False,
+    return [{"target_ref": atk["ref"],
              "spell_choices": _decline_spells(atk)} for _ in range(n)]
 
 
@@ -88,7 +88,7 @@ def _opt(actor, name=None):
 def _resolve(e, prep, actor, x, name=None):
     atk = actor["attack_target_options"][0]
     opt = _opt(actor, name)
-    dao = {"name": opt["name"], "dodge": False, "blood_shadow": False,
+    dao = {"name": opt["name"],
            "trigger_spell_choices": {}}
     if x is not None:
         dao["x"] = x
@@ -213,7 +213,7 @@ def test_player_and_monster_pay_the_same_mutation_cost(tmp_path):
         DaoWen(name="必中", formula="", cost_type="异变", cost_formula="X", effect_formula=""))
     before = player.mutation_count
     r = e.execute_action("use_daowen", {"daowen_name": "必中", "x": 2,
-                                        "target_ref": "player:0", "dodge": False})
+                                        "target_ref": "player:0", })
     assert r["success"], r
     assert player.mutation_count - before == monster_paid, \
         "同一道纹的异变代价不得因身份不同而改变"
@@ -314,7 +314,7 @@ def _chosen_x(e, m, actor, prep, dw):
     """走 sim 侧完整的提交拼装（含正确的自身/敌方选目标）后取评分选出的 X。"""
     from sim.monster_targets import pick_monster_daowen_target, pick_monster_daowen_x
     opt = next(o for o in actor["daowen_options"] if o["name"] == dw)
-    dao = {"name": dw, "dodge": False, "blood_shadow": False,
+    dao = {"name": dw,
            "trigger_spell_choices": {}}
     # 必须用怪物 AI 的选目标：把自身回血打到玩家身上等于喂养敌方，
     # 评分会惩罚，X 恒为 1（曾据此误判"持续类被低估"）。
@@ -388,7 +388,7 @@ def test_original_monster_mutation_cost_queues_without_applying_effect(tmp_path)
     option = _opt(actor, "必中")
     e.combat.check_redemption(first)
     # 2026-12-13 裁定：必中改为对目标施加持续状态（需要target_ref）；血影字段已删除。
-    choice = {"name": "必中", "x": 1, "target_ref": "player:0", "dodge": False,
+    choice = {"name": "必中", "x": 1, "target_ref": "player:0",
               "trigger_spell_choices": {}}
     r = e.combat._resolve_monster_daowen_choice(
         m, choice, e.combat._combat_entity_refs(), set(), option)

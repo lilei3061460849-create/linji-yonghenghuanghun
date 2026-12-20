@@ -1,7 +1,7 @@
 """循环法术：执行器逐轮迭代，每轮重读真实状态；调用方不再提交 cycles。
 
 架构（2026-10-02，Part 4）：DSL 里的【循环】由 SpellExecution 的 LoopStep 拥有。
-调用方为程序里每个 ActionStep 提交一条决策（X/目标/闪避），可选地给一个
+调用方为程序里每个 ActionStep 提交一条决策（X/目标），可选地给一个
 ``max_iterations`` 上限（"我最多跑几轮"），但**不能**预先展开每轮的步骤列表。
 终止条件全部由规则给出：法力耗尽、施法者命零、目标失效、本轮无进展、
 DSL 定次（循环N次）。10000 次是工程安全阀，不是游戏规则。
@@ -153,7 +153,7 @@ def _branch_steps(x=1):
     """程序有 5 个决策槽位：则分支 3 个（再生/杀伐/燃命）→ 否则分支 2 个（再生/燃命）。"""
     return [
         {"x": x, "target_ref": "player:0"},
-        {"x": x, "target_ref": "enemy:0", "dodge": False},
+        {"x": x, "target_ref": "enemy:0", },
         {"x": x, "target_ref": "player:0"},
         {"x": x, "target_ref": "player:0"},
         {"x": x, "target_ref": "player:0"},

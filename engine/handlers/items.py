@@ -55,9 +55,23 @@ class ItemHandlersMixin:
             selections = self.combat.plan_selections(item_user, target_count, params)
         except ValueError as exc:
             return {"success": False, "error": str(exc)}
-        result = self._resolve_active_relic(item, params, item_user)
-        if result.get("success"):
-            self.combat.commit_selections(item_user, selections)
+        selection_sequence = (self.combat.current_selection_sequence(item_user)
+                              or self.combat.begin_selection_sequence(
+                                  item_user, source=f"relic:{item.name}"))
+        selection_start = len(selection_sequence.results)
+        with self.combat.selection_scope(selection_sequence):
+            result = self._resolve_active_relic(item, params, item_user)
+        action_results = selection_sequence.results[selection_start:]
+        actual_selection_count = sum(
+            bool(event.get("selection_occurred")) for event in action_results)
+        if result.get("success") and actual_selection_count:
+            self.combat.commit_selections(item_user, selections[:actual_selection_count])
+        if action_results:
+            payload = [dict(event) for event in action_results]
+            if isinstance(result.get("result"), dict):
+                result["result"].setdefault("selection_results", payload)
+            else:
+                result.setdefault("selection_results", payload)
         return result
 
     def _resolve_active_relic(self, item, params, item_user):

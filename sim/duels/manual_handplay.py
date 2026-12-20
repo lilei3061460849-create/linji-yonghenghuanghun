@@ -2,7 +2,7 @@
 真实手操推演引擎与战报生成器：
 1. 贾希希（冠冕候选人1）：通过【残韵】战内窃取怪物专属道纹（活血、加害、裂变、逆鳞等），构建【加害+裂变+杀伐/连击】与【逆鳞+活血】专属Combo，通关7场并封存入库。
 2. 林渊（挑战者2）：同样通过战内残韵窃取、专属道纹构建、法术反应联动通关7场，触发【最终的冠冕】死斗。
-3. 第8场死斗：双雄携带专属道纹（加害/裂变/逆鳞/龙鳞/杀伐/庇护/再生）与法术交替对决，精准闪避，生成完整合规的《报告.md》。
+3. 第8场死斗：双雄携带专属道纹（加害/裂变/逆鳞/龙鳞/杀伐/庇护/再生）与法术交替对决，按现行道纹与反应窗口结算，生成完整合规的《报告.md》。
 """
 
 # --- 2026-11-04：脚本放进子目录后，不再靠"往上数几层"猜仓库根 ---
@@ -30,81 +30,7 @@ from engine import battle_report as BR
 from sim.optional_actions import battle_start_relic_choices, round_start_relic_choices
 
 
-from sim.common import best_cultivate_tier  # 2026-11-03：6 份逐字相同的副本统一到 sim/common.py
-
-
-    # 2026-11-03 体检：本函数与 sim/common.py 的同名实现**已分叉**（闪避阈值 14/7 vs 12/6，
-    # 且无"变形""减速"分支）。合并会改变批量跑局里的闪避率、进而改变产出的统计，
-    # 属策略裁定而非纯重构，故保留原样；要统一请先改 sim/common.py 再删这里。
-def _resolve_monster_turn_smart(engine):
-    prepared = engine.execute_action("prepare_monster_phase", {})
-    if not prepared.get("success"):
-        return prepared
-    choices = []
-    p = engine.state.player
-    max_d = p.current_speed if p else 2
-    dodge_budget = 0
-    sim_shield = p.shield if p else 0
-
-    for actor in prepared["result"]["actors"]:
-        dao = None
-        action_count = actor["base_attack_actions"]
-        hit_count = actor["base_hits_per_attack"]
-        from sim.duel_common import _pick_monster_daowen
-        has_guanchuan = False
-        will_activate_nilin = False
-        option = _pick_monster_daowen(engine, actor) if actor["daowen_options"] else None
-        if option is not None:
-            if option.get("name") == "贯穿":
-                has_guanchuan = True
-            elif option.get("name") == "逆鳞":
-                will_activate_nilin = True
-            dao = {"name": option["name"], "dodge": False, "blood_shadow": False,
-                   "trigger_spell_choices": {holder: {sp["spell_name"]: {"use": False} for sp in spells}
-                                             for holder, spells in option.get("trigger_spell_options", {}).items()}}
-            if option["requires_target"]:
-                dao["target_ref"] = option["target_options"][0]["ref"]
-                from engine.monster_phase_submit import choose_daowen_extras
-                choose_daowen_extras(option, dao)
-            if option["dodge_submission"] == "per_target":
-                from sim.monster_targets import pick_wave_dodge_targets
-                dao["dodge_targets"] = pick_wave_dodge_targets(option)
-
-        refs = engine.combat._combat_entity_refs()
-        monster = refs.get(actor["actor_ref"])
-        per_hit = monster.attack_power if monster is not None else 0
-        if monster is not None and (monster.has_status("贯穿") or has_guanchuan):
-            has_guanchuan = True
-        nilin_bonus = (monster.get_status_value("逆鳞") or 0) if (monster is not None and monster.has_status("逆鳞")) else 0
-        from engine.ai_tactics import choose_attack_target
-        target_ref = choose_attack_target(actor["attack_target_options"], refs)
-        target_option = next((o for o in actor["attack_target_options"] if o["ref"] == target_ref), None)   # 无合法攻击目标时为None（引擎prepare已置base_attack_actions=0）
-        attacks = []
-        for _ in range(action_count):
-            hits = []
-            for _ in range(hit_count):
-                should_dodge = False
-                if target_ref == "player:0":
-                    if dodge_budget < max_d and (has_guanchuan or nilin_bonus > 0 or per_hit >= 14):
-                        should_dodge = True
-                        dodge_budget += 1
-                    elif sim_shield >= per_hit:
-                        sim_shield -= per_hit
-                        should_dodge = False
-                    elif dodge_budget < max_d and per_hit >= 7:
-                        should_dodge = True
-                        dodge_budget += 1
-                from sim.build_learner import _decline_spells
-                hits.append({"target_ref": target_ref, "dodge": should_dodge, "blood_shadow": False,
-                             "spell_choices": _decline_spells(target_option)})
-            attacks.append({"hits": hits})
-        choices.append({"actor_ref": actor["actor_ref"], "daowen": dao, "attack_actions": attacks})
-
-    return engine.execute_action("resolve_monster_phase", {
-        "token": prepared["result"]["token"],
-        "choices": choices,
-    })
-
+from sim.common import best_cultivate_tier, _resolve_monster_turn_smart
 
 def run_full_handplay_session(seed=42):
     sealed_file = "data/sealed_candidate.json"
@@ -481,72 +407,55 @@ def run_full_handplay_session(seed=42):
             prepared = e.execute_action("prepare_monster_phase", {})
             assert prepared["success"], prepared
             choices = []
-            max_d = p.current_speed
-            dodge_budget = 0
-            sim_shield = p.shield
 
             for actor in prepared["result"]["actors"]:
-                action_idx += 1
                 dao = None
-                action_count = actor["base_attack_actions"]
-                hit_count = actor["base_hits_per_attack"]
+                option = None
                 from sim.duel_common import _pick_monster_daowen
-                has_guanchuan = False
-                will_activate_nilin = False
                 option = _pick_monster_daowen(e, actor) if actor["daowen_options"] else None
                 if option is not None:
-                    if option.get("name") == "贯穿":
-                        has_guanchuan = True
-                    elif option.get("name") == "逆鳞":
-                        will_activate_nilin = True
-                    dao = {"name": option["name"], "dodge": False, "blood_shadow": False,
-                           "trigger_spell_choices": {holder: {sp["spell_name"]: {"use": False} for sp in spells}
-                                                     for holder, spells in option.get("trigger_spell_options", {}).items()}}
+                    dao = {
+                        "name": option["name"],
+                        "trigger_spell_choices": {
+                            holder: {spell["spell_name"]: {"use": False}
+                                     for spell in spells}
+                            for holder, spells in option.get("trigger_spell_options", {}).items()
+                        },
+                    }
                     if option["requires_target"]:
                         dao["target_ref"] = option["target_options"][0]["ref"]
                         from engine.monster_phase_submit import choose_daowen_extras
                         choose_daowen_extras(option, dao)
-                    if option["dodge_submission"] == "per_target":
-                        from sim.monster_targets import pick_wave_dodge_targets
-                        dao["dodge_targets"] = pick_wave_dodge_targets(option)
-                    b_lines.append(f"出手{action_idx}（{actor['actor_name']}）：发动【{option['name']}X={option.get('x_value', 2)}】")
-
-                refs = e.combat._combat_entity_refs()
-                monster = refs.get(actor["actor_ref"])
-                per_hit = monster.attack_power if monster is not None else 0
-                if monster is not None and (monster.has_status("贯穿") or has_guanchuan):
-                    has_guanchuan = True
-                nilin_bonus = (monster.get_status_value("逆鳞") or 0) if (monster is not None and monster.has_status("逆鳞")) else 0
-                from engine.ai_tactics import choose_attack_target
-                target_ref = choose_attack_target(actor["attack_target_options"], refs)
-                target_option = next((o for o in actor["attack_target_options"] if o["ref"] == target_ref), None)   # 无合法攻击目标时为None（引擎prepare已置base_attack_actions=0）
-                attacks = []
-                for a_i in range(action_count):
+                    if option["target_submission"] == "per_target":
+                        from sim.monster_targets import pick_wave_targets
+                        dao["targets"] = pick_wave_targets(option)
                     action_idx += 1
-                    hits = []
-                    for h_i in range(hit_count):
-                        should_dodge = False
-                        if target_ref == "player:0":
-                            if dodge_budget < max_d and (has_guanchuan or nilin_bonus > 0 or per_hit >= 14):
-                                should_dodge = True
-                                dodge_budget += 1
-                            elif sim_shield >= per_hit:
-                                sim_shield -= per_hit
-                                should_dodge = False
-                            elif dodge_budget < max_d and per_hit >= 7:
-                                should_dodge = True
-                                dodge_budget += 1
+                    b_lines.append(
+                        f"出手{action_idx}（{actor['actor_name']}）：发动【{option['name']}X={option.get('x_value', 2)}】")
+
+                attacks = []
+                if dao is None:
+                    refs = e.combat._combat_entity_refs()
+                    from engine.ai_tactics import choose_attack_target
+                    target_ref = choose_attack_target(actor["attack_target_options"], refs)
+                    target_option = next(
+                        (candidate for candidate in actor["attack_target_options"]
+                         if candidate["ref"] == target_ref), None)
+                    if target_option is not None:
                         from sim.build_learner import _decline_spells
-                        hits.append({"target_ref": target_ref, "dodge": should_dodge, "blood_shadow": False,
-                                     "spell_choices": _decline_spells(target_option)})
-                        if should_dodge:
-                            b_lines.append(f"出手{action_idx}（{actor['actor_name']}）·第{h_i+1}/{hit_count}击：攻击林渊")
-                            b_lines.append(f"  → 目标林渊声明消耗1点速度闪避，成功（速度→{p.current_speed-dodge_budget}），判定与结算完全失效")
-                        else:
-                            abs_val = min(sim_shield + per_hit, per_hit) if sim_shield + per_hit >= per_hit else 0
-                            b_lines.append(f"出手{action_idx}（{actor['actor_name']}）·第{h_i+1}/{hit_count}击：攻击林渊→林渊声明不闪避→伤害0，格挡吸收{per_hit}，失去生命0")
-                    attacks.append({"hits": hits})
-                choices.append({"actor_ref": actor["actor_ref"], "daowen": dao, "attack_actions": attacks})
+                        hit_count = int(actor["base_hits_per_attack"])
+                        for _ in range(int(actor["base_attack_actions"])):
+                            action_idx += 1
+                            hits = [
+                                {"target_ref": target_ref,
+                                 "spell_choices": _decline_spells(target_option)}
+                                for _ in range(hit_count)
+                            ]
+                            attacks.append({"hits": hits})
+                            b_lines.append(
+                                f"出手{action_idx}（{actor['actor_name']}）：攻击{target_option.get('name', target_ref)}")
+                choices.append({"actor_ref": actor["actor_ref"], "daowen": dao,
+                                "attack_actions": attacks})
 
             r_mon = e.execute_action("resolve_monster_phase", {
                 "token": prepared["result"]["token"],
@@ -647,23 +556,22 @@ def run_full_handplay_session(seed=42):
                     actor = prepared["result"]["actors"][0]
                     dao = None
                     if actor["daowen_options"] and turn_slot == 0:
-                        dao = {"name": "庇护", "x": 10, "dodge": False, "blood_shadow": False,
+                        dao = {"name": "庇护", "x": 10,
                                "trigger_spell_choices": {}}
                         b8_lines.append(f"出手{d_act}（贾希希）：发动【庇护X=10】")
                         b8_lines.append(f"  → 贾希希 获得格挡 20")
                     attacks = []
-                    for _ in range(actor["base_attack_actions"]):
-                        hits = []
-                        for _ in range(actor["base_hits_per_attack"]):
-                            should_dodge = (p.current_speed > 0 and p.shield == 0)
-                            hits.append({"target_ref": "player:0", "dodge": should_dodge, "blood_shadow": False,
-                                         "spell_choices": {}})
-                            if should_dodge:
-                                b8_lines.append(f"出手{d_act}（贾希希）：攻击林渊")
-                                b8_lines.append(f"  → 林渊声明消耗1点速度闪避，成功（速度→{p.current_speed-1}），判定与结算完全失效")
-                            else:
-                                b8_lines.append(f"出手{d_act}（贾希希）：攻击林渊→林渊声明不闪避→格挡吸收，失去生命0")
-                        attacks.append({"hits": hits})
+                    if dao is None:
+                        target_option = next(
+                            (candidate for candidate in actor.get("attack_target_options", [])
+                             if candidate.get("ref") == "player:0"), None)
+                        if target_option is not None:
+                            for _ in range(actor["base_attack_actions"]):
+                                hits = [{"target_ref": "player:0", "spell_choices": {}}
+                                        for _ in range(actor["base_hits_per_attack"])]
+                                attacks.append({"hits": hits})
+                                b8_lines.append(
+                                    f"出手{d_act}（贾希希）：攻击林渊")
                     e.execute_action("resolve_monster_phase", {
                         "token": prepared["result"]["token"],
                         "choices": [{"actor_ref": "enemy:0", "daowen": dao, "attack_actions": attacks}],

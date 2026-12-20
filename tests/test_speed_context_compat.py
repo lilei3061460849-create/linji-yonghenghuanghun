@@ -45,7 +45,7 @@ def test_huifeng_damage_records_mana_loss_parent_event():
     state, combat, player, enemy = _state()
     state.relics = [Relic("回锋刀", "")]
 
-    lost = combat._lose_current_speed(player, 2, "enemy:0", require_huifeng=True, ctx={
+    lost = combat._lose_current_speed(player, 2, ctx={
         "timing": "battle_start", "source": "苍白之花", "source_type": "relic",
         "actor": player, "target": player, "mechanic": "speed_change", "subtype": "current_speed",
         "amount": -2, "tags": {"active_payment"}, "event_id": "speed-1",

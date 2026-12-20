@@ -23,7 +23,7 @@
    GameState 实体字段。禁止在此处推算、估算或补写引擎没有给出的数值。
 2. 每一次出手逐条列出，禁止概括、跳过或合并结算（铁律·格式段首句）。
 3. 出手行必须写明消耗或代价的具体数值与资源变化前后的实际数字（铁律1）。
-4. 闪避必须显式书写（铁律5）。
+4. 每次攻击逐击列出实际格挡吸收、伤害与生命损失。
 """
 from __future__ import annotations
 
@@ -317,10 +317,6 @@ def format_player_action(idx: int, actor_name: str, result: dict) -> list[str]:
     else:
         head += result.get("action", "行动")
     lines.append(head)
-    dodge_info = result.get("dodge") or (result.get("execution", {}) or {}).get("dodged")
-    if dodge_info and dodge_info.get("fully_dodged"):
-        for d in dodge_info.get("dodged_names", []):
-            lines.append(f"  → 目标{d.get('name')}声明消耗1点速度闪避，成功（速度→{d.get('speed_after')}），判定与结算完全失效")
     for ef in (result.get("execution", {}) or {}).get("effects", []) or []:
         if ef.get("type") == "damage":
             # 没有格挡时不写"格挡吸收0"，纯属噪音
@@ -340,7 +336,7 @@ def format_player_action(idx: int, actor_name: str, result: dict) -> list[str]:
 def format_monster_hits(start_idx: int, details: list) -> list[str]:
     """
     渲染怪物出手。details 来自 monster_phase 的 result['details']，
-    每一击一行，闪避显式书写（铁律5），禁止合并。
+    每一击一行，禁止合并。
     """
     lines = []
     idx = start_idx
@@ -350,7 +346,7 @@ def format_monster_hits(start_idx: int, details: list) -> list[str]:
             idx += 1
             continue
         if "dragon_breath" in d:
-            lines.append(f"出手{idx}（{d.get('monster')}）：受【龙息】必中{d['dragon_breath']}点")
+            lines.append(f"出手{idx}（{d.get('monster')}）：【龙息】造成{d['dragon_breath']}点伤害")
             idx += 1
             continue
         if "daowen_activated" in d:
@@ -365,7 +361,7 @@ def format_monster_hits(start_idx: int, details: list) -> list[str]:
         atk = d.get("attacker", "?")
         tgt = d.get("target", "?")
         # 一轮攻击(attack_count 次)同属一个攻击出手：共用出手号，逐击缩进书写。
-        # 每次攻击仍独立判定闪避（规则正文·基础定义），故每击单独成行，不合并结算。
+        # 每次攻击独立结算，故每击单独成行，不合并。
         total = d.get("hit_total") or 1
         hi = d.get("hit_index") or 1
         multi = total > 1
@@ -380,17 +376,11 @@ def format_monster_hits(start_idx: int, details: list) -> list[str]:
                 f"{pad}{head}：攻击{tgt}→伤害{d.get('damage_dealt')}"
                 f"——{tgt}即将[命零]，自动【撤退】（保留当前生命{d.get('target_hp_after')}，退出本场）"
             )
-        elif d.get("dodge_success"):
-            lines.append(
-                f"{pad}{head}：攻击{tgt}→{tgt}声明消耗1点速度闪避，成功"
-                f"（速度→{d.get('speed_after_dodge')}），判定与结算完全失效"
-            )
         else:
-            dodge_txt = "声明不闪避" if not d.get("dodge_attempted") else "闪避失败"
             absorbed = d.get("shield_absorbed") or 0
             shield_txt = f"，格挡吸收{absorbed}" if absorbed else ""
             lines.append(
-                f"{pad}{head}：攻击{tgt}→{tgt}{dodge_txt}"
+                f"{pad}{head}：攻击{tgt}→{tgt}"
                 f"→伤害{d.get('damage_dealt')}{shield_txt}"
                 f"，失去生命{d.get('hp_lost')}"
                 f"{'（[命零]）' if d.get('target_died') else ''}"

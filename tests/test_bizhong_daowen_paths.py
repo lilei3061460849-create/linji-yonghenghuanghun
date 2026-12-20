@@ -1,6 +1,6 @@
-"""必中（2026-12-13 裁定）：持续X，目标回合外无法发动道纹；不按选中次数消耗；不穿透庇护；不阻止闪避。
+"""必中（2026-12-13 裁定）：持续X，只封锁目标回合外主动发动道纹。
 
-旧口径（次数型“下X次选中无法闪避/被动行动”）已被用户裁定替换；本文件按新裁定改写。
+必中只限制目标回合外主动发动道纹；独立闪避机制已废止。
 """
 import os
 import sys
@@ -63,21 +63,17 @@ def test_bizhong_applies_duration_status_to_target_not_count_to_caster():
     assert not hasattr(p, "_bizhong_left") or int(getattr(p, "_bizhong_left", 0) or 0) == 0
 
 
-def test_bizhong_duration_does_not_block_dodge():
-    """新口径：必中只封锁回合外发动道纹，不封锁闪避。"""
-    e = _engine("dodge_not_blocked")
+def test_bizhong_does_not_block_out_of_turn_non_daowen_action():
+    """必中不把道纹禁令扩大到回合外其他主动操作。"""
+    e = _engine("non_daowen_action_not_blocked")
     p = e.state.player
     m = _monster({}, name="靶怪")
-    m.speed_limit = m.current_speed = 5
     e.state.enemies.append(m)
     m.add_status(StatusEffect(name="必中", value=2, remaining_rounds=2, source=p.name))
-    hp0 = m.current_hp
 
-    hit = e.combat.resolve_attack(p, m, allocated_damage=9, dodge=True)
-
-    assert hit["dodge_success"] is True, hit
-    assert m.current_hp == hp0
-    assert m.current_speed == 4
+    assert e.combat.out_of_turn_daowen_blocked(m) is True
+    assert not e.combat.out_of_turn_active_action_blocked(
+        m, out_of_turn=True, action_kind="use_relic")
 
 
 def test_bizhong_duration_does_not_consume_on_selection():
@@ -119,7 +115,7 @@ def test_bizhong_does_not_penetrate_shelter_on_attack():
     p.add_status(StatusEffect(name="必中", value=2, remaining_rounds=2, source="test"))
     hp0 = m.current_hp
 
-    hit = e.combat.resolve_attack(p, m, allocated_damage=9, dodge=False)
+    hit = e.combat.resolve_attack(p, m, allocated_damage=9)
 
     assert m.current_hp == hp0, hit
     assert not any(s.name == "庇护" for s in m.status_effects)

@@ -22,14 +22,15 @@ DAOWEN_ID_KEYS = {
     "daowen_name", "daowen", "dw_name", "effective_name", "resolves_as", "ability",
 }
 
-# 2026-12-13 阶段5人工复核后的分支候选基数。按文件约束，未知文件默认 0。
+# 2026-12-19 Issue #150 P3 选择账本／废止字段拒绝分支人工复核后，更新两处预算。
+# 按文件约束，未知文件默认 0。
 BRANCH_BUDGET_BY_FILE = {
     "engine/ai_player.py": 3,
     "engine/ai_tactics.py": 10,
-    "engine/api.py": 7,
+    "engine/api.py": 9,
     "engine/combat_parts/cost_payment.py": 0,
     "engine/combat_parts/daowen_effect.py": 77,
-    "engine/combat_parts/monster_phase.py": 29,
+    "engine/combat_parts/monster_phase.py": 30,
     "engine/combat_parts/spells.py": 8,
     "engine/events.py": 1,
     "engine/gamedata.py": 2,

@@ -2,7 +2,7 @@
 
 用户口径（2026-11-09）：「演武场本身就是方便推演测试的模式，让 AI 自动打
 影响我测试」——所以 A 方出手后引擎把优先权交给 B 方，B 方的这一次真实行动
-由界面上点选（目标/道纹/闪避），结算后自动换回 A 方。
+由界面上点选目标与道纹，结算后自动换回 A 方。
 """
 import os
 import sys
@@ -106,7 +106,7 @@ def test_turn_flips_after_each_side_acts(roster_file):
     hp_before = player.current_hp
     result = server._ui_monster_phase({
         "manual": True, "daowen_name": "阴阳",
-        "target_ref": "player:0", "dodge": False})
+        "target_ref": "player:0", })
     assert result["success"], result
     assert player.current_hp < hp_before
     # 交替出手：B 方行动完自动回到 A 方。

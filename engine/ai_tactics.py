@@ -571,7 +571,7 @@ class TacticalAI:
         return out
 
     def _params(self, name: str, x: int, target: Optional[str]) -> dict:
-        p: dict = {"daowen_name": name, "x": x, "dodge": False}
+        p: dict = {"daowen_name": name, "x": x}
         if self._actor_ref:
             p["actor_ref"] = self._actor_ref   # 守擂者视角：所有道纹都指定施法者
         if target and name != "波及":
@@ -595,12 +595,12 @@ class TacticalAI:
             # 视角重定向：波及目标是「本 AI 视角的敌人」；普通视角取非玩家侧，守擂视角取挑战者侧。
             enemy_ids = {id(e) for e in self.alive_enemies()}
             candidates = [
-                {"target_ref": ref, "dodge": False}
+                {"target_ref": ref}
                 for ref, entity in refs.items()
                 if entity.is_alive and id(entity) in enemy_ids
             ]
             if len(candidates) >= x:
-                p["dodge_targets"] = candidates[:x]
+                p["targets"] = candidates[:x]
                 p["target_ref"] = candidates[0]["target_ref"]
         if name == "变形":
             p["identity"] = "造物"
@@ -1520,11 +1520,6 @@ def _full_text(inst) -> str:
         getattr(dw, "formula", ""), getattr(dw, "effect_formula", ""),
         getattr(dw, "trigger_timing", ""), getattr(dw, "cost_type", ""),
     )))
-
-
-# 闪避启发式已迁到正式运行时助手 engine/ai_rules.py（引擎自动反应法术路径与
-# 本实验模块共用同一实现）；此处保留同名再导出，供既有 sim/tests 引用。
-from engine.ai_rules import choose_dodge  # noqa: E402,F401
 
 
 def monster_threat(entity) -> int:

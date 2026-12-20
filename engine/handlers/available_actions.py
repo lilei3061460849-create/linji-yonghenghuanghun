@@ -500,7 +500,7 @@ class AvailableActionsMixin:
                     "spell_id": spell["id"], "slot": empty, "actor_ref": coop_refs,
                     "daowen_name": "填入者持有的道纹名", "x": "integer≥1",
                     "target_mode": ["target", "self", "caster", "any"],
-                    "target_ref": coop_refs, "dodge": "boolean"},
+                    "target_ref": coop_refs},
                     "available": bool(empty),
                     "note": f"协力法术【{spell['name']}】：填入者花1次出手；剩余空位 {len(empty)}/{len(flat)}"})
                 actions.append({"action_type": "release_spell",
@@ -543,7 +543,7 @@ class AvailableActionsMixin:
                 continue
             max_x = self._max_legal_daowen_x(player, name)
             # 【真理】X=陈述句数；只需目标与待裁定陈述，
-            # 发动仍沿用初拥旧口径，不消耗主动出手，也不经过普通数值道纹的闪避流程。
+            # 发动仍沿用初拥旧口径，不消耗主动出手。
             if name == "真理":
                 params_schema = {
                     "daowen_name": name,
@@ -558,7 +558,6 @@ class AvailableActionsMixin:
                     "daowen_name": name,
                     "x": {"type": "integer", "minimum": min_x, "maximum": max_x},
                     "target_ref": target_options,
-                    "dodge": "敌对单目标时必填布尔值",
                     "spell_choices": "若触发法术，按法术选项完整提交",
                     **({"lianmin_cost": list(DaoWenEngine.PAYABLE_TYPES)}
                        if name == "怜悯" else {}),
@@ -594,13 +593,10 @@ class AvailableActionsMixin:
                     selectable = [{"ref": ref, "name": entity.name}
                                   for ref, entity in refs.items()
                                   if entity.is_alive and entity is not player]
-                    params_schema["dodge_targets"] = {
+                    params_schema["targets"] = {
                         # 2026-10-31：共罪目标数随 X（X 个非自身目标），与波及同口径。
-                        "exact_count": "X", "targets": selectable,
-                        "entry": {"target_ref": "存活非自身目标引用",
-                                  "dodge": "敌对目标可选布尔值",
-                                  # 2026-12-13: 血影已删除
-                                  },
+                        "exact_count": "X", "options": selectable,
+                        "entry": {"target_ref": "存活非自身目标引用"},
                     }
             if name in ("点金", "典当"):
                 # 失忆代价必须显式选纹：把候选直接公布，
@@ -667,7 +663,6 @@ class AvailableActionsMixin:
                             "含“循环”时由执行器逐轮结算（可选 max_iterations 限制轮数）",
                     "target_ref": target_options,
                     "steps": [{"x": "该步自己的正整数X", "target_ref": "仅“于任意目标”步骤填写",
-                               "dodge": "该步目标为敌方时由其声明的布尔值",
                                "trigger_spell_choices": "该步的目标发动道纹前反应提交，结构同use_daowen"}],
                     "steps_note": "每条决策对应 flow 按深度优先顺序展开的一个决策槽位"
                                   "（if 的两个分支与循环体各计一条，即使本次不一定走到）；"
@@ -713,7 +708,7 @@ class AvailableActionsMixin:
                     "spell_id": spell["id"], "slot": empty, "actor_ref": coop_actors,
                     "daowen_name": "填入者自己持有的道纹名", "x": "integer≥1",
                     "target_mode": ["target", "self", "caster", "any"],
-                    "target_ref": target_options, "dodge": "boolean",
+                    "target_ref": target_options,
                     "extra": "可选对象：该步附加决策（结构同瞬发法术 steps 条目）",
                 },
                 "available": bool(empty),
@@ -895,7 +890,6 @@ class AvailableActionsMixin:
                 actions.append({"action_type": "use_daowen", "available": True,
                                 "params_schema": {"actor_ref": actor_ref, "daowen_name": name,
                                                   "x": fixed_x, "target_ref": target_options,
-                                                  "dodge": "boolean",
                                                   "trigger_spell_choices": "complete object",
                                                   **self.combat.daowen_extra_choice_schema(actor,name,refs)}})
         return actions
@@ -1035,8 +1029,9 @@ class AvailableActionsMixin:
     }
 
     _PRIORITY_GATED_ACTIONS = {
-        "use_daowen", "cast", "rest", "skip",
-        "deploy_employee", "define_spell", "command_ally", "resolve_ally_phases",
+        "use_daowen", "cast", "use_relic", "use_resonance", "activate_resource",
+        "rest", "skip", "deploy_employee", "define_spell",
+        "command_ally", "resolve_ally_phases",
     }
 
     def _bound_action_actor(self, action_type: str, params: dict) -> Optional[Entity]:
@@ -1045,7 +1040,11 @@ class AvailableActionsMixin:
         actor_ref = params.get("actor_ref")
         if actor_ref:
             return refs.get(actor_ref)
-        if action_type == "use_daowen" and params.get("actor"):
+        if action_type == "activate_resource":
+            recipient_ref = (params.get("owner_ref") or params.get("recipient_ref")
+                             or params.get("actor_ref") or "")
+            return self._resolve_custom_resource_recipient(str(recipient_ref))
+        if action_type in {"use_daowen", "cast"} and params.get("actor"):
             matches = [entity for entity in refs.values()
                        if entity.name == params.get("actor")]
             if len(matches) == 1:

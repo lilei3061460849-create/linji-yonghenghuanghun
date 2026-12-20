@@ -117,7 +117,7 @@ class CostPaymentMixin:
             self.caozuo_consumes_use(entity, status)
 
     def pay_daowen_numeric_cost(self,name,calc,caster,*,dragon_heart_use=0,cost_share_target_ref=""):
-        """同一份数值代价结算：正常效果与被闪避免去效果的发动共用，不双付。
+        """同一份数值代价结算：正常效果与被【庇护】拦截的发动共用，不双付。
 
         幂等按 calc 记账：同一份 calc（同一次发动）无论被哪条路径调用几次，
         数值代价只真正结算一次，后续调用原样返回第一次的结算结果。
@@ -169,7 +169,7 @@ class CostPaymentMixin:
 
 
     def pay_daowen_cooldown(self, name, calc, caster):
-        """冷却是发动代价，目标闪避也已支付；重复记账幂等，不清空原冷却。"""
+        """冷却是发动代价；重复记账幂等，不清空原冷却。"""
         if calc.get("cost_type") != "冷却":
             return {}
         self._refuse_blocked_payment(caster, "冷却")
@@ -185,9 +185,10 @@ class CostPaymentMixin:
 
 
     def grant_bizhong(self, target: Entity, x: int, *, source: str = "") -> int:
-        """对目标施加【必中】持续状态：回合外无法发动道纹，持续X。
+        """施加持续X的【必中】：只封锁目标回合外主动发动道纹，不按选中扣次。
 
-        2026-12-13 裁定：必中从次数型改为持续状态，不再按选中消耗次数。
+        以发动道纹步骤构成的回合外反应法术同受封锁；非道纹响应、自动触发和预存状态
+        不因此一概受限。
         """
         if not isinstance(x, int) or isinstance(x, bool) or x < 1:
             return 0
@@ -439,12 +440,7 @@ class CostPaymentMixin:
             detail = {"speed_limit_before": before, "speed_limit_after": payer.speed_limit}
         elif cost_type == "速度":
             before = payer.current_speed
-            relic_ref = getattr(self, "_speed_cost_relic_target_ref", None)
-            self._lose_current_speed(
-                payer, amount, relic_ref,
-                require_huifeng=bool(cost_context and cost_context.source == "闪避"
-                                     and self._huifeng_active(payer)),
-                ctx=cost_context)
+            self._lose_current_speed(payer, amount, ctx=cost_context)
             detail = {"speed_before": before, "speed_after": payer.current_speed}
         elif cost_type == "法力":
             before = payer.current_mana

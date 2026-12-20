@@ -51,7 +51,7 @@ def test_unified_ai_creates_identity_and_learns_from_real_action(tmp_path):
 
     class _RestLLM(AIBackend):
         # 模拟 LLM 的战斗决策（2026-09-29 起战斗行动全部由 LLM 决定）
-        # 2026-10-11：招架已改为逐击参数，改用【蓄锐】作为脚本决策
+        # 测试桩选择蓄锐，验证低资源场景的行动证据采集。
         def decide(self, state, available_actions, context=""):
             return AIDecision("rest", {}, "致命威胁，先蓄锐")
 
@@ -79,7 +79,7 @@ def test_memory_is_seeded_but_bounded_and_not_engine_fact(tmp_path):
     result = {"success": True, "action": "resolve_attack"}
     for _ in range(MAX_EPISODES + 10):
         remember_action(first, before, after, result,
-                        {"action": "resolve_attack", "label": "逐击招架"})
+                        {"action": "resolve_attack", "label": "逐击攻击"})
     assert len(first["episodes"]) == MAX_EPISODES
     assert before["hp"] == 20 and after["enemy_hp"] == 30
 

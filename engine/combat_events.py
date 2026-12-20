@@ -13,7 +13,6 @@ class CombatEventType(str, Enum):
     BATTLE_START = "battle_start"
     ROUND_START = "round_start"
     ACTION_DECLARED = "action_declared"
-    DODGE_DECLARED = "dodge_declared"
     BEFORE_DAMAGE = "before_damage"
     DAMAGE_APPLIED = "damage_applied"
     HEAL_APPLIED = "heal_applied"

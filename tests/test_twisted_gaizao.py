@@ -130,8 +130,8 @@ def test_wanjunyin_still_triggers_after_being_merged(tmp_path):
     engine.state.enemies = [enemy]
     before = enemy.current_hp
 
-    engine.combat.resolve_attack(enemy, player, hit_index=0, is_must_hit=True,
-                                 dodge=False, allocated_damage=10,
+    engine.combat.resolve_attack(enemy, player, hit_index=0,
+                                  allocated_damage=10,
                                  wanjunyin=True)
     assert enemy.current_hp == before - 10, "改道：这一击打回攻击者自己"
     assert host.current_uses == 5, "触发消耗的是合成条目的共用耐久池"
