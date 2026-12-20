@@ -58,7 +58,8 @@ class RulingHandlersMixin:
         player = self.state.player
         peak = max(0, int(getattr(self.state, "shards_peak", 0)))
         if player and player.is_alive and self.state.shards <= -(10 + peak):
-            player.current_hp = 0
+            # 还债是直接吞噬/离场，不是一笔失血，也不触发失血反应。
+            object.__setattr__(player, "current_hp", 0)
             player.depart_battle("还债")
             res.setdefault("applied", []).append(
                 f"{player.name}被祭坛嚼碎：碎片余额{self.state.shards}触及动态还债线-{10 + peak}")

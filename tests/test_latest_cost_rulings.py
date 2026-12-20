@@ -39,6 +39,8 @@ def test_purification_requires_owned_cost_and_cannot_inflate(kind, attr):
     result = e.execute_action("use_daowen", params)
     assert result["success"], result
     assert getattr(m, attr) == before
+    if kind == "血限":
+        assert m.current_hp == before, "净化恢复血限时，当前生命须等额同步恢复"
     assert m.reversible_cost_layers[kind] == 0
     assert result["calculation"]["cost"] == 60
     assert e.state.player.current_mana == 20

@@ -87,6 +87,7 @@ def _verb_blood_limit(combat, spec, ctx):
         tags=spec.get("tags"),
         clamp_hp=spec.get("clamp_hp", True),
         lethal=spec.get("lethal", True),
+        sync_current_hp=spec.get("sync_current_hp", True),
     )
 
 

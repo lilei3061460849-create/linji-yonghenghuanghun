@@ -182,6 +182,41 @@ def _cast(e, m, name, x):
         "daowen_name": name, "x": x, "target": m.name, "dodge": False})
 
 
+def test_derivative_blood_limit_payment_caps_hp_through_real_loss_hooks(tmp_path):
+    from unittest.mock import patch
+    from engine.models import StatusEffect
+
+    e, player, _ = _setup_battle(tmp_path, "断脉")
+    e.state.relics.clear()
+    player.relics.clear()
+    player.blood_limit = 60
+    player.current_hp = 60
+    player.add_status(StatusEffect(name="脆弱", value=2, remaining_rounds=3, source="test"))
+
+    with patch.object(e.combat, "_fire_before_life_lost",
+                      wraps=e.combat._fire_before_life_lost) as before_life_lost:
+        e._pay_derivative_blood_limit(player, 2, source="衍生发现")
+
+    assert player.blood_limit == 58
+    assert player.current_hp == 54, "血限压顶导致的真实生命下降仍受【脆弱】影响"
+    assert not player.has_status("脆弱")
+    assert before_life_lost.call_count == 1
+
+
+def test_derivative_blood_limit_payment_respects_infinite_effective_limit(tmp_path):
+    from engine.models import StatusEffect
+
+    e, player, _ = _setup_battle(tmp_path, "断脉")
+    player.add_status(StatusEffect(name="无限血限", value=1, remaining_rounds=3, source="test"))
+    hp_before = player.current_hp
+    blood_before = player.blood_limit
+
+    e._pay_derivative_blood_limit(player, 2, source="衍生发现")
+
+    assert player.blood_limit == blood_before - 2
+    assert player.current_hp == hp_before, "有效血限为∞时支付基础血限不应错误压低当前生命"
+
+
 def test_battle_mana_limit_channel_derivative(tmp_path):
     """【虚耗】收的是法限（不是法力）：法力不变、法限 -X。"""
     e, p, m = _setup_battle(tmp_path, "虚耗")

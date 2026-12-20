@@ -392,9 +392,8 @@ class EndgameHandlersMixin:
             "mechanic": "death", "subtype": "blood_feast", "amount": amount,
             "tags": {"relic", "sacrifice"},
         }
-        chizu.current_hp = 0
-        # 修复：此前直接写 is_alive=False，赤族之死不产生 _death_ctx、不触发任何[命零]效果。
-        self.combat._check_hp_zero_death(chizu, ctx=feast_ctx)
+        # 献祭是直接命零而非失血：统一死亡入口保留死亡触发，同时绕过生命下限与失血回调。
+        self.combat._check_hp_zero_death(chizu, ctx=feast_ctx, bypass_hp_floor=True)
         heal_detail = self.state.apply_heal(player, amount, ctx={
             "timing": self.state.combat_subphase or self.state.phase, "source": "血食", "source_type": "relic",
             "actor": player, "target": player, "mechanic": "heal", "subtype": "blood_feast",

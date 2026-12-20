@@ -738,6 +738,8 @@ class CombatHandlersMixin:
                     monster, "blood_limit", gain,
                     scope=EffectScope.BATTLE.value, polarity=EffectPolarity.BUFF.value,
                     source="地下角斗场")
+                # 规则性血限增长等额抬高当前生命；此战始事件直接写作用域账本，
+                # 不经过 CombatEngine._apply_blood_limit_change。
                 monster.current_hp += gain
 
         # DM裁定 2026-09-09：法力不再每[回始]回填，改为**一池制**——[战始]给满

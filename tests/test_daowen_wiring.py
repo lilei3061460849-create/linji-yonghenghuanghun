@@ -416,7 +416,7 @@ def test_jinghua_purifies_mixed_cost_layers_within_x():
     })
     assert result["success"], result
     # 血限按1层回补、异变按2层减少；合计3层 = X
-    assert target.blood_limit == 101
+    assert (target.blood_limit, target.current_hp) == (101, 101)
     assert target.mutation_count == 2
     assert target.reversible_cost_layers["血限"] == 1
     purified = [e for e in result["execution"]["effects"] if e.get("type") == "cost_purified"]

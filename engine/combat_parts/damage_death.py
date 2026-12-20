@@ -643,16 +643,19 @@ class DamageDeathMixin:
         actor: Optional[Entity] = None, owner: Optional[Entity] = None,
         tags: Optional[set[str]] = None,
         clamp_hp: bool = True, lethal: bool = True,
+        sync_current_hp: bool = True,
     ) -> dict:
-        """血限变化的统一入口：登记账本 → 记录来源 → 生命封顶 → 统一命零判定。
+        """血限变化的统一入口：登记账本 → 增益同步生命 → 记录来源 → 封顶/命零。
 
-        数值行为与原来散落的 `_battle_delta + current_hp=min(...) + 手写命零` 完全一致，
-        只是把“来源上下文”和“命零判定”固定下来，防止再出现
-        “血限压到 0 生命却仍然 is_alive=True”的非法状态。
+        规则性血限增长按实际增加量等额抬高当前生命；这是资源同步，不是回复，
+        不计累计治疗或回复反应。关系同步、精确快照恢复等由调用方显式设置当前生命时，
+        应传 ``sync_current_hp=False``，避免把绝对值对齐误算成增益。
         """
         parent = normalize_context(ctx)
         hp_before = entity.current_hp
         applied = self._battle_delta(entity, "blood_limit", delta, source, polarity)
+        if applied > 0 and sync_current_hp:
+            entity.current_hp = max(0, int(entity.current_hp) + applied)
         bl_ctx = self._record_blood_limit_event(
             entity, applied, parent, source=source, source_type=source_type,
             subtype=subtype, actor=actor, owner=owner, tags=tags)

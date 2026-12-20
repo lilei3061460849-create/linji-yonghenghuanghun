@@ -1831,7 +1831,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                         self._apply_blood_limit_change(
                             target, restored_limit - int(target.blood_limit), "饥饿", "up",
                             source_type="daowen", subtype="hunger_expire",
-                            tags={"daowen", "hunger"})
+                            tags={"daowen", "hunger"}, sync_current_hp=False)
                         effects.append({
                             "type": "hunger_expired", "entity": target.name,
                             "blood_limit": target.blood_limit,
@@ -1987,7 +1987,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                     self._apply_blood_limit_change(
                         entity, restored_limit - int(entity.blood_limit), "饥饿", "up",
                         source_type="daowen", subtype="hunger_expire",
-                        tags={"daowen", "hunger"})
+                        tags={"daowen", "hunger"}, sync_current_hp=False)
                     effects.append({
                         "type": "hunger_expired", "entity": entity.name,
                         "blood_limit": entity.blood_limit,

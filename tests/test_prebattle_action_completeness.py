@@ -312,6 +312,7 @@ def test_training_can_raise_blood_limit(tmp_path):
                                      {"allocations": {"blood_points": 1}})
     assert redeemed["success"], redeemed
     assert player.blood_limit == bl_before + 24
+    assert player.current_hp == hp_before + 24
 
     # 错误：不朽之躯使血限无法增加，兑血限必须被拒绝
     from engine.models import Relic

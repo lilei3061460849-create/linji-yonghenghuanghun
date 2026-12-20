@@ -310,6 +310,20 @@ def test_r43_boundary_arena_modifier_registered_once(tmp_path):
     assert engine.event_pool.current is None
 
 
+def test_r43_arena_blood_limit_gain_syncs_current_hp(tmp_path):
+    engine = _event_engine(tmp_path, "地下角斗场", "罪孽都市")
+    event = engine.execute_action("resolve_event", {"event": "地下角斗场", "option_id": 1})
+    assert event["success"]
+    monster = Entity("受增限怪", "怪物", blood_limit=100, current_hp=50,
+                     attack_count=1, attack_power=1)
+
+    result = engine.execute_action("battle_start", {"inject_enemies": [monster]})
+
+    assert result["success"], result
+    assert (monster.blood_limit, monster.current_hp) == (120, 70)
+    assert monster.total_healed == 0
+
+
 def test_r43_illegal_creative_event_waits_for_dm_without_cost(tmp_path):
     engine = _event_engine(tmp_path, "绝望来电")
     hp = engine.state.player.current_hp

@@ -8,6 +8,7 @@ pytest 风格测试 - 里程碑：初拥之夜（8选1特殊事件）
 import math
 import os
 import sys
+from unittest.mock import patch
 
 from tests.setup_support import begin_round, finish_initial_daowen, grant_extra_actions
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -372,10 +373,13 @@ def test_option7_blood_feast_kills_chizu_and_heals_equal_amount():
     chizu.blood_limit = 30
     chizu.current_hp = 18
     player.current_hp = 10
-    r = engine.execute_action("blood_feast", {"target_ref": "friend:0"})
+    with patch.object(engine.combat, "_fire_after_life_lost",
+                      wraps=engine.combat._fire_after_life_lost) as after_life_lost:
+        r = engine.execute_action("blood_feast", {"target_ref": "friend:0"})
     assert r["success"] is True
     assert chizu.is_alive is False
     assert player.current_hp == 10 + 18
+    assert after_life_lost.call_count == 0, "献祭命零不应再触发一笔失血反应"
 
 
 def test_option8_error_without_trait_or_invalid_chizu():

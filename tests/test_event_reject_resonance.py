@@ -80,10 +80,13 @@ def test_region_events_share_the_same_reject_reward_rule():
 def test_costly_decline_is_not_reject():
     """「拒绝改造」等带代价选项不算拒绝 → 不授予残韵。"""
     e = _engine()
+    player = e.state.player
+    blood_before, hp_before = player.blood_limit, player.current_hp
     before = dict(e.state.resonance)
     _stage_event(e, ["拒绝改造自己：血限+6，失去1精力"])
     r = e.execute_action("resolve_event", {"event": "测试事件", "option_id": 1})
     assert r.get("success")
+    assert (player.blood_limit, player.current_hp) == (blood_before + 6, hp_before + 6)
     after = e.state.resonance
     gained = sum(after.get(k, 0) - before.get(k, 0) for k in ("转换", "反转", "曲解"))
     assert gained == 0, "带代价选项不得触发拒绝奖励"

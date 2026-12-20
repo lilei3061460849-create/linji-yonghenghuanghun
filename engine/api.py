@@ -357,6 +357,11 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 if isinstance(current.__dict__.get(key), weakref.ReferenceType):
                     continue     # 活对象上的弱引用绑定不是快照数据，原样保留
                 saved_value = getattr(saved, key)
+                if isinstance(current, Entity) and key == "current_hp":
+                    # 事务回滚是精确恢复快照，不是一次真实失血；必须绕过
+                    # Entity.__setattr__ 的【脆弱】与失血反应钩子。
+                    object.__setattr__(current, key, saved_value)
+                    continue
                 if not hasattr(current, key):
                     setattr(current, key, copy.deepcopy(saved_value))
                     continue

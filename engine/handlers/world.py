@@ -310,7 +310,8 @@ class WorldHandlersMixin:
                    "left_world": True, "world_turn": world.clock.turn}
         player = self.state.player
         if player is not None and player.is_alive and not player.is_departed:
-            player.current_hp = 0
+            # 冠冕离场是世界级死亡结算，不是战斗内失血。
+            object.__setattr__(player, "current_hp", 0)
             player.is_alive = False
             self.state.last_death_cause = "crown_lost"
             world.record("player_trapped_in_dungeon", player.runtime_id,

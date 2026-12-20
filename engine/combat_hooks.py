@@ -353,13 +353,12 @@ class AfterDamageEffectsHook:
                 })
                 detail["fuyuesuo_heal"] = {"healer": healer.name, **healed}
 
-        # 龙族血脉攻击怪物直接命零
+        # 龙族血脉：对怪物造成实际伤害后直接命零。斩杀本身是死亡效果，不是
+        # 第二笔失血；经统一死亡入口的 bypass_hp_floor 收尾，避免失血反应/账本双发。
+        dragon_bloodline_execute = False
         _bloodline_checker = getattr(combat.state, "_relic_active", None) or getattr(combat.state, "side_has", None)
         if (attacker is not None and _bloodline_checker is not None and _bloodline_checker(attacker, "龙族血脉")
                 and getattr(target, "entity_type", "") == "怪物" and getattr(target, "is_alive", False)):
-            target.current_hp = 0
-            target.is_alive = False
-            detail.update({"died": True, "hp_after": 0, "dragon_bloodline_kill": True})
             lethal_ctx = make_context(
                 timing=damage_ctx.timing if damage_ctx else "",
                 source="龙族血脉", source_type="relic", actor=attacker, target=target,
@@ -368,9 +367,13 @@ class AfterDamageEffectsHook:
                 parent_event_id=damage_event_id,
             )
             detail["dragon_bloodline_kill_ctx"] = lethal_ctx.to_dict()
+            dragon_bloodline_execute = True
 
-        if detail.get("died"):
-            combat._check_hp_zero_death(target, ctx=lethal_ctx)
+        if detail.get("died") or dragon_bloodline_execute:
+            died = combat._check_hp_zero_death(
+                target, ctx=lethal_ctx, bypass_hp_floor=dragon_bloodline_execute)
+            if dragon_bloodline_execute and died:
+                detail.update({"died": True, "hp_after": 0, "dragon_bloodline_kill": True})
 
         return res
 

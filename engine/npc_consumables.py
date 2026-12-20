@@ -359,18 +359,15 @@ def consume_ordinary(combat, item, actor):
                 mutation_info["lost_transform"] = (res["lost"] == "transform")
                 mutation_info["collapsed"] = (res["lost"] == "death")
             else:
-                # 局外触发【迷失】无队友可战：直接命零。_on_entity_death 本身不置 hp/is_alive，
-                # 需调用方先归零（与 add_mutation 怪物路径的口径一致）。
-                actor.current_hp = 0
-                actor.is_alive = False
-                combat._on_entity_death(
-                    actor,
-                    ctx=combat._lost_context(actor, {
-                        "timing": combat.state.combat_subphase or combat.state.phase,
-                        "source": "消耗品", "source_type": "consumable",
-                        "actor": actor, "target": actor,
-                        "mechanic": "cost", "subtype": "mutation", "amount": layers,
-                        "tags": {"consumable", "active_payment"}}, subtype="collapse"))
+                # 局外触发【迷失】无队友可战：直接命零。经统一入口收尾，避免
+                # 把特殊死亡误作一次生命损失，同时保留既有 collapse 死亡上下文。
+                lost_ctx = combat._lost_context(actor, {
+                    "timing": combat.state.combat_subphase or combat.state.phase,
+                    "source": "消耗品", "source_type": "consumable",
+                    "actor": actor, "target": actor,
+                    "mechanic": "cost", "subtype": "mutation", "amount": layers,
+                    "tags": {"consumable", "active_payment"}}, subtype="collapse")
+                combat._check_hp_zero_death(actor, ctx=lost_ctx, bypass_hp_floor=True)
                 if actor is combat.state.player:
                     combat.state.last_death_cause = "collapse"
                 mutation_info["collapsed"] = True

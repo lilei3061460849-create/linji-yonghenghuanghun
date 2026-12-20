@@ -11,6 +11,7 @@ from .. import derivatives as derivative_rules
 from ..action_registry import ACTION_REGISTRY
 from ..daowen import DaoWenEngine, ResonanceEngine
 from ..enums import CombatSubphase, GamePhase
+from ..effect_context import make_context
 from ..gamedata import learnability_error
 from ..models import DaoWen, DaoWenInstance
 
@@ -970,12 +971,25 @@ class DaowenHandlersMixin:
             choices.append(remaining.pop(roll["record"]["selected_index"]))
         return choices
 
-    @staticmethod
-    def _pay_derivative_blood_limit(recipient, amount: int) -> None:
-        """局内衍生行动的代价：只改血限面板并封顶当前生命，不走衰老代价总线。"""
+    def _pay_derivative_blood_limit(self, recipient, amount: int, *, source: str) -> None:
+        """衍生行动支付血限；若压顶造成真实生命下降，仍走失血钩子与命零入口。"""
         recipient.blood_limit = max(0, recipient.blood_limit - amount)
-        if recipient.current_hp > recipient.blood_limit:
-            object.__setattr__(recipient, "current_hp", recipient.blood_limit)
+        limit = recipient.effective_blood_limit()
+        if recipient.current_hp <= limit or self.state.hp_overflow_exempt(recipient):
+            return
+        cost_ctx = make_context(
+            timing=self.state.combat_subphase or self.state.phase,
+            source=source, source_type="daowen",
+            actor=recipient, target=recipient, owner=recipient,
+            mechanic="cost", subtype="blood_limit_payment", amount=amount,
+            tags={"daowen", "derivative", "cost", "blood_limit_loss"},
+        )
+        if self.combat._attack_after_window_target is not recipient:
+            self.combat._fire_before_life_lost(recipient, cost_ctx)
+        self.combat._hp_loss_ctx = cost_ctx
+        recipient.current_hp = min(recipient.current_hp, recipient.effective_blood_limit())
+        if recipient.current_hp <= 0 and recipient.is_alive:
+            self.combat._check_hp_zero_death(recipient, ctx=cost_ctx)
 
     @ACTION_REGISTRY.action("derive_daowen", group="daowen",
                             allowed_phases=("in_combat",),
@@ -1019,7 +1033,8 @@ class DaowenHandlersMixin:
         # 全部前置条件通过后才付费（不生效不扣费）。
         state.resonance[derivative_rules.DERIVE_RESONANCE] -= derivative_rules.DERIVE_RESONANCE_COST
         state.shards -= derivative_rules.DERIVE_SHARD_COST
-        self._pay_derivative_blood_limit(recipient, derivative_rules.DERIVE_BLOOD_LIMIT_COST)
+        self._pay_derivative_blood_limit(
+            recipient, derivative_rules.DERIVE_BLOOD_LIMIT_COST, source="衍生发现")
         choices = self._offer_derivative_choices(recipient, parent, source="衍生发现")
         state.pending_derivative_choices = choices
         state.pending_derivative_parent = parent
@@ -1047,7 +1062,8 @@ class DaowenHandlersMixin:
         parent = getattr(state, "pending_derivative_parent", "")
         if not derivative_rules.pool_of(parent):
             return {"success": False, "error": f"母本【{parent}】没有衍生道纹池"}
-        self._pay_derivative_blood_limit(recipient, derivative_rules.REFRESH_BLOOD_LIMIT_COST)
+        self._pay_derivative_blood_limit(
+            recipient, derivative_rules.REFRESH_BLOOD_LIMIT_COST, source="衍生刷新")
         choices = self._offer_derivative_choices(recipient, parent, source="衍生刷新")
         state.pending_derivative_choices = choices
         return {"success": True, "action": "刷新衍生选项",

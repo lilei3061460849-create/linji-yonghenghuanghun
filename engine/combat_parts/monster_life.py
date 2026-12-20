@@ -390,7 +390,8 @@ class MonsterLifeMixin:
                 if monster.entity_type == "怪物":
                     results.append(self._debt_bind_monster(monster))
                 else:
-                    monster.current_hp = 0
+                    # 还债是直接吞噬/离场，不是一笔失血，也不触发失血反应。
+                    object.__setattr__(monster, "current_hp", 0)
                     monster.depart_battle("还债")
                     results.append({"type": "debt_death", "entity": monster.name,
                                     "debt": -debt_balance,
@@ -411,7 +412,8 @@ class MonsterLifeMixin:
             debt_peak = max(0, int(getattr(self.state, "shards_peak", 0) if ally is self.state.player
                                    else getattr(ally, "shards_peak", 0)))
             if debt_balance <= -(self.DEBT_THRESHOLD + debt_peak):
-                ally.current_hp = 0
+                # 还债是直接吞噬/离场，不是一笔失血，也不触发失血反应。
+                object.__setattr__(ally, "current_hp", 0)
                 ally.depart_battle("还债")
                 results.append({"type": "debt_death", "entity": ally.name,
                                 "debt": -debt_balance,

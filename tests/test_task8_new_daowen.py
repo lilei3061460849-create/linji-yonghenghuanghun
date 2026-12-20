@@ -199,13 +199,14 @@ class TestGraveyardNew:
         assert len(ge.state.dead_monsters) == 2
         me = Entity(name="我", entity_type="轮回者", blood_limit=100, current_hp=90,
                     mana_limit=30, current_mana=30, speed_limit=2, current_speed=2)
-        base = (me.max_hp, me.max_mana, me.speed_limit) \
-            if hasattr(me, "max_mana") else (me.blood_limit, me.mana_limit, me.speed_limit)
-        base = (me.blood_limit, me.mana_limit, me.speed_limit)
+        base = (me.blood_limit, me.current_hp, me.mana_limit, me.current_mana,
+                me.speed_limit, me.current_speed, me.attack_count, me.attack_power)
         cast(ce, player, "借尸", 2, target=me)
-        assert (me.blood_limit, me.mana_limit, me.speed_limit) == (40, 200, 3)
+        assert (me.blood_limit, me.current_hp, me.mana_limit, me.current_mana) == (40, 40, 200, 200)
+        assert (me.speed_limit, me.current_speed, me.attack_count, me.attack_power) == base[4:]
         ce.advance_target_rounds(me, 2)
-        assert (me.blood_limit, me.mana_limit, me.speed_limit) == base
+        assert (me.blood_limit, me.current_hp, me.mana_limit, me.current_mana,
+                me.speed_limit, me.current_speed, me.attack_count, me.attack_power) == base
 
     def test_heti_merges_creations(self):
         ge, ce, player = _player_with("合体")

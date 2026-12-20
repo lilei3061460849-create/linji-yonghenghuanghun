@@ -459,7 +459,7 @@ def test_purifying_blood_limit_can_trigger_redemption():
     player = engine.state.player
     _give(player, "净化")
     player.current_mana = 100
-    monster = Entity(name="血限怪", entity_type="怪物", blood_limit=95, current_hp=20,
+    monster = Entity(name="血限怪", entity_type="怪物", blood_limit=95, current_hp=18,
                      attack_count=1, attack_power=1, mutation_count=49)
     monster.reversible_cost_layers["血限"] = 1
     engine.state.enemies[:] = [monster]
@@ -469,7 +469,7 @@ def test_purifying_blood_limit_can_trigger_redemption():
         "blood_shadow": False, "trigger_spell_choices": {},
     })
     assert r["success"], r
-    assert monster.blood_limit == 96
+    assert (monster.blood_limit, monster.current_hp) == (96, 19)
     assert engine.state.pending_redemption["name"] == monster.name
 
 
@@ -562,7 +562,7 @@ def test_purify_stops_other_costs_when_blood_limit_triggers_redemption():
     engine = _ready_combat(_engine("rd_mixed_purify"))
     _give(engine.state.player, "净化")
     engine.state.player.current_mana = 100
-    monster = Entity(name="混合净化怪", entity_type="怪物", blood_limit=95, current_hp=20,
+    monster = Entity(name="混合净化怪", entity_type="怪物", blood_limit=95, current_hp=18,
                      mana_limit=10, current_mana=10, attack_count=1, attack_power=1,
                      mutation_count=49)
     monster.reversible_cost_layers.update({"血限": 1, "法限": 1})
@@ -574,7 +574,7 @@ def test_purify_stops_other_costs_when_blood_limit_triggers_redemption():
     })
     assert result["success"], result
     assert engine.state.pending_redemption["name"] == monster.name
-    assert monster.blood_limit == 96 and monster.mana_limit == 10
+    assert (monster.blood_limit, monster.current_hp, monster.mana_limit) == (96, 19, 10)
     assert monster.reversible_cost_layers["法限"] == 1
 
 

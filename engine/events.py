@@ -373,7 +373,8 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         player_peak = max(0, int(getattr(engine.state, "shards_peak", 0)))
         threshold = 10 + player_peak
         if engine.state.shards <= -threshold and player.is_alive:
-            player.current_hp = 0
+            # 还债是直接吞噬/离场，不是一笔失血，也不触发失血反应。
+            object.__setattr__(player, "current_hp", 0)
             player.depart_battle("还债")
             debt_result = {"type": "debt_death", "entity": player.name,
                            "debt": -engine.state.shards, "threshold": threshold,
@@ -484,13 +485,12 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             if _mut.get("lost"):
                 # 非怪物局外触发【迷失】：此处尚未进入战斗，直接判命零——
                 # 战斗中触发才会走「异变为怪物与原队伍开战」分支（见 _resolve_mutation_lost）。
-                player.current_hp = 0
-                player.is_alive = False
-                engine.combat._on_entity_death(
-                    player, ctx=engine.combat._lost_context(player, {
-                        "timing": "pre_battle_event", "source": "纸人冥婚", "source_type": "event",
-                        "actor": player, "target": player, "mechanic": "cost",
-                        "subtype": "mutation", "amount": 3, "tags": {"event"}}, subtype="collapse"))
+                lost_ctx = engine.combat._lost_context(player, {
+                    "timing": "pre_battle_event", "source": "纸人冥婚", "source_type": "event",
+                    "actor": player, "target": player, "mechanic": "cost",
+                    "subtype": "mutation", "amount": 3, "tags": {"event"}}, subtype="collapse")
+                engine.combat._check_hp_zero_death(
+                    player, ctx=lost_ctx, bypass_hp_floor=True)
                 applied.append("异变达阈值，触发【迷失】：身边无可战之敌，异变为怪物的你独自命零")
             _grant_item("冥婚契约", "[战始]指定一名[目标]，当任意一方触发特殊事件时，改为由另一方承受该次死亡")
             return {"applied": applied, "instructions": instructions}

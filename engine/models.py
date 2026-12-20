@@ -843,7 +843,9 @@ class Entity:
         current = self.__dict__.get(attr)
         if not isinstance(current, int) or current <= limit:
             return
-        object.__setattr__(self, attr, limit)
+        # 这是实际上限压顶；走公开 setter，确保 current_hp 下压仍经过
+        # 【脆弱】与失血钩子，而不是把生命变化静默写进模型字段。
+        setattr(self, attr, limit)
 
     def __setattr__(self, name, value):
         old = self.__dict__.get(name, None)

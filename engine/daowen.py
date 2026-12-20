@@ -1219,7 +1219,7 @@ class DaoWenEngine:
 
     @staticmethod
     def calculate_jieshi(x: int, target: Entity = None, corpse_name: str = "") -> dict:
-        """借尸X：支付：法力5X。使[目标]的三限与当前属性变为场上1具尸体的三限与生前属性，持续X。"""
+        """借尸X：支付：法力5X。使[目标]的[法限]、[血限]、当前法力与当前生命变为场上1具尸体生前对应数值，持续X。"""
         if x < 1:
             raise ValueError("X必须为正整数")
         target_name = target.name if target is not None else "未选定目标"
@@ -1227,7 +1227,7 @@ class DaoWenEngine:
             "dao_wen": "借尸", "x": x,
             "cost_type": CostType.MANA.value, "cost": 5 * x,
             "borrow_corpse_name": str(corpse_name or ""), "duration": x,
-            "summary": f"支付：法力{5 * x}，使{target_name}的三限与当前属性变为一具尸体的生前数值，持续{x}",
+            "summary": f"支付：法力{5 * x}，使{target_name}的[法限]、[血限]、当前法力与当前生命变为一具尸体生前的对应数值，持续{x}",
         }
 
     @staticmethod

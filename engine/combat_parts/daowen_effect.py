@@ -512,6 +512,31 @@ class DaowenEffectMixin:
             return int(self._gain_speed(entity, amount))
         return 0
 
+    def _set_current_hp_without_loss_reactions(self, entity: Entity, value: int) -> None:
+        """绝对生命同步/快照恢复：不将数值对齐误作失血或消耗【脆弱】。"""
+        hp_before = int(entity.current_hp)
+        hp_after = max(0, int(value))
+        effective_limit = entity.effective_blood_limit()
+        if not self.state.hp_overflow_exempt(entity) and math.isfinite(effective_limit):
+            hp_after = min(hp_after, int(effective_limit))
+        suppress_loss = hp_after < hp_before
+        original_statuses = None
+        if suppress_loss:
+            fragile = [status for status in entity.status_effects
+                       if status.name == "脆弱" and not status.is_expired and status.value > 0]
+            if fragile:
+                original_statuses = entity.status_effects
+                entity.status_effects = [status for status in original_statuses
+                                         if status not in fragile]
+            self._hp_loss_recording += 1
+        try:
+            entity.current_hp = hp_after
+        finally:
+            if suppress_loss:
+                self._hp_loss_recording -= 1
+            if original_statuses is not None:
+                entity.status_effects = original_statuses
+
     def _sync_chuyong(self, entity) -> bool:
         """【初拥】：把目标的当前生命与[血限]同步为施法者的当前值。
 
@@ -531,8 +556,9 @@ class DaowenEffectMixin:
             self._apply_blood_limit_change(
                 entity, int(caster.blood_limit) - int(entity.blood_limit),
                 "初拥", "up", source_type="daowen", subtype="chuyong_sync",
-                clamp_hp=False, lethal=False)
-        entity.current_hp = max(0, int(caster.current_hp))
+                clamp_hp=False, lethal=False, sync_current_hp=False)
+        # 关系同步不是失血：不触发反应、失血账或【脆弱】消费。
+        self._set_current_hp_without_loss_reactions(entity, caster.current_hp)
         # 初拥把血限与生命一起同步；两项完成后先命零，再判定救赎。
         if entity.current_hp <= 0:
             self._check_hp_zero_death(entity)
@@ -544,7 +570,7 @@ class DaowenEffectMixin:
         """持续型道纹到期还原（逆血/借尸/初拥）：供两处状态递减点共用。
 
         - 【逆血】到期：恢复至互换发生前记录的当前生命（增减按回复/失血结算）；
-        - 【借尸】到期：三限与攻击面板恢复借用前快照，当前值按新上限钳制；
+        - 【借尸】到期：血限、法限、当前生命与当前法力恢复借用前快照；快照回滚不触发失血/法力反应；
         - 【初拥】到期：关系解除，当前数值保留最后一次同步结果，不还原。
         """
         effects: list = []
@@ -572,12 +598,20 @@ class DaowenEffectMixin:
                 del entity._jieshi_snapshot
                 entity.blood_limit = int(snapshot["blood_limit"])
                 entity.mana_limit = int(snapshot["mana_limit"])
-                entity.speed_limit = int(snapshot["speed_limit"])
-                entity.attack_count = int(snapshot["attack_count"])
-                entity.attack_power = int(snapshot["attack_power"])
-                entity.current_hp = max(0, min(int(entity.current_hp), int(entity.blood_limit)))
-                entity.current_mana = max(0, min(int(entity.current_mana), int(entity.mana_limit)))
-                entity.current_speed = max(0, min(int(entity.current_speed), int(entity.speed_limit)))
+
+                restore_hp_snapshot = "current_hp" in snapshot and entity.is_alive
+                # 当前生命回到借用前是快照回滚，不是回复/失血；死亡目标不恢复生命，
+                # 防止状态到期把尸体改成 HP>0 的伪存活状态。旧版快照无字段时只按旧上限钳制。
+                restored_hp = (
+                    max(0, int(snapshot["current_hp"])) if restore_hp_snapshot
+                    else max(0, min(int(entity.current_hp), int(entity.blood_limit))))
+                self._set_current_hp_without_loss_reactions(entity, restored_hp)
+
+                if "current_mana" in snapshot:
+                    # 与生命相同，法力是恢复到原余额，不算一次规则性获得/支付。
+                    entity.current_mana = max(0, int(snapshot["current_mana"]))
+                else:
+                    entity.current_mana = max(0, min(int(entity.current_mana), int(entity.mana_limit)))
                 effects.append({"type": "jieshi_expired", "entity": entity.name,
                                 "blood_limit": entity.blood_limit})
                 if entity.current_hp <= 0 and entity.is_alive:
@@ -1532,7 +1566,10 @@ class DaowenEffectMixin:
                     reductions[kind] = min(reductions[kind], max(0, owned))
                 if reductions.get("血限", 0) > 0:
                     amount = int(reductions["血限"])
+                    # 净化恢复可逆代价不是战斗临时增益，保留直接账本写入；
+                    # 但实际增加的血限仍按规则等额同步当前生命（不是回复）。
                     wt.blood_limit += amount
+                    wt.current_hp += amount
                     applied["血限"] = amount
                     if isinstance(ledger, dict):
                         ledger["血限"] = max(0, int(ledger.get("血限", 0)) - amount)
@@ -2553,8 +2590,8 @@ class DaowenEffectMixin:
                                       "corpses": made})
 
         if name == "借尸":
-            # 【借尸】：快照[目标]当前面板 → 换上尸体的三限与生前攻击面板，
-            # 当前生命/法力/速度按新生前上限回满；到期由 _settle_daowen_status_expiry 还原。
+            # 【借尸】：仅借用尸体的[血限]、[法限]、当前生命与当前法力；
+            # 速度与攻击面板不变，到期由 _settle_daowen_status_expiry 恢复四项快照。
             corpses = [e for e in getattr(self.state, "dead_monsters", []) or []]
             corpse = next((e for e in reversed(corpses)
                            if e.name == calc.get("borrow_corpse_name")), None)
@@ -2568,19 +2605,15 @@ class DaowenEffectMixin:
                 if not hasattr(recipient, "_jieshi_snapshot"):
                     recipient._jieshi_snapshot = {
                         "blood_limit": int(recipient.blood_limit),
+                        "current_hp": int(recipient.current_hp),
                         "mana_limit": int(recipient.mana_limit),
-                        "speed_limit": int(recipient.speed_limit),
-                        "attack_count": int(recipient.attack_count),
-                        "attack_power": int(recipient.attack_power),
+                        "current_mana": int(recipient.current_mana),
                     }
                 recipient.blood_limit = int(corpse.blood_limit)
                 recipient.mana_limit = int(corpse.mana_limit)
-                recipient.speed_limit = int(corpse.speed_limit)
-                recipient.attack_count = int(corpse.attack_count)
-                recipient.attack_power = int(corpse.attack_power)
-                recipient.current_hp = int(corpse.blood_limit)
+                # 借尸是绝对面板同步，不按失血/法力获得或支付结算。
+                self._set_current_hp_without_loss_reactions(recipient, int(corpse.blood_limit))
                 recipient.current_mana = int(corpse.mana_limit)
-                recipient.current_speed = int(corpse.speed_limit)
                 recipient.add_status(self._daowen_status(
                     daowen_order=daowen_order, name="借尸", value=x,
                     remaining_rounds=calc.get("duration", x), source=caster.name,
