@@ -8,8 +8,6 @@ import sys
 
 import pytest
 
-from tests.attack_support import arm_attacker
-from tests.setup_support import finish_initial_daowen
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.action_registry import ACTION_REGISTRY
@@ -29,43 +27,22 @@ def _engine(tmp_path, seed=17):
     )
 
 
-def _combat(engine, *, attack_count=1, enemy_attack_count=0):
-    # DM裁定 2026-09-10：轮回者攻次=当前速度、攻力=当前法力，写 attack_count/attack_power
-    # 面板无效。把 attack_count 参数映射到当前速度，参数才能继续驱动攻次。
-    # 速限保留 6，测试只把**当前速度**映射为攻次。
-    # 当前法力保持 20：多条断言依赖它（如缄默面具 +40 法力 → 60）；
-    # 代价是攻力=当前法力=20，普攻伤害断言按 20 计。
+def _combat(engine):
+    """最小合法战斗夹具：角色仅有血限／法限面板，怪物以道纹行动。"""
     player = Entity("P", "轮回者", blood_limit=100, current_hp=100,
-                    mana_limit=20, current_mana=20,
-                    speed_limit=6, current_speed=attack_count,
-                    attack_count=attack_count, attack_power=5)
+                    mana_limit=20, current_mana=20)
     enemy = Entity("M", "怪物", blood_limit=100, current_hp=100,
-                   attack_count=enemy_attack_count, attack_power=3)
+                   mana_limit=20, current_mana=20)
     engine.state.player = player
     engine.state.enemies = [enemy]
     engine.state.phase = "in_combat"
     engine.state.combat_subphase = "player_actions"
     engine.state.current_round = 1
-    # 裁定 B（2026-12-02）：攻击＝【太极】付 2 出手；本文件验的是两阶段协议本身
-    # （prepare/resolve/token/存档回放），夹具让双方都能攻击一次（【太极】＋出手 2）。
-    arm_attacker(player)
-    arm_attacker(enemy)
     return player, enemy
 
 
-def _decline_spells(option):
-    return {timing: {spell["spell_name"]: {"use": False}
-                     for spell in option.get("spell_options", {}).get(timing, [])}
-            for timing in ("before", "after")}
-
-
 def _resolve_empty_monster_phase(engine):
-    """把本轮驱动到回终：玩家侧显式跳过，怪物侧逐动直到双方余手耗尽。
-
-    2026-12-09 攻击流程删除：怪物侧唯一行动=发动道纹（取直伤【阴阳】——固定
-    单体、不召唤新单位，回终断言不受干扰）；夹具 arm_attacker 给怪物 2 手预算，
-    所以要循环到耗尽而不是只 resolve 一次。
-    """
+    """把本轮驱动到回终：玩家侧显式跳过，怪物侧只提交规则允许的道纹行动。"""
     from engine.monster_phase_submit import daowen_submission
     if engine.state.duel_turn != "opponent_side":
         skipped = engine.execute_action("skip", {"actor_ref": "player:0"})
@@ -90,9 +67,10 @@ def _resolve_empty_monster_phase(engine):
         for actor in prepared["result"]["actors"]:
             options = actor.get("daowen_options") or []
             pick = next((o for o in options if o.get("name") == "阴阳"), options[0])
-            choices.append({"actor_ref": actor["actor_ref"],
-                            "daowen": daowen_submission(pick),
-                            "attack_actions": []})
+            dao = daowen_submission(pick)
+            if pick.get("x_free"):
+                dao["x"] = 1
+            choices.append({"actor_ref": actor["actor_ref"], "daowen": dao})
         last = engine.execute_action("resolve_monster_phase", {
             "token": prepared["result"]["token"], "choices": choices,
         })
@@ -109,7 +87,8 @@ def test_r39_normal_subphase_lifecycle(tmp_path):
     assert engine.state.combat_subphase == "player_actions"
     assert _resolve_empty_monster_phase(engine)["success"]
     assert engine.state.combat_subphase == "await_round_end"
-    assert engine.execute_action("round_end", {})["success"]
+    ended = engine.execute_action("round_end", {})
+    assert ended["success"], ended
     assert engine.state.combat_subphase == "await_round_start"
 
 
@@ -147,7 +126,7 @@ def test_r40_normal_attack_prepare_resolve(tmp_path):
 def test_r40_boundary_zero_hit_attack_consumes_one_action(tmp_path):
     """R40 边界（零击攻击付清出手）已随攻击流程删除；
     现行边界：被拒绝的行动不消耗出手（资源门禁只在成功时记账）。"""
-    engine = _engine(tmp_path); player, _ = _combat(engine, attack_count=0)
+    engine = _engine(tmp_path); player, _ = _combat(engine)
     bad = engine.execute_action("use_daowen", {"daowen_name": "阴阳", "x": 1,
                                                "target_ref": "enemy:99"})
     assert not bad["success"]
@@ -178,7 +157,7 @@ def test_r41_normal_advertised_setup_action_executes(tmp_path):
     action = engine.get_available_actions()["actions"][0]
     assert action["action_type"] == "setup_attributes"
     result = engine.execute_action(action["action_type"], {
-        "name": "P", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "P", "blood_points": 11, "mana_points": 6,
     })
     assert result["success"]
 
@@ -214,17 +193,18 @@ def test_r41_illegal_legacy_action_names_not_advertised(tmp_path):
 def _spell_combat():
     state = GameState()
     player = Entity("P", "轮回者", blood_limit=60, current_hp=60,
-                    mana_limit=20, current_mana=20, speed_limit=3, current_speed=3)
+                    mana_limit=20, current_mana=20)
     player.dao_wen["庇护"] = DaoWenInstance(DaoWen("庇护", "", "消耗", "X", ""))
     player.spells = [Spell("后发制人", ["庇护"], "受到伤害前", "")]
-    enemy = Entity("M", "怪物", blood_limit=50, current_hp=50, attack_count=1, attack_power=8)
+    enemy = Entity("M", "怪物", blood_limit=50, current_hp=50,
+                   mana_limit=8, current_mana=8)
     state.player = player; state.enemies = [enemy]
     return state, player, enemy, CombatEngine(state, DiceEngine(seed=3))
 
 
 def test_r42_normal_explicit_spell_x_resolves():
     state, player, enemy, combat = _spell_combat()
-    result = combat.resolve_attack(enemy, player, spell_choices={
+    result = combat.resolve_attack(enemy, player, allocated_damage=8, spell_choices={
         "before": {"后发制人": {"use": True, "steps": [
             {"x": 4, "target_ref": "player:0", },
         ]}}, "after": {},
@@ -233,14 +213,14 @@ def test_r42_normal_explicit_spell_x_resolves():
     # 法力照付（X=4），余次 4 挂在身上等下一次被选中。
     assert result["spell_logs"] and player.current_hp == 52 and player.current_mana == 16
     assert player.get_status_value("庇护") == 4
-    again = combat.resolve_attack(enemy, player, spell_choices={
+    again = combat.resolve_attack(enemy, player, allocated_damage=8, spell_choices={
         "before": {"后发制人": {"use": False}}, "after": {}})
     assert again.get("shelter") and player.current_hp == 52, "下一次选中整笔免疫"
 
 
 def test_r42_boundary_explicit_decline_takes_damage():
     _, player, enemy, combat = _spell_combat()
-    result = combat.resolve_attack(enemy, player, spell_choices={
+    result = combat.resolve_attack(enemy, player, allocated_damage=8, spell_choices={
         "before": {"后发制人": {"use": False}}, "after": {},
     })
     assert result["damage_dealt"] == 8 and player.current_hp == 52
@@ -249,7 +229,8 @@ def test_r42_boundary_explicit_decline_takes_damage():
 def test_r42_illegal_missing_spell_choice_has_no_side_effect():
     _, player, enemy, combat = _spell_combat()
     with pytest.raises(ValueError, match="必须覆盖实际响应选项"):
-        combat.resolve_attack(enemy, player, spell_choices={"before": {}, "after": {}})
+        combat.resolve_attack(enemy, player, allocated_damage=8,
+                              spell_choices={"before": {}, "after": {}})
     assert (player.current_hp, player.current_mana, enemy.current_hp) == (60, 20, 50)
 
 
@@ -280,7 +261,7 @@ def test_r42_target_daowen_trigger_is_explicit(tmp_path):
 def _event_engine(tmp_path, name, region="扭曲都市"):
     engine = _engine(tmp_path)
     engine.state.player = Entity("P", "轮回者", blood_limit=100, current_hp=100,
-                                 speed_limit=10, current_speed=10)
+                                 mana_limit=10, current_mana=10)
     engine.state.phase = "pre_battle"; engine.state.current_region = region
     engine.state.shards = 100; engine.event_pool.current = name
     return engine
@@ -315,7 +296,7 @@ def test_r43_arena_blood_limit_gain_syncs_current_hp(tmp_path):
     event = engine.execute_action("resolve_event", {"event": "地下角斗场", "option_id": 1})
     assert event["success"]
     monster = Entity("受增限怪", "怪物", blood_limit=100, current_hp=50,
-                     attack_count=1, attack_power=1)
+                     mana_limit=10, current_mana=10)
 
     result = engine.execute_action("battle_start", {"inject_enemies": [monster]})
 
@@ -344,7 +325,7 @@ def test_r43_all_implemented_event_options_have_a_runtime_route(tmp_path):
             root = tmp_path / f"event_{event_index}_{option['id']}"; root.mkdir()
             engine = _engine(root, seed=event_index * 10 + option["id"])
             player = Entity("P", "轮回者", blood_limit=100, current_hp=100,
-                            mana_limit=100, current_mana=100, speed_limit=100, current_speed=100)
+                            mana_limit=100, current_mana=100)
             for name in set(engine.SPELL_REGISTRY) | {"杀伐", "切割", "庇护", "再生", "连击"}:
                 player.dao_wen[name] = DaoWenInstance(DaoWen(name, "", "消耗", "X", ""))
             # 本用例只验证所有事件选项均有运行路由；提供充足页数，避免十页承载门禁
@@ -354,7 +335,7 @@ def test_r43_all_implemented_event_options_have_a_runtime_route(tmp_path):
             engine.state.current_region = event["region"] if event["region"] != "通用" else "罪孽都市"
             engine.state.shards = 1000
             engine.state.friends = [Entity("F", "朋友", blood_limit=50, current_hp=50,
-                                           attack_count=2, attack_power=2)]
+                                           mana_limit=10, current_mana=10)]
             engine.state.relics = [Relic("测试遗物", "")]
             engine.event_pool.current = event_name
             text = option["text"]
@@ -406,18 +387,12 @@ def test_r44_normal_guard_lamp_ceil(tmp_path):
     assert player.current_mana == 5
 
 
-def test_r44_boundary_slow_one_stays_one(tmp_path):
-    engine = _engine(tmp_path); player, enemy = _combat(engine)
-    player.current_speed = 1
-    engine.combat.apply_daowen_effect("减速", {"x": 1, "speed_halved": True, "duration": 1}, enemy, player)
-    assert player.current_speed == 1
-
-
-def test_r44_illegal_no_negative_from_zero(tmp_path):
-    engine = _engine(tmp_path); player, enemy = _combat(engine)
-    player.current_speed = 0
-    engine.combat.apply_daowen_effect("减速", {"x": 1, "speed_halved": True, "duration": 1}, enemy, player)
-    assert player.current_speed == 0
+@pytest.mark.parametrize("field", ["speed_limit", "current_speed", "attack_count", "attack_power"])
+def test_r44_retired_combat_fields_cannot_be_recreated(field):
+    player = Entity("P", "轮回者", blood_limit=60, current_hp=60,
+                    mana_limit=20, current_mana=20)
+    with pytest.raises(AttributeError, match="已退役"):
+        setattr(player, field, 1)
 
 
 # R45：具名消耗品
@@ -471,7 +446,7 @@ def test_r45_all_current_named_consumable_handlers(tmp_path):
     player.current_mana = 5
     soil = engine.execute_action("use_relic", {
         "name": "活性土壤", "x": 5, "dm_approved": True,
-        "friend": {"name": "芽", "attack_count": 0, "attack_power": 0, "blood_limit": 6},
+        "friend": {"name": "芽", "blood_limit": 6, "mana_limit": 0},
     })
     assert soil["success"] and engine.state.friends[-1].name == "芽" and player.current_mana == 0
 
@@ -479,16 +454,16 @@ def test_r45_all_current_named_consumable_handlers(tmp_path):
 # R46：事件遗物与统一触发
 
 def test_r46_normal_event_relic_battle_start_matrix(tmp_path):
-    # 攻次=当前速度。2026-12-12 批次二：避风铃在成功抵消伤害后+3格挡、
+    # 2026-12-12 批次二：避风铃在成功抵消伤害后+3格挡、
     # 当前法力归零时+15格挡；回锋刀改为响应当前法力变化。
-    engine = _engine(tmp_path); player, enemy = _combat(engine, attack_count=6)
+    engine = _engine(tmp_path); player, enemy = _combat(engine)
     friend = Entity("F", "朋友", blood_limit=30, current_hp=30)
     engine.state.friends = [friend]
     friend.relics = [Relic("防弹插板", "")]
     heart = Consumable("衰老龙心", "", 3, 3, kind="dragon_heart", dragon_heart_type="衰老")
     engine.state.consumables = [heart]
     # 【苍白之花】改为纯被动（当前法力可超出[法限]），
-    # 不再是战始可选遗物——它从这张矩阵里退场，速度也不再被它的疲惫5 压低。
+    # 不再是战始可选遗物。
     # 【猩红果实】同样重做为被动（当前生命可超出[血限]），
     # 旧战始流血10 已移交道纹【增殖】——它也退场，生命不再被压到 90。
     names = ["缄默面具", "帮派令", "负岳索", "炉心坠", "烙痕钉"]
@@ -501,7 +476,7 @@ def test_r46_normal_event_relic_battle_start_matrix(tmp_path):
     engine.combat.validate_battle_start_relic_choices(choices)
     logs = engine.combat.process_relics("battle_start", {"relic_choices": choices})
     # 2026-09-13 全局上限：缄默面具 +40 被[法限]截断，法力停在上限而非 60。
-    assert logs and (player.current_hp, player.current_speed) == (100, 6)
+    assert logs and player.current_hp == 100
     assert player.current_mana == player.mana_limit
     assert player.has_status("洗劫") and friend.has_status("负岳索") and friend.shield == 15
     assert heart.current_uses == 13 and engine.state.event_modifiers["brand_nail_target_ref"] == "enemy:0"
@@ -543,9 +518,9 @@ def test_r46_event_relic_round_and_battle_end_effects(tmp_path):
 
 
 def test_r46_boundary_death_dragon_and_might_triggers_without_dodge_hook(tmp_path):
-    # 攻次=当前速度。避风铃听伤害抵消/法力归零；回锋刀听法力变化。
+    # 避风铃听伤害抵消/法力归零；回锋刀听法力变化。
     # 闪避系统已废止，不保留失速触发入口。
-    engine = _engine(tmp_path); player, enemy = _combat(engine, attack_count=6)
+    engine = _engine(tmp_path); player, enemy = _combat(engine)
     friend = Entity("F", "朋友", blood_limit=30, current_hp=30)
     engine.state.friends = [friend]
     engine.state.relics = [Relic("避风铃", ""), Relic("回锋刀", ""),
@@ -563,14 +538,16 @@ def test_r46_boundary_death_dragon_and_might_triggers_without_dodge_hook(tmp_pat
     before_mana = player.current_mana
     engine.combat._apply_hostile_damage(enemy, 1, source=player)
     assert not enemy.is_alive and player.current_mana == before_mana + 2
-    enemy2 = Entity("M2", "怪物", blood_limit=20, current_hp=20, attack_count=1, attack_power=1)
+    enemy2 = Entity("M2", "怪物", blood_limit=20, current_hp=20,
+                    mana_limit=20, current_mana=20)
     enemy2.dao_wen["杀伐"] = DaoWenInstance(DaoWen("杀伐", "", "", "", ""), 1)
     engine.state.enemies = [enemy2]
     engine.state.current_round = 2
     prepared = engine.combat.prepare_monster_phase()["actors"][0]
     hostile_targets = prepared["daowen_options"][0]["target_options"]
     assert not any(target["ref"] == "friend:0" for target in hostile_targets)
-    assert [target["ref"] for target in prepared["attack_target_options"]] == ["player:0"]
+    retired_actor_fields = {"attack_target_options", "base_attack_actions", "base_hits_per_attack"}
+    assert retired_actor_fields.isdisjoint(prepared)
 
 
 def test_r46_illegal_missing_event_relic_choices_is_atomic(tmp_path):
@@ -578,10 +555,10 @@ def test_r46_illegal_missing_event_relic_choices_is_atomic(tmp_path):
     # 2026-10-11：苍白之花退场后改用【负岳索】（仍必须显式提交 target_ref）驱动原子性
     engine.state.relics = [Relic("猩红果实", ""), Relic("负岳索", "")]
     engine.state.friends = [Entity("F", "朋友", blood_limit=30, current_hp=30)]
-    before = (player.current_hp, player.current_speed)
+    before = player.current_hp
     with pytest.raises(ValueError):
         engine.combat.validate_battle_start_relic_choices({"猩红果实": {"use": False}})
-    assert (player.current_hp, player.current_speed) == before
+    assert player.current_hp == before
 
 
 # R47：完整版本化存档

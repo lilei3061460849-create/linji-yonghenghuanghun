@@ -25,9 +25,10 @@ for _p in (_ROOT, _os.path.join(_ROOT, "sim"), _os.path.join(_ROOT, "tests")):
     if _p not in _sys.path:
         _sys.path.insert(0, _p)
 
-import math
 import re
 import sys
+
+from sim.monster_budget import panel_cost
 
 TARGETS = {
     "乱葬岗": {"budget": 100, "dw_count": 5},
@@ -58,10 +59,6 @@ def parse_monsters(path: str) -> list[dict]:
         # 成本只按当前血限、法限计价；遗留第三值不再作为属性或攻击字段使用。
         out.append({"name": name, "hp": int(hp), "mana_limit": int(ml), "dw": dw})
     return out
-
-
-def panel_cost(hp, mana_limit):
-    return math.ceil(hp / 6) + 2 * mana_limit
 
 
 def audit():

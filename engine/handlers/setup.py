@@ -10,11 +10,13 @@ from ..gamedata import SHAFA_LOOP_DAOWEN, has_chosen_initial_daowen
 
 
 def handle_setup_attributes(engine: Any, params: Dict[str, Any]) -> Dict[str, Any]:
-    """分配初始属性点：1属性点=6血限，2属性点=1法限。
-
-    速度/速限和独立攻击面板已从开局分配中删除。为读取旧客户端提交，遗留
-    ``speed_points`` 字段不参与计价或面板赋值；这些未花属性点保留在属性点池中。
-    """
+    """分配初始属性点：1属性点=6血限，2属性点=1法限。"""
+    retired_fields = {"speed_points", "speed_limit", "current_speed",
+                      "attack_count", "attack_power"}
+    supplied_retired = sorted(retired_fields.intersection(params))
+    if supplied_retired:
+        return {"success": False,
+                "error": f"已退役的属性字段不接受：{', '.join(supplied_retired)}"}
     if engine.state.player is not None:
         return {"success": False, "error": "初始属性已经分配，不能重复开局"}
     blood_points = params.get("blood_points", 0)

@@ -164,7 +164,7 @@
       <div class="btnbar">
         <button id="newChar" class="primary">＋ 新建角色</button>
       </div>
-      <div class="hintline">角色卡只保存配方（名字/三维/资源/道纹/遗物/消耗品），开局时再按配方现场构造。</div>
+      <div class="hintline">角色卡只保存配方（名字/血限与法限/资源/道纹/遗物/消耗品），开局时再按配方现场构造。</div>
       <div class="hintline" id="syncText">正在读取 GitHub 同步状态…</div>
       <div class="btnbar" style="margin-top:8px">
         <button id="syncNow">同步到 GitHub</button>
@@ -189,37 +189,33 @@
       <div class="row" style="margin-bottom:8px">
         <button id="eModeRule" class="on">规则模式（25 点）</button>
         <button id="eModeFree">自由模式</button>
-        <button id="eModeRoll">🎲 随机三维</button>
+        <button id="eModeRoll">🎲 随机血限/法限</button>
       </div>
 
-      <div id="eRuleFields" class="grid3">
+      <div id="eRuleFields" class="grid2">
         <label class="field">血限点<input id="eBloodPts" type="number" min="0" max="25" step="1" value="15"></label>
-        <label class="field">速限点<input id="eSpeedPts" type="number" min="0" max="25" step="1" value="6"></label>
         <label class="field">法限点<input id="eManaPts" type="number" min="0" max="25" step="2" value="4"></label>
       </div>
-      <div id="eFreeFields" class="grid3" hidden>
+      <div id="eFreeFields" class="grid2" hidden>
         <label class="field">血限<input id="eBloodLimit" type="number" min="1" max="999" value="90"></label>
-        <label class="field">速限<input id="eSpeedLimit" type="number" min="0" max="99" value="3"></label>
         <label class="field">法限<input id="eManaLimit" type="number" min="0" max="99" value="2"></label>
       </div>
       <div id="eRollFields" hidden>
-        <div class="grid3">
+        <div class="grid2">
           <label class="field">血限下限<input id="rBloodMin" type="number" min="1" max="999" value="30"></label>
           <label class="field">血限上限<input id="rBloodMax" type="number" min="1" max="999" value="120"></label>
-          <label class="field">种子<input id="rSeed" placeholder="留空=真随机"></label>
-        </div>
-        <div class="grid2">
-          <label class="field">速限下限<input id="rSpeedMin" type="number" min="0" max="99" value="2"></label>
-          <label class="field">速限上限<input id="rSpeedMax" type="number" min="0" max="99" value="8"></label>
         </div>
         <div class="grid2">
           <label class="field">法限下限<input id="rManaMin" type="number" min="0" max="99" value="1"></label>
           <label class="field">法限上限<input id="rManaMax" type="number" min="0" max="99" value="8"></label>
         </div>
-        <div class="btnbar" style="margin-top:6px">
-          <button id="rollBtn" class="primary">🎲 掷一次三维</button>
+        <div class="grid2">
+          <label class="field">种子<input id="rSeed" placeholder="留空=真随机"></label>
         </div>
-        <div class="hintline" id="rollResult">还没掷；掷出来的值会填进下面的「血限 / 速限 / 法限」，还能再手改。</div>
+        <div class="btnbar" style="margin-top:6px">
+          <button id="rollBtn" class="primary">🎲 随机血限/法限</button>
+        </div>
+        <div class="hintline" id="rollResult">还没掷；掷出来的值会填进下面的「血限 / 法限」，还能再手改。</div>
       </div>
       <div class="hintline" id="eAttrHint"></div>
 
@@ -362,13 +358,11 @@ function limitsOf(sheet){
   if (sheet.mode === "rule"){
     return {
       blood: (Number(sheet.blood_points) || 0) * 6,
-      speed: Number(sheet.speed_points) || 0,
       mana: Math.floor((Number(sheet.mana_points) || 0) / 2),
     };
   }
   return {
     blood: Number(sheet.blood_limit) || 0,
-    speed: Number(sheet.speed_limit) || 0,
     mana: Number(sheet.mana_limit) || 0,
   };
 }
@@ -376,7 +370,7 @@ function sheetLine(sheet){
   const l = limitsOf(sheet);
   const rolled = (sheet.roll && Object.keys(sheet.roll).length) ? " · 🎲随机" : "";
   const faction = sheet.faction === "怪物" ? " · ⚔怪物" : "";
-  return `${faction ? "⚔怪物 · " : ""}血 ${l.blood} / 速 ${l.speed} / 法 ${l.mana}${rolled} · 道纹 ${(sheet.daowen || []).length}`
+  return `${faction ? "⚔怪物 · " : ""}血 ${l.blood} / 法 ${l.mana}${rolled} · 道纹 ${(sheet.daowen || []).length}`
        + ` · 遗物 ${(sheet.relics || []).length} · 消耗品 ${(sheet.consumables || []).length}`
        + ` · 碎片 ${sheet.shards ?? 0}`;
 }
@@ -492,8 +486,8 @@ function renderChars(){
 function blankSheet(){
   return {
     id: "", name: "新角色", mode: "rule", faction: "轮回者",
-    blood_points: 15, speed_points: 6, mana_points: 4,
-    blood_limit: 90, speed_limit: 3, mana_limit: 2,
+    blood_points: 15, mana_points: 4,
+    blood_limit: 90, mana_limit: 2,
     attribute_points: 0, shards: 20, energy: 0, resonance: "转换",
     daowen: ["杀伐"], relics: [], consumables: [], roll: {},
   };
@@ -509,10 +503,8 @@ function openEditor(sheet){
   $("eShards").value = editing.shards ?? 20;
   $("eResonance").value = editing.resonance || "转换";
   $("eBloodPts").value = editing.blood_points ?? 15;
-  $("eSpeedPts").value = editing.speed_points ?? 6;
   $("eManaPts").value = editing.mana_points ?? 4;
   $("eBloodLimit").value = editing.blood_limit ?? 90;
-  $("eSpeedLimit").value = editing.speed_limit ?? 3;
   $("eManaLimit").value = editing.mana_limit ?? 2;
   restoreRollRanges();
   setEditorMode(editing.roll && Object.keys(editing.roll).length ? "roll"
@@ -534,10 +526,10 @@ function setEditorFaction(faction){
 $("eFactionPlayer").onclick = () => setEditorFaction("轮回者");
 $("eFactionMonster").onclick = () => setEditorFaction("怪物");
 
-let uiMode = "rule";   // rule | free | roll（roll 保存时按自由模式存三维）
+let uiMode = "rule";   // rule | free | roll（roll 保存时按自由模式存血限/法限）
 function restoreRollRanges(){
   const r = editing.roll || {};
-  const pairs = [["blood", "rBloodMin", "rBloodMax"], ["speed", "rSpeedMin", "rSpeedMax"],
+  const pairs = [["blood", "rBloodMin", "rBloodMax"],
                  ["mana", "rManaMin", "rManaMax"]];
   for (const [key, minId, maxId] of pairs){
     if (Array.isArray(r[key]) && r[key].length === 2){
@@ -551,7 +543,6 @@ async function rollAttributes(){
   const num = (id) => Number($(id).value);
   const ranges = {
     blood: [num("rBloodMin"), num("rBloodMax")],
-    speed: [num("rSpeedMin"), num("rSpeedMax")],
     mana: [num("rManaMin"), num("rManaMax")],
   };
   const seed = ($("rSeed").value || "").trim();
@@ -564,13 +555,12 @@ async function rollAttributes(){
     const data = await res.json();
     if (!data.success){ toast("掷点失败：" + (data.error || "未知错误")); return; }
     $("eBloodLimit").value = data.blood_limit;
-    $("eSpeedLimit").value = data.speed_limit;
     $("eManaLimit").value = data.mana_limit;
     editing.roll = data.roll;
     readEditorNumbers();
     updateEditorHint();
     $("rollResult").textContent =
-      `本次：血限 ${data.blood_limit} / 速限 ${data.speed_limit} / 法限 ${data.mana_limit}`;
+      `本次：血限 ${data.blood_limit} / 法限 ${data.mana_limit}`;
   } catch(e){
     toast("掷点请求失败：" + e.message);
   } finally {
@@ -597,10 +587,8 @@ function readEditorNumbers(){
   editing.energy = 0;   // 精力是局外资源，不再作为角色卡属性；引擎侧照旧
   editing.resonance = $("eResonance").value;
   editing.blood_points = Number($("eBloodPts").value) || 0;
-  editing.speed_points = Number($("eSpeedPts").value) || 0;
   editing.mana_points = Number($("eManaPts").value) || 0;
   editing.blood_limit = Number($("eBloodLimit").value) || 0;
-  editing.speed_limit = Number($("eSpeedLimit").value) || 0;
   editing.mana_limit = Number($("eManaLimit").value) || 0;
 }
 
@@ -608,17 +596,17 @@ function updateEditorHint(){
   readEditorNumbers();
   let hint = "";
   if (editing.mode === "rule"){
-    const total = editing.blood_points + editing.speed_points + editing.mana_points;
+    const total = editing.blood_points + editing.mana_points;
     hint = `已用 ${total}/25 点，余 ${25 - total} 点进属性点池。`;
     if (total > 25) hint = `⚠ 已用 ${total} 点，超出 25 点预算。`;
-    else if (editing.mana_points % 2) hint += " ⚠ 法限点数必须为偶数（速限 1 点一档，不限奇偶）。";
+    else if (editing.mana_points % 2) hint += " ⚠ 法限点数必须为偶数。";
   } else if (uiMode === "roll"){
-    hint = "随机模式：按上下限掷三个上限（NPC/造物用），只在演武场生效。";
+    hint = "随机模式：按上下限掷血限与法限（NPC/造物用），只在演武场生效。";
   } else {
-    hint = "自由模式：直接写三个上限，只在演武场生效。";
+    hint = "自由模式：直接写血限与法限，只在演武场生效。";
   }
   const l = limitsOf(editing);
-  $("eAttrHint").textContent = `${hint} 当前：血 ${l.blood} / 速 ${l.speed} / 法 ${l.mana}`
+  $("eAttrHint").textContent = `${hint} 当前：血 ${l.blood} / 法 ${l.mana}`
     + ` · 遗物可同时启用 ${Math.ceil(Math.max(0, l.blood) / 30)} 件`;
 }
 
@@ -759,9 +747,9 @@ async function saveChar(){
   readEditorNumbers();
   if (!editing.daowen.length){ toast("至少选一种道纹"); return; }
   if (editing.mode === "rule"){
-    const total = editing.blood_points + editing.speed_points + editing.mana_points;
-    if (total > 25){ toast("规则模式下三项加点之和不能超过 25"); return; }
-    if (editing.mana_points % 2){ toast("法限点数必须是偶数（速限不限）"); return; }
+    const total = editing.blood_points + editing.mana_points;
+    if (total > 25){ toast("规则模式下血限点与法限点之和不能超过 25"); return; }
+    if (editing.mana_points % 2){ toast("法限点数必须是偶数"); return; }
   }
   const payload = {...editing};
   if (!payload.id) delete payload.id;
@@ -905,7 +893,7 @@ function renderUnitPicker(){
     for (const monster of list){
       const row = el("div", "tool-row");
       row.append(el("span", null, monster.name),
-        el("span", "eff", `血${monster.blood_limit} 速${monster.speed_limit} 法${monster.mana_limit}`
+        el("span", "eff", `血${monster.blood_limit} 法${monster.mana_limit}`
           + (monster.daowen.length ? ` · ${monster.daowen.join("/")}` : "")));
       const add = el("button", "mini", "加入");
       add.onclick = () => addUnit({kind: "monster", name: monster.name});
@@ -1010,7 +998,7 @@ $("eModeRule").onclick = () => setEditorMode("rule");
 $("eModeFree").onclick = () => setEditorMode("free");
 $("eModeRoll").onclick = () => setEditorMode("roll");
 $("rollBtn").onclick = rollAttributes;
-for (const id of ["eBloodPts","eSpeedPts","eManaPts","eBloodLimit","eSpeedLimit","eManaLimit",
+for (const id of ["eBloodPts","eManaPts","eBloodLimit","eManaLimit",
                   "eName","eShards"]){
   $(id).oninput = updateEditorHint;
 }

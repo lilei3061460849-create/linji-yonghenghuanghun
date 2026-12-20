@@ -25,7 +25,7 @@ def roster_file(tmp_path, monkeypatch):
 def _sheet(name, **overrides):
     sheet = {
         "name": name, "mode": "rule", "blood_points": 15,
-        "speed_points": 6, "mana_points": 4, "daowen": ["杀伐"],
+        "mana_points": 4, "daowen": ["杀伐"],
         "relics": [], "consumables": [], "resonance": "转换",
         "shards": 20, "energy": 3,
     }
@@ -100,7 +100,7 @@ def test_turn_flips_after_each_side_acts(roster_file):
     assert [a["actor_ref"] for a in actors] == ["enemy:0"]
     # 2026-12-09：怪物侧行动=发动道纹，prepare 公布道纹选项与目标
     assert actors[0]["daowen_options"]
-    assert actors[0]["attack_target_options"]
+    assert any(option["target_options"] for option in actors[0]["daowen_options"])
 
     player = engine.state.player
     hp_before = player.current_hp

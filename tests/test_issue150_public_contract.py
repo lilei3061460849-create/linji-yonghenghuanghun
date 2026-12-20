@@ -57,6 +57,22 @@ def test_direct_damage_type_classification_is_retained():
     assert engine.combat._damage_context_subtype(DamageType.MUST_HIT.value) == "must_hit"
 
 
+def test_entity_snapshots_drop_retired_speed_and_attack_fields():
+    engine, player, _ = _engine()
+
+    snapshot = engine._serialize_entity_full(player)
+    retired = {"speed_limit", "current_speed", "attack_count", "attack_power"}
+    assert retired.isdisjoint(snapshot)
+
+    # Historical snapshot keys are ignored at the read boundary, not migrated back
+    # into the entity or into replacement combat attributes.
+    restored = engine._deserialize_entity_full({
+        **snapshot, "speed_limit": 4, "current_speed": 3,
+        "attack_count": 8, "attack_power": 12,
+    })
+    assert retired.isdisjoint(restored.__dict__)
+
+
 def test_activate_resource_priority_uses_the_actual_resource_owner():
     engine, _, opponent = _engine()
     engine.state.duel_turn = "player_side"

@@ -62,7 +62,7 @@ def _target(*statuses: tuple[str, int]) -> Entity:
 def _combat_target(*statuses: tuple[str, int]):
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     target = Entity("受击者", "轮回者", blood_limit=100, current_hp=100,
-                    mana_limit=10, current_mana=10, speed_limit=1, current_speed=1)
+                    mana_limit=10, current_mana=10)
     attacker = Entity("攻击者", "怪物", blood_limit=100, current_hp=100)
     for name, value in statuses:
         target.add_status(StatusEffect(name=name, value=value,

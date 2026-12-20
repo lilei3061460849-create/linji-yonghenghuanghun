@@ -3,7 +3,7 @@
 界面层只做显示与转发，这里验证三件事：
 1. 开局快照不提前泄漏迷雾外地形、不再凭空送同伴；同伴进世界后可建议；
 2. 玩家提交的建议走真实引擎接口，采纳/拒绝都留下结果；
-3. 战斗面板用的两个便捷入口（逐击攻击、敌方阶段）能产生合法提交。
+3. 战斗面板以道纹行动并按合法提交结算怪物阶段。
 """
 import os
 import sys
@@ -35,12 +35,8 @@ def _battle_engine(tmp_path):
     engine = GameEngine(db_path=str(tmp_path / "webapp-battle.db"),
                         save_dir=str(tmp_path), rng_seed=83, autosave=False)
     engine.state.player = Entity("P", "轮回者", blood_limit=40, current_hp=40,
-                                 speed_limit=6, current_speed=6,
-                                 mana_limit=8, current_mana=8,
-                                 attack_count=3, attack_power=4)
-    target = Entity("打手", "轮回者", blood_limit=60, current_hp=60,
-                    speed_limit=4, current_speed=4,
-                    attack_count=2, attack_power=2)
+                                 mana_limit=8, current_mana=8)
+    target = Entity("打手", "轮回者", blood_limit=60, current_hp=60)
     engine.state.enemies = [target]
     engine.state.phase = "pre_battle"
     assert engine.execute_action("world_initialize", {"width": 7, "height": 7})["success"]
@@ -65,7 +61,7 @@ def test_new_game_keeps_fog_and_no_longer_spawns_a_demo_ally():
     另开一套数值。这里把"不再出现幽灵同伴"钉成回归断言。
     """
     snapshot = web._start({"name": "界面测试", "region": "罪孽都市",
-                           "blood_points": 11, "speed_points": 8, "mana_points": 6,
+                           "blood_points": 11, "mana_points": 6,
                            "width": 21, "height": 21, "seed": 21})
     world = snapshot["world"]
     assert snapshot["phase"] == "pre_battle"
@@ -83,11 +79,8 @@ def test_snapshot_lists_allies_and_suggestion_works(tmp_path):
     engine = GameEngine(db_path=str(tmp_path / "webapp-ally.db"),
                         save_dir=str(tmp_path), rng_seed=21, autosave=False)
     engine.state.player = Entity("P", "轮回者", blood_limit=66, current_hp=66,
-                                 speed_limit=4, current_speed=4,
-                                 mana_limit=3, current_mana=3,
-                                 attack_count=4, attack_power=3)
-    engine.state.friends = [Entity("随行朋友", "朋友", blood_limit=22, current_hp=22,
-                                   attack_count=2, attack_power=3)]
+                                 mana_limit=3, current_mana=3)
+    engine.state.friends = [Entity("随行朋友", "朋友", blood_limit=22, current_hp=22)]
     engine.state.phase = "pre_battle"
     assert engine.execute_action("world_initialize", {"width": 21, "height": 21})["success"]
     web.SESSION["engine"] = engine
@@ -109,7 +102,7 @@ def test_snapshot_lists_allies_and_suggestion_works(tmp_path):
                for entry in web._snapshot(engine)["world"]["facts"])
 
 
-def test_battle_panel_attack_and_monster_phase_use_real_engine_rules(tmp_path):
+def test_battle_panel_daowen_and_monster_phase_use_real_engine_rules(tmp_path):
     engine, player_id, target_id = _battle_engine(tmp_path)
     attacked = web._execute("world_interact", {"target_actor_id": target_id,
                                                "choice": "attack"})
@@ -173,8 +166,10 @@ def test_debug_console_reads_and_writes_engine_state(tmp_path):
     assert "全局.current_round=7" in result["applied"]
     assert engine.state.current_round == 7
     enemy = engine.state.enemies[0]
-    assert enemy.current_hp == 1 and enemy.current_speed == 9
+    assert enemy.current_hp == 1
     assert enemy.is_alive is False
+    assert result["ignored"] == ["打手.current_speed"]
+    assert not hasattr(enemy, "current_speed")
     # 改动留痕：行动记录里能查到。
     assert any("控制台改动" in line for line in web.SESSION["log"])
 
@@ -253,8 +248,7 @@ def test_battle_view_exposes_coop_spells_and_fill_entries(tmp_path):
 
 
 def test_battle_save_exit_and_load_roundtrip(tmp_path, monkeypatch):
-    """保存当前战斗并退出——存档后对局清空，读取后原样继续
-    （回合、双方生命、可用行动都在），不用重开战斗重调三维。"""
+    """保存当前战斗并退出——存档后对局清空，读取后保留回合、生命和可用行动。"""
     from engine.api import GameEngine
     engine, _, _ = _battle_engine(tmp_path)
     assert web._execute("battle_start", {})["success"]

@@ -26,7 +26,7 @@ def clean_roster(tmp_path, monkeypatch):
 
 
 def _sheet(**overrides):
-    sheet = {"mode": "free", "blood_limit": 90, "speed_limit": 6, "mana_limit": 2,
+    sheet = {"mode": "free", "blood_limit": 90, "mana_limit": 2,
              "daowen": [], "relics": [], "consumables": []}
     sheet.update(overrides)
     return sheet
@@ -77,15 +77,14 @@ def test_sheet_faction_defaults_and_validation():
 
 def test_monster_faction_card_on_slot_b_is_a_monster_rival():
     a = lab.save_sheet(_sheet(name="轮甲"))
-    b = lab.save_sheet(_sheet(name="怪乙", faction="怪物", blood_limit=150,
-                              speed_limit=4, mana_limit=3))
+    b = lab.save_sheet(_sheet(name="怪乙", faction="怪物", blood_limit=150, mana_limit=3))
     prepared = lab.duel({"a": {"id": a["id"]}, "b": {"id": b["id"]},
                          "manual_both": True, "seed": 4})
     engine = prepared["engine"]
     assert engine.state.player.name == "轮甲"
     rival = engine.state.enemies[0]
     assert rival.name == "怪乙" and rival.entity_type == "怪物"
-    assert rival.blood_limit == 150 and rival.speed_limit == 4 and rival.mana_limit == 3
+    assert rival.blood_limit == 150 and rival.mana_limit == 3
     # 怪物阵营逻辑随实体类型自动生效：出厂自带【痛苦的偏爱】与【透支】
     assert any(relic.name == "痛苦的偏爱" for relic in rival.relics)
     assert "聚能" in rival.dao_wen
@@ -96,8 +95,7 @@ def test_monster_faction_card_on_slot_b_is_a_monster_rival():
 
 def test_monster_faction_card_on_slot_a_keeps_slot_a_on_player_side():
     """A 槽=你操作的一侧，不因阵营换位；A 卡是怪物时玩家实体就按怪物逻辑运行。"""
-    a = lab.save_sheet(_sheet(name="怪甲", faction="怪物", blood_limit=150,
-                              speed_limit=4, mana_limit=3))
+    a = lab.save_sheet(_sheet(name="怪甲", faction="怪物", blood_limit=150, mana_limit=3))
     b = lab.save_sheet(_sheet(name="轮乙", blood_limit=80))
     prepared = lab.duel({"a": {"id": a["id"]}, "b": {"id": b["id"]},
                          "manual_both": True, "seed": 4})
@@ -106,7 +104,7 @@ def test_monster_faction_card_on_slot_a_keeps_slot_a_on_player_side():
     assert player.name == "怪甲" and player.entity_type == "怪物"
     # 怪物出厂不变量补齐（与 Entity.__post_init__ 怪物分支同口径）
     assert any(relic.name == "痛苦的偏爱" for relic in player.relics)
-    assert player.current_mana == 3 and player.current_speed == 4
+    assert player.current_mana == 3
     rival = engine.state.enemies[0]
     assert rival.name == "轮乙" and rival.entity_type == "轮回者"
 
@@ -115,10 +113,8 @@ def test_monster_faction_card_on_slot_a_keeps_slot_a_on_player_side():
 
 
 def test_monster_vs_monster_both_slots():
-    a = lab.save_sheet(_sheet(name="怪甲", faction="怪物", blood_limit=150,
-                              speed_limit=4, mana_limit=3))
-    b = lab.save_sheet(_sheet(name="怪乙", faction="怪物", blood_limit=120,
-                              speed_limit=3, mana_limit=2))
+    a = lab.save_sheet(_sheet(name="怪甲", faction="怪物", blood_limit=150, mana_limit=3))
+    b = lab.save_sheet(_sheet(name="怪乙", faction="怪物", blood_limit=120, mana_limit=2))
     prepared = lab.duel({"a": {"id": a["id"]}, "b": {"id": b["id"]},
                          "manual_both": True, "seed": 4})
     engine = prepared["engine"]
@@ -131,7 +127,7 @@ def test_monster_vs_monster_both_slots():
 
 def test_reincarnator_with_monster_teammates_vs_reincarnator():
     a = lab.save_sheet(_sheet(name="轮甲"))
-    b = lab.save_sheet(_sheet(name="轮乙", speed_limit=3))
+    b = lab.save_sheet(_sheet(name="轮乙"))
     prepared = lab.duel({"a": {"id": a["id"], "teammates": ["窃贼"]},
                          "b": {"id": b["id"]}, "manual_both": True, "seed": 4})
     engine = prepared["engine"]
@@ -154,8 +150,7 @@ def test_reincarnator_with_monster_teammates_vs_reincarnator():
 
 def test_reincarnator_vs_monster_card_with_teammates():
     a = lab.save_sheet(_sheet(name="轮甲"))
-    b = lab.save_sheet(_sheet(name="怪乙", faction="怪物", blood_limit=130,
-                              speed_limit=2, mana_limit=2))
+    b = lab.save_sheet(_sheet(name="怪乙", faction="怪物", blood_limit=130, mana_limit=2))
     prepared = lab.duel({"a": {"id": a["id"]},
                          "b": {"id": b["id"], "teammates": ["窃贼"]},
                          "manual_both": True, "seed": 4})
@@ -174,8 +169,7 @@ def test_reincarnator_vs_monster_card_with_teammates():
 
 
 def test_single_player_start_accepts_monster_faction_card():
-    a = lab.save_sheet(_sheet(name="怪甲", faction="怪物", blood_limit=120,
-                              speed_limit=3, mana_limit=2))
+    a = lab.save_sheet(_sheet(name="怪甲", faction="怪物", blood_limit=120, mana_limit=2))
     prepared = lab.start({**a, "region": "罪孽都市"})
     engine = prepared["engine"]
     assert engine.state.player.entity_type == "怪物"
@@ -198,8 +192,8 @@ def test_card_companions_on_both_sides():
     """队友不限于怪物：角色卡也能做队友（A 侧进 friends，B 侧成额外对手）。"""
     a = lab.save_sheet(_sheet(name="轮甲"))
     ally = lab.save_sheet(_sheet(name="轮盟"))
-    b = lab.save_sheet(_sheet(name="轮乙", speed_limit=3, relics=["避风铃"]))
-    mate = lab.save_sheet(_sheet(name="轮援", speed_limit=2))
+    b = lab.save_sheet(_sheet(name="轮乙", relics=["避风铃"]))
+    mate = lab.save_sheet(_sheet(name="轮援"))
     prepared = lab.duel({
         "a": {"id": a["id"], "companions": [{"id": ally["id"]}]},
         "b": {"id": b["id"], "companions": [{"id": mate["id"]}]},
@@ -224,7 +218,7 @@ def test_enemy_side_raizhe_rival_uses_own_consumable():
     卡建对手的消耗品**归属**：动的是乙自己那份池子。
     """
     a = lab.save_sheet(_sheet(name="轮甲", blood_limit=80))
-    b = lab.save_sheet(_sheet(name="轮乙", speed_limit=3,
+    b = lab.save_sheet(_sheet(name="轮乙",
                               consumables=[{"name": "备用血泵", "uses": 2}]))
     prepared = lab.duel({"a": {"id": a["id"]}, "b": {"id": b["id"]},
                          "manual_both": True, "seed": 4})
@@ -248,7 +242,7 @@ def test_monster_defender_consumes_from_its_own_pool():
     2026-12-09：逐击应对窗口已随攻击流程删除，被动恢复走 `auto_use_consumables`。
     """
     a = lab.save_sheet(_sheet(name="轮甲", blood_limit=80))
-    b = lab.save_sheet(_sheet(name="怪乙", faction="怪物", speed_limit=2,
+    b = lab.save_sheet(_sheet(name="怪乙", faction="怪物",
                               consumables=[{"name": "备用血泵", "uses": 1}]))
     prepared = lab.duel({"a": {"id": a["id"]}, "b": {"id": b["id"]},
                          "manual_both": True, "seed": 4})

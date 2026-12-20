@@ -1591,46 +1591,8 @@ class WorldHandlersMixin:
                                    "encounter_id": encounter.encounter_id,
                                    "reason": "目标不接受胁迫，已进入战斗"},
                         "instruction": "接着调用battle_start处理这次遭遇"}
-            player_entity = self.state.player
-            player_power = max(1, int(getattr(player_entity, "attack_power", 0))
-                               + int(getattr(player_entity, "attack_count", 0)))
-            target_power = max(1, int(target_entity.attack_power) + int(target_entity.attack_count))
-            player_hp_ratio = player_entity.current_hp / max(1, player_entity.blood_limit)
-            target_hp_ratio = target_entity.current_hp / max(1, target_entity.blood_limit)
-            chance = max(10, min(90, 35 + 20 * (player_power > target_power)
-                                 + 25 * (target_hp_ratio < 0.5)
-                                 - 20 * (player_hp_ratio < 0.5)))
-            roll = self.dice.auto_roll(
-                f"world_intimidation_{target_id}_{world.clock.turn}",
-                ["success"] * chance + ["fail"] * (100 - chance),
-                context=f"轮回者胁迫{target.name}：对比战力和伤势")
-            if roll["selected"] == "success":
-                self.state.enemies.remove(target_entity)
-                self.state.temp_friends.append(target_entity)
-                target.kind, target.faction = "friend", "temp_friend"
-                target.behavior = "follow"
-                target.owner_actor_id = player_id
-                target.memory.append({"kind": "temporary_alliance",
-                                      "expires_turn": world.clock.turn + 3,
-                                      "original_kind": "enemy",
-                                      "original_faction": "enemy"})
-                world.record("intimidation_succeeded", player_id, target_actor_id=target_id,
-                             target_name=target.name, expires_turn=world.clock.turn + 3,
-                             success_chance_percent=chance)
-                self.state.world_state = world.to_dict()
-                return {"success": True, "action": "world_interact",
-                        "result": {"choice": choice, "accepted": True, "completed": True,
-                                   "target": target.name, "expires_turn": world.clock.turn + 3,
-                                   "success_chance_percent": chance}}
-            encounter = world.start_encounter([player_id, target_id], target.position)
-            world.record("intimidation_failed", target_id, proposer_actor_id=player_id,
-                         encounter_id=encounter.encounter_id, success_chance_percent=chance)
-            self.state.world_state = world.to_dict()
-            return {"success": True, "action": "world_interact",
-                    "result": {"choice": choice, "accepted": False, "completed": False,
-                               "encounter_id": encounter.encounter_id,
-                               "success_chance_percent": chance},
-                    "instruction": "胁迫失败，接着调用battle_start处理这次遭遇"}
+            return {"success": False,
+                    "error": "胁迫成功率依赖已退役的攻击面板，当前规则未定义；本次交涉未结算"}
         except (ValueError, KeyError, TypeError) as exc:
             return {"success": False, "error": str(exc)}
 

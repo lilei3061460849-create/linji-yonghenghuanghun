@@ -255,10 +255,10 @@ class DaoWenEngine:
                         f"{target_name}额外支付{x}倍相同资源，持续{x}"),
         }
 
-    # 怜悯可封锁的支付途径 = 道纹能用的一切支付途径（资源 + 特殊机制代价 + 攻击力）。
+    # 怜悯可封锁的支付途径 = 现行资源 + 特殊机制代价。
     PAYABLE_TYPES = tuple(sorted(set(RESOURCE_TYPES) | {
         CostType.EXHAUST.value, CostType.AMNESIA.value,
-        CostType.MUTATION.value, CostType.COOLDOWN.value, "攻击力"}))
+        CostType.MUTATION.value, CostType.COOLDOWN.value}))
 
     @staticmethod
     def calculate_lianmin(x: int, target: Entity = None, blocked_type: str = "法力") -> dict:

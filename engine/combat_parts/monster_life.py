@@ -28,13 +28,9 @@ class MonsterLifeMixin:
     # ========== 困境检查 ==========
     
     def check_monster_difficulty(self, monster: Entity) -> Optional[dict]:
-        """
-        怪物困境检查
-        规则：困境是指怪物的主要优势被针对、原有取胜路线被稳定限制
-        核心道纹被变化或失效、连续无法有效攻击、对方建立稳定压制循环、
-        被特殊手段破解主要优势时，均应立即进行困境检查
-        
-        返回None表示未陷入困境，返回dict表示需要DM裁定（进化/逃跑）
+        """检查规则正文列明的怪物困境条件。
+
+        返回None表示未陷入困境，返回dict表示需要DM裁定（进化/逃跑）。
         """
         if not monster.is_alive:
             return None
@@ -51,10 +47,6 @@ class MonsterLifeMixin:
         # 2. 被束缚/主动行动受限（仍可施放允许的法术）
         if monster.has_status("束缚"):
             difficulty_signals.append("被控制")
-        
-        # 3. 攻击力被弱化到极低
-        if monster.attack_power <= 1:
-            difficulty_signals.append("攻击力极低")
         
         # 4. 退化效果叠加
         if monster.has_status("退化"):
@@ -317,8 +309,6 @@ class MonsterLifeMixin:
         snapshot = {
             "name": monster.name,
             "runtime_id": monster.runtime_id,
-            "attack_count": monster.attack_count,
-            "attack_power": monster.attack_power,
             "blood_limit": monster.blood_limit,
             "dao_wen": {name: inst.x_value for name, inst in monster.dao_wen.items()},
             "cause": cause,

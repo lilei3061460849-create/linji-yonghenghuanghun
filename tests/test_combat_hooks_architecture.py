@@ -50,9 +50,8 @@ def test_hooks_normal_incoming_and_reflect():
     manager = CombatHookManager()
     state = MockState(relics=["避风铃"])
 
-    attacker = Entity(name="攻击者", blood_limit=42, current_hp=42, mana_limit=50, speed_limit=12, entity_type="轮回者")
-    target = Entity(name="防守者", blood_limit=42, current_hp=42, mana_limit=50, speed_limit=12, entity_type="轮回者")
-    target.current_speed = 12
+    attacker = Entity(name="攻击者", blood_limit=42, current_hp=42, mana_limit=50, entity_type="轮回者")
+    target = Entity(name="防守者", blood_limit=42, current_hp=42, mana_limit=50, entity_type="轮回者")
     target.add_status(StatusEffect(name="加害", value=2, remaining_rounds=-1, source="test"))
 
     # 1. 伤害修正（加害2使10伤害变为12）

@@ -2,11 +2,11 @@
 
 与 ``webapp/server.py`` 的分工：
 
-* 本模块只负责把用户的选择翻译成**一次合法的引擎开局**——三维属性、遗物、
+* 本模块只负责把用户的选择翻译成**一次合法的引擎开局**——血限/法限、遗物、
   道纹、消耗品、碎片/精力，以及本场对手；
 * 界面仍然只是输入器，所有结算仍走 ``GameEngine.execute_action``。
 
-口径（2026-11-09 用户需求：「手动实时控制角色，设定三维/已有道纹/消耗品后
+口径（2026-11-09 用户需求：「手动实时控制角色，设定血限/法限、已有道纹/消耗品后
 开始战斗」）：
 
 * 属性默认遵守《规则正文》的 25 点预算；自由模式只在演武场里放开，
@@ -54,6 +54,9 @@ MAX_BLOOD_LIMIT = 999
 MAX_TIER_LIMIT = 99
 MAX_SHARDS = 999_999
 MAX_USES = 99
+RETIRED_SHEET_FIELDS = {
+    "speed_points", "speed_limit", "current_speed", "attack_count", "attack_power",
+}
 
 _OPTIONS: dict[str, Any] | None = None
 
@@ -128,10 +131,7 @@ def _regions(engine: GameEngine) -> list[dict[str, Any]]:
             monsters.append({
                 "name": monster["name"],
                 "blood_limit": int(monster.get("blood_limit", 0)),
-                "speed_limit": int(monster.get("speed_limit",
-                                               monster.get("attack_count", 0)) or 0),
-                "mana_limit": int(monster.get("mana_limit",
-                                              monster.get("attack_power", 0)) or 0),
+                "mana_limit": int(monster.get("mana_limit", 0) or 0),
                 "daowen": sorted((monster.get("dao_wen") or {}).keys()),
             })
         regions.append({"name": region, "tier": int(REGION_TIERS.get(region, 1)),
@@ -149,12 +149,11 @@ def options(refresh: bool = False) -> dict[str, Any]:
         "attributes": {
             "total_points": 25,
             "blood_per_point": 6,
-            "points_per_speed": 2,   # 2属性点=1速限
             "points_per_mana": 2,
-            "limits": {"blood": MAX_BLOOD_LIMIT, "speed": MAX_TIER_LIMIT,
-                       "mana": MAX_TIER_LIMIT, "shards": MAX_SHARDS, "uses": MAX_USES},
-            "note": "规则模式：1 点=6 血限，2 点=1 速限=1 法限，总和不超过 25；"
-                    "自由模式直接填三个上限，仅用于演武场。",
+            "limits": {"blood": MAX_BLOOD_LIMIT, "mana": MAX_TIER_LIMIT,
+                       "shards": MAX_SHARDS, "uses": MAX_USES},
+            "note": "规则模式：1 点=6 血限，2 点=1 法限，总和不超过 25；"
+                    "自由模式直接填血限与法限，仅用于演武场。",
         },
         "regions": _regions(engine),
         "resonance": ["转换", "反转", "曲解"],
@@ -223,16 +222,14 @@ def _new_engine(payload: dict[str, Any]) -> GameEngine:
     )
 
 
-def _set_limits(player: Any, blood: int, speed: int, mana: int) -> None:
-    """自由模式：直接改三个上限，并把当前值回满。
+def _set_limits(player: Any, blood: int, mana: int) -> None:
+    """自由模式：直接改血限与法限，并把当前值回满。
 
     先写上限、再写当前值——实体绑定战斗引擎后 ``__setattr__`` 会把当前值压到
     上限以内，顺序反过来会白写一次。
     """
     player.blood_limit = max(1, blood)
     player.current_hp = player.blood_limit
-    player.speed_limit = max(0, speed)
-    player.current_speed = player.speed_limit
     player.mana_limit = max(0, mana)
     player.current_mana = player.mana_limit
 
@@ -263,20 +260,20 @@ except ImportError:  # pragma: no cover - 只在直接跑脚本时走到
     import characters as roster
 
 
-def _sheet_limits(sheet: dict[str, Any]) -> tuple[int, int, int]:
-    """角色卡的三维上限（血限/速限/法限）。"""
+def _sheet_limits(sheet: dict[str, Any]) -> tuple[int, int]:
+    """角色卡的血限与法限。"""
     if sheet["mode"] == "rule":
-        return (int(sheet["blood_points"]) * 6,
-                int(sheet["speed_points"]) // 2,     # 2026-11-10：改回2属性点=1速限
-                int(sheet["mana_points"]) // 2)
-    return (int(sheet["blood_limit"]), int(sheet["speed_limit"]),
-            int(sheet["mana_limit"]))
+        return int(sheet["blood_points"]) * 6, int(sheet["mana_points"]) // 2
+    return int(sheet["blood_limit"]), int(sheet["mana_limit"])
 
 
 def _clean_roll(raw: Any) -> dict[str, list[int]]:
-    """保存角色卡时保留「随机三维」的区间（只做展示/再掷，不参与结算）。"""
+    """保存角色卡时保留血限/法限的随机区间（只做展示/再掷，不参与结算）。"""
     if not isinstance(raw, dict):
         return {}
+    unknown = sorted(set(raw) - set(ROLL_FIELDS))
+    if unknown:
+        raise ValueError(f"随机区间包含不支持的字段：{', '.join(unknown)}")
     cleaned: dict[str, list[int]] = {}
     for key, (label, hard_min, hard_max) in ROLL_FIELDS.items():
         pair = raw.get(key)
@@ -327,16 +324,15 @@ def _resolve_consumables(entries: list[Any]) -> list[dict[str, Any]]:
 ROLL_FIELDS = {
     # 字段: (界面名, 下限, 上限)
     "blood": ("血限", 1, MAX_BLOOD_LIMIT),
-    "speed": ("速限", 0, MAX_TIER_LIMIT),
     "mana": ("法限", 0, MAX_TIER_LIMIT),
 }
 
 
 def roll_limits(payload: dict[str, Any] | None = None) -> dict[str, Any]:
-    """随机三维：给每个上限在 [min, max] 区间里等概率取一个整数。
+    """分别在血限和法限的 [min, max] 区间里等概率取一个整数。
 
     用途是 NPC / 造物这类「懒得想数值」的角色卡（）。
-    - `payload["ranges"]` 形如 `{"blood": [30, 120], "speed": [2, 8], "mana": [1, 8]}`；
+    - `payload["ranges"]` 形如 `{"blood": [30, 120], "mana": [1, 8]}`；
       省略的项用缺省区间。
     - 端点包含在内；min > max、越界都直接报错，不悄悄改成合法值。
     - `seed` 可选：给了就按它复现（测试/回放用），没给就真随机。
@@ -345,9 +341,12 @@ def roll_limits(payload: dict[str, Any] | None = None) -> dict[str, Any]:
     ranges = payload.get("ranges") or {}
     if not isinstance(ranges, dict):
         raise ValueError("ranges 必须是对象")
+    unknown = sorted(set(ranges) - set(ROLL_FIELDS))
+    if unknown:
+        raise ValueError(f"随机区间仅支持血限/法限，不接受：{', '.join(unknown)}")
     seed = payload.get("seed")
     rng = random.Random(seed) if seed not in (None, "") else random.Random()
-    defaults = {"blood": (30, 120), "speed": (2, 8), "mana": (1, 8)}
+    defaults = {"blood": (30, 120), "mana": (1, 8)}
     picked: dict[str, int] = {}
     used: dict[str, list[int]] = {}
     for key, (label, hard_min, hard_max) in ROLL_FIELDS.items():
@@ -364,7 +363,6 @@ def roll_limits(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         used[key] = [low, high]
     return {
         "blood_limit": picked["blood"],
-        "speed_limit": picked["speed"],
         "mana_limit": picked["mana"],
         "roll": used,
     }
@@ -383,6 +381,9 @@ def normalize_sheet(payload: dict[str, Any]) -> dict[str, Any]:
     """把请求体/旧存档规范成一张角色卡配方（只校验，不碰引擎）。"""
     if not isinstance(payload, dict):
         raise ValueError("角色卡必须是对象")
+    retired = sorted(RETIRED_SHEET_FIELDS.intersection(payload))
+    if retired:
+        raise ValueError(f"角色卡不接受已退役字段：{', '.join(retired)}")
     name = str(payload.get("name") or "轮回者").strip()[:12] or "轮回者"
     # 角色卡自选阵营（轮回者/怪物）。选了什么阵营，开战就按
     # 那个阵营的逻辑运行——摆位与规则分支都跟阵营走，不按 A/B 槽位硬编码。
@@ -396,37 +397,33 @@ def normalize_sheet(payload: dict[str, Any]) -> dict[str, Any]:
 
     if mode == "rule":
         blood_points = _as_int(payload.get("blood_points", 11), "血限点", 0, 25)
-        speed_points = _as_int(payload.get("speed_points", 8), "速限点", 0, 25)
         mana_points = _as_int(payload.get("mana_points", 6), "法限点", 0, 25)
-        if blood_points + speed_points + mana_points > 25:
-            raise ValueError("规则模式下三项加点之和不能超过 25")
+        if blood_points + mana_points > 25:
+            raise ValueError("规则模式下血限点与法限点之和不能超过 25")
         if mana_points % 2:
             raise ValueError("法限按 2 点一档计价，点数必须是偶数")
-        if speed_points % 2:
-            raise ValueError("速限按 2 点一档计价，点数必须是偶数")
         sheet = {
             "mode": "rule",
-            "blood_points": blood_points, "speed_points": speed_points,
+            "blood_points": blood_points,
             "mana_points": mana_points,
-            "attribute_points": 25 - blood_points - speed_points - mana_points,
+            "attribute_points": 25 - blood_points - mana_points,
         }
     else:
         sheet = {
             "mode": "free",
-            "blood_points": 0, "speed_points": 0, "mana_points": 0,
+            "blood_points": 0, "mana_points": 0,
             "blood_limit": _as_int(payload.get("blood_limit", 90), "血限", 1, MAX_BLOOD_LIMIT),
-            "speed_limit": _as_int(payload.get("speed_limit", 5), "速限", 0, MAX_TIER_LIMIT),
             "mana_limit": _as_int(payload.get("mana_limit", 5), "法限", 0, MAX_TIER_LIMIT),
             "attribute_points": _as_int(payload.get("attribute_points", 0), "属性点池", 0, 999),
         }
-    blood, speed, mana = _sheet_limits({**sheet, "name": name})
+    blood, mana = _sheet_limits({**sheet, "name": name})
     sheet.update({
         "id": str(payload.get("id") or "").strip(),
         "name": name,
         "faction": faction,
         "resonance": resonance,
-        # 规则模式的三个上限是派生值；存下来只为列表/对战展示，不当作独立事实源。
-        "blood_limit": blood, "speed_limit": speed, "mana_limit": mana,
+        # 规则模式的两个上限是派生值；存下来只为列表/对战展示，不当作独立事实源。
+        "blood_limit": blood, "mana_limit": mana,
         "daowen": _check_daowen(_as_name_list(payload.get("daowen"), "道纹")) or ["杀伐"],
         "relics": _check_relics(_as_name_list(payload.get("relics"), "遗物")),
         "consumables": _resolve_consumables(payload.get("consumables") or []),
@@ -504,19 +501,19 @@ def _apply_loadout(engine: GameEngine, sheet: dict[str, Any], region: str,
     if sheet["mode"] == "rule":
         setup = engine.execute_action("setup_attributes", {
             "name": name, "blood_points": sheet["blood_points"],
-            "speed_points": sheet["speed_points"], "mana_points": sheet["mana_points"],
+            "mana_points": sheet["mana_points"],
         })
     else:
-        # 先用一组合法点数过开局流程，再把三个上限直接写成用户要的值。
+        # 先用一组合法点数过开局流程，再把两个上限直接写成用户要的值。
         setup = engine.execute_action("setup_attributes", {
-            "name": name, "blood_points": 25, "speed_points": 0, "mana_points": 0,
+            "name": name, "blood_points": 25, "mana_points": 0,
         })
         if setup.get("success"):
-            blood, speed, mana = _sheet_limits(sheet)
-            _set_limits(engine.state.player, blood, speed, mana)
+            blood, mana = _sheet_limits(sheet)
+            _set_limits(engine.state.player, blood, mana)
             engine.state.attribute_points = int(sheet["attribute_points"])
-            notes.append(f"自由模式：三维 {blood}/{speed}/{mana}（血限/速限/法限）"
-                         f"已直接写入，不经过 25 点预算。")
+            notes.append(f"自由模式：血限/法限 {blood}/{mana} 已直接写入，"
+                         f"不经过 25 点预算。")
     if not setup.get("success"):
         raise ValueError(f"属性分配失败：{setup.get('error')}")
 
@@ -565,8 +562,6 @@ def _apply_loadout(engine: GameEngine, sheet: dict[str, Any], region: str,
                 tags=["怪物自带"]))
         if player.current_mana == 0 and player.mana_limit > 0:
             player.current_mana = player.mana_limit
-        if player.current_speed == 0 and player.speed_limit > 0:
-            player.current_speed = player.speed_limit
         engine.combat.init_monster_shards(player)
         notes.append(f"阵营：A方卡【{name}】是怪物阵营——轮回者侧由你操作的这只"
                      "单位按怪物逻辑运行（痛苦的偏爱、怪物道纹判定等同口径）")
@@ -591,7 +586,7 @@ def _entity_from_sheet(engine: GameEngine, sheet: dict[str, Any],
                        *, name_taken: str = "") -> Any:
     """把一张角色卡造成参战实体，阵营按卡走（）。
 
-    与轮回者侧共用同一套口径：三维直接写上限，道纹/残韵/消耗品挂在该实体上。
+    与轮回者侧共用同一套口径：血限与法限直接写上限，道纹/残韵/消耗品挂在该实体上。
     阵营＝怪物时，实体就是 ``entity_type="怪物"``——引擎的怪物分支（痛苦的偏爱、
     回始回满法力与异变、怪物道纹判定等）全部按实体类型自动生效；碎片按当前
     怪物池口径初始化，与副本怪物同规矩。遗物只挂在实体自己身上（启用槽位
@@ -601,14 +596,13 @@ def _entity_from_sheet(engine: GameEngine, sheet: dict[str, Any],
     from engine.models import Entity
 
     faction = sheet_faction(sheet)
-    blood, speed, mana = _sheet_limits(sheet)
+    blood, mana = _sheet_limits(sheet)
     name = sheet["name"]
     if name_taken and name == name_taken:
         name = f"{name}·B"
     entity = Entity(
         name=name, entity_type=faction,
         blood_limit=blood, current_hp=blood,
-        speed_limit=speed, current_speed=speed,
         mana_limit=mana, current_mana=mana,
     )
     for daowen_name in sheet["daowen"]:
@@ -765,8 +759,8 @@ def start(payload: dict[str, Any]) -> dict[str, Any]:
 
     player = engine.state.player
     notes.append(
-        f"{player.name} · 血限{player.blood_limit} 速限{player.speed_limit} "
-        f"法限{player.mana_limit} · 道纹{len(player.dao_wen)} 种 · "
+        f"{player.name} · 血限{player.blood_limit} 法限{player.mana_limit} "
+        f"· 道纹{len(player.dao_wen)} 种 · "
         f"遗物{len(engine.state.relics)} 件 · 消耗品{len(granted)} 件")
     return {"engine": engine, "notes": notes}
 
@@ -835,8 +829,8 @@ def duel(payload: dict[str, Any]) -> dict[str, Any]:
         notes.append("推演模式：双方都由你操作，B 方回合不使用 AI。")
     _apply_loadout(engine, a_sheet, region, notes)
 
-    # A 方队友：怪物队友进 state.friends，与 [朋友] 同机制——可被选中为攻击
-    # 目标、可挡刀，不占用玩家自己的出手；卡队友同样造成实体进 friends。
+    # A 方队友：怪物队友进 state.friends，与 [朋友] 同机制——可作为合法目标；
+    # 卡队友同样造成实体进 friends。
     if a_teammates:
         engine.state.friends.extend(_monster_entities(engine, a_teammates))
         notes.append(f"A方怪物队友：{'、'.join(a_teammates)}")
@@ -870,7 +864,7 @@ def duel(payload: dict[str, Any]) -> dict[str, Any]:
     if enemy_raizhe_sheets:
         squad: list[Relic] = []
         for card in enemy_raizhe_sheets:
-            blood, _speed, _mana = _sheet_limits(card)
+            blood, _mana = _sheet_limits(card)
             limit = max(0, (blood + 29) // 30)
             defs = dict(GameEngine.RELIC_DEFS)
             squad.extend(
@@ -889,13 +883,13 @@ def duel(payload: dict[str, Any]) -> dict[str, Any]:
 
     notes.append("先手按通用规则判定（法限→血限→当前生命，大者先手）；"
                  "三项全同则随机首手、之后每回合交替。")
-    a_blood, a_speed, a_mana = _sheet_limits(a_sheet)
+    a_blood, a_mana = _sheet_limits(a_sheet)
     notes.append(f"A方 {a_sheet['name']}（{sheet_faction(a_sheet)}）："
-                 f"{a_blood}/{a_speed}/{a_mana}（血限/速限/法限）")
+                 f"{a_blood}/{a_mana}（血限/法限）")
     if b_sheet is not None:
-        b_blood, b_speed, b_mana = _sheet_limits(b_sheet)
+        b_blood, b_mana = _sheet_limits(b_sheet)
         notes.append(f"B方 {b_sheet['name']}（{sheet_faction(b_sheet)}）："
-                     f"{b_blood}/{b_speed}/{b_mana}")
+                     f"{b_blood}/{b_mana}（血限/法限）")
         if b_sheet["relics"] and sheet_faction(b_sheet) == "轮回者":
             enabled = min(len(b_sheet["relics"]), max(0, (b_blood + 29) // 30))
             notes.append(

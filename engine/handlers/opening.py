@@ -73,8 +73,6 @@ class OpeningHandlersMixin:
                 entity_type="员工",
                 blood_limit=math.ceil(pending["blood_limit"] / 2),
                 current_hp=math.ceil(pending["blood_limit"] / 2),
-                attack_count=math.ceil(pending["attack_count"] / 2),
-                attack_power=math.ceil(pending["attack_power"] / 2),
                 is_deployed=False,
             )
             self.state.employees.append(employee)

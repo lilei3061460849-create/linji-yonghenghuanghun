@@ -270,9 +270,8 @@ class DaowenHandlersMixin:
                 calc["freeze_daowen"] = freeze_choices
         except Exception as e:
             return {"success": False, "error": f"道纹计算失败: {str(e)}"}
-        if calc.get("cost_type") == "攻击力" and calc.get("cost_attack", 0) > actor.effective_attack_power():
-            return {"success": False,
-                    "error": f"{name}攻击力代价需要{calc.get('cost_attack', 0)}点，{actor.name}当前有效攻击力为{actor.effective_attack_power()}"}
+        if calc.get("cost_type") == "攻击力":
+            return {"success": False, "error": "攻击力已退役，不能作为道纹代价支付"}
         if calc.get("cost_type") == "失忆" and calc.get("cost", 0) > len(actor.dao_wen):
             return {"success": False,
                     "error": f"失忆{calc.get('cost', 0)}无法支付：{actor.name}仅持有{len(actor.dao_wen)}种道纹"}

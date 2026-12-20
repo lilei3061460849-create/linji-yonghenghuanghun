@@ -1106,14 +1106,14 @@ def test_reincarnator_trade_requires_fair_offer_and_transfers_atomically(tmp_pat
     assert [r.name for r in rival.relics] == ["玩家遗物"]
 
 
-def test_intimidation_temporarily_recruits_rival_then_expires(tmp_path):
+def test_intimidation_with_retired_combat_stats_is_rejected_without_mutation(tmp_path):
     from engine.api import GameEngine
     from engine.models import Entity
 
     engine = GameEngine(db_path=str(tmp_path / "world-intimidation.db"),
                         save_dir=str(tmp_path), rng_seed=137, autosave=False)
-    player = Entity("P", "轮回者", blood_limit=30, current_hp=30, attack_power=10)
-    rival = Entity("R", "轮回者", blood_limit=30, current_hp=5, attack_power=1)
+    player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
+    rival = Entity("R", "轮回者", blood_limit=30, current_hp=5)
     engine.state.player = player
     engine.state.phase = "pre_battle"
     engine.state.enemies = [rival]
@@ -1123,22 +1123,13 @@ def test_intimidation_temporarily_recruits_rival_then_expires(tmp_path):
     world.add_actor(WorldActorState(rival.runtime_id, "R", "enemy", 2, 1,
                                     faction="enemy", mode="autonomous"))
     engine.state.world_state = world.to_dict()
-    engine.dice.auto_roll = lambda key, options, context=None: {
-        "selected": "success", "record": {"selected_index": 0}
-    }
 
     result = engine.execute_action("world_interact", {
         "target_actor_id": rival.runtime_id, "choice": "intimidate",
     })
-    assert result["success"] and result["result"]["accepted"] is True
-    assert rival in engine.state.temp_friends
-    assert rival not in engine.state.enemies
-    assert WorldState.from_dict(engine.state.world_state).actors[rival.runtime_id].faction == "temp_friend"
-
-    waited = engine.execute_action("world_wait", {"turns": 3})
-    assert waited["success"], waited
-    assert rival not in engine.state.temp_friends
-    assert rival in engine.state.enemies
+    assert not result["success"]
+    assert "攻击面板" in result["error"]
+    assert rival in engine.state.enemies and rival not in engine.state.temp_friends
     assert WorldState.from_dict(engine.state.world_state).actors[rival.runtime_id].faction == "enemy"
 
 

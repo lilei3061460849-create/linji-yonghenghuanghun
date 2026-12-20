@@ -36,13 +36,13 @@ ROW = IMPLEMENTED_ROW
 
 @dataclass(frozen=True)
 class DungeonDocument:
-    """索引中的一个副本文档条目。"""
+    """索引中的一个副本文档条目；属性点元数据不等同于怪物面板预算。"""
 
     name: str
     tier: str
     status: str
     path: Path
-    mana_budget: int | None = None
+    attribute_points: int | None = None
     daowen_count: int | None = None
 
 
@@ -60,7 +60,7 @@ def load_dungeon_manifest(index_path: str | Path = DEFAULT_INDEX) -> list[Dungeo
                 tier=tier or "一阶",
                 status="已实现",
                 path=index.parent / target,
-                mana_budget=int(budget),
+                attribute_points=int(budget),
                 daowen_count=int(count),
             ))
             continue
@@ -73,7 +73,7 @@ def load_dungeon_manifest(index_path: str | Path = DEFAULT_INDEX) -> list[Dungeo
                 tier="一阶",
                 status="已实现",
                 path=index.parent / target,
-                mana_budget=int(budget),
+                attribute_points=int(budget),
                 daowen_count=int(count),
             ))
             continue

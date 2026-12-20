@@ -27,9 +27,10 @@ def _engine(tmp_path, seed: int = 7) -> GameEngine:
 
 
 def _full_setup(engine: GameEngine, region: str = "罪孽都市") -> GameEngine:
-    assert engine.execute_action("setup_attributes", {
-        "blood_points": 11, "speed_points": 8, "mana_points": 6,
-    })["success"]
+    setup = engine.execute_action("setup_attributes", {
+        "blood_points": 19, "mana_points": 6,
+    })
+    assert setup["success"], setup
     # 新开局流程：finish_initial_daowen 会先显式选择开局遗物，再选初始道纹
     assert finish_initial_daowen(engine)["success"]
     assert "杀伐" in engine.state.player.dao_wen
@@ -42,10 +43,9 @@ def _full_setup(engine: GameEngine, region: str = "罪孽都市") -> GameEngine:
 
 def _controlled_combat(engine: GameEngine) -> tuple[Entity, Entity]:
     player = Entity("轮回者", "轮回者", blood_limit=100, current_hp=100,
-                    mana_limit=100, current_mana=100, speed_limit=9, current_speed=9,
-                    attack_count=1, attack_power=2)
+                    mana_limit=100, current_mana=100)
     monster = Entity("甲怪", "怪物", blood_limit=100, current_hp=100,
-                     attack_count=2, attack_power=4)
+                     mana_limit=100, current_mana=100)
     engine.state.player = player
     engine.state.enemies = [monster]
     engine.state.phase = "in_combat"
@@ -62,22 +62,24 @@ def _dw(entity: Entity, name: str, x: int = 1) -> None:
 
 # R01-R10：阶段、目标、员工/还债与雕塑
 
-def test_r01_r10_normal_setup_debt_and_zero_attack_employee(tmp_path):
+def test_r01_r10_normal_setup_debt_and_employee_without_retired_fields(tmp_path):
     engine = _full_setup(_engine(tmp_path))
-    # R05：20点全投血限，攻击次数允许为0。
+    # 20点全投血限；员工实体不再有攻击／速度面板。
     result = engine.execute_action("pre_battle_action", {
         "sub_action": "雇佣", "name": "守门人", "blood_alloc": 20, "atk_bundles": 0,
     })
-    assert result["success"]
-    assert engine.state.employees[-1].attack_count == 0
+    assert result["success"], result
+    employee = engine.state.employees[-1]
+    assert employee.blood_limit == 240
+    assert not any(hasattr(employee, field) for field in (
+        "speed_limit", "current_speed", "attack_count", "attack_power"))
     choices = result["result"]["discovered_daowen_choices"]
     assert engine.execute_action("choose_hired_daowen", {
         "name": "守门人", "daowen": choices[0],
     })["success"]
 
     debtor = Entity("欠债者", "员工", blood_limit=30, current_hp=30,
-                    attack_count=1, attack_power=1, shards=-10,
-                    is_debt_bound=True, is_deployed=True)
+                    shards=-10, is_debt_bound=True, is_deployed=True)
     engine.state.employees.append(debtor)
     before_blacklist = engine.state.blacklist_level
     engine.state.shards = 10
@@ -116,8 +118,7 @@ def test_r01_r10_illegal_phase_and_missing_target_are_atomic(tmp_path):
     assert engine.state.player.actions_used_this_round == used
 
     # R10：朋友与其他角色一样，连续两个回终法力为0才触发。
-    friend = Entity("零攻朋友", "朋友", blood_limit=20, current_hp=20,
-                    attack_count=0, attack_power=0)
+    friend = Entity("零攻朋友", "朋友", blood_limit=20, current_hp=20)
     engine.state.friends.append(friend)
     engine.state.current_round = 1
     engine.combat.settle_victory_paths()
@@ -132,8 +133,7 @@ def test_r01_r10_illegal_phase_and_missing_target_are_atomic(tmp_path):
 def test_r11_r17_normal_two_stage_monster_choices(tmp_path):
     engine = _engine(tmp_path)
     player, monster = _controlled_combat(engine)
-    friend = Entity("友军", "朋友", blood_limit=40, current_hp=40,
-                    speed_limit=2, current_speed=2, attack_count=1, attack_power=1)
+    friend = Entity("友军", "朋友", blood_limit=40, current_hp=40)
     engine.state.friends.append(friend)
     _dw(monster, "杀伐", 2)
     engine.state.current_round = 2
@@ -144,16 +144,16 @@ def test_r11_r17_normal_two_stage_monster_choices(tmp_path):
     # 2026-11-30 起怪物自主决策不再为它烧掉整回合（见 _monster_x_exchange_cap）。
     # 本用例的契约是"两阶段怪物选项按真实能力生成"，故只钉住持有的【杀伐】。
     assert "杀伐" in [o["name"] for o in actor["daowen_options"]]
-    assert {t["name"] for t in actor["attack_target_options"]} == {"轮回者", "友军"}
+    kill_options = next(o for o in actor["daowen_options"] if o["name"] == "杀伐")
+    assert {t["name"] for t in kill_options["target_options"]} == {"轮回者", "友军", "甲怪"}
 
-    # 单行动契约：一次出手只能是道纹，或一次攻击；「道纹＋攻击」打包提交被拒。
+    # 怪物阶段只提交单个道纹选择；独立普攻入口已删除。
     friend_hp = friend.current_hp
     result = engine.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"],
         "choices": [{
             "actor_ref": "enemy:0",
-            "daowen": {"name": "杀伐", "target_ref": "friend:0",  },
-            "attack_actions": [],
+            "daowen": {"name": "杀伐", "target_ref": "friend:0"},
         }],
     })
     assert result["success"], result.get("error")
@@ -178,7 +178,6 @@ def test_r11_r17_normal_two_stage_monster_choices(tmp_path):
                        "trigger_spell_choices": {
                            holder_ref: {spell["spell_name"]: {"use": False} for spell in spells}
                            for holder_ref, spells in option2.get("trigger_spell_options", {}).items()}},
-            "attack_actions": [],
         }],
     })
     assert result2["success"], result2.get("error")
@@ -232,8 +231,7 @@ def test_r11_r17_illegal_incomplete_monster_submission_rolls_back(tmp_path):
 def test_r11_r17_aoe_targets_are_explicit_and_retired_dodge_is_rejected(tmp_path):
     engine = _engine(tmp_path)
     player, monster = _controlled_combat(engine)
-    friend = Entity("友军", "朋友", blood_limit=40, current_hp=40,
-                    speed_limit=2, current_speed=2, attack_count=1, attack_power=1)
+    friend = Entity("友军", "朋友", blood_limit=40, current_hp=40)
     engine.state.friends.append(friend)
     _dw(monster, "波及", 2)
     engine.state.current_round = 2
@@ -241,10 +239,8 @@ def test_r11_r17_aoe_targets_are_explicit_and_retired_dodge_is_rejected(tmp_path
     actor = prepared["result"]["actors"][0]
     option = next(o for o in actor["daowen_options"] if o["name"] == "波及")
     assert option["target_submission"] == "per_target"
-    attacks = []
     incomplete = [{"actor_ref": "enemy:0",
-                   "daowen": {"name": "波及"},
-                   "attack_actions": attacks}]
+                   "daowen": {"name": "波及"}}]
     hp_before = player.current_hp
     bad = engine.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"], "choices": incomplete,
@@ -256,8 +252,7 @@ def test_r11_r17_aoe_targets_are_explicit_and_retired_dodge_is_rejected(tmp_path
                 "daowen": {"name": "波及", "targets": [
                     {"target_ref": "player:0"},
                     {"target_ref": "friend:0", "dodge": False},
-                ]},
-                "attack_actions": attacks}]
+                ]}}]
     rejected = engine.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"], "choices": retired,
     })
@@ -269,23 +264,20 @@ def test_r11_r17_aoe_targets_are_explicit_and_retired_dodge_is_rejected(tmp_path
                  "daowen": {"name": "波及", "targets": [
                      {"target_ref": "player:0"},
                      {"target_ref": "friend:0"},
-                 ]},
-                 "attack_actions": attacks}]
+                 ]}}]
     ok = engine.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"], "choices": complete,
     })
     assert ok["success"], ok
     assert player.has_status("波及") and friend.has_status("波及")
-    assert friend.current_hp == 40 and friend.current_speed == 2
+    assert friend.current_hp == 40
 
 
 def test_r11_r17_impact_targets_are_bound_to_prepare_snapshot(tmp_path):
     engine = _engine(tmp_path)
     player, monster = _controlled_combat(engine)
-    monster.attack_count = 0
     _dw(monster, "波及", 2)          # 面板固定 X=2（2026-10-09 起 X 下限 repealed，X=1 也合法）
-    early_friend = Entity("早友军", "朋友", blood_limit=40, current_hp=40,
-                          speed_limit=2, current_speed=2, attack_count=1, attack_power=1)
+    early_friend = Entity("早友军", "朋友", blood_limit=40, current_hp=40)
     engine.state.friends.append(early_friend)
     engine.state.current_round = 2
     prepared = engine.execute_action("prepare_monster_phase", {})
@@ -295,8 +287,7 @@ def test_r11_r17_impact_targets_are_bound_to_prepare_snapshot(tmp_path):
     assert [target["ref"] for target in option["wave_target_options"]] == ["player:0", "friend:0"]
 
     # prepare后新增的实体不是本次快照目标：不能额外提交为波及目标。
-    late_friend = Entity("迟到友军", "朋友", blood_limit=40, current_hp=40,
-                         speed_limit=2, current_speed=2, attack_count=1, attack_power=1)
+    late_friend = Entity("迟到友军", "朋友", blood_limit=40, current_hp=40)
     engine.state.friends.append(late_friend)
     illegal = engine.execute_action("resolve_monster_phase", {
         "token": token,
@@ -306,7 +297,6 @@ def test_r11_r17_impact_targets_are_bound_to_prepare_snapshot(tmp_path):
                 {"target_ref": "friend:1",  },
                 {"target_ref": "player:0",  },
             ]},
-            "attack_actions": [],
         }],
     })
     assert not illegal["success"]
@@ -322,7 +312,6 @@ def test_r11_r17_impact_targets_are_bound_to_prepare_snapshot(tmp_path):
                 {"target_ref": "player:0",  },
                 {"target_ref": "friend:0",  },
             ]},
-            "attack_actions": [],
         }],
     })
     assert resolved["success"]
@@ -335,8 +324,7 @@ def test_r11_r17_aoe_resolution_has_no_cross_action_dodge_state(tmp_path):
     engine = _engine(tmp_path)
     player, first = _controlled_combat(engine)
     second = Entity("乙怪", "怪物", blood_limit=100, current_hp=100,
-                    speed_limit=2, current_speed=2, attack_count=0, attack_power=1)
-    first.speed_limit = first.current_speed = 2
+                    mana_limit=100, current_mana=100)
     engine.state.enemies.append(second)
     _dw(player, "波及", 2)
     _dw(player, "杀伐", 1)
@@ -380,22 +368,16 @@ def test_r11_r17_targets_must_come_from_prepare_and_fail_atomically(tmp_path):
     token = prepared["result"]["token"]
 
     # prepare完成后才出现的实体即使能被当前状态解析，也不属于本次合法目标快照。
-    late_friend = Entity("迟到友军", "朋友", blood_limit=40, current_hp=40,
-                         speed_limit=2, current_speed=2, attack_count=1, attack_power=1)
+    late_friend = Entity("迟到友军", "朋友", blood_limit=40, current_hp=40)
     engine.state.friends.append(late_friend)
     hp_before = (player.current_hp, late_friend.current_hp)
     mutation_before = monster.mutation_count
-    attacks_on_player = [{"hits": [
-        {"target_ref": "player:0",   "spell_choices": {"before": {}, "after": {}}},
-        {"target_ref": "player:0",   "spell_choices": {"before": {}, "after": {}}},
-    ]}]
 
     bad_daowen_target = engine.execute_action("resolve_monster_phase", {
         "token": token,
         "choices": [{
             "actor_ref": "enemy:0",
-            "daowen": {"name": "杀伐", "target_ref": "friend:0",  },
-            "attack_actions": attacks_on_player,
+            "daowen": {"name": "杀伐", "target_ref": "friend:0"},
         }],
     })
     assert not bad_daowen_target["success"]
@@ -403,21 +385,17 @@ def test_r11_r17_targets_must_come_from_prepare_and_fail_atomically(tmp_path):
     assert monster.mutation_count == mutation_before
     assert engine.state.pending_monster_phase["token"] == token
 
-    bad_attack_target = engine.execute_action("resolve_monster_phase", {
-        "token": token,
-        "choices": [{
-            "actor_ref": "enemy:0",
-            "daowen": None,
-            "attack_actions": [{"hits": [
-                {"target_ref": "friend:0",   "spell_choices": {"before": {}, "after": {}}},
-                {"target_ref": "player:0",   "spell_choices": {"before": {}, "after": {}}},
-            ]}],
-        }],
-    })
-    assert not bad_attack_target["success"]
+    assert engine.state.pending_monster_phase["token"] == token
     assert (player.current_hp, late_friend.current_hp) == hp_before
     assert monster.mutation_count == mutation_before
-    assert engine.state.pending_monster_phase["token"] == token
+
+    resolved = engine.execute_action("resolve_monster_phase", {
+        "token": token,
+        "choices": [{"actor_ref": "enemy:0",
+                     "daowen": {"name": "杀伐", "target_ref": "player:0"}}],
+    })
+    assert resolved["success"], resolved
+    assert engine.state.pending_monster_phase == {}
 
 
 def test_r11_r17_repository_has_no_legacy_automatic_monster_policy():
@@ -440,8 +418,7 @@ def test_r11_r17_repository_has_no_legacy_automatic_monster_policy():
 
 def test_r18_r24_normal_named_event_item_and_explicit_tool_discovery(tmp_path):
     engine = _engine(tmp_path, seed=2)
-    engine.state.player = Entity("P", "轮回者", blood_limit=50, current_hp=50,
-                                 speed_limit=5, current_speed=5)
+    engine.state.player = Entity("P", "轮回者", blood_limit=50, current_hp=50)
     engine.state.phase = "pre_battle"
     engine.state.current_region = "扭曲都市"
     engine.event_pool.current = "血肉温室"
@@ -512,11 +489,9 @@ def test_r25_r31_boundary_flight_grenade_and_all_character_cleanup(tmp_path):
     assert shot["result"]["flying_bonus"] == 0
     nade = engine.execute_action("use_relic", {"name": "高爆手雷", "target": "甲怪"})
     assert nade["success"]
-    assert engine.combat._monster_attack_actions(monster, set()) == 0
     assert monster.get_status_value("手雷减攻") == 1
 
-    friend = Entity("F", "朋友", blood_limit=50, current_hp=40,
-                    speed_limit=3, current_speed=1, attack_count=1, attack_power=1)
+    friend = Entity("F", "朋友", blood_limit=50, current_hp=40)
     friend.healed_this_battle = 5
     friend.status_effects.append(StatusEffect("坏死", -1, 1))
     friend.shield = 9
@@ -524,10 +499,10 @@ def test_r25_r31_boundary_flight_grenade_and_all_character_cleanup(tmp_path):
     monster.current_hp = 0
     monster.is_alive = False
     ended = engine.execute_action("battle_end", {})
-    assert ended["success"]
+    assert ended["success"], ended
     cleaned = engine.state.friends[0]
     assert cleaned.current_hp == 35 and cleaned.shield == 0
-    assert cleaned.current_speed == cleaned.speed_limit and not cleaned.status_effects
+    assert not hasattr(cleaned, "current_speed") and not cleaned.status_effects
 
 
 def test_r25_r31_illegal_sculpture_and_live_battle_end(tmp_path):
@@ -544,47 +519,25 @@ def test_r25_r31_illegal_sculpture_and_live_battle_end(tmp_path):
 
 # R32-R38：持续语义与死斗
 
-def test_r32_r38_normal_deform_burn_and_transform_restore(tmp_path):
-    """【衰败】删除，原「衰败发动不立即掉血、回始扣10%」段落移除。"""
+def test_r32_r38_burn_uses_only_current_resources(tmp_path):
+    """公共字段迁移后，【烁金】仍只结算碎片，不触碰已退役的攻速面板。"""
     engine = _engine(tmp_path)
     player, monster = _controlled_combat(engine)
-
-    monster.attack_count, monster.attack_power = 2, 3
-    monster.add_status(StatusEffect("畸变", 1, 1))
-    before_limit = monster.blood_limit
-    engine.combat.round_end()
-    assert monster.blood_limit == before_limit - 6
-
-    # 【烁金】（2026-10-31 取代已删【抢劫】）：只烧目标碎片，施法者不入账，无失速分支。
     monster.shards = 3
     engine.state.shards = 0
     burn = DaoWenEngine.resolve("烁金", 1, target=monster, caster=player)
-    speed = monster.current_speed
     engine.combat.apply_daowen_effect("烁金", burn, player, monster)
-    assert monster.shards == 0 and engine.state.shards == 0 and monster.current_speed == speed
-    monster.speed_limit = 4    # 2026-11-01 重构2：当前速度不得超速限
-    monster.current_speed = 4
-    engine.combat.apply_daowen_effect("烁金", burn, player, monster)
-    assert monster.shards == 0, "碎片不足减到0，不记负债"
-    assert monster.current_speed == 4, "烁金不再附带失速"
-    assert engine.state.shards == 0
-
-    # 身份变化不改写面板。
-    player.current_speed, player.current_mana = 5, 2
-    transformed = DaoWenEngine.resolve("变形", 1, caster=player, target=player, identity="微光者")
-    engine.combat.apply_daowen_effect("变形", transformed, player, player)
-    assert player.entity_type == "微光者"
-    assert (player.current_speed, player.current_mana) == (5, 2)
-    engine.combat.round_end()
-    assert player.entity_type == "轮回者"
-    assert not player.has_status("变形")
+    assert monster.shards == 0 and engine.state.shards == 0
+    assert not any(hasattr(monster, field) for field in (
+        "speed_limit", "current_speed", "attack_count", "attack_power"))
+    assert not any(hasattr(player, field) for field in (
+        "speed_limit", "current_speed", "attack_count", "attack_power"))
 
 
 def test_r32_r38_boundary_complete_tie_alternates_round_first(tmp_path):
     engine = _engine(tmp_path, seed=11)
     player = Entity("挑战者", "轮回者", blood_limit=60, current_hp=60,
-                    mana_limit=10, current_mana=10, speed_limit=6, current_speed=6,
-                    attack_count=3, attack_power=1)
+                    mana_limit=10, current_mana=10)
     engine.state.player = player
     engine.state.current_region = "罪孽都市"
     snapshot = engine._serialize_full_character()

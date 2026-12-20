@@ -9,9 +9,10 @@
 事件/雇佣面板（追求者/医生等）经裁定⑤豁免属性点约束，仅列参照数值。
 用法: python sim/audit_monsters.py
 """
-import sys, os, math
+import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.monsters import parse_monster_pool
+from sim.monster_budget import TIER1_MONSTER_ATTRIBUTE_BUDGET, panel_cost
 
 # 道纹池（正文：道纹体系两闭环=通用核心14；道纹归属规则=原始7+转化19；各副本专属8）
 CORE = {"杀伐","再生","庇护","固执","连击","波及","透支","贯穿","束缚","封印"}
@@ -26,7 +27,6 @@ REGION_EXCLUSIVE = {
     "龙心谷":   {"加害","龙鳞","逆鳞","裂变","背负","伤痕"},   # 2026-10-11 删【嫁祸】
 }
 
-TIER1_MONSTER_ATTRIBUTE_BUDGET = 50
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -45,11 +45,6 @@ def tier1_monsters():
         if region in REGION_EXCLUSIVE
         for monster in monsters
     ]
-
-
-def panel_cost(blood_limit, mana_limit):
-    """成本＝⌈血限/6⌉＋2×法限；现行面板不含速度、攻次或攻力字段。"""
-    return math.ceil(blood_limit / 6) + 2 * mana_limit
 
 
 def audit():

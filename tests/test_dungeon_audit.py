@@ -10,6 +10,8 @@ import importlib.util
 import os
 import sys
 
+from sim.monster_budget import panel_cost as shared_panel_cost
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
@@ -38,6 +40,10 @@ PENDING_DW_GAPS = {
     # 用户口径：整体大改前不新增道路，故空缺先登记、是否补位待定；补位后从本集合移除。
     # （同期 沉沦海/潜水员 面板道纹清零，但它是[员工]面板、不在本审计口径内。）
 }
+
+
+def test_tier2_audit_uses_shared_panel_cost_formula():
+    assert ad.panel_cost is shared_panel_cost
 
 
 def test_tier2_dungeon_panels_all_compliant():

@@ -1031,21 +1031,8 @@ class CombatHandlersMixin:
         for ally in self.state.friends + self.state.employees + self.state.temp_friends:
             ally.has_retreated = False
 
-        # 伙伴成长：每存活过一场战斗的[朋友]/[员工]，攻击次数+1（上限9）；达到9后改为攻击力+1。
-        # 未部署的员工不参战，不成长；已命零/已离队的不成长。
+        # 旧伙伴成长只修改已退役的攻击面板，不再结算或迁移。
         grown = []
-        for ally in self.state.friends + self.state.employees:
-            if not ally.is_alive or ally.is_debt_bound:
-                continue
-            if ally.entity_type == "员工" and id(ally) not in _battled_ids and ally not in self.state.friends:
-                # 待命员工未上场，不累计战斗历练（以重置前记录的参战集合为准）
-                continue
-            if ally.attack_count < 9:
-                ally.attack_count += 1
-                grown.append(f"{ally.name}:攻击次数{ally.attack_count}")
-            else:
-                ally.attack_power += 1
-                grown.append(f"{ally.name}:攻击力{ally.attack_power}")
 
         # 2026-10-11：【苍白之花】重做为「当前法力可超出[法限]」的被动。
 
