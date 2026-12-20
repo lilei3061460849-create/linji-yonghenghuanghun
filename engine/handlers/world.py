@@ -17,7 +17,7 @@ from ..action_registry import ACTION_REGISTRY
 from ..consumables import WING_MODES, make_wing_item
 from ..events import TWISTED_TOOL_LIBRARY
 from ..models import Consumable, DaoWenInstance, Entity, LongJiXin, Relic
-from ..npc_consumables import auto_use_consumables, tick_world_item_statuses
+from ..npc_consumables import tick_world_item_statuses
 from ..world import (ALLY_KINDS, ALLY_SUGGESTION_RANGE, ALLY_SUGGESTIONS,
                      WorldActorState, WorldState, suggestion_acceptance_percent)
 from ..yaoguai import BANNER_CAPACITY, BANNER_NAME, find_owned_yaoguai, owned_yaoguai
@@ -366,7 +366,11 @@ class WorldHandlersMixin:
         return None
 
     def _resolve_world_npc_encounters(self, world: WorldState) -> list[dict]:
-        """NPC之间的遭遇由现有攻击结算器逐个世界回合自动推进；玩家遭遇仍交给玩家操作。"""
+        """推进非战斗世界状态；不在地图层直接替NPC执行攻击。
+
+        延迟伤害与世界物品时钟保留各自的统一结算入口。旧存档中残留的
+        NPC-only遭遇仅结束登记，不补打攻击、不改写成其他伤害行为。
+        """
         player_id = next((actor_id for actor_id, actor in world.actors.items()
                           if actor.kind == "player"), None)
         entities = ([self.state.player] if self.state.player else [])
@@ -374,8 +378,7 @@ class WorldHandlersMixin:
             entities.extend(getattr(self.state, group_name, []) or [])
         entity_by_id = {entity.runtime_id: entity for entity in entities if entity is not None}
         tick_world_item_statuses(self.state, entity_by_id.values(), world.clock.turn)
-        # 地图互战以世界回合为轮次；延后的部分在下一世界回合造成普通伤害，
-        # 也可再被沙漏延后。先取出本回合的伤害，避免把下一回合提前到当场。
+
         deferred_due = []
         for entity in entity_by_id.values():
             if entity is self.state.player:
@@ -392,75 +395,18 @@ class WorldHandlersMixin:
                 actor.alive = bool(entity.is_alive and not entity.is_departed)
             world.record("npc_hourglass_damage", entity.runtime_id,
                          amount=sum(entry["amount"] for entry in entries), alive=entity.is_alive)
+
         resolved = []
         for encounter in list(world.encounters.values()):
             if not encounter.active or player_id in encounter.participants:
                 continue
-            participants = [world.actors.get(actor_id) for actor_id in encounter.participants]
-            participants = [actor for actor in participants if actor is not None and actor.alive]
-            if len(participants) < 2:
-                world.finish_encounter(encounter.encounter_id, "npc_encounter_ended")
-                resolved.append({"encounter_id": encounter.encounter_id, "status": "ended"})
-                continue
-            for attacker_actor in participants:
-                if not encounter.active or not attacker_actor.alive:
-                    continue
-                attacker = entity_by_id.get(attacker_actor.actor_id)
-                if attacker is None or not attacker.is_alive or attacker.is_departed:
-                    attacker_actor.alive = False
-                    continue
-                targets = [actor for actor in participants
-                           if actor.alive and actor.actor_id != attacker_actor.actor_id
-                           and world._hostile_pair(attacker_actor, actor)]
-                if not targets:
-                    continue
-                target_actor = min(
-                    targets,
-                    key=lambda actor: (
-                        entity_by_id[actor.actor_id].current_hp
-                        / max(1, entity_by_id[actor.actor_id].blood_limit)
-                        if actor.actor_id in entity_by_id else 1.0,
-                        actor.actor_id))
-                target = entity_by_id.get(target_actor.actor_id)
-                if target is None or not target.is_alive:
-                    target_actor.alive = False
-                    continue
-                item_logs = auto_use_consumables(
-                    self.combat, attacker,
-                    [entity_by_id[a.actor_id] for a in targets if a.actor_id in entity_by_id])
-                for item_log in item_logs:
-                    world.record("npc_consumable_used", attacker_actor.actor_id,
-                                 item=item_log["item"], uses_remaining=item_log["uses_remaining"],
-                                 detail=item_log["detail"])
-                for participant in participants:
-                    entity = entity_by_id.get(participant.actor_id)
-                    if entity is not None:
-                        participant.alive = bool(entity.is_alive and not entity.is_departed)
-                # 一名单位在一个世界回合内按其攻击次数行动；不额外推进世界时间。
-                for hit_index in range(max(1, int(getattr(attacker, "attack_count", 0)))):
-                    if not attacker.is_alive or not target.is_alive:
-                        break
-                    self.combat.resolve_attack(
-                        attacker, target, hit_index=hit_index, is_must_hit=False,
-                        dodge=False, parry=False,
-                        spell_choices={"before": {}, "after": {}})
-                target_actor.alive = bool(target.is_alive and not target.is_departed)
-                attacker_actor.alive = bool(attacker.is_alive and not attacker.is_departed)
-                world.record("npc_skirmish_attack", attacker_actor.actor_id,
-                             target_actor_id=target_actor.actor_id,
-                             target_hp=target.current_hp, target_alive=target_actor.alive)
-            survivors = [world.actors[actor_id] for actor_id in encounter.participants
-                         if actor_id in world.actors and world.actors[actor_id].alive
-                         and actor_id in entity_by_id and entity_by_id[actor_id].is_alive]
-            survivor_sides = {actor.faction for actor in survivors}
-            if len(survivor_sides) <= 1:
-                world.finish_encounter(encounter.encounter_id, "npc_skirmish_resolved")
-                world.record("npc_skirmish_resolved", survivors[0].actor_id if survivors else None,
-                             encounter_id=encounter.encounter_id,
-                             survivors=[actor.actor_id for actor in survivors])
-                resolved.append({"encounter_id": encounter.encounter_id,
-                                 "status": "resolved",
-                                 "survivors": [actor.actor_id for actor in survivors]})
+            # Compatibility cleanup only: an old NPC-only encounter must not stall
+            # the map after its unauthorized direct-attack resolver is removed.
+            world.finish_encounter(encounter.encounter_id, "npc_direct_attack_removed")
+            resolved.append({"encounter_id": encounter.encounter_id,
+                             "status": "cancelled",
+                             "reason": "npc_direct_attack_removed"})
+
         for entity in entity_by_id.values():
             if entity is self.state.player:
                 continue

@@ -187,7 +187,7 @@ def test_monster_item_failure_rolls_back_item_damage_and_resources(monkeypatch):
     assert result["success"], result
 
 
-def test_map_npc_vs_npc_uses_actual_world_hostility(tmp_path):
+def test_map_npc_vs_npc_does_not_use_world_attack_bypass(tmp_path):
     from engine.api import GameEngine
     from engine.world import WorldState, WorldClock, WorldActorState
     from tests.test_open_world import _open_map
@@ -197,16 +197,21 @@ def test_map_npc_vs_npc_uses_actual_world_hostility(tmp_path):
     a = Entity("A", "轮回者", blood_limit=100, current_hp=100)
     b = Entity("B", "怪物", blood_limit=20, current_hp=20)
     a.consumables = [item("反怪物电击枪")]
-    e.state.enemies = [a, b]  # same combat-side list, but hostile *world* factions
+    e.state.enemies = [a, b]
     world = WorldState(clock=WorldClock(), map=_open_map())
     for entity, kind, faction, pos in [(e.state.player, "player", "player", (1, 1)),
                                        (a, "enemy", "enemy", (3, 3)), (b, "enemy", "monster", (4, 3))]:
         world.add_actor(WorldActorState(entity.runtime_id, entity.name, kind, *pos, faction=faction))
-    encounter = world.start_encounter([a.runtime_id, b.runtime_id], (4, 3))
+    assert world.detect_adjacent_encounters() == []
+
+    before_a, before_b = a.current_hp, b.current_hp
     e._resolve_world_npc_encounters(world)
-    assert not b.is_alive and not encounter.active
-    assert a.consumables[0].current_uses == 1 and e.state.player.current_hp == 100
-    assert any(log["type"] == "npc_consumable_used" for log in world.event_log)
+    assert a.is_alive and b.is_alive
+    assert (a.current_hp, b.current_hp) == (before_a, before_b)
+    assert a.consumables[0].current_uses == 2
+    assert e.state.player.current_hp == 100
+    assert not any(log["type"] in {"npc_skirmish_attack", "npc_consumable_used"}
+                   for log in world.event_log)
 
 
 def test_npc_consumption_survives_entity_save_encoding(tmp_path):

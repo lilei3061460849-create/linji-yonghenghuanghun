@@ -218,15 +218,18 @@ def test_entering_adjacency_triggers_neutral_interaction_once():
     assert len(third["new_interactions"]) == 1
 
 
-def test_monsters_are_hostile_to_other_reincarnators_not_only_the_player():
+def test_npc_hostility_does_not_create_world_layer_combat():
     world = WorldState(clock=WorldClock(), map=_open_map())
-    world.add_actor(WorldActorState("m", "怪物", "enemy", 1, 1,
-                                    faction="monster", mode="manual"))
-    world.add_actor(WorldActorState("r", "其他轮回者", "enemy", 2, 1,
-                                    faction="enemy", mode="manual"))
-    encounters = world.detect_adjacent_encounters()
-    assert len(encounters) == 1
-    assert set(world.encounters[encounters[0]].participants) == {"m", "r"}
+    monster = WorldActorState("m", "怪物", "enemy", 1, 1,
+                              faction="monster", mode="manual")
+    rival = WorldActorState("r", "其他轮回者", "enemy", 2, 1,
+                            faction="enemy", mode="manual")
+    world.add_actor(monster)
+    world.add_actor(rival)
+
+    assert world._hostile_pair(monster, rival), "世界阵营仍可用于情报/关系判定"
+    assert world.detect_adjacent_encounters() == [], (
+        "NPC-only敌对关系不得由世界层直接启动攻击/战斗旁路")
 
 
 def test_monsters_never_receive_attack_outcome_against_merchant():
@@ -590,9 +593,9 @@ def test_world_initialize_rejects_invalid_reincarnator_count(tmp_path):
     assert "4～8" in result["error"]
 
 
-def test_npc_only_world_encounters_use_combat_engine_and_do_not_stall(tmp_path):
+def test_npc_only_world_encounters_do_not_attack_and_legacy_entries_are_closed(tmp_path):
     from engine.api import GameEngine
-    from engine.models import Entity
+    from engine.models import Entity, Consumable
 
     engine = GameEngine(db_path=str(tmp_path / "npc-skirmish.db"),
                         save_dir=str(tmp_path), rng_seed=139, autosave=False)
@@ -601,6 +604,7 @@ def test_npc_only_world_encounters_use_combat_engine_and_do_not_stall(tmp_path):
                    attack_count=1, attack_power=20, current_mana=20, mana_limit=20)
     monster = Entity("M", "怪物", blood_limit=5, current_hp=5,
                      attack_count=1, attack_power=1, current_mana=1, mana_limit=1)
+    rival.consumables = [Consumable("反怪物电击枪", "", 1, 1)]
     engine.state.player = player
     engine.state.enemies = [rival, monster]
     world = WorldState(clock=WorldClock(), map=_open_map())
@@ -610,14 +614,23 @@ def test_npc_only_world_encounters_use_combat_engine_and_do_not_stall(tmp_path):
                                     faction="enemy", mode="autonomous"))
     world.add_actor(WorldActorState(monster.runtime_id, "M", "enemy", 4, 3,
                                     faction="monster", mode="autonomous"))
+
+    assert world.detect_adjacent_encounters() == []
+    # 仅用于清理旧存档里可能存在的NPC-only遭遇；不得补算攻击或NPC物品动作。
     encounter = world.start_encounter(
         [rival.runtime_id, monster.runtime_id], world.actors[monster.runtime_id].position)
-
+    rival_hp, monster_hp = rival.current_hp, monster.current_hp
     resolved = engine._resolve_world_npc_encounters(world)
-    assert resolved and resolved[0]["encounter_id"] == encounter.encounter_id
+
+    assert resolved == [{"encounter_id": encounter.encounter_id,
+                         "status": "cancelled",
+                         "reason": "npc_direct_attack_removed"}]
     assert not encounter.active
-    assert monster.is_alive is False
-    assert world.actors[monster.runtime_id].alive is False
+    assert rival.is_alive and monster.is_alive
+    assert (rival.current_hp, monster.current_hp) == (rival_hp, monster_hp)
+    assert rival.consumables[0].current_uses == 1
+    assert not any(log["type"] == "npc_skirmish_attack" for log in world.event_log)
+    assert not any(log["type"] == "npc_consumable_used" for log in world.event_log)
 
 
 def test_autonomous_reincarnator_collects_shard_cache_on_its_cell(tmp_path):
