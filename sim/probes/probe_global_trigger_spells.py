@@ -94,7 +94,7 @@ def _spell_choices_for(candidates, spell_name, x, target_ref):
         for entry in entries:
             if entry["spell_name"] == spell_name:
                 # 每个决策槽位一条；老探针只提交一轮，故上限写1
-                submitted = [{"x": x, "target_ref": target_ref, "dodge": False}
+                submitted = [{"x": x, "target_ref": target_ref, }
                              for _ in entry["steps"]]
                 holder_choices[entry["spell_name"]] = {"use": True, "steps": submitted,
                                                        "max_iterations": 1}
@@ -328,7 +328,7 @@ def probe_enemy_round_end():
     hits = []
     for _ in range(a["base_hits_per_attack"]):
         target_opt = a["attack_target_options"][0]
-        hits.append({"target_ref": target_opt["ref"], "dodge": False, "blood_shadow": False,
+        hits.append({"target_ref": target_opt["ref"],
                      "spell_choices": _decline_all_spell_choices(target_opt)})
     choices = single_actor_choices(a, engine=e)
     candidates = e.combat.prepare_global_trigger_spells("敌回终")

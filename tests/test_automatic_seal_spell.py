@@ -94,8 +94,7 @@ def test_automatic_seal_spell_does_not_need_manual_spell_choices():
     assert begin_round(e)["success"]
     # 单行动契约：一轮一次出手；这一手打完后「自身回合结束」法术即自动结算。
     r = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1,
-                                        "target_ref": "enemy:0", "dodge": False,
-                                        "blood_shadow": False,
+                                        "target_ref": "enemy:0",
                                         "trigger_spell_choices": {}})
     assert r["success"], r
 

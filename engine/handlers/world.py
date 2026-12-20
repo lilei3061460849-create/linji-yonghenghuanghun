@@ -17,7 +17,7 @@ from ..action_registry import ACTION_REGISTRY
 from ..consumables import WING_MODES, make_wing_item
 from ..events import TWISTED_TOOL_LIBRARY
 from ..models import Consumable, DaoWenInstance, Entity, LongJiXin, Relic
-from ..npc_consumables import auto_use_consumables, tick_world_item_statuses
+from ..npc_consumables import tick_world_item_statuses
 from ..world import (ALLY_KINDS, ALLY_SUGGESTION_RANGE, ALLY_SUGGESTIONS,
                      WorldActorState, WorldState, suggestion_acceptance_percent)
 from ..yaoguai import BANNER_CAPACITY, BANNER_NAME, find_owned_yaoguai, owned_yaoguai
@@ -310,7 +310,8 @@ class WorldHandlersMixin:
                    "left_world": True, "world_turn": world.clock.turn}
         player = self.state.player
         if player is not None and player.is_alive and not player.is_departed:
-            player.current_hp = 0
+            # 冠冕离场是世界级死亡结算，不是战斗内失血。
+            object.__setattr__(player, "current_hp", 0)
             player.is_alive = False
             self.state.last_death_cause = "crown_lost"
             world.record("player_trapped_in_dungeon", player.runtime_id,
@@ -365,7 +366,11 @@ class WorldHandlersMixin:
         return None
 
     def _resolve_world_npc_encounters(self, world: WorldState) -> list[dict]:
-        """NPC之间的遭遇由现有攻击结算器逐个世界回合自动推进；玩家遭遇仍交给玩家操作。"""
+        """推进非战斗世界状态；不在地图层直接替NPC执行攻击。
+
+        延迟伤害与世界物品时钟保留各自的统一结算入口。旧存档中残留的
+        NPC-only遭遇仅结束登记，不补打攻击、不改写成其他伤害行为。
+        """
         player_id = next((actor_id for actor_id, actor in world.actors.items()
                           if actor.kind == "player"), None)
         entities = ([self.state.player] if self.state.player else [])
@@ -373,8 +378,7 @@ class WorldHandlersMixin:
             entities.extend(getattr(self.state, group_name, []) or [])
         entity_by_id = {entity.runtime_id: entity for entity in entities if entity is not None}
         tick_world_item_statuses(self.state, entity_by_id.values(), world.clock.turn)
-        # 地图互战以世界回合为轮次；延后的部分在下一世界回合造成普通伤害，
-        # 也可再被沙漏延后。先取出本回合的伤害，避免把下一回合提前到当场。
+
         deferred_due = []
         for entity in entity_by_id.values():
             if entity is self.state.player:
@@ -391,75 +395,18 @@ class WorldHandlersMixin:
                 actor.alive = bool(entity.is_alive and not entity.is_departed)
             world.record("npc_hourglass_damage", entity.runtime_id,
                          amount=sum(entry["amount"] for entry in entries), alive=entity.is_alive)
+
         resolved = []
         for encounter in list(world.encounters.values()):
             if not encounter.active or player_id in encounter.participants:
                 continue
-            participants = [world.actors.get(actor_id) for actor_id in encounter.participants]
-            participants = [actor for actor in participants if actor is not None and actor.alive]
-            if len(participants) < 2:
-                world.finish_encounter(encounter.encounter_id, "npc_encounter_ended")
-                resolved.append({"encounter_id": encounter.encounter_id, "status": "ended"})
-                continue
-            for attacker_actor in participants:
-                if not encounter.active or not attacker_actor.alive:
-                    continue
-                attacker = entity_by_id.get(attacker_actor.actor_id)
-                if attacker is None or not attacker.is_alive or attacker.is_departed:
-                    attacker_actor.alive = False
-                    continue
-                targets = [actor for actor in participants
-                           if actor.alive and actor.actor_id != attacker_actor.actor_id
-                           and world._hostile_pair(attacker_actor, actor)]
-                if not targets:
-                    continue
-                target_actor = min(
-                    targets,
-                    key=lambda actor: (
-                        entity_by_id[actor.actor_id].current_hp
-                        / max(1, entity_by_id[actor.actor_id].blood_limit)
-                        if actor.actor_id in entity_by_id else 1.0,
-                        actor.actor_id))
-                target = entity_by_id.get(target_actor.actor_id)
-                if target is None or not target.is_alive:
-                    target_actor.alive = False
-                    continue
-                item_logs = auto_use_consumables(
-                    self.combat, attacker,
-                    [entity_by_id[a.actor_id] for a in targets if a.actor_id in entity_by_id])
-                for item_log in item_logs:
-                    world.record("npc_consumable_used", attacker_actor.actor_id,
-                                 item=item_log["item"], uses_remaining=item_log["uses_remaining"],
-                                 detail=item_log["detail"])
-                for participant in participants:
-                    entity = entity_by_id.get(participant.actor_id)
-                    if entity is not None:
-                        participant.alive = bool(entity.is_alive and not entity.is_departed)
-                # 一名单位在一个世界回合内按其攻击次数行动；不额外推进世界时间。
-                for hit_index in range(max(1, int(getattr(attacker, "attack_count", 0)))):
-                    if not attacker.is_alive or not target.is_alive:
-                        break
-                    self.combat.resolve_attack(
-                        attacker, target, hit_index=hit_index, is_must_hit=False,
-                        dodge=False, parry=False,
-                        spell_choices={"before": {}, "after": {}})
-                target_actor.alive = bool(target.is_alive and not target.is_departed)
-                attacker_actor.alive = bool(attacker.is_alive and not attacker.is_departed)
-                world.record("npc_skirmish_attack", attacker_actor.actor_id,
-                             target_actor_id=target_actor.actor_id,
-                             target_hp=target.current_hp, target_alive=target_actor.alive)
-            survivors = [world.actors[actor_id] for actor_id in encounter.participants
-                         if actor_id in world.actors and world.actors[actor_id].alive
-                         and actor_id in entity_by_id and entity_by_id[actor_id].is_alive]
-            survivor_sides = {actor.faction for actor in survivors}
-            if len(survivor_sides) <= 1:
-                world.finish_encounter(encounter.encounter_id, "npc_skirmish_resolved")
-                world.record("npc_skirmish_resolved", survivors[0].actor_id if survivors else None,
-                             encounter_id=encounter.encounter_id,
-                             survivors=[actor.actor_id for actor in survivors])
-                resolved.append({"encounter_id": encounter.encounter_id,
-                                 "status": "resolved",
-                                 "survivors": [actor.actor_id for actor in survivors]})
+            # Compatibility cleanup only: an old NPC-only encounter must not stall
+            # the map after its unauthorized direct-attack resolver is removed.
+            world.finish_encounter(encounter.encounter_id, "npc_direct_attack_removed")
+            resolved.append({"encounter_id": encounter.encounter_id,
+                             "status": "cancelled",
+                             "reason": "npc_direct_attack_removed"})
+
         for entity in entity_by_id.values():
             if entity is self.state.player:
                 continue
@@ -996,14 +943,6 @@ class WorldHandlersMixin:
                             current_hp=max(1, int(template.blood_limit)),
                             mana_limit=max(0, int(template.mana_limit)),
                             current_mana=max(0, int(template.mana_limit)),
-                            speed_limit=max(0, int(template.speed_limit)),
-                            current_speed=max(0, int(template.speed_limit)),
-                            # 2026-10-24：攻击次数＝当前速度、攻击力＝当前法力（见
-                            # Entity.effective_attack_count/effective_attack_power）。
-                            # 直接复制模板的 attack_count/attack_power 会拿到开局前的 0，
-                            # 让流浪轮回者变成打不还手、怪物阶段也交不出合法提交的空壳。
-                            attack_count=max(0, int(template.speed_limit)),
-                            attack_power=max(0, int(template.mana_limit)),
                         )
                         self.state.enemies.append(npc)
                         spawned_reincarnators.append(npc)
@@ -1652,46 +1591,8 @@ class WorldHandlersMixin:
                                    "encounter_id": encounter.encounter_id,
                                    "reason": "目标不接受胁迫，已进入战斗"},
                         "instruction": "接着调用battle_start处理这次遭遇"}
-            player_entity = self.state.player
-            player_power = max(1, int(getattr(player_entity, "attack_power", 0))
-                               + int(getattr(player_entity, "attack_count", 0)))
-            target_power = max(1, int(target_entity.attack_power) + int(target_entity.attack_count))
-            player_hp_ratio = player_entity.current_hp / max(1, player_entity.blood_limit)
-            target_hp_ratio = target_entity.current_hp / max(1, target_entity.blood_limit)
-            chance = max(10, min(90, 35 + 20 * (player_power > target_power)
-                                 + 25 * (target_hp_ratio < 0.5)
-                                 - 20 * (player_hp_ratio < 0.5)))
-            roll = self.dice.auto_roll(
-                f"world_intimidation_{target_id}_{world.clock.turn}",
-                ["success"] * chance + ["fail"] * (100 - chance),
-                context=f"轮回者胁迫{target.name}：对比战力和伤势")
-            if roll["selected"] == "success":
-                self.state.enemies.remove(target_entity)
-                self.state.temp_friends.append(target_entity)
-                target.kind, target.faction = "friend", "temp_friend"
-                target.behavior = "follow"
-                target.owner_actor_id = player_id
-                target.memory.append({"kind": "temporary_alliance",
-                                      "expires_turn": world.clock.turn + 3,
-                                      "original_kind": "enemy",
-                                      "original_faction": "enemy"})
-                world.record("intimidation_succeeded", player_id, target_actor_id=target_id,
-                             target_name=target.name, expires_turn=world.clock.turn + 3,
-                             success_chance_percent=chance)
-                self.state.world_state = world.to_dict()
-                return {"success": True, "action": "world_interact",
-                        "result": {"choice": choice, "accepted": True, "completed": True,
-                                   "target": target.name, "expires_turn": world.clock.turn + 3,
-                                   "success_chance_percent": chance}}
-            encounter = world.start_encounter([player_id, target_id], target.position)
-            world.record("intimidation_failed", target_id, proposer_actor_id=player_id,
-                         encounter_id=encounter.encounter_id, success_chance_percent=chance)
-            self.state.world_state = world.to_dict()
-            return {"success": True, "action": "world_interact",
-                    "result": {"choice": choice, "accepted": False, "completed": False,
-                               "encounter_id": encounter.encounter_id,
-                               "success_chance_percent": chance},
-                    "instruction": "胁迫失败，接着调用battle_start处理这次遭遇"}
+            return {"success": False,
+                    "error": "胁迫成功率依赖已退役的攻击面板，当前规则未定义；本次交涉未结算"}
         except (ValueError, KeyError, TypeError) as exc:
             return {"success": False, "error": str(exc)}
 

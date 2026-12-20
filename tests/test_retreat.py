@@ -68,7 +68,7 @@ def test_lethal_attack_on_friend_triggers_retreat_instead_of_death():
     engine.state.enemies.append(monster)
     _begin_player_round(engine)
 
-    r = engine.combat.resolve_attack(monster, friend, dodge=False)
+    r = engine.combat.resolve_attack(monster, friend, )
     assert r.get("retreated") is True or r["damage_dealt"] == 0
     assert friend.current_hp == 10, "应保留当前生命，不掉血"
     assert friend.is_alive is True, "不应死亡"
@@ -89,7 +89,7 @@ def test_retreated_ally_removed_from_active_combat_but_stays_on_roster():
     _begin_player_round(engine)
 
     assert friend in engine.state.get_all_player_side()
-    engine.combat.resolve_attack(monster, friend, dodge=False)
+    engine.combat.resolve_attack(monster, friend, )
     assert friend not in engine.state.get_all_player_side(), "撤退后不应再计入战场"
     assert friend in engine.state.friends, "撤退不等于移出名单，仍应留存"
 
@@ -107,7 +107,8 @@ def test_employee_debt_bound_immediate_participation_can_also_retreat():
     emp.current_hp = 5
     attacker = Entity(name="猛攻怪", entity_type="怪物", blood_limit=50, current_hp=50,
                        attack_count=1, attack_power=99)
-    state_engine.combat.resolve_attack(attacker, emp, dodge=False)
+    state_engine.state.enemies.append(attacker)  # 目标选择必须使用场上实际登记的角色
+    state_engine.combat.resolve_attack(attacker, emp)
     assert emp.current_hp == 5
     assert emp.has_retreated is True
 
@@ -124,7 +125,7 @@ def test_battle_end_resets_retreat_flag_for_next_battle():
     engine.state.monster_reinforcements.clear()
     engine.state.enemies.append(monster)
     _begin_player_round(engine)
-    engine.combat.resolve_attack(monster, friend, dodge=False)
+    engine.combat.resolve_attack(monster, friend, )
     assert friend.has_retreated is True
 
     monster.current_hp = 0
@@ -173,7 +174,7 @@ def test_shield_fully_absorbing_lethal_hit_does_not_trigger_retreat():
     engine.state.enemies.append(monster)
     _begin_player_round(engine)
 
-    r = engine.combat.resolve_attack(monster, friend, dodge=False)
+    r = engine.combat.resolve_attack(monster, friend, )
     assert not r.get("retreated")
     assert friend.current_hp == 5, "45格挡吸收后剩5点伤害，应正常扣血而不是撤退"
     assert friend.has_retreated is False
@@ -191,12 +192,12 @@ def test_player_and_monster_never_trigger_retreat():
     engine.state.enemies.append(monster)
     _begin_player_round(engine)
 
-    r1 = engine.combat.resolve_attack(monster, player, dodge=False)
+    r1 = engine.combat.resolve_attack(monster, player, )
     assert player.current_hp == 0 and not player.is_alive, "玩家应正常命零，不受撤退保护"
 
     other_monster = Entity(name="打手", entity_type="怪物", blood_limit=50, current_hp=50,
                             attack_count=1, attack_power=99)
-    r2 = engine.combat.resolve_attack(other_monster, monster, dodge=False)
+    r2 = engine.combat.resolve_attack(other_monster, monster, )
     assert monster.current_hp == 0 and not monster.is_alive, "怪物应正常命零，不受撤退保护"
 
 
@@ -241,7 +242,7 @@ def test_retreated_employee_cannot_be_redeployed_this_battle():
     _begin_player_round(engine)
     engine.execute_action("deploy_employee", {"name": "老张"})
     emp.current_hp = 3
-    engine.combat.resolve_attack(monster, emp, dodge=False)
+    engine.combat.resolve_attack(monster, emp, )
     assert emp.has_retreated is True
     advanced = advance_to_player_turn(engine)
     assert advanced["success"], advanced

@@ -73,8 +73,6 @@ class OpeningHandlersMixin:
                 entity_type="员工",
                 blood_limit=math.ceil(pending["blood_limit"] / 2),
                 current_hp=math.ceil(pending["blood_limit"] / 2),
-                attack_count=math.ceil(pending["attack_count"] / 2),
-                attack_power=math.ceil(pending["attack_power"] / 2),
                 is_deployed=False,
             )
             self.state.employees.append(employee)
@@ -119,42 +117,19 @@ class OpeningHandlersMixin:
             return self._action_timed_world_pre_battle(params)
         return self._execute_pre_battle_immediate(params, world_mode=False)
 
-    @ACTION_REGISTRY.action("upgrade_doctor", group="opening")
-    def _action_upgrade_doctor(self, params: dict) -> dict:
-        """医生事件的后续服务：每支付5碎片，显式选择+1攻击次数或+2攻击力。"""
-        doctor = next((entity for entity in self.state.employees
-                       if entity.name == "医生" and entity.is_alive), None)
-        if doctor is None:
-            return {"success": False, "error": "当前没有存活医生"}
-        mode = params.get("mode")
-        if mode not in ("attack_count", "attack_power"):
-            return {"success": False, "error": "mode必须是attack_count或attack_power"}
-        if self.state.shards < 5:
-            return {"success": False, "error": "医生升级需要5碎片"}
-        self.state.shards -= 5
-        if mode == "attack_count":
-            doctor.attack_count += 1
-        else:
-            doctor.attack_power += 2
-        return {"success": True, "action": "医生升级",
-                "result": {"mode": mode, "paid": 5,
-                           "attack_count": doctor.attack_count,
-                           "attack_power": doctor.attack_power}}
-
     @ACTION_REGISTRY.action("redeem_attribute_points", group="opening")
     def _action_redeem_attribute_points(self, params: dict) -> dict:
-        """自由动作：把存下的属性点兑成面板（不耗精力、不耗碎片）。
+        """自由动作：把存下的属性点兑换为血限或法限（不耗精力、不耗碎片）。
 
-        限局外：兑换会把当前速度/当前法力一并补到新的上限，战斗内兑换等于免费重置
-        法力一池，所以战斗中拒绝。
+        兑换会按新法限补满当前法力，因此仅限局外进行。
         """
         if self.state.phase != "pre_battle":
             return {"success": False,
-                    "error": "属性点只能在局外兑换（战斗内兑换会连带补满当前速度/法力，等于重置一池）"}
+                    "error": "属性点只能在局外兑换（兑换法限会连带补满当前法力）"}
         allocations = params.get("allocations")
         if not isinstance(allocations, dict):
             return {"success": False,
                     "error": "请用 allocations 指定兑换："
-                             "{'blood_points': 非负整数, 'speed_points': 整数, 'mana_points': 偶数}",
+                             "{'blood_points': 非负整数, 'mana_points': 偶数}",
                     "attribute_points": self.state.attribute_points}
         return self._redeem_attribute_points(allocations, target=params.get("target", "player"))

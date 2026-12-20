@@ -33,7 +33,7 @@ def _enabled() -> bool:
 def _frozen(value):
     """把候选参数冻结成可哈希形态（参数里允许出现列表/字典）。
 
-    【波及】提交 `dodge_targets=[{...}, {...}]`、【冰冻】提交
+    【波及】提交 `targets=[{...}, {...}]`、【冰冻】提交
     `freeze_daowen=[...]`、【流动/遗忘】提交 `status_indices={ref: [i, ...]}`，
     这些参数天然是列表或「字典里装列表」。用它们直接拼元组做集合键会
     `TypeError: unhashable type: 'list'`（2026-10-31 死斗实锤），
@@ -57,7 +57,7 @@ def _candidate_key(cand: dict):
 def _merge_ladder(proposals: list, ladder: list) -> list:
     """把爬梯候选并入提案席：同 (动作, 冻结参数) 已在提案里的那一格不重复入席。
 
-    参数里带列表是常态（波及的 `dodge_targets`、冰冻的 `freeze_daowen`、
+    参数里带列表是常态（波及的 `targets`、冰冻的 `freeze_daowen`、
     流动/遗忘的 `status_indices`），所以去重键必须先冻结再比较。
     """
     have = {_candidate_key(c) for c in proposals}
@@ -277,8 +277,8 @@ class WinOnlyAI(TacticalAI):
             with self._swap_world():
                 if cand.get("steps"):
                     # steps=(action, params|callable(prev))；_run_steps 走
-                    # self.engine.execute_action——此刻世界已是副本，整串（含闪避
-                    # 中继的 callable 串联）都打在推演世界里。
+                    # self.engine.execute_action——此刻世界已是副本，整串 callable
+                    # 串联都打在推演世界里。
                     r = self._run_steps(cand["steps"])
                 else:
                     r = self.engine.execute_action(cand["action"], cand["params"])

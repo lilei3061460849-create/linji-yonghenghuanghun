@@ -58,7 +58,8 @@ class RulingHandlersMixin:
         player = self.state.player
         peak = max(0, int(getattr(self.state, "shards_peak", 0)))
         if player and player.is_alive and self.state.shards <= -(10 + peak):
-            player.current_hp = 0
+            # 还债是直接吞噬/离场，不是一笔失血，也不触发失血反应。
+            object.__setattr__(player, "current_hp", 0)
             player.depart_battle("还债")
             res.setdefault("applied", []).append(
                 f"{player.name}被祭坛嚼碎：碎片余额{self.state.shards}触及动态还债线-{10 + peak}")
@@ -73,15 +74,11 @@ class RulingHandlersMixin:
             self.state.resonance[_rtype] = self.state.resonance.get(_rtype, 0) + 1
             res["applied"].append(f"拒绝奖励：随机获得{_rtype}残韵")
         if is_reject and has_wusuoqiu:
-            # 2026-09-16 裁定（清单 A1）：【无所求】按《物品索引》原文"永久获得
-            # 1点属性点"入属性点池，不再由引擎折算成面板——旧实现按
-            # "1属性点=1速限=2法限"直接加速限/法限，与正文
-            # 「2属性点=1[速限]=1[法限]=12[血限]」相悖，且把速限与法限做成
-            # 不等价。入池后由玩家按正文自行兑换（属性点可存储、随时兑换）。
+            # 【无所求】增加的属性点进入属性点池，再按当前属性兑换规则处理。
             self.state.attribute_points += 1
             res["applied"].append(
                 f"无所求：+1属性点（属性点池 {self.state.attribute_points}；"
-                "按正文 1点=1速限、2点=1法限、1点=6血限，兑换仅限战前）")
+                "按正文1点=6血限、2点=1法限兑换）")
         # 过路商人交易是一个持续会话：同次遭遇可连续买卖多件遗物，直到选择其他选项离开。
         keep_merchant_open = (name == "过路商人" and text.startswith("遗物交易")
                               and bool(res.get("trade")))

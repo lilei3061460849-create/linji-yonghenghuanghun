@@ -4,13 +4,11 @@
 
  1. 普通伤害（杀伐 → 生命变化）：返回数值 == 实体真实状态 == 战报渲染数；
  2. 多层触发：一次失血链上每层各结算一次，记录完整解释最终状态；
- 3. 闪避：攻击 / 道纹 / 法术的整次判定失效，代价已付、效果不落地；
- 4. 招架只在攻击的 resolve_attack 逐击结算；真刀免疫该击并返还速度，详见
-    tests/test_blade_combat_rework.py；通用伤害入口不再执行招架调整；
- 5. 格挡与数值型代价分离，代价不进入格挡或攻击防御通道；
- 6. 残韵：A 道纹 → 转换 → B 道纹，且同名只保留一份；
- 7. 自定义法术的一步与普通道纹共用核心规则（同 X 同数值）；
- 8. 结构护栏：法力支付与道纹效果入口不得在多处重复实现。
+ 3. 闪避／招架独立机制已废止；旧提交字段必须被拒绝，不得恢复为免费或替代机制；
+ 4. 格挡与数值型代价分离，代价不进入格挡通道；
+ 5. 残韵：A 道纹 → 转换 → B 道纹，且同名只保留一份；
+ 6. 自定义法术的一步与普通道纹共用核心规则（同 X 同数值）；
+ 7. 结构护栏：法力支付与道纹效果入口不得在多处重复实现。
 
 预览 ↔ 正式执行的等价契约在 tests/test_action_preview_parity.py；其中的
 `declare_parry` 样例只验证旧兼容入口会被一致拒绝。
@@ -123,7 +121,7 @@ def _hurt_effect(effects: list) -> dict:
 # 1. 普通伤害：杀伐 → 生命变化
 # ===========================================================================
 
-# 逐击攻击招架由 tests/test_blade_combat_rework.py 锁定；本文件验证通用伤害路径。
+# 独立闪避／招架已删除；本文件验证通用伤害路径。
 
 def test_plain_damage_numbers_match_the_state_and_the_report(tmp_path):
     """正常路径：杀伐X 打出的伤害，返回/实体/战报三处必须是同一组数。
@@ -268,89 +266,62 @@ def test_auto_reaction_is_not_fired_twice_for_one_life_loss(tmp_path):
 
 
 # ===========================================================================
-# 3. 闪避：整个解析失败
+# 3. 闪避／招架：废止字段不可提交
 # ===========================================================================
 
-def test_full_dodge_cancels_a_daowen_resolution(tmp_path):
-    """正常路径：目标闪避 → 整次道纹解析失败（效果为空），代价照付。"""
-    e = _battle_engine(tmp_path, "dodge_dw")
+def test_daowen_rejects_retired_dodge_field_without_side_effects(tmp_path):
+    e = _battle_engine(tmp_path, "retired_dodge_dw")
     p, foe = e.state.player, e.state.enemies[0]
     foe.blood_limit = 500
     foe.current_hp = 500
-    foe.current_speed = 5
     mana_before = p.current_mana
 
-    r = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 2,
-                                        "target_ref": _ref(e, foe), "dodge": True})
-    assert r["success"], r
-    assert r["dodge"]["fully_dodged"] is True
-    assert r["execution"]["effects"] == [], "闪避后不得有任何效果落地"
-    assert foe.current_hp == 500, "闪避后目标生命不变"
-    assert p.current_mana < mana_before, "闪避不退还已支付的法力"
+    result = e.execute_action("use_daowen", {
+        "daowen_name": "杀伐", "x": 2,
+        "target_ref": _ref(e, foe), "dodge": True,
+    })
 
-
-def test_full_dodge_cancels_a_spell_step(tmp_path):
-    """法术里的一步被闪避 → 该步 status=dodged，后续数值不落地。"""
-    e = _battle_engine(tmp_path, "dodge_spell")
-    foe = e.state.enemies[0]
-    foe.blood_limit = 500
-    foe.current_hp = 500
-    foe.current_speed = 5
-
-    r = e.execute_action("cast", {
-        "flow": "发动杀伐X于目标",
-        "steps": [{"x": 2, "dodge": True}],
-        "target_ref": _ref(e, foe)})
-    assert r["success"], r
-    steps = r["result"]["step_results"]
-    assert steps and steps[0]["status"] == "dodged"
+    assert not result["success"]
+    assert "闪避" in result["error"] and "已废止" in result["error"]
+    assert p.current_mana == mana_before
     assert foe.current_hp == 500
 
 
-def test_full_dodge_cancels_an_attack(tmp_path):
-    """伤害可被完全闪避：伤害为 0、只扣速度。
-    2026-12-09 攻击流程删除：逐击闪避入口随 prepare/resolve_attack 废止，
-    道纹伤害的闪避判定走 use_daowen(dodge=True)（同一套闪避规则）。"""
-    e = _battle_engine(tmp_path, "dodge_atk")
-    foe = e.state.enemies[0]
+def test_spell_step_rejects_retired_dodge_field_without_side_effects(tmp_path):
+    e = _battle_engine(tmp_path, "retired_dodge_spell")
+    p, foe = e.state.player, e.state.enemies[0]
     foe.blood_limit = 500
     foe.current_hp = 500
-    foe.speed_limit = 9        # 2026-11-01 重构2：当前速度写入处封顶在[速限]
-    foe.current_speed = 9
+    mana_before = p.current_mana
 
-    r = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 2,
-                                        "target_ref": _ref(e, foe), "dodge": True})
-    assert r["success"], r
-    assert r["dodge"].get("fully_dodged") is True, r["dodge"]
-    assert foe.current_hp == 500, "完全闪避 → 伤害 0"
-    assert foe.current_speed == 8, "完全闪避只扣 1 点速度"
+    result = e.execute_action("cast", {
+        "flow": "发动杀伐X于目标",
+        "steps": [{"x": 2, "dodge": True}],
+        "target_ref": _ref(e, foe),
+    })
+
+    assert not result["success"]
+    assert "已废止" in result["error"]
+    assert p.current_mana == mana_before
+    assert foe.current_hp == 500
 
 
-def test_dodge_needs_speed(tmp_path):
-    """错误路径：速度不足时闪避不成立（不是静默无效）。"""
-    e = _battle_engine(tmp_path, "dodge_no_speed")
-    foe = e.state.enemies[0]
-    foe.blood_limit = 500
-    foe.current_hp = 500
-    foe.current_speed = 0
-
-    r = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 2,
-                                        "target_ref": _ref(e, foe), "dodge": True})
-    assert r["success"], r
-    assert not r["dodge"].get("fully_dodged")
-    assert foe.current_hp < 500, "速度不足 → 闪避失败 → 伤害照常落地"
+def test_attack_resolver_rejects_retired_dodge_keyword(tmp_path):
+    _, combat, player, enemy = _arena(bl=300, hp=300, shield=0)
+    with pytest.raises(TypeError, match="dodge"):
+        combat.resolve_attack(enemy, player, dodge=True)
 
 
 # ===========================================================================
-# 4. 逐击攻击招架的专门覆盖见 tests/test_blade_combat_rework.py。
+# 4. 格挡与招架机制分离：招架不再参与伤害结算
 # ===========================================================================
 
 # ===========================================================================
-# 5. 格挡 ≠ 攻击招架
+# 4. 格挡独立于已废止的招架
 # ===========================================================================
 
-def test_generic_damage_uses_shield_without_attack_parry():
-    """普通伤害走格挡通道；逐击攻击招架只在 resolve_attack 中处理。"""
+def test_generic_damage_uses_shield_without_parry_mechanic():
+    """普通伤害走格挡通道；已废止的招架不参与结算。"""
     _, combat, player, enemy = _arena(bl=300, hp=300, shield=10)
     detail = combat._apply_hostile_damage(player, 50, source=enemy)
     assert detail["shield_absorbed"] == 10

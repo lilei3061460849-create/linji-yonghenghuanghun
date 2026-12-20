@@ -265,7 +265,7 @@ def test_sealing_a_target_removes_it_from_later_monster_choices():
         "token": token,
         "choices": [{"actor_ref": "enemy:0",
                      "daowen": {"name": "封印", "target_ref": "player:0",
-                                "dodge": False, "blood_shadow": False},
+                                 },
                      "attack_actions": []}],
     })
     assert sealed["success"], sealed.get("error")
@@ -275,7 +275,7 @@ def test_sealing_a_target_removes_it_from_later_monster_choices():
     blocked = engine.execute_action("resolve_monster_phase", {
         "token": token,
         "choices": [{"actor_ref": "enemy:1", "daowen": None, "attack_actions": [{"hits": [
-            {"target_ref": "player:0", "dodge": False, "blood_shadow": False,
+            {"target_ref": "player:0",
              "spell_choices": {"before": {}, "after": {}}},
         ]}]}],
     })

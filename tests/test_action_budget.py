@@ -181,6 +181,7 @@ def test_consume_item_and_resonance_do_not_consume_budget():
     engine.state.consumables.append(Consumable(name="急救箱", effect="使自身获得[回复25]", current_uses=2, max_uses=2))
     for _ in range(player.action_count):           # 用光全部出手
         resolve_player_attack(engine, player.name, [])
+    engine.state.duel_turn = "player_side"  # 本用例隔离预算，不测试优先权
     r_item = engine.execute_action("use_relic", {"name": "急救箱"})
     assert r_item["success"] is True, "消耗品不应受出手预算限制"
 
@@ -326,16 +327,6 @@ def test_monster_action_spending_shares_the_same_budget_entry():
         engine._consume_action_or_error(monster)
     denied = engine._consume_action_or_error(monster)
     assert denied and "出手已用完" in denied["error"]
-
-
-def test_latecomer_penalty_charges_monster_action_budget():
-    """【迟滞】的回合外加价同样扣怪物的出手，不再对怪物豁免。"""
-    engine = _new_engine("monster_chi")
-    monster = engine.state.enemies[0]
-    monster.add_status(StatusEffect("迟滞", 1, 1, "test"))   # action_cost_penalty 由状态派生
-    monster.actions_used_this_round = 0
-    assert engine.combat.charge_reaction_penalty(monster, "闪避") is None
-    assert monster.actions_used_this_round == 1
 
 
 def test_multi_action_budget_includes_haste_penalty_once():

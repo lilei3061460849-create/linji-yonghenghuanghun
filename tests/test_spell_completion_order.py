@@ -27,7 +27,7 @@ def _complete(combat, holder, name, trigger):
 
 
 def _decision(target_ref):
-    return {"use": True, "steps": [{"x": 1, "target_ref": target_ref, "dodge": False}]}
+    return {"use": True, "steps": [{"x": 1, "target_ref": target_ref, }]}
 
 
 def _fired_names(logs):

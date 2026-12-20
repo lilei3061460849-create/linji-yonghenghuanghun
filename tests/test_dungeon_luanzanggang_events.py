@@ -50,7 +50,18 @@ def test_zhiren_option1_grant_relic_and_costs():
     assert any("异变3" in a for a in r["result"]["applied"])
 
 
+def test_zhiren_option2_grants_shards_without_retired_dodge_modifier():
+    """抢撒殡钱只支付法限并获碎片，不再附带已废止的闪避限制。"""
+    e = _engine("zh2")
+    player = e.state.player
+    mana_limit, shards = player.mana_limit, e.state.shards
 
+    result = _resolve(e, "纸人冥婚", 2)
+
+    assert result["success"], result
+    assert player.mana_limit == mana_limit - 2
+    assert e.state.shards == shards + 25
+    assert "next_battle_no_dodge" not in e.state.event_modifiers
 
 
 # ---------- 镇尸棺材钉 ----------

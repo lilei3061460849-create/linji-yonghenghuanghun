@@ -77,7 +77,7 @@ def test_monster_amnesia_requires_explicit_selection():
     m = _amnesia_monster(e)
     out = e.combat.resolve_monster_phase(
         [{"actor_ref": "enemy:0",
-          "daowen": {"name": "点金", "dodge": False, "blood_shadow": False,
+          "daowen": {"name": "点金",
                      "trigger_spell_choices": {}, "x": 1},
           "attack_actions": []}],
         prepared=e.combat.prepare_monster_phase())

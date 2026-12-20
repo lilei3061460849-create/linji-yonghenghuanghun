@@ -257,17 +257,15 @@ def test_d_death_notification_is_idempotent():
     assert player.current_mana == mana_after_first == 7, "焦黑发丝只能触发一次"
 
 
-def test_d_dodge_grants_shield_once_through_engine_path():
-    """2026-12-12 批次二：避风铃的「闪避+3格挡」已删，闪避本身不再补格挡。"""
-    state, combat, player, _ = _arena()
-    state.relics = [Relic("避风铃", "")]
+def test_d_retired_dodge_hook_is_absent():
+    """独立闪避系统废止后，不保留可触发遗物的引擎钩子。"""
+    _state, combat, player, _ = _arena()
     player.shield = 0
     player.current_speed = 5
 
-    combat._spend_dodge_speed(player)
-
-    assert player.shield == 0, "闪避不再触发避风铃"
-    assert player.current_speed == 4
+    assert not hasattr(combat, "_spend_dodge_speed")
+    assert not hasattr(combat, "_note_dodge")
+    assert player.shield == 0 and player.current_speed == 5
 
 
 # ==================== E. 死亡流程 ====================

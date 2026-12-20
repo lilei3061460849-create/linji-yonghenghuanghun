@@ -87,6 +87,7 @@ def _verb_blood_limit(combat, spec, ctx):
         tags=spec.get("tags"),
         clamp_hp=spec.get("clamp_hp", True),
         lethal=spec.get("lethal", True),
+        sync_current_hp=spec.get("sync_current_hp", True),
     )
 
 
@@ -126,15 +127,6 @@ def _verb_rounds(combat, spec, ctx):
     status.remaining_rounds += delta
     return {"target": getattr(target, "name", ""), "status": status_name,
             "delta": delta, "remaining_rounds": status.remaining_rounds, "applied": True}
-
-
-def _verb_speed(combat, spec, ctx):
-    delta = spec.get("delta", spec.get("amount", 0))
-    if delta > 0:
-        return combat._gain_speed(spec["target"], delta, ctx=_ctx_of(spec, ctx))
-    if delta < 0:
-        return combat._lose_current_speed(spec["target"], -delta, ctx=_ctx_of(spec, ctx))
-    return 0
 
 
 def _verb_shield(combat, spec, ctx):
@@ -260,7 +252,6 @@ register_verb("blood_limit", _verb_blood_limit)
 register_verb("cost", _verb_cost)
 register_verb("status", _verb_status)
 register_verb("rounds", _verb_rounds)
-register_verb("speed", _verb_speed)
 register_verb("shield", _verb_shield)
 register_verb("mutation", _verb_mutation)
 register_verb("mana", _verb_mana)

@@ -46,7 +46,7 @@ def _next_round(engine):
 def _cast(engine, name, x, target_ref="player:0"):
     params = {
         "daowen_name": name, "x": x,
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+          "trigger_spell_choices": {},
     }
     if target_ref is not None:
         params["target_ref"] = target_ref

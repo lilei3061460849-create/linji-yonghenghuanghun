@@ -7,7 +7,7 @@
 3. B同样无法看到A的隐藏资源。
 4. 角色实际说的话能够正常进入前台战报。
 5. 角色说谎不会被战报旁白揭穿。
-6. 行动结果能够正常展示。
+6. 行动结果正常展示；旧防御字段不会被解析成当前事件。
 7. 未公开的具体道纹不会因为后台知道而泄露到前台。
 8. 心理活动不会进入前台。
 9. 性格数据不会进入前台。
@@ -203,20 +203,20 @@ def test_lie_matching_readme_example_exact_shape(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# 6. 行动结果正常展示（伤害/闪避/命零/撤退）。
+# 6. 行动结果正常展示；旧防御字段不会影响当前渲染。
 # ---------------------------------------------------------------------------
 
-def test_dodge_and_damage_results_are_shown(tmp_path):
-    """6：闪避与伤害必须作为公开可观察结果正常出现。"""
+def test_damage_is_shown_and_legacy_dodge_metadata_is_ignored(tmp_path):
+    """6：当前伤害结果照常展示，旧闪避明细不再作为战斗事件解析。"""
     e = _duel_engine(tmp_path)
     begin_round(e, priority="player_side")
     # 2026-12-09 攻击流程删除：轮回者直伤＝【阴阳】（支付X法力、X击、总和≤X²）。
-    # 夹具咬死 5 点伤害（2+2+1），让守擂乙活着——后面"改由渲染层钉闪避行"不再受血量影响。
+    # 夹具咬死 5 点伤害（2+2+1），让守擂乙活着并稳定覆盖当前伤害渲染。
     e.state.player.current_mana = 5
     ensure_innate(e.state.player)
     r1 = e.execute_action("use_daowen", {"actor_ref": "player:0", "daowen_name": "阴阳", "x": 3,
                                          "target_ref": "enemy:0", "hit_damages": [2, 2, 1],
-                                         "dodge": False, "blood_shadow": False,
+
                                          "trigger_spell_choices": {}})
     assert r1["success"], r1
     entries = []
@@ -226,16 +226,17 @@ def test_dodge_and_damage_results_are_shown(tmp_path):
     text = "\n".join(DP.render_report(entries))
     assert "守擂乙 受到5点伤害" in text
 
-    # 引擎不再产出带 dodge_success 的命中（攻击流程删除；阴阳不可闪避），
-    # 闪避行的排版契约退化为渲染层断言（与战报格式化器喂合成明细同口径）。
+    # 旧版日志可能包含闪避布尔字段；当前渲染只依据伤害明细，不再复原该行为。
     hits2 = [{"attacker": "守擂乙", "target": "挑战者甲", "dodge_success": True,
-              "dodge_attempted": True, "damage_dealt": 0, "hp_lost": 0}]
+              "dodge_attempted": True, "damage_dealt": 5, "shield_absorbed": 2,
+              "hp_lost": 3}]
     entries2 = []
     DP.record_attack(entries2, e.state.current_round,
                      actor_side="opponent_side", actor_name="守擂乙",
                      target_side="player_side", hits=hits2)
     text2 = "\n".join(DP.render_report(entries2))
-    assert "挑战者甲 选择闪避，判定完全失效" in text2
+    assert "挑战者甲 选择闪避" not in text2
+    assert "挑战者甲 受到5点伤害" in text2
 
 
 def test_death_and_retreat_are_observable(tmp_path):
@@ -247,7 +248,7 @@ def test_death_and_retreat_are_observable(tmp_path):
     ensure_innate(e.state.player)
     r = e.execute_action("use_daowen", {"actor_ref": "player:0", "daowen_name": "阴阳", "x": 2,
                                         "target_ref": "enemy:0", "hit_damages": [2, 1],
-                                        "dodge": False, "blood_shadow": False,
+
                                         "trigger_spell_choices": {}})
     assert r["success"], r
     entries = []

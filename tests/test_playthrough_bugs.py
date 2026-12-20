@@ -81,16 +81,16 @@ def _resolve_prepared_monsters(engine: GameEngine, daowen_name: str | None = Non
         dao = None
         if daowen_name is not None:
             option = next(o for o in actor["daowen_options"] if o["name"] == daowen_name)
-            dao = {"name": daowen_name, "dodge": False, "blood_shadow": False, "trigger_spell_choices": {}}
+            dao = {"name": daowen_name,   "trigger_spell_choices": {}}
             if option["requires_target"]:
                 dao["target_ref"] = "player:0"
-            if option["dodge_submission"] == "per_target":
-                from sim.monster_targets import pick_wave_dodge_targets
-                dao["dodge_targets"] = pick_wave_dodge_targets(option)
+            if option["target_submission"] == "per_target":
+                from sim.monster_targets import pick_wave_targets
+                dao["targets"] = pick_wave_targets(option)
         if dao is None and actor["daowen_options"]:
             from engine.monster_phase_submit import daowen_choice_from
             dao = daowen_choice_from(actor)
-        attacks = [{"hits": [{"target_ref": "player:0", "dodge": False, "blood_shadow": False, "spell_choices": {"before": {}, "after": {}}}
+        attacks = [{"hits": [{"target_ref": "player:0",   "spell_choices": {"before": {}, "after": {}}}
                               for _ in range(actor["base_hits_per_attack"])]}
                    for _ in range(actor["base_attack_actions"])]
         # 交替出手：一次提交＝一个行动；发道纹时不捆绑攻击组。
@@ -145,7 +145,7 @@ def test_resonance_on_enemy_grants_dest_and_rewrites_next_activation():
         "choices": [{
             "actor_ref": actor["actor_ref"],
             "daowen": {"name": "破碎", "target_ref": "player:0",
-                       "dodge": False, "blood_shadow": False, "trigger_spell_choices": {}},
+                         "trigger_spell_choices": {}},
             # 交替出手：一次提交＝一个行动，发道纹时不再捆绑攻击组。
             "attack_actions": [],
         }],

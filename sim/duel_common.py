@@ -16,7 +16,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sim.build_learner import _decline_spells, round_start_relic_choices
+from sim.build_learner import round_start_relic_choices
 
 
 
@@ -35,11 +35,7 @@ def _pick_monster_daowen(engine, actor):
     （DM裁定2026-08-18：自保→输出→控制→机制，含半血/收割/连续压制修正）。
     本文件仅保留候选过滤与空候选回退的原有语义。
     """
-    # 2026-11-01：【透支】只把资源换成法力、不改变战场。自动角色能普攻时不为它
-    # 花掉唯一次出手，故把这类补给项从候选里摘掉（摘空 → 调用方照常提交攻击）。
-    if actor.get("attack_target_options"):
-        actor["daowen_options"] = [o for o in actor.get("daowen_options", [])
-                                   if o.get("name") not in ("透支",)]
+    # 怪物阶段只允许提交有效道纹；不存在独立普攻回退。
     from sim.monster_targets import pick_monster_daowen_option
     opts = actor["daowen_options"]
     if not opts:
@@ -76,7 +72,7 @@ def _resolve_monster_turn_one(e, skip_refs: set):
     dao = None
     option = _pick_monster_daowen(e, actor) if actor["daowen_options"] else None
     if option is not None:
-        dao = {"name": option["name"], "dodge": False, "blood_shadow": False,
+        dao = {"name": option["name"],
                "trigger_spell_choices": {holder: {sp["spell_name"]: {"use": False}
                                                   for sp in spells}
                                          for holder, spells in option.get("trigger_spell_options", {}).items()}}
@@ -84,58 +80,23 @@ def _resolve_monster_turn_one(e, skip_refs: set):
             dao["target_ref"] = pick_monster_daowen_target(e, actor["actor_ref"], option)
             from engine.monster_phase_submit import choose_daowen_extras
             choose_daowen_extras(option, dao)
-        if option["dodge_submission"] == "per_target":
-            from sim.monster_targets import pick_wave_dodge_targets
-            dao["dodge_targets"] = pick_wave_dodge_targets(option)
-    from engine.ai_tactics import choose_attack_target
-    refs = e.combat._combat_entity_refs()
-    target_ref = choose_attack_target(actor["attack_target_options"], refs)
-    target_option = next((o for o in actor["attack_target_options"] if o["ref"] == target_ref), None)   # 无合法攻击目标时为None（引擎prepare已置base_attack_actions=0）
-    attacks = []
-    for _ in range(actor["base_attack_actions"]):
-        hits = [{"target_ref": target_ref, "dodge": False, "blood_shadow": False,
-                 "spell_choices": _decline_spells(target_option)}
-                for _ in range(actor["base_hits_per_attack"])]
-        attacks.append({"hits": hits})
-    # 每次只有1出手：选择道纹时不再附加攻击，否则真实结算与X预演都会被拒。
-    if dao is not None:
-        attacks = []
-    choice = {"actor_ref": actor["actor_ref"], "daowen": dao, "attack_actions": attacks}
-    # （选案 C）：面板不写死 X 时，用预演评分为这只怪挑一个 X。
-    # 在完整 choice 拼好后评分；道纹选择对应一个空攻击块，与真实1出手提交一致。
+        if option["target_submission"] == "per_target":
+            from sim.monster_targets import pick_wave_targets
+            dao["targets"] = pick_wave_targets(option)
+    choice = {"actor_ref": actor["actor_ref"], "daowen": dao}
+    # 面板不写死 X 时，用预演评分为这只怪挑一个 X。
     if dao is not None and option.get("x_free"):
         from sim.monster_targets import pick_monster_daowen_x
         m_idx = int(actor["actor_ref"].split(":", 1)[1]) if ":" in actor["actor_ref"] else 0
         monster = e.state.enemies[m_idx] if 0 <= m_idx < len(e.state.enemies) else None
         if monster is not None:
-            dao["x"] = pick_monster_daowen_x(e, monster, option, choice,
-                                             prepared["result"]["token"])
+            dao["x"] = pick_monster_daowen_x(
+                e, monster, option, choice, prepared["result"]["token"])
             if option["requires_target"]:
                 choose_daowen_extras(option, dao)
-    # 快照之后的道纹/反应可改变现场命中数。失败提交会整体回滚，沿用同 token
-    # 补齐契约要求的逐击对象后重交，不能重复 prepare 或吞错假装行动成功。
-    import copy
-    import re
-    previous_counts = set()
-    for _ in range(3):
-        r = e.execute_action("resolve_monster_phase", {
-            "token": prepared["result"]["token"], "choices": [choice]})
-        if r.get("success"):
-            break
-        match = re.fullmatch(r"(.+?)每个攻击出手必须提交(\d+)次命中选择",
-                             str(r.get("error", "")))
-        if not match or match.group(1) != actor["monster"]:
-            break
-        count = int(match.group(2))
-        if count in previous_counts:
-            break
-        previous_counts.add(count)
-        for attack in choice["attack_actions"]:
-            template = (attack["hits"][0] if attack["hits"] else {
-                "target_ref": target_ref, "dodge": False, "blood_shadow": False,
-                "spell_choices": _decline_spells(target_option)})
-            attack["hits"] = [copy.deepcopy(template) for _ in range(count)]
-    return r, actor["actor_ref"]
+    result = e.execute_action("resolve_monster_phase", {
+        "token": prepared["result"]["token"], "choices": [choice]})
+    return result, actor["actor_ref"]
 
 
 def run_duel_alternating(e, player_act, max_rounds=60, max_steps=400):

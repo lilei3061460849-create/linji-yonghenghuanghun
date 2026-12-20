@@ -103,7 +103,7 @@ def probe_after_damage_taken():
     a = res["result"]["actors"][0]
     target_opt = a["attack_target_options"][0]
     spell_choices = _decline_all_spell_choices(target_opt)
-    spell_choices["damage_after"]["落地反击"] = {"use": True, "steps": [{"x": 6, "target_ref": "enemy:0", "dodge": False}], "max_iterations": 1}
+    spell_choices["damage_after"]["落地反击"] = {"use": True, "steps": [{"x": 6, "target_ref": "enemy:0", }], "max_iterations": 1}
     choices = single_actor_choices(a, engine=e,
                                             spell_uses=spell_choices)
     r = e.execute_action("resolve_monster_phase", {"token": res["result"]["token"], "choices": choices})
@@ -142,7 +142,7 @@ def probe_after_damage_taken_even_when_shielded():
     a = res["result"]["actors"][0]
     target_opt = a["attack_target_options"][0]
     spell_choices = _decline_all_spell_choices(target_opt)
-    spell_choices["damage_after"]["格挡侦知"] = {"use": True, "steps": [{"x": 3, "target_ref": "enemy:0", "dodge": False}], "max_iterations": 1}
+    spell_choices["damage_after"]["格挡侦知"] = {"use": True, "steps": [{"x": 3, "target_ref": "enemy:0", }], "max_iterations": 1}
     choices = single_actor_choices(a, engine=e,
                                             spell_uses=spell_choices)
     r = e.execute_action("resolve_monster_phase", {"token": res["result"]["token"], "choices": choices})
@@ -180,7 +180,7 @@ def probe_before_life_lost():
     a = res["result"]["actors"][0]
     target_opt = a["attack_target_options"][0]
     spell_choices = _decline_all_spell_choices(target_opt)
-    spell_choices["life_before"]["临扣护体"] = {"use": True, "steps": [{"x": 5, "target_ref": "player:0", "dodge": False}], "max_iterations": 1}
+    spell_choices["life_before"]["临扣护体"] = {"use": True, "steps": [{"x": 5, "target_ref": "player:0", }], "max_iterations": 1}
     choices = single_actor_choices(a, engine=e,
                                             spell_uses=spell_choices)
     r = e.execute_action("resolve_monster_phase", {"token": res["result"]["token"], "choices": choices})

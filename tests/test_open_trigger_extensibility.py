@@ -6,10 +6,9 @@
 wired=False + “暂未接入战斗结算管线”警告如实标注（见本文件末尾回归测试）。
 
 验证点：
-  1. 既有 11 个时点全部仍被 DSL 接受（防止后续把它改成不可识别/死时点）。
-  2. 新注册时点「闪避时」被 DSL 接受（含同义写法「闪避后」「被躲避后」）。
-  3. 「闪避时」在持有者成功闪避一次攻击后**真实触发**（走 _fire_auto_reaction）。
-  4. 未注册的写法（如「对方施法前」）仍被拒绝，保持词汇表封闭可预期。
+  1. 既有合法时点仍被 DSL 接受（防止误删）。
+  2. 与已废止闪避相关的时点及同义写法均被拒绝，不再注册回触发系统。
+  3. 未注册的写法（如「对方施法前」）仍被拒绝，保持词汇表封闭可预期。
 """
 from __future__ import annotations
 
@@ -39,21 +38,20 @@ _VALID_FLOW = {
     "目标发动道纹前": "发动杀伐 X于攻击者",
     "战始": "发动庇护 X于自身", "战终": "发动庇护 X于自身", "回始": "发动庇护 X于自身",
     "回终": "发动庇护 X于自身", "敌回始": "发动庇护 X于自身", "敌回终": "发动庇护 X于自身",
-    "闪避时": "发动庇护 X于自身",
 }
 
 
-def test_all_existing_triggers_still_parse():
-    """既有 11 个时点 + 新注册「闪避时」全部仍可被 DSL 接受。"""
+def test_all_supported_triggers_still_parse():
+    """现行支持的时点全部仍可被 DSL 接受。"""
     for trig, flow in _VALID_FLOW.items():
         assert parse_spell_definition(trig, flow, _known()) is not None, trig
 
 
-def test_new_trigger_synonyms_parse():
-    """新注册「闪避时」的合法写法（含同义）可被接受。"""
-    assert parse_spell_definition("闪避时", "发动庇护 X于自身", _known()) is not None
-    assert parse_spell_definition("闪避后", "发动庇护 X于自身", _known()) is not None
-    assert parse_spell_definition("被躲避后", "发动庇护 X于自身", _known()) is not None
+def test_retired_dodge_trigger_synonyms_are_rejected():
+    """闪避系统独立废止；相关时点及同义写法不得重新进入 DSL。"""
+    for trigger in ("闪避时", "闪避后", "被躲避后"):
+        with pytest.raises(SpellDslError):
+            parse_spell_definition(trigger, "发动庇护 X于自身", _known())
 
 
 def test_unregistered_trigger_rejected():
@@ -107,27 +105,3 @@ def test_unwired_trigger_is_honestly_labelled_by_production_define_spell(tmp_pat
     assert r2["success"], r2
     assert r2["result"]["wired"] is True
     assert not r2["result"].get("warning"), r2["result"]
-
-
-def test_dodge_trigger_fires_on_successful_dodge():
-    """持有者成功闪避一次攻击 → 「闪避时」反应法术真实触发（护佑·庇护加盾）。"""
-    state = GameState(phase="in_combat", combat_subphase="player_actions", current_round=1)
-    player = Entity("玄夜", "轮回者", blood_limit=100, current_hp=100,
-                    mana_limit=20, current_mana=20, speed_limit=3, current_speed=3)
-    enemy = Entity("靶怪", "怪物", blood_limit=100, current_hp=100, attack_power=3)
-    state.player = player
-    state.enemies = [enemy]
-    player.dao_wen["庇护"] = DaoWenInstance(
-        DaoWen(name="庇护", formula="", cost_type="消耗", cost_formula="X", effect_formula=""),
-        x_value=0)
-    player.spells.append(Spell(
-        name="护佑", required_daowen=["庇护"], trigger_condition="闪避时",
-        effect_flow="发动庇护 X于自身"))
-    combat = CombatEngine(state, DiceEngine())
-
-    refs = combat._combat_entity_refs()
-    # 【庇护】给的是免疫次数（status value），不再加[格挡]——格挡只来自遗物。
-    before_shelter = player.get_status_value("庇护")
-    combat.resolve_attack(enemy, player, dodge=True, entity_refs=refs)
-    assert player.get_status_value("庇护") > before_shelter, \
-        "成功闪避后「闪避时」反应应触发（庇护免疫次数+X，时长X回合）"

@@ -17,13 +17,11 @@ def _state_with_blood_pact() -> tuple[GameState, CombatEngine, Entity, Entity]:
     state = GameState(phase="in_combat", combat_subphase=CombatSubphase.PLAYER_ACTIONS.value)
     player = Entity(
         "轮回者", "轮回者", blood_limit=100, current_hp=100,
-        mana_limit=30, current_mana=30, speed_limit=20, current_speed=20,
-        attack_count=2, attack_power=4,
+        mana_limit=30, current_mana=30,
     )
     ally = Entity(
         "同伴", "朋友", blood_limit=80, current_hp=80,
-        mana_limit=20, current_mana=20, speed_limit=14, current_speed=14,
-        attack_count=2, attack_power=3,
+        mana_limit=20, current_mana=20,
     )
     state.player = player
     state.friends.append(ally)
@@ -205,9 +203,9 @@ def test_gongzui_daowen_binds_two_targets_who_share_resource_payments(tmp_path):
     engine.combat.state = state
     result = engine.execute_action("use_daowen", {
         "daowen_name": "共罪", "x": 2,
-        "dodge_targets": [
-            {"target_ref": "friend:0", "dodge": False, "blood_shadow": False},
-            {"target_ref": "friend:1", "dodge": False, "blood_shadow": False},
+        "targets": [
+            {"target_ref": "friend:0",  },
+            {"target_ref": "friend:1",  },
         ],
     })
     assert result["success"] is True, result
@@ -247,35 +245,35 @@ def test_gongzui_targets_must_be_non_self_and_caster_still_adds_a_slot(tmp_path)
     engine.combat.state = state
     result = engine.execute_action("use_daowen", {
         "daowen_name": "共罪", "x": 2,
-        "dodge_targets": [
-            {"target_ref": "player:0", "dodge": False, "blood_shadow": False},
-            {"target_ref": "friend:0", "dodge": False, "blood_shadow": False},
+        "targets": [
+            {"target_ref": "player:0",  },
+            {"target_ref": "friend:0",  },
         ],
     })
     # 自身不再可作为共罪目标（条文改「选择X个非自身目标」）。
-    assert result["success"] is False and "非自身目标" in result["error"], result
+    assert result["success"] is False and "非自身角色" in result["error"], result
 
     result = engine.execute_action("use_daowen", {
         "daowen_name": "共罪", "x": 2,
-        "dodge_targets": [
-            {"target_ref": "friend:0", "dodge": False, "blood_shadow": False},
-            {"target_ref": "friend:0", "dodge": False, "blood_shadow": False},
+        "targets": [
+            {"target_ref": "friend:0",  },
+            {"target_ref": "friend:0",  },
         ],
     })
     assert result["success"] is False, result
 
     result = engine.execute_action("use_daowen", {
         "daowen_name": "共罪", "x": 2,
-        "dodge_targets": [
-            {"target_ref": "friend:0", "dodge": False, "blood_shadow": False},
+        "targets": [
+            {"target_ref": "friend:0",  },
         ],
     })
     assert result["success"] is False and "恰好2个" in result["error"], result
 
     result = engine.execute_action("use_daowen", {
         "daowen_name": "共罪", "x": 1,
-        "dodge_targets": [
-            {"target_ref": "friend:0", "dodge": False, "blood_shadow": False},
+        "targets": [
+            {"target_ref": "friend:0",  },
         ],
     })
     assert result["success"] is True, result
@@ -471,8 +469,7 @@ def test_active_soil_mana_payment_uses_gongzui_bus(tmp_path):
     before = [entity.current_mana for entity in (player, ally, second)]
     result = engine.execute_action("use_relic", {
         "name": "活性土壤", "x": 3, "dm_approved": True,
-        "friend": {"name": "新同伴", "attack_count": 1,
-                   "attack_power": 1, "blood_limit": 6},
+        "friend": {"name": "新同伴", "blood_limit": 6, "mana_limit": 0},
     })
     assert result["success"], result
     after = [entity.current_mana for entity in (player, ally, second)]
@@ -512,7 +509,7 @@ def test_huangfu_spell_mana_payment_uses_gongzui_bus(tmp_path):
     result = engine.execute_action("cast", {
         "actor_ref": "friend:0", "huangfu_spell": "黄符杀伐", "flow": "占位",
         "target_ref": "enemy:0",
-        "steps": [{"x": 1, "target_ref": "enemy:0", "dodge": False,
+        "steps": [{"x": 1, "target_ref": "enemy:0",
                    "trigger_spell_choices": {}}],
     })
     assert result["success"], result
@@ -550,8 +547,7 @@ def test_active_soil_payment_failure_is_atomic(tmp_path):
 
     result = engine.execute_action("use_relic", {
         "name": "活性土壤", "x": 3, "dm_approved": True,
-        "friend": {"name": "不应创生", "attack_count": 1,
-                   "attack_power": 1, "blood_limit": 6},
+        "friend": {"name": "不应创生", "blood_limit": 6, "mana_limit": 0},
     })
 
     assert result["success"] is False
@@ -600,7 +596,7 @@ def test_huangfu_spell_payment_failure_cleans_temp_daowen(tmp_path):
     result = engine.execute_action("cast", {
         "actor_ref": "friend:0", "huangfu_spell": "黄符杀伐",
         "target_ref": "enemy:0",
-        "steps": [{"x": 1, "target_ref": "enemy:0", "dodge": False,
+        "steps": [{"x": 1, "target_ref": "enemy:0",
                    "trigger_spell_choices": {}}],
     })
 
@@ -624,8 +620,7 @@ def test_active_soil_payment_receipt_includes_xueqi(tmp_path):
 
     result = engine.execute_action("use_relic", {
         "name": "活性土壤", "x": 3, "dm_approved": True,
-        "friend": {"name": "新同伴", "attack_count": 1,
-                   "attack_power": 1, "blood_limit": 6},
+        "friend": {"name": "新同伴", "blood_limit": 6, "mana_limit": 0},
     })
 
     assert result["success"], result
@@ -675,7 +670,7 @@ def test_huangfu_spell_payment_receipt_includes_xueqi(tmp_path):
     result = engine.execute_action("cast", {
         "actor_ref": "friend:0", "huangfu_spell": "黄符杀伐",
         "target_ref": "enemy:0",
-        "steps": [{"x": 1, "target_ref": "enemy:0", "dodge": False,
+        "steps": [{"x": 1, "target_ref": "enemy:0",
                    "trigger_spell_choices": {}}],
     })
 

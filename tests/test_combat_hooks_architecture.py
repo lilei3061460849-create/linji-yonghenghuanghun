@@ -41,7 +41,7 @@ class MockState:
 # ---------- 正常路径 ----------
 
 def test_hooks_normal_incoming_and_reflect():
-    """正常路径：加害提升伤害、千荆甲反噬数值层、避风铃闪避叠甲
+    """正常路径：加害提升伤害、千荆甲反噬数值层、伤害抵消触发避风铃叠甲
 
     2026-10-03：【爆裂】道纹删除；反噬的触发判定（持有者/只对攻击伤害）移到
     CombatEngine 侧，Hook 只负责把「等量伤害」换算成实际反噬数值（含【第一杯】倍率），
@@ -50,9 +50,8 @@ def test_hooks_normal_incoming_and_reflect():
     manager = CombatHookManager()
     state = MockState(relics=["避风铃"])
 
-    attacker = Entity(name="攻击者", blood_limit=42, current_hp=42, mana_limit=50, speed_limit=12, entity_type="轮回者")
-    target = Entity(name="防守者", blood_limit=42, current_hp=42, mana_limit=50, speed_limit=12, entity_type="轮回者")
-    target.current_speed = 12
+    attacker = Entity(name="攻击者", blood_limit=42, current_hp=42, mana_limit=50, entity_type="轮回者")
+    target = Entity(name="防守者", blood_limit=42, current_hp=42, mana_limit=50, entity_type="轮回者")
     target.add_status(StatusEffect(name="加害", value=2, remaining_rounds=-1, source="test"))
 
     # 1. 伤害修正（加害2使10伤害变为12）
@@ -64,12 +63,8 @@ def test_hooks_normal_incoming_and_reflect():
     assert attacker.current_hp == 42, "数值层不得自己扣血（双扣回归防护）"
     assert manager.apply_before_damage(target, adjusted, "普通", attacker, state) == {}
 
-    # 3. 闪避句不在 Hook 层实现（2026-11-02 清理死代码）：避风铃的 +3 由
-    #    CombatEngine._note_dodge() 结算，见 test_effect_chain_audit
-    #    ::test_d_dodge_grants_shield_once_through_engine_path。
-    dodge_res = manager.apply_dodge(target, state)
-    assert dodge_res == {}
-    assert target.shield == 0
+    # 3. 独立闪避已废止，Hook 管理器不再公开该分发入口。
+    assert not hasattr(manager, "apply_dodge")
 
 
 def test_combat_event_serialization():
@@ -91,16 +86,11 @@ def test_combat_event_serialization():
 # ---------- 边界条件 ----------
 
 def test_hooks_boundary_conditions():
-    """边界条件：速度归零获得15格挡、叠鳞甲固定减1并封底0、代价伤害不受调整"""
+    """边界条件：不再注册闪避Hook、叠鳞甲固定减1并封底0、代价伤害不受调整"""
     manager = CombatHookManager()
     state = MockState(relics=["避风铃", "叠鳞甲"])
 
-    zero_speed_entity = Entity(name="零速者", blood_limit=30, current_hp=30, speed_limit=0, entity_type="轮回者")
-    zero_speed_entity.current_speed = 0
-    # 闪避句只有引擎侧实现（_note_dodge）；归零 +15 由失速总线
-    # （_trigger_bifengling_zero）负责，Hook 层两者都不再重复实现。
-    assert manager.apply_dodge(zero_speed_entity, state) == {}
-    assert zero_speed_entity.shield == 0
+    assert not hasattr(manager, "apply_dodge")
 
     # 叠鳞甲每笔非代价伤害固定减1，最低为0；旧龙鳞X状态不再参与。
     dragon_target = Entity(name="龙族", blood_limit=40, current_hp=40, entity_type="怪物")
@@ -126,9 +116,7 @@ def test_hooks_handles_none_and_invalid_state():
     adj = manager.apply_incoming_adjust(None, 20, "普通", None, None)
     assert adj == 20
 
-    # None 实体闪避
-    d_none = manager.apply_dodge(None, None)
-    assert d_none == {}
+    assert not hasattr(manager, "apply_dodge")
 
     # 负数伤害调整
     neg_adj = manager.apply_incoming_adjust(None, -5, "普通", None, None)

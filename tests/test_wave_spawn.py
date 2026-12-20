@@ -96,7 +96,7 @@ def _pass_round(engine: GameEngine, kill_first: bool = True):
         target_ref = actor["attack_target_options"][0]["ref"]
         target_option = next(t for t in actor["attack_target_options"]
                              if t["ref"] == target_ref)
-        hits = [{"target_ref": target_ref, "dodge": False, "blood_shadow": False,
+        hits = [{"target_ref": target_ref,
                  "spell_choices": {timing: {sp["spell_name"]: {"use": False}
                                             for sp in target_option.get("spell_options", {}).get(timing, [])}
                                    for timing in ("before", "after")}}

@@ -1,4 +1,4 @@
-"""HP 写入只减不增护栏。
+"""HP 写入迁移债护栏（含明确登记的规则性血限增长同步）。
 
 计数对象仅为 engine/ 中对 Entity.current_hp 的属性赋值、增量赋值和显式 setter。
 Entity(...) 构造参数属于初始化/读档/构造，不计入迁移债；动态 setter 单独按函数
@@ -14,8 +14,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 # 只对白名单中的精确写入点放行；改写/新增均不能借“在核心文件里”自动豁免。
-# 这些点分别是 Entity 模型原语、集中式伤害/死亡原语、数值代价后的血限钳制，
-# 以及通用当前值钳制。其余字面 current_hp 写入都计入待迁移债。
+# 这些点分别是 Entity 模型原语、集中式伤害/死亡原语、规则明定的血限增长同步、
+# 数值代价后的血限钳制，以及通用当前值钳制。其余字面 current_hp 写入都计入待迁移债。
 APPROVED_PRIMITIVE_SITES = Counter({
     ("engine/models.py", "Entity.take_damage", "assign",
      "self.current_hp = max(0, self.current_hp - remaining)"): 1,
@@ -25,6 +25,8 @@ APPROVED_PRIMITIVE_SITES = Counter({
      "object.__setattr__(entity, 'current_hp', 0)"): 1,
     ("engine/combat_parts/damage_death.py", "DamageDeathMixin._check_hp_zero_death_inner", "assign",
      "entity.current_hp = 0"): 1,
+    ("engine/combat_parts/damage_death.py", "DamageDeathMixin._apply_blood_limit_change", "assign",
+     "entity.current_hp = max(0, int(entity.current_hp) + applied)"): 1,
     ("engine/combat_parts/damage_death.py", "DamageDeathMixin._apply_blood_limit_change", "assign",
      "entity.current_hp = min(entity.current_hp, entity.effective_blood_limit())"): 1,
     ("engine/combat_parts/damage_death.py", "DamageDeathMixin._raw_hp_loss", "assign",
@@ -56,13 +58,14 @@ PENDING_WRITE_BUDGET = {
     "engine/npc_consumables.py": 1,
 }
 
-# 动态 setattr 无法靠字符串扫描判断实际字段。清单冻结可写点；函数内的附加不变式
-# 会再排除 current_hp。标记为 rollback 的点可恢复快照；其他为模型原语/明确非 HP 字段。
+# 动态 setter 无法靠字符串扫描判断实际字段。清单冻结可写点；非回滚路径须由函数内
+# 不变式排除 current_hp。快照/账本回滚可触及 HP，但必须区分“精确恢复”（绕过失血钩子）
+# 与“上限压顶”（保留真实失血语义）。
 DYNAMIC_SETTER_BUDGET = {
     ("engine/ai_preview.py", "_restore_runtime_value"): 1,
     ("engine/ai_preview.py", "ActionPreview._restore_group"): 1,
     ("engine/ai_preview.py", "ActionPreview.restore"): 1,
-    ("engine/api.py", "GameEngine._restore_state_in_place.restore_object"): 2,
+    ("engine/api.py", "GameEngine._restore_state_in_place.restore_object"): 3,
     ("engine/api.py", "GameEngine._migrate_legacy_daowen_status_order"): 1,
     ("engine/combat.py", "CombatEngine.advance_target_rounds"): 1,
     ("engine/combat_parts/cost_payment.py", "CostPaymentMixin._apply_numeric_cost_part"): 1,
@@ -193,7 +196,7 @@ def _literal_strings(node: ast.AST) -> set[str]:
 
 
 class CurrentHpWriteAuditTests(unittest.TestCase):
-    def test_non_primitive_current_hp_writes_only_decrease_per_file(self):
+    def test_non_primitive_current_hp_writes_are_classified_and_budgeted(self):
         writes, _constructors, _dynamic = _scan_literal_hp_writes()
         allowed_seen = Counter()
         pending_by_file = Counter()

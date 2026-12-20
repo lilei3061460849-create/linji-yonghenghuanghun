@@ -48,6 +48,7 @@ from .consumables import (
 from .events import EventPool, TWISTED_TOOL_LIBRARY
 from .rule_repository import RuleRepository
 from .spell_execution import InterruptReason, SpellExecution
+from .selection import SelectionSequence
 from .dungeons import DEFAULT_INDEX
 from .gamedata import (REGION_EXCLUSIVE_DAOWEN,
                        SHAFA_LOOP_DAOWEN,
@@ -357,6 +358,11 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 if isinstance(current.__dict__.get(key), weakref.ReferenceType):
                     continue     # 活对象上的弱引用绑定不是快照数据，原样保留
                 saved_value = getattr(saved, key)
+                if isinstance(current, Entity) and key == "current_hp":
+                    # 事务回滚是精确恢复快照，不是一次真实失血；必须绕过
+                    # Entity.__setattr__ 的【脆弱】与失血反应钩子。
+                    object.__setattr__(current, key, saved_value)
+                    continue
                 if not hasattr(current, key):
                     setattr(current, key, copy.deepcopy(saved_value))
                     continue
@@ -418,9 +424,19 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 attacker_key = by_id.get(id(execution.attacker))
             except KeyError as exc:
                 raise ValueError("暂停施法的角色不在当前战斗快照中") from exc
+            def _selection_ref(entity):
+                try:
+                    return by_id[id(entity)]
+                except KeyError as exc:
+                    raise ValueError("暂停选择序列包含不在当前战斗快照中的实体") from exc
+
             frames.append({
                 "definition": execution.definition,
                 "request": copy.deepcopy(execution.request),
+                "selection_sequence": execution.selection_sequence.snapshot(_selection_ref),
+                "trigger_selection_sequence": (
+                    execution.trigger_selection_sequence.snapshot(_selection_ref)
+                    if execution.trigger_selection_sequence is not None else None),
                 "results": copy.deepcopy(execution.results),
                 "run_decisions": dict(execution._run_decisions),
                 "branch_trace": list(execution._branch_trace),
@@ -510,11 +526,20 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 raise ValueError("存档中的施法者已不在战斗实体表中")
             attacker = refs.get(saved.get("attacker_key"))
             resolver = self.combat._instant_target_resolver(attacker)
+            sequence_snapshot = saved.get("selection_sequence")
+            selection_sequence = (
+                SelectionSequence.restore(self.combat, refs, sequence_snapshot)
+                if sequence_snapshot is not None else None)
+            trigger_snapshot = saved.get("trigger_selection_sequence")
+            trigger_selection_sequence = (
+                SelectionSequence.restore(self.combat, refs, trigger_snapshot)
+                if trigger_snapshot is not None else None)
             execution = SpellExecution(
                 engine=self.combat, definition=saved["definition"], caster=caster,
                 attacker=attacker, refs=current_refs, request=saved["request"],
                 trigger_label="瞬发", policy=self.combat.CAST_STEP_POLICY,
-                target_resolver=resolver,
+                target_resolver=resolver, selection_sequence=selection_sequence,
+                trigger_selection_sequence=trigger_selection_sequence,
             )
             execution.restore_paused(saved["results"], saved["run_decisions"],
                                      saved["branch_trace"], saved["frozen_at_start"],
@@ -533,8 +558,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """回滚怪物阶段pending token。
 
         普通提交失败（非法选择等）保持pending有效——战斗状态已整体回滚，
-        prepare快照仍然成立，AI用同一token修正后重交即可（既有契约，见
-        test_r11_r17_aoe_and_control_dodge_are_explicit 的同token重提）。
+        prepare快照仍然成立，AI用同一token修正后重交即可（既有同token重提契约）。
         只有快照本身失效（回合变化等）时才清除token并还原子阶段，
         使错误提示里的"重新prepare_monster_phase"真正可执行。
         """
@@ -623,6 +647,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 # 协力施法：发起/填入/发动都是行动阶段的施法类操作。
                 "declare_spell", "fill_spell", "release_spell", "cancel_spell",
                 "lianxin_in_battle", "declare_evolution", "activate_duel_relic",
+                "activate_resource",
                 "use_black_card", "use_crime_vault", "fire_godfather_revolver",
                 "select_shared_dragon_heart", "declare_fuyuebei_toll",
                 "devour_monster", "declare_tail_sacrifice",
@@ -649,6 +674,20 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     priority_error = self._check_duel_turn_or_error(actor)
                     if priority_error:
                         return priority_error
+
+            # 【必中】只在目标回合外主动发动道纹时封锁；普通遗物／资源等操作
+            # 仍按其自身阶段与优先权规则处理，自动效果和预存状态不经过此门禁。
+            # 跳过/休整是让出优先权，也不构成发动道纹。
+            active_action_types = player_actions | {"activate_resource"}
+            if (action_type in active_action_types - {"skip", "rest"}
+                    and self.combat._spell_stack
+                    and not self.combat._resuming_spell_stack):
+                actor = self._bound_action_actor(action_type, params)
+                if actor is not None and self.combat.out_of_turn_active_action_blocked(
+                        actor, out_of_turn=True, active=True, automatic=False,
+                        action_kind=action_type):
+                    return {"success": False,
+                            "error": f"{actor.name}被【必中】封锁，回合外无法发动道纹"}
         return None
 
     def _execute_nested_action(self, action_type: str, params: dict = None) -> dict:
@@ -835,7 +874,27 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 self.combat.note_target_lock(
                     self.state.player,
                     self.combat._combat_entity_refs().get(params.get("target_ref")))
-            result = self._dispatch_action(action_type, params)
+            selection_sequence = None
+            if action_type in {"use_daowen", "cast", "use_relic", "use_resonance",
+                               "activate_resource"}:
+                selection_actor = self._bound_action_actor(action_type, params)
+                if selection_actor is not None:
+                    selection_sequence = (
+                        self.combat.current_selection_sequence(selection_actor)
+                        or self.combat.begin_selection_sequence(
+                            selection_actor, source=f"action:{action_type}"))
+                    with self.combat.selection_scope(selection_sequence):
+                        result = self._dispatch_action(action_type, params)
+                else:
+                    result = self._dispatch_action(action_type, params)
+            else:
+                result = self._dispatch_action(action_type, params)
+            if selection_sequence is not None and selection_sequence.results:
+                selection_payload = [dict(item) for item in selection_sequence.results]
+                if isinstance(result.get("result"), dict):
+                    result["result"].setdefault("selection_results", selection_payload)
+                else:
+                    result.setdefault("selection_results", selection_payload)
             if (result.get("success") and activity_actor is not None and activity_before is not None
                     and battlefield_fingerprint(self, exclude_mediocrity=True) != activity_before):
                 activity_actor.net_change_this_round = True
@@ -1374,11 +1433,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         return {"success": True, "action": "休整", "result": payload}
 
     def _pre_battle_xiuxing(self, params: dict) -> dict:
-        """修行：获得属性点并立即分配。
-
-        计价与开局初始分配同口径：1属性点=6[血限]，2属性点=1[速限]，2属性点=1[法限]
-        。
-        不朽之躯不阻止修行：它只锁[血限]增长，不限制属性点本身的增长。"""
+        """修行：获得属性点并立即分配；仅支持血限与法限两维。"""
         tier = params.get("tier", 1)
         tier_map = {1: (1, 0), 2: (2, 15), 3: (3, 35), 4: (4, 65), 5: (5, 100), 6: (6, 150)}
         if not isinstance(tier, int) or isinstance(tier, bool) or tier not in tier_map:
@@ -1386,12 +1441,22 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         points, cost = tier_map[tier]
         if cost > 0 and self.state.shards < cost:  # 负债口径同休整：0费不属于支出
             return {"success": False, "error": f"碎片不足，需要{cost}"}
-        alloc_keys = ("blood_points", "speed_points", "mana_points")
         allocations = params.get("allocations")
-        if allocations is None and params.get("to") in ("blood", "speed", "mana"):
+        retired_fields = {"speed_points", "speed_limit", "current_speed",
+                          "attack_count", "attack_power"}
+        if retired_fields.intersection(params):
+            supplied = ", ".join(sorted(retired_fields.intersection(params)))
+            return {"success": False, "error": f"已退役的修行属性字段不接受：{supplied}"}
+        if isinstance(allocations, dict) and retired_fields.intersection(allocations):
+            supplied = ", ".join(sorted(retired_fields.intersection(allocations)))
+            return {"success": False, "error": f"已退役的修行属性字段不接受：{supplied}"}
+        if allocations is None and params.get("to") == "speed":
+            return {"success": False, "error": "速度/速限已删除；修行点只能分配到血限或法限"}
+        if allocations is None and params.get("to") in ("blood", "mana"):
             allocations = {f"{params['to']}_points": points}
         if not isinstance(allocations, dict):
             allocations = {}
+        alloc_keys = ("blood_points", "mana_points")
         vals: dict = {}
         for key in alloc_keys:
             v = allocations.get(key, 0)
@@ -1406,8 +1471,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                              f"不传 allocations 则全部存进属性点池"}
 
         self.state.shards -= cost
-        # DM裁定 2026-09-10：修行给的属性点**先入池**，不强制当场花掉——
-        # 档位点数（1/3/5）与 2 点一档的比价不再互相卡死，余点攒着随时兑。
+        # 档位点数先入池；未分配的点可后续换成血限或法限。
         self.state.attribute_points += points
         player = self.state.player
         player.earned_attribute_points = player.attribute_points_total + points
@@ -1415,17 +1479,14 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         if redeemed is not None and not redeemed.get("success"):
             return redeemed
         gained = ((redeemed or {}).get("result") or {}).get(
-            "gained", {"blood": 0, "speed": 0, "mana": 0})
+            "gained", {"blood": 0, "mana": 0})
         return {"success": True, "action": "修行",
                 "result": {"points_gained": points, "shard_cost": cost,
                            "allocations": {k: vals[k] for k in alloc_keys},
                            "gained": gained,
                            "attribute_points": self.state.attribute_points,
                            "blood_limit": player.blood_limit,
-                           "speed_limit": player.speed_limit,
                            "mana_limit": player.mana_limit,
-                           "attack_count": player.effective_attack_count(),
-                           "attack_power": player.effective_attack_power(),
                            "action_count": player.action_count}}
 
     # 法术大全注册表（名 → 所需道纹）
@@ -1446,7 +1507,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         "罪孽都市": [
             ("黑金名片", "[战始]，可使场上所有敌方[目标][血限]减半后，付出等量[碎片]（允许负债，负债≤50）"),
             ("罪业金库", "[回始]，可消耗X点[碎片]，获得2X点格挡（X≤2%当前碎片）"),
-            ("教父左轮", "对[目标]打出30%自身[血限]×本场使用次数的【必中】伤害（每场6发，[战始]自动回满）"),
+            ("教父左轮", "对[目标]造成30%自身[血限]×本场使用次数的伤害（每场6发，[战始]自动回满）"),
         ],
         "龙心谷": [
             ("共心环", "[战始]，选择自身拥有的一枚【××龙心】；本场战斗中，自身、[朋友]与[员工]均可消耗该龙心耐久，抵消同类型代价"),
@@ -1853,12 +1914,17 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         }
 
     def _pre_battle_guyong(self, params: dict) -> dict:
+        """罪孽都市雇佣：雇用一位待命员工并发现通用道纹。
+
+        退役的攻击捆绑不再生成攻击面板；现有雇佣预算仅接受全部分配至血限。
+        新员工默认待命，派遣与工资仍按员工规则结算。
         """
-        雇佣（罪孽都市专属）：diy一位微光者员工。
-        20点基础预算：1点分配值=12血限；3点分配值=1攻击次数+2攻击力（捆绑购买，不可拆分）。
-        新员工默认 is_deployed=False（待命不占场），需在战斗中调用 deploy_employee 消耗1出手派遣。
-        受出战支援/黑名单机制全局约束（is_blacklisted 时禁止本动作）。
-        """
+        retired_fields = {"speed_points", "speed_limit", "current_speed",
+                          "attack_count", "attack_power"}
+        supplied_retired = sorted(retired_fields.intersection(params))
+        if supplied_retired:
+            return {"success": False,
+                    "error": f"已退役的雇佣属性字段不接受：{', '.join(supplied_retired)}"}
         if self.state.is_blacklisted:
             return {"success": False, "error": "已被列入失信黑名单，本次轮回无法再执行雇佣"}
         name = params.get("name", "")
@@ -1870,19 +1936,17 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         atk_bundles = params.get("atk_bundles", 0)
         if (not isinstance(blood_alloc, int) or isinstance(blood_alloc, bool)
                 or not isinstance(atk_bundles, int) or isinstance(atk_bundles, bool)
-                or blood_alloc < 0 or atk_bundles < 0 or blood_alloc + 3 * atk_bundles != 20):
+                or blood_alloc != 20 or atk_bundles != 0):
             return {"success": False,
-                    "error": "预算分配非法：blood_alloc + 3×atk_bundles 必须恰好等于20，且均为非负整数"
-                             "（允许攻击次数为0；1点分配值=12血限；每3点分配值捆绑购买1攻击次数+2攻击力）"}
+                    "error": "退役攻击捆绑不再接受；当前雇佣预算须全部用于血限"
+                             "（blood_alloc=20，atk_bundles=0）"}
         blood_limit = blood_alloc * 12
-        attack_count = atk_bundles
-        attack_power = atk_bundles * 2
         remaining = [candidate for candidate in DaoWenEngine.HIRE_COMMON_DAOWEN
                      if candidate in DaoWenEngine.list_all()]
         if not remaining:
             return {"success":False,"error":"当前没有可供雇佣发现的通用道纹"}
         emp = Entity(name=name, entity_type="员工", blood_limit=blood_limit, current_hp=blood_limit,
-                     attack_count=attack_count, attack_power=attack_power, is_deployed=False)
+                     is_deployed=False)
         self.state.employees.append(emp)
 
         # 发现最多3种不同的通用道纹；删纹后池子可能不足3，不能抽空池或复活废案补数。
@@ -1896,8 +1960,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
         return {
             "success": True, "action": "雇佣",
-            "result": {"name": name, "blood_limit": blood_limit, "attack_count": attack_count,
-                       "attack_power": attack_power, "is_deployed": False,
+            "result": {"name": name, "blood_limit": blood_limit,
+                       "is_deployed": False,
                        "discovered_daowen_choices": discovered,
                        "note": "已加入员工名单，默认待命不占场；战斗中需调用 deploy_employee 消耗1出手派遣出战后才会参战与计入战终工资结算。"
                                 "请从 discovered_daowen_choices 中调用 choose_hired_daowen(name, daowen) 选择1种通用道纹"},
@@ -1999,8 +2063,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             blood_limit=max(1, half(player.blood_limit)),
             current_hp=max(1, half(player.blood_limit)),
             mana_limit=half(player.mana_limit), current_mana=half(player.mana_limit),
-            speed_limit=half(player.speed_limit), current_speed=half(player.speed_limit),
-            attack_count=half(player.attack_count), attack_power=half(player.attack_power),
         )
         being.is_created_being = True
         being.created_by_runtime_id = player.runtime_id
@@ -2032,10 +2094,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                            "banner_count": len(owned) + 1 if banner else 0,
                            "owner_pages_used": player.pages_used,
                            "attributes": {"blood_limit": being.blood_limit,
-                                          "mana_limit": being.mana_limit,
-                                          "speed_limit": being.speed_limit,
-                                          "attack_count": being.attack_count,
-                                          "attack_power": being.attack_power}}}
+                                          "mana_limit": being.mana_limit}}}
 
     def _pre_battle_wake_yaoguai(self, params: dict) -> dict:
         """主动唤醒一只已恢复生命的休眠妖怪；恢复本身绝不调用此入口。"""
@@ -2219,125 +2278,103 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         target_on_player = target in self.state.get_all_player_side()
         return actor_on_player != target_on_player
 
-    def _resolve_daowen_dodge(self, name: str, actor: Entity, target: Entity,
-                              dodge: bool, dodge_targets: list,
-                              blood_shadow: bool = False,
-                              blood_shadow_cost_share_target_ref: str = "",
-                              dodge_relic_target_ref: str = "",
-                              wave_count: int = 0, activation_x: int = 0) -> tuple[dict, Optional[list[Entity]]]:
-        """结算敌方选中受击方时的庇护与显式闪避。
+    def _resolve_daowen_selections(
+        self, name: str, actor: Entity, target: Entity, target_entries: list,
+        wave_count: int = 0, activation_x: int = 0, *,
+        selection_sequence=None, on_selection=None,
+        record_primary_selection: bool = True,
+    ) -> tuple[dict, Optional[list[Entity]], Optional[dict]]:
+        """Resolve the actual ordered targets for one daowen action.
 
-        2026-12-13 裁定：选中顺序固定为 合法性 -> 庇护（唯一入口 resolve_selection）。
-        必中是持续状态（目标回合外无法发动道纹），不按选中消耗、不穿透庇护、不阻止闪避。
-        血影机制已删除。
+        The sequence records each legal selection, including a selection intercepted
+        by 【庇护】. Deprecated dodge submission fields are rejected.
         """
-        log = {"must_hit": False, "dodged_names": [], "sheltered_names": [], "fully_dodged": False}
-        hostile_possible = (target is not None and self._hostile_to(actor, target))
+        log = {"selection_results": [], "selected_targets": [],
+               "sheltered_names": [], "fully_sheltered": False}
+        selection_sequence = selection_sequence or self.combat.begin_selection_sequence(
+            actor, source=f"daowen:{name}")
+        if selection_sequence.actor is not actor or selection_sequence.combat is not self.combat:
+            raise ValueError("道纹目标选择序列必须属于同一战斗引擎和行动者")
 
-        # 单目标道纹（包括阴阳）每次发动的选中在此处统一结算（共罪/波及逐目标处理）。
-        if (hostile_possible and name not in ("共罪", "波及")
-                and not selection_is_per_hit(name)):
-            selection = self.combat.resolve_selection(actor, target)
+        def _after_selection(entity, selection):
+            log["selection_results"].append(selection)
+            if on_selection is None:
+                return True
+            return on_selection(entity, selection) is not False
+
+        def _select(entity, source):
+            selection = self.combat.resolve_selection(
+                actor, entity, selection_sequence=selection_sequence, source=source)
+            if not _after_selection(entity, selection):
+                log["trigger_interrupted"] = True
+                return selection
             if not selection["selected"]:
-                if selection.get("shelter") is not None:
-                    log["sheltered_names"].append(selection["shelter"])
-                    log["fully_dodged"] = True
-                    return log, None
-                raise ValueError(f"{target.name}当前不可被选中")
+                if selection.get("shelter") is None:
+                    raise ValueError(f"{entity.name}当前不可被选中")
+                log["sheltered_names"].append({
+                    "name": entity.name, "shelter": selection["shelter"]})
+            else:
+                log["selected_targets"].append(entity.name)
+            return selection
 
-        if name == "共罪":
+        submitted_entries = target_entries if isinstance(target_entries, list) else []
+        for entry in submitted_entries:
+            if isinstance(entry, dict) and any(
+                    key in entry for key in ("dodge", "dodge_relic_target_ref")):
+                raise ValueError("【闪避】已废止；目标条目只提交target_ref")
+
+        primary_selection = None
+        if (record_primary_selection and target is not None
+                and name not in ("共罪", "波及")
+                and not selection_is_per_hit(name)):
+            primary_selection = _select(target, f"daowen:{name}")
+            if log.get("trigger_interrupted"):
+                return log, None, primary_selection
+            if primary_selection.get("shelter") is not None:
+                log["fully_sheltered"] = True
+                return log, None, primary_selection
+
+        if name in ("共罪", "波及"):
+            if not isinstance(target_entries, list) or len(target_entries) != wave_count:
+                label = "共罪" if name == "共罪" else "波及"
+                raise ValueError(f"{label}必须显式提交恰好{wave_count}个目标")
             refs = self.combat._combat_entity_refs()
-            if not isinstance(dodge_targets, list) or len(dodge_targets) != wave_count:
-                raise ValueError(f"共罪必须显式提交恰好{wave_count}个目标")
-            entries = {}
-            for entry in dodge_targets:
+            entries_by_ref = {}
+            for entry in target_entries:
                 if not isinstance(entry, dict) or not isinstance(entry.get("target_ref"), str):
-                    raise ValueError("共罪每个目标必须提交target_ref")
-                if not isinstance(entry.get("dodge", False), bool):
-                    raise ValueError("共罪每个目标必须提交合法的dodge布尔值")
+                    raise ValueError(f"{name}每个目标必须提交target_ref")
                 ref = entry["target_ref"]
-                if ref in entries:
-                    raise ValueError("共罪目标不得重复")
-                ent = refs.get(ref)
-                if ent is None or not ent.is_alive:
-                    raise ValueError("共罪目标必须是存活目标")
-                if not self.combat.is_targetable(actor, ent):
-                    raise ValueError(f"{ent.name}处于飞行，无法被选中")
-                entries[ref] = (entry, ent)
+                if ref in entries_by_ref:
+                    raise ValueError(f"{name}目标不得重复")
+                entity = refs.get(ref)
+                if (entity is None or not entity.is_alive or entity is actor
+                        or not self.combat.is_targetable(actor, entity)):
+                    raise ValueError(f"{name}目标必须为当前可选的存活非自身角色")
+                entries_by_ref[ref] = entity
+
             accepted = []
-            for entry, ent in entries.values():
-                hostile = self._hostile_to(actor, ent)
-                if not hostile:
-                    accepted.append(ent)
-                    continue
-                selection = self.combat.resolve_selection(actor, ent)
-                if not selection["selected"]:
-                    if selection.get("shelter") is not None:
-                        log["sheltered_names"].append(selection["shelter"])
-                        continue
-                    raise ValueError(f"{ent.name}当前不可被选中")
-                if entry.get("dodge"):
-                    if ent.current_speed < 1:
-                        raise ValueError(f"{ent.name}速度不足")
-                    extra = self.combat._spend_dodge_speed(ent, entry.get("dodge_relic_target_ref"))
-                    log["dodged_names"].append({"name": ent.name, "speed_after": ent.current_speed, **extra})
-                else:
-                    accepted.append(ent)
-            log["blood_pact_targets"] = [entity.name for entity in accepted]
-            # 全体被庇护免疫/闪避挡下才算全免；部分目标被挡不影响已选中目标。
-            log["fully_dodged"] = (len(accepted) == 0)
-            return log, accepted
+            for entry in target_entries:
+                entity = entries_by_ref[entry["target_ref"]]
+                selection = _select(entity, f"daowen:{name}")
+                if log.get("trigger_interrupted"):
+                    return log, None, primary_selection
+                if selection.get("shelter") is None:
+                    accepted.append(entity)
+                if name == "波及" and selection.get("shelter") is None:
+                    marked = self.combat._toggle_wave_mark(
+                        entity, actor, activation_x=activation_x)
+                    key = "wave_marked" if marked else "wave_unmarked"
+                    log.setdefault(key, []).append(entity.name)
 
-        if name == "波及":
-            refs = self.combat._combat_entity_refs()
-            if not isinstance(dodge_targets, list) or len(dodge_targets) != wave_count:
-                raise ValueError(f"波及必须为{wave_count}个目标显式提交dodge_targets")
-            received = {}
-            for entry in dodge_targets:
-                if (not isinstance(entry, dict) or not isinstance(entry.get("target_ref"), str)
-                        or not isinstance(entry.get("dodge"), bool)):
-                    raise ValueError("波及每个目标必须提交合法target_ref/dodge")
-                if entry["target_ref"] in received:
-                    raise ValueError("波及dodge_targets不能重复")
-                received[entry["target_ref"]] = entry
-            wave_marked: list[str] = []
-            wave_unmarked: list[str] = []
-            for entry in dodge_targets:
-                ent = refs.get(entry["target_ref"])
-                if ent is None or not ent.is_alive or ent is actor:
-                    raise ValueError("波及目标必须为当前存活的非自身角色")
-                selection = self.combat.resolve_selection(actor, ent)
-                if not selection["selected"]:
-                    if selection.get("shelter") is not None:
-                        log["sheltered_names"].append(selection["shelter"])
-                        continue
-                    raise ValueError(f"{ent.name}当前不可被选中")
-                if entry["dodge"]:
-                    if ent.current_speed < 1:
-                        raise ValueError(f"{ent.name}速度不足")
-                    extra = self.combat._spend_dodge_speed(ent, entry.get("dodge_relic_target_ref"))
-                    log["dodged_names"].append({"name": ent.name, "speed_after": ent.current_speed, **extra})
-                else:
-                    marked = self.combat._toggle_wave_mark(ent, actor, activation_x=activation_x)
-                    (wave_marked if marked else wave_unmarked).append(ent.name)
-            log["wave_marked"] = wave_marked
-            log["wave_unmarked"] = wave_unmarked
-            log["fully_dodged"] = False
-            return log, None
+            if name == "共罪":
+                log["blood_pact_targets"] = [entity.name for entity in accepted]
+                log["fully_sheltered"] = not accepted
+                return log, accepted, primary_selection
+            log.setdefault("wave_marked", [])
+            log.setdefault("wave_unmarked", [])
+            return log, None, primary_selection
 
-        # 普通单体（含阴阳的动作级闪避；阴阳逐击庇护在效果层处理）
-        if not dodge or target is None or not self._hostile_to(actor, target):
-            return log, None
-        if target.current_speed < 1:
-            log["dodge_fail_reason"] = "速度不足"
-            return log, None
-        extra = self.combat._spend_dodge_speed(target, dodge_relic_target_ref)
-        entry = {"name": target.name, "speed_after": target.current_speed}
-        if extra:
-            entry.update(extra)
-        log["dodged_names"].append(entry)
-        log["fully_dodged"] = True
-        return log, None
+        return log, None, primary_selection
 
     def _compute_pending_wages(self):
         """战终首次结算：为每个"存活+已部署+非还债"的员工计算应付工资，写入 pending_wage_decisions。
@@ -2498,12 +2535,14 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         self, name: str, calc: dict, caster: Entity, target: Entity,
         dragon_heart_use: int = 0, *, cost_share_target_ref: str = "",
         aoe_targets_override: Optional[list[Entity]] = None,
+        selection_sequence=None, on_selection=None,
     ) -> dict:
         """发动道纹：法力检查后委托combat.apply_daowen_effect。"""
         return self.combat.apply_daowen_effect(
             name, calc, caster, target, dragon_heart_use,
             cost_share_target_ref=cost_share_target_ref,
             aoe_targets_override=aoe_targets_override,
+            selection_sequence=selection_sequence, on_selection=on_selection,
         )
 
     def _find_resonance_holder(self, source: str, target_ref: str):
@@ -2592,7 +2631,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         return True
 
     def _redeem_attribute_points(self, allocations: dict, target: str = "player") -> dict:
-        """把属性点池兑给轮回者或指定的朋友/员工/妖怪。"""
+        """把属性点池兑换为血限或法限，支付口径为1点=6血限、2点=1法限。"""
         player = self.state.player
         if player is None:
             return {"success": False, "error": "尚未分配初始属性"}
@@ -2605,7 +2644,13 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                                   if entity.is_alive and target in (entity.name, entity.runtime_id)), None)
             if target_entity is None:
                 return {"success": False, "error": f"属性点目标【{target}】不存在或已离场"}
-        alloc_keys = ("blood_points", "speed_points", "mana_points")
+        retired_fields = {"speed_points", "speed_limit", "current_speed",
+                          "attack_count", "attack_power"}
+        supplied_retired = sorted(retired_fields.intersection(allocations))
+        if supplied_retired:
+            return {"success": False,
+                    "error": f"已退役的兑换属性字段不接受：{', '.join(supplied_retired)}"}
+        alloc_keys = ("blood_points", "mana_points")
         vals = {}
         for key in alloc_keys:
             v = allocations.get(key, 0)
@@ -2615,43 +2660,33 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         need = sum(vals.values())
         if need == 0:
             return {"success": True, "action": "兑换属性点",
-                    "result": {"gained": {"blood": 0, "speed": 0, "mana": 0},
+                    "result": {"gained": {"blood": 0, "mana": 0},
                                "attribute_points": self.state.attribute_points}}
         if need > self.state.attribute_points:
             return {"success": False,
                     "error": f"属性点不足：需要{need}，池内{self.state.attribute_points}"}
-        # 2026-11-10：速限计价改回 2 点一档；法限仍 2 点一档，速/法点数都须偶数。
         if vals["mana_points"] % 2:
             return {"success": False,
                     "error": "法限按2属性点一档计价，兑换点数必须是偶数",
-                    "instruction": "速限是 2属性点=1速限、血限是 1属性点=6血限；速限点数同样须为偶数"}
-        if vals["speed_points"] % 2:
-            return {"success": False,
-                    "error": "速限按2属性点一档计价，兑换点数必须是偶数",
-                    "instruction": "血限是 1属性点=6血限，不必偶数"}
+                    "instruction": "血限按1属性点=6血限兑换，不必偶数"}
         blood_gain = vals["blood_points"] * 6
         # 不朽之躯：[血限]无法增加，兑血限的点会白扔，直接拒绝而不是静默吞点。
         if blood_gain and self.state._relic_active(target_entity, "不朽之躯"):
             return {"success": False,
                     "error": "【不朽之躯】使[血限]无法增加，不能把属性点兑成血限",
-                    "instruction": "改兑 speed_points / mana_points"}
+                    "instruction": "改兑 mana_points"}
+        mana_gain = vals["mana_points"] // 2
         self.state.attribute_points -= need
-        gained = {"blood": blood_gain,
-                  "speed": vals["speed_points"] // 2,
-                  "mana": vals["mana_points"] // 2}
         if blood_gain:
             target_entity.blood_limit += blood_gain
             target_entity.current_hp += blood_gain
-        target_entity.speed_limit += gained["speed"]
-        target_entity.mana_limit += gained["mana"]
-        target_entity.current_speed = target_entity.speed_limit
+        target_entity.mana_limit += mana_gain
         target_entity.current_mana = target_entity.mana_limit
         return {"success": True, "action": "兑换属性点",
                 "result": {"target": target_entity.name,
-                           "gained": gained,
+                           "gained": {"blood": blood_gain, "mana": mana_gain},
                            "attribute_points": self.state.attribute_points,
                            "blood_limit": target_entity.blood_limit,
-                           "speed_limit": target_entity.speed_limit,
                            "mana_limit": target_entity.mana_limit}}
 
     def _spell_side(self, entity: Entity) -> str:
@@ -2817,13 +2852,13 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             actor_ref: 施法者（默认 player:0）
             flow: 效果流程文本，如 "发动杀伐X于目标→发动再生X于自身"
             target_ref: 本次施法的[目标]（流程含"于目标"时必填）
-            steps: 每步决策列表 [{x, target_ref?, dodge?}, ...]，一次性完整提交
+            steps: 每步决策列表 [{x, target_ref?}, ...]，一次性完整提交
             name: 可选显示名（默认"瞬发法术"），仅用于日志
 
         语义：
         - 提交结构非法（句式/步数/X/目标）= 契约错误：返回 success=False，不扣出手；
         - 结构合法后逐步施展；每个实际效果步骤开始前各扣 1 次主动出手，
-          并以执行时真实法力/速度判定；步骤之间及最后一步后保留相应行动空档；
+          并以执行时真实资源判定；步骤之间及最后一步后保留相应行动空档；
         - 资源不足等正常中断：已结算步骤保留，execution.status=interrupted，
           返回 success=True（施法动作本身发生了）；
         - lifecycle=instant：不写入 entity.spells，不留任何绑定。
@@ -3338,6 +3373,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 return {"success": False, "error": "活性土壤只能在本场[战始]窗口使用"}
             x = params.get("x")
             panel = params.get("friend")
+            retired_fields = {"speed_points", "speed_limit", "current_speed",
+                              "attack_count", "attack_power"}
+            if isinstance(panel, dict) and retired_fields.intersection(panel):
+                retired = ", ".join(sorted(retired_fields.intersection(panel)))
+                return {"success": False,
+                        "error": f"活性土壤面板含已退役字段：{retired}；只支持血限与法限"}
             if not params.get("dm_approved"):
                 interrupt = Interrupt(
                     interrupt_type=InterruptType.UNSEEN_SCENE,
@@ -3351,10 +3392,16 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             if (not isinstance(x, int) or isinstance(x, bool) or x < 1
                     or not isinstance(panel, dict)):
                 return {"success": False, "error": "活性土壤需要合法x、足够法力和DM确认的friend面板"}
-            ac, ap, hp = panel.get("attack_count"), panel.get("attack_power"), panel.get("blood_limit")
-            budget = (ac * ac + ap + math.ceil(hp / 6)) if all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in (ac, ap, hp)) else -1
-            if budget > x or budget < 0 or not isinstance(panel.get("name"), str) or not panel["name"]:
-                return {"success": False, "error": f"朋友面板属性点成本必须≤X={x}"}
+            hp, mana = panel.get("blood_limit"), panel.get("mana_limit", 0)
+            valid_attributes = all(
+                isinstance(value, int) and not isinstance(value, bool) and value >= 0
+                for value in (hp, mana)
+            )
+            budget = math.ceil(hp / 6) + 2 * mana if valid_attributes else -1
+            if (not valid_attributes or hp < 1 or budget > x
+                    or not isinstance(panel.get("name"), str) or not panel["name"]):
+                return {"success": False,
+                        "error": f"朋友面板仅支持血限/法限，属性点成本（⌈血限/6⌉+2×法限）必须≤X={x}"}
             mana_paid = player.mana_cost(x)
             try:
                 mana_payment = self.combat.pay_resource(
@@ -3367,7 +3414,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             except ValueError as exc:
                 return {"success": False, "error": f"活性土壤支付失败：{exc}"}
             friend = Entity(panel["name"], "朋友", blood_limit=hp, current_hp=hp,
-                            attack_count=ac, attack_power=ap)
+                            mana_limit=mana, current_mana=mana)
             self.state.friends.append(friend)
             item.use()
             result.update({"friend": friend.name, "budget": budget, "mana_paid": mana_paid,
@@ -3451,9 +3498,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 if selection is not None:
                     self.combat.end_hostile_selection(target, selection)
         elif name == "赶尸铃":
-            # 2026-10-14 审计F4：召唤2具【行尸】（1攻×4次/36血）为造物；
-            # 战终自动解体（temp_friends 战终清理）。行尸不可被命令/自主出手，
-            # 与道纹【招魂】的造物一致（纯肉身，可被集火、可吃回始/回终结算）。
+            # 召唤2具36血的【行尸】为造物；战终自动解体。
+            # 行尸不可被命令/自主行动，不再携带独立攻击面板。
             if self.state.phase != GamePhase.IN_COMBAT.value:
                 return {"success": False, "error": "赶尸铃只能在战斗中使用"}
             item.use()
@@ -3461,8 +3507,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             base = len(self.state.temp_friends)
             for i in range(2):
                 corpse = Entity(name=f"行尸·{base + i + 1}", entity_type="造物",
-                                blood_limit=36, current_hp=36,
-                                attack_count=4, attack_power=1)
+                                blood_limit=36, current_hp=36)
                 self.state.temp_friends.append(corpse)
                 summoned.append(corpse.name)
             result.update({"summoned": summoned})
@@ -3540,9 +3585,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     # 「有实质的拒绝类选项」，不发放拒绝奖励（正文·事件拒绝奖励）。
     # 必须是"付出/得到"的实质词，不能只写一个「拒绝」：拒绝本身就是这类选项的字面。
     REJECT_BUT_PAID_KEYWORDS = (
-        "失去", "生命", "血限", "枯竭", "法限", "速度", "异变", "失忆", "代价",
+        "失去", "生命", "血限", "枯竭", "法限", "异变", "失忆", "代价",
         "支付", "消耗", "销毁", "献祭", "扣除", "获得", "得到", "回复", "碎片",
-        "属性点", "遗物", "法术", "道纹", "残韵", "生命", "血限", "法力", "速限",
+        "属性点", "遗物", "法术", "道纹", "残韵", "生命", "血限", "法力",
     )
 
     @staticmethod
@@ -3688,8 +3733,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "is_dormant": bool(getattr(e, "is_dormant", False)),
             "blood_limit": e.blood_limit, "current_hp": e.current_hp,
             "mana_limit": e.mana_limit, "current_mana": e.current_mana,
-            "speed_limit": e.speed_limit, "current_speed": e.current_speed,
-            "attack_count": e.attack_count, "attack_power": e.attack_power,
             "shield": e.shield, "is_flying": e.is_flying, "is_alive": e.is_alive,
             "shards": e.shards, "shards_peak": e.shards_peak,
             "is_debt_bound": e.is_debt_bound,
@@ -3739,8 +3782,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                    preferences=list(d.get("preferences") or []),
                    blood_limit=d["blood_limit"], current_hp=d["current_hp"],
                    mana_limit=d["mana_limit"], current_mana=d["current_mana"],
-                   speed_limit=d["speed_limit"], current_speed=d["current_speed"],
-                   attack_count=d["attack_count"], attack_power=d["attack_power"],
                    shield=d.get("shield", 0), is_flying=d.get("is_flying", False),
                    is_alive=d.get("is_alive", True), shards=d.get("shards", 0),
                    shards_peak=d.get("shards_peak", max(0, int(d.get("shards", 0)))),

@@ -27,7 +27,7 @@ def test_three_daowen_are_written_into_dragon_valley_text_and_index():
     assert "支付待定" not in dungeon
 
     index = (ROOT / "全道纹索引.md").read_text(encoding="utf-8")
-    assert "本索引收录 86 条道纹" in index
+    assert "本索引收录 85 条道纹" in index
     assert "尚未接入运行时的草案节点" not in index
     for name in NAMES:
         assert f"### {name}\n" in index
@@ -37,7 +37,7 @@ def test_three_daowen_are_written_into_dragon_valley_text_and_index():
 
 def test_three_daowen_are_registered_runtime_and_learnable_in_region():
     DaoWenEngine.register_all()
-    assert len(DaoWenEngine._registry) == 86
+    assert len(DaoWenEngine._registry) == 85
     assert REGION_EXCLUSIVE_DAOWEN["龙心谷"] == {"锻造", "熔化", "炽热", "淬火", "百炼", "锈蚀", "重铸", "回炉"}
     for name in NAMES:
         assert name in DaoWenEngine._registry
@@ -87,7 +87,7 @@ def test_chire_lowers_durability_but_keeps_items():
     ]
     result = engine.execute_action("use_daowen", {
         "daowen_name": "炽热", "x": 1, "target_ref": "enemy:0",
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+          "trigger_spell_choices": {},
     })
     assert result["success"], result
     dur = {c.name: c.current_uses for c in monster.consumables}
@@ -104,7 +104,7 @@ def test_ronghua_destroys_only_items_at_or_below_threshold():
     ]
     result = engine.execute_action("use_daowen", {
         "daowen_name": "熔化", "x": 1, "target_ref": "enemy:0",
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+          "trigger_spell_choices": {},
     })
     assert result["success"], result
     assert [c.name for c in monster.consumables] == ["破障晶"]
@@ -121,7 +121,7 @@ def test_cuihuo_caps_at_existing_max_durability():
     ]
     result = engine.execute_action("use_daowen", {
         "daowen_name": "淬火", "x": 3, "target_ref": "enemy:0",
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+          "trigger_spell_choices": {},
     })
     assert result["success"], result
     dur = {c.name: (c.current_uses, c.max_uses) for c in monster.consumables}
@@ -132,7 +132,7 @@ def test_duanzao_discovers_only_fixed_spec_consumables_with_x_durability():
     engine, player, monster = _combat_with_player("duanzao")
     result = engine.execute_action("use_daowen", {
         "daowen_name": "锻造", "x": 3,
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+          "trigger_spell_choices": {},
     })
     assert result["success"], result
     choices = engine.state.pending_item_choices
@@ -159,7 +159,7 @@ def test_forge_requires_no_custom_item_name():
     engine, player, monster = _combat_with_player("forge_names")
     result = engine.execute_action("use_daowen", {
         "daowen_name": "锻造", "x": 1, "item_name": "自定义神器", "effect": "秒杀",
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+          "trigger_spell_choices": {},
     })
     assert result["success"], result
     from engine.events import EVENT_CONSUMABLES, TWISTED_TOOL_LIBRARY

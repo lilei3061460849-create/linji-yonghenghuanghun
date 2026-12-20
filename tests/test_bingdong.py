@@ -32,7 +32,7 @@ def _give(entity, name):
 def _cast(engine, x, choices, target_ref="enemy:0"):
     return engine.execute_action("use_daowen", {
         "daowen_name": "冰冻", "x": x, "target_ref": target_ref,
-        "freeze_daowen": choices, "dodge": False, "blood_shadow": False,
+        "freeze_daowen": choices,
         "trigger_spell_choices": {},
     })
 
@@ -195,7 +195,7 @@ def test_instant_spell_bingdong_uses_same_clamped_cost_and_effect():
     _give(target, "再生")
     execution = engine.combat.build_instant_execution(
         player, "发动冰冻X于目标", target,
-        [{"x": 5, "freeze_daowen": ["杀伐", "再生", "聚能", "召唤", "阴阳"], "dodge": False}],
+        [{"x": 5, "freeze_daowen": ["杀伐", "再生", "聚能", "召唤", "阴阳"], }],
         engine.combat._combat_entity_refs())
     results = execution.run_all()
     assert results[0].status.value == "completed"
@@ -212,7 +212,7 @@ def test_instant_spell_bingdong_zero_daowen_target_skips_without_cooldown():
     target.dao_wen.clear()  # 2026-11-01：透支出生自带，要测「零道纹」得先清空
     execution = engine.combat.build_instant_execution(
         player, "发动冰冻X于目标", target,
-        [{"x": 3, "freeze_daowen": [], "dodge": False}],
+        [{"x": 3, "freeze_daowen": [], }],
         engine.combat._combat_entity_refs())
     results = execution.run_all()
     assert results[0].status.value == "skipped"

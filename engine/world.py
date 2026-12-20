@@ -920,10 +920,10 @@ class WorldState:
                 or (b.faction in friendly and a.faction == "enemy"))
 
     def detect_adjacent_encounters(self, actor_id: str | None = None) -> list[str]:
-        """登记敌对遭遇；每个单位同一时刻只进入一个活跃遭遇。
+        """登记包含轮回者的敌对遭遇；NPC之间不在世界层直接开战。
 
-        同格敌对单位先合并为一个遭遇，避免多个敌人占据同一格时为同一玩家
-        创建数个互相锁死的战斗。相邻的其他敌人会在当前遭遇结束后再被登记。
+        同格敌对单位先合并为一个遭遇，避免多个敌人占据同一格时为轮回者
+        创建数个互相锁死的战斗。NPC-only冲突没有世界层攻击或替代结算入口。
         """
         created: list[str] = []
         living = [a for a in self.actors.values() if a.alive and not a.is_illusion]
@@ -959,7 +959,8 @@ class WorldState:
                             frontier.append(other_id)
                 component = [actor for item, actor in remaining.items()
                              if item in component_ids]
-                if len(component) >= 2:
+                if len(component) >= 2 and any(
+                        actor.kind == "player" or actor.faction == "player" for actor in component):
                     encounter = self.start_encounter(
                         [actor.actor_id for actor in component], position)
                     created.append(encounter.encounter_id)
@@ -980,6 +981,8 @@ class WorldState:
                 if actor_id is not None and actor_id not in {a.actor_id, b.actor_id}:
                     continue
                 if abs(a.x - b.x) + abs(a.y - b.y) != 1:
+                    continue
+                if not any(actor.kind == "player" or actor.faction == "player" for actor in (a, b)):
                     continue
                 if not self._hostile_pair(a, b):
                     continue

@@ -3,10 +3,8 @@
 本模块只放**生产路径自身需要**的规则级助手，判据是「引擎/正式入口在运行时
 直接调用它」，而不是「模拟脚本喜欢它」：
 
-* ``choose_dodge``：引擎在「道纹伤害 → 自动反应法术」路径上的闪避启发式
-  （``engine/combat_parts/spells.py`` 调用；规则依据是闪避本身，不依赖 TacticalAI）。
-* ``pick_wave_dodge_targets``：把 prepare 给出的波及候选裁成恰好 X 个目标
-  （``engine/ai_player.PlaceholderBackend`` 提交怪物阶段时调用）。
+* ``pick_wave_targets``：把 prepare 给出的波及候选裁成恰好 X 个目标
+  （``engine.ai_player.PlaceholderBackend`` 提交怪物阶段时调用）。
 * 战始/回始可选遗物与法器的显式决策（``PlaceholderBackend`` 调用）：
   引擎强制逐件显式提交，这些函数提供「可以不用，但不能不让用」的离线策略。
 * ``pick_ally_daowen_x``：微光者自选 X 的整场预算分配器
@@ -27,68 +25,28 @@ from .models import Entity
 
 
 # ---------------------------------------------------------------------------
-# 闪避启发式（引擎自动反应路径）
-# ---------------------------------------------------------------------------
-
-
-def choose_dodge(engine, per_hit_damage: int, *, budget_used: int = 0,
-                 max_dodges: int = 2, min_hit_pct: float = 0.10,
-                 entity=None) -> bool:
-    """AI 闪避决策（供 sim 怪物阶段解析器调用，处理轮回者受到的攻击）。
-
-    规则依据（规则正文·基础定义）：被选为[目标]后可消耗 1 点当前速度完全闪避。
-    - 速度不足/必中已由引擎拒绝，这里只做预算与收益判断；
-    - 每回合最多闪避 max_dodges 次（留速度应对残韵/回锋刀等）；
-    - 只闪避会伤 ≥ min_hit_pct×[血限] 的命中，低伤不浪费速度。
-
-    entity：被选定方实体。缺省时取 engine.state.player（历史行为，调用方不变）。
-    2026-08-31 新增该参数，供引擎「道纹伤害 → 自动反应法术」路径指定任意被选定方
-    （死斗里被反打的一方未必是 state.player），使闪避判定不再被跳过
-    （DM 裁定：法术只是自定义触发条件的道纹，道纹要遵守的规则法术一样要遵守；
-    规则正文·战斗行动规定的目标防御选择）。
-    """
-    p = entity
-    if p is None:
-        _state = getattr(engine, "state", None)
-        p = getattr(_state, "player", None) if _state is not None else None
-    if p is None or not p.is_alive:
-        return False
-    if p.current_speed <= budget_used:
-        return False
-    if p.has_status("固执"):
-        return False            # 固执3：单次失去生命≤1，无需闪避
-    if per_hit_damage < max(3, math.ceil(p.blood_limit * min_hit_pct)):
-        return False
-    if budget_used >= max_dodges:
-        return False
-    return True
-
-
-# ---------------------------------------------------------------------------
 # 怪物阶段提交助手（PlaceholderBackend）
 # ---------------------------------------------------------------------------
 
 
-def pick_wave_dodge_targets(option: dict) -> list[dict]:
-    """波及X：从prepare的dodge_target_options中恰好选X个目标（对侧优先）。
+def pick_wave_targets(option: dict) -> list[dict]:
+    """波及X：从prepare的wave_target_options中恰好选X个目标（对侧优先）。
 
-    规则要求显式提交恰好X个不重复目标：此前各解析器把dodge_target_options全量
-    提交，候选数大于X时必然被resolve拒收（2026-08-22 BUG-01配套修复）。
+    规则要求显式提交恰好X个不重复目标；候选数大于X时只选取有效X个。
     DM裁定2026-08-23自适应降X：prepare在面板X>合法目标数时把有效X降到
     wave_effective_x=min(面板X, 候选数)，此处必须按有效X取目标，否则提交数≠
     结算侧mark_count必被拒。
     优先选怪物对侧（玩家方）目标——把后续道纹扩散打到敌方才符合怪物意图；
     对侧不足X时以其余合法目标补齐。
     """
-    candidates = list(option.get("dodge_target_options") or [])
+    candidates = list(option.get("wave_target_options") or [])
     need = int(option.get("wave_effective_x") or 0)
     if not need:
         need = min(int(option.get("x", 0) or 0), len(candidates))
     hostiles = [t for t in candidates if not str(t.get("ref", "")).startswith("enemy:")]
     others = [t for t in candidates if str(t.get("ref", "")).startswith("enemy:")]
     picked = (hostiles + others)[:need]
-    return [{"target_ref": t["ref"], "dodge": False}
-            for t in picked]
+    return [{"target_ref": target["ref"]} for target in picked]
 
 
 # ---------------------------------------------------------------------------
@@ -110,9 +68,8 @@ def battle_start_relic_choices(engine) -> dict:
         affordable = p.current_hp >= 10 + max(10, math.ceil(p.blood_limit * 0.15))
         out["猩红果实"] = {"use": affordable}
     # 2026-10-11：【苍白之花】重做为被动（当前法力可超出[法限]），战始无需决策。
-    # 【回锋刀】的战始目标提交随之删除——它原先挂在「苍白之花是否付疲惫5」上，
-    # 属规则18禁止的硬编码遗物联动；回锋刀只保留索引里的两个触发点：
-    # 「每失去1点速度后」与[回始]（后者由 round_start_relic_choices 决策）。
+    # 【回锋刀】当前法力变化触发由资源支付与法力同步入口自动结算；
+    # [回始] 法力缺口伤害在 round_start_relic_choices 中提交目标。
     return out
 
 
@@ -123,8 +80,7 @@ def battle_start_relic_choices(engine) -> dict:
 def round_start_relic_choices(engine) -> dict:
     """回始遗物显式决策（回锋刀原有；余火印主动使用）。
 
-    - 回锋刀：[回始]对目标造成 3×(速限-当前速度) 伤害，需显式目标。
-      （战中"当前速度实际变化即 5 点伤害"是引擎自动结算的被动句，不进决策。）
+    - 回锋刀：[回始]对目标造成 3×([法限]-当前法力) 伤害，需显式目标。
     - 余火印：消耗龙心耐久X → +2X法力。有可用龙心且法力有缺口时用（X≤2）。
 
     【共罪】删掉与【透支】重合的「流血4X换X法力」后不再是回始
@@ -134,7 +90,7 @@ def round_start_relic_choices(engine) -> dict:
     active = {r.name for r in engine.state.relics
               if getattr(r, "enabled", True) and engine.state.sealed_relics.get(r.name, 0) <= 0}
     p = engine.state.player
-    if "回锋刀" in active and p is not None and p.speed_limit > p.current_speed:
+    if "回锋刀" in active and p is not None and p.mana_limit > p.current_mana:
         alive = [i for i, enemy in enumerate(engine.state.enemies) if enemy.is_alive]
         if alive:
             choices["回锋刀"] = {"enemy_index": alive[0]}
@@ -204,7 +160,8 @@ def try_use_crime_vault(engine, commit: bool = True) -> Optional[dict]:
     if "罪业金库" not in engine.state.artifacts_owned:
         return None
     p = engine.state.player
-    threat = sum(e.attack_count * e.attack_power for e in engine.state.enemies if e.is_alive)
+    threat = sum(max(0, e.current_mana) * max(0, e.action_count)
+                 for e in engine.state.enemies if e.is_alive)
     if p is None or threat <= p.shield:
         return None
     cap = math.floor(engine.state.shards * 0.02)
@@ -222,7 +179,7 @@ def try_use_crime_vault(engine, commit: bool = True) -> Optional[dict]:
 # ---------------------------------------------------------------------------
 
 def try_fire_godfather_revolver(engine, commit: bool = True) -> Optional[dict]:
-    """教父左轮：对[目标]打出 30%自身血限×本场使用次数 的【必中】伤害。
+    """教父左轮：对[目标]造成 30%自身血限×本场使用次数 的伤害。
 
     每场 6 发（[战始]回满），不占用出手。能打死就打血最少，否则打血最多。
     """
@@ -285,13 +242,11 @@ def _can_pay(ally: Entity, calc: dict) -> bool:
     for key, capacity in (
             ("cost_hp", getattr(ally, "current_hp", 0)),
             ("cost_blood_limit", getattr(ally, "blood_limit", 0)),
-            ("cost_speed", getattr(ally, "current_speed", 0)),
     ):
         amount = calc.get(key, 0)
         if amount and capacity < amount:
             return False
-    # 发动【消耗】类道纹必须付法力（AI_EXPERIENCE.md:278「怪物与轮回者、微光者
-    # 共用同一套面板数据，同样持有[血限]/[法限]/[速限]」；:1254 微光者一池制）。
+    # 发动【消耗】类道纹必须付法力；怪物、轮回者与微光者使用同一套血限/法限面板。
     if calc.get("cost_type") == "消耗" and calc.get("cost", 0) > 0:
         if getattr(ally, "current_mana", 0) < calc["cost"]:
             return False

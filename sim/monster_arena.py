@@ -149,7 +149,7 @@ def _candidates(actor: dict, rivals: list[dict]) -> list[dict]:
     out: list[dict] = []
     free = bool(actor.get("free_actions"))
     daowen_opts = actor.get("daowen_options") or []
-    hit = {"dodge": False, "blood_shadow": False, "spell_choices": {"before": {}, "after": {}}}
+    hit = {  "spell_choices": {"before": {}, "after": {}}}
     groups = max(1, int(actor.get("base_attack_actions") or 1))
     base_hits = max(1, actor.get("base_hits_per_attack", 1))
 
@@ -166,7 +166,7 @@ def _candidates(actor: dict, rivals: list[dict]) -> list[dict]:
         dao_objs: list[dict] = []
         for opt in daowen_opts:
             min_x = max(1, int(opt.get("min_x") or 1))
-            wave_refs = ([t["ref"] for t in (opt.get("dodge_target_options") or [])]
+            wave_refs = ([t["ref"] for t in (opt.get("wave_target_options") or [])]
                          or [r["ref"] for r in rivals]) if opt["name"] == "波及" else []
             if opt["name"] == "波及" and len(wave_refs) < min_x:
                 continue
@@ -178,13 +178,13 @@ def _candidates(actor: dict, rivals: list[dict]) -> list[dict]:
                 if opt["name"] == "波及" and x > len(wave_refs):
                     continue
                 for tref in targets:
-                    cand = {"name": opt["name"], "x": x, "dodge": False, "blood_shadow": False}
+                    cand = {"name": opt["name"], "x": x,  }
                     if tref:
                         cand["target_ref"] = tref
                     choose_daowen_extras(opt, cand)
                     if opt["name"] == "波及":
-                        cand["dodge_targets"] = [{"target_ref": r, "dodge": False,
-                                                  "blood_shadow": False}
+                        cand["targets"] = [{"target_ref": r,
+                                                  }
                                                  for r in wave_refs[:x]]
                     dao_objs.append(cand)
         can_atk = bool(rivals) and groups > 0
@@ -214,7 +214,7 @@ def _candidates(actor: dict, rivals: list[dict]) -> list[dict]:
         # X 下限恒为 1（repealed 了波及 X≥2；prepare 已不再暴露
         # min_x 字段，这里兜底 1）。波及 X=1 合法——单目标全值。
         min_x = max(1, int(opt.get("min_x") or 1))
-        wave_refs = ([t["ref"] for t in (opt.get("dodge_target_options") or [])]
+        wave_refs = ([t["ref"] for t in (opt.get("wave_target_options") or [])]
                      or [r["ref"] for r in rivals]) if opt["name"] == "波及" else []
         if opt["name"] == "波及" and len(wave_refs) < min_x:
             continue
@@ -226,13 +226,13 @@ def _candidates(actor: dict, rivals: list[dict]) -> list[dict]:
             if opt["name"] == "波及" and x > len(wave_refs):
                 continue
             for tref in targets:
-                cand = {"name": opt["name"], "x": x, "dodge": False, "blood_shadow": False}
+                cand = {"name": opt["name"], "x": x,  }
                 if tref:
                     cand["target_ref"] = tref
                 choose_daowen_extras(opt, cand)
                 if opt["name"] == "波及":
-                    cand["dodge_targets"] = [{"target_ref": r, "dodge": False,
-                                              "blood_shadow": False}
+                    cand["targets"] = [{"target_ref": r,
+                                              }
                                              for r in wave_refs[:x]]
                 dao_cands.append(cand)
     if not dao_cands and not has_daowen:
@@ -305,7 +305,7 @@ def choose_action(e, token: str, actor: dict, me_index: int, weights: dict,
         scored.append((score_features(feats, weights), cand, feats))
     if not scored:
         # 全部候选都被拒（极端情况）：退回「不发动 + 打第一个对手」，保证流程不死锁
-        hit = {"dodge": False, "blood_shadow": False, "spell_choices": {"before": {}, "after": {}}}
+        hit = {  "spell_choices": {"before": {}, "after": {}}}
         cand = {"actor_ref": actor["actor_ref"], "daowen": None,
                 "attack_actions": [{"hits": [dict(hit, target_ref=rivals[0]["ref"])
                                              for _ in range(max(1, actor.get("base_hits_per_attack", 1)))]}

@@ -188,7 +188,7 @@ class EndgameHandlersMixin:
     @ACTION_REGISTRY.action("fire_godfather_revolver", group="endgame")
     def _action_fire_godfather_revolver(self, params: dict) -> dict:
         """教父左轮(罪孽都市终音)：每场 6 发，[战始]回满；
-        对[目标]打出 30%自身[血限]×本场使用次数 的【必中】伤害。
+        对[目标]造成 30%自身[血限]×本场使用次数 的伤害。
 
         它是法器，不再借消耗品的耐久记账——回满属于[战始]重置，
         发射次数由 `state.godfather_revolver_uses` 单点计数。
@@ -261,7 +261,7 @@ class EndgameHandlersMixin:
         "龙族血脉": "对怪物造成伤害后，直接使其［命零］；对非怪物造成伤害翻倍",
         "龙威": "［战始］起，所有敌方必须优先选择你为[目标]",
         "龙族利爪": "［战始］起，你的[攻击力]等同当前法力×2",
-        "龙息": "所有敌方[目标]行动前，受到10×当前回合数的必中伤害",
+        "龙息": "所有敌方[目标]行动前，受到10×当前回合数的伤害",
         "震岳龙躯": "你受到的单次伤害超过15点时，超出部分无效",
         "吞骸龙胃": "任意怪物［命零］后，可将其吞噬：自身获得[回复12]，并选择一枚【××龙心】，使其当前耐久+6",
         "断尾求生": "自身即将［命零］时，可销毁一件本场获得的其他龙族遗物，抵消本次使自身［命零］的伤害",
@@ -392,9 +392,8 @@ class EndgameHandlersMixin:
             "mechanic": "death", "subtype": "blood_feast", "amount": amount,
             "tags": {"relic", "sacrifice"},
         }
-        chizu.current_hp = 0
-        # 修复：此前直接写 is_alive=False，赤族之死不产生 _death_ctx、不触发任何[命零]效果。
-        self.combat._check_hp_zero_death(chizu, ctx=feast_ctx)
+        # 献祭是直接命零而非失血：统一死亡入口保留死亡触发，同时绕过生命下限与失血回调。
+        self.combat._check_hp_zero_death(chizu, ctx=feast_ctx, bypass_hp_floor=True)
         heal_detail = self.state.apply_heal(player, amount, ctx={
             "timing": self.state.combat_subphase or self.state.phase, "source": "血食", "source_type": "relic",
             "actor": player, "target": player, "mechanic": "heal", "subtype": "blood_feast",

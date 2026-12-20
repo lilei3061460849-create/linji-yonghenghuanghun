@@ -6,7 +6,6 @@ import pytest
 from engine.ai_player import PlaceholderBackend
 from engine.api import GameEngine
 from engine.models import DaoWen, DaoWenInstance, Entity
-from sim import handplay_dungeon_with_winner as handplay
 from sim.handplay_dungeon_with_winner import (
     _choose_rest_plan,
     _prepare_before_battle,
@@ -54,10 +53,8 @@ def _wave_phase_engine(tmp_path):
     return engine
 
 
-def test_handplay_resolves_wave_before_an_earlier_actor_can_kill_its_targets(
-        tmp_path, monkeypatch):
+def test_handplay_resolves_wave_before_an_earlier_actor_can_kill_its_targets(tmp_path):
     engine = _wave_phase_engine(tmp_path)
-    monkeypatch.setattr(handplay, "choose_dodge", lambda *args, **kwargs: False)
 
     log = []
     result = _resolve_monster_turn_hand(engine, log)
@@ -89,7 +86,8 @@ def test_placeholder_ai_orders_wave_before_target_killing_actor(tmp_path):
     choices = decision.params["choices"]
     # 交替出手：每次只提交1个行动者；波及使用者排在最前。
     assert [choice["actor_ref"] for choice in choices] == ["enemy:1"]
-    assert len(choices[0]["daowen"]["dodge_targets"]) == 2
+    assert len(choices[0]["daowen"]["targets"]) == 2
+    assert all("dodge" not in target for target in choices[0]["daowen"]["targets"])
     assert choices[0]["attack_actions"] == []  # 用道纹就不能再普攻
     result = engine.execute_action(decision.action_type, decision.params)
     assert result["success"], result
@@ -109,9 +107,8 @@ def test_placeholder_ai_orders_wave_before_target_killing_actor(tmp_path):
     assert result["result"]["player_dead"] is True
 
 
-def test_handplay_fallback_resubmits_wave_dodge_targets(tmp_path, monkeypatch):
+def test_handplay_fallback_resubmits_wave_targets(tmp_path, monkeypatch):
     engine = _wave_phase_engine(tmp_path)
-    monkeypatch.setattr(handplay, "choose_dodge", lambda *args, **kwargs: False)
     original_execute = engine.execute_action
     resolve_submissions = []
 
@@ -131,7 +128,8 @@ def test_handplay_fallback_resubmits_wave_dodge_targets(tmp_path, monkeypatch):
     retry_choices = resolve_submissions[1]["choices"]
     assert retry_choices[0]["actor_ref"] == "enemy:1"  # 波及在先手行动，避免快照目标先死亡
     wave_dao = retry_choices[0]["daowen"]
-    assert len(wave_dao["dodge_targets"]) == 2
+    assert len(wave_dao["targets"]) == 2
+    assert all("dodge" not in target for target in wave_dao["targets"])
     assert retry_choices[0]["attack_actions"] == []
     assert "首提被拒" in log[0]
 
@@ -197,8 +195,7 @@ def test_real_winner_without_kill_daowen_uses_basic_attack_entry():
                 attacks=[],
             )
 
-            def resolve_attack(attacker, tgt, *, hit_index=0, dodge=False,
-                               parry=False, allocated_damage=None,
+            def resolve_attack(attacker, tgt, *, hit_index=0, allocated_damage=None,
                                spell_choices=None, **kw):
                 # 反应法术必须按槽位显式全拒绝
                 assert spell_choices == {"before": {}, "after": {}}

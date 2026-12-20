@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """怪物道纹目标选择的共享辅助（sim 侧"最优策略"解析器专用，非引擎规则）。
-`pick_wave_dodge_targets` 的实现已迁到 engine/ai_rules.py（生产侧也用），
+`pick_wave_targets` 的实现已迁到 engine/ai_rules.py（生产侧也用），
 本模块再导出。`pick_monster_daowen_x` 等预演评分只服务模拟，仍留在 sim。
 背景（2026-08-21 修复）：此前的解析器一律取 target_options[0]（=玩家），
 导致 再生/增殖 等增益道纹被怪物打给玩家，污染模拟数据（实测：眼树再生奶玩家、
@@ -8,7 +8,7 @@
 必须按目标类型理性选择：
   SELF    → 自身（增益/回复/自强化）
   HOSTILE → 玩家（输出/控制/削弱）
-  波及等 per_target 道纹走 dodge_targets，不走本函数。
+  波及等 per_target 道纹走 targets，不走本函数。
 本模块是叶子模块（不 import 其它 sim 模块），供各解析器/测试直接引用，
 避免 build_learner ↔ duel_common 的循环导入。
 """
@@ -200,7 +200,7 @@ def _persistent_duration_value(engine, monster, option, x, ai) -> float:
     return 0.5 * per_round * effective
 # 波及X 的「恰好选 X 个目标」助手已迁到 production（engine/ai_rules.py），
 # 因为 PlaceholderBackend 提交怪物阶段时也在用它；此处再导出保持 sim 路径可用。
-from engine.ai_rules import pick_wave_dodge_targets  # noqa: E402,F401
+from engine.ai_rules import pick_wave_targets  # noqa: E402,F401
 def pick_monster_daowen_target(engine, actor_ref: str, option: dict) -> str:
     """按道纹目标类型为怪物选择道纹目标（最优策略，不依赖 target_options[0]）。
     SELF 类：优先自身；自身不在合法目标中时回退到第一个合法目标

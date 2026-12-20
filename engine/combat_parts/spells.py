@@ -7,7 +7,7 @@
     DSL 文本
       ↓ spell_dsl 解析（触发词/条件 AST/步骤 AST，含真循环）
     校验过的程序（SpellDefinition.body）
-      ↓ 调用方提交"每一步的决策"（x / target_ref / dodge / 可选 max_iterations）
+      ↓ 调用方提交"每一步的决策"（x / target_ref / 可选 max_iterations）
     SpellExecution（执行器）
       ↓ 一次一条指令，每步前后读当前 GameState
       ├ IfStep    → 执行到该步时按当前状态求值（可嵌套）
@@ -21,8 +21,8 @@
 
 1. **流程表**（SPELL_FLOWS / BUILTIN_SPELL_DAOWEN / _eligible_spell_flows）：
    定义"谁在什么时机可以发动什么法术"。
-2. **提交契约**（prepare/validate 系列）：只校验结构（use/steps/x/target/dodge/
-   max_iterations）。法力、速度、道纹可用性等一切"当前局面"问题都属于运行期，
+2. **提交契约**（prepare/validate 系列）：只校验结构（use/steps/x/target/
+   max_iterations）。法力、道纹可用性等一切"当前局面"问题都属于运行期，
    由执行器返回 interrupted 结果——契约错误与游戏中断不再混为一谈。
 3. **结算**（resolve 系列 + _execute_single_daowen_step）：全部走同一个单步核心。
 
@@ -41,6 +41,7 @@ from ..daowen import DaoWenEngine
 from ..gamedata import FIRST_EMBRACE_DAOWEN
 from ..enums import ActionPhase, TriggerTiming, CostType
 from ..effect_context import EffectContext, make_context, normalize_context
+from ..selection import SelectionSequence
 from ..spell_dsl import (
     ActionStep, IfStep, LoopStep, count_action_steps, evaluate_condition,
     iter_action_slots, collect_step_daowen, spell_tier,
@@ -216,15 +217,22 @@ class SpellReactionMixin:
             key=lambda pair: (int(getattr(pair[1], "completion_order", 0) or 0), pair[0]),
         )]
 
-    def _ordered_trigger_entries(self, refs: dict[str, Entity], trigger: str,
-                                 include_holder=None) -> list[tuple[str, Entity, str, dict]]:
+    def _ordered_trigger_entries(
+        self, refs: dict[str, Entity], trigger: str, include_holder=None, *,
+        selection_sequence: SelectionSequence | None = None,
+        selection_result: dict | None = None,
+        out_of_turn: bool | None = None, active: bool = True,
+    ) -> list[tuple[str, Entity, str, dict]]:
         """同一条件的待触发法术按完成序号排列，而非按阵营或提交顺序。"""
         self._ensure_spell_completion_orders(refs)
         entries = []
         for discovery_index, (holder_ref, holder) in enumerate(refs.items()):
             if include_holder is not None and not include_holder(holder):
                 continue
-            for name, flow in self._eligible_spell_flows(holder, trigger).items():
+            for name, flow in self._eligible_spell_flows(
+                    holder, trigger, out_of_turn=out_of_turn, active=active,
+                    selection_sequence=selection_sequence,
+                    selection_result=selection_result).items():
                 completed = next((spell for spell in holder.spells if spell.name == name), None)
                 # 无独立定义对象的内置自动流程保持原有的前置顺序；显式完成的
                 # 法术都有正序号，彼此严格按完成先来后到。
@@ -273,18 +281,73 @@ class SpellReactionMixin:
         return {"trigger": parsed.trigger, "steps": parsed.steps, "loop": parsed.loop,
                 "dsl": True}
 
-    def _eligible_spell_flows(self, holder: Entity, trigger: str) -> dict[str, dict]:
-        """某角色在某触发时机可发动的全部法术（内置按道纹、自创读 spells）。"""
+    def _spell_flow_is_automatic(self, holder: Entity, name: str, flow: dict) -> bool:
+        """Whether this flow resolves automatically rather than as an active response."""
+        spell = self.spell_definition(holder, name)
+        return bool(flow.get("automatic")
+                    or (spell is not None and getattr(spell, "automatic", False))
+                    or flow.get("trigger") == TriggerTiming.SELF_TURN_END.value)
+
+    @staticmethod
+    def _selection_snapshot_for_holder(
+        holder: Entity, selection_sequence: SelectionSequence | None,
+        selection_result: dict | None,
+    ) -> dict | None:
+        """Use a selection-time status snapshot only for that exact selected entity."""
+        if selection_result is None:
+            return None
+        if selection_sequence is None:
+            raise ValueError("选择结果必须与其 SelectionSequence 一同传递")
+        if (selection_sequence.last_result is not selection_result
+                or not selection_result.get("selection_occurred")):
+            raise ValueError("响应窗口收到的选择结果不是该序列中最近一次合法选择")
+        if selection_sequence.last_attempted_target is holder:
+            return selection_result
+        return None
+
+    def _eligible_spell_flows(
+        self, holder: Entity, trigger: str, *, out_of_turn: bool | None = None,
+        active: bool = True, selection_sequence: SelectionSequence | None = None,
+        selection_result: dict | None = None, action_kind: str = "reaction_spell",
+    ) -> dict[str, dict]:
+        """某角色在某触发时机可发动的法术（内置按道纹、自创读 spells）。
+
+        【必中】只过滤目标回合外主动发动道纹的响应法术；自动流程与全局时点
+        不因此受限。对本次实际被选中的响应者，使用该选中事件记录的状态快照，
+        而非流程中的名义目标或后续改变的状态。
+        """
         flows = {}
         if holder is None or not holder.is_alive:
             return flows
         self._ensure_spell_completion_orders(self._combat_entity_refs())
-        # 【必中】（2026-12-13 裁定）：持续X，目标回合外无法发动道纹。
-        # 反应型法术会发动道纹，故在此统一拦掉；不影响闪避等非道纹反制。
-        if self.out_of_turn_daowen_blocked(holder):
-            return flows
+        if out_of_turn is None:
+            out_of_turn = trigger in {
+                ActionPhase.BEFORE_DAMAGE_TAKEN.value,
+                ActionPhase.AFTER_DAMAGE_TAKEN.value,
+                ActionPhase.BEFORE_LIFE_LOST.value,
+                ActionPhase.AFTER_LIFE_LOST.value,
+                "目标发动道纹前",
+            }
+        if (selection_sequence is not None
+                and selection_sequence.combat is not self):
+            raise ValueError("法术候选的选择序列必须属于同一战斗引擎")
+        selected_snapshot = self._selection_snapshot_for_holder(
+            holder, selection_sequence, selection_result)
+
+        def _allowed(name: str, flow: dict) -> bool:
+            automatic = self._spell_flow_is_automatic(holder, name, flow)
+            if automatic:
+                return True
+            if not out_of_turn or not active:
+                return True
+            if selected_snapshot is not None:
+                return not bool(selected_snapshot.get("target_has_bizhong", False))
+            return not self.out_of_turn_active_action_blocked(
+                holder, out_of_turn=bool(out_of_turn), active=active,
+                automatic=False, action_kind=action_kind)
+
         for name, flow in self._builtin_spell_flows(holder).items():
-            if flow.get("trigger") != trigger:
+            if flow.get("trigger") != trigger or not _allowed(name, flow):
                 continue
             if not all(holder.can_use_daowen(name) for name in flow.get("required_daowen", ())):
                 # 【唯一】锁死的道纹同样不能作为反应/时点法术的起手
@@ -301,7 +364,7 @@ class SpellReactionMixin:
                     if flow is None:
                         continue  # 解析失败=违规或格式错，不触发
                     spell._parsed_flow = flow
-            if (flow["trigger"] == trigger
+            if (flow["trigger"] == trigger and _allowed(spell.name, flow)
                     and all(holder.can_use_daowen(name)
                             for name in spell.required_daowen)):
                 flows[spell.name] = flow
@@ -424,7 +487,6 @@ class SpellReactionMixin:
             mapping = {
                 "hp": entity.current_hp, "blood_limit": entity.blood_limit,
                 "mana": entity.current_mana, "mana_limit": entity.mana_limit,
-                "speed": entity.current_speed, "speed_limit": entity.speed_limit,
                 "shield": entity.shield,
             }
             return mapping[field]
@@ -502,7 +564,7 @@ class SpellReactionMixin:
             subject, entity = subject_of(step)
             entry: dict[str, Any] = {
                 "slot": idx, "daowen": daowen,
-                "x": "positive integer", "dodge": "boolean; 敌对目标必填",
+                "x": "positive integer",
                 # optional=True 表示该步在条件分支里，本次执行不一定会走到；
                 # 但决策列表仍必须为它留一条（校验与结算看到同一组槽位）。
                 "optional": optional,
@@ -563,7 +625,7 @@ class SpellReactionMixin:
     def _validate_decision(self, *, spell_name: str, flow: dict, holder: Entity,
                            attacker: Entity, refs: dict[str, Entity], decision: Any,
                            subject_of) -> None:
-        """结构校验。任何"当前局面"问题（法力/速度/道纹可用性）都不在这里判。"""
+        """结构校验。任何"当前局面"问题（法力/道纹可用性）都不在这里判。"""
         if not isinstance(decision, dict) or not isinstance(decision.get("use"), bool):
             raise ValueError(f"法术{spell_name}必须显式提交use布尔值")
         if not decision["use"]:
@@ -613,15 +675,8 @@ class SpellReactionMixin:
                     raise ValueError(
                         f"法术{spell_name}第{idx + 1}步（{daowen}）的target_ref={given}"
                         f"与流程声明的目标身份不符（期望{expected_ref}）")
-            # dodge：敌对目标必须显式提交布尔值；非敌对步骤缺省即 False
-            # （与旧契约"boolean if hostile"一致，不扩大外部提交负担）。
-            given_dodge = entry.get("dodge")
-            hostile = (target is not None and
-                       self.state.on_player_side(holder) != self.state.on_player_side(target))
-            if given_dodge is not None and not isinstance(given_dodge, bool):
-                raise ValueError(f"法术{spell_name}第{idx + 1}步dodge必须是布尔值")
-            if hostile and given_dodge is None:
-                raise ValueError(f"法术{spell_name}第{idx + 1}步为敌对目标，必须显式提交dodge")
+            if "dodge" in entry:
+                raise ValueError(f"【闪避】已废止；法术{spell_name}第{idx + 1}步不得包含dodge字段")
 
     def _decision_to_requests(self, decision: dict) -> list[StepRequest]:
         out = []
@@ -631,8 +686,6 @@ class SpellReactionMixin:
             out.append(StepRequest(
                 x=entry.get("x", 0),
                 target_ref=entry.get("target_ref"),
-                dodge=bool(entry.get("dodge")),
-                dodge_relic_target_ref=entry.get("dodge_relic_target_ref"),
                 extra={**dict(entry.get("extra") or {}),
                        **{key: entry[key] for key in ("status_index", "status_indices", "flow_target_ref", "tamper", "catalysis_steps", "freeze_daowen", "relic_names", "item_name", "identity", "creation_mana_limit", "cost_channel", "cost_choices", "cost_share_target_ref", "dragon_heart_use", "y")
                           if key in entry}},
@@ -642,7 +695,8 @@ class SpellReactionMixin:
     def _run_flow_spell(self, *, spell_name: str, flow: dict, trigger_str: str,
                         holder: Entity, attacker: Entity, refs: dict[str, Entity],
                         decision: dict, policy: SpellStepPolicy,
-                        trigger_label: str = "") -> SpellExecution:
+                        trigger_label: str = "",
+                        selection_sequence: SelectionSequence | None = None) -> SpellExecution:
         """把一份已通过结构校验的提交交给执行器（控制流完全由执行器拥有）。"""
         definition = self._spell_definition_from_flow(spell_name, flow, trigger_str)
         snapshot = decision.get("branch_snapshot")
@@ -656,7 +710,7 @@ class SpellReactionMixin:
         execution = SpellExecution(
             engine=self, definition=definition, caster=holder, attacker=attacker,
             refs=refs, request=request, trigger_label=trigger_label or trigger_str,
-            policy=policy,
+            policy=policy, trigger_selection_sequence=selection_sequence,
         )
         execution.run_all()
         if snapshot is None and (live_snapshot or execution.status != ExecutionStatus.RUNNING):
@@ -747,7 +801,7 @@ class SpellReactionMixin:
 
         顺序与 use_daowen 完全一致：
           目标可选中（飞行） → 缄默面具 → 「目标发动道纹前」反应 → 施法者死亡。
-        资源（法力/碎片/速度）由调用方紧跟其后支付，判定口径同样唯一
+        资源（法力/碎片）由调用方紧跟其后支付，判定口径同样唯一
         （pay_daowen_mana / pay_daowen_shard_cost）。
 
         返回 (early: StepResult|None, trigger_logs: list[dict])。
@@ -792,29 +846,46 @@ class SpellReactionMixin:
             except ValueError as exc:
                 return StepResult(status=StepStatus.FAILED, daowen=daowen, x=x,
                                   reason=InterruptReason.INVALID_INPUT, detail=str(exc)), []
-        logs: list[dict] = []
-        if policy.allow_trigger_reactions:
-            choices = (entry_extra or {}).get("trigger_spell_choices", {})
-            try:
-                self.validate_daowen_trigger_spells(caster, choices, refs)
-            except ValueError as exc:
-                return StepResult(
-                    status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
-                    target_name=getattr(target, "name", ""),
-                    reason=InterruptReason.TRIGGER_CHOICES_INVALID,
-                    detail=f"目标发动道纹前反应提交已不合法：{exc}"), []
-            logs = self.resolve_daowen_trigger_spells(caster, choices, refs)
-            if not caster.is_alive:
-                return StepResult(
-                    status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
-                    target_name=getattr(target, "name", ""),
-                    reason=InterruptReason.CASTER_DEAD,
-                    detail=f"{caster.name}发动道纹前被反应法术命零",
-                    trigger_spell_logs=logs), logs
-            if self.state.is_sealed_away(caster) or caster.is_departed or caster.has_retreated:
-                return StepResult(status=StepStatus.INTERRUPTED,daowen=daowen,x=x,
-                    reason=InterruptReason.CASTER_UNAVAILABLE,detail="发动前反应使施法者暂离或离场",
-                    trigger_spell_logs=logs),logs
+        # 反应候选与提交校验延后到实际合法选中之后；名义目标不能开启响应窗口。
+        return None, []
+
+    def _resolve_daowen_trigger_window(
+        self, *, daowen: str, x: int, caster: Entity, target: Entity,
+        refs: dict[str, Entity], entry_extra: dict,
+        policy: SpellStepPolicy, selection_sequence: SelectionSequence,
+        selection_result: dict,
+    ) -> tuple[Optional[StepResult], list[dict]]:
+        """实际选择完成后再开放「目标发动道纹前」窗口。"""
+        if not policy.allow_trigger_reactions:
+            return None, []
+        choices = (entry_extra or {}).get("trigger_spell_choices", {})
+        try:
+            self.validate_daowen_trigger_spells(
+                caster, choices, refs, selection_sequence=selection_sequence,
+                selection_result=selection_result)
+        except ValueError as exc:
+            return StepResult(
+                status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
+                target_name=getattr(target, "name", ""),
+                reason=InterruptReason.TRIGGER_CHOICES_INVALID,
+                detail=f"目标发动道纹前反应提交已不合法：{exc}"), []
+        logs = self.resolve_daowen_trigger_spells(
+            caster, choices, refs, selection_sequence=selection_sequence,
+            selection_result=selection_result)
+        if not caster.is_alive:
+            return StepResult(
+                status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
+                target_name=getattr(target, "name", ""),
+                reason=InterruptReason.CASTER_DEAD,
+                detail=f"{caster.name}发动道纹前被反应法术命零",
+                trigger_spell_logs=logs), logs
+        if self.state.is_sealed_away(caster) or caster.is_departed or caster.has_retreated:
+            return StepResult(
+                status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
+                target_name=getattr(target, "name", ""),
+                reason=InterruptReason.CASTER_UNAVAILABLE,
+                detail="发动前反应使施法者暂离或离场",
+                trigger_spell_logs=logs), logs
         return None, logs
 
     def _execute_single_daowen_step(self, *, definition, step, entry, caster: Entity,
@@ -824,6 +895,7 @@ class SpellReactionMixin:
                                     skip_predicate=None,
                                     policy: Optional[SpellStepPolicy] = None,
                                     step_key: str = "", iteration: int = 0,
+                                    selection_sequence: SelectionSequence | None = None,
                                     _cooldown_permission=None) -> StepResult:
         """执行法术中的单步道纹（=一次"发动道纹"），返回 StepResult。
 
@@ -836,22 +908,28 @@ class SpellReactionMixin:
         """
         policy = policy or self.EVENT_STEP_POLICY
         reverse = {id(entity): ref for ref, entity in refs.items()}
+        selection_sequence = selection_sequence or self.begin_selection_sequence(
+            caster, source=f"spell-step:{getattr(step, 'daowen', '')}")
+        if (selection_sequence.combat is not self
+                or selection_sequence.actor is not caster):
+            raise ValueError("法术步骤选择序列必须属于同一战斗引擎和施法者")
 
         # --- 解析 entry（dict / StepRequest 两种） ---
         if hasattr(entry, "x"):
             x = entry.x
             target_ref_in = entry.target_ref
-            dodge_flag = bool(entry.dodge)
-            dodge_relic = entry.dodge_relic_target_ref
-            entry_dict = {"x": x, "target_ref": target_ref_in, "dodge": dodge_flag,
-                          "dodge_relic_target_ref": dodge_relic}
+            entry_dict = {"x": x, "target_ref": target_ref_in}
             entry_dict.update(entry.extra or {})
         else:
             entry_dict = entry if isinstance(entry, dict) else {}
             x = entry_dict.get("x")
             target_ref_in = entry_dict.get("target_ref")
-            dodge_flag = bool(entry_dict.get("dodge"))
-            dodge_relic = entry_dict.get("dodge_relic_target_ref")
+        if "dodge" in entry_dict:
+            return StepResult(
+                status=StepStatus.INTERRUPTED, daowen=self._step_daowen(step), x=x or 0,
+                reason=InterruptReason.INVALID_INPUT,
+                detail="【闪避】已废止；法术步骤不得包含dodge字段",
+                iteration=iteration, step_key=step_key)
 
         daowen = self._step_daowen(step)
         role = self._step_role(step)
@@ -988,16 +1066,66 @@ class SpellReactionMixin:
                 reason=InterruptReason.INVALID_INPUT,
                 detail=f"道纹{daowen}计算失败: {exc}")
 
-        # --- 共用前置环节（飞行/缄默面具/目标发动道纹前反应/施法者死亡） ---
-        early, trigger_logs = self._daowen_step_preflight(
+        # --- 共用前置环节：先做资格、计算与提交结构校验；反应延后到实际选择后。 ---
+        early, _ = self._daowen_step_preflight(
             daowen=daowen, x=x, calc=calc, caster=caster, target=target,
             refs=refs, entry_extra=entry_dict, policy=policy)
         if early is not None:
             early.target_ref = target_ref
             early.iteration = iteration
-            if not early.trigger_spell_logs:
-                early.trigger_spell_logs = trigger_logs
             return early
+
+        per_hit_selection = selection_is_per_hit(daowen)
+        selection_result = None
+        selection_results: list[dict] = []
+        trigger_logs: list[dict] = []
+        trigger_window_state = {"resolved": False, "early": None, "logs": [],
+                                "selection_result": None}
+        opens_trigger_window = bool(policy.allow_trigger_reactions and role != "self")
+
+        def _after_actual_selection(selected_target, event):
+            """保留逐次选择结果，并在首次合法目标选择后只开一次响应窗口。"""
+            selection_results.append(event)
+            if not event.get("selection_occurred"):
+                return True
+            if not opens_trigger_window or trigger_window_state["resolved"]:
+                return True
+            trigger_window_state["resolved"] = True
+            trigger_window_state["selection_result"] = event
+            early_result, logs = self._resolve_daowen_trigger_window(
+                daowen=daowen, x=x, caster=caster, target=selected_target,
+                refs=refs, entry_extra=entry_dict, policy=policy,
+                selection_sequence=selection_sequence, selection_result=event)
+            trigger_window_state["logs"] = logs
+            trigger_window_state["early"] = early_result
+            return early_result is None
+
+        # 普通目标步骤先记录实际选择，再打开道纹前响应窗口，延续原有的资源支付时序。
+        # 阴阳等逐击步骤在每击效果处理器中选择，无法在支付前虚构目标事件。
+        if not per_hit_selection and role != "self":
+            selection_result = self.resolve_selection(
+                caster, target, selection_sequence=selection_sequence,
+                source=f"spell-step:{step_key or daowen}")
+            _after_actual_selection(target, selection_result)
+            trigger_logs = list(trigger_window_state["logs"])
+            if trigger_window_state["early"] is not None:
+                early = trigger_window_state["early"]
+                early.target_ref = target_ref
+                early.iteration = iteration
+                early.selection_result = selection_result
+                early.selection_results = list(selection_results)
+                if not early.trigger_spell_logs:
+                    early.trigger_spell_logs = trigger_logs
+                return early
+            if (not selection_result["selected"]
+                    and selection_result.get("reason") != "shelter"):
+                return StepResult(
+                    status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
+                    target_ref=target_ref, target_name=target.name,
+                    reason=InterruptReason.TARGET_UNTARGETABLE,
+                    detail=f"{target.name}当前不可被选中",
+                    selection_result=selection_result,
+                    selection_results=list(selection_results), iteration=iteration)
 
         # --- 法力支付（口径与 use_daowen 唯一） ---
         cost_paid, err = self.pay_daowen_mana(caster, calc, target)
@@ -1006,7 +1134,8 @@ class SpellReactionMixin:
                 status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
                 target_ref=target_ref, target_name=target.name,
                 reason=InterruptReason.MANA_INSUFFICIENT, detail=err,
-                trigger_spell_logs=trigger_logs, iteration=iteration)
+                trigger_spell_logs=trigger_logs, selection_result=selection_result,
+                selection_results=list(selection_results), iteration=iteration)
 
         # --- 碎片代价（衍生【买命】真碎片／【买命】假碎片独立通道） ---
         shard_error = self.pay_daowen_shard_cost(caster, daowen, calc, x)
@@ -1015,91 +1144,74 @@ class SpellReactionMixin:
                 status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
                 target_ref=target_ref, target_name=target.name, cost_paid=cost_paid,
                 reason=InterruptReason.SHARDS_INSUFFICIENT, detail=shard_error,
-                trigger_spell_logs=trigger_logs, iteration=iteration)
+                trigger_spell_logs=trigger_logs, selection_result=selection_result,
+                selection_results=list(selection_results), iteration=iteration)
 
-        # --- 统一选中事件（庇护；必中不参与选中消耗） ---
-        # 阴阳的选中按每击在 apply_daowen_effect 内部处理；此处只处理非阴阳步骤的
-        # 单次选中。必中是目标侧持续状态，只在目标回合外发动道纹时检查。
-        hostile = self.state.on_player_side(caster) != self.state.on_player_side(target)
-        selection = None
-        if hostile and not selection_is_per_hit(daowen):
-            selection = self.begin_hostile_selection(caster, target)
-            if not selection["selected"]:
-                self.end_hostile_selection(target, selection)
-                if selection["reason"] == "shelter":
-                    shelter_log = selection["shelter"]
-                    missed_cost=self.pay_daowen_numeric_cost(daowen,calc,caster,
-                        dragon_heart_use=entry_dict.get("dragon_heart_use",0),
-                        cost_share_target_ref=entry_dict.get("cost_share_target_ref",""))
-                    self.pay_daowen_cooldown(daowen,calc,caster)
-                    self.consume_tamper(caster, tamper_rule)
-                    caster.mark_daowen_used(daowen)
-                    return StepResult(
-                        status=StepStatus.SHELTERED, daowen=daowen, x=x,
-                        target_ref=target_ref, target_name=target.name,
-                        cost_paid=cost_paid, execution={"effects": [missed_cost] if missed_cost else []},
-                        detail=f"【庇护】：{target.name}免疫本次选中（剩余 {shelter_log['charges_left']} 次）",
-                        trigger_spell_logs=trigger_logs, iteration=iteration)
-                return StepResult(
-                    status=StepStatus.FAILED, daowen=daowen, x=x,
-                    target_ref=target_ref, target_name=target.name,
-                    cost_paid=cost_paid,
-                    reason=InterruptReason.INVALID_INPUT,
-                    detail=f"{target.name}当前不可被选中",
-                    trigger_spell_logs=trigger_logs, iteration=iteration)
-
-        try:
-            # --- 闪避（敌对目标；速度不足=正常中断）。必中不封锁闪避（只封锁回合外发动道纹）。 ---
-            if hostile and dodge_flag:
-                if target.current_speed < 1:
-                    return StepResult(
-                        status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
-                        target_ref=target_ref, target_name=target.name, cost_paid=cost_paid,
-                        reason=InterruptReason.SPEED_INSUFFICIENT,
-                        detail="目标速度不足以闪避",
-                        trigger_spell_logs=trigger_logs, iteration=iteration)
-                else:
-                    missed_cost=self.pay_daowen_numeric_cost(daowen,calc,caster,
-                        dragon_heart_use=entry_dict.get("dragon_heart_use",0),
-                        cost_share_target_ref=entry_dict.get("cost_share_target_ref",""))
-                    self._spend_dodge_speed(target, dodge_relic)
-                    self.pay_daowen_cooldown(daowen,calc,caster)
-                    self.consume_tamper(caster, tamper_rule)
-                    caster.mark_daowen_used(daowen)
-                    return StepResult(
-                        status=StepStatus.DODGED, daowen=daowen, x=x,
-                        target_ref=target_ref, target_name=target.name,
-                        cost_paid=cost_paid,execution={"effects":[missed_cost] if missed_cost else []}, trigger_spell_logs=trigger_logs, iteration=iteration)
-
-            # --- 真正执行道纹效果 ---
-            self.pay_daowen_cooldown(daowen,calc,caster)
-            # 【回锋刀】的缺省目标需要知道“当前法术步骤的主目标”（2026-11-02）。
-            previous_spell_target = getattr(self, "_huifeng_spell_target", None)
-            self._huifeng_spell_target = target
-            try:
-                execution = self.apply_daowen_effect(daowen,calc,caster,target,
-                    dragon_heart_use=entry_dict.get("dragon_heart_use",0),
-                    cost_share_target_ref=entry_dict.get("cost_share_target_ref",""))
-            except Exception as exc:
-                return StepResult(
-                    status=StepStatus.FAILED, daowen=daowen, x=x,
-                    target_ref=target_ref, target_name=target.name,
-                    cost_paid=cost_paid,
-                    reason=InterruptReason.INVALID_INPUT,
-                    detail=f"道纹{daowen}执行失败: {exc}",
-                    trigger_spell_logs=trigger_logs, iteration=iteration)
-            finally:
-                self._huifeng_spell_target = previous_spell_target
-
+        # 【庇护】已发生实际选择，但本步效果被拦；代价与冷却仍按原口径结算。
+        if (selection_result is not None and not selection_result["selected"]
+                and selection_result.get("reason") == "shelter"):
+            shelter_log = selection_result["shelter"]
+            missed_cost = self.pay_daowen_numeric_cost(
+                daowen, calc, caster,
+                dragon_heart_use=entry_dict.get("dragon_heart_use", 0),
+                cost_share_target_ref=entry_dict.get("cost_share_target_ref", ""))
+            self.pay_daowen_cooldown(daowen, calc, caster)
             self.consume_tamper(caster, tamper_rule)
+            caster.mark_daowen_used(daowen)
             return StepResult(
-                status=StepStatus.COMPLETED, daowen=daowen, x=x,
+                status=StepStatus.SHELTERED, daowen=daowen, x=x,
                 target_ref=target_ref, target_name=target.name,
-                cost_paid=cost_paid, mana_gained=calc.get("mana_gain", 0) or 0,
-                execution=execution, trigger_spell_logs=trigger_logs, iteration=iteration)
+                cost_paid=cost_paid,
+                execution={"effects": [missed_cost] if missed_cost else []},
+                detail=f"【庇护】：{target.name}免疫本次选中（剩余 {shelter_log['charges_left']} 次）",
+                trigger_spell_logs=trigger_logs, selection_result=selection_result,
+                selection_results=list(selection_results), iteration=iteration)
+
+        # --- 真正执行道纹效果 ---
+        self.pay_daowen_cooldown(daowen,calc,caster)
+        # 【回锋刀】的缺省目标需要知道“当前法术步骤的主目标”（2026-11-02）。
+        previous_spell_target = getattr(self, "_huifeng_spell_target", None)
+        self._huifeng_spell_target = target
+        try:
+            execution = self.apply_daowen_effect(
+                daowen, calc, caster, target,
+                dragon_heart_use=entry_dict.get("dragon_heart_use", 0),
+                cost_share_target_ref=entry_dict.get("cost_share_target_ref", ""),
+                selection_sequence=selection_sequence,
+                on_selection=_after_actual_selection if per_hit_selection else None)
+        except Exception as exc:
+            return StepResult(
+                status=StepStatus.FAILED, daowen=daowen, x=x,
+                target_ref=target_ref, target_name=target.name,
+                cost_paid=cost_paid,
+                reason=InterruptReason.INVALID_INPUT,
+                detail=f"道纹{daowen}执行失败: {exc}",
+                trigger_spell_logs=trigger_logs, selection_result=selection_result,
+                selection_results=list(selection_results), iteration=iteration)
         finally:
-            if selection is not None:
-                self.end_hostile_selection(target, selection)
+            self._huifeng_spell_target = previous_spell_target
+
+        if trigger_window_state["early"] is not None:
+            early = trigger_window_state["early"]
+            early.target_ref = target_ref
+            early.iteration = iteration
+            early.selection_result = trigger_window_state["selection_result"]
+            early.selection_results = list(selection_results)
+            if not early.trigger_spell_logs:
+                early.trigger_spell_logs = list(trigger_window_state["logs"])
+            return early
+
+        trigger_logs = list(trigger_window_state["logs"])
+        selection_result = (selection_result or trigger_window_state["selection_result"]
+                            or (selection_results[0] if selection_results else None))
+        self.consume_tamper(caster, tamper_rule)
+        return StepResult(
+            status=StepStatus.COMPLETED, daowen=daowen, x=x,
+            target_ref=target_ref, target_name=target.name,
+            cost_paid=cost_paid, mana_gained=calc.get("mana_gain", 0) or 0,
+            execution=execution, trigger_spell_logs=trigger_logs,
+            selection_result=selection_result,
+            selection_results=list(selection_results), iteration=iteration)
 
     # ==================================================================
     # 五点五、生命周期（Part 6）
@@ -1164,44 +1276,83 @@ class SpellReactionMixin:
         ("life_before", ActionPhase.BEFORE_LIFE_LOST.value),
     )
 
-    def prepare_spell_reactions(self, holder: Entity, attacker: Entity) -> dict:
+    def prepare_spell_reactions(
+        self, holder: Entity, attacker: Entity, *,
+        selection_sequence: SelectionSequence | None = None,
+        selection_result: dict | None = None,
+    ) -> dict:
         """列出一次受击各时点可能触发的法术及其全部决策槽位（供 prepare 嵌入）。"""
         result = {}
         subject_of = self._reaction_subject_of(holder, attacker)
+        # Prepare occurs before the actual selection in some flows (notably a whole
+        # monster-phase submission). Keep every structurally possible response in the
+        # submitted schema; the selection-time snapshot gates execution, not this preview.
+        has_selection = selection_result is not None
         for key, trigger in self._REACTION_SPELL_SLOTS:
             entries = []
-            for name, flow in self._eligible_spell_flows(holder, trigger).items():
+            for name, flow in self._eligible_spell_flows(
+                    holder, trigger, out_of_turn=has_selection, active=has_selection,
+                    selection_sequence=selection_sequence,
+                    selection_result=selection_result).items():
                 entries.append(self._spell_schema_entry(name, flow, holder, subject_of))
             result[key] = entries
         return result
 
-    def validate_spell_reaction_submission(self, holder: Entity, attacker: Entity,
-                                           submitted: Any, refs: dict[str, Entity]) -> None:
+    def validate_spell_reaction_submission(
+        self, holder: Entity, attacker: Entity, submitted: Any,
+        refs: dict[str, Entity], *, selection_sequence: SelectionSequence | None = None,
+        selection_result: dict | None = None,
+    ) -> None:
         """校验受击方反应法术提交（结构校验；资源问题留给执行期中断）。"""
         if not isinstance(submitted, dict):
             raise ValueError("每次攻击必须显式提交spell_choices对象")
         subject_of = self._reaction_subject_of(holder, attacker)
+        has_selection = selection_result is not None
         for key, trigger in self._REACTION_SPELL_SLOTS:
-            eligible = self._eligible_spell_flows(holder, trigger)
+            candidates = self._eligible_spell_flows(
+                holder, trigger, out_of_turn=False, active=False)
+            eligible = (self._eligible_spell_flows(
+                holder, trigger, out_of_turn=True, active=True,
+                selection_sequence=selection_sequence,
+                selection_result=selection_result) if has_selection else candidates)
             choices = submitted.get(key)
-            # 受到伤害后/失去生命前是本轮新增挂接点：为兼容大量既有调用点
-            # 只提交{"before","after"}两个历史key——该挂接点确实没有候选法术时，
-            # 缺省key按"无候选"处理；一旦存在候选，仍必须显式覆盖。
-            if choices is None and not eligible and key in ("damage_after", "life_before"):
+            # 受到伤害后/失去生命前是本轮新增挂接点：为兼容既有调用点，
+            # 缺少 key 仍只在该时点没有任何结构候选时接受。
+            if choices is None and not candidates and key in ("damage_after", "life_before"):
                 continue
-            if not isinstance(choices, dict) or set(choices) != set(eligible):
-                raise ValueError(f"spell_choices.{key}必须逐一覆盖{sorted(eligible)}")
-            for spell_name, flow in eligible.items():
+            required = set(eligible)
+            allowed = set(candidates)
+            valid_keys = (set(choices) if isinstance(choices, dict) else set())
+            complete = (required <= valid_keys
+                        and valid_keys <= allowed
+                        and (has_selection or valid_keys == allowed))
+            if not isinstance(choices, dict) or not complete:
+                raise ValueError(
+                    f"spell_choices.{key}必须覆盖实际响应选项{sorted(required)}"
+                    f"（结构候选：{sorted(allowed)}）")
+            # Entries blocked by the selection-time【必中】snapshot may be present
+            # because the response schema was prepared earlier; validate them, then
+            # ignore them during resolution. Missing blocked entries are also harmless.
+            for spell_name in valid_keys:
                 self._validate_decision(
-                    spell_name=spell_name, flow=flow, holder=holder, attacker=attacker,
-                    refs=refs, decision=choices[spell_name], subject_of=subject_of)
+                    spell_name=spell_name, flow=candidates[spell_name], holder=holder,
+                    attacker=attacker, refs=refs, decision=choices[spell_name],
+                    subject_of=subject_of)
 
-    def _resolve_spell_reactions(self, trigger: str, holder: Entity, attacker: Entity,
-                                 submitted: dict, refs: dict[str, Entity]) -> list[dict]:
+    def _resolve_spell_reactions(
+        self, trigger: str, holder: Entity, attacker: Entity,
+        submitted: dict, refs: dict[str, Entity], *,
+        selection_sequence: SelectionSequence | None = None,
+        selection_result: dict | None = None,
+        out_of_turn: bool = True, active: bool = True,
+    ) -> list[dict]:
         """反应法术结算（唯一执行路径：SpellExecution + 单步核心）。"""
         self._resolving_life_lost_reactions += 1
         try:
-            flows = self._eligible_spell_flows(holder, trigger)
+            flows = self._eligible_spell_flows(
+                holder, trigger, out_of_turn=out_of_turn, active=active,
+                selection_sequence=selection_sequence,
+                selection_result=selection_result)
             subject_of = self._reaction_subject_of(holder, attacker)
             logs = []
             # 2026-11-02 修复5：四个伤害/失血时点的候选顺序，与全局时点统一走
@@ -1210,7 +1361,10 @@ class SpellReactionMixin:
             ordered = [
                 (spell_name, flow) for _ref, _holder, spell_name, flow in
                 self._ordered_trigger_entries(
-                    refs, trigger, include_holder=lambda candidate: candidate is holder)
+                    refs, trigger, include_holder=lambda candidate: candidate is holder,
+                    selection_sequence=selection_sequence,
+                    selection_result=selection_result,
+                    out_of_turn=out_of_turn, active=active)
             ]
             if not ordered and flows:
                 # 兜底：refs 里没有该持有者时（外部/测试构造的局部 refs），
@@ -1225,7 +1379,8 @@ class SpellReactionMixin:
                 execution = self._run_flow_spell(
                     spell_name=spell_name, flow=flow, trigger_str=trigger,
                     holder=holder, attacker=attacker, refs=refs, decision=decision,
-                    policy=self.EVENT_STEP_POLICY)
+                    policy=self.EVENT_STEP_POLICY,
+                    selection_sequence=selection_sequence)
                 logs.extend(execution.logs())
                 if execution.status == ExecutionStatus.FAILED:
                     raise ValueError(
@@ -1239,14 +1394,21 @@ class SpellReactionMixin:
     # 七、「目标发动道纹前」反应法术（咎由自取等）
     # ==================================================================
 
-    def prepare_daowen_trigger_spells(self, actor: Entity) -> dict:
+    def prepare_daowen_trigger_spells(
+        self, actor: Entity, *, selection_sequence: SelectionSequence | None = None,
+        selection_result: dict | None = None,
+    ) -> dict:
         """列出[actor]即将发动道纹时，各个对手的可用反应法术及其槽位。"""
         refs = self._combat_entity_refs()
         result = {}
+        has_selection = selection_result is not None
         for ref, holder in refs.items():
             if self.state.on_player_side(holder) == self.state.on_player_side(actor):
                 continue
-            flows = self._eligible_spell_flows(holder, "目标发动道纹前")
+            flows = self._eligible_spell_flows(
+                holder, "目标发动道纹前", out_of_turn=has_selection,
+                active=has_selection, selection_sequence=selection_sequence,
+                selection_result=selection_result)
             if not flows:
                 continue
             subject_of = self._daowen_trigger_subject_of(holder, actor)
@@ -1265,26 +1427,55 @@ class SpellReactionMixin:
             return caster, next((r for r, e in refs.items() if e is caster), None)
         return _resolver
 
-    def validate_daowen_trigger_spells(self, actor: Entity, submitted: Any,
-                                       refs: dict[str, Entity]) -> None:
+    def validate_daowen_trigger_spells(
+        self, actor: Entity, submitted: Any, refs: dict[str, Entity], *,
+        selection_sequence: SelectionSequence | None = None,
+        selection_result: dict | None = None,
+    ) -> None:
         """校验「目标发动道纹前」反应法术提交（结构校验）。"""
-        expected = self.prepare_daowen_trigger_spells(actor)
-        if not isinstance(submitted, dict) or set(submitted) != set(expected):
-            raise ValueError(f"trigger_spell_choices必须覆盖{sorted(expected)}")
-        for holder_ref in expected:
+        candidates = self.prepare_daowen_trigger_spells(actor)
+        has_selection = selection_result is not None
+        eligible = (self.prepare_daowen_trigger_spells(
+            actor, selection_sequence=selection_sequence,
+            selection_result=selection_result) if has_selection else candidates)
+        if not isinstance(submitted, dict):
+            raise ValueError("trigger_spell_choices必须是对象")
+        candidate_holders = set(candidates)
+        required_holders = set(eligible)
+        submitted_holders = set(submitted)
+        if (not required_holders <= submitted_holders
+                or not submitted_holders <= candidate_holders
+                or (not has_selection and submitted_holders != candidate_holders)):
+            raise ValueError(
+                f"trigger_spell_choices必须覆盖实际响应者{sorted(required_holders)}"
+                f"（结构候选：{sorted(candidate_holders)}）")
+        for holder_ref, choices in submitted.items():
             holder = refs[holder_ref]
-            flows = self._eligible_spell_flows(holder, "目标发动道纹前")
-            choices = submitted[holder_ref]
-            if not isinstance(choices, dict) or set(choices) != set(flows):
+            candidate_flows = self._eligible_spell_flows(
+                holder, "目标发动道纹前", out_of_turn=False, active=False)
+            eligible_flows = self._eligible_spell_flows(
+                holder, "目标发动道纹前", out_of_turn=True, active=True,
+                selection_sequence=selection_sequence,
+                selection_result=selection_result) if has_selection else candidate_flows
+            if not isinstance(choices, dict):
+                raise ValueError("目标发动道纹前的法术提交必须是对象")
+            choice_names = set(choices)
+            if (not set(eligible_flows) <= choice_names
+                    or not choice_names <= set(candidate_flows)
+                    or (not has_selection and choice_names != set(candidate_flows))):
                 raise ValueError("目标发动道纹前的法术提交不完整")
             subject_of = self._daowen_trigger_subject_of(holder, actor)
-            for spell_name, flow in flows.items():
+            for spell_name in choice_names:
                 self._validate_decision(
-                    spell_name=spell_name, flow=flow, holder=holder, attacker=actor,
-                    refs=refs, decision=choices[spell_name], subject_of=subject_of)
+                    spell_name=spell_name, flow=candidate_flows[spell_name], holder=holder,
+                    attacker=actor, refs=refs, decision=choices[spell_name],
+                    subject_of=subject_of)
 
-    def resolve_daowen_trigger_spells(self, actor: Entity, submitted: dict,
-                                      refs: dict[str, Entity]) -> list[dict]:
+    def resolve_daowen_trigger_spells(
+        self, actor: Entity, submitted: dict, refs: dict[str, Entity], *,
+        selection_sequence: SelectionSequence | None = None,
+        selection_result: dict | None = None,
+    ) -> list[dict]:
         """「目标发动道纹前」反应法术结算。
 
         流程特例（连击需要前序伤害）以 skip_predicate 表达，保持与旧实现逐字一致。
@@ -1304,12 +1495,14 @@ class SpellReactionMixin:
             if result.status == StepStatus.COMPLETED and result.execution is not None:
                 previous_damage["value"] = sum(
                     e.get("actual_damage", 0) for e in result.execution.get("effects", []))
-            elif result.status in (StepStatus.DODGED, StepStatus.SHELTERED):
+            elif result.status == StepStatus.SHELTERED:
                 previous_damage["value"] = 0
 
         entries = self._ordered_trigger_entries(
             refs, "目标发动道纹前",
-            include_holder=lambda holder: self.state.on_player_side(holder) != self.state.on_player_side(actor))
+            include_holder=lambda holder: self.state.on_player_side(holder) != self.state.on_player_side(actor),
+            selection_sequence=selection_sequence, selection_result=selection_result,
+            out_of_turn=True, active=True)
         for holder_ref, holder, spell_name, flow in entries:
             if not holder.is_alive:
                 continue
@@ -1327,7 +1520,8 @@ class SpellReactionMixin:
                 engine=self, definition=definition, caster=holder, attacker=actor,
                 refs=refs, request=request, trigger_label="目标发动道纹前",
                 policy=self.EVENT_STEP_POLICY, target_resolver=resolver,
-                skip_predicate=_daowen_skip, on_step=_on_step)
+                skip_predicate=_daowen_skip, on_step=_on_step,
+                trigger_selection_sequence=selection_sequence)
             execution.run_all()
             if decision.get("branch_snapshot") is None:
                 decision["branch_snapshot"] = dict(request.branch_snapshot or {})
@@ -1435,10 +1629,9 @@ class SpellReactionMixin:
                         if not candidates:
                             valid = False
                             break
-                        steps.append({"x": 1, "target_ref": candidates[0], "dodge": False})
+                        steps.append({"x": 1, "target_ref": candidates[0]})
                     else:
-                        steps.append({"x": 1, "target_ref": reverse.get(id(entity)),
-                                      "dodge": False})
+                        steps.append({"x": 1, "target_ref": reverse.get(id(entity))})
                 submitted[holder_ref][name] = (
                     {"use": True, "steps": steps, "_engine_automatic": True}
                     if valid and steps else {"use": False})
@@ -1560,9 +1753,8 @@ class SpellReactionMixin:
             x = entry.get("x")
             if not isinstance(x, int) or isinstance(x, bool) or x < 1:
                 raise ValueError(f"瞬发法术第{idx}步x必须是≥1整数")
-            dodge = entry.get("dodge", False)
-            if not isinstance(dodge, bool):
-                raise ValueError(f"瞬发法术第{idx}步dodge必须是布尔值")
+            if "dodge" in entry:
+                raise ValueError(f"【闪避】已废止；瞬发法术第{idx}步不得包含dodge字段")
             is_any = self._step_role(step) == "any"
             target, _ = resolver(step, {"target_ref": entry.get("target_ref")}, caster,
                                  cast_target, refs)
@@ -1573,15 +1765,10 @@ class SpellReactionMixin:
                 raise ValueError(f"瞬发法术第{idx}步target_ref与流程声明的目标身份不符")
             if target is not caster and not self.is_targetable(caster, target):
                 raise ValueError(f"{target.name}处于飞行，无法被选中为法术目标")
-            hostile = self.state.on_player_side(caster) != self.state.on_player_side(target)
-            if dodge and not hostile:
-                raise ValueError(f"瞬发法术第{idx}步目标非敌对，不能声明闪避")
             requests.append(StepRequest(
                 x=x,
                 # 固定身份的步骤由解析器定目标，不透传 target_ref（避免与无神改向冲突）
                 target_ref=entry.get("target_ref") if is_any else None,
-                dodge=dodge,
-                dodge_relic_target_ref=entry.get("dodge_relic_target_ref"),
                 # 每一步都是一次"发动道纹"：敌方「目标发动道纹前」反应的逐步提交
                 extra={"trigger_spell_choices": entry.get("trigger_spell_choices", {}),
                        **{key: entry[key] for key in ("status_index", "status_indices", "flow_target_ref", "tamper", "catalysis_steps", "freeze_daowen", "relic_names", "item_name", "identity", "creation_mana_limit", "cost_channel", "cost_choices", "cost_share_target_ref", "dragon_heart_use", "y")
@@ -1602,6 +1789,7 @@ class SpellReactionMixin:
                                      max_iterations=max_iterations),
             trigger_label=TriggerType.IMMEDIATE.value,
             policy=self.CAST_STEP_POLICY, target_resolver=resolver,
+            selection_sequence=self.current_selection_sequence(caster),
         )
 
     # ==================================================================
@@ -1619,48 +1807,6 @@ class SpellReactionMixin:
             if calc.get("cost", 0) <= budget:
                 return x
         return None
-
-    def _dodge_budget_reset(self) -> None:
-        """换回合则清空自动反应路径的闪避计数（每回合最多 2 次，与 choose_dodge 同口径）。"""
-        rnd = getattr(self.state, "current_round", None)
-        if getattr(self, "_dodge_round", None) != rnd:
-            self._dodge_round = rnd
-            self._dodge_counts = {}
-
-    def _auto_reaction_dodge_decision(self, daowen: str, calc: dict,
-                                      holder: Entity, target: Entity) -> bool:
-        """自动反应法术路径：被选定方是否消耗 1 点速度闪避本次道纹。
-
-        DM 裁定：法术说到底只是自定义了触发条件的道纹，
-        **道纹要遵守的规则，法术一样要遵守**。规则正文「凡带 [目标] 道纹，
-        目标被选定时均可消耗 1 点当前速度进行闪避」、规则正文「禁止跳过闪避判定」。
-        """
-        if holder is None or target is None or not target.is_alive:
-            return False
-        if self.state.on_player_side(holder) == self.state.on_player_side(target):
-            return False
-        # 反打同样是「选中敌方为目标」，敌方照常享有闪避窗口；
-        # 失去生命类效果（杀伐的生命-X²）也算需要权衡的威胁值。
-        dmg = (calc.get("target_damage") or calc.get("total_damage")
-               or calc.get("target_life_loss") or 0)
-        if not dmg:
-            return False
-        # 必中不再阻止闪避（2026-12-13：必中只封锁回合外发动道纹）。
-        if target.current_speed < 1:
-            return False
-        if not self.is_targetable(holder, target):
-            return False
-        self._dodge_budget_reset()
-        used = self._dodge_counts.get(id(target), 0)
-        try:
-            # production 本地规则助手（engine/ai_rules.py）；不依赖实验性 TacticalAI。
-            from ..ai_rules import choose_dodge
-            want = bool(choose_dodge(None, int(dmg), budget_used=used, entity=target))
-        except Exception:
-            return False
-        if want:
-            self._dodge_counts[id(target)] = used + 1
-        return want
 
     def _auto_after_life_lost_decision(self, name: str, flow: dict, holder: Entity,
                                        attacker: Optional[Entity], refs: dict[str, Entity],
@@ -1682,7 +1828,7 @@ class SpellReactionMixin:
         # 步骤各留 1 点法力——否则第一步按共享预算贪心取满 X 会把后续步骤全部饿死，
         # 多步链永远 use=false，与本方法「X=1 都超出预算才放弃触发」的口径相悖
         # （攻击窗口显式提交删除后，多步链只剩这条自动路径）。非消耗型步骤（生命/
-        # 速度等）不占法力预算，不预留——否则零种子法力的自持循环会被误杀。
+        # 资源代价不占法力预算，不预留——否则零种子法力的自持循环会被误杀。
         slots = list(iter_action_slots(program))
 
         def _is_mana_step(step) -> bool:
@@ -1718,7 +1864,7 @@ class SpellReactionMixin:
                 # 没有对位来源时不自动把法术打回自己（执行期同样按 SKIPPED 处理）。
                 target = None
             if target is None:
-                steps.append({"x": 1, "target_ref": None, "dodge": False})
+                steps.append({"x": 1, "target_ref": None})
                 continue
             predicted_here = id(step) in predicted
             x = self._max_auto_life_lost_x(
@@ -1735,9 +1881,7 @@ class SpellReactionMixin:
                 if cost <= budget:
                     budget -= cost
                     consumed += cost
-            steps.append({"x": x, "target_ref": reverse.get(id(target)),
-                          "dodge": self._auto_reaction_dodge_decision(
-                              daowen, calc, holder, target)})
+            steps.append({"x": x, "target_ref": reverse.get(id(target))})
         if not steps:
             return {"use": False}
         return {"use": True, "steps": steps,
@@ -1760,7 +1904,8 @@ class SpellReactionMixin:
         # 反应法术自身结算期间置 _resolving_life_lost_reactions>0，避免连锁死循环。
         if self._attack_after_window_target is holder or self._resolving_life_lost_reactions > 0:
             return []
-        eligible = self._eligible_spell_flows(holder, trigger)
+        eligible = self._eligible_spell_flows(
+            holder, trigger, out_of_turn=False, active=False)
         if not eligible:
             return []
         refs = self._combat_entity_refs()
@@ -1780,7 +1925,8 @@ class SpellReactionMixin:
             after[name] = dec
             if dec.get("use"):
                 shared_budget = max(0, shared_budget - dec.get("_cost", 0))
-        return self._resolve_spell_reactions(trigger, holder, attacker, after, refs)
+        return self._resolve_spell_reactions(
+            trigger, holder, attacker, after, refs, out_of_turn=False, active=False)
 
     def _fire_after_life_lost(self, holder: Entity,
                               loss_ctx: Optional[EffectContext | dict]) -> list[dict]:

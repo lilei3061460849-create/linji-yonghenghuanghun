@@ -8,7 +8,7 @@
 2. 句式错误在【学习】提交时就地报错、附带具体原因，不会出现
    "定义成功但因解析失败而在战斗里永远不触发"的静默哑火。
 3. 支持真正的条件分支：若<条件>则<效果>否则<效果>，条件支持
-   且/或/非组合与对生命/法力/血限/法限/速度/速限/护盾/道纹层数/
+   且/或/非组合与对生命/法力/血限/法限/护盾/道纹层数/
    状态的数值与布尔比较。
 4. 效果流程里每一步都必须显式声明目标身份（自身/攻击者/目标/
    施法者/任意），"任意"在实际结算提交时才指定具体单位并复用
@@ -79,14 +79,7 @@ ALL_TRIGGERS = (
 #      self._fire_auto_reaction(holder, "<name>", ctx)。
 # 注册后该时点即被 DSL 语法接受（学习/解析阶段不再拒绝），并在事件点时真正触发。
 # ---------------------------------------------------------------------------
-EXTRA_TRIGGERS: list[dict] = [
-    # 闪避时：持有者成功闪避一次攻击后触发（引擎在 resolve_attack 的闪避成功分支接线）。
-    {
-        "name": "闪避时",
-        "keywords": (("闪避", "避开", "躲避", "躲开"), ("时", "后", "成功")),
-        "roles": ("self", "caster", "any", "target", "attacker"),
-    },
-]
+EXTRA_TRIGGERS: list[dict] = []
 
 
 def extra_trigger_names() -> tuple[str, ...]:
@@ -171,7 +164,7 @@ def parse_trigger(text: str) -> str:
             return canonical
     # 开放可扩展：命中已注册的自定义事件触发条件也返回其规范名。
     # 这里对原始文本 raw 匹配（保留“时/后”等被 _TRIGGER_STRIP_TOKENS 剥离的措辞），
-    # 与 _TRIGGER_RULES 对 cleaned 匹配不同，避免“闪避时”被剥成“闪避”而漏配。
+    # 与 _TRIGGER_RULES 对 cleaned 匹配不同。
     for spec in EXTRA_TRIGGERS:
         groups = spec["keywords"]
         if all(any(kw in raw for kw in group) for group in groups):
@@ -193,8 +186,6 @@ _FIELD_ALIASES = {
     "血限": "blood_limit",
     "法力": "mana", "当前法力": "mana",
     "法限": "mana_limit",
-    "速度": "speed", "当前速度": "speed",
-    "速限": "speed_limit",
     "护盾": "shield", "格挡": "shield",
     "场上最高怪物攻击力": ("battle_metric", "max_monster_attack_power"),
     "场上怪物攻击力总和": ("battle_metric", "sum_monster_attack_power"),

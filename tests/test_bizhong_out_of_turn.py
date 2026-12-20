@@ -1,4 +1,4 @@
-"""【必中】（2026-12-13 裁定）：持续X，目标回合外无法发动道纹；不按选中次数消耗；不穿透庇护；不阻止闪避。"""
+"""【必中】（2026-12-13 裁定）：持续X，只封锁目标回合外主动发动道纹。"""
 import os
 import sys
 
@@ -43,21 +43,17 @@ def test_bizhong_applies_duration_status_to_target():
     assert not any(s.name == "必中" for s in player.status_effects)
 
 
-def test_bizhong_blocks_out_of_turn_daowen_not_dodge():
+def test_bizhong_blocks_out_of_turn_daowen_but_not_other_active_actions():
     engine, player, target = _engine()
     target.add_status(StatusEffect(name="必中", value=2, remaining_rounds=2, source=player.name))
-    # 只封锁回合外发动道纹
     assert engine.combat.out_of_turn_daowen_blocked(target) is True
-    # 不封锁闪避
-    hp0 = target.current_hp
-    r = engine.combat.resolve_attack(player, target, hit_index=0, is_must_hit=False, dodge=True)
-    assert r.get("dodge_success") is True, r
-    assert target.current_hp == hp0
+    assert not engine.combat.out_of_turn_active_action_blocked(
+        target, out_of_turn=True, action_kind="use_relic")
 
 
 def test_bizhong_does_not_consume_on_selection():
     engine, player, target = _engine()
     target.add_status(StatusEffect(name="必中", value=2, remaining_rounds=2, source=player.name))
-    engine.combat.resolve_attack(player, target, hit_index=0, is_must_hit=False, dodge=False, allocated_damage=1)
+    engine.combat.resolve_attack(player, target, hit_index=0, allocated_damage=1)
     st = [s for s in target.status_effects if s.name == "必中"]
     assert st and st[0].remaining_rounds == 2

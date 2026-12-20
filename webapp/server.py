@@ -35,10 +35,7 @@ from engine.models import Entity  # noqa: E402
 from engine.world import WorldState  # noqa: E402
 # 2026-11-03：这两个纯函数从 sim/ 搬到 engine/。webapp 是生产入口，不该依赖
 # sim（一次性探针/实验脚本目录），否则"跑网页"就要带着整个模拟工具链。
-from engine.monster_phase_submit import (  # noqa: E402
-    daowen_submission,
-    decline_reaction_spell_choices,
-)
+from engine.monster_phase_submit import daowen_submission  # noqa: E402
 import lab  # noqa: E402  自定义角色演武场（见 webapp/lab.py）
 import character_sync  # noqa: E402  角色卡同步进 GitHub（见 webapp/character_sync.py）
 
@@ -61,6 +58,10 @@ REGIONS = ("罪孽都市", "扭曲都市", "龙心谷", "乱葬岗")
 
 
 def _new_engine(payload: dict[str, Any]) -> GameEngine:
+    retired = {"speed_points", "speed_limit", "current_speed", "attack_count", "attack_power"}
+    supplied_retired = sorted(retired.intersection(payload))
+    if supplied_retired:
+        raise ValueError(f"开局不接受已退役字段：{', '.join(supplied_retired)}")
     workdir = tempfile.mkdtemp(prefix="linji-play-")
     seed = payload.get("seed")
     engine = GameEngine(
@@ -73,7 +74,6 @@ def _new_engine(payload: dict[str, Any]) -> GameEngine:
     )
     name = str(payload.get("name") or "轮回者").strip()[:12] or "轮回者"
     blood = int(payload.get("blood_points", 11))
-    speed = int(payload.get("speed_points", 8))
     mana = int(payload.get("mana_points", 6))
     region = payload.get("region") if payload.get("region") in REGIONS else "罪孽都市"
 
@@ -84,7 +84,7 @@ def _new_engine(payload: dict[str, Any]) -> GameEngine:
         return result
 
     setup = call("setup_attributes", {"name": name, "blood_points": blood,
-                                      "speed_points": speed, "mana_points": mana})
+                                      "mana_points": mana})
     relic_choices = setup["result"]["relic_choices"]
     call("choose_discovered_relic", {"relic_name": relic_choices[0]})
     if engine.state.pending_initial_daowen_choices:
@@ -94,9 +94,7 @@ def _new_engine(payload: dict[str, Any]) -> GameEngine:
         call("setup_choose_resonance", {"resonance_type": payload.get("resonance") or "转换"})
     call("setup_choose_region", {"region": region})
 
-    # 2026-11-04 用户裁定：删掉"开局送演示同伴"。旧实现会凭空塞一个
-    # entity_type="朋友" 的实体，并自己定攻次/攻力（speed//3、mana//2），
-    # 与玩家口径（攻次=速、攻力=法）不一致，等于给网页版另开一套数值。
+    # 2026-11-04 用户裁定：开局不再凭空生成演示同伴。
     # 正式的朋友/员工一律走事件、雇佣与地图流程。
 
     width = int(payload.get("width", 21))
@@ -115,7 +113,7 @@ def _log(text: str) -> None:
 
 # ---------------------------------------------------------------- 存档架
 # 「保存当前战斗并退出」——先存档再退出对局，之后随时读取
-# 继续，不用重开战斗重调三维。引擎自带 save_game/load_game（state+随机源+战斗
+# 继续，不用重开战斗重调属性。引擎自带 save_game/load_game（state+随机源+战斗
 # 运行态完整往返）；引擎实例暂存在进程内 shelf，同一会话内必可读回；
 # 跨进程重启后，常规开局（save_dir=data/saves）仍可从磁盘读回。
 
@@ -217,12 +215,6 @@ def _player_view(engine: GameEngine) -> dict[str, Any] | None:
         "hp_limit": player.blood_limit,
         "mana": player.current_mana,
         "mana_limit": player.mana_limit,
-        "speed": player.current_speed,
-        "speed_limit": player.speed_limit,
-        # 轮回者口径：攻次＝当前速度、攻力＝当前法力（面板字段只是占位）；
-        # 界面必须显示实际生效值，否则演武场自定义出来的角色会显示成 0/0。
-        "attack_count": player.effective_attack_count(),
-        "attack_power": player.effective_attack_power(),
         "shards": engine.state.shards,
         "fake_shards": engine.state.fake_shards,
         "region": engine.state.current_region,
@@ -254,8 +246,6 @@ def _battle_view(engine: GameEngine) -> dict[str, Any] | None:
             "hp": entity.current_hp,
             "hp_limit": entity.blood_limit,
             "alive": bool(entity.is_alive and not entity.is_departed),
-            "attack_count": entity.effective_attack_count(),
-            "attack_power": entity.effective_attack_power(),
             "actions_used": entity.actions_used_this_round,
             "action_budget": engine._action_budget_of(entity),
             # 协力施法填空位时要按角色列道纹；只给名字列表，条文走索引接口。
@@ -484,9 +474,6 @@ def _describe(action: str, params: dict[str, Any], result: dict[str, Any]) -> st
         return "开放世界已就绪"
     if action == "battle_start":
         return "战斗开始"
-    if action == "resolve_attack":
-        dealt = [hit.get("damage_dealt") for hit in payload.get("hits", [])]
-        return f"攻击落地伤害 {dealt}"
     if action == "resolve_monster_phase":
         return f"敌方阶段结算完毕：玩家 HP {payload.get('player_hp')}"
     if action == "round_end":
@@ -507,52 +494,15 @@ def _execute(action: str, params: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def _monster_choices(engine: GameEngine, actors: list[dict],
-                     dodge_refs: set[str]) -> list[dict]:
-    """把 prepare 快照转成合法提交。
-
-    与 sim 助手同一口径，但**即使每次攻击的击数为 0 也要交出对应组数的
-    attack_actions**（引擎要求组数正好等于 base_attack_actions，hits 可以为空）。
-    攻击次数为 0 的敌人（例如刚被削速的轮回者）否则永远交不出合法提交。
-    """
+def _monster_choices(actors: list[dict]) -> list[dict]:
+    """把准备快照转成只包含道纹行动的合法提交。"""
     choices = []
     for actor in actors:
-        targets_ = actor.get("attack_target_options") or []
-        # 【透支】只把资源换成法力、不改变战场：能普攻就不为它花掉唯一次出手
-        # （与 sim 的怪物选道纹口径一致）。
-        options = [o for o in (actor.get("daowen_options") or [])
-                   if not (o.get("name") == "透支" and targets_)]
-        option = options[0] if options else None
-        dao = daowen_submission(option) if option else None
-        action_count = int(actor.get("base_attack_actions") or 0)
-        hit_count = int(actor.get("base_hits_per_attack") or 0)
-        if option:
-            if option.get("resolves_as") == "疯狂":
-                action_count += int(option.get("x", 0) or 0)
-            elif option.get("resolves_as") == "狂暴":
-                action_count += 1
-            elif option.get("resolves_as") == "变形":
-                index = int(str(actor["actor_ref"]).split(":", 1)[1])
-                hit_count = int(engine.state.enemies[index].attack_power)
-        targets = actor.get("attack_target_options") or []
-        if dao is not None:
-            # 单行动契约：一手只能是道纹或一次攻击，不能同时提交。
-            attack_actions: list[dict] = []
-        elif not targets or action_count <= 0:
-            attack_actions: list[dict] = []
-        else:
-            target_option = targets[0]
-            base_spells = decline_reaction_spell_choices(target_option)
-            dodge = actor["actor_ref"] in dodge_refs
-            attack_actions = [
-                {"hits": [{"target_ref": target_option["ref"], "dodge": dodge,
-                           "blood_shadow": False,
-                           "spell_choices": json.loads(json.dumps(base_spells))}
-                          for _ in range(hit_count)]}
-                for _ in range(action_count)
-            ]
-        choices.append({"actor_ref": actor["actor_ref"], "daowen": dao,
-                        "attack_actions": attack_actions})
+        options = actor.get("daowen_options") or []
+        if not options:
+            continue
+        choices.append({"actor_ref": actor["actor_ref"],
+                        "daowen": daowen_submission(options[0])})
     return choices
 
 
@@ -583,9 +533,7 @@ def _manual_monster_choices(engine: GameEngine, actors: list[dict],
                 target_ref = None  # daowen_submission 回落到首个合法目标
         choices.append({"actor_ref": actor["actor_ref"],
                         "daowen": daowen_submission(
-                            option, target_ref=target_ref,
-                            dodge=bool(params.get("dodge"))),
-                        "attack_actions": []})
+                            option, target_ref=target_ref)})
     return choices
 
 
@@ -644,11 +592,10 @@ def _ui_monster_phase(params: dict[str, Any]) -> dict[str, Any]:
         except ValueError as exc:
             return {"success": False, "error": str(exc)}
     else:
-        choices = _monster_choices(engine, actors, set(params.get("dodge_refs") or []))
+        choices = _monster_choices(actors)
     result = engine.execute_action("resolve_monster_phase",
                                    {"token": token, "choices": choices})
-    if not result.get("success"):
-        result["error"] = (result.get("error") or "") + "（闪避可能超出速度预算；取消闪避后重试）"
+
     _log(_describe("resolve_monster_phase", params, result))
     return result
 
@@ -680,7 +627,7 @@ def _install(prepared: dict[str, Any]) -> dict[str, Any]:
 # 不是规则入口；界面上必须明示。
 _DEBUG_ENTITY_INT_FIELDS = (
     "blood_limit", "current_hp", "mana_limit", "current_mana",
-    "speed_limit", "current_speed", "actions_used_this_round",
+    "actions_used_this_round",
     "shield", "shards", "fake_shards",
 )
 _DEBUG_ENTITY_BOOL_FIELDS = ("is_alive", "is_departed")

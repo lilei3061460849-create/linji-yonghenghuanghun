@@ -3,8 +3,8 @@
 演武场是「把用户选择翻译成一次合法开局」的薄层，这里钉住四件事：
 
 1. 可选项只来自运行时（道纹必须已注册、消耗品必须有登记规格）；
-2. 规则模式仍受 25 点预算约束（法限 2 点一档，速限已放开为 1 点一档）；
-3. 自由模式直接写三个上限，但只影响本局；
+2. 规则模式遵守 25 点预算（1 点=6 血限、2 点=1 法限）；
+3. 自由模式直接写血限与法限，但只影响本局；
 4. 指定对手随 battle_start 注入（`inject_enemies`），不建地图，敌人就是用户选的那几只。
 """
 import os
@@ -29,11 +29,12 @@ def test_derivative_daowen_can_go_straight_into_a_character_sheet():
 
     groups = {g["label"]: g["names"] for g in lab.options(refresh=True)["daowen_groups"]}
     label = next(name for name in groups if name.startswith("衍生道纹"))
-    assert set(groups[label]) >= {"连击", "虚耗", "断脉", "疯长", "搏命"}
+    assert set(groups[label]) >= {"连击", "虚耗", "断脉", "疯长"}
+    assert "搏命" not in groups[label]
 
     sheet = lab.normalize_sheet({
         "name": "衍生测试", "mode": "free", "blood_limit": 40,
-        "speed_limit": 6, "mana_limit": 8, "resonance": "转换",
+        "mana_limit": 8, "resonance": "转换",
         "daowen": ["杀伐", "连击", "断脉"],
     })
     assert sheet["daowen"] == ["杀伐", "连击", "断脉"]
@@ -58,7 +59,7 @@ def test_options_only_expose_runtime_entries():
 def test_rule_mode_custom_loadout_opens_a_real_battle():
     prepared = lab.start({
         "name": "试刀人", "region": "罪孽都市", "mode": "rule",
-        "blood_points": 15, "speed_points": 6, "mana_points": 4,
+        "blood_points": 15, "mana_points": 4,
         "relics": ["叠鳞甲"], "daowen": ["杀伐", "再生", "操纵"],
         "consumables": ["急救箱", {"name": "血翼", "uses": 5}],
         "shards": 300, "energy": 3, "enemies": ["毒枭", "打手"],
@@ -66,7 +67,7 @@ def test_rule_mode_custom_loadout_opens_a_real_battle():
     })
     engine = prepared["engine"]
     player = engine.state.player
-    assert (player.blood_limit, player.speed_limit, player.mana_limit) == (90, 3, 2)  # 2点=1速限
+    assert (player.blood_limit, player.mana_limit) == (90, 2)
     assert {"杀伐", "再生", "操纵"} <= set(player.dao_wen)
     assert [relic.name for relic in engine.state.relics] == ["叠鳞甲"]
     assert {item.name: item.current_uses for item in engine.state.consumables} == {
@@ -80,12 +81,11 @@ def test_rule_mode_custom_loadout_opens_a_real_battle():
 def test_free_mode_writes_limits_directly():
     prepared = lab.start({
         "name": "自由人", "region": "乱葬岗", "mode": "free",
-        "blood_limit": 300, "speed_limit": 9, "mana_limit": 12,
+        "blood_limit": 300, "mana_limit": 12,
         "daowen": ["杀伐"], "start_battle": False, "seed": 7,
     })
     player = prepared["engine"].state.player
     assert (player.blood_limit, player.current_hp) == (300, 300)
-    assert (player.speed_limit, player.current_speed) == (9, 9)
     assert (player.mana_limit, player.current_mana) == (12, 12)
     assert prepared["engine"].state.phase == "pre_battle"
 
@@ -93,7 +93,7 @@ def test_free_mode_writes_limits_directly():
 def test_random_battle_uses_engine_spawn_recipe():
     prepared = lab.start({
         "name": "随机客", "region": "龙心谷", "mode": "rule",
-        "blood_points": 25, "speed_points": 0, "mana_points": 0,
+        "blood_points": 25, "mana_points": 0,
         "start_battle": True, "seed": 3,
     })
     engine = prepared["engine"]
@@ -104,19 +104,34 @@ def test_random_battle_uses_engine_spawn_recipe():
 
 
 @pytest.mark.parametrize("payload, message", [
-    ({"region": "罪孽都市", "blood_points": 20, "speed_points": 4, "mana_points": 2}, "25"),
-    ({"region": "罪孽都市", "blood_points": 20, "speed_points": 4, "mana_points": 1}, "偶数"),
-    ({"region": "罪孽都市", "blood_points": 20, "speed_points": 4, "mana_points": 0,
+    ({"region": "罪孽都市", "blood_points": 20, "mana_points": 6}, "25"),
+    ({"region": "罪孽都市", "blood_points": 20, "mana_points": 1}, "偶数"),
+    ({"region": "罪孽都市", "blood_points": 20, "mana_points": 0,
       "daowen": ["不存在的道纹"]}, "道纹"),
-    ({"region": "罪孽都市", "blood_points": 20, "speed_points": 4, "mana_points": 0,
+    ({"region": "罪孽都市", "blood_points": 20, "mana_points": 0,
       "consumables": ["不存在的道具"]}, "消耗品"),
-    ({"region": "罪孽都市", "blood_points": 20, "speed_points": 4, "mana_points": 0,
+    ({"region": "罪孽都市", "blood_points": 20, "mana_points": 0,
       "start_battle": True, "enemies": ["不存在的怪物"]}, "怪物"),
 ])
 def test_bad_payloads_are_rejected_with_readable_errors(payload, message):
     with pytest.raises(ValueError) as caught:
         lab.start(payload)
     assert message in str(caught.value)
+
+
+@pytest.mark.parametrize("field", [
+    "speed_points", "speed_limit", "current_speed", "attack_count", "attack_power",
+])
+def test_character_cards_reject_retired_combat_fields(field):
+    with pytest.raises(ValueError, match="已退役"):
+        lab.normalize_sheet({"name": "旧字段卡", field: 0})
+
+
+def test_random_limits_reject_retired_speed_axis():
+    with pytest.raises(ValueError, match="仅支持血限/法限"):
+        lab.roll_limits({"ranges": {"speed": [1, 9]}})
+    with pytest.raises(ValueError, match="不支持的字段"):
+        lab.normalize_sheet({"name": "旧随机卡", "roll": {"speed": [1, 9]}})
 
 
 # ---------------------------------------------------------------- 角色卡 + A vs B
@@ -133,7 +148,7 @@ def roster_file(tmp_path, monkeypatch):
 def _sheet(name, **overrides):
     sheet = {
         "name": name, "mode": "rule", "blood_points": 15,
-        "speed_points": 6, "mana_points": 4, "daowen": ["杀伐"],
+        "mana_points": 4, "daowen": ["杀伐"],
         "relics": [], "consumables": [], "resonance": "转换",
         "shards": 20, "energy": 3,
     }
@@ -145,7 +160,7 @@ def test_character_cards_can_be_saved_updated_and_deleted(roster_file):
     saved = lab.save_sheet(_sheet("甲", relics=["叠鳞甲"], consumables=["急救箱"]))
     assert roster_file.exists()
     assert saved["id"] and saved["name"] == "甲"
-    assert (saved["blood_limit"], saved["speed_limit"], saved["mana_limit"]) == (90, 3, 2)  # 2点=1速限
+    assert (saved["blood_limit"], saved["mana_limit"]) == (90, 2)
     assert saved["consumables"] == [{"name": "急救箱", "uses": 2}]
 
     updated = lab.save_sheet({**saved, "name": "甲改"})
@@ -160,7 +175,7 @@ def test_character_cards_can_be_saved_updated_and_deleted(roster_file):
 def test_duel_character_vs_character_builds_a_real_rival(roster_file):
     a = lab.save_sheet(_sheet("甲"))
     b = lab.save_sheet(_sheet(
-        "乙", mode="free", blood_limit=120, speed_limit=4, mana_limit=6,
+        "乙", mode="free", blood_limit=120, mana_limit=6,
         daowen=["庇护", "操纵"], relics=["缓厄沙漏"],
         consumables=[{"name": "定命丸", "uses": 1}], resonance="反转"))
     prepared = lab.duel({"a": {"id": a["id"]}, "b": {"id": b["id"]},
@@ -170,8 +185,8 @@ def test_duel_character_vs_character_builds_a_real_rival(roster_file):
     assert engine.state.combat_subphase == "await_round_start"
     rival = engine.state.enemies[0]
     assert rival.entity_type == "轮回者"
-    assert (rival.blood_limit, rival.speed_limit, rival.mana_limit) == (120, 4, 6)
-    assert (rival.current_hp, rival.current_speed, rival.current_mana) == (120, 4, 6)
+    assert (rival.blood_limit, rival.mana_limit) == (120, 6)
+    assert (rival.current_hp, rival.current_mana) == (120, 6)
     assert {"庇护", "操纵"} <= set(rival.dao_wen)
     assert rival.resonance == {"反转": 1}
     assert [relic.name for relic in rival.relics] == ["缓厄沙漏"]
@@ -198,7 +213,7 @@ def test_duel_b_side_relics_use_the_engine_opponent_channel(roster_file):
     """B 方遗物必须进 opponent_relics，否则 side_has/_relic_active 读不到，只是摆设。"""
     a = lab.save_sheet(_sheet("甲"))
     b = lab.save_sheet(_sheet(
-        "乙", mode="free", blood_limit=30, speed_limit=1, mana_limit=1,
+        "乙", mode="free", blood_limit=30, mana_limit=1,
         relics=["叠鳞甲", "千荆甲", "避风铃"]))
     prepared = lab.duel({"a": {"id": a["id"]}, "b": {"id": b["id"]},
                          "region": "罪孽都市", "width": 11, "seed": 5})
@@ -248,54 +263,51 @@ def test_character_sheet_no_longer_requires_energy(roster_file):
     saved = lab.save_sheet(card)
     assert saved.get("energy", 0) == 0
     engine = lab.start({"id": saved["id"], "region": "罪孽都市", "mode": "rule",
-                        "blood_points": 15, "speed_points": 6, "mana_points": 4,
+                        "blood_points": 15, "mana_points": 4,
                         "daowen": ["杀伐"], "relics": [], "consumables": []})["engine"]
     assert engine.state.energy == 0
 
 
-# ---------------------------------------------------------------- 随机三维
+# ---------------------------------------------------------------- 随机血限/法限
 
 
 def test_roll_limits_stays_inside_the_requested_window():
-    """NPC/造物懒得想数值：随机三维必须严格落在用户给的下限~上限之间。"""
-    ranges = {"blood": [40, 60], "speed": [2, 4], "mana": [1, 3]}
+    """NPC/造物懒得想数值：血限与法限随机值落在各自给定范围内。"""
+    ranges = {"blood": [40, 60], "mana": [1, 3]}
     for seed in range(20):
         rolled = lab.roll_limits({"ranges": ranges, "seed": seed})
         assert 40 <= rolled["blood_limit"] <= 60
-        assert 2 <= rolled["speed_limit"] <= 4
         assert 1 <= rolled["mana_limit"] <= 3
         assert rolled["roll"] == ranges
 
 
 def test_roll_limits_is_reproducible_with_a_seed():
-    a = lab.roll_limits({"ranges": {"blood": [30, 300], "speed": [1, 9], "mana": [1, 9]},
-                         "seed": "abc"})
-    b = lab.roll_limits({"ranges": {"blood": [30, 300], "speed": [1, 9], "mana": [1, 9]},
-                         "seed": "abc"})
-    assert (a["blood_limit"], a["speed_limit"], a["mana_limit"]) == \
-           (b["blood_limit"], b["speed_limit"], b["mana_limit"])
+    ranges = {"blood": [30, 300], "mana": [1, 9]}
+    a = lab.roll_limits({"ranges": ranges, "seed": "abc"})
+    b = lab.roll_limits({"ranges": ranges, "seed": "abc"})
+    assert (a["blood_limit"], a["mana_limit"]) == (b["blood_limit"], b["mana_limit"])
 
 
 def test_roll_limits_rejects_inverted_or_out_of_range_windows():
     with pytest.raises(ValueError):
         lab.roll_limits({"ranges": {"blood": [80, 20]}})
     with pytest.raises(ValueError):
-        lab.roll_limits({"ranges": {"speed": [0, 120]}})   # 速限硬上限 99
+        lab.roll_limits({"ranges": {"mana": [0, 120]}})    # 法限硬上限 99
     with pytest.raises(ValueError):
         lab.roll_limits({"ranges": {"blood": [0, 30]}})    # 血限至少 1
 
 
 def test_random_card_keeps_the_window_and_saves_as_free_mode(roster_file):
-    rolled = lab.roll_limits({"ranges": {"blood": [40, 50], "speed": [2, 3], "mana": [1, 2]},
+    rolled = lab.roll_limits({"ranges": {"blood": [40, 50], "mana": [1, 2]},
                               "seed": 3})
     saved = lab.save_sheet(_sheet(
         "随机造物", mode="free",
-        blood_limit=rolled["blood_limit"], speed_limit=rolled["speed_limit"],
-        mana_limit=rolled["mana_limit"], roll=rolled["roll"]))
+        blood_limit=rolled["blood_limit"], mana_limit=rolled["mana_limit"],
+        roll=rolled["roll"]))
     assert saved["mode"] == "free"
     assert saved["roll"] == rolled["roll"]
-    assert (saved["blood_limit"], saved["speed_limit"], saved["mana_limit"]) == \
-           (rolled["blood_limit"], rolled["speed_limit"], rolled["mana_limit"])
+    assert (saved["blood_limit"], saved["mana_limit"]) == \
+           (rolled["blood_limit"], rolled["mana_limit"])
     reloaded = next(item for item in lab.list_sheets() if item["id"] == saved["id"])
     assert reloaded["roll"] == rolled["roll"]
 
@@ -309,7 +321,7 @@ def test_duel_runs_directly_without_a_dungeon_map(roster_file):
     from webapp import server
 
     a = lab.save_sheet(_sheet("甲"))
-    b = lab.save_sheet(_sheet("乙", mode="free", blood_limit=120, speed_limit=4,
+    b = lab.save_sheet(_sheet("乙", mode="free", blood_limit=120,
                               mana_limit=6))
     # 连副本都不传：直接对战不该为了开一场测试架逼用户选副本。
     prepared = lab.duel({"a": {"id": a["id"]}, "b": {"id": b["id"]},
@@ -334,7 +346,7 @@ def test_inject_enemies_guards_are_explicit(roster_file):
 
     a = lab.save_sheet(_sheet("甲"))
     prepared = lab.start({"name": "甲", "region": "罪孽都市", "mode": "free",
-                          "blood_limit": 90, "speed_limit": 3, "mana_limit": 2,
+                          "blood_limit": 90, "mana_limit": 2,
                           "seed": 9})
     engine = prepared["engine"]
 
@@ -357,9 +369,9 @@ def test_duel_first_move_uses_the_engine_priority_rule(roster_file):
     这条同时钉住方向性——把两张卡对调，先手方必须跟着对调。
     """
     weak = lab.save_sheet(_sheet("弱", mode="free", blood_limit=30,
-                                 speed_limit=8, mana_limit=2))
+                                 mana_limit=2))
     strong = lab.save_sheet(_sheet("强", mode="free", blood_limit=120,
-                                   speed_limit=3, mana_limit=8))
+                                   mana_limit=8))
 
     def first_mover(a_id, b_id):
         engine = lab.duel({"a": {"id": a_id}, "b": {"id": b_id},
@@ -379,15 +391,14 @@ def test_duel_priority_tie_is_random_then_alternates(roster_file):
     回始会改当前生命，真跑一整回合反而造不出「先手三项全同」的稳定场景。
     """
     left = lab.save_sheet(_sheet("同甲", mode="free", blood_limit=60,
-                                 speed_limit=5, mana_limit=5))
+                                 mana_limit=5))
     right = lab.save_sheet(_sheet("同乙", mode="free", blood_limit=60,
-                                  speed_limit=5, mana_limit=5))
+                                  mana_limit=5))
     engine = lab.duel({"a": {"id": left["id"]}, "b": {"id": right["id"]},
                        "manual_both": True, "seed": 11})["engine"]
     player, rival = engine.state.player, engine.state.enemies[0]
     rival.current_hp = player.current_hp = 60
     player.blood_limit = rival.blood_limit = 60
-    player.speed_limit = rival.speed_limit = 5
     player.mana_limit = rival.mana_limit = 5
 
     first = engine.combat._stats_priority_side()

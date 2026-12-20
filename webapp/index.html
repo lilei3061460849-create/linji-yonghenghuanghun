@@ -303,7 +303,7 @@
 
 <div class="modal hidden" id="newModal">
   <div class="card">
-    <h2>开局 <span>25 点属性自由分配</span></h2>
+    <h2>开局 <span>25 点属性池（血限／法限）</span></h2>
     <div class="field"><label>名字</label><input id="fName" type="text" value="轮回者" maxlength="12" /></div>
     <div class="field"><label>副本</label>
       <select id="fRegion">
@@ -312,9 +312,8 @@
     </div>
     <div class="field"><label>属性</label>
       <div class="attrs">
-        <div class="field"><label>血</label><input id="fBlood" type="number" value="11" min="1" max="23" /></div>
-        <div class="field"><label>速</label><input id="fSpeed" type="number" value="8" min="1" max="23" /></div>
-        <div class="field"><label>法</label><input id="fMana" type="number" value="6" min="1" max="23" /></div>
+        <div class="field"><label>血限点</label><input id="fBlood" type="number" value="11" min="0" max="25" /></div>
+        <div class="field"><label>法限点</label><input id="fMana" type="number" value="6" min="0" max="25" step="2" /></div>
       </div>
     </div>
     <div class="field"><label>地图</label>
@@ -388,10 +387,6 @@ function summarize(action, result){
   }
   if (action === "world_interact") return `${result.target}：${result.choice}`;
   if (action === "world_move") return "已移动";
-  if (action === "resolve_attack"){
-    const d = (result.hits||[]).map(h=>h.damage_dealt);
-    return `攻击落地：${d.join(" / ")}`;
-  }
   if (action === "resolve_monster_phase") return `敌方阶段结算，你的生命 ${result.player_hp}`;
   return "";
 }
@@ -424,7 +419,6 @@ function renderHeader(){
       d.append(b, el("b", null, ` ${p.hp}/${p.hp_limit}`)); return d;})(),
     (()=>{const d=el("span","stat");const b=el("div","bar mana");const i=el("i");i.style.width=mpPct+"%";b.append(i);
       d.append(b, el("b", null, ` ${p.mana}/${p.mana_limit}`)); return d;})(),
-    el("span","stat", `速 ${p.speed}/${p.speed_limit}`),
     el("span","stat", `碎片 ${p.shards}`),
     el("span","stat", `遗物 ${p.relics.length} · 道纹 ${p.daowen.length}`),
     el("span","stat", `副本 ${p.region || ""}`),
@@ -533,7 +527,7 @@ function renderSheet(){
   line("遗物", (p.relics || []).join("、"));
   line("道纹", (p.daowen || []).join("、"));
   line("消耗品", (p.consumables || []).map(c => `${c.name} ${c.uses}/${c.max_uses}`).join("、"));
-  line("属性", `血 ${p.hp_limit} · 速 ${p.speed_limit} · 法 ${p.mana_limit} · 攻 ${p.attack_count}×${p.attack_power}`);
+  line("属性", `血限 ${p.hp_limit} · 法限 ${p.mana_limit}`);
 }
 
 function renderAllies(){
@@ -958,7 +952,7 @@ function genericActionForm(entry){
   return box;
 }
 
-/* B 方（推演模式）准备好的这一次行动：目标/道纹/闪避逐项点选 */
+/* B 方（推演模式）：从合法道纹选项中选择本次行动 */
 function manualEnemyControls(actorRef){
   const wrap = el("div", "stack menu-panel");
   const actor = (MANUAL && MANUAL.actors || [])[0];
@@ -966,35 +960,40 @@ function manualEnemyControls(actorRef){
     wrap.append(el("div", "hint", "这一手没有可执行的动作，直接结束回合即可。"));
     return wrap;
   }
-  wrap.append(el("div", "kv", `轮到 ${actor.monster || actor.actor_ref}：可发动 ${(actor.daowen_options || []).map(d => d.name).join("、") || "（无可用道纹）"}`));
-  let targetSelect = null;
-  const targets = actor.attack_target_options || [];
-  if (targets.length){
-    targetSelect = el("select");
-    for (const t of targets){
-      const o = el("option", null, `${t.name}（${t.ref}）`); o.value = t.ref; targetSelect.append(o);
-    }
-    const trow = el("div", "field"); trow.append(el("label", null, "目标"), targetSelect);
-    wrap.append(trow);
-  }
-  let daowenSelect = el("select");
-  // 2026-12-09 攻击流程删除：怪物侧唯一行动是发动道纹，默认选中第一个合法选项。
-  for (const d of (actor.daowen_options || [])){
+  const options = actor.daowen_options || [];
+  wrap.append(el("div", "kv", `轮到 ${actor.monster || actor.actor_ref}：可发动 ${options.map(d => d.name).join("、") || "（无可用道纹）"}`));
+  const daowenSelect = el("select");
+  for (const d of options){
     const o = el("option", null, `道纹：${d.name}${d.x ? ` X=${d.x}` : ""}`); o.value = d.name;
     daowenSelect.append(o);
   }
   const draw = el("div", "field"); draw.append(el("label", null, "道纹"), daowenSelect);
   wrap.append(draw);
-  const dodgeWrap = el("label", "kv"); dodgeWrap.style.margin = "6px 0";
-  const dodge = el("input"); dodge.type = "checkbox";
-  dodgeWrap.append(dodge, document.createTextNode(" 目标尝试闪避（dodge）"));
-  wrap.append(dodgeWrap);
+  let targetSelect = null;
+  const targetRow = el("div", "field");
+  function refreshTargets(){
+    targetRow.innerHTML = "";
+    targetSelect = null;
+    const selected = options.find(d => d.name === daowenSelect.value);
+    const targets = selected && selected.requires_target ? (selected.target_options || []) : [];
+    if (!targets.length){ targetRow.hidden = true; return; }
+    targetRow.hidden = false;
+    targetSelect = el("select");
+    for (const target of targets){
+      const option = el("option", null, `${target.name}（${target.ref}）`);
+      option.value = target.ref;
+      targetSelect.append(option);
+    }
+    targetRow.append(el("label", null, "目标"), targetSelect);
+  }
+  daowenSelect.onchange = refreshTargets;
+  refreshTargets();
+  wrap.append(targetRow);
   const row = el("div", "row");
-  const go = el("button", "primary", "执行这次行动");
+  const go = el("button", "primary", "发动选中道纹");
   go.onclick = () => {
-    const params = {manual: true, dodge: !!dodge.checked};
+    const params = {manual: true, daowen_name: daowenSelect.value};
     if (targetSelect) params.target_ref = targetSelect.value;
-    if (daowenSelect && daowenSelect.value) params.daowen_name = daowenSelect.value;
     (async () => {
       if (busy) return; busy = true;
       try{
@@ -1005,7 +1004,7 @@ function manualEnemyControls(actorRef){
       finally { busy = false; }
     })();
   };
-  const endSide = el("button", "", "结束 B 方回合（保留剩余出手）");
+  const endSide = el("button", "", "结束 B 方回合");
   endSide.onclick = async () => {
     if (busy) return; busy = true;
     try{
@@ -1215,12 +1214,11 @@ function renderBattle(){
         : "当前行动方：A 方";
     body.append(el("div","banner", turnText + " · 推演模式（不用 AI，双方都由你操作）"));
     body.append(el("div","hint", "先手＝法限→血限→当前生命（大者先）；三项全同则随机首手、之后交替。"
-      + "每名角色每回合基础 1 次出手，攻击的击数＝当前速度。轮到谁就点谁名字旁的「行动」。"));
+      + "每名角色每回合基础 1 次出手；伤害通过道纹等规则行动结算。轮到谁就点谁名字旁的「行动」。"));
   }
   for (const c of b.combatants){
     const row = el("div", "combatant " + (c.side === "enemy" ? "side-enemy" : "side-player")
       + (c.alive ? "" : " dead"));
-    const combat = (c.attack_count > 0) ? ` · 攻 ${c.attack_count}×${c.attack_power}` : "";
     const left = (c.actions_left !== undefined) ? ` · 余 ${c.actions_left}/${c.action_budget} 手` : "";
     /* 阵营徽标（）：谁是什么阵营一眼可见；摆位跟阵营走 */
     const badge = c.faction ? el("span", "faction-badge", c.faction) : null;
@@ -1228,7 +1226,7 @@ function renderBattle(){
     nameWrap.append(el("span", null, c.name));
     if (badge) nameWrap.append(badge);
     row.append(nameWrap,
-               el("span","hp", `${c.hp}/${c.hp_limit}${combat}${left}`));
+               el("span","hp", `${c.hp}/${c.hp_limit}${left}`));
     /* 行动导向：轮到谁，谁的名字旁只有一个「行动」按钮 */
     const myTurn = b.round_started !== false && !b.peaceful && c.alive && c.ref
       && c.actions_left > 0
@@ -1284,23 +1282,11 @@ function renderBattle(){
   const foes = (b.combatants || []).filter(c => c.side === "enemy" && c.alive && c.ref);
   if (!b.manual_both && !b.peaceful && foes.length
       && (has("prepare_monster_phase") || has("resolve_monster_phase"))){
-    const dodgeBoxes = [];
-    const dodgeWrap = el("div","kv");
-    dodgeWrap.append(document.createTextNode("敌方阶段尝试闪避："));
-    foes.forEach((c) => {
-      const lab = el("label"); lab.style.marginRight = "10px";
-      const cb = el("input"); cb.type = "checkbox";
-      cb.dataset.ref = c.ref; dodgeBoxes.push(cb);
-      lab.append(cb, document.createTextNode(" " + c.name));
-      dodgeWrap.append(lab);
-    });
-    body.append(dodgeWrap);
     const b2 = el("button","","结束我方行动，结算敌方阶段");
     b2.onclick = async () => {
       if (busy) return; busy = true;
       try {
-        const refs = dodgeBoxes.filter(cb => cb.checked).map(cb => cb.dataset.ref);
-        const data = await api("/api/ui_monster_phase", {dodge_refs: refs});
+        const data = await api("/api/ui_monster_phase", {});
         if (!data.success) toast("敌方阶段失败：" + (data.result && data.result.error));
         else toast("敌方阶段已结算");
       } finally { busy = false; }
@@ -1398,7 +1384,7 @@ function targetOptionsFromActions(){
   return (cast && cast.params_schema && cast.params_schema.target_ref) || [];
 }
 
-function comboNewSlot(){ return {t: "d", name: "", x: 1, mode: "target", ref: "", dodge: false}; }
+function comboNewSlot(){ return {t: "d", name: "", x: 1, mode: "target", ref: ""}; }
 function comboNewIf(){
   return {t: "if", cond: "", then: [comboNewSlot()], else: []};
 }
@@ -1411,7 +1397,7 @@ function comboBuild(){
   function emit(slot){
     const mode = slot.mode || "target";
     clauses.push(`发动${slot.name}X${MODE_LABEL[mode] || "于目标"}`);
-    const step = {x: Number(slot.x) || 1, dodge: !!slot.dodge};
+    const step = {x: Number(slot.x) || 1};
     if (mode === "any"){ step.target_ref = slot.ref; }
     if (mode === "target"){ needsTarget = true; }
     steps.push(step);
@@ -1470,11 +1456,6 @@ function comboSlotEditor(node, onChange, removeCb){
     ref.onchange = () => { node.ref = ref.value; };
     row.append(ref);
   }
-  const dodgeLab = el("label"); dodgeLab.style.marginRight = "6px";
-  const dodge = el("input"); dodge.type = "checkbox"; dodge.checked = !!node.dodge;
-  dodge.onchange = () => { node.dodge = dodge.checked; onChange(); };
-  dodgeLab.append(dodge, document.createTextNode(" 闪避"));
-  row.append(dodgeLab);
   if (removeCb){
     const del = el("button", "", "×"); del.title = "删掉这一格";
     del.onclick = () => { removeCb(); render(); };
@@ -1746,17 +1727,9 @@ function renderSingleTab(actorRef){
       row.append(box);
     }
     const checks = {};
-    for (const [key, label] of [["dodge", "闪避"]]){
-      if (!(key in sch)) continue;
-      const lab = el("label"); lab.style.marginRight = "10px";
-      const cb = el("input"); cb.type = "checkbox";
-      checks[key] = cb;
-      lab.append(cb, document.createTextNode(" " + label));
-      row.append(lab);
-    }
     dyn.append(row);
     const extraKeys = Object.keys(sch).filter(k =>
-      !["daowen_name", "x", "target_ref", "dodge", "blood_shadow", "actor_ref"].includes(k));
+      !["daowen_name", "x", "target_ref", "blood_shadow", "actor_ref"].includes(k));
     let extraInput = null;
     if (extraKeys.length){
       extraInput = el("input"); extraInput.type = "text";
@@ -1997,7 +1970,6 @@ function renderConsole(){
     const grid = el("div", "row");
     for (const [key, label] of [["blood_limit", "血限"], ["current_hp", "当前生命"],
                                 ["mana_limit", "法限"], ["current_mana", "当前法力"],
-                                ["speed_limit", "速限"], ["current_speed", "当前速度"],
                                 ["actions_used_this_round", "已用出手"], ["shield", "格挡"],
                                 ["shards", "碎片"], ["fake_shards", "假碎片"]]){
       const box = el("label", "field"); box.style.margin = "0";
@@ -2034,14 +2006,15 @@ function renderConsole(){
 $("debugRefresh").onclick = debugLoad;
 
 async function startGame(){
-  const blood = Number($("fBlood").value), speed = Number($("fSpeed").value), mana = Number($("fMana").value);
-  if (blood + speed + mana !== 25){ toast(`属性总和必须是 25，当前 ${blood+speed+mana}`); return; }
+  const blood = Number($("fBlood").value), mana = Number($("fMana").value);
+  if (blood + mana > 25){ toast(`属性点总和不能超过 25，当前 ${blood+mana}`); return; }
+  if (mana % 2){ toast("法限点数必须是偶数"); return; }
   const size = Number($("fSize").value);
   $("startBtn").disabled = true;
   try {
     const res = await fetch("/api/new", {method:"POST", headers:{"Content-Type":"application/json"},
       body: JSON.stringify({name:$("fName").value || "轮回者", region:$("fRegion").value,
-        blood_points:blood, speed_points:speed, mana_points:mana,
+        blood_points:blood, mana_points:mana,
         width:size, height:size})});
     const data = await res.json();
     if (!data.success){ toast("开局失败：" + (data.error || "未知错误")); return; }

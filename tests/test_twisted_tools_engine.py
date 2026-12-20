@@ -9,7 +9,6 @@ import sys
 import pytest
 
 from tests.setup_support import finish_initial_daowen
-from tests.attack_support import arm_monster
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine, TWISTED_TOOL_LIBRARY
@@ -18,7 +17,7 @@ from engine.monsters import make_monster_entity
 
 def _setup_engine(region="扭曲都市", seed=42):
     engine = GameEngine(rng_seed=seed)
-    engine.execute_action("setup_attributes", {"blood_points": 11, "speed_points": 6, "mana_points": 8})
+    engine.execute_action("setup_attributes", {"blood_points": 11, "mana_points": 8})
     finish_initial_daowen(engine)
     engine.state.current_region = region
     engine.state.phase = "in_combat"
@@ -26,12 +25,9 @@ def _setup_engine(region="扭曲都市", seed=42):
     assert engine.state.player is not None
     engine.state.player.current_hp = 60
     engine.state.player.blood_limit = 60
-    # 2026-09-13 全局上限：当前法力/速度不得超过[法限]/[速限]。本文件验的是
-    # 工具给了多少资源，故把上限一并放宽，让增量有落地空间（被测的是增量本身）。
+    # 本文件验工具资源增量，放宽法限以便增量落地；不涉及退役速度面板。
     engine.state.player.mana_limit = max(engine.state.player.mana_limit, 40)
-    engine.state.player.speed_limit = max(engine.state.player.speed_limit, 20)
     engine.state.player.current_mana = 14
-    engine.state.player.current_speed = 8
     engine.state.player.shield = 0
     # Add a generic enemy
     pool = engine.monster_pool.get(region, [])
@@ -41,7 +37,7 @@ def _setup_engine(region="扭曲都市", seed=42):
         m.blood_limit = 100
         engine.state.enemies = [m]
     else:
-        m = Entity(name="测试怪", entity_type="怪物", blood_limit=100, current_hp=100, attack_count=1, attack_power=5)
+        m = Entity(name="测试怪", entity_type="怪物", blood_limit=100, current_hp=100)
         engine.state.enemies = [m]
     engine.state.current_round = 1
     return engine
@@ -158,7 +154,6 @@ def test_normal_medkit():
 def test_normal_jammer():
     engine = _setup_engine()
     m = engine.state.enemies[0]
-    arm_monster(m)  # 裁定 B：出手 2 才有攻击可选；【干扰】下只剩攻击、没有道纹选项
     m.dao_wen["疯狂"] = DaoWenInstance(DaoWen(name="疯狂", formula="", cost_type="", cost_formula="", effect_formula=""), x_value=2)
     engine.combat._monster_activated = {id(m): set()}
     _grant_tool(engine, "干扰仪")
@@ -169,6 +164,7 @@ def test_normal_jammer():
     # 既无道纹也无攻击可选 → 整只被跳过（旧口径「列出但 daowen_options 为空」
     # 依赖攻击入口兜底，随攻击流程一并废止）。对照：未受干扰时同怪列出先天道纹。
     engine.state.current_round = 2
+    engine.state.duel_turn = "opponent_side"  # 本用例只测干扰造成的怪物行动可满足性
     prepared = engine.execute_action("prepare_monster_phase", {})
     assert prepared["result"]["actors"] == []
     assert prepared["result"]["skipped"], prepared["result"]
@@ -176,10 +172,8 @@ def test_normal_jammer():
 def test_normal_hand_grenade():
     engine = _setup_engine()
     m = engine.state.enemies[0]
-    arm_monster(m)  # 裁定 B：出手 2 → 1 次攻击
-    m.attack_count = 3
-    m.attack_power = 5
     m.current_hp = 100
+    budget_before = engine.combat.single_round_action_count(m)
     engine.combat._monster_activated = {id(m): set()}
     _grant_tool(engine, "高爆手雷")
     r = engine.execute_action("use_relic", {"name": "高爆手雷", "target": m.name})
@@ -187,12 +181,10 @@ def test_normal_hand_grenade():
     assert r["result"]["damage"] == 15
     assert m.current_hp == 85
     assert m.has_status("手雷减攻")
-    assert engine.combat.single_round_action_count(m) == 1
-    assert m.effective_attack_count() == m.current_speed
+    budget_after = engine.combat.single_round_action_count(m)
+    assert budget_after == max(0, budget_before - 1)
     m.tick_status_effects()
-    assert engine.combat.single_round_action_count(m) == 2
-    assert engine.combat._monster_attack_actions(m, set()) == 0
-    assert m.attack_count == 3, "面板攻击次数不应被改写（否则会误触雕塑）"
+    assert engine.combat.single_round_action_count(m) == budget_before
 
 # ---------- 边界 ----------
 

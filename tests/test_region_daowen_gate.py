@@ -74,7 +74,7 @@ def test_disaster_ward_is_retired_and_replaced_by_consumable():
     crime_text = (root / "副本" / "罪孽都市.md").read_text(encoding="utf-8")
     loop = next(line for line in crime_text.splitlines() if "⇄" in line)
     assert "消灾" not in loop
-    assert "通缉犯（66/4/3，假钞）" in crime_text
+    assert "通缉犯（66/4，假钞）" in crime_text
     item_index = (root / "物品索引.md").read_text(encoding="utf-8")
     assert "### 逆命筹" in item_index
     error = learnability_error("消灾", owned=set(), region="罪孽都市", known=set(DaoWenEngine._registry))

@@ -24,7 +24,7 @@
 
 - SpellDefinition  法术静态定义（名称/触发器/生命周期/程序体/元数据）
 - SpellStepPolicy  一类法术步骤与"直接发动道纹"的显式语义差异（不再散落 if）
-- SpellCastRequest 一次施法的决策输入（调用方提交的每步 X/目标/闪避）
+- SpellCastRequest 一次施法的决策输入（调用方提交的每步 X/目标）
 - SpellExecution   一次施法的运行时状态机（拥有控制栈）
 - StepResult       单步执行的事实结果
 
@@ -47,6 +47,7 @@ from enum import Enum
 from typing import Any, Optional
 
 from .spell_dsl import ActionStep, IfStep, LoopStep, iter_action_steps
+from .selection import SelectionSequence
 
 
 # ---------------------------------------------------------------------------
@@ -67,7 +68,6 @@ class TriggerType(str, Enum):
     SELF_TURN_END = "自身回合结束"
     ENEMY_ROUND_START = "敌回始"
     ENEMY_ROUND_END = "敌回终"
-    DODGE = "闪避时"
     IMMEDIATE = "瞬发"
 
 
@@ -87,7 +87,6 @@ class ExecutionStatus(str, Enum):
 
 class StepStatus(str, Enum):
     COMPLETED = "completed"      # 正常完成，效果已落地
-    DODGED = "dodged"            # 目标闪避，未造成效果但代价已付
     SHELTERED = "sheltered"      # 目标受【庇护】免疫本次选中（2026-12-02），未造成效果但代价已付
     SKIPPED = "skipped"          # 该步有条件跳过（目标已失效/坠落目标未飞行等）
     INTERRUPTED = "interrupted"  # 本步失败导致**整个法术**中断
@@ -100,7 +99,6 @@ class InterruptReason(str, Enum):
     TARGET_INVALID = "target_invalid"
     TARGET_UNTARGETABLE = "target_untargetable"
     DAOWEN_UNUSABLE = "daowen_unusable"
-    SPEED_INSUFFICIENT = "speed_insufficient"
     INVALID_X = "invalid_x"
     INVALID_INPUT = "invalid_input"
     SHARDS_INSUFFICIENT = "shards_insufficient"
@@ -149,7 +147,7 @@ _BATTLE_COUNTER_FIELDS: tuple[str, ...] = (
 def _entity_battle_token(entity, *, exclude_mediocrity: bool = False) -> tuple:
     """单个实体的战场状态指纹（口径见 法术索引.md「中断规则」）。
 
-    收「战场状态」：生命、法力、速度、格挡、飞行/离场标记、状态效果、
+    收「战场状态」：生命、法力、格挡、飞行/离场标记、状态效果、
     道纹层数与层数值，以及 _BATTLE_COUNTER_FIELDS 里会被后续结算读取的计数。
     出手预算、遗物计数、使用历史一类的行动记账不属于战场状态，不参与比对。
     """
@@ -177,7 +175,6 @@ def _entity_battle_token(entity, *, exclude_mediocrity: bool = False) -> tuple:
     return (
         int(getattr(entity, "current_hp", 0) or 0),
         int(getattr(entity, "current_mana", 0) or 0),
-        int(getattr(entity, "current_speed", 0) or 0),
         int(getattr(entity, "shield", 0) or 0),
         bool(getattr(entity, "is_alive", True)),
         bool(getattr(entity, "is_flying", False)),
@@ -304,19 +301,16 @@ class SpellStepPolicy:
 
 @dataclass
 class StepRequest:
-    """单步输入：决策方为某个 ActionStep 给出的 X/target/dodge。
+    """单步输入：决策方为某个 ActionStep 给出的 X 与可选目标引用。
 
     循环体里的同一步在每一轮复用这一条决策；X 在提交后不可在执行中途更改。
     """
     x: int = 0
     target_ref: Optional[str] = None    # 仅 role=any 的步骤需要；其余身份自动解析
-    dodge: bool = False
-    dodge_relic_target_ref: Optional[str] = None
     extra: dict[str, Any] = field(default_factory=dict)  # trigger_spell_choices 等
 
     def to_dict(self) -> dict:
-        return {"x": self.x, "target_ref": self.target_ref, "dodge": self.dodge,
-                "dodge_relic_target_ref": self.dodge_relic_target_ref,
+        return {"x": self.x, "target_ref": self.target_ref,
                 **(self.extra or {})}
 
 
@@ -360,14 +354,15 @@ class StepResult:
     step_key: str = ""                 # 程序内的稳定步骤下标（字符串）
     # 本步作为一次"发动道纹"所触发的「目标发动道纹前」反应日志。
     trigger_spell_logs: list = field(default_factory=list)
+    # 当前步实际选择事件；逐击效果保留有序结果，不参与旧日志字段兼容序列化。
+    selection_result: Optional[dict] = None
+    selection_results: list[dict] = field(default_factory=list)
 
     def to_log(self) -> dict:
         """转换为既有日志 dict 格式，保持对外 API 兼容。"""
         if self.status == StepStatus.COMPLETED:
             log = {"daowen": self.daowen, "x": self.x, "target": self.target_name,
                    "execution": self.execution}
-        elif self.status == StepStatus.DODGED:
-            log = {"daowen": self.daowen, "target": self.target_name, "dodged": True}
         elif self.status == StepStatus.SHELTERED:
             log = {"daowen": self.daowen, "target": self.target_name, "sheltered": True,
                    **({"detail": self.detail} if self.detail else {})}
@@ -396,7 +391,8 @@ class SpellExecution:
                  attacker, refs: dict[str, Any], request: SpellCastRequest,
                  *, trigger_label: str = "", policy: Optional[SpellStepPolicy] = None,
                  target_resolver=None, skip_predicate=None, on_step=None,
-                 before_step=None):
+                 before_step=None, selection_sequence=None,
+                 trigger_selection_sequence=None):
         self.engine = engine
         self.definition = definition
         self.caster = caster
@@ -405,6 +401,18 @@ class SpellExecution:
         self.request = request
         self.trigger_label = trigger_label
         self.policy = policy or SpellStepPolicy()
+        self.selection_sequence = (
+            selection_sequence
+            or engine.begin_selection_sequence(caster, source=f"spell:{definition.name}"))
+        if (self.selection_sequence.combat is not engine
+                or self.selection_sequence.actor is not caster):
+            raise ValueError("法术选择序列必须属于同一战斗引擎和施法者")
+        # 反应法术可同时保留触发它的父行动选择序列；本执行器自己的步骤选择
+        # 则记录在 selection_sequence 中，两者不会混成一个不同施法者的账本。
+        self.trigger_selection_sequence = trigger_selection_sequence
+        if (trigger_selection_sequence is not None
+                and trigger_selection_sequence.combat is not engine):
+            raise ValueError("法术触发选择序列必须属于同一战斗引擎")
         self.target_resolver = target_resolver
         self.skip_predicate = skip_predicate
         self.on_step = on_step   # callback(StepResult) 每步结束后调用
@@ -662,7 +670,7 @@ class SpellExecution:
 
     def _executed_count(self) -> int:
         return sum(1 for r in self.results
-                   if r.status in (StepStatus.COMPLETED, StepStatus.DODGED, StepStatus.SHELTERED))
+                   if r.status in (StepStatus.COMPLETED, StepStatus.SHELTERED))
 
     def _run_action(self, step, *, iteration: int) -> None:
         index = self._step_index.get(id(step))
@@ -724,9 +732,15 @@ class SpellExecution:
                 policy=self.policy,
                 step_key=str(index),
                 iteration=iteration,
+                selection_sequence=self.selection_sequence,
             )
-            if selections and result.status in (StepStatus.COMPLETED, StepStatus.DODGED, StepStatus.SHELTERED):
-                self.engine.commit_selections(self.caster, selections)
+            selection_events = result.selection_results or (
+                [result.selection_result] if result.selection_result is not None else [])
+            actual_selection_count = sum(
+                bool(item.get("selection_occurred")) for item in selection_events)
+            if selections and actual_selection_count:
+                self.engine.commit_selections(
+                    self.caster, selections[:actual_selection_count])
         if not result.step_key:
             result.step_key = str(index)
         if not result.iteration:
@@ -761,6 +775,8 @@ class SpellExecution:
             extra = self.step_extras[idx] if idx < len(self.step_extras) else {}
             if extra.get("trigger_spell_logs"):
                 entry["trigger_spell_logs"] = extra["trigger_spell_logs"]
+            if r.selection_results:
+                entry["selection_results"] = [dict(result) for result in r.selection_results]
             out.append(entry)
         if self.loop_stop_reason and out:
             out[-1]["loop_stop"] = self.loop_stop_reason
@@ -788,5 +804,6 @@ class SpellExecution:
                 "detail": r.detail or None,
                 "iteration": r.iteration or None,
                 "trigger_spell_logs": extra.get("trigger_spell_logs", []),
+                "selection_results": [dict(result) for result in r.selection_results],
             })
         return out

@@ -95,27 +95,22 @@ def battle(player, defs, log, relics, rng):
                 d = bs.cast_shaifa(player, t, x); actions_log.append(f"杀伐{x}→{t.name}({t.current_hp}残{'倒' if not t.is_alive else ''})"); mana=player.current_mana; acts-=1
         log.append(f"  第{rnd}回合 [回始法力{player.mana_limit}] 贾凡：{'，'.join(actions_log)}")
         if not alive_ms(monsters): log.append("    怪全灭"); break
-        # 怪攻击（带避风铃：闪避+3挡）
+        # 怪物攻击：按现行格挡和伤害规则结算。
         for m in monsters:
             if not m.is_alive or not player.is_alive: continue
             n = bs.get_monster_attack_actions(m, activated[id(m)])
             for _ in range(n):
                 if not player.is_alive: break
-                # 手写一轮攻击以便记录避风铃
                 for _ in range(m.attack_count):
                     if not player.is_alive: break
                     dmg = m.attack_power
-                    if dmg > player.shield and player.current_speed > 0:
-                        player.current_speed -= 1
-                        if "避风铃" in relics: player.shield += 3
-                        continue
                     if dmg <= 0: continue
                     ab = min(player.shield, dmg); player.shield -= ab
                     player.current_hp = max(0, player.current_hp - (dmg-ab))
+                    if ab > 0 and "避风铃" in relics:
+                        player.shield += 3
                     if player.current_hp <= 0: player.is_alive = False
             log.append(f"    {m.name}攻击×{n}→贾凡HP{player.current_hp} 速{player.current_speed}")
-        if "避风铃" in relics and player.current_speed == 0:
-            player.shield += 15; log.append(f"    [避风铃]速度归零→+15挡")
         if not player.is_alive:
             log.append(f"  ✗ 贾凡阵亡（第{rnd}回合，HP归零）"); return False
         player.shield = 0; player.current_mana = 0

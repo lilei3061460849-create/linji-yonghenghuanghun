@@ -19,8 +19,7 @@
   3. 执行路径唯一：伤害相位经 CombatHookManager 上的 MechanismHookAdapter，
      回合/战始/回终相位经 CombatEngine._dispatch_phase，事件机制经 TriggerBus
      （订阅于战斗实例构造时）——旧类/旧 if 已删除。
-     注意：洞察状态的【闪避→pending+10】站点（_note_dodge）与（已删除的）狂暴的怪物行动逻辑
-     属于其它字面规则，不在迁移范围（机制名带后缀以示区分）。
+     洞察·结算只消费规则流程已登记的 pending。
 """
 from __future__ import annotations
 
@@ -213,9 +212,7 @@ DONGCHA = Mechanism(
         entity_type("轮回者", of="self"),
         is_alive(of="self"),
     ),
-    # 自愈删除后，洞察回始结算位前移；独立闪避记账规则不变。
-    # 注：洞察状态另有【闪避→pending+10】的独立字面规则站点（_note_dodge），
-    # 不在本次迁移范围（本机制只迁移回始结算部分，故名为"洞察·结算"）。
+    # 自愈删除后，洞察回始结算位前移；pending 仅从现行规则允许的来源结算。
     priority=30,
 )
 
@@ -509,7 +506,7 @@ def _leather_record_effect(ctx: TriggerContext, targets: list):
 
 def _round_tracking_reset_effect(ctx: TriggerContext, targets: list):
     apply_verb(ctx.combat, "reset_fields", {"target": ctx.target, "fields": {
-        "hp_lost_this_round": 0, "_hp_loss_events": [], "_speed_change_events": [], "_blood_limit_events": []}})
+        "hp_lost_this_round": 0, "_hp_loss_events": [], "_blood_limit_events": []}})
 
 
 def _bulletproof_effect(ctx: TriggerContext, targets: list) -> str:

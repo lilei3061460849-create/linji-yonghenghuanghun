@@ -53,17 +53,15 @@ class TestStructure20261108:
     def setup_method(self):
         DaoWenEngine.register_all()
 
-    def test_registry_is_87_and_new_names_registered(self):
+    def test_registry_count_and_current_names(self):
         names = set(DaoWenEngine.list_all())
-        # 2026-11-09 第二轮改造：衍生改名，删【竭伐】（枯竭通道）与【伪伐】、增【冲击】，
-        # 后续扩展至87，以下断言与当前注册表同步。
-        # 2026-12-01：新增【太极】【日灼】【月蚀】，88→91；
-        # 2026-12-07：【破碎】顶替升先天的【庇护】占位 → 92（2026-12-09 删除【太极】后为 91）。
-        assert len(names) == 86
+        # 2026-11-09 衍生改名并删除【竭伐】/【伪伐】，增加【冲击】；
+        # 2026-12 道纹裁定删除招架/太极/赦免/贿赂及【搏命】，现行注册数为85。
+        assert len(names) == 85
         for n in ("脆弱", "连击", "虚耗", "断脉", "买命", "冲击",
-                  "燃命", "折年", "搏命"):
+                  "燃命", "折年"):
             assert n in names
-        for n in ("血伐", "竭伐", "碎伐", "伪伐", "燃血", "折寿", "疾贷", "舍力", "连珠",
+        for n in ("血伐", "竭伐", "碎伐", "伪伐", "燃血", "折寿", "疾贷", "搏命", "舍力", "连珠",
                   "招架", "太极", "赦免", "贿赂"):
             assert n not in names, f"{n} 是已改名/删除的旧道纹，不得留在现役表"
         for n in ("化力", "明灭"):
@@ -199,13 +197,14 @@ class TestGraveyardNew:
         assert len(ge.state.dead_monsters) == 2
         me = Entity(name="我", entity_type="轮回者", blood_limit=100, current_hp=90,
                     mana_limit=30, current_mana=30, speed_limit=2, current_speed=2)
-        base = (me.max_hp, me.max_mana, me.speed_limit) \
-            if hasattr(me, "max_mana") else (me.blood_limit, me.mana_limit, me.speed_limit)
-        base = (me.blood_limit, me.mana_limit, me.speed_limit)
+        base = (me.blood_limit, me.current_hp, me.mana_limit, me.current_mana,
+                me.speed_limit, me.current_speed, me.attack_count, me.attack_power)
         cast(ce, player, "借尸", 2, target=me)
-        assert (me.blood_limit, me.mana_limit, me.speed_limit) == (40, 200, 3)
+        assert (me.blood_limit, me.current_hp, me.mana_limit, me.current_mana) == (40, 40, 200, 200)
+        assert (me.speed_limit, me.current_speed, me.attack_count, me.attack_power) == base[4:]
         ce.advance_target_rounds(me, 2)
-        assert (me.blood_limit, me.mana_limit, me.speed_limit) == base
+        assert (me.blood_limit, me.current_hp, me.mana_limit, me.current_mana,
+                me.speed_limit, me.current_speed, me.attack_count, me.attack_power) == base
 
     def test_heti_merges_creations(self):
         ge, ce, player = _player_with("合体")

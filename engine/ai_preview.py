@@ -234,7 +234,6 @@ class ActionPreview:
                 "hp_before": pb.current_hp, "hp_after": pa.current_hp,
                 "bl_before": pb.blood_limit, "bl_after": pa.blood_limit,
                 "mana_before": pb.current_mana, "mana_after": pa.current_mana,
-                "speed_before": pb.current_speed, "speed_after": pa.current_speed,
                 "shield_before": pb.shield, "shield_after": pa.shield,
                 "mutation_delta": getattr(pa, "mutation_count", 0) - getattr(pb, "mutation_count", 0),
                 "mutation_after": getattr(pa, "mutation_count", 0),
@@ -282,11 +281,8 @@ class ActionPreview:
                 # 移除的。多怪局首杀后场上有尸体，不带 alive_before 时尸体在 diff
                 # 里恒 dead=True → 下游 _digest_diff 把「打自己」误归纳成 remove。
                 "alive_before": bool(eb.is_alive),
-                # 2026-10-03：补法力/速度/异变的前后值（纯追加字段）。怪物互斗的
-                # 训练评分要区分「这次发动花了多少法力/速度、堆了多少异变」，
-                # 而原来只有生命前后值；既有消费者只读指定键，不受影响。
+                # 训练评分需区分法力与异变变化；既有消费者只读指定键。
                 "mana_before": eb.current_mana, "mana_after": (ea.current_mana if ea else 0),
-                "speed_before": eb.current_speed, "speed_after": (ea.current_speed if ea else 0),
                 "mut_before": getattr(eb, "mutation_count", 0),
                 "mut_after": getattr(ea, "mutation_count", 0) if ea else 0,
             })
@@ -324,7 +320,7 @@ class ActionPreview:
 
         LETHAL  — 动作直接导致轮回者命零（最高优先级禁止，等同于 would_kill_player）
         CRITICAL — 动作将玩家推入明确的危险阈值（异变 45+、HP ≤ 10%、必死链条触发）
-        HIGH    — 动作导致显著资源损失或状态恶化（法力/速度归零、异变 +20+、格挡清零且受致命伤）
+        HIGH    — 动作导致显著资源损失或状态恶化（法力归零、异变 +20+、格挡清零且受致命伤）
         MEDIUM  — 可管理的风险（小资源损失、可控负面状态）
         LOW     — 轻微风险
         SAFE    — 无明显风险
@@ -366,13 +362,10 @@ class ActionPreview:
             reasons.append("异变增加 %d（迷失（%d/%d）→ 动作后（%d/%d））"
                            % (mut_delta, mut, _MUT_THRESHOLD, mut + mut_delta, _MUT_THRESHOLD))
 
-        # HIGH：法力/速度归零
+        # HIGH：法力归零
         mana_after = diff.get("player", {}).get("mana_after", 0)
-        speed_after = diff.get("player", {}).get("speed_after", -1)
         if mana_after == 0 and p.current_mana > 0:
             reasons.append("法力耗尽（%d → 0）" % p.current_mana)
-        if speed_after == 0 and p.current_speed > 0:
-            reasons.append("速度耗尽（%d → 0）" % p.current_speed)
 
         # HIGH：触发负面效果链（diff 事件中含死亡/血限/迷失类事件）
         events = diff.get("events") or []

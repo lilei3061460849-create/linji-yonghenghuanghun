@@ -40,7 +40,7 @@ def _give(entity, name):
 def _cast(engine, name, x, target_ref="enemy:0", **extra):
     return engine.execute_action("use_daowen", {
         "daowen_name": name, "x": x, "target_ref": target_ref,
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+          "trigger_spell_choices": {},
         **extra})
 
 

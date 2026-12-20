@@ -31,16 +31,14 @@ def run(name, req, flow, rounds, x=3, mana=30, hp=40, trig="失去生命后"):
     steps=[]
     for st in combat._predict_flat_steps(combat._parse_custom_spell([s for s in p.spells if s.name==name][0])["steps"],p,foe):
         ref="player:0" if st.target=="self" else "enemy:0"
-        d={"x":x,"target_ref":ref}
-        if ref!="player:0": d["dodge"]=False
-        steps.append(d)
+        steps.append({"x": x, "target_ref": ref})
     after={s["spell_name"]:{"use":False} for s in opts["after"]}
     after[name]={"use":True,"steps":steps,"max_iterations":rounds}
     sc={"before":{s["spell_name"]:{"use":False} for s in opts["before"]},"after":after,
         "damage_after":{s["spell_name"]:{"use":False} for s in opts["damage_after"]},
         "life_before":{s["spell_name"]:{"use":False} for s in opts["life_before"]}}
     ch=[{"actor_ref":actor["actor_ref"],"daowen":None,
-      "attack_actions":[{"hits":[{"target_ref":tgt["ref"],"dodge":False,"blood_shadow":False,"spell_choices":sc}]}]}]
+      "attack_actions":[{"hits":[{"target_ref":tgt["ref"],"spell_choices":sc}]}]}]
     try:
         combat.resolve_monster_phase(ch,prepared=prep)
         print(f"{name:10s} {rounds:2d}轮上限 -> 我方生命{p.current_hp:4d} 法力{p.current_mana:3d} 累计回复{p.total_healed:4d} | 对怪伤害{hp0-foe.current_hp:5d} | 存活{p.is_alive}")

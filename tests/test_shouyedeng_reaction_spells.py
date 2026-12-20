@@ -68,7 +68,7 @@ def _monster_phase_submit(e, hit_damages=(3, 0)):
     hits = list(hit_damages)
     choice = {"actor_ref": actor["actor_ref"],
               "daowen": {"name": "阴阳", "x": len(hits), "hit_damages": hits,
-                         "dodge": False, "blood_shadow": False,
+
                          "trigger_spell_choices": {}, "target_ref": "player:0"},
               "attack_actions": []}
     return prepared, choice

@@ -95,7 +95,7 @@ class AvailableActionsMixin:
             for option in event["options"]:
                 schema: dict = {"event": self.event_pool.current, "option_id": option["id"]}
                 if has_wusuoqiu and self._is_reject_option_text(option["text"]):
-                    schema["note"] = "持【无所求】：本选项另获1点属性点（入属性点池，按正文2点一档兑速限/法限、1点一档兑血限）"
+                    schema["note"] = "持【无所求】：本选项另获1点属性点（入属性点池，按正文2点一档兑法限、1点一档兑血限）"
                 if self.event_pool.current == "祭坛" and option["text"].startswith("投资"):
                     schema["x"] = "投入的正整数本金，不超过当前真实碎片余额"
                     schema["multiplier"] = "自选正整数倍率，范围1至(10+本金//100)；每100本金提高1点上限"
@@ -188,8 +188,8 @@ class AvailableActionsMixin:
         actions = []
         if self.state.player is None:
             actions.append({"action_type": "setup_attributes", "params_schema": {
-                "name": "string", "blood_points": "integer", "speed_points": "integer",
-                "mana_points": "integer", "constraint": "sum=25"}})
+                "name": "string", "blood_points": "integer", "mana_points": "integer",
+                "constraint": "blood_points + mana_points <= 25; 1 point = 6 blood_limit; 2 points = 1 mana_limit"}})
         else:
             if self.state.pending_initial_daowen_choices or not self.state.player.dao_wen:
                 actions.append({"action_type": "setup_choose_initial_daowen",
@@ -221,9 +221,8 @@ class AvailableActionsMixin:
             {"action_type": "pre_battle_action", "params_schema": {
                 "sub_action": "修行", "tier": [1, 2, 3, 4, 5, 6],
                 "allocations": {"blood_points": "nonnegative integer",
-                                "speed_points": "nonnegative integer",
                                 "mana_points": "nonnegative integer",
-                                "constraint": "三者之和≤档位属性点+池内余点；1点=6血限，2点=1速限=1法限"},
+                                "constraint": "两者之和≤档位属性点+池内余点；1点=6血限，2点=1法限"},
                 "target": "player（默认）或已存在的朋友/员工/妖怪名称"}},
             {"action_type": "pre_battle_action", "params_schema": {
                 "sub_action": "学习", "sub": ["daowen"],
@@ -269,10 +268,6 @@ class AvailableActionsMixin:
                             "params_schema": {"sub_action": "唤醒",
                                               "target": dormant_targets},
                             "note": "主动唤醒一只当前生命大于0的休眠妖怪；恢复本身不会自动唤醒"})
-        if any(entity.name == "医生" and entity.is_alive for entity in self.state.employees):
-            actions.append({"action_type": "upgrade_doctor",
-                            "params_schema": {"mode": ["attack_count", "attack_power"]},
-                            "cost": "5碎片"})
         # 删除局外【忘忧】行动；忘忧香效果为溢出回复转格挡。
         player = self.state.player
         blood_pact_cost_targets = ([
@@ -500,7 +495,7 @@ class AvailableActionsMixin:
                     "spell_id": spell["id"], "slot": empty, "actor_ref": coop_refs,
                     "daowen_name": "填入者持有的道纹名", "x": "integer≥1",
                     "target_mode": ["target", "self", "caster", "any"],
-                    "target_ref": coop_refs, "dodge": "boolean"},
+                    "target_ref": coop_refs},
                     "available": bool(empty),
                     "note": f"协力法术【{spell['name']}】：填入者花1次出手；剩余空位 {len(empty)}/{len(flat)}"})
                 actions.append({"action_type": "release_spell",
@@ -543,7 +538,7 @@ class AvailableActionsMixin:
                 continue
             max_x = self._max_legal_daowen_x(player, name)
             # 【真理】X=陈述句数；只需目标与待裁定陈述，
-            # 发动仍沿用初拥旧口径，不消耗主动出手，也不经过普通数值道纹的闪避流程。
+            # 发动仍沿用初拥旧口径，不消耗主动出手。
             if name == "真理":
                 params_schema = {
                     "daowen_name": name,
@@ -558,7 +553,6 @@ class AvailableActionsMixin:
                     "daowen_name": name,
                     "x": {"type": "integer", "minimum": min_x, "maximum": max_x},
                     "target_ref": target_options,
-                    "dodge": "敌对单目标时必填布尔值",
                     "spell_choices": "若触发法术，按法术选项完整提交",
                     **({"lianmin_cost": list(DaoWenEngine.PAYABLE_TYPES)}
                        if name == "怜悯" else {}),
@@ -578,11 +572,11 @@ class AvailableActionsMixin:
                        if name == "勾魂" else {}),
                     **({"replay_daowen": "目标本场已发动过的道纹名；有多种时必须显式指定，重演以本次X发动且不再另付其代价"}
                        if name == "重演" else {}),
-                    **({"from_kind": ["血限", "枯竭", "法限", "速度", "异变"],
-                        "to_kind": ["血限", "枯竭", "法限", "速度", "异变"],
+                    **({"from_kind": ["血限", "枯竭", "法限", "异变"],
+                        "to_kind": ["血限", "枯竭", "法限", "异变"],
                         "note_bingbian": "病变：将目标至多X层from_kind数值类代价转化为to_kind"}
                        if name == "病变" else {}),
-                    **({"cost_choices": "净化：支付法力20X；显式选择目标拥有的数值类代价及层数，格式为[{type: 血限/枯竭/法限/速度/异变, layers: 正整数}]；可混选多种，所有layers之和不得超过X；单选项省略layers时默认吃满X；不能选择失忆或冷却"} if name == "净化" else {}),
+                    **({"cost_choices": "净化：支付法力20X；显式选择目标拥有的数值类代价及层数，格式为[{type: 血限/枯竭/法限/异变, layers: 正整数}]；可混选多种，所有layers之和不得超过X；单选项省略layers时默认吃满X；不能选择失忆或冷却"} if name == "净化" else {}),
                     "cost_share_target_ref": (
                         [{"ref": ref, "name": entity.name}
                          for ref, entity in self.combat.blood_pact_targets().items()]
@@ -594,13 +588,10 @@ class AvailableActionsMixin:
                     selectable = [{"ref": ref, "name": entity.name}
                                   for ref, entity in refs.items()
                                   if entity.is_alive and entity is not player]
-                    params_schema["dodge_targets"] = {
+                    params_schema["targets"] = {
                         # 2026-10-31：共罪目标数随 X（X 个非自身目标），与波及同口径。
-                        "exact_count": "X", "targets": selectable,
-                        "entry": {"target_ref": "存活非自身目标引用",
-                                  "dodge": "敌对目标可选布尔值",
-                                  # 2026-12-13: 血影已删除
-                                  },
+                        "exact_count": "X", "options": selectable,
+                        "entry": {"target_ref": "存活非自身目标引用"},
                     }
             if name in ("点金", "典当"):
                 # 失忆代价必须显式选纹：把候选直接公布，
@@ -667,7 +658,6 @@ class AvailableActionsMixin:
                             "含“循环”时由执行器逐轮结算（可选 max_iterations 限制轮数）",
                     "target_ref": target_options,
                     "steps": [{"x": "该步自己的正整数X", "target_ref": "仅“于任意目标”步骤填写",
-                               "dodge": "该步目标为敌方时由其声明的布尔值",
                                "trigger_spell_choices": "该步的目标发动道纹前反应提交，结构同use_daowen"}],
                     "steps_note": "每条决策对应 flow 按深度优先顺序展开的一个决策槽位"
                                   "（if 的两个分支与循环体各计一条，即使本次不一定走到）；"
@@ -713,7 +703,7 @@ class AvailableActionsMixin:
                     "spell_id": spell["id"], "slot": empty, "actor_ref": coop_actors,
                     "daowen_name": "填入者自己持有的道纹名", "x": "integer≥1",
                     "target_mode": ["target", "self", "caster", "any"],
-                    "target_ref": target_options, "dodge": "boolean",
+                    "target_ref": target_options,
                     "extra": "可选对象：该步附加决策（结构同瞬发法术 steps 条目）",
                 },
                 "available": bool(empty),
@@ -895,7 +885,6 @@ class AvailableActionsMixin:
                 actions.append({"action_type": "use_daowen", "available": True,
                                 "params_schema": {"actor_ref": actor_ref, "daowen_name": name,
                                                   "x": fixed_x, "target_ref": target_options,
-                                                  "dodge": "boolean",
                                                   "trigger_spell_choices": "complete object",
                                                   **self.combat.daowen_extra_choice_schema(actor,name,refs)}})
         return actions
@@ -910,7 +899,7 @@ class AvailableActionsMixin:
         if name == "真理":
             return 10
         upper = max(1, actor.current_mana, actor.current_hp, actor.blood_limit,
-                    actor.current_speed, self.state.shards, self.state.fake_shards, 50)
+                    self.state.shards, self.state.fake_shards, 50)
         probe_kwargs={"target":actor}
         if name=="净化":
             # 可混选：以「所有可净化对象中可净化的总层数最多者」为准给出合法上限，
@@ -953,7 +942,6 @@ class AvailableActionsMixin:
                     "血限": calc.get("cost_blood_limit", calc.get("cost", 0)),
                     "枯竭": calc.get("cost_mana_limit", calc.get("cost", 0)),
                     "法限": calc.get("cost_mana_cap", calc.get("cost", 0)),
-                    "速度": calc.get("cost_speed", calc.get("cost", 0)),
                     "异变": calc.get("cost_mutation", calc.get("cost", 0)),
                 }[ctype]
                 candidate_refs = [""]
@@ -1035,8 +1023,9 @@ class AvailableActionsMixin:
     }
 
     _PRIORITY_GATED_ACTIONS = {
-        "use_daowen", "cast", "rest", "skip",
-        "deploy_employee", "define_spell", "command_ally", "resolve_ally_phases",
+        "use_daowen", "cast", "use_relic", "use_resonance", "activate_resource",
+        "rest", "skip", "deploy_employee", "define_spell",
+        "command_ally", "resolve_ally_phases",
     }
 
     def _bound_action_actor(self, action_type: str, params: dict) -> Optional[Entity]:
@@ -1045,7 +1034,11 @@ class AvailableActionsMixin:
         actor_ref = params.get("actor_ref")
         if actor_ref:
             return refs.get(actor_ref)
-        if action_type == "use_daowen" and params.get("actor"):
+        if action_type == "activate_resource":
+            recipient_ref = (params.get("owner_ref") or params.get("recipient_ref")
+                             or params.get("actor_ref") or "")
+            return self._resolve_custom_resource_recipient(str(recipient_ref))
+        if action_type in {"use_daowen", "cast"} and params.get("actor"):
             matches = [entity for entity in refs.values()
                        if entity.name == params.get("actor")]
             if len(matches) == 1:

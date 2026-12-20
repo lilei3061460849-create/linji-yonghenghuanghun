@@ -3,7 +3,7 @@
 背景：sim 解析器一律取 target_options[0]（=玩家），导致 再生/增殖 等增益
 道纹被怪物打给玩家（实测：眼树再生奶玩家、血肉巨囊增殖给玩家加血限），
 污染模拟数据。修复：按道纹目标类型选择——
-SELF→自身；HOSTILE→玩家；波及等 per_target 走 dodge_targets；
+SELF→自身；HOSTILE→玩家；波及等 per_target 走 targets；
 无合法 SELF 目标时回退到合法目标而非强行选择玩家。
 """
 import sys
@@ -12,7 +12,7 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
-from engine.models import Entity, DaoWen, DaoWenInstance
+from engine.models import Entity, DaoWen, DaoWenInstance, StatusEffect
 from sim.monster_targets import (
     MONSTER_HOSTILE_DAOWEN,
     MONSTER_SELF_DAOWEN,
@@ -84,6 +84,21 @@ def test_hostile_defaults_to_player(tmp_path):
         assert pick_monster_daowen_target(e, actor["actor_ref"], opt) == "player:0", name
 
 
+def test_prepare_excludes_flying_hostile_from_daowen_targets(tmp_path):
+    """怪物prepare不得给主动道纹公布因【飞行】而不可选中的敌方目标。"""
+    e = _engine(tmp_path)
+    e.state.player.add_status(StatusEffect(name="飞行", remaining_rounds=1, value=1))
+    m = _monster_with("攻击怪", {"弱化": 2})
+    e.state.enemies.append(m)
+
+    option, actor = _prepared_option(e, "弱化")
+
+    refs = {entry["ref"] for entry in option["target_options"]}
+    assert "player:0" not in refs
+    assert "enemy:0" in refs
+    assert pick_monster_daowen_target(e, actor["actor_ref"], option) == "enemy:0"
+
+
 def test_self_daowen_no_legal_self_falls_back_not_forced_to_player(tmp_path):
     """SELF 道纹自身不在合法目标中时：回退到合法目标，而不是强行选择玩家。"""
     # 构造一个自身不在 target_options 的 SELF 场景：直接构造 option 验证回退逻辑
@@ -98,8 +113,8 @@ def test_self_daowen_no_legal_self_falls_back_not_forced_to_player(tmp_path):
     assert picked == "enemy:1", "SELF 自身不可选时应回退到第一个合法目标，而非玩家"
 
 
-def test_wave_multi_target_uses_dodge_targets_not_helper(tmp_path):
-    """波及（多目标）走 dodge_targets 且排除自身，不经过单目标 helper。
+def test_wave_multi_target_uses_targets_not_helper(tmp_path):
+    """波及（多目标）走 targets 且排除自身，不经过单目标 helper。
 
     面板固定 X=2，场上有 2 个合法目标（2026-10-09 起 X 下限 repealed，
     X=1 也合法——prepare 不再暴露 min_x 字段，下限恒为 1）。
@@ -110,9 +125,9 @@ def test_wave_multi_target_uses_dodge_targets_not_helper(tmp_path):
     e.state.friends.append(Entity("陪标友军", "朋友", blood_limit=40, current_hp=40,
                                   speed_limit=2, current_speed=2, attack_count=1, attack_power=1))
     opt, actor = _prepared_option(e, "波及")
-    assert opt["dodge_submission"] == "per_target"
-    refs = [t["ref"] for t in opt["dodge_target_options"]]
-    assert "enemy:0" not in refs, "波及 dodge_targets 应排除施法者自身"
+    assert opt["target_submission"] == "per_target"
+    refs = [t["ref"] for t in opt["wave_target_options"]]
+    assert "enemy:0" not in refs, "波及 targets 应排除施法者自身"
     assert "player:0" in refs and "friend:0" in refs, "两个合法目标都应在选项里"
     assert "min_x" not in opt, "2026-10-09：X_MIN 拔除后 prepare 不再暴露 min_x 字段"
 

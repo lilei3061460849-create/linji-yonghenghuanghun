@@ -49,8 +49,8 @@ def _add_monster(engine, name="靶怪", hp=100, shards=0, fake=0):
 
 
 def _cast(engine, name, x, **extra):
-    params = {"daowen_name": name, "x": x, "dodge": False,
-              "blood_shadow": False, "trigger_spell_choices": {}}
+    params = {"daowen_name": name, "x": x,
+               "trigger_spell_choices": {}}
     params.update(extra)
     return engine.execute_action("use_daowen", params)
 

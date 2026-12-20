@@ -70,7 +70,7 @@ def test_if_is_evaluated_when_reached_not_precomputed():
     # 生命 50 + 再生3(12) = 62 > 60 → 立刻走"则"分支（杀伐），
     # 而不是按施法前的 50 走"否则"（庇护）。
     execution = _cast(combat, player, enemy, flow,
-                      [{"x": 3}, {"x": 1, "dodge": False}, {"x": 1}])
+                      [{"x": 3}, {"x": 1, }, {"x": 1}])
     assert execution.status == ExecutionStatus.COMPLETED
     assert _daowen_sequence(execution) == ["再生", "杀伐"]
     assert player.shield == 0 and enemy.current_hp < 100
@@ -79,7 +79,7 @@ def test_if_is_evaluated_when_reached_not_precomputed():
     state2, combat2, player2, enemy2 = _state(player_hp=50)
     _give(player2, "再生", "杀伐", "庇护")
     execution2 = _cast(combat2, player2, enemy2, flow,
-                       [{"x": 1}, {"x": 1, "dodge": False}, {"x": 2}])
+                       [{"x": 1}, {"x": 1, }, {"x": 2}])
     assert _daowen_sequence(execution2) == ["再生", "庇护"]
     assert player2.shield == 0 and _shelter_charges(player2) == 2
     assert enemy2.current_hp == 100
@@ -93,7 +93,7 @@ def test_nested_if_is_evaluated_at_runtime():
             "若自身 生命 大于 60 则（若自身 法力 大于 2 则 发动杀伐X于目标 "
             "否则 发动庇护X于自身）否则 发动庇护X于自身")
     execution = _cast(combat, player, enemy, flow,
-                      [{"x": 3}, {"x": 1, "dodge": False}, {"x": 2}, {"x": 2}])
+                      [{"x": 3}, {"x": 1, }, {"x": 2}, {"x": 2}])
     # 生命 62>60 → 进则分支；再生3 把法力 5 花到 2 → 内层"法力大于2"为假 → 庇护
     assert _daowen_sequence(execution) == ["再生", "庇护"]
     assert player.shield == 0 and _shelter_charges(player) == 2
@@ -152,7 +152,7 @@ def test_loop_with_no_reachable_step_interrupts_on_no_net_change():
     _give(player, "杀伐")
     execution = _cast(combat, player, enemy,
                       "若自身 生命 小于 0 则 发动杀伐X于目标→循环",
-                      [{"x": 1, "dodge": False}])
+                      [{"x": 1, }])
     assert execution.status == ExecutionStatus.INTERRUPTED
     assert execution.interrupt_reason == InterruptReason.NO_NET_CHANGE
     assert execution.loop_stop_reason == "no_net_change"
@@ -240,16 +240,16 @@ def test_instant_step_opens_target_before_daowen_window():
                               effect_flow="目标发动道纹前→发动坠落X于目标"))
     prepared = combat.prepare_daowen_trigger_spells(player)
     ref = next(iter(prepared))
-    steps = [{"x": 1, "target_ref": s["target_ref"], "dodge": False}
+    steps = [{"x": 1, "target_ref": s["target_ref"], }
              for s in prepared[ref][0]["steps"]]
     choices = {ref: {"咎由自取": {"use": True, "steps": steps}}}
-    execution = _cast(combat, player, enemy, "发动杀伐X于目标", [{"x": 1, "dodge": False}],
+    execution = _cast(combat, player, enemy, "发动杀伐X于目标", [{"x": 1, }],
                       target=enemy)
     # 未提交 trigger_spell_choices → 该步以明确原因中断（而不是静默跳过窗口）
     assert execution.results[0].reason == InterruptReason.TRIGGER_CHOICES_INVALID
     # 提交后窗口打开，反应法术前置生效
     execution2 = _cast(combat, player, enemy, "发动杀伐X于目标",
-                       [{"x": 1, "dodge": False, "trigger_spell_choices": choices}],
+                       [{"x": 1,  "trigger_spell_choices": choices}],
                        target=enemy)
     assert execution2.status in (ExecutionStatus.COMPLETED, ExecutionStatus.INTERRUPTED)
     assert execution2.results[0].trigger_spell_logs
@@ -306,7 +306,7 @@ def test_event_path_pays_buymai_shard_cost_and_interrupts_when_short():
                                trigger_condition="失去生命后", effect_flow="发动买命X于攻击者"))
     refs = combat._combat_entity_refs()
     decision = {"use": True, "steps": [{
-        "x": 1, "target_ref": "enemy:0", "dodge": False,
+        "x": 1, "target_ref": "enemy:0",
     }]}
     logs = combat._resolve_spell_reactions(
         "失去生命后", player, enemy, {"买命": decision}, refs)
@@ -332,7 +332,7 @@ def test_event_path_flight_blocks_step_with_explicit_reason():
     refs = combat._combat_entity_refs()
     logs = combat._resolve_spell_reactions(
         "失去生命后", player, enemy,
-        {"反击": {"use": True, "steps": [{"x": 1, "target_ref": "enemy:0", "dodge": False}]}},
+        {"反击": {"use": True, "steps": [{"x": 1, "target_ref": "enemy:0", }]}},
         refs)
     entry = next(lg for lg in logs if lg.get("spell") == "反击")
     assert entry["interrupted"] == InterruptReason.TARGET_UNTARGETABLE.value
@@ -383,7 +383,7 @@ def test_any_target_slot_picks_submitted_entity():
         combat._reaction_subject_of(player, enemy))
     assert set(schema[0]["target_options"]) >= {"enemy:0", "enemy:1"}
     execution = _cast(combat, player, enemy, "发动杀伐X于任意目标",
-                      [{"x": 2, "target_ref": "enemy:1", "dodge": False}],
+                      [{"x": 2, "target_ref": "enemy:1", }],
                       target=None)
     assert execution.results[0].target_name == "二号"
     assert second.current_hp < 80 and enemy.current_hp == 100
@@ -415,11 +415,11 @@ def test_same_interruption_reason_and_detail_as_use_daowen():
     _give(player, "买命")
     direct2 = engine.execute_action("use_daowen", {
         "daowen_name": "买命", "x": 1, "target_ref": "enemy:0",
-        "dodge": False})
+        })
     assert not direct2["success"] and "无法完整承担碎片1" in direct2["error"]
     execution2 = _cast(engine.combat, player, engine.state.enemies[0],
                        "发动买命X于目标",
-                       [{"x": 1, "dodge": False}], target=None)
+                       [{"x": 1, }], target=None)
     assert execution2.results[0].reason == InterruptReason.SHARDS_INSUFFICIENT
     assert "无法完整承担碎片1" in execution2.results[0].detail
 
@@ -429,7 +429,7 @@ def test_non_loop_flow_executes_through_control_program():
     _give(player, "再生", "杀伐", "庇护")
     execution = _cast(combat, player, enemy,
         "发动再生X于自身→若自身 生命 大于 60 则 发动杀伐X于目标 否则 发动庇护X于自身",
-        [{"x": 3}, {"x": 1, "dodge": False}, {"x": 1}])
+        [{"x": 3}, {"x": 1, }, {"x": 1}])
     assert execution._control_program is not None
     assert _daowen_sequence(execution) == ["再生", "杀伐"]
     assert player.current_hp == 62 and enemy.current_hp < 100

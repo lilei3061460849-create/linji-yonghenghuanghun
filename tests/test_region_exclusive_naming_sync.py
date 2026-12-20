@@ -36,9 +36,9 @@ def _dungeon_daowen(region: str) -> set[str]:
     for line in text.splitlines():
         if "⇄" in line:
             names |= set(re.findall(r"([\u4e00-\u9fff·]+)X", line))
-    # 面板行：名字（血限/攻力/攻次，道纹，道纹…）
+    # 当前面板为血限/法限；仅兼容并忽略旧草案里的第三个数值。
     for line in text.splitlines():
-        m = re.match(r"^[\u4e00-\u9fff·]+（\d+/\d+/\d+，(.+?)）", line.strip())
+        m = re.match(r"^[\u4e00-\u9fff·]+（\d+/\d+(?:/\d+)?，(.+?)）", line.strip())
         if m:
             names |= {t.strip() for t in re.split(r"[，,、]", m.group(1)) if t.strip()}
     return names

@@ -50,7 +50,7 @@ NUMERAL_RE = re.compile(r"^[一二三四五六七八九十]+、.+$")
 UNIT_START_RE = re.compile(
     r"^\s*(?:#{1,6}\s|[-*+]\s|\d+[.、)]|>|\||[一二三四五六七八九十]+、)"
 )
-# 未加反引号的代码标识符（如 use_daowen、dodge_targets）。单字母数学变量（R_i、T_i）属于规则公式，不算。
+# 未加反引号的代码标识符（如 use_daowen、targets）。单字母数学变量（R_i、T_i）属于规则公式，不算。
 CODE_IDENTIFIER_RE = r"[a-z]{2,}_[a-z_]+"
 LINK_RE = re.compile(r"\[([^\[\]\n]+)\]\(([^()\s\n]+)\)")
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")

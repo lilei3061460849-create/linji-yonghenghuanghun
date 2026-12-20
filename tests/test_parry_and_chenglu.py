@@ -1,6 +1,6 @@
-"""回归：通用伤害/数值代价与逐击攻击防御分离，以及承露盏和属性上限。
+"""回归：通用伤害/数值代价与攻击接口分离，以及承露盏和属性上限。
 
-逐击招架的真刀、空刀与速度返还由 tests/test_blade_combat_rework.py 覆盖。
+独立闪避／招架已删除；本文件只验证通用伤害与资源结算。
 """
 from engine.combat import CombatEngine
 from engine.dice import DiceEngine
@@ -27,8 +27,8 @@ def _arena(mana=10, mana_limit=10, bl=100, hp=100, shield=0, relics=()):
 
 # ==================== 1. 通用伤害与数值代价 ====================
 
-def test_direct_damage_path_does_not_apply_attack_parry():
-    """普通受伤入口不处理攻击招架，仍按引擎伤害结算。"""
+def test_direct_damage_path_uses_the_unified_damage_pipeline():
+    """普通受伤入口经统一伤害管线结算，不依赖已删除的攻击防御接口。"""
     _, combat, player, enemy = _arena(bl=100, hp=100)
     combat._apply_hostile_damage(player, 25, source=enemy)
     assert player.current_hp == 75

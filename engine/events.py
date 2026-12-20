@@ -200,12 +200,11 @@ def _event_preflight(text: str, engine, params: dict) -> Optional[str]:
     aging = sum(int(v) for v in re.findall(r"血限\s*(\d+)", text))
     exhaustion = sum(int(v) for v in re.findall(r"枯竭\s*(\d+)", text))
     shrink = sum(int(v) for v in re.findall(r"法限\s*(\d+)", text))
-    fatigue = sum(int(v) for v in re.findall(r"速度\s*(\d+)", text))
     cost_share_ref = params.get("cost_share_target_ref", "")
     numeric_costs = {
         "法力": _event_mana_cost(text),
         "生命": bleed, "血限": aging, "枯竭": exhaustion,
-        "法限": shrink, "速度": fatigue,
+        "法限": shrink,
     }
 
     shard_cost = sum(int(v) for v in re.findall(r"(?:失去|消耗)\s*(\d+)\s*\[?碎片\]?", text))
@@ -313,7 +312,7 @@ def resolve_option_effect(text: str, engine, event_name: str = "", params=None) 
 def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=None) -> dict:
     """
     结算事件选项效果（关键字解释器）。
-    自动扣除常见代价（生命/碎片/血限/法限/速度/枯竭）与应用常见收益（获碎片/血限/残韵/遗物/法术）。
+    自动扣除常见代价（生命/碎片/血限/法限/枯竭）与应用常见收益（获碎片/血限/残韵/遗物/法术）。
     无法解析的特殊效果返回 instruction 交DM。
     event_name不为空时，优先匹配需要精确具名结算的专属事件分支(如龙心谷"追求者")，
     这类事件的收益包含固定面板与固定道纹数值，无法用通用正则安全推断，需按事件名单独处理。
@@ -373,7 +372,8 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         player_peak = max(0, int(getattr(engine.state, "shards_peak", 0)))
         threshold = 10 + player_peak
         if engine.state.shards <= -threshold and player.is_alive:
-            player.current_hp = 0
+            # 还债是直接吞噬/离场，不是一笔失血，也不触发失血反应。
+            object.__setattr__(player, "current_hp", 0)
             player.depart_battle("还债")
             debt_result = {"type": "debt_death", "entity": player.name,
                            "debt": -engine.state.shards, "threshold": threshold,
@@ -484,13 +484,12 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             if _mut.get("lost"):
                 # 非怪物局外触发【迷失】：此处尚未进入战斗，直接判命零——
                 # 战斗中触发才会走「异变为怪物与原队伍开战」分支（见 _resolve_mutation_lost）。
-                player.current_hp = 0
-                player.is_alive = False
-                engine.combat._on_entity_death(
-                    player, ctx=engine.combat._lost_context(player, {
-                        "timing": "pre_battle_event", "source": "纸人冥婚", "source_type": "event",
-                        "actor": player, "target": player, "mechanic": "cost",
-                        "subtype": "mutation", "amount": 3, "tags": {"event"}}, subtype="collapse"))
+                lost_ctx = engine.combat._lost_context(player, {
+                    "timing": "pre_battle_event", "source": "纸人冥婚", "source_type": "event",
+                    "actor": player, "target": player, "mechanic": "cost",
+                    "subtype": "mutation", "amount": 3, "tags": {"event"}}, subtype="collapse")
+                engine.combat._check_hp_zero_death(
+                    player, ctx=lost_ctx, bypass_hp_floor=True)
                 applied.append("异变达阈值，触发【迷失】：身边无可战之敌，异变为怪物的你独自命零")
             _grant_item("冥婚契约", "[战始]指定一名[目标]，当任意一方触发特殊事件时，改为由另一方承受该次死亡")
             return {"applied": applied, "instructions": instructions}
@@ -499,8 +498,6 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             applied.append("法限2")
             engine.state.shards += 25
             applied.append("获得25碎片")
-            engine.state.event_modifiers["next_battle_no_dodge"] = True
-            applied.append("下一场首回合敌人非必中攻击无法闪避")
             return {"applied": applied, "instructions": instructions}
         # 选项3避让旁观：无事发生
 
@@ -570,8 +567,6 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         if text.startswith("摇动赶尸铃"):
             _pay_numeric("生命", 12)
             applied.append("生命12")
-            _pay_numeric("速度", 2)
-            applied.append("速度2")
             _grant_item("赶尸铃", "召唤2具【行尸】1×4/36作为[造物]加入本场战斗，战终尸体解体",
                         "consumable")
             return {"applied": applied, "instructions": instructions}
@@ -595,16 +590,16 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             _pay_numeric("碎片", 10)
             applied.append("失去10碎片")
             emp = Entity(name="追求者", entity_type="员工", blood_limit=96, current_hp=96,
-                         attack_count=8, attack_power=2, is_deployed=False)
-            # 当前副本文档仅保留96/2/8面板；旧逆鳞/固执道纹已退役，不凭空补替代资产。
+                         mana_limit=2, current_mana=2, is_deployed=False)
+            # 当前副本文档只保留血限/法限；旧逆鳞/固执道纹已退役，不凭空补替代资产。
             engine.state.employees.append(emp)
-            applied.append("获得追求者(96/2/8)作为员工，默认待命，需deploy_employee派遣")
+            applied.append("获得追求者(96/2)作为员工，默认待命，需deploy_employee派遣")
             return {"applied": applied, "instructions": instructions}
         elif text.startswith("拿走口粮"):
             engine.state.shards += 50
             applied.append("获得50碎片")
             engine.state.forced_monsters_next_battle.append({
-                "name": "追求者", "attack_count": 8, "attack_power": 2, "blood_limit": 96,
+                "name": "追求者", "mana_limit": 2, "blood_limit": 96,
                 # x=None → x_free，与雇佣分支一致
                 "dao_wen": {},
             })
@@ -672,20 +667,20 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         return {"applied": ["失去15碎片", f"{target.name}获得防弹插板并血限+10"], "instructions": []}
     if event_name == "医生" and text.startswith("雇佣医生"):
         doctor = Entity("医生", "员工", blood_limit=50, current_hp=50,
-                        attack_count=1, attack_power=1, is_deployed=False)
+                        mana_limit=1, current_mana=1, is_deployed=False)
         _pay_numeric("碎片", 10)
         engine.state.employees.append(doctor)
         return {"applied": ["失去10碎片", "医生作为待命员工加入"], "instructions": []}
     elif event_name == "乞丐" and text.startswith("给予庇护"):
         beggar = Entity("乞丐", "朋友", blood_limit=50, current_hp=50,
-                        attack_count=2, attack_power=3)
+                        mana_limit=3, current_mana=3)
         # 2026-10-03：【狂暴】道纹删除，乞丐不再附带道纹
         beggar.mutation_count = 3
         engine.state.friends.append(beggar)
         applied.append("乞丐作为朋友加入")
     elif event_name == "断桥余烬" and text.startswith("接过伤者"):
         friend = Entity("岩行者", "朋友", blood_limit=54, current_hp=54,
-                        attack_count=2, attack_power=4)
+                        mana_limit=4, current_mana=4)
         _pay_numeric("生命", 10)
         applied.append("生命10")
         engine.state.friends.append(friend)
@@ -693,7 +688,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         return {"applied": applied, "instructions": instructions}
     elif event_name == "逆行者" and text.startswith("让他同行"):
         friend = Entity("赴火者", "朋友", blood_limit=60, current_hp=60,
-                        attack_count=3, attack_power=3)
+                        mana_limit=3, current_mana=3)
         _pay_numeric("碎片", 10)
         applied.append("失去10碎片")
         engine.state.friends.append(friend)
@@ -839,9 +834,6 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
     for m in re.finditer(r'法限\s*(\d+)', text):
         x = int(m.group(1)); _pay_numeric("法限", x)
         applied.append(f"法限{x}")
-    for m in re.finditer(r'速度\s*(\d+)', text):
-        x = int(m.group(1)); _pay_numeric("速度", x)
-        applied.append(f"速度{x}")
     # 失忆（显式指定失去的道纹）
     memory_cost = sum(int(v) for v in re.findall(r'失忆\s*(\d+)', text))
     if '失忆X' in text:
@@ -938,16 +930,11 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             granted.append(name)
         if granted:
             applied.append(f"取得法术定义：{'、'.join(granted)}")
-    # 获得N点[速限]/[法限]：按正文「1属性点 = 1[速限]、2属性点 = 1[法限]」，
-    # 速限与法限同价，各按字面点数加到对应上限（2026-09-16 裁定，清单 A4：
-    # 旧实现给法限加 2×x，与速限口径不一致）。
-    for m in re.finditer(r'获得(\d+)点\s*\[?速限\]?', text):
-        x = int(m.group(1)); player.speed_limit += x; player.current_speed = player.speed_limit; applied.append(f"获得{x}速限")
     for m in re.finditer(r'获得(\d+)点\s*\[?法限\]?', text):
         x = int(m.group(1)); player.mana_limit += x; player.current_mana = player.mana_limit; applied.append(f"获得{x}法限")
     # 属性点：入属性点池，由玩家按正文自行兑换（2026-09-16 裁定，清单 A3：
-    # 旧实现把任意含"属性点"的文本直接吞成 +1 速限，既绕过属性点池，
-    # 也比价错误——属性点入池由玩家自行兑换，2026-11-09 起 1 点就能兑 1 速限）。
+    # 旧实现把任意含"属性点"的文本直接吞成上限，既绕过属性点池，
+    # 也绕过属性点兑换口径——属性点入池后由玩家自行兑换。
     m_attr = re.search(r'获得(\d+)点?\s*属性点|属性点\s*\+(\d+)', text)
     if m_attr:
         pts = int(m_attr.group(1) or m_attr.group(2) or 1)

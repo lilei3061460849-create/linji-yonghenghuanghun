@@ -171,6 +171,34 @@ def test_snapshot_restore_roundtrip_is_idempotent(started_engine):
     _assert_same_fingerprint(baseline, second, "第二次还原")
 
 
+def test_transaction_snapshot_hp_restore_does_not_trigger_loss_hooks_or_fragile(started_engine):
+    """快照恢复的 HP 下降只是事务回滚，不得被当成实际失血。"""
+    from unittest.mock import patch
+    from engine.models import StatusEffect
+
+    engine = started_engine
+    player = engine.state.player
+    player.current_hp = max(1, player.blood_limit - 10)
+    player.add_status(StatusEffect(name="脆弱", value=2, remaining_rounds=-1,
+                                   source="rollback audit"))
+    engine.combat._bind_hp_hook(player)
+    snapshot = copy.deepcopy(engine.state)
+    hp_before = player.current_hp
+    fragile_before = player.get_status_value("脆弱")
+
+    player.current_hp += 5
+    with (patch.object(engine.combat, "_fragile_hp_loss",
+                       wraps=engine.combat._fragile_hp_loss) as fragile,
+          patch.object(engine.combat, "_on_entity_hp_fallen",
+                       wraps=engine.combat._on_entity_hp_fallen) as loss_hook):
+        engine._restore_state_in_place(snapshot)
+
+    assert player.current_hp == hp_before
+    assert player.get_status_value("脆弱") == fragile_before
+    assert fragile.call_count == 0
+    assert loss_hook.call_count == 0
+
+
 def test_snapshot_covers_every_documented_field(started_engine):
     """清单完整性：文档里列的字段必须都能抓到、都能还原。"""
     from engine.rollback import EngineSnapshot

@@ -6,6 +6,7 @@
 from __future__ import annotations
 import math
 import weakref
+from contextlib import contextmanager
 from typing import Optional, Any
 from .models import Entity, StatusEffect, GameState, DaoWenInstance, DaoWen, Spell, Consumable
 from .daowen import DaoWenEngine, ResonanceEngine
@@ -22,6 +23,7 @@ from .resolution import KIND_EFFECT, ResolutionContext, resolution_frame
 # 常量定义在 models（授予点在 Entity.__post_init__），此处只读取以判定效果。
 from .models import MONSTER_MANA_RELIC
 from .gamedata import REGION_EXCLUSIVE_DAOWEN as REGION_EXCLUSIVE_DAOWEN_DATA
+from .selection import SelectionSequence
 
 # 【凡庸】连续无净变化的回合阈值：自身行动与触发链连续 N 回合未使战场净状态变化 → 炸裂。这是**规则层**的反乌龟机制，必须优先于 sim 层的死锁
 # 防护（后者只是防卡死的程序兜底，不得抢在规则之前结束战斗，更不得擅定胜负）。
@@ -73,7 +75,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         "target_shield", "shield_drain", "extend_duration", "tamper_activations",
         "blood_limit_reduction", "hp_reduction", "blood_limit_increase", "blood_limit_penalty",
         "attack_boost", "attack_reduction",
-        "speed_boost", "speed_penalty",
         "self_attack_count", "invalid_damage_hits",
     )
     
@@ -120,6 +121,10 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         self._spell_window_serial = 0
         self._resuming_spell_stack = False
         self._priority_passes = 0
+        # A synchronous action can have legacy helpers that only receive (actor, target).
+        # Bind its ordered ledger for that dynamic scope so those helpers still join the
+        # same public selection sequence without adding parallel selection branches.
+        self._selection_sequence_stack: list[SelectionSequence] = []
         self._ended_turn_sides = set()
         # 【回锋刀】缺省目标用"当前法术步骤的主目标"（2026-11-02）：单步道纹结算
         # 期间临时写入，结算完立刻还原；哨兵初值必须是 None，否则预演沙盒的
@@ -261,34 +266,19 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
     # ========== 伤害计算 ==========
     
     def calculate_attack_damage(
-        self, 
-        attacker: Entity, 
+        self,
+        attacker: Entity,
         target: Entity,
         hit_index: int = 0,
-        is_must_hit: bool = False
     ) -> dict:
-        """
-        计算单次攻击伤害
-        规则：
-        - 闪避：消耗1点当前速度完全闪避（除非该次攻击显式标记为必定命中）
-        - 【必中】：只封锁目标回合外发动道纹，不封锁闪避
-        - 格挡：仅抵消外部伤害，不抵消代价
-        - 伤害类型决定是否被格挡
-        """
-        result = {
+        """Return the public attack preview; defensive responses resolve separately."""
+        return {
             "attacker": attacker.name,
             "target": target.name,
             "hit_index": hit_index,
-            "attack_power": attacker.attack_power,
-            "is_must_hit": is_must_hit,
-            # 【必中】仅封锁回合外发动道纹；不影响这次攻击的闪避、招架等反制。
-            "out_of_turn_blocked": self.out_of_turn_blocked(target),
-            "can_dodge": (not is_must_hit and not self.out_of_turn_blocked(target)
-                          and target.current_speed >= 1),
-            "dodge_available": target.current_speed >= 1,
+            "out_of_turn_blocked": False,
+            "out_of_turn_daowen_blocked": self.out_of_turn_daowen_blocked(target),
         }
-        
-        return result
     
     def _is_flying(self, entity: Entity) -> bool:
         return bool(getattr(entity, "is_flying", False)
@@ -333,45 +323,13 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         return self.hook_manager.apply_incoming_adjust(
             target, amount, damage_type, None, self.state)
 
-    def _record_speed_change_event(
-        self, entity: Entity, amount: int,
-        ctx: Optional[EffectContext | dict] = None,
-        *, field: str = "current_speed",
-    ) -> Optional[dict]:
-        if entity is None or amount == 0:
-            return None
-        parent = normalize_context(ctx)
-        if parent is not None and parent.mechanic == "speed_change":
-            speed_ctx = parent
-        else:
-            speed_ctx = make_context(
-                timing=parent.timing if parent else self._current_context_timing(),
-                source=parent.source if parent else "legacy_speed_change",
-                source_type=parent.source_type if parent else "legacy",
-                actor=parent.actor if parent else entity,
-                target=entity,
-                owner=parent.owner if parent else None,
-                mechanic="speed_change",
-                subtype=field,
-                amount=amount,
-                tags=(set(parent.tags) if parent else {"legacy_context"}),
-                parent_event_id=parent.event_id if parent else None,
-            )
-        record = speed_ctx.to_dict()
-        events = getattr(entity, "_speed_change_events", None)
-        if events is None:
-            entity._speed_change_events = []
-            events = entity._speed_change_events
-        events.append(record)
-        return record
-
     def _record_mana_change_event(
         self, entity: Entity, amount: int,
         ctx: Optional[EffectContext | dict] = None,
     ) -> Optional[dict]:
-        """记录一次当前法力变化（来源归因），与 `_record_speed_change_event` 同构。
+        """记录一次当前法力变化（来源归因）。
 
-        2026-12-12 批次二：焦黑发丝等遗物由速度改判为法力后，来源归因需要一条
+        2026-12-12 批次二：焦黑发丝等遗物由其他资源改判为法力后，来源归因需要一条
         法力账（`_mana_change_events`），供死亡上下文/来源矩阵按来源断言。
         """
         if entity is None or amount == 0:
@@ -416,23 +374,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             return
         self._trigger_huifeng_on_mana_change(entity, new - old)
 
-    def _gain_speed(
-        self, entity: Entity, amount: int,
-        ctx: Optional[EffectContext | dict] = None,
-    ) -> int:
-        if amount <= 0:
-            return 0
-        if entity.has_status("加速"):
-            amount *= 2
-        # 倍速齿轮已按批次二裁定改为法力翻倍（见 gain_mana / 法力支付口），不再监听速度。
-        before = entity.current_speed
-        entity.current_speed += amount
-        self.clamp_immortal_body(entity)
-        gained = entity.current_speed - before
-        self._record_speed_change_event(entity, gained, ctx, field="current_speed")
-        # 2026-12-12 批次一裁定：【回锋刀】改听当前法力变化，速度变化不再触发。
-        return gained
-
     def _relic_active(self, entity: Entity, name: str) -> bool:
         """该实体身上的遗物【name】此刻是否生效（通用的封存判定，18 处调用）。
 
@@ -469,28 +410,52 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         """查询场上是否存在未封印的该遗物持有者，用于“任意角色/所有角色”的全场效果。"""
         return bool(self._relic_holders(name))
 
-    def out_of_turn_daowen_blocked(self, entity) -> bool:
-        """目标是否被【必中】封锁回合外发动道纹（唯一闸门）。
-
-        2026-12-13 裁定：必中=持续X，使[目标]回合外无法发动道纹，持续X。
-        只封锁回合外发动道纹（含反应法术中发动道纹的步骤），不封锁闪避等其他回合外反制。
-        """
+    @staticmethod
+    def has_bizhong_status(entity) -> bool:
+        """目标是否持有仍生效的【必中】状态；不依赖效果发生在哪一回合。"""
         if entity is None:
             return False
-        st = next((s for s in getattr(entity, "status_effects", []) or []
-                   if s.name == "必中" and not s.is_expired), None)
-        return bool(st and (st.remaining_rounds or 0) != 0)
+        return any(status.name == "必中" and not status.is_expired
+                   and (status.remaining_rounds or 0) != 0
+                   for status in getattr(entity, "status_effects", []) or [])
+
+    def out_of_turn_active_action_blocked(
+        self, entity, *, out_of_turn: bool, active: bool = True,
+        automatic: bool = False, action_kind: str = "active",
+    ) -> bool:
+        """【必中】只封锁目标回合外主动发动道纹，状态持续X且不按选中扣次。
+
+        `action_kind` 必须表明这次操作确实会发动道纹；遗物等其他回合外主动操作
+        不受【必中】限制。自动结算、预存状态、回合内行为也不属于被封锁的发动。
+        """
+        if automatic or not out_of_turn or not active:
+            return False
+        if action_kind not in {
+            "daowen", "use_daowen", "cast", "spell_step", "reaction_spell",
+            "release_spell",
+        }:
+            return False
+        return self.has_bizhong_status(entity)
+
+    def out_of_turn_daowen_blocked(
+        self, entity, *, out_of_turn: bool = True, active: bool = True,
+        automatic: bool = False,
+    ) -> bool:
+        """【必中】目标侧持续状态：只拦回合外主动发动道纹，不拦其他行动。"""
+        return self.out_of_turn_active_action_blocked(
+            entity, out_of_turn=out_of_turn, active=active, automatic=automatic,
+            action_kind="daowen")
 
     def out_of_turn_blocked(self, entity) -> bool:
-        """兼容名（历史）。新语义下必中只封锁回合外发动道纹，不封锁闪避/其他反制。"""
+        """历史泛化查询保留为兼容入口；【必中】不是通用回合外行动封锁。"""
         return False
 
     def mana_overflow_exempt(self, entity) -> bool:
         """当前法力是否允许超出[法限]（唯一豁免：遗物【苍白之花】）。
 
         `物品索引.md:110`「你的当前法力可以超出[法限]。」。
-        只豁免**当前法力**这一项；当前速度≤[速限] 对持有者同样成立。
-        当前生命≤[血限] 另有自己的豁免（2026-10-14【猩红果实】，见
+        只豁免**当前法力**这一项；当前生命≤[血限] 另有自己的豁免
+        （2026-10-14【猩红果实】，见
         `GameState.hp_overflow_exempt`），不在本方法内。
         因为 [攻击力]=当前法力，溢出直接抬高普攻输出——这就是该遗物的全部效果。
         遗物被封印时豁免同时消失（sealed_relics 计数 > 0）。
@@ -501,22 +466,11 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         return self.state.mana_overflow_exempt(entity)
 
     def clamp_immortal_body(self, entity: Entity) -> None:
-        """任何属性都不得超过其上限（全局化）。
-
-        原先这条只在持有【不朽之躯】时生效，其余情况允许当前法力/速度超池。
-        现改为**无条件对所有角色生效**：当前生命≤[血限]、当前法力≤[法限]、
-        当前速度≤[速限]。理由是上限不再只是"初始值"，它同时定义了攻次(速度)
-        与攻力(法力)，超池等于凭空突破面板；【不朽之躯】的原文效果因此成为
-        通用规则的一部分（该遗物本身保留，不再独占此项）。
-
-        只限制"获得"的当前值，不动上限本身；属性点（修行/无所求）提升的是
-        上限，不受本限制。方法名保留兼容既有 12 处调用点与测试。
-        """
+        """把当前生命与法力限制在各自属性上限内（依法定豁免处理）。"""
         if entity is None:
             return
         if not self.mana_overflow_exempt(entity):
             entity.current_mana = min(entity.current_mana, entity.mana_limit)
-        entity.current_speed = min(entity.current_speed, entity.speed_limit)
         # 2026-10-14：【猩红果实】持有者当前生命可超出[血限]，与法力侧镜像。
         if not self.state.hp_overflow_exempt(entity):
             entity.current_hp = min(entity.current_hp, entity.effective_blood_limit())
@@ -525,27 +479,10 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
     # 【招架】已于 2026-12-10 用户裁定删除：不再保留道纹/状态/触发入口。
     # ------------------------------------------------------------------
 
-    def charge_reaction_penalty(self, entity: Entity, label: str):
-        """【迟滞】等「行动所需出手+1」修正对回合外防御行动的扣账。
-
-        闪避等原本零出手的回合外防御行动；有该修正时按修正值真实记出手，剩余不足则本次防御
-        不能进行。返回 None＝可继续；返回 dict＝不能进行及原因。
-        全员同口径：怪物与其它角色一样有出手预算，也照此记账。
-        """
-        penalty = int(getattr(entity, "action_cost_penalty", 0) or 0)
-        if penalty <= 0:
-            return None
-        budget = self.single_round_action_count(entity)
-        if entity.actions_used_this_round + penalty > budget:
-            return {"reason": f"【迟滞】{label}需{penalty}次出手",
-                    "budget": budget, "used": entity.actions_used_this_round}
-        entity.actions_used_this_round += penalty
-        return None
-
     # ------------------------------------------------------------------
     # 【庇护】（2026-12-02 §六）：免疫敌方将其选为[目标]的下X次效果。
-    # 每次敌方"选中"消耗 1 次：攻击按击（一击一次选中，与必中同口径）、道纹按一次
-    # 发动。不在生命写入钩子上拦截失血。必中不拦庇护（庇护不是回合外行动）。
+    # 每次敌方实际"选中"消耗 1 次：攻击按击，道纹及其他效果按各自实际目标／逐击选中；
+    # 不在生命写入钩子上拦截失血。必中是独立的回合外道纹发动限制，不改写庇护规则。
     # ------------------------------------------------------------------
     def _escape_blocked_reason(self) -> str:
         """【逃离】前置校验：最终死斗与【不离】不可脱离。返回错误文案，空串表示可脱离。"""
@@ -633,129 +570,174 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             target.status_effects.remove(status)
         return {"target": target.name, "source": actor.name, "charges_left": max(0, status.value)}
 
-    def resolve_selection(self, actor: Entity, target: Entity, *, consume_shelter: bool = True,
-                          allow_flying_target: bool = False) -> dict:
-        """唯一选中结算入口（阶段3收口）。
+    def begin_selection_sequence(self, actor: Entity, *, source: str = "",
+                                 expected_targets: list[Entity] | tuple[Entity, ...] | None = None
+                                 ) -> SelectionSequence:
+        """建立一次有序选择账本；目标单位由实际执行路径逐个提交。"""
+        return SelectionSequence(self, actor, source=source,
+                                 expected_targets=expected_targets)
 
-        顺序固定：
-        1. 目标合法性（飞行/压迫/在场/可选中）——不合法则不构成选中，不消耗次数。
-        2. 【庇护】（目标侧）——敌方选中消耗 1 次，该次效果整笔失效。
+    def current_selection_sequence(self, actor: Entity | None = None) -> SelectionSequence | None:
+        """Return the innermost active ledger, optionally matching its actor."""
+        return next((sequence for sequence in reversed(self._selection_sequence_stack)
+                     if actor is None or sequence.actor is actor), None)
 
-        2026-12-13 裁定：必中=持续状态（目标回合外无法发动道纹，持续X），不按选中次数消耗，
-        不穿透庇护；故必中不在选中入口消费/标记。一次选中只结算一次。
+    @contextmanager
+    def selection_scope(self, sequence: SelectionSequence):
+        """Bind an action's selection ledger for legacy target-resolution helpers."""
+        if sequence.combat is not self:
+            raise ValueError("目标选择序列必须属于同一战斗引擎")
+        self._selection_sequence_stack.append(sequence)
+        try:
+            yield sequence
+        finally:
+            popped = self._selection_sequence_stack.pop()
+            if popped is not sequence:
+                raise RuntimeError("目标选择序列作用域未按后进先出顺序结束")
+
+    def resolve_selection_sequence(self, actor: Entity,
+                                   targets: list[Entity] | tuple[Entity, ...], *,
+                                   source: str = "", consume_shelter: bool = True,
+                                   allow_flying_target: bool = False) -> SelectionSequence:
+        """按实际有序目标／命中序列逐项结算；重复目标保留为独立选中。"""
+        if not isinstance(targets, (list, tuple)):
+            raise TypeError("实际目标／命中序列必须是有序 list 或 tuple")
+        sequence = self.begin_selection_sequence(
+            actor, source=source, expected_targets=targets)
+        sequence.select_many(
+            targets, consume_shelter=consume_shelter,
+            allow_flying_target=allow_flying_target)
+        return sequence
+
+    def _is_active_debt_bound_employee(self, entity: Entity | None) -> bool:
+        """Debt-bound monsters leave the enemy roster but remain active as employees.
+
+        ``is_departed`` records the monster's conversion/departure reason; it must not
+        make the same deployed employee unselectable while they are still in combat.
         """
+        return bool(
+            entity is not None
+            and getattr(entity, "entity_type", "") == "员工"
+            and getattr(entity, "is_debt_bound", False)
+            and getattr(entity, "is_deployed", False)
+            and any(employee is entity for employee in self.state.employees)
+        )
+
+    def _resolve_selection_event(self, actor: Entity, target: Entity, *,
+                                 consume_shelter: bool = True,
+                                 allow_flying_target: bool = False,
+                                 selection_index: int = 0,
+                                 selection_source: str = "",
+                                 selection_sequence: SelectionSequence) -> dict:
+        """公共单次选择事件：先核资格，再登记选中，再由庇护拦截该次效果。"""
+        actor_ref = str(getattr(actor, "runtime_id", "") or "")
+        target_ref = str(getattr(target, "runtime_id", "") or "")
+        if selection_sequence.actor is not actor or selection_sequence.combat is not self:
+            raise ValueError("目标选择序列必须属于同一战斗引擎和行动者")
         result = {
             "ok": False,
             "selected": False,
+            "selection_occurred": False,
+            "effect_allowed": False,
+            "selection_index": selection_index,
+            "selection_source": selection_source,
+            "actor_ref": actor_ref,
+            "target_ref": target_ref,
+            "target_name": getattr(target, "name", ""),
             "must_hit": False,
             "blocked_by": "",
             "reason": "",
             "log": {},
             "shelter": None,
+            # 【必中】是目标侧持续状态，不属于选中事件，也不按选中扣次。
+            # 保留状态快照供审计；兼容字段 oot_blocked 固定为 False。
+            "target_has_bizhong": False,
             "bizhong_consumed": False,
             "oot_blocked": False,
         }
+        if (actor is None or not getattr(actor, "is_alive", True)
+                or (getattr(actor, "is_departed", False)
+                    and not self._is_active_debt_bound_employee(actor))
+                or getattr(actor, "has_retreated", False)
+                or self.state.is_sealed_away(actor)):
+            result["blocked_by"] = "actor_unavailable"
+            result["reason"] = "actor_unavailable"
+            return result
+        if (target is None or not getattr(target, "is_alive", True)
+                or (getattr(target, "is_departed", False)
+                    and not self._is_active_debt_bound_employee(target))
+                or getattr(target, "has_retreated", False)
+                or self.is_redemption_pending(target)):
+            result["blocked_by"] = "target_unavailable"
+            result["reason"] = "target_unavailable"
+            return result
         if not self.is_targetable(actor, target, allow_flying_target=allow_flying_target):
             result["blocked_by"] = "untargetable"
             result["reason"] = "untargetable"
             return result
-        if consume_shelter:
+
+        result["selection_occurred"] = True
+        result["target_has_bizhong"] = self.has_bizhong_status(target)
+        # 【必中】不附着于这次选中；回合外道纹行动入口按当前持续状态检查。
+        # 因而即使选中时有该状态，也不能把其他响应窗口标记为 oot_blocked。
+
+        if consume_shelter and self.state.are_hostile(actor, target):
             shelter = self.consume_shelter_on_selection(target, actor)
             if shelter is not None:
                 result["blocked_by"] = "shelter"
                 result["reason"] = "shelter"
                 result["shelter"] = shelter
-                result["log"] = {"shelter": shelter}
+                result["log"] = {"selected": True, "shelter": shelter}
                 return result
+
         result["ok"] = True
         result["selected"] = True
+        result["effect_allowed"] = True
         result["log"] = {"selected": True}
         return result
 
-    def begin_hostile_selection(self, actor: Entity, target: Entity, *,
-                                consume_bizhong: bool = True,
-                                allow_flying_target: bool = False) -> dict:
-        """兼容入口：转发到 resolve_selection（唯一选中入口）。"""
-        return self.resolve_selection(
-            actor, target, consume_shelter=True,
+    def resolve_selection(self, actor: Entity, target: Entity, *, consume_shelter: bool = True,
+                          allow_flying_target: bool = False,
+                          selection_sequence: SelectionSequence | None = None,
+                          source: str = "") -> dict:
+        """Resolve one actual unit through the shared selection sequence contract.
+
+        ``selection_occurred`` records a legal selection even when 【庇护】 blocks the
+        effect. ``selected`` retains the compatibility meaning “the effect may proceed”.
+        """
+        sequence = (selection_sequence or self.current_selection_sequence(actor)
+                    or self.begin_selection_sequence(actor, source=source))
+        if sequence.actor is not actor or sequence.combat is not self:
+            raise ValueError("目标选择序列必须属于同一战斗引擎和行动者")
+        return sequence.select(
+            target, consume_shelter=consume_shelter,
             allow_flying_target=allow_flying_target)
 
+    def begin_hostile_selection(self, actor: Entity, target: Entity, *,
+                                consume_bizhong: bool = True,
+                                allow_flying_target: bool = False,
+                                selection_sequence: SelectionSequence | None = None,
+                                source: str = "") -> dict:
+        """兼容入口：实际选中统一转发到 resolve_selection。"""
+        return self.resolve_selection(
+            actor, target, consume_shelter=True,
+            allow_flying_target=allow_flying_target,
+            selection_sequence=selection_sequence, source=source)
+
     def end_hostile_selection(self, target: Entity, selection: Optional[dict]) -> None:
-        """兼容空操作：旧“选中OOT标记”已随次数型必中移除。"""
+        """兼容空操作；选择账本在每次实际选择时同步追加结果。"""
         return None
 
-    def resolve_hostile_selection(self, actor: Entity, target: Entity) -> dict:
+    def resolve_hostile_selection(self, actor: Entity, target: Entity, *,
+                                  selection_sequence: SelectionSequence | None = None,
+                                  source: str = "") -> dict:
         """兼容入口：转发到 resolve_selection。"""
-        return self.resolve_selection(actor, target, consume_shelter=True)
-
-    def _note_dodge(self, entity: Entity, relic_target_ref: Optional[str] = None) -> dict:
-        """闪避专属句：正文写「每次闪避后」的效果。失速/归零不在这里。
-
-        【避风铃】与【守夜灯】很像（都是"被动白拿资源"），但**只对比、不合并**
-        （2026-11-03 体检记录，避免后来者顺手抽公共函数）：
-
-        | | 避风铃 | 守夜灯 |
-        | --- | --- | --- |
-        | 触发 | 每次**成功抵消伤害**后（`take_damage` 格挡吸收口）+ 当前法力**归零**时（法力支付口） | [回增]／[回终]相位，回合序号增加后统一结算 |
-        | 资源 | 格挡（3 / 15） | 法力（= 增加后当前回合数） |
-        | 结算层 | 战斗闪避管线 | 机制声明层（`engine/mechanisms/`） |
-
-        三处都不同（触发点、资源、结算层），合成一条"被动给资源"的抽象反而要把
-        闪避管线与相位管线焊在一起，改任一边都会牵动另一边。
-        """
-        extra = {}
-        if entity.has_status("急速"):
-            entity._jisu_dodges = getattr(entity, "_jisu_dodges", 0) + 1
-            if entity._jisu_dodges >= 2:
-                entity._jisu_dodges -= 2
-                extra["jisu_speed"] = self._gain_speed(entity, 1, ctx={
-                    "timing": self._current_context_timing(), "source": "急速", "source_type": "daowen",
-                    "actor": entity, "target": entity, "mechanic": "speed_change", "subtype": "current_speed",
-                    "amount": 1, "tags": {"daowen", "dodge_followup"},
-                })
-        # 洞察状态与【窥隙法匣】是两个独立来源：前者由 ROUND_START 的
-        # 「洞察·结算」机制领取，后者由遗物回始结算。分开记账，避免遗物门闩
-        # 清理时误删洞察 pending，或持有遗物时把洞察额度错误地当成遗物额度领取。
-        if entity.has_status("洞察"):
-            entity._dongcha_pending = getattr(entity, "_dongcha_pending", 0) + 10
-            extra["dongcha_pending"] = entity._dongcha_pending
-        if self._relic_active(entity, "窥隙法匣"):
-            entity._kuixi_pending_mana = getattr(entity, "_kuixi_pending_mana", 0) + 10
-            extra["kuixi_pending_mana"] = entity._kuixi_pending_mana
-        return extra
-
-    def _spend_dodge_speed(self, entity: Entity, relic_target_ref: Optional[str] = None) -> dict:
-        """闪避：先走失速总线，再结算闪避专属句。"""
-        extra = {}
-        before = entity.current_speed
-        previous_ref = getattr(self, "_speed_cost_relic_target_ref", None)
-        self._speed_cost_relic_target_ref = relic_target_ref
-        try:
-            payment = self.pay_resource(
-                entity, "速度", 1,
-                ctx={"timing": self._current_context_timing(), "source": "闪避", "source_type": "action",
-                     "actor": entity, "target": entity, "mechanic": "speed_change", "subtype": "current_speed",
-                     "amount": -1, "tags": {"dodge", "active_payment"}})
-        finally:
-            self._speed_cost_relic_target_ref = previous_ref
-        extra["lost_speed"] = before - entity.current_speed
-        extra["payment"] = payment
-        extra.update(self._note_dodge(entity))
-        return extra
+        return self.resolve_selection(actor, target, consume_shelter=True,
+                                      selection_sequence=selection_sequence,
+                                      source=source)
 
     def _huifeng_active(self, entity: Entity) -> bool:
         return self._relic_active(entity, "回锋刀")
-
-    def _huifeng_ref_from_choice(self, decision: Any) -> str:
-        if not isinstance(decision, dict):
-            return ""
-        ref = decision.get("target_ref") or decision.get("dodge_relic_target_ref") or ""
-        if isinstance(ref, str) and ref:
-            return ref
-        index = decision.get("enemy_index")
-        if isinstance(index, int) and not isinstance(index, bool) and index >= 0:
-            return f"enemy:{index}"
-        return ""
 
     def _remember_huifeng_target(self, holder: Entity, ref: str) -> None:
         if not ref:
@@ -778,7 +760,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
     def _default_huifeng_target(self, holder: Entity) -> tuple[str, Optional[Entity]]:
         """回锋刀缺省目标。
 
-        调用方没显式提交 `dodge_relic_target_ref` 时**不得抛错中断**——法术循环
+        调用方没显式提交目标引用时**不得抛错中断**——法术循环
         （例如1v1中并无独立的“选目标”步骤）。取目标的顺序：
 
           1. 当前法术步骤的主目标（若敌对且存活）；
@@ -807,8 +789,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             stored = (getattr(holder, "_huifeng_target_ref", "")
                       or self.state.event_modifiers.get("huifeng_target_ref_opponent")
                       or "")
-        speed_ref = getattr(self, "_speed_cost_relic_target_ref", None) or ""
-        for ref in (explicit_ref or "", stored, speed_ref):
+        for ref in (explicit_ref or "", stored):
             if not ref:
                 continue
             target = refs.get(ref)
@@ -816,21 +797,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                     and self.state.on_player_side(target) != self.state.on_player_side(holder)):
                 return ref, target
         return self._default_huifeng_target(holder)
-
-    def _trigger_huifeng_on_speed_change(
-        self, holder: Entity, delta: int, explicit_ref: Optional[str] = None,
-        *, require_target: bool = False,
-        speed_ctx: Optional[dict] = None,
-    ) -> Optional[dict]:
-        """兼容旧名：按「当前法力实际变化」结算【回锋刀】。
-
-        2026-12-12 批次一裁定：回锋刀由速度迁移到法力——「当前法力发生实际变化
-        时，对目标造成5点伤害」。速度变化不再触发；旧调用点保留本名以免漏接，
-        实际触发条件仍由法力变化给出（`delta` 只作日志字段）。
-        """
-        return self._trigger_huifeng_on_mana_change(
-            holder, delta, explicit_ref, require_target=require_target,
-            mana_ctx=speed_ctx)
 
     def _trigger_huifeng_on_mana_change(
         self, holder: Entity, delta: int, explicit_ref: Optional[str] = None,
@@ -862,40 +828,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         if holder is not None and detail.get("actual_damage", 0) > 0:
             holder.damage_dealt_this_round += detail["actual_damage"]
         return {"target": target.name, "mana_delta": delta, "damage": damage, **detail}
-
-    def _trigger_huifeng_on_speed_loss(
-        self, holder: Entity, lost: int, explicit_ref: Optional[str] = None,
-        *, require_target: bool = False,
-        speed_ctx: Optional[dict] = None,
-    ) -> Optional[dict]:
-        """兼容入口：失速方向的【回锋刀】触发（固定 5 点，见 speed_change 版本）。"""
-        if lost <= 0:
-            return None
-        return self._trigger_huifeng_on_speed_change(
-            holder, -lost, explicit_ref, require_target=require_target,
-            speed_ctx=speed_ctx)
-
-    def _lose_current_speed(
-        self, entity: Entity, amount: int, relic_target_ref: Optional[str] = None,
-        *, require_huifeng: bool = False,
-        ctx: Optional[EffectContext | dict] = None,
-    ) -> int:
-        """失去当前速度的唯一入口（只记速度账；回锋刀已改听法力）。"""
-        if entity is None or amount <= 0:
-            return 0
-        before = entity.current_speed
-        entity.current_speed = max(0, entity.current_speed - amount)
-        lost = before - entity.current_speed
-        self._record_speed_change_event(entity, -lost, ctx, field="current_speed")
-        # 冥气X：[目标]每失去一次速度[速限]-2，持续X。
-        # 累计局内后果（同畸变/伤痕），经 BATTLE 账本登记，[战终]逆向清除。
-        if lost and entity.has_status("冥气"):
-            penalty = entity.get_status_value("冥气") or 0
-            if penalty:
-                self._battle_delta(entity, "speed_limit", -penalty, "冥气",
-                                   EffectPolarity.DEBUFF.value)
-                entity.current_speed = min(entity.current_speed, entity.speed_limit)
-        return lost
 
     def _trigger_bifengling_mana_zero(self, entity: Entity) -> None:
         """避风铃：当前法力归零时获得15点格挡。只认支付后 从>0 变为0。"""
@@ -1058,7 +990,9 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             return {"success": False,
                     "error": f"{entity.name}的本次回合已被【沉溺】中断"}
         if (self._spell_stack and not self._resuming_spell_stack
-                and self.out_of_turn_daowen_blocked(entity)):
+                and self.out_of_turn_active_action_blocked(
+                    entity, out_of_turn=True, active=True, automatic=False,
+                    action_kind=action_type or "active")):
             return {"success": False,
                     "error": f"{entity.name}被【必中】封锁，回合外无法发动道纹"}
         if not self.can_act(entity, action_type=action_type):
@@ -1118,12 +1052,10 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         return {
             DamageType.NORMAL.value: "normal",
             DamageType.IGNORE_SHIELD.value: "ignore_shield",
-            DamageType.IGNORE_DODGE.value: "ignore_dodge",
             DamageType.MUST_HIT.value: "must_hit",
             DamageType.REFLECT.value: "reflect",
             DamageType.COST.value: "cost",
             "无视格挡": "ignore_shield",
-            "无视闪避": "ignore_dodge",
             "必中": "must_hit",
             "普通": "normal",
             "代价": "cost",
@@ -1134,25 +1066,24 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         attacker: Entity,
         target: Entity,
         hit_index: int = 0,
-        is_must_hit: bool = False,
-        dodge: bool = False,
-        parry: bool = False,
         allocated_damage: Optional[int] = None,
         spell_choices: Optional[dict] = None,
         entity_refs: Optional[dict[str, Entity]] = None,
-        dodge_relic_target_ref: Optional[str] = None,
         cost_share_target_ref: str = "",
         wanjunyin: Optional[bool] = None,
+        selection_sequence: SelectionSequence | None = None,
     ) -> dict:
-        """攻击结算的公开入口（开帧后转实现体 `_resolve_attack_impl`）。"""
+        """攻击结算公开入口；每击只接受当前攻击流程定义的目标、伤害和响应参数。"""
+        selection_sequence = selection_sequence or self.begin_selection_sequence(
+            attacker, source=f"attack:{hit_index + 1}")
         with resolution_frame(self, KIND_EFFECT, "攻击",
                               getattr(attacker, "name", "?"),
                               "->", getattr(target, "name", "?")):
             result = self._resolve_attack_impl(
-                attacker, target, hit_index, is_must_hit, dodge, parry, allocated_damage,
-                spell_choices, entity_refs, dodge_relic_target_ref,
-                cost_share_target_ref, wanjunyin)
-            # 闪避、招架或万钧印改道都不抹掉已完成的攻击目标选择。
+                attacker, target, hit_index, allocated_damage,
+                spell_choices, entity_refs, cost_share_target_ref, wanjunyin,
+                selection_sequence=selection_sequence)
+            # 万钧印改道不抹掉已完成的攻击目标选择。
             self.note_target_lock(attacker, target)
             return result
 
@@ -1161,28 +1092,25 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         attacker: Entity,
         target: Entity,
         hit_index: int = 0,
-        is_must_hit: bool = False,
-        dodge: bool = False,
-        parry: bool = False,
         allocated_damage: Optional[int] = None,
         spell_choices: Optional[dict] = None,
         entity_refs: Optional[dict[str, Entity]] = None,
-        dodge_relic_target_ref: Optional[str] = None,
         cost_share_target_ref: str = "",
         wanjunyin: Optional[bool] = None,
         _wanjunyin_converted: bool = False,
+        selection_sequence: SelectionSequence | None = None,
     ) -> dict:
         """
-        解析一次攻击（一击）
-        dodge: 目标是否选择闪避（由AI决策）
-        parry: 目标是否选择招架——通用规则（规则正文·§七），人人可用、不是道纹：
-               逐击在伤害公开前支付1点当前速度；该击分配伤害>0 时免疫该击并返还1速度，
-               =0 时不返还。同一击只能选一种防御；一次攻击内同一目标的闪避+招架总数
-               不超过其当前速度。招架不抵消【代价】与非攻击伤害。
-        【庇护】（2026-12-02 §六）在选中时整笔免疫（consume_shelter_on_selection）。
+        解析一次攻击（一击）。【庇护】在实际选中时拦截该击；回合外主动响应
+        由同一选择结果开启。
         """
         entity_refs = entity_refs or self._combat_entity_refs()
         spell_choices = spell_choices if spell_choices is not None else {"before": {}, "after": {}}
+        selection_sequence = selection_sequence or self.begin_selection_sequence(
+            attacker, source=f"attack:{hit_index + 1}")
+        if (selection_sequence.combat is not self
+                or selection_sequence.actor is not attacker):
+            raise ValueError("攻击选择序列必须属于同一战斗引擎和攻击者")
         # 攻击失血由本方法的反应窗口结算，标记在下方置位。先清掉可能残留的旧标记，
         # 避免异常中断后误伤后续失血的自动触发。
         self._attack_after_window_target = None
@@ -1190,10 +1118,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             "attacker": attacker.name,
             "target": target.name,
             "hit_index": hit_index,
-            "dodge_attempted": dodge,
-            "dodge_success": False,
-            "parry_attempted": parry,
-            "parry_success": False,
             "allocated_damage": allocated_damage,
             "damage_dealt": 0,
             "shield_absorbed": 0,
@@ -1215,9 +1139,9 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 for key, trigger in self._REACTION_SPELL_SLOTS
             }
             converted = self._resolve_attack_impl(
-                attacker, attacker, hit_index, is_must_hit, False, False, allocated_damage,
-                redirected_choices, entity_refs, None, cost_share_target_ref,
-                None, True)
+                attacker, attacker, hit_index, allocated_damage,
+                redirected_choices, entity_refs, cost_share_target_ref,
+                None, True, selection_sequence=selection_sequence)
             converted["wanjunyin"] = {
                 "relic": "万钧印", "original_target": target.name,
                 "converted_to": attacker.name,
@@ -1225,12 +1149,16 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             }
             return converted
 
-        # 反应法术提交必须按最终受击者校验。万钧印改道时，原目标并不承受攻击，
-        # 不能拿原目标的 spell_choices 去校验攻击者对自己造成的自攻。
-        self.validate_spell_reaction_submission(target, attacker, spell_choices, entity_refs)
-
-        # 统一选中事件：目标合法性 -> 庇护（唯一入口）。必中不消耗/不穿透庇护。
-        selection = self.resolve_selection(attacker, target)
+        # 统一选中事件：目标合法性 -> 庇护（唯一入口）。响应提交的候选集必须
+        # 以这次实际选择为上下文，不能在选择发生前拿名义目标预先校验。
+        selection = self.resolve_selection(
+            attacker, target, selection_sequence=selection_sequence, source="attack")
+        result["selection_result"] = selection
+        if selection.get("selection_occurred"):
+            # 万钧印改道时递归调用按最终受击者校验；原目标不会承受这次攻击。
+            self.validate_spell_reaction_submission(
+                target, attacker, spell_choices, entity_refs,
+                selection_sequence=selection_sequence, selection_result=selection)
         if not selection["selected"]:
             self.end_hostile_selection(target, selection)
             if selection.get("reason") == "untargetable":
@@ -1244,46 +1172,9 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             return result
 
         try:
-            # must_hit 仅来自显式参数；必中是目标侧持续状态（回合外无法发动道纹），不阻止闪避/不穿透庇护。
-            must_hit = bool(is_must_hit)
-
-            # 闪避判定（闪避不是发动道纹，不受必中封锁）
-            if dodge:
-                if must_hit:
-                    result["dodge_success"] = False
-                    result["dodge_fail_reason"] = "必中攻击无法闪避"
-                elif (penalty := self.charge_reaction_penalty(target, "闪避")) is not None:
-                    result["dodge_success"] = False
-                    result["dodge_fail_reason"] = penalty["reason"]
-                elif target.current_speed >= 1:
-                    extra = self._spend_dodge_speed(target, dodge_relic_target_ref)
-                    result["dodge_success"] = True
-                    result["speed_after_dodge"] = target.current_speed
-                    if extra:
-                        result["dodge_extra"] = extra
-                    # 「闪避时」开放可扩展触发：持有者成功闪避后触发。
-                    result["spell_logs"] = self._fire_auto_reaction(
-                        target, "闪避时", make_context(
-                            timing=self._current_context_timing(), source="普通攻击",
-                            source_type="attack", actor=attacker, target=target,
-                            mechanic="dodge", subtype="dodge_success", amount=0,
-                            tags={"attack", "dodge"}, parent_event_id=None))
-                    return result
-                else:
-                    result["dodge_success"] = False
-                    result["dodge_fail_reason"] = "速度不足"
-        
-            # 【招架】已于 2026-12-10 用户裁定删除；parry 参数仅为兼容旧调用保留，不再生效。
-            if parry:
-                result["parry_attempted"] = True
-                result["parry_success"] = False
-                result["parry_fail_reason"] = "招架已删除"
-
-            # 伤害结算。新白刃战由攻击者为每击自由分配非负整数伤害（玩家侧与怪物阶段
-            # 均显式传 allocated_damage）；未传的旧调用仍按当前攻击力结算，兼容
-            # NPC 遭遇战等尚未接入逐击契约的入口。
-            damage = (attacker.effective_attack_power()
-                      if allocated_damage is None else allocated_damage)
+            # 此入口仅结算调用方明确提交的伤害；独立普攻及攻击面板已退役，
+            # 缺省调用不再从角色属性推导伤害。
+            damage = 0 if allocated_damage is None else allocated_damage
             # 逆鳞（F2）：下次伤害+全部层数后清空
             if hasattr(attacker, "_nilin") and getattr(attacker, "_nilin", 0) > 0:
                 bonus = attacker._nilin
@@ -1305,6 +1196,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 slogs = self._resolve_spell_reactions(
                     ActionPhase.BEFORE_DAMAGE_TAKEN.value, target, attacker,
                     spell_choices["before"], entity_refs,
+                    selection_sequence=selection_sequence, selection_result=selection,
                 )
                 if slogs:
                     result["spell_logs"] = slogs
@@ -1318,6 +1210,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 slogs_life_before = self._resolve_spell_reactions(
                     ActionPhase.BEFORE_LIFE_LOST.value, target, attacker,
                     spell_choices.get("life_before", {}), entity_refs,
+                    selection_sequence=selection_sequence, selection_result=selection,
                 )
                 if slogs_life_before:
                     result.setdefault("spell_logs", []).extend(slogs_life_before)
@@ -1349,6 +1242,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 slogs_damage_after = self._resolve_spell_reactions(
                     ActionPhase.AFTER_DAMAGE_TAKEN.value, target, attacker,
                     spell_choices.get("damage_after", {}), entity_refs,
+                    selection_sequence=selection_sequence, selection_result=selection,
                 )
                 if slogs_damage_after:
                     result.setdefault("spell_logs", []).extend(slogs_damage_after)
@@ -1356,6 +1250,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 slogs2 = self._resolve_spell_reactions(
                     ActionPhase.AFTER_LIFE_LOST.value, target, attacker,
                     spell_choices["after"], entity_refs,
+                    selection_sequence=selection_sequence, selection_result=selection,
                 )
                 if slogs2:
                     result.setdefault("spell_logs", []).extend(slogs2)
@@ -1622,7 +1517,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             e.promote_action_carry()
             apply_verb(self, "reset_fields", {"target": e, "fields": {
                 "hp_lost_this_round": 0,
-                "_hp_loss_events": [], "_speed_change_events": [], "_blood_limit_events": [],
+                "_hp_loss_events": [], "_blood_limit_events": [],
                 "actions_used_this_round": 0, "heavy_shackles_action_penalty": 0,
                 "blood_oath_used_this_round": False,
                 "mana_inflicted_this_round": 0, "damage_dealt_this_round": 0}})
@@ -1752,7 +1647,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         # 例如目标已经在世界第10回合出手后再受到【大梦】，其额外回合应按
         # “没有在这个额外回合出手”推进凡庸；结算结束后，第10回合原始行动/伤害记录恢复。
         cycle_fields = (
-            "hp_lost_this_round", "_hp_loss_events", "_speed_change_events",
+            "hp_lost_this_round", "_hp_loss_events",
             "_blood_limit_events", "actions_used_this_round",
             "actions_carried_this_round", "actions_carried_next_round",
             "heavy_shackles_action_penalty",
@@ -1785,8 +1680,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 target.hp_lost_this_round = 0
                 if hasattr(target, "_hp_loss_events"):
                     target._hp_loss_events = []
-                if hasattr(target, "_speed_change_events"):
-                    target._speed_change_events = []
                 if hasattr(target, "_blood_limit_events"):
                     target._blood_limit_events = []
                 target.actions_used_this_round = 0
@@ -1831,7 +1724,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                         self._apply_blood_limit_change(
                             target, restored_limit - int(target.blood_limit), "饥饿", "up",
                             source_type="daowen", subtype="hunger_expire",
-                            tags={"daowen", "hunger"})
+                            tags={"daowen", "hunger"}, sync_current_hp=False)
                         effects.append({
                             "type": "hunger_expired", "entity": target.name,
                             "blood_limit": target.blood_limit,
@@ -1987,7 +1880,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                     self._apply_blood_limit_change(
                         entity, restored_limit - int(entity.blood_limit), "饥饿", "up",
                         source_type="daowen", subtype="hunger_expire",
-                        tags={"daowen", "hunger"})
+                        tags={"daowen", "hunger"}, sync_current_hp=False)
                     effects.append({
                         "type": "hunger_expired", "entity": entity.name,
                         "blood_limit": entity.blood_limit,
@@ -2260,7 +2153,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
     # 与 api._action_retreat_via_toll 一并移除。
 
     def apply_opposing_longxi(self, actor: Entity) -> Optional[dict]:
-        """若对方持有龙息，actor 行动前受 10×当前回合必中伤害。"""
+        """若对方持有龙息，actor 行动前受到 10×当前回合数伤害。"""
         if actor is None or not actor.is_alive:
             return None
         foe_has = False

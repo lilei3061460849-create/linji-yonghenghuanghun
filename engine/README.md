@@ -47,11 +47,11 @@ engine/
 ├── events.py            # 事件池（parse_events、EventPool，通用 10 + 三副本专属）
 ├── daowen.py            # 道纹公式入口（当前全部 DaoWenEngine.calculate_* 与 ResonanceEngine；增殖为道纹，癌变为机制，二者无关）
 ├── rule_engine.py       # 统一数值规则事实源/执行器（第一阶段：加害、龙鳞、固执受击伤害链；文案与运行共源）
-├── combat.py            # 战斗计算引擎（伤害/回合/闪避/多路径 癌变/雕塑/还债，PROLIFERATION_THRESHOLD 为癌变阈值，CANCER_THRESHOLD 别名）
+├── combat.py            # 战斗计算引擎（伤害/回合/目标选择/响应窗口/多路径 癌变/雕塑/还债，PROLIFERATION_THRESHOLD 为癌变阈值，CANCER_THRESHOLD 别名）
 ├── battle_report.py     # 战报渲染（推演格式逐回合输出）
 ├── ai_player.py         # 统一 AI 玩家入口（开局/事件/战斗/校验/长期记忆）；2026-09-29 起全部决策由 LLM backend 给出
 ├── ai_memory.py         # 当前轮回者的身世、经历、性格证据与遗言压缩
-├── ai_rules.py         # 生产侧本地规则助手（闪避/遗物/法器/友方道纹X的启发式）。engine/ 生产路径唯一可用的"非 LLM 决策"来源，严禁 import ai_tactics/ai_preview/sim
+├── ai_rules.py         # 生产侧本地规则助手（遗物/法器/友方道纹X与怪物阶段提交的启发式）。engine/ 生产路径唯一可用的"非 LLM 决策"来源，严禁 import ai_tactics/ai_preview/sim
 ├── ai_tactics.py        # 规则型战术 AI（TacticalAI）。游戏中已停用；2026-10-02 起与生产路径隔离，仅供 sim/probes/测试直接实例化（engine/ 不引用它）
 ├── ai_preview.py        # TacticalAI 的行动后果预演层；同属隔离的实验/模拟工具，生产路径不引用
 ├── dm_rulings.py        # DM 裁定库（SQLite + FTS，先例匹配）
@@ -318,7 +318,7 @@ engine.remove_personality(entity)       # 手工清除（幂等）
 | `list_resources` | 列出已注册的自定义资源 |
 | `use_black_card` | 黑金名片(罪孽都市终音)：敌方血限减半，等量碎片(允许负债≤50) |
 | `use_crime_vault` | 罪业金库(罪孽都市终音)：消耗X碎片(≤2%当前碎片)换2X格挡 |
-| `fire_godfather_revolver` | 教父左轮(罪孽都市终音)：对target打出30%血限×本场使用次数的必中伤害（每场6发，[战始]回满） |
+| `fire_godfather_revolver` | 教父左轮(罪孽都市终音)：对target造成30%血限×本场使用次数的伤害（每场6发，[战始]回满） |
 | `select_shared_dragon_heart` | 共心环(龙心谷终音)：选定本场共享的龙心类型 |
 | `declare_fuyuebei_toll` | 负岳碑(龙心谷终音)：预声明保护某[朋友]/[员工]下次撤退 |
 | `unlock_dragon_trait` | 真龙之心：代价累积满12点解锁1种龙族遗物(trait)；trait=烬翼 时改发消耗品【烬翼】5/5。震岳龙躯为常驻被动，无独立 action |
@@ -328,7 +328,7 @@ engine.remove_personality(entity)       # 手工清除（幂等）
 | `enslave_as_chizu` | 初拥之夜·血族尖牙：血限20，将生命低于自身的目标转化为赤族 |
 | `blood_feast` | 初拥之夜·血食：命零一名赤族，回复等量生命 |
 | `choose_diandang_daowen` | 领取【典当】发现：从当前组3选1里选1种获得，不消耗出手 |
-| `prepare_attack` / `resolve_attack` | 两阶段攻击：逐击绑定目标、闪避和法术反应 |
+| `prepare_attack` / `resolve_attack` | 两阶段攻击：逐击绑定目标、分配伤害并处理合法的法术反应；闪避／招架不属于提交字段 |
 | `consume_item` | 使用消耗品 |
 | `declare_wish` | 声明许愿：轮回者向"某人"祈求（消耗1出手） |
 | `declare_evolution` | 旧怪物进化借用接口；尚未同步原初的目标随机X种新定义 |
@@ -379,7 +379,7 @@ python tests/test_engine.py
 
 生命3X，使目标接下来X次发动道纹的目标由施法者选择。受控角色发动时提交
 `tamper={"controller_id": 控制者runtime_id, "target_ref": 新目标引用}`。
-多目标道纹还须由控制者提交完整`target_refs`，并与正常防御决策中的目标引用对应。
+多目标道纹还须由控制者提交完整`target_refs`，并与实际提交的目标列表一一对应；不再提交闪避／招架决策。
 它不改变发动者、X、支付者或定义中的合法目标范围。次数在成功发动后扣除，X=0、非法/付不起不扣；不随回合减少。
 不同控制者不能同时拥有选择权，后生效控制者覆盖先控制者；身份随完整快照保存，不按名字猜测。
 
@@ -390,7 +390,7 @@ python tests/test_engine.py
 调用不额外占持有者出手，不解除封印或唯一限制；原实例冷却不清空，其余流程复用普通单步。
 波及分摊发动种数而非复制：以持有者引用为键提交候选列表，各预选最多可能份额，按实际随机平分份额取列表前N项。
 真理须额外提交`statement`并通过相同句数校验，仍进入DM裁定队列，不伪造自动成功的真理状态。
-冷却属于发动支付，即使被闪避也记账；调用者的合法范围、固定X和怪物冷却道纹X上限均不被催化扩大。
+冷却属于道纹发动支付；催化不扩大调用者的合法范围、固定X或怪物冷却道纹X上限。闪避／招架已废止，不再形成对应分支。
 
 ### 相反效果：输出约束覆盖与自然窗口排序分离
 
@@ -414,8 +414,7 @@ python tests/test_engine.py
 抽象计算器未提供状态时不再以999伪装无限；显式有限上限与实际支付校验仍保留。
 这不等于永生或∞当前生命已经实装；不据此推断其正常失血、回复或解除组合。
 
-被闪避免去效果的道纹仍支付声明的数值代价：这些分支与正常效果共用
-`pay_daowen_numeric_cost`，不能让篡改等道纹因目标闪避而免生命支付，也不在正常命中时重复扣费。
+道纹数值代价由 `pay_daowen_numeric_cost` 统一按发动流程结算；已废止的闪避／招架不再改变费用或效果，目标选择与庇护拦截依道纹正常规则处理。
 
 战斗行动schema、怪物两阶段选项及法术槽位会公开篡改的控制者身份和催化的冷却候选/提交要求，
 只列选项、不代选目标/X，也不会在只读查询时给道纹写选择token。

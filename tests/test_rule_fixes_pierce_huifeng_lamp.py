@@ -49,7 +49,7 @@ def _monster_phase_no_attack(engine):
     assert prepared["success"], prepared
     choices = []
     for actor in prepared["result"]["actors"]:
-        hits = [[{"target_ref": "player:0", "dodge": False, "blood_shadow": False,
+        hits = [[{"target_ref": "player:0",
                   "spell_choices": {"before": {}, "after": {}}}
                  for _ in range(actor["base_hits_per_attack"])]
                 for _ in range(actor["base_attack_actions"])]
@@ -59,7 +59,7 @@ def _monster_phase_no_attack(engine):
         if actor.get("daowen_required") or not actor["base_attack_actions"]:
             opt = next((o for o in actor["daowen_options"] if o["name"] != "变形"),
                        actor["daowen_options"][0])
-            dw = {"name": opt["name"], "dodge": False, "blood_shadow": False,
+            dw = {"name": opt["name"],
                   "trigger_spell_choices": {}}
             if opt.get("requires_target"):
                 dw["target_ref"] = "player:0"
@@ -87,7 +87,7 @@ def test_shaifa_direct_life_loss_ignores_shield_with_pierce(tmp_path):
     hp, sh = m.current_hp, m.shield
     r = e.execute_action("use_daowen", {
         "daowen_name": "杀伐", "x": 10, "target_ref": "enemy:0",
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+          "trigger_spell_choices": {},
     })
     assert r["success"], r
     assert m.shield == sh, "杀伐直接失去生命，不消耗格挡"
@@ -119,7 +119,7 @@ def test_shaifa_direct_life_loss_ignores_shield_without_pierce(tmp_path):
     p.current_mana = 20
     r = e.execute_action("use_daowen", {
         "daowen_name": "杀伐", "x": 10, "target_ref": "enemy:0",
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+          "trigger_spell_choices": {},
     })
     assert r["success"], r
     assert m.shield == 40

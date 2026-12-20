@@ -104,8 +104,8 @@ class SealAI(TacticalAI):
         ref = next((r for r, ent in refs.items() if ent is threat), None)
         if ref is None:
             return None
-        p = {"daowen_name": "波及", "x": 1, "dodge": False, "blood_shadow": False,
-             "dodge_targets": [{"target_ref": ref, "dodge": False, "blood_shadow": False}],
+        p = {"daowen_name": "波及", "x": 1,
+             "targets": [{"target_ref": ref,  }],
              "target_ref": ref, "target": threat.name}
         r = self.engine.execute_action("use_daowen", p)
         return r if r.get("success") else None

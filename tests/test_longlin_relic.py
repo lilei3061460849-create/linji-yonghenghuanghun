@@ -48,7 +48,7 @@ def test_real_lianji_is_blocked_per_hit():
     target.relics.append(Relic("叠鳞甲", ""))
     hp0 = p.current_hp
     r = e.execute_action("use_daowen", {"daowen_name": "连击", "x": 25,
-        "target": target.name, "dodge": False, "blood_shadow": False})
+        "target": target.name,  })
     assert r["success"], r
     assert target.current_hp == 100
     assert p.current_hp == hp0 - 50  # 【连击】生命2X＝50
@@ -63,7 +63,7 @@ def test_single_hit_derivative_is_not_blocked_into_zero():
     target.relics.append(Relic("叠鳞甲", ""))
     mana_cap0 = p.mana_limit
     r = e.execute_action("use_daowen", {"daowen_name": "虚耗", "x": 1,
-        "target": target.name, "dodge": False, "blood_shadow": False})
+        "target": target.name,  })
     assert r["success"], r
     assert target.current_hp == 100 - 11   # 12 点整笔，龙鳞减 1
     assert p.mana_limit == mana_cap0 - 1   # 法限X

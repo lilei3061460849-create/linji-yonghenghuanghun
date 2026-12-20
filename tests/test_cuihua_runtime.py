@@ -17,7 +17,7 @@ def setup(suffix):
 
 def call(e,steps,x=1,target_ref='player:0'):
     return e.execute_action('use_daowen',{'daowen_name':'催化','x':x,
-        'target_ref':target_ref,'catalysis_steps':steps,'dodge':False,'blood_shadow':False})
+        'target_ref':target_ref,'catalysis_steps':steps,})
 
 
 def step(name='不死',x=2,ref='player:0',**kw):
@@ -138,7 +138,7 @@ def test_truth_catalysis_preview_does_not_pollute_interrupt_queue_or_source_inst
     e,p,a=setup('truth_preview');_give(p,'真理');p.dao_wen['真理'].cooldown_remaining=6
     before=snapshot_runtime_state(e)
     ActionPreview(e).preview('use_daowen',{'daowen_name':'催化','x':1,'target_ref':'player:0',
-        'dodge':False,'catalysis_steps':[step('真理',x=1,ref='enemy:0',statement='一句陈述。')]})
+        'catalysis_steps':[step('真理',x=1,ref='enemy:0',statement='一句陈述。')]})
     assert_runtime_unchanged(before,snapshot_runtime_state(e),context='催化真理预演')
     assert not e._pending_interrupts and not e.state.pending_daowen_interrupts
 

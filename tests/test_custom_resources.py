@@ -238,6 +238,7 @@ def test_custom_active_artifact_can_be_activated_by_monster_holder():
     result = engine.execute_action("define_resource", {
         "spec": spec, "recipient_ref": monster.runtime_id})
     assert result["success"], result
+    engine.state.duel_turn = "opponent_side"
     used = engine.execute_action("activate_resource", {
         "name": "怪物疗匣", "owner_ref": monster.runtime_id})
     assert used["success"], used

@@ -166,7 +166,7 @@ def _fire_before_damage_case(trigger_text):
     target_opt = a["attack_target_options"][0]
     spell_name = definition["name"]
     spell_choices = _decline_all_spell_choices(target_opt)
-    spell_choices["before"][spell_name] = {"use": True, "steps": [{"x": 3, "target_ref": "enemy:0", "dodge": False}], "max_iterations": 1}
+    spell_choices["before"][spell_name] = {"use": True, "steps": [{"x": 3, "target_ref": "enemy:0", }], "max_iterations": 1}
     choices = single_actor_choices(a, engine=e,
                                             spell_uses=spell_choices)
     hp_before = enemy.current_hp
@@ -200,7 +200,7 @@ def _fire_after_life_lost_case(trigger_text):
     target_opt = a["attack_target_options"][0]
     spell_name = definition["name"]
     spell_choices = _decline_all_spell_choices(target_opt)
-    spell_choices["after"][spell_name] = {"use": True, "steps": [{"x": 4, "target_ref": "player:0", "dodge": False}], "max_iterations": 1}
+    spell_choices["after"][spell_name] = {"use": True, "steps": [{"x": 4, "target_ref": "player:0", }], "max_iterations": 1}
     choices = single_actor_choices(a, engine=e,
                                             spell_uses=spell_choices)
     hp_before = p.current_hp
@@ -251,18 +251,18 @@ def _fire_target_before_daowen_case(trigger_text):
     trigger_options = opt.get("trigger_spell_options", {})
     listed = "player:0" in trigger_options and any(
         sp["spell_name"] == spell_name for sp in trigger_options["player:0"])
-    dao_choice = {"name": opt["name"], "dodge": False, "blood_shadow": False,
+    dao_choice = {"name": opt["name"],
                   "trigger_spell_choices": {"player:0": {spell_name: {"use": True, "steps": [
-                      {"x": 3, "target_ref": "enemy:0", "dodge": False},
-                      {"x": 4, "target_ref": "enemy:0", "dodge": False},
-                      {"x": 2, "target_ref": "enemy:0", "dodge": False},
+                      {"x": 3, "target_ref": "enemy:0", },
+                      {"x": 4, "target_ref": "enemy:0", },
+                      {"x": 2, "target_ref": "enemy:0", },
                   ]}}}}
     if opt["requires_target"]:
         dao_choice["target_ref"] = opt["target_options"][0]["ref"]
     target_opt = a["attack_target_options"][0]
     choices = [{"actor_ref": a["actor_ref"], "daowen": dao_choice,
-                "attack_actions": [{"hits": [{"target_ref": target_opt["ref"], "dodge": False,
-                                              "blood_shadow": False,
+                "attack_actions": [{"hits": [{"target_ref": target_opt["ref"],
+
                                               "spell_choices": _decline_all_spell_choices(target_opt)}]}]}]
     hp_before = enemy.current_hp
     r = e.execute_action("resolve_monster_phase", {"token": res["result"]["token"], "choices": choices})

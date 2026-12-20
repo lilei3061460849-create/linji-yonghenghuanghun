@@ -117,7 +117,7 @@ def probe_before_damage():
     a = res["result"]["actors"][0]
     target_opt = a["attack_target_options"][0]
     spell_choices = _decline_all_spell_choices(target_opt)
-    spell_choices["before"]["临危反杀"] = {"use": True, "steps": [{"x": 6, "target_ref": "enemy:0", "dodge": False}], "max_iterations": 1}
+    spell_choices["before"]["临危反杀"] = {"use": True, "steps": [{"x": 6, "target_ref": "enemy:0", }], "max_iterations": 1}
     choices = single_actor_choices(a, engine=e,
                                             spell_uses=spell_choices)
     r = e.execute_action("resolve_monster_phase", {"token": res["result"]["token"], "choices": choices})
@@ -150,7 +150,7 @@ def probe_after_life_lost():
     a = res["result"]["actors"][0]
     target_opt = a["attack_target_options"][0]
     spell_choices = _decline_all_spell_choices(target_opt)
-    spell_choices["after"]["痛定回春"] = {"use": True, "steps": [{"x": 4, "target_ref": "player:0", "dodge": False}], "max_iterations": 1}
+    spell_choices["after"]["痛定回春"] = {"use": True, "steps": [{"x": 4, "target_ref": "player:0", }], "max_iterations": 1}
     choices = single_actor_choices(a, engine=e,
                                             spell_uses=spell_choices)
     r = e.execute_action("resolve_monster_phase", {"token": res["result"]["token"], "choices": choices})
@@ -191,18 +191,18 @@ def probe_target_before_daowen():
     listed = "player:0" in trigger_options and any(
         sp["spell_name"] == "自创咎由自取" for sp in trigger_options["player:0"])
 
-    dao_choice = {"name": opt["name"], "dodge": False, "blood_shadow": False,
+    dao_choice = {"name": opt["name"],
                   "trigger_spell_choices": {"player:0": {"自创咎由自取": {"use": True, "steps": [
-                      {"x": 3, "target_ref": "enemy:0", "dodge": False},
-                      {"x": 4, "target_ref": "enemy:0", "dodge": False},
-                      {"x": 2, "target_ref": "enemy:0", "dodge": False},
+                      {"x": 3, "target_ref": "enemy:0", },
+                      {"x": 4, "target_ref": "enemy:0", },
+                      {"x": 2, "target_ref": "enemy:0", },
                   ]}}}}
     if opt["requires_target"]:
         dao_choice["target_ref"] = opt["target_options"][0]["ref"]
     target_opt = a["attack_target_options"][0]
     choices = [{"actor_ref": a["actor_ref"], "daowen": dao_choice,
-                "attack_actions": [{"hits": [{"target_ref": target_opt["ref"], "dodge": False,
-                                              "blood_shadow": False,
+                "attack_actions": [{"hits": [{"target_ref": target_opt["ref"],
+
                                               "spell_choices": _decline_all_spell_choices(target_opt)}]}]}]
     hp_before = enemy.current_hp
     r = e.execute_action("resolve_monster_phase", {"token": res["result"]["token"], "choices": choices})
@@ -239,8 +239,8 @@ def probe_condition_branch():
         # 新契约（执行期求值 If）：评价器只消费实际走到的分支，但 steps 必须
         # 覆盖所有槽位——then（再生于自身）与 else（杀伐于攻击者）各提交一条。
         spell_choices["before"]["临机应变"] = {"use": True, "steps": [
-            {"x": 4, "target_ref": "player:0", "dodge": False},
-            {"x": 2, "target_ref": "enemy:0", "dodge": False},
+            {"x": 4, "target_ref": "player:0", },
+            {"x": 2, "target_ref": "enemy:0", },
         ], "max_iterations": 1}
         choices = single_actor_choices(a, engine=e,
                                             spell_uses=spell_choices)
@@ -289,7 +289,7 @@ def probe_any_target():
                              for sp in before_opts if sp["spell_name"] == "自选制裁")
     spell_choices = _decline_all_spell_choices(target_opt)
     # 使用者不是道纹类型推断出的默认身份，而是自己显式选中战场上的"敌方"作为目标
-    spell_choices["before"]["自选制裁"] = {"use": True, "steps": [{"x": 5, "target_ref": "enemy:0", "dodge": False}], "max_iterations": 1}
+    spell_choices["before"]["自选制裁"] = {"use": True, "steps": [{"x": 5, "target_ref": "enemy:0", }], "max_iterations": 1}
     choices = single_actor_choices(a, engine=e,
                                             spell_uses=spell_choices)
     hp_before = enemy.current_hp
@@ -334,7 +334,7 @@ def probe_loop():
     # 每槽位一条决策 + 轮数上限3（调用方预算；程序本身也可以省略上限按规则循环）
     spell_choices["before"]["连环杀伐"] = {
         "use": True,
-        "steps": [{"x": 2, "target_ref": "enemy:0", "dodge": False}],
+        "steps": [{"x": 2, "target_ref": "enemy:0", }],
         "max_iterations": 3,
     }
     choices = single_actor_choices(a, engine=e,
@@ -361,7 +361,7 @@ def probe_loop():
     spell_choices2 = _decline_all_spell_choices(target_opt2)
     spell_choices2["before"]["连环杀伐"] = {
         "use": True,
-        "steps": [{"x": 2, "target_ref": "enemy:0", "dodge": False}],
+        "steps": [{"x": 2, "target_ref": "enemy:0", }],
         "max_iterations": 3,
     }
     choices2 = single_actor_choices(a2, engine=e2,
@@ -396,7 +396,7 @@ def probe_loop():
     spell_choices3 = _decline_all_spell_choices(target_opt3)
     spell_choices3["before"]["单发杀伐"] = {
         "use": True,
-        "steps": [{"x": 2, "target_ref": "enemy:0", "dodge": False}],
+        "steps": [{"x": 2, "target_ref": "enemy:0", }],
         "max_iterations": 5,  # 非循环法术：上限无效果
     }
     choices3 = single_actor_choices(a3, engine=e3,

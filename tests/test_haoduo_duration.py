@@ -29,7 +29,7 @@ def setup(suffix, shards=100):
 
 def steal(e, p, m, x=2):
     result = e.execute_action('use_daowen', {
-        'daowen_name': '豪夺', 'x': x, 'target': m.name, 'dodge': False})
+        'daowen_name': '豪夺', 'x': x, 'target': m.name, })
     assert result['success'], result
     return result
 
@@ -107,7 +107,7 @@ def test_steal_consumable_moves_and_returns_with_remaining_uses():
     m.consumables = [pill]
     # 目标同时有遗物与消耗品，玩家必须显式指定；夺走消耗品。
     r = e.execute_action('use_daowen', {
-        'daowen_name': '豪夺', 'x': 2, 'target': m.name, 'dodge': False,
+        'daowen_name': '豪夺', 'x': 2, 'target': m.name,
         'relic_name': '定命丸'})
     assert r['success'], r
     assert pill in e.state.consumables and pill not in m.consumables
@@ -129,7 +129,7 @@ def test_steal_nothing_reports_relic_or_consumable():
     e, p, m = setup('empty')
     m.relics = []
     r = e.execute_action('use_daowen', {
-        'daowen_name': '豪夺', 'x': 1, 'target': m.name, 'dodge': False})
+        'daowen_name': '豪夺', 'x': 1, 'target': m.name, })
     assert r['success'] is False and '没有可夺取的遗物或消耗品' in r['error'], r
 
 

@@ -35,8 +35,8 @@
     状态——一律不进入本模块的任何输出。
   * 角色说的话（由调用方显式传入的 text，代表角色真正说出口的话）原样
     进入战报，不做真实性校验、不做心理解读、不由旁白拆穿。
-  * 造成的伤害或直接失去生命数值属于"公开可观察结果"：一方能感知到自己挨了多少下、
-    失去了多少生命，因此伤害/直接失血/闪避/死亡/撤退这类物理可见事件会展示；
+    * 造成的伤害或直接失去生命数值属于"公开可观察结果"：一方能感知到自己挨了多少下、
+    失去了多少生命，因此伤害/直接失血/死亡/撤退这类物理可见事件会展示；
     但引发该结果的具体道纹/法术/遗物名称，以及事后的资源总量（HP/血限/
     法力/法限/速度等），默认一律不可见——除非调用方显式传入 reveal_name
     （代表这次发动已经通过某种无可置疑的方式被公开识别）。默认永远选择
@@ -62,28 +62,15 @@ def extract_daowen_facts(
 ) -> list[dict]:
     """从 use_daowen 的 execute_action 返回值里提取公开事实。
 
-    只识别：闪避（是否尝试/成功，物理可见动作）、跨阵营伤害（数值增量，
-    不含事后HP/血限总量）、命零。己方内部效果（自我治疗/增益/状态）与
-    法力/代价消耗一律不提取——这些是隐藏资源变化，不属于"公开可观察结果"。
+    只识别跨阵营伤害（数值增量，不含事后HP/血限总量）与命零。己方内部
+    效果（自我治疗/增益/状态）与法力/代价消耗一律不提取——这些是隐藏资源
+    变化，不属于"公开可观察结果"。
     """
     if not isinstance(result, dict) or not result.get("success"):
         return [{"kind": "no_action"}]
 
     facts: list[dict] = []
     hostile = bool(target_name) and target_name != actor_name and actor_side != target_side
-
-    dodge_log = result.get("dodge") or {}
-    if dodge_log.get("fully_dodged"):
-        for d in dodge_log.get("dodged_names", []) or []:
-            if isinstance(d, dict):
-                facts.append({"kind": "dodge", "who": d.get("name", target_name),
-                              "attempted": True, "success": True})
-        return facts  # 完全闪避：判定失效，没有后续可展示的公开结果
-
-    if hostile and not dodge_log.get("must_hit"):
-        # 必中(must_hit)由施法者自身资源决定，是否揭示"没有选择余地"会
-        # 反过来暴露对方是否持有必中资源——一律不展示 must_hit 分支。
-        facts.append({"kind": "dodge", "who": target_name, "attempted": False, "success": False})
 
     exec_block = result.get("execution") or {}
     for eff in exec_block.get("effects") or []:
@@ -127,14 +114,6 @@ def extract_hit_facts(
     hostile = actor_side != target_side
     facts: list[dict] = []
     target_name = detail.get("target")
-
-    if hostile and detail.get("dodge_success"):
-        facts.append({"kind": "dodge", "who": target_name, "attempted": True, "success": True})
-        return facts  # 完全闪避：无后续伤害可展示
-
-    if hostile and "dodge_attempted" in detail:
-        facts.append({"kind": "dodge", "who": target_name,
-                      "attempted": bool(detail.get("dodge_attempted")), "success": False})
 
     if hostile:
         dmg = detail.get("damage_dealt")
@@ -265,13 +244,6 @@ def _render_fact(fact: dict) -> Optional[str]:
         if fact.get("died"):
             parts.append("，当场[命零]")
         return "".join(parts)
-    if kind == "dodge":
-        who = fact.get("who")
-        if fact.get("success"):
-            return f"{who} 选择闪避，判定完全失效"
-        if fact.get("attempted"):
-            return f"{who} 试图闪避但未能成功"
-        return f"{who} 选择不闪避"
     if kind == "retreat":
         return f"{fact.get('who')} 自动撤退，退出本场战斗"
     if kind == "no_action":

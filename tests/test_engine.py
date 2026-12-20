@@ -416,7 +416,7 @@ def test_full_flow():
         "daowen_name": "杀伐",
         "x": 5,
         "target_ref": f"enemy:{len(engine.state.enemies) - 1}",
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+          "trigger_spell_choices": {},
     })
     assert result["success"], result
     print(f"  ✓ 发动杀伐X=5: 对千手蜈蚣造成25伤害（5X）")
@@ -610,14 +610,12 @@ def test_relic_effects():
     from engine.combat import CombatEngine
     from engine.dice import DiceEngine
 
-    # 避风铃（2026-12-12 批次二）：成功抵消伤害后+3格挡；闪避不再给格挡。
+    # 避风铃（2026-12-12 批次二）：成功抵消伤害后获得3点格挡。
     st = GameState(); st.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60, speed_limit=8, current_speed=8)
     st.relics = [Relic(name="避风铃", effect="")]
     m = Entity(name="打手", entity_type="怪物", blood_limit=120, current_hp=120, attack_count=1, attack_power=10)
     st.enemies.append(m)
     combat = CombatEngine(st, DiceEngine())
-    r = combat.resolve_attack(m, st.player, dodge=True)
-    assert r["dodge_success"] and st.player.shield == 0, f"闪避不再给格挡，实{st.player.shield}"
     st.player.shield = 50
     combat._apply_hostile_damage(st.player, 10, source=m)
     assert st.player.shield == 43, f"抵消10伤后应+3挡，实{st.player.shield}"
@@ -710,7 +708,7 @@ def test_spells_trigger():
     combat = CombatEngine(st, DiceEngine())
     r = combat.resolve_attack(m, st.player, spell_choices={
         "before": {"后发制人": {"use": True, "steps": [
-            {"x": 10, "target_ref": "player:0", "dodge": False},
+            {"x": 10, "target_ref": "player:0", },
         ]}},
         "after": {},
     })
@@ -728,12 +726,10 @@ def test_spells_trigger():
     m2 = Entity(name="打手", entity_type="怪物", blood_limit=120, current_hp=120, attack_count=1, attack_power=10)
     st2.enemies.append(m2)
     combat2 = CombatEngine(st2, DiceEngine())
-    # 玩家速度设0避免闪避，确保实损触发失血后
-    st2.player.current_speed = 0
     r2 = combat2.resolve_attack(m2, st2.player, spell_choices={
         "before": {},
         "after": {"生生不息": {"use": True, "steps": [
-            {"x": 4, "target_ref": "player:0", "dodge": False},
+            {"x": 4, "target_ref": "player:0", },
         ]}},
     })
     assert st2.player.current_hp == 60, f"生生不息应奶回满，实HP{st2.player.current_hp}"
@@ -773,8 +769,7 @@ def test_huoxueyi_relic():
     st.enemies.append(m)
     combat = CombatEngine(st, DiceEngine()); combat.reset_monster_activation()
     combat.round_start()
-    # 玩家挨5点(不闪避)：立刻回复 ceil(5/2)=3 → HP60→52
-    st.player.current_speed = 0
+    # 玩家挨5点：立刻回复 ceil(5/2)=3 → HP60→58
     combat.resolve_attack(m, st.player)
     assert st.player.current_hp == 58, f"活血衣：受击5点→55，即时回复ceil(5/2)=3→58，实{st.player.current_hp}"
     assert st.player.hp_lost_this_round == 5

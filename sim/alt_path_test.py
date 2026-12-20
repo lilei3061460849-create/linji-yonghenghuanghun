@@ -91,7 +91,7 @@ def pre_battle(e, strategy: str, log):
 
 
 def resolve_monster_turn(e, log):
-    """怪物阶段：理智闪避 + 反应法术触发（与手操脚本一致）。"""
+    """怪物阶段使用共享提交构造器，并显式处理合法反应法术。"""
     return _resolve_monster_turn_hand(e, log)
 
 

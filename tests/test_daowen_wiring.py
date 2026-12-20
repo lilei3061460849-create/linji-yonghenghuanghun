@@ -64,25 +64,25 @@ def test_boba_marks_and_unmarks_targets():
     hand_priority_to_player(engine)
     mana = p.current_mana
     refs = engine.combat._combat_entity_refs()
-    targets = [{"target_ref": "enemy:0", "dodge": False, "blood_shadow": False},
-               {"target_ref": "enemy:1", "dodge": False, "blood_shadow": False}]
+    targets = [{"target_ref": "enemy:0",  },
+               {"target_ref": "enemy:1",  }]
     r = engine.execute_action("use_daowen",
-                              {"daowen_name": "波及", "x": 2, "dodge_targets": targets})
+                              {"daowen_name": "波及", "x": 2, "targets": targets})
     assert r["success"], r
     assert r["calculation"]["mark_targets"] == 2
     assert p.current_mana == mana - 4  # 波及消耗3X→2X（2026-09-16）
     for ref in ("enemy:0", "enemy:1"):
         assert refs[ref].has_status("波及")
-    assert r["dodge"]["wave_marked"] == [refs["enemy:0"].name, refs["enemy:1"].name]
+    assert r["selections"]["wave_marked"] == [refs["enemy:0"].name, refs["enemy:1"].name]
 
     # 再次选择同一目标：解除标记（toggle）
     opponent_passes(engine)  # 交替出手：敌方【跳过】后轮回者才再次获得出手权
     r2 = engine.execute_action("use_daowen",
-                               {"daowen_name": "波及", "x": 2, "dodge_targets": targets})
+                               {"daowen_name": "波及", "x": 2, "targets": targets})
     assert r2["success"], r2
     assert not refs["enemy:0"].has_status("波及")
     assert not refs["enemy:1"].has_status("波及")
-    assert r2["dodge"]["wave_unmarked"] == [refs["enemy:0"].name, refs["enemy:1"].name]
+    assert r2["selections"]["wave_unmarked"] == [refs["enemy:0"].name, refs["enemy:1"].name]
 
 
 def test_boba_spreads_damage_equally_with_random_remainder():
@@ -99,8 +99,8 @@ def test_boba_spreads_damage_equally_with_random_remainder():
     # 2026-10-09 起 X 下限 repealed，X=1 也合法——单目标全值）
     r = engine.execute_action("use_daowen", {
         "daowen_name": "波及", "x": 2,
-        "dodge_targets": [{"target_ref": "enemy:0", "dodge": False, "blood_shadow": False},
-                          {"target_ref": "enemy:1", "dodge": False, "blood_shadow": False}],
+        "targets": [{"target_ref": "enemy:0",  },
+                          {"target_ref": "enemy:1",  }],
     })
     assert r["success"], r
     assert refs["enemy:0"].has_status("波及") and refs["enemy:1"].has_status("波及")
@@ -109,7 +109,7 @@ def test_boba_spreads_damage_equally_with_random_remainder():
     opponent_passes(engine)  # 交替出手：敌方【跳过】后轮回者才再次获得出手权
     r2 = engine.execute_action("use_daowen", {
         "daowen_name": "杀伐", "x": 2, "target_ref": "enemy:0",
-        "dodge": False, "blood_shadow": False,
+
     })
     assert r2["success"], r2
     spread = r2["execution"].get("wave_spread")
@@ -139,20 +139,20 @@ def test_boba_boundary_and_invalid_submissions():
     assert r0b["success"] is False
     assert "X必须≥1" in r0b["error"]
 
-    # dodge_targets 数量必须等于 X
+    # 目标数量必须等于 X
     r1 = engine.execute_action("use_daowen", {
         "daowen_name": "波及", "x": 2,
-        "dodge_targets": [{"target_ref": "enemy:0", "dodge": False, "blood_shadow": False}],
+        "targets": [{"target_ref": "enemy:0",  }],
     })
     assert r1["success"] is False
-    assert "dodge_targets" in r1.get("error", "")
+    assert "恰好2个目标" in r1.get("error", "")
 
     # 不能标记自身（X=2 档、数量对得上，触发的必须是「非自身」那条校验）
     p_ref = next(ref for ref, e in engine.combat._combat_entity_refs().items() if e is p)
     r2 = engine.execute_action("use_daowen", {
         "daowen_name": "波及", "x": 2,
-        "dodge_targets": [{"target_ref": p_ref, "dodge": False, "blood_shadow": False},
-                          {"target_ref": "enemy:0", "dodge": False, "blood_shadow": False}],
+        "targets": [{"target_ref": p_ref,  },
+                          {"target_ref": "enemy:0",  }],
     })
     assert r2["success"] is False
 
@@ -160,8 +160,8 @@ def test_boba_boundary_and_invalid_submissions():
     m2 = _monster(engine, "陪标怪")
     r3 = engine.execute_action("use_daowen", {
         "daowen_name": "波及", "x": 2,
-        "dodge_targets": [{"target_ref": "enemy:0", "dodge": False, "blood_shadow": False},
-                          {"target_ref": "enemy:1", "dodge": False, "blood_shadow": False}],
+        "targets": [{"target_ref": "enemy:0",  },
+                          {"target_ref": "enemy:1",  }],
     })
     assert r3["success"], r3
     assert m.has_status("波及") and m2.has_status("波及")
@@ -363,7 +363,7 @@ def test_chengni_advances_target_rounds_without_advancing_world_time():
     before_round = engine.state.current_round
     result = engine.execute_action("use_daowen", {
         "daowen_name": "大梦", "x": 1, "target": target.name,
-        "dodge": False, "blood_shadow": False,
+
     })
     assert result["success"], result
     assert engine.state.current_round == before_round
@@ -412,11 +412,11 @@ def test_jinghua_purifies_mixed_cost_layers_within_x():
     result = engine.execute_action("use_daowen", {
         "daowen_name": "净化", "x": 3, "target": target.name,
         "cost_choices": [{"type": "衰老", "layers": 1}, {"type": "异变", "layers": 2}],
-        "dodge": False, "blood_shadow": False,
+
     })
     assert result["success"], result
     # 血限按1层回补、异变按2层减少；合计3层 = X
-    assert target.blood_limit == 101
+    assert (target.blood_limit, target.current_hp) == (101, 101)
     assert target.mutation_count == 2
     assert target.reversible_cost_layers["血限"] == 1
     purified = [e for e in result["execution"]["effects"] if e.get("type") == "cost_purified"]
@@ -438,7 +438,7 @@ def test_jinghua_rejects_total_layers_over_x_without_spending():
     result = engine.execute_action("use_daowen", {
         "daowen_name": "净化", "x": 2, "target": target.name,
         "cost_choices": [{"type": "血限", "layers": 2}, {"type": "异变", "layers": 1}],
-        "dodge": False, "blood_shadow": False,
+
     })
     assert not result["success"], result
     assert "总层数" in result["error"]

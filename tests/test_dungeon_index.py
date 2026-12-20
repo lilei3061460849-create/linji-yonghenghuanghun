@@ -27,6 +27,10 @@ def test_index_normal_path_loads_only_four_implemented_dungeons():
 
     documents = load_dungeon_documents()
     assert list(documents) == IMPLEMENTED
+    first_tier = [entry for entry in manifest if entry.tier == "一阶"]
+    assert {entry.attribute_points for entry in first_tier} == {25}
+    assert all(entry.attribute_points == 100
+               for entry in manifest if entry.name == "乱葬岗")
     pools = parse_monster_pool(INDEX)
     assert {name: len(pool) for name, pool in pools.items()} == {
         "扭曲都市": 12, "罪孽都市": 12, "龙心谷": 12, "乱葬岗": 12,
@@ -41,7 +45,7 @@ def test_draft_documents_are_indexed_but_excluded_from_runtime():
     manifest = load_dungeon_manifest()
     draft_entries = [entry for entry in manifest if entry.status == "未实现"]
     assert [entry.name for entry in draft_entries] == DRAFTS
-    assert all(entry.mana_budget is None for entry in draft_entries)
+    assert all(entry.attribute_points is None for entry in draft_entries)
     assert set(load_dungeon_documents()).isdisjoint(DRAFTS)
     assert set(parse_monster_pool(INDEX)).isdisjoint(DRAFTS)
 

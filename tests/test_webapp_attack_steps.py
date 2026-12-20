@@ -1,15 +1,15 @@
 """战斗界面契约（2026-12-09 攻击流程删除后的替代覆盖）。
 
-旧文件锁定的逐击状态机（declare/respond/auto、伤害预算、闪避速度预算、
-目标中途命零、一次出手内优先权、应对窗口消耗品、必中锁被动行动）随攻击
-流程整体删除（PR #154 引擎侧、PR #155 webapp 侧）。替代覆盖：
+旧文件锁定的逐击攻击状态机（declare/respond/auto、伤害预算、目标中途命零、
+一次出手内优先权、应对窗口消耗品、必中锁被动行动）随攻击流程整体删除
+（PR #154 引擎侧、PR #155 webapp 侧）。替代覆盖：
 
 - 攻击 UI 入口不再存在：`_ui_attack_*` 服务端函数与 `/api/ui_attack_*`
   端点已移除，`prepare_attack` 不在引擎行动注册表里；
 - 玩家侧伤害经统一行动菜单发动道纹（use_daowen，如【阴阳】/【杀伐】），
   出手预算=单次行动门禁（替代旧「伤害预算」）；
 - B 方=推演怪物阶段面板：必须从 prepare 公布的道纹选项里点选，不替用户挑
-  （非法道纹报错，替代旧「应对顺序/闪避速度」这类提交门禁）；
+  （非法道纹报错，替代旧响应顺序与资源预算门禁）；
 - 受击消耗品走阵营中立 `auto_use_consumables`
   （tests/test_webapp_lab_faction.py 钉住归属）；
 - 【必中】封锁回合外发动道纹的引擎口径见 tests/test_bizhong_daowen_paths.py。
@@ -112,7 +112,7 @@ def test_manual_monster_panel_requires_a_prepare_option_daowen(duel):
     assert "阴阳" in available
     hp_before = engine.state.player.current_hp
     ok = server._ui_monster_phase({"manual": True, "daowen_name": "阴阳",
-                                   "target_ref": "player:0", "dodge": False})
+                                   "target_ref": "player:0", })
     assert ok["success"], ok
     assert engine.state.player.current_hp < hp_before
     assert engine.state.duel_turn == "player_side"

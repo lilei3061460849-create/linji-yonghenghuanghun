@@ -378,7 +378,7 @@ class StatusEffect:
 
     def __post_init__(self):
         # 即使调用方直接append而不经过Entity.add_status，代价标记也不能被战终误清。
-        if (self.name in {"生命", "血限", "枯竭", "法限", "速限", "速度", "异变", "迷失"}
+        if (self.name in {"生命", "血限", "枯竭", "法限", "异变", "迷失"}
                 and self.scope == EffectScope.BATTLE.value):
             self.scope = EffectScope.COST.value
 
@@ -507,17 +507,11 @@ class Entity:
     # 命零后休眠：不是普通死亡；恢复生命不会自动唤醒，须由主人主动唤醒。
     is_dormant: bool = False
 
-    # 基础属性
+    # 基础属性：战斗角色只保留血限与法限两个属性上限。
     blood_limit: int = 0         # 血限
     current_hp: int = 0          # 当前生命
     mana_limit: int = 0          # 法限
     current_mana: int = 0        # 当前法力
-    speed_limit: int = 0         # 速限
-    current_speed: int = 0       # 当前速度
-    
-    # 攻击
-    attack_count: int = 0        # 攻击次数
-    attack_power: int = 0        # 攻击力
     
     deferred_damage: list[dict] = field(default_factory=list)  # 缓厄沙漏：下回合要造成的普通伤害；没有禁止再次延期的特殊结算。
     # 【枯竭】待结算额度：支付时不改当前法力/法限，在下一次[战始]从当前法力扣除。
@@ -722,16 +716,6 @@ class Entity:
         self.shards_peak = max(0, int(self.shards_peak), int(self.shards))
         if self.battle_start_blood_limit == 0:
             self.battle_start_blood_limit = self.blood_limit
-        # ---- 2026-09-16 属性模型统一的向上兼容 ----
-        # 统一后 [攻击次数]=[当前速度]、[攻击力]=[当前法力] 对全体生效，但历史代码里
-        # 怪物/[朋友]/[员工] 只带 attack_count/attack_power 两个面板值、没有上限字段，
-        # 换算后会被读成 0×0。故：上限缺省时由旧面板值推定，并在战始把当前值给满。
-        # 轮回者不在此列——它的当前法力/速度是战斗中的消耗状态，允许为 0，
-        # 在这里回填等于凭空回蓝，会直接抹掉"蓝即拳"的全部张力。
-        if self.mana_limit == 0 and self.attack_power > 0:
-            self.mana_limit = self.attack_power
-        if self.speed_limit == 0 and self.attack_count > 0:
-            self.speed_limit = self.attack_count
         # 每个怪物出厂自带【痛苦的偏爱】，覆盖工厂、手造与读档全部构造路径。
         # 2026-10-13：回始获得法限等量法力与异变；是否触发迷失由角色类型决定，
         # 不由遗物决定。持有者不限于怪物，失去遗物的怪物仍免于迷失。
@@ -749,16 +733,8 @@ class Entity:
                     dao_wen=DaoWen(name=innate_name, formula=f"{innate_name}X",
                                    cost_type="", cost_formula="", effect_formula=""),
                     x_free=True)
-        if self.entity_type != "轮回者":
-            if self.current_mana == 0 and self.mana_limit > 0:
-                self.current_mana = self.mana_limit
-            if self.current_speed == 0 and self.speed_limit > 0:
-                self.current_speed = self.speed_limit
-        # 构造期结束标志：__init__ 里 attack_count/attack_power 的赋值会先于本方法触发
-        # 下面的写穿垫片，若垫片在构造期就生效，会和这里的"由旧面板推定上限"重复计数
-        # （例如 speed_limit=2 + attack_count=1 会被顶成 3）。故构造期只由本方法负责，
-        # 之后的运行时写入才交给垫片走增量。
-        object.__setattr__(self, "_panel_sync_ready", True)
+        if self.entity_type != "轮回者" and self.current_mana == 0 and self.mana_limit > 0:
+            self.current_mana = self.mana_limit
 
     # ---- 「失去生命后」统一拦截 (2026-08-30) ---- 
     # 用户要求：不要再逐个效果开窗调 _fire_after_life_lost，只要当前生命
@@ -770,11 +746,7 @@ class Entity:
     # current_hp-= 写法则由本钩子兜底自动触发，无需再手工接线。
     # _hp_engine_ref 为可选弱引用（非字段，不参与序列化/深拷贝判定）。
     def _current_ceiling(self, attr: str):
-        """attr（current_hp/current_mana/current_speed）当前允许的最大值。
-
-        唯一的"上限＋豁免"定义点：`__setattr__` 的封顶、`heal` 的封顶
-        都读它，杜绝两处各写一份。
-        """
+        """current_hp/current_mana 当前允许的最大值。"""
         if attr == "current_hp":
             if self._has_status_raw("无限血限") or self._overflow_exempt("current_hp"):
                 return math.inf
@@ -783,13 +755,13 @@ class Entity:
             if self._overflow_exempt("current_mana"):
                 return math.inf
             return self.mana_limit
-        return self.speed_limit
+        raise ValueError(f"未知的当前资源字段：{attr}")
 
     def _cap_active(self) -> bool:
         """当前是否处于"上限生效"的战斗上下文。
 
         2026-11-01 重构2：封顶在实体**绑定战斗引擎之后**无条件生效（战斗内
-        所有对 current_hp/current_mana/current_speed 的写入都不得超上限）。
+        所有对 current_hp/current_mana 的写入都不得超上限）。
         模型层/局外构造期（尚未绑定）不施加，避免与"先填当前值、后填上限"的
         初始化顺序打架（这种顺序在存档反序列化与夹具里普遍存在）。
         """
@@ -843,19 +815,21 @@ class Entity:
         current = self.__dict__.get(attr)
         if not isinstance(current, int) or current <= limit:
             return
-        object.__setattr__(self, attr, limit)
+        # 这是实际上限压顶；走公开 setter，确保 current_hp 下压仍经过
+        # 【脆弱】与失血钩子，而不是把生命变化静默写进模型字段。
+        setattr(self, attr, limit)
 
     def __setattr__(self, name, value):
         old = self.__dict__.get(name, None)
-        # ★ 2026-11-01 重构2：属性模型的下限/上限不变量焊死在写入处，不再依赖
-        # 每个调用方自觉调用 clamp_immortal_body。三条不变量：
-        #   当前生命 ≤ 血限（豁免：猩红果实 / 无限血限）
-        #   当前法力 ≤ 法限（豁免：苍白之花）
-        # 同时，上限本身被调低时（弱化/血限削减…）当前值随之下压，
-        # 保证"任何时刻读到的当前值都落在 0~上限 闭区间"。
-        if name in ("blood_limit", "mana_limit", "speed_limit"):
-            pass      # 上限本身的写入不加钳制；写入后由下面的 _clamp_current 下压当前值。
-        elif (name in ("current_hp", "current_mana", "current_speed")
+        # 速度/速限及旧攻击面板已退役；拒绝动态重建这些字段，避免存档或旧调用
+        # 在字段删除后又把它们写回实体。
+        if name in {"speed_limit", "current_speed", "attack_count", "attack_power"}:
+            raise AttributeError(f"实体字段{name}已退役")
+        # ★ 2026-11-01 重构2：属性模型的上限不变量在写入处统一执行。
+        # 当前生命 ≤ 血限（豁免：猩红果实 / 无限血限）；当前法力 ≤ 法限（豁免：苍白之花）。
+        if name in ("blood_limit", "mana_limit"):
+            pass      # 写入上限后由下面的 _clamp_current 下压当前值。
+        elif (name in ("current_hp", "current_mana")
               and isinstance(value, int) and self._cap_active()):
             ceiling = self._current_ceiling(name)
             if value > ceiling:
@@ -896,26 +870,6 @@ class Entity:
                 object.__setattr__(self, "shards_peak", int(value))
         if name == "current_hp" and old is not None and value < old:
             self._fire_hp_loss(old, value)
-        # ---- 2026-09-16 属性模型统一：旧面板字段写穿到新的上限/当前值 ----
-        # 统一后 [攻次]=[当前速度]、[攻力]=[当前法力]，但历史代码
-        # 仍直接写 attack_count/attack_power。非轮回者在此同步写穿，否则换算读到 0×0。
-        # 轮回者**不写穿**：它的 attack_count/attack_power 是建号遗留字段、换算根本不读
-        # （如「龙族利爪」曾写死 3/1，若写穿会把玩家真实的法限/速限直接冲掉）。
-        if name in ("attack_power", "attack_count") and self.__dict__.get("_panel_sync_ready"):
-            etype = self.__dict__.get("entity_type")
-            if etype is not None and etype != "轮回者":
-                # **增量**写穿（而非把上限设成绝对值）：attack_power/attack_count 与
-                # 法限/速限在战始是相等的，但战斗中两者会被不同来源各自位移
-                # （共罪分摊、速度支付、弱化…），用绝对值会抹掉那些真实消耗。
-                # 上限同步位移以维持「当前值永远落在 0~上限 闭区间」这条封顶规则。
-                d = value - (old if isinstance(old, int) else 0)
-                if name == "attack_power":
-                    self.mana_limit = max(0, self.mana_limit + d)
-                    self.current_mana = max(0, min(self.mana_limit, self.current_mana + d))
-                else:
-                    self.speed_limit = max(0, self.speed_limit + d)
-                    self.current_speed = max(0, min(self.speed_limit, self.current_speed + d))
-
     def _fire_hp_loss(self, old: int, new: int) -> None:
         eng = getattr(self, "_hp_engine_ref", None)
         if eng is None:
@@ -954,9 +908,17 @@ class Entity:
         state.pop("_hp_engine_ref", None)
         state.pop("_hp_intercept_ref", None)
         state.pop("_hp_state_ref", None)
+        for field_name in ("speed_limit", "current_speed", "attack_count", "attack_power",
+                           "_speed_change_events"):
+            state.pop(field_name, None)
         return state
 
     def __setstate__(self, state):
+        # 旧存档中的速度/速限与独立攻击面板是废止字段；只在读档边界丢弃，
+        # 不映射到新属性或恢复对应机制。
+        for field_name in ("speed_limit", "current_speed", "attack_count", "attack_power",
+                           "_speed_change_events"):
+            state.pop(field_name, None)
         self.__dict__.update(state)
         # pickle 不经过 __post_init__，旧档在读入边界显式迁移实体类型。
         self.__dict__["entity_type"] = normalize_entity_type(
@@ -1016,39 +978,6 @@ class Entity:
         if instance is None or not instance.can_use():
             return False
         return not self.daowen_locked_by_unique(name)
-
-    def effective_attack_count(self) -> int:
-        """攻击次数＝ 当前速度。
-
-        此前口径把换算限定在轮回者身上，理由是怪物不持有法力；怪物与微光者现已与轮回者
-        同口径持有[速限]/[法限]，该理由不再成立，故去掉类型分支。
-        普攻不会支付速度；当前速度变化后，后续派生攻击次数随面板变化。
-
-        旧【全速】覆盖已废止；现行【破碎】不修改攻击次数。怪物与其他角色统一通过本方法计算击数。
-        """
-        return max(0, self.current_speed)
-
-    def effective_attack_power(self) -> int:
-        """攻击力＝ 当前法力。
-
-        实时读取当前法力，不做快照：法力掉到 0 时每击 0 点，法力被补回来
-        （守夜灯/承露盏/共罪/聚能/再生等任何回蓝、怪物的[回始]回满）后攻击力**同步回升**，
-        并非单调下降。花蓝前要先算清这一笔对后续每击的连带影响。
-
-        两处覆盖（均走状态层，故对轮回者/怪物/朋友/员工同口径生效）：
-        - 【龙族利爪】：攻击力 = 当前法力×2。
-        - 【全力】：攻击力锁定 = [法限]，不再随当前法力下降。
-        同域相反约束按实际后生效覆盖，不以名字、X、资源种类或∞固定优先级。
-        费用仍正常改变法力/速度资源。
-        """
-        from .effect_overrides import resolve
-        power = resolve(self, "attack_power", self.current_mana, {
-            "龙族利爪": lambda status, old: self.current_mana*2,
-            "全力": lambda status, old: self.mana_limit,
-            "强化": lambda status, old: old + status.value,
-            "弱化": lambda status, old: old - status.value,
-        })
-        return max(0, power)
 
     @property
     def load_capacity(self) -> int:
@@ -1475,14 +1404,6 @@ class Entity:
         self.notify_mana_changed(before, self.current_mana)
         return self.current_mana - before
 
-    def gain_speed(self, amount: int) -> int:
-        """获得[速度]的统一入口，返回**实际**获得量（按速限封顶）。"""
-        if amount <= 0:
-            return 0
-        before = self.current_speed
-        self.current_speed = min(self.speed_limit, self.current_speed + amount)
-        return self.current_speed - before
-
     def get_status_effects(self, name: str) -> list[StatusEffect]:
         return [s for s in self.status_effects if s.name == name]
     
@@ -1574,10 +1495,6 @@ class Entity:
             "current_hp": self.current_hp,
             "mana_limit": self.mana_limit,
             "current_mana": self.current_mana,
-            "speed_limit": self.speed_limit,
-            "current_speed": self.current_speed,
-            "attack_count": self.attack_count,
-            "attack_power": self.attack_power,
             "action_count": self.action_count,
             "actions_carried_this_round": int(getattr(self, "actions_carried_this_round", 0) or 0),
             "actions_carried_next_round": int(getattr(self, "actions_carried_next_round", 0) or 0),
@@ -2416,14 +2333,13 @@ class GameState:
         """应用并登记一笔可逆面板变化；仅 round/battle 作用域允许进入账本。"""
         if scope not in (EffectScope.ROUND.value, EffectScope.BATTLE.value):
             raise ValueError("可逆作用域账本只接受round或battle")
-        if field_name not in {"blood_limit", "mana_limit", "speed_limit", "attack_count", "attack_power"}:
+        if field_name not in {"blood_limit", "mana_limit"}:
             raise ValueError(f"字段{field_name}不允许进入作用域账本")
         if not isinstance(delta, int) or isinstance(delta, bool):
             raise ValueError("作用域delta必须是整数")
         before = getattr(entity, field_name)
         after = before + delta
-        if field_name in {"blood_limit", "mana_limit", "speed_limit", "attack_count", "attack_power"}:
-            after = max(0, after)
+        after = max(0, after)
         actual_delta = after - before
         setattr(entity, field_name, after)
         if actual_delta:
@@ -2452,11 +2368,10 @@ class GameState:
                 continue
             current = getattr(entity, entry.field_name)
             setattr(entity, entry.field_name, max(0, current - entry.delta))
-            if entry.field_name in ("blood_limit", "mana_limit", "speed_limit"):
+            if entry.field_name in ("blood_limit", "mana_limit"):
                 current_field = {
                     "blood_limit": "current_hp",
                     "mana_limit": "current_mana",
-                    "speed_limit": "current_speed",
                 }[entry.field_name]
                 setattr(entity, current_field,
                         min(getattr(entity, current_field), getattr(entity, entry.field_name)))
@@ -2475,11 +2390,10 @@ class GameState:
                 continue
             current = getattr(entity, entry.field_name)
             setattr(entity, entry.field_name, max(0, current - entry.delta))
-            if entry.field_name in ("blood_limit", "mana_limit", "speed_limit"):
+            if entry.field_name in ("blood_limit", "mana_limit"):
                 current_field = {
                     "blood_limit": "current_hp",
                     "mana_limit": "current_mana",
-                    "speed_limit": "current_speed",
                 }[entry.field_name]
                 setattr(entity, current_field,
                         min(getattr(entity, current_field), getattr(entity, entry.field_name)))

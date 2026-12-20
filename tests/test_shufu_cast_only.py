@@ -1,6 +1,6 @@
 """【束缚】禁止目标发动先天道纹（2026-12-13 用户裁定）。
 
-束缚只禁止发动先天道纹，不禁止后天道纹、施法流程、闪避与使用物品。
+束缚只禁止发动先天道纹，不禁止后天道纹、施法流程与使用物品；闪避／招架已独立废止。
 """
 
 from engine.daowen import DaoWenEngine
@@ -12,7 +12,7 @@ from tests.test_reincarnator_basic_attack import _engine
 def _bound_engine(tmp_path, suffix="innate_only"):
     engine = _engine(
         f"shufu_{tmp_path.name}_{suffix}",
-        blood_points=1, speed_points=8, mana_points=16,
+        blood_points=1, mana_points=16,
     )
     player = engine.state.player
     player.add_status(StatusEffect(
@@ -77,7 +77,7 @@ def test_bound_actor_can_still_cast_spell_flow(tmp_path):
     engine, player, target = _bound_engine(tmp_path, "spell_flow")
     result = engine.execute_action("cast", {
         "flow": "发动杀伐X于目标",
-        "steps": [{"x": 1, "dodge": False, "trigger_spell_choices": {}}],
+        "steps": [{"x": 1,  "trigger_spell_choices": {}}],
         "target_ref": "enemy:0",
     })
     assert result["success"], result
@@ -85,16 +85,11 @@ def test_bound_actor_can_still_cast_spell_flow(tmp_path):
     assert player.has_status("束缚")
 
 
-def test_bound_target_keeps_passive_attack_responses_and_items(tmp_path):
-    """2026-12-09 攻击流程删除：防守方逐击选项窗口（_attack_defender_options /
-    pending_attack）随之废止。受束缚的受击方仍可闪避与使用道具（都不是道纹）。
-    2026-12-10：招架已删除，原“招架被束缚拒绝”分支移除。"""
+def test_bound_target_can_still_use_items_after_attack_pipeline_retirement(tmp_path):
+    """受束缚角色仍可使用非道纹物品；旧逐击防守窗口不再是现行接口。"""
     engine, player, target = _bound_engine(tmp_path, "responses")
     engine.state.consumables = [Consumable("应急药", "回复1", 1, 1)]
-    # 闪避不是道纹：受束缚的受击方照常可闪
-    dodged = engine.combat.resolve_attack(
-        target, player, dodge=True, allocated_damage=5)
-    assert dodged.get("dodge_success") is True, dodged
+    assert player.has_status("束缚")
     # 道具不是道纹：受束缚照常可用（不消耗出手）
     used = engine.execute_action("use_relic", {"name": "应急药"})
     assert used.get("success"), used

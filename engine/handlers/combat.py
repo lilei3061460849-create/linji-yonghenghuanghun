@@ -55,7 +55,7 @@ class CombatHandlersMixin:
 
     @ACTION_REGISTRY.action("prepare_monster_phase", group="combat")
     def _action_prepare_monster_phase(self, params: dict) -> dict:
-        """第一阶段：只返回合法选项，绝不替AI选择道纹、目标或闪避。
+        """第一阶段：只返回合法选项，绝不替AI选择道纹或目标。
 
         返回当前敌方优先权下所有可行动者的快照；可以逐个actor提交，也可提交完整批次。
         侧回终由中央行动路径在该方确实结束或耗尽本回合行动能力时结算，不在准备阶段提前触发。
@@ -254,7 +254,7 @@ class CombatHandlersMixin:
                 use = self._execute_nested_action("use_daowen", {
                     "actor_ref": ally_ref, "daowen_name": name, "x": daowen_x,
                     "target_ref": params.get("target_ref") or f"enemy:{self.state.enemies.index(target)}",
-                    "dodge": False, "trigger_spell_choices": {}, **extra})
+                    "trigger_spell_choices": {}, **extra})
                 if use.get("success"):
                     return {"kind": "daowen", "name": name, "target": target.name,
                             "x": daowen_x, "detail": use.get("result")}
@@ -400,7 +400,7 @@ class CombatHandlersMixin:
                     "actor_ref": ally_ref, "daowen_name": daowen, "x": daowen_x,
                     "controller_ref": params.get("controller_ref") or "player:0",
                     "target_ref": target_ref,
-                    "dodge": False, "trigger_spell_choices": {}})
+                    "trigger_spell_choices": {}})
                 if not use.get("success"):
                     return use
                 return {"success": True, "action": f"命令{ally.name}发动{daowen}",
@@ -738,10 +738,11 @@ class CombatHandlersMixin:
                     monster, "blood_limit", gain,
                     scope=EffectScope.BATTLE.value, polarity=EffectPolarity.BUFF.value,
                     source="地下角斗场")
+                # 规则性血限增长等额抬高当前生命；此战始事件直接写作用域账本，
+                # 不经过 CombatEngine._apply_blood_limit_change。
                 monster.current_hp += gain
 
-        # DM裁定 2026-09-09：法力不再每[回始]回填，改为**一池制**——[战始]给满
-        # 等同[法限]的一池，整场只出不进，[战终]复原（与[速度]同口径）。
+        # 法力不再每[回始]回填，改为一场战斗一池：[战始]补满，[战终]复原到[法限]。
         # 先赋值再结算战始遗物，遗物额外法力因此叠在满池之上，不会被赋值冲掉。
         # 一池制适用于所有参战者，不只轮回者；怪物的【某人的偏爱】仍在后续回始补充。
         for entity in self.state.get_all_player_side() + self.state.active_enemies():
@@ -917,9 +918,10 @@ class CombatHandlersMixin:
             EffectScope.COST.value, EffectScope.RUN.value, EffectScope.PERMANENT.value,
         }
         runtime_counter_attrs = (
-            "_jisu_dodges", "_dongcha_pending", "_bizhong_left", "_nilin",
+            "_dongcha_pending", "_bizhong_left", "_nilin",
             "_beifu_left", "_beifu_target",   # 2026-10-11：_jiahuo_* 随【嫁祸】删除
             "_death_triggers_emitted", "_shouyedeng_granted", "_huifeng_target_ref",
+            "_jisu_dodges",  # 旧版闪避计数只作战终清理，不参与现行结算
             "_chenni_blocked_world_round",
         )
         for entity in all_characters:
@@ -934,7 +936,7 @@ class CombatHandlersMixin:
             self.combat.release_battle_ice(entity)
             entity.status_effects = [s for s in entity.status_effects
                                      if s.scope in persistent_scopes]
-            # 当前法力/速度的复原放在作用域回滚之后，避免先按临时上限补满、
+            # 当前法力的复原放在作用域回滚之后，避免先按临时上限补满、
             # 再回滚上限时只被下压、不随恢复后的上限补回。
             entity.is_flying = False
             entity.hp_lost_this_round = 0
@@ -956,9 +958,8 @@ class CombatHandlersMixin:
         scoped_rollbacks = self.state.rollback_scoped_effects(EffectScope.BATTLE.value)
         self.state.rollback_scoped_effects(EffectScope.ROUND.value)
         # 先回滚局内/回合内上限变化，再按最终上限复原当前资源。
-        # 否则临时降低法限/速限时，先补到临时上限、后恢复上限，会留下未补满的资源。
+        # 否则临时降低法限时，先补到临时上限、后恢复上限，会留下未补满的资源。
         for entity in all_characters:
-            entity.current_speed = entity.speed_limit
             entity.current_mana = entity.mana_limit
         # 生命周期（Part 6）：battle 作用域的法术绑定随战终失效。
         # 必须在【战终】全局法术结算之后执行（上面 spell_logs），
@@ -1030,21 +1031,8 @@ class CombatHandlersMixin:
         for ally in self.state.friends + self.state.employees + self.state.temp_friends:
             ally.has_retreated = False
 
-        # 伙伴成长：每存活过一场战斗的[朋友]/[员工]，攻击次数+1（上限9）；达到9后改为攻击力+1。
-        # 未部署的员工不参战，不成长；已命零/已离队的不成长。
+        # 旧伙伴成长只修改已退役的攻击面板，不再结算或迁移。
         grown = []
-        for ally in self.state.friends + self.state.employees:
-            if not ally.is_alive or ally.is_debt_bound:
-                continue
-            if ally.entity_type == "员工" and id(ally) not in _battled_ids and ally not in self.state.friends:
-                # 待命员工未上场，不累计战斗历练（以重置前记录的参战集合为准）
-                continue
-            if ally.attack_count < 9:
-                ally.attack_count += 1
-                grown.append(f"{ally.name}:攻击次数{ally.attack_count}")
-            else:
-                ally.attack_power += 1
-                grown.append(f"{ally.name}:攻击力{ally.attack_power}")
 
         # 2026-10-11：【苍白之花】重做为「当前法力可超出[法限]」的被动。
 

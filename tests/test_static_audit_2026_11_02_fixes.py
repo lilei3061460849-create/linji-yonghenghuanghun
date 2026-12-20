@@ -49,7 +49,7 @@ def test_unique_step_interrupts_spell_as_daowen_unusable():
     player.mark_daowen_used("再生")
     execution = _cast(combat, player, enemy,
                       "发动杀伐X于目标→发动再生X于自身",
-                      [{"x": 1, "dodge": False}, {"x": 1}])
+                      [{"x": 1, }, {"x": 1}])
     assert execution.status == ExecutionStatus.INTERRUPTED
     assert execution.interrupt_reason == InterruptReason.DAOWEN_UNUSABLE
     assert [r.status for r in execution.results] == [
@@ -81,7 +81,7 @@ def test_direct_use_reports_unique_block_instead_of_calc_failure():
     p.mark_daowen_used("杀伐")
     p.add_status(StatusEffect(name="唯一", value=1, remaining_rounds=3, source="测试"))
     result = e.execute_action("use_daowen", {
-        "daowen_name": "杀伐", "x": 1, "target": foe.name, "dodge": False})
+        "daowen_name": "杀伐", "x": 1, "target": foe.name, })
     assert result["success"] is False
     assert "唯一" in result["error"]
     assert "计算失败" not in result["error"]
@@ -360,4 +360,4 @@ def test_dead_code_and_fields_are_gone():
     assert not hasattr(instance, "spent_unique")
     manager = CombatHookManager()
     assert all(type(hook).__name__ != "BifenglingHook" for hook in manager._hooks)
-    assert manager.apply_dodge(Entity("甲", "轮回者"), None) == {}
+    assert not hasattr(manager, "apply_dodge")

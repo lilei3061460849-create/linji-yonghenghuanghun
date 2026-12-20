@@ -144,11 +144,36 @@ def test_one_area_effect_queues_every_eligible_monster():
 def test_complete_blood_limit_change_checks_after_clamp_and_death():
     e = _ready_combat(_engine("queue_limit_change"))
     m = monster("血限增长")
-    m.blood_limit = 95
+    m.blood_limit, m.current_hp = 95, 18
     e.state.enemies[:] = [m]
     result = e.combat._apply_blood_limit_change(m, 1, "血限增长", "up")
     assert result["applied"] == 1 and result["redemption"]["type"] == "redemption"
-    assert m.blood_limit == 96 and m.current_hp == 20 and m.departure_reason == "救赎"
+    assert m.blood_limit == 96 and m.current_hp == 19 and m.departure_reason == "救赎"
+
+
+def test_blood_limit_growth_syncs_hp_without_healing_or_loss_reactions():
+    from unittest.mock import patch
+
+    e = _ready_combat(_engine("blood_limit_gain_sync"))
+    target = monster("同步增血限")
+    target.blood_limit, target.current_hp = 90, 40
+    target.total_healed = 12
+    target.hp_lost_this_round = 3
+    target.hp_lost_this_battle = 9
+    target._hp_loss_events = [{"amount": 3, "source": "before"}]
+    before_loss_events = list(target._hp_loss_events)
+    e.state.enemies[:] = [target]
+
+    with patch.object(e.combat, "_fire_after_life_lost",
+                      wraps=e.combat._fire_after_life_lost) as after_life_lost:
+        result = e.combat._apply_blood_limit_change(target, 7, "增限测试", "up")
+
+    assert result["applied"] == 7
+    assert (target.blood_limit, target.current_hp) == (97, 47)
+    assert target.total_healed == 12, "血限增益同步不是回复，不计入累计治疗"
+    assert (target.hp_lost_this_round, target.hp_lost_this_battle) == (3, 9)
+    assert target._hp_loss_events == before_loss_events
+    assert after_life_lost.call_count == 0
 
 
 def test_lethal_blood_limit_change_is_death_not_redemption():
@@ -160,7 +185,8 @@ def test_lethal_blood_limit_change_is_death_not_redemption():
     assert not m.is_departed and not e.state.pending_redemption
 
 
-def test_chuyong_checks_redemption_after_both_values_are_synced():
+def test_chuyong_checks_after_sync_without_loss_reactions():
+    from unittest.mock import patch
     from engine.models import StatusEffect
     e = _ready_combat(_engine("queue_chuyong"))
     caster = e.state.player
@@ -170,10 +196,23 @@ def test_chuyong_checks_redemption_after_both_values_are_synced():
     e.state.enemies[:] = [m]
     m.add_status(StatusEffect(name="初拥", value=1, remaining_rounds=2,
                               effect_data={"caster_id": caster.runtime_id}))
-    assert e.combat._sync_chuyong(m)
+    m.add_status(StatusEffect(name="脆弱", value=2, remaining_rounds=3, source="test"))
+    m.hp_lost_this_round, m.hp_lost_this_battle = 4, 11
+    m._hp_loss_events = [{"amount": 4, "source": "before"}]
+    before_loss_events = list(m._hp_loss_events)
+    e.combat._bind_hp_hook(m)
+
+    with patch.object(e.combat, "_fire_after_life_lost",
+                      wraps=e.combat._fire_after_life_lost) as after_life_lost:
+        assert e.combat._sync_chuyong(m)
+
     assert (m.blood_limit, m.current_hp) == (100, 20)
     assert m.departure_reason == "救赎"
     assert e.state.pending_redemption["runtime_id"] == m.runtime_id
+    assert after_life_lost.call_count == 0, "初拥关系同步不是失血"
+    assert m.get_status_value("脆弱") == 2, "关系同步不能消费真实失血才消耗的脆弱"
+    assert (m.hp_lost_this_round, m.hp_lost_this_battle) == (4, 11)
+    assert m._hp_loss_events == before_loss_events
 
 
 def test_mutation_verb_triggers_redemption_only_at_eligible_boundary():
@@ -241,11 +280,11 @@ def test_bingbian_blood_relief_interrupts_before_mutation_cost():
     from tests.test_task8_new_daowen import _player_with, monster as make_monster, cast
     e, combat, player = _player_with("病变")
     m = make_monster(e, hp=100, name="血限转换")
-    m.blood_limit, m.current_hp, m.mutation_count = 95, 20, 49
+    m.blood_limit, m.current_hp, m.mutation_count = 95, 18, 49
     m.attack_count = m.attack_power = 1
     m.reversible_cost_layers["血限"] = 1
     result = cast(combat, player, "病变", 1, target=m, from_kind="血限", to_kind="异变")
-    assert m.blood_limit == 96 and m.mutation_count == 49
+    assert m.blood_limit == 96 and m.current_hp == 19 and m.mutation_count == 49
     assert m.reversible_cost_layers["血限"] == 0
     assert m.departure_reason == "救赎"
     assert any(effect["type"] == "cost_conversion_interrupted" for effect in result["effects"])
@@ -299,10 +338,10 @@ def test_atomic_blood_increase_effect_queues_each_monster():
     from tests.test_task8_new_daowen import _player_with, monster as make_monster
     e, combat, player = _player_with("庇护")
     target = make_monster(e, hp=100, name="增血限")
-    target.blood_limit, target.current_hp = 95, 20
+    target.blood_limit, target.current_hp = 95, 18
     target.attack_count = target.attack_power = 1
     result = combat.apply_daowen_effect("测试", {"x": 1, "blood_limit_increase": 1}, player, target)
-    assert target.blood_limit == 96 and target.departure_reason == "救赎"
+    assert target.blood_limit == 96 and target.current_hp == 19 and target.departure_reason == "救赎"
     assert any(effect["type"] == "redemption" for effect in result["effects"])
 
 
@@ -342,11 +381,19 @@ def test_restored_borrowed_corpse_snapshot_checks_after_all_fields():
     e = _ready_combat(_engine("jieshi_redemption"))
     m = monster("还原")
     m.blood_limit = 95
-    m._jieshi_snapshot = {"blood_limit": 100, "mana_limit": 4, "speed_limit": 2,
-                          "attack_count": 1, "attack_power": 1}
+    m.current_hp = 70  # borrowed body value; the saved pre-borrow HP was 20
+    m.mana_limit = 3
+    m.current_mana = 2
+    m.attack_count, m.attack_power = 4, 6
+    m.speed_limit, m.current_speed = 7, 5
+    m._jieshi_snapshot = {"blood_limit": 100, "current_hp": 20,
+                          "mana_limit": 4, "current_mana": 1,
+                          "speed_limit": 2, "attack_count": 1, "attack_power": 1}
     e.state.enemies[:] = [m]
     effects = e.combat._settle_daowen_status_expiry(m, ["借尸"])
-    assert (m.blood_limit, m.current_hp, m.mana_limit, m.speed_limit) == (100, 20, 4, 2)
+    assert (m.blood_limit, m.current_hp, m.mana_limit, m.current_mana) == (100, 20, 4, 1)
+    assert (m.speed_limit, m.current_speed, m.attack_count, m.attack_power) == (7, 5, 4, 6), \
+        "旧快照中的速限/攻击字段不得再覆盖规则未借用的面板"
     assert m.departure_reason == "救赎"
     assert [effect["type"] for effect in effects] == ["jieshi_expired", "redemption"]
 
@@ -462,7 +509,8 @@ def test_compound_wave_isolates_queued_candidate_and_keeps_other_shares():
                  "attack_boost": 4}, e.state.player, queued)
     assert e.combat.is_redemption_pending(queued)
     assert queued.mutation_count == 49 and queued.blood_limit == 100 and queued.attack_power == 1
-    assert other.mutation_count == 49 and other.blood_limit == 105 and other.attack_power == 3
+    assert other.mutation_count == 49 and other.blood_limit == 105 and other.current_hp == 85
+    assert other.attack_power == 3
 
 
 def test_evolution_mutation_cost_checks_before_borrowing(monkeypatch):
@@ -695,7 +743,7 @@ def test_bingbian_relief_updates_ledger_before_redemption(monkeypatch):
     from tests.test_task8_new_daowen import _player_with, monster as make_monster, cast
     e, combat, player = _player_with("病变")
     m = make_monster(e, hp=100, name="转换账本")
-    m.blood_limit, m.current_hp, m.mutation_count = 95, 20, 49
+    m.blood_limit, m.current_hp, m.mutation_count = 95, 18, 49
     m.attack_count = m.attack_power = 1
     m.reversible_cost_layers["血限"] = 1
     real_check = combat.check_redemption
@@ -708,6 +756,7 @@ def test_bingbian_relief_updates_ledger_before_redemption(monkeypatch):
     monkeypatch.setattr(combat, "check_redemption", check)
     cast(combat, player, "病变", 1, target=m, from_kind="血限", to_kind="异变")
     assert observed == [(0, 49)] and m.departure_reason == "救赎"
+    assert (m.blood_limit, m.current_hp) == (96, 19)
 
 
 def test_compound_heal_redeems_before_following_mutation_and_shield():

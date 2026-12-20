@@ -70,7 +70,7 @@ def test_fragile_repeats_player_hp_loss_without_manual_hook_binding(engine):
                cost_formula="2X", effect_formula=""), x_value=0, x_free=True)
     p.current_mana = 50
     cast = engine.execute_action("use_daowen", {
-        "daowen_name": "脆弱", "x": 2, "target": p.name, "dodge": False})
+        "daowen_name": "脆弱", "x": 2, "target": p.name, })
     assert cast["success"], cast.get("error")
     hp0 = p.current_hp
     engine.combat._apply_hostile_damage(p, 3, source=foe)

@@ -11,6 +11,7 @@ pytest 风格测试 - 真龙之心（龙心谷终音法器，代价累积 + 8 �
 """
 import os
 import sys
+from unittest.mock import patch
 
 from tests.setup_support import begin_round, finish_initial_daowen
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -128,8 +129,40 @@ def test_dragon_bloodline_instakills_monsters_and_doubles_nonmonster_damage():
 
     non_monster = Entity(name="敌方轮回者", entity_type="轮回者", blood_limit=100, current_hp=100)
     player.current_mana = 5   # 上一击【阴阳】X=1 耗了 1 法力，钉回攻力 5 再验翻倍
-    dmg = engine.combat.resolve_attack(player, non_monster, is_must_hit=True)
+    dmg = engine.combat.resolve_attack(player, non_monster)
     assert dmg["damage_dealt"] == 10, "龙族血脉翻倍：攻力(当前法力)5×2"
+
+
+def test_dragon_bloodline_execute_does_not_emit_a_second_life_loss():
+    """斩杀是命零效果，不把剩余生命差额再当作一笔失血/反应。"""
+    engine = _new_engine(dbsuffix="bloodline_no_double_loss")
+    player = engine.state.player
+    _with_heart(engine)
+    engine.execute_action("unlock_dragon_trait", {"trait": "龙族血脉"})
+    engine.execute_action("battle_start", {})
+    assert begin_round(engine)["success"]
+    monster = engine.state.enemies[0]
+    monster.relics.clear()
+    monster.status_effects.clear()
+    monster.blood_limit = 500
+    monster.current_hp = 500
+
+    with patch.object(engine.combat, "_fire_after_life_lost",
+                      wraps=engine.combat._fire_after_life_lost) as after_life_lost:
+        detail = engine.combat._apply_hostile_damage(monster, 5, source=player, ctx={
+            "timing": "player_action", "source": "测试伤害", "source_type": "test",
+            "actor": player, "target": monster, "mechanic": "damage",
+            "subtype": "test_damage", "amount": 5, "tags": {"test"},
+        })
+
+    assert detail["dragon_bloodline_kill"] is True
+    assert detail["actual_damage"] == 5
+    assert monster.current_hp == 0 and not monster.is_alive
+    assert monster._death_triggers_emitted
+    assert [event["amount"] for event in monster._hp_loss_events] == [5]
+    assert monster.hp_lost_this_round == 5
+    assert after_life_lost.call_count == 1, \
+        "实际伤害结算一次失血反应；龙族血脉的额外命零不得再触发第二次"
 
 
 # ========================================================================
@@ -192,7 +225,7 @@ def test_dragon_claw_doubles_attack_power():
 # ========================================================================
 
 def test_dragon_breath_deals_10_times_round_damage_before_each_monster_acts():
-    """正常路径：所有敌方目标行动前，受到10×当前回合数的必中伤害"""
+    """正常路径：所有敌方目标行动前，受到10×当前回合数的伤害"""
     engine = _new_engine(dbsuffix="breath")
     _with_heart(engine)
     engine.execute_action("unlock_dragon_trait", {"trait": "龙息"})
@@ -242,7 +275,7 @@ def test_dragon_body_passively_caps_single_hit_at_10():
                    attack_power=999, attack_count=1)
     engine.state.enemies.append(heavy)
     hp_before = player.current_hp
-    result = engine.combat.resolve_attack(heavy, player, is_must_hit=True)
+    result = engine.combat.resolve_attack(heavy, player)
     assert result["damage_dealt"] == 10
     assert player.current_hp == hp_before - 10
 
@@ -261,7 +294,7 @@ def test_dragon_body_boundary_leaves_small_hits_untouched():
                    attack_power=7, attack_count=1)
     engine.state.enemies.append(light)
     hp_before = player.current_hp
-    result = engine.combat.resolve_attack(light, player, is_must_hit=True)
+    result = engine.combat.resolve_attack(light, player)
     assert result["damage_dealt"] == 7
     assert player.current_hp == hp_before - 7
 

@@ -2,7 +2,7 @@
 
 事故:守擂方(敌方轮回者)持激活【共罪】时,引擎要求玩家每回始显式提交
 "对手共罪"决策;sim 从不构建该键 → round_start 永远失败 → 双 0 法力
-空转 598 步 → 30s 超时判卫冕。同时补:死锁防护、守擂攻击的闪避中继。
+空转 598 步 → 30s 超时判卫冕。同时覆盖死锁防护与已废止防御提交不再影响守擂攻击。
 """
 import os
 import sys
@@ -138,34 +138,31 @@ def test_duel_round_start_failure_is_explicit(tmp_path):
     assert "回始提交失败" in r["reason"], r
 
 
-def test_lord_attack_relays_challenger_dodge(tmp_path):
-    """守擂攻击必须代挑战者按 choose_dodge 声明闪避(修复 PvP 从不闪避)。"""
-    from engine.ai_tactics import choose_dodge
+def test_lord_attack_resolves_without_retired_dodge_response(tmp_path):
+    """守擂攻击正常结算；不再调用闪避选择器或扣除目标速度。"""
     from sim.duel_pvp import _resolve_opponent_one
-    e = _duel_engine(tmp_path, lord_relics=(), lord_daowen=(), lord_hp=36)
+    e = _duel_engine(tmp_path, lord_relics=(), lord_daowen=(), lord_hp=36,
+                     challenger_hp=30)
     lord = e.state.enemies[0]
-    arm_attacker(lord)  # 裁定 B：守擂者要能攻击（【太极】＋出手 2）
-    # 轮回者攻次=当前速度、攻力=当前法力：写面板无效
-    lord.current_speed, lord.current_mana = 4, 5     # 每击5伤 ≥ 闪避阈值(max(3,3.6)=4)
+    arm_attacker(lord)
+    lord.current_speed, lord.current_mana = 4, 5
     e.execute_action("round_start", {"relic_choices": {}})
-    e.state.duel_turn = "opponent_side"               # 出手权交守擂(引擎按轮次校验)
-    e.state.player.current_speed = 8                 # 有速度可闪
+    e.state.duel_turn = "opponent_side"
+    p = e.state.player
+    p.current_speed = 8
+    before_hp, before_speed = p.current_hp, p.current_speed
     log = []
     acted = _resolve_opponent_one(e, log)
-    assert acted, "守擂应能普攻"
-    assert "被闪避" in log[-1], f"4击×5伤应触发挑战者闪避声明: {log}"
+    assert acted, "守擂应能完成一步行动"
+    assert p.current_hp < before_hp
+    assert p.current_speed == before_speed
 
 
-def test_choose_dodge_budget_still_gates(tmp_path):
-    """闪避中继仍受 choose_dodge 预算约束:低伤不打断、无速度不闪。"""
-    from engine.ai_tactics import choose_dodge
-    e = _duel_engine(tmp_path)
-    e.execute_action("round_start", {"relic_choices": {}})
-    e.state.player.current_speed = 0
-    assert choose_dodge(e, 20) is False, "无速度不得闪避"
-    e.state.player.current_speed = 8
-    assert choose_dodge(e, 1) is False, "1 点伤害低于阈值不应浪费速度闪避"
-    assert choose_dodge(e, 12) is True, "高伤命中应当闪避"
+def test_ai_has_no_retired_dodge_budget_helper():
+    """旧闪避启发式不再暴露速度门槛或白嫖机制。"""
+    from engine import ai_rules, ai_tactics
+    assert not hasattr(ai_rules, "choose_dodge")
+    assert not hasattr(ai_tactics, "choose_dodge")
 
 
 def test_zero_mana_lord_sculptured_before_mediocrity(tmp_path):

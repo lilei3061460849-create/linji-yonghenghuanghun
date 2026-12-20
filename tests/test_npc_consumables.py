@@ -100,10 +100,10 @@ def test_wanjunyin_owned_by_npc_and_never_borrowed_from_player():
     npc.consumables = [item("万钧印")]
     assert combat._wanjunyin_holder(npc)
     # 按物品索引=持有者选择：不显式请求（wanjunyin=True）不改道、不耗耐久。
-    combat.resolve_attack(combat.state.player, npc, dodge=False, 
+    combat.resolve_attack(combat.state.player, npc,
                           spell_choices={"before": {}, "after": {}})
     assert npc.consumables[0].current_uses == 2
-    combat.resolve_attack(combat.state.player, npc, dodge=False, 
+    combat.resolve_attack(combat.state.player, npc,
                           spell_choices={"before": {}, "after": {}},
                           wanjunyin=True)
     assert npc.consumables[0].current_uses == 1
@@ -150,7 +150,7 @@ def monster_submission():
     # 交替出手：一次提交＝一个行动（发放道纹时不再捆绑攻击组）；
     # 消耗品在怪物真正出手时自动结算，与提交的是攻击还是道纹无关。
     choice = {"actor_ref": ref,
-              "daowen": {"name": "烁金", "dodge": False, "blood_shadow": False,
+              "daowen": {"name": "烁金",
                          "trigger_spell_choices": {}, "target_ref": "player:0"},
               "attack_actions": []}
     return e, prep, choice
@@ -187,7 +187,7 @@ def test_monster_item_failure_rolls_back_item_damage_and_resources(monkeypatch):
     assert result["success"], result
 
 
-def test_map_npc_vs_npc_uses_actual_world_hostility(tmp_path):
+def test_map_npc_vs_npc_does_not_use_world_attack_bypass(tmp_path):
     from engine.api import GameEngine
     from engine.world import WorldState, WorldClock, WorldActorState
     from tests.test_open_world import _open_map
@@ -197,16 +197,21 @@ def test_map_npc_vs_npc_uses_actual_world_hostility(tmp_path):
     a = Entity("A", "轮回者", blood_limit=100, current_hp=100)
     b = Entity("B", "怪物", blood_limit=20, current_hp=20)
     a.consumables = [item("反怪物电击枪")]
-    e.state.enemies = [a, b]  # same combat-side list, but hostile *world* factions
+    e.state.enemies = [a, b]
     world = WorldState(clock=WorldClock(), map=_open_map())
     for entity, kind, faction, pos in [(e.state.player, "player", "player", (1, 1)),
                                        (a, "enemy", "enemy", (3, 3)), (b, "enemy", "monster", (4, 3))]:
         world.add_actor(WorldActorState(entity.runtime_id, entity.name, kind, *pos, faction=faction))
-    encounter = world.start_encounter([a.runtime_id, b.runtime_id], (4, 3))
+    assert world.detect_adjacent_encounters() == []
+
+    before_a, before_b = a.current_hp, b.current_hp
     e._resolve_world_npc_encounters(world)
-    assert not b.is_alive and not encounter.active
-    assert a.consumables[0].current_uses == 1 and e.state.player.current_hp == 100
-    assert any(log["type"] == "npc_consumable_used" for log in world.event_log)
+    assert a.is_alive and b.is_alive
+    assert (a.current_hp, b.current_hp) == (before_a, before_b)
+    assert a.consumables[0].current_uses == 2
+    assert e.state.player.current_hp == 100
+    assert not any(log["type"] in {"npc_skirmish_attack", "npc_consumable_used"}
+                   for log in world.event_log)
 
 
 def test_npc_consumption_survives_entity_save_encoding(tmp_path):

@@ -104,8 +104,6 @@ class DaoWenEngine:
         "血限": lambda state: state.get("blood_limit", math.inf),   # 0≤X≤当前血限
         "枯竭": lambda state: state.get("mana_limit", math.inf),    # 0≤X≤当前法限
         "法限": lambda state: state.get("mana_limit", math.inf),     # 0≤X≤当前法限
-        "速限": lambda state: state.get("speed_limit", math.inf),   # 0≤X≤当前速限
-        "速度": lambda state: state.get("current_speed", math.inf), # 0≤X≤当前速度
         "失忆": lambda state: state.get("daowen_count", math.inf),  # 0≤X≤当前道纹数量
         "异变": lambda state: 50,                # 0≤X≤50
     }
@@ -257,10 +255,10 @@ class DaoWenEngine:
                         f"{target_name}额外支付{x}倍相同资源，持续{x}"),
         }
 
-    # 怜悯可封锁的支付途径 = 道纹能用的一切支付途径（资源 + 特殊机制代价 + 攻击力）。
+    # 怜悯可封锁的支付途径 = 现行资源 + 特殊机制代价。
     PAYABLE_TYPES = tuple(sorted(set(RESOURCE_TYPES) | {
         CostType.EXHAUST.value, CostType.AMNESIA.value,
-        CostType.MUTATION.value, CostType.COOLDOWN.value, "攻击力"}))
+        CostType.MUTATION.value, CostType.COOLDOWN.value}))
 
     @staticmethod
     def calculate_lianmin(x: int, target: Entity = None, blocked_type: str = "法力") -> dict:
@@ -525,10 +523,11 @@ class DaoWenEngine:
 
     @staticmethod
     def calculate_bizhong(x: int, target: Entity = None) -> dict:
-        """必中X：支付：异变X。使[目标]回合外无法发动道纹，持续X。
+        """必中X：支付：异变X。只封锁[目标]回合外主动发动道纹，持续X。
 
-        2026-12-13 用户裁定：必中改为持续状态（持续X），不再按选中次数消耗；
-        只封锁目标回合外发动道纹，不封锁闪避等其他回合外反制手段，不穿透庇护。
+        2026-12-13 用户裁定：必中是目标侧持续状态，不按选中次数扣减；
+        以发动道纹步骤构成的回合外反应法术也受限，非道纹类回合外响应不一概封锁。
+        自动触发与预存状态照常结算。
         """
         target_name = target.name if target is not None else "未选定目标"
         return {
@@ -537,7 +536,7 @@ class DaoWenEngine:
             "cost_type": CostType.MUTATION.value,
             "cost_mutation": x,
             "duration": x,
-            "summary": f"异变+{x}，使{target_name}回合外无法发动道纹，持续{x}"
+            "summary": f"异变+{x}，仅封锁{target_name}回合外主动发动道纹，持续{x}"
         }
     
 
@@ -751,6 +750,7 @@ class DaoWenEngine:
           * 层数用之不尽的余量保留在实体上（`escape_layers`），未达门槛时
             不脱离、层数累计，下次发动可继续叠加。
           * X 是层数而非法力倍率：支付法力X 换 X 层。
+          * `enemy_top_mana_limit` 是发动时的计算快照；效果结算仍从当前战斗状态重算门槛。
         """
         target_name = target.name if target is not None else "未选定目标"
         return {
@@ -1218,7 +1218,7 @@ class DaoWenEngine:
 
     @staticmethod
     def calculate_jieshi(x: int, target: Entity = None, corpse_name: str = "") -> dict:
-        """借尸X：支付：法力5X。使[目标]的三限与当前属性变为场上1具尸体的三限与生前属性，持续X。"""
+        """借尸X：支付：法力5X。使[目标]的[法限]、[血限]、当前法力与当前生命变为场上1具尸体生前对应数值，持续X。"""
         if x < 1:
             raise ValueError("X必须为正整数")
         target_name = target.name if target is not None else "未选定目标"
@@ -1226,7 +1226,7 @@ class DaoWenEngine:
             "dao_wen": "借尸", "x": x,
             "cost_type": CostType.MANA.value, "cost": 5 * x,
             "borrow_corpse_name": str(corpse_name or ""), "duration": x,
-            "summary": f"支付：法力{5 * x}，使{target_name}的三限与当前属性变为一具尸体的生前数值，持续{x}",
+            "summary": f"支付：法力{5 * x}，使{target_name}的[法限]、[血限]、当前法力与当前生命变为一具尸体生前的对应数值，持续{x}",
         }
 
     @staticmethod

@@ -51,8 +51,7 @@ def _cast(engine, actor_ref, flow, target_ref, xs):
 def _daowen(engine, actor_ref, target_ref, name="杀伐", x=1):
     return engine.execute_action("use_daowen", {
         "actor_ref": actor_ref, "daowen_name": name, "x": x,
-        "target_ref": target_ref, "dodge": False, "blood_shadow": False,
-        "trigger_spell_choices": {},
+        "target_ref": target_ref, "trigger_spell_choices": {},
     })
 
 
@@ -151,8 +150,7 @@ def test_counter_kill_interrupts_caster_without_charging_dead_actor():
     # 走法术窗口内敌方优先权的道纹入口。
     killed = engine.execute_action("use_daowen", {
         "actor_ref": "enemy:0", "daowen_name": "杀伐", "x": 4,
-        "target_ref": "player:0", "dodge": False, "blood_shadow": False,
-        "trigger_spell_choices": {}})
+        "target_ref": "player:0", "trigger_spell_choices": {}})
     assert killed["success"], killed
     assert not player.is_alive
     assert killed["spell_progress"][-1]["execution_status"] == "interrupted"

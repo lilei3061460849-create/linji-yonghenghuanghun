@@ -32,7 +32,6 @@ import argparse
 import contextlib
 import datetime as dt
 import json
-import math
 import multiprocessing as mp
 import os
 import shutil
@@ -51,13 +50,16 @@ import sim.build_learner as build_learner
 import tests.setup_support as setup_support
 from sim.build_learner import _play
 from sim.relic_winrate import BenchmarkAI
+from sim.audit_monsters import (
+    TIER1_MONSTER_ATTRIBUTE_BUDGET,
+    panel_cost,
+    tier1_monsters,
+)
 
 TARGET_RELIC = "承露盏"
 INITIAL_DAOWEN = "杀伐"
-# 一阶怪物面板口径（唯一事实源见 sim/audit_monsters.py）：
-# 2026-09-14 曾试压到 35 点，改回 60 点并原样恢复 60 点时代的 36 只面板。
-# 本文件只做结果标注，不参与战斗结算；跑完请用 `python sim/audit_monsters.py` 复核面板合规。
-TIER1_MONSTER_ATTRIBUTE_BUDGET = 60
+# 一阶怪物面板预算只读 sim/audit_monsters.py；历史面板数值另由审计脚本复核。
+# 本文件只做结果标注，不参与战斗结算。
 ATTRS = {"blood_points": 7, "speed_points": 6, "mana_points": 12}
 REGION = "龙心谷"
 RESONANCE = "反转"
@@ -79,16 +81,14 @@ _ORIGINAL_CHOOSE = build_learner.choose_pre_battle
 def _assert_panel_budget_matches_docs() -> int:
     """口径哨兵：结果里标注的一阶面板预算必须等于真面板的最大成本。
 
-    2026-09-15 教训：本文件曾把预算写死成 35，于是 60 点池的复测产物里同时出现
-    60 与 35 两个口径。现在改为真解析 36 只一阶面板，标注预算与实际不符就直接拒绝跑。
+    2026-09-15 教训：本文件曾把预算标签写死，导致结果标注与怪物面板事实源漂移。
+    现在预算上限直接读取 sim/audit_monsters.py，并解析36只一阶面板复核。
     """
-    import sim.balance_sim as balance_sim
-    monsters = [m for m in balance_sim.parse_monsters()
-                if m["region"] in {"扭曲都市", "罪孽都市", "龙心谷"}]
+    monsters = tier1_monsters()
     if len(monsters) != 36:
         raise SystemExit(f"一阶怪物池应解析出36只，实得{len(monsters)}；先跑 python sim/audit_monsters.py")
-    def _cost(m: dict) -> int:
-        return math.ceil(m["hp"] / 6) + 2 * m["ac"] + 2 * m["ap"]
+    def _cost(monster: dict) -> int:
+        return panel_cost(monster["blood_limit"], monster["mana_limit"])
     top = max(monsters, key=_cost)
     if _cost(top) > TIER1_MONSTER_ATTRIBUTE_BUDGET:
         raise SystemExit(
@@ -314,13 +314,12 @@ def main() -> None:
             "definition": "valid run; pve7=7场PvE完成；full_win=_play won=True（包含最终死斗）",
             "tier1_panel_budget": TIER1_MONSTER_ATTRIBUTE_BUDGET,
             "tier1_panel_max_cost": top_cost,
-            "tier1_panel_note": ("恢复60点：原样恢复60点时代的36只面板，"
-                                 "9只单段高攻怪血限-6以合规；口径见 sim/audit_monsters.py"),
+            "tier1_panel_note": ("一阶怪物预算50点；面板成本公式与合规性见 sim/audit_monsters.py"),
         },
         "fixed_config": {
             "relic": TARGET_RELIC,
             "tier1_monster_attribute_budget": TIER1_MONSTER_ATTRIBUTE_BUDGET,
-            "monster_attribute_pricing_formula": "ceil(血限/6)+2×攻击次数+2×攻击力",
+            "monster_attribute_pricing_formula": "ceil(血限/6)+2×法限",
             "attributes": ATTRS,
             "initial_daowen": INITIAL_DAOWEN, "learn": LEARN,
             "spell": BLOOD_SPLASH, "region": REGION,

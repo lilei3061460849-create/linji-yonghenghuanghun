@@ -141,8 +141,8 @@ def test_battle_report_renders_retreat_line():
     from engine import battle_report as BR
     lines = BR.format_monster_hits(3, [{
         "attacker": "碎岩鸮", "target": "岩行者", "hit_index": 2, "hit_total": 2,
-        "new_action": False, "dodge_attempted": False, "dodge_success": False,
-        "damage_dealt": 0, "hp_lost": 0, "target_died": False, "target_hp_after": 5,
+        "new_action": False, "damage_dealt": 0, "hp_lost": 0,
+        "target_died": False, "target_hp_after": 5,
         "retreated": True,
     }])
     assert any("撤退" in l and "保留当前生命5" in l for l in lines), lines
@@ -154,7 +154,7 @@ def test_combat_detail_passes_retreat_flag():
     st, ally = _state_with_ally(ally_hp=5)
     c = _combat(st)
     # 2026-12-13 裁定：血影已删除。
-    r = c.resolve_attack(st.enemies[0], ally, hit_index=1, dodge=False,
+    r = c.resolve_attack(st.enemies[0], ally, hit_index=1,
                          spell_choices={"before": {}, "after": {}})
     assert r.get("retreated") is True, f"应透传撤退标记，实{r}"
     assert r["damage_dealt"] == 0

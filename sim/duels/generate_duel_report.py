@@ -16,6 +16,7 @@
    - 战术风格：无所求上限成长、加害裂变倍增、卖血叠逆鳞、活血自愈反击、岩行者背负掩护！
 
 3. 第8场死斗：真正的双雄不对称机制大对撞！
+历史示例：以下固定叙事记录旧版本对局，包含后来废止或调整的规则与角色能力；它不是当前规则、引擎实测或平衡证据。
 """
 
 # --- 2026-11-04：脚本放进子目录后，不再靠"往上数几层"猜仓库根 ---
@@ -544,10 +545,12 @@ def run_full_reincarnation_with_duel(seed=42):
     battle_blocks.append("\n".join(d_lines))
 
     # -------------------------------------------------------------
-    # 步骤 4：生成正式权威战报《报告.md》
+    # 步骤 4：生成历史示例战报《报告.md》
     # -------------------------------------------------------------
     header = """# 战报
 
+> **历史示例，非当前规则或引擎实测。** 固定叙事基于旧版本机制，不用于当前玩法解释、平衡判断或审计。
+>
 > **本文件只保留最新一次轮回记录。** 新的完整轮回写入后覆盖旧记录；不得用 `sim/pick_best_report.py` / TacticalAI 批量评选覆盖本文件。
 >
 > 格式遵循 推演规范《六、战斗推演格式》与 AI 知识库七步原子时序切片管道：逐回合、逐次出手，禁止概括、跳过或合并结算。本局全程通过 GameEngine.execute_action 逐步手操点选，数值逐条取自引擎真实返回值（无推断、无口胡）。
@@ -563,7 +566,7 @@ def run_full_reincarnation_with_duel(seed=42):
         f.write(final_md)
 
     e._finalize_victory_seal()
-    print(f"Authoritative 报告.md written successfully! Total lines: {len(final_md.splitlines())}")
+    print(f"已生成历史示例《报告.md》：{len(final_md.splitlines())}行")
 
 
 if __name__ == "__main__":

@@ -58,7 +58,7 @@ def test_default_battle_attack_targets_are_player_side_only():
 
     # 行为面复核：硬把攻击目标顶成另一只怪物，必须被拒
     actor = res["actors"][0]
-    hit = {"dodge": False, "blood_shadow": False,
+    hit = {
            "spell_choices": {"before": {}, "after": {}}}
     # 一次提交只含一个行动：这里测的是攻击目标闸门，故只提交攻击组。
     rogue = {"actor_ref": actor["actor_ref"], "daowen": None,
@@ -86,7 +86,7 @@ def test_arena_ffa_lets_monsters_fight_each_other():
     # 一次提交只含一个行动。裁定 B（2026-12-02）后怪物普攻＝【太极】且 prepare
     # 恒给 base_attack_actions=0（不持太极不能攻击），打怪改走单槽道纹。
     choice = {"actor_ref": "enemy:0",
-              "daowen": {"name": "阴阳", "x": 1, "dodge": False, "blood_shadow": False,
+              "daowen": {"name": "阴阳", "x": 1,
                          "target_ref": "enemy:1"},
               "attack_actions": []}
     out = e.execute_action("resolve_monster_phase",
@@ -102,7 +102,7 @@ def test_arena_ffa_allows_single_and_full_actor_submissions():
     actor = res["actors"][0]
     # 裁定 B 后怪物普攻恒为 0 组（不持太极不能攻击）：合法单槽行动＝一个道纹。
     one = {"actor_ref": actor["actor_ref"],
-           "daowen": {"name": "阴阳", "x": 1, "dodge": False, "blood_shadow": False,
+           "daowen": {"name": "阴阳", "x": 1,
                       "target_ref": actor["attack_target_options"][0]["ref"]},
            "attack_actions": []}
     ok = e.execute_action("resolve_monster_phase", {"token": res["token"], "choices": [one]})
@@ -116,7 +116,7 @@ def test_arena_ffa_allows_single_and_full_actor_submissions():
     for a2 in res2["actors"]:
         ref2 = a2["attack_target_options"][0]["ref"]
         both.append({"actor_ref": a2["actor_ref"],
-                     "daowen": {"name": "阴阳", "x": 1, "dodge": False,
+                     "daowen": {"name": "阴阳", "x": 1,
                                 "target_ref": ref2},
                      "attack_actions": []})
     out2 = e2.execute_action("resolve_monster_phase", {"token": res2["token"], "choices": both})
@@ -153,7 +153,7 @@ def _free_env(n=2):
 
 
 def _hit(ref):
-    return {"dodge": False, "blood_shadow": False,
+    return {
             "spell_choices": {"before": {}, "after": {}}, "target_ref": ref}
 
 
@@ -184,7 +184,7 @@ def test_free_actions_switch_no_longer_allows_bundled_submission():
     hits = max(1, a["base_hits_per_attack"])
 
     def dao(o):
-        cand = {"name": o["name"], "x": 1, "dodge": False, "blood_shadow": False}
+        cand = {"name": o["name"], "x": 1,  }
         if o["name"] == "变形":
             cand["identity"] = "怪物"
         if o.get("requires_target"):
@@ -233,7 +233,7 @@ def test_free_actions_round_advances_even_without_attacks():
         opts = actor["daowen_options"]
         assert opts, "测试怪应当有合法道纹"
         target_ref = actor["attack_target_options"][0]["ref"]
-        dx = {"name": opts[0]["name"], "x": 1, "dodge": False, "blood_shadow": False}
+        dx = {"name": opts[0]["name"], "x": 1,  }
         if opts[0]["name"] == "变形":
             dx["identity"] = "怪物"
         if opts[0].get("requires_target"):
@@ -260,7 +260,7 @@ def test_single_action_contract_rejects_bundling_without_any_switch():
     ref = a["attack_target_options"][0]["ref"]
     ok = e.execute_action("resolve_monster_phase", {"token": res["token"], "choices": [
         {"actor_ref": "enemy:0",
-         "daowen": {"name": "阴阳", "x": 1, "dodge": False, "blood_shadow": False,
+         "daowen": {"name": "阴阳", "x": 1,
                     "target_ref": ref},
          "attack_actions": []}]})
     assert ok["success"], ok.get("error")
@@ -269,7 +269,7 @@ def test_single_action_contract_rejects_bundling_without_any_switch():
     res2 = _prepare(e2)
     a2 = next(x for x in res2["actors"] if x["actor_ref"] == "enemy:0")
     ref2 = a2["attack_target_options"][0]["ref"]
-    dx = {"name": "阴阳", "x": 1, "dodge": False, "blood_shadow": False,
+    dx = {"name": "阴阳", "x": 1,
           "target_ref": ref2}
     out = e2.execute_action("resolve_monster_phase", {"token": res2["token"], "choices": [
         {"actor_ref": "enemy:0", "daowen": dx,

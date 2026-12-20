@@ -110,7 +110,7 @@ def test_x_zero_is_a_legal_decline():
     mana, used, shield = p.current_mana, p.actions_used_this_round, p.shield
     r = engine.execute_action("use_daowen", {
         "daowen_name": "庇护", "x": 0, "target_ref": "player:0",
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+          "trigger_spell_choices": {},
     })
     assert r["success"] is True, r.get("error")
     assert r.get("skipped") is True
@@ -130,12 +130,12 @@ def test_x_zero_on_cooldown_daowen_is_still_declinable():
     p.dao_wen["庇护"] = inst
     r = engine.execute_action("use_daowen", {
         "daowen_name": "庇护", "x": 0, "target_ref": "player:0",
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+          "trigger_spell_choices": {},
     })
     assert r["success"] is True and r.get("skipped") is True
     r2 = engine.execute_action("use_daowen", {
         "daowen_name": "庇护", "x": 1, "target_ref": "player:0",
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+          "trigger_spell_choices": {},
     })
     assert r2["success"] is False, "冷却中的道纹正常发动仍应被拒"
 
@@ -145,7 +145,7 @@ def test_x_zero_unheld_daowen_still_rejected():
     engine = _engine("x0_unheld")
     r = engine.execute_action("use_daowen", {
         "daowen_name": "根本没学过的道纹", "x": 0, "target_ref": "player:0",
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+          "trigger_spell_choices": {},
     })
     assert r["success"] is False
     assert "未持有道纹" in r["error"]
@@ -162,7 +162,7 @@ def test_negative_and_bool_x_still_rejected():
     for bad in (-1, True):
         r = engine.execute_action("use_daowen", {
             "daowen_name": "庇护", "x": bad, "target_ref": "player:0",
-            "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+              "trigger_spell_choices": {},
         })
         assert r["success"] is False, f"X={bad!r} 必须被拒"
         assert "X必须≥1" in r["error"]
@@ -236,7 +236,7 @@ def test_bleed_cost_death_is_tagged_self_inflicted():
     p.current_hp = 2                       # 只够付一次流血（连击1流血价2），付完即命零
     r = engine.execute_action("use_daowen", {
         "daowen_name": "连击", "x": 1, "target_ref": "enemy:0",
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+          "trigger_spell_choices": {},
     })
     assert r["success"] is True, r.get("error")
     assert not p.is_alive, "2 血付流血 2 应命零"

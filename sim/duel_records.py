@@ -230,7 +230,7 @@ def main() -> None:
     ap.add_argument("--batch-size", type=int, default=11, help="每批多少局（按挑战者分批）")
     ap.add_argument("--tag", default="B", help="批次标签前缀（矩阵=B，参考局=R）")
     ap.add_argument("--bridge", action="store_true",
-                    help="双方用遗言桥 AI（sim.legacy_mentor.LegacyAwareAI，含死斗闪避中继的现行配置）")
+                    help="双方用遗言桥 AI（sim.legacy_mentor.LegacyAwareAI，死斗行动提交适配）")
     args = ap.parse_args()
     ai_cls = None
     if args.bridge:

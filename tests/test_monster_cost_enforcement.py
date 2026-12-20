@@ -67,7 +67,7 @@ def test_monster_cooldown_daowen_sets_cooldown_and_cannot_repeat(tmp_path):
     resolved = e.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"],
         "choices": [{"actor_ref": actor["actor_ref"],
-                     "daowen": {"name": "阴阳", "x": 1, "target_ref": "player:0", "dodge": False, "blood_shadow": False},
+                     "daowen": {"name": "阴阳", "x": 1, "target_ref": "player:0"},
                      "attack_actions": []}],
     })
     assert resolved["success"], resolved
@@ -90,7 +90,7 @@ def test_monster_cooldown_daowen_sets_cooldown_and_cannot_repeat(tmp_path):
         "token": pmp2["result"]["token"],
         "choices": [{
             "actor_ref": actor2["actor_ref"],
-            "daowen": {"name": "迟滞", "target_ref": "player:0", "dodge": False, "blood_shadow": False},
+            "daowen": {"name": "迟滞", "target_ref": "player:0"},
             "attack_actions": []
         }]
     })
@@ -128,7 +128,7 @@ def test_monster_bleed_cost_daowen_deducts_monster_hp(tmp_path):
     resolved = e.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"],
         "choices": [{"actor_ref": actor["actor_ref"],
-                     "daowen": {"name": "阴阳", "x": 1, "target_ref": "player:0", "dodge": False, "blood_shadow": False},
+                     "daowen": {"name": "阴阳", "x": 1, "target_ref": "player:0"},
                      "attack_actions": []}],
     })
     assert resolved["success"], resolved
@@ -151,7 +151,7 @@ def test_monster_bleed_cost_daowen_deducts_monster_hp(tmp_path):
         "token": pmp2["result"]["token"],
         "choices": [{
             "actor_ref": actor2["actor_ref"],
-            "daowen": {"name": "连击", "target_ref": "player:0", "dodge": False, "blood_shadow": False},
+            "daowen": {"name": "连击", "target_ref": "player:0"},
             "attack_actions": []
         }]
     })
@@ -186,7 +186,7 @@ def test_monster_cannot_cast_when_hp_insufficient_for_cost(tmp_path):
         "token": pmp["result"]["token"],
         "choices": [{
             "actor_ref": actor["actor_ref"],
-            "daowen": {"name": "连击", "target_ref": "player:0", "dodge": False, "blood_shadow": False},
+            "daowen": {"name": "连击", "target_ref": "player:0"},
             "attack_actions": []
         }]
     })

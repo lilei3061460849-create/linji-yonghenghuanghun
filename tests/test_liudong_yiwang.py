@@ -34,7 +34,7 @@ def _give(entity, name, mana=None):
 
 def _cast(engine, name, x, *, source_ref="enemy:0", **extra):
     params = {"daowen_name": name, "x": x, "target_ref": source_ref,
-              "dodge": False, "blood_shadow": False, "trigger_spell_choices": {}}
+                "trigger_spell_choices": {}}
     params.update(extra)
     return engine.execute_action("use_daowen", params)
 
@@ -118,7 +118,7 @@ def test_instant_spell_liudong_uses_same_transfer_path():
     source.add_status(StatusEffect("坏死", value=2, remaining_rounds=3))
     execution = engine.combat.build_instant_execution(
         player, "发动流动X于目标", source,
-        [{"x": 1, "status_indices": [0], "flow_target_ref": "enemy:1", "dodge": False}],
+        [{"x": 1, "status_indices": [0], "flow_target_ref": "enemy:1", }],
         engine.combat._combat_entity_refs())
     results = execution.run_all()
     assert results[0].status.value == "completed"

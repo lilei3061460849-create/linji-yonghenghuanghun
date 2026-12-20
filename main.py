@@ -126,7 +126,6 @@ def print_state(engine: GameEngine):
         print(f"\n【轮回者】{player['name']}")
         print(f"  生命: {player['current_hp']}/{player['blood_limit']}")
         print(f"  法力: {player['current_mana']}/{player['mana_limit']}")
-        print(f"  速度: {player['current_speed']}/{player['speed_limit']}")
         print(f"  格挡: {player['shield']}")
         print(f"  道纹: {list(player.get('dao_wen', {}).keys())}")
     
@@ -177,13 +176,12 @@ def api_demo():
     print("=" * 60)
     
     # 1. 开局 - 分配属性
-    # 速限/法限按2属性点一档计价，必须传入偶数点数；25点未花完的部分会存入属性点池。
-    blood_points, speed_points, mana_points = 11, 8, 6
-    print(f"\n[1] 分配属性点：{blood_points}血/{speed_points}速/{mana_points}法")
+    # 开局只分配血限/法限；未分配点数保留在属性点池。
+    blood_points, mana_points = 11, 6
+    print(f"\n[1] 分配属性点：{blood_points}血/{mana_points}法")
     result = engine.execute_action("setup_attributes", {
         "name": "贾凡",
         "blood_points": blood_points,
-        "speed_points": speed_points,
         "mana_points": mana_points,
     })
     if not result.get("success"):
@@ -192,7 +190,7 @@ def api_demo():
     setup_result = result["result"]
     print(
         f"  → 血限:{setup_result['blood_limit']}, "
-        f"速限:{setup_result['speed_limit']}, 法限:{setup_result['mana_limit']}"
+        f"法限:{setup_result['mana_limit']}"
     )
     print(f"  → 出手次数: {setup_result['action_count']}")
     print(f"  → 属性点池: {setup_result['attribute_points_banked']}")
@@ -258,9 +256,9 @@ def validate_demo():
     validator = RuleValidator(db_path="data/demo_violations.db")
     engine = GameEngine()
     
-    # 正常开局：速限/法限按2属性点一档计价，开局后按遗物→道纹→残韵→副本推进。
+    # 正常开局：只分配血限/法限，开局后按遗物→道纹→残韵→副本推进。
     setup = engine.execute_action("setup_attributes", {
-        "name": "测试", "blood_points": 11, "speed_points": 8, "mana_points": 6
+        "name": "测试", "blood_points": 11, "mana_points": 6
     })
     if not setup.get("success"):
         print(f"  ✗ 开局失败：{setup.get('error', '未知错误')}")

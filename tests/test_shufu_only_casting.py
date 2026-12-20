@@ -1,10 +1,8 @@
-"""【束缚】不限制闪避与已经存在的招架状态；临时主动发动【招架】被拒绝（回归测试）。
-
-2026-12-06 用户裁定：【招架】是【庇护】的衍生道纹，作为道纹受【束缚】限制；
-但预先施加的招架状态在敌方回合生效不构成回合外行动，照常结算。
-"""
+"""【束缚】规则不再为已废止的闪避／招架机制提供例外。"""
 import os
 import sys
+
+import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -36,21 +34,13 @@ def _bind(target):
 
 
 
-def test_shufu_does_not_block_dodge():
+def test_shufu_does_not_create_a_dodge_exception():
     engine, player, target = _engine()
     _bind(target)
     speed0 = target.current_speed
-    result = engine.combat.resolve_attack(
-        player, target, hit_index=0, is_must_hit=False, dodge=True)
-    assert result.get("dodge_success") is True, result
-    assert target.current_speed == speed0 - 1
-
-
-def _grant_parry(entity):
-    from engine.models import DaoWen, DaoWenInstance
-    entity.dao_wen["招架"] = DaoWenInstance(
-        DaoWen(name="招架", formula="招架X", cost_type="消耗", cost_formula="X",
-               effect_formula=""), x_free=True)
+    with pytest.raises(TypeError, match="dodge"):
+        engine.combat.resolve_attack(player, target, hit_index=0, dodge=True)
+    assert target.current_speed == speed0
 
 
 

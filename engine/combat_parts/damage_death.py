@@ -643,16 +643,19 @@ class DamageDeathMixin:
         actor: Optional[Entity] = None, owner: Optional[Entity] = None,
         tags: Optional[set[str]] = None,
         clamp_hp: bool = True, lethal: bool = True,
+        sync_current_hp: bool = True,
     ) -> dict:
-        """血限变化的统一入口：登记账本 → 记录来源 → 生命封顶 → 统一命零判定。
+        """血限变化的统一入口：登记账本 → 增益同步生命 → 记录来源 → 封顶/命零。
 
-        数值行为与原来散落的 `_battle_delta + current_hp=min(...) + 手写命零` 完全一致，
-        只是把“来源上下文”和“命零判定”固定下来，防止再出现
-        “血限压到 0 生命却仍然 is_alive=True”的非法状态。
+        规则性血限增长按实际增加量等额抬高当前生命；这是资源同步，不是回复，
+        不计累计治疗或回复反应。关系同步、精确快照恢复等由调用方显式设置当前生命时，
+        应传 ``sync_current_hp=False``，避免把绝对值对齐误算成增益。
         """
         parent = normalize_context(ctx)
         hp_before = entity.current_hp
         applied = self._battle_delta(entity, "blood_limit", delta, source, polarity)
+        if applied > 0 and sync_current_hp:
+            entity.current_hp = max(0, int(entity.current_hp) + applied)
         bl_ctx = self._record_blood_limit_event(
             entity, applied, parent, source=source, source_type=source_type,
             subtype=subtype, actor=actor, owner=owner, tags=tags)
@@ -680,14 +683,10 @@ class DamageDeathMixin:
     def _apply_hostile_damage(self, target: Entity, amount: int,
                               damage_type: str = DamageType.NORMAL.value,
                               source: Optional[Entity] = None,
-                              ctx: Optional[EffectContext | dict] = None,
-                              parry: bool = False) -> dict:
+                              ctx: Optional[EffectContext | dict] = None) -> dict:
         """
         对target造成外部/敌对伤害的统一入口（通过 HookManager 全生命周期调度）。
         ctx 为兼容层来源上下文，不改变既有伤害结算顺序和返回核心字段。
-
-        parry=True：受击方在本次结算前宣告【招架】（【庇护】衍生道纹，2026-12-06 裁定）。
-        招架适用于任意伤害，不只攻击；攻击的逐击路径走 resolve_attack 的同名结算。
         """
         # 【百炼】窗口标记：使用消耗品期间伤害数值翻倍（同步窗口内设置）。
         _bailian_mult = int(getattr(self.state, "_consumable_effect_multiplier", 1) or 1)
@@ -726,9 +725,6 @@ class DamageDeathMixin:
             return {"raw_damage": amount, "actual_damage": 0, "shield_absorbed": 0,
                     "hp_after": target.current_hp, "died": False,
                     "blocked_by": "蒙蔽"}
-        # 【招架】已于 2026-12-10 用户裁定删除（预挂状态/临时宣告均不再生效）。
-        # parry 参数仅为兼容旧调用保留。
-        _ = parry  # compat no-op
         # 【化力 X】：目标抵消 X 次0～∞伤害（2026-12-10 裁定原文）
         # 次数型：每次受到伤害消耗1层；0伤害也消耗（按字面“0～∞伤害”）。
         if damage_type != "代价":
@@ -763,7 +759,7 @@ class DamageDeathMixin:
 
                 # 饥荒的偏爱：造成实际伤害后，削减目标等量法限；当前法力同步封顶。
                 # 只在统一敌对伤害入口结算，避免道纹/攻击等不同来源重复触发。
-                # 复制份在原件完整落地（含招架/庇护整笔免疫、格挡、减伤、命零）之后
+                # 复制份在原件完整落地（含庇护整笔免疫、格挡、减伤、命零）之后
                 # 才结算：原伤害没落地就没有"受到的伤害"可复制。
                 if posui_values and detail.get("actual_damage", 0) > 0:
                     copies = sum(posui_values)
@@ -812,8 +808,6 @@ class DamageDeathMixin:
                 reason="negative_damage_after_multiplier_adjust",
                 original_damage=original_damage,
             )
-        # 攻击的逐击招架在 resolve_attack 结算（同一套 _declare_parry）；此处只处理
-        # 显式 parry 参数与预挂状态的通用伤害，不重复结算。
         # 道纹持续状态则在格挡之后进入同一 X 排序窗口。
         # 癫狂之脑（通用遗物池，2026-10-03 新增）：你受到的**攻击伤害**翻倍。
         # 只翻攻击行动造成的伤害（subtype=attack；含被万钧印改道的自攻）；
@@ -1246,7 +1240,6 @@ class DamageDeathMixin:
             creation = Entity(
                 name=name, entity_type="造物",
                 blood_limit=blood, current_hp=blood,
-                speed_limit=0, current_speed=0,
                 mana_limit=mana, current_mana=mana,
                 copy_creator_runtime_id=caster.runtime_id,
             )

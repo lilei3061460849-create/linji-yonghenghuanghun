@@ -387,6 +387,6 @@ def test_removed_qiege_cannot_be_cast():
     e.state.combat_subphase = "player_actions"
     r = e.execute_action("use_daowen", {
         "daowen_name": "切割", "x": 1,
-        "dodge": False, "blood_shadow": False, "trigger_spell_choices": {},
+          "trigger_spell_choices": {},
     })
     assert not r["success"]

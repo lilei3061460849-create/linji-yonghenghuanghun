@@ -160,7 +160,6 @@ def run(seed: int, name: str, slots: str, out_path: str):
                     act("use_daowen", {
                         "daowen_name": "封印", "x": 1,
                         "target_ref": f"enemy:{first}", "dragon_heart_use": 1,
-                        "dodge": False, "blood_shadow": False,
                         "trigger_spell_choices": {},
                     }, "终波龙心封印", "使用前几场炼心形成的真实龙心抵消异变代价。")
 
@@ -265,8 +264,7 @@ def run(seed: int, name: str, slots: str, out_path: str):
                     if not p.is_alive or not target.is_alive:
                         break
                     hits.append(e.combat.resolve_attack(
-                        p, target, hit_index=hit_index, dodge=False, parry=False,
-                        spell_choices=decline))
+                        p, target, hit_index=hit_index, spell_choices=decline))
                 if not hits:
                     return False
                 # 战斗层入口不走 execute_action：手动补记出手并换边

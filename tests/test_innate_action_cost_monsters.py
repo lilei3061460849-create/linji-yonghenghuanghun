@@ -40,7 +40,7 @@ def _resolve(engine, prepared, monster, dao=None, attack=False):
     actor = next(a for a in prepared["actors"] if a["monster"] == monster.name)
     choice = {"actor_ref": actor["actor_ref"], "daowen": dao, "attack_actions": []}
     if attack:
-        hits = [{"target_ref": "player:0", "dodge": False, "parry": False, "blood_shadow": False,
+        hits = [{"target_ref": "player:0",
                  "spell_choices": {"before": {}, "after": {}}, "damage": monster.attack_power}
                 for _ in range(actor["base_hits_per_attack"])]
         choice["attack_actions"] = [{"hits": hits} for _ in range(actor["base_attack_actions"])]
@@ -134,6 +134,6 @@ def test_monster_yinyang_can_use_all_mana_and_consumes_control_per_hit():
     prepared = engine.combat.prepare_monster_phase()
     assert prepared['actors'][0]['daowen_options'][0]['max_x'] == 4
     _resolve(engine, prepared, monster, dao={'name': '阴阳', 'target_ref': 'player:0',
-             'controller_ref': 'player:0', 'dodge': False, 'blood_shadow': False})
+             'controller_ref': 'player:0',  })
     assert monster.current_mana == 0 and player.current_hp == 64
     assert not monster.has_status('操纵')

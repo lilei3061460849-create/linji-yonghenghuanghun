@@ -35,7 +35,7 @@ def test_dameng_three_extra_rounds_keep_world_round_unchanged():
     _world_round_10(engine)
     result = engine.execute_action("use_daowen", {
         "daowen_name": "大梦", "x": 3, "target": target.name,
-        "dodge": False, "blood_shadow": False,
+
     })
     assert result["success"], result
     assert engine.state.current_round == 10

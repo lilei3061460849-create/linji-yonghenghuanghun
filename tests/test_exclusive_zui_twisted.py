@@ -110,7 +110,7 @@ def test_xijie_status_still_steals_shards_on_damage():
     player = engine.state.player
     player.add_status(StatusEffect(name="洗劫", value=2, remaining_rounds=2, source=player.name))
     m = _add_monster(engine, shards=20)
-    res = engine.combat.resolve_attack(player, m, hit_index=0, is_must_hit=True, dodge=False)
+    res = engine.combat.resolve_attack(player, m, hit_index=0, )
     assert res["damage_dealt"] == 5
     assert m.shards == 15, f"应夺5碎片，实{m.shards}"
     assert engine.state.shards == 20 + 5
@@ -121,7 +121,7 @@ def test_boundary_xijie_status_no_shards_no_steal():
     player = engine.state.player
     player.add_status(StatusEffect(name="洗劫", value=1, remaining_rounds=2, source=player.name))
     m = _add_monster(engine, shards=0)
-    res = engine.combat.resolve_attack(player, m, hit_index=0, is_must_hit=True, dodge=False)
+    res = engine.combat.resolve_attack(player, m, hit_index=0, )
     assert res["damage_dealt"] == 5
     assert m.shards == 0 and engine.state.shards == 20  # 无碎片则夺取无效
 
@@ -132,7 +132,7 @@ def test_monster_xijie_steals_player_shards_fake_first():
     engine.state.fake_shards = 10
     m = _add_monster(engine, shards=0)
     m.add_status(StatusEffect(name="洗劫", value=1, remaining_rounds=2, source=m.name))
-    res = engine.combat.resolve_attack(m, player, hit_index=0, is_must_hit=True, dodge=False)
+    res = engine.combat.resolve_attack(m, player, hit_index=0, )
     assert res["damage_dealt"] == 5
     assert engine.state.fake_shards == 5, "玩家被洗劫应先扣假碎片"  # 10-5
     assert engine.state.shards == 20
@@ -354,7 +354,7 @@ def test_normal_qianjingjia_reflects_before_damage():
     engine.state.relics.append(Relic(name="千荆甲", effect=""))
     m = _add_monster(engine, hp=100, atk=5)
     hp_before = player.current_hp
-    res = engine.combat.resolve_attack(m, player, hit_index=0, is_must_hit=True, dodge=False)
+    res = engine.combat.resolve_attack(m, player, hit_index=0, )
     assert res["damage_dealt"] == 5
     assert m.current_hp == 100 - 5, f"攻击者应先失去等量生命，实差{100 - m.current_hp}"
     assert player.current_hp == hp_before - 5
@@ -367,7 +367,7 @@ def test_boundary_qianjingjia_attacker_dies_attack_cancelled():
     engine.state.relics.append(Relic(name="千荆甲", effect=""))
     hp_before = player.current_hp
     m = _add_monster(engine, hp=4, atk=5)     # 5 点反噬直接打死 4 血怪
-    res = engine.combat.resolve_attack(m, player, hit_index=0, is_must_hit=True, dodge=False)
+    res = engine.combat.resolve_attack(m, player, hit_index=0, )
     assert not m.is_alive, "攻击者被反噬致死"
     assert res["damage_dealt"] == 0
     assert player.current_hp == hp_before, "攻击者先死，本次伤害不落地"
@@ -405,7 +405,7 @@ def test_qianjingjia_both_sides_no_pingpong():
     rival = _add_rival_with_qianjingjia(engine, hp=60, atk=10)
     player.current_hp, player.blood_limit = 60, 60
     res = engine.combat.resolve_attack(
-        player, rival, hit_index=0, is_must_hit=True, dodge=False, allocated_damage=10)
+        player, rival, hit_index=0,  allocated_damage=10)
     assert res["damage_dealt"] == 10
     assert player.current_hp == 50, "攻击者只被反噬一次（10），不会因自己也穿千荆甲而翻倍或反弹"
     assert rival.current_hp == 50, "受击方的千荆甲不抵销攻击本身，伤害照常落地"
@@ -421,7 +421,7 @@ def test_qianjingjia_both_sides_reflect_ignores_defender_shield():
     player.shield = 6
     rival.shield = 6
     res = engine.combat.resolve_attack(
-        player, rival, hit_index=0, is_must_hit=True, dodge=False, allocated_damage=10)
+        player, rival, hit_index=0,  allocated_damage=10)
     assert res["shield_absorbed"] == 6
     assert player.current_hp == 50, "反噬绕过格挡：攻击者照掉 10 点"
     assert rival.current_hp == 56, "受击方只掉穿甲后的 4 点"
@@ -435,7 +435,7 @@ def test_qianjingjia_mutual_kill_attacker_dies_first_damage_cancelled():
     rival = _add_rival_with_qianjingjia(engine, hp=60, atk=10)
     player.current_hp, player.blood_limit = 4, 60
     res = engine.combat.resolve_attack(
-        player, rival, hit_index=0, is_must_hit=True, dodge=False, allocated_damage=10)
+        player, rival, hit_index=0,  allocated_damage=10)
     assert not player.is_alive, "攻击者被自己的攻击反噬致死"
     assert res["damage_dealt"] == 0
     assert rival.current_hp == 60, "攻击者已命零，受击方一点伤害都不吃"
@@ -447,7 +447,7 @@ def test_qianjingjia_mutual_kill_attacker_dies_first_damage_cancelled():
     r2 = _add_rival_with_qianjingjia(engine2, hp=4, atk=10)
     p2.current_hp, p2.blood_limit = 60, 60
     res2 = engine2.combat.resolve_attack(
-        p2, r2, hit_index=0, is_must_hit=True, dodge=False, allocated_damage=10)
+        p2, r2, hit_index=0,  allocated_damage=10)
     assert not r2.is_alive
     assert res2["damage_dealt"] == 10
     assert p2.current_hp == 50, "反噬在伤害落地前就结算，攻击者照样掉 10"
@@ -458,7 +458,7 @@ def test_qianjingjia_absent_no_reflect():
     engine = _setup(region="扭曲都市")
     player = engine.state.player
     m = _add_monster(engine, hp=100, atk=5)
-    engine.combat.resolve_attack(m, player, hit_index=0, is_must_hit=True, dodge=False)
+    engine.combat.resolve_attack(m, player, hit_index=0, )
     assert m.current_hp == 100
 
 

@@ -9,7 +9,7 @@ use:False 拒绝，回始遗物（共罪/余火印，余火印已于2026-10-14�
 本测试锁定：
 1. 战始遗物按情形主动发动（速度高→苍白之花；2026-10-13【三相残韵盘】删除）
 2. 回始遗物按情形主动发动（回锋刀；余火印已于2026-10-14删除，共罪不再是回始主动遗物）
-3. 终音法器可被实际发动（黑金名片减敌血限/罪业金库换格挡/教父左轮必中伤害/
+3. 终音法器可被实际发动（黑金名片减敌血限/罪业金库换格挡/教父左轮造成伤害/
    共心环共享龙心）
 4. 不满足条件时显式拒绝（策略返回 use=False，而不是让引擎代猜）
 """
@@ -99,8 +99,8 @@ def test_crime_vault_gives_shield(engine):
     assert engine.state.player.shield > shield_before
 
 
-def test_godfather_revolver_deals_must_hit_damage(engine):
-    """教父左轮：战斗内可发动，造成30%血限×次数必中伤害。"""
+def test_godfather_revolver_deals_scaled_damage(engine):
+    """教父左轮：战斗内可发动，造成30%血限×本场使用次数的伤害。"""
     engine.state.artifacts_owned.append("教父左轮")  # 纯法器，不再借消耗品记耐久
     engine.state.energy = 0
     bs, _ = start_battle(engine)

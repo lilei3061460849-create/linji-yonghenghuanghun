@@ -10,47 +10,34 @@ from ..gamedata import SHAFA_LOOP_DAOWEN, has_chosen_initial_daowen
 
 
 def handle_setup_attributes(engine: Any, params: Dict[str, Any]) -> Dict[str, Any]:
-    """分配初始属性点：1属性点 = 1速限 = 6血限；2属性点 = 1法限
-
-    DM裁定 2026-09-10：轮回者的攻击次数=当前速度、攻击力=当前法力（换算仅限轮回者），
-    攻次/攻力不再是可购买的独立面板，两个加点池随之撤销；法限因为兼任攻力而保持昂贵
-    （2点=1法限）。放开速限，1点=1速限。25 点总预算不变。
-    """
+    """分配初始属性点：1属性点=6血限，2属性点=1法限。"""
+    retired_fields = {"speed_points", "speed_limit", "current_speed",
+                      "attack_count", "attack_power"}
+    supplied_retired = sorted(retired_fields.intersection(params))
+    if supplied_retired:
+        return {"success": False,
+                "error": f"已退役的属性字段不接受：{', '.join(supplied_retired)}"}
     if engine.state.player is not None:
         return {"success": False, "error": "初始属性已经分配，不能重复开局"}
     blood_points = params.get("blood_points", 0)
-    speed_points = params.get("speed_points", 0)
     mana_points = params.get("mana_points", 0)
-    total = blood_points + speed_points + mana_points
+    total = blood_points + mana_points
 
     if total > 25:
         return {
             "success": False,
             "error": f"属性点总和不能超过25，当前为{total}",
-            "instruction": "2属性点=1速限／1属性点=6血限／2属性点=1法限；"
-                           "没花完的点会存进属性点池，之后随时可兑"
+            "instruction": "1属性点=6血限；2属性点=1法限；没花完的点会存进属性点池，之后随时可兑"
         }
-    # 2026-11-10 用户裁定：速限计价改回 **2属性点 = 1速限**（结构层让每击沉淀
-    # 收益，速度按稀缺资源计价）。法限维持 2 点一档，血限维持 1 点=6血限。
-    # 速限与法限点数都必须为偶数。
-    # DM裁定 2026-09-10：余点不强塞血限，允许留着（total<25 的部分进属性点池）。
     if mana_points % 2:
         return {
             "success": False,
             "error": f"法限按2属性点一档计价，点数必须是偶数（当前 法{mana_points}）",
-            "instruction": "法限点数改成偶数即可；速限是 2属性点=1速限、也须偶数。"
-                           "没花完的点会留在属性点池里，攒着之后随时兑"
-        }
-    if speed_points % 2:
-        return {
-            "success": False,
-            "error": f"速限按2属性点一档计价，点数必须是偶数（当前 速{speed_points}）",
-            "instruction": "速限点数改成偶数即可；血限是 1属性点=6血限、不限奇偶。"
+            "instruction": "法限点数改成偶数即可；血限按1属性点=6血限，不限奇偶。"
                            "没花完的点会留在属性点池里，攒着之后随时兑"
         }
 
     blood_limit = blood_points * 6
-    speed_limit = speed_points // 2
     mana_limit = mana_points // 2
 
     player = Entity(
@@ -61,19 +48,13 @@ def handle_setup_attributes(engine: Any, params: Dict[str, Any]) -> Dict[str, An
         current_hp=blood_limit,
         mana_limit=mana_limit,
         current_mana=mana_limit,
-        speed_limit=speed_limit,
-        current_speed=speed_limit,
-        # DM裁定 2026-09-10：轮回者的攻次/攻力由当前速度/当前法力换算，不再存面板值。
-        # 字段留 0 只是占位——所有取值一律走 effective_attack_count/power()。
-        attack_count=0,
-        attack_power=0,
     )
 
     engine.state.player = player
     # 战始快照/深拷贝会剔除弱引用；建号后先给轮回者接回【庇护】/【脆弱】的
     # 失血拦截钩子（不绑完整引擎，避免同时改变封顶与「失去生命后」反应）。
     engine.combat._bind_intercept_hook(player)
-    # 属性点可存储，随时兑换（2点=1速限=1法限；1点=6血限）
+    # 只允许把未分配的点数留存；后续兑换仅支持血限与法限。
     engine.state.attribute_points = 25 - total
     engine.state.allocated_blood = blood_limit
     engine.state.shards = 20
@@ -90,9 +71,6 @@ def handle_setup_attributes(engine: Any, params: Dict[str, Any]) -> Dict[str, An
             "name": player.name,
             "blood_limit": blood_limit,
             "mana_limit": mana_limit,
-            "speed_limit": speed_limit,
-            "attack_count": player.effective_attack_count(),
-            "attack_power": player.effective_attack_power(),
             "action_count": player.action_count,
             "attribute_points_banked": engine.state.attribute_points,
             "shards": 20,

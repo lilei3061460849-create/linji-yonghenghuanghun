@@ -48,7 +48,7 @@ def _allow(engine):
 def _cast(engine, name, x, *, target_ref="enemy:0", **extra):
     _allow(engine)
     params = {"daowen_name": name, "x": x, "target_ref": target_ref,
-              "dodge": False, "blood_shadow": False, "trigger_spell_choices": {}}
+                "trigger_spell_choices": {}}
     params.update(extra)
     return engine.execute_action("use_daowen", params)
 
@@ -240,9 +240,9 @@ def test_blood_pact_forced_shortfall_clamps_to_zero_and_life_can_kill():
 def test_gongzui_shares_resources_in_both_directions_but_not_special_mechanisms():
     engine, player, first, second = _engine()
     _give(player, "共罪")
-    result = _cast(engine, "共罪", 2, dodge_targets=[
-        {"target_ref": "enemy:0", "dodge": False, "blood_shadow": False},
-        {"target_ref": "enemy:1", "dodge": False, "blood_shadow": False},
+    result = _cast(engine, "共罪", 2, targets=[
+        {"target_ref": "enemy:0",  },
+        {"target_ref": "enemy:1",  },
     ])
     assert result["success"] is True, result
     # 共罪改支付流血（生命）5X，X=2 → 10 点生命，不再扣法力。
@@ -288,7 +288,7 @@ def test_unique_history_covers_instant_spell_and_normal_activation():
     _give(player, "杀伐")
     _give(player, "唯一")
     execution = engine.combat.build_instant_execution(
-        player, "发动杀伐X于目标", target, [{"x": 1, "dodge": False}],
+        player, "发动杀伐X于目标", target, [{"x": 1, }],
         engine.combat._combat_entity_refs())
     step = execution.run_all()[0]
     assert step.status.value == "completed"

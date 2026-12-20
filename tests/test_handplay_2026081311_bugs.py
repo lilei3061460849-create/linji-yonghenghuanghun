@@ -3,7 +3,7 @@
 1. 同名重复怪 + 封印尸体：declare_evolution 必须命中活着的那只
 2. 「拒绝改造」不是拒绝类：流血/碎片照常，无所求不触发
 3. 备用血泵 / 急救箱 必须走 Entity.heal（癌变记账 + 战终回吐）
-4. 高爆手雷造成15点伤害并施加【手雷减攻】状态（2026-12-09 起怪物无独立攻击出手，面板【攻击次数】不动）
+4. 高爆手雷造成15点伤害并降低目标本回合出手预算
 
 每条覆盖正常 / 边界 / 错误输入。
 """
@@ -20,18 +20,17 @@ from engine.models import Consumable, DaoWen, DaoWenInstance, Entity, Relic, Sta
 def _engine(suffix: str, region: str = "扭曲都市") -> GameEngine:
     engine = GameEngine(db_path=f"data/test_hp1311_{suffix}.db", rng_seed=1)
     engine.execute_action("setup_attributes", {
-        "name": "探灯贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "探灯贾凡", "blood_points": 19, "mana_points": 6,
     })
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     setup = engine.execute_action("setup_choose_region", {"region": region})
-    engine.execute_action("choose_discovered_relic", {"relic_name": setup["result"]["relic_choices"][0]})
+    assert setup["success"], setup
     return engine
 
 
 def _plight(name: str, hp=30, limit=120) -> Entity:
-    return Entity(name=name, entity_type="怪物", blood_limit=limit, current_hp=hp,
-                  attack_count=2, attack_power=1)
+    return Entity(name=name, entity_type="怪物", blood_limit=limit, current_hp=hp)
 
 
 # ========================================================================
@@ -158,26 +157,21 @@ def test_true_refuse_still_wushi_and_wusuoqiu():
 
 
 def test_wusuoqiu_points_redeem_at_standard_rate():
-    """正常路径：无所求给的是属性点，按正文 2点=1速限=1法限 兑换。
-
-    2026-09-16 裁定（清单 A1）：旧实现按"1属性点=1速限=2法限"直接改面板，
-    与正文「2属性点=1[速限]=1[法限]」相悖且速限/法限不等价。现改为入池，
-    攒够 2 点兑 1 速限或 1 法限。
-    """
+    """无所求给出属性点入池；按现行兑换口径 2 点=1 法限。"""
     engine = _engine("wusuoqiu_redeem")
     engine.state.relics.append(Relic(name="无所求", effect=""))
     p = engine.state.player
-    ml, sp = p.mana_limit, p.speed_limit
+    ml, pool = p.mana_limit, engine.state.attribute_points
     r = _resolve_reject(engine, "祭坛", 2)
     assert any("无所求" in a for a in r["result"]["applied"])
-    assert engine.state.attribute_points == 1, "第一次拒绝只给1点，不足以兑换"
-    assert p.mana_limit == ml and p.speed_limit == sp, "1点属性点换不到任何面板"
-    # 再拒绝一次（无名碑林）攒够 2 点，按正文兑 1 点法限
+    assert engine.state.attribute_points == pool + 1
+    assert p.mana_limit == ml
+    # 再拒绝一次攒够 2 点；只使用现行血限/法限兑换字段。
     _resolve_reject(engine, "无名碑林", 2)
-    assert engine.state.attribute_points == 2
+    assert engine.state.attribute_points == pool + 2
     rr = engine.execute_action("redeem_attribute_points", {"allocations": {"mana_points": 2}})
     assert rr["success"], rr
-    assert p.mana_limit == ml + 1, f"2点应兑1法限，实+{p.mana_limit - ml}"
+    assert p.mana_limit == ml + 1
 
 
 def test_wusuoqiu_does_not_fire_on_non_reject_option():
@@ -240,12 +234,12 @@ def test_medkit_overheal_counts_double_for_cancer():
     """边界：满血急救箱实回复0，过量25按原值计入累计恢复（双倍机制已删，DM裁定2026-08-18）。"""
     engine = _engine("kit_bound")
     p = engine.state.player
-    assert p.current_hp == p.blood_limit == 66   # 11血点×6（DM裁定 2026-09-10）
+    assert p.current_hp == p.blood_limit == 114  # 19血限点×6
     engine.state.consumables.append(Consumable(
         name="急救箱", effect="使自身获得[回复25]", current_uses=2, max_uses=2))
     r = engine.execute_action("use_relic", {"name": "急救箱"})
     assert r["success"]
-    assert p.current_hp == 66   # 满血时实回复0，当前生命仍等于血限66
+    assert p.current_hp == 114  # 满血时实回复0，当前生命仍等于血限
     assert r["result"]["healed"] == 0
     assert p.total_healed == 25  # 过量按原值计入（双倍机制已删）
 
@@ -265,12 +259,10 @@ def test_missing_pump_does_not_heal():
 # 4. 高爆手雷减出手次数
 # ========================================================================
 
-def test_grenade_leaves_attack_panel_untouched():
-    """正常路径：挨手雷后面板【攻击次数】保持 3；（2026-12-09 怪物攻击流程删除，
-    怪物只能经【阴阳】道纹输出，手雷不再削减任何攻击击数）。"""
+def test_grenade_reduces_only_the_current_action_budget():
+    """正常路径：手雷降低本回合出手预算，不再读取或改写攻击面板。"""
     engine = _engine("nade_happy")
-    m = Entity(name="畸变行者", entity_type="怪物", blood_limit=210, current_hp=210,
-               attack_count=3, attack_power=8)
+    m = Entity(name="畸变行者", entity_type="怪物", blood_limit=210, current_hp=210)
     engine.state.enemies = [m]
     engine.state.current_round = 2
     engine.combat.reset_monster_activation()
@@ -280,19 +272,15 @@ def test_grenade_leaves_attack_panel_untouched():
     r = engine.execute_action("use_relic", {"name": "高爆手雷", "target": "畸变行者"})
     assert r["success"], r
     assert m.current_hp == 195
-    assert m.attack_count == 3
-    assert engine.combat._monster_attack_actions(m, set()) == 0
     assert m.has_status("手雷减攻")
     assert engine.combat.single_round_action_count(m) == 0
     assert engine.combat.prepare_monster_phase()["actors"] == []
 
 
 def test_grenade_does_not_sculpt_monster():
-    """边界：面板【攻击次数】=1 的怪挨手雷后不触发雕塑；（2026-12-09 怪物攻击流程删除，
-    怪物只能经【阴阳】道纹输出）。"""
+    """边界：怪物挨手雷后仍存活；只验证手雷伤害，不依赖攻击面板。"""
     engine = _engine("nade_bound")
-    m = Entity(name="眼树", entity_type="怪物", blood_limit=198, current_hp=198,
-               attack_count=1, attack_power=13)
+    m = Entity(name="眼树", entity_type="怪物", blood_limit=198, current_hp=198)
     engine.state.enemies = [m]
     engine.state.current_round = 2
     engine.combat.reset_monster_activation()
@@ -304,7 +292,6 @@ def test_grenade_does_not_sculpt_monster():
     assert m.current_hp == 183
     assert engine.combat.single_round_action_count(m) == 0
     assert engine.combat.prepare_monster_phase()["actors"] == []
-    assert m.attack_count == 1
     assert m.is_alive and not m.is_sculptured
 
 
