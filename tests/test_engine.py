@@ -487,7 +487,9 @@ def test_daowen_effects_wired():
     """测试道纹效果真实落地（攻面板/速度/碎片/状态/变形）"""
     print("\n=== 测试：道纹效果落地 ===")
     from engine.models import StatusEffect
-    engine = GameEngine(db_path="/tmp/linji_tests/test_rulings.db")
+    # 固定种子：种子无关时随机开局会以约1/5概率干扰伤害断言（弱化3后期望10-3=7），
+    # 该测试验证的是效果接线而非随机性，必须可复现。
+    engine = GameEngine(db_path="/tmp/linji_tests/test_rulings.db", rng_seed=7)
     engine.execute_action("setup_attributes", {"name":"测试","blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(engine)
     # 本测试只验证道纹面板效果；开局随机发现的【衰变沙漏】会把所有道纹本次X减1，需从夹具中移除以隔离断言。
