@@ -32,7 +32,6 @@ import argparse
 import contextlib
 import datetime as dt
 import json
-import math
 import multiprocessing as mp
 import os
 import shutil
@@ -51,7 +50,11 @@ import sim.build_learner as build_learner
 import tests.setup_support as setup_support
 from sim.build_learner import _play
 from sim.relic_winrate import BenchmarkAI
-from sim.audit_monsters import TIER1_MONSTER_ATTRIBUTE_BUDGET
+from sim.audit_monsters import (
+    TIER1_MONSTER_ATTRIBUTE_BUDGET,
+    panel_cost,
+    tier1_monsters,
+)
 
 TARGET_RELIC = "承露盏"
 INITIAL_DAOWEN = "杀伐"
@@ -81,13 +84,11 @@ def _assert_panel_budget_matches_docs() -> int:
     2026-09-15 教训：本文件曾把预算标签写死，导致结果标注与怪物面板事实源漂移。
     现在预算上限直接读取 sim/audit_monsters.py，并解析36只一阶面板复核。
     """
-    import sim.balance_sim as balance_sim
-    monsters = [m for m in balance_sim.parse_monsters()
-                if m["region"] in {"扭曲都市", "罪孽都市", "龙心谷"}]
+    monsters = tier1_monsters()
     if len(monsters) != 36:
         raise SystemExit(f"一阶怪物池应解析出36只，实得{len(monsters)}；先跑 python sim/audit_monsters.py")
-    def _cost(m: dict) -> int:
-        return math.ceil(m["hp"] / 6) + 2 * m["ac"] + 2 * m["ap"]
+    def _cost(monster: dict) -> int:
+        return panel_cost(monster["blood_limit"], monster["mana_limit"])
     top = max(monsters, key=_cost)
     if _cost(top) > TIER1_MONSTER_ATTRIBUTE_BUDGET:
         raise SystemExit(
@@ -318,7 +319,7 @@ def main() -> None:
         "fixed_config": {
             "relic": TARGET_RELIC,
             "tier1_monster_attribute_budget": TIER1_MONSTER_ATTRIBUTE_BUDGET,
-            "monster_attribute_pricing_formula": "ceil(血限/6)+2×攻击次数+2×攻击力",
+            "monster_attribute_pricing_formula": "ceil(血限/6)+2×法限",
             "attributes": ATTRS,
             "initial_daowen": INITIAL_DAOWEN, "learn": LEARN,
             "spell": BLOOD_SPLASH, "region": REGION,

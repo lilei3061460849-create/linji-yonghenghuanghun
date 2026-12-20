@@ -8,24 +8,25 @@ def test_tier1_monster_budget_is_50_points():
 
 
 def test_all_tier1_monster_panels_fit_the_50_point_budget():
-    monsters = [
-        monster
-        for monster in audit_monsters.bs.parse_monsters()
-        if monster.get("region") in audit_monsters.REGION_EXCLUSIVE
-    ]
+    monsters = audit_monsters.tier1_monsters()
     assert len(monsters) == 36
 
     over_budget = [
         (monster["name"], audit_monsters.panel_cost(
-            monster["hp"], monster["ap"], monster["ac"]))
+            monster["blood_limit"], monster["mana_limit"]))
         for monster in monsters
         if audit_monsters.panel_cost(
-            monster["hp"], monster["ap"], monster["ac"])
+            monster["blood_limit"], monster["mana_limit"])
         > audit_monsters.TIER1_MONSTER_ATTRIBUTE_BUDGET
     ]
     assert over_budget == []
+    assert all(
+        not {"attack_count", "attack_power", "speed_limit", "current_speed"}
+        & monster.keys()
+        for monster in monsters
+    )
 
 
-def test_tier1_budget_boundary_uses_existing_panel_cost_formula():
-    assert audit_monsters.panel_cost(204, 4, 4) == 50
-    assert audit_monsters.panel_cost(210, 4, 4) == 51
+def test_tier1_budget_boundary_uses_blood_and_mana_only():
+    assert audit_monsters.panel_cost(204, 8) == 50
+    assert audit_monsters.panel_cost(210, 8) == 51
