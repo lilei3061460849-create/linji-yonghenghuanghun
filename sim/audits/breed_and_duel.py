@@ -49,28 +49,28 @@ BREED_DIR = os.path.join(_ROOT,
 # 修行分配（DM裁定 2026-09-10）：2属性点=1[速限]=1[法限]。
 # 档位点数与新计价不匹配——tier3 是 3 点，只能买 1 档并浪费 1 点（如实回报 wasted_points）。
 # 兑换点数必须全偶数（2属性点一档）；档位多出来的奇数点留在池里，下次一起兑。
-XIUXING_MANA = {"tier3": {"speed_points": 0, "mana_points": 2},
-                "tier2": {"speed_points": 0, "mana_points": 2}}
-XIUXING_SPEED = {"tier3": {"speed_points": 2, "mana_points": 0},
-                 "tier2": {"speed_points": 2, "mana_points": 0}}
+XIUXING_MANA = {"tier3": { "mana_points": 2},
+                "tier2": { "mana_points": 2}}
+XIUXING_SPEED = {"tier3": { "mana_points": 0},
+                 "tier2": { "mana_points": 0}}
 
 BUILDS = {
     # DM裁定 2026-09-10：攻次=当前速度、攻力=当前法力（换算仅限轮回者），
     # 攻次/攻力不再是可购买面板；2属性点=1速限=1法限，1点=6血限。
     "杀伐法攻": {"starter": "杀伐", "learn": ["庇护", "再生"],
-                   "attrs": {"blood_points": 7, "speed_points": 6, "mana_points": 12},
+                   "attrs": {"blood_points": 7,  "mana_points": 12},
                    "xiuxing": XIUXING_MANA},
     "普攻武斗": {"starter": "杀伐", "learn": ["庇护", "再生"],
-                   "attrs": {"blood_points": 3, "speed_points": 10, "mana_points": 12},
+                   "attrs": {"blood_points": 3,  "mana_points": 12},
                    "xiuxing": XIUXING_SPEED},
     "封印控制": {"starter": "封印", "learn": ["杀伐", "再生", "庇护"],
-                   "attrs": {"blood_points": 5, "speed_points": 8, "mana_points": 12},
+                   "attrs": {"blood_points": 5,  "mana_points": 12},
                    "xiuxing": XIUXING_MANA},
     "速战速决": {"starter": "杀伐", "learn": ["庇护", "再生"],
-                   "attrs": {"blood_points": 3, "speed_points": 14, "mana_points": 8},
+                   "attrs": {"blood_points": 3,  "mana_points": 8},
                    "xiuxing": XIUXING_SPEED},
     "血厚耐打": {"starter": "杀伐", "learn": ["庇护", "再生"],
-                   "attrs": {"blood_points": 13, "speed_points": 6, "mana_points": 6},
+                   "attrs": {"blood_points": 13,  "mana_points": 6},
                    "xiuxing": XIUXING_SPEED},
 }
 
@@ -273,7 +273,7 @@ def _run_breeder_duel_inner(e, challenger_path, defender_path, seed, cn, dn, db)
         snap = json.load(f)
     p0 = snap["player"]
     e.execute_action("setup_attributes", {"name": p0["name"], "blood_points": 10,
-                                          "speed_points": 8, "mana_points": 6})
+                                           "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": "扭曲都市"})

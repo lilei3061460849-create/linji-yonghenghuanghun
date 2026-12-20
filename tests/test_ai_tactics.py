@@ -30,7 +30,7 @@ def _grant_innate(entity, name):
 def _engine(tmp_path, seed=4, learn=("再生", "冲击"), want_innate=("庇护",)):
     e = GameEngine(db_path=str(tmp_path / "ai.db"), rng_seed=seed)
     e.execute_action("setup_attributes",
-                     {"name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+                     {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": "龙心谷"})
@@ -80,8 +80,6 @@ def test_ai_does_not_offer_legacy_parry_action(tmp_path):
     e = _engine(tmp_path, learn=())
     e.state.resonance.clear()
     e.state.player.current_hp = e.state.player.blood_limit
-    e.state.enemies[0].attack_count = 1
-    e.state.enemies[0].attack_power = 1
     # 夹具 finish_initial_daowen 只留【杀伐】：AI 应从道纹候选里选，
     # 不再依赖已删除的【太极】普攻兜底（否则 take_action 返回 None）。
     ai = TacticalAI(e)
@@ -244,7 +242,7 @@ def test_ai_still_acts_when_shield_absorbs_all_probe_damage(tmp_path):
     e = _engine(tmp_path, learn=())   # 只留初始道纹杀伐：无可替代的保命牌
     e.state.resonance.clear()         # 残韵另有一条不依赖 dmg 的路，清掉才是纯输出局
     m = Entity(name="木桩", entity_type="怪物", blood_limit=40, current_hp=4,
-               attack_count=1, attack_power=0)
+               )
     m.shield = 2                      # 吸掉 杀伐X=1（5点）中的 2 点
     e.state.enemies = [m]             # 单一无机制木桩，排除怪物自身触发链干扰
     ai = TacticalAI(e)
@@ -261,7 +259,7 @@ def test_ai_can_mark_wave_targets(tmp_path):
     e.state.player.dao_wen["波及"] = DaoWenInstance(
         DaoWen("波及", "", "消耗", "2X", ""))
     extra = Entity(name="木桩乙", entity_type="怪物", blood_limit=80, current_hp=80,
-                   attack_count=1, attack_power=4)
+                   )
     e.state.enemies.append(extra)
     e.state.player.current_mana = 12
     ai = TacticalAI(e)
@@ -293,8 +291,6 @@ def test_manqian_can_cast_with_zero_mana(tmp_path):
         DaoWen(name="束缚", formula="", cost_type="冷却", cost_formula="X", effect_formula=""))
     e.state.player.current_mana = 0
     e.state.player.current_hp = 20
-    e.state.enemies[0].attack_count = 1
-    e.state.enemies[0].attack_power = 8
     ai = TacticalAI(e)
     r = ai.try_control()
     assert r is not None and r.get("success"), f"零法力应能发动束缚：{r}"

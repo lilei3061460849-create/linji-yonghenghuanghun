@@ -32,8 +32,6 @@ def _make_engine(suffix, *, a_hp, b_hp, a_mana, b_mana, a_has_spell=False, b_blo
     B.blood_limit = max(B.blood_limit or b_hp, b_blood_limit or b_hp)
     B.current_mana = b_mana
     B.mana_limit = max(B.mana_limit, b_mana)
-    B.attack_power = b_atk
-    B.attack_count = 1
     for name in ("杀伐", "再生"):
         B.dao_wen[name] = DaoWenInstance(
             DaoWen(name=name, formula="", cost_type="", cost_formula="X", effect_formula=""))
@@ -41,9 +39,6 @@ def _make_engine(suffix, *, a_hp, b_hp, a_mana, b_mana, a_has_spell=False, b_blo
     A.blood_limit = max(A.blood_limit, a_hp)
     A.current_mana = a_mana
     A.mana_limit = max(A.mana_limit, a_mana)
-    A.current_speed = 1
-    A.attack_count = 1
-    A.attack_power = a_atk
 
     built_b = engine._build_custom_spell(B, SPELL_B)
     assert "error" not in built_b, built_b.get("error")

@@ -327,8 +327,8 @@ class RuleSync:
             
             monsters.append({
                 "name": name,
-                "attack_count": atk_count,
-                "attack_power": atk_power,
+                # 攻击次数×攻击力已随 Issue #150 P3 攻击面板退役删除；
+                # 旧格式里的这两个值只用于匹配，不再进入提取结果。
                 "blood_limit": hp,
                 "daowen": daowen,
                 "daowen_raw": daowen_str.strip(),

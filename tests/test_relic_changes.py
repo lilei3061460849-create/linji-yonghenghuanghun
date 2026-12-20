@@ -41,7 +41,7 @@ def test_wanjunyin_is_a_three_durability_consumable_not_a_relic():
     )
     attacker = Entity(
         name="攻击者", entity_type="怪物",
-        blood_limit=100, current_hp=100, attack_count=1, attack_power=10,
+        blood_limit=100, current_hp=100,  
     )
     state.player = player
     state.enemies.append(attacker)

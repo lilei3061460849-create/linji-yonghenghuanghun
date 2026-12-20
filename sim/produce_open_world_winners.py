@@ -63,8 +63,10 @@ def validate_open_world_winner_snapshot(snapshot: dict[str, Any]) -> None:
     if int(origin.get("world_turn", 0)) < 1 or int(origin.get("combat_event_count", 0)) < 1:
         raise ValueError("winner sample has no auditable world/combat progression")
     attributes = origin.get("initial_attributes")
+    # Issue #150 P3：速度兑换删除后，初始 25 点只兑血限/法限，未兑点留在属性点池——
+    # 分配和可以小于 25，但不得超过 25 点初始预算。
     if (not isinstance(attributes, dict)
-            or sum(int(value) for value in attributes.values()) != 25
+            or sum(int(value) for value in attributes.values()) > 25
             or origin.get("initial_attribute_points") != 25):
         raise ValueError("winner sample does not record a valid 25-point initial build")
 
@@ -136,7 +138,7 @@ def main() -> None:
                 player_name=player_name,
                 include_winner_snapshot=True,
                 blood_points=11,
-                speed_points=6,
+                
                 mana_points=8,
             )
             validate_complete_playthrough(payload)
@@ -203,7 +205,7 @@ def main() -> None:
                 "generator_version": 2,
                 "initial_attributes": {
                     "blood_points": attributes.get("blood_points"),
-                    "speed_points": attributes.get("speed_points"),
+                    
                     "mana_points": attributes.get("mana_points"),
                 },
                 "initial_attribute_points": attributes.get("total"),

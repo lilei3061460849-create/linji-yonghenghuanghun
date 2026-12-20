@@ -22,7 +22,7 @@ RETIRED = ("抢劫", "勒索", "赦免", "贿赂")
 
 def _setup(mana=100, shards=0):
     engine = GameEngine(rng_seed=42)
-    engine.execute_action("setup_attributes", {"blood_points": 11, "speed_points": 6, "mana_points": 8})
+    engine.execute_action("setup_attributes", {"blood_points": 11,  "mana_points": 8})
     finish_initial_daowen(engine)
     engine.state.current_region = "罪孽都市"
     engine.state.phase = "in_combat"
@@ -41,7 +41,7 @@ def _grant(engine, names):
 
 def _add_monster(engine, name="靶怪", hp=100, shards=0, fake=0):
     m = Entity(name=name, entity_type="怪物", blood_limit=hp, current_hp=hp,
-               attack_count=1, attack_power=5)
+               )
     m.shards = shards
     m.fake_shards = fake
     engine.state.enemies.append(m)

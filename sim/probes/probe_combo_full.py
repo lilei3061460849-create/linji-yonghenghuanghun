@@ -56,7 +56,7 @@ def pre(e, todo, blood=False, spell=False):
 
 def setup(seed,relic,region,rtype,combo):
     e=GameEngine(db_path=f'/tmp/target_{os.getpid()}_{seed}.db',rng_seed=seed)
-    s=e.execute_action('setup_attributes',{'name':'新角色探针','blood_points':ATTRS[0],'speed_points':ATTRS[1],'mana_points':ATTRS[2]})
+    s=e.execute_action('setup_attributes',{'name':'新角色探针','blood_points':ATTRS[0],'mana_points':ATTRS[2]})
     if not s.get('success'): return None,{'reason':'setup','error':s.get('error')}
     rc=list(e.state.pending_relic_choices)
     if relic not in rc:return None,{'reason':'relic_absent','relic_choices':rc}

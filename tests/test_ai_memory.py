@@ -23,7 +23,7 @@ def _engine(tmp_path, seed=7):
         rng_seed=seed,
     )
     assert engine.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6,
     })["success"]
     assert finish_initial_daowen(engine)["success"]
     assert engine.execute_action("setup_choose_resonance", {
@@ -43,8 +43,6 @@ def test_unified_ai_creates_identity_and_learns_from_real_action(tmp_path):
     engine.state.resonance.clear()
     engine.state.player.current_hp = 10
     enemy = engine.state.enemies[0]
-    enemy.attack_count = 1
-    enemy.attack_power = 12
     # 法力见底：让这次不耗法力的【蓄锐】触发 resource_view 证据
     # （engine.ai_memory.infer_evidence：法力见底时仍保留低费选择）
     engine.state.player.current_mana = 0

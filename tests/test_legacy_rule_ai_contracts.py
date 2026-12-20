@@ -28,7 +28,7 @@ def test_legacy_one_by_one_daowen_outscores_basic_attack(tmp_path):
 
     e = _engine(tmp_path, learn=("杀伐",))
     player = e.state.player
-    player.current_speed, player.current_mana = 1, 1
+    player.current_mana = 1
     ai = TacticalAI(e, verbose=True)
     ai.take_turn()
     decisions = [line for line in ai.log if "实时决策" in line]

@@ -44,7 +44,7 @@ def _fresh_engine(tag: str) -> GameEngine:
     e = GameEngine(db_path=os.path.join(d, "g.db"), rng_seed=7,
                    sealed_candidate_path=os.path.join(d, "s.json"))
     e.execute_action("setup_attributes", {
-        "name": "测试者", "blood_points": 10, "speed_points": 8, "mana_points": 6})
+        "name": "测试者", "blood_points": 10,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": "罪孽都市"})
@@ -159,8 +159,6 @@ def _fire_before_damage_case(trigger_text):
     e.execute_action("round_start", {})
     p.current_mana = 20
     enemy = e.state.enemies[0]
-    enemy.attack_power = 5
-    enemy.attack_count = 1
     res = e.execute_action("prepare_monster_phase", {})
     a = res["result"]["actors"][0]
     target_opt = a["attack_target_options"][0]
@@ -193,8 +191,6 @@ def _fire_after_life_lost_case(trigger_text):
     p.current_mana = 20
     p.current_hp = 50
     enemy = e.state.enemies[0]
-    enemy.attack_power = 5
-    enemy.attack_count = 1
     res = e.execute_action("prepare_monster_phase", {})
     a = res["result"]["actors"][0]
     target_opt = a["attack_target_options"][0]

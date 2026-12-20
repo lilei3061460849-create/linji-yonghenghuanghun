@@ -50,7 +50,7 @@ def test_setup_allocates_blood_and_mana_only_and_banks_unspent_points():
     result = engine.execute_action("setup_attributes", {
         "name": "白某", "blood_points": 1, "mana_points": 4,
         # 旧客户端字段仅为兼容读取；不再购买或设置速度/速限。
-        "speed_points": 16,
+        
     })
 
     assert result["success"], result
@@ -118,7 +118,7 @@ def test_speed_redemption_is_rejected_without_changing_the_pool_or_panel():
         "allocations": {"speed_points": 2},
     })
 
-    assert not rejected["success"] and "已删除" in rejected["error"]
+    assert not rejected["success"] and "退役" in rejected["error"]
     assert engine.state.attribute_points == before
     assert not hasattr(player, "speed_limit")
     assert not hasattr(player, "current_speed")
@@ -135,7 +135,7 @@ def test_training_rejects_speed_allocation_before_charging_or_banking():
         "allocations": {"speed_points": 4, "mana_points": 0},
     })
 
-    assert not rejected["success"] and "已删除" in rejected["error"]
+    assert not rejected["success"] and "退役" in rejected["error"]
     assert (engine.state.shards, engine.state.attribute_points) == before
     assert not hasattr(engine.state.player, "speed_limit")
     assert not hasattr(engine.state.player, "current_speed")

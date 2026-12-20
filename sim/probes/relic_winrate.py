@@ -57,7 +57,7 @@ from sim.win_only_ai import WinOnlyAI
 
 # 固定维度：只是把开局遗物换成当前候选中的另一件。
 FIXED_CONFIG = {
-    "attributes": {"blood_points": 7, "speed_points": 6, "mana_points": 12},
+    "attributes": {"blood_points": 7,  "mana_points": 12},
     "initial_daowen": "杀伐",
     "resonance": "反转",
     "region": "龙心谷",

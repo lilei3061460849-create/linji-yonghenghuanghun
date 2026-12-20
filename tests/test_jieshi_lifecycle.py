@@ -11,15 +11,15 @@ def _player_arena(*, hp=21, current_mana=7):
     player = Entity(
         "借尸者", "轮回者", blood_limit=100, current_hp=hp,
         mana_limit=20, current_mana=current_mana,
-        speed_limit=3, current_speed=3, attack_count=1, attack_power=1,
+           
     )
     enemy = Entity("旁观怪", "怪物", blood_limit=100, current_hp=100,
-                   mana_limit=10, current_mana=10, speed_limit=1,
-                   current_speed=1, attack_count=1, attack_power=1)
+                   mana_limit=10, current_mana=10, 
+                    )
     corpse = Entity(
         "高限尸体", "怪物", blood_limit=120, current_hp=0,
-        mana_limit=40, current_mana=0, speed_limit=6, current_speed=0,
-        attack_count=6, attack_power=40, is_alive=False,
+        mana_limit=40, current_mana=0,  
+          is_alive=False,
     )
     state = GameState(phase="in_combat", combat_subphase="player_actions", current_round=1)
     state.player = player
@@ -59,14 +59,9 @@ def test_jieshi_expiry_restores_current_resources_without_loss_side_effects():
     player._hp_loss_events = [{"amount": 3, "source": "prior_loss"}]
     player.total_healed = 17
     before_events = list(player._hp_loss_events)
-    panel_before = (player.speed_limit, player.current_speed,
-                    player.attack_count, player.attack_power)
-
     _borrow(combat, player, player, corpse)
     assert (player.blood_limit, player.current_hp, player.mana_limit, player.current_mana) == (
         120, 120, 40, 40)
-    assert (player.speed_limit, player.current_speed,
-            player.attack_count, player.attack_power) == panel_before
 
     with (patch.object(combat, "_fire_after_life_lost",
                        wraps=combat._fire_after_life_lost) as after_life_lost,
@@ -76,8 +71,6 @@ def test_jieshi_expiry_restores_current_resources_without_loss_side_effects():
 
     assert (player.blood_limit, player.current_hp, player.mana_limit, player.current_mana) == (
         100, 21, 20, 7)
-    assert (player.speed_limit, player.current_speed,
-            player.attack_count, player.attack_power) == panel_before
     assert after_life_lost.call_count == 0, "快照回滚不是新的失血反应窗口"
     assert mana_changed.call_count == 0, "快照回滚不是规则性的法力获得/支付"
     assert player.hp_lost_this_round == 3
@@ -141,26 +134,19 @@ def test_jieshi_expiry_restores_all_saved_fields_before_redemption_check():
     state, combat, caster, _enemy, corpse = _player_arena()
     monster = Entity(
         "低血借尸怪", "怪物", blood_limit=100, current_hp=20,
-        mana_limit=12, current_mana=4, speed_limit=2, current_speed=1,
-        attack_count=1, attack_power=1, mutation_count=49,
+        mana_limit=12, current_mana=4,  
+          mutation_count=49,
     )
     state.enemies.append(monster)
-    panel_before = (monster.speed_limit, monster.current_speed,
-                    monster.attack_count, monster.attack_power)
-
     _borrow(combat, caster, monster, corpse)
     assert (monster.blood_limit, monster.current_hp, monster.mana_limit,
             monster.current_mana) == (120, 120, 40, 40)
-    assert (monster.speed_limit, monster.current_speed,
-            monster.attack_count, monster.attack_power) == panel_before
     assert not state.pending_redemption
 
     effects = _expire_borrow(combat, monster)
 
     assert (monster.blood_limit, monster.current_hp, monster.mana_limit,
             monster.current_mana) == (100, 20, 12, 4)
-    assert (monster.speed_limit, monster.current_speed,
-            monster.attack_count, monster.attack_power) == panel_before
     assert monster.departure_reason == "救赎"
     assert [effect["type"] for effect in effects] == ["jieshi_expired", "redemption"]
 
@@ -169,8 +155,8 @@ def test_jieshi_expiry_keeps_snapshot_while_redemption_is_pending():
     state, combat, caster, _enemy, corpse = _player_arena()
     monster = Entity(
         "待决借尸怪", "怪物", blood_limit=100, current_hp=20,
-        mana_limit=12, current_mana=4, speed_limit=2, current_speed=1,
-        attack_count=1, attack_power=1, mutation_count=49,
+        mana_limit=12, current_mana=4,  
+          mutation_count=49,
     )
     state.enemies.append(monster)
     _borrow(combat, caster, monster, corpse)

@@ -51,7 +51,7 @@ def test_blood_pact_is_a_daowen_not_a_relic():
 
 def _engine(relics, *, speed=4, speed_limit=4, alive_enemies=0, sealed=None):
     player = SimpleNamespace(current_hp=60, current_mana=1, mana_limit=10,
-                             current_speed=speed, speed_limit=speed_limit)
+                             )
     enemies = [SimpleNamespace(is_alive=True) for _ in range(alive_enemies)]
     state = SimpleNamespace(
         player=player,
@@ -64,16 +64,16 @@ def _engine(relics, *, speed=4, speed_limit=4, alive_enemies=0, sealed=None):
 
 
 def test_round_start_does_not_propose_blood_pact():
-    engine = _engine(["共罪"], speed=1, speed_limit=4, alive_enemies=1)
+    engine = _engine(["共罪"], speed=1,  alive_enemies=1)
     assert round_start_relic_choices(engine) == {}
 
 
 def test_round_start_preserves_huifeng_choice_and_ignores_blood_pact():
-    engine = _engine(["共罪", "回锋刀"], speed=1, speed_limit=4, alive_enemies=2)
+    engine = _engine(["共罪", "回锋刀"], speed=1,  alive_enemies=2)
     assert round_start_relic_choices(engine) == {"回锋刀": {"enemy_index": 0}}
 
 
 def test_round_start_respects_relic_sealing():
-    engine = _engine(["共罪", "回锋刀"], speed=1, speed_limit=4,
+    engine = _engine(["共罪", "回锋刀"], speed=1, 
                      alive_enemies=1, sealed={"回锋刀": 1})
     assert round_start_relic_choices(engine) == {}

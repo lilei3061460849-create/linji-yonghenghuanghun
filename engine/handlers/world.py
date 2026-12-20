@@ -592,7 +592,10 @@ class WorldHandlersMixin:
                    for encounter in world.encounters.values()):
                 continue
             owned = {relic.name for relic in entity.relics}
-            stock = next((relic for relic in merchant.relics if relic.name not in owned), None)
+            stock = next((relic for relic in merchant.relics
+                          if relic.name not in owned
+                          # 2026-12-11 偏执口径：收购他人持有的偏执遗物＝外部操作，跳过
+                          and not bool(getattr(relic, "is_eternal", False))), None)
             # 2026-11-01 重构1：遗物不再占死者之页，NPC 买入不再受"承载件数"拦截。
             can_buy = stock is not None
             if can_buy and entity.shards >= price:

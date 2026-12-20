@@ -23,7 +23,7 @@ def _combat_engine(tmp_path):
         sealed_candidate_path=str(tmp_path / "sealed.json"),
     )
     assert engine.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6,
     })["success"]
     assert finish_initial_daowen(engine)["success"]
     assert engine.execute_action("setup_choose_resonance", {
@@ -55,8 +55,6 @@ def test_ai_player_is_the_combat_and_high_level_entrypoint(tmp_path):
     engine.state.resonance.clear()
     engine.state.player.current_hp = 10
     enemy = engine.state.enemies[0]
-    enemy.attack_count = 1
-    enemy.attack_power = 12
 
     # 独立招架行动已删除；「结束本回合」的规范名是 skip（rest 仅为旧调用别名，不再列出）。
     llm = _ScriptedLLM(AIDecision("skip", {}, "致命威胁，先跳过"))

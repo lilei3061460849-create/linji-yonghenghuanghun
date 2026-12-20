@@ -11,9 +11,9 @@ class DamageHealComparisonTests(unittest.TestCase):
     def cast_pair(self, attack_x, heal_x, shield=0, block_heal=False):
         state = GameState(phase='in_combat', combat_subphase='player_actions', current_round=1)
         p = Entity('轮回者', '轮回者', blood_limit=100, current_hp=50,
-                   mana_limit=100, current_mana=100, speed_limit=5, current_speed=5)
+                   mana_limit=100, current_mana=100, )
         enemy = Entity('靶怪', '怪物', blood_limit=100, current_hp=100,
-                       attack_count=1, attack_power=3)
+                       )
         enemy.shield = shield
         state.player, state.enemies = p, [enemy]
         for name in ('杀伐', '再生'):

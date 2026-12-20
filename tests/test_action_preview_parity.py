@@ -51,7 +51,7 @@ def _new_engine(tmp_path, name: str, seed: int = 4):
                    rng_seed=seed)
     e.execute_action("setup_attributes",
                      {"name": "贾凡", "blood_points": 11,
-                      "speed_points": 8, "mana_points": 6})
+                       "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": "龙心谷"})
@@ -145,7 +145,7 @@ def test_preview_sequence_monster_phase_two_phase(engines):
                 if opt.get("requires_target"):
                     dao["target_ref"] = opt["target_options"][0]["ref"]
             choices.append({"actor_ref": actor["actor_ref"], "daowen": dao,
-                            "attack_actions": []})
+                            })
         return {"token": result.get("token"), "choices": choices}
 
     pv = ActionPreview(a).preview_sequence([

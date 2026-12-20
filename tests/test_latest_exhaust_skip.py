@@ -12,10 +12,10 @@ from tests.test_spell_priority_windows import _cast, _daowen, _engine, _skip
 def _combat():
     player = Entity("P", "轮回者", blood_limit=30, current_hp=30,
                     mana_limit=10, current_mana=7,
-                    speed_limit=5, current_speed=5)
+                    )
     enemy = Entity("M", "怪物", blood_limit=30, current_hp=30,
                    mana_limit=8, current_mana=5,
-                   speed_limit=5, current_speed=5)
+                   )
     state = GameState(player=player, enemies=[enemy], phase="in_combat",
                       combat_subphase="player_actions")
     return CombatEngine(state, DiceEngine()), player, enemy
@@ -55,7 +55,7 @@ def test_public_battle_start_consumes_pending_exhaust_only_once():
     engine = GameEngine(autosave=False, rng_seed=1)
     player = Entity("P", "轮回者", blood_limit=50, current_hp=50,
                     mana_limit=20, current_mana=3,
-                    speed_limit=5, current_speed=5)
+                    )
     engine.state.player = player
     engine.state.phase = "pre_battle"
     engine.state.energy = 0

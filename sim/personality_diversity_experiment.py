@@ -112,7 +112,10 @@ def _alive_enemy_hp(state) -> int:
 
 
 def _threat(state) -> int:
-    return sum(e.attack_count * e.attack_power for e in state.enemies if e.is_alive)
+    # 攻击面板（攻次×攻力）已随 Issue #150 P3 退役：威胁观测改用
+    # 「存活敌方当前法力」（阴阳/杀伐的可支付 X 上界）作代理。
+    return sum(int(getattr(e, "current_mana", 0) or 0)
+               for e in state.enemies if e.is_alive)
 
 
 def _action_facts(result):
@@ -237,7 +240,7 @@ class TrackedTacticalAI(TacticalAI):
         p = st.player
         return {
             "hp": p.current_hp, "bl": p.blood_limit, "shield": p.shield,
-            "mana": p.current_mana, "speed": p.current_speed,
+            "mana": p.current_mana,  # 速度字段已随 Issue #150 P3 退役删除
             "enemy_hp": _alive_enemy_hp(st), "threat": _threat(st),
             "budget": self.mana_budget(),
             "daowen_usable": sorted(n for n, inst in p.dao_wen.items()
@@ -314,7 +317,7 @@ CONFIG = {
     "starter": "杀伐",
     "learn": ["庇护", "再生"],
     "region": "扭曲都市",
-    "attrs": {"blood_points": 6, "speed_points": 8, "mana_points": 10},
+    "attrs": {"blood_points": 6,  "mana_points": 10},
     "resonance": "反转",
     "battles": 7,
     "policy": "DEFAULT_POLICY(局外按权重随机,随机源=角色种子)",
@@ -471,7 +474,7 @@ def _standard_situation_engine():
                    sealed_candidate_path="/tmp/pde_sealed.json",
                    death_book_path="/tmp/pde_book.md")
     e.execute_action("setup_attributes", {
-        "name": "受试者", "blood_points": 6, "speed_points": 8, "mana_points": 10})
+        "name": "受试者", "blood_points": 6,  "mana_points": 10})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": "扭曲都市"})
@@ -490,9 +493,9 @@ def _standard_situation_engine():
     e.state.enemies.clear()
     e.state.enemies.extend([
         Entity(name="石背熊", entity_type="怪物", blood_limit=252, current_hp=252,
-               attack_count=4, attack_power=5),
+               ),
         Entity(name="木桩乙", entity_type="怪物", blood_limit=40, current_hp=40,
-               attack_count=1, attack_power=3),
+               ),
     ])
     return e
 

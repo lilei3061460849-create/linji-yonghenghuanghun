@@ -160,7 +160,8 @@ def test_debug_console_reads_and_writes_engine_state(tmp_path):
 
     result = web._debug_set({"global": {"current_round": 7},
                              "entity_ref": "enemy:0",
-                             "fields": {"current_hp": 1, "current_speed": 9,
+                             "fields": {"current_hp": 1,
+                                        "current_speed": 99,
                                         "is_alive": False}})
     assert result["success"], result
     assert "全局.current_round=7" in result["applied"]

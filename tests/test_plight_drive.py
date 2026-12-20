@@ -39,8 +39,8 @@ def _dw(entity: Entity, name: str, x: int = 1) -> None:
 
 def _combat(engine: GameEngine, monsters: list[Entity], player_daowen: dict) -> Entity:
     player = Entity("轮回者", "轮回者", blood_limit=100, current_hp=100,
-                    mana_limit=100, current_mana=100, speed_limit=9, current_speed=9,
-                    attack_count=1, attack_power=2)
+                    mana_limit=100, current_mana=100,  
+                    )
     for name, x in player_daowen.items():
         _dw(player, name, x)
     engine.state.player = player
@@ -57,7 +57,7 @@ def _combat(engine: GameEngine, monsters: list[Entity], player_daowen: dict) -> 
 
 def _plight_monster(name: str = "困境兽", hp_ratio: float = 0.29) -> Entity:
     m = Entity(name, "怪物", blood_limit=100, current_hp=int(100 * hp_ratio),
-               attack_count=1, attack_power=6)
+               )
     _dw(m, "狂暴", 2)   # 与玩家道纹错开，保证借用池非空
     return m
 
@@ -119,7 +119,7 @@ def test_plight_never_drives_non_monster(tmp_path):
     e = _engine(tmp_path)
     _full_ok(e)
     champ = Entity("卫冕冠军", "轮回者", blood_limit=100, current_hp=20,
-                   attack_count=1, attack_power=0)
+                   )
     _combat(e, [champ], {"加害": 4})
     telemetry: dict = {}
     _drive_plight_monsters(e, telemetry)
@@ -132,7 +132,7 @@ def test_plight_no_drive_without_signals(tmp_path):
     e = _engine(tmp_path)
     _full_ok(e)
     m = Entity("强壮兽", "怪物", blood_limit=100, current_hp=100,
-               attack_count=2, attack_power=6)
+               )
     _dw(m, "狂暴", 2)
     _combat(e, [m], {"加害": 4})
     telemetry: dict = {}
@@ -143,7 +143,7 @@ def test_plight_no_drive_without_signals(tmp_path):
 
 def _full_ok(engine: GameEngine) -> None:
     assert engine.execute_action("setup_attributes", {
-        "name": "测试", "blood_points": 11, "speed_points": 8, "mana_points": 6})["success"]
+        "name": "测试", "blood_points": 11,  "mana_points": 6})["success"]
     assert finish_initial_daowen(engine)["success"]
     assert engine.execute_action("setup_choose_resonance", {"resonance_type": "反转"})["success"]
     assert engine.execute_action("setup_choose_region", {"region": "龙心谷"})["success"]

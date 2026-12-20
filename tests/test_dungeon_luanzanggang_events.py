@@ -16,7 +16,7 @@ from engine.models import Entity, Relic
 def _engine(suffix: str, with_ally=True) -> GameEngine:
     e = GameEngine(db_path=f"/tmp/test_lz_ev_{suffix}.db", rng_seed=1)
     e.execute_action("setup_attributes", {"name": "贾凡", "blood_points": 11,
-                                          "speed_points": 8, "mana_points": 6})
+                                           "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": "乱葬岗"})
@@ -24,7 +24,7 @@ def _engine(suffix: str, with_ally=True) -> GameEngine:
     e.state.phase = "pre_battle"
     if with_ally:
         e.state.friends.append(Entity("岩行者", "朋友", blood_limit=54, current_hp=54,
-                                      attack_count=2, attack_power=4))
+                                      ))
     return e
 
 

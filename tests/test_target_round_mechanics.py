@@ -54,8 +54,8 @@ def test_dameng_does_not_grant_actions_or_move_other_characters():
     other.add_status(StatusEffect(name="旁观状态", value=1, remaining_rounds=3, source="test"))
     engine.state.monster_reinforcements = [
         {"name": "迟到怪", "arrive_round": 12, "blood_limit": 10, "current_hp": 10,
-         "mana_limit": 0, "current_mana": 0, "speed_limit": 1, "current_speed": 1,
-         "attack_count": 1, "attack_power": 1, "dao_wen": [], "relics": []},
+         "mana_limit": 0, "current_mana": 0,  
+           "dao_wen": [], "relics": []},
     ]
     _world_round_10(engine)
     subphase = engine.state.combat_subphase
@@ -111,7 +111,7 @@ def test_nightwatch_uses_world_round_for_every_extra_round():
         name="持灯轮回者", entity_type="轮回者",
         blood_limit=100, current_hp=100,
         mana_limit=100, current_mana=0,
-        speed_limit=3, current_speed=3,
+         
     )
     engine.state.enemies.append(target)
     engine.state.opponent_relics.append(

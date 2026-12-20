@@ -25,7 +25,7 @@ from engine.models import DaoWen, DaoWenInstance, Entity, Relic, StatusEffect
 def _engine(tmp_path, suffix="fix"):
     e = GameEngine(db_path=str(tmp_path / f"{suffix}.db"), rng_seed=3)
     e.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6,
     })
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
@@ -48,25 +48,11 @@ def _monster_phase_no_attack(engine):
     prepared = engine.execute_action("prepare_monster_phase", {})
     assert prepared["success"], prepared
     choices = []
+    from engine.monster_phase_submit import daowen_choice_from
     for actor in prepared["result"]["actors"]:
-        hits = [[{"target_ref": "player:0",
-                  "spell_choices": {"before": {}, "after": {}}}
-                 for _ in range(actor["base_hits_per_attack"])]
-                for _ in range(actor["base_attack_actions"])]
-        # 2026-09-15 删除白板后：有合法道纹选项就必须提交一个（本局怪物普遍有道纹）
-        # 裁定 B（2026-12-02）：攻击不了（无【太极】或出手<2）时改为发动一个合法道纹，与决策层同口径。
-        dw = None
-        if actor.get("daowen_required") or not actor["base_attack_actions"]:
-            opt = next((o for o in actor["daowen_options"] if o["name"] != "变形"),
-                       actor["daowen_options"][0])
-            dw = {"name": opt["name"],
-                  "trigger_spell_choices": {}}
-            if opt.get("requires_target"):
-                dw["target_ref"] = "player:0"
-        choices.append({
-            "actor_ref": actor["actor_ref"], "daowen": dw,
-            "attack_actions": [{"hits": h} for h in hits],
-        })
+        # 单槽＝一个道纹；独立攻击入口已删除（Issue #150 P3）。
+        dw = daowen_choice_from(actor) if actor["daowen_options"] else None
+        choices.append({"actor_ref": actor["actor_ref"], "daowen": dw})
     return engine.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"], "choices": choices,
     })

@@ -13,7 +13,7 @@ from engine.models import Consumable, Entity, GameState, Relic, StatusEffect
 def _state_with_player(*relics: Relic) -> tuple[GameState, CombatEngine, Entity]:
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=100, current_hp=100, mana_limit=20, current_mana=20,
-                    speed_limit=10, current_speed=10)
+                    )
     state.player = player
     state.relics = list(relics)
     state.enemies = [Entity("M", "怪物", blood_limit=100, current_hp=100, shield=10)]

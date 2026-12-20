@@ -27,7 +27,7 @@ def _make_combat(monster: Entity) -> CombatEngine:
 
 def _haoduo_monster(x: int = 1, shards: int = 0, fake: int = 0) -> Entity:
     m = Entity(name="刷卡怪", entity_type="怪物", blood_limit=100, current_hp=100,
-               attack_count=1, attack_power=5, shards=shards, fake_shards=fake)
+                 shards=shards, fake_shards=fake)
     m.dao_wen["豪夺"] = DaoWenInstance(DaoWen(
         name="豪夺", formula="豪夺X", cost_type="代价",
         cost_formula="5X碎片", effect_formula=""), x_value=x)
@@ -128,7 +128,7 @@ def _debt_engine(tmp_path, debt: int = -25) -> GameEngine:
         rng_seed=20260823,
     )
     assert e.execute_action("setup_attributes", {
-        "name": "测试", "blood_points": 11, "speed_points": 8, "mana_points": 6})["success"]
+        "name": "测试", "blood_points": 11,  "mana_points": 6})["success"]
     assert finish_initial_daowen(e)["success"]
     assert e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})["success"]
     assert e.execute_action("setup_choose_region", {"region": "罪孽都市"})["success"]

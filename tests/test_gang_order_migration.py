@@ -30,7 +30,7 @@ COMBAT_SOURCE = (ROOT / "engine" / "combat.py").read_text(encoding="utf-8")
 def _arena():
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=100, current_hp=100,
-                    mana_limit=50, current_mana=0, speed_limit=10, current_speed=5)
+                    mana_limit=50, current_mana=0, )
     enemy = Entity("M", "怪物", blood_limit=50, current_hp=50)
     state.player = player
     state.enemies = [enemy]

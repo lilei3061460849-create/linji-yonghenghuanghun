@@ -75,7 +75,7 @@ def test_win_only_pve_playout_signs():
     e = GameEngine(db_path=tempfile.mktemp(suffix=".db"), rng_seed=7,
                    sealed_candidate_path=tmp_seal, death_book_path=dc.CANON_BOOK)
     e.execute_action("setup_attributes", {"name": "探针", "blood_points": 3,
-                                          "speed_points": 10, "mana_points": 12})
+                                           "mana_points": 12})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": "扭曲都市"})

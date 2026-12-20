@@ -22,7 +22,7 @@ from tests.setup_support import finish_initial_daowen  # noqa: E402
 def engine(tmp_path):
     e = GameEngine(db_path=str(tmp_path / "guards.db"), rng_seed=4)
     e.execute_action("setup_attributes", {"name": "贾凡", "blood_points": 7,
-                                          "speed_points": 8, "mana_points": 10})
+                                           "mana_points": 10})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     e.execute_action("setup_choose_region", {"region": "龙心谷"})
@@ -86,25 +86,6 @@ def test_alive_before_defaults_to_hp(engine):
     assert ai._digest_diff(diff)["kind"] != "remove"
 
 
-def test_mana_spend_penalized_by_attack_count(engine):
-    """同样把法力 10→0 换盾，攻次越高罚越重（法力=攻力的机会成本）。"""
-    ai = TacticalAI(engine)
-    enemy_ok = {"name": engine.state.enemies[0].name, "hp_before": 100,
-                "hp_after": 100, "dead": False, "alive_before": True}
-    diff = {"player": dict(_base_player_diff(), mana_after=0, shield_after=10),
-            "enemies": [enemy_ok], "events": [],
-            "shards_before": 0, "shards_after": 0}
-
-    engine.state.player.current_speed = 2
-    ai2 = TacticalAI(engine)
-    s_low = ai2._score_candidate(diff, "盾X=10", kind="shield")
-    engine.state.player.current_speed = 8
-    ai8 = TacticalAI(engine)
-    s_high = ai8._score_candidate(diff, "盾X=10", kind="shield")
-    assert s_low is not None and s_high is not None
-    assert s_high < s_low, (s_low, s_high)         # 攻次 8 折价 > 攻次 2
-
-
 def test_full_pool_shield_dump_loses_to_damage(engine):
     """低威胁下满池换盾净分必须低于同额度伤害——化雕塑盲区的守卫。
 
@@ -114,8 +95,7 @@ def test_full_pool_shield_dump_loses_to_damage(engine):
     """
     ai = TacticalAI(engine)
     foe = engine.state.enemies[0]
-    foe.current_speed = 0
-    foe.attack_count = 0          # 威胁归零：盾的「有用溢出」= 0
+          # 威胁归零：盾的「有用溢出」= 0
     enemy_idle = {"name": foe.name, "hp_before": 100, "hp_after": 100,
                   "dead": False, "alive_before": True}
     enemy_hurt = {"name": foe.name, "hp_before": 100, "hp_after": 60,
@@ -131,8 +111,3 @@ def test_full_pool_shield_dump_loses_to_damage(engine):
     s_dump = ai._score_candidate(dump, "盾X=10", kind="shield")
     s_strike = ai._score_candidate(strike, "杀伐X=8", kind="damage")
     assert s_strike > s_dump, (s_dump, s_strike)
-    # 攻力折价可见：同样的梭哈，当前攻次 8 比面板攻次 4 多罚 4×0.5×10=20 分
-    engine.state.player.current_speed = 8
-    ai12 = TacticalAI(engine)
-    s_dump12 = ai12._score_candidate(dump, "盾X=10", kind="shield")
-    assert s_dump - s_dump12 == pytest.approx(20.0), (s_dump, s_dump12)

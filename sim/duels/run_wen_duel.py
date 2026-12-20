@@ -42,7 +42,7 @@ def snapshot(e):
         "player": ({
             "name": p.name, "hp": p.current_hp, "blood_limit": p.blood_limit,
             "mana": p.current_mana, "mana_limit": p.mana_limit,
-            "speed": p.current_speed, "speed_limit": p.speed_limit,
+            "speed": p.current_speed, 
             "alive": p.is_alive,
             "actions_used": p.actions_used_this_round, "action_count": p.action_count,
         } if p else None),
@@ -83,7 +83,7 @@ def run(seed: int, name: str, slots: str, out_path: str):
         return result
 
     setup = act("setup_attributes", {
-        "name": name, "blood_points": 5, "speed_points": 8, "mana_points": 12,
+        "name": name, "blood_points": 5,  "mana_points": 12,
     }, "分配开局属性", "先让自己有足够的法力和速度，才有机会把代价留到最后。")
     relics = setup["result"]["relic_choices"]
     relic = relics[0]
@@ -120,7 +120,7 @@ def run(seed: int, name: str, slots: str, out_path: str):
                     f"第{battle_no}场前修行", "继续提升下一场真正需要的法限或速限。")
                 if e.state.attribute_points >= 2:
                     key = "speed_points" if e.state.player.speed_limit < 6 else "mana_points"
-                    allocations = {"blood_points": 0, "speed_points": 0, "mana_points": 0}
+                    allocations = {"blood_points": 0,  "mana_points": 0}
                     allocations[key] = 2
                     act("redeem_attribute_points", {"allocations": allocations},
                         f"兑换2点{'速限' if key == 'speed_points' else '法限'}",

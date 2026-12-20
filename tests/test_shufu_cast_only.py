@@ -19,7 +19,7 @@ def _bound_engine(tmp_path, suffix="innate_only"):
         name="束缚", remaining_rounds=2, value=1, source="测试束缚"))
     target = Entity(
         name="靶尸", entity_type="怪物", blood_limit=200, current_hp=200,
-        speed_limit=0, current_speed=0, mana_limit=1, current_mana=1,
+          mana_limit=1, current_mana=1,
     )
     engine.state.enemies[:] = [target]
     return engine, player, target

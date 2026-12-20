@@ -395,6 +395,10 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             return {"applied": [], "instructions": [], "error": "过路商人尚未进入本局副本"}
         if direction == "buy":
             relic = next(r for r in merchant.relics if r.name == relic_name)
+            # 2026-12-11 用户裁定：收购他人持有的【偏执】遗物＝外部操作，一律拒绝
+            # （与世界报价求购的收方守卫同口径；持有者主动卖出自己的偏执遗物仍属自操作，放行）。
+            if bool(getattr(relic, "is_eternal", False)):
+                return {"error": f"【偏执】遗物「{relic.name}」只能由持有者本人操作，无法收购"}
             engine.state.shards -= price
             merchant.shards += price
             merchant.relics.remove(relic)

@@ -28,7 +28,7 @@ def _engine(tmp_path):
     e = GameEngine(db_path=str(tmp_path / "t.db"), rng_seed=11,
                    sealed_candidate_path=str(tmp_path / "s.json"))
     e.execute_action("setup_attributes", {
-        "name": "白夜", "blood_points": 7, "speed_points": 8, "mana_points": 10})
+        "name": "白夜", "blood_points": 7,  "mana_points": 10})
     finish_initial_daowen(e)  # 开局：杀伐
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     e.execute_action("setup_choose_region", {"region": "扭曲都市"})
@@ -52,7 +52,7 @@ def _fire_reaction_spell(e, spell_x=2):
     # HP 断言；本用例只测反应法术冻结字段的序列化，故清空遗物。
     e.state.relics = []
     m = Entity(name="靶怪", entity_type="怪物", blood_limit=200, current_hp=200,
-               attack_count=1, attack_power=3)
+               )
     e.state.enemies.append(m)
     e.state.phase = "in_combat"
     e.state.combat_subphase = "player_actions"

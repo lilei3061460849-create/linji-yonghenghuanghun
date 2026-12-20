@@ -20,14 +20,14 @@ os.makedirs(DB_DIR, exist_ok=True)
 
 def _monster(name="木桩", hp=200):
     return Entity(name=name, entity_type="怪物", blood_limit=hp, current_hp=hp,
-                  speed_limit=0, current_speed=0, mana_limit=0, current_mana=0,
-                  attack_count=1, attack_power=5)
+                    mana_limit=0, current_mana=0,
+                  )
 
 
 def _engine(seed=7):
     e = GameEngine(db_path=f"{DB_DIR}/mediocrity.db", rng_seed=seed)
     e.execute_action("setup_attributes",
-                     {"name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+                     {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     e.execute_action("setup_choose_region", {"region": "罪孽都市"})
@@ -116,7 +116,7 @@ def test_mediocrity_non_reincarnator_fires_first():
     m = cm.state.enemies[0]
     p = cm.state.player
     friend = Entity(name="陪葬者", entity_type="朋友", blood_limit=30, current_hp=30,
-                    attack_count=1, attack_power=1)
+                    )
     cm.state.friends = [friend]
 
     fired = None
@@ -178,7 +178,7 @@ def test_mediocrity_interrupt_covers_multiple_monsters():
     cm.state.enemies = [_monster("怪甲"), _monster("怪乙")]
     p = cm.state.player
     friend = Entity(name="同伴", entity_type="朋友", blood_limit=30, current_hp=30,
-                    attack_count=1, attack_power=1)
+                    )
     cm.state.friends = [friend]
 
     for _ in range(5):

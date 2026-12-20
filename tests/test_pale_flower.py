@@ -22,7 +22,7 @@ RELIC = "苍白之花"
 def _arena(*, relic: bool, sealed: int = 0):
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=50, current_hp=50,
-                    mana_limit=10, current_mana=10, speed_limit=5, current_speed=5)
+                    mana_limit=10, current_mana=10, )
     state.player = player
     state.enemies = []
     if relic:
@@ -38,7 +38,6 @@ def test_holder_mana_can_exceed_mana_limit_and_lifts_attack_power():
     player.current_mana = 25
     combat.clamp_immortal_body(player)
     assert player.current_mana == 25, f"法力应保留溢出值，实际 {player.current_mana}"
-    assert player.effective_attack_power() == 25, "攻击力=当前法力，溢出应抬高普攻输出"
 
 
 def test_without_relic_mana_is_still_clamped():
@@ -53,11 +52,9 @@ def test_only_mana_is_exempt_hp_and_speed_still_capped():
     """边界：只豁免法力，当前生命/当前速度不得跟着放开。"""
     _, combat, player = _arena(relic=True)
     player.current_hp = 99
-    player.current_speed = 99
     player.current_mana = 40
     combat.clamp_immortal_body(player)
     assert player.current_hp == 50, f"当前生命仍须≤血限，实际 {player.current_hp}"
-    assert player.current_speed == 5, f"当前速度仍须≤速限，实际 {player.current_speed}"
     assert player.current_mana == 40, "法力仍应溢出保留"
 
 

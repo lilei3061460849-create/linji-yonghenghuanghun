@@ -16,8 +16,8 @@ def test_legacy_entity_type_migrates_during_save_load_without_rewriting_build(tm
     engine.state.player = Entity("轮回者", "轮回者", blood_limit=100, current_hp=100)
     legacy = Entity("旧档造物", "造物", blood_limit=20, current_hp=7,
                     mana_limit=9, current_mana=4,
-                    speed_limit=3, current_speed=2,
-                    attack_count=3, attack_power=9)
+                     
+                    )
     legacy.dao_wen["庇护"] = DaoWenInstance(
         DaoWen(name="庇护", formula="", cost_type="消耗", cost_formula="X",
                effect_formula=""), x_value=2)
@@ -34,7 +34,7 @@ def test_legacy_entity_type_migrates_during_save_load_without_rewriting_build(tm
     assert loaded.entity_type == "造物"
     assert loaded.current_hp == 7 and loaded.blood_limit == 20
     assert loaded.current_mana == 4 and loaded.mana_limit == 9
-    assert loaded.current_speed == 2 and loaded.speed_limit == 3
+    assert not hasattr(loaded, "current_speed") and not hasattr(loaded, "speed_limit")  # 旧档速度字段读档即弃
     assert set(loaded.dao_wen) == {"庇护", *NONPLAYER_DEFAULT_DAOWEN_SET}  # 旧档保留【庇护】；出厂自带（先天＋过渡【太极】）由读档补齐
     assert loaded.dao_wen["庇护"].x_value == 2
 

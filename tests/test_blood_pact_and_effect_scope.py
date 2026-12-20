@@ -77,19 +77,17 @@ def _game_with_three_slots(tmp_path):
         ("血限", "blood_limit"),
         ("法力", "current_mana"),
         ("法限", "mana_limit"),
-        ("速度", "current_speed"),
-        ("速限", "speed_limit"),
     ],
 )
 
 def test_blood_pact_shares_every_supported_numeric_cost(
     cost_type: str, player_field: str,
 ):
-    """六种资源共用总线；总支付5由三个名额各扣 ceil(5/3)=2（2026-11-02 向上取整）。"""
+    """四种资源共用总线；总支付5由三个名额各扣 ceil(5/3)=2（2026-11-02 向上取整）。"""
     state, combat, player, ally = _state_with_blood_pact()
     state.relics.clear()
     second = Entity("第二同伴", "朋友", blood_limit=80, current_hp=80,
-                    mana_limit=20, current_mana=20, speed_limit=14, current_speed=14)
+                    mana_limit=20, current_mana=20, )
     state.friends.append(second)
     _bind_gongzui(player, [ally, second])
     members = [player, ally, second]
@@ -191,7 +189,7 @@ def test_gongzui_daowen_binds_two_targets_who_share_resource_payments(tmp_path):
     state, combat, player, first = _state_with_blood_pact()
     state.relics.clear()
     second = Entity("第二同伴", "朋友", blood_limit=80, current_hp=80,
-                    mana_limit=20, current_mana=20, speed_limit=14, current_speed=14)
+                    mana_limit=20, current_mana=20, )
     state.friends.append(second)
     player.dao_wen["共罪"] = DaoWenInstance(DaoWen(
         name="共罪", formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
@@ -316,10 +314,11 @@ def test_scoped_ledger_rolls_back_battle_effects_but_keeps_costs(tmp_path):
         player, "blood_limit", 10,
         scope=EffectScope.BATTLE.value, polarity=EffectPolarity.BUFF.value,
         source="增殖")
+    mana_before = player.mana_limit
     state.apply_scoped_delta(
-        player, "attack_power", 5,
+        player, "mana_limit", 5,
         scope=EffectScope.BATTLE.value, polarity=EffectPolarity.BUFF.value,
-        source="全力")
+        source="增益")
     combat.pay_numeric_cost(player, "血限", 3)
     player.total_healed = 17
     player.no_action_rounds = 4
@@ -335,7 +334,7 @@ def test_scoped_ledger_rolls_back_battle_effects_but_keeps_costs(tmp_path):
 
     assert result["success"]
     assert player.blood_limit == 97  # 初始100，仅保留血限3
-    assert player.attack_power == 4
+    assert player.mana_limit == mana_before  # 局内法限增益战终回滚
     assert player.total_healed == 0
     assert player.no_action_rounds == player.no_damage_rounds == 0
     assert not hasattr(player, "_jisu_dodges")
@@ -368,18 +367,18 @@ def test_duration_expiry_rolls_back_matching_scoped_delta():
     """边界：持续效果到期时立即按来源回滚，不错误拖到战终。"""
     state = GameState(phase="in_combat")
     player = Entity("轮回者", "轮回者", blood_limit=100, current_hp=100,
-                    attack_count=2, attack_power=10)
+                    mana_limit=10, current_mana=0)
     state.player = player
     state.apply_scoped_delta(
-        player, "attack_power", -7,
+        player, "mana_limit", -7,
         scope=EffectScope.BATTLE.value, polarity=EffectPolarity.DEBUFF.value,
         source="弱化")
     player.add_status(StatusEffect("弱化", 1, 1, "施法者"))
-    assert player.attack_power == 3
+    assert player.mana_limit == 3
 
     CombatEngine(state, DiceEngine()).round_end()
 
-    assert player.attack_power == 10
+    assert player.mana_limit == 10
     assert not player.has_status("弱化")
     assert state.scoped_effect_ledger == []
 
@@ -387,22 +386,22 @@ def test_duration_expiry_rolls_back_matching_scoped_delta():
 def test_scoped_ledger_survives_versioned_save_round_trip(tmp_path):
     """存档边界：作用域账本与稳定实体ID完整往返，载入后仍能回滚到当前实体。"""
     state, _, player, _ = _state_with_blood_pact()
+    mana_before = player.mana_limit
     state.apply_scoped_delta(
-        player, "attack_power", 6,
+        player, "mana_limit", 6,
         scope=EffectScope.BATTLE.value, polarity=EffectPolarity.BUFF.value,
-        source="全力")
+        source="增益")
     engine = GameEngine(db_path=str(tmp_path / "rulings.db"))
     engine.state = state
     engine.combat.state = state
     assert engine.save_game("scope")["version"] == engine.SAVE_FORMAT_VERSION
-    player.attack_power = 99
 
     loaded = engine.load_game("scope")
 
-    assert loaded["success"] and engine.state.player.attack_power == 10
+    assert loaded["success"] and engine.state.player.mana_limit == mana_before + 6
     assert len(engine.state.scoped_effect_ledger) == 1
     engine.state.rollback_scoped_effects(EffectScope.BATTLE.value)
-    assert engine.state.player.attack_power == 4
+    assert engine.state.player.mana_limit == mana_before
 
 
 def test_status_scope_and_polarity_are_explicit():
@@ -421,7 +420,7 @@ def test_legacy_gongzui_relic_has_no_payment_effect():
 
     e = GameEngine(db_path="/tmp/linji_tests/blood_pact_no_round_start.db", rng_seed=5)
     e.execute_action("setup_attributes",
-                     {"name": "贾凡", "blood_points": 11, "speed_points": 8,
+                     {"name": "贾凡", "blood_points": 11, 
                       "mana_points": 6})
     from tests.setup_support import finish_initial_daowen
     finish_initial_daowen(e)

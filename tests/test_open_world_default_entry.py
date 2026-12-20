@@ -12,7 +12,7 @@ from tests.setup_support import finish_initial_daowen
 def test_selected_region_defaults_to_open_map_and_populates_world(tmp_path, region, npc_count):
     engine = GameEngine(db_path=str(tmp_path / f"{region}.db"), rng_seed=20261020)
     setup = engine.execute_action("setup_attributes", {
-        "name": "开放地图测试者", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "开放地图测试者", "blood_points": 11,  "mana_points": 6,
     })
     assert setup["success"], setup
     assert finish_initial_daowen(engine)["success"]

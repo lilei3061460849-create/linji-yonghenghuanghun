@@ -83,7 +83,7 @@ def test_hp_loss_event_details_are_projected_before_death(monkeypatch):
 
     engine = GameEngine(rng_seed=1, autosave=False)
     engine.execute_action("setup_attributes", {
-        "blood_points": 11, "speed_points": 6, "mana_points": 8,
+        "blood_points": 11,  "mana_points": 8,
     })
     finish_initial_daowen(engine)
     player = engine.state.player

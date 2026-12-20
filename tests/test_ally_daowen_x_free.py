@@ -28,7 +28,7 @@ from sim.ally_targets import pick_ally_daowen_x
 
 def _ally(name="岩行者", hp=54, ac=2, ap=4, mut=0):
     e = Entity(name, "朋友", blood_limit=hp, current_hp=hp,
-               attack_count=ac, attack_power=ap)
+               mana_limit=ap, current_mana=ap)  # 一池制：法力池=夹具攻击力口径
     e.mutation_count = mut
     return e
 
@@ -45,10 +45,10 @@ def _engine_and_ally(ally, monster_hp=234):
     e = GameEngine()
     player = Entity("轮回者", "轮回者", blood_limit=100, current_hp=100,
                     mana_limit=100, current_mana=100,
-                    speed_limit=9, current_speed=9, attack_count=1, attack_power=2)
+                      )
     monster = Entity("测试怪", "怪物", blood_limit=monster_hp, current_hp=monster_hp,
-                     attack_count=3, attack_power=14, mana_limit=14, current_mana=14,
-                     speed_limit=3, current_speed=3)
+                       mana_limit=14, current_mana=14,
+                     )
     e.state.player = player
     e.state.friends = [ally]
     e.state.employees = []

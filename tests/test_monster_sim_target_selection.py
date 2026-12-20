@@ -25,7 +25,7 @@ def _engine(tmp_path):
     e = GameEngine(db_path=str(tmp_path / "t.db"), rng_seed=7,
                    sealed_candidate_path=str(tmp_path / "s.json"))
     e.execute_action("setup_attributes", {
-        "name": "模拟者", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+        "name": "模拟者", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     e.execute_action("setup_choose_region", {"region": "扭曲都市"})
@@ -34,8 +34,9 @@ def _engine(tmp_path):
 
 def _monster_with(name, daowen: dict):
     # 2026-09-16：怪物[法限]即法力池；1 点付不起杀伐2/勾魂2，抬到 20。
+    # （Issue #150 P3：攻击面板字段已删，法力池显式给出，保证消耗型道纹可支付。）
     m = Entity(name=name, entity_type="怪物", blood_limit=200, current_hp=100,
-               attack_count=1, attack_power=20)
+               mana_limit=20, current_mana=20)
     for dw, x in daowen.items():
         m.dao_wen[dw] = DaoWenInstance(
             DaoWen(name=dw, formula="", cost_type="消耗", cost_formula="X",
@@ -123,7 +124,7 @@ def test_wave_multi_target_uses_targets_not_helper(tmp_path):
     m = _monster_with("波怪", {"波及": 2})
     e.state.enemies.append(m)
     e.state.friends.append(Entity("陪标友军", "朋友", blood_limit=40, current_hp=40,
-                                  speed_limit=2, current_speed=2, attack_count=1, attack_power=1))
+                                    ))
     opt, actor = _prepared_option(e, "波及")
     assert opt["target_submission"] == "per_target"
     refs = [t["ref"] for t in opt["wave_target_options"]]

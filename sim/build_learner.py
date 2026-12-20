@@ -72,15 +72,12 @@ def _pick_monster_daowen(engine, actor):
     本文件仅保留候选过滤与空候选回退的原有语义。
     """
     # 优先直接生效的道纹。没有其他选择时保留资源和召唤选项。
-    if actor.get("attack_target_options") and int(actor.get("base_attack_actions") or 0) > 0:
-        actor["daowen_options"] = [o for o in actor.get("daowen_options", [])
-                                   if o.get("resolves_as", o.get("name")) not in INNATE_DAOWEN]
-    else:
-        _filtered = [o for o in actor.get("daowen_options", [])
-                     if o.get("resolves_as", o.get("name")) not in ("聚能", "召唤")]
-        if not _filtered and actor.get("daowen_options"):
-            _filtered = list(actor["daowen_options"])
-        actor["daowen_options"] = _filtered
+    # （独立普攻入口已删除：不再按「有攻击可提交」区分道纹候选。）
+    _filtered = [o for o in actor.get("daowen_options", [])
+                 if o.get("resolves_as", o.get("name")) not in ("聚能", "召唤")]
+    if not _filtered and actor.get("daowen_options"):
+        _filtered = list(actor["daowen_options"])
+    actor["daowen_options"] = _filtered
     from sim.monster_targets import pick_monster_daowen_option
     opts = actor["daowen_options"]
     if not opts:
@@ -352,18 +349,14 @@ def _drive_plight_monsters(engine, telemetry: dict = None) -> None:
 
 
 def _resolve_monster_turn(engine):
-    """怪物阶段驱动（2026-08-22 重建：现场资格集 + 有界重试链）。
+    """怪物阶段驱动（2026-12-20 Issue #150 P3 重建：纯道纹契约 + 有界重试链）。
 
-      1. 反应法术按 prepare_spell_reactions 现场重算提交，且只在持有者本阶段
-         最后一击声明 use=true（早击弃权 → 阶段内零消耗零漂移）；
-      2. 命中数漂移（combat.py:4543 按实时 attack_count 校验；同阶段怪道纹全局
-         加盖可改命中数——2026-08-17疯狂裁定）：解析报错 `(名)每个攻击出手必须
-         提交N次命中选择` 按 actor 定向覆盖重试（重试必须保留道纹选择，
-         combat.py:4353/4508 有候选时道纹提交是强制的）；
-      3. 波及目标阶段内失效：同 token 换非波及道纹重交一次；
-      4. 全部重试有界（len(actors)+2），不收敛才把失败交上层（判无效局）。
+      1. 独立普攻入口已删除：每个 prepare actor 只提交一个道纹行动
+         （attack_target_options/base_hits_per_attack/base_attack_actions/
+          attack_actions 全部退役，无攻击回退）；
+      2. 波及目标阶段内失效：同 token 换非波及道纹重交一次；
+      3. 全部重试有界（len(actors)+2），不收敛才把失败交上层（判无效局）。
     """
-    import re as _re
     # 救赎与发现队列也阻塞跳过，必须先结算。
     _resolve_pending_choices(engine)
     # 所有战斗共用交替优先权；调用方结束我方决策后，显式交出剩余优先权。
@@ -385,13 +378,8 @@ def _resolve_monster_turn(engine):
         return prepared
     if prepared["result"].get("token") is None:
         return prepared
-    from engine.ai_tactics import choose_attack_target
 
     refs_all = engine.combat._combat_entity_refs()
-    hit_overrides = {}     # actor_ref → 强制命中数/出手
-    spell_overrides = {}   # 阶段内资格漂移：报错给出的精确资格名表（timing → [spell]）
-    banned_spells = set()  # 报错"提交的法力不足"的法术：后续一律弃权
-    damage_budget_overrides = {}  # 道纹改变实时法力后，按resolve返回的当次预算重交
     wave_retry = False
     attempts = 0
     max_attempts = len(prepared["result"]["actors"]) + 2
@@ -399,21 +387,13 @@ def _resolve_monster_turn(engine):
     while True:
         # 交替优先权下每次只结算一个快照内角色；其余角色等待下一次prepare。
         actors = prepared["result"]["actors"][:1]
-        # 第一遍：决定每 actor 的目标与命中数，并统计每名受击持有者的总命中数
-        per_actor = []
-        hold_counts = Counter()
-        for actor in actors:
-            hits_n = hit_overrides.get(actor["actor_ref"], actor["base_hits_per_attack"])
-            target_ref = choose_attack_target(actor["attack_target_options"], refs_all)
-            per_actor.append((actor, hits_n, target_ref))
-            hold_counts[target_ref] += actor["base_attack_actions"] * hits_n
-
         choices = []
-        for actor, hits_n, target_ref in per_actor:
+        for actor in actors:
+            option = (_pick_monster_daowen_avoiding_wave(engine, actor)
+                      if wave_retry else _pick_monster_daowen(engine, actor))
+            if option is None and actor["daowen_options"]:
+                option = actor["daowen_options"][0]
             dao = None
-            option = ((_pick_monster_daowen_avoiding_wave(engine, actor)
-                       if wave_retry else _pick_monster_daowen(engine, actor))
-                      if actor["daowen_options"] else None)
             if option is not None:
                 dao = {"name": option["name"],
                        "trigger_spell_choices": {holder: {sp["spell_name"]: {"use": False} for sp in spells}
@@ -425,42 +405,8 @@ def _resolve_monster_turn(engine):
                 if option["target_submission"] == "per_target":
                     from sim.monster_targets import pick_wave_targets
                     dao["targets"] = pick_wave_targets(option)
-            target_option = next((o for o in actor["attack_target_options"]
-                                  if o["ref"] == target_ref), None)   # 无合法攻击目标时为None
-            # 现代逐击契约要求显式damage。先按prepare预算均分；若本 actor 的道纹
-            # 先行改变当前法力，resolve会返回新的预算上限，下方按该值定向重试。
-            damage_budget = damage_budget_overrides.get(
-                actor["actor_ref"], actor.get("damage_budget", 0))
-            damage_base, damage_remainder = divmod(max(0, int(damage_budget)), hits_n) if hits_n else (0, 0)
-            hit_damages = [damage_base + (1 if i < damage_remainder else 0)
-                           for i in range(hits_n)]
-            attacks = []
-            # 当前每次提交恰一个行动：选择道纹时不得再捆绑攻击；无道纹才提交攻击。
-            for _ in range(actor["base_attack_actions"] if dao is None else 0):
-                hits = []
-                for hit_index in range(hits_n):
-                    # 持有者本阶段最后一击才声明发动；其余现场弃权
-                    hold_counts[target_ref] -= 1
-                    is_last_hit = hold_counts[target_ref] == 0
-                    if target_option is None:
-                        spell_choices = {"before": {}, "after": {}}
-                    elif hold_counts[target_ref] >= 0:
-                        spell_choices = _live_spell_choices(
-                            engine, actor["actor_ref"], target_ref, use=is_last_hit,
-                            banned=banned_spells)
-                        # 资格漂移重试：按报错给出的精确名表整体覆盖对应 timing
-                        # （早击弃权/末击声明策略与漂移解耦——override 一律弃权）
-                        if spell_overrides and refs_all.get(target_ref) is engine.state.player:
-                            for _tk, _names in spell_overrides.items():
-                                spell_choices[_tk] = {nm: {"use": False} for nm in _names}
-                    else:
-                        spell_choices = _decline_spells(target_option)
-                    hit = {"target_ref": target_ref,
-                           "damage": hit_damages[hit_index], "spell_choices": spell_choices}
-                    hits.append(hit)
-                attacks.append({"hits": hits})
-            choices.append({"actor_ref": actor["actor_ref"], "daowen": dao,
-                            "attack_actions": attacks})
+            # 每次提交恰一个道纹行动；prepare 已保证每个 actor 至少有一个可支付道纹。
+            choices.append({"actor_ref": actor["actor_ref"], "daowen": dao})
 
         choices.sort(key=lambda choice: 0 if "targets" in (choice.get("daowen") or {}) else 1)
         result = engine.execute_action("resolve_monster_phase", {
@@ -472,55 +418,12 @@ def _resolve_monster_turn(engine):
         if attempts > max_attempts:
             return result
         err = str(result.get("error", ""))
-        # 道纹先改变当前法力时，攻击预算也会变。按回滚后同一道纹路径的实际上限
-        # 重新均分每击伤害，不能靠引擎放宽预算或让兼容默认值逐击漂移。
-        m = _re.search(r"(.+?)分配总伤害\d+超过上限(\d+)", err)
-        if m:
-            name, budget = m.group(1), int(m.group(2))
-            refs = [a["actor_ref"] for a in actors
-                    if refs_all.get(a["actor_ref"]) is not None
-                    and refs_all[a["actor_ref"]].name == name]
-            # 错误文本不含actor_ref；同名怪不能把另一actor的上限错写到首个同名者。
-            # 对同名提交组统一采用本次上限是合法保守分配，若实际故障者预算更低，
-            # 下一次报错还会继续下调，不会在多个同名actor之间循环错配。
-            changed = False
-            for ref in refs:
-                if damage_budget_overrides.get(ref) != budget:
-                    damage_budget_overrides[ref] = budget
-                    changed = True
-            if changed:
-                continue
-        # 命中数/出手数漂移：按报错给出的实时 N 定向覆盖该 actor 后重试
-        m = _re.search(r"(.+?)每个攻击出手必须提交(\d+)次命中选择", err)
-        if m:
-            name, n = m.group(1), int(m.group(2))
-            ref = next((a["actor_ref"] for a in actors
-                        if refs_all.get(a["actor_ref"]) is not None
-                        and refs_all[a["actor_ref"]].name == name), None)
-            if ref:
-                hit_overrides[ref] = n
-                continue
         # 波及目标阶段内失效：同 token 换非波及道纹重交一次（re-prepare 会被门禁拒）
         if "波及" in err and not wave_retry:
             wave_retry = True
             continue
-        # 反应法术资格集阶段内漂移（同阶段早前命中消耗了持有者法力/冷却道纹）：
-        # 报错自带结算时刻的精确资格名表，按名表整体覆盖该 timing 后重试。
-        m = _re.search(r"spell_choices\.(before|after)必须逐一覆盖\[(.*?)\]", err)
-        if m:
-            key = m.group(1)
-            names = [s.strip().strip("'\"「」【】") for s in m.group(2).split(",") if s.strip()]
-            if spell_overrides.get(key) != names:
-                spell_overrides[key] = names
-                continue
-        # 法术提交/结算法力不足（阶段内法力被同阶段早前结算抽干/多法术共享池
-        # 超支）：该法术本场后续一律弃权（use=False 是合法提交），立即重试。
-        m = _re.search(r"法术(?:【)?([^】提交结算]+?)(?:】)?(?:提交|结算)时?的?法力不足", err)
-        if m and m.group(1) not in banned_spells:
-            banned_spells.add(m.group(1))
-            continue
-        # spell_choices 资格集漂移等其余失败：主路径已是现场重算，重试意义有限，
-        # 再走一轮（live 重算会带上结算后的最新资格集）
+        # 普攻预算/命中数/攻击反应法术的重试分支已随独立普攻入口退役删除
+        # （Issue #150 P3）；其余失败再走一轮，不收敛才交上层。
         if attempts < max_attempts:
             continue
         return result
@@ -1135,7 +1038,7 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
     # 第1战死亡率减半）。机制：自由控X下法限=每轮道纹出手次数上限，蓝是稀缺
     # 资源；血限对早期生存几乎无贡献（血牛15/5/5 反降38%）。4/8/13 不更优。
     # DM裁定 2026-09-10：2属性点=1速限=1法限（速/法点数须为偶数），1点=6血限
-    attrs = attrs or {"blood_points": 7, "speed_points": 6, "mana_points": 12}
+    attrs = attrs or {"blood_points": 7,  "mana_points": 12}
     e.execute_action("setup_attributes", {"name": "贾凡", **attrs})
     # 新生的轮回者翻阅《死者之书》：前人的〖遗言〗是局外唯一的历史教训来源。
     # 纯读取（read_death_book 不消耗精力、不改数值），读不到也不影响养成流程。
@@ -1256,7 +1159,7 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
                         # 3/5 档给奇数点，奇数档一律改投血限（1 点一档，永远合法）。
                         "allocations": (xiuxing or {}).get(
                             f"tier{tier}",
-                            {"speed_points": tier, "mana_points": 0} if tier % 2 == 0
+                            { "mana_points": 0} if tier % 2 == 0
                             else {"blood_points": tier})})
                     if r.get("success"):
                         _tag_behavior(behaviors, "修行", {"tier": tier}, e, b)
@@ -1395,11 +1298,10 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
                     "hp": _p.current_hp if _p else 0,
                     "hp_pct": round((_p.current_hp / _p.blood_limit) if _p and _p.blood_limit else 0, 3),
                     "mana": _p.current_mana if _p else 0,
-                    "speed": _p.current_speed if _p else 0,
                     "consumables": {c.name: c.current_uses
                                     for c in e.state.consumables if c.current_uses > 0},
                     "enemies": [{"name": x.name, "hp": x.current_hp,
-                                 "speed": x.current_speed, "daowen": sorted(x.dao_wen)}
+                                 "daowen": sorted(x.dao_wen)}
                                 for x in e.state.enemies if x.is_alive],
                     "player_daowen": sorted(_p.dao_wen) if _p else [],
                 })

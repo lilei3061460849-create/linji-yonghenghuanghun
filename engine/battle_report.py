@@ -232,9 +232,6 @@ def _render_effect(eff: dict | str) -> str:
         return f"【凡庸】{eff.get('entity')}：{eff.get('note')}"
     if t == "mediocrity_loot":
         return f"　{eff.get('note')}"
-    if t == "deform_damage":
-        return (f"{eff.get('entity')} 受【畸变】结算，失去 {eff.get('blood_loss')} 生命"
-                f"（剩余{eff.get('hp_after')}）")
     if t == "blood_lineage_heal":
         return f"{eff.get('entity')} 触发【血族血脉】：[回复]{eff.get('amount')}"
     if t == "blood_lineage_bleed":

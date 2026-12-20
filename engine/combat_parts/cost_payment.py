@@ -116,6 +116,28 @@ class CostPaymentMixin:
         for status in plan:
             self.caozuo_consumes_use(entity, status)
 
+    def commit_actual_selections(self, entity: Entity, plan, actual: int) -> None:
+        """按实际选中数提交；被【操纵】且**欠计划**时拒绝整次行动（fail-closed）。
+
+        计划数少于实际选中数、且操纵名额仍有剩余，意味着第 2..N 次选中本应由
+        控制者指定却没有经过校验——绝不能静默放行。名额已在计划中耗尽属正常
+        （该次行动只占用可用名额，之后的选中状态已到期、由本人选择）。
+        未被操纵的行动保持原行为（按实际数裁剪提交）。
+        """
+        actual = int(actual or 0)
+        if actual > len(plan) and self.caozuo_status_of(entity) is not None:
+            total_remaining = sum(
+                int(status.effect_data.get("remaining_uses", status.value) or 0)
+                for status in entity.get_status_effects("操纵")
+                if not status.is_expired)
+            if total_remaining - len(plan) > 0:
+                raise ValueError(
+                    f"【操纵】{entity.name}本次实际选中{actual}次，超过提交时计划的{len(plan)}次"
+                    f"（仍有未校验的控制名额）；目标选择须全部由控制者指定后重新提交"
+                    f"（本次不结算）")
+        if actual:
+            self.commit_selections(entity, plan[:actual])
+
     def pay_daowen_numeric_cost(self,name,calc,caster,*,dragon_heart_use=0,cost_share_target_ref=""):
         """同一份数值代价结算：正常效果与被【庇护】拦截的发动共用，不双付。
 

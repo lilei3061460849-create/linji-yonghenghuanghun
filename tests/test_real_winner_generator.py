@@ -103,7 +103,7 @@ def test_seal_queue_is_unwrapped_to_a_top_level_winner_snapshot():
         "origin": {
             "seed": 4, "region": "罪孽都市", "generator": "sim/produce_real_winners.py",
             "cleared": 7, "sealed": True,
-            "initial_attributes": {"blood_points": 11, "speed_points": 8, "mana_points": 6},
+            "initial_attributes": {"blood_points": 11,  "mana_points": 6},
             "initial_attribute_points": 25,
         },
     }

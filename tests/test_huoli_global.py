@@ -25,7 +25,7 @@ def _engine(suffix):
     os.makedirs("/tmp/linji_tests", exist_ok=True)
     engine = GameEngine(db_path=f"/tmp/linji_tests/test_kuangkuang_relic_{suffix}.db", rng_seed=7)
     engine.execute_action("setup_attributes", {
-        "name": "试者", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "试者", "blood_points": 11,  "mana_points": 6,
     })
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
@@ -38,7 +38,7 @@ def _engine(suffix):
 
 def _monster(engine, name="疯狂怪", hp=100):
     m = Entity(name=name, entity_type="怪物", blood_limit=hp, current_hp=hp,
-               attack_count=1, attack_power=1)
+               )
     engine.state.enemies.append(m)
     return m
 

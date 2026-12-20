@@ -20,7 +20,7 @@ from tests.setup_support import finish_initial_daowen
 
 def _setup():
     engine = GameEngine(rng_seed=42)
-    engine.execute_action("setup_attributes", {"blood_points": 11, "speed_points": 6, "mana_points": 8})
+    engine.execute_action("setup_attributes", {"blood_points": 11,  "mana_points": 8})
     finish_initial_daowen(engine)
     engine.state.current_region = "罪孽都市"
     engine.state.phase = "in_combat"
@@ -36,7 +36,7 @@ def _grant(engine, names):
 
 def _add_monster(engine, hp=100):
     m = Entity(name="靶怪", entity_type="怪物", blood_limit=hp, current_hp=hp,
-               attack_count=1, attack_power=5)
+               )
     engine.state.enemies.append(m)
     return m
 
@@ -153,7 +153,7 @@ def _cast_touzhi(name="聚能", x=1, extra=None):
     if extra:
         params.update(extra)
     snap = {"hp": player.current_hp, "bl": player.blood_limit,
-            "ml": player.mana_limit, "sp": player.current_speed}
+            "ml": player.mana_limit}
     r = engine.execute_action("use_daowen", params)
     return engine, player, snap, r
 
@@ -176,7 +176,6 @@ def test_juneng_pays_actions_not_resources():
     gain = math.ceil(player.attribute_points_total * 1 * 20 / 100)   # X=1
     assert gain > 0 and r["calculation"]["mana_gain"] == gain
     assert player.current_mana == min(gain, player.mana_limit)
-    assert player.current_speed == snap["sp"]
 
 
 def test_ranxue_derivative_costs_life():
@@ -223,7 +222,6 @@ def test_legacy_channel_param_is_ignored():
     assert r["success"], r
     assert player.current_hp == snap["hp"]
     assert player.blood_limit == snap["bl"]
-    assert player.current_speed == snap["sp"]
     assert player.mutation_count == 0, "不得把旧通道参数当成异变代价"
     assert player.pending_exhaust_mana == 0
 
@@ -234,7 +232,7 @@ def test_legacy_channel_param_is_ignored():
 def test_nixingzhe_grant_is_idempotent_for_birth_daowen():
     e = GameEngine(db_path="/tmp/test_f2_nixingzhe.db", rng_seed=1)
     e.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6})
     # only_prefer=False：这个用例要看「出生自带道纹」本身，
     # 不能被夹具的"只保留偏好道纹"旁路清掉【聚能】。
     finish_initial_daowen(e, only_prefer=False)
@@ -295,12 +293,12 @@ def test_zhenhun_nail_shackles_and_optional_zero_mana():
     engine2 = _setup()
     engine2.state.consumables = [Consumable("镇魂铁钉", "束缚", 3, 3)]
     foe = Entity("敌对轮回者", "轮回者", blood_limit=60, current_hp=60,
-                 mana_limit=7, current_mana=7, speed_limit=5, current_speed=5, attack_count=1, attack_power=5)
+                 mana_limit=7, current_mana=7,   )
     engine2.state.enemies = [foe]
     r = engine2.execute_action(
         "use_relic", {"name": "镇魂铁钉", "target_ref": "enemy:0", "zero_mana": True})
     assert r["success"], r
-    assert foe.current_mana == 0 and foe.current_speed == 5
+    assert foe.current_mana == 0
     assert r["result"]["mana_lost"] == 7
     for invalid in ({"zero_mana": True}, {"zero_speed": True}, {"zero_mana": "false"}):
         assert not engine2.execute_action("use_relic", {
@@ -338,8 +336,7 @@ def test_ganshi_bell_summons_two_and_dissolves_at_battle_end():
     _add_monster(engine)
     r = engine.execute_action("use_relic", {"name": "赶尸铃"})
     assert r["success"], r
-    assert [(t.blood_limit, t.attack_power, t.attack_count) for t in engine.state.temp_friends] == [
-        (36, 1, 4), (36, 1, 4)]
+    assert [t.blood_limit for t in engine.state.temp_friends] == [36, 36]
     assert all(t.entity_type == "造物" for t in engine.state.temp_friends)
     engine.state.enemies[0].is_alive = False
     engine.state.enemies = []
@@ -375,7 +372,7 @@ def test_huangfu_imprint_and_deliver_and_command_cast():
 
     engine.state.phase = "in_combat"
     f = Entity("阿友", "朋友", blood_limit=40, current_hp=40, mana_limit=10, current_mana=10,
-               speed_limit=5, current_speed=5, attack_count=2, attack_power=3)
+                 )
     engine.state.friends = [f]
     m = _add_monster(engine)
     r = engine.execute_action("use_relic", {"name": "黄符", "target_ref": "friend:0"})
@@ -418,7 +415,7 @@ def test_huangfu_grant_expires_at_battle_end():
     assert engine.execute_action("use_relic", {"name": "黄符", "imprint_spell": "试火"})["success"]
     engine.state.phase = "in_combat"
     f = Entity("阿友", "朋友", blood_limit=40, current_hp=40, mana_limit=10, current_mana=10,
-               speed_limit=5, current_speed=5, attack_count=2, attack_power=3)
+                 )
     engine.state.friends = [f]
     m = _add_monster(engine)
     assert engine.execute_action("use_relic", {"name": "黄符", "target_ref": "friend:0"})["success"]

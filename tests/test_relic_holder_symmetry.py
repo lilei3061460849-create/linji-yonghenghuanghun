@@ -22,14 +22,12 @@ from tests.setup_support import finish_initial_daowen
 
 def _engine():
     engine = GameEngine(rng_seed=7)
-    engine.execute_action("setup_attributes", {"blood_points": 11, "speed_points": 6, "mana_points": 8})
+    engine.execute_action("setup_attributes", {"blood_points": 11,  "mana_points": 8})
     finish_initial_daowen(engine)
     engine.state.current_region = "罪孽都市"
     engine.state.phase = "in_combat"
     engine.state.relics = []
     player = engine.state.player
-    player.speed_limit = 10
-    player.current_speed = 10
     player.current_hp = player.blood_limit
     return engine, player
 
@@ -39,8 +37,8 @@ def _rival(engine, *, mana_limit=10, current_mana=None, hp=90):
         name="乙", entity_type="轮回者", blood_limit=hp, current_hp=hp,
         mana_limit=mana_limit,
         current_mana=mana_limit if current_mana is None else current_mana,
-        speed_limit=10, current_speed=10,
-        attack_count=1, attack_power=5,
+         
+         
     )
     engine.state.enemies.append(rival)
     return rival

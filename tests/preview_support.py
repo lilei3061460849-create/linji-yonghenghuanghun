@@ -28,7 +28,7 @@ def build_battle_engine(tmp_path, name: str = "a", seed: int = 4,
                         rng_seed=seed)
     engine.execute_action("setup_attributes",
                           {"name": "贾凡", "blood_points": 11,
-                           "speed_points": 8, "mana_points": 6})
+                            "mana_points": 6})
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = engine.execute_action("setup_choose_region", {"region": region})
@@ -61,7 +61,7 @@ def build_pre_battle_engine(tmp_path, name: str = "evt", seed: int = 4,
                         rng_seed=seed)
     engine.execute_action("setup_attributes",
                           {"name": "贾凡", "blood_points": 11,
-                           "speed_points": 8, "mana_points": 6})
+                            "mana_points": 6})
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = engine.execute_action("setup_choose_region", {"region": region})

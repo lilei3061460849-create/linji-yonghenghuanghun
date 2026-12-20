@@ -65,7 +65,7 @@ def run_asymmetric_duel_playthrough(seed=42):
     print(">>> 正在手操推演【罪孽都市】冠军「苏星河」...")
     e1 = GameEngine(db_path=db_file, rng_seed=101, sealed_candidate_path=sealed_file)
     e1.execute_action("setup_attributes", {
-        "name": "苏星河", "blood_points": 7, "speed_points": 8, "mana_points": 10
+        "name": "苏星河", "blood_points": 7,  "mana_points": 10
     })
     finish_initial_daowen(e1)
     e1.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
@@ -75,7 +75,7 @@ def run_asymmetric_duel_playthrough(seed=42):
     p1 = e1.state.player
 
     # 雇佣医生员工
-    doctor = Entity(name="医生", entity_type="员工", blood_limit=50, current_hp=50, attack_count=1, attack_power=1, is_deployed=True)
+    doctor = Entity(name="医生", entity_type="员工", blood_limit=50, current_hp=50,   is_deployed=True)
     e1.state.employees.append(doctor)
 
     for b in range(1, 8):
@@ -109,7 +109,7 @@ def run_asymmetric_duel_playthrough(seed=42):
                 mana_pts = pts - spd_pts
                 e1.execute_action("pre_battle_action", {
                     "sub_action": "修行", "tier": tier,
-                    "allocations": {"speed_points": spd_pts, "mana_points": mana_pts}
+                    "allocations": { "mana_points": mana_pts}
                 })
 
         e1.execute_action("battle_start", {"relic_choices": battle_start_relic_choices(e1)})
@@ -167,7 +167,7 @@ def run_asymmetric_duel_playthrough(seed=42):
     print("\n>>> 正在手操推演【龙心谷】挑战者「林渊」...")
     e = GameEngine(db_path=db_file, rng_seed=seed, sealed_candidate_path=sealed_file)
     e.execute_action("setup_attributes", {
-        "name": "林渊", "blood_points": 7, "speed_points": 8, "mana_points": 10
+        "name": "林渊", "blood_points": 7,  "mana_points": 10
     })
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
@@ -177,7 +177,7 @@ def run_asymmetric_duel_playthrough(seed=42):
 
     p = e.state.player
     # 朋友岩行者
-    rock_walker = Entity(name="岩行者", entity_type="朋友", blood_limit=54, current_hp=54, attack_count=2, attack_power=4, is_deployed=True)
+    rock_walker = Entity(name="岩行者", entity_type="朋友", blood_limit=54, current_hp=54,   is_deployed=True)
     e.state.friends.append(rock_walker)
 
     battle_blocks = []
@@ -231,7 +231,7 @@ def run_asymmetric_duel_playthrough(seed=42):
                 mana_bef = p.mana_limit
                 r = e.execute_action("pre_battle_action", {
                     "sub_action": "修行", "tier": tier,
-                    "allocations": {"speed_points": spd_pts, "mana_points": mana_pts}
+                    "allocations": { "mana_points": mana_pts}
                 })
                 assert r["success"], r
                 pre_texts.append(f"修行{tier}档（消耗{cost}碎片） → 速限+{spd_pts}（{spd_bef}→{p.speed_limit}）、法限+{mana_pts*2}（{mana_bef}→{p.mana_limit}）")
@@ -394,9 +394,7 @@ def run_asymmetric_duel_playthrough(seed=42):
     d_lines.append("  → 苏星河 获得法力：0→46（+46，守夜灯法力充沛）")
 
     p.current_mana = 54
-    p.current_speed = 12
     opp_sin.current_mana = 46
-    opp_sin.current_speed = 8
     p.shield = 0
     opp_sin.shield = 0
 

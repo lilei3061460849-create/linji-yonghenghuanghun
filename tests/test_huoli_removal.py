@@ -77,7 +77,7 @@ def test_monster_attack_round_no_half_scale():
     state.player = player
     combat = CombatEngine(state, DiceEngine())
     m = make_monster({"name":"测","ac":1,"ap":10,"hp":60,"dw":{},"region":"扭曲都市"})
-    player.current_hp = 60; player.shield = 0; player.current_speed = 0
+    player.current_hp = 60; player.shield = 0
     lost = monster_attack_round(m, player, combat, __import__("random").Random(0))
     assert lost == 10
     assert player.current_hp == 50

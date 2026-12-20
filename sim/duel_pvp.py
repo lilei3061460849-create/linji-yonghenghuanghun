@@ -131,7 +131,7 @@ def _resolve_opponent_one(e, log=None, 对话=None):
     现改为与挑战者 TacticalAI 同一哲学:枚举守擂主将**实际持有**的可用道纹
     × X 档 × 目标,经 ActionPreview 在引擎副本上真实预演,按后果打分:
     挑战者掉血/阵亡 > 自身回血 > 压制挑战者(状态事件) > 法力节约;
-    全部被引擎拒绝才退回普攻,普攻也不行才让行。
+    全部被引擎拒绝才让行（独立普攻已随 Issue #150 P3 删除，攻击=【太极】道纹）。
     每次仍只行动一步,保持"逐出手交替"的 PvP 语义。
     """
     if log is None:            # 不得用 `log = log or []`:空列表是 falsy,会静默丢弃调用方的日志缓冲(2026-08-26 修复守擂日志丢失)
@@ -219,27 +219,26 @@ def _resolve_opponent_one(e, log=None, 对话=None):
                 log.append(f"  {best[2]}")
                 _defender_line(e, 对话, ent)
                 return True
-    # 普攻兜底（2026-12-09 攻击流程 API 删除后走战斗层公开入口）：击数/攻力按
-    # effective 换算（攻次与攻力均由当前面板派生）。
+    # 攻击兜底：独立普攻与【太极】已删（2026-12-09 裁定、Issue #150 P3 攻击面板退役），
+    # 攻击＝先天【阴阳】（支付X法力，X次0~∞伤害、总和≤X²）。评分循环跳过先天道纹，
+    # 这里把阴阳作为最后一步；付不起/发不动就让行。
     if p is None or not p.is_alive:
         return False
-    hit_count = max(1, ent.effective_attack_count())
-    # 反应法术按槽位显式「不发动」提交（校验要求对 eligible 法术逐一覆盖）
-    decline = {key: {name: {"use": False}
-                     for name in e.combat._eligible_spell_flows(p, trigger)}
-               for key, trigger in e.combat._REACTION_SPELL_SLOTS}
-    for hit_index in range(hit_count):
-        if not ent.is_alive or not p.is_alive:
-            break
-        e.combat.resolve_attack(ent, p, hit_index=hit_index,
-                                spell_choices=decline)
-    # 战斗层入口不走 execute_action：手动补记出手消耗并换边，
-    # 与 execute_action 的 action_spent → _advance_duel_turn 同口径。
-    ent.actions_used_this_round += 1
-    e._advance_duel_turn()
-    log.append(f"  守擂{ent.name} 普攻（{hit_count}击）")
-    _defender_line(e, 对话, ent)
-    return True
+    inst = ent.dao_wen.get("阴阳")
+    if inst is None or not inst.can_use():
+        return False
+    yinyang_x = int(ent.current_mana)
+    if yinyang_x < 1:
+        return False
+    r = e.execute_action("use_daowen", {
+        "actor_ref": ref, "daowen_name": "阴阳", "x": yinyang_x,
+        "target_ref": "player:0", "trigger_spell_choices": {},
+    })
+    if r.get("success"):
+        log.append(f"  守擂{ent.name} 阴阳X={yinyang_x}")
+        _defender_line(e, 对话, ent)
+        return True
+    return False
 
 
 # 性格维度：给死斗双方各seed一个**确定、彼此不同**的人格画像（由名字哈希导出）。
@@ -631,8 +630,8 @@ def run_duel_pvp(e, player_act=None, max_rounds=60, max_steps=400, log=None,
                 return {"winner": "challenger", "rounds": rnd, "reason": lord_death_reason()}
             panel = (
                 (e.state.player.current_hp, e.state.player.shield, e.state.player.current_mana,
-                 e.state.player.current_speed, e.state.current_round) if e.state.player else None,
-                tuple((x.current_hp, x.shield, x.current_mana, x.current_speed)
+                 e.state.current_round) if e.state.player else None,
+                tuple((x.current_hp, x.shield, x.current_mana)
                       for x in e.state.enemies if x.entity_type == "轮回者"),
             )
             panel_stall = panel_stall + 1 if panel == last_panel else 0

@@ -14,8 +14,8 @@ def make_engine(tmp_path, *, banner=True, world=True):
                         save_dir=str(tmp_path), rng_seed=730, autosave=False)
     engine.state.player = Entity(
         "P", "轮回者", blood_limit=60, current_hp=60,
-        mana_limit=8, current_mana=8, speed_limit=6, current_speed=6,
-        attack_count=4, attack_power=5,
+        mana_limit=8, current_mana=8,  
+         
     )
     engine.state.phase = "pre_battle"
     engine.state.current_region = "扭曲都市" if banner else "乱葬岗"
@@ -99,9 +99,9 @@ def test_zaosheng_only_creates_and_generic_xiuxing_handles_growth(tmp_path):
     assert create(engine, "甲")["success"]
     assert create(engine, "乙")["success"]
     first, second = owned_yaoguai(engine.state)
-    before = (first.blood_limit, first.mana_limit, first.speed_limit,
+    before = (first.blood_limit, first.mana_limit,
               first.created_being_vision_range)
-    second_before = (second.blood_limit, second.mana_limit, second.speed_limit)
+    second_before = (second.blood_limit, second.mana_limit)
 
     shards = engine.state.shards
     rejected = engine.execute_action("pre_battle_action", {
@@ -111,19 +111,19 @@ def test_zaosheng_only_creates_and_generic_xiuxing_handles_growth(tmp_path):
     assert "修行、学习" in rejected["error"]
     assert engine.state.shards == shards
     assert len(owned_yaoguai(engine.state)) == 2
-    assert (first.blood_limit, first.mana_limit, first.speed_limit,
+    assert (first.blood_limit, first.mana_limit,
             first.created_being_vision_range) == before
 
     # 既有妖怪的成长由通用行动承接，不再经造生重复实现。
     grown = engine.execute_action("pre_battle_action", {
         "sub_action": "修行", "tier": 1, "target": first.name,
-        "allocations": {"blood_points": 1, "speed_points": 0, "mana_points": 0},
+        "allocations": {"blood_points": 1,  "mana_points": 0},
     })
     assert grown["success"], grown
     assert first.blood_limit == before[0] + 6
-    assert first.mana_limit == before[1] and first.speed_limit == before[2]
-    assert first.created_being_vision_range == before[3]
-    assert (second.blood_limit, second.mana_limit, second.speed_limit) == second_before
+    assert first.mana_limit == before[1]
+    assert first.created_being_vision_range == before[2]
+    assert (second.blood_limit, second.mana_limit) == second_before
     assert len(owned_yaoguai(engine.state)) == 2
 
 

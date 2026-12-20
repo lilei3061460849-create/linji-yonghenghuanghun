@@ -19,7 +19,7 @@ def _engine(suffix):
     os.makedirs("/tmp/linji_tests", exist_ok=True)
     engine = GameEngine(db_path=f"/tmp/linji_tests/test_wiring_{suffix}.db", rng_seed=1)
     engine.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6,
     })
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
@@ -31,8 +31,6 @@ def _engine(suffix):
     p = engine.state.player
     # 多道纹同回合连发需要 7 手预算。全体角色基础1次，改用【疯狂】+6
     # 把预算抬到7——本文件测的是道纹接线，不是出手预算。
-    p.speed_limit = 4
-    p.current_speed = 4
     p.current_mana = 80
     p.mana_limit = 80
     p.add_status(StatusEffect(name="疯狂", value=6, remaining_rounds=-1, source="test"))
@@ -47,7 +45,7 @@ def _give(player, name):
 
 def _monster(engine, name="靶怪", hp=100, atk=3, ap=6):
     m = Entity(name=name, entity_type="怪物", blood_limit=hp, current_hp=hp,
-               attack_count=atk, attack_power=ap)
+               )
     engine.state.enemies.append(m)
     return m
 
@@ -58,7 +56,7 @@ def test_boba_marks_and_unmarks_targets():
     p = engine.state.player
     _give(p, "波及")
     foe = Entity(name="对手", entity_type="轮回者", blood_limit=80, current_hp=80,
-                 mana_limit=20, current_mana=20, speed_limit=6, current_speed=6)
+                 mana_limit=20, current_mana=20, )
     engine.state.enemies.append(foe)
     _monster(engine, "靶怪", hp=100, atk=3, ap=6)
     hand_priority_to_player(engine)
@@ -379,7 +377,7 @@ def test_chengni_triggers_nightwatch_per_extra_round_using_world_round():
         name="持灯轮回者", entity_type="轮回者",
         blood_limit=100, current_hp=100,
         mana_limit=100, current_mana=0,
-        speed_limit=3, current_speed=3,
+         
         relics=[],
     )
     engine.state.enemies.append(target)

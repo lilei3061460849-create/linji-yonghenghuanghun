@@ -9,7 +9,7 @@ from engine.dice import DiceEngine
 def arena(*relics):
     state = GameState(phase='in_combat', current_round=10)
     state.player = Entity('P', '轮回者', blood_limit=100, current_hp=90,
-                          mana_limit=100, current_mana=20, speed_limit=10, current_speed=2)
+                          mana_limit=100, current_mana=20, )
     state.enemies = [Entity('T', '轮回者', blood_limit=100000, current_hp=100000)]
     state.relics = [Relic(name, '') for name in relics]
     return CombatEngine(state, DiceEngine(seed=1))

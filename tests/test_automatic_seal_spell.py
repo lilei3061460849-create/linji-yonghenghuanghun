@@ -18,7 +18,7 @@ def _engine():
     e = GameEngine(db_path=tempfile.mktemp(prefix="seal_auto_", suffix=".db"), rng_seed=17)
     result = e.execute_action("setup_attributes", {
         "name": "自动封印测试者", "blood_points": 7,
-        "speed_points": 6, "mana_points": 6,
+         "mana_points": 6,
     })
     assert result["success"], result
     finish_initial_daowen(e)
@@ -30,7 +30,7 @@ def _engine():
     e.state.combat_subphase = "await_round_start"
     e.state.enemies[:] = [Entity(
         name="测试怪", entity_type="怪物", blood_limit=500, current_hp=500,
-        attack_count=1, attack_power=1, speed_limit=0, current_speed=0,
+           
     )]
     return e
 
@@ -62,7 +62,6 @@ def test_defined_seal_spell_triggers_at_own_turn_end():
     assert begin_round(e)["success"]
     monster = e.state.enemies[0]
 
-    speed_before = p.current_speed
     mutation_before = p.mutation_count
     hp_before = monster.current_hp
     # 真实 TacticalAI 执行本回合主动行动（单行动契约：一手主动道纹）；
@@ -72,7 +71,6 @@ def test_defined_seal_spell_triggers_at_own_turn_end():
     # 2026-12-10：阴阳等先天道纹也是合法主动输出，不强绑定杀伐。
     assert any(k in actions[0].get("action", "") for k in ("杀伐", "阴阳", "普攻", "结算一轮攻击")), actions
     assert p.actions_used_this_round == p.action_count == 1   # 基础 1 出手
-    assert p.current_speed == speed_before, "道纹不应消耗速度"
     # 注意：本夹具玩家遗物【蚀命刻尺】会让目标付 1 血限作代价，故与 blood_limit 比较
     # 会互相抵消——真实伤害以行动前快照为准。
     assert monster.current_hp < hp_before, "杀伐必须先造成真实伤害"

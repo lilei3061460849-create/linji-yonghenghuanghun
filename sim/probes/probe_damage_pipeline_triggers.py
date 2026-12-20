@@ -45,7 +45,7 @@ def _fresh_engine(tag: str, region: str = "罪孽都市") -> GameEngine:
     e = GameEngine(db_path=os.path.join(d, "g.db"), rng_seed=7,
                    sealed_candidate_path=os.path.join(d, "s.json"))
     e.execute_action("setup_attributes", {
-        "name": "测试者", "blood_points": 10, "speed_points": 8, "mana_points": 6})
+        "name": "测试者", "blood_points": 10,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": region})
@@ -95,8 +95,6 @@ def probe_after_damage_taken():
     e.state.player.current_mana = 20
     e.state.player.current_hp = 200
     enemy = e.state.enemies[0]
-    enemy.attack_power = 5
-    enemy.attack_count = 1
     hp_before = enemy.current_hp
 
     res = e.execute_action("prepare_monster_phase", {})
@@ -134,8 +132,6 @@ def probe_after_damage_taken_even_when_shielded():
     e.state.player.current_hp = 200
     e.state.player.shield = 999  # 格挡全额吸收，实际伤害actual_damage=0
     enemy = e.state.enemies[0]
-    enemy.attack_power = 5
-    enemy.attack_count = 1
     hp_before = enemy.current_hp
 
     res = e.execute_action("prepare_monster_phase", {})
@@ -172,8 +168,6 @@ def probe_before_life_lost():
     e.state.player.current_hp = 200
     e.state.player.shield = 0
     enemy = e.state.enemies[0]
-    enemy.attack_power = 10
-    enemy.attack_count = 1
     hp_before = e.state.player.current_hp
 
     res = e.execute_action("prepare_monster_phase", {})
@@ -206,8 +200,6 @@ def probe_backward_compat_old_callers():
     e.state.player.current_mana = 20
     e.state.player.current_hp = 200
     enemy = e.state.enemies[0]
-    enemy.attack_power = 5
-    enemy.attack_count = 1
 
     res = e.execute_action("prepare_monster_phase", {})
     a = res["result"]["actors"][0]

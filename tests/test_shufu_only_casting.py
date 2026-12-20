@@ -13,11 +13,11 @@ from engine.models import Entity, StatusEffect                       # noqa: E40
 def _engine():
     engine = GameEngine(rng_seed=1)
     player = Entity("轮回者", "轮回者", blood_limit=100, current_hp=100,
-                    mana_limit=30, current_mana=30, speed_limit=9, current_speed=9,
-                    attack_count=1, attack_power=8)
+                    mana_limit=30, current_mana=30,  
+                    )
     target = Entity("靶怪", "怪物", blood_limit=500, current_hp=500,
                     mana_limit=6, current_mana=6,
-                    speed_limit=6, current_speed=6, attack_count=1, attack_power=8)
+                      )
     engine.state.player = player
     engine.state.enemies = [target]
     engine.state.friends = []
@@ -37,10 +37,8 @@ def _bind(target):
 def test_shufu_does_not_create_a_dodge_exception():
     engine, player, target = _engine()
     _bind(target)
-    speed0 = target.current_speed
     with pytest.raises(TypeError, match="dodge"):
         engine.combat.resolve_attack(player, target, hit_index=0, dodge=True)
-    assert target.current_speed == speed0
 
 
 

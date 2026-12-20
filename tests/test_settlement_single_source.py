@@ -45,7 +45,7 @@ def _battle_engine(tmp_path, suffix: str, region: str = "龙心谷") -> GameEngi
     """走完整开局流程进入战斗第一回合，返回引擎。"""
     e = GameEngine(db_path=str(tmp_path / f"sss_{suffix}.db"), rng_seed=1)
     e.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e, "杀伐")
     e.execute_action("setup_choose_resonance", {"resonance_type": "曲解"})
     setup = e.execute_action("setup_choose_region", {"region": region})
@@ -53,7 +53,8 @@ def _battle_engine(tmp_path, suffix: str, region: str = "龙心谷") -> GameEngi
         e.execute_action("choose_discovered_relic",
                          {"relic_name": setup["result"]["relic_choices"][0]})
     # 精确结算/法术预算与随机开局遗物无关，清空以隔离无关被动效果。
-    e.state.relics = []
+    # 残韵已归入遗物（Issue #150 P4）：清的是开局遗物，残韵库存保留。
+    e.state.relics = [r for r in e.state.relics if r.name.startswith("残韵·")]
     assert begin_battle(e)["success"]
     assert begin_round(e)["success"]
     p = e.state.player
@@ -80,11 +81,11 @@ def _arena(bl: int = 300, hp: int = 300, mana: int = 20, shield: int = 0,
     state.rng_seed = 1
     dice = DiceEngine(seed=1)
     player = Entity(name="P", entity_type="轮回者", blood_limit=bl, current_hp=hp,
-                    mana_limit=mana, current_mana=mana, speed_limit=5, current_speed=5,
-                    attack_count=1, attack_power=0, shield=shield)
+                    mana_limit=mana, current_mana=mana,  
+                      shield=shield)
     enemy = Entity(name="E", entity_type="怪物", blood_limit=200, current_hp=200,
-                   mana_limit=0, current_mana=0, speed_limit=4, current_speed=4,
-                   attack_count=1, attack_power=10)
+                   mana_limit=0, current_mana=0,  
+                   )
     state.player = player
     state.enemies = [enemy]
     state.relics = [Relic(name=n, effect="") for n in relics]
@@ -132,7 +133,6 @@ def test_plain_damage_numbers_match_the_state_and_the_report(tmp_path):
     p, foe = e.state.player, e.state.enemies[0]
     foe.blood_limit = 500
     foe.current_hp = 500
-    foe.current_speed = 0
     hp_before = foe.current_hp
 
     r = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 2,
@@ -160,7 +160,6 @@ def test_daowen_damage_is_not_double_counted_anywhere(tmp_path):
     foe = e.state.enemies[0]
     foe.blood_limit = 500
     foe.current_hp = 500
-    foe.current_speed = 0
 
     r = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 3,
                                         "target_ref": _ref(e, foe)})
@@ -426,14 +425,12 @@ def test_spell_step_and_plain_daowen_produce_identical_settlement(tmp_path):
     foe_a = base.state.enemies[0]
     foe_a.blood_limit = 500
     foe_a.current_hp = 500
-    foe_a.current_speed = 0
     via_daowen = _one_daowen_hit(base, foe_a, 3)
 
     other = _battle_engine(tmp_path, "parity_b")
     foe_b = other.state.enemies[0]
     foe_b.blood_limit = 500
     foe_b.current_hp = 500
-    foe_b.current_speed = 0
     via_spell = _one_spell_hit(other, foe_b, 3)
 
     assert via_daowen["dmg"] == via_spell["dmg"] > 0
@@ -449,7 +446,6 @@ def test_spell_step_and_plain_daowen_share_the_mana_payment_rule(tmp_path):
     p, foe = e.state.player, e.state.enemies[0]
     foe.blood_limit = 500
     foe.current_hp = 500
-    foe.current_speed = 0
     p.current_mana = 1
     hp_before = foe.current_hp
 

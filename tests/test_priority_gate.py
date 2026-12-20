@@ -29,7 +29,7 @@ def _battle_engine(tmp_path) -> GameEngine:
         rng_seed=3,
     )
     assert engine.execute_action("setup_attributes", {
-        "name": "闸门测试", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "闸门测试", "blood_points": 11,  "mana_points": 6,
     })["success"]
     assert finish_initial_daowen(engine)["success"]
     assert engine.execute_action("setup_choose_resonance",
@@ -40,12 +40,12 @@ def _battle_engine(tmp_path) -> GameEngine:
 
 def _single_monster(engine: GameEngine) -> Entity:
     engine.state.player = Entity("轮回者", "轮回者", blood_limit=60, current_hp=60,
-                                 mana_limit=10, current_mana=10, speed_limit=3,
-                                 current_speed=3, attack_count=1, attack_power=3)
+                                 mana_limit=10, current_mana=10, 
+                                  )
     engine.state.friends = []
     engine.state.employees = []
     monster = Entity("靶怪", "怪物", blood_limit=40, current_hp=40,
-                     attack_count=1, attack_power=2)
+                     )
     engine.state.enemies = [monster]
     engine.state.phase = "in_combat"
     engine.state.combat_subphase = "player_actions"
@@ -71,31 +71,33 @@ def test_prepare_monster_phase_requires_enemy_priority(tmp_path):
 
 
 def test_multi_actor_submission_is_rejected_in_normal_battle(tmp_path):
-    """一次提交多个行动者在普通战斗里同样被拒（与死斗/养蛊场同一契约）。"""
+    """部分多行动者提交在普通战斗里被拒（与死斗/养蛊场同一契约）。
+
+    Issue #150 P3 后的批次契约：要么单 actor 单行动，要么与 prepare 的 actors
+    一一对应的完整批次——3 只怪里只交 2 个属于「部分提交」，必须被拒。
+    """
     engine = _battle_engine(tmp_path)
     _single_monster(engine)
     engine.state.enemies.append(Entity("另一只怪", "怪物", blood_limit=40, current_hp=40,
-                                       attack_count=1, attack_power=2))
+                                       ))
+    engine.state.enemies.append(Entity("第三只怪", "怪物", blood_limit=40, current_hp=40,
+                                       ))
     hand_priority_to_enemy(engine)
     prepared = engine.execute_action("prepare_monster_phase", {})
     assert prepared["success"], prepared
+    assert len(prepared["result"]["actors"]) == 3, prepared["result"]
 
+    # Issue #150 P3：攻击组已删除——每个行动者提交一个道纹行动。
+    from engine.monster_phase_submit import daowen_choice_from
     choices = []
-    for actor in prepared["result"]["actors"]:
-        target_ref = actor["attack_target_options"][0]["ref"]
-        target_option = next(t for t in actor["attack_target_options"]
-                             if t["ref"] == target_ref)
-        hits = [{"target_ref": target_ref,
-                 "spell_choices": {timing: {sp["spell_name"]: {"use": False}
-                                            for sp in target_option.get("spell_options", {}).get(timing, [])}
-                                   for timing in ("before", "after")}}
-                for _ in range(actor["base_hits_per_attack"])]
-        choices.append({"actor_ref": actor["actor_ref"], "daowen": None,
-                        "attack_actions": [{"hits": hits} for _ in range(actor["base_attack_actions"])]})
+    for actor in prepared["result"]["actors"][:2]:  # 只交 2/3 → 部分批次
+        dao = daowen_choice_from(actor)
+        assert dao, f"{actor['actor_ref']} 应有可提交道纹"
+        choices.append({"actor_ref": actor["actor_ref"], "daowen": dao})
     result = engine.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"], "choices": choices})
     assert result["success"] is False
-    assert "只能提交1个" in result["error"], result
+    assert "完整批次" in result["error"] or "单一行动" in result["error"], result
 
 
 def test_ffa_spectator_holds_no_priority():

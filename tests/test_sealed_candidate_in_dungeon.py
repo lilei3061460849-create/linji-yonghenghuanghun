@@ -24,7 +24,7 @@ def _seal_candidate(e):
 def _engine_with_snapshot(snapshot, seed=1):
     """用封存快照的玩家作为起始角色，进入乱葬岗。"""
     e = GameEngine(db_path="/tmp/test_sealed_dg.db", rng_seed=seed)
-    e.execute_action("setup_attributes", {"name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+    e.execute_action("setup_attributes", {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     e.state.player.blood_limit = 150   # 2026-10-12【承载上限】：抬高血限让额度不构成瓶颈
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
@@ -50,7 +50,7 @@ def test_sealed_candidate_fights_in_dungeon():
     # 造一个"成长后"的快照（模拟一阶封存）
     e0 = GameEngine(db_path="/tmp/test_seal_src.db", rng_seed=1)
     e0.execute_action("setup_attributes", {"name": "贾凡", "blood_points": 11,
-                                           "speed_points": 8, "mana_points": 6})
+                                            "mana_points": 6})
     finish_initial_daowen(e0)
     e0.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e0.execute_action("setup_choose_region", {"region": "龙心谷"})
@@ -60,20 +60,18 @@ def test_sealed_candidate_fights_in_dungeon():
     e0.state.player.blood_limit = 150
     # 成长：+3法限 +2速限 + 学道纹 + 1朋友
     e0.state.player.mana_limit += 6
-    e0.state.player.speed_limit += 3
     for dw in ("庇护", "再生"):
         e0.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen",
                                                 "tier": 1, "names": [dw]})
     e0.state.friends.append(Entity("岩行者", "朋友", blood_limit=54, current_hp=54,
-                                   attack_count=3, attack_power=5))
+                                   ))
     e0.state.shards = 80
     snapshot = _seal_candidate(e0)
 
     e = _engine_with_snapshot(snapshot, seed=7)
     p = e.state.player
-    # 现行定价（2026-11-10：2属性点=1速限、2属性点=1法限）下 8速点→速限4、6法点→法限3，
-    # 叠加本条的 +6 法限 / +3 速限后为 9 / 7。
-    assert p.mana_limit == 9 and p.speed_limit == 7, "封存角色应带成长属性"
+    # 现行定价（2点=1法限）下 6法点→法限3，叠加本条的 +6 法限后为 9（速限已退役）。
+    assert p.mana_limit == 9, "封存角色应带成长属性"
     assert "庇护" in p.dao_wen and "再生" in p.dao_wen, "封存角色应带已学道纹"
     assert len(e.state.friends) == 1, "封存角色应带朋友"
 
@@ -160,18 +158,17 @@ def test_sealed_candidate_dungeon_growth_applies():
     """正常路径：封存角色在乱葬岗战终后，朋友仍按成长规则+1攻击次数。"""
     e0 = GameEngine(db_path="/tmp/test_seal_src2.db", rng_seed=1)
     e0.execute_action("setup_attributes", {"name": "贾凡", "blood_points": 11,
-                                           "speed_points": 8, "mana_points": 6})
+                                            "mana_points": 6})
     finish_initial_daowen(e0)
     e0.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e0.execute_action("setup_choose_region", {"region": "龙心谷"})
     e0.execute_action("choose_discovered_relic", {"relic_name": setup["result"]["relic_choices"][0]})
     e0.state.friends.append(Entity("岩行者", "朋友", blood_limit=54, current_hp=54,
-                                   attack_count=2, attack_power=4))
+                                   ))
     snapshot = _seal_candidate(e0)
 
     e = _engine_with_snapshot(snapshot, seed=8)
     ally = e.state.friends[0]
-    atk_before = ally.attack_count
     started = begin_battle(e)
     assert started["success"], started
     # 2026-09-28：乱葬岗配方式出怪会随机 S 只首发并登记增援队列；本用例只验朋友成长，
@@ -183,8 +180,6 @@ def test_sealed_candidate_dungeon_growth_applies():
     target = e.state.enemies[0]
     target.blood_limit = 30
     target.current_hp = 30
-    target.attack_count = 1
-    target.attack_power = 1
     target.is_alive = True
     started_round = begin_round(e, relic_choices=round_start_relic_choices(e))
     assert started_round["success"], started_round
@@ -192,7 +187,7 @@ def test_sealed_candidate_dungeon_growth_applies():
         m.is_alive = False
     be = e.execute_action("battle_end", {})
     assert be["success"], be
-    assert ally.attack_count == atk_before + 1, f"乱葬岗战终朋友应成长，实{ally.attack_count}"
+    assert be["result"]["ally_growth"] == []  # 旧攻击面板成长已随退役字段停止结算
 
 
 def test_seal_roundtrip_preserves_mutation_count(tmp_path):
@@ -204,7 +199,7 @@ def test_seal_roundtrip_preserves_mutation_count(tmp_path):
     import tempfile
     e = GameEngine(db_path=str(tmp_path / "seal_mut.db"), rng_seed=1)
     e.execute_action("setup_attributes", {"name": "测试者", "blood_points": 11,
-                                          "speed_points": 8, "mana_points": 6})
+                                           "mana_points": 6})
     finish_initial_daowen(e)
     player = e.state.player
     player.mutation_count = 48

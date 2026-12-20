@@ -42,7 +42,7 @@ def _sandbox(tmp: Path, relics: list[str], region: str = "扭曲都市") -> Game
     e = GameEngine(db_path=str(tmp / "d.db"), save_dir=str(tmp),
                    sealed_candidate_path=str(tmp / "x.json"), rng_seed=7)
     assert e.execute_action("setup_attributes", {
-        "name": "甲", "blood_points": 11, "speed_points": 8, "mana_points": 6})["success"]
+        "name": "甲", "blood_points": 11,  "mana_points": 6})["success"]
     assert finish_initial_daowen(e)["success"]
     assert e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})["success"]
     assert e.execute_action("setup_choose_region", {"region": region})["success"]
@@ -52,7 +52,6 @@ def _sandbox(tmp: Path, relics: list[str], region: str = "扭曲都市") -> Game
     p = e.state.player
     p.blood_limit, p.current_hp = 400, 200
     p.mana_limit, p.current_mana = 60, 55
-    p.speed_limit, p.current_speed = 5, 5
     p.shield = 0
     return e
 
@@ -60,11 +59,9 @@ def _sandbox(tmp: Path, relics: list[str], region: str = "扭曲都市") -> Game
 def _monster(e: GameEngine, atk: int = 3, ap: int = 10, hp: int = 500) -> Entity:
     m = e.state.enemies[0]
     m.blood_limit, m.current_hp = hp, hp
-    m.speed_limit, m.current_speed = 3, 3
     m.mana_limit, m.current_mana = 20, 20
     m.shield = 0
     m.dao_wen = {}
-    m.attack_count, m.attack_power = atk, ap
     return m
 
 

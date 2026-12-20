@@ -16,7 +16,7 @@ from tests.setup_support import finish_initial_daowen
 def make_engine():
     ge = GameEngine(db_path="/tmp/linji_tests/test_task8.db", rng_seed=42)
     ge.execute_action("setup_attributes", {
-        "name": "测试者", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+        "name": "测试者", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(ge)
     ge.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     setup = ge.execute_action("setup_choose_region", {"region": "龙心谷"})
@@ -42,7 +42,7 @@ def item(name, uses=3, max_uses=3):
 
 def monster(ge, daowen=(), hp=200, name="靶"):
     m = Entity(name=name, entity_type="怪物", blood_limit=hp, current_hp=hp,
-               mana_limit=200, current_mana=200, speed_limit=3, current_speed=3)
+               mana_limit=200, current_mana=200, )
     for n in daowen:
         give(m, n)
     ge.state.enemies.append(m)
@@ -196,15 +196,12 @@ class TestGraveyardNew:
         cast(ce, player, "立冢", 2, target=enemy)
         assert len(ge.state.dead_monsters) == 2
         me = Entity(name="我", entity_type="轮回者", blood_limit=100, current_hp=90,
-                    mana_limit=30, current_mana=30, speed_limit=2, current_speed=2)
-        base = (me.blood_limit, me.current_hp, me.mana_limit, me.current_mana,
-                me.speed_limit, me.current_speed, me.attack_count, me.attack_power)
+                    mana_limit=30, current_mana=30, )
+        base = (me.blood_limit, me.current_hp, me.mana_limit, me.current_mana)
         cast(ce, player, "借尸", 2, target=me)
         assert (me.blood_limit, me.current_hp, me.mana_limit, me.current_mana) == (40, 40, 200, 200)
-        assert (me.speed_limit, me.current_speed, me.attack_count, me.attack_power) == base[4:]
         ce.advance_target_rounds(me, 2)
-        assert (me.blood_limit, me.current_hp, me.mana_limit, me.current_mana,
-                me.speed_limit, me.current_speed, me.attack_count, me.attack_power) == base
+        assert (me.blood_limit, me.current_hp, me.mana_limit, me.current_mana) == base
 
     def test_heti_merges_creations(self):
         ge, ce, player = _player_with("合体")

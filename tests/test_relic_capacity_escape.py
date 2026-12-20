@@ -14,11 +14,16 @@ from engine.models import Entity, Relic                              # noqa: E40
 from tests.setup_support import finish_initial_daowen                # noqa: E402
 
 
+def _game_relic_names(engine) -> set:
+    """本文件只关心"游戏遗物"的发现/替换/放弃；残韵·X 是库存件，不参与计数。"""
+    return {r.name for r in engine.state.relics if not r.name.startswith("残韵·")}
+
+
 def _engine_at_capacity():
     """构造「已有遗物 + 有强制遗物发现待选」的现场（不再有启用槽上限）。"""
     e = GameEngine(db_path="/tmp/linji_tests/relic_escape.db", rng_seed=7)
     e.execute_action("setup_attributes",
-                     {"name": "贾凡", "blood_points": 11, "speed_points": 8,
+                     {"name": "贾凡", "blood_points": 11, 
                       "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
@@ -32,7 +37,7 @@ def _engine_at_capacity():
     for i in range(9):
         _grant(e.state.player, f"占页{i}")
     e.state.player.blood_limit = 30
-    assert len({r.name for r in e.state.relics}) == 1
+    assert len(_game_relic_names(e)) == 1
 
     # 造一次「必须选1件」的强制发现（局外阶段，故不豁免）
     e.state.phase = "pre_battle"
@@ -58,10 +63,10 @@ def test_relic_discovery_never_hits_a_page_deadlock():
 
     pick = e.execute_action("choose_discovered_relic", {"relic_name": fresh[0]})
     assert pick["success"] is True, pick
-    owned = {x.name for x in e.state.relics}
+    owned = _game_relic_names(e)
     assert owned == {held, fresh[0]}, "奖励必须真的到手"
     # 2026-12-10：无启用槽上限，新遗物默认启用。
-    assert {r.name for r in e.state.relics if r.enabled} == {held, fresh[0]}
+    assert {r.name for r in e.state.relics if r.enabled and not r.name.startswith("残韵·")} == {held, fresh[0]}
     assert e.state.pending_relic_choices == []
 
 
@@ -91,7 +96,7 @@ def test_replace_swaps_one_for_one():
 
     assert r["success"] is True, r
     assert r["result"]["replaced"] == held
-    owned = {x.name for x in e.state.relics}
+    owned = _game_relic_names(e)
     assert fresh[0] in owned and held not in owned, owned
     assert len(owned) == 1, "替换后总种数不变"
     assert e.state.pending_relic_choices == [], "选择完成后待选列表应清空"
@@ -107,7 +112,7 @@ def test_replace_still_works_when_there_is_spare_quota():
     r = e.execute_action("choose_discovered_relic",
                          {"relic_name": fresh[0], "replace": held})
     assert r["success"] is True
-    assert {x.name for x in e.state.relics} == {fresh[0]}
+    assert _game_relic_names(e) == {fresh[0]}
 
 
 def test_discard_without_pending_is_rejected():

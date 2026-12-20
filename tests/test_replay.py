@@ -41,8 +41,8 @@ def test_build_payload_preserves_event_order_and_json_safe_data():
         ],
         player=SimpleNamespace(
             name="甲", runtime_id="p1", entity_type="轮回者", current_hp=10,
-            blood_limit=20, current_mana=2, mana_limit=5, current_speed=1,
-            speed_limit=2, shield=0, is_alive=True, is_departed=False,
+            blood_limit=20, current_mana=2, mana_limit=5, 
+             shield=0, is_alive=True, is_departed=False,
             status_effects=[],
         ),
         friends=[], employees=[], temp_friends=[], enemies=[],

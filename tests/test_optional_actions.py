@@ -36,7 +36,7 @@ from sim.optional_actions import (
 def engine(tmp_path):
     e = GameEngine(db_path=str(tmp_path / "optional.db"), rng_seed=7)
     e.execute_action("setup_attributes",
-                     {"name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+                     {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     # 2026-09-28：二阶副本配方式出怪首发 S 随机、增援会提前进场，使「目标在进场后索引稳定」
@@ -91,8 +91,8 @@ def test_crime_vault_gives_shield(engine):
     bs, _ = start_battle(engine)
     assert bs.get("success"), bs
     for m in engine.state.enemies:
-        m.attack_count = 3
-        m.attack_power = 5
+        pass
+        pass
     shield_before = engine.state.player.shield
     r = try_use_crime_vault(engine)
     assert r and r.get("success"), r

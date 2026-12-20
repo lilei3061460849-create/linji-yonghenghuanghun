@@ -67,8 +67,8 @@ def test_entity_snapshots_drop_retired_speed_and_attack_fields():
     # Historical snapshot keys are ignored at the read boundary, not migrated back
     # into the entity or into replacement combat attributes.
     restored = engine._deserialize_entity_full({
-        **snapshot, "speed_limit": 4, "current_speed": 3,
-        "attack_count": 8, "attack_power": 12,
+        **snapshot,  
+         
     })
     assert retired.isdisjoint(restored.__dict__)
 

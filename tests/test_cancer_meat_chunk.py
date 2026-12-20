@@ -29,7 +29,7 @@ def _engine(tmp_path) -> GameEngine:
 
 def _setup_player(engine: GameEngine) -> Entity:
     result = engine.execute_action("setup_attributes", {
-        "name": "测试者", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "测试者", "blood_points": 11,  "mana_points": 6,
     })
     finish_initial_daowen(engine)
     assert result["success"]
@@ -38,7 +38,7 @@ def _setup_player(engine: GameEngine) -> Entity:
 
 def _cancer_monster(engine: GameEngine, name: str = "癌变怪") -> tuple[Entity, dict]:
     monster = Entity(name, "怪物", blood_limit=100, current_hp=1,
-                     attack_count=1, attack_power=1)
+                     )
     engine.state.enemies.append(monster)
     monster.heal(250)
     result = engine.combat.check_cancer(monster)

@@ -69,7 +69,7 @@ def _resolve_monster_phase(e):
                 from sim.monster_targets import pick_wave_targets
                 dw["targets"] = pick_wave_targets(opt)
         choices.append({"actor_ref": actor["actor_ref"], "daowen": dw,
-                        "attack_actions": attacks})
+                        })
     return e.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"], "choices": choices,
     })
@@ -163,14 +163,14 @@ def test_battle_start_contains_all_required_fields(tmp_path):
 
 
 def test_enemy_panel_matches_spec_shape(tmp_path):
-    """正常路径：敌方面板格式 = 名称（攻击次数×攻击力/[血限]，道纹）"""
+    """正常路径：敌方面板格式 = 名称（[血限]/[法限]，道纹）"""
     e = _new_engine(tmp_path)
     e.execute_action("battle_start")
     m = e.state.enemies[0]
     panel = BR.enemy_panel(m)
-    assert re.match(rf"^{re.escape(m.name)}（\d+×\d+/\d+，.+）$", panel), panel
+    assert re.match(rf"^{re.escape(m.name)}（\d+/\d+，.+）$", panel), panel
     # 数值必须与引擎实体一致，不得杜撰
-    assert f"{m.attack_count}×{m.attack_power}/{m.blood_limit}" in panel
+    assert f"{m.blood_limit}/{m.mana_limit}" in panel
 
 
 def test_monster_hits_listed_one_per_line(tmp_path):
@@ -184,7 +184,7 @@ def test_monster_hits_listed_one_per_line(tmp_path):
     begin_round(e)
     # 固定一个可行动（有Mana→可阴阳）的怪物替换随机出怪。
     e.state.enemies = [Entity(name="沙包怪", entity_type="怪物", blood_limit=120, current_hp=120,
-                              attack_count=3, attack_power=8)]
+                              mana_limit=10, current_mana=10)]
     e.state.current_round = 2
     e.combat.reset_monster_activation()
     mp = _resolve_monster_phase(e)

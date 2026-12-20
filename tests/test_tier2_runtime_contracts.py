@@ -18,7 +18,7 @@ def tier2_engine(tmp_path, seed):
                    sealed_candidate_path=str(tmp_path / "sealed.json"),
                    death_book_path=str(tmp_path / "deaths.md"))
     assert e.execute_action("setup_attributes", {
-        "name": "二阶接口验收", "blood_points": 11, "speed_points": 8, "mana_points": 6})["success"]
+        "name": "二阶接口验收", "blood_points": 11,  "mana_points": 6})["success"]
     finish_initial_daowen(e, prefer="杀伐", only_prefer=True)
     assert e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})["success"]
     result = e.execute_action("setup_choose_region", {"region": "乱葬岗"})

@@ -18,7 +18,7 @@ from tests.setup_support import (begin_battle, begin_round, finish_initial_daowe
 def _setup_engine(tmp_path):
     e = GameEngine(db_path=str(tmp_path / "test.db"), rng_seed=4)
     e.execute_action("setup_attributes", {
-        "name": "贾希希", "blood_points": 5, "speed_points": 8, "mana_points": 12
+        "name": "贾希希", "blood_points": 5,  "mana_points": 12
     })
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
@@ -55,7 +55,7 @@ def test_monster_cooldown_daowen_sets_cooldown_and_cannot_repeat(tmp_path):
     p = e.state.player
     started = begin_battle(e)
     assert started["success"], started
-    m = Entity("靶怪", "怪物", blood_limit=80, current_hp=80, attack_count=1, attack_power=1)
+    m = Entity("靶怪", "怪物", blood_limit=80, current_hp=80, )
     _install_test_monster(e, m)
 
     # 第一回合提交先天阴阳；独立攻击入口已删除，空行动不合法。
@@ -67,8 +67,7 @@ def test_monster_cooldown_daowen_sets_cooldown_and_cannot_repeat(tmp_path):
     resolved = e.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"],
         "choices": [{"actor_ref": actor["actor_ref"],
-                     "daowen": {"name": "阴阳", "x": 1, "target_ref": "player:0"},
-                     "attack_actions": []}],
+                     "daowen": {"name": "阴阳", "x": 1, "target_ref": "player:0"}}],
     })
     assert resolved["success"], resolved
     assert e.execute_action("round_end", {})["success"]
@@ -91,7 +90,6 @@ def test_monster_cooldown_daowen_sets_cooldown_and_cannot_repeat(tmp_path):
         "choices": [{
             "actor_ref": actor2["actor_ref"],
             "daowen": {"name": "迟滞", "target_ref": "player:0"},
-            "attack_actions": []
         }]
     })
     assert resolved["success"], resolved
@@ -116,7 +114,7 @@ def test_monster_bleed_cost_daowen_deducts_monster_hp(tmp_path):
     e = _setup_engine(tmp_path)
     started = begin_battle(e)
     assert started["success"], started
-    m = Entity("靶怪", "怪物", blood_limit=80, current_hp=80, attack_count=1, attack_power=1)
+    m = Entity("靶怪", "怪物", blood_limit=80, current_hp=80, )
     _install_test_monster(e, m)
 
     # 第一回合提交先天阴阳；独立攻击入口已删除，空行动不合法。
@@ -128,8 +126,7 @@ def test_monster_bleed_cost_daowen_deducts_monster_hp(tmp_path):
     resolved = e.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"],
         "choices": [{"actor_ref": actor["actor_ref"],
-                     "daowen": {"name": "阴阳", "x": 1, "target_ref": "player:0"},
-                     "attack_actions": []}],
+                     "daowen": {"name": "阴阳", "x": 1, "target_ref": "player:0"}}],
     })
     assert resolved["success"], resolved
     assert e.execute_action("round_end", {})["success"]
@@ -152,7 +149,6 @@ def test_monster_bleed_cost_daowen_deducts_monster_hp(tmp_path):
         "choices": [{
             "actor_ref": actor2["actor_ref"],
             "daowen": {"name": "连击", "target_ref": "player:0"},
-            "attack_actions": []
         }]
     })
 
@@ -167,7 +163,7 @@ def test_monster_cannot_cast_when_hp_insufficient_for_cost(tmp_path):
     started = begin_battle(e)
     assert started["success"], started
     # 低血夹具用高异变隔离救赎，专测生命代价不足。
-    m = Entity("靶怪", "怪物", blood_limit=80, current_hp=10, attack_count=1, attack_power=1,
+    m = Entity("靶怪", "怪物", blood_limit=80, current_hp=10,  
                mutation_count=50)
     m.dao_wen["连击"] = DaoWenInstance(
         DaoWen(name="连击", formula="", cost_type="流血", cost_formula="X", effect_formula=""),
@@ -187,7 +183,6 @@ def test_monster_cannot_cast_when_hp_insufficient_for_cost(tmp_path):
         "choices": [{
             "actor_ref": actor["actor_ref"],
             "daowen": {"name": "连击", "target_ref": "player:0"},
-            "attack_actions": []
         }]
     })
     # 应当被拒绝或结算为跳过，怪物不得自杀

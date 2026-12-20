@@ -35,7 +35,7 @@ RULES_TEXT = ROOT / "规则正文.md"
 
 def _monster(name: str, blood_limit: int) -> Entity:
     return Entity(name=name, entity_type="怪物", blood_limit=blood_limit,
-                  current_hp=blood_limit, attack_count=0, attack_power=0)
+                  current_hp=blood_limit, )
 
 
 # ============================================================================
@@ -60,7 +60,7 @@ def test_sculpture_durability_follows_the_toml():
     """
     state = GameState()
     state.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
-                          speed_limit=1, current_speed=1, mana_limit=1, current_mana=1)
+                            mana_limit=1, current_mana=1)
     m = _monster("石像鬼", blood_limit=234)
     state.enemies.append(m)
     combat = CombatEngine(state, DiceEngine())
@@ -77,7 +77,7 @@ def test_sculpture_durability_follows_the_toml():
         entry["durability_ratio"] = 0.10
         state2 = GameState()
         state2.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60,
-                               current_hp=60, speed_limit=1, current_speed=1,
+                               current_hp=60,  
                                mana_limit=1, current_mana=1)
         m2 = _monster("石像鬼", blood_limit=234)
         state2.enemies.append(m2)

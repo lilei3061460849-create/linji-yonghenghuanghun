@@ -20,7 +20,7 @@ from engine.models import Entity, Relic, StatusEffect
 def _engine_with_player(name="贾凡"):
     e = GameEngine(autosave=False, rng_seed=3)
     player = Entity(name, "轮回者", blood_limit=60, current_hp=60,
-                    mana_limit=30, current_mana=30, speed_limit=9, current_speed=9)
+                    mana_limit=30, current_mana=30, )
     e.state.player = player
     e.state.phase = "in_combat"
     e.combat._bind_hp_hook(player)          # 绑定战斗引擎＝进入上限生效上下文
@@ -39,18 +39,17 @@ def test_current_mana_never_exceeds_mana_limit():
     assert p.current_mana == 30
 
 
-def test_current_speed_never_exceeds_speed_limit():
+def test_speed_fields_retired():
     e, p = _engine_with_player()
-    p.current_speed = 999
-    assert p.current_speed == 9
+    # Issue #150 P3：速度/速限整体退役，字段不复存在。
+    assert not hasattr(p, "current_speed") and not hasattr(p, "speed_limit")
 
 
 def test_clamping_is_not_bypassable_by_augmented_assignment():
     e, p = _engine_with_player()
     p.current_hp += 500
     p.current_mana += 500
-    p.current_speed += 500
-    assert (p.current_hp, p.current_mana, p.current_speed) == (60, 30, 9)
+    assert (p.current_hp, p.current_mana) == (60, 30)
 
 
 def test_scarlet_fruit_exempts_hp_only():
@@ -97,7 +96,7 @@ def test_apply_heal_respects_scarlet_exemption_out_of_combat():
     """局外（未绑定战斗引擎）也必须认同一豁免口径，否则会造出局外过疗。"""
     e = GameEngine(autosave=False, rng_seed=3)
     p = Entity("贾凡", "轮回者", blood_limit=40, current_hp=40,
-               mana_limit=10, current_mana=10, speed_limit=5, current_speed=5)
+               mana_limit=10, current_mana=10, )
     e.state.player = p
     e.state.relics = [Relic("猩红果实", "")]
     e.state.apply_heal(p, 40)
@@ -107,7 +106,7 @@ def test_apply_heal_respects_scarlet_exemption_out_of_combat():
 def test_apply_heal_out_of_combat_without_relic_is_capped():
     e = GameEngine(autosave=False, rng_seed=3)
     p = Entity("贾凡", "轮回者", blood_limit=40, current_hp=40,
-               mana_limit=10, current_mana=10, speed_limit=5, current_speed=5)
+               mana_limit=10, current_mana=10, )
     e.state.player = p
     e.state.relics = []
     e.state.apply_heal(p, 40)

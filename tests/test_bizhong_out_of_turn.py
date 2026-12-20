@@ -12,10 +12,10 @@ from engine.models import DaoWen, DaoWenInstance, Entity, StatusEffect  # noqa: 
 def _engine():
     engine = GameEngine(rng_seed=1)
     player = Entity("轮回者", "轮回者", blood_limit=100, current_hp=100,
-                    mana_limit=50, current_mana=50, speed_limit=9, current_speed=9,
-                    attack_count=1, attack_power=8)
+                    mana_limit=50, current_mana=50,  
+                    )
     target = Entity("靶怪", "怪物", blood_limit=500, current_hp=500,
-                    speed_limit=6, current_speed=6, attack_count=1, attack_power=8)
+                      )
     engine.state.player = player
     engine.state.enemies = [target]
     engine.state.friends = []

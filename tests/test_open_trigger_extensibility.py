@@ -74,7 +74,7 @@ def test_unwired_trigger_is_honestly_labelled_by_production_define_spell(tmp_pat
     e = GameEngine(db_path=str(tmp_path / "g.db"), save_dir=str(tmp_path / "saves"),
                    sealed_candidate_path=str(tmp_path / "cand.json"), rng_seed=5)
     assert e.execute_action("setup_attributes", {
-        "name": "测试者", "blood_points": 11, "speed_points": 8, "mana_points": 6})["success"]
+        "name": "测试者", "blood_points": 11,  "mana_points": 6})["success"]
     assert finish_initial_daowen(e)["success"]
     assert e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})["success"]
     assert e.execute_action("setup_choose_region", {"region": "龙心谷"})["success"]

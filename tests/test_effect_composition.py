@@ -68,7 +68,6 @@ def _refill(engine):
     player = engine.state.player
     player.current_hp = max(player.current_hp, player.blood_limit)
     player.current_mana = max(player.current_mana, player.mana_limit, 10)
-    player.current_speed = max(player.current_speed, player.speed_limit)
     engine.state.energy = max(engine.state.energy, 3)
 
 

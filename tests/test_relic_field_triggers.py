@@ -22,7 +22,7 @@ from engine.models import DaoWen, DaoWenInstance, Entity, Relic, Spell, StatusEf
 def _engine(tmp_path, suffix="field"):
     e = GameEngine(db_path=str(tmp_path / f"{suffix}.db"), rng_seed=5)
     e.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6,
     })
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
@@ -41,19 +41,6 @@ def _give(entity, name, x=1):
 
 
 # ---------- 避风铃 ----------
-
-def test_lamp_zero_from_fatigue_grants_nothing(tmp_path):
-    """对照：疲惫只改变速度，不再触发避风铃（归零句已改听法力）。"""
-    e = _engine(tmp_path, "bell_fat")
-    begin_battle(e)
-    p = e.state.player
-    e.state.relics.append(Relic("避风铃", ""))
-    p.current_speed = 4
-    p.shield = 0
-    e.combat.pay_numeric_cost(p, "疲惫", 4)
-    assert p.current_speed == 0
-    assert p.shield == 0
-
 
 def test_lamp_zero_from_mana_payment_grants_15(tmp_path):
     """边界：支付法力到0，归零句+15格挡。"""
@@ -75,10 +62,9 @@ def test_lamp_already_zero_does_not_regrant(tmp_path):
     begin_battle(e)
     p = e.state.player
     e.state.relics.append(Relic("避风铃", ""))
-    p.current_speed = 0
     p.shield = 0
-    assert e.combat._lose_current_speed(p, 3) == 0
-    assert p.current_speed == 0
+    # 失速总线已随速度/速限退役（Issue #150 P3）。
+    assert not hasattr(e.combat, "_lose_current_speed")
     assert p.shield == 0
 
 
@@ -181,13 +167,9 @@ def test_jiaohhei_does_not_trigger_on_monster_mutation(tmp_path):
     begin_battle(e)
     p, m = e.state.player, e.state.enemies[0]
     e.state.relics.append(Relic("焦黑发丝", ""))
-    # 2026-09-13 全局上限：满速时 +2 会被吃掉，先腾空间再验"焦黑发丝触发了"
-    p.current_speed = max(0, p.speed_limit - 2)
-    speed = p.current_speed
     m.mutation_count = 49
     e.combat.pay_numeric_cost(m, "异变", 1)
     assert m.is_alive and m.mutation_count == 50
-    assert p.current_speed == speed
 
 
 def test_jiaohhei_on_qianjingjia_reflect(tmp_path):
@@ -263,7 +245,7 @@ def test_farewell_does_not_apply_to_monsters(tmp_path):
     e.state.relics.append(Relic("送别", ""))
     p.current_mana = 0
     mon = Entity("怪", "怪物", blood_limit=10, current_hp=10, current_mana=4,
-                 mana_limit=4, attack_power=4, attack_count=1)
+                 mana_limit=4, )
     mon.is_alive = False
     e.state.enemies.append(mon)
     e.combat._on_entity_death(mon, ctx={"timing": "test", "source": "测试", "source_type": "test"})
@@ -313,8 +295,6 @@ def test_baisu_gear_doubles_mana_gain_not_speed(tmp_path):
     e.state.relics.append(Relic("倍速齿轮", ""))
     p.current_mana = 0
     p.mana_limit = max(p.mana_limit, 10)
-    p.current_speed = 1
-    assert e.combat._gain_speed(p, 1) == 1, "齿轮不再翻倍速度"
     assert p.gain_mana(2) == 4, "齿轮使实际获得的法力翻倍"
 
 
@@ -324,7 +304,6 @@ def test_bell_shield_on_damage_absorbed_grants_3(tmp_path):
     p, m = e.state.player, e.state.enemies[0]
     e.state.relics.append(Relic("避风铃", ""))
     p.shield = 100
-    p.current_speed = max(1, p.current_speed)
     e.combat._apply_hostile_damage(p, 10, source=m)
     assert p.shield == 93, "抵消10伤后再得3格挡"
 

@@ -19,7 +19,7 @@ from engine.models import GameState
 
 def _setup_player_with_daowen(names):
     engine = GameEngine(rng_seed=42)
-    engine.execute_action("setup_attributes", {"blood_points": 11, "speed_points": 6, "mana_points": 8})
+    engine.execute_action("setup_attributes", {"blood_points": 11,  "mana_points": 8})
     finish_initial_daowen(engine)
     engine.state.relics = []
     # 2026-10-13：遗物池删2件后随机发放漂移，本文件断言与开局遗物无关，清空钉死环境。

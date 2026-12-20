@@ -10,7 +10,7 @@ def test_guzhi_caps_final_life_loss_after_multiplier():
         "受测者", "轮回者",
         blood_limit=20, current_hp=20,
         mana_limit=10, current_mana=10,
-        speed_limit=1, current_speed=1,
+         
     )
     target.add_status(StatusEffect(
         "固执", value=1, remaining_rounds=-1, source="test",
@@ -36,7 +36,7 @@ def test_guzhi_caps_first_cup_damage_in_real_combat_pipeline():
         "受测者", "轮回者",
         blood_limit=20, current_hp=20,
         mana_limit=10, current_mana=10,
-        speed_limit=1, current_speed=1,
+         
     )
     target.add_status(StatusEffect(
         "固执", value=1, remaining_rounds=-1, source="test",
@@ -44,7 +44,7 @@ def test_guzhi_caps_first_cup_damage_in_real_combat_pipeline():
     attacker = Entity(
         "攻击者", "怪物",
         blood_limit=20, current_hp=20,
-        attack_count=1, attack_power=1,
+         
     )
     state = GameState(
         phase="in_combat",

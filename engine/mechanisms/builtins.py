@@ -1,21 +1,21 @@
-"""已迁移到声明层的机制（以下包含历史迁移说明，已注销的机制以注册表为准：灼罪钉施加的加害状态、龙鳞、帮派令、畸变·结算、
-焦黑发丝、洞察·结算、狂暴·标记、畸变·标记、洗劫·夺碎片、缄默面具、龙爪、
+"""已迁移到声明层的机制（以下包含历史迁移说明，已注销的机制以注册表为准：灼罪钉施加的加害状态、龙鳞、帮派令、
+焦黑发丝、洞察·结算、狂暴·标记、洗劫·夺碎片、缄默面具、龙爪、
 灾厄轮盘·结算（遗物被动）；清算结算/对账已于2026-10-27随道纹删除；删【逼债】，
-【逼债·结算/对账】与【三相残韵盘·战终】随道纹/遗物删除一并移除；缄默面具现为法限增量翻倍）。
+【逼债·结算/对账】与【三相残韵盘·战终】随道纹/遗物删除一并移除；缄默面具现为法限增量翻倍；
+畸变·结算/畸变·标记已于2026-12-20随攻击面板退役删除——【畸变】状态不再有任何结算）。
 
 迁移协议（迁移前后必须同时满足）：
   1. 规则语义与旧实现完全一致（加害：amount+状态值；龙鳞已改为遗物固定减1、不读状态值；
      帮派令：[战始]获得【洗劫3】；
      衰败：[回始]对自己造成 ceil(当前生命×10X/100) 点伤害，走完整伤害管线；
-     畸变·结算：[回终]失去(攻击力×攻击次数)点血限，血限压 0 连带命零统一判定；
      焦黑发丝：怪物命零 → 玩家获得2点法力（经统一法入口）；
      洞察·结算：[回始]待结算法力经 mana 动词获得（含不朽之躯钳制）；
-     畸变·标记：纯报告条目，无动词；狂暴·标记随【狂暴】道纹删除）；
+     狂暴·标记随【狂暴】道纹删除）；
   2. priority 保持原值或按旧代码位置固化：加害=20、龙鳞遗物=30（固定减伤先于道纹状态链）；
-     衰败=10、洞察·结算=20、畸变·标记=60（狂暴·标记随道纹删除）
+     衰败=10、洞察·结算=20（狂暴·标记随道纹删除）
      （勾魂=40 已于 2026-08-30 随【勾魂】改版移除：不再回始扣法力）
      （回始效果循环，现已全部声明化）；帮派令=10（战始遗物段）；
-     畸变·结算=10（回终第一循环顶部、凡庸前）；焦黑发丝=10（命零反应第一位）；
+     焦黑发丝=10（命零反应第一位）；
   3. 执行路径唯一：伤害相位经 CombatHookManager 上的 MechanismHookAdapter，
      回合/战始/回终相位经 CombatEngine._dispatch_phase，事件机制经 TriggerBus
      （订阅于战斗实例构造时）——旧类/旧 if 已删除。
@@ -147,42 +147,6 @@ def _gangpailing_effect(ctx: TriggerContext, targets: list) -> str:
 
 
 
-def _jibian_settle_effect(ctx: TriggerContext, targets: list) -> dict:
-    """旧 round_end 畸变·结算块语义（逐字复刻）：
-
-    失去 blood_loss = max(0, 攻击力×攻击次数) 点血限（不是伤害）；
-    经 blood_limit 动词（统一血限入口：clamp_hp/lethal 默认 True=旧调用同参）；
-    即使 blood_loss=0（攻击面板为 0）也照常产生报告条目。
-    """
-    entity = ctx.target
-    blood_loss = max(0, entity.attack_count * entity.attack_power)
-    before_limit = entity.blood_limit
-    delta = max(0, entity.blood_limit - blood_loss) - entity.blood_limit
-    apply_verb(ctx.combat, "blood_limit", {
-        "target": entity,
-        "delta": delta,
-        "source": "畸变",
-        "polarity": "debuff",
-        "ctx": {
-            "timing": "round_end", "source": "畸变", "source_type": "daowen",
-            "actor": entity, "target": entity,
-            "mechanic": "blood_limit_change", "subtype": "deform",
-            "amount": delta, "tags": {"daowen", "round_end"},
-        },
-        "source_type": "daowen",
-        "subtype": "deform",
-        "tags": {"daowen", "round_end", "blood_limit_loss"},
-    })
-    return {
-        "type": "deform_blood_limit_loss",
-        "entity": entity.name,
-        "blood_loss": before_limit - entity.blood_limit,
-        "blood_limit_after": entity.blood_limit,
-        "hp_after": entity.current_hp,
-        "died": not entity.is_alive,
-    }
-
-
 def _has_dongcha_pending(ctx: TriggerContext) -> bool:
     return getattr(ctx.target, "_dongcha_pending", 0) > 0
 
@@ -216,31 +180,7 @@ DONGCHA = Mechanism(
     priority=30,
 )
 
-def _jibian_marker_effect(ctx: TriggerContext, targets: list) -> dict:
-    """旧 round_start 畸变标记块语义（逐字复刻）：纯报告条目，无动词。
 
-    注意与【畸变·结算】的区别：此处 blood_loss 是原始乘积
-    （无 max(0, ...) 封底——旧块原文如此），仅作回终结算预告展示。
-    """
-    entity = ctx.target
-    return {
-        "type": "deform_pending",
-        "entity": entity.name,
-        "blood_loss": entity.attack_count * entity.attack_power,
-        "note": "回终结算",
-    }
-
-
-JIBIAN_MARKER = Mechanism(
-    name="畸变·标记",
-    when=Trigger.phase(Phase.ROUND_START),
-    effect=_jibian_marker_effect,
-    target=SELF,
-    status_name="畸变",
-    condition=has_status("畸变", of="self"),
-    # 旧位置=回始效果循环第六位（最后一位）
-    priority=60,
-)
 
 def _xijie_passive_effect(ctx: TriggerContext, targets: list) -> None:
     """旧 _apply_hostile_damage_inner 洗劫被动块语义（逐字复刻，承载方式迁移）：
@@ -327,7 +267,7 @@ GANGPAILING = Mechanism(
 )
 
 # 删除【衰败】道纹 → 其 ROUND_START 机制（priority 20）一并删除。
-# 回始相位机制现为：洞察·结算(30) → 畸变·标记(60)。
+# 回始相位机制现为：洞察·结算(30)（畸变·标记已于2026-12-20随攻击面板退役删除）。
 
 def _jiaohheifasi_effect(ctx: TriggerContext, targets: list) -> None:
     """【焦黑发丝】（用户裁定，2026-12-12 批次二）：每当场上有一个怪物死亡时，
@@ -352,20 +292,6 @@ def _jiaohheifasi_effect(ctx: TriggerContext, targets: list) -> None:
     })
     return None
 
-
-JIBIAN_SETTLE = Mechanism(
-    name="畸变·结算",
-    when=Trigger.phase(Phase.ROUND_END),
-    effect=_jibian_settle_effect,
-    target=SELF,
-    status_name="畸变",
-    condition=all_(
-        has_status("畸变", of="self"),
-        is_alive(of="self"),
-    ),
-    # 旧位置=回终第一逐实体循环顶部（凡庸 tick 之前）；后续回终机制按 20/30/... 递增
-    priority=10,
-)
 
 JIAOHHEIFASI = Mechanism(
     name="焦黑发丝",
@@ -427,10 +353,8 @@ MECHANISMS.register(JIAHAI)
 MECHANISMS.register(LONGLIN)
 MECHANISMS.register(GUZHI)
 MECHANISMS.register(GANGPAILING)
-MECHANISMS.register(JIBIAN_SETTLE)
 MECHANISMS.register(JIAOHHEIFASI)
 MECHANISMS.register(DONGCHA)
-MECHANISMS.register(JIBIAN_MARKER)
 MECHANISMS.register(XIJIE_PASSIVE)
 MECHANISMS.register(SILENT_MASK)
 MECHANISMS.register(DRAGON_CLAW)

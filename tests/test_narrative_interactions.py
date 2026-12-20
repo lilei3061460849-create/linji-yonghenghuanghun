@@ -14,7 +14,7 @@ from engine.api import GameEngine
 def _engine(region: str = "龙心谷") -> GameEngine:
     e = GameEngine(db_path="/tmp/test_ally_cost.db", rng_seed=1)
     e.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6,
     })
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
@@ -51,7 +51,6 @@ def test_bridge_relic_costs_four_mana_and_rejects_shortfall():
     e = _engine()
     e.event_pool.current = "断桥余烬"
     player = e.state.player
-    speed = player.current_speed
     player.current_mana = 3
     params = {"event": "断桥余烬", "option_id": 2}
     assert not e.execute_action("resolve_event", params)["success"]
@@ -59,5 +58,5 @@ def test_bridge_relic_costs_four_mana_and_rejects_shortfall():
     player.current_mana = 4
     result = e.execute_action("resolve_event", params)
     assert result["success"], result
-    assert player.current_mana == 0 and player.current_speed == speed
+    assert player.current_mana == 0
     assert e.state.side_has(player, "负岳索")

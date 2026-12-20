@@ -26,7 +26,7 @@ def _engine(suffix: str) -> GameEngine:
     e = GameEngine(db_path=f"/tmp/test_spell_lifecycle_{suffix}.db", rng_seed=1,
                    sealed_candidate_path=f"/tmp/test_spell_lifecycle_{suffix}.json")
     e.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     setup = e.execute_action("setup_choose_region", {"region": "龙心谷"})
@@ -40,7 +40,7 @@ def _start_battle(e: GameEngine) -> None:
     e.state.enemies.clear()
     e.state.monster_reinforcements.clear()
     e.state.enemies.append(Entity("靶怪", "怪物", blood_limit=999, current_hp=999,
-                                  attack_count=1, attack_power=1))
+                                  ))
     started = begin_battle(e)
     assert started["success"], started
     assert begin_round(e)["success"]

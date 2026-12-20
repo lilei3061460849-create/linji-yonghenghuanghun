@@ -31,7 +31,7 @@ def _arena(player_speed: int = 5, player_mana: int = 0):
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=100, current_hp=100,
                     mana_limit=50, current_mana=player_mana,
-                    speed_limit=20, current_speed=player_speed)
+                    )
     enemy = Entity("M", "怪物", blood_limit=30, current_hp=30)
     state.player = player
     state.enemies = [enemy]

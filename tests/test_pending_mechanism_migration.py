@@ -16,10 +16,10 @@ from engine.models import Entity, GameState, Relic, StatusEffect
 def arena(relics=(), hp=60):
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=100, current_hp=hp,
-                    speed_limit=10, current_speed=5, mana_limit=20, current_mana=10)
+                      mana_limit=20, current_mana=10)
     state.player = player
     state.enemies = [Entity("E", "怪物", blood_limit=100, current_hp=100,
-                            attack_count=2, attack_power=3)]
+                            )]
     state.friends = [Entity("F", "朋友", blood_limit=100, current_hp=100)]
     state.relics = [Relic(n, "") for n in relics]
     return state, CombatEngine(state, DiceEngine(seed=7)), player

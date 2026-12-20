@@ -122,6 +122,13 @@ class DaowenHandlersMixin:
         explicit_targets = params.get("targets") or []
         target_count = len(explicit_targets) if isinstance(explicit_targets, list) and explicit_targets else None
         count = self.combat.selection_count(name, x, requires_target or name in ("波及", "共罪"), target_count=target_count)
+        # 公共选择契约：自定义道纹按效果声明展开目标，计划数不得少于实际选中数
+        # （非自定义道纹返回 0）。第2..N次选中若绕过计划，会失去【操纵】校验。
+        expected_custom = custom_resources.expected_daowen_selection_count(
+            name, combat=self.combat, actor=actor,
+            target=(self.combat._combat_entity_refs().get(str(params.get("target_ref") or ""))
+                    or actor))
+        count = max(count, expected_custom)
         try:
             selections = self.combat.plan_selections(actor, count, params)
         except ValueError as exc:
@@ -532,9 +539,9 @@ class DaowenHandlersMixin:
             if early_result.reason == _IR.TRIGGER_CHOICES_INVALID:
                 return {"success": False, "error": early_result.detail}
             if early_result.reason in (_IR.CASTER_DEAD, _IR.CASTER_UNAVAILABLE):
-                self.combat.commit_selections(
-                    actor, selections[:sum(bool(r.get("selection_occurred"))
-                                           for r in selection_sequence.results)])
+                self.combat.commit_actual_selections(
+                    actor, selections, sum(bool(r.get("selection_occurred"))
+                                           for r in selection_sequence.results))
                 return {
                     "success": True,
                     "action": (f"{actor.name}发动道纹前被反应法术命零"
@@ -549,7 +556,8 @@ class DaowenHandlersMixin:
             actual_selection_count = sum(
                 bool(result.get("selection_occurred")) for result in selection_sequence.results)
             if actual_selection_count:
-                self.combat.commit_selections(actor, selections[:actual_selection_count])
+                self.combat.commit_actual_selections(
+                    actor, selections, actual_selection_count)
 
         # 行动预算必须在法力/碎片等资源支付前校验；真正扣账仍在支付后统一提交。
         if self.state.phase == "in_combat":
@@ -663,7 +671,8 @@ class DaowenHandlersMixin:
             actual_selection_count = sum(
                 bool(result.get("selection_occurred")) for result in selection_sequence.results)
             if actual_selection_count:
-                self.combat.commit_selections(actor, selections[:actual_selection_count])
+                self.combat.commit_actual_selections(
+                    actor, selections, actual_selection_count)
             trigger_logs = list(trigger_window_state["logs"])
             early_result = trigger_window_state["early"]
             if early_result is not None:

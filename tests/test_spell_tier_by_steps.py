@@ -71,7 +71,7 @@ def test_definition_rejected_when_actions_insufficient(tmp_path):
     engine = GameEngine(db_path=str(tmp_path / "tier.db"), rng_seed=3,
                         sealed_candidate_path=str(tmp_path / "tier.json"))
     engine.execute_action("setup_attributes", {"name": "甲", "blood_points": 11,
-                                              "speed_points": 8, "mana_points": 6})
+                                               "mana_points": 6})
     finish_initial_daowen(engine)
     player = engine.state.player
     for name in ("再生", "燃命"):
@@ -80,7 +80,7 @@ def test_definition_rejected_when_actions_insufficient(tmp_path):
     engine.state.phase = "in_combat"
     engine.state.combat_subphase = "player_actions"
     engine.state.enemies.append(Entity("靶怪", "怪物", blood_limit=50, current_hp=50,
-                                       attack_count=1, attack_power=1))
+                                       ))
     player.actions_used_this_round = player.action_count  # 本回合出手已花完
     used = player.actions_used_this_round
 
@@ -100,7 +100,7 @@ def test_definition_charges_one_action_per_tier(tmp_path):
     engine = GameEngine(db_path=str(tmp_path / "tier_ok.db"), rng_seed=4,
                         sealed_candidate_path=str(tmp_path / "tier_ok.json"))
     engine.execute_action("setup_attributes", {"name": "乙", "blood_points": 11,
-                                              "speed_points": 8, "mana_points": 6})
+                                               "mana_points": 6})
     finish_initial_daowen(engine)
     player = engine.state.player
     for name in ("再生", "燃命"):
@@ -109,7 +109,7 @@ def test_definition_charges_one_action_per_tier(tmp_path):
     engine.state.phase = "in_combat"
     engine.state.combat_subphase = "player_actions"
     engine.state.enemies.append(Entity("靶怪", "怪物", blood_limit=50, current_hp=50,
-                                       attack_count=1, attack_power=1))
+                                       ))
     grant_extra_actions(player, 5)
     used = player.actions_used_this_round
 

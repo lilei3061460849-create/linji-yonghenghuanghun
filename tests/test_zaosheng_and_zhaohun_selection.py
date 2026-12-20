@@ -26,7 +26,7 @@ def _grant_daowen(entity, name):
 def _zhaohun_engine(corpse_names):
     e = GameEngine(autosave=False, rng_seed=5)
     player = Entity("轮回者", "轮回者", blood_limit=200, current_hp=200,
-                    mana_limit=200, current_mana=200, speed_limit=4, current_speed=4)
+                    mana_limit=200, current_mana=200, )
     e.state.player = player
     e.state.friends, e.state.employees, e.state.temp_friends = [], [], []
     e.state.enemies = []
@@ -36,8 +36,8 @@ def _zhaohun_engine(corpse_names):
     dead = []
     for name in corpse_names:
         monster = Entity(name, "怪物", blood_limit=40, current_hp=0,
-                         mana_limit=10, current_mana=10, speed_limit=2, current_speed=2,
-                         attack_count=1, attack_power=3)
+                         mana_limit=10, current_mana=10,  
+                         )
         monster.is_alive = False
         dead.append(monster)
     e.state.dead_monsters = dead
@@ -109,7 +109,7 @@ def test_zhaohun_uses_fixed_12_hp_and_mana_2x():
 def test_zhaohun_can_revive_a_dead_friend_not_only_a_monster():
     e, p = _zhaohun_engine([])
     friend = Entity("阵亡同伴", "朋友", blood_limit=40, current_hp=0,
-                    mana_limit=10, current_mana=0, speed_limit=2, current_speed=0)
+                    mana_limit=10, current_mana=0, )
     friend.is_alive = False
     e.state.dead_monsters = [friend]
     result = _cast(e)
@@ -121,7 +121,7 @@ def test_zhaohun_can_revive_a_dead_friend_not_only_a_monster():
 def test_death_ledger_tracks_non_monster_roles_and_resets_each_battle():
     e, p = _zhaohun_engine([])
     friend = Entity("阵亡同伴", "朋友", blood_limit=40, current_hp=0,
-                    mana_limit=10, current_mana=0, speed_limit=2, current_speed=0)
+                    mana_limit=10, current_mana=0, )
     friend.is_alive = False
     e.state.friends = [friend]
     e.combat._on_entity_death(friend)
@@ -136,7 +136,7 @@ def _zaosheng_engine(region="乱葬岗"):
     e = GameEngine(db_path=os.path.join(tempfile.mkdtemp(prefix="zs"), "g.db"),
                    save_dir=tempfile.mkdtemp(prefix="zs2"), rng_seed=99, autosave=False)
     e.state.player = Entity("造物主", "轮回者", blood_limit=80, current_hp=80,
-                            mana_limit=20, current_mana=20, speed_limit=6, current_speed=6)
+                            mana_limit=20, current_mana=20, )
     e.state.phase = "pre_battle"
     e.state.current_region = region
     e.state.shards = 500

@@ -141,7 +141,7 @@ def test_world_consumable_status_clock_ticks_once_and_survives_copy():
 
 
 def monster_submission():
-    from tests.test_monster_phase_transaction import _arena, _actors, _legal_hits
+    from tests.test_monster_phase_transaction import _arena, _actors
     e, npc, prep = _arena()
     npc.current_hp = 10
     npc.blood_limit = 100
@@ -151,8 +151,7 @@ def monster_submission():
     # 消耗品在怪物真正出手时自动结算，与提交的是攻击还是道纹无关。
     choice = {"actor_ref": ref,
               "daowen": {"name": "烁金",
-                         "trigger_spell_choices": {}, "target_ref": "player:0"},
-              "attack_actions": []}
+                         "trigger_spell_choices": {}, "target_ref": "player:0"}}
     return e, prep, choice
 
 

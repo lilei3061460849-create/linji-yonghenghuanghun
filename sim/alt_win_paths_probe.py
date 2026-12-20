@@ -31,7 +31,7 @@ INTERACTIVE_RELICS = {"回锋刀", "无所求"}   # 2026-10-13：【三相残韵
 def _setup(seed: int, region: str, learn: list[str]):
     e = GameEngine(db_path=f"/tmp/altpath_{os.getpid()}.db", rng_seed=seed)
     e.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 7, "speed_points": 8, "mana_points": 10})
+        "name": "贾凡", "blood_points": 7,  "mana_points": 10})
     rc = list(e.state.pending_relic_choices)
     pick = next((n for n in rc if n not in INTERACTIVE_RELICS),
                 next((n for n in rc if n != "无所求"), rc[0]))

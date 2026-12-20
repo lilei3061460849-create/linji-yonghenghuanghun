@@ -74,8 +74,8 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         "target_heal", "heal_percent", "mutation_reduction",
         "target_shield", "shield_drain", "extend_duration", "tamper_activations",
         "blood_limit_reduction", "hp_reduction", "blood_limit_increase", "blood_limit_penalty",
-        "attack_boost", "attack_reduction",
-        "self_attack_count", "invalid_damage_hits",
+        "attack_reduction",
+        "invalid_damage_hits",
     )
     
     def __init__(self, state: GameState, dice: DiceEngine):

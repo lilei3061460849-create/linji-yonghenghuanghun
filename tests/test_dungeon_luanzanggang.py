@@ -92,7 +92,7 @@ def test_reserved_slot_not_obtainable():
 def test_dungeon_selectable_region():
     """正常路径：乱葬岗可作为开局副本选择。"""
     e = GameEngine(db_path="/tmp/test_lz_region.db", rng_seed=1)
-    e.execute_action("setup_attributes", {"name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+    e.execute_action("setup_attributes", {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     r = e.execute_action("setup_choose_region", {"region": "乱葬岗"})
@@ -115,7 +115,7 @@ def test_fusha_action_is_removed_in_favor_of_creation_system():
     """旧附煞菜单已删除；造生/妖怪承接其设计位置，不再给普通道纹附加煞气。"""
     e = GameEngine(db_path="/tmp/test_lz_fusha_removed.db", rng_seed=1)
     e.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6,
     })
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
@@ -166,9 +166,9 @@ def test_gouhun_transfers_daowen_to_creation():
     不挂状态、不压制法力增益。"""
     st = GameState()
     st.player = Entity("P", "轮回者", blood_limit=60, current_hp=60,
-                       mana_limit=20, current_mana=20, attack_count=1, attack_power=1)
+                       mana_limit=20, current_mana=20, )
     foe = Entity("敌法", "轮回者", blood_limit=60, current_hp=60,
-                 mana_limit=20, current_mana=20, attack_count=1, attack_power=1)
+                 mana_limit=20, current_mana=20, )
     from engine.models import DaoWen, DaoWenInstance
     for dw in ("杀伐", "再生"):
         foe.dao_wen[dw] = DaoWenInstance(

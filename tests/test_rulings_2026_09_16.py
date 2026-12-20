@@ -115,13 +115,13 @@ def test_dungeon_daowen_are_documented_in_authoritative_source():
 
 def _engine_with_dead_monster(tmp_path, hp=200, daowen=("杀伐",), **mods):
     e = GameEngine(db_path=str(tmp_path / "b4.db"), rng_seed=5)
-    e.execute_action("setup_attributes", {"blood_points": 11, "speed_points": 8,
+    e.execute_action("setup_attributes", {"blood_points": 11, 
                                           "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     e.execute_action("setup_choose_region", {"region": "罪孽都市"})
     foe = Entity(name="靶怪", entity_type="怪物", blood_limit=hp, current_hp=hp,
-                 attack_count=1, attack_power=1)
+                 )
     foe.battle_start_blood_limit = hp
     for name in daowen:
         foe.dao_wen[name] = DaoWenInstance(
@@ -180,14 +180,14 @@ def test_duel_monster_defender_is_capped_not_unlimited(tmp_path):
     from tests.attack_support import resolve_attack, arm_attacker
 
     path = str(tmp_path / "duel.json")
-    sealed = _new_candidate("b5_sealed", path, speed_points=4, name="对手")
+    sealed = _new_candidate("b5_sealed", path,  name="对手")
     _finish_battle_7(sealed)
-    ch = _new_candidate("b5_ch", path, speed_points=12, name="挑战者")
+    ch = _new_candidate("b5_ch", path,  name="挑战者")
     _finish_battle_7(ch)
 
     mob = Entity(name="守擂怪物", entity_type="怪物", blood_limit=9999,
-                 current_hp=9999, attack_count=1, attack_power=0,
-                 speed_limit=0, current_speed=0)
+                 current_hp=9999,  
+                 )
     arm_attacker(mob)  # 【太极】＋预算 2 → 恰能攻击 1 次
     ch.state.enemies.append(mob)
     player = ch.state.player

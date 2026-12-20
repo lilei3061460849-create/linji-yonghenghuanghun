@@ -20,9 +20,9 @@ def _give(entity, name):
 def _engine():
     engine = GameEngine(autosave=False)
     player = Entity("轮回者", "轮回者", blood_limit=80, current_hp=80,
-                    mana_limit=100, current_mana=100, speed_limit=20, current_speed=20)
+                    mana_limit=100, current_mana=100, )
     enemy = Entity("甲", "怪物", blood_limit=60, current_hp=60,
-                   mana_limit=30, current_mana=30, speed_limit=3, current_speed=3)
+                   mana_limit=30, current_mana=30, )
     engine.state.player = player
     engine.state.enemies = [enemy]
     engine.state.friends = []
@@ -55,7 +55,7 @@ def test_lianmin_blocks_a_resource_channel():
     assert enemy.current_hp == 59
 
 
-@pytest.mark.parametrize("blocked", ["冷却", "异变", "失忆", "枯竭", "攻击力"])
+@pytest.mark.parametrize("blocked", ["冷却", "异变", "失忆", "枯竭"])  # 攻击力代价已随攻击面板退役
 def test_lianmin_covers_special_cost_types(blocked):
     engine, _, enemy = _engine()
     assert _cast_lianmin(engine, blocked)["success"] is True

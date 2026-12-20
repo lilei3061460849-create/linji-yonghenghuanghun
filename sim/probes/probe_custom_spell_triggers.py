@@ -50,7 +50,7 @@ def _fresh_engine(tag: str, region: str = "罪孽都市") -> GameEngine:
     e = GameEngine(db_path=os.path.join(d, "g.db"), rng_seed=7,
                    sealed_candidate_path=os.path.join(d, "s.json"))
     e.execute_action("setup_attributes", {
-        "name": "测试者", "blood_points": 10, "speed_points": 8, "mana_points": 6})
+        "name": "测试者", "blood_points": 10,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": region})
@@ -109,8 +109,6 @@ def probe_before_damage():
     e.execute_action("round_start", {})
     e.state.player.current_mana = 20
     enemy = e.state.enemies[0]
-    enemy.attack_power = 5
-    enemy.attack_count = 1
     hp_before = enemy.current_hp
 
     res = e.execute_action("prepare_monster_phase", {})
@@ -142,8 +140,6 @@ def probe_after_life_lost():
     e.state.player.current_mana = 20
     e.state.player.current_hp = 50
     enemy = e.state.enemies[0]
-    enemy.attack_power = 5
-    enemy.attack_count = 1
     hp_before = e.state.player.current_hp
 
     res = e.execute_action("prepare_monster_phase", {})
@@ -230,8 +226,6 @@ def probe_condition_branch():
         p.current_mana = 20
         p.current_hp = hp
         enemy = e.state.enemies[0]
-        enemy.attack_power = 5
-        enemy.attack_count = 1
         res = e.execute_action("prepare_monster_phase", {})
         a = res["result"]["actors"][0]
         target_opt = a["attack_target_options"][0]
@@ -266,7 +260,7 @@ def probe_any_target():
     _give_daowen(p, "杀伐")
     from engine.models import Entity
     friend = Entity(name="队友甲", entity_type="友方", blood_limit=100, current_hp=100,
-                    mana_limit=20, current_mana=20, speed_limit=10, current_speed=10)
+                    mana_limit=20, current_mana=20, )
     e.state.friends.append(friend)
     definition = {"name": "自选制裁", "required_daowen": ["杀伐"],
                   "trigger_condition": "受到伤害前",
@@ -279,8 +273,6 @@ def probe_any_target():
     p.current_mana = 20
     p.current_hp = 200
     enemy = e.state.enemies[0]
-    enemy.attack_power = 5
-    enemy.attack_count = 1
     res = e.execute_action("prepare_monster_phase", {})
     a = res["result"]["actors"][0]
     target_opt = a["attack_target_options"][0]
@@ -322,8 +314,6 @@ def probe_loop():
     e.execute_action("round_start", {})
     p.current_mana = 30
     enemy = e.state.enemies[0]
-    enemy.attack_power = 5
-    enemy.attack_count = 1
     res = e.execute_action("prepare_monster_phase", {})
     a = res["result"]["actors"][0]
     target_opt = a["attack_target_options"][0]
@@ -352,8 +342,6 @@ def probe_loop():
     e2.execute_action("battle_start", {})
     e2.execute_action("round_start", {})
     p2.current_mana = 5  # 只够1次杀伐2
-    e2.state.enemies[0].attack_power = 5
-    e2.state.enemies[0].attack_count = 1
     res2 = e2.execute_action("prepare_monster_phase", {})
     a2 = res2["result"]["actors"][0]
     target_opt2 = a2["attack_target_options"][0]
@@ -387,8 +375,6 @@ def probe_loop():
     e3.execute_action("battle_start", {})
     e3.execute_action("round_start", {})
     p3.current_mana = 30
-    e3.state.enemies[0].attack_power = 5
-    e3.state.enemies[0].attack_count = 1
     res3 = e3.execute_action("prepare_monster_phase", {})
     a3 = res3["result"]["actors"][0]
     target_opt3 = a3["attack_target_options"][0]

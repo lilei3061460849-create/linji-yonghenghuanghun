@@ -25,7 +25,7 @@ def _engine(suffix):
     os.makedirs("/tmp/linji_tests", exist_ok=True)
     engine = GameEngine(db_path=f"/tmp/linji_tests/test_seal_sculp_{suffix}.db", rng_seed=1)
     engine.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6,
     })
     finish_initial_daowen(engine)
     engine.state.current_region = "龙心谷"
@@ -34,8 +34,6 @@ def _engine(suffix):
     p = engine.state.player
     p.dao_wen["封印"] = DaoWenInstance(
         DaoWen(name="封印", formula="", cost_type="消耗", cost_formula="10X", effect_formula=""))
-    p.speed_limit = 12
-    p.current_speed = 12
     p.current_mana = 40
     p.mana_limit = 40
     return engine
@@ -43,7 +41,7 @@ def _engine(suffix):
 
 def _monster(name, hp=80, atk=4, power=6):
     return Entity(name=name, entity_type="怪物", blood_limit=hp, current_hp=hp,
-                  attack_count=atk, attack_power=power)
+                  )
 
 
 # ========================================================================
@@ -99,7 +97,7 @@ def test_seal_accepts_any_living_on_field_target():
     """
     engine = _engine("seal_target_type")
     foe = Entity(name="敌对轮回者", entity_type="轮回者", blood_limit=70, current_hp=70,
-                 attack_count=1, attack_power=1)
+                 )
     other = _monster("占位怪")
     engine.state.enemies.extend([foe, other])
     begin_round(engine)
@@ -121,9 +119,9 @@ def test_seal_on_a_friend_returns_them_to_the_friend_slot_not_enemies():
     """
     engine = _engine("seal_friend")
     f0 = Entity(name="甲友", entity_type="微光者", blood_limit=30, current_hp=30,
-                attack_count=0, attack_power=0)
+                )
     f1 = Entity(name="乙友", entity_type="微光者", blood_limit=30, current_hp=30,
-                attack_count=0, attack_power=0)
+                )
     engine.state.friends.extend([f0, f1])
     begin_round(engine)  # R1
     r = engine.execute_action("use_daowen", {"daowen_name": "封印", "x": 1, "target": "甲友"})
@@ -258,15 +256,16 @@ def test_sealing_a_target_removes_it_from_later_monster_choices():
     prepared = engine.execute_action("prepare_monster_phase", {})
     assert prepared["success"], prepared
     for actor in prepared["result"]["actors"]:
-        assert "player:0" in [t["ref"] for t in actor["attack_target_options"]]
+        refs = {t["ref"] for o in actor["daowen_options"]
+                for t in o.get("target_options", [])}
+        assert "player:0" in refs, actor["daowen_options"]
     token = prepared["result"]["token"]
 
     sealed = engine.execute_action("resolve_monster_phase", {
         "token": token,
         "choices": [{"actor_ref": "enemy:0",
                      "daowen": {"name": "封印", "target_ref": "player:0",
-                                 },
-                     "attack_actions": []}],
+                                 }}],
     })
     assert sealed["success"], sealed.get("error")
     assert engine.state.is_sealed_away(engine.state.player)
@@ -292,18 +291,6 @@ def test_sealing_a_target_removes_it_from_later_monster_choices():
 # 雕塑
 # ========================================================================
 
-def test_setup_reincarnator_attack_panel_derives_from_speed_and_mana():
-    """DM裁定 2026-09-10：轮回者攻次=当前速度、攻力=当前法力（原「初始1×1面板」口径废止）。
-
-    夹具把当前速度设为12、当前法力设为40，因此攻次/攻力应分别为 12/40。
-    雕塑**不再**排除轮回者（见下两条）。
-    """
-    engine = _engine("one_atk")
-    p = engine.state.player
-    assert p.effective_attack_count() == p.current_speed == 12
-    assert p.effective_attack_power() == p.current_mana == 40
-
-
 def _two_zero_checks(combat):
     combat.state.current_round = 1
     assert not combat.settle_victory_paths()
@@ -316,10 +303,10 @@ def test_sculpture_monster_and_weiguang_on_both_sides():
     """正常路径：怪物与己方微光者连续两个回终法力为0都化为雕塑。"""
     state = GameState()
     state.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
-                          speed_limit=1, current_speed=1, mana_limit=1, current_mana=1)
+                            mana_limit=1, current_mana=1)
     m = _monster("石像鬼", hp=100, atk=0, power=0)
     friend = Entity(name="岩行者", entity_type="朋友", blood_limit=40, current_hp=40,
-                    attack_count=0, attack_power=0, is_deployed=True)
+                      is_deployed=True)
     state.enemies.append(m)
     state.friends.append(friend)
     combat = CombatEngine(state, DiceEngine())
@@ -336,13 +323,13 @@ def test_sculpture_employee_and_temp_friend_zero_count():
     """边界：两回终零法力触发；仍有法力的微光者不触发。"""
     state = GameState()
     state.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
-                          speed_limit=1, current_speed=1, mana_limit=1, current_mana=1)
+                            mana_limit=1, current_mana=1)
     emp = Entity(name="打手", entity_type="员工", blood_limit=48, current_hp=48,
-                 attack_count=0, attack_power=0, is_deployed=True)
+                   is_deployed=True)
     temp = Entity(name="路人", entity_type="造物", blood_limit=20, current_hp=20,
-                  attack_count=0, attack_power=0)
+                  )
     ok = Entity(name="力士", entity_type="朋友", blood_limit=30, current_hp=30,
-                attack_count=3, attack_power=1, is_deployed=True)
+                  mana_limit=1, current_mana=1, is_deployed=True)
     state.employees.append(emp)
     state.temp_friends.append(temp)
     state.friends.append(ok)
@@ -357,12 +344,12 @@ def test_sculpture_includes_chizu_and_reincarnator():
     """赤族与双方轮回者均适用连续两个回终零法力规则。"""
     state = GameState()
     player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
-                    attack_count=0, attack_power=0)
+                    )
     state.player = player
     foe = Entity(name="敌对轮回者", entity_type="轮回者", blood_limit=70, current_hp=70,
-                 attack_count=0, attack_power=0)
+                 )
     chizu = Entity(name="赤仆", entity_type="赤族", blood_limit=30, current_hp=30,
-                   attack_count=0, attack_power=0)
+                   )
     state.enemies.append(foe)
     state.friends.append(chizu)
     combat = CombatEngine(state, DiceEngine())
@@ -387,9 +374,9 @@ def test_sculpture_on_infinite_blood_limit_monster_uses_initial_blood_limit():
 
     state = GameState()
     state.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
-                          speed_limit=1, current_speed=1, mana_limit=1, current_mana=1)
+                            mana_limit=1, current_mana=1)
     monster = Entity(name="血肉巨囊", entity_type="怪物", blood_limit=200, current_hp=200,
-                     attack_count=0, attack_power=0)
+                     )
     monster.add_status(StatusEffect("无限血限", -1, 1, "增殖"))
     state.enemies.append(monster)
     assert monster.effective_blood_limit() == math.inf
@@ -414,10 +401,10 @@ def test_sculpture_now_includes_zero_attack_reincarnator():
     """只剩轮回者时，连续两个回终法力为0同样产生雕塑。"""
     state = GameState()
     player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
-                    attack_count=0, attack_power=0)
+                    )
     state.player = player
     foe = Entity(name="敌对轮回者", entity_type="轮回者", blood_limit=70, current_hp=70,
-                 attack_count=0, attack_power=0)
+                 )
     state.enemies.append(foe)
     combat = CombatEngine(state, DiceEngine())
     paths = _two_zero_checks(combat)
@@ -431,6 +418,7 @@ def test_sculpture_zero_mana_streak_resets_on_recovery_or_absence():
     state = GameState(current_round=1)
     state.player = Entity("轮回者", "轮回者", blood_limit=100, current_hp=100, mana_limit=5, current_mana=5)
     a, b = (_monster("同名") for _ in range(2))
+    a.mana_limit = b.mana_limit = 5
     a.current_mana = b.current_mana = 0
     state.enemies = [a, b]
     combat = CombatEngine(state, DiceEngine())
@@ -462,7 +450,7 @@ def test_sculpture_after_load_not_on_payment_or_spawn(tmp_path):
     assert player.spend_mana(1)
     assert not player.is_sculptured
     state.temp_friends = [Entity("零法造物", "造物", blood_limit=6, current_hp=6,
-                                 mana_limit=0, current_mana=0, attack_power=0)]
+                                 mana_limit=0, current_mana=0)]
     engine.combat.round_end()
     assert state.zero_mana_rounds[player.runtime_id] == 1
     assert not state.temp_friends[0].is_sculptured
@@ -492,12 +480,11 @@ def test_sculpture_suppression_blocks_trigger_and_disengagement_clears_streak():
     assert state.sculpture_check_round == -1
 
 
-def test_sculpture_requires_adjacent_rounds_and_not_zero_attack_stats():
+def test_sculpture_requires_adjacent_rounds():
     state = GameState(current_round=1)
     target = _monster("零法")
     state.enemies = [target]
     target.current_mana = 0
-    assert target.effective_attack_count() > 0
     combat = CombatEngine(state, DiceEngine())
     assert not combat.settle_victory_paths()
     state.current_round = 3

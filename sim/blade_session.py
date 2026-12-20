@@ -103,7 +103,7 @@ def new_engine(setup: dict) -> GameEngine:
                         death_book_path="/tmp/linji_blade/death_book.md")
     result = engine.execute_action("setup_attributes", {
         "name": setup.get("name", "闻泽"),
-        "blood_points": hp // 6, "speed_points": speed * 2, "mana_points": mana * 2})
+        "blood_points": hp // 6,  "mana_points": mana * 2})
     assert result.get("success"), result
     # 开局发现：显式选 1 件遗物与 1 种初始道纹（只走公开 action，不塞未发现的道纹）
     choices = list(engine.state.pending_relic_choices)
@@ -147,8 +147,8 @@ def inject_enemy(engine: GameEngine, spec: dict) -> Entity:
     """把指定面板的白板敌方塞进战场（[攻击次数]=速度、[攻击力]=法力，与面板计价同口径）。"""
     enemy = Entity(name=spec["name"], entity_type="怪物",
                    blood_limit=spec["hp"], current_hp=spec["hp"],
-                   attack_count=spec["speed"], attack_power=spec["mana"],
-                   speed_limit=spec["speed"], current_speed=spec["speed"],
+                    
+                    
                    mana_limit=spec["mana"], current_mana=spec["mana"])
     engine.state.enemies[:] = [enemy]
     return enemy

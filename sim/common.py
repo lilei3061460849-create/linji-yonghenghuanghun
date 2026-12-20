@@ -31,19 +31,11 @@ def _resolve_monster_turn_smart(engine):
         return prepared
     choices = []
     for actor in prepared["result"]["actors"]:
-        dao = None
-        action_count = actor["base_attack_actions"]
-        hit_count = actor["base_hits_per_attack"]
         from sim.duel_common import _pick_monster_daowen
         option = _pick_monster_daowen(engine, actor) if actor["daowen_options"] else None
+        dao = None
         if option is not None:
-            if option.get("resolves_as") == "疯狂":
-                action_count += int(option.get("x", 0) or 0)
-            elif option.get("resolves_as") == "狂暴":
-                action_count += 1
-            elif option.get("resolves_as") == "变形":
-                index = int(str(actor["actor_ref"]).split(":", 1)[1])
-                hit_count = int(engine.state.enemies[index].attack_power)
+            # 独立普攻入口已删除（Issue #150 P3）：每次提交恰一个道纹行动。
             dao = {
                 "name": option["name"],
                 "trigger_spell_choices": {
@@ -53,31 +45,13 @@ def _resolve_monster_turn_smart(engine):
             }
             if option["requires_target"]:
                 dao["target_ref"] = option["target_options"][0]["ref"]
-                from engine.monster_phase_submit import choose_daowen_extras
-                choose_daowen_extras(option, dao)
+            from engine.monster_phase_submit import choose_daowen_extras
+            choose_daowen_extras(option, dao)
             if option["target_submission"] == "per_target":
                 from sim.monster_targets import pick_wave_targets
                 dao["targets"] = pick_wave_targets(option)
 
-        refs = engine.combat._combat_entity_refs()
-        from engine.ai_tactics import choose_attack_target
-        target_ref = choose_attack_target(actor["attack_target_options"], refs)
-        target_option = next(
-            (candidate for candidate in actor["attack_target_options"]
-             if candidate["ref"] == target_ref), None)
-        attacks = []
-        if dao is None and target_option is not None and action_count > 0:
-            from sim.build_learner import _decline_spells
-            attacks = [
-                {"hits": [
-                    {"target_ref": target_ref,
-                     "spell_choices": _decline_spells(target_option)}
-                    for _ in range(hit_count)
-                ]}
-                for _ in range(action_count)
-            ]
-        choices.append({"actor_ref": actor["actor_ref"], "daowen": dao,
-                        "attack_actions": attacks})
+        choices.append({"actor_ref": actor["actor_ref"], "daowen": dao})
     return engine.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"],
         "choices": choices,

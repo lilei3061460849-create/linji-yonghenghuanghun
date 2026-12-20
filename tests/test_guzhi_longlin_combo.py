@@ -9,9 +9,9 @@ from engine.models import DaoWen, DaoWenInstance, Entity, GameState, StatusEffec
 def _arena(hp: int = 10_000, sequence: tuple[str, str] = ("龙鳞", "固执")) -> tuple[Entity, Entity, CombatEngine]:
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     target = Entity("受测者", "轮回者", blood_limit=hp, current_hp=hp,
-                    mana_limit=10, current_mana=10, speed_limit=1, current_speed=1)
+                    mana_limit=10, current_mana=10, )
     source = Entity("攻击者", "怪物", blood_limit=hp, current_hp=hp,
-                    attack_count=1, attack_power=1)
+                    )
     order = {name: index for index, name in enumerate(sequence)}
     # 故意按「固执先施加」构造状态，并给 X 相反值，验证实际结算只认道纹序列位置。
     target.add_status(StatusEffect("固执", value=1, remaining_rounds=1, source="test",

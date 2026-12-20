@@ -36,7 +36,7 @@ from engine.models import Entity, DaoWen, DaoWenInstance
 
 def _new_engine_with_enemy(db_suffix: str, region: str = "龙心谷") -> GameEngine:
     engine = GameEngine(db_path=f"data/test_ally_{db_suffix}.db", rng_seed=1)
-    engine.execute_action("setup_attributes", {"blood_points": 11, "speed_points": 8, "mana_points": 6})
+    engine.execute_action("setup_attributes", {"blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     setup = engine.execute_action("setup_choose_region", {"region": region})
@@ -49,7 +49,7 @@ def _new_engine_with_enemy(db_suffix: str, region: str = "龙心谷") -> GameEng
     # battle_start会自动出怪(见engine/monsters.py)，这里替换为受控的单一测试怪物，保证断言确定性
     engine.state.enemies.clear()
     engine.state.enemies.append(Entity(name="测试怪", entity_type="怪物", blood_limit=100, current_hp=100,
-                                        attack_count=1, attack_power=1))
+                                        ))
     begin_round(engine)
     return engine
 
@@ -69,7 +69,7 @@ def test_friend_attack_commanded_by_player_hits_enemy_side():
     目标仍按阵营自动限定为敌方。"""
     engine = _new_engine_with_enemy("friend_attack")
     engine.state.friends.append(Entity(name="岩行者", entity_type="朋友", blood_limit=54, current_hp=54,
-                                        attack_count=2, attack_power=4))
+                                        mana_limit=1, current_mana=1))
     enemy = engine.state.enemies[0]
     hp_before = enemy.current_hp
     r = resolve_player_attack(engine, "岩行者", [0, 0])
@@ -87,10 +87,10 @@ def test_deployed_employee_can_be_commanded_to_use_daowen_on_enemy():
     """
     engine = _new_engine_with_enemy("emp_daowen", region="罪孽都市")
     emp = Entity(name="工头", entity_type="员工", blood_limit=96, current_hp=96,
-                 attack_count=4, attack_power=8, is_deployed=False)
+                   mana_limit=8, current_mana=8, is_deployed=False)
     engine.state.employees.append(emp)
     _give_daowen(emp, "杀伐")
-    # 一池制：法力 = [法限] = 攻击力 8，[回始]不回填
+    # 一池制：[法限]8 / 当前法力 8（夹具显式给出），[回始]不回填
     assert emp.current_mana == 8 and emp.mana_limit == 8
     engine.execute_action("deploy_employee", {"name": "工头"})
 
@@ -127,13 +127,12 @@ def test_zero_attack_count_ally_still_has_one_action_but_zero_hits():
     """
     engine = _new_engine_with_enemy("zero_atk")
     friend = Entity(name="纯辅助", entity_type="朋友", blood_limit=30, current_hp=30,
-                     attack_count=0, attack_power=0)
+                     )
     # 道纹代价与攻次无关：给 1 点法力驱动先天【阴阳】（一池制，测试内显式给）
     friend.mana_limit = 1
     friend.current_mana = 1
     engine.state.friends.append(friend)
     assert friend.action_count == 1
-    assert friend.effective_attack_count() == 0, "攻次=当前速度=0"
     hp_before = engine.state.enemies[0].current_hp
     r = resolve_player_attack(engine, "纯辅助", [])
     assert r["success"] is True, "有出手可用，不应被拒"
@@ -144,7 +143,7 @@ def test_undeployed_employee_cannot_be_commanded():
     """边界：未部署(待命中)的[员工]不应能被指令发动道纹——不在战场上，指令找不到它"""
     engine = _new_engine_with_enemy("undeployed_cmd", region="罪孽都市")
     emp = Entity(name="候补员工", entity_type="员工", blood_limit=204, current_hp=204,
-                 attack_count=1, attack_power=2, is_deployed=False)
+                   is_deployed=False)
     engine.state.employees.append(emp)
     _give_daowen(emp, "杀伐")
     # 故意不调用 deploy_employee

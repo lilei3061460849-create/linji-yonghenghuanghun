@@ -79,7 +79,7 @@ def test_monster_amnesia_requires_explicit_selection():
         [{"actor_ref": "enemy:0",
           "daowen": {"name": "点金",
                      "trigger_spell_choices": {}, "x": 1},
-          "attack_actions": []}],
+          }],
         prepared=e.combat.prepare_monster_phase())
     assert not any(entry.get("daowen_activated") == "点金" for entry in out), out
     assert set(m.dao_wen) == {"点金", "杀伐", "篡改"}, "未发动就不得销毁任何道纹"

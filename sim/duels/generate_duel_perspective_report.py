@@ -53,13 +53,11 @@ def build_duel_engine(tmp_dir=None):
     e = GameEngine(db_path=db_path, rng_seed=7,
                    sealed_candidate_path=sealed_path, death_book_path=book_path)
     e.execute_action("setup_attributes", {
-        "name": "林渊", "blood_points": 7, "speed_points": 8, "mana_points": 10})
+        "name": "林渊", "blood_points": 7,  "mana_points": 10})
     finish_initial_daowen(e)
     p = e.state.player
     p.current_hp = 42
     p.blood_limit = 42
-    p.current_speed = 12
-    p.speed_limit = 12
     p.current_mana = 30
     p.mana_limit = 30
     p.dao_wen["杀伐"] = DaoWenInstance(DaoWen(
@@ -71,7 +69,7 @@ def build_duel_engine(tmp_dir=None):
     e.state.relics = [Relic(name="无所求", effect="", tags=[])]
 
     lord = Entity("贾希希", "轮回者", blood_limit=42, current_hp=42,
-                  mana_limit=28, current_mana=28, speed_limit=11, current_speed=11)
+                  mana_limit=28, current_mana=28, )
     for n in ("杀伐", "庇护"):
         lord.dao_wen[n] = DaoWenInstance(DaoWen(
             name=n, formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
@@ -105,10 +103,8 @@ def run_smoke():
     DP.record_environment(perspective_entries, e.state.current_round,
                           "王座死斗之渊：龙心火山断罪深渊，胜者登王座，败者入传承。")
     audit("回始", [f"round_start → {rs['success']}",
-                  f"林渊：生命{p.current_hp}/{p.blood_limit} 法力{p.current_mana}/{p.mana_limit} "
-                  f"速度{p.current_speed}/{p.speed_limit}",
-                  f"贾希希：生命{lord.current_hp}/{lord.blood_limit} 法力{lord.current_mana}/{lord.mana_limit} "
-                  f"速度{lord.current_speed}/{lord.speed_limit}"])
+                  f"林渊：生命{p.current_hp}/{p.blood_limit} 法力{p.current_mana}/{p.mana_limit}",
+                  f"贾希希：生命{lord.current_hp}/{lord.blood_limit} 法力{lord.current_mana}/{lord.mana_limit}"])
 
     # 出手1：林渊嘴上说要治疗，实际打出杀伐（对应任务书示例的欺骗场景）
     DP.record_speech(perspective_entries, e.state.current_round, "林渊", "我先给自己治疗一下。")

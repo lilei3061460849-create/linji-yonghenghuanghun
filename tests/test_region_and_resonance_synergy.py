@@ -58,7 +58,7 @@ def _ai_in_region(region):
     from tests.setup_support import finish_initial_daowen
     engine = GameEngine(db_path=f"data/test_syn_{region}.db", rng_seed=1)
     engine.execute_action("setup_attributes",
-                          {"blood_points": 11, "speed_points": 8, "mana_points": 6})
+                          {"blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     setup = engine.execute_action("setup_choose_region", {"region": region})

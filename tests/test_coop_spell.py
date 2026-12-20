@@ -30,7 +30,7 @@ def _duel(roster_file):
     catalog = lab.options(refresh=True)
     region = catalog["regions"][0]
     prepared = lab.duel({
-        "a": {"name": "甲", "mode": "free", "blood_limit": 60, "speed_limit": 9,
+        "a": {"name": "甲", "mode": "free", "blood_limit": 60, 
               "mana_limit": 8, "daowen": ["杀伐", "再生"], "relics": [],
               "resonance": "转换"},
         "b": {"kind": "monster", "monsters": [region["monsters"][0]["name"]]},
@@ -77,10 +77,10 @@ def test_cross_side_fill_and_release_flow(roster_file):
     # （先天道纹人人出生自带，借不借都分不出来——2026-12-07 起【庇护】也属先天；
     # 怪物道纹常带变形等实体替换副作用）。
     prepared = lab.duel({
-        "a": {"name": "甲", "mode": "free", "blood_limit": 60, "speed_limit": 9,
+        "a": {"name": "甲", "mode": "free", "blood_limit": 60, 
               "mana_limit": 8, "daowen": ["杀伐", "再生"], "relics": [],
               "resonance": "转换"},
-        "b": {"name": "乙", "mode": "free", "blood_limit": 60, "speed_limit": 2,
+        "b": {"name": "乙", "mode": "free", "blood_limit": 60, 
               "mana_limit": 8, "daowen": ["脆弱"], "relics": [], "resonance": "转换"},
         "region": "罪孽都市", "direct": True,
     })

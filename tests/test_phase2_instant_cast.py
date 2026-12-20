@@ -51,12 +51,8 @@ def _engine_with_daowens(suffix, daowens=("杀伐", "庇护", "再生", "聚能"
     _start_with_enemy(engine)
     foe = engine.state.enemies[0]
     foe.current_hp = 999
-    foe.attack_power = 5
-    foe.attack_count = 1
-    foe.current_speed = 1
     player.current_hp = 50
     player.current_mana = mana
-    player.current_speed = 2
     return engine
 
 

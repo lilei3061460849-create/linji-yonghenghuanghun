@@ -22,9 +22,9 @@ from engine.validator import check_migrated_mechanism_guards
 def _arena(player_hp: int = 100, enemy_hp: int = 100):
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=100, current_hp=player_hp,
-                    mana_limit=50, current_mana=50, speed_limit=10, current_speed=10)
+                    mana_limit=50, current_mana=50, )
     enemy = Entity("M", "怪物", blood_limit=enemy_hp, current_hp=enemy_hp,
-                   speed_limit=2, current_speed=2)
+                   )
     state.player = player
     state.enemies = [enemy]
     state.shards = 0

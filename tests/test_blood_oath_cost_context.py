@@ -16,7 +16,7 @@ def _state_with_oath_and(*relics: str) -> tuple[GameState, CombatEngine, Entity]
         "探针", "轮回者",
         blood_limit=90, current_hp=90,
         mana_limit=10, current_mana=0,
-        speed_limit=5, current_speed=5,
+         
     )
     state.player = player
     state.relics = [Relic("血誓戒", ""), *(Relic(name, "") for name in relics)]

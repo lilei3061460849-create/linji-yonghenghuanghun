@@ -3858,7 +3858,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             else:
                 e.relics.append(r)
         for st in d.get("status_effects", []):
-            if st["name"] == "清算":
+            # 读档边界丢弃退役状态：清算（随道纹删除）、畸变（随攻击面板退役删除）。
+            if st["name"] in ("清算", "畸变"):
                 continue
             e.status_effects.append(StatusEffect(name=st["name"], value=st.get("value", 0),
                                                   remaining_rounds=st.get("remaining_rounds", -1),

@@ -7,11 +7,11 @@ from engine.models import DaoWen, DaoWenInstance, Entity, StatusEffect
 def _engine():
     engine = GameEngine(autosave=False)
     player = Entity("轮回者", "轮回者", blood_limit=80, current_hp=80,
-                    mana_limit=100, current_mana=100, speed_limit=3, current_speed=3)
+                    mana_limit=100, current_mana=100, )
     source = Entity("来源", "怪物", blood_limit=50, current_hp=50,
-                    mana_limit=30, current_mana=30, speed_limit=2, current_speed=2)
+                    mana_limit=30, current_mana=30, )
     destination = Entity("接收者", "怪物", blood_limit=45, current_hp=45,
-                         mana_limit=20, current_mana=20, speed_limit=2, current_speed=2)
+                         mana_limit=20, current_mana=20, )
     engine.state.player = player
     engine.state.enemies = [source, destination]
     engine.state.friends = []

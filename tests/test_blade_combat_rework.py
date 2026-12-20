@@ -8,8 +8,8 @@ from tests.attack_support import resolve_attack
 
 def _target(e, hp=200, speed=4):
     m = Entity(name="持刀者", entity_type="怪物", blood_limit=hp, current_hp=hp,
-               attack_count=speed, attack_power=1, speed_limit=speed,
-               current_speed=speed, mana_limit=1, current_mana=1)
+                 
+                mana_limit=1, current_mana=1)
     e.state.enemies[:] = [m]
     return m
 
@@ -43,7 +43,7 @@ def test_attack_rejects_damage_over_snapshot_budget():
 def test_resolve_attack_has_no_retired_dodge_parameter():
     e = _engine("retired_dodge", blood_points=1, mana_points=16)
     m = _target(e, speed=4)
-    before = (m.current_hp, m.current_speed)
+    before = m.current_hp
     with pytest.raises(TypeError, match="dodge"):
         e.combat.resolve_attack(e.state.player, m, dodge=True, allocated_damage=20)
-    assert (m.current_hp, m.current_speed) == before
+    assert m.current_hp == before

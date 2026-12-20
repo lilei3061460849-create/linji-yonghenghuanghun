@@ -76,7 +76,7 @@ def _lab_engine(suffix: str, region="扭曲都市"):
     os.makedirs("/tmp/linji_combo", exist_ok=True)
     e = GameEngine(db_path=f"/tmp/linji_combo/{suffix}_{os.getpid()}.db", rng_seed=7)
     e.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 7, "speed_points": 8, "mana_points": 10,
+        "name": "贾凡", "blood_points": 7,  "mana_points": 10,
     })
     finish_initial_daowen(e, prefer="杀伐", only_prefer=True)
     e.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
@@ -85,13 +85,12 @@ def _lab_engine(suffix: str, region="扭曲都市"):
     e.state.combat_subphase = "player_actions"
     p = e.state.player
     p.current_mana = p.mana_limit
-    p.current_speed = p.speed_limit
     return e
 
 
 def _monster(e, name="靶怪", hp=120, atk=4, ap=8, daowen=None):
     m = Entity(name=name, entity_type="怪物", blood_limit=hp, current_hp=hp,
-               attack_count=atk, attack_power=ap)
+               )
     for n, x in (daowen or {}).items():
         _give_dw(m, n, x)
     e.state.enemies.append(m)
@@ -100,7 +99,7 @@ def _monster(e, name="靶怪", hp=120, atk=4, ap=8, daowen=None):
 
 def _friend(e, name="缓冲", hp=60, atk=2, ap=3, speed=6):
     f = Entity(name=name, entity_type="朋友", blood_limit=hp, current_hp=hp,
-               attack_count=atk, attack_power=ap, speed_limit=speed, current_speed=speed)
+                 )
     e.state.friends.append(f)
     return f
 
@@ -120,7 +119,6 @@ def lab_zhesu_huifeng():
     m = _monster(e, hp=200)
     e.state.relics.append(Relic("苍白之花", ""))
     e.state.relics.append(Relic("回锋刀", ""))
-    p.current_speed = p.speed_limit
     p.current_mana = 0
     before_spd, before_hp = p.current_speed, m.current_hp
     e.combat.process_relics("battle_start", {"relic_choices": {
@@ -449,7 +447,7 @@ def relic_discovery_rate(seeds=200):
     for s in range(seeds):
         e = GameEngine(db_path=f"/tmp/linji_combo/disc_{os.getpid()}.db", rng_seed=s + 1)
         e.execute_action("setup_attributes", {
-            "name": "贾凡", "blood_points": 7, "speed_points": 8, "mana_points": 10,
+            "name": "贾凡", "blood_points": 7,  "mana_points": 10,
         })
         for n in e.state.pending_relic_choices:
             hit[n] += 1
@@ -657,7 +655,7 @@ def _prebattle(e, spec: ComboSpec, formed: dict):
 def run_seven(spec: ComboSpec, seed: int) -> dict:
     e = GameEngine(db_path=f"/tmp/linji_combo/seven_{os.getpid()}.db", rng_seed=seed)
     e.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 7, "speed_points": 8, "mana_points": 10,
+        "name": "贾凡", "blood_points": 7,  "mana_points": 10,
     })
     rc = list(e.state.pending_relic_choices)
     relic = next((n for n in spec.prefer_relics if n in rc),

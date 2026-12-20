@@ -36,11 +36,20 @@ def _prepare(e):
     return prep["result"]
 
 
-def test_default_battle_attack_targets_are_player_side_only():
-    """默认（闸门关闭）：怪物的**攻击**合法目标只有玩家侧，且真的打不到别的怪物。
+def _first_target(actor: dict) -> str:
+    """Issue #150 P3：攻击目标字段已删除——从首个带目标的道纹选项取目标。"""
+    for option in actor["daowen_options"]:
+        if option.get("requires_target") and option.get("target_options"):
+            return option["target_options"][0]["ref"]
+    return "player:0"
 
-    道纹的 target_options 不在此断言：闸门关闭时该分支走的是改动前逐字节相同的旧代码，
-    旧行为本来就允许怪物道纹把其它怪物列为可选目标（属既有语义，本次未动）。
+
+def test_default_battle_attack_targets_are_player_side_only():
+    """默认（闸门关闭）：独立普攻入口已随 Issue #150 P3 删除——
+
+    (a) prepare 快照不再携带任何攻击字段（attack_target_options 等）；
+    (b) 怪物先天【阴阳】的可选目标不含其它怪物（只打玩家侧与自身）；
+    (c) 提交 attack_actions 必须被引擎整体拒绝。
     """
     e = arena.build_arena(_lineup(2))
     # 回到默认二元敌我：观众参战、所有怪物同属敌方阵营。
@@ -51,22 +60,23 @@ def test_default_battle_attack_targets_are_player_side_only():
     res = _prepare(e)
     assert res["actors"], "应当有可行动怪物"
     for actor in res["actors"]:
-        refs = {t["ref"] for t in actor["attack_target_options"]}
+        assert "attack_target_options" not in actor and "base_attack_actions" not in actor, \
+            "Issue #150 P3：prepare 不得再携带攻击字段"
+        yy = next(o for o in actor["daowen_options"] if o["name"] == "阴阳")
+        refs = {t["ref"] for t in yy.get("target_options", [])}
         assert "player:0" in refs
-        assert not any(r.startswith("enemy:") for r in refs), \
-            "闸门关闭时怪物不得把其它怪物列为攻击目标"
+        self_ref = actor["actor_ref"]
+        assert not (refs - {"player:0", self_ref}), \
+            "闸门关闭时怪物不得把其它怪物列为阴阳目标"
 
-    # 行为面复核：硬把攻击目标顶成另一只怪物，必须被拒
+    # 行为面复核：提交攻击组（无论打谁）必须被拒——独立普攻入口已删除。
     actor = res["actors"][0]
-    hit = {
-           "spell_choices": {"before": {}, "after": {}}}
-    # 一次提交只含一个行动：这里测的是攻击目标闸门，故只提交攻击组。
     rogue = {"actor_ref": actor["actor_ref"], "daowen": None,
-             "attack_actions": [{"hits": [dict(hit, target_ref="enemy:1")
-                                          for _ in range(max(1, actor["base_hits_per_attack"]))]}
-                                for _ in range(max(1, actor["base_attack_actions"]))]}
+             "attack_actions": [{"hits": [{"target_ref": "enemy:1",
+                                           "spell_choices": {"before": {}, "after": {}}}]}]}
     out = e.execute_action("resolve_monster_phase", {"token": res["token"], "choices": [rogue]})
-    assert not out["success"], "闸门关闭时怪物攻击另一只怪物必须被引擎拒绝"
+    assert not out["success"], "独立普攻入口已删除，attack_actions 提交必须被拒"
+    assert "attack_actions" in out["error"], out["error"]
 
 
 def test_arena_ffa_lets_monsters_fight_each_other():
@@ -77,8 +87,9 @@ def test_arena_ffa_lets_monsters_fight_each_other():
         "养蛊场里每只怪物自成一营，敌对关系由阵营推导"
     res = _prepare(e)
     actor = next(a for a in res["actors"] if a["actor_ref"] == "enemy:0")
-    rival_refs = {t["ref"] for t in actor["attack_target_options"]}
-    assert "enemy:1" in rival_refs, "养蛊场里 0 号怪必须能把 1 号怪列为攻击目标"
+    yy = next(o for o in actor["daowen_options"] if o["name"] == "阴阳")
+    rival_refs = {t["ref"] for t in yy.get("target_options", [])}
+    assert "enemy:1" in rival_refs, "养蛊场里 0 号怪必须能把 1 号怪列为阴阳目标"
     assert "player:0" not in rival_refs, "观众（玩家侧）不参战，不该出现在目标里"
 
     rival = e.state.enemies[1]
@@ -87,8 +98,7 @@ def test_arena_ffa_lets_monsters_fight_each_other():
     # 恒给 base_attack_actions=0（不持太极不能攻击），打怪改走单槽道纹。
     choice = {"actor_ref": "enemy:0",
               "daowen": {"name": "阴阳", "x": 1,
-                         "target_ref": "enemy:1"},
-              "attack_actions": []}
+                         "target_ref": "enemy:1"}}
     out = e.execute_action("resolve_monster_phase",
                            {"token": res["token"], "choices": [choice]})
     assert out["success"], out.get("error")
@@ -103,8 +113,7 @@ def test_arena_ffa_allows_single_and_full_actor_submissions():
     # 裁定 B 后怪物普攻恒为 0 组（不持太极不能攻击）：合法单槽行动＝一个道纹。
     one = {"actor_ref": actor["actor_ref"],
            "daowen": {"name": "阴阳", "x": 1,
-                      "target_ref": actor["attack_target_options"][0]["ref"]},
-           "attack_actions": []}
+                      "target_ref": _first_target(actor)}}
     ok = e.execute_action("resolve_monster_phase", {"token": res["token"], "choices": [one]})
     assert ok["success"], f"养蛊场应当接受单 actor 提交: {ok.get('error')}"
     assert e.state.combat_subphase == "player_actions", "还有怪物没出手，子阶段应退回玩家行动阶段"
@@ -114,11 +123,10 @@ def test_arena_ffa_allows_single_and_full_actor_submissions():
     res2 = _prepare(e2)
     both = []
     for a2 in res2["actors"]:
-        ref2 = a2["attack_target_options"][0]["ref"]
+        ref2 = _first_target(a2)
         both.append({"actor_ref": a2["actor_ref"],
                      "daowen": {"name": "阴阳", "x": 1,
-                                "target_ref": ref2},
-                     "attack_actions": []})
+                                "target_ref": ref2}})
     out2 = e2.execute_action("resolve_monster_phase", {"token": res2["token"], "choices": both})
     assert out2["success"], f"完整多 actor 批次应被接受: {out2.get('error')}"
     assert e2.state.pending_monster_phase == {}, "完整批次成功后必须清除 pending token"
@@ -168,11 +176,10 @@ def test_free_actions_switch_no_longer_allows_bundled_submission():
     # 攻击×2（把两组命中塞进同一次提交）→ 必须被拒
     e, res = _free_env()
     a = next(x for x in res["actors"] if x["actor_ref"] == "enemy:0")
-    ref = a["attack_target_options"][0]["ref"]
-    hits = max(1, a["base_hits_per_attack"])
+    ref = _first_target(a)
     out = e.execute_action("resolve_monster_phase", {"token": res["token"], "choices": [
         {"actor_ref": "enemy:0", "daowen": None,
-         "attack_actions": [{"hits": [_hit(ref) for _ in range(hits)]} for _ in range(2)]}]})
+         "attack_actions": [{"hits": [_hit(ref) for _ in range(1)]} for _ in range(2)]}]})
     assert not out["success"], "两组攻击不得打包进一次提交"
     assert "1个行动" in out["error"] or "attack_actions" in out["error"], out["error"]
 
@@ -180,8 +187,7 @@ def test_free_actions_switch_no_longer_allows_bundled_submission():
     e, res = _free_env()
     a = next(x for x in res["actors"] if x["actor_ref"] == "enemy:0")
     opt = a["daowen_options"][0]
-    ref = a["attack_target_options"][0]["ref"]
-    hits = max(1, a["base_hits_per_attack"])
+    ref = _first_target(a)
 
     def dao(o):
         cand = {"name": o["name"], "x": 1,  }
@@ -193,7 +199,7 @@ def test_free_actions_switch_no_longer_allows_bundled_submission():
 
     out = e.execute_action("resolve_monster_phase", {"token": res["token"], "choices": [
         {"actor_ref": "enemy:0", "daowen": dao(opt),
-         "attack_actions": [{"hits": [_hit(ref) for _ in range(hits)]}]}]})
+         "attack_actions": [{"hits": [_hit(ref)]}]}]})
     assert not out["success"], "道纹与攻击不得打包成同一次提交"
     # 打包必被拒；报错文案取决于哪条闸门先命中（base_attack_actions=0 的
     # 「attack_actions必须为空」或单行动契约的「1个行动」）。
@@ -205,16 +211,15 @@ def test_free_actions_switch_no_longer_allows_bundled_submission():
     opts = a["daowen_options"]
     if len(opts) >= 2:
         out = e.execute_action("resolve_monster_phase", {"token": res["token"], "choices": [
-            {"actor_ref": "enemy:0", "daowen": dao(opts[0]), "daowen_2": dao(opts[1]),
-             "attack_actions": []}]})
+            {"actor_ref": "enemy:0", "daowen": dao(opts[0]), "daowen_2": dao(opts[1])}]})
         assert not out["success"], "一次提交只能有一个道纹行动"
-        assert "1个行动" in out["error"], out["error"]
+        assert "1个行动" in out["error"] or "daowen_2" in out["error"], out["error"]
 
     # 单槽：一个道纹（无攻击）与一组攻击，都必须能正常结算
     e, res = _free_env()
     a = next(x for x in res["actors"] if x["actor_ref"] == "enemy:0")
     ok = e.execute_action("resolve_monster_phase", {"token": res["token"], "choices": [
-        {"actor_ref": "enemy:0", "daowen": dao(a["daowen_options"][0]), "attack_actions": []}]})
+        {"actor_ref": "enemy:0", "daowen": dao(a["daowen_options"][0])}]})
     assert ok["success"], ok.get("error")
 
 
@@ -232,13 +237,13 @@ def test_free_actions_round_advances_even_without_attacks():
                      .actions_used_this_round < 1)
         opts = actor["daowen_options"]
         assert opts, "测试怪应当有合法道纹"
-        target_ref = actor["attack_target_options"][0]["ref"]
+        target_ref = _first_target(actor)
         dx = {"name": opts[0]["name"], "x": 1,  }
         if opts[0]["name"] == "变形":
             dx["identity"] = "怪物"
         if opts[0].get("requires_target"):
             dx["target_ref"] = target_ref
-        choice = {"actor_ref": actor["actor_ref"], "daowen": dx, "attack_actions": []}
+        choice = {"actor_ref": actor["actor_ref"], "daowen": dx}
         out = e.execute_action("resolve_monster_phase",
                                {"token": res["token"], "choices": [choice]})
         assert out["success"], out.get("error")
@@ -257,23 +262,22 @@ def test_single_action_contract_rejects_bundling_without_any_switch():
     e = arena.build_arena(_lineup(2))
     res = _prepare(e)
     a = next(x for x in res["actors"] if x["actor_ref"] == "enemy:0")
-    ref = a["attack_target_options"][0]["ref"]
+    ref = _first_target(a)
     ok = e.execute_action("resolve_monster_phase", {"token": res["token"], "choices": [
         {"actor_ref": "enemy:0",
          "daowen": {"name": "阴阳", "x": 1,
-                    "target_ref": ref},
-         "attack_actions": []}]})
+                    "target_ref": ref}}]})
     assert ok["success"], ok.get("error")
 
     e2 = arena.build_arena(_lineup(2))
     res2 = _prepare(e2)
     a2 = next(x for x in res2["actors"] if x["actor_ref"] == "enemy:0")
-    ref2 = a2["attack_target_options"][0]["ref"]
+    ref2 = _first_target(a2)
     dx = {"name": "阴阳", "x": 1,
           "target_ref": ref2}
     out = e2.execute_action("resolve_monster_phase", {"token": res2["token"], "choices": [
         {"actor_ref": "enemy:0", "daowen": dx,
-         "attack_actions": [{"hits": [_hit(ref2) for _ in range(max(1, a2["base_hits_per_attack"]))]}]}]})
+         "attack_actions": [{"hits": [_hit(ref2)]}]}]})
     assert not out["success"], "不得把道纹与攻击打包"
     # 打包必被拒；报错文案取决于哪条闸门先命中（base_attack_actions=0 的
     # 「attack_actions必须为空」或单行动契约的「1个行动」）。

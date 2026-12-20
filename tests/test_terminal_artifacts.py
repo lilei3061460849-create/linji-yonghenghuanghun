@@ -37,7 +37,7 @@ def _new_engine(region, name="老张", speed=8, mana=6, dbsuffix="a", sealed="da
     engine = GameEngine(db_path=f"data/test_artifact_{dbsuffix}.db", rng_seed=1, sealed_candidate_path=sealed)
     blood = 25 - speed - mana
     engine.execute_action("setup_attributes",
-                           {"blood_points": blood, "speed_points": speed, "mana_points": mana, "name": name})
+                           {"blood_points": blood,  "mana_points": mana, "name": name})
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     setup = engine.execute_action("setup_choose_region", {"region": region})

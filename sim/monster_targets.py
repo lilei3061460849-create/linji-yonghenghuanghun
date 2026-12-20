@@ -137,8 +137,7 @@ def pick_monster_daowen_x(engine, monster, option, choice_tpl: dict, token: str)
     - 评分返回 None 表示该档位会把自己玩死（如异变逼近崩解线），直接跳过
     - 全部候选都不可用时回退到上限，与引擎侧缺 x 的回退口径一致
     choice_tpl 是已拼装好的完整提交模板，这里只替换 daowen["x"]。
-    现行每次1出手：道纹候选的 attack_actions 必须为空，不能与攻击合并提交；
-    攻击候选仍须逐击提交完整命中选择。
+    现行每次1出手且独立普攻入口已删除（Issue #150 P3）：每次提交恰一个道纹行动。
     """
     import copy
     max_x = int(option.get("max_x") or option.get("x") or 1)
@@ -174,12 +173,10 @@ def _persistent_duration_value(engine, monster, option, x, ai) -> float:
     回合**才兑现，单步预演只看得到异变代价、一分收益都没有，于是恒选 X=1。
     但按回合摊薄，X=1 与 X=9 的异变单价完全相同（都是 5/回合），真正的差别在
     **道纹出手位**——X=1 每回合都要重放、占掉一次道纹机会；X=9 一次买断九回合。
-    收益按"每回合产出 × 有效回合数 × 折价"估：
-      · 每回合产出 = 攻次 × 攻力（该 buff 额外一轮攻击的伤害）
-      · 有效回合数 = min(X, 预期剩余回合)——打不完那么多回合，多买的时长是浪费
-      · 折价 0.5：战斗进程不确定（怪物可能先死、目标可能换），保守折扣
-    只作用于 duration == X 的道纹；【加害】这类 duration=-1 的持续状态不在此列
-    （它的 +X 在**当回合**的攻击里就已结算，预演看得到，不需要补）。
+    收益按"每回合产出 × 有效回合数 × 折价"估——但攻击面板（攻次×攻力）已随
+    Issue #150 P3 退役删除，按攻击估算的每回合产出不复存在：本补项恒为 0，
+    duration==X 的道纹只靠预演分数本身决定 X。
+    只作用于 duration == X 的道纹；【加害】这类 duration=-1 的持续状态不在此列。
     """
     try:
         from engine.daowen import DaoWenEngine
@@ -188,16 +185,7 @@ def _persistent_duration_value(engine, monster, option, x, ai) -> float:
         return 0.0
     if int(calc.get("duration") or 0) != x:
         return 0.0
-    per_round = monster.effective_attack_count() * monster.effective_attack_power()
-    if per_round <= 0:
-        return 0.0
-    try:
-        incoming = max(1.0, float(ai.incoming_damage()))
-    except Exception:
-        incoming = 1.0
-    expected_rounds = monster.current_hp / incoming
-    effective = min(float(x), expected_rounds)
-    return 0.5 * per_round * effective
+    return 0.0
 # 波及X 的「恰好选 X 个目标」助手已迁到 production（engine/ai_rules.py），
 # 因为 PlaceholderBackend 提交怪物阶段时也在用它；此处再导出保持 sim 路径可用。
 from engine.ai_rules import pick_wave_targets  # noqa: E402,F401

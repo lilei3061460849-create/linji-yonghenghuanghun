@@ -19,7 +19,7 @@ from tests.attack_support import arm_monster
 def _engine(suffix: str, region: str = "乱葬岗") -> GameEngine:
     e = GameEngine(db_path=f"data/test_guard_{suffix}.db", rng_seed=1,
                    sealed_candidate_path="/tmp/guard_test.json")
-    e.execute_action("setup_attributes", {"name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+    e.execute_action("setup_attributes", {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": region})
@@ -32,7 +32,7 @@ def _engine(suffix: str, region: str = "乱葬岗") -> GameEngine:
 
 def _friend_beifu(name="岩行者", x=1, hp=54, atk_count=2, atk_power=4) -> Entity:
     fr = Entity(name, "朋友", blood_limit=hp, current_hp=hp,
-                attack_count=atk_count, attack_power=atk_power)
+                )
     return fr
 
 
@@ -69,9 +69,15 @@ def test_command_guard_with_beifu_redirects_damage():
     fr = _friend_beifu()
     e.state.friends.append(fr)
     m = Entity("血僵", "怪物", blood_limit=270, current_hp=270,
-               attack_count=4, attack_power=19)
+               mana_limit=10, current_mana=10)
+    m.dao_wen["阴阳"] = DaoWenInstance(
+        DaoWen(name="阴阳", formula="", cost_type="消耗", cost_formula="X", effect_formula=""),
+        x_value=1)
     _start_battle_with(e, m)
     p = e.state.player
+    # 玩家半血以下触发收割窗口：怪物按固定优先级改选输出组（阴阳）而非自保组，
+    # 否则【护卫】没有伤害可转。
+    p.current_hp = p.blood_limit // 2
     hp_before = p.current_hp
     fr_hp_before = fr.current_hp
 
@@ -82,9 +88,12 @@ def test_command_guard_with_beifu_redirects_damage():
     assert getattr(fr, "_beifu_left", 0) >= 1
     assert getattr(fr, "_beifu_target", None) == p.runtime_id
 
-    # 怪物阶段：血僵打玩家，伤害应转给岩行者
-    mp = _resolve_monster_phase(e)
-    assert mp["success"], mp
+    # 怪物阶段：血僵打玩家，伤害应转给岩行者。
+    # sim AI 的固定优先级把先天阴阳归在机制组（兜底），会被自保组的庇护压过；
+    # 本用例验的是转伤链路，故用测试夹具显式提交【阴阳】。
+    from tests.monster_phase_support import resolve_monster_phase
+    details = resolve_monster_phase(e.combat, {"血僵": "阴阳"})
+    mp = {"success": True, "result": {"details": details}}
     # 玩家伤害承受显著小于怪物总输出（被转伤）
     player_lost = hp_before - p.current_hp
     fr_lost = fr_hp_before - fr.current_hp
@@ -99,7 +108,7 @@ def test_command_guard_alias_me():
     fr = _friend_beifu()
     e.state.friends.append(fr)
     m = Entity("蛆冢", "怪物", blood_limit=270, current_hp=270,
-               attack_count=6, attack_power=9)
+               )
     _start_battle_with(e, m)
     r = e.execute_action("command_ally", {
         "ally_ref": "friend:0", "instruction": "保护我 1"})
@@ -113,7 +122,7 @@ def test_command_guard_unknown_target_rejected():
     fr = _friend_beifu()
     e.state.friends.append(fr)
     m = Entity("血僵", "怪物", blood_limit=270, current_hp=270,
-               attack_count=4, attack_power=19)
+               )
     _start_battle_with(e, m)
     r = e.execute_action("command_ally", {
         "ally_ref": "friend:0", "instruction": "发动背负 打 不存在的人"})
@@ -127,7 +136,7 @@ def test_command_guard_attack_still_enemy_only():
     fr = _friend_beifu()
     e.state.friends.append(fr)
     m = Entity("血僵", "怪物", blood_limit=270, current_hp=270,
-               attack_count=4, attack_power=19)
+               )
     _start_battle_with(e, m)
     r = e.execute_action("command_ally", {
         "ally_ref": "friend:0", "instruction": "攻击 轮回者"})
@@ -145,7 +154,7 @@ def test_guard_command_forces_redirect_without_cost():
     fr.dao_wen.clear()  # 盟友无道纹也要能护卫（强制）
     e.state.friends.append(fr)
     m = Entity("血僵", "怪物", blood_limit=270, current_hp=270,
-               attack_count=4, attack_power=19)
+               )
     # 2026-12-09 攻击流程删除后怪物输出走先天【阴阳】（提交不带 X 时按可负担上限
     # 回退）；钉死法力 4 → X=4＝4 击，与「护卫 4」的挡伤次数前提对齐。
     m.mana_limit = m.current_mana = 4
@@ -176,7 +185,7 @@ def test_guard_command_default_one():
     fr = _friend_beifu()
     e.state.friends.append(fr)
     m = Entity("血僵", "怪物", blood_limit=270, current_hp=270,
-               attack_count=4, attack_power=19)
+               )
     _start_battle_with(e, m)
     r = e.execute_action("command_ally", {
         "ally_ref": "friend:0", "instruction": "护卫"})
@@ -190,7 +199,7 @@ def test_ally_commands_rejected_outside_player_action_subphase():
     fr = _friend_beifu()
     e.state.friends.append(fr)
     m = Entity("血僵", "怪物", blood_limit=270, current_hp=270,
-               attack_count=1, attack_power=1)
+               )
     _start_battle_with(e, m)
 
     mp = _resolve_monster_phase(e)
@@ -209,7 +218,7 @@ def test_guard_command_bad_x_rejected():
     fr = _friend_beifu()
     e.state.friends.append(fr)
     m = Entity("血僵", "怪物", blood_limit=270, current_hp=270,
-               attack_count=4, attack_power=19)
+               )
     _start_battle_with(e, m)
     for bad in ("护卫 0", "护卫 10", "护卫 三", "护卫 abc"):
         r = e.execute_action("command_ally", {"ally_ref": "friend:0", "instruction": bad})
@@ -229,7 +238,7 @@ def _engine_custom(db_suffix, daowen_list):
         e.state.player.dao_wen[dn] = DaoWenInstance(
             DaoWen(name=dn, formula="", cost_type="消耗", cost_formula="X", effect_formula=""), x_value=0)
     _start_battle_with(e, Entity("靶怪", "怪物", blood_limit=999, current_hp=999,
-                                 attack_count=1, attack_power=1))
+                                 ))
     # 2026-10-25：法术阶数＝重数。带触发时机的法术至少 2 阶，多步更高，
     # 故夹具用【蓄锐·增】把出手预算补足。
     grant_extra_actions(e.state.player, 7)
@@ -325,7 +334,7 @@ def test_alt_path_resolve_monster_turn_with_daowen_monster_no_nameerror():
     save_dir = tempfile.mkdtemp(prefix="altpath")
     e = GameEngine(db_path=os.path.join(save_dir, "g.db"), rng_seed=1,
                    save_dir=save_dir)
-    e.execute_action("setup_attributes", {"name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+    e.execute_action("setup_attributes", {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": "扭曲都市"})
@@ -376,7 +385,7 @@ def test_alt_path_resolve_monster_turn_with_daowen_monster_no_nameerror():
 def _pick_engine(suffix):
     e = _engine(suffix)
     m = Entity("测试怪", "怪物", blood_limit=100, current_hp=100,
-               attack_count=1, attack_power=5)
+               )
     e.state.enemies.append(m)
     return e, m
 

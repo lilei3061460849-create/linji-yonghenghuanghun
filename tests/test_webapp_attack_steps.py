@@ -29,10 +29,10 @@ from tests.setup_support import begin_round
 def duel(tmp_path, monkeypatch):
     monkeypatch.setenv("LINJI_CHARACTERS_FILE", str(tmp_path / "chars.json"))
     a = lab.save_sheet({"name": "甲", "mode": "free", "blood_limit": 90,
-                        "speed_limit": 6, "mana_limit": 2,
+                         "mana_limit": 2,
                         "daowen": [], "relics": [], "consumables": []})
     b = lab.save_sheet({"name": "乙", "mode": "free", "blood_limit": 200,
-                        "speed_limit": 2, "mana_limit": 2,
+                         "mana_limit": 2,
                         "daowen": [], "relics": [], "consumables": []})
     prepared = lab.duel({"a": {"id": a["id"]}, "b": {"id": b["id"]},
                          "manual_both": True, "seed": 4})

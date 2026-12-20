@@ -7,13 +7,13 @@ def _engine(*, player_extra=0):
     engine = GameEngine(autosave=False)
     player = Entity(
         "P", "轮回者", blood_limit=50, current_hp=50,
-        mana_limit=100, current_mana=100, speed_limit=1, current_speed=1,
-        attack_count=1, attack_power=1,
+        mana_limit=100, current_mana=100,  
+         
     )
     monster = Entity(
         "M", "怪物", blood_limit=50, current_hp=50,
-        mana_limit=100, current_mana=100, speed_limit=1, current_speed=1,
-        attack_count=1, attack_power=1,
+        mana_limit=100, current_mana=100,  
+         
     )
     for entity in (player, monster):
         for name in ("杀伐", "再生", "庇护"):

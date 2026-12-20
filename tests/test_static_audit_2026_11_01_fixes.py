@@ -14,11 +14,11 @@ from tests.setup_support import opponent_passes
 def _engine(round_no=2):
     engine = GameEngine(autosave=False)
     player = Entity("轮回者", "轮回者", blood_limit=200, current_hp=200,
-                    mana_limit=200, current_mana=200, speed_limit=4, current_speed=4,
-                    attack_count=2, attack_power=4)
+                    mana_limit=200, current_mana=200,  
+                    )
     monster = Entity("靶怪", "怪物", blood_limit=100, current_hp=100,
-                     mana_limit=50, current_mana=50, speed_limit=2, current_speed=2,
-                     attack_count=1, attack_power=3)
+                     mana_limit=50, current_mana=50,  
+                     )
     engine.state.player = player
     engine.state.friends = []
     engine.state.employees = []

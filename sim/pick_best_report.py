@@ -128,7 +128,6 @@ def _resolve_monster_plight(engine, rng) -> list:
 
 def _resolve_monster_turn(engine):
     """平衡模拟器的怪物AI：从prepare合法项中提交完整选择，不调用旧自动入口。"""
-    from engine.ai_tactics import choose_attack_target
     if engine.state.combat_subphase == "await_round_end":
         # 双方都已无出手权：本阶段无事可做（调用方靠子阶段判断是否收手）。
         return {"success": True, "result": {"details": []},
@@ -153,8 +152,6 @@ def _resolve_monster_turn(engine):
     # 交替出手：每次 resolve 只提交一个快照内角色。
     for actor in prepared["result"]["actors"][:1]:
         dao = None
-        action_count = actor["base_attack_actions"]
-        hit_count = actor["base_hits_per_attack"]
         option = _pick_monster_daowen(engine, actor) if actor["daowen_options"] else None
         if option is not None:
             dao = {"name": option["name"],
@@ -167,19 +164,8 @@ def _resolve_monster_turn(engine):
             if option["target_submission"] == "per_target":
                 from sim.monster_targets import pick_wave_targets
                 dao["targets"] = pick_wave_targets(option)
-        refs = engine.combat._combat_entity_refs()
-        target_ref = choose_attack_target(actor["attack_target_options"], refs)
-        target_option = next((option for option in actor["attack_target_options"] if option["ref"] == target_ref), None)   # 无合法攻击目标时为None（引擎prepare已置base_attack_actions=0）
-        attacks = []
-        # 单行动契约：选了道纹就不再附带攻击。
-        for _ in range(0 if dao is not None else action_count):
-            hits = []
-            for _ in range(hit_count):
-                hits.append({"target_ref": target_ref,
-                             "spell_choices": _decline_spells(target_option)})
-            attacks.append({"hits": hits})
-        choices.append({"actor_ref": actor["actor_ref"], "daowen": dao,
-                        "attack_actions": attacks})
+        # 单槽＝一个道纹；独立攻击入口已删除（Issue #150 P3）。
+        choices.append({"actor_ref": actor["actor_ref"], "daowen": dao})
     return engine.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"], "choices": choices,
     })
@@ -198,7 +184,7 @@ def play_and_record(region: str, seed: int, battles: int = 7):
     try:
         engine.execute_action("setup_attributes",
                               {"name": "贾凡", "blood_points": 10,
-                               "speed_points": 8, "mana_points": 6})
+                                "mana_points": 6})
         # 新开局流程：先发现遗物再发现道纹；finish_initial_daowen 会自动完成两次选择。
         finish_initial_daowen(engine)
         if not engine.state.relics:
@@ -249,8 +235,7 @@ def play_and_record(region: str, seed: int, battles: int = 7):
         lines.append(f"## 轮回记录（{region}，种子 {seed}）")
         lines.append("")
         lines.append(f"【开局】25点属性 → {engine.state.player.blood_limit}[血限]/"
-                     f"{engine.state.player.mana_limit}[法限]/"
-                     f"{engine.state.player.speed_limit}[速限]"
+                     f"{engine.state.player.mana_limit}[法限]"
                      f"｜20[碎片]｜发现遗物·{starter}｜残韵·反转｜初始道纹·杀伐"
                      f"｜副本·{region}")
 
@@ -274,13 +259,12 @@ def play_and_record(region: str, seed: int, battles: int = 7):
                     todo.pop(0)
                 pool = engine.state.attribute_points + 1  # 一档修行先给1点入池
                 even = pool if pool % 2 == 0 else pool - 1  # 速/法限按2点一档，只兑偶数
-                to_key = "mana_points" if battle_no % 2 else "speed_points"
                 rr = engine.execute_action(
                     "pre_battle_action",
                     {"sub_action": "修行", "tier": 1,
-                     "allocations": {to_key: even}})
+                     "allocations": {"mana_points": even}})
                 if rr.get("success"):
-                    prep.append(f"修行·{'法限' if battle_no % 2 else '速限'}+")
+                    prep.append("修行·法限+")
                 else:
                     return {"invalid": True, "reason": f"局外行动失败:{rr.get('error')}"}
 

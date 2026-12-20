@@ -35,7 +35,7 @@ from engine.models import Entity, GameState, Relic, StatusEffect
 def _arena(player_hp: int = 100, enemy_hp: int = 100, enemy_bl: int | None = None):
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=100, current_hp=player_hp,
-                    mana_limit=50, current_mana=50, speed_limit=10, current_speed=10)
+                    mana_limit=50, current_mana=50, )
     enemy = Entity("M", "怪物", blood_limit=enemy_bl if enemy_bl is not None else enemy_hp,
                    current_hp=enemy_hp)
     state.player = player
@@ -261,11 +261,10 @@ def test_d_retired_dodge_hook_is_absent():
     """独立闪避系统废止后，不保留可触发遗物的引擎钩子。"""
     _state, combat, player, _ = _arena()
     player.shield = 0
-    player.current_speed = 5
 
     assert not hasattr(combat, "_spend_dodge_speed")
     assert not hasattr(combat, "_note_dodge")
-    assert player.shield == 0 and player.current_speed == 5
+    assert player.shield == 0
 
 
 # ==================== E. 死亡流程 ====================
@@ -307,7 +306,6 @@ def test_e_monster_mutation_does_not_emit_a_death_event():
     """怪物异变超过50层仍存活，不能进入死亡管线或触发焦黑发丝。"""
     state, combat, player, enemy = _arena(enemy_hp=40)
     state.relics = [Relic("焦黑发丝", "")]
-    player.current_speed = 1
     enemy.mutation_count = 49
     combat.pay_numeric_cost(enemy, "异变", 5, cost_context={
         "timing": "monster_action", "source": "原初1", "source_type": "evolution",
@@ -317,7 +315,6 @@ def test_e_monster_mutation_does_not_emit_a_death_event():
     assert enemy.is_alive and enemy.current_hp == 40 and enemy.mutation_count == 54
     assert not hasattr(enemy, "_death_ctx")
     assert not _events(combat, CombatEventType.ENTITY_DIED)
-    assert player.current_speed == 1
 
 
 def test_e_non_monster_lost_still_uses_unified_death():
@@ -478,7 +475,7 @@ def test_h_full_battle_path_produces_no_legacy_context(tmp_path):
 
     engine = GameEngine(db_path=str(tmp_path / "chain_e2e.db"), rng_seed=7)
     engine.execute_action("setup_attributes", {
-        "name": "审计者", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+        "name": "审计者", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     setup = engine.execute_action("setup_choose_region", {"region": "罪孽都市"})
@@ -489,7 +486,6 @@ def test_h_full_battle_path_produces_no_legacy_context(tmp_path):
 
     combat = engine.combat
     player = engine.state.player
-    player.attack_count, player.attack_power = 2, 9
 
     def _entities():
         return ([player] + engine.state.friends + engine.state.employees
@@ -548,7 +544,7 @@ def test_h_battle_start_resets_event_stream(tmp_path):
 
     engine = GameEngine(db_path=str(tmp_path / "chain_reset.db"), rng_seed=3)
     engine.execute_action("setup_attributes", {
-        "name": "审计者", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+        "name": "审计者", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     setup = engine.execute_action("setup_choose_region", {"region": "罪孽都市"})

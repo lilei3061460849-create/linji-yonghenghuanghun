@@ -84,7 +84,7 @@ def _setup_engine(seed: int):
     engine = GameEngine(db_path=tempfile.mktemp(suffix=".db"), rng_seed=seed,
                         sealed_candidate_path="/tmp/cycle_showcase_seal.json")
     engine.execute_action("setup_attributes", {"name": "玄夜", "blood_points": 10,
-                                                "speed_points": 8, "mana_points": 6})
+                                                 "mana_points": 6})
     finish_initial_daowen(engine, prefer="杀伐")
     engine.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = engine.execute_action("setup_choose_region", {"region": "扭曲都市"})
@@ -131,8 +131,6 @@ def main() -> None:
         print("回始失败:", rs.get("error")); return
 
     enemy = engine.state.enemies[0]
-    enemy.attack_power = 12
-    enemy.speed_limit = enemy.current_speed = 3
     print(f"对手：【{enemy.name}】血 {enemy.current_hp} · 攻 {enemy.attack_power}")
     refs = combat._combat_entity_refs()
 
