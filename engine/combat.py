@@ -22,6 +22,7 @@ from .resolution import KIND_EFFECT, ResolutionContext, resolution_frame
 # 常量定义在 models（授予点在 Entity.__post_init__），此处只读取以判定效果。
 from .models import MONSTER_MANA_RELIC
 from .gamedata import REGION_EXCLUSIVE_DAOWEN as REGION_EXCLUSIVE_DAOWEN_DATA
+from .selection import SelectionSequence
 
 # 【凡庸】连续无净变化的回合阈值：自身行动与触发链连续 N 回合未使战场净状态变化 → 炸裂。这是**规则层**的反乌龟机制，必须优先于 sim 层的死锁
 # 防护（后者只是防卡死的程序兜底，不得抢在规则之前结束战斗，更不得擅定胜负）。
@@ -469,20 +470,30 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         """查询场上是否存在未封印的该遗物持有者，用于“任意角色/所有角色”的全场效果。"""
         return bool(self._relic_holders(name))
 
-    def out_of_turn_daowen_blocked(self, entity) -> bool:
-        """目标是否被【必中】封锁回合外发动道纹（唯一闸门）。
-
-        2026-12-13 裁定：必中=持续X，使[目标]回合外无法发动道纹，持续X。
-        只封锁回合外发动道纹（含反应法术中发动道纹的步骤），不封锁闪避等其他回合外反制。
-        """
+    @staticmethod
+    def has_bizhong_status(entity) -> bool:
+        """目标是否持有仍生效的【必中】状态；不依赖效果发生在哪一回合。"""
         if entity is None:
             return False
-        st = next((s for s in getattr(entity, "status_effects", []) or []
-                   if s.name == "必中" and not s.is_expired), None)
-        return bool(st and (st.remaining_rounds or 0) != 0)
+        return any(status.name == "必中" and not status.is_expired
+                   and (status.remaining_rounds or 0) != 0
+                   for status in getattr(entity, "status_effects", []) or [])
+
+    def out_of_turn_active_action_blocked(self, entity, *, out_of_turn: bool,
+                                          automatic: bool = False) -> bool:
+        """【必中】只拦目标必须主动采取的回合外行动；自动效果／预存状态不拦。
+
+        是否回合外由调用入口给出，不能仅因效果在敌方回合结算就视为回合外行动。
+        自动触发不需要目标主动决定，故即使该时点在回合外也继续生效。
+        """
+        return bool(out_of_turn and not automatic and self.has_bizhong_status(entity))
+
+    def out_of_turn_daowen_blocked(self, entity) -> bool:
+        """兼容旧方法名；正式口径已扩为禁止一切回合外主动行动。"""
+        return self.out_of_turn_active_action_blocked(entity, out_of_turn=True)
 
     def out_of_turn_blocked(self, entity) -> bool:
-        """兼容名（历史）。新语义下必中只封锁回合外发动道纹，不封锁闪避/其他反制。"""
+        """旧查询只供历史反制预览兼容，不代表所有回合外主动行动。"""
         return False
 
     def mana_overflow_exempt(self, entity) -> bool:
@@ -633,25 +644,56 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             target.status_effects.remove(status)
         return {"target": target.name, "source": actor.name, "charges_left": max(0, status.value)}
 
-    def resolve_selection(self, actor: Entity, target: Entity, *, consume_shelter: bool = True,
-                          allow_flying_target: bool = False) -> dict:
-        """唯一选中结算入口（阶段3收口）。
+    def begin_selection_sequence(self, actor: Entity, *, source: str = "",
+                                 expected_targets: list[Entity] | tuple[Entity, ...] | None = None
+                                 ) -> SelectionSequence:
+        """建立一次有序选择账本；目标单位由实际执行路径逐个提交。"""
+        return SelectionSequence(self, actor, source=source,
+                                 expected_targets=expected_targets)
 
-        顺序固定：
-        1. 目标合法性（飞行/压迫/在场/可选中）——不合法则不构成选中，不消耗次数。
-        2. 【庇护】（目标侧）——敌方选中消耗 1 次，该次效果整笔失效。
+    def resolve_selection_sequence(self, actor: Entity,
+                                   targets: list[Entity] | tuple[Entity, ...], *,
+                                   source: str = "", consume_shelter: bool = True,
+                                   allow_flying_target: bool = False) -> SelectionSequence:
+        """按实际有序目标／命中序列逐项结算；重复目标保留为独立选中。"""
+        if not isinstance(targets, (list, tuple)):
+            raise TypeError("实际目标／命中序列必须是有序 list 或 tuple")
+        sequence = self.begin_selection_sequence(
+            actor, source=source, expected_targets=targets)
+        sequence.select_many(
+            targets, consume_shelter=consume_shelter,
+            allow_flying_target=allow_flying_target)
+        return sequence
 
-        2026-12-13 裁定：必中=持续状态（目标回合外无法发动道纹，持续X），不按选中次数消耗，
-        不穿透庇护；故必中不在选中入口消费/标记。一次选中只结算一次。
-        """
+    def _resolve_selection_event(self, actor: Entity, target: Entity, *,
+                                 consume_shelter: bool = True,
+                                 allow_flying_target: bool = False,
+                                 selection_index: int = 0,
+                                 selection_source: str = "",
+                                 selection_sequence: SelectionSequence) -> dict:
+        """公共单次选择事件：先核资格，再登记选中，再由庇护拦截该次效果。"""
+        actor_ref = str(getattr(actor, "runtime_id", "") or "")
+        target_ref = str(getattr(target, "runtime_id", "") or "")
+        if selection_sequence.actor is not actor or selection_sequence.combat is not self:
+            raise ValueError("目标选择序列必须属于同一战斗引擎和行动者")
         result = {
             "ok": False,
             "selected": False,
+            "selection_occurred": False,
+            "effect_allowed": False,
+            "selection_index": selection_index,
+            "selection_source": selection_source,
+            "actor_ref": actor_ref,
+            "target_ref": target_ref,
+            "target_name": getattr(target, "name", ""),
             "must_hit": False,
             "blocked_by": "",
             "reason": "",
             "log": {},
             "shelter": None,
+            # 【必中】不在选择函数中消费；这里只记录状态快照。具体响应窗口
+            # 仍须显式判定目标行动是否回合外、是否需要目标主动采取行动。
+            "target_has_bizhong": False,
             "bizhong_consumed": False,
             "oot_blocked": False,
         }
@@ -659,34 +701,63 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             result["blocked_by"] = "untargetable"
             result["reason"] = "untargetable"
             return result
-        if consume_shelter:
+
+        result["selection_occurred"] = True
+        result["target_has_bizhong"] = self.has_bizhong_status(target)
+
+        if consume_shelter and self.state.are_hostile(actor, target):
             shelter = self.consume_shelter_on_selection(target, actor)
             if shelter is not None:
                 result["blocked_by"] = "shelter"
                 result["reason"] = "shelter"
                 result["shelter"] = shelter
-                result["log"] = {"shelter": shelter}
+                result["log"] = {"selected": True, "shelter": shelter}
                 return result
+
         result["ok"] = True
         result["selected"] = True
+        result["effect_allowed"] = True
         result["log"] = {"selected": True}
         return result
 
-    def begin_hostile_selection(self, actor: Entity, target: Entity, *,
-                                consume_bizhong: bool = True,
-                                allow_flying_target: bool = False) -> dict:
-        """兼容入口：转发到 resolve_selection（唯一选中入口）。"""
-        return self.resolve_selection(
-            actor, target, consume_shelter=True,
+    def resolve_selection(self, actor: Entity, target: Entity, *, consume_shelter: bool = True,
+                          allow_flying_target: bool = False,
+                          selection_sequence: SelectionSequence | None = None,
+                          source: str = "") -> dict:
+        """Resolve one actual unit through the shared selection sequence contract.
+
+        ``selection_occurred`` records a legal selection even when 【庇护】 blocks the
+        effect. ``selected`` retains the compatibility meaning “the effect may proceed”.
+        """
+        sequence = selection_sequence or self.begin_selection_sequence(actor, source=source)
+        if sequence.actor is not actor or sequence.combat is not self:
+            raise ValueError("目标选择序列必须属于同一战斗引擎和行动者")
+        return sequence.select(
+            target, consume_shelter=consume_shelter,
             allow_flying_target=allow_flying_target)
 
+    def begin_hostile_selection(self, actor: Entity, target: Entity, *,
+                                consume_bizhong: bool = True,
+                                allow_flying_target: bool = False,
+                                selection_sequence: SelectionSequence | None = None,
+                                source: str = "") -> dict:
+        """兼容入口：实际选中统一转发到 resolve_selection。"""
+        return self.resolve_selection(
+            actor, target, consume_shelter=True,
+            allow_flying_target=allow_flying_target,
+            selection_sequence=selection_sequence, source=source)
+
     def end_hostile_selection(self, target: Entity, selection: Optional[dict]) -> None:
-        """兼容空操作：旧“选中OOT标记”已随次数型必中移除。"""
+        """兼容空操作；选择账本在每次实际选择时同步追加结果。"""
         return None
 
-    def resolve_hostile_selection(self, actor: Entity, target: Entity) -> dict:
+    def resolve_hostile_selection(self, actor: Entity, target: Entity, *,
+                                  selection_sequence: SelectionSequence | None = None,
+                                  source: str = "") -> dict:
         """兼容入口：转发到 resolve_selection。"""
-        return self.resolve_selection(actor, target, consume_shelter=True)
+        return self.resolve_selection(actor, target, consume_shelter=True,
+                                      selection_sequence=selection_sequence,
+                                      source=source)
 
     def _note_dodge(self, entity: Entity, relic_target_ref: Optional[str] = None) -> dict:
         """闪避专属句：正文写「每次闪避后」的效果。失速/归零不在这里。
