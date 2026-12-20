@@ -135,16 +135,17 @@ def test_battle_start_actually_populates_enemies_from_correct_region_pool():
     assert all(e.entity_type == "怪物" for e in engine.state.enemies)
 
 
-def test_drawn_monster_panel_matches_readme_exactly():
-    """正常路径：抽到的怪物面板(攻击次数/攻击力/血限)与道纹集合必须与独立副本文档定义完全一致
-
-    面板不再写死 X，道纹段解析为 None（发动时自选），
-    因此本处只校验道纹**集合**与三围是否与副本文档一致；
-    X 值的自选与封顶校验见 tests/test_monster_daowen_x_free.py。
-    """
+def test_drawn_monster_panel_contains_only_blood_mana_and_daowen():
+    """正常路径：怪物池面板只记录血限、法限与道纹，不再解析速限/攻次/攻力。"""
     pools = parse_monster_pool(DUNGEON_INDEX_PATH)
+    monsters = [monster for pool in pools.values() for monster in pool]
+    assert len(monsters) == 48
+    obsolete = {"speed_limit", "current_speed", "attack_count", "attack_power"}
+    assert all(not obsolete & monster.keys() for monster in monsters)
+    assert all({"blood_limit", "mana_limit", "dao_wen"} <= monster.keys()
+               for monster in monsters)
     known = next(m for m in pools["龙心谷"] if m["name"] == "熔岩蜥")
-    assert (known["attack_count"], known["attack_power"], known["blood_limit"]) == (3, 6, 42)
+    assert (known["blood_limit"], known["mana_limit"]) == (42, 6)
     # 当前独立面板仅余【波及】；原【加害】已转换为消耗品【灼罪钉】。
     assert known["dao_wen"] == {"波及": None}
 
@@ -212,7 +213,8 @@ def test_forced_monster_from_event_appears_extra_next_battle():
     assert engine.state.forced_monsters_next_battle == [], "登记项使用后应清空，不能在第三场重复出现"
 
     zhuiqiuzhe = next(e for e in engine.state.enemies if e.name == "追求者")
-    assert (zhuiqiuzhe.attack_count, zhuiqiuzhe.attack_power, zhuiqiuzhe.blood_limit) == (8, 2, 96)
+    assert (zhuiqiuzhe.blood_limit, zhuiqiuzhe.mana_limit) == (96, 2)
+    assert (zhuiqiuzhe.speed_limit, zhuiqiuzhe.attack_count, zhuiqiuzhe.attack_power) == (0, 0, 0)
 
 
 # ========================================================================

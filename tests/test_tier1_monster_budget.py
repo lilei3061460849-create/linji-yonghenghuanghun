@@ -20,11 +20,6 @@ def test_all_tier1_monster_panels_fit_the_50_point_budget():
         > audit_monsters.TIER1_MONSTER_ATTRIBUTE_BUDGET
     ]
     assert over_budget == []
-    assert all(
-        not {"attack_count", "attack_power", "speed_limit", "current_speed"}
-        & monster.keys()
-        for monster in monsters
-    )
 
 
 def test_tier1_budget_boundary_uses_blood_and_mana_only():

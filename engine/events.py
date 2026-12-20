@@ -593,16 +593,16 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             _pay_numeric("碎片", 10)
             applied.append("失去10碎片")
             emp = Entity(name="追求者", entity_type="员工", blood_limit=96, current_hp=96,
-                         attack_count=8, attack_power=2, is_deployed=False)
-            # 当前副本文档仅保留96/2/8面板；旧逆鳞/固执道纹已退役，不凭空补替代资产。
+                         mana_limit=2, current_mana=2, is_deployed=False)
+            # 当前副本文档只保留血限/法限；旧逆鳞/固执道纹已退役，不凭空补替代资产。
             engine.state.employees.append(emp)
-            applied.append("获得追求者(96/2/8)作为员工，默认待命，需deploy_employee派遣")
+            applied.append("获得追求者(96/2)作为员工，默认待命，需deploy_employee派遣")
             return {"applied": applied, "instructions": instructions}
         elif text.startswith("拿走口粮"):
             engine.state.shards += 50
             applied.append("获得50碎片")
             engine.state.forced_monsters_next_battle.append({
-                "name": "追求者", "attack_count": 8, "attack_power": 2, "blood_limit": 96,
+                "name": "追求者", "mana_limit": 2, "blood_limit": 96,
                 # x=None → x_free，与雇佣分支一致
                 "dao_wen": {},
             })
@@ -670,20 +670,20 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         return {"applied": ["失去15碎片", f"{target.name}获得防弹插板并血限+10"], "instructions": []}
     if event_name == "医生" and text.startswith("雇佣医生"):
         doctor = Entity("医生", "员工", blood_limit=50, current_hp=50,
-                        attack_count=1, attack_power=1, is_deployed=False)
+                        mana_limit=1, current_mana=1, is_deployed=False)
         _pay_numeric("碎片", 10)
         engine.state.employees.append(doctor)
         return {"applied": ["失去10碎片", "医生作为待命员工加入"], "instructions": []}
     elif event_name == "乞丐" and text.startswith("给予庇护"):
         beggar = Entity("乞丐", "朋友", blood_limit=50, current_hp=50,
-                        attack_count=2, attack_power=3)
+                        mana_limit=3, current_mana=3)
         # 2026-10-03：【狂暴】道纹删除，乞丐不再附带道纹
         beggar.mutation_count = 3
         engine.state.friends.append(beggar)
         applied.append("乞丐作为朋友加入")
     elif event_name == "断桥余烬" and text.startswith("接过伤者"):
         friend = Entity("岩行者", "朋友", blood_limit=54, current_hp=54,
-                        attack_count=2, attack_power=4)
+                        mana_limit=4, current_mana=4)
         _pay_numeric("生命", 10)
         applied.append("生命10")
         engine.state.friends.append(friend)
@@ -691,7 +691,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         return {"applied": applied, "instructions": instructions}
     elif event_name == "逆行者" and text.startswith("让他同行"):
         friend = Entity("赴火者", "朋友", blood_limit=60, current_hp=60,
-                        attack_count=3, attack_power=3)
+                        mana_limit=3, current_mana=3)
         _pay_numeric("碎片", 10)
         applied.append("失去10碎片")
         engine.state.friends.append(friend)

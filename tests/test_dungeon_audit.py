@@ -4,7 +4,7 @@
 旧的「道纹总值」配额已废止——它本是"怪物发动道纹不支付法力"的补丁；怪物改为支付法力后，
 真正的约束是[法限]构成的每回合法力预算。
 口径：二阶（乱葬岗/沉沦海）可分配属性点100，道纹5条；
-面板成本=⌈血限/6⌉+2×法限+2×速限 ≤100。永夜庭特殊属性点（60×场次）豁免。
+面板成本=⌈血限/6⌉+2×法限 ≤100。遗留第三个速限值忽略。永夜庭特殊属性点（60×场次）豁免。
 """
 import importlib.util
 import os
@@ -56,7 +56,7 @@ def test_tier2_dungeon_panels_all_compliant():
         assert len(monsters) > 0
         actual_gaps = set()
         for m in monsters:
-            cost = ad.panel_cost(m["hp"], m["ap"], m["ac"])
+            cost = ad.panel_cost(m["hp"], m["mana_limit"])
             assert cost <= 100, f"{fname}/{m['name']} 面板成本{cost}>100"
             assert len(m["dw"]) <= 5, f"{fname}/{m['name']} 道纹数{len(m['dw'])}>5"
             if len(m["dw"]) < 5:
@@ -77,8 +77,8 @@ def test_boundary_special_monsters_exempted():
     assert ad.TARGETS["永夜庭"] is None
 
 
-def test_error_panel_cost_formula():
-    """错误输入：面板成本公式验证（⌈血限/6⌉+攻击力+攻击次数²）。"""
-    assert ad.panel_cost(216, 4, 4) == 52  # ⌈216/6⌉36+2×4+2×4
-    assert ad.panel_cost(258, 28, 3) == 105  # ⌈258/6⌉43+2×28+2×3
-    assert ad.panel_cost(0, 0, 0) == 0
+def test_panel_cost_uses_blood_and_mana_only():
+    """边界：面板成本只计⌈血限/6⌉+2×法限。"""
+    assert ad.panel_cost(216, 4) == 44  # ⌈216/6⌉36+2×4
+    assert ad.panel_cost(258, 28) == 99  # ⌈258/6⌉43+2×28
+    assert ad.panel_cost(0, 0) == 0

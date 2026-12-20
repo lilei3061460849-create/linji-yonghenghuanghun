@@ -71,8 +71,8 @@ def test_choose_hired_daowen_attaches_to_employee():
 def test_zhuiqiuzhe_event_option1_hires_real_employee_with_fixed_panel():
     """正常路径：龙心谷"追求者"选项1必须创建真实员工，面板数值完全按文档写死
 
-    道纹不再写死 X（面板与怪物同格式，X 由发动时自选，
-    上限只受[法限]或代价限制），对应 副本/龙心谷.md 的「96/2/8，逆鳞，活血，固执」。
+    道纹不再写死 X（X 由发动时自选，上限只受[法限]或代价限制）；
+    角色面板只保留[血限]/[法限]，对应 副本/龙心谷.md 的「96/2」。
     """
     engine = _new_engine("zqz_hire", region="龙心谷")
     engine.state.shards = 50
@@ -82,7 +82,8 @@ def test_zhuiqiuzhe_event_option1_hires_real_employee_with_fixed_panel():
     assert engine.state.shards == 40, "应扣除10碎片"
     emp = next((e for e in engine.state.employees if e.name == "追求者"), None)
     assert emp is not None
-    assert (emp.attack_count, emp.attack_power, emp.blood_limit) == (8, 2, 96)
+    assert (emp.blood_limit, emp.mana_limit, emp.speed_limit) == (96, 2, 0)
+    assert (emp.attack_count, emp.attack_power) == (0, 0)
     assert emp.is_deployed is False, "与DIY雇佣一致，默认待命"
     # 2026-10-03：【活血】删除，追求者面板剩 逆鳞/固执
     # 两条旧道纹已移到遗物/消耗品，不伪造道纹恢复；只剩出生自带的先天道纹。

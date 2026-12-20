@@ -269,10 +269,6 @@ class AvailableActionsMixin:
                             "params_schema": {"sub_action": "唤醒",
                                               "target": dormant_targets},
                             "note": "主动唤醒一只当前生命大于0的休眠妖怪；恢复本身不会自动唤醒"})
-        if any(entity.name == "医生" and entity.is_alive for entity in self.state.employees):
-            actions.append({"action_type": "upgrade_doctor",
-                            "params_schema": {"mode": ["attack_count", "attack_power"]},
-                            "cost": "5碎片"})
         # 删除局外【忘忧】行动；忘忧香效果为溢出回复转格挡。
         player = self.state.player
         blood_pact_cost_targets = ([

@@ -290,15 +290,15 @@ def test_r43_normal_doctor_event_adds_employee(tmp_path):
     engine = _event_engine(tmp_path, "医生")
     result = engine.execute_action("resolve_event", {"event": "医生", "option_id": 3})
     assert result["success"] and engine.state.shards == 90
-    assert [(e.name, e.attack_count, e.attack_power, e.blood_limit) for e in engine.state.employees] == [
-        ("医生", 1, 1, 50)]
+    assert [(e.name, e.mana_limit, e.blood_limit) for e in engine.state.employees] == [
+        ("医生", 1, 50)]
     if engine.state.pending_item_choices:
         assert engine.execute_action("choose_discovered_item", {
             "item_name": engine.state.pending_item_choices[0],
         })["success"]
-    upgraded = engine.execute_action("upgrade_doctor", {"mode": "attack_power"})
-    assert upgraded["success"] and engine.state.shards == 85
-    assert engine.state.employees[0].attack_power == 3
+    actions = engine.get_available_actions().get("actions", [])
+    assert not any(action.get("action_type") == "upgrade_doctor" for action in actions)
+    assert engine.state.shards == 90
 
 
 def test_r43_boundary_arena_modifier_registered_once(tmp_path):

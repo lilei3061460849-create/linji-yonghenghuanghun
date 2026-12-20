@@ -7,7 +7,8 @@
 二阶草案：乱葬岗/沉沦海 属性点100，道纹5条。
 永夜庭：固定场次属性点=60×N（血族机制），特殊豁免面板审计。
 
-面板成本 = ⌈血限/6⌉ + 2×攻击次数 + 2×攻击力（与轮回者属性点口径一致）。
+面板成本 = ⌈血限/6⌉ + 2×法限；已删除速度/速限及独立攻击字段不计价。
+旧草案面板可能保留第三个速限数值，解析时忽略。
 用法: python sim/audits/audit_dungeons.py
 """
 
@@ -41,27 +42,26 @@ def parse_monsters(path: str) -> list[dict]:
     text = open(path, encoding="utf-8").read()
     out = []
     for line in text.splitlines():
-        # 面板与轮回者同口径，写作「名字（[血限]/[法限]/[速限]，道纹…）」
-        m = re.match(r"^([\u4e00-\u9fff]+)（(\d+)/(\d+)/(\d+)，(.+)）", line)
+        # 当前格式「名字（[血限]/[法限]，道纹…）」；旧草案第三个速限数值会被忽略。
+        m = re.match(r"^([\u4e00-\u9fff]+)（(\d+)/(\d+)(?:/(\d+))?(?:，(.*))?）", line)
         if not m:
             continue
-        name, hp, ml, sl, dw_raw = m.groups()
+        name, hp, ml, _legacy_speed, dw_raw = m.groups()
+        dw_raw = dw_raw or ""
         # 面板不再写死 X，道纹段写作「呼唤，狂暴，…」。
-        # 解析必须与 engine/monsters.py 同口径、且同样**兼容带 X 的旧写法**，
-        # 否则面板迁移后审计会把道纹数读成 0、误报"道纹数≠5"。
         # 按「，」切词而非 findall：后者会把行内说明文字里的汉字+数字也当道纹。
         dw = {}
         for token in re.split(r"[，,、]", dw_raw):
             mt = re.match(r"^\s*([\u4e00-\u9fff]{2,4})(\d+)?\s*$", token.strip())
             if mt:
                 dw[mt.group(1)] = int(mt.group(2)) if mt.group(2) else None
-        # 属性点计价不变：1点=6血限、2点=1法限=1速限（攻次=速限、攻力=法限）
-        out.append({"name": name, "hp": int(hp), "ap": int(ml), "ac": int(sl), "dw": dw})
+        # 成本只按当前血限、法限计价；遗留第三值不再作为属性或攻击字段使用。
+        out.append({"name": name, "hp": int(hp), "mana_limit": int(ml), "dw": dw})
     return out
 
 
-def panel_cost(hp, ap, ac):
-    return math.ceil(hp / 6) + 2 * ac + 2 * ap
+def panel_cost(hp, mana_limit):
+    return math.ceil(hp / 6) + 2 * mana_limit
 
 
 def audit():
@@ -78,7 +78,7 @@ def audit():
             if m["name"] in SPECIAL_MONSTERS:
                 print(f"  {m['name']:<8} （特殊面板，豁免审计）")
                 continue
-            cost = panel_cost(m["hp"], m["ap"], m["ac"])
+            cost = panel_cost(m["hp"], m["mana_limit"])
             issues = []
             if cost > spec["budget"]:
                 issues.append(f"面板成本{cost}>{spec['budget']}")
@@ -89,7 +89,7 @@ def audit():
                 viol += 1
             # X 为 None 表示面板未写死、发动时自选，打印时只显示道纹名
             dw_s = "+".join(f"{k}{'' if v is None else v}" for k, v in m["dw"].items())
-            print(f"  {m['name']:<8} {m['ac']}×{m['ap']}/{m['hp']:<5} {dw_s:<35} 成本{cost:<4} {status}")
+            print(f"  {m['name']:<8} {m['hp']}/{m['mana_limit']:<5} {dw_s:<35} 成本{cost:<4} {status}")
         print(f"  违规 {viol}/{len(monsters)}\n")
         total_viol += viol
     print(f"总违规: {total_viol}")

@@ -109,8 +109,7 @@ def _win_duel(e: GameEngine, terminal_choice: int = 2):
 # --------------------------------------------------------------------------- 事实源单测
 
 def test_scale_monster_def_for_endless_cycle1_is_identity():
-    base = {"name": "X", "blood_limit": 100, "mana_limit": 4, "speed_limit": 4,
-            "attack_count": 4, "attack_power": 4}
+    base = {"name": "X", "blood_limit": 100, "mana_limit": 4}
     out = scale_monster_def_for_endless(dict(base), 1)
     assert out == base
     # 不回写原字典
@@ -119,15 +118,14 @@ def test_scale_monster_def_for_endless_cycle1_is_identity():
 
 def test_scale_monster_def_for_endless_higher_cycles():
     """无尽模式第 C 轮：血限×(100+25(C-1))% 向上取整，法限/速限各+3(C-1)。"""
-    base = {"name": "X", "blood_limit": 100, "mana_limit": 4, "speed_limit": 4,
-            "attack_count": 4, "attack_power": 4}
+    base = {"name": "X", "blood_limit": 100, "mana_limit": 4}
     c2 = scale_monster_def_for_endless(dict(base), 2)
     assert c2["blood_limit"] == 125   # 100*1.25 向上
-    assert c2["mana_limit"] == 7 and c2["speed_limit"] == 7
-    assert c2["attack_count"] == 7 and c2["attack_power"] == 7
+    assert c2["mana_limit"] == 7
+    assert not {"speed_limit", "current_speed", "attack_count", "attack_power"} & c2.keys()
     c4 = scale_monster_def_for_endless(dict(base), 4)
     assert c4["blood_limit"] == 175   # 100*1.75
-    assert c4["mana_limit"] == 13 and c4["speed_limit"] == 13
+    assert c4["mana_limit"] == 13
 
 
 def test_merge_monster_pools_deduplicates():

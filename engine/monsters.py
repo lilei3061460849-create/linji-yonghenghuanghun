@@ -43,12 +43,14 @@ def _parse_daowen_field(dw_str: str) -> dict[str, int | None]:
 
 def parse_monster_pool(index_path: str | Path) -> dict:
     """从索引登记的副本文档解析怪物池。
-    返回 {region: [{"name","attack_count","attack_power","blood_limit","dao_wen"}, ...]}"""
+    返回 {region: [{"name","blood_limit","mana_limit","dao_wen","region","relics"}, ...]}"""
     documents = load_dungeon_documents(index_path)
-    # 怪物/微光者面板与轮回者同口径，写作「名字（[血限]/[法限]/[速限]，道纹…）」。
-    # 旧格式「攻次×攻力/血限」废止——[攻击次数]=[当前速度]、[攻击力]=[当前法力] 对全体生效后，
-    # 攻次/攻力已不是独立面板，再单独印一遍属于冗余且会与上限打架。
-    pat = re.compile(r'^([\u4e00-\u9fff\w·]+)[（(](\d+)/(\d+)/(\d+)(?:[，,]([^)）\n]*))?[）)]')
+    # 当前怪物池面板写作「名字（[血限]/[法限]，道纹…）」；旧副本草案可能带第三个速限值。
+    # 解析时只兼容语法并丢弃该值，不会把它映射到怪物定义字段；Entity 及战斗运行时的
+    # 速度/速限与攻击字段仍待 Issue #150 P3 后续迁移。
+    pat = re.compile(
+        r'^([\u4e00-\u9fff\w·]+)[（(](\d+)/(\d+)(?:/\d+)?'
+        r'(?:[，,]([^)）\n]*))?[）)]')
     pools: dict[str, list[dict]] = {}
     for region, document in documents.items():
         lines = document.split("\n")
@@ -62,15 +64,12 @@ def parse_monster_pool(index_path: str | Path) -> dict:
             m = pat.match(lines[j].strip())
             if m and len(monsters) < 12:
                 name = m.group(1).strip()
-                # 新口径：血限 / 法限 / 速限（与轮回者「[血限]/[法限]/[速限]」同序）
-                hp, mana_limit, speed_limit = int(m.group(2)), int(m.group(3)), int(m.group(4))
-                dw_str = m.group(5) or ""
+                blood_limit, mana_limit = int(m.group(2)), int(m.group(3))
+                dw_str = m.group(4) or ""
                 dao_wen = _parse_daowen_field(dw_str)
                 monsters.append({
-                    "name": name, "blood_limit": hp,
-                    "mana_limit": mana_limit, "speed_limit": speed_limit,
-                    # 兼容旧键：攻次=速限、攻力=法限（统一换算后二者不再是独立面板）
-                    "attack_count": speed_limit, "attack_power": mana_limit,
+                    "name": name, "blood_limit": blood_limit,
+                    "mana_limit": mana_limit,
                     "dao_wen": dao_wen, "region": region,
                     "relics": re.findall(r"遗物【([^】]+)】", dw_str),
                 })
@@ -178,9 +177,10 @@ def roll_spawn_plan(dice, battle_number: int, tier: int = 1) -> dict:
 def scale_monster_def_for_endless(monster_def: dict, cycle: int) -> dict:
     """无尽模式强度递增：第 C 轮把怪物面板整体抬高。
 
-    C<=1 时原样返回（无尽首轮＝基线，与实盘口径逐位相同）；C>=2 起
-    [血限]×(100+25(C-1))% 向上取整、[法限]/[速限]各 +3(C-1)。
-    只改**本场出怪用的定义副本**，不回写 `monster_pool`，因此跨场/跨轮回不会复利。
+    C<=1 时原样返回（无尽首轮＝基线）；C>=2 起
+    [血限]×(100+25(C-1))% 向上取整、[法限]+3(C-1)。
+    不再缩放已删除的速限或攻击面板。只改**本场出怪用的定义副本**，
+    不回写 `monster_pool`，因此跨场/跨轮回不会复利。
     """
     if int(cycle) <= 1:
         return monster_def
@@ -189,10 +189,8 @@ def scale_monster_def_for_endless(monster_def: dict, cycle: int) -> dict:
     scaled = dict(monster_def)
     scaled["blood_limit"] = -(-int(monster_def["blood_limit"]) * factor // 100)  # 向上取整
     scaled["mana_limit"] = int(monster_def["mana_limit"]) + bump
-    scaled["speed_limit"] = int(monster_def["speed_limit"]) + bump
-    # 兼容旧键：攻次=速限、攻力=法限（与 make_monster_entity 同口径）
-    scaled["attack_count"] = scaled["speed_limit"]
-    scaled["attack_power"] = scaled["mana_limit"]
+    for obsolete in ("speed_limit", "current_speed", "attack_count", "attack_power"):
+        scaled.pop(obsolete, None)
     return scaled
 
 
@@ -297,16 +295,11 @@ def assign_monster_preferences(entity, tier: int, dice) -> list[str]:
 def make_monster_entity(monster_def: dict):
     """按怪物定义构造Entity（延迟导入避免循环依赖）"""
     from .models import Entity, DaoWen, DaoWenInstance, Relic
-    # 怪物与轮回者同口径，持有[速限]/[法限]；[攻击次数]=[当前速度]、[攻击力]=[当前法力]。
-    # 战始当前值给满，[回始]由 combat.round_start 再次回满（怪物专属；微光者不回满）。
-    _speed_limit = monster_def.get("speed_limit", monster_def.get("attack_count", 0))
-    _mana_limit = monster_def.get("mana_limit", monster_def.get("attack_power", 0))
+    # 怪物与其他角色共用血限/法限面板；独立速限、攻击次数和攻击力不再从旧定义迁入。
+    mana_limit = int(monster_def.get("mana_limit", 0))
     m = Entity(name=monster_def["name"], entity_type="怪物",
                blood_limit=monster_def["blood_limit"], current_hp=monster_def["blood_limit"],
-               attack_count=_speed_limit, attack_power=_mana_limit,
-               speed_limit=_speed_limit, mana_limit=_mana_limit)
-    m.current_speed = _speed_limit
-    m.current_mana = _mana_limit
+               mana_limit=mana_limit, current_mana=mana_limit)
     # 遗物【痛苦的偏爱】由 Entity.__post_init__ 统一授予，此处不再重复挂载。
     from .api import GameEngine
     relic_defs = dict(GameEngine.RELIC_DEFS)
