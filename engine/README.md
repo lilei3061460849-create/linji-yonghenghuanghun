@@ -72,7 +72,7 @@ engine/
 │   ├── combat.py        # 战斗回合（战始/战终、两阶段攻击、怪物阶段、回合、重开）
 │   ├── daowen.py        # 道纹与法术（发动/施法/定义法术/残韵/点档/炼心）
 │   ├── items.py         # 遗物与消耗品（使用/启用/发现与放弃）
-│   ├── opening.py       # 开局与局外（属性/残韵/副本/初始道纹/赎罪/医生/属性点赎回）
+│   ├── opening.py       # 开局与局外（属性/残韵核心/副本/初始道纹/赎罪/医生/属性点赎回）
 │   ├── endgame.py       # 终音法器与龙族（死斗遗物/初拥/龙征/吞食/断尾…）
 │   ├── companions.py    # 同伴与雇佣（部署/遣散/发薪/雇佣道纹/还债）
 │   ├── rulings.py       # 事件与裁定（事件结算/读死者之书）
@@ -295,7 +295,7 @@ engine.remove_personality(entity)       # 手工清除（幂等）
 | `setup_attributes` | 分配初始25属性点，并从通用四面体一·二发现3种初始道纹候选 |
 | `setup_choose_initial_daowen` | 从发现候选中显式选择1种作为初始道纹 |
 | `resolve_redemption` | 救赎触发后选择接纳为待命员工（自定义员工名）或终结 |
-| `setup_choose_resonance` | 选择初始残韵 |
+| `setup_choose_resonance` | 获得残韵核心（三种残韵合并后不再选类型） |
 | `setup_choose_region` | 选择副本；完成后默认下一步为 `world_initialize` |
 | `world_initialize` | 默认副本入口：按当前副本区域初始化 21×21 开放地图 |
 | `world_move` / `world_wait` / `world_interact` | 开放地图移动、等待与交互；地图遭遇使用带 `world_encounter_id` 的 `battle_start` |
@@ -304,7 +304,7 @@ engine.remove_personality(entity)       # 手工清除（幂等）
 | `use_daowen` | 发动道纹（可指定[朋友]/[员工]的actor_ref听从指令，由其自身支付法力并消耗出手；初拥专属【真理】需提交target_ref与statement，冷却2场且不消耗出手） |
 | `define_spell` | 统一自定义施法：用 `spell_name` 定义法术大全条目，或用 `spell` 定义新法术；所有法术类型均由此入口表达（1出手） |
 | `cast` | 施法。`kind=daowen`（默认）=发动单个道纹；`kind=spell`=统一自定义施法；带 `flow` = **瞬发法术**：一次出手依次发动多种道纹（只扣1出手，每步都是一次发动道纹，逐步按真实法力结算，中断保留已结算步骤、出手不退，不写入角色法术列表）。见 法术索引.md §5.4 |
-| `use_resonance` | 使用残韵 |
+| `use_resonance` | 使用残韵（消耗残韵核心耐久1；类型只决定变化方向） |
 | `attack` | 普通攻击（attacker可指定为已部署[朋友]/[员工]，目标自动限定为对方阵营） |
 | `deploy_employee` | 派遣[员工]出战(出战支援，消耗1出手) |
 | `dismiss_employee` | 解雇[员工]（自由行动，无代价） |
