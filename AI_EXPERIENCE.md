@@ -286,7 +286,15 @@ grep -n "道纹名" sim/gen_*.py
 - `target` 新增 `random_enemy` / `random_ally`：走 `DiceEngine` 的正式随机源（与遗物随机目标同一 `roll_pick`），日志记录 `seed`、`selected_index`、池大小，可复现。
 - 代价 `cost.type = "失忆"`：发动时必须显式提交 `forget_daowen`（要失去的道纹名），缺省或非法一律拒绝且不扣任何资源、不消耗出手。
 - 存档持久化：`save_game` 写入声明快照，`load_game` 经 `restore_specs` 重新注册；跨会话不必重新声明。
-- 仍未支持（缺裁定）：`唯一` 代价（本项目没有可支付的唯一资源账本）、残韵闭环（自定义道纹进入哪个闭环、连哪条边须由明确结论）。
+- 不做的边界（现行裁定）：`唯一` 代价不实现（本项目没有可支付的唯一资源账本）；自定义道纹不进残韵闭环，而是作为所选非衍生 `base_daowen` 的衍生道纹登记。
+
+**v3（2026-12-21）自由组合扩展**（声明仍须全部写成纯 JSON，经 `define_resource` 注册，不改引擎代码）：
+- 数值/条件表达式采用 AST 白名单解释器（不执行任意代码）：支持 `X`/`x`、四则/整除/取模（除零安全归 0）、比较、`and/or/not`、三元分支 `a if cond else b`；上下文变量 `self`/`holder`/`target`/`source`/`actor`/`event`/`item`/`uses`/`round` 及白名单属性与 `event` 业务键（如 `event.actual_damage`、`event.actual_heal`、`event.delta`、`event.blood_limit_after`、`event.damage_type`）；纯读函数 `min`/`max`/`abs`/`floor`/`ceil`、`counter('键')`、`round_counter('键')`、`has_status('名', 实体?)`、`status_value('名', 实体?)`、`has_daowen('名', 实体?)`；禁 `__import__`/`open`/`X.real` 等非白名单语法与属性。
+- 三层条件：顶层 `condition`（本次是否发动）、`trigger.condition`（被动本次是否响应）决定整次触发；不满足时不付代价、不扣耐久、零效果——被动静默跳过，主动遗物在扣耐久/代价前失败返回，自定义道纹在扣法力/属性点前失败返回。效果步骤可选 `"if"`：对每个候选目标单独判（此处 `target` 指该候选），为假只跳过该步的该目标，不中断后续步骤、不影响已付代价。
+- 代价统一入口：遗物触发/使用的 `cost`（`{"type": 类型, "amount": 数值表达式}`，限 `法力/生命/血限/法限/属性点/假属性点/枯竭/异变` 8 类）与效果里的 `{"verb": "cost", "cost_type": ..., "amount": ...}` 动词统一走 `pay_numeric_cost`（先足额预检含共罪/禁付判定再支付；付不起整次不落地）。遗物 `cost.amount` 不含 X（可用 self/holder/target/event/uses 表达式）；`costs_action: true` 的主动遗物经正式出手预算入口计 1 次出手。条件或代价不满足时连出手也不扣。
+- 被动 `trigger.subject`：默认 `"target"`（沿用旧口径：本次上下文的 `ctx.target` 本人持有并启用该遗物才触发）；`"holder"` 则遍历场上每位持有并启用该遗物的存活单位，以各自为 `holder` 独立判条件、付自己的代价、结算效果并扣自己那件遗物的耐久。效果 `target` 令牌支持 `self`（被动里即持有者本人）、`target`（上下文目标，道纹/主动使用里即指定目标）、`holder`、`source`（事件来源者）、`player`、`all` 与旧 `all_enemies/all_allies/random_enemy/random_ally`。`status` 动词的 `value`（层数）与 `rounds`（回合数，兼容 `duration`）都透传生效；`counter` 动词（`key`、`amount`/`delta`、`mode`、`on: holder/source/target`、`per_round`）与 `counter()` 函数读写同一本账，记在 `state.event_modifiers` 中，随 pickle 存档、`EngineSnapshot` 事务回滚与沙盒隔离一起生效。
+- 结算五类门禁：四类结算动词必须与声明的 `settlement_category` 完全一致——`damage`→`伤害`、`hp_loss`→`直接失血`、`cost`→`代价`、`heal`→`回血`；`settlement_category="无"` 禁这四种动词；`mana`/`shield`/`status`/`blood_limit`（走血限入口，不算直接失血）/`attribute_points`/`mutation`/`rounds`/`depart`/`execute`/`counter` 等非四类辅助动词不限主类别。自定义声明拒绝内部旁路动词 `direct_damage`、`mapping`、`reset_fields`，也拒绝 `INCOMING_ADJUST`/`MULTIPLIER_ADJUST` 伤害修正 Hook 相位作触发器；自动事件走引擎真实发出的 `damage_applied`/`heal_applied`/`blood_limit_changed`/`entity_died` 与 `_dispatch_phase` 实际分发的相位。
+- 道纹标准保持不变：二字名、非衍生 `base_daowen` 母本、X 出现在 `amount`/`value`/`rounds`/`delta` 等效果数值中改变效果；`uniqueness` 与无耐久/道纹资格校验不变。随机目标继续走 `roll_pick`（`DiceEngine`）保证固定随机种子可复现。
 
 > **2026-12-21 残韵合并**：三种残韵（转换／反转／曲解）合并为**一件遗物【残韵核心】，耐久 3/3**。它是残韵的唯一载体，开局发放；事件奖励统一改为回复核心耐久+1（封顶3）。残韵类型仍作为「变化方向」保留（转换＝同构换维度、反转＝同域翻极性、曲解＝改变作用关系），但不再各自记账——消耗只认核心耐久。衍生道纹代价同步改为**核心耐久1＋属性点2**（原【转换】×1＋血限2＋碎片3）。
 

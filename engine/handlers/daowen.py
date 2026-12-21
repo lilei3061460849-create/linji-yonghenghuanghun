@@ -589,6 +589,11 @@ class DaowenHandlersMixin:
         # calc 都带 `cost` 键；缺 `cost` 只有 `cost_mutation` 的 6 个道纹
         # （全力/封印/必中/自愈）全部是「异变」类型，不进法力分支，
         # 故该兜底是死代码，删除后数值逐字节不变。
+        # 自定义道纹声明式发动条件（spec.condition）：不满足时直接失败，
+        # 在法力/自定义代价/出手消耗之前返回，保证零扣费。
+        if calc.get("custom_effects") is not None and calc.get("custom_condition_met") is False:
+            return {"success": False, "error": f"自定义道纹【{name}】发动条件未满足"}
+
         _cost_paid, mana_error = self.combat.pay_daowen_mana(actor, calc, target)
         if mana_error:
             return {"success": False, "error": mana_error}

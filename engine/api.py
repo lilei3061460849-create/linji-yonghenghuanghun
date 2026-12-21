@@ -3264,29 +3264,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         # 触发式（trigger 非空）的消耗品走机制自动结算，不接受手动使用。
         custom_item = custom_resources.get_relic(item.name)
         if custom_item is not None:
-            if custom_item.spec.get("trigger") is not None:
-                return {"success": False,
-                        "error": f"遗物【{item.name}】是被动触发型，不能手动使用"}
-            target_ref = params.get("target_ref", "")
-            refs = self.combat._combat_entity_refs()
-            target = refs.get(target_ref) if target_ref else actor
-            if target_ref and target is None:
-                return {"success": False, "error": "target_ref不是当前合法目标"}
-            if custom_item.spec.get("costs_action") and self.state.phase == "in_combat":
-                error = self._consume_action_or_error(actor)
-                if error:
-                    return error
-            remaining = item.use() if item.current_uses is not None else None
-            effects = custom_resources.relic_effects(
-                custom_item, combat=self.combat, item=item, params=params,
-                actor=actor, target=target)
-            logs = custom_resources.apply_effects(
-                self.combat, effects,
-                actor=actor, target=target,
-                x=1, source=item.name)
-            return {"success": True, "action": f"使用遗物【{item.name}】",
-                    "result": {"uses_remaining": remaining, "effects": logs},
-                    "state": self.combat._get_combat_state()}
+            return custom_resources.use_active_relic(self, custom_item, item, actor, params)
 
         return consume_ordinary(self.combat, item, actor)
 
