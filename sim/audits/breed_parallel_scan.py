@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """并行养蛊扫描器（2026-09-10）：当前引擎下 7 通关变稀有，单进程顺序扫描太慢。
 
-与 sim/breed_and_duel.py::breed 相同口径（同一 _play / 同一构建集 / spend_shards=True /
+与 sim/breed_and_duel.py::breed 相同口径（同一 _play / 同一构建集 / spend_attribute_points=True /
 xiuxing 同档），只是把种子扫描并行化：每个 (build, seed) 由独立进程跑，cleared==7
 的胜者快照照旧落 data/breed_winners/{build}_{seed}.json。
 """
@@ -40,7 +40,7 @@ def _breed_one(build_name: str, cfg: dict, seed: int) -> dict | None:
     seal_path = tempfile.mktemp(suffix=".json")
     db = tempfile.mktemp(suffix=".db")
     r = _play(cfg["starter"], cfg["learn"], "扭曲都市", seed=seed, battles=7,
-              attrs=cfg["attrs"], spend_shards=True, xiuxing=cfg.get("xiuxing"),
+              attrs=cfg["attrs"], spend_attribute_points=True, xiuxing=cfg.get("xiuxing"),
               lab_paths={"sealed_path": seal_path, "db_path": db,
                          "death_book_path": tempfile.mktemp(suffix=".md")})
     cleared = r.get("cleared") or 0
@@ -69,7 +69,7 @@ def _breed_one(build_name: str, cfg: dict, seed: int) -> dict | None:
             "道纹": sorted(p.get("dao_wen", {})),
             "法术": [s.get("name") for s in p.get("spells", [])],
             "遗物": [r0.get("name") for r0 in snap.get("relics", [])],
-            "碎片": snap.get("shards")}
+            "属性点": snap.get("attribute_points")}
 
 
 def _worker(job):
@@ -94,7 +94,7 @@ def main() -> None:
                 wins.append(res)
                 print(f"  ✅ {res['build']} seed={res['seed']} → {res['name']} "
                       f"血{res['血']} 法{res['法']} 速{res['速']} 道纹={res['道纹']} "
-                      f"法术={res['法术']} 遗物={res['遗物']} 碎片={res['碎片']}", flush=True)
+                      f"法术={res['法术']} 遗物={res['遗物']} 属性点={res['属性点']}", flush=True)
             if done % 500 == 0:
                 print(f"[{done}/{len(jobs)}] 胜者={len(wins)} "
                       f"耗时={time.time()-t0:.0f}s", flush=True)

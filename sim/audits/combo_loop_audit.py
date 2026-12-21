@@ -442,7 +442,7 @@ def acquisition_static():
 
 
 def relic_discovery_rate(seeds=200):
-    """开局发现列出某遗物的概率 ≈ 3/11。共鸣自选需 1 精力 +15 碎片。"""
+    """开局发现列出某遗物的概率 ≈ 3/11。共鸣自选需 1 精力 +15 属性点。"""
     hit = Counter()
     for s in range(seeds):
         e = GameEngine(db_path=f"/tmp/linji_combo/disc_{os.getpid()}.db", rng_seed=s + 1)
@@ -577,8 +577,8 @@ def _prebattle(e, spec: ComboSpec, formed: dict):
     todo = [n for n in spec.learn if n not in e.state.player.dao_wen]
     lingwu_i = 0
     while e.state.energy > 0:
-        # 优先共鸣拿关键遗物（自选 15 碎片）
-        if spec.resonance_self and e.state.shards >= 15 and e.state.energy >= 2:
+        # 优先共鸣拿关键遗物（自选 15 属性点）
+        if spec.resonance_self and e.state.attribute_points >= 15 and e.state.energy >= 2:
             missing = [n for n in spec.prefer_relics if not any(r.name == n for r in e.state.relics)]
             if missing:
                 r = e.execute_action("pre_battle_action", {
@@ -586,7 +586,7 @@ def _prebattle(e, spec: ComboSpec, formed: dict):
                 })
                 if r.get("success"):
                     costs["精力"] += 2
-                    costs["碎片"] += 15
+                    costs["属性点"] += 15
                     costs["共鸣"] += 1
                     formed["relics"] = [x.name for x in e.state.relics]
                     continue
@@ -670,13 +670,13 @@ def run_seven(spec: ComboSpec, seed: int) -> dict:
     formed = {
         "relic": relic, "starter": dw,
         "relics": [relic], "daowen": [dw],
-        "costs": Counter({"精力": 0, "碎片": 0, "共鸣": 0, "领悟": 0, "残韵消耗": 0}),
+        "costs": Counter({"精力": 0, "属性点": 0, "共鸣": 0, "领悟": 0, "残韵消耗": 0}),
         "formed_battle": None,
     }
     ai = TacticalAI(e)
     cleared = 0
     fail = None
-    last_hp = last_mana = last_spd = last_shards = 0
+    last_hp = last_mana = last_spd = last_attribute_points = 0
 
     def snapshot():
         p = e.state.player
@@ -684,7 +684,7 @@ def run_seven(spec: ComboSpec, seed: int) -> dict:
             "hp": p.current_hp if p else 0,
             "mana": p.mana_limit if p else 0,
             "speed": p.speed_limit if p else 0,
-            "shards": e.state.shards,
+            "attribute_points": e.state.attribute_points,
             "daowen": list(p.dao_wen) if p else [],
             "relics": [r.name for r in e.state.relics],
             "resonance": dict(e.state.resonance),
@@ -727,7 +727,7 @@ def run_seven(spec: ComboSpec, seed: int) -> dict:
                 break
             e.execute_action("round_end", {})
         snap = snapshot()
-        last_hp, last_mana, last_spd, last_shards = snap["hp"], snap["mana"], snap["speed"], snap["shards"]
+        last_hp, last_mana, last_spd, last_attribute_points = snap["hp"], snap["mana"], snap["speed"], snap["attribute_points"]
         if e.state.battle_lost() or not e.state.battle_won():
             fail = f"第{b}场失败"
             break
@@ -749,7 +749,7 @@ def run_seven(spec: ComboSpec, seed: int) -> dict:
         "final_daowen": formed["daowen"],
         "final_relics": formed["relics"],
         "costs": dict(formed["costs"]),
-        "hp": last_hp, "mana": last_mana, "speed": last_spd, "shards": last_shards,
+        "hp": last_hp, "mana": last_mana, "speed": last_spd, "attribute_points": last_attribute_points,
     }
 
 
@@ -827,7 +827,7 @@ def bench_spec(spec: ComboSpec, seeds: list[int]) -> dict:
     formed_wins = 0
     deaths = Counter()
     costs = Counter()
-    hp = mana = spd = shards = 0
+    hp = mana = spd = attribute_points = 0
     errors = 0
     formed_battles = []
     for s in seeds:
@@ -838,7 +838,7 @@ def bench_spec(spec: ComboSpec, seeds: list[int]) -> dict:
             deaths[f"ERR:{type(ex).__name__}"] += 1
             continue
         cleared += r["cleared"]
-        hp += r["hp"]; mana += r["mana"]; spd += r["speed"]; shards += r["shards"]
+        hp += r["hp"]; mana += r["mana"]; spd += r["speed"]; attribute_points += r["attribute_points"]
         costs.update(r["costs"])
         if r["formed"]:
             formed_n += 1
@@ -861,7 +861,7 @@ def bench_spec(spec: ComboSpec, seeds: list[int]) -> dict:
         "avg_hp": hp / n if n else 0,
         "avg_mana": mana / n if n else 0,
         "avg_speed": spd / n if n else 0,
-        "avg_shards": shards / n if n else 0,
+        "avg_attribute_points": attribute_points / n if n else 0,
         "avg_costs": {k: v / n for k, v in costs.items()} if n else {},
         "deaths": dict(deaths),
     }

@@ -79,7 +79,7 @@ EVIDENCE_RULES = {
         "同一场内第4次起重复同一张已用≥3次的牌 → -1(路径依赖)",
     ],
     "resource_view": [
-        "单手消耗≥70%法限 或 ≥5碎片 → -1(大额支出)",
+        "单手消耗≥70%法限 或 ≥5属性点 → -1(大额支出)",
         "法力<30%时选择 X≤2 的低费行动 → +1(紧缩用度)",
     ],
     "decision_habit": [
@@ -245,7 +245,7 @@ class TrackedTacticalAI(TacticalAI):
             "budget": self.mana_budget(),
             "daowen_usable": sorted(n for n, inst in p.dao_wen.items()
                                     if inst is not None and inst.can_use()),
-            "shards": st.shards,
+            "attribute_points": st.attribute_points,
         }
 
     def _snapshot_traits(self, battle):
@@ -289,8 +289,8 @@ class TrackedTacticalAI(TacticalAI):
                 "shield": prev["shield"], "shield_after": post["shield"],
                 "mana": prev["mana"], "mana_after": post["mana"],
                 "enemy_hp": prev["enemy_hp"], "enemy_hp_after": post["enemy_hp"],
-                "threat": prev["threat"], "shards": prev["shards"],
-                "shards_after": post["shards"],
+                "threat": prev["threat"], "attribute_points": prev["attribute_points"],
+                "attribute_points_after": post["attribute_points"],
                 "daowen_usable": prev["daowen_usable"],
             },
             "behavior": {
@@ -302,7 +302,7 @@ class TrackedTacticalAI(TacticalAI):
                          or (prev["bl"] - post["bl"]) > 0,
                 "exploratory": bool(name) and name not in used_before,
                 "mana_spent": prev["mana"] - post["mana"],
-                "shards_spent": prev["shards"] - post["shards"],
+                "attribute_points_spent": prev["attribute_points"] - post["attribute_points"],
                 "high_pressure": prev["threat"] >= prev["hp"] * 0.5,
             },
             "evidence": list(self.observer.recorded),

@@ -174,10 +174,10 @@ class FeedAI(TacticalAI):
 
 
 class DebtAI(HarvestMixin, TacticalAI):
-    """还债流：收割赎金(清算+反转)抽干怪物碎片。
+    """还债流：收割赎金(清算+反转)抽干怪物属性点。
 
-    2026-10-13：【逼债】删除，「挂永久催缴逼到碎片≤-10」的负债驱动已不存在；
-    本流派退化为赎金碎片压制（还债仍可由怪物碎片代价透支触发，见 test_debt_overdraft）。
+    2026-10-13：【逼债】删除，「挂永久催缴逼到属性点≤-10」的负债驱动已不存在；
+    本流派退化为赎金属性点压制（还债仍可由怪物属性点代价透支触发，见 test_debt_overdraft）。
     """
 
     PLANS = [("清算", "反转", "赎金")]
@@ -193,8 +193,8 @@ class DebtAI(HarvestMixin, TacticalAI):
         if not enemies:
             return None
         if "赎金" in held and self.mana() >= 10:
-            tgt = min(enemies, key=lambda en: en.shards)
-            if tgt.shards <= 5:                       # 已有去碎片趋势再加速
+            tgt = min(enemies, key=lambda en: en.attribute_points)
+            if tgt.attribute_points <= 5:                       # 已有去属性点趋势再加速
                 return self._cast("赎金", 1, tgt.name)
         return None
 

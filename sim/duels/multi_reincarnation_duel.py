@@ -56,7 +56,7 @@ def run_three_generations():
     for b in range(1, 8):
         while e1.state.energy > 0:
             missing = p1.blood_limit - p1.current_hp
-            if missing >= 15 and e1.state.shards >= 10:
+            if missing >= 15 and e1.state.attribute_points >= 10:
                 heal_amt = 24
                 e1.execute_action("pre_battle_action", {
                     "sub_action": "休整", "tier": 2,
@@ -78,10 +78,10 @@ def run_three_generations():
                 e1.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "转换"})
             elif e1.state.resonance.get("反转", 0) < 2:
                 e1.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "反转"})
-            elif "加害" in p1.dao_wen and "裂变" in p1.dao_wen and "连击" not in p1.dao_wen and e1.state.shards >= 10:
+            elif "加害" in p1.dao_wen and "裂变" in p1.dao_wen and "连击" not in p1.dao_wen and e1.state.attribute_points >= 10:
                 e1.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "连击"})
             else:
-                tier, cost, pts = best_cultivate_tier(e1.state.shards)
+                tier, cost, pts = best_cultivate_tier(e1.state.attribute_points)
                 spd_pts = 1 if (p1.speed_limit < 12 and pts >= 2) else 0
                 mana_pts = pts - spd_pts
                 e1.execute_action("pre_battle_action", {
@@ -166,7 +166,7 @@ def run_three_generations():
     for b in range(1, 8):
         while e2.state.energy > 0:
             missing = p2.blood_limit - p2.current_hp
-            if missing >= 15 and e2.state.shards >= 10:
+            if missing >= 15 and e2.state.attribute_points >= 10:
                 heal_amt = 24
                 e2.execute_action("pre_battle_action", {
                     "sub_action": "休整", "tier": 2,
@@ -188,10 +188,10 @@ def run_three_generations():
                 e2.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "转换"})
             elif e2.state.resonance.get("反转", 0) < 2:
                 e2.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "反转"})
-            elif "加害" in p2.dao_wen and "裂变" in p2.dao_wen and "连击" not in p2.dao_wen and e2.state.shards >= 10:
+            elif "加害" in p2.dao_wen and "裂变" in p2.dao_wen and "连击" not in p2.dao_wen and e2.state.attribute_points >= 10:
                 e2.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "连击"})
             else:
-                tier, cost, pts = best_cultivate_tier(e2.state.shards)
+                tier, cost, pts = best_cultivate_tier(e2.state.attribute_points)
                 spd_pts = 1 if (p2.speed_limit < 12 and pts >= 2) else 0
                 mana_pts = pts - spd_pts
                 e2.execute_action("pre_battle_action", {
@@ -297,14 +297,14 @@ def run_three_generations():
         pre_texts = []
         while e3.state.energy > 0:
             missing = p3.blood_limit - p3.current_hp
-            if missing >= 15 and e3.state.shards >= 10:
+            if missing >= 15 and e3.state.attribute_points >= 10:
                 heal_amt = 24
                 r = e3.execute_action("pre_battle_action", {
                     "sub_action": "休整", "tier": 2,
                     "heal_allocations": [{"target_ref": "player:0", "amount": heal_amt}]
                 })
                 assert r["success"], r
-                pre_texts.append(f"休整2档（消耗10碎片） → 回复生命 {heal_amt} 点（生命 {p3.current_hp-heal_amt}→{p3.current_hp}）")
+                pre_texts.append(f"休整2档（消耗10属性点） → 回复生命 {heal_amt} 点（生命 {p3.current_hp-heal_amt}→{p3.current_hp}）")
             elif missing >= 6:
                 heal_amt = 8
                 r = e3.execute_action("pre_battle_action", {
@@ -333,12 +333,12 @@ def run_three_generations():
                 r = e3.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "反转"})
                 assert r["success"], r
                 pre_texts.append("领悟·残韵 → 获得【残韵·反转】")
-            elif "加害" in p3.dao_wen and "裂变" in p3.dao_wen and "连击" not in p3.dao_wen and e3.state.shards >= 10:
+            elif "加害" in p3.dao_wen and "裂变" in p3.dao_wen and "连击" not in p3.dao_wen and e3.state.attribute_points >= 10:
                 r = e3.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "连击"})
                 assert r["success"], r
                 pre_texts.append("学习·道纹 → 习得【连击】（破除固执机制）")
             else:
-                tier, cost, pts = best_cultivate_tier(e3.state.shards)
+                tier, cost, pts = best_cultivate_tier(e3.state.attribute_points)
                 spd_pts = 1 if (p3.speed_limit < 12 and pts >= 2) else 0
                 mana_pts = pts - spd_pts
                 spd_bef = p3.speed_limit
@@ -348,12 +348,12 @@ def run_three_generations():
                     "allocations": { "mana_points": mana_pts}
                 })
                 assert r["success"], r
-                pre_texts.append(f"修行{tier}档（消耗{cost}碎片） → 速限+{spd_pts}（{spd_bef}→{p3.speed_limit}）、法限+{mana_pts*2}（{mana_bef}→{p3.mana_limit}）")
+                pre_texts.append(f"修行{tier}档（消耗{cost}属性点） → 速限+{spd_pts}（{spd_bef}→{p3.speed_limit}）、法限+{mana_pts*2}（{mana_bef}→{p3.mana_limit}）")
 
         b_lines.append("[局外]（3精力）：")
         for i, t in enumerate(pre_texts, 1):
             b_lines.append(f"  {i}. {t}")
-        b_lines.append(f"战前：林渊（{p3.current_hp}/{p3.blood_limit}，法{p3.mana_limit}，速{p3.speed_limit}，出手{p3.action_count}）｜碎片{e3.state.shards}")
+        b_lines.append(f"战前：林渊（{p3.current_hp}/{p3.blood_limit}，法{p3.mana_limit}，速{p3.speed_limit}，出手{p3.action_count}）｜属性点{e3.state.attribute_points}")
         b_lines.append("")
 
         # 战始
@@ -603,7 +603,7 @@ def run_three_generations():
 >
 > 共8场。结果：8战8胜（含第8场最终死斗击败二代封存胜者苏星河），林渊登顶【最终的冠冕】完整封存！
 
-【开局】林渊（42[血限]/20[法限]/8[速限]，出手3次）｜20[碎片]｜遗物·无所求｜残韵·反转｜道纹·杀伐｜副本·龙心谷
+【开局】林渊（42[血限]/20[法限]/8[速限]，出手3次）｜20[属性点]｜遗物·无所求｜残韵·反转｜道纹·杀伐｜副本·龙心谷
 """
     final_md = header + "\n" + "\n".join(battle_blocks)
     with open("报告.md", "w", encoding="utf-8") as f:

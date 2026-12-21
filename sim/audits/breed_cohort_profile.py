@@ -134,7 +134,7 @@ def collect() -> list[dict]:
             "遗物效果": {r["name"]: r.get("effect", "") for r in snap.get("relics", [])},
             "法器": list(snap.get("artifacts_owned") or []),
             "残韵": dict(snap.get("resonance") or {}),
-            "碎片": snap.get("shards"), "region": snap.get("current_region"),
+            "属性点": snap.get("attribute_points"), "region": snap.get("current_region"),
         })
 
     # 参考死斗：本人坐挑战席、seed = 其养成种子 → 取该局承载的死斗名与性格
@@ -207,14 +207,14 @@ def render_markdown(rows: list[dict]) -> str:
     A = out.append
 
     A("### 表1 · 轮回者档案（快照事实，`data/breed_winners/*.json`）\n")
-    A("| 档名 | 批次·构建·种子 | 血限(第7场末血) | 法限 | 速限 | 道纹 | 法术（依赖道纹） | 遗物 | 残韵 | 碎片 |")
+    A("| 档名 | 批次·构建·种子 | 血限(第7场末血) | 法限 | 速限 | 道纹 | 法术（依赖道纹） | 遗物 | 残韵 | 属性点 |")
     A("|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:
         spells = "、".join(f"{s['name']}({'/'.join(s['req'])})" for s in r["法术"]) or "—"
         reso = "、".join(f"{k}{v}" for k, v in r["残韵"].items() if v) or "0"
         A(f"| {r['file'][:-5]} | {_cohort(r['seed'])}·{r['build']}·{r['seed']} "
           f"| {r['血限']}（{r['快照血']}） | {r['法限']}（{r['快照法']}） | {r['速限']}（{r['快照速']}） "
-          f"| {'、'.join(r['道纹'])} | {spells} | {'、'.join(r['遗物']) or '—'} | {reso} | {r['碎片']} |")
+          f"| {'、'.join(r['道纹'])} | {spells} | {'、'.join(r['遗物']) or '—'} | {reso} | {r['属性点']} |")
 
     held = sorted({n for r in rows for n in r["道纹"]})
     A("\n### 表2 · 上表道纹的正文（`RuleSync` 从规则正文／副本正文抽取，非手写）\n")

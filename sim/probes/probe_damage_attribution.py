@@ -83,7 +83,7 @@ def run(rounds: int = 12) -> None:
         for seed in range(1, rounds + 1):
             try:
                 r = _play("杀伐", ["庇护", "再生"], "扭曲都市", seed=seed, battles=7,
-                          spend_shards=True,
+                          spend_attribute_points=True,
                           lab_paths={"sealed_path": tempfile.mktemp(suffix=".json"),
                                      "db_path": tempfile.mktemp(suffix=".db"),
                                      "death_book_path": tempfile.mktemp(suffix=".md")})

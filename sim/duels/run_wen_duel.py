@@ -56,7 +56,7 @@ def snapshot(e):
             for entry in getattr(e.state, "delayed_monster_reentries", [])
         ],
         "monster_reinforcements": [m.get("name") for m in getattr(e.state, "monster_reinforcements", [])],
-        "shards": e.state.shards,
+        "attribute_points": e.state.attribute_points,
         "energy": e.state.energy,
     }
 

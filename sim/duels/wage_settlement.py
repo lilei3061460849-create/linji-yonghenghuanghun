@@ -21,7 +21,7 @@ for _p in (_ROOT, _os.path.join(_ROOT, "sim"), _os.path.join(_ROOT, "tests")):
 
 
 def settle_wages(engine, logs: list[str] | None = None) -> None:
-    """逐笔结算待决员工工资：碎片足够则支付，不足则拒付。"""
+    """逐笔结算待决员工工资：属性点足够则支付，不足则拒付。"""
     if logs is None:
         logs = []
     while True:
@@ -34,7 +34,7 @@ def settle_wages(engine, logs: list[str] | None = None) -> None:
             break
         name = next(iter(pending))
         wage = pending[name]
-        if engine.state.shards >= wage:
+        if engine.state.attribute_points >= wage:
             result = engine.execute_action(
                 "pay_employee_wage", {"name": name, "decision": "pay"}
             )
@@ -43,7 +43,7 @@ def settle_wages(engine, logs: list[str] | None = None) -> None:
             result = engine.execute_action(
                 "pay_employee_wage", {"name": name, "decision": "refuse"}
             )
-            logs.append(f"拒付{name}工资{wage}（碎片不足，{name}离队）")
+            logs.append(f"拒付{name}工资{wage}（属性点不足，{name}离队）")
         if not result.get("success"):
             logs.append(f"工资结算异常：{result.get('error')}")
             break

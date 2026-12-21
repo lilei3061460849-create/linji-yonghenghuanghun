@@ -268,7 +268,7 @@ def _resolve_pending_choices(e) -> None:
     各 pending 池相互门禁：非空时绝大多数行动被 api.py:824-845 拒绝并退还精力，
     驱动不清理=原地死循环/战斗无法结算。处理：遗物/道具/雇员道纹/煞气取首项；
     【救赎】固定选【终结】（终结取代旧「无视」；两者都不产生
-    员工盟友，不污染适应度横向比较，且终结按命零口径给碎片）。事件链单趟上限20，防无限嵌套。
+    员工盟友，不污染适应度横向比较，且终结按命零口径给属性点）。事件链单趟上限20，防无限嵌套。
     """
     for _ in range(20):
         acted = False
@@ -312,7 +312,7 @@ def _drive_plight_monsters(engine, telemetry: dict = None) -> None:
       1. 进化优先：有借用票（轮回者持有且自身未持有的道纹）→ 发动【原初X】，
          借轮回者X值最高的道纹。怪物免于迷失，异变不限制 X；策略默认 X=3。
       2. 否则逃跑（无票）：统一【离场】depart_battle("逃跑")，不视为
-         击杀、不产生碎片奖励，alt_victory 扫描自动记为「逃跑」类离场。
+         击杀、不产生属性点奖励，alt_victory 扫描自动记为「逃跑」类离场。
     死斗不驱动（道规禁逃）；决斗对手是轮回者不是怪物（entity_type 门禁）。
     """
     from engine.combat import CombatEngine  # noqa: F401  (类型提示用)
@@ -494,7 +494,7 @@ def _resolve_pending_event(engine):
 
 # 行为标签 → 可反哺的局外行动（备齐反应法术等不对应权重表行动）
 BEHAVIOR_TO_POLICY = {
-    "修行提战力": "修行", "修行提战力·高档": "修行", "先学后打": "学习",
+    "修行提战力": "兑换属性点", "修行提战力·高档": "兑换属性点", "先学后打": "学习",
     "休整保血": "休整", "残血休整": "休整", "共鸣强化": "共鸣",
     "附煞强化": "附煞", "探索寻机": "探索",
     # "领悟残韵" 已随【领悟】删除（DM裁定 2026-09-10）；历史知识里的该标签由
@@ -502,7 +502,7 @@ BEHAVIOR_TO_POLICY = {
     "雇佣支援": "雇佣", "炼心固本": "炼心", "改造叠效": "改造",
 }
 BEHAVIOR_RULES = {
-    "修行提战力": "局外修行把精力换属性点", "修行提战力·高档": "高档修行(tier≥2)加速成长",
+    "修行提战力": "局外把属性点兑成战力", "修行提战力·高档": "大额兑换属性点加速成长",
     "先学后打": "第1~2场前学道纹早成型", "休整保血": "休整回血防暴毙",
     "残血休整": "血线≤30%时休整保命", "共鸣强化": "共鸣提升道纹配合",
     "附煞强化": "乱葬岗附煞加效", "探索寻机": "探索事件换资源",
@@ -515,9 +515,9 @@ def _tag_behavior(behaviors, act, params, e, battle_no):
     """局外行动成功时打行为标签（统一由 play() 包装层收口进知识库）。"""
     if behaviors is None:
         return
-    if act == "修行":
+    if act == "兑换属性点":
         behaviors.append("修行提战力")
-        if (params or {}).get("tier", 1) >= 2:
+        if int(e.state.attribute_points or 0) >= 2:
             behaviors.append("修行提战力·高档")
     elif act == "学习":
         if battle_no <= 2:
@@ -590,7 +590,7 @@ def learned_policy(k: dict) -> dict:
 def _postmortem(e, cleared: int, todo: list, killer_hint: str = "") -> dict:
     """战败复盘（2026-08-22 应DM要求新增）：败局不再只留 cleared/won 两个数，
     从引擎事件流（combat_events）里还原"死在谁手里、手里还剩什么"。
-    产出：{杀手, 带药, 剩余碎片, 未学纹, 满蓝} —— 全部喂回知识库。"""
+    产出：{杀手, 带药, 剩余属性点, 未学纹, 满蓝} —— 全部喂回知识库。"""
     st = e.state
     p = st.player
     pname = p.name if p else ""
@@ -611,7 +611,7 @@ def _postmortem(e, cleared: int, todo: list, killer_hint: str = "") -> dict:
         "battle": cleared + 1,                       # 阵亡场次（第几战）
         "killer": killer or "未知",
         "unused_items": unused_items,                # 带药阵亡：消耗品一次没用
-        "shards": st.shards,                         # 碎片未花
+        "attribute_points": st.attribute_points,                         # 属性点未花
         "todo_left": list(todo),                     # 没学完的死前欠账
         "full_mana": bool(p and max_mana and p.current_mana >= max_mana * 0.8),
     }
@@ -620,7 +620,7 @@ def _postmortem(e, cleared: int, todo: list, killer_hint: str = "") -> dict:
 def _record_postmortem(telemetry: dict, pm: dict) -> None:
     pm_all = telemetry.setdefault("postmortem", {
         "deaths": 0, "death_battle": {}, "killers": {},
-        "带药阵亡": 0, "碎片未花": 0, "满蓝阵亡": 0})
+        "带药阵亡": 0, "属性点未花": 0, "满蓝阵亡": 0})
     pm_all["deaths"] += 1
     b = str(pm["battle"])
     pm_all["death_battle"][b] = pm_all["death_battle"].get(b, 0) + 1
@@ -628,8 +628,8 @@ def _record_postmortem(telemetry: dict, pm: dict) -> None:
     pm_all["killers"][k] = pm_all["killers"].get(k, 0) + 1
     if pm["unused_items"]:
         pm_all["带药阵亡"] += 1
-    if pm["shards"] >= 15:
-        pm_all["碎片未花"] += 1
+    if pm["attribute_points"] >= 15:
+        pm_all["属性点未花"] += 1
     if pm["full_mana"]:
         pm_all["满蓝阵亡"] += 1
 
@@ -953,7 +953,7 @@ def _skip_resource_timeout(result: dict, *, context: str = "sim") -> bool:
 
 def play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
          rng: random.Random = None, policy: dict = None, telemetry: dict = None,
-         spend_shards: bool = False, spell_plan: list = None,
+         spend_attribute_points: bool = False, spell_plan: list = None,
          behaviors: list = None, attrs: dict = None,
          resonance: str = "反转", relic_policy: str = "skip_optional",
          ai_cls=None, consumable_policy: str = "current",
@@ -965,7 +965,7 @@ def play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
     behaviors = behaviors if behaviors is not None else []
     engine_ref = []
     r = _play(starter, learn, region, seed, battles=battles, rng=rng, policy=policy,
-              telemetry=telemetry, spend_shards=spend_shards, spell_plan=spell_plan,
+              telemetry=telemetry, spend_attribute_points=spend_attribute_points, spell_plan=spell_plan,
               behaviors=behaviors, attrs=attrs, resonance=resonance,
               relic_policy=relic_policy, ai_cls=ai_cls,
               consumable_policy=consumable_policy, death_trace=death_trace,
@@ -998,7 +998,7 @@ def play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
 
 def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
           rng: random.Random = None, policy: dict = None, telemetry: dict = None,
-          spend_shards: bool = False, spell_plan: list = None,
+          spend_attribute_points: bool = False, spell_plan: list = None,
           behaviors: list = None, attrs: dict = None,
           resonance: str = "反转", relic_policy: str = "skip_optional",
           ai_cls=None, consumable_policy: str = "current",
@@ -1009,8 +1009,8 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
     policy: 局外行动权重 {行动名: 权重}，AI 按权重随机挑选可用行动。
             这样"选择率"是 AI 自己选出来的，而不是脚本写死的。
     telemetry: 传入则累计真实统计（行动选择/成功/失败原因/异常）。
-    spend_shards: 七场局外把碎片尽量花成战力（高阶修行/附煞/共鸣）——
-            "不花碎片怎么快速提高战力"。False=旧行为，True=新玩法。
+    spend_attribute_points: 七场局外把属性点尽量花成战力（兑换属性点/附煞/共鸣）——
+            "不花属性点怎么快速提高战力"。False=旧行为，True=新玩法。
     behaviors: 传入 list 则把本局用到的行为标签追加进去（上层统一记 knowledge）。
     attrs: 初始属性分配 {blood_points, speed_points, mana_points}（2026-08-22 加点
             扫描后默认 6/8/11；此前 10/8/7 硬编码、1.7万局从未被探索）。
@@ -1099,14 +1099,14 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
         while remaining_actions > 0:
             _resolve_pending_choices(e)
             before = remaining_actions
-            # 花碎片→战力（spend_shards）：与学习并行——每场优先修行1次保证法限成长，
+            # 花属性点→战力（spend_attribute_points）：与学习并行——每场优先把池内点兑成战力，
             # 其余精力学道纹。
-            if spend_shards:
+            if spend_attribute_points:
                 p = e.state.player
                 # 旧局外探索入口已退役；本基准只评估构筑行动，不模拟地图探索。
                 # 终点牌购置（训练 2026-09-10 六审）：透支=衰老换4X法力（破法力
                 # 预算）、封印=异变换移怪（无视血墙）——闭环终点直接可学，局外
-                # 白拿（每个学习行动第1种道纹0碎片），省掉 5 跳爬梯。各学一次。
+                # 白拿（每个学习行动第1种道纹0属性点），省掉 5 跳爬梯。各学一次。
                 for _tech in ("透支", "封印"):
                     if (_tech not in p.dao_wen
                             and _tech in learnable_candidates(e.state.current_region)):
@@ -1120,10 +1120,10 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
                             break
                 if remaining_actions <= 0:
                     break
-                # 学习策略优先于花碎片（2026-09-14 修复）：此前 endpoint 技术纹之后
-                # 直接进入 tier 修行，把开局的20碎片和本场精力花光，todo 中的
+                # 学习策略优先于花属性点（2026-09-14 修复）：此前 endpoint 技术纹之后
+                # 直接进入 tier 修行，把开局的20属性点和本场精力花光，todo 中的
                 # 杀伐/再生等永远学不到；封印起手因此在第一场只会叠异变并被凡庸。
-                # 先按固定 learn 顺序学习当前副本真正可学的道纹，学完后才花剩余碎片。
+                # 先按固定 learn 顺序学习当前副本真正可学的道纹，学完后才花剩余属性点。
                 if p and todo:
                     learnable = set(learnable_candidates(e.state.current_region))
                     next_learn = next((name for name in todo if name in learnable), None)
@@ -1138,11 +1138,10 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
                             remaining_actions -= 1
                             continue
 
-                # 花光口径（用户指令 2026-09-10「局外为什么不把碎片花完」）：
-                # 旧逻辑只买 tier3/tier2 且 tier2 被 todo 门控——后期一窗收入可
-                # >100（怪物奖励=ceil(战始血限×2%)+5×道纹数），3 精力×35 的花费
-                # 容量必然攒钱。改为档位阶梯从高到低买，一 tick 最多吃下 150。
-                if p and e.state.shards >= 25 and e.state.current_region == "乱葬岗":
+                # 花光口径（用户指令 2026-09-10「局外为什么不把属性点花完」）：
+                # 2026-12-21 修行已删：属性点不再有「档位换属性点」的中间层，
+                # 直接把池内属性点兑成血限/法限（2点=1法限、1点=6血限）。
+                if p and e.state.attribute_points >= 25 and e.state.current_region == "乱葬岗":
                     held = next(iter(p.dao_wen), actual_starter)
                     r = e.execute_action("pre_battle_action", {
                         "sub_action": "附煞", "mode": "选择", "sha_qi": "冥煞", "daowen_name": held})
@@ -1150,19 +1149,15 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
                         _tag_behavior(behaviors, "附煞", {}, e, b)
                         remaining_actions -= 1
                         continue
-                if p and e.state.shards >= 15:
-                    tier = max(t for t, c in ((6, 150), (5, 100), (4, 65), (3, 35), (2, 15))
-                               if e.state.shards >= c)
-                    r = e.execute_action("pre_battle_action", {
-                        "sub_action": "修行", "tier": tier,
-                        # 2026-10-03：速限/法限按 2 属性点一档，奇数点必被拒；
-                        # 3/5 档给奇数点，奇数档一律改投血限（1 点一档，永远合法）。
-                        "allocations": (xiuxing or {}).get(
-                            f"tier{tier}",
-                            { "mana_points": 0} if tier % 2 == 0
-                            else {"blood_points": tier})})
+                if p and e.state.attribute_points >= 2:
+                    pool = int(e.state.attribute_points)
+                    mana_pts = (pool // 2) * 2      # 法限须偶数
+                    blood_pts = pool - mana_pts     # 余点兑血限（1点一档）
+                    r = e.execute_action("redeem_attribute_points", {
+                        "allocations": {"blood_points": blood_pts, "mana_points": mana_pts}})
                     if r.get("success"):
-                        _tag_behavior(behaviors, "修行", {"tier": tier}, e, b)
+                        _tag_behavior(behaviors, "兑换属性点",
+                                      {"mana": mana_pts, "blood": blood_pts}, e, b)
                         remaining_actions -= 1
                         continue
             # 学法术：已有对应道纹且没学过的先学（免费1精力）。
@@ -1202,9 +1197,9 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
                     remaining_actions -= 1
                     continue
             act, params = choose_pre_battle(e, todo, b, rng, policy)
-            # 旧探索策略不再对应现行行动；在此基准中退化为合法的低阶修行样本。
+            # 旧探索策略不再对应现行行动；在此基准中退化为合法的低阶兑换样本。
             if act == "探索":
-                act, params = "修行", {"tier": 1, "to": "blood"}
+                act, params = "兑换属性点", {"allocations": {"blood_points": 1}}
             record("attempted", act)
             try:
                 r = e.execute_action("pre_battle_action", {"sub_action": act, **params})
@@ -1249,9 +1244,9 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
             else:
                 record("failed", act, str(r.get("error"))[:60])
                 if remaining_actions >= before:
-                    # 失败动作不消耗模拟预算；合法的低阶修行作为兜底尝试。
-                    fallback = e.execute_action("pre_battle_action",
-                                                 {"sub_action": "修行", "tier": 1, "to": "blood"})
+                    # 失败动作不消耗模拟预算；合法的低阶兑换作为兜底尝试。
+                    fallback = e.execute_action("redeem_attribute_points",
+                                                 {"allocations": {"blood_points": 1}})
                     if fallback.get("success"):
                         remaining_actions -= 1
             # 连续无成功行动说明模拟策略被门禁卡住，按无效局回收。
@@ -1389,7 +1384,7 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
                     "pm": _postmortem(e, cleared, todo), "death_trace": (_death_trace_payload(e, cleared, round_snapshots) if death_trace else None)}
         if e.state.phase != "in_combat":
             # 【逃离】达标后已经脱战（phase 回到 pre_battle、enemies 清空）：本场没有
-            # 战斗可结算，也不产碎片。这是合法的「没打赢」，不是引擎错误——不能
+            # 战斗可结算，也不产属性点。这是合法的「没打赢」，不是引擎错误——不能
             # 拿 battle_end 去撞「只有进行中的战斗可以结算战终」判无效局。
             return {"cleared": cleared, "won": False, "invalid": False, "escaped": True,
                     "final_daowen": (sorted(e.state.player.dao_wen)
@@ -1504,7 +1499,7 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
 # 局外行动权重：AI 按此概率挑选（引擎当前可用行动）
 # （忘忧/献祭需道具，雇佣仅罪孽都市，改造仅扭曲都市，炼心仅龙心谷）
 DEFAULT_POLICY = {
-    "修行": 30, "学习": 25, "休整": 15, "共鸣": 10,
+    "兑换属性点": 30, "学习": 25, "休整": 15, "共鸣": 10,
     "探索": 8, "炼心": 2, "改造": 2, "雇佣": 2, "附煞": 18,
     # 【领悟】已删除（DM裁定 2026-09-10）：残韵不再能凭精力白拿。
 }
@@ -1532,14 +1527,16 @@ def choose_pre_battle(e, todo, battle_no, rng, policy):
         if act == "学习" and p is not None and len(p.dao_wen) >= p.daowen_capacity:
             # 2026-10-12 新增【承载上限】：30X[血限]=X 种道纹。额度满时「学习」必然被
             # 引擎拒绝且精力退回，AI 若继续反复提交就会触发「pre_battle死锁：连续5步
-            # 精力不退」而把整局判为无效数据。跳过它，让权重最高的「修行」(to=blood)
+            # 精力不退」而把整局判为无效数据。跳过它，让权重最高的「兑换属性点」
             # 接上去抬血限换额度——这正是规则给的合法通路。
+            continue
+        if act == "兑换属性点" and e.state.attribute_points < 1:
             continue
         if act == "休整" and p and p.current_hp >= p.blood_limit:
             continue          # 满血不休整（无效行动，不该计入选择率）
         cands.append((act, w))
     if not cands:
-        return "修行", {"tier": 1, "to": "blood"}
+        return "兑换属性点", {"allocations": {"blood_points": 1}}
 
     total = sum(w for _, w in cands)
     pick = rng.uniform(0, total)
@@ -1556,30 +1553,31 @@ def choose_pre_battle(e, todo, battle_no, rng, policy):
     if act == "附煞":
         held = next(iter(p.dao_wen), None) if p else None
         if not held:
-            return "修行", {"tier": 1, "to": "blood"}
-        # 确定性：碎片≥25用选择（冥煞附当前持有道纹），≥10用发现，否则跳过
-        if e.state.shards >= 25:
+            return "兑换属性点", {"allocations": {"blood_points": 1}}
+        # 确定性：属性点≥25用选择（冥煞附当前持有道纹），≥10用发现，否则跳过
+        if e.state.attribute_points >= 25:
             return act, {"mode": "选择", "sha_qi": "冥煞", "daowen_name": held}
-        if e.state.shards >= 10:
+        if e.state.attribute_points >= 10:
             return act, {"mode": "发现", "daowen_name": held}
-        return "修行", {"tier": 1, "to": "blood"}
-    if act == "修行":
-        # tier1 = 1 属性点，速限/法限要偶数点 → 只能进血限（2026-10-03 修）
-        return act, {"tier": 1, "to": "blood"}
+        return "兑换属性点", {"allocations": {"blood_points": 1}}
+    if act == "兑换属性点":
+        # 2026-12-21 修行已删：直接把池内点兑成血限（1点一档，永远合法）。
+        pool = int(e.state.attribute_points)
+        return act, {"allocations": {"blood_points": 1 if pool >= 1 else 0}}
     if act == "休整":
         # 休整分级（2026-08-19 P2；2026-09-10 随引擎改制更新，同日二次裁定
         # 改三档）：恢复额度=轮回者血限百分比（tier1/2/3 = 20%/40%/60%，
         # 向上取整，事实源=engine/api.py::_pre_battle_xiuzheng）。选择口径：
         # - 选「最小够用档」（base_heal ≥ 缺口的最便宜档），不再机械用 1 级；
-        # - 付不起（碎片+保留预算）就降档；
+        # - 付不起（属性点+保留预算）就降档；
         # - 保留关键资源：每名已部署员工的战终工资上限(12) + 应急缓冲(5)，
-        #   后期战斗（第 5 场起出怪增多）再额外保留 5，避免为回血耗尽下一场必需碎片。
+        #   后期战斗（第 5 场起出怪增多）再额外保留 5，避免为回血耗尽下一场必需属性点。
         import math as _math
         p = e.state.player
         bl = p.blood_limit if p else 0
         gap = max(0, bl - p.current_hp) if p else 0
         bonus = 0  # 癌变休整加成废止，休整恢复量=档位基础值
-        shards = e.state.shards
+        attribute_points = e.state.attribute_points
         deployed = sum(1 for emp in e.state.employees
                        if emp.is_alive and emp.is_deployed and not emp.is_debt_bound)
         reserve = 12 * deployed + 5 + (5 if battle_no >= 5 else 0)
@@ -1588,12 +1586,12 @@ def choose_pre_battle(e, todo, battle_no, rng, policy):
         base = {t: _math.ceil(bl * pct / 100) for t, pct in tier_pct.items()}
         tier = 1
         for t in (1, 2, 3):
-            if base[t] >= gap and shards >= tier_cost[t] + reserve:
+            if base[t] >= gap and attribute_points >= tier_cost[t] + reserve:
                 tier = t
                 break
         else:
             for t in (3, 2):   # 没有够用档：买得起的最高档兜底
-                if shards >= tier_cost[t] + reserve:
+                if attribute_points >= tier_cost[t] + reserve:
                     tier = t
                     break
         heal = base[tier] + bonus
@@ -1706,7 +1704,7 @@ def _record_build_telemetry(telemetry: dict, result: dict,
 
 def evaluate_build(starter: str, learn: list, runs: int, gen: int,
                    random_seeds: bool = False, rng: random.Random = None,
-                   telemetry: dict = None, spend_shards: bool = False,
+                   telemetry: dict = None, spend_attribute_points: bool = False,
                    region: str = None, policy: dict = None,
                    attrs: dict = None, battles: int = 7,
                    keep_runs: bool = False, lab_paths: dict = None) -> dict:
@@ -1745,7 +1743,7 @@ def evaluate_build(starter: str, learn: list, runs: int, gen: int,
             run_lab_paths["sealed_path"] = _temporary_seal_path
         try:
             result = play(starter, learn, run_region, seed, rng=rng,
-                          telemetry=run_telemetry, spend_shards=spend_shards,
+                          telemetry=run_telemetry, spend_attribute_points=spend_attribute_points,
                           policy=policy, attrs=attrs, lab_paths=run_lab_paths)
         finally:
             if _temporary_seal_path and os.path.exists(_temporary_seal_path):
@@ -1805,7 +1803,7 @@ def _contribution_label(delta: float | None, samples: int,
 
 
 def evaluate_ablation(starter: str, learn: list, runs: int, gen: int,
-                      random_seeds: bool = False, spend_shards: bool = False,
+                      random_seeds: bool = False, spend_attribute_points: bool = False,
                       region: str = None, policy: dict = None,
                       attrs: dict = None, battles: int = 7,
                       min_samples: int = 3) -> dict:
@@ -1813,7 +1811,7 @@ def evaluate_ablation(starter: str, learn: list, runs: int, gen: int,
     base = evaluate_build(starter, list(learn), runs, gen,
                           random_seeds=random_seeds,
                           rng=_fresh_evaluation_rng(gen, random_seeds),
-                          spend_shards=spend_shards, region=region, policy=policy,
+                          spend_attribute_points=spend_attribute_points, region=region, policy=policy,
                           attrs=attrs, battles=battles)
     members = [x for x in [starter] + list(learn) if x]
     rows = []
@@ -1823,7 +1821,7 @@ def evaluate_ablation(starter: str, learn: list, runs: int, gen: int,
         ablated = evaluate_build(ablated_starter, ablated_learn, runs, gen,
                                  random_seeds=random_seeds,
                                  rng=_fresh_evaluation_rng(gen, random_seeds),
-                                 spend_shards=spend_shards, region=region, policy=policy,
+                                 spend_attribute_points=spend_attribute_points, region=region, policy=policy,
                                  attrs=attrs, battles=battles)
         delta = _metric_delta(base, ablated)
         rows.append({
@@ -1847,7 +1845,7 @@ def evaluate_single_daowen(daowen: str, runs: int, gen: int,
     return evaluate_build(daowen, [], runs, gen, random_seeds=random_seeds,
                           rng=_fresh_evaluation_rng(gen, random_seeds),
                           region=region, policy=policy, attrs=attrs,
-                          spend_shards=False, battles=battles)
+                          spend_attribute_points=False, battles=battles)
 
 
 def evaluate_all_single_daowen(runs: int, gen: int,
@@ -1942,7 +1940,7 @@ def verify_observed_combo(left: str, right: str, runs: int, gen: int,
 
 def fitness(starter: str, learn: list, runs: int, gen: int,
             random_seeds: bool = False, rng: random.Random = None,
-            telemetry: dict = None, spend_shards: bool = False,
+            telemetry: dict = None, spend_attribute_points: bool = False,
             region: str = None, policy: dict = None,
             lab_paths: dict = None) -> tuple:
     """兼容旧调用；score 现在是完整通关率，不再是平均存活场数。
@@ -1951,7 +1949,7 @@ def fitness(starter: str, learn: list, runs: int, gen: int,
     否则封存槽文件跨调用演化会让两次同参调用结果不同。
     """
     metrics = evaluate_build(starter, learn, runs, gen, random_seeds=random_seeds,
-                             rng=rng, telemetry=telemetry, spend_shards=spend_shards,
+                             rng=rng, telemetry=telemetry, spend_attribute_points=spend_attribute_points,
                              region=region, policy=policy, lab_paths=lab_paths)
     return metrics["full_rate"], metrics["valid"], metrics["invalid"]
 
@@ -2302,7 +2300,7 @@ def report_telemetry(k: dict) -> None:
         tot2 = sum(av.values()) or 1
         parts = "、".join(f"{k2}×{v}({v/tot2*100:.0f}%)" for k2, v in
                           sorted(av.items(), key=lambda kv: -kv[1]))
-        print(f"\n【清场路径构成】（胜利≠打死：凡庸=被动命零有碎片；雕塑/封印=离场无碎片）\n  {parts}")
+        print(f"\n【清场路径构成】（胜利≠打死：凡庸=被动命零有属性点；雕塑/封印=离场无属性点）\n  {parts}")
     pm = t.get("postmortem")
     if pm and pm.get("deaths"):
         d = pm["deaths"]
@@ -2312,7 +2310,7 @@ def report_telemetry(k: dict) -> None:
         print(f"\n【战败复盘】{d} 次阵亡解剖（从引擎事件流还原死因，非统计猜测）")
         print("  阵亡场次分布：" + "、".join(f"第{k2}战×{v}" for k2, v in top_die))
         print(f"  资源课：带药阵亡 {pm['带药阵亡']}（{pm['带药阵亡']/d*100:.0f}%）"
-              f"｜碎片≥15未花 {pm['碎片未花']}（{pm['碎片未花']/d*100:.0f}%）"
+              f"｜属性点≥15未花 {pm['属性点未花']}（{pm['属性点未花']/d*100:.0f}%）"
               f"｜满蓝阵亡 {pm['满蓝阵亡']}（{pm['满蓝阵亡']/d*100:.0f}%）")
         print("  杀手Top5：" + "、".join(f"{k2}×{v}" for k2, v in top_killers))
 
@@ -2414,7 +2412,7 @@ def main():
     ap.add_argument("--random-seeds", action="store_true",
                     help="每局用真随机种子与随机副本（推荐，避免过拟合到固定局面）")
     ap.add_argument("--spend", action="store_true",
-                    help="七场局外花碎片提升战力（修行/附煞），用户裁定为正常玩法")
+                    help="七场局外花属性点提升战力（兑换属性点/附煞），用户裁定为正常玩法")
     ap.add_argument("--audit-starter", default=None,
                     help="对指定完整构筑做逐个道纹消融")
     ap.add_argument("--audit-learn", nargs="*", default=[],
@@ -2442,7 +2440,7 @@ def main():
     if a.audit_starter:
         audit = evaluate_ablation(a.audit_starter, a.audit_learn, a.audit_runs,
                                   gen=audit_gen,
-                                  random_seeds=a.random_seeds, spend_shards=a.spend)
+                                  random_seeds=a.random_seeds, spend_attribute_points=a.spend)
         print(json.dumps(audit, ensure_ascii=False, indent=2))
         return
     if a.audit_single:
@@ -2486,7 +2484,7 @@ def main():
         starter, learn = propose(k, rng, region)
         metrics = evaluate_build(starter, learn, a.runs, k["generation"],
                                  random_seeds=a.random_seeds, rng=rng,
-                                 telemetry=tele, spend_shards=a.spend,
+                                 telemetry=tele, spend_attribute_points=a.spend,
                                  region=region, policy=pol)
         score = metrics["full_rate"]
         valid, invalid = metrics["valid"], metrics["invalid"]
@@ -2504,7 +2502,7 @@ def main():
                     deep_metrics = evaluate_build(
                         d_starter, list(d_learn), a.runs, k["generation"],
                         random_seeds=a.random_seeds, rng=rng, telemetry=tele,
-                        spend_shards=a.spend, region=region, policy=pol)
+                        spend_attribute_points=a.spend, region=region, policy=pol)
                     ds = deep_metrics["full_rate"]
                     dv, di = deep_metrics["valid"], deep_metrics["invalid"]
                     k["total_games"] = k.get("total_games", 0) + dv

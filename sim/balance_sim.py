@@ -62,7 +62,7 @@ def make_monster(md):
             dao_wen=DaoWen(name=n, formula="", cost_type="", cost_formula="", effect_formula=""),
             x_value=(x if x is not None else 0), x_free=(x is None))
     # 副本专属道纹运行态（裁定⑨）
-    m.fake_shards = 0; m.shards = 0
+    m.fake_attribute_points = 0; m.attribute_points = 0
     m._beifu_left = 0; m._beifu_target = None
     m._nilin = 0
     return m
@@ -129,14 +129,14 @@ def cast_ruohua(player, monster, x):  # 弱化X：造成的伤害-X（消耗2X�
     player.current_mana -= 2*x
     return x
 
-def cast_shujin(player, monster, x):  # 赎金X：夺10X碎片（消耗10X）；失去碎片优先假碎片
+def cast_shujin(player, monster, x):  # 赎金X：夺10X属性点（消耗10X）；失去属性点优先假属性点
     x = eff_x(player, x)
     if player.current_mana < 10*x: return 0
     player.current_mana -= 10*x
     amt = 10 * x
-    fake = min(getattr(monster, "fake_shards", 0), amt)
-    monster.fake_shards = getattr(monster, "fake_shards", 0) - fake
-    monster.shards -= (amt - fake)
+    fake = min(getattr(monster, "fake_attribute_points", 0), amt)
+    monster.fake_attribute_points = getattr(monster, "fake_attribute_points", 0) - fake
+    monster.attribute_points -= (amt - fake)
     return amt
 
 
@@ -313,7 +313,7 @@ def exclusive_round_start(player, monsters, activated_map, rng):
         act = activated_map.get(id(m), set())
         # 2026-10-13：【逼债】删除，原回始负债分支一并移除。
         if m.has_status("清算"):
-            drain = max(0, getattr(m, "shards", 0))
+            drain = max(0, getattr(m, "attribute_points", 0))
             player.shield = max(0, player.shield - drain)
 
 
@@ -345,21 +345,21 @@ def apply_exclusive(act, m, player, monsters, rng):
         m._nilin = getattr(m, "_nilin", 0) + x
         if m.current_hp <= 0: m.is_alive = False; return
         m.add_status(StatusEffect("逆鳞", remaining_rounds=x, value=x))
-    elif act == "假钞":    # 获得10X假碎片
-        m.fake_shards = getattr(m, "fake_shards", 0) + 10 * x
+    elif act == "假钞":    # 获得10X假属性点
+        m.fake_attribute_points = getattr(m, "fake_attribute_points", 0) + 10 * x
     elif act == "加害":    # 引擎口径（攻击者侧）：造成的伤害+X，持续∞
         m.add_status(StatusEffect("加害", remaining_rounds=-1, value=x))
-    elif act == "点金":    # DM 2026-09-10：消耗8X法力直接换X真碎片，与伤害无关
-        if m.current_mana >= 8 * x:       # 前身【洗劫】按实伤夺碎片，已废止
+    elif act == "点金":    # DM 2026-09-10：消耗8X法力直接换X真属性点，与伤害无关
+        if m.current_mana >= 8 * x:       # 前身【洗劫】按实伤夺属性点，已废止
             m.current_mana -= 8 * x
-            m.shards += x
+            m.attribute_points += x
     # 2026-10-13：【逼债】删除（原分支只是 pass 记账，无行为）。
-    elif act == "赎金":    # 夺10X碎片；目标没有碎片则失X点当前速度（一次性）
-        if player.shards > 0:
-            steal = min(player.shards, 10 * x); player.shards -= steal
+    elif act == "赎金":    # 夺10X属性点；目标没有属性点则失X点当前速度（一次性）
+        if player.attribute_points > 0:
+            steal = min(player.attribute_points, 10 * x); player.attribute_points -= steal
         else:
             pass
-    elif act == "清算":    # 回始目标失[你碎片]点格挡，持续X
+    elif act == "清算":    # 回始目标失[你属性点]点格挡，持续X
         m.add_status(StatusEffect("清算", remaining_rounds=x, value=x))
     elif act == "龙鳞":
         m.add_status(StatusEffect("龙鳞", remaining_rounds=-1, value=x))
@@ -442,8 +442,8 @@ def monster_attack_round(m, player, combat, rng):
             got = dmg - absorbed
             player.current_hp = max(0, player.current_hp - got)
             player.hp_lost_this_round += got
-            if USE_EXCLUSIVE and got > 0 and m.has_status("点金"):  # 点金X：夺等量碎片
-                player.shards = max(0, player.shards - got)
+            if USE_EXCLUSIVE and got > 0 and m.has_status("点金"):  # 点金X：夺等量属性点
+                player.attribute_points = max(0, player.attribute_points - got)
             if player.current_hp <= 0:
                 player.is_alive = False
     lost = hp_before - player.current_hp
@@ -464,11 +464,11 @@ def run_battle(md, policy, rng, player_dw=None):
     combat.DEBT_THRESHOLD = TUNING["DEBT_THRESHOLD"]
     combat.SCULPTURE_DAMAGE = TUNING["SCULPTURE_DAMAGE"]
     combat.SCULPTURE_SHIELD = TUNING["SCULPTURE_SHIELD"]
-    combat.init_monster_shards(monster)
+    combat.init_monster_attribute_points(monster)
     combat.reset_monster_activation()  # 进化记录按战斗重置（裁定②接线）
 
     max_rounds = 25
-    player.shards = 60  # 单场假设：携带60碎片入场（裁定⑨，供罪孽经济道纹咬合）
+    player.attribute_points = 60  # 单场假设：携带60属性点入场（裁定⑨，供罪孽经济道纹咬合）
     monsters_list = [monster]
     activated = set()  # 怪物已激活的道纹（白板第1回合为空）
     player.current_mana = 0  # 战始清零；回始再获得等同法限的法力
@@ -594,7 +594,7 @@ def strategy_proliferate(state, p, m, combat, actions, rng):
 
 
 def strategy_debt(state, p, m, combat, actions, rng):
-    # 赎金把碎片打到负债→还债（仅罪孽都市怪物有碎片）
+    # 赎金把属性点打到负债→还债（仅罪孽都市怪物有属性点）
     monster_dmg = m.mana_limit  # P3：单行动近似，伤害口径=法限
     if monster_dmg > 0:
         need_x = math.ceil(monster_dmg / 4)
@@ -630,7 +630,7 @@ def main():
         wins = 0; total = 0; path_counts = {}
         per_monster = []
         for md in monsters:
-            # 还债只对有碎片的罪孽都市怪有意义；其他策略全跑
+            # 还债只对有属性点的罪孽都市怪有意义；其他策略全跑
             ww = 0
             for _ in range(reps):
                 r = run_battle(md, policy, rng, player_dw=extra)

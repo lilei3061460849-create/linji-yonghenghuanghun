@@ -54,7 +54,7 @@ def run_full_handplay_session(seed=42):
     for b in range(1, 8):
         while e1.state.energy > 0:
             missing = p1.blood_limit - p1.current_hp
-            if missing >= 15 and e1.state.shards >= 10:
+            if missing >= 15 and e1.state.attribute_points >= 10:
                 heal_amt = 24
                 e1.execute_action("pre_battle_action", {
                     "sub_action": "休整", "tier": 2,
@@ -76,10 +76,10 @@ def run_full_handplay_session(seed=42):
                 e1.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "转换"})
             elif e1.state.resonance.get("反转", 0) < 2:
                 e1.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "反转"})
-            elif "加害" in p1.dao_wen and "裂变" in p1.dao_wen and "连击" not in p1.dao_wen and e1.state.shards >= 10:
+            elif "加害" in p1.dao_wen and "裂变" in p1.dao_wen and "连击" not in p1.dao_wen and e1.state.attribute_points >= 10:
                 e1.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "连击"})
             else:
-                tier, cost, pts = best_cultivate_tier(e1.state.shards)
+                tier, cost, pts = best_cultivate_tier(e1.state.attribute_points)
                 spd_pts = 1 if (p1.speed_limit < 12 and pts >= 2) else 0
                 mana_pts = pts - spd_pts
                 e1.execute_action("pre_battle_action", {
@@ -195,14 +195,14 @@ def run_full_handplay_session(seed=42):
         pre_texts = []
         while e.state.energy > 0:
             missing = p.blood_limit - p.current_hp
-            if missing >= 15 and e.state.shards >= 10:
+            if missing >= 15 and e.state.attribute_points >= 10:
                 heal_amt = 24
                 r = e.execute_action("pre_battle_action", {
                     "sub_action": "休整", "tier": 2,
                     "heal_allocations": [{"target_ref": "player:0", "amount": heal_amt}]
                 })
                 assert r["success"], r
-                pre_texts.append(f"休整2档（消耗10碎片） → 回复生命 {heal_amt} 点（生命 {p.current_hp-heal_amt}→{p.current_hp}）")
+                pre_texts.append(f"休整2档（消耗10属性点） → 回复生命 {heal_amt} 点（生命 {p.current_hp-heal_amt}→{p.current_hp}）")
             elif missing >= 6:
                 heal_amt = 8
                 r = e.execute_action("pre_battle_action", {
@@ -231,12 +231,12 @@ def run_full_handplay_session(seed=42):
                 r = e.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "反转"})
                 assert r["success"], r
                 pre_texts.append("领悟·残韵 → 获得【残韵·反转】")
-            elif "加害" in p.dao_wen and "裂变" in p.dao_wen and "连击" not in p.dao_wen and e.state.shards >= 10:
+            elif "加害" in p.dao_wen and "裂变" in p.dao_wen and "连击" not in p.dao_wen and e.state.attribute_points >= 10:
                 r = e.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "连击"})
                 assert r["success"], r
                 pre_texts.append("学习·道纹 → 习得【连击】（破除固执机制）")
             else:
-                tier, cost, pts = best_cultivate_tier(e.state.shards)
+                tier, cost, pts = best_cultivate_tier(e.state.attribute_points)
                 spd_pts = 1 if (p.speed_limit < 12 and pts >= 2) else 0
                 mana_pts = pts - spd_pts
                 r = e.execute_action("pre_battle_action", {
@@ -244,12 +244,12 @@ def run_full_handplay_session(seed=42):
                     "allocations": { "mana_points": mana_pts}
                 })
                 assert r["success"], r
-                pre_texts.append(f"修行{tier}档（消耗{cost}碎片） → 速度上限+{spd_pts}（速限→{p.speed_limit}，出手→{p.action_count}），法力上限+{mana_pts*2}（法限→{p.mana_limit}）")
+                pre_texts.append(f"修行{tier}档（消耗{cost}属性点） → 速度上限+{spd_pts}（速限→{p.speed_limit}，出手→{p.action_count}），法力上限+{mana_pts*2}（法限→{p.mana_limit}）")
 
         b_lines.append(f"[局外]（3精力）：")
         for idx, pt in enumerate(pre_texts, 1):
             b_lines.append(f"  {idx}. {pt}")
-        b_lines.append(f"战前：林渊（{p.current_hp}/{p.blood_limit}，法{p.mana_limit}，速{p.speed_limit}，出手{p.action_count}）｜碎片{e.state.shards}")
+        b_lines.append(f"战前：林渊（{p.current_hp}/{p.blood_limit}，法{p.mana_limit}，速{p.speed_limit}，出手{p.action_count}）｜属性点{e.state.attribute_points}")
         b_lines.append("")
 
         # -------------------------------------------------------------
@@ -478,11 +478,11 @@ def run_full_handplay_session(seed=42):
         # 2026-10-31：战终不再自动开启死斗；本手操脚本显式走旧入口。
         if not e.state.in_final_duel:
             e._trigger_final_crown()
-        shards_gained = b_end["result"].get("shards_gained", 0)
+        attribute_points_gained = b_end["result"].get("attribute_points_gained", 0)
         b_lines.append("")
         b_lines.append("[战终]")
         b_lines.append(f"死亡结算：{'、'.join(enemy_list)}全部[命零]")
-        b_lines.append(f"[碎片]结算：获得碎片+{shards_gained}（当前碎片：{e.state.shards}）")
+        b_lines.append(f"[属性点]结算：获得属性点+{attribute_points_gained}（当前属性点：{e.state.attribute_points}）")
         b_lines.append("状态清理：本场临时增益/减益全部清除")
         b_lines.append("精力恢复：精力恢复为 3 点")
         b_lines.append("")
@@ -606,7 +606,7 @@ def run_full_handplay_session(seed=42):
 >
 > 共8场。结果：8战8胜（含第8场最终死斗击败封存胜者贾希希），林渊登顶【最终的冠冕】完整封存！
 
-【开局】林渊（42[血限]/20[法限]/8[速限]，出手3次）｜20[碎片]｜遗物·无所求｜残韵·反转｜道纹·杀伐｜副本·龙心谷
+【开局】林渊（42[血限]/20[法限]/8[速限]，出手3次）｜20[属性点]｜遗物·无所求｜残韵·反转｜道纹·杀伐｜副本·龙心谷
 """
     full_report = header + "\n" + "\n".join(battle_blocks)
     with open("报告.md", "w", encoding="utf-8") as f:

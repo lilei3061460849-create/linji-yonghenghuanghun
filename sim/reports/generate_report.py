@@ -41,16 +41,16 @@ def run_playthrough(seed=42):
     battle_blocks = []
     battles_count = 0
 
-    def best_cultivate_tier(shards):
-        if shards >= 150:
+    def best_cultivate_tier(attribute_points):
+        if attribute_points >= 150:
             return 6, 150, 6
-        if shards >= 100:
+        if attribute_points >= 100:
             return 5, 100, 5
-        if shards >= 65:
+        if attribute_points >= 65:
             return 4, 65, 4
-        if shards >= 35:
+        if attribute_points >= 35:
             return 3, 35, 3
-        if shards >= 15:
+        if attribute_points >= 15:
             return 2, 15, 2
         return 1, 0, 1
 
@@ -61,7 +61,7 @@ def run_playthrough(seed=42):
         b_lines.append("")
 
         pre_texts = []
-        # 激进局外消费规划：花满碎片，即时将经济转化为战斗力
+        # 激进局外消费规划：花满属性点，即时将经济转化为战斗力
         while e.state.energy > 0:
             if p.current_hp < p.blood_limit - 10:
                 heal = 8
@@ -100,7 +100,7 @@ def run_playthrough(seed=42):
                 assert r["success"], r
                 pre_texts.append("学习·法术 → 学会【生生不息】（再生）")
             else:
-                tier, cost, pts = best_cultivate_tier(e.state.shards)
+                tier, cost, pts = best_cultivate_tier(e.state.attribute_points)
                 spd_pts = 1 if (p.speed_limit < 12 and pts >= 2) else 0
                 mana_pts = pts - spd_pts
                 spd_bef = p.speed_limit
@@ -110,12 +110,12 @@ def run_playthrough(seed=42):
                     "allocations": { "mana_points": mana_pts}
                 })
                 assert r["success"], r
-                pre_texts.append(f"修行{tier}档（消耗{cost}碎片） → 速限+{spd_pts}（{spd_bef}→{p.speed_limit}）、法限+{mana_pts*2}（{mana_bef}→{p.mana_limit}）")
+                pre_texts.append(f"修行{tier}档（消耗{cost}属性点） → 速限+{spd_pts}（{spd_bef}→{p.speed_limit}）、法限+{mana_pts*2}（{mana_bef}→{p.mana_limit}）")
 
         b_lines.append("[局外]（3精力）：")
         for i, t in enumerate(pre_texts, 1):
             b_lines.append(f"  {i}. {t}")
-        b_lines.append(f"战前：贾希希（{p.current_hp}/{p.blood_limit}，法{p.mana_limit}，速{p.speed_limit}，出手{p.action_count}）｜碎片{e.state.shards}")
+        b_lines.append(f"战前：贾希希（{p.current_hp}/{p.blood_limit}，法{p.mana_limit}，速{p.speed_limit}，出手{p.action_count}）｜属性点{e.state.attribute_points}")
         b_lines.append("")
 
         # 战始
@@ -227,11 +227,11 @@ def run_playthrough(seed=42):
         ">",
         "> 格式遵循 推演规范《六、战斗推演格式》与 AI 知识库七步原子时序切片管道：逐回合、逐次出手，禁止概括、跳过或合并结算。本局全程通过 GameEngine.execute_action 逐步手操点选，数值逐条取自引擎真实返回值（无推断、无口胡）。",
         ">",
-        f"> 来源：2026-08-16 真实一阶手操实测。轮回者贾希希（42[血限]/20[法限]/8[速限]，开局遗物·{relic_choice}）进入龙心谷（一阶），践行 DM 高法限开局、积极消费碎片修行与残韵克制战术。",
+        f"> 来源：2026-08-16 真实一阶手操实测。轮回者贾希希（42[血限]/20[法限]/8[速限]，开局遗物·{relic_choice}）进入龙心谷（一阶），践行 DM 高法限开局、积极消费属性点修行与残韵克制战术。",
         ">",
         f"> 共{battles_count}场。结果：{result_text}",
         "",
-        f"【开局】贾希希（42[血限]/20[法限]/8[速限]，出手3次）｜20[碎片]｜遗物·{relic_choice}｜残韵·反转｜道纹·杀伐｜副本·龙心谷",
+        f"【开局】贾希希（42[血限]/20[法限]/8[速限]，出手3次）｜20[属性点]｜遗物·{relic_choice}｜残韵·反转｜道纹·杀伐｜副本·龙心谷",
     ]
 
     return "\n".join(header) + "\n\n" + "\n\n".join(battle_blocks) + "\n"

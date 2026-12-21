@@ -77,7 +77,7 @@ def main() -> None:
             continue
         if calc.get("cost_type") != "消耗" or calc.get("cost") is None:
             continue                                   # 非「消耗」代价类不在此扫描
-        m = re.search(r"消耗(\d+)(假碎片|碎片|法力)", calc.get("summary", ""))
+        m = re.search(r"消耗(\d+)(假属性点|属性点|法力)", calc.get("summary", ""))
         if not m:
             continue
         engine_per_x = calc["cost"] / 3
