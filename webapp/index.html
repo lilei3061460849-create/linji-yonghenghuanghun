@@ -420,6 +420,7 @@ function renderHeader(){
     (()=>{const d=el("span","stat");const b=el("div","bar mana");const i=el("i");i.style.width=mpPct+"%";b.append(i);
       d.append(b, el("b", null, ` ${p.mana}/${p.mana_limit}`)); return d;})(),
     el("span","stat", `碎片 ${p.shards}`),
+    el("span","stat", `属性点 ${p.attribute_points ?? 0} · 残韵核心 ${p.resonance_core ?? 0}/3`),
     el("span","stat", `遗物 ${p.relics.length} · 道纹 ${p.daowen.length}`),
     el("span","stat", `副本 ${p.region || ""}`),
   );

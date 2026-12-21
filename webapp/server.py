@@ -217,6 +217,8 @@ def _player_view(engine: GameEngine) -> dict[str, Any] | None:
         "mana_limit": player.mana_limit,
         "shards": engine.state.shards,
         "fake_shards": engine.state.fake_shards,
+        "attribute_points": engine.state.attribute_points,
+        "resonance_core": engine.state.resonance_core,
         "region": engine.state.current_region,
         "relics": [relic.name for relic in engine.state.relics],
         "daowen": list(player.dao_wen),
