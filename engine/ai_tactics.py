@@ -643,13 +643,16 @@ class TacticalAI:
     def _resonance_candidates(self) -> list[tuple[float, dict]]:
         """残韵候选：对**存在变化路径**的敌方道纹，按威胁动态打分（无固定表）。"""
         from engine.daowen import ResonanceEngine
-        # 施法者残韵库存：挑战者经 State.resonance，守擂者经实体级 resonance（共用机制）。
-        # 只读施法者**真实准备**的库存，绝不借他人——没有就是没有（不给没准备的塞残韵）。
-        if self.player is self.engine.state.player:
-            src_stock = self.engine.state.resonance
-        else:
-            src_stock = getattr(self.player, "resonance", None) or {}
-        stock = {k: v for k, v in (src_stock or {}).items() if v > 0}
+        # 施法者残韵核心耐久：挑战者经 State.resonance_core，守擂者经实体级核心（共用机制）。
+        # 只读施法者**真实准备**的耐久，绝不借他人——没有就是没有（不给没准备的塞残韵）。
+        core = (self.engine.state.resonance_core if self.player is self.engine.state.player
+                else getattr(self.player, "resonance_core", 0))
+        try:
+            core = int(core)
+        except (TypeError, ValueError):
+            core = 0
+        # 三种残韵合并后，类型只决定变化方向，库存统一为核心耐久。
+        stock = {"转换": core, "反转": core, "曲解": core} if core > 0 else {}
         if not stock:
             return []
         out = []

@@ -1901,7 +1901,7 @@ class ResonanceEngine:
         resonance_type: str,
         caster_has_daowen: bool,
         target_has_daowen: bool,
-        resonance_stock: dict = None,
+        resonance_stock=None,
         target_daowen: str = ""
     ) -> dict:
         """
@@ -1993,13 +1993,15 @@ class ResonanceEngine:
                 "exclusive": True,
             }
 
-        # 检查玩家是否拥有该类型残韵
+        # 检查残韵核心耐久。三种残韵合并后统一消耗核心耐久；兼容旧调用传入
+        # 类型→数量 dict（此时按该类型键取值）。
         if resonance_stock is not None:
-            available = resonance_stock.get(resonance_type, 0)
+            available = (resonance_stock.get(resonance_type, 0)
+                         if isinstance(resonance_stock, dict) else resonance_stock)
             if available <= 0:
                 return {
                     "success": False,
-                    "error": f"没有可用的{resonance_type}残韵（当前：{resonance_stock}）"
+                    "error": f"没有可用的残韵核心耐久（当前：{resonance_stock}）"
                 }
 
         target = chosen["target_daowen"]

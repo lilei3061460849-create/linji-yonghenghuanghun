@@ -4,7 +4,7 @@
 """
 from __future__ import annotations
 from typing import Any, Dict
-from ..models import Entity
+from ..models import Entity, RESONANCE_CORE_MAX_USES
 from ..enums import EntityType
 from ..gamedata import SHAFA_LOOP_DAOWEN, has_chosen_initial_daowen
 
@@ -87,8 +87,8 @@ def handle_setup_choose_region(engine: Any, params: Dict[str, Any]) -> Dict[str,
         return {"success": False, "error": "请先分配初始属性"}
     if not engine.state.relics:
         return {"success": False, "error": "选择副本前必须先完成开局遗物发现"}
-    if not engine.state.player.dao_wen or sum(engine.state.resonance.values()) != 1:
-        return {"success": False, "error": "选择副本前必须先获得初始道纹并选择1种初始残韵"}
+    if not engine.state.player.dao_wen or engine.state.resonance_core <= 0:
+        return {"success": False, "error": "选择副本前必须先获得初始道纹与残韵核心"}
     region = params.get("region", "")
     valid = engine.unlocked_regions()
     if region not in valid:
@@ -155,25 +155,23 @@ def handle_setup_choose_initial_daowen(engine: Any, params: Dict[str, Any]) -> D
 
 
 def handle_setup_choose_resonance(engine: Any, params: Dict[str, Any]) -> Dict[str, Any]:
-    """选择初始残韵"""
+    """获得残韵核心（三种残韵合并后不再选择类型）。
+
+    保留原行动名与 ``resonance_type`` 参数以兼容旧调用/AI/测试：类型只用于回显，
+    不再影响库存；重复调用幂等，不会重复发核心。
+    """
     if engine.state.player is None:
         return {"success": False, "error": "请先分配初始属性"}
     # 出生自带道纹不满足前置；必须先完成初始道纹发现（与发现侧同一口径）。
     if not has_chosen_initial_daowen(engine.state.player):
-        return {"success": False, "error": "选择残韵前必须先发现初始道纹"}
-    if sum(engine.state.resonance.values()) > 0:
-        return {"success": False, "error": "初始残韵已经选择，不能重复选择"}
+        return {"success": False, "error": "获得残韵核心前必须先发现初始道纹"}
+    if engine.state.resonance_core <= 0:
+        engine.state.resonance_core = RESONANCE_CORE_MAX_USES
     rtype = params.get("resonance_type", "")
-    valid = ["转换", "反转", "曲解"]
-
-    if rtype not in valid:
-        return {"success": False, "error": f"只能从{valid}中选择"}
-
-    engine.state.resonance[rtype] = engine.state.resonance.get(rtype, 0) + 1
-
     return {
         "success": True,
-        "action": "选择残韵",
-        "result": {"resonance_type": rtype, "count": engine.state.resonance[rtype]},
+        "action": "获得残韵核心",
+        "result": {"resonance_core": engine.state.resonance_core,
+                   "resonance_type": rtype or None},
         "next_actions": ["setup_choose_region"]
     }

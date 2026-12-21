@@ -79,11 +79,11 @@ def test_zhenshi_option2_memory_and_resonance():
     """正常路径：贴符加固——失忆1(杀伐)+获反转残韵+15碎片。"""
     e = _engine("zs2")
     assert "杀伐" in e.state.player.dao_wen
-    res0 = e.state.resonance.get("反转", 0)
+    e.state.resonance_core = 1
     r = _resolve(e, "镇尸棺材钉", 2, daowen_names=["杀伐"])
     assert r["success"], r
     assert "杀伐" not in e.state.player.dao_wen, "失忆应移除杀伐"
-    assert e.state.resonance.get("反转", 0) == res0 + 1
+    assert e.state.resonance_core == 2
 
 
 def test_zhenshi_option2_missing_daowen_rejected():

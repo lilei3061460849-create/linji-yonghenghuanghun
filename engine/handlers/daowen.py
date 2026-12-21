@@ -825,15 +825,24 @@ class DaowenHandlersMixin:
         actor = refs.get(actor_ref)
         if actor is None:
             return {"success": False, "error": f"找不到actor_ref: {actor_ref}"}
-        # 施法者残韵库存：玩家侧兼容 State.resonance；守擂者等非玩家轮回者严格用
-        # 自己实体级的 resonance（真实准备量，无则 0）。绝不回落借他人的库存——
-        # 「有就有，没有就没有」，不给没准备的对手塞残韵。
+        # 施法者残韵核心耐久：玩家侧经 State.resonance_core，守擂者等非玩家轮回者
+        # 严格用自己实体级核心（真实准备量，无则 0）。绝不回落借他人的库存——
+        # 「有就有，没有就没有」，不给没准备的对手塞残韵。三种残韵合并后类型只决定
+        # 变化方向，统一消耗核心耐久。
         if actor is self.state.player:
-            stock = self.state.resonance
+            stock = self.state.resonance_core
         else:
-            stock = getattr(actor, "resonance", None) or {}
-        if not isinstance(stock, dict) or stock.get(rtype, 0) <= 0:
-            return {"success": False, "error": f"没有可用的{rtype}残韵（当前：{stock}）"}
+            stock = getattr(actor, "resonance_core", None)
+            if stock is None:
+                # 兼容旧桩/旧调用：类型→数量 dict。
+                _legacy = getattr(actor, "resonance", None) or {}
+                stock = _legacy.get(rtype, 0) if isinstance(_legacy, dict) else 0
+        try:
+            stock = int(stock)
+        except (TypeError, ValueError):
+            stock = 0
+        if stock <= 0:
+            return {"success": False, "error": f"没有可用的残韵核心耐久（当前：{stock}）"}
 
         player = self.state.player
         if not player:
@@ -865,8 +874,12 @@ class DaowenHandlersMixin:
         if capacity_error:
             return {"success": False, "error": capacity_error}
 
-        # 路径与持有者均已确认，此时才消耗（规则1：未生效不消耗）
-        stock[rtype] = stock[rtype] - 1
+        # 路径与持有者均已确认，此时才消耗（规则1：未生效不消耗）。
+        # 玩家的核心在 State.relics，其它轮回者在实体级 relics——与读取侧同一池。
+        if actor is self.state.player:
+            self.state.resonance_core = stock - 1
+        else:
+            actor.resonance_core = stock - 1
 
         dest = result["target"]
         holder_changed = self._permanently_convert_daowen(holder, source, dest)
@@ -933,7 +946,7 @@ class DaowenHandlersMixin:
             "granted_daowen": dest if granted else None,
             "actor": actor.name,
             "second_target_log": second_log,
-            "resonance_remaining": dict(stock)
+            "resonance_remaining": stock - 1
         }
         if redemption:
             payload["redemption"] = redemption
@@ -1081,12 +1094,11 @@ class DaowenHandlersMixin:
 
     @ACTION_REGISTRY.action("derive_daowen", group="daowen",
                             allowed_phases=("in_combat",),
-                            note="局内0出手衍生行动；代价【转换】×1+血限2+灵魂碎片3")
+                            note="局内0出手衍生行动；代价残韵核心耐久1+属性点2")
     def _action_derive_daowen(self, params: dict) -> dict:
         """局内【衍生】行动（占0次主动出手，不结束回合）。
 
-        母本道纹 → 支付【转换】×1 + 血限2 + 灵魂碎片3 → 【发现】一种衍生道纹。
-        衍生改在战斗中使用，作为独立的 0 出手行动；代价不变。
+        母本道纹 → 支付残韵核心耐久1 + 属性点2 → 【发现】一种衍生道纹。
         """
         state = self.state
         if self._pending_derivative(state):
@@ -1107,22 +1119,18 @@ class DaowenHandlersMixin:
         if not unowned:
             return {"success": False,
                     "error": f"母本【{parent}】的衍生道纹已全部持有，无需再衍生"}
-        if state.resonance.get(derivative_rules.DERIVE_RESONANCE, 0) < derivative_rules.DERIVE_RESONANCE_COST:
-            return {"success": False, "error": "衍生发现需要【转换】残韵×1"}
-        if state.shards < derivative_rules.DERIVE_SHARD_COST:
-            return {"success": False, "error": "衍生发现需要灵魂碎片3"}
-        if recipient.blood_limit <= derivative_rules.DERIVE_BLOOD_LIMIT_COST:
-            return {"success": False, "error": "血限不足以支付衍生发现的血限2"}
+        if state.resonance_core < derivative_rules.DERIVE_CORE_COST:
+            return {"success": False, "error": "衍生发现需要残韵核心耐久1"}
+        if state.attribute_points < derivative_rules.DERIVE_ATTRIBUTE_COST:
+            return {"success": False, "error": "衍生发现需要属性点2"}
         if len(recipient.acquired_daowen) >= recipient.daowen_capacity:
             return {"success": False,
                     "error": (f"【{recipient.name}】没有空余死者之页承载新的衍生道纹；"
                               "每个衍生道纹独立占用 1 张死者之页")}
 
         # 全部前置条件通过后才付费（不生效不扣费）。
-        state.resonance[derivative_rules.DERIVE_RESONANCE] -= derivative_rules.DERIVE_RESONANCE_COST
-        state.shards -= derivative_rules.DERIVE_SHARD_COST
-        self._pay_derivative_blood_limit(
-            recipient, derivative_rules.DERIVE_BLOOD_LIMIT_COST, source="衍生发现")
+        state.resonance_core = state.resonance_core - derivative_rules.DERIVE_CORE_COST
+        state.attribute_points -= derivative_rules.DERIVE_ATTRIBUTE_COST
         choices = self._offer_derivative_choices(recipient, parent, source="衍生发现")
         state.pending_derivative_choices = choices
         state.pending_derivative_parent = parent
@@ -1130,33 +1138,32 @@ class DaowenHandlersMixin:
         return {"success": True, "action": "衍生发现",
                 "result": {"parent": parent, "recipient": recipient.name,
                            "choices": list(choices),
-                           "cost": "【转换】×1、血限2、灵魂碎片3",
+                           "cost": "残韵核心耐久1、属性点2",
                            "next_actions": ["choose_derivative_daowen",
                                             "refresh_derivative_choices"]}}
 
     @ACTION_REGISTRY.action("refresh_derivative_choices", group="daowen",
                             allowed_phases=("in_combat",),
-                            note="局内0出手；重新支付血限2刷新衍生选项")
+                            note="局内0出手；重新支付属性点2刷新衍生选项")
     def _action_refresh_derivative_choices(self, params: dict) -> dict:
-        """局内 0 出手：对本次结果不满意，重新支付血限2，刷新 3 个未持有选项。"""
+        """局内 0 出手：对本次结果不满意，重新支付属性点2，刷新 3 个未持有选项。"""
         state = self.state
         if not self._pending_derivative(state):
             return {"success": False, "error": "当前没有待选择的衍生发现"}
         recipient = self._derivative_recipient(getattr(state, "pending_derivative_recipient", ""))
         if recipient is None:
             return {"success": False, "error": "衍生发现的接收者已离场"}
-        if recipient.blood_limit <= derivative_rules.REFRESH_BLOOD_LIMIT_COST:
-            return {"success": False, "error": "血限不足以支付刷新选项的血限2"}
+        if state.attribute_points < derivative_rules.REFRESH_ATTRIBUTE_COST:
+            return {"success": False, "error": "属性点不足以支付刷新选项的属性点2"}
         parent = getattr(state, "pending_derivative_parent", "")
         if not derivative_rules.pool_of(parent):
             return {"success": False, "error": f"母本【{parent}】没有衍生道纹池"}
-        self._pay_derivative_blood_limit(
-            recipient, derivative_rules.REFRESH_BLOOD_LIMIT_COST, source="衍生刷新")
+        state.attribute_points -= derivative_rules.REFRESH_ATTRIBUTE_COST
         choices = self._offer_derivative_choices(recipient, parent, source="衍生刷新")
         state.pending_derivative_choices = choices
         return {"success": True, "action": "刷新衍生选项",
                 "result": {"parent": parent, "recipient": recipient.name,
-                           "choices": list(choices), "cost": "血限2"}}
+                           "choices": list(choices), "cost": "属性点2"}}
 
     @ACTION_REGISTRY.action("choose_derivative_daowen", group="daowen",
                             allowed_phases=("in_combat",),

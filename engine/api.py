@@ -3886,7 +3886,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "friends": [self._serialize_entity_full(f) for f in s.friends],
             "employees": [self._serialize_entity_full(e) for e in s.employees],
             "relics": [r.to_dict() for r in s.relics],
-            "resonance": dict(s.resonance),
+            "resonance_core": s.resonance_core,
             "shards": s.shards,
             "shards_peak": s.shards_peak,
             "death_book_wisdom": list(s.death_book_wisdom),
@@ -4157,11 +4157,19 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         challenger_player = self.state.player
         opponent_side = self._restore_side_from_snapshot(candidate_snapshot)
         opponent_leader = next((e for e in opponent_side if e.entity_type == "轮回者"), None)
-        # 残韵是轮回者**局外准备**的资源；封存快照顶层把主人的残韵完整记载。
-        # 守擂者同为轮回者，应带上自己真实准备的残韵（哪怕为 0），而非清空或凭空充能——
+        # 残韵核心是轮回者**局外准备**的资源；封存快照顶层把主人的核心耐久完整记载。
+        # 守擂者同为轮回者，应带上自己真实准备的核心（哪怕为 0），而非清空或凭空充能——
         # 这样「有就有，没有就没有」，才不会给没准备的对手塞残韵。
         if opponent_leader is not None:
-            opponent_leader.resonance = dict(candidate_snapshot.get("resonance") or {})
+            _core = candidate_snapshot.get("resonance_core")
+            if _core is None:
+                # 兼容旧快照：类型→数量 dict 折算成核心耐久（封顶3）。
+                _legacy = candidate_snapshot.get("resonance") or {}
+                try:
+                    _core = sum(int(v) for v in dict(_legacy).values())
+                except (TypeError, ValueError):
+                    _core = 0
+            opponent_leader.resonance_core = _core or 0
 
         self.state.enemies = opponent_side
         self.combat.clear_action_carry()

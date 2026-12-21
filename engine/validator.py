@@ -513,14 +513,14 @@ class RuleValidator:
         """检查残韵是否可用"""
         if action.get("action") == "use_resonance":
             rtype = action.get("params", {}).get("resonance_type", "")
-            if state.resonance.get(rtype, 0) <= 0:
+            if state.resonance_core <= 0:
                 if not self._is_exception("残韵", f"use_{rtype}"):
                     return {
                         "severity": "error",
-                        "rule_name": "残韵不足",
-                        "rule_text": "没有可用的残韵无法使用",
-                        "violation_description": f"尝试使用{rtype}残韵，但数量为0",
-                        "context": {"type": rtype, "available": state.resonance}
+                        "rule_name": "残韵核心耐久不足",
+                        "rule_text": "没有可用的残韵核心耐久无法使用",
+                        "violation_description": f"尝试使用{rtype}残韵，但核心耐久为0",
+                        "context": {"type": rtype, "available": state.resonance_core}
                     }
         return None
     

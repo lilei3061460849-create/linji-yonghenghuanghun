@@ -1,7 +1,7 @@
-"""事件拒绝选项 → 随机残韵（DM 裁定 2026-09-10，用户：「用其他道纹解决」）。
+"""事件拒绝选项 → 残韵核心耐久+1（DM 裁定 2026-09-10，用户：「用其他道纹解决」）。
 
 口径：真拒绝（_is_reject_option_text：含 REJECT_OPTION_KEYWORDS 或「拒绝：」前缀）
-且结算成功 → 引擎 dice 随机授予 转换/反转/曲解 之一入 State.resonance。
+且结算成功 → 残韵核心耐久+1（封顶3）。三种残韵合并后不再随机类型。
 带代价的「拒绝改造」类选项不算拒绝。
 """
 import tempfile
@@ -32,31 +32,40 @@ def _stage_event(e, options):
     e.event_pool.current = "测试事件"
 
 
-def test_reject_grants_random_resonance():
+def test_reject_grants_core_durability():
     e = _engine()
-    before = dict(e.state.resonance)
+    e.state.resonance_core = 1
     _stage_event(e, ["拒绝：什么都不要"])
     r = e.execute_action("resolve_event", {"event": "测试事件", "option_id": 1})
     assert r.get("success")
-    after = e.state.resonance
-    gained = {k: after.get(k, 0) - before.get(k, 0) for k in ("转换", "反转", "曲解")}
-    assert sum(gained.values()) == 1, f"应恰获得一种残韵，实际 {gained}"
-    assert any("拒绝奖励" in a for a in r["result"]["applied"])
+    assert e.state.resonance_core == 2
+    assert any("残韵核心耐久+1" in a for a in r["result"]["applied"])
 
 
 def test_reject_grant_deterministic_per_seed():
-    """同 seed 同选项 → 同一种残韵（随机走引擎 dice，可复现）。"""
-    kinds = set()
+    """同 seed 同选项 → 同一条奖励文案（合并后不含随机类型）。"""
+    msgs = set()
     for _ in range(2):
         e = _engine(seed=77)
+        e.state.resonance_core = 1
         _stage_event(e, ["拒绝：什么都不要"])
         r = e.execute_action("resolve_event", {"event": "测试事件", "option_id": 1})
-        kinds.add(next(a for a in r["result"]["applied"] if "拒绝奖励" in a))
-    assert len(kinds) == 1, f"同 seed 应抽到同一种：{kinds}"
+        msgs.add(next(a for a in r["result"]["applied"] if "拒绝奖励" in a))
+    assert len(msgs) == 1, f"同 seed 应得到同一文案：{msgs}"
+
+
+def test_reject_reward_caps_at_three():
+    """耐久封顶3：已满时拒绝奖励不溢出。"""
+    e = _engine()
+    e.state.resonance_core = 3
+    _stage_event(e, ["拒绝：什么都不要"])
+    r = e.execute_action("resolve_event", {"event": "测试事件", "option_id": 1})
+    assert r.get("success")
+    assert e.state.resonance_core == 3
 
 
 def test_region_events_share_the_same_reject_reward_rule():
-    """罪孽都市与龙心谷的专属事件也必须走全局拒绝→随机残韵规则。"""
+    """罪孽都市与龙心谷的专属事件也必须走全局拒绝→残韵核心耐久+1规则。"""
     cases = (
         ("罪孽都市", "地下角斗场", 3),  # 拒绝下注：无事发生
         ("龙心谷", "断桥余烬", 3),      # 绕桥而行：无事发生
@@ -64,30 +73,24 @@ def test_region_events_share_the_same_reject_reward_rule():
     for region, event_name, option_id in cases:
         e = _engine(seed=17, region=region)
         e.event_pool.current = event_name
-        before = dict(e.state.resonance)
+        e.state.resonance_core = 1
         r = e.execute_action("resolve_event", {
             "event": event_name, "option_id": option_id,
         })
         assert r.get("success"), (region, event_name, r)
-        gained = sum(
-            e.state.resonance.get(k, 0) - before.get(k, 0)
-            for k in ("转换", "反转", "曲解")
-        )
-        assert gained == 1, (region, event_name, r)
+        assert e.state.resonance_core == 2, (region, event_name, r)
         assert any("拒绝奖励" in a for a in r["result"]["applied"])
 
 
 def test_costly_decline_is_not_reject():
-    """「拒绝改造」等带代价选项不算拒绝 → 不授予残韵。"""
+    """「拒绝改造」等带代价选项不算拒绝 → 不授予残韵核心耐久。"""
     e = _engine()
     player = e.state.player
     blood_before, hp_before = player.blood_limit, player.current_hp
-    before = dict(e.state.resonance)
+    before = e.state.resonance_core
     _stage_event(e, ["拒绝改造自己：血限+6，失去1精力"])
     r = e.execute_action("resolve_event", {"event": "测试事件", "option_id": 1})
     assert r.get("success")
     assert (player.blood_limit, player.current_hp) == (blood_before + 6, hp_before + 6)
-    after = e.state.resonance
-    gained = sum(after.get(k, 0) - before.get(k, 0) for k in ("转换", "反转", "曲解"))
-    assert gained == 0, "带代价选项不得触发拒绝奖励"
+    assert e.state.resonance_core == before, "带代价选项不得触发拒绝奖励"
     assert not any("拒绝奖励" in a for a in r["result"]["applied"])

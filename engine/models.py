@@ -346,67 +346,85 @@ def _coerce_relic(value) -> Relic:
 
 
 
-# 残韵遗物件的统一前缀与效果文本。Issue #150 P4：残韵归入遗物——
-# 库存的唯一事实源是持有者遗物池里的这些件，不再有独立 dict/货币。
-RESONANCE_PREFIX = "残韵·"
+# 残韵核心：三种残韵（转换/反转/曲解）合并为**一件有耐久遗物**。
+# 唯一事实源＝持有者遗物池里【残韵核心】的 current_uses（0..3），不再有独立
+# dict/货币。事件奖励改为回复耐久；使用/衍生各消耗 1 点耐久。
+RESONANCE_CORE_NAME = "残韵核心"
+RESONANCE_CORE_MAX_USES = 3
 RESONANCE_TYPES = ("转换", "反转", "曲解")
 
 
-def resonance_relic_name(rtype: str) -> str:
-    return f"{RESONANCE_PREFIX}{rtype}"
+def resonance_core_relic() -> Relic:
+    """残韵核心的标准遗物件（满耐久 3/3）。"""
+    return Relic(
+        name=RESONANCE_CORE_NAME,
+        effect=("残韵核心：经【使用残韵】行动选择一种转化方向（转换/反转/曲解）与目标，"
+                "生效后消耗1点耐久，未生效不消耗；耐久可被事件奖励回复（规则正文·残韵作用）。"),
+        tags=["残韵"],
+        current_uses=RESONANCE_CORE_MAX_USES,
+        max_uses=RESONANCE_CORE_MAX_USES,
+    )
 
 
-def resonance_relic_effect(rtype: str) -> str:
-    return (f"残韵【{rtype}】：经【使用残韵】行动选择转化方向与目标，"
-            f"生效后消耗一件，未生效不消耗（规则正文·残韵作用）。")
+def _resonance_core_object(owner) -> Optional[Relic]:
+    pool = getattr(owner, "relics", None)
+    if pool is None:
+        return None
+    return next((r for r in pool if r.name == RESONANCE_CORE_NAME), None)
+
+
+def get_resonance_core(owner) -> int:
+    """残韵核心当前耐久（0..3）；没有该遗物时返回 0。"""
+    relic = _resonance_core_object(owner)
+    if relic is None or relic.current_uses is None:
+        return 0
+    return max(0, min(RESONANCE_CORE_MAX_USES, int(relic.current_uses)))
+
+
+def set_resonance_core(owner, value: int) -> int:
+    """设置残韵核心耐久（封顶3、不为负）；必要时创建该遗物件。返回设置后的耐久。"""
+    pool = getattr(owner, "relics", None)
+    if pool is None:
+        pool = []
+        setattr(owner, "relics", pool)
+    relic = next((r for r in pool if r.name == RESONANCE_CORE_NAME), None)
+    if relic is None:
+        relic = resonance_core_relic()
+        pool.append(relic)
+    relic.current_uses = max(0, min(RESONANCE_CORE_MAX_USES, int(value)))
+    return relic.current_uses
+
+
+def gain_resonance_core(owner, amount: int = 1) -> int:
+    """回复残韵核心耐久（封顶3），返回回复后的耐久。"""
+    return set_resonance_core(owner, get_resonance_core(owner) + max(0, int(amount)))
 
 
 class ResonanceView(dict):
-    """残韵库存的读写视图：数据源＝owner.relics 中「残韵·X」的件数。
+    """残韵核心的**兼容视图**（旧调用按类型键读写）。
 
-    读＝计数；写（含 +=、=、del、pop、clear、update）＝增删对应遗物件，
-    保证任何入口写入的残韵都真实落到遗物池——不另存第二份库存。
+    事实源＝owner.relics 里【残韵核心】的 current_uses（唯一一份耐久）。三种残韵
+    合并后不再各自计数，本视图把同一份耐久镜像到 转换/反转/曲解 三个键上：
+      - 读任一类型键＝核心耐久；写任一类型键＝设置核心耐久（封顶3）；
+      - 核心耐久为 0 时视图为空（``in`` / ``bool`` 均为假）。
+    新代码请直接用 ``owner.resonance_core``（整数耐久）。
     """
 
     def __init__(self, owner):
         super().__init__()
         self._owner = owner
-        for relic in self._pool():
-            name = str(getattr(relic, "name", "") or "")
-            if name.startswith(RESONANCE_PREFIX) and name[len(RESONANCE_PREFIX):]:
-                rtype = name[len(RESONANCE_PREFIX):]
-                dict.__setitem__(self, rtype, dict.get(self, rtype, 0) + 1)
+        self._mirror()
 
-    def _pool(self) -> list:
-        pool = getattr(self._owner, "relics", None)
-        if pool is None:
-            pool = []
-            setattr(self._owner, "relics", pool)
-        return pool
-
-    @staticmethod
-    def _drop_identity(pool: list, victim) -> None:
-        for index, relic in enumerate(pool):
-            if relic is victim:
-                del pool[index]
-                return
+    def _mirror(self) -> None:
+        dict.clear(self)
+        durability = get_resonance_core(self._owner)
+        if durability > 0:
+            for rtype in RESONANCE_TYPES:
+                dict.__setitem__(self, rtype, durability)
 
     def __setitem__(self, rtype, count) -> None:
-        rtype = str(rtype)
-        need = max(0, int(count))
-        name = resonance_relic_name(rtype)
-        pool = self._pool()
-        held = [relic for relic in pool if str(getattr(relic, "name", "") or "") == name]
-        while len(held) > need:
-            self._drop_identity(pool, held.pop())
-        while len(held) < need:
-            relic = Relic(name=name, effect=resonance_relic_effect(rtype), tags=["残韵"])
-            pool.append(relic)
-            held.append(relic)
-        if need > 0:
-            dict.__setitem__(self, rtype, need)
-        elif rtype in self:
-            dict.__delitem__(self, rtype)
+        set_resonance_core(self._owner, int(count))
+        self._mirror()
 
     def __delitem__(self, rtype) -> None:
         self[str(rtype)] = 0
@@ -421,15 +439,17 @@ class ResonanceView(dict):
         raise KeyError(rtype)
 
     def clear(self) -> None:
-        for rtype in list(self):
-            del self[rtype]
+        set_resonance_core(self._owner, 0)
+        dict.clear(self)
 
     def update(self, *args, **kwargs) -> None:
         incoming = dict(*args, **kwargs)
-        for rtype in [key for key in list(self) if key not in incoming]:
-            del self[rtype]
-        for rtype, count in incoming.items():
-            self[rtype] = count
+        if not incoming:
+            return
+        # 旧调用按类型写入；合并后取最大数量作为核心耐久（兼容旧档多类型各1）。
+        values = [int(v) for v in incoming.values()]
+        set_resonance_core(self._owner, max(values) if values else 0)
+        self._mirror()
 
     def setdefault(self, rtype, default=0):
         if rtype not in self:
@@ -621,20 +641,29 @@ class Entity:
     spells: list[Spell] = field(default_factory=list)
     # 旧存档兼容字段：现行法术系统不读取该字段，法术统一存入 spells。
     armed_spells: list[str] = field(default_factory=list)
-    # 残韵库存＝本角色遗物池中「残韵·X」遗物件的计数视图（Issue #150 P4：
-    # 残韵归入遗物，不设独立类别或专用货币）。读＝计数，写＝增删对应遗物件；
-    # 挑战者（State）与守擂者（实体级）共用同一套机制，绝不互相借库存。
+    # 残韵核心＝本角色遗物池中【残韵核心】的耐久（唯一事实源）。挑战者（State）
+    # 与守擂者（实体级）共用同一套机制，绝不互相借库存。
+    @property
+    def resonance_core(self) -> int:
+        return get_resonance_core(self)
+
+    @resonance_core.setter
+    def resonance_core(self, value: int) -> None:
+        set_resonance_core(self, value)
+
+    # 兼容视图：旧调用按类型键读写，内部映射到同一份核心耐久（见 ResonanceView）。
     @property
     def resonance(self) -> "ResonanceView":
         return ResonanceView(self)
 
     @resonance.setter
     def resonance(self, mapping) -> None:
-        view = ResonanceView(self)
-        for rtype in list(view):
-            del view[rtype]
-        for rtype, count in dict(mapping or {}).items():
-            view[rtype] = count
+        # 旧调用：类型→数量。合并后按总量折算成核心耐久（封顶3）。
+        try:
+            total = sum(int(v) for v in dict(mapping or {}).values())
+        except (TypeError, ValueError):
+            total = 0
+        set_resonance_core(self, total)
     consumables: list[Consumable] = field(default_factory=list)  # 死者之页承载的消耗品持有记录；不新增容量规则。
     relics: list[Relic] = field(default_factory=list)  # 由正文明确授予该角色的随身物品（如防弹插板）
     # 统一 AI 的当前轮回记忆：只属于活着的实体；命零前压缩成遗言后清空。
@@ -1024,7 +1053,8 @@ class Entity:
         for field_name in ("speed_limit", "current_speed", "attack_count", "attack_power",
                            "_speed_change_events"):
             state.pop(field_name, None)
-        # 旧档的独立残韵 dict：读档边界转换成「残韵·X」遗物件（保留数量）。
+        # 旧档的独立残韵 dict（类型→数量）：读档边界合并成【残韵核心】耐久
+        # （按总量折算，封顶3）。新档的残韵只以遗物件存在，没有第二份库存。
         legacy_resonance = state.pop("resonance", None)
         self.__dict__.update(state)
         if legacy_resonance:
@@ -1832,23 +1862,32 @@ class GameState:
     # TacticalAI 一律不读（红线 E：不碰 AI 判断）。
     battle_channel: list[dict] = field(default_factory=list)
 
-    # 残韵库存＝本局遗物池中「残韵·X」遗物件的计数视图（Issue #150 P4：
-    # 残韵归入遗物，不设独立类别或专用货币）。读＝计数，写＝增删对应遗物件。
+    # 残韵核心＝本局遗物池中【残韵核心】的耐久（唯一事实源）。
+    @property
+    def resonance_core(self) -> int:
+        return get_resonance_core(self)
+
+    @resonance_core.setter
+    def resonance_core(self, value: int) -> None:
+        set_resonance_core(self, value)
+
+    # 兼容视图：旧调用按类型键读写，内部映射到同一份核心耐久（见 ResonanceView）。
     @property
     def resonance(self) -> "ResonanceView":
         return ResonanceView(self)
 
     @resonance.setter
     def resonance(self, mapping) -> None:
-        view = ResonanceView(self)
-        for rtype in list(view):
-            del view[rtype]
-        for rtype, count in dict(mapping or {}).items():
-            view[rtype] = count
+        # 旧调用：类型→数量。合并后按总量折算成核心耐久（封顶3）。
+        try:
+            total = sum(int(v) for v in dict(mapping or {}).values())
+        except (TypeError, ValueError):
+            total = 0
+        set_resonance_core(self, total)
 
     def __setstate__(self, state) -> None:
-        # 旧 pickle 存档把残韵存成独立 dict 字段；读档边界转换成
-        # 「残韵·X」遗物件（保留数量），此后不再落任何独立库存。
+        # 旧 pickle 存档把残韵存成独立 dict 字段（类型→数量）；读档边界合并成
+        # 【残韵核心】耐久（按总量折算，封顶3），此后不再落任何独立库存。
         legacy = state.pop("resonance", None)
         self.__dict__.update(state)
         if legacy:
@@ -2624,7 +2663,7 @@ class GameState:
                    if not any(getattr(r, "name", "") == n and getattr(r, "kind", "") == "artifact"
                               for r in self.relics)]
             ),
-            "resonance": self.resonance,
+            "resonance_core": self.resonance_core,
             "dragon_hearts": [d.to_dict() for d in self.dragon_hearts],
             "death_book_wisdom": self.death_book_wisdom,
             "death_book_legacies": self.death_book_legacies,

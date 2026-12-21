@@ -53,8 +53,10 @@ def _battle_engine(tmp_path, suffix: str, region: str = "龙心谷") -> GameEngi
         e.execute_action("choose_discovered_relic",
                          {"relic_name": setup["result"]["relic_choices"][0]})
     # 精确结算/法术预算与随机开局遗物无关，清空以隔离无关被动效果。
-    # 残韵已归入遗物（Issue #150 P4）：清的是开局遗物，残韵库存保留。
-    e.state.relics = [r for r in e.state.relics if r.name.startswith("残韵·")]
+    # 残韵核心是库存件（不是随机开局遗物）：清的是开局遗物，核心保留。
+    from engine.models import RESONANCE_CORE_NAME
+    e.state.relics = [r for r in e.state.relics
+                      if r.name.startswith("残韵·") or r.name == RESONANCE_CORE_NAME]
     assert begin_battle(e)["success"]
     assert begin_round(e)["success"]
     p = e.state.player

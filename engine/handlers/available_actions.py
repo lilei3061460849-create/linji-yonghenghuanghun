@@ -17,7 +17,7 @@ from .. import derivatives as derivative_rules
 from ..consumables import WING_MODES
 from ..daowen import DaoWenEngine, PURIFIABLE_COST_KINDS, purifiable_cost_layers
 from ..enums import CombatSubphase, GamePhase, RESOURCE_TYPES, TriggerTiming
-from ..models import Consumable, Entity
+from ..models import Consumable, Entity, RESONANCE_CORE_NAME, RESONANCE_TYPES
 from ..monster_phase_contract import MONSTER_PHASE_SUBMISSION_INSTRUCTION
 from ..world import ALLY_SUGGESTIONS, WorldState
 from ..yaoguai import has_banner as has_yaoguai_banner, owned_yaoguai
@@ -196,9 +196,9 @@ class AvailableActionsMixin:
                                 "params_schema": {
                                     "daowen_name": list(self.state.pending_initial_daowen_choices)}})
                 return {"phase": GamePhase.SETUP.value, "actions": actions}
-            if not self.state.resonance:
+            if self.state.resonance_core <= 0:
                 actions.append({"action_type": "setup_choose_resonance",
-                                "params_schema": {"resonance_type": ["转换", "反转", "曲解"]}})
+                                "params_schema": {"resonance_type": list(RESONANCE_TYPES)}})
             if not self.state.current_region:
                 # 可选副本=已实现且阶级已解锁；无尽模式不设限制
                 actions.append({"action_type": "setup_choose_region",
@@ -726,14 +726,17 @@ class AvailableActionsMixin:
                 "available": True,
                 "caster": spell.get("caster_name"),
                 "note": "协力法术【%s】·取消（仅施法者）：已填入的出手不退" % spell.get("name", "")})
-        if any(value > 0 for value in self.state.resonance.values()):
+        if self.state.resonance_core > 0:
             actions.append({"action_type": "use_resonance", "params_schema": {
-                "resonance_type": [n for n, v in self.state.resonance.items() if v > 0],
+                "resonance_type": list(RESONANCE_TYPES),
                 "source_daowen": "道纹名", "target_ref": target_options,
             }})
         # E3：可用遗物统一通过 use_relic 暴露（含原消耗品与有耐久遗物）。
         seen_names = set()
         for item in self.state.held_relics(player):
+            if item.name == RESONANCE_CORE_NAME:
+                # 残韵核心只经【使用残韵】行动消费，不进 use_relic 清单。
+                continue
             custom = custom_resources.get_relic(item.name)
             if custom is not None and custom.spec.get("trigger"):
                 continue
@@ -833,20 +836,20 @@ class AvailableActionsMixin:
             "params_schema": {
                 "source_daowen": derivative_parents or "需先持有母本道纹（杀伐／聚能／再生／召唤）",
                 "recipient": "player（默认）或现存朋友/员工/临时朋友名称或runtime_id",
-                "cost": "【转换】×1 + 血限2 + 灵魂碎片3",
+                "cost": "残韵核心耐久1 + 属性点2",
                 "note": "从该母本衍生池随机列出至多3个未持有选项，随后用 "
                         "choose_derivative_daowen 领取、refresh_derivative_choices 刷新；"
                         "每个衍生道纹独立占1张死者之页",
             },
             "available": bool(derivative_parents)
-                         and self.state.resonance.get(derivative_rules.DERIVE_RESONANCE, 0)
-                         >= derivative_rules.DERIVE_RESONANCE_COST
-                         and self.state.shards >= derivative_rules.DERIVE_SHARD_COST
-                         and player.blood_limit > derivative_rules.DERIVE_BLOOD_LIMIT_COST
+                         and self.state.resonance_core
+                         >= derivative_rules.DERIVE_CORE_COST
+                         and self.state.attribute_points
+                         >= derivative_rules.DERIVE_ATTRIBUTE_COST
                          and len(player.acquired_daowen) < player.daowen_capacity
                          and not getattr(self.state, "pending_derivative_choices", []),
-            "note": "局内【衍生】：占0次主动出手、不结束回合；代价【转换】×1＋血限2＋灵魂碎片3。"
-                    "刷新选项另付血限2；领取／刷新／放弃也都不占出手",
+            "note": "局内【衍生】：占0次主动出手、不结束回合；代价残韵核心耐久1＋属性点2。"
+                    "刷新选项另付属性点2；领取／刷新／放弃也都不占出手",
         })
         return {"phase": subphase, "round": self.state.current_round,
                 "duel_turn": self.state.duel_turn,

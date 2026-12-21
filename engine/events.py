@@ -466,7 +466,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         # 选项3"掩埋龙骨"落入通用"无事发生"分支。
 
     # ---- 乱葬岗（二阶）专属事件 ----
-    from .models import Relic, Consumable
+    from .models import Relic, Consumable, gain_resonance_core
 
     def _grant_item(name, effect, kind="relic"):
         if kind == "consumable":
@@ -521,8 +521,8 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
                 return {"applied": [], "instructions": [], "error": "失忆1必须用daowen_names指定1种持有的道纹"}
             player.forget_for_cost(names[0])
             applied.append(f"失忆1：失去{names[0]}")
-            engine.state.resonance["反转"] = engine.state.resonance.get("反转", 0) + 1
-            applied.append("获得残韵·反转×1")
+            _core = gain_resonance_core(engine.state, 1)
+            applied.append(f"残韵核心耐久+1（当前{_core}/3）")
             engine.state.shards += 15
             applied.append("获得15碎片")
             return {"applied": applied, "instructions": instructions}
@@ -626,12 +626,10 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         engine.state.shards += 20
         applied.append("获得20碎片")
     if event_name == "遗忘书屋" and text.startswith("阅读《自我剖析》"):
-        resonance_type = params.get("resonance_type")
-        if resonance_type not in ("转换", "反转", "曲解"):
-            return {"applied": [], "instructions": [], "error": "必须用resonance_type显式选择一种残韵"}
+        # 三种残韵合并为残韵核心：不再需要选择类型，统一回复耐久+1。
         _pay_numeric("枯竭", 1)
-        engine.state.resonance[resonance_type] = engine.state.resonance.get(resonance_type, 0) + 1
-        return {"applied": ["枯竭1", f"获得{resonance_type}残韵"], "instructions": []}
+        _core = gain_resonance_core(engine.state, 1)
+        return {"applied": ["枯竭1", f"残韵核心耐久+1（当前{_core}/3）"], "instructions": []}
     if event_name in {"手术", "恶魔医务室"} and text.startswith("强制移植"):
         refs = {f"friend:{i}": entity for i, entity in enumerate(engine.state.friends) if entity.is_alive}
         refs.update({f"employee:{i}": entity for i, entity in enumerate(engine.state.employees) if entity.is_alive})
@@ -861,11 +859,10 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
     # 血限+X
     for m in re.finditer(r'\[?血限\]?\s*\+\s*(\d+)', text):
         x = int(m.group(1)); player.blood_limit += x; player.current_hp += x; applied.append(f"血限+{x}")
-    # 获得残韵
-    for rtype in ["曲解", "反转", "转换"]:
-        if rtype in text and ('残韵' in text or '获得' in text):
-            engine.state.resonance[rtype] = engine.state.resonance.get(rtype, 0) + 1
-            applied.append(f"获得{rtype}残韵")
+    # 获得残韵 → 残韵核心耐久+1（三种残韵合并，事件奖励统一回复耐久）
+    if "残韵" in text:
+        _core = gain_resonance_core(engine.state, 1)
+        applied.append(f"残韵核心耐久+1（当前{_core}/3）")
     # 明确失去/销毁当前遗物：严格使用预检过的relic_name，不得默认弹出最后一件。
     if "销毁一件当前遗物" in text or "失去一件当前遗物" in text:
         relic_name = params["relic_name"]

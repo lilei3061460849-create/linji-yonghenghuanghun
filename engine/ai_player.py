@@ -522,10 +522,10 @@ class PlaceholderBackend(AIBackend):
                     "blood_points": 10,
                     "mana_points": 6
                 }, "默认开局分配")
-            if not inner.get("resonance"):
+            if not inner.get("resonance_core"):
                 return AIDecision("setup_choose_resonance", {
                     "resonance_type": "转换",
-                }, "选择初始残韵")
+                }, "获得残韵核心")
             if not inner.get("current_region"):
                 region, why = pick_region_by_synergy(inner)
                 return AIDecision("setup_choose_region", {

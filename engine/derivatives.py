@@ -2,10 +2,10 @@
 
 （【衍生道纹】核心规则）：
 
-    母本道纹 → 支付【转换】×1 + 血限2 + 灵魂碎片3 →
+    母本道纹 → 支付残韵核心耐久1 + 属性点2 →
     从该母本的衍生道纹池中【发现】一种衍生道纹获取。
 
-- 每个衍生道纹独立占用 1 张死者之页；不满意可重新支付血限2刷新选项。
+- 每个衍生道纹独立占用 1 张死者之页；不满意可重新支付属性点2刷新选项。
 - 衍生道纹严格受限于母本道纹的法则领域，不可跨界产生其它道纹的法则效果；
   本质是法则内部的收益置换：改支付途径，或牺牲灵活性／安全性／适用性，
   换更高数值汇率或特殊机制。
@@ -24,11 +24,11 @@ from .daowen_contracts import DaoWenContract
 
 
 # 一次衍生发现／刷新的代价（局内 0 出手行动，按《规则正文》原文口径）。
-DERIVE_RESONANCE = "转换"
-DERIVE_RESONANCE_COST = 1
-DERIVE_BLOOD_LIMIT_COST = 2
-DERIVE_SHARD_COST = 3
-REFRESH_BLOOD_LIMIT_COST = 2
+# 2026-12-21 用户裁定：三种残韵合并为【残韵核心】，衍生的【转换】×1 改为核心耐久1，
+# 血限2 改为属性点2；刷新同样改为属性点2。
+DERIVE_CORE_COST = 1         # 残韵核心耐久
+DERIVE_ATTRIBUTE_COST = 2    # 属性点
+REFRESH_ATTRIBUTE_COST = 2   # 刷新选项的属性点
 DISCOVERY_OPTION_COUNT = 3  # 发现＝从随机抽取的 3 个未持有选项中选择 1 个
 
 

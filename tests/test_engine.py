@@ -96,9 +96,9 @@ def test_setup():
     print(f"  ✓ 显式选择初始道纹【{choices[0]}】，旧接口不能改写")
 
     result = engine.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
-    assert result["success"], f"残韵选择失败: {result}"
-    assert engine.state.resonance.get("反转", 0) == 1, "残韵计数错误"
-    print("  ✓ 残韵选择正确")
+    assert result["success"], f"残韵核心获得失败: {result}"
+    assert engine.state.resonance_core == 3, "残韵核心耐久错误"
+    print("  ✓ 残韵核心获得正确（耐久3/3）")
 
     result = _choose_region(engine, "扭曲都市")
     assert result["success"], f"副本选择失败: {result}"
@@ -1360,7 +1360,7 @@ def test_shuwu_codex_grants_20_shards():
 def test_shuwu_option_ids_match_document_order():
     """选项号契约：解析出来的 option_id 必须与条文列出顺序一致。
 
-    《自我剖析》必须要求显式 resonance_type（残韵三选一不允许随机），
+    《自我剖析》不再需要选残韵类型（三种残韵合并为残韵核心），统一回复耐久+1；
     《禁忌法典》不需要残韵。
     """
     engine = GameEngine(db_path="/tmp/linji_tests/test_shuwu_ids.db", rng_seed=7)
@@ -1372,8 +1372,10 @@ def test_shuwu_option_ids_match_document_order():
     finish_initial_daowen(engine)
     engine.state.phase = "pre_battle"
     engine.event_pool.current = "遗忘书屋"
-    missing = engine.execute_action("resolve_event", {"event": "遗忘书屋", "option_id": 2})
-    assert not missing["success"] and "resonance_type" in missing["error"]
+    engine.state.resonance_core = 1
+    result = engine.execute_action("resolve_event", {"event": "遗忘书屋", "option_id": 2})
+    assert result["success"], result
+    assert engine.state.resonance_core == 2
 if __name__ == "__main__":
     # 手工维护的测试清单容易与文件内容脱节（曾经引用已删除的 test_flying_and_split，
     # 直跑直接 NameError）。统一交给 pytest 收集，避免第二份"该跑哪些测试"的真相。
