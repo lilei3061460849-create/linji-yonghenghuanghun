@@ -1171,14 +1171,20 @@ class Entity:
 
     @property
     def attribute_points_total(self) -> int:
-        """【聚能】不受战斗期间临时面板变化影响。"""
-        if self.earned_attribute_points is not None:
-            return self.earned_attribute_points
+        """面板折算属性点：⌈血限/6⌉ + 2×法限（规则正文：属性点按面板折算计算）。
+
+        【聚能】、命零20%奖励等统一读取当前血限/法限面板折算；玩家在属性点池里
+        兑换血限或法限后即时反映在面板折算里，不再被开局 `earned_attribute_points` 记账锁死。
+        """
         try:
-            blood = int(self.blood_limit)
+            blood = max(0, int(self.blood_limit))
         except (TypeError, ValueError):
             blood = 0
-        return 2 * int(self.mana_limit or 0) + int(round(blood / 6))
+        try:
+            mana = max(0, int(self.mana_limit))
+        except (TypeError, ValueError):
+            mana = 0
+        return math.ceil(blood / 6) + 2 * mana
 
     def promote_action_carry(self) -> int:
         """回始时把上回合跳过保存的结转升格为本回合有效预算。"""

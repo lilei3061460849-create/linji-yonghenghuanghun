@@ -2991,6 +2991,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         【血翼／烬翼·立刻逃跑】的遗物效果。旧的独立「逃跑」行动入口已删除
         （2026-12-07 用户裁定），脱离战斗不得再有第二条玩家路径。
         """
+        # 正文只规定敌方逃走不给属性点；本场已被命零的怪物在玩家脱战时照常结算奖励。
+        reward_total, death_rewards = self.combat.disengage_kill_rewards()
         self.combat.clear_action_carry()
         self.state.enemies.clear()
         self.state.temp_friends.clear()
@@ -3009,7 +3011,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         # 「pre_battle + await_round_end」这种不存在的组合，继续交 round_end
         # 而被判「只能在战斗中执行」（2026-12-07 【逃离】接入后暴露）。
         self.state.combat_subphase = ""
-        return {"note": "本场战斗结束，未击败任何怪物，不产生击杀属性点奖励", "reason": reason}
+        note = (f"本场战斗结束（脱战）；本场已命零怪物结算属性点奖励{reward_total}"
+                if death_rewards else "本场战斗结束，未击败任何怪物，不产生击杀属性点奖励")
+        return {"note": note, "reason": reason,
+                "attribute_point_reward": reward_total, "death_rewards": death_rewards}
 
     def _settle_free_crystal_cost(self, target: Entity, cost_type: str, amount: int) -> dict:
         """自由结晶：强制目标付出指定代价共计 amount。

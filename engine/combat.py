@@ -516,6 +516,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         hook = getattr(self, "_disengage_hook", None)
         if hook is not None:
             return hook(reason=reason)
+        reward_total, death_rewards = self.disengage_kill_rewards()
         self.clear_action_carry()
         self.state.enemies.clear()
         self.state.temp_friends.clear()
@@ -527,7 +528,39 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             ally.has_retreated = False
         self.state.phase = "pre_battle"
         self.state.combat_subphase = ""
-        return {"note": "本场战斗结束，未击败任何怪物，不产生击杀属性点奖励", "reason": reason}
+        note = (f"本场战斗结束（脱战）；本场已命零怪物结算属性点奖励{reward_total}"
+                if death_rewards else "本场战斗结束，未击败任何怪物，不产生击杀属性点奖励")
+        return {"note": note, "reason": reason,
+                "attribute_point_reward": reward_total, "death_rewards": death_rewards}
+
+    def disengage_kill_rewards(self) -> tuple[int, list[dict]]:
+        """玩家脱战（【逃离】/血翼等）前结算本场已命零怪物的属性点奖励。
+
+        正文「敌方一侧逃离不给[属性点]」针对的是**逃走／未命零**的怪物，不是玩家已击杀的怪物；
+        过滤条件与战终命零公式一致：已命零且非雕塑／救赎／癌变／还债／永久离场，
+        每只发 ceil(attribute_points_total × 20%)，进入统一属性点池 state.attribute_points。
+        本方法只计算并把奖励记入池中，不清场（由调用方清理 enemies）。
+        """
+        total = 0
+        rewards: list[dict] = []
+        for monster in self.state.enemies:
+            if (monster.is_alive or monster.is_departed or monster.is_sculptured
+                    or monster.removed_without_kill or monster.is_proliferated
+                    or monster.is_debt_bound):
+                continue
+            reward = math.ceil(int(monster.attribute_points_total) * 0.2)
+            total += reward
+            death_parent = normalize_context(getattr(monster, "_death_ctx", None))
+            reward_ctx = make_context(
+                timing="escape", source="命零属性点奖励", source_type="system",
+                target=monster, mechanic="combat_resolution", subtype="death_attribute_point_reward",
+                amount=reward, tags={"death", "attribute_points", "disengage"},
+                parent_event_id=death_parent.event_id if death_parent else None,
+            )
+            rewards.append({"name": monster.name, "reward": reward, "ctx": reward_ctx.to_dict()})
+        if total:
+            self.state.attribute_points += total
+        return total, rewards
 
     # ==================== 【逃离】（先天道纹，2026-12-07 用户裁定）====================
     def enemy_top_mana_limit(self, escaper: Entity) -> int:
