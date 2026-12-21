@@ -69,7 +69,8 @@ def run(region: str = "龙心谷", seed: int = 7, battles: int = 3) -> list[str]
         action_count=player.action_count,
         shards=engine.state.shards,
         daowen_options=daowen_options, daowen_pick=daowen_pick,
-        resonance="反转", relic_options=relic_options, relic_pick=starter,
+        resonance=f"{engine.state.resonance_core}/3",
+        relic_options=relic_options, relic_pick=starter,
         region=region,
     ))
 

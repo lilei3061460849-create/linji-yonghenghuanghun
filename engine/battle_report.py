@@ -96,7 +96,7 @@ def format_setup_discovery(
     shards: int,
     daowen_options: list[str],
     daowen_pick: str,
-    resonance: str,
+    resonance: str,   # 残韵核心耐久（如 "3/3"）；三种残韵合并后不再选类型
     relic_options: list[str],
     relic_pick: str,
     region: str = "",
@@ -118,7 +118,7 @@ def format_setup_discovery(
          f"＝{blood_limit}/{mana_limit}，出手{action_count}｜碎片{shards}"),
         f"遗物发现：候选〔{'、'.join(relic_opts)}〕→选择【{relic_pick}】",
         f"初始道纹发现：候选〔{'、'.join(dao_opts)}〕→选择【{daowen_pick}】",
-        f"残韵：{resonance}",
+        f"残韵核心：{resonance}",
     ]
     if region:
         lines.append(f"副本：{region}")
