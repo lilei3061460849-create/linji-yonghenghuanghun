@@ -623,7 +623,9 @@ def _entity_from_sheet(engine: GameEngine, sheet: dict[str, Any],
             name=entry["name"], effect=spec["effect"],
             current_uses=int(entry["uses"]), max_uses=int(entry["uses"])))
     if sheet["resonance"]:
-        entity.resonance[sheet["resonance"]] = 1
+        # 残韵核心（耐久3/3）开局即满；角色卡里的「残韵方向」只决定首次
+        # 【使用残韵】的变化方向，不再给额外耐久。
+        entity.resonance_core = 1
     return entity
 
 
