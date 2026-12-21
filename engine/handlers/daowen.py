@@ -204,13 +204,11 @@ class DaowenHandlersMixin:
         duel_error = self._check_duel_turn_or_error(actor)
         if duel_error:
             return duel_error
-        if self.state.phase == "in_combat":
-            if not self.combat.can_act(actor, action_type="use_daowen"):
-                return {"success": False, "error": f"{actor.name}当前无法出手"}
-            budget = self._action_budget_of(actor)
-            if actor.actions_used_this_round >= budget:
-                return {"success": False,
-                        "error": f"{actor.name}本回合出手已用完({actor.actions_used_this_round}/{budget})"}
+        # 战斗内能否行动在此处先拦（死亡/封印暂离/沉溺等）；
+        # 具体消耗几次出手交给下方算出 calc 后的 validate_action_budget 按 calc["action_cost"] 校验，
+        # 避免把基础 0 出手（如【召唤】）误按“出手已用完”拦截。
+        if self.state.phase == "in_combat" and not self.combat.can_act(actor, action_type="use_daowen"):
+            return {"success": False, "error": f"{actor.name}当前无法出手"}
 
         # 调用道纹引擎计算
         # 保留通用第二参数通道；现行【呼唤】只有X（造物数量），不再读取Y。
@@ -277,6 +275,14 @@ class DaowenHandlersMixin:
                 calc["freeze_daowen"] = freeze_choices
         except Exception as e:
             return {"success": False, "error": f"道纹计算失败: {str(e)}"}
+        # 出手预算预检：在选中扣账、法力/代价支付前完成。基础 0 出手（calc["action_cost"] == 0，
+        # 如【召唤】）在普通出手用完后仍可发动；若【迟滞】等带来额外成本则由统一校验拦下。
+        if self.state.phase == "in_combat":
+            budget_cost = int(calc.get("action_cost", 1) or 0)
+            budget_error = self.combat.validate_action_budget(
+                actor, budget_cost, action_type="use_daowen", allow_zero=(budget_cost == 0))
+            if budget_error:
+                return budget_error
         if calc.get("cost_type") == "攻击力":
             return {"success": False, "error": "攻击力已退役，不能作为道纹代价支付"}
         if calc.get("cost_type") == "失忆" and calc.get("cost", 0) > len(actor.dao_wen):
