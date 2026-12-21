@@ -1,7 +1,7 @@
 """手操 2026081311 探灯贾凡复现的引擎回归锁。
 
 1. 同名重复怪 + 封印尸体：declare_evolution 必须命中活着的那只
-2. 「拒绝改造」不是拒绝类：流血/碎片照常，无所求不触发
+2. 「拒绝改造」不是拒绝类：流血/属性点照常，无所求不触发
 3. 备用血泵 / 急救箱 必须走 Entity.heal（癌变记账 + 战终回吐）
 4. 高爆手雷造成15点伤害并降低目标本回合出手预算
 
@@ -113,21 +113,21 @@ def test_evolution_only_corpses_rejected():
 # 2. 拒绝改造 ≠ 拒绝类
 # ========================================================================
 
-def test_refuse_gaizao_applies_bleed_and_shards_without_wushi():
-    """正常路径：医生「拒绝改造」失去生命6（现行代价名：生命）、+8碎片，不记无事发生。"""
+def test_refuse_gaizao_applies_bleed_and_attribute_points_without_wushi():
+    """正常路径：医生「拒绝改造」失去生命6（现行代价名：生命）、+8属性点，不记无事发生。"""
     engine = _engine("doc_happy")
     p = engine.state.player
     p.current_hp = 56
-    engine.state.shards = 97
+    engine.state.attribute_points = 97
     engine.event_pool.current = "医生"
     r = engine.execute_action("resolve_event", {"event": "医生", "option_id": 2})
     assert r["success"], r
     applied = r["result"]["applied"]
     assert "生命6" in applied
-    assert any("碎片" in a for a in applied)
+    assert any("属性点" in a for a in applied)
     assert "无事发生" not in applied
     assert p.current_hp == 50
-    assert engine.state.shards == 105
+    assert engine.state.attribute_points == 105
 
 
 def _resolve_reject(engine, event, option_id):
@@ -178,12 +178,13 @@ def test_wusuoqiu_does_not_fire_on_non_reject_option():
     """边界：非拒绝类选项不给属性点（无所求只认真拒绝）。"""
     engine = _engine("wusuoqiu_nonreject")
     engine.state.relics.append(Relic(name="无所求", effect=""))
+    # 2026-12-21：起始额并入池（25-19-6+20=20）；此处钉死池值，排除开局噪声。
+    engine.state.attribute_points = 100
     pool = engine.state.attribute_points
-    engine.state.shards = 100
     engine.event_pool.current = "祭坛"
     r = engine.execute_action("resolve_event", {"event": "祭坛", "option_id": 1, "x": 1, "multiplier": 1})  # 投资本金1，倍率1
     assert r["success"], r
-    assert engine.state.attribute_points == pool, "非拒绝选项不得给属性点"
+    assert engine.state.attribute_points == pool - 1, "非拒绝选项不得给属性点，但本金照扣"
 
 
 def test_wusuoqiu_points_accumulate_in_pool():
@@ -202,12 +203,13 @@ def test_wusuoqiu_does_not_fire_on_refuse_gaizao():
     """错误对照：持无所求选拒绝改造，不得白给属性点。"""
     engine = _engine("doc_invalid")
     engine.state.relics.append(Relic(name="无所求", effect=""))
+    engine.state.attribute_points = 10
     pool = engine.state.attribute_points
-    engine.state.shards = 10
     engine.event_pool.current = "医生"
     r = engine.execute_action("resolve_event", {"event": "医生", "option_id": 2})
     assert r["success"], r
-    assert engine.state.attribute_points == pool, "拒绝改造不是真拒绝，不给属性点"
+    # 「拒绝改造」本身不是真拒绝（不触发无所求），但选项自带收益8属性点照发。
+    assert engine.state.attribute_points == pool + 8, "拒绝改造不是真拒绝，但自带8属性点收益"
     assert not any("无所求" in a for a in r["result"]["applied"])
 
 

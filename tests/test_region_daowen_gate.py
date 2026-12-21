@@ -108,12 +108,12 @@ def test_all_seven_common_daowen_are_learnable_outside_battle():
 
 
 def test_rejected_monster_daowen_does_not_mutate_player_state():
-    """边界：被拒绝的学习不得改动碎片或已持有道纹。"""
+    """边界：被拒绝的学习不得改动属性点或已持有道纹。"""
     e = _engine("龙心谷")
-    before = (e.state.shards, set(e.state.player.dao_wen))
+    before = (e.state.attribute_points, set(e.state.player.dao_wen))
     r = _learn(e, "蒙蔽")
     assert not r["success"]
-    assert (e.state.shards, set(e.state.player.dao_wen)) == before
+    assert (e.state.attribute_points, set(e.state.player.dao_wen)) == before
 
 
 # ---------- 边界条件 ----------
@@ -128,12 +128,12 @@ def test_first_exclusive_cannot_be_learned_directly():
 
 
 def test_rejected_learning_does_not_consume_or_change_state():
-    """边界：被门禁拒绝时不得改变碎片或玩家道纹。"""
+    """边界：被门禁拒绝时不得改变属性点或玩家道纹。"""
     e = _engine("龙心谷")
-    before = (e.state.shards, set(e.state.player.dao_wen))
+    before = (e.state.attribute_points, set(e.state.player.dao_wen))
     e.execute_action("pre_battle_action",
                      {"sub_action": "学习", "sub": "daowen", "name": "退化"})
-    assert (e.state.shards, set(e.state.player.dao_wen)) == before
+    assert (e.state.attribute_points, set(e.state.player.dao_wen)) == before
 
 
 def test_gate_applies_to_every_region():

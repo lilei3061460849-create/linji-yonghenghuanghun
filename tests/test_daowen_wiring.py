@@ -251,18 +251,18 @@ def test_damage_needle_is_forged_from_dragon_valley_event():
 
 
 def test_anger_needle_is_purchased_from_black_market_event():
-    """黑市事件真实扣除12碎片并发放固定耐久的怒火针。"""
+    """黑市事件真实扣除12属性点并发放固定耐久的怒火针。"""
     engine = _engine("anger_needle_purchase")
     engine.state.phase = "pre_battle"
     engine.state.current_region = "罪孽都市"
-    engine.state.shards = 20
+    engine.state.attribute_points = 20
     engine.event_pool.current = "黑市军火贩"
 
     result = engine.execute_action("resolve_event", {
         "event": "黑市军火贩", "option_id": 3,
     })
     assert result["success"], result
-    assert engine.state.shards == 8
+    assert engine.state.attribute_points == 8  # 20 - 12（怒火针）
     item = next(c for c in engine.state.consumables if c.name == "怒火针")
     assert item.current_uses == item.max_uses == 1
 

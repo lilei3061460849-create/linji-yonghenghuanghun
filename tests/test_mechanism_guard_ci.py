@@ -46,7 +46,7 @@ def test_guard_ignores_comments(tmp_path):
     assert check_migrated_mechanism_guards([str(fake)]) == []
 
 
-def test_guard_scope_covers_combat_shards_and_action_handlers():
+def test_guard_scope_covers_combat_attribute_points_and_action_handlers():
     """覆盖性：战斗分片与 handlers 全在扫描范围内，新增文件不得漏。
 
     这两条覆盖关系以前只写在注释里（"新分片必须自动纳入"），没有任何测试兜底；
@@ -54,12 +54,12 @@ def test_guard_scope_covers_combat_shards_and_action_handlers():
     忘了纳入护栏会立刻红。
     """
     protected = set(_MIGRATION_GUARD_PROTECTED_FILES)
-    shards = {f"engine/combat_parts/{p.name}"
+    attribute_points = {f"engine/combat_parts/{p.name}"
               for p in (ROOT / "engine" / "combat_parts").glob("*.py")}
     handlers = {f"engine/handlers/{p.name}"
                 for p in (ROOT / "engine" / "handlers").glob("*.py")}
-    assert shards, "combat_parts 目录为空，护栏范围断言失效"
+    assert attribute_points, "combat_parts 目录为空，护栏范围断言失效"
     assert handlers, "handlers 目录为空，护栏范围断言失效"
-    assert shards <= protected
+    assert attribute_points <= protected
     assert handlers <= protected
     assert {"engine/api.py", "engine/combat.py", "engine/combat_hooks.py"} <= protected

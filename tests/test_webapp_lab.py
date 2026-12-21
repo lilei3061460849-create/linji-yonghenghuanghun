@@ -69,7 +69,7 @@ def test_rule_mode_custom_loadout_opens_a_real_battle():
         "blood_points": 15, "mana_points": 4,
         "relics": ["叠鳞甲"], "daowen": ["杀伐", "再生", "操纵"],
         "consumables": ["急救箱", {"name": "血翼", "uses": 5}],
-        "shards": 300, "energy": 3, "enemies": ["毒枭", "打手"],
+        "attribute_points": 300, "energy": 3, "enemies": ["毒枭", "打手"],
         "width": 11, "height": 11, "seed": 42, "start_battle": True,
     })
     engine = prepared["engine"]
@@ -79,7 +79,7 @@ def test_rule_mode_custom_loadout_opens_a_real_battle():
     assert _game_relic_names(engine.state.relics) == ["叠鳞甲"]
     assert {item.name: item.current_uses for item in engine.state.consumables} == {
         "急救箱": 2, "血翼": 5}
-    assert engine.state.shards == 300
+    assert engine.state.attribute_points == 300
     assert engine.state.phase == "in_combat"
     assert engine.state.combat_subphase == "await_round_start"
     assert [enemy.name for enemy in engine.state.enemies] == ["毒枭", "打手"]
@@ -157,7 +157,7 @@ def _sheet(name, **overrides):
         "name": name, "mode": "rule", "blood_points": 15,
         "mana_points": 4, "daowen": ["杀伐"],
         "relics": [], "consumables": [], "resonance": "转换",
-        "shards": 20, "energy": 3,
+        "attribute_points": 20, "energy": 3,
     }
     sheet.update(overrides)
     return sheet

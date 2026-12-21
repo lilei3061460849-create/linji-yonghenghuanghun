@@ -41,7 +41,7 @@ def _arena(seed: int = 1):
     engine.state.enemies[:] = engine.state.enemies[:1]
     engine.state.monster_reinforcements = []
     monster = engine.state.enemies[0]
-    monster.shards = 100
+    monster.attribute_points = 100
     monster.dao_wen.clear()
     assert engine.execute_action("round_start", {"relic_choices": {}})["success"]
     hand_priority_to_enemy(engine)
@@ -69,8 +69,8 @@ def _snapshot(engine):
         "round_used": sorted(engine.combat._monster_round_used(monster)),
         "activated": sorted(engine.combat._monster_activated.get(id(monster), set())),
         "x": {key: value.x_value for key, value in monster.dao_wen.items()},
-        "monster_shards": monster.shards,
-        "player_shards": engine.state.shards,
+        "monster_attribute_points": monster.attribute_points,
+        "player_attribute_points": engine.state.attribute_points,
         "player_hp": engine.state.player.current_hp,
         "player_mana": engine.state.player.current_mana,
         "player_shield": engine.state.player.shield,
@@ -127,8 +127,8 @@ def test_repeated_daowen_this_round_is_legal():
     """同回合重复发动同一道纹合法；没有独立攻击字段参与提交。"""
     engine, monster, prepared = _arena()
     actor_ref = next(iter(_actors(prepared)))
-    engine.state.shards = 100
-    monster.shards = 100
+    engine.state.attribute_points = 100
+    monster.attribute_points = 100
     engine.combat._monster_round_used(monster).add("烁金")
     before = _snapshot(engine)
 
@@ -136,7 +136,7 @@ def test_repeated_daowen_this_round_is_legal():
 
     after = _snapshot(engine)
     assert after != before
-    assert engine.state.shards < before["player_shards"]
+    assert engine.state.attribute_points < before["player_attribute_points"]
 
 
 def test_api_level_rejects_retired_attack_field_without_side_effects():
@@ -158,20 +158,20 @@ def test_legal_submission_uses_one_daowen_action_and_can_repeat():
     """合法提交只包含一个道纹对象，依实际代价结算并允许同回合重复。"""
     engine, monster, prepared = _arena()
     actor_ref = next(iter(_actors(prepared)))
-    engine.state.shards = 100
-    monster.shards = 100
+    engine.state.attribute_points = 100
+    monster.attribute_points = 100
     from tests.setup_support import grant_extra_actions
     grant_extra_actions(monster, 1)
 
     first = engine.combat.resolve_monster_phase(
         [_valid_choice(actor_ref)], prepared["result"])
     assert "烁金" in engine.combat._monster_round_used(monster)
-    assert monster.shards == 100
-    assert engine.state.shards == 80
+    assert monster.attribute_points == 100
+    assert engine.state.attribute_points == 80
     assert any(row.get("daowen_activated") == "烁金" for row in first)
 
     prepared_again = engine.combat.prepare_monster_phase()
     second = engine.combat.resolve_monster_phase(
         [_valid_choice(actor_ref)], prepared_again)
     assert any(row.get("daowen_activated") == "烁金" for row in second)
-    assert engine.state.shards == 60
+    assert engine.state.attribute_points == 60

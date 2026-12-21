@@ -50,17 +50,17 @@ def test_zhiren_option1_grant_relic_and_costs():
     assert any("异变3" in a for a in r["result"]["applied"])
 
 
-def test_zhiren_option2_grants_shards_without_retired_dodge_modifier():
-    """抢撒殡钱只支付法限并获碎片，不再附带已废止的闪避限制。"""
+def test_zhiren_option2_grants_attribute_points_without_retired_dodge_modifier():
+    """抢撒殡钱只支付法限并获属性点，不再附带已废止的闪避限制。"""
     e = _engine("zh2")
     player = e.state.player
-    mana_limit, shards = player.mana_limit, e.state.shards
+    mana_limit, attribute_points = player.mana_limit, e.state.attribute_points
 
     result = _resolve(e, "纸人冥婚", 2)
 
     assert result["success"], result
     assert player.mana_limit == mana_limit - 2
-    assert e.state.shards == shards + 25
+    assert e.state.attribute_points == attribute_points + 25
     assert "next_battle_no_dodge" not in e.state.event_modifiers
 
 
@@ -76,7 +76,7 @@ def test_zhenshi_option1_consumable():
 
 
 def test_zhenshi_option2_memory_and_resonance():
-    """正常路径：贴符加固——失忆1(杀伐)+获反转残韵+15碎片。"""
+    """正常路径：贴符加固——失忆1(杀伐)+获反转残韵+15属性点。"""
     e = _engine("zs2")
     assert "杀伐" in e.state.player.dao_wen
     e.state.resonance_core = 1
@@ -116,19 +116,19 @@ def test_xuanmu_option1_no_ally_pay_blood_limit():
     assert any(c.name == "替死鬼" for c in e.state.consumables)
 
 
-def test_xuanmu_option2_costs_life_and_grants_shards():
-    """正常路径：割血点唇——生命18，获得30碎片（按《副本/乱葬岗》条文）。
+def test_xuanmu_option2_costs_life_and_grants_attribute_points():
+    """正常路径：割血点唇——生命18，获得30属性点（按《副本/乱葬岗》条文）。
 
     「附煞/红煞」机制已删除（engine/models.py::DaoWen.sha_qi 仅作旧存档兼容），
     本用例不再断言一个运行期不存在的字段。
     """
     e = _engine("xm3")
     hp0 = e.state.player.current_hp
-    shards0 = e.state.shards
+    attribute_points0 = e.state.attribute_points
     r = _resolve(e, "悬木红煞", 2)
     assert r["success"], r
     assert e.state.player.current_hp == hp0 - 18
-    assert e.state.shards == shards0 + 30
+    assert e.state.attribute_points == attribute_points0 + 30
 
 
 # ---------- 孤坟香案 ----------
@@ -184,10 +184,10 @@ def test_wuming_only_retreat_remains():
     """边界：拜祭退避＝无事发生，不扣资源、不发遗物。"""
     e = _engine("wm2")
     ally = e.state.friends[0]
-    shards0, hp0 = e.state.shards, e.state.player.current_hp
+    attribute_points0, hp0 = e.state.attribute_points, e.state.player.current_hp
     r = _resolve(e, "无名将军墓", 1)
     assert r["success"], r
-    assert e.state.shards == shards0
+    assert e.state.attribute_points == attribute_points0
     assert e.state.player.current_hp == hp0
     assert not any(x.name == "重甲兵躯" for x in ally.relics)
 

@@ -52,7 +52,7 @@ def test_common_module_exports_the_shared_helpers():
     assert callable(common.best_cultivate_tier)
     assert callable(common._resolve_monster_turn_smart)
     assert callable(common.learn_spell_probe_shortcut)
-    # 边界值锁住：6 档碎片梯度是 sim 侧评分的基础，改这里等于改所有对比数据
+    # 边界值锁住：6 档属性点梯度是 sim 侧评分的基础，改这里等于改所有对比数据
     assert common.best_cultivate_tier(150) == (6, 150, 6)
     assert common.best_cultivate_tier(0) == (1, 0, 1)
 

@@ -206,7 +206,7 @@ def test_seal_still_refuses_units_that_are_not_on_the_field():
 
 
 def test_seal_delayed_monster_is_not_an_alt_victory_or_shardless_removal():
-    """延迟中的怪物不写旧版封印离场字段；回场后命零走正常碎片路径。"""
+    """延迟中的怪物不写旧版封印离场字段；回场后命零走正常属性点路径。"""
     engine = _engine("seal_death")
     monster = _monster("回场怪", hp=80)
     engine.state.enemies.append(monster)
@@ -226,7 +226,7 @@ def test_seal_delayed_monster_is_not_an_alt_victory_or_shardless_removal():
     end = engine.execute_action("battle_end", {})
     assert end["success"], end
     assert end["result"]["removed_via_alt_path"] == []
-    assert end["result"]["death_shard_rewards"]
+    assert end["result"]["death_attribute_point_rewards"]
 
 
 def test_sealing_a_target_removes_it_from_later_monster_choices():

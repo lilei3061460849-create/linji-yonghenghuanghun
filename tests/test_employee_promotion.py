@@ -30,7 +30,7 @@ def _new_engine(db_suffix: str) -> GameEngine:
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     setup = engine.execute_action("setup_choose_region", {"region": "罪孽都市"})
     engine.execute_action("choose_discovered_relic", {"relic_name": setup["result"]["relic_choices"][0]})
-    engine.state.shards = 500          # 工资照付，避免欠薪离队干扰
+    engine.state.attribute_points = 500          # 工资照付，避免欠薪离队干扰
     engine.state.energy = 3
     return engine
 

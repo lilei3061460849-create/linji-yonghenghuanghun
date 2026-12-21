@@ -521,16 +521,16 @@ def test_huangfu_spell_mana_payment_uses_gongzui_bus(tmp_path):
 
 
 def test_event_shard_payment_uses_gongzui_bus(tmp_path):
-    """事件的碎片支出同样由共罪名额承担，不再只改轮回者余额。"""
+    """事件的属性点支出同样由共罪名额承担，不再只改轮回者余额。"""
     engine, player, ally, second = _game_with_three_slots(tmp_path)
-    engine.state.shards = 30
-    ally.shards = second.shards = 20
+    engine.state.attribute_points = 30
+    ally.attribute_points = second.attribute_points = 20
 
-    result = resolve_option_effect("失去6[碎片]。", engine, params={})
+    result = resolve_option_effect("失去6[属性点]。", engine, params={})
 
     assert "error" not in result, result
-    assert engine.state.shards == 28
-    assert ally.shards == second.shards == 18
+    assert engine.state.attribute_points == 28
+    assert ally.attribute_points == second.attribute_points == 18
 
 
 def test_active_soil_payment_failure_is_atomic(tmp_path):

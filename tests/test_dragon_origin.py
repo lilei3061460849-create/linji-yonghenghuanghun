@@ -69,12 +69,12 @@ def test_normal_option3_is_reject():
     """正常路径：选项3「掩埋龙骨」无事发生，不改变资源。"""
     engine = _engine("reject")
     _set_event(engine)
-    shards_before = engine.state.shards
+    attribute_points_before = engine.state.attribute_points
     r = _resolve(engine, 3)
     assert r["success"], r
     assert "无事发生" in r["result"]["applied"]
     assert engine.state.dragon_cost_points == 0
-    assert engine.state.shards == shards_before
+    assert engine.state.attribute_points == attribute_points_before
 
 
 # ---------- 边界条件 ----------

@@ -123,13 +123,13 @@ def test_fusha_action_is_removed_in_favor_of_creation_system():
     e.execute_action("choose_discovered_relic", {
         "relic_name": setup["result"]["relic_choices"][0],
     })
-    e.state.shards = 200
+    e.state.attribute_points = 200
 
     result = e.execute_action("pre_battle_action", {"sub_action": "附煞"})
 
     assert not result["success"]
     assert "未知局外行动" in result["error"]
-    assert e.state.shards == 200
+    assert e.state.attribute_points == 200
     assert not e.state.pending_sha_qi_choices
     assert all(not instance.sha_qi for instance in e.state.player.dao_wen.values())
 

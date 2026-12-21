@@ -75,11 +75,11 @@ def test_zhuiqiuzhe_event_option1_hires_real_employee_with_fixed_panel():
     角色面板只保留[血限]/[法限]，对应 副本/龙心谷.md 的「96/2」。
     """
     engine = _new_engine("zqz_hire", region="龙心谷")
-    engine.state.shards = 50
+    engine.state.attribute_points = 50
     engine.event_pool.current = "追求者"
     r = engine.execute_action("resolve_event", {"event": "追求者", "option_id": 1})
     assert r["success"] is True
-    assert engine.state.shards == 40, "应扣除10碎片"
+    assert engine.state.attribute_points == 40, "应扣除10属性点"
     emp = next((e for e in engine.state.employees if e.name == "追求者"), None)
     assert emp is not None
     assert (emp.blood_limit, emp.mana_limit) == (96, 2)  # 速度/攻击面板已随 Issue #150 P3 退役
@@ -96,11 +96,11 @@ def test_zhuiqiuzhe_event_option1_hires_real_employee_with_fixed_panel():
 def test_zhuiqiuzhe_event_option2_queues_forced_monster_next_battle():
     """正常路径：选项2(拿走口粮)必须真实登记到forced_monsters_next_battle，而不是静默丢弃"""
     engine = _new_engine("zqz_food", region="龙心谷")
-    engine.state.shards = 0
+    engine.state.attribute_points = 0
     engine.event_pool.current = "追求者"
     r = engine.execute_action("resolve_event", {"event": "追求者", "option_id": 2})
     assert r["success"] is True
-    assert engine.state.shards == 50
+    assert engine.state.attribute_points == 50
     assert len(engine.state.forced_monsters_next_battle) == 1
     queued = engine.state.forced_monsters_next_battle[0]
     assert queued["name"] == "追求者"

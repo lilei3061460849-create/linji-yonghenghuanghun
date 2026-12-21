@@ -135,7 +135,7 @@ def test_enemy_side_escape_only_removes_that_unit():
 
     2026-12-07 裁定：逃离是人人持有的先天道纹，怪物也会用。它一旦「达成」就把
     整场战斗清空，等于一只怪逃走玩家就脱战——所以敌方一侧达成的语义必须是
-    「该单位离场」（统一【离场】，不视为击杀、不给碎片），战斗继续。
+    「该单位离场」（统一【离场】，不视为击杀、不给属性点），战斗继续。
     """
     engine = _new_engine("enemy_side")
     player = engine.state.player
@@ -155,7 +155,7 @@ def test_enemy_side_escape_only_removes_that_unit():
     assert enemy.is_departed and enemy.removed_without_kill
     assert not enemy.is_alive
     assert enemy.escape_layers == 0
-    # 离场不是击杀：引擎的离场标记就是判据（碎片与胜利判定都读它）。
+    # 离场不是击杀：引擎的离场标记就是判据（属性点与胜利判定都读它）。
     assert enemy.departure_reason == "逃离"
 
 

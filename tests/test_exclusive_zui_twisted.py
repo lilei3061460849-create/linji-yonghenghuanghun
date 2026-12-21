@@ -2,8 +2,8 @@
 罪孽都市（点金/典当/豪夺/假钞）与扭曲都市现行机制，以及逆命筹和退役道纹护栏。原道纹【赌命】已改为遗物【灾厄轮盘】，专项见 test_zui_ledger_migration。
 2026-10-13：【逼债】删除，【典当】顶替其闭环格。
 - 正常：按《副本/罪孽都市.md》《副本/扭曲都市.md》定义结算
-- 边界：碎片不足/无遗物/无碎片/反噬致死/退化归零等
-- 错误：假碎片不足/碎片不足被拒绝
+- 边界：属性点不足/无遗物/无属性点/反噬致死/退化归零等
+- 错误：假属性点不足/属性点不足被拒绝
 """
 import os
 import sys
@@ -43,10 +43,10 @@ def _grant(engine, names):
             DaoWen(name=n, formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
 
 
-def _add_monster(engine, name="靶怪", hp=100, atk=5, shards=0, **kw):
+def _add_monster(engine, name="靶怪", hp=100, atk=5, attribute_points=0, **kw):
     m = Entity(name=name, entity_type="怪物", blood_limit=hp, current_hp=hp,
                  **kw)
-    m.shards = shards
+    m.attribute_points = attribute_points
     engine.state.enemies.append(m)
     return m
 
@@ -68,15 +68,15 @@ def _apply_monster_daowen(engine, caster, name, x, target=None, forget_daowen=No
 
 
 # ==================== 失忆（2026-09-28 由【点金】改名改值；前身【洗劫】已废弃）====================
-# 道纹【失忆】：消耗8X法力 → 直接获得80X真碎片，与伤害彻底脱钩。
-# 旧"血限扣减/印记/清算联动"本版本不存在；状态【洗劫】及其"造成伤害时夺取等量碎片"
+# 道纹【失忆】：消耗8X法力 → 直接获得80X真属性点，与伤害彻底脱钩。
+# 旧"血限扣减/印记/清算联动"本版本不存在；状态【洗劫】及其"造成伤害时夺取等量属性点"
 # 机制**保留**，但已不由道纹发放，只剩【帮派令】在[战始]发放。
 
 
-# 【点金】才是要的道纹（代价：失忆X；获得80X碎片），
+# 【点金】才是要的道纹（代价：失忆X；获得80X属性点），
 # 2026-09-28 那次「改名为失忆 + 改成消耗8X法力」的裁定作废。原用例
-# `test_normal_shiyi_converts_mana_to_shards` 钉的是作废口径，与
-# `tests/test_dianjin_cost.py::test_dianjin_pays_amnesia_not_mana_and_gains_shards`
+# `test_normal_shiyi_converts_mana_to_attribute_points` 钉的是作废口径，与
+# `tests/test_dianjin_cost.py::test_dianjin_pays_amnesia_not_mana_and_gains_attribute_points`
 # 互斥，故删除；现役口径由后者与 `test_boundary_shiyi_insufficient_mana_rejected` 覆盖。
 
 
@@ -85,55 +85,55 @@ def test_boundary_shiyi_insufficient_mana_rejected():
     """边界：法力不够付 8X 时应当被拒绝，而不是半结算。"""
     engine = _setup(mana=15); _grant(engine, ["失忆"])  # 失忆X=2 需 8X=16，15 点不够
     player = engine.state.player
-    _add_monster(engine, shards=20)
-    shard0 = engine.state.shards
+    _add_monster(engine, attribute_points=20)
+    shard0 = engine.state.attribute_points
     r = engine.execute_action("use_daowen", {"daowen_name": "失忆", "x": 2, "target": None})
     assert r["success"] is False
-    assert engine.state.shards == shard0 and player.current_mana == 15
+    assert engine.state.attribute_points == shard0 and player.current_mana == 15
 
 
 # 2026-09-28：【点金】已正式改名为【失忆】，旧名不再接受（避免出现双注册与
 # diff_project_daowen 报警）。如果需要旧存档兼容，可在 use_daowen 层做 alias。
 def test_legacy_dianjin_name_rejected():
     engine = _setup(); _grant(engine, ["失忆"])
-    m = _add_monster(engine, shards=20)
+    m = _add_monster(engine, attribute_points=20)
     r = engine.execute_action("use_daowen", {"daowen_name": "点金", "x": 1, "target": m.name})
     assert r["success"] is False, "旧名【点金】已废弃，必须用新名【失忆】"
 
 
-def test_xijie_status_still_steals_shards_on_damage():
-    """状态【洗劫】机制保留：直接挂状态（帮派令口径）后，造成伤害仍夺等量碎片。"""
+def test_xijie_status_still_steals_attribute_points_on_damage():
+    """状态【洗劫】机制保留：直接挂状态（帮派令口径）后，造成伤害仍夺等量属性点。"""
     # 攻力=当前法力（2026-09-10），所以把法力压到 5 才能得到可断言的每手 5 点伤害
     engine = _setup(mana=5)
     player = engine.state.player
     player.add_status(StatusEffect(name="洗劫", value=2, remaining_rounds=2, source=player.name))
-    m = _add_monster(engine, shards=20)
+    m = _add_monster(engine, attribute_points=20)
     res = engine.combat.resolve_attack(player, m, hit_index=0, allocated_damage=5)
     assert res["damage_dealt"] == 5
-    assert m.shards == 15, f"应夺5碎片，实{m.shards}"
-    assert engine.state.shards == 20 + 5
+    assert m.attribute_points == 15, f"应夺5属性点，实{m.attribute_points}"
+    assert engine.state.attribute_points == 26 + 5  # 25-11-8+20 起始并入
 
 
-def test_boundary_xijie_status_no_shards_no_steal():
+def test_boundary_xijie_status_no_attribute_points_no_steal():
     engine = _setup(mana=5)   # 同上：法力即攻力
     player = engine.state.player
     player.add_status(StatusEffect(name="洗劫", value=1, remaining_rounds=2, source=player.name))
-    m = _add_monster(engine, shards=0)
+    m = _add_monster(engine, attribute_points=0)
     res = engine.combat.resolve_attack(player, m, hit_index=0, allocated_damage=5)
     assert res["damage_dealt"] == 5
-    assert m.shards == 0 and engine.state.shards == 20  # 无碎片则夺取无效
+    assert m.attribute_points == 0 and engine.state.attribute_points == 26  # 无属性点则夺取无效
 
 
-def test_monster_xijie_steals_player_shards_fake_first():
+def test_monster_xijie_steals_player_attribute_points_fake_first():
     engine = _setup()
     player = engine.state.player
-    engine.state.fake_shards = 10
-    m = _add_monster(engine, shards=0)
+    engine.state.fake_attribute_points = 10
+    m = _add_monster(engine, attribute_points=0)
     m.add_status(StatusEffect(name="洗劫", value=1, remaining_rounds=2, source=m.name))
     res = engine.combat.resolve_attack(m, player, hit_index=0, allocated_damage=5)
     assert res["damage_dealt"] == 5
-    assert engine.state.fake_shards == 5, "玩家被洗劫应先扣假碎片"  # 10-5
-    assert engine.state.shards == 20
+    assert engine.state.fake_attribute_points == 5, "玩家被洗劫应先扣假属性点"  # 10-5
+    assert engine.state.attribute_points == 26
 
 
 # ==================== 典当（2026-10-13 顶替【逼债】的闭环格）====================
@@ -141,7 +141,7 @@ def test_monster_xijie_steals_player_shards_fake_first():
 def test_normal_diandang_forgets_2x_and_pends_discovery():
     engine = _setup(); _grant(engine, ["典当", "杀伐", "篡改"])
     player = engine.state.player
-    m = _add_monster(engine, shards=10)
+    m = _add_monster(engine, attribute_points=10)
     r = engine.execute_action("use_daowen", {
         "daowen_name": "典当", "x": 1, "target": m.name,
         "forget_daowen": ["杀伐", "篡改"]})
@@ -181,7 +181,7 @@ def test_monster_diandang_grants_instantly_without_pending():
     引擎不再按持有顺序代选。
     """
     engine = _setup()
-    m = _add_monster(engine, shards=0)
+    m = _add_monster(engine, attribute_points=0)
     m.dao_wen = {}
     from engine.models import DaoWen as _D, DaoWenInstance as _I
     for n in ("典当", "全力"):
@@ -198,7 +198,7 @@ def test_boundary_battle_end_clears_sealed_relics_without_qingsuan():
     """[战终]仍清封印遗物；已删除的清算不再产生或保留挂账。"""
     engine = _setup()
     player = engine.state.player
-    m = _add_monster(engine, shards=0)
+    m = _add_monster(engine, attribute_points=0)
     engine.state.sealed_relics = {"避风铃": 3}
     assert not hasattr(player, "_qingsuan")
     m.current_hp = 0
@@ -209,20 +209,20 @@ def test_boundary_battle_end_clears_sealed_relics_without_qingsuan():
 
 
 # ==================== 豪夺（2026-09-28 由【抵扣】改名改制） ====================
-# 旧【抵扣】=消耗3X法力封印遗物；新【豪夺】=消耗5X碎片夺取遗物持续X回合。
+# 旧【抵扣】=消耗3X法力封印遗物；新【豪夺】=消耗5X属性点夺取遗物持续X回合。
 
 def test_normal_haoduo_steals_relic_for_x_rounds():
     engine = _setup(); _grant(engine, ["豪夺"])
     player = engine.state.player
     # 目标（敌人）持有1件遗物
-    m = _add_monster(engine, shards=0)
+    m = _add_monster(engine, attribute_points=0)
     m.relics = [Relic(name="防弹插板", effect="伤害减半"), Relic(name="其他", effect="x")]
-    engine.state.shards = 100
-    shards_before = engine.state.shards
+    engine.state.attribute_points = 100
+    attribute_points_before = engine.state.attribute_points
     r = engine.execute_action("use_daowen", {
         "daowen_name": "豪夺", "x": 2, "target": m.name,
         "relic_name": "防弹插板"})   # 多件可夺遗物 → 必须显式指定
-    assert engine.state.shards == shards_before - 10, "消耗5X=10碎片"
+    assert engine.state.attribute_points == attribute_points_before - 10, "消耗5X=10属性点"
     # 敌人失去防弹插板
     assert not any(r.name == "防弹插板" for r in m.relics)
     # 玩家持有防弹插板
@@ -232,14 +232,14 @@ def test_normal_haoduo_steals_relic_for_x_rounds():
 
 
 def test_haoduo_without_stealable_relic_is_refused_before_payment():
-    """没有可夺遗物必须在扣费前中止，不许吞掉 5X 碎片空放。"""
+    """没有可夺遗物必须在扣费前中止，不许吞掉 5X 属性点空放。"""
     engine = _setup(); _grant(engine, ["豪夺"])
-    m = _add_monster(engine, shards=0)
+    m = _add_monster(engine, attribute_points=0)
     m.relics = []
-    engine.state.shards = 100
+    engine.state.attribute_points = 100
     r = engine.execute_action("use_daowen", {"daowen_name": "豪夺", "x": 1, "target": m.name})
     assert r["success"] is False and "没有可夺取的遗物" in r["error"], r
-    assert engine.state.shards == 100, "发不动时不得扣碎片"
+    assert engine.state.attribute_points == 100, "发不动时不得扣属性点"
     assert engine.state.stolen_relics == {}
     assert engine.state.player.actions_used_this_round == 0
 
@@ -249,7 +249,7 @@ def test_legacy_dikou_name_rejected():
     engine = _setup(); _grant(engine, ["豪夺"])
     m = _add_monster(engine)
     m.relics = [Relic(name="回锋刀", effect="x")]
-    engine.state.shards = 100
+    engine.state.attribute_points = 100
     r = engine.execute_action("use_daowen", {"daowen_name": "抵扣", "x": 1, "target": m.name})
     assert r["success"] is False, "旧名【抵扣】已废弃，必须用新名【豪夺】"
 
@@ -258,7 +258,7 @@ def test_legacy_dikou_name_rejected():
 
 def test_qingsuan_daowen_is_retired_and_cannot_drain_shield():
     engine = _setup(); _grant(engine, ["清算"])  # 模拟旧存档残留
-    m = _add_monster(engine, shards=0)
+    m = _add_monster(engine, attribute_points=0)
     m.shield = 50
     r = engine.execute_action("use_daowen", {"daowen_name": "清算", "x": 2, "target": m.name})
     assert not r["success"]
@@ -279,25 +279,25 @@ def _give_nimingchou(engine, uses=1):
 def test_normal_nimingchou_rerolls_next_auto_roll():
     engine = _setup()
     item = _give_nimingchou(engine)
-    engine.state.fake_shards = 60
+    engine.state.fake_attribute_points = 60
     r = engine.execute_action("use_relic", {"name": "逆命筹"})
     assert r["success"], r
     assert item.current_uses == 0
-    assert engine.state.fake_shards == 60, "消耗品只扣耐久，不沿用旧道纹碎片价格"
+    assert engine.state.fake_attribute_points == 60, "消耗品只扣耐久，不沿用旧道纹属性点价格"
     assert engine.dice.rerolls_pending == 1
     roll = engine.dice.auto_roll("t", ["a", "b", "c"])
     assert roll["rerolled"] is True, "下一次自动随机应被重投"
     assert engine.dice.rerolls_pending == 0
 
 
-def test_nimingchou_does_not_spend_real_shards():
+def test_nimingchou_does_not_spend_real_attribute_points():
     engine = _setup()
     _give_nimingchou(engine)
-    engine.state.shards = 10
-    engine.state.fake_shards = 0
+    engine.state.attribute_points = 10
+    engine.state.fake_attribute_points = 0
     r = engine.execute_action("use_relic", {"name": "逆命筹"})
     assert r["success"], r
-    assert engine.state.shards == 10
+    assert engine.state.attribute_points == 10
     assert engine.dice.rerolls_pending == 1
 
 
@@ -305,40 +305,40 @@ def test_nimingchou_out_of_combat_has_same_durability_cost():
     engine = _setup()
     item = _give_nimingchou(engine)
     engine.state.phase = "pre_battle"
-    engine.state.shards = 10
+    engine.state.attribute_points = 10
     r = engine.execute_action("use_relic", {"name": "逆命筹"})
     assert r["success"], r
     assert item.current_uses == 0
-    assert engine.state.shards == 10
+    assert engine.state.attribute_points == 10
 
 
-def test_error_nimingchou_depleted_is_rejected_without_shard_cost():
+def test_error_nimingchou_depleted_is_rejected_without_attribute_point_cost():
     engine = _setup()
     _give_nimingchou(engine, uses=0)
-    engine.state.shards = 4
+    engine.state.attribute_points = 4
     r = engine.execute_action("use_relic", {"name": "逆命筹"})
     assert not r["success"]
-    assert engine.state.shards == 4
+    assert engine.state.attribute_points == 4
     assert engine.dice.rerolls_pending == 0
 
 
 # ==================== 假钞 ====================
 
-def test_normal_jiachao_gains_fake_shards():
+def test_normal_jiachao_gains_fake_attribute_points():
     engine = _setup(); _grant(engine, ["假钞"])
     r = engine.execute_action("use_daowen", {"daowen_name": "假钞", "x": 2})
     assert r["success"], r
-    assert engine.state.fake_shards == 20, "假钞2应获得20假碎片"
-    assert engine.state.shards == 20, "真碎片不受影响"
+    assert engine.state.fake_attribute_points == 20, "假钞2应获得20假属性点"
+    assert engine.state.attribute_points == 26, "真属性点不受影响"
 
 
 def test_boundary_jiachao_fake_lost_first():
     engine = _setup()
-    engine.state.fake_shards = 20
-    engine.state.shards = 10
-    engine.state.lose_shards(15)
-    assert engine.state.fake_shards == 5, "应优先扣假碎片"
-    assert engine.state.shards == 10
+    engine.state.fake_attribute_points = 20
+    engine.state.attribute_points = 10
+    engine.state.lose_attribute_points(15)
+    assert engine.state.fake_attribute_points == 5, "应优先扣假属性点"
+    assert engine.state.attribute_points == 10
 
 
 # ==================== 千荆甲（通用遗物；承接已删【爆裂】的反噬口径） ====================

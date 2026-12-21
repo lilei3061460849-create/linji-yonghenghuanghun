@@ -189,7 +189,7 @@ def test_safe_attack_still_allowed():
 
 
 def test_preview_restores_all_state():
-    """预演零副作用：执行前后 玩家HP/法力/速度/碎片、怪物HP、事件流 完全一致。"""
+    """预演零副作用：执行前后 玩家HP/法力/速度/属性点、怪物HP、事件流 完全一致。"""
     e = _arena()
     ai = _ai_ready(
         e, player_hp=39, player_mana=36,
@@ -205,7 +205,7 @@ def test_preview_restores_all_state():
         pp = e.state.player
         return {
             "hp": pp.current_hp, "mana": pp.current_mana,
-            "shards": e.state.shards,
+            "attribute_points": e.state.attribute_points,
             "enemy_hp": [m.current_hp for m in e.state.enemies],
             "events": len(e.state.combat_events),
             "round_used": e.combat._monster_round_used(e.state.enemies[0]),

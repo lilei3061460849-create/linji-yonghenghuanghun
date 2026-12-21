@@ -7,7 +7,7 @@
            循环的每一轮重新求值，不会被预展开成固定分支；
   LOOP  —— 迭代由执行器拥有：定次（循环N次）/规则循环（付不起、命零、
            本轮无进展即停）/调用方上限 max_iterations/工程安全阀；
-  STEP  —— "一步 = 一次发动道纹"：飞行、缄默面具、施法者死亡、碎片代价、
+  STEP  —— "一步 = 一次发动道纹"：飞行、缄默面具、施法者死亡、属性点代价、
            「目标发动道纹前」反应窗口在各类法术里同一口径；
            唯一显式差异是反应链层数（事件型法术不开新窗口）。
 """
@@ -224,7 +224,7 @@ def test_step_policy_flags_are_explicit():
     from engine.combat_parts.spells import SpellReactionMixin
     assert SpellReactionMixin.CAST_STEP_POLICY.allow_trigger_reactions is True
     assert SpellReactionMixin.EVENT_STEP_POLICY.allow_trigger_reactions is False
-    # 两类策略都声明"这一步是发动道纹"（飞行/缄默面具/施法者死亡/碎片代价同样适用）
+    # 两类策略都声明"这一步是发动道纹"（飞行/缄默面具/施法者死亡/属性点代价同样适用）
     assert SpellReactionMixin.CAST_STEP_POLICY.declares_daowen is True
     assert SpellReactionMixin.EVENT_STEP_POLICY.declares_daowen is True
 
@@ -296,11 +296,11 @@ def test_event_path_applies_silence_mask_to_step():
     assert player.current_hp == 60  # 没有流血代价
 
 
-def test_event_path_pays_buymai_shard_cost_and_interrupts_when_short():
-    """【买命】碎片X 在事件型法术步骤里同样支付/拦截（单途径，无通道参数）。"""
+def test_event_path_pays_buymai_attribute_point_cost_and_interrupts_when_short():
+    """【买命】属性点X 在事件型法术步骤里同样支付/拦截（单途径，无通道参数）。"""
     state, combat, player, enemy = _state(player_hp=60, mana=20)
-    state.fake_shards = 0
-    state.shards = 0
+    state.fake_attribute_points = 0
+    state.attribute_points = 0
     _give(player, "买命")
     player.spells.append(Spell(name="买命", required_daowen=["买命"],
                                trigger_condition="失去生命后", effect_flow="发动买命X于攻击者"))
@@ -314,11 +314,11 @@ def test_event_path_pays_buymai_shard_cost_and_interrupts_when_short():
     assert entry["interrupted"] == InterruptReason.SHARDS_INSUFFICIENT.value
     assert enemy.current_hp == 100
 
-    state.fake_shards = 60
+    state.fake_attribute_points = 60
     logs2 = combat._resolve_spell_reactions(
         "失去生命后", player, enemy, {"买命": decision}, refs)
     assert any(lg.get("spell") == "买命" and lg.get("execution") for lg in logs2)
-    assert state.fake_shards == 59      # 60 - 碎片1X（X=1）
+    assert state.fake_attribute_points == 59      # 60 - 属性点1X（X=1）
     assert enemy.current_hp == 99      # 买命 1:1，X=1 失 1 生命
 
 
@@ -410,18 +410,18 @@ def test_same_interruption_reason_and_detail_as_use_daowen():
         direct["error"] in execution.results[0].detail
 
     engine.state.relics.clear()
-    engine.state.fake_shards = 0
-    engine.state.shards = 0
+    engine.state.fake_attribute_points = 0
+    engine.state.attribute_points = 0
     _give(player, "买命")
     direct2 = engine.execute_action("use_daowen", {
         "daowen_name": "买命", "x": 1, "target_ref": "enemy:0",
         })
-    assert not direct2["success"] and "无法完整承担碎片1" in direct2["error"]
+    assert not direct2["success"] and "无法完整承担属性点1" in direct2["error"]
     execution2 = _cast(engine.combat, player, engine.state.enemies[0],
                        "发动买命X于目标",
                        [{"x": 1, }], target=None)
     assert execution2.results[0].reason == InterruptReason.SHARDS_INSUFFICIENT
-    assert "无法完整承担碎片1" in execution2.results[0].detail
+    assert "无法完整承担属性点1" in execution2.results[0].detail
 
 
 def test_non_loop_flow_executes_through_control_program():

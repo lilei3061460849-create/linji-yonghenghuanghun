@@ -87,13 +87,13 @@ def test_cancel_invalid_active_candidate_without_fake_reward():
     e.state.enemies[:] = [a, b]
     e.combat.check_redemption(a)
     e.combat.check_redemption(b)
-    shards = e.state.shards
+    attribute_points = e.state.attribute_points
     a.current_hp = 0
     a.is_departed = False
     a.departure_reason = ""
     result = e.execute_action("resolve_redemption", {"option": "终结"})
     assert result["success"] and result["action"] == "救赎·取消"
-    assert e.state.shards == shards
+    assert e.state.attribute_points == attribute_points
     assert e.state.pending_redemption["runtime_id"] == b.runtime_id
     assert b.departure_reason == "救赎"
 
@@ -687,18 +687,18 @@ def test_lethal_blood_limit_payment_has_death_priority():
     assert not m.is_departed and not e.state.pending_redemption
 
 
-def test_compound_redemption_does_not_burn_shards_or_disable_relic():
+def test_compound_redemption_does_not_burn_attribute_points_or_disable_relic():
     from engine.models import Relic
     e = _ready_combat(_engine("compound_resources_isolation"))
     m = monster("待决资源")
     m.mutation_count = 50
-    m.shards = 12
+    m.attribute_points = 12
     m.relics.append(Relic("测试遗物", ""))
     e.state.enemies[:] = [m]
     e.combat.apply_daowen_effect(
-        "探针", {"x": 1, "mutation_reduction": 1, "shard_burn": 5,
+        "探针", {"x": 1, "mutation_reduction": 1, "attribute_point_burn": 5,
                  "relic_disable": 1, "relic_names": ["测试遗物"]}, e.state.player, m)
-    assert m.departure_reason == "救赎" and m.shards == 12
+    assert m.departure_reason == "救赎" and m.attribute_points == 12
     assert m.relics[0].enabled
 
 

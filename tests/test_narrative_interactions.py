@@ -1,6 +1,6 @@
-"""朋友/员工事件代价契约测试（回归：曾漏扣流血/碎片）。
+"""朋友/员工事件代价契约测试（回归：曾漏扣流血/属性点）。
 
-断桥余烬·接过伤者：流血10；逆行者·让他同行：失去10碎片。
+断桥余烬·接过伤者：流血10；逆行者·让他同行：失去10属性点。
 """
 import os
 import sys
@@ -27,7 +27,7 @@ def _engine(region: str = "龙心谷") -> GameEngine:
 def test_error_ally_join_costs_are_paid():
     """错误输入回归：朋友/员工加入事件的代价必须真实扣除（曾漏扣）。
 
-    断桥余烬·接过伤者：流血10；逆行者·让他同行：失去10碎片。
+    断桥余烬·接过伤者：流血10；逆行者·让他同行：失去10属性点。
     """
     # 断桥余烬
     e = _engine("龙心谷")
@@ -40,10 +40,10 @@ def test_error_ally_join_costs_are_paid():
     # 逆行者
     e2 = _engine("龙心谷")
     e2.event_pool.current = "逆行者"
-    s0 = e2.state.shards
+    s0 = e2.state.attribute_points
     r2 = e2.execute_action("resolve_event", {"event": "逆行者", "option_id": 1})
     assert r2["success"]
-    assert e2.state.shards == s0 - 10, f"应失去10碎片，实{s0 - e2.state.shards}"
+    assert e2.state.attribute_points == s0 - 10, f"应失去10属性点，实{s0 - e2.state.attribute_points}"
     assert any(f.name == "赴火者" for f in e2.state.friends)
 
 

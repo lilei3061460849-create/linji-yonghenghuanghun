@@ -47,11 +47,11 @@ def _add_monster(engine, hp=100):
 
 # ==================== 道纹：耗出手＋资源 ====================
 
-COST_AMOUNT_KEYS = ("cost", "cost_shards", "cost_hp", "cost_blood_limit", "cost_speed",
+COST_AMOUNT_KEYS = ("cost", "cost_attribute_points", "cost_hp", "cost_blood_limit", "cost_speed",
                     "cost_mutation", "fake_cost", "real_cost", "forget_daowen",
                     "cost_speed_limit", "cost_mana_limit",
-                    "cost_real_shards", "cost_fake_shards", "cost_attack",
-                    "cost_mana_cap")  # 2026-10-14：【透支·枯竭通道】；2026-10-31：碎片计价；2026-11-01：法限计价（操作）；2026-11-09：衍生道纹的假碎片／攻击力单途径
+                    "cost_real_attribute_points", "cost_fake_attribute_points", "cost_attack",
+                    "cost_mana_cap")  # 2026-10-14：【透支·枯竭通道】；2026-10-31：属性点计价；2026-11-01：法限计价（操作）；2026-11-09：衍生道纹的假属性点／攻击力单途径
 
 
 # 以「出手」为代价的道纹（规则正文：聚能X：支付2X次出手）。
@@ -113,7 +113,7 @@ def test_retired_xiaozai_is_not_an_out_of_combat_daowen():
     engine = _setup()
     _grant(engine, ["假钞", "消灾"])
     engine.state.phase = "pre_battle"
-    engine.state.fake_shards = 100
+    engine.state.fake_attribute_points = 100
     r = engine.execute_action("use_daowen", {"daowen_name": "假钞", "x": 1,
 
                                              "trigger_spell_choices": {}})
@@ -123,7 +123,7 @@ def test_retired_xiaozai_is_not_an_out_of_combat_daowen():
 
                                              "trigger_spell_choices": {}})
     assert not r["success"] and "局外发动须条文明示" in r["error"]
-    assert engine.state.fake_shards == 100
+    assert engine.state.fake_attribute_points == 100
     assert engine.state.player.actions_used_this_round == 0
 
 
@@ -163,7 +163,7 @@ def test_consume_dedicated_and_generic_cost_no_action_and_decrement():
     # 肉块分发键是 kind 不是名字（与引擎授予口径一致，见 monster_life 癌变奖励）。
     meat = _grant_consumable(engine, "无限肉块", uses=1, kind="infinite_meat")
     assert engine.execute_action("use_relic", {"name": "假钞贴"})["success"]
-    assert jia.current_uses == 1 and engine.state.fake_shards == 20
+    assert jia.current_uses == 1 and engine.state.fake_attribute_points == 20
     assert engine.execute_action("use_relic", {"name": "无限肉块"})["success"]
     assert meat.current_uses == 0 and meat.is_depleted
     assert engine.state.player.current_hp == 60

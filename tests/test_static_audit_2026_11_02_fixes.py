@@ -140,7 +140,7 @@ def _haoduo_setup(suffix):
     _give(p, "流动")
     m = _monster(e, "豪夺靶怪" + suffix, hp=200)
     m.relics = [Relic("防弹插板", "伤害减半")]
-    e.state.shards = 200
+    e.state.attribute_points = 200
     e.state.player.current_mana = 200
     e.state.player.mana_limit = 200
     # _engine 直接构造 player_actions 阶段；声明测试行动侧，不重复提交回始。

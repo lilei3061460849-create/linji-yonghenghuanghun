@@ -274,7 +274,7 @@ def test_world_api_syncs_entity_positions_and_opens_adjacent_merchant_session(tm
     engine = GameEngine(db_path=str(tmp_path / "merchant-world.db"),
                         save_dir=str(tmp_path), rng_seed=41)
     engine.state.player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
-    engine.state.merchant = Entity("过路商人", "特殊角色", is_neutral=True, shards=20)
+    engine.state.merchant = Entity("过路商人", "特殊角色", is_neutral=True, attribute_points=20)
     engine.state.phase = "pre_battle"
     assert engine.execute_action("world_initialize", {"width": 7, "height": 7})["success"]
 
@@ -351,7 +351,7 @@ def test_arriving_at_event_location_opens_event_instead_of_exploration_action(tm
     assert location["discovered"] is True
 
 
-def test_cultivation_consumes_world_time_without_legacy_energy_cost(tmp_path):
+def test_world_action_consumes_world_time(tmp_path):
     from engine.api import GameEngine
     from engine.models import Entity
 
@@ -361,12 +361,12 @@ def test_cultivation_consumes_world_time_without_legacy_energy_cost(tmp_path):
     engine.state.phase = "pre_battle"
     assert engine.execute_action("world_initialize", {"width": 7, "height": 7})["success"]
 
+    before = engine.state.world_state["clock"]["turn"]
     result = engine.execute_action("pre_battle_action", {
-        "sub_action": "修行", "tier": 1,
-        "allocations": {"blood_points": 1,  "mana_points": 0},
+        "sub_action": "学习", "tier": 1, "names": ["杀伐"],
     })
     assert result["success"], result
-    assert engine.state.world_state["clock"]["turn"] == 1
+    assert engine.state.world_state["clock"]["turn"] > before
     assert any(event["type"] == "world_action_completed"
                for event in engine.state.world_state["event_log"])
 
@@ -388,14 +388,14 @@ def test_timed_action_is_interrupted_by_hostile_encounter_before_reward(tmp_path
     world.actors[enemy_id].x, world.actors[enemy_id].y = 2, 1
     world.actors[enemy_id].mode = "manual"
     engine.state.world_state = world.to_dict()
+    points_before = engine.state.attribute_points
     result = engine.execute_action("pre_battle_action", {
-        "sub_action": "修行", "tier": 1,
-        "allocations": {"blood_points": 1,  "mana_points": 0},
+        "sub_action": "学习", "tier": 1, "names": ["杀伐"],
     })
     assert result["success"], result
     assert result["action"] == "world_action_interrupted"
     assert result["result"]["reward_applied"] is False
-    assert engine.state.attribute_points == 0
+    assert engine.state.attribute_points == points_before
     assert any(encounter.active for encounter in WorldState.from_dict(
         engine.state.world_state).encounters.values())
 
@@ -435,7 +435,7 @@ def test_world_interact_trade_requires_actual_adjacency(tmp_path):
     engine = GameEngine(db_path=str(tmp_path / "interact-trade.db"),
                         save_dir=str(tmp_path), rng_seed=67)
     engine.state.player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
-    engine.state.merchant = Entity("过路商人", "特殊角色", is_neutral=True, shards=20)
+    engine.state.merchant = Entity("过路商人", "特殊角色", is_neutral=True, attribute_points=20)
     engine.state.phase = "pre_battle"
     assert engine.execute_action("world_initialize", {"width": 7, "height": 7})["success"]
     world = WorldState.from_dict(engine.state.world_state)
@@ -637,7 +637,7 @@ def test_autonomous_reincarnator_collects_shard_cache_on_its_cell(tmp_path):
     from engine.api import GameEngine
     from engine.models import Entity
 
-    engine = GameEngine(db_path=str(tmp_path / "npc-shards.db"),
+    engine = GameEngine(db_path=str(tmp_path / "npc-attribute_points.db"),
                         save_dir=str(tmp_path), rng_seed=127, autosave=False)
     engine.state.player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
     engine.state.phase = "pre_battle"
@@ -647,15 +647,15 @@ def test_autonomous_reincarnator_collects_shard_cache_on_its_cell(tmp_path):
     world = WorldState.from_dict(engine.state.world_state)
     actor = world.actors[npc.runtime_id]
     world.map.add_location("npc-shard-cache", {
-        "name": "碎片残留", "kind": "resource", "resource_type": "shards",
+        "name": "属性点残留", "kind": "resource", "resource_type": "attribute_points",
         "amount": 7, "x": actor.x, "y": actor.y, "active": True,
     })
 
     pickups = engine._resolve_world_shard_pickups(world)
     assert any(item["actor_id"] == npc.runtime_id and not item["player_visible"]
                for item in pickups)
-    assert npc.shards == 7
-    assert npc.shards_peak == 7
+    assert npc.attribute_points == 7
+    assert npc.attribute_points_peak == 7
     assert world.map.locations["npc-shard-cache"]["active"] is False
 
 
@@ -665,25 +665,25 @@ def test_resource_location_is_collected_once_on_arrival_and_updates_shard_peak(t
 
     engine = GameEngine(db_path=str(tmp_path / "world-resource.db"),
                         save_dir=str(tmp_path), rng_seed=79)
-    engine.state = GameState(shards=4, shards_peak=8)
+    engine.state = GameState(attribute_points=4, attribute_points_peak=8)
     engine.combat.state = engine.state
-    engine.state.player = Entity("P", "轮回者", blood_limit=30, current_hp=30, shards=4)
+    engine.state.player = Entity("P", "轮回者", blood_limit=30, current_hp=30, attribute_points=4)
     engine.state.phase = "pre_battle"
     assert engine.execute_action("world_initialize", {"width": 7, "height": 7})["success"]
 
     world = WorldState.from_dict(engine.state.world_state)
     world.map.locations.clear()
     world.map.add_location("cache", {
-        "kind": "resource", "name": "碎片残留", "resource_type": "shards",
+        "kind": "resource", "name": "属性点残留", "resource_type": "attribute_points",
         "amount": 12, "x": 2, "y": 1, "discovered": False, "active": True,
     })
     engine.state.world_state = world.to_dict()
 
     first = engine.execute_action("world_move", {"x": 2, "y": 1})
     assert first["success"], first
-    assert first["result"]["resource_collected"]["shards"] == 12
-    assert engine.state.shards == 16
-    assert engine.state.shards_peak == 16
+    assert first["result"]["resource_collected"]["attribute_points"] == 12
+    assert engine.state.attribute_points == 16
+    assert engine.state.attribute_points_peak == 16
     location = engine.state.world_state["map"]["locations"]["cache"]
     assert location["active"] is False
     assert location["collected"] is True
@@ -693,7 +693,7 @@ def test_resource_location_is_collected_once_on_arrival_and_updates_shard_peak(t
     back = engine.execute_action("world_move", {"x": 2, "y": 1})
     assert back["success"], back
     assert "resource_collected" not in back["result"]
-    assert engine.state.shards == 16
+    assert engine.state.attribute_points == 16
 
 
 def test_ai_state_projection_hides_unseen_entities_terrain_and_locations(tmp_path):
@@ -774,7 +774,7 @@ def test_world_resonance_drops_a_real_relic_without_granting_it_immediately(tmp_
     # 本用例刻意使用只有一件遗物的定制池，预先给商人独立库存，避免把
     # 「商人必须从真实池抽5件」与「共鸣只投放测试遗物」两个契约混在一起。
     engine.state.merchant = Entity(
-        "过路商人", "特殊角色", shards=20,
+        "过路商人", "特殊角色", attribute_points=20,
         relics=[Relic(f"商人遗物{i}", "普通效果") for i in range(5)])
     assert engine.execute_action("world_initialize", {"width": 9, "height": 9})["success"]
 
@@ -961,7 +961,7 @@ def test_huangyao_banner_unlocks_creation_outside_graveyard(tmp_path):
                         save_dir=str(tmp_path), rng_seed=111, autosave=False)
     engine.state.player = Entity("P", "轮回者", blood_limit=60, current_hp=60)
     engine.state.phase = "pre_battle"
-    engine.state.shards = 10
+    engine.state.attribute_points = 10
     assert engine.execute_action("world_initialize", {"width": 7, "height": 7})["success"]
     engine.state.current_region = "扭曲都市"
     engine.state.artifacts_owned.append("煌妖幡")  # 法器：允许在乱葬岗外造生
@@ -972,7 +972,7 @@ def test_huangyao_banner_unlocks_creation_outside_graveyard(tmp_path):
     assert result["success"], result
     assert any(getattr(friend, "is_created_being", False)
                for friend in engine.state.friends)
-    assert engine.state.shards == 0
+    assert engine.state.attribute_points == 0
 
 
 def test_creation_outside_graveyard_is_gated_without_the_artifact(tmp_path):
@@ -984,7 +984,7 @@ def test_creation_outside_graveyard_is_gated_without_the_artifact(tmp_path):
                         save_dir=str(tmp_path), rng_seed=112, autosave=False)
     engine.state.player = Entity("P", "轮回者", blood_limit=60, current_hp=60)
     engine.state.phase = "pre_battle"
-    engine.state.shards = 10
+    engine.state.attribute_points = 10
     assert engine.execute_action("world_initialize", {"width": 7, "height": 7})["success"]
     engine.state.current_region = "扭曲都市"
 
@@ -1011,7 +1011,7 @@ def test_repeated_zaosheng_creates_another_map_yaoguai_without_growing_the_first
                                  )
     engine.state.current_region = "乱葬岗"
     engine.state.phase = "pre_battle"
-    engine.state.shards = 100
+    engine.state.attribute_points = 100
     assert engine.execute_action("world_initialize", {"width": 21, "height": 21})["success"]
 
     # 2026-11-01：出生自带【透支】各占一页，两只未入幡妖傀 6+6 会超出 10 页；
@@ -1024,7 +1024,7 @@ def test_repeated_zaosheng_creates_another_map_yaoguai_without_growing_the_first
         "sub_action": "造生", "name": "测试妖怪",
     })
     assert first["success"], first
-    assert engine.state.shards == 90
+    assert engine.state.attribute_points == 90
     beings = [friend for friend in engine.state.friends
               if getattr(friend, "is_created_being", False)]
     assert len(beings) == 1
@@ -1048,7 +1048,7 @@ def test_repeated_zaosheng_creates_another_map_yaoguai_without_growing_the_first
     })
     assert second["success"], second
     assert second["result"]["mode"] == "create"
-    assert engine.state.shards == 80
+    assert engine.state.attribute_points == 80
     beings = [friend for friend in engine.state.friends
               if getattr(friend, "is_created_being", False)]
     assert len(beings) == 2
@@ -1074,11 +1074,11 @@ def test_reincarnator_trade_requires_fair_offer_and_transfers_atomically(tmp_pat
     engine = GameEngine(db_path=str(tmp_path / "world-trade.db"),
                         save_dir=str(tmp_path), rng_seed=131, autosave=False)
     player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
-    rival = Entity("R", "轮回者", blood_limit=30, current_hp=30, shards=10)
+    rival = Entity("R", "轮回者", blood_limit=30, current_hp=30, attribute_points=10)
     engine.state.player = player
     engine.state.phase = "pre_battle"
     engine.state.enemies = [rival]
-    engine.state.shards = 20
+    engine.state.attribute_points = 20
     engine.state.relics = [Relic(name="玩家遗物", effect="A")]
     rival.relics = [Relic(name="对方遗物", effect="B")]
     world = WorldState(clock=WorldClock(), map=_open_map())
@@ -1090,18 +1090,18 @@ def test_reincarnator_trade_requires_fair_offer_and_transfers_atomically(tmp_pat
 
     rejected = engine.execute_action("world_interact", {
         "target_actor_id": rival.runtime_id, "choice": "trade",
-        "offer_shards": 0, "request_shards": 5,
+        "offer_attribute_points": 0, "request_attribute_points": 5,
     })
     assert rejected["success"] and rejected["result"]["accepted"] is False
-    assert engine.state.shards == 20 and rival.shards == 10
+    assert engine.state.attribute_points == 20 and rival.attribute_points == 10
 
     accepted = engine.execute_action("world_interact", {
         "target_actor_id": rival.runtime_id, "choice": "trade",
-        "offer_shards": 5, "request_shards": 5,
+        "offer_attribute_points": 5, "request_attribute_points": 5,
         "give_relic": "玩家遗物", "request_relic": "对方遗物",
     })
     assert accepted["success"] and accepted["result"]["accepted"] is True
-    assert engine.state.shards == 20 and rival.shards == 10
+    assert engine.state.attribute_points == 20 and rival.attribute_points == 10
     assert [r.name for r in engine.state.relics] == ["对方遗物"]
     assert [r.name for r in rival.relics] == ["玩家遗物"]
 
@@ -1388,7 +1388,7 @@ def test_twisted_city_places_modern_landmarks_and_exposes_descriptions_on_discov
     storm_site = world.map.locations["猩红暴雨"]
     assert storm_site["name"] == "暴雨避难点"
     assert "血色暴雨" in storm_site["description"]
-    assert world.map.locations["祭坛"]["name"] == "碎片祭坛"
+    assert world.map.locations["祭坛"]["name"] == "属性点祭坛"
 
     occupied = {
         actor.position for actor in world.actors.values()
@@ -1426,7 +1426,7 @@ def test_autonomous_reincarnator_remembers_visible_resource_and_moves_toward_it(
     world.add_actor(WorldActorState(
         "r", "流浪轮回者", "enemy", 5, 5, faction="enemy", mode="autonomous"))
     world.map.add_location("cache", {
-        "kind": "resource", "name": "碎片残留", "resource_type": "shards",
+        "kind": "resource", "name": "属性点残留", "resource_type": "attribute_points",
         "amount": 9, "x": 4, "y": 5, "active": True,
     })
 
@@ -1456,11 +1456,11 @@ def test_created_being_follow_and_guard_orders_override_remembered_loot(
         behavior=behavior, owner_actor_id="p", guard_position=guard_position)
     world.add_actor(owner)
     world.add_actor(being)
-    # 妖怪已发现东侧碎片，但显式跟随/守卫命令应优先于自主寻宝。
+    # 妖怪已发现东侧属性点，但显式跟随/守卫命令应优先于自主寻宝。
     being.memory.append({
         "kind": "location_sighting", "location_id": "cache",
         "position": [6, 5], "location_kind": "resource",
-        "resource_type": "shards", "active": True, "turn": 0,
+        "resource_type": "attribute_points", "active": True, "turn": 0,
     })
     being.known_cells.update(world.map.terrain.keys())
     world._run_autonomous_units()
@@ -1495,8 +1495,8 @@ def test_autonomous_reincarnator_can_buy_one_finite_stock_relic_from_merchant(tm
     engine = GameEngine(db_path=str(tmp_path / "npc-merchant-trade.db"),
                         save_dir=str(tmp_path), rng_seed=149, autosave=False)
     player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
-    rival = Entity("R", "轮回者", blood_limit=30, current_hp=30, shards=10)
-    merchant = Entity("过路商人", "特殊角色", shards=20,
+    rival = Entity("R", "轮回者", blood_limit=30, current_hp=30, attribute_points=10)
+    merchant = Entity("过路商人", "特殊角色", attribute_points=20,
                       relics=[Relic(name="测试遗物", effect="测试效果")])
     engine.state.player = player
     engine.state.enemies = [rival]
@@ -1511,15 +1511,15 @@ def test_autonomous_reincarnator_can_buy_one_finite_stock_relic_from_merchant(tm
         faction="neutral", mode="autonomous"))
 
     assert engine._resolve_world_npc_merchant_trades(world) == []
-    assert rival.shards == 10 and len(merchant.relics) == 1
+    assert rival.attribute_points == 10 and len(merchant.relics) == 1
 
     world.actors[merchant.runtime_id].x = 3
     world.actors[merchant.runtime_id].y = 2
     trades = engine._resolve_world_npc_merchant_trades(world)
     assert len(trades) == 1
     assert trades[0]["relic_name"] == "测试遗物"
-    assert rival.shards == 0
-    assert merchant.shards == 30
+    assert rival.attribute_points == 0
+    assert merchant.attribute_points == 30
     assert [relic.name for relic in rival.relics] == ["测试遗物"]
     assert merchant.relics == []
     assert any(event["type"] == "npc_merchant_trade" for event in world.event_log)
@@ -1576,9 +1576,9 @@ def test_merchant_trade_checks_the_payer_balance_not_the_wrong_side(tmp_path):
     engine = GameEngine(db_path=str(tmp_path / "merchant-payer.db"),
                         save_dir=str(tmp_path), rng_seed=163, autosave=False)
     engine.state.player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
-    engine.state.shards = 20
+    engine.state.attribute_points = 20
     engine.state.relics = []
-    merchant = Entity("过路商人", "特殊角色", shards=0,
+    merchant = Entity("过路商人", "特殊角色", attribute_points=0,
                       relics=[Relic(name="商人遗物", effect="测试效果")])
     engine.state.merchant = merchant
 
@@ -1586,24 +1586,24 @@ def test_merchant_trade_checks_the_payer_balance_not_the_wrong_side(tmp_path):
                                    params={"trade_direction": "buy", "relic_name": "商人遗物",
                                            "price": 15, "confirmed": True})
     assert "error" not in bought
-    assert engine.state.shards == 5
-    assert merchant.shards == 15
+    assert engine.state.attribute_points == 5
+    assert merchant.attribute_points == 15
     assert [relic.name for relic in engine.state.relics] == ["商人遗物"]
     assert merchant.relics == []
 
     merchant.relics.append(Relic(name="第二件遗物", effect="测试效果"))
-    engine.state.shards = 10
+    engine.state.attribute_points = 10
     cannot_buy = resolve_option_effect("遗物交易：买入", engine, event_name="过路商人",
                                        params={"trade_direction": "buy", "relic_name": "第二件遗物",
                                                "price": 15, "confirmed": True})
-    assert "error" in cannot_buy and "你没有足够碎片" in cannot_buy["error"]
+    assert "error" in cannot_buy and "你没有足够属性点" in cannot_buy["error"]
 
     engine.state.relics.append(Relic(name="待售遗物", effect="测试效果"))
-    merchant.shards = 5
+    merchant.attribute_points = 5
     cannot_sell = resolve_option_effect("遗物交易：卖出", engine, event_name="过路商人",
                                         params={"trade_direction": "sell", "relic_name": "待售遗物",
                                                 "price": 10, "confirmed": True})
-    assert "error" in cannot_sell and "商人碎片不足" in cannot_sell["error"]
+    assert "error" in cannot_sell and "商人属性点不足" in cannot_sell["error"]
 
 
 def test_autonomous_reincarnator_can_sell_a_relic_only_within_merchant_budget(tmp_path):
@@ -1615,7 +1615,7 @@ def test_autonomous_reincarnator_can_sell_a_relic_only_within_merchant_budget(tm
     player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
     rival = Entity("R", "轮回者", blood_limit=30, current_hp=30,
                    relics=[Relic(name="可售遗物", effect="普通效果")])
-    merchant = Entity("过路商人", "特殊角色", shards=20, relics=[])
+    merchant = Entity("过路商人", "特殊角色", attribute_points=20, relics=[])
     engine.state.player = player
     engine.state.enemies = [rival]
     engine.state.merchant = merchant
@@ -1631,16 +1631,16 @@ def test_autonomous_reincarnator_can_sell_a_relic_only_within_merchant_budget(tm
     trades = engine._resolve_world_npc_merchant_trades(world)
     assert len(trades) == 1
     assert trades[0]["direction"] == "sell"
-    assert rival.shards == 10 and merchant.shards == 10
+    assert rival.attribute_points == 10 and merchant.attribute_points == 10
     assert rival.relics == []
     assert [relic.name for relic in merchant.relics] == ["可售遗物"]
 
-    merchant.shards = 5
-    rival.shards = 0
+    merchant.attribute_points = 5
+    rival.attribute_points = 0
     rival.relics.append(Relic(name="另一件可售遗物", effect="普通效果"))
     blocked = engine._resolve_world_npc_merchant_trades(world)
     assert blocked == []
-    assert rival.shards == 0 and merchant.shards == 5
+    assert rival.attribute_points == 0 and merchant.attribute_points == 5
     assert [relic.name for relic in rival.relics] == ["另一件可售遗物"]
 
 
@@ -1652,7 +1652,7 @@ def test_world_move_does_not_report_hidden_npc_merchant_trades(tmp_path):
                         save_dir=str(tmp_path), rng_seed=173, autosave=False)
     player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
     rival = Entity("R", "轮回者", blood_limit=30, current_hp=30)
-    merchant = Entity("过路商人", "特殊角色", shards=20)
+    merchant = Entity("过路商人", "特殊角色", attribute_points=20)
     engine.state.player = player
     engine.state.enemies = [rival]
     engine.state.merchant = merchant
@@ -1697,11 +1697,11 @@ def test_trade_does_not_count_temporary_transfer_balance_as_shard_peak(tmp_path)
 
     engine = GameEngine(db_path=str(tmp_path / "world-trade-peak.db"),
                         save_dir=str(tmp_path), rng_seed=149, autosave=False)
-    engine.state = GameState(shards=10, shards_peak=10)
+    engine.state = GameState(attribute_points=10, attribute_points_peak=10)
     engine.combat.state = engine.state
     player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
-    rival = Entity("R", "轮回者", blood_limit=30, current_hp=30, shards=10)
-    rival.shards_peak = 10
+    rival = Entity("R", "轮回者", blood_limit=30, current_hp=30, attribute_points=10)
+    rival.attribute_points_peak = 10
     engine.state.player = player
     engine.state.phase = "pre_battle"
     engine.state.enemies = [rival]
@@ -1715,15 +1715,15 @@ def test_trade_does_not_count_temporary_transfer_balance_as_shard_peak(tmp_path)
 
     result = engine.execute_action("world_interact", {
         "target_actor_id": rival.runtime_id, "choice": "trade",
-        "offer_shards": 10, "request_shards": 10,
+        "offer_attribute_points": 10, "request_attribute_points": 10,
     })
 
     assert result["success"] and result["result"]["accepted"] is True
     # 双方最终余额均未变化；交易中先入账的临时值不得伪造历史最高持有量。
-    assert engine.state.shards == 10
-    assert rival.shards == 10
-    assert engine.state.shards_peak == 10
-    assert rival.shards_peak == 10
+    assert engine.state.attribute_points == 10
+    assert rival.attribute_points == 10
+    assert engine.state.attribute_points_peak == 10
+    assert rival.attribute_points_peak == 10
 
 
 def test_traveling_merchant_is_neutral_immediately_when_created(tmp_path):
@@ -1735,7 +1735,7 @@ def test_traveling_merchant_is_neutral_immediately_when_created(tmp_path):
     merchant = engine._initialize_merchant_inventory()
 
     assert merchant.is_neutral is True
-    assert merchant.shards == 20
+    assert merchant.attribute_points == 20
     assert len(merchant.relics) == 5
 
 
@@ -1744,14 +1744,14 @@ def test_traveling_merchant_is_neutral_immediately_when_created(tmp_path):
 def test_entity_shard_peak_is_monotonic_through_the_active_setattr_hook():
     from engine.models import Entity
 
-    entity = Entity("欠债单位", "轮回者", shards=30)
-    assert entity.shards_peak == 30
-    entity.shards = -5
-    assert entity.shards_peak == 30
-    entity.shards_peak = 1
-    assert entity.shards_peak == 30
-    entity.shards = 45
-    assert entity.shards_peak == 45
+    entity = Entity("欠债单位", "轮回者", attribute_points=30)
+    assert entity.attribute_points_peak == 30
+    entity.attribute_points = -5
+    assert entity.attribute_points_peak == 30
+    entity.attribute_points_peak = 1
+    assert entity.attribute_points_peak == 30
+    entity.attribute_points = 45
+    assert entity.attribute_points_peak == 45
 
 
 def test_npc_merchant_completes_at_most_one_trade_per_world_turn(tmp_path):
@@ -1761,9 +1761,9 @@ def test_npc_merchant_completes_at_most_one_trade_per_world_turn(tmp_path):
     engine = GameEngine(db_path=str(tmp_path / "npc-merchant-one-trade.db"),
                         save_dir=str(tmp_path), rng_seed=191, autosave=False)
     player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
-    first = Entity("甲", "轮回者", blood_limit=30, current_hp=30, shards=20)
-    second = Entity("乙", "轮回者", blood_limit=30, current_hp=30, shards=20)
-    merchant = Entity("过路商人", "特殊角色", shards=0, relics=[
+    first = Entity("甲", "轮回者", blood_limit=30, current_hp=30, attribute_points=20)
+    second = Entity("乙", "轮回者", blood_limit=30, current_hp=30, attribute_points=20)
+    merchant = Entity("过路商人", "特殊角色", attribute_points=0, relics=[
         Relic(name="遗物甲", effect="普通效果"),
         Relic(name="遗物乙", effect="普通效果"),
     ])
@@ -1786,12 +1786,12 @@ def test_npc_merchant_completes_at_most_one_trade_per_world_turn(tmp_path):
     assert engine._resolve_world_npc_merchant_trades(world) == []
 
     assert len(trades) == 1
-    assert merchant.shards == 10
+    assert merchant.attribute_points == 10
     assert len(merchant.relics) == 1
     assert sum(len(entity.relics) for entity in (first, second)) == 1
     # NPC交易优先级由地图位置决定，不受随机runtime_id影响。
-    assert first.shards == 10
-    assert second.shards == 20
+    assert first.attribute_points == 10
+    assert second.attribute_points == 20
 
 
 def test_autonomous_npc_order_is_stable_when_runtime_ids_change():
@@ -1898,8 +1898,7 @@ def test_timed_action_does_not_award_reward_after_the_crown_is_carried_out(tmp_p
 
     monkeypatch.setattr(engine, "_resolve_world_crown", crown_leaves)
     result = engine.execute_action("pre_battle_action", {
-        "sub_action": "修行", "tier": 1,
-        "allocations": {"blood_points": 1,  "mana_points": 0},
+        "sub_action": "学习", "tier": 1, "names": ["杀伐"],
     })
 
     assert result["success"], result

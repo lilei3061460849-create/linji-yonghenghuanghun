@@ -67,11 +67,11 @@ def test_learn_daowen_over_capacity_is_rejected_without_spending():
     _fill_to(p, 1)
     # 页数由 法器 占满（遗物自 2026-11-01 起不再占页）
     e.state.artifacts_owned = [f"占页法器{i}" for i in range(9)]
-    e.state.shards = 100
-    before = (e.state.shards, e.state.energy, list(p.dao_wen))
+    e.state.attribute_points = 100
+    before = (e.state.attribute_points, e.state.energy, list(p.dao_wen))
     r = e.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "弱化"})
     assert not r["success"] and "死者之页" in r["error"]
-    assert (e.state.shards, e.state.energy, list(p.dao_wen)) == before
+    assert (e.state.attribute_points, e.state.energy, list(p.dao_wen)) == before
 
 
 def full_page_engine():
@@ -102,7 +102,7 @@ def test_discovered_relic_is_not_blocked_by_full_pages():
 
 def test_paid_relic_acquisition_with_full_pages_only_pays_once():
     e = full_page_engine()
-    e.state.shards = 100
+    e.state.attribute_points = 100
     e.state.energy = 2
     r = e.execute_action("pre_battle_action", {"sub_action": "共鸣", "tier": 2,
                                               "name": e.state.relics_pool[0].name})

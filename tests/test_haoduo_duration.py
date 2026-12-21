@@ -15,14 +15,14 @@ from tests.test_daowen_wiring import _engine, _give, _monster
 from tests.setup_support import hand_priority_to_player
 
 
-def setup(suffix, shards=100):
+def setup(suffix, attribute_points=100):
     e = _engine('haoduo_' + suffix)
     p = e.state.player
     _give(p, '豪夺')
     _give(p, '回响')
     m = _monster(e, '靶怪' + suffix, hp=200)
     m.relics = [Relic('防弹插板', '伤害减半')]
-    e.state.shards = shards
+    e.state.attribute_points = attribute_points
     hand_priority_to_player(e)
     return e, p, m
 
@@ -83,10 +83,10 @@ def test_huixiang_extends_ledger_and_mirror_together():
 
 def test_monster_holder_also_returns_relic_to_player_on_expiry():
     """反向：怪物夺走玩家遗物，到期走同一条账本路径还给玩家。"""
-    e, p, m = setup('monster', shards=0)
+    e, p, m = setup('monster', attribute_points=0)
     p_relic = Relic('血誓戒', '')
     e.state.relics = [p_relic]
-    m.shards = 50
+    m.attribute_points = 50
     calc = DaoWenEngine.resolve('豪夺', 1, target=p)
     stolen = e.combat._steal_one_relic(m, p, int(calc['duration']), '血誓戒')
     assert stolen == '血誓戒'
@@ -139,7 +139,7 @@ def test_dream_advancing_target_rounds_also_returns_stolen_relic():
     p_relic = Relic('血誓戒', '')
     m.relics = [p_relic, Relic('防弹插板', '伤害减半')]
     # 玩家夺走血誓戒
-    e.state.shards = 100
+    e.state.attribute_points = 100
     real = DaoWenEngine.resolve('豪夺', 1, target=m)
     assert e.combat._steal_one_relic(p, m, int(real['duration']), '血誓戒') == '血誓戒'
     m.stolen_relics['防弹插板'] = {'remaining': 1, 'from_entity_ref': id(p),

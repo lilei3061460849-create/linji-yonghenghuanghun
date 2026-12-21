@@ -20,15 +20,15 @@ from tests.setup_support import finish_initial_daowen
 RETIRED = ("抢劫", "勒索", "赦免", "贿赂")
 
 
-def _setup(mana=100, shards=0):
+def _setup(mana=100, attribute_points=0):
     engine = GameEngine(rng_seed=42)
     engine.execute_action("setup_attributes", {"blood_points": 11,  "mana_points": 8})
     finish_initial_daowen(engine)
     engine.state.current_region = "罪孽都市"
     engine.state.phase = "in_combat"
     engine.state.player.current_mana = mana
-    engine.state.shards = shards
-    engine.state.fake_shards = 0
+    engine.state.attribute_points = attribute_points
+    engine.state.fake_attribute_points = 0
     engine.state.relics = []
     return engine
 
@@ -39,11 +39,11 @@ def _grant(engine, names):
             DaoWen(name=n, formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
 
 
-def _add_monster(engine, name="靶怪", hp=100, shards=0, fake=0):
+def _add_monster(engine, name="靶怪", hp=100, attribute_points=0, fake=0):
     m = Entity(name=name, entity_type="怪物", blood_limit=hp, current_hp=hp,
                )
-    m.shards = shards
-    m.fake_shards = fake
+    m.attribute_points = attribute_points
+    m.fake_attribute_points = fake
     engine.state.enemies.append(m)
     return m
 
@@ -104,9 +104,9 @@ def test_shuojin_and_jiaoyi_still_registered():
     DaoWenEngine.register_all()
     shuo = DaoWenEngine.resolve("烁金", 2, caster=None)
     assert shuo["cost_type"] == "消耗" and shuo["cost"] == 2
-    assert shuo["shard_burn"] == 20
+    assert shuo["attribute_point_burn"] == 20
     jiao = DaoWenEngine.resolve("交易", 2)
-    assert jiao["cost_type"] == "碎片" and jiao["cost_real_shards"] == 30
+    assert jiao["cost_type"] == "属性点" and jiao["cost_real_attribute_points"] == 30
     assert jiao["relic_discovery"] == 2
 
 

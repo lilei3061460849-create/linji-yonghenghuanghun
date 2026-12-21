@@ -30,28 +30,32 @@ def test_audit_engine_records_pre_battle_diff(tmp_path):
     setup = e.execute_action("setup_choose_region", {"region": "扭曲都市"})
     e.execute_action("choose_discovered_relic",
                      {"relic_name": setup["result"]["relic_choices"][0]})
-    shards_before = e.state.shards
-    # 2属性点=1法限：tier1 的 1 点兑不到面板，但仍应入池并留审计记录
-    r = e.execute_action("pre_battle_action", {"sub_action": "修行", "tier": 1})
-    assert r.get("success")
+    attribute_points_before = e.state.attribute_points
+    # 2026-12-21 修行已删：改用仍在局的【学习】验证审计落账。
+    known = set(e.state.player.dao_wen)
+    learnable = [n for n in ("庇护", "脆弱", "束缚", "饥饿", "扭曲")
+                 if n not in known]
+    r = e.execute_action("pre_battle_action", {"sub_action": "学习", "tier": 1,
+                                              "names": learnable[:1]})
+    assert r.get("success"), r
     entries = [x for x in e.audit_log if x["action_type"] == "pre_battle_action"]
     assert entries, "局外行动必须被审计引擎记录"
     entry = entries[-1]
     assert set(entry) >= {"action_type", "params", "ok", "before", "diff", "player_dead"}
-    assert entry["params"].get("sub_action") == "修行"
-    assert entry["before"]["shards"] == shards_before
+    assert entry["params"].get("sub_action") == "学习"
+    assert entry["before"]["attribute_points"] == attribute_points_before
     assert "mana_limit" in entry["diff"]
 
 
 # ---------- 配对对照 ----------
 
 def _mk_char(cid, cleared, actions):
-    """actions: [(kind, battle, hp, shards, daowen_n)]"""
+    """actions: [(kind, battle, hp, attribute_points, daowen_n)]"""
     log = []
-    for i, (kind, battle, hp, shards, dn) in enumerate(actions, 1):
+    for i, (kind, battle, hp, attribute_points, dn) in enumerate(actions, 1):
         log.append({"action_type": "pre_battle_action", "ok": True,
                     "params": {"sub_action": kind},
-                    "before": {"battle": battle, "hp": hp, "shards": shards,
+                    "before": {"battle": battle, "hp": hp, "attribute_points": attribute_points,
                                "daowen_n": dn},
                     "diff": {k: 0 for k in aea.RESOURCE_KEYS},
                     "player_dead": False, "desc": "", "event": None})
@@ -85,7 +89,7 @@ def test_survivorship_analysis_detects_bias_direction():
             acts.append((kind, 1, 30, 20, 3))
         log = [{"action_type": "pre_battle_action", "ok": True,
                 "params": {"sub_action": kind},
-                "before": {"battle": 1, "hp": 30, "shards": 20, "daowen_n": 3},
+                "before": {"battle": 1, "hp": 30, "attribute_points": 20, "daowen_n": 3},
                 "diff": {r: 0 for r in aea.RESOURCE_KEYS},
                 "player_dead": False, "desc": "", "event": None} for kind, *_ in acts]
         chars.append({"cid": i, "invalid": False, "cleared": i % 4, "won": False,
@@ -100,7 +104,7 @@ def test_survivorship_analysis_detects_bias_direction():
 
 def _rep(explore_count=70, cc=None, surv=None, gain=1.0, deaths=(0, 0), resolutions=(74, 53)):
     zero = {k: {"mean": 0.0, "total": 0, "n": 0} for k in aea.RESOURCE_KEYS}
-    zero["shards"]["mean"] = gain
+    zero["attribute_points"]["mean"] = gain
     return {
         "reject": {"explore_count": explore_count, "explore_rate": 0.09,
                    "event_resolutions": resolutions[0], "event_death_count": deaths[0],

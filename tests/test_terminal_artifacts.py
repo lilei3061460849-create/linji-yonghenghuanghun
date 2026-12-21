@@ -173,7 +173,7 @@ def test_black_gold_card_debt_limit_rejects_before_mutating_state():
     """错误输入 + 回归测试：负债超过50时应直接拒绝，且不能提前修改敌方血限（曾经的真实bug）"""
     engine = _new_engine("罪孽都市", dbsuffix="card_debt")
     engine.state.artifacts_owned.append("黑金名片")
-    engine.state.shards = 10
+    engine.state.attribute_points = 10
     _start_battle(engine, start_round=False)
     engine.state.enemies.clear()
     engine.state.monster_reinforcements.clear()
@@ -183,14 +183,14 @@ def test_black_gold_card_debt_limit_rejects_before_mutating_state():
     r = engine.execute_action("use_black_card", {})
     assert r["success"] is False
     assert big.blood_limit == 200, "校验失败时不应已经把敌方血限减半"
-    assert engine.state.shards == 10, "校验失败时不应扣碎片"
+    assert engine.state.attribute_points == 10, "校验失败时不应扣属性点"
 
 
 def test_black_gold_card_success_path():
-    """正常路径：碎片充足时，敌方血限减半，扣除等量碎片"""
+    """正常路径：属性点充足时，敌方血限减半，扣除等量属性点"""
     engine = _new_engine("罪孽都市", dbsuffix="card_ok")
     engine.state.artifacts_owned.append("黑金名片")
-    engine.state.shards = 200
+    engine.state.attribute_points = 200
     _start_battle(engine, start_round=False)
     engine.state.enemies.clear()
     engine.state.monster_reinforcements.clear()
@@ -199,23 +199,23 @@ def test_black_gold_card_success_path():
     r = engine.execute_action("use_black_card", {})
     assert r["success"] is True
     assert big.blood_limit == 100
-    assert engine.state.shards == 100
+    assert engine.state.attribute_points == 100
 
 
 def test_crime_vault_boundary_2_percent_cap():
-    """边界：X最多为当前碎片的2%，超出应拒绝，边界值本身应成功"""
+    """边界：X最多为当前属性点的2%，超出应拒绝，边界值本身应成功"""
     engine = _new_engine("罪孽都市", dbsuffix="vault")
     engine.state.artifacts_owned.append("罪业金库")
-    engine.state.shards = 1000
+    engine.state.attribute_points = 1000
     engine.state.phase = "in_combat"
     engine.state.combat_subphase = "await_round_start"
     player = engine.state.player
     r_ok = engine.execute_action("use_crime_vault", {"x": 20})  # 2%×1000=20
     assert r_ok["success"] is True
     assert player.shield == 40
-    assert engine.state.shards == 980
+    assert engine.state.attribute_points == 980
 
-    r_over = engine.execute_action("use_crime_vault", {"x": 20})  # 现碎片980，2%=19，20越界
+    r_over = engine.execute_action("use_crime_vault", {"x": 20})  # 现属性点980，2%=19，20越界
     assert r_over["success"] is False
 
 

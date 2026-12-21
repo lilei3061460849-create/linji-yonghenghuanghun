@@ -102,12 +102,12 @@ def test_full_pool_shield_dump_loses_to_damage(engine):
                   "dead": False, "alive_before": True}
     dump = {"player": dict(_base_player_diff(), mana_after=0, shield_after=10),
             "enemies": [enemy_idle], "events": [],
-            "shards_before": 0, "shards_after": 0}
+            "attribute_points_before": 0, "attribute_points_after": 0}
     strike = {"player": dict(_base_player_diff(), mana_after=0),
               "enemies": [enemy_hurt], "events": [
                   {"type": "damage_applied", "target": foe.name,
                    "data": {"raw_damage": 40}}],
-              "shards_before": 0, "shards_after": 0}
+              "attribute_points_before": 0, "attribute_points_after": 0}
     s_dump = ai._score_candidate(dump, "盾X=10", kind="shield")
     s_strike = ai._score_candidate(strike, "杀伐X=8", kind="damage")
     assert s_strike > s_dump, (s_dump, s_strike)

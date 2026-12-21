@@ -81,7 +81,7 @@ def test_setup_discovery_lists_options_then_pick():
     """正常：开局段先列3个候选，再写选择。"""
     lines = BR.format_setup_discovery(
         blood_points=7, mana_points=10,
-        blood_limit=42, mana_limit=20, action_count=3, shards=20,
+        blood_limit=42, mana_limit=20, action_count=3, attribute_points=20,
         daowen_options=["波及", "再生", "束缚"], daowen_pick="波及",
         resonance="反转",
         relic_options=["避风铃", "回锋刀", "守夜灯"], relic_pick="避风铃",
@@ -98,7 +98,7 @@ def test_setup_discovery_allows_last_candidate():
     """边界：选择可以是候选最后一项。"""
     lines = BR.format_setup_discovery(
         blood_points=11, mana_points=6,
-        blood_limit=60, mana_limit=14, action_count=3, shards=20,
+        blood_limit=60, mana_limit=14, action_count=3, attribute_points=20,
         daowen_options=["杀伐", "庇护", "封印"], daowen_pick="封印",
         resonance="转换",
         relic_options=["避风铃", "守夜灯", "忘忧香"], relic_pick="忘忧香",
@@ -112,7 +112,7 @@ def test_setup_discovery_rejects_result_only():
     with pytest.raises(ValueError, match="初始道纹发现候选"):
         BR.format_setup_discovery(
             blood_points=11, mana_points=6,
-            blood_limit=60, mana_limit=14, action_count=3, shards=20,
+            blood_limit=60, mana_limit=14, action_count=3, attribute_points=20,
             daowen_options=[], daowen_pick="杀伐",
             resonance="反转",
             relic_options=["避风铃", "回锋刀", "守夜灯"], relic_pick="避风铃",
@@ -120,7 +120,7 @@ def test_setup_discovery_rejects_result_only():
     with pytest.raises(ValueError, match="遗物发现候选"):
         BR.format_setup_discovery(
             blood_points=11, mana_points=6,
-            blood_limit=60, mana_limit=14, action_count=3, shards=20,
+            blood_limit=60, mana_limit=14, action_count=3, attribute_points=20,
             daowen_options=["波及", "再生", "束缚"], daowen_pick="波及",
             resonance="反转",
             relic_options=[], relic_pick="避风铃",
@@ -128,7 +128,7 @@ def test_setup_discovery_rejects_result_only():
     with pytest.raises(ValueError, match="必须落在本次发现候选中"):
         BR.format_setup_discovery(
             blood_points=11, mana_points=6,
-            blood_limit=60, mana_limit=14, action_count=3, shards=20,
+            blood_limit=60, mana_limit=14, action_count=3, attribute_points=20,
             daowen_options=["波及", "再生", "束缚"], daowen_pick="杀伐",
             resonance="反转",
             relic_options=["避风铃", "回锋刀", "守夜灯"], relic_pick="避风铃",

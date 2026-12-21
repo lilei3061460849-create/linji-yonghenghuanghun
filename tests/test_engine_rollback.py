@@ -52,7 +52,7 @@ def _fingerprint(engine: GameEngine) -> dict:
 # 【单调字段】只升不降的历史记录：`Entity.__setattr__` / `GameState.__setattr__`
 # 会把下调夹回旧值，所以回滚**也无法**把它们降下来。这不是本次改动引入的缺陷，
 # 而是既有设计（models.py:439/1437 "只升不降"）；见 rollback.py 文档的"已知偏离"。
-MONOTONIC_FIELDS = {"shards_peak"}
+MONOTONIC_FIELDS = {"attribute_points_peak"}
 
 
 def _comparable(value, _depth: int = 0):
@@ -137,7 +137,7 @@ def test_exception_midway_rolls_back_everything(started_engine, method_name, act
 
     def _mutate_then_blow_up(self, params):
         # 故意写坏多个维度的状态，确保回滚真的发生而不是"本来就没改"
-        self.state.shards += 777
+        self.state.attribute_points += 777
         self.state.current_round += 3
         self.state.world_state = {"tampered": True}
         self.combat._priority_passes += 5
@@ -162,7 +162,7 @@ def test_snapshot_restore_roundtrip_is_idempotent(started_engine):
 
     snapshot = EngineSnapshot.capture(started_engine)
     baseline = _fingerprint(started_engine)
-    started_engine.state.shards += 1
+    started_engine.state.attribute_points += 1
     snapshot.restore(started_engine)
     first = _fingerprint(started_engine)
     snapshot.restore(started_engine)
@@ -214,20 +214,20 @@ def test_snapshot_covers_every_documented_field(started_engine):
     assert isinstance(snapshot.pending_interrupts, list)
 
 
-def test_rollback_never_lowers_monotonic_shards_peak(started_engine):
-    """已知偏离，写成测试固定住：碎片峰值只升不降，回滚也不会调低。
+def test_rollback_never_lowers_monotonic_attribute_points_peak(started_engine):
+    """已知偏离，写成测试固定住：属性点峰值只升不降，回滚也不会调低。
 
-    `shards_peak` 是"本局历史最高余额"的单调记录，`Entity/GameState.__setattr__`
-    会把任何下调夹回旧值。因此一次失败行动若中途抬高了碎片，回滚后余额复原、
+    `attribute_points_peak` 是"本局历史最高余额"的单调记录，`Entity/GameState.__setattr__`
+    会把任何下调夹回旧值。因此一次失败行动若中途抬高了属性点，回滚后余额复原、
     峰值保留抬高值。这是既有设计，不是可顺手"修"的行为——真要改成严格事务语义
     会改变玩家可见的历史峰值（是否影响门槛判定需另行裁定）。
     """
-    peak_before = started_engine.state.shards_peak
-    started_engine.state.shards = peak_before + 100       # 只写内存，走 action 之外
-    assert started_engine.state.shards_peak == peak_before + 100
-    started_engine.state.shards = peak_before             # 余额降回去，峰值不降
-    assert started_engine.state.shards_peak == peak_before + 100
-    assert started_engine.state.player.shards_peak == peak_before + 100
+    peak_before = started_engine.state.attribute_points_peak
+    started_engine.state.attribute_points = peak_before + 100       # 只写内存，走 action 之外
+    assert started_engine.state.attribute_points_peak == peak_before + 100
+    started_engine.state.attribute_points = peak_before             # 余额降回去，峰值不降
+    assert started_engine.state.attribute_points_peak == peak_before + 100
+    assert started_engine.state.player.attribute_points_peak == peak_before + 100
 
 
 def test_successful_action_still_mutates_state(started_engine):

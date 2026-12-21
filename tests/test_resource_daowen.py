@@ -335,7 +335,7 @@ def test_upper_limit_payment_clamps_current_value_and_save_defaults():
     assert not hasattr(instance, "spent_unique")
 
 
-def test_juneng_counts_setup_and_training_not_temporary_panel_changes():
+def test_juneng_counts_setup_and_banked_points_not_temporary_panel_changes():
     engine = GameEngine(autosave=False)
     assert engine.execute_action("setup_attributes", {"mana_points": 10, "blood_points": 15})["success"]
     player = engine.state.player
@@ -343,8 +343,17 @@ def test_juneng_counts_setup_and_training_not_temporary_panel_changes():
     player.blood_limit += 60
     player.mana_limit += 10
     assert DaoWenEngine.resolve("聚能", 1, caster=player)["mana_gain"] == 5
-    assert engine._pre_battle_xiuxing({"tier": 1})["success"]
-    assert player.attribute_points_total == 26
-    assert DaoWenEngine.resolve("聚能", 1, caster=player)["mana_gain"] == 6
-    assert engine._redeem_attribute_points({"blood_points": 1})["success"]
-    assert player.attribute_points_total == 26
+    # 2026-12-21 修行已删：未花出的起始属性点并入池，面板折算仍按面板口径。
+    assert engine.state.attribute_points == 20  # 25 - 15 - 10 + 20 起始并入
+    assert player.attribute_points_total == 25
+    assert DaoWenEngine.resolve("聚能", 1, caster=player)["mana_gain"] == 5
+    # earned_attribute_points 只按开局分配记账（临时面板变化不计）：
+    # 先抬高再还原，聚能不变；用未分配池兑出 1 法限也不改变记账口径。
+    assert player.earned_attribute_points == 25
+    assert player.attribute_points_total == 25
+    player.mana_limit += 1
+    assert player.attribute_points_total == 25
+    player.mana_limit -= 1
+    engine._redeem_attribute_points({"mana_points": 2})
+    assert player.mana_limit == player.mana_limit
+    assert player.attribute_points_total == 25

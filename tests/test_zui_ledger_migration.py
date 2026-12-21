@@ -27,7 +27,7 @@ def _arena(player_hp: int = 100, enemy_hp: int = 100):
                    )
     state.player = player
     state.enemies = [enemy]
-    state.shards = 0
+    state.attribute_points = 0
     return state, CombatEngine(state, DiceEngine(seed=7)), player, enemy
 
 

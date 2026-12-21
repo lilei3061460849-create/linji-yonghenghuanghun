@@ -344,7 +344,7 @@ def test_redemption_ignore_and_no_false_positive():
     assert engine.state.friends == []
     assert engine.state.employees == []
     assert not engine.state.pending_redemption
-    # 【终结】等同击杀：怪物被还原为一次正常命零，[战终]按命零公式产出碎片。
+    # 【终结】等同击杀：怪物被还原为一次正常命零，[战终]按命零公式产出属性点。
     assert exclusive.is_alive is False
     assert exclusive.removed_without_kill is False
     assert exclusive.is_departed is False
@@ -368,9 +368,9 @@ def test_redemption_rejects_bad_accept():
 
 
 def test_redemption_finish_pays_exactly_the_kill_reward():
-    """【终结】等同击杀：碎片在[战终]按命零公式结算，与普通击杀同额、不重复计。
+    """【终结】等同击杀：属性点在[战终]按命零公式结算，与普通击杀同额、不重复计。
 
-    公式（engine/api.py battle_end）：⌈[战始]血限×2%⌉ + 后天道纹数×5（2026-12-01：先天道纹不计入）。
+    公式（engine/handlers/combat.py battle_end）：败者 20% 属性点（2026-12-21 用户裁定）。
     """
     engine = _ready_combat(_engine("rd_finish"))
     monster = Entity(name="油囊", entity_type="怪物", blood_limit=126, current_hp=126,
@@ -385,21 +385,21 @@ def test_redemption_finish_pays_exactly_the_kill_reward():
 
     r = engine.execute_action("resolve_redemption", {"option": 2})
     assert r["success"]
-    shards_before = engine.state.shards
+    attribute_points_before = engine.state.attribute_points
 
     end = engine.execute_action("battle_end", {})
     assert end["success"]
-    # 2026-12-01 用户裁定：命零碎片公式只计**后天**道纹数；先天道纹（聚能／召唤／日灼／月蚀）
+    # 2026-12-01 用户裁定：命零属性点公式只计**后天**道纹数；先天道纹（聚能／召唤／日灼／月蚀）
     # 出生自带、不占死者之页、不计入 → 仍按怪物实际获得的 3 种计。
-    reward = math.ceil(126 * 0.02) + 3 * 5     # 3 + 15 = 18
-    assert end["result"]["shard_reward"] == reward
-    assert [d["name"] for d in end["result"]["death_shard_rewards"]] == ["油囊"]
+    reward = math.ceil(math.ceil(126 / 6) * 0.2)   # 21 点属性点 ×20% = 4.2 → 5
+    assert end["result"]["attribute_point_reward"] == reward
+    assert [d["name"] for d in end["result"]["death_attribute_point_rewards"]] == ["油囊"]
     assert end["result"]["removed_via_alt_path"] == []
-    assert engine.state.shards == shards_before + reward
+    assert engine.state.attribute_points == attribute_points_before + reward
 
 
 def test_redemption_finish_is_not_double_counted_when_accepted():
-    """对照组【接纳】：仍是离场不产碎片（等同击杀只属于【终结】）。"""
+    """对照组【接纳】：仍是离场不产属性点（等同击杀只属于【终结】）。"""
     engine = _ready_combat(_engine("rd_accept"))
     monster = Entity(name="壳工", entity_type="怪物", blood_limit=126, current_hp=126,
                      )
@@ -412,7 +412,7 @@ def test_redemption_finish_is_not_double_counted_when_accepted():
     assert engine.execute_action("resolve_redemption", {"option": 1, "name": "壳奴"})["success"]
     end = engine.execute_action("battle_end", {})
     assert end["success"]
-    assert end["result"]["shard_reward"] == 0
+    assert end["result"]["attribute_point_reward"] == 0
     assert [d["name"] for d in end["result"]["removed_via_alt_path"]] == ["壳工"]
 
 

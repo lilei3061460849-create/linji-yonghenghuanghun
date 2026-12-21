@@ -164,7 +164,7 @@ def _resolve_one_monster_action(engine: GameEngine, option: dict | None = None) 
 
 
 def _snapshot(e: GameEngine) -> dict:
-    """怪物阶段副作用快照：HP/状态/碎片/round_used/事件流（速度字段已退役）。"""
+    """怪物阶段副作用快照：HP/状态/属性点/round_used/事件流（速度字段已退役）。"""
     m = e.state.enemies[0]
     return {
         "player": (e.state.player.current_hp,

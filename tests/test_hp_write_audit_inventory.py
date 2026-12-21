@@ -277,7 +277,7 @@ class CurrentHpWriteAuditTests(unittest.TestCase):
                                    for target in node.targets)
                            and isinstance(node.value, ast.Constant)
                            and isinstance(node.value.value, str)]
-        self.assertEqual(field_constants, ["fake_shards"])
+        self.assertEqual(field_constants, ["fake_attribute_points"])
 
         reset_fields_callers = []
         for path in _engine_python_files():

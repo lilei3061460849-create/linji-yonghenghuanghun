@@ -31,7 +31,7 @@ def test_all_declared_events_are_still_parsed():
 
 def test_legacy_prebattle_explore_is_rejected_without_mutation(tmp_path):
     engine = _engine(tmp_path)
-    before = (engine.state.shards, engine.state.player.current_hp,
+    before = (engine.state.attribute_points, engine.state.player.current_hp,
               engine.state.player.current_mana, len(engine.dice.get_history()))
 
     result = engine.execute_action("pre_battle_action", {
@@ -40,7 +40,7 @@ def test_legacy_prebattle_explore_is_rejected_without_mutation(tmp_path):
 
     assert not result["success"]
     assert "未知局外行动" in result["error"]
-    assert (engine.state.shards, engine.state.player.current_hp,
+    assert (engine.state.attribute_points, engine.state.player.current_hp,
             engine.state.player.current_mana, len(engine.dice.get_history())) == before
 
 

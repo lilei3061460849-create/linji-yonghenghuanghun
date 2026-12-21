@@ -122,11 +122,11 @@ def test_contrary_evidence_lowers_confidence(tmp_path):
     engine = _engine(tmp_path)
     for i in range(3):
         engine.update_personality(engine.state.player, "resource_view", +1,
-                                  evidence=f"第{i + 1}次把碎片留给队友")
+                                  evidence=f"第{i + 1}次把属性点留给队友")
     before = engine.get_personality(engine.state.player)["traits"]["resource_view"]
     after = engine.update_personality(
         engine.state.player, "resource_view", -1,
-        evidence="为凑齐法器独吞了全队碎片")["updated"]
+        evidence="为凑齐法器独吞了全队属性点")["updated"]
     assert after["confidence"] < before["confidence"]
     assert after["evidence_count"] == before["evidence_count"] + 1
 

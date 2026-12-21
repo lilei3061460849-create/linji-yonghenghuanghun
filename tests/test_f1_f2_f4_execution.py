@@ -241,15 +241,15 @@ def test_nixingzhe_grant_is_idempotent_for_birth_daowen():
     e.state.phase = "pre_battle"
     e.event_pool.current = "逆行者"
     # 【聚能】出生自带（见 engine/gamedata.py::BIRTH_DAOWEN），
-    # 因此「接过余火」对任何角色都走"已掌握 → 10[碎片]"这一支；
+    # 因此「接过余火」对任何角色都走"已掌握 → 10[属性点]"这一支；
     # 旧口径断言的【透支】已被并入【聚能】，不能再要求授予一个旧名。
     assert "聚能" in e.state.player.dao_wen
     hp0 = e.state.player.current_hp
-    shards0 = e.state.shards
+    attribute_points0 = e.state.attribute_points
     r = e.execute_action("resolve_event", {"event": "逆行者", "option_id": 2})
     assert r["success"], r
     assert e.state.player.current_hp == hp0 - 10
-    assert e.state.shards == shards0 + 10, "已掌握时改为10碎片（条文原文）"
+    assert e.state.attribute_points == attribute_points0 + 10, "已掌握时改为10属性点（条文原文）"
     assert "聚能" in e.state.player.dao_wen
     assert "透支" not in e.state.player.dao_wen, "旧名不得作为独立道纹出现"
 

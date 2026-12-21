@@ -39,19 +39,19 @@ def _player(hp=100, bl=None, mana=50, mana_limit=200, speed=5, speed_limit=20,
                   )
 
 
-def _monster(name="M", hp=50, bl=None, shards=0, ac=0, ap=0, entity_type="怪物"):
+def _monster(name="M", hp=50, bl=None, attribute_points=0, ac=0, ap=0, entity_type="怪物"):
     return Entity(name, entity_type, blood_limit=bl if bl is not None else hp,
-                  current_hp=hp, shards=shards, )
+                  current_hp=hp, attribute_points=attribute_points, )
 
 
 def _arena(player=None, enemies=None, friends=None, employees=None,
-           shards=0, relics=None, sealed=None):
+           attribute_points=0, relics=None, sealed=None):
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     state.player = player or _player()
     state.enemies = enemies or [_monster()]
     state.friends = friends or []
     state.employees = employees or []
-    state.shards = shards
+    state.attribute_points = attribute_points
     state.relics = relics or []
     state.sealed_relics.update(sealed or {})
     return state, CombatEngine(state, DiceEngine())
@@ -72,9 +72,9 @@ def test_full_battle_cycle_all_mechanism_types_fire():
     """同场战斗中：回始5机制 + 伤害加减区 + 两个事件机制 + 回终结算全部生效。
 
     覆盖机制：洞察·结算/畸变·标记（ROUND_START；自愈、狂暴·标记、衰败已随道纹删除）、
-    加害/叠鳞甲（INCOMING_ADJUST）、洗劫·夺碎片/焦黑发丝（事件）、畸变·结算（ROUND_END）。
+    加害/叠鳞甲（INCOMING_ADJUST）、洗劫·夺属性点/焦黑发丝（事件）、畸变·结算（ROUND_END）。
     """
-    state, combat = _arena(shards=0, relics=[Relic("焦黑发丝", "")])
+    state, combat = _arena(attribute_points=0, relics=[Relic("焦黑发丝", "")])
     player = state.player
     # 玩家：回始机制（衰败已删，回始只剩 洞察·结算）
     player._dongcha_pending = 4
@@ -82,7 +82,7 @@ def test_full_battle_cycle_all_mechanism_types_fire():
     _add(player, "洗劫", 2)
     # 敌人：伤害加减区 + 回终畸变
     enemy = state.enemies[0]
-    enemy.shards = 20
+    enemy.attribute_points = 20
     _add(enemy, "加害", 2)
     enemy.relics.append(Relic("叠鳞甲", ""))
     _add(enemy, "畸变", 1)
@@ -99,11 +99,11 @@ def test_full_battle_cycle_all_mechanism_types_fire():
     # 一池制：回始少了 +法限50 的回填，故 104 → 54
     assert player.current_mana == 54, f"P mana={player.current_mana}"
 
-    # 玩家打敌人 1 点：加害 +2 -> 3，叠鳞甲 -1 -> 实伤 2；洗劫按实伤 2 夺碎片
+    # 玩家打敌人 1 点：加害 +2 -> 3，叠鳞甲 -1 -> 实伤 2；洗劫按实伤 2 夺属性点
     dmg = combat._apply_hostile_damage(enemy, 1, source=player)
     assert dmg["actual_damage"] == 2, f"加害+叠鳞甲调整后实伤={dmg['actual_damage']}"
-    assert enemy.shards == 18, f"洗劫夺 2 碎片: {enemy.shards}"
-    assert state.shards == 2
+    assert enemy.attribute_points == 18, f"洗劫夺 2 属性点: {enemy.attribute_points}"
+    assert state.attribute_points == 2
 
     # 击杀敌人 -> 焦黑发丝 +2 法力
     mana_before = player.current_mana
@@ -127,7 +127,7 @@ def test_damage_death_event_chain_shape_and_order():
     enemy.blood_limit = 10
     enemy.current_hp = 10
     _add(player, "洗劫", 2)
-    enemy.shards = 6
+    enemy.attribute_points = 6
 
     combat._apply_hostile_damage(enemy, 10, source=player)
 
@@ -145,11 +145,11 @@ def test_damage_death_event_chain_shape_and_order():
 
 
 def test_multi_hit_three_damage_events_each_steals():
-    """多段攻击：每段伤害各发一次 DAMAGE_APPLIED、各触发一次洗劫夺碎片。"""
-    state, combat = _arena(shards=0)
+    """多段攻击：每段伤害各发一次 DAMAGE_APPLIED、各触发一次洗劫夺属性点。"""
+    state, combat = _arena(attribute_points=0)
     player = state.player
     enemy = state.enemies[0]
-    enemy.shards = 30
+    enemy.attribute_points = 30
     _add(player, "洗劫", 2)
 
     for _ in range(3):
@@ -158,8 +158,8 @@ def test_multi_hit_three_damage_events_each_steals():
     dmg_events = [e for e in combat.event_stream
                   if e.event_type == CombatEventType.DAMAGE_APPLIED]
     assert len(dmg_events) == 3, f"多段攻击事件数: {len(dmg_events)}"
-    assert enemy.shards == 18, f"三段各夺 4: {enemy.shards}"
-    assert state.shards == 12
+    assert enemy.attribute_points == 18, f"三段各夺 4: {enemy.attribute_points}"
+    assert state.attribute_points == 12
 
 
 # ==================== 3. 多实体类型 ====================
@@ -248,13 +248,13 @@ def test_incoming_adjust_real_damage_pipeline_matrix():
 def test_same_seed_identical_event_stream_and_state():
     """同 seed 跑同一场景：事件流与实体终态逐项一致（机制不得扰动 RNG）。"""
     def run(seed):
-        state, combat = _arena(shards=0, relics=[Relic("焦黑发丝", "")])
+        state, combat = _arena(attribute_points=0, relics=[Relic("焦黑发丝", "")])
         player = state.player
         _add(player, "洗劫", 2)
         enemy = state.enemies[0]
         enemy.blood_limit = 20
         enemy.current_hp = 20
-        enemy.shards = 9
+        enemy.attribute_points = 9
         _add(enemy, "衰败", 2)
         _add(enemy, "畸变", 1)
         combat.dice = DiceEngine(seed=seed)
@@ -264,8 +264,8 @@ def test_same_seed_identical_event_stream_and_state():
         return (
             [(e.event_type.value, e.actor_name, e.target_name, e.data)
              for e in combat.event_stream],
-            (player.current_hp, player.current_mana, state.shards),
-            (enemy.current_hp, enemy.blood_limit, enemy.shards, enemy.is_alive),
+            (player.current_hp, player.current_mana, state.attribute_points),
+            (enemy.current_hp, enemy.blood_limit, enemy.attribute_points, enemy.is_alive),
         )
 
     a = run(777)
@@ -378,12 +378,12 @@ def test_golden_event_sequence_scripted_round():
     2026-10-11：【衰败】已删除，回始不再产生 tick 伤害，事件流少一条 DAMAGE_APPLIED，
     数值链由 15→13→8→0 改为 15→10→0。
     """
-    state, combat = _arena(shards=0, relics=[Relic("焦黑发丝", "")])
+    state, combat = _arena(attribute_points=0, relics=[Relic("焦黑发丝", "")])
     player = state.player
     enemy = state.enemies[0]
     enemy.blood_limit = 15
     enemy.current_hp = 15
-    enemy.shards = 20
+    enemy.attribute_points = 20
     _add(player, "洗劫", 2)
 
     combat.round_start()                  # 衰败已删：回始不再造伤，hp 仍 15
@@ -410,9 +410,9 @@ def test_golden_event_sequence_scripted_round():
     died = next(e for e in combat.event_stream
                 if e.event_type == CombatEventType.ENTITY_DIED)
     assert died.ctx.get("parent_event_id") == dmg_last.ctx.get("event_id")
-    # 洗劫总量 = 5 + 10 = 15（夺碎片按每次实伤）
-    assert state.shards == 15, f"洗劫总量: {state.shards}"
-    assert enemy.shards == 5, f"剩余: {enemy.shards}"  # 20-5-10
+    # 洗劫总量 = 5 + 10 = 15（夺属性点按每次实伤）
+    assert state.attribute_points == 15, f"洗劫总量: {state.attribute_points}"
+    assert enemy.attribute_points == 5, f"剩余: {enemy.attribute_points}"  # 20-5-10
 
 
 def test_multi_death_jiaohheifasi_fires_per_monster():
@@ -438,18 +438,18 @@ def test_multi_death_jiaohheifasi_fires_per_monster():
 
 
 def test_gangpailing_wash_steals_in_same_battle():
-    """帮派令战始授予洗劫 -> 本场战斗伤害立即夺碎片（跨相位组合：BATTLE_START -> DAMAGE_APPLIED）。"""
-    state, combat = _arena(relics=[Relic("帮派令", "")], shards=0)
+    """帮派令战始授予洗劫 -> 本场战斗伤害立即夺属性点（跨相位组合：BATTLE_START -> DAMAGE_APPLIED）。"""
+    state, combat = _arena(relics=[Relic("帮派令", "")], attribute_points=0)
     player = state.player
     enemy = state.enemies[0]
-    enemy.shards = 10
+    enemy.attribute_points = 10
 
     # 战始：帮派令触发
     logs = combat.process_relics("battle_start", {"relic_choices": {}})
     assert logs == ["帮派令：获得洗劫3"]
     assert player.has_status("洗劫")
 
-    # 本场第一次伤害立即夺碎片
+    # 本场第一次伤害立即夺属性点
     combat._apply_hostile_damage(enemy, 4, source=player)
-    assert enemy.shards == 6, f"夺 4: {enemy.shards}"
-    assert state.shards == 4
+    assert enemy.attribute_points == 6, f"夺 4: {enemy.attribute_points}"
+    assert state.attribute_points == 4

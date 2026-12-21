@@ -1,4 +1,4 @@
-"""洗劫只在持有状态下夺碎片；必中按2026-12-13裁定为目标侧持续X的回合外道纹禁令。"""
+"""洗劫只在持有状态下夺属性点；必中按2026-12-13裁定为目标侧持续X的回合外道纹禁令。"""
 import os
 import sys
 
@@ -27,12 +27,12 @@ def _engine(region="罪孽都市"):
     return engine
 
 
-def _monster(engine, *, name="靶怪", hp=500, atk=8, hits=1, shards=20, daowen=None):
+def _monster(engine, *, name="靶怪", hp=500, atk=8, hits=1, attribute_points=20, daowen=None):
     # 2026-10-25：怪物攻击并入玩家同一套面板后，击数＝[攻击次数]＝当前速度，
     # 故 speed_limit 必须与 hits 同值（旧面板两者可以各写一个数）。
     m = Entity(name=name, entity_type="怪物", blood_limit=hp, current_hp=hp,
                 
-                 shards=shards, fake_shards=0)
+                 attribute_points=attribute_points, fake_attribute_points=0)
     m.relics = []
     if daowen:
         for n, x in daowen.items():
@@ -49,37 +49,37 @@ def _monster(engine, *, name="靶怪", hp=500, atk=8, hits=1, shards=20, daowen=
 
 def test_shaifa_without_xijie_does_not_steal():
     engine = _engine()
-    m = _monster(engine, shards=20)
+    m = _monster(engine, attribute_points=20)
     engine.combat.reset_monster_activation()
     engine.state.current_round = 1
-    shards0 = engine.state.shards
+    attribute_points0 = engine.state.attribute_points
     engine.combat.resolve_attack(engine.state.player, m, hit_index=0)
-    assert m.shards == 20
-    assert engine.state.shards == shards0, "没洗劫时玩家碎片不应增加"
+    assert m.attribute_points == 20
+    assert engine.state.attribute_points == attribute_points0, "没洗劫时玩家属性点不应增加"
 
 
 def test_shaifa_with_xijie_status_steals():
     engine = _engine()
     player = engine.state.player
-    m = _monster(engine, shards=20)
+    m = _monster(engine, attribute_points=20)
     player.current_mana = 5
     player.add_status(StatusEffect(name="洗劫", value=2, remaining_rounds=2, source=player.name))
-    shards0 = engine.state.shards
+    attribute_points0 = engine.state.attribute_points
     engine.combat.resolve_attack(player, m, hit_index=0, allocated_damage=5)
-    assert m.shards == 15
-    assert engine.state.shards - shards0 == 5, f"洗劫应偷5碎片，实际+{engine.state.shards - shards0}"
+    assert m.attribute_points == 15
+    assert engine.state.attribute_points - attribute_points0 == 5, f"洗劫应偷5属性点，实际+{engine.state.attribute_points - attribute_points0}"
 
 
 def test_xijie_expired_no_longer_steals():
     engine = _engine()
     player = engine.state.player
-    m = _monster(engine, shards=20)
+    m = _monster(engine, attribute_points=20)
     player.current_mana = 5
     player.add_status(StatusEffect(name="洗劫", value=0, remaining_rounds=0, source=player.name))
-    shards0 = engine.state.shards
+    attribute_points0 = engine.state.attribute_points
     engine.combat.resolve_attack(player, m, hit_index=0)
-    assert m.shards == 20
-    assert engine.state.shards == shards0
+    assert m.attribute_points == 20
+    assert engine.state.attribute_points == attribute_points0
 
 
 # ==================== 必中X（2026-12-13 裁定：目标持续状态，窄门禁）====================

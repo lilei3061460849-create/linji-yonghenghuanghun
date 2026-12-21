@@ -19,7 +19,7 @@ def _engine(tmp_path, region="扭曲都市", seed=31):
     engine.execute_action("choose_discovered_relic", {
         "relic_name": setup["result"]["relic_choices"][0],
     })
-    engine.state.shards = 100
+    engine.state.attribute_points = 100
     return engine
 
 
@@ -36,9 +36,7 @@ def test_available_prebattle_schemas_use_real_executable_parameter_names(tmp_pat
     assert {"sub", "tier", "names"} <= set(learning)
     assert "custom_spell" not in learning["sub"], "局外自创法术入口已取消"
     assert {"heal_allocations", "tier"} <= set(by_sub_action["休整"])
-    assert {"allocations", "tier"} <= set(by_sub_action["修行"])
-    assert set(by_sub_action["修行"]["allocations"]) == {
-        "blood_points", "mana_points", "constraint"}
+    assert "修行" not in by_sub_action, "修行已按 2026-12-21 裁定删除"
     assert "探索" not in by_sub_action, "探索已迁入开放世界行动，不再属于局外行动"
     assert {"tier", "names", "target"} <= set(by_sub_action["改造"])
     assert "维修" not in by_sub_action, "维修已按 改为【改造】"
@@ -73,30 +71,29 @@ def test_spell_learning_sub_is_retired_but_daowen_still_works(tmp_path):
     assert set(engine.state.player.dao_wen) == before
 
 
-
-def test_resonance_tier_two_requires_fifteen_shards_and_applies_cost(tmp_path):
+def test_resonance_tier_two_requires_fifteen_attribute_points_and_applies_cost(tmp_path):
     engine = _engine(tmp_path)
     engine._init_relic_pool()
     choice = engine.state.relics_pool[0].name
-    engine.state.shards = 14
-    before = (engine.state.shards, len(engine.state.relics))
+    engine.state.attribute_points = 14
+    before = (engine.state.attribute_points, len(engine.state.relics))
 
     insufficient = engine.execute_action("pre_battle_action", {
         "sub_action": "共鸣", "tier": 2, "name": choice,
     })
     assert not insufficient["success"]
-    assert (engine.state.shards, len(engine.state.relics)) == before
+    assert (engine.state.attribute_points, len(engine.state.relics)) == before
 
-    engine.state.shards = 100
+    engine.state.attribute_points = 100
     success = engine.execute_action("pre_battle_action", {
         "sub_action": "共鸣", "tier": 2, "name": choice,
     })
     assert success["success"]
-    assert engine.state.shards == 85
+    assert engine.state.attribute_points == 85
     assert any(relic.name == choice for relic in engine.state.relics)
 
 
-def test_gaizao_merges_effects_into_target_and_charges_shards(tmp_path):
+def test_gaizao_merges_effects_into_target_and_charges_attribute_points(tmp_path):
     """改造：把多件不同名消耗品的全部效果与耐久叠到其中一件，被并入的条目移除。"""
     engine = _engine(tmp_path)
     first = Consumable("甲", "回复5生命", current_uses=1, max_uses=3)
@@ -114,7 +111,7 @@ def test_gaizao_merges_effects_into_target_and_charges_shards(tmp_path):
     assert second.effect == "获得3格挡；回复5生命；造成4伤害"
     assert [source["name"] for source in second.merged_sources] == ["乙", "甲", "丙"]
     assert [item.name for item in engine.state.consumables] == ["乙"]
-    assert engine.state.shards == 95          # 3件档价目 5 碎片
+    assert engine.state.attribute_points == 95          # 3件档价目 5 属性点
 
 
 def test_gaizao_rejects_duplicate_names_and_foreign_target_atomically(tmp_path):
@@ -167,76 +164,27 @@ def test_rest_freely_splits_full_amount_without_combat_heal_tracking(tmp_path):
     assert [player.current_hp, friend.current_hp, employee.current_hp] == [25, 6, 9]
     assert [(entity.total_healed, entity.healed_this_battle)
             for entity in (player, friend, employee)] == before_tracking
-    assert engine.state.shards == 90
+    assert engine.state.attribute_points == 90
 
 
 def test_rest_requires_exact_valid_allocation_and_is_atomic(tmp_path):
     engine = _engine(tmp_path)
     engine.state.player.current_hp = 10
-    before = (engine.state.player.current_hp, engine.state.shards)
+    before = (engine.state.player.current_hp, engine.state.attribute_points)
 
     incomplete = engine.execute_action("pre_battle_action", {
         "sub_action": "休整", "tier": 1,
         "heal_allocations": [{"target_ref": "player:0", "amount": 7}],
     })
     assert not incomplete["success"]
-    assert (engine.state.player.current_hp, engine.state.shards) == before
+    assert (engine.state.player.current_hp, engine.state.attribute_points) == before
 
     unknown_target = engine.execute_action("pre_battle_action", {
         "sub_action": "休整", "tier": 1,
         "heal_allocations": [{"target_ref": "friend:99", "amount": 8}],
     })
     assert not unknown_target["success"]
-    assert (engine.state.player.current_hp, engine.state.shards) == before
-
-
-def test_training_allocates_only_blood_and_mana(tmp_path):
-    engine = _engine(tmp_path)
-    player = engine.state.player
-    before = (player.blood_limit, player.current_hp,
-              player.mana_limit, player.current_mana)
-
-    trained = engine.execute_action("pre_battle_action", {
-        "sub_action": "修行", "tier": 4,
-        "allocations": {"blood_points": 0, "mana_points": 4},
-    })
-
-    assert trained["success"], trained
-    assert (player.blood_limit, player.current_hp,
-            player.mana_limit, player.current_mana) == (
-                before[0], before[1], before[2] + 2, before[3] + 2)
-    assert trained["result"]["allocations"] == {"blood_points": 0, "mana_points": 4}
-    assert trained["result"]["gained"] == {"blood": 0, "mana": 2}
-    assert engine.state.shards == 35
-
-
-def test_training_banks_points_when_no_allocations(tmp_path):
-    """DM裁定 2026-09-10：属性点可存储——不传 allocations 就全部入池，随时再兑。
-
-    这解掉了旧口径的死结：tier1 只给 1 点，而 2 点才买得到 1 单位，
-    旧写法要么强制花掉（买不到东西）要么被拒（精力回滚 → 调用方空转）。
-    """
-    engine = _engine(tmp_path)
-    player = engine.state.player
-    bank_before = engine.state.attribute_points
-    panel_before = (player.blood_limit, player.mana_limit)
-
-    for _ in range(2):      # tier1 每次只给 1 点，攒两次才够 2 点一档
-        r = engine.execute_action("pre_battle_action", {"sub_action": "修行", "tier": 1})
-        assert r["success"], r
-        assert (player.blood_limit, player.mana_limit) == panel_before, "存点不改面板"
-        assert r["result"]["gained"] == {"blood": 0, "mana": 0}
-    assert engine.state.attribute_points == bank_before + 2
-
-    # 攒到 2 点后随时兑换（自由动作，不耗精力/碎片）
-    shards_before = engine.state.shards
-    d = engine.execute_action("redeem_attribute_points",
-                              {"allocations": {"blood_points": 0, "mana_points": 2}})
-    assert d["success"], d
-    assert player.mana_limit == panel_before[1] + 1
-    assert engine.state.attribute_points == bank_before
-    assert engine.state.shards == shards_before, \
-        "兑换不该消耗碎片"
+    assert (engine.state.player.current_hp, engine.state.attribute_points) == before
 
 
 def test_redeem_rejects_odd_mana_overspend_and_speed(tmp_path):
@@ -263,60 +211,3 @@ def test_redeem_rejects_odd_mana_overspend_and_speed(tmp_path):
     assert not combat["success"] and "局外" in combat["error"]
 
 
-def test_training_rejects_invalid_split_atomically(tmp_path):
-    engine = _engine(tmp_path)
-    player = engine.state.player
-    before = (player.mana_limit, player.current_mana, engine.state.shards)
-
-    mismatch = engine.execute_action("pre_battle_action", {
-        "sub_action": "修行", "tier": 3,
-        "allocations": {"blood_points": 1, "mana_points": 1},
-    })
-    assert not mismatch["success"]
-    assert (player.mana_limit, player.current_mana, engine.state.shards) == before
-
-    boolean = engine.execute_action("pre_battle_action", {
-        "sub_action": "修行", "tier": 1,
-        "allocations": {"blood_points": True, "mana_points": 0},
-    })
-    assert not boolean["success"]
-    assert (player.mana_limit, player.current_mana, engine.state.shards) == before
-
-
-def test_training_can_raise_blood_limit(tmp_path):
-    """局外修行不再与开局初始分配区分，血限同样可以修上去。
-
-    正常：1属性点=6血限，当前生命同步抬高；
-    边界：存点后用自由动作 redeem_attribute_points 兑血限（血限按1点一档，不受偶数限制）；
-    错误：【不朽之躯】在场时拒绝兑血限，而不是静默吞掉属性点。
-    """
-    engine = _engine(tmp_path)
-    player = engine.state.player
-    bl_before, hp_before = player.blood_limit, player.current_hp
-
-    trained = engine.execute_action("pre_battle_action", {
-        "sub_action": "修行", "tier": 3, "allocations": {"blood_points": 3}})
-    assert trained["success"], trained
-    assert trained["result"]["gained"] == {"blood": 18, "mana": 0}
-    assert player.blood_limit == bl_before + 18
-    assert player.current_hp == hp_before + 18
-
-    # 边界：奇数点也能兑血限（1点一档）；速限同样是 1 点一档，只有法限须偶数
-    engine.state.attribute_points += 1
-    redeemed = engine.execute_action("redeem_attribute_points",
-                                     {"allocations": {"blood_points": 1}})
-    assert redeemed["success"], redeemed
-    assert player.blood_limit == bl_before + 24
-    assert player.current_hp == hp_before + 24
-
-    # 错误：不朽之躯使血限无法增加，兑血限必须被拒绝
-    from engine.models import Relic
-    engine.state.relics.append(Relic(name="不朽之躯", effect="[血限]无法增加"))
-    engine.state.attribute_points += 2
-    bank_before_blocked_redeem = engine.state.attribute_points
-    blocked = engine.execute_action("redeem_attribute_points",
-                                    {"allocations": {"blood_points": 2}})
-    assert blocked["success"] is False
-    assert "不朽之躯" in blocked["error"]
-    assert engine.state.attribute_points == bank_before_blocked_redeem, \
-        "被拒绝时属性点不得被扣掉"

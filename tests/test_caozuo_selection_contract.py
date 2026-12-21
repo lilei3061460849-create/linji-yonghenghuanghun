@@ -52,7 +52,7 @@ def _give_monster_daowen(monster: Entity, name: str, x: int) -> None:
                effect_formula=""),
         x_value=x,
     )
-    monster.shards = 100
+    monster.attribute_points = 100
 
 
 # ---------------------------------------------------------------- 怪物阶段提交
