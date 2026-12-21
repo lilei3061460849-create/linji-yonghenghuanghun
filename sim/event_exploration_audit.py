@@ -50,7 +50,7 @@ def _snapshot(e) -> dict:
         "mana_limit": p.mana_limit if p else 0, 
         "attribute_points": st.attribute_points, "fake_attribute_points": st.fake_attribute_points,
         "relics_n": len(st.relics), "consumables_n": len(st.consumables),
-        "resonance_total": sum(st.resonance.values()),
+        "resonance_total": st.resonance_core,
         "spells_n": len(p.spells) if p else 0,
         "daowen_n": len(p.dao_wen) if p else 0,
         "attribute_points": getattr(st, "attribute_points", 0) or 0,

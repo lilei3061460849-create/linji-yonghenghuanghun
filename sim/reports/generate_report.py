@@ -62,7 +62,7 @@ def run_playthrough(seed=42):
 
         pre_texts = []
         # 激进局外消费规划：花满属性点，即时将经济转化为战斗力
-        while e.state.energy > 0:
+        for _prep in range(3):
             if p.current_hp < p.blood_limit - 10:
                 heal = 8
                 r = e.execute_action("pre_battle_action", {
@@ -75,22 +75,10 @@ def run_playthrough(seed=42):
                 r = e.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "再生"})
                 assert r["success"], r
                 pre_texts.append("学习·道纹 → 习得【再生】（经反转从杀伐获得）")
-            elif "曲解" not in e.state.resonance:
-                r = e.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "曲解"})
-                assert r["success"], r
-                pre_texts.append("领悟·残韵 → 获得【残韵·曲解】")
             elif "庇护" not in p.dao_wen:
                 r = e.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "庇护"})
                 assert r["success"], r
                 pre_texts.append("学习·道纹 → 习得【庇护】（经曲解从再生获得）")
-            elif "转换" not in e.state.resonance:
-                r = e.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "转换"})
-                assert r["success"], r
-                pre_texts.append("领悟·残韵 → 获得【残韵·转换】")
-            elif e.state.resonance.get("反转", 0) < 2:
-                r = e.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "反转"})
-                assert r["success"], r
-                pre_texts.append("领悟·残韵 → 储备【残韵·反转】（对策飞行/自愈/狂暴）")
             elif "后发制人" not in [sp.name for sp in p.spells]:
                 r = e.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "spell", "name": "后发制人"})
                 assert r["success"], r
@@ -100,17 +88,15 @@ def run_playthrough(seed=42):
                 assert r["success"], r
                 pre_texts.append("学习·法术 → 学会【生生不息】（再生）")
             else:
-                tier, cost, pts = best_cultivate_tier(e.state.attribute_points)
-                spd_pts = 1 if (p.speed_limit < 12 and pts >= 2) else 0
-                mana_pts = pts - spd_pts
-                spd_bef = p.speed_limit
+                # 2026-12-21 修行已删：直接把池内属性点兑成法限/血限。
+                _pool = int(e.state.attribute_points)
+                _mana = (_pool // 2) * 2
                 mana_bef = p.mana_limit
-                r = e.execute_action("pre_battle_action", {
-                    "sub_action": "修行", "tier": tier,
-                    "allocations": { "mana_points": mana_pts}
-                })
+                r = e.execute_action("redeem_attribute_points",
+                                     {"allocations": {"blood_points": _pool - _mana,
+                                                      "mana_points": _mana}})
                 assert r["success"], r
-                pre_texts.append(f"修行{tier}档（消耗{cost}属性点） → 速限+{spd_pts}（{spd_bef}→{p.speed_limit}）、法限+{mana_pts*2}（{mana_bef}→{p.mana_limit}）")
+                pre_texts.append(f"兑换属性点（池{_pool}） → 法限+{_mana // 2}（{mana_bef}→{p.mana_limit}）")
 
         b_lines.append("[局外]（3精力）：")
         for i, t in enumerate(pre_texts, 1):

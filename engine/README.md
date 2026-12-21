@@ -64,7 +64,7 @@ engine/
 ├── personality.py       # 角色性格特征（实例级，行为推断"先射箭后画靶"，命零即清除；不写模板不跨实例继承）
 ├── validator.py         # 规则校验器（20 条内置检查，违规入库 + 已迁移机制护栏）
 ├── mechanisms/          # 最小可行机制系统（MVP）：Verb/Mechanism/Trigger/Condition/Target
-│                        #   已声明机制：加害（原 JiahaiHook）、龙鳞（原 LonglinHook）、固执（伤害规则见 rule_engine.py）；洞察·结算（原 round_start 内嵌块，回始循环已全部声明化；自愈 2026-10-11、衰败 2026-10-11、狂暴·标记 2026-10-03 随道纹删除；畸变·标记/畸变·结算 2026-12-20 随攻击面板退役删除）、焦黑发丝（原 _on_entity_death 内嵌块）、洗劫·夺碎片（原伤害管线内嵌块）、帮派令/缄默面具（原 process_relics 战始 if）。新机制优先写声明层，勿回核心管线加 if。
+│                        #   已声明机制：加害（原 JiahaiHook）、龙鳞（原 LonglinHook）、固执（伤害规则见 rule_engine.py）；洞察·结算（原 round_start 内嵌块，回始循环已全部声明化；自愈 2026-10-11、衰败 2026-10-11、狂暴·标记 2026-10-03 随道纹删除；畸变·标记/畸变·结算 2026-12-20 随攻击面板退役删除）、焦黑发丝（原 _on_entity_death 内嵌块）、洗劫·夺属性点（原伤害管线内嵌块）、帮派令/缄默面具（原 process_relics 战始 if）。新机制优先写声明层，勿回核心管线加 if。
 ├── action_registry.py   # 行动注册表：action 名 → 处理器方法 + 分组/阶段元信息（唯一查表入口）
 ├── rollback.py          # EngineSnapshot：一次行动失败/抛异常要回滚哪些状态的唯一清单
 ├── handlers/            # 按组搬出的 action 处理器（mixin 挂回 GameEngine，方法体只搬位置不改逻辑）
@@ -317,8 +317,8 @@ engine.remove_personality(entity)       # 手工清除（幂等）
 | `define_resource` | 声明一条自定义资源（道纹/遗物/法器/消耗品）；`spec` 或 `specs`，默认就地授予。这是「当场设计」的唯一入口，不占出手 |
 | `activate_resource` | 主动激活自定义法器（默认不占出手；`costs_action=true` 才占） |
 | `list_resources` | 列出已注册的自定义资源 |
-| `use_black_card` | 黑金名片(罪孽都市终音)：敌方血限减半，等量碎片(允许负债≤50) |
-| `use_crime_vault` | 罪业金库(罪孽都市终音)：消耗X碎片(≤2%当前碎片)换2X格挡 |
+| `use_black_card` | 黑金名片(罪孽都市终音)：敌方血限减半，等量属性点(允许负债≤50) |
+| `use_crime_vault` | 罪业金库(罪孽都市终音)：消耗X属性点(≤2%当前属性点)换2X格挡 |
 | `fire_godfather_revolver` | 教父左轮(罪孽都市终音)：对target造成30%血限×本场使用次数的伤害（每场6发，[战始]回满） |
 | `select_shared_dragon_heart` | 共心环(龙心谷终音)：选定本场共享的龙心类型 |
 | `declare_fuyuebei_toll` | 负岳碑(龙心谷终音)：预声明保护某[朋友]/[员工]下次撤退 |

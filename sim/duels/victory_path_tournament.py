@@ -44,7 +44,7 @@ class HarvestMixin:
     """收割：对怪物持有的源道纹施加残韵，玩家获得目标道纹（跨环入口）。"""
 
     def try_harvest(self, plans):
-        stock = {k: v for k, v in self.engine.state.resonance.items() if v > 0}
+        stock = self.engine.state.resonance_core
         if not stock or not self.player:
             return None
         held = set(self.player.dao_wen)
@@ -54,7 +54,7 @@ class HarvestMixin:
             for src, rtype, dest in plans:
                 if dest in held or src not in enemy.dao_wen:
                     continue
-                if stock.get(rtype, 0) <= 0:
+                if stock <= 0:
                     continue
                 r = self.engine.execute_action("use_resonance", {
                     "source_daowen": src, "resonance_type": rtype,

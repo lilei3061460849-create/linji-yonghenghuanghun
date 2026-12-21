@@ -1072,26 +1072,6 @@ class DaowenHandlersMixin:
             choices.append(remaining.pop(roll["record"]["selected_index"]))
         return choices
 
-    def _pay_derivative_blood_limit(self, recipient, amount: int, *, source: str) -> None:
-        """衍生行动支付血限；若压顶造成真实生命下降，仍走失血钩子与命零入口。"""
-        recipient.blood_limit = max(0, recipient.blood_limit - amount)
-        limit = recipient.effective_blood_limit()
-        if recipient.current_hp <= limit or self.state.hp_overflow_exempt(recipient):
-            return
-        cost_ctx = make_context(
-            timing=self.state.combat_subphase or self.state.phase,
-            source=source, source_type="daowen",
-            actor=recipient, target=recipient, owner=recipient,
-            mechanic="cost", subtype="blood_limit_payment", amount=amount,
-            tags={"daowen", "derivative", "cost", "blood_limit_loss"},
-        )
-        if self.combat._attack_after_window_target is not recipient:
-            self.combat._fire_before_life_lost(recipient, cost_ctx)
-        self.combat._hp_loss_ctx = cost_ctx
-        recipient.current_hp = min(recipient.current_hp, recipient.effective_blood_limit())
-        if recipient.current_hp <= 0 and recipient.is_alive:
-            self.combat._check_hp_zero_death(recipient, ctx=cost_ctx)
-
     @ACTION_REGISTRY.action("derive_daowen", group="daowen",
                             allowed_phases=("in_combat",),
                             note="局内0出手衍生行动；代价残韵核心耐久1+属性点2")

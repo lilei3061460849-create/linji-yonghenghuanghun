@@ -70,24 +70,23 @@ def run_three_generations():
                 })
             elif "再生" not in p1.dao_wen:
                 e1.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "再生"})
-            elif "曲解" not in e1.state.resonance:
+            elif e1.state.resonance_core <= 0:
                 e1.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "曲解"})
             elif "庇护" not in p1.dao_wen:
                 e1.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "庇护"})
-            elif "转换" not in e1.state.resonance:
+            elif e1.state.resonance_core <= 0:
                 e1.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "转换"})
-            elif e1.state.resonance.get("反转", 0) < 2:
+            elif e1.state.resonance_core < 2:
                 e1.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "反转"})
             elif "加害" in p1.dao_wen and "裂变" in p1.dao_wen and "连击" not in p1.dao_wen and e1.state.attribute_points >= 10:
                 e1.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "连击"})
             else:
-                tier, cost, pts = best_cultivate_tier(e1.state.attribute_points)
-                spd_pts = 1 if (p1.speed_limit < 12 and pts >= 2) else 0
-                mana_pts = pts - spd_pts
-                e1.execute_action("pre_battle_action", {
-                    "sub_action": "修行", "tier": tier,
-                    "allocations": { "mana_points": mana_pts}
-                })
+                # 2026-12-21 修行已删：直接把池内属性点兑成法限/血限。
+                _pool = int(e1.state.attribute_points)
+                _mana = (_pool // 2) * 2
+                e1.execute_action("redeem_attribute_points",
+                                  {"allocations": {"blood_points": _pool - _mana,
+                                                   "mana_points": _mana}})
 
         e1.execute_action("battle_start", {"relic_choices": battle_start_relic_choices(e1)})
         while [m for m in e1.state.enemies if m.is_alive] and p1.is_alive:
@@ -96,19 +95,19 @@ def run_three_generations():
                 if not m.is_alive:
                     continue
                 if (m.has_status("飞行") or m.is_flying) and not m.has_status("坠落") and not e1.combat._field_has_zhuiluo():
-                    if e1.state.resonance.get("反转", 0) > 0 and "坠落" not in p1.dao_wen:
+                    if e1.state.resonance_core > 0 and "坠落" not in p1.dao_wen:
                         e1.execute_action("use_resonance", {
                             "source_daowen": "飞行", "resonance_type": "反转", "target_ref": f"enemy:{idx}"
                         })
-                if "活血" in m.dao_wen and "裂变" not in p1.dao_wen and e1.state.resonance.get("曲解", 0) > 0:
+                if "活血" in m.dao_wen and "裂变" not in p1.dao_wen and e1.state.resonance_core > 0:
                     e1.execute_action("use_resonance", {
                         "source_daowen": "活血", "resonance_type": "曲解", "target_ref": f"enemy:{idx}"
                     })
-                if "伤痕" in m.dao_wen and "加害" not in p1.dao_wen and e1.state.resonance.get("转换", 0) > 0:
+                if "伤痕" in m.dao_wen and "加害" not in p1.dao_wen and e1.state.resonance_core > 0:
                     e1.execute_action("use_resonance", {
                         "source_daowen": "伤痕", "resonance_type": "转换", "target_ref": f"enemy:{idx}"
                     })
-                if "固执" in m.dao_wen and "连击" not in p1.dao_wen and e1.state.resonance.get("反转", 0) > 0:
+                if "固执" in m.dao_wen and "连击" not in p1.dao_wen and e1.state.resonance_core > 0:
                     e1.execute_action("use_resonance", {
                         "source_daowen": "固执", "resonance_type": "反转", "target_ref": f"enemy:{idx}"
                     })
@@ -180,24 +179,23 @@ def run_three_generations():
                 })
             elif "再生" not in p2.dao_wen:
                 e2.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "再生"})
-            elif "曲解" not in e2.state.resonance:
+            elif e2.state.resonance_core <= 0:
                 e2.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "曲解"})
             elif "庇护" not in p2.dao_wen:
                 e2.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "庇护"})
-            elif "转换" not in e2.state.resonance:
+            elif e2.state.resonance_core <= 0:
                 e2.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "转换"})
-            elif e2.state.resonance.get("反转", 0) < 2:
+            elif e2.state.resonance_core < 2:
                 e2.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "反转"})
             elif "加害" in p2.dao_wen and "裂变" in p2.dao_wen and "连击" not in p2.dao_wen and e2.state.attribute_points >= 10:
                 e2.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "连击"})
             else:
-                tier, cost, pts = best_cultivate_tier(e2.state.attribute_points)
-                spd_pts = 1 if (p2.speed_limit < 12 and pts >= 2) else 0
-                mana_pts = pts - spd_pts
-                e2.execute_action("pre_battle_action", {
-                    "sub_action": "修行", "tier": tier,
-                    "allocations": { "mana_points": mana_pts}
-                })
+                # 2026-12-21 修行已删：直接把池内属性点兑成法限/血限。
+                _pool = int(e2.state.attribute_points)
+                _mana = (_pool // 2) * 2
+                e2.execute_action("redeem_attribute_points",
+                                  {"allocations": {"blood_points": _pool - _mana,
+                                                   "mana_points": _mana}})
 
         e2.execute_action("battle_start", {"relic_choices": battle_start_relic_choices(e2)})
         while [m for m in e2.state.enemies if m.is_alive] and p2.is_alive:
@@ -206,19 +204,19 @@ def run_three_generations():
                 if not m.is_alive:
                     continue
                 if (m.has_status("飞行") or m.is_flying) and not m.has_status("坠落") and not e2.combat._field_has_zhuiluo():
-                    if e2.state.resonance.get("反转", 0) > 0 and "坠落" not in p2.dao_wen:
+                    if e2.state.resonance_core > 0 and "坠落" not in p2.dao_wen:
                         e2.execute_action("use_resonance", {
                             "source_daowen": "飞行", "resonance_type": "反转", "target_ref": f"enemy:{idx}"
                         })
-                if "活血" in m.dao_wen and "裂变" not in p2.dao_wen and e2.state.resonance.get("曲解", 0) > 0:
+                if "活血" in m.dao_wen and "裂变" not in p2.dao_wen and e2.state.resonance_core > 0:
                     e2.execute_action("use_resonance", {
                         "source_daowen": "活血", "resonance_type": "曲解", "target_ref": f"enemy:{idx}"
                     })
-                if "伤痕" in m.dao_wen and "加害" not in p2.dao_wen and e2.state.resonance.get("转换", 0) > 0:
+                if "伤痕" in m.dao_wen and "加害" not in p2.dao_wen and e2.state.resonance_core > 0:
                     e2.execute_action("use_resonance", {
                         "source_daowen": "伤痕", "resonance_type": "转换", "target_ref": f"enemy:{idx}"
                     })
-                if "固执" in m.dao_wen and "连击" not in p2.dao_wen and e2.state.resonance.get("反转", 0) > 0:
+                if "固执" in m.dao_wen and "连击" not in p2.dao_wen and e2.state.resonance_core > 0:
                     e2.execute_action("use_resonance", {
                         "source_daowen": "固执", "resonance_type": "反转", "target_ref": f"enemy:{idx}"
                     })
@@ -317,7 +315,7 @@ def run_three_generations():
                 r = e3.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "再生"})
                 assert r["success"], r
                 pre_texts.append("学习·道纹 → 习得【再生】（经反转从杀伐获得）")
-            elif "曲解" not in e3.state.resonance:
+            elif e3.state.resonance_core <= 0:
                 r = e3.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "曲解"})
                 assert r["success"], r
                 pre_texts.append("领悟·残韵 → 获得【残韵·曲解】")
@@ -325,11 +323,11 @@ def run_three_generations():
                 r = e3.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "庇护"})
                 assert r["success"], r
                 pre_texts.append("学习·道纹 → 习得【庇护】（经曲解从再生获得）")
-            elif "转换" not in e3.state.resonance:
+            elif e3.state.resonance_core <= 0:
                 r = e3.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "转换"})
                 assert r["success"], r
                 pre_texts.append("领悟·残韵 → 获得【残韵·转换】")
-            elif e3.state.resonance.get("反转", 0) < 2:
+            elif e3.state.resonance_core < 2:
                 r = e3.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "反转"})
                 assert r["success"], r
                 pre_texts.append("领悟·残韵 → 获得【残韵·反转】")
@@ -338,17 +336,15 @@ def run_three_generations():
                 assert r["success"], r
                 pre_texts.append("学习·道纹 → 习得【连击】（破除固执机制）")
             else:
-                tier, cost, pts = best_cultivate_tier(e3.state.attribute_points)
-                spd_pts = 1 if (p3.speed_limit < 12 and pts >= 2) else 0
-                mana_pts = pts - spd_pts
-                spd_bef = p3.speed_limit
+                # 2026-12-21 修行已删：直接把池内属性点兑成法限/血限。
+                _pool = int(e3.state.attribute_points)
+                _mana = (_pool // 2) * 2
                 mana_bef = p3.mana_limit
-                r = e3.execute_action("pre_battle_action", {
-                    "sub_action": "修行", "tier": tier,
-                    "allocations": { "mana_points": mana_pts}
-                })
+                r = e3.execute_action("redeem_attribute_points",
+                                       {"allocations": {"blood_points": _pool - _mana,
+                                                        "mana_points": _mana}})
                 assert r["success"], r
-                pre_texts.append(f"修行{tier}档（消耗{cost}属性点） → 速限+{spd_pts}（{spd_bef}→{p3.speed_limit}）、法限+{mana_pts*2}（{mana_bef}→{p3.mana_limit}）")
+                pre_texts.append(f"兑换属性点（池{_pool}） → 法限+{_mana // 2}（{mana_bef}→{p3.mana_limit}）")
 
         b_lines.append("[局外]（3精力）：")
         for i, t in enumerate(pre_texts, 1):
@@ -385,25 +381,25 @@ def run_three_generations():
                 if not m.is_alive:
                     continue
                 if (m.has_status("飞行") or m.is_flying) and not m.has_status("坠落") and not e3.combat._field_has_zhuiluo():
-                    if e3.state.resonance.get("反转", 0) > 0 and "坠落" not in p3.dao_wen:
+                    if e3.state.resonance_core > 0 and "坠落" not in p3.dao_wen:
                         r_res = e3.execute_action("use_resonance", {
                             "source_daowen": "飞行", "resonance_type": "反转", "target_ref": f"enemy:{idx}"
                         })
                         if r_res.get("success"):
                             b_lines.append(f"  [残韵插队] 林渊发动【残韵·反转】作用于{m.name}的【飞行】→ 逆转为【坠落】（解除不可选定，伤害减半，永久习得【坠落】）")
-                if "活血" in m.dao_wen and "裂变" not in p3.dao_wen and e3.state.resonance.get("曲解", 0) > 0:
+                if "活血" in m.dao_wen and "裂变" not in p3.dao_wen and e3.state.resonance_core > 0:
                     r_res = e3.execute_action("use_resonance", {
                         "source_daowen": "活血", "resonance_type": "曲解", "target_ref": f"enemy:{idx}"
                     })
                     if r_res.get("success"):
                         b_lines.append(f"  [残韵插队] 林渊发动【残韵·曲解】作用于{m.name}的【活血】→ 转化为专属道纹【裂变】（林渊永久习得【裂变】）")
-                if "伤痕" in m.dao_wen and "加害" not in p3.dao_wen and e3.state.resonance.get("转换", 0) > 0:
+                if "伤痕" in m.dao_wen and "加害" not in p3.dao_wen and e3.state.resonance_core > 0:
                     r_res = e3.execute_action("use_resonance", {
                         "source_daowen": "伤痕", "resonance_type": "转换", "target_ref": f"enemy:{idx}"
                     })
                     if r_res.get("success"):
                         b_lines.append(f"  [残韵插队] 林渊发动【残韵·转换】作用于{m.name}的【伤痕】→ 转化为专属道纹【加害】（林渊永久习得【加害】）")
-                if "固执" in m.dao_wen and "连击" not in p3.dao_wen and e3.state.resonance.get("反转", 0) > 0:
+                if "固执" in m.dao_wen and "连击" not in p3.dao_wen and e3.state.resonance_core > 0:
                     r_res = e3.execute_action("use_resonance", {
                         "source_daowen": "固执", "resonance_type": "反转", "target_ref": f"enemy:{idx}"
                     })

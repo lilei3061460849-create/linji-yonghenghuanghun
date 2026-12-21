@@ -66,7 +66,7 @@ def pre_battle(e, strategy: str, log):
                     notes.append("附煞·血煞·再生（回复+100%）")
                     fusha_done = True
                     continue
-            if strategy == "石化" and "杀伐" in p.dao_wen and "反转" not in e.state.resonance:
+            if strategy == "石化" and "杀伐" in p.dao_wen and e.state.resonance_core <= 0:
                 r = e.execute_action("pre_battle_action", {
                     "sub_action": "附煞", "mode": "选择", "sha_qi": "冥煞", "daowen_name": "杀伐"})
                 if r.get("success"):
@@ -82,9 +82,10 @@ def pre_battle(e, strategy: str, log):
             if r.get("success"):
                 notes.append("学习·封印")
                 continue
-        # 兜底修行
-        e.execute_action("pre_battle_action", {
-            "sub_action": "修行", "tier": 1})
+        # 兜底兑换属性点（2026-12-21 修行已删）
+        if e.state.attribute_points >= 1:
+            e.execute_action("redeem_attribute_points",
+                             {"allocations": {"blood_points": 1}})
     for n in notes:
         log.append(f"  局外：{n}")
     return True
@@ -151,7 +152,7 @@ def strategy_turn(e, strategy: str, log):
                     log.append(f"  石化：弱化X={x}（{m.name}攻击力{m.attack_power}）")
                     out.append(r)
                     continue
-        elif strategy == "石化" and "反转" in e.state.resonance:
+        elif strategy == "石化" and e.state.resonance_core > 0:
             # 尝试残韵：若怪物持 全力 → 反转得弱化；必中→反转得蒙蔽（作为石化/控制的钥匙）
             for src in ("全力", "必中", "减速", "自愈"):
                 if src in m.dao_wen:

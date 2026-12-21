@@ -815,7 +815,7 @@ class Entity:
     blood_oath_used_this_round: bool = False
     # [战始]时的血限快照，用于击杀属性点按战始血限结算（增殖等战斗中改变血限不影响此值）
     battle_start_blood_limit: int = 0
-    # 轮回者按开局分配和修行记账；无分配记录的实体及旧档按两维折算。
+    # 轮回者按开局分配记账；无分配记录的实体及旧档按两维折算。
     earned_attribute_points: int | None = None
 
     # 送别（永夜庭旧日回响三遗物）：自身[朋友]/[员工]死亡或离场时继承其剩余法力。

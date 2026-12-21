@@ -55,17 +55,14 @@ BUILDS: dict[str, dict] = {
 REGIONS = ["罪孽都市", "扭曲都市", "龙心谷"]
 
 
-def _practice_tier1_mana(engine: GameEngine) -> dict:
-    """用合法的轮回者属性点口径执行一次低档修行。
-
-    1档只给1属性点，而法限按2点一档；若直接提交 mana_points=1，
-    引擎会正确拒绝并回滚精力。旧批测器在失败后重复提交同一动作，形成死循环。
-    有足够池内余点时兑2法，其余点先存池，保证测试器每次都推进。
-    """
-    allocations = {"mana_points": 2} if engine.state.attribute_points + 1 >= 2 else {}
-    return engine.execute_action("pre_battle_action", {
-        "sub_action": "修行", "tier": 1, "allocations": allocations,
-    })
+def _redeem_attribute_points(engine: GameEngine) -> dict:
+    """2026-12-21 修行已删：把池内属性点兑成法限（2点=1法限），有多的余点兑血限。"""
+    pool = int(engine.state.attribute_points)
+    mana_pts = (pool // 2) * 2
+    allocations = {"blood_points": pool - mana_pts, "mana_points": mana_pts}
+    if pool < 1:
+        allocations = {"blood_points": 0, "mana_points": 0}
+    return engine.execute_action("redeem_attribute_points", {"allocations": allocations})
 
 
 def run_one(build: str, region: str, seed: int, battles: int = 7) -> dict:
@@ -87,17 +84,17 @@ def run_one(build: str, region: str, seed: int, battles: int = 7) -> dict:
     cleared = 0
 
     for battle_no in range(1, battles + 1):
-        # 局外：优先学完流派道纹，其余精力用于修行
-        while e.state.energy > 0:
+        # 局外：优先学完流派道纹，其余行动把属性点兑成战力
+        for _prep in range(3):
             if to_learn:
                 name = to_learn.pop(0)
                 r = e.execute_action("pre_battle_action",
                                      {"sub_action": "学习", "sub": "daowen", "name": name})
                 if not r.get("success"):
                     to_learn.insert(0, name)
-                    _practice_tier1_mana(e)
+                    _redeem_attribute_points(e)
             else:
-                _practice_tier1_mana(e)
+                _redeem_attribute_points(e)
 
         from sim.optional_actions import battle_start_relic_choices
         started = e.execute_action("battle_start",

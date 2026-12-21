@@ -86,14 +86,14 @@ def _prepare_before_battle(e) -> None:
             print(f"局外：休整{tier}档 分配{heal_amount}（实际恢复{p.current_hp - hp_before}）"
                   f"→ {p.current_hp}/{p.blood_limit}")
             continue
-        energy_before = e.state.energy
-        r = e.execute_action("pre_battle_action", {
-            "sub_action": "修行", "tier": 1})
+        pool_before = e.state.attribute_points
+        r = e.execute_action("redeem_attribute_points",
+                             {"allocations": {"blood_points": 0, "mana_points": 2}})
         if not r.get("success"):
-            raise RuntimeError(f"局外修行1档失败：{r.get('error')}")
-        if e.state.energy >= energy_before:
-            raise RuntimeError("局外修行成功但精力未减少，已停止避免死循环")
-        print("局外：修行1档 → 法限+2")
+            raise RuntimeError(f"局外兑换属性点失败：{r.get('error')}")
+        if e.state.attribute_points >= pool_before:
+            raise RuntimeError("局外兑换成功但属性点未减少，已停止避免死循环")
+        print("局外：兑换属性点 → 法限+1")
 
 
 # 玩家自己回合的手操策略（不用TacticalAI，用最简显式规则）
@@ -336,7 +336,7 @@ def load_winner(e, snapshot):
     for emp in snapshot.get("employees", []):
         e.state.employees.append(e._deserialize_entity_full(emp))
     e.state.attribute_points = snapshot.get("attribute_points", 20)
-    e.state.resonance = dict(snapshot.get("resonance") or {})
+    e.state.resonance_core = int(snapshot.get("resonance_core") or 0)
     for r in snapshot.get("relics", []):
         from engine.models import Relic
         e.state.relics.append(Relic(name=r["name"], effect=r.get("effect", ""),

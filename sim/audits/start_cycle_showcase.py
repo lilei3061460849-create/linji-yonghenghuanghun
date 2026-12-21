@@ -97,8 +97,10 @@ def _setup_engine(seed: int):
     p.current_hp = 120
     p.mana_limit = 80
     p.current_mana = 80
-    while engine.state.energy > 0:
-        r = engine.execute_action("pre_battle_action", {"sub_action": "修行", "tier": 1})
+    # 2026-12-21 修行已删：改为把属性点兑成法限，直到池空。
+    while engine.state.attribute_points >= 2:
+        r = engine.execute_action("redeem_attribute_points",
+                                  {"allocations": {"blood_points": 0, "mana_points": 2}})
         if not r.get("success"):
             break
     return engine, p

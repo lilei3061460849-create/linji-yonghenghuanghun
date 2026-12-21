@@ -212,11 +212,12 @@ class WinOnlyAI(TacticalAI):
         """
         from engine.ai_tactics import daowen_text_kind
         if self.player is self.engine.state.player:
-            src_stock = self.engine.state.resonance
+            src_stock = self.engine.state.resonance_core
         else:
-            src_stock = getattr(self.player, "resonance", None) or {}
-        stock = {k: v for k, v in (src_stock or {}).items() if v > 0}
-        if not stock:
+            src_stock = getattr(self.player, "resonance_core", 0) or 0
+        # 2026-12-21 残韵合并：核心耐久是唯二载体（方向不限），库存收敛成单一整数。
+        stock = int(src_stock or 0)
+        if stock <= 0:
             return []
         dist = self._loop_distances()
         graph = self._loop_graph()
@@ -226,7 +227,7 @@ class WinOnlyAI(TacticalAI):
         out = []
         for s in list(self.player.dao_wen.keys()):
             for rtype, d in graph.get(s, ()):
-                if stock.get(rtype, 0) <= 0 or d in held:
+                if stock <= 0 or d in held:
                     continue
                 sd, dd = dist.get(s, 99), dist.get(d, 99)
                 if dd >= sd:
@@ -242,7 +243,7 @@ class WinOnlyAI(TacticalAI):
                 need: dict = {}
                 for rt in [rtype] + full_path:
                     need[rt] = need.get(rt, 0) + 1
-                if any(stock.get(rt, 0) < n for rt, n in need.items()):
+                if stock < sum(need.values()):
                     continue
                 params = {"source_daowen": s, "resonance_type": rtype,
                           "target": self.player.name,

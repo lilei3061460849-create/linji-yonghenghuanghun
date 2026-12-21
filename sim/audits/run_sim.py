@@ -306,8 +306,8 @@ def run_full_run(rng, pool, region):
             return {"cleared": False, "reached": n, "paths": res["paths"], "final_hp": player.current_hp}
         # 战终属性点奖励（仅击杀，非杀伐移出）
         for md in defs:
-            # 简化：每只击杀怪给 战始血限2%+道纹数5
-            player.attribute_points += math.ceil(md["hp"]*0.02) + len(md["dw"])*5
+            # 2026-12-21 命零公式：败者 20% 属性点（面板折算，向上取整）
+            player.attribute_points += math.ceil((2 * md["ml"] + md["hp"] / 6) * 0.2)
     return {"cleared": True, "reached": 8, "paths": [], "final_hp": player.current_hp}
 
 

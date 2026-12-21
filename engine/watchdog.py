@@ -5,7 +5,7 @@
 1. 战斗时序与动作级停滞探针（CombatWatchdog）：
    - 监控单场战斗时钟与动作：支持 5 分钟（300秒）超时自动中断检查。
    - 监控连续出手无敌方血量削减、伤害被完全吸收或循环出招的情况（连续 N 次无实质伤害）。
-   - 触发中断后自动输出精准机制归因（如 固执上限 / 爆裂反噬 / 自愈回满 / 飞行阻断 / 龙鳞减免 / 护盾过厚 / 法力不足等）与对应战术解法（反转/曲解/多段打击/高档修行等）。
+   - 触发中断后自动输出精准机制归因（如 固执上限 / 爆裂反噬 / 自愈回满 / 飞行阻断 / 龙鳞减免 / 护盾过厚 / 法力不足等）与对应战术解法（反转/曲解/多段打击/高档兑换属性点等）。
 2. 连续失败熔断与综合归因（RunFailureWatchdog）：
    - 监控连续多轮轮回未通关情况：连续 10 场轮回失败时自动熔断。
    - 自动分析主瓶颈场次、致命死因分布、经济卡点与道纹构筑缺陷，提供宏观攻坚策略建议。
@@ -156,7 +156,7 @@ class CombatWatchdog:
 
         if not findings:
             findings.append("施法者法力或代数配置不足，未能击穿敌方护盾或产生足够伤害。")
-            recommendations.append("提高局外修行档位，将法限提升至40~60以上，增强单次出手爆发力。")
+            recommendations.append("把属性点兑成法限（2点=1法限）提升至40~60以上，增强单次出手爆发力。")
 
         return {
             "findings": findings,
@@ -207,5 +207,5 @@ class RunFailureWatchdog:
             "total_failures": self.consecutive_failures,
             "failure_distribution": battle_stops,
             "primary_bottleneck_battle": f"第 {common_stopper} 场",
-            "suggestion": "检查该场次怪物的专属道纹机制，并在前置局外阶段准备对应残韵（反转/曲解/转换）与高档位修行法力。",
+            "suggestion": "检查该场次怪物的专属道纹机制，并在前置局外阶段准备对应残韵核心耐久（转换/反转/曲解）与足够属性点。",
         }

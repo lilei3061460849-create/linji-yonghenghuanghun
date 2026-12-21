@@ -252,12 +252,12 @@ def unlock_sin_city_daowen(e, log=None):
     exclusive = REGION_EXCLUSIVE_DAOWEN["罪孽都市"]
     if exclusive & set(p.dao_wen):
         return True  # 已解锁
-    stock = {k: v for k, v in e.state.resonance.items() if v > 0}
-    if not stock:
+    stock = e.state.resonance_core
+    if stock <= 0:
         return False
 
     # 第一优先：点金怪 → 转换 → 典当（解锁门禁即可，不挑道纹）
-    if "转换" in stock:
+    if stock > 0:
         for m in e.state.enemies:
             if m.is_alive and "点金" in m.dao_wen:
                 r = e.execute_action("use_resonance", {
@@ -275,7 +275,7 @@ def unlock_sin_city_daowen(e, log=None):
             if src not in exclusive:
                 continue
             for rtype in ("转换", "反转", "曲解"):
-                if stock.get(rtype, 0) <= 0:
+                if stock <= 0:
                     continue
                 if ResonanceEngine.find_transformation(src, rtype) is None:
                     continue
@@ -356,15 +356,14 @@ def play_first_tier(seed: int, region: str, sealed_path: str,
                     if e.event_pool.current is not None:
                         _resolve_pending_event(e)
                     continue
-                # 学习失败（门禁/属性点不足）：避免死循环，兜底修行1档
-                e.execute_action("pre_battle_action", {
-                    "sub_action": "修行", "tier": 1})
+                # 学习失败（门禁/属性点不足）：避免死循环，兜底兑换属性点
+                e.execute_action("redeem_attribute_points",
+                                 {"allocations": {"blood_points": 1}})
                 continue
-            # 花属性点→战力：修行高阶（1点法限/档，越贵越省精力）> 附煞冥煞 > 共鸣2档遗物。
-            if spend_attribute_points and e.state.attribute_points >= 35 and e.state.player:
-                r = e.execute_action("pre_battle_action", {
-                    "sub_action": "修行", "tier": 3,
-                    "allocations": { "mana_points": 3}})
+            # 花属性点→战力：直接兑换法限（2点=1法限）> 共鸣2档遗物。
+            if spend_attribute_points and e.state.attribute_points >= 4 and e.state.player:
+                r = e.execute_action("redeem_attribute_points",
+                                     {"allocations": {"blood_points": 0, "mana_points": 2}})
                 if r.get("success"):
                     continue
             if spend_attribute_points and e.state.attribute_points >= 25 and e.state.player:
@@ -372,10 +371,9 @@ def play_first_tier(seed: int, region: str, sealed_path: str,
                     "sub_action": "附煞", "mode": "选择", "sha_qi": "冥煞", "daowen_name": "杀伐"})
                 if r.get("success"):
                     continue
-            if spend_attribute_points and e.state.attribute_points >= 15 and e.state.player:
-                r = e.execute_action("pre_battle_action", {
-                    "sub_action": "修行", "tier": 2,
-                    "allocations": { "mana_points": 2}})
+            if spend_attribute_points and e.state.attribute_points >= 2 and e.state.player:
+                r = e.execute_action("redeem_attribute_points",
+                                     {"allocations": {"blood_points": 0, "mana_points": 2}})
                 if r.get("success"):
                     continue
             if spend_attribute_points and e.state.attribute_points >= 15 and e.state.player:
@@ -415,9 +413,9 @@ def play_first_tier(seed: int, region: str, sealed_path: str,
                 if not e.state.player or not e.state.player.is_alive:
                     return {"cleared": cleared, "won": False, "invalid": False}
             else:
-                if e.state.energy >= e.state.energy + 0:  # 失败已退精力，兜底修行
-                    e.execute_action("pre_battle_action",
-                                     {"sub_action": "修行", "tier": 1})
+                if e.state.attribute_points >= 1:  # 失败已退精力，兜底兑换属性点
+                    e.execute_action("redeem_attribute_points",
+                                     {"allocations": {"blood_points": 1}})
 
         active_relics = {relic.name for relic in e.state.relics}
         from sim.optional_actions import start_battle as _sb
