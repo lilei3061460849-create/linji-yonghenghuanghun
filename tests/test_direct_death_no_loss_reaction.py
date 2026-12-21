@@ -11,11 +11,11 @@ def test_debt_departures_do_not_emit_hp_loss_reactions_or_death_rewards():
                     mana_limit=10, current_mana=10)
     enemy_side_debtor = Entity(
         "敌侧债友", "朋友", blood_limit=30, current_hp=20,
-        shards=-10, shards_peak=0,
+        attribute_points=-10, attribute_points_peak=0,
     )
     player_side_debtor = Entity(
         "己侧员工", "员工", blood_limit=30, current_hp=20,
-        shards=-10, shards_peak=0,
+        attribute_points=-10, attribute_points_peak=0,
     )
     state = GameState(phase="in_combat", current_round=1)
     state.player = player

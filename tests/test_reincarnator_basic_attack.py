@@ -60,7 +60,7 @@ def test_setup_allocates_blood_and_mana_only_and_banks_unspent_points():
     assert not hasattr(player, "current_speed")
     assert not hasattr(player, "attack_count")
     assert not hasattr(player, "attack_power")
-    assert engine.state.attribute_points == 20
+    assert engine.state.attribute_points == 25 - 1 - 4 + 20
     assert result["result"]["blood_limit"] == 6
     assert result["result"]["mana_limit"] == 2
     assert not {"speed_limit", "attack_count", "attack_power"} & result["result"].keys()
@@ -82,7 +82,7 @@ def test_setup_budget_and_mana_granularity_apply_to_remaining_dimensions():
         "name": "白某", "blood_points": 8, "mana_points": 6,
     })
     assert valid["success"], valid
-    assert engine.state.attribute_points == 11
+    assert engine.state.attribute_points == 25 - 8 - 6 + 20
 
 
 def test_attribute_redemption_changes_only_blood_and_mana():
@@ -124,18 +124,3 @@ def test_speed_redemption_is_rejected_without_changing_the_pool_or_panel():
     assert not hasattr(player, "current_speed")
 
 
-def test_training_rejects_speed_allocation_before_charging_or_banking():
-    engine = _new_engine("training_no_speed")
-    setup = _ready_pre_battle(engine, blood_points=10, mana_points=6)
-    engine.state.shards = 200
-    before = (engine.state.shards, engine.state.attribute_points)
-
-    rejected = engine.execute_action("pre_battle_action", {
-        "sub_action": "修行", "tier": 4,
-        "allocations": {"speed_points": 4, "mana_points": 0},
-    })
-
-    assert not rejected["success"] and "退役" in rejected["error"]
-    assert (engine.state.shards, engine.state.attribute_points) == before
-    assert not hasattr(engine.state.player, "speed_limit")
-    assert not hasattr(engine.state.player, "current_speed")

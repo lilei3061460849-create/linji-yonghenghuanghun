@@ -9,13 +9,13 @@
 --------------------------------
 - 效果执行：`engine.mechanisms.verbs.apply_verb` 的全部动词
   （damage/heal/hp_loss/blood_limit/cost/status/speed/shield/mutation/mana/
-   shards/depart/execute/direct_damage）。
+   attribute_points/depart/execute/direct_damage）。
 - 触发时机：`engine.mechanisms.triggers.Phase` 的既有相位（战始/回始/回终/战终…），
   以及 `Trigger(kind="event")` 的事件型触发。
 - 被动资源：编译成 `Mechanism` 注册进 `MECHANISMS`，与内建遗物走同一条分发路径
   （`CombatEngine._dispatch_phase`），conditions 复用 `relic_active` 等组合子。
 - 代价：数值代价走 `CombatEngine.pay_numeric_cost`（龙心抵扣、共罪拆分、反应链
-  全部照常），法力走 `pay_daowen_mana`，碎片走 `shards` 动词。
+  全部照常），法力走 `pay_daowen_mana`，属性点走 `attribute_points` 动词。
 
 资源设计标准的机械校验
 ----------------------
@@ -60,7 +60,7 @@ CATEGORIES = ("道纹", "遗物")
 
 # 与《规则正文·代价》一致的可数值化代价；法力单独走法力通道。
 NUMERIC_COST_TYPES = ("生命", "血限", "枯竭", "法限", "异变")
-SUPPORTED_COST_TYPES = ("法力",) + NUMERIC_COST_TYPES + ("碎片", "假碎片", "冷却", "失忆")
+SUPPORTED_COST_TYPES = ("法力",) + NUMERIC_COST_TYPES + ("属性点", "假属性点", "冷却", "失忆")
 
 TARGET_TOKENS = ("self", "target", "all_enemies", "all_allies",
                  "random_enemy", "random_ally")
@@ -73,7 +73,7 @@ _VERB_REQUIRED_KEYS = {
     "execute": (),
 }
 _VERB_NEEDS_AMOUNT = {"damage", "heal", "hp_loss", "blood_limit",
-                      "shield", "mutation", "mana", "shards", "direct_damage"}
+                      "shield", "mutation", "mana", "attribute_points", "direct_damage"}
 
 # 遗物不写 X：这些词一旦出现即视为声明了变量。
 _X_TOKENS = ("X", "x")
@@ -367,7 +367,7 @@ def _verb_spec(effect: dict, *, target, actor, amount: int, source: str) -> dict
         spec["layers"] = amount
     if verb == "mana":
         spec["delta"] = amount
-    if verb == "shards":
+    if verb == "attribute_points":
         spec["delta"] = amount
     if verb == "cost":
         spec["payer"] = target
@@ -786,21 +786,21 @@ def pay_custom_cost(engine, actor, instance, calc: dict,
         except ValueError as exc:
             return str(exc)
         return None
-    if cost_type == "碎片":
+    if cost_type == "属性点":
         if state.on_player_side(actor):
-            if state.shards < amount:
-                return f"碎片{amount}无法支付：当前{state.shards}"
-            state.shards -= amount
+            if state.attribute_points < amount:
+                return f"属性点{amount}无法支付：当前{state.attribute_points}"
+            state.attribute_points -= amount
         else:
-            if actor.shards < amount:
-                return f"碎片{amount}无法支付：当前{actor.shards}"
-            actor.shards -= amount
+            if actor.attribute_points < amount:
+                return f"属性点{amount}无法支付：当前{actor.attribute_points}"
+            actor.attribute_points -= amount
         return None
-    if cost_type == "假碎片":
+    if cost_type == "假属性点":
         pool = state if state.on_player_side(actor) else actor
-        if getattr(pool, "fake_shards", 0) < amount:
-            return f"假碎片{amount}无法支付：当前{getattr(pool, 'fake_shards', 0)}"
-        pool.fake_shards -= amount
+        if getattr(pool, "fake_attribute_points", 0) < amount:
+            return f"假属性点{amount}无法支付：当前{getattr(pool, 'fake_attribute_points', 0)}"
+        pool.fake_attribute_points -= amount
         return None
     if cost_type == "冷却":
         instance.cooldown_remaining = max(instance.cooldown_remaining, amount)

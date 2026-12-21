@@ -1,7 +1,7 @@
 """副本专属道纹的**跨事实源同名守护**（新增）。
 
-起因：`规则正文.md` 曾把罪孽都市的专属道纹写成【失忆】（消耗8X→80X碎片），而同一提交里
-`副本/罪孽都市.md` 与 `全道纹索引.md` 写的是【点金】（代价：失忆X→80X碎片）——
+起因：`规则正文.md` 曾把罪孽都市的专属道纹写成【失忆】（消耗8X→80X属性点），而同一提交里
+`副本/罪孽都市.md` 与 `全道纹索引.md` 写的是【点金】（代价：失忆X→80X属性点）——
 同一条道纹两个名字、两套数值。当时按「正文优先」把全仓统一成了【失忆】，方向反了；
 【点金】才是要的那条，已全部回退（见 `报告.md` A16）。
 
@@ -115,7 +115,7 @@ def test_no_stale_daowen_name_leaks_into_the_sin_city_loop():
 
 
 def test_dianjin_is_registered_with_its_amnesia_cost():
-    """边界：引擎侧【点金】的代价类型是【失忆】、代价量 X、收益 80X 碎片。"""
+    """边界：引擎侧【点金】的代价类型是【失忆】、代价量 X、收益 80X 属性点。"""
     from engine.daowen import DaoWenEngine
 
     DaoWenEngine.register_all()
@@ -123,4 +123,4 @@ def test_dianjin_is_registered_with_its_amnesia_cost():
     assert "失忆" not in DaoWenEngine._registry, "【失忆】是代价类型，不得注册成道纹"
     calc = DaoWenEngine.resolve("点金", 2, caster=None)
     assert calc["cost_type"] == "失忆" and calc["cost"] == 2
-    assert calc["forget_daowen"] == 2 and calc["shard_gain"] == 160
+    assert calc["forget_daowen"] == 2 and calc["attribute_point_gain"] == 160

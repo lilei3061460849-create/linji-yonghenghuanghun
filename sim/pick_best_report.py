@@ -236,7 +236,7 @@ def play_and_record(region: str, seed: int, battles: int = 7):
         lines.append("")
         lines.append(f"【开局】25点属性 → {engine.state.player.blood_limit}[血限]/"
                      f"{engine.state.player.mana_limit}[法限]"
-                     f"｜20[碎片]｜发现遗物·{starter}｜残韵·反转｜初始道纹·杀伐"
+                     f"｜20[属性点]｜发现遗物·{starter}｜残韵·反转｜初始道纹·杀伐"
                      f"｜副本·{region}")
 
         # 只学通用道纹与怪物转化道纹：副本专属道纹须先经残韵从本副本怪物身上
@@ -257,16 +257,18 @@ def play_and_record(region: str, seed: int, battles: int = 7):
                         prep.append(f"学习·{nm}")
                         continue
                     todo.pop(0)
-                pool = engine.state.attribute_points + 1  # 一档修行先给1点入池
-                even = pool if pool % 2 == 0 else pool - 1  # 速/法限按2点一档，只兑偶数
-                rr = engine.execute_action(
-                    "pre_battle_action",
-                    {"sub_action": "修行", "tier": 1,
-                     "allocations": {"mana_points": even}})
-                if rr.get("success"):
-                    prep.append("修行·法限+")
+                # 2026-12-21 修行已删：直接把池内属性点兑成血限（1点一档）。
+                pool = int(engine.state.attribute_points)
+                if pool >= 1:
+                    rr = engine.execute_action(
+                        "redeem_attribute_points",
+                        {"allocations": {"blood_points": 1}})
+                    if rr.get("success"):
+                        prep.append("兑换属性点·血限+")
+                    else:
+                        return {"invalid": True, "reason": f"局外行动失败:{rr.get('error')}"}
                 else:
-                    return {"invalid": True, "reason": f"局外行动失败:{rr.get('error')}"}
+                    prep.append("（属性点不足，跳过）")
 
             from sim.optional_actions import battle_start_relic_choices
             bs = engine.execute_action("battle_start",
@@ -409,7 +411,7 @@ def play_and_record(region: str, seed: int, battles: int = 7):
                         "unresolved": True, "hp_before_crown": None, "lines": lines}
 
             # 【逃离】达标后战斗已经结束（phase 回到 pre_battle、enemies 清空）：
-            # 本场没有战斗可结算，也不产碎片——是合法的「没打赢」，不是引擎错误。
+            # 本场没有战斗可结算，也不产属性点——是合法的「没打赢」，不是引擎错误。
             if engine.state.phase != "in_combat":
                 return {"invalid": False, "cleared": battle_no - 1, "died": False,
                         "unresolved": True, "escaped": True,

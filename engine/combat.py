@@ -51,7 +51,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
     """战斗计算引擎（门面；实现见 engine/combat_parts/*.py）"""
     
     # 副本专属道纹：唯一事实源在 gamedata；复制集合避免调用方修改时污染全局配置。
-    # 不再单独维护含已退役【消灾】的第二份名单，战始碎片计算与学习到门禁保持同源。
+    # 不再单独维护含已退役【消灾】的第二份名单，战始属性点计算与学习到门禁保持同源。
     REGION_EXCLUSIVE_DAOWEN = {
         region: set(names) for region, names in REGION_EXCLUSIVE_DAOWEN_DATA.items()
     }
@@ -527,7 +527,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             ally.has_retreated = False
         self.state.phase = "pre_battle"
         self.state.combat_subphase = ""
-        return {"note": "本场战斗结束，未击败任何怪物，不产生击杀碎片奖励", "reason": reason}
+        return {"note": "本场战斗结束，未击败任何怪物，不产生击杀属性点奖励", "reason": reason}
 
     # ==================== 【逃离】（先天道纹，2026-12-07 用户裁定）====================
     def enemy_top_mana_limit(self, escaper: Entity) -> int:
@@ -1626,7 +1626,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 self.state.monster_reinforcements.remove(monster_def)
                 m = make_monster_entity(monster_def)
                 m.spawned_round = self.state.current_round
-                self.init_monster_shards(m)
+                self.init_monster_attribute_points(m)
                 self.state.enemies.append(m)
                 effects.append({"type": "wave_spawn", "entity": m.name,
                                 "round": self.state.current_round,

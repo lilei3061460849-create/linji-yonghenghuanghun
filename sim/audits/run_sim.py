@@ -4,7 +4,7 @@
 - 出怪: 本模拟器独立复现「一阶上界 = max(1, 战斗场数-battle_offset)」并按确定值放首怪+R4/R7/R10增援，
   与引擎的配方式出怪（N=随机(1,上界)、S 只首发、T_i/R_i 随机波次）口径不一致；
   本文件用于快速扫参，不对战始出怪的具体回合节奏做保真。完整出怪事实源见 engine/monsters.py::roll_spawn_plan。
-- HP/碎片跨场带；每场前局外(3精力)休整/学习；战终碎片奖励、造物消失、精力回3
+- HP/属性点跨场带；每场前局外(3精力)休整/学习；战终属性点奖励、造物消失、精力回3
 - 测真正"通关率"=7场全清的比例 + 最远场分布 + 各胜利路径使用次数
 
 用法: python sim/audits/run_sim.py [runs]
@@ -148,11 +148,11 @@ def cast_boba(player, monsters, x):
     return marked
 
 
-# 修行档：(属性点, 碎片消耗)，按性价比降序
+# 修行档：(属性点, 属性点消耗)，按性价比降序
 XIUXING_TIERS = [(6,150),(5,100),(4,65),(3,35),(2,15),(1,0)]
 
-def pre_battle_prep(player, shards, energy=3, battle_n=1, region=None, rng=None):
-    """局外：激进花碎片修行（碎片不转化为面板就是废物）；仅低血才休整。
+def pre_battle_prep(player, attribute_points, energy=3, battle_n=1, region=None, rng=None):
+    """局外：激进花属性点修行（属性点不转化为面板就是废物）；仅低血才休整。
     扭曲都市且use_tools：前2场各花1精力探索（完成事件附赠工具库1件）。"""
     if PARAMS.get("use_tools") and region == "扭曲都市" and battle_n <= 2 and energy > 0 and rng is not None:
         got = tools_grant(player, rng)
@@ -162,15 +162,15 @@ def pre_battle_prep(player, shards, energy=3, battle_n=1, region=None, rng=None)
             if not has_dw(player, dw) and energy > 0:
                 learn(player, dw); energy -= 1
     while energy > 0:
-        if player.current_hp < player.blood_limit * 0.35 and shards >= 25:
-            player.current_hp = min(player.blood_limit, player.current_hp + 48); shards -= 25; energy -= 1
+        if player.current_hp < player.blood_limit * 0.35 and attribute_points >= 25:
+            player.current_hp = min(player.blood_limit, player.current_hp + 48); attribute_points -= 25; energy -= 1
         elif player.current_hp < player.blood_limit * 0.2:
             player.current_hp = min(player.blood_limit, player.current_hp + 8); energy -= 1
         else:
             # 买能负担的最高修行档，多点数/精力；出手<5偏速限，否则法限
             for pts, cost in XIUXING_TIERS:
-                if shards >= cost:
-                    shards -= cost
+                if attribute_points >= cost:
+                    attribute_points -= cost
                     for _ in range(pts):
                         if player.speed_limit < 5:
                             player.speed_limit += 1
@@ -179,7 +179,7 @@ def pre_battle_prep(player, shards, energy=3, battle_n=1, region=None, rng=None)
                     break
             energy -= 1
     player.current_mana = player.mana_limit
-    return shards
+    return attribute_points
 
 
 def alive_monsters(monsters):
@@ -222,7 +222,7 @@ def run_multi_battle(player, monster_defs, rng):
     combat.PROLIFERATION_THRESHOLD = bs.TUNING["PROLIF_THRESHOLD"]
     combat.DEBT_THRESHOLD = bs.TUNING["DEBT_THRESHOLD"]
     for m in monsters:
-        combat.init_monster_shards(m)
+        combat.init_monster_attribute_points(m)
     combat.reset_monster_activation()  # 进化记录按战斗重置（裁定②接线）
     # 战始：速度复原、清除控场状态
     player.is_alive = True
@@ -296,18 +296,18 @@ def battle_monster_count(n):
 def run_full_run(rng, pool, region):
     rpool = [m for m in pool if m["region"] == region]
     player = make_run_player()
-    player.shards = 20  # 碎片挂在玩家实体上：局内被洗劫/赎金夺取会真实扣减（裁定⑨）
+    player.attribute_points = 20  # 属性点挂在玩家实体上：局内被洗劫/赎金夺取会真实扣减（裁定⑨）
     for n in range(1, 8):
         count = battle_monster_count(n)
         defs = [rng.choice(rpool) for _ in range(count)]
-        player.shards = pre_battle_prep(player, player.shards, energy=3, battle_n=n, region=region, rng=rng)
+        player.attribute_points = pre_battle_prep(player, player.attribute_points, energy=3, battle_n=n, region=region, rng=rng)
         res = run_multi_battle(player, defs, rng)
         if not res["win"]:
             return {"cleared": False, "reached": n, "paths": res["paths"], "final_hp": player.current_hp}
-        # 战终碎片奖励（仅击杀，非杀伐移出）
+        # 战终属性点奖励（仅击杀，非杀伐移出）
         for md in defs:
-            # 简化：每只击杀怪给 战始血限2%+道纹数5
-            player.shards += math.ceil(md["hp"]*0.02) + len(md["dw"])*5
+            # 2026-12-21 命零公式：败者 20% 属性点（面板折算，向上取整）
+            player.attribute_points += math.ceil((2 * md["ml"] + md["hp"] / 6) * 0.2)
     return {"cleared": True, "reached": 8, "paths": [], "final_hp": player.current_hp}
 
 

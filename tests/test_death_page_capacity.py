@@ -56,10 +56,10 @@ def test_four_categories_share_pages_and_duplicates_do_not_charge_twice(tmp_path
 def test_transaction_rejects_eleventh_kind_without_charging_or_advancing_rng(tmp_path, monkeypatch, kind):
     e = engine(tmp_path); p = e.state.player
     for i in range(10): grant_dw(p, str(i))  # 先天道纹不占页：10 种后天道纹刚好满页
-    e.state.shards = 20
+    e.state.attribute_points = 20
     rng = e.dice._rng.getstate()
     def fake_action(action, params):
-        e.state.shards -= 10
+        e.state.attribute_points -= 10
         e.dice.auto_roll("page_failure", [1, 2, 3])
         if kind == "道纹": grant_dw(p, "新纹")
         if kind == "遗物": e.state.relics.append(Relic("新遗物", ""))
@@ -70,7 +70,7 @@ def test_transaction_rejects_eleventh_kind_without_charging_or_advancing_rng(tmp
     result = e.execute_action("world_status", {})
     assert not result["success"] and "死者之页" in result["error"]
     assert p.pages_used == 10 and len(p.acquired_daowen) == 10
-    assert e.state.shards == 20 and e.dice._rng.getstate() == rng
+    assert e.state.attribute_points == 20 and e.dice._rng.getstate() == rng
     assert not e.state.artifacts_owned and not e.state.relics and not e.state.consumables
 
 

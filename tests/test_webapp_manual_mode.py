@@ -27,7 +27,7 @@ def _sheet(name, **overrides):
         "name": name, "mode": "rule", "blood_points": 15,
         "mana_points": 4, "daowen": ["杀伐"],
         "relics": [], "consumables": [], "resonance": "转换",
-        "shards": 20, "energy": 3,
+        "attribute_points": 20, "energy": 3,
     }
     sheet.update(overrides)
     return sheet

@@ -405,7 +405,7 @@ def test_f_register_hook_respects_priority():
 ])
 def test_g_blood_limit_pressure_never_leaves_alive_at_zero_hp(daowen, calc):
     _, combat, player, enemy = _arena(enemy_hp=20, enemy_bl=20)
-    enemy.shards = 0
+    enemy.attribute_points = 0
 
     combat.apply_daowen_effect(daowen, dict(calc), player, enemy)
 

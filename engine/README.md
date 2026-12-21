@@ -64,7 +64,7 @@ engine/
 ├── personality.py       # 角色性格特征（实例级，行为推断"先射箭后画靶"，命零即清除；不写模板不跨实例继承）
 ├── validator.py         # 规则校验器（20 条内置检查，违规入库 + 已迁移机制护栏）
 ├── mechanisms/          # 最小可行机制系统（MVP）：Verb/Mechanism/Trigger/Condition/Target
-│                        #   已声明机制：加害（原 JiahaiHook）、龙鳞（原 LonglinHook）、固执（伤害规则见 rule_engine.py）；洞察·结算（原 round_start 内嵌块，回始循环已全部声明化；自愈 2026-10-11、衰败 2026-10-11、狂暴·标记 2026-10-03 随道纹删除；畸变·标记/畸变·结算 2026-12-20 随攻击面板退役删除）、焦黑发丝（原 _on_entity_death 内嵌块）、洗劫·夺碎片（原伤害管线内嵌块）、帮派令/缄默面具（原 process_relics 战始 if）。新机制优先写声明层，勿回核心管线加 if。
+│                        #   已声明机制：加害（原 JiahaiHook）、龙鳞（原 LonglinHook）、固执（伤害规则见 rule_engine.py）；洞察·结算（原 round_start 内嵌块，回始循环已全部声明化；自愈 2026-10-11、衰败 2026-10-11、狂暴·标记 2026-10-03 随道纹删除；畸变·标记/畸变·结算 2026-12-20 随攻击面板退役删除）、焦黑发丝（原 _on_entity_death 内嵌块）、洗劫·夺属性点（原伤害管线内嵌块）、帮派令/缄默面具（原 process_relics 战始 if）。新机制优先写声明层，勿回核心管线加 if。
 ├── action_registry.py   # 行动注册表：action 名 → 处理器方法 + 分组/阶段元信息（唯一查表入口）
 ├── rollback.py          # EngineSnapshot：一次行动失败/抛异常要回滚哪些状态的唯一清单
 ├── handlers/            # 按组搬出的 action 处理器（mixin 挂回 GameEngine，方法体只搬位置不改逻辑）
@@ -72,7 +72,7 @@ engine/
 │   ├── combat.py        # 战斗回合（战始/战终、两阶段攻击、怪物阶段、回合、重开）
 │   ├── daowen.py        # 道纹与法术（发动/施法/定义法术/残韵/点档/炼心）
 │   ├── items.py         # 遗物与消耗品（使用/启用/发现与放弃）
-│   ├── opening.py       # 开局与局外（属性/残韵/副本/初始道纹/赎罪/医生/属性点赎回）
+│   ├── opening.py       # 开局与局外（属性/残韵核心/副本/初始道纹/赎罪/医生/属性点赎回）
 │   ├── endgame.py       # 终音法器与龙族（死斗遗物/初拥/龙征/吞食/断尾…）
 │   ├── companions.py    # 同伴与雇佣（部署/遣散/发薪/雇佣道纹/还债）
 │   ├── rulings.py       # 事件与裁定（事件结算/读死者之书）
@@ -295,7 +295,7 @@ engine.remove_personality(entity)       # 手工清除（幂等）
 | `setup_attributes` | 分配初始25属性点，并从通用四面体一·二发现3种初始道纹候选 |
 | `setup_choose_initial_daowen` | 从发现候选中显式选择1种作为初始道纹 |
 | `resolve_redemption` | 救赎触发后选择接纳为待命员工（自定义员工名）或终结 |
-| `setup_choose_resonance` | 选择初始残韵 |
+| `setup_choose_resonance` | 获得残韵核心（三种残韵合并后不再选类型） |
 | `setup_choose_region` | 选择副本；完成后默认下一步为 `world_initialize` |
 | `world_initialize` | 默认副本入口：按当前副本区域初始化 21×21 开放地图 |
 | `world_move` / `world_wait` / `world_interact` | 开放地图移动、等待与交互；地图遭遇使用带 `world_encounter_id` 的 `battle_start` |
@@ -304,7 +304,7 @@ engine.remove_personality(entity)       # 手工清除（幂等）
 | `use_daowen` | 发动道纹（可指定[朋友]/[员工]的actor_ref听从指令，由其自身支付法力并消耗出手；初拥专属【真理】需提交target_ref与statement，冷却2场且不消耗出手） |
 | `define_spell` | 统一自定义施法：用 `spell_name` 定义法术大全条目，或用 `spell` 定义新法术；所有法术类型均由此入口表达（1出手） |
 | `cast` | 施法。`kind=daowen`（默认）=发动单个道纹；`kind=spell`=统一自定义施法；带 `flow` = **瞬发法术**：一次出手依次发动多种道纹（只扣1出手，每步都是一次发动道纹，逐步按真实法力结算，中断保留已结算步骤、出手不退，不写入角色法术列表）。见 法术索引.md §5.4 |
-| `use_resonance` | 使用残韵 |
+| `use_resonance` | 使用残韵（消耗残韵核心耐久1；类型只决定变化方向） |
 | `attack` | 普通攻击（attacker可指定为已部署[朋友]/[员工]，目标自动限定为对方阵营） |
 | `deploy_employee` | 派遣[员工]出战(出战支援，消耗1出手) |
 | `dismiss_employee` | 解雇[员工]（自由行动，无代价） |
@@ -317,8 +317,8 @@ engine.remove_personality(entity)       # 手工清除（幂等）
 | `define_resource` | 声明一条自定义资源（道纹/遗物/法器/消耗品）；`spec` 或 `specs`，默认就地授予。这是「当场设计」的唯一入口，不占出手 |
 | `activate_resource` | 主动激活自定义法器（默认不占出手；`costs_action=true` 才占） |
 | `list_resources` | 列出已注册的自定义资源 |
-| `use_black_card` | 黑金名片(罪孽都市终音)：敌方血限减半，等量碎片(允许负债≤50) |
-| `use_crime_vault` | 罪业金库(罪孽都市终音)：消耗X碎片(≤2%当前碎片)换2X格挡 |
+| `use_black_card` | 黑金名片(罪孽都市终音)：敌方血限减半，等量属性点(允许负债≤50) |
+| `use_crime_vault` | 罪业金库(罪孽都市终音)：消耗X属性点(≤2%当前属性点)换2X格挡 |
 | `fire_godfather_revolver` | 教父左轮(罪孽都市终音)：对target造成30%血限×本场使用次数的伤害（每场6发，[战始]回满） |
 | `select_shared_dragon_heart` | 共心环(龙心谷终音)：选定本场共享的龙心类型 |
 | `declare_fuyuebei_toll` | 负岳碑(龙心谷终音)：预声明保护某[朋友]/[员工]下次撤退 |
@@ -368,7 +368,7 @@ python tests/test_engine.py
 
 生命10X后为自身建立X次变化保留规则，次数在状态value中，不按回合递减。
 当前接线覆盖普通残韵及同魂笔，按被改变的持有者消耗次数，不消耗残韵施放者的规则。
-原道纹实例（包括冷却等历史）保留；结果同名不重复。保留后若新增种类无空页，变化拒绝，原纹、次数和主残韵库存不变。
+原道纹实例（包括冷却等历史）保留；结果同名不重复。保留后若新增种类无空页，变化拒绝，原纹、次数和主残韵核心耐久不变。
 这里不是第二次发动；未接入的感染等变化路径仍须另行对接，不能视为已经覆盖。
 
 ### 不死：生命下限而非回复

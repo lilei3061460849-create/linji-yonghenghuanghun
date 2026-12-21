@@ -116,7 +116,7 @@ def test_deploy_employee_then_counts_as_battlefield_entity():
 def test_wage_settlement_pay_then_battle_end_succeeds():
     """正常路径：3个完整回合参战 -> 工资=min(12,2*(1+3))=8 -> pay -> battle_end 成功"""
     engine = _new_engine("wage_pay")
-    engine.state.shards = 100
+    engine.state.attribute_points = 100
     _hire(engine, {
         "sub_action": "雇佣", "name": "小张", "blood_alloc": 20, "atk_bundles": 0,
     })
@@ -141,10 +141,10 @@ def test_wage_settlement_pay_then_battle_end_succeeds():
     assert blocked["pending_wage_decisions"] == {"小张": 8}, \
         f"3回合参战工资应为min(12,2*(1+3))=8，实际{blocked['pending_wage_decisions']}"
 
-    before_shards = engine.state.shards
+    before_attribute_points = engine.state.attribute_points
     paid = engine.execute_action("pay_employee_wage", {"name": "小张", "decision": "pay"})
     assert paid["success"] is True
-    assert engine.state.shards == before_shards - 8
+    assert engine.state.attribute_points == before_attribute_points - 8
 
     finished = engine.execute_action("battle_end", {})
     assert finished["success"] is True, finished
@@ -180,11 +180,11 @@ def test_dismiss_employee_free_and_immediate():
     _hire(engine, {
         "sub_action": "雇佣", "name": "阿强", "blood_alloc": 20, "atk_bundles": 0,
     })
-    before_shards = engine.state.shards
+    before_attribute_points = engine.state.attribute_points
     r = engine.execute_action("dismiss_employee", {"name": "阿强"})
     assert r["success"] is True
     assert not any(e.name == "阿强" for e in engine.state.employees)
-    assert engine.state.shards == before_shards, "解雇不应产生任何碎片支出"
+    assert engine.state.attribute_points == before_attribute_points, "解雇不应产生任何属性点支出"
     assert engine.state.blacklist_level == 1
 
 
@@ -193,7 +193,7 @@ def test_debt_bound_employee_exempt_from_deployment_and_wage():
     state = GameState()
     state.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60)
     monster = Entity(name="毒枭", entity_type="怪物", blood_limit=100, current_hp=100,
-                        shards=-15)
+                        attribute_points=-15)
     state.enemies.append(monster)
     combat = CombatEngine(state, DiceEngine())
     result = combat._debt_bind_monster(monster)
@@ -243,7 +243,7 @@ def test_blacklist_triggers_exactly_at_three_departures():
 def test_wage_single_round_gives_floor_wage():
     """边界：部署后仅参战当前这1个回合就结束战斗，工资=min(12,2*(1+1))=4，而不是0或报错"""
     engine = _new_engine("wage_zero_round")
-    engine.state.shards = 100
+    engine.state.attribute_points = 100
     _hire(engine, {
         "sub_action": "雇佣", "name": "秒退", "blood_alloc": 20, "atk_bundles": 0,
     })
@@ -302,10 +302,10 @@ def test_hire_rejects_when_blacklisted():
     assert not any(e.name == "黑名单后来客" for e in engine.state.employees)
 
 
-def test_pay_wage_with_insufficient_shards_is_rejected_not_auto_refused():
-    """错误输入：碎片不足时选择pay必须被拒绝(报错)，不能静默转成拒付，也不能强行倒扣负数碎片"""
+def test_pay_wage_with_insufficient_attribute_points_is_rejected_not_auto_refused():
+    """错误输入：属性点不足时选择pay必须被拒绝(报错)，不能静默转成拒付，也不能强行倒扣负数属性点"""
     engine = _new_engine("wage_insufficient")
-    engine.state.shards = 3  # 明显不够付工资(3回合参战工资=8)
+    engine.state.attribute_points = 3  # 明显不够付工资(3回合参战工资=8)
     _hire(engine, {
         "sub_action": "雇佣", "name": "穷雇主专属员工", "blood_alloc": 20, "atk_bundles": 0,
     })
@@ -316,12 +316,12 @@ def test_pay_wage_with_insufficient_shards_is_rejected_not_auto_refused():
     engine.execute_action("round_start", {})
     _finish_round_without_monster_actions(engine)
     engine.execute_action("round_start", {})
-    _finish_round_without_monster_actions(engine)  # 3回合 -> 工资=8 > 3碎片
+    _finish_round_without_monster_actions(engine)  # 3回合 -> 工资=8 > 3属性点
     engine.execute_action("battle_end", {})  # 触发待决计算
 
     r = engine.execute_action("pay_employee_wage", {"name": "穷雇主专属员工", "decision": "pay"})
-    assert r["success"] is False, "碎片不足时pay必须被拒绝"
-    assert engine.state.shards == 3, "被拒绝的支付不能扣款"
+    assert r["success"] is False, "属性点不足时pay必须被拒绝"
+    assert engine.state.attribute_points == 3, "被拒绝的支付不能扣款"
     assert engine.state.pending_wage_decisions.get("穷雇主专属员工") == 8, \
         "被拒绝后该员工应仍处于待决状态且工资金额不变"
 
@@ -329,7 +329,7 @@ def test_pay_wage_with_insufficient_shards_is_rejected_not_auto_refused():
 def test_battle_end_blocked_until_all_pending_wages_resolved():
     """错误输入/非法状态：只要还有任意一名员工未决策，battle_end必须持续失败，不能被绕过"""
     engine = _new_engine("wage_block_multi")
-    engine.state.shards = 100
+    engine.state.attribute_points = 100
     for name in ("甲", "乙"):
         _hire(engine, {
             "sub_action": "雇佣", "name": name, "blood_alloc": 20, "atk_bundles": 0,
@@ -366,7 +366,7 @@ def test_deployed_employee_grows_but_benched_does_not():
     """回归：攻击面板成长已随 Issue #150 P3 退役（ally_growth 恒空）——
     参战/待命的现存区分落在「存活场次计数」上：参战存活 +1，板凳不计。"""
     engine = _new_engine("growth_fix")
-    engine.state.shards = 100
+    engine.state.attribute_points = 100
     _hire(engine, {
         "sub_action": "雇佣", "name": "参战者", "blood_alloc": 20, "atk_bundles": 0,
     })

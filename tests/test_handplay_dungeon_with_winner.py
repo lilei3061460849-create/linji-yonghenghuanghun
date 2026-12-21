@@ -135,18 +135,18 @@ def test_handplay_fallback_resubmits_wave_targets(tmp_path, monkeypatch):
 
 
 def test_rest_plan_matches_current_blood_limit_percentages_and_budget():
-    # A real generated winner is blood-limit 66, HP 18, with 22 shards. Tier 3
+    # A real generated winner is blood-limit 66, HP 18, with 22 attribute_points. Tier 3
     # would heal 40 but costs 25, so two affordable tier-2 rests fill the 48-HP gap.
-    assert _choose_rest_plan(blood_limit=66, current_hp=18, shards=22) == (2, 27)
-    assert _choose_rest_plan(blood_limit=66, current_hp=45, shards=12) == (2, 27)
+    assert _choose_rest_plan(blood_limit=66, current_hp=18, attribute_points=22) == (2, 27)
+    assert _choose_rest_plan(blood_limit=66, current_hp=45, attribute_points=12) == (2, 27)
     # Free tier 1 remains legal even while in shard debt.
-    assert _choose_rest_plan(blood_limit=66, current_hp=58, shards=-5) == (1, 14)
-    assert _choose_rest_plan(blood_limit=66, current_hp=30, shards=35) == (3, 40)
+    assert _choose_rest_plan(blood_limit=66, current_hp=58, attribute_points=-5) == (1, 14)
+    assert _choose_rest_plan(blood_limit=66, current_hp=30, attribute_points=35) == (3, 40)
 
 
 def test_rejected_rest_fails_fast_without_replaying_the_same_action():
     player = SimpleNamespace(blood_limit=66, current_hp=18, dao_wen={})
-    state = SimpleNamespace(player=player, energy=3, shards=22)
+    state = SimpleNamespace(player=player, energy=3, attribute_points=22)
 
     class RejectingEngine:
         def __init__(self):

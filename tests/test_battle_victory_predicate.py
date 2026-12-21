@@ -59,7 +59,7 @@ def test_future_special_event_needs_no_predicate_change():
     st.enemies = [m]
     assert not st.enemy_combat_active(m)
     assert st.battle_won()
-    assert m.removed_without_kill, "离场必须兼容旧字段：不视为击杀、不产碎片"
+    assert m.removed_without_kill, "离场必须兼容旧字段：不视为击杀、不产属性点"
 
 
 def test_active_enemy_blocks_victory_and_battle_end():

@@ -643,13 +643,16 @@ class TacticalAI:
     def _resonance_candidates(self) -> list[tuple[float, dict]]:
         """残韵候选：对**存在变化路径**的敌方道纹，按威胁动态打分（无固定表）。"""
         from engine.daowen import ResonanceEngine
-        # 施法者残韵库存：挑战者经 State.resonance，守擂者经实体级 resonance（共用机制）。
-        # 只读施法者**真实准备**的库存，绝不借他人——没有就是没有（不给没准备的塞残韵）。
-        if self.player is self.engine.state.player:
-            src_stock = self.engine.state.resonance
-        else:
-            src_stock = getattr(self.player, "resonance", None) or {}
-        stock = {k: v for k, v in (src_stock or {}).items() if v > 0}
+        # 施法者残韵核心耐久：挑战者经 State.resonance_core，守擂者经实体级核心（共用机制）。
+        # 只读施法者**真实准备**的耐久，绝不借他人——没有就是没有（不给没准备的塞残韵）。
+        core = (self.engine.state.resonance_core if self.player is self.engine.state.player
+                else getattr(self.player, "resonance_core", 0))
+        try:
+            core = int(core)
+        except (TypeError, ValueError):
+            core = 0
+        # 三种残韵合并后，类型只决定变化方向，库存统一为核心耐久。
+        stock = {"转换": core, "反转": core, "曲解": core} if core > 0 else {}
         if not stock:
             return []
         out = []
@@ -755,7 +758,7 @@ class TacticalAI:
         mana_spent = max(0, p.get("mana_before", 0) - p.get("mana_after", 0))
         shield_gain = max(0, p.get("shield_after", 0) - p.get("shield_before", 0))
         mutation = max(0, p.get("mutation_delta", 0))
-        shards_spent = max(0, diff.get("shards_before", 0) - diff.get("shards_after", 0))
+        attribute_points_spent = max(0, diff.get("attribute_points_before", 0) - diff.get("attribute_points_after", 0))
 
         enemy_hp_loss = sum(max(0, e.get("hp_before", 0) - e.get("hp_after", 0))
                             for e in enemies)
@@ -816,7 +819,7 @@ class TacticalAI:
         # 法力是攻击面板退役后的法术资源；消耗仍按剩余可行动次数折价。
         actions = max(0, int(getattr(self.player, "action_count", 0) or 0))
         score -= mana_spent * (0.12 + 0.5 * actions)
-        score -= 0.4 * shards_spent
+        score -= 0.4 * attribute_points_spent
         score -= 0.35 * mutation
 
         # ---- 性格调制（倾向而非规则；权重=score×confidence，无性格=0） ----
@@ -837,7 +840,7 @@ class TacticalAI:
         if w_risk < 0:                              # 求稳：受威胁时防回手段显著加值
             score += 0.8 * abs(w_risk) * (shield_useful + min(heal, missing))
         score -= 0.12 * (1.0 + 1.5 * max(0.0, w_res)) * mana_spent   # 节约：更疼法力
-        score -= 0.4 * (1.0 + 1.5 * max(0.0, w_res)) * shards_spent
+        score -= 0.4 * (1.0 + 1.5 * max(0.0, w_res)) * attribute_points_spent
         if w_explore > 0:                           # 求新：没打过的牌加分
             base = label.split("X=")[0]
             if base not in self.used:
@@ -1388,12 +1391,12 @@ class TacticalAI:
         return None
 
     def try_reroll(self) -> Optional[dict]:
-        """消灾类：血线告急且碎片富余时买一次重掷（文本『重置随机』归纳）。"""
+        """消灾类：血线告急且属性点富余时买一次重掷（文本『重置随机』归纳）。"""
         p = self.player
         if p.current_hp > p.blood_limit * 0.5:
             return None
         state = self.engine.state
-        if not (state.shards >= 5 or state.fake_shards >= 50):
+        if not (state.attribute_points >= 5 or state.fake_attribute_points >= 50):
             return None
         for name in sorted(p.dao_wen):
             if daowen_text_kind(p.dao_wen[name]) == "ramp" and "重置" in _full_text(p.dao_wen[name]):

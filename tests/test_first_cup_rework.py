@@ -331,7 +331,7 @@ def test_first_cup_doubling_visible_in_preview():
         player = engine.state.player
         player.current_mana = 40
         player.current_hp = 100
-        engine.state.shards = 0
+        engine.state.attribute_points = 0
         player_hp_before, monster_hp_before = player.current_hp, monster.current_hp
         preview = ActionPreview(engine).preview(
             "use_daowen", {"daowen_name": "连击", "x": 3, "target": "靶怪"})

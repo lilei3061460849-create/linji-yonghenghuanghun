@@ -9,7 +9,8 @@ from __future__ import annotations
 from .. import custom_resources
 from ..events import TWISTED_TOOL_LIBRARY
 from ..gamedata import has_chosen_initial_daowen
-from ..models import Consumable, DaoWen, DaoWenInstance, Entity, Relic
+from ..models import (Consumable, DaoWen, DaoWenInstance, Entity, Relic,
+                      RESONANCE_CORE_NAME)
 
 from ..action_registry import ACTION_REGISTRY
 
@@ -38,6 +39,10 @@ class ItemHandlersMixin:
 
     def _use_held_relic(self, params, item_user):
         item_name = params.get("name", "")
+        if item_name == RESONANCE_CORE_NAME:
+            # 残韵核心只经【使用残韵】行动消费，不是可手动使用的遗物。
+            return {"success": False,
+                    "error": "残韵核心请通过【使用残韵】行动使用，不能作为普通遗物使用"}
         custom = custom_resources.get_relic(item_name)
         item = next((entry for entry in self.state.held_relics(item_user, durable=custom is None)
                      if entry.name == item_name and not entry.is_depleted and entry.enabled), None)

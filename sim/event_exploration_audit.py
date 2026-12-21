@@ -5,12 +5,12 @@
 
 方法:
   1. 引擎包装(monkeypatch sim.build_learner.GameEngine,仅本进程):逐条记录
-     局外行动与事件结算的前后状态差(HP/血限/碎片/遗物/消耗品/残韵/法术/道纹/属性点);
+     局外行动与事件结算的前后状态差(HP/血限/属性点/遗物/消耗品/残韵/法术/道纹/属性点);
   2. 两批同种子对照,隔离"事件收益设计"与"模拟器事件选项策略"两个变量:
        reject 批 = 现行策略(事件选项拒绝/离开优先);
        greedy  批 = 反转优先级(非拒绝选项优先,愿意支付代价拿收益)——
                     仅改审计进程内 sim 策略,不改引擎事件收益;
-  3. 相似状态配对对照(探索 vs 修行/学习):同场次、相近 HP/碎片/道纹数;
+  3. 相似状态配对对照(探索 vs 修行/学习):同场次、相近 HP/属性点/道纹数;
   4. 幸存者偏差检验:固定前 K 次局外行动窗口,看探索-通关相关是否衰减;
   5. 结论按预注册规则映射 A-F,不为结论调整数据。
 
@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT_DIR = ROOT / "data" / "experiments"
 DATE_TAG = "2026-08-26"
 
-RESOURCE_KEYS = ["hp", "bl", "shards", "fake_shards", "relics_n", "consumables_n",
+RESOURCE_KEYS = ["hp", "bl", "attribute_points", "fake_attribute_points", "relics_n", "consumables_n",
                  "resonance_total", "spells_n", "daowen_n", "attribute_points",
                  "mana_limit"]  # speed_limit 已随 Issue #150 P3 退役删除
 
@@ -48,9 +48,9 @@ def _snapshot(e) -> dict:
         "battle": st.current_battle,
         "hp": p.current_hp if p else 0, "bl": p.blood_limit if p else 0,
         "mana_limit": p.mana_limit if p else 0, 
-        "shards": st.shards, "fake_shards": st.fake_shards,
+        "attribute_points": st.attribute_points, "fake_attribute_points": st.fake_attribute_points,
         "relics_n": len(st.relics), "consumables_n": len(st.consumables),
-        "resonance_total": sum(st.resonance.values()),
+        "resonance_total": st.resonance_core,
         "spells_n": len(p.spells) if p else 0,
         "daowen_n": len(p.dao_wen) if p else 0,
         "attribute_points": getattr(st, "attribute_points", 0) or 0,
@@ -250,7 +250,7 @@ def _aggregate_diffs(items):
 
 
 def paired_contrast(chars, explore_kind="探索", safe_kinds=("修行", "学习")):
-    """相似状态配对:探索 vs 修行/学习(同场次、HP差≤15%、道纹数相同、碎片差≤15)。"""
+    """相似状态配对:探索 vs 修行/学习(同场次、HP差≤15%、道纹数相同、属性点差≤15)。"""
     acts = _prebattle_kinds(chars)
     explores = [a for a in acts if a["kind"] == explore_kind]
     safes = [a for a in acts if a["kind"] in safe_kinds]
@@ -267,10 +267,10 @@ def paired_contrast(chars, explore_kind="探索", safe_kinds=("修行", "学习"
                 continue
             if abs(sf["before"]["hp"] - ex["before"]["hp"]) > 12:
                 continue
-            if abs(sf["before"]["shards"] - ex["before"]["shards"]) > 15:
+            if abs(sf["before"]["attribute_points"] - ex["before"]["attribute_points"]) > 15:
                 continue
             d = (abs(sf["before"]["hp"] - ex["before"]["hp"])
-                 + abs(sf["before"]["shards"] - ex["before"]["shards"]) / 2)
+                 + abs(sf["before"]["attribute_points"] - ex["before"]["attribute_points"]) / 2)
             if d < best_d:
                 best, best_d = idx, d
         if best is not None:
@@ -440,15 +440,15 @@ def verdict_of(rep):
 
     causal_zero = "探索因果效应≈0(CI 含 0):" + str(cc.get("ci95"))
     ev_gain = gd["event_immediate_diff"]
-    gain_scale = max(ev_gain.get("shards", {}).get("mean", 0),
+    gain_scale = max(ev_gain.get("attribute_points", {}).get("mean", 0),
                      10 * ev_gain.get("relics_n", {}).get("mean", 0),
                      10 * ev_gain.get("resonance_total", {}).get("mean", 0))
-    small_gain = gain_scale < 3   # 单次探索最优收益当量不足 3 碎片级(≈修行一档的 1/5)
+    small_gain = gain_scale < 3   # 单次探索最优收益当量不足 3 属性点级(≈修行一档的 1/5)
     if bias_confirmed and small_gain:
         grade = "F"
         findings += [causal_zero,
-                     f"事件收益量级小(greedy 批单次均值≈{gain_scale:.1f} 碎片当量,"
-                     "低于 1 精力的机会成本=修行一档≈3~5 碎片当量)",
+                     f"事件收益量级小(greedy 批单次均值≈{gain_scale:.1f} 属性点当量,"
+                     "低于 1 精力的机会成本=修行一档≈3~5 属性点当量)",
                      "→ B 成分(人格相关是幸存者偏差)+ E 成分(事件缺高价值正向不确定性)并存"]
     elif bias_confirmed:
         grade = "B"
@@ -461,7 +461,7 @@ def verdict_of(rep):
         findings += [causal_zero, "多成分并存,见分项数据"]
     return {"grade": grade, "evidence": findings,
             "numbers": {"causal": cc, "survivorship": surv,
-                        "event_gain_scale_shards_equiv": round(gain_scale, 2)}}
+                        "event_gain_scale_attribute_points_equiv": round(gain_scale, 2)}}
 
 
 def render_markdown(rep, verdict) -> str:
@@ -478,7 +478,7 @@ def render_markdown(rep, verdict) -> str:
         "",
         "## 一、事件系统静态事实",
         "- 事件总数 36(通用10+扭曲7+罪孽7+龙心6+乱葬岗6,乱葬岗二阶未接入运行时);选项 108,拒绝/离开类 35(32%)",
-        "- 探索:1档免费发现1个未遇事件;2档30碎片发现2个;**池机制=探索只能触发未遇事件(结构性全未知,无'已知事件'可选)**",
+        "- 探索:1档免费发现1个未遇事件;2档30属性点发现2个;**池机制=探索只能触发未遇事件(结构性全未知,无'已知事件'可选)**",
         "- 无角色级事件记忆;EventPool.triggered 是引擎池状态,跨局清零;事件不与 personality_traits 交互",
         "",
         "## 二、探索的即时收益(reject 批 / greedy 批)",

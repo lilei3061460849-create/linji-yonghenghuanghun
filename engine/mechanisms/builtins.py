@@ -1,5 +1,5 @@
 """已迁移到声明层的机制（以下包含历史迁移说明，已注销的机制以注册表为准：灼罪钉施加的加害状态、龙鳞、帮派令、
-焦黑发丝、洞察·结算、狂暴·标记、洗劫·夺碎片、缄默面具、龙爪、
+焦黑发丝、洞察·结算、狂暴·标记、洗劫·夺属性点、缄默面具、龙爪、
 灾厄轮盘·结算（遗物被动）；清算结算/对账已于2026-10-27随道纹删除；删【逼债】，
 【逼债·结算/对账】与【三相残韵盘·战终】随道纹/遗物删除一并移除；缄默面具现为法限增量翻倍；
 畸变·结算/畸变·标记已于2026-12-20随攻击面板退役删除——【畸变】状态不再有任何结算）。
@@ -185,9 +185,9 @@ DONGCHA = Mechanism(
 def _xijie_passive_effect(ctx: TriggerContext, targets: list) -> None:
     """旧 _apply_hostile_damage_inner 洗劫被动块语义（逐字复刻，承载方式迁移）：
 
-    造成伤害的实体（事件 actor）经 _xijie_steal 夺取受伤目标等量碎片；
+    造成伤害的实体（事件 actor）经 _xijie_steal 夺取受伤目标等量属性点；
     _xijie_steal 内部保留全部既有门闩（damage<=0 / 自伤 / 无洗劫状态 /
-    目标无碎片 → 无操作），是夺碎片的唯一实现。
+    目标无属性点 → 无操作），是夺属性点的唯一实现。
 
     旧代码写回 detail["xijie_stolen"] 并在 resolve_attack 透传的孤儿诊断
     字段随迁移正式废弃（全仓零消费方，2026-08-19 审计确认）。
@@ -200,7 +200,7 @@ def _xijie_passive_effect(ctx: TriggerContext, targets: list) -> None:
 
 
 XIJIE_PASSIVE = Mechanism(
-    name="洗劫·夺碎片",
+    name="洗劫·夺属性点",
     when=Trigger.event(CombatEventType.DAMAGE_APPLIED),
     effect=_xijie_passive_effect,
     target=None,

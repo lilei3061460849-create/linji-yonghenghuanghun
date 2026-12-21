@@ -37,7 +37,7 @@ def _engine_with_snapshot(snapshot, seed=1):
         e.state.friends.append(e._deserialize_entity_full(f))
     for emp in snapshot.get("employees", []):
         e.state.employees.append(e._deserialize_entity_full(emp))
-    e.state.shards = snapshot.get("shards", 20)
+    e.state.attribute_points = snapshot.get("attribute_points", 20)
     e.state.resonance = dict(snapshot.get("resonance") or {})
     for r in snapshot.get("relics", []):
         from engine.models import Relic
@@ -65,7 +65,7 @@ def test_sealed_candidate_fights_in_dungeon():
                                                 "tier": 1, "names": [dw]})
     e0.state.friends.append(Entity("岩行者", "朋友", blood_limit=54, current_hp=54,
                                    ))
-    e0.state.shards = 80
+    e0.state.attribute_points = 80
     snapshot = _seal_candidate(e0)
 
     e = _engine_with_snapshot(snapshot, seed=7)

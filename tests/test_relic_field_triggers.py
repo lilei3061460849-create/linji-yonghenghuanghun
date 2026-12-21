@@ -100,37 +100,37 @@ def test_lamp_sealed_zero_does_not_grant(tmp_path):
 # ---------- 洗劫听造伤 ----------
 
 def test_xijie_steals_from_huifeng_damage(tmp_path):
-    """正常路径：洗劫听敌对伤害入口；回锋刀失速伤也夺碎片。"""
+    """正常路径：洗劫听敌对伤害入口；回锋刀失速伤也夺属性点。"""
     e = _engine(tmp_path, "xijie_hf")
     begin_battle(e)
     strip_monster_relics(e)  # 活血衣会回血，断言精确掉血前先隔离随机遗物
     p, m = e.state.player, e.state.enemies[0]
     e.state.relics.append(Relic("回锋刀", ""))
     p.add_status(StatusEffect(name="洗劫", value=1, remaining_rounds=2, source=p.name))
-    m.shards = 20
-    e.state.shards = 0
+    m.attribute_points = 20
+    e.state.attribute_points = 0
     hp = m.current_hp
     e.combat._remember_huifeng_target(p, "enemy:0")
     p.current_mana = 5
     p.spend_mana(2)
     # 2026-12-12 批次一：回锋刀每次当前法力变化固定 5 伤。
     assert m.current_hp == hp - 5
-    assert e.state.shards == 5
-    assert m.shards == 15
+    assert e.state.attribute_points == 5
+    assert m.attribute_points == 15
 
 
 def test_xijie_absent_does_not_steal_from_huifeng(tmp_path):
-    """对照：没有洗劫状态时，回锋刀造伤不夺碎片。"""
+    """对照：没有洗劫状态时，回锋刀造伤不夺属性点。"""
     e = _engine(tmp_path, "xijie_no")
     begin_battle(e)
     p, m = e.state.player, e.state.enemies[0]
     e.state.relics.append(Relic("回锋刀", ""))
-    m.shards = 20
-    e.state.shards = 0
+    m.attribute_points = 20
+    e.state.attribute_points = 0
     e.combat._remember_huifeng_target(p, "enemy:0")
     p.current_mana = 5
     p.spend_mana(2)
-    assert e.state.shards == 0 and m.shards == 20
+    assert e.state.attribute_points == 0 and m.attribute_points == 20
 
 
 # ---------- 焦黑发丝听命零 ----------

@@ -12,7 +12,7 @@
 
 用法：
     python3 sim/duels/tactics_knowledge.py --report
-    python3 sim/duels/tactics_knowledge.py --record 花碎片提升战力 --won
+    python3 sim/duels/tactics_knowledge.py --record 花属性点提升战力 --won
     python3 sim/duels/tactics_knowledge.py --import-results data/handplay_dungeon_results.json --tactic 护卫命令流
     python3 sim/duels/tactics_knowledge.py --retire
     python3 sim/duels/tactics_knowledge.py --recommend
@@ -42,21 +42,21 @@ from sim.build_learner import (KNOWLEDGE, load, save, retire_stale_tactics,
 
 # 战报初始战术（用户裁定 + 实测结论；首次运行写入知识库）
 SEED_TACTICS = {
-    "花碎片提升战力": {
+    "花属性点提升战力": {
         "status": "active", "n": 0, "wins": 0,
-        "rule": "七场局外把碎片花成战力(修行/附煞/共鸣)。不花碎片怎么快速提高战力？实测：旧池(法40-46)挑战spend池(法60-68)守擂 0:6 完败。"},
+        "rule": "七场局外把属性点花成战力(修行/附煞/共鸣)。不花属性点怎么快速提高战力？实测：旧池(法40-46)挑战spend池(法60-68)守擂 0:6 完败。"},
     "护卫命令流": {
         "status": "active", "n": 0, "wins": 0,
         "rule": "command_ally 护卫X 无消耗强制挡伤，怪物打轮回者的伤害转给盟友。实测：乱葬岗1-6场83~100%。"},
     "封印流多怪波": {
         "status": "active", "n": 0, "wins": 0,
-        "rule": "封印X=10法/只直接移出，4怪墙唯一稳定解法(18/18)；代价零碎片收入(打赢但穷，用户认可为合理下限)。"},
+        "rule": "封印X=10法/只直接移出，4怪墙唯一稳定解法(18/18)；代价零属性点收入(打赢但穷，用户认可为合理下限)。"},
     "死斗PvP规则": {
         "status": "active", "n": 0, "wins": 0,
         "rule": "死斗守擂方走玩家侧接口(法力制/action_count当前固定2次/自由控X)，勿当怪物处理。"},
-    "不花碎片": {
+    "不花属性点": {
         "status": "retired", "n": 6, "wins": 0,
-        "rule": "已淘汰：旧池(法40-46,碎片留250)挑战spend池(法60-68)守擂 0:6 完败——碎片必须花。"},
+        "rule": "已淘汰：旧池(法40-46,属性点留250)挑战spend池(法60-68)守擂 0:6 完败——属性点必须花。"},
     "守擂当怪物": {
         "status": "retired", "n": 12, "wins": 0,
         "rule": "已淘汰：死斗守擂走怪物阶段无PvP规则(无法力/道纹X=0全废/白板回合)，镜像12/12守擂必胜，是机制bug。"},

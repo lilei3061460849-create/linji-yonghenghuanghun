@@ -75,7 +75,7 @@ class CostType(Enum):
     COOLDOWN = "冷却"       # 冷却X场
 
 
-RESOURCE_TYPES = frozenset({"生命", "血限", "法力", "法限", "碎片", "假碎片"})
+RESOURCE_TYPES = frozenset({"生命", "血限", "法力", "法限", "属性点", "假属性点"})
 OUT_OF_COMBAT_RESOURCE_TYPES = frozenset({"耐久", "残韵", "属性点"})
 SPECIAL_COST_TYPES = frozenset({"枯竭", "失忆", "异变", "冷却"})
 LEGACY_COST_ALIASES = {

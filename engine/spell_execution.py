@@ -101,7 +101,7 @@ class InterruptReason(str, Enum):
     DAOWEN_UNUSABLE = "daowen_unusable"
     INVALID_X = "invalid_x"
     INVALID_INPUT = "invalid_input"
-    SHARDS_INSUFFICIENT = "shards_insufficient"
+    SHARDS_INSUFFICIENT = "attribute_points_insufficient"
     CASTER_DEAD = "caster_dead"
     CASTER_UNAVAILABLE = "caster_unavailable"
     ACTION_INSUFFICIENT = "action_insufficient"
@@ -136,8 +136,8 @@ _BATTLE_COUNTER_FIELDS: tuple[str, ...] = (
     "chenglu_paid",          # 承露盏：本场已兑换的生命总额
     "pending_exhaust_mana",  # 枯竭：下次战始要扣的法力
     "deferred_damage",       # 缓厄沙漏：待结算的普通伤害
-    "shards",                # 碎片代价的余额（实体自带，供怪物/中立同样可比）
-    "fake_shards",
+    "attribute_points",                # 属性点代价的余额（实体自带，供怪物/中立同样可比）
+    "fake_attribute_points",
     "no_action_rounds",      # 旧档兼容
     "no_damage_rounds",      # 旧档兼容
     "no_net_change_rounds",  # 凡庸：连续未造成净变化回合
@@ -276,7 +276,7 @@ class SpellStepPolicy:
 
     规则结论（R-1，2026-10-02 定稿）：**法术的每一步都是一次"发动道纹"**，
     与 `use_daowen` 走同一批前置环节（目标合法/飞行、X、道纹可用、缄默面具、
-    碎片代价、施法者死亡中止）。唯一显式差异是反应链层数：
+    属性点代价、施法者死亡中止）。唯一显式差异是反应链层数：
 
     - 反应链只允许 1 层。执行器在"正在结算反应法术"（reaction_depth>0）时
       不再开启「目标发动道纹前」窗口——否则 A→B→A→… 无限递归。
@@ -288,7 +288,7 @@ class SpellStepPolicy:
       * 缄默面具阻止附带代价的道纹 → interrupted(daowen_unusable)
       * 允许开窗时，调用方必须提交该步的 trigger_spell_choices（结构同 use_daowen）
       * 反应把施法者打死后 → interrupted(caster_dead)
-      * 消灾碎片不足 → interrupted(shards_insufficient)
+      * 消灾属性点不足 → interrupted(attribute_points_insufficient)
     """
     declares_daowen: bool = True
     allow_trigger_reactions: bool = True

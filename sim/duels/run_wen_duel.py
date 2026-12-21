@@ -56,7 +56,7 @@ def snapshot(e):
             for entry in getattr(e.state, "delayed_monster_reentries", [])
         ],
         "monster_reinforcements": [m.get("name") for m in getattr(e.state, "monster_reinforcements", [])],
-        "shards": e.state.shards,
+        "attribute_points": e.state.attribute_points,
         "energy": e.state.energy,
     }
 
@@ -116,15 +116,17 @@ def run(seed: int, name: str, slots: str, out_path: str):
                     "heal_allocations": [{"target_ref": "player:0", "amount": rest_amount}],
                 }, f"第{battle_no}场前休整", "先把血线补回战斗安全线。")
             else:
-                act("pre_battle_action", {"sub_action": "修行", "tier": 1},
-                    f"第{battle_no}场前修行", "继续提升下一场真正需要的法限或速限。")
-                if e.state.attribute_points >= 2:
-                    key = "speed_points" if e.state.player.speed_limit < 6 else "mana_points"
-                    allocations = {"blood_points": 0,  "mana_points": 0}
-                    allocations[key] = 2
-                    act("redeem_attribute_points", {"allocations": allocations},
-                        f"兑换2点{'速限' if key == 'speed_points' else '法限'}",
-                        "把已经积累的属性点兑换成当前面板最需要的上限。")
+                # 2026-12-21 修行已删：直接把池内属性点兑成法限（2点=1法限）。
+                _pool = int(e.state.attribute_points)
+                _mana = (_pool // 2) * 2
+                if _mana >= 2:
+                    act("redeem_attribute_points",
+                        {"allocations": {"blood_points": 0, "mana_points": _mana}},
+                        f"第{battle_no}场前兑换法限", "把已积累的属性点兑换成下一场需要的法限。")
+                elif _pool >= 1:
+                    act("redeem_attribute_points",
+                        {"allocations": {"blood_points": 1, "mana_points": 0}},
+                        f"第{battle_no}场前兑换血限", "把已积累的属性点兑换成血限。")
 
         bs = act("battle_start", {"relic_choices": battle_start_relic_choices(e)},
                  f"第{battle_no}场战始")

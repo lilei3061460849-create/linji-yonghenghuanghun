@@ -98,7 +98,7 @@ def test_employee_debt_bound_immediate_participation_can_also_retreat():
     """正常路径：还债转化员工(is_debt_bound=True，已豁免出战支援)一样受撤退保护(它仍是[员工])"""
     state_engine = _setup("debt_bound_retreat")
     monster_enemy = Entity(name="毒枭", entity_type="怪物", blood_limit=100, current_hp=100,
-                              shards=-15)
+                              attribute_points=-15)
     state_engine.state.enemies.clear()
     state_engine.state.monster_reinforcements.clear()
     state_engine.state.enemies.append(monster_enemy)

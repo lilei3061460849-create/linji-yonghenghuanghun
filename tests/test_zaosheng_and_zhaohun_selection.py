@@ -139,7 +139,7 @@ def _zaosheng_engine(region="乱葬岗"):
                             mana_limit=20, current_mana=20, )
     e.state.phase = "pre_battle"
     e.state.current_region = region
-    e.state.shards = 500
+    e.state.attribute_points = 500
     assert e.execute_action("world_initialize", {"width": 21, "height": 21})["success"]
     e.event_pool.events = {}
     return e
@@ -162,11 +162,11 @@ def _create(e, name="妖一"):
 def test_zaosheng_precheck_refuses_when_five_pages_would_overflow():
     e = _zaosheng_engine()
     _fill_pages(e, 6)                       # 6 + 5 > 10
-    shards = e.state.shards
+    attribute_points = e.state.attribute_points
     result = _create(e)
     assert result["success"] is False
     assert "每只占5张" in result["error"], result["error"]
-    assert e.state.shards == shards, "预检失败不得扣碎片"
+    assert e.state.attribute_points == attribute_points, "预检失败不得扣属性点"
     assert owned_yaoguai(e.state) == []
 
 
@@ -188,10 +188,10 @@ def test_zaosheng_precheck_agrees_with_growth_error():
         result = _create(e, name=f"妖{used}")
         if result["success"]:
             assert growth_error(e.state, before) is None, f"used={used} 预检放行但事务层拒绝"
-            assert e.state.shards == 500 - 10
+            assert e.state.attribute_points == 500 - 10
         else:
             assert "每只占5张" in result["error"]
-            assert e.state.shards == 500
+            assert e.state.attribute_points == 500
 
 
 def test_zaosheng_signature_daowen_does_not_charge_owner_pages():

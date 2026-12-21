@@ -178,7 +178,7 @@ class MonsterLifeMixin:
 
     PROLIFERATION_THRESHOLD = Entity.CANCER_HEAL_MULTIPLIER  # 癌变：规则正文「累计恢复量达血限×2」；过量回复按原值计（阈值唯一事实源在 Entity，DM裁定2026-08-18）
     CANCER_THRESHOLD = PROLIFERATION_THRESHOLD  # 别名：增生旧名已统一为癌变，二者同阈值
-    DEBT_THRESHOLD = special_events.threshold("huanzhai")  # 动态阈值基数10来自 TOML；实际阈值=基数+角色历史最高碎片余额
+    DEBT_THRESHOLD = special_events.threshold("huanzhai")  # 动态阈值基数10来自 TOML；实际阈值=基数+角色历史最高属性点余额
     # 雕塑数值唯一事实源在 data/rules/special_events.toml（与 Entity 阈值同口径接线）
     SCULPTURE_DAMAGE = special_events.damage_per_durability("diaosu")    # 每点耐久可造成的伤害
     SCULPTURE_SHIELD = special_events.shield_per_durability("diaosu")    # 每点耐久可获得的格挡
@@ -303,8 +303,8 @@ class MonsterLifeMixin:
     def _queue_redemption(self, monster: Entity, cause: str) -> dict:
         """怪物融化离场，等待【接纳】或【终结】（，终结取代旧「无视」）。
 
-        离场当时不产碎片；若玩家选【终结】，该怪物会被还原为一次正常[命零]，
-        [战终]按普通击杀公式产出[碎片]；选【接纳】则成为待命员工，不产碎片。
+        离场当时不产属性点；若玩家选【终结】，该怪物会被还原为一次正常[命零]，
+        [战终]按普通击杀公式产出[属性点]；选【接纳】则成为待命员工，不产属性点。
         """
         snapshot = {
             "name": monster.name,
@@ -317,7 +317,7 @@ class MonsterLifeMixin:
         self._remove_from_combat(monster, "救赎", ctx={
             "timing": self._current_context_timing(), "source": "救赎", "source_type": "system",
             "target": monster, "mechanic": "leave", "subtype": "redemption",
-            "tags": {"leave", "no_shards"},
+            "tags": {"leave", "no_attribute_points"},
         })
         monster._redeemed = True
         self.state.pending_redemption = snapshot
@@ -373,9 +373,9 @@ class MonsterLifeMixin:
                 results.append(cancer)
                 continue
 
-            # 3. 动态还债：M 为该角色本局历史最高真实碎片余额，阈值=10+M。
-            debt_balance = monster.shards
-            debt_peak = max(0, int(getattr(monster, "shards_peak", 0)))
+            # 3. 动态还债：M 为该角色本局历史最高真实属性点余额，阈值=10+M。
+            debt_balance = monster.attribute_points
+            debt_peak = max(0, int(getattr(monster, "attribute_points_peak", 0)))
             if debt_balance <= -(self.DEBT_THRESHOLD + debt_peak):
                 if monster.entity_type == "怪物":
                     results.append(self._debt_bind_monster(monster))
@@ -386,7 +386,7 @@ class MonsterLifeMixin:
                     results.append({"type": "debt_death", "entity": monster.name,
                                     "debt": -debt_balance,
                                     "threshold": self.DEBT_THRESHOLD + debt_peak,
-                                    "note": f"{monster.name}碎片余额{debt_balance}触及动态还债线，已被吞噬并死亡"})
+                                    "note": f"{monster.name}属性点余额{debt_balance}触及动态还债线，已被吞噬并死亡"})
                 continue
 
         seen = {id(e) for e in self.state.enemies}
@@ -398,9 +398,9 @@ class MonsterLifeMixin:
             # 【烬翼·熄事】：本回合不触发任何特殊事件（含还债吞噬）。
             if self.state.suppresses_special_events(ally):
                 continue
-            debt_balance = self.state.shards if ally is self.state.player else ally.shards
-            debt_peak = max(0, int(getattr(self.state, "shards_peak", 0) if ally is self.state.player
-                                   else getattr(ally, "shards_peak", 0)))
+            debt_balance = self.state.attribute_points if ally is self.state.player else ally.attribute_points
+            debt_peak = max(0, int(getattr(self.state, "attribute_points_peak", 0) if ally is self.state.player
+                                   else getattr(ally, "attribute_points_peak", 0)))
             if debt_balance <= -(self.DEBT_THRESHOLD + debt_peak):
                 # 还债是直接吞噬/离场，不是一笔失血，也不触发失血反应。
                 object.__setattr__(ally, "current_hp", 0)
@@ -408,7 +408,7 @@ class MonsterLifeMixin:
                 results.append({"type": "debt_death", "entity": ally.name,
                                 "debt": -debt_balance,
                                 "threshold": self.DEBT_THRESHOLD + debt_peak,
-                                "note": f"{ally.name}碎片余额{debt_balance}触及动态还债线，被祭坛嚼碎并死亡"})
+                                "note": f"{ally.name}属性点余额{debt_balance}触及动态还债线，被祭坛嚼碎并死亡"})
                 continue
             cancer = self.check_cancer(ally)
             if cancer:
@@ -426,7 +426,7 @@ class MonsterLifeMixin:
             source=reason, source_type="system", actor=parent.actor if parent else None,
             target=monster, owner=parent.owner if parent else None,
             mechanic="leave", subtype=reason, amount=0,
-            tags=(set(parent.tags) if parent else set()) | {"leave", "no_shards"},
+            tags=(set(parent.tags) if parent else set()) | {"leave", "no_attribute_points"},
             parent_event_id=parent.event_id if parent else None,
         )
         monster._leave_ctx = leave_ctx.to_dict()
@@ -436,7 +436,7 @@ class MonsterLifeMixin:
         """【封印X】让一个仍存活的目标暂离，按当前回合+X在[回始]原样回场。
 
         这不是命零，也不是 Entity.depart_battle() 意义上的永久离场：对象从场上
-        暂时移入专门队列，回场后仍沿用原生命、状态、法力和碎片，并可正常被击杀。
+        暂时移入专门队列，回场后仍沿用原生命、状态、法力和属性点，并可正常被击杀。
 
         目标不再限于怪物——[朋友]/[员工]/造物/敌对轮回者、
         乃至施法者自己都可以被封印。脱场/回场因此统一走 `GameState.detach_from_field`
@@ -496,7 +496,7 @@ class MonsterLifeMixin:
             return {"type": "sculpture", "monster": monster.name, "suppressed": True,
                     "note": f"{monster.name}受到【熄事】保护，本次不触发【雕塑】"}
         # 耐久 = ceil(初始[血限] × durability_ratio)，至少 durability_min（事实源见 toml）。
-        # 初始血限取[战始]快照 battle_start_blood_limit（与碎片奖励同一口径）：
+        # 初始血限取[战始]快照 battle_start_blood_limit（与属性点奖励同一口径）：
         # 中途支付血限等不追溯改耐久；【增殖】的∞只是状态标记、账本仍是有限原值，
         # 同样按快照算，不会出现无限耐久（2026-11-07 用户确认）。
         base = monster.battle_start_blood_limit or monster.blood_limit
@@ -506,7 +506,7 @@ class MonsterLifeMixin:
         monster.is_sculptured = True
         self._remove_from_combat(monster, "雕塑", ctx={
             "timing": self._current_context_timing(), "source": "雕塑", "source_type": "system",
-            "target": monster, "mechanic": "leave", "subtype": "sculpture", "tags": {"leave", "no_shards"},
+            "target": monster, "mechanic": "leave", "subtype": "sculpture", "tags": {"leave", "no_attribute_points"},
         })
         # 死者之页承载（2026-12-02）：雕塑是自动落入轮回者消耗品的资源，不是一次"选择"。
         # 页满时若照常加入，事务层 growth_error 会把承载它的那次行动（通常是 [回终]）整体
@@ -579,7 +579,7 @@ class MonsterLifeMixin:
         monster.is_debt_bound = True
         monster.is_departed = True
         monster.departure_reason = "还债"
-        # 转为员工（保留当前面板），其待还负债记录于 shards（负值）。
+        # 转为员工（保留当前面板），其待还负债记录于 attribute_points（负值）。
         # 注意：还债者以员工身份继续参战，不置 is_alive=False，故不走 depart_battle，
         # 仅记录 is_departed/departure_reason 供战报分类；其已从 enemies 列表移除。
         monster.entity_type = "员工"
@@ -589,9 +589,9 @@ class MonsterLifeMixin:
         return {
             "type": "debt_bind",
             "monster": monster.name,
-            "debt": -monster.shards,
-            "note": (f"{monster.name}负债达{-monster.shards}，触发还债，视为[员工]参战；"
-                     f"还清负债（支付{-monster.shards}碎片）后该员工离队"),
+            "debt": -monster.attribute_points,
+            "note": (f"{monster.name}负债达{-monster.attribute_points}，触发还债，视为[员工]参战；"
+                     f"还清负债（支付{-monster.attribute_points}属性点）后该员工离队"),
         }
 
     def use_sculpture(self, consumable: Consumable, target: Entity = None,
@@ -660,20 +660,20 @@ class MonsterLifeMixin:
             }
 
     # 兼容旧接口名（降服已删，改为指代多路径胜利结算）
-    def init_monster_shards(self, monster: Entity) -> int:
+    def init_monster_attribute_points(self, monster: Entity) -> int:
         """
-        罪孽都市怪物[战始]自带碎片=其全部专属道纹数值之和×2
-        其他副本怪物碎片默认0。返回初始化后的碎片数。
+        罪孽都市怪物[战始]自带属性点=其全部专属道纹数值之和×2
+        其他副本怪物属性点默认0。返回初始化后的属性点数。
         """
         if self.state.current_region != "罪孽都市":
-            return monster.shards
+            return monster.attribute_points
         exclusive = self.REGION_EXCLUSIVE_DAOWEN.get("罪孽都市", set())
         total = 0
         for name, inst in monster.dao_wen.items():
             if name in exclusive:
                 total += getattr(inst, "x_value", 0) or 0
-        monster.shards = total * 2
-        return monster.shards
+        monster.attribute_points = total * 2
+        return monster.attribute_points
     # 一阶副本集合
     TIER1_REGIONS = {"罪孽都市", "扭曲都市", "龙心谷"}
 

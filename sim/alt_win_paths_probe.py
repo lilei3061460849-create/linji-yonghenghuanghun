@@ -54,11 +54,17 @@ def _learn_phase(e, to_learn: list[str]):
                 if "已经掌握" in str(r.get("error", "")):
                     continue
                 to_learn.insert(0, name)
-                e.execute_action("pre_battle_action",
-                                 {"sub_action": "修行", "tier": 1, "to": "mana"})
+                e.execute_action("redeem_attribute_points",
+                                 {"allocations": {"blood_points": 0, "mana_points": 2}}
+                 if e.state.attribute_points >= 2 else
+                 {"allocations": {"blood_points": 1}} if e.state.attribute_points >= 1 else
+                 {"allocations": {"blood_points": 0, "mana_points": 0}})
         else:
-            e.execute_action("pre_battle_action",
-                             {"sub_action": "修行", "tier": 1, "to": "mana"})
+            e.execute_action("redeem_attribute_points",
+                             {"allocations": {"blood_points": 0, "mana_points": 2}}
+             if e.state.attribute_points >= 2 else
+             {"allocations": {"blood_points": 1}} if e.state.attribute_points >= 1 else
+             {"allocations": {"blood_points": 0, "mana_points": 0}})
 
 
 def _expected_enemy_output(e) -> int:

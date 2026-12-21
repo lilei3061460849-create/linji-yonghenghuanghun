@@ -200,7 +200,7 @@ def test_draws_are_with_replacement():
 def test_forced_monster_from_event_appears_extra_next_battle():
     """正常路径：追求者·拿走口粮登记的怪物，必须在下一场[战始]时真正额外出现"""
     engine = _new_engine("forced_monster", "龙心谷")
-    engine.state.shards = 0
+    engine.state.attribute_points = 0
     engine.event_pool.current = "追求者"
     engine.execute_action("resolve_event", {"event": "追求者", "option_id": 2})
     assert len(engine.state.forced_monsters_next_battle) == 1

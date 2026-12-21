@@ -132,7 +132,7 @@ def test_heal_source_matrix_contexts_and_bottle_storage():
 
 
 def test_death_vs_leave_resolution_matrix(tmp_path):
-    """命零给碎片；离场不给碎片，二者战终ctx明确区分。"""
+    """命零给属性点；离场不给属性点，二者战终ctx明确区分。"""
     from engine.api import GameEngine
 
     engine = GameEngine(db_path=str(tmp_path / "matrix_resolution.db"), rng_seed=1)
@@ -156,13 +156,13 @@ def test_death_vs_leave_resolution_matrix(tmp_path):
     engine.combat._remove_from_combat(left, "癌变", ctx={
         "timing": "player_action", "source": "癌变", "source_type": "system",
         "target": left, "mechanic": "leave", "subtype": "cancer", "event_id": "leave-matrix",
-        "tags": {"leave", "no_shards"},
+        "tags": {"leave", "no_attribute_points"},
     })
 
     result = engine.execute_action("battle_end", {})
     assert result["success"], result
-    assert result["result"]["shard_reward"] == 2  # ⌈100×2%⌉；先天道纹不计入（2026-12-01）
-    assert result["result"]["death_shard_rewards"][0]["name"] == "Dead"
-    assert result["result"]["death_shard_rewards"][0]["ctx"]["subtype"] == "death_shard_reward"
+    assert result["result"]["attribute_point_reward"] == 4  # 败者20%属性点：⌈100/6⌉=17，20%→4
+    assert result["result"]["death_attribute_point_rewards"][0]["name"] == "Dead"
+    assert result["result"]["death_attribute_point_rewards"][0]["ctx"]["subtype"] == "death_attribute_point_reward"
     assert result["result"]["removed_via_alt_path"][0]["name"] == "Left"
-    assert result["result"]["removed_via_alt_path"][0]["ctx"]["subtype"] == "leave_no_shards"
+    assert result["result"]["removed_via_alt_path"][0]["ctx"]["subtype"] == "leave_no_attribute_points"

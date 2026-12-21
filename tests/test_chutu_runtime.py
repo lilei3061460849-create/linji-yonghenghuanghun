@@ -41,8 +41,7 @@ def test_next_x_conversions_keep_original_then_normal_replacement_resumes():
     _give(p, '杀伐')
     original = p.dao_wen['杀伐']
     original.cooldown_remaining = 3
-    e.state.resonance['反转'] = 3
-    e.state.resonance['曲解'] = 1
+    e.state.resonance_core = 3
     assert cast(e)['success']
     r = resonance(e)
     assert r['success'] and r['original_preserved'], r

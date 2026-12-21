@@ -346,67 +346,85 @@ def _coerce_relic(value) -> Relic:
 
 
 
-# 残韵遗物件的统一前缀与效果文本。Issue #150 P4：残韵归入遗物——
-# 库存的唯一事实源是持有者遗物池里的这些件，不再有独立 dict/货币。
-RESONANCE_PREFIX = "残韵·"
+# 残韵核心：三种残韵（转换/反转/曲解）合并为**一件有耐久遗物**。
+# 唯一事实源＝持有者遗物池里【残韵核心】的 current_uses（0..3），不再有独立
+# dict/货币。事件奖励改为回复耐久；使用/衍生各消耗 1 点耐久。
+RESONANCE_CORE_NAME = "残韵核心"
+RESONANCE_CORE_MAX_USES = 3
 RESONANCE_TYPES = ("转换", "反转", "曲解")
 
 
-def resonance_relic_name(rtype: str) -> str:
-    return f"{RESONANCE_PREFIX}{rtype}"
+def resonance_core_relic() -> Relic:
+    """残韵核心的标准遗物件（满耐久 3/3）。"""
+    return Relic(
+        name=RESONANCE_CORE_NAME,
+        effect=("残韵核心：经【使用残韵】行动选择一种转化方向（转换/反转/曲解）与目标，"
+                "生效后消耗1点耐久，未生效不消耗；耐久可被事件奖励回复（规则正文·残韵作用）。"),
+        tags=["残韵"],
+        current_uses=RESONANCE_CORE_MAX_USES,
+        max_uses=RESONANCE_CORE_MAX_USES,
+    )
 
 
-def resonance_relic_effect(rtype: str) -> str:
-    return (f"残韵【{rtype}】：经【使用残韵】行动选择转化方向与目标，"
-            f"生效后消耗一件，未生效不消耗（规则正文·残韵作用）。")
+def _resonance_core_object(owner) -> Optional[Relic]:
+    pool = getattr(owner, "relics", None)
+    if pool is None:
+        return None
+    return next((r for r in pool if r.name == RESONANCE_CORE_NAME), None)
+
+
+def get_resonance_core(owner) -> int:
+    """残韵核心当前耐久（0..3）；没有该遗物时返回 0。"""
+    relic = _resonance_core_object(owner)
+    if relic is None or relic.current_uses is None:
+        return 0
+    return max(0, min(RESONANCE_CORE_MAX_USES, int(relic.current_uses)))
+
+
+def set_resonance_core(owner, value: int) -> int:
+    """设置残韵核心耐久（封顶3、不为负）；必要时创建该遗物件。返回设置后的耐久。"""
+    pool = getattr(owner, "relics", None)
+    if pool is None:
+        pool = []
+        setattr(owner, "relics", pool)
+    relic = next((r for r in pool if r.name == RESONANCE_CORE_NAME), None)
+    if relic is None:
+        relic = resonance_core_relic()
+        pool.append(relic)
+    relic.current_uses = max(0, min(RESONANCE_CORE_MAX_USES, int(value)))
+    return relic.current_uses
+
+
+def gain_resonance_core(owner, amount: int = 1) -> int:
+    """回复残韵核心耐久（封顶3），返回回复后的耐久。"""
+    return set_resonance_core(owner, get_resonance_core(owner) + max(0, int(amount)))
 
 
 class ResonanceView(dict):
-    """残韵库存的读写视图：数据源＝owner.relics 中「残韵·X」的件数。
+    """残韵核心的**兼容视图**（旧调用按类型键读写）。
 
-    读＝计数；写（含 +=、=、del、pop、clear、update）＝增删对应遗物件，
-    保证任何入口写入的残韵都真实落到遗物池——不另存第二份库存。
+    事实源＝owner.relics 里【残韵核心】的 current_uses（唯一一份耐久）。三种残韵
+    合并后不再各自计数，本视图把同一份耐久镜像到 转换/反转/曲解 三个键上：
+      - 读任一类型键＝核心耐久；写任一类型键＝设置核心耐久（封顶3）；
+      - 核心耐久为 0 时视图为空（``in`` / ``bool`` 均为假）。
+    新代码请直接用 ``owner.resonance_core``（整数耐久）。
     """
 
     def __init__(self, owner):
         super().__init__()
         self._owner = owner
-        for relic in self._pool():
-            name = str(getattr(relic, "name", "") or "")
-            if name.startswith(RESONANCE_PREFIX) and name[len(RESONANCE_PREFIX):]:
-                rtype = name[len(RESONANCE_PREFIX):]
-                dict.__setitem__(self, rtype, dict.get(self, rtype, 0) + 1)
+        self._mirror()
 
-    def _pool(self) -> list:
-        pool = getattr(self._owner, "relics", None)
-        if pool is None:
-            pool = []
-            setattr(self._owner, "relics", pool)
-        return pool
-
-    @staticmethod
-    def _drop_identity(pool: list, victim) -> None:
-        for index, relic in enumerate(pool):
-            if relic is victim:
-                del pool[index]
-                return
+    def _mirror(self) -> None:
+        dict.clear(self)
+        durability = get_resonance_core(self._owner)
+        if durability > 0:
+            for rtype in RESONANCE_TYPES:
+                dict.__setitem__(self, rtype, durability)
 
     def __setitem__(self, rtype, count) -> None:
-        rtype = str(rtype)
-        need = max(0, int(count))
-        name = resonance_relic_name(rtype)
-        pool = self._pool()
-        held = [relic for relic in pool if str(getattr(relic, "name", "") or "") == name]
-        while len(held) > need:
-            self._drop_identity(pool, held.pop())
-        while len(held) < need:
-            relic = Relic(name=name, effect=resonance_relic_effect(rtype), tags=["残韵"])
-            pool.append(relic)
-            held.append(relic)
-        if need > 0:
-            dict.__setitem__(self, rtype, need)
-        elif rtype in self:
-            dict.__delitem__(self, rtype)
+        set_resonance_core(self._owner, int(count))
+        self._mirror()
 
     def __delitem__(self, rtype) -> None:
         self[str(rtype)] = 0
@@ -421,15 +439,17 @@ class ResonanceView(dict):
         raise KeyError(rtype)
 
     def clear(self) -> None:
-        for rtype in list(self):
-            del self[rtype]
+        set_resonance_core(self._owner, 0)
+        dict.clear(self)
 
     def update(self, *args, **kwargs) -> None:
         incoming = dict(*args, **kwargs)
-        for rtype in [key for key in list(self) if key not in incoming]:
-            del self[rtype]
-        for rtype, count in incoming.items():
-            self[rtype] = count
+        if not incoming:
+            return
+        # 旧调用按类型写入；合并后取最大数量作为核心耐久（兼容旧档多类型各1）。
+        values = [int(v) for v in incoming.values()]
+        set_resonance_core(self._owner, max(values) if values else 0)
+        self._mirror()
 
     def setdefault(self, rtype, default=0):
         if rtype not in self:
@@ -621,20 +641,29 @@ class Entity:
     spells: list[Spell] = field(default_factory=list)
     # 旧存档兼容字段：现行法术系统不读取该字段，法术统一存入 spells。
     armed_spells: list[str] = field(default_factory=list)
-    # 残韵库存＝本角色遗物池中「残韵·X」遗物件的计数视图（Issue #150 P4：
-    # 残韵归入遗物，不设独立类别或专用货币）。读＝计数，写＝增删对应遗物件；
-    # 挑战者（State）与守擂者（实体级）共用同一套机制，绝不互相借库存。
+    # 残韵核心＝本角色遗物池中【残韵核心】的耐久（唯一事实源）。挑战者（State）
+    # 与守擂者（实体级）共用同一套机制，绝不互相借库存。
+    @property
+    def resonance_core(self) -> int:
+        return get_resonance_core(self)
+
+    @resonance_core.setter
+    def resonance_core(self, value: int) -> None:
+        set_resonance_core(self, value)
+
+    # 兼容视图：旧调用按类型键读写，内部映射到同一份核心耐久（见 ResonanceView）。
     @property
     def resonance(self) -> "ResonanceView":
         return ResonanceView(self)
 
     @resonance.setter
     def resonance(self, mapping) -> None:
-        view = ResonanceView(self)
-        for rtype in list(view):
-            del view[rtype]
-        for rtype, count in dict(mapping or {}).items():
-            view[rtype] = count
+        # 旧调用：类型→数量。合并后按总量折算成核心耐久（封顶3）。
+        try:
+            total = sum(int(v) for v in dict(mapping or {}).values())
+        except (TypeError, ValueError):
+            total = 0
+        set_resonance_core(self, total)
     consumables: list[Consumable] = field(default_factory=list)  # 死者之页承载的消耗品持有记录；不新增容量规则。
     relics: list[Relic] = field(default_factory=list)  # 由正文明确授予该角色的随身物品（如防弹插板）
     # 统一 AI 的当前轮回记忆：只属于活着的实体；命零前压缩成遗言后清空。
@@ -679,9 +708,9 @@ class Entity:
     chenglu_paid: int = 0       # 本场已按此兑换过的生命总额（每10一档，战始归零）
 
     # 多路径胜利追踪
-    shards_peak: int = 0          # 本局历史最高真实碎片余额 M，只升不降
-    shards: int = 0              # 怪物自带碎片（罪孽都市）/ 负值表示负债（还债）
-    fake_shards: int = 0         # 假碎片（罪孽都市：假钞产出；战斗中失去碎片时优先失去假碎片）
+    attribute_points_peak: int = 0          # 本局历史最高真实属性点余额 M，只升不降
+    attribute_points: int = 0              # 怪物自带属性点（罪孽都市）/ 负值表示负债（还债）
+    fake_attribute_points: int = 0         # 假属性点（罪孽都市：假钞产出；战斗中失去属性点时优先失去假属性点）
     total_healed: int = 0        # 累计受到的恢复量（癌变；含过量部分，按原值计，双倍机制已删）
     is_sculptured: bool = False  # 已化为雕塑（连续两个回终法力为0）
     is_proliferated: bool = False  # 已被癌变吸收进死者之书（旧名 增生，已统一为 癌变；保留字段名兼容）
@@ -694,19 +723,19 @@ class Entity:
     # 夺取期间归夺取方（caster）持有并触发被动；[回终] -1，归零归还原持有者。
     stolen_relics: dict = field(default_factory=dict)
 
-    def lose_shards(self, amount: int) -> int:
-        """失去碎片（假碎片优先，余额不足则不足额损失）。返回实际失去的真碎片数。"""
+    def lose_attribute_points(self, amount: int) -> int:
+        """失去属性点（假属性点优先，余额不足则不足额损失）。返回实际失去的真属性点数。"""
         amount = max(0, amount)
-        use_fake = min(self.fake_shards, amount)
-        self.fake_shards -= use_fake
+        use_fake = min(self.fake_attribute_points, amount)
+        self.fake_attribute_points -= use_fake
         real = amount - use_fake
-        self.shards -= real
+        self.attribute_points -= real
         return real
 
     def depart_battle(self, reason: str):
         """统一【离场】入口：任何使角色脱离本场战斗的特殊事件都必须调用此方法。
 
-        离场不是击杀：is_alive 置 False 仅表示脱离战场，不产生[碎片]奖励；
+        离场不是击杀：is_alive 置 False 仅表示脱离战场，不产生[属性点]奖励；
         奖励与分类逻辑可读取 departure_reason。新增特殊事件只需调用本方法，
         无须改动任何战斗胜利判定。
         """
@@ -784,9 +813,9 @@ class Entity:
 
     # 血誓戒：本回合是否已经触发过"首次主动支付生命"奖励（回始归零）
     blood_oath_used_this_round: bool = False
-    # [战始]时的血限快照，用于击杀碎片按战始血限结算（增殖等战斗中改变血限不影响此值）
+    # [战始]时的血限快照，用于击杀属性点按战始血限结算（增殖等战斗中改变血限不影响此值）
     battle_start_blood_limit: int = 0
-    # 轮回者按开局分配和修行记账；无分配记录的实体及旧档按两维折算。
+    # 轮回者按开局分配记账；无分配记录的实体及旧档按两维折算。
     earned_attribute_points: int | None = None
 
     # 送别（永夜庭旧日回响三遗物）：自身[朋友]/[员工]死亡或离场时继承其剩余法力。
@@ -816,9 +845,9 @@ class Entity:
     def __post_init__(self):
         # 旧面板、旧封存字典与直接构造共用的术语迁移；不追溯修改其它面板字段。
         self.entity_type = normalize_entity_type(self.entity_type)
-        # 每个实体的本局历史最高碎片余额至少包含其初始真实余额。
+        # 每个实体的本局历史最高属性点余额至少包含其初始真实余额。
         # 不能只依赖 __setattr__：dataclass 构造与旧存档恢复路径都要满足同一不变量。
-        self.shards_peak = max(0, int(self.shards_peak), int(self.shards))
+        self.attribute_points_peak = max(0, int(self.attribute_points_peak), int(self.attribute_points))
         if self.battle_start_blood_limit == 0:
             self.battle_start_blood_limit = self.blood_limit
         # 每个怪物出厂自带【痛苦的偏爱】，覆盖工厂、手造与读档全部构造路径。
@@ -962,7 +991,7 @@ class Entity:
             value = old + (value - old) * 2
         # 只在最终真实余额变化时更新历史峰值；该逻辑必须位于实际生效的
         # __setattr__ 中，不能被后续生命/面板同步钩子覆盖。
-        if name == "shards_peak" and old is not None:
+        if name == "attribute_points_peak" and old is not None:
             value = max(int(value), int(old))
         object.__setattr__(self, name, value)
         # 上限本身被调低（弱化/血限削减…）时，**下压当前值仍由既有
@@ -970,9 +999,9 @@ class Entity:
         # `clamp_immortal_body`、弱化的 rollback_scoped_sources 等）——那些地方
         # 需要按顺序登记"失去生命前/后"上下文，若在这里抢先下压会吞掉
         # 失去生命的触发窗口（`test_after_life_lost_fires_on_blood_limit_pressure`）。
-        if name == "shards" and "shards_peak" in self.__dict__:
-            if int(value) > int(self.__dict__.get("shards_peak", 0)):
-                object.__setattr__(self, "shards_peak", int(value))
+        if name == "attribute_points" and "attribute_points_peak" in self.__dict__:
+            if int(value) > int(self.__dict__.get("attribute_points_peak", 0)):
+                object.__setattr__(self, "attribute_points_peak", int(value))
         if name == "current_hp" and old is not None and value < old:
             self._fire_hp_loss(old, value)
     def _fire_hp_loss(self, old: int, new: int) -> None:
@@ -1024,7 +1053,8 @@ class Entity:
         for field_name in ("speed_limit", "current_speed", "attack_count", "attack_power",
                            "_speed_change_events"):
             state.pop(field_name, None)
-        # 旧档的独立残韵 dict：读档边界转换成「残韵·X」遗物件（保留数量）。
+        # 旧档的独立残韵 dict（类型→数量）：读档边界合并成【残韵核心】耐久
+        # （按总量折算，封顶3）。新档的残韵只以遗物件存在，没有第二份库存。
         legacy_resonance = state.pop("resonance", None)
         self.__dict__.update(state)
         if legacy_resonance:
@@ -1108,10 +1138,10 @@ class Entity:
 
     @property
     def acquired_daowen(self) -> dict:
-        """后天道纹（占死者之页、计入命零碎片公式的那部分）。
+        """后天道纹（占死者之页、计入命零属性点公式的那部分）。
 
-        先天道纹（BIRTH_DAOWEN）出生自带：不占死者之页，也不计入命零碎片的
-        "道纹数×5"（2026-12-01 用户裁定）。页数/容量/碎片三处都只认
+        先天道纹（BIRTH_DAOWEN）出生自带：不占死者之页，也不计入命零属性点的
+        "道纹数×5"（2026-12-01 用户裁定）。页数/容量/属性点三处都只认
         gamedata.non_page_daowen 这份名单。
         """
         skip = non_page_daowen()
@@ -1621,9 +1651,9 @@ class Entity:
             "has_retreated": self.has_retreated,
             "battle_start_blood_limit": self.battle_start_blood_limit,
             "deployed_at_round": self.deployed_at_round,
-            "shards": self.shards,
-            "shards_peak": self.shards_peak,
-            "fake_shards": self.fake_shards,
+            "attribute_points": self.attribute_points,
+            "attribute_points_peak": self.attribute_points_peak,
+            "fake_attribute_points": self.fake_attribute_points,
             "total_healed": self.total_healed,
             "mutation_count": self.mutation_count,
             "no_action_rounds": self.no_action_rounds,
@@ -1742,33 +1772,33 @@ class GameState:
     personality_traits: dict[str, dict] = field(default_factory=dict)
     
     # 资源
-    shards_peak: int = 0        # 玩家本局历史最高真实碎片余额 M，只升不降
-    shards: int = 20            # 碎片
-    fake_shards: int = 0        # 假碎片（罪孽都市假钞X产出；战斗中失去碎片时优先失去假碎片）
+    attribute_points_peak: int = 0        # 玩家本局历史最高真实属性点余额 M，只升不降
+    attribute_points: int = 20            # 属性点
+    fake_attribute_points: int = 0        # 假属性点（罪孽都市假钞X产出；战斗中失去属性点时优先失去假属性点）
 
     def __setattr__(self, name, value):
-        if name == "shards_peak" and "shards_peak" in self.__dict__:
-            value = max(int(value), int(self.__dict__.get("shards_peak", 0)))
+        if name == "attribute_points_peak" and "attribute_points_peak" in self.__dict__:
+            value = max(int(value), int(self.__dict__.get("attribute_points_peak", 0)))
         object.__setattr__(self, name, value)
-        if name == "shards" and "shards_peak" in self.__dict__:
-            if int(value) > int(self.__dict__.get("shards_peak", 0)):
-                object.__setattr__(self, "shards_peak", int(value))
-        # 玩家真实碎片余额存于 GameState；镜像同步峰值，避免状态快照出现两套玩家峰值。
-        if name in {"shards", "shards_peak", "player"} and "shards_peak" in self.__dict__:
+        if name == "attribute_points" and "attribute_points_peak" in self.__dict__:
+            if int(value) > int(self.__dict__.get("attribute_points_peak", 0)):
+                object.__setattr__(self, "attribute_points_peak", int(value))
+        # 玩家真实属性点余额存于 GameState；镜像同步峰值，避免状态快照出现两套玩家峰值。
+        if name in {"attribute_points", "attribute_points_peak", "player"} and "attribute_points_peak" in self.__dict__:
             player = self.__dict__.get("player")
-            if player is not None and hasattr(player, "shards_peak"):
-                peak = max(int(self.__dict__.get("shards_peak", 0)),
-                           int(getattr(player, "shards_peak", 0)))
-                object.__setattr__(self, "shards_peak", peak)
-                object.__setattr__(player, "shards_peak", peak)
+            if player is not None and hasattr(player, "attribute_points_peak"):
+                peak = max(int(self.__dict__.get("attribute_points_peak", 0)),
+                           int(getattr(player, "attribute_points_peak", 0)))
+                object.__setattr__(self, "attribute_points_peak", peak)
+                object.__setattr__(player, "attribute_points_peak", peak)
 
-    def lose_shards(self, amount: int) -> int:
-        """玩家失去碎片（假碎片优先）。返回实际失去的真碎片数。"""
+    def lose_attribute_points(self, amount: int) -> int:
+        """玩家失去属性点（假属性点优先）。返回实际失去的真属性点数。"""
         amount = max(0, amount)
-        use_fake = min(self.fake_shards, amount)
-        self.fake_shards -= use_fake
+        use_fake = min(self.fake_attribute_points, amount)
+        self.fake_attribute_points -= use_fake
         real = amount - use_fake
-        self.shards -= real
+        self.attribute_points -= real
         return real
     
     # 遗物与消耗品
@@ -1832,23 +1862,32 @@ class GameState:
     # TacticalAI 一律不读（红线 E：不碰 AI 判断）。
     battle_channel: list[dict] = field(default_factory=list)
 
-    # 残韵库存＝本局遗物池中「残韵·X」遗物件的计数视图（Issue #150 P4：
-    # 残韵归入遗物，不设独立类别或专用货币）。读＝计数，写＝增删对应遗物件。
+    # 残韵核心＝本局遗物池中【残韵核心】的耐久（唯一事实源）。
+    @property
+    def resonance_core(self) -> int:
+        return get_resonance_core(self)
+
+    @resonance_core.setter
+    def resonance_core(self, value: int) -> None:
+        set_resonance_core(self, value)
+
+    # 兼容视图：旧调用按类型键读写，内部映射到同一份核心耐久（见 ResonanceView）。
     @property
     def resonance(self) -> "ResonanceView":
         return ResonanceView(self)
 
     @resonance.setter
     def resonance(self, mapping) -> None:
-        view = ResonanceView(self)
-        for rtype in list(view):
-            del view[rtype]
-        for rtype, count in dict(mapping or {}).items():
-            view[rtype] = count
+        # 旧调用：类型→数量。合并后按总量折算成核心耐久（封顶3）。
+        try:
+            total = sum(int(v) for v in dict(mapping or {}).values())
+        except (TypeError, ValueError):
+            total = 0
+        set_resonance_core(self, total)
 
     def __setstate__(self, state) -> None:
-        # 旧 pickle 存档把残韵存成独立 dict 字段；读档边界转换成
-        # 「残韵·X」遗物件（保留数量），此后不再落任何独立库存。
+        # 旧 pickle 存档把残韵存成独立 dict 字段（类型→数量）；读档边界合并成
+        # 【残韵核心】耐久（按总量折算，封顶3），此后不再落任何独立库存。
         legacy = state.pop("resonance", None)
         self.__dict__.update(state)
         if legacy:
@@ -1990,9 +2029,8 @@ class GameState:
     # 旧 pickle 兼容字段；【真理】冷却现存于 DaoWenInstance.cooldown_remaining。
     truth_eye_cooldown: int = 0
 
-    
-    # 属性点
-    attribute_points: int = 0
+
+    # 属性点（唯一货币池：开局预算余额＋命零转移＋事件/遗物收益；可兑血限/法限）
     allocated_blood: int = 0     # 已分配血限（从属性点）
     
     # ---- 血族遗物视图：仍属遗物的血族项目由 relics 作为唯一事实源 ----
@@ -2563,9 +2601,9 @@ class GameState:
             "world_enemy_reserve": [e.to_dict() for e in getattr(self, "world_enemy_reserve", [])],
             "world_encounter_entities": [e.to_dict() for e in getattr(self, "world_encounter_entities", [])],
             "world_encounter_id": getattr(self, "world_encounter_id", ""),
-            "shards": self.shards,
-            "shards_peak": self.shards_peak,
-            "fake_shards": self.fake_shards,
+            "attribute_points": self.attribute_points,
+            "attribute_points_peak": self.attribute_points_peak,
+            "fake_attribute_points": self.fake_attribute_points,
             "blacklist_level": self.blacklist_level,
             "is_blacklisted": self.is_blacklisted,
             "pending_wage_decisions": self.pending_wage_decisions,
@@ -2624,7 +2662,7 @@ class GameState:
                    if not any(getattr(r, "name", "") == n and getattr(r, "kind", "") == "artifact"
                               for r in self.relics)]
             ),
-            "resonance": self.resonance,
+            "resonance_core": self.resonance_core,
             "dragon_hearts": [d.to_dict() for d in self.dragon_hearts],
             "death_book_wisdom": self.death_book_wisdom,
             "death_book_legacies": self.death_book_legacies,
@@ -2704,7 +2742,7 @@ class GameState:
         DM裁定：战斗胜利＝敌方全部角色【命零】或【永久离场】。
         永久离场事件（雕塑/癌变/还债/救赎/逃跑及未来新增）经
         Entity.depart_battle() 记为离场；【封印】暂离队列单独阻塞战终。
-        永久离场不视为击杀、不产碎片（分类见 battle_end 读取 departure_reason）。
+        永久离场不视为击杀、不产属性点（分类见 battle_end 读取 departure_reason）。
         """
         return enemy.is_alive and not enemy.is_departed
 

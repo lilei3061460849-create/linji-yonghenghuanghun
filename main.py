@@ -129,7 +129,7 @@ def print_state(engine: GameEngine):
         print(f"  格挡: {player['shield']}")
         print(f"  道纹: {list(player.get('dao_wen', {}).keys())}")
     
-    print(f"\n碎片: {state['state']['shards']}")
+    print(f"\n属性点: {state['state']['attribute_points']}")
     
     enemies = state["state"].get("enemies", [])
     if enemies:
@@ -230,9 +230,12 @@ def api_demo():
         return
     print(f"  → 已拥有遗物：{result['result']['relics_owned']}")
 
-    # 6. 局外行动
-    print("\n[6] 局外行动：修行")
-    result = engine.execute_action("pre_battle_action", {"sub_action": "修行"})
+    # 6. 局外行动（2026-12-21：修行已删除，改用休整）
+    print("\n[6] 局外行动：休整")
+    heal = math.ceil(engine.state.player.blood_limit * 0.2)
+    result = engine.execute_action("pre_battle_action", {
+        "sub_action": "休整", "tier": 1,
+        "heal_allocations": [{"target_ref": "player:0", "amount": heal}]})
     if not result.get("success"):
         print(f"  ✗ 局外行动失败：{result.get('error', '未知错误')}")
         return
@@ -283,9 +286,12 @@ def validate_demo():
         print(f"  ✗ 副本选择失败：{region_result.get('error', '未知错误')}")
         return
     
-    # 测试1：正常行动校验
-    print("\n[测试1] 正常修行行动：")
-    result = engine.execute_action("pre_battle_action", {"sub_action": "修行", "tier": 1})
+    # 测试1：正常行动校验（2026-12-21：修行已删除，改用休整）
+    print("\n[测试1] 正常休整行动：")
+    heal = math.ceil(engine.state.player.blood_limit * 0.2)
+    result = engine.execute_action("pre_battle_action", {
+        "sub_action": "休整", "tier": 1,
+        "heal_allocations": [{"target_ref": "player:0", "amount": heal}]})
     validation = validator.validate(engine.state, {"action": "pre_battle_action"}, result)
     print(f"  校验结果：{'✓ 通过' if validation['valid'] else '✗ 失败'}")
     print(f"  警告数：{validation['warnings_count']}")

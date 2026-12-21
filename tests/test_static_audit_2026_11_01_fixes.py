@@ -142,9 +142,9 @@ def test_zhaohun_with_corpse_revives_it():
 def test_haoduo_on_self_is_refused():
     engine, player, monster = _engine()
     _give(player, "豪夺")
-    engine.state.shards = 50
+    engine.state.attribute_points = 50
     engine.state.relics = [Relic("自己的遗物", "")]
     result = _cast(engine, "豪夺", 1, "player:0")
     assert result["success"] is False, result
     assert "他人" in result["error"], result
-    assert engine.state.shards == 50
+    assert engine.state.attribute_points == 50

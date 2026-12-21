@@ -19,7 +19,7 @@ def make_engine(tmp_path, *, banner=True, world=True):
     )
     engine.state.phase = "pre_battle"
     engine.state.current_region = "扭曲都市" if banner else "乱葬岗"
-    engine.state.shards = 500
+    engine.state.attribute_points = 500
     if banner:
         engine.state.artifacts_owned = [BANNER_NAME]
     if world:
@@ -64,11 +64,11 @@ def test_banner_houses_six_without_extra_pages_and_rejects_seventh(tmp_path):
     beings = owned_yaoguai(engine.state)
     assert len(beings) == BANNER_CAPACITY
     assert len({being.runtime_id for being in beings}) == BANNER_CAPACITY
-    shards = engine.state.shards
+    attribute_points = engine.state.attribute_points
     denied = create(engine, "第七只")
     assert not denied["success"] and "最多收纳6只" in denied["error"]
     assert len(owned_yaoguai(engine.state)) == BANNER_CAPACITY
-    assert engine.state.shards == shards
+    assert engine.state.attribute_points == attribute_points
     assert pages_used(engine) == 1
 
 
@@ -80,11 +80,11 @@ def test_unhoused_yaoguai_cost_five_pages_each_and_failed_creation_is_atomic(tmp
     assert create(engine, "乙")["success"]
     assert pages_used(engine) == 10
 
-    shards = engine.state.shards
+    attribute_points = engine.state.attribute_points
     denied = create(engine, "丙")
     assert not denied["success"] and "每只占5张" in denied["error"]
     assert [being.name for being in owned_yaoguai(engine.state)] == ["甲", "乙"]
-    assert engine.state.shards == shards, "失败不得扣碎片"
+    assert engine.state.attribute_points == attribute_points, "失败不得扣属性点"
     assert pages_used(engine) == 10
 
     # 取得幡后，已有妖傀改为由幡承载；主人只支付幡的一页（先天道纹不占页）。
@@ -103,25 +103,27 @@ def test_zaosheng_only_creates_and_generic_xiuxing_handles_growth(tmp_path):
               first.created_being_vision_range)
     second_before = (second.blood_limit, second.mana_limit)
 
-    shards = engine.state.shards
+    attribute_points = engine.state.attribute_points
     rejected = engine.execute_action("pre_battle_action", {
         "sub_action": "造生", "target": first.runtime_id,
     })
     assert not rejected["success"] and "造生仅用于创造" in rejected["error"]
-    assert "修行、学习" in rejected["error"]
-    assert engine.state.shards == shards
+    assert "学习" in rejected["error"]
+    assert engine.state.attribute_points == attribute_points
     assert len(owned_yaoguai(engine.state)) == 2
     assert (first.blood_limit, first.mana_limit,
             first.created_being_vision_range) == before
 
-    # 既有妖怪的成长由通用行动承接，不再经造生重复实现。
+    # 2026-12-21 修行已删：既有妖怪的成长改经通用【学习】分配收益。
+    known = set(first.dao_wen)
+    learnable = [n for n in ("庇护", "脆弱", "束缚", "饥饿", "扭曲")
+                 if n not in known]
     grown = engine.execute_action("pre_battle_action", {
-        "sub_action": "修行", "tier": 1, "target": first.name,
-        "allocations": {"blood_points": 1,  "mana_points": 0},
+        "sub_action": "学习", "tier": 1, "names": learnable[:1],
+        "recipient": first.name,
     })
     assert grown["success"], grown
-    assert first.blood_limit == before[0] + 6
-    assert first.mana_limit == before[1]
+    assert learnable[0] in first.dao_wen
     assert first.created_being_vision_range == before[2]
     assert (second.blood_limit, second.mana_limit) == second_before
     assert len(owned_yaoguai(engine.state)) == 2

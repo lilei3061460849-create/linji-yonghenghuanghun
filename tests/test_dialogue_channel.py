@@ -141,7 +141,7 @@ def test_utter_changes_no_numbers():
                 a.blood_limit, a.mana_limit,
                 [(s.name, s.value, s.remaining_rounds) for s in a.status_effects],
                 sorted(a.dao_wen), b.current_hp, b.current_mana,
-                st.shards, st.current_round, st.current_battle, len(st.enemies))
+                st.attribute_points, st.current_round, st.current_battle, len(st.enemies))
     before = snap()
     rng = random.Random(99)
     for _ in range(100):

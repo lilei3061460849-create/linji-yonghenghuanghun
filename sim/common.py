@@ -11,16 +11,16 @@ sim/ 的定位不变：一次性探针与实验脚本，只是别再各自写一
 from __future__ import annotations
 
 
-def best_cultivate_tier(shards):
-    if shards >= 150:
+def best_cultivate_tier(attribute_points):
+    if attribute_points >= 150:
         return 6, 150, 6
-    if shards >= 100:
+    if attribute_points >= 100:
         return 5, 100, 5
-    if shards >= 65:
+    if attribute_points >= 65:
         return 4, 65, 4
-    if shards >= 35:
+    if attribute_points >= 35:
         return 3, 35, 3
-    if shards >= 15:
+    if attribute_points >= 15:
         return 2, 15, 2
     return 1, 0, 1
 

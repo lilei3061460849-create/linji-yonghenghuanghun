@@ -72,9 +72,9 @@ def engine(tmp_path):
 
 
 def test_black_card_halves_enemy_blood_limit(engine):
-    """黑金名片：碎片充足时战始发动，敌方血限真实减半。"""
+    """黑金名片：属性点充足时战始发动，敌方血限真实减半。"""
     engine.state.artifacts_owned.append("黑金名片")
-    engine.state.shards = 200
+    engine.state.attribute_points = 200
     engine.state.energy = 0
     bs, artifact_logs = start_battle(engine)
     assert bs.get("success"), bs
@@ -84,9 +84,9 @@ def test_black_card_halves_enemy_blood_limit(engine):
 
 
 def test_crime_vault_gives_shield(engine):
-    """罪业金库：受威胁且碎片充足时回始发动获得格挡。"""
+    """罪业金库：受威胁且属性点充足时回始发动获得格挡。"""
     engine.state.artifacts_owned.append("罪业金库")
-    engine.state.shards = 500
+    engine.state.attribute_points = 500
     engine.state.energy = 0
     bs, _ = start_battle(engine)
     assert bs.get("success"), bs

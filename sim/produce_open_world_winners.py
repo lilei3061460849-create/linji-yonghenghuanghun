@@ -224,7 +224,7 @@ def main() -> None:
                 "friend_count": len(snapshot.get("friends") or []),
                 "employee_count": len(snapshot.get("employees") or []),
                 "relic_count": len(snapshot.get("relics") or []),
-                "shards_peak": snapshot.get("shards_peak", 0),
+                "attribute_points_peak": snapshot.get("attribute_points_peak", 0),
             }
             try:
                 validate_open_world_winner_snapshot(snapshot)

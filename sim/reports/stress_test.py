@@ -9,7 +9,7 @@ alt_path + choose_pre_battle + 雇佣/救赎/存档续战全流程），主动�
   D. 预演不一致（预演 diff 与正式执行结果不符）
   E. 预演状态泄漏（预演前后真实 state 逐项不一致）
   F. 实体引用漂移（预演前后实体 id / 背负目标 / activated 引用异常）
-  G. 资源/状态异常值（HP/mana/speed/shards/energy 越界）
+  G. 资源/状态异常值（HP/mana/speed/attribute_points/energy 越界）
   H. 规则异常（is_alive 与 hp 矛盾等）
 
 校验通过 monkeypatch 注入（不改生产代码）。结果输出 JSON + 汇总。
@@ -89,7 +89,7 @@ def light_snapshot(state):
     return {
         "player": es(p) if p else None,
         "entities": ents,
-        "shards": state.shards,
+        "attribute_points": state.attribute_points,
         "energy": state.energy,
         "events": len(state.combat_events),
         "round_used": {k: sorted(v) for k, v in getattr(state, "_monster_daowen_round_used", {}).items()}

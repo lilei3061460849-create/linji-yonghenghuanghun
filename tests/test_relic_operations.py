@@ -86,19 +86,19 @@ def test_haoduo_never_targets_protected_relic():
     """2026-12-11 裁定：豪夺是外部操作——候选池先剔除【偏执】，只剩它时整次发动不成立。"""
     engine, player, target, _ = _engine()
     _give(player, '豪夺')
-    engine.state.shards = 50
+    engine.state.attribute_points = 50
     target.consumables = []
     target.relics = [Relic('甲', tags=['偏执'])]
     result = _cast(engine, '豪夺', 1, relic_name='甲')
     assert not result['success'] and '豪夺' in result['error'], result
-    assert engine.state.shards == 50 and target.relics[0].enabled
+    assert engine.state.attribute_points == 50 and target.relics[0].enabled
 
     # 混合持有：显式指定偏执件同样拒绝，指定普通件才成立
     target.relics.append(Relic('乙'))
     assert not _cast(engine, '豪夺', 1, relic_name='甲')['success']
     result = _cast(engine, '豪夺', 1, relic_name='乙')
     assert result['success'], result
-    assert engine.state.shards == 45
+    assert engine.state.attribute_points == 45
     # 夺取结算把乙移交给夺取者；偏执的甲必须仍留在目标身上且未被记账
     assert [r.name for r in target.relics] == ['甲']
     assert target.relics[0].enabled and '甲' not in target.stolen_relics
@@ -126,8 +126,8 @@ def test_merchant_event_trade_blocks_acquiring_protected_relic_but_holder_can_se
     engine = GameEngine(db_path=str(tmp_path / 'p4a-trade.db'), save_dir=str(tmp_path),
                         rng_seed=7, autosave=False)
     engine.state.player = Entity('P', '轮回者', blood_limit=30, current_hp=30)
-    engine.state.shards = 20
-    merchant = Entity('过路商人', '特殊角色', shards=50,
+    engine.state.attribute_points = 20
+    merchant = Entity('过路商人', '特殊角色', attribute_points=50,
                       relics=[Relic('秘藏', effect='', tags=['偏执'])])
     engine.state.merchant = merchant
 
@@ -135,7 +135,7 @@ def test_merchant_event_trade_blocks_acquiring_protected_relic_but_holder_can_se
         '遗物交易：买入', engine, event_name='过路商人',
         params={'trade_direction': 'buy', 'relic_name': '秘藏', 'price': 10, 'confirmed': True})
     assert 'error' in denied and '偏执' in denied['error'], denied
-    assert len(merchant.relics) == 1 and engine.state.shards == 20
+    assert len(merchant.relics) == 1 and engine.state.attribute_points == 20
 
     # 持有者把自己的偏执遗物卖给商人＝本人操作，允许
     engine.state.relics = [Relic('自有', effect='', tags=['偏执'])]
@@ -157,8 +157,8 @@ def test_npc_merchant_trade_never_moves_protected_stock(tmp_path):
                         rng_seed=11, autosave=False)
     player = Entity('P', '轮回者', blood_limit=30, current_hp=30)
     engine.state.player = player
-    rival = Entity('R', '轮回者', blood_limit=30, current_hp=30, shards=10)
-    merchant = Entity('过路商人', '特殊角色', shards=0,
+    rival = Entity('R', '轮回者', blood_limit=30, current_hp=30, attribute_points=10)
+    merchant = Entity('过路商人', '特殊角色', attribute_points=0,
                       relics=[Relic('秘藏', effect='', tags=['偏执'])])
     engine.state.enemies = [rival]
     engine.state.merchant = merchant
@@ -172,4 +172,4 @@ def test_npc_merchant_trade_never_moves_protected_stock(tmp_path):
     world.actors[merchant.runtime_id].y = 2
 
     assert engine._resolve_world_npc_merchant_trades(world) == []
-    assert [r.name for r in merchant.relics] == ['秘藏'] and rival.shards == 10
+    assert [r.name for r in merchant.relics] == ['秘藏'] and rival.attribute_points == 10

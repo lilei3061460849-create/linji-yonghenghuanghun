@@ -15,8 +15,15 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 
 from engine.daowen import DaoWenEngine
+from engine.models import RESONANCE_CORE_NAME
 from webapp import lab
 from tests.setup_support import begin_round
+
+
+def _game_relic_names(pool) -> list[str]:
+    """游戏遗物名单（残韵库存件不参与）。"""
+    return [r.name for r in pool
+            if not r.name.startswith("残韵·") and r.name != RESONANCE_CORE_NAME]
 
 
 def test_derivative_daowen_can_go_straight_into_a_character_sheet():
@@ -62,18 +69,17 @@ def test_rule_mode_custom_loadout_opens_a_real_battle():
         "blood_points": 15, "mana_points": 4,
         "relics": ["叠鳞甲"], "daowen": ["杀伐", "再生", "操纵"],
         "consumables": ["急救箱", {"name": "血翼", "uses": 5}],
-        "shards": 300, "energy": 3, "enemies": ["毒枭", "打手"],
+        "attribute_points": 300, "energy": 3, "enemies": ["毒枭", "打手"],
         "width": 11, "height": 11, "seed": 42, "start_battle": True,
     })
     engine = prepared["engine"]
     player = engine.state.player
     assert (player.blood_limit, player.mana_limit) == (90, 2)
     assert {"杀伐", "再生", "操纵"} <= set(player.dao_wen)
-    assert [relic.name for relic in engine.state.relics
-            if not relic.name.startswith("残韵·")] == ["叠鳞甲"]
+    assert _game_relic_names(engine.state.relics) == ["叠鳞甲"]
     assert {item.name: item.current_uses for item in engine.state.consumables} == {
         "急救箱": 2, "血翼": 5}
-    assert engine.state.shards == 300
+    assert engine.state.attribute_points == 300
     assert engine.state.phase == "in_combat"
     assert engine.state.combat_subphase == "await_round_start"
     assert [enemy.name for enemy in engine.state.enemies] == ["毒枭", "打手"]
@@ -151,7 +157,7 @@ def _sheet(name, **overrides):
         "name": name, "mode": "rule", "blood_points": 15,
         "mana_points": 4, "daowen": ["杀伐"],
         "relics": [], "consumables": [], "resonance": "转换",
-        "shards": 20, "energy": 3,
+        "attribute_points": 20, "energy": 3,
     }
     sheet.update(overrides)
     return sheet
@@ -189,9 +195,8 @@ def test_duel_character_vs_character_builds_a_real_rival(roster_file):
     assert (rival.blood_limit, rival.mana_limit) == (120, 6)
     assert (rival.current_hp, rival.current_mana) == (120, 6)
     assert {"庇护", "操纵"} <= set(rival.dao_wen)
-    assert rival.resonance == {"反转": 1}
-    assert [relic.name for relic in rival.relics
-            if not relic.name.startswith("残韵·")] == ["缓厄沙漏"]
+    assert rival.resonance_core == 1
+    assert _game_relic_names(rival.relics) == ["缓厄沙漏"]
     assert [item.name for item in rival.consumables] == ["定命丸"]
 
 
@@ -420,8 +425,7 @@ def test_duel_without_relics_grants_none(roster_file):
     right = lab.save_sheet(_sheet("空手乙"))
     engine = lab.duel({"a": {"id": left["id"]}, "b": {"id": right["id"]},
                        "seed": 5})["engine"]
-    assert [relic.name for relic in engine.state.relics
-            if not relic.name.startswith("残韵·")] == []
+    assert _game_relic_names(engine.state.relics) == []
     assert [relic.name for relic in engine.state.opponent_relics] == []
     assert engine.state.pending_relic_choices == [], "未选的随机发现应被放弃"
     assert engine.state.phase == "in_combat", "不入副本也要能直接开战"
@@ -433,7 +437,6 @@ def test_start_without_relics_still_opens_a_random_battle(roster_file):
     prepared = lab.start({"id": card["id"], "region": "罪孽都市", "start_battle": True,
                           "seed": 7})
     engine = prepared["engine"]
-    assert [relic.name for relic in engine.state.relics
-            if not relic.name.startswith("残韵·")] == []
+    assert _game_relic_names(engine.state.relics) == []
     assert engine.state.phase == "in_combat"
     assert any("不给随机遗物" in note for note in prepared["notes"])

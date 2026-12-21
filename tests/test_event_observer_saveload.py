@@ -26,7 +26,7 @@ def _setup_engine(db_path, save_dir, seed, *, with_battle=True):
         return engine
     player = Entity("P", "轮回者", blood_limit=100, current_hp=100,
                     mana_limit=20, current_mana=20, )
-    enemy = Entity("M", "怪物", blood_limit=50, current_hp=50, shards=10)
+    enemy = Entity("M", "怪物", blood_limit=50, current_hp=50, attribute_points=10)
     engine.state.player = player
     engine.state.enemies = [enemy]
     engine.state.phase = "in_combat"
@@ -63,15 +63,15 @@ def test_cross_engine_load_rebinds_observer_and_event_mechanisms_fire(tmp_path):
     assert m2.is_alive is False
     assert p2.current_mana == mana_before + 2, "跨进程读档后焦黑发丝必须生效"
 
-    # 洗劫·夺碎片（DAMAGE_APPLIED 事件机制）在加载战斗中仍生效
+    # 洗劫·夺属性点（DAMAGE_APPLIED 事件机制）在加载战斗中仍生效
     state2 = e2.state
     state2.combat_events.clear()
-    m3 = Entity("M2", "怪物", blood_limit=40, current_hp=40, shards=8)
+    m3 = Entity("M2", "怪物", blood_limit=40, current_hp=40, attribute_points=8)
     state2.enemies = [m3]
-    shards_before_second = state2.shards
+    attribute_points_before_second = state2.attribute_points
     e2.combat._apply_hostile_damage(m3, 5, source=p2)
-    assert m3.shards == 3, "洗劫·夺碎片在加载后战斗必须生效"
-    assert state2.shards == shards_before_second + 5
+    assert m3.attribute_points == 3, "洗劫·夺属性点在加载后战斗必须生效"
+    assert state2.attribute_points == attribute_points_before_second + 5
 
     # HEAL_APPLIED 总线在加载后仍可分发（事件基础设施同链路）
     hits = []
@@ -127,7 +127,7 @@ def test_cross_engine_load_continue_battle_full_round(tmp_path):
     m1 = e1.state.enemies[0]
     m1.current_hp = 20
     m1.blood_limit = 20
-    m1.shards = 8
+    m1.attribute_points = 8
     p1.add_status(StatusEffect("洗劫", -1, 2, "e"))
     p1.add_status(StatusEffect("自愈", -1, 1, "e"))
     # 【衰败】与【畸变】均已删除（Issue #150 P3）。改用【弱化】状态验证
@@ -146,18 +146,18 @@ def test_cross_engine_load_continue_battle_full_round(tmp_path):
     hp_before = m2.current_hp
     mana_before2 = p2.current_mana
     p2.mana_limit = max(p2.mana_limit, mana_before2 + 2)
-    shards_before = e2.state.shards
+    attribute_points_before = e2.state.attribute_points
 
     # 回合 1 回始：ROUND_START 机制在加载后的引擎中照常结算，局内状态不丢
     res = e2.combat.round_start()
     assert m2.has_status("弱化"), "局内状态必须活过 存档→读档"
     assert m2.current_hp == hp_before, "回始不改生命"
 
-    # 玩家行动造成伤害 -> 洗劫夺碎片（DAMAGE_APPLIED 事件机制）
-    m2.shards = 8
+    # 玩家行动造成伤害 -> 洗劫夺属性点（DAMAGE_APPLIED 事件机制）
+    m2.attribute_points = 8
     e2.combat._apply_hostile_damage(m2, 5, source=p2)
-    assert m2.shards == 3, "读档后洗劫·夺碎片必须继续生效"
-    assert e2.state.shards == shards_before + 5
+    assert m2.attribute_points == 3, "读档后洗劫·夺属性点必须继续生效"
+    assert e2.state.attribute_points == attribute_points_before + 5
 
     # 击杀 -> 焦黑发丝（ENTITY_DIED 事件机制）：按当前 hp 补足致死伤害
     kill_dmg = m2.current_hp + 10

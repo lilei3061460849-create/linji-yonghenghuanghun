@@ -252,12 +252,12 @@ def unlock_sin_city_daowen(e, log=None):
     exclusive = REGION_EXCLUSIVE_DAOWEN["罪孽都市"]
     if exclusive & set(p.dao_wen):
         return True  # 已解锁
-    stock = {k: v for k, v in e.state.resonance.items() if v > 0}
-    if not stock:
+    stock = e.state.resonance_core
+    if stock <= 0:
         return False
 
     # 第一优先：点金怪 → 转换 → 典当（解锁门禁即可，不挑道纹）
-    if "转换" in stock:
+    if stock > 0:
         for m in e.state.enemies:
             if m.is_alive and "点金" in m.dao_wen:
                 r = e.execute_action("use_resonance", {
@@ -275,7 +275,7 @@ def unlock_sin_city_daowen(e, log=None):
             if src not in exclusive:
                 continue
             for rtype in ("转换", "反转", "曲解"):
-                if stock.get(rtype, 0) <= 0:
+                if stock <= 0:
                     continue
                 if ResonanceEngine.find_transformation(src, rtype) is None:
                     continue
@@ -291,14 +291,14 @@ def unlock_sin_city_daowen(e, log=None):
 
 def play_first_tier(seed: int, region: str, sealed_path: str,
                     db_path: str = None, telemetry: dict = None,
-                    debt_build: bool = False, spend_shards: bool = True) -> dict:
+                    debt_build: bool = False, spend_attribute_points: bool = True) -> dict:
     """跑一局一阶轮回，通关后把封存快照写到 sealed_path。
 
     debt_build=True：罪孽都市专属构建——残韵解锁门禁并学习【赎金】
-    （2026-10-13：【逼债】删除，债务武器换成赎金抽碎片）。
-    spend_shards=True（默认）：七场局外把碎片尽量花成战力（高阶修行/附煞/
-    共鸣遗物），封存带"已转化战力"而非"剩余碎片"——不花碎片怎么快速提高战力？
-    不提高战力怎么通过战斗？（花碎片是正常玩法，设为默认）"""
+    （2026-10-13：【逼债】删除，债务武器换成赎金抽属性点）。
+    spend_attribute_points=True（默认）：七场局外把属性点尽量花成战力（高阶修行/附煞/
+    共鸣遗物），封存带"已转化战力"而非"剩余属性点"——不花属性点怎么快速提高战力？
+    不提高战力怎么通过战斗？（花属性点是正常玩法，设为默认）"""
     rng = random.Random(seed)
     db_path = db_path or f"/tmp/winner_{seed}_{os.getpid()}_{random.random():.6f}.db"
     e = GameEngine(db_path=db_path, rng_seed=seed,
@@ -324,7 +324,7 @@ def play_first_tier(seed: int, region: str, sealed_path: str,
 
     for b in range(1, 8):
         while e.state.energy > 0:
-            # 花碎片→战力（spend_shards）：**先学完免费法术/道纹，再花碎片修行**。
+            # 花属性点→战力（spend_attribute_points）：**先学完免费法术/道纹，再花属性点修行**。
             # 顺序错误会让 spend 把精力花光、免费法术学不上（胜者法术为空的bug）。
             if todo_spells or todo_daowen:
                 act, params = choose_pre_battle(e, b, todo_spells, todo_daowen, rng)
@@ -356,29 +356,27 @@ def play_first_tier(seed: int, region: str, sealed_path: str,
                     if e.event_pool.current is not None:
                         _resolve_pending_event(e)
                     continue
-                # 学习失败（门禁/碎片不足）：避免死循环，兜底修行1档
-                e.execute_action("pre_battle_action", {
-                    "sub_action": "修行", "tier": 1})
+                # 学习失败（门禁/属性点不足）：避免死循环，兜底兑换属性点
+                e.execute_action("redeem_attribute_points",
+                                 {"allocations": {"blood_points": 1}})
                 continue
-            # 花碎片→战力：修行高阶（1点法限/档，越贵越省精力）> 附煞冥煞 > 共鸣2档遗物。
-            if spend_shards and e.state.shards >= 35 and e.state.player:
-                r = e.execute_action("pre_battle_action", {
-                    "sub_action": "修行", "tier": 3,
-                    "allocations": { "mana_points": 3}})
+            # 花属性点→战力：直接兑换法限（2点=1法限）> 共鸣2档遗物。
+            if spend_attribute_points and e.state.attribute_points >= 4 and e.state.player:
+                r = e.execute_action("redeem_attribute_points",
+                                     {"allocations": {"blood_points": 0, "mana_points": 2}})
                 if r.get("success"):
                     continue
-            if spend_shards and e.state.shards >= 25 and e.state.player:
+            if spend_attribute_points and e.state.attribute_points >= 25 and e.state.player:
                 r = e.execute_action("pre_battle_action", {
                     "sub_action": "附煞", "mode": "选择", "sha_qi": "冥煞", "daowen_name": "杀伐"})
                 if r.get("success"):
                     continue
-            if spend_shards and e.state.shards >= 15 and e.state.player:
-                r = e.execute_action("pre_battle_action", {
-                    "sub_action": "修行", "tier": 2,
-                    "allocations": { "mana_points": 2}})
+            if spend_attribute_points and e.state.attribute_points >= 2 and e.state.player:
+                r = e.execute_action("redeem_attribute_points",
+                                     {"allocations": {"blood_points": 0, "mana_points": 2}})
                 if r.get("success"):
                     continue
-            if spend_shards and e.state.shards >= 15 and e.state.player:
+            if spend_attribute_points and e.state.attribute_points >= 15 and e.state.player:
                 r = e.execute_action("pre_battle_action", {"sub_action": "共鸣", "tier": 2})
                 if r.get("success") and e.state.pending_relic_choices:
                     e.execute_action("choose_discovered_relic",
@@ -415,9 +413,9 @@ def play_first_tier(seed: int, region: str, sealed_path: str,
                 if not e.state.player or not e.state.player.is_alive:
                     return {"cleared": cleared, "won": False, "invalid": False}
             else:
-                if e.state.energy >= e.state.energy + 0:  # 失败已退精力，兜底修行
-                    e.execute_action("pre_battle_action",
-                                     {"sub_action": "修行", "tier": 1})
+                if e.state.attribute_points >= 1:  # 失败已退精力，兜底兑换属性点
+                    e.execute_action("redeem_attribute_points",
+                                     {"allocations": {"blood_points": 1}})
 
         active_relics = {relic.name for relic in e.state.relics}
         from sim.optional_actions import start_battle as _sb
@@ -627,7 +625,7 @@ def winner_summary(path: str) -> dict:
         "法术": [s.get("name") for s in p.get("spells", [])],
         "朋友": [fr.get("name") for fr in d.get("friends", [])],
         "员工": len(d.get("employees", [])),
-        "碎片": d.get("shards"),
+        "属性点": d.get("attribute_points"),
         "遗物": [r.get("name") for r in d.get("relics", [])],
     }
 
@@ -639,7 +637,7 @@ def main():
     ap.add_argument("--count", type=int, default=3, help="需要的旧式战斗胜者数量")
     ap.add_argument("--max-games", type=int, default=500, help="最多跑多少局")
     ap.add_argument("--no-spend", action="store_true",
-                    help="旧式七场局外不花碎片提升战力（对照实验用）")
+                    help="旧式七场局外不花属性点提升战力（对照实验用）")
     args = ap.parse_args()
     if not args.legacy_seven_battle_mode:
         print("旧七场战斗采样器已停用。请使用 sim/produce_open_world_winners.py。")
@@ -681,7 +679,7 @@ def main():
         sealed_path = f"/tmp/winner_seal_{seed}.json"
         if os.path.exists(sealed_path):
             os.remove(sealed_path)
-        r = play_first_tier(seed, region, sealed_path, spend_shards=not args.no_spend)
+        r = play_first_tier(seed, region, sealed_path, spend_attribute_points=not args.no_spend)
         played += 1
         outcome_key = ("won" if r.get("won") else
                        "invalid" if r.get("invalid") else

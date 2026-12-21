@@ -243,7 +243,7 @@ class TestEternalNightNew:
         enemy.fragments = 0
         before = player.fragments
         eff = cast(ce, player, "索取", 2, target=enemy,
-                                     resource_type="碎片")
+                                     resource_type="属性点")
         ev = next(e for e in eff["effects"] if e["type"] == "resource_demanded")
         assert ev["paid"] == 0 and player.fragments == before
 

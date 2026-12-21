@@ -90,7 +90,7 @@ def _new_engine(payload: dict[str, Any]) -> GameEngine:
     if engine.state.pending_initial_daowen_choices:
         call("setup_choose_initial_daowen",
              {"daowen_name": engine.state.pending_initial_daowen_choices[0]})
-    if not engine.state.resonance:
+    if engine.state.resonance_core <= 0:
         call("setup_choose_resonance", {"resonance_type": payload.get("resonance") or "转换"})
     call("setup_choose_region", {"region": region})
 
@@ -215,8 +215,10 @@ def _player_view(engine: GameEngine) -> dict[str, Any] | None:
         "hp_limit": player.blood_limit,
         "mana": player.current_mana,
         "mana_limit": player.mana_limit,
-        "shards": engine.state.shards,
-        "fake_shards": engine.state.fake_shards,
+        "attribute_points": engine.state.attribute_points,
+        "fake_attribute_points": engine.state.fake_attribute_points,
+        "attribute_points": engine.state.attribute_points,
+        "resonance_core": engine.state.resonance_core,
         "region": engine.state.current_region,
         "relics": [relic.name for relic in engine.state.relics],
         "daowen": list(player.dao_wen),
@@ -399,12 +401,10 @@ def _derivative_view(engine: GameEngine, actions: dict[str, Any]) -> dict[str, A
     blockers: list[str] = []
     if not parents:
         blockers.append("还没有母本道纹（杀伐／透支／再生）")
-    if state.resonance.get(derivative_rules.DERIVE_RESONANCE, 0) < derivative_rules.DERIVE_RESONANCE_COST:
-        blockers.append(f"缺少【{derivative_rules.DERIVE_RESONANCE}】残韵1")
-    if state.shards < derivative_rules.DERIVE_SHARD_COST:
-        blockers.append(f"灵魂碎片不足（需{derivative_rules.DERIVE_SHARD_COST}，现有{state.shards}）")
-    if player.blood_limit <= derivative_rules.DERIVE_BLOOD_LIMIT_COST:
-        blockers.append(f"血限不足以支付血限{derivative_rules.DERIVE_BLOOD_LIMIT_COST}")
+    if state.resonance_core < derivative_rules.DERIVE_CORE_COST:
+        blockers.append(f"残韵核心耐久不足（需{derivative_rules.DERIVE_CORE_COST}，现有{state.resonance_core}）")
+    if state.attribute_points < derivative_rules.DERIVE_ATTRIBUTE_COST:
+        blockers.append(f"属性点不足（需{derivative_rules.DERIVE_ATTRIBUTE_COST}，现有{state.attribute_points}）")
     pages_left = player.daowen_capacity - len(player.dao_wen)
     if pages_left <= 0:
         blockers.append("没有空余死者之页")
@@ -421,13 +421,12 @@ def _derivative_view(engine: GameEngine, actions: dict[str, Any]) -> dict[str, A
                      "choices": [{"name": name, "effect": effects.get(name, "")}
                                  for name in pending]}
                     if pending else None),
-        "cost": "【转换】×1 ＋ 血限2 ＋ 灵魂碎片3",
-        "refresh_cost": "血限2",
-        "resonance": state.resonance.get(derivative_rules.DERIVE_RESONANCE, 0),
-        "shards": state.shards,
+        "cost": "残韵核心耐久1 ＋ 属性点2",
+        "refresh_cost": "属性点2",
+        "resonance_core": state.resonance_core,
+        "attribute_points": state.attribute_points,
         "pages_left": pages_left,
-        "blood_limit": player.blood_limit,
-        "refresh_affordable": player.blood_limit > derivative_rules.REFRESH_BLOOD_LIMIT_COST,
+        "refresh_affordable": state.attribute_points >= derivative_rules.REFRESH_ATTRIBUTE_COST,
     }
 
 
@@ -628,11 +627,11 @@ def _install(prepared: dict[str, Any]) -> dict[str, Any]:
 _DEBUG_ENTITY_INT_FIELDS = (
     "blood_limit", "current_hp", "mana_limit", "current_mana",
     "actions_used_this_round",
-    "shield", "shards", "fake_shards",
+    "shield", "attribute_points", "fake_attribute_points",
 )
 _DEBUG_ENTITY_BOOL_FIELDS = ("is_alive", "is_departed")
 _DEBUG_GLOBAL_INT_FIELDS = (
-    "current_round", "current_battle", "shards", "fake_shards",
+    "current_round", "current_battle", "attribute_points", "fake_attribute_points",
 )
 
 

@@ -47,7 +47,7 @@ def test_setup():
     assert not hasattr(engine.state.player, "speed_limit"), "速度字段已退役，不得恢复"
     assert engine.state.player.mana_limit == 3, f"法限错误: {engine.state.player.mana_limit}"
     assert engine.state.player.action_count == 1, "出手次数错误：基础出手应为 1 次"
-    assert engine.state.shards == 20, "初始碎片错误"
+    assert engine.state.attribute_points == 25 - 11 - 6 + 20, "初始属性点错误"
     relic_choices = list(engine.state.pending_relic_choices)
     assert result["result"]["relic_choices"] == relic_choices
     assert len(relic_choices) == 3 and len(set(relic_choices)) == 3
@@ -96,9 +96,9 @@ def test_setup():
     print(f"  ✓ 显式选择初始道纹【{choices[0]}】，旧接口不能改写")
 
     result = engine.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
-    assert result["success"], f"残韵选择失败: {result}"
-    assert engine.state.resonance.get("反转", 0) == 1, "残韵计数错误"
-    print("  ✓ 残韵选择正确")
+    assert result["success"], f"残韵核心获得失败: {result}"
+    assert engine.state.resonance_core == 3, "残韵核心耐久错误"
+    print("  ✓ 残韵核心获得正确（耐久3/3）")
 
     result = _choose_region(engine, "扭曲都市")
     assert result["success"], f"副本选择失败: {result}"
@@ -370,15 +370,10 @@ def test_full_flow():
     assert gone["success"] is False and "未知局外行动" in gone["error"], gone
     print("  ✓ 领悟已删除：调用被拒")
 
-    # Issue #150 P3：速度已退役——修行 to=speed 必须被拒；tier2 的 2 点不分配则入属性点池。
-    pool_before = engine.state.attribute_points
-    rejected = engine.execute_action("pre_battle_action", {"sub_action": "修行", "tier": 2, "to": "speed"})
-    assert rejected["success"] is False and "速度" in rejected["error"], rejected
-    engine.state.shards = max(engine.state.shards, 15)
-    result = engine.execute_action("pre_battle_action", {"sub_action": "修行", "tier": 2})
-    assert result["success"], f"修行失败: {result}"
-    assert engine.state.attribute_points == pool_before + 2, "修行 tier2 应入池2属性点"
-    print(f"  ✓ 修行：速度分配被拒，tier2 → 属性点池 {pool_before}→{engine.state.attribute_points}")
+    # 2026-12-21 用户裁定：修行已删除（属性点改由命零直接产出）。
+    gone_xiuxing = engine.execute_action("pre_battle_action", {"sub_action": "修行", "tier": 2})
+    assert gone_xiuxing["success"] is False and "未知局外行动" in gone_xiuxing["error"], gone_xiuxing
+    print("  ✓ 修行已删除：调用被拒")
     
     heal_amt = math.ceil(engine.state.player.blood_limit * 0.2)
     result = engine.execute_action("pre_battle_action", {
@@ -484,7 +479,7 @@ def test_sculpture_and_proliferation():
 
 
 def test_daowen_effects_wired():
-    """测试道纹效果真实落地（攻面板/速度/碎片/状态/变形）"""
+    """测试道纹效果真实落地（攻面板/速度/属性点/状态/变形）"""
     print("\n=== 测试：道纹效果落地 ===")
     from engine.models import StatusEffect
     # 固定种子：种子无关时随机开局会以约1/5概率干扰伤害断言（弱化3后期望10-3=7），
@@ -505,7 +500,7 @@ def test_daowen_effects_wired():
     for n in ["弱化","全力","变形","烁金"]:
         player.dao_wen[n] = DaoWenInstance(dao_wen=DaoWen(name=n,formula="",cost_type="消耗",cost_formula="X",effect_formula=""))
     m = Entity(name="靶怪", entity_type="怪物", blood_limit=100, current_hp=100, )
-    m.shards = 20
+    m.attribute_points = 20
     engine.state.enemies.append(m)
     player.current_mana = 99
 
@@ -534,16 +529,16 @@ def test_daowen_effects_wired():
     m.current_mana = mana_before
     print(f"  ✓ 弱化/全力：靶怪伤害 10→7（弱化-3）→ set法限7（全力）")
 
-    # R35 烁金2：目标碎片减少20，施法者不获得。
-    shards_before = engine.state.shards
+    # R35 烁金2：目标属性点减少20，施法者不获得。
+    attribute_points_before = engine.state.attribute_points
     # 前序弱化/全力各占一个回合的出手：起新回合并把出手权归本侧
     engine.state.player.actions_used_this_round = 0
     engine.state.duel_turn = "player_side"
     r = engine.execute_action("use_daowen", {"daowen_name":"烁金","x":2,"target":"靶怪"})
     assert r["success"], f"烁金失败: {r}"
-    assert m.shards == 0, f"烁金X2应烧掉靶怪现有20碎片，实{m.shards}"
-    assert engine.state.shards == shards_before, "烁金销毁碎片，玩家不获得"
-    print(f"  ✓ 烁金：靶怪碎片20→0，玩家碎片不变")
+    assert m.attribute_points == 0, f"烁金X2应烧掉靶怪现有20属性点，实{m.attribute_points}"
+    assert engine.state.attribute_points == attribute_points_before, "烁金销毁属性点，玩家不获得"
+    print(f"  ✓ 烁金：靶怪属性点20→0，玩家属性点不变")
 
     engine.state.player.actions_used_this_round = 0
     engine.state.duel_turn = "player_side"
@@ -811,18 +806,18 @@ def test_events_system():
     wrong = engine.execute_action("resolve_event", {"event": wrong_name, "option_id": 1})
     assert not wrong["success"] and engine.event_pool.current == ev_name
     engine.event_pool.current = "祭坛"
-    engine.state.shards = 100
-    balance_before = engine.state.shards
+    engine.state.attribute_points = 100
+    balance_before = engine.state.attribute_points
     r2 = engine.execute_action("resolve_event", {
         "event": "祭坛", "option_id": 1, "x": 10, "multiplier": 1,
     })
     assert r2["success"], f"结算失败: {r2}"
     net_delta = r2["result"]["net_delta"]
     assert net_delta in (-10, 0, 10), f"倍率1的净变化必须在-10/0/+10中，实{net_delta}"
-    assert engine.state.shards == balance_before + net_delta
+    assert engine.state.attribute_points == balance_before + net_delta
     assert "祭坛" not in engine.event_pool.triggered, "祭坛可重复抵达，不永久标记已触发"
     assert "祭坛" in engine.event_pool.build_pool("扭曲都市"), "结算后祭坛应可再次探索"
-    print(f"  ✓ 祭坛自选倍率1：净变化{net_delta:+d}，余额{engine.state.shards}")
+    print(f"  ✓ 祭坛自选倍率1：净变化{net_delta:+d}，余额{engine.state.attribute_points}")
     print("  ✓ 事件系统测试通过")
 
 
@@ -1333,8 +1328,8 @@ def test_twisted_tool_library():
     print("  ✓ 扭曲工具库附赠发现测试通过")
 
 
-def test_shuwu_codex_grants_20_shards():
-    """回归：遗忘书屋《禁忌法典》= 选项1（失忆1＋自选遗物与20碎片）必须到账20碎片。
+def test_shuwu_codex_grants_20_attribute_points():
+    """回归：遗忘书屋《禁忌法典》= 选项1（失忆1＋自选遗物与20属性点）必须到账20属性点。
 
     旧用例写的是 option_id=2（《自我剖析》：枯竭1＋自选残韵），与条文不符；
     选项号以《规则正文·通用事件池》列出顺序为唯一契约（见下方
@@ -1348,11 +1343,11 @@ def test_shuwu_codex_grants_20_shards():
     assert held, "玩家应持有初始道纹供失忆"
     pool_name = engine.state.relics_pool[0].name
     engine.event_pool.current = "遗忘书屋"
-    before = engine.state.shards
+    before = engine.state.attribute_points
     r = engine.execute_action("resolve_event", {"event": "遗忘书屋", "option_id": 1,
                                                 "daowen_names": [held[0]], "relic_name": pool_name})
     assert r["success"], r
-    assert engine.state.shards == before + 20, f"应+20碎片，实{engine.state.shards - before}"
+    assert engine.state.attribute_points == before + 20, f"应+20属性点，实{engine.state.attribute_points - before}"
     assert held[0] not in engine.state.player.dao_wen, "失忆道纹应被移除"
     assert any(x.name == pool_name for x in engine.state.relics), "自选遗物应到账"
 
@@ -1360,7 +1355,7 @@ def test_shuwu_codex_grants_20_shards():
 def test_shuwu_option_ids_match_document_order():
     """选项号契约：解析出来的 option_id 必须与条文列出顺序一致。
 
-    《自我剖析》必须要求显式 resonance_type（残韵三选一不允许随机），
+    《自我剖析》不再需要选残韵类型（三种残韵合并为残韵核心），统一回复耐久+1；
     《禁忌法典》不需要残韵。
     """
     engine = GameEngine(db_path="/tmp/linji_tests/test_shuwu_ids.db", rng_seed=7)
@@ -1372,8 +1367,10 @@ def test_shuwu_option_ids_match_document_order():
     finish_initial_daowen(engine)
     engine.state.phase = "pre_battle"
     engine.event_pool.current = "遗忘书屋"
-    missing = engine.execute_action("resolve_event", {"event": "遗忘书屋", "option_id": 2})
-    assert not missing["success"] and "resonance_type" in missing["error"]
+    engine.state.resonance_core = 1
+    result = engine.execute_action("resolve_event", {"event": "遗忘书屋", "option_id": 2})
+    assert result["success"], result
+    assert engine.state.resonance_core == 2
 if __name__ == "__main__":
     # 手工维护的测试清单容易与文件内容脱节（曾经引用已删除的 test_flying_and_split，
     # 直跑直接 NameError）。统一交给 pytest 收集，避免第二份"该跑哪些测试"的真相。

@@ -23,10 +23,10 @@
 
 已知偏离（不是遗漏，别顺手"修"）：
 
-* `Entity/GameState.shards_peak` 是"本局历史最高余额"的单调记录，
+* `Entity/GameState.attribute_points_peak` 是"本局历史最高余额"的单调记录，
   `__setattr__` 把任何下调夹回旧值，所以失败行动中途抬高的峰值回滚后仍会保留。
   改为严格事务语义会改变玩家可见的历史峰值，是否影响门槛判定需另行裁定；
-  `tests/test_engine_rollback.py::test_rollback_never_lowers_monotonic_shards_peak`
+  `tests/test_engine_rollback.py::test_rollback_never_lowers_monotonic_attribute_points_peak`
   把现状固定成测试。
 
 新增引擎级可变状态时，请先判断它属于"行动中途会变、且失败必须回退"，

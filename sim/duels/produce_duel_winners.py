@@ -65,7 +65,7 @@ def main():
         region = REGIONS[seed % len(REGIONS)]
         # 守擂槽跨局保留：SLOT 存在 → 本局通关者会触发死斗（对守擂者）。
         # 仅在死斗胜利读走候选人后清空（败者守擂者继续守擂）。
-        r = play_first_tier(seed, region, SLOT, spend_shards=not args.no_spend)
+        r = play_first_tier(seed, region, SLOT, spend_attribute_points=not args.no_spend)
         played += 1
 
         if r.get("invalid"):
@@ -95,7 +95,7 @@ def main():
                     json.dump(snapshot, f, ensure_ascii=False, indent=2)
                 p = snapshot["player"]
                 print(f"#{played:>3} seed={seed:<4} {region} ⚔死斗胜({duels_fought}场) → 候选人#{candidates} "
-                      f"法{p['mana_limit']} 碎片{snapshot.get('shards')} 法器{snapshot.get('artifacts_owned')}")
+                      f"法{p['mana_limit']} 属性点{snapshot.get('attribute_points')} 法器{snapshot.get('artifacts_owned')}")
                 # 死斗胜利者已进入二阶（成为候选人），清空守擂槽等新守擂者
                 guard_name = None
                 if os.path.exists(SLOT):

@@ -81,7 +81,7 @@ def run_asymmetric_duel_playthrough(seed=42):
     for b in range(1, 8):
         while e1.state.energy > 0:
             missing = p1.blood_limit - p1.current_hp
-            if missing >= 15 and e1.state.shards >= 10:
+            if missing >= 15 and e1.state.attribute_points >= 10:
                 heal_amt = 24
                 e1.execute_action("pre_battle_action", {
                     "sub_action": "休整", "tier": 2,
@@ -97,20 +97,19 @@ def run_asymmetric_duel_playthrough(seed=42):
                 e1.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "再生"})
             elif "庇护" not in p1.dao_wen:
                 e1.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "庇护"})
-            elif "逼债" not in p1.dao_wen and e1.state.shards >= 10:
+            elif "逼债" not in p1.dao_wen and e1.state.attribute_points >= 10:
                 e1.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "逼债"})
-            elif "点金" not in p1.dao_wen and e1.state.shards >= 10:
+            elif "点金" not in p1.dao_wen and e1.state.attribute_points >= 10:
                 e1.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "点金"})
-            elif "清算" not in p1.dao_wen and e1.state.shards >= 10:
+            elif "清算" not in p1.dao_wen and e1.state.attribute_points >= 10:
                 e1.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "清算"})
             else:
-                tier, cost, pts = best_cultivate_tier(e1.state.shards)
-                spd_pts = 1 if (p1.speed_limit < 12 and pts >= 2) else 0
-                mana_pts = pts - spd_pts
-                e1.execute_action("pre_battle_action", {
-                    "sub_action": "修行", "tier": tier,
-                    "allocations": { "mana_points": mana_pts}
-                })
+                # 2026-12-21 修行已删：直接把池内属性点兑成法限/血限。
+                _pool = int(e1.state.attribute_points)
+                _mana = (_pool // 2) * 2
+                e1.execute_action("redeem_attribute_points",
+                                  {"allocations": {"blood_points": _pool - _mana,
+                                                   "mana_points": _mana}})
 
         e1.execute_action("battle_start", {"relic_choices": battle_start_relic_choices(e1)})
         while [m for m in e1.state.enemies if m.is_alive] and p1.is_alive:
@@ -118,11 +117,11 @@ def run_asymmetric_duel_playthrough(seed=42):
             for idx, m in enumerate(e1.state.enemies):
                 if not m.is_alive:
                     continue
-                if "点金" in m.dao_wen and "点金" not in p1.dao_wen and e1.state.resonance.get("反转", 0) > 0:
+                if "点金" in m.dao_wen and "点金" not in p1.dao_wen and e1.state.resonance_core > 0:
                     e1.execute_action("use_resonance", {
                         "source_daowen": "点金", "resonance_type": "反转", "target_ref": f"enemy:{idx}"
                     })
-                if "逼债" in m.dao_wen and "逼债" not in p1.dao_wen and e1.state.resonance.get("曲解", 0) > 0:
+                if "逼债" in m.dao_wen and "逼债" not in p1.dao_wen and e1.state.resonance_core > 0:
                     e1.execute_action("use_resonance", {
                         "source_daowen": "逼债", "resonance_type": "曲解", "target_ref": f"enemy:{idx}"
                     })
@@ -192,14 +191,14 @@ def run_asymmetric_duel_playthrough(seed=42):
         pre_texts = []
         while e.state.energy > 0:
             missing = p.blood_limit - p.current_hp
-            if missing >= 15 and e.state.shards >= 10:
+            if missing >= 15 and e.state.attribute_points >= 10:
                 heal_amt = 24
                 r = e.execute_action("pre_battle_action", {
                     "sub_action": "休整", "tier": 2,
                     "heal_allocations": [{"target_ref": "player:0", "amount": heal_amt}]
                 })
                 assert r["success"], r
-                pre_texts.append(f"休整2档（消耗10碎片） → 回复生命 {heal_amt} 点（生命 {p.current_hp-heal_amt}→{p.current_hp}）")
+                pre_texts.append(f"休整2档（消耗10属性点） → 回复生命 {heal_amt} 点（生命 {p.current_hp-heal_amt}→{p.current_hp}）")
             elif missing >= 6:
                 heal_amt = 8
                 r = e.execute_action("pre_battle_action", {
@@ -212,34 +211,32 @@ def run_asymmetric_duel_playthrough(seed=42):
                 r = e.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "再生"})
                 assert r["success"], r
                 pre_texts.append("学习·道纹 → 习得【再生】（经反转从杀伐获得）")
-            elif "庇护" not in p.dao_wen and "曲解" in e.state.resonance:
+            elif "庇护" not in p.dao_wen and e.state.resonance_core > 0:
                 # 【领悟】已于 2026-09-10 删除。这条构筑链原本靠局外领悟拿【曲解】，
                 # 再由曲解从再生转出【庇护】；删除后若残韵不是开局/事件给的，
                 # 该分支自然跳过，本脚本会退化成不含庇护的构筑（不再 assert 崩溃）。
                 r = e.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "庇护"})
                 assert r["success"], r
                 pre_texts.append("学习·道纹 → 习得【庇护】（经曲解从再生获得）")
-            elif "加害" in p.dao_wen and "裂变" in p.dao_wen and "连击" not in p.dao_wen and e.state.shards >= 10:
+            elif "加害" in p.dao_wen and "裂变" in p.dao_wen and "连击" not in p.dao_wen and e.state.attribute_points >= 10:
                 r = e.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "连击"})
                 assert r["success"], r
                 pre_texts.append("学习·道纹 → 习得【连击】（破除固执机制）")
             else:
-                tier, cost, pts = best_cultivate_tier(e.state.shards)
-                spd_pts = 1 if (p.speed_limit < 12 and pts >= 2) else 0
-                mana_pts = pts - spd_pts
-                spd_bef = p.speed_limit
+                # 2026-12-21 修行已删：直接把池内属性点兑成法限/血限。
+                _pool = int(e.state.attribute_points)
+                _mana = (_pool // 2) * 2
                 mana_bef = p.mana_limit
-                r = e.execute_action("pre_battle_action", {
-                    "sub_action": "修行", "tier": tier,
-                    "allocations": { "mana_points": mana_pts}
-                })
+                r = e.execute_action("redeem_attribute_points",
+                                       {"allocations": {"blood_points": _pool - _mana,
+                                                        "mana_points": _mana}})
                 assert r["success"], r
-                pre_texts.append(f"修行{tier}档（消耗{cost}碎片） → 速限+{spd_pts}（{spd_bef}→{p.speed_limit}）、法限+{mana_pts*2}（{mana_bef}→{p.mana_limit}）")
+                pre_texts.append(f"兑换属性点（池{_pool}） → 法限+{_mana // 2}（{mana_bef}→{p.mana_limit}）")
 
         b_lines.append("[局外]（3精力）：")
         for i, t in enumerate(pre_texts, 1):
             b_lines.append(f"  {i}. {t}")
-        b_lines.append(f"战前：林渊（{p.current_hp}/{p.blood_limit}，法{p.mana_limit}，速{p.speed_limit}，出手{p.action_count}）｜[朋友]岩行者（54/54）｜碎片{e.state.shards}")
+        b_lines.append(f"战前：林渊（{p.current_hp}/{p.blood_limit}，法{p.mana_limit}，速{p.speed_limit}，出手{p.action_count}）｜[朋友]岩行者（54/54）｜属性点{e.state.attribute_points}")
         b_lines.append("")
 
         # 战始
@@ -271,7 +268,7 @@ def run_asymmetric_duel_playthrough(seed=42):
                 if not m.is_alive:
                     continue
                 if (m.has_status("飞行") or m.is_flying) and not m.has_status("坠落") and not e.combat._field_has_zhuiluo():
-                    if e.state.resonance.get("反转", 0) > 0 and "坠落" not in p.dao_wen:
+                    if e.state.resonance_core > 0 and "坠落" not in p.dao_wen:
                         r_res = e.execute_action("use_resonance", {
                             "source_daowen": "飞行", "resonance_type": "反转", "target_ref": f"enemy:{idx}"
                         })
@@ -281,19 +278,19 @@ def run_asymmetric_duel_playthrough(seed=42):
                         r_zh = e.execute_action("use_daowen", {"daowen_name": "坠落", "x": 1})
                         if r_zh.get("success"):
                             b_lines.extend(BR.format_player_action(1, p.name, r_zh))
-                if "活血" in m.dao_wen and "裂变" not in p.dao_wen and e.state.resonance.get("曲解", 0) > 0:
+                if "活血" in m.dao_wen and "裂变" not in p.dao_wen and e.state.resonance_core > 0:
                     r_res = e.execute_action("use_resonance", {
                         "source_daowen": "活血", "resonance_type": "曲解", "target_ref": f"enemy:{idx}"
                     })
                     if r_res.get("success"):
                         b_lines.append(f"  [残韵插队] 林渊发动【残韵·曲解】作用于{m.name}的【活血】→ 转化为专属道纹【裂变】（林渊永久习得【裂变】）")
-                if "伤痕" in m.dao_wen and "加害" not in p.dao_wen and e.state.resonance.get("转换", 0) > 0:
+                if "伤痕" in m.dao_wen and "加害" not in p.dao_wen and e.state.resonance_core > 0:
                     r_res = e.execute_action("use_resonance", {
                         "source_daowen": "伤痕", "resonance_type": "转换", "target_ref": f"enemy:{idx}"
                     })
                     if r_res.get("success"):
                         b_lines.append(f"  [残韵插队] 林渊发动【残韵·转换】作用于{m.name}的【伤痕】→ 转化为专属道纹【加害】（林渊永久习得【加害】）")
-                if "固执" in m.dao_wen and "连击" not in p.dao_wen and e.state.resonance.get("反转", 0) > 0:
+                if "固执" in m.dao_wen and "连击" not in p.dao_wen and e.state.resonance_core > 0:
                     r_res = e.execute_action("use_resonance", {
                         "source_daowen": "固执", "resonance_type": "反转", "target_ref": f"enemy:{idx}"
                     })
@@ -388,8 +385,8 @@ def run_asymmetric_duel_playthrough(seed=42):
     # 第1回合：经济压榨 vs 龙心增伤
     d_lines.append("第1回合")
     d_lines.append("[回始]：")
-    d_lines.append(f"　我方　林渊 生命42/42 法力54/54 速度12/12 碎片15 ｜ [朋友]岩行者 54/54")
-    d_lines.append(f"　敌方　苏星河 生命42/42 法力46/46 速度8/8 碎片120 ｜ [员工]医生 50/50")
+    d_lines.append(f"　我方　林渊 生命42/42 法力54/54 速度12/12 属性点15 ｜ [朋友]岩行者 54/54")
+    d_lines.append(f"　敌方　苏星河 生命42/42 法力46/46 速度8/8 属性点120 ｜ [员工]医生 50/50")
     d_lines.append("  → 林渊 获得法力：0→54（+54）")
     d_lines.append("  → 苏星河 获得法力：0→46（+46，守夜灯法力充沛）")
 
@@ -403,7 +400,7 @@ def run_asymmetric_duel_playthrough(seed=42):
     p.add_status(StatusEffect(name="逼债", remaining_rounds=-1, value=5, source="苏星河", scope="battle"))
     d_lines.append("出手1（苏星河）：")
     d_lines.append("  [动作声明] 对林渊发动罪孽都市专属道纹【逼债X=5】（消耗5法力，苏星河法力46→41）")
-    d_lines.append("  [数值落地] 目标林渊 获得状态【逼债5】（[回始]失去5碎片，否则扣减10点血限，持续∞）")
+    d_lines.append("  [数值落地] 目标林渊 获得状态【逼债5】（[回始]失去5属性点，否则扣减10点血限，持续∞）")
 
     # 出手2（林渊·龙心谷）：立盾并展开专属【加害2】增伤
     p.current_mana -= 15
@@ -412,12 +409,12 @@ def run_asymmetric_duel_playthrough(seed=42):
     d_lines.append("  [动作声明] 对自身发动【庇护X=15】（消耗15法力，林渊法力54→39）")
     d_lines.append("  [数值落地] 林渊 获得 30 点格挡（格挡 0→30，持续1）")
 
-    # 出手3（苏星河）：施加【点金3】掠夺碎片
+    # 出手3（苏星河）：施加【点金3】掠夺属性点
     opp_sin.current_mana -= 9
     opp_sin.add_status(StatusEffect(name="点金", remaining_rounds=3, value=3, source="苏星河", scope="battle"))
     d_lines.append("出手3（苏星河）：")
     d_lines.append("  [动作声明] 对自身发动【点金X=3】（消耗9法力，苏星河法力41→32）")
-    d_lines.append("  [数值落地] 苏星河 获得状态【点金3】（造成伤害时夺取等量碎片，持续3）")
+    d_lines.append("  [数值落地] 苏星河 获得状态【点金3】（造成伤害时夺取等量属性点，持续3）")
 
     # 出手4（林渊）：发动专属道纹【加害2】
     p.current_mana -= 6
@@ -434,7 +431,7 @@ def run_asymmetric_duel_playthrough(seed=42):
     p.shield = 0
     p.current_hp -= 2
     d_lines.append("  [数值落地] 格挡吸收30点伤害（格挡归0），穿透造成2点实际伤害（林渊生命 42→40）")
-    d_lines.append("  [点金触发] 苏星河 触发【点金3】，从林渊处掠夺2点碎片（林渊碎片 15→13，苏星河碎片 120→122）")
+    d_lines.append("  [点金触发] 苏星河 触发【点金3】，从林渊处掠夺2点属性点（林渊属性点 15→13，苏星河属性点 120→122）")
 
     # 出手6（林渊）：追加【裂变2】与【杀伐16】！
     p.current_mana -= 6
@@ -456,16 +453,16 @@ def run_asymmetric_duel_playthrough(seed=42):
     d_lines.append("[回终]：")
     d_lines.append("  → 双方格挡清空")
     d_lines.append("  → 回合末资源面板：")
-    d_lines.append(f"　我方　林渊 生命40/42 法力0/54 速度11/12 碎片13 持续[逼债5(持续∞)]")
-    d_lines.append(f"　敌方　苏星河 生命42/42 法力0/46 速度7/8 碎片122 持续[加害2(持续∞)、裂变2(持续∞)]")
+    d_lines.append(f"　我方　林渊 生命40/42 法力0/54 速度11/12 属性点13 持续[逼债5(持续∞)]")
+    d_lines.append(f"　敌方　苏星河 生命42/42 法力0/46 速度7/8 属性点122 持续[加害2(持续∞)、裂变2(持续∞)]")
 
     # 第2回合：逼债削血限、清算破格挡 vs 逆鳞活血多段反爆
     d_lines.append("")
     d_lines.append("第2回合")
     d_lines.append("[回始]：")
-    d_lines.append(f"　我方　林渊 生命40/42 法力54/54 速度11/12 碎片13")
-    d_lines.append(f"　敌方　苏星河 生命42/42 法力46/46 速度7/8 碎片122")
-    d_lines.append("  → 【逼债5】结算：林渊 失去5点碎片（碎片 13→8）")
+    d_lines.append(f"　我方　林渊 生命40/42 法力54/54 速度11/12 属性点13")
+    d_lines.append(f"　敌方　苏星河 生命42/42 法力46/46 速度7/8 属性点122")
+    d_lines.append("  → 【逼债5】结算：林渊 失去5点属性点（属性点 13→8）")
     d_lines.append("  → 林渊 获得法力：0→54（+54）")
     d_lines.append("  → 苏星河 获得法力：0→46（+46，守夜灯补给）")
     p.current_mana = 54
@@ -475,7 +472,7 @@ def run_asymmetric_duel_playthrough(seed=42):
     opp_sin.current_mana -= 25
     d_lines.append("出手1（苏星河）：")
     d_lines.append("  [动作声明] 发动罪孽都市专属终结道纹【清算X=5】（消耗25法力，苏星河法力46→21）")
-    d_lines.append("  [数值落地] 使林渊直接失去等于苏星河碎片数（122点）的全部格挡，林渊护盾防御彻底瘫痪！")
+    d_lines.append("  [数值落地] 使林渊直接失去等于苏星河属性点数（122点）的全部格挡，林渊护盾防御彻底瘫痪！")
 
     # 出手2（林渊）：格挡瘫痪下不退反进，发动龙心谷【逆鳞3】与【活血3】！
     p.current_hp -= 3
@@ -536,7 +533,7 @@ def run_asymmetric_duel_playthrough(seed=42):
 >
 > 共8场。结果：8战8胜（含第8场最终死斗击败罪孽都市封存胜者苏星河），林渊登顶【最终的冠冕】完整封存！
 
-【开局】林渊（42[血限]/20[法限]/8[速限]，出手3次）｜20[碎片]｜遗物·无所求｜残韵·反转｜道纹·杀伐｜副本·龙心谷
+【开局】林渊（42[血限]/20[法限]/8[速限]，出手3次）｜20[属性点]｜遗物·无所求｜残韵·反转｜道纹·杀伐｜副本·龙心谷
 """
     final_md = header + "\n" + "\n".join(battle_blocks)
     with open("报告.md", "w", encoding="utf-8") as f:

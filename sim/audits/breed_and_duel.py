@@ -107,9 +107,9 @@ def _breed_one(build_name: str, cfg: dict, seed: int, out_dir: str) -> dict | No
     bridge = win_only_cls(LegacyAwareAI)
     r = _play(cfg["starter"], cfg["learn"], "扭曲都市", seed=seed, battles=7,
               attrs=cfg["attrs"],
-              # DM裁定 2026-09-09：打开养蛊期的碎片支出（含修行），角色才有机会
-              # 把碎片换成攻次/攻力——否则普攻恒为 1×1，法力一池制下没有稳定输出。
-              spend_shards=True, xiuxing=cfg.get("xiuxing"),
+              # DM裁定 2026-09-09：打开养蛊期的属性点支出（含修行），角色才有机会
+              # 把属性点换成攻次/攻力——否则普攻恒为 1×1，法力一池制下没有稳定输出。
+              spend_attribute_points=True, xiuxing=cfg.get("xiuxing"),
               # DM裁定 2026-09-10：角色可以参考《死者之书》遗言但不百分百照做——
               # 战斗 AI 走遗言桥（评分偏见 ±35 上限 + 逐回合掷签信从度 0.35~0.85）。
               ai_cls=bridge,

@@ -62,7 +62,7 @@ FIXED_CONFIG = {
     "resonance": "反转",
     "region": "龙心谷",
     "learn": ["庇护", "再生"],
-    "spend_shards": True,
+    "spend_attribute_points": True,
     "ai": "sim.relic_winrate.BenchmarkAI (WinOnlyAI + max one Seal activation per battle)",
     "battles": 7,
 }
@@ -181,7 +181,7 @@ def _run_one(task: tuple[str, int, str | None, str]) -> dict[str, Any]:
                 seed=seed,
                 battles=FIXED_CONFIG["battles"],
                 ai_cls=BenchmarkAI,
-                spend_shards=FIXED_CONFIG["spend_shards"],
+                spend_attribute_points=FIXED_CONFIG["spend_attribute_points"],
                 resonance=FIXED_CONFIG["resonance"],
                 attrs=dict(FIXED_CONFIG["attributes"]),
                 lab_paths={

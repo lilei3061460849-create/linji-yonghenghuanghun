@@ -21,6 +21,7 @@ class RulingHandlersMixin:
     def _action_resolve_event(self, params: dict) -> dict:
         """结算事件选项：自动应用常见代价/收益，特殊效果交DM"""
         from ..events import resolve_option_effect
+        from ..models import gain_resonance_core
         name = params.get("event", "")
         option_id = params.get("option_id")
         if self.event_pool.current is None:
@@ -54,25 +55,24 @@ class RulingHandlersMixin:
         if res.get("error"):
             return {"success": False, "error": res["error"],
                     "pages": res.get("pages"), "instruction": res.get("instruction", "")}
-        # 任意事件造成的真实碎片余额变化都立即检查动态还债线；历史峰值只在余额刷新纪录时上升。
+        # 任意事件造成的真实属性点余额变化都立即检查动态还债线；历史峰值只在余额刷新纪录时上升。
         player = self.state.player
-        peak = max(0, int(getattr(self.state, "shards_peak", 0)))
-        if player and player.is_alive and self.state.shards <= -(10 + peak):
+        peak = max(0, int(getattr(self.state, "attribute_points_peak", 0)))
+        if player and player.is_alive and self.state.attribute_points <= -(10 + peak):
             # 还债是直接吞噬/离场，不是一笔失血，也不触发失血反应。
             object.__setattr__(player, "current_hp", 0)
             player.depart_battle("还债")
             res.setdefault("applied", []).append(
-                f"{player.name}被祭坛嚼碎：碎片余额{self.state.shards}触及动态还债线-{10 + peak}")
-            res["debt_result"] = {"entity": player.name, "balance": self.state.shards,
+                f"{player.name}被祭坛嚼碎：属性点余额{self.state.attribute_points}触及动态还债线-{10 + peak}")
+            res["debt_result"] = {"entity": player.name, "balance": self.state.attribute_points,
                                   "threshold": 10 + peak, "triggered": True}
         if is_reject:
-            # DM 裁定 2026-09-10（用户）：事件选拒绝选项后随机获得一种残韵——
+            # DM 裁定 2026-09-10（用户）：事件选拒绝选项后获得残韵——
             # 「用其他道纹解决」怪物墙：放弃事件收益换构筑深度，而非数值对撞。
-            # 口径复用 _is_reject_option_text（带代价的「拒绝改造」类不算）；
-            # 随机走引擎 dice（seed 可复现），入 State.resonance（局中插队可耗）。
-            _rtype = ("转换", "反转", "曲解")[self.dice.randrange(3)]
-            self.state.resonance[_rtype] = self.state.resonance.get(_rtype, 0) + 1
-            res["applied"].append(f"拒绝奖励：随机获得{_rtype}残韵")
+            # 三种残韵合并为残韵核心后，统一回复耐久+1（封顶3）。
+            # 口径复用 _is_reject_option_text（带代价的「拒绝改造」类不算）。
+            _core = gain_resonance_core(self.state, 1)
+            res["applied"].append(f"拒绝奖励：残韵核心耐久+1（当前{_core}/3）")
         if is_reject and has_wusuoqiu:
             # 【无所求】增加的属性点进入属性点池，再按当前属性兑换规则处理。
             self.state.attribute_points += 1
@@ -110,7 +110,7 @@ class RulingHandlersMixin:
                 bonus = {"候选": discovery["choices"], "等待选择": True,
                          "来源": discovery["source"]}
         result_payload = {"option": opt["text"], "applied": res["applied"], "instructions": res["instructions"],
-                          "shards": self.state.shards,
+                          "attribute_points": self.state.attribute_points,
                           "player_hp": self.state.player.current_hp if self.state.player else None}
         for key in ("random", "outcome", "net_delta", "debt_result", "trade"):
             if key in res:

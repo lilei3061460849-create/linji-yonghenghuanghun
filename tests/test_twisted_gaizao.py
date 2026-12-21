@@ -1,7 +1,7 @@
 """扭曲都市专属行动【改造】（由【维修】改做）。
 
 规则：选择2/3/4件不同名消耗品，使其全部效果叠加到其中一个消耗品中。
-- 档位＝参与件数（2件 0碎片／3件 5碎片／4件 12碎片），另耗 1 点精力；
+- 档位＝参与件数（2件 0属性点／3件 5属性点／4件 12属性点），另耗 1 点精力；
 - 效果与耐久一起叠加：被并入条目的当前耐久与上限进目标条目，被并入的条目从持有中移除；
 - 使用合成条目时逐条结算全部来源效果，最后只扣它自己的 1 点耐久（耐久池共用）；
 - 被动效果（龙心、万钧印）随条目携带、不参与手动结算，但持有判定仍然看得到。
@@ -32,7 +32,7 @@ def _engine(tmp_path, region="扭曲都市", seed=31):
     engine.execute_action("choose_discovered_relic", {
         "relic_name": setup["result"]["relic_choices"][0],
     })
-    engine.state.shards = 100
+    engine.state.attribute_points = 100
     engine.state.energy = 3
     return engine
 
@@ -67,7 +67,7 @@ def test_gaizao_stacks_all_effects_onto_one_item(tmp_path):
     result = _gaizao(engine, 2, ["备用血泵", "储能电池"], "备用血泵")
     assert result["success"], result.get("error")
     assert result["result"]["absorbed"] == ["储能电池"]
-    assert result["result"]["shard_cost"] == 0        # 2件档免费
+    assert result["result"]["attribute_point_cost"] == 0        # 2件档免费
     assert (pump.current_uses, pump.max_uses) == (6, 6), "耐久与上限一起叠加"
     assert "获得20点" in pump.effect and "12点法力" in pump.effect
     assert [item.name for item in engine.state.consumables] == ["备用血泵"]
@@ -183,19 +183,19 @@ def test_gaizao_result_survives_serialization(tmp_path):
 
 
 def test_gaizao_shard_ladder_matches_item_count(tmp_path):
-    """3件档 5 碎片、4件档 12 碎片；碎片不足时整笔拒绝且不改持有。"""
+    """3件档 5 属性点、4件档 12 属性点；属性点不足时整笔拒绝且不改持有。"""
     engine = _engine(tmp_path)
     engine.state.consumables = [_tool("备用血泵"), _tool("储能电池"),
                                 _tool("强光探照灯"), _tool("高爆手雷")]
     ok3 = _gaizao(engine, 3, ["备用血泵", "储能电池", "强光探照灯"], "备用血泵")
-    assert ok3["success"] and ok3["result"]["shard_cost"] == 5
-    assert engine.state.shards == 95
+    assert ok3["success"] and ok3["result"]["attribute_point_cost"] == 5
+    assert engine.state.attribute_points == 95
 
-    engine.state.shards = 3
+    engine.state.attribute_points = 3
     engine.state.consumables = [_tool("备用血泵"), _tool("储能电池"), _tool("高爆手雷")]
     before = [item.name for item in engine.state.consumables]
     poor = _gaizao(engine, 3, ["备用血泵", "储能电池", "高爆手雷"], "备用血泵")
-    assert not poor["success"] and "碎片" in poor["error"]
+    assert not poor["success"] and "属性点" in poor["error"]
     assert [item.name for item in engine.state.consumables] == before
 
 

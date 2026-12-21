@@ -780,7 +780,7 @@ class WorldState:
                     and entry.get("active", False)
                     and (entry.get("location_kind") in {"relic", "consumable"}
                          or (entry.get("location_kind") == "resource"
-                             and entry.get("resource_type") == "shards"))
+                             and entry.get("resource_type") == "attribute_points"))
                 ]
                 remembered_goals.sort(key=lambda entry: (
                     0 if entry.get("location_kind") == "relic" else 1,

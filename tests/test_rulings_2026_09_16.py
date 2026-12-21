@@ -3,7 +3,7 @@
 覆盖 报告.md 清单里本次已处理项：
 - A5 真拒绝判定收紧为「开头/分词」匹配，并显式排除带代价/收益的「拒绝改造」
 - B2 副本专属道纹补进正文
-- B4 命零碎片公式禁止改写，事件收益改为独立列项奖金
+- B4 命零属性点公式禁止改写，事件收益改为独立列项奖金
 - B5 死斗守擂侧（怪物）出手预算封顶，不得无限出手
 - D1 血炼周天补内置流程（2026-11-09 起为 再生+燃命）；血溅五步删除
 """
@@ -41,11 +41,11 @@ from tests.setup_support import finish_initial_daowen
     ("转身就走", True),
     ("避开陷阱", True),
     # 带实质得失的「拒绝改造」不算真拒绝
-    ("拒绝改造：流血5，获得10碎片", False),
-    ("拒绝：失去10碎片", False),
+    ("拒绝改造：流血5，获得10属性点", False),
+    ("拒绝：失去10属性点", False),
     ("献祭血肉：衰老8，获得1点[速限]", False),
     # 句中出现「无事发生」但整体是带代价的赌局 → 不是真拒绝
-    ("下注生命：流血X。50%获得2X[碎片]，50%无事发生。", False),
+    ("下注生命：流血X。50%获得2X[属性点]，50%无事发生。", False),
 ])
 def test_true_rejection_matching(text, expected):
     assert GameEngine._is_reject_option_text(text) is expected
@@ -110,7 +110,7 @@ def test_dungeon_daowen_are_documented_in_authoritative_source():
 
 
 # ========================================================================
-# B4 命零碎片公式禁止改写
+# B4 命零属性点公式禁止改写
 # ========================================================================
 
 def _engine_with_dead_monster(tmp_path, hp=200, daowen=("杀伐",), **mods):
@@ -141,28 +141,30 @@ def test_shard_formula_never_scaled_by_event_modifiers(tmp_path):
     base = _engine_with_dead_monster(tmp_path)
     r = base.execute_action("battle_end", {})
     assert r["success"], r
-    formula = math.ceil(200 * 0.02) + 1 * 5      # ⌈200×2%⌉ + 1种后天道纹×5 = 4+5 = 9（先天不计入，2026-12-01）
-    assert r["result"]["shard_reward"] == formula
-    assert r["result"]["event_bonus_shards"] == 0
+    # 2026-12-21 用户裁定：命零公式＝败者 20% 属性点（面板折算，向上取整）
+    formula = math.ceil(200 / 6) * 0.2
+    formula = math.ceil(formula)
+    assert r["result"]["attribute_point_reward"] == formula
+    assert r["result"]["event_bonus_attribute_points"] == 0
 
     doubled = _engine_with_dead_monster(tmp_path, arena_double_loot=True)
     r2 = doubled.execute_action("battle_end", {})
     assert r2["success"], r2
     # 公式本身不变，翻倍的是另发的「角斗场奖金」
-    assert r2["result"]["shard_reward"] == formula, "命零公式被改写了"
-    assert r2["result"]["event_bonus_shards"] == formula
+    assert r2["result"]["attribute_point_reward"] == formula, "命零公式被改写了"
+    assert r2["result"]["event_bonus_attribute_points"] == formula
     assert any(b["name"] == "角斗场奖金" for b in r2["result"]["event_bonuses"])
 
 
 def test_bounty_paid_as_separate_line_item(tmp_path):
-    """通缉悬赏金的 30 碎片是独立奖金，不并入命零公式。"""
+    """通缉悬赏金的 30 属性点是独立奖金，不并入命零公式。"""
     import math
     e = _engine_with_dead_monster(tmp_path, bounty_reward=30)
     r = e.execute_action("battle_end", {})
     assert r["success"], r
-    formula = math.ceil(200 * 0.02) + 1 * 5  # 4 + 1种后天道纹×5（先天不计入）
-    assert r["result"]["shard_reward"] == formula
-    assert r["result"]["event_bonus_shards"] == 30
+    formula = math.ceil(math.ceil(200 / 6) * 0.2)   # 败者 20% 属性点（2026-12-21）
+    assert r["result"]["attribute_point_reward"] == formula
+    assert r["result"]["event_bonus_attribute_points"] == 30
     assert any(b["name"] == "悬赏金" for b in r["result"]["event_bonuses"])
 
 

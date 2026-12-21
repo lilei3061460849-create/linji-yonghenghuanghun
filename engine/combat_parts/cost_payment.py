@@ -1,4 +1,4 @@
-"""CombatEngine 分片：碎片/必中/共罪、数值代价校验与分摊（均摊/波次/塌缩）、pay_numeric_cost、
+"""CombatEngine 分片：属性点/必中/共罪、数值代价校验与分摊（均摊/波次/塌缩）、pay_numeric_cost、
 生命支付、龙心抵消、连心银行；含类级常量 SHAREABLE_NUMERIC_COSTS
 
 方法体自 engine/combat.py 原样搬来（逐字节），行为与对外契约不变；
@@ -319,17 +319,17 @@ class CostPaymentMixin:
             "法力": entity.current_mana,
             # 【涌潮】期间法限视为∞：能支付的"法限"代价随之无上限。
             "法限": entity.effective_mana_limit(),
-            # 支付[碎片]的可用额度＝真碎片＋假碎片。
-            # 实际扣除仍先假后真（与"失去碎片"同一优先序），但"能不能付得起"
-            # 必须按两池合计判定，否则假碎片在支付通道里等于不存在。
-            "碎片": (
+            # 支付[属性点]的可用额度＝真属性点＋假属性点。
+            # 实际扣除仍先假后真（与"失去属性点"同一优先序），但"能不能付得起"
+            # 必须按两池合计判定，否则假属性点在支付通道里等于不存在。
+            "属性点": (
                 max(0, int(getattr(self.state if entity is self.state.player else entity,
-                                   "shards", 0) or 0))
+                                   "attribute_points", 0) or 0))
                 + max(0, int(getattr(self.state if entity is self.state.player else entity,
-                                     "fake_shards", 0) or 0))
+                                     "fake_attribute_points", 0) or 0))
             ),
-            "假碎片": (self.state.fake_shards if entity is self.state.player
-                       else getattr(entity, "fake_shards", 0)),
+            "假属性点": (self.state.fake_attribute_points if entity is self.state.player
+                       else getattr(entity, "fake_attribute_points", 0)),
             "枯竭": max(0, entity.mana_limit
                          - int(getattr(entity, "pending_exhaust_mana", 0) or 0)),
             "异变": None,
@@ -453,25 +453,25 @@ class CostPaymentMixin:
             # 【避风铃】（2026-12-12 批次一裁定）：当前法力归零时获得15点格挡。
             if before > 0 and payer.current_mana == 0:
                 self._trigger_bifengling_mana_zero(payer)
-        elif cost_type in {"碎片", "假碎片"}:
+        elif cost_type in {"属性点", "假属性点"}:
             pool = self.state if payer is self.state.player else payer
-            if cost_type == "碎片":
-                # 支付[碎片]时先扣[假碎片]，不足部分再扣真[碎片]。
-                fake_before = max(0, int(getattr(pool, "fake_shards", 0) or 0))
-                real_before = max(0, int(getattr(pool, "shards", 0) or 0))
+            if cost_type == "属性点":
+                # 支付[属性点]时先扣[假属性点]，不足部分再扣真[属性点]。
+                fake_before = max(0, int(getattr(pool, "fake_attribute_points", 0) or 0))
+                real_before = max(0, int(getattr(pool, "attribute_points", 0) or 0))
                 use_fake = min(fake_before, amount)
                 use_real = min(real_before, amount - use_fake)
-                pool.fake_shards = fake_before - use_fake
-                pool.shards = real_before - use_real
+                pool.fake_attribute_points = fake_before - use_fake
+                pool.attribute_points = real_before - use_real
                 detail = {
                     "resource_before": fake_before + real_before,
-                    "resource_after": pool.fake_shards + max(0, int(pool.shards)),
-                    "fake_shards_before": fake_before, "fake_shards_after": pool.fake_shards,
-                    "real_shards_before": real_before, "real_shards_after": pool.shards,
-                    "fake_shards_used": use_fake, "real_shards_used": use_real,
+                    "resource_after": pool.fake_attribute_points + max(0, int(pool.attribute_points)),
+                    "fake_attribute_points_before": fake_before, "fake_attribute_points_after": pool.fake_attribute_points,
+                    "real_attribute_points_before": real_before, "real_attribute_points_after": pool.attribute_points,
+                    "fake_attribute_points_used": use_fake, "real_attribute_points_used": use_real,
                 }
             else:
-                field = "fake_shards"
+                field = "fake_attribute_points"
                 before = max(0, int(getattr(pool, field, 0) or 0))
                 setattr(pool, field, max(0, before - amount))
                 detail = {"resource_before": before, "resource_after": getattr(pool, field)}
@@ -498,7 +498,7 @@ class CostPaymentMixin:
         self._bank_lianxin(payer, cost_type, amount)
         nail = self._on_cost_paid(payer, cost_context)
         paid = amount
-        if cost_type in {"法力", "碎片", "假碎片"}:
+        if cost_type in {"法力", "属性点", "假属性点"}:
             paid = min(amount, int(detail.get("mana_before", detail.get("resource_before", amount))))
         result = {"payer": payer.name, "cost_type": cost_type, "paid": paid,
                   "brand_nail": nail, **detail}
@@ -1068,7 +1068,7 @@ class CostPaymentMixin:
         return {
             "生命": "bleed", "血限": "aging", "枯竭": "exhaust",
             "法限": "mana_cap",
-            "法力": "mana", "碎片": "shards", "假碎片": "fake_shards",
+            "法力": "mana", "属性点": "attribute_points", "假属性点": "fake_attribute_points",
             "异变": "mutation", "冷却": "cooldown", "失忆": "amnesia",
         }.get(cost_type, cost_type)
 

@@ -197,16 +197,14 @@ def test_option2_immortal_body_halves_blood_limit_and_blocks_growth():
     assert r["success"] is True
     assert player.blood_limit == math.ceil(base_bl / 2)
 
-    # 属性点增长与不朽之躯无关：修行照常提升法限（速度/速限已退役，2点=1法限）
+    # 2026-12-21 修行已删：属性点增长改由命零直接产出，与不朽之躯无关。
     engine.state.energy = 3
     ml_before = player.mana_limit
-    # tier2 的 2 点全砸法力即 +1 法限（2点=1法限）
-    engine.state.shards = max(engine.state.shards, 15)
-    r_xiuxing = engine.execute_action("pre_battle_action", {
-        "sub_action": "修行", "tier": 2,
-        "allocations": {"mana_points": 2}})
-    assert r_xiuxing["success"] is True, r_xiuxing
-    assert player.mana_limit == ml_before + 1, "不朽之躯不阻止修行提升法限"
+    engine.state.attribute_points = max(engine.state.attribute_points, 15)
+    r_redeem = engine.execute_action("redeem_attribute_points", {
+        "allocations": {"blood_points": 0, "mana_points": 2}})
+    assert r_redeem["success"] is True, r_redeem
+    assert player.mana_limit == ml_before + 1, "不朽之躯不阻止属性点兑换提升法限"
     engine.state.energy = 0
 
     # 获得的法力无法超过法限：折速战始+24与守夜灯[回增]叠加都被钳到法限

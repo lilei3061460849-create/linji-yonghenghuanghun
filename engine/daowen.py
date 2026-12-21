@@ -59,7 +59,7 @@ def normalize_daowen_name(name):
 
 
 # 【净化】可逆的数值类代价：只包含可以按层数回退的当前状态。
-# 失忆（已失去的道纹）、冷却、唯一、生命／流血、法力、碎片等属于已经发生的历史结果，
+# 失忆（已失去的道纹）、冷却、唯一、生命／流血、法力、属性点等属于已经发生的历史结果，
 # 不在净化范围内——它们没有可逆层数账本，也不允许凭空退回。
 PURIFIABLE_COST_KINDS = ("血限", "枯竭", "法限", "异变")
 
@@ -803,15 +803,15 @@ class DaoWenEngine:
 
     @staticmethod
     def calculate_dianjin(x: int) -> dict:
-        """点金X：代价失忆X；你获得80X碎片。"""
+        """点金X：代价失忆X；你获得80X属性点。"""
         return {
             "dao_wen": "点金",
             "x": x,
             "cost_type": CostType.AMNESIA.value,
             "cost": x,
             "forget_daowen": x,
-            "shard_gain": 80 * x,
-            "summary": f"失忆{x}，获得{80*x}个碎片",
+            "attribute_point_gain": 80 * x,
+            "summary": f"失忆{x}，获得{80*x}个属性点",
         }
 
     # ---- 罪孽都市专属道纹 ----
@@ -840,7 +840,7 @@ class DaoWenEngine:
     # 原【抵扣】改名【豪夺】。
     @staticmethod
     def calculate_haoduo(x: int, target: Entity = None) -> dict:
-        """豪夺X：支付：5X碎片，夺取[目标]1件遗物持续X。
+        """豪夺X：支付：5X属性点，夺取[目标]1件遗物持续X。
 
         夺取=把目标的一件遗物转移到己方（施法者）临时持有，持续X，到期归还。
         与旧【抵扣】（只封印）的区别：夺取期间施法者**真正持有**该遗物并能触发其被动，
@@ -851,22 +851,22 @@ class DaoWenEngine:
         target_name = target.name if target is not None else "未选定目标"
         return {
             "dao_wen": "豪夺", "x": x,
-            # 支付：5X碎片（沿用现有 cost_shards 付费通道；
+            # 支付：5X属性点（沿用现有 cost_attribute_points 付费通道；
             # 不写 cost_type=MANA，避免被当成法力支付）。
-            "cost_type": "代价", "cost_shards": 5 * x,
+            "cost_type": "代价", "cost_attribute_points": 5 * x,
             "relic_steal": 1, "item_steal": 1, "duration": x,
-            "summary": f"支付：{5*x}碎片，夺取{target_name}一件遗物，持续{x}"
+            "summary": f"支付：{5*x}属性点，夺取{target_name}一件遗物，持续{x}"
         }
 
     # 【抢劫】【勒索】删除，补入主环四纹。
     @staticmethod
     def calculate_shuojin(x: int, target: Entity = None) -> dict:
-        """烁金X：支付：法力X。使[目标]碎片减少10X。"""
+        """烁金X：支付：法力X。使[目标]属性点减少10X。"""
         target_name = target.name if target is not None else "未选定目标"
         return {
             "dao_wen": "烁金", "x": x, "cost_type": CostType.MANA.value, "cost": x,
-            "shard_burn": 10 * x,
-            "summary": f"支付：{x}法力，使{target_name}碎片减少{10 * x}",
+            "attribute_point_burn": 10 * x,
+            "summary": f"支付：{x}法力，使{target_name}属性点减少{10 * x}",
         }
 
     @staticmethod
@@ -887,22 +887,22 @@ class DaoWenEngine:
 
     @staticmethod
     def calculate_jiaoyi(x: int) -> dict:
-        """交易X：支付：碎片15X。发现X件遗物，持续∞。"""
+        """交易X：支付：属性点15X。发现X件遗物，持续∞。"""
         return {
-            "dao_wen": "交易", "x": x, "cost_type": "碎片", "cost_real_shards": 15 * x,
+            "dao_wen": "交易", "x": x, "cost_type": "属性点", "cost_real_attribute_points": 15 * x,
             "relic_discovery": x,
-            "summary": f"支付：{15 * x}碎片，发现{x}件遗物，持续∞",
+            "summary": f"支付：{15 * x}属性点，发现{x}件遗物，持续∞",
         }
 
     # 旧名 calculate_dikou 不再保留（避免注册时与"豪夺"双注册）。
     
     @staticmethod
     def calculate_jiachao(x: int) -> dict:
-        """假钞X：支付：法力X。获得10X假碎片"""
+        """假钞X：支付：法力X。获得10X假属性点"""
         return {
             "dao_wen": "假钞", "x": x, "cost_type": CostType.MANA.value, "cost": x,
-            "fake_shards": 10 * x,
-            "summary": f"支付：{x}法力，获得{10*x}假碎片"
+            "fake_attribute_points": 10 * x,
+            "summary": f"支付：{x}法力，获得{10*x}假属性点"
         }
     
     # ---- 龙心谷专属道纹 ----
@@ -1901,7 +1901,7 @@ class ResonanceEngine:
         resonance_type: str,
         caster_has_daowen: bool,
         target_has_daowen: bool,
-        resonance_stock: dict = None,
+        resonance_stock=None,
         target_daowen: str = ""
     ) -> dict:
         """
@@ -1993,13 +1993,15 @@ class ResonanceEngine:
                 "exclusive": True,
             }
 
-        # 检查玩家是否拥有该类型残韵
+        # 检查残韵核心耐久。三种残韵合并后统一消耗核心耐久；兼容旧调用传入
+        # 类型→数量 dict（此时按该类型键取值）。
         if resonance_stock is not None:
-            available = resonance_stock.get(resonance_type, 0)
+            available = (resonance_stock.get(resonance_type, 0)
+                         if isinstance(resonance_stock, dict) else resonance_stock)
             if available <= 0:
                 return {
                     "success": False,
-                    "error": f"没有可用的{resonance_type}残韵（当前：{resonance_stock}）"
+                    "error": f"没有可用的残韵核心耐久（当前：{resonance_stock}）"
                 }
 
         target = chosen["target_daowen"]

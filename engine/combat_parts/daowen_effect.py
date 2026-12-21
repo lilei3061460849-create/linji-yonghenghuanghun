@@ -471,7 +471,7 @@ class DaowenEffectMixin:
         """【索取】的获得口：把等量资源真正落到获得者账上，返回实际获得量。
 
         法力走 gain_mana（受[法限]与【勾魂】约束）、生命走回复结算、
-        碎片/假碎片走双池账本、血限走血限变更口、三限直接抬升。
+        属性点/假属性点走双池账本、血限走血限变更口、三限直接抬升。
         """
         amount = max(0, int(amount or 0))
         if amount <= 0 or entity is None:
@@ -486,17 +486,17 @@ class DaowenEffectMixin:
                     self.check_redemption(entity)
                 return int(healed.get("actual_heal", healed.get("healed", 0)) or 0)
             return amount
-        if kind == "碎片":
+        if kind == "属性点":
             if entity is self.state.player:
-                self.state.shards += amount
+                self.state.attribute_points += amount
             else:
-                entity.shards = int(getattr(entity, "shards", 0) or 0) + amount
+                entity.attribute_points = int(getattr(entity, "attribute_points", 0) or 0) + amount
             return amount
-        if kind == "假碎片":
+        if kind == "假属性点":
             if entity is self.state.player:
-                self.state.fake_shards += amount
+                self.state.fake_attribute_points += amount
             else:
-                entity.fake_shards = int(getattr(entity, "fake_shards", 0) or 0) + amount
+                entity.fake_attribute_points = int(getattr(entity, "fake_attribute_points", 0) or 0) + amount
             return amount
         if kind == "血限":
             return int(self._apply_blood_limit_change(
@@ -1006,7 +1006,7 @@ class DaowenEffectMixin:
                 calc.update(DaoWenEngine.calculate_mingmie(actual, target, names))
         if name == "豪夺":
             # 夺取对象必须确定，且**在任何代价支付之前**判定。
-            # 无可夺遗物 → 报错中止（不扣碎片、不消耗出手）；目标有多件可夺遗物
+            # 无可夺遗物 → 报错中止（不扣属性点、不消耗出手）；目标有多件可夺遗物
             # 时玩家侧必须显式指定 relic_name，只有唯一候选才允许省略。
             # 2026-11-07 加强：候选扩为遗物/消耗品（_item_steal_candidates）。
             pool = self._item_steal_candidates(target)
@@ -1155,8 +1155,8 @@ class DaowenEffectMixin:
             replay_calc = DaoWenEngine.resolve(wanted, int(calc.get("replay_numeric") or calc.get("x", 1)),
                                                target=target, caster=caster)
             for cost_key in ("cost_hp", "cost_blood_limit", "cost_mana_limit",
-                             "cost_mana_cap", "cost_mutation", "cost_shards", "cost_real_shards",
-                             "cost_fake_shards", "forget_daowen"):
+                             "cost_mana_cap", "cost_mutation", "cost_attribute_points", "cost_real_attribute_points",
+                             "cost_fake_attribute_points", "forget_daowen"):
                 replay_calc.pop(cost_key, None)
             replay_calc["cost_type"] = "重演"
             calc["replay_calc"] = replay_calc
@@ -1696,7 +1696,7 @@ class DaowenEffectMixin:
                         escape_target.escape_layers = 0
                     else:
                         # 敌方一侧达成：脱离的是**它自己**，不是整场战斗。
-                        # 走既有的统一【离场】入口（不视为击杀、不给碎片），
+                        # 走既有的统一【离场】入口（不视为击杀、不给属性点），
                         # 绝不清空 enemies —— 否则一只怪物逃走就等于玩家脱战。
                         effect["escaped"] = True
                         self._remove_from_combat(escape_target, "逃离")
@@ -1843,13 +1843,13 @@ class DaowenEffectMixin:
         if "discover_daowen" in calc:
             self._settle_diandang_discovery(caster, calc["discover_daowen"], result)
 
-        # ---- 碎片系（罪孽）----
-        if "shard_burn" in calc and target_effect_allowed(target):
-            # 【烁金】：目标碎片减少10X；不足时减到 0，不记负债（与已删的【勒索】不同）。
-            burned = min(max(0, self._shards_of(target)), int(calc["shard_burn"]))
+        # ---- 属性点系（罪孽）----
+        if "attribute_point_burn" in calc and target_effect_allowed(target):
+            # 【烁金】：目标属性点减少10X；不足时减到 0，不记负债（与已删的【勒索】不同）。
+            burned = min(max(0, self._attribute_points_of(target)), int(calc["attribute_point_burn"]))
             if burned:
-                self._lose_shards_of(target, burned)
-            result["effects"].append({"type": "shard_burn", "target": target.name,
+                self._lose_attribute_points_of(target, burned)
+            result["effects"].append({"type": "attribute_point_burn", "target": target.name,
                                       "lost": burned})
         if "relic_toggle" in calc and target_effect_allowed(target):
             names = [str(n) for n in (calc.get("relic_names") or []) if n]
@@ -1861,32 +1861,32 @@ class DaowenEffectMixin:
                 changed.append({"name": relic.name, "enabled": bool(relic.enabled)})
             result["effects"].append({"type": "relic_toggle", "target": target.name,
                                       "changed": changed})
-        if "shard_gain" in calc and target_effect_allowed(caster):  # 点金：支付失忆X后获得80X真碎片
+        if "attribute_point_gain" in calc and target_effect_allowed(caster):  # 点金：支付失忆X后获得80X真属性点
             if caster is self.state.player:
-                self.state.shards += calc["shard_gain"]
+                self.state.attribute_points += calc["attribute_point_gain"]
             else:
-                caster.shards += calc["shard_gain"]
-            result["effects"].append({"type": "shard_gain", "gained": calc["shard_gain"]})
-        if "fake_shards" in calc and target_effect_allowed(caster):  # 假钞：获得10X假碎片（假碎片与真碎片分离存储）
+                caster.attribute_points += calc["attribute_point_gain"]
+            result["effects"].append({"type": "attribute_point_gain", "gained": calc["attribute_point_gain"]})
+        if "fake_attribute_points" in calc and target_effect_allowed(caster):  # 假钞：获得10X假属性点（假属性点与真属性点分离存储）
             if caster is self.state.player:
-                self.state.fake_shards += calc["fake_shards"]
+                self.state.fake_attribute_points += calc["fake_attribute_points"]
             else:
-                caster.fake_shards = getattr(caster, "fake_shards", 0) + calc["fake_shards"]
-            result["effects"].append({"type": "fake_shards", "gained": calc["fake_shards"]})
-        # 法术路径已在 _daowen_step_preflight 里付过通用碎片代价，这里不能重复扣。
-        shards_prepaid = bool(calc.get("_shards_prepaid"))
-        if "cost_shards" in calc and not shards_prepaid:
+                caster.fake_attribute_points = getattr(caster, "fake_attribute_points", 0) + calc["fake_attribute_points"]
+            result["effects"].append({"type": "fake_attribute_points", "gained": calc["fake_attribute_points"]})
+        # 法术路径已在 _daowen_step_preflight 里付过通用属性点代价，这里不能重复扣。
+        attribute_points_prepaid = bool(calc.get("_attribute_points_prepaid"))
+        if "cost_attribute_points" in calc and not attribute_points_prepaid:
             payment = self.pay_resource(
-                caster, "碎片", int(calc["cost_shards"]),
+                caster, "属性点", int(calc["cost_attribute_points"]),
                 ctx={"timing": "monster_action" if caster.entity_type == "怪物" else "player_action",
                      "source": name, "source_type": "daowen", "actor": caster,
                      "target": caster, "tags": {"active_payment"}})
-            result["effects"].append({"type": "cost_shards", "spent": payment["actual_paid"],
+            result["effects"].append({"type": "cost_attribute_points", "spent": payment["actual_paid"],
                                       "payment": payment})
         if caster.entity_type == "怪物":
-            real_cost = int(calc.get("cost_real_shards", 0) or 0)
-            fake_cost = int(calc.get("cost_fake_shards", 0) or 0)
-            for resource, amount in (("碎片", real_cost), ("假碎片", fake_cost)):
+            real_cost = int(calc.get("cost_real_attribute_points", 0) or 0)
+            fake_cost = int(calc.get("cost_fake_attribute_points", 0) or 0)
+            for resource, amount in (("属性点", real_cost), ("假属性点", fake_cost)):
                 if amount <= 0:
                     continue
                 payment = self.pay_resource(
@@ -1894,7 +1894,7 @@ class DaowenEffectMixin:
                     ctx={"timing": "monster_action", "source": name,
                          "source_type": "daowen", "actor": caster, "target": caster,
                          "tags": {"active_payment"}})
-                result["effects"].append({"type": "cost_shards", "resource": resource,
+                result["effects"].append({"type": "cost_attribute_points", "resource": resource,
                                           "spent": payment["actual_paid"], "payment": payment})
 
         # ---- 数值代价：统一走代价总线；【共罪】可按显式引用共同承担 ----
@@ -2070,7 +2070,7 @@ class DaowenEffectMixin:
         # 它按 attack_power 结算，且没有任何已注册道纹产出该键。
         if calc.get("delay_monster_reentry") and (target is None or target_effect_allowed(target)):
             # 【封印X】：目标由 use_daowen 的显式 target_ref/target 绑定，进入暂离队列。
-            # 暂离不写离场/死亡上下文，也不产生碎片分类。
+            # 暂离不写离场/死亡上下文，也不产生属性点分类。
             #
             # **任意目标**都可以被封印——敌人、[朋友]、[员工]、
             # 造物、敌对轮回者，以及施法者自己（延后 X 回合再入场）。
@@ -2770,7 +2770,7 @@ class DaowenEffectMixin:
                 sealed = self._seal_one_relic(st_target, x)
                 result["effects"].append({"type": "dikou", "target": st_target.name,
                                           "sealed": sealed or None, "rounds": x})
-        # 豪夺X（2026-09-28）：消耗5X碎片，夺取[目标]1件遗物持续X回合（夺取者持有并享受被动）
+        # 豪夺X（2026-09-28）：消耗5X属性点，夺取[目标]1件遗物持续X回合（夺取者持有并享受被动）
         # 2026-11-07 加强：可夺对象扩为遗物/消耗品，按发前校验定下的种类分派。
         elif name == "豪夺":
             # 显式选定的那一件只对**真正持有它的**目标生效；波及波及其他目标时

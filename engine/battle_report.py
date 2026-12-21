@@ -93,10 +93,10 @@ def format_setup_discovery(
     blood_limit: int,
     mana_limit: int,
     action_count: int,
-    shards: int,
+    attribute_points: int,
     daowen_options: list[str],
     daowen_pick: str,
-    resonance: str,
+    resonance: str,   # 残韵核心耐久（如 "3/3"）；三种残韵合并后不再选类型
     relic_options: list[str],
     relic_pick: str,
     region: str = "",
@@ -115,10 +115,10 @@ def format_setup_discovery(
     lines = [
         "[开局]",
         (f"属性：{blood_points}血/{mana_points}法"
-         f"＝{blood_limit}/{mana_limit}，出手{action_count}｜碎片{shards}"),
+         f"＝{blood_limit}/{mana_limit}，出手{action_count}｜属性点{attribute_points}"),
         f"遗物发现：候选〔{'、'.join(relic_opts)}〕→选择【{relic_pick}】",
         f"初始道纹发现：候选〔{'、'.join(dao_opts)}〕→选择【{daowen_pick}】",
-        f"残韵：{resonance}",
+        f"残韵核心：{resonance}",
     ]
     if region:
         lines.append(f"副本：{region}")
@@ -399,7 +399,7 @@ def format_battle_end(be_result: dict) -> list[str]:
     lines = ["", "[战终]"]
     dead = r.get("removed_via_alt_path", []) or []
     lines.append(f"死亡结算：{'、'.join(x.get('name', str(x)) for x in dead) if dead else '无非击杀移出'}")
-    lines.append(f"[碎片]奖励计算：本场奖励{r.get('shard_reward')}，累计{r.get('total_shards')}")
+    lines.append(f"[属性点]奖励计算：本场奖励{r.get('attribute_point_reward')}，累计{r.get('total_attribute_points')}")
     lines.append("增益与减益清除：清除局内增益（回复/格挡/持续∞）与减益")
     lines.append("代价保留项：代价不随[战终]清除")
     for log in r.get("relic_end_logs", []) or []:

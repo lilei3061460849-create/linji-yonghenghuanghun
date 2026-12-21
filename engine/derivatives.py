@@ -2,10 +2,10 @@
 
 （【衍生道纹】核心规则）：
 
-    母本道纹 → 支付【转换】×1 + 血限2 + 灵魂碎片3 →
+    母本道纹 → 支付残韵核心耐久1 + 属性点2 →
     从该母本的衍生道纹池中【发现】一种衍生道纹获取。
 
-- 每个衍生道纹独立占用 1 张死者之页；不满意可重新支付血限2刷新选项。
+- 每个衍生道纹独立占用 1 张死者之页；不满意可重新支付属性点2刷新选项。
 - 衍生道纹严格受限于母本道纹的法则领域，不可跨界产生其它道纹的法则效果；
   本质是法则内部的收益置换：改支付途径，或牺牲灵活性／安全性／适用性，
   换更高数值汇率或特殊机制。
@@ -24,11 +24,11 @@ from .daowen_contracts import DaoWenContract
 
 
 # 一次衍生发现／刷新的代价（局内 0 出手行动，按《规则正文》原文口径）。
-DERIVE_RESONANCE = "转换"
-DERIVE_RESONANCE_COST = 1
-DERIVE_BLOOD_LIMIT_COST = 2
-DERIVE_SHARD_COST = 3
-REFRESH_BLOOD_LIMIT_COST = 2
+# 2026-12-21 用户裁定：三种残韵合并为【残韵核心】，衍生的【转换】×1 改为核心耐久1，
+# 血限2 改为属性点2；刷新同样改为属性点2。
+DERIVE_CORE_COST = 1         # 残韵核心耐久
+DERIVE_ATTRIBUTE_COST = 2    # 属性点
+REFRESH_ATTRIBUTE_COST = 2   # 刷新选项的属性点
 DISCOVERY_OPTION_COUNT = 3  # 发现＝从随机抽取的 3 个未持有选项中选择 1 个
 
 
@@ -38,7 +38,7 @@ class DerivativeSpec:
 
     name: str
     parent: str
-    cost_kind: str          # 生命／法限／血限／速度／碎片／攻击力
+    cost_kind: str          # 生命／法限／血限／速度／属性点／攻击力
     rate: int               # 代价 = rate × X
     effect_kind: str        # multi_hit / damage / ignore_shield / life_loss /
     cost_text: str          # 条文「支付：…」的原样短句（X 保留字面）
@@ -71,7 +71,7 @@ _DEFAULT_EFFECT_RATE = {
 
 # ---- 杀伐衍生：效果同在「让目标失去生命」这一法则领域内，形态各不相同 ----
 # （第二轮）：
-#   ① 取消假碎片途径，碎片途径只留一条，名为【买命】；
+#   ① 取消假属性点途径，属性点途径只留一条，名为【买命】；
 #   ② 原「法力通道」改成【法限】——法力本身已经是母本【杀伐】的支付途径，
 #      衍生再收法力就等于照抄母本；
 #   ③ 只保留一条多段低伤（【连击】），其余改伤害表现：
@@ -109,9 +109,9 @@ DERIVATIVE_SPECS: tuple[DerivativeSpec, ...] = (
     DerivativeSpec("断脉", "杀伐", "血限", 1, "ignore_shield",
                    "支付：血限X", "对[目标]造成X点伤害，无视格挡。",
                    "单段伤害但无视格挡：换形态不换总量。费率 1:1（原 5:5）。", 1),
-    DerivativeSpec("买命", "杀伐", "碎片", 1, "life_loss",
-                   "支付：碎片X", "使[目标]直接失去X点生命。",
-                   "碎片是全池唯一的局外资源；直接失去生命不吃格挡。费率 1:1（原 5:5）。", 1),
+    DerivativeSpec("买命", "杀伐", "属性点", 1, "life_loss",
+                   "支付：属性点X", "使[目标]直接失去X点生命。",
+                   "属性点是全池唯一的局外资源；直接失去生命不吃格挡。费率 1:1（原 5:5）。", 1),
     DerivativeSpec("冲击", "杀伐", "法力", 1, "others_life_loss",
                    "支付：法力X", _SHAFA_OTHERS,
                    "代价是法力X（不是速度）。除目标外所有角色失去生命；"
@@ -158,7 +158,7 @@ def unregister_custom_derivative(name: str) -> None:
 # 旧名字 → 现名（只用于读档/授予/怪物面板的读入边界，不用于发动提交）。
 # 2026-11-09 第二轮改名：连珠→虚耗（并改收法限）、血伐→断脉、碎伐／伪伐→买命、
 # 燃血→燃命、折寿→折年；疾贷/搏命已按后续裁定删除，不再映射为可发动道纹。
-# 竭伐（枯竭通道）与伪伐（假碎片通道）两条途径被用户取消，旧档按
+# 竭伐（枯竭通道）与伪伐（假属性点通道）两条途径被用户取消，旧档按
 # 「最接近的现役条目」落地：竭伐→连击、伪伐→买命。
 DERIVATIVE_ALIASES: dict[str, str] = {
     "分裂": "呼唤",
@@ -220,10 +220,10 @@ _COST_FIELDS = {
     "法限": (CostType.SHRINK.value, "cost_mana_cap"),
     "血限": (CostType.AGING.value, "cost_blood_limit"),
     "枯竭": (CostType.EXHAUST.value, "cost_mana_limit"),
-    # 【买命】走通用【碎片】代价口径（假碎片优先、真碎片补足），不再像旧【碎伐】
-    # 那样只认真碎片、也不再保留单独的假碎片途径。
-    "碎片": ("碎片", "cost_shards"),
-    "假碎片": ("碎片", "cost_fake_shards"),
+    # 【买命】走通用【属性点】代价口径（假属性点优先、真属性点补足），不再像旧【碎伐】
+    # 那样只认真属性点、也不再保留单独的假属性点途径。
+    "属性点": ("属性点", "cost_attribute_points"),
+    "假属性点": ("属性点", "cost_fake_attribute_points"),
     "攻击力": ("攻击力", "cost_attack"),
     "出手": (CostType.COOLDOWN.value, "action_cost"),
 }

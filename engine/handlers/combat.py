@@ -678,7 +678,7 @@ class CombatHandlersMixin:
                     m = make_monster_entity(monster_def)
                     assign_monster_preferences(m, self._current_tier(), self.dice)
                     m.spawned_round = 1
-                    self.combat.init_monster_shards(m)
+                    self.combat.init_monster_attribute_points(m)
                     self.state.enemies.append(m)
                     drawn_names.append(monster_def["name"])
                 else:
@@ -697,16 +697,16 @@ class CombatHandlersMixin:
             )
             bonus = make_monster_entity(scale_monster_def_for_endless(roll["selected"], endless_cycle))
             assign_monster_preferences(bonus, self._current_tier(), self.dice)
-            self.combat.init_monster_shards(bonus)
+            self.combat.init_monster_attribute_points(bonus)
             self.state.enemies.append(bonus)
             drawn_names.append(bonus.name + "(悬赏额外)")
-        next_fake = modifiers.pop("next_battle_fake_shards", 0)
+        next_fake = modifiers.pop("next_battle_fake_attribute_points", 0)
         if next_fake:
-            self.state.fake_shards += next_fake
+            self.state.fake_attribute_points += next_fake
         if modifiers.get("loan_active"):
-            self.state.shards -= 10
-            if self.state.shards < 0 and self.state.player:
-                interest = math.ceil(abs(self.state.shards) / 10) * 5
+            self.state.attribute_points -= 10
+            if self.state.attribute_points < 0 and self.state.player:
+                interest = math.ceil(abs(self.state.attribute_points) / 10) * 5
                 self.state.player.blood_limit = max(0, self.state.player.blood_limit - interest)
                 # 2026-10-14：【猩红果实】持有者豁免血限压顶（生命可超血限）。
                 if not self.state.hp_overflow_exempt(self.state.player):
@@ -727,7 +727,7 @@ class CombatHandlersMixin:
         for fm in forced:
             m = make_monster_entity(scale_monster_def_for_endless(fm, endless_cycle))
             assign_monster_preferences(m, self._current_tier(), self.dice)
-            self.combat.init_monster_shards(m)
+            self.combat.init_monster_attribute_points(m)
             self.state.enemies.append(m)
             drawn_names.append(fm["name"] + "(额外出现)")
         arena_percent = modifiers.pop("arena_health_percent", 0)
@@ -811,7 +811,7 @@ class CombatHandlersMixin:
                     leave_ctx = make_context(
                         timing="battle_end", source="绝息淤泥", source_type="consumable",
                         target=enemy, mechanic="leave", subtype="escape",
-                        amount=0, tags={"leave", "no_shards"},
+                        amount=0, tags={"leave", "no_attribute_points"},
                     )
                     enemy._leave_ctx = leave_ctx.to_dict()
                     enemy.depart_battle("逃跑")
@@ -843,9 +843,9 @@ class CombatHandlersMixin:
         # 满足条件（与遗物战终结算 relic_end 同一时序原则：先结算再清理）。
         spell_logs = self._resolve_global_trigger_spells_for_action(
             TriggerTiming.BATTLE_END.value, params)
-        # 碎片奖励计算（雕塑/癌变/还债/永久离场的怪物不视为击杀；【封印】暂离后回场，最终命零时正常产出碎片）
+        # 属性点奖励计算（雕塑/癌变/还债/永久离场的怪物不视为击杀；【封印】暂离后回场，最终命零时正常产出属性点）
         # 奖励公式用的是[战始][血限]快照(battle_start_blood_limit)，不是当前血限(增殖等会改变当前血限)
-        shard_reward = 0
+        attribute_point_reward = 0
         removed = []
         death_rewards = []
         for monster in self.state.enemies:
@@ -859,35 +859,35 @@ class CombatHandlersMixin:
                 leave_parent = normalize_context(context_only(getattr(monster, "_leave_ctx", None)))
                 leave_ctx = make_context(
                     timing="battle_end", source=way, source_type="system",
-                    target=monster, mechanic="combat_resolution", subtype="leave_no_shards",
-                    amount=0, tags={"leave", "no_shards"},
+                    target=monster, mechanic="combat_resolution", subtype="leave_no_attribute_points",
+                    amount=0, tags={"leave", "no_attribute_points"},
                     parent_event_id=leave_parent.event_id if leave_parent else None,
                 )
                 removed.append({"name": monster.name, "way": way, "ctx": leave_ctx.to_dict()})
                 continue
             if not monster.is_alive:
-                # 2026-12-01 用户裁定：公式只计**后天**道纹数（先天道纹出生自带、不计入）。
-                reward = math.ceil(monster.battle_start_blood_limit * 0.02) + len(monster.acquired_daowen) * 5
-                shard_reward += reward
+                # 2026-12-21 用户裁定：命零公式改为「败者 20% 属性点给胜者」，向上取整。
+                # 败者属性点＝面板折算（20×法限 + 血限÷6，向上取整的等价口径），
+                # 与【聚能】的 20X% 属性点同一口径（Entity.attribute_points_total）。
+                reward = math.ceil(int(monster.attribute_points_total) * 0.2)
+                attribute_point_reward += reward
                 death_parent = normalize_context(context_only(getattr(monster, "_death_ctx", None)))
                 reward_ctx = make_context(
-                    timing="battle_end", source="命零碎片奖励", source_type="system",
-                    target=monster, mechanic="combat_resolution", subtype="death_shard_reward",
-                    amount=reward, tags={"death", "shards"},
+                    timing="battle_end", source="命零属性点奖励", source_type="system",
+                    target=monster, mechanic="combat_resolution", subtype="death_attribute_point_reward",
+                    amount=reward, tags={"death", "attribute_points"},
                     parent_event_id=death_parent.event_id if death_parent else None,
                 )
                 death_rewards.append({"name": monster.name, "reward": reward, "ctx": reward_ctx.to_dict()})
 
-        # 2026-09-16 裁定（清单 B4）：【碎片】命零公式以正文为准，禁止改写。
-        # 2026-12-01 用户裁定：正文改为「后天道纹数×5」（先天道纹不占页、不计入）。
-        # shard_reward 恒等于 Σ(⌈战始血限×2%⌉ + 后天道纹数×5)，任何副本/事件增益
-        # 都不得乘进或并入这一笔；事件收益改为下面单独列项的「战终奖金」，
-        # 名目与来源可逐条核对。
+        # 2026-12-21 用户裁定：命零公式改为「败者 20% 属性点给胜者」（向上取整），
+        # 原「⌈战始血限×2%⌉＋后天道纹数×5」废止。任何副本/事件增益都不得乘进或并入
+        # 这一笔；事件收益改为下面单独列项的「战终奖金」，名目与来源可逐条核对。
         modifiers = self.state.event_modifiers
         event_bonuses: list[dict] = []
         if modifiers.pop("arena_double_loot", False):
             # 地下角斗场「赢了全拿」：不改命零公式，另发等额奖金。
-            event_bonuses.append({"name": "角斗场奖金", "amount": shard_reward,
+            event_bonuses.append({"name": "角斗场奖金", "amount": attribute_point_reward,
                                   "source": "地下角斗场"})
         bounty = modifiers.pop("bounty_reward", 0)
         if bounty:
@@ -897,7 +897,7 @@ class CombatHandlersMixin:
             event_bonuses.append({"name": "三回合彩头", "amount": 45,
                                   "source": "地下角斗场"})
         bonus_total = sum(b["amount"] for b in event_bonuses)
-        self.state.shards += shard_reward + bonus_total
+        self.state.attribute_points += attribute_point_reward + bonus_total
         modifiers.pop("scarlet_fruit_active", False)  # 旧战终血限+2效果已废止
         # 旧存档兼容：新版【增殖】是战斗内状态，不再有战终待决血限增长。
         modifiers.pop("zengzhi_pending", None)
@@ -1091,15 +1091,15 @@ class CombatHandlersMixin:
 
         # 捕获战终结果数值，因【最终的冠冕】可能在下面把self.state整个替换为新轮回者的空白状态
         battle_end_result = {
-            "shard_reward": shard_reward,
-            # 命零公式产出的碎片（正文口径，不含任何副本/事件增益）
+            "attribute_point_reward": attribute_point_reward,
+            # 命零公式产出的属性点（正文口径，不含任何副本/事件增益）
             "event_bonuses": event_bonuses,       # 事件奖金，单独列项，不并入命零公式
-            "event_bonus_shards": bonus_total,
-            "total_shards": self.state.shards,
+            "event_bonus_attribute_points": bonus_total,
+            "total_attribute_points": self.state.attribute_points,
             "cleared_temp_friends": True,
             "ally_growth": grown,
             "removed_via_alt_path": removed,
-            "death_shard_rewards": death_rewards,
+            "death_attribute_point_rewards": death_rewards,
             "relic_end_logs": relic_end,
             "battle_only_relics_cleared": cleared_battle_relics,
             "relics_disabled_over_limit": disabled_relics,

@@ -7,7 +7,7 @@ pytest 风格测试 - 里程碑8：修复5件坏掉/缺失的遗物（血誓戒/
 
 覆盖范围：
 1. 血誓戒：[回始]玩家首次主动支付生命代价获得等量格挡/低血量时改为等量生命，每回合限一次
-2. 买路财（已删除，见上）：原覆盖 retreat_via_toll 真正执行撤退(扣碎片/生命、清空战场)，不再只是算个数字
+2. 买路财（已删除，见上）：原覆盖 retreat_via_toll 真正执行撤退(扣属性点/生命、清空战场)，不再只是算个数字
 3. 同魂笔：第二目标的道纹也永久变为变化后的道纹，施法者同时永久获得
 4. 第一杯（重做）：你受到的[回复]与失去的生命翻倍；
    旧「+50%回复、[回终]未回复流血10、免疫癌变」已废止，持有者照样癌变；朋友/员工不继承
@@ -274,8 +274,8 @@ def test_wangyouxiang_rejected_when_daowen_count_mismatches_tier():
     assert "再生" in engine.state.player.dao_wen, "拒绝的行动不应扣除道纹"
 
 
-def test_moneybag_does_not_add_kill_shards():
-    """错误对照：第一杯不改写击杀碎片，标准奖励仍按血限2%+道纹×5"""
+def test_moneybag_does_not_add_kill_attribute_points():
+    """错误对照：第一杯不改写击杀属性点，标准奖励按「败者20%属性点」"""
     engine = _new_engine("moneybag_no_shard")
     engine.state.relics.append(Relic(name="第一杯", effect=""))
     engine.state.energy = 0
@@ -286,8 +286,8 @@ def test_moneybag_does_not_add_kill_shards():
     monster.is_alive = False
     engine.state.enemies.append(monster)
     r = engine.execute_action("battle_end", {})
-    # 2026-12-01 用户裁定：命零公式只计后天道纹；出生自带的先天道纹不计入 → 2 + 0 = 2。
-    assert r["result"]["shard_reward"] == 2, "第一杯不得额外加碎片，100血限×2%=2；先天道纹不计入"
+    # 2026-12-21 用户裁定：命零奖励＝败者 20% 属性点（100/6 向上取整=17，20%=3.4→4）。
+    assert r["result"]["attribute_point_reward"] == 4, "第一杯不得额外加属性点"
 
 
 def test_tonghunbi_rejected_when_second_target_lacks_daowen():

@@ -534,7 +534,7 @@ def test_cast_kind_daowen_unchanged():
 # ---------------------------------------------------------------------------
 # 法术本质上就是依次发动多种道纹。
 # 瞬发的每一步都与 use_daowen 走同一套"发动道纹"环节：
-# 敌方「目标发动道纹前」反应、无神、缄默面具、连击假碎片通道；
+# 敌方「目标发动道纹前」反应、无神、缄默面具、连击假属性点通道；
 # 施法失败（中途中断）出手照扣，不退。
 # ---------------------------------------------------------------------------
 
@@ -640,13 +640,13 @@ def test_instant_silence_mask_interrupts_cost_daowen_step():
     assert foe.current_hp < hp_foe0          # 第一步保留
 
 
-def test_instant_buymai_shards_insufficient_is_normal_interrupt():
-    """【买命】碎片X：两池合计不足 1 点时，施法步骤按 shards_insufficient 中断。"""
-    engine = _setup("p2_weifa_shards")
+def test_instant_buymai_attribute_points_insufficient_is_normal_interrupt():
+    """【买命】属性点X：两池合计不足 1 点时，施法步骤按 attribute_points_insufficient 中断。"""
+    engine = _setup("p2_weifa_attribute_points")
     player, foe = engine.state.player, engine.state.enemies[0]
     _give(player, "买命")
-    engine.state.fake_shards = 0
-    engine.state.shards = 0
+    engine.state.fake_attribute_points = 0
+    engine.state.attribute_points = 0
     used0 = player.actions_used_this_round
     resp = _cast(engine, "发动买命X于目标",
                  [{"x": 1, }], target=foe)
@@ -656,17 +656,17 @@ def test_instant_buymai_shards_insufficient_is_normal_interrupt():
     assert player.actions_used_this_round == used0 + 1  # 施法失败出手照扣
 
 
-def test_instant_buymai_pays_shards_like_use_daowen():
-    """【买命】碎片X：走通用碎片口径（假碎片优先），60 假碎片付 5 点后剩 55。"""
-    engine = _setup("p2_weifa_shards_ok")
+def test_instant_buymai_pays_attribute_points_like_use_daowen():
+    """【买命】属性点X：走通用属性点口径（假属性点优先），60 假属性点付 5 点后剩 55。"""
+    engine = _setup("p2_weifa_attribute_points_ok")
     player, foe = engine.state.player, engine.state.enemies[0]
     _give(player, "买命")
-    engine.state.fake_shards = 60
+    engine.state.fake_attribute_points = 60
     resp = _cast(engine, "发动买命X于目标",
                  [{"x": 5, }], target=foe)
     assert resp["success"], resp
     assert resp["result"]["execution_status"] == EXECUTION_COMPLETED
-    assert engine.state.fake_shards == 55  # 60 - 5
+    assert engine.state.fake_attribute_points == 55  # 60 - 5
     assert foe.current_hp == foe.blood_limit - 5
 
 

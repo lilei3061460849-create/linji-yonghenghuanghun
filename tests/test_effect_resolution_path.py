@@ -207,7 +207,7 @@ def test_out_of_battle_option_effect_uses_the_same_frame(tmp_path):
     engine = build_pre_battle_engine(tmp_path, name="option")
     ctx = engine.combat.resolution
     with FrameRecorder(ctx) as rec:
-        events.resolve_option_effect("获得3枚碎片", engine, "测试事件")
+        events.resolve_option_effect("获得3枚属性点", engine, "测试事件")
     assert rec.kinds == [KIND_EFFECT], rec.kinds
     assert ctx.depth == 0
 

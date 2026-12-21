@@ -4,7 +4,7 @@
 用户要求：测试二阶必须用真实的一阶胜者（从一阶一个个跑出来的胜者快照），
 不能用初始角色。本脚本：
 1. 加载 data/real_winners/winner_XX.json（真实一阶胜者快照）
-2. 以该快照的 player+friends+employees+遗物+碎片 作为起点进入乱葬岗
+2. 以该快照的 player+friends+employees+遗物+属性点 作为起点进入乱葬岗
 3. 真手操：每回合显式决策（有【杀伐】则优先使用，否则提交完整普攻；兼顾庇护与反应法术），
    与 TacticalAI 无关，决策全部来自本脚本的显式 execute_action 调用
 4. 输出逐回合战报（数据全部取自引擎返回值）
@@ -35,7 +35,7 @@ _REST_HEAL_PERCENT = {1: 20, 2: 40, 3: 60}
 _REST_SHARD_COST = {1: 0, 2: 10, 3: 25}
 
 
-def _choose_rest_plan(blood_limit: int, current_hp: int, shards: int) -> tuple[int, int]:
+def _choose_rest_plan(blood_limit: int, current_hp: int, attribute_points: int) -> tuple[int, int]:
     """Choose a valid rest tier and its exact contract allocation.
 
     The API requires allocation of the tier's full heal amount even if the target
@@ -52,7 +52,7 @@ def _choose_rest_plan(blood_limit: int, current_hp: int, shards: int) -> tuple[i
     }
     affordable = [
         tier for tier, cost in _REST_SHARD_COST.items()
-        if cost == 0 or shards >= cost
+        if cost == 0 or attribute_points >= cost
     ]
     covering = [tier for tier in affordable if heal_by_tier[tier] >= missing_hp]
     if covering:
@@ -73,7 +73,7 @@ def _prepare_before_battle(e) -> None:
         p = e.state.player
         if p and p.current_hp < p.blood_limit:
             tier, heal_amount = _choose_rest_plan(
-                p.blood_limit, p.current_hp, e.state.shards)
+                p.blood_limit, p.current_hp, e.state.attribute_points)
             hp_before = p.current_hp
             energy_before = e.state.energy
             r = e.execute_action("pre_battle_action", {
@@ -86,14 +86,14 @@ def _prepare_before_battle(e) -> None:
             print(f"局外：休整{tier}档 分配{heal_amount}（实际恢复{p.current_hp - hp_before}）"
                   f"→ {p.current_hp}/{p.blood_limit}")
             continue
-        energy_before = e.state.energy
-        r = e.execute_action("pre_battle_action", {
-            "sub_action": "修行", "tier": 1})
+        pool_before = e.state.attribute_points
+        r = e.execute_action("redeem_attribute_points",
+                             {"allocations": {"blood_points": 0, "mana_points": 2}})
         if not r.get("success"):
-            raise RuntimeError(f"局外修行1档失败：{r.get('error')}")
-        if e.state.energy >= energy_before:
-            raise RuntimeError("局外修行成功但精力未减少，已停止避免死循环")
-        print("局外：修行1档 → 法限+2")
+            raise RuntimeError(f"局外兑换属性点失败：{r.get('error')}")
+        if e.state.attribute_points >= pool_before:
+            raise RuntimeError("局外兑换成功但属性点未减少，已停止避免死循环")
+        print("局外：兑换属性点 → 法限+1")
 
 
 # 玩家自己回合的手操策略（不用TacticalAI，用最简显式规则）
@@ -335,8 +335,8 @@ def load_winner(e, snapshot):
         e.state.friends.append(e._deserialize_entity_full(f))
     for emp in snapshot.get("employees", []):
         e.state.employees.append(e._deserialize_entity_full(emp))
-    e.state.shards = snapshot.get("shards", 20)
-    e.state.resonance = dict(snapshot.get("resonance") or {})
+    e.state.attribute_points = snapshot.get("attribute_points", 20)
+    e.state.resonance_core = int(snapshot.get("resonance_core") or 0)
     for r in snapshot.get("relics", []):
         from engine.models import Relic
         e.state.relics.append(Relic(name=r["name"], effect=r.get("effect", ""),
@@ -356,7 +356,7 @@ def play_dungeon(winner_path: str, battles: int, seed: int):
     print("═" * 66)
     print(f"真实一阶胜者进入乱葬岗：{p0['name']} "
           f"血{p0['blood_limit']} 法{p0['mana_limit']} "
-          f"碎片{snapshot.get('shards')}")
+          f"属性点{snapshot.get('attribute_points')}")
     print(f"  道纹：{sorted(p0['dao_wen'])}")
     print(f"  法术：{[s['name'] for s in p0['spells']]}")
     print(f"  朋友：{len(snapshot.get('friends', []))}  遗物：{[r['name'] for r in snapshot.get('relics', [])]}")
@@ -426,8 +426,8 @@ def play_dungeon(winner_path: str, battles: int, seed: int):
         if won and e.state.player and e.state.player.is_alive:
             cleared += 1
             be = e.execute_action("battle_end", {})
-            print(f"\n✅ 第{b}场通关！碎片+{be.get('result', {}).get('shard_reward')} "
-                  f"→ 共{e.state.shards}")
+            print(f"\n✅ 第{b}场通关！属性点+{be.get('result', {}).get('attribute_point_reward')} "
+                  f"→ 共{e.state.attribute_points}")
         else:
             print(f"\n❌ 第{b}场失败（玩家{'阵亡' if not e.state.player or not e.state.player.is_alive else '未清场'}）")
             break

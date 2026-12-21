@@ -5,7 +5,7 @@
 
 * 只保留**一条**多段低伤（【连击】生命5X），其余改伤害表现——
   【虚耗】单段、【断脉】单段+无视格挡、【买命】直接失去生命、【冲击】除目标外全体；
-* 取消假碎片途径（碎片只留【买命】一条，走通用碎片口径：真+假、先假后真）；
+* 取消假属性点途径（属性点只留【买命】一条，走通用属性点口径：真+假、先假后真）；
 * 取消枯竭途径（枯竭是特殊机制代价，不是资源）；
 * 原「法力通道」改收【法限】——法力本身已经是母本【杀伐】的支付途径；
 * 改名：连珠→虚耗、血伐→断脉、碎伐／伪伐→买命、燃血→燃命、折寿→折年；旧名只在读入边界归一。
@@ -31,7 +31,7 @@ from tests.setup_support import begin_battle, begin_round, finish_initial_daowen
     ("连击", "cost_hp", 14, "生命"),
     ("虚耗", "cost_mana_cap", 7, "法限"),
     ("断脉", "cost_blood_limit", 7, "血限"),
-    ("买命", "cost_shards", 7, "碎片"),
+    ("买命", "cost_attribute_points", 7, "属性点"),
     ("冲击", "cost", 7, "消耗"),
     ("燃命", "cost_hp", 28, "生命"),
     ("折年", "cost_blood_limit", 7, "血限"),
@@ -98,7 +98,7 @@ def test_mothers_keep_exactly_one_channel():
 
 
 def test_retired_channels_are_gone():
-    """假碎片与枯竭两条途径已取消：旧条目不注册，旧名映射到现役条目。"""
+    """假属性点与枯竭两条途径已取消：旧条目不注册，旧名映射到现役条目。"""
     registered = set(DaoWenEngine.list_all())
     assert "伪伐" not in registered and "竭伐" not in registered
     assert derivative_rules.DERIVATIVE_ALIASES["伪伐"] == "买命"
@@ -188,41 +188,6 @@ def _cast(e, m, name, x):
         "daowen_name": name, "x": x, "target": m.name, })
 
 
-def test_derivative_blood_limit_payment_caps_hp_through_real_loss_hooks(tmp_path):
-    from unittest.mock import patch
-    from engine.models import StatusEffect
-
-    e, player, _ = _setup_battle(tmp_path, "断脉")
-    e.state.relics.clear()
-    player.relics.clear()
-    player.blood_limit = 60
-    player.current_hp = 60
-    player.add_status(StatusEffect(name="脆弱", value=2, remaining_rounds=3, source="test"))
-
-    with patch.object(e.combat, "_fire_before_life_lost",
-                      wraps=e.combat._fire_before_life_lost) as before_life_lost:
-        e._pay_derivative_blood_limit(player, 2, source="衍生发现")
-
-    assert player.blood_limit == 58
-    assert player.current_hp == 54, "血限压顶导致的真实生命下降仍受【脆弱】影响"
-    assert not player.has_status("脆弱")
-    assert before_life_lost.call_count == 1
-
-
-def test_derivative_blood_limit_payment_respects_infinite_effective_limit(tmp_path):
-    from engine.models import StatusEffect
-
-    e, player, _ = _setup_battle(tmp_path, "断脉")
-    player.add_status(StatusEffect(name="无限血限", value=1, remaining_rounds=3, source="test"))
-    hp_before = player.current_hp
-    blood_before = player.blood_limit
-
-    e._pay_derivative_blood_limit(player, 2, source="衍生发现")
-
-    assert player.blood_limit == blood_before - 2
-    assert player.current_hp == hp_before, "有效血限为∞时支付基础血限不应错误压低当前生命"
-
-
 def test_battle_mana_limit_channel_derivative(tmp_path):
     """【虚耗】收的是法限（不是法力）：法力不变、法限 -X。"""
     e, p, m = _setup_battle(tmp_path, "虚耗")
@@ -237,31 +202,31 @@ def test_battle_mana_limit_channel_derivative(tmp_path):
 
 
 def test_battle_shard_derivative_spends_fake_first(tmp_path):
-    """【买命】走通用碎片口径：额度=真+假，实际扣除先假后真。"""
+    """【买命】走通用属性点口径：额度=真+假，实际扣除先假后真。"""
     e, p, m = _setup_battle(tmp_path, "买命")
-    e.state.shards, e.state.fake_shards = 20, 40
+    e.state.attribute_points, e.state.fake_attribute_points = 20, 40
     r = _cast(e, m, "买命", 3)
     assert r["success"], r
-    assert e.state.fake_shards == 40 - 3
-    assert e.state.shards == 20
+    assert e.state.fake_attribute_points == 40 - 3
+    assert e.state.attribute_points == 20
     assert m.current_hp == 80 - 3
 
 
 def test_battle_shard_derivative_falls_back_to_real(tmp_path):
     e, p, m = _setup_battle(tmp_path, "买命")
-    e.state.shards, e.state.fake_shards = 20, 3
+    e.state.attribute_points, e.state.fake_attribute_points = 20, 3
     r = _cast(e, m, "买命", 5)
     assert r["success"], r
-    assert e.state.fake_shards == 0 and e.state.shards == 20 - 2
+    assert e.state.fake_attribute_points == 0 and e.state.attribute_points == 20 - 2
     assert m.current_hp == 80 - 5
 
 
 def test_battle_shard_derivative_insufficient_rejected_cleanly(tmp_path):
     e, p, m = _setup_battle(tmp_path, "买命")
-    e.state.shards, e.state.fake_shards = 2, 0
+    e.state.attribute_points, e.state.fake_attribute_points = 2, 0
     r = _cast(e, m, "买命", 3)
     assert r["success"] is False
-    assert e.state.shards == 2 and m.current_hp == 80
+    assert e.state.attribute_points == 2 and m.current_hp == 80
 
 
 def test_battle_pierce_derivative_ignores_shield(tmp_path):

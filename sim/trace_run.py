@@ -53,8 +53,8 @@ def battle(player, defs, log, relics, rng):
     monsters = [bs.make_monster(d) for d in defs]
     state = GameState(); state.current_region = REGION; state.player = player; state.enemies = monsters
     combat = CombatEngine(state, DiceEngine())
-    combat.init_monster_shards(monsters[0]) if monsters else None
-    for m in monsters: combat.init_monster_shards(m)
+    combat.init_monster_attribute_points(monsters[0]) if monsters else None
+    for m in monsters: combat.init_monster_attribute_points(m)
     player.current_speed = player.speed_limit; player.is_alive = True; player.status_effects = []
     player.current_mana = 0  # 战始清零；回始再获得等同法限的法力
     activated = {id(m): set() for m in monsters}
@@ -125,9 +125,9 @@ def run_one(seed):
     log = []
     rng = random.Random(seed)
     p = make_player()
-    shards = 20
+    attribute_points = 20
     relics = ["守夜灯"]  # 开局发现遗物·守夜灯（钱袋已删除；其效果一度并入第一杯，2026-09-23 重做时废止）
-    log.append("【开局】分配25点→10血/7速/8法(60血/14法/8速，出手3)；获20碎片；发现遗物·守夜灯；")
+    log.append("【开局】分配25点→10血/7速/8法(60血/14法/8速，出手3)；获20属性点；发现遗物·守夜灯；")
     log.append("        自动获得初始道纹·杀伐；自选残韵·反转；进入一阶副本·罪孽都市。\n")
     for n in range(1, 8):
         count = CombatEngine.monster_spawn_count(n, REGION)
@@ -141,19 +141,19 @@ def run_one(seed):
         tiers = [(6,150,"六阶"),(5,100,"五阶"),(4,65,"四阶"),(3,35,"三阶"),(2,15,"二阶"),(1,0,"一阶")]
         e = 3
         while e > 0:
-            if p.current_hp < p.blood_limit*0.35 and shards >= 25:
-                p.current_hp = min(p.blood_limit, p.current_hp+48); shards-=25; prep.append("休整(25碎)+48"); e-=1
+            if p.current_hp < p.blood_limit*0.35 and attribute_points >= 25:
+                p.current_hp = min(p.blood_limit, p.current_hp+48); attribute_points-=25; prep.append("休整(25碎)+48"); e-=1
             elif p.current_hp < p.blood_limit*0.2:
                 p.current_hp = min(p.blood_limit, p.current_hp+8); prep.append("休整+8"); e-=1
             else:
-                if n == 3 and "避风铃" not in relics and shards >= 15:
-                    relics.append("避风铃"); shards-=15; prep.append("共鸣·自选避风铃(15碎)"); e-=1
+                if n == 3 and "避风铃" not in relics and attribute_points >= 15:
+                    relics.append("避风铃"); attribute_points-=15; prep.append("共鸣·自选避风铃(15碎)"); e-=1
                 else:
                     # 激进修行：买能负担的最高档
                     bought = False
                     for pts,cost,name in tiers:
-                        if shards >= cost:
-                            shards -= cost
+                        if attribute_points >= cost:
+                            attribute_points -= cost
                             spd_before = p.speed_limit
                             for _ in range(pts):
                                 if p.speed_limit < 5: p.speed_limit += 1
@@ -167,16 +167,16 @@ def run_one(seed):
         log.append(f"  [战始] 战斗背景：{rng.choice(['帮派巷战','废墟据点','黑市火并'])}")
         won = battle(p, defs, log, relics, rng)
         if not won:
-            log.append(f"\n【结局】贾凡于第{n}场阵亡。最远：第{n}场。遗物：{relics}，碎片{shards}")
+            log.append(f"\n【结局】贾凡于第{n}场阵亡。最远：第{n}场。遗物：{relics}，属性点{attribute_points}")
             return log, False, n
-        # 战终：碎片（击杀怪）
+        # 战终：属性点（击杀怪）
         reward = 0; killn = 0
         for d in defs:
-            killn += 1  # 简化：本场怪均视为击杀计碎片（雕塑等移出路径不产）
+            killn += 1  # 简化：本场怪均视为击杀计属性点（雕塑等移出路径不产）
             reward += math.ceil(d["hp"]*0.02) + len(d["dw"])*5
-        shards += reward
-        log.append(f"  [战终] 碎片+{reward}(基础)→共{shards}；速度复原；精力回3；造物消散。贾凡HP{p.current_hp}/{p.blood_limit}\n")
-    log.append(f"【通关】贾凡历经7场，完成一阶罪孽都市！遗物：{relics}，结余碎片{shards}，终态HP{p.current_hp}/{p.blood_limit}")
+        attribute_points += reward
+        log.append(f"  [战终] 属性点+{reward}(基础)→共{attribute_points}；速度复原；精力回3；造物消散。贾凡HP{p.current_hp}/{p.blood_limit}\n")
+    log.append(f"【通关】贾凡历经7场，完成一阶罪孽都市！遗物：{relics}，结余属性点{attribute_points}，终态HP{p.current_hp}/{p.blood_limit}")
     return log, True, 8
 
 def main():

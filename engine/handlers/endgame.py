@@ -136,7 +136,7 @@ class EndgameHandlersMixin:
 
     @ACTION_REGISTRY.action("use_black_card", group="endgame")
     def _action_use_black_card(self, params: dict) -> dict:
-        """黑金名片(罪孽都市终音)：[战始]可使所有敌方[目标][血限]减半，付出等量[碎片](允许负债，负债≤50)"""
+        """黑金名片(罪孽都市终音)：[战始]可使所有敌方[目标][血限]减半，付出等量[属性点](允许负债，负债≤50)"""
         if "黑金名片" not in self.state.artifacts_owned:
             return {"success": False, "error": "没有黑金名片"}
         if self.state.event_modifiers.get("black_card_used_battle") == self.state.current_battle:
@@ -145,8 +145,8 @@ class EndgameHandlersMixin:
         if not enemies:
             return {"success": False, "error": "没有可生效的敌方目标"}
         total_cost = sum(math.ceil(e.blood_limit / 2) for e in enemies)
-        if self.state.shards - total_cost < -50:
-            return {"success": False, "error": f"负债不能超过50(需要付出{total_cost}，当前{self.state.shards})"}
+        if self.state.attribute_points - total_cost < -50:
+            return {"success": False, "error": f"负债不能超过50(需要付出{total_cost}，当前{self.state.attribute_points})"}
         halved = []
         for e in enemies:
             half = math.ceil(e.blood_limit / 2)
@@ -158,15 +158,15 @@ class EndgameHandlersMixin:
             if e.current_hp <= 0 and e.is_alive:
                 self.combat._check_hp_zero_death(e)
             halved.append({"name": e.name, "new_blood_limit": e.blood_limit})
-        self.state.shards -= total_cost
+        self.state.attribute_points -= total_cost
         self.state.event_modifiers["black_card_used_battle"] = self.state.current_battle
         self.combat._on_cost_paid(self.state.player)
         return {"success": True, "action": "黑金名片",
-                "result": {"cost": total_cost, "shards": self.state.shards, "halved": halved}}
+                "result": {"cost": total_cost, "attribute_points": self.state.attribute_points, "halved": halved}}
 
     @ACTION_REGISTRY.action("use_crime_vault", group="endgame")
     def _action_use_crime_vault(self, params: dict) -> dict:
-        """罪业金库(罪孽都市终音)：[回始]可消耗X点[碎片](X≤2%当前碎片)，获得2X点格挡"""
+        """罪业金库(罪孽都市终音)：[回始]可消耗X点[属性点](X≤2%当前属性点)，获得2X点格挡"""
         if "罪业金库" not in self.state.artifacts_owned:
             return {"success": False, "error": "没有罪业金库"}
         player = self.state.player
@@ -176,14 +176,14 @@ class EndgameHandlersMixin:
         if self.state.event_modifiers.get("crime_vault_used_round") == target_round:
             return {"success": False, "error": "罪业金库本回始已经发动"}
         x = params.get("x", 0)
-        cap = math.floor(self.state.shards * 0.02)
+        cap = math.floor(self.state.attribute_points * 0.02)
         if not isinstance(x, int) or x < 1 or x > cap:
-            return {"success": False, "error": f"X必须是1~{cap}(当前碎片{self.state.shards}的2%)之间的整数"}
-        self.state.shards -= x
+            return {"success": False, "error": f"X必须是1~{cap}(当前属性点{self.state.attribute_points}的2%)之间的整数"}
+        self.state.attribute_points -= x
         player.gain_shield(2 * x)
         self.state.event_modifiers["crime_vault_used_round"] = target_round
         return {"success": True, "action": "罪业金库",
-                "result": {"spent": x, "shield_gained": 2 * x, "shards": self.state.shards, "shield": player.shield}}
+                "result": {"spent": x, "shield_gained": 2 * x, "attribute_points": self.state.attribute_points, "shield": player.shield}}
 
     @ACTION_REGISTRY.action("fire_godfather_revolver", group="endgame")
     def _action_fire_godfather_revolver(self, params: dict) -> dict:

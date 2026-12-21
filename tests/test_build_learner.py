@@ -447,7 +447,7 @@ def test_random_mode_uses_random_regions():
     picked = []
     orig = bl.play
 
-    def spy(starter, learn, region, seed=None, battles=7, rng=None, telemetry=None, spend_shards=False, **kw):
+    def spy(starter, learn, region, seed=None, battles=7, rng=None, telemetry=None, spend_attribute_points=False, **kw):
         picked.append(region)
         return {"cleared": 0, "won": False, "invalid": False}
 
@@ -487,12 +487,12 @@ def test_region_exclusive_enforced_by_engine():
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     _finish_region_setup(e, "龙心谷")
-    before = (e.state.shards, set(e.state.player.dao_wen))
+    before = (e.state.attribute_points, set(e.state.player.dao_wen))
     r = e.execute_action("pre_battle_action", {"sub_action": "改造", "tier": 2})
     assert not r["success"]
     assert "扭曲都市" in r["error"]
-    # 被拒绝时碎片与已持有道纹必须保持不变
-    assert (e.state.shards, set(e.state.player.dao_wen)) == before
+    # 被拒绝时属性点与已持有道纹必须保持不变
+    assert (e.state.attribute_points, set(e.state.player.dao_wen)) == before
 
 
 def test_telemetry_records_action_choices():
@@ -509,7 +509,7 @@ def test_invalid_runs_excluded_from_fitness(monkeypatch):
     """
     错误输入：出现引擎异常的对局必须被判为无效并剔除，不得污染分数。
     """
-    def fake_play(starter, learn, region, seed=None, battles=7, rng=None, telemetry=None, spend_shards=False, **kw):
+    def fake_play(starter, learn, region, seed=None, battles=7, rng=None, telemetry=None, spend_attribute_points=False, **kw):
         return {"cleared": 0, "won": False, "invalid": True, "reason": "boom"}
 
     monkeypatch.setattr(bl, "play", fake_play)
@@ -524,7 +524,7 @@ def test_valid_and_invalid_are_separated(monkeypatch):
     """边界：有效局与无效局混合时，分数只由有效局决定"""
     calls = {"n": 0}
 
-    def mixed(starter, learn, region, seed=None, battles=7, rng=None, telemetry=None, spend_shards=False, **kw):
+    def mixed(starter, learn, region, seed=None, battles=7, rng=None, telemetry=None, spend_attribute_points=False, **kw):
         calls["n"] += 1
         if calls["n"] % 2:
             # 三层口径（PVE/PVP/完整通关）下的"有效且完整通关"局：三个布尔都要给，
@@ -652,68 +652,68 @@ def _pick_rest(e, battle_no=1, policy=None):
     return params["tier"], params["heal_allocations"][0]["amount"]
 
 
-def test_rest_large_gap_with_enough_shards_uses_tier3():
-    """HP 缺口大且碎片足够：不得机械使用 1 级休整，应选 3 级（48+加成）。"""
+def test_rest_large_gap_with_enough_attribute_points_uses_tier3():
+    """HP 缺口大且属性点足够：不得机械使用 1 级休整，应选 3 级（48+加成）。"""
     e = _rest_engine()
     p = e.state.player
     p.current_hp = 15
     p.blood_limit = 60
-    e.state.shards = 60
+    e.state.attribute_points = 60
     tier, heal = _pick_rest(e)
-    assert tier == 3, f"缺口45+碎片60 应休整3级，实际 {tier}"
+    assert tier == 3, f"缺口45+属性点60 应休整3级，实际 {tier}"
     assert heal == math.ceil(60 * 0.6)   # 60% 血限
 
 
 def test_rest_medium_gap_falls_back_to_tier2():
-    """碎片不足以付 3 级但够 2 级：退回 2 级（24+加成），不硬上 3 级。"""
+    """属性点不足以付 3 级但够 2 级：退回 2 级（24+加成），不硬上 3 级。"""
     e = _rest_engine()
     p = e.state.player
     p.current_hp = 15
     p.blood_limit = 60
-    e.state.shards = 20
+    e.state.attribute_points = 20
     tier, heal = _pick_rest(e)
-    assert tier == 2, f"碎片20 应休整2级，实际 {tier}"
+    assert tier == 2, f"属性点20 应休整2级，实际 {tier}"
     assert heal == math.ceil(60 * 0.4)   # 40% 血限
 
 
-def test_rest_small_shards_uses_tier1():
-    """碎片只够 1 级：退回 1 级（8+加成）。"""
+def test_rest_small_attribute_points_uses_tier1():
+    """属性点只够 1 级：退回 1 级（8+加成）。"""
     e = _rest_engine()
     p = e.state.player
     p.current_hp = 15
     p.blood_limit = 60
-    e.state.shards = 5
+    e.state.attribute_points = 5
     tier, heal = _pick_rest(e)
     assert tier == 1
     assert heal == math.ceil(60 * 0.2)   # 20% 血限
 
 
-def test_rest_small_gap_does_not_waste_shards():
-    """缺口小：即使碎片充足也不上高档位（避免为小缺口消耗关键碎片）。"""
+def test_rest_small_gap_does_not_waste_attribute_points():
+    """缺口小：即使属性点充足也不上高档位（避免为小缺口消耗关键属性点）。"""
     e = _rest_engine()
     p = e.state.player
     p.current_hp = 55
     p.blood_limit = 60
-    e.state.shards = 100
+    e.state.attribute_points = 100
     tier, _ = _pick_rest(e)
     assert tier == 1, f"缺口5 应休整1级，实际 {tier}"
 
 
 def test_rest_reserves_wage_for_deployed_employees():
-    """已部署员工存在时保留工资预算：碎片只够 tier3 门槛时不上 3 级。"""
+    """已部署员工存在时保留工资预算：属性点只够 tier3 门槛时不上 3 级。"""
     e = _rest_engine()
     p = e.state.player
     p.current_hp = 15
     p.blood_limit = 60
-    e.state.shards = 30
+    e.state.attribute_points = 30
     from engine.models import Entity
     emp = Entity("铁卫", "员工", blood_limit=60, current_hp=60,
                    is_deployed=True)
     e.state.employees.append(emp)
     tier, _ = _pick_rest(e)
-    # reserve = 12×1 + 5 = 17；tier3 需 25+17=42 碎片，30 不够 → tier2（需 10+17=27 ✓）
+    # reserve = 12×1 + 5 = 17；tier3 需 25+17=42 属性点，30 不够 → tier2（需 10+17=27 ✓）
     assert tier == 2, f"保留工资预算时应休整2级，实际 {tier}"
-    assert e.state.shards >= 12, "休整后必须仍能支付已部署员工工资"
+    assert e.state.attribute_points >= 12, "休整后必须仍能支付已部署员工工资"
 
 
 # ---------- 怪物阶段/门禁提交契约（2026-08-22 迭代卡死治理的回归锚点） ----------
@@ -766,7 +766,7 @@ def test_bone_angel_hit_count_drift_no_longer_invalid():
     r = bl.play("杀伐", ["再生", "庇护"], "扭曲都市", seed=901, rng=_random.Random(1))
     assert not r.get("invalid"), f"整局跑图不应被判无效数据：{r.get('reason')}"
     # 实测当前结局（2026-10-14 修回锋刀回始无怪 demand 缺口后重测）：
-    #   cleared=0，第1场死于孢子母体，碎片20，todo_left=['庇护']（庇护没学到）
+    #   cleared=0，第1场死于孢子母体，属性点20，todo_left=['庇护']（庇护没学到）
     # 与「删【领悟】之前」的记录完全一致；亦符合本条注明的「新规则下局太短
     # （本构筑第1场即阵亡）」。按本条既定原则（不钉通关率/场数，只验安全网），
     # 不再断言 cleared/battle/todo，只锁「跑出了确定结局」：
@@ -879,10 +879,12 @@ def test_learned_policy_feeds_winrate_back_into_weights():
         }}}
     pol = bl.learned_policy(k)
     mult = k["policy_learn"]["multipliers"]
-    assert mult["修行"] > 1.0 and mult["共鸣"] < 1.0
+    # 2026-12-21 修行已删：行为「修行提战力」反哺到「兑换属性点」权重。
+    assert mult["兑换属性点"] > 1.0 and mult["共鸣"] < 1.0
     assert "探索" not in mult, "样本不足(min_n=40)的行为不得影响权重"
     assert all(0.7 <= m <= 1.4 for m in mult.values())
-    assert pol["修行"] > bl.DEFAULT_POLICY["修行"] and pol["共鸣"] < bl.DEFAULT_POLICY["共鸣"]
+    assert (pol["兑换属性点"] > bl.DEFAULT_POLICY["兑换属性点"]
+            and pol["共鸣"] < bl.DEFAULT_POLICY["共鸣"])
 
 
 # ---------- 第十九批实验钩子（消耗品门/死亡归因/实验室隔离） ----------

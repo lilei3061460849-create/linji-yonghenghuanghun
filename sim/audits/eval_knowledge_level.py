@@ -76,7 +76,7 @@ for label, (starter, learn) in LABELS.items():
     for region in REGIONS:
         for seed in SEEDS:
             r = bl.play(starter, learn, region, seed=seed, battles=7,
-                        telemetry=tele, spend_shards=False)
+                        telemetry=tele, spend_attribute_points=False)
             if bl._is_resource_timeout(r):
                 timeouts += 1
                 continue

@@ -67,9 +67,10 @@ def run(region: str = "龙心谷", seed: int = 7, battles: int = 3) -> list[str]
         blood_points=10, mana_points=6,
         blood_limit=player.blood_limit, mana_limit=player.mana_limit,
         action_count=player.action_count,
-        shards=engine.state.shards,
+        attribute_points=engine.state.attribute_points,
         daowen_options=daowen_options, daowen_pick=daowen_pick,
-        resonance="反转", relic_options=relic_options, relic_pick=starter,
+        resonance=f"{engine.state.resonance_core}/3",
+        relic_options=relic_options, relic_pick=starter,
         region=region,
     ))
 

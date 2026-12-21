@@ -246,8 +246,8 @@ class ActionPreview:
                 "dead": not pa.is_alive,
             }
             diff["player_dead"] = not pa.is_alive
-        diff["shards_before"] = before.shards
-        diff["shards_after"] = after.shards
+        diff["attribute_points_before"] = before.attribute_points
+        diff["attribute_points_after"] = after.attribute_points
 
         # 队友（朋友/员工/造物）按名字对齐对比
         def _ally_map(state):

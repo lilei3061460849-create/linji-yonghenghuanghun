@@ -189,14 +189,14 @@ def test_all_creations_disperse_at_battle_end():
 def test_discover_from_summon_then_cast():
     engine, player, _, _ = _engine()
     del player.dao_wen["呼唤"]
-    engine.state.resonance = {"转换": 1}
-    engine.state.shards = 3
+    engine.state.resonance_core = 1
+    engine.state.attribute_points = 2
     offered = engine.execute_action("derive_daowen", {"source_daowen": "召唤"})
     assert offered["success"], offered
     assert offered["result"]["choices"] == ["呼唤"]
     assert engine.execute_action("choose_derivative_daowen", {"daowen_name": "呼唤"})["success"]
-    assert player.blood_limit == 198 and player.actions_used_this_round == 0
-    assert engine.state.resonance.get("转换", 0) == engine.state.shards == 0
+    assert player.blood_limit == 200 and player.actions_used_this_round == 0
+    assert engine.state.resonance_core == 0 and engine.state.attribute_points == 0
     assert "呼唤" in player.acquired_daowen
     assert _cast(engine, x=2)["success"]
     assert len(engine.state.temp_friends) == 2

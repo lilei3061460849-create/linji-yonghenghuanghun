@@ -128,7 +128,7 @@ def test_dianjin_ally_purification_amnesia_loop_is_blocked():
     _give(ally, "净化")
     e.state.friends = [ally]
     mana_before = ally.current_mana
-    shards_before = e.state.shards
+    attribute_points_before = e.state.attribute_points
     # 失忆必须由调用方显式指定要销毁的道纹，不按持有顺序代选。
     gain = e.execute_action("use_daowen", {
         "daowen_name": "点金", "x": 1, "forget_daowen": ["杀伐"]})
@@ -140,7 +140,7 @@ def test_dianjin_ally_purification_amnesia_loop_is_blocked():
     })
     assert not refund["success"], refund
     assert "杀伐" not in p.dao_wen
-    assert e.state.shards == shards_before + 80
+    assert e.state.attribute_points == attribute_points_before + 80
     assert ally.current_mana == mana_before
     assert ally.actions_used_this_round == 0
 

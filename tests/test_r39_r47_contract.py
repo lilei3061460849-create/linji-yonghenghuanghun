@@ -263,14 +263,14 @@ def _event_engine(tmp_path, name, region="扭曲都市"):
     engine.state.player = Entity("P", "轮回者", blood_limit=100, current_hp=100,
                                  mana_limit=10, current_mana=10)
     engine.state.phase = "pre_battle"; engine.state.current_region = region
-    engine.state.shards = 100; engine.event_pool.current = name
+    engine.state.attribute_points = 100; engine.event_pool.current = name
     return engine
 
 
 def test_r43_normal_doctor_event_adds_employee(tmp_path):
     engine = _event_engine(tmp_path, "医生")
     result = engine.execute_action("resolve_event", {"event": "医生", "option_id": 3})
-    assert result["success"] and engine.state.shards == 90
+    assert result["success"] and engine.state.attribute_points == 90
     assert [(e.name, e.mana_limit, e.blood_limit) for e in engine.state.employees] == [
         ("医生", 1, 50)]
     if engine.state.pending_item_choices:
@@ -279,7 +279,7 @@ def test_r43_normal_doctor_event_adds_employee(tmp_path):
         })["success"]
     actions = engine.get_available_actions().get("actions", [])
     assert not any(action.get("action_type") == "upgrade_doctor" for action in actions)
-    assert engine.state.shards == 90
+    assert engine.state.attribute_points == 90
 
 
 def test_r43_boundary_arena_modifier_registered_once(tmp_path):
@@ -333,7 +333,7 @@ def test_r43_all_implemented_event_options_have_a_runtime_route(tmp_path):
             player.death_page_count = 100
             engine.state.player = player; engine.state.phase = "pre_battle"
             engine.state.current_region = event["region"] if event["region"] != "通用" else "罪孽都市"
-            engine.state.shards = 1000
+            engine.state.attribute_points = 1000
             engine.state.friends = [Entity("F", "朋友", blood_limit=50, current_hp=50,
                                            mana_limit=10, current_mana=10)]
             engine.state.relics = [Relic("测试遗物", "")]
@@ -399,9 +399,9 @@ def test_r44_retired_combat_fields_cannot_be_recreated(field):
 
 def test_r45_normal_fake_note_applies_before_durability(tmp_path):
     engine = _engine(tmp_path); player, _ = _combat(engine)
-    engine.state.consumables = [Consumable("假钞贴", "使用后获得20[假碎片]", 2, 2)]
+    engine.state.consumables = [Consumable("假钞贴", "使用后获得20[假属性点]", 2, 2)]
     result = engine.execute_action("use_relic", {"name": "假钞贴"})
-    assert result["success"] and engine.state.fake_shards == 20
+    assert result["success"] and engine.state.fake_attribute_points == 20
     assert engine.state.consumables[0].current_uses == 1
 
 

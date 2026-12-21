@@ -10,13 +10,14 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine                                    # noqa: E402
-from engine.models import Entity, Relic                              # noqa: E402
+from engine.models import Entity, Relic, RESONANCE_CORE_NAME        # noqa: E402
 from tests.setup_support import finish_initial_daowen                # noqa: E402
 
 
 def _game_relic_names(engine) -> set:
-    """本文件只关心"游戏遗物"的发现/替换/放弃；残韵·X 是库存件，不参与计数。"""
-    return {r.name for r in engine.state.relics if not r.name.startswith("残韵·")}
+    """本文件只关心"游戏遗物"的发现/替换/放弃；残韵库存件不参与计数。"""
+    return {r.name for r in engine.state.relics
+            if not r.name.startswith("残韵·") and r.name != RESONANCE_CORE_NAME}
 
 
 def _engine_at_capacity():
@@ -66,7 +67,8 @@ def test_relic_discovery_never_hits_a_page_deadlock():
     owned = _game_relic_names(e)
     assert owned == {held, fresh[0]}, "奖励必须真的到手"
     # 2026-12-10：无启用槽上限，新遗物默认启用。
-    assert {r.name for r in e.state.relics if r.enabled and not r.name.startswith("残韵·")} == {held, fresh[0]}
+    assert {r.name for r in e.state.relics
+            if r.enabled and not r.name.startswith("残韵·") and r.name != RESONANCE_CORE_NAME} == {held, fresh[0]}
     assert e.state.pending_relic_choices == []
 
 

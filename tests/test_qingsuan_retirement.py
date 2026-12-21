@@ -31,7 +31,7 @@ def test_registry_mechanisms_ledger_and_slot_retired():
 
 def test_even_unmigrated_legacy_status_and_ledger_cannot_drain_shield():
     state, c, p, m = _arena()
-    state.shards = 999
+    state.attribute_points = 999
     m.shield = 50
     m._qingsuan = [{"x": 3, "caster": p}]
     m.add_status(StatusEffect("清算", 3, value=3, source=p.name))

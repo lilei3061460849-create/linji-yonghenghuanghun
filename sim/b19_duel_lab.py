@@ -72,7 +72,7 @@ def run_warmup(seed: int, games: int, eco_out: str, kb_path: str) -> None:
         starter, learn = bl.propose(k, rng, region)
         gs = rng.randrange(1, 2 ** 31 - 1)
         r = bl.play(starter, learn, region, gs, rng=random.Random(gs),
-                    spend_shards=True, policy=pol, lab_paths=LAB)
+                    spend_attribute_points=True, policy=pol, lab_paths=LAB)
         if bl._skip_resource_timeout(r, context=__name__) or r.get("invalid"):
             continue
         seals += bool(r.get("sealed")) or (r["cleared"] == 7 and not r.get("duel_fought"))
@@ -117,7 +117,7 @@ def run_eval(seed: int, games: int, eco: str, out: str, kb_path: str,
             region = bl.REGIONS[i % len(bl.REGIONS)]
             gs = rng.randrange(1, 2 ** 31 - 1)
             r = bl.play(c[0], c[1], region, gs, rng=random.Random(gs),
-                        spend_shards=True, policy=pol, lab_paths=LAB)
+                        spend_attribute_points=True, policy=pol, lab_paths=LAB)
             if bl._is_resource_timeout(r):
                 rec["timeouts"] += 1
                 continue

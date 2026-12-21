@@ -1059,7 +1059,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         action = params.get("sub_action", "")
         durations = {
             "休整": lambda p: p.get("tier", 1),
-            "修行": lambda p: p.get("tier", 1),
             "学习": lambda p: 3,
             "共鸣": lambda p: 1,
             "改造": lambda p: 1,
@@ -1341,7 +1340,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         action = params.get("sub_action", "")
         result_map = {
             "休整": self._pre_battle_xiuzheng,
-            "修行": self._pre_battle_xiuxing,
             "学习": self._pre_battle_xuexi,
             "共鸣": self._pre_battle_gongming,
             "改造": self._pre_battle_gaizao,
@@ -1406,11 +1404,11 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 or sum(entry["amount"] for entry in allocations) != heal):
             return {"success": False,
                     "error": f"休整必须用heal_allocations把{heal}点恢复量完整分配给合法目标"}
-        # 负债口径：冻结的是碎片**支出**（cost>0）；
-        if cost > 0 and self.state.shards < cost:
-            return {"success": False, "error": f"碎片不足，需要{cost}，当前{self.state.shards}"}
+        # 负债口径：冻结的是属性点**支出**（cost>0）；
+        if cost > 0 and self.state.attribute_points < cost:
+            return {"success": False, "error": f"属性点不足，需要{cost}，当前{self.state.attribute_points}"}
 
-        self.state.shards -= cost
+        self.state.attribute_points -= cost
         healed = []
         for entry in allocations:
             target = refs[entry["target_ref"]]
@@ -1428,66 +1426,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                            "allocated": entry["amount"], **detail})
         payload = {"base_heal_amount": base_heal,
                    "area_bonus": rescue_base_bonus,
-                   "heal_amount": heal, "shard_cost": cost, "heals": healed,
-                   "shards_remaining": self.state.shards}
+                   "heal_amount": heal, "attribute_point_cost": cost, "heals": healed,
+                   "attribute_points_remaining": self.state.attribute_points}
         return {"success": True, "action": "休整", "result": payload}
-
-    def _pre_battle_xiuxing(self, params: dict) -> dict:
-        """修行：获得属性点并立即分配；仅支持血限与法限两维。"""
-        tier = params.get("tier", 1)
-        tier_map = {1: (1, 0), 2: (2, 15), 3: (3, 35), 4: (4, 65), 5: (5, 100), 6: (6, 150)}
-        if not isinstance(tier, int) or isinstance(tier, bool) or tier not in tier_map:
-            return {"success": False, "error": "修行档位必须是1~6"}
-        points, cost = tier_map[tier]
-        if cost > 0 and self.state.shards < cost:  # 负债口径同休整：0费不属于支出
-            return {"success": False, "error": f"碎片不足，需要{cost}"}
-        allocations = params.get("allocations")
-        retired_fields = {"speed_points", "speed_limit", "current_speed",
-                          "attack_count", "attack_power"}
-        if retired_fields.intersection(params):
-            supplied = ", ".join(sorted(retired_fields.intersection(params)))
-            return {"success": False, "error": f"已退役的修行属性字段不接受：{supplied}"}
-        if isinstance(allocations, dict) and retired_fields.intersection(allocations):
-            supplied = ", ".join(sorted(retired_fields.intersection(allocations)))
-            return {"success": False, "error": f"已退役的修行属性字段不接受：{supplied}"}
-        if allocations is None and params.get("to") == "speed":
-            return {"success": False, "error": "速度/速限已删除；修行点只能分配到血限或法限"}
-        if allocations is None and params.get("to") in ("blood", "mana"):
-            allocations = {f"{params['to']}_points": points}
-        if not isinstance(allocations, dict):
-            allocations = {}
-        alloc_keys = ("blood_points", "mana_points")
-        vals: dict = {}
-        for key in alloc_keys:
-            v = allocations.get(key, 0)
-            if not isinstance(v, int) or isinstance(v, bool) or v < 0:
-                vals = None
-                break
-            vals[key] = v
-        if vals is None or sum(vals.values()) > points + self.state.attribute_points:
-            return {"success": False,
-                    "error": f"修行{tier}档给{points}属性点（池内现有{self.state.attribute_points}），"
-                             f"allocations 分配总数不能超过 {points + self.state.attribute_points}；"
-                             f"不传 allocations 则全部存进属性点池"}
-
-        self.state.shards -= cost
-        # 档位点数先入池；未分配的点可后续换成血限或法限。
-        self.state.attribute_points += points
-        player = self.state.player
-        player.earned_attribute_points = player.attribute_points_total + points
-        redeemed = self._redeem_attribute_points(vals, target=params.get("target", "player")) if allocations else None
-        if redeemed is not None and not redeemed.get("success"):
-            return redeemed
-        gained = ((redeemed or {}).get("result") or {}).get(
-            "gained", {"blood": 0, "mana": 0})
-        return {"success": True, "action": "修行",
-                "result": {"points_gained": points, "shard_cost": cost,
-                           "allocations": {k: vals[k] for k in alloc_keys},
-                           "gained": gained,
-                           "attribute_points": self.state.attribute_points,
-                           "blood_limit": player.blood_limit,
-                           "mana_limit": player.mana_limit,
-                           "action_count": player.action_count}}
 
     # 法术大全注册表（名 → 所需道纹）
     # 2026-08-21：删除「临界泄压」（所需道纹·切割已删除）。
@@ -1505,8 +1446,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             ("猩红尖牙", "获得该法器，并立刻强制触发特殊事件\"初拥之夜\""),
         ],
         "罪孽都市": [
-            ("黑金名片", "[战始]，可使场上所有敌方[目标][血限]减半后，付出等量[碎片]（允许负债，负债≤50）"),
-            ("罪业金库", "[回始]，可消耗X点[碎片]，获得2X点格挡（X≤2%当前碎片）"),
+            ("黑金名片", "[战始]，可使场上所有敌方[目标][血限]减半后，付出等量[属性点]（允许负债，负债≤50）"),
+            ("罪业金库", "[回始]，可消耗X点[属性点]，获得2X点格挡（X≤2%当前属性点）"),
             ("教父左轮", "对[目标]造成30%自身[血限]×本场使用次数的伤害（每场6发，[战始]自动回满）"),
         ],
         "龙心谷": [
@@ -1599,7 +1540,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         self.state.merchant = Entity(
             name="过路商人", entity_type="特殊角色", relics=chosen,
             # 商人从创建时起就是中立单位；不能依赖后续地图同步才补齐阵营身份。
-            is_neutral=True, shards=20, shards_peak=20,
+            is_neutral=True, attribute_points=20, attribute_points_peak=20,
         )
         # 地图坐标由开放世界地图生成器写入；空值表示地图移动系统尚未分配坐标。
         self.state.merchant_position = {}
@@ -1657,7 +1598,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         规则只有一处，禁止两条路径各自校验。
 
         返回 {"spell": Spell, "parsed": parsed} 成功；失败返回 {"error": str}。
-        不改动任何状态（不扣资源/出手/碎片），由调用方决定代价与写入时机。
+        不改动任何状态（不扣资源/出手/属性点），由调用方决定代价与写入时机。
         """
         name = definition.get("name")
         required = definition.get("required_daowen")
@@ -1770,8 +1711,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                         "error": (f"道纹种类超出接收者死者之页承载：【{target_entity.name}】"
                                   f"当前允许{cap}种，已持有{len(owned_names)}种，"
                                   f"本次新增{len(new_names)}种")}
-        if cost > 0 and self.state.shards < cost:
-            return {"success": False, "error": f"碎片不足，需要{cost}"}
+        if cost > 0 and self.state.attribute_points < cost:
+            return {"success": False, "error": f"属性点不足，需要{cost}"}
 
         def daowen_error(name: str) -> Optional[str]:
             return learnability_error(name, owned=owned_names,
@@ -1792,10 +1733,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     DaoWen(name=name, formula="", cost_type="消耗",
                            cost_formula="X", effect_formula=""))
             destination = target_entity.name
-        self.state.shards -= cost
+        self.state.attribute_points -= cost
         return {"success": True, "action": "学习·道纹",
                 "result": {"learned": "daowen", "names": names, "recipient": destination,
-                           "shard_cost": cost,
+                           "attribute_point_cost": cost,
                            "pending_learned_daowen": list(getattr(self.state, "pending_learned_daowen", [])),
                            "recipient_daowen": list(target_entity.dao_wen) if target_entity else []}}
 
@@ -1807,20 +1748,20 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             return {"success": False, "error": "共鸣档位必须是1（发现）或2（自选）"}
         sub = params.get("sub", "choose" if tier == 2 else "discover")
         if sub not in ("discover", "choose") or (tier == 1 and sub != "discover") or (tier == 2 and sub != "choose"):
-            return {"success": False, "error": "共鸣1档=发现，2档=支付15碎片自选"}
+            return {"success": False, "error": "共鸣1档=发现，2档=支付15属性点自选"}
         if not self.state.relics_pool:
             return {"success": False, "error": "遗物池为空"}
         if sub == "choose":
-            # 自选支付15碎片。
+            # 自选支付15属性点。
             name = params.get("name", "")
             idx = next((i for i,r in enumerate(self.state.relics_pool) if r.name == name), -1)
             if idx < 0:
                 return {"success": False, "error": f"遗物池无此遗物: {name}"}
-            if self.state.shards < 15:
-                return {"success": False, "error": "碎片不足15"}
+            if self.state.attribute_points < 15:
+                return {"success": False, "error": "属性点不足15"}
             # 2026-10-27：获得由事务层统一按死者之页校验，
             # 页数不足时整个行动回滚；合法获得默认启用。
-            self.state.shards -= 15
+            self.state.attribute_points -= 15
             relic = self.state.relics_pool.pop(idx)
             self.state.relics.append(relic)
             self.state.note_relic_gained(relic)
@@ -1836,14 +1777,14 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         }
 
 
-    # 【改造】档位：合并的消耗品件数 → 碎片价目（沿用原【维修】1/2/3档的 0/5/12 阶梯）。
+    # 【改造】档位：合并的消耗品件数 → 属性点价目（沿用原【维修】1/2/3档的 0/5/12 阶梯）。
     GAIZAO_TIERS = {2: 0, 3: 5, 4: 12}
 
     def _pre_battle_gaizao(self, params: dict) -> dict:
         """改造（扭曲都市专属）：选择2/3/4件不同名消耗品，把全部效果叠加到其中一件。
 
         口径（，原【维修】撤销；同日补正：耐久同样叠加、被动效果照常携带）：
-        - 档位＝参与件数：2件（0碎片）／3件（5碎片）／4件（12碎片）；
+        - 档位＝参与件数：2件（0属性点）／3件（5属性点）／4件（12属性点）；
         - names 必须互不同名且都在持有中，target 必须是 names 之一；
         - 被并入条目的**当前耐久与耐久上限一并叠加**到目标条目，目标条目成为唯一的耐久池；
         - 效果文本变为各条目效果之和；使用它时按原顺序逐条结算全部来源效果，
@@ -1877,8 +1818,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             if item is None:
                 return {"success": False, "error": f"未持有消耗品【{name}】"}
             resolved[name] = item
-        if cost > 0 and self.state.shards < cost:  # 负债口径：0费档不属于支出
-            return {"success": False, "error": f"碎片不足，需要{cost}"}
+        if cost > 0 and self.state.attribute_points < cost:  # 负债口径：0费档不属于支出
+            return {"success": False, "error": f"属性点不足，需要{cost}"}
 
         target = resolved[target_name]
         merged = [target] + [resolved[name] for name in names if name != target_name]
@@ -1900,11 +1841,11 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         removed = [item.name for item in merged[1:]]
         self.state.consumables = [c for c in self.state.consumables if c not in merged[1:]]
         self.state.relics[:] = [c for c in self.state.relics if c not in merged[1:]]
-        self.state.shards -= cost
+        self.state.attribute_points -= cost
         return {
             "success": True, "action": "改造",
             "result": {
-                "tier": tier, "merged_count": len(merged), "shard_cost": cost,
+                "tier": tier, "merged_count": len(merged), "attribute_point_cost": cost,
                 "target": target.name, "target_effect": target.effect,
                 "target_uses": target.current_uses, "target_max_uses": target.max_uses,
                 "absorbed_uses": absorbed_uses, "absorbed_max_uses": absorbed_max,
@@ -1980,7 +1921,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         }
 
     def _pre_battle_zaosheng(self, params: dict) -> dict:
-        """造生：只创造新妖怪；既有妖怪的成长由修行、学习等通用行动分配。"""
+        """造生：只创造新妖怪；既有妖怪的成长由学习等通用行动分配。"""
         player = self.state.player
         if player is None:
             return {"success": False, "error": "没有玩家"}
@@ -1993,7 +1934,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         if "target" in params:
             return {"success": False,
                     "error": "造生仅用于创造新妖怪，专用培养已移除；"
-                             "请通过修行、学习等通用行动向现有妖怪分配收益"}
+                             "请通过学习等通用行动向现有妖怪分配收益"}
         requested_name = params.get("name")
         if requested_name is not None and not isinstance(requested_name, str):
             return {"success": False, "error": "妖怪name必须是字符串"}
@@ -2012,8 +1953,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 return {"success": False, "error": page_error}
 
         cost = 10
-        if self.state.shards < cost:
-            return {"success": False, "error": f"创造妖怪需要{cost}碎片"}
+        if self.state.attribute_points < cost:
+            return {"success": False, "error": f"创造妖怪需要{cost}属性点"}
         all_entities = ([player] + self.state.friends + self.state.employees
                         + self.state.temp_friends + self.state.enemies)
         used_names = {entity.name for entity in all_entities}
@@ -2079,7 +2020,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 name=MONSTER_MANA_RELIC, effect=MONSTER_MANA_RELIC_EFFECT,
                 tags=["怪物偏爱"]))
         self.state.friends.append(being)
-        self.state.shards -= cost
+        self.state.attribute_points -= cost
         from .death_pages import bind_resources
         bind_resources(self.state)
         return {"success": True, "action": "造生·创造妖怪",
@@ -2089,7 +2030,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                            "new_preference": preference,
                            "preferences": list(being.preferences),
                            "signature_daowen": signature_name,
-                           "shard_cost": cost, "shards": self.state.shards,
+                           "attribute_point_cost": cost, "attribute_points": self.state.attribute_points,
                            "banner_housed": banner,
                            "banner_count": len(owned) + 1 if banner else 0,
                            "owner_pages_used": player.pages_used,
@@ -2126,7 +2067,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     # ==================== 员工经济系统（出战支援 / 工资 / 黑名单 / 解雇） ====================
     # 全局对所有[员工]生效；"还债"转化来的员工(is_debt_bound=True)独立走负债偿还轨道，不受此处约束。
 
-    WAGE_CAP = 12  # 工资上限[碎片]
+    WAGE_CAP = 12  # 工资上限[属性点]
 
     def _blacklist_departure(self, reason: str):
         """记一次员工离队(拒付工资/解雇/死亡)，累计达3触发失信黑名单"""
@@ -2395,12 +2336,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """
         return self.combat.silenced_by_mask(actor, calc)
 
-    def _pay_daowen_shard_cost(self, actor: Entity, name: str, calc: dict, x: int) -> Optional[str]:
-        """结算需要碎片支付的旧道纹代价。
+    def _pay_daowen_attribute_point_cost(self, actor: Entity, name: str, calc: dict, x: int) -> Optional[str]:
+        """结算需要属性点支付的旧道纹代价。
 
-        规则实现由 CombatEngine.pay_daowen_shard_cost 统一处理。
+        规则实现由 CombatEngine.pay_daowen_attribute_point_cost 统一处理。
         """
-        return self.combat.pay_daowen_shard_cost(actor, name, calc, x)
+        return self.combat.pay_daowen_attribute_point_cost(actor, name, calc, x)
 
     def _action_tidecall(self, params: dict, actor: Entity) -> dict:
         """开放地图道纹：选择自身周围X个可用格改为水流；仅鲛族可通行。"""
@@ -3068,7 +3009,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         # 「pre_battle + await_round_end」这种不存在的组合，继续交 round_end
         # 而被判「只能在战斗中执行」（2026-12-07 【逃离】接入后暴露）。
         self.state.combat_subphase = ""
-        return {"note": "本场战斗结束，未击败任何怪物，不产生击杀碎片奖励", "reason": reason}
+        return {"note": "本场战斗结束，未击败任何怪物，不产生击杀属性点奖励", "reason": reason}
 
     def _settle_free_crystal_cost(self, target: Entity, cost_type: str, amount: int) -> dict:
         """自由结晶：强制目标付出指定代价共计 amount。
@@ -3347,7 +3288,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     def _use_named_event_relic(self, item, params: dict,
                                   actor: Entity | None = None) -> dict:
         # 使用者按 actor 结算（缺省玩家）；个别条目涉及的
-        # 世界侧副作用（逃跑标记、[朋友]、假碎片）仍是全局状态，保持原样。
+        # 世界侧副作用（逃跑标记、[朋友]、假属性点）仍是全局状态，保持原样。
         refs = self.combat._combat_entity_refs()
         player = self.state.player if actor is None else actor
         if player is None:
@@ -3420,8 +3361,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             result.update({"friend": friend.name, "budget": budget, "mana_paid": mana_paid,
                            "mana_nominal_cost": x, "mana_payment": mana_payment})
         elif name == "假钞贴":
-            item.use(); self.state.fake_shards += 20
-            result.update({"fake_shards_gained": 20, "fake_shards": self.state.fake_shards})
+            item.use(); self.state.fake_attribute_points += 20
+            result.update({"fake_attribute_points_gained": 20, "fake_attribute_points": self.state.fake_attribute_points})
         elif name == "赤泉囊":
             if self.state.phase != GamePhase.PRE_BATTLE.value:
                 return {"success": False, "error": "赤泉囊只能在局外使用"}
@@ -3586,7 +3527,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     # 必须是"付出/得到"的实质词，不能只写一个「拒绝」：拒绝本身就是这类选项的字面。
     REJECT_BUT_PAID_KEYWORDS = (
         "失去", "生命", "血限", "枯竭", "法限", "异变", "失忆", "代价",
-        "支付", "消耗", "销毁", "献祭", "扣除", "获得", "得到", "回复", "碎片",
+        "支付", "消耗", "销毁", "献祭", "扣除", "获得", "得到", "回复", "属性点",
         "属性点", "遗物", "法术", "道纹", "残韵", "生命", "血限", "法力",
     )
 
@@ -3734,7 +3675,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "blood_limit": e.blood_limit, "current_hp": e.current_hp,
             "mana_limit": e.mana_limit, "current_mana": e.current_mana,
             "shield": e.shield, "is_flying": e.is_flying, "is_alive": e.is_alive,
-            "shards": e.shards, "shards_peak": e.shards_peak,
+            "attribute_points": e.attribute_points, "attribute_points_peak": e.attribute_points_peak,
             "is_debt_bound": e.is_debt_bound,
             # ④修复：异变是代价资源、封存前已实付——
             # 带伤续战必须带着异变续战，否则封存=免费洗白迷失进度。
@@ -3783,8 +3724,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                    blood_limit=d["blood_limit"], current_hp=d["current_hp"],
                    mana_limit=d["mana_limit"], current_mana=d["current_mana"],
                    shield=d.get("shield", 0), is_flying=d.get("is_flying", False),
-                   is_alive=d.get("is_alive", True), shards=d.get("shards", 0),
-                   shards_peak=d.get("shards_peak", max(0, int(d.get("shards", 0)))),
+                   is_alive=d.get("is_alive", True), attribute_points=d.get("attribute_points", 0),
+                   attribute_points_peak=d.get("attribute_points_peak", max(0, int(d.get("attribute_points", 0)))),
                    is_debt_bound=d.get("is_debt_bound", False))
         e.is_created_being = bool(d.get("is_created_being", False))
         e.created_by_runtime_id = d.get("created_by_runtime_id", "")
@@ -3878,7 +3819,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         return e
 
     def _serialize_full_character(self) -> dict:
-        """完整封存：玩家+队友(朋友/员工)+遗物+残韵+碎片+死者之书等级+属性点+终音法器/初拥之夜/真龙之心记录。
+        """完整封存：玩家+队友(朋友/员工)+遗物+残韵+属性点+死者之书等级+属性点+终音法器/初拥之夜/真龙之心记录。
         死斗载入时写入 opponent_relics / opponent_artifacts_owned，被动按持有者一侧各自结算。"""
         s = self.state
         return {
@@ -3886,9 +3827,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "friends": [self._serialize_entity_full(f) for f in s.friends],
             "employees": [self._serialize_entity_full(e) for e in s.employees],
             "relics": [r.to_dict() for r in s.relics],
-            "resonance": dict(s.resonance),
-            "shards": s.shards,
-            "shards_peak": s.shards_peak,
+            "resonance_core": s.resonance_core,
+            "attribute_points": s.attribute_points,
+            "attribute_points_peak": s.attribute_points_peak,
             "death_book_wisdom": list(s.death_book_wisdom),
             "death_book_legacies": [dict(entry) for entry in s.death_book_legacies],
             "attribute_points": s.attribute_points,
@@ -3919,11 +3860,11 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         if snapshot.get("player"):
             opponent_player = self._deserialize_entity_full(snapshot["player"])
             opponent_player.entity_type = "轮回者"
-            # 死斗快照顶层的碎片余额属于轮回者本体；战斗时映射到对手实体账本。
-            opponent_player.shards = int(snapshot.get("shards", opponent_player.shards))
-            opponent_player.shards_peak = max(
-                int(getattr(opponent_player, "shards_peak", 0)),
-                int(snapshot.get("shards_peak", max(0, opponent_player.shards))))
+            # 死斗快照顶层的属性点余额属于轮回者本体；战斗时映射到对手实体账本。
+            opponent_player.attribute_points = int(snapshot.get("attribute_points", opponent_player.attribute_points))
+            opponent_player.attribute_points_peak = max(
+                int(getattr(opponent_player, "attribute_points_peak", 0)),
+                int(snapshot.get("attribute_points_peak", max(0, opponent_player.attribute_points))))
             _uniquify(opponent_player)
         for f in snapshot.get("friends", []):
             _uniquify(self._deserialize_entity_full(f))
@@ -4157,11 +4098,19 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         challenger_player = self.state.player
         opponent_side = self._restore_side_from_snapshot(candidate_snapshot)
         opponent_leader = next((e for e in opponent_side if e.entity_type == "轮回者"), None)
-        # 残韵是轮回者**局外准备**的资源；封存快照顶层把主人的残韵完整记载。
-        # 守擂者同为轮回者，应带上自己真实准备的残韵（哪怕为 0），而非清空或凭空充能——
+        # 残韵核心是轮回者**局外准备**的资源；封存快照顶层把主人的核心耐久完整记载。
+        # 守擂者同为轮回者，应带上自己真实准备的核心（哪怕为 0），而非清空或凭空充能——
         # 这样「有就有，没有就没有」，才不会给没准备的对手塞残韵。
         if opponent_leader is not None:
-            opponent_leader.resonance = dict(candidate_snapshot.get("resonance") or {})
+            _core = candidate_snapshot.get("resonance_core")
+            if _core is None:
+                # 兼容旧快照：类型→数量 dict 折算成核心耐久（封顶3）。
+                _legacy = candidate_snapshot.get("resonance") or {}
+                try:
+                    _core = sum(int(v) for v in dict(_legacy).values())
+                except (TypeError, ValueError):
+                    _core = 0
+            opponent_leader.resonance_core = _core or 0
 
         self.state.enemies = opponent_side
         self.combat.clear_action_carry()
@@ -4706,7 +4655,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     SAVE_FORMAT_VERSION = 8
 
     def _migrate_legacy_daowen_status_order(self) -> None:
-        """迁移旧 pickle：补齐历史碎片峰值与道纹序列字段，优先从状态来源角色恢复道纹位置。"""
+        """迁移旧 pickle：补齐历史属性点峰值与道纹序列字段，优先从状态来源角色恢复道纹位置。"""
         state = self.state
         # 【万魂幡】更名为【煌妖幡】：仅迁移旧存档持有名，不保留旧名作为新奖励。
         for field_name in ("artifacts_owned", "artifacts", "opponent_artifacts_owned"):
@@ -4723,9 +4672,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         for _r in list(getattr(state, "relics", []) or []):
             if getattr(_r, "kind", "") == "opponent_artifact" and _r.name not in (getattr(state, "opponent_artifacts_owned", []) or []):
                 state.opponent_artifacts_owned = list(getattr(state, "opponent_artifacts_owned", []) or []) + [_r.name]
-        # 旧版 pickle 没有历史碎片峰值；只能以读档时真实余额作为可恢复的基线。
-        if "shards_peak" not in getattr(state, "__dict__", {}):
-            state.shards_peak = max(0, int(getattr(state, "shards", 0)))
+        # 旧版 pickle 没有历史属性点峰值；只能以读档时真实余额作为可恢复的基线。
+        if "attribute_points_peak" not in getattr(state, "__dict__", {}):
+            state.attribute_points_peak = max(0, int(getattr(state, "attribute_points", 0)))
         entities = [getattr(state, "player", None)]
         for field_name in ("friends", "employees", "temp_friends", "enemies", "dead_monsters"):
             entities.extend(getattr(state, field_name, []) or [])
@@ -4772,8 +4721,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             for entity in unique_entities
         }
         for entity in unique_entities:
-            if "shards_peak" not in getattr(entity, "__dict__", {}):
-                entity.shards_peak = max(0, int(getattr(entity, "shards", 0)))
+            if "attribute_points_peak" not in getattr(entity, "__dict__", {}):
+                entity.attribute_points_peak = max(0, int(getattr(entity, "attribute_points", 0)))
             owner_order = order_by_entity[id(entity)]
             for status in entity.status_effects:
                 # 旧 pickle 反序列化不会自动填充新 dataclass 字段。
@@ -4866,7 +4815,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         self.combat._bind_intercept_hooks()
         # 机制系统：事件观察者必须重新绑定到当前引擎。
         # 跨进程读档时，pickle 恢复的观察者仍持旧引擎 id，会静默失效
-        # （事件机制如焦黑发丝/洗劫·夺碎片不触发）。
+        # （事件机制如焦黑发丝/洗劫·夺属性点不触发）。
         register_combat_event_observer(self.state, self.combat)
         self.event_pool.triggered = set(restored["event_triggered"])
         self.event_pool.current = restored["event_current"]

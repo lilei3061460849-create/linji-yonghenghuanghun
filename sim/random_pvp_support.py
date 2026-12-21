@@ -110,7 +110,7 @@ def create_random_character(
         relic_name = [r.name for r in selected_relics]
         daowen_name = daowen_names
     # 兼容 PvP 双侧残韵读取：挑战者走 State 兼容账本，守擂者走 Entity 独立账本。
-    player.resonance = dict(engine.state.resonance)
+    player.resonance_core = engine.state.resonance_core
     build = {
         "name": name,
         "attribute_points": {
@@ -150,7 +150,7 @@ def assemble_duel(challenger_engine: GameEngine, defender_engine: GameEngine,
         raise RuntimeError("随机角色构建不完整")
 
     defender.name = defender.name or "随机守擂者"
-    defender.resonance = dict(defender_engine.state.resonance)
+    defender.resonance_core = defender_engine.state.resonance_core
     defender.relics = copy.deepcopy(defender_engine.state.relics)
 
     state = challenger_engine.state

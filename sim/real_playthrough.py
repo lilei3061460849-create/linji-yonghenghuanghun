@@ -511,7 +511,7 @@ def main():
                 handle_death(eng, "B%d" % b)
                 print("  Battle %d lost - stop" % b)
                 break
-            print("  post-b%d: shards=%d energy=%d" % (b, eng.state.shards, eng.state.energy))
+            print("  post-b%d: attribute_points=%d energy=%d" % (b, eng.state.attribute_points, eng.state.energy))
             resolve_all_pending(eng, "B%d_after" % b)
 
         p = eng.state.player

@@ -2,7 +2,7 @@
 高智商、高烈度、真正机制博弈的跨副本死斗推演系统：
 - 罪孽都市冠军「苏星河」：
   持有【守夜灯】、【逼债】、【点金】、【清算】、【杀伐】、【庇护】、【残韵·反转】。
-  战术核心：经济剥削、逼债削减血限、点金夺取碎片、清算剥夺全部格挡、残韵插队反转敌方再生为杀伐！
+  战术核心：经济剥削、逼债削减血限、点金夺取属性点、清算剥夺全部格挡、残韵插队反转敌方再生为杀伐！
 - 龙心谷挑战者「林渊」：
   持有【无所求】、【加害】、【裂变】、【逆鳞】、【活血】、【连击】、【杀伐】、【庇护】、【残韵·曲解】。
   战术核心：加害增伤+裂变拆分倍增、逆鳞积攒受击反噬、活血回合末自愈续航、连击多段穿透、残韵曲解篡改公式！
@@ -65,7 +65,7 @@ def run_high_iq_duel_playthrough(seed=42):
     for b in range(1, 8):
         while e1.state.energy > 0:
             missing = p1.blood_limit - p1.current_hp
-            if missing >= 15 and e1.state.shards >= 10:
+            if missing >= 15 and e1.state.attribute_points >= 10:
                 heal_amt = 24
                 e1.execute_action("pre_battle_action", {
                     "sub_action": "休整", "tier": 2,
@@ -79,24 +79,23 @@ def run_high_iq_duel_playthrough(seed=42):
                 })
             elif "再生" not in p1.dao_wen:
                 e1.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "再生"})
-            elif "曲解" not in e1.state.resonance:
+            elif e1.state.resonance_core <= 0:
                 e1.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "曲解"})
             elif "庇护" not in p1.dao_wen:
                 e1.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "庇护"})
-            elif "转换" not in e1.state.resonance:
+            elif e1.state.resonance_core <= 0:
                 e1.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "转换"})
-            elif e1.state.resonance.get("反转", 0) < 2:
+            elif e1.state.resonance_core < 2:
                 e1.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "反转"})
-            elif "加害" in p1.dao_wen and "裂变" in p1.dao_wen and "连击" not in p1.dao_wen and e1.state.shards >= 10:
+            elif "加害" in p1.dao_wen and "裂变" in p1.dao_wen and "连击" not in p1.dao_wen and e1.state.attribute_points >= 10:
                 e1.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "连击"})
             else:
-                tier, cost, pts = best_cultivate_tier(e1.state.shards)
-                spd_pts = 1 if (p1.speed_limit < 12 and pts >= 2) else 0
-                mana_pts = pts - spd_pts
-                e1.execute_action("pre_battle_action", {
-                    "sub_action": "修行", "tier": tier,
-                    "allocations": { "mana_points": mana_pts}
-                })
+                # 2026-12-21 修行已删：直接把池内属性点兑成法限/血限。
+                _pool = int(e1.state.attribute_points)
+                _mana = (_pool // 2) * 2
+                e1.execute_action("redeem_attribute_points",
+                                  {"allocations": {"blood_points": _pool - _mana,
+                                                   "mana_points": _mana}})
 
         e1.execute_action("battle_start", {"relic_choices": battle_start_relic_choices(e1)})
         while [m for m in e1.state.enemies if m.is_alive] and p1.is_alive:
@@ -105,19 +104,19 @@ def run_high_iq_duel_playthrough(seed=42):
                 if not m.is_alive:
                     continue
                 if (m.has_status("飞行") or m.is_flying) and not m.has_status("坠落") and not e1.combat._field_has_zhuiluo():
-                    if e1.state.resonance.get("反转", 0) > 0 and "坠落" not in p1.dao_wen:
+                    if e1.state.resonance_core > 0 and "坠落" not in p1.dao_wen:
                         e1.execute_action("use_resonance", {
                             "source_daowen": "飞行", "resonance_type": "反转", "target_ref": f"enemy:{idx}"
                         })
-                if "活血" in m.dao_wen and "裂变" not in p1.dao_wen and e1.state.resonance.get("曲解", 0) > 0:
+                if "活血" in m.dao_wen and "裂变" not in p1.dao_wen and e1.state.resonance_core > 0:
                     e1.execute_action("use_resonance", {
                         "source_daowen": "活血", "resonance_type": "曲解", "target_ref": f"enemy:{idx}"
                     })
-                if "伤痕" in m.dao_wen and "加害" not in p1.dao_wen and e1.state.resonance.get("转换", 0) > 0:
+                if "伤痕" in m.dao_wen and "加害" not in p1.dao_wen and e1.state.resonance_core > 0:
                     e1.execute_action("use_resonance", {
                         "source_daowen": "伤痕", "resonance_type": "转换", "target_ref": f"enemy:{idx}"
                     })
-                if "固执" in m.dao_wen and "连击" not in p1.dao_wen and e1.state.resonance.get("反转", 0) > 0:
+                if "固执" in m.dao_wen and "连击" not in p1.dao_wen and e1.state.resonance_core > 0:
                     e1.execute_action("use_resonance", {
                         "source_daowen": "固执", "resonance_type": "反转", "target_ref": f"enemy:{idx}"
                     })
@@ -184,14 +183,14 @@ def run_high_iq_duel_playthrough(seed=42):
         pre_texts = []
         while e.state.energy > 0:
             missing = p.blood_limit - p.current_hp
-            if missing >= 15 and e.state.shards >= 10:
+            if missing >= 15 and e.state.attribute_points >= 10:
                 heal_amt = 24
                 r = e.execute_action("pre_battle_action", {
                     "sub_action": "休整", "tier": 2,
                     "heal_allocations": [{"target_ref": "player:0", "amount": heal_amt}]
                 })
                 assert r["success"], r
-                pre_texts.append(f"休整2档（消耗10碎片） → 回复生命 {heal_amt} 点（生命 {p.current_hp-heal_amt}→{p.current_hp}）")
+                pre_texts.append(f"休整2档（消耗10属性点） → 回复生命 {heal_amt} 点（生命 {p.current_hp-heal_amt}→{p.current_hp}）")
             elif missing >= 6:
                 heal_amt = 8
                 r = e.execute_action("pre_battle_action", {
@@ -204,7 +203,7 @@ def run_high_iq_duel_playthrough(seed=42):
                 r = e.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "再生"})
                 assert r["success"], r
                 pre_texts.append("学习·道纹 → 习得【再生】（经反转从杀伐获得）")
-            elif "曲解" not in e.state.resonance:
+            elif e.state.resonance_core <= 0:
                 r = e.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "曲解"})
                 assert r["success"], r
                 pre_texts.append("领悟·残韵 → 获得【残韵·曲解】")
@@ -212,35 +211,33 @@ def run_high_iq_duel_playthrough(seed=42):
                 r = e.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "庇护"})
                 assert r["success"], r
                 pre_texts.append("学习·道纹 → 习得【庇护】（经曲解从再生获得）")
-            elif "转换" not in e.state.resonance:
+            elif e.state.resonance_core <= 0:
                 r = e.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "转换"})
                 assert r["success"], r
                 pre_texts.append("领悟·残韵 → 获得【残韵·转换】")
-            elif e.state.resonance.get("反转", 0) < 2:
+            elif e.state.resonance_core < 2:
                 r = e.execute_action("pre_battle_action", {"sub_action": "领悟", "resonance_type": "反转"})
                 assert r["success"], r
                 pre_texts.append("领悟·残韵 → 获得【残韵·反转】")
-            elif "加害" in p.dao_wen and "裂变" in p.dao_wen and "连击" not in p.dao_wen and e.state.shards >= 10:
+            elif "加害" in p.dao_wen and "裂变" in p.dao_wen and "连击" not in p.dao_wen and e.state.attribute_points >= 10:
                 r = e.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "连击"})
                 assert r["success"], r
                 pre_texts.append("学习·道纹 → 习得【连击】（破除固执机制）")
             else:
-                tier, cost, pts = best_cultivate_tier(e.state.shards)
-                spd_pts = 1 if (p.speed_limit < 12 and pts >= 2) else 0
-                mana_pts = pts - spd_pts
-                spd_bef = p.speed_limit
+                # 2026-12-21 修行已删：直接把池内属性点兑成法限/血限。
+                _pool = int(e.state.attribute_points)
+                _mana = (_pool // 2) * 2
                 mana_bef = p.mana_limit
-                r = e.execute_action("pre_battle_action", {
-                    "sub_action": "修行", "tier": tier,
-                    "allocations": { "mana_points": mana_pts}
-                })
+                r = e.execute_action("redeem_attribute_points",
+                                       {"allocations": {"blood_points": _pool - _mana,
+                                                        "mana_points": _mana}})
                 assert r["success"], r
-                pre_texts.append(f"修行{tier}档（消耗{cost}碎片） → 速限+{spd_pts}（{spd_bef}→{p.speed_limit}）、法限+{mana_pts*2}（{mana_bef}→{p.mana_limit}）")
+                pre_texts.append(f"兑换属性点（池{_pool}） → 法限+{_mana // 2}（{mana_bef}→{p.mana_limit}）")
 
         b_lines.append("[局外]（3精力）：")
         for i, t in enumerate(pre_texts, 1):
             b_lines.append(f"  {i}. {t}")
-        b_lines.append(f"战前：林渊（{p.current_hp}/{p.blood_limit}，法{p.mana_limit}，速{p.speed_limit}，出手{p.action_count}）｜碎片{e.state.shards}")
+        b_lines.append(f"战前：林渊（{p.current_hp}/{p.blood_limit}，法{p.mana_limit}，速{p.speed_limit}，出手{p.action_count}）｜属性点{e.state.attribute_points}")
         b_lines.append("")
 
         # 战始
@@ -272,7 +269,7 @@ def run_high_iq_duel_playthrough(seed=42):
                 if not m.is_alive:
                     continue
                 if (m.has_status("飞行") or m.is_flying) and not m.has_status("坠落") and not e.combat._field_has_zhuiluo():
-                    if e.state.resonance.get("反转", 0) > 0 and "坠落" not in p.dao_wen:
+                    if e.state.resonance_core > 0 and "坠落" not in p.dao_wen:
                         r_res = e.execute_action("use_resonance", {
                             "source_daowen": "飞行", "resonance_type": "反转", "target_ref": f"enemy:{idx}"
                         })
@@ -282,19 +279,19 @@ def run_high_iq_duel_playthrough(seed=42):
                         r_zh = e.execute_action("use_daowen", {"daowen_name": "坠落", "x": 1})
                         if r_zh.get("success"):
                             b_lines.extend(BR.format_player_action(1, p.name, r_zh))
-                if "活血" in m.dao_wen and "裂变" not in p.dao_wen and e.state.resonance.get("曲解", 0) > 0:
+                if "活血" in m.dao_wen and "裂变" not in p.dao_wen and e.state.resonance_core > 0:
                     r_res = e.execute_action("use_resonance", {
                         "source_daowen": "活血", "resonance_type": "曲解", "target_ref": f"enemy:{idx}"
                     })
                     if r_res.get("success"):
                         b_lines.append(f"  [残韵插队] 林渊发动【残韵·曲解】作用于{m.name}的【活血】→ 转化为专属道纹【裂变】（林渊永久习得【裂变】）")
-                if "伤痕" in m.dao_wen and "加害" not in p.dao_wen and e.state.resonance.get("转换", 0) > 0:
+                if "伤痕" in m.dao_wen and "加害" not in p.dao_wen and e.state.resonance_core > 0:
                     r_res = e.execute_action("use_resonance", {
                         "source_daowen": "伤痕", "resonance_type": "转换", "target_ref": f"enemy:{idx}"
                     })
                     if r_res.get("success"):
                         b_lines.append(f"  [残韵插队] 林渊发动【残韵·转换】作用于{m.name}的【伤痕】→ 转化为专属道纹【加害】（林渊永久习得【加害】）")
-                if "固执" in m.dao_wen and "连击" not in p.dao_wen and e.state.resonance.get("反转", 0) > 0:
+                if "固执" in m.dao_wen and "连击" not in p.dao_wen and e.state.resonance_core > 0:
                     r_res = e.execute_action("use_resonance", {
                         "source_daowen": "固执", "resonance_type": "反转", "target_ref": f"enemy:{idx}"
                     })
@@ -541,7 +538,7 @@ def run_high_iq_duel_playthrough(seed=42):
 >
 > 共8场。结果：8战8胜（含第8场最终死斗击败封存胜者贾希希），林渊登顶【最终的冠冕】完整封存！
 
-【开局】林渊（42[血限]/20[法限]/8[速限]，出手3次）｜20[碎片]｜遗物·无所求｜残韵·反转｜道纹·杀伐｜副本·龙心谷
+【开局】林渊（42[血限]/20[法限]/8[速限]，出手3次）｜20[属性点]｜遗物·无所求｜残韵·反转｜道纹·杀伐｜副本·龙心谷
 """
     final_md = header + "\n" + "\n".join(battle_blocks)
     with open("报告.md", "w", encoding="utf-8") as f:

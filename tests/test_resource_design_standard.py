@@ -144,7 +144,7 @@ X_EFFECT_FIELDS = {
     "corpse_copies", "creation_attack_count", "creation_attack_power",
     "creation_mana_limit", "creation_blood_limit",
     "damage", "target_damage", "others_life_loss", "total_damage", "delay_rounds", "diaoling_threshold",
-    "duration", "extend_duration", "extra_target_rounds", "fake_shards",
+    "duration", "extend_duration", "extra_target_rounds", "fake_attribute_points",
     "fragile_repeats", "freeze_count", "heal_accumulation_doublings", "hits",
     # 2026-12-07：【破碎】复制次数（每次伤害额外复制X次）、【逃离】层数（X层）。
     "damage_copy_times", "escape_layers",
@@ -154,7 +154,7 @@ X_EFFECT_FIELDS = {
     "purified_layers", "recast_max", "recast_min", "reforge_discovery_uses",
     "relic_discovery", "relic_disable", "relic_enable", "relic_names", "relic_steal",
     "revive_count",
-    "remove_status_count", "replay_numeric", "shard_burn", "shard_gain",
+    "remove_status_count", "replay_numeric", "attribute_point_burn", "attribute_point_gain",
     "share_slots", "shelter_charges", "speed_boost", "parry_charges",
     "summon_creations", "tamper_activations", "target_heal",
     "target_life_loss", "targets", "temp_hp", "transfer_daowen_count",

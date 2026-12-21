@@ -89,8 +89,9 @@ def _defender_resonance_candidates(e, ref, ent, previewer, cache):
     并让自己获得转化后的道纹。与挑战者侧 TacticalAI._resonance_candidates 同一
     哲学（对存在变化路径的敌方道纹打分，无固定表）。返回 [(score, params, desc)]。"""
     from engine.daowen import ResonanceEngine
-    stock = getattr(ent, "resonance", None) or {}
-    if not any(v > 0 for v in stock.values()):
+    # 2026-12-21 残韵合并：库存是核心耐久整数（方向不限）。
+    stock = getattr(ent, "resonance_core", 0) or 0
+    if stock <= 0:
         return []
     p = e.state.player
     if not p or not p.is_alive:
@@ -104,7 +105,7 @@ def _defender_resonance_candidates(e, ref, ent, previewer, cache):
         weight = {"damage": 1.0, "control": 0.7, "debuff": 0.6}.get(text_kind, 0.4)
         for path in ResonanceEngine.get_available_resonance(dw):
             rtype = path.get("resonance_type")
-            if not rtype or stock.get(rtype, 0) <= 0:
+            if not rtype or stock <= 0:
                 continue
             params = {"actor_ref": ref, "source_daowen": dw, "resonance_type": rtype,
                       "target_ref": "player:0"}
@@ -507,7 +508,7 @@ def run_duel_pvp(e, player_act=None, max_rounds=60, max_steps=400, log=None,
         for foe in e.state.enemies:
             if foe.entity_type == "轮回者":
                 _seed_duelist_personality(e, foe)
-    # 残韵：挑战者沿用 State.resonance（load_winner 已从快照还原其真实准备量）；
+    # 残韵：挑战者沿用 State.resonance_core（load_winner 已从快照还原其真实准备量）；
     # 守擂者在 _trigger_final_crown 也已从快照还原其真实准备量（无则 0）。
     # 一律**只使用真实准备的残韵**，绝不凭空充能——没有就是没有。
     # 挑战者用 TacticalAI 驱动（残韵+性格+变数）

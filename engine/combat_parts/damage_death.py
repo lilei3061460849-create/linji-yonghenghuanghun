@@ -1,5 +1,5 @@
 """CombatEngine 分片：伤害上下文、生命损失记录、承露、「失去生命后」统一拦截与绑定、统一死亡判定、
-血限变化、敌对伤害、_on_entity_death、造物入场、碎片/封印/洗劫等公共辅助
+血限变化、敌对伤害、_on_entity_death、造物入场、属性点/封印/洗劫等公共辅助
 
 方法体自 engine/combat.py 原样搬来（逐字节），行为与对外契约不变；
 CombatEngine 仍是唯一入口（门面类继承本 Mixin）。
@@ -1329,17 +1329,17 @@ class DamageDeathMixin:
                 result["redemption"] = redemption
         return result
 
-    def _shards_of(self, entity: Entity) -> int:
-        """实体可失去/被夺取的碎片量；假碎片优先，负债不抵消仍可支付的假碎片。"""
+    def _attribute_points_of(self, entity: Entity) -> int:
+        """实体可失去/被夺取的属性点量；假属性点优先，负债不抵消仍可支付的假属性点。"""
         if entity is self.state.player:
-            return self.state.fake_shards + max(0, self.state.shards)
-        return entity.fake_shards + max(0, entity.shards)
+            return self.state.fake_attribute_points + max(0, self.state.attribute_points)
+        return entity.fake_attribute_points + max(0, entity.attribute_points)
 
-    def _lose_shards_of(self, entity: Entity, amount: int) -> int:
-        """实体失去碎片（假碎片优先，玩家走 state.lose_shards）。返回实际失去的真碎片数。"""
+    def _lose_attribute_points_of(self, entity: Entity, amount: int) -> int:
+        """实体失去属性点（假属性点优先，玩家走 state.lose_attribute_points）。返回实际失去的真属性点数。"""
         if entity is self.state.player:
-            return self.state.lose_shards(amount)
-        return entity.lose_shards(amount)
+            return self.state.lose_attribute_points(amount)
+        return entity.lose_attribute_points(amount)
 
     def _raw_hp_loss(
         self, entity: Entity, amount: int,
@@ -1646,7 +1646,7 @@ class DamageDeathMixin:
     def _steal_one_relic(
         self, caster: Entity, target: Entity, rounds: int, relic_name: str = "",
     ) -> str:
-        """豪夺X（2026-09-28）：消耗5X碎片，夺取[目标]1件遗物持续X回合。
+        """豪夺X（2026-09-28）：消耗5X属性点，夺取[目标]1件遗物持续X回合。
         夺取期间施法者真正持有该遗物（享受其被动），目标暂时失去；回终递减回合，到期归还。
         返回被夺取的遗物名；目标无遗物可夺返回\"\"。
 
@@ -1788,17 +1788,17 @@ class DamageDeathMixin:
         return {"expired_seals": expired_seals, "returned_steals": returned}
 
     def _xijie_steal(self, caster: Entity, target: Entity, damage_amount: int) -> int:
-        """洗劫X：造成伤害时夺取[目标]等量[碎片]（假碎片优先由目标侧扣减；夺取量=min(目标碎片,伤害)）"""
+        """洗劫X：造成伤害时夺取[目标]等量[属性点]（假属性点优先由目标侧扣减；夺取量=min(目标属性点,伤害)）"""
         if damage_amount <= 0 or target is caster or not caster.has_status("洗劫"):
             return 0
-        avail = self._shards_of(target)
+        avail = self._attribute_points_of(target)
         if avail <= 0:
-            return 0  # 若[目标]没有[碎片]则夺取无效
+            return 0  # 若[目标]没有[属性点]则夺取无效
         steal = min(avail, damage_amount)
-        self._lose_shards_of(target, steal)
+        self._lose_attribute_points_of(target, steal)
         if caster is self.state.player:
-            self.state.shards += steal
+            self.state.attribute_points += steal
         else:
-            caster.shards += steal
+            caster.attribute_points += steal
         return steal
 

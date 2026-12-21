@@ -5,7 +5,7 @@
   GameState.rest_heal_bonus 字段随之删除）；
 - 每吸收一只癌变怪物获得【无限肉块】（1/1）：使用后恢复10生命，
   不计入本场癌变累计回复量；[战终]恢复80%已损耐久，向上取整；
-- 癌变怪物不产碎片；轮回者/同伴癌变直接命零、不产生奖励。
+- 癌变怪物不产属性点；轮回者/同伴癌变直接命零、不产生奖励。
 """
 import math
 
@@ -108,20 +108,20 @@ def test_meat_chunk_restores_eighty_percent_durability_at_battle_end(tmp_path):
     assert meat.current_uses == 1 and meat.max_uses == 1
 
 
-def test_cancer_monster_gives_no_shards(tmp_path):
-    """正常路径：癌变怪物不产碎片，且走永久离场通道。"""
+def test_cancer_monster_gives_no_attribute_points(tmp_path):
+    """正常路径：癌变怪物不产属性点，且走永久离场通道。"""
     engine = _engine(tmp_path)
     _setup_player(engine)
     engine.state.phase = "in_combat"
     engine.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
     engine.state.current_battle = 1
     monster, _ = _cancer_monster(engine)
-    shards_before = engine.state.shards
+    attribute_points_before = engine.state.attribute_points
 
     end = engine.execute_action("battle_end", {})
 
     assert end["success"]
-    assert engine.state.shards == shards_before
+    assert engine.state.attribute_points == attribute_points_before
     assert {entry["name"] for entry in end["result"]["removed_via_alt_path"]} == {monster.name}
 
 

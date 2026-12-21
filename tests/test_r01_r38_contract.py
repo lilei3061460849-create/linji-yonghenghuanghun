@@ -79,10 +79,10 @@ def test_r01_r10_normal_setup_debt_and_employee_without_retired_fields(tmp_path)
     })["success"]
 
     debtor = Entity("欠债者", "员工", blood_limit=30, current_hp=30,
-                    shards=-10, is_debt_bound=True, is_deployed=True)
+                    attribute_points=-10, is_debt_bound=True, is_deployed=True)
     engine.state.employees.append(debtor)
     before_blacklist = engine.state.blacklist_level
-    engine.state.shards = 10
+    engine.state.attribute_points = 10
     paid = engine.execute_action("repay_debt_employee", {"name": "欠债者"})
     assert paid["success"] and paid["result"]["departed"]
     assert engine.state.blacklist_level == before_blacklist
@@ -92,16 +92,16 @@ def test_r01_r10_boundary_converted_xiaozai_is_not_out_of_combat_daowen(tmp_path
     engine = _full_setup(_engine(tmp_path))
     player = engine.state.player
     _dw(player, "消灾")  # 模拟旧存档残留；不得因此恢复已转换的道纹入口
-    engine.state.shards = 10
+    engine.state.attribute_points = 10
     retired = engine.execute_action("use_daowen", {"daowen_name": "消灾", "x": 1})
     assert not retired["success"]
-    assert engine.state.shards == 10
+    assert engine.state.attribute_points == 10
 
     _dw(player, "杀伐")
     denied = engine.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1})
     # 默认局内，局外须条文明示；逆命筹消耗品不再占用道纹白名单。
     assert not denied["success"] and "局外发动须条文明示" in denied["error"]
-    assert engine.state.shards == 10
+    assert engine.state.attribute_points == 10
 
 
 def test_r01_r10_illegal_phase_and_missing_target_are_atomic(tmp_path):
@@ -439,15 +439,15 @@ def test_r18_r24_boundary_payment_and_random_source(tmp_path):
     engine.state.player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
     engine.state.phase = "pre_battle"
     engine.state.current_region = "罪孽都市"
-    engine.state.shards = 0
+    engine.state.attribute_points = 0
     engine.event_pool.current = "遗落的赌局"
     result = engine.execute_action("resolve_event", {
         "event": "遗落的赌局", "option_id": 1, "x": 25,
     })
     assert result["success"]
     history = engine.dice.get_history()
-    assert history and history[-1]["pool_name"] == "event_lost_gamble_shards"
-    assert engine.state.shards in (50, -50)
+    assert history and history[-1]["pool_name"] == "event_lost_gamble_attribute_points"
+    assert engine.state.attribute_points in (50, -50)
 
 
 def test_r18_r24_illegal_wrong_event_and_bad_discovery_choice(tmp_path):
@@ -520,14 +520,14 @@ def test_r25_r31_illegal_sculpture_and_live_battle_end(tmp_path):
 # R32-R38：持续语义与死斗
 
 def test_r32_r38_burn_uses_only_current_resources(tmp_path):
-    """公共字段迁移后，【烁金】仍只结算碎片，不触碰已退役的攻速面板。"""
+    """公共字段迁移后，【烁金】仍只结算属性点，不触碰已退役的攻速面板。"""
     engine = _engine(tmp_path)
     player, monster = _controlled_combat(engine)
-    monster.shards = 3
-    engine.state.shards = 0
+    monster.attribute_points = 3
+    engine.state.attribute_points = 0
     burn = DaoWenEngine.resolve("烁金", 1, target=monster, caster=player)
     engine.combat.apply_daowen_effect("烁金", burn, player, monster)
-    assert monster.shards == 0 and engine.state.shards == 0
+    assert monster.attribute_points == 0 and engine.state.attribute_points == 0
     assert not any(hasattr(monster, field) for field in (
         "speed_limit", "current_speed", "attack_count", "attack_power"))
     assert not any(hasattr(player, field) for field in (
