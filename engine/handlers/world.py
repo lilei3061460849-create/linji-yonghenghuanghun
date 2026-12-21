@@ -270,7 +270,7 @@ class WorldHandlersMixin:
     def _depart_crown_carrier(self, holder) -> None:
         """让携带冠冕的单位真正离场。
 
-        离场不是击杀：走统一离场入口（depart_battle），不产生击杀/碎片奖励，
+        离场不是击杀：走统一离场入口（depart_battle），不产生击杀/属性点奖励，
         地图单位也会随 entity.is_alive/is_departed 同步（见 _sync_world_*）。
         """
         from ..world import CROWN_NAME
@@ -288,7 +288,7 @@ class WorldHandlersMixin:
 
         "谁抢到谁带走，剩下人都死里边"——
         冠冕离场后不再重刷，留在副本里的轮回者出不来（记死因 `crown_lost`，
-        不是被谁击杀，故不走击杀/碎片结算）。
+        不是被谁击杀，故不走击杀/属性点结算）。
         """
         from ..world import CROWN_NAME
 
@@ -439,7 +439,7 @@ class WorldHandlersMixin:
         return advanced
 
     def _resolve_world_shard_pickups(self, world: WorldState) -> list[dict]:
-        """所有真实角色进入碎片资源格时各自领取；怪物与商人不拾取玩家资源点。"""
+        """所有真实角色进入属性点资源格时各自领取；怪物与商人不拾取玩家资源点。"""
         entities = ([self.state.player] if self.state.player else [])
         entities += self.state.friends + self.state.employees + self.state.temp_friends + self.state.enemies
         by_id = {entity.runtime_id: entity for entity in entities if entity is not None}
@@ -455,7 +455,7 @@ class WorldHandlersMixin:
                 continue
             location_id, location = found
             if (location.get("kind") != "resource" or not location.get("active", True)
-                    or location.get("resource_type") != "shards"):
+                    or location.get("resource_type") != "attribute_points"):
                 continue
             amount = max(0, int(location.get("amount", 0)))
             if amount <= 0:
@@ -464,20 +464,20 @@ class WorldHandlersMixin:
                 world.deactivate_location_sightings(location_id, reason="empty_resource")
                 continue
             if entity is self.state.player:
-                self.state.shards += amount
-                self.state.shards_peak = max(self.state.shards_peak, self.state.shards)
-                balance = self.state.shards
+                self.state.attribute_points += amount
+                self.state.attribute_points_peak = max(self.state.attribute_points_peak, self.state.attribute_points)
+                balance = self.state.attribute_points
             else:
-                entity.shards += amount
-                entity.shards_peak = max(entity.shards_peak, entity.shards)
-                balance = entity.shards
+                entity.attribute_points += amount
+                entity.attribute_points_peak = max(entity.attribute_points_peak, entity.attribute_points)
+                balance = entity.attribute_points
             location["active"] = False
             location["collected"] = True
             location["collected_by"] = actor.actor_id
             location["collected_turn"] = world.clock.turn
             world.deactivate_location_sightings(location_id, reason="collected")
             world.record("resource_collected", actor.actor_id, location_id=location_id,
-                         resource_type="shards", amount=amount, balance=balance,
+                         resource_type="attribute_points", amount=amount, balance=balance,
                          position=list(actor.position))
             pickups.append({"actor_id": actor.actor_id, "amount": amount,
                             "player_visible": entity is self.state.player,
@@ -552,7 +552,7 @@ class WorldHandlersMixin:
         return pickups
 
     def _resolve_world_npc_merchant_trades(self, world: WorldState) -> list[dict]:
-        """NPC轮回者偶遇商人时可用有限碎片买入一件现存遗物；每个世界回合最多成交一次。"""
+        """NPC轮回者偶遇商人时可用有限属性点买入一件现存遗物；每个世界回合最多成交一次。"""
         merchant = getattr(self.state, "merchant", None)
         if merchant is None:
             return []
@@ -598,14 +598,14 @@ class WorldHandlersMixin:
                           and not bool(getattr(relic, "is_eternal", False))), None)
             # 2026-11-01 重构1：遗物不再占死者之页，NPC 买入不再受"承载件数"拦截。
             can_buy = stock is not None
-            if can_buy and entity.shards >= price:
+            if can_buy and entity.attribute_points >= price:
                 # 固定参考价避免NPC凭空议价；库存与货币由真实实体状态原子转移。
                 merchant.relics.remove(stock)
                 entity.relics.append(stock)
-                entity.shards -= price
-                merchant.shards += price
-                merchant.shards_peak = max(int(getattr(merchant, "shards_peak", 0)),
-                                            int(merchant.shards))
+                entity.attribute_points -= price
+                merchant.attribute_points += price
+                merchant.attribute_points_peak = max(int(getattr(merchant, "attribute_points_peak", 0)),
+                                            int(merchant.attribute_points))
                 direction, traded_relic = "buy", stock
             else:
                 # NPC也可把普通遗物卖给商人；特殊怪物偏爱遗物不是可交易库存。
@@ -613,19 +613,19 @@ class WorldHandlersMixin:
                 sellable = next((relic for relic in entity.relics
                                  if relic.name not in merchant_names
                                  and not ({"怪物自带", "怪物偏爱"} & set(relic.tags or []))), None)
-                if sellable is None or merchant.shards < price:
+                if sellable is None or merchant.attribute_points < price:
                     continue
                 entity.relics.remove(sellable)
                 merchant.relics.append(sellable)
-                entity.shards += price
-                entity.shards_peak = max(int(getattr(entity, "shards_peak", 0)),
-                                         int(entity.shards))
-                merchant.shards -= price
+                entity.attribute_points += price
+                entity.attribute_points_peak = max(int(getattr(entity, "attribute_points_peak", 0)),
+                                         int(entity.attribute_points))
+                merchant.attribute_points -= price
                 direction, traded_relic = "sell", sellable
             world.record("npc_merchant_trade", actor_id,
                          merchant_actor_id=merchant_actor.actor_id,
                          direction=direction, relic_name=traded_relic.name, price=price,
-                         npc_shards=entity.shards, merchant_shards=merchant.shards)
+                         npc_attribute_points=entity.attribute_points, merchant_attribute_points=merchant.attribute_points)
             results.append({"actor_id": actor_id, "direction": direction,
                             "relic_name": traded_relic.name, "price": price})
             # 商人每回合最多完成一笔NPC交易。
@@ -872,7 +872,7 @@ class WorldHandlersMixin:
                 world.map.add_location(f"rescue_base_{index + 1}", {
                     "kind": "rest_area", "area_id": "rescue_base",
                     "name": "潮下基地" if index == 4 else "潮下基地范围",
-                    "description": "由废弃潜水舱、沉船残骸和密封管道拼成的水下基地。普通微光者在此生活，珍珠泪与碎片维持照明、过滤和药物；疫病仍在狭小舱室间蔓延。",
+                    "description": "由废弃潜水舱、沉船残骸和密封管道拼成的水下基地。普通微光者在此生活，珍珠泪与属性点维持照明、过滤和药物；疫病仍在狭小舱室间蔓延。",
                     "x": position[0], "y": position[1],
                     "discovered": False, "active": True,
                 })
@@ -920,7 +920,7 @@ class WorldHandlersMixin:
                 for monster_def in self._monster_pool_for_battle():
                     monster = make_monster_entity(monster_def)
                     assign_monster_preferences(monster, self._current_tier(), self.dice)
-                    self.combat.init_monster_shards(monster)
+                    self.combat.init_monster_attribute_points(monster)
                     self.state.enemies.append(monster)
                     spawned_monsters.append(monster)
                 # 正式地图（面积至少150格）还会生成其他真实轮回者。
@@ -1017,7 +1017,7 @@ class WorldHandlersMixin:
             available = [pos for pos in candidates if pos not in used]
             generic_event_labels = {
                 "遗忘书屋": ("遗忘书屋", "书架上的书名都已褪色，翻开后只剩下与自身有关的残页。"),
-                "祭坛": ("碎片祭坛", "祭坛中央的凹槽等待投入碎片，回报与代价都无法预知。"),
+                "祭坛": ("属性点祭坛", "祭坛中央的凹槽等待投入属性点，回报与代价都无法预知。"),
                 "猩红暴雨": ("暴雨避难点", "血色暴雨正在侵蚀街道，附近的漏雨废墟提供了暂避之处。"),
                 "无名碑林": ("无名碑林", "苔藓覆盖的石碑刻满死者执念，靠近时会产生共鸣。"),
                 "回音长廊": ("回音长廊", "破碎镜面映出此前轮回的惨死片段，尽头传来八音盒声。"),
@@ -1058,7 +1058,7 @@ class WorldHandlersMixin:
                         world.map.add_location(f"rescue_base_{cell_index + 1}", {
                             "kind": "rest_area", "area_id": "rescue_base",
                             "name": "潮下基地" if cell_index == 4 else "潮下基地范围",
-                            "description": "由废弃潜水舱、沉船残骸和密封管道拼成的水下基地。普通微光者在此生活，珍珠泪与碎片维持照明、过滤和药物；疫病仍在狭小舱室间蔓延。",
+                            "description": "由废弃潜水舱、沉船残骸和密封管道拼成的水下基地。普通微光者在此生活，珍珠泪与属性点维持照明、过滤和药物；疫病仍在狭小舱室间蔓延。",
                             "x": pos[0], "y": pos[1], "discovered": False, "active": True,
                         })
                         available.remove(pos)
@@ -1107,13 +1107,13 @@ class WorldHandlersMixin:
                     break
                 resource_roll = self.dice.auto_roll(
                     f"open_world_resource_location_{resource_index}", available,
-                    context=f"开放世界碎片资源点位置#{resource_index + 1}")
+                    context=f"开放世界属性点资源点位置#{resource_index + 1}")
                 resource_pos = tuple(resource_roll["selected"])
                 amount_roll = self.dice.auto_roll(
                     f"open_world_resource_amount_{resource_index}", list(range(5, 16)),
-                    context=f"开放世界碎片资源点储量#{resource_index + 1}")
-                world.map.add_location(f"resource_shards_{resource_index + 1}", {
-                    "kind": "resource", "name": "碎片残留", "resource_type": "shards",
+                    context=f"开放世界属性点资源点储量#{resource_index + 1}")
+                world.map.add_location(f"resource_attribute_points_{resource_index + 1}", {
+                    "kind": "resource", "name": "属性点残留", "resource_type": "attribute_points",
                     "amount": int(amount_roll["selected"]),
                     "x": resource_pos[0], "y": resource_pos[1],
                     "discovered": False, "active": True})
@@ -1166,22 +1166,22 @@ class WorldHandlersMixin:
                 location_id, location = location_entry
                 if location.get("active", True):
                     location["discovered"] = True
-                    if location.get("kind") == "resource" and location.get("resource_type") == "shards":
+                    if location.get("kind") == "resource" and location.get("resource_type") == "attribute_points":
                         amount = max(0, int(location.get("amount", 0)))
-                        self.state.shards += amount
-                        self.state.shards_peak = max(
-                            int(getattr(self.state, "shards_peak", 0)),
-                            max(0, int(self.state.shards)))
+                        self.state.attribute_points += amount
+                        self.state.attribute_points_peak = max(
+                            int(getattr(self.state, "attribute_points_peak", 0)),
+                            max(0, int(self.state.attribute_points)))
                         location["active"] = False
                         location["collected"] = True
                         location["collected_by"] = actor_id
                         location["collected_turn"] = world.clock.turn
                         world.deactivate_location_sightings(location_id, reason="collected")
                         world.record("resource_collected", actor_id, location_id=location_id,
-                                     resource_type="shards", amount=amount,
+                                     resource_type="attribute_points", amount=amount,
                                      position=[x, y])
-                        result["resource_collected"] = {"name": location.get("name", "碎片残留"),
-                                                        "shards": amount}
+                        result["resource_collected"] = {"name": location.get("name", "属性点残留"),
+                                                        "attribute_points": amount}
                     elif location.get("kind") == "consumable":
                         pickups = self._resolve_world_consumable_pickups(world)
                         result["consumables_collected"] = [p for p in pickups if p["actor_id"] == actor_id]
@@ -1463,19 +1463,19 @@ class WorldHandlersMixin:
                                        "session": "过路商人"}}
                 if target_entity is None or target_entity.entity_type != "轮回者":
                     return {"success": False, "error": "普通双边交易只支持与其他轮回者进行"}
-                offer_shards = params.get("offer_shards", 0)
-                request_shards = params.get("request_shards", 0)
+                offer_attribute_points = params.get("offer_attribute_points", 0)
+                request_attribute_points = params.get("request_attribute_points", 0)
                 give_relic = params.get("give_relic")
                 request_relic = params.get("request_relic")
                 if any(not isinstance(value, int) or isinstance(value, bool) or value < 0
-                       for value in (offer_shards, request_shards)):
-                    return {"success": False, "error": "offer_shards/request_shards必须是非负整数"}
-                if not any((offer_shards, request_shards, give_relic, request_relic)):
-                    return {"success": False, "error": "报价必须至少包含碎片或遗物；提交offer_shards/request_shards/give_relic/request_relic"}
-                if offer_shards > self.state.shards:
-                    return {"success": False, "error": "你没有足够碎片支付报价"}
-                if request_shards > target_entity.shards:
-                    return {"success": False, "error": "对方没有足够碎片支付报价"}
+                       for value in (offer_attribute_points, request_attribute_points)):
+                    return {"success": False, "error": "offer_attribute_points/request_attribute_points必须是非负整数"}
+                if not any((offer_attribute_points, request_attribute_points, give_relic, request_relic)):
+                    return {"success": False, "error": "报价必须至少包含属性点或遗物；提交offer_attribute_points/request_attribute_points/give_relic/request_relic"}
+                if offer_attribute_points > self.state.attribute_points:
+                    return {"success": False, "error": "你没有足够属性点支付报价"}
+                if request_attribute_points > target_entity.attribute_points:
+                    return {"success": False, "error": "对方没有足够属性点支付报价"}
                 player_relic = next((r for r in self.state.relics if r.name == give_relic), None) if give_relic else None
                 target_relic = next((r for r in target_entity.relics if r.name == request_relic), None) if request_relic else None
                 if give_relic and player_relic is None:
@@ -1484,11 +1484,11 @@ class WorldHandlersMixin:
                     return {"success": False, "error": f"对方没有遗物【{request_relic}】"}
                 # 2026-11-01 重构1：遗物不占页、持有不限量，交易不再因"承载满"拒绝；
                 # 对方的启用槽位若已满，新到手的遗物按停用入库即可。
-                # 默认议价基准：一件遗物按10碎片估值。目标只接受自己收到的价值不低于付出的报价。
-                value_received = offer_shards + (10 if give_relic else 0)
-                value_given = request_shards + (10 if request_relic else 0)
+                # 默认议价基准：一件遗物按10属性点估值。目标只接受自己收到的价值不低于付出的报价。
+                value_received = offer_attribute_points + (10 if give_relic else 0)
+                value_given = request_attribute_points + (10 if request_relic else 0)
                 world.record("trade_offer_made", player_id, target_actor_id=target_id,
-                             offer_shards=offer_shards, request_shards=request_shards,
+                             offer_attribute_points=offer_attribute_points, request_attribute_points=request_attribute_points,
                              give_relic=give_relic, request_relic=request_relic,
                              estimated_value_received=value_received,
                              estimated_value_given=value_given)
@@ -1501,13 +1501,13 @@ class WorldHandlersMixin:
                                        "accepted": False, "completed": False,
                                        "reason": "对方认为报价不划算；没有资产转移"}}
                 # 先计算交易后的净余额，再一次性提交。不能把交易过程中的临时中间值
-                # 记为历史峰值，否则对方先收到、再付出的同一笔碎片会凭空抬高峰值。
-                player_final_shards = self.state.shards - offer_shards + request_shards
-                target_final_shards = target_entity.shards + offer_shards - request_shards
-                self.state.shards = player_final_shards
-                target_entity.shards = target_final_shards
-                self.state.shards_peak = max(self.state.shards_peak, player_final_shards)
-                target_entity.shards_peak = max(target_entity.shards_peak, target_final_shards)
+                # 记为历史峰值，否则对方先收到、再付出的同一笔属性点会凭空抬高峰值。
+                player_final_attribute_points = self.state.attribute_points - offer_attribute_points + request_attribute_points
+                target_final_attribute_points = target_entity.attribute_points + offer_attribute_points - request_attribute_points
+                self.state.attribute_points = player_final_attribute_points
+                target_entity.attribute_points = target_final_attribute_points
+                self.state.attribute_points_peak = max(self.state.attribute_points_peak, player_final_attribute_points)
+                target_entity.attribute_points_peak = max(target_entity.attribute_points_peak, target_final_attribute_points)
                 if player_relic is not None:
                     self.state.relics.remove(player_relic)
                     target_entity.relics.append(player_relic)
@@ -1519,16 +1519,16 @@ class WorldHandlersMixin:
                     self.state.relics.append(target_relic)
                     self.state.note_relic_gained(target_relic)
                 world.record("trade_offer_accepted", target_id, proposer_actor_id=player_id,
-                             offer_shards=offer_shards, request_shards=request_shards,
+                             offer_attribute_points=offer_attribute_points, request_attribute_points=request_attribute_points,
                              give_relic=give_relic, request_relic=request_relic)
                 self.state.world_state = world.to_dict()
                 return {"success": True, "action": "world_interact",
                         "result": {"choice": "trade", "target": target.name,
                                    "accepted": True, "completed": True,
-                                   "offer_shards": offer_shards, "request_shards": request_shards,
+                                   "offer_attribute_points": offer_attribute_points, "request_attribute_points": request_attribute_points,
                                    "gave_relic": give_relic, "received_relic": request_relic,
-                                   "player_shards": self.state.shards,
-                                   "counterparty_shards": target_entity.shards}}
+                                   "player_attribute_points": self.state.attribute_points,
+                                   "counterparty_attribute_points": target_entity.attribute_points}}
 
             if choice == "attack":
                 if target.kind != "enemy":

@@ -32,7 +32,7 @@ def _combat_guard_files() -> tuple:
     拆分（见 engine/combat_parts/）后，同一批方法体分散在多个文件里，
     若只扫门面会把护栏悄悄失效——新分片必须自动纳入本元组。
     """
-    shards = tuple(sorted(
+    attribute_points = tuple(sorted(
         str(p.relative_to(_COMBAT_GUARD_ROOT.parent))
         for p in (_COMBAT_GUARD_ROOT / "combat_parts").glob("*.py")
     ))
@@ -42,7 +42,7 @@ def _combat_guard_files() -> tuple:
         str(p.relative_to(_COMBAT_GUARD_ROOT.parent))
         for p in (_COMBAT_GUARD_ROOT / "handlers").glob("*.py")
     ))
-    return (("engine/combat.py",) + shards
+    return (("engine/combat.py",) + attribute_points
             + ("engine/combat_hooks.py", "engine/api.py") + handlers)
 
 
@@ -498,14 +498,14 @@ class RuleValidator:
         return None
     
     def _check_shard_non_negative(self, state: GameState, action: dict, result: dict) -> Optional[dict]:
-        """检查碎片非负（允许负债的情况除外）"""
-        if state.shards < -50:
+        """检查属性点非负（允许负债的情况除外）"""
+        if state.attribute_points < -50:
             return {
                 "severity": "error",
-                "rule_name": "碎片负债上限",
-                "rule_text": "碎片负债不超过50",
-                "violation_description": f"碎片为{state.shards}，低于-50下限",
-                "context": {"shards": state.shards}
+                "rule_name": "属性点负债上限",
+                "rule_text": "属性点负债不超过50",
+                "violation_description": f"属性点为{state.attribute_points}，低于-50下限",
+                "context": {"attribute_points": state.attribute_points}
             }
         return None
     

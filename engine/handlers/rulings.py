@@ -55,16 +55,16 @@ class RulingHandlersMixin:
         if res.get("error"):
             return {"success": False, "error": res["error"],
                     "pages": res.get("pages"), "instruction": res.get("instruction", "")}
-        # 任意事件造成的真实碎片余额变化都立即检查动态还债线；历史峰值只在余额刷新纪录时上升。
+        # 任意事件造成的真实属性点余额变化都立即检查动态还债线；历史峰值只在余额刷新纪录时上升。
         player = self.state.player
-        peak = max(0, int(getattr(self.state, "shards_peak", 0)))
-        if player and player.is_alive and self.state.shards <= -(10 + peak):
+        peak = max(0, int(getattr(self.state, "attribute_points_peak", 0)))
+        if player and player.is_alive and self.state.attribute_points <= -(10 + peak):
             # 还债是直接吞噬/离场，不是一笔失血，也不触发失血反应。
             object.__setattr__(player, "current_hp", 0)
             player.depart_battle("还债")
             res.setdefault("applied", []).append(
-                f"{player.name}被祭坛嚼碎：碎片余额{self.state.shards}触及动态还债线-{10 + peak}")
-            res["debt_result"] = {"entity": player.name, "balance": self.state.shards,
+                f"{player.name}被祭坛嚼碎：属性点余额{self.state.attribute_points}触及动态还债线-{10 + peak}")
+            res["debt_result"] = {"entity": player.name, "balance": self.state.attribute_points,
                                   "threshold": 10 + peak, "triggered": True}
         if is_reject:
             # DM 裁定 2026-09-10（用户）：事件选拒绝选项后获得残韵——
@@ -110,7 +110,7 @@ class RulingHandlersMixin:
                 bonus = {"候选": discovery["choices"], "等待选择": True,
                          "来源": discovery["source"]}
         result_payload = {"option": opt["text"], "applied": res["applied"], "instructions": res["instructions"],
-                          "shards": self.state.shards,
+                          "attribute_points": self.state.attribute_points,
                           "player_hp": self.state.player.current_hp if self.state.player else None}
         for key in ("random", "outcome", "net_delta", "debt_result", "trade"):
             if key in res:

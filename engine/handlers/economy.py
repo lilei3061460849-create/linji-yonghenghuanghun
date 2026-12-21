@@ -69,14 +69,14 @@ def handle_repay_debt_employee(engine: Any, params: Dict[str, Any]) -> Dict[str,
                      if e.name == name and e.is_debt_bound), None)
     if employee is None:
         return {"success": False, "error": f"找不到还债员工: {name}"}
-    debt = max(0, -employee.shards)
+    debt = max(0, -employee.attribute_points)
     if debt <= 0:
         return {"success": False, "error": f"{name}当前没有未清负债"}
-    if engine.state.shards < debt:
+    if engine.state.attribute_points < debt:
         return {"success": False,
-                "error": f"必须一次付清{debt}碎片，当前只有{engine.state.shards}"}
-    engine.state.shards -= debt
-    employee.shards = 0
+                "error": f"必须一次付清{debt}属性点，当前只有{engine.state.attribute_points}"}
+    engine.state.attribute_points -= debt
+    employee.attribute_points = 0
     engine.state.employees.remove(employee)
     engine.state.pending_wage_decisions.pop(name, None)
     return {
@@ -84,7 +84,7 @@ def handle_repay_debt_employee(engine: Any, params: Dict[str, Any]) -> Dict[str,
         "action": "付清还债员工负债",
         "result": {"employee": name, "paid": debt, "departed": True,
                    "blacklist_unchanged": engine.state.blacklist_level,
-                   "shards": engine.state.shards},
+                   "attribute_points": engine.state.attribute_points},
     }
 
 
@@ -96,12 +96,12 @@ def handle_pay_employee_wage(engine: Any, params: Dict[str, Any]) -> Dict[str, A
     if wage is None:
         return {"success": False, "error": f"{name}当前没有待决的工资结算（未部署/未存活/已决策过）"}
     if decision == "pay":
-        if engine.state.shards < wage:
-            return {"success": False, "error": f"碎片不足，需要{wage}，当前{engine.state.shards}，无法支付，请改为提交 refuse"}
-        engine.state.shards -= wage
+        if engine.state.attribute_points < wage:
+            return {"success": False, "error": f"属性点不足，需要{wage}，当前{engine.state.attribute_points}，无法支付，请改为提交 refuse"}
+        engine.state.attribute_points -= wage
         engine.state.pending_wage_decisions[name] = None
         return {"success": True, "action": "支付工资",
-                "result": {"employee": name, "wage_paid": wage, "shards": engine.state.shards}}
+                "result": {"employee": name, "wage_paid": wage, "attribute_points": engine.state.attribute_points}}
     elif decision == "refuse":
         engine.state.pending_wage_decisions[name] = None
         emp = next((e for e in engine.state.employees if e.name == name), None)

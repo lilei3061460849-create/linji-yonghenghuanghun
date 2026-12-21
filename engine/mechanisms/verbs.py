@@ -184,54 +184,54 @@ def _verb_mana(combat, spec, ctx):
     return {"delta": 0, "gained": 0, "lost": 0, "current_mana": target.current_mana}
 
 
-def _verb_shards(combat, spec, ctx):
-    """碎片统一增减动词（2026-10-03 迁移【逼债】时新增；【逼债】虽已于
-    2026-10-13 删除，动词作为通用碎片口径保留；见机制迁移台账）。
+def _verb_attribute_points(combat, spec, ctx):
+    """属性点统一增减动词（2026-10-03 迁移【逼债】时新增；【逼债】虽已于
+    2026-10-13 删除，动词作为通用属性点口径保留；见机制迁移台账）。
 
     语义 = 旧 F2 逼债块的字面约定（逐字复刻，不改数值）：
       - delta < 0（失去 X）：
-          * 可支付量（`_shards_of`：假碎片 + max(0, 真碎片)）够 → 走统一扣除
-            `_lose_shards_of`（玩家走 state.lose_shards，其余走 entity.lose_shards）；
-          * 不够 → **假碎片优先**扣完，差额从真碎片里扣（允许扣成负数=负债）。
-            旧口径的「负债不抵消仍可支付的假碎片」正是这一步的产物。
-      - delta > 0（获得 X）：真碎片 +X（玩家走 state.shards，其余走 entity.shards）。
-    返回 {delta, lost, gained, paid, shards_now, debt}；负债口径 debt = max(0, -shards_now)。
+          * 可支付量（`_attribute_points_of`：假属性点 + max(0, 真属性点)）够 → 走统一扣除
+            `_lose_attribute_points_of`（玩家走 state.lose_attribute_points，其余走 entity.lose_attribute_points）；
+          * 不够 → **假属性点优先**扣完，差额从真属性点里扣（允许扣成负数=负债）。
+            旧口径的「负债不抵消仍可支付的假属性点」正是这一步的产物。
+      - delta > 0（获得 X）：真属性点 +X（玩家走 state.attribute_points，其余走 entity.attribute_points）。
+    返回 {delta, lost, gained, paid, attribute_points_now, debt}；负债口径 debt = max(0, -attribute_points_now)。
     """
     target = spec["target"]
     delta = int(spec.get("delta", spec.get("amount", 0)))
     is_player = target is combat.state.player
     if delta > 0:
         if is_player:
-            combat.state.shards += delta
-            now = combat.state.shards
+            combat.state.attribute_points += delta
+            now = combat.state.attribute_points
         else:
-            target.shards += delta
-            now = target.shards
+            target.attribute_points += delta
+            now = target.attribute_points
         return {"delta": delta, "lost": 0, "gained": delta, "paid": True,
-                "shards_now": now, "debt": max(0, -now)}
+                "attribute_points_now": now, "debt": max(0, -now)}
     if delta == 0:
         return {"delta": 0, "lost": 0, "gained": 0, "paid": True,
-                "shards_now": (combat.state.shards if is_player else target.shards), "debt": 0}
+                "attribute_points_now": (combat.state.attribute_points if is_player else target.attribute_points), "debt": 0}
 
     need = -delta
-    if combat._shards_of(target) >= need:
-        lost = combat._lose_shards_of(target, need)
-        now = combat.state.shards if is_player else target.shards
+    if combat._attribute_points_of(target) >= need:
+        lost = combat._lose_attribute_points_of(target, need)
+        now = combat.state.attribute_points if is_player else target.attribute_points
         return {"delta": -lost, "lost": lost, "gained": 0, "paid": True,
-                "shards_now": now, "debt": max(0, -now)}
-    # 无力支付：假碎片优先，差额记负债（真碎片扣负）
+                "attribute_points_now": now, "debt": max(0, -now)}
+    # 无力支付：假属性点优先，差额记负债（真属性点扣负）
     if is_player:
-        use_fake = min(combat.state.fake_shards, need)
-        combat.state.fake_shards -= use_fake
-        combat.state.shards -= (need - use_fake)
-        now = combat.state.shards
+        use_fake = min(combat.state.fake_attribute_points, need)
+        combat.state.fake_attribute_points -= use_fake
+        combat.state.attribute_points -= (need - use_fake)
+        now = combat.state.attribute_points
     else:
-        use_fake = min(target.fake_shards, need)
-        target.fake_shards -= use_fake
-        target.shards -= (need - use_fake)
-        now = target.shards
+        use_fake = min(target.fake_attribute_points, need)
+        target.fake_attribute_points -= use_fake
+        target.attribute_points -= (need - use_fake)
+        now = target.attribute_points
     return {"delta": -need, "lost": use_fake + (need - use_fake), "gained": 0, "paid": False,
-            "shards_now": now, "debt": max(0, -now)}
+            "attribute_points_now": now, "debt": max(0, -now)}
 
 
 def _verb_depart(combat, spec, ctx):
@@ -255,7 +255,7 @@ register_verb("rounds", _verb_rounds)
 register_verb("shield", _verb_shield)
 register_verb("mutation", _verb_mutation)
 register_verb("mana", _verb_mana)
-register_verb("shards", _verb_shards)
+register_verb("attribute_points", _verb_attribute_points)
 register_verb("depart", _verb_depart)
 register_verb("execute", _verb_execute)
 

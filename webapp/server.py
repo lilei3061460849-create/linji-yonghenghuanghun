@@ -215,8 +215,8 @@ def _player_view(engine: GameEngine) -> dict[str, Any] | None:
         "hp_limit": player.blood_limit,
         "mana": player.current_mana,
         "mana_limit": player.mana_limit,
-        "shards": engine.state.shards,
-        "fake_shards": engine.state.fake_shards,
+        "attribute_points": engine.state.attribute_points,
+        "fake_attribute_points": engine.state.fake_attribute_points,
         "attribute_points": engine.state.attribute_points,
         "resonance_core": engine.state.resonance_core,
         "region": engine.state.current_region,
@@ -627,11 +627,11 @@ def _install(prepared: dict[str, Any]) -> dict[str, Any]:
 _DEBUG_ENTITY_INT_FIELDS = (
     "blood_limit", "current_hp", "mana_limit", "current_mana",
     "actions_used_this_round",
-    "shield", "shards", "fake_shards",
+    "shield", "attribute_points", "fake_attribute_points",
 )
 _DEBUG_ENTITY_BOOL_FIELDS = ("is_alive", "is_departed")
 _DEBUG_GLOBAL_INT_FIELDS = (
-    "current_round", "current_battle", "shards", "fake_shards",
+    "current_round", "current_battle", "attribute_points", "fake_attribute_points",
 )
 
 

@@ -708,9 +708,9 @@ class Entity:
     chenglu_paid: int = 0       # 本场已按此兑换过的生命总额（每10一档，战始归零）
 
     # 多路径胜利追踪
-    shards_peak: int = 0          # 本局历史最高真实碎片余额 M，只升不降
-    shards: int = 0              # 怪物自带碎片（罪孽都市）/ 负值表示负债（还债）
-    fake_shards: int = 0         # 假碎片（罪孽都市：假钞产出；战斗中失去碎片时优先失去假碎片）
+    attribute_points_peak: int = 0          # 本局历史最高真实属性点余额 M，只升不降
+    attribute_points: int = 0              # 怪物自带属性点（罪孽都市）/ 负值表示负债（还债）
+    fake_attribute_points: int = 0         # 假属性点（罪孽都市：假钞产出；战斗中失去属性点时优先失去假属性点）
     total_healed: int = 0        # 累计受到的恢复量（癌变；含过量部分，按原值计，双倍机制已删）
     is_sculptured: bool = False  # 已化为雕塑（连续两个回终法力为0）
     is_proliferated: bool = False  # 已被癌变吸收进死者之书（旧名 增生，已统一为 癌变；保留字段名兼容）
@@ -723,19 +723,19 @@ class Entity:
     # 夺取期间归夺取方（caster）持有并触发被动；[回终] -1，归零归还原持有者。
     stolen_relics: dict = field(default_factory=dict)
 
-    def lose_shards(self, amount: int) -> int:
-        """失去碎片（假碎片优先，余额不足则不足额损失）。返回实际失去的真碎片数。"""
+    def lose_attribute_points(self, amount: int) -> int:
+        """失去属性点（假属性点优先，余额不足则不足额损失）。返回实际失去的真属性点数。"""
         amount = max(0, amount)
-        use_fake = min(self.fake_shards, amount)
-        self.fake_shards -= use_fake
+        use_fake = min(self.fake_attribute_points, amount)
+        self.fake_attribute_points -= use_fake
         real = amount - use_fake
-        self.shards -= real
+        self.attribute_points -= real
         return real
 
     def depart_battle(self, reason: str):
         """统一【离场】入口：任何使角色脱离本场战斗的特殊事件都必须调用此方法。
 
-        离场不是击杀：is_alive 置 False 仅表示脱离战场，不产生[碎片]奖励；
+        离场不是击杀：is_alive 置 False 仅表示脱离战场，不产生[属性点]奖励；
         奖励与分类逻辑可读取 departure_reason。新增特殊事件只需调用本方法，
         无须改动任何战斗胜利判定。
         """
@@ -813,7 +813,7 @@ class Entity:
 
     # 血誓戒：本回合是否已经触发过"首次主动支付生命"奖励（回始归零）
     blood_oath_used_this_round: bool = False
-    # [战始]时的血限快照，用于击杀碎片按战始血限结算（增殖等战斗中改变血限不影响此值）
+    # [战始]时的血限快照，用于击杀属性点按战始血限结算（增殖等战斗中改变血限不影响此值）
     battle_start_blood_limit: int = 0
     # 轮回者按开局分配和修行记账；无分配记录的实体及旧档按两维折算。
     earned_attribute_points: int | None = None
@@ -845,9 +845,9 @@ class Entity:
     def __post_init__(self):
         # 旧面板、旧封存字典与直接构造共用的术语迁移；不追溯修改其它面板字段。
         self.entity_type = normalize_entity_type(self.entity_type)
-        # 每个实体的本局历史最高碎片余额至少包含其初始真实余额。
+        # 每个实体的本局历史最高属性点余额至少包含其初始真实余额。
         # 不能只依赖 __setattr__：dataclass 构造与旧存档恢复路径都要满足同一不变量。
-        self.shards_peak = max(0, int(self.shards_peak), int(self.shards))
+        self.attribute_points_peak = max(0, int(self.attribute_points_peak), int(self.attribute_points))
         if self.battle_start_blood_limit == 0:
             self.battle_start_blood_limit = self.blood_limit
         # 每个怪物出厂自带【痛苦的偏爱】，覆盖工厂、手造与读档全部构造路径。
@@ -991,7 +991,7 @@ class Entity:
             value = old + (value - old) * 2
         # 只在最终真实余额变化时更新历史峰值；该逻辑必须位于实际生效的
         # __setattr__ 中，不能被后续生命/面板同步钩子覆盖。
-        if name == "shards_peak" and old is not None:
+        if name == "attribute_points_peak" and old is not None:
             value = max(int(value), int(old))
         object.__setattr__(self, name, value)
         # 上限本身被调低（弱化/血限削减…）时，**下压当前值仍由既有
@@ -999,9 +999,9 @@ class Entity:
         # `clamp_immortal_body`、弱化的 rollback_scoped_sources 等）——那些地方
         # 需要按顺序登记"失去生命前/后"上下文，若在这里抢先下压会吞掉
         # 失去生命的触发窗口（`test_after_life_lost_fires_on_blood_limit_pressure`）。
-        if name == "shards" and "shards_peak" in self.__dict__:
-            if int(value) > int(self.__dict__.get("shards_peak", 0)):
-                object.__setattr__(self, "shards_peak", int(value))
+        if name == "attribute_points" and "attribute_points_peak" in self.__dict__:
+            if int(value) > int(self.__dict__.get("attribute_points_peak", 0)):
+                object.__setattr__(self, "attribute_points_peak", int(value))
         if name == "current_hp" and old is not None and value < old:
             self._fire_hp_loss(old, value)
     def _fire_hp_loss(self, old: int, new: int) -> None:
@@ -1138,10 +1138,10 @@ class Entity:
 
     @property
     def acquired_daowen(self) -> dict:
-        """后天道纹（占死者之页、计入命零碎片公式的那部分）。
+        """后天道纹（占死者之页、计入命零属性点公式的那部分）。
 
-        先天道纹（BIRTH_DAOWEN）出生自带：不占死者之页，也不计入命零碎片的
-        "道纹数×5"（2026-12-01 用户裁定）。页数/容量/碎片三处都只认
+        先天道纹（BIRTH_DAOWEN）出生自带：不占死者之页，也不计入命零属性点的
+        "道纹数×5"（2026-12-01 用户裁定）。页数/容量/属性点三处都只认
         gamedata.non_page_daowen 这份名单。
         """
         skip = non_page_daowen()
@@ -1651,9 +1651,9 @@ class Entity:
             "has_retreated": self.has_retreated,
             "battle_start_blood_limit": self.battle_start_blood_limit,
             "deployed_at_round": self.deployed_at_round,
-            "shards": self.shards,
-            "shards_peak": self.shards_peak,
-            "fake_shards": self.fake_shards,
+            "attribute_points": self.attribute_points,
+            "attribute_points_peak": self.attribute_points_peak,
+            "fake_attribute_points": self.fake_attribute_points,
             "total_healed": self.total_healed,
             "mutation_count": self.mutation_count,
             "no_action_rounds": self.no_action_rounds,
@@ -1772,33 +1772,33 @@ class GameState:
     personality_traits: dict[str, dict] = field(default_factory=dict)
     
     # 资源
-    shards_peak: int = 0        # 玩家本局历史最高真实碎片余额 M，只升不降
-    shards: int = 20            # 碎片
-    fake_shards: int = 0        # 假碎片（罪孽都市假钞X产出；战斗中失去碎片时优先失去假碎片）
+    attribute_points_peak: int = 0        # 玩家本局历史最高真实属性点余额 M，只升不降
+    attribute_points: int = 20            # 属性点
+    fake_attribute_points: int = 0        # 假属性点（罪孽都市假钞X产出；战斗中失去属性点时优先失去假属性点）
 
     def __setattr__(self, name, value):
-        if name == "shards_peak" and "shards_peak" in self.__dict__:
-            value = max(int(value), int(self.__dict__.get("shards_peak", 0)))
+        if name == "attribute_points_peak" and "attribute_points_peak" in self.__dict__:
+            value = max(int(value), int(self.__dict__.get("attribute_points_peak", 0)))
         object.__setattr__(self, name, value)
-        if name == "shards" and "shards_peak" in self.__dict__:
-            if int(value) > int(self.__dict__.get("shards_peak", 0)):
-                object.__setattr__(self, "shards_peak", int(value))
-        # 玩家真实碎片余额存于 GameState；镜像同步峰值，避免状态快照出现两套玩家峰值。
-        if name in {"shards", "shards_peak", "player"} and "shards_peak" in self.__dict__:
+        if name == "attribute_points" and "attribute_points_peak" in self.__dict__:
+            if int(value) > int(self.__dict__.get("attribute_points_peak", 0)):
+                object.__setattr__(self, "attribute_points_peak", int(value))
+        # 玩家真实属性点余额存于 GameState；镜像同步峰值，避免状态快照出现两套玩家峰值。
+        if name in {"attribute_points", "attribute_points_peak", "player"} and "attribute_points_peak" in self.__dict__:
             player = self.__dict__.get("player")
-            if player is not None and hasattr(player, "shards_peak"):
-                peak = max(int(self.__dict__.get("shards_peak", 0)),
-                           int(getattr(player, "shards_peak", 0)))
-                object.__setattr__(self, "shards_peak", peak)
-                object.__setattr__(player, "shards_peak", peak)
+            if player is not None and hasattr(player, "attribute_points_peak"):
+                peak = max(int(self.__dict__.get("attribute_points_peak", 0)),
+                           int(getattr(player, "attribute_points_peak", 0)))
+                object.__setattr__(self, "attribute_points_peak", peak)
+                object.__setattr__(player, "attribute_points_peak", peak)
 
-    def lose_shards(self, amount: int) -> int:
-        """玩家失去碎片（假碎片优先）。返回实际失去的真碎片数。"""
+    def lose_attribute_points(self, amount: int) -> int:
+        """玩家失去属性点（假属性点优先）。返回实际失去的真属性点数。"""
         amount = max(0, amount)
-        use_fake = min(self.fake_shards, amount)
-        self.fake_shards -= use_fake
+        use_fake = min(self.fake_attribute_points, amount)
+        self.fake_attribute_points -= use_fake
         real = amount - use_fake
-        self.shards -= real
+        self.attribute_points -= real
         return real
     
     # 遗物与消耗品
@@ -2029,9 +2029,8 @@ class GameState:
     # 旧 pickle 兼容字段；【真理】冷却现存于 DaoWenInstance.cooldown_remaining。
     truth_eye_cooldown: int = 0
 
-    
-    # 属性点
-    attribute_points: int = 0
+
+    # 属性点（唯一货币池：开局预算余额＋命零转移＋事件/遗物收益；可兑血限/法限）
     allocated_blood: int = 0     # 已分配血限（从属性点）
     
     # ---- 血族遗物视图：仍属遗物的血族项目由 relics 作为唯一事实源 ----
@@ -2602,9 +2601,9 @@ class GameState:
             "world_enemy_reserve": [e.to_dict() for e in getattr(self, "world_enemy_reserve", [])],
             "world_encounter_entities": [e.to_dict() for e in getattr(self, "world_encounter_entities", [])],
             "world_encounter_id": getattr(self, "world_encounter_id", ""),
-            "shards": self.shards,
-            "shards_peak": self.shards_peak,
-            "fake_shards": self.fake_shards,
+            "attribute_points": self.attribute_points,
+            "attribute_points_peak": self.attribute_points_peak,
+            "fake_attribute_points": self.fake_attribute_points,
             "blacklist_level": self.blacklist_level,
             "is_blacklisted": self.is_blacklisted,
             "pending_wage_decisions": self.pending_wage_decisions,
@@ -2743,7 +2742,7 @@ class GameState:
         DM裁定：战斗胜利＝敌方全部角色【命零】或【永久离场】。
         永久离场事件（雕塑/癌变/还债/救赎/逃跑及未来新增）经
         Entity.depart_battle() 记为离场；【封印】暂离队列单独阻塞战终。
-        永久离场不视为击杀、不产碎片（分类见 battle_end 读取 departure_reason）。
+        永久离场不视为击杀、不产属性点（分类见 battle_end 读取 departure_reason）。
         """
         return enemy.is_alive and not enemy.is_departed
 

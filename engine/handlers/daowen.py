@@ -284,7 +284,7 @@ class DaowenHandlersMixin:
                     "error": f"失忆{calc.get('cost', 0)}无法支付：{actor.name}仅持有{len(actor.dao_wen)}种道纹"}
         if int(calc.get("forget_daowen") or 0) > 0:
             # 失忆必须显式选纹，严禁按持有顺序替玩家代选。
-            # 校验放在任何支付之前——不合法的选择不扣法力、不扣碎片、不消耗出手。
+            # 校验放在任何支付之前——不合法的选择不扣法力、不扣属性点、不消耗出手。
             try:
                 calc["forget_daowen_names"] = self.combat.resolve_forget_daowen(
                     actor, name, int(calc["forget_daowen"]), params.get("forget_daowen"))
@@ -338,7 +338,7 @@ class DaowenHandlersMixin:
                     ]
 
         if name == "豪夺":
-            # 无可夺遗物必须在**扣费前**中止，禁止吞掉5X碎片空放；
+            # 无可夺遗物必须在**扣费前**中止，禁止吞掉5X属性点空放；
             # 多件可夺时玩家必须显式提交 relic_name（唯一候选才允许省略）。
             if target is actor:
                 return {"success": False,
@@ -559,7 +559,7 @@ class DaowenHandlersMixin:
                 self.combat.commit_actual_selections(
                     actor, selections, actual_selection_count)
 
-        # 行动预算必须在法力/碎片等资源支付前校验；真正扣账仍在支付后统一提交。
+        # 行动预算必须在法力/属性点等资源支付前校验；真正扣账仍在支付后统一提交。
         if self.state.phase == "in_combat":
             action_cost = 0 if name == "召唤" else (2 * x if name == "聚能" else 1)
             budget_error = self.combat.validate_action_budget(
@@ -587,12 +587,12 @@ class DaowenHandlersMixin:
         if mana_error:
             return {"success": False, "error": mana_error}
 
-        # 碎片类主动道纹代价预检与支付
-        shard_error = self._pay_daowen_shard_cost(actor, name, calc, x)
+        # 属性点类主动道纹代价预检与支付
+        shard_error = self._pay_daowen_attribute_point_cost(actor, name, calc, x)
         if shard_error:
             return {"success": False, "error": shard_error}
 
-        # 自定义道纹：法力以外的代价（生命/血限/法限/异变/碎片/冷却…）在占出手前支付，
+        # 自定义道纹：法力以外的代价（生命/血限/法限/异变/属性点/冷却…）在占出手前支付，
         # 付不起就当次发动失败、不消耗出手（与内建道纹同一口径）。
         if calc.get("custom_effects") is not None:
             custom_cost_error = custom_resources.pay_custom_cost(

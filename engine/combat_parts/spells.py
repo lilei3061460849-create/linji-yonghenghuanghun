@@ -108,7 +108,7 @@ class SpellReactionMixin:
     # 「目标发动道纹前」反应窗口**（反应链只允许一层）：
     #   主动施法（cast）走 CAST_STEP_POLICY：与 use_daowen 完全同口径；
     #   事件型法术（反应/道纹前/全局）走 EVENT_STEP_POLICY：一步照常按
-    #   "发动道纹"的前置环节结算（飞行/缄默面具/施法者死亡/碎片代价），
+    #   "发动道纹"的前置环节结算（飞行/缄默面具/施法者死亡/属性点代价），
     #   但不再开新窗口，避免 A→B→A 无限递归。
     CAST_STEP_POLICY = SpellStepPolicy(declares_daowen=True,
                                        allow_trigger_reactions=True,
@@ -733,36 +733,36 @@ class SpellReactionMixin:
         return bool(self.state.side_has(actor, "缄默面具")
                     and calc.get("cost_type") not in (None, "", "消耗"))
 
-    def pay_daowen_shard_cost(self, actor: Entity, name: str, calc: dict,
+    def pay_daowen_attribute_point_cost(self, actor: Entity, name: str, calc: dict,
                               x: int) -> Optional[str]:
-        """现役道纹的碎片支付（的口径）。
+        """现役道纹的属性点支付（的口径）。
 
-        - 支付[碎片]的额度 = 真碎片 + 假碎片；实际扣除**先假后真**，
-          与"失去碎片"的优先序一致。假碎片因此不再是"支付通道里不存在的钱"。
-        - [假碎片]代价仍然只能由假碎片池承担（那是它自己的资源类型）。
-        - 两种代价同时存在时先付[假碎片]，再付[碎片]（碎片池会吃掉剩余假碎片），
+        - 支付[属性点]的额度 = 真属性点 + 假属性点；实际扣除**先假后真**，
+          与"失去属性点"的优先序一致。假属性点因此不再是"支付通道里不存在的钱"。
+        - [假属性点]代价仍然只能由假属性点池承担（那是它自己的资源类型）。
+        - 两种代价同时存在时先付[假属性点]，再付[属性点]（属性点池会吃掉剩余假属性点），
           并在任何扣款之前做完合计校验，避免"付了一半再报错"。
         """
-        real_need = int(calc.get("cost_real_shards", 0) or 0)
-        fake_need = int(calc.get("cost_fake_shards", 0) or 0)
-        # 【买命】等走通用【碎片】口径（cost_shards）：额度＝真＋假、先扣假。
-        universal_need = int(calc.get("cost_shards", 0) or 0)
+        real_need = int(calc.get("cost_real_attribute_points", 0) or 0)
+        fake_need = int(calc.get("cost_fake_attribute_points", 0) or 0)
+        # 【买命】等走通用【属性点】口径（cost_attribute_points）：额度＝真＋假、先扣假。
+        universal_need = int(calc.get("cost_attribute_points", 0) or 0)
         if real_need <= 0 and fake_need <= 0 and universal_need <= 0:
             return None
         fake_avail = max(0, int(getattr(self.state if actor is self.state.player else actor,
-                                        "fake_shards", 0) or 0))
+                                        "fake_attribute_points", 0) or 0))
         real_avail = max(0, int(getattr(self.state if actor is self.state.player else actor,
-                                        "shards", 0) or 0))
+                                        "attribute_points", 0) or 0))
         if fake_need > fake_avail:
-            return (f"{actor.name}无法完整承担假碎片{fake_need}"
+            return (f"{actor.name}无法完整承担假属性点{fake_need}"
                     f"（可支付{fake_avail}）")
         shard_capacity = max(0, fake_avail - fake_need) + real_avail
         if real_need + universal_need > shard_capacity:
             need_total = real_need + universal_need
-            return (f"{actor.name}无法完整承担碎片{need_total}"
-                    f"（可支付{shard_capacity}：真碎片{real_avail}＋假碎片"
+            return (f"{actor.name}无法完整承担属性点{need_total}"
+                    f"（可支付{shard_capacity}：真属性点{real_avail}＋假属性点"
                     f"{max(0, fake_avail - fake_need)}）")
-        for resource, need in (("假碎片", fake_need), ("碎片", real_need + universal_need)):
+        for resource, need in (("假属性点", fake_need), ("属性点", real_need + universal_need)):
             if need <= 0:
                 continue
             try:
@@ -774,8 +774,8 @@ class SpellReactionMixin:
             except ValueError as exc:
                 return str(exc)
         if universal_need > 0:
-            # 通用【碎片】口径已在法术前置里付清，效果层不得再扣一次。
-            calc["_shards_prepaid"] = True
+            # 通用【属性点】口径已在法术前置里付清，效果层不得再扣一次。
+            calc["_attribute_points_prepaid"] = True
         return None
 
     def pay_daowen_mana(self, caster: Entity, calc: dict, target: Entity) -> tuple[int, Optional[str]]:
@@ -807,8 +807,8 @@ class SpellReactionMixin:
 
         顺序与 use_daowen 完全一致：
           目标可选中（飞行） → 缄默面具 → 「目标发动道纹前」反应 → 施法者死亡。
-        资源（法力/碎片）由调用方紧跟其后支付，判定口径同样唯一
-        （pay_daowen_mana / pay_daowen_shard_cost）。
+        资源（法力/属性点）由调用方紧跟其后支付，判定口径同样唯一
+        （pay_daowen_mana / pay_daowen_attribute_point_cost）。
 
         返回 (early: StepResult|None, trigger_logs: list[dict])。
         """
@@ -1143,8 +1143,8 @@ class SpellReactionMixin:
                 trigger_spell_logs=trigger_logs, selection_result=selection_result,
                 selection_results=list(selection_results), iteration=iteration)
 
-        # --- 碎片代价（衍生【买命】真碎片／【买命】假碎片独立通道） ---
-        shard_error = self.pay_daowen_shard_cost(caster, daowen, calc, x)
+        # --- 属性点代价（衍生【买命】真属性点／【买命】假属性点独立通道） ---
+        shard_error = self.pay_daowen_attribute_point_cost(caster, daowen, calc, x)
         if shard_error:
             return StepResult(
                 status=StepStatus.INTERRUPTED, daowen=daowen, x=x,

@@ -184,7 +184,7 @@ SYSTEM_PROMPT = """你是第四宇宙游戏的AI玩家。你的任务是根据�
 - 阴阳X：支付X点法力，对[目标]造成X次0～∞伤害，总和≤X²；未指定时每击X。
 - 聚能／召唤是资源转换（出手→法力、法力→造物），不直接改变战场：只在多出来的法力／单位能在本场
   兑现为击杀或保命时才用，否则先把出手打成伤害
-- 先天道纹不占死者之页、不计入命零碎片；击杀奖励只按目标的后天道纹数计
+- 先天道纹不占死者之页、不计入命零属性点；击杀奖励只按目标的后天道纹数计
 
 法术（现行架构，2026-10）：
 - 你决定**提交什么**，引擎决定**如何执行**：结算时按当时的真实状态逐步执行
@@ -205,7 +205,7 @@ SYSTEM_PROMPT = """你是第四宇宙游戏的AI玩家。你的任务是根据�
 战斗决策要点：
 - 提交前先看自己的致死进度（迷失/癌变/凡庸）与法力，不要把动作打到阈值上自爆
 - 法力是**一场战斗一池**：消耗后不会自动回填（聚能除外），法力型道纹的取舍要看整场续航
-- 资源（法力/碎片/代价承受力）是稀缺的，优先使用能改变局势的道纹，不要无脑输出；
+- 资源（法力/属性点/代价承受力）是稀缺的，优先使用能改变局势的道纹，不要无脑输出；
   允许冒险（赌一把/低血强杀），但要清楚代价
 
 副本默认入口：
@@ -431,7 +431,7 @@ class DeepSeekBackend(AIBackend):
 # 遗物 → 它能把哪类代价/资源转化为收益（读效果文本判定，不写死遗物名单）
 _RELIC_SYNERGY_KEYS = (
     ("生命", ("生命",)),
-    ("碎片", ("碎片",)),
+    ("属性点", ("属性点",)),
     ("残韵", ("残韵",)),
     ("异变", ("异变",)),
 )
@@ -453,8 +453,8 @@ def _relic_synergy_tags(relics) -> set:
 
 
 # 道纹 cost_type → 对应的资源标签（与遗物标签同一命名空间）
-_COST_TO_TAG = {"生命": "生命", "碎片": "碎片",
-                "假碎片": "碎片", "异变": "异变"}
+_COST_TO_TAG = {"生命": "生命", "属性点": "属性点",
+                "假属性点": "属性点", "异变": "异变"}
 
 
 def _region_cost_tags(region: str) -> set:
@@ -504,7 +504,7 @@ class PlaceholderBackend(AIBackend):
         
         inner = state.get("state", {})
         if inner.get("pending_redemption"):
-            return AIDecision("resolve_redemption", {"option": 2}, "默认终结救赎（等同击杀：战终按命零产碎片）")
+            return AIDecision("resolve_redemption", {"option": 2}, "默认终结救赎（等同击杀：战终按命零产属性点）")
         if phase == "setup":
             relic_choices = inner.get("pending_relic_choices") or []
             if relic_choices:
@@ -547,9 +547,9 @@ class PlaceholderBackend(AIBackend):
                         "relic_choices": battle_start_relic_choices(engine),
                     }, "进入战始并提交可选遗物决策")
             return AIDecision("pre_battle_action", {
-                "sub_action": "修行",
+                "sub_action": "休整",
                 "tier": 1
-            }, "默认修行获取属性点")
+            }, "默认休整（属性点已统一为唯一货币，不再有修行）")
         
         elif phase == "in_combat":
             pending_type = available_actions.get("action_type")

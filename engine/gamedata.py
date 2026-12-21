@@ -91,9 +91,9 @@ MARTIAL_DAOWEN: tuple = ()
 
 
 def non_page_daowen() -> frozenset:
-    """不占死者之页、不计入命零碎片"道纹数×5"的道纹集合。
+    """不占死者之页、不计入命零属性点"道纹数×5"的道纹集合。
 
-    先天道纹出生自带（2026-12-01 用户裁定）。页数/容量/碎片三处都只认这份名单
+    先天道纹出生自带（2026-12-01 用户裁定）。页数/容量/属性点三处都只认这份名单
     （models.acquired_daowen / death_pages.resource_keys）。
     """
     return frozenset(INNATE_DAOWEN) | frozenset(MARTIAL_DAOWEN)
@@ -150,7 +150,7 @@ def daowen_origin(name: str) -> dict:
         from .derivatives import spec_of
         parent = spec_of(name).parent
         return {"class": "后天", "source": f"衍生（母本【{parent}】）", "path": "局内【衍生】",
-                "acquire": "母本＋【转换】×1＋血限2＋灵魂碎片3，从该母本衍生池【发现】获得；只此一途"}
+                "acquire": "母本＋【转换】×1＋血限2＋灵魂属性点3，从该母本衍生池【发现】获得；只此一途"}
     return {"class": "后天", "source": "通用", "path": "残韵／学习", "acquire": "按所属闭环与学习门禁获得"}
 
 
@@ -202,7 +202,7 @@ def learnability_error(name, *, owned, region, known) -> str | None:
     from .derivatives import is_derivative
     if is_derivative(name):
         return (f"【{name}】是衍生道纹，只能在战斗中用 0 出手【衍生】行动，"
-                "由母本支付【转换】+血限2+碎片3经衍生发现获得")
+                "由母本支付【转换】+血限2+属性点3经衍生发现获得")
     # 先天道纹出生自带——不进学习/典当/残韵池。
     if name in INNATE_DAOWEN:
         return f"【{name}】是先天道纹，出生自带，不能通过学习、典当或残韵获得"

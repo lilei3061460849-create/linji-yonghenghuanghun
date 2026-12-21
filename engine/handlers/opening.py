@@ -41,8 +41,8 @@ class OpeningHandlersMixin:
 
         【终结】：救赎不是免费收获——把昏迷
         的微光者当场终结，效果等同击杀：它被还原为一次正常[命零]，[战终]按与普通击杀
-        完全相同的公式（⌈战始血限×2%⌉ + 后天道纹数×5）产出[碎片]，不再落入
-        「永久离场不产碎片」的分类。
+        完全相同的公式（⌈战始血限×2%⌉ + 后天道纹数×5）产出[属性点]，不再落入
+        「永久离场不产属性点」的分类。
         """
         pending = self.state.pending_redemption
         if not pending:
@@ -103,7 +103,7 @@ class OpeningHandlersMixin:
             rechecked = self.combat.recheck_redemption_candidates()
             return {"success": True, "action": "救赎·终结",
                     "result": {"monster": monster.name, "rechecked_events": rechecked,
-                               "note": "昏迷的微光者被当场终结，等同击杀，碎片于[战终]按命零奖励结算",
+                               "note": "昏迷的微光者被当场终结，等同击杀，属性点于[战终]按命零奖励结算",
                                "battle_start_blood_limit": monster.battle_start_blood_limit,
                                "dao_wen_count": len(monster.dao_wen)}}
         return {"success": False, "error": "option必须是1/接纳或2/终结"}
@@ -119,7 +119,7 @@ class OpeningHandlersMixin:
 
     @ACTION_REGISTRY.action("redeem_attribute_points", group="opening")
     def _action_redeem_attribute_points(self, params: dict) -> dict:
-        """自由动作：把存下的属性点兑换为血限或法限（不耗精力、不耗碎片）。
+        """自由动作：把存下的属性点兑换为血限或法限（不耗精力、不耗属性点）。
 
         兑换会按新法限补满当前法力，因此仅限局外进行。
         """

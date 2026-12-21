@@ -3,7 +3,7 @@
 与 ``webapp/server.py`` 的分工：
 
 * 本模块只负责把用户的选择翻译成**一次合法的引擎开局**——血限/法限、遗物、
-  道纹、消耗品、碎片/精力，以及本场对手；
+  道纹、消耗品、属性点/精力，以及本场对手；
 * 界面仍然只是输入器，所有结算仍走 ``GameEngine.execute_action``。
 
 口径（2026-11-09 用户需求：「手动实时控制角色，设定血限/法限、已有道纹/消耗品后
@@ -92,7 +92,7 @@ def _daowen_groups() -> list[dict[str, Any]]:
         groups.append({"label": label, "names": picked, "note": note})
 
     # 衍生道纹可以像普通道纹一样直接放进角色卡的道纹栏，
-    # 不必非得在局内花【转换】+血限2+碎片3 去发现。这里单独成组，名字与条文
+    # 不必非得在局内花【转换】+血限2+属性点3 去发现。这里单独成组，名字与条文
     # 直接从 engine.derivatives 取，避免界面自建一份名单。
     add("衍生道纹（母本衍生）", [spec.name for spec in derivative_rules.DERIVATIVE_SPECS],
         "由母本道纹（杀伐／透支／再生）收益置换而来；局内也可用 0 出手【衍生】发现。")
@@ -151,7 +151,7 @@ def options(refresh: bool = False) -> dict[str, Any]:
             "blood_per_point": 6,
             "points_per_mana": 2,
             "limits": {"blood": MAX_BLOOD_LIMIT, "mana": MAX_TIER_LIMIT,
-                       "shards": MAX_SHARDS, "uses": MAX_USES},
+                       "attribute_points": MAX_SHARDS, "uses": MAX_USES},
             "note": "规则模式：1 点=6 血限，2 点=1 法限，总和不超过 25；"
                     "自由模式直接填血限与法限，仅用于演武场。",
         },
@@ -427,7 +427,7 @@ def normalize_sheet(payload: dict[str, Any]) -> dict[str, Any]:
         "daowen": _check_daowen(_as_name_list(payload.get("daowen"), "道纹")) or ["杀伐"],
         "relics": _check_relics(_as_name_list(payload.get("relics"), "遗物")),
         "consumables": _resolve_consumables(payload.get("consumables") or []),
-        "shards": _as_int(payload.get("shards", 20), "碎片", 0, MAX_SHARDS),
+        "attribute_points": _as_int(payload.get("attribute_points", 20), "属性点", 0, MAX_SHARDS),
         "roll": _clean_roll(payload.get("roll")),
         # 精力是局外资源，不再作为角色卡属性出现在界面上；旧卡缺省按 0。
         "energy": _as_int(payload.get("energy", 0), "精力", 0, MAX_TIER_LIMIT),
@@ -546,7 +546,7 @@ def _apply_loadout(engine: GameEngine, sheet: dict[str, Any], region: str,
     notes.append(f"演武场开战（不入副本）：怪物池口径＝{region}")
 
     granted = _grant_consumables(engine, sheet["consumables"])
-    engine.state.shards = int(sheet["shards"])
+    engine.state.attribute_points = int(sheet["attribute_points"])
     engine.state.energy = int(sheet["energy"])
 
     # 阵营自选：A 方卡是怪物阵营时，你操作的这只实体就按
@@ -562,7 +562,7 @@ def _apply_loadout(engine: GameEngine, sheet: dict[str, Any], region: str,
                 tags=["怪物自带"]))
         if player.current_mana == 0 and player.mana_limit > 0:
             player.current_mana = player.mana_limit
-        engine.combat.init_monster_shards(player)
+        engine.combat.init_monster_attribute_points(player)
         notes.append(f"阵营：A方卡【{name}】是怪物阵营——轮回者侧由你操作的这只"
                      "单位按怪物逻辑运行（痛苦的偏爱、怪物道纹判定等同口径）")
     return granted
@@ -577,7 +577,7 @@ def _monster_entities(engine: GameEngine, names: list[str]) -> list[Any]:
     for name in names:
         monster = make_monster_entity(pool[name])
         assign_monster_preferences(monster, engine._current_tier(), engine.dice)
-        engine.combat.init_monster_shards(monster)
+        engine.combat.init_monster_attribute_points(monster)
         entities.append(monster)
     return entities
 
@@ -588,7 +588,7 @@ def _entity_from_sheet(engine: GameEngine, sheet: dict[str, Any],
 
     与轮回者侧共用同一套口径：血限与法限直接写上限，道纹/残韵/消耗品挂在该实体上。
     阵营＝怪物时，实体就是 ``entity_type="怪物"``——引擎的怪物分支（痛苦的偏爱、
-    回始回满法力与异变、怪物道纹判定等）全部按实体类型自动生效；碎片按当前
+    回始回满法力与异变、怪物道纹判定等）全部按实体类型自动生效；属性点按当前
     怪物池口径初始化，与副本怪物同规矩。遗物只挂在实体自己身上（启用槽位
     ``ceil(血限/30)``）；**敌方轮回者**的遗物要另外汇总进
     ``state.opponent_relics`` 通道才生效，由调用方（``duel``）统一收集。
@@ -614,8 +614,8 @@ def _entity_from_sheet(engine: GameEngine, sheet: dict[str, Any],
             Relic(name=relic_name, effect=defs.get(relic_name, ""), enabled=True)
             for relic_name in dict.fromkeys(sheet["relics"]))
     if faction == "怪物":
-        # 怪物阵营逻辑：碎片与副本怪物同口径初始化（罪孽都市按专属道纹数值×2）。
-        engine.combat.init_monster_shards(entity)
+        # 怪物阵营逻辑：属性点与副本怪物同口径初始化（罪孽都市按专属道纹数值×2）。
+        engine.combat.init_monster_attribute_points(entity)
     catalog = {item["name"]: item for item in _consumables()}
     for entry in sheet["consumables"]:
         spec = catalog[entry["name"]]

@@ -116,7 +116,7 @@ def summarize_life(state: Any, cause: str = "",
     """自动总结生平（生平由引擎总结，遗言才由本人自定义）。
 
     只读引擎已有的**事实字段**：打到哪一场、在哪个副本、持几种道纹、带几件遗物、
-    余多少碎片、死于什么。不写形容词，不编经历——叙事由玩家在外部补，这一行只保证
+    余多少属性点、死于什么。不写形容词，不编经历——叙事由玩家在外部补，这一行只保证
     「这一页确实属于这个人的这一趟轮回」。
 
     **死因不是遗言**（「第4场连续五回合触发凡庸」只能算死因），
@@ -138,8 +138,8 @@ def summarize_life(state: Any, cause: str = "",
     relics = list(getattr(state, "relics", []) or [])
     if relics:
         bits.append(f"携遗物{len(relics)}件")
-    shards = int(getattr(state, "shards", 0) or 0)
-    bits.append(f"余{shards}碎片")
+    attribute_points = int(getattr(state, "attribute_points", 0) or 0)
+    bits.append(f"余{attribute_points}属性点")
     life = "，".join(bits)
     death_text = (CAUSE_DRAFTS.get(cause) or {}).get(LEGACY_FIELD, "")
     if death_text:

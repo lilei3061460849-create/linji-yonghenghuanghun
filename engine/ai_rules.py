@@ -128,10 +128,10 @@ def try_select_shared_dragon_heart(engine, commit: bool = True) -> Optional[dict
 
 
 def try_use_black_card(engine, commit: bool = True) -> Optional[dict]:
-    """黑金名片：[战始]所有敌方[血限]减半，付出等量碎片（负债≤50）。
+    """黑金名片：[战始]所有敌方[血限]减半，付出等量属性点（负债≤50）。
 
-    收益巨大（全体敌方血限减半），代价是碎片。负债上限50；本策略再保守留出
-    20碎片缓冲（工资/后续成长也要用），超过就不发动。
+    收益巨大（全体敌方血限减半），代价是属性点。负债上限50；本策略再保守留出
+    20属性点缓冲（工资/后续成长也要用），超过就不发动。
     """
     if "黑金名片" not in engine.state.artifacts_owned:
         return None
@@ -141,7 +141,7 @@ def try_use_black_card(engine, commit: bool = True) -> Optional[dict]:
     total = sum(math.ceil(e.blood_limit / 2) for e in enemies)
     if total <= 0:
         return None
-    if total > engine.state.shards + 20:
+    if total > engine.state.attribute_points + 20:
         return None
     if not commit:
         return {"_plan": True, "action_type": "use_black_card", "params": {}}
@@ -153,9 +153,9 @@ def try_use_black_card(engine, commit: bool = True) -> Optional[dict]:
 # ---------------------------------------------------------------------------
 
 def try_use_crime_vault(engine, commit: bool = True) -> Optional[dict]:
-    """罪业金库：[回始]消耗X碎片（X≤2%当前碎片）获得2X格挡。
+    """罪业金库：[回始]消耗X属性点（X≤2%当前属性点）获得2X格挡。
 
-    本回合受到的威胁超过当前格挡、且碎片充足时发动，补上缺口。
+    本回合受到的威胁超过当前格挡、且属性点充足时发动，补上缺口。
     """
     if "罪业金库" not in engine.state.artifacts_owned:
         return None
@@ -164,9 +164,9 @@ def try_use_crime_vault(engine, commit: bool = True) -> Optional[dict]:
                  for e in engine.state.enemies if e.is_alive)
     if p is None or threat <= p.shield:
         return None
-    cap = math.floor(engine.state.shards * 0.02)
+    cap = math.floor(engine.state.attribute_points * 0.02)
     x = min(cap, max(1, math.ceil((threat - p.shield) / 2)))
-    if x < 1 or engine.state.shards < 100:
+    if x < 1 or engine.state.attribute_points < 100:
         return None
     params = {"x": x}
     if not commit:

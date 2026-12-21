@@ -343,8 +343,8 @@ class MonsterPhaseMixin:
                 self.validate_numeric_cost(caster, "法力", caster.mana_cost(calc["cost"]))
             except ValueError:
                 return False
-        for key, resource in (("cost_real_shards", "碎片"), ("cost_fake_shards", "假碎片"),
-                              ("cost_shards", "碎片")):
+        for key, resource in (("cost_real_attribute_points", "属性点"), ("cost_fake_attribute_points", "假属性点"),
+                              ("cost_attribute_points", "属性点")):
             amount = int(calc.get(key, 0) or 0)
             if amount:
                 try:
@@ -557,7 +557,7 @@ class MonsterPhaseMixin:
                 chosen = corpses[-count:]
             calc["revive_character_ids"] = [str(e.runtime_id) for e in chosen]
         if effective_name == "豪夺":
-            # 2026-11-01：目标没有可夺遗物 → 本次发不动（不付5X碎片，不占出手）。
+            # 2026-11-01：目标没有可夺遗物 → 本次发不动（不付5X属性点，不占出手）。
             # 2026-11-07：候选扩为遗物/消耗品，怪物代选第一件并带种类。
             pool = self._item_steal_candidates(target)
             names = [n for _k, n in pool]
@@ -692,7 +692,7 @@ class MonsterPhaseMixin:
             if consumed != rewritten_as:
                 raise ValueError("残韵改写已变化，请重新prepare_monster_phase")
         else:
-            # 数值代价先付（异变/生命/血限/法限/碎片…），与效果是否命中无关：
+            # 数值代价先付（异变/生命/血限/法限/属性点…），与效果是否命中无关：
             # 效果层随后经 pay_daowen_numeric_cost 再走一次时按 calc 幂等，不会重复扣费。
             payment = self.pay_daowen_numeric_cost(effective_name, calc, monster)
             # 只有异变代价会把怪物推向【救赎】：付完立刻查一次，
@@ -897,7 +897,7 @@ class MonsterPhaseMixin:
             )
 
     def _monster_phase_snapshot(self) -> dict:
-        """怪物阶段执行前快照：state（含实体/事件流/碎片/消耗品）+ 引擎侧怪物状态。"""
+        """怪物阶段执行前快照：state（含实体/事件流/属性点/消耗品）+ 引擎侧怪物状态。"""
         import copy
         return {
             "state": copy.deepcopy(self.state),

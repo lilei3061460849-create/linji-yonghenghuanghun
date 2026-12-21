@@ -49,7 +49,7 @@ EVENT_CONSUMABLES = {
     "定命丸": (2, "你每次失去的生命不会超过1，持续1回合"),
     "绝息淤泥": (1, "使用后屏蔽自身灵魂位置，使本次[战终]立刻逃脱"),
     "活性土壤": (1, "[战始]可失去X法力，以X点属性点打造一名[朋友]"),
-    "假钞贴": (2, "使用后获得20[假碎片]"),
+    "假钞贴": (2, "使用后获得20[假属性点]"),
     "破障晶": (2, "你造成的伤害无视格挡，持续1。"),
     "灼罪钉": (1, "对[目标]施加加害状态，使其每次受到伤害+1，持续2回合"),
     "怒火针": (1, "对一名存活目标施加愤怒，使其法力消耗减半，持续2回合"),
@@ -207,17 +207,17 @@ def _event_preflight(text: str, engine, params: dict) -> Optional[str]:
         "法限": shrink,
     }
 
-    shard_cost = sum(int(v) for v in re.findall(r"(?:失去|消耗)\s*(\d+)\s*\[?碎片\]?", text))
+    attribute_point_cost = sum(int(v) for v in re.findall(r"(?:失去|消耗)\s*(\d+)\s*\[?属性点\]?", text))
     if params.get("_event_name") == "医生" and text.startswith("雇佣医生"):
-        shard_cost = 10  # 后半句5碎片是未来升级价格，不是本选项即时支出。
+        attribute_point_cost = 10  # 后半句5属性点是未来升级价格，不是本选项即时支出。
     # 赌局明确允许负债，单独由具名分支校验-50边界。
     if event_name := params.get("_event_name"):
         allow_debt = event_name == "遗落的赌局"
     else:
         allow_debt = False
-    # 普通碎片支出与其他资源一样预检并走支付总线；只有明确允许负债的赌局保留透支。
-    if shard_cost > 0 and not allow_debt:
-        numeric_costs["碎片"] = shard_cost
+    # 普通属性点支出与其他资源一样预检并走支付总线；只有明确允许负债的赌局保留透支。
+    if attribute_point_cost > 0 and not allow_debt:
+        numeric_costs["属性点"] = attribute_point_cost
     try:
         for cost_type, amount in numeric_costs.items():
             if amount > 0:
@@ -235,8 +235,8 @@ def _event_preflight(text: str, engine, params: dict) -> Optional[str]:
         multiplier = params.get("multiplier", 1)
         if not isinstance(x, int) or isinstance(x, bool) or x < 1:
             return "祭坛投资必须显式提交正整数x"
-        if x > engine.state.shards:
-            return f"碎片不足，无法投入{x}（当前{engine.state.shards}）"
+        if x > engine.state.attribute_points:
+            return f"属性点不足，无法投入{x}（当前{engine.state.attribute_points}）"
         max_multiplier = 10 + (x // 100)
         if (not isinstance(multiplier, int) or isinstance(multiplier, bool)
                 or multiplier < 1 or multiplier > max_multiplier):
@@ -252,9 +252,9 @@ def _event_preflight(text: str, engine, params: dict) -> Optional[str]:
         if not isinstance(price, int) or isinstance(price, bool) or price < 0:
             return "遗物交易必须提交非负整数price"
         if params.get("confirmed") is not True:
-            return "必须在成交前显式确认交易双方、遗物名称与碎片价格（confirmed=true）"
+            return "必须在成交前显式确认交易双方、遗物名称与属性点价格（confirmed=true）"
         if isinstance(price, bool) or not isinstance(price, int) or price < 0:
-            return "交易价格必须是非负整数碎片"
+            return "交易价格必须是非负整数属性点"
         merchant = getattr(engine.state, "merchant", None)
         if merchant is None:
             return "过路商人尚未进入本局副本，当前没有可交易的商人库存"
@@ -263,8 +263,8 @@ def _event_preflight(text: str, engine, params: dict) -> Optional[str]:
                 return "你已经持有这件遗物，不可重复购买"
             if not any(r.name == relic_name for r in merchant.relics):
                 return "过路商人当前没有这件遗物；售出后不会自动补货"
-            if price > engine.state.shards:
-                return f"你没有足够碎片购买该遗物：需要{price}，当前{engine.state.shards}"
+            if price > engine.state.attribute_points:
+                return f"你没有足够属性点购买该遗物：需要{price}，当前{engine.state.attribute_points}"
             # 遗物持有不再受承载拦截，可照常买入；
             # 生效数超承载时先不生效，[战始]用 active_relics 自定义启用。
         else:
@@ -272,8 +272,8 @@ def _event_preflight(text: str, engine, params: dict) -> Optional[str]:
                 return "你当前没有这件可出售遗物"
             if any(r.name == relic_name for r in merchant.relics):
                 return "商人已经持有同名遗物，交易不能复制遗物"
-            if price > merchant.shards:
-                return f"商人碎片不足，无法支付{price}（商人当前{merchant.shards}）"
+            if price > merchant.attribute_points:
+                return f"商人属性点不足，无法支付{price}（商人当前{merchant.attribute_points}）"
     if ("销毁一件当前遗物" in text or "失去一件当前遗物" in text):
         relic_name = params.get("relic_name", "")
         if not isinstance(relic_name, str) or not any(r.name == relic_name for r in engine.state.relics):
@@ -312,7 +312,7 @@ def resolve_option_effect(text: str, engine, event_name: str = "", params=None) 
 def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=None) -> dict:
     """
     结算事件选项效果（关键字解释器）。
-    自动扣除常见代价（生命/碎片/血限/法限/枯竭）与应用常见收益（获碎片/血限/残韵/遗物/法术）。
+    自动扣除常见代价（生命/属性点/血限/法限/枯竭）与应用常见收益（获属性点/血限/残韵/遗物/法术）。
     无法解析的特殊效果返回 instruction 交DM。
     event_name不为空时，优先匹配需要精确具名结算的专属事件分支(如龙心谷"追求者")，
     这类事件的收益包含固定面板与固定道纹数值，无法用通用正则安全推断，需按事件名单独处理。
@@ -336,10 +336,10 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         return {"applied": [], "instructions": [],
                 "interrupt_required": {"event": event_name, "option": text, "params": params}}
 
-    def _record_shards_peak() -> None:
-        engine.state.shards_peak = max(
-            int(getattr(engine.state, "shards_peak", 0)),
-            max(0, int(engine.state.shards)))
+    def _record_attribute_points_peak() -> None:
+        engine.state.attribute_points_peak = max(
+            int(getattr(engine.state, "attribute_points_peak", 0)),
+            max(0, int(engine.state.attribute_points)))
 
     def _pay_numeric(cost_type: str, amount: int) -> dict:
         return engine.combat.pay_numeric_cost(
@@ -351,7 +351,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
     if event_name == "祭坛" and text.startswith("投资"):
         principal = int(params.get("x", params.get("principal", params.get("amount"))))
         multiplier = int(params.get("multiplier", 1))
-        engine.state.shards -= principal
+        engine.state.attribute_points -= principal
         roll = engine.dice.auto_roll(
             "altar_investment_multiplier",
             list(range(-multiplier, multiplier + 1)),
@@ -359,25 +359,25 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         outcome_multiplier = int(roll["selected"])
         # 先扣本金，再返还本金加净盈亏；净变化严格等于本金×随机数。
         delta = principal * outcome_multiplier
-        engine.state.shards += principal * (outcome_multiplier + 1)
+        engine.state.attribute_points += principal * (outcome_multiplier + 1)
         outcome = "盈利" if outcome_multiplier > 0 else "亏损" if outcome_multiplier < 0 else "持平"
-        engine.state.shards_peak = max(
-            int(getattr(engine.state, "shards_peak", 0)),
-            max(0, int(engine.state.shards)))
+        engine.state.attribute_points_peak = max(
+            int(getattr(engine.state, "attribute_points_peak", 0)),
+            max(0, int(engine.state.attribute_points)))
         applied.append(
             f"祭坛投资：本金{principal}，自选倍率{multiplier}，"
-            f"随机结果{outcome_multiplier:+d}倍，{outcome}{abs(delta)}碎片，"
-            f"净变化{delta:+d}，当前碎片{engine.state.shards}")
+            f"随机结果{outcome_multiplier:+d}倍，{outcome}{abs(delta)}属性点，"
+            f"净变化{delta:+d}，当前属性点{engine.state.attribute_points}")
         debt_result = None
-        player_peak = max(0, int(getattr(engine.state, "shards_peak", 0)))
+        player_peak = max(0, int(getattr(engine.state, "attribute_points_peak", 0)))
         threshold = 10 + player_peak
-        if engine.state.shards <= -threshold and player.is_alive:
+        if engine.state.attribute_points <= -threshold and player.is_alive:
             # 还债是直接吞噬/离场，不是一笔失血，也不触发失血反应。
             object.__setattr__(player, "current_hp", 0)
             player.depart_battle("还债")
             debt_result = {"type": "debt_death", "entity": player.name,
-                           "debt": -engine.state.shards, "threshold": threshold,
-                           "note": f"{player.name}被祭坛嚼碎：碎片余额{engine.state.shards}触及动态还债线"}
+                           "debt": -engine.state.attribute_points, "threshold": threshold,
+                           "note": f"{player.name}被祭坛嚼碎：属性点余额{engine.state.attribute_points}触及动态还债线"}
             applied.append(debt_result["note"])
         return {"applied": applied, "instructions": instructions,
                 "random": roll["record"], "outcome": outcome,
@@ -399,19 +399,19 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             # （与世界报价求购的收方守卫同口径；持有者主动卖出自己的偏执遗物仍属自操作，放行）。
             if bool(getattr(relic, "is_eternal", False)):
                 return {"error": f"【偏执】遗物「{relic.name}」只能由持有者本人操作，无法收购"}
-            engine.state.shards -= price
-            merchant.shards += price
+            engine.state.attribute_points -= price
+            merchant.attribute_points += price
             merchant.relics.remove(relic)
             engine.state.relics.append(relic)
             engine.state.note_relic_gained(relic)
-            applied.append(f"与过路商人成交：买入遗物{relic_name}，支付{price}碎片；商人余额{merchant.shards}，剩余{len(merchant.relics)}件遗物")
+            applied.append(f"与过路商人成交：买入遗物{relic_name}，支付{price}属性点；商人余额{merchant.attribute_points}，剩余{len(merchant.relics)}件遗物")
         else:
             relic = next(r for r in engine.state.relics if r.name == relic_name)
             engine.state.relics.remove(relic)
             merchant.relics.append(relic)
-            merchant.shards -= price
-            engine.state.shards += price
-            applied.append(f"与过路商人成交：卖出遗物{relic_name}，获得{price}碎片；商人余额{merchant.shards}，现有{len(merchant.relics)}件遗物")
+            merchant.attribute_points -= price
+            engine.state.attribute_points += price
+            applied.append(f"与过路商人成交：卖出遗物{relic_name}，获得{price}属性点；商人余额{merchant.attribute_points}，现有{len(merchant.relics)}件遗物")
         return {"applied": applied, "instructions": instructions,
                 "trade": {"merchant": "过路商人", "direction": direction,
                           "relic_name": relic_name, "price": price, "confirmed": True}}
@@ -419,24 +419,24 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
     # ---- 罪孽都市·遗落的赌局：正式随机只走DiceEngine，结果不可由调用方注入 ----
     if event_name == "遗落的赌局" and text.startswith("下注"):
         x = params["x"]
-        if text.startswith("下注[碎片]"):
-            if engine.state.shards - 2 * x < -50:
+        if text.startswith("下注[属性点]"):
+            if engine.state.attribute_points - 2 * x < -50:
                 return {"applied": [], "instructions": [], "error": "赌局失败后负债不得低于-50"}
-            roll = engine.dice.auto_roll("event_lost_gamble_shards", ["win", "lose"], context="遗落的赌局·碎片")
+            roll = engine.dice.auto_roll("event_lost_gamble_attribute_points", ["win", "lose"], context="遗落的赌局·属性点")
             delta = 2 * x if roll["selected"] == "win" else -2 * x
-            engine.state.shards += delta
+            engine.state.attribute_points += delta
             if delta > 0:
-                _record_shards_peak()
-            applied.append(f"赌局{roll['selected']}：碎片{delta:+d}")
+                _record_attribute_points_peak()
+            applied.append(f"赌局{roll['selected']}：属性点{delta:+d}")
             return {"applied": applied, "instructions": [], "random": roll["record"]}
         if text.startswith("下注生命"):
             _pay_numeric("生命", x)
             applied.append(f"生命{x}")
             roll = engine.dice.auto_roll("event_lost_gamble_life", ["win", "lose"], context="遗落的赌局·生命")
             if roll["selected"] == "win":
-                engine.state.shards += 2 * x
-                _record_shards_peak()
-                applied.append(f"获得{2*x}碎片")
+                engine.state.attribute_points += 2 * x
+                _record_attribute_points_peak()
+                applied.append(f"获得{2*x}属性点")
             else:
                 applied.append("无事发生")
             return {"applied": applied, "instructions": [], "random": roll["record"]}
@@ -500,8 +500,8 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         if text.startswith("抢撒殡钱"):
             _pay_numeric("法限", 2)
             applied.append("法限2")
-            engine.state.shards += 25
-            applied.append("获得25碎片")
+            engine.state.attribute_points += 25
+            applied.append("获得25属性点")
             return {"applied": applied, "instructions": instructions}
         # 选项3避让旁观：无事发生
 
@@ -523,8 +523,8 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             applied.append(f"失忆1：失去{names[0]}")
             _core = gain_resonance_core(engine.state, 1)
             applied.append(f"残韵核心耐久+1（当前{_core}/3）")
-            engine.state.shards += 15
-            applied.append("获得15碎片")
+            engine.state.attribute_points += 15
+            applied.append("获得15属性点")
             return {"applied": applied, "instructions": instructions}
         # 选项3绕道远离：无事发生
 
@@ -544,8 +544,8 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         if text.startswith("割血点唇"):
             _pay_numeric("生命", 18)
             applied.append("生命18")
-            engine.state.shards += 30
-            applied.append("获得30碎片")
+            engine.state.attribute_points += 30
+            applied.append("获得30属性点")
             return {"applied": applied, "instructions": instructions}
         # 选项3默念心经：无事发生
 
@@ -562,8 +562,8 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         if text.startswith("踢翻香炉"):
             _pay_numeric("法限", 2)
             applied.append("法限2")
-            engine.state.shards += 30
-            applied.append("获得30碎片")
+            engine.state.attribute_points += 30
+            applied.append("获得30属性点")
             return {"applied": applied, "instructions": instructions}
         # 选项3躬身施礼：无事发生
 
@@ -591,8 +591,8 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
     # ---- 专属具名事件：龙心谷"追求者"（面板与道纹数值均为文档写死的固定值，不走通用正则） ----
     if event_name == "追求者":
         if text.startswith("雇佣"):
-            _pay_numeric("碎片", 10)
-            applied.append("失去10碎片")
+            _pay_numeric("属性点", 10)
+            applied.append("失去10属性点")
             emp = Entity(name="追求者", entity_type="员工", blood_limit=96, current_hp=96,
                          mana_limit=2, current_mana=2, is_deployed=False)
             # 当前副本文档只保留血限/法限；旧逆鳞/固执道纹已退役，不凭空补替代资产。
@@ -600,8 +600,8 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             applied.append("获得追求者(96/2)作为员工，默认待命，需deploy_employee派遣")
             return {"applied": applied, "instructions": instructions}
         elif text.startswith("拿走口粮"):
-            engine.state.shards += 50
-            applied.append("获得50碎片")
+            engine.state.attribute_points += 50
+            applied.append("获得50属性点")
             engine.state.forced_monsters_next_battle.append({
                 "name": "追求者", "mana_limit": 2, "blood_limit": 96,
                 # x=None → x_free，与雇佣分支一致
@@ -621,10 +621,10 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             x_value=0, x_free=True)
 
     if event_name == "遗忘书屋" and text.startswith("阅读《禁忌法典》"):
-        # 文本“自选一件遗物与20[碎片]”中的“与20”不匹配通用“获得X碎片”正则，此处直补；
+        # 文本“自选一件遗物与20[属性点]”中的“与20”不匹配通用“获得X属性点”正则，此处直补；
         # 不return，失忆/自选遗物继续走下方通用分支。
-        engine.state.shards += 20
-        applied.append("获得20碎片")
+        engine.state.attribute_points += 20
+        applied.append("获得20属性点")
     if event_name == "遗忘书屋" and text.startswith("阅读《自我剖析》"):
         # 三种残韵合并为残韵核心：不再需要选择类型，统一回复耐久+1。
         _pay_numeric("枯竭", 1)
@@ -655,24 +655,24 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         gain = math.ceil(target.blood_limit * 0.5)
         if target in engine.state.friends: engine.state.friends.remove(target)
         if target in engine.state.employees: engine.state.employees.remove(target)
-        engine.state.shards += gain
-        return {"applied": [f"失去{target.name}", f"获得{gain}碎片"], "instructions": []}
+        engine.state.attribute_points += gain
+        return {"applied": [f"失去{target.name}", f"获得{gain}属性点"], "instructions": []}
     if event_name == "黑市军火贩" and text.startswith("购买安保雇佣"):
         ref = params.get("friend_ref")
         friends = {f"friend:{i}": entity for i, entity in enumerate(engine.state.friends) if entity.is_alive}
         target = friends.get(ref)
         if target is None:
             return {"applied": [], "instructions": [], "error": "必须用friend_ref显式选择一名存活朋友"}
-        _pay_numeric("碎片", 15)
+        _pay_numeric("属性点", 15)
         target.relics.append(Relic("防弹插板", EVENT_RELICS["防弹插板"]))
         target.blood_limit += 10; target.current_hp += 10
-        return {"applied": ["失去15碎片", f"{target.name}获得防弹插板并血限+10"], "instructions": []}
+        return {"applied": ["失去15属性点", f"{target.name}获得防弹插板并血限+10"], "instructions": []}
     if event_name == "医生" and text.startswith("雇佣医生"):
         doctor = Entity("医生", "员工", blood_limit=50, current_hp=50,
                         mana_limit=1, current_mana=1, is_deployed=False)
-        _pay_numeric("碎片", 10)
+        _pay_numeric("属性点", 10)
         engine.state.employees.append(doctor)
-        return {"applied": ["失去10碎片", "医生作为待命员工加入"], "instructions": []}
+        return {"applied": ["失去10属性点", "医生作为待命员工加入"], "instructions": []}
     elif event_name == "乞丐" and text.startswith("给予庇护"):
         beggar = Entity("乞丐", "朋友", blood_limit=50, current_hp=50,
                         mana_limit=3, current_mana=3)
@@ -691,17 +691,17 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
     elif event_name == "逆行者" and text.startswith("让他同行"):
         friend = Entity("赴火者", "朋友", blood_limit=60, current_hp=60,
                         mana_limit=3, current_mana=3)
-        _pay_numeric("碎片", 10)
-        applied.append("失去10碎片")
+        _pay_numeric("属性点", 10)
+        applied.append("失去10属性点")
         engine.state.friends.append(friend)
         applied.append("赴火者作为朋友加入")
         return {"applied": applied, "instructions": instructions}
     elif event_name == "逆行者" and text.startswith("接过余火"):
         # 2026-10-14：【余火印】整段删除（extra 方案废弃），改授出生道纹；
-        # 已掌握时改为获得10碎片，避免生命10买空气。
+        # 已掌握时改为获得10属性点，避免生命10买空气。
         # 2026-11-30（Issue #150）：旧名【透支】已并入注册名【聚能】。
         # 【聚能】是所有角色出生自带的道纹，所以这条"学会"分支在现行架构下
-        # 永远只会走到"已掌握→10碎片"。保留原文案与支付不变（条文仍是
+        # 永远只会走到"已掌握→10属性点"。保留原文案与支付不变（条文仍是
         # 「生命10，学会道纹」），只把名字换成现行注册名，不再授予一个
         # 运行期不存在的旧名道纹。
         _pay_numeric("生命", 10)
@@ -710,8 +710,8 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             _grant_daowen(engine.state.player, "聚能", 1)
             applied.append("学会道纹·聚能")
         else:
-            engine.state.shards += 10
-            applied.append("已掌握聚能，改为获得10碎片")
+            engine.state.attribute_points += 10
+            applied.append("已掌握聚能，改为获得10属性点")
         return {"applied": applied, "instructions": instructions}
     elif event_name == "皮衣店" and text.startswith("试穿"):
         engine.state.event_modifiers["next_battle_first_round_shield"] = 30
@@ -729,12 +729,12 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         applied.append("已登记三回合押注")
     elif event_name == "通缉悬赏榜" and text.startswith("撕下巨头"):
         engine.state.event_modifiers.update({"bounty_extra_monster": True, "bounty_reward": 30})
-        applied.append("已登记下一场额外怪物与30碎片悬赏")
+        applied.append("已登记下一场额外怪物与30属性点悬赏")
     elif event_name == "通缉悬赏榜" and text.startswith("举报"):
         engine.state.event_modifiers["next_battle_full_information"] = True
     elif event_name == "假钞印钞厂" and text.startswith("启动"):
-        engine.state.event_modifiers["next_battle_fake_shards"] = 50
-        applied.append("已登记下一场战始获得50假碎片")
+        engine.state.event_modifiers["next_battle_fake_attribute_points"] = 50
+        applied.append("已登记下一场战始获得50假属性点")
     elif event_name == "裂隙温泉" and text.startswith("饮下泉水"):
         allocations = params.get("heal_allocations")
         refs = {"player:0": engine.state.player}
@@ -764,8 +764,8 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
     if event_name == "回音长廊":
         store = getattr(engine, "death_book", None)
         if "错误遗言" in text or text.startswith("聆听"):
-            engine.state.shards += 10
-            applied.append("获得10碎片")
+            engine.state.attribute_points += 10
+            applied.append("获得10属性点")
             if store is not None:
                 from .death_book import CAUSE_DRAFTS, validate_legacy
                 written = store.append(validate_legacy(CAUSE_DRAFTS["echo_error"]))
@@ -845,17 +845,17 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         for name in forgotten:
             player.forget_for_cost(name)
         applied.append(f"失忆{memory_cost}：失去{'、'.join(forgotten)}")
-    # 支付碎片（“失去”与“消耗”同为支出）；赌局负债是唯一保留的直接透支路径。
-    for m in re.finditer(r'(?:失去|消耗)\s*(\d+)\s*\[?碎片\]?', text):
+    # 支付属性点（“失去”与“消耗”同为支出）；赌局负债是唯一保留的直接透支路径。
+    for m in re.finditer(r'(?:失去|消耗)\s*(\d+)\s*\[?属性点\]?', text):
         x = int(m.group(1))
         if event_name == "遗落的赌局":
-            engine.state.shards -= x
+            engine.state.attribute_points -= x
         else:
-            _pay_numeric("碎片", x)
-        applied.append(f"失去{x}碎片")
-    # 获得碎片（含"获得X碎片"/"获得X[碎片]"；跳过"双倍"等需随机的）
-    for m in re.finditer(r'获得\s*(\d+)\s*\[?碎片\]?', text):
-        x = int(m.group(1)); engine.state.shards += x; _record_shards_peak(); applied.append(f"获得{x}碎片")
+            _pay_numeric("属性点", x)
+        applied.append(f"失去{x}属性点")
+    # 获得属性点（含"获得X属性点"/"获得X[属性点]"；跳过"双倍"等需随机的）
+    for m in re.finditer(r'获得\s*(\d+)\s*\[?属性点\]?', text):
+        x = int(m.group(1)); engine.state.attribute_points += x; _record_attribute_points_peak(); applied.append(f"获得{x}属性点")
     # 血限+X
     for m in re.finditer(r'\[?血限\]?\s*\+\s*(\d+)', text):
         x = int(m.group(1)); player.blood_limit += x; player.current_hp += x; applied.append(f"血限+{x}")

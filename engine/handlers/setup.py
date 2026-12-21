@@ -55,9 +55,9 @@ def handle_setup_attributes(engine: Any, params: Dict[str, Any]) -> Dict[str, An
     # 失血拦截钩子（不绑完整引擎，避免同时改变封顶与「失去生命后」反应）。
     engine.combat._bind_intercept_hook(player)
     # 只允许把未分配的点数留存；后续兑换仅支持血限与法限。
-    engine.state.attribute_points = 25 - total
+    # 2026-12-21 货币统一：原「20[属性点]」起始额并入属性点池（属性点机制已取消）。
+    engine.state.attribute_points = 25 - total + 20
     engine.state.allocated_blood = blood_limit
-    engine.state.shards = 20
 
     engine._init_relic_pool()
     discovery = engine._offer_relic_discovery("开局发现")
@@ -73,7 +73,7 @@ def handle_setup_attributes(engine: Any, params: Dict[str, Any]) -> Dict[str, An
             "mana_limit": mana_limit,
             "action_count": player.action_count,
             "attribute_points_banked": engine.state.attribute_points,
-            "shards": 20,
+            "attribute_points": engine.state.attribute_points,
             "relic_choices": discovery["choices"],
         },
         "next_actions": ["choose_discovered_relic"],

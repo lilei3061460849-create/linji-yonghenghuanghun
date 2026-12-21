@@ -97,18 +97,18 @@ class AvailableActionsMixin:
                 if has_wusuoqiu and self._is_reject_option_text(option["text"]):
                     schema["note"] = "持【无所求】：本选项另获1点属性点（入属性点池，按正文2点一档兑法限、1点一档兑血限）"
                 if self.event_pool.current == "祭坛" and option["text"].startswith("投资"):
-                    schema["x"] = "投入的正整数本金，不超过当前真实碎片余额"
+                    schema["x"] = "投入的正整数本金，不超过当前真实属性点余额"
                     schema["multiplier"] = "自选正整数倍率，范围1至(10+本金//100)；每100本金提高1点上限"
-                    schema["note"] = "随机整数直接决定盈亏倍数，范围为-倍率至+倍率；本金100、倍率3、结果-2即净亏200，结果0不赚不亏。亏损可形成负碎片余额，并沿用动态债务线"
+                    schema["note"] = "随机整数直接决定盈亏倍数，范围为-倍率至+倍率；本金100、倍率3、结果-2即净亏200，结果0不赚不亏。亏损可形成负属性点余额，并沿用动态债务线"
                 if self.event_pool.current == "过路商人" and option["text"].startswith("遗物交易"):
                     self._init_relic_pool()
                     merchant = getattr(self.state, "merchant", None)
                     merchant_relics = [r.name for r in merchant.relics] if merchant else []
                     schema.update({"trade_direction": ["buy", "sell"],
                                    "relic_name": f"字符串；buy可选：{merchant_relics}；sell可选：{[r.name for r in self.state.relics]}",
-                                   "price": "双方协商后的非负整数碎片价格",
+                                   "price": "双方协商后的非负整数属性点价格",
                                    "confirmed": True})
-                    schema["note"] = "同次遭遇可连续买卖多件遗物；成交前确认价格。选择其他选项结束交易会话。买卖立即转移遗物与碎片，不得复制遗物或通过交易透支"
+                    schema["note"] = "同次遭遇可连续买卖多件遗物；成交前确认价格。选择其他选项结束交易会话。买卖立即转移遗物与属性点，不得复制遗物或通过交易透支"
                 actions.append({"action_type": "resolve_event",
                                 "params_schema": schema,
                                 "option": option["text"],
@@ -219,12 +219,6 @@ class AvailableActionsMixin:
                                      "constraint": ("amount总和=档位基础恢复量；若当前位于沉沦海潮下基地3×3区域，"
                                                     "则总恢复量额外增加12")}}},
             {"action_type": "pre_battle_action", "params_schema": {
-                "sub_action": "修行", "tier": [1, 2, 3, 4, 5, 6],
-                "allocations": {"blood_points": "nonnegative integer",
-                                "mana_points": "nonnegative integer",
-                                "constraint": "两者之和≤档位属性点+池内余点；1点=6血限，2点=1法限"},
-                "target": "player（默认）或已存在的朋友/员工/妖怪名称"}},
-            {"action_type": "pre_battle_action", "params_schema": {
                 "sub_action": "学习", "sub": ["daowen"],
                 "tier": {"daowen": [1, 2]},
                 "names": "daowen必填，数量必须等于tier",
@@ -233,7 +227,7 @@ class AvailableActionsMixin:
                         "统一自定义施法（define_spell，消耗1次主动出手）"}},
             {"action_type": "pre_battle_action", "params_schema": {
                 "sub_action": "共鸣",
-                "tier": {1: "随机列3件候选并显式选择1件", 2: "支付15碎片自选"},
+                "tier": {1: "随机列3件候选并显式选择1件", 2: "支付15属性点自选"},
                 "name": "2档必填，当前遗物池名称"}},
             # 2026-12-10：set_active_relics / toggle_relic 已删除（启用槽上限/免费配装删除）。
             # 遗物启用/停用由先天道纹【明灭】负责（含自指）。
@@ -258,7 +252,7 @@ class AvailableActionsMixin:
                                 "sub_action": "造生",
                                 "name": "可选：新妖怪名称；省略时自动生成唯一名称"},
                             "note": "持有煌妖幡可在乱葬岗外创造妖怪；幡内最多6只。"
-                                    "造生不提供培养，成长收益通过修行、学习等通用行动分配"})
+                                    "造生不提供培养，成长收益通过学习等通用行动分配"})
         dormant_targets = [{"ref": entity.runtime_id, "name": entity.name,
                             "current_hp": entity.current_hp, "blood_limit": entity.blood_limit}
                            for entity in owned_yaoguai(self.state)
@@ -291,9 +285,9 @@ class AvailableActionsMixin:
                  "dragon_cost_points": self.state.dragon_cost_points,
                  "note": "每累计支付12点数值型代价可换1件；不足12点时会被拒绝"})
         for employee in self.state.employees:
-            if employee.is_debt_bound and employee.shards < 0:
+            if employee.is_debt_bound and employee.attribute_points < 0:
                 actions.append({"action_type": "repay_debt_employee",
-                                "params_schema": {"name": employee.name, "amount": -employee.shards}})
+                                "params_schema": {"name": employee.name, "amount": -employee.attribute_points}})
         for employee_name, choices in self.state.pending_daowen_choices.items():
             actions.append({"action_type": "choose_hired_daowen",
                             "params_schema": {"name": employee_name, "daowen": choices}})
@@ -343,11 +337,11 @@ class AvailableActionsMixin:
                 {"action_type": "world_interact", "params_schema": {
                     "target_actor_id": "actor_id from visible_actors",
                     "choice": ["talk", "trade", "cooperate", "intimidate", "attack"],
-                    "offer_shards": "trade时可选：你支付的碎片",
-                    "request_shards": "trade时可选：你索取的碎片",
+                    "offer_attribute_points": "trade时可选：你支付的属性点",
+                    "request_attribute_points": "trade时可选：你索取的属性点",
                     "give_relic": "trade时可选：你交出的遗物名称",
                     "request_relic": "trade时可选：你索取的遗物名称",
-                    "trade_rule": "NPC按每件遗物10碎片估值；只接受对其价值不亏的报价"}},
+                    "trade_rule": "NPC按每件遗物10属性点估值；只接受对其价值不亏的报价"}},
             ])
         if getattr(self.state, "world_state", {}):
             world = WorldState.from_dict(self.state.world_state)
@@ -389,9 +383,9 @@ class AvailableActionsMixin:
                                         if item.source_is_passive(source)],
                     "sources": [source["name"] for source in item.effect_sources()]})
             return [{"id": "改造", "params_schema": {
-                "tier": {2: "合并2件不同名可用遗物（0碎片）",
-                         3: "合并3件不同名可用遗物（5碎片）",
-                         4: "合并4件不同名可用遗物（12碎片）"},
+                "tier": {2: "合并2件不同名可用遗物（0属性点）",
+                         3: "合并3件不同名可用遗物（5属性点）",
+                         4: "合并4件不同名可用遗物（12属性点）"},
                 "names": mergeable,
                 "target": "接收全部效果的遗物名，必须是names之一",
                 "constraint": ("names数量必须等于tier且互不同名；"
@@ -408,8 +402,8 @@ class AvailableActionsMixin:
         if self.state.current_region == "乱葬岗":
             return [{"id": "造生", "params_schema": {
                 "name": "可选：新妖怪名称；须与其他角色不同，省略时自动生成唯一名称"},
-                "note": "仅创造：消耗10碎片并获得固定专属道纹、初始偏爱；不提供培养，"
-                        "成长收益通过修行、学习等通用行动分配。未入幡妖怪每只占5张死者之页"}]
+                "note": "仅创造：消耗10属性点并获得固定专属道纹、初始偏爱；不提供培养，"
+                        "成长收益通过学习等通用行动分配。未入幡妖怪每只占5张死者之页"}]
         return []
 
     def _get_battle_start_actions(self) -> dict:
@@ -902,7 +896,7 @@ class AvailableActionsMixin:
         if name == "真理":
             return 10
         upper = max(1, actor.current_mana, actor.current_hp, actor.blood_limit,
-                    self.state.shards, self.state.fake_shards, 50)
+                    self.state.attribute_points, self.state.fake_attribute_points, 50)
         probe_kwargs={"target":actor}
         if name=="净化":
             # 可混选：以「所有可净化对象中可净化的总层数最多者」为准给出合法上限，
