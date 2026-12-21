@@ -828,7 +828,7 @@ function renderEvent(){
     }
     const extra = el("input");
     extra.type = "text";
-    extra.placeholder = "附加参数 JSON（可选，例如 {\"resonance_type\":\"转换\"}）";
+    extra.placeholder = "附加参数 JSON（可选，例如 {\"resonance_type\":\"转换\"}＝残韵方向）";
     extra.style.flex = "1";
     const send = el("button","primary","确认");
     send.onclick = () => {
@@ -1115,10 +1115,10 @@ function actionMenuFor(c){
     }
   }
 
-  /* 残韵（有库存才出现） */
+  /* 残韵核心（有耐久才出现；方向只决定变化路径，库存统一为核心耐久） */
   const res = rel("use_resonance")[0];
   if (res && entryAvailable(res)){
-    menu.append(el("div", "hint", "残韵（转化道纹，1 手）："));
+    menu.append(el("div", "hint", "残韵核心（转化道纹，1 手，耐久-1）："));
     menu.append(genericActionForm(res));
   }
 
