@@ -74,12 +74,19 @@ class MechanismRegistry:
 
     def __init__(self):
         self._mechanisms: dict[str, Mechanism] = {}
+        self._version = 0
+
+    @property
+    def version(self) -> int:
+        """注册变更计数；事件总线据此判断是否需要重建监听表。"""
+        return self._version
 
     def register(self, mechanism: Mechanism) -> Mechanism:
         existing = self._mechanisms.get(mechanism.name)
         if existing is not None and existing is not mechanism:
             raise ValueError(f"机制[{mechanism.name}]重复注册")
         self._mechanisms[mechanism.name] = mechanism
+        self._version += 1
         return mechanism
 
     def get(self, name: str) -> Optional[Mechanism]:
@@ -100,7 +107,10 @@ class MechanismRegistry:
 
     def unregister(self, name: str) -> Optional[Mechanism]:
         """从登记处移除一个机制定义（返回被移除的机制；不存在返回 None）。"""
-        return self._mechanisms.pop(name, None)
+        removed = self._mechanisms.pop(name, None)
+        if removed is not None:
+            self._version += 1
+        return removed
 
     def phase_mechanisms(self, phase: str) -> list[Mechanism]:
         """某相位的全部机制，按 priority 升序（同 priority 保持注册顺序）。"""

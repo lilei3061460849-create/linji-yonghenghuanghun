@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def _engine(seed: int = 42) -> GameEngine:
     engine = GameEngine(rng_seed=seed, autosave=False)
     engine.execute_action("setup_attributes",
-                          {"blood_points": 11, "speed_points": 6, "mana_points": 8})
+                          {"blood_points": 11,  "mana_points": 8})
     finish_initial_daowen(engine)
     engine.state.current_region = "罪孽都市"
     engine.state.relics = []
@@ -35,7 +35,7 @@ def _engine(seed: int = 42) -> GameEngine:
 
 def _enemy(engine, name: str, hp: int = 100) -> Entity:
     monster = Entity(name=name, entity_type="怪物", blood_limit=hp, current_hp=hp,
-                     attack_count=1, attack_power=5)
+                     )
     engine.state.enemies.append(monster)
     return monster
 

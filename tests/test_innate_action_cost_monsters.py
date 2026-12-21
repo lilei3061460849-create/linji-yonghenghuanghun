@@ -15,10 +15,10 @@ INNATE_ONLY = ("聚能", "召唤", "阴阳")
 def _engine(monster_mana=0, monster_speed=1, monster_mana_limit=10):
     engine = GameEngine(autosave=False)
     player = Entity("轮回者", "轮回者", blood_limit=80, current_hp=80,
-                    mana_limit=100, current_mana=100, speed_limit=3, current_speed=3)
+                    mana_limit=100, current_mana=100, )
     monster = Entity("甲", "怪物", blood_limit=60, current_hp=60,
                      mana_limit=max(monster_mana_limit, 1), current_mana=monster_mana,
-                     speed_limit=monster_speed, current_speed=monster_speed)
+                     )
     engine.state.player = player
     engine.state.enemies = [monster]
     engine.state.friends = []
@@ -38,12 +38,8 @@ def _only(entity, *names):
 
 def _resolve(engine, prepared, monster, dao=None, attack=False):
     actor = next(a for a in prepared["actors"] if a["monster"] == monster.name)
-    choice = {"actor_ref": actor["actor_ref"], "daowen": dao, "attack_actions": []}
-    if attack:
-        hits = [{"target_ref": "player:0",
-                 "spell_choices": {"before": {}, "after": {}}, "damage": monster.attack_power}
-                for _ in range(actor["base_hits_per_attack"])]
-        choice["attack_actions"] = [{"hits": hits} for _ in range(actor["base_attack_actions"])]
+    # 单槽＝一个道纹；独立攻击入口已删除（Issue #150 P3），attack 参数不再有可提交的攻击。
+    choice = {"actor_ref": actor["actor_ref"], "daowen": dao}
     return engine.combat.resolve_monster_phase([choice], prepared)
 
 
@@ -90,7 +86,6 @@ def test_monster_zhaohuan_costs_zero_actions():
     assert [e.name for e in engine.state.enemies if e.entity_type == "造物"] == ["甲·胚兽"]
     creation = next(e for e in engine.state.enemies if e.entity_type == "造物")
     assert (creation.mana_limit, creation.blood_limit) == (0, 12)
-    assert creation.speed_limit == 0
     assert set(INNATE_ONLY) <= set(creation.dao_wen), "胚兽天生持有先天道纹"
 
     # 同一回合：召唤没花掉出手——剩余出手仍等于完整预算（2026-12-09 攻击流程删除，

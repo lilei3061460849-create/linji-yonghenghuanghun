@@ -23,11 +23,11 @@ def _state_with_ally(ally_hp=10, ally_shield=0):
     st = GameState()
     st.player = Entity("P", "轮回者", blood_limit=60, current_hp=60)
     ally = Entity("岩行者", "朋友", blood_limit=20, current_hp=ally_hp,
-                  attack_count=2, attack_power=4)
+                  )
     ally.gain_shield(ally_shield)
     st.friends.append(ally)
     st.enemies.append(Entity("怪", "怪物", blood_limit=100, current_hp=100,
-                             attack_count=1, attack_power=5))
+                             ))
     return st, ally
 
 
@@ -56,8 +56,9 @@ def test_normal_retreated_ally_excluded_from_attack_targets():
     st, ally = _state_with_ally(ally_hp=10)
     ally.has_retreated = True
     c = _combat(st)
-    options = c.prepare_monster_phase()["actors"][0]["attack_target_options"]
-    refs = {o["ref"] for o in options}
+    actor = c.prepare_monster_phase()["actors"][0]
+    refs = {t["ref"] for o in actor["daowen_options"]
+            for t in o.get("target_options", [])}
     assert "friend:0" not in refs, f"撤退朋友不应在攻击目标中，实{refs}"
 
 
@@ -77,17 +78,17 @@ def test_boundary_shield_absorbs_no_retreat():
 def test_boundary_retreat_resets_next_battle():
     """边界：战终后 has_retreated 重置，朋友可参加下一场。"""
     e = GameEngine(db_path="/tmp/test_retreat_reset.db", rng_seed=1)
-    e.execute_action("setup_attributes", {"name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+    e.execute_action("setup_attributes", {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     setup = e.execute_action("setup_choose_region", {"region": "龙心谷"})
     e.execute_action("choose_discovered_relic", {"relic_name": setup["result"]["relic_choices"][0]})
     ally = Entity("岩行者", "朋友", blood_limit=20, current_hp=20,
-                  attack_count=2, attack_power=4)
+                  )
     ally.has_retreated = True  # 模拟本场已撤退
     e.state.friends.append(ally)
     e.state.enemies.append(Entity("怪", "怪物", blood_limit=30, current_hp=30,
-                                  attack_count=1, attack_power=1))
+                                  ))
     started = begin_battle(e)
     assert started["success"], started
     started_round = begin_round(e)
@@ -129,7 +130,7 @@ def test_error_player_does_not_retreat():
     st = GameState()
     st.player = Entity("P", "轮回者", blood_limit=60, current_hp=10)
     st.enemies.append(Entity("怪", "怪物", blood_limit=100, current_hp=100,
-                             attack_count=1, attack_power=5))
+                             ))
     c = _combat(st)
     r = c._apply_hostile_damage(st.player, 15, source=st.enemies[0])
     assert r.get("retreated") in (None, False), "轮回者不撤退"
@@ -154,7 +155,7 @@ def test_combat_detail_passes_retreat_flag():
     st, ally = _state_with_ally(ally_hp=5)
     c = _combat(st)
     # 2026-12-13 裁定：血影已删除。
-    r = c.resolve_attack(st.enemies[0], ally, hit_index=1,
+    r = c.resolve_attack(st.enemies[0], ally, hit_index=1, allocated_damage=99,
                          spell_choices={"before": {}, "after": {}})
     assert r.get("retreated") is True, f"应透传撤退标记，实{r}"
     assert r["damage_dealt"] == 0

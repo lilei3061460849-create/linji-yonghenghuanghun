@@ -16,11 +16,11 @@ def duel_with_monster(tmp_path, seed=30601):
                    sealed_candidate_path=str(tmp_path / "sealed.json"),
                    death_book_path=str(tmp_path / "deaths.md"))
     e.state.player = Entity("挑战者", "轮回者", blood_limit=300, current_hp=300,
-                            mana_limit=10, current_mana=10, speed_limit=8, current_speed=8)
+                            mana_limit=10, current_mana=10, )
     lord = Entity("守擂者", "轮回者", blood_limit=100, current_hp=100,
-                  mana_limit=5, current_mana=5, speed_limit=2, current_speed=2)
+                  mana_limit=5, current_mana=5, )
     monster = Entity("多攻次怪", "怪物", blood_limit=100, current_hp=100,
-                     attack_count=2, attack_power=7, mana_limit=10, current_mana=10)
+                       mana_limit=10, current_mana=10)
     # 2026-12-09 攻击入口删除后，怪物这一手只能走道纹。摘掉全部先天道纹再补
     # 单一载体【阴阳】（x_free，X 由驱动器预演评分），让守擂驱动器的选择确定。
     for _innate in INNATE_DAOWEN:

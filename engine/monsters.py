@@ -46,8 +46,8 @@ def parse_monster_pool(index_path: str | Path) -> dict:
     返回 {region: [{"name","blood_limit","mana_limit","dao_wen","region","relics"}, ...]}"""
     documents = load_dungeon_documents(index_path)
     # 当前怪物池面板写作「名字（[血限]/[法限]，道纹…）」；旧副本草案可能带第三个速限值。
-    # 解析时只兼容语法并丢弃该值，不会把它映射到怪物定义字段；Entity 及战斗运行时的
-    # 速度/速限与攻击字段仍待 Issue #150 P3 后续迁移。
+    # 解析时只兼容语法并丢弃该值，不会把它映射到怪物定义字段；Issue #150 P3 已删除
+    # 速度/速限与攻击字段（读档边界丢弃，无字段迁移）。
     pat = re.compile(
         r'^([\u4e00-\u9fff\w·]+)[（(](\d+)/(\d+)(?:/\d+)?'
         r'(?:[，,]([^)）\n]*))?[）)]')

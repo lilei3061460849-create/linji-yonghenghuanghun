@@ -39,7 +39,7 @@ MEASURED_PEAK_EFFECTS = 83
 def _probe_battle(*, player_hp: int = 60, enemy_hp: int = 60):
     state = GameState(phase="in_combat", combat_subphase="await_round_start")
     player = Entity("探针", "轮回者", blood_limit=player_hp, current_hp=player_hp,
-                    mana_limit=10, current_mana=10, speed_limit=5, current_speed=5)
+                    mana_limit=10, current_mana=10, )
     enemy = Entity("靶怪", "怪物", blood_limit=enemy_hp, current_hp=enemy_hp)
     state.player, state.enemies = player, [enemy]
     return state, CombatEngine(state, DiceEngine()), player, enemy

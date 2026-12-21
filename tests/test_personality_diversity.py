@@ -44,8 +44,9 @@ def test_observer_records_risk_evidence_for_self_harm():
 def test_observer_records_safety_evidence_under_pressure():
     from engine.models import Entity
     e, ob = _observer_with_player()
+    # 攻击面板已退役：高压窗口改用「敌方法力充足」表示威胁（_threat 代理口径）。
     e.state.enemies.append(Entity("高压怪", "怪物", blood_limit=80, current_hp=80,
-                                  attack_count=5, attack_power=6))
+                                  mana_limit=40, current_mana=40))
     prev = {"hp": 30, "bl": 60, "shield": 0, "mana": 20, "enemy_hp": 80, "budget": 6}
     post = {"hp": 30, "bl": 60, "shield": 10, "mana": 15, "enemy_hp": 80}
     ob.consume(prev, post, {"success": True, "action": "发动道纹【庇护X=5】",

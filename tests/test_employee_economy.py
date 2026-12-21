@@ -36,7 +36,7 @@ def _finish_round_without_monster_actions(engine):
 
 def _new_engine(db_suffix: str) -> GameEngine:
     engine = GameEngine(db_path=f"data/test_emp_{db_suffix}.db", rng_seed=1)
-    engine.execute_action("setup_attributes", {"blood_points": 11, "speed_points": 8, "mana_points": 6})
+    engine.execute_action("setup_attributes", {"blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     setup = engine.execute_action("setup_choose_region", {"region": "罪孽都市"})
@@ -52,6 +52,11 @@ def _hire(engine, params):
         choices = engine.state.pending_daowen_choices[name]
         chosen = engine.execute_action("choose_hired_daowen", {"name": name, "daowen": choices[0]})
         assert chosen["success"]
+        # 夹具：雇佣员工出厂[法限]=0，连续两个回终法力为0会触发既有【雕塑】离场机制——
+        # 本文件测工资/派遣经济，不测雕塑，给足法力避开该机制。
+        emp = next(e for e in engine.state.employees if e.name == name)
+        emp.mana_limit = 4
+        emp.current_mana = 4
     return result
 
 
@@ -77,13 +82,15 @@ def test_hire_creates_real_employee_not_deployed():
     """正常路径：雇佣必须真正创建Entity并加入state.employees，默认待命(is_deployed=False)"""
     engine = _new_engine("hire_ok")
     r = _hire(engine, {
-        "sub_action": "雇佣", "name": "打手甲", "blood_alloc": 5, "atk_bundles": 5,
+        "sub_action": "雇佣", "name": "打手甲", "blood_alloc": 20, "atk_bundles": 0,
     })
     assert r["success"] is True, r
     emp = next((e for e in engine.state.employees if e.name == "打手甲"), None)
     assert emp is not None, "雇佣后必须在 state.employees 里真正存在该员工实体"
-    assert emp.blood_limit == 60 and emp.current_hp == 60, "5点分配值*12=60血限"
-    assert emp.attack_count == 5 and emp.attack_power == 10, "5个捆绑=5攻击次数+10攻击力"
+    assert emp.blood_limit == 240 and emp.current_hp == 240, "blood_alloc=20×12=240血限"
+    # Issue #150 P3：攻击捆绑退役，员工不再有攻击面板字段。
+    assert not hasattr(emp, "attack_count") and not hasattr(emp, "attack_power")
+    assert emp.action_count == 1, "出手预算基础1次，不由攻击次数推导"
     assert emp.is_deployed is False, "新雇佣员工必须默认待命，不占场"
 
 
@@ -91,7 +98,7 @@ def test_deploy_employee_then_counts_as_battlefield_entity():
     """正常路径：deploy_employee后，该员工才计入 get_all_player_side()（可被选中/参战）"""
     engine = _new_engine("deploy_ok")
     _hire(engine, {
-        "sub_action": "雇佣", "name": "打手乙", "blood_alloc": 8, "atk_bundles": 4,
+        "sub_action": "雇佣", "name": "打手乙", "blood_alloc": 20, "atk_bundles": 0,
     })
     emp = next(e for e in engine.state.employees if e.name == "打手乙")
     assert emp not in engine.state.get_all_player_side(), "未部署前不应计入战场"
@@ -111,7 +118,7 @@ def test_wage_settlement_pay_then_battle_end_succeeds():
     engine = _new_engine("wage_pay")
     engine.state.shards = 100
     _hire(engine, {
-        "sub_action": "雇佣", "name": "小张", "blood_alloc": 2, "atk_bundles": 6,
+        "sub_action": "雇佣", "name": "小张", "blood_alloc": 20, "atk_bundles": 0,
     })
     _start_battle(engine)
     engine.execute_action("round_start", {})  # 第1回合开始，current_round=1
@@ -150,7 +157,7 @@ def test_refuse_wage_forces_departure_and_blacklist_increment():
     """正常路径：拒付工资 -> 强制离队 + 黑名单计数+1"""
     engine = _new_engine("wage_refuse")
     _hire(engine, {
-        "sub_action": "雇佣", "name": "老王", "blood_alloc": 8, "atk_bundles": 4,
+        "sub_action": "雇佣", "name": "老王", "blood_alloc": 20, "atk_bundles": 0,
     })
     _start_battle(engine)
     engine.execute_action("round_start", {})
@@ -171,7 +178,7 @@ def test_dismiss_employee_free_and_immediate():
     """正常路径：解雇是自由行动，无代价，立即移除，不结算工资"""
     engine = _new_engine("dismiss_ok")
     _hire(engine, {
-        "sub_action": "雇佣", "name": "阿强", "blood_alloc": 17, "atk_bundles": 1,
+        "sub_action": "雇佣", "name": "阿强", "blood_alloc": 20, "atk_bundles": 0,
     })
     before_shards = engine.state.shards
     r = engine.execute_action("dismiss_employee", {"name": "阿强"})
@@ -186,7 +193,7 @@ def test_debt_bound_employee_exempt_from_deployment_and_wage():
     state = GameState()
     state.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60)
     monster = Entity(name="毒枭", entity_type="怪物", blood_limit=100, current_hp=100,
-                      attack_count=2, attack_power=10, shards=-15)
+                        shards=-15)
     state.enemies.append(monster)
     combat = CombatEngine(state, DiceEngine())
     result = combat._debt_bind_monster(monster)
@@ -204,7 +211,7 @@ def test_deploy_already_deployed_is_rejected():
     """边界：重复部署同一员工应报错，而不是静默成功或叠加状态"""
     engine = _new_engine("deploy_dup")
     _hire(engine, {
-        "sub_action": "雇佣", "name": "重复哥", "blood_alloc": 17, "atk_bundles": 1,
+        "sub_action": "雇佣", "name": "重复哥", "blood_alloc": 20, "atk_bundles": 0,
     })
     _start_battle(engine)
     engine.execute_action("round_start", {})
@@ -219,14 +226,14 @@ def test_blacklist_triggers_exactly_at_three_departures():
     engine = _new_engine("blacklist_edge")
     for i in range(2):
         _hire(engine, {
-            "sub_action": "雇佣", "name": f"路人{i}", "blood_alloc": 17, "atk_bundles": 1,
+            "sub_action": "雇佣", "name": f"路人{i}", "blood_alloc": 20, "atk_bundles": 0,
         })
         engine.execute_action("dismiss_employee", {"name": f"路人{i}"})
     assert engine.state.blacklist_level == 2
     assert engine.state.is_blacklisted is False, "累计2次不应触发黑名单"
 
     _hire(engine, {
-        "sub_action": "雇佣", "name": "路人2", "blood_alloc": 17, "atk_bundles": 1,
+        "sub_action": "雇佣", "name": "路人2", "blood_alloc": 20, "atk_bundles": 0,
     })
     engine.execute_action("dismiss_employee", {"name": "路人2"})
     assert engine.state.blacklist_level == 3
@@ -238,7 +245,7 @@ def test_wage_single_round_gives_floor_wage():
     engine = _new_engine("wage_zero_round")
     engine.state.shards = 100
     _hire(engine, {
-        "sub_action": "雇佣", "name": "秒退", "blood_alloc": 17, "atk_bundles": 1,
+        "sub_action": "雇佣", "name": "秒退", "blood_alloc": 20, "atk_bundles": 0,
     })
     _start_battle(engine)
     engine.execute_action("round_start", {})
@@ -252,11 +259,12 @@ def test_wage_single_round_gives_floor_wage():
 # ========================================================================
 
 def test_hire_rejects_illegal_budget_allocation():
-    """错误输入：blood_alloc + 3*atk_bundles 必须恰好=20，非法分配必须被拒绝且不创建员工"""
+    """错误输入：Issue #150 P3 后雇佣预算只接受 blood_alloc=20、atk_bundles=0；
+    任何其他分配（含退役的攻击捆绑）必须被拒绝且不创建员工"""
     engine = _new_engine("hire_bad_budget")
     before_count = len(engine.state.employees)
     r = _hire(engine, {
-        "sub_action": "雇佣", "name": "超支哥", "blood_alloc": 5, "atk_bundles": 6,  # 5+18=23≠20
+        "sub_action": "雇佣", "name": "超支哥", "blood_alloc": 17, "atk_bundles": 1,
     })
     assert r["success"] is False
     assert len(engine.state.employees) == before_count, "非法预算不应创建任何员工实体"
@@ -272,12 +280,13 @@ def test_hire_allows_zero_attack_count_boundary():
     assert r["success"] is True
     assert len(engine.state.employees) == before_count + 1
     emp = next(e for e in engine.state.employees if e.name == "纯坦克")
-    # 出手预算与攻击次数解耦：基础 1 次，不由攻击次数推导。0 攻次员工仍有 1 次出手，
-    # 只是[攻次]=[当前速度]=0 → 普攻 0 击；这 1 次出手可以拿去发动道纹。
-    assert emp.attack_count == 0 and emp.action_count == 1
+    # Issue #150 P3：攻击面板退役，雇佣预算全部投血限；出手预算基础 1 次。
+    assert not hasattr(emp, "attack_count")
+    assert emp.action_count == 1
+    assert emp.blood_limit == 240
 
     r2 = _hire(engine, {
-        "sub_action": "雇佣", "name": "合法员工", "blood_alloc": 17, "atk_bundles": 1,
+        "sub_action": "雇佣", "name": "合法员工", "blood_alloc": 20, "atk_bundles": 0,
     })
     assert r2["success"] is True
 
@@ -287,7 +296,7 @@ def test_hire_rejects_when_blacklisted():
     engine = _new_engine("hire_blacklisted")
     engine.state.is_blacklisted = True
     r = _hire(engine, {
-        "sub_action": "雇佣", "name": "黑名单后来客", "blood_alloc": 17, "atk_bundles": 1,
+        "sub_action": "雇佣", "name": "黑名单后来客", "blood_alloc": 20, "atk_bundles": 0,
     })
     assert r["success"] is False
     assert not any(e.name == "黑名单后来客" for e in engine.state.employees)
@@ -298,7 +307,7 @@ def test_pay_wage_with_insufficient_shards_is_rejected_not_auto_refused():
     engine = _new_engine("wage_insufficient")
     engine.state.shards = 3  # 明显不够付工资(3回合参战工资=8)
     _hire(engine, {
-        "sub_action": "雇佣", "name": "穷雇主专属员工", "blood_alloc": 17, "atk_bundles": 1,
+        "sub_action": "雇佣", "name": "穷雇主专属员工", "blood_alloc": 20, "atk_bundles": 0,
     })
     _start_battle(engine)
     engine.execute_action("round_start", {})
@@ -321,9 +330,9 @@ def test_battle_end_blocked_until_all_pending_wages_resolved():
     """错误输入/非法状态：只要还有任意一名员工未决策，battle_end必须持续失败，不能被绕过"""
     engine = _new_engine("wage_block_multi")
     engine.state.shards = 100
-    for name, alloc in [("甲", 8), ("乙", 17)]:
+    for name in ("甲", "乙"):
         _hire(engine, {
-            "sub_action": "雇佣", "name": name, "blood_alloc": alloc, "atk_bundles": (20 - alloc) // 3,
+            "sub_action": "雇佣", "name": name, "blood_alloc": 20, "atk_bundles": 0,
         })
     _start_battle(engine)
     engine.execute_action("round_start", {})
@@ -354,14 +363,15 @@ if __name__ == "__main__":
 
 
 def test_deployed_employee_grows_but_benched_does_not():
-    """回归：战终参战员工攻次+1，待命员工不成长（r8B5实测：重置顺序bug致参战者永不成长）。"""
+    """回归：攻击面板成长已随 Issue #150 P3 退役（ally_growth 恒空）——
+    参战/待命的现存区分落在「存活场次计数」上：参战存活 +1，板凳不计。"""
     engine = _new_engine("growth_fix")
     engine.state.shards = 100
     _hire(engine, {
-        "sub_action": "雇佣", "name": "参战者", "blood_alloc": 2, "atk_bundles": 6,
+        "sub_action": "雇佣", "name": "参战者", "blood_alloc": 20, "atk_bundles": 0,
     })
     _hire(engine, {
-        "sub_action": "雇佣", "name": "板凳", "blood_alloc": 2, "atk_bundles": 6,
+        "sub_action": "雇佣", "name": "板凳", "blood_alloc": 20, "atk_bundles": 0,
     })
     _start_battle(engine)
     engine.execute_action("round_start", {})
@@ -369,7 +379,7 @@ def test_deployed_employee_grows_but_benched_does_not():
     assert d["success"] is True
     battler = next(e for e in engine.state.employees if e.name == "参战者")
     bencher = next(e for e in engine.state.employees if e.name == "板凳")
-    assert (battler.attack_count, bencher.attack_count) == (6, 6)
+    assert not hasattr(battler, "attack_count") and not hasattr(bencher, "attack_count")
     _finish_round_without_monster_actions(engine)
     blocked = engine.execute_action("battle_end", {})
     assert blocked["success"] is True and blocked["completed"] is False
@@ -377,6 +387,7 @@ def test_deployed_employee_grows_but_benched_does_not():
     assert paid["success"] is True
     finished = engine.execute_action("battle_end", {})
     assert finished["success"] is True, finished
-    assert battler.attack_count == 7, f"参战者应+1攻次，实{battler.attack_count}"
-    assert bencher.attack_count == 6, f"板凳不应成长，实{bencher.attack_count}"
-    assert any("参战者" in g for g in finished["result"]["ally_growth"])
+    # 攻击面板成长退役：成长清单恒空，参战者只累计存活场次。
+    assert finished["result"]["ally_growth"] == []
+    assert battler.survived_battles_as_employee == 1, "参战者应累计1场存活"
+    assert bencher.survived_battles_as_employee == 0, "板凳不应累计"

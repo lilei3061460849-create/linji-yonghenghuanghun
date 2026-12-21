@@ -36,12 +36,12 @@ def _player(hp=100, bl=None, mana=50, mana_limit=200, speed=5, speed_limit=20,
             entity_type="轮回者"):
     return Entity("P", entity_type, blood_limit=bl if bl is not None else hp,
                   current_hp=hp, mana_limit=mana_limit, current_mana=mana,
-                  speed_limit=speed_limit, current_speed=speed)
+                  )
 
 
 def _monster(name="M", hp=50, bl=None, shards=0, ac=0, ap=0, entity_type="怪物"):
     return Entity(name, entity_type, blood_limit=bl if bl is not None else hp,
-                  current_hp=hp, shards=shards, attack_count=ac, attack_power=ap)
+                  current_hp=hp, shards=shards, )
 
 
 def _arena(player=None, enemies=None, friends=None, employees=None,
@@ -86,8 +86,6 @@ def test_full_battle_cycle_all_mechanism_types_fire():
     _add(enemy, "加害", 2)
     enemy.relics.append(Relic("叠鳞甲", ""))
     _add(enemy, "畸变", 1)
-    enemy.attack_count = 2
-    enemy.attack_power = 3
 
     # 回始：洞察（狂暴·标记 2026-10-03、自愈与衰败 2026-10-11 随道纹删除）
     # （DM裁定 2026-09-09：法力一池制，mana_refill 已不在回始管道里）
@@ -117,30 +115,6 @@ def test_full_battle_cycle_all_mechanism_types_fire():
     res_end = combat.round_end()
     deform = [e for e in res_end["effects"] if e.get("type") == "deform_blood_limit_loss"]
     assert deform == [], "已死实体不结算畸变"
-
-
-def test_full_cycle_enemy_survives_to_round_end_jibian_settles():
-    """敌人未死时回终畸变·结算照常扣血限；且回始的畸变·标记预告与结算数值一致。"""
-    state, combat = _arena()
-    enemy = state.enemies[0]
-    enemy.blood_limit = 50
-    enemy.current_hp = 50
-    enemy.attack_count = 2
-    enemy.attack_power = 3
-    _add(enemy, "畸变", 1)
-
-    # 回始标记：blood_loss = 原始乘积 2*3=6
-    res_start = combat.round_start()
-    pending = next((e for e in res_start["effects"] if e.get("type") == "deform_pending"
-                    and e.get("entity") == "M"), None)
-    assert pending is not None and pending["blood_loss"] == 6
-
-    # 回终结算：max(0, 2*3)=6 -> 血限 50->44
-    res_end = combat.round_end()
-    deform = next((e for e in res_end["effects"] if e.get("type") == "deform_blood_limit_loss"
-                   and e.get("entity") == "M"), None)
-    assert deform is not None and deform["blood_loss"] == 6 and deform["blood_limit_after"] == 44
-    assert enemy.blood_limit == 44 and enemy.current_hp == 44
 
 
 # ==================== 2. 事件流形状（parent_event_id 链 / 顺序 / 数量） ====================
@@ -235,10 +209,8 @@ def test_monster_type_only_for_entity_type_conditions():
 
     # 玩家死亡不触发焦黑发丝（只认怪物）
     state.relics = [Relic("焦黑发丝", "")]
-    sp_before = player.current_speed
     combat._apply_hostile_damage(player, 200, source=enemy)
     assert player.is_alive is False
-    assert player.current_speed == sp_before, "轮回者死亡不得触发焦黑发丝"
 
 
 # ==================== 4. INCOMING_ADJUST 真实伤害管线 ====================
@@ -285,8 +257,6 @@ def test_same_seed_identical_event_stream_and_state():
         enemy.shards = 9
         _add(enemy, "衰败", 2)
         _add(enemy, "畸变", 1)
-        enemy.attack_count = 2
-        enemy.attack_power = 3
         combat.dice = DiceEngine(seed=seed)
         combat.round_start()
         combat._apply_hostile_damage(enemy, 4, source=player)
@@ -294,8 +264,7 @@ def test_same_seed_identical_event_stream_and_state():
         return (
             [(e.event_type.value, e.actor_name, e.target_name, e.data)
              for e in combat.event_stream],
-            (player.current_hp, player.current_mana, player.current_speed,
-             player.current_speed, state.shards),
+            (player.current_hp, player.current_mana, state.shards),
             (enemy.current_hp, enemy.blood_limit, enemy.shards, enemy.is_alive),
         )
 

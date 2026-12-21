@@ -52,6 +52,12 @@ class ItemHandlersMixin:
                     target_count = len(targets)
                 elif params.get("target_ref"):
                     target_count = 1
+                if custom is not None:
+                    # 公共选择契约：自定义遗物按效果声明展开目标（self 缺省、
+                    # all_*/random_* 扩张），计划数必须不小于实际选中数。
+                    target_count = max(
+                        target_count,
+                        self._custom_relic_expected_selections(custom, item, params, item_user))
             selections = self.combat.plan_selections(item_user, target_count, params)
         except ValueError as exc:
             return {"success": False, "error": str(exc)}
@@ -65,7 +71,8 @@ class ItemHandlersMixin:
         actual_selection_count = sum(
             bool(event.get("selection_occurred")) for event in action_results)
         if result.get("success") and actual_selection_count:
-            self.combat.commit_selections(item_user, selections[:actual_selection_count])
+            self.combat.commit_actual_selections(
+                item_user, selections, actual_selection_count)
         if action_results:
             payload = [dict(event) for event in action_results]
             if isinstance(result.get("result"), dict):
@@ -73,6 +80,26 @@ class ItemHandlersMixin:
             else:
                 result.setdefault("selection_results", payload)
         return result
+
+    def _custom_relic_expected_selections(self, custom, item, params, item_user) -> int:
+        """自定义遗物的预期选中数（见 custom_resources.expected_selection_count）。
+
+        声明构建失败时返回 0，保持原按参数计数；执行层会以同样原因拒绝，
+        不在这里改变错误时机。
+        """
+        try:
+            refs = self.combat._combat_entity_refs()
+            target_ref = params.get("target_ref", "")
+            target = refs.get(target_ref) if target_ref else item_user
+            if target_ref and target is None:
+                return 0
+            effects = custom_resources.relic_effects(
+                custom, combat=self.combat, item=item, params=params,
+                actor=item_user, target=target)
+            return custom_resources.expected_selection_count(
+                effects, combat=self.combat, actor=item_user, target=target)
+        except Exception:
+            return 0
 
     def _resolve_active_relic(self, item, params, item_user):
         if item.name == "万钧印":

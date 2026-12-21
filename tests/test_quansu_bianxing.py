@@ -23,8 +23,8 @@ from engine.models import Entity, GameState, StatusEffect
 def _arena():
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("轮回者", "轮回者", blood_limit=200, current_hp=200,
-                    mana_limit=20, current_mana=20, speed_limit=6, current_speed=6,
-                    attack_count=6, attack_power=20)
+                    mana_limit=20, current_mana=20,  
+                    )
     state.player = player
     state.friends = []
     state.employees = []
@@ -36,8 +36,8 @@ def _arena():
 def _monster(name="靶怪", speed=3, speed_limit=3, mana=10, mana_limit=10, hp=100):
     return Entity(name, "怪物", blood_limit=hp, current_hp=hp,
                   mana_limit=mana_limit, current_mana=mana,
-                  speed_limit=speed_limit, current_speed=speed,
-                  attack_count=speed, attack_power=mana)
+                   
+                  )
 
 
 # ==================== 【破碎】：伤害复制（取代旧【全速】）====================
@@ -60,10 +60,8 @@ def test_posui_replaces_quansu_registry_entry():
 def test_posui_no_longer_locks_attack_count_to_speed_limit():
     """旧【全速】的攻击次数覆盖已废止：被削速的角色不会因此补满。"""
     state, combat, player = _arena()
-    player.current_speed = 2
     calc = DaoWenEngine.resolve("破碎", 2, target=player)
     combat.apply_daowen_effect("破碎", calc, player, player)
-    assert player.effective_attack_count() == 2
     assert not player.has_status("全速")
     assert player.has_status("破碎")
 
@@ -122,7 +120,7 @@ def test_bianxing_uses_all_program_identities_and_expires_without_rewriting_reso
         target.current_mana = 4
         target.tick_status_effects()
         assert target.entity_type == "怪物"
-        assert (target.current_speed, target.current_mana) == (3, 4)
+        assert target.current_mana == 4
 
 
 def test_bianxing_validates_before_spending_and_roundtrips():

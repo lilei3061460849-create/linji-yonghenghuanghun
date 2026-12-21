@@ -58,9 +58,8 @@ def test_relic_and_blood_lineage_heals_have_contexts():
     state.player = player
     state.relics = [Relic("活血衣", "", tags=[])]
     combat = CombatEngine(state, DiceEngine())
-    monster = Entity("M", "怪物", blood_limit=100, current_hp=100, attack_power=8)
+    monster = Entity("M", "怪物", blood_limit=100, current_hp=100)
     state.enemies = [monster]
-    player.current_speed = 0
     detail = combat._apply_hostile_damage(player, 8, "普通", source=monster, ctx={
         "timing": "测试", "source": "怪物攻击", "source_type": "monster",
         "actor": monster, "target": player, "mechanic": "damage", "subtype": "attack"})

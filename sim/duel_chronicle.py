@@ -67,7 +67,7 @@ def chronicle(challenger_path: str, defender_path: str, seed: int,
         snap = json.load(f)
     p0 = snap["player"]
     e.execute_action("setup_attributes", {"name": p0["name"], "blood_points": 10,
-                                          "speed_points": 8, "mana_points": 6})
+                                           "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": "扭曲都市"})
@@ -110,12 +110,12 @@ def chronicle(challenger_path: str, defender_path: str, seed: int,
         rows = []
         if p is not None:
             rows.append(f"挑战{p.name} 血{p.current_hp}/{p.blood_limit} 盾{p.shield} "
-                        f"法{p.current_mana}/{p.mana_limit} 速{p.current_speed} "
+                        f"法{p.current_mana}/{p.mana_limit} "
                         f"出手{p.actions_used_this_round}/{p.action_count}")
         for x in e.state.enemies:
             if x.entity_type == "轮回者":
                 rows.append(f"守擂{x.name} 血{x.current_hp}/{x.blood_limit} 盾{x.shield} "
-                            f"法{x.current_mana}/{x.mana_limit} 速{x.current_speed} "
+                            f"法{x.current_mana}/{x.mana_limit} "
                             f"出手{x.actions_used_this_round}/{x.action_count}")
         return " ｜ ".join(rows)
 

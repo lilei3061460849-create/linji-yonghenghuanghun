@@ -11,7 +11,7 @@ def _engine(tmp_path, region="扭曲都市", seed=31):
         death_book_path=str(tmp_path / "death.md"), rng_seed=seed,
     )
     engine.execute_action("setup_attributes", {
-        "name": "局外测试", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "局外测试", "blood_points": 11,  "mana_points": 6,
     })
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
@@ -250,7 +250,7 @@ def test_redeem_rejects_odd_mana_overspend_and_speed(tmp_path):
 
     speed = engine.execute_action("redeem_attribute_points",
                                   {"allocations": {"speed_points": 1, "mana_points": 0}})
-    assert not speed["success"] and "已删除" in speed["error"]
+    assert not speed["success"] and "退役" in speed["error"]
     assert engine.state.attribute_points == 3, "非法兑换不得改动属性点池"
 
     over = engine.execute_action("redeem_attribute_points",
@@ -266,24 +266,21 @@ def test_redeem_rejects_odd_mana_overspend_and_speed(tmp_path):
 def test_training_rejects_invalid_split_atomically(tmp_path):
     engine = _engine(tmp_path)
     player = engine.state.player
-    before = (player.speed_limit, player.mana_limit, player.current_speed,
-              player.current_mana, engine.state.shards)
+    before = (player.mana_limit, player.current_mana, engine.state.shards)
 
     mismatch = engine.execute_action("pre_battle_action", {
         "sub_action": "修行", "tier": 3,
         "allocations": {"blood_points": 1, "mana_points": 1},
     })
     assert not mismatch["success"]
-    assert (player.speed_limit, player.mana_limit, player.current_speed,
-            player.current_mana, engine.state.shards) == before
+    assert (player.mana_limit, player.current_mana, engine.state.shards) == before
 
     boolean = engine.execute_action("pre_battle_action", {
         "sub_action": "修行", "tier": 1,
         "allocations": {"blood_points": True, "mana_points": 0},
     })
     assert not boolean["success"]
-    assert (player.speed_limit, player.mana_limit, player.current_speed,
-            player.current_mana, engine.state.shards) == before
+    assert (player.mana_limit, player.current_mana, engine.state.shards) == before
 
 
 def test_training_can_raise_blood_limit(tmp_path):

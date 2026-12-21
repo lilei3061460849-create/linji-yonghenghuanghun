@@ -1782,38 +1782,28 @@ class DaowenEffectMixin:
                         if redemption:
                             result["effects"].append(redemption)
         # ---- 攻击面板修改 ----
-        _panel_keys = ("attack_boost", "attack_bonus", "attack_reduction", "attack_fixed",
-                       "attack_count_fixed")
-        # 波及扩散：attack_boost/reduction 数值平分；attack_fixed/attack_count_fixed
-        # （固定面板为状态类）对波及目标原样生效。
+        # 攻击面板（attack_boost/attack_fixed/attack_count_fixed 直写字段）已随
+        # Issue #150 P3 攻击字段退役删除；全力/强化/弱化改为「伤害增减」语义，
+        # 仍以状态形式施加，数值在伤害入口按施加顺序折叠（见 damage_death.py）。
+        # 波及扩散：attack_reduction 数值平分（状态类）。
         # 目标可选的道纹未指定目标时兜底为施法者，避免 [None]
         # 2026-10-09：单标记也走波及面板（has_wave_targets 即有效目标非空），
         # 不再用「>1」门槛——否则 1 标记时状态类面板会回退打给主目标/施法者，
         # 与多标记"面板落在波及目标上"的语义不一致。
         panel_targets = wave_status_targets if (
-            any(k in wave_pieces for k in ("attack_boost", "attack_bonus", "attack_reduction"))
-            or (any(k in calc for k in ("attack_fixed", "attack_count_fixed"))
-                and has_wave_targets)) else [target if target else caster]
+            any(k in wave_pieces for k in ("attack_bonus", "attack_reduction"))
+        ) else [target if target else caster]
         for panel_idx, panel_target in enumerate(panel_targets):
             if not target_effect_allowed(panel_target):
                 continue
-            if "attack_boost" in calc:
-                piece = (wave_pieces.get("attack_boost") or [calc["attack_boost"]])[panel_idx]
-                self._battle_delta(
-                    panel_target, "attack_power", piece,
-                    name, EffectPolarity.BUFF.value)
-                result["effects"].append({"type": "attack_boost", "target": panel_target.name,
-                                          "attack_power": panel_target.attack_power})
-            # 【全力】重做：攻击力锁定 = [法限]，持续X。
-            # 走状态层（models.py::effective_attack_power 读取），不再写遗留字段
-            # attack_power——那样对不写穿的轮回者无效。
+            # 【全力】重做：伤害增减 = 锁定为 [法限]，持续X（source 侧 set 语义，
+            # 在伤害入口折叠），状态仍经 add_status 施加。
             if calc.get("attack_power_to_mana_limit"):
                 panel_target.add_status(self._daowen_status(daowen_order=daowen_order,
                     name="全力", value=1,
                     remaining_rounds=calc.get("duration", x), source=caster.name))
                 result["effects"].append({
                     "type": "attack_power_to_mana_limit", "target": panel_target.name,
-                    "attack_power": panel_target.effective_attack_power(),
                     "duration": calc.get("duration", x)})
             if "attack_bonus" in calc:
                 amount = (wave_pieces.get("attack_bonus") or [calc["attack_bonus"]])[panel_idx]
@@ -1822,7 +1812,6 @@ class DaowenEffectMixin:
                     remaining_rounds=calc.get("duration", -1), source=caster.name))
                 result["effects"].append({"type": "attack_bonus", "target": panel_target.name,
                                           "extra_attack_power": amount,
-                                          "attack_power": panel_target.effective_attack_power(),
                                           "duration": calc.get("duration", -1)})
             if "attack_reduction" in calc:
                 amount = (wave_pieces.get("attack_reduction") or [calc["attack_reduction"]])[panel_idx]
@@ -1830,20 +1819,7 @@ class DaowenEffectMixin:
                     daowen_order=daowen_order, name="弱化", value=amount,
                     remaining_rounds=calc.get("duration", -1), source=caster.name))
                 result["effects"].append({"type": "attack_reduction", "target": panel_target.name,
-                                          "attack_power": panel_target.effective_attack_power(),
                                           "duration": calc.get("duration", -1)})
-            if "attack_fixed" in calc:
-                self._battle_delta(
-                    panel_target, "attack_power", calc["attack_fixed"] - panel_target.attack_power,
-                    name, EffectPolarity.NEUTRAL.value)
-                result["effects"].append({"type": "attack_fixed", "target": panel_target.name,
-                                          "attack_power": panel_target.attack_power})
-            if "attack_count_fixed" in calc:
-                self._battle_delta(
-                    panel_target, "attack_count", calc["attack_count_fixed"] - panel_target.attack_count,
-                    name, EffectPolarity.NEUTRAL.value)
-                result["effects"].append({"type": "attack_count_fixed", "target": panel_target.name,
-                                          "attack_count": panel_target.attack_count})
         # 【点金】/【典当】的失忆代价：永久失去施法者自选的X（典当为2X）种道纹。
         # **严禁按持有顺序替玩家挑**。要销毁哪几种必须由调用方
         # 经 forget_daowen 显式给出；缺失/数量不符/重复/未持有/选中本次道纹一律报错，
@@ -2080,8 +2056,7 @@ class DaowenEffectMixin:
                     chosen = dead[-count:]
             for character in chosen:
                 revived = Entity(name=f"{character.name}（魂）", entity_type="造物",
-                                 blood_limit=12, current_hp=12,
-                                 attack_count=character.attack_count, attack_power=character.attack_power)
+                                 blood_limit=12, current_hp=12)
                 for dw_name, dw_inst in character.dao_wen.items():
                     revived.dao_wen[dw_name] = dw_inst
                 self.state.temp_friends.append(revived)
@@ -2091,37 +2066,8 @@ class DaowenEffectMixin:
                     self.state.dead_monsters.remove(character)
 
         # ---- 特殊 ----
-        # 当前没有任何已注册道纹产出 self_attack_count，本分支暂时无人触发。
-        # 保留它作为可复用通道（波及平分也已接线），将来若有道纹走
-        # "目标自打"效果可直接用。
-        if "self_attack_count" in calc:  # 目标自打X次
-            if "self_attack_count" in wave_pieces:
-                pieces = self._divide_flat(calc["self_attack_count"], len(wave_status_targets))
-                wave_pieces["self_attack_count"] = pieces
-                for wt, piece in zip(wave_status_targets, pieces):
-                    if not target_effect_allowed(wt):
-                        continue
-                    for _ in range(piece):
-                        if not target_effect_allowed(wt):
-                            break
-                        result["effects"].append({"type": "self_attack", "target": wt.name,
-                            **self._apply_hostile_damage(wt, wt.attack_power, source=wt, ctx={
-                                "timing": "player_action" if caster is self.state.player else "monster_action",
-                                "source": name, "source_type": "daowen", "actor": wt, "target": wt,
-                                "mechanic": "damage", "subtype": "self_attack", "amount": wt.attack_power,
-                                "tags": {"daowen", "self_damage", "wave"},
-                            })})
-            else:
-                for _ in range(calc["self_attack_count"]):
-                    if not target_effect_allowed(target):
-                        break
-                    result["effects"].append({"type": "self_attack", "target": target.name,
-                        **self._apply_hostile_damage(target, target.attack_power, source=target, ctx={
-                            "timing": "player_action" if caster is self.state.player else "monster_action",
-                            "source": name, "source_type": "daowen", "actor": target, "target": target,
-                            "mechanic": "damage", "subtype": "self_attack", "amount": target.attack_power,
-                            "tags": {"daowen", "self_damage"},
-                        })})
+        # self_attack_count（目标自打X次）分支已随 Issue #150 P3 攻击面板退役删除：
+        # 它按 attack_power 结算，且没有任何已注册道纹产出该键。
         if calc.get("delay_monster_reentry") and (target is None or target_effect_allowed(target)):
             # 【封印X】：目标由 use_daowen 的显式 target_ref/target 绑定，进入暂离队列。
             # 暂离不写离场/死亡上下文，也不产生碎片分类。
@@ -2477,8 +2423,6 @@ class DaowenEffectMixin:
                     survivor.mana_limit += int(other.mana_limit)
                     survivor.current_hp += int(other.current_hp)
                     survivor.current_mana += int(other.current_mana)
-                    survivor.attack_count += int(other.attack_count)
-                    survivor.attack_power += int(other.attack_power)
                     survivor.shield = int(getattr(survivor, "shield", 0)) + int(getattr(other, "shield", 0))
                     for status in list(other.status_effects):
                         import copy as _copy
@@ -2496,8 +2440,7 @@ class DaowenEffectMixin:
                 result["effects"].append({
                     "type": "creations_merged", "survivor": survivor.name,
                     "merged": [e.name for e in merged_away],
-                    "blood_limit": survivor.blood_limit, "current_hp": survivor.current_hp,
-                    "attack_power": survivor.attack_power, "attack_count": survivor.attack_count})
+                    "blood_limit": survivor.blood_limit, "current_hp": survivor.current_hp})
                 # 合体各面板、状态及其他造物离场是同一原子操作。
                 redemption = self.check_redemption(survivor)
                 if redemption:
@@ -2513,8 +2456,7 @@ class DaowenEffectMixin:
                 corpse = Entity(
                     name=target.name, entity_type=target.entity_type,
                     blood_limit=target.blood_limit, current_hp=0,
-                    mana_limit=target.mana_limit, current_mana=0,
-                    attack_count=target.attack_count, attack_power=target.attack_power)
+                    mana_limit=target.mana_limit, current_mana=0)
                 for dw_name, dw_inst in target.dao_wen.items():
                     corpse.dao_wen[dw_name] = dw_inst
                 corpse.is_alive = False

@@ -31,7 +31,7 @@ def _arena(pending=0, entity_type="轮回者", mana=20, mana_limit=50,
            immortal=False, alive=True):
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=100, current_hp=100,
-                    mana_limit=50, current_mana=0, speed_limit=10, current_speed=5)
+                    mana_limit=50, current_mana=0, )
     ent = Entity("E", entity_type, blood_limit=50, current_hp=50,
                  mana_limit=mana_limit, current_mana=mana)
     if pending:
@@ -70,7 +70,7 @@ def test_dongcha_is_registered():
     assert mech.priority == 30
     from engine.mechanisms.registry import MECHANISMS as REG
     assert [m.name for m in REG.phase_mechanisms(Phase.ROUND_START)] == \
-        ["洞察·结算", "畸变·标记"]
+        ["洞察·结算"]  # 畸变·标记已随畸变删除（Issue #150 P3 裁定）
         # 2026-10-11：【衰败】随道纹删除
         # 2026-10-03：【狂暴·标记】随道纹删除；2026-10-11：【自愈】随道纹删除
         # 2026-10-23：烬翼当日改为消耗品，回始机制已撤，不再占位
@@ -97,7 +97,7 @@ def test_dongcha_immortal_clamp():
     """不朽之躯钳制：持有者（玩家自身）获得后被封顶到法限。"""
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=100, current_hp=100,
-                    mana_limit=50, current_mana=40, speed_limit=10, current_speed=5)
+                    mana_limit=50, current_mana=40, )
     player._dongcha_pending = 15
     state.player = player
     state.enemies = [Entity("M", "怪物", blood_limit=50, current_hp=50)]

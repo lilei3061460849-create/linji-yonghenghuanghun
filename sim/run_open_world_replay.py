@@ -31,7 +31,7 @@ from sim.produce_real_winners import (
 SEED = 1
 # 固定种子 1，25 点配置。现行阴阳按 X² 结算，旧 13/6/6 在普通遭遇中死亡。
 # 11/6/8 覆盖实际地图战斗和冠冕离场；不要求玩家取胜，也不跳过失败校验。
-CANONICAL_BUILD = {"blood_points": 11, "speed_points": 6, "mana_points": 8}
+CANONICAL_BUILD = {"blood_points": 11,  "mana_points": 8}
 MAX_WORLD_TURNS = 120  # Safety ceiling only; hitting it is an incomplete run, never a win.
 OUT = ROOT / "data" / "open_world_replay"
 PLAYER_NAME = "测试轮回者"
@@ -188,11 +188,11 @@ def fight(engine: GameEngine, encounter_id: str, timeline: list[dict[str, Any]],
 
 def _setup_player(engine: GameEngine, *, region: str = "罪孽都市",
                   player_name: str = PLAYER_NAME, blood_points: int = 9,
-                  speed_points: int = 8, mana_points: int = 8) -> dict[str, Any]:
+                  mana_points: int = 8) -> dict[str, Any]:
     """Use public setup actions and validate the supplied 25-point attribute split."""
     setup = call(engine, "setup_attributes", {
         "name": player_name, "blood_points": blood_points,
-        "speed_points": speed_points, "mana_points": mana_points,
+         "mana_points": mana_points,
     })
     relic_choices = setup["result"]["relic_choices"]
     relic_choice = relic_choices[0]
@@ -225,9 +225,11 @@ def _setup_player(engine: GameEngine, *, region: str = "罪孽都市",
         if required in engine.state.player.dao_wen
     ]
 
-    return {"attributes": {"blood_points": blood_points, "speed_points": speed_points,
+    return {"attributes": {"blood_points": blood_points,
                             "mana_points": mana_points,
-                            "total": blood_points + speed_points + mana_points},
+                            # Issue #150 P3：速度兑换删除；初始预算恒为 25 点，
+                            # 未兑点留在属性点池（total 记预算而非已兑和）。
+                            "total": 25},
             "relic_candidates": relic_choices, "relic_choice": relic_choice,
             "relic_result": relic, "daowen_candidates": relic["result"]["daowen_choices"],
             "daowen_choice": daowen_choice, "daowen_result": daowen,
@@ -295,7 +297,7 @@ def _next_player_step(engine: GameEngine, world: WorldState) -> tuple[int, int] 
 def _run_playthrough_impl(seed: int = SEED, max_world_turns: int = MAX_WORLD_TURNS,
                     *, region: str = "罪孽都市", player_name: str = PLAYER_NAME,
                     include_winner_snapshot: bool = False,
-                    blood_points: int = 9, speed_points: int = 8,
+                    blood_points: int = 9,
                     mana_points: int = 8,
                     reincarnator_count: int | None = None) -> dict[str, Any]:
     """Return the full machine-readable game record; no output files are written here."""
@@ -308,7 +310,7 @@ def _run_playthrough_impl(seed: int = SEED, max_world_turns: int = MAX_WORLD_TUR
             rng_seed=seed,
         )
         setup = _setup_player(engine, region=region, player_name=player_name,
-                              blood_points=blood_points, speed_points=speed_points,
+                              blood_points=blood_points, 
                               mana_points=mana_points)
         world_params = {"width": 21, "height": 21}
         if reincarnator_count is not None:
@@ -459,7 +461,7 @@ def _run_playthrough_impl(seed: int = SEED, max_world_turns: int = MAX_WORLD_TUR
 def run_playthrough(seed: int = SEED, max_world_turns: int = MAX_WORLD_TURNS,
                     *, region: str = "罪孽都市", player_name: str = PLAYER_NAME,
                     include_winner_snapshot: bool = False,
-                    blood_points: int = 9, speed_points: int = 8,
+                    blood_points: int = 9,
                     mana_points: int = 8,
                     reincarnator_count: int | None = None) -> dict[str, Any]:
     """Seed Python's global random choices per run and restore the caller's RNG state."""
@@ -469,7 +471,7 @@ def run_playthrough(seed: int = SEED, max_world_turns: int = MAX_WORLD_TURNS,
         return _run_playthrough_impl(
             seed=seed, max_world_turns=max_world_turns, region=region,
             player_name=player_name, include_winner_snapshot=include_winner_snapshot,
-            blood_points=blood_points, speed_points=speed_points, mana_points=mana_points,
+            blood_points=blood_points,  mana_points=mana_points,
             reincarnator_count=reincarnator_count,
         )
     finally:

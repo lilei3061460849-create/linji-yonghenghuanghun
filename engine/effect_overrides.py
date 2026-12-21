@@ -4,10 +4,10 @@
 尚未完成业务定义的道纹不能仅靠登记一个名字就冒充实装。
 """
 STATUS_DOMAINS = {
-    '全力': frozenset({'attack_power'}),
-    '强化': frozenset({'attack_power'}),
-    '弱化': frozenset({'attack_power'}),
-    '龙族利爪': frozenset({'attack_power'}),
+    '全力': frozenset({'damage'}),
+    '强化': frozenset({'damage'}),
+    '弱化': frozenset({'damage'}),
+    '龙族利爪': frozenset({'damage'}),
 }
 
 

@@ -25,9 +25,9 @@ from engine.spell_execution import ExecutionStatus, InterruptReason, StepStatus
 def _state(player_hp=100, mana=20, enemy_hp=100):
     state = GameState(phase="in_combat", combat_subphase="player_actions", current_round=1)
     player = Entity("轮回者", "轮回者", blood_limit=100, current_hp=player_hp,
-                    mana_limit=100, current_mana=mana, speed_limit=5, current_speed=5)
+                    mana_limit=100, current_mana=mana, )
     enemy = Entity("靶怪", "怪物", blood_limit=enemy_hp, current_hp=enemy_hp,
-                   attack_count=1, attack_power=3)
+                   )
     state.player = player
     state.enemies = [enemy]
     return state, CombatEngine(state, DiceEngine()), player, enemy

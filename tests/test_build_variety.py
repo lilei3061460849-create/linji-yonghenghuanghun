@@ -23,7 +23,7 @@ from engine.models import Entity
 def _engine(starter="杀伐", learn=(), region="龙心谷", seed=1, tmp="/tmp/bv.db"):
     e = GameEngine(db_path=tmp, rng_seed=seed)
     e.execute_action("setup_attributes",
-                     {"name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+                     {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": region})
@@ -56,7 +56,7 @@ def test_boba_marks_targets_after_start():
     e.state.monster_reinforcements = []
     enemy = e.state.enemies[0]
     second = Entity("陪标怪", "怪物", blood_limit=100, current_hp=100,
-                    speed_limit=2, current_speed=2, attack_count=1, attack_power=1)
+                      )
     e.state.enemies.append(second)
     e.state.player.current_mana = max(e.state.player.current_mana, 10)   # X=2 → 4 法力
     result = e.execute_action("use_daowen", {
@@ -202,7 +202,7 @@ def test_pierce_status_drives_attack_resolution():
     p, m = e.state.player, e.state.enemies[0]
     p.shield = 60
     m.add_status(StatusEffect(name="贯穿", value=1, remaining_rounds=-1, source="test"))
-    r = e.combat.resolve_attack(m, p, )
+    r = e.combat.resolve_attack(m, p, allocated_damage=5)
     assert r["hp_lost"] > 0, "贯穿攻击应造成实际生命损失"
     assert r["shield_absorbed"] == 0
 
@@ -214,7 +214,7 @@ def _plight_engine(player_daowen=("杀伐", "庇护", "聚能")):
     from engine.models import Entity, DaoWen, DaoWenInstance
     e = GameEngine(db_path="/tmp/evo.db", rng_seed=1)
     e.execute_action("setup_attributes",
-                     {"name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+                     {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     for n in player_daowen:
         e.state.player.dao_wen[n] = DaoWenInstance(
@@ -223,7 +223,7 @@ def _plight_engine(player_daowen=("杀伐", "庇护", "聚能")):
     e.combat.reset_monster_activation()
     e.state.phase = "in_combat"
     m = Entity(name="困境怪", entity_type="怪物", blood_limit=120, current_hp=30,
-               attack_count=2, attack_power=1)
+               )
     e.state.enemies.append(m)
     return e, m
 

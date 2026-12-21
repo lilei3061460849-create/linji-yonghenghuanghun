@@ -17,11 +17,11 @@ from tests.setup_support import grant_extra_actions
 def _engine():
     engine = GameEngine(autosave=False)
     player = Entity("轮回者", "轮回者", blood_limit=80, current_hp=80,
-                    mana_limit=100, current_mana=100, speed_limit=3, current_speed=3)
+                    mana_limit=100, current_mana=100, )
     first = Entity("甲", "怪物", blood_limit=60, current_hp=60,
-                   mana_limit=30, current_mana=30, speed_limit=3, current_speed=3)
+                   mana_limit=30, current_mana=30, )
     second = Entity("乙", "怪物", blood_limit=60, current_hp=60,
-                    mana_limit=30, current_mana=30, speed_limit=3, current_speed=3)
+                    mana_limit=30, current_mana=30, )
     engine.state.player = player
     engine.state.enemies = [first, second]
     engine.state.friends = []
@@ -89,10 +89,9 @@ def test_juneng_pays_2x_actions_for_mana_only():
     _give(player, "聚能")
     grant_extra_actions(player, 3)                 # 基础 1 + 3 = 4 出手，恰好付 X=2
     # 法限 10、血限 60，共 30 点，旧速限不计。
-    player.blood_limit, player.speed_limit, player.mana_limit = 60, 10, 10
+    player.blood_limit, player.mana_limit = 60, 10
     assert player.attribute_points_total == 30
     player.current_mana = 0
-    player.current_speed = 0
 
     result = _cast(engine, "聚能", 2, target_ref="player:0")
 
@@ -103,7 +102,6 @@ def test_juneng_pays_2x_actions_for_mana_only():
     assert result["calculation"]["mana_gain"] == gain
     assert "speed_gain" not in result["calculation"]
     assert player.current_mana == min(gain, player.mana_limit) == 10
-    assert player.current_speed == 0
     assert player.actions_used_this_round == 4
 
 
@@ -111,15 +109,15 @@ def test_juneng_gain_is_capped_by_limits_and_zero_points_gain_nothing():
     engine, player, _, _ = _engine()
     _give(player, "聚能")
     grant_extra_actions(player, 1)
-    player.blood_limit, player.speed_limit, player.mana_limit = 60, 2, 100
-    player.current_mana, player.current_speed = 3, 1
+    player.blood_limit, player.mana_limit = 60, 100
+    player.current_mana = 3
     result = _cast(engine, "聚能", 1, target_ref="player:0")
     assert result["success"] is True, result
     assert result["calculation"]["attribute_points"] == 210
-    assert player.current_mana == 3 + 42 and player.current_speed == 1
+    assert player.current_mana == 3 + 42
     assert player.actions_used_this_round == 2
     # 三维全零的角色（属性点 0）什么都换不到：模型层直接验证。
-    zero = Entity("零属性", "造物", blood_limit=0, current_hp=1, speed_limit=0, mana_limit=0)
+    zero = Entity("零属性", "造物", blood_limit=0, current_hp=1,  mana_limit=0)
     assert zero.attribute_points_total == 0
     calc = DaoWenEngine.resolve("聚能", 3, caster=zero)
     assert calc["mana_gain"] == 0 and "speed_gain" not in calc
@@ -128,7 +126,6 @@ def test_juneng_gain_is_capped_by_limits_and_zero_points_gain_nothing():
 def test_monster_does_not_exchange_when_only_speed_is_missing():
     engine, _, monster, _ = _engine()
     monster.current_mana = monster.mana_limit
-    monster.speed_limit, monster.current_speed = 10, 0
     assert engine.combat._monster_x_exchange_cap(monster, "聚能") == 0
 
 
@@ -309,18 +306,16 @@ def test_qianghua_grants_extra_attack_without_original_attack_and_ruohua_reverse
     _give(player, "强化")
     _give(player, "弱化")
     target.current_mana = 0
-    target.attack_power = 0
     result = _cast(engine, "强化", 2)
     assert result["success"] is True, result
     assert player.current_mana == 98 and player.current_hp == 76
     assert target.current_mana == 0
-    assert target.effective_attack_power() == 4
     status = next(s for s in target.status_effects if s.name == "强化")
     assert status.value == 4 and status.remaining_rounds == -1
     assert "造成的伤害增加" in result["calculation"]["summary"]
 
     assert _cast(engine, "弱化", 1)["success"] is True
-    assert target.effective_attack_power() == 3
+    assert any(s.name == "弱化" for s in target.status_effects)
 
 
 

@@ -25,14 +25,13 @@ def _duel_engine(tmp_path, *, lord_relics=("共罪",), lord_hp=1, lord_daowen=("
                    sealed_candidate_path=str(tmp_path / "s.json"),
                    death_book_path=str(tmp_path / "b.md"))
     e.execute_action("setup_attributes", {
-        "name": "挑战者", "blood_points": 7, "speed_points": 8, "mana_points": 10})
+        "name": "挑战者", "blood_points": 7,  "mana_points": 10})
     finish_initial_daowen(e)
     p = e.state.player
     p.current_hp = challenger_hp
-    p.current_speed = challenger_speed
     lord = Entity("守擂", "轮回者", blood_limit=36, current_hp=lord_hp,
-                  attack_count=1, attack_power=1,
-                  mana_limit=30, current_mana=0, speed_limit=12, current_speed=12)
+                   
+                  mana_limit=30, current_mana=0, )
     for n in lord_daowen:
         lord.dao_wen[n] = DaoWenInstance(DaoWen(
             name=n, formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
@@ -69,7 +68,7 @@ def test_round_start_choices_no_opponent_pact_in_pve(tmp_path):
     e.state.in_final_duel = False
     e.state.enemies.clear()
     e.state.enemies.append(Entity("杂兵", "怪物", blood_limit=30, current_hp=30,
-                                  attack_count=1, attack_power=3))
+                                  ))
     e.state.opponent_relics = []
     choices = round_start_relic_choices(e)
     assert "对手共罪" not in choices
@@ -139,23 +138,23 @@ def test_duel_round_start_failure_is_explicit(tmp_path):
 
 
 def test_lord_attack_resolves_without_retired_dodge_response(tmp_path):
-    """守擂攻击正常结算；不再调用闪避选择器或扣除目标速度。"""
+    """守擂攻击（裁定B：攻击=【太极】道纹）正常结算；不再调用闪避选择器，
+    速度字段已随 Issue #150 P3 退役——不存在可被扣除的速度。"""
     from sim.duel_pvp import _resolve_opponent_one
     e = _duel_engine(tmp_path, lord_relics=(), lord_daowen=(), lord_hp=36,
                      challenger_hp=30)
     lord = e.state.enemies[0]
     arm_attacker(lord)
-    lord.current_speed, lord.current_mana = 4, 5
+    lord.current_mana = 5
     e.execute_action("round_start", {"relic_choices": {}})
     e.state.duel_turn = "opponent_side"
     p = e.state.player
-    p.current_speed = 8
-    before_hp, before_speed = p.current_hp, p.current_speed
+    before_hp = p.current_hp
     log = []
     acted = _resolve_opponent_one(e, log)
     assert acted, "守擂应能完成一步行动"
     assert p.current_hp < before_hp
-    assert p.current_speed == before_speed
+    assert not hasattr(p, "current_speed"), "速度字段已退役，不得恢复"
 
 
 def test_ai_has_no_retired_dodge_budget_helper():

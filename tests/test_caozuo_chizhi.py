@@ -19,7 +19,6 @@ def setup(suffix, budget=3):
     for name in ('操纵', '迟滞', '杀伐'):
         _give(p, name)
     a = _monster(e, '受术者', hp=100)
-    a.speed_limit = a.current_speed = 3
     a.mana_limit = a.current_mana = 30
     _give(a, '杀伐')
     a.add_status(StatusEffect(name='疯狂', value=max(0, budget - 1),
@@ -145,6 +144,7 @@ def test_zero_hits_count_as_selections_and_controllers_queue():
     e, p, a = setup('multi')
     _give(a, '阴阳')
     second = _monster(e, '第二施术者', hp=80)
+    second.mana_limit = second.current_mana = 10  # 操纵代价=法限X，施术者需自付
     apply_caozuo(e, p, a, x=1)
     apply_caozuo(e, second, a, x=2)
     params = {'actor_ref': 'enemy:0', 'daowen_name': '阴阳', 'x': 2,
@@ -230,6 +230,7 @@ def test_second_controller_does_not_override_but_queues():
     _give(p, '操纵')
     apply_caozuo(e, p, a, x=1)
     m2 = _monster(e, '第二施术者', hp=80)
+    m2.mana_limit = m2.current_mana = 10  # 操纵代价=法限X，施术者需自付
     _give(m2, '操纵')
     e.combat.apply_daowen_effect('操纵', DaoWenEngine.calculate_caozuo(1, a), m2, a)
     statuses = a.get_status_effects('操纵')

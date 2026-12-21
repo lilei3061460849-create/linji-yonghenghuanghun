@@ -30,7 +30,7 @@ from engine.validator import check_migrated_mechanism_guards, RuleValidator
 def _arena(enemy_hp: int = 100, enemy_bl: int | None = None):
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=100, current_hp=100,
-                    mana_limit=50, current_mana=50, speed_limit=10, current_speed=5)
+                    mana_limit=50, current_mana=50, )
     enemy = Entity("M", "怪物", blood_limit=enemy_bl if enemy_bl is not None else enemy_hp,
                    current_hp=enemy_hp)
     state.player = player
@@ -294,7 +294,7 @@ def _arena_mana(player_mana=50, mana_limit=50, relic_names=()):
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=100, current_hp=100,
                     mana_limit=mana_limit, current_mana=player_mana,
-                    speed_limit=10, current_speed=5)
+                    )
     state.player = player
     state.enemies = [Entity("M", "怪物", blood_limit=50, current_hp=50)]
     state.relics = [Relic(n, "") for n in relic_names]
@@ -410,7 +410,7 @@ def test_target_selectors():
 def test_verb_registry_names_and_unknown():
     names = verb_names()
     for expected in ("damage", "heal", "hp_loss", "blood_limit", "cost", "status",
-                     "speed", "shield", "mutation", "mana", "depart", "execute"):
+                     "shield", "mutation", "mana", "depart", "execute"):
         assert expected in names, f"基础动词 {expected} 应已注册"
     with pytest.raises(ValueError):
         get_verb("不存在的动词")
@@ -430,15 +430,14 @@ def test_verb_damage_heal_hp_loss():
     assert enemy.hp_lost_this_round == 13, "hp_loss 动词与统一入口同口径记账（伤害10+直接损失3）"
 
 
-def test_verb_status_speed_shield():
+def test_verb_status_shield():
     state, combat, player, enemy = _arena()
     apply_verb(combat, "status", {"target": enemy, "name": "疯狂", "value": 1})
     assert enemy.has_status("疯狂") and enemy.get_status_value("疯狂") == 1
 
-    apply_verb(combat, "speed", {"target": player, "delta": 2})
-    assert player.current_speed == 7
-    apply_verb(combat, "speed", {"target": player, "delta": -1})
-    assert player.current_speed == 6
+    # speed 动词已随速度/速限退役（Issue #150 P3）。
+    with pytest.raises(ValueError, match="未注册动词"):
+        apply_verb(combat, "speed", {"target": player, "delta": 2})
 
     apply_verb(combat, "shield", {"target": enemy, "amount": 6})
     assert enemy.shield == 6

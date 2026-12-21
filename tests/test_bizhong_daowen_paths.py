@@ -19,7 +19,7 @@ def _engine(suffix, region="乱葬岗"):
     os.makedirs("/tmp/linji_tests", exist_ok=True)
     e = GameEngine(db_path=f"/tmp/linji_tests/test_bizhong_{suffix}.db", rng_seed=7,
                    sealed_candidate_path=f"/tmp/linji_tests/test_bizhong_s_{suffix}.json")
-    e.execute_action("setup_attributes", {"name": "白某", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+    e.execute_action("setup_attributes", {"name": "白某", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "曲解"})
     e.execute_action("setup_choose_region", {"region": region})
@@ -30,7 +30,7 @@ def _engine(suffix, region="乱葬岗"):
 
 def _monster(daowen, name="寄骨蝇", hp=200, atk=20, hits=1):
     m = Entity(name=name, entity_type="怪物", blood_limit=hp, current_hp=hp,
-               attack_count=hits, attack_power=atk)
+               )
     for dw, x in daowen.items():
         m.dao_wen[dw] = DaoWenInstance(
             DaoWen(name=dw, formula="", cost_type="消耗", cost_formula="X",

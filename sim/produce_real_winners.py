@@ -28,7 +28,7 @@ WINNER_DIR = os.environ.get(
     os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                  "data", "real_winners"),
 )
-STARTER_ATTRIBUTES = {"blood_points": 11, "speed_points": 8, "mana_points": 6}
+STARTER_ATTRIBUTES = {"blood_points": 11,  "mana_points": 6}
 
 # 学习顺序：先发制人(法术,免费,需杀伐=起手道纹) → 庇护/再生(道纹,免费)
 #          → 生生不息(法术,免费) → 后发制人(法术,免费)
@@ -157,25 +157,24 @@ def _has_remaining_enemies(engine) -> bool:
 
 
 def _resolve_monster_turn_with_spells(engine):
-    """怪物阶段解析器：与 build_learner._resolve_monster_turn 相同，
-    但攻击玩家时会触发玩家的反应型法术（先发制人/后发制人/生生不息）。"""
+    """怪物阶段解析器：与 build_learner._resolve_monster_turn 同构的纯道纹契约。
+
+    Issue #150 P3：独立普攻入口与攻击面板已删除，每次提交恰一个道纹行动；
+    attack_target_options/base_hits_per_attack/base_attack_actions 不复存在，
+    反应法术只经道纹 option 的 trigger_spell_choices 提交（这里一律显式不发动）。
+    """
     prepared = engine.execute_action("prepare_monster_phase", {})
     if not prepared.get("success"):
         return prepared
     if prepared.get("result", {}).get("token") is None:
         return prepared  # 整方无合法行动，API已按【跳过】结束敌方回合
     choices = []
-    refs = engine.combat._combat_entity_refs()
-    player_ref = "player:0"
     actors = [actor for actor in prepared["result"]["actors"]
-              if actor["daowen_options"] or actor["base_attack_actions"] > 0]
-    actors.sort(key=lambda actor: 0 if actor["daowen_options"] else 1)
-    # 交替出手：每次只选择一个怪物的一个行动；道纹与攻击不再打包。
+              if actor["daowen_options"]]
+    # 交替出手：每次只选择一个怪物的一个道纹行动。
     for actor in actors[:1]:
         dao = None
-        action_count = actor["base_attack_actions"]
-        hit_count = actor["base_hits_per_attack"]
-        option = _pick_monster_daowen(engine, actor) if actor["daowen_options"] else None
+        option = _pick_monster_daowen(engine, actor)
         if option is not None:
             dao = {"name": option["name"],
                    "trigger_spell_choices": {holder: {sp["spell_name"]: {"use": False}
@@ -183,72 +182,16 @@ def _resolve_monster_turn_with_spells(engine):
                                              for holder, spells in option.get("trigger_spell_options", {}).items()}}
             if option["requires_target"]:
                 dao["target_ref"] = pick_monster_daowen_target(engine, actor["actor_ref"], option)
-                from engine.monster_phase_submit import choose_daowen_extras
-                choose_daowen_extras(option, dao)
+            from engine.monster_phase_submit import choose_daowen_extras
+            choose_daowen_extras(option, dao)
             if option["target_submission"] == "per_target":
                 from sim.monster_targets import pick_wave_targets
                 dao["targets"] = pick_wave_targets(option)
-            # Use the hit count from prepare_monster_phase. Attack power is damage,
-            # not the number of hit choices required by the engine.
-            action_count = 0  # 本次已选择道纹，不再同时提交攻击
-        target_ref = choose_attack_target(actor["attack_target_options"], refs)
-        target_option = next((o for o in actor["attack_target_options"] if o["ref"] == target_ref), None)   # 无合法攻击目标时为None（引擎prepare已置base_attack_actions=0）
-        # 法术法力预算：整个怪物阶段共享（多怪多击会连续触发，逐击递减保证合法）
-        spell_mana_left = engine.state.player.current_mana if engine.state.player else 0
-        attacks = []
-        for _ in range(action_count):
-            hits = []
-            for _ in range(hit_count):
-                hit = {"target_ref": target_ref,
-                       "spell_choices": build_spell_choices(target_option, player_ref,
-                                                            mana_budget=spell_mana_left)}
-                if target_ref == player_ref:
-                    # 每次对玩家的命中若触发法术会消耗法力（杀伐X消耗X、庇护X消耗X）
-                    eligible = target_option.get("spell_options", {}) or {}
-                    for timing in ("before", "after"):
-                        for sp in eligible.get(timing, []) or []:
-                            if hit["spell_choices"].get(timing, {}).get(sp["spell_name"], {}).get("use"):
-                                spell_mana_left = max(0, spell_mana_left - 2)
-                hits.append(hit)
-            attacks.append({"hits": hits})
-        choices.append({"actor_ref": actor["actor_ref"], "daowen": dao,
-                        "attack_actions": attacks})
+        choices.append({"actor_ref": actor["actor_ref"], "daowen": dao})
     choices.sort(key=lambda choice: 0 if "targets" in (choice.get("daowen") or {}) else 1)
-    result = engine.execute_action("resolve_monster_phase", {
-        "token": prepared["result"]["token"], "choices": choices})
-    if result.get("success"):
-        return result
-    # 原子失败后兜底：退回不触发法术（与 build_learner 一致），避免把可继续的模拟误记为异常
-    fallback = []
-    for actor in actors[:1]:
-        dao = None
-        hit_count_fb = actor["base_hits_per_attack"]
-        option = _pick_monster_daowen(engine, actor) if actor["daowen_options"] else None
-        if option is not None:
-            dao = {"name": option["name"],
-                   "trigger_spell_choices": {holder: {sp["spell_name"]: {"use": False}
-                                                      for sp in spells}
-                                             for holder, spells in option.get("trigger_spell_options", {}).items()}}
-            if option["requires_target"]:
-                dao["target_ref"] = pick_monster_daowen_target(engine, actor["actor_ref"], option)
-                from engine.monster_phase_submit import choose_daowen_extras
-                choose_daowen_extras(option, dao)
-            if option["target_submission"] == "per_target":
-                from sim.monster_targets import pick_wave_targets
-                dao["targets"] = pick_wave_targets(option)
-            # Same rule in fallback: preserve prepare_monster_phase's hit count.
-        target_ref = choose_attack_target(actor["attack_target_options"], refs)
-        target_option = next((o for o in actor["attack_target_options"] if o["ref"] == target_ref), None)   # 无合法攻击目标时为None（引擎prepare已置base_attack_actions=0）
-        attacks = [{"hits": [{
-            "target_ref": target_ref,
-            "spell_choices": _decline_spells(target_option),
-        } for _ in range(hit_count_fb)]}
-            for _ in range(0 if dao is not None else actor["base_attack_actions"])]
-        fallback.append({"actor_ref": actor["actor_ref"], "daowen": dao,
-                         "attack_actions": attacks})
-    fallback.sort(key=lambda choice: 0 if "targets" in (choice.get("daowen") or {}) else 1)
     return engine.execute_action("resolve_monster_phase", {
-        "token": prepared["result"]["token"], "choices": fallback})
+        "token": prepared["result"]["token"],
+        "choices": choices})
 
 
 def choose_pre_battle(e, battle_no, todo_spells, todo_daowen, rng=None):
@@ -421,7 +364,7 @@ def play_first_tier(seed: int, region: str, sealed_path: str,
             if spend_shards and e.state.shards >= 35 and e.state.player:
                 r = e.execute_action("pre_battle_action", {
                     "sub_action": "修行", "tier": 3,
-                    "allocations": {"speed_points": 0, "mana_points": 3}})
+                    "allocations": { "mana_points": 3}})
                 if r.get("success"):
                     continue
             if spend_shards and e.state.shards >= 25 and e.state.player:
@@ -432,7 +375,7 @@ def play_first_tier(seed: int, region: str, sealed_path: str,
             if spend_shards and e.state.shards >= 15 and e.state.player:
                 r = e.execute_action("pre_battle_action", {
                     "sub_action": "修行", "tier": 2,
-                    "allocations": {"speed_points": 0, "mana_points": 2}})
+                    "allocations": { "mana_points": 2}})
                 if r.get("success"):
                     continue
             if spend_shards and e.state.shards >= 15 and e.state.player:
@@ -661,8 +604,10 @@ def validate_winner_snapshot(snapshot: dict) -> None:
     if origin.get("cleared") != 7:
         raise ValueError("winner snapshot did not clear all seven first-tier battles")
     attrs = origin.get("initial_attributes")
+    # Issue #150 P3：速度兑换删除后，初始 25 点只兑血限/法限，未兑点留在属性点池——
+    # 分配和可以小于 25，但不得超过 25 点初始预算。
     if (not isinstance(attrs, dict)
-            or sum(int(value) for value in attrs.values()) != 25
+            or sum(int(value) for value in attrs.values()) > 25
             or origin.get("initial_attribute_points") != 25):
         raise ValueError("winner snapshot does not record a valid 25-point initial build")
     if not origin.get("sealed"):
@@ -677,11 +622,10 @@ def winner_summary(path: str) -> dict:
     p = d.get("player") or {}
     return {
         "name": p.get("name"), "血": p.get("blood_limit"), "法": p.get("mana_limit"),
-        "速": p.get("speed_limit"), "攻": f"{p.get('attack_count')}×{p.get('attack_power')}",
+        # 速度/攻击面板字段已随 Issue #150 P3 退役删除。
         "道纹": sorted(p.get("dao_wen", {})),
         "法术": [s.get("name") for s in p.get("spells", [])],
-        "朋友": [(fr.get("name"), fr.get("attack_count"), fr.get("attack_power"))
-                for fr in d.get("friends", [])],
+        "朋友": [fr.get("name") for fr in d.get("friends", [])],
         "员工": len(d.get("employees", [])),
         "碎片": d.get("shards"),
         "遗物": [r.get("name") for r in d.get("relics", [])],
@@ -771,7 +715,8 @@ def main():
                 "generator": "sim/produce_real_winners.py",
                 "generator_version": 2,
                 "initial_attributes": dict(STARTER_ATTRIBUTES),
-                "initial_attribute_points": sum(STARTER_ATTRIBUTES.values()),
+                # 初始预算恒为 25 点（规则正文·属性与状态规则）；STARTER 只记已兑分配。
+                "initial_attribute_points": 25,
             }
             validate_winner_snapshot(snapshot)
             with open(out, "w", encoding="utf-8") as f:

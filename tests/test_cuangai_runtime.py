@@ -96,6 +96,7 @@ def test_spell_step_uses_same_target_control():
 
 def test_monster_executes_controller_target_and_pays_its_own_cost():
     e,p,a,b=setup('monster');_give(a,'杀伐');a.dao_wen['杀伐'].x_value=2
+    a.mana_limit=a.current_mana=10  # 怪物自付杀伐代价（一池制）
     apply_rule(e,p,a,1);mana=a.current_mana
     result=e.combat._resolve_monster_daowen_choice(a,
         {'name':'杀伐','target_ref':'player:0','tamper':command(p,'enemy:1')},

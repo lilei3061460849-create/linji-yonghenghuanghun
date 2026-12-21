@@ -363,7 +363,7 @@ def test_cultivation_consumes_world_time_without_legacy_energy_cost(tmp_path):
 
     result = engine.execute_action("pre_battle_action", {
         "sub_action": "修行", "tier": 1,
-        "allocations": {"blood_points": 1, "speed_points": 0, "mana_points": 0},
+        "allocations": {"blood_points": 1,  "mana_points": 0},
     })
     assert result["success"], result
     assert engine.state.world_state["clock"]["turn"] == 1
@@ -390,7 +390,7 @@ def test_timed_action_is_interrupted_by_hostile_encounter_before_reward(tmp_path
     engine.state.world_state = world.to_dict()
     result = engine.execute_action("pre_battle_action", {
         "sub_action": "修行", "tier": 1,
-        "allocations": {"blood_points": 1, "speed_points": 0, "mana_points": 0},
+        "allocations": {"blood_points": 1,  "mana_points": 0},
     })
     assert result["success"], result
     assert result["action"] == "world_action_interrupted"
@@ -601,9 +601,9 @@ def test_npc_only_world_encounters_do_not_attack_and_legacy_entries_are_closed(t
                         save_dir=str(tmp_path), rng_seed=139, autosave=False)
     player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
     rival = Entity("R", "轮回者", blood_limit=30, current_hp=30,
-                   attack_count=1, attack_power=20, current_mana=20, mana_limit=20)
+                     current_mana=20, mana_limit=20)
     monster = Entity("M", "怪物", blood_limit=5, current_hp=5,
-                     attack_count=1, attack_power=1, current_mana=1, mana_limit=1)
+                       current_mana=1, mana_limit=1)
     rival.consumables = [Consumable("反怪物电击枪", "", 1, 1)]
     engine.state.player = player
     engine.state.enemies = [rival, monster]
@@ -1007,8 +1007,8 @@ def test_repeated_zaosheng_creates_another_map_yaoguai_without_growing_the_first
                         save_dir=str(tmp_path), rng_seed=107, autosave=False)
     engine.state.player = Entity("P", "轮回者", blood_limit=60, current_hp=60,
                                  mana_limit=6, current_mana=6,
-                                 speed_limit=4, current_speed=4,
-                                 attack_count=2, attack_power=3)
+                                  
+                                 )
     engine.state.current_region = "乱葬岗"
     engine.state.phase = "pre_battle"
     engine.state.shards = 100
@@ -1038,11 +1038,11 @@ def test_repeated_zaosheng_creates_another_map_yaoguai_without_growing_the_first
     assert being.runtime_id in engine.state.world_state["actors"]
 
     first_id = being.runtime_id
-    original_stats = (being.blood_limit, being.mana_limit, being.speed_limit)
+    # 速度字段已随 Issue #150 P3 退役：造生复核只看血限/法限与当前资源。
+    original_stats = (being.blood_limit, being.mana_limit)
     being.current_hp = max(0, being.blood_limit - 3)
     being.current_mana = max(0, being.mana_limit - 1)
-    being.current_speed = max(0, being.speed_limit - 1)
-    original_resources = (being.current_hp, being.current_mana, being.current_speed)
+    original_resources = (being.current_hp, being.current_mana)
     second = engine.execute_action("pre_battle_action", {
         "sub_action": "造生", "name": "第二只妖怪",
     })
@@ -1058,8 +1058,8 @@ def test_repeated_zaosheng_creates_another_map_yaoguai_without_growing_the_first
     assert second_being.runtime_id in engine.state.world_state["actors"]
 
     # 再次造生只创造新个体，不培养、治疗或提升第一只的视野。
-    assert (being.blood_limit, being.mana_limit, being.speed_limit) == original_stats
-    assert (being.current_hp, being.current_mana, being.current_speed) == original_resources
+    assert (being.blood_limit, being.mana_limit) == original_stats
+    assert (being.current_hp, being.current_mana) == original_resources
     assert being.created_being_vision_range == 1
     assert engine.state.world_state["actors"][being.runtime_id]["vision_range"] == 1
     assert len(being.preferences) == 1
@@ -1899,7 +1899,7 @@ def test_timed_action_does_not_award_reward_after_the_crown_is_carried_out(tmp_p
     monkeypatch.setattr(engine, "_resolve_world_crown", crown_leaves)
     result = engine.execute_action("pre_battle_action", {
         "sub_action": "修行", "tier": 1,
-        "allocations": {"blood_points": 1, "speed_points": 0, "mana_points": 0},
+        "allocations": {"blood_points": 1,  "mana_points": 0},
     })
 
     assert result["success"], result
@@ -2120,7 +2120,7 @@ def test_ally_does_not_oscillate_between_two_cells_when_route_is_blocked(tmp_pat
 
     engine = GameEngine(db_path=str(tmp_path / "follow-oscillation.db"),
                         save_dir=str(tmp_path), rng_seed=97, autosave=False)
-    player = Entity("P", "轮回者", blood_limit=40, current_hp=40, speed_limit=4, current_speed=4)
+    player = Entity("P", "轮回者", blood_limit=40, current_hp=40, )
     friend = Entity("朋友甲", "朋友", blood_limit=30, current_hp=30)
     engine.state.player = player
     engine.state.phase = "pre_battle"
@@ -2193,7 +2193,7 @@ def test_seeded_open_world_run_reaches_crown_ending_and_exports_engine_events():
     # 连续两个回终零法力化雕塑，改钉仍含真实遭遇和持冠离场的种子 29。
     crown_seed = 29
     replay = run_playthrough(crown_seed, include_winner_snapshot=True,
-                             blood_points=11, speed_points=6, mana_points=8)
+                             blood_points=11,  mana_points=8)
     final = replay["final_state"]
 
     assert final["game_complete"] is True
@@ -2254,7 +2254,7 @@ def test_seeded_open_world_run_reaches_crown_ending_and_exports_engine_events():
     assert any(event["source"] == "world_fact" and event["event_type"] == "dungeon_exited"
                for event in merged)
 
-    repeated = run_playthrough(crown_seed, blood_points=11, speed_points=6, mana_points=8)
+    repeated = run_playthrough(crown_seed, blood_points=11,  mana_points=8)
     assert repeated["final_state"]["world_turn"] == final["world_turn"]
     assert repeated["final_state"]["player"]["hp"] == final["player"]["hp"]
     assert repeated["final_state"]["winner_name"] == final["winner_name"]
@@ -2299,7 +2299,7 @@ def test_replay_terminates_on_a_crown_ending_instead_of_hanging():
     # 此种子同时覆盖真实遭遇、等待和冠冕离场，能校验导出的战斗。
     replay = run_playthrough(
         seed=12, region="龙心谷", player_name="测试轮回者",
-        blood_points=11, speed_points=6, mana_points=8,
+        blood_points=11,  mana_points=8,
     )
 
     assert replay["final_state"]["stop_reason"] in {"crown carried out", "crown lost"}

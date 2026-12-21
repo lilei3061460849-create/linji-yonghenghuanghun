@@ -16,8 +16,6 @@ from engine.api import GameEngine
 from engine.gamedata import BIRTH_DAOWEN
 from engine.models import DaoWen, DaoWenInstance, Entity
 
-from tests.monster_phase_support import _decline_spells
-
 
 def _engine(tmp_path, seed: int = 20260822) -> GameEngine:
     return GameEngine(
@@ -31,8 +29,8 @@ def _engine(tmp_path, seed: int = 20260822) -> GameEngine:
 
 def _monster(mana: int = 14, free_daowen=("弱化",)):
     m = Entity("测试怪", "怪物", blood_limit=234, current_hp=234,
-               attack_count=3, attack_power=mana,
-               mana_limit=mana, current_mana=mana, speed_limit=3, current_speed=3)
+                
+               mana_limit=mana, current_mana=mana, )
     for name in free_daowen:
         m.dao_wen[name] = DaoWenInstance(
             DaoWen(name=name, formula="", cost_type="消耗", cost_formula="X",
@@ -43,8 +41,8 @@ def _monster(mana: int = 14, free_daowen=("弱化",)):
 
 def _setup(e: GameEngine, monster: Entity):
     player = Entity("轮回者", "轮回者", blood_limit=100, current_hp=100,
-                    mana_limit=100, current_mana=100, speed_limit=9, current_speed=9,
-                    attack_count=1, attack_power=2)
+                    mana_limit=100, current_mana=100,  
+                    )
     e.state.player = player
     e.state.friends = []
     e.state.employees = []
@@ -61,12 +59,6 @@ def _prepare(e):
     prep = e.execute_action("prepare_monster_phase", {})
     actor = prep["result"]["actors"][0]
     return prep, actor
-
-
-def _hits(actor, atk, count=None):
-    n = count if count is not None else actor["base_hits_per_attack"]
-    return [{"target_ref": atk["ref"],
-             "spell_choices": _decline_spells(atk)} for _ in range(n)]
 
 
 def _opt(actor, name=None):
@@ -86,18 +78,17 @@ def _opt(actor, name=None):
 
 
 def _resolve(e, prep, actor, x, name=None):
-    atk = actor["attack_target_options"][0]
+    # prepare 快照已无 attack_target_options（攻击入口删除）；目标取该道纹自己的 target_options。
     opt = _opt(actor, name)
     dao = {"name": opt["name"],
            "trigger_spell_choices": {}}
     if x is not None:
         dao["x"] = x
     if opt["requires_target"]:
-        dao["target_ref"] = atk["ref"]
+        dao["target_ref"] = opt["target_options"][0]["ref"]
     return e.execute_action("resolve_monster_phase", {
         "token": prep["result"]["token"],
-        "choices": [{"actor_ref": actor["actor_ref"], "daowen": dao,
-                     "attack_actions": []}],  # 1出手：本次选择施法，不同时追加攻击
+        "choices": [{"actor_ref": actor["actor_ref"], "daowen": dao}],  # 单槽＝一个道纹，不附带攻击
     })
 
 
@@ -126,8 +117,8 @@ def test_fixed_x_daowen_unchanged(tmp_path):
     """错误对照：面板写死 X 的道纹走固定 X 分支，不受自选 X 影响。"""
     e = _engine(tmp_path)
     m = Entity("测试怪", "怪物", blood_limit=234, current_hp=234,
-               attack_count=3, attack_power=14, mana_limit=14, current_mana=14,
-               speed_limit=3, current_speed=3)
+                 mana_limit=14, current_mana=14,
+               )
     m.dao_wen["弱化"] = DaoWenInstance(
         DaoWen(name="弱化", formula="", cost_type="消耗", cost_formula="X",
                effect_formula=""), x_value=2, x_free=False)
@@ -280,23 +271,19 @@ def test_negative_and_zero_x_rejected(tmp_path):
 def _preview_scenario(tmp_path, dw, *, monster_hp=300, monster_mana=40,
                       monster_speed=2, player_mana=10, player_speed=3,
                       seed=20260822):
-    """构造一个可预演的怪物阶段，返回 (engine, monster, actor, prep)。
-
-    2026-10-25：怪物攻击并入玩家同一套机制后，击数＝[攻击次数]＝当前速度，
-    故 attack_count 必须与 speed_limit 同值（旧面板两者可以各写一个数）。
-    """
+    """构造一个可预演的怪物阶段，返回 (engine, monster, actor, prep)。"""
     e = _engine(tmp_path, seed)
     m = Entity("测试怪", "怪物", blood_limit=monster_hp, current_hp=monster_hp,
-               attack_count=monster_speed, attack_power=monster_mana,
+                
                mana_limit=monster_mana, current_mana=monster_mana,
-               speed_limit=monster_speed, current_speed=monster_speed)
+               )
     m.dao_wen[dw] = DaoWenInstance(
         DaoWen(name=dw, formula="", cost_type="消耗", cost_formula="X",
                effect_formula=""), x_value=0, x_free=True)
     p = Entity("轮回者", "轮回者", blood_limit=100, current_hp=100,
                mana_limit=player_mana, current_mana=player_mana,
-               speed_limit=player_speed, current_speed=player_speed,
-               attack_count=1, attack_power=player_mana)
+                
+               )
     e.state.player = p
     e.state.friends = []
     e.state.employees = []
@@ -320,8 +307,7 @@ def _chosen_x(e, m, actor, prep, dw):
     # 评分会惩罚，X 恒为 1（曾据此误判"持续类被低估"）。
     if opt["requires_target"]:
         dao["target_ref"] = pick_monster_daowen_target(e, actor["actor_ref"], opt)
-    choice = {"actor_ref": actor["actor_ref"], "daowen": dao,
-              "attack_actions": []}  # 预演也遵守每次1出手，施法不附带攻击
+    choice = {"actor_ref": actor["actor_ref"], "daowen": dao}  # 单槽＝一个道纹，不附带攻击
     return pick_monster_daowen_x(e, m, opt, choice, prep["result"]["token"])
 
 
@@ -343,18 +329,19 @@ def test_persistent_duration_buff_scales_with_expected_rounds(tmp_path):
     """边界：持续X类道纹（此处用【全力】代替已删的【狂暴】【减速】）duration=X，
     效果下回合才兑现——单步预演看不到收益。
 
-    补上跨回合期望收益后，X 应随"预期还能打几回合"缩放：
-    预期够长时取满上限，朝不保夕时买那么久没有意义。
+    2026-12 Issue #150 P3 裁定：攻击面板（攻次×攻力）退役后，按攻击估算的
+    每回合产出不复存在，sim.monster_targets._persistent_duration_value 恒为 0
+    ——时长不再随「预期还能打几回合」缩放，两种时局都只由预演分数决定（同解）。
     """
-    # 敌方每回合仅 6 伤 → 预期能打很久，值得买更长持续时间
+    # 敌方每回合仅 6 伤（旧口径：预期能打很久，曾取更长持续时间）
     e, m, actor, prep = _preview_scenario(tmp_path, "全力", player_mana=2)
     long_x = _chosen_x(e, m, actor, prep, "全力")
-    assert long_x > 1, f"预期剩余回合很长时不应只买 X=1，实际 {long_x}"
 
-    # 敌方每回合 90 伤 → 怪物朝不保夕，买满时长是浪费
+    # 敌方每回合 90 伤（旧口径：朝不保夕，曾买短时长）
     e, m, actor, prep = _preview_scenario(tmp_path, "全力", player_mana=30)
     short_x = _chosen_x(e, m, actor, prep, "全力")
-    assert short_x <= long_x, f"濒死时不应买比长局更久的时长：{short_x} > {long_x}"
+    assert long_x == short_x, (
+        f"时长补项已随攻击面板退役（恒0），两种时局应同解：{long_x} vs {short_x}")
 
 
 def test_original_monster_mutation_cost_can_trigger_redemption(tmp_path):
@@ -381,7 +368,7 @@ def test_original_monster_mutation_cost_queues_without_applying_effect(tmp_path)
     m.blood_limit, m.current_hp, m.mutation_count = 100, 20, 40
     _setup(e, m)
     first = Entity("已待决", "怪物", blood_limit=100, current_hp=20,
-                   attack_count=1, attack_power=1, mutation_count=40)
+                     mutation_count=40)
     e.state.enemies.insert(0, first)
     prep = e.execute_action("prepare_monster_phase", {})
     actor = next(a for a in prep["result"]["actors"] if a["actor_ref"] == "enemy:1")

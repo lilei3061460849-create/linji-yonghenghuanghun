@@ -16,12 +16,12 @@ def _engine(actor_is_monster: bool = False):
     engine = GameEngine(autosave=False)
     player = Entity("轮回者", "轮回者", blood_limit=200, current_hp=200,
                     mana_limit=99, current_mana=99,
-                    speed_limit=9, current_speed=9,
-                    attack_count=9, attack_power=99)
+                     
+                    )
     monster = Entity("怪", "怪物", blood_limit=300, current_hp=300,
                      mana_limit=10, current_mana=10,
-                     speed_limit=2, current_speed=2,
-                     attack_count=2, attack_power=10)
+                      
+                     )
     engine.state.player = player
     engine.state.friends = []
     engine.state.employees = []
@@ -51,7 +51,7 @@ def _assert_minimal_creation(creation, creator):
     assert creation.entity_type == "造物"
     assert creation.mana_limit == creation.current_mana == 1
     assert creation.blood_limit == creation.current_hp == 6
-    assert creation.speed_limit == creation.current_speed == 0
+    assert not hasattr(creation, "speed_limit") and not hasattr(creation, "current_speed")
     assert creation.action_count == 1
     assert creation.copy_creator_runtime_id == creator.runtime_id
     assert creation.is_created_being is False  # 呼唤造物不是【造生】妖怪
@@ -196,7 +196,7 @@ def test_discover_from_summon_then_cast():
     assert offered["result"]["choices"] == ["呼唤"]
     assert engine.execute_action("choose_derivative_daowen", {"daowen_name": "呼唤"})["success"]
     assert player.blood_limit == 198 and player.actions_used_this_round == 0
-    assert engine.state.resonance["转换"] == engine.state.shards == 0
+    assert engine.state.resonance.get("转换", 0) == engine.state.shards == 0
     assert "呼唤" in player.acquired_daowen
     assert _cast(engine, x=2)["success"]
     assert len(engine.state.temp_friends) == 2

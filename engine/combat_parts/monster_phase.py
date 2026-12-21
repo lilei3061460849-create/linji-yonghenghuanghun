@@ -1012,9 +1012,16 @@ class MonsterPhaseMixin:
                 selected_x = dao_choice.get("x") if prepared_option.get("x_free") else None
                 if selected_x is not None and (type(selected_x) is not int):
                     raise ValueError(f"道纹【{name}】的x必须是整数")
+                # 公共选择契约：波及/共罪按实际提交的目标数计划，计划数不得少于
+                # 实际选中数（少计划会让第2..N次选中绕过【操纵】控制者校验）。
+                submitted_wave = dao_choice.get("targets")
+                wave_target_count = (len(submitted_wave)
+                                     if isinstance(submitted_wave, list) and submitted_wave
+                                     else None)
                 selections = self.plan_selections(monster, self.selection_count(
                     name, selected_x or prepared_option["x"], prepared_option.get("requires_target")
-                    or name in ("共罪", "波及")), {"controller_ref": submitter_ref, **dao_choice})
+                    or name in ("共罪", "波及"), target_count=wave_target_count),
+                    {"controller_ref": submitter_ref, **dao_choice})
                 dao_result = self._resolve_monster_daowen_choice(
                     monster, dao_choice, refs, activated, prepared_option,
                 )

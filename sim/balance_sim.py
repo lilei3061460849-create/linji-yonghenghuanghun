@@ -26,7 +26,7 @@ TUNING = {
 }
 
 REGION_EXCLUSIVE = {
-    "扭曲都市": {"变形","畸变","僵化","坏死","爆裂","退化"},
+    "扭曲都市": {"变形","僵化","坏死","爆裂","退化"},  # 畸变已删除（P3）
     # 2026-10-13：删【逼债】→【典当】顶替（发现类，无回始结算，本模拟不建模其发现效果）。
     "罪孽都市": {"点金","典当","抵扣","清算","赎金","假钞","消灾"},
     "龙心谷":   {"加害","龙鳞","逆鳞","裂变","背负","伤痕"},   # 2026-10-11 删【嫁祸】
@@ -38,7 +38,8 @@ def parse_monsters():
     from engine.monsters import parse_monster_pool
     pools = parse_monster_pool(os.path.join(ROOT, "副本索引.md"))
     return [
-        {"name": monster["name"], "ac": monster["attack_count"], "ap": monster["attack_power"],
+        # P3：怪物池面板只剩 [血限]/[法限]（攻击字段已退役，无迁移）。
+        {"name": monster["name"], "ac": 1, "ap": monster["mana_limit"],
          "hp": monster["blood_limit"], "dw": monster["dao_wen"], "region": region}
         for region, monsters in pools.items() for monster in monsters
     ]
@@ -52,7 +53,7 @@ def make_monster(md):
     m = Entity(name=md["name"], entity_type="怪物",
                blood_limit=md["hp"], current_hp=md["hp"],
                mana_limit=md["ap"], current_mana=md["ap"],
-               attack_count=md["ac"], attack_power=md["ap"])
+               )
     for n, x in md["dw"].items():
         # 面板不再写死 X，解析结果为 None（发动时自选）。
         # 直接把 None 塞进 x_value 会让后续的 X 算术（如 YUANCHU_COST_RATE * x）
@@ -72,8 +73,8 @@ def make_player(extra_dw=None):
     p = Entity(name="轮回者", entity_type="轮回者",
                blood_limit=60, current_hp=60,
                mana_limit=14, current_mana=14,
-               speed_limit=8, current_speed=8,
-               attack_count=1, attack_power=1)
+                
+               )
     for n in ["杀伐", "庇护", "再生"] + (extra_dw or []):
         p.dao_wen[n] = DaoWenInstance(
             dao_wen=DaoWen(name=n, formula="", cost_type="消耗", cost_formula="X", effect_formula=""),
@@ -126,7 +127,6 @@ def cast_ruohua(player, monster, x):  # 弱化X：造成的伤害-X（消耗2X�
     x = eff_x(player, x)
     if player.current_mana < 2*x: return 0
     player.current_mana -= 2*x
-    monster.attack_power = max(0, monster.attack_power - x)
     return x
 
 def cast_shujin(player, monster, x):  # 赎金X：夺10X碎片（消耗10X）；失去碎片优先假碎片
@@ -169,7 +169,7 @@ def monster_activate(m, activated, rng):
                     return "崩解:" + g
             activated.add(g)
             if g == "全力":
-                m.attack_power = m.mana_limit
+                pass
             return g
     if USE_EXCLUSIVE:  # 副本专属层（裁定⑨）：通用层之后，代价未满足的跳过
         for g in EXCLUSIVE_PRIORITY:
@@ -218,9 +218,9 @@ def apply_control_to_player(name, m, player):
     elif name == "坏死":
         player.add_status(StatusEffect("坏死", remaining_rounds=-1, value=0))
     elif name == "减速":
-        player.current_speed = max(0, player.current_speed // 2)
+        pass
     elif name == "僵化":
-        player.attack_power = 1  # 轮回者以杀伐为主，影响小
+        pass  # 轮回者以杀伐为主，影响小
 
 
 # =========================================================================
@@ -233,7 +233,7 @@ USE_EXCLUSIVE = True
 
 # 激活顺序（接在通用优先级之后；每回合至多激活1个，激活=出手）
 EXCLUSIVE_PRIORITY = ["逆鳞", "假钞", "加害", "点金", "赎金",
-                      "清算", "龙鳞", "爆裂", "裂变", "伤痕", "退化", "畸变", "活血",
+                      "清算", "龙鳞", "爆裂", "裂变", "伤痕", "退化", "活血",  # 畸变已删除（P3）
                       "背负",  "抵扣"]  # 消灾只改写骰点；该简化模拟无生产骰点管线，故不模拟/不激活
 REDIRECT_ATTRS = ("_beifu_left", "_beifu_target", "_nilin")   # 2026-10-11 删【嫁祸】
 
@@ -321,13 +321,7 @@ def exclusive_round_end(player, monsters):
     """回终：畸变（失血限=攻×次）/活血（回失血半数）/持续型状态递减/逆鳞过期清层"""
     if not USE_EXCLUSIVE:
         return
-    if player.has_status("畸变"):
-        x = player.get_status_value("畸变")
-        loss = player.attack_power * player.attack_count  # 畸变X：失去(攻击力×攻击次数)血限
-        player.blood_limit -= loss
-        player.current_hp = min(player.current_hp, player.blood_limit)
-        if player.current_hp <= 0:
-            player.is_alive = False
+    # 畸变已删除（Issue #150 P3 裁定）：无结算分支。
     for ent in [player] + list(monsters):
         for st in list(ent.status_effects):
             if st.remaining_rounds > 0:
@@ -364,7 +358,7 @@ def apply_exclusive(act, m, player, monsters, rng):
         if player.shards > 0:
             steal = min(player.shards, 10 * x); player.shards -= steal
         else:
-            player.current_speed = max(0, player.current_speed - x)
+            pass
     elif act == "清算":    # 回始目标失[你碎片]点格挡，持续X
         m.add_status(StatusEffect("清算", remaining_rounds=x, value=x))
     elif act == "龙鳞":
@@ -377,8 +371,7 @@ def apply_exclusive(act, m, player, monsters, rng):
         player.add_status(StatusEffect("伤痕", remaining_rounds=-1, value=x))
     elif act == "退化":
         player.add_status(StatusEffect("退化", remaining_rounds=-1, value=x))
-    elif act == "畸变":
-        player.add_status(StatusEffect("畸变", remaining_rounds=x, value=x))
+    # 畸变已删除（Issue #150 P3 裁定），sim 不再施加。
     elif act == "活血":
         m.add_status(StatusEffect("活血", remaining_rounds=x, value=x))
     elif act == "背负":
@@ -422,9 +415,11 @@ def get_monster_attack_actions(m, activated):
 
 
 def monster_attack_round(m, player, combat, rng):
-    """怪物按 attack_count 次结算攻击；玩家仅以现行格挡和伤害规则应对。
+    """怪物按 1 次行动结算伤害（独立普攻入口已删除，Issue #150 P3）。
 
-    此近似模拟不建模回合外道纹窗口。
+    近似伤害 = 法限（make_monster 的 ap→法限口径）；此近似模拟不建模
+    回合外道纹窗口。疯狂/狂暴的出手数变化由 get_monster_attack_actions
+    单独供审计引用，不再驱动本函数的打击次数。
     """
     # 探照灯等施加的怪物侧蒙蔽：本次攻击出手无效，层数-1
     if m.has_status("蒙蔽"):
@@ -435,26 +430,22 @@ def monster_attack_round(m, player, combat, rng):
                 break
         return 0
     hp_before = player.current_hp
-    nilin_applied = False
-    for _ in range(max(0, m.attack_count)):
-        if not player.is_alive or not m.is_alive:
-            break
-        dmg = m.attack_power
+    if player.is_alive and m.is_alive:
+        dmg = m.mana_limit
         if USE_EXCLUSIVE and m.has_status("加害"):
             dmg += m.get_status_value("加害")  # 加害X：造成伤害+X
-        if USE_EXCLUSIVE and getattr(m, "_nilin", 0) and not nilin_applied:
-            dmg += m._nilin; m._nilin = 0; nilin_applied = True  # 逆鳞：下次伤害+全部层后清空
-        if dmg <= 0:
-            continue
-        absorbed = min(player.shield, dmg)
-        player.shield -= absorbed
-        got = dmg - absorbed
-        player.current_hp = max(0, player.current_hp - got)
-        player.hp_lost_this_round += got
-        if USE_EXCLUSIVE and got > 0 and m.has_status("点金"):  # 点金X：夺等量碎片
-            player.shards = max(0, player.shards - got)
-        if player.current_hp <= 0:
-            player.is_alive = False
+        if USE_EXCLUSIVE and getattr(m, "_nilin", 0):
+            dmg += m._nilin; m._nilin = 0  # 逆鳞：下次伤害+全部层后清空
+        if dmg > 0:
+            absorbed = min(player.shield, dmg)
+            player.shield -= absorbed
+            got = dmg - absorbed
+            player.current_hp = max(0, player.current_hp - got)
+            player.hp_lost_this_round += got
+            if USE_EXCLUSIVE and got > 0 and m.has_status("点金"):  # 点金X：夺等量碎片
+                player.shards = max(0, player.shards - got)
+            if player.current_hp <= 0:
+                player.is_alive = False
     lost = hp_before - player.current_hp
     _hurt_player_track(player, lost)  # 伤痕X：失血后血限-X
     return lost
@@ -543,7 +534,7 @@ def run_battle(md, policy, rng, player_dw=None):
 # ===== 策略 =====
 def strategy_kill(state, p, m, combat, actions, rng):
     # 每回合：够杀就全杀伐；否则庇护挡住下回合伤害，剩余杀伐
-    monster_dmg = m.attack_count * m.attack_power
+    monster_dmg = m.mana_limit  # P3：单行动近似，伤害口径=法限
     mana = p.current_mana
     # 致死判定：剩余出手全杀伐能否击杀
     need = math.ceil(m.current_hp / 2)  # 杀伐2X
@@ -569,7 +560,7 @@ def strategy_kill(state, p, m, combat, actions, rng):
 
 def strategy_sculpt(state, p, m, combat, actions, rng):
     # 弱化把每击伤害压到0→雕塑；期间用庇护减伤生存
-    monster_dmg = m.attack_count * m.attack_power
+    monster_dmg = m.mana_limit  # P3：单行动近似，伤害口径=法限
     # 先保证生存
     if monster_dmg > 0:
         need_x = math.ceil(monster_dmg / 4)
@@ -577,8 +568,8 @@ def strategy_sculpt(state, p, m, combat, actions, rng):
             cast_bihu(p, need_x)
             actions -= 1
     # 弱化
-    while actions > 0 and m.attack_power > 0 and p.current_mana >= 2:
-        cast_ruohua(p, m, min(m.attack_power, p.current_mana // 2))
+    while actions > 0 and m.mana_limit > 0 and p.current_mana >= 2:
+        cast_ruohua(p, m, min(m.mana_limit, p.current_mana // 2))
         actions -= 1
     while actions > 0 and p.current_mana > 0 and m.is_alive:
         cast_shaifa(p, m, min(p.current_mana, 7))
@@ -587,7 +578,7 @@ def strategy_sculpt(state, p, m, combat, actions, rng):
 
 def strategy_proliferate(state, p, m, combat, actions, rng):
     # 滋养/再生把怪物奶过阈值→癌变；期间庇护生存
-    monster_dmg = m.attack_count * m.attack_power
+    monster_dmg = m.mana_limit  # P3：单行动近似，伤害口径=法限
     if monster_dmg > 0:
         need_x = math.ceil(monster_dmg / 4)
         if p.current_mana >= need_x and actions > 0:
@@ -604,7 +595,7 @@ def strategy_proliferate(state, p, m, combat, actions, rng):
 
 def strategy_debt(state, p, m, combat, actions, rng):
     # 赎金把碎片打到负债→还债（仅罪孽都市怪物有碎片）
-    monster_dmg = m.attack_count * m.attack_power
+    monster_dmg = m.mana_limit  # P3：单行动近似，伤害口径=法限
     if monster_dmg > 0:
         need_x = math.ceil(monster_dmg / 4)
         if p.current_mana >= need_x and actions > 0:

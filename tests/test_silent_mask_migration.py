@@ -32,7 +32,7 @@ def _arena(mana=0, mana_limit=50, relics=(), sealed=None, x=None):
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=100, current_hp=100,
                     mana_limit=mana_limit, current_mana=mana,
-                    speed_limit=10, current_speed=5)
+                    )
     state.player = player
     state.enemies = [Entity("M", "怪物", blood_limit=50, current_hp=50)]
     state.relics = [Relic(name, "") for name in relics]

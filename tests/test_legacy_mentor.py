@@ -24,7 +24,7 @@ def _engine():
                    sealed_candidate_path=tempfile.mktemp(suffix=".json"),
                    death_book_path=tempfile.mktemp(suffix=".md"))
     r = e.execute_action("setup_attributes", {"name": "测试甲", "blood_points": 10,
-                                              "speed_points": 8, "mana_points": 6})
+                                               "mana_points": 6})
     assert r.get("success"), r
     return e
 

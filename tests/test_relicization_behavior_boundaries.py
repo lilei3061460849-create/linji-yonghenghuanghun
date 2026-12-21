@@ -14,14 +14,14 @@ def _combat():
         name="持有者", entity_type="轮回者",
         blood_limit=100, current_hp=50,
         mana_limit=20, current_mana=5,
-        speed_limit=10, current_speed=3,
+         
     )
     target = Entity(
         name="靶怪", entity_type="怪物",
         blood_limit=100, current_hp=100,
         mana_limit=10, current_mana=3,
-        speed_limit=10, current_speed=2,
-        attack_count=1, attack_power=5,
+         
+         
     )
     state.player = player
     state.enemies.append(target)
@@ -64,8 +64,8 @@ def test_shishang_xuenang_heals_holder_from_actual_damage_taken_by_anyone():
         name="另一只怪物", entity_type="怪物",
         blood_limit=100, current_hp=100,
         mana_limit=10, current_mana=0,
-        speed_limit=5, current_speed=1,
-        attack_count=1, attack_power=1,
+         
+         
     )
     state.enemies.append(attacker)
 
@@ -80,7 +80,7 @@ def test_chongzhong_jiasuo_only_cuts_saved_action_of_enemy_who_targeted_holder()
     """跳过只扣本场锁定过持有者的敌方当前剩余出手，不再全场被动减手。"""
     state, player, target, combat = _combat()
     bystander = Entity("未选你的怪物", "怪物", blood_limit=20, current_hp=20,
-                       mana_limit=1, current_mana=1, speed_limit=1, current_speed=1)
+                       mana_limit=1, current_mana=1, )
     state.enemies.append(bystander)
     state.relics.append(Relic(name="沉重枷锁", effect="", tags=[]))
     combat.round_start()
@@ -126,9 +126,9 @@ def test_shijie_zhong_clock_erodes_each_living_roles_own_mana_times_round():
     state, player, target, combat = _combat()
     state.relics.append(Relic(name="蚀界残钟", effect="", tags=[]))
     state.current_round = 3
-    player.current_mana, player.current_speed = 5, 2
+    player.current_mana = 5
     target.blood_limit, target.current_hp = 80, 40
-    target.current_mana, target.current_speed = 3, 2
+    target.current_mana = 3
 
     combat.round_end()
 
@@ -160,7 +160,7 @@ def test_gongsheng_xuenang_heals_clone_from_actual_life_loss_and_transfers_overf
         name="持有者·裂1", entity_type="轮回者",
         blood_limit=30, current_hp=29,
         mana_limit=20, current_mana=5,
-        speed_limit=10, current_speed=3,
+         
         copy_creator_runtime_id=creator.runtime_id,
     )
     state.temp_friends.append(clone)
@@ -179,14 +179,14 @@ def test_gongsheng_xuenang_uses_actual_life_loss_for_multi_target_damage():
         name="持有者·裂2", entity_type="轮回者",
         blood_limit=30, current_hp=10,
         mana_limit=20, current_mana=5,
-        speed_limit=10, current_speed=3,
+         
         copy_creator_runtime_id=creator.runtime_id,
     )
     target2 = Entity(
         name="第二靶怪", entity_type="怪物",
         blood_limit=100, current_hp=4,
         mana_limit=10, current_mana=3,
-        speed_limit=10, current_speed=2,
+         
     )
     state.temp_friends.append(clone)
     state.enemies.append(target2)
@@ -207,7 +207,7 @@ def test_gongsheng_xuenang_is_inactive_after_creator_death():
         name="持有者·裂3", entity_type="轮回者",
         blood_limit=30, current_hp=10,
         mana_limit=20, current_mana=5,
-        speed_limit=10, current_speed=3,
+         
         copy_creator_runtime_id=creator.runtime_id,
     )
     state.temp_friends.append(clone)

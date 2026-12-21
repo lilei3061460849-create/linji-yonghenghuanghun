@@ -25,7 +25,7 @@ from tests.setup_support import begin_round, finish_initial_daowen  # noqa: E402
 def _engine(tmp_path, *, energy=0):
     e = GameEngine(db_path=str(tmp_path / "wing.db"), rng_seed=1)
     e.execute_action("setup_attributes",
-                     {"name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+                     {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": "龙心谷"})
@@ -50,7 +50,7 @@ def _wing(engine, name):
 
 def _enemy(engine, name="靶子", hp=200):
     m = Entity(name=name, entity_type="怪物", blood_limit=hp, current_hp=hp,
-               attack_power=1, attack_count=1)
+               )
     engine.state.enemies.append(m)
     return m
 
@@ -66,7 +66,7 @@ def test_blood_wing_lifesteal_heals_equal_to_damage_dealt(tmp_path):
     assert player.has_status("噬血")
     target = _enemy(e)
     before = player.current_hp
-    result = e.combat.resolve_attack(player, target)
+    result = e.combat.resolve_attack(player, target, allocated_damage=5)
     assert result["damage_dealt"] > 0
     assert player.current_hp == before + result["damage_dealt"]
 

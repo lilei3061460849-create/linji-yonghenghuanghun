@@ -75,7 +75,7 @@ def test_play_does_not_inject_shaifa_when_not_discovered():
     for seed in range(1, 80):
         engine = GameEngine(db_path=f"/tmp/disc{seed}.db", rng_seed=seed)
         engine.execute_action("setup_attributes", {
-            "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+            "name": "贾凡", "blood_points": 11,  "mana_points": 6,
         })
         resolve_opening_relic(engine)  # 新流程：先发现遗物再发现道纹
         offered = list(engine.state.pending_initial_daowen_choices)
@@ -100,7 +100,7 @@ def test_choose_discovered_honors_prefer_only_when_offered():
 
     engine = GameEngine(db_path="/tmp/disc_pref.db", rng_seed=1)
     engine.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6,
     })
     resolve_opening_relic(engine)  # 新流程：先发现遗物再发现道纹
     offered = list(engine.state.pending_initial_daowen_choices)
@@ -119,7 +119,7 @@ def test_choose_discovered_rejects_missing_pending():
 
     engine = GameEngine(db_path="/tmp/disc_bad.db", rng_seed=1)
     engine.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6,
     })
     resolve_opening_relic(engine)  # 新流程：先发现遗物再发现道纹
     engine.execute_action("setup_choose_initial_daowen", {
@@ -148,7 +148,7 @@ def test_pending_event_requiring_dm_stops_instead_of_looping(tmp_path):
         death_book_path=str(tmp_path / "death.md"), rng_seed=1,
     )
     engine.execute_action("setup_attributes", {
-        "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "blood_points": 11,  "mana_points": 6,
     })
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
@@ -468,7 +468,7 @@ def test_choose_pre_battle_respects_region_exclusive():
     from engine.api import GameEngine
     e = GameEngine(db_path="/tmp/tele.db", rng_seed=1)
     e.execute_action("setup_attributes",
-                     {"name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+                     {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     e.execute_action("setup_choose_region", {"region": "龙心谷"})
@@ -483,7 +483,7 @@ def test_region_exclusive_enforced_by_engine():
     from engine.api import GameEngine
     e = GameEngine(db_path="/tmp/tele2.db", rng_seed=1)
     e.execute_action("setup_attributes",
-                     {"name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+                     {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     _finish_region_setup(e, "龙心谷")
@@ -550,7 +550,7 @@ def test_cooldown_cost_is_applied():
     from engine.api import GameEngine
     e = GameEngine(db_path="/tmp/cdtest.db", rng_seed=1)
     e.execute_action("setup_attributes",
-                     {"name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+                     {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     relic = _finish_region_setup(e, "龙心谷")
@@ -568,7 +568,7 @@ def test_cooldown_blocks_reuse_in_same_battle():
     from engine.api import GameEngine
     e = GameEngine(db_path="/tmp/cdtest2.db", rng_seed=1)
     e.execute_action("setup_attributes",
-                     {"name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+                     {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     relic = _finish_region_setup(e, "龙心谷")
@@ -593,7 +593,7 @@ def test_cooldown_decrements_at_battle_end():
     from engine.models import DaoWen, DaoWenInstance
     e = GameEngine(db_path="/tmp/cdtest3.db", rng_seed=1)
     e.execute_action("setup_attributes",
-                     {"name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+                     {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     _finish_region_setup(e, "龙心谷")
@@ -612,7 +612,7 @@ def test_all_cooldown_daowen_covered():
     from engine.models import Entity
     DaoWenEngine.register_all()
     t = Entity(name="x", entity_type="怪物", blood_limit=100, current_hp=100,
-               attack_count=2, attack_power=5, speed_limit=6)
+                )
     found = []
     for n in DaoWenEngine._registry:
         try:
@@ -634,7 +634,7 @@ def _rest_engine(region="罪孽都市"):
     save_dir = tempfile.mkdtemp(prefix="rest")
     e = GameEngine(db_path=os.path.join(save_dir, "g.db"), rng_seed=1,
                    save_dir=save_dir)
-    e.execute_action("setup_attributes", {"name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+    e.execute_action("setup_attributes", {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     _finish_region_setup(e, region)
@@ -708,7 +708,7 @@ def test_rest_reserves_wage_for_deployed_employees():
     e.state.shards = 30
     from engine.models import Entity
     emp = Entity("铁卫", "员工", blood_limit=60, current_hp=60,
-                 attack_count=2, attack_power=4, is_deployed=True)
+                   is_deployed=True)
     e.state.employees.append(emp)
     tier, _ = _pick_rest(e)
     # reserve = 12×1 + 5 = 17；tier3 需 25+17=42 碎片，30 不够 → tier2（需 10+17=27 ✓）
@@ -729,7 +729,7 @@ def test_pending_redemption_is_cleared_by_pending_choices():
     from tests.setup_support import choose_discovered_initial_daowen
     e = GameEngine(db_path="/tmp/bl_redemption_test.db", rng_seed=1)
     e.execute_action("setup_attributes",
-                     {"name": "测试者", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+                     {"name": "测试者", "blood_points": 11,  "mana_points": 6})
     # 走完与 play() 一致的开局（门禁按池独立互锁，须先清空开局各池）
     chosen = choose_discovered_initial_daowen(e, prefer="杀伐")
     assert chosen.get("success")
@@ -737,7 +737,7 @@ def test_pending_redemption_is_cleared_by_pending_choices():
     assert not e.state.pending_relic_choices and not e.state.pending_item_choices
     from engine.models import Entity
     monster = Entity(name="微光者甲", entity_type="怪物", blood_limit=40, current_hp=8,
-                     attack_count=2, attack_power=5)
+                     )
     e.state.enemies.append(monster)
     assert e.combat.check_redemption(monster)
     bl._resolve_pending_choices(e)
@@ -782,7 +782,7 @@ def test_stall_guard_returns_invalid_instead_of_hanging():
 
     e = GameEngine(db_path="/tmp/bl_stall_test.db", rng_seed=1)
     e.execute_action("setup_attributes",
-                     {"name": "测试者", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+                     {"name": "测试者", "blood_points": 11,  "mana_points": 6})
     # 构造无法由驱动解除的语义门禁：resolve_event 不存在的事件 → 永远失败
     # （用 pending 空表制造'无任何可选项'的 deadlock 等价物成本太高，此处改走
     #  更直接的契约断言：STALL_LIMIT 存在且为有限小整数）。

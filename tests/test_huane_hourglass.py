@@ -131,10 +131,10 @@ def test_retires_daowen_and_retypes_monster_panels():
         monster = make_monster_entity(next(d for d in pool["龙心谷"] if d["name"] == name))
         assert "裂变" not in monster.dao_wen
         assert any(r.name == "缓厄沙漏" for r in monster.relics)
-    legacy = make_monster_entity({"name": "旧鸮", "attack_count": 1, "attack_power": 2,
+    legacy = make_monster_entity({"name": "旧鸮",  
         "blood_limit": 30, "dao_wen": {"裂变": 2}})
-    assert (legacy.speed_limit, legacy.mana_limit,
-            legacy.attack_count, legacy.attack_power) == (0, 0, 0, 0)
+    assert legacy.mana_limit == 0
+    assert not hasattr(legacy, "speed_limit") and not hasattr(legacy, "attack_count")
     assert "裂变" not in legacy.dao_wen and any(r.name == "缓厄沙漏" for r in legacy.relics)
 
 

@@ -13,11 +13,11 @@ def _arena(mana=10, mana_limit=10, bl=100, hp=100, shield=0, relics=()):
     dice = DiceEngine(seed=1)
     player = Entity(name="P", entity_type="轮回者",
                     blood_limit=bl, current_hp=hp, mana_limit=mana_limit, current_mana=mana,
-                    speed_limit=5, current_speed=5, attack_count=1, attack_power=0,
+                       
                     shield=shield)
     enemy = Entity(name="E", entity_type="怪物",
                    blood_limit=50, current_hp=50, mana_limit=0, current_mana=0,
-                   speed_limit=4, current_speed=4, attack_count=1, attack_power=10)
+                     )
     state.player = player
     state.enemies = [enemy]
     state.relics = [Relic(name=n, effect="") for n in relics]
@@ -76,11 +76,9 @@ def test_chenglu_resets_between_battles():
 def test_all_attributes_capped_at_their_limits():
     _, combat, player, _ = _arena(mana=10, mana_limit=10)
     player.current_mana = 999
-    player.current_speed = 999
     player.current_hp = 999
     combat.clamp_immortal_body(player)
     assert player.current_mana == player.mana_limit
-    assert player.current_speed == player.speed_limit
     assert player.current_hp == player.blood_limit
 
 

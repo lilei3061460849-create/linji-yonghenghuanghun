@@ -25,7 +25,7 @@ from tests.setup_support import finish_initial_daowen
 
 def _new_engine(db_suffix: str) -> GameEngine:
     engine = GameEngine(db_path=f"data/test_promo_{db_suffix}.db", rng_seed=1)
-    engine.execute_action("setup_attributes", {"blood_points": 11, "speed_points": 8, "mana_points": 6})
+    engine.execute_action("setup_attributes", {"blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     setup = engine.execute_action("setup_choose_region", {"region": "罪孽都市"})
@@ -37,10 +37,15 @@ def _new_engine(db_suffix: str) -> GameEngine:
 
 def _hire(engine, name: str):
     result = engine.execute_action("pre_battle_action", {
-        "sub_action": "雇佣", "name": name, "blood_alloc": 5, "atk_bundles": 5})
+        "sub_action": "雇佣", "name": name, "blood_alloc": 20, "atk_bundles": 0})
     if result.get("success"):
         choices = engine.state.pending_daowen_choices[name]
         assert engine.execute_action("choose_hired_daowen", {"name": name, "daowen": choices[0]})["success"]
+        # 夹具：员工出厂[法限]=0 会连续两个回终触发既有【雕塑】离场——本文件测晋升，
+        # 不测雕塑，给足法力避开该机制。
+        emp = next(e for e in engine.state.employees if e.name == name)
+        emp.mana_limit = 4
+        emp.current_mana = 4
     return result
 
 

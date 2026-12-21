@@ -60,7 +60,7 @@ TARGET_RELIC = "承露盏"
 INITIAL_DAOWEN = "杀伐"
 # 一阶怪物面板预算只读 sim/audit_monsters.py；历史面板数值另由审计脚本复核。
 # 本文件只做结果标注，不参与战斗结算。
-ATTRS = {"blood_points": 7, "speed_points": 6, "mana_points": 12}
+ATTRS = {"blood_points": 7,  "mana_points": 12}
 REGION = "龙心谷"
 RESONANCE = "反转"
 LEARN = ["再生", "透支"]

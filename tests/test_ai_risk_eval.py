@@ -25,7 +25,7 @@ from tests.setup_support import finish_initial_daowen
 def _engine():
     e = GameEngine(db_path=os.path.join(tempfile.mkdtemp(prefix="risk"), "g.db"),
                    rng_seed=1, save_dir=tempfile.mkdtemp(prefix="risk2"))
-    e.execute_action("setup_attributes", {"name": "T", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+    e.execute_action("setup_attributes", {"name": "T", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": "扭曲都市"})
@@ -75,7 +75,7 @@ def test_risk_classify_critical_hp_at_10pct_boundary():
     p.current_hp = 6
     p.blood_limit = 60
     diff = {"player": {"hp_after": 5, "hp_before": 6,
-                       "mana_after": p.current_mana, "speed_after": p.current_speed,
+                       "mana_after": p.current_mana,
                        "mutation_delta": 0, "mutation_after": 0},
             "player_dead": False, "events": []}
     level, reasons = ActionPreview.risk_classify(diff, p)
@@ -89,7 +89,7 @@ def test_risk_classify_hp_above_10pct_not_critical():
     p.current_hp = 7
     p.blood_limit = 60
     diff = {"player": {"hp_after": 6, "hp_before": 7,
-                       "mana_after": p.current_mana, "speed_after": p.current_speed,
+                       "mana_after": p.current_mana,
                        "mutation_delta": 0, "mutation_after": 0},
             "player_dead": False, "events": []}
     level, reasons = ActionPreview.risk_classify(diff, p)

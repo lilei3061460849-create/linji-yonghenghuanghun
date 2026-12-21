@@ -699,6 +699,41 @@ class DamageDeathMixin:
                 target, amount, damage_type, damage_ctx, legacy_ctx,
                 reason="negative_damage_input",
             )
+        # 【伤害增减】（Issue #150 P3，2026-12-20 用户裁定 literal 口径）：
+        # source 侧的 全力/强化/弱化/龙族利爪 按施加顺序折叠，改写本次伤害数值。
+        # 落点：百炼/validate/负值 no-op 之后，永生/蒙蔽/化力与格挡、乘区之前；
+        # 0 伤击同样改写；仅排除「代价」——直接失血不经过本入口，不受影响。
+        # 语义（规则正文 426/430/431 行与龙族利爪战始文本）：
+        #   全力 = set source.法限；龙族利爪 = set source.当前法力×2；
+        #   强化 += 层数值；弱化 -= 层数值（下限 0）。
+        if source is not None and damage_type != "代价":
+            from ..effect_overrides import resolve as resolve_status_domain
+            _source_mana_limit = int(getattr(source, "mana_limit", 0) or 0)
+            _source_current_mana = int(getattr(source, "current_mana", 0) or 0)
+
+            def _adjust_set_mana_limit(_status, current):
+                return _source_mana_limit
+
+            def _adjust_set_claw(_status, current):
+                return _source_current_mana * 2
+
+            def _adjust_add(status, current):
+                return current + int(getattr(status, "value", 0) or 0)
+
+            def _adjust_sub(status, current):
+                return max(0, current - int(getattr(status, "value", 0) or 0))
+
+            adjusted_amount = resolve_status_domain(source, "damage", amount, {
+                "全力": _adjust_set_mana_limit,
+                "龙族利爪": _adjust_set_claw,
+                "强化": _adjust_add,
+                "弱化": _adjust_sub,
+            })
+            if adjusted_amount != amount:
+                amount = int(adjusted_amount)
+                # 上下文按改写后的数值重建（调用方显式 ctx 原样透传，与百炼同口径）。
+                damage_ctx, legacy_ctx = self._damage_context(
+                    target, amount, damage_type, source, ctx)
         # 【永生】：受到的伤害改为回复等量生命。
         # 只改「伤害」通道：直接失血（_raw_hp_loss）与代价不是伤害，不在此转换；
         # 回复照常过统一回复口（【坏死】等回复封锁照旧生效）。
@@ -1362,14 +1397,22 @@ class DamageDeathMixin:
         # 目标无遗物 → 无效果；已被夺取的遗物也不再属于该目标，不算可封印目标
         if not owned:
             return ""
+        # 2026-12-11 用户裁定：【偏执】遗物不可被【封印】等外部操作作用——
+        # 封印是"别人对该遗物的操作"，与豪夺/明灭同一守卫口径。
+        items = {r.name: r for r in
+                 ([*self.state.relics] if holder is self.state
+                  else list(getattr(target, "relics", []) or []))}
+        eligible = [n for n in owned if not getattr(items.get(n), "is_eternal", False)]
+        if not eligible:
+            return ""
         stolen_set = {k for k, v in (getattr(holder, "stolen_relics", {}) or {}).items()
                       if v.get("remaining", 0) > 0 and v.get("kind", "relic") == "relic"}
         # 封印第一件未在封印/未被夺取走的遗物
-        for rname in owned:
+        for rname in eligible:
             if holder.sealed_relics.get(rname, 0) <= 0 and rname not in stolen_set:
                 holder.sealed_relics[rname] = max(1, rounds)
                 return rname
-        first = owned[0]
+        first = eligible[0]
         holder.sealed_relics[first] = max(holder.sealed_relics.get(first, 0), rounds)
         return first
 

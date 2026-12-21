@@ -26,7 +26,7 @@ def _combat_with_reactions(player_mana: int) -> tuple[GameState, CombatEngine, E
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("玄夜", "轮回者", blood_limit=100, current_hp=100,
                     mana_limit=20, current_mana=player_mana)
-    enemy = Entity("靶怪", "怪物", blood_limit=100, current_hp=100, attack_power=3)
+    enemy = Entity("靶怪", "怪物", blood_limit=100, current_hp=100)
     state.player = player
     state.enemies = [enemy]
     state.current_round = 1
@@ -91,7 +91,8 @@ def test_after_life_lost_no_double_fire_on_attack():
         "after": {"生生不息": {"use": True,
                             "steps": [{"x": 1, "target_ref": "player:0", }]}},
     }
-    res = combat.resolve_attack(enemy, player, spell_choices=spell_choices, entity_refs=refs)
+    res = combat.resolve_attack(enemy, player, allocated_damage=8,
+                                 spell_choices=spell_choices, entity_refs=refs)
     # 窗口结算一次：生生不息执行
     fired_in_window = any(
         lg.get("spell") == "生生不息" and lg.get("execution")
@@ -116,7 +117,7 @@ def test_after_life_lost_blood_debt_fires_at_zero_mana():
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("青梧", "轮回者", blood_limit=100, current_hp=100,
                     mana_limit=20, current_mana=0)
-    enemy = Entity("靶怪", "怪物", blood_limit=100, current_hp=100, attack_power=3)
+    enemy = Entity("靶怪", "怪物", blood_limit=100, current_hp=100)
     state.player = player
     state.enemies = [enemy]
     state.current_round = 1
@@ -154,7 +155,7 @@ def test_after_life_lost_fires_on_blood_limit_pressure():
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("玄夜", "轮回者", blood_limit=1000, current_hp=1000,
                     mana_limit=20, current_mana=6)
-    enemy = Entity("靶怪", "怪物", blood_limit=1000, current_hp=1000, attack_power=3)
+    enemy = Entity("靶怪", "怪物", blood_limit=1000, current_hp=1000)
     state.player = player
     state.enemies = [enemy]
     state.current_round = 1
@@ -186,7 +187,7 @@ def test_after_life_lost_fires_on_direct_current_hp_write():
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("玄夜", "轮回者", blood_limit=1000, current_hp=1000,
                     mana_limit=20, current_mana=6)
-    enemy = Entity("靶怪", "怪物", blood_limit=1000, current_hp=1000, attack_power=3)
+    enemy = Entity("靶怪", "怪物", blood_limit=1000, current_hp=1000)
     state.player = player
     state.enemies = [enemy]
     state.current_round = 1

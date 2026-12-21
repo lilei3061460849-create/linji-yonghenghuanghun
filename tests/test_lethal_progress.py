@@ -102,7 +102,7 @@ def test_lost_non_monster_flags_lost_without_dying():
 def _new_engine(tmp_path, region="龙心谷"):
     e = GameEngine(db_path=str(tmp_path / "lethal.db"), rng_seed=1)
     e.execute_action("setup_attributes",
-                     {"name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+                     {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": region})

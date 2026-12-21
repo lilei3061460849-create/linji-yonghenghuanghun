@@ -29,7 +29,7 @@ from engine.daowen import DaoWenEngine
 
 def _new_engine(db_suffix: str, region: str = "罪孽都市") -> GameEngine:
     engine = GameEngine(db_path=f"data/test_hd_{db_suffix}.db", rng_seed=1)
-    engine.execute_action("setup_attributes", {"blood_points": 11, "speed_points": 8, "mana_points": 6})
+    engine.execute_action("setup_attributes", {"blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     setup = engine.execute_action("setup_choose_region", {"region": region})
@@ -46,7 +46,7 @@ def test_hire_discovers_distinct_choices_from_current_transformed_pool():
     """正常路径：雇佣后必须自动发现3个互不相同、且都属于七种通用道纹的候选"""
     engine = _new_engine("discover_ok")
     r = engine.execute_action("pre_battle_action", {
-        "sub_action": "雇佣", "name": "小赵", "blood_alloc": 17, "atk_bundles": 1,
+        "sub_action": "雇佣", "name": "小赵", "blood_alloc": 20, "atk_bundles": 0,
     })
     choices = r["result"]["discovered_daowen_choices"]
     assert len(choices) == min(3,len(DaoWenEngine.HIRE_COMMON_DAOWEN))
@@ -58,7 +58,7 @@ def test_choose_hired_daowen_attaches_to_employee():
     """正常路径：从候选中选1个后，该道纹必须真正出现在员工的dao_wen里"""
     engine = _new_engine("choose_ok")
     r = engine.execute_action("pre_battle_action", {
-        "sub_action": "雇佣", "name": "小钱", "blood_alloc": 17, "atk_bundles": 1,
+        "sub_action": "雇佣", "name": "小钱", "blood_alloc": 20, "atk_bundles": 0,
     })
     choice = r["result"]["discovered_daowen_choices"][1]
     r2 = engine.execute_action("choose_hired_daowen", {"name": "小钱", "daowen": choice})
@@ -82,8 +82,8 @@ def test_zhuiqiuzhe_event_option1_hires_real_employee_with_fixed_panel():
     assert engine.state.shards == 40, "应扣除10碎片"
     emp = next((e for e in engine.state.employees if e.name == "追求者"), None)
     assert emp is not None
-    assert (emp.blood_limit, emp.mana_limit, emp.speed_limit) == (96, 2, 0)
-    assert (emp.attack_count, emp.attack_power) == (0, 0)
+    assert (emp.blood_limit, emp.mana_limit) == (96, 2)  # 速度/攻击面板已随 Issue #150 P3 退役
+    assert not hasattr(emp, "attack_count") and not hasattr(emp, "attack_power")
     assert emp.is_deployed is False, "与DIY雇佣一致，默认待命"
     # 2026-10-03：【活血】删除，追求者面板剩 逆鳞/固执
     # 两条旧道纹已移到遗物/消耗品，不伪造道纹恢复；只剩出生自带的先天道纹。
@@ -118,12 +118,12 @@ def test_hire_multiple_employees_have_independent_discovery_pools():
     """边界：必须先完成前一名员工的道纹选择；两次发现各自独立。"""
     engine = _new_engine("discover_multi")
     r1 = engine.execute_action("pre_battle_action", {
-        "sub_action": "雇佣", "name": "甲员工", "blood_alloc": 17, "atk_bundles": 1,
+        "sub_action": "雇佣", "name": "甲员工", "blood_alloc": 20, "atk_bundles": 0,
     })
     first_choices = r1["result"]["discovered_daowen_choices"]
 
     blocked = engine.execute_action("pre_battle_action", {
-        "sub_action": "雇佣", "name": "乙员工", "blood_alloc": 17, "atk_bundles": 1,
+        "sub_action": "雇佣", "name": "乙员工", "blood_alloc": 20, "atk_bundles": 0,
     })
     assert blocked["success"] is False
     assert "乙员工" not in engine.state.pending_daowen_choices
@@ -133,7 +133,7 @@ def test_hire_multiple_employees_have_independent_discovery_pools():
     })
     assert chosen["success"] is True
     r2 = engine.execute_action("pre_battle_action", {
-        "sub_action": "雇佣", "name": "乙员工", "blood_alloc": 17, "atk_bundles": 1,
+        "sub_action": "雇佣", "name": "乙员工", "blood_alloc": 20, "atk_bundles": 0,
     })
     assert r2["success"] is True
     assert "甲员工" not in engine.state.pending_daowen_choices
@@ -150,7 +150,7 @@ def test_choose_hired_daowen_rejects_option_outside_discovered_choices():
     """错误输入：选择一个不在3个候选范围内的道纹，必须被拒绝"""
     engine = _new_engine("choose_bad")
     r = engine.execute_action("pre_battle_action", {
-        "sub_action": "雇佣", "name": "小孙", "blood_alloc": 17, "atk_bundles": 1,
+        "sub_action": "雇佣", "name": "小孙", "blood_alloc": 20, "atk_bundles": 0,
     })
     choices = set(r["result"]["discovered_daowen_choices"])
     illegal = "愤怒"  # 已退役的旧道纹节点，即使池已全展示仍必须拒绝。
@@ -175,7 +175,7 @@ def test_hire_with_one_available_transformed_choice_never_rolls_empty_pool(monke
     monkeypatch.setattr(DaoWenEngine,"HIRE_COMMON_DAOWEN",["破碎"])
     engine=_new_engine("single_pool")
     r=engine.execute_action("pre_battle_action",{"sub_action":"雇佣","name":"单候选",
-        "blood_alloc":17,"atk_bundles":1})
+        "blood_alloc": 20, "atk_bundles": 0})
     assert r["success"],r
     assert r["result"]["discovered_daowen_choices"]==["破碎"]
 
@@ -184,6 +184,6 @@ def test_empty_hiring_pool_rejects_before_creating_employee_and_refunds_energy(m
     monkeypatch.setattr(DaoWenEngine,"HIRE_COMMON_DAOWEN",[])
     engine=_new_engine("empty_pool");before=engine.state.energy
     r=engine.execute_action("pre_battle_action",{"sub_action":"雇佣","name":"空候选",
-        "blood_alloc":17,"atk_bundles":1})
+        "blood_alloc": 20, "atk_bundles": 0})
     assert not r["success"] and engine.state.energy==before
     assert not engine.state.employees and not engine.state.pending_daowen_choices

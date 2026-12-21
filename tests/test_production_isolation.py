@@ -96,7 +96,7 @@ def _combat_engine(tmp_path):
         rng_seed=4,
     )
     assert engine.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6,
     })["success"]
     assert finish_initial_daowen(engine)["success"]
     assert engine.execute_action("setup_choose_resonance",
@@ -166,7 +166,7 @@ def test_production_path_imports_and_decides_with_experimental_ai_blocked(tmp_pa
         engine = GameEngine(db_path=str(tmp / "iso.db"), save_dir=str(tmp / "saves"),
                             sealed_candidate_path=str(tmp / "sealed.json"), rng_seed=4)
         assert engine.execute_action("setup_attributes", {
-            "name": "贾凡", "blood_points": 11, "speed_points": 8,
+            "name": "贾凡", "blood_points": 11,
             "mana_points": 6})["success"]
         assert finish_initial_daowen(engine)["success"]
         assert engine.execute_action("setup_choose_resonance",

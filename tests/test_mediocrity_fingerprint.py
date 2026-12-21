@@ -56,7 +56,7 @@ def test_mediocrity_tracks_real_focus_without_crediting_other_actor():
     grant_extra_actions(actor, 1)  # 裁定 B 后【聚能X】付 2X 出手：预算抬到 2 才付得起 X=1
     actor.current_mana = 1
     monster = Entity(name="未行动怪", entity_type="怪物", blood_limit=100, current_hp=100,
-                     attack_count=1, attack_power=1)
+                     )
     engine.state.enemies[:] = [monster]
     actor.net_change_this_round = False
     # 旧【focus】入口已随【聚能】迁移删除（Issue #150）；改用现行道纹
@@ -74,7 +74,7 @@ def test_mediocrity_empty_focus_does_not_count_as_progress():
     _ensure_juneng(actor)
     grant_extra_actions(actor, 1)  # 同上：预算抬到 2
     actor.current_mana = actor.mana_limit   # 法力已满：聚能换不到任何东西
-    actor.current_speed = 0  # 速度未满也不能从聚能获益
+  # 速度未满也不能从聚能获益
     actor.net_change_this_round = False
     result = engine.execute_action("use_daowen", {"daowen_name": "聚能", "x": 1})
     assert result["success"], result
@@ -90,8 +90,7 @@ def test_monster_action_credits_monster_not_player():
     option = next(d for d in actor["daowen_options"] if d["name"] == "烁金")
     choice = {"actor_ref": actor["actor_ref"],
               "daowen": {"name": "烁金",
-                          "trigger_spell_choices": {}, "target_ref": "player:0"},
-              "attack_actions": []}
+                          "trigger_spell_choices": {}, "target_ref": "player:0"}}
     result = engine.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"], "choices": [choice]})
     assert result["success"], (result, option)

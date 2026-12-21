@@ -31,7 +31,7 @@ def _mk_engine(tmp_path, region="乱葬岗"):
     e = GameEngine(db_path=str(tmp_path / "t.db"), rng_seed=7,
                    sealed_candidate_path=str(tmp_path / "s.json"))
     e.execute_action("setup_attributes", {
-        "name": "白某", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+        "name": "白某", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     e.execute_action("setup_choose_region", {"region": region})
@@ -43,7 +43,7 @@ def _monster_with(name, daowen: dict):
     # 2026-09-16：怪物[法限]即法力池，也是[攻击力]。1 点法限付不起这里的道纹，
     # 抬到 20（本文件只断言道纹行为，不断言怪物伤害）。
     m = Entity(name=name, entity_type="怪物", blood_limit=200, current_hp=200,
-               attack_count=1, attack_power=20)
+               mana_limit=20, current_mana=20)
     for dw, x in daowen.items():
         m.dao_wen[dw] = DaoWenInstance(
             DaoWen(name=dw, formula="", cost_type="消耗", cost_formula="X",
@@ -66,16 +66,8 @@ def _monster_cast(e, monster, daowen_name, target_ref):
            "trigger_spell_choices": {}}
     if opt["requires_target"]:
         dao["target_ref"] = target_ref
-    target_option = next(t for t in actor["attack_target_options"] if t["ref"] == "player:0")
-    spell_choices = {timing: {s["spell_name"]: {"use": False}
-                              for s in target_option.get("spell_options", {}).get(timing, [])}
-                     for timing in ("before", "after")}
-    attacks = [{"hits": [{"target_ref": "player:0",
-                          "spell_choices": spell_choices}
-                         for _ in range(actor["base_hits_per_attack"])]}
-               for _ in range(actor["base_attack_actions"])]
     return e.combat.resolve_monster_phase(
-        [{"actor_ref": actor["actor_ref"], "daowen": dao, "attack_actions": []}],
+        [{"actor_ref": actor["actor_ref"], "daowen": dao}],
         prepared)
 
 
@@ -133,7 +125,7 @@ def test_player_casts_daowens_with_explicit_targets(tmp_path):
             DaoWen(name=dw, formula="", cost_type="消耗", cost_formula="X",
                    effect_formula=""), x_value=0)
     foe = Entity(name="敌法", entity_type="轮回者", blood_limit=80, current_hp=80,
-                 mana_limit=20, current_mana=20, speed_limit=6, current_speed=6)
+                 mana_limit=20, current_mana=20, )
     foe.dao_wen["杀伐"] = DaoWenInstance(
         DaoWen(name="杀伐", formula="", cost_type="消耗", cost_formula="X",
                effect_formula=""), x_value=0)
@@ -157,7 +149,7 @@ def test_player_cast_without_target_is_rejected(tmp_path):
             DaoWen(name=dw, formula="", cost_type="消耗", cost_formula="X",
                    effect_formula=""), x_value=0)
     foe = Entity(name="敌法", entity_type="轮回者", blood_limit=80, current_hp=80,
-                 mana_limit=20, current_mana=20, speed_limit=6, current_speed=6)
+                 mana_limit=20, current_mana=20, )
     e.state.enemies.append(foe)
     e.state.phase = "in_combat"
     e.state.combat_subphase = "player_actions"
@@ -184,17 +176,9 @@ def test_monster_cast_without_target_is_rejected(tmp_path):
     assert opt["requires_target"], "勾魂应要求目标"
     dao = {"name": "勾魂",
            "trigger_spell_choices": {}}  # 故意不提交 target_ref
-    target_option = next(t for t in actor["attack_target_options"] if t["ref"] == "player:0")
-    spell_choices = {timing: {s["spell_name"]: {"use": False}
-                              for s in target_option.get("spell_options", {}).get(timing, [])}
-                     for timing in ("before", "after")}
-    attacks = [{"hits": [{"target_ref": "player:0",
-                          "spell_choices": spell_choices}
-                         for _ in range(actor["base_hits_per_attack"])]}
-               for _ in range(actor["base_attack_actions"])]
     try:
         e.combat.resolve_monster_phase(
-            [{"actor_ref": actor["actor_ref"], "daowen": dao, "attack_actions": []}],
+            [{"actor_ref": actor["actor_ref"], "daowen": dao}],
             prepared)
         raise AssertionError("怪物缺少目标提交应被拒绝")
     except ValueError as exc:

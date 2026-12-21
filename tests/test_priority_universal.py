@@ -30,7 +30,7 @@ def _engine(tmp_path, name: str) -> GameEngine:
                    sealed_candidate_path=str(tmp_path / "sealed.json"),
                    death_book_path=str(tmp_path / "death.md"), rng_seed=11)
     assert e.execute_action("setup_attributes", {
-        "name": "测试者", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "测试者", "blood_points": 11,  "mana_points": 6,
     })["success"]
     assert finish_initial_daowen(e)["success"]
     assert e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})["success"]
@@ -50,7 +50,7 @@ def _open_map_battle(tmp_path, name: str, start_round: bool = True,
     e.state.energy = 0
     bs = e.execute_action("battle_start", {"relic_choices": {}})
     assert bs["success"], bs
-    stats = {"blood_limit": 40, "current_hp": 40, "attack_count": 1, "attack_power": 3}
+    stats = {"blood_limit": 40, "current_hp": 40, }
     stats.update(monster_stats)
     e.state.enemies.clear()
     e.state.enemies.append(Entity("靶怪", "怪物", **stats))
@@ -65,10 +65,9 @@ def _open_map_battle(tmp_path, name: str, start_round: bool = True,
 
 def test_higher_mana_monster_takes_the_first_hand_in_an_open_map_encounter(tmp_path):
     """法限更高的怪物在开放地图先手；先手不是死斗专属。"""
-    e = _open_map_battle(tmp_path, "high_mana", speed_limit=0, current_speed=0,
+    e = _open_map_battle(tmp_path, "high_mana",  
                          mana_limit=9, current_mana=9)
     player = e.state.player
-    assert e.state.enemies[0].speed_limit < player.speed_limit, "夹具应让怪物速限更低"
     assert e.combat._duel_priority_key_of(e.state.enemies[0]) > \
         e.combat._duel_priority_key_of(player), "夹具前提：怪物法限占优"
     assert e.state.duel_turn == "opponent_side", "怪物必须先手"
@@ -81,14 +80,13 @@ def test_higher_mana_monster_takes_the_first_hand_in_an_open_map_encounter(tmp_p
 def test_player_mana_wins_even_when_monster_speed_is_higher(tmp_path):
     """法限优先于速限：玩家法限更高时，速限极高的怪物仍后手。"""
     e = _open_map_battle(tmp_path, "player_mana", start_round=False,
-                         speed_limit=99, current_speed=99, mana_limit=0, current_mana=0)
+                           mana_limit=0, current_mana=0)
     # Entity 的怪物默认法限有下限；抬高玩家法限，保持怪物速限明显占优。
     e.state.player.mana_limit = e.state.player.current_mana = 4
     started = begin_round(
         e, relic_choices=round_start_relic_choices(e), priority=None)
     assert started["success"], started
     assert e.state.player.mana_limit > e.state.enemies[0].mana_limit
-    assert e.state.enemies[0].speed_limit > e.state.player.speed_limit
     assert e.combat._duel_priority_key_of(e.state.player) > \
         e.combat._duel_priority_key_of(e.state.enemies[0]), "夹具前提：玩家法限占优"
     assert e.state.duel_turn == "player_side"
@@ -97,18 +95,17 @@ def test_player_mana_wins_even_when_monster_speed_is_higher(tmp_path):
 def test_equal_priority_stats_tie_even_when_speed_differs_then_alternates(tmp_path):
     """法限、血限、当前生命全同即随机首手并逐回合交替；速限不参与。"""
     # 先起战斗、不急着回始：照轮回者回始前的三项面板造一只同档怪，速限更高。
-    e = _open_map_battle(tmp_path, "tie", start_round=False, speed_limit=99, current_speed=99,
+    e = _open_map_battle(tmp_path, "tie", start_round=False,  
                          mana_limit=1, current_mana=1)
     key = e.combat._duel_priority_key_of(e.state.player)
     e.state.enemies[0] = Entity(
         "同档怪", "怪物",
         blood_limit=key[1], current_hp=key[2],
-        speed_limit=e.state.player.speed_limit + 10,
-        current_speed=e.state.player.speed_limit + 10,
+        
+        
         mana_limit=key[0], current_mana=key[0],
-        attack_count=1, attack_power=1)
+        )
     assert e.combat._duel_priority_key_of(e.state.enemies[0]) == key, "夹具前提：先手三项全同"
-    assert e.state.enemies[0].speed_limit != e.state.player.speed_limit
     started = begin_round(
         e, relic_choices=round_start_relic_choices(e), priority=None)
     assert started["success"], started
@@ -122,7 +119,7 @@ def test_equal_priority_stats_tie_even_when_speed_differs_then_alternates(tmp_pa
 
 def test_priority_no_longer_depends_on_a_mode_flag(tmp_path):
     """通用规则不靠开关：开放地图战斗里没有任何 `duel_priority_by_stats` 标记。"""
-    e = _open_map_battle(tmp_path, "noflag", speed_limit=0, current_speed=0, mana_limit=9,
+    e = _open_map_battle(tmp_path, "noflag",   mana_limit=9,
                          current_mana=9)
     assert "duel_priority_by_stats" not in e.state.event_modifiers
     assert e.state.duel_turn == "opponent_side"

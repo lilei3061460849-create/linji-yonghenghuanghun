@@ -24,7 +24,7 @@ def _engine(tmp_path, region="扭曲都市", seed=31):
         death_book_path=str(tmp_path / "death.md"), rng_seed=seed,
     )
     engine.execute_action("setup_attributes", {
-        "name": "改造测试", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "改造测试", "blood_points": 11,  "mana_points": 6,
     })
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
@@ -126,7 +126,7 @@ def test_wanjunyin_still_triggers_after_being_merged(tmp_path):
     engine.state.combat_subphase = "player_actions"
     player = engine.state.player
     enemy = Entity("靶怪", "怪物", blood_limit=100, current_hp=100,
-                   attack_count=1, attack_power=10)
+                   )
     engine.state.enemies = [enemy]
     before = enemy.current_hp
 
@@ -205,7 +205,7 @@ def test_wanjunyin_redirect_is_an_explicit_request(tmp_path):
     engine.state.phase = "in_combat"
     player = engine.state.player
     enemy = Entity("靶怪", "怪物", blood_limit=100, current_hp=100,
-                   attack_count=2, attack_power=10)
+                   )
     engine.state.enemies = [enemy]
     engine.state.consumables = [_tool("万钧印")]
     # 攻击流程 API 入口已删 2026-12-09：走战斗层公开入口，显式请求改道。

@@ -105,7 +105,7 @@ def test_empty_list_is_fine():
 def test_battle_end_applies_recovery_through_engine(tmp_path):
     engine = _engine(tmp_path)
     engine.execute_action("setup_attributes", {
-        "name": "肉块持有者", "blood_points": 9, "speed_points": 8, "mana_points": 8})
+        "name": "肉块持有者", "blood_points": 9,  "mana_points": 8})
     finish_initial_daowen(engine)
     _open(engine)
     assert begin_battle(engine)["success"]

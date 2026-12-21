@@ -30,7 +30,7 @@ def _state() -> tuple[GameState, CombatEngine, Entity, Entity]:
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=60, current_hp=60,
                     mana_limit=10, current_mana=10,
-                    speed_limit=10, current_speed=10)
+                    )
     enemy = Entity("M", "怪物", blood_limit=100, current_hp=100)
     state.player = player
     state.enemies = [enemy]
@@ -170,10 +170,9 @@ def test_huifeng_does_not_fire_on_speed_change_any_more():
     state, combat, player, enemy = _state()
     _with_huifeng(state)
     combat._remember_huifeng_target(player, "enemy:0")
-    player.current_speed = 5
     hp = enemy.current_hp
-    combat._gain_speed(player, 2)
-    combat._lose_current_speed(player, 2)
+    # 速度变化入口已随速度/速限退役（Issue #150 P3）。
+    assert not hasattr(combat, "_gain_speed") and not hasattr(combat, "_lose_current_speed")
     assert enemy.current_hp == hp
 
 

@@ -42,7 +42,7 @@ def _fresh_engine(tag: str, region: str = "罪孽都市") -> GameEngine:
     e = GameEngine(db_path=os.path.join(d, "g.db"), rng_seed=7,
                    sealed_candidate_path=os.path.join(d, "s.json"))
     e.execute_action("setup_attributes", {
-        "name": "测试者", "blood_points": 10, "speed_points": 8, "mana_points": 6})
+        "name": "测试者", "blood_points": 10,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": region})
@@ -370,7 +370,7 @@ def probe_duel_opponent_round_start_spell():
         blood_points = 25 - speed_points - mana_points
         r = e.execute_action("setup_attributes", {
             "name": name, "blood_points": blood_points,
-            "speed_points": speed_points, "mana_points": mana_points})
+             "mana_points": mana_points})
         assert r["success"], r
         finish_initial_daowen(e)   # 已包含开局遗物发现与选择
         e.execute_action("setup_choose_resonance", {"resonance_type": "转换"})

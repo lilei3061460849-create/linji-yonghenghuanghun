@@ -290,6 +290,45 @@ def _resolve_targets_with_roll(token: str, *, combat, actor, target) -> tuple[li
     return ALL_ENEMIES(ctx), None
 
 
+def expected_selection_count(effects, *, combat, actor, target) -> int:
+    """公共选择契约：估算效果声明将产生的实际选中数上限（不投骰、不落地）。
+
+    与 `apply_effects` 的目标展开同源：self/target 各计 1（target 缺省为发动者，
+    可能是自身，仍是一次选中）；all_* 按当前阵营规模；random_* 至多计 1
+    （池空时实际为 0，超额计划由提交侧按实际选中数裁剪）。计划数必须不小于
+    实际选中数，否则第 2..N 次选中会绕过【操纵】控制者校验。
+    """
+    from .mechanisms.targets import ALL_ALLIES, ALL_ENEMIES
+    from .mechanisms.triggers import TriggerContext
+
+    state = getattr(combat, "state", None)
+    ctx = None
+    if state is not None and actor is not None:
+        ctx = TriggerContext(combat=combat, state=state, target=actor, source=actor)
+    total = 0
+    for effect in effects or []:
+        token = str((effect or {}).get("target") or "target")
+        if token in ("self", "target"):
+            total += 1
+        elif token == "all_allies":
+            total += len(ALL_ALLIES(ctx)) if ctx is not None else 0
+        elif token in ("random_enemy", "random_ally"):
+            total += 1
+        else:
+            # all_enemies 与未识别令牌的兜底，与 _resolve_targets_with_roll 一致。
+            total += len(ALL_ENEMIES(ctx)) if ctx is not None else 0
+    return total
+
+
+def expected_daowen_selection_count(name: str, *, combat, actor, target) -> int:
+    """自定义道纹的预期选中数；非自定义道纹返回 0（由注册表口径另计）。"""
+    resource = _REGISTRY.get(name)
+    if resource is None or resource.spec.get("category") != "道纹":
+        return 0
+    return expected_selection_count(
+        resource.spec.get("effects") or [], combat=combat, actor=actor, target=target)
+
+
 def _roll_record(picked: dict, token: str) -> dict:
     """把机制层的随机选择记录压成可写战报/存档的纯数据（不含实体对象）。"""
     return {

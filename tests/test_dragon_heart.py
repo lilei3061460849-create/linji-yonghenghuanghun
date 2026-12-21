@@ -26,7 +26,7 @@ from engine.models import DaoWen, DaoWenInstance, Entity
 
 def _new_engine(db_suffix: str) -> GameEngine:
     engine = GameEngine(db_path=f"data/test_dragonheart_{db_suffix}.db", rng_seed=1)
-    engine.execute_action("setup_attributes", {"blood_points": 11, "speed_points": 8, "mana_points": 6})
+    engine.execute_action("setup_attributes", {"blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     setup = engine.execute_action("setup_choose_region", {"region": "龙心谷"})
@@ -252,14 +252,14 @@ if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
 
 
-def test_lianxin_skips_speed_and_mana_without_consuming_pending():
+def test_lianxin_skips_mana_without_consuming_pending():
     engine = _new_engine("eligible")
     player = engine.state.player
     engine.state.pending_lianxin = True
-    for cost in ("速度", "法力"):
-        engine.combat.pay_numeric_cost(player, cost, 1)
-        assert engine.state.pending_lianxin
-        assert not any(c.kind == "dragon_heart" for c in engine.state.held_relics(player))
+    # 速度代价已随速度退役，连心跳过项只剩法力。
+    engine.combat.pay_numeric_cost(player, "法力", 1)
+    assert engine.state.pending_lianxin
+    assert not any(c.kind == "dragon_heart" for c in engine.state.held_relics(player))
     engine.combat.pay_numeric_cost(player, "生命", 1)
     assert not engine.state.pending_lianxin
     assert any(c.name == "生命龙心" for c in engine.state.held_relics(player))

@@ -97,52 +97,37 @@ def _prepare_before_battle(e) -> None:
 
 
 # 玩家自己回合的手操策略（不用TacticalAI，用最简显式规则）
-# 若缺少输出道纹，仍须走战斗层普攻入口；绝不能把「没有杀伐」当作「跳过行动」。
+# 若缺少输出道纹，走先天【阴阳】兜底；绝不能把「没有杀伐」当作「跳过行动」。
 
-def _manual_basic_attack(e, log):
-    """普攻兜底（2026-12-09 攻击流程 API 删除后走战斗层公开入口）。
-
-    镜像旧 prepare/resolve 的闸门：交替出手（_check_duel_turn_or_error）+
-    出手预算（single_round_action_count）；击数/攻力按 effective 换算
-    （攻次=当前速度、攻力=当前法力），结算后手动补记出手并换边
-    （与 execute_action 的 action_spent → _advance_duel_turn 同口径）。
+def _manual_innate_attack(e, log):
+    """攻击兜底：独立普攻与【太极】已删（2026-12-09 裁定、Issue #150 P3），
+    攻击＝先天【阴阳】（支付X法力，X次0~∞伤害、总和≤X²）——经正式 execute_action
+    入口结算，出手预算与换边由引擎自行记账。
     """
     p = e.state.player
-    err = e._check_duel_turn_or_error(p)
-    if err:
-        log.append(f"  普攻准备失败：{err['error']}")
-        return err
-    if p.actions_used_this_round >= e.combat.single_round_action_count(p):
-        result = {"success": False, "error": "本回合出手已用尽"}
-        log.append(f"  普攻未执行：{result['error']}")
-        return result
     refs = e.combat._combat_entity_refs()
     targets = [ent for ref, ent in refs.items()
                if ref.startswith("enemy:") and ent.is_alive
                and e.combat.is_targetable(p, ent)]
     if not targets:
-        result = {"success": False, "error": "普攻没有合法目标"}
-        log.append(f"  普攻未执行：{result['error']}")
+        result = {"success": False, "error": "阴阳没有合法目标"}
+        log.append(f"  阴阳未执行：{result['error']}")
         return result
     target = min(targets, key=lambda ent: ent.current_hp)
-    per_hit_damage = p.effective_attack_power()
-    hit_count = max(1, p.effective_attack_count())
-    # 反应法术按槽位显式「不发动」提交（校验要求对 eligible 法术逐一覆盖）
-    decline = {key: {name: {"use": False}
-                     for name in e.combat._eligible_spell_flows(target, trigger)}
-               for key, trigger in e.combat._REACTION_SPELL_SLOTS}
-    hits = []
-    for hit_index in range(hit_count):
-        if not p.is_alive or not target.is_alive:
-            break
-        hits.append(e.combat.resolve_attack(
-            p, target, hit_index=hit_index, allocated_damage=per_hit_damage,
-            spell_choices=decline))
-    p.actions_used_this_round += 1
-    e._advance_duel_turn()
-    damage = sum(hit.get("damage_dealt", 0) for hit in hits)
-    log.append(f"  普攻{len(hits)}击攻击{target.name} → {damage}伤")
-    return {"success": True, "result": {"hits": hits}}
+    target_ref = next(ref for ref, ent in refs.items() if ent is target)
+    # 阴阳默认每击 X、总和 X²；取可支付的最大 X（=当前法力，至少1）。
+    x = max(1, int(getattr(p, "current_mana", 0) or 0))
+    r = e.execute_action("use_daowen", {
+        "daowen_name": "阴阳", "x": x, "target_ref": target_ref,
+        "target": target.name, "trigger_spell_choices": {},
+    })
+    if r.get("success"):
+        dmg = sum(ef.get("actual_damage", 0) for ef in
+                  (r.get("execution", {}).get("effects") or []))
+        log.append(f"  阴阳X={x} 打{target.name} → {dmg}伤")
+    else:
+        log.append(f"  阴阳未能发动：{r.get('error')}")
+    return r
 
 
 def _pick_monster_daowen(engine, actor):
@@ -153,11 +138,8 @@ def _pick_monster_daowen(engine, actor):
     （DM裁定2026-08-18：自保→输出→控制→机制，含半血/收割/连续压制修正）。
     本文件仅保留候选过滤与空候选回退的原有语义。
     """
-    # 2026-11-01：【透支】只把资源换成法力、不改变战场。自动角色能普攻时不为它
-    # 花掉唯一次出手，故把这类补给项从候选里摘掉（摘空 → 调用方照常提交攻击）。
-    if actor.get("attack_target_options"):
-        actor["daowen_options"] = [o for o in actor.get("daowen_options", [])
-                                   if o.get("name") not in ("透支",)]
+    # 独立普攻已删除（Issue #150 P3）：不再按「有攻击可提交」过滤补给项，
+    # 所有可支付道纹都是合法候选（摘空 → 调用方提交 None 由引擎按无行动处理）。
     from sim.monster_targets import pick_monster_daowen_option
     opts = actor["daowen_options"]
     if not opts:
@@ -228,7 +210,9 @@ def manual_player_turn(e, log):
         enemies = [x for x in e.state.enemies if x.is_alive]
         if not enemies:
             break
-        threat = sum(x.attack_count * x.attack_power for x in enemies)
+        # 攻击面板已随 Issue #150 P3 退役：威胁观测改用「敌方当前法力」
+        # （阴阳/杀伐的可支付 X 上界）作代理。
+        threat = sum(int(getattr(x, "current_mana", 0) or 0) for x in enemies)
         lethal = threat > p.current_hp + p.shield
         # 1) 保命：仅在真的会被打死、且本回合还没上过盾时上盾
         if (lethal and not shielded_this_round and "庇护" in p.dao_wen
@@ -243,9 +227,9 @@ def manual_player_turn(e, log):
                 out.append(r)
                 shielded_this_round = True
                 continue
-        # 2) 输出：优先用【杀伐】；新生成的真实胜者可能没有杀伐，则走正式两阶段普攻。
+        # 2) 输出：优先用【杀伐】；新生成的真实胜者可能没有杀伐，则走先天【阴阳】。
         if "杀伐" not in p.dao_wen:
-            r = _manual_basic_attack(e, log)
+            r = _manual_innate_attack(e, log)
             if r.get("success"):
                 out.append(r)
                 continue
@@ -261,9 +245,9 @@ def manual_player_turn(e, log):
             log.append(f"  输出：杀伐X={x} 打{target.name} → {dmg}伤")
             out.append(r)
             continue
-        # 失败的法术不得让角色空过本出手机会；改提交有效普攻并保留失败诊断。
-        log.append(f"  杀伐未能发动：{r.get('error')}；改用普攻")
-        fallback = _manual_basic_attack(e, log)
+        # 失败的法术不得让角色空过本出手机会；改提交先天【阴阳】并保留失败诊断。
+        log.append(f"  杀伐未能发动：{r.get('error')}；改用阴阳")
+        fallback = _manual_innate_attack(e, log)
         if fallback.get("success"):
             out.append(fallback)
             continue
@@ -272,39 +256,12 @@ def manual_player_turn(e, log):
 
 
 def _build_actor_choice(e, prepared, actor, log, *, decline_spells=False):
-    """构建单个行动者的完整提交（道纹目标与逐击反应法术）。"""
-    refs = e.combat._combat_entity_refs()
-    player_ref = "player:0"
+    """构建单个行动者的完整提交（Issue #150 P3：纯道纹契约，无 attack_actions）。"""
     dao = None
-    action_count = actor["base_attack_actions"]
-    hit_count = actor["base_hits_per_attack"]
     option = _pick_monster_daowen(e, actor) if actor["daowen_options"] else None
     if option is not None:
-        if option is not None:
-            dao = _monster_daowen_submission(e, actor, option)
-    target_ref = choose_attack_target(actor["attack_target_options"], refs)
-    # 无合法攻击目标时为None（引擎prepare已置base_attack_actions=0）
-    target_option = next((o for o in actor["attack_target_options"] if o["ref"] == target_ref), None)
-    spell_mana_left = e.state.player.current_mana if e.state.player else 0
-    attacks = []
-    # 交替出手：一次提交＝一个行动，用道纹就不能再普攻（收到「攻击1＋道纹1」会被拒）。
-    for _ in range(0 if dao is not None else action_count):
-        hits = []
-        for _ in range(hit_count):
-            hit = {"target_ref": target_ref,
-                   "spell_choices": _decline_spells(target_option) if decline_spells
-                   else build_spell_choices(target_option, player_ref,
-                                            mana_budget=spell_mana_left)}
-            if target_ref == player_ref and not decline_spells:
-                eligible = target_option.get("spell_options", {}) or {}
-                for timing in ("before", "after"):
-                    for sp in eligible.get(timing, []) or []:
-                        if hit["spell_choices"].get(timing, {}).get(sp["spell_name"], {}).get("use"):
-                            spell_mana_left = max(0, spell_mana_left - 2)
-            hits.append(hit)
-        attacks.append({"hits": hits})
-    return {"actor_ref": actor["actor_ref"], "daowen": dao,
-            "attack_actions": attacks}
+        dao = _monster_daowen_submission(e, actor, option)
+    return {"actor_ref": actor["actor_ref"], "daowen": dao}
 
 
 def _resolve_monster_turn_hand(e, log):
@@ -398,7 +355,7 @@ def play_dungeon(winner_path: str, battles: int, seed: int):
     p0 = snapshot["player"]
     print("═" * 66)
     print(f"真实一阶胜者进入乱葬岗：{p0['name']} "
-          f"血{p0['blood_limit']} 法{p0['mana_limit']} 速{p0['speed_limit']} "
+          f"血{p0['blood_limit']} 法{p0['mana_limit']} "
           f"碎片{snapshot.get('shards')}")
     print(f"  道纹：{sorted(p0['dao_wen'])}")
     print(f"  法术：{[s['name'] for s in p0['spells']]}")
@@ -408,7 +365,7 @@ def play_dungeon(winner_path: str, battles: int, seed: int):
     e = GameEngine(db_path=f"/tmp/hp_{seed}_{os.getpid()}.db", rng_seed=seed,
                    sealed_candidate_path="/tmp/hp_seal.json")
     e.execute_action("setup_attributes", {"name": p0["name"],
-                                          "blood_points": 10, "speed_points": 8, "mana_points": 6})
+                                          "blood_points": 10,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": "乱葬岗"})
@@ -443,7 +400,7 @@ def play_dungeon(winner_path: str, battles: int, seed: int):
             from sim.optional_actions import start_round
             rs, _rsart = start_round(e)
             print(f"\nR{rnd} 回始：玩家 hp={p.current_hp}/{p.blood_limit} 法={p.current_mana} "
-                  f"速={p.current_speed} | 敌={[(x.name, x.current_hp) for x in e.state.enemies if x.is_alive]}")
+                  f"| 敌={[(x.name, x.current_hp) for x in e.state.enemies if x.is_alive]}")
             log = []
             manual_player_turn(e, log)
             for line in log:

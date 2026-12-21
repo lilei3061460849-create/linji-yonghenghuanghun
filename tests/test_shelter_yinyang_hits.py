@@ -17,7 +17,7 @@ def _engine():
     os.makedirs("/tmp/linji_tests", exist_ok=True)
     e = GameEngine(db_path="/tmp/linji_tests/test_shelter_yinyang_hits.db", rng_seed=7,
                    sealed_candidate_path="/tmp/linji_tests/test_shelter_yinyang_s.json")
-    e.execute_action("setup_attributes", {"name": "白某", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+    e.execute_action("setup_attributes", {"name": "白某", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "曲解"})
     e.execute_action("setup_choose_region", {"region": "乱葬岗"})

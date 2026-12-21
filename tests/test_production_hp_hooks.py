@@ -25,7 +25,7 @@ def engine(tmp_path):
 
 def _setup_to_battle(e: GameEngine) -> None:
     e.execute_action("setup_attributes", {
-        "name": "钩验者", "blood_points": 11, "speed_points": 6, "mana_points": 8})
+        "name": "钩验者", "blood_points": 11,  "mana_points": 8})
     finish_initial_daowen(e, prefer="杀伐")
     e.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     e.execute_action("setup_choose_region", {"region": "扭曲都市"})
@@ -43,7 +43,7 @@ def _assert_bound(e: GameEngine, where: str) -> None:
 
 def test_setup_binds_player_hook(engine):
     engine.execute_action("setup_attributes", {
-        "name": "钩验者", "blood_points": 11, "speed_points": 6, "mana_points": 8})
+        "name": "钩验者", "blood_points": 11,  "mana_points": 8})
     _assert_bound(engine, "建号后")
 
 
@@ -62,7 +62,7 @@ def test_fragile_repeats_player_hp_loss_without_manual_hook_binding(engine):
     assert begin_round(engine)["success"]
     p = engine.state.player
     foe = Entity("靶怪", "怪物", blood_limit=80, current_hp=80,
-                 attack_count=1, attack_power=1)
+                 )
     engine.state.enemies[:] = [foe]
     engine.state.duel_turn = "player_side"  # 已替换整支敌队，本例专测受击钩子。
     p.dao_wen["脆弱"] = DaoWenInstance(

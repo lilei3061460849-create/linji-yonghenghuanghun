@@ -23,15 +23,13 @@ from tests.monster_phase_support import resolve_monster_phase
 
 def _setup(region="罪孽都市", mana=100, speed_limit=99):
     engine = GameEngine(rng_seed=42)
-    engine.execute_action("setup_attributes", {"blood_points": 11, "speed_points": 6, "mana_points": 8})
+    engine.execute_action("setup_attributes", {"blood_points": 11,  "mana_points": 8})
     finish_initial_daowen(engine)
     engine.state.current_region = region
     engine.state.phase = "in_combat"
     player = engine.state.player
     player.current_mana = mana
-    player.speed_limit = speed_limit
-    player.current_speed = speed_limit
-    player.attack_power = 5  # 默认面板攻击力1，测试固定为5以便断言伤害
+  # 默认面板攻击力1，测试固定为5以便断言伤害
     engine.state.phase = "in_combat"
     # 2026-10-13：遗物池删2件后同一种子开局遗物漂移（血誓戒→万钧印，万钧印改向攻击
     # 会干扰普攻/反噬断言）；本文件无用例依赖开局随机遗物，统一清空以钉死环境。
@@ -47,7 +45,7 @@ def _grant(engine, names):
 
 def _add_monster(engine, name="靶怪", hp=100, atk=5, shards=0, **kw):
     m = Entity(name=name, entity_type="怪物", blood_limit=hp, current_hp=hp,
-               attack_count=1, attack_power=atk, **kw)
+                 **kw)
     m.shards = shards
     engine.state.enemies.append(m)
     return m
@@ -110,7 +108,7 @@ def test_xijie_status_still_steals_shards_on_damage():
     player = engine.state.player
     player.add_status(StatusEffect(name="洗劫", value=2, remaining_rounds=2, source=player.name))
     m = _add_monster(engine, shards=20)
-    res = engine.combat.resolve_attack(player, m, hit_index=0, )
+    res = engine.combat.resolve_attack(player, m, hit_index=0, allocated_damage=5)
     assert res["damage_dealt"] == 5
     assert m.shards == 15, f"应夺5碎片，实{m.shards}"
     assert engine.state.shards == 20 + 5
@@ -121,7 +119,7 @@ def test_boundary_xijie_status_no_shards_no_steal():
     player = engine.state.player
     player.add_status(StatusEffect(name="洗劫", value=1, remaining_rounds=2, source=player.name))
     m = _add_monster(engine, shards=0)
-    res = engine.combat.resolve_attack(player, m, hit_index=0, )
+    res = engine.combat.resolve_attack(player, m, hit_index=0, allocated_damage=5)
     assert res["damage_dealt"] == 5
     assert m.shards == 0 and engine.state.shards == 20  # 无碎片则夺取无效
 
@@ -132,7 +130,7 @@ def test_monster_xijie_steals_player_shards_fake_first():
     engine.state.fake_shards = 10
     m = _add_monster(engine, shards=0)
     m.add_status(StatusEffect(name="洗劫", value=1, remaining_rounds=2, source=m.name))
-    res = engine.combat.resolve_attack(m, player, hit_index=0, )
+    res = engine.combat.resolve_attack(m, player, hit_index=0, allocated_damage=5)
     assert res["damage_dealt"] == 5
     assert engine.state.fake_shards == 5, "玩家被洗劫应先扣假碎片"  # 10-5
     assert engine.state.shards == 20
@@ -354,7 +352,7 @@ def test_normal_qianjingjia_reflects_before_damage():
     engine.state.relics.append(Relic(name="千荆甲", effect=""))
     m = _add_monster(engine, hp=100, atk=5)
     hp_before = player.current_hp
-    res = engine.combat.resolve_attack(m, player, hit_index=0, )
+    res = engine.combat.resolve_attack(m, player, hit_index=0, allocated_damage=5)
     assert res["damage_dealt"] == 5
     assert m.current_hp == 100 - 5, f"攻击者应先失去等量生命，实差{100 - m.current_hp}"
     assert player.current_hp == hp_before - 5
@@ -367,7 +365,7 @@ def test_boundary_qianjingjia_attacker_dies_attack_cancelled():
     engine.state.relics.append(Relic(name="千荆甲", effect=""))
     hp_before = player.current_hp
     m = _add_monster(engine, hp=4, atk=5)     # 5 点反噬直接打死 4 血怪
-    res = engine.combat.resolve_attack(m, player, hit_index=0, )
+    res = engine.combat.resolve_attack(m, player, hit_index=0, allocated_damage=5)
     assert not m.is_alive, "攻击者被反噬致死"
     assert res["damage_dealt"] == 0
     assert player.current_hp == hp_before, "攻击者先死，本次伤害不落地"
@@ -386,8 +384,8 @@ def test_qianjingjia_only_triggers_on_attack_damage():
 def _add_rival_with_qianjingjia(engine, hp=60, atk=10):
     """敌方轮回者（守擂者）乙：敌方轮回者的遗物读 `state.opponent_relics`。"""
     rival = Entity("乙轮回者", "轮回者", blood_limit=hp, current_hp=hp,
-                   mana_limit=50, current_mana=50, speed_limit=5, current_speed=5,
-                   attack_count=1, attack_power=atk)
+                   mana_limit=50, current_mana=50,  
+                   )
     engine.state.enemies = [rival]
     engine.state.opponent_relics = [Relic(name="千荆甲", effect="")]
     return rival

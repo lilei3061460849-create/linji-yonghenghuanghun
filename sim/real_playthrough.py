@@ -64,7 +64,7 @@ def player_state(engine):
     return {
         "hp": p.current_hp, "bl": p.blood_limit,
         "mana": p.current_mana, "mana_limit": p.mana_limit,
-        "speed": p.current_speed, "speed_limit": p.speed_limit,
+        "speed": p.current_speed, 
         "actions_used": getattr(p, "actions_used_this_round", 0),
         "daowen": {k: v.x_value for k, v in p.dao_wen.items()},
         "status": sorted(s.name for s in p.status_effects),
@@ -484,7 +484,7 @@ def main():
         rng = random.Random(seed)
 
         r = eng.execute_action("setup_attributes", {
-            "name": "Linji", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+            "name": "Linji", "blood_points": 11,  "mana_points": 6})
         check(r.get("success"), "SETUP", "attr: " + str(r.get("error", "")))
         freed = list(eng.state.pending_relic_choices or [])
         if freed:

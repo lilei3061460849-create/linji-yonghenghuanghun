@@ -187,8 +187,10 @@ _FIELD_ALIASES = {
     "法力": "mana", "当前法力": "mana",
     "法限": "mana_limit",
     "护盾": "shield", "格挡": "shield",
-    "场上最高怪物攻击力": ("battle_metric", "max_monster_attack_power"),
-    "场上怪物攻击力总和": ("battle_metric", "sum_monster_attack_power"),
+    # 攻击指标（场上最高怪物攻击力/场上怪物攻击力总和）已随 Issue #150 P3 攻击面板退役删除。
+    # 「敌方法限余量」= 存活怪物 max(法限 − 自身弱化层数)；≤0 即每个存活敌方都满足
+    # 「法限≤弱化层数」，无存活怪物时取 0（与旧「无怪即停」一致）。
+    "敌方法限余量": ("battle_metric", "enemy_mana_margin"),
     "癌变安全余量": ("battle_metric", "cancer_safety_margin"),
 }
 
@@ -224,7 +226,7 @@ class _CondTokenizer:
     """把条件文本切成 token 序列：主语、字段、比较词、数值、且/或/非、括号。"""
 
     _TOKEN_RE = re.compile(
-        r"\s*(场上最高怪物攻击力|场上怪物攻击力总和|癌变安全余量|且|或|非|\(|（|\)|）|" + "|".join(_CMP_OPS) + r"|拥有|没有|层|-?\d+|"
+        r"\s*(敌方法限余量|癌变安全余量|且|或|非|\(|（|\)|）|" + "|".join(_CMP_OPS) + r"|拥有|没有|层|-?\d+|"
         r"[\u4e00-\u9fa5A-Za-z]+)"
     )
 
@@ -352,8 +354,18 @@ def parse_condition(text: str):
         raise SpellDslError("条件表达式不能为空")
     # 允许自然中文连续书写“自身场上最高怪物攻击力”，内部规范化为
     # “自身 场上最高怪物攻击力”，保持条件语法可扩展而不为每个字段开专门分支。
+    # 长字段名可能内含主语词（如「敌方法限余量」含「敌方」）：先掩码保护，
+    # 主语空格规范化后再还原，避免把字段从中间切开。
+    masked: list[tuple[str, str]] = []
+    for field in sorted(_FIELD_ALIASES, key=len, reverse=True):
+        if any(sub in field for sub in _SUBJECT_ALIASES) and field in raw:
+            placeholder = f"\x00{len(masked)}\x00"
+            raw = raw.replace(field, placeholder)
+            masked.append((placeholder, field))
     for subject in _SUBJECT_ALIASES:
         raw = raw.replace(subject, subject + " ")
+    for placeholder, field in masked:
+        raw = raw.replace(placeholder, f" {field} ")
     tokens = _CondTokenizer(raw).tokens
     if not tokens:
         raise SpellDslError(f"条件表达式【{raw}】无法切分出任何有效内容")

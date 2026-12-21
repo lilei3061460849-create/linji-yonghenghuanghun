@@ -65,12 +65,12 @@ def test_quanli_transform_edge_now_routes_to_quansu():
 
 
 def test_round_start_phase_no_longer_has_shuaibai():
-    """【衰败】的 ROUND_START 机制已删；回始只剩 洞察·结算 → 畸变·标记。"""
+    """【衰败】与【畸变·标记】的 ROUND_START 机制已删；回始只剩 洞察·结算。"""
     from engine.mechanisms.registry import MECHANISMS
     import engine.mechanisms.builtins  # noqa: F401  （触发注册）
 
     names = [m.name for m in MECHANISMS.phase_mechanisms("round_start")]
-    assert names == ["洞察·结算", "畸变·标记"], names
+    assert names == ["洞察·结算"], names
 
 
 def test_no_runtime_trace_left_in_production():

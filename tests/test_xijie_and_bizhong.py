@@ -16,7 +16,7 @@ from tests.monster_phase_support import resolve_monster_phase
 def _engine(region="罪孽都市"):
     engine = GameEngine(rng_seed=1)
     engine.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6,
     })
     finish_initial_daowen(engine)
     engine.state.relics = []
@@ -24,7 +24,6 @@ def _engine(region="罪孽都市"):
     engine.state.current_region = region
     engine.state.phase = "in_combat"
     engine.state.player.current_mana = 5
-    engine.state.player.attack_power = 5
     return engine
 
 
@@ -32,8 +31,8 @@ def _monster(engine, *, name="靶怪", hp=500, atk=8, hits=1, shards=20, daowen=
     # 2026-10-25：怪物攻击并入玩家同一套面板后，击数＝[攻击次数]＝当前速度，
     # 故 speed_limit 必须与 hits 同值（旧面板两者可以各写一个数）。
     m = Entity(name=name, entity_type="怪物", blood_limit=hp, current_hp=hp,
-               speed_limit=hits, current_speed=hits,
-               attack_count=hits, attack_power=atk, shards=shards, fake_shards=0)
+                
+                 shards=shards, fake_shards=0)
     m.relics = []
     if daowen:
         for n, x in daowen.items():
@@ -66,7 +65,7 @@ def test_shaifa_with_xijie_status_steals():
     player.current_mana = 5
     player.add_status(StatusEffect(name="洗劫", value=2, remaining_rounds=2, source=player.name))
     shards0 = engine.state.shards
-    engine.combat.resolve_attack(player, m, hit_index=0)
+    engine.combat.resolve_attack(player, m, hit_index=0, allocated_damage=5)
     assert m.shards == 15
     assert engine.state.shards - shards0 == 5, f"洗劫应偷5碎片，实际+{engine.state.shards - shards0}"
 

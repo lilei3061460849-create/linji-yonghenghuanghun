@@ -27,7 +27,7 @@ def _give(entity, name, cost_type="消耗"):
 
 def _ready_combat(engine, region="罪孽都市"):
     engine.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6,
     })
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
@@ -53,7 +53,7 @@ def _ready_combat(engine, region="罪孽都市"):
 def test_initial_daowen_discovery_normal():
     engine = _engine("init_ok")
     r = engine.execute_action("setup_attributes", {
-        "name": "试者", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "试者", "blood_points": 11,  "mana_points": 6,
     })
     assert r["success"]
     # 新开局流程：先发现遗物3选1，再发现初始道纹。
@@ -75,7 +75,7 @@ def test_initial_daowen_discovery_normal():
 def test_initial_daowen_discovery_boundary_three_unique_from_loop():
     engine = _engine("init_bound", seed=99)
     engine.execute_action("setup_attributes", {
-        "name": "试者", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "试者", "blood_points": 11,  "mana_points": 6,
     })
     engine.execute_action("choose_discovered_relic",
                           {"relic_name": engine.state.pending_relic_choices[0]})
@@ -89,7 +89,7 @@ def test_initial_daowen_discovery_boundary_three_unique_from_loop():
 def test_initial_daowen_discovery_rejects_illegal():
     engine = _engine("init_bad")
     engine.execute_action("setup_attributes", {
-        "name": "试者", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "试者", "blood_points": 11,  "mana_points": 6,
     })
     # 遗物未选择前，初始道纹与残韵均被拒绝
     early = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": "杀伐"})
@@ -112,7 +112,7 @@ def test_resonance_permanently_converts_and_grants():
     engine.state.resonance["反转"] = 1
     _give(engine.state.player, "杀伐")
     monster = Entity(name="慢怪", entity_type="怪物", blood_limit=80, current_hp=80,
-                     attack_count=2, attack_power=4)
+                     )
     # 使用【脆弱】反转为【破碎】（2026-12-07 四面体一），同时验证怪物其余原始道纹保留。
     _give(monster, "脆弱")
     _give(monster, "必中")
@@ -202,7 +202,7 @@ def test_jinghua_reduces_mutation():
     _give(player, "净化")
     player.current_mana = 150
     monster = Entity(name="疫怪", entity_type="怪物", blood_limit=80, current_hp=80,
-                     attack_count=2, attack_power=4)
+                     )
     monster.mutation_count = 12
     _give(monster, "全力")
     engine.state.enemies[:] = [monster]
@@ -221,9 +221,8 @@ def test_jinghua_rejects_unowned_mutation():
     player = engine.state.player
     _give(player, "净化")
     player.current_mana = 200
-    player.speed_limit = 30
     monster = Entity(name="净怪", entity_type="怪物", blood_limit=80, current_hp=80,
-                     attack_count=2, attack_power=4)
+                     )
     monster.mutation_count = 0
     _give(monster, "全力")
     engine.state.enemies[:] = [monster]
@@ -269,7 +268,7 @@ def test_redemption_fires_on_next_life_change_after_transform():
     engine = _ready_combat(_engine("rd_path"))
     engine.state.resonance["反转"] = 1
     monster = Entity(name="脑蜘蛛", entity_type="怪物", blood_limit=204, current_hp=20,
-                     attack_count=2, attack_power=11)
+                     )
     # 以【脆弱】反转为【破碎】移除最后一种原始道纹，转化道纹保留。
     _give(monster, "脆弱")
     _give(monster, "坏死")
@@ -298,13 +297,13 @@ def test_redemption_skips_full_hp_or_remaining_original():
     """边界：满血不救赎；残血但异变50也不救赎。"""
     engine = _ready_combat(_engine("rd_blank"))
     exclusive = Entity(name="血肉巨囊", entity_type="怪物", blood_limit=258, current_hp=258,
-                       attack_count=1, attack_power=8)
+                       )
     _give(exclusive, "爆裂")
     _give(exclusive, "增殖")
     engine.state.enemies[:] = [exclusive]
     assert engine.combat.check_redemption(exclusive) is None
     wounded = Entity(name="脑蜘蛛", entity_type="怪物", blood_limit=204, current_hp=20,
-                     attack_count=2, attack_power=11)
+                     )
     _give(wounded, "全力")
     engine.state.enemies[:] = [wounded]
     wounded.mutation_count = 50
@@ -314,7 +313,7 @@ def test_redemption_skips_full_hp_or_remaining_original():
 def test_redemption_accept_creates_halved_employee_on_standby():
     engine = _ready_combat(_engine("rd_ok"))
     monster = Entity(name="悔怪", entity_type="怪物", blood_limit=81, current_hp=8,
-                     attack_count=3, attack_power=5)
+                     )
     engine.state.enemies[:] = [monster]
     engine.combat.check_redemption(monster)
     assert engine.state.pending_redemption
@@ -325,8 +324,6 @@ def test_redemption_accept_creates_halved_employee_on_standby():
     emp = next(e for e in engine.state.employees if e.name == "微光阿清")
     assert emp.entity_type == "员工" and emp.is_deployed is False
     assert emp.blood_limit == math.ceil(81 / 2)
-    assert emp.attack_count == math.ceil(3 / 2)
-    assert emp.attack_power == math.ceil(5 / 2)
     assert list(emp.dao_wen) == NONPLAYER_DEFAULT_DAOWEN  # 先天道纹出生自带＋过渡【太极】
     assert not engine.state.pending_redemption
     assert engine.state.friends == []
@@ -335,7 +332,7 @@ def test_redemption_accept_creates_halved_employee_on_standby():
 def test_redemption_ignore_and_no_false_positive():
     engine = _ready_combat(_engine("rd_ig"))
     exclusive = Entity(name="塔中影", entity_type="怪物", blood_limit=60, current_hp=60,
-                       attack_count=2, attack_power=4)
+                       )
     _give(exclusive, "杀伐")
     engine.state.enemies[:] = [exclusive]
     assert engine.combat.check_redemption(exclusive) is None
@@ -357,7 +354,7 @@ def test_redemption_ignore_and_no_false_positive():
 def test_redemption_rejects_bad_accept():
     engine = _ready_combat(_engine("rd_bad"))
     monster = Entity(name="悔怪", entity_type="怪物", blood_limit=40, current_hp=4,
-                     attack_count=2, attack_power=2)
+                     )
     engine.state.enemies[:] = [monster]
     engine.combat.check_redemption(monster)
     missing = engine.execute_action("resolve_redemption", {"option": 1})
@@ -377,7 +374,7 @@ def test_redemption_finish_pays_exactly_the_kill_reward():
     """
     engine = _ready_combat(_engine("rd_finish"))
     monster = Entity(name="油囊", entity_type="怪物", blood_limit=126, current_hp=126,
-                     attack_count=2, attack_power=5)
+                     )
     for name in ("坏死", "衰败", "寄生"):
         _give(monster, name)
     monster.battle_start_blood_limit = 126
@@ -405,7 +402,7 @@ def test_redemption_finish_is_not_double_counted_when_accepted():
     """对照组【接纳】：仍是离场不产碎片（等同击杀只属于【终结】）。"""
     engine = _ready_combat(_engine("rd_accept"))
     monster = Entity(name="壳工", entity_type="怪物", blood_limit=126, current_hp=126,
-                     attack_count=2, attack_power=5)
+                     )
     _give(monster, "坏死")
     monster.battle_start_blood_limit = 126
     engine.state.enemies[:] = [monster]
@@ -422,7 +419,7 @@ def test_redemption_finish_is_not_double_counted_when_accepted():
 def test_redemption_health_mutation_and_original_boundaries():
     engine = _ready_combat(_engine("rd_new_boundaries"))
     monster = Entity(name="边界怪", entity_type="怪物", blood_limit=101, current_hp=22,
-                     attack_count=1, attack_power=1, mutation_count=49)
+                       mutation_count=49)
     _give(monster, "全力")
     engine.state.enemies[:] = [monster]
     assert engine.combat.check_redemption(monster) is None  # 22 > ceil(101 × 20%)
@@ -441,7 +438,7 @@ def test_purifying_mutation_to_49_triggers_redemption():
     _give(player, "净化")
     player.current_mana = 100
     monster = Entity(name="净化怪", entity_type="怪物", blood_limit=100, current_hp=20,
-                     attack_count=1, attack_power=1, mutation_count=50)
+                       mutation_count=50)
     _give(monster, "全力")
     engine.state.enemies[:] = [monster]
     r = engine.execute_action("use_daowen", {
@@ -460,7 +457,7 @@ def test_purifying_blood_limit_can_trigger_redemption():
     _give(player, "净化")
     player.current_mana = 100
     monster = Entity(name="血限怪", entity_type="怪物", blood_limit=95, current_hp=18,
-                     attack_count=1, attack_power=1, mutation_count=49)
+                       mutation_count=49)
     monster.reversible_cost_layers["血限"] = 1
     engine.state.enemies[:] = [monster]
     r = engine.execute_action("use_daowen", {
@@ -479,7 +476,7 @@ def test_redeem_ai_purifies_low_health_monster():
     _give(engine.state.player, "净化")
     engine.state.player.current_mana = 100
     monster = Entity(name="救赎目标", entity_type="怪物", blood_limit=100,
-                     current_hp=20, mutation_count=50, attack_count=1, attack_power=1)
+                     current_hp=20, mutation_count=50, )
     engine.state.enemies[:] = [monster]
     ai = RedeemAI(engine)
     result = ai.try_purify_redemption()
@@ -491,7 +488,7 @@ def test_redeem_ai_purifies_low_health_monster():
 def test_direct_life_loss_immediately_triggers_redemption():
     engine = _ready_combat(_engine("rd_raw_loss"))
     monster = Entity(name="失血怪", entity_type="怪物", blood_limit=100, current_hp=25,
-                     attack_count=1, attack_power=1, mutation_count=49)
+                       mutation_count=49)
     engine.state.enemies[:] = [monster]
     result = engine.combat._raw_hp_loss(monster, 5)
     assert result["redemption"]["type"] == "redemption"
@@ -501,7 +498,7 @@ def test_direct_life_loss_immediately_triggers_redemption():
 def test_direct_lethal_loss_remains_death_not_redemption():
     engine = _ready_combat(_engine("rd_raw_lethal"))
     monster = Entity(name="命零怪", entity_type="怪物", blood_limit=100, current_hp=5,
-                     attack_count=1, attack_power=1, mutation_count=49)
+                       mutation_count=49)
     engine.state.enemies[:] = [monster]
     result = engine.combat._raw_hp_loss(monster, 5)
     assert result["died"] and not engine.state.pending_redemption
@@ -511,7 +508,7 @@ def test_direct_lethal_loss_remains_death_not_redemption():
 def test_redemption_rounding_allows_monster_at_one_full_hp():
     engine = _ready_combat(_engine("rd_one_full"))
     monster = Entity(name="一血怪", entity_type="怪物", blood_limit=1, current_hp=1,
-                     attack_count=1, attack_power=1, mutation_count=49)
+                       mutation_count=49)
     engine.state.enemies[:] = [monster]
     assert engine.combat.redemption_hp_threshold(monster) == 1
     assert engine.combat.check_redemption(monster) is not None
@@ -520,9 +517,9 @@ def test_redemption_rounding_allows_monster_at_one_full_hp():
 def test_redemption_rechecks_other_monsters_after_choice():
     engine = _ready_combat(_engine("rd_next"))
     first = Entity(name="先", entity_type="怪物", blood_limit=100, current_hp=20,
-                   attack_count=1, attack_power=1, mutation_count=49)
+                     mutation_count=49)
     second = Entity(name="后", entity_type="怪物", blood_limit=100, current_hp=20,
-                    attack_count=1, attack_power=1, mutation_count=49)
+                      mutation_count=49)
     engine.state.enemies[:] = [first, second]
     assert engine.combat.check_redemption(first)
     assert engine.combat.check_redemption(second)["type"] == "redemption_pending"
@@ -535,9 +532,9 @@ def test_redemption_rechecks_other_monsters_after_choice():
 def test_redemption_recheck_uses_current_state():
     engine = _ready_combat(_engine("rd_next_changed"))
     first = Entity(name="先", entity_type="怪物", blood_limit=100, current_hp=20,
-                   attack_count=1, attack_power=1)
+                   )
     second = Entity(name="后", entity_type="怪物", blood_limit=100, current_hp=20,
-                    attack_count=1, attack_power=1)
+                    )
     engine.state.enemies[:] = [first, second]
     assert engine.combat.check_redemption(first)
     second.mutation_count = 50
@@ -549,7 +546,7 @@ def test_redemption_rechecked_when_suppression_expires():
     from engine.models import StatusEffect
     engine = _ready_combat(_engine("rd_suppress_expiry"))
     monster = Entity(name="熄事怪", entity_type="怪物", blood_limit=100, current_hp=20,
-                     attack_count=1, attack_power=1, mutation_count=49)
+                       mutation_count=49)
     monster.add_status(StatusEffect(name="熄事", value=1, remaining_rounds=1))
     engine.state.enemies[:] = [monster]
     assert engine.combat.check_redemption(monster) is None
@@ -563,7 +560,7 @@ def test_purify_stops_other_costs_when_blood_limit_triggers_redemption():
     _give(engine.state.player, "净化")
     engine.state.player.current_mana = 100
     monster = Entity(name="混合净化怪", entity_type="怪物", blood_limit=95, current_hp=18,
-                     mana_limit=10, current_mana=10, attack_count=1, attack_power=1,
+                     mana_limit=10, current_mana=10,  
                      mutation_count=49)
     monster.reversible_cost_layers.update({"血限": 1, "法限": 1})
     engine.state.enemies[:] = [monster]
@@ -581,7 +578,7 @@ def test_purify_stops_other_costs_when_blood_limit_triggers_redemption():
 def test_life_cost_loss_triggers_redemption_after_accounting():
     engine = _ready_combat(_engine("rd_cost_loss"))
     monster = Entity(name="生命代价怪", entity_type="怪物", blood_limit=100, current_hp=25,
-                     attack_count=1, attack_power=1, mutation_count=49)
+                       mutation_count=49)
     engine.state.enemies[:] = [monster]
     result = engine.combat.pay_numeric_cost(monster, "生命", 5)
     assert result["owner"]["detail"]["redemption"]["type"] == "redemption"
@@ -592,7 +589,7 @@ def test_life_cost_loss_triggers_redemption_after_accounting():
 def test_lethal_life_cost_does_not_trigger_redemption():
     engine = _ready_combat(_engine("rd_cost_lethal"))
     monster = Entity(name="代价命零怪", entity_type="怪物", blood_limit=100, current_hp=5,
-                     attack_count=1, attack_power=1, mutation_count=49)
+                       mutation_count=49)
     engine.state.enemies[:] = [monster]
     engine.combat.pay_numeric_cost(monster, "生命", 5)
     assert not engine.state.pending_redemption

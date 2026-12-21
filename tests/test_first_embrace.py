@@ -29,7 +29,7 @@ def _new_engine(region="龙心谷", name="老张", speed=8, mana=6, dbsuffix="a"
                          sealed_candidate_path=f"data/test_embrace_{dbsuffix}_sealed.json")
     blood = 25 - speed - mana
     engine.execute_action("setup_attributes",
-                           {"blood_points": blood, "speed_points": speed, "mana_points": mana, "name": name})
+                           {"blood_points": blood,  "mana_points": mana, "name": name})
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     setup = engine.execute_action("setup_choose_region", {"region": region})
@@ -166,8 +166,6 @@ def test_option1_blood_lineage_heals_when_damage_dealt_else_bleeds_20():
     ensure_innate(player)   # only_prefer 旁路剥掉先天；阴阳是唯一直接伤害入口，补回
     _grant(engine, 1)
     enemy = _start_battle_with_enemy(engine)
-    player.attack_count = 1
-    player.attack_power = 5
 
     _resolve_full_attack(engine, player.name, enemy)
     player.current_hp = min(player.current_hp, player.blood_limit - 5)
@@ -199,16 +197,16 @@ def test_option2_immortal_body_halves_blood_limit_and_blocks_growth():
     assert r["success"] is True
     assert player.blood_limit == math.ceil(base_bl / 2)
 
-    # 属性点增长与不朽之躯无关：修行照常提升速限（“无法超过上限”只限制获得的当前法力/速度）
+    # 属性点增长与不朽之躯无关：修行照常提升法限（速度/速限已退役，2点=1法限）
     engine.state.energy = 3
-    sp_before = player.speed_limit
-    # 2026-11-10：2属性点=1速限，tier2 的 2 点全砸速度即 +1 速限
+    ml_before = player.mana_limit
+    # tier2 的 2 点全砸法力即 +1 法限（2点=1法限）
     engine.state.shards = max(engine.state.shards, 15)
     r_xiuxing = engine.execute_action("pre_battle_action", {
         "sub_action": "修行", "tier": 2,
-        "allocations": {"speed_points": 2, "mana_points": 0}})
+        "allocations": {"mana_points": 2}})
     assert r_xiuxing["success"] is True, r_xiuxing
-    assert player.speed_limit == sp_before + 1, "不朽之躯不阻止修行提升速限"
+    assert player.mana_limit == ml_before + 1, "不朽之躯不阻止修行提升法限"
     engine.state.energy = 0
 
     # 获得的法力无法超过法限：折速战始+24与守夜灯[回增]叠加都被钳到法限

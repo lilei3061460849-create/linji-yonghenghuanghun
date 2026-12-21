@@ -13,7 +13,7 @@ from engine.models import Entity, GameState, Relic
 def _combat_with_player(*relics: str) -> tuple[GameState, CombatEngine, Entity, Entity]:
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=100, current_hp=100, mana_limit=10, current_mana=0)
-    enemy = Entity("M", "怪物", blood_limit=100, current_hp=100, attack_power=7)
+    enemy = Entity("M", "怪物", blood_limit=100, current_hp=100)
     state.player = player
     state.enemies = [enemy]
     state.relics = [Relic(name, "") for name in relics]

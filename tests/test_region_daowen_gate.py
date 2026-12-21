@@ -23,7 +23,7 @@ from engine.gamedata import REGION_EXCLUSIVE_DAOWEN, BLOODLINE_EXCLUSIVE_DAOWEN
 def _engine(region="龙心谷"):
     e = GameEngine(db_path="/tmp/linji_tests/gate.db", rng_seed=1)
     e.execute_action("setup_attributes",
-                     {"name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+                     {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     # 2026-10-12 新增【承载上限】：30X[血限]=X 种道纹。本文件测的是「副本专属道纹门禁」，

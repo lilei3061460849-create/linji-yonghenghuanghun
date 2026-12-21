@@ -2,7 +2,7 @@
 import pytest
 
 from engine.daowen import DaoWenEngine
-from engine.models import Consumable, Relic
+from engine.models import Consumable, Entity, Relic
 from tests.test_resource_daowen import _engine, _give, _cast
 
 
@@ -80,3 +80,96 @@ def test_mingmie_duplicate_names_only_toggle_the_selected_copy():
     assert result['success'], result
     assert [item.enabled for item in target.relics] == [False, True]
     assert all(item.name == '甲' for item in target.relics)
+
+
+def test_haoduo_never_targets_protected_relic():
+    """2026-12-11 裁定：豪夺是外部操作——候选池先剔除【偏执】，只剩它时整次发动不成立。"""
+    engine, player, target, _ = _engine()
+    _give(player, '豪夺')
+    engine.state.shards = 50
+    target.consumables = []
+    target.relics = [Relic('甲', tags=['偏执'])]
+    result = _cast(engine, '豪夺', 1, relic_name='甲')
+    assert not result['success'] and '豪夺' in result['error'], result
+    assert engine.state.shards == 50 and target.relics[0].enabled
+
+    # 混合持有：显式指定偏执件同样拒绝，指定普通件才成立
+    target.relics.append(Relic('乙'))
+    assert not _cast(engine, '豪夺', 1, relic_name='甲')['success']
+    result = _cast(engine, '豪夺', 1, relic_name='乙')
+    assert result['success'], result
+    assert engine.state.shards == 45
+    # 夺取结算把乙移交给夺取者；偏执的甲必须仍留在目标身上且未被记账
+    assert [r.name for r in target.relics] == ['甲']
+    assert target.relics[0].enabled and '甲' not in target.stolen_relics
+    assert '乙' in [r.name for r in engine.state.relics]
+
+
+def test_seal_one_relic_skips_protected_relic():
+    """封印（抵扣旧路径）是外部操作：不落账到【偏执】遗物，只剩它时无封印目标。"""
+    engine, player, target, _ = _engine()
+    target.relics = [Relic('甲', tags=['偏执']), Relic('乙')]
+    sealed = engine.combat._seal_one_relic(target, 2)
+    assert sealed == '乙'
+    assert '甲' not in target.sealed_relics and target.sealed_relics['乙'] == 2
+
+    target.relics = [Relic('丙', tags=['偏执'])]
+    assert engine.combat._seal_one_relic(target, 2) == ''
+    assert '丙' not in target.sealed_relics
+
+
+def test_merchant_event_trade_blocks_acquiring_protected_relic_but_holder_can_sell(tmp_path):
+    """收购他人持有的偏执遗物＝外部操作被拒；持有者主动卖出自己的＝自操作，放行。"""
+    from engine.api import GameEngine
+    from engine.events import resolve_option_effect
+
+    engine = GameEngine(db_path=str(tmp_path / 'p4a-trade.db'), save_dir=str(tmp_path),
+                        rng_seed=7, autosave=False)
+    engine.state.player = Entity('P', '轮回者', blood_limit=30, current_hp=30)
+    engine.state.shards = 20
+    merchant = Entity('过路商人', '特殊角色', shards=50,
+                      relics=[Relic('秘藏', effect='', tags=['偏执'])])
+    engine.state.merchant = merchant
+
+    denied = resolve_option_effect(
+        '遗物交易：买入', engine, event_name='过路商人',
+        params={'trade_direction': 'buy', 'relic_name': '秘藏', 'price': 10, 'confirmed': True})
+    assert 'error' in denied and '偏执' in denied['error'], denied
+    assert len(merchant.relics) == 1 and engine.state.shards == 20
+
+    # 持有者把自己的偏执遗物卖给商人＝本人操作，允许
+    engine.state.relics = [Relic('自有', effect='', tags=['偏执'])]
+    sold = resolve_option_effect(
+        '遗物交易：卖出', engine, event_name='过路商人',
+        params={'trade_direction': 'sell', 'relic_name': '自有', 'price': 10, 'confirmed': True})
+    assert 'error' not in sold, sold
+    assert [r.name for r in engine.state.relics] == []
+    assert [r.name for r in merchant.relics] == ['秘藏', '自有']
+
+
+def test_npc_merchant_trade_never_moves_protected_stock(tmp_path):
+    """NPC 商人交易的买入方向同样受偏执口径约束：库存是偏执件时本回合不成交。"""
+    from engine.api import GameEngine
+    from engine.world import WorldActorState, WorldClock, WorldState
+    from tests.test_open_world import _open_map
+
+    engine = GameEngine(db_path=str(tmp_path / 'p4a-npc.db'), save_dir=str(tmp_path),
+                        rng_seed=11, autosave=False)
+    player = Entity('P', '轮回者', blood_limit=30, current_hp=30)
+    engine.state.player = player
+    rival = Entity('R', '轮回者', blood_limit=30, current_hp=30, shards=10)
+    merchant = Entity('过路商人', '特殊角色', shards=0,
+                      relics=[Relic('秘藏', effect='', tags=['偏执'])])
+    engine.state.enemies = [rival]
+    engine.state.merchant = merchant
+    world = WorldState(clock=WorldClock(), map=_open_map())
+    world.add_actor(WorldActorState(player.runtime_id, 'P', 'player', 1, 1, faction='player'))
+    world.add_actor(WorldActorState(rival.runtime_id, 'R', 'enemy', 2, 2,
+                                    faction='enemy', mode='autonomous'))
+    world.add_actor(WorldActorState(merchant.runtime_id, '过路商人', 'merchant', 5, 5,
+                                    faction='neutral', mode='autonomous'))
+    world.actors[merchant.runtime_id].x = 3
+    world.actors[merchant.runtime_id].y = 2
+
+    assert engine._resolve_world_npc_merchant_trades(world) == []
+    assert [r.name for r in merchant.relics] == ['秘藏'] and rival.shards == 10

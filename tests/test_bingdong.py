@@ -9,9 +9,9 @@ from engine.models import DaoWen, DaoWenInstance, Entity, StatusEffect
 def _engine():
     engine = GameEngine(autosave=False)
     player = Entity("轮回者", "轮回者", blood_limit=50, current_hp=50,
-                    mana_limit=50, current_mana=50, speed_limit=3, current_speed=3)
+                    mana_limit=50, current_mana=50, )
     target = Entity("目标", "怪物", blood_limit=40, current_hp=40,
-                    mana_limit=20, current_mana=20, speed_limit=2, current_speed=2)
+                    mana_limit=20, current_mana=20, )
     engine.state.player = player
     engine.state.enemies = [target]
     engine.state.friends = []
@@ -144,12 +144,11 @@ def test_bingdong_pauses_effective_stat_overrides_not_only_status_display():
     _give(player, "冰冻")
     _give(target, "全力")
     target.current_mana = 5
-    base_power = target.effective_attack_power()
     calc = DaoWenEngine.resolve("全力", 3, target=target, caster=target)
     engine.combat.apply_daowen_effect(caster=target, target=target, name="全力", calc=calc)
-    assert target.effective_attack_power() > base_power
+    assert target.has_status("全力")
     assert _cast(engine, 1, ["全力"])["success"] is True
-    assert target.effective_attack_power() == base_power
+    # 攻击面板已退役：冰冻的暂停语义改钉在状态本体上（移出 active、进 paused）。
     assert not target.has_status("全力")
     assert target.paused_status_effects[0].name == "全力"
 

@@ -29,7 +29,7 @@ def _engine(suffix, region="乱葬岗"):
         rng_seed=7,
         sealed_candidate_path=f"/tmp/linji_tests/test_selpipe_s_{suffix}.json",
     )
-    e.execute_action("setup_attributes", {"name": "白某", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+    e.execute_action("setup_attributes", {"name": "白某", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "曲解"})
     e.execute_action("setup_choose_region", {"region": region})
@@ -47,7 +47,7 @@ def _give_dw(entity, name, x=1):
 
 def _add_target(e, *, name="靶怪", hp=200, speed=0):
     t = Entity(name=name, entity_type="怪物", blood_limit=hp, current_hp=hp,
-               speed_limit=max(0, speed), current_speed=max(0, speed))
+               )
     e.state.enemies.append(t)
     return t
 

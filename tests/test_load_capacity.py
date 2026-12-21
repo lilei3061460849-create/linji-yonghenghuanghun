@@ -39,7 +39,7 @@ def _engine():
     e = GameEngine(db_path=os.path.join(tempfile.mkdtemp(prefix="cap"), "g.db"),
                    rng_seed=7, save_dir=tempfile.mkdtemp(prefix="cap2"))
     e.execute_action("setup_attributes", {"name": "承载者", "blood_points": 7,
-                                          "speed_points": 8, "mana_points": 10})
+                                           "mana_points": 10})
     finish_initial_daowen(e)
     # 局外行动（学习/共鸣）必须走完开局流程才可用
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})

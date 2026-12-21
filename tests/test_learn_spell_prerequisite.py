@@ -12,7 +12,7 @@ def _engine(tmp_path):
     e = GameEngine(db_path=str(tmp_path / "t.db"), rng_seed=7,
                    sealed_candidate_path=str(tmp_path / "s.json"))
     e.execute_action("setup_attributes", {
-        "name": "施法者", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+        "name": "施法者", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.state.phase = "in_combat"
     e.state.combat_subphase = "player_actions"

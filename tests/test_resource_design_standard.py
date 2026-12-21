@@ -103,7 +103,7 @@ def _grant(engine, names: list[str]) -> None:
 def engine() -> GameEngine:
     eng = GameEngine(rng_seed=42)
     eng.execute_action("setup_attributes",
-                       {"blood_points": 11, "speed_points": 6, "mana_points": 8})
+                       {"blood_points": 11,  "mana_points": 8})
     finish_initial_daowen(eng)
     eng.state.current_region = "罪孽都市"
     eng.state.relics = []
@@ -370,7 +370,7 @@ def test_zhenli_enforces_declared_sentence_count(engine):
                cost_formula="2场战斗", effect_formula="X句陈述"),
         cooldown_remaining=0)
     monster = Entity(name="受讯者", entity_type="怪物", blood_limit=50, current_hp=50,
-                     attack_count=1, attack_power=1)
+                     )
     engine.state.enemies.append(monster)
 
     wrong = engine.execute_action("use_daowen", {

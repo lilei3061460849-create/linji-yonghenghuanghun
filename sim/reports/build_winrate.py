@@ -73,7 +73,7 @@ def run_one(build: str, region: str, seed: int, battles: int = 7) -> dict:
     cfg = BUILDS[build]
     e = GameEngine(db_path="/tmp/winrate.db", rng_seed=seed)
     e.execute_action("setup_attributes",
-                     {"name": "贾凡", "blood_points": 10, "speed_points": 8, "mana_points": 6})
+                     {"name": "贾凡", "blood_points": 10,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": region})

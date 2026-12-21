@@ -50,8 +50,8 @@ PARAMS = {
 def make_run_player():
     # 真实开局：仅杀伐，60HP/14法/8速
     p = Entity(name="轮回者", entity_type="轮回者", blood_limit=60, current_hp=60,
-               mana_limit=14, current_mana=14, speed_limit=8, current_speed=8,
-               attack_count=1, attack_power=1)
+               mana_limit=14, current_mana=14,  
+               )
     p.dao_wen["杀伐"] = bs.DaoWenInstance(
         dao_wen=DaoWen(name="杀伐",formula="",cost_type="消耗",cost_formula="X",effect_formula=""))
     p.tools = []  # 工具库消耗品 [{name, uses}]（裁定⑬：扭曲都市探索附赠）
@@ -176,7 +176,6 @@ def pre_battle_prep(player, shards, energy=3, battle_n=1, region=None, rng=None)
                             player.speed_limit += 1
                         else:
                             player.mana_limit += 2
-                    player.current_speed = player.speed_limit
                     break
             energy -= 1
     player.current_mana = player.mana_limit
@@ -194,7 +193,7 @@ def player_turn_multi(player, monsters, combat, rng):
     actions = max(1, player.action_count)
     alive = alive_monsters(monsters)
     if not alive: return
-    incoming = sum(m.attack_count * m.attack_power for m in alive)
+    incoming = sum(m.mana_limit for m in alive)  # P3：单行动近似，伤害口径=法限
     if player.current_hp <= 0.35 * player.blood_limit and mana >= 2 and has_dw(player,"再生"):
         bs.cast_zaisheng(player, player, min(mana, 5)); mana = player.current_mana
     if incoming > 0 and has_dw(player,"庇护") and incoming >= player.current_hp * 0.3:
@@ -226,7 +225,6 @@ def run_multi_battle(player, monster_defs, rng):
         combat.init_monster_shards(m)
     combat.reset_monster_activation()  # 进化记录按战斗重置（裁定②接线）
     # 战始：速度复原、清除控场状态
-    player.current_speed = player.speed_limit
     player.is_alive = True
     player.status_effects = []
     player.current_mana = 0  # 战始清零；回始再获得等同法限的法力

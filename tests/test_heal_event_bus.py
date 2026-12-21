@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def _arena():
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=100, current_hp=100,
-                    mana_limit=50, current_mana=50, speed_limit=10, current_speed=5)
+                    mana_limit=50, current_mana=50, )
     enemy = Entity("M", "怪物", blood_limit=50, current_hp=50)
     state.player = player
     state.enemies = [enemy]
@@ -92,7 +92,7 @@ def test_heal_dummy_via_registry_subscription_then_cleanup():
     try:
         state = GameState(phase="in_combat", combat_subphase="player_actions")
         player = Entity("P", "轮回者", blood_limit=100, current_hp=90,
-                        mana_limit=50, current_mana=50, speed_limit=10, current_speed=5)
+                        mana_limit=50, current_mana=50, )
         state.player = player
         state.enemies = [Entity("M", "怪物", blood_limit=50, current_hp=50)]
         combat = CombatEngine(state, DiceEngine())
@@ -164,7 +164,7 @@ def test_no_engine_no_observer_no_dispatch_no_error():
     """局外/无战斗上下文：apply_heal 照常发事件，无观察者时零行为变化。"""
     state = GameState(phase="setup")
     player = Entity("P", "轮回者", blood_limit=100, current_hp=90,
-                    mana_limit=50, current_mana=50, speed_limit=10, current_speed=5)
+                    mana_limit=50, current_mana=50, )
     state.player = player
     assert get_combat_event_observer(state) is None
     detail = state.apply_heal(player, 5)

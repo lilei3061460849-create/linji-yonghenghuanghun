@@ -15,7 +15,7 @@ def _new_engine(tmp_path) -> GameEngine:
         db_path=str(tmp_path / "issue162.db"), rng_seed=1, autosave=False,
     )
     engine.execute_action("setup_attributes", {
-        "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "blood_points": 11,  "mana_points": 6,
     })
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
@@ -27,7 +27,7 @@ def _new_engine(tmp_path) -> GameEngine:
     assert engine.execute_action("battle_start", {"relic_choices": {}}).get("success")
     monster = Entity(
         name="靶怪", entity_type="怪物", blood_limit=10 ** 7, current_hp=10 ** 7,
-        mana_limit=100, current_mana=100, attack_count=1, attack_power=1,
+        mana_limit=100, current_mana=100,  
     )
     engine.state.enemies.clear()
     engine.state.enemies.append(monster)
@@ -229,7 +229,6 @@ def test_auto_skip_also_carries_unspent_actions(tmp_path):
     assert engine.combat.single_round_action_count(monster) == 2
 
     # 怪物仍有预算，但没有可提交行动时走自动跳过，而不是丢掉余手。
-    monster.attack_count = 0
     monster.dao_wen.clear()
     monster.current_mana = 0
     engine.state.duel_turn = "opponent_side"

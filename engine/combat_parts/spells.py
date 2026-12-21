@@ -83,7 +83,10 @@ class SpellReactionMixin:
                      "steps": [("再生", "self"), ("燃命", "self"), ("弱化", "any")],
                      "effect_flow": "失去生命后→发动再生X于自身→发动燃命X于自身→发动弱化X于任意目标→循环",
                      "loop": True,
-                     "loop_stop_conditions": ["自身场上最高怪物攻击力等于0", "自身癌变安全余量小于等于0"]},
+                     # 2026-12-20 用户裁定：循环停止条件改为「敌方法限≤弱化层数」时停止
+                     # （= 自身敌方法限余量≤0；无存活敌方取 0 → 停，与原「无怪即停」一致）。
+                     # 原「自身场上最高怪物攻击力等于0」随攻击指标退役删除。
+                     "loop_stop_conditions": ["自身敌方法限余量小于等于0", "自身癌变安全余量小于等于0"]},
     }
 
     # 内置法术的所需道纹（唯一事实源；api.GameEngine.SPELL_REGISTRY 是本表的别名）。
@@ -474,15 +477,18 @@ class SpellReactionMixin:
             if isinstance(field, tuple) and field[0] == "battle_metric":
                 monsters = [m for m in self.state.active_enemies()
                              if getattr(m, "entity_type", "") == "怪物"]
-                powers = [m.effective_attack_power() for m in monsters]
-                if field[1] == "max_monster_attack_power":
-                    return max(powers, default=0)
-                if field[1] == "sum_monster_attack_power":
-                    return sum(powers)
                 if field[1] == "cancer_safety_margin":
                     margins = [max(0, m.blood_limit * Entity.CANCER_HEAL_MULTIPLIER
                                    - m.total_healed) for m in monsters]
                     return min(margins, default=0)
+                if field[1] == "enemy_mana_margin":
+                    # 「敌方法限≤弱化层数」：每个存活怪物的 (法限 − 自身弱化层数) 取最大；
+                    # 全部满足时 ≤0。无存活怪物取 0（与旧「无怪即停」一致）。
+                    def _weak_stacks(entity: Entity) -> int:
+                        return sum(s.value for s in entity.get_status_effects("弱化")
+                                   if not s.is_expired)
+                    margins = [m.mana_limit - _weak_stacks(m) for m in monsters]
+                    return max(margins, default=0)
                 raise ValueError(f"未知战斗级条件指标: {field[1]}")
             mapping = {
                 "hp": entity.current_hp, "blood_limit": entity.blood_limit,
@@ -1850,12 +1856,12 @@ class SpellReactionMixin:
             daowen = self._step_daowen(step)
             role = self._step_role(step)
             if role == "any":
-                # 通用“任意目标”自动选择器：优先选择当前有效攻击力最高的存活怪物，
-                # 并列按稳定战场顺序；没有合法目标才放弃本次自动触发。
+                # 通用“任意目标”自动选择器：按稳定战场顺序取第一个存活怪物
+                # （原「优先有效攻击力最高」随攻击面板退役删除，2026-12-20）；
+                # 没有合法目标才放弃本次自动触发。
                 candidates = [m for m in self.state.active_enemies()
                               if getattr(m, "entity_type", "") == "怪物" and m.is_alive]
-                candidates = [m for m in candidates if m.effective_attack_power() > 0]
-                target = max(candidates, key=lambda m: m.effective_attack_power(), default=None)
+                target = candidates[0] if candidates else None
             else:
                 target = self._resolve_step_subject(role, holder, attacker)
             if target is not None and not target.is_alive:

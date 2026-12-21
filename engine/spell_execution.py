@@ -739,8 +739,8 @@ class SpellExecution:
             actual_selection_count = sum(
                 bool(item.get("selection_occurred")) for item in selection_events)
             if selections and actual_selection_count:
-                self.engine.commit_selections(
-                    self.caster, selections[:actual_selection_count])
+                self.engine.commit_actual_selections(
+                    self.caster, selections, actual_selection_count)
         if not result.step_key:
             result.step_key = str(index)
         if not result.iteration:

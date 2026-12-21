@@ -442,10 +442,10 @@ def verify() -> None:
     def fresh(shield: int = 0, reduce_relic: bool = False):
         state = GameState(phase="in_combat", combat_subphase="player_actions")
         p = Entity("受测者", "轮回者", blood_limit=66, current_hp=66,
-                   attack_count=1, attack_power=1, mana_limit=6, current_mana=6)
+                     mana_limit=6, current_mana=6)
         state.player = p
         m = Entity("靶怪", "怪物", blood_limit=80, current_hp=80,
-                   attack_count=1, attack_power=1, shield=shield)
+                     shield=shield)
         state.enemies.append(m)
         if reduce_relic:
             from engine.models import Relic

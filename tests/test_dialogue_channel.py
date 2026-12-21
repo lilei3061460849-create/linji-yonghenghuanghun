@@ -34,13 +34,13 @@ def _arena(hp=40, mana=20, foe_hp=38, daowen=("杀伐", "庇护")):
     st = GameState(phase="in_combat", combat_subphase="player_actions")
     st.current_round, st.current_battle = 2, 7
     a = Entity("玄风", "轮回者", blood_limit=40, current_hp=hp,
-               mana_limit=20, current_mana=mana, speed_limit=12, current_speed=12)
+               mana_limit=20, current_mana=mana, )
     for n in daowen:
         a.dao_wen[n] = DaoWenInstance(
             DaoWen(name=n, formula="", cost_type="消耗", cost_formula="X",
                    effect_formula=""), x_value=0)
     b = Entity("苍澜", "轮回者", blood_limit=40, current_hp=foe_hp,
-               mana_limit=20, current_mana=mana, speed_limit=12, current_speed=12)
+               mana_limit=20, current_mana=mana, )
     st.player, st.enemies = a, [b]
     return st, a, b
 
@@ -136,10 +136,11 @@ def test_utter_changes_no_numbers():
     """快照：hp / 法力 / 速度 / 格挡 / 状态 / 道纹 全部纹丝不动。"""
     st, a, b = _arena()
     def snap():
-        return (a.current_hp, a.current_mana, a.current_speed, a.shield,
-                a.blood_limit, a.mana_limit, a.speed_limit,
+        # 速度字段已随 Issue #150 P3 退役删除，快照只看存续面板。
+        return (a.current_hp, a.current_mana, a.shield,
+                a.blood_limit, a.mana_limit,
                 [(s.name, s.value, s.remaining_rounds) for s in a.status_effects],
-                sorted(a.dao_wen), b.current_hp, b.current_mana, b.current_speed,
+                sorted(a.dao_wen), b.current_hp, b.current_mana,
                 st.shards, st.current_round, st.current_battle, len(st.enemies))
     before = snap()
     rng = random.Random(99)
@@ -188,7 +189,7 @@ def test_dialogue_moves_scores_only_via_listener_personality():
     def _build(tag):
         e = GameEngine(db_path=f"/tmp/linji_tests/dlg_{tag}.db", rng_seed=5,
                        sealed_candidate_path=f"/tmp/linji_tests/dlg_{tag}_s.json")
-        e.execute_action("setup_attributes", {"name": "白某", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+        e.execute_action("setup_attributes", {"name": "白某", "blood_points": 11,  "mana_points": 6})
         finish_initial_daowen(e)
         e.execute_action("setup_choose_resonance", {"resonance_type": "曲解"})
         e.execute_action("setup_choose_region", {"region": "乱葬岗"})
@@ -196,7 +197,7 @@ def test_dialogue_moves_scores_only_via_listener_personality():
         e.state.current_round = 2
         from engine.models import Entity as _E
         foe = _E("靶怪", "怪物", blood_limit=200, current_hp=200,
-                 attack_count=1, attack_power=2)
+                 )
         e.state.enemies.append(foe)
         return e
 
@@ -467,7 +468,7 @@ def test_the_plea_scenario_trusting_presses_suspicious_holds():
     def _build(tag):
         e = GameEngine(db_path=f"/tmp/linji_tests/plea_{tag}.db", rng_seed=5,
                        sealed_candidate_path=f"/tmp/linji_tests/plea_{tag}_s.json")
-        e.execute_action("setup_attributes", {"name": "B", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+        e.execute_action("setup_attributes", {"name": "B", "blood_points": 11,  "mana_points": 6})
         finish_initial_daowen(e)
         e.execute_action("setup_choose_resonance", {"resonance_type": "曲解"})
         e.execute_action("setup_choose_region", {"region": "乱葬岗"})
@@ -480,7 +481,7 @@ def test_the_plea_scenario_trusting_presses_suspicious_holds():
             p.dao_wen[n] = _DI(_DW(name=n, formula="", cost_type="消耗",
                                    cost_formula="X", effect_formula=""), x_value=0)
         e.state.enemies.append(_Ent("A", "怪物", blood_limit=60, current_hp=26,
-                                    attack_count=2, attack_power=3))
+                                    ))
         return e
 
     def _sides(tag, traits, posture):

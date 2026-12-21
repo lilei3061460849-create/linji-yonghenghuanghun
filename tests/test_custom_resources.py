@@ -28,7 +28,7 @@ EXAMPLES = ROOT / "data" / "custom_resources" / "examples"
 def _engine(phase: str = "in_combat") -> GameEngine:
     engine = GameEngine(rng_seed=42)
     engine.execute_action("setup_attributes",
-                          {"blood_points": 11, "speed_points": 6, "mana_points": 8})
+                          {"blood_points": 11,  "mana_points": 8})
     finish_initial_daowen(engine)
     engine.state.current_region = "罪孽都市"
     engine.state.relics = []
@@ -42,7 +42,7 @@ def _engine(phase: str = "in_combat") -> GameEngine:
 def _enemy(engine, name: str = "靶怪", hp: int = 100):
     from engine.models import Entity
     monster = Entity(name=name, entity_type="怪物", blood_limit=hp, current_hp=hp,
-                     attack_count=1, attack_power=5)
+                     mana_limit=10)  # 法限容器（当前法力仍由用例自设）
     engine.state.enemies.append(monster)
     return monster
 
@@ -259,7 +259,7 @@ def test_daowen_is_in_battle_only_unless_out_of_combat_true():
     from engine.models import Entity
     engine.state.enemies.append(Entity(name="路人", entity_type="怪物",
                                        blood_limit=10, current_hp=10,
-                                       attack_count=1, attack_power=1))
+                                       ))
     spec_out = dict(spec, name="试锋", out_of_combat=True)
     custom_resources.clear()
     engine.state.player.dao_wen.pop("试锋", None)

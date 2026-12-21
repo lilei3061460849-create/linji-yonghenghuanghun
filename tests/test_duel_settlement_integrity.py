@@ -34,7 +34,7 @@ def _engine(suffix):
     os.makedirs("/tmp/linji_tests", exist_ok=True)
     engine = GameEngine(db_path=f"/tmp/linji_tests/test_duel_settle_{suffix}.db", rng_seed=7)
     engine.execute_action("setup_attributes", {
-        "name": "试者", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "试者", "blood_points": 11,  "mana_points": 6,
     })
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
@@ -55,7 +55,7 @@ def test_gain_shield_has_no_cap():
     「抵消等量伤害」，从未写它不得超过[血限]。
     """
     p = Entity(name="甲", entity_type="轮回者", blood_limit=36, current_hp=36,
-               mana_limit=10, current_mana=10, speed_limit=3, current_speed=3)
+               mana_limit=10, current_mana=10, )
     assert p.gain_shield(68) == 68, "格挡不得被压到血限"
     assert p.gain_shield(10) == 78, "格挡可继续累积超过血限"
     assert p.shield == 78 > p.blood_limit
@@ -168,28 +168,26 @@ def test_negative_and_bool_x_still_rejected():
         assert "X必须≥1" in r["error"]
 
 
-# --------------------------------------------- 3. 回始不回满速度 / 战终回满
-
-def test_round_start_does_not_refill_speed():
-    """正常：回始只回填法力，被扣的速度持续保留（DM 裁定：不回满）。"""
+# --------------------------------------------- 3. 速度字段已退役（Issue #150 P3）
+def test_round_start_does_not_carry_speed_fields():
+    """速度/速限已随 Issue #150 P3 退役删除：回始/回终后实体上不得再出现速度字段。"""
     engine = _engine("speed_round")
     p = engine.state.player
     begin_round(engine)
-    assert p.current_speed == p.speed_limit, "回始前应是满速"
-    p.current_speed = max(0, p.speed_limit - 3)
-    reduced = p.current_speed
+    assert not hasattr(p, "current_speed") and not hasattr(p, "speed_limit"), \
+        "速度字段已退役，不得恢复"
     engine.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
     engine.execute_action("round_end", {})
     begin_round(engine)
-    assert p.current_speed == reduced, "回始不得回满速度；被扣的速度应持续保留"
+    assert not hasattr(p, "current_speed") and not hasattr(p, "speed_limit"), \
+        "速度字段已退役，不得恢复"
 
 
-def test_battle_end_refills_speed():
-    """正常：速度只在战终回满（与「回始不回满」成对，构成完整口径）。"""
+def test_battle_end_does_not_carry_speed_fields():
+    """战终结算同样不得复活速度字段（与回始用例成对，构成完整口径）。"""
     engine = _engine("speed_battle")
     p = engine.state.player
     begin_round(engine)
-    p.current_speed = 0
     engine.state.enemies.clear()
     engine.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
     ended = engine.execute_action("battle_end", {})
@@ -199,10 +197,9 @@ def test_battle_end_refills_speed():
                 engine.execute_action("pay_employee_wage",
                                       {"employee": name, "amount": amount})
         ended = engine.execute_action("battle_end", {})
-    assert p.current_speed == p.speed_limit, "战终必须回满速度"
+    assert not hasattr(p, "current_speed") and not hasattr(p, "speed_limit"), \
+        "速度字段已退役，不得恢复"
 
-
-# ------------------------------------------------------------ 4. 命零归因
 
 def test_death_attribution_marks_self_paid_cost():
     """正常：自付代价命零的归因写明「非对手击杀」；对手打死的不加注。"""

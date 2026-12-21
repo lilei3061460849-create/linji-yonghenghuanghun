@@ -43,7 +43,7 @@ def test_selected_source_cannot_then_be_used_normally_while_still_cooling():
 
 
 def test_two_distinct_types_each_fire_once_with_their_own_x():
-    e,p,a=setup('two');speed=p.current_speed
+    e,p,a=setup('two')
     result=call(e,[step(x=3),step('迟滞',x=1)],x=2)
     assert result['success'],result
     assert p.get_status_effects('不死')[0].remaining_rounds==3

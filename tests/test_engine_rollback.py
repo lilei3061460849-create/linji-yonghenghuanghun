@@ -98,7 +98,7 @@ def started_engine(tmp_path):
                         save_dir=str(tmp_path / "saves"),
                         autosave=False, rng_seed=20261103)
     result = engine.execute_action("setup_attributes", {
-        "name": "回滚测试", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+        "name": "回滚测试", "blood_points": 11,  "mana_points": 6})
     assert result.get("success"), result
     resolve_opening_relic(engine)
     finish_initial_daowen(engine)

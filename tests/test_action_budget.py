@@ -39,7 +39,7 @@ def _new_engine(db_suffix: str, speed_points: int = 8) -> GameEngine:
     mana_points = 6
     blood_points = 25 - speed_points - mana_points  # 属性点总和必须=25
     engine.execute_action("setup_attributes",
-                           {"blood_points": blood_points, "speed_points": speed_points, "mana_points": mana_points})
+                           {"blood_points": blood_points,  "mana_points": mana_points})
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     setup = engine.execute_action("setup_choose_region", {"region": "罪孽都市"})  # 雇佣为罪孽都市专属
@@ -56,7 +56,7 @@ def _new_engine(db_suffix: str, speed_points: int = 8) -> GameEngine:
     # 后续「没有合法攻击目标」会把出手预算的断言全部带偏。
     engine.state.enemies.append(Entity(name="靶怪", entity_type="怪物",
                                         blood_limit=10 ** 7, current_hp=10 ** 7,
-                                        attack_count=1, attack_power=1))
+                                        ))
     begin_round(engine)
     # 本夹具只测基础1出手，清空随机遗物以隔离其他被动效果。
     engine.state.relics.clear()
@@ -84,7 +84,7 @@ def test_player_action_count_formula_and_budget_enforced():
     行动是 use_daowen（1 手）。先钉基础预算：一次行动付 1 手，用尽后同一入口拒绝，
     门禁拒绝零副作用。
     """
-    engine = _new_engine("player_budget", speed_points=8)
+    engine = _new_engine("player_budget")
     player = engine.state.player
     assert player.action_count == 1
     first = resolve_player_attack(engine, player.name, [], arm=False)
@@ -140,14 +140,14 @@ def test_ally_action_count_is_fixed_one_like_everyone():
     """全体角色基础1次，与攻击次数/速限无关；额外来源只走通用修正。"""
     engine = _new_engine("ally_formula")
     friend = Entity(name="力士", entity_type="朋友", blood_limit=40, current_hp=40,
-                     attack_count=7, attack_power=3, speed_limit=0)
+                      )
     engine.state.friends.append(friend)
     assert friend.action_count == 1, "基础出手固定1次，攻次7不增加预算"
 
 
 def test_creation_uses_common_action_budget_without_special_cap():
     creation = Entity("造物", "造物", blood_limit=1, current_hp=1,
-                      mana_limit=1, current_mana=1, speed_limit=1, current_speed=1)
+                      mana_limit=1, current_mana=1, )
     assert creation.action_count == 1
     creation.add_status(StatusEffect("疯狂", 3, 1, "test"))
     creation.add_status(StatusEffect("蓄锐·增", 2, 1, "test"))
@@ -163,7 +163,7 @@ def test_deploy_employee_does_not_consume_player_budget():
     engine = _new_engine("deploy_budget")
     engine.state.employees.append(Entity(
         name="小李", entity_type="员工", blood_limit=96, current_hp=96,
-        attack_count=4, attack_power=8, is_deployed=False,
+          is_deployed=False,
     ))
     player = engine.state.player
     r = engine.execute_action("deploy_employee", {"name": "小李"})
@@ -278,7 +278,7 @@ def test_deploy_employee_rejected_when_player_budget_exhausted():
     engine = _new_engine("deploy_no_budget")   # 固定2次出手
     engine.state.employees.append(Entity(
         name="小周", entity_type="员工", blood_limit=96, current_hp=96,
-        attack_count=4, attack_power=8, is_deployed=False,
+          is_deployed=False,
     ))
     player = engine.state.player
     for _ in range(player.action_count):        # 用光全部出手

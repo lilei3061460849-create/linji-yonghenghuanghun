@@ -59,7 +59,7 @@ def _new_candidate(db_suffix, sealed_path, speed_points=8, mana_points=6,
     # DM裁定 2026-09-10：2属性点=1速限=1法限 → 速/法点数须为偶数，奇数余点归血限。
     # mana_points 可单独调节，用于构造新先手规则 [法限]→[血限]→当前生命。
     blood_points = 25 - speed_points - mana_points
-    params = {"blood_points": blood_points, "speed_points": speed_points, "mana_points": mana_points}
+    params = {"blood_points": blood_points,  "mana_points": mana_points}
     if name:
         params["name"] = name
     engine.execute_action("setup_attributes", params)
@@ -131,10 +131,10 @@ def test_second_candidate_triggers_duel_with_correct_first_mover():
     """正常路径：已有候选时，第二位到达者立即进入死斗；先手优先按法限比较。"""
     path = "data/test_duel_order.json"
     _cleanup(path)
-    slow = _new_candidate("order_slow", path, speed_points=8, mana_points=4, name="低法限者")
+    slow = _new_candidate("order_slow", path,  mana_points=4, name="低法限者")
     _finish_battle_7(slow)
 
-    fast = _new_candidate("order_fast", path, speed_points=8, mana_points=8, name="高法限者")
+    fast = _new_candidate("order_fast", path,  mana_points=8, name="高法限者")
     r = _finish_battle_7(fast, priority=None)
     crown = r["result"]["final_crown"]
     assert crown["outcome"] == "duel_start"
@@ -187,9 +187,9 @@ def test_strict_turn_alternation_enforced():
     """正常路径：交替出手——同一方连续行动第二次必须被拒绝，轮到对方后才能行动"""
     path = "data/test_duel_alt.json"
     _cleanup(path)
-    sealed = _new_candidate("alt_sealed", path, speed_points=4, name="对手")
+    sealed = _new_candidate("alt_sealed", path,  name="对手")
     _finish_battle_7(sealed)
-    challenger = _new_candidate("alt_challenger", path, speed_points=12, name="挑战者")
+    challenger = _new_candidate("alt_challenger", path,  name="挑战者")
     _finish_battle_7(challenger)
     opp = challenger.state.enemies[0]
 
@@ -308,9 +308,9 @@ def test_priority_tiebreak_falls_through_to_current_hp():
     """边界：法限/血限相同后，按当前生命决出先手"""
     path = "data/test_duel_tiebreak.json"
     _cleanup(path)
-    a = _new_candidate("tie_a", path, speed_points=8, name="甲")  # 血10 速8 法7 -> 相同分配
+    a = _new_candidate("tie_a", path,  name="甲")  # 血10 速8 法7 -> 相同分配
     _finish_battle_7(a)
-    b = _new_candidate("tie_b", path, speed_points=8, name="乙")
+    b = _new_candidate("tie_b", path,  name="乙")
     b.state.player.current_hp -= 1  # 乙当前生命比甲低
     r = _finish_battle_7(b, priority=None)
     crown = r["result"]["final_crown"]
@@ -324,7 +324,7 @@ def test_name_collision_between_challenger_and_opponent_is_resolved():
     _cleanup(path)
     sealed = _new_candidate("collision_sealed", path)  # 不传name，走默认"轮回者"
     _finish_battle_7(sealed)
-    challenger = _new_candidate("collision_challenger", path, speed_points=12)  # 同样默认"轮回者"
+    challenger = _new_candidate("collision_challenger", path)  # 同样默认"轮回者"
     _finish_battle_7(challenger)
 
     opp = challenger.state.enemies[0]
@@ -347,7 +347,7 @@ def test_resolve_final_duel_rejected_without_active_duel():
     """错误输入：没有进行中的死斗时调用resolve_final_duel必须报错"""
     engine = GameEngine(db_path="/tmp/linji_tests/test_duel_noactive.db", rng_seed=1,
                          sealed_candidate_path="data/test_duel_noactive.json")
-    engine.execute_action("setup_attributes", {"blood_points": 11, "speed_points": 8, "mana_points": 6})
+    engine.execute_action("setup_attributes", {"blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(engine)
     r = engine.execute_action("resolve_final_duel", {"outcome": "victory"})
     assert r["success"] is False
@@ -387,9 +387,9 @@ def test_duel_opponent_reincarnator_can_cast_with_full_pool():
     对手可发动杀伐打到挑战者。"""
     path = "data/test_duel_oppcast.json"
     _cleanup(path)
-    sealed = _new_candidate("oppcast_sealed", path, speed_points=4, name="封存贾凡")
+    sealed = _new_candidate("oppcast_sealed", path,  name="封存贾凡")
     _finish_battle_7(sealed)
-    challenger = _new_candidate("oppcast_challenger", path, speed_points=12, name="挑战贾凡")
+    challenger = _new_candidate("oppcast_challenger", path,  name="挑战贾凡")
     r = _finish_battle_7(challenger)
     assert r["result"]["final_crown"]["outcome"] == "duel_start"
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
@@ -422,13 +422,13 @@ def test_duel_opponent_wave_hits_player_side_not_self():
     """边界：对手发动波及标记挑战者一侧后，其道纹同时作用于标记者（数值平分），不能打到自己"""
     path = "data/test_duel_oppwave.json"
     _cleanup(path)
-    sealed = _new_candidate("oppwave_sealed", path, speed_points=4, name="封存贾凡")
+    sealed = _new_candidate("oppwave_sealed", path,  name="封存贾凡")
     sealed.state.player.dao_wen["波及"] = DaoWenInstance(
         DaoWen(name="波及", formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
     sealed.state.player.dao_wen["杀伐"] = DaoWenInstance(
         DaoWen(name="杀伐", formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
     _finish_battle_7(sealed)
-    challenger = _new_candidate("oppwave_challenger", path, speed_points=12, name="挑战贾凡")
+    challenger = _new_candidate("oppwave_challenger", path,  name="挑战贾凡")
     challenger.state.friends.append(Entity(name="队友乙", entity_type="朋友",
                                            blood_limit=60, current_hp=60))
     _finish_battle_7(challenger)
@@ -480,19 +480,19 @@ def test_duel_target_daowen_rejects_retired_dodge_field():
     """死斗中的目标道纹也不接受已废止的闪避字段（速度不构成豁免）。"""
     path = "data/test_duel_retired_dodge.json"
     _cleanup(path)
-    sealed = _new_candidate("retired_dodge_sealed", path, speed_points=8, name="封存贾凡")
+    sealed = _new_candidate("retired_dodge_sealed", path,  name="封存贾凡")
     _finish_battle_7(sealed)
-    challenger = _new_candidate("retired_dodge_challenger", path, speed_points=12, name="挑战贾凡")
+    challenger = _new_candidate("retired_dodge_challenger", path,  name="挑战贾凡")
     _finish_battle_7(challenger)
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
     _begin_duel_round(challenger)
-    before = (opp.current_hp, opp.current_speed, challenger.state.player.current_mana,
+    before = (opp.current_hp, challenger.state.player.current_mana,
               challenger.state.player.actions_used_this_round)
     r = challenger.execute_action("use_daowen", {
         "daowen_name": "杀伐", "x": 3, "target": opp.name, "dodge": True,
     })
     assert not r["success"] and "闪避" in r["error"] and "已废止" in r["error"]
-    assert (opp.current_hp, opp.current_speed, challenger.state.player.current_mana,
+    assert (opp.current_hp, challenger.state.player.current_mana,
             challenger.state.player.actions_used_this_round) == before
     _cleanup(path)
 
@@ -506,7 +506,7 @@ def test_duel_activate_relic_rejected_without_duel():
     """错误输入：没有死斗时不能发动死斗遗物"""
     engine = GameEngine(db_path="/tmp/linji_tests/test_duel_nrelic.db", rng_seed=1,
                          sealed_candidate_path="data/test_duel_nrelic.json")
-    engine.execute_action("setup_attributes", {"blood_points": 11, "speed_points": 8, "mana_points": 6})
+    engine.execute_action("setup_attributes", {"blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(engine)
     r = engine.execute_action("activate_duel_relic", {
         "side": "player_side", "relic": "猩红果实", "use": True,
@@ -518,9 +518,9 @@ def test_duel_opponent_cast_rejected_on_wrong_turn_and_without_mana():
     """错误输入：没轮到对手时不能发动；法力不足必须失败"""
     path = "data/test_duel_opperr.json"
     _cleanup(path)
-    sealed = _new_candidate("opperr_sealed", path, speed_points=4, name="封存贾凡")
+    sealed = _new_candidate("opperr_sealed", path,  name="封存贾凡")
     _finish_battle_7(sealed)
-    challenger = _new_candidate("opperr_challenger", path, speed_points=12, name="挑战贾凡")
+    challenger = _new_candidate("opperr_challenger", path,  name="挑战贾凡")
     _finish_battle_7(challenger)
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
     _begin_duel_round(challenger)
@@ -550,9 +550,9 @@ def test_duel_round_end_keeps_both_reincarnator_mana():
     """DM裁定 2026-09-09：法力一池制——[敌回终]不再清空，剩余法力留到下一回合。"""
     path = "data/test_duel_manaclear.json"
     _cleanup(path)
-    sealed = _new_candidate("manaclear_sealed", path, speed_points=4, name="封存贾凡")
+    sealed = _new_candidate("manaclear_sealed", path,  name="封存贾凡")
     _finish_battle_7(sealed)
-    challenger = _new_candidate("manaclear_challenger", path, speed_points=12, name="挑战贾凡")
+    challenger = _new_candidate("manaclear_challenger", path,  name="挑战贾凡")
     _finish_battle_7(challenger)
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
     player = challenger.state.player
@@ -583,9 +583,9 @@ def test_duel_leftover_actions_continue_when_other_exhausted():
     """正常路径：对手出手用尽后，挑战者余手连动，不换边、不作废"""
     path = "data/test_duel_leftover.json"
     _cleanup(path)
-    sealed = _new_candidate("leftover_sealed", path, speed_points=4, name="对手")  # ceil(5/3)=2
+    sealed = _new_candidate("leftover_sealed", path,  name="对手")  # ceil(5/3)=2
     _finish_battle_7(sealed)
-    challenger = _new_candidate("leftover_challenger", path, speed_points=12, name="挑战者")  # ceil(13/3)=5
+    challenger = _new_candidate("leftover_challenger", path,  name="挑战者")  # ceil(13/3)=5
     _finish_battle_7(challenger)
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
     # 本用例只量出手预算：敌方阵营收窄到那名轮回者，免得对手队友的余手让换边时机漂移。
@@ -640,9 +640,9 @@ def test_duel_round_end_zero_mana_no_crash():
     """边界：双方法力已是 0 时回终仍成功，不伪造清空"""
     path = "data/test_duel_zeromana.json"
     _cleanup(path)
-    sealed = _new_candidate("zeromana_sealed", path, speed_points=4, name="封存贾凡")
+    sealed = _new_candidate("zeromana_sealed", path,  name="封存贾凡")
     _finish_battle_7(sealed)
-    challenger = _new_candidate("zeromana_challenger", path, speed_points=12, name="挑战贾凡")
+    challenger = _new_candidate("zeromana_challenger", path,  name="挑战贾凡")
     _finish_battle_7(challenger)
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
     player = challenger.state.player
@@ -665,9 +665,9 @@ def test_duel_last_leftover_then_both_exhausted_rejects():
     """边界：余手打完后双方都没预算，任一侧再出手失败，不抛异常"""
     path = "data/test_duel_bothexhaust.json"
     _cleanup(path)
-    sealed = _new_candidate("bothexhaust_sealed", path, speed_points=4, name="对手")
+    sealed = _new_candidate("bothexhaust_sealed", path,  name="对手")
     _finish_battle_7(sealed)
-    challenger = _new_candidate("bothexhaust_challenger", path, speed_points=12, name="挑战者")
+    challenger = _new_candidate("bothexhaust_challenger", path,  name="挑战者")
     _finish_battle_7(challenger)
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
     player = challenger.state.player
@@ -712,9 +712,9 @@ def test_duel_still_rejects_wrong_side_while_other_has_actions():
     """错误输入：双方都有余手时，非当前边连出仍拒绝"""
     path = "data/test_duel_no_skip.json"
     _cleanup(path)
-    sealed = _new_candidate("noskip_sealed", path, speed_points=4, name="对手")
+    sealed = _new_candidate("noskip_sealed", path,  name="对手")
     _finish_battle_7(sealed)
-    challenger = _new_candidate("noskip_challenger", path, speed_points=12, name="挑战者")
+    challenger = _new_candidate("noskip_challenger", path,  name="挑战者")
     _finish_battle_7(challenger)
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
     _begin_duel_round(challenger)
@@ -738,9 +738,9 @@ def test_duel_round_end_clears_nobody_mana():
     """对照（DM裁定 2026-09-09）：一池制下回终谁的法力都不清——朋友、双方轮回者一律保留。"""
     path = "data/test_duel_friendmana.json"
     _cleanup(path)
-    sealed = _new_candidate("friendmana_sealed", path, speed_points=4, name="封存贾凡")
+    sealed = _new_candidate("friendmana_sealed", path,  name="封存贾凡")
     _finish_battle_7(sealed)
-    challenger = _new_candidate("friendmana_challenger", path, speed_points=12, name="挑战贾凡")
+    challenger = _new_candidate("friendmana_challenger", path,  name="挑战贾凡")
     _finish_battle_7(challenger)
     friend = Entity(name="旁观朋友", entity_type="朋友", blood_limit=20, current_hp=20,
                     mana_limit=10, current_mana=10)
@@ -762,22 +762,20 @@ def test_duel_opponent_dragon_bloodline_doubles_vs_challenger():
     """正常：对手持龙族血脉，打挑战者（非怪物）伤害翻倍；挑战者自己没有则不翻。"""
     path = "data/test_duel_opp_bloodline.json"
     _cleanup(path)
-    sealed = _new_candidate("oppbl_sealed", path, speed_points=4, name="封存者")
+    sealed = _new_candidate("oppbl_sealed", path,  name="封存者")
     sealed.state.grant_relic("龙族血脉", "对非怪物翻倍", tag="龙族")
     _finish_battle_7(sealed)
-    challenger = _new_candidate("oppbl_challenger", path, speed_points=12, name="挑战者")
+    challenger = _new_candidate("oppbl_challenger", path,  name="挑战者")
     _finish_battle_7(challenger)
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
     player = challenger.state.player
     assert challenger.state.side_has(opp, "龙族血脉")
     assert not challenger.state.side_has(player, "龙族血脉")
-    # DM裁定 2026-09-10：轮回者[攻击力]=当前法力，写 attack_power 面板对轮回者无效，
-    # 必须改 current_mana 才能真正设定其攻击力。
-    opp.current_mana = 5
-    dmg = challenger.combat.resolve_attack(opp, player)
+    # Issue #150 P3：攻击面板与「攻击力=当前法力」推导均已退役——
+    # resolve_attack 只接受显式 allocated_damage，乘区（×2）在伤害管线里生效。
+    dmg = challenger.combat.resolve_attack(opp, player, allocated_damage=5)
     assert dmg["damage_dealt"] == 10, "龙族血脉对轮回者翻倍：5×2"
-    player.current_mana = 5
-    dmg2 = challenger.combat.resolve_attack(player, opp)
+    dmg2 = challenger.combat.resolve_attack(player, opp, allocated_damage=5)
     assert dmg2["damage_dealt"] == 5, "无龙族血脉不翻倍"
     _cleanup(path)
 
@@ -786,10 +784,10 @@ def test_duel_opponent_blood_lineage_heals_at_round_end():
     """正常：对手持血族血脉，回终按本回合伤害回血；没造成伤害则流血20。"""
     path = "data/test_duel_opp_lineage.json"
     _cleanup(path)
-    sealed = _new_candidate("opplin_sealed", path, speed_points=4, name="封存者")
+    sealed = _new_candidate("opplin_sealed", path,  name="封存者")
     sealed.state.grant_relic("血族血脉", "回终回血或流血20", tag="血族")
     _finish_battle_7(sealed)
-    challenger = _new_candidate("opplin_challenger", path, speed_points=12, name="挑战者")
+    challenger = _new_candidate("opplin_challenger", path,  name="挑战者")
     _finish_battle_7(challenger)
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
     _begin_duel_round(challenger)
@@ -814,10 +812,10 @@ def test_duel_opponent_longxi_hits_challenger_before_act():
     """正常：对手持龙息，挑战者行动前受 10×回合数伤害。"""
     path = "data/test_duel_opp_longxi.json"
     _cleanup(path)
-    sealed = _new_candidate("opplx_sealed", path, speed_points=4, name="封存者")
+    sealed = _new_candidate("opplx_sealed", path,  name="封存者")
     sealed.state.grant_relic("龙息", "敌方行动前受伤", tag="龙族")
     _finish_battle_7(sealed)
-    challenger = _new_candidate("opplx_challenger", path, speed_points=12, name="挑战者")
+    challenger = _new_candidate("opplx_challenger", path,  name="挑战者")
     _finish_battle_7(challenger)
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
     player = challenger.state.player
@@ -835,12 +833,12 @@ def test_duel_opponent_heart_and_tears_at_start():
     """正常：对手体外心脏翻自己；羔羊之泪开场打一轮全场50%。"""
     path = "data/test_duel_opp_art.json"
     _cleanup(path)
-    sealed = _new_candidate("oppart_sealed", path, speed_points=4, name="封存者")
+    sealed = _new_candidate("oppart_sealed", path,  name="封存者")
     sealed.state.artifacts_owned.extend(["体外心脏", "羔羊之泪"])
     base_bl = sealed.state.player.blood_limit
     base_hp = sealed.state.player.current_hp
     _finish_battle_7(sealed)
-    challenger = _new_candidate("oppart_challenger", path, speed_points=12, name="挑战者")
+    challenger = _new_candidate("oppart_challenger", path,  name="挑战者")
     player_hp = challenger.state.player.current_hp
     r = _finish_battle_7(challenger)
     crown = r["result"]["final_crown"]
@@ -856,10 +854,10 @@ def test_duel_side_has_rejects_friend_and_missing_trait():
     """错误：朋友不继承轮回者袋子；没持有的名字 side_has 为假。"""
     path = "data/test_duel_sidehas_err.json"
     _cleanup(path)
-    sealed = _new_candidate("sideerr_sealed", path, speed_points=4, name="封存者")
+    sealed = _new_candidate("sideerr_sealed", path,  name="封存者")
     sealed.state.grant_relic("龙族血脉", "", tag="龙族")
     _finish_battle_7(sealed)
-    challenger = _new_candidate("sideerr_challenger", path, speed_points=12, name="挑战者")
+    challenger = _new_candidate("sideerr_challenger", path,  name="挑战者")
     challenger.state.grant_relic("血族血脉", "", tag="血族")
     challenger.state.friends.append(Entity(
         name="跟班", entity_type="朋友", blood_limit=20, current_hp=20))
@@ -879,13 +877,13 @@ def test_duel_deploy_employee_advances_turn():
     """
     path = "data/test_duel_deploy_turn.json"
     _cleanup(path)
-    sealed = _new_candidate("deploy_sealed", path, speed_points=4, name="对手")
+    sealed = _new_candidate("deploy_sealed", path,  name="对手")
     _finish_battle_7(sealed)
-    challenger = _new_candidate("deploy_challenger", path, speed_points=12, name="挑战者")
+    challenger = _new_candidate("deploy_challenger", path,  name="挑战者")
     _finish_battle_7(challenger)
     challenger.state.employees.append(Entity(
         name="打手", entity_type="员工", blood_limit=24, current_hp=24,
-        attack_count=3, attack_power=6, is_deployed=False))
+        mana_limit=10, current_mana=10, is_deployed=False))
     _begin_duel_round(challenger)
     assert challenger.state.duel_turn == "player_side"
     r = challenger.execute_action("deploy_employee", {"name": "打手"})
@@ -915,14 +913,14 @@ def test_duel_deploy_stays_when_opponent_exhausted():
     """边界：对手出手用尽后派遣不换边，本侧余手连动。"""
     path = "data/test_duel_deploy_leftover.json"
     _cleanup(path)
-    sealed = _new_candidate("deployleft_sealed", path, speed_points=4, name="对手")
+    sealed = _new_candidate("deployleft_sealed", path,  name="对手")
     _finish_battle_7(sealed)
-    challenger = _new_candidate("deployleft_challenger", path, speed_points=12, name="挑战者")
+    challenger = _new_candidate("deployleft_challenger", path,  name="挑战者")
     _finish_battle_7(challenger)
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
     challenger.state.employees.append(Entity(
         name="后援", entity_type="员工", blood_limit=24, current_hp=24,
-        attack_count=3, attack_power=6, is_deployed=False))
+          is_deployed=False))
     _begin_duel_round(challenger)
     # 同上：用【疯狂】+3 保证对手耗尽后挑战者仍有余手可派遣员工；
     # 2026-12-09 一次行动付 1 出手：对手基础预算 1，交替一轮正好打光。
@@ -942,13 +940,13 @@ def test_duel_deploy_rejected_on_wrong_turn():
     """错误：没轮到挑战者时派遣必须拒绝，员工仍待命。"""
     path = "data/test_duel_deploy_wrong.json"
     _cleanup(path)
-    sealed = _new_candidate("deploywrong_sealed", path, speed_points=4, name="对手")
+    sealed = _new_candidate("deploywrong_sealed", path,  name="对手")
     _finish_battle_7(sealed)
-    challenger = _new_candidate("deploywrong_challenger", path, speed_points=12, name="挑战者")
+    challenger = _new_candidate("deploywrong_challenger", path,  name="挑战者")
     _finish_battle_7(challenger)
     challenger.state.employees.append(Entity(
         name="待命", entity_type="员工", blood_limit=24, current_hp=24,
-        attack_count=3, attack_power=6, is_deployed=False))
+          is_deployed=False))
     _begin_duel_round(challenger)
     assert resolve_player_attack(challenger, "挑战者", [])["success"]
     assert challenger.state.duel_turn == "opponent_side"

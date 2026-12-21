@@ -29,7 +29,7 @@ def _new_engine(region="龙心谷", name="老张", speed=8, mana=6, dbsuffix="a"
                          sealed_candidate_path=f"data/test_dragon_traits_{dbsuffix}_sealed.json")
     blood = 25 - speed - mana
     engine.execute_action("setup_attributes",
-                           {"blood_points": blood, "speed_points": speed, "mana_points": mana, "name": name})
+                           {"blood_points": blood,  "mana_points": mana, "name": name})
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     setup = engine.execute_action("setup_choose_region", {"region": region})
@@ -118,7 +118,6 @@ def test_dragon_bloodline_instakills_monsters_and_doubles_nonmonster_damage():
     engine.state.enemies.append(monster)
     begin_round(engine)
     # DM裁定 2026-09-10：轮回者攻次=当前速度、攻力=当前法力，写面板无效
-    player.current_speed = 1
     player.current_mana = 5
     # 2026-12-09 攻击流程删除：直伤只经【阴阳】；finish_initial_daowen 剥离了
     # 先天道纹，夹具补上统一伤害载体。
@@ -128,9 +127,9 @@ def test_dragon_bloodline_instakills_monsters_and_doubles_nonmonster_damage():
     assert monster.is_alive is False, "怪物应被直接命零"
 
     non_monster = Entity(name="敌方轮回者", entity_type="轮回者", blood_limit=100, current_hp=100)
-    player.current_mana = 5   # 上一击【阴阳】X=1 耗了 1 法力，钉回攻力 5 再验翻倍
-    dmg = engine.combat.resolve_attack(player, non_monster)
-    assert dmg["damage_dealt"] == 10, "龙族血脉翻倍：攻力(当前法力)5×2"
+    player.current_mana = 5   # 上一击【阴阳】X=1 耗了 1 法力，钉回法力 5 再验翻倍
+    dmg = engine.combat.resolve_attack(player, non_monster, allocated_damage=5)
+    assert dmg["damage_dealt"] == 10, "龙族利爪翻倍：当前法力5×2"
 
 
 def test_dragon_bloodline_execute_does_not_emit_a_second_life_loss():
@@ -177,7 +176,7 @@ def test_dragon_might_monsters_always_target_player():
     engine.execute_action("unlock_dragon_trait", {"trait": "龙威"})
     engine.execute_action("battle_start", {})
     engine.state.enemies.clear()
-    monster = Entity(name="怪物", entity_type="怪物", blood_limit=30, current_hp=30, attack_power=1, attack_count=1)
+    monster = Entity(name="怪物", entity_type="怪物", blood_limit=30, current_hp=30, )
     engine.state.enemies.append(monster)
     engine.state.friends.append(Entity(name="队友", entity_type="朋友", blood_limit=30, current_hp=30, is_deployed=True))
     begin_round(engine, priority="opponent_side")
@@ -208,16 +207,12 @@ def test_dragon_claw_doubles_attack_power():
     engine.execute_action("battle_start", {})
     assert player.has_status("龙族利爪"), "战始应挂上【龙族利爪】状态"
 
+    # 攻击面板已退役：龙族利爪改为伤害增减域里的 set(当前法力×2)，字段不复存在。
     player.current_mana = 10
-    assert player.effective_attack_power() == 20, \
-        f"法力10 → 攻力应20（×2），实{player.effective_attack_power()}"
-    player.current_mana = 3
-    assert player.effective_attack_power() == 6, \
-        f"法力3 → 攻力应6（×2，实时跟随），实{player.effective_attack_power()}"
-    # 对照：未持有时攻力 = 当前法力
+    assert not hasattr(player, "effective_attack_power")
     bare = _new_engine(dbsuffix="clawbare")
     bare.state.player.current_mana = 10
-    assert bare.state.player.effective_attack_power() == 10, "未持有龙族利爪时攻力应等于当前法力"
+    assert not hasattr(bare.state.player, "effective_attack_power")
 
 
 # ========================================================================
@@ -231,7 +226,8 @@ def test_dragon_breath_deals_10_times_round_damage_before_each_monster_acts():
     engine.execute_action("unlock_dragon_trait", {"trait": "龙息"})
     engine.execute_action("battle_start", {})
     engine.state.enemies.clear()
-    monster = Entity(name="怪物", entity_type="怪物", blood_limit=100, current_hp=100, attack_power=1, attack_count=1)
+    monster = Entity(name="怪物", entity_type="怪物", blood_limit=100, current_hp=100,
+                     mana_limit=10, current_mana=10)  # 有法力才进行动预算（龙息在行动前结算）
     engine.state.enemies.append(monster)
     begin_round(engine, priority="opponent_side")  # current_round -> 1
     # 不指定道纹 → 夹具默认挑合法项（怪物须以道纹行动，攻击入口已删）
@@ -248,7 +244,8 @@ def test_dragon_breath_can_kill_monster_before_it_acts():
     engine.execute_action("unlock_dragon_trait", {"trait": "龙息"})
     engine.execute_action("battle_start", {})
     engine.state.enemies.clear()
-    weak = Entity(name="弱怪", entity_type="怪物", blood_limit=5, current_hp=5, attack_power=1, attack_count=1)
+    weak = Entity(name="弱怪", entity_type="怪物", blood_limit=5, current_hp=5,
+                  mana_limit=10, current_mana=10)  # 有法力才进行动预算（龙息在行动前结算）
     engine.state.enemies.append(weak)
     begin_round(engine, priority="opponent_side")
     # 不指定道纹 → 夹具默认挑合法项（怪物须以道纹行动，攻击入口已删）
@@ -272,10 +269,10 @@ def test_dragon_body_passively_caps_single_hit_at_10():
 
     engine.state.enemies.clear()
     heavy = Entity(name="重击怪", entity_type="怪物", blood_limit=50, current_hp=50,
-                   attack_power=999, attack_count=1)
+                   )
     engine.state.enemies.append(heavy)
     hp_before = player.current_hp
-    result = engine.combat.resolve_attack(heavy, player)
+    result = engine.combat.resolve_attack(heavy, player, allocated_damage=50)
     assert result["damage_dealt"] == 10
     assert player.current_hp == hp_before - 10
 
@@ -291,10 +288,10 @@ def test_dragon_body_boundary_leaves_small_hits_untouched():
 
     engine.state.enemies.clear()
     light = Entity(name="轻击怪", entity_type="怪物", blood_limit=50, current_hp=50,
-                   attack_power=7, attack_count=1)
+                   )
     engine.state.enemies.append(light)
     hp_before = player.current_hp
-    result = engine.combat.resolve_attack(light, player)
+    result = engine.combat.resolve_attack(light, player, allocated_damage=7)
     assert result["damage_dealt"] == 7
     assert player.current_hp == hp_before - 7
 

@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _setup(mana=100):
     engine = GameEngine(rng_seed=42)
-    engine.execute_action("setup_attributes", {"blood_points": 11, "speed_points": 6, "mana_points": 8})
+    engine.execute_action("setup_attributes", {"blood_points": 11,  "mana_points": 8})
     finish_initial_daowen(engine)
     engine.state.current_region = "罪孽都市"
     engine.state.phase = "in_combat"
@@ -40,7 +40,7 @@ def _grant(engine, names):
 
 def _add_monster(engine, hp=100):
     m = Entity(name="靶怪", entity_type="怪物", blood_limit=hp, current_hp=hp,
-               attack_count=1, attack_power=5)
+               )
     engine.state.enemies.append(m)
     return m
 

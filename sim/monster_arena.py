@@ -96,7 +96,7 @@ def build_arena(lineup: list[dict], *, seed: int = 0, rng_seed: int = 7,
     e = GameEngine(db_path=str(tmp / "arena.db"), save_dir=str(tmp),
                    sealed_candidate_path=str(tmp / "x.json"), rng_seed=rng_seed + seed)
     assert e.execute_action("setup_attributes", {
-        "name": "观众", "blood_points": 11, "speed_points": 8, "mana_points": 6})["success"]
+        "name": "观众", "blood_points": 11,  "mana_points": 6})["success"]
     assert finish_initial_daowen(e)["success"]
     assert e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})["success"]
     assert e.execute_action("setup_choose_region", {"region": "扭曲都市"})["success"]
@@ -130,7 +130,8 @@ def build_arena(lineup: list[dict], *, seed: int = 0, rng_seed: int = 7,
 
 
 def _side_resources(ent) -> dict:
-    return {"hp": ent.current_hp, "mana": ent.current_mana, "speed": ent.current_speed,
+    # 速度字段已随 Issue #150 P3 退役删除。
+    return {"hp": ent.current_hp, "mana": ent.current_mana,
             "mut": getattr(ent, "mutation_count", 0)}
 
 
@@ -141,29 +142,15 @@ def _side_resources(ent) -> dict:
 def _candidates(actor: dict, rivals: list[dict]) -> list[dict]:
     """把 prepare 给出的合法选项展开成候选提交（确定性顺序，性能闸门截断）。
 
-    契约：一次提交＝一个真实行动（攻击组或一个道纹，不打包）。
-    free_actions 参数仅为兼容旧命令行保留（引擎里已无自由行动开关），
-    两槽（攻击×2／道纹×2／一攻一道纹）的旧候选族
-    已随该裁定废止。
+    Issue #150 P3：独立普攻入口与攻击面板已删除——每次提交恰是一个道纹行动，
+    不再有攻击组候选，也不再把道纹与攻击打包。null「不发动」仅在该行动者
+    没有任何可支付道纹时作为最后兜底。
     """
     out: list[dict] = []
-    free = bool(actor.get("free_actions"))
     daowen_opts = actor.get("daowen_options") or []
-    hit = {  "spell_choices": {"before": {}, "after": {}}}
-    groups = max(1, int(actor.get("base_attack_actions") or 1))
-    base_hits = max(1, actor.get("base_hits_per_attack", 1))
 
-    def attacks(times: int) -> list[dict]:
-        return [{"hits": [dict(hit, target_ref=rival["ref"]) for _ in range(base_hits)]}
-                for _ in range(groups * times)]
-
-    if free:
-        # 2026-10-30：交替出手统一后，引擎一次提交只接受一个真实行动
-        # （《规则正文·战斗行动》第 7 条／怪物条目：攻击与道纹不得打包成同一次提交；
-        #  combat_parts/monster_phase.py 的 attack_slots + dao_slots != 1 校验）。
-        # 因此候选只保留「单槽」：一组攻击，或一个道纹——每回合能有几次由通用出手
-        # 预算（Entity.action_count）决定，不再有「攻击×2／道纹×2」的候选。
-        dao_objs: list[dict] = []
+    def _dao_cands() -> list[dict]:
+        cands: list[dict] = []
         for opt in daowen_opts:
             min_x = max(1, int(opt.get("min_x") or 1))
             wave_refs = ([t["ref"] for t in (opt.get("wave_target_options") or [])]
@@ -178,69 +165,20 @@ def _candidates(actor: dict, rivals: list[dict]) -> list[dict]:
                 if opt["name"] == "波及" and x > len(wave_refs):
                     continue
                 for tref in targets:
-                    cand = {"name": opt["name"], "x": x,  }
+                    cand = {"name": opt["name"], "x": x}
                     if tref:
                         cand["target_ref"] = tref
                     choose_daowen_extras(opt, cand)
                     if opt["name"] == "波及":
-                        cand["targets"] = [{"target_ref": r,
-                                                  }
-                                                 for r in wave_refs[:x]]
-                    dao_objs.append(cand)
-        can_atk = bool(rivals) and groups > 0
-        attacks_out: list[dict] = []
-        if can_atk:
-            for rival in rivals:
-                attacks_out.append({"actor_ref": actor["actor_ref"], "daowen": None,
-                                    "attack_actions": attacks(1)})
-        dao_out = [{"actor_ref": actor["actor_ref"], "daowen": d, "attack_actions": []}
-                   for d in dao_objs]
-        # 交替取前 MAX_CANDIDATES 个（避免攻击候选把道纹候选挤出配额）
-        out = []
-        i = 0
-        while len(out) < MAX_CANDIDATES and (i < len(attacks_out) or i < len(dao_out)):
-            if i < len(attacks_out):
-                out.append(attacks_out[i])
-            if len(out) < MAX_CANDIDATES and i < len(dao_out):
-                out.append(dao_out[i])
-            i += 1
-        if not out:
-            out = [{"actor_ref": actor["actor_ref"], "daowen": None, "attack_actions": []}]
-        return out
+                        cand["targets"] = [{"target_ref": r} for r in wave_refs[:x]]
+                    cands.append(cand)
+        return cands
 
-    has_daowen = bool(daowen_opts)
-    dao_cands: list[dict | None] = []
-    for opt in daowen_opts:
-        # X 下限恒为 1（repealed 了波及 X≥2；prepare 已不再暴露
-        # min_x 字段，这里兜底 1）。波及 X=1 合法——单目标全值。
-        min_x = max(1, int(opt.get("min_x") or 1))
-        wave_refs = ([t["ref"] for t in (opt.get("wave_target_options") or [])]
-                     or [r["ref"] for r in rivals]) if opt["name"] == "波及" else []
-        if opt["name"] == "波及" and len(wave_refs) < min_x:
-            continue
-        xs = ([min_x, max(min_x, (opt.get("max_x") or 1) // 2), opt.get("max_x") or 1]
-              if opt.get("x_free") else [opt.get("x") or 1])
-        targets = ([t["ref"] for t in (opt.get("target_options") or [])]
-                   if opt.get("requires_target") else [None])
-        for x in sorted({int(v) for v in xs if int(v) >= min_x}):
-            if opt["name"] == "波及" and x > len(wave_refs):
-                continue
-            for tref in targets:
-                cand = {"name": opt["name"], "x": x,  }
-                if tref:
-                    cand["target_ref"] = tref
-                choose_daowen_extras(opt, cand)
-                if opt["name"] == "波及":
-                    cand["targets"] = [{"target_ref": r,
-                                              }
-                                             for r in wave_refs[:x]]
-                dao_cands.append(cand)
-    if not dao_cands and not has_daowen:
-        dao_cands = [None]                       # 无合法道纹时才允许 null
-    for cand in dao_cands:
-        for rival in rivals:
-            out.append({"actor_ref": actor["actor_ref"], "daowen": cand,
-                        "attack_actions": attacks(1)})
+    dao_objs = _dao_cands()
+    out = [{"actor_ref": actor["actor_ref"], "daowen": d} for d in dao_objs]
+    if not out and not daowen_opts:
+        # 该行动者没有任何可支付道纹：允许 null（引擎按无行动处理/跳过）。
+        out = [{"actor_ref": actor["actor_ref"], "daowen": None}]
     return out[:MAX_CANDIDATES]
 
 
@@ -304,28 +242,29 @@ def choose_action(e, token: str, actor: dict, me_index: int, weights: dict,
         feats = _features(out.get("diff") or {}, me_index)
         scored.append((score_features(feats, weights), cand, feats))
     if not scored:
-        # 全部候选都被拒（极端情况）：退回「不发动 + 打第一个对手」，保证流程不死锁
-        hit = {  "spell_choices": {"before": {}, "after": {}}}
-        cand = {"actor_ref": actor["actor_ref"], "daowen": None,
-                "attack_actions": [{"hits": [dict(hit, target_ref=rivals[0]["ref"])
-                                             for _ in range(max(1, actor.get("base_hits_per_attack", 1)))]}
-                                   for _ in range(max(1, actor.get("base_attack_actions", 1)))]}
+        # 全部候选都被拒（极端情况）：退回首个道纹（无道纹则 null），保证流程不死锁
+        opts = actor.get("daowen_options") or []
+        if opts:
+            opt = opts[0]
+            cand0 = {"name": opt["name"], "x": 1}
+            if opt.get("requires_target") and opt.get("target_options"):
+                cand0["target_ref"] = opt["target_options"][0]["ref"]
+            cand = {"actor_ref": actor["actor_ref"], "daowen": cand0}
+        else:
+            cand = {"actor_ref": actor["actor_ref"], "daowen": None}
         return cand, {}, {}
     if mode == "random":
         best_score, best_cand, best_feats = (rng or random).choice(scored)
         return best_cand, {"#random": round(best_score, 2)}, best_feats
     if mode in ("attack2", "mixed", "dao2"):
-        base_groups = max(1, int(actor.get("base_attack_actions") or 1))
-
+        # Issue #150 P3：攻击组候选已删除，attack2/mixed 恒无候选（退回全部）；
+        # dao2 仍可按双道纹候选过滤（若引擎未来开放）。
         def _kind(cand: dict) -> str:
             casts = sum(1 for key in ("daowen", "daowen_2") if isinstance(cand.get(key), dict))
-            atk = len(cand.get("attack_actions") or []) // base_groups
-            if casts and atk:
-                return "mixed"
             if casts >= 2:
                 return "dao2"
-            if atk >= 2:
-                return "attack2"
+            if casts == 1:
+                return "other"
             return "other"
 
         only = [t for t in scored if _kind(t[1]) == mode]
@@ -399,8 +338,8 @@ def run_match(lineup: list[dict], weights: dict, *, seed: int = 0, max_rounds: i
                                             rng=chooser_rng)
             if choice_log is not None:
                 dw = cand.get("daowen") or {}
-                tgt = [h.get("target_ref") for act in cand.get("attack_actions", [])
-                       for h in act.get("hits", [])]
+                tgt = ([dw["target_ref"]] if dw.get("target_ref") else []) + \
+                      [t.get("target_ref") for t in (dw.get("targets") or [])]
                 choice_log.append({"round": rnd, "monster": monster.name, "actor": me_index,
                                    "daowen": dw.get("name"), "x": dw.get("x"), "targets": tgt})
             out = e.execute_action("resolve_monster_phase",
@@ -417,8 +356,8 @@ def run_match(lineup: list[dict], weights: dict, *, seed: int = 0, max_rounds: i
             acted += 1
             stats[me_index]["casts"] += sum(
                 1 for key in ("daowen", "daowen_2") if isinstance(cand.get(key), dict))
-            groups = max(1, int(actor.get("base_attack_actions") or 1))
-            atk_groups = len(cand.get("attack_actions") or []) // groups
+            # Issue #150 P3：独立普攻入口删除，攻击组恒为 0（字段保留供统计兼容）。
+            atk_groups = 0
             stats[me_index]["attack_groups"] += atk_groups
             if free_actions:
                 key = (("攻击×2" if atk_groups >= 2 else "单槽/无动作")

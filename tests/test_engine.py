@@ -39,12 +39,12 @@ def test_setup():
 
     result = engine.execute_action("setup_attributes", {
         "name": "测试轮回者",
-        "blood_points": 11, "speed_points": 8, "mana_points": 6
+        "blood_points": 11,  "mana_points": 6
     })
     assert result["success"], f"属性分配失败: {result}"
-    # 2026-11-10：2属性点=1[速限]、1属性点=6[血限]、2属性点=1[法限]；基础出手 1 次
+    # Issue #150 P3：1属性点=6[血限]、2属性点=1[法限]（速度已退役）；基础出手 1 次
     assert engine.state.player.blood_limit == 66, f"血限错误: {engine.state.player.blood_limit}"
-    assert engine.state.player.speed_limit == 4, f"速限错误: {engine.state.player.speed_limit}"
+    assert not hasattr(engine.state.player, "speed_limit"), "速度字段已退役，不得恢复"
     assert engine.state.player.mana_limit == 3, f"法限错误: {engine.state.player.mana_limit}"
     assert engine.state.player.action_count == 1, "出手次数错误：基础出手应为 1 次"
     assert engine.state.shards == 20, "初始碎片错误"
@@ -76,7 +76,7 @@ def test_setup():
     print("  ✓ 未选择初始道纹时不能选残韵")
 
     result = engine.execute_action("setup_attributes", {
-        "blood_points": 5, "speed_points": 5, "mana_points": 5
+        "blood_points": 5,  "mana_points": 5
     })
     assert not result["success"], "应该拒绝错误的属性分配"
     print("  ✓ 错误分配被拒绝")
@@ -200,7 +200,7 @@ def test_combat():
     
     # 设置玩家
     engine.execute_action("setup_attributes", {
-        "name": "测试", "blood_points": 11, "speed_points": 8, "mana_points": 6
+        "name": "测试", "blood_points": 11,  "mana_points": 6
     })
     finish_initial_daowen(engine)
     
@@ -210,8 +210,8 @@ def test_combat():
         entity_type=EntityType.MONSTER.value,
         blood_limit=80,
         current_hp=80,
-        attack_count=3,
-        attack_power=5,
+        
+        
     )
     engine.state.enemies.append(monster)
     
@@ -308,7 +308,7 @@ def test_dm_rulings():
     
     # 设置
     engine.execute_action("setup_attributes", {
-        "name": "测试", "blood_points": 11, "speed_points": 8, "mana_points": 6
+        "name": "测试", "blood_points": 11,  "mana_points": 6
     })
     finish_initial_daowen(engine)
     _choose_region(engine, "扭曲都市")
@@ -316,7 +316,7 @@ def test_dm_rulings():
     
     # 添加怪物
     monster = Entity(name="测试怪", entity_type="怪物", blood_limit=50, current_hp=10, 
-                     attack_count=2, attack_power=5)
+                     )
     engine.state.enemies.append(monster)
     
     # 许愿已从可提交的程序行动中移除（Issue #150 已确认：许愿是叙事特权，
@@ -358,7 +358,7 @@ def test_full_flow():
     
     # 开局
     engine.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6
     })
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
@@ -370,13 +370,15 @@ def test_full_flow():
     assert gone["success"] is False and "未知局外行动" in gone["error"], gone
     print("  ✓ 领悟已删除：调用被拒")
 
-    speed_before = engine.state.player.speed_limit
-    # 2026-11-10：2属性点=1速限，tier2 的 2 点全砸速度即 +1 速限
+    # Issue #150 P3：速度已退役——修行 to=speed 必须被拒；tier2 的 2 点不分配则入属性点池。
+    pool_before = engine.state.attribute_points
+    rejected = engine.execute_action("pre_battle_action", {"sub_action": "修行", "tier": 2, "to": "speed"})
+    assert rejected["success"] is False and "速度" in rejected["error"], rejected
     engine.state.shards = max(engine.state.shards, 15)
-    result = engine.execute_action("pre_battle_action", {"sub_action": "修行", "tier": 2, "to": "speed"})
+    result = engine.execute_action("pre_battle_action", {"sub_action": "修行", "tier": 2})
     assert result["success"], f"修行失败: {result}"
-    assert engine.state.player.speed_limit == speed_before + 1, "修行 tier2 应+1速限"
-    print(f"  ✓ 修行：速限{speed_before}→{engine.state.player.speed_limit}")
+    assert engine.state.attribute_points == pool_before + 2, "修行 tier2 应入池2属性点"
+    print(f"  ✓ 修行：速度分配被拒，tier2 → 属性点池 {pool_before}→{engine.state.attribute_points}")
     
     heal_amt = math.ceil(engine.state.player.blood_limit * 0.2)
     result = engine.execute_action("pre_battle_action", {
@@ -407,7 +409,7 @@ def test_full_flow():
     
     # 使用道纹
     monster = Entity(name="千手蜈蚣", entity_type="怪物", blood_limit=120, current_hp=120,
-                     attack_count=6, attack_power=8)
+                     )
     engine.state.enemies.append(monster)
     
     engine.state.player.actions_used_this_round = 0   # 轮回者每回合固定2次，前序行动已用满
@@ -433,10 +435,10 @@ def test_sculpture_and_proliferation():
 
     state = GameState()
     player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
-                    speed_limit=1, current_speed=1, mana_limit=1, current_mana=1)
+                      mana_limit=1, current_mana=1)
     state.player = player
     m = Entity(name="石像鬼", entity_type="怪物", blood_limit=100, current_hp=100,
-               attack_count=2, attack_power=10)
+               )
     state.enemies.append(m)
     combat = CombatEngine(state, DiceEngine())
     m.current_mana = 0
@@ -463,7 +465,7 @@ def test_sculpture_and_proliferation():
     p2 = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60)
     state2.player = p2
     m2 = Entity(name="肉瘤", entity_type="怪物", blood_limit=80, current_hp=40,
-                attack_count=1, attack_power=5)
+                )
     state2.enemies.append(m2)
     combat2 = CombatEngine(state2, DiceEngine())
     # 对怪物过量恢复：实恢40 + 过量160按原值计 → total_healed=200 ≥ 80（双倍机制已删）
@@ -485,8 +487,10 @@ def test_daowen_effects_wired():
     """测试道纹效果真实落地（攻面板/速度/碎片/状态/变形）"""
     print("\n=== 测试：道纹效果落地 ===")
     from engine.models import StatusEffect
-    engine = GameEngine(db_path="/tmp/linji_tests/test_rulings.db")
-    engine.execute_action("setup_attributes", {"name":"测试","blood_points": 11, "speed_points": 8, "mana_points": 6})
+    # 固定种子：种子无关时随机开局会以约1/5概率干扰伤害断言（弱化3后期望10-3=7），
+    # 该测试验证的是效果接线而非随机性，必须可复现。
+    engine = GameEngine(db_path="/tmp/linji_tests/test_rulings.db", rng_seed=7)
+    engine.execute_action("setup_attributes", {"name":"测试","blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(engine)
     # 本测试只验证道纹面板效果；开局随机发现的【衰变沙漏】会把所有道纹本次X减1，需从夹具中移除以隔离断言。
     engine.state.relics = [relic for relic in engine.state.relics if relic.name != "衰变沙漏"]
@@ -500,32 +504,35 @@ def test_daowen_effects_wired():
     from engine.models import DaoWen, DaoWenInstance
     for n in ["弱化","全力","变形","烁金"]:
         player.dao_wen[n] = DaoWenInstance(dao_wen=DaoWen(name=n,formula="",cost_type="消耗",cost_formula="X",effect_formula=""))
-    m = Entity(name="靶怪", entity_type="怪物", blood_limit=100, current_hp=100, attack_count=3, attack_power=10)
+    m = Entity(name="靶怪", entity_type="怪物", blood_limit=100, current_hp=100, )
     m.shards = 20
     engine.state.enemies.append(m)
     player.current_mana = 99
 
-    # 弱化3 → 攻击力＝当前法力-3（状态层修正，单行动契约下每次发动各占一个回合的出手）
+    # Issue #150 P3（伤害增减 literal）：弱化/全力不再是攻击面板——
+    # 靶怪作为伤害来源时，弱化 = 伤害-层数值（下限0），全力 = set 伤害为来源[法限]。
     engine.state.player.actions_used_this_round = 0
     engine.state.duel_turn = "player_side"
     r = engine.execute_action("use_daowen", {"daowen_name":"弱化","x":3,"target":"靶怪"})
     assert r["success"], r
     assert m.get_status_value("弱化") == 3, f"弱化层数应3，实{m.get_status_value('弱化')}"
-    assert m.effective_attack_power() == max(0, m.current_mana - 3), \
-        f"弱化后攻击力应＝当前法力{m.current_mana}-3，实{m.effective_attack_power()}"
-    # 全力2 → 攻击力**锁定为其[法限]**，持续X。
-    # 旧版「攻击力+X，持续∞」写遗留字段，属性统一后对不写穿的轮回者无效，已废止。
+    dmg = engine.combat.resolve_attack(m, player, allocated_damage=10)
+    assert dmg["damage_dealt"] == 7, \
+        f"弱化3后靶怪伤害应为10-3=7，实{dmg['damage_dealt']}"
+    # 全力2 → 伤害**锁定为来源[法限]**，持续X（与当前法力无关）。
     engine.state.player.actions_used_this_round = 0
     engine.state.duel_turn = "player_side"
     r = engine.execute_action("use_daowen", {"daowen_name":"全力","x":2,"target":"靶怪"})
     assert r["success"], r
-    assert m.effective_attack_power() == m.mana_limit, \
-        f"强化后攻击力应锁定为法限{m.mana_limit}，实{m.effective_attack_power()}"
+    assert m.has_status("全力"), "全力应作为状态生效"
+    m.mana_limit = 7
     mana_before = m.current_mana
-    m.current_mana = 1      # 花掉法力
-    assert m.effective_attack_power() == m.mana_limit, "强化期间花法力不应掉攻击力"
+    m.current_mana = 1      # 花掉法力：set 用[法限]，与当前法力无关
+    dmg2 = engine.combat.resolve_attack(m, player, allocated_damage=10)
+    assert dmg2["damage_dealt"] == 7, \
+        f"全力后靶怪伤害应set为法限7，实{dmg2['damage_dealt']}"
     m.current_mana = mana_before
-    print(f"  ✓ 弱化/强化：靶怪攻击力 10→7→锁定法限{m.mana_limit}（花法力不掉）")
+    print(f"  ✓ 弱化/全力：靶怪伤害 10→7（弱化-3）→ set法限7（全力）")
 
     # R35 烁金2：目标碎片减少20，施法者不获得。
     shards_before = engine.state.shards
@@ -550,7 +557,7 @@ def test_out_of_combat_actions():
     """测试局外行动真实生效（休整回血/学习加道纹法术/共鸣给遗物）"""
     print("\n=== 测试：局外行动落地 ===")
     engine = GameEngine(db_path="/tmp/linji_tests/test_rulings.db")
-    engine.execute_action("setup_attributes", {"name":"测试","blood_points": 11, "speed_points": 8, "mana_points": 6})
+    engine.execute_action("setup_attributes", {"name":"测试","blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(engine)
     _choose_region(engine, "罪孽都市")
     player = engine.state.player
@@ -611,9 +618,9 @@ def test_relic_effects():
     from engine.dice import DiceEngine
 
     # 避风铃（2026-12-12 批次二）：成功抵消伤害后获得3点格挡。
-    st = GameState(); st.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60, speed_limit=8, current_speed=8)
+    st = GameState(); st.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60, )
     st.relics = [Relic(name="避风铃", effect="")]
-    m = Entity(name="打手", entity_type="怪物", blood_limit=120, current_hp=120, attack_count=1, attack_power=10)
+    m = Entity(name="打手", entity_type="怪物", blood_limit=120, current_hp=120, )
     st.enemies.append(m)
     combat = CombatEngine(st, DiceEngine())
     st.player.shield = 50
@@ -624,9 +631,9 @@ def test_relic_effects():
     # 回锋刀（2026-12-12 批次一）：[回始]对敌造 3×(法限−当前法力) 伤
     st2 = GameState(); st2.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
                                            mana_limit=8, current_mana=5,
-                                           speed_limit=8, current_speed=5)
+                                           )
     st2.relics = [Relic(name="回锋刀", effect="")]
-    m2 = Entity(name="靶", entity_type="怪物", blood_limit=120, current_hp=120, attack_count=1, attack_power=1)
+    m2 = Entity(name="靶", entity_type="怪物", blood_limit=120, current_hp=120, )
     st2.enemies.append(m2)
     combat2 = CombatEngine(st2, DiceEngine())
     combat2.round_start({"回锋刀": {"enemy_index": 0}})  # 显式选择回锋刀目标
@@ -636,7 +643,7 @@ def test_relic_effects():
     # 第一杯（重做）：你受到的[回复]与失去的生命翻倍；
     # 旧「免疫癌变」（原钱袋效果）条款已废止 → 持有者照样癌变。
     engine = GameEngine(db_path="/tmp/linji_tests/test_rulings.db")
-    engine.execute_action("setup_attributes", {"name":"测试","blood_points": 11, "speed_points": 8, "mana_points": 6})
+    engine.execute_action("setup_attributes", {"name":"测试","blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(engine)
     _choose_region(engine, "罪孽都市")
     engine.state.relics = [Relic(name="第一杯", effect="")]
@@ -658,8 +665,8 @@ def test_monster_phase_engine():
     from engine.combat import CombatEngine
     from engine.dice import DiceEngine
     st = GameState(); st.current_region = "罪孽都市"
-    st.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60, speed_limit=8, current_speed=8)
-    m = Entity(name="打手", entity_type="怪物", blood_limit=120, current_hp=120, attack_count=4, attack_power=6)
+    st.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60, )
+    m = Entity(name="打手", entity_type="怪物", blood_limit=120, current_hp=120, )
     # 2026-10-25：【疯狂】遗物化，第二条改写仍在册的【必中】。
     for n,x in [("全力",3),("必中",3)]:
         m.dao_wen[n] = DaoWenInstance(dao_wen=DaoWen(name=n,formula="",cost_type="",cost_formula="",effect_formula=""), x_value=x)
@@ -669,12 +676,15 @@ def test_monster_phase_engine():
     # 第1回合：删除白板限制，怪物首回合即可发动道纹
     combat.round_start()  # current_round→1
     r1 = resolve_monster_phase(combat, {"打手": "全力"}, target_refs={"打手": "enemy:0"})
-    # 【全力】重做：攻击力锁定为其[法限]，持续X（旧版"攻击力+X，持续∞"已废止）
-    assert m.has_status("全力"), "强化应作为状态生效"
-    assert m.effective_attack_power() == m.mana_limit, \
-        f"强化后攻击力应锁定为法限{m.mana_limit}，实{m.effective_attack_power()}"
+    # Issue #150 P3（伤害增减 literal）：【全力】不再是攻击面板——
+    # 打手作为伤害来源时，伤害 set 为其[法限]。
+    assert m.has_status("全力"), "全力应作为状态生效"
+    m.mana_limit = 6
+    probe = combat.resolve_attack(m, st.player, allocated_damage=10)
+    assert probe["damage_dealt"] == 6, \
+        f"全力后打手伤害应set为法限6，实{probe['damage_dealt']}"
     assert len(r1) > 0, "怪物应有出手"
-    print(f"  ✓ 第1回合：激活【强化3】，攻击力锁定为法限{m.mana_limit}，怪物出手{len(r1)}次，贾凡HP{st.player.current_hp} 速{st.player.current_speed}")
+    print(f"  ✓ 第1回合：激活【全力3】，伤害set为法限{m.mana_limit}，怪物出手{len(r1)}次，贾凡HP{st.player.current_hp}")
 
     # 第2回合：发动【必中3】（准则9：不同道纹同回合各至多一次）
     combat.round_start()  # current_round→2
@@ -693,7 +703,7 @@ def test_spells_trigger():
 
     def mkplayer(spells=[], dw=["庇护","再生","杀伐"]):
         p = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
-                   mana_limit=14, current_mana=14, speed_limit=8, current_speed=8)
+                   mana_limit=14, current_mana=14, )
         for n in dw:
             p.dao_wen[n] = DaoWenInstance(dao_wen=DaoWen(name=n,formula="",cost_type="消耗",cost_formula="X",effect_formula=""))
         for sn, req in spells:
@@ -703,10 +713,10 @@ def test_spells_trigger():
     # 后发制人：受伤害前→庇护。【庇护】（2026-12-02 §六）免疫的是「被敌方选中」：本击的
     # 选中已经发生、挡不下这 20 伤；庇护余次挂在身上，下一次被选中才整笔免疫。
     st = GameState(); st.player = mkplayer([("后发制人",["庇护"])])
-    m = Entity(name="打手", entity_type="怪物", blood_limit=120, current_hp=120, attack_count=1, attack_power=20)
+    m = Entity(name="打手", entity_type="怪物", blood_limit=120, current_hp=120, )
     st.enemies.append(m)
     combat = CombatEngine(st, DiceEngine())
-    r = combat.resolve_attack(m, st.player, spell_choices={
+    r = combat.resolve_attack(m, st.player, allocated_damage=20, spell_choices={
         "before": {"后发制人": {"use": True, "steps": [
             {"x": 10, "target_ref": "player:0", },
         ]}},
@@ -715,7 +725,7 @@ def test_spells_trigger():
     assert "spell_logs" in r and r["spell_logs"], "应触发后发制人"
     assert st.player.current_hp == 40, f"本击的选中已发生，20伤照常落地，实HP{st.player.current_hp}"
     assert st.player.get_status_value("庇护") == 10, "庇护余次已挂在身上"
-    r_next = combat.resolve_attack(m, st.player, spell_choices={
+    r_next = combat.resolve_attack(m, st.player, allocated_damage=20, spell_choices={
         "before": {"后发制人": {"use": False}}, "after": {}})
     assert r_next.get("shelter") and st.player.current_hp == 40, "下一次被选中整笔免疫"
     assert st.player.get_status_value("庇护") == 9
@@ -723,7 +733,7 @@ def test_spells_trigger():
 
     # 生生不息：失血后→再生
     st2 = GameState(); st2.player = mkplayer([("生生不息",["再生"])])
-    m2 = Entity(name="打手", entity_type="怪物", blood_limit=120, current_hp=120, attack_count=1, attack_power=10)
+    m2 = Entity(name="打手", entity_type="怪物", blood_limit=120, current_hp=120, )
     st2.enemies.append(m2)
     combat2 = CombatEngine(st2, DiceEngine())
     r2 = combat2.resolve_attack(m2, st2.player, spell_choices={
@@ -744,9 +754,9 @@ def test_flying():
     from engine.combat import CombatEngine
     from engine.dice import DiceEngine
     # 飞行：玩家飞行，地面怪无法选中
-    st = GameState(); st.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60, speed_limit=8, current_speed=8)
+    st = GameState(); st.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60, )
     st.player.is_flying = True
-    m = Entity(name="地面怪", entity_type="怪物", blood_limit=50, current_hp=50, attack_count=1, attack_power=10)
+    m = Entity(name="地面怪", entity_type="怪物", blood_limit=50, current_hp=50, )
     st.enemies.append(m)
     combat = CombatEngine(st, DiceEngine())
     r = combat.resolve_attack(m, st.player)
@@ -763,14 +773,14 @@ def test_huoxueyi_relic():
     from engine.models import GameState, Relic
     from engine.combat import CombatEngine
     from engine.dice import DiceEngine
-    st = GameState(); st.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60, speed_limit=8, current_speed=8)
+    st = GameState(); st.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60, )
     st.relics = [Relic(name="活血衣", effect="")]
-    m = Entity(name="打手", entity_type="怪物", blood_limit=120, current_hp=120, attack_count=1, attack_power=5)
+    m = Entity(name="打手", entity_type="怪物", blood_limit=120, current_hp=120, )
     st.enemies.append(m)
     combat = CombatEngine(st, DiceEngine()); combat.reset_monster_activation()
     combat.round_start()
-    # 玩家挨5点：立刻回复 ceil(5/2)=3 → HP60→58
-    combat.resolve_attack(m, st.player)
+    # 玩家挨5点（Issue #150 P3：resolve_attack 须显式给伤害）：立刻回复 ceil(5/2)=3 → HP60→58
+    combat.resolve_attack(m, st.player, allocated_damage=5)
     assert st.player.current_hp == 58, f"活血衣：受击5点→55，即时回复ceil(5/2)=3→58，实{st.player.current_hp}"
     assert st.player.hp_lost_this_round == 5
     combat.round_end()  # 活血衣是即时回复，回终不再有追加回复
@@ -783,7 +793,7 @@ def test_events_system():
     """测试事件系统：解析/触发/结算"""
     print("\n=== 测试：事件系统 ===")
     engine = GameEngine(db_path="/tmp/linji_tests/test_rulings.db")
-    engine.execute_action("setup_attributes", {"name":"测试","blood_points": 11, "speed_points": 8, "mana_points": 6})
+    engine.execute_action("setup_attributes", {"name":"测试","blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(engine)
     _choose_region(engine, "扭曲都市")
     # 解析数量
@@ -823,8 +833,8 @@ def test_death_page_legacy():
     from engine.combat import CombatEngine
     from engine.dice import DiceEngine
     st = GameState(); st.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=10)
-    emp = Entity(name="追求者", entity_type="员工", blood_limit=96, current_hp=96, attack_count=8, attack_power=2)
-    fri = Entity(name="阿岚", entity_type="朋友", blood_limit=40, current_hp=40, attack_count=2, attack_power=3)
+    emp = Entity(name="追求者", entity_type="员工", blood_limit=96, current_hp=96, )
+    fri = Entity(name="阿岚", entity_type="朋友", blood_limit=40, current_hp=40, )
     st.employees.append(emp); st.friends.append(fri)
     combat = CombatEngine(st, DiceEngine())
 
@@ -850,16 +860,17 @@ def test_relics_five_more():
     # 无所求：resolve_event拒绝+1属性点（2026-09-16 裁定：按《物品索引》
     # 原文入属性点池，不再由引擎折算成速限/法限）
     engine = GameEngine(db_path="/tmp/linji_tests/test_rulings.db")
-    engine.execute_action("setup_attributes", {"name":"t","blood_points": 11, "speed_points": 8, "mana_points": 6})
+    engine.execute_action("setup_attributes", {"name":"t","blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(engine)
     _choose_region(engine, "扭曲都市")
     engine.state.relics = [Relic(name="无所求", effect="")]
     engine.event_pool.current = "祭坛"
     pool = engine.state.attribute_points
-    sp = engine.state.player.speed_limit
+    blood_before = engine.state.player.blood_limit
     engine.execute_action("resolve_event", {"event":"祭坛","option_id":2})  # 当前祭坛只有投资/拒绝两项
     assert engine.state.attribute_points == pool + 1, "无所求拒绝应+1属性点"
-    assert engine.state.player.speed_limit == sp, "属性点入池，不应直接加速限"
+    # Issue #150 P3：速度已退役——属性点只入池，不直接改面板。
+    assert engine.state.player.blood_limit == blood_before, "属性点入池，不应直接改面板"
     print(f"  ✓ 无所求：选拒绝类选项+1属性点(池{pool}→{engine.state.attribute_points})")
     print("  ✓ 剩余遗物测试通过")
 
@@ -877,7 +888,7 @@ def test_evolution_yuanchu():
     def mk_engine():
         engine = GameEngine(db_path="/tmp/linji_tests/test_rulings.db")
         engine.execute_action("setup_attributes", {
-            "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6
+            "name": "贾凡", "blood_points": 11,  "mana_points": 6
         })
         finish_initial_daowen(engine)
         # 裁定：原初X 借用池 = 轮回者当前持有的道纹，故须先给轮回者道纹
@@ -890,9 +901,9 @@ def test_evolution_yuanchu():
         return engine
 
     def mk_plight_monster(name="困境怪", hp=120, cur=30, atk=1, dw=None):
-        """困境怪：生命≤30% + 攻击力极低（2个困境信号）"""
+        """困境怪：生命≤30% + 攻击力极低（2个困境信号）；atk 即[法限]法力池。"""
         m = Entity(name=name, entity_type="怪物", blood_limit=hp, current_hp=cur,
-                   attack_count=2, attack_power=atk)
+                   mana_limit=atk, current_mana=atk)
         for n, x in (dw or []):
             m.dao_wen[n] = DaoWenInstance(
                 dao_wen=DaoWen(name=n, formula="", cost_type="代价", cost_formula="异变5X",
@@ -958,7 +969,7 @@ def test_evolution_yuanchu():
     assert not r7["success"], f"X=0应被拒绝: {r7}"
     # ---- 非法输入：非困境 → 拒绝 ----
     m_fine = Entity(name="满状态怪", entity_type="怪物", blood_limit=120, current_hp=120,
-                    attack_count=2, attack_power=10)
+                    )
     engine2.state.enemies.append(m_fine)
     r8 = engine2.execute_action("declare_evolution", {"monster": "满状态怪", "daowen": "必中", "x": 1})
     assert not r8["success"] and "未陷入困境" in r8["error"], f"非困境进化应被拒绝: {r8}"
@@ -968,7 +979,7 @@ def test_evolution_yuanchu():
     # ---- 6. 原始道纹真实计费，偏爱每回始另加法限等量异变；怪物不迷失 ----
     st = GameState()
     st.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
-                       speed_limit=8, current_speed=8)
+                       )
     m_act = mk_plight_monster(name="计费怪", hp=120, cur=120, atk=6, dw=[("全力", 3)])   # 2026-10-03：狂暴删除 → 全力
     st.enemies.append(m_act)
     combat = CombatEngine(st, DiceEngine()); combat.reset_monster_activation()
@@ -981,7 +992,7 @@ def test_evolution_yuanchu():
     # 越过旧迷失阈值仍可发动全力并攻击；回始遗物异变与道纹代价独立累计
     st2 = GameState()
     st2.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
-                        speed_limit=8, current_speed=8)
+                        )
     m_col = mk_plight_monster(name="自毁怪", hp=120, cur=120, atk=6, dw=[("全力", 3)])
     m_col.mutation_count = Entity.MUTATION_COLLAPSE_THRESHOLD - 15
     st2.enemies.append(m_col)
@@ -1001,7 +1012,7 @@ def test_evolution_yuanchu():
     # ---- 7. 借用道纹：原初门票与首次发动各付一次，持续期间不再计费 ----
     st3 = GameState()
     st3.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
-                        speed_limit=8, current_speed=8)
+                        )
     # 原初X 借用池 = 轮回者持有的道纹
     st3.player.dao_wen["必中"] = DaoWenInstance(
         dao_wen=DaoWen(name="必中", formula="", cost_type="消耗",
@@ -1036,7 +1047,7 @@ def test_evolution_plight_listing():
 
     engine = GameEngine(db_path="/tmp/linji_tests/test_rulings.db")
     engine.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6
     })
     finish_initial_daowen(engine)
     engine.combat.reset_monster_activation()
@@ -1044,7 +1055,7 @@ def test_evolution_plight_listing():
 
     # 困境怪：生命≤30%+攻击力极低（2信号），已持有狂暴2，异变10层
     m = Entity(name="困境怪", entity_type="怪物", blood_limit=120, current_hp=30,
-               attack_count=2, attack_power=1)
+               )
     m.dao_wen["狂暴"] = DaoWenInstance(
         dao_wen=DaoWen(name="狂暴", formula="", cost_type="代价", cost_formula="异变5X",
                        effect_formula="", is_monster_original=True), x_value=2)
@@ -1069,11 +1080,12 @@ def test_evolution_plight_listing():
           f"借用池由玩家道纹决定，怪物不受迷失X限制={info['max_x_by_mutation']}")
 
     # ---- 2. 边界：仅1个劣势信号 → 判定困境（裁定⑦：探针≥1） ----
-    m2 = Entity(name="半血怪", entity_type="怪物", blood_limit=120, current_hp=120,
-                attack_count=2, attack_power=1)  # 只有攻击力极低1个信号
+    # Issue #150 P3：「攻击力极低」信号随攻击面板退役——用现存的
+    # 「生命低于30%」作仅有的1个劣势信号（裁定⑦：≥1即困境）。
+    m2 = Entity(name="半血怪", entity_type="怪物", blood_limit=120, current_hp=30)
     engine2 = GameEngine(db_path="/tmp/linji_tests/test_rulings.db")
     engine2.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6
     })
     finish_initial_daowen(engine2)
     engine2.combat.reset_monster_activation()
@@ -1085,10 +1097,10 @@ def test_evolution_plight_listing():
     assert evo2["plight_monsters"][0]["monster"] == "半血怪"
     # 边界补充：0个信号（满状态）→ 不可用
     m2b = Entity(name="满状态怪", entity_type="怪物", blood_limit=120, current_hp=120,
-                 attack_count=2, attack_power=10)
+                 )
     engine2b = GameEngine(db_path="/tmp/linji_tests/test_rulings.db")
     engine2b.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6
     })
     finish_initial_daowen(engine2b)
     engine2b.combat.reset_monster_activation()
@@ -1102,16 +1114,16 @@ def test_evolution_plight_listing():
     # ---- 3. 边界：已进化过的怪物不再列出；死亡怪物不列出 ----
     engine3 = GameEngine(db_path="/tmp/linji_tests/test_rulings.db")
     engine3.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6
     })
     finish_initial_daowen(engine3)
     engine3.combat.reset_monster_activation()
     engine3.state.phase = "in_combat"
     m3 = Entity(name="已进化怪", entity_type="怪物", blood_limit=120, current_hp=30,
-                attack_count=2, attack_power=1)
+                )
     engine3.combat._monster_evolved.add(id(m3))
     m4 = Entity(name="死亡怪", entity_type="怪物", blood_limit=120, current_hp=0,
-                attack_count=2, attack_power=1)
+                )
     m4.is_alive = False
     engine3.state.enemies.extend([m3, m4])
     evo3 = next(a for a in engine3.get_available_actions()["actions"] if a.get("action_type") == "declare_evolution")
@@ -1135,9 +1147,9 @@ def test_original_daowen_only_charges_mutation_on_activation():
     from engine.dice import DiceEngine
 
     def mk(name, dw):
-        # 2026-09-16：怪物[法限]即法力池，法力同时就是[攻击力]。
+        # 2026-09-16：怪物[法限]即法力池（回始偏爱按法限等量给异变，断言里的 +N*mana_limit 即此）。
         m = Entity(name=name, entity_type="怪物", blood_limit=200, current_hp=200,
-                   attack_count=1, attack_power=5)
+                   mana_limit=10, current_mana=10)
         for n, x in dw:
             m.dao_wen[n] = DaoWenInstance(
                 dao_wen=DaoWen(name=n, formula="", cost_type="代价", cost_formula="异变5X",
@@ -1147,7 +1159,7 @@ def test_original_daowen_only_charges_mutation_on_activation():
     def mkbed(m):
         st = GameState()
         st.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
-                           speed_limit=8, current_speed=8)
+                           )
         st.enemies.append(m)
         c = CombatEngine(st, DiceEngine()); c.reset_monster_activation()
         return st, c
@@ -1211,7 +1223,7 @@ def test_consumable_mutation_wiring():
     def mk_engine(mut=0):
         engine = GameEngine(db_path="/tmp/linji_tests/test_rulings.db")
         engine.execute_action("setup_attributes", {
-            "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6
+            "name": "贾凡", "blood_points": 11,  "mana_points": 6
         })
         finish_initial_daowen(engine)
         engine.state.player.mutation_count = mut
@@ -1265,7 +1277,7 @@ def test_twisted_tool_library():
     def mk(region="扭曲都市"):
         engine = GameEngine(db_path="/tmp/linji_tests/test_rulings.db")
         engine.execute_action("setup_attributes", {
-            "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6
+            "name": "贾凡", "blood_points": 11,  "mana_points": 6
         })
         finish_initial_daowen(engine)
         _choose_region(engine, region)
@@ -1329,7 +1341,7 @@ def test_shuwu_codex_grants_20_shards():
     test_shuwu_option_ids_match_document_order）。
     """
     engine = GameEngine(db_path="/tmp/linji_tests/test_shuwu.db", rng_seed=7)
-    engine.execute_action("setup_attributes", {"name": "t", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+    engine.execute_action("setup_attributes", {"name": "t", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(engine)
     _choose_region(engine, "扭曲都市")
     held = list(engine.state.player.dao_wen.keys())
@@ -1356,7 +1368,7 @@ def test_shuwu_option_ids_match_document_order():
     assert options[1].startswith("阅读《禁忌法典》")
     assert options[2].startswith("阅读《自我剖析》")
     engine.execute_action("setup_attributes", {"name": "t", "blood_points": 11,
-                                               "speed_points": 8, "mana_points": 6})
+                                                "mana_points": 6})
     finish_initial_daowen(engine)
     engine.state.phase = "pre_battle"
     engine.event_pool.current = "遗忘书屋"

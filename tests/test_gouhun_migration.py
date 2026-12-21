@@ -37,11 +37,11 @@ def _give(ent, name):
 def _arena(entity_type="怪物"):
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=100, current_hp=100,
-                    mana_limit=50, current_mana=50, speed_limit=10, current_speed=5,
-                    attack_count=1, attack_power=1)
+                    mana_limit=50, current_mana=50,  
+                    )
     ent = Entity("E", entity_type, blood_limit=50, current_hp=50,
                  mana_limit=30, current_mana=20,
-                 attack_count=1, attack_power=1)
+                 )
     state.player = player
     state.enemies = [ent]
     return state, CombatEngine(state, DiceEngine()), player, ent
@@ -136,14 +136,14 @@ def test_resonance_conversion_uses_new_gouhun_edge():
     db = f"/tmp/linji_tests/test_gouhun_res_{os.getpid()}.db"
     e = GameEngine(db_path=db, rng_seed=7,
                    sealed_candidate_path=f"/tmp/linji_tests/test_gouhun_res_s_{os.getpid()}.json")
-    e.execute_action("setup_attributes", {"name": "白某", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+    e.execute_action("setup_attributes", {"name": "白某", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     e.execute_action("setup_choose_region", {"region": "乱葬岗"})
     e.state.phase = "in_combat"
     e.state.current_round = 2
     m = Entity(name="寄骨蝇", entity_type="怪物", blood_limit=200, current_hp=200,
-               attack_count=1, attack_power=12)
+               )
     _give(m, "勾魂")
     e.state.enemies.append(m)
 
@@ -154,7 +154,7 @@ def test_resonance_conversion_uses_new_gouhun_edge():
     assert r.get("success") is True, r
     assert "化尸" in m.dao_wen and "勾魂" not in m.dao_wen
     assert "化尸" in e.state.player.dao_wen, "施法者同时永久获得"
-    assert e.state.resonance["反转"] == 0, "真实转化照常消耗一次残韵"
+    assert e.state.resonance.get("反转", 0) == 0, "真实转化照常消耗一次残韵"
 
 
 def test_resonance_into_former_placeholder_now_grants_yapo():
@@ -172,7 +172,7 @@ def test_resonance_into_former_placeholder_now_grants_yapo():
     e = GameEngine(db_path=db, rng_seed=7,
                    sealed_candidate_path=f"/tmp/linji_tests/test_gouhun_slot_s_{os.getpid()}.json")
     e.execute_action("setup_attributes", {"name": "白某", "blood_points": 11,
-                                          "speed_points": 8, "mana_points": 6})
+                                           "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     e.execute_action("setup_choose_region", {"region": "乱葬岗"})
@@ -180,7 +180,7 @@ def test_resonance_into_former_placeholder_now_grants_yapo():
     e.state.current_round = 2
     p = e.state.player
     m = Entity(name="寄骨蝇", entity_type="怪物", blood_limit=200, current_hp=200,
-               attack_count=1, attack_power=12)
+               )
     _give(m, "必中")
     e.state.enemies.append(m)
 
@@ -189,7 +189,7 @@ def test_resonance_into_former_placeholder_now_grants_yapo():
                                            "resonance_type": "转换",
                                            "target_ref": "enemy:0"})
     assert r.get("success") is True, r
-    assert e.state.resonance.get("转换") == 0, "真实转化照常消耗残韵"
+    assert e.state.resonance.get("转换", 0) == 0, "真实转化照常消耗残韵"
     assert "压迫" in m.dao_wen and "必中" not in m.dao_wen, "怪物牌面应被改写为压迫"
     assert "压迫" in p.dao_wen, "施法者同时永久获得"
     assert RESERVED_SLOT not in m.dao_wen and RESERVED_SLOT not in p.dao_wen

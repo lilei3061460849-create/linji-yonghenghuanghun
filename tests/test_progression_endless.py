@@ -54,7 +54,7 @@ def _new_engine(sealed_path: Path, seed: int = 1,
                    sealed_candidate_path=str(sealed_path))
     e.execute_action("setup_attributes",
                      {"name": "测试者", "blood_points": 25 - speed_points - 6,
-                      "speed_points": speed_points, "mana_points": 6})
+                       "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     if not select_region:
@@ -188,7 +188,7 @@ def test_default_all_regions_when_progression_disabled(tmp_path):
 def test_first_seal_does_not_write_progression_segment(tmp_path):
     """首次通关一阶（无候选→直接封存）：开关关闭时持久文件不写 progression 段。"""
     sealed = tmp_path / "first_seal.json"
-    e = _new_engine(sealed, speed_points=8, region="扭曲都市")
+    e = _new_engine(sealed,  region="扭曲都市")
     r = _finish_seventh_no_candidate(e)
     assert r["result"]["final_crown"]["outcome"] == "sealed"
     data = json.loads(sealed.read_text(encoding="utf-8"))

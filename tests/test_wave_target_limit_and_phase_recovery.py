@@ -40,7 +40,7 @@ def _engine(tmp_path, seed: int = 20260822) -> GameEngine:
 
 def _full_setup(engine: GameEngine, region: str = "龙心谷") -> None:
     assert engine.execute_action("setup_attributes", {
-        "name": "测试", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "测试", "blood_points": 11,  "mana_points": 6,
     })["success"]
     assert finish_initial_daowen(engine)["success"]
     assert engine.execute_action("setup_choose_resonance", {"resonance_type": "反转"})["success"]
@@ -56,8 +56,8 @@ def _dw(entity: Entity, name: str, x: int = 1) -> None:
 def _controlled_combat(engine: GameEngine, monsters: list[Entity], *, attack_budget: bool = True) -> Entity:
     """attack_budget=False：怪物保持出厂 1 出手（发完一个道纹回合即尽），用于只验道纹的用例。"""
     player = Entity("轮回者", "轮回者", blood_limit=100, current_hp=100,
-                    mana_limit=100, current_mana=100, speed_limit=9, current_speed=9,
-                    attack_count=1, attack_power=2)
+                    mana_limit=100, current_mana=100,  
+                    )
     engine.state.player = player
     engine.state.friends = []
     engine.state.employees = []
@@ -81,7 +81,7 @@ def _magma_lizard() -> Entity:
     本文件只断言波及的目标数与阶段恢复，不断言怪物伤害。
     """
     m = Entity("熔岩蜥", "怪物", blood_limit=234, current_hp=234,
-               attack_count=3, attack_power=14)
+               mana_limit=14, current_mana=14)  # 法限14（道纹消耗X的法力池）
     _dw(m, "加害", 2)
     _dw(m, "狂暴", 3)
     _dw(m, "波及", 3)
@@ -89,8 +89,9 @@ def _magma_lizard() -> Entity:
 
 
 def _friend(name: str = "友军") -> Entity:
+    # 朋友也能支付【波及】的消耗X（法力池夹具）。
     return Entity(name, "朋友", blood_limit=40, current_hp=40,
-                  speed_limit=2, current_speed=2, attack_count=1, attack_power=1)
+                  mana_limit=10, current_mana=10)
 
 
 def _prepared_monster_option(engine: GameEngine, actor_ref: str = "enemy:0") -> tuple:
@@ -108,10 +109,8 @@ def _submission_for(actor: dict, option: dict | None = None) -> dict:
     目标类道纹必须带 target_ref，否则引擎以「目标不在prepare合法选项中」拒绝。
     """
     if option is None:
-        return {"actor_ref": actor["actor_ref"], "daowen": _legal_daowen(actor),
-                "attack_actions": []}
-    choice = {"actor_ref": actor["actor_ref"], "daowen": None,
-              "attack_actions": _attack_block(actor)}
+        return {"actor_ref": actor["actor_ref"], "daowen": _legal_daowen(actor)}
+    choice = {"actor_ref": actor["actor_ref"], "daowen": None}
     dao: dict = {"name": option["name"]}
     if option.get("requires_target") and option.get("target_options"):
         dao["target_ref"] = option["target_options"][0]["ref"]
@@ -121,8 +120,7 @@ def _submission_for(actor: dict, option: dict | None = None) -> dict:
     if option.get("target_submission") == "per_target":
         dao["targets"] = pick_wave_targets(option)
     choice["daowen"] = dao
-    # 交替出手：一次提交＝一个行动，发动道纹时不得再捆绑攻击组。
-    choice["attack_actions"] = []
+    # Issue #150 P3：独立普攻入口已删除——提交里不得出现 attack_actions 键。
     return choice
 
 
@@ -132,33 +130,23 @@ def _combat_prepared_actor(engine: GameEngine, actor_ref: str = "enemy:0") -> di
     return next(a for a in prepared["actors"] if a["actor_ref"] == actor_ref)
 
 
-def _decline(option) -> dict:
-    return {timing: {sp["spell_name"]: {"use": False} for sp in option.get("spell_options", {}).get(timing, [])}
-            for timing in ("before", "after")}
-
-
-def _attack_block(actor: dict) -> list[dict]:
-    tgt = actor["attack_target_options"][0]["ref"]
-    to = next(t for t in actor["attack_target_options"] if t["ref"] == tgt)
-    hits = [{"target_ref": tgt, "spell_choices": _decline(to)}
-            for _ in range(actor["base_hits_per_attack"])]
-    return [{"hits": hits} for _ in range(actor["base_attack_actions"])]
-
-
 def _legal_daowen(actor: dict) -> dict | None:
     if not actor["daowen_options"]:
         return None
-    # 2026-11-01：出生自带【透支】也在选项里；本文件要驱动【波及】。
-    chosen = next((o for o in actor["daowen_options"] if o["name"] == "波及"),
-                  actor["daowen_options"][0])
-    dao = {"name": chosen["name"],
-           "trigger_spell_choices": {h: {sp["spell_name"]: {"use": False} for sp in ss}
-                                     for h, ss in chosen.get("trigger_spell_options", {}).items()}}
-    if chosen["requires_target"]:
-        dao["target_ref"] = chosen["target_options"][0]["ref"]
-    if chosen.get("target_submission") == "per_target":
-        dao["targets"] = pick_wave_targets(chosen)
-    return dao
+    # 优先驱动【波及】（本文件的主题）；否则用引擎统一的合法提交拼装
+    # （daowen_choice_from 会按 extra_choice_schema 填显式附加选择，如明灭的遗物）。
+    if any(o["name"] == "波及" for o in actor["daowen_options"]):
+        chosen = next(o for o in actor["daowen_options"] if o["name"] == "波及")
+        dao = {"name": chosen["name"],
+               "trigger_spell_choices": {h: {sp["spell_name"]: {"use": False} for sp in ss}
+                                         for h, ss in chosen.get("trigger_spell_options", {}).items()}}
+        if chosen["requires_target"]:
+            dao["target_ref"] = chosen["target_options"][0]["ref"]
+        if chosen.get("target_submission") == "per_target":
+            dao["targets"] = pick_wave_targets(chosen)
+        return dao
+    from engine.monster_phase_submit import daowen_choice_from
+    return daowen_choice_from(actor)
 
 
 def _pass_player_priority(engine: GameEngine) -> None:
@@ -176,10 +164,10 @@ def _resolve_one_monster_action(engine: GameEngine, option: dict | None = None) 
 
 
 def _snapshot(e: GameEngine) -> dict:
-    """怪物阶段副作用快照：HP/速度/状态/碎片/round_used/事件流。"""
+    """怪物阶段副作用快照：HP/状态/碎片/round_used/事件流（速度字段已退役）。"""
     m = e.state.enemies[0]
     return {
-        "player": (e.state.player.current_hp, e.state.player.current_speed,
+        "player": (e.state.player.current_hp,
                    sorted(s.name for s in e.state.player.status_effects)),
         "friends": [(f.current_hp, sorted(s.name for s in f.status_effects))
                     for f in e.state.friends],
@@ -247,7 +235,7 @@ def test_wave_marks_exactly_x_targets(tmp_path):
     e = _engine(tmp_path)
     _full_setup(e)
     other = Entity("石背熊", "怪物", blood_limit=100, current_hp=100,
-                   attack_count=1, attack_power=3)
+                   )
     lizard = _magma_lizard()
     _dw(lizard, "波及", 2)  # 构造 候选4 > X=2
     _controlled_combat(e, [lizard, other])
@@ -265,7 +253,7 @@ def test_wave_marks_exactly_x_targets(tmp_path):
     # 交替出手：先结算波及使用者（一步一个行动者），再让另一只怪行动。
     ok = e.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"],
-        "choices": [{"actor_ref": "enemy:0", "daowen": dao, "attack_actions": []}]})
+        "choices": [{"actor_ref": "enemy:0", "daowen": dao}]})
     assert ok["success"], ok
     assert e.state.player.has_status("波及")
     assert e.state.friends[0].has_status("波及")
@@ -287,7 +275,7 @@ def test_wave_over_submit_rejected_and_rolled_back(tmp_path):
     e = _engine(tmp_path)
     _full_setup(e)
     other = Entity("石背熊", "怪物", blood_limit=100, current_hp=100,
-                   attack_count=1, attack_power=3)
+                   )
     lizard = _magma_lizard()
     _dw(lizard, "波及", 2)  # 候选4 > X=2，全量提交必然超X
     _controlled_combat(e, [lizard, other])
@@ -302,7 +290,7 @@ def test_wave_over_submit_rejected_and_rolled_back(tmp_path):
            "targets": [{"target_ref": t["ref"]} for t in option["wave_target_options"]]}
     bad = e.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"],
-        "choices": [{"actor_ref": "enemy:0", "daowen": dao, "attack_actions": []}]})
+        "choices": [{"actor_ref": "enemy:0", "daowen": dao}]})
     assert not bad["success"], bad
     assert "2个目标" in bad["error"], bad
     assert _snapshot(e) == before, "超提交被拒后必须零副作用"
@@ -319,9 +307,8 @@ def test_failed_resolve_stays_resubmittable_with_same_token(tmp_path):
     token = prepared["result"]["token"]
     before = _snapshot(e)
 
-    # 非法提交：裁定 B 后攻击组恒为 0 组，「攻击0＋道纹0」的空提交必被拒
-    # （旧口径「少交命中」已随攻击入口删除，等价迁移为空提交）。
-    bad_choice = {"actor_ref": actor["actor_ref"], "daowen": None, "attack_actions": []}
+    # 非法提交：独立普攻入口删除后，null「不发动道纹」（该怪有可支付道纹）必被拒。
+    bad_choice = {"actor_ref": actor["actor_ref"], "daowen": None}
     failed = e.execute_action("resolve_monster_phase",
                               {"token": token, "choices": [bad_choice]})
     assert failed["success"] is False
@@ -339,7 +326,7 @@ def test_failed_resolve_stays_resubmittable_with_same_token(tmp_path):
 
     # 关键：同一token修正后重交成功，回合推进
     good = {"actor_ref": actor["actor_ref"], "daowen": _legal_daowen(actor),
-            "attack_actions": []}
+}
     ok = e.execute_action("resolve_monster_phase",
                           {"token": token, "choices": [good]})
     assert ok["success"], ok
@@ -350,7 +337,7 @@ def test_failed_resolve_stays_resubmittable_with_same_token(tmp_path):
         ok2 = e.execute_action("resolve_monster_phase", {
             "token": prepared["result"]["token"],
             "choices": [{"actor_ref": actor["actor_ref"], "daowen": _legal_daowen(actor),
-                         "attack_actions": []}]})
+             }]})
         assert ok2["success"], ok2
     assert e.execute_action("round_end", {})["success"]
 
@@ -372,7 +359,7 @@ def test_stale_token_replay_returns_valid_token(tmp_path):
     ok = e.execute_action("resolve_monster_phase", {
         "token": stale["token"],
         "choices": [{"actor_ref": actor["actor_ref"], "daowen": _legal_daowen(actor),
-                     "attack_actions": []}]})
+         }]})
     assert ok["success"], ok
 
 
@@ -437,7 +424,7 @@ def test_use_daowen_schema_caps_wave_x_by_target_count(tmp_path):
 
     # 2怪+1友军：3个合法目标 → X上限=3（档位 1..3 都可发动）
     e.state.enemies.append(Entity("石背熊", "怪物", blood_limit=100, current_hp=100,
-                                  attack_count=1, attack_power=3))
+                                  ))
     e.state.friends.append(_friend("友军A"))
     action = _wave_use_daowen_schema(e)
     assert action["available"] is True
@@ -452,7 +439,7 @@ def test_player_wave_cast_at_schema_max_succeeds(tmp_path):
     player = _controlled_combat(e, [_magma_lizard()])
     _dw(player, "波及", 0)
     e.state.enemies.append(Entity("石背熊", "怪物", blood_limit=100, current_hp=100,
-                                  attack_count=1, attack_power=3))
+                                  ))
     player.current_mana = 100
 
     action = _wave_use_daowen_schema(e)
@@ -479,7 +466,7 @@ def test_wave_single_mark_gets_full_value(tmp_path):
     _full_setup(e)
     player = _controlled_combat(e, [_magma_lizard(),
                                     Entity("石背熊", "怪物", blood_limit=100, current_hp=100,
-                                           attack_count=1, attack_power=3)])
+                                           )])
     _dw(player, "波及", 0)
     _dw(player, "杀伐", 0)
     player.current_mana = 100
@@ -523,7 +510,7 @@ def test_commanded_wave_unavailable_when_targets_insufficient(tmp_path):
 
     # 补足目标（2怪+友军自身外的存活角色=3）→ available=True
     e.state.enemies.append(Entity("石背熊", "怪物", blood_limit=100, current_hp=100,
-                                  attack_count=1, attack_power=3))
+                                  ))
     action = _wave_use_daowen_schema(e, actor_ref="friend:0")
     assert action["available"] is True, action
 
@@ -535,7 +522,7 @@ def test_placeholder_ai_casts_wave_without_rejection(tmp_path):
     _full_setup(e)
     player = _controlled_combat(e, [_magma_lizard(),
                                     Entity("石背熊", "怪物", blood_limit=100, current_hp=100,
-                                           attack_count=1, attack_power=3)])
+                                           )])
     _dw(player, "波及", 0)
     for _innate in INNATE_DAOWEN:  # 先天道纹人人自带；本用例要「唯一道纹」=波及
         player.dao_wen.pop(_innate, None)
@@ -562,9 +549,11 @@ def test_monster_without_attack_targets_phase_still_settles(tmp_path):
     player = _controlled_combat(e, [_magma_lizard()])
     player.is_flying = True  # 怪物不飞行 → 选不中玩家 → 无合法攻击目标
     # 先天道纹出生自带且可支付，会让怪物永远有可选行动；
-    # 本用例要的是「没有任何可支付道纹」这一支，先摘掉全部先天道纹。
+    # 本用例要的是「没有任何可支付道纹」这一支：摘掉全部先天道纹并清空法力池
+    # （夹具怪带14法力，不清则后天道纹仍可支付）。
     for _innate in INNATE_DAOWEN:
         e.state.enemies[0].dao_wen.pop(_innate, None)
+    e.state.enemies[0].current_mana = 0
 
     prep = e.execute_action("prepare_monster_phase", {})
     # 怪物没有任何合法行动（无攻击目标、需目标道纹也无目标）时，prepare按【跳过】
@@ -573,7 +562,8 @@ def test_monster_without_attack_targets_phase_still_settles(tmp_path):
     assert prep.get("skipped") is True, prep
     assert prep["result"]["actors"] == [], prep["result"]
     reasons = {entry["actor_ref"]: entry["reason"] for entry in prep["result"]["skipped"]}
-    assert reasons.get("enemy:0") == "没有可支付的道纹或合法攻击目标", reasons
+    # Issue #150 P3：攻击目标义务已随独立普攻入口删除，跳过理由只剩「没有可支付的道纹」。
+    assert reasons.get("enemy:0") == "没有可支付的道纹", reasons
     # 跳过不卡死：轮回者交出优先权后轮次可以正常回终。
     _pass_player_priority(e)
     ended = e.execute_action("round_end", {})

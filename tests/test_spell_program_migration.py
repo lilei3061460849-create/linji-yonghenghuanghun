@@ -118,6 +118,7 @@ def test_each_builtin_runs_through_program_cursor(name, monkeypatch):
     from engine.spell_execution import SpellCastRequest, SpellExecution, StepRequest
     from engine.spell_dsl import iter_action_steps
     engine, player, enemy = _engine()
+    enemy.mana_limit = 10  # 徒劳无功的循环停止条件按「敌方法限余量」判定，需正法限
     flow = engine.combat.SPELL_FLOWS[name]
     definition = engine.combat._spell_definition_from_flow(name, flow, flow["trigger"])
     for daowen in definition.required_daowen:

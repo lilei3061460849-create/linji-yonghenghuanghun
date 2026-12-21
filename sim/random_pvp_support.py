@@ -58,7 +58,7 @@ def create_random_character(
     setup = _require_success(engine.execute_action("setup_attributes", {
         "name": name,
         "blood_points": blood_points,
-        "speed_points": speed_points,
+        
         "mana_points": mana_points,
     }), f"{name}属性分配")
 
@@ -122,7 +122,7 @@ def create_random_character(
         "stats": {
             "blood_limit": player.blood_limit,
             "mana_limit": player.mana_limit,
-            "speed_limit": player.speed_limit,
+            
             "action_count": player.action_count,
         },
         "relic": relic_name,

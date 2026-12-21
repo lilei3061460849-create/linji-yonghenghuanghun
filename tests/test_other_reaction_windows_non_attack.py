@@ -28,7 +28,7 @@ def _state(player_mana: int = 20) -> tuple[GameState, CombatEngine, Entity, Enti
     state = GameState(phase="in_combat", combat_subphase="player_actions", current_round=1)
     player = Entity("玄夜", "轮回者", blood_limit=100, current_hp=100,
                     mana_limit=20, current_mana=player_mana)
-    enemy = Entity("靶怪", "怪物", blood_limit=100, current_hp=100, attack_power=3)
+    enemy = Entity("靶怪", "怪物", blood_limit=100, current_hp=100)
     state.player = player
     state.enemies = [enemy]
     return state, CombatEngine(state, DiceEngine()), player, enemy
@@ -134,7 +134,8 @@ def test_windows_do_not_double_fire_on_attack():
         "after": {"再生-失去生命后": {"use": True,
                                 "steps": [{"x": 1, "target_ref": "player:0", }]}},
     }
-    res = combat.resolve_attack(enemy, player, spell_choices=spell_choices, entity_refs=refs)
+    res = combat.resolve_attack(enemy, player, allocated_damage=8,
+                                 spell_choices=spell_choices, entity_refs=refs)
     # 窗口结算了一次生生不息。
     window_fired = any(
         lg.get("spell") == "再生-失去生命后" and lg.get("execution")
@@ -152,34 +153,21 @@ def _duel_state(enemy_speed: int):
     player = Entity("玄夜", "轮回者", blood_limit=100, current_hp=100,
                     mana_limit=20, current_mana=20)
     enemy = Entity("靶怪", "怪物", blood_limit=100, current_hp=100,
-                   attack_power=3, speed_limit=enemy_speed, current_speed=enemy_speed)
+                    )
     state.player = player
     state.enemies = [enemy]
     return state, CombatEngine(state, DiceEngine()), player, enemy
 
 
-def test_reaction_spell_counter_does_not_consume_speed():
-    """回合外反应道纹正常结算并造成伤害。"""
+def test_reaction_spell_counter_lands_and_deals_damage():
+    """回合外反应道纹正常结算并造成伤害（速度字段已退役，不再有速度侧效果）。"""
     _, combat, player, enemy = _duel_state(enemy_speed=5)
-    _add_spell(player, "杀伐", "受到伤害前", "发动杀伐 X于攻击者")
-    speed_before, hp_before = enemy.current_speed, enemy.current_hp
-
-    combat._apply_hostile_damage(player, 8, source=enemy, ctx=_daowen_ctx(enemy, player))
-
-    assert enemy.current_speed == speed_before
-    assert enemy.current_hp < hp_before, "反应道纹应正常结算并造成伤害"
-
-
-def test_reaction_spell_counter_lands_when_target_has_no_speed():
-    """无速度与有速度采用同一结算：反应道纹正常落地且不扣速度。"""
-    _, combat, player, enemy = _duel_state(enemy_speed=0)
     _add_spell(player, "杀伐", "受到伤害前", "发动杀伐 X于攻击者")
     hp_before = enemy.current_hp
 
     combat._apply_hostile_damage(player, 8, source=enemy, ctx=_daowen_ctx(enemy, player))
 
-    assert enemy.current_speed == 0
-    assert enemy.current_hp < hp_before, "反应道纹应照常造成伤害"
+    assert enemy.current_hp < hp_before, "反应道纹应正常结算并造成伤害"
 
 
 def test_automatic_reaction_credits_its_holder():

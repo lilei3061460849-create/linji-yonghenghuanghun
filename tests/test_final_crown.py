@@ -27,7 +27,7 @@ def _engine(tmp_path, suffix: str = "crown") -> GameEngine:
                    sealed_candidate_path=str(tmp_path / f"{suffix}.json"),
                    rng_seed=7)
     assert e.execute_action("setup_attributes", {
-        "name": "持冠者", "blood_points": 11, "speed_points": 8, "mana_points": 6})["success"]
+        "name": "持冠者", "blood_points": 11,  "mana_points": 6})["success"]
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": "龙心谷"})

@@ -35,7 +35,7 @@ EXP_MANA = _MANA_P // 2         # 3
 def _engine(suffix: str) -> GameEngine:
     engine = GameEngine(db_path=f"data/test_playthrough_{suffix}.db", rng_seed=1)
     engine.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6,
     })
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
@@ -90,12 +90,8 @@ def _resolve_prepared_monsters(engine: GameEngine, daowen_name: str | None = Non
         if dao is None and actor["daowen_options"]:
             from engine.monster_phase_submit import daowen_choice_from
             dao = daowen_choice_from(actor)
-        attacks = [{"hits": [{"target_ref": "player:0",   "spell_choices": {"before": {}, "after": {}}}
-                              for _ in range(actor["base_hits_per_attack"])]}
-                   for _ in range(actor["base_attack_actions"])]
-        # 交替出手：一次提交＝一个行动；发道纹时不捆绑攻击组。
-        choices.append({"actor_ref": actor["actor_ref"], "daowen": dao,
-                        "attack_actions": [] if dao is not None else attacks})
+        # 单槽＝一个道纹；独立攻击入口已删除（Issue #150 P3），不再捆绑攻击组。
+        choices.append({"actor_ref": actor["actor_ref"], "daowen": dao})
     return engine.execute_action("resolve_monster_phase", {
         "token": prepared["result"]["token"], "choices": choices,
     })
@@ -116,8 +112,8 @@ def test_resonance_on_enemy_grants_dest_and_rewrites_next_activation():
     engine.state.resonance["反转"] = 1
     engine.execute_action("battle_start", {})
     monster = Entity(name="通缉犯", entity_type="怪物", blood_limit=80, current_hp=80,
-                     attack_count=1, attack_power=5, mana_limit=11, current_mana=11,
-                     speed_limit=4, current_speed=4)
+                       mana_limit=11, current_mana=11,
+                     )
     _give_daowen(monster, "脆弱", x=1)
     monster._had_monster_daowen = True
     _put_enemy(engine, monster)
@@ -131,7 +127,7 @@ def test_resonance_on_enemy_grants_dest_and_rewrites_next_activation():
     assert "破碎" in engine.state.player.dao_wen
     assert "脆弱" not in monster.dao_wen
     assert "破碎" in monster.dao_wen
-    assert engine.state.resonance["反转"] == 0
+    assert engine.state.resonance.get("反转", 0) == 0
 
     finish_round(engine)
     begin_round(engine)
@@ -146,8 +142,6 @@ def test_resonance_on_enemy_grants_dest_and_rewrites_next_activation():
             "actor_ref": actor["actor_ref"],
             "daowen": {"name": "破碎", "target_ref": "player:0",
                          "trigger_spell_choices": {}},
-            # 交替出手：一次提交＝一个行动，发道纹时不再捆绑攻击组。
-            "attack_actions": [],
         }],
     })
     assert phase["success"], phase
@@ -166,7 +160,7 @@ def test_resonance_no_duplicate_when_caster_already_owns_dest():
     _give_daowen(engine.state.player, "破碎")
     engine.execute_action("battle_start", {})
     monster = Entity(name="唯一全力", entity_type="怪物", blood_limit=80, current_hp=80,
-                     attack_count=1, attack_power=4)
+                     )
     _give_daowen(monster, "脆弱", x=1)
     _give_daowen(monster, "脆弱", x=1)
     monster._had_monster_daowen = True
@@ -189,7 +183,7 @@ def test_resonance_fails_without_holder_or_stock():
     engine.state.resonance["反转"] = 1
     engine.execute_action("battle_start", {})
     monster = Entity(name="白板怪", entity_type="怪物", blood_limit=50, current_hp=50,
-                     attack_count=1, attack_power=1)
+                     )
     _put_enemy(engine, monster)
     begin_round(engine)
 
@@ -224,7 +218,7 @@ def test_zhesu_overflow_survives_first_round_start():
     """
     engine = _engine("mana_happy")
     p = engine.state.player
-    assert p.mana_limit == EXP_MANA and p.speed_limit == EXP_SPEED
+    assert p.mana_limit == EXP_MANA
     engine.execute_action("battle_start", {"relic_choices": {}})
     assert p.current_mana == EXP_MANA
     p.spend_mana(2)
@@ -255,7 +249,6 @@ def test_no_zhesu_means_no_bonus_mana():
     p = engine.state.player
     engine.execute_action("battle_start", {})
     assert p.current_mana == p.mana_limit == EXP_MANA
-    assert p.current_speed == EXP_SPEED
 
 
 def test_shouyedeng_bonus_is_its_own_slice():
@@ -317,7 +310,7 @@ def test_borrowed_shaifa_fires_in_monster_phase():
     # 2026-09-16：怪物[法力]即[攻击力]。杀伐2 需 2 点法力，故给足 2 点——
     # 引擎先结算道纹、后结算普攻，花光这 2 点后普攻为 0，总伤害仍只等于杀伐的 X²。
     monster = Entity(name="困境怪", entity_type="怪物", blood_limit=120, current_hp=30,
-                     attack_count=1, attack_power=0, mana_limit=2, current_mana=2)
+                       mana_limit=2, current_mana=2)
     _put_enemy(engine, monster)
     _advance_to_active_round(engine)
     ev = engine.execute_action("declare_evolution", {
@@ -346,7 +339,7 @@ def test_borrowed_shaifa_x1_deals_two():
     # 引擎先结算道纹、后结算普攻，花光这 2 点后普攻为 0，总伤害仍只等于杀伐的 X²。
     # 杀伐X=1 只需 1 点法力；给 2 点的话放完还剩 1 点、普攻会多打 1 点，断言就会差 1。
     monster = Entity(name="困境怪", entity_type="怪物", blood_limit=120, current_hp=30,
-                     attack_count=1, attack_power=0, mana_limit=1, current_mana=1)
+                       mana_limit=1, current_mana=1)
     _put_enemy(engine, monster)
     _advance_to_active_round(engine)
     assert engine.execute_action("declare_evolution", {
@@ -363,7 +356,7 @@ def test_unevolved_monster_does_not_cast_shaifa():
     engine = _engine("evo_invalid")
     engine.execute_action("battle_start", {})
     monster = Entity(name="普通怪", entity_type="怪物", blood_limit=80, current_hp=80,
-                     attack_count=1, attack_power=0)
+                     )
     # 零法力仍能支付生命发动明灭，不能空交；但不能借用玩家的杀伐。
     _put_enemy(engine, monster)
     _advance_to_active_round(engine)

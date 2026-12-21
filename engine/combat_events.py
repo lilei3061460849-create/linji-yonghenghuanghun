@@ -105,6 +105,9 @@ class _StateEventObserver:
         ref = _ENGINE_REFS.get(self._engine_id)
         engine = ref() if ref is not None else None
         if engine is not None:
+            # 晚注册（读档/define_resource）与测试清理都可能改过登记处：
+            # 分发前先按 version 同步本引擎总线，保证唯一分发点拿到最新监听。
+            engine.sync_mechanism_bus()
             engine.mechanism_bus.dispatch(event, engine,
                                           target=raw_target, actor=raw_actor)
 

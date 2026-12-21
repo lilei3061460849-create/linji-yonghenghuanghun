@@ -107,9 +107,9 @@ class TriggerBus:
 
     - 只分发"有订阅者的事件类型"；无订阅者时 dispatch 立即返回，行为零变化。
     - 分发是同步的：与现有内联机制代码的时间顺序语义一致。
-    - MVP 生产代码没有任何事件订阅者（【加害】走相位路径）；接入点是
-      CombatEngine._emit。经 state.emit_combat_event 直发的 HEAL_APPLIED 等
-      尚未接入总线，属于后续迁移阶段（见审计报告 Phase 1）。
+    - 监听表以 MECHANISMS 登记处为唯一事实源：CombatEngine 在每次分发前
+      按登记处 version 重建（`replace_all`），晚注册的自定义事件型资源与
+      测试清理（unregister）都会在下一次分发时生效。
     """
 
     def __init__(self):
@@ -123,6 +123,12 @@ class TriggerBus:
         if mechanism not in listeners:
             listeners.append(mechanism)
             listeners.sort(key=lambda m: m.priority)
+
+    def replace_all(self, mechanisms) -> None:
+        """用登记处的事件机制集合整体重建监听表（登记处是唯一事实源）。"""
+        self._listeners.clear()
+        for mechanism in mechanisms:
+            self.register(mechanism)
 
     def unregister(self, mechanism) -> None:
         listeners = self._listeners.get(mechanism.when.key)

@@ -12,13 +12,13 @@ def _engine():
     engine = GameEngine(autosave=False)
     player = Entity(
         "轮回者", "轮回者", blood_limit=200, current_hp=200,
-        mana_limit=200, current_mana=200, speed_limit=4, current_speed=4,
-        attack_count=2, attack_power=4,
+        mana_limit=200, current_mana=200,  
+         
     )
     monster = Entity(
         "靶怪", "怪物", blood_limit=100, current_hp=100,
-        mana_limit=50, current_mana=50, speed_limit=2, current_speed=2,
-        attack_count=1, attack_power=3,
+        mana_limit=50, current_mana=50,  
+         
     )
     engine.state.player = player
     engine.state.friends = []
@@ -188,7 +188,7 @@ def test_blocked_player_has_no_action_or_round_cooldown_tick():
 def test_dameng_after_blocked_normal_round_is_independent():
     engine, player, _ = _engine()
     target = Entity("持灯轮回者", "轮回者", blood_limit=100, current_hp=100,
-                    mana_limit=100, current_mana=0, speed_limit=3, current_speed=3)
+                    mana_limit=100, current_mana=0, )
     engine.state.enemies = [target]
     engine.state.opponent_relics = [Relic("守夜灯", "每经历一个回合获得当前世界回合数的法力")]
     _give(player, "沉溺")
@@ -218,7 +218,7 @@ def test_dameng_extra_rounds_consume_blocks_before_any_round_settlement():
     engine, player, _ = _engine()
     target = Entity(
         "持灯轮回者", "轮回者", blood_limit=100, current_hp=100,
-        mana_limit=100, current_mana=0, speed_limit=3, current_speed=3,
+        mana_limit=100, current_mana=0,  
     )
     engine.state.enemies = [target]
     engine.state.opponent_relics = [

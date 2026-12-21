@@ -47,7 +47,7 @@ def consume_tool(combat, item, params, actor, opponents):
     aid_status = None
     if name == "急救箱":
         negative = [s for s in player.status_effects
-                    if s.remaining_rounds > 0 or s.name in ("坏死", "退化", "伤痕", "畸变", "蒙蔽")]
+                    if s.remaining_rounds > 0 or s.name in ("坏死", "退化", "伤痕", "蒙蔽")]
         selected = params.get("remove_status")
         if negative:
             if not isinstance(selected, str) or selected not in [s.name for s in negative]:
@@ -436,7 +436,7 @@ def consume_wing(combat, item, params, actor):
 
 # Selection policy only. Execution has no new round/cooldown/use-limit rule.
 # Unknown/custom/DM/pre-battle resources are deliberately not guessed at.
-_AID_DEBUFFS = frozenset({"坏死", "勾魂", "退化", "伤痕", "畸变", "蒙蔽", "束缚",
+_AID_DEBUFFS = frozenset({"坏死", "勾魂", "退化", "伤痕", "蒙蔽", "束缚",
                          "弱化", "干扰", "手雷减攻", "加害", "大梦"})
 
 
@@ -569,7 +569,8 @@ def auto_use_consumables(combat, actor, opponents=None, *, submitter_ref: str = 
             bool(event.get("selection_occurred")) for event in action_events)
         if result and result.get("success"):
             if actual_selection_count:
-                combat.commit_selections(actor, selections[:actual_selection_count])
+                combat.commit_actual_selections(
+                    actor, selections, actual_selection_count)
             if action_events:
                 detail = result.get("result")
                 if isinstance(detail, dict):

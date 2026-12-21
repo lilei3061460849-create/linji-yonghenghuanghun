@@ -38,7 +38,7 @@ DATE_TAG = "2026-08-26"
 
 RESOURCE_KEYS = ["hp", "bl", "shards", "fake_shards", "relics_n", "consumables_n",
                  "resonance_total", "spells_n", "daowen_n", "attribute_points",
-                 "mana_limit", "speed_limit"]
+                 "mana_limit"]  # speed_limit 已随 Issue #150 P3 退役删除
 
 
 def _snapshot(e) -> dict:
@@ -47,7 +47,7 @@ def _snapshot(e) -> dict:
     return {
         "battle": st.current_battle,
         "hp": p.current_hp if p else 0, "bl": p.blood_limit if p else 0,
-        "mana_limit": p.mana_limit if p else 0, "speed_limit": p.speed_limit if p else 0,
+        "mana_limit": p.mana_limit if p else 0, 
         "shards": st.shards, "fake_shards": st.fake_shards,
         "relics_n": len(st.relics), "consumables_n": len(st.consumables),
         "resonance_total": sum(st.resonance.values()),
@@ -156,7 +156,7 @@ def run_batch(runs: int, policy: str, seed_base: int, battles: int = 7):
             bl.GameEngine = factory
             r = bl.play(starter="杀伐", learn=["庇护", "再生"], region="扭曲都市",
                         seed=seed_base + i * 7919, battles=battles,
-                        attrs={"blood_points": 6, "speed_points": 8, "mana_points": 10},
+                        attrs={"blood_points": 6,  "mana_points": 10},
                         resonance="反转")
             e = e_holder.get("e")
             chars.append({
@@ -186,7 +186,7 @@ def causal_contrast(runs: int, seed_base: int = 30303030) -> dict:
         for i in range(runs):
             r = bl.play(starter="杀伐", learn=["庇护", "再生"], region="扭曲都市",
                         seed=seed_base + i * 7919, battles=7, policy=policy,
-                        attrs={"blood_points": 6, "speed_points": 8, "mana_points": 10},
+                        attrs={"blood_points": 6,  "mana_points": 10},
                         resonance="反转")
             if not r.get("invalid") and not bl._skip_resource_timeout(r, context=__name__):
                 out.append(r.get("cleared", 0))

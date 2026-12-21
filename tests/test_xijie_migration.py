@@ -34,7 +34,7 @@ COMBAT_SOURCE = (ROOT / "engine" / "combat.py").read_text(encoding="utf-8") + ""
 def _arena(player_hp=100, player_shards=0):
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=100, current_hp=player_hp,
-                    mana_limit=50, current_mana=50, speed_limit=10, current_speed=5)
+                    mana_limit=50, current_mana=50, )
     enemy = Entity("M", "怪物", blood_limit=100, current_hp=100, shards=0, fake_shards=0)
     state.player = player
     state.shards = player_shards
@@ -227,7 +227,7 @@ def test_xijie_steal_then_kill_death_chain():
     from engine.models import Relic
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=100, current_hp=100,
-                    mana_limit=50, current_mana=50, speed_limit=20, current_speed=5)
+                    mana_limit=50, current_mana=50, )
     enemy = Entity("M", "怪物", blood_limit=10, current_hp=10, shards=8, fake_shards=0)
     player.add_status(StatusEffect(name="洗劫", remaining_rounds=-1, value=2, source="x"))
     state.player = player
@@ -264,7 +264,7 @@ def test_xijie_multi_enemies_each_steals_independently():
     """多个敌人各自持碎片：对每个目标造成伤害时，夺取量独立计算。"""
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=100, current_hp=100,
-                    mana_limit=50, current_mana=50, speed_limit=10, current_speed=5)
+                    mana_limit=50, current_mana=50, )
     e1 = Entity("E1", "怪物", blood_limit=50, current_hp=50, shards=10)
     e2 = Entity("E2", "怪物", blood_limit=50, current_hp=50, shards=3)
     e3 = Entity("E3", "怪物", blood_limit=50, current_hp=50, shards=0)
@@ -290,8 +290,6 @@ def test_xijie_zero_attack_power_damage_still_steals_when_overkill():
     """攻击力 0 但伤害来自道纹/法术时：只要实伤>0 就按实伤夺碎片。"""
     state, combat, player, enemy = _arena()
     enemy.shards = 12
-    player.attack_power = 0
-    player.attack_count = 0
     player.add_status(StatusEffect(name="洗劫", remaining_rounds=-1, value=2, source="x"))
     detail = _damage(combat, player, enemy, 7)   # 非普攻路径，7 点实伤
     assert detail["actual_damage"] == 7

@@ -9,7 +9,7 @@ from tests.setup_support import finish_initial_daowen
 def _engine(seed=31):
     e = GameEngine(db_path=tempfile.mktemp(suffix=".db"), rng_seed=seed)
     e.execute_action("setup_attributes", {
-        "name": "甲", "blood_points": 7, "speed_points": 8, "mana_points": 10})
+        "name": "甲", "blood_points": 7,  "mana_points": 10})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": "扭曲都市"})
@@ -156,7 +156,7 @@ def test_non_monster_debt_threshold_causes_death_not_kill_reward():
     """朋友触及动态还债线时被吞噬离场，不按普通击杀结算。"""
     e = _engine(seed=34)
     ally = Entity("欠债朋友", "朋友", blood_limit=30, current_hp=30,
-                  attack_count=1, attack_power=1, shards=-10)
+                    shards=-10)
     e.state.friends.append(ally)
     results = e.combat.settle_victory_paths()
     assert not ally.is_alive

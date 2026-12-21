@@ -74,8 +74,8 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         "target_heal", "heal_percent", "mutation_reduction",
         "target_shield", "shield_drain", "extend_duration", "tamper_activations",
         "blood_limit_reduction", "hp_reduction", "blood_limit_increase", "blood_limit_penalty",
-        "attack_boost", "attack_reduction",
-        "self_attack_count", "invalid_damage_hits",
+        "attack_reduction",
+        "invalid_damage_hits",
     )
     
     def __init__(self, state: GameState, dice: DiceEngine):
@@ -84,8 +84,8 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         self.combat_log: list[dict] = []  # 完整战斗日志
         self.hook_manager = CombatHookManager()
         self.mechanism_bus = TriggerBus()
-        for mechanism in MECHANISMS.event_mechanisms():
-            self.mechanism_bus.register(mechanism)
+        self._mechanism_bus_version = -1
+        self.sync_mechanism_bus()
         # 唯一事件分发点：本引擎作为 GameState 的事件观察者，所有经
         # state.emit_combat_event 发出的事件（_emit 的三种 + apply_heal 的
         # HEAL_APPLIED）统一进入 TriggerBus，杜绝双发路径。
@@ -171,6 +171,19 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
     def event_stream(self) -> list[CombatEvent]:
         """战斗事件流（“发生了什么”）。事实源在 state 上，随存档一起走。"""
         return self.state.combat_events
+
+    def sync_mechanism_bus(self) -> None:
+        """按 MECHANISMS 登记处重建事件总线（登记处 version 变化时才动手）。
+
+        自定义事件型资源可能在引擎创建之后才注册（读档 restore_specs、
+        define_resource），晚注册的机制必须进入本引擎的分发链；测试清理
+        （unregister）也经此反映为监听移除，防止已注销机制继续触发。
+        """
+        version = MECHANISMS.version
+        if version == getattr(self, "_mechanism_bus_version", -1):
+            return
+        self.mechanism_bus.replace_all(MECHANISMS.event_mechanisms())
+        self._mechanism_bus_version = version
 
     def _emit(self, event_type: CombatEventType, *, actor=None, target=None,
               ctx: Optional[EffectContext | dict] = None, **data) -> CombatEvent:

@@ -32,7 +32,7 @@ def _engine(tmp_path):
     e = GameEngine(db_path=str(tmp_path / "t.db"), rng_seed=7,
                    sealed_candidate_path=str(tmp_path / "s.json"))
     e.execute_action("setup_attributes", {
-        "name": "守夜者", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+        "name": "守夜者", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)  # 开局：杀伐
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     e.execute_action("setup_choose_region", {"region": "扭曲都市"})
@@ -69,8 +69,7 @@ def _monster_phase_submit(e, hit_damages=(3, 0)):
     choice = {"actor_ref": actor["actor_ref"],
               "daowen": {"name": "阴阳", "x": len(hits), "hit_damages": hits,
 
-                         "trigger_spell_choices": {}, "target_ref": "player:0"},
-              "attack_actions": []}
+                         "trigger_spell_choices": {}, "target_ref": "player:0"}}
     return prepared, choice
 
 

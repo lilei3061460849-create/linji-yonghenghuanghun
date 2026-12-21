@@ -47,7 +47,7 @@ def _sandbox(tmp: Path) -> GameEngine:
     e = GameEngine(db_path=str(tmp / "d.db"), save_dir=str(tmp),
                    sealed_candidate_path=str(tmp / "x.json"), rng_seed=7)
     assert e.execute_action("setup_attributes", {
-        "name": "甲", "blood_points": 11, "speed_points": 8, "mana_points": 6})["success"]
+        "name": "甲", "blood_points": 11,  "mana_points": 6})["success"]
     assert finish_initial_daowen(e)["success"]
     assert e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})["success"]
     assert e.execute_action("setup_choose_region", {"region": "扭曲都市"})["success"]
@@ -57,11 +57,9 @@ def _sandbox(tmp: Path) -> GameEngine:
     p = e.state.player
     p.blood_limit, p.current_hp = 400, 200
     p.mana_limit, p.current_mana = 60, 55
-    p.speed_limit, p.current_speed = 5, 5
     p.shield = 0
     en = e.state.enemies[0]
     en.blood_limit, en.current_hp = 3000, 3000
-    en.speed_limit, en.current_speed = 3, 3
     en.mana_limit, en.current_mana = 20, 20
     en.shield = 0
     en.dao_wen = {}
@@ -71,7 +69,7 @@ def _sandbox(tmp: Path) -> GameEngine:
 
 def _add_friend(e: GameEngine, name: str = "乙") -> Entity:
     f = Entity(name=name, entity_type="朋友", blood_limit=54, current_hp=54,
-               mana_limit=10, current_mana=10, speed_limit=2, current_speed=2)
+               mana_limit=10, current_mana=10, )
     f.is_alive = True
     e.state.friends.append(f)
     return f

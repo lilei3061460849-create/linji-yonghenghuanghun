@@ -27,7 +27,7 @@ def test_purification_requires_owned_cost_and_cannot_inflate(kind, attr):
     e = _engine("latest_" + kind)
     _give(e.state.player, "净化")
     m = _monster(e, "靶", hp=100)
-    m.current_speed = m.speed_limit = 10
+    m.mana_limit = 10; m.current_mana = 10  # 法限/枯竭代价需真实法限容器才可记层
     before = getattr(m, attr)
     # X 是总层数上限，实际选择的层数不得超过目标持有量，因此显式写2层。
     params = {"daowen_name": "净化", "x": 3, "target": m.name,
@@ -123,7 +123,7 @@ def test_dianjin_ally_purification_amnesia_loop_is_blocked():
     for name in ("杀伐", "点金"):
         _give(p, name)
     ally = Entity("净化者", "朋友", blood_limit=120, current_hp=120,
-                  mana_limit=80, current_mana=80, speed_limit=4, current_speed=4)
+                  mana_limit=80, current_mana=80, )
     ally.add_status(StatusEffect("疯狂", -1, value=6))
     _give(ally, "净化")
     e.state.friends = [ally]

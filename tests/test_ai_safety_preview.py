@@ -35,7 +35,7 @@ def _arena(region="扭曲都市"):
     e = GameEngine(db_path=os.path.join(tempfile.mkdtemp(prefix="prev"), "g.db"),
                    rng_seed=1, save_dir=tempfile.mkdtemp(prefix="prev2"))
     e.execute_action("setup_attributes", {"name": "顾衡", "blood_points": 7,
-                                          "speed_points": 8, "mana_points": 10})
+                                           "mana_points": 10})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": region})
@@ -54,7 +54,7 @@ def _give(e, name, x=0):
 def _enemy(name, hp, bl=None, atk=1, ap=5, baolie=False):
     """敌方怪物。baolie 参数已废弃（2026-10-03 删【爆裂】），保留仅为调用签名兼容。"""
     return Entity(name, "怪物", blood_limit=bl if bl is not None else hp,
-                  current_hp=hp, attack_count=atk, attack_power=ap)
+                  current_hp=hp, )
 
 
 def _lethal_consumable(e, mutation=46):
@@ -76,8 +76,6 @@ def _ai_ready(e, player_hp, player_mana, daowen, enemies):
     p.blood_limit = 100
     p.current_mana = player_mana
     p.mana_limit = player_mana
-    p.current_speed = 8
-    p.speed_limit = 8
     for name, x in daowen.items():
         _give(e, name, x)
     e.state.enemies = enemies
@@ -206,7 +204,7 @@ def test_preview_restores_all_state():
         # restore 会替换实体对象：必须每次从 state 重读，不得持有旧引用
         pp = e.state.player
         return {
-            "hp": pp.current_hp, "mana": pp.current_mana, "speed": pp.current_speed,
+            "hp": pp.current_hp, "mana": pp.current_mana,
             "shards": e.state.shards,
             "enemy_hp": [m.current_hp for m in e.state.enemies],
             "events": len(e.state.combat_events),

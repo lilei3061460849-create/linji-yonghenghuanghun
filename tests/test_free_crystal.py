@@ -30,7 +30,7 @@ def _engine(tmp_path) -> GameEngine:
 
 def _battle_state(engine: GameEngine, player_hp: int = 60) -> Entity:
     player = Entity("测试者", "轮回者", blood_limit=player_hp, current_hp=player_hp,
-                    speed_limit=10, current_speed=10, mana_limit=12, current_mana=12)
+                      mana_limit=12, current_mana=12)
     engine.state.player = player
     engine.state.phase = "in_combat"
     engine.state.combat_subphase = "player_actions"
@@ -60,7 +60,7 @@ def test_mediocrity_drops_free_crystal_with_new_effect(tmp_path):
     engine = _engine(tmp_path)
     _battle_state(engine)
     monster = Entity("血肉巨囊", "怪物", blood_limit=100, current_hp=100,
-                     attack_count=1, attack_power=1)
+                     )
     engine.state.enemies.append(monster)
 
     effects = engine.combat._apply_mediocrity(monster, "连续五回合未出手")
@@ -81,7 +81,7 @@ def test_free_crystal_aging_cost_on_healthy_monster(tmp_path, single_cost):
     engine = _engine(tmp_path)
     _battle_state(engine)
     monster = Entity("靶怪", "怪物", blood_limit=200, current_hp=200,
-                     attack_count=1, attack_power=1)
+                     )
     engine.state.enemies.append(monster)
     _grant_crystal(engine)
 
@@ -103,8 +103,8 @@ def test_free_crystal_forces_redemption_on_low_hp_monster(tmp_path, single_cost)
     engine = _engine(tmp_path)
     _battle_state(engine)
     monster = Entity("垂死怪", "怪物", blood_limit=100, current_hp=20,
-                     attack_count=1, attack_power=1,
-                     speed_limit=10, current_speed=10)
+                      
+                     )
     # 持有原始道纹【全力】不影响救赎
     monster.dao_wen["全力"] = DaoWenInstance(
         DaoWen("全力", "", "异变", "5X", "全力X"), x_value=1)
@@ -115,7 +115,7 @@ def test_free_crystal_forces_redemption_on_low_hp_monster(tmp_path, single_cost)
         "name": "自由结晶", "target_ref": "enemy:0"})
 
     assert r["success"], r
-    assert monster.pending_exhaust_mana == 10 and monster.current_speed == 10
+    assert monster.pending_exhaust_mana == 10
     assert r["result"]["redemption"] is not None, "≤20%血限必须强制救赎"
     assert engine.state.pending_redemption is not None
     assert engine.state.pending_redemption["cause"] == "free_crystal"
@@ -128,7 +128,7 @@ def test_free_crystal_no_redemption_above_twenty_percent(tmp_path, single_cost):
     engine = _engine(tmp_path)
     _battle_state(engine)
     monster = Entity("半血怪", "怪物", blood_limit=100, current_hp=21,
-                     attack_count=1, attack_power=1, mana_limit=12, current_mana=12)
+                       mana_limit=12, current_mana=12)
     engine.state.enemies.append(monster)
     _grant_crystal(engine)
 
@@ -148,7 +148,7 @@ def test_free_crystal_bleed_can_kill_before_redemption(tmp_path, single_cost):
     engine = _engine(tmp_path)
     _battle_state(engine)
     monster = Entity("残血怪", "怪物", blood_limit=100, current_hp=5,
-                     attack_count=1, attack_power=1)
+                     )
     engine.state.enemies.append(monster)
     _grant_crystal(engine)
 
@@ -192,8 +192,8 @@ def test_free_crystal_retains_forced_mutation_exception(tmp_path, single_cost):
     engine = _engine(tmp_path)
     _battle_state(engine)
     monster = Entity("高异变怪", "怪物", blood_limit=100, current_hp=20,
-                     attack_count=1, attack_power=1, mutation_count=50,
-                     speed_limit=10, current_speed=10)
+                       mutation_count=50,
+                     )
     engine.state.enemies.append(monster)
     _grant_crystal(engine)
     r = engine.execute_action("use_relic", {
@@ -207,7 +207,7 @@ def test_free_crystal_nonlethal_life_payment_finishes_before_forced_redemption(t
     engine = _engine(tmp_path)
     _battle_state(engine)
     monster = Entity("代价后融化", "怪物", blood_limit=100, current_hp=20,
-                     attack_count=1, attack_power=1, mutation_count=49)
+                       mutation_count=49)
     engine.state.enemies.append(monster)
     _grant_crystal(engine)
     result = engine.execute_action("use_relic", {"name": "自由结晶", "target_ref": "enemy:0"})
@@ -223,7 +223,7 @@ def test_crystal_mutation_payment_defers_regular_redemption(tmp_path, single_cos
     engine = _engine(tmp_path)
     _battle_state(engine)
     monster = Entity("结晶异变", "怪物", blood_limit=100, current_hp=20,
-                     attack_count=1, attack_power=1, mutation_count=20)
+                       mutation_count=20)
     engine.state.enemies.append(monster)
     _grant_crystal(engine)
     result = engine.execute_action("use_relic", {"name": "自由结晶", "target_ref": "enemy:0"})

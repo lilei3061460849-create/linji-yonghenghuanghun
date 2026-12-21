@@ -18,8 +18,8 @@ REGION = "罪孽都市"
 def make_player():
     # 开局：25点→10血/7速/8法 = 60血/14法/8速(出手3)
     p = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
-               mana_limit=14, current_mana=14, speed_limit=8, current_speed=8,
-               attack_count=1, attack_power=1)
+               mana_limit=14, current_mana=14,  
+               )
     for n in ["杀伐"]:
         p.dao_wen[n] = DaoWenInstance(dao_wen=DaoWen(name=n,formula="",cost_type="消耗",cost_formula="X",effect_formula=""))
     return p
@@ -158,7 +158,6 @@ def run_one(seed):
                             for _ in range(pts):
                                 if p.speed_limit < 5: p.speed_limit += 1
                                 else: p.mana_limit += 2
-                            p.current_speed = p.speed_limit
                             prep.append(f"修行({name},{cost}碎)+{pts}点→速{p.speed_limit}/法{p.mana_limit}")
                             bought = True; break
                     if not bought: prep.append("修行一阶+1点"); p.speed_limit+=1; p.current_speed=p.speed_limit

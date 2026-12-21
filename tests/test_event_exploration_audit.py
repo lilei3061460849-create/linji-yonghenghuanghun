@@ -24,7 +24,7 @@ def test_audit_engine_records_pre_battle_diff(tmp_path):
     from tests.setup_support import finish_initial_daowen
     e = _engine(tmp_path)
     e.execute_action("setup_attributes", {
-        "name": "甲", "blood_points": 7, "speed_points": 8, "mana_points": 10})
+        "name": "甲", "blood_points": 7,  "mana_points": 10})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": "扭曲都市"})

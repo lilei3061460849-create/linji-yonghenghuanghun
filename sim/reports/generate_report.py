@@ -29,7 +29,7 @@ def run_playthrough(seed=42):
     e = GameEngine(db_path=tempfile.mktemp(suffix=".db"), rng_seed=seed)
     # DM 核心战术：开局 7点血限(42血)、8点速限(8速)、10点法限(20法限)
     e.execute_action("setup_attributes", {
-        "name": "贾希希", "blood_points": 7, "speed_points": 8, "mana_points": 10
+        "name": "贾希希", "blood_points": 7,  "mana_points": 10
     })
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
@@ -107,7 +107,7 @@ def run_playthrough(seed=42):
                 mana_bef = p.mana_limit
                 r = e.execute_action("pre_battle_action", {
                     "sub_action": "修行", "tier": tier,
-                    "allocations": {"speed_points": spd_pts, "mana_points": mana_pts}
+                    "allocations": { "mana_points": mana_pts}
                 })
                 assert r["success"], r
                 pre_texts.append(f"修行{tier}档（消耗{cost}碎片） → 速限+{spd_pts}（{spd_bef}→{p.speed_limit}）、法限+{mana_pts*2}（{mana_bef}→{p.mana_limit}）")

@@ -24,12 +24,12 @@ def _wave_phase_engine(tmp_path):
         rng_seed=7,
     )
     player = Entity("测试轮回者", "轮回者", blood_limit=10, current_hp=10,
-                    mana_limit=10, current_mana=10, speed_limit=0, current_speed=0)
+                    mana_limit=10, current_mana=10, )
     killer = Entity("先手杀手", "怪物", blood_limit=100, current_hp=100,
                     mana_limit=10, current_mana=10,
-                    attack_count=1, attack_power=50)
+                    )
     wave_monster = Entity("血僵", "怪物", blood_limit=100, current_hp=100,
-                          attack_count=1, attack_power=10)
+                          mana_limit=10, current_mana=10)
     wave_monster.dao_wen["波及"] = DaoWenInstance(
         DaoWen(name="波及", formula="", cost_type="消耗",
                cost_formula="X", effect_formula=""),
@@ -88,7 +88,7 @@ def test_placeholder_ai_orders_wave_before_target_killing_actor(tmp_path):
     assert [choice["actor_ref"] for choice in choices] == ["enemy:1"]
     assert len(choices[0]["daowen"]["targets"]) == 2
     assert all("dodge" not in target for target in choices[0]["daowen"]["targets"])
-    assert choices[0]["attack_actions"] == []  # 用道纹就不能再普攻
+    assert "attack_actions" not in choices[0]  # 独立普攻入口已随 Issue #150 P3 删除
     result = engine.execute_action(decision.action_type, decision.params)
     assert result["success"], result
     assert result["result"]["player_dead"] is False
@@ -130,7 +130,7 @@ def test_handplay_fallback_resubmits_wave_targets(tmp_path, monkeypatch):
     wave_dao = retry_choices[0]["daowen"]
     assert len(wave_dao["targets"]) == 2
     assert all("dodge" not in target for target in wave_dao["targets"])
-    assert retry_choices[0]["attack_actions"] == []
+    assert "attack_actions" not in retry_choices[0]  # 独立普攻入口已随 Issue #150 P3 删除
     assert "首提被拒" in log[0]
 
 
@@ -167,62 +167,52 @@ def test_rejected_rest_fails_fast_without_replaying_the_same_action():
     ]
 
 
-def test_real_winner_without_kill_daowen_uses_basic_attack_entry():
-    """无杀伐的真实胜者走战斗层普攻入口（2026-12-09 攻击流程 API 删除后）。"""
+def test_real_winner_without_kill_daowen_falls_back_to_innate_yinyang():
+    """无杀伐的真实胜者走先天【阴阳】兜底（独立普攻入口已随 Issue #150 P3 删除）。"""
     player = SimpleNamespace(
         is_alive=True, action_count=1, actions_used_this_round=0,
         current_hp=60, blood_limit=60, current_mana=4, shield=0, dao_wen={},
-        effective_attack_power=lambda: 4,
-        effective_attack_count=lambda: 2,
     )
     target = SimpleNamespace(
-        is_alive=True, name="test target", current_hp=100,
-        attack_count=0, attack_power=0,
+        is_alive=True, name="test target", current_hp=100, current_mana=0,
     )
 
-    class BasicAttackEngine:
+    class InnateAttackEngine:
         def __init__(self):
             self.state = SimpleNamespace(
                 player=player, enemies=[target], duel_turn="player_side")
-            self.advanced = False
-            combat = SimpleNamespace(
+            self.calls = []
+            self.combat = SimpleNamespace(
                 _combat_entity_refs=lambda: {"player:0": player, "enemy:0": target},
-                single_round_action_count=lambda ent: 1,
                 is_targetable=lambda attacker, tgt: True,
-                _REACTION_SPELL_SLOTS=(("before", "受到伤害前"),
-                                        ("after", "受到伤害后")),
-                _eligible_spell_flows=lambda holder, trigger: {},
-                attacks=[],
             )
 
-            def resolve_attack(attacker, tgt, *, hit_index=0, allocated_damage=None,
-                               spell_choices=None, **kw):
-                # 反应法术必须按槽位显式全拒绝
-                assert spell_choices == {"before": {}, "after": {}}
-                combat.attacks.append((hit_index, allocated_damage))
-                tgt.current_hp -= allocated_damage
-                return {"damage_dealt": allocated_damage, "target": tgt.name}
-
-            combat.resolve_attack = resolve_attack
-            self.combat = combat
+        def execute_action(self, action, params):
+            self.calls.append((action, params))
+            if action == "use_daowen" and params.get("daowen_name") == "阴阳":
+                target.current_hp -= 4
+                return {"success": True,
+                        "execution": {"effects": [{"actual_damage": 4}]}}
+            return {"success": False, "error": f"unexpected action {action}"}
 
         def _check_duel_turn_or_error(self, actor):
             return None
 
         def _advance_duel_turn(self):
-            self.advanced = True
+            pass
 
     log = []
-    engine = BasicAttackEngine()
+    engine = InnateAttackEngine()
     result = manual_player_turn(engine, log)
 
-    assert len(result) == 1
-    assert target.current_hp == 92
-    assert any("普攻2击" in line for line in log)
-    # 战斗层入口不走 execute_action：手动补记出手并换边
-    assert engine.combat.attacks == [(0, 4), (1, 4)]
-    assert player.actions_used_this_round == 1
-    assert engine.advanced is True
+    assert len(result) == 1 and result[0]["success"]
+    assert target.current_hp == 96
+    assert any("阴阳X=4" in line for line in log)
+    action, params = engine.calls[0]
+    assert action == "use_daowen"
+    assert params["daowen_name"] == "阴阳"
+    assert params["x"] == 4          # 阴阳取可支付最大 X = 当前法力
+    assert params["target_ref"] == "enemy:0"
 
 
 def test_tier_two_loader_rejects_legacy_candidates_wrapper_before_setup(tmp_path):

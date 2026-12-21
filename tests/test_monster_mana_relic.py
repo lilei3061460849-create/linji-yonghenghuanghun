@@ -18,7 +18,7 @@ EFFECT = "[回始]获得等同[法限]的法力和【异变】"
 def _entity(name="怪物", entity_type="怪物", mana_limit=10, current_mana=3):
     return Entity(name, entity_type, blood_limit=100, current_hp=100,
                   mana_limit=mana_limit, current_mana=current_mana,
-                  speed_limit=3, current_speed=3)
+                  )
 
 
 def _arena(monster=None):

@@ -31,7 +31,7 @@ def _engine(tmp_path, suffix="personality"):
         death_book_path=str(tmp_path / f"{suffix}_book.md"),
     )
     engine.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6,
     })
     finish_initial_daowen(engine)
     return engine
@@ -39,7 +39,7 @@ def _engine(tmp_path, suffix="personality"):
 
 def _friend(name="顾衡"):
     return Entity(name=name, entity_type="朋友", blood_limit=40,
-                  current_hp=40, attack_count=2, attack_power=4)
+                  current_hp=40, )
 
 
 # ---------------------------------------------------------------------------
@@ -188,7 +188,7 @@ def test_death_removes_traits_via_unified_pipeline(tmp_path):
     state = GameState()
     combat = CombatEngine(state, DiceEngine(seed=1))
     monster = Entity(name="血瞳", entity_type="怪物", blood_limit=30, current_hp=30,
-                     attack_count=1, attack_power=5)
+                     )
     state.enemies.append(monster)
     record_behavior(state, monster, "risk_preference", +1, evidence="开场即压上全部速度抢攻")
 

@@ -40,11 +40,11 @@ def test_pale_flower_is_passive_and_has_no_battle_start_choice():
 
 
 def test_huifeng_keeps_only_the_two_indexed_triggers():
-    """【回锋刀】只保留索引里的两个触发点：失速即时伤 + 回始缺口伤。"""
+    """【回锋刀】现行触发点＝法力实际变化（失速与回始缺口触发已随速度退役）。"""
     combat_src = (ROOT / "engine" / "combat.py").read_text(encoding="utf-8")
-    # 触发点一：失去当前速度的唯一入口里按失去点数造伤
-    assert "_trigger_huifeng_on_speed_loss" in combat_src
-    # 触发点二：回始按 (速限-当前速度) 缺口造伤
-    assert 'timing": "round_start", "source": "回锋刀"' in combat_src
+    # 失速触发入口已随速度/速限退役删除
+    assert "_trigger_huifeng_on_speed_loss" not in combat_src
+    # 现行触发：当前法力实际变化
+    assert "当前法力**实际变化**时触发" in combat_src
     # 不得再有战始触发点
     assert 'timing": "battle_start", "source": "回锋刀"' not in combat_src

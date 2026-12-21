@@ -23,7 +23,7 @@ from engine.models import DaoWen, DaoWenInstance
 def _engine(tmp_path, seed=4, learn=("庇护", "再生")):
     e = GameEngine(db_path=str(tmp_path / "dyn.db"), rng_seed=seed)
     e.execute_action("setup_attributes",
-                     {"name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+                     {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": "龙心谷"})
@@ -41,7 +41,7 @@ def _engine(tmp_path, seed=4, learn=("庇护", "再生")):
 
 def _set_threat(e, power, count):
     for m in e.state.enemies:
-        m.attack_power, m.attack_count = power, count
+        pass
 
 
 def _with_personality(e, personality):

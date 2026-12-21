@@ -137,7 +137,7 @@ def test_daowen_post_init_normalizes_legacy_derivative_names():
 
 def test_monster_panel_old_name_normalized():
     m = make_monster_entity({
-        "name": "旧面板怪", "blood_limit": 30, "attack_count": 1, "attack_power": 1,
+        "name": "旧面板怪", "blood_limit": 30,  
         "dao_wen": {"血债": 2},
     })
     # 出生自带已由【透支】改为【聚能】（旧名只保留读入别名）；【太极】为非玩家角色的过渡口径。
@@ -147,7 +147,7 @@ def test_monster_panel_old_name_normalized():
 
 def test_load_migration_renames_entity_daowen(tmp_path):
     e = GameEngine(db_path=str(tmp_path / "t.db"), rng_seed=1)
-    p = Entity("旧档人", "轮回者", blood_limit=60, current_hp=60, attack_count=1, attack_power=1)
+    p = Entity("旧档人", "轮回者", blood_limit=60, current_hp=60, )
     e.state.player = p
     p.dao_wen["血债"] = DaoWenInstance(
         DaoWen(name="连击", formula="", cost_type="生命", cost_formula="X", effect_formula=""),
@@ -165,7 +165,7 @@ def test_load_migration_renames_entity_daowen(tmp_path):
 def _setup_battle(tmp_path, daowen_name="连击"):
     e = GameEngine(db_path=str(tmp_path / "test.db"), rng_seed=4)
     e.execute_action("setup_attributes", {
-        "name": "衍生手", "blood_points": 5, "speed_points": 8, "mana_points": 12})
+        "name": "衍生手", "blood_points": 5,  "mana_points": 12})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     s = e.execute_action("setup_choose_region", {"region": "龙心谷"})
@@ -177,7 +177,7 @@ def _setup_battle(tmp_path, daowen_name="连击"):
         DaoWen(name=daowen_name, formula="", cost_type="消耗",
                cost_formula="X", effect_formula=""), x_value=0, x_free=True)
     m = Entity("靶怪", "怪物", blood_limit=80, current_hp=80,
-               attack_count=1, attack_power=1)
+               )
     e.state.enemies[:] = [m]
     begin_round(e)
     return e, p, m
@@ -290,7 +290,7 @@ def test_battle_multi_hit_derivative_is_split_across_hits(tmp_path):
 def test_battle_impact_derivative_hits_everyone_but_the_target(tmp_path):
     """【冲击】除目标外所有角色失去生命——包含自己。"""
     e, p, m = _setup_battle(tmp_path, "冲击")
-    ally = Entity("同伴", "朋友", blood_limit=40, current_hp=40, attack_count=1, attack_power=1)
+    ally = Entity("同伴", "朋友", blood_limit=40, current_hp=40, )
     e.state.friends.append(ally)
     hp_player, hp_foe, hp_ally = p.current_hp, m.current_hp, ally.current_hp
     r = _cast(e, m, "冲击", 2)
@@ -333,15 +333,12 @@ def test_battle_self_heal_derivative_only_heals_caster_and_pays_blood_limit(tmp_
     """【自愈】只作用于自己：支付血限X，回复6X生命；指定别人一律拒绝。"""
     e, p, m = _setup_battle(tmp_path, "自愈")
     blood_limit0 = p.blood_limit
-    speed0 = p.current_speed
     p.current_hp = 10
     rejected = _cast(e, m, "自愈", 2)
     assert rejected["success"] is False and "只作用于自身" in rejected["error"]
     assert p.current_hp == 10 and p.blood_limit == blood_limit0
-    assert p.current_speed == speed0
 
     ok = e.execute_action("use_daowen", {"daowen_name": "自愈", "x": 2, })
     assert ok["success"], ok
     assert p.blood_limit == blood_limit0 - 2
-    assert p.current_speed == speed0
     assert p.current_hp == 10 + 12, "6X 自身回复"

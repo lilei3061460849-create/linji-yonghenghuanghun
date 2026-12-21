@@ -41,13 +41,11 @@ def _duel_engine(tmp_path, *, lord_relics=("守夜灯",), lord_hp=40, lord_mana=
                    sealed_candidate_path=str(tmp_path / "s.json"),
                    death_book_path=str(tmp_path / "b.md"))
     e.execute_action("setup_attributes", {
-        "name": "挑战者甲", "blood_points": 7, "speed_points": 8, "mana_points": 10})
+        "name": "挑战者甲", "blood_points": 7,  "mana_points": 10})
     finish_initial_daowen(e)
     p = e.state.player
     p.current_hp = challenger_hp
     p.blood_limit = challenger_hp
-    p.current_speed = challenger_speed
-    p.speed_limit = challenger_speed
     p.current_mana = 20
     p.mana_limit = 20
     p.dao_wen["杀伐"] = DaoWenInstance(DaoWen(
@@ -59,7 +57,7 @@ def _duel_engine(tmp_path, *, lord_relics=("守夜灯",), lord_hp=40, lord_mana=
 
     lord = Entity("守擂乙", "轮回者", blood_limit=lord_hp, current_hp=lord_hp,
                   mana_limit=lord_mana, current_mana=lord_mana,
-                  speed_limit=lord_speed, current_speed=lord_speed)
+                  )
     for n in lord_daowen:
         lord.dao_wen[n] = DaoWenInstance(DaoWen(
             name=n, formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
@@ -97,15 +95,13 @@ def test_perspective_report_hides_opponent_hp_mana_speed(tmp_path):
     lines = DP.render_report(entries)
     text = "\n".join(lines)
 
-    # 真实血限/法限/速限数值一律不得出现（40/30/12/20/9 等）
+    # 真实血限/法限数值一律不得出现（速度字段已随 Issue #150 P3 退役）
     for forbidden_number in (str(e.state.enemies[0].blood_limit),
                              str(e.state.enemies[0].mana_limit),
-                             str(e.state.enemies[0].speed_limit),
                              str(e.state.enemies[0].current_mana),
-                             str(e.state.player.mana_limit),
-                             str(e.state.player.speed_limit)):
+                             str(e.state.player.mana_limit)):
         assert forbidden_number not in text, f"前台战报泄露了隐藏数值 {forbidden_number}：\n{text}"
-    assert "血限" not in text and "法限" not in text and "速限" not in text
+    assert "血限" not in text and "法限" not in text
     assert "法力" not in text and "速度" not in text
 
 
@@ -401,7 +397,7 @@ def test_non_duel_battle_report_format_untouched(tmp_path):
     """11：普通 PvE 战斗（非死斗）的战报格式化路径完全不受本次改动影响。"""
     e = GameEngine(db_path=str(tmp_path / "pve.db"), rng_seed=1)
     e.execute_action("setup_attributes",
-                     {"name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6})
+                     {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     setup = e.execute_action("setup_choose_region", {"region": "龙心谷"})
@@ -421,9 +417,10 @@ def test_non_duel_battle_report_format_untouched(tmp_path):
     text = "\n".join(lines)
     for field in ["[战始]", "出怪：", "战斗背景：", "敌方面板：", "我方面板：", "[战始]效果结算："]:
         assert field in text
-    # 敌方面板里包含真实血限/攻击信息——非死斗场景不受“信息隐藏”约束
+    # 敌方面板里包含真实血限/法限——非死斗场景不受“信息隐藏”约束
+    # （Issue #150 P3：攻击面板字段已退役，面板只渲染 [血限]/[法限] 与道纹）
     m = e.state.enemies[0]
-    assert f"{m.attack_count}×{m.attack_power}/{m.blood_limit}" in text
+    assert f"{m.blood_limit}/{m.mana_limit}" in text
 
 
 # ---------------------------------------------------------------------------

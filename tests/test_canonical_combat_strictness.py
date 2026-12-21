@@ -28,7 +28,7 @@ from engine.enums import EntityType
 def _setup_engine(tmp_path, region="龙心谷", relic="避风铃"):
     e = GameEngine(db_path=str(tmp_path / "combat_test.db"), rng_seed=42)
     e.execute_action("setup_attributes", {
-        "name": "测试者", "blood_points": 7, "speed_points": 8, "mana_points": 10
+        "name": "测试者", "blood_points": 7,  "mana_points": 10
     })
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
@@ -39,7 +39,7 @@ def _setup_engine(tmp_path, region="龙心谷", relic="避风铃"):
     e.state.relics = [Relic(name=relic, effect="测试遗物")]
     e.state.energy = 0
     # 挂载测试怪物
-    m = Entity(name="测试靶子", blood_limit=100, current_hp=100, speed_limit=10, current_speed=10, entity_type="怪物")
+    m = Entity(name="测试靶子", blood_limit=100, current_hp=100,   entity_type="怪物")
     e.state.enemies = [m]
     e.state.phase = "in_combat"
     e.state.current_round = 1
@@ -99,16 +99,14 @@ def test_step3_retired_dodge_submission_is_rejected_without_side_effects(tmp_pat
     begin_round(e)
     p = e.state.player
     target = e.state.enemies[0]
-    target.speed_limit = 10
-    target.current_speed = 10
-    before = (target.current_hp, target.current_speed, p.current_mana,
+    before = (target.current_hp, p.current_mana,
               p.actions_used_this_round)
 
     res = e.execute_action("use_daowen", {
         "daowen_name": "杀伐", "x": 5, "target_ref": "enemy:0", "dodge": True
     })
     assert not res["success"] and "已废止" in res["error"], res
-    assert (target.current_hp, target.current_speed, p.current_mana,
+    assert (target.current_hp, p.current_mana,
             p.actions_used_this_round) == before
 
 
@@ -117,15 +115,14 @@ def test_step3_no_speed_based_dodge_exception(tmp_path):
     e = _setup_engine(tmp_path)
     p = e.state.player
     target = e.state.enemies[0]
-    target.current_speed = 0
-    before = (target.current_hp, target.current_speed, p.current_mana,
+    before = (target.current_hp, p.current_mana,
               p.actions_used_this_round)
 
     res = e.execute_action("use_daowen", {
         "daowen_name": "杀伐", "x": 5, "target_ref": "enemy:0", "dodge": True
     })
     assert not res["success"] and "已废止" in res["error"], res
-    assert (target.current_hp, target.current_speed, p.current_mana,
+    assert (target.current_hp, p.current_mana,
             p.actions_used_this_round) == before
 
 
@@ -135,7 +132,7 @@ def test_step4_qianjingjia_reflects_before_damage(tmp_path):
     """正常路径：千荆甲在受到攻击伤害前扣除攻击者生命；若攻击者因此命零，伤害不落地"""
     e = _setup_engine(tmp_path)
     p = e.state.player
-    enemy = Entity(name="脆皮怪", blood_limit=15, current_hp=15, attack_power=20, entity_type="怪物")
+    enemy = Entity(name="脆皮怪", blood_limit=15, current_hp=15,  entity_type="怪物")
     e.state.relics.append(Relic("千荆甲", ""))
     p.shield = 10
     hp_before = p.current_hp
@@ -211,7 +208,7 @@ def test_step8_duel_alternation_and_exhaustion(tmp_path):
     # 《规则正文》第7条/第191行：所有角色每回合基础 1 次出手，再叠加通用修正。
     # 要造出「一方多手、一方少手」的出手差，只能用【疯狂】这类通用修正（+2）。
     p.add_status(StatusEffect(name="疯狂", value=2, remaining_rounds=-1, source="test"))
-    opp = Entity(name="对手", blood_limit=42, current_hp=42, speed_limit=6, entity_type="轮回者")
+    opp = Entity(name="对手", blood_limit=42, current_hp=42,  entity_type="轮回者")
     e.state.enemies = [opp]
 
     assert e.combat.single_round_action_count(opp) == 1  # 基础1，无修正

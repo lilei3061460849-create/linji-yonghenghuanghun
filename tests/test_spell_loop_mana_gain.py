@@ -50,8 +50,6 @@ def _engine_with_loop_spell(suffix, *, hp, mana, spells=None):
     _define_spells(engine, spells if spells is not None else (SPELL,))
     foe = engine.state.enemies[0]
     foe.current_hp = 99999
-    foe.attack_power = 5
-    foe.attack_count = 1
     arm_monster(foe)  # 裁定 B：靶怪要能普攻（【太极】＋出手 2）才能触发「失去生命后」
     player.current_hp = hp
     player.current_mana = mana
@@ -98,7 +96,7 @@ def _fire(engine, max_iterations, x=3):
         "life_before": {s["spell_name"]: {"use": False} for s in options["life_before"]},
     }
     result = combat.resolve_attack(foe, player,
-                                   allocated_damage=foe.attack_power,
+                                   allocated_damage=5,
                                    spell_choices=spell_choices, entity_refs=refs)
     return [result]
 
@@ -141,8 +139,6 @@ def _engine_with_branch_spell(suffix, *, mana):
     _define_spells(engine, (BRANCH_SPELL,))
     foe = engine.state.enemies[0]
     foe.current_hp = 99999
-    foe.attack_power = 6
-    foe.attack_count = 3
     arm_monster(foe)  # 裁定 B：同上
     engine.state.player.current_hp = 40
     engine.state.player.current_mana = mana
@@ -191,7 +187,7 @@ def _resolve_branch_phase(engine, hits):
     for index, (use, decision) in enumerate(hits):
         spell_choices = _branch_choices(options, use=use, decision=decision)
         results.append(combat.resolve_attack(
-            foe, player, hit_index=index, allocated_damage=foe.attack_power,
+            foe, player, hit_index=index, allocated_damage=5,
             spell_choices=spell_choices, entity_refs=refs))
     return results
 
@@ -330,7 +326,7 @@ def test_unaffordable_pure_cost_loop_interrupts_without_crashing():
         "life_before": {s["spell_name"]: {"use": False} for s in options["life_before"]},
     }
     result = [combat.resolve_attack(foe, player,
-                                    allocated_damage=foe.attack_power,
+                                    allocated_damage=5,
                                     spell_choices=spell_choices, entity_refs=refs)]
     logs = [log for detail in result for log in detail.get("spell_logs", [])
             if log.get("spell") == "纯耗周天"]

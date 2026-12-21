@@ -50,7 +50,7 @@ def _engine(tmp_path, suffix="legacy"):
         death_book_path=str(book),
     )
     engine.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11, "speed_points": 8, "mana_points": 6,
+        "name": "贾凡", "blood_points": 11,  "mana_points": 6,
     })
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
@@ -118,8 +118,8 @@ def test_player_mingling_queues_interrupt_and_approve_writes_file(tmp_path):
     engine.state.enemies.clear()
     hitman = Entity(
         name="打手", entity_type="怪物", blood_limit=80, current_hp=80,
-        mana_limit=20, current_mana=20, speed_limit=1, current_speed=1,
-        attack_count=1, attack_power=20)
+        mana_limit=20, current_mana=20,  
+        )
     # 2026-12-09：怪物攻击流程删除，打手只能走道纹——以先天【阴阳】（伤害入口）击杀 1 血玩家。
     engine.state.enemies.append(hitman)
     engine.state.combat_subphase = "player_actions"
@@ -136,7 +136,7 @@ def test_player_mingling_queues_interrupt_and_approve_writes_file(tmp_path):
                                 "trigger_spell_choices": {
                                     ref: {s["spell_name"]: {"use": False} for s in spells}
                                     for ref, spells in opt.get("trigger_spell_options", {}).items()}},
-                     "attack_actions": []}],
+                     }],
     })
     assert r["result"]["player_dead"] is True
     assert r.get("interrupt", {}).get("interrupt_type") == "死者之页"
@@ -355,7 +355,7 @@ def test_ally_cancer_kills_ally_not_player(tmp_path):
     """正常路径：朋友癌变只命零该朋友，不触发轮回者死者之页。"""
     engine, _ = _engine(tmp_path, "cancer_ally")
     friend = Entity(name="岩行者", entity_type="朋友", blood_limit=20, current_hp=20,
-                    attack_count=1, attack_power=1)
+                    )
     engine.state.friends.append(friend)
     friend.heal(engine.combat.cancer_threshold_of(friend))
     end = finish_round(engine)
@@ -384,7 +384,7 @@ def test_draft_is_life_only_and_never_invents_a_legacy():
     state = GameState()
     state.current_battle = 999
     state.current_region = "扭曲都市"
-    state.player = Entity(name="轮回者", entity_type="轮回者", current_speed=0, current_mana=0)
+    state.player = Entity(name="轮回者", entity_type="轮回者",  current_mana=0)
     draft = draft_legacy(state, "mediocrity", {"action": "use_daowen", "params": {"daowen_name": "杀伐"}})
     assert "text" not in draft, f"草稿不得替本人编遗言：{draft}"
     assert "第999场" not in draft["life"] or True  # 生平可写场次

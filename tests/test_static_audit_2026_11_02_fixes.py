@@ -177,7 +177,7 @@ def test_liudong_moves_haoduo_and_status_is_the_clock():
     """【流动】把【豪夺】搬到别人身上后，到期时间由状态自身回合数决定。"""
     e, p, m = _haoduo_setup("liudong")
     ally = Entity("同伴", "朋友", blood_limit=50, current_hp=50,
-                  mana_limit=20, current_mana=20, speed_limit=3, current_speed=3)
+                  mana_limit=20, current_mana=20, )
     e.state.friends.append(ally)
     status = _haoduo_status(p)
     assert status.remaining_rounds == 3
@@ -213,7 +213,7 @@ def test_huixiang_extension_of_moved_haoduo_still_delays_return():
     e, p, m = _haoduo_setup("liudong_echo")
     _give(p, "回响")
     ally = Entity("同伴", "朋友", blood_limit=50, current_hp=50,
-                  mana_limit=20, current_mana=20, speed_limit=3, current_speed=3)
+                  mana_limit=20, current_mana=20, )
     e.state.friends.append(ally)
     status = _haoduo_status(p)
     index = p.status_effects.index(status)
@@ -241,7 +241,7 @@ def test_liudong_moves_tamper_and_control_follows_status():
     """【篡改】被【流动】搬给新目标后，新目标发动道纹时由原控制者选目标。"""
     state, combat, player, enemy = _state()
     ally = Entity("同伴", "朋友", blood_limit=100, current_hp=100,
-                  mana_limit=100, current_mana=100, speed_limit=5, current_speed=5)
+                  mana_limit=100, current_mana=100, )
     state.friends.append(ally)
     _give_dw(player, "流动", "篡改")
     rule = StatusEffect(name="篡改", value=2, remaining_rounds=-1, source=player.name,
