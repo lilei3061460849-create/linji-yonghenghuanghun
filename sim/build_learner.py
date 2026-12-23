@@ -36,7 +36,6 @@ from collections import defaultdict, Counter
 # 运行时 CWD 未必含仓库根，否则 ModuleNotFoundError（2026-08-22 入口地雷治理）。
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tests.setup_support import choose_discovered_initial_daowen
 from engine.api import GameEngine
 from engine.ai_tactics import TacticalAI
 from engine.daowen import DaoWenEngine
@@ -233,15 +232,14 @@ def _live_spell_choices(engine, actor_ref, target_ref, use, banned=()):
 
 
 def learnable_candidates(region: str = None) -> list:
-    """当前副本下可通过局外【学习】直接获得的道纹（不含需残韵转化的）。"""
-    out = []
-    for c in CANDIDATES:
-        if c in ORIGINAL_MONSTER_DAOWEN or c in MONSTER_TRANSFORM_DAOWEN:
-            continue
-        if c in _ALL_EXCLUSIVE and c not in set(REGION_EXCLUSIVE_DAOWEN.get(region, ())):
-            continue
-        out.append(c)
-    return out
+    """可经局外【学习】直接获得的道纹候选（2026-12-21 裁定：仅限 5 个非出生先天）。
+
+    出生只自带【阴阳】（唯一免页出生牌，不可经局外学习获得）；聚能/召唤/传送/明灭/看破
+    各占 1 张死者之页。化力/庇护/格挡/杀伐及全部普通后天（含原衍生 10 牌）均不能经
+    局外【学习】获得。调用方按目标 ``player.dao_wen`` 过滤已持有者。region 参数保留兼容。
+    """
+    from engine.gamedata import BIRTH_DAOWEN, innate_learnable_pool
+    return list(innate_learnable_pool(owned_daowen=set(BIRTH_DAOWEN)))
 # 开局从杀伐闭环【发现】3选1；STARTERS 只表示可被偏好的闭环节点，不能绕过发现。
 STARTERS = list(SHAFA_LOOP_DAOWEN)
 REGIONS = ["罪孽都市", "扭曲都市", "龙心谷"]
@@ -1045,21 +1043,21 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
     _book = e.execute_action("read_death_book", {})
     for _l in (_book.get("legacies") or []):
         print(f"    [死者之书] {_l.get('title', '')}｜{_l.get('text', '')}")
-    chosen = choose_discovered_initial_daowen(e, prefer=starter)
-    if not chosen.get("success"):
-        raise ValueError(chosen.get("error", "开局发现选择失败"))
-    actual_starter = chosen["picked"]
-    e.execute_action("setup_choose_resonance", {"resonance_type": resonance})
-    setup = e.execute_action("setup_choose_region", {"region": region})
-    optional_relics = set()   # 2026-10-13：【三相残韵盘】删除，无需规避
-    relic_choices = setup["result"]["relic_choices"]
-    if relic_policy == "prefer_optional":  # 扫描实验：主动选可选遗物
-        starter_relic = next((n for n in relic_choices if n in optional_relics),
-                             relic_choices[0])
-    else:
-        starter_relic = next((n for n in relic_choices if n not in optional_relics),
-                             relic_choices[0])
-    e.execute_action("choose_discovered_relic", {"relic_name": starter_relic})
+    # 2026-12-21 用户裁定：取消开局后天道纹3选1，出生只自带【阴阳】（免1页）。
+    # 正式顺序：setup_attributes → choose_discovered_relic（附送残韵核心3耐久）
+    # → setup_choose_region。模拟器不再把 starter 后天道纹旁路塞进玩家。
+    opening_choices = list(e.state.pending_relic_choices)
+    if opening_choices:
+        pick_relic = next((n for n in opening_choices if n != "炉心坠"),
+                          opening_choices[0])
+        rc = e.execute_action("choose_discovered_relic", {"relic_name": pick_relic})
+        if not rc.get("success"):
+            return {"cleared": 0, "won": False, "invalid": True,
+                    "reason": f"choose_discovered_relic: {rc.get('error')}"}
+    actual_starter = "阴阳"
+    if e.state.resonance_core <= 0:
+        e.execute_action("setup_choose_resonance", {"resonance_type": resonance})
+    e.execute_action("setup_choose_region", {"region": region})
 
     if ai_cls is None:
         # 二审：**一切打分机制都用胜负唯一计分**——PvE 战斗
@@ -1075,13 +1073,8 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
     if gate is not None:
         ai.consumable_gate = gate
     round_snapshots: list = [] if death_trace else None
+    # 2026-12-21：todo 只记录构筑偏好；局外【学习】只可兑现其中的未持有先天。
     todo = [name for name in learn if name != actual_starter]
-    # 法术按当前持有道纹解锁，不再默认杀伐起手。
-    SPELL_PLAN = spell_plan or [
-        ("先发制人", ["杀伐"]), ("生生不息", ["再生"]),
-        ("后发制人", ["庇护"]), ("镇魔印", ["封印"]),
-    ]
-    learned_spells = set()
     cleared = 0
 
     def record(kind, name, detail=""):
@@ -1107,7 +1100,7 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
                 # 终点牌购置（训练 2026-09-10 六审）：透支=衰老换4X法力（破法力
                 # 预算）、封印=异变换移怪（无视血墙）——闭环终点直接可学，局外
                 # 白拿（每个学习行动第1种道纹0属性点），省掉 5 跳爬梯。各学一次。
-                for _tech in ("透支", "封印"):
+                for _tech in learnable_candidates(e.state.current_region):
                     if (_tech not in p.dao_wen
                             and _tech in learnable_candidates(e.state.current_region)):
                         r = e.execute_action("pre_battle_action", {
@@ -1141,14 +1134,6 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
                 # 花光口径（用户指令 2026-09-10「局外为什么不把属性点花完」）：
                 # 2026-12-21 修行已删：属性点不再有「档位换属性点」的中间层，
                 # 直接把池内属性点兑成血限/法限（2点=1法限、1点=6血限）。
-                if p and e.state.attribute_points >= 25 and e.state.current_region == "乱葬岗":
-                    held = next(iter(p.dao_wen), actual_starter)
-                    r = e.execute_action("pre_battle_action", {
-                        "sub_action": "附煞", "mode": "选择", "sha_qi": "冥煞", "daowen_name": held})
-                    if r.get("success"):
-                        _tag_behavior(behaviors, "附煞", {}, e, b)
-                        remaining_actions -= 1
-                        continue
                 if p and e.state.attribute_points >= 2:
                     pool = int(e.state.attribute_points)
                     mana_pts = (pool // 2) * 2      # 法限须偶数
@@ -1160,49 +1145,16 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
                                       {"mana": mana_pts, "blood": blood_pts}, e, b)
                         remaining_actions -= 1
                         continue
-            # 学法术：已有对应道纹且没学过的先学（免费1精力）。
-            spell_next = None
-            spell_definition = None
-            for item in SPELL_PLAN:
-                if isinstance(item, dict):
-                    sname = item["name"]
-                    req = item["required_daowen"]
-                    if sname in learned_spells:
-                        continue
-                    if all(r in e.state.player.dao_wen for r in req):
-                        spell_next = sname
-                        spell_definition = item
-                        break
-                else:
-                    sname, req = item
-                    if sname in learned_spells:
-                        continue
-                    if all(r in e.state.player.dao_wen for r in req):
-                        spell_next = sname
-                        break
-            if spell_next:
-                if spell_definition:
-                    # 自创法术：提交→dm_approved
-                    e.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "custom_spell",
-                                                           "spell": spell_definition})
-                    r = e.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "custom_spell",
-                                                               "spell": spell_definition, "dm_approved": True})
-                else:
-                    r = e.execute_action("pre_battle_action", {
-                        "sub_action": "学习", "sub": "spell", "tier": 1, "names": [spell_next]})
-                if r.get("success"):
-                    learned_spells.add(spell_next)
-                    if behaviors is not None:
-                        behaviors.append("备齐反应法术")
-                    remaining_actions -= 1
-                    continue
+            # 2026-09-16 / 2026-12-21：法术免学习（持所需道纹即可在战斗中 define_spell），
+            # 局外【学习】sub 仅允许 daowen 且只收未持有先天；不再在局外提交 spell/custom_spell。
             act, params = choose_pre_battle(e, todo, b, rng, policy)
-            # 旧探索策略不再对应现行行动；在此基准中退化为合法的低阶兑换样本。
-            if act == "探索":
-                act, params = "兑换属性点", {"allocations": {"blood_points": 1}}
             record("attempted", act)
             try:
-                r = e.execute_action("pre_battle_action", {"sub_action": act, **params})
+                # 2026-12-21：属性点兑换为独立 action；pre_battle_action 不再含兑换/探索/附煞。
+                if act == "兑换属性点":
+                    r = e.execute_action("redeem_attribute_points", params)
+                else:
+                    r = e.execute_action("pre_battle_action", {"sub_action": act, **params})
             except Exception as ex:                      # 引擎抛异常 = bug，本局作废
                 record("engine_error", act, f"{type(ex).__name__}: {ex}")
                 return {"cleared": cleared, "won": False, "invalid": True,
@@ -1210,15 +1162,10 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
             if r.get("success"):
                 record("succeeded", act)
                 _tag_behavior(behaviors, act, params, e, b)
-                if act == "学习" and params.get("name") in todo:
-                    todo.remove(params["name"])
-                # 附煞·发现模式：显式选择候选煞气
-                if act == "附煞" and e.state.pending_sha_qi_choices:
-                    held = params.get("daowen_name") or next(iter(e.state.player.dao_wen), actual_starter)
-                    e.execute_action("choose_sha_qi", {
-                        "sha_qi": e.state.pending_sha_qi_choices[0],
-                        "daowen_name": held,
-                    })
+                if act == "学习":
+                    for learned_name in params.get("names", []):
+                        if learned_name in todo:
+                            todo.remove(learned_name)
                 if e.state.pending_relic_choices:
                     _take_discovered_relic(e)
                 if e.state.pending_item_choices:
@@ -1509,9 +1456,16 @@ REGION_ACTION = {"炼心": "龙心谷", "改造": "扭曲都市", "雇佣": "罪
 
 def choose_pre_battle(e, todo, battle_no, rng, policy):
     """AI 自主挑选一个局外行动（按权重），返回 (行动名, 参数)。"""
+    from engine.gamedata import innate_learnable_pool
     p = e.state.player
+    # 2026-12-21：局外【学习】候选=未持有的非出生先天；容量看死者之页（acquired_daowen，阴阳免页）。
+    learn_pool = ([n for n in innate_learnable_pool(owned_daowen=p.dao_wen) if n not in p.dao_wen]
+                  if p is not None else [])
+    pages_ok = bool(p) and len(p.acquired_daowen) < p.daowen_capacity
     cands = []
     for act, w in policy.items():
+        if act in ("探索", "附煞"):
+            continue   # 已删除的局外行动，不再提交给引擎
         need = REGION_ACTION.get(act)
         if need and e.state.current_region != need:
             continue
@@ -1522,9 +1476,7 @@ def choose_pre_battle(e, todo, battle_no, rng, policy):
                         and not item.merged_sources}
             if len(eligible) < 2:
                 continue
-        if act == "学习" and not todo:
-            continue
-        if act == "学习" and p is not None and len(p.dao_wen) >= p.daowen_capacity:
+        if act == "学习" and (not learn_pool or not pages_ok):
             # 2026-10-12 新增【承载上限】：30X[血限]=X 种道纹。额度满时「学习」必然被
             # 引擎拒绝且精力退回，AI 若继续反复提交就会触发「pre_battle死锁：连续5步
             # 精力不退」而把整局判为无效数据。跳过它，让权重最高的「兑换属性点」
@@ -1549,7 +1501,8 @@ def choose_pre_battle(e, todo, battle_no, rng, policy):
             break
 
     if act == "学习":
-        return act, {"sub": "daowen", "name": todo[0]}
+        chosen_dw = next((n for n in todo if n in learn_pool), None) or learn_pool[0]
+        return act, {"sub": "daowen", "tier": 1, "names": [chosen_dw]}
     if act == "附煞":
         held = next(iter(p.dao_wen), None) if p else None
         if not held:
