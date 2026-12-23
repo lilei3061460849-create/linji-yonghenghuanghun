@@ -151,6 +151,12 @@ class TriggerBus:
         if (event.event_type == CombatEventType.ENTITY_DIED
                 and (combat._relic_active(target, "寂灭面具")
                      or combat._any_active_relic("寂灭面具"))):
+            from ..models import consume_holder_passive_durability
+            holders = list(combat._relic_holders("寂灭面具")) if hasattr(combat, "_relic_holders") else []
+            if not holders and target is not None:
+                holders = [target]
+            for _holder in holders:
+                consume_holder_passive_durability(_holder, "寂灭面具", state=combat.state)
             return []
         listeners = self._listeners.get(event.event_type)
         if not listeners:

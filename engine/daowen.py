@@ -141,12 +141,12 @@ class DaoWenEngine:
     
     @staticmethod
     def calculate_zaisheng(x: int, target: Entity = None) -> dict:
-        """再生X：支付：法力X。为[目标]回复4X点生命。
+        """再生X：支付：法力X。为[目标]回复X²点生命。
 
-        多途径道纹收成一条途径。【攻击力4X】通道改由
+        支付法力X，回复 X² 点生命。
         """
         target_name = target.name if target is not None else "未选定目标"
-        heal = 4 * x
+        heal = x * x
         return {
             "dao_wen": "再生", "x": x,
             "cost_type": CostType.MANA.value, "cost": x,
@@ -391,15 +391,38 @@ class DaoWenEngine:
         }
 
     @staticmethod
-    def calculate_huali(x: int, target: Entity = None) -> dict:
-        """化力 X：支付X点法力。目标抵消 X 次0～∞伤害"""
+    def huali_allocation_error(x: int, hit_damages) -> Optional[str]:
+        """化力逐次抵消额度分配校验：返回错误文案，None＝合法（与阴阳同一约束）。"""
+        if not isinstance(x, int) or isinstance(x, bool) or x < 1:
+            return "化力X必须≥1且为整数"
+        if not isinstance(hit_damages, (list, tuple)) or len(hit_damages) != x:
+            return f"化力X={x}需要恰好{x}个逐次抵消额度（hit_damages）"
+        for v in hit_damages:
+            if not isinstance(v, int) or isinstance(v, bool) or v < 0:
+                return "化力每次抵消额度必须为非负整数"
+        if sum(hit_damages) > x * x:
+            return f"化力逐次抵消额度总和{sum(hit_damages)}超过上限X²={x * x}"
+        return None
+
+    @staticmethod
+    def calculate_huali(x: int, target: Entity = None, hit_damages=None) -> dict:
+        """化力 X：支付X点法力，目标抵消 X 次0～∞伤害（每次0～∞，0≤总和≤X²），持续1回合"""
         target_name = target.name if target is not None else "未选定目标"
+        if hit_damages is None:
+            hit_damages = [x] * x          # 未指定：每次 X（总和恰为 X²）
+        # 先校验再规范化：禁止 int() 截断掩盖非法输入（如 1.5/True）。
+        err = DaoWenEngine.huali_allocation_error(x, hit_damages)
+        if err:
+            raise ValueError(err)
+        hit_damages = [int(v) for v in hit_damages]
         return {
             "dao_wen": "化力", "x": x,
             "cost_type": CostType.MANA.value, "cost": x,
             "negate_charges": x,
+            "hit_damages": hit_damages,
             "target_name": target_name,
-            "summary": f"支付X点法力。{target_name}抵消 {x} 次0～∞伤害",
+            "summary": (f"支付X点法力。{target_name}抵消 {x} 次0～∞伤害，"
+                        f"每次可抵消0～∞但总和≤{x * x}（X²），持续1回合；本次分配{hit_damages}"),
         }
 
     
@@ -1384,7 +1407,7 @@ class DaoWenEngine:
         cls._register_static("聚能", cls.calculate_juneng, category="无", inputs=("caster", "attribute_points"))
         cls._register_static("召唤", cls.calculate_zhaohuan, category="无", inputs=("creation_mana_limit",))
         cls._register_static("阴阳", cls.calculate_yinyang, category="伤害", requires_target=True, inputs=("target", "hit_damages"))
-        cls._register_static("化力", cls.calculate_huali, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("化力", cls.calculate_huali, category="无", requires_target=True, inputs=("target", "hit_damages"))
         cls._register_static("明灭", cls.calculate_mingmie, category="无", requires_target=True, inputs=("target", "relic_names"))
         cls._register_static("操纵", cls.calculate_caozuo, category="无", requires_target=True, inputs=("target",))
         cls._register_static("饥饿", cls.calculate_ji_e, category="无", requires_target=True, inputs=("target",))

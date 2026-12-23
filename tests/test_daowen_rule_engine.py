@@ -102,7 +102,7 @@ def test_zaisheng_merges_self_feeding_as_an_alternate_attack_cost():
 
     assert mana["cost_type"] == "消耗"
     assert mana["cost"] == 2
-    assert mana["target_heal"] == 8
+    assert mana["target_heal"] == 4  # 再生：X²（2²=4）
     assert "自食" not in DaoWenEngine.list_all()
     # 2026-11-02 四面体三：曲解 强化⇄全速、弱化⇄全力（原「全力→曲解→再生」撤边）。
     assert ("弱化", "曲解", "全力") in ResonanceEngine.edges_of_region("通用")

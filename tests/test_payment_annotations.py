@@ -44,11 +44,12 @@ def test_dungeon_daowen_mana_costs_are_not_left_as_bare_consumption_values():
         )
 
 
-def test_spell_index_examples_follow_rebirth_four_x_healing():
+def test_spell_index_examples_follow_rebirth_square_healing():
     spell_index = (ROOT / "法术索引.md").read_text(encoding="utf-8")
-    # 条文原文是「为[目标]回复4X点生命」（规则正文·道纹体系），法术索引的
-    # 代数示例必须与条文同措辞，不能改成"回复4X生命"这种省略写法。
-    assert "回复4X点生命" in spell_index
-    assert "[回复] 8 点生命" in spell_index
-    assert "[回复] 6 点生命" not in spell_index
+    rules_text = (ROOT / "规则正文.md").read_text(encoding="utf-8")
+    # 再生母本回复 X²（如 X=2 回 4、X=4 回 16），法术示例与条文同步。
+    assert "回复X²点生命" in spell_index
+    assert "为[目标][回复] X² 点生命" in rules_text
+    assert "回复4X点生命" not in spell_index
+    assert "回复4X点生命" not in rules_text
     assert "恢复3X生命" not in spell_index

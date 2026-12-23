@@ -730,7 +730,7 @@ class SpellReactionMixin:
 
     def silenced_by_mask(self, actor: Entity, calc: dict) -> bool:
         """缄默面具：持有方无法发动附带代价（非"消耗"法力）的道纹。"""
-        return bool(self.state.side_has(actor, "缄默面具")
+        return bool(self.state._relic_active(actor, "缄默面具")
                     and calc.get("cost_type") not in (None, "", "消耗"))
 
     def pay_daowen_attribute_point_cost(self, actor: Entity, name: str, calc: dict,

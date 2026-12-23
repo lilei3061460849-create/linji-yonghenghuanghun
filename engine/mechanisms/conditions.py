@@ -142,10 +142,18 @@ def entity_has_artifact(name: str, *, of: str = "target") -> Condition:
 
 
 def entity_has_relic(name: str, *, of: str = "target") -> Condition:
-    """只查实体自己的遗物列表，不混入阵营遗物或封存规则。"""
+    """只查实体自己的遗物列表，不混入阵营遗物或封存规则（37 被动需被动仍生效）。"""
+    from ..models import PASSIVE_DURABILITY, relic_passive_works
     def cond(ctx: TriggerContext) -> bool:
         entity = ctx.resolve(of)
-        return entity is not None and any(r.name == name and getattr(r, "enabled", True) for r in getattr(entity, "relics", ()))
+        if entity is None:
+            return False
+        if name in PASSIVE_DURABILITY:
+            checker = getattr(ctx.state, "_relic_active", None) if ctx.state is not None else None
+            if checker is not None:
+                return bool(checker(entity, name))
+        return any(r.name == name and relic_passive_works(r)
+                   for r in getattr(entity, "relics", ()))
     return cond
 
 
