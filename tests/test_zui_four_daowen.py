@@ -78,6 +78,7 @@ def test_mingmie_is_innate_and_registered():
 
 def test_mingmie_toggles_target_relic_states():
     engine = _setup(mana=50)
+    _grant(engine, ["明灭"])  # 明灭是先天但不出生自带（2026-12-21）
     target = _add_monster(engine)
     target.relics = [Relic("甲", "e1", enabled=True), Relic("乙", "e2", enabled=False)]
     engine.state.player.current_hp = 50
@@ -90,6 +91,7 @@ def test_mingmie_toggles_target_relic_states():
 
 def test_mingmie_cannot_toggle_eternal_relic_of_other():
     engine = _setup(mana=50)
+    _grant(engine, ["明灭"])  # 明灭是先天但不出生自带（2026-12-21）
     target = _add_monster(engine)
     target.relics = [Relic("偏执遗物", "e1", enabled=True, eternal=True)]
     engine.state.player.current_hp = 50

@@ -64,8 +64,8 @@ class SpellReactionMixin:
         "千刀万剐": {"trigger": ActionPhase.AFTER_LIFE_LOST.value, "steps": [("再生", "self"), ("连击", "attacker")], "loop": True},
         "咎由自取": {"trigger": "目标发动道纹前", "steps": [("杀伐", "target"), ("连击", "target")]},
         "镇魔印": {"trigger": TriggerTiming.SELF_TURN_END.value,
-                   "steps": [("封印", "any")],
-                   "effect_flow": "自身回合结束后→发动封印X于任意目标",
+                   "steps": [("穿梭", "any")],
+                   "effect_flow": "自身回合结束后→发动穿梭X于任意目标",
                    "automatic": True},
         # 血炼周天（2026-11-09 单途径收束）：
         # 失去生命后→发动再生→发动【燃命】（循环）。
@@ -99,7 +99,7 @@ class SpellReactionMixin:
         "不死不休": ["连击"],
         "千刀万剐": ["连击", "再生"],
         "咎由自取": ["杀伐", "连击"],
-        "镇魔印": ["封印"],
+        "镇魔印": ["穿梭"],
         "血炼周天": ["再生", "燃命"],
         "徒劳无功": ["再生", "燃命", "弱化"],
     }
@@ -730,7 +730,7 @@ class SpellReactionMixin:
 
     def silenced_by_mask(self, actor: Entity, calc: dict) -> bool:
         """缄默面具：持有方无法发动附带代价（非"消耗"法力）的道纹。"""
-        return bool(self.state.side_has(actor, "缄默面具")
+        return bool(self.state._relic_active(actor, "缄默面具")
                     and calc.get("cost_type") not in (None, "", "消耗"))
 
     def pay_daowen_attribute_point_cost(self, actor: Entity, name: str, calc: dict,

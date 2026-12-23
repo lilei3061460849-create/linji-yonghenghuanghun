@@ -70,13 +70,10 @@ def create_random_character(
         "relic_name": relic_name,
     }), f"{name}选择开局遗物")
 
-    daowen_choices = list(engine.state.pending_initial_daowen_choices)
-    if not daowen_choices:
-        raise RuntimeError(f"{name}初始道纹候选为空")
-    daowen_name = rng.choice(daowen_choices)
-    _require_success(engine.execute_action("setup_choose_initial_daowen", {
-        "daowen_name": daowen_name,
-    }), f"{name}选择初始道纹")
+    # 2026-12-21 用户裁定：取消开局后天初始道纹3选1；出生只自带【阴阳】，
+    # 3/3【残韵核心】随开局遗物照常发放。指定流派时在下方分支注入流派道纹。
+    daowen_choices = list(BIRTH_DAOWEN)
+    daowen_name = BIRTH_DAOWEN[0]
 
     resonance = rng.choice(RESONANCES)
     _require_success(engine.execute_action("setup_choose_resonance", {

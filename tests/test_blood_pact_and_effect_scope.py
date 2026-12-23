@@ -292,10 +292,11 @@ def test_gongzui_targets_must_be_non_self_and_caster_still_adds_a_slot(tmp_path)
     assert receipt["actual_paid"] == 6
 
 
-def test_regeneration_is_four_x_and_old_contracts_are_removed():
-    """再生为4X；共罪属于道纹，不在遗物池。"""
+def test_regeneration_is_square_x_and_old_contracts_are_removed():
+    """再生为X²；共罪属于道纹，不在遗物池。"""
     target = Entity("目标", "朋友", blood_limit=100, current_hp=10)
     assert DaoWenEngine.resolve("再生", 4, target=target)["target_heal"] == 16
+    assert DaoWenEngine.resolve("再生", 2, target=target)["target_heal"] == 4
     names = {name for name, _ in GameEngine.RELIC_DEFS}
     assert "共罪" not in names
     assert "鲜血契约" not in names

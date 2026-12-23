@@ -176,7 +176,8 @@ def test_dragon_might_monsters_always_target_player():
     engine.execute_action("unlock_dragon_trait", {"trait": "龙威"})
     engine.execute_action("battle_start", {})
     engine.state.enemies.clear()
-    monster = Entity(name="怪物", entity_type="怪物", blood_limit=30, current_hp=30, )
+    monster = Entity(name="怪物", entity_type="怪物", blood_limit=30, current_hp=30,
+                     mana_limit=10, current_mana=10)
     engine.state.enemies.append(monster)
     engine.state.friends.append(Entity(name="队友", entity_type="朋友", blood_limit=30, current_hp=30, is_deployed=True))
     begin_round(engine, priority="opponent_side")

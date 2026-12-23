@@ -33,7 +33,8 @@ def test_audit_engine_records_pre_battle_diff(tmp_path):
     attribute_points_before = e.state.attribute_points
     # 2026-12-21 修行已删：改用仍在局的【学习】验证审计落账。
     known = set(e.state.player.dao_wen)
-    learnable = [n for n in ("庇护", "脆弱", "束缚", "饥饿", "扭曲")
+    # 2026-12-21：局外学习仅限尚未持有的先天（庇护已退后天，出生时仅未持5个非出生先天）。
+    learnable = [n for n in ("聚能", "召唤", "传送", "明灭", "看破")
                  if n not in known]
     r = e.execute_action("pre_battle_action", {"sub_action": "学习", "tier": 1,
                                               "names": learnable[:1]})

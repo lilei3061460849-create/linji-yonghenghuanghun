@@ -67,10 +67,10 @@ def test_if_is_evaluated_when_reached_not_precomputed():
     _give(player, "再生", "杀伐", "庇护")
     flow = ("发动再生X于自身→"
             "若自身 生命 大于 60 则 发动杀伐X于目标 否则 发动庇护X于自身")
-    # 生命 50 + 再生3(12) = 62 > 60 → 立刻走"则"分支（杀伐），
+    # 再生新公式回 X²：生命 50 + 再生4(4²=16) = 66 > 60 → 立刻走"则"分支（杀伐），
     # 而不是按施法前的 50 走"否则"（庇护）。
     execution = _cast(combat, player, enemy, flow,
-                      [{"x": 3}, {"x": 1, }, {"x": 1}])
+                      [{"x": 4}, {"x": 1, }, {"x": 1}])
     assert execution.status == ExecutionStatus.COMPLETED
     assert _daowen_sequence(execution) == ["再生", "杀伐"]
     assert player.shield == 0 and enemy.current_hp < 100
@@ -125,7 +125,8 @@ def test_loop_can_take_a_different_branch_on_each_round():
                       [{"x": 10}, {"x": 5}, {"x": 5}], max_iterations=3)
     assert _daowen_sequence(execution) == ["燃命", "燃命", "再生"]
     assert [r.iteration for r in execution.results] == [1, 2, 3]
-    assert player.current_hp == 60
+    # 再生新公式回 5²=25：第三轮 40 + 25 = 65（原 4×5=20 对应 60）。
+    assert player.current_hp == 65
     assert player.current_mana == 10
     assert execution.status == ExecutionStatus.COMPLETED
 
@@ -349,7 +350,8 @@ def test_multiple_independent_reactions_on_one_event():
                                trigger_condition="失去生命后", effect_flow="发动庇护X于自身"))
     refs = combat._combat_entity_refs()
     logs = combat._resolve_spell_reactions("失去生命后", player, enemy, {
-        "自愈": {"use": True, "steps": [{"x": 1, "target_ref": "player:0"}]},
+        # 再生新公式回 X²：自愈用 X=2 回 2²=4 生命（60+4=64）。
+        "自愈": {"use": True, "steps": [{"x": 2, "target_ref": "player:0"}]},
         "加固": {"use": True, "steps": [{"x": 1, "target_ref": "player:0"}]},
     }, refs)
     assert any(lg.get("spell") == "自愈" and lg.get("execution") for lg in logs)
@@ -429,10 +431,10 @@ def test_non_loop_flow_executes_through_control_program():
     _give(player, "再生", "杀伐", "庇护")
     execution = _cast(combat, player, enemy,
         "发动再生X于自身→若自身 生命 大于 60 则 发动杀伐X于目标 否则 发动庇护X于自身",
-        [{"x": 3}, {"x": 1, }, {"x": 1}])
+        [{"x": 4}, {"x": 1, }, {"x": 1}])
     assert execution._control_program is not None
     assert _daowen_sequence(execution) == ["再生", "杀伐"]
-    assert player.current_hp == 62 and enemy.current_hp < 100
+    assert player.current_hp == 66 and enemy.current_hp < 100
 
 
 def test_restore_dynamic_loop_branch_trace_without_reapplying_effects():

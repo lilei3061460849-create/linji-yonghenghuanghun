@@ -155,7 +155,7 @@ def test_blocked_player_has_no_action_or_round_cooldown_tick():
     cast = _cast(engine, "沉溺", 1, "player:0")
     assert cast["success"] is True, cast
     opponent_passes(engine)  # 交替出手：敌方【跳过】后轮回者才再次获得出手权
-    _give(player, "封印")
+    _give(player, "穿梭")
     defined = engine.execute_action("define_spell", {"spell_name": "镇魔印"})
     assert defined["success"] is True, defined
     player.dao_wen["沉溺"].cooldown_rounds_remaining = 2

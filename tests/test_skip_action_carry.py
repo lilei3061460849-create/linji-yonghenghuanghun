@@ -1,6 +1,7 @@
 """Issue #162：跳过保留并跨回合累积未消耗的出手的真实引擎回归。"""
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 from engine.api import GameEngine
@@ -119,6 +120,8 @@ def test_accumulated_actions_pay_juneng_and_available_x_uses_same_budget(tmp_pat
     engine = _new_engine(tmp_path)
     player = engine.state.player
     monster = engine.state.enemies[0]
+    engine._grant_named_daowen(player, "聚能")  # 聚能非出生自带（2026-12-21），夹具注入
+    player.current_mana = 10
 
     # 连续跳过三回合后，基础 1 手逐回合累积，第 4 回合有效预算为 4。
     for _ in range(3):
@@ -143,7 +146,9 @@ def test_accumulated_actions_pay_juneng_and_available_x_uses_same_budget(tmp_pat
     assert result.get("success"), result
     assert result["calculation"]["action_cost"] == 4
     assert player.actions_used_this_round == 4
-    assert player.current_mana == 40
+    expected_gain = min(math.ceil(player.attribute_points_total * 2 * 20 / 100), player.mana_limit)
+    assert expected_gain > 40  # 面板折算（血限200/法限100 → 234 点）区别于旧开局记账 100
+    assert player.current_mana == expected_gain
 
 
 def test_carry_uses_common_budget_for_all_combatant_types(tmp_path):
@@ -229,8 +234,10 @@ def test_auto_skip_also_carries_unspent_actions(tmp_path):
     assert engine.combat.single_round_action_count(monster) == 2
 
     # 怪物仍有预算，但没有可提交行动时走自动跳过，而不是丢掉余手。
-    monster.dao_wen.clear()
-    monster.current_mana = 0
+    # 第 2 回合回始可能已有增援怪进场，把所有在场敌怪都清空牌与法力以测纯跳过路径。
+    for foe in engine.state.enemies:
+        foe.dao_wen.clear()
+        foe.current_mana = 0
     engine.state.duel_turn = "opponent_side"
     engine.state.combat_subphase = "player_actions"
     engine.combat._ended_turn_sides.clear()

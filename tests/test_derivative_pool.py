@@ -17,7 +17,7 @@ import pytest
 
 from engine import derivatives as derivative_rules
 from engine.api import GameEngine
-from engine.gamedata import INNATE_DAOWEN
+from engine.gamedata import BIRTH_DAOWEN
 from engine.daowen import DaoWenEngine, normalize_daowen_name
 from engine.models import Entity, DaoWen, DaoWenInstance
 from engine.monsters import make_monster_entity
@@ -43,7 +43,7 @@ def test_derivative_has_exactly_one_channel(name, cost_key, amount, cost_type):
     calc = DaoWenEngine.resolve(name, 7)
     assert calc["cost_type"] == cost_type
     assert calc[cost_key] == amount
-    assert calc["derivative_of"] == derivative_rules.parent_of(name)
+    assert not derivative_rules.is_derivative(name), f"{name} 已是普通后天，不是衍生类别"
     amount_keys = [k for k in calc
                    if k != "cost_type" and (k.startswith("cost_") or k == "cost")]
     assert amount_keys == [cost_key], f"{name} 出现了第二条支付途径: {amount_keys}"
@@ -53,7 +53,10 @@ def test_derivative_has_exactly_one_channel(name, cost_key, amount, cost_type):
 
 
 def test_shafa_pool_is_one_pool_with_five_forms():
-    assert derivative_rules.pool_of("杀伐") == ("连击", "虚耗", "断脉", "买命", "冲击")
+    # 2026-12-21：原衍生池 10 牌全部改为普通后天，不再属于静态衍生发现池。
+    for name in ("连击", "虚耗", "断脉", "买命", "冲击"):
+        assert not derivative_rules.is_derivative(name)
+        assert name not in derivative_rules.pool_of("杀伐")
 
 
 @pytest.mark.parametrize("name,key,value", [
@@ -140,8 +143,8 @@ def test_monster_panel_old_name_normalized():
         "name": "旧面板怪", "blood_limit": 30,  
         "dao_wen": {"血债": 2},
     })
-    # 出生自带已由【透支】改为【聚能】（旧名只保留读入别名）；【太极】为非玩家角色的过渡口径。
-    assert list(m.dao_wen) == list(INNATE_DAOWEN) + ["连击"]  # 2026-12-09：【太极】已删除
+    # 2026-12-21：出生只自带【阴阳】（唯一免页牌），怪物不再出生自带全部先天。
+    assert list(m.dao_wen) == list(BIRTH_DAOWEN) + ["连击"]
     assert m.dao_wen["连击"].dao_wen.name == "连击"
 
 
@@ -154,7 +157,7 @@ def test_load_migration_renames_entity_daowen(tmp_path):
         x_value=3)
     p.dao_wen["血债"].dao_wen.name = "血债"
     assert e._migrate_legacy_xuezhai_names() is True
-    assert list(p.dao_wen) == list(INNATE_DAOWEN) + ["连击"]
+    assert list(p.dao_wen) == list(BIRTH_DAOWEN) + ["连击"]
     assert p.dao_wen["连击"].dao_wen.name == "连击"
     assert p.dao_wen["连击"].x_value == 3
     assert e._migrate_legacy_xuezhai_names() is False
@@ -276,7 +279,11 @@ def test_battle_old_name_submission_rejected(tmp_path):
 # ---------- 再生池：疯长／自愈 ----------
 
 def test_zaisheng_pool_has_two_entries_after_xianfeng_removed():
-    assert derivative_rules.pool_of("再生") == ("疯长", "自愈")
+    # 2026-12-21：疯长／自愈改为普通后天，不再属于【再生】的静态衍生池。
+    assert "疯长" not in derivative_rules.pool_of("再生")
+    assert "自愈" not in derivative_rules.pool_of("再生")
+    assert not derivative_rules.is_derivative("疯长")
+    assert not derivative_rules.is_derivative("自愈")
 
 
 def test_battle_growth_derivative_double_counts_healing(tmp_path):

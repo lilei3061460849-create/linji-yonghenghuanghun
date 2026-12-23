@@ -60,9 +60,10 @@ def test_sealed_candidate_fights_in_dungeon():
     e0.state.player.blood_limit = 150
     # 成长：+3法限 +2速限 + 学道纹 + 1朋友
     e0.state.player.mana_limit += 6
-    for dw in ("庇护", "再生"):
-        e0.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen",
-                                                "tier": 1, "names": [dw]})
+    for dw in ("聚能", "召唤"):  # 2026-12-21：局外学习仅限未持有的非出生先天
+        learned = e0.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen",
+                                                           "tier": 1, "names": [dw]})
+        assert learned["success"], learned
     e0.state.friends.append(Entity("岩行者", "朋友", blood_limit=54, current_hp=54,
                                    ))
     e0.state.attribute_points = 80
@@ -72,7 +73,7 @@ def test_sealed_candidate_fights_in_dungeon():
     p = e.state.player
     # 现行定价（2点=1法限）下 6法点→法限3，叠加本条的 +6 法限后为 9（速限已退役）。
     assert p.mana_limit == 9, "封存角色应带成长属性"
-    assert "庇护" in p.dao_wen and "再生" in p.dao_wen, "封存角色应带已学道纹"
+    assert "聚能" in p.dao_wen and "召唤" in p.dao_wen, "封存角色应带已学道纹"
     assert len(e.state.friends) == 1, "封存角色应带朋友"
 
     # 打一场乱葬岗战斗（显式提交战始遗物）

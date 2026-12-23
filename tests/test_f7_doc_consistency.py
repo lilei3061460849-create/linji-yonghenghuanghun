@@ -32,7 +32,8 @@ def test_normal_auto_trigger_list_matches_rules_text():
     book = pathlib.Path("死者之书.md").read_text(encoding="utf-8")
     assert "凡庸（任一角色连续五回合" in book
     assert "多个角色触发凡庸时，非轮回者优先触发" in book
-    assert "初始道纹发现：候选〔甲、乙、丙〕→选择【所选】" in playbook
+    assert "初始道纹：出生自带【阴阳】（无开局道纹发现）" in playbook
+    assert "初始道纹发现：" not in playbook
     assert "遗物发现：候选〔甲、乙、丙〕→选择【所选】" in playbook
     assert "禁止只写选择结果" in playbook
     assert "癌变（任一角色在本场战斗内累计受到回复" in book

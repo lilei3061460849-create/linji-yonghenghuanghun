@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from typing import Any
 from . import custom_resources
-from .models import StatusEffect
+from .models import StatusEffect, is_pure_passive_relic, can_operate_relic
 from .enums import GamePhase
 from .consumables import WING_MODES, WING_STATUS_LIFESTEAL, WING_STATUS_SUPPRESS
 
@@ -461,6 +461,9 @@ def auto_use_consumables(combat, actor, opponents=None, *, submitter_ref: str = 
     refs = combat._combat_entity_refs()
     for item in list(state.held_relics(actor, durable=True)):
         if not item.enabled or item.affected_by_status(actor, "锈蚀"):
+            continue
+        if (is_pure_passive_relic(item) or getattr(item, "personality", "") == "恐惧"
+                or not can_operate_relic(item, actor, actor)):
             continue
         if not actor.is_alive or actor.is_departed:
             break

@@ -36,6 +36,8 @@ KNOWLEDGE = ROOT / "AI_EXPERIENCE.md"
 # 「X 不影响任何效果字段」的已知例外清空：任何道纹的 X 都必须有效。
 # 【真理】的 X＝陈述句数（truth_sentences）；2026-11-17 用户裁定禁言不是【真理】的
 # 效果，旧 silence_rounds 字段随之删除，X 不再同时抬高"无法开口回合数"。
+# 2026-12-21：格挡（格挡量=timed_shield，随X变化）、看破（持续=duration，随X变化）均已按原话落地，
+# 不再属于「X 不影响任何效果字段」的例外。
 X_DOES_NOT_SCALE: set[str] = set()
 
 # 遗物条文中出现 X 变量的已知违例。「遗物彻底重做、不保留原效果」
@@ -163,6 +165,8 @@ X_EFFECT_FIELDS = {
     "discover_daowen", "mana_gain",
     # 2026-12-10：化力=抵消次数，明灭=切换遗物件数（均随X缩放）。
     "negate_charges", "relic_toggle",
+    # 2026-12-21：格挡=本次赋予的持续1格挡点数（X点格挡抵消X点【伤害】，随X缩放）。
+    "timed_shield",
 }
 
 

@@ -835,6 +835,17 @@ class CombatHandlersMixin:
         relic_end = self.combat.process_relics(TriggerTiming.BATTLE_END)
         # 【交易】发现的遗物只在本场战斗内有效：战终结算完再移除。
         cleared_battle_relics = self._clear_battle_only_relics()
+        # 【猜疑】战末计数：每满 5 场等概率蜕变为偏执/疯狂/恐惧/否认/痴迷之一（否认立即销毁）。
+        from ..models import RELIC_PERSONALITIES, settle_suspicion_battles
+
+        def _roll_relic_personality(item, holder):
+            roll = self.dice.world_roll(
+                "遗物性格蜕变", list(RELIC_PERSONALITIES),
+                context=f"{getattr(holder, 'name', '')}的遗物{item.name}满5场蜕变")
+            return roll["selected"]
+
+        suspicion_battles_awakened = settle_suspicion_battles(
+            self.state, _roll_relic_personality)
         self.state.reset_sculpture_checks()
         # 2026-12-10 裁定：启用槽上限/临时突破/战终收口已删除，遗物状态由明灭负责。
         disabled_relics = []
@@ -1102,6 +1113,7 @@ class CombatHandlersMixin:
             "death_attribute_point_rewards": death_rewards,
             "relic_end_logs": relic_end,
             "battle_only_relics_cleared": cleared_battle_relics,
+            "relic_personality_awakened": suspicion_battles_awakened,
             "relics_disabled_over_limit": disabled_relics,
             "zengzhi_settled": zengzhi_settled,
             "zi_yu_logs": zi_yu_logs,

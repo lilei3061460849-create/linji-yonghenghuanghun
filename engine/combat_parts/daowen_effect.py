@@ -23,7 +23,8 @@ from ..effect_context import EffectContext, make_context, normalize_context
 from ..mechanisms import MECHANISMS, Phase, TriggerBus, TriggerContext
 from ..personality import remove_personality
 from ..resolution import KIND_EFFECT, resolution_frame
-from ..models import MONSTER_MANA_RELIC
+from ..models import (MONSTER_MANA_RELIC, can_operate_relic,
+                      consume_holder_passive_durability)
 from ..mechanisms.verbs import apply_verb
 from .daowen_effect_registry import DAOWEN_EFFECTS
 
@@ -140,7 +141,7 @@ class DaowenEffectMixin:
             schema["relic_names"] = {
                 "required": True, "exact_count": "min(X,目标持有的遗物件数)",
                 "options": {ref: [key for key, item in self.mingmie_choices(target).items()
-                            if actor is target or not item.is_eternal]
+                            if can_operate_relic(item, actor, target)]
                             for ref, target in refs.items()},
             }
         if name == "变形":
@@ -405,8 +406,8 @@ class DaowenEffectMixin:
         for name in picked:
             if name not in owned:
                 raise ValueError(f"明灭必须唯一指定目标持有的遗物：{name}")
-            if owned[name].is_eternal and target is not actor:
-                raise ValueError(f"【偏执】遗物「{name}」只能由持有者本人操作")
+            if not can_operate_relic(owned[name], actor, target):
+                raise ValueError(f"【偏执】遗物「{name}」无论何处只有偏执绑定主人可以控制")
         return x, list(picked)
 
     def prepare_durability_item(self, caster, target, name, wanted):
@@ -615,7 +616,68 @@ class DaowenEffectMixin:
                     redemption = self.check_redemption(entity)
                     if redemption:
                         effects.append(redemption)
+        if "格挡" in expired:
+            # 【格挡X】持续1到期：只逆向移除本效果授予且尚未被伤害吸收的剩余格挡。
+            # 已吸收部分在 take_damage 中从 _gedang_shield_remaining 扣减过，不重复扣；
+            # min(..., entity.shield) 保证扣到0为止、绝不动其它来源的格挡或生命。
+            tracked = max(0, int(getattr(entity, "_gedang_shield_remaining", 0)))
+            removed = min(tracked, max(0, int(entity.shield)))
+            if removed > 0:
+                entity.shield = int(entity.shield) - removed
+            entity._gedang_shield_remaining = 0
+            effects.append({"type": "gedang_expired", "entity": entity.name,
+                            "shield_removed": removed, "shield_after": entity.shield})
         return effects
+
+    def visible_values_for(self, viewer) -> dict:
+        """【看破】数值可见性出口：viewer 持有有效【看破】状态时，可看到场上所有数值。
+
+        返回 {runtime_id: 数值快照}，只装数值面：生命/血限、法力/法限、格挡、属性点/假属性点、
+        出手（总额/已用）、异变层数、代价层数、累计回复、各道纹当前 X 值（``daowen_values``，
+        普通 ``to_dict`` 只给名字不给 X）与冷却、各状态数值与剩余回合、遗物耐久/进度等。
+        未持有有效【看破】状态（未发动、已到期或已移除）时返回空字典。
+        与既有架构一致：引擎 ``execute_action`` / ``get_state`` 的后台完整事实不删减，
+        死斗前台战报的叙事过滤仍由 ``duel_perspective`` 负责。
+        """
+        if viewer is None or not viewer.has_status("看破"):
+            return {}
+        entities = (self.state.get_all_player_side() + self.state.get_all_enemy_side())
+        visible: dict = {}
+        for entity in entities:
+            if entity is None:
+                continue
+            visible[entity.runtime_id] = {
+                "name": entity.name,
+                "current_hp": entity.current_hp,
+                "blood_limit": ("∞" if entity.has_status("无限血限") else entity.blood_limit),
+                "current_mana": entity.current_mana,
+                "mana_limit": ("∞" if entity.has_status("无限法限") else entity.mana_limit),
+                "shield": entity.shield,
+                "action_count": entity.action_count,
+                "actions_used_this_round": entity.actions_used_this_round,
+                "attribute_points": entity.attribute_points,
+                "fake_attribute_points": entity.fake_attribute_points,
+                "mutation_count": entity.mutation_count,
+                "total_healed": entity.total_healed,
+                "hp_ratio": round(entity.hp_ratio, 2),
+                "reversible_cost_layers": dict(getattr(entity, "reversible_cost_layers", {}) or {}),
+                "lethal_counters": {k: list(v) for k, v in entity.lethal_counters().items()},
+                "daowen_values": {k: inst.x_value for k, inst in entity.dao_wen.items()},
+                "daowen_cooldowns": {
+                    k: int(getattr(v, "cooldown_remaining", 0))
+                    for k, v in entity.dao_wen.items()
+                },
+                "status_values": [
+                    {"name": s.name, "value": s.value, "remaining_rounds": s.remaining_rounds}
+                    for s in entity.status_effects if not s.is_expired
+                ],
+                "relic_durability": [
+                    {"name": r.name, "current_uses": r.current_uses, "max_uses": r.max_uses,
+                     "progress": r.progress}
+                    for r in (getattr(entity, "relics", None) or [])
+                ],
+            }
+        return visible
 
     @staticmethod
     def consume_tamper(actor, rule):
@@ -1018,7 +1080,16 @@ class DaowenEffectMixin:
             wanted = str(calc.get("haoduo_relic_name") or "").strip()
             wanted_kind = str(calc.get("haoduo_item_kind") or "").strip()
             if wanted and wanted not in names:
-                raise ValueError(f"【豪夺】目标没有可夺取的遗物或消耗品「{wanted}」，可选 {names}")
+                _t_pool = (self.state.relics if target is self.state.player
+                           else (getattr(target, "relics", []) or []))
+                _t_c = (self.state.consumables if target is self.state.player
+                        else (getattr(target, "consumables", []) or []))
+                _is_para = any(getattr(_x, "name", "") == wanted
+                               and (getattr(_x, "personality", "") == "偏执"
+                                    or getattr(_x, "is_eternal", False))
+                               for _x in (list(_t_pool) + list(_t_c)))
+                _extra = "；【偏执】遗物无论何处只有绑定主人可以控制" if _is_para else ""
+                raise ValueError(f"【豪夺】目标没有可夺取的遗物或消耗品「{wanted}」，可选 {names}{_extra}")
             if not wanted:
                 if len(pool) > 1 and caster is self.state.player:
                     raise ValueError(
@@ -1181,6 +1252,8 @@ class DaowenEffectMixin:
             original_x = max(0, int(original_calc.get("x", 0) or 0))
             reduced_x = max(0, original_x - 1)
             if reduced_x != original_x:
+                for _h in self._relic_holders("衰变沙漏"):
+                    consume_holder_passive_durability(_h, "衰变沙漏", state=self.state)
                 try:
                     reduced_calc = DaoWenEngine.resolve(
                         name, reduced_x, y=original_calc.get("y", 1),
@@ -1650,22 +1723,58 @@ class DaowenEffectMixin:
             elif target_effect_allowed(target):
                 s = calc["target_shield"]; target.gain_shield(s)
                 result["effects"].append({"type": "shield", "target": target.name, "amount": s})
+        if "timed_shield" in calc:
+            # 【格挡X】：套用现有格挡（gain_shield 进入共享盾池、1:1 抵消普通【伤害】），
+            # 区别仅在于带持续1（持续1按目标自己的回合结束递减，见 _settle_daowen_status_expiry）。
+            # 波及分支沿用数值平分规则（_divide_flat 向上取整），状态也只挂在实际分到盾的目标上。
+            shield_total = max(0, int(calc["timed_shield"]))
+            shield_duration = int(calc.get("shield_duration", 1))
+            grant_targets = wave_status_targets if has_wave_targets else [target]
+            pieces = (self._divide_flat(shield_total, len(grant_targets))
+                      if len(grant_targets) > 1 else [shield_total])
+            for grantee, amount in zip(grant_targets, pieces):
+                if grantee is None or not grantee.is_alive or not target_effect_allowed(grantee):
+                    continue
+                if amount <= 0:
+                    continue
+                grantee.gain_shield(amount)
+                grantee._gedang_shield_remaining = (
+                    max(0, int(getattr(grantee, "_gedang_shield_remaining", 0))) + amount)
+                grantee.add_status(self._daowen_status(
+                    daowen_order=daowen_order, name="格挡",
+                    remaining_rounds=shield_duration, value=amount, source=caster.name))
+                result["effects"].append({
+                    "type": "shield", "target": grantee.name, "amount": amount,
+                    "duration": shield_duration, "source": "格挡",
+                })
         if "negate_charges" in calc:
             negate_targets = wave_status_targets if has_wave_targets else [target]
             pieces = (self._divide_flat(calc["negate_charges"], len(negate_targets))
                       if len(negate_targets) > 1 else [calc["negate_charges"]])
+            all_values = ([int(v) for v in calc["hit_damages"]]
+                          if isinstance(calc.get("hit_damages"), (list, tuple)) else None)
+            offset = 0
             for negate_target, charges in zip(negate_targets, pieces):
-                if not target_effect_allowed(negate_target):
+                if not target_effect_allowed(negate_target) or negate_target is None:
+                    offset += int(charges)
                     continue
-                if negate_target is None:
-                    continue
-                # 【化力 X】：支付X点法力。目标抵消 X 次0～∞伤害，持续1回合。
-                # 次数保存在 value；重复施加只叠加次数，不延长持续时间。
+                # 【化力 X】：支付X点法力。目标抵消 X 次0～∞伤害（每次额度非负、总和≤X²），持续1回合。
+                # 次数保存在 value，每次可抵消上限按分配顺序存入 effect_data["hit_damages"]；
+                # 重复施加叠加次数并拼接分配表，不延长持续时间；波及多目标按分到次数切连续段。
+                seg = (all_values[offset:offset + int(charges)]
+                       if all_values is not None else None)
+                offset += len(seg) if seg is not None else int(charges)
+                status_kwargs = ({"effect_data": {"hit_damages": list(seg)}}
+                                 if seg is not None else {})
+                applied_charges = len(seg) if seg is not None else charges
                 negate_target.add_status(self._daowen_status(
-                    daowen_order=daowen_order, name="化力", value=charges,
-                    remaining_rounds=1, source=caster.name))
-                result["effects"].append({"type": "huali_negate", "target": negate_target.name,
-                                          "charges": charges})
+                    daowen_order=daowen_order, name="化力", value=applied_charges,
+                    remaining_rounds=1, source=caster.name, **status_kwargs))
+                entry = {"type": "huali_negate", "target": negate_target.name,
+                         "charges": applied_charges}
+                if seg is not None:
+                    entry["hit_damages"] = list(seg)
+                result["effects"].append(entry)
         if "escape_layers" in calc:
             # 【逃离】（先天道纹，2026-12-07 用户裁定）：支付法力X → 获得X层逃离；
             # 层数 ≥ 敌方法限 − 目标法限 时立刻脱离本场战斗。
@@ -1857,6 +1966,8 @@ class DaowenEffectMixin:
             changed = []
             for key in names:
                 relic = pool[key]
+                if not can_operate_relic(relic, caster, target):
+                    raise ValueError(f"【偏执】遗物「{relic.name}」无论何处只有偏执绑定主人可以控制")
                 relic.enabled = not bool(getattr(relic, "enabled", True))
                 changed.append({"name": relic.name, "enabled": bool(relic.enabled)})
             result["effects"].append({"type": "relic_toggle", "target": target.name,

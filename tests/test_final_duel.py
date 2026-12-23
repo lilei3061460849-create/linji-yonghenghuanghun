@@ -193,6 +193,7 @@ def test_strict_turn_alternation_enforced():
     _finish_battle_7(challenger)
     opp = challenger.state.enemies[0]
 
+    assert _begin_duel_round(challenger)["success"]
     assert challenger.state.duel_turn == "player_side"
     r1 = resolve_player_attack(challenger, "挑战者", [])
     assert r1["success"] is True
@@ -216,16 +217,16 @@ def test_escape_forbidden_during_duel():
     challenger = _new_candidate("escape_challenger", path, name="挑战者")
     _finish_battle_7(challenger)
 
-    # 死斗中【逃离】在支付前就被拒绝：不扣法力、不加层数（2026-12-07 裁定后的唯一脱战入口）。
+    # 死斗中【传送】脱离在支付前就被拒绝：不扣法力、不加层数。
     from engine.models import DaoWen, DaoWenInstance
-    challenger.state.player.dao_wen["逃离"] = DaoWenInstance(
-        DaoWen(name="逃离", formula="逃离X", cost_type="消耗", cost_formula="X",
-               effect_formula=""), x_free=True)
+    challenger.state.player.dao_wen["传送"] = DaoWenInstance(
+        DaoWen(name="传送", formula="传送X", cost_type="消耗", cost_formula="X",
+               effect_formula=""), x_value=0)
     challenger.state.duel_turn = "player_side"
     challenger.state.combat_subphase = "player_actions"
     mana_before = challenger.state.player.current_mana
     r = challenger.execute_action(
-        "use_daowen", {"daowen_name": "逃离", "x": 1, "target_ref": "player:0"})
+        "use_daowen", {"daowen_name": "传送", "x": 1, "target_ref": "player:0"})
     assert r["success"] is False
     assert "最终死斗无法逃跑" in r["error"]
     assert challenger.state.player.current_mana == mana_before

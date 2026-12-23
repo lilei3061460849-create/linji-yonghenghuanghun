@@ -286,7 +286,15 @@ grep -n "道纹名" sim/gen_*.py
 - `target` 新增 `random_enemy` / `random_ally`：走 `DiceEngine` 的正式随机源（与遗物随机目标同一 `roll_pick`），日志记录 `seed`、`selected_index`、池大小，可复现。
 - 代价 `cost.type = "失忆"`：发动时必须显式提交 `forget_daowen`（要失去的道纹名），缺省或非法一律拒绝且不扣任何资源、不消耗出手。
 - 存档持久化：`save_game` 写入声明快照，`load_game` 经 `restore_specs` 重新注册；跨会话不必重新声明。
-- 仍未支持（缺裁定）：`唯一` 代价（本项目没有可支付的唯一资源账本）、残韵闭环（自定义道纹进入哪个闭环、连哪条边须由明确结论）。
+- 不做的边界（现行裁定）：`唯一` 代价不实现（本项目没有可支付的唯一资源账本）；自定义道纹不进残韵闭环，而是作为所选非衍生 `base_daowen` 的衍生道纹登记。
+
+**v3（2026-12-21）自由组合扩展**（声明仍须全部写成纯 JSON，经 `define_resource` 注册，不改引擎代码）：
+- 数值/条件表达式采用 AST 白名单解释器（不执行任意代码）：支持 `X`/`x`、四则/整除/取模（除零安全归 0）、比较、`and/or/not`、三元分支 `a if cond else b`；上下文变量 `self`/`holder`/`target`/`source`/`actor`/`event`/`item`/`uses`/`round` 及白名单属性与 `event` 业务键（如 `event.actual_damage`、`event.actual_heal`、`event.delta`、`event.blood_limit_after`、`event.damage_type`）；纯读函数 `min`/`max`/`abs`/`floor`/`ceil`、`counter('键')`、`round_counter('键')`、`has_status('名', 实体?)`、`status_value('名', 实体?)`、`has_daowen('名', 实体?)`；禁 `__import__`/`open`/`X.real` 等非白名单语法与属性。
+- 三层条件：顶层 `condition`（本次是否发动）、`trigger.condition`（被动本次是否响应）决定整次触发；不满足时不付代价、不扣耐久、零效果——被动静默跳过，主动遗物在扣耐久/代价前失败返回，自定义道纹在扣法力/属性点前失败返回。效果步骤可选 `"if"`：对每个候选目标单独判（此处 `target` 指该候选），为假只跳过该步的该目标，不中断后续步骤、不影响已付代价。
+- 代价统一入口：遗物触发/使用的 `cost`（`{"type": 类型, "amount": 数值表达式}`，限 `法力/生命/血限/法限/属性点/假属性点/枯竭/异变` 8 类）与效果里的 `{"verb": "cost", "cost_type": ..., "amount": ...}` 动词统一走 `pay_numeric_cost`（先足额预检含共罪/禁付判定再支付；付不起整次不落地）。遗物 `cost.amount` 不含 X（可用 self/holder/target/event/uses 表达式）；`costs_action: true` 的主动遗物经正式出手预算入口计 1 次出手。条件或代价不满足时连出手也不扣。
+- 被动 `trigger.subject`：默认 `"target"`（沿用旧口径：本次上下文的 `ctx.target` 本人持有并启用该遗物才触发）；`"holder"` 则遍历场上每位持有并启用该遗物的存活单位，以各自为 `holder` 独立判条件、付自己的代价、结算效果并扣自己那件遗物的耐久。效果 `target` 令牌支持 `self`（被动里即持有者本人）、`target`（上下文目标，道纹/主动使用里即指定目标）、`holder`、`source`（事件来源者）、`player`、`all` 与旧 `all_enemies/all_allies/random_enemy/random_ally`。`status` 动词的 `value`（层数）与 `rounds`（回合数，兼容 `duration`）都透传生效；`counter` 动词（`key`、`amount`/`delta`、`mode`、`on: holder/source/target`、`per_round`）与 `counter()` 函数读写同一本账，记在 `state.event_modifiers` 中，随 pickle 存档、`EngineSnapshot` 事务回滚与沙盒隔离一起生效。
+- 结算五类门禁：四类结算动词必须与声明的 `settlement_category` 完全一致——`damage`→`伤害`、`hp_loss`→`直接失血`、`cost`→`代价`、`heal`→`回血`；`settlement_category="无"` 禁这四种动词；`mana`/`shield`/`status`/`blood_limit`（走血限入口，不算直接失血）/`attribute_points`/`mutation`/`rounds`/`depart`/`execute`/`counter` 等非四类辅助动词不限主类别。自定义声明拒绝内部旁路动词 `direct_damage`、`mapping`、`reset_fields`，也拒绝 `INCOMING_ADJUST`/`MULTIPLIER_ADJUST` 伤害修正 Hook 相位作触发器；自动事件走引擎真实发出的 `damage_applied`/`heal_applied`/`blood_limit_changed`/`entity_died` 与 `_dispatch_phase` 实际分发的相位。
+- 道纹标准保持不变：二字名、非衍生 `base_daowen` 母本、X 出现在 `amount`/`value`/`rounds`/`delta` 等效果数值中改变效果；`uniqueness` 与无耐久/道纹资格校验不变。随机目标继续走 `roll_pick`（`DiceEngine`）保证固定随机种子可复现。
 
 > **2026-12-21 残韵合并**：三种残韵（转换／反转／曲解）合并为**一件遗物【残韵核心】，耐久 3/3**。它是残韵的唯一载体，开局发放；事件奖励统一改为回复核心耐久+1（封顶3）。残韵类型仍作为「变化方向」保留（转换＝同构换维度、反转＝同域翻极性、曲解＝改变作用关系），但不再各自记账——消耗只认核心耐久。衍生道纹代价同步改为**核心耐久1＋属性点2**（原【转换】×1＋血限2＋碎片3）。
 
@@ -417,6 +425,15 @@ grep -n "道纹名" sim/gen_*.py
 5. 历史技术依据、被替代方案和必要的设计理由保留在 `内部/archive/`；历史档案不能覆盖当前代码、规则与 Issue 状态。
 6. 不把已完成的任务从记忆里继续当作待办；开始工作前检查 GitHub 当前 Issue/PR、主分支和最近工作流，发现旧记录与当前状态冲突时以可验证的当前状态校正。
 7. 只有确有长期技术知识无法由 Issue、PR 描述或提交记录清楚表达时，才新增独立交接文档；旧交接文档若仍含独特技术细节可保留，但必须标明其为历史记录，不作为当前状态来源。
+
+## 道纹关系网与先天学习现行口径（2026-12-21 用户裁定）
+
+- **道纹关系网全部是双向 `⇄`，没有单向 `→`。** 关系表是无向边表（扁平 `(a, b, rtype)` 形式，每条边表示 a 与 b 互为残韵相邻节点）：两端都可以互换位置作为源道纹，发动**同一种**残韵（转换／反转／曲解）、支付同样的代价与 1 点残韵核心耐久。代码里即使为了去重只存一条 `(a, rtype, b)` 记录，也必须由查询/结算层同时展开 `a→b` 与 `b→a`，禁止把任何一条关系当成只能用一次的单向箭头。
+- 先天道纹固定为 6 个：**聚能、召唤、阴阳、传送、明灭、看破**（逃离→传送、封印→穿梭；化力、庇护不再属于先天；格挡是普通后天道纹）。所有角色与实体（含怪物、造物）**天生只自带【阴阳】**（`BIRTH_DAOWEN = ("阴阳",)`）。
+- **只有出生道纹【阴阳】不占死者之页**（`non_page_daowen()` 只含出生牌 `BIRTH_DAOWEN` 与空的 `MARTIAL_DAOWEN`）；其余 5 个先天（聚能、召唤、传送、明灭、看破）与所有普通后天道纹**各占 1 页**。
+- 局外【学习】只允许学这 6 个先天中尚未持有的（按 `target.dao_wen` 判重，出生已有【阴阳】，所以实际候选池为聚能/召唤/传送/明灭/看破）；费用为学 1 个 0 属性点、一次学 2 个共 10 属性点。化力、庇护、格挡、杀伐及普通后天牌（含原衍生牌）**不能通过【学习】获得**。【典当】的发现池规则保持不变。
+- 玩家开局取消后天初始道纹 3 选 1：玩家开局道纹列表只有【阴阳】，并照常拿到 3 点耐久的残韵核心。
+- **「只能持有者使用／控制」的遗物性格叫【偏执】**：必须写在 `relic.personality = "偏执"`（由 `can_operate_relic` 统一判定）。注意 `tags=["偏执"]` **不是偏执、也不是永恒**，既不锁外部操作（豪夺/明灭等照常可用）也不改变 37 件被动耐久判定（见 `tests/test_personality_source_and_paranoid_tag.py`）。限制若希望随当前持有者生效而不永久锁死，不要写死 `paranoia_owner_id`。
 
 ## 当前执行与验证口径
 

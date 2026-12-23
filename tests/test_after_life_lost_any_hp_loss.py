@@ -52,6 +52,9 @@ def _fired_in_hp_loss(player: Entity) -> bool:
 def test_after_life_lost_fires_on_daowen_damage():
     """道纹（非攻击）伤害造成生命下降 → 生生不息触发。"""
     _, combat, player, enemy = _combat_with_reactions(player_mana=20)
+    # 再生新公式回 X²：限制本测法力使自动反应取 X=4（回16，低于2×血限癌变换算200），仍能回满100。
+    player.mana_limit = 4
+    player.current_mana = 4
     combat._apply_hostile_damage(player, 4, source=enemy, ctx={
         "timing": "player_action", "source": "杀伐", "source_type": "daowen",
         "actor": enemy, "target": player, "mechanic": "damage", "subtype": "daowen",

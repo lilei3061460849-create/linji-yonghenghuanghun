@@ -114,6 +114,8 @@ def test_battle_end_applies_recovery_through_engine(tmp_path):
                       current_uses=1, max_uses=3, kind="infinite_meat")
     engine.state.consumables.append(meat)
     engine.state.enemies[:] = []
+    # 增援波次门禁由 test_wave_spawn 专项覆盖；本例测战终恢复，清空随机增援队列。
+    engine.state.monster_reinforcements.clear()
     engine.state.combat_subphase = "await_round_end"
     done = engine.execute_action("battle_end", {})
     assert done["success"], done

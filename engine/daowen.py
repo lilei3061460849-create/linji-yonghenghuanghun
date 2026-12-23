@@ -141,12 +141,12 @@ class DaoWenEngine:
     
     @staticmethod
     def calculate_zaisheng(x: int, target: Entity = None) -> dict:
-        """再生X：支付：法力X。为[目标]回复4X点生命。
+        """再生X：支付：法力X。为[目标]回复X²点生命。
 
-        多途径道纹收成一条途径。【攻击力4X】通道改由
+        支付法力X，回复 X² 点生命。
         """
         target_name = target.name if target is not None else "未选定目标"
-        heal = 4 * x
+        heal = x * x
         return {
             "dao_wen": "再生", "x": x,
             "cost_type": CostType.MANA.value, "cost": x,
@@ -391,30 +391,57 @@ class DaoWenEngine:
         }
 
     @staticmethod
-    def calculate_huali(x: int, target: Entity = None) -> dict:
-        """化力 X：支付X点法力。目标抵消 X 次0～∞伤害"""
+    def huali_allocation_error(x: int, hit_damages) -> Optional[str]:
+        """化力逐次抵消额度分配校验：返回错误文案，None＝合法（与阴阳同一约束）。"""
+        if not isinstance(x, int) or isinstance(x, bool) or x < 1:
+            return "化力X必须≥1且为整数"
+        if not isinstance(hit_damages, (list, tuple)) or len(hit_damages) != x:
+            return f"化力X={x}需要恰好{x}个逐次抵消额度（hit_damages）"
+        for v in hit_damages:
+            if not isinstance(v, int) or isinstance(v, bool) or v < 0:
+                return "化力每次抵消额度必须为非负整数"
+        if sum(hit_damages) > x * x:
+            return f"化力逐次抵消额度总和{sum(hit_damages)}超过上限X²={x * x}"
+        return None
+
+    @staticmethod
+    def calculate_huali(x: int, target: Entity = None, hit_damages=None) -> dict:
+        """化力 X：支付X点法力，目标抵消 X 次0～∞伤害（每次0～∞，0≤总和≤X²），持续1回合"""
         target_name = target.name if target is not None else "未选定目标"
+        if hit_damages is None:
+            hit_damages = [x] * x          # 未指定：每次 X（总和恰为 X²）
+        # 先校验再规范化：禁止 int() 截断掩盖非法输入（如 1.5/True）。
+        err = DaoWenEngine.huali_allocation_error(x, hit_damages)
+        if err:
+            raise ValueError(err)
+        hit_damages = [int(v) for v in hit_damages]
         return {
             "dao_wen": "化力", "x": x,
             "cost_type": CostType.MANA.value, "cost": x,
             "negate_charges": x,
+            "hit_damages": hit_damages,
             "target_name": target_name,
-            "summary": f"支付X点法力。{target_name}抵消 {x} 次0～∞伤害",
+            "summary": (f"支付X点法力。{target_name}抵消 {x} 次0～∞伤害，"
+                        f"每次可抵消0～∞但总和≤{x * x}（X²），持续1回合；本次分配{hit_damages}"),
         }
 
     
     @staticmethod
-    def calculate_fengyin(x: int, target: Entity = None) -> dict:
-        """封印X：支付：异变X，使一个[目标]延后X回合再入场。
+    def calculate_chuansuo(x: int, target: Entity = None) -> dict:
+        """穿梭X：支付：异变X。使[目标]于X回合后进入战场。
+
+        2026-12-21 用户裁定：原【封印】改名为【穿梭】（普通后天道纹，不进 6 先天），
+        效果与代价不变。旧名【封印】不再注册、不加 LEGACY_DAOWEN_ALIASES（提交旧名报未持有）。
+        内部暂离机制字段（sealed_relics / delay_monster_reentry / is_sealed_away 等）保持不变。
 
         目标由"只限怪物"放开为**任意目标**——敌人、[朋友]、
-        [员工]、造物、敌对轮回者，以及施法者自己都可以被封印。
+        [员工]、造物、敌对轮回者，以及施法者自己都可以被送往暂离。
         暂离的语义不变：从场上摘走，X 回合后的[回始]回到它原本所在的阵营与位置
         （见 GameState.detach_from_field / reattach_to_field）。
         """
         target_name = target.name if target is not None else "未选定目标"
         return {
-            "dao_wen": "封印",
+            "dao_wen": "穿梭",
             "x": x,
             "cost_type": CostType.MUTATION.value,
             "cost_mutation": x,
@@ -737,30 +764,80 @@ class DaoWenEngine:
         }
 
     @staticmethod
-    def calculate_taoli(x: int, target: Entity = None,
-                        enemy_top_mana_limit: int = 0) -> dict:
-        """逃离X（先天道纹）：支付：法力X。使[目标]获得X层逃离。
+    def calculate_chuansong(x: int, target: Entity = None,
+                            enemy_top_mana_limit: int = 0) -> dict:
+        """传送X（先天道纹）：支付法力X。使[目标]获得X层脱离进度（可累计保留）。
 
-        2026-12-07 用户裁定（Issue #150）：
-          * 所有脱离战斗统一为这条道纹的发动流程，**旧独立「逃跑」行动入口删除**；
-            【血翼／烬翼·立刻逃跑】的遗物效果仍照旧直接脱战（内部辅助函数保留）。
-          * 层数判定：逃离层数 ≥ 敌方法限 − 目标法限 时立刻脱离本场战斗。
+        2026-12-21 用户裁定：【逃离】改名为【传送】，仍为先天道纹之一（6 先天之一）；
+        出生不自带【传送】（出生只自带【阴阳】），需经局外【学习】习得，习得后占 1 页。
+        内部层数字段仍为 `escape_layers`（沿用原层数脱战机制，不另立第二套）：
+          * 层数判定：层数 ≥ 敌方法限 − 目标法限 时立刻脱离本场战斗。
             敌方法限取敌方侧存活单位的最高[法限]（无存活敌方按 0）；
             差值为负或零时门槛为 0 → 任意正的X都满足，立即脱离。
-          * 层数用之不尽的余量保留在实体上（`escape_layers`），未达门槛时
-            不脱离、层数累计，下次发动可继续叠加。
-          * X 是层数而非法力倍率：支付法力X 换 X 层。
-          * `enemy_top_mana_limit` 是发动时的计算快照；效果结算仍从当前战斗状态重算门槛。
+          * 层数未达门槛时保留累计，下次发动可继续叠加。
         """
         target_name = target.name if target is not None else "未选定目标"
         return {
-            "dao_wen": "逃离",
+            "dao_wen": "传送",
             "x": x,
             "cost_type": CostType.MANA.value,
             "cost": x,
             "escape_layers": x,
             "enemy_top_mana_limit": max(0, int(enemy_top_mana_limit or 0)),
-            "summary": f"支付：法力{x}，使{target_name}获得{x}层逃离",
+            "summary": f"支付法力{x}，使{target_name}获得{x}层脱离进度",
+        }
+
+    @staticmethod
+    def calculate_gedang(x: int, target: Entity = None) -> dict:
+        """格挡X：支付法力X。使[目标]获得X点格挡，持续1。
+
+        2026-12-21 用户裁定原话：「支付法力X，就套用现有的格挡效果呀，只是加了一个
+        持续 1 的持续时间而已」。
+        - 身份不变：普通后天道纹（不是先天；唯一不占页的出生牌是【阴阳】），出生不自带，
+          不能经局外【学习】获得，也不在【典当】15 项发现池内。
+        - 现有格挡效果即基础定义（规则正文·格挡）：消耗 `entity.shield` 抵消等量【伤害】，
+          不吸收【代价】与「无视格挡」伤害，持有量无上限（走统一 `gain_shield`）。
+        - 「只是加了一个持续 1 的持续时间」：在目标身上挂 `remaining_rounds=1` 的格挡状态，
+          持续1按目标自己的回合结束递减（规则正文：持续X）；到期只逆向清除本效果授予且
+          尚未被吸收的部分（_gedang_shield_remaining 记账），不动其它来源的格挡。
+        """
+        target_name = target.name if target is not None else "未选定目标"
+        return {
+            "dao_wen": "格挡",
+            "x": x,
+            "cost_type": CostType.MANA.value,
+            "cost": x,
+            "timed_shield": x,
+            "shield_duration": 1,
+            "target_name": target_name,
+            "summary": f"支付法力{x}，使{target_name}获得{x}点格挡，持续1",
+        }
+
+    @staticmethod
+    def calculate_kanpo(x: int, target: Entity = None) -> dict:
+        """看破X：支付：法力X。目标可以看到所有数值，持续X。
+
+        2026-12-21 用户裁定原话：「支付：法力X，目标可以看到所有数值，持续 X」。
+        - 【看破】是 6 个先天道纹之一；出生**不**自带（出生只自带【阴阳】），
+          可经局外【学习】习得（学习获得后占 1 张死者之页）。
+        - 状态名固定为 `看破`（不可用「洞察」——「洞察」已被回蓝机制占用）。
+          持续X按目标自己的回合结束递减（规则正文：持续X）。
+        - 「看到所有数值」由 CombatEngine.visible_values_for / GameEngine.get_visible_values
+          提供持续期间的全员完整数值快照（生命/血限、法力/法限、格挡、出手、道纹当前X与冷却、
+          状态数值与回合、代价层数、遗物耐久等）；
+          引擎 `execute_action` / `get_state` 的战斗完整事实与死斗前台战报过滤（duel_perspective）
+          按既有架构口径保留，不在引擎内封堵。
+        - （与历史废稿 A13「看破、预测闪避后追加禁闪」非同一机制——闪避早已废止。）
+        """
+        target_name = target.name if target is not None else "未选定目标"
+        return {
+            "dao_wen": "看破",
+            "x": x,
+            "cost_type": CostType.MANA.value,
+            "cost": x,
+            "duration": x,
+            "target_name": target_name,
+            "summary": f"支付：法力{x}，使{target_name}可以看到所有数值，持续{x}",
         }
     
 
@@ -1384,7 +1461,7 @@ class DaoWenEngine:
         cls._register_static("聚能", cls.calculate_juneng, category="无", inputs=("caster", "attribute_points"))
         cls._register_static("召唤", cls.calculate_zhaohuan, category="无", inputs=("creation_mana_limit",))
         cls._register_static("阴阳", cls.calculate_yinyang, category="伤害", requires_target=True, inputs=("target", "hit_damages"))
-        cls._register_static("化力", cls.calculate_huali, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("化力", cls.calculate_huali, category="无", requires_target=True, inputs=("target", "hit_damages"))
         cls._register_static("明灭", cls.calculate_mingmie, category="无", requires_target=True, inputs=("target", "relic_names"))
         cls._register_static("操纵", cls.calculate_caozuo, category="无", requires_target=True, inputs=("target",))
         cls._register_static("饥饿", cls.calculate_ji_e, category="无", requires_target=True, inputs=("target",))
@@ -1395,7 +1472,9 @@ class DaoWenEngine:
         cls._register_static("锻造", cls.calculate_duanzao, category="无")
         cls._register_static("涌潮", cls.calculate_yongchao, category="无", requires_target=True, inputs=("target",))
         cls._register_static("迟滞", cls.calculate_chizhi, category="无", requires_target=True, inputs=("target",))
-        cls._register_static("封印", cls.calculate_fengyin, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("穿梭", cls.calculate_chuansuo, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("格挡", cls.calculate_gedang, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("看破", cls.calculate_kanpo, category="无", requires_target=True, inputs=("target",))
         cls._register_static("怜悯", cls.calculate_lianmin, category="无", requires_target=True, inputs=("target", "blocked_type"))
         cls._register_static("全力", cls.calculate_quanli, category="无", requires_target=True, inputs=("target",))
         cls._register_static("强化", cls.calculate_qianghua, category="无", requires_target=True, inputs=("target",))
@@ -1409,7 +1488,7 @@ class DaoWenEngine:
         cls._register_static("必中", cls.calculate_bizhong, category="无", requires_target=True, inputs=("target",))
         cls._register_static("弱化", cls.calculate_ruhua, category="无", requires_target=True, inputs=("target",))
         cls._register_static("破碎", cls.calculate_posui, category="无", requires_target=True, inputs=("target",))
-        cls._register_static("逃离", cls.calculate_taoli, category="无", requires_target=True, inputs=("target", "enemy_top_mana_limit"))
+        cls._register_static("传送", cls.calculate_chuansong, category="无", requires_target=True, inputs=("target", "enemy_top_mana_limit"))
         cls._register_static("压迫", cls.calculate_yapo, category="无", requires_target=True, inputs=("target",))
         cls._register_static("变形", cls.calculate_bianxing, category="无", requires_target=True, inputs=("target", "identity"))
         cls._register_static("坏死", cls.calculate_huaisi, category="无", requires_target=True, inputs=("target",))
@@ -1644,12 +1723,12 @@ class ResonanceEngine:
             ("杀伐", "转换", "脆弱"), ("再生", "转换", "破碎"),
             ("杀伐", "曲解", "破碎"), ("再生", "曲解", "脆弱"),
         ],
-        # 【篡改】与【封印】再次调换（继 2026-11-07 互换后
-        # 改回）——四面体二含【封印】、四面体四含【篡改】，效果条文不变。
+        # 2026-12-21 用户裁定：【封印】改名为【穿梭】（普通后天道纹），
+        # 仍在通用四面体二原位置，与操纵/束缚/迟滞保持原 K4 双向边关系。
         "通用四面体二": [
-            ("操纵", "反转", "束缚"), ("迟滞", "反转", "封印"),
-            ("操纵", "转换", "迟滞"), ("束缚", "转换", "封印"),
-            ("操纵", "曲解", "封印"), ("束缚", "曲解", "迟滞"),
+            ("操纵", "反转", "束缚"), ("迟滞", "反转", "穿梭"),
+            ("操纵", "转换", "迟滞"), ("束缚", "转换", "穿梭"),
+            ("操纵", "曲解", "穿梭"), ("束缚", "曲解", "迟滞"),
         ],
         # 2026-12-07 用户裁定：原【全速】改名为【破碎】并迁入通用四面体一
         # （顶替升为先天道纹的【庇护】）。四面体三的第四个位置**留空待补**——
@@ -1806,7 +1885,7 @@ class ResonanceEngine:
 
         每条登记边 (src, 类型, dst) 正反两向都可用：正向 src→dst、反向 dst→src，
         支付：同种残韵、同样一次。同一个源道纹在同一个残韵类型上可能通向**两个**
-        相邻节点（例：【杀伐】的【反转】同时通向【再生】与【封印】），此时
+        相邻节点（例：【杀伐】的【反转】同时通向【再生】与【破碎】），此时
         `find_transformation` 不替调用方挑，必须由发动者显式指定走哪一条。
         """
         seen: set = set()

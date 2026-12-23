@@ -1,12 +1,9 @@
 """
-pytest 风格测试 - 【逃离】道纹 + 新道纹【典当】+【逼债】删除。
+pytest 风格测试 - 【传送】（原脱离道纹【逃离】机制现由【传送】承载）+ 【典当】+【逼债】删除。
 
-2026-12-07 用户裁定：旧的独立「逃跑」行动（declare_escape）整体删除，
-脱离战斗统一走【逃离】道纹（先天道纹，所有角色出生自带）：
-支付法力X 获得X层逃离，层数 ≥ 敌方法限−自身法限 时立刻脱离本场战斗；
-最终死斗/【不离】不可逃跑。
-典当X（罪孽专属，顶替逼债的闭环格）：代价失忆2X；发现获得X种道纹
-（发现池=局外【学习】口径；轮回者逐组3选1领取，怪物即时随机授予）。
+2026-12-21 用户裁定：逃离改名为先天【传送】，且【传送】不在出生牌中（出生只自带【阴阳】）。
+支付法力X 获得X层脱离进度，层数达门槛时立刻脱离本场战斗；最终死斗/【不离】不可脱离。
+典当X（罪孽专属，顶替逼债的闭环格）：代价失忆2X；从典当15池发现道纹（轮回者逐组3选1领取）。
 
 运行方式：
     python -m pytest tests/test_escape_and_diandang.py -v
@@ -19,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
 from engine.daowen import DaoWenEngine
-from engine.gamedata import INNATE_DAOWEN, learnable_daowen_pool, learnability_error
+from engine.gamedata import BIRTH_DAOWEN, learnable_daowen_pool, learnability_error
 from engine.models import DaoWen, DaoWenInstance, Entity, Relic, StatusEffect
 
 
@@ -38,13 +35,13 @@ def _new_engine(db_suffix: str) -> GameEngine:
 
 
 def _restore_innate(engine: GameEngine):
-    """测试夹具会清空玩家道纹（只留发现的1种）；先天道纹按构造不变量补回。"""
+    """测试夹具清理后只确保出生牌【阴阳】在场（其余先天不出生自带）。"""
     player = engine.state.player
-    for name in INNATE_DAOWEN:
+    for name in BIRTH_DAOWEN:
         if name not in player.dao_wen:
             player.dao_wen[name] = DaoWenInstance(
-                DaoWen(name=name, formula=f"{name}X", cost_type="",
-                       cost_formula="", effect_formula=""), x_free=True)
+                DaoWen(name=name, formula=f"{name}X", cost_type="消耗",
+                       cost_formula="X", effect_formula=""), x_free=True)
 
 
 def _grant(engine: GameEngine, names):
@@ -60,11 +57,13 @@ def _start_with_enemy(engine: GameEngine, enemy: Entity):
     begin_round(engine)
 
 
-# ==================== 逃离（先天道纹） ====================
+# ==================== 脱离战斗（先天【传送】承载） ====================
 
 def _escape(engine, x=1, target_ref="player:0"):
+    # 2026-12-21：传送为先天但不出生自带；本组脱离用例统一给施法者（玩家）补发【传送】。
+    engine._grant_named_daowen(engine.state.player, "传送")
     return engine.execute_action("use_daowen",
-                                 {"daowen_name": "逃离", "x": x, "target_ref": target_ref})
+                                 {"daowen_name": "传送", "x": x, "target_ref": target_ref})
 
 
 def test_escape_daowen_reaches_threshold_and_forces_departure():
@@ -208,7 +207,7 @@ def test_diandang_x2_forgets_4_and_pends_2_groups_with_capacity_gate():
     # 现行承载按死者之页计算，与血限无关；用2页小预算构造满载边界。
     player.death_page_count = 2
     assert player.daowen_capacity == 2
-    # 承载按死者之页只算后天道纹（先天不占页）：杀伐+典当+再生+束缚+迟滞 = 5。
+    # 2026-12-21：除【阴阳】外所有道纹各占 1 页：杀伐+典当+再生+束缚+迟滞 = 5 页。
     _grant(engine, ["典当", "再生", "束缚", "迟滞"])
     assert len(player.acquired_daowen) == 5
     m = Entity(name="靶怪", entity_type="怪物", blood_limit=100, current_hp=100)
@@ -220,8 +219,8 @@ def test_diandang_x2_forgets_4_and_pends_2_groups_with_capacity_gate():
         "daowen_name": "典当", "x": 2,
         "forget_daowen": ["杀伐", "再生", "束缚", "迟滞"]})
     assert r["success"], r
-    assert set(player.dao_wen) == set(INNATE_DAOWEN) | {"典当"}, (
-        "只保留未被指定的典当，其余4种全部永久销毁")
+    assert set(player.dao_wen) == set(BIRTH_DAOWEN) | {"典当"}, (
+        "只保留未被指定的典当与免页出生牌【阴阳】，其余4种全部永久销毁")
     queue = engine.state.pending_diandang_discoveries
     assert len(queue) == 2
 

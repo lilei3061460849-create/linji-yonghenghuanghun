@@ -21,7 +21,9 @@ from typing import Optional, Any
 
 from .models import (
     Entity, GameState, DaoWen, DaoWenInstance, Spell,
-    Relic, Consumable, StatusEffect, LongJiXin
+    Relic, Consumable, StatusEffect, LongJiXin,
+    PASSIVE_DURABILITY, RELIC_PERSONALITIES, can_operate_relic,
+    is_pure_passive_relic, held_relic_entries_for,
 )
 from .world import (ALLY_KINDS, ALLY_SUGGESTION_RANGE, ALLY_SUGGESTIONS,
                     WorldState, WorldActorState, suggestion_acceptance_percent)
@@ -51,9 +53,9 @@ from .spell_execution import InterruptReason, SpellExecution
 from .selection import SelectionSequence
 from .dungeons import DEFAULT_INDEX
 from .gamedata import (REGION_EXCLUSIVE_DAOWEN,
-                       SHAFA_LOOP_DAOWEN,
                        UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN, FIRST_EMBRACE_DAOWEN,
-                       learnability_error)
+                       INNATE_DAOWEN, INNATE_LEARNED_CARD_META,
+                       innate_learnability_error)
 from .dm_rulings import DMRulingsDB, DMRuling, Interrupt
 from .death_book import (
     DeathBookStore, draft_legacy, summarize_life, validate_legacy,
@@ -73,7 +75,6 @@ from .handlers.setup import (
     handle_setup_attributes,
     handle_setup_choose_region,
     handle_setup_choose_resonance,
-    handle_setup_choose_initial_daowen,
 )
 from .handlers.economy import (
     handle_deploy_employee,
@@ -287,12 +288,46 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         from .death_pages import bind_resources
         bind_resources(self.state)
         state_data = self._project_state_for_world_player(self.state.to_dict())
+        # 【猜疑】性格：在 get_state 输出中隐藏遗物效果文本（只改快照 dict，不改真实 effect）。
+        _mask_suspect_effect = ("猜疑：该遗物性格尚未定型，效果未显现，经历战斗磨砺后将显露。")
+
+        def _hide_suspect(node):
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    if k == "relics" and isinstance(v, list):
+                        for entry in v:
+                            if isinstance(entry, dict) and entry.get("personality") == "猜疑":
+                                entry["effect"] = _mask_suspect_effect
+                    else:
+                        _hide_suspect(v)
+            elif isinstance(node, list):
+                for sub in node:
+                    _hide_suspect(sub)
+
+        _hide_suspect(state_data)
         return {
             "state": state_data,
             "pending_interrupts": [i.to_dict() for i in self._pending_interrupts],
             "last_result": self._last_result,
             "available_actions": self.get_available_actions(),
         }
+
+    def get_visible_values(self, character) -> dict:
+        """查询角色当前通过【看破】能看到的场上所有数值（持续X期间有效）。
+
+        ``character`` 接受 ``Entity`` 实例、``runtime_id`` 或角色名；未持有有效【看破】状态
+        （含看破持续X到期之后）返回空字典 ``{}``。不改变 ``get_state()`` 与 ``execute_action()``
+        既有的完整战斗事实返回口径（后台审计与 AI 决策架构保持不变）。
+        """
+        viewer = character if isinstance(character, Entity) else None
+        if viewer is None:
+            pool = self.state.get_all_player_side() + self.state.get_all_enemy_side()
+            viewer = next(
+                (e for e in pool
+                 if e is not None and (e.runtime_id == character or e.name == character)),
+                None,
+            )
+        return self.combat.visible_values_for(viewer) if viewer is not None else {}
 
     # ==================== 角色性格特征 ====================
     # 原则"先射箭，后画靶"：创建时不预设人格，只由实际行为逐渐推断；命零即清除。
@@ -748,13 +783,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             object.__setattr__(entity, "_silent_mask_active",
                                bool(self.combat._relic_active(entity, "缄默面具")))
 
-        if (self.state.pending_initial_daowen_choices
-                and action_type != "setup_choose_initial_daowen"):
-            return {
-                "success": False,
-                "error": "必须先从杀伐闭环发现候选中选择1种初始道纹",
-                "choices": list(self.state.pending_initial_daowen_choices),
-            }
+        # 2026-12-21 用户裁定：开局取消后天初始道纹 3 选 1，不再生成 pending_initial_daowen_choices。
         if self.state.pending_redemption and action_type != "resolve_redemption":
             return {
                 "success": False,
@@ -1026,27 +1055,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             return {"success": False, "error": f"未知行动类型: {action_type}"}
 
     # ==================== 开局行动 ====================
-
-    def _offer_initial_daowen_discovery(self, source: str) -> dict:
-        """从杀伐闭环不重复随机列出至多3种；只列候选，不替AI作选择。"""
-        if self.state.pending_initial_daowen_choices:
-            return {"success": False, "error": "已有待选择的初始道纹发现"}
-        owned = set(self.state.player.dao_wen) if self.state.player else set()
-        remaining = [name for name in SHAFA_LOOP_DAOWEN if name not in owned]
-        if not remaining:
-            return {"success": False, "error": "杀伐闭环已无可发现的道纹"}
-        choices: list[str] = []
-        for slot in range(min(3, len(remaining))):
-            roll = self.dice.auto_roll(
-                f"initial_daowen_discovery_{source}_{slot + 1}",
-                remaining,
-                context=f"{source}：随机列出初始道纹候选{slot + 1}",
-            )
-            selected = remaining.pop(roll["record"]["selected_index"])
-            choices.append(selected)
-        self.state.pending_initial_daowen_choices = choices
-        self.state.pending_initial_daowen_source = source
-        return {"success": True, "choices": choices, "source": source}
 
     def _grant_named_daowen(self, entity: Entity, name: str) -> None:
         if entity is None or name in entity.dao_wen:
@@ -1663,7 +1671,15 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         ), "parsed": parsed}
 
     def _pre_battle_xuexi(self, params: dict) -> dict:
-        """学习取得普通道纹；可直接分配给角色，也可暂存等待未来朋友。"""
+        """局外【学习】：只能学习尚未持有的先天道纹（玩家通常未持有其中 5 个）。
+
+        2026-12-21 用户裁定：
+          * 候选范围只限 INNATE_DAOWEN 中目标 ``target.dao_wen`` 尚未持有的（出生只带阴阳，
+            故玩家初始候选为 聚能/召唤/传送/明灭/看破 5 个）；化力、庇护、格挡、杀伐及
+            全部普通后天（含原衍生池 10 牌）均不能经局外【学习】获得。
+          * tier=1 学 1 个（0 属性点）；tier=2 学 2 个不同先天（共 10 属性点）。
+          * 只有出生牌【阴阳】不占死者之页；经学习获得的先天牌各占 1 张死者之页。
+        """
         player = self.state.player
         if not player:
             return {"success": False, "error": "没有玩家"}
@@ -1688,8 +1704,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         reserve = recipient in {"pending", "unassigned", "reserve", "暂存"}
         if reserve:
             target_entity = None
-            owned_names: set[str] = set()
-            if any(name in getattr(self.state, "pending_learned_daowen", []) for name in names):
+            held_for_dedup: set[str] = set(getattr(self.state, "pending_learned_daowen", []))
+            if any(name in held_for_dedup for name in names):
                 return {"success": False, "error": "该道纹已在待分配池中，不能重复暂存"}
         else:
             candidates = ([player] + self.state.friends + self.state.employees
@@ -1702,24 +1718,21 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             if target_entity is None:
                 return {"success": False,
                         "error": f"学习道纹的接收者【{recipient}】不存在或已离场；未来朋友可先选择recipient=pending"}
-            # 页额度只数后天道纹：先天道纹出生自带、不占死者之页（2026-12-01 用户裁定）。
-            owned_names = set(target_entity.acquired_daowen)
-            new_names = [name for name in names if name not in owned_names]
+            # 判重按 target.dao_wen（2026-12-21 用户裁定）；页数只免出生牌【阴阳】。
+            held_for_dedup = set(target_entity.dao_wen)
+            used_pages = len(target_entity.acquired_daowen)
+            new_names = [name for name in names if name not in target_entity.dao_wen]
             cap = target_entity.daowen_capacity
-            if len(owned_names) + len(new_names) > cap:
+            if used_pages + len(new_names) > cap:
                 return {"success": False,
                         "error": (f"道纹种类超出接收者死者之页承载：【{target_entity.name}】"
-                                  f"当前允许{cap}种，已持有{len(owned_names)}种，"
-                                  f"本次新增{len(new_names)}种")}
+                                  f"当前允许{cap}种（已用{used_pages}页，仅【阴阳】免页），"
+                                  f"本次新增{len(new_names)}页")}
         if cost > 0 and self.state.attribute_points < cost:
             return {"success": False, "error": f"属性点不足，需要{cost}"}
 
-        def daowen_error(name: str) -> Optional[str]:
-            return learnability_error(name, owned=owned_names,
-                                      region=self.state.current_region,
-                                      known=DaoWenEngine.list_all())
-
-        errors = [error for name in names if (error := daowen_error(name))]
+        errors = [err for n in names
+                  if (err := innate_learnability_error(n, owned_daowen=held_for_dedup))]
         if errors:
             return {"success": False, "error": "；".join(errors)}
         if reserve:
@@ -1729,9 +1742,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             destination = "pending"
         else:
             for name in names:
+                cost_type, cost_formula, effect_formula = INNATE_LEARNED_CARD_META.get(
+                    name, ("消耗", "X", ""))
                 target_entity.dao_wen[name] = DaoWenInstance(
-                    DaoWen(name=name, formula="", cost_type="消耗",
-                           cost_formula="X", effect_formula=""))
+                    DaoWen(name=name, formula=f"{name}X", cost_type=cost_type,
+                           cost_formula=cost_formula, effect_formula=effect_formula),
+                    x_free=True)
             destination = target_entity.name
         self.state.attribute_points -= cost
         return {"success": True, "action": "学习·道纹",
@@ -1818,6 +1834,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             if item is None:
                 return {"success": False, "error": f"未持有消耗品【{name}】"}
             resolved[name] = item
+        for _r_item in resolved.values():
+            if not can_operate_relic(_r_item, self.state.player, self.state.player):
+                return {"success": False,
+                        "error": f"【偏执】遗物「{_r_item.name}」无论何处只有绑定主人可以控制，不能参与改造"}
         if cost > 0 and self.state.attribute_points < cost:  # 负债口径：0费档不属于支出
             return {"success": False, "error": f"属性点不足，需要{cost}"}
 
@@ -2991,6 +3011,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         【血翼／烬翼·立刻逃跑】的遗物效果。旧的独立「逃跑」行动入口已删除
         （2026-12-07 用户裁定），脱离战斗不得再有第二条玩家路径。
         """
+        # 正文只规定敌方逃走不给属性点；本场已被命零的怪物在玩家脱战时照常结算奖励。
+        reward_total, death_rewards = self.combat.disengage_kill_rewards()
         self.combat.clear_action_carry()
         self.state.enemies.clear()
         self.state.temp_friends.clear()
@@ -3009,7 +3031,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         # 「pre_battle + await_round_end」这种不存在的组合，继续交 round_end
         # 而被判「只能在战斗中执行」（2026-12-07 【逃离】接入后暴露）。
         self.state.combat_subphase = ""
-        return {"note": "本场战斗结束，未击败任何怪物，不产生击杀属性点奖励", "reason": reason}
+        note = (f"本场战斗结束（脱战）；本场已命零怪物结算属性点奖励{reward_total}"
+                if death_rewards else "本场战斗结束，未击败任何怪物，不产生击杀属性点奖励")
+        return {"note": note, "reason": reason,
+                "attribute_point_reward": reward_total, "death_rewards": death_rewards}
 
     def _settle_free_crystal_cost(self, target: Entity, cost_type: str, amount: int) -> dict:
         """自由结晶：强制目标付出指定代价共计 amount。
@@ -3067,7 +3092,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         executed = 0
         for source in item.effect_sources():
             name = str(source.get("name") or item.name)
-            if Consumable.source_is_passive(source):
+            if Consumable.source_is_passive(source) or source.get("name") in PASSIVE_DURABILITY:
                 outcomes.append({"name": name, "success": True, "passive": True,
                                  "detail": "被动效果随条目携带，不参与手动结算"})
                 continue
@@ -3130,6 +3155,20 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """
         actor = self.state.player if actor is None else actor
         item_name = item.name
+        _holders = next((h for it, h in held_relic_entries_for(self.state, actor)
+                         if it is item), None)
+        holder = _holders if _holders is not None else actor
+        if not can_operate_relic(item, actor, holder):
+            return {"success": False,
+                    "error": f"【偏执】遗物「{item_name}」无论何处只有绑定主人可以控制，不能操作或使用"}
+        if getattr(item, "personality", "") == "恐惧":
+            return {"success": False,
+                    "error": f"遗物「{item_name}」性格为【恐惧】，恐惧性格遗物不可手动使用"}
+        if is_pure_passive_relic(item):
+            if item.name == "万钧印":
+                return {"success": False, "error": "万钧印在受到攻击时自动触发，不可主动使用"}
+            return {"success": False,
+                    "error": f"遗物「{item_name}」是被动触发型纯被动遗物，满足条件时自动触发，不可手动使用"}
 
         # 扭曲工具库消耗品：引擎侧真实结算（F3）
         if item.name in TWISTED_TOOL_LIBRARY:
@@ -3259,29 +3298,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         # 触发式（trigger 非空）的消耗品走机制自动结算，不接受手动使用。
         custom_item = custom_resources.get_relic(item.name)
         if custom_item is not None:
-            if custom_item.spec.get("trigger") is not None:
-                return {"success": False,
-                        "error": f"遗物【{item.name}】是被动触发型，不能手动使用"}
-            target_ref = params.get("target_ref", "")
-            refs = self.combat._combat_entity_refs()
-            target = refs.get(target_ref) if target_ref else actor
-            if target_ref and target is None:
-                return {"success": False, "error": "target_ref不是当前合法目标"}
-            if custom_item.spec.get("costs_action") and self.state.phase == "in_combat":
-                error = self._consume_action_or_error(actor)
-                if error:
-                    return error
-            remaining = item.use() if item.current_uses is not None else None
-            effects = custom_resources.relic_effects(
-                custom_item, combat=self.combat, item=item, params=params,
-                actor=actor, target=target)
-            logs = custom_resources.apply_effects(
-                self.combat, effects,
-                actor=actor, target=target,
-                x=1, source=item.name)
-            return {"success": True, "action": f"使用遗物【{item.name}】",
-                    "result": {"uses_remaining": remaining, "effects": logs},
-                    "state": self.combat._get_combat_state()}
+            return custom_resources.use_active_relic(self, custom_item, item, actor, params)
 
         return consume_ordinary(self.combat, item, actor)
 
@@ -3700,7 +3717,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "artifacts": list(getattr(e, "artifacts", [])),
             # E3：新存档不暴露独立 consumables 类别；耐久遗物并入 relics。
             "relics": [r.to_dict() for r in e.relics] + [
-                dataclasses.asdict(item) for item in
+                item.to_dict() for item in
                 ((self.state.consumables if e is self.state.player
                   else getattr(e, "consumables", [])) or [])],
             "status_effects": [{"name": s.name, "value": s.value,
@@ -3787,15 +3804,21 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 dragon_heart_type=relic.get("dragon_heart_type", ""),
                 progress=int(relic.get("progress", 0) or 0),
                 merged_sources=list(relic.get("merged_sources") or []),
+                personality=relic.get("personality", "") or "",
+                paranoia_owner_id=relic.get("paranoia_owner_id"),
+                personality_battles=int(relic.get("personality_battles", 0) or 0),
             )
             # E3：新存档把耐久遗物（原消耗品）并入 relics；运行时仍放回 consumables 兼容旧代码。
-            if r.current_uses is not None and not raw_consumables:
+            # 37 固定耐久被动是真正的被动遗物（Relic），留在 relics，不转入消耗品 consumables。
+            if r.current_uses is not None and r.name not in PASSIVE_DURABILITY and not raw_consumables:
                 # 用 Consumable 兼容子类保留旧相等性/类型预期。
                 e.consumables.append(Consumable(
                     name=r.name, effect=r.effect, current_uses=r.current_uses,
                     max_uses=r.max_uses, kind=r.kind, dragon_heart_type=r.dragon_heart_type,
                     progress=r.progress, merged_sources=r.merged_sources,
-                    tags=r.tags, enabled=r.enabled, eternal=r.eternal))
+                    tags=r.tags, enabled=r.enabled, eternal=r.eternal,
+                    personality=r.personality, paranoia_owner_id=r.paranoia_owner_id,
+                    personality_battles=r.personality_battles))
             else:
                 e.relics.append(r)
         for st in d.get("status_effects", []):

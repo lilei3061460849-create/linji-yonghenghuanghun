@@ -40,7 +40,8 @@ class RulingHandlersMixin:
         # 真拒绝必须在结算选项效果之前判定（旧版曾据此索取分配去向）。
         text = opt["text"]
         is_reject = self._is_reject_option_text(text)
-        has_wusuoqiu = any(r.name == "无所求" and getattr(r, "enabled", True) for r in self.state.relics)
+        from ..models import consume_holder_passive_durability
+        has_wusuoqiu = self.state._relic_active(self.state.player, "无所求")
         res = resolve_option_effect(opt["text"], self, event_name=name, params=params)
         if res.get("interrupt_required"):
             interrupt = Interrupt(
@@ -76,6 +77,7 @@ class RulingHandlersMixin:
         if is_reject and has_wusuoqiu:
             # 【无所求】增加的属性点进入属性点池，再按当前属性兑换规则处理。
             self.state.attribute_points += 1
+            consume_holder_passive_durability(self.state.player, "无所求", state=self.state)
             res["applied"].append(
                 f"无所求：+1属性点（属性点池 {self.state.attribute_points}；"
                 "按正文1点=6血限、2点=1法限兑换）")

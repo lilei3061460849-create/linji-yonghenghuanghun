@@ -20,8 +20,12 @@ sys.path.insert(0, str(ROOT))
 
 from engine.api import GameEngine
 from engine.replay import build_replay_payload
+from engine.ai_tactics import TacticalAI
+from engine.gamedata import BIRTH_DAOWEN, innate_learnable_pool
+from engine.combat_parts.spells import SpellReactionMixin
+from sim.optional_actions import battle_start_relic_choices, round_start_relic_choices
 from engine.world import WorldState
-from sim.build_learner import _resolve_pending_event
+from sim.build_learner import _resolve_pending_event, _resolve_pending_choices
 from sim.duel_pvp import run_duel_pvp
 from sim.produce_real_winners import (
     _has_remaining_enemies,
@@ -109,57 +113,59 @@ def fight(engine: GameEngine, encounter_id: str, timeline: list[dict[str, Any]],
           replays: list[dict[str, Any]]) -> str:
     """Resolve one active map encounter, using the existing engines for both battle types."""
     world = WorldState.from_dict(engine.state.world_state)
-    encounter = world.encounters[encounter_id]
-    start = call(engine, "battle_start", {"world_encounter_id": encounter_id})
+    start = call(engine, "battle_start", {
+        "world_encounter_id": encounter_id,
+        "relic_choices": battle_start_relic_choices(engine),
+    })
     timeline.append({"type": "battle_start", "world_turn": world.clock.turn,
                      "battle": engine.state.current_battle,
-                     "encounter_id": encounter_id,
-                     "result": start})
+                     "encounter_id": encounter_id, "result": start})
 
-
-    call(engine, "round_start")
+    call(engine, "round_start", {"relic_choices": round_start_relic_choices(engine)})
     if engine.state.pending_redemption:
         redemption = call(engine, "resolve_redemption", {"option": "终结"})
         timeline.append({"type": "redemption", "result": redemption})
+    # 2026-12-21 起开局只自带【阴阳】；玩家回合由引擎 TacticalAI 按玩家实际持有
+    # 道纹做出真实决策（普通 use_daowen），避免一池制下每手梭哈全部法力连续空蓝雕塑。
+    player_ai = TacticalAI(engine)
     guard = 0
     while engine.state.player.is_alive and _has_remaining_enemies(engine):
+        _resolve_pending_choices(engine)
         guard += 1
         if guard > 400:
-            # 打不动/打不完的局面不能把整局回放炸掉：如实记一次上限中止，
-            # 由调用方按"这场遭遇没打出合法结果"处理。
             timeline.append({"type": "battle_action_cap", "battle": engine.state.current_battle,
-                             "round": engine.state.current_round,
-                             "actions": guard - 1})
+                             "round": engine.state.current_round, "actions": guard - 1})
             return "stopped"
         if engine.state.pending_redemption:
             redemption = call(engine, "resolve_redemption", {"option": "终结"})
             timeline.append({"type": "redemption", "result": redemption})
             continue
         if engine.state.combat_subphase == "await_round_end":
+            _resolve_pending_choices(engine)
             call(engine, "round_end")
             if engine.state.pending_redemption:
                 redemption = call(engine, "resolve_redemption", {"option": "终结"})
                 timeline.append({"type": "redemption", "result": redemption})
             if not engine.state.player.is_alive:
-                break  # 统一导出战斗结果；雕塑是永久离场，不是阵亡。
-            call(engine, "round_start")
+                break
+            if engine.state.phase != "in_combat":
+                break
+            _resolve_pending_choices(engine)
+            call(engine, "round_start", {"relic_choices": round_start_relic_choices(engine)})
+            player_ai.new_round()
             continue
+        if engine.state.phase != "in_combat":
+            break
         if engine.state.duel_turn == "player_side":
-            # 攻击流程已删（2026-12-09）：玩家侧主动伤害走先天【阴阳】
-            # （人人自带的真实伤害来源）。否则双方都交不出行动，连续五回合
-            # 无净变化会直接触发【凡庸】把人炸死（种子 1 实测）。
-            cast = _cast_innate_attack(engine, "player:0")
-            if cast is not None:
+            acted = player_ai.take_action()
+            if acted is not None:
                 timeline.append({"type": "player_daowen", "battle": engine.state.current_battle,
-                                 "round": engine.state.current_round,
-                                 "reason": "攻击流程已删（2026-12-09）", "result": cast})
+                                 "round": engine.state.current_round, "result": acted})
                 continue
-            # 场上只剩够不着的目标（如【飞行】：非飞行者不可选中）时，本 driver
-            # 没有可执行的真实攻击；交出这次出手等对手行动，而不是崩掉整局。
-            skipped = call(engine, "skip", {"actor_ref": "player:0"})
+            skipped = engine.execute_action("skip", {"actor_ref": "player:0"})
             timeline.append({"type": "player_skip", "battle": engine.state.current_battle,
                              "round": engine.state.current_round,
-                             "reason": "无可选中的敌对目标", "result": skipped})
+                             "reason": "无可执行的真实道纹行动", "result": skipped})
             continue
         else:
             monster_result = _resolve_monster_turn_with_spells(engine)
@@ -173,13 +179,14 @@ def fight(engine: GameEngine, encounter_id: str, timeline: list[dict[str, Any]],
 
     outcome = ("player_sculptured" if engine.state.player.is_sculptured else
                "player_dead" if not engine.state.player.is_alive else
-               "player_won" if not _has_remaining_enemies(engine) else "stopped")
+               "player_won" if (not _has_remaining_enemies(engine)
+                                or engine.state.phase != "in_combat") else "stopped")
     replays.append(_save_battle_replay(engine, encounter_id, outcome))
     timeline.append({"type": "battle_snapshot", "world_turn": world.clock.turn,
                      "battle": engine.state.current_battle, "outcome": outcome,
                      "event_count": replays[-1]["event_count"],
                      "round_count": replays[-1]["round_count"]})
-    if outcome == "player_won":
+    if outcome == "player_won" and engine.state.phase == "in_combat":
         ended = call(engine, "battle_end")
         timeline.append({"type": "battle_end", "world_turn": world.clock.turn,
                          "result": ended})
@@ -197,18 +204,18 @@ def _setup_player(engine: GameEngine, *, region: str = "罪孽都市",
     relic_choices = setup["result"]["relic_choices"]
     relic_choice = relic_choices[0]
     relic = call(engine, "choose_discovered_relic", {"relic_name": relic_choice})
-    daowen_choice = engine.state.pending_initial_daowen_choices[0]
-    daowen = call(engine, "setup_choose_initial_daowen", {"daowen_name": daowen_choice})
+    # 2026-12-21 用户裁定：取消开局后天道纹3选1，所有角色出生只自带【阴阳】（免1页），
+    # 选开局遗物后获得 3/3【残韵核心】；旧 setup_choose_initial_daowen 已退役。
     resonance = call(engine, "setup_choose_resonance", {"resonance_type": "转换"})
     region_result = call(engine, "setup_choose_region", {"region": region})
 
-    # Learn through real engine actions before map time starts, so winner snapshots
-    # contain an auditable progression build rather than only the initial DaoWen.
+    # 局外【学习】仅限尚未持有的先天道纹（tier1 0属性点，各占1页）。
+    # 优先学【召唤】（造物协同）与【聚能】（法力补给），严格按真实 gate 判定。
     growth_actions = []
-    for name in ("庇护", "再生"):
-        if name in engine.state.player.dao_wen:
-            continue
-        if len(engine.state.player.dao_wen) >= engine.state.player.daowen_capacity:
+    learn_order = [n for n in ("召唤", "聚能", "传送", "明灭")
+                   if n in innate_learnable_pool(owned_daowen=engine.state.player.dao_wen)]
+    for name in learn_order[:2]:
+        if len(engine.state.player.acquired_daowen) >= engine.state.player.daowen_capacity:
             break
         result = engine.execute_action("pre_battle_action", {
             "sub_action": "学习", "sub": "daowen", "tier": 1, "names": [name],
@@ -216,23 +223,23 @@ def _setup_player(engine: GameEngine, *, region: str = "罪孽都市",
         growth_actions.append({"kind": "daowen", "name": name,
                                "success": bool(result.get("success")),
                                "error": result.get("error")})
-    spell_capabilities = [
-        spell_name for spell_name, required in (
-            ("先发制人", "杀伐"),
-            ("生生不息", "再生"),
-            ("后发制人", "庇护"),
-        )
-        if required in engine.state.player.dao_wen
-    ]
+    # 内置预定义法术门槛表只含后天道纹（BUILTIN_SPELL_DAOWEN）；开局只带先天时
+    # 如实记录玩家当前满足哪些内置法术前置（不伪造不存在的解锁法术名）。
+    spell_capabilities = sorted(
+        s for s, req in SpellReactionMixin.BUILTIN_SPELL_DAOWEN.items()
+        if all(r in engine.state.player.dao_wen for r in req)
+    )
 
     return {"attributes": {"blood_points": blood_points,
                             "mana_points": mana_points,
-                            # Issue #150 P3：速度兑换删除；初始预算恒为 25 点，
-                            # 未兑点留在属性点池（total 记预算而非已兑和）。
+                            # Issue #150 P3：速度兑换删除；初始预算恒为 25 点。
                             "total": 25},
             "relic_candidates": relic_choices, "relic_choice": relic_choice,
-            "relic_result": relic, "daowen_candidates": relic["result"]["daowen_choices"],
-            "daowen_choice": daowen_choice, "daowen_result": daowen,
+            "relic_result": relic, "daowen_candidates": [],
+            "daowen_choice": None,
+            "daowen_result": {"success": True, "picked": None,
+                              "birth_daowen": list(BIRTH_DAOWEN),
+                              "note": "2026-12-21起取消开局道纹3选1，出生自带【阴阳】"},
             "resonance_result": resonance, "region_result": region_result,
             "growth_actions": growth_actions, "spell_capabilities": spell_capabilities}
 

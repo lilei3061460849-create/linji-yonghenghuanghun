@@ -1,12 +1,14 @@
 """
 开局流程处理器（Setup Handler）
-负责初始属性分配、残韵选择、副本选择与遗物发现初始化。
+负责初始属性分配、残韵核心发放与副本选择。
+
+2026-12-21 用户裁定：取消后天初始道纹 3 选 1；所有角色出生只自带【阴阳】，
+选完开局遗物后照常获得 1 件 3/3 耐久【残韵核心】（setup_choose_resonance 保留幂等兼容）。
 """
 from __future__ import annotations
 from typing import Any, Dict
 from ..models import Entity, RESONANCE_CORE_MAX_USES
 from ..enums import EntityType
-from ..gamedata import SHAFA_LOOP_DAOWEN, has_chosen_initial_daowen
 
 
 def handle_setup_attributes(engine: Any, params: Dict[str, Any]) -> Dict[str, Any]:
@@ -77,7 +79,7 @@ def handle_setup_attributes(engine: Any, params: Dict[str, Any]) -> Dict[str, An
             "relic_choices": discovery["choices"],
         },
         "next_actions": ["choose_discovered_relic"],
-        "note": "属性已分配；开局先发现遗物：请从随机列出的3件遗物候选中显式选择1件，随后再发现初始道纹。",
+        "note": "属性已分配；出生已自带【阴阳】，开局请从随机列出的3件遗物候选中选择1件，随后照常获得残韵核心。",
     }
 
 
@@ -87,8 +89,9 @@ def handle_setup_choose_region(engine: Any, params: Dict[str, Any]) -> Dict[str,
         return {"success": False, "error": "请先分配初始属性"}
     if not engine.state.relics:
         return {"success": False, "error": "选择副本前必须先完成开局遗物发现"}
-    if not engine.state.player.dao_wen or engine.state.resonance_core <= 0:
-        return {"success": False, "error": "选择副本前必须先获得初始道纹与残韵核心"}
+    if engine.state.resonance_core <= 0:
+        # 幂等补发残韵核心（与 setup_choose_resonance 同口径）。
+        engine.state.resonance_core = RESONANCE_CORE_MAX_USES
     region = params.get("region", "")
     valid = engine.unlocked_regions()
     if region not in valid:
@@ -122,35 +125,8 @@ def handle_setup_choose_region(engine: Any, params: Dict[str, Any]) -> Dict[str,
                    "endless_mode": bool(engine.state.endless_mode),
                    "endless_cycle": int(engine.state.endless_cycle)},
         "next_actions": ["world_initialize"],
-        "note": "副本已选择；开局配置完成（遗物与初始道纹均已在此前发现）。"
-                "默认从开放地图进入本副本，下一步先执行world_initialize；"
+        "note": "副本已选择；开局配置完成（出生【阴阳】与残韵核心均已具备）。"
                 "下一步先执行world_initialize进入开放地图。" + endless_note,
-    }
-
-
-def handle_setup_choose_initial_daowen(engine: Any, params: Dict[str, Any]) -> Dict[str, Any]:
-    """从开局发现的3个杀伐闭环候选中显式选择1种作为初始道纹。"""
-    if engine.state.player is None:
-        return {"success": False, "error": "请先分配初始属性"}
-    choices = list(engine.state.pending_initial_daowen_choices)
-    if not choices:
-        return {"success": False, "error": "当前没有待选择的初始道纹发现"}
-    # 出生自带道纹不算「已选过初始道纹」；口径与开局【发现】共用 gamedata 的唯一实现。
-    if has_chosen_initial_daowen(engine.state.player):
-        return {"success": False, "error": "初始道纹已经选择，不能重复选择"}
-    name = params.get("daowen_name", "")
-    if name not in choices:
-        return {"success": False, "error": "只能选择本次发现列出的道纹", "choices": choices}
-    if name not in SHAFA_LOOP_DAOWEN:
-        return {"success": False, "error": f"【{name}】不属于杀伐闭环，不能作为初始道纹"}
-    engine._grant_named_daowen(engine.state.player, name)
-    engine.state.pending_initial_daowen_choices = []
-    engine.state.pending_initial_daowen_source = ""
-    return {
-        "success": True,
-        "action": "选择初始道纹",
-        "result": {"daowen": name, "player_daowen": list(engine.state.player.dao_wen)},
-        "next_actions": ["setup_choose_resonance"],
     }
 
 
@@ -162,9 +138,7 @@ def handle_setup_choose_resonance(engine: Any, params: Dict[str, Any]) -> Dict[s
     """
     if engine.state.player is None:
         return {"success": False, "error": "请先分配初始属性"}
-    # 出生自带道纹不满足前置；必须先完成初始道纹发现（与发现侧同一口径）。
-    if not has_chosen_initial_daowen(engine.state.player):
-        return {"success": False, "error": "获得残韵核心前必须先发现初始道纹"}
+    # 2026-12-21 起不再要求先选初始道纹；出生自带【阴阳】即可照常获得残韵核心。
     if engine.state.resonance_core <= 0:
         engine.state.resonance_core = RESONANCE_CORE_MAX_USES
     rtype = params.get("resonance_type", "")

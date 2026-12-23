@@ -204,16 +204,8 @@ def api_demo():
         print(f"  ✗ 遗物选择失败：{result.get('error', '未知错误')}")
         return
 
-    # 3. 初始道纹发现：同样必须从本次候选中显式选择。
-    daowen_choices = result["result"].get("daowen_choices", [])
-    daowen_choice = daowen_choices[0]
-    print(f"\n[3] 初始道纹发现：候选 {daowen_choices}；选择：{daowen_choice}")
-    result = engine.execute_action(
-        "setup_choose_initial_daowen", {"daowen_name": daowen_choice}
-    )
-    if not result.get("success"):
-        print(f"  ✗ 初始道纹选择失败：{result.get('error', '未知错误')}")
-        return
+    # 3. 出生道纹（2026-12-21 用户裁定：取消开局后天初始道纹3选1，出生只自带【阴阳】）
+    print(f"\n[3] 出生道纹：出生自带【阴阳】（当前持有：{list(engine.state.player.dao_wen)}）")
 
     # 4. 选择残韵
     print("\n[4] 选择初始残韵：反转")
@@ -273,13 +265,7 @@ def validate_demo():
     if not relic_result.get("success"):
         print(f"  ✗ 遗物选择失败：{relic_result.get('error', '未知错误')}")
         return
-    daowen_choices = relic_result["result"].get("daowen_choices", [])
-    daowen_result = engine.execute_action("setup_choose_initial_daowen", {
-        "daowen_name": daowen_choices[0],
-    })
-    if not daowen_result.get("success"):
-        print(f"  ✗ 初始道纹选择失败：{daowen_result.get('error', '未知错误')}")
-        return
+    # 2026-12-21：取消开局道纹3选1，出生自带【阴阳】，残韵核心照常获得。
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     region_result = engine.execute_action("setup_choose_region", {"region": "扭曲都市"})
     if not region_result.get("success"):

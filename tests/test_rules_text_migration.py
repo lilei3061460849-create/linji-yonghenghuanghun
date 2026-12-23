@@ -66,14 +66,18 @@ def test_rule_sync_extracts_same_common_daowen_after_migration():
     """瘦身 README 后通用道纹同步仍完整，避免错误迁移成 0 条的静默退化。"""
     sync = RuleSync(db_path="data/test_rule_sources.db")
     names = {item["name"] for item in sync.extract_daowen_from_file(COMMON_RULES_FILE)}
-    assert len(names) == 24
-    assert {"明灭", "化力"} <= names
-    assert "呼唤" not in names
+    # 2026-12-21：原衍生池 10 牌已改为普通后天，正文列在「### 衍生道纹」节的普通后天定义里，
+    # extract_daowen_from_file 不再按衍生身份排除它们；封印→穿梭、逃离→传送，新增格挡/看破。
+    assert len(names) == 36
+    assert {"明灭", "化力", "格挡", "看破"} <= names
+    assert {"连击", "虚耗", "断脉", "买命", "冲击", "呼唤", "燃命", "折年", "疯长", "自愈"} <= names
     assert "阴阳" in names
     assert not ({"日灼", "月蚀"} & names)
-    assert not ({"太极", "招架"} & names), "衍生道纹不属通用道纹，单独计数"
-    assert {"杀伐", "共罪", "封印", "飞行", "压迫", "全力", "必中", "破碎", "强化", "弱化",
-            "庇护", "逃离"} <= names
+    assert not ({"太极", "招架"} & names), "已删除旧道纹不得回流"
+    assert {"杀伐", "共罪", "穿梭", "飞行", "压迫", "全力", "必中", "破碎", "强化", "弱化",
+            "庇护", "传送"} <= names
+    assert "封印" not in names and "逃离" not in names
     assert "全速" not in names, "【全速】已改名【破碎】并迁入四面体一"
     assert {"寄生", "波及", "增殖"}.isdisjoint(names)
+    assert sync.extract_derivative_daowen(COMMON_RULES_FILE) == [], "静态衍生类别已取消"
     assert sync.extract_daowen_from_file(README_FILE) == []

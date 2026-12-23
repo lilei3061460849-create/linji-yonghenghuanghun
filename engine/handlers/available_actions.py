@@ -17,7 +17,9 @@ from .. import derivatives as derivative_rules
 from ..consumables import WING_MODES
 from ..daowen import DaoWenEngine, PURIFIABLE_COST_KINDS, purifiable_cost_layers
 from ..enums import CombatSubphase, GamePhase, RESOURCE_TYPES, TriggerTiming
-from ..models import Consumable, Entity, RESONANCE_CORE_NAME, RESONANCE_TYPES
+from ..gamedata import INNATE_DAOWEN
+from ..models import (Consumable, Entity, RESONANCE_CORE_NAME, RESONANCE_TYPES,
+                      can_operate_relic, is_pure_passive_relic)
 from ..monster_phase_contract import MONSTER_PHASE_SUBMISSION_INSTRUCTION
 from ..world import ALLY_SUGGESTIONS, WorldState
 from ..yaoguai import has_banner as has_yaoguai_banner, owned_yaoguai
@@ -31,14 +33,6 @@ class AvailableActionsMixin:
         获取当前可用行动
         根据游戏阶段返回不同的行动列表
         """
-        if self.state.pending_initial_daowen_choices:
-            return {
-                "phase": "初始道纹发现待选",
-                "actions": [{"action_type": "setup_choose_initial_daowen",
-                             "params_schema": {
-                                 "daowen_name": list(self.state.pending_initial_daowen_choices)}}],
-                "source": self.state.pending_initial_daowen_source,
-            }
         if self.state.pending_redemption:
             return {
                 "phase": "救赎待选",
@@ -90,7 +84,7 @@ class AvailableActionsMixin:
             }
         if self.event_pool.current is not None:
             event = self.event_pool.events[self.event_pool.current]
-            has_wusuoqiu = any(r.name == "无所求" and getattr(r, "enabled", True) for r in self.state.relics)
+            has_wusuoqiu = self.state._relic_active(self.state.player, "无所求")
             actions = []
             for option in event["options"]:
                 schema: dict = {"event": self.event_pool.current, "option_id": option["id"]}
@@ -191,15 +185,16 @@ class AvailableActionsMixin:
                 "name": "string", "blood_points": "integer", "mana_points": "integer",
                 "constraint": "blood_points + mana_points <= 25; 1 point = 6 blood_limit; 2 points = 1 mana_limit"}})
         else:
-            if self.state.pending_initial_daowen_choices or not self.state.player.dao_wen:
-                actions.append({"action_type": "setup_choose_initial_daowen",
+            # 2026-12-21 用户裁定：出生自带【阴阳】，取消后天初始道纹 3 选 1。
+            if self.state.pending_relic_choices:
+                actions.append({"action_type": "choose_discovered_relic",
                                 "params_schema": {
-                                    "daowen_name": list(self.state.pending_initial_daowen_choices)}})
+                                    "relic_name": list(self.state.pending_relic_choices)}})
                 return {"phase": GamePhase.SETUP.value, "actions": actions}
             if self.state.resonance_core <= 0:
                 actions.append({"action_type": "setup_choose_resonance",
                                 "params_schema": {"resonance_type": list(RESONANCE_TYPES)}})
-            if not self.state.current_region:
+            if self.state.relics and not self.state.current_region:
                 # 可选副本=已实现且阶级已解锁；无尽模式不设限制
                 actions.append({"action_type": "setup_choose_region",
                                 "params_schema": {"region": self.unlocked_regions()}})
@@ -221,9 +216,11 @@ class AvailableActionsMixin:
             {"action_type": "pre_battle_action", "params_schema": {
                 "sub_action": "学习", "sub": ["daowen"],
                 "tier": {"daowen": [1, 2]},
-                "names": "daowen必填，数量必须等于tier",
+                "names": f"必填，1档1个先天（0属性点）、2档2个不同先天（共10属性点）；可选：{list(INNATE_DAOWEN)}中目标尚未持有者",
                 "recipient": "player（默认）、现存朋友/员工/妖怪名称，或pending暂存给未来朋友",
-                "note": "学习所得可分配给其他角色或暂存；法术已于2026-09-16改为无需学习：持所需道纹即可在战斗中用 "
+                "note": "2026-12-21裁定：局外【学习】只能学习尚未持有的先天道纹（玩家未学时有聚能/召唤/传送/明灭/看破5个可选）；"
+                        "学得的先天各占1张死者之页（只有出生牌【阴阳】免页）。化力、庇护、格挡及一切普通后天不可经此学习。"
+                        "法术已于2026-09-16改为无需学习：持所需道纹即可在战斗中用 "
                         "统一自定义施法（define_spell，消耗1次主动出手）"}},
             {"action_type": "pre_battle_action", "params_schema": {
                 "sub_action": "共鸣",
@@ -520,9 +517,9 @@ class AvailableActionsMixin:
             # 【唤潮】【蜃景】是开放地图道纹，不在战斗行动列表里显示。
             if name in {"唤潮", "蜃景"}:
                 continue
-            # 已定义【镇魔印】后，【封印】由法术流程自动发动，
-            # 不再作为主动道纹候选；仅持有【封印】时仍照常显示。
-            if (name == "封印" and player.entity_type == "轮回者"
+            # 已定义【镇魔印】后，【穿梭】（原【封印】）由法术流程自动发动，
+            # 不再作为主动道纹候选；仅持有【穿梭】时仍照常显示。
+            if (name == "穿梭" and player.entity_type == "轮回者"
                     and any(sp.name == "镇魔印" for sp in (getattr(player, "spells", None) or []))):
                 continue
             if not player.can_use_daowen(name):
@@ -728,6 +725,9 @@ class AvailableActionsMixin:
         # E3：可用遗物统一通过 use_relic 暴露（含原消耗品与有耐久遗物）。
         seen_names = set()
         for item in self.state.held_relics(player):
+            if (is_pure_passive_relic(item) or getattr(item, "personality", "") == "恐惧"
+                    or not can_operate_relic(item, player, player)):
+                continue
             if item.name == RESONANCE_CORE_NAME:
                 # 残韵核心只经【使用残韵】行动消费，不进 use_relic 清单。
                 continue

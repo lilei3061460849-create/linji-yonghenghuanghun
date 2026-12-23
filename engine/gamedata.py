@@ -48,55 +48,54 @@ REGION_TIERS = {
 }
 
 
-# 杀伐闭环的通用可获得道纹（固执、贯穿与迁往扭曲都市的增殖原位留空）；
-# 开局【发现】初始道纹只从这里抽。
-# 【聚能】不属于闭环，任意角色出生自带，不从发现池抽。
-# （2026-08-21：冲击改名波及；删除缓慢、慈悲、切割）
+# 通用四面体一 + 通用四面体二 的后天节点（现用于标识通用四面体节点；开局 3 选 1 已于
+# 2026-12-21 取消，玩家开局不再从这里抽初始道纹）。改名后【封印】为【穿梭】。
 SHAFA_LOOP_DAOWEN = (
-    # 通用四面体一 + 通用四面体二 的**后天**节点（开局【发现】只从这里抽）。
-    # 2026-11-07 曾随互换由【封印】换为【篡改】；再次调换，
-    # 四面体二含【封印】，发现池随之换回【封印】。
-    # 【连击】的通用四面体一格由【脆弱】替换。
-    # 2026-12-07：【庇护】升为先天、退出本池，四面体一的位置由【破碎】顶替；
-    # 【破碎】同属四面体一，按同一口径可经开局【发现】/局外【学习】/残韵获得。
     "杀伐", "再生", "破碎", "脆弱",
-    "操纵", "束缚", "迟滞", "封印",
+    "操纵", "束缚", "迟滞", "穿梭",
 )
 
-# 任意角色出生自带的道纹（见 engine/models.py::Entity 构造不变量）。
-# 「是否已经选过初始道纹」必须按这份名单判定，不能按旧名【透支】：
-# 【透支】已并入【聚能】并只保留读入兼容别名（engine/daowen.py::LEGACY_DAOWEN_ALIASES）。
-#
-# 2026-12-01 道纹正式分类（用户裁定）：按**获取方式**只分两类——先天／后天。
-#   先天道纹：出生自带，任意角色（含[造物]——"先天＝任何角色天生就有"，2026-12-02 用户
-#             裁定）构造即持有；不进任何发现/学习/残韵/衍生池，也不占残韵四面体节点。
-#             【聚能】【召唤】【阴阳】【庇护】【逃离】。
-#             2026-12-06 用户裁定：【阴阳】取代原【日灼】【月蚀】，原二者不再作为现行独立道纹
-#             （只留读入别名，见 daowen.LEGACY_DAOWEN_ALIASES）。2026-12-07 用户裁定：
-#             【庇护】升为先天（原占通用四面体一，其位置由【破碎】顶替，见 daowen.CLOSED_LOOPS）；
-#             【逃离】也是先天——所有角色出生自带，脱离战斗只能经它发动。
-#             2026-12-10 用户裁定：新增先天道纹【化力】；【共鸣】改为先天道纹【明灭】，承接遗物状态控制。
-#   后天道纹：通过叙事中的修习/发现/学习/残韵/衍生获得；杀伐闭环等通用道纹出自开局
-#             【发现】、局外【学习】与残韵；副本专属出自本副本；衍生道纹出自局内【衍生】。
-#             （【太极】已于 2026-12-09 用户裁定删除。）
-#   【招架】已于 2026-12-10 用户裁定删除；【闪避】已废止。
-# 分类只看获取方式；来源/修习途径/残韵关联/获取条件另行记录（见 daowen_origin），
-# 不构成第三种分类，也不再按"通用核心/副本专属/初拥/血族"等归属维度另立分类。
-INNATE_DAOWEN = ("聚能", "召唤", "阴阳", "庇护", "逃离", "化力", "明灭")
-# 旧名兼容：出生自带集合＝先天道纹集合（两处必须同义，调用方只认 BIRTH_DAOWEN）。
-BIRTH_DAOWEN = INNATE_DAOWEN
+# 2026-12-21 用户裁定：按**分类**只分先天／后天两类（共 6 先天）：
+#   INNATE_DAOWEN＝全部先天道纹（聚能、召唤、阴阳、传送、明灭、看破）；
+#   其中只有【阴阳】出生自带（BIRTH_DAOWEN），其余 5 先天需经局外【学习】获得；
+#   【传送】＝原【逃离】改名（先天），【格挡】为普通后天道纹（不进先天）；
+#   【化力】【庇护】退出先天，成为普通后天道纹。
+#   后天道纹：道纹体系中除 6 先天以外的所有道纹（含化力、庇护、格挡、杀伐及原衍生池 10 牌等）。
+INNATE_DAOWEN = ("聚能", "召唤", "阴阳", "传送", "明灭", "看破")
+# 出生自带道纹：所有角色（含怪物、造物）构造时仅自带【阴阳】，且只有它不占死者之页。
+BIRTH_DAOWEN = ("阴阳",)
+# 原衍生池 10 张牌：2026-12-21 起不再是衍生类别，而是普通后天道纹，各占 1 张死者之页，
+# 经 use_daowen 按原费用原效果发动。它们不在局外【学习】与【典当】发现池内。
+FORMER_DERIVATIVE_DAOWEN = (
+    "连击", "虚耗", "断脉", "买命", "冲击",
+    "呼唤", "燃命", "折年", "疯长", "自愈",
+)
+# 化力、庇护退为普通后天；格挡为普通后天——同样不在【典当】原有发现池内。
+NON_DIANDANG_EXTRA_DAOWEN = ("化力", "庇护", "格挡")
 # 2026-12-09 用户裁定：删除【太极】（攻击行动随之退出）。原后天武学/攻击入口集合保留为空，
 # 只为旧调用方的集合语义（成员判断）不变；不得再登记新的攻击行动道纹。
 MARTIAL_DAOWEN: tuple = ()
 
 
 def non_page_daowen() -> frozenset:
-    """不占死者之页、不计入命零属性点"道纹数×5"的道纹集合。
+    """不占死者之页的道纹集合（只含出生牌【阴阳】）。
 
-    先天道纹出生自带（2026-12-01 用户裁定）。页数/容量/属性点三处都只认这份名单
+    2026-12-21 用户裁定：**只有出生自带的【阴阳】不占死者之页**；其余 5 个先天
+    （聚能、召唤、传送、明灭、看破，含经学习获得的）与普通后天道纹一样各占 1 页。
+    页数/容量/死者之页资源键统一只认这份名单
     （models.acquired_daowen / death_pages.resource_keys）。
     """
-    return frozenset(INNATE_DAOWEN) | frozenset(MARTIAL_DAOWEN)
+    return frozenset(BIRTH_DAOWEN) | frozenset(MARTIAL_DAOWEN)
+
+
+# 经局外【学习】获得的非出生先天牌展示元数据（实际发动仍走 DaoWenEngine 计算器）。
+INNATE_LEARNED_CARD_META = {
+    "聚能": ("出手", "2X", "获得等同你20X%属性点的法力"),
+    "召唤": ("消耗", "2X", "召唤1只X属性点的[造物]为你而战，持续∞"),
+    "传送": ("消耗", "X", "使[目标]获得X层脱离进度；层数达敌方法限−目标法限时立刻脱离"),
+    "明灭": ("生命", "12X", "目标的X件遗物变为相反状态"),
+    "看破": ("消耗", "X", "目标可以看到所有数值，持续X"),
+}
 # 2026-12-09 用户裁定：删除【太极】，非玩家角色不再构造即持有任何攻击道纹。
 MONSTER_DEFAULT_MARTIAL: tuple = ()
 
@@ -111,12 +110,19 @@ def daowen_origin(name: str) -> dict:
 
     只描述获取方式，不带数值效果；未知条目按后天通用口径处理。
     """
+    if name in BIRTH_DAOWEN:
+        return {
+            "class": "先天",
+            "source": "出生自带（先天道纹）",
+            "path": "出生自带",
+            "acquire": "任意角色（含怪物、造物）出生即持有；唯一不占死者之页的道纹",
+        }
     if name in INNATE_DAOWEN:
         return {
             "class": "先天",
-            "source": "出生自带",
-            "path": "无需修习",
-            "acquire": "任意角色（含[造物]）出生即持有；不进发现/学习/残韵/衍生池",
+            "source": "局外【学习】（先天道纹）",
+            "path": "局外【学习】",
+            "acquire": "局外【学习】习得尚未持有的先天道纹（学1个0属性点，或一次学2个不同先天共10属性点）；占1张死者之页；不经典当或普通后天途径获得",
         }
     if name in FIRST_EMBRACE_DAOWEN:
         return {"class": "后天", "source": "初拥之夜", "path": "初拥之夜选项",
@@ -136,33 +142,28 @@ def daowen_origin(name: str) -> dict:
     if region_owner is not None:
         return {"class": "后天", "source": region_owner, "path": "残韵（本副本怪物）→ 本副本【学习】",
                 "acquire": "先经残韵从本副本怪物转化获得至少一种，此后可学习本副本其它专属；其它副本不可学"}
+    if name in FORMER_DERIVATIVE_DAOWEN:
+        return {"class": "后天", "source": "通用后天（原衍生池 10 牌）", "path": "后天获取（普通后天道纹）",
+                "acquire": "普通后天道纹，占 1 张死者之页，经 use_daowen 按原费用与效果发动；不经局外【学习】或【典当】获得"}
+    if name in NON_DIANDANG_EXTRA_DAOWEN:
+        return {"class": "后天", "source": "通用后天", "path": "后天获取（普通后天道纹）",
+                "acquire": "普通后天道纹，占 1 张死者之页；不经局外【学习】或【典当】获得"}
     if name in SHAFA_LOOP_DAOWEN:
-        return {"class": "后天", "source": "通用（四面体一·二）", "path": "开局【发现】／局外【学习】／残韵",
-                "acquire": "开局发现初始道纹只从本闭环抽；通用道纹可经学习/残韵获得"}
-    if name in ("全力", "必中", "飞行", "破碎", "强化", "弱化", "压迫"):
-        return {"class": "后天", "source": "通用（四面体三·四）", "path": "局外【学习】／残韵",
-                "acquire": "通用道纹，可通过局外【学习】直接习得，也可经残韵获得"}
-    if name in ("篡改",):
-        return {"class": "后天", "source": "通用（四面体四）", "path": "残韵",
-                "acquire": "随四面体四经残韵获得；不进开局发现池"}
+        return {"class": "后天", "source": "通用（四面体一·二）", "path": "【典当】发现／残韵",
+                "acquire": "可经【典当】发现或残韵获得；不能经局外【学习】直接习得"}
+    if name in ("全力", "必中", "飞行", "破碎", "强化", "弱化", "压迫", "篡改"):
+        return {"class": "后天", "source": "通用（四面体三·四）", "path": "【典当】发现／残韵",
+                "acquire": "可经【典当】发现或残韵获得；不能经局外【学习】直接习得"}
     from .derivatives import is_derivative
     if is_derivative(name):
-        from .derivatives import spec_of
-        parent = spec_of(name).parent
-        return {"class": "后天", "source": f"衍生（母本【{parent}】）", "path": "局内【衍生】",
-                "acquire": "母本＋【转换】×1＋血限2＋灵魂属性点3，从该母本衍生池【发现】获得；只此一途"}
-    return {"class": "后天", "source": "通用", "path": "残韵／学习", "acquire": "按所属闭环与学习门禁获得"}
+        return {"class": "后天", "source": "自定义衍生机制", "path": "自定义资源衍生",
+                "acquire": "由自定义资源系统声明的衍生效果获得"}
+    return {"class": "后天", "source": "通用", "path": "残韵／后天获取", "acquire": "按所属关系网或副本专属途径获得"}
 
 
-def has_chosen_initial_daowen(entity) -> bool:
-    """该角色是否已经拥有【发现】得到的初始道纹（出生自带的不算）。
-
-    开局【发现】、选择初始道纹与选择残韵三处共用本函数，
-    避免同一「初始道纹是否已选」的口径在多个入口各写一遍（Issue #150）。
-    """
-    if entity is None:
-        return False
-    return any(name not in BIRTH_DAOWEN for name in getattr(entity, "dao_wen", {}) or {})
+# 2026-12-21 用户裁定：开局取消后天初始道纹 3 选 1（原 has_chosen_initial_daowen 与
+# setup_choose_initial_daowen / _offer_initial_daowen_discovery 一并取消）；所有角色出生只自带【阴阳】，
+# 并照常获得 1 件 3/3 耐久的【残韵核心】。
 
 
 # 所属副本尚未接入运行时，但计算已实现；局外学习仍按专属道纹拒绝。
@@ -192,20 +193,41 @@ UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN["初拥"] = "永夜庭"
 FIRST_EMBRACE_DAOWEN = frozenset({"真理"})
 
 
-def learnability_error(name, *, owned, region, known) -> str | None:
-    """局外【学习】口径的单名校验（2026-10-13 从 api._pre_battle_xuexi 原样抽出）。
+def innate_learnability_error(name, *, owned_daowen) -> str | None:
+    """局外【学习】的单名校验（2026-12-21 用户裁定）：只能学尚未持有的先天道纹。
 
-    返回 None = 可学；否则返回拒绝文案（逐字沿用旧实现）。
-    【典当】的发现池与【学习】同口径，共用本函数——改学习门禁时两处一起变。
+    ``owned_daowen`` 传目标的 ``target.dao_wen``（已持有道纹集合，判重严格按它）。
+    候选范围固定为 ``INNATE_DAOWEN``（玩家未学时实际候选＝聚能、召唤、传送、明灭、看破 5 个）。
+    化力、庇护、格挡、杀伐及一切普通后天（含原衍生池 10 牌）一律不能经【学习】获得。
+    本校验只管学习资格，不含页数/承载上限（那部分由学习入口统一按 acquired_daowen 检查）。
     """
-    # 衍生道纹只能由母本经局内 0 出手【衍生】取得，不走学习/典当/发现池。
+    if name not in INNATE_DAOWEN:
+        return f"【{name}】不能经局外【学习】获得：局外学习仅限尚未持有的先天道纹"
+    if name in owned_daowen:
+        return f"已经掌握道纹: {name}"
+    return None
+
+
+def innate_learnable_pool(*, owned_daowen) -> list:
+    """局外【学习】候选列表：``INNATE_DAOWEN`` 中目标 ``dao_wen`` 尚未持有的全部。"""
+    return [n for n in INNATE_DAOWEN if n not in owned_daowen]
+
+
+def learnability_error(name, *, owned, region, known) -> str | None:
+    """【典当】发现池的单名校验（与 learnable_daowen_pool 同口径，供典当发放与领取校验）。
+
+    注意：2026-12-21 起局外【学习】改用 ``innate_learnability_error``，不再走本函数。
+    【典当】发现池规则保持不变：仍为原来的 15 个通用后天（其中【封印】随改名换为【穿梭】）。
+    原 10 张衍生牌本来就是普通后天牌，但它们**原本就不在典当发现池**（旧走衍生身份拦截），
+    因此这里在排除自定义衍生的同时显式排除 FORMER_DERIVATIVE_DAOWEN，避免去衍生后「新进」典当池；
+    化力、庇护虽退出先天、格挡虽是新普通后天，同样不加入典当池。
+    """
     from .derivatives import is_derivative
-    if is_derivative(name):
-        return (f"【{name}】是衍生道纹，只能在战斗中用 0 出手【衍生】行动，"
-                "由母本支付【转换】+血限2+属性点3经衍生发现获得")
-    # 先天道纹出生自带——不进学习/典当/残韵池。
-    if name in INNATE_DAOWEN:
-        return f"【{name}】是先天道纹，出生自带，不能通过学习、典当或残韵获得"
+    if is_derivative(name) or name in FORMER_DERIVATIVE_DAOWEN:
+        return (f"【{name}】是衍生道纹或原衍生牌，只能在战斗中获取，"
+                "不能通过【典当】发现获得")
+    if name in INNATE_DAOWEN or name in NON_DIANDANG_EXTRA_DAOWEN:
+        return f"【{name}】不在【典当】发现池内（典当池保持原15项通用后天口径）"
     if name in UNIMPLEMENTED_DAOWEN:
         owner = UNIMPLEMENTED_DAOWEN[name]
         return f"【{name}】是{owner}专属道纹，尚未接入运行时，当前不能学习或通过残韵获得"
@@ -233,5 +255,5 @@ def learnability_error(name, *, owned, region, known) -> str | None:
 
 
 def learnable_daowen_pool(*, owned, region, known) -> list:
-    """学习口径下可获得的道纹名（排序稳定；调用方抽样前不再过滤）。"""
+    """【典当】发现池候选（排序稳定；规则保持不变，仅封印→穿梭随注册表自然变化）。"""
     return sorted(n for n in known if learnability_error(n, owned=owned, region=region, known=known) is None)

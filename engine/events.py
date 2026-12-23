@@ -386,7 +386,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
 
     # ---- 过路商人：买入/卖出遗物，价格必须事前确认 ----
     if event_name == "过路商人" and text.startswith("遗物交易"):
-        from .models import Relic
+        from .models import Relic, can_operate_relic
         direction = params["trade_direction"]
         relic_name = params["relic_name"]
         price = params["price"]
@@ -397,8 +397,8 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             relic = next(r for r in merchant.relics if r.name == relic_name)
             # 2026-12-11 用户裁定：收购他人持有的【偏执】遗物＝外部操作，一律拒绝
             # （与世界报价求购的收方守卫同口径；持有者主动卖出自己的偏执遗物仍属自操作，放行）。
-            if bool(getattr(relic, "is_eternal", False)):
-                return {"error": f"【偏执】遗物「{relic.name}」只能由持有者本人操作，无法收购"}
+            if not can_operate_relic(relic, engine.state.player, merchant):
+                return {"error": f"【偏执】遗物「{relic.name}」无论何处只有绑定主人可以控制，无法收购"}
             engine.state.attribute_points -= price
             merchant.attribute_points += price
             merchant.relics.remove(relic)
@@ -664,7 +664,9 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         if target is None:
             return {"applied": [], "instructions": [], "error": "必须用friend_ref显式选择一名存活朋友"}
         _pay_numeric("属性点", 15)
-        target.relics.append(Relic("防弹插板", EVENT_RELICS["防弹插板"]))
+        _bp = Relic("防弹插板", EVENT_RELICS["防弹插板"])
+        target.relics.append(_bp)
+        engine.state.note_relic_gained(_bp, holder=target)
         target.blood_limit += 10; target.current_hp += 10
         return {"applied": ["失去15属性点", f"{target.name}获得防弹插板并血限+10"], "instructions": []}
     if event_name == "医生" and text.startswith("雇佣医生"):
@@ -877,6 +879,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         if name == "防弹插板":
             friend = next(f for f in engine.state.friends if f.name == params["friend"] and f.is_alive)
             friend.relics.append(relic)
+            engine.state.note_relic_gained(relic, holder=friend)
             friend.blood_limit += 10
             friend.current_hp += 10
             applied.append(f"{friend.name}获得事件遗物·{name}")

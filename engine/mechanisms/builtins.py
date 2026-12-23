@@ -27,7 +27,7 @@ import math
 
 from ..combat_events import CombatEventType
 from ..effect_context import context_only
-from ..models import StatusEffect
+from ..models import StatusEffect, consume_holder_passive_durability
 from ..rule_engine import (
     DAOWEN_RULES, STATUS_DAMAGE_RULES, DamageResolutionContext, RULE_EXECUTOR, rule_matches,
 )
@@ -54,6 +54,7 @@ def _shouyedeng_effect(ctx: TriggerContext, targets: list) -> str:
         "tags": {"relic", "round_increase"},
     })
     actual = entity.current_mana - before
+    consume_holder_passive_durability(entity, "守夜灯", state=ctx.state)
     return f"守夜灯：{entity.name}获得{actual}点法力（声明{amount}）"
 
 
@@ -119,11 +120,22 @@ def _numeric_rule_mechanism(name: str) -> Mechanism:
 # 这里仅保留 MechanismHookAdapter 兼容壳，不另写条件、运算或组合配方。
 JIAHAI = _numeric_rule_mechanism("加害")
 # 【龙鳞】已转为固定遗物。旧同名状态不再提供可叠加的X点减伤。
+def _longlin_effect(ctx, targets):
+    amount = ctx.amount
+    new_amount = max(0, amount - 1) if amount > 0 else amount
+    rc = getattr(ctx, "rule_context", None)
+    if (amount > 0 and rc is not None and getattr(rc, "mode", "commit") == "commit"
+            and getattr(rc, "passive_durability_commits", None) is not None):
+        # 只在伤害规则窗口最终 commit 时扣一次耐久（内部 preview 上下文不扣）。
+        rc.passive_durability_commits.append((ctx.target, "叠鳞甲"))
+    return {"amount": new_amount}
+
+
 LONGLIN = Mechanism(
     name="叠鳞甲", when=Trigger.phase(Phase.INCOMING_ADJUST), target=TARGET,
     condition=lambda ctx: (ctx.target is not None and ctx.damage_type != "代价"
                            and getattr(ctx.state, "_relic_active", lambda *_: False)(ctx.target, "叠鳞甲")),
-    effect=lambda ctx, targets: {"amount": max(0, ctx.amount - 1) if ctx.amount > 0 else ctx.amount},
+    effect=_longlin_effect,
     priority=30, before_status_rules=True,
 )
 GUZHI = _numeric_rule_mechanism("固执")
@@ -142,6 +154,7 @@ def _gangpailing_effect(ctx: TriggerContext, targets: list) -> str:
         "value": 3,      # 层数=3
         "source": "帮派令",
     })
+    consume_holder_passive_durability(ctx.target, "帮派令", state=ctx.state)
     return "帮派令：获得洗劫3"
 
 
@@ -290,6 +303,7 @@ def _jiaohheifasi_effect(ctx: TriggerContext, targets: list) -> None:
             "parent_event_id": death_ctx.get("event_id"),
         },
     })
+    consume_holder_passive_durability(player, "焦黑发丝", state=ctx.state)
     return None
 
 
@@ -325,12 +339,15 @@ def _duming_effect(ctx: TriggerContext, targets: list) -> dict | None:
         return None
     tgt = picked["entity"]
     d = math.ceil(tgt.current_hp * 30 / 100)   # 2026-09-28 用户口径：失去30%**当前**生命
+    if d <= 0:
+        return None
     rd = apply_verb(ctx.combat, "hp_loss", {
         "target": tgt, "amount": d,
         "ctx": {"timing": "round_start", "source": "灾厄轮盘", "source_type": "relic",
                 "actor": holder, "target": tgt, "mechanic": "hp_loss", "subtype": "percent",
                 "amount": d, "tags": {"relic", "round_start"}},
     })
+    consume_holder_passive_durability(holder, "灾厄轮盘", state=state)
     return {"type": "duming", "caster": holder.name, "target": tgt.name,
             "roll": picked["roll"], "of": picked["of"], "damage": rd["lost"], **rd}
 
@@ -414,8 +431,10 @@ def _leather_shield_effect(ctx: TriggerContext, targets: list):
     # 即使皮衣已丢失也照旧 pop，不能留下过期的下一回合奖励。
     shield = apply_verb(ctx.combat, "mapping", {
         "mapping": ctx.state.event_modifiers, "key": "leather_shield_next", "op": "pop"})
-    if shield and ctx.state.side_has(ctx.target, "皮衣"):
+    from ..models import passive_relic_instances
+    if shield and passive_relic_instances(ctx.target, "皮衣", state=ctx.state):
         apply_verb(ctx.combat, "shield", {"target": ctx.target, "amount": shield})
+        consume_holder_passive_durability(ctx.target, "皮衣", state=ctx.state)
         return {"type": "leather_shield", "amount": shield}
 
 
@@ -435,6 +454,7 @@ def _round_tracking_reset_effect(ctx: TriggerContext, targets: list):
 
 def _bulletproof_effect(ctx: TriggerContext, targets: list) -> str:
     apply_verb(ctx.combat, "shield", {"target": ctx.target, "amount": 15})
+    consume_holder_passive_durability(ctx.target, "防弹插板", state=ctx.state)
     return f"防弹插板：{ctx.target.name}+15格挡"
 
 

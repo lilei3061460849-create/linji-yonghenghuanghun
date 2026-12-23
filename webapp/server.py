@@ -87,9 +87,6 @@ def _new_engine(payload: dict[str, Any]) -> GameEngine:
                                       "mana_points": mana})
     relic_choices = setup["result"]["relic_choices"]
     call("choose_discovered_relic", {"relic_name": relic_choices[0]})
-    if engine.state.pending_initial_daowen_choices:
-        call("setup_choose_initial_daowen",
-             {"daowen_name": engine.state.pending_initial_daowen_choices[0]})
     if engine.state.resonance_core <= 0:
         call("setup_choose_resonance", {"resonance_type": payload.get("resonance") or "转换"})
     call("setup_choose_region", {"region": region})

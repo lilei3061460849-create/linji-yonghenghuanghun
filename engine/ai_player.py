@@ -179,12 +179,12 @@ SYSTEM_PROMPT = """你是第四宇宙游戏的AI玩家。你的任务是根据�
 - 怪物攻击与合法反应法术按 prepare/resolve 的提交契约显式选择；闪避／招架已废止，不得生成或提交对应字段
 
 道纹体系（2026-12-01 两分法）与出手取舍（以提升胜率为唯一标准）：
-- 道纹按获取方式只分两类：先天（聚能／召唤／阴阳，人人出生自带）／后天（修习、发现、学习、
-  残韵、衍生获得）。【太极】与独立攻击流程已于 2026-12-09 删除，输出一律经 use_daowen
+- 道纹只分两类：先天（共6个：聚能／召唤／阴阳／传送／明灭／看破）／后天（普通后天道纹）。
+  所有角色出生只自带【阴阳】；其余 5 个先天需经局外【学习】习得（1档0属性点学1个、2档10属性点学2个），
+  化力、庇护已退为普通后天，【逃离】改名【传送】（先天）、【封印】改名【穿梭】（普通后天）。
+  【太极】与独立攻击流程已删除，输出一律经 use_daowen
 - 阴阳X：支付X点法力，对[目标]造成X次0～∞伤害，总和≤X²；未指定时每击X。
-- 聚能／召唤是资源转换（出手→法力、法力→造物），不直接改变战场：只在多出来的法力／单位能在本场
-  兑现为击杀或保命时才用，否则先把出手打成伤害
-- 先天道纹不占死者之页、不计入命零属性点；击杀奖励只按目标的后天道纹数计
+- 只有出生牌【阴阳】不占死者之页；经学习获得的其余 5 个先天和所有普通后天道纹各占 1 页
 
 法术（现行架构，2026-10）：
 - 你决定**提交什么**，引擎决定**如何执行**：结算时按当时的真实状态逐步执行
@@ -213,7 +213,7 @@ SYSTEM_PROMPT = """你是第四宇宙游戏的AI玩家。你的任务是根据�
 - 开放地图中通过 `world_move` / `world_wait` / `world_interact` 探索；只有地图遭遇生成后，才用带 `world_encounter_id` 的 `battle_start` 进入现有战斗引擎
 
 常见 action_type（细节以"可用行动"里的 params_schema / note 为准）：
-- setup_attributes / setup_choose_initial_daowen / setup_choose_resonance / setup_choose_region
+- setup_attributes / setup_choose_resonance / setup_choose_region
 - pre_battle_action（局外行动）、choose_discovered_relic / choose_discovered_item
 - use_daowen：发动一次道纹（params: daowen_name, x, target_ref, targets, trigger_spell_choices）；闪避/招架字段已废止
 - define_spell：统一自定义施法；法术大全条目用 spell_name，完全自定义法术用 spell；定义后立即生效
@@ -511,11 +511,6 @@ class PlaceholderBackend(AIBackend):
                 return AIDecision("choose_discovered_relic", {
                     "relic_name": relic_choices[0],
                 }, "从发现候选中选择开局遗物")
-            choices = inner.get("pending_initial_daowen_choices") or []
-            if choices:
-                return AIDecision("setup_choose_initial_daowen", {
-                    "daowen_name": choices[0],
-                }, "从发现候选中选择初始道纹")
             if inner.get("player") is None:
                 return AIDecision("setup_attributes", {
                     "name": "AI轮回者",

@@ -363,7 +363,7 @@ def test_world_action_consumes_world_time(tmp_path):
 
     before = engine.state.world_state["clock"]["turn"]
     result = engine.execute_action("pre_battle_action", {
-        "sub_action": "学习", "tier": 1, "names": ["杀伐"],
+        "sub_action": "学习", "tier": 1, "names": ["聚能"],
     })
     assert result["success"], result
     assert engine.state.world_state["clock"]["turn"] > before
@@ -390,7 +390,7 @@ def test_timed_action_is_interrupted_by_hostile_encounter_before_reward(tmp_path
     engine.state.world_state = world.to_dict()
     points_before = engine.state.attribute_points
     result = engine.execute_action("pre_battle_action", {
-        "sub_action": "学习", "tier": 1, "names": ["杀伐"],
+        "sub_action": "学习", "tier": 1, "names": ["聚能"],
     })
     assert result["success"], result
     assert result["action"] == "world_action_interrupted"
@@ -930,10 +930,9 @@ def test_learned_daowen_can_be_reserved_for_a_future_friend(tmp_path):
     engine.state.player = Entity("P", "轮回者", blood_limit=60, current_hp=60)
     engine.state.current_region = "罪孽都市"
     engine.state.phase = "pre_battle"
-    name = next(name for name in DaoWenEngine.list_all()
-                if not learnability_error(name, owned=set(),
-                                          region=engine.state.current_region,
-                                          known=DaoWenEngine.list_all()))
+    # 2026-12-21：局外【学习】仅限尚未持有的先天道纹（此处测预留/分配机制，选第一个未持有先天）。
+    from engine.gamedata import innate_learnable_pool
+    name = innate_learnable_pool(owned_daowen=engine.state.player.dao_wen)[0]
 
     learned = engine.execute_action("pre_battle_action", {
         "sub_action": "学习", "sub": "daowen", "tier": 1,
@@ -1850,10 +1849,9 @@ def test_world_learning_action_advances_three_turns_before_granting_daowen(tmp_p
     engine.state.current_region = "罪孽都市"
     engine.state.phase = "pre_battle"
     assert engine.execute_action("world_initialize", {"width": 7, "height": 7})["success"]
-    name = next(name for name in DaoWenEngine.list_all()
-                if not learnability_error(name, owned=set(),
-                                          region=engine.state.current_region,
-                                          known=DaoWenEngine.list_all()))
+    # 2026-12-21：局外【学习】仅限尚未持有的先天道纹；用可学先天验证3世界回合计时与发牌。
+    from engine.gamedata import innate_learnable_pool
+    name = innate_learnable_pool(owned_daowen=engine.state.player.dao_wen)[0]
 
     result = engine.execute_action("pre_battle_action", {
         "sub_action": "学习", "sub": "daowen", "tier": 1,
@@ -1898,7 +1896,7 @@ def test_timed_action_does_not_award_reward_after_the_crown_is_carried_out(tmp_p
 
     monkeypatch.setattr(engine, "_resolve_world_crown", crown_leaves)
     result = engine.execute_action("pre_battle_action", {
-        "sub_action": "学习", "tier": 1, "names": ["杀伐"],
+        "sub_action": "学习", "tier": 1, "names": ["聚能"],
     })
 
     assert result["success"], result
@@ -2188,9 +2186,9 @@ def test_seeded_open_world_run_reaches_crown_ending_and_exports_engine_events():
     """
     from engine.world import CROWN_HOLD_WORLD_TURNS
 
-    # 阴阳按 X² 选择最大可支付 X；2026-12-12 雕塑改判后原种子 4 的玩家
-    # 连续两个回终零法力化雕塑，改钉仍含真实遭遇和持冠离场的种子 29。
-    crown_seed = 29
+    # 2026-12-21：开局只自带【阴阳】、取消道纹3选1后，改钉仍含真实遭遇胜局
+    # （player_won 一场）并持冠正常离场的种子 60。
+    crown_seed = 60
     replay = run_playthrough(crown_seed, include_winner_snapshot=True,
                              blood_points=11,  mana_points=8)
     final = replay["final_state"]
@@ -2221,7 +2219,7 @@ def test_seeded_open_world_run_reaches_crown_ending_and_exports_engine_events():
     assert setup["attributes"]["total"] == 25
     assert any(item["kind"] == "daowen" and item["success"]
                for item in setup["growth_actions"])
-    assert setup["spell_capabilities"]
+    assert "阴阳" in (winner_snapshot["player"].get("dao_wen") or {})
 
     assert final["battle_count"] == len(replay["battles"]) >= 1
     assert any(entry.get("type") == "battle_start"
@@ -2295,9 +2293,9 @@ def test_replay_terminates_on_a_crown_ending_instead_of_hanging():
     2026-12-12：雕塑改按连续两个回终法力为0判定后，原种子 11 的玩家会先
     化为雕塑（永久离场，不是阵亡）；改钉同一地区仍走完冠冕离场的种子 12。
     """
-    # 此种子同时覆盖真实遭遇、等待和冠冕离场，能校验导出的战斗。
+    # 2026-12-21：新开局规则下龙心谷种子 27 覆盖冠冕离场、world_wait 和合法终局导出。
     replay = run_playthrough(
-        seed=12, region="龙心谷", player_name="测试轮回者",
+        seed=27, region="龙心谷", player_name="测试轮回者",
         blood_points=11,  mana_points=8,
     )
 

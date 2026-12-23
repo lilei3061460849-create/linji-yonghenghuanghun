@@ -64,70 +64,78 @@ def test_starters_are_shafa_loop_not_forced_shaifa():
     assert len(bl.STARTERS) == 8
 
 
-def test_play_does_not_inject_shaifa_when_not_discovered():
-    """边界：发现列表没有杀伐时，模拟不得把杀伐塞进玩家。"""
+def test_play_does_not_inject_shaifa_when_not_discovered(tmp_path):
+    """边界（2026-12-21 裁定）：出生只自带【阴阳】，模拟器不得把未获得的杀伐塞进玩家。"""
+    import inspect
     from engine.api import GameEngine
-    from tests.setup_support import choose_discovered_initial_daowen
-
     from tests.setup_support import resolve_opening_relic
 
-    found = None
-    for seed in range(1, 80):
-        engine = GameEngine(db_path=f"/tmp/disc{seed}.db", rng_seed=seed)
-        engine.execute_action("setup_attributes", {
-            "name": "贾凡", "blood_points": 11,  "mana_points": 6,
-        })
-        resolve_opening_relic(engine)  # 新流程：先发现遗物再发现道纹
-        offered = list(engine.state.pending_initial_daowen_choices)
-        if "杀伐" not in offered:
-            found = (engine, offered)
-            break
-    assert found, "80 个种子里应能抽到不含杀伐的发现"
-    engine, offered = found
-    chosen = choose_discovered_initial_daowen(engine, prefer="杀伐")
-    assert chosen["success"]
-    assert chosen["picked"] in offered
-    assert chosen["picked"] != "杀伐"
+    # 正式开局链：setup_attributes → 开局遗物 → region，无后天道纹3选1、无杀伐注入。
+    engine = GameEngine(db_path=str(tmp_path / "disc_real.db"), rng_seed=1)
+    engine.execute_action("setup_attributes", {
+        "name": "贾凡", "blood_points": 11, "mana_points": 6,
+    })
+    assert list(engine.state.player.dao_wen) == ["阴阳"]
+    resolve_opening_relic(engine)
+    assert not engine.state.pending_initial_daowen_choices
+    assert set(engine.state.player.dao_wen) == {"阴阳"}
     assert "杀伐" not in engine.state.player.dao_wen
+    # 模拟器 _play 必须走正式开局而非旧的旁路注入函数。
+    src = inspect.getsource(bl._play)
+    assert "choose_discovered_initial_daowen" not in src
 
 
-def test_choose_discovered_honors_prefer_only_when_offered():
-    """正常：prefer 在候选中才选它。"""
+def test_choose_discovered_honors_prefer_only_when_offered(tmp_path):
+    """正常（2026-12-21）：局外【学习】偏好只在未持有先天候选池内兑现，后天拒绝。"""
     from engine.api import GameEngine
-    from tests.setup_support import choose_discovered_initial_daowen
 
-    from tests.setup_support import resolve_opening_relic
-
-    engine = GameEngine(db_path="/tmp/disc_pref.db", rng_seed=1)
+    engine = GameEngine(db_path=str(tmp_path / "disc_pref.db"), rng_seed=1)
     engine.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11,  "mana_points": 6,
+        "name": "贾凡", "blood_points": 11, "mana_points": 6,
     })
-    resolve_opening_relic(engine)  # 新流程：先发现遗物再发现道纹
-    offered = list(engine.state.pending_initial_daowen_choices)
+    # 正式开局进入 pre_battle：先领开局遗物再选副本（局外行动门禁要求 setup 完成且无待领遗物）。
+    engine.execute_action("choose_discovered_relic", {
+        "relic_name": engine.state.pending_relic_choices[0],
+    })
+    assert engine.execute_action("setup_choose_region", {"region": "罪孽都市"})["success"]
+    p = engine.state.player
+    offered = bl.learnable_candidates(engine.state.current_region)
+    assert set(offered) == set(INNATE_DAOWEN) - {"阴阳"}  # 5 个可学先天（出生【阴阳】不可学）
     prefer = offered[1]
-    chosen = choose_discovered_initial_daowen(engine, prefer=prefer)
-    assert chosen["picked"] == prefer
-    assert set(engine.state.player.dao_wen) == {*INNATE_DAOWEN, prefer}  # 先天道纹出生自带
+    chosen = engine.execute_action("pre_battle_action", {
+        "sub_action": "学习", "sub": "daowen", "tier": 1, "names": [prefer],
+    })
+    assert chosen["success"], chosen
+    assert prefer in p.dao_wen and prefer in p.acquired_daowen
+    assert p.acquired_daowen and "阴阳" not in p.acquired_daowen  # 只有阴阳免死者之页
+    assert set(p.dao_wen) == {"阴阳", prefer}
+
+    # 不在学习候选池里的普通后天【杀伐】即便 prefer 它也会被真实拒绝。
+    bad = engine.execute_action("pre_battle_action", {
+        "sub_action": "学习", "sub": "daowen", "tier": 1, "names": ["杀伐"],
+    })
+    assert not bad["success"] and "先天" in bad["error"]
+    assert "杀伐" not in p.dao_wen
 
 
-def test_choose_discovered_rejects_missing_pending():
-    """错误输入：没有待选发现时必须拒绝，不能凭空发道纹。"""
+def test_choose_discovered_rejects_missing_pending(tmp_path):
+    """错误输入（2026-12-21）：没有待选发现时必须拒绝，不能凭空发遗物/道纹。"""
     from engine.api import GameEngine
-    from tests.setup_support import choose_discovered_initial_daowen
 
-    from tests.setup_support import resolve_opening_relic
-
-    engine = GameEngine(db_path="/tmp/disc_bad.db", rng_seed=1)
+    engine = GameEngine(db_path=str(tmp_path / "disc_bad.db"), rng_seed=1)
     engine.execute_action("setup_attributes", {
-        "name": "贾凡", "blood_points": 11,  "mana_points": 6,
+        "name": "贾凡", "blood_points": 11, "mana_points": 6,
     })
-    resolve_opening_relic(engine)  # 新流程：先发现遗物再发现道纹
-    engine.execute_action("setup_choose_initial_daowen", {
-        "daowen_name": engine.state.pending_initial_daowen_choices[0],
-    })
-    bad = choose_discovered_initial_daowen(engine, prefer="杀伐")
+    choices = list(engine.state.pending_relic_choices)
+    assert choices
+    assert engine.execute_action("choose_discovered_relic", {
+        "relic_name": choices[0],
+    })["success"]
+    relics_before = [r.name for r in engine.state.relics]
+    bad = engine.execute_action("choose_discovered_relic", {"relic_name": choices[-1]})
     assert not bad["success"]
     assert "没有待选择" in bad["error"]
+    assert [r.name for r in engine.state.relics] == relics_before
 
 
 def test_play_returns_wellformed_result():
@@ -552,13 +560,18 @@ def test_cooldown_cost_is_applied():
     e.execute_action("setup_attributes",
                      {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
+    # 2026-12-21：普通后天【束缚】不能经局外【学习】获得（局外仅限未持有先天）；
+    # 本用例聚焦冷却写入/复用门禁，按契约直接装配冷却道纹实例测战中发动。
+    from engine.models import DaoWen, DaoWenInstance
+    e.state.player.dao_wen["束缚"] = DaoWenInstance(DaoWen(
+        name="束缚", formula="束缚X", cost_type="冷却", cost_formula="2X", effect_formula=""))
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     relic = _finish_region_setup(e, "龙心谷")
-    e.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "束缚"})
     _start_battle_without_random_enemy_relics(e, relic)
     assert begin_round(e, priority="player_side")["success"]
     m = e.state.enemies[0]
-    r1 = e.execute_action("use_daowen", {"daowen_name": "束缚", "x": 2, "target": m.name})
+    m_ref = f"enemy:{e.state.enemies.index(m)}"
+    r1 = e.execute_action("use_daowen", {"daowen_name": "束缚", "x": 2, "target_ref": m_ref})
     assert r1["success"]
     assert e.state.player.dao_wen["束缚"].cooldown_remaining == 4, "冷却2X未写入"
 
@@ -570,19 +583,24 @@ def test_cooldown_blocks_reuse_in_same_battle():
     e.execute_action("setup_attributes",
                      {"name": "贾凡", "blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(e)
+    # 2026-12-21：普通后天【束缚】不能经局外【学习】获得；装配道纹实例专测冷却期禁重复发动。
+    from engine.models import DaoWen, DaoWenInstance
+    e.state.player.dao_wen["束缚"] = DaoWenInstance(DaoWen(
+        name="束缚", formula="束缚X", cost_type="冷却", cost_formula="2X", effect_formula=""))
     e.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     relic = _finish_region_setup(e, "龙心谷")
-    e.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "束缚"})
     _start_battle_without_random_enemy_relics(e, relic)
     assert begin_round(e, priority="player_side")["success"]
     m = e.state.enemies[0]
-    e.execute_action("use_daowen", {"daowen_name": "束缚", "x": 2, "target": m.name})
+    m_ref = f"enemy:{e.state.enemies.index(m)}"
+    r1 = e.execute_action("use_daowen", {"daowen_name": "束缚", "x": 2, "target_ref": m_ref})
+    assert r1["success"], r1
     # 交替出手：第二次发动要落在「轮回者再出手」的位置，先让敌方按规则【休整】。
     # 否则先被优先权闸门拒绝，测不到冷却本身。
     from tests.setup_support import advance_to_player_turn
     advanced = advance_to_player_turn(e)
     assert advanced["success"], advanced
-    r2 = e.execute_action("use_daowen", {"daowen_name": "束缚", "x": 2, "target": m.name})
+    r2 = e.execute_action("use_daowen", {"daowen_name": "束缚", "x": 2, "target_ref": m_ref})
     assert not r2["success"], "冷却中的道纹被重复发动"
     assert "冷却" in r2["error"] or "不可用" in r2["error"]
 

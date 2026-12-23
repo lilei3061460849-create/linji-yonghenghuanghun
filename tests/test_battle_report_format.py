@@ -99,12 +99,12 @@ def test_setup_discovery_allows_last_candidate():
     lines = BR.format_setup_discovery(
         blood_points=11, mana_points=6,
         blood_limit=60, mana_limit=14, action_count=3, attribute_points=20,
-        daowen_options=["杀伐", "庇护", "封印"], daowen_pick="封印",
+        daowen_options=["杀伐", "庇护", "穿梭"], daowen_pick="穿梭",
         resonance="转换",
         relic_options=["避风铃", "守夜灯", "忘忧香"], relic_pick="忘忧香",
     )
     text = "\n".join(lines)
-    assert "选择【封印】" in text and "选择【忘忧香】" in text
+    assert "选择【穿梭】" in text and "选择【忘忧香】" in text
 
 
 def test_setup_discovery_rejects_result_only():
@@ -314,7 +314,7 @@ def test_generated_report_is_spec_compliant(tmp_path):
     lines = format_trace.run(region="龙心谷", seed=4, battles=1)
     text = "\n".join(lines)
 
-    for field in ["[开局]", "初始道纹发现：候选", "遗物发现：候选",
+    for field in ["[开局]", "初始道纹：出生自带【阴阳】", "遗物发现：候选",
                   "[战始]", "出怪：", "战斗背景：", "敌方面板：", "我方面板：",
                   "[战始]效果结算：", "[回始]：", "[回终]："]:
         assert field in text, f"产物缺少规范字段 {field}"

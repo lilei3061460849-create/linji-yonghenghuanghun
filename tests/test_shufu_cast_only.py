@@ -50,14 +50,13 @@ def test_bound_actor_can_take_other_actions_and_is_not_cast_only(tmp_path):
 
 def test_bound_actor_cannot_activate_innate_daowen_directly(tmp_path):
     engine, player, _target = _bound_engine(tmp_path)
-    # 化力是先天道纹，应被束缚阻止。
-    player.dao_wen["化力"] = player.dao_wen.get("化力") or DaoWenEngine.register_all() or player.dao_wen.get("化力")
-    # 确保持有先天道纹
-    if "化力" not in player.dao_wen:
-        from engine.models import DaoWen, DaoWenInstance
-        player.dao_wen["化力"] = DaoWenInstance(DaoWen(name="化力", formula="", cost_type="消耗", cost_formula="X", effect_formula=""), x_value=1)
+    # 2026-12-21：束缚禁全部 6 个先天；化力已退为普通后天，改用先天【召唤】验证束缚拦截。
+    from engine.models import DaoWen, DaoWenInstance
+    player.dao_wen["召唤"] = DaoWenInstance(
+        DaoWen(name="召唤", formula="召唤X", cost_type="消耗", cost_formula="2X", effect_formula=""),
+        x_free=True)
     direct = engine.execute_action("use_daowen", {
-        "daowen_name": "化力", "x": 1, "target_ref": "enemy:0",
+        "daowen_name": "召唤", "x": 1, "target_ref": "player:0",
     })
     assert not direct["success"], direct
     assert "无法发动先天道纹" in direct["error"]

@@ -191,8 +191,10 @@ def test_layered_trigger_chain_settles_each_layer_once(tmp_path):
     p, foe = e.state.player, e.state.enemies[0]
     strip_monster_relics(e)  # 怪物随机遗物（活血衣等）会额外回血，破坏总账等式
     _give(foe, "再生", "杀伐")
-    foe.mana_limit = 40
-    foe.current_mana = 40
+    # 再生新公式回 X²：原40法力会让自动再生取X≈39、声明回复约1500冲破2×血限(600)癌变；
+    # 改测试初值法力12：再生自动取小X仍真回血(healed>0)且不癌变，保留余力放杀伐(countered>0)。
+    foe.mana_limit = 12
+    foe.current_mana = 12
     foe.blood_limit = 300
     foe.current_hp = 300
     p.blood_limit = 300
@@ -243,6 +245,9 @@ def test_auto_reaction_is_not_fired_twice_for_one_life_loss(tmp_path):
     _give(p, "再生")
     p.blood_limit = 300
     p.current_hp = 300
+    # 再生新公式回 X²：限制测试初值法力10使自动再生声明回复100（远低于2×血限600癌变换算），不濒死误触发癌变。
+    p.mana_limit = 10
+    p.current_mana = 10
     p.actions_used_this_round = 0
     defined = e.execute_action("define_spell", {"spell": {
         "name": "急救", "required_daowen": ["再生"],

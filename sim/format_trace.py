@@ -39,26 +39,26 @@ def run(region: str = "龙心谷", seed: int = 7, battles: int = 3) -> list[str]
     engine = GameEngine(db_path="/tmp/format_trace.db", rng_seed=seed)
     setup_attr = engine.execute_action("setup_attributes",
                           {"name": "贾凡", "blood_points": 10, "mana_points": 6})
-    # 新开局流程：先发现遗物3选1，再发现初始道纹3选1
+    # 2026-12-21 用户裁定：开局只发现遗物3选1（出生自带【阴阳】，无道纹3选1），照常获得3/3残韵核心。
     relic_options = list(setup_attr["result"]["relic_choices"])
-    optional = set()   # 2026-10-13：【三相残韵盘】删除，无需规避
+    optional = set()
     starter = next((name for name in relic_options if name not in optional),
                    relic_options[0])
     picked_relic = engine.execute_action("choose_discovered_relic", {"relic_name": starter})
-    daowen_options = list(picked_relic["result"]["daowen_choices"])
-    daowen_pick = choose_discovered_initial_daowen(engine)["picked"]
+    assert picked_relic["success"], picked_relic
+    daowen_options = None
+    daowen_pick = "阴阳"
     engine.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     engine.execute_action("setup_choose_region", {"region": region})
-    ai = TacticalAI(engine)
-    player = engine.state.player
 
-    # 局外：学习道纹与法术，让 AI 有牌可打（否则只能发初始道纹）
-    for dw in ("庇护", "再生", "冲击"):
-        engine.execute_action("pre_battle_action",
-                              {"sub_action": "学习", "sub": "daowen", "name": dw})
-    for sp in ("后发制人", "生生不息"):
-        engine.execute_action("pre_battle_action",
-                              {"sub_action": "学习", "sub": "spell", "name": sp})
+    # 局外【学习】按新裁定学未持有先天（聚能）；演示牌杀伐/再生经夹具直接注入使战报覆盖道纹输出。
+    r = engine.execute_action("pre_battle_action",
+                              {"sub_action": "学习", "sub": "daowen", "tier": 1, "names": ["聚能"]})
+    assert r.get("success"), r
+    for dw in ("杀伐", "再生"):
+        engine._grant_named_daowen(engine.state.player, dw)
+    player = engine.state.player
+    ai = TacticalAI(engine)
 
     out = [f"# 战报（{region}，种子{seed}）· 按 推演规范《六、战斗推演格式》",
            "",

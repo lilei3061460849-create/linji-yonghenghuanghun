@@ -139,6 +139,8 @@ def test_jiaohhei_on_bleed_death(tmp_path):
     """正常路径：怪物因流血代价命零，焦黑发丝仍获得2点法力。"""
     e = _engine(tmp_path, "hair_bleed")
     begin_battle(e)
+    # 剥离怪物随机遗物（如【寂灭面具】会拦截事件分发导致【焦黑发丝】不触发）。
+    strip_monster_relics(e)
     p, m = e.state.player, e.state.enemies[0]
     e.state.relics.append(Relic("焦黑发丝", ""))
     p.current_mana = 0
@@ -176,6 +178,7 @@ def test_jiaohhei_on_qianjingjia_reflect(tmp_path):
     """第三条来源：怪物被【千荆甲】反噬命零，焦黑发丝仍+2（2026-10-03 起替代爆裂）。"""
     e = _engine(tmp_path, "hair_baolie")
     begin_battle(e)
+    strip_monster_relics(e)  # 同上：剥离怪物随机遗物隔离干扰
     p, m = e.state.player, e.state.enemies[0]
     e.state.relics.append(Relic("焦黑发丝", ""))
     p.current_mana = 0

@@ -21,7 +21,8 @@ from .mechanisms import MECHANISMS, Phase, TriggerBus, TriggerContext, apply_ver
 from .personality import remove_personality
 from .resolution import KIND_EFFECT, ResolutionContext, resolution_frame
 # 常量定义在 models（授予点在 Entity.__post_init__），此处只读取以判定效果。
-from .models import MONSTER_MANA_RELIC
+from .models import (MONSTER_MANA_RELIC, PASSIVE_DURABILITY,
+                     consume_holder_passive_durability)
 from .gamedata import REGION_EXCLUSIVE_DAOWEN as REGION_EXCLUSIVE_DAOWEN_DATA
 from .selection import SelectionSequence
 
@@ -72,7 +73,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
     WAVE_NUMERIC_KEYS = (
         "target_damage", "total_damage", "hits", "aoe_damage", "hp_percent_loss",
         "target_heal", "heal_percent", "mutation_reduction",
-        "target_shield", "shield_drain", "extend_duration", "tamper_activations",
+        "target_shield", "timed_shield", "shield_drain", "extend_duration", "tamper_activations",
         "blood_limit_reduction", "hp_reduction", "blood_limit_increase", "blood_limit_penalty",
         "attack_reduction",
         "invalid_damage_hits",
@@ -516,6 +517,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         hook = getattr(self, "_disengage_hook", None)
         if hook is not None:
             return hook(reason=reason)
+        reward_total, death_rewards = self.disengage_kill_rewards()
         self.clear_action_carry()
         self.state.enemies.clear()
         self.state.temp_friends.clear()
@@ -527,7 +529,39 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             ally.has_retreated = False
         self.state.phase = "pre_battle"
         self.state.combat_subphase = ""
-        return {"note": "本场战斗结束，未击败任何怪物，不产生击杀属性点奖励", "reason": reason}
+        note = (f"本场战斗结束（脱战）；本场已命零怪物结算属性点奖励{reward_total}"
+                if death_rewards else "本场战斗结束，未击败任何怪物，不产生击杀属性点奖励")
+        return {"note": note, "reason": reason,
+                "attribute_point_reward": reward_total, "death_rewards": death_rewards}
+
+    def disengage_kill_rewards(self) -> tuple[int, list[dict]]:
+        """玩家脱战（【逃离】/血翼等）前结算本场已命零怪物的属性点奖励。
+
+        正文「敌方一侧逃离不给[属性点]」针对的是**逃走／未命零**的怪物，不是玩家已击杀的怪物；
+        过滤条件与战终命零公式一致：已命零且非雕塑／救赎／癌变／还债／永久离场，
+        每只发 ceil(attribute_points_total × 20%)，进入统一属性点池 state.attribute_points。
+        本方法只计算并把奖励记入池中，不清场（由调用方清理 enemies）。
+        """
+        total = 0
+        rewards: list[dict] = []
+        for monster in self.state.enemies:
+            if (monster.is_alive or monster.is_departed or monster.is_sculptured
+                    or monster.removed_without_kill or monster.is_proliferated
+                    or monster.is_debt_bound):
+                continue
+            reward = math.ceil(int(monster.attribute_points_total) * 0.2)
+            total += reward
+            death_parent = normalize_context(getattr(monster, "_death_ctx", None))
+            reward_ctx = make_context(
+                timing="escape", source="命零属性点奖励", source_type="system",
+                target=monster, mechanic="combat_resolution", subtype="death_attribute_point_reward",
+                amount=reward, tags={"death", "attribute_points", "disengage"},
+                parent_event_id=death_parent.event_id if death_parent else None,
+            )
+            rewards.append({"name": monster.name, "reward": reward, "ctx": reward_ctx.to_dict()})
+        if total:
+            self.state.attribute_points += total
+        return total, rewards
 
     # ==================== 【逃离】（先天道纹，2026-12-07 用户裁定）====================
     def enemy_top_mana_limit(self, escaper: Entity) -> int:
@@ -838,6 +872,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             "tags": {"relic", "mana_change_followup"},
             "parent_event_id": (mana_ctx or {}).get("event_id"),
         })
+        consume_holder_passive_durability(holder, "回锋刀", state=self.state)
         if holder is not None and detail.get("actual_damage", 0) > 0:
             holder.damage_dealt_this_round += detail["actual_damage"]
         return {"target": target.name, "mana_delta": delta, "damage": damage, **detail}
@@ -847,6 +882,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         if not self._relic_active(entity, "避风铃"):
             return
         entity.gain_shield(15)
+        consume_holder_passive_durability(entity, "避风铃", state=self.state)
 
     def note_mana_inflicted(self, source: Entity, target: Entity, amount: int) -> None:
         """寒冰法力：对[目标]每累计施加10法力，使其本回合出手次数-1。"""
@@ -907,6 +943,8 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 "remaining_before": remaining_before,
                 "remaining_after": max(0, after - target.actions_used_this_round),
             })
+        if effects:
+            consume_holder_passive_durability(actor, "沉重枷锁", state=self.state)
         return effects
 
     def _action_carry_entities(self, side: str) -> list[Entity]:
@@ -1494,15 +1532,14 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                                 "mana_requested": pending_kuixi,
                                 "mana_gained": e.current_mana - before_mana})
                 e._kuixi_pending_mana = 0
+                consume_holder_passive_durability(e, "窥隙法匣", state=self.state)
             elif pending_kuixi > 0:
                 # 遗物被移除/封印后，旧待领取额度不应凭空在以后生效。
                 e._kuixi_pending_mana = 0
             # 2026-10-13：谁持有谁获得法限等量法力与异变；这不是代价，不走代价结算。
             # 兼容实体遗物、轮回者本局遗物及死斗对手遗物，并尊重玩家的遗物封印。
-            owns_relic = (any(r.name == MONSTER_MANA_RELIC and getattr(r, "enabled", True) for r in e.relics)
-                          or self._relic_active(e, MONSTER_MANA_RELIC))
-            relic_unsealed = (e is not player
-                              or self.state.sealed_relics.get(MONSTER_MANA_RELIC, 0) <= 0)
+            owns_relic = self._relic_active(e, MONSTER_MANA_RELIC)
+            relic_unsealed = True
             e.net_change_this_round = False
             if e.mana_limit > 0 and owns_relic and relic_unsealed:
                 amount = e.mana_limit
@@ -1524,6 +1561,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                     "log": f"{e.name}的【{MONSTER_MANA_RELIC}】：法力+{mana_gained}，"
                            f"异变+{amount}（累计{mutation['mutation_total']}层）",
                 })
+                consume_holder_passive_durability(e, MONSTER_MANA_RELIC, state=self.state)
             if e.departure_reason == "救赎" or self.is_redemption_pending(e):
                 continue
             # 上回合跳过保存的结转只在此回始升格； pending 不在跳过当回合生效。
@@ -1576,6 +1614,10 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             # round_start 只负责宣布时点，具体机制由声明层按 priority 执行；
             # 机制的报告条目并入 effects，战报格式与迁移前一致。
             effects.extend(self._dispatch_phase(Phase.ROUND_START, target=entity))
+
+        # 【疯狂】遗物光环的回始承诺点（每回始只扣一次耐久；查询出手数本身不扣）。
+        for _h in self._relic_holders("疯狂"):
+            consume_holder_passive_durability(_h, "疯狂", state=self.state)
 
         # 遗物【灾厄轮盘】回始结算相位；原清算机制已删除。
         effects.extend(self._dispatch_phase_all(
@@ -1795,6 +1837,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         """
         effects = []
         mediocrity_ready: list[tuple[Entity, str]] = []
+        erosion_applied = False
 
         for entity in self.state.get_all_player_side() + self.state.get_all_enemy_side():
             if self.chenni_round_blocked(entity):
@@ -1811,6 +1854,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                              "mechanic": "blood_limit_change", "subtype": "relic_round_end",
                              "amount": -erosion, "tags": {"relic", "round_end", "blood_limit_loss"}},
                     )
+                    erosion_applied = True
                     effects.append({"type": "relic", "relic": "蚀界残钟", "entity": entity.name,
                                     "blood_limit_loss": erosion, **change})
             # 机制系统：ROUND_END 相位分发。锚定语义：回终第一循环顶部、凡庸 tick 之前
@@ -1822,6 +1866,10 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 why = self._tick_mediocrity_counters(entity)
                 if why:
                     mediocrity_ready.append((entity, why))
+        # 【蚀界残钟】回终真实扣血限结算完毕后，各持有者的蚀界残钟扣 1 点耐久（耗尽后下次失效）。
+        if erosion_applied:
+            for _h in self._relic_holders("蚀界残钟"):
+                consume_holder_passive_durability(_h, "蚀界残钟", state=self.state)
 
         # 多个角色同时触发凡庸时，非轮回者优先；同档保持原遍历顺序。
         # DM裁定（2026-08-18）：「非轮回者优先」的意义在于——按优先序逐个结算，
@@ -2008,7 +2056,8 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         """校验所有可选[战始]遗物参数；缺项不得由计算层猜测或代选。"""
         if not isinstance(choices, dict):
             raise ValueError("relic_choices必须是对象")
-        active = {r.name for r in self.state.relics if getattr(r, "enabled", True) and self.state.sealed_relics.get(r.name, 0) <= 0}
+        active = {r.name for r in self.state.relics if getattr(r, "enabled", True) and self.state.sealed_relics.get(r.name, 0) <= 0
+                  and (r.name not in PASSIVE_DURABILITY or self._relic_active(self.state.player, r.name))}
         player = self.state.player
         # 【三相残韵盘】遗物删除，原战始显式决策分支一并移除。
         # 【苍白之花】改为纯被动（物品索引.md:110「你的当前法力可以
@@ -2053,7 +2102,8 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         if (self.chenni_round_blocked(self.state.player)
                 or self.chenni_will_block_next_round(self.state.player)):
             return
-        active = {r.name for r in self.state.relics if getattr(r, "enabled", True) and self.state.sealed_relics.get(r.name, 0) <= 0}
+        active = {r.name for r in self.state.relics if getattr(r, "enabled", True) and self.state.sealed_relics.get(r.name, 0) <= 0
+                  and (r.name not in PASSIVE_DURABILITY or self._relic_active(self.state.player, r.name))}
         player = self.state.player
         # 2026-12-12 批次一裁定：回锋刀[回始]按 3×(法限−当前法力) 造伤（原速限缺口）。
         damage = 3 * max(0, player.mana_limit - player.current_mana) if player else 0
@@ -2088,7 +2138,8 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         if not player:
             return logs
         # 抵扣X（F2）：被封印的遗物在封印期间不触发任何效果
-        relics = {r.name for r in self.state.relics if getattr(r, "enabled", True) and self.state.sealed_relics.get(r.name, 0) <= 0}
+        relics = {r.name for r in self.state.relics if getattr(r, "enabled", True) and self.state.sealed_relics.get(r.name, 0) <= 0
+                  and (r.name not in PASSIVE_DURABILITY or self._relic_active(player, r.name))}
 
         if trigger == "round_start":
             choices = ctx.get("relic_choices", {})
@@ -2106,6 +2157,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                             "mechanic": "damage", "subtype": "round_start_gap", "amount": d,
                             "tags": {"relic", "round_start"},
                         })
+                        consume_holder_passive_durability(player, "回锋刀", state=self.state)
                         logs.append(f"回锋刀：对{enemy.name}造{d}伤")
             # 【回锋刀】敌方持有者的[回始]段（遗物按持有者阵营结算）。
             # 敌方没有「显式提交目标」这一步，走 _resolve_huifeng_target 的确定性
@@ -2126,6 +2178,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                     "mechanic": "damage", "subtype": "round_start_gap", "amount": d,
                     "tags": {"relic", "round_start"},
                 })
+                consume_holder_passive_durability(holder, "回锋刀", state=self.state)
                 logs.append(f"回锋刀：{holder.name}对{target.name}造{d}伤")
             # 【余火印】整段删除（extra 方案废弃），本分支移除。
         if trigger == "battle_start":
@@ -2148,6 +2201,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 heart = next(item for item in self.owned_dragon_hearts()
                              if item.name == choices["炉心坠"]["heart_name"])
                 heart.current_uses += 10; heart.max_uses += 10
+                consume_holder_passive_durability(player, "炉心坠", state=self.state)
                 logs.append(f"炉心坠：{heart.name}耐久+10")
             if "烙痕钉" in relics:
                 self.state.event_modifiers["brand_nail_target_ref"] = choices["烙痕钉"]["target_ref"]

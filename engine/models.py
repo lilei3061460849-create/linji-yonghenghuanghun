@@ -11,7 +11,7 @@ import uuid
 
 from .enums import EffectScope, EffectPolarity
 from .effect_context import EffectContext, make_context, normalize_context
-from .gamedata import BIRTH_DAOWEN, non_page_daowen
+from .gamedata import BIRTH_DAOWEN, INNATE_DAOWEN, non_page_daowen
 from .resolution import KIND_HEAL, note_delta, resolution_frame
 from .combat_events import (CombatEvent, CombatEventType, engine_for_state,
                             get_combat_event_observer)
@@ -132,6 +132,61 @@ class Spell:
         }
 
 
+# ---- 37 件原无耐久被动改固定耐久（2026-12-21 用户裁定）----
+# 3/5/7 三档固定耐久：3 耐久 16 件、5 耐久 17 件、7 耐久 4 件，共 37 件。
+# 万钧印（耐久 3）原已有耐久不在本表，但同样禁止手动使用；残韵核心、龙心、
+# 扭曲工具库、翼类等原已有耐久的条目也不在本表。
+PASSIVE_DURABILITY: dict[str, int] = {
+    # 3 耐久（16 件）
+    "守夜灯": 3,
+    "忘忧香": 3,
+    "苍白之花": 3,
+    "猩红果实": 3,
+    "帮派令": 3,
+    "防弹插板": 3,
+    "炉心坠": 3,
+    "同魂笔": 3,
+    "癫狂之脑": 3,
+    "衰变沙漏": 3,
+    "蚀界残钟": 3,
+    "寂灭面具": 3,
+    "窥隙法匣": 3,
+    "疯狂": 3,
+    "痛苦的偏爱": 3,
+    "焦黑发丝": 3,
+    # 5 耐久（17 件）
+    "缓厄沙漏": 5,
+    "叠鳞甲": 5,
+    "回锋刀": 5,
+    "避风铃": 5,
+    "承露盏": 5,
+    "活血衣": 5,
+    "增生药剂": 5,
+    "灾厄轮盘": 5,
+    "逆血龙鳞": 5,
+    "蚀命刻尺": 5,
+    "噬伤血囊": 5,
+    "倍速齿轮": 5,
+    "共生血囊": 5,
+    "缄默面具": 5,
+    "皮衣": 5,
+    "负岳索": 5,
+    "烙痕钉": 5,
+    # 7 耐久（4 件）
+    "血誓戒": 7,
+    "无所求": 7,
+    "千荆甲": 7,
+    "沉重枷锁": 7,
+}
+assert len(PASSIVE_DURABILITY) == 37
+
+# 遗物性格（存于 relic.personality，与 tags 无关）：
+# "" ＝初始/出厂/怪物自带/血统自带的普通无性格状态；「猜疑」＝局内新获得的未定型状态。
+RELIC_PERSONALITIES = ("偏执", "疯狂", "恐惧", "否认", "痴迷")
+RELIC_SUSPECT = "猜疑"
+PARANOIA_EFFECT_TEXT = "无论何处，只有你可以控制该遗物"
+
+
 @dataclass(init=False)
 class Relic:
     """遗物（E3 统一类别：原消耗品/法器并入遗物；耐久/用途是遗物属性，不是独立类别）。"""
@@ -163,7 +218,9 @@ class Relic:
                  eternal: bool = False, current_uses: Optional[int] = None,
                  max_uses: Optional[int] = None, kind: str = "normal",
                  dragon_heart_type: str = "", progress: int = 0,
-                 merged_sources=None, **_ignored):
+                 merged_sources=None, personality: str = "",
+                 paranoia_owner_id: Optional[str] = None,
+                 personality_battles: int = 0, **_ignored):
         self.name = name
         self.effect = effect
         self.tags = list(tags or [])
@@ -175,20 +232,33 @@ class Relic:
         self.dragon_heart_type = dragon_heart_type or ""
         self.progress = int(progress or 0)
         self.merged_sources = list(merged_sources or [])
+        self.personality = personality if personality in ("", RELIC_SUSPECT, *RELIC_PERSONALITIES) else ""
+        self.paranoia_owner_id = paranoia_owner_id
+        self.personality_battles = max(0, int(personality_battles or 0))
         self.__post_init__()
+
+    def __setstate__(self, state: dict) -> None:
+        # 旧 pickle 存档没有性格三字段：先还原原字段再补默认。
+        self.__dict__.update(state)
+        self.__dict__.setdefault("personality", "")
+        self.__dict__.setdefault("paranoia_owner_id", None)
+        self.__dict__.setdefault("personality_battles", 0)
 
     def __post_init__(self):
         # 实体、本局遗物与死斗对手的旧档都会重新构造 Relic，描述统一随规则升级。
         if self.name == MONSTER_MANA_RELIC:
             self.effect = MONSTER_MANA_RELIC_EFFECT
+        if self.name in PASSIVE_DURABILITY and self.personality != "痴迷":
+            if self.max_uses is None:
+                self.max_uses = PASSIVE_DURABILITY[self.name]
+            if self.current_uses is None:
+                self.current_uses = self.max_uses
+        apply_relic_personality(self)
 
     @property
     def is_eternal(self) -> bool:
-        """【偏执】词条（旧名：永恒）：仅持有者本人可操作。"""
-        if bool(getattr(self, "eternal", False)):
-            return True
-        tags = getattr(self, "tags", []) or []
-        return "偏执" in tags or "永恒" in tags
+        """旧永恒标记 eternal；遗物偏执性格只由 personality 决定，不读 tags。"""
+        return bool(getattr(self, "eternal", False))
 
     # ---- 耐久/可用性（兼容原 Consumable 语义） ----
     @property
@@ -197,6 +267,8 @@ class Relic:
 
     @property
     def is_depleted(self) -> bool:
+        if getattr(self, "personality", "") == "痴迷":
+            return False
         uses = getattr(self, "current_uses", None)
         return uses is not None and int(uses) <= 0
 
@@ -218,7 +290,12 @@ class Relic:
                      if source.get("name") == name), None)
 
     def affected_by_status(self, owner, name: str) -> bool:
-        """偏执只拒绝其他角色施加的遗物修正，不阻断持有者自身使用或触发。"""
+        """偏执（新 personality 口径）只接受绑定主人施加的修正；旧 eternal=True 兼容原口径。"""
+        if getattr(self, "personality", "") == "偏执":
+            bound_id = (getattr(self, "paranoia_owner_id", None)
+                        or getattr(owner, "runtime_id", None))
+            return any(not s.is_expired and s.effect_data.get("operator_id") == bound_id
+                       for s in owner.get_status_effects(name))
         return any(not s.is_expired and (not self.is_eternal or s.effect_data.get("operator_id") == owner.runtime_id)
                    for s in owner.get_status_effects(name))
 
@@ -233,7 +310,8 @@ class Relic:
                 or source.get("name") in cls.PASSIVE_SOURCE_NAMES)
 
     def use(self) -> int:
-        if self.current_uses is None:
+        # 痴迷无耐久概念；37 被动也不会走到手动 use（relic_can_manual_use 已拦截）。
+        if self.current_uses is None or getattr(self, "personality", "") == "痴迷":
             return -1
         if self.is_depleted:
             return 0
@@ -241,7 +319,9 @@ class Relic:
         return int(self.current_uses)
 
     def merge(self, other: "Relic") -> bool:
-        """合并相同可叠耐久遗物（雕塑/特殊kind不可合并）。"""
+        """合并相同可叠耐久遗物（雕塑/特殊kind与37固定耐久被动不可合并）。"""
+        if self.name in PASSIVE_DURABILITY or other.name in PASSIVE_DURABILITY:
+            return False
         if self.name != other.name or self.effect != other.effect:
             return False
         if getattr(self, "kind", "normal") != "normal" or getattr(other, "kind", "normal") != "normal":
@@ -256,9 +336,21 @@ class Relic:
         # getattr 防旧 pickle 存档：旧对象没有新增字段时按默认值读。
         d = {"name": self.name, "effect": self.effect, "tags": list(getattr(self, "tags", []) or []),
              "enabled": getattr(self, "enabled", True)}
+        personality = getattr(self, "personality", "") or ""
+        if personality:
+            d["personality"] = personality
+        if getattr(self, "paranoia_owner_id", None) is not None:
+            d["paranoia_owner_id"] = self.paranoia_owner_id
+        if getattr(self, "personality_battles", 0):
+            d["personality_battles"] = int(self.personality_battles or 0)
         if self.is_eternal:
             d["eternal"] = True
-        if getattr(self, "current_uses", None) is not None:
+        if personality == "痴迷":
+            d["current_uses"] = None
+            d["max_uses"] = None
+            d["durability"] = "∞/∞"
+            d["is_depleted"] = False
+        elif getattr(self, "current_uses", None) is not None:
             d["current_uses"] = int(self.current_uses)
             d["max_uses"] = int(self.max_uses or 0)
             d["is_depleted"] = self.is_depleted
@@ -323,6 +415,9 @@ class Consumable(Relic):
             max_uses=int(max_uses) if max_uses is not None else None,
             kind=kind or "normal", dragon_heart_type=dragon_heart_type or "",
             progress=int(progress or 0), merged_sources=list(merged_sources or []),
+            personality=kwargs.pop("personality", "") or "",
+            paranoia_owner_id=kwargs.pop("paranoia_owner_id", None),
+            personality_battles=kwargs.pop("personality_battles", 0) or 0,
         )
 
 
@@ -332,15 +427,404 @@ def _coerce_relic(value) -> Relic:
         return value
     if isinstance(value, dict):
         d = dict(value)
-        # 旧消耗品字典（有 current_uses/max_uses）仍走 Consumable 构造以保留默认。
-        if "current_uses" in d or "max_uses" in d or d.get("kind") in ("sculpture", "dragon_heart"):
-            return Consumable(**d)
-        d.pop("is_depleted", None)
-        return Relic(**{k: v for k, v in d.items() if k in {
+        fields = {k: v for k, v in d.items() if k in {
             "name", "effect", "tags", "enabled", "eternal", "current_uses", "max_uses",
             "kind", "dragon_heart_type", "progress", "merged_sources",
-        }})
+            "personality", "paranoia_owner_id", "personality_battles",
+        }}
+        if d.get("name") in PASSIVE_DURABILITY:
+            return Relic(**fields)
+        # 旧消耗品字典（有 current_uses/max_uses）仍走 Consumable 构造以保留默认。
+        if "current_uses" in d or "max_uses" in d or d.get("kind") in ("sculpture", "dragon_heart"):
+            return Consumable(**{k: v for k, v in d.items() if k != "durability"})
+        return Relic(**fields)
     raise TypeError(f"无法转换为遗物: {type(value)!r}")
+
+
+# ---- 遗物性格与被动耐久公共助手（纯查询函数绝不扣耐久）----
+
+def _state_for_entity(entity):
+    eng = (entity.__dict__.get("_hp_engine_ref")
+           or entity.__dict__.get("_hp_intercept_ref"))
+    owner = eng() if eng is not None else None
+    if owner is not None and hasattr(owner, "state"):
+        return owner.state
+    st_ref = entity.__dict__.get("_hp_state_ref")
+    return st_ref() if st_ref is not None else None
+
+
+def relic_passive_works(relic) -> bool:
+    """该遗物实例的被动此刻是否生效（只读，不扣耐久）。
+
+    - 性格「疯狂」被动途径全部失效；性格「恐惧」被动照常生效（但不扣耐久）；
+    - enabled=False 不生效（性格「痴迷」强制 enabled=True）；
+    - 37 固定耐久被动在耐久耗尽（current_uses<=0）后失效，条目仍保留不销毁。
+    """
+    if relic is None:
+        return False
+    personality = getattr(relic, "personality", "") or ""
+    if personality == "疯狂":
+        return False
+    if not (getattr(relic, "enabled", True) or personality == "痴迷"):
+        return False
+    if getattr(relic, "name", "") in PASSIVE_DURABILITY and getattr(relic, "is_depleted", False):
+        return False
+    return True
+
+
+def is_pure_passive_relic(relic) -> bool:
+    """纯被动遗物（不可手动使用）：37 被动、万钧印本体、带 trigger 的自定义遗物。
+
+    注意：
+    - 不按 current_uses is None 推断纯被动，避免把迟铃等主动自定义遗物误判；
+    - 改造合成的条目若带有其它主动来源仍按原合并规则手动结算（万钧印等来源跳过手动）；
+    - 性格「疯狂」不会让纯被动遗物获得手动效果。
+    """
+    if relic is None:
+        return False
+    name = getattr(relic, "name", "")
+    try:
+        from . import custom_resources
+        custom = custom_resources.get_relic(name)
+    except Exception:
+        custom = None
+    if custom is not None:
+        return bool(custom.spec.get("trigger"))
+    if name in PASSIVE_DURABILITY:
+        return True
+    try:
+        if relic.is_passive_source():
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def relic_can_manual_use(relic) -> bool:
+    """能否作为主动遗物手动使用（不含参数合法性；好感/封印等由入口另判）。
+
+    - 纯被动（37 被动、万钧印本体、触发式自定义）一律不可手动；
+      「疯狂」性格保留其自身被动，也不会让纯被动获得手动效果。
+    - 「恐惧」性格禁止手动使用。
+    - 「偏执」不限制绑定主人手动使用；是否本人操作由 can_operate_relic 判断。
+    """
+    if relic is None:
+        return False
+    personality = getattr(relic, "personality", "") or ""
+    try:
+        from . import custom_resources
+        custom = custom_resources.get_relic(getattr(relic, "name", ""))
+    except Exception:
+        custom = None
+    if custom is not None:
+        return not custom.spec.get("trigger") and personality != "恐惧"
+    if is_pure_passive_relic(relic):
+        return False
+    if personality == "恐惧":
+        return False
+    if getattr(relic, "is_depleted", False):
+        return False
+    if not (getattr(relic, "enabled", True) or personality == "痴迷"):
+        return False
+    return True
+
+
+def can_operate_relic(relic, operator, holder=None) -> bool:
+    """能否对某遗物进行控制/外部操作（明灭、封印、豪夺、重铸、交易、使用等）。
+
+    「偏执」文案：无论何处，只有你可以控制该遗物。绑定主人是变偏执瞬间的持有者
+    （paranoia_owner_id），转手不改绑；非绑定主人的操作一律拒绝。
+    未写 paranoia_owner_id 的手造测试实例退回用当前 holder 判定；操作者未给（None）
+    的被动外部操作视为非绑定主人。
+    """
+    if relic is None:
+        return False
+    personality = getattr(relic, "personality", "") or ""
+    if personality == "偏执":
+        if operator is None:
+            return False
+        bound_id = getattr(relic, "paranoia_owner_id", None)
+        if bound_id is not None:
+            return getattr(operator, "runtime_id", None) == bound_id
+        return holder is not None and operator is holder
+    if getattr(relic, "is_eternal", False):
+        # 旧 eternal=True 永恒遗物兼容（tags 不参与偏执判定）：仅持有者本人可操作。
+        return holder is not None and (operator is holder or (
+            getattr(operator, "runtime_id", None) is not None
+            and getattr(operator, "runtime_id", None) == getattr(holder, "runtime_id", None)))
+    return True
+
+
+def apply_relic_personality(relic, holder=None, state=None) -> Relic:
+    """按 relic.personality 同步其专属状态（幂等，可重复调用）。
+
+    - 痴迷：强制 enabled=True、max_uses=current_uses=None（is_depleted 自然为 False）；
+    - 切出痴迷的 37 被动若耐久字段为 None（刚切出）：恢复 37 表满耐久；
+    - 偏执：尚无 paranoia_owner_id 且给了 holder 时绑定 holder.runtime_id（已有绑定不覆盖）；
+      非偏执清掉 paranoia_owner_id；
+    - 否认：传入 state 时立即按对象身份销毁移除；未传 state 只保留 personality='否认'。
+    """
+    if relic is None:
+        return None
+    personality = getattr(relic, "personality", "") or ""
+    if personality == "痴迷":
+        relic.enabled = True
+        relic.max_uses = None
+        relic.current_uses = None
+    elif personality != "否认":
+        # 切出痴迷（或其它原因使 37 上限为空）恢复满耐久；正常保留当前已扣耐久。
+        if getattr(relic, "name", None) in PASSIVE_DURABILITY:
+            if getattr(relic, "max_uses", None) is None and getattr(relic, "current_uses", None) is None:
+                relic.max_uses = PASSIVE_DURABILITY[relic.name]
+                relic.current_uses = relic.max_uses
+    if personality == "偏执":
+        if not getattr(relic, "paranoia_owner_id", None) and holder is not None:
+            relic.paranoia_owner_id = holder.runtime_id
+    else:
+        relic.paranoia_owner_id = None
+    if personality == "否认" and state is not None:
+        destroy_relic_everywhere(state, relic)
+    return relic
+
+
+def set_relic_personality(relic, personality: str, holder=None, state=None) -> Relic:
+    """改换遗物性格并立即落实性格效果（转换入口与测试统一调用）。
+
+    变成【否认】或获得时为【否认】者由本函数立即销毁；销毁需传 state。
+    """
+    if relic is None:
+        return None
+    old = getattr(relic, "personality", "") or ""
+    relic.personality = personality if personality in ("", RELIC_SUSPECT, *RELIC_PERSONALITIES) else ""
+    if old != relic.personality or relic.personality != RELIC_SUSPECT:
+        relic.personality_battles = 0
+    apply_relic_personality(relic, holder=holder, state=state)
+    return relic
+
+
+def destroy_relic_everywhere(state, relic) -> list[str]:
+    """按对象身份（is）把指定遗物从 state 与所有在场实体的遗物/消耗品容器移除。"""
+    if state is None or relic is None:
+        return []
+    removed: list[str] = []
+
+    def _drop(lst) -> None:
+        if isinstance(lst, list):
+            kept = [x for x in lst if x is not relic]
+            if len(kept) != len(lst):
+                removed.append(getattr(relic, "name", ""))
+                lst[:] = kept
+
+    for attr in ("relics", "consumables", "opponent_relics"):
+        _drop(getattr(state, attr, None))
+    containers = []
+    for attr in ("player", "friends", "employees", "temp_friends", "enemies",
+                 "merchant", "world_enemy_reserve", "world_encounter_entities"):
+        val = getattr(state, attr, None)
+        if isinstance(val, list):
+            containers.extend(val)
+        elif val is not None:
+            containers.append(val)
+    seen: set[int] = set()
+    for entity in containers:
+        if entity is None or id(entity) in seen:
+            continue
+        seen.add(id(entity))
+        for attr in ("relics", "consumables"):
+            _drop(getattr(entity, attr, None))
+    return removed
+
+
+def consume_passive_durability(relic) -> bool:
+    """37 被动每次真实触发结算后扣该遗物 1 点耐久；返回是否真实扣了 1 点。
+
+    - 仅作用于 PASSIVE_DURABILITY（37 件）；
+    - 性格「恐惧」「痴迷」不扣被动耐久（恐惧被动仍生效；痴迷本就不耗尽）；
+    - 耗尽（current_uses 到 0）后不销毁、不改 enabled；只改整数不回调属性。
+    """
+    if relic is None:
+        return False
+    if getattr(relic, "name", None) not in PASSIVE_DURABILITY:
+        return False
+    if getattr(relic, "personality", "") in ("恐惧", "痴迷"):
+        return False
+    uses = getattr(relic, "current_uses", None)
+    if uses is None or int(uses) <= 0:
+        return False
+    relic.current_uses = max(0, int(uses) - 1)
+    return True
+
+
+def _owner_relic_lists(holder, state=None) -> list[list]:
+    """持有者的遗物存放列表（与 side_has 归属口径一致；敌方轮回者只认 opponent_relics）。"""
+    lists: list[list] = []
+    if holder is None:
+        return lists
+    if state is not None and hasattr(state, "_relic_pool_for"):
+        is_enemy_reincarnator = (
+            holder is not getattr(state, "player", None)
+            and getattr(holder, "base_entity_type", "") == "轮回者"
+            and state.on_enemy_side(holder))
+        if is_enemy_reincarnator:
+            pool = getattr(state, "opponent_relics", None)
+            return [pool] if isinstance(pool, list) else []
+        try:
+            pool = state._relic_pool_for(holder)
+        except Exception:
+            pool = None
+        if isinstance(pool, list):
+            lists.append(pool)
+        if holder is getattr(state, "player", None):
+            st_list = getattr(state, "relics", None)
+            if isinstance(st_list, list) and st_list not in lists:
+                lists.append(st_list)
+    own = getattr(holder, "relics", None)
+    if isinstance(own, list) and own not in lists:
+        lists.append(own)
+    return lists
+
+
+def passive_relic_instances(holder, name: str, state=None) -> list:
+    """持有者名下当前被动生效（relic_passive_works）的名为 name 的遗物实例（按身份去重）。"""
+    result, seen = [], set()
+    for lst in _owner_relic_lists(holder, state):
+        for r in lst:
+            if id(r) in seen or getattr(r, "name", None) != name:
+                continue
+            seen.add(id(r))
+            if relic_passive_works(r):
+                result.append(r)
+    return result
+
+
+def consume_holder_passive_durability(holder, name: str, state=None, count: int = 1) -> int:
+    """被动真实触发后对持有者名下该名有效遗物扣耐久（默认只扣 1 件各 1 点），返回扣了几件。"""
+    if count <= 0:
+        return 0
+    items = passive_relic_instances(holder, name, state=state)
+    used = 0
+    for r in items[:count]:
+        if consume_passive_durability(r):
+            used += 1
+    return used
+
+
+def find_relic_holder(state, relic):
+    """按对象身份在 state 与在场实体里找 relic 的持有实体（state.relics 视为 state.player 持有）。"""
+    if state is None or relic is None:
+        return None
+    player = getattr(state, "player", None)
+    for entity in [player] + [e for attr in ("friends", "employees", "temp_friends", "enemies",
+                                            "world_enemy_reserve", "world_encounter_entities")
+                              for e in (getattr(state, attr, None) or []) if e is not None]:
+        if entity is None:
+            continue
+        for attr in ("relics", "consumables"):
+            if any(x is relic for x in (getattr(entity, attr, None) or ())):
+                return entity
+    if player is not None:
+        return player
+    return None
+
+
+def iter_held_relic_pairs(state) -> list:
+    """枚举 state 内所有（持有者 Entity 或 None, 遗物实例）对，按遗物对象身份去重。"""
+    pairs, seen = [], set()
+    containers: list[tuple[object, list]] = []
+    player = getattr(state, "player", None)
+    for attr in ("relics", "opponent_relics"):
+        lst = getattr(state, attr, None)
+        if isinstance(lst, list):
+            opp_owner = None
+            if attr == "opponent_relics":
+                opp_owner = next(
+                    (e for e in (getattr(state, "enemies", None) or [])
+                     if getattr(e, "base_entity_type", "") == "轮回者"
+                     and (not hasattr(state, "on_enemy_side") or state.on_enemy_side(e))),
+                    None)
+            containers.append((player if attr == "relics" else opp_owner, lst))
+    st_c = getattr(state, "consumables", None)
+    if isinstance(st_c, list):
+        containers.append((player, st_c))
+    entities = []
+    for attr in ("player", "friends", "employees", "temp_friends", "enemies",
+                 "merchant", "world_enemy_reserve", "world_encounter_entities"):
+        val = getattr(state, attr, None)
+        if isinstance(val, list):
+            entities.extend(val)
+        elif val is not None:
+            entities.append(val)
+    seen_e = set()
+    for entity in entities:
+        if entity is None or id(entity) in seen_e:
+            continue
+        seen_e.add(id(entity))
+        for attr in ("relics", "consumables"):
+            lst = getattr(entity, attr, None)
+            if isinstance(lst, list):
+                containers.append((entity, lst))
+    for holder, lst in containers:
+        for item in lst:
+            if id(item) in seen:
+                continue
+            seen.add(id(item))
+            h = holder if holder is not None else find_relic_holder(state, item)
+            pairs.append((h, item))
+    return pairs
+
+
+def settle_suspicion_battles(state, roll_personality) -> list[dict]:
+    """战末结算【猜疑】：持有者名下仍为猜疑的遗物每场 personality_battles+1，每满5场清零并随机蜕变。
+
+    roll_personality(relic, holder) -> 新的性格名（偏执/疯狂/恐惧/否认/痴迷）。
+    返回发生性格转变的日志摘要列表。
+    """
+    logs: list[dict] = []
+    for holder, item in iter_held_relic_pairs(state):
+        if getattr(item, "personality", "") != RELIC_SUSPECT:
+            continue
+        battles = int(getattr(item, "personality_battles", 0) or 0) + 1
+        item.personality_battles = battles
+        if battles >= 5:
+            item.personality_battles = 0
+            new_p = roll_personality(item, holder)
+            set_relic_personality(item, new_p, holder=holder, state=state)
+            logs.append({
+                "type": "relic_personality_awakened",
+                "item": getattr(item, "name", ""),
+                "personality": new_p,
+                "holder": getattr(holder, "name", None),
+            })
+    return logs
+
+
+def held_relic_entries_for(state, owner) -> list:
+    """列出 owner 持有栏中全部（遗物/消耗品实例, 持有者 Entity）对（按身份去重）。"""
+    out, seen = [], set()
+    if state is None or owner is None:
+        return out
+    is_player = owner is getattr(state, "player", None)
+    pools = []
+    if is_player:
+        pools.append((getattr(state, "consumables", None), owner))
+        pools.append((getattr(state, "relics", None), owner))
+        pools.append((getattr(owner, "relics", None), owner))
+    elif (getattr(owner, "base_entity_type", "") == "轮回者"
+          and hasattr(state, "on_enemy_side") and state.on_enemy_side(owner)):
+        pools.append((getattr(state, "opponent_relics", None), owner))
+        pools.append((getattr(owner, "relics", None), owner))
+    else:
+        pools.append((getattr(owner, "consumables", None), owner))
+        pools.append((getattr(owner, "relics", None), owner))
+    # 再兜一遍 owner.consumables，保证不遗漏旧档耐久条目
+    pools.append((getattr(owner, "consumables", None), owner))
+    for lst, holder in pools:
+        for it in (lst or ()):
+            if it is None or id(it) in seen:
+                continue
+            seen.add(id(it))
+            out.append((it, holder if holder is not None else owner))
+    return out
 
 # 兼容旧代码引用 Consumable.PASSIVE_SOURCE_*/source_is_passive（Relic 已承载）。
 
@@ -533,6 +1017,19 @@ class StatusEffect:
         if self.name == "化力":
             # 化力的次数可以叠加，但持续时间固定为1回合，不随重复施加延长。
             self.remaining_rounds = 1
+            # 双方都有逐次分配表时拼接列表（消耗顺序与分配顺序一致）；
+            # 任一方为无分配表的纯计数状态（如手造 value 测试件）时退回纯次数计数。
+            hd_self = self.effect_data.get("hit_damages") if isinstance(self.effect_data, dict) else None
+            hd_other = other.effect_data.get("hit_damages") if isinstance(other.effect_data, dict) else None
+            self.value += other.value
+            if isinstance(hd_self, list) and isinstance(hd_other, list):
+                merged_hits = list(hd_self) + list(hd_other)
+                self.effect_data["hit_damages"] = merged_hits
+                self.value = len(merged_hits)
+            elif isinstance(hd_self, list) or isinstance(hd_other, list):
+                self.effect_data.pop("hit_damages", None)
+            self.refresh_order_from(other)
+            return True
         elif self.is_permanent or other.is_permanent:
             self.remaining_rounds = -1
         else:
@@ -858,9 +1355,10 @@ class Entity:
             self.relics.append(
                 Relic(name=MONSTER_MANA_RELIC, effect=MONSTER_MANA_RELIC_EFFECT,
                       tags=["怪物自带"]))
-        # 先天道纹出生自带（聚能／召唤／阴阳，见 gamedata.INNATE_DAOWEN）。
-        # 2026-12-02 用户裁定：先天＝任何角色天生就有，[造物]同样持有（原"[造物]除外"已删）。
-        # 任何构造路径都补齐同一不变量——不按来源/身份另开入口。
+        # 2026-12-21 用户裁定：所有角色（含怪物、造物、轮回者）出生只自带【阴阳】
+        # （BIRTH_DAOWEN=("阴阳",)）。其余 5 个先天（聚能/召唤/传送/明灭/看破）出生不自带，
+        # 需经局外【学习】等后天途径获得；开局取消后天初始道纹 3 选 1。
+        # 任何构造路径都补齐同一出生不变量——不按来源/身份另开入口。
         for innate_name in BIRTH_DAOWEN:
             if innate_name not in self.dao_wen:
                 self.dao_wen[innate_name] = DaoWenInstance(
@@ -988,7 +1486,13 @@ class Entity:
         # 缄默面具：已有实体获得法限时实际增量翻倍；初始化/读档时旧值为None，不重复放大。
         if (name == "mana_limit" and isinstance(old, int) and isinstance(value, int)
                 and value > old and self.__dict__.get("_silent_mask_active", False)):
-            value = old + (value - old) * 2
+            _ms = _state_for_entity(self)
+            _mask_ok = (bool(_ms._relic_active(self, "缄默面具")) if _ms is not None
+                        else bool(passive_relic_instances(self, "缄默面具")))
+            if _mask_ok:
+                value = old + (value - old) * 2
+                # 缄默面具法限翻倍真实生效 commit：扣持有者 1 点被动耐久
+                consume_holder_passive_durability(self, "缄默面具", state=_ms)
         # 只在最终真实余额变化时更新历史峰值；该逻辑必须位于实际生效的
         # __setattr__ 中，不能被后续生命/面板同步钩子覆盖。
         if name == "attribute_points_peak" and old is not None:
@@ -1110,8 +1614,13 @@ class Entity:
                    for status in getattr(self, "status_effects", ()) or ())
 
     def innate_daowen_blocked_by_shufu(self, name: str) -> bool:
-        """【束缚】只阻止发动出生自带的先天道纹；后天道纹不受影响。"""
-        return name in BIRTH_DAOWEN and self.has_status("束缚")
+        """【束缚】阻止发动先天道纹（6 个 INNATE_DAOWEN）；普通后天道纹不受影响。
+
+        2026-12-21 起出生自带的只有【阴阳】，但先天类别共有 6 个；束缚条文明文是
+        「无法发动先天道纹」，故按 INNATE_DAOWEN 判定而非 BIRTH_DAOWEN。化力、庇护
+        已退为普通后天，不再受束缚禁制。
+        """
+        return name in INNATE_DAOWEN and self.has_status("束缚")
 
     def can_use_daowen(self, name: str) -> bool:
         """道纹此刻能否发动：束缚、冷却/封印/冰冻与【唯一】的共用闸门。"""
@@ -1138,11 +1647,11 @@ class Entity:
 
     @property
     def acquired_daowen(self) -> dict:
-        """后天道纹（占死者之页、计入命零属性点公式的那部分）。
+        """计入死者之页承载的道纹（除唯一免费出生牌【阴阳】外的全部道纹）。
 
-        先天道纹（BIRTH_DAOWEN）出生自带：不占死者之页，也不计入命零属性点的
-        "道纹数×5"（2026-12-01 用户裁定）。页数/容量/属性点三处都只认
-        gamedata.non_page_daowen 这份名单。
+        2026-12-21 用户裁定：只有出生牌【阴阳】不占死者之页（BIRTH_DAOWEN）；
+        经局外【学习】获得的其余 5 个先天（聚能/召唤/传送/明灭/看破）与所有
+        普通后天道纹各占 1 页。容量计算统一走 gamedata.non_page_daowen。
         """
         skip = non_page_daowen()
         return {name: inst for name, inst in self.dao_wen.items() if name not in skip}
@@ -1171,14 +1680,20 @@ class Entity:
 
     @property
     def attribute_points_total(self) -> int:
-        """【聚能】不受战斗期间临时面板变化影响。"""
-        if self.earned_attribute_points is not None:
-            return self.earned_attribute_points
+        """面板折算属性点：⌈血限/6⌉ + 2×法限（规则正文：属性点按面板折算计算）。
+
+        【聚能】、命零20%奖励等统一读取当前血限/法限面板折算；玩家在属性点池里
+        兑换血限或法限后即时反映在面板折算里，不再被开局 `earned_attribute_points` 记账锁死。
+        """
         try:
-            blood = int(self.blood_limit)
+            blood = max(0, int(self.blood_limit))
         except (TypeError, ValueError):
             blood = 0
-        return 2 * int(self.mana_limit or 0) + int(round(blood / 6))
+        try:
+            mana = max(0, int(self.mana_limit))
+        except (TypeError, ValueError):
+            mana = 0
+        return math.ceil(blood / 6) + 2 * mana
 
     def promote_action_carry(self) -> int:
         """回始时把上回合跳过保存的结转升格为本回合有效预算。"""
@@ -1256,11 +1771,16 @@ class Entity:
         
         remaining = amount
         shield_before = self.shield
+        # 限时格挡（【格挡X】）账本：共用 self.shield 承伤，但记录其中属于本次限时效果
+        # 且尚未被吸收的额度，供持续1到期时精确回滚；异常回滚时与 shield 一并还原。
+        gedang_shield_before = max(0, int(getattr(self, "_gedang_shield_remaining", 0)))
         try:
             # 格挡抵消（代价类型的伤害不被格挡抵消；"无视格挡"为【贯穿】等效果，同样跳过格挡）
             if self.shield > 0 and damage_type not in ("代价", "无视格挡"):
                 absorbed = min(self.shield, remaining)
                 self.shield -= absorbed
+                if gedang_shield_before > 0:
+                    self._gedang_shield_remaining = max(0, gedang_shield_before - absorbed)
                 remaining -= absorbed
                 detail["shield_absorbed"] = absorbed
 
@@ -1300,6 +1820,7 @@ class Entity:
             # 状态执行/数值校验失败时，尚未扣血；把此前吸收的护盾一并回滚，
             # 不留下半次结算已消耗防御资源的状态。
             self.shield = shield_before
+            self._gedang_shield_remaining = gedang_shield_before
             raise
 
         if self.is_alive and self.has_status("不死"):
@@ -1438,6 +1959,10 @@ class Entity:
         # 受到的全部回复（含过量部分）一律按原值计入累计恢复量。
         self.total_healed += amount
         self.healed_this_battle += actual * max(1, int(count_multiplier or 1))
+        if (actual > 0 and self.current_hp > self.blood_limit
+                and self._relic_active_named("猩红果实")):
+            # 猩红果实真使当前生命超出[血限]的 commit：扣 1 点被动耐久（查询豁免本身不扣）
+            consume_holder_passive_durability(self, "猩红果实", state=_state_for_entity(self))
         return {
             "heal_amount": amount,
             "actual_heal": actual,
@@ -1458,8 +1983,9 @@ class Entity:
         return self.shield
     
     def clear_shield(self):
-        """清空格挡（回终）"""
+        """清空格挡（[战终]统一清除）"""
         self.shield = 0
+        self._gedang_shield_remaining = 0
     
     def mana_cost(self, amount: int) -> int:
         """返回实际法力支出；愤怒状态与贪婪的偏爱均使正数消耗减半、向上取整。"""
@@ -1495,8 +2021,8 @@ class Entity:
         结算模型层仍从战斗引擎取权威判定（含封印、enabled），拿不到引擎时
         退到本局遗物/自身遗物列表——与 `GameState._relic_active` 同一口径。
         """
-        if self.has_status(name):
-            return True  # 旧实现经状态层挂载（读档兼容）
+        if self.has_status(name) and name not in PASSIVE_DURABILITY:
+            return True  # 旧实现经状态层挂载（读档兼容）；37 被动必须真有生效实例
         eng = (self.__dict__.get("_hp_engine_ref")
                or self.__dict__.get("_hp_intercept_ref"))
         owner = eng() if eng is not None else None
@@ -1512,7 +2038,7 @@ class Entity:
                 return bool(state._relic_active(self, name))
             except Exception:
                 pass
-        return any(getattr(r, "name", "") == name and getattr(r, "enabled", True)
+        return any(getattr(r, "name", "") == name and relic_passive_works(r)
                    for r in (getattr(self, "relics", ()) or ()))
 
     def can_gain_mana(self) -> bool:
@@ -1534,7 +2060,8 @@ class Entity:
         """
         if amount <= 0:
             return 0
-        if self._relic_active_named("倍速齿轮"):
+        gear_triggered = bool(self._relic_active_named("倍速齿轮"))
+        if gear_triggered:
             # 倍速齿轮（2026-12-12 批次二）：获得法力时，实际获得的法力翻倍。
             amount *= 2
         if not self.can_gain_mana():
@@ -1545,7 +2072,15 @@ class Entity:
         if ceiling != math.inf and self.current_mana > ceiling:
             self.current_mana = ceiling
         self.notify_mana_changed(before, self.current_mana)
-        return self.current_mana - before
+        gained_now = self.current_mana - before
+        p_state = _state_for_entity(self)
+        if gear_triggered and gained_now > 0:
+            # 倍速齿轮翻倍真实给法力：commit 扣 1 点耐久
+            consume_holder_passive_durability(self, "倍速齿轮", state=p_state)
+        if self.current_mana > self.mana_limit and gained_now > 0 and self._relic_active_named("苍白之花"):
+            # 苍白之花真把当前法力推过[法限]的 commit：扣 1 点被动耐久
+            consume_holder_passive_durability(self, "苍白之花", state=p_state)
+        return gained_now
 
     def get_status_effects(self, name: str) -> list[StatusEffect]:
         return [s for s in self.status_effects if s.name == name]
@@ -2150,6 +2685,7 @@ class GameState:
             wangyou_holder = entity
         if overheal > 0 and wangyou_holder is not None and self._relic_active(wangyou_holder, "忘忧香"):
             entity.gain_shield(overheal)
+            consume_holder_passive_durability(wangyou_holder, "忘忧香", state=self)
             detail["wangyouxiang_block"] = overheal
             detail["wangyouxiang_ctx"] = make_context(
                 timing=heal_ctx.timing, source="忘忧香", source_type="relic",
@@ -2299,7 +2835,16 @@ class GameState:
         - 启用归类：遗物对象 enabled=False 时不生效，
           与封印并列为「持有但不生效」的第二种状态，不另设名单。
         """
-        if entity is None or not self.side_has(entity, name):
+        if entity is None:
+            return False
+        if name in PASSIVE_DURABILITY:
+            # 37 固定耐久被动：任一有效实例（未耗尽、性格允许被动、启用）即可生效。
+            sealed = (self.sealed_relics if entity is self.player
+                      else getattr(entity, "sealed_relics", {})) or {}
+            if sealed.get(name, 0) > 0:
+                return False
+            return bool(passive_relic_instances(entity, name, state=self))
+        if not self.side_has(entity, name):
             return False
         relic = self._relic_object(entity, name)
         if relic is not None and not getattr(relic, "enabled", True):
@@ -2324,13 +2869,20 @@ class GameState:
         """本局玩家当前生效中的遗物种名集合。"""
         return {r.name for r in self.relics if getattr(r, "enabled", True)}
 
-    def note_relic_gained(self, relic: Relic) -> None:
+    def note_relic_gained(self, relic: Relic, initial: bool = False,
+                          holder: Optional[Entity] = None) -> None:
         """合法获得遗物的统一归口：默认启用（2026-12-10：启用槽上限已删除）。
 
-        持有不再受十页限制（遗物已脱离死者之页），所以这里永不报错/回滚。
-        遗物启用/停用状态由明灭负责；不再有启用槽上限/临时突破/战终收口。
+        性格来源规则：开局（含开局发现）与初始/血统 trait 传 initial=True 保持原性格（默认 ""）；
+        其余局内新获得在未带性格时获得「猜疑」（不覆盖已有性格）；「否认」立即按身份销毁。
         """
         relic.enabled = True
+        if holder is None:
+            holder = find_relic_holder(self, relic) or self.player
+        if not initial and not getattr(relic, "personality", ""):
+            relic.personality = RELIC_SUSPECT
+            relic.personality_battles = 0
+        apply_relic_personality(relic, holder=holder, state=self)
 
     # 2026-12-10 裁定：删除 enforce_enabled_relic_limit（启用槽上限全套删除）。
 
@@ -2342,10 +2894,13 @@ class GameState:
         seen = set()
         for pool in (legacy or (), self._relic_pool_for(owner)):
             for item in pool:
-                if id(item) in seen or (durable and getattr(item, "current_uses", None) is None):
+                if id(item) in seen:
+                    continue
+                if durable and (getattr(item, "current_uses", None) is None
+                                or item.name in PASSIVE_DURABILITY):
                     continue
                 seen.add(id(item))
-                if operator is not None and operator is not owner and item.is_eternal:
+                if operator is not None and not can_operate_relic(item, operator, owner):
                     continue
                 yield item
 
@@ -2571,11 +3126,16 @@ class GameState:
         self.scoped_effect_ledger = list(reversed(remaining))
         return rolled_back
 
-    def grant_relic(self, name: str, effect: str, tag: str = "") -> Relic:
-        """授予一件遗物；tag 用于标记 血族/龙族 等来源。"""
+    def grant_relic(self, name: str, effect: str, tag: str = "",
+                    initial: bool = False) -> Relic:
+        """授予一件遗物；tag 用于标记 血族/龙族 等来源。
+
+        initial=True（开局/血统自带）保持性格为 ""；其余非初始授予默认获得「猜疑」
+        （血族/龙族 trait 视为血统自带，保持 ""）。
+        """
         r = Relic(name=name, effect=effect, tags=[tag] if tag else [])
         self.relics.append(r)
-        # 默认启用；遗物不占死者之页，常规启用数量由授予归位逻辑按启用槽位上限处理。
+        self.note_relic_gained(r, initial=(initial or tag in ("血族", "龙族")), holder=self.player)
         return r
 
     def remove_relic(self, name: str) -> bool:

@@ -13,7 +13,7 @@ from engine.models import Entity, StatusEffect
 from engine.daowen import DaoWenEngine, ResonanceEngine
 from engine.dice import DiceEngine
 from engine.enums import CostType, EntityType
-from engine.gamedata import INNATE_DAOWEN, SHAFA_LOOP_DAOWEN
+from engine.gamedata import BIRTH_DAOWEN
 from tests.monster_phase_support import resolve_monster_phase
 from tests.setup_support import begin_round, finish_initial_daowen, grant_extra_actions
 import math
@@ -33,7 +33,7 @@ def _choose_region(engine, region):
 
 
 def test_setup():
-    """测试开局流程：属性分配后先发现遗物3选1，再从杀伐闭环发现初始道纹3选1。"""
+    """测试开局流程（2026-12-21）：出生只带【阴阳】→选开局遗物同时获得残韵核心→直接选副本；无初始道纹3选1。"""
     print("\n=== 测试：开局 ===")
     engine = GameEngine(db_path="/tmp/linji_tests/test_rulings.db", rng_seed=7)
 
@@ -52,53 +52,38 @@ def test_setup():
     assert result["result"]["relic_choices"] == relic_choices
     assert len(relic_choices) == 3 and len(set(relic_choices)) == 3
     assert engine.state.pending_initial_daowen_choices == []
-    # 先天道纹出生自带（聚能／召唤／日灼／月蚀，2026-12-01 用户裁定），属性分配后玩家即持有。
-    assert list(engine.state.player.dao_wen) == list(INNATE_DAOWEN)
-    print("  ✓ 属性分配正确，先列出3件遗物发现候选")
+    assert list(engine.state.player.dao_wen) == list(BIRTH_DAOWEN) == ["阴阳"]
+    print("  ✓ 属性分配正确，出生自带【阴阳】，先列出3件遗物发现候选")
 
-    blocked = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": "杀伐"})
-    assert not blocked["success"], "遗物未选择时不能选初始道纹"
-    print("  ✓ 未选择开局遗物时不能选初始道纹")
+    # 遗物未选完前不能进入选副本；旧初始道纹端点也不能绕过遗物门禁。
+    blocked_region = engine.execute_action("setup_choose_region", {"region": "扭曲都市"})
+    assert not blocked_region["success"]
+    blocked_dao = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": "杀伐"})
+    assert not blocked_dao["success"]
+    print("  ✓ 未选择开局遗物时不能选副本或调用旧初始道纹入口")
 
     picked_relic = engine.execute_action("choose_discovered_relic",
                                          {"relic_name": relic_choices[0]})
     assert picked_relic["success"], f"遗物选择失败: {picked_relic}"
     assert engine.state.relics and engine.state.relics[0].name == relic_choices[0]
-    choices = list(engine.state.pending_initial_daowen_choices)
-    assert picked_relic["result"]["daowen_choices"] == choices
-    assert len(choices) == 3 and len(set(choices)) == 3
-    assert set(choices) <= set(SHAFA_LOOP_DAOWEN)
-    assert list(engine.state.player.dao_wen) == list(INNATE_DAOWEN)  # 先天道纹出生自带
-    print(f"  ✓ 显式选择开局遗物【{relic_choices[0]}】后，列出3个杀伐闭环发现候选")
-
-    blocked = engine.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
-    assert not blocked["success"] and "初始道纹" in blocked["error"]
-    print("  ✓ 未选择初始道纹时不能选残韵")
+    assert any(r.name == "残韵核心" for r in engine.state.relics)
+    assert engine.state.resonance_core == 3
+    assert engine.state.pending_initial_daowen_choices == []
+    assert list(engine.state.player.dao_wen) == ["阴阳"]
+    print(f"  ✓ 显式选择开局遗物【{relic_choices[0]}】后直接获得残韵核心，不发初始道纹")
 
     result = engine.execute_action("setup_attributes", {
         "blood_points": 5,  "mana_points": 5
     })
-    assert not result["success"], "应该拒绝错误的属性分配"
-    print("  ✓ 错误分配被拒绝")
-
+    assert not result["success"], "初始属性不能重复分配"
     illegal = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": "狂暴"})
-    assert not illegal["success"]
-    assert list(engine.state.player.dao_wen) == list(INNATE_DAOWEN)  # 先天道纹出生自带
-    print("  ✓ 非发现候选被拒绝")
+    assert not illegal["success"] and "未知行动类型" in illegal["error"]
+    assert list(engine.state.player.dao_wen) == ["阴阳"]
+    print("  ✓ 重复分配属性与旧 setup_choose_initial_daowen 入口均被拒")
 
-    picked = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": choices[0]})
-    assert picked["success"]
-    assert set(engine.state.player.dao_wen) == {choices[0], *INNATE_DAOWEN}
-    repeat = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": choices[0]})
-    assert not repeat["success"]
-    removed = engine.execute_action("setup_choose_daowen", {"daowen": "波及"})
-    assert not removed["success"]
-    print(f"  ✓ 显式选择初始道纹【{choices[0]}】，旧接口不能改写")
-
-    result = engine.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
-    assert result["success"], f"残韵核心获得失败: {result}"
-    assert engine.state.resonance_core == 3, "残韵核心耐久错误"
-    print("  ✓ 残韵核心获得正确（耐久3/3）")
+    resonance = engine.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
+    assert resonance["success"] and engine.state.resonance_core == 3
+    print("  ✓ 残韵核心耐久3/3，幂等调用兼容")
 
     result = _choose_region(engine, "扭曲都市")
     assert result["success"], f"副本选择失败: {result}"
@@ -129,7 +114,7 @@ def test_daowen_calculations():
     result = DaoWenEngine.resolve("再生", 4, target=target)
     assert result["cost"] == 4
     assert result["target_heal"] == 16
-    print("  ✓ 再生X=4: 消耗4，回复16")
+    print("  ✓ 再生X=4: 消耗4，回复X²=16")
     
     # 测试波及
     result = DaoWenEngine.resolve("波及", 2)
@@ -138,12 +123,12 @@ def test_daowen_calculations():
     assert result["duration"] == -1
     print("  ✓ 波及X=2: 消耗4，选择2个目标建立/解除波及（持续∞）")
     
-    # 测试封印（代价：异变X；一个目标怪物延后X回合回场）
-    result = DaoWenEngine.resolve("封印", 1)
+    # 测试穿梭（2026-12-21：原【封印】道纹机制改名【穿梭】；代价异变X，目标延后X回合回场）
+    result = DaoWenEngine.resolve("穿梭", 1)
     assert result["cost_type"] == CostType.MUTATION.value
     assert result["cost_mutation"] == 1
     assert result["delay_rounds"] == 1
-    print("  ✓ 封印X=1: 异变+1，一个目标怪物延后1回合回场")
+    print("  ✓ 穿梭X=1: 异变+1，一个目标延后1回合再入场")
     
     
     print("  ✓ 所有道纹计算通过")
@@ -569,8 +554,8 @@ def test_out_of_combat_actions():
     assert player.current_hp == expected_hp, f"休整2档应回{heal_amt2}→{expected_hp}，实{player.current_hp}"
     print(f"  ✓ 休整2档：HP20→{player.current_hp}")
 
-    # 学习道纹：【庇护】自 2026-12-07 起是先天道纹（学习池外），改用【脆弱】。
-    learn_name = "脆弱"
+    # 学习道纹：2026-12-21 起仅限未持有的非出生先天（聚能/召唤/传送/明灭/看破）。
+    learn_name = "聚能"
     r = engine.execute_action("pre_battle_action", {"sub_action":"学习","sub":"daowen","name": learn_name})
     assert r["success"], f"学习失败: {r}"
     assert learn_name in player.dao_wen, f"{learn_name}应已加入玩家道纹"
@@ -1163,6 +1148,10 @@ def test_original_daowen_only_charges_mutation_on_activation():
     # （后续回合改发免费的庇护，准则下怪物有合法道纹选项时必须出招，故给填充道纹而非空过）。
     # 2026-11-30 裁定：删除怪物专用 5X 倍率——5X 只来自道纹自己的条文（全力 异变5X）。
     m1 = mk("持续怪", [("必中", 2)])
+    # 痛苦的偏爱固定耐久 3（耗尽另测）；本测比对回始偏爱正常给异变时必中不重复付费，补足其耐久。
+    for _r in m1.relics:
+        if _r.name == "痛苦的偏爱":
+            _r.max_uses = _r.current_uses = 20
     m1.dao_wen["庇护"] = DaoWenInstance(
         dao_wen=DaoWen(name="庇护", formula="", cost_type="消耗", cost_formula="X",
                        effect_formula=""), x_value=1)

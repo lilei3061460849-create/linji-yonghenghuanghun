@@ -1,15 +1,17 @@
-"""道纹两分法（2026-12-01 用户裁定，2026-12-10/11 最新裁定同步）：
+"""道纹两分法（2026-12-21 用户裁定）：
 
-- 先天道纹：聚能／召唤／阴阳／庇护／逃离／化力／明灭——**任何角色**（含[造物]）出生自带；
-  不进任何获取池；不占死者之页；不计入命零属性点的 "道纹数×5"。
-- 【招架】已于 2026-12-10 删除；【太极】已于 2026-12-09 删除。
-- 后天道纹：经叙事修习／发现／学习／残韵／衍生获得。
+- 正式分类只按获取方式分「先天／后天」两类；先天共 6 个：聚能、召唤、阴阳、传送、明灭、看破。
+  化力、庇护退出先天成为普通后天；格挡为普通后天。
+- 所有角色（含怪物、造物）出生只自带【阴阳】（BIRTH_DAOWEN），它是唯一不占死者之页的道纹；
+  其余 5 个先天需经局外【学习】习得，习得后各占 1 张死者之页。
+- 【招架】、【太极】均已删除。
 """
 import pytest
 
 from engine.daowen import DaoWenEngine
 from engine.gamedata import (INNATE_DAOWEN, MARTIAL_DAOWEN, BIRTH_DAOWEN, MONSTER_DEFAULT_MARTIAL,
                              non_page_daowen,
+                             innate_learnability_error,
                              daowen_classification, daowen_origin, learnability_error,
                              learnable_daowen_pool, SHAFA_LOOP_DAOWEN)
 from engine.models import Entity, DaoWen, DaoWenInstance
@@ -19,47 +21,60 @@ DaoWenEngine.register_all()
 
 
 def test_exactly_two_classes_and_the_innate_set():
-    assert INNATE_DAOWEN == ("聚能", "召唤", "阴阳", "庇护", "逃离", "化力", "明灭")
-    assert BIRTH_DAOWEN == INNATE_DAOWEN
+    assert INNATE_DAOWEN == ("聚能", "召唤", "阴阳", "传送", "明灭", "看破")
+    assert BIRTH_DAOWEN == ("阴阳",)
+    assert set(BIRTH_DAOWEN) < set(INNATE_DAOWEN)
     assert MARTIAL_DAOWEN == () and MONSTER_DEFAULT_MARTIAL == ()
-    assert "太极" not in DaoWenEngine._registry
-    assert "招架" not in DaoWenEngine._registry
-    assert "赦免" not in DaoWenEngine._registry
-    assert "贿赂" not in DaoWenEngine._registry
-    assert set(INNATE_DAOWEN) | set(MARTIAL_DAOWEN) <= set(DaoWenEngine._registry)
+    for retired in ("太极", "招架", "赦免", "贿赂", "逃离", "封印"):
+        assert retired not in DaoWenEngine._registry
+    assert set(INNATE_DAOWEN) <= set(DaoWenEngine._registry)
+    assert "格挡" in DaoWenEngine._registry
     assert {daowen_classification(n) for n in DaoWenEngine._registry} == {"先天", "后天"}
     for n in INNATE_DAOWEN:
         assert daowen_classification(n) == "先天"
-        assert daowen_origin(n)["source"] == "出生自带"
-        assert "造物" in daowen_origin(n)["acquire"] and "除外" not in daowen_origin(n)["acquire"]
+    # 只有出生牌【阴阳】出生自带且免页；其余 5 个先天来源为局外【学习】且习得后占 1 页。
+    yinyang_origin = daowen_origin("阴阳")
+    assert yinyang_origin["source"] == "出生自带（先天道纹）" and yinyang_origin["path"] == "出生自带"
+    assert "造物" in yinyang_origin["acquire"]
+    for n in set(INNATE_DAOWEN) - set(BIRTH_DAOWEN):
+        assert daowen_origin(n)["path"] == "局外【学习】"
+        assert innate_learnability_error(n, owned_daowen=set()) is None
+        assert innate_learnability_error(n, owned_daowen={n}) is not None
+    for n in ("化力", "庇护", "格挡", "杀伐", "连击"):
+        assert daowen_classification(n) == "后天"
+        assert innate_learnability_error(n, owned_daowen=set()) is not None
     for n in set(DaoWenEngine._registry) - set(INNATE_DAOWEN):
         assert daowen_classification(n) == "后天"
     for n in ("杀伐", "阴阳", "连击"):
         assert set(daowen_origin(n)) == {"class", "source", "path", "acquire"}
 
 
-def test_innate_daowen_are_granted_at_birth_to_every_role_including_creations():
+def test_only_birth_daowen_granted_at_birth_to_every_role_including_creations():
     for etype in ("轮回者", "怪物", "朋友", "员工", "造物"):
         e = Entity(f"角色-{etype}", etype, blood_limit=10, current_hp=10)
-        assert set(INNATE_DAOWEN) <= set(e.dao_wen), (etype, list(e.dao_wen))
-        assert all(e.dao_wen[n].x_free for n in INNATE_DAOWEN)
+        assert set(e.dao_wen) == set(BIRTH_DAOWEN), (etype, list(e.dao_wen))
+        assert all(e.dao_wen[n].x_free for n in BIRTH_DAOWEN)
     player = Entity("轮回者", "轮回者", blood_limit=10, current_hp=10)
     creation = Entity("胚兽", "造物", blood_limit=6, current_hp=6)
     monster = Entity("怪", "怪物", blood_limit=6, current_hp=6)
     for e in (player, creation, monster):
         assert "太极" not in e.dao_wen
         assert "招架" not in e.dao_wen
-    assert set(creation.dao_wen) == set(INNATE_DAOWEN) | set(MONSTER_DEFAULT_MARTIAL)
+        assert "聚能" not in e.dao_wen
+    assert set(creation.dao_wen) == set(BIRTH_DAOWEN) | set(MONSTER_DEFAULT_MARTIAL)
 
 
-def test_innate_and_martial_daowen_do_not_occupy_death_pages():
+def test_only_yinyang_is_free_and_other_innates_occupy_pages_when_acquired():
     e = Entity("轮回者", "轮回者", blood_limit=10, current_hp=10)
-    for n in ("杀伐", "再生"):
-        e.dao_wen[n] = DaoWenInstance(DaoWen(n, "", "消耗", "X", ""))
     non_page = non_page_daowen()
-    assert set(INNATE_DAOWEN) | set(MARTIAL_DAOWEN) == non_page
-    assert e.pages_used == 2
-    assert set(e.acquired_daowen) == {"杀伐", "再生"}
+    assert set(BIRTH_DAOWEN) | set(MARTIAL_DAOWEN) == non_page == {"阴阳"}
+    assert e.pages_used == 0
+    for name in ("聚能", "召唤", "传送", "明灭", "看破"):
+        e.dao_wen[name] = DaoWenInstance(DaoWen(name, "", "消耗", "X", ""))
+        assert name in e.acquired_daowen
+    e.dao_wen["杀伐"] = DaoWenInstance(DaoWen("杀伐", "", "消耗", "X", ""))
+    assert e.pages_used == 6  # 5 个非出生先天 + 1 个后天各 1 页；阴阳不占页
+    assert "阴阳" not in e.acquired_daowen
 
 
 def test_martial_daowen_may_be_learned_by_player_but_not_monster():

@@ -38,7 +38,8 @@ def _finish_round(e):
 
 
 def _clear_enemies(e):
-    """战终结算要求没有存活敌人。"""
+    """战终结算要求没有存活敌人且增援队列清空（增援门禁另由 test_wave_spawn 专测）。"""
+    e.state.monster_reinforcements.clear()
     for en in list(e.state.enemies):
         en.current_hp = 0
         en.is_alive = False          # is_alive 是独立字段，不是 current_hp 的派生属性

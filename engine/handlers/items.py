@@ -8,9 +8,9 @@ from __future__ import annotations
 
 from .. import custom_resources
 from ..events import TWISTED_TOOL_LIBRARY
-from ..gamedata import has_chosen_initial_daowen
 from ..models import (Consumable, DaoWen, DaoWenInstance, Entity, Relic,
-                      RESONANCE_CORE_NAME)
+                      RESONANCE_CORE_NAME, RESONANCE_CORE_MAX_USES, can_operate_relic,
+                      is_pure_passive_relic, held_relic_entries_for)
 
 from ..action_registry import ACTION_REGISTRY
 
@@ -44,10 +44,26 @@ class ItemHandlersMixin:
             return {"success": False,
                     "error": "残韵核心请通过【使用残韵】行动使用，不能作为普通遗物使用"}
         custom = custom_resources.get_relic(item_name)
+        matches = [(it, h) for it, h in held_relic_entries_for(self.state, item_user)
+                   if it.name == item_name]
         item = next((entry for entry in self.state.held_relics(item_user, durable=custom is None)
-                     if entry.name == item_name and not entry.is_depleted and entry.enabled), None)
+                     if entry.name == item_name and not entry.is_depleted and entry.enabled
+                     and can_operate_relic(entry, item_user, item_user)), None)
         if item is None or (item_user is self.state.player and self.state.sealed_relics.get(item_name, 0) > 0):
+            for _it, _h in matches:
+                if not can_operate_relic(_it, item_user, _h):
+                    return {"success": False, "error": self._manual_relic_block_reason(_it, item_user, _h)}
+            for _it, _h in matches:
+                if getattr(_it, "personality", "") == "恐惧":
+                    return {"success": False, "error": self._manual_relic_block_reason(_it, item_user, _h)}
+            for _it, _h in matches:
+                if is_pure_passive_relic(_it):
+                    return {"success": False, "error": self._manual_relic_block_reason(_it, item_user, _h)}
             return {"success": False, "error": f"找不到可用遗物: {item_name}"}
+        _holder = next((h for it, h in matches if it is item), item_user)
+        _reason = self._manual_relic_block_reason(item, item_user, _holder)
+        if _reason:
+            return {"success": False, "error": _reason}
 
         try:
             target_count = 0
@@ -106,7 +122,25 @@ class ItemHandlersMixin:
         except Exception:
             return 0
 
+    @staticmethod
+    def _manual_relic_block_reason(item, item_user, holder=None) -> str:
+        if item is None:
+            return ""
+        holder = item_user if holder is None else holder
+        if not can_operate_relic(item, item_user, holder):
+            return f"【偏执】遗物「{item.name}」无论何处只有绑定主人可以控制，不能操作它"
+        if getattr(item, "personality", "") == "恐惧":
+            return f"遗物「{item.name}」性格为【恐惧】，恐惧性格遗物不可手动使用"
+        if is_pure_passive_relic(item):
+            if item.name == "万钧印":
+                return "万钧印在受到攻击时自动触发，不可主动使用"
+            return f"遗物「{item.name}」是被动触发型纯被动遗物，满足条件时会自动触发，不可手动使用"
+        return ""
+
     def _resolve_active_relic(self, item, params, item_user):
+        _reason = self._manual_relic_block_reason(item, item_user, item_user)
+        if _reason:
+            return {"success": False, "error": _reason}
         if item.name == "万钧印":
             return {"success": False, "error": "万钧印在受到攻击时自动触发，不可主动使用"}
 
@@ -157,8 +191,8 @@ class ItemHandlersMixin:
             self.state.relics.remove(replaced)
         self.state.relics_pool.remove(relic)
         self.state.relics.append(relic)
-        self.state.note_relic_gained(relic)
         source = self.state.pending_relic_source
+        self.state.note_relic_gained(relic, initial=(source == "开局发现"), holder=player)
         self.state.pending_relic_choices = []
         self.state.pending_relic_source = ""
         next_round: dict = {}
@@ -182,19 +216,14 @@ class ItemHandlersMixin:
         if next_round:
             result["result"].update(next_round)
             result["note"] = "交易仍在发现中：继续从当前候选里选择。"
-        # 开局流程：先发现遗物，再发现初始道纹。
-        # 2026-11-30（Issue #150）：原判断用已并入【聚能】的旧名【透支】；
-        # 旧名现在只是读入兼容别名，出生自带道纹已改为【聚能】，
-        # 继续按旧名判断会让开局发现永远不再触发。与 setup 侧共用同一口径。
-        if (source == "开局发现" and self.state.player is not None
-                and not has_chosen_initial_daowen(self.state.player)
-                and not self.state.pending_initial_daowen_choices):
-            discovery = self._offer_initial_daowen_discovery("开局发现")
-            if not discovery.get("success"):
-                return discovery
-            result["result"]["daowen_choices"] = discovery["choices"]
-            result["next_actions"] = ["setup_choose_initial_daowen"]
-            result["note"] = "开局遗物已选择；请从杀伐闭环的3个发现候选中显式选择1种作为初始道纹。"
+        # 2026-12-21 用户裁定：开局取消后天初始道纹 3 选 1，出生只自带【阴阳】，
+        # 选完开局遗物后照常获得 1 件 3/3 耐久的【残韵核心】（存于 state.relics）。
+        if source == "开局发现" and self.state.player is not None:
+            if self.state.resonance_core <= 0:
+                self.state.resonance_core = RESONANCE_CORE_MAX_USES
+            result["result"]["resonance_core"] = self.state.resonance_core
+            result["next_actions"] = ["setup_choose_region"]
+            result["note"] = "开局遗物已选择，残韵核心（3/3）已发放；角色道纹为出生自带的【阴阳】，可选择副本。"
         return result
 
     @ACTION_REGISTRY.action("discard_discovered_relic", group="items")

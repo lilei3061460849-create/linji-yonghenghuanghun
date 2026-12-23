@@ -11,7 +11,7 @@ class DamageHealComparisonTests(unittest.TestCase):
     def cast_pair(self, attack_x, heal_x, shield=0, block_heal=False):
         state = GameState(phase='in_combat', combat_subphase='player_actions', current_round=1)
         p = Entity('轮回者', '轮回者', blood_limit=100, current_hp=50,
-                   mana_limit=100, current_mana=100, )
+                   mana_limit=101, current_mana=101, )  # 再生新公式回X²，测试改用再生2(回4)并给足初值法限/法力
         enemy = Entity('靶怪', '怪物', blood_limit=100, current_hp=100,
                        )
         enemy.shield = shield
@@ -30,19 +30,19 @@ class DamageHealComparisonTests(unittest.TestCase):
         return p, enemy
 
     def test_equal_one_life_change_costs_two_mana_but_heals_four(self):
-        p, enemy = self.cast_pair(1, 1)
+        p, enemy = self.cast_pair(1, 2)
         self.assertEqual((p.current_mana, enemy.current_hp, p.current_hp), (98, 99, 54))
 
     def test_four_loss_and_four_heal_cost_three_mana(self):
-        p, enemy = self.cast_pair(2, 1)
+        p, enemy = self.cast_pair(2, 2)
         self.assertEqual((p.current_mana, enemy.current_hp, p.current_hp), (97, 96, 54))
 
     def test_same_five_mana_budget(self):
-        p, enemy = self.cast_pair(4, 1)
+        p, enemy = self.cast_pair(4, 2)
         self.assertEqual((p.current_mana, enemy.current_hp, p.current_hp), (95, 84, 54))
 
     def test_healing_is_not_limited_by_actual_enemy_hp_loss(self):
-        p, enemy = self.cast_pair(2, 1, shield=100)
+        p, enemy = self.cast_pair(2, 2, shield=100)
         # 杀伐是「失去生命」不是【伤害】：格挡分文不吸，血照掉；
         # 再生仍按自身X回复（不受目标实际失血是否被吸收影响）。
         self.assertEqual((enemy.current_hp, enemy.shield, p.current_hp), (96, 100, 54))

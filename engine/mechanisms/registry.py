@@ -201,6 +201,7 @@ class MechanismHookAdapter:
             return context.current_damage
 
         ctx = self._context(target, amount, damage_type, source, state)
+        ctx.rule_context = rule_context
         if mechanism.condition is not None and not mechanism.condition(ctx):
             return amount
         targets = mechanism.target.select(ctx) if mechanism.target is not None else []

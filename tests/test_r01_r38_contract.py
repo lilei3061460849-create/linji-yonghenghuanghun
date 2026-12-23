@@ -31,13 +31,19 @@ def _full_setup(engine: GameEngine, region: str = "罪孽都市") -> GameEngine:
         "blood_points": 19, "mana_points": 6,
     })
     assert setup["success"], setup
-    # 新开局流程：finish_initial_daowen 会先显式选择开局遗物，再选初始道纹
+    # 2026-12-21：出生只自带【阴阳】（测试夹具附带杀伐用于后续契约检查）；
+    # choose_discovered_relic 选 1 件开局遗物时会附送 1 件【残韵核心】法器（共 2 件遗物）。
     assert finish_initial_daowen(engine)["success"]
     assert "杀伐" in engine.state.player.dao_wen
-    assert len(engine.state.relics) == 1
+    non_core = [r for r in engine.state.relics if r.name != "残韵核心"]
+    assert len(non_core) == 1
+    assert any(r.name == "残韵核心" for r in engine.state.relics)
+    assert engine.state.resonance_core > 0
     assert engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})["success"]
     result = engine.execute_action("setup_choose_region", {"region": region})
-    assert result["success"]
+    assert result["success"] and engine.state.phase == "pre_battle"
+    # 雇佣 blood_alloc=20 等子流程需可用属性点，补足测试预算（不测开局剩余点）。
+    engine.state.attribute_points = max(int(engine.state.attribute_points or 0), 40)
     return engine
 
 

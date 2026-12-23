@@ -12,7 +12,7 @@ from ..action_registry import ACTION_REGISTRY
 from ..daowen import DaoWenEngine, ResonanceEngine
 from ..enums import CombatSubphase, GamePhase
 from ..effect_context import make_context
-from ..gamedata import learnability_error
+from ..gamedata import learnability_error, INNATE_LEARNED_CARD_META
 from ..models import DaoWen, DaoWenInstance
 
 
@@ -63,10 +63,10 @@ class DaowenHandlersMixin:
 
         name = params.get("daowen_name", "")
         x = params.get("x", 1)
-        # 2026-12-13 裁定：【束缚】只禁止发动先天道纹，不禁止后天道纹。
+        # 2026-12-21 裁定：【束缚】禁止发动全部 6 个先天道纹（INNATE_DAOWEN），普通后天（含化力/庇护）不禁。
         if actor.has_status("束缚"):
-            from ..gamedata import BIRTH_DAOWEN
-            if name in BIRTH_DAOWEN:
+            from ..gamedata import INNATE_DAOWEN
+            if name in INNATE_DAOWEN:
                 return {"success": False, "error": f"{actor.name}受【束缚】影响，无法发动先天道纹【{name}】"}
         if name == "唤潮":
             return self._action_tidecall(params, actor)
@@ -75,9 +75,10 @@ class DaowenHandlersMixin:
         target_name = params.get("target", "")
         target_ref = params.get("target_ref", "")
 
-        # 【逃离】的不可离场情形在**支付之前**拒绝：最终死斗与【不离】下发动它
-        # 不可能达成任何结果，收法力等于设陷阱。判定实现只有一份（CombatEngine）。
-        if name == "逃离":
+        # 【传送】（原【逃离】，2026-12-21 改名）的不可离场情形在**支付之前**拒绝：
+        # 最终死斗与【不离】下发动它不可能达成任何结果，收法力等于设陷阱。
+        # 判定实现只有一份（CombatEngine._escape_blocked_reason）。
+        if name == "传送":
             blocked = self.combat._escape_blocked_reason()
             if blocked:
                 return {"success": False, "error": blocked}
@@ -204,13 +205,11 @@ class DaowenHandlersMixin:
         duel_error = self._check_duel_turn_or_error(actor)
         if duel_error:
             return duel_error
-        if self.state.phase == "in_combat":
-            if not self.combat.can_act(actor, action_type="use_daowen"):
-                return {"success": False, "error": f"{actor.name}当前无法出手"}
-            budget = self._action_budget_of(actor)
-            if actor.actions_used_this_round >= budget:
-                return {"success": False,
-                        "error": f"{actor.name}本回合出手已用完({actor.actions_used_this_round}/{budget})"}
+        # 战斗内能否行动在此处先拦（死亡/封印暂离/沉溺等）；
+        # 具体消耗几次出手交给下方算出 calc 后的 validate_action_budget 按 calc["action_cost"] 校验，
+        # 避免把基础 0 出手（如【召唤】）误按“出手已用完”拦截。
+        if self.state.phase == "in_combat" and not self.combat.can_act(actor, action_type="use_daowen"):
+            return {"success": False, "error": f"{actor.name}当前无法出手"}
 
         # 调用道纹引擎计算
         # 保留通用第二参数通道；现行【呼唤】只有X（造物数量），不再读取Y。
@@ -277,6 +276,14 @@ class DaowenHandlersMixin:
                 calc["freeze_daowen"] = freeze_choices
         except Exception as e:
             return {"success": False, "error": f"道纹计算失败: {str(e)}"}
+        # 出手预算预检：在选中扣账、法力/代价支付前完成。基础 0 出手（calc["action_cost"] == 0，
+        # 如【召唤】）在普通出手用完后仍可发动；若【迟滞】等带来额外成本则由统一校验拦下。
+        if self.state.phase == "in_combat":
+            budget_cost = int(calc.get("action_cost", 1) or 0)
+            budget_error = self.combat.validate_action_budget(
+                actor, budget_cost, action_type="use_daowen", allow_zero=(budget_cost == 0))
+            if budget_error:
+                return budget_error
         if calc.get("cost_type") == "攻击力":
             return {"success": False, "error": "攻击力已退役，不能作为道纹代价支付"}
         if calc.get("cost_type") == "失忆" and calc.get("cost", 0) > len(actor.dao_wen):
@@ -353,8 +360,17 @@ class DaowenHandlersMixin:
                          or params.get("item_name") or "").strip()
             wanted_kind = str(params.get("item_kind") or "").strip()
             if wanted and wanted not in names:
+                _t_pool = (self.state.relics if target is self.state.player
+                           else (getattr(target, "relics", []) or []))
+                _t_c = (self.state.consumables if target is self.state.player
+                        else (getattr(target, "consumables", []) or []))
+                _is_para = any(getattr(_x, "name", "") == wanted
+                               and (getattr(_x, "personality", "") == "偏执"
+                                    or getattr(_x, "is_eternal", False))
+                               for _x in (list(_t_pool) + list(_t_c)))
+                _extra = "；其中【偏执】遗物无论何处只有绑定主人可以控制" if _is_para else ""
                 return {"success": False,
-                        "error": f"【豪夺】目标没有可夺取的遗物或消耗品「{wanted}」，可选 {names}"}
+                        "error": f"【豪夺】目标没有可夺取的遗物或消耗品「{wanted}」，可选 {names}{_extra}"}
             if not wanted:
                 if len(pool) > 1:
                     return {"success": False,
@@ -583,6 +599,11 @@ class DaowenHandlersMixin:
         # calc 都带 `cost` 键；缺 `cost` 只有 `cost_mutation` 的 6 个道纹
         # （全力/封印/必中/自愈）全部是「异变」类型，不进法力分支，
         # 故该兜底是死代码，删除后数值逐字节不变。
+        # 自定义道纹声明式发动条件（spec.condition）：不满足时直接失败，
+        # 在法力/自定义代价/出手消耗之前返回，保证零扣费。
+        if calc.get("custom_effects") is not None and calc.get("custom_condition_met") is False:
+            return {"success": False, "error": f"自定义道纹【{name}】发动条件未满足"}
+
         _cost_paid, mana_error = self.combat.pay_daowen_mana(actor, calc, target)
         if mana_error:
             return {"success": False, "error": mana_error}
@@ -901,8 +922,9 @@ class DaowenHandlersMixin:
                           or (self.state.on_player_side(actor)
                               and relic_active(self.state.player, "同魂笔")))
         else:
+            from ..models import relic_passive_works
             pen_active = any(
-                getattr(r, "name", "") == "同魂笔" and getattr(r, "enabled", True)
+                getattr(r, "name", "") == "同魂笔" and relic_passive_works(r)
                 for r in (getattr(self.state, "relics", ()) or ()))
         if second and pen_active:
             if not second_source_daowen:
@@ -927,6 +949,10 @@ class DaowenHandlersMixin:
                     if r2.get("success"):
                         new_name = r2["target"]
                         self._permanently_convert_daowen(second_entity, second_source_daowen, new_name)
+                        from ..models import consume_holder_passive_durability
+                        _pen_holder = (actor if callable(relic_active) and relic_active(actor, "同魂笔")
+                                       else self.state.player)
+                        consume_holder_passive_durability(_pen_holder, "同魂笔", state=self.state)
                         if self._grant_transformed_daowen(actor, new_name):
                             second_log = f"同魂笔：{second_entity.name}的{second_source_daowen}永久变为{new_name}，施法者同时永久获得{new_name}"
                         else:
@@ -970,12 +996,16 @@ class DaowenHandlersMixin:
             return {"success": False, "error": f"接收者【{recipient}】不存在或已离场"}
         if name in target.dao_wen:
             return {"success": False, "error": f"【{target.name}】已经拥有道纹【{name}】"}
-        # 页额度只数后天道纹：先天道纹出生自带、不占死者之页（2026-12-01 用户裁定）。
+        # 页额度排除唯一免费出生牌【阴阳】；学来的其余先天各占1页（2026-12-21 用户裁定）。
         if len(target.acquired_daowen) >= target.daowen_capacity:
             return {"success": False,
                     "error": f"【{target.name}】死者之页承载已满，当前道纹额度{target.daowen_capacity}种"}
+        cost_type, cost_formula, effect_formula = INNATE_LEARNED_CARD_META.get(
+            name, ("消耗", "X", ""))
         target.dao_wen[name] = DaoWenInstance(
-            DaoWen(name=name, formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
+            DaoWen(name=name, formula=f"{name}X", cost_type=cost_type,
+                   cost_formula=cost_formula, effect_formula=effect_formula),
+            x_free=True)
         pending.remove(name)
         return {"success": True, "action": "分配学习道纹",
                 "result": {"daowen": name, "recipient": target.name,
@@ -1014,7 +1044,7 @@ class DaowenHandlersMixin:
         if len(player.acquired_daowen) >= cap:
             return {"success": False,
                     "error": (f"死者之页承载不足：当前最多允许{cap}种道纹"
-                              f"（四类共用{player.load_capacity}张死者之页），已持有后天道纹{len(player.acquired_daowen)}种；"
+                              f"（四类共用{player.load_capacity}张死者之页），已占用页数{len(player.acquired_daowen)}种；"
                               f"本组发现保留，腾出额度后可重试")}
         player.dao_wen[choice] = DaoWenInstance(DaoWen(
             name=choice, formula="", cost_type="消耗",

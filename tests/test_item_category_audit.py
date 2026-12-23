@@ -66,6 +66,10 @@ def test_daowen_registry_every_daowen_has_positive_cost_channel():
     expected = {row["name"] for row in inventory["rows"] if row["runtime"]}
     # 2026-12-14：运行时删除【搏命】后，2026-10-28审查清单作为历史来源保留。
     expected.discard("搏命")
+    # 2026-12-21：封印→穿梭、逃离→传送；新增普通后天【格挡】与先天【看破】（不写回历史审查清单 rows）。
+    expected.discard("封印")
+    expected.discard("逃离")
+    expected.update({"穿梭", "传送", "格挡", "看破"})
     assert set(DaoWenEngine._registry) == expected  # 比较确切名称，不以旧数量40冒充覆盖
     # 删除/遗物化边界必须是硬约束，防止后续注册时意外复活旧道纹。
     assert "坠落" not in DaoWenEngine._registry
@@ -81,6 +85,8 @@ def test_daowen_registry_every_daowen_has_positive_cost_channel():
         if "cost_choices" in inspect.signature(fn).parameters:
             kw["cost_choices"]=[{"type":"血限"}]
         calc = DaoWenEngine.resolve(name, 1, **kw)
+        # 2026-12-21：格挡/看破已按用户原话定稿（均支付法力X），无 pending_ruling_text 豁免。
+        assert not calc.get("pending_ruling_text"), f"{name}仍挂占位标记"
         amounts = [(k, calc[k]) for k in COST_AMOUNT_KEYS if k in calc]
         if name == "呼唤":
             assert not amounts and calc["summon_creations"]

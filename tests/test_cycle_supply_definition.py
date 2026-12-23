@@ -32,7 +32,8 @@ class CycleSupplyDefinitionTests(unittest.TestCase):
                         mana_limit=100, current_mana=20)
         state.player = player
         state.enemies = [Entity('靶', '怪物', blood_limit=100, current_hp=100)]
-        state.relics = [Relic('守夜灯', '[回增]获得当前世界回合数的法力')]
+        # 守夜灯固定耐久 3 为独立规则（另测）；本测验证大梦供能分类，给足探针回合耐久。
+        state.relics = [Relic('守夜灯', '[回增]获得当前世界回合数的法力', current_uses=20, max_uses=20)]
         combat = CombatEngine(state, DiceEngine(seed=1))
         rows = []
         # Isolate payment and actual extra-round settlement, not a full spell submission.

@@ -27,9 +27,10 @@ def paid_step(e,p,name,target,extra=None):
 
 
 def seal_reaction(e,enemy):
-    _give(enemy,'封印')
-    enemy.spells.append(Spell(name='运行中封印',required_daowen=['封印'],
-        trigger_condition='目标发动道纹前',effect_flow='发动封印X于目标'))
+    _give(enemy,'穿梭')
+    enemy.dao_wen['穿梭'].dao_wen.cost_type='异变'
+    enemy.spells.append(Spell(name='运行中封印',required_daowen=['穿梭'],
+        trigger_condition='目标发动道纹前',effect_flow='发动穿梭X于目标'))
     expected=e.combat.prepare_daowen_trigger_spells(e.state.player)
     assert 'enemy:0' in expected,expected
     return {'enemy:0':{'运行中封印':{'use':True,'steps':[{'x':1,'target_ref':'player:0'}]}}}

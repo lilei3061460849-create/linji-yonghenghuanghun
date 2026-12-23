@@ -22,7 +22,8 @@ from ..mechanisms import MECHANISMS, Phase, TriggerBus, TriggerContext
 from ..personality import remove_personality
 from ..resolution import (KIND_DEATH, KIND_DAMAGE, KIND_SPLIT,
                            note_delta, resolution_frame)
-from ..models import MONSTER_MANA_RELIC
+from ..models import (MONSTER_MANA_RELIC, can_operate_relic,
+                      consume_holder_passive_durability)
 from ..rule_engine import DamageResolutionContext, validate_damage_amount
 from ..yaoguai import owned_yaoguai
 
@@ -190,6 +191,8 @@ class DamageDeathMixin:
                     tags=(set(parent.tags) if parent else set()) | {"relic"},
                     parent_event_id=parent.event_id if parent else None,
                 ))
+            for _holder in self._relic_holders("蚀命刻尺"):
+                consume_holder_passive_durability(_holder, "蚀命刻尺", state=self.state)
         toll = self._settle_chenglu(entity, amount, parent_ctx)
         if toll:
             record["chenglu"] = toll
@@ -248,6 +251,7 @@ class DamageDeathMixin:
         # 2026-10-08：走统一入口，【勾魂】期间不生效
         actual = entity.gain_mana(gain)
         self.clamp_immortal_body(entity)
+        consume_holder_passive_durability(entity, "承露盏", state=self.state)
         return {"relic": "承露盏", "hp_lost_total": entity.hp_lost_this_battle,
                 "mana_gained": actual, "capped": actual < gain}
 
@@ -760,21 +764,48 @@ class DamageDeathMixin:
             return {"raw_damage": amount, "actual_damage": 0, "shield_absorbed": 0,
                     "hp_after": target.current_hp, "died": False,
                     "blocked_by": "蒙蔽"}
-        # 【化力 X】：目标抵消 X 次0～∞伤害（2026-12-10 裁定原文）
-        # 次数型：每次受到伤害消耗1层；0伤害也消耗（按字面“0～∞伤害”）。
+        # 【化力 X】：目标抵消 X 次0～∞伤害，每次额度非负且总和≤X²，持续1回合。
+        # 每次受伤消耗1次机会（0伤害也消耗）：第 i 次使用分配表首项额度 d，抵消 min(伤害, d)；
+        # 若仍有未抵消完的伤害，继续走后续减伤/格挡/扣血；不能直接挡代价/直接失去生命。
+        # 兼容未携带 hit_damages 列表的手造 value 状态：每次消耗1层并全额抵消当次伤害。
+        huali_absorbed_total = 0
+        huali_left_after: Optional[int] = None
         if damage_type != "代价":
+            def _huali_active(st) -> bool:
+                if st.name != "化力" or st.is_expired:
+                    return False
+                data = getattr(st, "effect_data", None) or {}
+                hd_list = data.get("hit_damages") if isinstance(data, dict) else None
+                if isinstance(hd_list, list):
+                    return len(hd_list) > 0
+                return int(getattr(st, "value", 0) or 0) > 0
+
             huali_status = next((st for st in (getattr(target, "status_effects", []) or [])
-                                 if st.name == "化力" and not st.is_expired and int(getattr(st, "value", 0) or 0) > 0), None)
+                                 if _huali_active(st)), None)
             if huali_status is not None:
-                huali_status.value = int(huali_status.value or 0) - 1
+                huali_input = amount
+                data = getattr(huali_status, "effect_data", None) or {}
+                hd = data.get("hit_damages") if isinstance(data, dict) else None
+                if isinstance(hd, list):
+                    budget = max(0, int(hd.pop(0))) if hd else 0
+                    huali_status.value = len(hd)
+                else:
+                    budget = max(0, int(amount))
+                    huali_status.value = max(0, int(huali_status.value or 0) - 1)
+                huali_left_after = max(0, int(huali_status.value or 0))
                 if huali_status.value <= 0:
                     try:
                         target.status_effects.remove(huali_status)
                     except ValueError:
-                        huali_status.value = 0
-                return {"raw_damage": amount, "actual_damage": 0, "shield_absorbed": 0,
-                        "hp_after": target.current_hp, "died": False,
-                        "blocked_by": "化力", "huali_charges_left": max(0, int(getattr(huali_status, "value", 0) or 0))}
+                        pass
+                reduced = min(max(0, int(amount)), budget)
+                amount = max(0, int(amount) - reduced)
+                huali_absorbed_total = reduced
+                if amount <= 0:
+                    return {"raw_damage": huali_input, "actual_damage": 0, "shield_absorbed": 0,
+                            "hp_after": target.current_hp, "died": False,
+                            "blocked_by": "化力", "huali_absorbed": huali_absorbed_total,
+                            "huali_charges_left": max(0, int(huali_left_after))}
         # 结算生命周期：深度/预算保险丝与可追踪性统一由 ResolutionContext 记账
         # （见 engine/resolution.py）。阈值 64 与既有 MAX_EFFECT_CHAIN_DEPTH 同义，
         # 实测合法峰值 5，故行为不变——只在真出现 A→B→A 循环时截断成可诊断异常。
@@ -816,6 +847,9 @@ class DamageDeathMixin:
                             "target": target.name, "mana_limit_reduced": mana_loss,
                             "mana_limit_after": target.mana_limit,
                         }
+                if huali_absorbed_total and isinstance(detail, dict):
+                    detail["huali_absorbed"] = huali_absorbed_total
+                    detail["huali_charges_left"] = max(0, int(huali_left_after or 0))
                 return detail
             finally:
                 self._hp_loss_recording -= 1
@@ -833,7 +867,10 @@ class DamageDeathMixin:
                         and self._relic_active(target, "缓厄沙漏"))
         # 逆血龙鳞：本回合实际失血累计转为本次造成伤害的固定加值。
         if source is not None and self._relic_active(source, "逆血龙鳞"):
-            amount += max(0, int(getattr(source, "hp_lost_this_round", 0) or 0))
+            bonus = max(0, int(getattr(source, "hp_lost_this_round", 0) or 0))
+            if bonus > 0:
+                amount += bonus
+                consume_holder_passive_durability(source, "逆血龙鳞", state=self.state)
         amount = validate_damage_amount(
             self.hook_manager.apply_multiplier_adjust(target, amount, damage_type, source, self.state),
             "CombatEngine.apply_multiplier_adjust.result")
@@ -852,6 +889,7 @@ class DamageDeathMixin:
                 and self._relic_active(target, "癫狂之脑")):
             amount = validate_damage_amount(
                 amount * 2, "CombatEngine.狂脑伤害倍率.result")
+            consume_holder_passive_durability(target, "癫狂之脑", state=self.state)
         # 震岳龙躯：单次伤害超过10点的部分免疫；在伤害减免/格挡前将该次伤害封顶为10。
         if self._relic_active(target, "震岳龙躯") and amount > 10:
             amount = 10
@@ -1038,12 +1076,18 @@ class DamageDeathMixin:
                 target, remaining, apply_type, source, self.state,
                 resolution_context=committed_context)
 
+        defer_consumed = False
+
         def _defer_damage(remaining: int) -> int:
+            nonlocal defer_consumed
             delayed = (remaining + 1) // 2
             if not hasattr(target, "deferred_damage"):
                 target.deferred_damage = []
             target.deferred_damage.append({"amount": delayed, "source": damage_ctx.source,
                                            "created_round": self.state.current_round})
+            if not defer_consumed and delayed > 0:
+                defer_consumed = True
+                consume_holder_passive_durability(target, "缓厄沙漏", state=self.state)
             return remaining - delayed
 
         previous_hp_loss_ctx = self._hp_loss_ctx
@@ -1062,6 +1106,7 @@ class DamageDeathMixin:
         absorbed = max(0, previous_shield - getattr(target, "shield", 0))
         if absorbed > 0 and target.is_alive and self._relic_active(target, "避风铃"):
             target.gain_shield(3)
+            consume_holder_passive_durability(target, "避风铃", state=self.state)
             detail["avoid_wind_shield"] = 3
         actual = detail.get("actual_damage", 0)
         actual_life_loss = max(0, detail.get("hp_before", target.current_hp)
@@ -1100,6 +1145,7 @@ class DamageDeathMixin:
                 "tags": {"relic", "after_damage"},
                 "parent_event_id": damage_ctx.event_id,
             })
+            consume_holder_passive_durability(target, "活血衣", state=self.state)
             detail["huoxueyi_heal"] = {"relic": "活血衣", "amount": heal_n,
                                        "actual": h.get("actual_heal"), "ctx": h.get("heal_ctx")}
         # 增生药剂（通用遗物池，2026-10-03 新增）：你每次对自己造成伤害后，恢复10生命。
@@ -1113,6 +1159,7 @@ class DamageDeathMixin:
                 subtype="relic_heal_zengsheng", amount=10,
                 parent_event_id=damage_ctx.event_id, tags={"relic", "self_damage_followup"})
             zh = self.state.apply_heal(target, 10, ctx=zs_ctx)
+            consume_holder_passive_durability(target, "增生药剂", state=self.state)
             detail["zengsheng_heal"] = {"relic": "增生药剂", "amount": 10,
                                         "actual": zh.get("actual_heal"), "ctx": zh.get("heal_ctx")}
         # 「受到伤害后」自动反应窗口：这一击已完整落地（即使被格挡全部吸收也算
@@ -1307,6 +1354,7 @@ class DamageDeathMixin:
         lost = prev_hp - attacker.current_hp
         if lost > 0:
             attacker.hp_lost_this_round += lost
+            consume_holder_passive_durability(reflector, "千荆甲", state=self.state)
         # 归因口径沿用 2026-10-03 裁定（爆裂改记来源时的做法）：这笔失血记【千荆甲】，
         # parent 直接挂本次伤害的 event_id，不额外造中间层。
         hp_loss_ctx = self._record_hp_loss_event(
@@ -1402,7 +1450,9 @@ class DamageDeathMixin:
         items = {r.name: r for r in
                  ([*self.state.relics] if holder is self.state
                   else list(getattr(target, "relics", []) or []))}
-        eligible = [n for n in owned if not getattr(items.get(n), "is_eternal", False)]
+        eligible = [n for n in owned
+                    if not getattr(items.get(n), "is_eternal", False)
+                    and getattr(items.get(n), "personality", "") != "偏执"]
         if not eligible:
             return ""
         stolen_set = {k for k, v in (getattr(holder, "stolen_relics", {}) or {}).items()
@@ -1440,7 +1490,8 @@ class DamageDeathMixin:
         # 2026-12-11 用户裁定：【偏执】遗物不可被【豪夺】等外部操作夺取。
         return [relic.name for relic in tgt_list
                 if relic.name not in sealed_names and relic.name not in already_stolen
-                and not bool(getattr(relic, "is_eternal", False))]
+                and not bool(getattr(relic, "is_eternal", False))
+                and getattr(relic, "personality", "") != "偏执"]
 
     def _consumable_container_of(self, entity: Entity) -> list:
         """实体实际存放消耗品的列表（玩家侧 = GameState.consumables）。"""
@@ -1469,7 +1520,8 @@ class DamageDeathMixin:
         return [item.name for item in tgt_list
                 if item.name not in already_stolen
                 and int(getattr(item, "current_uses", 0)) > 0
-                and not bool(getattr(item, "is_eternal", False))]
+                and not bool(getattr(item, "is_eternal", False))
+                and getattr(item, "personality", "") != "偏执"]
 
     def _item_steal_candidates(self, target: Entity) -> list[tuple[str, str]]:
         """【豪夺】可夺对象 [(种类, 名称)]：遗物在前、消耗品在后。
