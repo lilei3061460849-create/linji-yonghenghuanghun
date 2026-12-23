@@ -21,7 +21,9 @@ from typing import Optional, Any
 
 from .models import (
     Entity, GameState, DaoWen, DaoWenInstance, Spell,
-    Relic, Consumable, StatusEffect, LongJiXin
+    Relic, Consumable, StatusEffect, LongJiXin,
+    PASSIVE_DURABILITY, RELIC_PERSONALITIES, can_operate_relic,
+    is_pure_passive_relic, held_relic_entries_for,
 )
 from .world import (ALLY_KINDS, ALLY_SUGGESTION_RANGE, ALLY_SUGGESTIONS,
                     WorldState, WorldActorState, suggestion_acceptance_percent)
@@ -287,6 +289,23 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         from .death_pages import bind_resources
         bind_resources(self.state)
         state_data = self._project_state_for_world_player(self.state.to_dict())
+        # 【猜疑】性格：在 get_state 输出中隐藏遗物效果文本（只改快照 dict，不改真实 effect）。
+        _mask_suspect_effect = ("猜疑：该遗物性格尚未定型，效果未显现，经历战斗磨砺后将显露。")
+
+        def _hide_suspect(node):
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    if k == "relics" and isinstance(v, list):
+                        for entry in v:
+                            if isinstance(entry, dict) and entry.get("personality") == "猜疑":
+                                entry["effect"] = _mask_suspect_effect
+                    else:
+                        _hide_suspect(v)
+            elif isinstance(node, list):
+                for sub in node:
+                    _hide_suspect(sub)
+
+        _hide_suspect(state_data)
         return {
             "state": state_data,
             "pending_interrupts": [i.to_dict() for i in self._pending_interrupts],
@@ -1818,6 +1837,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             if item is None:
                 return {"success": False, "error": f"未持有消耗品【{name}】"}
             resolved[name] = item
+        for _r_item in resolved.values():
+            if not can_operate_relic(_r_item, self.state.player, self.state.player):
+                return {"success": False,
+                        "error": f"【偏执】遗物「{_r_item.name}」无论何处只有绑定主人可以控制，不能参与改造"}
         if cost > 0 and self.state.attribute_points < cost:  # 负债口径：0费档不属于支出
             return {"success": False, "error": f"属性点不足，需要{cost}"}
 
@@ -2991,6 +3014,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         【血翼／烬翼·立刻逃跑】的遗物效果。旧的独立「逃跑」行动入口已删除
         （2026-12-07 用户裁定），脱离战斗不得再有第二条玩家路径。
         """
+        # 正文只规定敌方逃走不给属性点；本场已被命零的怪物在玩家脱战时照常结算奖励。
+        reward_total, death_rewards = self.combat.disengage_kill_rewards()
         self.combat.clear_action_carry()
         self.state.enemies.clear()
         self.state.temp_friends.clear()
@@ -3009,7 +3034,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         # 「pre_battle + await_round_end」这种不存在的组合，继续交 round_end
         # 而被判「只能在战斗中执行」（2026-12-07 【逃离】接入后暴露）。
         self.state.combat_subphase = ""
-        return {"note": "本场战斗结束，未击败任何怪物，不产生击杀属性点奖励", "reason": reason}
+        note = (f"本场战斗结束（脱战）；本场已命零怪物结算属性点奖励{reward_total}"
+                if death_rewards else "本场战斗结束，未击败任何怪物，不产生击杀属性点奖励")
+        return {"note": note, "reason": reason,
+                "attribute_point_reward": reward_total, "death_rewards": death_rewards}
 
     def _settle_free_crystal_cost(self, target: Entity, cost_type: str, amount: int) -> dict:
         """自由结晶：强制目标付出指定代价共计 amount。
@@ -3067,7 +3095,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         executed = 0
         for source in item.effect_sources():
             name = str(source.get("name") or item.name)
-            if Consumable.source_is_passive(source):
+            if Consumable.source_is_passive(source) or source.get("name") in PASSIVE_DURABILITY:
                 outcomes.append({"name": name, "success": True, "passive": True,
                                  "detail": "被动效果随条目携带，不参与手动结算"})
                 continue
@@ -3130,6 +3158,20 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """
         actor = self.state.player if actor is None else actor
         item_name = item.name
+        _holders = next((h for it, h in held_relic_entries_for(self.state, actor)
+                         if it is item), None)
+        holder = _holders if _holders is not None else actor
+        if not can_operate_relic(item, actor, holder):
+            return {"success": False,
+                    "error": f"【偏执】遗物「{item_name}」无论何处只有绑定主人可以控制，不能操作或使用"}
+        if getattr(item, "personality", "") == "恐惧":
+            return {"success": False,
+                    "error": f"遗物「{item_name}」性格为【恐惧】，恐惧性格遗物不可手动使用"}
+        if is_pure_passive_relic(item):
+            if item.name == "万钧印":
+                return {"success": False, "error": "万钧印在受到攻击时自动触发，不可主动使用"}
+            return {"success": False,
+                    "error": f"遗物「{item_name}」是被动触发型纯被动遗物，满足条件时自动触发，不可手动使用"}
 
         # 扭曲工具库消耗品：引擎侧真实结算（F3）
         if item.name in TWISTED_TOOL_LIBRARY:
@@ -3259,29 +3301,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         # 触发式（trigger 非空）的消耗品走机制自动结算，不接受手动使用。
         custom_item = custom_resources.get_relic(item.name)
         if custom_item is not None:
-            if custom_item.spec.get("trigger") is not None:
-                return {"success": False,
-                        "error": f"遗物【{item.name}】是被动触发型，不能手动使用"}
-            target_ref = params.get("target_ref", "")
-            refs = self.combat._combat_entity_refs()
-            target = refs.get(target_ref) if target_ref else actor
-            if target_ref and target is None:
-                return {"success": False, "error": "target_ref不是当前合法目标"}
-            if custom_item.spec.get("costs_action") and self.state.phase == "in_combat":
-                error = self._consume_action_or_error(actor)
-                if error:
-                    return error
-            remaining = item.use() if item.current_uses is not None else None
-            effects = custom_resources.relic_effects(
-                custom_item, combat=self.combat, item=item, params=params,
-                actor=actor, target=target)
-            logs = custom_resources.apply_effects(
-                self.combat, effects,
-                actor=actor, target=target,
-                x=1, source=item.name)
-            return {"success": True, "action": f"使用遗物【{item.name}】",
-                    "result": {"uses_remaining": remaining, "effects": logs},
-                    "state": self.combat._get_combat_state()}
+            return custom_resources.use_active_relic(self, custom_item, item, actor, params)
 
         return consume_ordinary(self.combat, item, actor)
 
@@ -3700,7 +3720,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "artifacts": list(getattr(e, "artifacts", [])),
             # E3：新存档不暴露独立 consumables 类别；耐久遗物并入 relics。
             "relics": [r.to_dict() for r in e.relics] + [
-                dataclasses.asdict(item) for item in
+                item.to_dict() for item in
                 ((self.state.consumables if e is self.state.player
                   else getattr(e, "consumables", [])) or [])],
             "status_effects": [{"name": s.name, "value": s.value,
@@ -3787,15 +3807,21 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 dragon_heart_type=relic.get("dragon_heart_type", ""),
                 progress=int(relic.get("progress", 0) or 0),
                 merged_sources=list(relic.get("merged_sources") or []),
+                personality=relic.get("personality", "") or "",
+                paranoia_owner_id=relic.get("paranoia_owner_id"),
+                personality_battles=int(relic.get("personality_battles", 0) or 0),
             )
             # E3：新存档把耐久遗物（原消耗品）并入 relics；运行时仍放回 consumables 兼容旧代码。
-            if r.current_uses is not None and not raw_consumables:
+            # 37 固定耐久被动是真正的被动遗物（Relic），留在 relics，不转入消耗品 consumables。
+            if r.current_uses is not None and r.name not in PASSIVE_DURABILITY and not raw_consumables:
                 # 用 Consumable 兼容子类保留旧相等性/类型预期。
                 e.consumables.append(Consumable(
                     name=r.name, effect=r.effect, current_uses=r.current_uses,
                     max_uses=r.max_uses, kind=r.kind, dragon_heart_type=r.dragon_heart_type,
                     progress=r.progress, merged_sources=r.merged_sources,
-                    tags=r.tags, enabled=r.enabled, eternal=r.eternal))
+                    tags=r.tags, enabled=r.enabled, eternal=r.eternal,
+                    personality=r.personality, paranoia_owner_id=r.paranoia_owner_id,
+                    personality_battles=r.personality_battles))
             else:
                 e.relics.append(r)
         for st in d.get("status_effects", []):

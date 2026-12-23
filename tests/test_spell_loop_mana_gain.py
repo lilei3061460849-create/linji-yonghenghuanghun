@@ -227,16 +227,19 @@ def test_blood_splash_high_mana_branch_submits_three_steps_and_loops():
 
 
 def test_single_iteration_is_mana_neutral():
-    """一轮循环法力净零：再生耗3、燃命产3，法力回到起点，生命净+3。"""
-    engine = _engine_with_loop_spell("loop_one", hp=40, mana=SEED_MANA)
+    """一轮循环法力净零：再生耗4、燃命产4，法力回到起点，生命按新公式 16-16 净零。"""
+    engine = _engine_with_loop_spell("loop_one", hp=40, mana=4)
     player = engine.state.player
+    # 再生新公式 heal=x²：X=4 回16，恰与燃命4失血16对称；提升测试法限使4点种子法力不被法限3截断。
+    player.mana_limit = 20
+    player.current_mana = 4
 
-    _fire(engine, max_iterations=1)
+    _fire(engine, max_iterations=1, x=4)
 
-    # 挨打5点后触发：再生3(耗3法力、回12生命) → 燃命3(流血12、产3法力)
-    assert player.current_hp == 35          # 40-5+12-12
-    assert player.current_mana == SEED_MANA  # 用3产3，回到起点
-    assert player.total_healed == 12
+    # 挨打5点后触发：再生4(耗4法力、回16生命) → 燃命4(流血16、产4法力)
+    assert player.current_hp == 35          # 40-5+16-16
+    assert player.current_mana == 4          # 用4产4，回到起点
+    assert player.total_healed == 16
 
 
 def test_loop_without_seed_mana_interrupts_as_mana_insufficient():
@@ -254,40 +257,54 @@ def test_loop_without_seed_mana_interrupts_as_mana_insufficient():
 
 
 def test_loop_is_mana_neutral_across_many_iterations():
-    """多轮循环同样零法力自持，每轮净 0 生命（4:1 对称闭环）。"""
-    engine = _engine_with_loop_spell("loop_many", hp=40, mana=SEED_MANA)
+    """多轮循环同样零法力自持，每轮净 0 生命（16回:16耗 对称闭环）。"""
+    engine = _engine_with_loop_spell("loop_many", hp=40, mana=4)
     player = engine.state.player
+    player.mana_limit = 20
+    player.current_mana = 4
+    # 测试初值血限调至200（癌变换算400>10轮累计160），专测10轮法力与生命闭环净零。
+    player.blood_limit = 200
+    player.current_hp = 40
 
-    _fire(engine, max_iterations=10)
+    _fire(engine, max_iterations=10, x=4)
 
-    assert player.current_mana == SEED_MANA  # 10轮之后法力仍回到起点
-    assert player.total_healed == 120        # 10轮 × 再生3回12
-    assert player.current_hp == 35           # 40-5 + 10×(12-12)：闭环净零
+    assert player.current_mana == 4          # 10轮之后法力仍回到起点
+    assert player.total_healed == 160        # 10轮 × 再生4回16（4²=16）
+    assert player.current_hp == 35           # 40-5 + 10×(16-16)：闭环净零
     assert player.is_alive
 
 
 def test_cancer_still_caps_the_loop():
     """癌变是天然闸门：累计回复达2×血限即命零，max_iterations 再大也止步于此。"""
-    for max_iterations in (11, 50):
-        engine = _engine_with_loop_spell(f"loop_cap_{max_iterations}", hp=40, mana=SEED_MANA)
+    for max_iterations in (17, 50):
+        engine = _engine_with_loop_spell(f"loop_cap_{max_iterations}", hp=40, mana=4)
         player = engine.state.player
+        player.mana_limit = 20
+        player.current_mana = 4
+        # 测试初值血限128→癌变换算256＝16轮×每轮再生4回16（16²步，每轮16回恰抵燃命4耗16）。
+        player.blood_limit = 128
+        player.current_hp = 40
         cap = 2 * player.blood_limit
 
-        result = _fire(engine, max_iterations=max_iterations)
+        result = _fire(engine, max_iterations=max_iterations, x=4)
 
-        assert player.total_healed == cap   # 132，不因提交更多轮数而继续累加
+        assert player.total_healed == cap   # 256＝16×16，第16轮再生触发癌变命零
         assert player.current_hp == 0
         assert not player.is_alive
-        # 第 11 轮的【燃命】不再结算：循环因施法者命零而中止
+        # 第 16 轮的【燃命】不再结算：循环因施法者命零而中止
         logs = _spell_logs(result)
         assert logs[-1]["interrupted"] == "caster_dead"
-        assert max_iterations == 11 or len(logs) == 22
+        assert len(logs) == 32
 
 
 def test_automatic_non_attack_reaction_uses_full_loop_and_no_trigger_action_cost():
     """自动事件监听按同一循环规则运行，不设单轮上限；触发本身不扣持有者出手。"""
     engine = _engine_with_loop_spell("auto_loop", hp=40, mana=1)
     player = engine.state.player
+    # 测试初值法力5（法限放宽至20）：自动反应给再生5(回25，≥断言24)，随后燃命只回1法力，
+    # 第2轮再生5因法力不足按规则干净中断（多轮循环 cycle=2 且不抛支付错误）。
+    player.mana_limit = 20
+    player.current_mana = 5
     # define_spell 本身是主动行动，已支付1次；之后由事件自动触发不再扣出手。
     actions_after_definition = player.actions_used_this_round
     assert actions_after_definition == 1

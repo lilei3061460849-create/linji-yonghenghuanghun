@@ -204,6 +204,8 @@ class AfterDamageEffectsHook:
                             "parent_event_id": damage_event_id,
                         })
                         settle_other_healer(holder, healed)
+                        from .models import consume_holder_passive_durability
+                        consume_holder_passive_durability(holder, "噬伤血囊", state=combat.state)
                         res.setdefault("噬伤血囊", []).append({
                             "holder": holder.name, "requested": heal_n, **healed})
 
@@ -262,6 +264,8 @@ class AfterDamageEffectsHook:
                     "tags": {"relic", "after_damage", "split_clone"},
                     "parent_event_id": damage_event_id,
                 })
+                from .models import consume_holder_passive_durability
+                consume_holder_passive_durability(creator, "共生血囊", state=combat.state)
                 overflow = max(0, int(clone_heal.get("overheal", 0)))
                 creator_heal = None
                 if overflow > 0 and creator.is_alive and not creator.has_status("坏死"):
@@ -348,6 +352,8 @@ class AfterDamageEffectsHook:
                     "owner": healer, "mechanic": "heal", "subtype": "fuyuesuo", "amount": actual_damage,
                     "tags": {"relic", "after_damage"}, "parent_event_id": damage_event_id,
                 })
+                from .models import consume_holder_passive_durability
+                consume_holder_passive_durability(healer, "负岳索", state=combat.state)
                 detail["fuyuesuo_heal"] = {"healer": healer.name, **healed}
 
         # 龙族血脉：对怪物造成实际伤害后直接命零。斩杀本身是死亡效果，不是
@@ -506,11 +512,13 @@ class CombatHookManager:
         working_context.trace = list(resolution_context.trace)
         working_context.deferred_effects = list(resolution_context.deferred_effects)
         working_context._executed_rule_ids = set(resolution_context._executed_rule_ids)
+        working_context.passive_durability_commits = []
 
         for hook in sorted(candidates, key=incoming_key):
             working_context.set_current_damage(amount)
-            if (isinstance(hook, MechanismHookAdapter)
-                    and hook.mechanism.rule_definition is not None):
+            if isinstance(hook, MechanismHookAdapter):
+                # 所有机制 Hook 共享本窗口上下文（含叠鳞甲等被动耐久 commit 登记），
+                # 是否落耐久由提交点按 resolution_context.mode 统一判定。
                 amount = hook.on_incoming_adjust(
                     target, amount, damage_type, source, state,
                     rule_context=working_context)
@@ -538,6 +546,16 @@ class CombatHookManager:
         resolution_context.deferred_effects[:] = working_context.deferred_effects
         resolution_context._executed_rule_ids.clear()
         resolution_context._executed_rule_ids.update(working_context._executed_rule_ids)
+        # 37 被动耐久只在这条 commit 提交点扣（preview mode="preview" 不落账、规则回滚不扣）。
+        if resolution_context.mode == "commit" and working_context.passive_durability_commits:
+            from .models import consume_holder_passive_durability
+            seen_pc = set()
+            for holder, pname in working_context.passive_durability_commits:
+                key = (id(holder), pname)
+                if key in seen_pc or holder is None:
+                    continue
+                seen_pc.add(key)
+                consume_holder_passive_durability(holder, pname, state=state)
         return amount
 
     def reflect_attack_damage(self, target: Any, amount: int, attacker: Any, state: Any) -> int:

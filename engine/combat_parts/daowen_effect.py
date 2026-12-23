@@ -23,7 +23,8 @@ from ..effect_context import EffectContext, make_context, normalize_context
 from ..mechanisms import MECHANISMS, Phase, TriggerBus, TriggerContext
 from ..personality import remove_personality
 from ..resolution import KIND_EFFECT, resolution_frame
-from ..models import MONSTER_MANA_RELIC
+from ..models import (MONSTER_MANA_RELIC, can_operate_relic,
+                      consume_holder_passive_durability)
 from ..mechanisms.verbs import apply_verb
 from .daowen_effect_registry import DAOWEN_EFFECTS
 
@@ -140,7 +141,7 @@ class DaowenEffectMixin:
             schema["relic_names"] = {
                 "required": True, "exact_count": "min(X,目标持有的遗物件数)",
                 "options": {ref: [key for key, item in self.mingmie_choices(target).items()
-                            if actor is target or not item.is_eternal]
+                            if can_operate_relic(item, actor, target)]
                             for ref, target in refs.items()},
             }
         if name == "变形":
@@ -405,8 +406,8 @@ class DaowenEffectMixin:
         for name in picked:
             if name not in owned:
                 raise ValueError(f"明灭必须唯一指定目标持有的遗物：{name}")
-            if owned[name].is_eternal and target is not actor:
-                raise ValueError(f"【偏执】遗物「{name}」只能由持有者本人操作")
+            if not can_operate_relic(owned[name], actor, target):
+                raise ValueError(f"【偏执】遗物「{name}」无论何处只有偏执绑定主人可以控制")
         return x, list(picked)
 
     def prepare_durability_item(self, caster, target, name, wanted):
@@ -1018,7 +1019,16 @@ class DaowenEffectMixin:
             wanted = str(calc.get("haoduo_relic_name") or "").strip()
             wanted_kind = str(calc.get("haoduo_item_kind") or "").strip()
             if wanted and wanted not in names:
-                raise ValueError(f"【豪夺】目标没有可夺取的遗物或消耗品「{wanted}」，可选 {names}")
+                _t_pool = (self.state.relics if target is self.state.player
+                           else (getattr(target, "relics", []) or []))
+                _t_c = (self.state.consumables if target is self.state.player
+                        else (getattr(target, "consumables", []) or []))
+                _is_para = any(getattr(_x, "name", "") == wanted
+                               and (getattr(_x, "personality", "") == "偏执"
+                                    or getattr(_x, "is_eternal", False))
+                               for _x in (list(_t_pool) + list(_t_c)))
+                _extra = "；【偏执】遗物无论何处只有绑定主人可以控制" if _is_para else ""
+                raise ValueError(f"【豪夺】目标没有可夺取的遗物或消耗品「{wanted}」，可选 {names}{_extra}")
             if not wanted:
                 if len(pool) > 1 and caster is self.state.player:
                     raise ValueError(
@@ -1181,6 +1191,8 @@ class DaowenEffectMixin:
             original_x = max(0, int(original_calc.get("x", 0) or 0))
             reduced_x = max(0, original_x - 1)
             if reduced_x != original_x:
+                for _h in self._relic_holders("衰变沙漏"):
+                    consume_holder_passive_durability(_h, "衰变沙漏", state=self.state)
                 try:
                     reduced_calc = DaoWenEngine.resolve(
                         name, reduced_x, y=original_calc.get("y", 1),
@@ -1654,18 +1666,30 @@ class DaowenEffectMixin:
             negate_targets = wave_status_targets if has_wave_targets else [target]
             pieces = (self._divide_flat(calc["negate_charges"], len(negate_targets))
                       if len(negate_targets) > 1 else [calc["negate_charges"]])
+            all_values = ([int(v) for v in calc["hit_damages"]]
+                          if isinstance(calc.get("hit_damages"), (list, tuple)) else None)
+            offset = 0
             for negate_target, charges in zip(negate_targets, pieces):
-                if not target_effect_allowed(negate_target):
+                if not target_effect_allowed(negate_target) or negate_target is None:
+                    offset += int(charges)
                     continue
-                if negate_target is None:
-                    continue
-                # 【化力 X】：支付X点法力。目标抵消 X 次0～∞伤害，持续1回合。
-                # 次数保存在 value；重复施加只叠加次数，不延长持续时间。
+                # 【化力 X】：支付X点法力。目标抵消 X 次0～∞伤害（每次额度非负、总和≤X²），持续1回合。
+                # 次数保存在 value，每次可抵消上限按分配顺序存入 effect_data["hit_damages"]；
+                # 重复施加叠加次数并拼接分配表，不延长持续时间；波及多目标按分到次数切连续段。
+                seg = (all_values[offset:offset + int(charges)]
+                       if all_values is not None else None)
+                offset += len(seg) if seg is not None else int(charges)
+                status_kwargs = ({"effect_data": {"hit_damages": list(seg)}}
+                                 if seg is not None else {})
+                applied_charges = len(seg) if seg is not None else charges
                 negate_target.add_status(self._daowen_status(
-                    daowen_order=daowen_order, name="化力", value=charges,
-                    remaining_rounds=1, source=caster.name))
-                result["effects"].append({"type": "huali_negate", "target": negate_target.name,
-                                          "charges": charges})
+                    daowen_order=daowen_order, name="化力", value=applied_charges,
+                    remaining_rounds=1, source=caster.name, **status_kwargs))
+                entry = {"type": "huali_negate", "target": negate_target.name,
+                         "charges": applied_charges}
+                if seg is not None:
+                    entry["hit_damages"] = list(seg)
+                result["effects"].append(entry)
         if "escape_layers" in calc:
             # 【逃离】（先天道纹，2026-12-07 用户裁定）：支付法力X → 获得X层逃离；
             # 层数 ≥ 敌方法限 − 目标法限 时立刻脱离本场战斗。
@@ -1857,6 +1881,8 @@ class DaowenEffectMixin:
             changed = []
             for key in names:
                 relic = pool[key]
+                if not can_operate_relic(relic, caster, target):
+                    raise ValueError(f"【偏执】遗物「{relic.name}」无论何处只有偏执绑定主人可以控制")
                 relic.enabled = not bool(getattr(relic, "enabled", True))
                 changed.append({"name": relic.name, "enabled": bool(relic.enabled)})
             result["effects"].append({"type": "relic_toggle", "target": target.name,

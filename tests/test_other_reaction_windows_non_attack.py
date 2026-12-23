@@ -88,6 +88,9 @@ def test_before_life_lost_fires_on_daowen_damage():
 def test_after_life_lost_fires_on_daowen_damage():
     """失去生命后：敌方道纹对玩家造伤后，生生不息（再生→自身）治疗并回写事件日志。"""
     _, combat, player, enemy = _state()
+    # 再生新公式回 X²：本测初值限制法力 X=4（回16），回血到血限100且不触发癌变。
+    player.mana_limit = 4
+    player.current_mana = 4
     _add_spell(player, "再生", "失去生命后", "发动再生 X于自身")
     combat._apply_hostile_damage(player, 8, source=enemy, ctx=_daowen_ctx(enemy, player))
     # 失去生命后日志挂在 _hp_loss_events 的 reaction_logs（与其余窗口的 detail 挂接不同）。
@@ -118,6 +121,9 @@ def test_before_life_lost_fires_on_bleed_cost():
 def test_before_life_lost_fires_on_raw_hp_loss():
     """直接失血（_raw_hp_loss）→ 失去生命前触发并回写日志，生命照常扣减。"""
     _, combat, player, enemy = _state()
+    # 再生新公式回 X²：限制自动反应再生 X=2，避免大额溢出回复触发癌变命零。
+    player.mana_limit = 2
+    player.current_mana = 2
     _add_spell(player, "再生", "失去生命前", "发动再生 X于自身")
     result = combat._raw_hp_loss(player, 6)
     assert result["lost"] == 6

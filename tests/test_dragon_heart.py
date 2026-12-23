@@ -284,7 +284,8 @@ def test_shared_heart_respects_holder_seal_and_external_restrictions():
     heart.enabled = False
     assert offset(state.player, "生命", 2, 1) == (2, 0)
     heart.enabled = True
-    heart.tags.append("偏执")
+    heart.personality = "偏执"
+    heart.paranoia_owner_id = state.player.runtime_id
     assert offset(friend, "生命", 2, 1) == (2, 0)
     assert offset(state.player, "生命", 2, 1) == (1, 1)
     assert heart.current_uses == 1

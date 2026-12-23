@@ -17,7 +17,8 @@ from .. import derivatives as derivative_rules
 from ..consumables import WING_MODES
 from ..daowen import DaoWenEngine, PURIFIABLE_COST_KINDS, purifiable_cost_layers
 from ..enums import CombatSubphase, GamePhase, RESOURCE_TYPES, TriggerTiming
-from ..models import Consumable, Entity, RESONANCE_CORE_NAME, RESONANCE_TYPES
+from ..models import (Consumable, Entity, RESONANCE_CORE_NAME, RESONANCE_TYPES,
+                      can_operate_relic, is_pure_passive_relic)
 from ..monster_phase_contract import MONSTER_PHASE_SUBMISSION_INSTRUCTION
 from ..world import ALLY_SUGGESTIONS, WorldState
 from ..yaoguai import has_banner as has_yaoguai_banner, owned_yaoguai
@@ -90,7 +91,7 @@ class AvailableActionsMixin:
             }
         if self.event_pool.current is not None:
             event = self.event_pool.events[self.event_pool.current]
-            has_wusuoqiu = any(r.name == "无所求" and getattr(r, "enabled", True) for r in self.state.relics)
+            has_wusuoqiu = self.state._relic_active(self.state.player, "无所求")
             actions = []
             for option in event["options"]:
                 schema: dict = {"event": self.event_pool.current, "option_id": option["id"]}
@@ -728,6 +729,9 @@ class AvailableActionsMixin:
         # E3：可用遗物统一通过 use_relic 暴露（含原消耗品与有耐久遗物）。
         seen_names = set()
         for item in self.state.held_relics(player):
+            if (is_pure_passive_relic(item) or getattr(item, "personality", "") == "恐惧"
+                    or not can_operate_relic(item, player, player)):
+                continue
             if item.name == RESONANCE_CORE_NAME:
                 # 残韵核心只经【使用残韵】行动消费，不进 use_relic 清单。
                 continue

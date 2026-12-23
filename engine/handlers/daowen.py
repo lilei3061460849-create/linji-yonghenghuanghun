@@ -204,13 +204,11 @@ class DaowenHandlersMixin:
         duel_error = self._check_duel_turn_or_error(actor)
         if duel_error:
             return duel_error
-        if self.state.phase == "in_combat":
-            if not self.combat.can_act(actor, action_type="use_daowen"):
-                return {"success": False, "error": f"{actor.name}当前无法出手"}
-            budget = self._action_budget_of(actor)
-            if actor.actions_used_this_round >= budget:
-                return {"success": False,
-                        "error": f"{actor.name}本回合出手已用完({actor.actions_used_this_round}/{budget})"}
+        # 战斗内能否行动在此处先拦（死亡/封印暂离/沉溺等）；
+        # 具体消耗几次出手交给下方算出 calc 后的 validate_action_budget 按 calc["action_cost"] 校验，
+        # 避免把基础 0 出手（如【召唤】）误按“出手已用完”拦截。
+        if self.state.phase == "in_combat" and not self.combat.can_act(actor, action_type="use_daowen"):
+            return {"success": False, "error": f"{actor.name}当前无法出手"}
 
         # 调用道纹引擎计算
         # 保留通用第二参数通道；现行【呼唤】只有X（造物数量），不再读取Y。
@@ -277,6 +275,14 @@ class DaowenHandlersMixin:
                 calc["freeze_daowen"] = freeze_choices
         except Exception as e:
             return {"success": False, "error": f"道纹计算失败: {str(e)}"}
+        # 出手预算预检：在选中扣账、法力/代价支付前完成。基础 0 出手（calc["action_cost"] == 0，
+        # 如【召唤】）在普通出手用完后仍可发动；若【迟滞】等带来额外成本则由统一校验拦下。
+        if self.state.phase == "in_combat":
+            budget_cost = int(calc.get("action_cost", 1) or 0)
+            budget_error = self.combat.validate_action_budget(
+                actor, budget_cost, action_type="use_daowen", allow_zero=(budget_cost == 0))
+            if budget_error:
+                return budget_error
         if calc.get("cost_type") == "攻击力":
             return {"success": False, "error": "攻击力已退役，不能作为道纹代价支付"}
         if calc.get("cost_type") == "失忆" and calc.get("cost", 0) > len(actor.dao_wen):
@@ -353,8 +359,17 @@ class DaowenHandlersMixin:
                          or params.get("item_name") or "").strip()
             wanted_kind = str(params.get("item_kind") or "").strip()
             if wanted and wanted not in names:
+                _t_pool = (self.state.relics if target is self.state.player
+                           else (getattr(target, "relics", []) or []))
+                _t_c = (self.state.consumables if target is self.state.player
+                        else (getattr(target, "consumables", []) or []))
+                _is_para = any(getattr(_x, "name", "") == wanted
+                               and (getattr(_x, "personality", "") == "偏执"
+                                    or getattr(_x, "is_eternal", False))
+                               for _x in (list(_t_pool) + list(_t_c)))
+                _extra = "；其中【偏执】遗物无论何处只有绑定主人可以控制" if _is_para else ""
                 return {"success": False,
-                        "error": f"【豪夺】目标没有可夺取的遗物或消耗品「{wanted}」，可选 {names}"}
+                        "error": f"【豪夺】目标没有可夺取的遗物或消耗品「{wanted}」，可选 {names}{_extra}"}
             if not wanted:
                 if len(pool) > 1:
                     return {"success": False,
@@ -583,6 +598,11 @@ class DaowenHandlersMixin:
         # calc 都带 `cost` 键；缺 `cost` 只有 `cost_mutation` 的 6 个道纹
         # （全力/封印/必中/自愈）全部是「异变」类型，不进法力分支，
         # 故该兜底是死代码，删除后数值逐字节不变。
+        # 自定义道纹声明式发动条件（spec.condition）：不满足时直接失败，
+        # 在法力/自定义代价/出手消耗之前返回，保证零扣费。
+        if calc.get("custom_effects") is not None and calc.get("custom_condition_met") is False:
+            return {"success": False, "error": f"自定义道纹【{name}】发动条件未满足"}
+
         _cost_paid, mana_error = self.combat.pay_daowen_mana(actor, calc, target)
         if mana_error:
             return {"success": False, "error": mana_error}
@@ -901,8 +921,9 @@ class DaowenHandlersMixin:
                           or (self.state.on_player_side(actor)
                               and relic_active(self.state.player, "同魂笔")))
         else:
+            from ..models import relic_passive_works
             pen_active = any(
-                getattr(r, "name", "") == "同魂笔" and getattr(r, "enabled", True)
+                getattr(r, "name", "") == "同魂笔" and relic_passive_works(r)
                 for r in (getattr(self.state, "relics", ()) or ()))
         if second and pen_active:
             if not second_source_daowen:
@@ -927,6 +948,10 @@ class DaowenHandlersMixin:
                     if r2.get("success"):
                         new_name = r2["target"]
                         self._permanently_convert_daowen(second_entity, second_source_daowen, new_name)
+                        from ..models import consume_holder_passive_durability
+                        _pen_holder = (actor if callable(relic_active) and relic_active(actor, "同魂笔")
+                                       else self.state.player)
+                        consume_holder_passive_durability(_pen_holder, "同魂笔", state=self.state)
                         if self._grant_transformed_daowen(actor, new_name):
                             second_log = f"同魂笔：{second_entity.name}的{second_source_daowen}永久变为{new_name}，施法者同时永久获得{new_name}"
                         else:

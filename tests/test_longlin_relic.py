@@ -34,6 +34,8 @@ def test_fixed_reduction_per_damage(kind, amount, loss):
 
 def test_repeated_one_damage_never_accumulates_into_hp_loss():
     state, combat, p, m = arena()
+    # 37 固定耐久规则：叠鳞甲表定 5 点耐久，本测专测逐笔减伤不累积的数学性质，给足测试耐久。
+    state.relics[0].max_uses = state.relics[0].current_uses = 500
     for _ in range(200):
         combat._apply_hostile_damage(p, 1, source=m)
     assert p.current_hp == 100
@@ -45,7 +47,7 @@ def test_real_lianji_is_blocked_per_hit():
     p = e.state.player
     _give(p, "连击")
     target = _monster(e, "鳞甲靶", hp=100)
-    target.relics.append(Relic("叠鳞甲", ""))
+    target.relics.append(Relic("叠鳞甲", "", current_uses=500, max_uses=500))
     hp0 = p.current_hp
     r = e.execute_action("use_daowen", {"daowen_name": "连击", "x": 25,
         "target": target.name,  })

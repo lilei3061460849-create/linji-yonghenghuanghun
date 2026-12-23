@@ -129,7 +129,7 @@ def test_daowen_calculations():
     result = DaoWenEngine.resolve("再生", 4, target=target)
     assert result["cost"] == 4
     assert result["target_heal"] == 16
-    print("  ✓ 再生X=4: 消耗4，回复16")
+    print("  ✓ 再生X=4: 消耗4，回复X²=16")
     
     # 测试波及
     result = DaoWenEngine.resolve("波及", 2)
@@ -1163,6 +1163,10 @@ def test_original_daowen_only_charges_mutation_on_activation():
     # （后续回合改发免费的庇护，准则下怪物有合法道纹选项时必须出招，故给填充道纹而非空过）。
     # 2026-11-30 裁定：删除怪物专用 5X 倍率——5X 只来自道纹自己的条文（全力 异变5X）。
     m1 = mk("持续怪", [("必中", 2)])
+    # 痛苦的偏爱固定耐久 3（耗尽另测）；本测比对回始偏爱正常给异变时必中不重复付费，补足其耐久。
+    for _r in m1.relics:
+        if _r.name == "痛苦的偏爱":
+            _r.max_uses = _r.current_uses = 20
     m1.dao_wen["庇护"] = DaoWenInstance(
         dao_wen=DaoWen(name="庇护", formula="", cost_type="消耗", cost_formula="X",
                        effect_formula=""), x_value=1)

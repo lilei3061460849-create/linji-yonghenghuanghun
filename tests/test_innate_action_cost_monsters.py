@@ -110,7 +110,7 @@ def test_monster_submission_provides_distinct_mingmie_choices():
     from engine.monster_phase_submit import daowen_submission
     engine, _, monster = _engine()
     _only(monster, '明灭')
-    engine.state.relics = [Relic('甲'), Relic('甲'), Relic('乙', tags=['偏执'])]
+    engine.state.relics = [Relic('甲'), Relic('甲'), Relic('乙', personality='偏执', paranoia_owner_id=engine.state.player.runtime_id)]
     prepared = engine.combat.prepare_monster_phase()
     option = prepared['actors'][0]['daowen_options'][0]
     dao = daowen_submission(option, target_ref='player:0')

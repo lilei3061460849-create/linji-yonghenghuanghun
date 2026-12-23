@@ -21,7 +21,7 @@ from ..effect_context import EffectContext, context_only, make_context, normaliz
 from ..mechanisms import MECHANISMS, Phase, TriggerBus, TriggerContext
 from ..personality import remove_personality
 from ..resolution import KIND_COST, note_delta, resolution_frame
-from ..models import MONSTER_MANA_RELIC
+from ..models import MONSTER_MANA_RELIC, consume_holder_passive_durability
 from .daowen_effect_registry import selection_is_per_hit
 
 
@@ -222,6 +222,10 @@ class CostPaymentMixin:
         """烙痕钉等“每付出一次代价”效果的统一触发点。"""
         if payer is not self.state.player:
             return None
+        # 玩家持有过烙痕钉但已耗尽/封印/失效时不再触发（保留仅注入 target_ref 的旧桩测试口径）。
+        owned_nail = [r for r in self.state.relics if getattr(r, "name", "") == "烙痕钉"]
+        if owned_nail and not self._relic_active(payer, "烙痕钉"):
+            return None
         ref = self.state.event_modifiers.get("brand_nail_target_ref")
         target = self._combat_entity_refs().get(ref or "")
         if target is None or not target.is_alive:
@@ -233,6 +237,7 @@ class CostPaymentMixin:
                  "target": target, "owner": payer, "mechanic": "damage", "subtype": "relic",
                  "amount": 10, "tags": {"relic", "must_hit"},
                  "parent_event_id": cost_ctx.event_id if cost_ctx else None})
+        consume_holder_passive_durability(payer, "烙痕钉", state=self.state)
         return {"target": target.name, **detail}
 
     def blocked_payment_types(self, entity: Entity) -> set[str]:
@@ -1140,6 +1145,7 @@ class CostPaymentMixin:
             else:
                 payer.gain_shield(actual)
                 detail["blood_oath"] = {"type": "shield", "amount": actual}
+            consume_holder_passive_durability(payer, "血誓戒", state=self.state)
         self._bank_lianxin(payer, "生命", actual)
         if actual > 0:
             nail = self._on_cost_paid(payer, cost_context)

@@ -16,7 +16,7 @@ from typing import Optional
 from ..action_registry import ACTION_REGISTRY
 from ..consumables import WING_MODES, make_wing_item
 from ..events import TWISTED_TOOL_LIBRARY
-from ..models import Consumable, DaoWenInstance, Entity, LongJiXin, Relic
+from ..models import Consumable, DaoWenInstance, Entity, LongJiXin, Relic, can_operate_relic
 from ..npc_consumables import tick_world_item_statuses
 from ..world import (ALLY_KINDS, ALLY_SUGGESTION_RANGE, ALLY_SUGGESTIONS,
                      WorldActorState, WorldState, suggestion_acceptance_percent)
@@ -527,8 +527,7 @@ class WorldHandlersMixin:
                     relic = Relic(name=relic_name, effect=location.get("relic_effect", ""),
                                   tags=list(location.get("relic_tags") or []))
                     inventory.append(relic)
-                    if is_player:
-                        self.state.note_relic_gained(relic)
+                    self.state.note_relic_gained(relic, holder=(self.state.player if is_player else entity))
                     location["active"] = False
                     location["collected"] = True
                     location["collected_by"] = actor.actor_id
@@ -594,14 +593,15 @@ class WorldHandlersMixin:
             owned = {relic.name for relic in entity.relics}
             stock = next((relic for relic in merchant.relics
                           if relic.name not in owned
-                          # 2026-12-11 偏执口径：收购他人持有的偏执遗物＝外部操作，跳过
-                          and not bool(getattr(relic, "is_eternal", False))), None)
+                          # 偏执口径：非绑定主人收购偏执遗物＝外部操作，跳过
+                          and can_operate_relic(relic, entity, merchant)), None)
             # 2026-11-01 重构1：遗物不再占死者之页，NPC 买入不再受"承载件数"拦截。
             can_buy = stock is not None
             if can_buy and entity.attribute_points >= price:
                 # 固定参考价避免NPC凭空议价；库存与货币由真实实体状态原子转移。
                 merchant.relics.remove(stock)
                 entity.relics.append(stock)
+                self.state.note_relic_gained(stock, holder=entity)
                 entity.attribute_points -= price
                 merchant.attribute_points += price
                 merchant.attribute_points_peak = max(int(getattr(merchant, "attribute_points_peak", 0)),
@@ -1204,8 +1204,8 @@ class WorldHandlersMixin:
                                               effect=location.get("relic_effect", ""),
                                               tags=list(location.get("relic_tags") or []))
                                 owned_relics.append(relic)
-                                if is_player:
-                                    self.state.note_relic_gained(relic)
+                                self.state.note_relic_gained(
+                                    relic, holder=(self.state.player if is_player else actor_entity))
                                 location["active"] = False
                                 location["collected"] = True
                                 location["collected_by"] = actor_id
@@ -1482,6 +1482,11 @@ class WorldHandlersMixin:
                     return {"success": False, "error": f"你没有遗物【{give_relic}】"}
                 if request_relic and target_relic is None:
                     return {"success": False, "error": f"对方没有遗物【{request_relic}】"}
+                # 偏执守卫必须在扣属性点与移动遗物之前完成：非绑定主人不能换走对方的偏执遗物。
+                if target_relic is not None and not can_operate_relic(
+                        target_relic, self.state.player, target_entity):
+                    return {"success": False,
+                            "error": f"【偏执】遗物「{target_relic.name}」无论何处只有绑定主人可以控制，无法通过交易转移"}
                 # 2026-11-01 重构1：遗物不占页、持有不限量，交易不再因"承载满"拒绝；
                 # 对方的启用槽位若已满，新到手的遗物按停用入库即可。
                 # 默认议价基准：一件遗物按10属性点估值。目标只接受自己收到的价值不低于付出的报价。
@@ -1512,9 +1517,6 @@ class WorldHandlersMixin:
                     self.state.relics.remove(player_relic)
                     target_entity.relics.append(player_relic)
                 if target_relic is not None:
-                    if bool(getattr(target_relic, "is_eternal", False)):
-                        return {"success": False,
-                                "error": f"【偏执】遗物「{target_relic.name}」只能由持有者本人操作，无法通过交易转移"}
                     target_entity.relics.remove(target_relic)
                     self.state.relics.append(target_relic)
                     self.state.note_relic_gained(target_relic)

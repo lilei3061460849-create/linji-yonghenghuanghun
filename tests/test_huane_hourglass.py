@@ -170,6 +170,8 @@ def test_map_npc_debt_is_paid_next_world_turn_even_after_encounter_ends(tmp_path
 
 def test_one_point_can_be_deferred_indefinitely_without_forced_settlement():
     state, c, p, m = ready()
+    # 缓厄沙漏固定耐久 5（耗尽失效另测）；本测验证「1点伤害不会因向下取整归零而强结」，给足沙漏耐久。
+    state.relics[0].max_uses = state.relics[0].current_uses = 50
     c._apply_hostile_damage(p, 1, source=m)
     for _ in range(12):
         c.round_start()
