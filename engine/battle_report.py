@@ -94,20 +94,28 @@ def format_setup_discovery(
     mana_limit: int,
     action_count: int,
     attribute_points: int,
-    daowen_options: list[str],
-    daowen_pick: str,
-    resonance: str,   # 残韵核心耐久（如 "3/3"）；三种残韵合并后不再选类型
-    relic_options: list[str],
-    relic_pick: str,
+    daowen_options: Optional[list[str]] = None,
+    daowen_pick: Optional[str] = None,
+    resonance: str = "3/3",
+    relic_options: Optional[list[str]] = None,
+    relic_pick: Optional[str] = None,
     region: str = "",
 ) -> list[str]:
-    """渲染 [开局]：必须先列出发现候选，再写选择。缺候选直接拒绝。"""
-    dao_opts = [str(name) for name in (daowen_options or []) if name]
+    """渲染 [开局]：先写遗物发现候选与选择，并写明出生道纹【阴阳】。
+
+    2026-12-21 用户裁定取消开局后天初始道纹3选1：``daowen_options=None``（默认）
+    表示无开局道纹发现，输出出生道纹行；显式传入非空列表时保留旧发现格式以便回放旧战报。
+    """
     relic_opts = [str(name) for name in (relic_options or []) if name]
-    if not dao_opts:
-        raise ValueError("开局战报必须列出初始道纹发现候选，不能只写选择结果")
-    if daowen_pick not in dao_opts:
-        raise ValueError("初始道纹选择必须落在本次发现候选中")
+    if daowen_options is None:
+        dao_line = "初始道纹：出生自带【阴阳】（无开局道纹发现）"
+    else:
+        dao_opts = [str(name) for name in daowen_options if name]
+        if not dao_opts:
+            raise ValueError("开局战报必须列出初始道纹发现候选，不能只写选择结果")
+        if daowen_pick not in dao_opts:
+            raise ValueError("初始道纹选择必须落在本次发现候选中")
+        dao_line = f"初始道纹发现：候选〔{'、'.join(dao_opts)}〕→选择【{daowen_pick}】"
     if not relic_opts:
         raise ValueError("开局战报必须列出遗物发现候选，不能只写选择结果")
     if relic_pick not in relic_opts:
@@ -117,7 +125,7 @@ def format_setup_discovery(
         (f"属性：{blood_points}血/{mana_points}法"
          f"＝{blood_limit}/{mana_limit}，出手{action_count}｜属性点{attribute_points}"),
         f"遗物发现：候选〔{'、'.join(relic_opts)}〕→选择【{relic_pick}】",
-        f"初始道纹发现：候选〔{'、'.join(dao_opts)}〕→选择【{daowen_pick}】",
+        dao_line,
         f"残韵核心：{resonance}",
     ]
     if region:
@@ -518,26 +526,32 @@ def validate_battle_report_actions(report_text: str) -> dict:
 
 
 def validate_setup_discovery_text(report_text: str) -> dict:
-    """开局段必须同时写出道纹/遗物的候选与选择，缺候选即违规。"""
+    """校验开局段：必须写明遗物发现候选与选择，以及出生道纹【阴阳】（或旧档的发现行）。"""
     import re
     if "[开局]" not in report_text:
         raise ValueError("战报缺少[开局]段")
     dao = re.search(r"初始道纹发现：候选〔(.+?)〕→选择【(.+?)】", report_text)
+    birth = re.search(r"初始道纹：出生自带【(.+?)】", report_text)
     relic = re.search(r"遗物发现：候选〔(.+?)〕→选择【(.+?)】", report_text)
-    if not dao:
-        raise ValueError("开局必须先列出初始道纹发现候选，再写选择")
+    if not dao and not birth:
+        raise ValueError("开局必须先写出初始道纹发现候选或出生道纹【阴阳】，再写选择")
     if not relic:
         raise ValueError("开局必须先列出遗物发现候选，再写选择")
-    dao_opts = [part.strip() for part in dao.group(1).split("、") if part.strip()]
+    if dao:
+        dao_opts = [part.strip() for part in dao.group(1).split("、") if part.strip()]
+        if dao.group(2) not in dao_opts:
+            raise ValueError("初始道纹选择不在本次候选中")
+        dao_pick = dao.group(2)
+    else:
+        dao_opts = [birth.group(1)]
+        dao_pick = birth.group(1)
     relic_opts = [part.strip() for part in relic.group(1).split("、") if part.strip()]
-    if dao.group(2) not in dao_opts:
-        raise ValueError("初始道纹选择不在本次候选中")
     if relic.group(2) not in relic_opts:
         raise ValueError("遗物选择不在本次候选中")
     return {
         "status": "compliant",
         "daowen_options": dao_opts,
-        "daowen_pick": dao.group(2),
+        "daowen_pick": dao_pick,
         "relic_options": relic_opts,
         "relic_pick": relic.group(2),
     }

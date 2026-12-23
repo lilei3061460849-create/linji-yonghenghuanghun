@@ -11,7 +11,7 @@ import uuid
 
 from .enums import EffectScope, EffectPolarity
 from .effect_context import EffectContext, make_context, normalize_context
-from .gamedata import BIRTH_DAOWEN, non_page_daowen
+from .gamedata import BIRTH_DAOWEN, INNATE_DAOWEN, non_page_daowen
 from .resolution import KIND_HEAL, note_delta, resolution_frame
 from .combat_events import (CombatEvent, CombatEventType, engine_for_state,
                             get_combat_event_observer)
@@ -1355,9 +1355,10 @@ class Entity:
             self.relics.append(
                 Relic(name=MONSTER_MANA_RELIC, effect=MONSTER_MANA_RELIC_EFFECT,
                       tags=["怪物自带"]))
-        # 先天道纹出生自带（聚能／召唤／阴阳，见 gamedata.INNATE_DAOWEN）。
-        # 2026-12-02 用户裁定：先天＝任何角色天生就有，[造物]同样持有（原"[造物]除外"已删）。
-        # 任何构造路径都补齐同一不变量——不按来源/身份另开入口。
+        # 2026-12-21 用户裁定：所有角色（含怪物、造物、轮回者）出生只自带【阴阳】
+        # （BIRTH_DAOWEN=("阴阳",)）。其余 5 个先天（聚能/召唤/传送/明灭/看破）出生不自带，
+        # 需经局外【学习】等后天途径获得；开局取消后天初始道纹 3 选 1。
+        # 任何构造路径都补齐同一出生不变量——不按来源/身份另开入口。
         for innate_name in BIRTH_DAOWEN:
             if innate_name not in self.dao_wen:
                 self.dao_wen[innate_name] = DaoWenInstance(
@@ -1613,8 +1614,13 @@ class Entity:
                    for status in getattr(self, "status_effects", ()) or ())
 
     def innate_daowen_blocked_by_shufu(self, name: str) -> bool:
-        """【束缚】只阻止发动出生自带的先天道纹；后天道纹不受影响。"""
-        return name in BIRTH_DAOWEN and self.has_status("束缚")
+        """【束缚】阻止发动先天道纹（6 个 INNATE_DAOWEN）；普通后天道纹不受影响。
+
+        2026-12-21 起出生自带的只有【阴阳】，但先天类别共有 6 个；束缚条文明文是
+        「无法发动先天道纹」，故按 INNATE_DAOWEN 判定而非 BIRTH_DAOWEN。化力、庇护
+        已退为普通后天，不再受束缚禁制。
+        """
+        return name in INNATE_DAOWEN and self.has_status("束缚")
 
     def can_use_daowen(self, name: str) -> bool:
         """道纹此刻能否发动：束缚、冷却/封印/冰冻与【唯一】的共用闸门。"""
@@ -1641,11 +1647,11 @@ class Entity:
 
     @property
     def acquired_daowen(self) -> dict:
-        """后天道纹（占死者之页、计入命零属性点公式的那部分）。
+        """计入死者之页承载的道纹（除唯一免费出生牌【阴阳】外的全部道纹）。
 
-        先天道纹（BIRTH_DAOWEN）出生自带：不占死者之页，也不计入命零属性点的
-        "道纹数×5"（2026-12-01 用户裁定）。页数/容量/属性点三处都只认
-        gamedata.non_page_daowen 这份名单。
+        2026-12-21 用户裁定：只有出生牌【阴阳】不占死者之页（BIRTH_DAOWEN）；
+        经局外【学习】获得的其余 5 个先天（聚能/召唤/传送/明灭/看破）与所有
+        普通后天道纹各占 1 页。容量计算统一走 gamedata.non_page_daowen。
         """
         skip = non_page_daowen()
         return {name: inst for name, inst in self.dao_wen.items() if name not in skip}

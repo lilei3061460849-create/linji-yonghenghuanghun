@@ -8,9 +8,8 @@ from __future__ import annotations
 
 from .. import custom_resources
 from ..events import TWISTED_TOOL_LIBRARY
-from ..gamedata import has_chosen_initial_daowen
 from ..models import (Consumable, DaoWen, DaoWenInstance, Entity, Relic,
-                      RESONANCE_CORE_NAME, can_operate_relic,
+                      RESONANCE_CORE_NAME, RESONANCE_CORE_MAX_USES, can_operate_relic,
                       is_pure_passive_relic, held_relic_entries_for)
 
 from ..action_registry import ACTION_REGISTRY
@@ -217,19 +216,14 @@ class ItemHandlersMixin:
         if next_round:
             result["result"].update(next_round)
             result["note"] = "交易仍在发现中：继续从当前候选里选择。"
-        # 开局流程：先发现遗物，再发现初始道纹。
-        # 2026-11-30（Issue #150）：原判断用已并入【聚能】的旧名【透支】；
-        # 旧名现在只是读入兼容别名，出生自带道纹已改为【聚能】，
-        # 继续按旧名判断会让开局发现永远不再触发。与 setup 侧共用同一口径。
-        if (source == "开局发现" and self.state.player is not None
-                and not has_chosen_initial_daowen(self.state.player)
-                and not self.state.pending_initial_daowen_choices):
-            discovery = self._offer_initial_daowen_discovery("开局发现")
-            if not discovery.get("success"):
-                return discovery
-            result["result"]["daowen_choices"] = discovery["choices"]
-            result["next_actions"] = ["setup_choose_initial_daowen"]
-            result["note"] = "开局遗物已选择；请从杀伐闭环的3个发现候选中显式选择1种作为初始道纹。"
+        # 2026-12-21 用户裁定：开局取消后天初始道纹 3 选 1，出生只自带【阴阳】，
+        # 选完开局遗物后照常获得 1 件 3/3 耐久的【残韵核心】（存于 state.relics）。
+        if source == "开局发现" and self.state.player is not None:
+            if self.state.resonance_core <= 0:
+                self.state.resonance_core = RESONANCE_CORE_MAX_USES
+            result["result"]["resonance_core"] = self.state.resonance_core
+            result["next_actions"] = ["setup_choose_region"]
+            result["note"] = "开局遗物已选择，残韵核心（3/3）已发放；角色道纹为出生自带的【阴阳】，可选择副本。"
         return result
 
     @ACTION_REGISTRY.action("discard_discovered_relic", group="items")

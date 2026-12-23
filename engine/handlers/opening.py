@@ -10,8 +10,8 @@ import math
 
 from ..effect_context import make_context
 from ..models import Entity
-from .setup import (handle_setup_attributes, handle_setup_choose_initial_daowen,
-                    handle_setup_choose_region, handle_setup_choose_resonance)
+from .setup import (handle_setup_attributes, handle_setup_choose_region,
+                    handle_setup_choose_resonance)
 
 from ..action_registry import ACTION_REGISTRY
 
@@ -30,10 +30,6 @@ class OpeningHandlersMixin:
     @ACTION_REGISTRY.action("setup_choose_resonance", group="opening")
     def _action_setup_choose_resonance(self, params: dict) -> dict:
         return handle_setup_choose_resonance(self, params)
-
-    @ACTION_REGISTRY.action("setup_choose_initial_daowen", group="opening")
-    def _action_setup_choose_initial_daowen(self, params: dict) -> dict:
-        return handle_setup_choose_initial_daowen(self, params)
 
     @ACTION_REGISTRY.action("resolve_redemption", group="opening")
     def _action_resolve_redemption(self, params: dict) -> dict:

@@ -494,9 +494,9 @@ class TacticalAI:
         out = []
         budget = self.mana_budget()
         for name, inst in sorted(self.player.dao_wen.items()):
-            if (name == "封印" and self.player.entity_type == "轮回者"
+            if (name == "穿梭" and self.player.entity_type == "轮回者"
                     and any(spell.name == "镇魔印" for spell in (self.player.spells or []))):
-                # 已定义【镇魔印】后，【封印】由法术的自身回合结束流程结算，
+                # 已定义【镇魔印】后，【穿梭】（原【封印】）由法术的自身回合结束流程结算，
                 # 避免 AI 将同一道纹重复作为主动出手。
                 continue
             if name in self.blocked_daowen_names:

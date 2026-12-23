@@ -262,6 +262,19 @@ class MonsterPhaseMixin:
                                          if _enough_status_options(option)]
                         if not legal_targets:
                             continue
+                    _creation_receiver_required = ("勾魂",)
+                    if effective_name in _creation_receiver_required:
+                        # 场上须有可接收道纹的其它[造物]且目标持有道纹（与 use_daowen 扣费前校验同口径）。
+                        everyone = self.state.get_all_player_side() + self.state.get_all_enemy_side()
+                        legal_targets = [
+                            opt for opt in legal_targets
+                            if refs[opt["ref"]].dao_wen and any(
+                                e is not refs[opt["ref"]] and e.treated_as_creation()
+                                for e in everyone
+                            )
+                        ]
+                        if not legal_targets:
+                            continue
                     preview_calc = DaoWenEngine.resolve(
                         effective_name, effective_x, target=preview_target, caster=monster)
                     if not self._monster_can_pay_calc_cost(monster, preview_calc):

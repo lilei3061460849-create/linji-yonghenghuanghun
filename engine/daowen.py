@@ -427,17 +427,21 @@ class DaoWenEngine:
 
     
     @staticmethod
-    def calculate_fengyin(x: int, target: Entity = None) -> dict:
-        """封印X：支付：异变X，使一个[目标]延后X回合再入场。
+    def calculate_chuansuo(x: int, target: Entity = None) -> dict:
+        """穿梭X：支付：异变X。使[目标]于X回合后进入战场。
+
+        2026-12-21 用户裁定：原【封印】改名为【穿梭】（普通后天道纹，不进 6 先天），
+        效果与代价不变。旧名【封印】不再注册、不加 LEGACY_DAOWEN_ALIASES（提交旧名报未持有）。
+        内部暂离机制字段（sealed_relics / delay_monster_reentry / is_sealed_away 等）保持不变。
 
         目标由"只限怪物"放开为**任意目标**——敌人、[朋友]、
-        [员工]、造物、敌对轮回者，以及施法者自己都可以被封印。
+        [员工]、造物、敌对轮回者，以及施法者自己都可以被送往暂离。
         暂离的语义不变：从场上摘走，X 回合后的[回始]回到它原本所在的阵营与位置
         （见 GameState.detach_from_field / reattach_to_field）。
         """
         target_name = target.name if target is not None else "未选定目标"
         return {
-            "dao_wen": "封印",
+            "dao_wen": "穿梭",
             "x": x,
             "cost_type": CostType.MUTATION.value,
             "cost_mutation": x,
@@ -760,30 +764,60 @@ class DaoWenEngine:
         }
 
     @staticmethod
-    def calculate_taoli(x: int, target: Entity = None,
-                        enemy_top_mana_limit: int = 0) -> dict:
-        """逃离X（先天道纹）：支付：法力X。使[目标]获得X层逃离。
+    def calculate_chuansong(x: int, target: Entity = None,
+                            enemy_top_mana_limit: int = 0) -> dict:
+        """传送X（先天道纹）：支付法力X。使[目标]获得X层脱离进度（可累计保留）。
 
-        2026-12-07 用户裁定（Issue #150）：
-          * 所有脱离战斗统一为这条道纹的发动流程，**旧独立「逃跑」行动入口删除**；
-            【血翼／烬翼·立刻逃跑】的遗物效果仍照旧直接脱战（内部辅助函数保留）。
-          * 层数判定：逃离层数 ≥ 敌方法限 − 目标法限 时立刻脱离本场战斗。
+        2026-12-21 用户裁定：【逃离】改名为【传送】，仍为先天道纹之一（6 先天之一）；
+        出生不自带【传送】（出生只自带【阴阳】），需经局外【学习】习得，习得后占 1 页。
+        内部层数字段仍为 `escape_layers`（沿用原层数脱战机制，不另立第二套）：
+          * 层数判定：层数 ≥ 敌方法限 − 目标法限 时立刻脱离本场战斗。
             敌方法限取敌方侧存活单位的最高[法限]（无存活敌方按 0）；
             差值为负或零时门槛为 0 → 任意正的X都满足，立即脱离。
-          * 层数用之不尽的余量保留在实体上（`escape_layers`），未达门槛时
-            不脱离、层数累计，下次发动可继续叠加。
-          * X 是层数而非法力倍率：支付法力X 换 X 层。
-          * `enemy_top_mana_limit` 是发动时的计算快照；效果结算仍从当前战斗状态重算门槛。
+          * 层数未达门槛时保留累计，下次发动可继续叠加。
         """
         target_name = target.name if target is not None else "未选定目标"
         return {
-            "dao_wen": "逃离",
+            "dao_wen": "传送",
             "x": x,
             "cost_type": CostType.MANA.value,
             "cost": x,
             "escape_layers": x,
             "enemy_top_mana_limit": max(0, int(enemy_top_mana_limit or 0)),
-            "summary": f"支付：法力{x}，使{target_name}获得{x}层逃离",
+            "summary": f"支付法力{x}，使{target_name}获得{x}层脱离进度",
+        }
+
+    @staticmethod
+    def calculate_gedang(x: int) -> dict:
+        """格挡X（普通后天道纹）：支付条文待用户给出原话。效果条文待用户给出原话。
+
+        2026-12-21 用户裁定已确认的身份与分类：【格挡】是普通后天道纹（不是先天、
+        不占出生免费页），存放在 `dao_wen`、经 `use_daowen` 发动。
+        用户原话中的具体支付公式与格挡额度在会话压缩时缺失，此处**不编造数值**，
+        仅完成 87 道纹注册表中的合法注册与分类；待用户补发原话后替换本函数。
+        """
+        return {
+            "dao_wen": "格挡",
+            "x": x,
+            "summary": "格挡（普通后天道纹）：具体支付与效果条文待用户给出原话确认",
+            "pending_ruling_text": True,
+        }
+
+    @staticmethod
+    def calculate_kanpo(x: int) -> dict:
+        """看破X（先天道纹）：支付条文待用户给出原话。效果条文待用户给出原话。
+
+        2026-12-21 用户裁定已确认的身份与分类：【看破】是 6 个先天道纹之一，
+        出生**不**自带（出生只自带【阴阳】），可经局外【学习】习得并占 1 页。
+        用户原话中的具体支付公式与看破效果在会话压缩时缺失，此处**不编造数值**，
+        仅完成 87 道纹注册表中的合法注册与学习资格；待用户补发原话后替换本函数。
+        （与历史废稿 A13「看破、预测闪避后追加禁闪」非同一机制——闪避早已废止。）
+        """
+        return {
+            "dao_wen": "看破",
+            "x": x,
+            "summary": "看破（先天道纹）：具体支付与效果条文待用户给出原话确认",
+            "pending_ruling_text": True,
         }
     
 
@@ -1418,7 +1452,9 @@ class DaoWenEngine:
         cls._register_static("锻造", cls.calculate_duanzao, category="无")
         cls._register_static("涌潮", cls.calculate_yongchao, category="无", requires_target=True, inputs=("target",))
         cls._register_static("迟滞", cls.calculate_chizhi, category="无", requires_target=True, inputs=("target",))
-        cls._register_static("封印", cls.calculate_fengyin, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("穿梭", cls.calculate_chuansuo, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("格挡", cls.calculate_gedang, category="无")
+        cls._register_static("看破", cls.calculate_kanpo, category="无")
         cls._register_static("怜悯", cls.calculate_lianmin, category="无", requires_target=True, inputs=("target", "blocked_type"))
         cls._register_static("全力", cls.calculate_quanli, category="无", requires_target=True, inputs=("target",))
         cls._register_static("强化", cls.calculate_qianghua, category="无", requires_target=True, inputs=("target",))
@@ -1432,7 +1468,7 @@ class DaoWenEngine:
         cls._register_static("必中", cls.calculate_bizhong, category="无", requires_target=True, inputs=("target",))
         cls._register_static("弱化", cls.calculate_ruhua, category="无", requires_target=True, inputs=("target",))
         cls._register_static("破碎", cls.calculate_posui, category="无", requires_target=True, inputs=("target",))
-        cls._register_static("逃离", cls.calculate_taoli, category="无", requires_target=True, inputs=("target", "enemy_top_mana_limit"))
+        cls._register_static("传送", cls.calculate_chuansong, category="无", requires_target=True, inputs=("target", "enemy_top_mana_limit"))
         cls._register_static("压迫", cls.calculate_yapo, category="无", requires_target=True, inputs=("target",))
         cls._register_static("变形", cls.calculate_bianxing, category="无", requires_target=True, inputs=("target", "identity"))
         cls._register_static("坏死", cls.calculate_huaisi, category="无", requires_target=True, inputs=("target",))
@@ -1667,12 +1703,12 @@ class ResonanceEngine:
             ("杀伐", "转换", "脆弱"), ("再生", "转换", "破碎"),
             ("杀伐", "曲解", "破碎"), ("再生", "曲解", "脆弱"),
         ],
-        # 【篡改】与【封印】再次调换（继 2026-11-07 互换后
-        # 改回）——四面体二含【封印】、四面体四含【篡改】，效果条文不变。
+        # 2026-12-21 用户裁定：【封印】改名为【穿梭】（普通后天道纹），
+        # 仍在通用四面体二原位置，与操纵/束缚/迟滞保持原 K4 双向边关系。
         "通用四面体二": [
-            ("操纵", "反转", "束缚"), ("迟滞", "反转", "封印"),
-            ("操纵", "转换", "迟滞"), ("束缚", "转换", "封印"),
-            ("操纵", "曲解", "封印"), ("束缚", "曲解", "迟滞"),
+            ("操纵", "反转", "束缚"), ("迟滞", "反转", "穿梭"),
+            ("操纵", "转换", "迟滞"), ("束缚", "转换", "穿梭"),
+            ("操纵", "曲解", "穿梭"), ("束缚", "曲解", "迟滞"),
         ],
         # 2026-12-07 用户裁定：原【全速】改名为【破碎】并迁入通用四面体一
         # （顶替升为先天道纹的【庇护】）。四面体三的第四个位置**留空待补**——
@@ -1829,7 +1865,7 @@ class ResonanceEngine:
 
         每条登记边 (src, 类型, dst) 正反两向都可用：正向 src→dst、反向 dst→src，
         支付：同种残韵、同样一次。同一个源道纹在同一个残韵类型上可能通向**两个**
-        相邻节点（例：【杀伐】的【反转】同时通向【再生】与【封印】），此时
+        相邻节点（例：【杀伐】的【反转】同时通向【再生】与【破碎】），此时
         `find_transformation` 不替调用方挑，必须由发动者显式指定走哪一条。
         """
         seen: set = set()

@@ -12,7 +12,7 @@ from ..action_registry import ACTION_REGISTRY
 from ..daowen import DaoWenEngine, ResonanceEngine
 from ..enums import CombatSubphase, GamePhase
 from ..effect_context import make_context
-from ..gamedata import learnability_error
+from ..gamedata import learnability_error, INNATE_LEARNED_CARD_META
 from ..models import DaoWen, DaoWenInstance
 
 
@@ -63,10 +63,10 @@ class DaowenHandlersMixin:
 
         name = params.get("daowen_name", "")
         x = params.get("x", 1)
-        # 2026-12-13 裁定：【束缚】只禁止发动先天道纹，不禁止后天道纹。
+        # 2026-12-21 裁定：【束缚】禁止发动全部 6 个先天道纹（INNATE_DAOWEN），普通后天（含化力/庇护）不禁。
         if actor.has_status("束缚"):
-            from ..gamedata import BIRTH_DAOWEN
-            if name in BIRTH_DAOWEN:
+            from ..gamedata import INNATE_DAOWEN
+            if name in INNATE_DAOWEN:
                 return {"success": False, "error": f"{actor.name}受【束缚】影响，无法发动先天道纹【{name}】"}
         if name == "唤潮":
             return self._action_tidecall(params, actor)
@@ -75,9 +75,10 @@ class DaowenHandlersMixin:
         target_name = params.get("target", "")
         target_ref = params.get("target_ref", "")
 
-        # 【逃离】的不可离场情形在**支付之前**拒绝：最终死斗与【不离】下发动它
-        # 不可能达成任何结果，收法力等于设陷阱。判定实现只有一份（CombatEngine）。
-        if name == "逃离":
+        # 【传送】（原【逃离】，2026-12-21 改名）的不可离场情形在**支付之前**拒绝：
+        # 最终死斗与【不离】下发动它不可能达成任何结果，收法力等于设陷阱。
+        # 判定实现只有一份（CombatEngine._escape_blocked_reason）。
+        if name == "传送":
             blocked = self.combat._escape_blocked_reason()
             if blocked:
                 return {"success": False, "error": blocked}
@@ -995,12 +996,16 @@ class DaowenHandlersMixin:
             return {"success": False, "error": f"接收者【{recipient}】不存在或已离场"}
         if name in target.dao_wen:
             return {"success": False, "error": f"【{target.name}】已经拥有道纹【{name}】"}
-        # 页额度只数后天道纹：先天道纹出生自带、不占死者之页（2026-12-01 用户裁定）。
+        # 页额度排除唯一免费出生牌【阴阳】；学来的其余先天各占1页（2026-12-21 用户裁定）。
         if len(target.acquired_daowen) >= target.daowen_capacity:
             return {"success": False,
                     "error": f"【{target.name}】死者之页承载已满，当前道纹额度{target.daowen_capacity}种"}
+        cost_type, cost_formula, effect_formula = INNATE_LEARNED_CARD_META.get(
+            name, ("消耗", "X", ""))
         target.dao_wen[name] = DaoWenInstance(
-            DaoWen(name=name, formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
+            DaoWen(name=name, formula=f"{name}X", cost_type=cost_type,
+                   cost_formula=cost_formula, effect_formula=effect_formula),
+            x_free=True)
         pending.remove(name)
         return {"success": True, "action": "分配学习道纹",
                 "result": {"daowen": name, "recipient": target.name,
@@ -1039,7 +1044,7 @@ class DaowenHandlersMixin:
         if len(player.acquired_daowen) >= cap:
             return {"success": False,
                     "error": (f"死者之页承载不足：当前最多允许{cap}种道纹"
-                              f"（四类共用{player.load_capacity}张死者之页），已持有后天道纹{len(player.acquired_daowen)}种；"
+                              f"（四类共用{player.load_capacity}张死者之页），已占用页数{len(player.acquired_daowen)}种；"
                               f"本组发现保留，腾出额度后可重试")}
         player.dao_wen[choice] = DaoWenInstance(DaoWen(
             name=choice, formula="", cost_type="消耗",

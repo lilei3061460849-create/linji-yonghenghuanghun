@@ -1,19 +1,17 @@
-"""衍生道纹：母本道纹 → 单途径收益置换的事实源与计算接口。
+"""普通后天道纹（原衍生池 10 牌）的单途径汇率与计算接口，以及自定义衍生索引。
 
-（【衍生道纹】核心规则）：
+2026-12-21 用户裁定：连击、虚耗、断脉、买命、冲击、呼唤、燃命、折年、疯长、自愈
+这 10 张牌改为**普通后天道纹**（不再属于衍生类别）：
+- 存放在角色的 ``dao_wen`` 中、各占 1 张死者之页；
+- 通过普通 ``use_daowen`` 按原有费用与原有效果发动；
+- 不再进入静态衍生发现池（``pool_of`` 只列自定义衍生）；
+- 具体后天获取途径／双向关系网边集按用户后续给出的边表原话接入（不自行补位）。
 
-    母本道纹 → 支付残韵核心耐久1 + 属性点2 →
-    从该母本的衍生道纹池中【发现】一种衍生道纹获取。
-
-- 每个衍生道纹独立占用 1 张死者之页；不满意可重新支付属性点2刷新选项。
-- 衍生道纹严格受限于母本道纹的法则领域，不可跨界产生其它道纹的法则效果；
-  本质是法则内部的收益置换：改支付途径，或牺牲灵活性／安全性／适用性，
-  换更高数值汇率或特殊机制。
-- 多途径道纹一律收成**一条途径**；其余途径同效果的道纹全部改为衍生道纹。
-
-本模块是「衍生关系 + 单途径汇率」唯一事实源；《规则正文》抄录条文，
-`DaoWenEngine` 从这里生成计算函数，`sim/gen_daowen_index.py` 从这里生成索引小节，
-`engine/gamedata.py` 从这里把衍生道纹踢出学习／残韵／开局发现池。
+本模块保留这 10 张牌的 ``DerivativeSpec`` 与 ``calculation``／``calculator_for``
+公式实现，作为唯一计算事实源供 ``DaoWenEngine`` 注册与呼唤造物结算复用。
+同时，自定义资源系统（``custom_resources.py``）动态声明的衍生道纹仍登记在
+``_CUSTOM_DERIVATIVE_PARENTS`` 中——``is_derivative(name)`` **只**对这些动态
+自定义衍生返回 True。
 """
 from __future__ import annotations
 
@@ -136,7 +134,9 @@ DERIVATIVE_SPECS: tuple[DerivativeSpec, ...] = (
 )
 
 BY_NAME: dict[str, DerivativeSpec] = {spec.name: spec for spec in DERIVATIVE_SPECS}
+# 原衍生池的 10 张普通后天牌名集合（不是衍生分类；供注册与文档引用）。
 DERIVED_DAOWEN: frozenset[str] = frozenset(BY_NAME)
+# 历史规格表中的母本参考名（仅作原 10 牌费用/领域资料参考，不代表它们是衍生类别或衍生池母本）。
 DERIVATIVE_PARENTS: tuple[str, ...] = tuple(dict.fromkeys(spec.parent for spec in DERIVATIVE_SPECS))
 
 # 运行期自定义衍生道纹：名称 → 所选非衍生母本。声明由 custom_resources 管理，
@@ -173,36 +173,30 @@ DERIVATIVE_ALIASES: dict[str, str] = {
 
 
 def is_derivative(name: str) -> bool:
-    return name in BY_NAME or name in _CUSTOM_DERIVATIVE_PARENTS
+    """是否属于「衍生」类别：只认运行期动态注册的自定义衍生，原 10 牌是普通后天。"""
+    return name in _CUSTOM_DERIVATIVE_PARENTS
 
 
 def parent_of(name: str) -> str | None:
-    spec = BY_NAME.get(name)
-    return spec.parent if spec else _CUSTOM_DERIVATIVE_PARENTS.get(name)
+    """衍生类别道纹所属母本（只认动态自定义衍生；原 10 牌是普通后天，返回 None）。"""
+    return _CUSTOM_DERIVATIVE_PARENTS.get(name)
 
 
 def pool_of(parent: str) -> tuple[str, ...]:
-    """母本的「衍生发现」池（静态条目在前，自定义条目按名称稳定排序）。
-
-    """
-    static = tuple(spec.name for spec in DERIVATIVE_SPECS
-                   if spec.parent == parent and spec.discoverable)
-    custom = tuple(sorted(name for name, base in _CUSTOM_DERIVATIVE_PARENTS.items()
-                          if base == parent))
-    return static + custom
+    """自定义衍生池（原静态 10 牌已是普通后天，不在任何静态衍生发现池）。"""
+    return tuple(sorted(name for name, base in _CUSTOM_DERIVATIVE_PARENTS.items()
+                        if base == parent))
 
 
 def all_derivatives_of(parent: str) -> tuple[str, ...]:
-    """该母本的全部衍生道纹（含不走衍生发现的攻击行动入口）。"""
-    static = tuple(spec.name for spec in DERIVATIVE_SPECS if spec.parent == parent)
-    custom = tuple(sorted(name for name, base in _CUSTOM_DERIVATIVE_PARENTS.items()
-                          if base == parent))
-    return static + custom
+    """该母本名下的自定义衍生道纹（原静态 10 牌已退出衍生类别）。"""
+    return tuple(sorted(name for name, base in _CUSTOM_DERIVATIVE_PARENTS.items()
+                        if base == parent))
 
 
 def known_parents() -> tuple[str, ...]:
-    custom = tuple(sorted(set(_CUSTOM_DERIVATIVE_PARENTS.values()) - set(DERIVATIVE_PARENTS)))
-    return DERIVATIVE_PARENTS + custom
+    """当前拥有自定义衍生池的母本列表（供局内衍生行动列出可选母本）。"""
+    return tuple(sorted(set(_CUSTOM_DERIVATIVE_PARENTS.values())))
 
 
 def spec_of(name: str) -> DerivativeSpec:
@@ -271,7 +265,7 @@ def calculation(name: str, x: int, target=None) -> dict:
         if type(x) is not int or x < 0:
             raise ValueError(f"{name}X必须是非负整数")
         return {
-            "dao_wen": name, "x": x, "derivative_of": spec.parent,
+            "dao_wen": name, "x": x,
             "summon_creations": spec.effect_amount(x),
             "creation_mana_limit": 1, "creation_blood_limit": 6,
             "summary": spec.effect_text.replace("X", str(x)),
@@ -284,7 +278,6 @@ def calculation(name: str, x: int, target=None) -> dict:
         "x": x,
         "cost_type": cost_type,
         cost_key: amount,
-        "derivative_of": spec.parent,
     }
     kind = spec.effect_kind
     assert kind in _EFFECT_FIELDS, f"衍生道纹{name}的效果种类非法：{kind}"
