@@ -85,10 +85,8 @@ def test_daowen_registry_every_daowen_has_positive_cost_channel():
         if "cost_choices" in inspect.signature(fn).parameters:
             kw["cost_choices"]=[{"type":"血限"}]
         calc = DaoWenEngine.resolve(name, 1, **kw)
-        if calc.get("pending_ruling_text"):
-            # 【格挡】【看破】按裁定 calc 仅返回 pending_ruling_text=True，等用户原话裁定。
-            assert name in ("格挡", "看破")
-            continue
+        # 2026-12-21：格挡/看破已按用户原话定稿（均支付法力X），无 pending_ruling_text 豁免。
+        assert not calc.get("pending_ruling_text"), f"{name}仍挂占位标记"
         amounts = [(k, calc[k]) for k in COST_AMOUNT_KEYS if k in calc]
         if name == "呼唤":
             assert not amounts and calc["summon_creations"]

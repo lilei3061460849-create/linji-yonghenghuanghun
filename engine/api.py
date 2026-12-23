@@ -312,6 +312,23 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "available_actions": self.get_available_actions(),
         }
 
+    def get_visible_values(self, character) -> dict:
+        """查询角色当前通过【看破】能看到的场上所有数值（持续X期间有效）。
+
+        ``character`` 接受 ``Entity`` 实例、``runtime_id`` 或角色名；未持有有效【看破】状态
+        （含看破持续X到期之后）返回空字典 ``{}``。不改变 ``get_state()`` 与 ``execute_action()``
+        既有的完整战斗事实返回口径（后台审计与 AI 决策架构保持不变）。
+        """
+        viewer = character if isinstance(character, Entity) else None
+        if viewer is None:
+            pool = self.state.get_all_player_side() + self.state.get_all_enemy_side()
+            viewer = next(
+                (e for e in pool
+                 if e is not None and (e.runtime_id == character or e.name == character)),
+                None,
+            )
+        return self.combat.visible_values_for(viewer) if viewer is not None else {}
+
     # ==================== 角色性格特征 ====================
     # 原则"先射箭，后画靶"：创建时不预设人格，只由实际行为逐渐推断；命零即清除。
     # 详见 engine/personality.py。性格只是行为倾向参考，绝不构成对决策的强制规则。

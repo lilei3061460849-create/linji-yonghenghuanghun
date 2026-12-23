@@ -616,7 +616,68 @@ class DaowenEffectMixin:
                     redemption = self.check_redemption(entity)
                     if redemption:
                         effects.append(redemption)
+        if "格挡" in expired:
+            # 【格挡X】持续1到期：只逆向移除本效果授予且尚未被伤害吸收的剩余格挡。
+            # 已吸收部分在 take_damage 中从 _gedang_shield_remaining 扣减过，不重复扣；
+            # min(..., entity.shield) 保证扣到0为止、绝不动其它来源的格挡或生命。
+            tracked = max(0, int(getattr(entity, "_gedang_shield_remaining", 0)))
+            removed = min(tracked, max(0, int(entity.shield)))
+            if removed > 0:
+                entity.shield = int(entity.shield) - removed
+            entity._gedang_shield_remaining = 0
+            effects.append({"type": "gedang_expired", "entity": entity.name,
+                            "shield_removed": removed, "shield_after": entity.shield})
         return effects
+
+    def visible_values_for(self, viewer) -> dict:
+        """【看破】数值可见性出口：viewer 持有有效【看破】状态时，可看到场上所有数值。
+
+        返回 {runtime_id: 数值快照}，只装数值面：生命/血限、法力/法限、格挡、属性点/假属性点、
+        出手（总额/已用）、异变层数、代价层数、累计回复、各道纹当前 X 值（``daowen_values``，
+        普通 ``to_dict`` 只给名字不给 X）与冷却、各状态数值与剩余回合、遗物耐久/进度等。
+        未持有有效【看破】状态（未发动、已到期或已移除）时返回空字典。
+        与既有架构一致：引擎 ``execute_action`` / ``get_state`` 的后台完整事实不删减，
+        死斗前台战报的叙事过滤仍由 ``duel_perspective`` 负责。
+        """
+        if viewer is None or not viewer.has_status("看破"):
+            return {}
+        entities = (self.state.get_all_player_side() + self.state.get_all_enemy_side())
+        visible: dict = {}
+        for entity in entities:
+            if entity is None:
+                continue
+            visible[entity.runtime_id] = {
+                "name": entity.name,
+                "current_hp": entity.current_hp,
+                "blood_limit": ("∞" if entity.has_status("无限血限") else entity.blood_limit),
+                "current_mana": entity.current_mana,
+                "mana_limit": ("∞" if entity.has_status("无限法限") else entity.mana_limit),
+                "shield": entity.shield,
+                "action_count": entity.action_count,
+                "actions_used_this_round": entity.actions_used_this_round,
+                "attribute_points": entity.attribute_points,
+                "fake_attribute_points": entity.fake_attribute_points,
+                "mutation_count": entity.mutation_count,
+                "total_healed": entity.total_healed,
+                "hp_ratio": round(entity.hp_ratio, 2),
+                "reversible_cost_layers": dict(getattr(entity, "reversible_cost_layers", {}) or {}),
+                "lethal_counters": {k: list(v) for k, v in entity.lethal_counters().items()},
+                "daowen_values": {k: inst.x_value for k, inst in entity.dao_wen.items()},
+                "daowen_cooldowns": {
+                    k: int(getattr(v, "cooldown_remaining", 0))
+                    for k, v in entity.dao_wen.items()
+                },
+                "status_values": [
+                    {"name": s.name, "value": s.value, "remaining_rounds": s.remaining_rounds}
+                    for s in entity.status_effects if not s.is_expired
+                ],
+                "relic_durability": [
+                    {"name": r.name, "current_uses": r.current_uses, "max_uses": r.max_uses,
+                     "progress": r.progress}
+                    for r in (getattr(entity, "relics", None) or [])
+                ],
+            }
+        return visible
 
     @staticmethod
     def consume_tamper(actor, rule):
@@ -1662,6 +1723,30 @@ class DaowenEffectMixin:
             elif target_effect_allowed(target):
                 s = calc["target_shield"]; target.gain_shield(s)
                 result["effects"].append({"type": "shield", "target": target.name, "amount": s})
+        if "timed_shield" in calc:
+            # 【格挡X】：套用现有格挡（gain_shield 进入共享盾池、1:1 抵消普通【伤害】），
+            # 区别仅在于带持续1（持续1按目标自己的回合结束递减，见 _settle_daowen_status_expiry）。
+            # 波及分支沿用数值平分规则（_divide_flat 向上取整），状态也只挂在实际分到盾的目标上。
+            shield_total = max(0, int(calc["timed_shield"]))
+            shield_duration = int(calc.get("shield_duration", 1))
+            grant_targets = wave_status_targets if has_wave_targets else [target]
+            pieces = (self._divide_flat(shield_total, len(grant_targets))
+                      if len(grant_targets) > 1 else [shield_total])
+            for grantee, amount in zip(grant_targets, pieces):
+                if grantee is None or not grantee.is_alive or not target_effect_allowed(grantee):
+                    continue
+                if amount <= 0:
+                    continue
+                grantee.gain_shield(amount)
+                grantee._gedang_shield_remaining = (
+                    max(0, int(getattr(grantee, "_gedang_shield_remaining", 0))) + amount)
+                grantee.add_status(self._daowen_status(
+                    daowen_order=daowen_order, name="格挡",
+                    remaining_rounds=shield_duration, value=amount, source=caster.name))
+                result["effects"].append({
+                    "type": "shield", "target": grantee.name, "amount": amount,
+                    "duration": shield_duration, "source": "格挡",
+                })
         if "negate_charges" in calc:
             negate_targets = wave_status_targets if has_wave_targets else [target]
             pieces = (self._divide_flat(calc["negate_charges"], len(negate_targets))

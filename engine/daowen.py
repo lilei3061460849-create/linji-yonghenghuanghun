@@ -788,36 +788,56 @@ class DaoWenEngine:
         }
 
     @staticmethod
-    def calculate_gedang(x: int) -> dict:
-        """格挡X（普通后天道纹）：支付条文待用户给出原话。效果条文待用户给出原话。
+    def calculate_gedang(x: int, target: Entity = None) -> dict:
+        """格挡X：支付法力X。使[目标]获得X点格挡，持续1。
 
-        2026-12-21 用户裁定已确认的身份与分类：【格挡】是普通后天道纹（不是先天、
-        不占出生免费页），存放在 `dao_wen`、经 `use_daowen` 发动。
-        用户原话中的具体支付公式与格挡额度在会话压缩时缺失，此处**不编造数值**，
-        仅完成 87 道纹注册表中的合法注册与分类；待用户补发原话后替换本函数。
+        2026-12-21 用户裁定原话：「支付法力X，就套用现有的格挡效果呀，只是加了一个
+        持续 1 的持续时间而已」。
+        - 身份不变：普通后天道纹（不是先天；唯一不占页的出生牌是【阴阳】），出生不自带，
+          不能经局外【学习】获得，也不在【典当】15 项发现池内。
+        - 现有格挡效果即基础定义（规则正文·格挡）：消耗 `entity.shield` 抵消等量【伤害】，
+          不吸收【代价】与「无视格挡」伤害，持有量无上限（走统一 `gain_shield`）。
+        - 「只是加了一个持续 1 的持续时间」：在目标身上挂 `remaining_rounds=1` 的格挡状态，
+          持续1按目标自己的回合结束递减（规则正文：持续X）；到期只逆向清除本效果授予且
+          尚未被吸收的部分（_gedang_shield_remaining 记账），不动其它来源的格挡。
         """
+        target_name = target.name if target is not None else "未选定目标"
         return {
             "dao_wen": "格挡",
             "x": x,
-            "summary": "格挡（普通后天道纹）：具体支付与效果条文待用户给出原话确认",
-            "pending_ruling_text": True,
+            "cost_type": CostType.MANA.value,
+            "cost": x,
+            "timed_shield": x,
+            "shield_duration": 1,
+            "target_name": target_name,
+            "summary": f"支付法力{x}，使{target_name}获得{x}点格挡，持续1",
         }
 
     @staticmethod
-    def calculate_kanpo(x: int) -> dict:
-        """看破X（先天道纹）：支付条文待用户给出原话。效果条文待用户给出原话。
+    def calculate_kanpo(x: int, target: Entity = None) -> dict:
+        """看破X：支付：法力X。目标可以看到所有数值，持续X。
 
-        2026-12-21 用户裁定已确认的身份与分类：【看破】是 6 个先天道纹之一，
-        出生**不**自带（出生只自带【阴阳】），可经局外【学习】习得并占 1 页。
-        用户原话中的具体支付公式与看破效果在会话压缩时缺失，此处**不编造数值**，
-        仅完成 87 道纹注册表中的合法注册与学习资格；待用户补发原话后替换本函数。
-        （与历史废稿 A13「看破、预测闪避后追加禁闪」非同一机制——闪避早已废止。）
+        2026-12-21 用户裁定原话：「支付：法力X，目标可以看到所有数值，持续 X」。
+        - 【看破】是 6 个先天道纹之一；出生**不**自带（出生只自带【阴阳】），
+          可经局外【学习】习得（学习获得后占 1 张死者之页）。
+        - 状态名固定为 `看破`（不可用「洞察」——「洞察」已被回蓝机制占用）。
+          持续X按目标自己的回合结束递减（规则正文：持续X）。
+        - 「看到所有数值」由 CombatEngine.visible_values_for / GameEngine.get_visible_values
+          提供持续期间的全员完整数值快照（生命/血限、法力/法限、格挡、出手、道纹当前X与冷却、
+          状态数值与回合、代价层数、遗物耐久等）；
+          引擎 `execute_action` / `get_state` 的战斗完整事实与死斗前台战报过滤（duel_perspective）
+          按既有架构口径保留，不在引擎内封堵。
+        - （与历史废稿 A13「看破、预测闪避后追加禁闪」非同一机制——闪避早已废止。）
         """
+        target_name = target.name if target is not None else "未选定目标"
         return {
             "dao_wen": "看破",
             "x": x,
-            "summary": "看破（先天道纹）：具体支付与效果条文待用户给出原话确认",
-            "pending_ruling_text": True,
+            "cost_type": CostType.MANA.value,
+            "cost": x,
+            "duration": x,
+            "target_name": target_name,
+            "summary": f"支付：法力{x}，使{target_name}可以看到所有数值，持续{x}",
         }
     
 
@@ -1453,8 +1473,8 @@ class DaoWenEngine:
         cls._register_static("涌潮", cls.calculate_yongchao, category="无", requires_target=True, inputs=("target",))
         cls._register_static("迟滞", cls.calculate_chizhi, category="无", requires_target=True, inputs=("target",))
         cls._register_static("穿梭", cls.calculate_chuansuo, category="无", requires_target=True, inputs=("target",))
-        cls._register_static("格挡", cls.calculate_gedang, category="无")
-        cls._register_static("看破", cls.calculate_kanpo, category="无")
+        cls._register_static("格挡", cls.calculate_gedang, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("看破", cls.calculate_kanpo, category="无", requires_target=True, inputs=("target",))
         cls._register_static("怜悯", cls.calculate_lianmin, category="无", requires_target=True, inputs=("target", "blocked_type"))
         cls._register_static("全力", cls.calculate_quanli, category="无", requires_target=True, inputs=("target",))
         cls._register_static("强化", cls.calculate_qianghua, category="无", requires_target=True, inputs=("target",))

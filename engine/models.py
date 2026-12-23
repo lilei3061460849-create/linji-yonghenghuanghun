@@ -1771,11 +1771,16 @@ class Entity:
         
         remaining = amount
         shield_before = self.shield
+        # 限时格挡（【格挡X】）账本：共用 self.shield 承伤，但记录其中属于本次限时效果
+        # 且尚未被吸收的额度，供持续1到期时精确回滚；异常回滚时与 shield 一并还原。
+        gedang_shield_before = max(0, int(getattr(self, "_gedang_shield_remaining", 0)))
         try:
             # 格挡抵消（代价类型的伤害不被格挡抵消；"无视格挡"为【贯穿】等效果，同样跳过格挡）
             if self.shield > 0 and damage_type not in ("代价", "无视格挡"):
                 absorbed = min(self.shield, remaining)
                 self.shield -= absorbed
+                if gedang_shield_before > 0:
+                    self._gedang_shield_remaining = max(0, gedang_shield_before - absorbed)
                 remaining -= absorbed
                 detail["shield_absorbed"] = absorbed
 
@@ -1815,6 +1820,7 @@ class Entity:
             # 状态执行/数值校验失败时，尚未扣血；把此前吸收的护盾一并回滚，
             # 不留下半次结算已消耗防御资源的状态。
             self.shield = shield_before
+            self._gedang_shield_remaining = gedang_shield_before
             raise
 
         if self.is_alive and self.has_status("不死"):
@@ -1977,8 +1983,9 @@ class Entity:
         return self.shield
     
     def clear_shield(self):
-        """清空格挡（回终）"""
+        """清空格挡（[战终]统一清除）"""
         self.shield = 0
+        self._gedang_shield_remaining = 0
     
     def mana_cost(self, amount: int) -> int:
         """返回实际法力支出；愤怒状态与贪婪的偏爱均使正数消耗减半、向上取整。"""
