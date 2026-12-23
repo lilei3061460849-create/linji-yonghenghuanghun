@@ -109,7 +109,7 @@ def test_mechanics_digest_covers_daowen_relics_spells_and_regions():
     daowen, relics = bodies["全道纹索引.md"], bodies["物品索引.md"]
     spells, regions = bodies["法术索引.md"], bodies["副本索引.md"]
 
-    for marker in ("杀伐：支付：法力X。", "封印：支付：异变X", "聚能：支付2X次出手。", "变形：支付：法力X。"):
+    for marker in ("杀伐：支付：法力X。", "穿梭：支付：异变X", "聚能：支付2X次出手。", "变形：支付：法力X。"):
         assert marker in daowen, marker
     for name in ("不死", "出土", "篡改", "催化", "净化", "流动", "遗忘"):
         assert f"{name}：" in daowen, "已实装效果不能因所属副本尚未开放而被摘要丢弃"
@@ -121,7 +121,7 @@ def test_mechanics_digest_covers_daowen_relics_spells_and_regions():
         assert marker in relics, marker
     assert "???" not in relics and "占位" not in relics
 
-    for marker in ("先发制人：所需道纹 杀伐", "镇魔印：所需道纹 封印", "血炼周天："):
+    for marker in ("先发制人：所需道纹 杀伐", "镇魔印：所需道纹 穿梭", "血炼周天："):
         assert marker in spells, marker
     assert "真理：支付：冷却2场。提出X句陈述，要求[目标]逐句言明真理；任一句被DM判定为说谎，目标立即命零。" in daowen
     assert "无法开口" not in daowen, "旧禁言描述不得重新进入派生上下文"

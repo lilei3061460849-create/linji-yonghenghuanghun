@@ -2,7 +2,7 @@
 import pytest
 
 from engine.daowen import DaoWenEngine
-from engine.gamedata import INNATE_DAOWEN
+from engine.gamedata import BIRTH_DAOWEN
 from tests.test_resource_daowen import _cast, _engine, _give
 
 
@@ -22,7 +22,7 @@ def test_panel_scales_with_x_and_costs_mana_only():
     assert beast.entity_type == "造物"                      # 与【呼唤】【招魂】同类落地
     assert (beast.mana_limit, beast.current_mana) == (0, 0)
     assert (beast.blood_limit, beast.current_hp) == (12, 12)
-    assert set(beast.dao_wen) == set(INNATE_DAOWEN)  # 2026-12-09：【太极】已删除
+    assert set(beast.dao_wen) == set(BIRTH_DAOWEN)  # 2026-12-21：造物出生只自带【阴阳】
     assert p.current_mana == 96                               # 法力2X
     assert p.actions_used_this_round == 0                     # 0 出手（2026-12-02）
     assert r["calculation"]["summary"].startswith("支付：4法力")

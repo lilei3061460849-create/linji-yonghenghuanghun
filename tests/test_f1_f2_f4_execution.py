@@ -120,9 +120,10 @@ def test_zengzhi_pending_void_on_escape():
         "use_daowen", {"daowen_name": "增殖", "x": 1, "target_ref": "enemy:0"})["success"]
     assert "zengzhi_pending" not in engine.state.event_modifiers
     assert engine.execute_action("skip", {"actor_ref": "enemy:0"})["success"]
-    _grant(engine, ["逃离"])          # 夹具清空过道纹：补回先天【逃离】
+    _grant(engine, ["传送"])          # 2026-12-21：逃离改名为先天【传送】；夹具注入
+    engine.state.player.current_mana = max(engine.state.player.current_mana, 5)
     esc = engine.execute_action("use_daowen",
-                                {"daowen_name": "逃离", "x": 1, "target_ref": "player:0"})
+                                {"daowen_name": "传送", "x": 1, "target_ref": "player:0"})
     assert esc["success"], esc
     assert "zengzhi_pending" not in engine.state.event_modifiers
 
@@ -233,16 +234,15 @@ def test_nixingzhe_grant_is_idempotent_for_birth_daowen():
     e = GameEngine(db_path="/tmp/test_f2_nixingzhe.db", rng_seed=1)
     e.execute_action("setup_attributes", {
         "name": "贾凡", "blood_points": 11,  "mana_points": 6})
-    # only_prefer=False：这个用例要看「出生自带道纹」本身，
-    # 不能被夹具的"只保留偏好道纹"旁路清掉【聚能】。
     finish_initial_daowen(e, only_prefer=False)
     e.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     e.execute_action("setup_choose_region", {"region": "龙心谷"})
     e.state.phase = "pre_battle"
     e.event_pool.current = "逆行者"
-    # 【聚能】出生自带（见 engine/gamedata.py::BIRTH_DAOWEN），
-    # 因此「接过余火」对任何角色都走"已掌握 → 10[属性点]"这一支；
-    # 旧口径断言的【透支】已被并入【聚能】，不能再要求授予一个旧名。
+    # 2026-12-21：聚能是先天道纹但出生不自带；预先授予【聚能】以专测
+    # 「逆行者·接过余火」的"已掌握 → 10[属性点]"幂等分支。
+    engine_grant = "聚能"
+    e._grant_named_daowen(e.state.player, engine_grant)
     assert "聚能" in e.state.player.dao_wen
     hp0 = e.state.player.current_hp
     attribute_points0 = e.state.attribute_points
@@ -260,8 +260,9 @@ def test_zhenhun_nail_shackles_and_optional_zero_mana():
     engine = _setup()
     engine.state.consumables = [Consumable("镇魂铁钉", "束缚", 3, 3)]
     m = _add_monster(engine)
-    # 让靶怪显式持有一个先天道纹与一个后天道纹，用于区分束缚口径。
+    # 让靶怪显式持有先天【召唤】与后天【化力】【杀伐】（2026-12-21：化力为普通后天）。
     from engine.models import DaoWen, DaoWenInstance
+    m.dao_wen["召唤"] = DaoWenInstance(DaoWen(name="召唤", formula="召唤X", cost_type="消耗", cost_formula="2X", effect_formula=""), x_value=1)
     if "化力" not in m.dao_wen:
         m.dao_wen["化力"] = DaoWenInstance(DaoWen(name="化力", formula="化力X", cost_type="消耗", cost_formula="X", effect_formula=""), x_value=1)
     if "杀伐" not in m.dao_wen:
@@ -276,7 +277,7 @@ def test_zhenhun_nail_shackles_and_optional_zero_mana():
     engine.state.duel_turn = "opponent_side"  # 交替出手：轮到怪物侧才能提交它的道纹
     blocked_innate = engine.execute_action("use_daowen", {
         "actor_ref": f"enemy:{engine.state.enemies.index(m)}",
-        "daowen_name": "化力", "x": 1, "target_ref": "player:0"})
+        "daowen_name": "召唤", "x": 1, "target_ref": "player:0"})
     assert blocked_innate["success"] is False and "束缚" in blocked_innate["error"]
     # 后天道纹不受束缚限制（2026-12-13 裁定）。这里不要求杀伐最终成功（可能因其他条件失败），
     # 只要求失败原因不是束缚。

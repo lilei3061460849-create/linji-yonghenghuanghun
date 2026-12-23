@@ -80,6 +80,9 @@ def test_hostile_defaults_to_player(tmp_path):
     # 2026-10-25：【减速】遗物化，HOSTILE 样本改用【弱化】
     m = _monster_with("攻击怪", {"杀伐": 2, "勾魂": 2, "弱化": 2})
     e.state.enemies.append(m)
+    # 2026-11-08 勾魂重做需场上有其它【造物】接收道纹才进入怪物可发动列表；
+    # 玩家自身持有【阴阳】【杀伐】（可转移目标道纹）。
+    e.state.friends.append(Entity("尸傀", "造物", blood_limit=30, current_hp=30))
     for name in ("杀伐", "勾魂", "弱化"):
         opt, actor = _prepared_option(e, name)
         assert pick_monster_daowen_target(e, actor["actor_ref"], opt) == "player:0", name

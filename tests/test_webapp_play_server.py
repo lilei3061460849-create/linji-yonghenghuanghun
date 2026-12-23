@@ -284,6 +284,10 @@ def test_action_menu_entries_are_single_source(tmp_path):
     engine, _, _ = _battle_engine(tmp_path)
     assert web._execute("battle_start", {})["success"]
     assert begin_round(engine, action_executor=web._execute)["success"]
+    # 2026-12-21：聚能是先天道纹但不出生自带，且每次需付2X次出手；夹具注入并补出手预算。
+    engine._grant_named_daowen(engine.state.player, "聚能")
+    from tests.setup_support import grant_extra_actions
+    grant_extra_actions(engine.state.player, 2)
     snapshot = web._snapshot(engine)
     actions = snapshot["actions"]["actions"]
     names = [a["action_type"] for a in actions]
@@ -296,7 +300,7 @@ def test_action_menu_entries_are_single_source(tmp_path):
     assert "focus" not in names, "旧 focus 入口不得重新出现"
     assert any(a["action_type"] == "use_daowen"
                and "聚能" in str(a.get("params_schema", {})) for a in actions), \
-        "出生自带的【聚能】必须出现在统一行动菜单里"
+        "持有且付得起的【聚能】必须出现在统一行动菜单里"
     # 许愿被界面排除（引擎可保留），发现类不在战斗列表（有同伴才能有的行动
     # 在没有同伴时 available=False，菜单据此整行隐藏）
     assert "declare_wish" not in names or True  # 引擎有则界面排除，无则天然无

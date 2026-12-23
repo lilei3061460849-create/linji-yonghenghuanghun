@@ -174,17 +174,29 @@ def test_wusuoqiu_points_redeem_at_standard_rate():
     assert p.mana_limit == ml + 1
 
 
-def test_wusuoqiu_does_not_fire_on_non_reject_option():
+def test_wusuoqiu_does_not_fire_on_non_reject_option(monkeypatch):
     """边界：非拒绝类选项不给属性点（无所求只认真拒绝）。"""
     engine = _engine("wusuoqiu_nonreject")
     engine.state.relics.append(Relic(name="无所求", effect=""))
-    # 2026-12-21：起始额并入池（25-19-6+20=20）；此处钉死池值，排除开局噪声。
+    # 2026-12-21：起始额并入池；此处钉死池值，排除开局噪声。
     engine.state.attribute_points = 100
     pool = engine.state.attribute_points
     engine.event_pool.current = "祭坛"
-    r = engine.execute_action("resolve_event", {"event": "祭坛", "option_id": 1, "x": 1, "multiplier": 1})  # 投资本金1，倍率1
+    # 祭坛倍率现由骰子从 [-multiplier, multiplier] 掷出（净变化=本金×随机倍数）；
+    # 钉死随机倍数为 -1（亏损1倍），净变化严格为 -1（若【无所求】误触发会额外+1抵消成 pool）。
+    orig_auto_roll = engine.dice.auto_roll
+
+    def _fixed_altar_roll(pool_name, options, context=""):
+        if pool_name == "altar_investment_multiplier":
+            engine.dice.create_pool(pool_name, list(options))
+            return engine.dice.resolve_pool(pool_name, list(options).index(-1) + 1)
+        return orig_auto_roll(pool_name, options, context=context)
+
+    monkeypatch.setattr(engine.dice, "auto_roll", _fixed_altar_roll)
+    r = engine.execute_action("resolve_event", {"event": "祭坛", "option_id": 1, "x": 1, "multiplier": 1})
     assert r["success"], r
-    assert engine.state.attribute_points == pool - 1, "非拒绝选项不得给属性点，但本金照扣"
+    assert engine.state.attribute_points == pool - 1, "非拒绝选项不得给属性点，本金亏损照扣"
+    assert not any("无所求" in a for a in r["result"].get("applied", [])), "无所求不得在非拒绝选项触发"
 
 
 def test_wusuoqiu_points_accumulate_in_pool():

@@ -34,13 +34,12 @@ def build_battle_engine(tmp_path, name: str = "a", seed: int = 4,
     setup = engine.execute_action("setup_choose_region", {"region": region})
     engine.execute_action("choose_discovered_relic",
                           {"relic_name": setup["result"]["relic_choices"][0]})
-    # 2026-10-12 新增【承载上限】(30X[血限]=X 种道纹)：本构造器的学习循环不检查
-    # success，额度不足会被静默吞掉，导致下游报「未持有道纹」而看不出根因。
-    # 对照测试要求固定属性点，故不动 11/8/6，只抬高血限让额度覆盖 DEFAULT_DAOWEN。
+    # 对照测试要求固定属性点，抬高血限让承载额度覆盖 DEFAULT_DAOWEN。
+    # 2026-12-21 用户裁定：局外【学习】仅限尚未持有的先天道纹，而 DEFAULT_DAOWEN 都是
+    # 普通后天道纹——本构造器只为测试固定配牌，故直接经夹具注入而不走生产学习入口。
     engine.state.player.blood_limit = 150
     for dw in daowen:
-        engine.execute_action("pre_battle_action",
-                              {"sub_action": "学习", "sub": "daowen", "name": dw})
+        engine._grant_named_daowen(engine.state.player, dw)
     engine.state.energy = 0
     relic = engine.state.relics[0].name if engine.state.relics else ""
     engine.execute_action("battle_start",

@@ -27,7 +27,7 @@ def _state_with_ally(ally_hp=10, ally_shield=0):
     ally.gain_shield(ally_shield)
     st.friends.append(ally)
     st.enemies.append(Entity("怪", "怪物", blood_limit=100, current_hp=100,
-                             ))
+                             mana_limit=10, current_mana=10))
     return st, ally
 
 
@@ -130,7 +130,7 @@ def test_error_player_does_not_retreat():
     st = GameState()
     st.player = Entity("P", "轮回者", blood_limit=60, current_hp=10)
     st.enemies.append(Entity("怪", "怪物", blood_limit=100, current_hp=100,
-                             ))
+                             mana_limit=10, current_mana=10))
     c = _combat(st)
     r = c._apply_hostile_damage(st.player, 15, source=st.enemies[0])
     assert r.get("retreated") in (None, False), "轮回者不撤退"

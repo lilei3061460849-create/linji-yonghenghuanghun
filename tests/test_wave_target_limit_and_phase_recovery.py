@@ -235,7 +235,7 @@ def test_wave_marks_exactly_x_targets(tmp_path):
     e = _engine(tmp_path)
     _full_setup(e)
     other = Entity("石背熊", "怪物", blood_limit=100, current_hp=100,
-                   )
+                   mana_limit=10, current_mana=10)
     lizard = _magma_lizard()
     _dw(lizard, "波及", 2)  # 构造 候选4 > X=2
     _controlled_combat(e, [lizard, other])

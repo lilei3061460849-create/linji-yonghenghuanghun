@@ -56,8 +56,10 @@ class TestStructure20261108:
     def test_registry_count_and_current_names(self):
         names = set(DaoWenEngine.list_all())
         # 2026-11-09 衍生改名并删除【竭伐】/【伪伐】，增加【冲击】；
-        # 2026-12 道纹裁定删除招架/太极/赦免/贿赂及【搏命】，现行注册数为85。
-        assert len(names) == 85
+        # 2026-12-21：在85基础上，封印→穿梭、逃离→传送（仍87-2+2），新增【格挡】【看破】→ 87。
+        assert len(names) == 87
+        assert {"格挡", "看破", "穿梭", "传送"} <= names
+        assert "封印" not in names and "逃离" not in names
         for n in ("脆弱", "连击", "虚耗", "断脉", "买命", "冲击",
                   "燃命", "折年"):
             assert n in names
@@ -90,9 +92,10 @@ class TestStructure20261108:
     def test_generic_swap_back(self):
         t2 = ResonanceEngine.CLOSED_LOOPS["通用四面体二"]
         t4 = ResonanceEngine.CLOSED_LOOPS["通用四面体四"]
-        assert {n for a, _, b in t2 for n in (a, b)} == {"操纵", "束缚", "迟滞", "封印"}
+        assert {n for a, _, b in t2 for n in (a, b)} == {"操纵", "束缚", "迟滞", "穿梭"}
         assert {n for a, _, b in t4 for n in (a, b)} == {"必中", "飞行", "压迫", "篡改"}
-        assert "封印" in SHAFA_LOOP_DAOWEN and "篡改" not in SHAFA_LOOP_DAOWEN
+        assert "穿梭" in SHAFA_LOOP_DAOWEN and "封印" not in SHAFA_LOOP_DAOWEN
+        assert "篡改" not in SHAFA_LOOP_DAOWEN
 
     def test_gouhun_new_formula(self):
         calc = DaoWenEngine.resolve("勾魂", 2)

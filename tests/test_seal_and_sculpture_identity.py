@@ -1,6 +1,6 @@
-"""封印延迟回场；雕塑按连续两个回终的法力判定。
+"""穿梭延迟回场（原【封印】道纹机制）；雕塑按连续两个回终的法力判定。
 
-封印X：支付异变X，使一个目标延后X回合再入场；暂离不是死亡或永久离场。
+穿梭X：支付异变X，使一个目标延后X回合再入场；暂离不是死亡或永久离场。
 
 封印的目标由"只限怪物"放开为**任意目标**（含[朋友]/[员工]/
 造物/敌对轮回者，以及施法者自己）。回场一律回原阵营原下标。
@@ -18,7 +18,7 @@ from engine.combat import CombatEngine
 from engine.dice import DiceEngine
 from engine.models import DaoWen, DaoWenInstance, Entity, GameState, StatusEffect
 from tests.monster_phase_support import resolve_monster_phase
-from engine.gamedata import INNATE_DAOWEN
+from engine.gamedata import BIRTH_DAOWEN
 
 
 def _engine(suffix):
@@ -32,8 +32,9 @@ def _engine(suffix):
     engine.state.phase = "in_combat"
     engine.state.combat_subphase = "await_round_start"
     p = engine.state.player
-    p.dao_wen["封印"] = DaoWenInstance(
-        DaoWen(name="封印", formula="", cost_type="消耗", cost_formula="10X", effect_formula=""))
+    p.dao_wen["穿梭"] = DaoWenInstance(
+        DaoWen(name="穿梭", formula="", cost_type="异变", cost_formula="X", effect_formula=""),
+        x_value=1)
     p.current_mana = 40
     p.mana_limit = 40
     return engine
@@ -56,7 +57,7 @@ def test_seal_delays_one_monster_and_reenters_on_scheduled_round():
     engine.state.enemies.extend([a, b])
     begin_round(engine)  # R1
     mana = engine.state.player.current_mana
-    r = engine.execute_action("use_daowen", {"daowen_name": "封印", "x": 2, "target": "怪甲"})
+    r = engine.execute_action("use_daowen", {"daowen_name": "穿梭", "x": 2, "target": "怪甲"})
     assert r["success"], r
     assert engine.state.player.current_mana == mana  # 封印是异变代价，不消耗法力
     assert engine.state.player.mutation_count == 2
@@ -101,7 +102,7 @@ def test_seal_accepts_any_living_on_field_target():
     other = _monster("占位怪")
     engine.state.enemies.extend([foe, other])
     begin_round(engine)
-    r = engine.execute_action("use_daowen", {"daowen_name": "封印", "x": 1, "target": foe.name})
+    r = engine.execute_action("use_daowen", {"daowen_name": "穿梭", "x": 1, "target": foe.name})
     assert r["success"], r
     seal = next(e for e in r["execution"]["effects"] if e["type"] == "seal")
     assert seal["target"] == "敌对轮回者"
@@ -124,7 +125,7 @@ def test_seal_on_a_friend_returns_them_to_the_friend_slot_not_enemies():
                 )
     engine.state.friends.extend([f0, f1])
     begin_round(engine)  # R1
-    r = engine.execute_action("use_daowen", {"daowen_name": "封印", "x": 1, "target": "甲友"})
+    r = engine.execute_action("use_daowen", {"daowen_name": "穿梭", "x": 1, "target": "甲友"})
     assert r["success"], r
     seal = next(e for e in r["execution"]["effects"] if e["type"] == "seal")
     assert seal["home"] == "friends" and seal["index"] == 0
@@ -155,7 +156,7 @@ def test_seal_on_self_removes_the_player_from_play_without_counting_as_a_loss():
     foe = _monster("对手怪")
     engine.state.enemies.append(foe)
 
-    r = engine.execute_action("use_daowen", {"daowen_name": "封印", "x": 2,
+    r = engine.execute_action("use_daowen", {"daowen_name": "穿梭", "x": 2,
                                              "target": player.name})
     assert r["success"], r
     assert engine.state.is_sealed_away(player)
@@ -168,7 +169,7 @@ def test_seal_on_self_removes_the_player_from_play_without_counting_as_a_loss():
     assert "player:0" not in refs, "暂离的玩家不能被选为目标"
     assert player not in engine.state.get_all_player_side(), "暂离的玩家不在场上"
     assert not engine.combat.can_act(player), "暂离的玩家不能出手"
-    assert engine.execute_action("use_daowen", {"daowen_name": "封印", "x": 1,
+    assert engine.execute_action("use_daowen", {"daowen_name": "穿梭", "x": 1,
                                                 "target": "对手怪"})["success"] is False, \
         "被自己封印后不能再靠默认 actor=player 绕开校验发动道纹"
 
@@ -199,7 +200,7 @@ def test_seal_still_refuses_units_that_are_not_on_the_field():
     gone = _monster("已离场怪")
     gone.depart_battle("逃跑")
     engine.state.enemies.append(gone)
-    r = engine.execute_action("use_daowen", {"daowen_name": "封印", "x": 1, "target": gone.name})
+    r = engine.execute_action("use_daowen", {"daowen_name": "穿梭", "x": 1, "target": gone.name})
     assert not r["success"], r
     assert "离场" in r["error"], r["error"]
     assert engine.state.player.mutation_count == 0, "被拒不能付代价"
@@ -211,7 +212,7 @@ def test_seal_delayed_monster_is_not_an_alt_victory_or_shardless_removal():
     monster = _monster("回场怪", hp=80)
     engine.state.enemies.append(monster)
     begin_round(engine)
-    r = engine.execute_action("use_daowen", {"daowen_name": "封印", "x": 1, "target": monster.name})
+    r = engine.execute_action("use_daowen", {"daowen_name": "穿梭", "x": 1, "target": monster.name})
     assert r["success"], r
     assert engine.state.player.mutation_count == 1
     assert not engine.state.battle_won()
@@ -238,15 +239,17 @@ def test_sealing_a_target_removes_it_from_later_monster_choices():
     """
     engine = _engine("seal_phase_target_drift")
     sealer = _monster("封手", hp=42, atk=1, power=1)
-    sealer.dao_wen["封印"] = DaoWenInstance(
-        DaoWen(name="封印", formula="", cost_type="异变", cost_formula="X",
-               effect_formula=""), x_value=1, x_free=False)
     attacker = _monster("石背熊", hp=42, atk=1, power=7)
-    # 2026-11-01：出生自带【透支】总能支付（生命/血限/枯竭/速度），"无合法行动"不复存在；
-    # 本用例验的是封印后无可提交行动，故先摘掉两只怪的透支。
+    # 封手只持【穿梭】（异变代价）；另一只怪持【杀伐】（付法力代价），封前两者都有可选行动。
     for _m in (sealer, attacker):
-        for _innate in INNATE_DAOWEN:  # 先天道纹人人自带；本用例要「只剩后天道纹」
-            _m.dao_wen.pop(_innate, None)
+        _m.dao_wen.clear()
+        _m.mana_limit = _m.current_mana = 10
+    attacker.dao_wen["杀伐"] = DaoWenInstance(
+        DaoWen(name="杀伐", formula="杀伐X", cost_type="消耗", cost_formula="X", effect_formula=""),
+        x_value=1)
+    sealer.dao_wen["穿梭"] = DaoWenInstance(
+        DaoWen(name="穿梭", formula="", cost_type="异变", cost_formula="X",
+               effect_formula=""), x_value=1, x_free=False)
     engine.state.enemies.extend([sealer, attacker])
     assert begin_round(engine)["success"]
     hp_before = engine.state.player.current_hp
@@ -264,7 +267,7 @@ def test_sealing_a_target_removes_it_from_later_monster_choices():
     sealed = engine.execute_action("resolve_monster_phase", {
         "token": token,
         "choices": [{"actor_ref": "enemy:0",
-                     "daowen": {"name": "封印", "target_ref": "player:0",
+                     "daowen": {"name": "穿梭", "target_ref": "player:0",
                                  }}],
     })
     assert sealed["success"], sealed.get("error")
@@ -281,10 +284,12 @@ def test_sealing_a_target_removes_it_from_later_monster_choices():
     assert not blocked["success"], blocked
     assert engine.state.player.current_hp == hp_before
 
-    # 重新 prepare：封印中的玩家不再产生任何可提交的怪物行动。
+    # 重新 prepare：暂离中的玩家不再出现在任何怪物道纹的可选目标里。
     again = engine.execute_action("prepare_monster_phase", {})
     assert again["success"], again.get("error")
-    assert again["result"]["actors"] == []
+    for a in again["result"]["actors"]:
+        for o in a["daowen_options"]:
+            assert "player:0" not in {t["ref"] for t in o.get("target_options", [])}, o
 
 
 # ========================================================================

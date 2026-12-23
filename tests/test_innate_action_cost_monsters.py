@@ -9,7 +9,6 @@ from engine.models import Entity
 from tests.setup_support import grant_extra_actions
 from tests.test_resource_daowen import _give
 
-INNATE_ONLY = ("聚能", "召唤", "阴阳")
 
 
 def _engine(monster_mana=0, monster_speed=1, monster_mana_limit=10):
@@ -86,7 +85,7 @@ def test_monster_zhaohuan_costs_zero_actions():
     assert [e.name for e in engine.state.enemies if e.entity_type == "造物"] == ["甲·胚兽"]
     creation = next(e for e in engine.state.enemies if e.entity_type == "造物")
     assert (creation.mana_limit, creation.blood_limit) == (0, 12)
-    assert set(INNATE_ONLY) <= set(creation.dao_wen), "胚兽天生持有先天道纹"
+    assert set(creation.dao_wen) == {"阴阳"}, f"胚兽出生只自带【阴阳】：{list(creation.dao_wen)}"
 
     # 同一回合：召唤没花掉出手——剩余出手仍等于完整预算（2026-12-09 攻击流程删除，
     # 剩余出手只能再走一手道纹；本夹具双召唤后法力为0，场面上已无可支付的行动）。

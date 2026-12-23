@@ -43,14 +43,24 @@ def _learn(e, name):
 # ---------- 正常路径 ----------
 
 def test_common_daowen_always_learnable():
-    """正常路径：通用核心道纹不受副本门禁限制
+    """【典当】发现池保持原15项通用后天（封印→穿梭），不受副本门禁限制，但不进局外学习。
 
-    2026-12-07：【庇护】升为先天道纹（出生自带、学习池外），
-    四面体一的位置由【破碎】顶替，本用例改用 破碎/再生/脆弱。
+    2026-12-21：【学习】仅限尚未持有的先天道纹；破碎/再生/脆弱等普通后天在典当池里，
+    却不能经局外 pre_battle_action【学习】直接习得。
     """
+    from engine.daowen import DaoWenEngine
+    from engine.gamedata import learnable_daowen_pool
+    known = set(DaoWenEngine.list_all())
+    pool = learnable_daowen_pool(owned=set(), region="龙心谷", known=known)
+    assert {"破碎", "再生", "脆弱"} <= set(pool)
+    assert set(pool) == {"全力", "再生", "压迫", "弱化", "强化", "必中", "操纵", "杀伐",
+                         "束缚", "破碎", "穿梭", "篡改", "脆弱", "迟滞", "飞行"}
+    assert "封印" not in pool and "逃离" not in pool
     e = _engine("龙心谷")
     for dw in ("破碎", "再生", "脆弱"):
-        assert _learn(e, dw)["success"], f"通用道纹{dw}应可学习"
+        r = _learn(e, dw)
+        assert not r["success"]
+        assert "局外学习仅限尚未持有的先天道纹" in r["error"]
 
 
 def test_race_exclusive_daowen_are_not_learnable_from_generic_pool():
@@ -96,15 +106,24 @@ def test_wave_is_sunken_sea_exclusive():
 
 
 def test_all_seven_common_daowen_are_learnable_outside_battle():
-    """七种道纹已归入通用道纹，局外学习统一开放。
+    """2026-12-21：局外【学习】只开放玩家尚未持有的 5 个非出生先天道纹。
 
-    2026-12-07：【全速】改名【破碎】（学习池保留同名位，仍在通用道纹集合里）。
+    出生只有【阴阳】（免页）；聚能/召唤/传送/明灭/看破 经学习各占 1 张死者之页。
+    原 7 种通用后天（全力/必中/飞行/破碎/强化/弱化/压迫）不能经局外【学习】习得。
     """
+    for dw in ("聚能", "召唤", "传送", "明灭", "看破"):
+        e = _engine("龙心谷")
+        r = _learn(e, dw)
+        assert r["success"], f"先天道纹{dw}应可通过局外【学习】习得：{r.get('error')}"
+        assert dw in e.state.player.dao_wen
+        assert dw in e.state.player.acquired_daowen
+        # 再学同一个已持有先天会被判重拒绝。
+        r_dup = _learn(e, dw)
+        assert not r_dup["success"] and "已经掌握" in r_dup["error"]
     for dw in ("全力", "必中", "飞行", "破碎", "强化", "弱化", "压迫"):
         e = _engine("龙心谷")
         r = _learn(e, dw)
-        assert r["success"], f"通用道纹{dw}应可通过局外【学习】习得：{r.get('error')}"
-        assert dw in e.state.player.dao_wen
+        assert not r["success"] and "局外学习仅限尚未持有的先天道纹" in r["error"]
 
 
 def test_rejected_monster_daowen_does_not_mutate_player_state():
@@ -120,11 +139,18 @@ def test_rejected_monster_daowen_does_not_mutate_player_state():
 
 def test_first_exclusive_cannot_be_learned_directly():
     """边界：未持有任何本副本专属道纹时，不能直接学习第一个"""
-    e = _engine("龙心谷")
+    from engine.daowen import DaoWenEngine
+    from engine.gamedata import learnability_error
     e = _engine("扭曲都市")
+    # 局外【学习】只对先天开放，副本专属后天一律走局内【学习】门禁报【学习】非先天：
     r = _learn(e, "变形")
     assert not r["success"]
-    assert "残韵" in r["error"]
+    assert "局外学习仅限尚未持有的先天道纹" in r["error"]
+    # 副本专属资格本身（残韵门禁）仍保留：未持有本副本专属时须先经残韵获得。
+    known = set(DaoWenEngine.list_all())
+    error = learnability_error("变形", owned=set(), region="扭曲都市", known=known)
+    assert error and "残韵" in error
+    assert learnability_error("变形", owned={"增殖"}, region="扭曲都市", known=known) is None
 
 
 def test_rejected_learning_does_not_consume_or_change_state():
@@ -155,9 +181,14 @@ def test_gate_applies_to_every_region():
 def test_unknown_daowen_still_rejected():
     """错误输入：不存在的道纹仍应被拒绝"""
     e = _engine("龙心谷")
+    from engine.gamedata import learnability_error
     r = _learn(e, "根本不存在的道纹")
     assert not r["success"]
-    assert "未知道纹" in r["error"]
+    assert "局外学习仅限尚未持有的先天道纹" in r["error"]
+    # 【典当】发现池校验对未知注册名仍明确报「未知道纹」。
+    error = learnability_error("根本不存在的道纹", owned=set(), region="龙心谷",
+                               known={"杀伐"})
+    assert "未知道纹" in error
 
 
 def test_pools_are_disjoint():

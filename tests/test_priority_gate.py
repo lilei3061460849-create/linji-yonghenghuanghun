@@ -45,7 +45,7 @@ def _single_monster(engine: GameEngine) -> Entity:
     engine.state.friends = []
     engine.state.employees = []
     monster = Entity("靶怪", "怪物", blood_limit=40, current_hp=40,
-                     )
+                     mana_limit=10, current_mana=10)
     engine.state.enemies = [monster]
     engine.state.phase = "in_combat"
     engine.state.combat_subphase = "player_actions"
@@ -79,9 +79,9 @@ def test_multi_actor_submission_is_rejected_in_normal_battle(tmp_path):
     engine = _battle_engine(tmp_path)
     _single_monster(engine)
     engine.state.enemies.append(Entity("另一只怪", "怪物", blood_limit=40, current_hp=40,
-                                       ))
+                                       mana_limit=10, current_mana=10))
     engine.state.enemies.append(Entity("第三只怪", "怪物", blood_limit=40, current_hp=40,
-                                       ))
+                                       mana_limit=10, current_mana=10))
     hand_priority_to_enemy(engine)
     prepared = engine.execute_action("prepare_monster_phase", {})
     assert prepared["success"], prepared

@@ -65,7 +65,6 @@ def test_call_creates_x_units_without_a_resource_cost():
     for x in (1, 2, 3, 5):
         calc = DaoWenEngine.resolve("呼唤", x)
         assert not any(k.startswith("cost") for k in calc)
-        assert calc["derivative_of"] == "召唤"
         assert calc["summon_creations"] == x
         assert (calc["creation_mana_limit"], calc["creation_blood_limit"]) == (1, 6)
 
@@ -187,19 +186,26 @@ def test_all_creations_disperse_at_battle_end():
 
 
 def test_discover_from_summon_then_cast():
+    """2026-12-21：呼唤已转为普通后天，不再由【召唤】衍生；持有后走普通 use_daowen 发动。"""
+    from engine import derivatives
     engine, player, _, _ = _engine()
     del player.dao_wen["呼唤"]
-    engine.state.resonance_core = 1
-    engine.state.attribute_points = 2
-    offered = engine.execute_action("derive_daowen", {"source_daowen": "召唤"})
-    assert offered["success"], offered
-    assert offered["result"]["choices"] == ["呼唤"]
-    assert engine.execute_action("choose_derivative_daowen", {"daowen_name": "呼唤"})["success"]
-    assert player.blood_limit == 200 and player.actions_used_this_round == 0
-    assert engine.state.resonance_core == 0 and engine.state.attribute_points == 0
-    assert "呼唤" in player.acquired_daowen
-    assert _cast(engine, x=2)["success"]
+    assert derivatives.is_derivative("呼唤") is False
+    assert "呼唤" not in derivatives.pool_of("召唤")
+    # 未持有【呼唤】时不能发动；经普通后天途径持有后，不占页豁免（普通后天占1页）。
+    assert _cast(engine, x=2)["success"] is False
+    player.dao_wen["呼唤"] = DaoWenInstance(
+        DaoWen(name="呼唤", formula="", cost_type="",
+               cost_formula="", effect_formula="创造 X 个1/6造物为你而战。"),
+        x_value=0, x_free=True)
+    core_before = engine.state.resonance_core
+    ap_before = engine.state.attribute_points
+    assert _cast(engine, x=2)["success"] is True
     assert len(engine.state.temp_friends) == 2
+    assert player.blood_limit == 200 and player.actions_used_this_round == 1
+    assert engine.state.resonance_core == core_before
+    assert engine.state.attribute_points == ap_before
+    assert "呼唤" in player.acquired_daowen
 
 
 def test_legacy_name_is_read_only_not_a_second_ability():

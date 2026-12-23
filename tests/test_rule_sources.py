@@ -28,7 +28,9 @@ def test_project_rules_are_extracted_from_their_authoritative_documents():
     # 2026-12-07：【逃离】条文补进通用正文（先天道纹，条文只留通用区）→ 22。
     from engine.gamedata import INNATE_DAOWEN
     assert set(INNATE_DAOWEN) <= {row["name"] for row in facts["common_daowen"]}
-    assert len(facts["common_daowen"]) == 24
+    # 2026-12-21 用户裁定：注册表 85→87（新增【格挡】【看破】，逃离→传送、封印→穿梭改名不换数）；
+    # 原 10 张衍生池牌全部转为普通后天道纹，其定义行不再按 is_derivative 从通用正文剔除（24−0+10+格挡+看破=36）。
+    assert len(facts["common_daowen"]) == 36
     assert len(facts["dungeon_daowen"]) == 55
     # 2026-11-30（Issue #150）：法术大全补回【镇魔印】条目（引擎 SPELL_FLOWS 与
     # BUILTIN_SPELL_DAOWEN 一直有它，只有《死者之书》缺条文，本测试的下一条

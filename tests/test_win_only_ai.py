@@ -67,12 +67,14 @@ def test_win_only_pve_playout_signs():
     import shutil
     import tempfile
     from engine.api import GameEngine
-    from tests.setup_support import finish_initial_daowen
+    from tests.setup_support import finish_initial_daowen, hand_priority_to_player
     from sim.optional_actions import start_battle, start_round
 
     tmp_seal = tempfile.mktemp(suffix=".json")
     shutil.copy(os.path.join(W, "普攻武斗_69.json"), tmp_seal)
-    e = GameEngine(db_path=tempfile.mktemp(suffix=".db"), rng_seed=7,
+    # 2026-12 配方式增援下 seed 7 第1场有1只增援波次，推演清场需无待进增援；
+    # seed 42 实测怪物为无增援的孢子母体，残局收割推演稳定判胜 +1。
+    e = GameEngine(db_path=tempfile.mktemp(suffix=".db"), rng_seed=42,
                    sealed_candidate_path=tmp_seal, death_book_path=dc.CANON_BOOK)
     e.execute_action("setup_attributes", {"name": "探针", "blood_points": 3,
                                            "mana_points": 12})
@@ -83,6 +85,9 @@ def test_win_only_pve_playout_signs():
     e.state.energy = 0
     start_battle(e)
     start_round(e)
+    # 先手判定后优先权可能仍停在 opponent_side；须先把优先权交给轮回者，
+    # 否则 WinOnlyAI 推演每次 _probe 全被优先权闸门拒绝。
+    hand_priority_to_player(e)
     ai = WinOnlyAI(e)
     # 旧普攻候选已删除（2026-12-09 裁定）：伤害候选只能来自道纹（杀伐）。
     cand = next(c for c in ai._daowen_candidates() if c.get("kind") == "damage")

@@ -348,7 +348,10 @@ def test_expression_engine_rejects_code_execution():
 
 def test_custom_daowen_requires_existing_non_derived_base():
     spec = json.loads((EXAMPLES / "dao_wen_shifeng.json").read_text(encoding="utf-8"))
-    for invalid_base, expected in (("不存在", "不存在"), ("连击", "衍生道纹")):
+    from engine import derivatives
+    # 2026-12-21：连击等原衍生池 10 牌已是普通后天，不再是衍生母本禁区。
+    assert not derivatives.is_derivative("连击")
+    for invalid_base, expected in (("不存在", "不存在"),):
         invalid = dict(spec, name="试验", base_daowen=invalid_base)
         with pytest.raises(custom_resources.CustomResourceError, match=expected):
             custom_resources.register(invalid)

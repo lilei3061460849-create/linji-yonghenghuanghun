@@ -54,16 +54,16 @@ def test_bingdong_clamps_x_before_cooldown_and_pauses_existing_effects():
     _give(player, "冰冻")
     _give(target, "杀伐")
     _give(target, "飞行")
+    _give(target, "聚能")
+    _give(target, "召唤")
     player.add_status(StatusEffect("飞行", value=1, remaining_rounds=3, source="test"))
     target.add_status(StatusEffect("飞行", value=2, remaining_rounds=3, source="test"))
 
-    # 目标持有数＝出厂自带先天 + 杀伐 + 飞行。
-    # 2026-12-10：先天道纹新增【化力】【明灭】（共7个）；冷却类 X≤7，
-    # 故本用例摘掉多余先天道纹，使“超量降到持有数”仍可在 X≤7 内验证。
-    for extra in ("逃离", "明灭", "化力"):
-        target.dao_wen.pop(extra, None)
+    # 2026-12-21：BIRTH_DAOWEN 仅【阴阳】1 个（Entity 出厂自带阴阳）；此处再给目标
+    # 装配杀伐/飞行/聚能/召唤，共 5 种道纹，使“X=7 超量降到持有数 5”可在冷却类 X≤7 内验证。
     frozen_all = list(target.dao_wen)
-    expected = len(BIRTH_DAOWEN) - 3 + 2
+    expected = 5
+    assert set(frozen_all) == {"阴阳", "杀伐", "飞行", "聚能", "召唤"}
     assert len(frozen_all) == expected, frozen_all
     assert "招架" not in frozen_all
     result = _cast(engine, len(frozen_all) + 1, frozen_all)
@@ -180,11 +180,13 @@ def test_tactical_ai_submits_bingdong_choices_for_stable_target():
     _give(player, "冰冻")
     _give(target, "杀伐")
     _give(target, "再生")
+    _give(target, "聚能")
+    _give(target, "召唤")
     ai = TacticalAI(engine)
     params = ai._params("冰冻", 5, target.name)
     assert params["target_ref"] == "enemy:0"
-    # 后天优先（杀伐／再生），先天按序补足至 X=5。
-    assert params["freeze_daowen"] == ["杀伐", "再生", "聚能", "召唤", "阴阳"]
+    # 2026-12-21 出生只自带【阴阳】；补聚能/召唤后共5张，后天优先（杀伐／再生），其余补足 X=5。
+    assert params["freeze_daowen"] == ["杀伐", "再生", "阴阳", "聚能", "召唤"]
 
 
 def test_instant_spell_bingdong_uses_same_clamped_cost_and_effect():
@@ -192,6 +194,8 @@ def test_instant_spell_bingdong_uses_same_clamped_cost_and_effect():
     _give(player, "冰冻")
     _give(target, "杀伐")
     _give(target, "再生")
+    _give(target, "聚能")
+    _give(target, "召唤")  # 2026-12-21 出生仅阴阳；补足至 5 张以便 X=5 全部来自目标真实持有牌
     execution = engine.combat.build_instant_execution(
         player, "发动冰冻X于目标", target,
         [{"x": 5, "freeze_daowen": ["杀伐", "再生", "聚能", "召唤", "阴阳"], }],

@@ -8,10 +8,10 @@ from __future__ import annotations
 # 把本回合预算抬到 ≥2。下面的夹具把这两个前提补齐；测试"门禁本身"的用例传 arm=False。
 ATTACK_ACTION_COST = 2
 
-# 非玩家角色（怪物／朋友／员工／造物／造生妖怪）出厂持有：先天 4 种 ＋ 过渡口径的【太极】
-# （玩家不自带【太极】，获取途径待用户裁定）。断言"出厂持有集合"的用例统一引用这里。
-from engine.gamedata import INNATE_DAOWEN, MONSTER_DEFAULT_MARTIAL  # noqa: E402
-NONPLAYER_DEFAULT_DAOWEN = [*INNATE_DAOWEN, *MONSTER_DEFAULT_MARTIAL]
+# 非玩家角色（怪物／朋友／员工／造物／造生妖怪）2026-12-21 起出厂只自带【阴阳】（BIRTH_DAOWEN）。
+# 【太极】已于 2026-12-09 删除。断言"出厂持有集合"的用例统一引用这里。
+from engine.gamedata import BIRTH_DAOWEN, MONSTER_DEFAULT_MARTIAL  # noqa: E402
+NONPLAYER_DEFAULT_DAOWEN = [*BIRTH_DAOWEN, *MONSTER_DEFAULT_MARTIAL]
 NONPLAYER_DEFAULT_DAOWEN_SET = set(NONPLAYER_DEFAULT_DAOWEN)
 
 
@@ -77,7 +77,7 @@ def arm_all_sides(engine, *, attacks=1):
 
 
 def ensure_innate(entity):
-    """把先天道纹补齐（finish_initial_daowen 的 only_prefer 旁路会把它们一并剥掉，补回）。"""
+    """补齐出生牌【阴阳】（保留历史函数名；2026-12-21 起出生只自带【阴阳】）。"""
     from engine.models import DaoWen, DaoWenInstance
     from engine.gamedata import BIRTH_DAOWEN
     for name in BIRTH_DAOWEN:

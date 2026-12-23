@@ -8,6 +8,7 @@ from tests.test_resource_daowen import _engine, _give, _cast
 
 def test_mingmie_reduces_x_before_payment_including_legacy_durable_items():
     engine, player, target, _ = _engine()
+    _give(player, '明灭')
     target.relics = [Relic('普通')]
     target.consumables = [Consumable('储能电池', '', 2, 3)]
     result = _cast(engine, '明灭', 5, relic_names=['普通', '储能电池'])
@@ -57,6 +58,7 @@ def test_durability_effects_apply_once_across_both_containers_and_respect_owner(
 
 def test_holder_can_toggle_and_use_protected_relic_but_outsider_cannot_rust_it():
     engine, player, target, _ = _engine()
+    _give(player, '明灭')
     item = Relic('储能电池', current_uses=2, max_uses=3, enabled=False, personality='偏执', paranoia_owner_id=player.runtime_id)
     engine.state.relics = [item]
     player.current_mana = 0
@@ -73,6 +75,7 @@ def test_holder_can_toggle_and_use_protected_relic_but_outsider_cannot_rust_it()
 
 def test_mingmie_duplicate_names_only_toggle_the_selected_copy():
     engine, player, target, _ = _engine()
+    _give(player, '明灭')
     target.relics = [Relic('甲', current_uses=1, max_uses=3), Relic('甲', personality='偏执', paranoia_owner_id=target.runtime_id)]
     options = engine.combat.daowen_extra_choice_schema(player, '明灭')['relic_names']['options']['enemy:0']
     assert len(options) == 1

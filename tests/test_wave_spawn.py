@@ -27,8 +27,8 @@ from engine.api import GameEngine
 from tests.setup_support import finish_initial_daowen, hand_priority_to_enemy
 
 
-def _new_engine(db_suffix: str) -> GameEngine:
-    engine = GameEngine(db_path=f"data/test_wave_{db_suffix}.db", rng_seed=7)
+def _new_engine(db_suffix: str, seed: int = 7) -> GameEngine:
+    engine = GameEngine(db_path=f"data/test_wave_{db_suffix}.db", rng_seed=seed)
     engine.execute_action("setup_attributes", {"blood_points": 11,  "mana_points": 6})
     finish_initial_daowen(engine)
     engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
@@ -207,6 +207,8 @@ def test_battle_end_blocked_while_queue_pending():
     engine.state.current_battle = 4   # 打到第5场即可，避免第7场触发最终冠冕换掉 state
     engine.state.energy = 0
     engine.execute_action("battle_start", {})
+    # 本例只验手工登记的这只增援的战终门禁，先清空随机掷出的原生增援队列，隔离随机节奏。
+    engine.state.monster_reinforcements.clear()
     pool = engine.monster_pool["扭曲都市"]
     # 手工登记一只"排在很远回合"的增援：本例验的是战终门禁，不是随机节奏，
     # 因此直接构造前置状态（合法字段 arrive_round，见 GameState.monster_reinforcements）。
@@ -225,8 +227,9 @@ def test_battle_end_blocked_while_queue_pending():
 
 
 def test_single_monster_battle_unaffected():
-    """边界：B1（上界1）必然只出1只、无队列——上界=1 时配方不掷骰，行为与旧版逐位一致"""
-    engine = _new_engine("solo")
+    """边界：第1场配方上界 cap=2（2026-12 起下界由1抬到2），但 N 掷出 1 时仍只出1只、无队列"""
+    # 实测扭曲都市 rng_seed=2 在第1场 roll_spawn_plan 掷出 N=1、S=1、waves=[]。
+    engine = _new_engine("solo", seed=2)
     r = engine.execute_action("battle_start", {})
     assert r["draw_count"] == 1
     assert r["first_wave_count"] == 1

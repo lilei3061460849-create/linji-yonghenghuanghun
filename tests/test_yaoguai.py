@@ -115,8 +115,9 @@ def test_zaosheng_only_creates_and_generic_xiuxing_handles_growth(tmp_path):
             first.created_being_vision_range) == before
 
     # 2026-12-21 修行已删：既有妖怪的成长改经通用【学习】分配收益。
+    first.death_page_count = max(first.death_page_count, len(first.acquired_daowen) + 2)
     known = set(first.dao_wen)
-    learnable = [n for n in ("庇护", "脆弱", "束缚", "饥饿", "扭曲")
+    learnable = [n for n in ("聚能", "召唤", "传送", "明灭", "看破")
                  if n not in known]
     grown = engine.execute_action("pre_battle_action", {
         "sub_action": "学习", "tier": 1, "names": learnable[:1],

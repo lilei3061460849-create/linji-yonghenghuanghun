@@ -50,14 +50,17 @@ def test_learning_two_daowen_applies_all_names(tmp_path):
     # 而夹具 11/8/6 → [血限]66 只有 2 种额度。抬到 90 得 3 种额度；只改本条、
     # 不动共享夹具，因为「休整」额度按血限百分比计，别处断言依赖 [血限]66。
     engine.state.player.blood_limit = 90
-    # 开局仅持【杀伐】，一次学习 再生/破碎 两个通用核心道纹。
-    # 2026-12-07：【庇护】升先天（学习池外），四面体一的位置由【破碎】顶替。
+    # 2026-12-21：局外学习只限尚未持有的先天道纹（开局只持出生【阴阳】与夹具牌）。
+    for n in ("聚能", "召唤"):
+        engine.state.player.dao_wen.pop(n, None)
+    before_pages = engine.state.player.pages_used
     r = engine.execute_action("pre_battle_action", {
         "sub_action": "学习", "sub": "daowen", "tier": 2,
-        "names": ["再生", "破碎"],
+        "names": ["聚能", "召唤"],
     })
     assert r["success"], r.get("error")
-    assert {"再生", "破碎"} <= set(engine.state.player.dao_wen)
+    assert {"聚能", "召唤"} <= set(engine.state.player.dao_wen)
+    assert engine.state.player.pages_used == before_pages + 2, "经学习获得的先天各占 1 页"
 
 
 def test_spell_learning_sub_is_retired_but_daowen_still_works(tmp_path):

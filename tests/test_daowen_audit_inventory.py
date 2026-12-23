@@ -267,9 +267,14 @@ class DaoWenAuditInventoryTests(unittest.TestCase):
         self.assertNotIn('### 分裂\n', index)
         entry = index.split('### 呼唤\n', 1)[1].split('### ', 1)[0]
         self.assertIn('呼唤 X：创造 X 个1/6造物为你而战。', entry)
-        self.assertIn('母本【召唤】', entry)
-        self.assertEqual(derivatives.parent_of('呼唤'), '召唤')
-        self.assertIn('呼唤', derivatives.pool_of('召唤'))
+        # 2026-12-21：呼唤转为普通后天（原衍生池牌），索引保留「原母本参考」注记；
+        # 运行时 is_derivative/parent_of/pool_of 只认动态自定义衍生。
+        self.assertIn('分类：后天', entry)
+        self.assertIn('来源：通用后天（原衍生池 10 牌）', entry)
+        self.assertIn('原母本参考：【召唤】', entry)
+        self.assertFalse(derivatives.is_derivative('呼唤'))
+        self.assertIsNone(derivatives.parent_of('呼唤'))
+        self.assertNotIn('呼唤', derivatives.pool_of('召唤'))
         self.assertNotIn('分裂', DaoWenEngine.list_all())
         self.assertTrue(next(r for r in self.rows if r['name'] == '呼唤')['runtime'])
 

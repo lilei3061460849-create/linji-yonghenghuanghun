@@ -7,8 +7,8 @@ from engine.api import GameEngine
 from engine.daowen import DaoWenEngine, ResonanceEngine
 from engine.enums import RESOURCE_TYPES, SPECIAL_COST_TYPES, normalize_payment_type
 from engine.gamedata import (
-    REGION_EXCLUSIVE_DAOWEN, UNIMPLEMENTED_DAOWEN,
-    UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN, learnability_error,
+    REGION_EXCLUSIVE_DAOWEN, UNIMPLEMENTED_DAOWEN, INNATE_DAOWEN,
+    UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN, learnability_error, daowen_classification,
 )
 from engine.models import DaoWen, DaoWenInstance, Entity, StatusEffect
 from tests.setup_support import grant_extra_actions
@@ -71,15 +71,16 @@ def _share(first, second, rounds=3):
 
 
 
-def test_juneng_is_innate_for_every_role_including_creations_and_touzhi_is_legacy_alias():
-    """先天＝任何角色天生就有（2026-12-02 用户裁定）：[造物]同样持有【聚能】。"""
+def test_juneng_is_innate_but_not_granted_at_birth_and_touzhi_is_legacy_alias():
+    """2026-12-21：聚能仍是先天类别，但出生只自带【阴阳】；旧名【透支】仍只作读入别名。"""
     player = Entity("轮回者", "轮回者", blood_limit=20, current_hp=20)
     monster = Entity("怪物", "怪物", blood_limit=20, current_hp=20)
     creation = Entity("造物", "造物", blood_limit=20, current_hp=20)
 
-    assert "聚能" in player.dao_wen and "透支" not in player.dao_wen
-    assert "聚能" in monster.dao_wen and "透支" not in monster.dao_wen
-    assert "聚能" in creation.dao_wen and "透支" not in creation.dao_wen
+    assert "聚能" in INNATE_DAOWEN and daowen_classification("聚能") == "先天"
+    for role in (player, monster, creation):
+        assert "聚能" not in role.dao_wen and "透支" not in role.dao_wen
+        assert set(role.dao_wen) == {"阴阳"}
     assert DaoWen(name="透支", formula="", cost_type="",
                   cost_formula="", effect_formula="").name == "聚能"
 

@@ -166,6 +166,9 @@ def test_monster_cast_without_target_is_rejected(tmp_path):
     p = e.state.player
     m = _monster_with("勾魂使者", {"勾魂": 2})
     e.state.enemies.append(m)
+    # 2026-11-08 勾魂重做后须场上有可接收道纹的其它【造物】才会出现在可发动列表；
+    # 玩家持有【阴阳/杀伐】提供可转移道纹。
+    e.state.friends.append(Entity("尸傀", "造物", blood_limit=30, current_hp=30))
     e.combat.reset_monster_activation()
     e.state.phase = "in_combat"
     e.state.combat_subphase = "player_actions"

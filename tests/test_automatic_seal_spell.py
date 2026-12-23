@@ -1,4 +1,4 @@
-"""以【封印】为核心的自定义施法回归测试。"""
+"""以【穿梭】（原封印道纹机制）为前置的「镇魔印」自动施法回归测试。"""
 from __future__ import annotations
 
 import os
@@ -23,8 +23,9 @@ def _engine():
     assert result["success"], result
     finish_initial_daowen(e)
     p = e.state.player
-    p.dao_wen["封印"] = DaoWenInstance(
-        DaoWen(name="封印", formula="", cost_type="异变", cost_formula="X", effect_formula=""))
+    p.dao_wen["穿梭"] = DaoWenInstance(
+        DaoWen(name="穿梭", formula="", cost_type="异变", cost_formula="X", effect_formula=""),
+        x_value=1)
     e.state.current_region = "龙心谷"
     e.state.phase = "in_combat"
     e.state.combat_subphase = "await_round_start"
@@ -49,10 +50,10 @@ def test_seal_does_not_grant_a_spell_by_itself():
     assert e.state.player.spells == []
     e.state.combat_subphase = "player_actions"
     actions = e._get_combat_actions()
-    seal_actions = [a for a in actions["actions"]
-                    if a.get("action_type") == "use_daowen"
-                    and a.get("params_schema", {}).get("daowen_name") == "封印"]
-    assert seal_actions, "仅持有道纹时，封印仍应作为普通道纹候选；不能凭空多出法术"
+    shuttle_actions = [a for a in actions["actions"]
+                       if a.get("action_type") == "use_daowen"
+                       and a.get("params_schema", {}).get("daowen_name") == "穿梭"]
+    assert shuttle_actions, "持有【穿梭】时，穿梭应作为普通道纹候选；不能凭空多出法术"
 
 
 def test_defined_seal_spell_triggers_at_own_turn_end():

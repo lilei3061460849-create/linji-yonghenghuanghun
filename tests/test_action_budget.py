@@ -61,11 +61,10 @@ def _new_engine(db_suffix: str, speed_points: int = 8) -> GameEngine:
     # 本夹具只测基础1出手，清空随机遗物以隔离其他被动效果。
     engine.state.relics.clear()
     engine.state.player.current_mana = 999
-    # 2026-12-07：【逃离】是先天道纹，但本夹具在开局会清空玩家道纹（只留发现的1种），
-    # 这里显式补回一条，使「道纹走 1 次出手」的断言可独立验证。
-    if "逃离" not in engine.state.player.dao_wen:
-        _give_daowen(engine.state.player, "逃离")
-        engine.state.player.dao_wen["逃离"].x_free = True
+    # 2026-12-21：脱离道纹现由【传送】承载（非出生牌）；本夹具在开局会只留1种后天，
+    # 这里显式补回一条【传送】，使「道纹走 1 次出手」的断言可独立验证。
+    engine.state.player.dao_wen.pop("逃离", None)
+    engine._grant_named_daowen(engine.state.player, "传送")
     # 2026-12-09：finish_initial_daowen 的 only_prefer 会清掉先天道纹；补回【阴阳】，
     # 使「出手预算」断言有一个真实可发动的 1 手行动（攻击入口已删除）。
     if "阴阳" not in engine.state.player.dao_wen:
@@ -237,7 +236,7 @@ def test_failed_target_lookup_does_not_consume_budget():
 # ========================================================================
 
 def test_escape_daowen_rejected_when_action_budget_is_exhausted():
-    """错误输入：出手耗尽后【逃离】必须被拒绝（且不扣法力、不加层数）"""
+    """错误输入：出手耗尽后【传送】脱离必须被拒绝（且不扣法力、不加层数）"""
     engine = _new_engine("wit_escape_budget")   # 固定2次出手
     player = engine.state.player
     for _ in range(player.action_count):        # 用光全部出手
@@ -245,11 +244,11 @@ def test_escape_daowen_rejected_when_action_budget_is_exhausted():
     # 本用例只关心"出手耗尽后被拒"；把优先权交回玩家，
     # 否则交替出手门禁会先拒绝（那条错误来自另一条规则，不属本用例）。
     engine.state.duel_turn = "player_side"
-    assert "逃离" in player.dao_wen               # 先天道纹：出生自带
+    assert "传送" in player.dao_wen               # 夹具显式授予的脱离道纹
     used_before = player.actions_used_this_round
     mana_before = player.current_mana
     r = engine.execute_action("use_daowen",
-                              {"daowen_name": "逃离", "x": 1, "target_ref": "player:0"})
+                              {"daowen_name": "传送", "x": 1, "target_ref": "player:0"})
     assert r["success"] is False
     assert "出手已用完" in r["error"] or "无法出手" in r["error"], r["error"]
     assert player.actions_used_this_round == used_before
@@ -257,7 +256,7 @@ def test_escape_daowen_rejected_when_action_budget_is_exhausted():
 
 
 def test_escape_daowen_pays_mana_and_needs_one_action():
-    """【逃离】支付法力X、占 1 次出手；层数不足门槛时不脱离，层数保留累计。"""
+    """【传送】脱离支付法力X、占 1 次出手；层数不足门槛时不脱离，层数保留累计。"""
     engine = _new_engine("escape_daowen")
     player = engine.state.player
     enemy = engine.state.enemies[0]
@@ -265,7 +264,7 @@ def test_escape_daowen_pays_mana_and_needs_one_action():
     used_before = player.actions_used_this_round
     mana_before = player.current_mana
     r = engine.execute_action("use_daowen",
-                              {"daowen_name": "逃离", "x": 2, "target_ref": "player:0"})
+                              {"daowen_name": "传送", "x": 2, "target_ref": "player:0"})
     assert r["success"], r
     assert player.actions_used_this_round == used_before + 1     # 与其它道纹同口径
     assert player.current_mana == mana_before - 2                # 法力X

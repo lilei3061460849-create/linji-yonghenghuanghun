@@ -9,7 +9,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
-from engine.gamedata import INNATE_DAOWEN, SHAFA_LOOP_DAOWEN, ORIGINAL_MONSTER_DAOWEN
+from engine.gamedata import BIRTH_DAOWEN, ORIGINAL_MONSTER_DAOWEN
 from engine.models import DaoWen, DaoWenInstance, Entity, Relic
 from tests.setup_support import begin_round, finish_initial_daowen
 from tests.attack_support import NONPLAYER_DEFAULT_DAOWEN
@@ -50,59 +50,57 @@ def _ready_combat(engine, region="罪孽都市"):
 
 # ---------- 开局发现 ----------
 
-def test_initial_daowen_discovery_normal():
+def test_birth_yinyang_and_relic_grants_resonance_core_without_initial_daowen():
+    """2026-12-21：出生只带【阴阳】；选开局遗物即获3/3残韵核心，不触发初始道纹3选1。"""
     engine = _engine("init_ok")
     r = engine.execute_action("setup_attributes", {
         "name": "试者", "blood_points": 11,  "mana_points": 6,
     })
     assert r["success"]
-    # 新开局流程：先发现遗物3选1，再发现初始道纹。
     relic_choices = r["result"]["relic_choices"]
     assert len(relic_choices) == 3 and len(set(relic_choices)) == 3
+    assert list(engine.state.player.dao_wen) == list(BIRTH_DAOWEN) == ["阴阳"]
+    assert engine.state.pending_initial_daowen_choices == []
     picked_relic = engine.execute_action("choose_discovered_relic",
                                          {"relic_name": relic_choices[0]})
     assert picked_relic["success"]
-    choices = picked_relic["result"]["daowen_choices"]
-    assert len(choices) == 3 and len(set(choices)) == 3
-    assert set(choices) <= set(SHAFA_LOOP_DAOWEN)
-    assert list(engine.state.player.dao_wen) == list(INNATE_DAOWEN)  # 先天道纹出生自带
-    picked = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": choices[1]})
-    assert picked["success"]
-    assert set(engine.state.player.dao_wen) == {choices[1], *INNATE_DAOWEN}  # 先天道纹出生自带
+    assert not picked_relic["result"].get("daowen_choices")
+    assert list(engine.state.player.dao_wen) == ["阴阳"]
     assert engine.state.pending_initial_daowen_choices == []
+    assert any(rel.name == "残韵核心" for rel in engine.state.relics)
+    assert engine.state.resonance_core == 3
 
 
-def test_initial_daowen_discovery_boundary_three_unique_from_loop():
+def test_initial_daowen_discovery_makes_no_opening_loop_rolls():
+    """取消开局初始道纹3选1后，开局不消耗任何 initial_daowen_discovery_ 掷骰。"""
     engine = _engine("init_bound", seed=99)
     engine.execute_action("setup_attributes", {
         "name": "试者", "blood_points": 11,  "mana_points": 6,
     })
     engine.execute_action("choose_discovered_relic",
                           {"relic_name": engine.state.pending_relic_choices[0]})
-    choices = engine.state.pending_initial_daowen_choices
-    assert all(name in SHAFA_LOOP_DAOWEN for name in choices)
+    assert engine.state.pending_initial_daowen_choices == []
     rolls = [h for h in engine.dice.get_history()
              if str(h.get("pool_name", "")).startswith("initial_daowen_discovery_")]
-    assert len(rolls) == 3
+    assert len(rolls) == 0
 
 
-def test_initial_daowen_discovery_rejects_illegal():
+def test_initial_daowen_legacy_action_is_removed_and_blocked_by_relic_gate():
     engine = _engine("init_bad")
     engine.execute_action("setup_attributes", {
         "name": "试者", "blood_points": 11,  "mana_points": 6,
     })
-    # 遗物未选择前，初始道纹与残韵均被拒绝
+    # 开局遗物未选择前，pending_relic_choices 门禁拦截其它动作。
     early = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": "杀伐"})
     assert not early["success"]
     engine.execute_action("choose_discovered_relic",
                           {"relic_name": engine.state.pending_relic_choices[0]})
-    choices = list(engine.state.pending_initial_daowen_choices)
-    bad = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": "净化"})
-    assert not bad["success"]
-    assert list(engine.state.player.dao_wen) == list(INNATE_DAOWEN)  # 先天道纹出生自带
-    assert engine.state.pending_initial_daowen_choices == choices
+    bad = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": "杀伐"})
+    assert not bad["success"] and "未知行动类型" in bad["error"]
+    assert list(engine.state.player.dao_wen) == ["阴阳"]
+    assert engine.state.pending_initial_daowen_choices == []
     resonance = engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
-    assert not resonance["success"]
+    assert resonance["success"] and engine.state.resonance_core == 3
 
 
 # ---------- 残韵：永久改写 + 施法者同时获得 ----------

@@ -47,10 +47,10 @@ def test_tier2_spawn_and_real_multi_round_submission_contract(tmp_path, seed):
             "relic_choices": round_start_relic_choices(e)})["success"]
         # 交替出手：驱动每步只结算一个怪物 actor，并把玩家侧优先权交出去；
         # 反复推进到双方都无出手权（await_round_end）才允许回终。
-        # 怪物全部【逃离】时战斗会提前结束（合法结局）——驱动必须停，而不是继续
-        # 对已离场的战斗提交怪物阶段（seed=30601 即走这条路）。
+        # 交替出手下玩家侧有候选时会占去玩家行动，需给足内层步数推至双方都无出手权；
+        # 怪物脱战/离场（【传送】等）时战斗提前结束（合法结局）——驱动必须停。
         battle_over = False
-        for _ in range(12):
+        for _ in range(80):
             if e.state.combat_subphase == "await_round_end":
                 break
             if e.state.phase != "in_combat":

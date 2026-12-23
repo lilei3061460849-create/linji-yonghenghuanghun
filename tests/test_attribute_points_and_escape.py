@@ -78,8 +78,8 @@ def test_escape_via_daowen_taoliu_end_to_end(tmp_path):
                   mana_limit=30, current_mana=30)
     e.state.enemies.clear()
     e.state.enemies.extend([dead, live])
-    p.dao_wen["逃离"] = DaoWenInstance(
-        DaoWen(name="逃离", formula="", cost_type="消耗", cost_formula="X",
+    p.dao_wen["传送"] = DaoWenInstance(
+        DaoWen(name="传送", formula="", cost_type="消耗", cost_formula="X",
                effect_formula=""), x_value=0, x_free=True)
     e.state.duel_turn = "player_side"
     p.actions_used_this_round = 0
@@ -89,7 +89,7 @@ def test_escape_via_daowen_taoliu_end_to_end(tmp_path):
 
     ref = next(ref for ref, ent in e.combat._combat_entity_refs().items() if ent is p)
     r = e.execute_action("use_daowen", {
-        "actor_ref": "player:0", "daowen_name": "逃离", "x": 60,
+        "actor_ref": "player:0", "daowen_name": "传送", "x": 60,
         "target_ref": ref, "trigger_spell_choices": {},
     })
     assert r.get("success"), r

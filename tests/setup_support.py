@@ -32,46 +32,43 @@ def resolve_opening_relic(engine, prefer: Optional[str] = None) -> Optional[str]
 
 
 def choose_discovered_initial_daowen(engine, prefer: Optional[str] = None) -> dict:
-    """只走公开 action：prefer 在候选中才选它，否则选本次发现的第一项。
+    """平衡模拟/测试夹具：选开局遗物并确保玩家具备期望的起手道纹（默认【阴阳】）。
 
-    生产与平衡模拟必须用这个入口。禁止把未出现在发现列表里的道纹直接塞进玩家。
-    新流程下若开局遗物尚未选择，会先显式选择1件遗物再选初始道纹。
+    2026-12-21 用户裁定：正式开局已取消后天初始道纹 3 选 1，出生只自带【阴阳】，
+    选完开局遗物照常发放 3/3【残韵核心】。本辅助函数仅为保留原测试/模拟脚本签名：
+    只有显式传入非阴阳的 ``prefer`` 时，才作为测试/模拟旁路给玩家附加该牌。
     """
     resolve_opening_relic(engine)
-    choices = list(engine.state.pending_initial_daowen_choices)
-    if not choices:
-        return {"success": False, "error": "当前没有待选择的初始道纹发现", "choices": []}
-    pick = prefer if prefer in choices else choices[0]
-    result = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": pick})
-    if result.get("success"):
-        result["picked"] = pick
-        result["offered"] = choices
-    return result
+    if engine.state.resonance_core <= 0:
+        engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
+    player = engine.state.player
+    pick = prefer or "阴阳"
+    if pick and pick not in player.dao_wen:
+        player.dao_wen[pick] = DaoWenInstance(DaoWen(
+            name=pick, formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
+    offered = list(player.dao_wen) if player is not None else []
+    return {"success": True, "picked": pick, "offered": offered}
 
 
 def finish_initial_daowen(engine, prefer: str = "杀伐", only_prefer: bool = True):
-    """测试夹具：属性分配后显式选择发现候选。优先选 prefer，否则选第一项。
+    """测试夹具：确保玩家具备 ``prefer`` 道纹（供机制回归测试聚焦单牌）。
 
-    默认 only_prefer=True：选择完成后只保留 prefer，避免发现到的额外闭环道纹
-    干扰“学习庇护”或进化借用池等只关心杀伐的回归。
-    这是回归测试旁路，不得当作开局规则，也不得被平衡模拟调用。
+    2026-12-21 起正式开局出生只自带【阴阳】，本函数仍是**测试夹具旁路**（不是开局规则）：
+    默认 only_prefer=True 时只保留 ``prefer`` 和出生牌（阴阳等非页牌），不保留其余 5 个先天，
+    以免给只测单张后天牌的用例平白增加 5 张占页先天与 AI 候选。
     """
     player = engine.state.player
     if player is None:
         return {"success": False, "error": "没有玩家"}
     resolve_opening_relic(engine)
-    choices = list(engine.state.pending_initial_daowen_choices)
-    if choices:
-        pick = prefer if prefer in choices else choices[0]
-        result = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": pick})
-        if not result.get("success"):
-            return result
+    if engine.state.resonance_core <= 0:
+        engine.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     if prefer and prefer not in player.dao_wen:
         player.dao_wen[prefer] = DaoWenInstance(DaoWen(
-            name=prefer, formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
+            name=prefer, formula=f"{prefer}X", cost_type="消耗", cost_formula="X", effect_formula=""))
     if only_prefer and prefer:
-        from engine.gamedata import INNATE_DAOWEN
-        keep = {prefer} | set(INNATE_DAOWEN)
+        from engine.gamedata import non_page_daowen
+        keep = {prefer} | set(non_page_daowen())
         for name in list(player.dao_wen):
             if name not in keep:
                 del player.dao_wen[name]

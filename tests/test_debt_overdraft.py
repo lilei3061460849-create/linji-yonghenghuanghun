@@ -150,7 +150,7 @@ def test_debt_zero_cost_world_action_allowed(tmp_path):
         "heal_allocations": [{"target_ref": "player:0", "amount": heal}]})
     assert ok["success"], ok
     blocked = e.execute_action("pre_battle_action", {
-        "sub_action": "学习", "tier": 2, "names": ["庇护", "脆弱"]})
+        "sub_action": "学习", "tier": 2, "names": ["聚能", "召唤"]})
     assert not blocked["success"] and "属性点不足" in blocked["error"]
     assert e.state.attribute_points == -25, "被拒的正费行动不得扣属性点"
 
@@ -179,7 +179,7 @@ def test_debt_zero_cost_learn_and_repair_allowed(tmp_path):
     """负债下 0费学习(tier1)/0费改造(tier2) 可执行。"""
     e = _debt_engine(tmp_path)
     ok = e.execute_action("pre_battle_action", {
-        "sub_action": "学习", "tier": 1, "name": "封印"})
+        "sub_action": "学习", "tier": 1, "names": ["聚能"]})
     assert ok["success"], ok
     from engine.models import Consumable
     e.state.current_region = "扭曲都市"   # 改造是扭曲都市专属行动
