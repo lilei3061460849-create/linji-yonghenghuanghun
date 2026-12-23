@@ -335,25 +335,33 @@ def test_upper_limit_payment_clamps_current_value_and_save_defaults():
     assert not hasattr(instance, "spent_unique")
 
 
-def test_juneng_counts_setup_and_banked_points_not_temporary_panel_changes():
+def test_juneng_converts_current_panel_not_setup_snapshot():
     engine = GameEngine(autosave=False)
     assert engine.execute_action("setup_attributes", {"mana_points": 10, "blood_points": 15})["success"]
     player = engine.state.player
+    # 血限 15×6=90 → ⌈90/6⌉=15，法限 10//2=5 → 2×5=10，面板折算 25。
+    assert (player.blood_limit, player.mana_limit) == (90, 5)
     assert player.attribute_points_total == 25
-    player.blood_limit += 60
-    player.mana_limit += 10
-    assert DaoWenEngine.resolve("聚能", 1, caster=player)["mana_gain"] == 5
-    # 2026-12-21 修行已删：未花出的起始属性点并入池，面板折算仍按面板口径。
-    assert engine.state.attribute_points == 20  # 25 - 15 - 10 + 20 起始并入
-    assert player.attribute_points_total == 25
-    assert DaoWenEngine.resolve("聚能", 1, caster=player)["mana_gain"] == 5
-    # earned_attribute_points 只按开局分配记账（临时面板变化不计）：
-    # 先抬高再还原，聚能不变；用未分配池兑出 1 法限也不改变记账口径。
+    # 2026-12-21 修行已删：未花出的起始属性点并入池；面板折算看面板本身，不看池内余点。
+    assert engine.state.attribute_points == 20
+    # 正文「属性点按面板折算计算」：面板变化（血限 +60、法限 +10）同步反映在属性点折算与聚能上。
+    player.blood_limit += 60   # 90 → 150 → ⌈150/6⌉ = 25 点
+    player.mana_limit += 10    # 5 → 15 → 2×15 = 30 点
+    assert player.attribute_points_total == 25 + 30 == 55
+    player.mana_limit = 100
+    expected_total = math.ceil(player.blood_limit / 6) + 2 * player.mana_limit
+    assert player.attribute_points_total == expected_total
+    assert DaoWenEngine.resolve("聚能", 1, caster=player)["mana_gain"] == math.ceil(
+        expected_total * 20 / 100)
+    # 用池内未分配点兑 2 点法限（+1 法限）与 1 点血限（+6 血限），面板折算也同步增加。
+    player.blood_limit = 60
+    player.mana_limit = 10
+    before = player.attribute_points_total
+    assert before == 30
     assert player.earned_attribute_points == 25
-    assert player.attribute_points_total == 25
-    player.mana_limit += 1
-    assert player.attribute_points_total == 25
-    player.mana_limit -= 1
-    engine._redeem_attribute_points({"mana_points": 2})
-    assert player.mana_limit == player.mana_limit
-    assert player.attribute_points_total == 25
+    r1 = engine._redeem_attribute_points({"mana_points": 2})
+    assert r1["success"], r1
+    assert player.mana_limit == 11 and player.attribute_points_total == before + 2
+    r2 = engine._redeem_attribute_points({"blood_points": 1})
+    assert r2["success"], r2
+    assert player.blood_limit == 66 and player.attribute_points_total == before + 3

@@ -1,6 +1,7 @@
 """Issue #162：跳过保留并跨回合累积未消耗的出手的真实引擎回归。"""
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 from engine.api import GameEngine
@@ -143,7 +144,9 @@ def test_accumulated_actions_pay_juneng_and_available_x_uses_same_budget(tmp_pat
     assert result.get("success"), result
     assert result["calculation"]["action_cost"] == 4
     assert player.actions_used_this_round == 4
-    assert player.current_mana == 40
+    expected_gain = min(math.ceil(player.attribute_points_total * 2 * 20 / 100), player.mana_limit)
+    assert expected_gain > 40  # 面板折算（血限200/法限100 → 234 点）区别于旧开局记账 100
+    assert player.current_mana == expected_gain
 
 
 def test_carry_uses_common_budget_for_all_combatant_types(tmp_path):

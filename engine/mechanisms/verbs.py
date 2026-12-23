@@ -106,7 +106,7 @@ def _verb_status(combat, spec, ctx):
     target = spec["target"]
     effect = StatusEffect(
         name=spec["name"],
-        remaining_rounds=spec.get("duration", -1),
+        remaining_rounds=spec.get("rounds", spec.get("duration", -1)),
         value=spec.get("value", spec.get("amount", 0)),
         source=spec.get("source", "mechanism"),
     )
