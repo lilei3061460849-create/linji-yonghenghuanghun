@@ -1067,7 +1067,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         action = params.get("sub_action", "")
         durations = {
             "休整": lambda p: p.get("tier", 1),
-            "学习": lambda p: 3,
             "共鸣": lambda p: 1,
             "改造": lambda p: 1,
             "雇佣": lambda p: 1,
@@ -1348,7 +1347,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         action = params.get("sub_action", "")
         result_map = {
             "休整": self._pre_battle_xiuzheng,
-            "学习": self._pre_battle_xuexi,
             "共鸣": self._pre_battle_gongming,
             "改造": self._pre_battle_gaizao,
             "雇佣": self._pre_battle_guyong,
@@ -1669,74 +1667,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             lifecycle=lifecycle_raw,
             trigger=parsed.trigger,
         ), "parsed": parsed}
-
-    def _pre_battle_xuexi(self, params: dict) -> dict:
-        """局外【学习】：只收普通后天道纹；先天不可学习（G-3）。"""
-        player = self.state.player
-        if not player:
-            return {"success": False, "error": "没有玩家"}
-        sub = params.get("sub", "daowen")
-        tier = params.get("tier", 1)
-        if not isinstance(tier, int) or isinstance(tier, bool):
-            return {"success": False, "error": "学习tier必须是整数"}
-        if sub != "daowen":
-            return {"success": False, "error": "学习sub必须是daowen"}
-        cost_map = {1: 0, 2: 10}
-        if tier not in cost_map:
-            return {"success": False, "error": "学习道纹档位必须是1/2"}
-        cost = cost_map[tier]
-        names = params.get("names")
-        if names is None and tier == 1 and isinstance(params.get("name"), str):
-            names = [params["name"]]
-        if (not isinstance(names, list) or len(names) != tier or len(set(names)) != tier
-                or any(not isinstance(name, str) or not name for name in names)):
-            return {"success": False, "error": f"学习{tier}档必须用names提交{tier}个不同名称"}
-        from .gamedata import INNATE_DAOWEN, learnability_error
-        for name in names:
-            if name in INNATE_DAOWEN:
-                return {"success": False,
-                        "error": f"【{name}】是先天道纹，不可学习：先天来路为出生配置、绝境觉醒或残韵反向"}
-        recipient = str(params.get("recipient", "player") or "player")
-        reserve = recipient in {"pending", "unassigned", "reserve", "暂存"}
-        if reserve:
-            target_entity = None
-            held_for_dedup: set[str] = set(getattr(self.state, "pending_learned_daowen", []))
-        else:
-            candidates = ([player] + self.state.friends + self.state.employees
-                          + self.state.temp_friends)
-            target_entity = player if recipient == "player" and player.is_alive else next(
-                (entity for entity in candidates
-                 if entity.is_alive and recipient in (entity.name, entity.runtime_id)), None)
-            if target_entity is None:
-                return {"success": False,
-                        "error": f"学习道纹的接收者【{recipient}】不存在或已离场；未来朋友可先选择recipient=pending"}
-            held_for_dedup = set(target_entity.dao_wen)
-        errors = [err for n in names
-                  if (err := learnability_error(n, owned=held_for_dedup,
-                                                 region=self.state.current_region,
-                                                 known=DaoWenEngine.list_all()))]
-        if errors:
-            return {"success": False, "error": "；".join(errors)}
-        if cost > 0 and self.state.attribute_points < cost:
-            return {"success": False, "error": f"属性点不足，需要{cost}"}
-        if reserve:
-            if not hasattr(self.state, "pending_learned_daowen"):
-                self.state.pending_learned_daowen = []
-            self.state.pending_learned_daowen.extend(names)
-            destination = "pending"
-        else:
-            for name in names:
-                target_entity.dao_wen[name] = DaoWenInstance(
-                    DaoWen(name=name, formula=f"{name}X", cost_type="消耗",
-                           cost_formula="X", effect_formula=""),
-                    x_free=True)
-            destination = target_entity.name
-        self.state.attribute_points -= cost
-        return {"success": True, "action": "学习·道纹",
-                "result": {"learned": "daowen", "names": names, "recipient": destination,
-                           "attribute_point_cost": cost,
-                           "pending_learned_daowen": list(getattr(self.state, "pending_learned_daowen", [])),
-                           "recipient_daowen": list(target_entity.dao_wen) if target_entity else []}}
 
     def _pre_battle_gongming(self, params: dict) -> dict:
         """共鸣：发现时随机列3件后显式选1；付费自选则直接加入。"""

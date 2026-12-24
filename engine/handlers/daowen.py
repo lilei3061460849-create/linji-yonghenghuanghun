@@ -959,8 +959,14 @@ class DaowenHandlersMixin:
 
         if self_use:
             # 自用分支：保留母本，施法者永久获得新道纹，不改写持有者原道纹。
+            # 【出土】余次仍按次消耗（自用保留与出土保留同为一次「变化保留」）。
             holder_changed = False
             granted = self._grant_transformed_daowen(actor, dest)
+            _rule = self._excavation_rule(holder)
+            if _rule is not None:
+                _rule.value -= 1
+                if _rule.value == 0:
+                    holder.status_effects.remove(_rule)
         else:
             # 他人分支：目标道纹永久替换，施法者同时永久获得新道纹。
             holder_changed = self._permanently_convert_daowen(holder, source, dest)
@@ -1015,6 +1021,12 @@ class DaowenHandlersMixin:
                         new_name = r2["target"]
                         if second_entity is not actor:
                             self._permanently_convert_daowen(second_entity, second_source_daowen, new_name)
+                        else:
+                            _rule2 = self._excavation_rule(second_entity)
+                            if _rule2 is not None:
+                                _rule2.value -= 1
+                                if _rule2.value == 0:
+                                    second_entity.status_effects.remove(_rule2)
                         from ..models import consume_holder_passive_durability
                         _pen_holder = (actor if callable(relic_active) and relic_active(actor, "同魂笔")
                                        else self.state.player)
@@ -1045,39 +1057,6 @@ class DaowenHandlersMixin:
         if redemption:
             payload["redemption"] = redemption
         return payload
-
-    @ACTION_REGISTRY.action("assign_learned_daowen", group="daowen")
-    def _action_assign_learned_daowen(self, params: dict) -> dict:
-        """把暂存的学习成果分配给现在或后来结识的朋友/员工/妖怪。"""
-        if self.state.phase != GamePhase.PRE_BATTLE.value:
-            return {"success": False, "error": "待分配道纹只能在局外分配"}
-        name = params.get("name")
-        recipient = str(params.get("recipient", params.get("target", "")) or "")
-        pending = getattr(self.state, "pending_learned_daowen", [])
-        if not isinstance(name, str) or name not in pending:
-            return {"success": False, "error": f"待分配池中没有道纹【{name}】"}
-        candidates = ([self.state.player] if self.state.player else [])
-        candidates += self.state.friends + self.state.employees + self.state.temp_friends
-        target = next((entity for entity in candidates if entity and entity.is_alive
-                       and recipient in (entity.name, entity.runtime_id)), None)
-        if target is None:
-            return {"success": False, "error": f"接收者【{recipient}】不存在或已离场"}
-        if name in target.dao_wen:
-            return {"success": False, "error": f"【{target.name}】已经拥有道纹【{name}】"}
-        from ..gamedata import INNATE_DAOWEN as _INNATE_NOW
-        if name in _INNATE_NOW:
-            return {"success": False,
-                    "error": f"【{name}】是先天道纹，不可学习：先天来路为出生配置、绝境觉醒或残韵反向"}
-        cost_type, cost_formula, effect_formula = INNATE_LEARNED_CARD_META.get(
-            name, ("消耗", "X", ""))
-        target.dao_wen[name] = DaoWenInstance(
-            DaoWen(name=name, formula=f"{name}X", cost_type=cost_type,
-                   cost_formula=cost_formula, effect_formula=effect_formula),
-            x_free=True)
-        pending.remove(name)
-        return {"success": True, "action": "分配学习道纹",
-                "result": {"daowen": name, "recipient": target.name,
-                           "remaining_pending_daowen": list(pending)}}
 
     @ACTION_REGISTRY.action("choose_diandang_daowen", group="daowen")
     def _action_choose_diandang_daowen(self, params: dict) -> dict:

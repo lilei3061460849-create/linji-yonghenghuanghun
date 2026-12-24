@@ -58,7 +58,8 @@ class TestStructure20261108:
         # 2026-11-09 衍生改名并删除【竭伐】/【伪伐】，增加【冲击】；
         # 2026-12-21：在85基础上，封印→穿梭、逃离→传送（仍87-2+2），新增【格挡】【看破】→ 87。
         assert len(names) == 87
-        assert {"格挡", "看破", "穿梭", "传送"} <= names
+        assert {"铸盾", "看破", "穿梭", "传送"} <= names
+        assert "格挡" not in names  # 格挡道纹已改名【铸盾】（状态名保留格挡）
         assert "封印" not in names and "逃离" not in names
         for n in ("脆弱", "连击", "虚耗", "断脉", "买命", "冲击",
                   "燃命", "折年"):
@@ -79,21 +80,33 @@ class TestStructure20261108:
         ("荒疫古城", {"出土", "感染", "原初", "唯一", "净化", "病变", "催化", "重演"}),
     ])
     def test_final_tetrahedra(self, region, expected):
+        """自由链派生视图：区域节点集与专属池一致，视图边是自由链子集。"""
         from engine.gamedata import UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN
-        assert len(ResonanceEngine.tetrahedra_of_region(region)) == 2
-        from engine.daowen import DELETED_DAOWEN_SLOTS
-        slots = {DELETED_DAOWEN_SLOTS["分裂"]} if region == "乱葬岗" else set()
-        assert set(ResonanceEngine.nodes_of_region(region)) == expected | slots
+        views = ResonanceEngine.tetrahedra_of_region(region)
+        # 永夜庭专属池未接入派生视图（0 视图），其余四区各 1 个自由链视图。
+        assert len(views) == (0 if region == "永夜庭" else 1)
+        free_undir = {tuple(sorted([(a, t), (b, t)])) for a, t, b in ResonanceEngine.FREE_EDGES}
+        for edges in views.values():
+            for a, t, b in edges:
+                assert tuple(sorted([(a, t), (b, t)])) in free_undir
+        if region != "永夜庭":
+            assert set(ResonanceEngine.nodes_of_region(region)) == expected
         pool = (UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN if region == "永夜庭"
                 else REGION_EXCLUSIVE_DAOWEN[region])
         assert {n for n, r in pool.items() if r == region} == expected \
             if region == "永夜庭" else set(pool) == expected
 
     def test_generic_swap_back(self):
-        t2 = ResonanceEngine.CLOSED_LOOPS["通用四面体二"]
-        t4 = ResonanceEngine.CLOSED_LOOPS["通用四面体四"]
-        assert {n for a, _, b in t2 for n in (a, b)} == {"操纵", "束缚", "迟滞", "穿梭"}
-        assert {n for a, _, b in t4 for n in (a, b)} == {"必中", "飞行", "压迫", "篡改"}
+        """自由链口径：控制三纹（操纵/束缚/迟滞）无边；必中四纹组在自由链中成边。"""
+        free_nodes = {n for a, _, b in ResonanceEngine.FREE_EDGES for n in (a, b)}
+        assert not {"操纵", "束缚", "迟滞"} & free_nodes
+        undir = {tuple(sorted([(a, t), (b, t)])) for a, t, b in ResonanceEngine.FREE_EDGES}
+        for edge in (("必中", "反转", "飞行"), ("压迫", "反转", "篡改"),
+                     ("必中", "转换", "压迫"), ("飞行", "转换", "篡改"),
+                     ("必中", "曲解", "篡改"), ("飞行", "曲解", "压迫"),
+                     ("传送", "曲解", "穿梭")):
+            a, t, b = edge
+            assert tuple(sorted([(a, t), (b, t)])) in undir, edge
         assert "穿梭" in SHAFA_LOOP_DAOWEN and "封印" not in SHAFA_LOOP_DAOWEN
         assert "篡改" not in SHAFA_LOOP_DAOWEN
 

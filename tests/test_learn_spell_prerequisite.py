@@ -54,9 +54,13 @@ def test_undefine_removes_definition_without_action_cost(tmp_path):
 
 
 def test_learning_spell_sub_is_not_an_action(tmp_path):
+    """2026-12-24 裁定：局外【学习】整条删除——该行动本身已不存在，
+    sub=spell/sub=daowen 均以未知局外行动拒绝，不产生任何授予。"""
     e = _engine(tmp_path)
     e.state.phase = "pre_battle"
+    before = set(e.state.player.dao_wen)
     result = e.execute_action("pre_battle_action", {
         "sub_action": "学习", "sub": "spell", "tier": 1, "names": ["借力打力"]})
     assert not result["success"]
-    assert "学习sub必须是daowen" in result["error"]
+    assert "未知局外行动" in result["error"]
+    assert set(e.state.player.dao_wen) == before

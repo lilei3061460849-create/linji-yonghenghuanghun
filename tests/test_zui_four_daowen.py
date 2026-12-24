@@ -113,12 +113,9 @@ def test_shuojin_and_jiaoyi_still_registered():
 
 
 def test_sin_city_tetrahedron_two_has_gaps():
-    tetra = ResonanceEngine.tetrahedra_of_region("罪孽都市")
-    assert "罪孽都市·四面体二" in tetra
-    # 赦免/贿赂 removed -> gaps remain (RESERVED_SLOT), not rearranged
-    edges = tetra["罪孽都市·四面体二"]
-    nodes = {n for e in edges for n in (e[0], e[2])}
-    assert "赦免" not in nodes
-    assert "贿赂" not in nodes
-    assert "交易" in nodes
-    assert "豪夺" in nodes
+    """自由链口径：赦免/贿赂已删，不在自由链任何边上；交易⇄豪夺（反转）仍在。"""
+    free_nodes = {n for e in ResonanceEngine.FREE_EDGES for n in (e[0], e[2])}
+    assert "赦免" not in free_nodes
+    assert "贿赂" not in free_nodes
+    assert "交易" in free_nodes and "豪夺" in free_nodes
+    assert ResonanceEngine.find_transformation("交易", "反转") == "豪夺"

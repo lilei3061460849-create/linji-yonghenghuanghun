@@ -173,7 +173,8 @@ def test_deploy_employee_does_not_consume_player_budget():
 
 
 def test_consume_item_and_resonance_do_not_consume_budget():
-    """正常路径：消耗品与残韵不占用出手预算，用完全部出手后仍可使用"""
+    """2026-12-24 B3 新口径：主动使用消耗品占 1 次出手（预算用光时拒绝），
+    残韵仍不占用出手预算、可任意时刻插队使用。"""
     engine = _new_engine("no_budget_actions")   # 固定2次出手
     player = engine.state.player
     player.dao_wen["杀伐"] = DaoWenInstance(DaoWen(name="杀伐", formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
@@ -181,10 +182,18 @@ def test_consume_item_and_resonance_do_not_consume_budget():
     for _ in range(player.action_count):           # 用光全部出手
         resolve_player_attack(engine, player.name, [])
     engine.state.duel_turn = "player_side"  # 本用例隔离预算，不测试优先权
+    used_before = player.actions_used_this_round
     r_item = engine.execute_action("use_relic", {"name": "急救箱"})
-    assert r_item["success"] is True, "消耗品不应受出手预算限制"
+    assert r_item["success"] is False, "新口径：消耗品占出手，预算用光时应拒绝"
+    assert player.actions_used_this_round == used_before, "被拒不扣出手"
+    grant_extra_actions(player, 1)  # 补 1 手后可用并恰扣 1 手
+    # 急救箱须显式选清除项：选掉夹具的蓄锐·增（出手已先行扣账，选清除不影响本用例断言）。
+    r_item = engine.execute_action("use_relic", {"name": "急救箱", "remove_status": "蓄锐·增"})
+    assert r_item["success"] is True, r_item
+    assert player.actions_used_this_round == used_before + 1
 
     engine.state.resonance["反转"] = 1
+    engine.state.duel_turn = "player_side"  # 交替出手优先权与出手预算是两套账，分别交回
     r_res = engine.execute_action("use_resonance", {"source_daowen": "杀伐", "resonance_type": "反转",
                                                  "target_daowen": "再生"})
     assert r_res["success"] is True, f"残韵可任意时刻插队使用，不应受出手预算限制: {r_res}"

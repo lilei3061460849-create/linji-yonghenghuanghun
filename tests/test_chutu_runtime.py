@@ -41,7 +41,7 @@ def test_next_x_conversions_keep_original_then_normal_replacement_resumes():
     _give(p, '杀伐')
     original = p.dao_wen['杀伐']
     original.cooldown_remaining = 3
-    e.state.resonance_core = 3
+    e.state.resonance_core = 5
     assert cast(e)['success']
     r = resonance(e)
     assert r['success'] and r['original_preserved'], r
@@ -52,9 +52,17 @@ def test_next_x_conversions_keep_original_then_normal_replacement_resumes():
     assert r['success'] and r['original_preserved'], r
     assert {'杀伐', '再生', '脆弱'} <= set(p.dao_wen)
     assert not p.has_status('出土')
-    r = resonance(e)
+    # 出土耗尽后自用仍按自用分支保留母本（杀伐转换连击只是新增，不替换）；
+    # 普通永久替换只发生在他人分支——对怪物用一次验证：其杀伐被再生替换。
+    r = resonance(e, source='杀伐', dest='连击', rtype='转换')
+    assert r['success'] and r['original_preserved'], r
+    assert '杀伐' in p.dao_wen and '连击' in p.dao_wen
+    e.state.resonance_core = 9  # 前三步已耗核心；补足供他人分支验证
+    m = _monster(e, '被替换者')
+    _give(m, '杀伐')
+    r = resonance(e, source='杀伐', dest='再生', rtype='反转', target_ref='enemy:0')
     assert r['success'] and not r['original_preserved'], r
-    assert '杀伐' not in p.dao_wen
+    assert '杀伐' not in m.dao_wen and '再生' in m.dao_wen
 
 
 
@@ -75,6 +83,8 @@ def test_capacity_failure_keeps_original_and_does_not_spend_charges():
 
 
 def test_existing_destination_does_not_duplicate_kind_or_need_extra_page():
+    """同名唯一（2026-12-24）：持有者已持有 dest 时该次残韵未生效——
+    不消耗核心、不消耗出土次数、不改动任何道纹。"""
     e, p = setup('duplicate')
     _give(p, '杀伐');_give(p, '再生')
     dest = p.dao_wen['再生']
@@ -82,9 +92,10 @@ def test_existing_destination_does_not_duplicate_kind_or_need_extra_page():
     assert cast(e, 1)['success']
     p.death_page_count = p.pages_used
     result = resonance(e)
-    assert result['success'], result
+    assert not result['success'] and '已持有' in result['error'], result
+    assert e.state.resonance['反转'] == 1, "未生效不消耗核心"
     assert p.dao_wen['再生'] is dest and '杀伐' in p.dao_wen
-    assert not p.has_status('出土')
+    assert p.get_status_value('出土') == 1, "未生效不消耗出土次数"
 
 
 def test_rule_belongs_to_changed_holder_not_resonance_actor():

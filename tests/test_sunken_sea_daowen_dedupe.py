@@ -22,13 +22,11 @@ def test_wave_moves_from_generic_loop_to_sunken_sea():
     assert not any("增殖" in (src, dst) for src, _, dst in generic)
 
     tetra = ResonanceEngine.tetrahedra_of_region("沉沦海")
-    assert set(tetra) == {"沉沦海·四面体一", "沉沦海·四面体二"}
-    assert set(tetra["沉沦海·四面体一"]) == {
+    assert set(tetra) == {"自由链·沉沦海"}
+    assert set(tetra["自由链·沉沦海"]) == {
         ("回响", "反转", "遗忘"), ("流动", "反转", "波及"),
         ("回响", "转换", "波及"), ("遗忘", "转换", "流动"),
         ("回响", "曲解", "流动"), ("遗忘", "曲解", "波及"),
-    }
-    assert set(tetra["沉沦海·四面体二"]) == {
         ("大梦", "反转", "沉溺"), ("冰冻", "反转", "涌潮"),
         ("大梦", "转换", "涌潮"), ("沉溺", "转换", "冰冻"),
         ("大梦", "曲解", "冰冻"), ("沉溺", "曲解", "涌潮"),

@@ -435,15 +435,25 @@ def test_r45_all_current_named_consumable_handlers(tmp_path):
     engine.state.consumables = items
     buff = engine.execute_action("use_relic", {"name": "破障晶"})
     assert buff["success"] and player.has_status("贯穿") and enemy.current_hp == 100
+    # B3：逐件主动使用各占 1 手，连用需逐次交回己方回合。
+    engine.state.duel_turn = "player_side"
+    player.actions_used_this_round = 0
+    engine.state.combat_subphase = "player_actions"
     bottle = engine.execute_action("use_relic", {
         "name": "龙血瓶", "amount": 3, "target_ref": "player:0",
     })
     assert bottle["success"] and player.current_hp == 83 and items[1].current_uses == 7
+    engine.state.duel_turn = "player_side"
+    player.actions_used_this_round = 0
+    engine.state.combat_subphase = "player_actions"
     mud = engine.execute_action("use_relic", {"name": "绝息淤泥"})
     assert mud["success"] and engine.state.event_modifiers["escape_at_battle_end"] is True
     engine.state.combat_subphase = "await_round_start"
     engine.state.current_round = 0
     player.current_mana = 5
+    # B3：活性土壤在战始窗口使用同样占 1 手，交回己方回合后使用。
+    engine.state.duel_turn = "player_side"
+    player.actions_used_this_round = 0
     soil = engine.execute_action("use_relic", {
         "name": "活性土壤", "x": 5, "dm_approved": True,
         "friend": {"name": "芽", "blood_limit": 6, "mana_limit": 0},

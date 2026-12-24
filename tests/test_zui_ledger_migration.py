@@ -45,11 +45,11 @@ def test_duming_is_no_longer_a_daowen_and_is_in_the_relic_pool():
     with pytest.raises(ValueError):
         DaoWenEngine.resolve("赌命", 1)
 
-    # 2026-11-02：罪孽都市改为两个四面体，不再有「？？」占位；赌命仍不在关系表内。
+    # 自由链派生视图：罪孽都市视图含点金组真实边；赌命不在关系表内。
     edges = ResonanceEngine.edges_of_region("罪孽都市")
     assert ("点金", "曲解", "假钞") in edges
     assert ("点金", "反转", "烁金") in edges
-    assert len(edges) == 12 and not any("赌命" in (src, dst) for src, _, dst in edges)
+    assert len(edges) == 7 and not any("赌命" in (src, dst) for src, _, dst in edges)
     options = ResonanceEngine.get_available_resonance("假钞")
     assert not any(option["target_daowen"] == "赌命" for option in options)
     # 四面体一：假钞 反转⇄典当、曲解⇄点金。

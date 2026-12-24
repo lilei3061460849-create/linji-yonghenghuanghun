@@ -2294,8 +2294,10 @@ def test_replay_terminates_on_a_crown_ending_instead_of_hanging():
     化为雕塑（永久离场，不是阵亡）；改钉同一地区仍走完冠冕离场的种子 12。
     """
     # 2026-12-21：新开局规则下龙心谷种子 27 覆盖冠冕离场、world_wait 和合法终局导出。
+    # 2026-12-24：出生先天随机+学习删除后种子 27 的玩家先化为雕塑离场；
+    # 种子 57 仍满足冠冕离场 / world_wait / 终局导出校验，改钉 57。
     replay = run_playthrough(
-        seed=27, region="龙心谷", player_name="测试轮回者",
+        seed=57, region="龙心谷", player_name="测试轮回者",
         blood_points=11,  mana_points=8,
     )
 

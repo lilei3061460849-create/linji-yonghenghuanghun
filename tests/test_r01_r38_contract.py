@@ -493,6 +493,10 @@ def test_r25_r31_boundary_flight_grenade_and_all_character_cleanup(tmp_path):
     ])
     shot = engine.execute_action("use_relic", {"name": "反怪物电击枪", "target": "甲怪"})
     assert shot["result"]["flying_bonus"] == 0
+    # B3：连用两件主动遗物，交回己方回合后第二件才可发动。
+    engine.state.duel_turn = "player_side"
+    player.actions_used_this_round = 0
+    engine.state.combat_subphase = "player_actions"
     nade = engine.execute_action("use_relic", {"name": "高爆手雷", "target": "甲怪"})
     assert nade["success"]
     assert monster.get_status_value("手雷减攻") == 1

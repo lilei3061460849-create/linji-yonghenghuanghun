@@ -142,6 +142,7 @@ def _grant_consumable(engine, name, uses=3, kind="normal", effect=""):
 
 
 def test_consume_twisted_tool_costs_no_action_and_decrements():
+    """2026-12-24 B3：主动使用占 1 次出手（原“不耗出手”口径废止）。"""
     engine = _setup()
     engine.state.player.mana_limit = 100
     engine.state.player.current_mana = 0
@@ -150,16 +151,17 @@ def test_consume_twisted_tool_costs_no_action_and_decrements():
     r = engine.execute_action("use_relic", {"name": "储能电池"})
     assert r["success"], r
     assert item.current_uses == 2 and engine.state.player.current_mana == 12
-    assert engine.state.player.actions_used_this_round == 0
+    assert engine.state.player.actions_used_this_round == 1
 
 
 def test_consume_sculpture_costs_no_action_and_decrements():
+    """石块（雕塑遗物）主动使用占 1 次出手（B3 新口径）。"""
     engine = _setup()
     item = _grant_consumable(engine, "石块", uses=2, kind="sculpture")
     r = engine.execute_action("use_relic", {"name": "石块", "mode": "shield"})
     assert r["success"], r
     assert item.current_uses == 1 and engine.state.player.shield == 20
-    assert engine.state.player.actions_used_this_round == 0
+    assert engine.state.player.actions_used_this_round == 1
 
 
 def test_consume_dedicated_and_generic_cost_no_action_and_decrement():
@@ -170,10 +172,14 @@ def test_consume_dedicated_and_generic_cost_no_action_and_decrement():
     meat = _grant_consumable(engine, "无限肉块", uses=1, kind="infinite_meat")
     assert engine.execute_action("use_relic", {"name": "假钞贴"})["success"]
     assert jia.current_uses == 1 and engine.state.fake_attribute_points == 20
+    # B3：每次主动使用占 1 手；本用例连用两件，交回己方回合并重置预算后第二件照常结算。
+    engine.state.duel_turn = "player_side"
+    engine.state.player.actions_used_this_round = 0
+    engine.state.combat_subphase = "player_actions"
     assert engine.execute_action("use_relic", {"name": "无限肉块"})["success"]
     assert meat.current_uses == 0 and meat.is_depleted
     assert engine.state.player.current_hp == 60
-    assert engine.state.player.actions_used_this_round == 0
+    assert engine.state.player.actions_used_this_round == 1
 
 
 def test_granted_but_unusable_consumables_snapshot():

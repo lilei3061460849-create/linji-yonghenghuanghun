@@ -57,10 +57,8 @@ def test_quanli_transform_edge_now_routes_to_quansu():
     """
     assert ResonanceEngine.find_transformation("全力", "转换") == "强化"
     assert "借力" not in DaoWenEngine._registry
-    # 2026-11-02 四面体三：另两条边是 反转→全速、曲解→弱化。
-    # 2026-12-07：【全速】改名为【破碎】并迁入四面体一，其位在四面体三留空待补，
-    # 故「反转」现通向闭环空占位节点（可查得、不可获得），补位道纹待用户裁定。
-    assert is_reserved_slot(ResonanceEngine.find_transformation("全力", "反转"))
+    # 自由链：全力只有转换（⇄强化）与曲解（⇄弱化）两条边；反转方向无边。
+    assert ResonanceEngine.find_transformation("全力", "反转") is None
     assert ResonanceEngine.find_transformation("全力", "曲解") == "弱化"
 
 

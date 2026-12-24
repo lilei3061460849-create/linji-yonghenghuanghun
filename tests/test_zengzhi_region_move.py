@@ -28,10 +28,11 @@ def test_zengzhi_leaves_generic_core_and_enters_only_twisted_region_pool():
     assert not any("增殖" in (source, target)
                    for source, _, target in ResonanceEngine.edges_of_region("通用"))
 
-    twisted = ResonanceEngine.tetrahedra_of_region("扭曲都市")["扭曲都市·四面体二"]
-    assert ("增殖", "反转", "饥饿") in twisted
-    assert ("增殖", "转换", "扭曲") in twisted
-    assert ("增殖", "曲解", "坏死") in twisted
+    twisted = ResonanceEngine.tetrahedra_of_region("扭曲都市")["自由链·扭曲都市"]
+    undir = {tuple(sorted([(a, t), (b, t)])) for a, t, b in twisted}
+    for edge in (("增殖", "反转", "饥饿"), ("增殖", "转换", "扭曲"), ("增殖", "曲解", "坏死")):
+        a, t, b = edge
+        assert tuple(sorted([(a, t), (b, t)])) in undir, edge
 
 
 def test_zengzhi_is_not_in_generic_learning_pool_outside_twisted_city():

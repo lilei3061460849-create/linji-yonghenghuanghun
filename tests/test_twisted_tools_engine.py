@@ -47,6 +47,12 @@ def _grant_tool(engine, name):
     engine.state.consumables.append(Consumable(name=name, effect=txt, current_uses=dur, max_uses=dur))
     return engine.state.consumables[-1]
 
+
+def _reset_turn(engine):
+    """B3：主动使用占 1 手并受交替优先权门禁；连用工具前交回己方回合。"""
+    engine.state.duel_turn = "player_side"
+    engine.state.player.actions_used_this_round = 0
+
 # ---------- 正常路径：8 件逐一验证 ----------
 
 def test_normal_electric_gun():
@@ -64,6 +70,7 @@ def test_normal_electric_gun():
     m.current_hp = 100
     m.is_flying = True
     _grant_tool(engine, "反怪物电击枪")
+    _reset_turn(engine)
     r = engine.execute_action("use_relic", {"name": "反怪物电击枪", "target": m.name})
     assert r["success"]
     assert r["result"]["damage"] == 40
@@ -88,6 +95,7 @@ def test_normal_blood_pump():
     p.current_hp = 10  # 16% 
     p.shield = 0
     _grant_tool(engine, "备用血泵")
+    _reset_turn(engine)
     r = engine.execute_action("use_relic", {"name": "备用血泵"})
     assert r["success"]
     # 10+20=30, 30/60=50% -> actually 30 not ≤18, so no shield. Need lower start to trigger.
@@ -96,6 +104,7 @@ def test_normal_blood_pump():
     p.current_hp = 1
     p.shield = 0
     _grant_tool(engine, "备用血泵")
+    _reset_turn(engine)
     r = engine.execute_action("use_relic", {"name": "备用血泵"})
     assert r["success"]
     # 1+20=21, 21/60=35% still not ≤30%. Actually need start  -? The spec checks after heal, so to get ≤18, need start ≤ -2 impossible.
@@ -193,8 +202,10 @@ def test_boundary_depleted_tool_rejected():
     # 用不回血的工具耗尽：血泵走 heal() 后满血连用会叠癌变、抛死者之页，挡不住这条断言。
     c = _grant_tool(engine, "干扰仪")
     for _ in range(2):
+        _reset_turn(engine)
         engine.execute_action("use_relic", {"name": "干扰仪"})
     assert c.is_depleted
+    _reset_turn(engine)
     r = engine.execute_action("use_relic", {"name": "干扰仪"})
     assert not r["success"]
     assert "找不到可用遗物" in r["error"]

@@ -156,11 +156,11 @@ def test_resonance():
     assert result["target"] == "脆弱"
     print("  ✓ 再生 --曲解--> 脆弱")
 
-    # 2026-12-07：【全速】改名为【破碎】并迁入四面体一，其位在四面体三留空待补，
-    # 故「全力 --反转-->」现在只通向闭环空占位节点，不可获得。
+    # 自由链100边口径（2026-12-24）：「全力」没有反转边 → 明确拒绝，
+    # 不再有四面体空占位/reserved 语义。
     result = ResonanceEngine.apply_resonance("全力", "反转", False, True)
-    assert not result["success"] and result.get("reserved"), result
-    print("  ✓ 全力 --反转--> 空占位（待补），不可获得")
+    assert not result["success"] and "路径" in result.get("error", ""), result
+    print("  ✓ 全力 --反转--> 自由链无此边，被正确拒绝")
 
     # 强化 → 反转 → 弱化（同域翻极性）
     result = ResonanceEngine.apply_resonance("强化", "反转", False, True)
@@ -554,12 +554,11 @@ def test_out_of_combat_actions():
     assert player.current_hp == expected_hp, f"休整2档应回{heal_amt2}→{expected_hp}，实{player.current_hp}"
     print(f"  ✓ 休整2档：HP20→{player.current_hp}")
 
-    # 学习道纹：2026-12-21 起仅限未持有的非出生先天（聚能/召唤/传送/明灭/看破）。
+    # 学习道纹：2026-12-24 局外【学习】整条删除——提交应未知行动拒绝、不授予。
     learn_name = "聚能"
     r = engine.execute_action("pre_battle_action", {"sub_action":"学习","sub":"daowen","name": learn_name})
-    assert r["success"], f"学习失败: {r}"
-    assert learn_name in player.dao_wen, f"{learn_name}应已加入玩家道纹"
-    print(f"  ✓ 学习道纹：玩家道纹={list(player.dao_wen.keys())}")
+    assert not r["success"] and "未知局外行动" in r["error"], f"学习应已删除: {r}"
+    print(f"  ✓ 学习已删除：玩家道纹={list(player.dao_wen.keys())}")
 
     # 法术统一通过战斗中的自定义施法定义，立即写入 spells 并消耗一次主动出手。
     engine.state.phase = "in_combat"

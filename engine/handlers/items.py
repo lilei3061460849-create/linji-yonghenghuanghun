@@ -87,10 +87,12 @@ class ItemHandlersMixin:
 
         # B3：战斗中主动使用遗物占 1 次出手（先校验后扣账；结算失败退还）。
         # 例外：血翼/烬翼「立刻传送」不消耗出手（只耗耐久）。战外使用不占出手。
+        # 自定义遗物按其声明的 costs_action 自行扣账（use_active_relic 内），
+        # handler 不重复扣账。
         _in_combat = getattr(self.state, "phase", "") == GamePhase.IN_COMBAT.value
         _free_action = (item.name in ("血翼", "烬翼")
                         and str(params.get("mode") or "") == WING_MODE_FLEE)
-        _spend_action = bool(_in_combat and not _free_action)
+        _spend_action = bool(_in_combat and not _free_action and custom is None)
         _charged = 0
         if _spend_action:
             _err = self.combat.validate_action_budget(
