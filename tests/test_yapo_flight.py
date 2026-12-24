@@ -21,6 +21,8 @@ def _engine():
     engine.state.friends = []
     engine.state.employees = []
     engine.state.temp_friends = []
+    # 2026-12-24 J2：剥离自带偏爱，避免回始授予异变达阈值崩溃干扰本夹具语义。
+    monster.relics = [r for r in monster.relics if r.name != "痛苦的偏爱"]
     engine.state.enemies = [monster]
     engine.state.phase = "in_combat"
     engine.state.combat_subphase = "player_actions"

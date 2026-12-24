@@ -354,6 +354,9 @@ def test_alt_path_resolve_monster_turn_with_daowen_monster_no_nameerror():
             DaoWen(name=daowen_name, formula="", cost_type="消耗",
                    cost_formula="X", effect_formula=""), x_value=1)
     monster._had_monster_daowen = True
+    # 2026-12-24 J2：删去出怪自带【全力】——其条文异变5X在 sim 路径按 X=30
+    # 支付150层异变，第1回合即触发【崩溃】命零，与本回归的道纹选项意图无关。
+    monster.dao_wen.pop("全力", None)
     e.state.enemies = [monster]
     e.state.monster_reinforcements = []
 

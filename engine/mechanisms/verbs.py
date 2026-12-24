@@ -136,11 +136,13 @@ def _verb_shield(combat, spec, ctx):
 
 
 def _verb_mutation(combat, spec, ctx):
-    """施加异变；非怪物达阈值交给统一迷失结算，怪物仅累计层数。"""
+    """施加异变；非怪物达阈值走迷失结算，怪物达阈值走崩溃命零（J2）。"""
     target = spec["target"]
     layers = spec.get("layers", spec.get("amount", 0))
     mut = target.add_mutation(layers)
-    if mut.get("lost"):
+    if mut.get("collapsed"):
+        combat._resolve_mutation_collapse(target, ctx)
+    elif mut.get("lost"):
         combat._resolve_mutation_lost(target, ctx)
     if layers and target.is_alive:
         redemption = combat.check_redemption(target)

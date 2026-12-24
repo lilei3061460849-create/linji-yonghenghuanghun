@@ -150,8 +150,8 @@ def test_jiaohhei_non_monster_death_no_trigger():
     assert player2.current_mana == 0, "非怪物死亡不触发浇黑墨"
 
 
-def test_jiaohhei_bleed_death_but_mutation_does_not_kill():
-    """失血命零仍触发；怪物支付异变不命零，也不触发死亡遗物。"""
+def test_jiaohhei_bleed_death_and_mutation_collapse_both_trigger():
+    """失血命零与怪物异变【崩溃】命零均触发焦黑发丝（2026-12-24 J2）。"""
     state, combat, player, enemy = _arena(player_speed=5)
     _prepare(state, combat, held=True)
     _kill_by_bleed(combat, enemy)
@@ -160,9 +160,10 @@ def test_jiaohhei_bleed_death_but_mutation_does_not_kill():
     state2, combat2, player2, enemy2 = _arena(player_speed=5)
     _prepare(state2, combat2, held=True)
     _pay_mutation(combat2, enemy2)
-    assert enemy2.is_alive is True and enemy2.mutation_count == 54
-    assert player2.current_mana == 0
-    assert not _events(combat2, CombatEventType.ENTITY_DIED)
+    assert enemy2.is_alive is False and enemy2.mutation_count == 54
+    assert enemy2._death_ctx["subtype"] == "collapse"
+    assert player2.current_mana == 2
+    assert len(_events(combat2, CombatEventType.ENTITY_DIED)) == 1
 
 
 def test_jiaohhei_speed_verb_semantics():

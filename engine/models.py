@@ -1272,7 +1272,7 @@ class Entity:
     def is_cancer(self, value: bool):
         self.is_proliferated = value
 
-    # 异变计数：非怪物角色达到迷失阈值时交由战斗层处理；怪物照常累计但不触发迷失。
+    # 异变计数：非怪物达迷失阈值、怪物达崩溃阈值（同值50）时均交战斗层处理。
     forgotten_cost_daowen: list[DaoWenInstance] = field(default_factory=list)
     reversible_cost_layers: dict[str, int] = field(default_factory=dict)
     mutation_count: int = 0
@@ -1858,7 +1858,7 @@ class Entity:
         """致死类特殊事件的进度：{名称: (当前值, 阈值)}。
 
         非怪物异变达阈值：有队友→变怪物开战；无队友→命零。
-        2026-10-13：怪物不触发迷失，因此不输出虚假的迷失致死进度。
+        2026-12-24 J2：怪物不触发迷失，但异变达同一阈值输出【崩溃】致死进度。
         进度必须能被 AI 在面板上直接读到，不允许只留一个布尔结果。口径：
           * 迷失 = 异变层数 / MUTATION_COLLAPSE_THRESHOLD；
           * 癌变 = 单次实际生命增加量 / ⌈血限×CANCER_THRESHOLD_RATIO⌉；
@@ -1867,6 +1867,8 @@ class Entity:
         out: dict[str, tuple[int, int]] = {}
         if self.can_trigger_mutation_lost():
             out["迷失"] = (int(self.mutation_count), int(self.MUTATION_COLLAPSE_THRESHOLD))
+        elif self.entity_type == "怪物":
+            out["崩溃"] = (int(self.mutation_count), int(self.MUTATION_COLLAPSE_THRESHOLD))
         if self.has_status("无限血限"):
             # -1 是结构化数据中的无限阈值哨兵；展示层统一渲染为 ∞。
             out["癌变"] = (int(getattr(self, "last_healed_delta", 0) or 0), -1)
@@ -1889,6 +1891,10 @@ class Entity:
             if name == "癌变" and limit == -1:
                 out.append(f"癌变（{current}/∞）")
                 continue
+            if name == "崩溃":
+                # 怪物异变崩溃进度（2026-12-24 J2）：与迷失共用阈值，标签独立。
+                out.append(f"崩溃（{current}/{limit}）")
+                continue
             fmt = lethal_events.by_name(name)["progress_format"]
             out.append(fmt.format(name=name, current=current, limit=limit))
         return out
@@ -1896,8 +1902,9 @@ class Entity:
     def add_mutation(self, layers: int) -> dict:
         """增减异变层数。正值累加，负值削减，可降到负数。
 
-        特殊事件【迷失】：
-          * 怪物：照常增减异变层数，但无论累积多少层都不会触发【迷失】。
+        特殊事件【迷失】/【崩溃】：
+          * 怪物：不触发【迷失】；异变达到阈值时返回 collapsed=True，交战斗层
+            _resolve_mutation_collapse 直接命零（2026-12-24 J2）。
           * 非怪物角色（轮回者/朋友/员工/造物/赤族等）：达到阈值时不在模型层直接命零，
             返回 `lost=True` 交由战斗层 _resolve_mutation_lost 判定——
               - 己方还有其他存活角色（队友/朋友/员工/造物/其他轮回者阵营角色）：
@@ -1911,12 +1918,13 @@ class Entity:
         if layers != 0:
             self.mutation_count += layers
         threshold_hit = self.mutation_count >= self.MUTATION_COLLAPSE_THRESHOLD
-        # 模型层只标记非豁免角色的迷失，变身/命零仍由战斗层处理。
+        # 模型层只标记达阈值状态，变身/命零仍由战斗层处理（迷失与崩溃同口径）。
         lost = threshold_hit and self.is_alive and self.can_trigger_mutation_lost()
+        collapsed = threshold_hit and self.is_alive and self.entity_type == "怪物"
         return {
             "mutation_added": layers,
             "mutation_total": self.mutation_count,
-            "collapsed": False,       # 兼容旧返回形状；怪物不再异变爆体
+            "collapsed": collapsed,   # 怪物达阈值待战斗层崩溃结算（2026-12-24 J2）
             "lost": lost,             # 非怪物触发"迷失"，等待战斗层处理
         }
     

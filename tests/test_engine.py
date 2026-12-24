@@ -917,15 +917,15 @@ def test_evolution_yuanchu():
     assert m29.mutation_count == T - 1 and m29.is_alive, f"{T-1}层应存活"
     print(f"  ✓ 异变{T-11}+10={T-1}层：存活，借用生效（迷失阈值{T}未达）")
 
-    # ---- 4. 边界：异变恰好到旧阈值 → 怪物存活，借用照常生效 ----
-    m30 = mk_plight_monster(name="迷失怪")
+    # ---- 4. 边界：异变恰好到阈值 → 怪物【崩溃】命零，借用不生效（2026-12-24 J2） ----
+    m30 = mk_plight_monster(name="崩溃怪")
     m30.mutation_count = T - 10
     engine.state.enemies.append(m30)
-    r4 = engine.execute_action("declare_evolution", {"monster": "迷失怪", "daowen": "必中", "x": 2})
-    assert r4["success"] and r4["collapsed"] is False, f"怪物{T}层异变不触发迷失: {r4}"
-    assert m30.mutation_count == T and m30.is_alive and m30.current_hp == 30
-    assert "必中" in m30.dao_wen and m30.dao_wen["必中"].x_value == 2
-    print(f"  ✓ 怪物异变{T-10}+10={T}层：不触发迷失，借用【必中】正常生效")
+    r4 = engine.execute_action("declare_evolution", {"monster": "崩溃怪", "daowen": "必中", "x": 2})
+    assert r4["success"] and r4["collapsed"] is True, f"怪物{T}层异变触发崩溃: {r4}"
+    assert m30.mutation_count == T and not m30.is_alive and m30.current_hp == 0
+    assert "必中" not in m30.dao_wen, "崩溃命零后借用不生效"
+    print(f"  ✓ 怪物异变{T-10}+10={T}层：触发【崩溃】命零，借用未生效")
 
     # ---- 5. 非法输入：借用轮回者未持有的道纹 → 拒绝 ----
     engine2 = mk_engine()
@@ -968,7 +968,7 @@ def test_evolution_yuanchu():
     assert m_act.mutation_count == 15 + 2 * m_act.mana_limit, "两次偏爱回始 + 发动全力3的异变15"
     print(f"  ✓ 怪物发动【全力3】真实支付异变15层（当前{m_act.mutation_count}层）")
 
-    # 越过旧迷失阈值仍可发动全力并攻击；回始遗物异变与道纹代价独立累计
+    # 异变达阈值支付（35+两次回始12=47层）：全力3再付15层越过阈值即【崩溃】命零（J2）
     st2 = GameState()
     st2.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
                         )
@@ -977,16 +977,12 @@ def test_evolution_yuanchu():
     st2.enemies.append(m_col)
     combat2 = CombatEngine(st2, DiceEngine()); combat2.reset_monster_activation()
     combat2.round_start(); combat2.round_start()
+    assert m_col.is_alive and m_col.mutation_count == Entity.MUTATION_COLLAPSE_THRESHOLD - 3
     r10 = resolve_monster_phase(combat2, {"自毁怪": "全力"})
-    assert m_col.mutation_count == Entity.MUTATION_COLLAPSE_THRESHOLD + 2 * m_col.mana_limit
-    assert m_col.is_alive and m_col.current_hp == 120
-    # 单行动契约：怪物一回合只有一次出手，本回合花在道纹上；下一回合同样只能再走一手道纹。
-    combat2.round_start()
-    r10b = resolve_monster_phase(combat2, {"自毁怪": "阴阳"})
-    assert st2.player.current_hp < 60, "怪物越过50层后仍应正常发动道纹"
-    assert not any(e.get("collapsed") or e.get("lost") for e in r10b)
-    assert not any(e.get("collapsed") or e.get("lost") for e in r10)
-    print(f"  ✓ 怪物异变{m_col.mutation_count}层仍存活，正常攻击，玩家HP={st2.player.current_hp}")
+    assert m_col.mutation_count == Entity.MUTATION_COLLAPSE_THRESHOLD - 3 + 15
+    assert not m_col.is_alive and m_col.current_hp == 0  # 达62层：【崩溃】命零
+    assert m_col._death_ctx["subtype"] == "collapse"
+    print(f"  ✓ 怪物支付异变越过阈值触发【崩溃】命零（J2）")
 
     # ---- 7. 借用道纹：原初门票与首次发动各付一次，持续期间不再计费 ----
     st3 = GameState()
@@ -1160,7 +1156,8 @@ def test_original_daowen_only_charges_mutation_on_activation():
     c1.round_start(); resolve_monster_phase(c1, {"持续怪": "必中"})
     # 【必中X】条文＝支付异变X：必中2 付 2 层（不是怪物专用的 5X=10）。
     assert m1.mutation_count == 2 + 2 * m1.mana_limit and m1.is_alive
-    for _ in range(3):
+    # 只跑两轮：再下一轮回始授予将使异变达52层触发【崩溃】（J2），与「必中不重复计费」无关。
+    for _ in range(2):
         before = m1.mutation_count
         c1.round_start(); resolve_monster_phase(c1, {"持续怪": "庇护"})
         assert m1.mutation_count == before + m1.mana_limit and m1.is_alive
@@ -1178,7 +1175,8 @@ def test_original_daowen_only_charges_mutation_on_activation():
     assert m2.mutation_count == 3 + 3 * m2.mana_limit and m2.is_alive
     print("  ✓ 必中3首次支付异变3，未再发动则不再计费")
 
-    # 怪物免于迷失：首次发动越过50层，效果不中断且角色存活。
+    # 怪物异变达阈值崩溃：回始授予使异变从40升至50层即【崩溃】命零（2026-12-24 J2），
+    # 后续发动不再进行。
     m3 = mk("临界怪", [("必中", 2)])
     m3.mutation_count = Entity.MUTATION_COLLAPSE_THRESHOLD - 10
     m3.dao_wen["庇护"] = DaoWenInstance(
@@ -1186,17 +1184,15 @@ def test_original_daowen_only_charges_mutation_on_activation():
                        effect_formula=""), x_value=1)
     _, c3 = mkbed(m3)
     c3.round_start(); resolve_monster_phase(c3, {"临界怪": "庇护"})
-    c3.round_start(); result = resolve_monster_phase(c3, {"临界怪": "必中"})
-    assert m3.is_alive and m3.mutation_count == (Entity.MUTATION_COLLAPSE_THRESHOLD - 10 + 2
-                                                 + 2 * m3.mana_limit)
-    assert not any(entry.get("collapsed") or entry.get("lost") for entry in result)
-    print("  ✓ 怪物首次发动越过50层异变仍存活，效果不中断")
+    assert not m3.is_alive
+    assert m3.mutation_count == Entity.MUTATION_COLLAPSE_THRESHOLD
+    print("  ✓ 怪物异变达50层触发【崩溃】命零（J2）")
 
 
 def test_consumable_mutation_wiring():
     """
     测试裁定⑧（A4全量）：普通消耗品中"获得异变N"统一走 Entity.add_mutation；
-    非怪物角色达50层仍触发【迷失】，怪物免于该事件。
+    非怪物角色达50层仍触发【迷失】，怪物达50层改走【崩溃】命零（2026-12-24 J2）。
     """
     print("\n=== 测试：消耗品异变统一入口（裁定⑧） ===")
     from engine.models import Consumable

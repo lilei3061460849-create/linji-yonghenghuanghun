@@ -163,15 +163,19 @@ def test_jiaohhei_sealed_does_not_trigger(tmp_path):
     assert p.current_mana == 0
 
 
-def test_jiaohhei_does_not_trigger_on_monster_mutation(tmp_path):
-    """怪物达到50层异变并未命零，因此不能触发焦黑发丝。"""
+def test_jiaohhei_triggers_on_monster_mutation_collapse(tmp_path):
+    """怪物异变达50层【崩溃】命零（2026-12-24 J2），焦黑发丝照常触发。"""
     e = _engine(tmp_path, "hair_collapse")
     begin_battle(e)
+    strip_monster_relics(e)  # 隔离随机怪物遗物（如寂灭面具会阻止命零触发）
     p, m = e.state.player, e.state.enemies[0]
     e.state.relics.append(Relic("焦黑发丝", ""))
+    p.current_mana = 0
     m.mutation_count = 49
     e.combat.pay_numeric_cost(m, "异变", 1)
-    assert m.is_alive and m.mutation_count == 50
+    assert not m.is_alive and m.mutation_count == 50
+    assert m._death_ctx["subtype"] == "collapse"
+    assert p.current_mana == 2
 
 
 def test_jiaohhei_on_qianjingjia_reflect(tmp_path):

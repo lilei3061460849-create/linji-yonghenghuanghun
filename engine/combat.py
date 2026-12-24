@@ -1874,13 +1874,12 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             for _h in self._relic_holders("蚀界残钟"):
                 consume_holder_passive_durability(_h, "蚀界残钟", state=self.state)
 
-        # 多个角色同时触发凡庸时，非轮回者优先；同档保持原遍历顺序。
-        # DM裁定（2026-08-18）：「非轮回者优先」的意义在于——按优先序逐个结算，
-        # 一旦先炸裂的角色清空了某一方战场（战斗胜负因此已定），立即中断剩余凡庸结算；
+        # 同拍触发者按当前生命从低到高依次结算（2026-12-24 J1，取代旧「非轮回者优先」）；
+        # 同值保持原遍历顺序（稳定排序）。先结算者使战斗胜负已定，则剩余者不再触发；
         # 幸存侧尚未结算的待爆者不再炸裂（其计数随战斗结束清零）。
         # 注意：只有本拍凡庸「炸出来」的清空才中断；战场在结算开始前就已空置
         # （如战斗尚未开始的空场脚手架）不援引此裁定。
-        mediocrity_ready.sort(key=lambda item: item[0].entity_type == "轮回者")
+        mediocrity_ready.sort(key=lambda item: item[0].current_hp)
         decided_before_tick = self._mediocrity_battle_decided()
         for entity, why in mediocrity_ready:
             if not decided_before_tick and self._mediocrity_battle_decided():
@@ -2244,8 +2243,8 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
     def _mediocrity_battle_decided(self) -> bool:
         """凡庸中断判定：战斗胜负已定（统一判定 GameState.battle_over）。
 
-        DM裁定（2026-08-18）：非轮回者优先炸裂后若战斗胜负已定，
-        另一方尚未结算的凡庸不再触发。
+        J1：先结算者炸裂后若战斗胜负已定，
+        尚未结算的凡庸不再触发。
         """
         return self.state.battle_over()
 
@@ -2260,7 +2259,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         return None
 
     def _apply_mediocrity(self, entity: Entity, why: str) -> list[dict]:
-        """结算一名角色的凡庸。调用方必须已按非轮回者优先排好序。"""
+        """结算一名角色的凡庸。调用方必须已按当前生命从低到高排好序（J1）。"""
         if not entity.is_alive:
             return []
         # 【烬翼·熄事】：本回合不触发特殊事件（凡庸不结算，计数照常清零）。

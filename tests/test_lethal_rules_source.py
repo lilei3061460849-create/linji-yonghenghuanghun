@@ -37,11 +37,11 @@ GEN = ROOT / "sim" / "gen_rules.py"
 def test_entity_thresholds_come_from_the_toml():
     """引擎三个阈值必须等于 toml 里的值，不再是各自写死的数字。"""
     assert Entity.MUTATION_COLLAPSE_THRESHOLD == lethal_events.threshold("mishi")
-    assert Entity.CANCER_HEAL_MULTIPLIER == lethal_events.threshold_multiplier("aibian")
+    assert Entity.CANCER_HEAL_MULTIPLIER == lethal_events.threshold_ratio("aibian")
     assert Entity.MEDIOCRITY_ROUNDS == lethal_events.threshold("fanyong")
     # 钉住当前数值，防止有人悄悄改了 toml 却没跑回归
     assert Entity.MUTATION_COLLAPSE_THRESHOLD == 50
-    assert Entity.CANCER_HEAL_MULTIPLIER == 2.0
+    assert Entity.CANCER_HEAL_MULTIPLIER == 0.8
     assert Entity.MEDIOCRITY_ROUNDS == 5
 
 
@@ -110,7 +110,7 @@ def test_every_lethal_event_has_a_signed_page_in_the_book():
         page = text.split(heading, 1)[1].split("\n### ", 1)[0]
         label = ("阈值 50" if entry["name"] == "迷失"
                  else "阈值 5" if entry["name"] == "凡庸"
-                 else "阈值 ⌈[血限]×2.0⌉")
+                 else "阈值 ⌈[血限]×0.8⌉")
         assert label in page, f"{entry['name']} 页缺少结构化阈值：{page[:120]}"
         for rule_line in entry["rule_lines"]:
             assert rule_line in page, f"{entry['name']} 页缺少规则正文：{rule_line[:60]}"
@@ -140,6 +140,7 @@ def test_toml_entries_are_complete():
         missing = required - set(entry)
         assert not missing, f"致死事件 {entry.get('id')} 缺字段: {sorted(missing)}"
         # 阈值二选一，不能两个都没有
-        assert "threshold" in entry or "threshold_multiplier" in entry, \
-            f"致死事件 {entry['id']} 既没有 threshold 也没有 threshold_multiplier"
+        assert ("threshold" in entry or "threshold_multiplier" in entry
+                or "threshold_ratio" in entry), \
+            f"致死事件 {entry['id']} 既没有 threshold 也没有 threshold_ratio"
         assert entry["rule_lines"], f"致死事件 {entry['id']} 的 rule_lines 为空"

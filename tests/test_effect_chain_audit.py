@@ -302,19 +302,20 @@ def test_e_departure_is_not_death():
     assert enemy.is_departed is True
 
 
-def test_e_monster_mutation_does_not_emit_a_death_event():
-    """怪物异变超过50层仍存活，不能进入死亡管线或触发焦黑发丝。"""
+def test_e_monster_mutation_collapse_emits_death_event():
+    """怪物异变达到50层崩溃命零（2026-12-24 J2）：走统一死亡管线并发出 ENTITY_DIED。"""
     state, combat, player, enemy = _arena(enemy_hp=40)
-    state.relics = [Relic("焦黑发丝", "")]
     enemy.mutation_count = 49
     combat.pay_numeric_cost(enemy, "异变", 5, cost_context={
         "timing": "monster_action", "source": "原初1", "source_type": "evolution",
         "actor": enemy, "target": enemy, "mechanic": "cost", "subtype": "mutation",
         "amount": 5, "tags": {"active_payment"},
     })
-    assert enemy.is_alive and enemy.current_hp == 40 and enemy.mutation_count == 54
-    assert not hasattr(enemy, "_death_ctx")
-    assert not _events(combat, CombatEventType.ENTITY_DIED)
+    assert enemy.mutation_count == 54
+    assert not enemy.is_alive and enemy.current_hp == 0
+    assert enemy._death_ctx["subtype"] == "collapse"
+    assert enemy._death_ctx["source"] == "崩溃"
+    assert len(_events(combat, CombatEventType.ENTITY_DIED)) == 1
 
 
 def test_e_non_monster_lost_still_uses_unified_death():

@@ -52,6 +52,8 @@ def _controlled_combat(engine: GameEngine) -> tuple[Entity, Entity]:
                     mana_limit=100, current_mana=100)
     monster = Entity("甲怪", "怪物", blood_limit=100, current_hp=100,
                      mana_limit=100, current_mana=100)
+    # 2026-12-24 J2：剥离自带偏爱，避免回始异变授予达阈值崩溃干扰受控战斗。
+    monster.relics = [r for r in monster.relics if r.name != "痛苦的偏爱"]
     engine.state.player = player
     engine.state.enemies = [monster]
     engine.state.phase = "in_combat"
@@ -331,6 +333,7 @@ def test_r11_r17_aoe_resolution_has_no_cross_action_dodge_state(tmp_path):
     player, first = _controlled_combat(engine)
     second = Entity("乙怪", "怪物", blood_limit=100, current_hp=100,
                     mana_limit=100, current_mana=100)
+    second.relics = [r for r in second.relics if r.name != "痛苦的偏爱"]  # J2 隔离
     engine.state.enemies.append(second)
     _dw(player, "波及", 2)
     _dw(player, "杀伐", 1)

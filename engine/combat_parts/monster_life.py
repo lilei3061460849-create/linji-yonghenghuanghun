@@ -118,7 +118,16 @@ class MonsterLifeMixin:
         pay = monster.add_mutation(cost)
         self._monster_evolved.add(id(monster))
         log = [f"{monster.name}发动【原初{x}】：异变+{cost}（当前{pay['mutation_total']}层）"]
-        
+
+        # 支付异变达阈值：怪物崩溃命零（2026-12-24 J2），借纹不再进行。
+        if pay.get("collapsed"):
+            self._resolve_mutation_collapse(monster)
+            log.append(f"{monster.name}异变达{pay['mutation_total']}层，触发【崩溃】命零")
+            return {"success": True, "action": "进化·原初X", "collapsed": True,
+                    "interrupted_by_collapse": True,
+                    "difficulty_signals": difficulty.get("signals", []),
+                    "log": log, "mutation": pay, "state": self._get_combat_state()}
+
         # 代价与选择账本完成后再判定，已离场或待决的怪物不再借纹。
         redemption = self.check_redemption(monster)
         if redemption:

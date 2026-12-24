@@ -1047,8 +1047,11 @@ class MonsterPhaseMixin:
                 # 被跳过（付不起）或被反应法术打断的道纹没有在结算内扣出手，
                 # 仍按一次尝试记账，避免同一候选被反复提交导致回合无法推进。
                 # 成功发动的出手由道纹规则按自身代价结算。
+                # 记账须为「再消耗一次尝试」而非 max(used, 1)：预算≥2 的怪物
+                # 若反复提交失败选项（如无目标可言的【招魂】），max 只会停在 1，
+                # 永远达不到预算上限，怪物阶段将无法推进（2026-12-24 修复）。
                 if not dao_cast:
-                    monster.actions_used_this_round = max(monster.actions_used_this_round, 1)
+                    monster.actions_used_this_round += 1
             finally:
                 if battlefield_fingerprint(self, exclude_mediocrity=True) != activity_before:
                     monster.net_change_this_round = True

@@ -485,7 +485,9 @@ class CostPaymentMixin:
                 int(getattr(payer, "pending_exhaust_mana", 0) or 0) + amount)
         elif cost_type == "异变":
             mutation = payer.add_mutation(amount)
-            if mutation.get("lost"):
+            if mutation.get("collapsed"):
+                self._resolve_mutation_collapse(payer, cost_context)
+            elif mutation.get("lost"):
                 self._resolve_mutation_lost(payer, cost_context)
             self._bank_lianxin(payer, cost_type, amount)
             nail = self._on_cost_paid(payer, cost_context)
@@ -542,7 +544,7 @@ class CostPaymentMixin:
 
     def _lost_context(
         self, entity: Entity, parent: Optional[EffectContext | dict] = None,
-        subtype: str = "lost",
+        subtype: str = "lost", source: str = "迷失",
     ) -> EffectContext:
         """【迷失】（异变达阈值）的统一上下文。
 
@@ -551,7 +553,7 @@ class CostPaymentMixin:
         否则迷失不会触发对应的[命零]效果（焦黑发丝/招魂尸体/呼唤）。
 
         subtype 取值：
-          * "collapse" —— 非怪物迷失命零的兼容标识；怪物不触发迷失；
+          * "collapse" —— 命零结算标识：非怪物迷失命零，或怪物异变【崩溃】命零（J2）；
           * "lost_death" —— 非怪物迷失但无队友，直接命零；
           * "lost_transform" —— 非怪物迷失且有队友，异变为怪物（不进死亡管线，
             仅作事件记录）。
@@ -559,7 +561,7 @@ class CostPaymentMixin:
         norm = normalize_context(parent)
         return make_context(
             timing=norm.timing if norm else self._current_context_timing(),
-            source="迷失", source_type="system",
+            source=source, source_type="system",
             actor=norm.actor if norm else None, target=entity,
             owner=norm.owner if norm else None,
             mechanic="death" if subtype != "lost_transform" else "transform",
@@ -632,18 +634,8 @@ class CostPaymentMixin:
         if not allies:
             # 无队友：命零。subtype 仍记为 "collapse" 以兼容死者之书既有死因分类
             # （死亡书 CAUSE_DRAFTS["collapse"] 的文案已改为"迷失"）。
-            # 必须先把 hp 置 0、is_alive 翻 False，_on_entity_death 才能触发；
-            # _hp_loss_recording 让此期间不额外触发「失去生命后」。
-            if not getattr(self, "_hp_loss_recording", 0):
-                self._hp_loss_recording = getattr(self, "_hp_loss_recording", 0) + 1
-                try:
-                    object.__setattr__(entity, "current_hp", 0)
-                    entity.is_alive = False
-                finally:
-                    self._hp_loss_recording -= 1
-            else:
-                object.__setattr__(entity, "current_hp", 0)
-                entity.is_alive = False
+            # 必须先把 hp 置 0、is_alive 翻 False，_on_entity_death 才能触发。
+            self._force_lethal_zero(entity)
             self._on_entity_death(entity, ctx=self._lost_context(
                 entity, parent, subtype="collapse"))
             return {"lost": "death", "entity": entity.name,
@@ -687,6 +679,45 @@ class CostPaymentMixin:
                 "flavor": flavor,
                 "note": f"{entity.name}异变达到{entity.MUTATION_COLLAPSE_THRESHOLD}层，触发【迷失】——"
                         f"{flavor} {entity.name}已异变为怪物，与原队伍开战"}
+
+    def _resolve_mutation_collapse(
+        self, entity: Entity, parent: Optional[EffectContext | dict] = None,
+    ) -> dict:
+        """怪物异变达到阈值后的【崩溃】处理：直接命零（2026-12-24 J2，与人类迷失对称）。
+
+        不走变身分支——怪物本就是怪物，异变叠满即崩溃，走统一死亡管线，
+        死因 subtype 仍记 "collapse"（死者之书既有分类），source 记「崩溃」。
+        """
+        if entity.entity_type != "怪物":
+            return {"collapsed": False, "entity": entity.name, "note": "非怪物不会触发【崩溃】"}
+        # 【烬翼·熄事】：本回合不触发特殊事件（异变层数保留，只是不结算崩溃）。
+        if self.state.suppresses_special_events(entity):
+            return {"collapsed": False, "entity": entity.name, "suppressed": True,
+                    "note": f"{entity.name}受到【熄事】保护，本次不触发【崩溃】"}
+        # 与迷失无队友命零同一置零口径（共用 _force_lethal_zero）。
+        self._force_lethal_zero(entity)
+        self._on_entity_death(entity, ctx=self._lost_context(
+            entity, parent, subtype="collapse", source="崩溃"))
+        return {"collapsed": True, "entity": entity.name,
+                "note": f"{entity.name}异变达到{entity.MUTATION_COLLAPSE_THRESHOLD}层，"
+                        f"触发【崩溃】：直接命零"}
+
+    def _force_lethal_zero(self, entity: Entity) -> None:
+        """把目标生命强制置 0 并翻 is_alive=False，供迷失命零/崩溃结算前调用。
+
+        _hp_loss_recording 期间不额外触发「失去生命后」反应（与旧内联口径一致）；
+        两个 object.__setattr__ 是本文件仅有的两处待迁移直写（审计预算内）。
+        """
+        if not getattr(self, "_hp_loss_recording", 0):
+            self._hp_loss_recording = getattr(self, "_hp_loss_recording", 0) + 1
+            try:
+                object.__setattr__(entity, "current_hp", 0)
+                entity.is_alive = False
+            finally:
+                self._hp_loss_recording -= 1
+        else:
+            object.__setattr__(entity, "current_hp", 0)
+            entity.is_alive = False
 
     def _divide_flat(self, total: int, count: int) -> list[int]:
         """平分规则的唯一实现：**每一份一律向上取整（ceil）**。

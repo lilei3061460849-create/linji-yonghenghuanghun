@@ -32,6 +32,8 @@ def _new_engine(tmp_path) -> GameEngine:
     )
     engine.state.enemies.clear()
     engine.state.enemies.append(monster)
+    # 2026-12-24 J2：法限100的偏爱回始授予会使其当场崩溃；须在 begin_round 前剥离。
+    monster.relics = [r for r in monster.relics if r.name != "痛苦的偏爱"]
     assert begin_round(engine).get("success")
 
     # 隔离随机遗物和状态，只让“基础预算＋跳过结转”参与断言。
