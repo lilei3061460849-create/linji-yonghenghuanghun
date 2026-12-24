@@ -304,7 +304,7 @@ def test_rules_text_gives_every_role_one_base_action_without_creation_cap():
     rules = (Path(__file__).resolve().parents[1] / "规则正文.md").read_text(encoding="utf-8")
     line = next(l for l in rules.splitlines() if l.startswith("[造物]："))
     assert "出手预算与所有角色共用基础1次" in line
-    assert "不另设专用上限" in line
+    assert "不另设专用上限" not in line  # F15：纯删，不恢复造物专用夹顶表述
     assert "攻击次数" not in line
 
 

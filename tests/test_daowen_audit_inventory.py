@@ -174,7 +174,8 @@ class DaoWenAuditInventoryTests(unittest.TestCase):
         dungeon = (ROOT / '副本/荒疫古城.md').read_text(encoding='utf-8')
         # 感染转正（支付异变2X），荒疫满 8 纹。
         self.assertIn('1.感染X：支付：异变2X。使［目标］的X种道纹变为【感染】，持续∞。', dungeon)
-        self.assertIn('后续感染仍须主动发动并支付代价，不会自动传播', dungeon)
+        self.assertIn('后续感染仍须主动发动并支付代价', dungeon)
+        self.assertNotIn('不会自动传播', dungeon)  # F9：纯删否定式
         self.assertIn('2.辨认一龛：血限10。选择自身一种被【感染】替换的道纹，使其恢复为被感染前的原版道纹。', dungeon)
         self.assertNotIn('选择自身一种【尘封】', dungeon)
         self.assertNotIn('支付：法力3X。使[目标]获得X层【异变】', dungeon)
