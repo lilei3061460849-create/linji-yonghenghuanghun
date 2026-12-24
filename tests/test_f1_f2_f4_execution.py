@@ -376,11 +376,17 @@ def test_huangfu_imprint_and_deliver_and_command_cast():
                  )
     engine.state.friends = [f]
     m = _add_monster(engine)
+    # B3：投递黄符同样占 1 手；刻印已用掉本回合出手，交回己方回合后投递。
+    engine.state.combat_subphase = "player_actions"
+    engine.state.duel_turn = "player_side"
+    player.actions_used_this_round = 0
     r = engine.execute_action("use_relic", {"name": "黄符", "target_ref": "friend:0"})
     assert r["success"], r
     assert [sp.name for sp in f.spells] == ["试火"]
     assert (f.runtime_id, "试火") in engine.state.huangfu_grants()
 
+    # 投递已交出优先权；指挥友方需先交回己方回合。
+    engine.state.duel_turn = "player_side"
     r = engine.execute_action("command_ally", {
         "ally_ref": "friend:0", "instruction": "发动 试火 打 靶怪",
         "spell_steps": [{"x": 1,  "trigger_spell_choices": {}}]})
@@ -419,6 +425,10 @@ def test_huangfu_grant_expires_at_battle_end():
                  )
     engine.state.friends = [f]
     m = _add_monster(engine)
+    # B3：投递占 1 手，交回己方回合后投递。
+    engine.state.combat_subphase = "player_actions"
+    engine.state.duel_turn = "player_side"
+    engine.state.player.actions_used_this_round = 0
     assert engine.execute_action("use_relic", {"name": "黄符", "target_ref": "friend:0"})["success"]
     assert f.spells and engine.state.huangfu_grants()
     m.is_alive = False

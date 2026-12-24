@@ -60,7 +60,7 @@ def test_common_daowen_always_learnable():
     for dw in ("破碎", "再生", "脆弱"):
         r = _learn(e, dw)
         assert not r["success"]
-        assert "局外学习仅限尚未持有的先天道纹" in r["error"]
+        assert "未知局外行动" in r["error"]
 
 
 def test_race_exclusive_daowen_are_not_learnable_from_generic_pool():
@@ -106,24 +106,15 @@ def test_wave_is_sunken_sea_exclusive():
 
 
 def test_all_seven_common_daowen_are_learnable_outside_battle():
-    """2026-12-21：局外【学习】只开放玩家尚未持有的 5 个非出生先天道纹。
-
-    出生只有【阴阳】（免页）；聚能/召唤/传送/明灭/看破 经学习各占 1 张死者之页。
-    原 7 种通用后天（全力/必中/飞行/破碎/强化/弱化/压迫）不能经局外【学习】习得。
-    """
-    for dw in ("聚能", "召唤", "传送", "明灭", "看破"):
+    """2026-12-24：局外【学习】整条删除后，5 个非出生先天与 7 种通用后天
+    一律不可经局外行动获得（拒绝且不授予）；先天来路只剩出生配置/绝境觉醒/残韵反向。"""
+    for dw in ("聚能", "召唤", "传送", "明灭", "看破", "全力", "必中", "飞行",
+               "破碎", "强化", "弱化", "压迫"):
         e = _engine("龙心谷")
+        before = set(e.state.player.dao_wen)  # 出生随机先天可能恰好是 dw 之一
         r = _learn(e, dw)
-        assert r["success"], f"先天道纹{dw}应可通过局外【学习】习得：{r.get('error')}"
-        assert dw in e.state.player.dao_wen
-        assert dw in e.state.player.acquired_daowen
-        # 再学同一个已持有先天会被判重拒绝。
-        r_dup = _learn(e, dw)
-        assert not r_dup["success"] and "已经掌握" in r_dup["error"]
-    for dw in ("全力", "必中", "飞行", "破碎", "强化", "弱化", "压迫"):
-        e = _engine("龙心谷")
-        r = _learn(e, dw)
-        assert not r["success"] and "局外学习仅限尚未持有的先天道纹" in r["error"]
+        assert not r["success"] and "未知局外行动" in r["error"], (dw, r)
+        assert set(e.state.player.dao_wen) == before
 
 
 def test_rejected_monster_daowen_does_not_mutate_player_state():
@@ -145,7 +136,7 @@ def test_first_exclusive_cannot_be_learned_directly():
     # 局外【学习】只对先天开放，副本专属后天一律走局内【学习】门禁报【学习】非先天：
     r = _learn(e, "变形")
     assert not r["success"]
-    assert "局外学习仅限尚未持有的先天道纹" in r["error"]
+    assert "未知局外行动" in r["error"]
     # 副本专属资格本身（残韵门禁）仍保留：未持有本副本专属时须先经残韵获得。
     known = set(DaoWenEngine.list_all())
     error = learnability_error("变形", owned=set(), region="扭曲都市", known=known)
@@ -184,7 +175,7 @@ def test_unknown_daowen_still_rejected():
     from engine.gamedata import learnability_error
     r = _learn(e, "根本不存在的道纹")
     assert not r["success"]
-    assert "局外学习仅限尚未持有的先天道纹" in r["error"]
+    assert "未知局外行动" in r["error"]
     # 【典当】发现池校验对未知注册名仍明确报「未知道纹」。
     error = learnability_error("根本不存在的道纹", owned=set(), region="龙心谷",
                                known={"杀伐"})

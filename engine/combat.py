@@ -12,7 +12,7 @@ from .models import Entity, StatusEffect, GameState, DaoWenInstance, DaoWen, Spe
 from .daowen import DaoWenEngine, ResonanceEngine
 from .dice import DiceEngine
 from .enums import (ActionPhase, TriggerTiming, InterruptType, DamageType,
-                    EffectScope, EffectPolarity, CostType)
+                    EffectPolarity, CostType)
 from .dm_rulings import Interrupt
 from .combat_events import CombatEvent, CombatEventType, register_combat_event_observer
 from .combat_hooks import CombatHookManager
@@ -269,13 +269,20 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
 
     def _battle_delta(self, entity: Entity, field_name: str, delta: int,
                       source: str, polarity: str) -> int:
-        """战斗中未注明永久且不是代价/伤害的面板变化统一登记为局内效果。"""
-        return self.state.apply_scoped_delta(
-            entity, field_name, delta,
-            scope=EffectScope.BATTLE.value,
-            polarity=polarity,
-            source=source,
-        )
+        """面板变化直写（2026-12-24 E：删作用域账本）。
+
+        设定面板类效果到期由各自快照还原（饥饿/逆血/借尸；增殖走无限血限状态；
+        初拥按条文保留最后同步值），代价由支付入口直写。此处只做钳制与实际增量
+        回报；source/polarity 仅保留签名兼容，不再登记。
+        """
+        if field_name not in {"blood_limit", "mana_limit"}:
+            raise ValueError(f"字段{field_name}不允许经_battle_delta直写")
+        if not isinstance(delta, int) or isinstance(delta, bool):
+            raise ValueError("_battle_delta delta必须是整数")
+        before = getattr(entity, field_name)
+        after = max(0, before + delta)
+        setattr(entity, field_name, after)
+        return after - before
 
     # ========== 伤害计算 ==========
     
@@ -525,8 +532,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             if emp.is_alive and not emp.is_debt_bound:
                 emp.is_deployed = False
                 emp.deployed_at_round = 0
-        for ally in self.state.friends + self.state.employees:
-            ally.has_retreated = False
         self.state.phase = "pre_battle"
         self.state.combat_subphase = ""
         note = (f"本场战斗结束（脱战）；本场已命零怪物结算属性点奖励{reward_total}"
@@ -705,7 +710,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         if (actor is None or not getattr(actor, "is_alive", True)
                 or (getattr(actor, "is_departed", False)
                     and not self._is_active_debt_bound_employee(actor))
-                or getattr(actor, "has_retreated", False)
+
                 or self.state.is_sealed_away(actor)):
             result["blocked_by"] = "actor_unavailable"
             result["reason"] = "actor_unavailable"
@@ -713,7 +718,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         if (target is None or not getattr(target, "is_alive", True)
                 or (getattr(target, "is_departed", False)
                     and not self._is_active_debt_bound_employee(target))
-                or getattr(target, "has_retreated", False)
+
                 or self.is_redemption_pending(target)):
             result["blocked_by"] = "target_unavailable"
             result["reason"] = "target_unavailable"
@@ -864,14 +869,16 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         if target is None:
             return None
         self._remember_huifeng_target(holder, ref)
+        # 阴阳3总和5（X=ceil(sqrt(5))=3）；持有者可自选非负分配，默认 [2,2,1]
+        _hits = self._relic_yinyang_hits(5, (mana_ctx or {}).get("hit_damages"))
         damage = 5
-        detail = self._apply_hostile_damage(target, damage, source=holder, ctx={
-            "timing": (mana_ctx or {}).get("timing") or self._current_context_timing(),
-            "source": "回锋刀", "source_type": "relic", "actor": holder, "target": target,
-            "owner": holder, "mechanic": "damage", "subtype": "relic", "amount": damage,
-            "tags": {"relic", "mana_change_followup"},
-            "parent_event_id": (mana_ctx or {}).get("event_id"),
-        })
+        detail = self._apply_relic_yinyang_damage(
+            holder, target, damage, source_name="回锋刀",
+            hit_damages=_hits, use_selection=False,
+            source_type="relic", subtype="relic",
+            tags=("relic", "mana_change_followup"))
+        detail = {**detail, "actual_damage": detail["actual_damage"],
+                  "hp_after": detail["hp_after"], "died": detail["died"]}
         consume_holder_passive_durability(holder, "回锋刀", state=self.state)
         if holder is not None and detail.get("actual_damage", 0) > 0:
             holder.damage_dealt_this_round += detail["actual_damage"]
@@ -957,7 +964,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             if id(entity) in seen:
                 continue
             seen.add(id(entity))
-            if (not entity.is_alive or getattr(entity, "has_retreated", False)
+            if (not entity.is_alive
                     or not getattr(entity, "in_combat", True)
                     or self.state.is_sealed_away(entity)):
                 continue
@@ -1277,9 +1284,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             result["hp_lost"] = damage_result["actual_damage"]
             result["target_died"] = damage_result["died"]
             result["target_hp_after"] = damage_result["hp_after"]
-            # 撤退：朋友/员工即将命零时自动撤退（伤害清零、保留生命、退出本场），透传给战报渲染
-            if damage_result.get("retreated"):
-                result["retreated"] = True
             if damage_result["actual_damage"] > 0:
                 attacker.damage_dealt_this_round += damage_result["actual_damage"]
             if "split" in damage_result:
@@ -1412,7 +1416,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         return self.can_act(entity)
 
     def side_can_act(self, side: str) -> bool:
-        """该侧是否还有未用完的出手预算（存活且未撤退；get_all_* 已排除死者/撤退者）。
+        """该侧是否还有未用完的出手预算（存活；get_all_* 已排除死者）。
 
         交替出手与回始初始优先权共用本判定，避免两套口径互相矛盾。
         怪物同样按 `single_round_action_count` 计入预算（与出手门禁同一口径）。
@@ -1424,7 +1428,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         # 通用规则：旁观者（`in_combat=False`）不在场上，不产生出手权。
         # 养蛊场的观众就是这样一个实体，因此不需要任何模式开关。
         return any(
-            e.is_alive and not getattr(e, "has_retreated", False)
+            e.is_alive
             and getattr(e, "in_combat", True)
             and e.actions_used_this_round < self.single_round_action_count(e)
             and self.entity_can_take_active_action(e)
@@ -1449,7 +1453,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                       else self._duel_priority_key_of(player))
         enemy_keys = [self._duel_priority_key_of(e) for e in self.state.enemies
                       if e is not None and e.is_alive
-                      and not getattr(e, "has_retreated", False)]
+]
         enemy_key = max(enemy_keys) if enemy_keys else None
         if player_key is None and enemy_key is None:
             return "player_side"
@@ -1792,8 +1796,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                         effects.append({"type": "infinite_blood_limit_expired", "entity": target.name,
                                         "blood_limit": target.blood_limit, "hp_before": before_hp,
                                         "hp_after": target.current_hp})
-                    panel_modifier_sources = {"全力", "弱化"}
-                    rolled_back = self.state.rollback_scoped_sources(target, set(expired) & panel_modifier_sources)
+                    rolled_back = []  # 2026-12-24 E：面板直写无账本，到期不回滚
                     effects.append({"type": "status_expired", "entity": target.name,
                                     "expired_effects": expired, "rolled_back_deltas": rolled_back})
                     if "逆鳞" in expired and hasattr(target, "_nilin"):
@@ -1871,13 +1874,12 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             for _h in self._relic_holders("蚀界残钟"):
                 consume_holder_passive_durability(_h, "蚀界残钟", state=self.state)
 
-        # 多个角色同时触发凡庸时，非轮回者优先；同档保持原遍历顺序。
-        # DM裁定（2026-08-18）：「非轮回者优先」的意义在于——按优先序逐个结算，
-        # 一旦先炸裂的角色清空了某一方战场（战斗胜负因此已定），立即中断剩余凡庸结算；
+        # 同拍触发者按当前生命从低到高依次结算（2026-12-24 J1，取代旧「非轮回者优先」）；
+        # 同值保持原遍历顺序（稳定排序）。先结算者使战斗胜负已定，则剩余者不再触发；
         # 幸存侧尚未结算的待爆者不再炸裂（其计数随战斗结束清零）。
         # 注意：只有本拍凡庸「炸出来」的清空才中断；战场在结算开始前就已空置
         # （如战斗尚未开始的空场脚手架）不援引此裁定。
-        mediocrity_ready.sort(key=lambda item: item[0].entity_type == "轮回者")
+        mediocrity_ready.sort(key=lambda item: item[0].current_hp)
         decided_before_tick = self._mediocrity_battle_decided()
         for entity, why in mediocrity_ready:
             if not decided_before_tick and self._mediocrity_battle_decided():
@@ -1959,11 +1961,9 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                         "hp_before": before_hp,
                         "hp_after": entity.current_hp,
                     })
-                # 只有“持续期间直接改写面板”的效果到期即还原；畸变/伤痕等
-                # 已经产生的累计局内后果保留到战终，再由battle作用域统一回滚。
-                panel_modifier_sources = {"全力", "弱化"}
-                rolled_back = self.state.rollback_scoped_sources(
-                    entity, set(expired) & panel_modifier_sources)
+                # 设定面板（饥饿等）到期由快照还原；已结算的面板变化直写保留
+                # （2026-12-24 E：删局内增益账本）。
+                rolled_back = []
                 effects.append({
                     "type": "status_expired",
                     "entity": entity.name,
@@ -2151,12 +2151,12 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                     if d > 0 and any(enemy.is_alive for enemy in self.state.enemies):
                         enemy = self.state.enemies[choices["回锋刀"]["enemy_index"]]
                         self._remember_huifeng_target(player, f"enemy:{choices['回锋刀']['enemy_index']}")
-                        self._apply_hostile_damage(enemy, d, source=player, ctx={
-                            "timing": "round_start", "source": "回锋刀", "source_type": "relic",
-                            "actor": player, "target": enemy, "owner": player,
-                            "mechanic": "damage", "subtype": "round_start_gap", "amount": d,
-                            "tags": {"relic", "round_start"},
-                        })
+                        self._apply_relic_yinyang_damage(
+                            player, enemy, d, source_name="回锋刀",
+                            hit_damages=(choices.get("回锋刀") or {}).get("hit_damages"),
+                            use_selection=False,
+                            source_type="relic", subtype="round_start_gap",
+                            tags=("relic", "round_start"))
                         consume_holder_passive_durability(player, "回锋刀", state=self.state)
                         logs.append(f"回锋刀：对{enemy.name}造{d}伤")
             # 【回锋刀】敌方持有者的[回始]段（遗物按持有者阵营结算）。
@@ -2172,12 +2172,11 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 if target is None:
                     continue
                 self._remember_huifeng_target(holder, ref)
-                self._apply_hostile_damage(target, d, source=holder, ctx={
-                    "timing": "round_start", "source": "回锋刀", "source_type": "relic",
-                    "actor": holder, "target": target, "owner": holder,
-                    "mechanic": "damage", "subtype": "round_start_gap", "amount": d,
-                    "tags": {"relic", "round_start"},
-                })
+                self._apply_relic_yinyang_damage(
+                    holder, target, d, source_name="回锋刀",
+                    use_selection=False,
+                    source_type="relic", subtype="round_start_gap",
+                    tags=("relic", "round_start"))
                 consume_holder_passive_durability(holder, "回锋刀", state=self.state)
                 logs.append(f"回锋刀：{holder.name}对{target.name}造{d}伤")
             # 【余火印】整段删除（extra 方案废弃），本分支移除。
@@ -2214,11 +2213,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             logs.extend(self._dispatch_phase(Phase.BATTLE_END, target=player))
         return logs
 
-    # 【买路财】遗物删除；撤退现由【逃离】道纹独占（2026-12-07 用户裁定：
-    # 旧的独立「逃跑」行动 declare_escape 整体删除，见 handlers/combat.py 的注记）。
-    # 原 buyaicai_escape_cost
-    # 与 api._action_retreat_via_toll 一并移除。
-
     def apply_opposing_longxi(self, actor: Entity) -> Optional[dict]:
         """若对方持有龙息，actor 行动前受到 10×当前回合数伤害。"""
         if actor is None or not actor.is_alive:
@@ -2244,8 +2238,8 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
     def _mediocrity_battle_decided(self) -> bool:
         """凡庸中断判定：战斗胜负已定（统一判定 GameState.battle_over）。
 
-        DM裁定（2026-08-18）：非轮回者优先炸裂后若战斗胜负已定，
-        另一方尚未结算的凡庸不再触发。
+        J1：先结算者炸裂后若战斗胜负已定，
+        尚未结算的凡庸不再触发。
         """
         return self.state.battle_over()
 
@@ -2260,7 +2254,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         return None
 
     def _apply_mediocrity(self, entity: Entity, why: str) -> list[dict]:
-        """结算一名角色的凡庸。调用方必须已按非轮回者优先排好序。"""
+        """结算一名角色的凡庸。调用方必须已按当前生命从低到高排好序（J1）。"""
         if not entity.is_alive:
             return []
         # 【烬翼·熄事】：本回合不触发特殊事件（凡庸不结算，计数照常清零）。

@@ -20,13 +20,16 @@ def test_use_twice_and_reject_exhausted_item():
     e, p, m, item = ready()
     mana = p.current_mana
     for remaining in (1, 0):
+        # B3：每次主动使用占 1 手且交替优先权；连用两件需交回己方回合。
+        e.state.duel_turn = "player_side"
+        p.actions_used_this_round = 0
         r = e.execute_action("use_relic", {"name": "定命丸"})
         assert r["success"], r
         assert item.current_uses == remaining
         assert p.has_status("固执")
         assert next(s for s in p.status_effects if s.name == "固执").remaining_rounds == 1
     assert p.current_mana == mana
-    assert p.actions_used_this_round == 0
+    assert p.actions_used_this_round == 1, "末次主动使用恰占 1 次出手"
     assert not e.execute_action("use_relic", {"name": "定命丸"})["success"]
     assert item.current_uses == 0
 

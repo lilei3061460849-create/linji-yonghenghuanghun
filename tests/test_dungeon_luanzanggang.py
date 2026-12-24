@@ -32,33 +32,24 @@ def test_dungeon_daowen_registered():
 
 
 def test_dungeon_resonance_tetrahedron_complete():
-    """正常路径：乱葬岗两组四面体（各 4 节点 6 边）全部可达。
-
-    2026-11-08 用户最终结构：四面体一=待补/合体/化尸/勾魂，
-    四面体二=招魂/凋零/立冢/借尸；任两节点恰好一条边，三种残韵各两条。
-    """
+    """自由链口径：乱葬岗两组节点的边都在自由链 100 边中（无向），无占位符。"""
     DaoWenEngine.register_all()
-    expected = {
-        "乱葬岗·四面体一": [
-            (DELETED_DAOWEN_SLOTS["分裂"], "反转", "合体"), ("化尸", "反转", "勾魂"),
-            (DELETED_DAOWEN_SLOTS["分裂"], "转换", "化尸"), ("合体", "转换", "勾魂"),
-            (DELETED_DAOWEN_SLOTS["分裂"], "曲解", "勾魂"), ("合体", "曲解", "化尸"),
-        ],
-        "乱葬岗·四面体二": [
-            ("招魂", "反转", "凋零"), ("立冢", "反转", "借尸"),
-            ("招魂", "转换", "立冢"), ("凋零", "转换", "借尸"),
-            ("招魂", "曲解", "借尸"), ("凋零", "曲解", "立冢"),
-        ],
-    }
-    for loop_name, expected_edges in expected.items():
-        edges = ResonanceEngine.CLOSED_LOOPS[loop_name]
-        assert len(edges) == 6
-        for edge in expected_edges:
-            assert edge in edges, f"{loop_name}缺少边 {edge}"
-        nodes = {n for src, _, dst in edges for n in (src, dst)}
-        assert all(name in DaoWenEngine._registry or name == DELETED_DAOWEN_SLOTS["分裂"] for name in nodes)
-        assert not {"分裂", "呼唤"} & nodes
-        assert all(slot not in nodes for slot in RELICIZED_DAOWEN_SLOTS.values())
+    undir = {tuple(sorted([(a, t), (b, t)])) for a, t, b in ResonanceEngine.FREE_EDGES}
+    groups = [
+        # 原四面体一中非占位真实边（分裂占位边已删除）
+        [("化尸", "反转", "勾魂"), ("合体", "转换", "勾魂"), ("合体", "曲解", "化尸")],
+        [("招魂", "反转", "凋零"), ("立冢", "反转", "借尸"),
+         ("招魂", "转换", "立冢"), ("凋零", "转换", "借尸"),
+         ("招魂", "曲解", "借尸"), ("凋零", "曲解", "立冢")],
+    ]
+    for edges in groups:
+        for a, t, b in edges:
+            assert tuple(sorted([(a, t), (b, t)])) in undir, (a, t, b)
+    nodes = {n for edges in groups for a, _, b in edges for n in (a, b)}
+    assert all(name in DaoWenEngine._registry for name in nodes)
+    assert not {"分裂", "呼唤"} & nodes
+    assert RESERVED_SLOT not in nodes
+    assert all(slot not in nodes for slot in RELICIZED_DAOWEN_SLOTS.values())
 
 
 def test_reserved_slot_not_obtainable():
@@ -83,8 +74,10 @@ def test_reserved_slot_not_obtainable():
     assert RESERVED_SLOT not in REGION_EXCLUSIVE_DAOWEN.get("乱葬岗", set())
     assert RESERVED_SLOT not in MONSTER_TRANSFORM_DAOWEN
     assert all(RESERVED_SLOT not in (src, dst)
-               for loop in ("乱葬岗·四面体一", "乱葬岗·四面体二")
-               for src, _, dst in ResonanceEngine.CLOSED_LOOPS[loop])
+               for src, _, dst in ResonanceEngine.FREE_EDGES)
+    assert all(slot not in (src, dst)
+               for slot in RELICIZED_DAOWEN_SLOTS.values()
+               for src, _, dst in ResonanceEngine.FREE_EDGES)
 
 
 # ---------- 区域与怪物池 ----------

@@ -21,7 +21,7 @@ def test_normal_auto_trigger_list_matches_rules_text():
         assert kw in line, f"五章列表应包含 {kw}，实际为：{line}"
     # 2026-10-24 起【背叛】不再是特殊事件、也不自动触发；2026-10-25 起它连独立条目都不留，
     # 改名【夺书】并退回「视野内目标，自由选择是否战斗」的通用机制，故不在清单里。
-    expected_auto = ["死者之页","凡庸","癌变","还债","雕塑","许愿","逃跑与追击","进化","迷失","撤退","最终的冠冕","初拥之夜","救赎"]
+    expected_auto = ["死者之页","凡庸","癌变","还债","雕塑","许愿","逃跑与追击","进化","迷失","最终的冠冕","初拥之夜","救赎"]
     for kw in expected_auto:
         assert kw in line, f"同步后五章应含 {kw}"
     assert "背叛" not in line, f"背叛已改为自选项，不应留在自动触发清单里：{line}"
@@ -30,16 +30,16 @@ def test_normal_auto_trigger_list_matches_rules_text():
     # 验证特殊事件节的标题与五章一致（不校验数量，仅校验关键词存在）
     # 2026-10-25：特殊事件正文只留在《死者之书》，规则正文只留指针
     book = pathlib.Path("死者之书.md").read_text(encoding="utf-8")
-    assert "凡庸（任一角色连续五回合" in book
-    assert "多个角色触发凡庸时，非轮回者优先触发" in book
+    assert "凡庸：任一角色连续五回合未能使战场净状态变化时触发" in book
+    assert "同拍触发者按当前生命从低到高依次结算，先结算者使战斗胜负已定则剩余者不再触发" in book
     assert "初始道纹：出生自带【阴阳】（无开局道纹发现）" in playbook
     assert "初始道纹发现：" not in playbook
     assert "遗物发现：候选〔甲、乙、丙〕→选择【所选】" in playbook
     assert "禁止只写选择结果" in playbook
-    assert "癌变（任一角色在本场战斗内累计受到回复" in book
-    assert "累计回复属于局内减益追踪，[战终]清零" in book
+    assert "癌变（任一角色单次实际生命增加量≥⌈[血限]×80%⌉时触发" in book
+    assert "只在战斗内判定" in book
     assert "迷失（非怪物角色【异变】达到" in book
-    assert "怪物不会触发" in book
+    assert "怪物【异变】达到50层时崩溃命零" in book
     assert "救赎（怪物当前生命≤⌈其[血限]×20%⌉" in book
     assert "### 特殊事件" in rules and "《死者之书.md》" in rules.split("### 特殊事件", 1)[1]
 

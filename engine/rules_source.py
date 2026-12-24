@@ -108,6 +108,12 @@ class _LethalEvents:
             raise KeyError(f"致死事件 {event_id} 没有固定阈值，请用 threshold_multiplier")
         return int(entry["threshold"])
 
+    def threshold_ratio(self, event_id: str) -> float:
+        entry = self.by_id(event_id)
+        if "threshold_ratio" not in entry:
+            raise KeyError(f"致死事件 {event_id} 没有倍率阈值，请用 threshold")
+        return float(entry["threshold_ratio"])
+
     def threshold_multiplier(self, event_id: str) -> float:
         entry = self.by_id(event_id)
         if "threshold_multiplier" not in entry:

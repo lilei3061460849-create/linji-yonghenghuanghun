@@ -142,7 +142,7 @@ def _resolve_opponent_one(e, log=None, 对话=None):
     for ref, ent in refs.items():
         if not ref.startswith("enemy:"):
             continue
-        if not ent.is_alive or ent.has_retreated:
+        if not ent.is_alive:
             continue
         if ent.actions_used_this_round >= ent.action_count:
             continue

@@ -48,7 +48,7 @@ def is_reserved_slot(name) -> bool:
 # 【血债】→【连击】是 2026-10-22 的改名；2026-11-09 第二轮的衍生道纹改名
 # （连珠→虚耗等）同样只在读入边界生效，别名表以 engine/derivatives.py 为唯一事实源。
 # 日灼／月蚀：2026-12-06 用户裁定由【阴阳】取代，旧档面板与旧存档在读入边界落到【阴阳】。
-LEGACY_DAOWEN_ALIASES = {"血债": "连击", "操作": "操纵", "透支": "聚能",
+LEGACY_DAOWEN_ALIASES = {"血债": "连击", "操作": "操纵", "透支": "聚能", "格挡": "铸盾",
                          "日灼": "阴阳", "月蚀": "阴阳",
                          **derivative_rules.DERIVATIVE_ALIASES}
 
@@ -156,7 +156,7 @@ class DaoWenEngine:
     
     @staticmethod
     def calculate_bihu(x: int, target: Entity = None) -> dict:
-        """庇护X：支付：法力X。使[目标]免疫敌方将其选为[目标]的下X次效果。
+        """庇护X：支付法力X。使[目标]免疫敌方将其选为目标的下X次效果，持续∞，次数用尽即消散。
 
         2026-12-02/12-10 裁定：免疫的对象是"被选中"——敌方选取受庇护者作为[目标]
         的效果失效，按选中逐次消耗 1 次。攻击按击计（每一击是一次选中）；道纹/法术
@@ -406,7 +406,7 @@ class DaoWenEngine:
 
     @staticmethod
     def calculate_huali(x: int, target: Entity = None, hit_damages=None) -> dict:
-        """化力 X：支付X点法力，目标抵消 X 次0～∞伤害（每次0～∞，0≤总和≤X²），持续1回合"""
+        """化力X：支付X点法力，目标抵消X次0到∞伤害，每次分配额度0到∞整数且总和≤X²，持续∞，次数用尽即消散。0伤害是一次伤害判定，消耗化力1次层数"""
         target_name = target.name if target is not None else "未选定目标"
         if hit_damages is None:
             hit_damages = [x] * x          # 未指定：每次 X（总和恰为 X²）
@@ -421,8 +421,8 @@ class DaoWenEngine:
             "negate_charges": x,
             "hit_damages": hit_damages,
             "target_name": target_name,
-            "summary": (f"支付X点法力。{target_name}抵消 {x} 次0～∞伤害，"
-                        f"每次可抵消0～∞但总和≤{x * x}（X²），持续1回合；本次分配{hit_damages}"),
+            "summary": (f"支付X点法力。{target_name}抵消{x}次0到∞伤害，"
+                        f"每次可抵消0到∞但总和≤{x * x}（X²），持续∞；本次分配{hit_damages}"),
         }
 
     
@@ -619,16 +619,15 @@ class DaoWenEngine:
     # 扭曲为扭曲都市新增道纹（四面体二，与坏死反转）。
     @staticmethod
     def calculate_niuqu(x: int, target: Entity = None) -> dict:
-        """扭曲X：支付：法力3X。使[目标]的累积治疗量翻倍X次（×2^X）；翻倍后立即按[癌变]阈值复核一次。
-        """
+        """扭曲X：支付：法力3X。使[目标]下一次生命增加量×2^X，结算后复核。"""
         if x < 1:
             raise ValueError("X必须为正整数")
         target_name = target.name if target is not None else "未选定目标"
         return {
             "dao_wen": "扭曲", "x": x,
             "cost_type": CostType.MANA.value, "cost": 3 * x,
-            "heal_accumulation_doublings": x,
-            "summary": f"支付：法力{3 * x}，使{target_name}的累积治疗量翻倍{x}次（×{2 ** x}）",
+            "next_heal_doublings": x,
+            "summary": f"支付：法力{3 * x}，使{target_name}下一次生命增加量×{2 ** x}，结算后复核",
         }
 
     # 淬火为龙心谷新增道纹（四面体，与炽热反转）。
@@ -768,8 +767,8 @@ class DaoWenEngine:
                             enemy_top_mana_limit: int = 0) -> dict:
         """传送X（先天道纹）：支付法力X。使[目标]获得X层脱离进度（可累计保留）。
 
-        2026-12-21 用户裁定：【逃离】改名为【传送】，仍为先天道纹之一（6 先天之一）；
-        出生不自带【传送】（出生只自带【阴阳】），需经局外【学习】习得，习得后占 1 页。
+        【传送】为先天道纹之一（6 先天之一），来路为出生配置／绝境觉醒／残韵反向；
+        先天道纹不占死者之页。
         内部层数字段仍为 `escape_layers`（沿用原层数脱战机制，不另立第二套）：
           * 层数判定：层数 ≥ 敌方法限 − 目标法限 时立刻脱离本场战斗。
             敌方法限取敌方侧存活单位的最高[法限]（无存活敌方按 0）；
@@ -789,28 +788,21 @@ class DaoWenEngine:
 
     @staticmethod
     def calculate_gedang(x: int, target: Entity = None) -> dict:
-        """格挡X：支付法力X。使[目标]获得X点格挡，持续1。
+        """铸盾X：支付法力X。使[目标]获得X²格挡。
 
-        2026-12-21 用户裁定原话：「支付法力X，就套用现有的格挡效果呀，只是加了一个
-        持续 1 的持续时间而已」。
-        - 身份不变：普通后天道纹（不是先天；唯一不占页的出生牌是【阴阳】），出生不自带，
-          不能经局外【学习】获得，也不在【典当】15 项发现池内。
-        - 现有格挡效果即基础定义（规则正文·格挡）：消耗 `entity.shield` 抵消等量【伤害】，
-          不吸收【代价】与「无视格挡」伤害，持有量无上限（走统一 `gain_shield`）。
-        - 「只是加了一个持续 1 的持续时间」：在目标身上挂 `remaining_rounds=1` 的格挡状态，
-          持续1按目标自己的回合结束递减（规则正文：持续X）；到期只逆向清除本效果授予且
-          尚未被吸收的部分（_gedang_shield_remaining 记账），不动其它来源的格挡。
+        普通后天道纹（原【格挡】道纹改名铸盾，状态名保留格挡）。
+        格挡生命周期统一见持续状态二分（L）：同一格挡池、持续2、逐层消耗、0伤不扣层。
         """
         target_name = target.name if target is not None else "未选定目标"
         return {
-            "dao_wen": "格挡",
+            "dao_wen": "铸盾",
             "x": x,
             "cost_type": CostType.MANA.value,
             "cost": x,
-            "timed_shield": x,
-            "shield_duration": 1,
+            "timed_shield": x * x,
+            "shield_duration": 2,
             "target_name": target_name,
-            "summary": f"支付法力{x}，使{target_name}获得{x}点格挡，持续1",
+            "summary": f"支付法力{x}，使{target_name}获得{x * x}格挡",
         }
 
     @staticmethod
@@ -818,8 +810,7 @@ class DaoWenEngine:
         """看破X：支付：法力X。目标可以看到所有数值，持续X。
 
         2026-12-21 用户裁定原话：「支付：法力X，目标可以看到所有数值，持续 X」。
-        - 【看破】是 6 个先天道纹之一；出生**不**自带（出生只自带【阴阳】），
-          可经局外【学习】习得（学习获得后占 1 张死者之页）。
+        - 【看破】是 6 个先天道纹之一；先天道纹不占死者之页。
         - 状态名固定为 `看破`（不可用「洞察」——「洞察」已被回蓝机制占用）。
           持续X按目标自己的回合结束递减（规则正文：持续X）。
         - 「看到所有数值」由 CombatEngine.visible_values_for / GameEngine.get_visible_values
@@ -1168,10 +1159,9 @@ class DaoWenEngine:
 
     @staticmethod
     def calculate_zhenli(x: int, target: Entity = None) -> dict:
-        """真理X：支付：冷却2场。提出X句陈述，要求[目标]逐句言明真理；任一句被DM判定为说谎，目标立即命零。
+        """真理X：支付：冷却2场。提出X句陈述，要求[目标]逐句言明真理；只有被判定为说谎才命零。
 
-        X 决定陈述句数。拒绝回答或无法回答不等于说谎；【真理】不附带禁言效果
-        （2026-11-17 用户裁定：禁言不是【真理】的效果）。DM 的说谎裁定经
+        X 决定陈述句数。拒绝回答或无法回答不等于说谎。DM 的说谎裁定经
         GameEngine.submit_ruling 走统一死亡判定入口（_check_hp_zero_death）。
         """
         target_name = target.name if target is not None else "未选定目标"
@@ -1181,7 +1171,7 @@ class DaoWenEngine:
             "truth_required": True,
             "truth_sentences": x,
             "summary": (f"冷却2场，向{target_name}提出{x}句陈述，要求其逐句言明真理；"
-                        f"任一句被DM判定为说谎，目标立即命零"),
+                        f"只有被判定为说谎才命零"),
         }
 
     @staticmethod
@@ -1473,7 +1463,7 @@ class DaoWenEngine:
         cls._register_static("涌潮", cls.calculate_yongchao, category="无", requires_target=True, inputs=("target",))
         cls._register_static("迟滞", cls.calculate_chizhi, category="无", requires_target=True, inputs=("target",))
         cls._register_static("穿梭", cls.calculate_chuansuo, category="无", requires_target=True, inputs=("target",))
-        cls._register_static("格挡", cls.calculate_gedang, category="无", requires_target=True, inputs=("target",))
+        cls._register_static("铸盾", cls.calculate_gedang, category="无", requires_target=True, inputs=("target",))
         cls._register_static("看破", cls.calculate_kanpo, category="无", requires_target=True, inputs=("target",))
         cls._register_static("怜悯", cls.calculate_lianmin, category="无", requires_target=True, inputs=("target", "blocked_type"))
         cls._register_static("全力", cls.calculate_quanli, category="无", requires_target=True, inputs=("target",))
@@ -1670,7 +1660,16 @@ class DaoWenEngine:
                 params[param_name] = kwargs[param_name]
 
         result = func(**params)
-        
+
+        # 冷却数额上限（B5）：冷却数额≤发动者法限；真理固定冷却2场除外。
+        if (result.get("cost_type") == "冷却" and dao_wen_name != "真理"
+                and caster is not None):
+            cooldown_amount = int(result.get("cost", 0) or 0)
+            mana_limit = int(getattr(caster, "mana_limit", 0) or 0)
+            if cooldown_amount > mana_limit:
+                raise ValueError(
+                    f"【{dao_wen_name}】冷却数额{cooldown_amount}超过发动者法限{mana_limit}，不能发动")
+
         # 检查X上限
         cost_type = result.get("cost_type", "支付：")
         if cost_type in cls.X_LIMITS:
@@ -1700,179 +1699,99 @@ class ResonanceEngine:
     反转（极性对冲）：逆转因果极性
     曲解（概念腐化）：扭曲代数逻辑
 
-    残韵路径**双向**。`CLOSED_LOOPS` 里的每条边 `(src, 类型, dst)`
-    是无向边：src 与 dst 互为闭环上的相邻节点，两个方向都走**同一种**残韵、
-    **同样**支付：一次（规则正文：沿闭环选择一条相邻的变化路径）。边表只登记一次，
-    不重复登记反向边——双向由 `find_transformations` 在查询时展开，避免边数与
-    「闭环 N 条边」的口径翻倍。
+    残韵路径**双向**（自由链边集全 ⇄）。`FREE_EDGES` 里每条边 `(src, 类型, dst)`
+    是无向边：两个方向都走同一种残韵、同样消耗残韵核心耐久 1。边表只登记一次，
+    不重复登记反向边——双向由 `find_transformations` 在查询时展开。
+    自用保留母本并获得新道纹，他人永久替换且施法者同时获得（规则正文·残韵作用）；
+    分支、空页与同名唯一校验在发动入口结算，本类只负责边查询与路径合法性。
     """
 
-    # ==================== 道纹关系表（·四面体大改）====================
-    # 每个「四面体」= 4 个节点、6 条边：3 条反转 + 3 条转换 + 3 条曲解，任两节点恰好
-    # 由一种残韵相连。旧「闭环环状链 + 遗物化？？占位」的写法整体废止——空位（固执／
-    # 贯穿／感染／重演／原初／退化／畸变／缄默／瓦解／冥气／洞察／蒙蔽）不再占位，
-    # 缺的节点由【饥饿】【扭曲】【淬火】【涌潮】【操纵】补齐。
-    #
-    # 边表仍按「无向边」登记（规则正文·残韵作用第6条）：一条边两头互为相邻节点，
-    # 两个方向都走同一种残韵、支付同样一次；反向由 find_transformations 查询时展开。
-    CLOSED_LOOPS = {
-        # ---- 通用（四面体一~四）----
-        # 【连击】替换为【脆弱】；原【连击】拆散成【杀伐】衍生池。
-        "通用四面体一": [
-            ("杀伐", "反转", "再生"), ("脆弱", "反转", "破碎"),
-            ("杀伐", "转换", "脆弱"), ("再生", "转换", "破碎"),
-            ("杀伐", "曲解", "破碎"), ("再生", "曲解", "脆弱"),
-        ],
-        # 2026-12-21 用户裁定：【封印】改名为【穿梭】（普通后天道纹），
-        # 仍在通用四面体二原位置，与操纵/束缚/迟滞保持原 K4 双向边关系。
-        "通用四面体二": [
-            ("操纵", "反转", "束缚"), ("迟滞", "反转", "穿梭"),
-            ("操纵", "转换", "迟滞"), ("束缚", "转换", "穿梭"),
-            ("操纵", "曲解", "穿梭"), ("束缚", "曲解", "迟滞"),
-        ],
-        # 2026-12-07 用户裁定：原【全速】改名为【破碎】并迁入通用四面体一
-        # （顶替升为先天道纹的【庇护】）。四面体三的第四个位置**留空待补**——
-        # 用户明确要求「先放着，这批大改之后再改」，不得自行发明补位道纹。
-        # 空位用闭环占位节点（RESERVED_SLOT）登记，边数/入度/出度保持完整可验证，
-        # 但残韵查得到、不能获得；补位裁定落定后只改这一处四元组。
-        "通用四面体三": [
-            ("强化", "反转", "弱化"), ("全力", "反转", RESERVED_SLOT),
-            ("强化", "转换", "全力"), ("弱化", "转换", RESERVED_SLOT),
-            ("强化", "曲解", RESERVED_SLOT), ("弱化", "曲解", "全力"),
-        ],
-        "通用四面体四": [
-            ("必中", "反转", "飞行"), ("压迫", "反转", "篡改"),
-            ("必中", "转换", "压迫"), ("飞行", "转换", "篡改"),
-            ("必中", "曲解", "篡改"), ("飞行", "曲解", "压迫"),
-        ],
-        # ---- 罪孽都市（四面体一~二）----
-        "罪孽都市·四面体一": [
-            ("点金", "反转", "烁金"), ("假钞", "反转", "典当"),
-            ("点金", "转换", "典当"), ("烁金", "转换", "假钞"),
-            ("点金", "曲解", "假钞"), ("烁金", "曲解", "典当"),
-        ],
-        # 2026-12-10 用户裁定：删除【赦免】【贿赂】（由先天道纹【明灭】承接遗物状态控制）。
-        # 四面体二因此出现空位；保留结构仅作缺口记录，不自行重排、不发明替代道纹。
-        "罪孽都市·四面体二": [
-            ("交易", "反转", "豪夺"), (DELETED_DAOWEN_SLOTS["赦免"], "反转", DELETED_DAOWEN_SLOTS["贿赂"]),
-            ("交易", "转换", DELETED_DAOWEN_SLOTS["赦免"]), ("豪夺", "转换", DELETED_DAOWEN_SLOTS["贿赂"]),
-            ("交易", "曲解", DELETED_DAOWEN_SLOTS["贿赂"]), ("豪夺", "曲解", DELETED_DAOWEN_SLOTS["赦免"]),
-        ],
-        # ---- 扭曲都市（四面体一~二）----
-        # 保留空位结构，不自行重排或补入替代节点。
-        "扭曲都市·四面体一": [
-            (TWISTED_CITY_EMPTY_SLOTS[0], "反转", TWISTED_CITY_EMPTY_SLOTS[1]), ("变形", "反转", TWISTED_CITY_EMPTY_SLOTS[2]),
-            (TWISTED_CITY_EMPTY_SLOTS[0], "转换", "变形"), (TWISTED_CITY_EMPTY_SLOTS[1], "转换", TWISTED_CITY_EMPTY_SLOTS[2]),
-            (TWISTED_CITY_EMPTY_SLOTS[0], "曲解", TWISTED_CITY_EMPTY_SLOTS[2]), (TWISTED_CITY_EMPTY_SLOTS[1], "曲解", "变形"),
-        ],
-        "扭曲都市·四面体二": [
-            ("增殖", "反转", "饥饿"), ("扭曲", "反转", "坏死"),
-            ("增殖", "转换", "扭曲"), ("饥饿", "转换", "坏死"),
-            ("增殖", "曲解", "坏死"), ("饥饿", "曲解", "扭曲"),
-        ],
-        # ---- 乱葬岗（四面体一~二，2026-11-08 最终结构）----
-        "乱葬岗·四面体一": [
-            (DELETED_DAOWEN_SLOTS["分裂"], "反转", "合体"), ("化尸", "反转", "勾魂"),
-            (DELETED_DAOWEN_SLOTS["分裂"], "转换", "化尸"), ("合体", "转换", "勾魂"),
-            (DELETED_DAOWEN_SLOTS["分裂"], "曲解", "勾魂"), ("合体", "曲解", "化尸"),
-        ],
-        "乱葬岗·四面体二": [
-            ("招魂", "反转", "凋零"), ("立冢", "反转", "借尸"),
-            ("招魂", "转换", "立冢"), ("凋零", "转换", "借尸"),
-            ("招魂", "曲解", "借尸"), ("凋零", "曲解", "立冢"),
-        ],
-        # ---- 永夜庭（四面体一~二，2026-11-08 最终结构）----
-        "永夜庭·四面体一": [
-            ("血契", "反转", "索取"), ("共罪", "反转", "怜悯"),
-            ("血契", "转换", "共罪"), ("索取", "转换", "怜悯"),
-            ("血契", "曲解", "怜悯"), ("共罪", "曲解", "索取"),
-        ],
-        "永夜庭·四面体二": [
-            ("不死", "反转", "永生"), ("逆血", "反转", "初拥"),
-            ("不死", "转换", "逆血"), ("永生", "转换", "初拥"),
-            ("不死", "曲解", "初拥"), ("永生", "曲解", "逆血"),
-        ],
-        # ---- 龙心谷（四面体一~二，2026-11-08 最终结构）----
-        "龙心谷·四面体一": [
-            ("淬火", "反转", "炽热"), ("百炼", "反转", "锈蚀"),
-            ("淬火", "转换", "百炼"), ("炽热", "转换", "锈蚀"),
-            ("淬火", "曲解", "锈蚀"), ("炽热", "曲解", "百炼"),
-        ],
-        "龙心谷·四面体二": [
-            ("锻造", "反转", "熔化"), ("回炉", "反转", "重铸"),
-            ("锻造", "转换", "重铸"), ("熔化", "转换", "回炉"),
-            ("锻造", "曲解", "回炉"), ("熔化", "曲解", "重铸"),
-        ],
-        # ---- 沉沦海（四面体一~二）----
-        "沉沦海·四面体一": [
-            ("回响", "反转", "遗忘"), ("流动", "反转", "波及"),
-            ("回响", "转换", "波及"), ("遗忘", "转换", "流动"),
-            ("回响", "曲解", "流动"), ("遗忘", "曲解", "波及"),
-        ],
-        "沉沦海·四面体二": [
-            ("大梦", "反转", "沉溺"), ("冰冻", "反转", "涌潮"),
-            ("大梦", "转换", "涌潮"), ("沉溺", "转换", "冰冻"),
-            ("大梦", "曲解", "冰冻"), ("沉溺", "曲解", "涌潮"),
-        ],
-        # ---- 荒疫古城（四面体一~二，2026-11-08 最终结构）----
-        "荒疫古城·四面体一": [
-            ("出土", "反转", "感染"), ("原初", "反转", "唯一"),
-            ("出土", "转换", "唯一"), ("感染", "转换", "原初"),
-            ("出土", "曲解", "原初"), ("感染", "曲解", "唯一"),
-        ],
-        "荒疫古城·四面体二": [
-            ("净化", "反转", "病变"), ("催化", "反转", "重演"),
-            ("净化", "转换", "重演"), ("病变", "转换", "催化"),
-            ("净化", "曲解", "催化"), ("病变", "曲解", "重演"),
-        ],
-    }
+    # ==================== 自由链边集（2026-12-24 最终版规格 B3/B6/B7/G-2/G-5）====================
+    # 单一事实源为《规则正文.md》「残韵作用·自由链边集」（全 ⇄ 双向），此处为其引擎镜像。
+    # 迁移硬约束：迁移前快照有效边（91）除操纵/束缚/迟滞关联 6 边按 B6 删除外全量迁入，
+    # 再追加 B3 新增 5 边与 B7 转换吞并 10 边，共 100 边；四面体分组与占位节点载体已删除。
+    # 边表只登记一次无向边，反向由 find_transformations 查询时展开，双向同类型、同支付（核心耐久1）。
+    FREE_EDGES = [
+        # 反转
+        ("杀伐", "反转", "再生"), ("脆弱", "反转", "破碎"), ("强化", "反转", "弱化"),
+        ("必中", "反转", "飞行"), ("压迫", "反转", "篡改"), ("点金", "反转", "烁金"),
+        ("假钞", "反转", "典当"), ("交易", "反转", "豪夺"), ("增殖", "反转", "饥饿"),
+        ("扭曲", "反转", "坏死"), ("化尸", "反转", "勾魂"), ("招魂", "反转", "凋零"),
+        ("立冢", "反转", "借尸"), ("血契", "反转", "索取"), ("共罪", "反转", "怜悯"),
+        ("不死", "反转", "永生"), ("逆血", "反转", "初拥"), ("淬火", "反转", "炽热"),
+        ("百炼", "反转", "锈蚀"), ("锻造", "反转", "熔化"), ("回炉", "反转", "重铸"),
+        ("回响", "反转", "遗忘"), ("流动", "反转", "波及"), ("大梦", "反转", "沉溺"),
+        ("冰冻", "反转", "涌潮"), ("出土", "反转", "感染"), ("原初", "反转", "唯一"),
+        ("净化", "反转", "病变"), ("催化", "反转", "重演"), ("阴阳", "反转", "化力"),
+        # 转换
+        ("杀伐", "转换", "脆弱"), ("再生", "转换", "破碎"), ("强化", "转换", "全力"),
+        ("必中", "转换", "压迫"), ("飞行", "转换", "篡改"), ("点金", "转换", "典当"),
+        ("烁金", "转换", "假钞"), ("增殖", "转换", "扭曲"), ("饥饿", "转换", "坏死"),
+        ("合体", "转换", "勾魂"), ("招魂", "转换", "立冢"), ("凋零", "转换", "借尸"),
+        ("血契", "转换", "共罪"), ("索取", "转换", "怜悯"), ("不死", "转换", "逆血"),
+        ("永生", "转换", "初拥"), ("淬火", "转换", "百炼"), ("炽热", "转换", "锈蚀"),
+        ("锻造", "转换", "重铸"), ("熔化", "转换", "回炉"), ("回响", "转换", "波及"),
+        ("遗忘", "转换", "流动"), ("大梦", "转换", "涌潮"), ("沉溺", "转换", "冰冻"),
+        ("出土", "转换", "唯一"), ("感染", "转换", "原初"), ("净化", "转换", "重演"),
+        ("病变", "转换", "催化"), ("化力", "转换", "铸盾"), ("杀伐", "转换", "连击"),
+        ("杀伐", "转换", "虚耗"), ("杀伐", "转换", "断脉"), ("杀伐", "转换", "买命"),
+        ("杀伐", "转换", "冲击"), ("聚能", "转换", "燃命"), ("聚能", "转换", "折年"),
+        ("召唤", "转换", "呼唤"), ("再生", "转换", "疯长"), ("再生", "转换", "自愈"),
+        # 曲解
+        ("杀伐", "曲解", "破碎"), ("再生", "曲解", "脆弱"), ("弱化", "曲解", "全力"),
+        ("必中", "曲解", "篡改"), ("飞行", "曲解", "压迫"), ("点金", "曲解", "假钞"),
+        ("烁金", "曲解", "典当"), ("增殖", "曲解", "坏死"), ("饥饿", "曲解", "扭曲"),
+        ("合体", "曲解", "化尸"), ("招魂", "曲解", "借尸"), ("凋零", "曲解", "立冢"),
+        ("血契", "曲解", "怜悯"), ("共罪", "曲解", "索取"), ("不死", "曲解", "初拥"),
+        ("永生", "曲解", "逆血"), ("淬火", "曲解", "锈蚀"), ("炽热", "曲解", "百炼"),
+        ("锻造", "曲解", "回炉"), ("熔化", "曲解", "重铸"), ("回响", "曲解", "流动"),
+        ("遗忘", "曲解", "波及"), ("大梦", "曲解", "冰冻"), ("沉溺", "曲解", "涌潮"),
+        ("出土", "曲解", "原初"), ("感染", "曲解", "唯一"), ("净化", "曲解", "催化"),
+        ("病变", "曲解", "重演"), ("化力", "曲解", "庇护"), ("阴阳", "曲解", "杀伐"),
+        ("传送", "曲解", "穿梭"),
+    ]
 
-    # 四面体 → 所属副本（"通用" = 不属于任何副本）。归属与残韵是两张表：
-    # 归属看 gamedata 的 REGION_EXCLUSIVE_DAOWEN，关系看这里。
-    TETRAHEDRON_REGION = {
-        "通用四面体一": "通用", "通用四面体二": "通用",
-        "通用四面体三": "通用", "通用四面体四": "通用",
-        "罪孽都市·四面体一": "罪孽都市", "罪孽都市·四面体二": "罪孽都市",
-        "扭曲都市·四面体一": "扭曲都市", "扭曲都市·四面体二": "扭曲都市",
-        "乱葬岗·四面体一": "乱葬岗", "乱葬岗·四面体二": "乱葬岗",
-        "永夜庭·四面体一": "永夜庭", "永夜庭·四面体二": "永夜庭",
-        "龙心谷·四面体一": "龙心谷", "龙心谷·四面体二": "龙心谷",
-        "沉沦海·四面体一": "沉沦海", "沉沦海·四面体二": "沉沦海",
-        "荒疫古城·四面体一": "荒疫古城", "荒疫古城·四面体二": "荒疫古城",
-    }
+    # 兼容旧查询入口：全部自由链边归入单一分组「自由链」。
+    CLOSED_LOOPS = {"自由链": FREE_EDGES}
 
     @classmethod
     def tetrahedra_of_region(cls, region: str) -> dict[str, list]:
-        """该副本的全部四面体（"通用" 取通用四面体）。顺序=表内声明序。"""
-        return {name: edges for name, edges in cls.CLOSED_LOOPS.items()
-                if cls.TETRAHEDRON_REGION.get(name) == region}
+        """[兼容] 区域自由链边集（四面体分组已取消，整区归入单一自由链分组）。"""
+        edges = cls.edges_of_region(region)
+        return {f"自由链·{region}": edges} if edges else {}
 
     @classmethod
     def edges_of_region(cls, region: str) -> list:
-        """该副本全部四面体的边（扁平表）；供索引生成与门禁查询共用。"""
-        out: list = []
-        for edges in cls.tetrahedra_of_region(region).values():
-            out.extend(edges)
-        return out
+        """两端同属该区域专属池的自由链边；「通用」取两端均非副本专属的边。"""
+        from .gamedata import REGION_EXCLUSIVE_DAOWEN
+
+        owner: dict = {}
+        for reg, pool in REGION_EXCLUSIVE_DAOWEN.items():
+            for n in pool:
+                owner.setdefault(n, reg)
+
+        def _region_of(name: str) -> str:
+            return owner.get(name, "通用")
+
+        return [e for e in cls.FREE_EDGES
+                if _region_of(e[0]) == region and _region_of(e[2]) == region]
 
     @classmethod
     def nodes_of_region(cls, region: str) -> list[str]:
-        """该副本四面体里的全部节点（去重、按表内出场序）。"""
+        """该区域自由链边涉及的节点（去重、按边表出场序）。"""
         out: list[str] = []
-        for edges in cls.tetrahedra_of_region(region).values():
-            for src, _rtype, dst in edges:
-                for name in (src, dst):
-                    if name not in out:
-                        out.append(name)
+        for src, _rtype, dst in cls.edges_of_region(region):
+            for name in (src, dst):
+                if name not in out:
+                    out.append(name)
         return out
 
     @classmethod
     def tetrahedron_of(cls, daowen_name: str) -> str:
-        """该道纹所在的四面体名；不在任何四面体里返回空串。"""
-        for name, edges in cls.CLOSED_LOOPS.items():
-            for src, _rtype, dst in edges:
-                if daowen_name in (src, dst):
-                    return name
+        """[兼容] 在自由链中返回「自由链」，不在任何边上返回空串。"""
+        for src, _rtype, dst in cls.FREE_EDGES:
+            if daowen_name in (src, dst):
+                return "自由链"
         return ""
 
     @classmethod
@@ -1984,12 +1903,10 @@ class ResonanceEngine:
         target_daowen: str = ""
     ) -> dict:
         """
-        应用残韵变化
-        规则：
-        1. 残韵作用于任意角色拥有的道纹时，将其永久变为变化后的道纹
-        2. 施法者同时永久获得变化后的道纹
-        3. 通过残韵获得的道纹，X值按施法者自由控X规则自定义
-        4. 路径双向：正反向同一种残韵、同样支付：
+        应用残韵变化（路径合法性与边查询；持有者分支由发动入口按下列规则结算）：
+        自用保留母本、永久获得新道纹；他人永久替换、施法者同时永久获得新道纹。
+        通过残韵获得的道纹X值按自由规则自选；路径双向同类型、同消耗残韵核心耐久1。
+        `caster_has_daowen` 在发动入口表示持有者即施法者（自用），据此标注分支。
         """
         # 检查路径是否存在（双向展开）
         candidates = cls.find_transformations(source_daowen, resonance_type)
@@ -2090,7 +2007,8 @@ class ResonanceEngine:
             "resonance_type": resonance_type,
             "target": target,
             "direction": chosen["direction"],
-            "permanent_change": True,
+            "self_use": bool(caster_has_daowen),
+            "permanent_change": not bool(caster_has_daowen),
             "caster_gets_daowen": True,
             "summary": f"【{resonance_type}】{source_daowen} → {target}",
         }

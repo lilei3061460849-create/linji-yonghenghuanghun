@@ -14,7 +14,7 @@ from ..models import Entity, StatusEffect, GameState, DaoWenInstance, DaoWen, Sp
 from ..daowen import DaoWenEngine, ResonanceEngine, PURIFIABLE_COST_KINDS, purifiable_cost_layers
 from ..dice import DiceEngine
 from ..enums import (ActionPhase, TriggerTiming, InterruptType, DamageType,
-                     EffectScope, EffectPolarity, CostType)
+                     EffectPolarity, CostType)
 from ..dm_rulings import Interrupt
 from ..combat_events import CombatEvent, CombatEventType, register_combat_event_observer
 from ..combat_hooks import CombatHookManager
@@ -889,14 +889,11 @@ class DaowenEffectMixin:
                 entity.current_hp = min(entity.current_hp, entity.blood_limit)
                 if entity.current_hp <= 0 and entity.is_alive:
                     self._check_hp_zero_death(entity)
-        panel_names = names & {"全力", "弱化"}
-        if panel_names:
-            self.state.rollback_scoped_sources(entity, panel_names)
         if "逆鳞" in names and not entity.has_status("逆鳞") and hasattr(entity, "_nilin"):
             entity._nilin = 0
         if "飞行" in names and not self._is_flying(entity):
             entity.is_flying = False
-        # 各状态的清理、面板回滚及命零先完成，再处理解除无限血限带来的生命封顶。
+        # 各状态的清理及命零先完成，再处理解除无限血限带来的生命封顶。
         if "无限血限" in names and entity.is_alive:
             self.check_redemption(entity)
 
@@ -1758,7 +1755,7 @@ class DaowenEffectMixin:
                 if not target_effect_allowed(negate_target) or negate_target is None:
                     offset += int(charges)
                     continue
-                # 【化力 X】：支付X点法力。目标抵消 X 次0～∞伤害（每次额度非负、总和≤X²），持续1回合。
+                # 【化力X】：支付X点法力，目标抵消X次0到∞伤害，总和≤X²，持续∞；0伤害消耗1次。
                 # 次数保存在 value，每次可抵消上限按分配顺序存入 effect_data["hit_damages"]；
                 # 重复施加叠加次数并拼接分配表，不延长持续时间；波及多目标按分到次数切连续段。
                 seg = (all_values[offset:offset + int(charges)]
@@ -1769,7 +1766,7 @@ class DaowenEffectMixin:
                 applied_charges = len(seg) if seg is not None else charges
                 negate_target.add_status(self._daowen_status(
                     daowen_order=daowen_order, name="化力", value=applied_charges,
-                    remaining_rounds=1, source=caster.name, **status_kwargs))
+                    remaining_rounds=-1, source=caster.name, **status_kwargs))
                 entry = {"type": "huali_negate", "target": negate_target.name,
                          "charges": applied_charges}
                 if seg is not None:
@@ -2187,10 +2184,10 @@ class DaowenEffectMixin:
             # 造物、敌对轮回者，以及施法者自己（延后 X 回合再入场）。
             # 校验随之放开：只要"还活着、还在场上、没处于暂离中"即可，
             # 不再要求 entity_type == "怪物"，也不再要求属于 enemies。
-            # 但明确不允许封印已经永久离场/撤退的单位（那不是"暂离"的对象）。
+            # 但明确不允许封印已经永久离场（is_departed）的单位（那不是"暂离"的对象）。
             if target is None or not target.is_alive:
                 raise ValueError("【封印】的目标必须仍存活")
-            if target.is_departed or target.has_retreated:
+            if target.is_departed:
                 raise ValueError(f"【封印】的目标{target.name}已永久离场，不是暂离的对象")
             if self.state.is_sealed_away(target):
                 raise ValueError(f"【封印】的目标{target.name}已处于暂离中")
@@ -2408,21 +2405,15 @@ class DaowenEffectMixin:
                 "duration": duration})
 
         if name == "扭曲" and (target is None or target_effect_allowed(target)):
-            # 【扭曲】（新增）：目标累积治疗量翻倍X次（×2^X）。
-            # 累积治疗量就是[癌变]用的 total_healed；翻倍后立即按阈值复核一次，
-            # 否则"把对手推过癌变线"这条唯一意义会被拖到下一次回复才兑现。
+            # 【扭曲X】：使[目标]下一次生命增加量×2^X，结算后复核（D5）。
+            # 登记在目标的 _cancer_next_doublings，下一次 heal 结算时放大癌变计入量并复核。
             if target is None:
                 raise ValueError("扭曲需要显式目标")
-            doublings = max(1, int(calc.get("heal_accumulation_doublings") or x))
-            before_healed = int(getattr(target, "total_healed", 0) or 0)
-            target.total_healed = before_healed * (2 ** doublings)
+            doublings = max(1, int(calc.get("next_heal_doublings") or calc.get("heal_accumulation_doublings") or x))
+            target._cancer_next_doublings = int(getattr(target, "_cancer_next_doublings", 0) or 0) + doublings
             result["effects"].append({
-                "type": "heal_accumulation_doubled", "target": target.name,
-                "doublings": doublings, "before": before_healed,
-                "after": int(target.total_healed)})
-            cancer = self.check_cancer(target)
-            if cancer:
-                result["effects"].append({"type": "cancer_check", "result": cancer})
+                "type": "next_heal_doubled", "target": target.name,
+                "doublings": doublings, "multiplier": 2 ** doublings})
 
         if name == "淬火" and (target is None or target_effect_allowed(target)):
             # 【淬火】：目标所有消耗品当前耐久 +X，不超过各自的耐久上限。
@@ -2783,7 +2774,12 @@ class DaowenEffectMixin:
                     result["effects"].append(redemption)
                     return result
             if dst == "异变":
-                target.add_mutation(layers)
+                _mut = target.add_mutation(layers)
+                # 转换压入异变达阈值：怪物崩溃命零 / 非怪物迷失结算（2026-12-24 J2）
+                if _mut.get("collapsed"):
+                    self._resolve_mutation_collapse(target, daowen_ctx)
+                elif _mut.get("lost"):
+                    self._resolve_mutation_lost(target, daowen_ctx)
             elif dst == "枯竭":
                 target.pending_exhaust_mana = int(getattr(target, "pending_exhaust_mana", 0) or 0) + layers
                 ledger["枯竭"] = int(ledger.get("枯竭", 0) or 0) + layers

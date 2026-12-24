@@ -381,13 +381,14 @@ def test_resonance_never_creates_a_duplicate_name(tmp_path):
     assert r["granted_daowen"] is None, "已持有同名道纹时不得重复授予"
     assert list(p.dao_wen).count("脆弱") == 1
 
-    # 再转一次：持有者侧同样不得出现两份同名
+    # 再转一次：持有者侧已持有 dest → 同名唯一未生效拒绝（不耗核心、两纹保留）。
     _give(foe, "再生")
     r2 = e.execute_action("use_resonance", {
         "source_daowen": "再生", "resonance_type": "曲解", "target_daowen": "脆弱", "target_ref": _ref(e, foe)})
-    assert r2["success"], r2
+    assert not r2["success"] and "已持有" in r2["error"], r2
+    assert e.state.resonance["曲解"] == 1, "未生效不消耗核心"
     assert list(foe.dao_wen).count("脆弱") == 1, "持有者侧同名只保留一份"
-    assert "再生" not in foe.dao_wen
+    assert "再生" in foe.dao_wen
 
 
 def test_resonance_is_not_consumed_when_it_does_not_resolve(tmp_path):

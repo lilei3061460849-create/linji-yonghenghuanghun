@@ -523,9 +523,19 @@ class WorldHandlersMixin:
                 owned_names = {relic.name for relic in inventory}
                 relic_name = location.get("relic_name", location.get("name", ""))
                 # 2026-11-01 重构1：遗物已脱离死者之页，拾取不再受页数拦截。
-                if relic_name not in owned_names:
+                # C6：持有【痴迷】遗物期间遗物栏锁定，跳过拾取（地点保持有效）。
+                if relic_name not in owned_names and not self.state.relic_acquisition_locked(entity):
                     relic = Relic(name=relic_name, effect=location.get("relic_effect", ""),
                                   tags=list(location.get("relic_tags") or []))
+                    # M2：丢弃落地遗物的性格/偏执绑定/耐久随地点恢复（偏执仍只认原主）。
+                    if location.get("relic_personality"):
+                        relic.personality = location["relic_personality"]
+                        relic.paranoia_owner_id = location.get("relic_paranoia_owner_id")
+                        relic.personality_battles = int(
+                            location.get("relic_personality_battles") or 0)
+                    if location.get("relic_current_uses") is not None:
+                        relic.current_uses = location["relic_current_uses"]
+                        relic.max_uses = location.get("relic_max_uses")
                     inventory.append(relic)
                     self.state.note_relic_gained(relic, holder=(self.state.player if is_player else entity))
                     location["active"] = False
@@ -596,7 +606,8 @@ class WorldHandlersMixin:
                           # 偏执口径：非绑定主人收购偏执遗物＝外部操作，跳过
                           and can_operate_relic(relic, entity, merchant)), None)
             # 2026-11-01 重构1：遗物不再占死者之页，NPC 买入不再受"承载件数"拦截。
-            can_buy = stock is not None
+            # C6：持有【痴迷】的 NPC 遗物栏锁定，不买入（仍可卖出）。
+            can_buy = stock is not None and not self.state.relic_acquisition_locked(entity)
             if can_buy and entity.attribute_points >= price:
                 # 固定参考价避免NPC凭空议价；库存与货币由真实实体状态原子转移。
                 merchant.relics.remove(stock)
@@ -1199,7 +1210,9 @@ class WorldHandlersMixin:
                             owned_relics = self.state.relics if is_player else actor_entity.relics
                             owned_names = {relic.name for relic in owned_relics}
                             # 2026-11-01 重构1：遗物不占页，拾取不再有页数门禁。
-                            if location.get("relic_name") not in owned_names:
+                            # C6：持有【痴迷】遗物期间遗物栏锁定，不拾取（仅标记发现）。
+                            if (location.get("relic_name") not in owned_names
+                                    and not self.state.relic_acquisition_locked(actor_entity)):
                                 relic = Relic(name=location["relic_name"],
                                               effect=location.get("relic_effect", ""),
                                               tags=list(location.get("relic_tags") or []))
@@ -1505,6 +1518,18 @@ class WorldHandlersMixin:
                             "result": {"choice": "trade", "target": target.name,
                                        "accepted": False, "completed": False,
                                        "reason": "对方认为报价不划算；没有资产转移"}}
+                # C6：任一收方持有【痴迷】遗物时遗物栏锁定，整笔交易不成立。
+                if ((player_relic is not None
+                        and self.state.relic_acquisition_locked(target_entity, incoming=player_relic))
+                        or (target_relic is not None
+                            and self.state.relic_acquisition_locked(self.state.player, incoming=target_relic))):
+                    world.record("trade_offer_rejected", target_id, proposer_actor_id=player_id,
+                                 reason="收方遗物栏被【痴迷】锁定")
+                    self.state.world_state = world.to_dict()
+                    return {"success": True, "action": "world_interact",
+                            "result": {"choice": "trade", "target": target.name,
+                                       "accepted": False, "completed": False,
+                                       "reason": "收方遗物栏被【痴迷】锁定；没有资产转移"}}
                 # 先计算交易后的净余额，再一次性提交。不能把交易过程中的临时中间值
                 # 记为历史峰值，否则对方先收到、再付出的同一笔属性点会凭空抬高峰值。
                 player_final_attribute_points = self.state.attribute_points - offer_attribute_points + request_attribute_points
@@ -1520,6 +1545,9 @@ class WorldHandlersMixin:
                     target_entity.relics.remove(target_relic)
                     self.state.relics.append(target_relic)
                     self.state.note_relic_gained(target_relic)
+                # C6：转移入【痴迷】遗物同样触发受让方排他（玩家侧经 note 归口已触发）。
+                if player_relic is not None and getattr(player_relic, "personality", "") == "痴迷":
+                    self.state.apply_obsession_exclusivity(target_entity, player_relic)
                 world.record("trade_offer_accepted", target_id, proposer_actor_id=player_id,
                              offer_attribute_points=offer_attribute_points, request_attribute_points=request_attribute_points,
                              give_relic=give_relic, request_relic=request_relic)

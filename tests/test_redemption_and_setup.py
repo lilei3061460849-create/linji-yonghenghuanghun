@@ -133,9 +133,11 @@ def test_resonance_does_not_duplicate_same_name():
     r = engine.execute_action("use_resonance", {
         "source_daowen": "杀伐", "resonance_type": "反转", "target_daowen": "再生",
     })
-    assert r["success"]
+    # 同名唯一（2026-12-24）：dest 已持有 → 未生效拒绝，不耗核心、两纹保留。
+    assert not r["success"] and "已持有" in r["error"], r
+    assert engine.state.resonance["反转"] == 1
     assert list(engine.state.player.dao_wen).count("再生") == 1
-    assert "杀伐" not in engine.state.player.dao_wen
+    assert "杀伐" in engine.state.player.dao_wen
 
 
 def test_resonance_refuses_missing_stock_and_grants_original():

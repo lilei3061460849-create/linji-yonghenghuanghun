@@ -198,6 +198,9 @@ def test_jiahai_status_consumable_guzhi_and_anger_consumable():
     finally:
         engine.state.consumables.remove(item)
 
+    # B3：第二件主动遗物需交回己方回合并重置出手预算。
+    hand_priority_to_player(engine)
+    p.actions_used_this_round = 0
     p.current_hp = 50
     pill = Consumable("定命丸", "每次失去生命最多1，持续1回合", 2, 2)
     engine.state.consumables.append(pill)
@@ -213,6 +216,9 @@ def test_jiahai_status_consumable_guzhi_and_anger_consumable():
     assert d3["actual_damage"] == 1
     assert p.current_hp == 48
 
+    # B3：第三件主动遗物同样需交回己方回合。
+    hand_priority_to_player(engine)
+    p.actions_used_this_round = 0
     item = Consumable(name="怒火针", effect="使目标法力消耗减半，持续2回合",
                        current_uses=1, max_uses=1)
     engine.state.consumables.append(item)

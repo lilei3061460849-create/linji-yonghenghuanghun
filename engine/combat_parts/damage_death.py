@@ -12,7 +12,7 @@ from ..models import Entity, StatusEffect, GameState, DaoWenInstance, DaoWen, Sp
 from ..daowen import DaoWenEngine, ResonanceEngine
 from ..dice import DiceEngine
 from ..enums import (ActionPhase, TriggerTiming, InterruptType, DamageType,
-                     EffectScope, EffectPolarity, CostType)
+                     EffectPolarity, CostType)
 from ..dm_rulings import Interrupt
 from ..combat_events import CombatEvent, CombatEventType, register_combat_event_observer
 from ..consumables import note_blood_wing_hp_loss, note_ember_wing_monster_death
@@ -552,7 +552,7 @@ class DamageDeathMixin:
         返回本次调用是否判定了死亡（已死者返回 False，保持幂等）。
 
         注意：本方法只负责“判定 + 通知”，不做任何濒死保护——
-        濒死/保护（撤退、负岳碑、断尾求生）在伤害管线更早的 mitigation 阶段完成，
+        濒死/保护（负岳碑、断尾求生）在伤害管线更早的 mitigation 阶段完成，
         走到这里说明保护已经没有拦住。
         """
         with resolution_frame(self, KIND_DEATH, "命零",
@@ -649,7 +649,7 @@ class DamageDeathMixin:
         clamp_hp: bool = True, lethal: bool = True,
         sync_current_hp: bool = True,
     ) -> dict:
-        """血限变化的统一入口：登记账本 → 增益同步生命 → 记录来源 → 封顶/命零。
+        """血限变化的统一入口：直写面板 → 增益同步生命 → 记录来源 → 封顶/命零。
 
         规则性血限增长按实际增加量等额抬高当前生命；这是资源同步，不是回复，
         不计累计治疗或回复反应。关系同步、精确快照恢复等由调用方显式设置当前生命时，
@@ -683,6 +683,73 @@ class DamageDeathMixin:
             if redemption:
                 result["redemption"] = redemption
         return result
+
+    @staticmethod
+    def _relic_yinyang_hits(total: int, hit_damages=None) -> list[int]:
+        """遗物固定伤害阴阳化（B10）：X=⌈√总和⌉；分配为 X 次非负整数、总和=原伤害。
+
+        持有者可用 ``hit_damages`` 自选分配；未指定时均分（余数给前几击）。
+        百炼翻倍在逐击伤害入口放大，总和不按 X² 钳制（核对5遗物值结算）。
+        """
+        total = int(total)
+        x = math.ceil(math.sqrt(total)) if total > 0 else 0
+        if hit_damages is None:
+            if x == 0:
+                return []
+            base, rem = divmod(total, x)
+            return [base + 1 if i < rem else base for i in range(x)]
+        hits = list(hit_damages)
+        if (len(hits) != x
+                or any(not isinstance(h, int) or isinstance(h, bool) or h < 0 for h in hits)
+                or sum(hits) != total):
+            raise ValueError(f"阴阳分配必须为{x}次非负整数且总和={total}，收到{hits}")
+        return hits
+
+    def _apply_relic_yinyang_damage(self, holder: Entity, target: Entity, total: int, *,
+                                    source_name: str, hit_damages=None,
+                                    allow_flying_target: bool = False,
+                                    use_selection: bool = True,
+                                    source_type: str = "consumable",
+                                    subtype: str = "relic",
+                                    tags: tuple = ()) -> dict:
+        """以阴阳逐击结算遗物固定伤害（每击一次选中；0伤也是一次伤害判定）。"""
+        hits = self._relic_yinyang_hits(total, hit_damages)
+        details: list = []
+        sheltered_hits = 0
+        for hit_amt in hits:
+            if target is None or not target.is_alive:
+                break
+            ctx = {
+                "timing": self._current_context_timing(),
+                "source": source_name, "source_type": source_type,
+                "actor": holder, "target": target,
+                "owner": holder, "mechanic": "damage", "subtype": subtype,
+                "amount": hit_amt, "tags": tuple(tags),
+            }
+            selection = None
+            if use_selection and holder is not None and self.state.are_hostile(holder, target):
+                selection = self.begin_hostile_selection(
+                    holder, target, allow_flying_target=allow_flying_target)
+                try:
+                    if selection is not None and not selection.get("selected", True):
+                        sheltered_hits += 1
+                        details.append({"amount": hit_amt, "sheltered": True, "blocked": True})
+                        continue
+                    detail = self._apply_hostile_damage(target, hit_amt, source=holder, ctx=ctx)
+                finally:
+                    if selection is not None:
+                        self.end_hostile_selection(target, selection)
+            else:
+                detail = self._apply_hostile_damage(target, hit_amt, source=holder, ctx=ctx)
+            details.append(detail)
+        actual = sum(int(d.get("actual_damage", 0) or 0) for d in details if isinstance(d, dict))
+        return {
+            "x": len(hits), "hits": hits, "total": int(total),
+            "details": details, "sheltered_hits": sheltered_hits,
+            "actual_damage": actual,
+            "hp_after": target.current_hp if target is not None else None,
+            "died": False if target is None else not target.is_alive,
+        }
 
     def _apply_hostile_damage(self, target: Entity, amount: int,
                               damage_type: str = DamageType.NORMAL.value,
@@ -939,7 +1006,7 @@ class DamageDeathMixin:
                 and hasattr(source, "has_status") and source.has_status("贯穿")):
             apply_type = "无视格挡"
 
-        # 4. 濒死伤害拦截与保护 (撤退 / 负岳碑 / 断尾求生)。保护需要看到
+        # 4. 濒死伤害拦截与保护 (负岳碑 / 断尾求生)。保护需要看到
         # 真正会落地的数值，故在不修改实体的前提下预演一次「格挡→持续状态
         # X 排序」；真实扣血时 take_damage 会按同一函数再结算一次。
         shield_before_preview = getattr(target, "shield", 0)
@@ -998,7 +1065,7 @@ class DamageDeathMixin:
             return self._attach_damage_context(mitigation, damage_ctx, legacy_ctx)
 
         # 2026-10-14 审计F4：【替死鬼】——玩家即将受到致死伤时，将其转移给攻击者。
-        # 位置在濒死保护之后：已有保护（撤退/负岳碑/断尾求生）优先，替死鬼是最后兜底。
+        # 位置在濒死保护之后：已有保护（负岳碑/断尾求生）优先，替死鬼是最后兜底。
         # 致死按预演落地值判定（与保护钩子同一份预演）；转移量=预演落地值，
         # 攻击者侧重新走完整管线（其格挡/保护照常生效）；转移伤害 subtype 不再是
         # attack（不触发攻击者【千荆甲】反噬，避免 A→B→A 循环）。
@@ -1551,6 +1618,9 @@ class DamageDeathMixin:
             holder_box.remove(item_obj)
             if info.get("target_is_player"):
                 self.state.consumables.append(item_obj)
+                # C6 回归重放：【痴迷】遗物归还即再次排他丢弃＋锁定。
+                if getattr(item_obj, "personality", "") == "痴迷":
+                    self.state.apply_obsession_exclusivity(self.state.player, item_obj)
                 return relic_name
             for lst in (self.state.enemies, getattr(self.state, "friends", []),
                         getattr(self.state, "employees", []),
@@ -1558,6 +1628,8 @@ class DamageDeathMixin:
                 owner = next((e for e in lst if e.name == info.get("from_entity_name")), None)
                 if owner is not None:
                     self._consumable_container_of(owner).append(item_obj)
+                    if getattr(item_obj, "personality", "") == "痴迷":
+                        self.state.apply_obsession_exclusivity(owner, item_obj)
                     break
             return relic_name
         relic_obj = next((r for r in holder_list if r.name == relic_name), None)
@@ -1566,6 +1638,9 @@ class DamageDeathMixin:
         holder_list.remove(relic_obj)
         if info.get("target_is_player"):
             self.state.relics.append(relic_obj)
+            # C6 回归重放：被夺期间新得的其他遗物在归还时丢弃并重新锁定。
+            if getattr(relic_obj, "personality", "") == "痴迷":
+                self.state.apply_obsession_exclusivity(self.state.player, relic_obj)
             return relic_name
         # 回给对应实体：按 from_entity_name 在 enemies/friends/employees/temp_friends 里找
         for lst in (self.state.enemies, getattr(self.state, "friends", []),
@@ -1576,6 +1651,8 @@ class DamageDeathMixin:
                 if not hasattr(owner, "relics"):
                     owner.relics = []
                 owner.relics.append(relic_obj)
+                if getattr(relic_obj, "personality", "") == "痴迷":
+                    self.state.apply_obsession_exclusivity(owner, relic_obj)
                 break
         return relic_name
 
@@ -1735,10 +1812,17 @@ class DamageDeathMixin:
                 return ""
         else:
             stolen = candidates[0]
+        # C6：施法者持有【痴迷】遗物期间遗物栏锁定，豪夺获取同样被拦截。
+        if self.state.relic_acquisition_locked(caster, incoming=stolen):
+            return ""
         # 从目标列表移除
         tgt_list.remove(stolen)
         # 加入施法者列表（标记为"豪夺来的"，到期归还）
         cst_list.append(stolen)
+        # C6：统一触发——夺得【痴迷】遗物即对夺取方排他（丢弃其其他遗物，
+        # 【偏执】保留）；目标失去持有后锁定随派生解除。
+        if getattr(stolen, "personality", "") == "痴迷":
+            self.state.apply_obsession_exclusivity(caster, stolen)
         cst_stolen[stolen.name] = {
             "remaining": max(1, rounds),
             "from_entity_ref": id(target),
@@ -1783,8 +1867,14 @@ class DamageDeathMixin:
                 return ""
         else:
             stolen = candidates[0]
+        # C6：持有【痴迷】遗物期间遗物栏锁定，豪夺消耗品同样被拦截。
+        if self.state.relic_acquisition_locked(caster, incoming=stolen):
+            return ""
         tgt_list.remove(stolen)
         cst_list.append(stolen)
+        # C6：夺得【痴迷】消耗品同样触发夺取方排他。
+        if getattr(stolen, "personality", "") == "痴迷":
+            self.state.apply_obsession_exclusivity(caster, stolen)
         cst_stolen[stolen.name] = {
             "remaining": max(1, rounds),
             "from_entity_ref": id(target),

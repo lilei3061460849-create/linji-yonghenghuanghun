@@ -38,11 +38,11 @@ def _monster(**kw):
 def test_progress_rendering_matches_rule_numbers():
     e = _player()
     e.mutation_count = 10
-    e.total_healed = 30
+    e.last_healed_delta = 30  # 癌变现行口径：单次实际生命增加量（批次1）
     counters = e.lethal_counters()
     assert counters["迷失"] == (10, Entity.MUTATION_COLLAPSE_THRESHOLD) == (10, 50)
-    assert counters["癌变"] == (30, math.ceil(42 * 2))
-    assert e.lethal_progress() == ["迷失（10/50）", "癌变（30/84）"]
+    assert counters["癌变"] == (30, math.ceil(42 * 0.8))
+    assert e.lethal_progress() == ["迷失（10/50）", "癌变（30/34）"]
 
 
 def test_mediocrity_shows_net_change_progress():
@@ -61,7 +61,7 @@ def test_to_dict_and_resource_line_carry_progress():
     e = _player()
     e.mutation_count = 45
     data = e.to_dict()
-    assert data["lethal_progress"] == ["迷失（45/50）", "癌变（0/84）"]
+    assert data["lethal_progress"] == ["迷失（45/50）", "癌变（0/34）"]
     assert data["lethal_counters"]["迷失"] == [45, 50]
     assert data["mutation_count"] == 45
     assert "致死进度[迷失（45/50）" in BR.resource_line(e)
@@ -74,16 +74,19 @@ def test_thresholds_have_a_single_source():
     assert Entity.MUTATION_COLLAPSE_THRESHOLD == 50
 
 
-def test_monster_mutation_threshold_does_not_kill():
-    """怪物达到或超过旧迷失阈值，只累计异变，生命不变。"""
+def test_monster_mutation_threshold_flags_collapse():
+    """2026-12-24 J2：怪物异变达阈值时模型层返回 collapsed=True（lost 恒 False），
+    并输出【崩溃】致死进度；模型层不直接命零，交战斗层崩溃结算。"""
     m = _monster()
     m.add_mutation(49)
     assert m.is_alive is True
     for layers in (1, 100):
         r = m.add_mutation(layers)
-        assert r["collapsed"] is False and r["lost"] is False
-        assert m.is_alive is True and m.current_hp == 30
+        assert r["collapsed"] is True and r["lost"] is False
+        assert m.is_alive is True and m.current_hp == 30  # 模型层未结算
     assert m.mutation_count == 150
+    assert m.lethal_counters()["崩溃"] == (150, 50)
+    assert "崩溃（150/50）" in m.lethal_progress()
 
 
 def test_lost_non_monster_flags_lost_without_dying():

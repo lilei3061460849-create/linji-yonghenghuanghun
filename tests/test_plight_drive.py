@@ -1,10 +1,11 @@
-"""困境驱动回归（DM裁定2026-08-23③：模拟器怪物驱动执行准则#3强制二选一）。
+"""困境驱动回归（2026-12-24 J3：困境只是倾向，只挂进化、不强制）。
 
-裁定：怪物陷入困境（check_monster_difficulty ≥1 劣势信号）时——
-  1. 进化优先：有借用票（轮回者持有、自身未持有的道纹）；
-     怪物免于迷失，异变不限制 X；
-  2. 无票 → 逃跑（统一【离场】，不视为击杀）。
+现行口径：怪物陷入困境（check_monster_difficulty ≥1 劣势信号）时——
+  1. 有借用票（轮回者持有、自身未持有的道纹）且异变预算足够（支付5X后
+     仍低于崩溃阈值50）→ 进化优先，借轮回者X值最高的道纹；
+  2. 无票或预算不足 → 不强制任何行动（含不强制离场），按常规回合继续。
 门禁：死斗不驱动；决斗敌方（轮回者，非怪物）永不驱动；每场战斗每怪限一次。
+（旧裁定「无票强制逃跑离场」「高异变进化不受限」均已被 J2/J3 取代。）
 """
 from __future__ import annotations
 
@@ -72,7 +73,7 @@ def test_plight_evolution_first_borrows_player_daowen(tmp_path):
     _drive_plight_monsters(e, telemetry)
     assert m.is_alive, "进化的怪物不应离场"
     assert "加害" in m.dao_wen, f"应借X最高的【加害】: {list(m.dao_wen)}"
-    assert m.dao_wen["加害"].x_value == 3, "怪物没有异变预算上限，策略默认X=3"
+    assert m.dao_wen["加害"].x_value == 3, "异变预算充足（上限9），策略默认X=3"
     assert m.mutation_count == 15, f"门票异变=5X=15，实际{m.mutation_count}"
     assert telemetry["plight"]["evolve"] == 1
     assert id(m) in e.combat._monster_evolved
@@ -81,37 +82,38 @@ def test_plight_evolution_first_borrows_player_daowen(tmp_path):
     assert telemetry["plight"]["evolve"] == 1
 
 
-def test_plight_escape_when_no_ticket(tmp_path):
-    """玩家道纹怪物全持有（无借用票）→ 逃跑：离场不视为击杀。"""
+def test_plight_no_ticket_monster_not_driven(tmp_path):
+    """玩家道纹怪物全持有（无借用票）→ J3 不强制任何行动：留在场上按常规回合继续。"""
     e = _engine(tmp_path)
     _full_ok(e)
     m = _plight_monster()
     _combat(e, [m], {"狂暴": 5})   # 怪物已持有狂暴 → borrowable 为空
     telemetry: dict = {}
     _drive_plight_monsters(e, telemetry)
-    assert not m.is_alive and m.is_departed
-    assert m.departure_reason == "逃跑"
-    assert m.removed_without_kill is True
-    assert telemetry["plight"]["escape"] == 1
+    assert m.is_alive and not m.is_departed and m.departure_reason == ""
+    assert id(m) not in e.combat._monster_evolved, "未进化也未消耗每场一次的名额"
+    assert telemetry.get("plight", {}) == {}
 
 
 @pytest.mark.parametrize("mutation_before", [46, 90])
-def test_plight_evolves_even_beyond_old_lost_threshold(tmp_path, mutation_before):
-    """高异变不再导致怪物被迫逃跑；None 明确表示进化 X 不受异变限制。"""
+def test_plight_high_mutation_not_driven_to_evolve(tmp_path, mutation_before):
+    """J2/J3：高异变怪物的可用 X 被崩溃预算钳制为 0 → 不进化、也不强制离场。
+
+    （旧口径「高异变仍进化且不受限」已被崩溃结算取代：支付达50层即命零，
+    借纹在崩溃前不会生效，故预算口径保证支付后仍低于阈值。）"""
     e = _engine(tmp_path)
     _full_ok(e)
     m = _plight_monster()
     m.mutation_count = mutation_before
     _combat(e, [m], {"加害": 4})
     option = e.combat.get_plight_evolution_options()[0]
-    assert option["max_x_by_mutation"] is None and option["mutation_lost_exempt"] is True
+    assert option["max_x_by_mutation"] == 0 and option["mutation_lost_exempt"] is True
     telemetry: dict = {}
     _drive_plight_monsters(e, telemetry)
     assert m.is_alive and not m.is_departed
-    assert m.mutation_count == mutation_before + 15
-    assert m.dao_wen["加害"].x_value == 3
-    assert telemetry["plight"]["evolve"] == 1
-    assert telemetry["plight"].get("escape", 0) == 0
+    assert m.mutation_count == mutation_before
+    assert "加害" not in m.dao_wen
+    assert telemetry.get("plight", {}) == {}
 
 
 def test_plight_never_drives_non_monster(tmp_path):

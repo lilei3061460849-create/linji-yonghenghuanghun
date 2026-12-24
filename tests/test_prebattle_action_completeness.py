@@ -29,12 +29,12 @@ def test_available_prebattle_schemas_use_real_executable_parameter_names(tmp_pat
                if action["action_type"] == "pre_battle_action"]
     by_sub_action = {schema["sub_action"]: schema for schema in schemas}
 
-    learning = by_sub_action["学习"]
-    assert "mode" not in learning
-    # 2026-09-16：法术免学习后，局外【学习】只剩转化道纹，自创法术改由
-    # 战斗中的 define_spell 完成，故不再要求 spell / dm_approved 参数。
-    assert {"sub", "tier", "names"} <= set(learning)
-    assert "custom_spell" not in learning["sub"], "局外自创法术入口已取消"
+    # 2026-12-24 裁定：局外【学习】整条删除——可用行动中不应再出现，
+    # 提交该行动直接以未知局外行动拒绝。
+    assert "学习" not in by_sub_action, "局外学习已删除，不应出现在可用行动中"
+    rejected = engine.execute_action("pre_battle_action", {
+        "sub_action": "学习", "sub": "daowen", "tier": 1, "names": ["弱化"]})
+    assert not rejected["success"] and "未知局外行动" in rejected["error"]
     assert {"heal_allocations", "tier"} <= set(by_sub_action["休整"])
     assert "修行" not in by_sub_action, "修行已按 2026-12-21 裁定删除"
     assert "探索" not in by_sub_action, "探索已迁入开放世界行动，不再属于局外行动"
@@ -44,32 +44,29 @@ def test_available_prebattle_schemas_use_real_executable_parameter_names(tmp_pat
 
 
 def test_learning_two_daowen_applies_all_names(tmp_path):
-    """学习道纹多档：一次学习两种，全部落到玩家道纹上（法术已免学习）。"""
+    """局外【学习】已删除（2026-12-24）：先天/后天均不可经学习获得，
+    提交直接拒绝且不产生授予、不占页。"""
     engine = _engine(tmp_path)
-    # 2026-10-12 新增【承载上限】(30X[血限]=X 种道纹)：本条要学 2 种、共 3 种，
-    # 而夹具 11/8/6 → [血限]66 只有 2 种额度。抬到 90 得 3 种额度；只改本条、
-    # 不动共享夹具，因为「休整」额度按血限百分比计，别处断言依赖 [血限]66。
-    engine.state.player.blood_limit = 90
-    # 2026-12-21：局外学习只限尚未持有的先天道纹（开局只持出生【阴阳】与夹具牌）。
-    for n in ("聚能", "召唤"):
+    for n in ("聚能", "召唤", "弱化"):
         engine.state.player.dao_wen.pop(n, None)
     before_pages = engine.state.player.pages_used
     r = engine.execute_action("pre_battle_action", {
         "sub_action": "学习", "sub": "daowen", "tier": 2,
         "names": ["聚能", "召唤"],
     })
-    assert r["success"], r.get("error")
-    assert {"聚能", "召唤"} <= set(engine.state.player.dao_wen)
-    assert engine.state.player.pages_used == before_pages + 2, "经学习获得的先天各占 1 页"
+    assert not r["success"] and "未知局外行动" in r["error"], r
+    assert not {"聚能", "召唤"} & set(engine.state.player.dao_wen)
+    assert engine.state.player.pages_used == before_pages
 
 
 def test_spell_learning_sub_is_retired_but_daowen_still_works(tmp_path):
-    """法术免学习：sub=spell 作废且不产生效果；sub=daowen 仍正常。"""
+    """学习整条删除后 sub=spell/sub=daowen 一律拒绝且不产生效果；
+    法术改由战斗中 define_spell 获得（见 test_learn_spell_prerequisite）。"""
     engine = _engine(tmp_path)
     before = set(engine.state.player.dao_wen)
     r = engine.execute_action("pre_battle_action", {
         "sub_action": "学习", "sub": "spell", "tier": 1, "names": ["先发制人"]})
-    assert not r["success"], "法术已无需学习，旧入口应拒绝"
+    assert not r["success"], "学习已删除，旧入口应拒绝"
     assert engine.state.player.spells == []
     assert set(engine.state.player.dao_wen) == before
 

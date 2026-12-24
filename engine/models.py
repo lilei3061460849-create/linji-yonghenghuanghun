@@ -9,7 +9,7 @@ import math
 import json
 import uuid
 
-from .enums import EffectScope, EffectPolarity
+from .enums import EffectPolarity
 from .effect_context import EffectContext, make_context, normalize_context
 from .gamedata import BIRTH_DAOWEN, INNATE_DAOWEN, non_page_daowen
 from .resolution import KIND_HEAL, note_delta, resolution_frame
@@ -571,6 +571,12 @@ def apply_relic_personality(relic, holder=None, state=None) -> Relic:
         relic.enabled = True
         relic.max_uses = None
         relic.current_uses = None
+        # C6 痴迷排他：定型瞬间／获得／回归进入持有栏时，丢弃其他遗物
+        # （【偏执】保留、残韵核心不可丢弃保留），锁定由持有派生（见
+        # GameState.relic_acquisition_locked）。被丢弃遗物登记为待落地，
+        # 由 GameEngine 行动收口时 flush 落地为世界遗物地点。
+        if holder is not None and state is not None and hasattr(state, "apply_obsession_exclusivity"):
+            relic._obsession_discarded = state.apply_obsession_exclusivity(holder, relic)
     elif personality != "否认":
         # 切出痴迷（或其它原因使 37 上限为空）恢复满耐久；正常保留当前已扣耐久。
         if getattr(relic, "name", None) in PASSIVE_DURABILITY:
@@ -633,6 +639,67 @@ def destroy_relic_everywhere(state, relic) -> list[str]:
         for attr in ("relics", "consumables"):
             _drop(getattr(entity, attr, None))
     return removed
+
+
+def land_discarded_relic_to_world(state, owner_id, item, world=None):
+    """把被丢弃的遗物写为世界地图上的真实遗物地点，返回落点或 None。
+
+    落点为持有者世界角色所在格；该格已有特殊地点时向外搜索最近的可通行
+    空格（半径上限 8）。无世界/无角色位置时返回 None（遗物仅移出持有栏）。
+    传入 world（WorldState 实例）时只写入该实例不回写 state，由调用方在
+    持久化前统一落盘；否则解析 state.world_state 并回写。
+    携带性格/偏执绑定/耐久，拾取时由世界拾取流程恢复。
+    """
+    if state is None or item is None:
+        return None
+    _owns_world = world is None
+    if _owns_world:
+        if not getattr(state, "world_state", None):
+            return None
+        try:
+            from .world import WorldState
+            world = WorldState.from_dict(state.world_state)
+        except Exception:
+            return None
+    actor = world.actors.get(owner_id or "")
+    if actor is None or not actor.alive:
+        return None
+    origin = actor.position
+    target = None
+    for radius in range(0, 9):
+        ring = [(origin[0] + dx, origin[1] + dy)
+                for dx in range(-radius, radius + 1)
+                for dy in range(-radius, radius + 1)
+                if max(abs(dx), abs(dy)) == radius]
+        for pos in ring:
+            if (world.map.is_passable(pos)
+                    and world.map.location_at(pos) is None):
+                target = pos
+                break
+        if target is not None:
+            break
+    if target is None:
+        return None
+    location = {
+        "kind": "relic",
+        "relic_name": item.name,
+        "relic_effect": item.effect or "",
+        "relic_tags": list(getattr(item, "tags", None) or []),
+        "relic_personality": getattr(item, "personality", "") or "",
+        "relic_paranoia_owner_id": getattr(item, "paranoia_owner_id", None),
+        "relic_personality_battles": int(getattr(item, "personality_battles", 0) or 0),
+        "relic_current_uses": getattr(item, "current_uses", None),
+        "relic_max_uses": getattr(item, "max_uses", None),
+        "discarded_by": owner_id or "",
+    }
+    location_id = f"discard:{owner_id or 'x'}:{uuid.uuid4().hex[:8]}"
+    try:
+        world.map.add_location(location_id, {"x": target[0], "y": target[1], **location})
+    except ValueError:
+        return None
+    if _owns_world:
+        state.world_state = world.to_dict()
+    return target
 
 
 def consume_passive_durability(relic) -> bool:
@@ -789,12 +856,17 @@ def settle_suspicion_battles(state, roll_personality) -> list[dict]:
             item.personality_battles = 0
             new_p = roll_personality(item, holder)
             set_relic_personality(item, new_p, holder=holder, state=state)
-            logs.append({
+            log = {
                 "type": "relic_personality_awakened",
                 "item": getattr(item, "name", ""),
                 "personality": new_p,
                 "holder": getattr(holder, "name", None),
-            })
+            }
+            # C6：蜕变为【痴迷】时定型瞬间丢弃的其他遗物（待落地为世界地点）。
+            discarded = getattr(item, "_obsession_discarded", None) or []
+            if discarded:
+                log["discarded_relics"] = [getattr(d, "name", "") for d in discarded]
+            logs.append(log)
     return logs
 
 
@@ -945,6 +1017,11 @@ class ResonanceView(dict):
         return self
 
 
+# 代价后果标记名：战终不清除（公理·代价不可逆）。状态生命周期由持续标注决定，
+# 不再使用作用域枚举（2026-12-24 E：删 EffectScope 与局内增益账本，面板变化直写）。
+COST_MARKER_NAMES = frozenset({"生命", "血限", "枯竭", "法限", "异变", "迷失"})
+
+
 @dataclass
 class StatusEffect:
     """持续效果及其来源道纹的序列位置。
@@ -957,7 +1034,6 @@ class StatusEffect:
     remaining_rounds: int        # 剩余回合（-1=∞；仍只代表本场战斗内的无限）
     value: int = 0               # 效果数值
     source: str = ""             # 来源
-    scope: str = EffectScope.BATTLE.value
     polarity: str = EffectPolarity.NEUTRAL.value
     activation_x: Optional[int] = None  # 旧版兼容字段，不参与排序
     application_sequence: int = 0  # 旧版兼容字段，不生成新排序序号
@@ -975,11 +1051,6 @@ class StatusEffect:
         self.__dict__.setdefault("effect_sequence", 0)
         self.__dict__.setdefault("controller_runtime_id", None)
 
-    def __post_init__(self):
-        # 即使调用方直接append而不经过Entity.add_status，代价标记也不能被战终误清。
-        if (self.name in {"生命", "血限", "枯竭", "法限", "异变", "迷失"}
-                and self.scope == EffectScope.BATTLE.value):
-            self.scope = EffectScope.COST.value
 
     @property
     def ordering_key(self) -> tuple[int, int]:
@@ -1015,8 +1086,8 @@ class StatusEffect:
         if self.name != other.name:
             return False
         if self.name == "化力":
-            # 化力的次数可以叠加，但持续时间固定为1回合，不随重复施加延长。
-            self.remaining_rounds = 1
+            # 化力的次数可以叠加，持续∞，重复施加不缩短为有限回合。
+            self.remaining_rounds = -1
             # 双方都有逐次分配表时拼接列表（消耗顺序与分配顺序一致）；
             # 任一方为无分配表的纯计数状态（如手造 value 测试件）时退回纯次数计数。
             hd_self = self.effect_data.get("hit_damages") if isinstance(self.effect_data, dict) else None
@@ -1208,7 +1279,10 @@ class Entity:
     attribute_points_peak: int = 0          # 本局历史最高真实属性点余额 M，只升不降
     attribute_points: int = 0              # 怪物自带属性点（罪孽都市）/ 负值表示负债（还债）
     fake_attribute_points: int = 0         # 假属性点（罪孽都市：假钞产出；战斗中失去属性点时优先失去假属性点）
-    total_healed: int = 0        # 累计受到的恢复量（癌变；含过量部分，按原值计，双倍机制已删）
+    total_healed: int = 0        # 累计受到的恢复量（进度参考；癌变判定看单次实际生命增加量 last_healed_delta）
+    last_healed_delta: int = 0   # 上一次生命增加的实际判定量（癌变最近一次）
+    _cancer_next_doublings: int = 0  # 扭曲登记的下一次生命增加量翻倍次数（结算后复核）
+    _shield_turns_left = None    # 格挡池剩余持续（整体同一生命周期，持续2）
     is_sculptured: bool = False  # 已化为雕塑（连续两个回终法力为0）
     is_proliferated: bool = False  # 已被癌变吸收进死者之书（旧名 增生，已统一为 癌变；保留字段名兼容）
     is_debt_bound: bool = False  # 已因还债成为员工
@@ -1270,7 +1344,7 @@ class Entity:
     def is_cancer(self, value: bool):
         self.is_proliferated = value
 
-    # 异变计数：非怪物角色达到迷失阈值时交由战斗层处理；怪物照常累计但不触发迷失。
+    # 异变计数：非怪物达迷失阈值、怪物达崩溃阈值（同值50）时均交战斗层处理。
     forgotten_cost_daowen: list[DaoWenInstance] = field(default_factory=list)
     reversible_cost_layers: dict[str, int] = field(default_factory=dict)
     mutation_count: int = 0
@@ -1302,11 +1376,6 @@ class Entity:
     # EMPLOYEE_PROMOTION_BATTLES 场战斗后转为[朋友]。
     # 只统计"本场实际参战且[战终]仍存活"的场次：待命未上场不计，阵亡清零不计。
     survived_battles_as_employee: int = 0
-
-    # 撤退（任意[朋友]/[员工]即将受到足以使当前命零的伤害时自动触发）：
-    # 保留当前生命，不再计入本场战斗(get_all_player_side排除)，无法再次加入本场战斗；
-    # 但未死亡，[战终]后随存活[朋友]/[员工]一同留存，下一场重置为False可正常参战。
-    has_retreated: bool = False
 
     # 血誓戒：本回合是否已经触发过"首次主动支付生命"奖励（回始归零）
     blood_oath_used_this_round: bool = False
@@ -1355,10 +1424,9 @@ class Entity:
             self.relics.append(
                 Relic(name=MONSTER_MANA_RELIC, effect=MONSTER_MANA_RELIC_EFFECT,
                       tags=["怪物自带"]))
-        # 2026-12-21 用户裁定：所有角色（含怪物、造物、轮回者）出生只自带【阴阳】
-        # （BIRTH_DAOWEN=("阴阳",)）。其余 5 个先天（聚能/召唤/传送/明灭/看破）出生不自带，
-        # 需经局外【学习】等后天途径获得；开局取消后天初始道纹 3 选 1。
-        # 任何构造路径都补齐同一出生不变量——不按来源/身份另开入口。
+        # 出生配置（G-3）：所有角色出生自带【阴阳】。玩家开局另随机1先天走
+        # GameEngine 开局入口（种子骰流），不在构造期掷骰；绝境觉醒与残韵反向
+        # 为后续获得途径（先天不占页）。
         for innate_name in BIRTH_DAOWEN:
             if innate_name not in self.dao_wen:
                 self.dao_wen[innate_name] = DaoWenInstance(
@@ -1500,7 +1568,7 @@ class Entity:
         object.__setattr__(self, name, value)
         # 上限本身被调低（弱化/血限削减…）时，**下压当前值仍由既有
         # 管线负责**（`CombatEngine._apply_blood_limit_change` 的 clamp_hp、
-        # `clamp_immortal_body`、弱化的 rollback_scoped_sources 等）——那些地方
+        # `clamp_immortal_body`、弱化的到期还原等）——那些地方
         # 需要按顺序登记"失去生命前/后"上下文，若在这里抢先下压会吞掉
         # 失去生命的触发窗口（`test_after_life_lost_fires_on_blood_limit_pressure`）。
         if name == "attribute_points" and "attribute_points_peak" in self.__dict__:
@@ -1647,11 +1715,9 @@ class Entity:
 
     @property
     def acquired_daowen(self) -> dict:
-        """计入死者之页承载的道纹（除唯一免费出生牌【阴阳】外的全部道纹）。
+        """计入死者之页承载的道纹（排除全部先天道纹）。
 
-        2026-12-21 用户裁定：只有出生牌【阴阳】不占死者之页（BIRTH_DAOWEN）；
-        经局外【学习】获得的其余 5 个先天（聚能/召唤/传送/明灭/看破）与所有
-        普通后天道纹各占 1 页。容量计算统一走 gamedata.non_page_daowen。
+        先天道纹不占页；普通后天道纹各占 1 页。容量统一走 gamedata.non_page_daowen。
         """
         skip = non_page_daowen()
         return {name: inst for name, inst in self.dao_wen.items() if name not in skip}
@@ -1852,7 +1918,8 @@ class Entity:
     MUTATION_COLLAPSE_THRESHOLD = lethal_events.threshold("mishi")  # 【迷失】：异变达到 50 层触发
     # [员工]出场并存活满这么多场战斗即转为[朋友]（唯一事实源）。
     EMPLOYEE_PROMOTION_BATTLES = 3
-    CANCER_HEAL_MULTIPLIER = lethal_events.threshold_multiplier("aibian")  # 【癌变】：本场累计回复量 ≥ 血限×该系数 即命零
+    CANCER_THRESHOLD_RATIO = lethal_events.threshold_ratio("aibian")  # 【癌变】：单次实际生命增加量 ≥ ⌈血限×该比例⌉ 即命零
+    CANCER_HEAL_MULTIPLIER = CANCER_THRESHOLD_RATIO  # 兼容别名（内部旧引用）
     MEDIOCRITY_ROUNDS = lethal_events.threshold("fanyong")  # 【凡庸】：连续 N 回合未造成战场净变化即命零
 
     def can_trigger_mutation_lost(self) -> bool:
@@ -1863,21 +1930,23 @@ class Entity:
         """致死类特殊事件的进度：{名称: (当前值, 阈值)}。
 
         非怪物异变达阈值：有队友→变怪物开战；无队友→命零。
-        2026-10-13：怪物不触发迷失，因此不输出虚假的迷失致死进度。
+        2026-12-24 J2：怪物不触发迷失，但异变达同一阈值输出【崩溃】致死进度。
         进度必须能被 AI 在面板上直接读到，不允许只留一个布尔结果。口径：
           * 迷失 = 异变层数 / MUTATION_COLLAPSE_THRESHOLD；
-          * 癌变 = 本场累计回复量 / ⌈血限×CANCER_HEAL_MULTIPLIER⌉；
+          * 癌变 = 单次实际生命增加量 / ⌈血限×CANCER_THRESHOLD_RATIO⌉；
           * 凡庸 = 连续未造成战场净变化回合数 / MEDIOCRITY_ROUNDS。
         """
         out: dict[str, tuple[int, int]] = {}
         if self.can_trigger_mutation_lost():
             out["迷失"] = (int(self.mutation_count), int(self.MUTATION_COLLAPSE_THRESHOLD))
+        elif self.entity_type == "怪物":
+            out["崩溃"] = (int(self.mutation_count), int(self.MUTATION_COLLAPSE_THRESHOLD))
         if self.has_status("无限血限"):
             # -1 是结构化数据中的无限阈值哨兵；展示层统一渲染为 ∞。
-            out["癌变"] = (int(self.total_healed), -1)
+            out["癌变"] = (int(getattr(self, "last_healed_delta", 0) or 0), -1)
         elif self.blood_limit > 0:
-            out["癌变"] = (int(self.total_healed),
-                           int(math.ceil(self.blood_limit * self.CANCER_HEAL_MULTIPLIER)))
+            out["癌变"] = (int(getattr(self, "last_healed_delta", 0) or 0),
+                           int(math.ceil(self.blood_limit * self.CANCER_THRESHOLD_RATIO)))
         if self.no_net_change_rounds:
             keys = lethal_events.progress_keys("fanyong") or ["凡庸·无净变化"]
             out[keys[0]] = (int(self.no_net_change_rounds), int(self.MEDIOCRITY_ROUNDS))
@@ -1894,6 +1963,10 @@ class Entity:
             if name == "癌变" and limit == -1:
                 out.append(f"癌变（{current}/∞）")
                 continue
+            if name == "崩溃":
+                # 怪物异变崩溃进度（2026-12-24 J2）：与迷失共用阈值，标签独立。
+                out.append(f"崩溃（{current}/{limit}）")
+                continue
             fmt = lethal_events.by_name(name)["progress_format"]
             out.append(fmt.format(name=name, current=current, limit=limit))
         return out
@@ -1901,8 +1974,9 @@ class Entity:
     def add_mutation(self, layers: int) -> dict:
         """增减异变层数。正值累加，负值削减，可降到负数。
 
-        特殊事件【迷失】：
-          * 怪物：照常增减异变层数，但无论累积多少层都不会触发【迷失】。
+        特殊事件【迷失】/【崩溃】：
+          * 怪物：不触发【迷失】；异变达到阈值时返回 collapsed=True，交战斗层
+            _resolve_mutation_collapse 直接命零（2026-12-24 J2）。
           * 非怪物角色（轮回者/朋友/员工/造物/赤族等）：达到阈值时不在模型层直接命零，
             返回 `lost=True` 交由战斗层 _resolve_mutation_lost 判定——
               - 己方还有其他存活角色（队友/朋友/员工/造物/其他轮回者阵营角色）：
@@ -1916,12 +1990,13 @@ class Entity:
         if layers != 0:
             self.mutation_count += layers
         threshold_hit = self.mutation_count >= self.MUTATION_COLLAPSE_THRESHOLD
-        # 模型层只标记非豁免角色的迷失，变身/命零仍由战斗层处理。
+        # 模型层只标记达阈值状态，变身/命零仍由战斗层处理（迷失与崩溃同口径）。
         lost = threshold_hit and self.is_alive and self.can_trigger_mutation_lost()
+        collapsed = threshold_hit and self.is_alive and self.entity_type == "怪物"
         return {
             "mutation_added": layers,
             "mutation_total": self.mutation_count,
-            "collapsed": False,       # 兼容旧返回形状；怪物不再异变爆体
+            "collapsed": collapsed,   # 怪物达阈值待战斗层崩溃结算（2026-12-24 J2）
             "lost": lost,             # 非怪物触发"迷失"，等待战斗层处理
         }
     
@@ -1937,11 +2012,13 @@ class Entity:
         """
         return math.inf if self.has_status("无限法限") else self.mana_limit
 
-    def heal(self, amount: int, count_multiplier: int = 1) -> dict:
+    def heal(self, amount: int, count_multiplier: int = 1, cancer_excluded: bool = False) -> dict:
         """回复生命。
 
-        `count_multiplier` 只影响**记账**（本场累计治疗量），不影响实际回复：
-        【疯长】回 8X 血，但这一发在累计治疗量里按双倍记，更快逼近【癌变】线。
+        `count_multiplier` 影响癌变判定记账，不影响实际回复：
+        【疯长】判定癌变时按双倍计。癌变只看单次实际生命增加量
+        （结算后当前生命实际上升值，含血限封顶截断）；`cancer_excluded`
+        为面板重设/连带调整血限类增加（如逆血、不限于此）登记，计入量为 0。
 
         2026-11-01 重构2：删掉 `allow_overflow` 死参数——"能否超过[血限]"
         已经由 `__setattr__` 统一判定（猩红果实 / 【增殖】的无限血限），
@@ -1959,6 +2036,12 @@ class Entity:
         # 受到的全部回复（含过量部分）一律按原值计入累计恢复量。
         self.total_healed += amount
         self.healed_this_battle += actual * max(1, int(count_multiplier or 1))
+        _cancer_delta = max(0, int(actual)) * max(1, int(count_multiplier or 1))
+        _doublings = int(getattr(self, "_cancer_next_doublings", 0) or 0)
+        if _doublings:
+            _cancer_delta *= (2 ** _doublings)
+            self._cancer_next_doublings = 0
+        self.last_healed_delta = 0 if cancer_excluded else _cancer_delta
         if (actual > 0 and self.current_hp > self.blood_limit
                 and self._relic_active_named("猩红果实")):
             # 猩红果实真使当前生命超出[血限]的 commit：扣 1 点被动耐久（查询豁免本身不扣）
@@ -1980,12 +2063,15 @@ class Entity:
         属自造规则，已撤销。负 amount（扣盾）只做下限 0 保护。
         """
         self.shield = max(0, self.shield + amount)
+        if amount > 0:
+            self._shield_turns_left = 2
         return self.shield
     
     def clear_shield(self):
         """清空格挡（[战终]统一清除）"""
         self.shield = 0
         self._gedang_shield_remaining = 0
+        self._shield_turns_left = None
     
     def mana_cost(self, amount: int) -> int:
         """返回实际法力支出；愤怒状态与贪婪的偏爱均使正数消耗减半、向上取整。"""
@@ -2106,6 +2192,14 @@ class Entity:
             else:
                 remaining.append(s)
         self.status_effects = remaining
+        # 格挡同一池同一生命周期：持续2，目标回合结束时递减（见持续状态二分 L）。
+        if getattr(self, "_shield_turns_left", None) is not None:
+            if int(self._shield_turns_left) <= 1:
+                self._shield_turns_left = None
+                self.shield = 0
+                self._gedang_shield_remaining = 0
+            else:
+                self._shield_turns_left = int(self._shield_turns_left) - 1
         return expired
     
     def ordered_statuses(self, names: Optional[set[str]] = None) -> list[StatusEffect]:
@@ -2183,7 +2277,6 @@ class Entity:
             "is_departed": self.is_departed,
             "departure_reason": self.departure_reason,
             "is_deployed": self.is_deployed,
-            "has_retreated": self.has_retreated,
             "battle_start_blood_limit": self.battle_start_blood_limit,
             "deployed_at_round": self.deployed_at_round,
             "attribute_points": self.attribute_points,
@@ -2219,7 +2312,7 @@ class Entity:
             "relics": [r.to_dict() for r in self.relics] + [c.to_dict() for c in getattr(self, "consumables", []) or []],
             "status_effects": [
                 {"name": s.name, "value": s.value, "rounds": s.remaining_rounds,
-                 "source": s.source, "scope": s.scope, "polarity": s.polarity,
+                 "source": s.source, "polarity": s.polarity,
                  "controller_runtime_id": getattr(s, "controller_runtime_id", None),
                  "effect_sequence": getattr(s, "effect_sequence", 0),
                  "effect_data": dict(getattr(s, "effect_data", {}))}
@@ -2227,35 +2320,12 @@ class Entity:
             ],
             "paused_status_effects": [
                 {"name": s.name, "value": s.value, "rounds": s.remaining_rounds,
-                 "source": s.source, "scope": s.scope, "polarity": s.polarity,
+                 "source": s.source, "polarity": s.polarity,
                  "controller_runtime_id": getattr(s, "controller_runtime_id", None),
                  "effect_sequence": getattr(s, "effect_sequence", 0),
                  "effect_data": dict(getattr(s, "effect_data", {}))}
                 for s in getattr(self, "paused_status_effects", [])
             ]
-        }
-
-
-@dataclass
-class ScopedStatDelta:
-    """一笔可逆的字段变化；使用稳定实体引用，存档/事务回滚后仍指向当前状态对象。"""
-    entity_id: str
-    entity_name: str
-    field_name: str
-    delta: int
-    scope: str
-    polarity: str
-    source: str
-
-    def to_dict(self) -> dict:
-        return {
-            "entity_id": self.entity_id,
-            "entity": self.entity_name,
-            "field": self.field_name,
-            "delta": self.delta,
-            "scope": self.scope,
-            "polarity": self.polarity,
-            "source": self.source,
         }
 
 
@@ -2376,7 +2446,6 @@ class GameState:
     event_modifiers: dict[str, Any] = field(default_factory=dict)
     # 显式作用域账本：只登记需要按回合/战斗回滚的面板字段变化。
     # 代价、伤害、资源支出与永久成长不进入可逆账本。
-    scoped_effect_ledger: list[ScopedStatDelta] = field(default_factory=list)
     # 死斗对手自己的遗物。可选效果由对手决定是否发动，不跟挑战者的 state.relics 混用。
     opponent_relics: list[Relic] = field(default_factory=list)
     opponent_artifacts_owned: list[str] = field(default_factory=list)
@@ -2482,8 +2551,6 @@ class GameState:
 
     # 雇佣后"发现并选择一种转化道纹"：{员工名: [3个候选道纹名]}，未选择前该员工暂不持有转化道纹
     pending_daowen_choices: dict[str, list[str]] = field(default_factory=dict)
-    # 学习获得但尚未分配的普通道纹；可留存，等未来结识朋友后再分配。
-    pending_learned_daowen: list[str] = field(default_factory=list)
 
     # 事件登记的"下一场战斗额外出现的怪物"（如龙心谷"追求者·拿走口粮"），[战始]出怪时读取并额外加入
     forced_monsters_next_battle: list[dict] = field(default_factory=list)
@@ -2598,6 +2665,7 @@ class GameState:
         self, entity: Entity, amount: int,
         ctx: Optional[EffectContext | dict] = None,
         count_multiplier: int = 1,
+        cancer_excluded: bool = False,
     ) -> dict:
         """统一回复入口；玩家侧溢出回复会被【龙血瓶】转为可提取耐久。
 
@@ -2612,13 +2680,15 @@ class GameState:
                               getattr(entity, "name", "?"), amount):
             try:
                 return self._apply_heal_inner(entity, amount, ctx,
-                                              count_multiplier=count_multiplier)
+                                              count_multiplier=count_multiplier,
+                                              cancer_excluded=cancer_excluded)
             finally:
                 note_delta(_heal_engine, "hp", _hp_before, entity.current_hp)
 
     def _apply_heal_inner(self, entity: Entity, amount: int,
                           ctx: Optional[EffectContext | dict] = None,
-                          count_multiplier: int = 1) -> dict:
+                          count_multiplier: int = 1,
+                          cancer_excluded: bool = False) -> dict:
         """回复的实现体（对外契约见 apply_heal）。
 
         【第一杯】：持有者受到的回复翻倍（唯一事实源 `heal_multiplier`）。
@@ -2659,7 +2729,7 @@ class GameState:
         # （溢出量归零，【忘忧香】/【龙血瓶】无溢出可吃——没有溢出，只有实打实的血）。
         # 2026-11-01 重构2：上限判定由 Entity.__setattr__ 统一完成（猩红果实/
         # 无限血限），此处不再传参——`heal` 的 allow_overflow 已删除。
-        detail = entity.heal(amount, count_multiplier=count_multiplier)
+        detail = entity.heal(amount, count_multiplier=count_multiplier, cancer_excluded=cancer_excluded)
         if count_multiplier != 1:
             # 让战报/审计看得见「回同样的血，账记两倍」这条特例。
             detail["heal_count_multiplier"] = count_multiplier
@@ -2869,20 +2939,93 @@ class GameState:
         """本局玩家当前生效中的遗物种名集合。"""
         return {r.name for r in self.relics if getattr(r, "enabled", True)}
 
+    def relic_acquisition_locked(self, holder: Optional[Entity], incoming: Optional[Relic] = None) -> bool:
+        """C6 痴迷锁定：持有者持有【痴迷】遗物期间遗物栏锁定，拦截一切获取。
+
+        锁定完全由「当前持有痴迷遗物」派生：失去持有即解除（可豪夺/转移）。
+        incoming 为正在进入持有栏的那件时按身份排除其自身（获得痴迷本身、
+        或对已持痴迷重复登记不算被拦截）；第二件痴迷同样被拦截。
+        """
+        if holder is None:
+            return False
+        for item, _owner in held_relic_entries_for(self, holder):
+            if item is incoming:
+                continue
+            if getattr(item, "personality", "") == "痴迷":
+                return True
+        return False
+
+    def apply_obsession_exclusivity(self, holder: Entity, keep: Relic) -> list:
+        """C6 痴迷进入持有栏的排他落点：丢弃持有者其他遗物（【偏执】保留）。
+
+        残韵核心不可丢弃（只能经【使用残韵】消费），同样保留。被丢弃者移出
+        持有栏并登记到待落地队列，由 flush_pending_obsession_discards 落地
+        为世界遗物地点（无世界上下文时仅移出）。返回被丢弃的遗物实例列表。
+        """
+        discarded: list = []
+        if holder is None or keep is None:
+            return discarded
+        for item, _owner in held_relic_entries_for(self, holder):
+            if item is keep:
+                continue
+            if getattr(item, "name", "") == RESONANCE_CORE_NAME:
+                continue
+            if getattr(item, "personality", "") == "偏执":
+                continue
+            discarded.append(item)
+        if not discarded:
+            return discarded
+        pending = getattr(self, "_pending_obsession_discards", None)
+        if pending is None:
+            pending = self._pending_obsession_discards = []
+        for item in discarded:
+            self.discard_held_relic(holder, item)
+            pending.append((getattr(holder, "runtime_id", "") or "", item))
+        return discarded
+
+    def flush_pending_obsession_discards(self, world=None) -> int:
+        """把排他丢弃登记的遗物落地为世界遗物地点（无世界时仅登记、清空队列）。
+
+        由 GameEngine 行动收口在成功路径调用（此时世界行动已把
+        state.world_state 落盘，按最新字典解析不会被覆盖）；失败回滚路径
+        直接清空队列（见 api.py 回滚点）。
+        """
+        pending = getattr(self, "_pending_obsession_discards", None)
+        if not pending:
+            return 0
+        self._pending_obsession_discards = []
+        held_ids = {id(item) for _holder, item in iter_held_relic_pairs(self)}
+        landed = 0
+        for owner_id, item in pending:
+            if id(item) in held_ids:
+                continue  # 已回滚/重新持有：不是丢弃态，不重复落地
+            if land_discarded_relic_to_world(self, owner_id, item, world=world) is not None:
+                landed += 1
+        return landed
+
     def note_relic_gained(self, relic: Relic, initial: bool = False,
-                          holder: Optional[Entity] = None) -> None:
+                          holder: Optional[Entity] = None) -> bool:
         """合法获得遗物的统一归口：默认启用（2026-12-10：启用槽上限已删除）。
 
         性格来源规则：开局（含开局发现）与初始/血统 trait 传 initial=True 保持原性格（默认 ""）；
         其余局内新获得在未带性格时获得「猜疑」（不覆盖已有性格）；「否认」立即按身份销毁。
+
+        C6 痴迷锁定经此兜底：持有者已持有【痴迷】遗物时，任何新获得的
+        遗物在归口处按身份回滚移出持有栏并返回 False（玩家侧正式路径另有
+        事前门禁给出明确失败）。残韵核心是系统计数件，不受锁定拦截。
         """
         relic.enabled = True
         if holder is None:
             holder = find_relic_holder(self, relic) or self.player
+        if (getattr(relic, "name", "") != RESONANCE_CORE_NAME
+                and self.relic_acquisition_locked(holder, incoming=relic)):
+            self.discard_held_relic(holder, relic)
+            return False
         if not initial and not getattr(relic, "personality", ""):
             relic.personality = RELIC_SUSPECT
             relic.personality_battles = 0
         apply_relic_personality(relic, holder=holder, state=self)
+        return True
 
     # 2026-12-10 裁定：删除 enforce_enabled_relic_limit（启用槽上限全套删除）。
 
@@ -3045,87 +3188,6 @@ class GameState:
                     + self.temp_friends + self.enemies)
         return next((entity for entity in entities if entity.runtime_id == runtime_id), None)
 
-    def apply_scoped_delta(
-        self,
-        entity: Entity,
-        field_name: str,
-        delta: int,
-        *,
-        scope: str = EffectScope.BATTLE.value,
-        polarity: str = EffectPolarity.NEUTRAL.value,
-        source: str,
-    ) -> int:
-        """应用并登记一笔可逆面板变化；仅 round/battle 作用域允许进入账本。"""
-        if scope not in (EffectScope.ROUND.value, EffectScope.BATTLE.value):
-            raise ValueError("可逆作用域账本只接受round或battle")
-        if field_name not in {"blood_limit", "mana_limit"}:
-            raise ValueError(f"字段{field_name}不允许进入作用域账本")
-        if not isinstance(delta, int) or isinstance(delta, bool):
-            raise ValueError("作用域delta必须是整数")
-        before = getattr(entity, field_name)
-        after = before + delta
-        after = max(0, after)
-        actual_delta = after - before
-        setattr(entity, field_name, after)
-        if actual_delta:
-            self.scoped_effect_ledger.append(ScopedStatDelta(
-                entity_id=entity.runtime_id,
-                entity_name=entity.name,
-                field_name=field_name,
-                delta=actual_delta,
-                scope=scope,
-                polarity=polarity,
-                source=source,
-            ))
-        return actual_delta
-
-    def rollback_scoped_effects(self, scope: str) -> list[dict]:
-        """逆序回滚指定作用域，保留代价/伤害/资源与其他作用域。"""
-        rolled_back: list[dict] = []
-        remaining: list[ScopedStatDelta] = []
-        for entry in reversed(self.scoped_effect_ledger):
-            if entry.scope != scope:
-                remaining.append(entry)
-                continue
-            entity = self.entity_by_runtime_id(entry.entity_id)
-            if entity is None:
-                remaining.append(entry)
-                continue
-            current = getattr(entity, entry.field_name)
-            setattr(entity, entry.field_name, max(0, current - entry.delta))
-            if entry.field_name in ("blood_limit", "mana_limit"):
-                current_field = {
-                    "blood_limit": "current_hp",
-                    "mana_limit": "current_mana",
-                }[entry.field_name]
-                setattr(entity, current_field,
-                        min(getattr(entity, current_field), getattr(entity, entry.field_name)))
-            rolled_back.append(entry.to_dict())
-        self.scoped_effect_ledger = list(reversed(remaining))
-        return rolled_back
-
-    def rollback_scoped_sources(self, entity: Entity, sources: set[str]) -> list[dict]:
-        """持续效果到期时回滚同一实体、同一来源的局内面板变化。"""
-        rolled_back: list[dict] = []
-        remaining: list[ScopedStatDelta] = []
-        entity_id = entity.runtime_id
-        for entry in reversed(self.scoped_effect_ledger):
-            if entry.entity_id != entity_id or entry.source not in sources:
-                remaining.append(entry)
-                continue
-            current = getattr(entity, entry.field_name)
-            setattr(entity, entry.field_name, max(0, current - entry.delta))
-            if entry.field_name in ("blood_limit", "mana_limit"):
-                current_field = {
-                    "blood_limit": "current_hp",
-                    "mana_limit": "current_mana",
-                }[entry.field_name]
-                setattr(entity, current_field,
-                        min(getattr(entity, current_field), getattr(entity, entry.field_name)))
-            rolled_back.append(entry.to_dict())
-        self.scoped_effect_ledger = list(reversed(remaining))
-        return rolled_back
-
     def grant_relic(self, name: str, effect: str, tag: str = "",
                     initial: bool = False) -> Relic:
         """授予一件遗物；tag 用于标记 血族/龙族 等来源。
@@ -3168,7 +3230,6 @@ class GameState:
             "is_blacklisted": self.is_blacklisted,
             "pending_wage_decisions": self.pending_wage_decisions,
             "pending_daowen_choices": self.pending_daowen_choices,
-            "pending_learned_daowen": list(getattr(self, "pending_learned_daowen", [])),
             "pending_relic_choices": list(self.pending_relic_choices),
             "pending_relic_source": self.pending_relic_source,
             "pending_relic_discovery_rounds": int(
@@ -3187,7 +3248,6 @@ class GameState:
             "pending_attack": self.pending_attack,
             "pending_event_queue": list(self.pending_event_queue),
             "event_modifiers": self.event_modifiers,
-            "scoped_effect_ledger": [entry.to_dict() for entry in self.scoped_effect_ledger],
             "forced_monsters_next_battle": self.forced_monsters_next_battle,
             "monster_reinforcements": list(self.monster_reinforcements),
             "delayed_monster_reentries": [
@@ -3272,20 +3332,20 @@ class GameState:
         entity._delayed_by_seal = False
 
     def get_all_player_side(self) -> list[Entity]:
-        """获取己方所有实体（[员工]需 is_deployed=True 才计入战场；已【撤退】者不再计入本场战斗）
+        """获取己方所有实体（[员工]需 is_deployed=True 才计入战场；已死亡者不再计入本场战斗）
 
         被【封印】暂离者不计入——它不在场上，也就吃不到[回始]/[回终]的持续结算。
         """
         entities = []
         if self.player and self.player.is_alive and not self.is_sealed_away(self.player):
             entities.append(self.player)
-        entities.extend(f for f in self.friends if f.is_alive and not f.has_retreated
+        entities.extend(f for f in self.friends if f.is_alive
                         and not self.is_sealed_away(f)
                         and (not getattr(f, "is_created_being", False)
                              or getattr(f, "is_summoned", False)))
-        entities.extend(e for e in self.employees if e.is_alive and e.is_deployed and not e.has_retreated
+        entities.extend(e for e in self.employees if e.is_alive and e.is_deployed
                         and not self.is_sealed_away(e))
-        entities.extend(t for t in self.temp_friends if t.is_alive and not t.has_retreated
+        entities.extend(t for t in self.temp_friends if t.is_alive
                         and not self.is_sealed_away(t))
         return entities
     

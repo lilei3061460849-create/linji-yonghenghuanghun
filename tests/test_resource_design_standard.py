@@ -319,12 +319,16 @@ def test_resource_type_definitions_live_in_rules_text():
     """道纹和遗物的类型定义统一以《规则正文》为事实源，知识库只保留跨类型设计原则。"""
     rules = RULES_TEXT.read_text(encoding="utf-8")
     assert ("**道纹：**" in rules and "必有 X 变量" in rules
-            and "效果强度、持续时间或目标数量" in rules and "无触发时机" in rules)
-    assert "**遗物：**" in rules and "不得自带第二种货币" in rules
+            and "效果强度、持续时间或目标数量" in rules)
+    # F19：无触发时机边界已压成单句「需要自动时机触发的效果，由法术或遗物承载」
+    assert "需要自动时机触发的效果，由法术或遗物承载" in rules
+    assert "无触发时机" not in rules
+    assert "**遗物：**" in rules
+    assert "不得自带第二种货币" not in rules  # F5：纯删
     assert "**法器：**" not in rules and "**消耗品：**" not in rules
     assert "统一承载原遗物、法器、消耗品与残韵的物品用途" in rules
     assert "可主动使用、被动响应、自动触发或提供持续效果" in rules
-    assert "未注明主动使用消耗出手时，默认不消耗出手" in rules
+    assert "主动使用遗物占1次出手，被动与自动触发不占" in rules
     assert "遗物耐久（X/Y）" in rules
 
     knowledge = KNOWLEDGE.read_text(encoding="utf-8")

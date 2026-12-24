@@ -40,5 +40,5 @@ def test_pickle_legacy_status_adds_missing_override_metadata():
 
 
 def test_legacy_positional_status_daowen_order_keeps_its_original_slot():
-    effect=StatusEffect('全力',2,1,'旧来源','battle','buff',None,0,7)
+    effect=StatusEffect('全力',2,1,'旧来源','buff',None,0,7)  # 2026-12-24 E：scope 字段已删，位置参数前移
     assert effect.daowen_order==7 and effect.effect_sequence==0

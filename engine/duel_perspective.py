@@ -36,7 +36,7 @@
   * 角色说的话（由调用方显式传入的 text，代表角色真正说出口的话）原样
     进入战报，不做真实性校验、不做心理解读、不由旁白拆穿。
     * 造成的伤害或直接失去生命数值属于"公开可观察结果"：一方能感知到自己挨了多少下、
-    失去了多少生命，因此伤害/直接失血/死亡/撤退这类物理可见事件会展示；
+    失去了多少生命，因此伤害/直接失血/死亡这类物理可见事件会展示；
     但引发该结果的具体道纹/法术/遗物名称，以及事后的资源总量（HP/血限/
     法力/法限/速度等），默认一律不可见——除非调用方显式传入 reveal_name
     （代表这次发动已经通过某种无可置疑的方式被公开识别）。默认永远选择
@@ -125,9 +125,6 @@ def extract_hit_facts(
                 "amount": dmg, "absorbed": detail.get("shield_absorbed") or 0,
                 "died": bool(detail.get("target_died")),
             })
-
-    if detail.get("retreated"):
-        facts.append({"kind": "retreat", "who": target_name})
 
     return facts
 
@@ -244,8 +241,6 @@ def _render_fact(fact: dict) -> Optional[str]:
         if fact.get("died"):
             parts.append("，当场[命零]")
         return "".join(parts)
-    if kind == "retreat":
-        return f"{fact.get('who')} 自动撤退，退出本场战斗"
     if kind == "no_action":
         return "未能完成本次行动"
     if kind == "cant_target":

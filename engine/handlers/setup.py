@@ -2,12 +2,13 @@
 开局流程处理器（Setup Handler）
 负责初始属性分配、残韵核心发放与副本选择。
 
-2026-12-21 用户裁定：取消后天初始道纹 3 选 1；所有角色出生只自带【阴阳】，
-选完开局遗物后照常获得 1 件 3/3 耐久【残韵核心】（setup_choose_resonance 保留幂等兼容）。
+2026-12-24 最终版规格（G-3/B8）：出生自带【阴阳】；玩家开局另随机获得其余 5 先天中 1 种
+（走引擎开局骰流，种子可复现）；选完开局遗物后照常获得残韵核心。
 """
 from __future__ import annotations
 from typing import Any, Dict
-from ..models import Entity, RESONANCE_CORE_MAX_USES
+from ..models import DaoWen, DaoWenInstance, Entity, RESONANCE_CORE_MAX_USES
+from ..gamedata import BIRTH_DAOWEN, INNATE_DAOWEN
 from ..enums import EntityType
 
 
@@ -52,6 +53,15 @@ def handle_setup_attributes(engine: Any, params: Dict[str, Any]) -> Dict[str, An
         current_mana=mana_limit,
     )
 
+    # 出生配置（G-3）：玩家开局另随机其余5先天中1种；怪物/NPC 固定配置不走此路。
+    _birth_pool = [n for n in INNATE_DAOWEN if n not in BIRTH_DAOWEN and n not in player.dao_wen]
+    birth_innate = engine.dice.choice_world(_birth_pool) if _birth_pool else None
+    if birth_innate:
+        player.dao_wen[birth_innate] = DaoWenInstance(
+            DaoWen(name=birth_innate, formula=f"{birth_innate}X",
+                   cost_type="", cost_formula="", effect_formula=""),
+            x_free=True)
+
     engine.state.player = player
     # 战始快照/深拷贝会剔除弱引用；建号后先给轮回者接回【庇护】/【脆弱】的
     # 失血拦截钩子（不绑完整引擎，避免同时改变封顶与「失去生命后」反应）。
@@ -77,9 +87,11 @@ def handle_setup_attributes(engine: Any, params: Dict[str, Any]) -> Dict[str, An
             "attribute_points_banked": engine.state.attribute_points,
             "attribute_points": engine.state.attribute_points,
             "relic_choices": discovery["choices"],
+            "birth_innate_daowen": birth_innate,
+            "daowen": list(player.dao_wen),
         },
         "next_actions": ["choose_discovered_relic"],
-        "note": "属性已分配；出生已自带【阴阳】，开局请从随机列出的3件遗物候选中选择1件，随后照常获得残韵核心。",
+        "note": f"属性已分配；出生自带【阴阳】，开局随机先天为【{birth_innate}】；请从随机列出的3件遗物候选中选择1件，随后获得残韵核心。",
     }
 
 

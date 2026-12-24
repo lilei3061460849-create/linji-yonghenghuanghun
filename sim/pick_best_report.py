@@ -92,11 +92,12 @@ def _decline_spells(option):
 
 def _resolve_monster_plight(engine, rng) -> list:
     """
-    让陷入困境的怪物按【怪物准则·困境】行动：逃跑与进化二选一，每场限一次。
+    让陷入困境的怪物按【怪物准则·困境】行动：倾向于发动传送或进化，
+    每场限一次，只挂进化（2026-12-24 J3，不强制）。
 
     决策口径（AI 扮演怪物方，为生存与胜利作最优选择）：
-      - 异变预算足够时优先【进化】，借用轮回者的道纹翻盘；
-      - 预算不足（进化会触发崩解）则选择【逃跑】。
+      - 有借用票且异变预算足够时【进化】，借用轮回者的道纹翻盘；
+      - 无票或预算不足则不强制行动，按常规回合继续（报告仅作标注）。
     """
     out = []
     try:
@@ -122,7 +123,7 @@ def _resolve_monster_plight(engine, rng) -> list:
                 if r.get("collapsed"):
                     out.append(f"    → 异变达阈值，触发【崩解】：{name}直接[命零]")
                 continue
-        out.append(f"※【逃跑与追击】{name}（{signals}）异变预算不足以进化，转为尝试逃跑")
+        out.append(f"※【困境标注】{name}（{signals}）无进化条件（无借用票或异变预算不足），按常规行动继续")
     return out
 
 

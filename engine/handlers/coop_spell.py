@@ -123,7 +123,7 @@ class CoopSpellHandlersMixin:
             return {"success": False, "error": "协力施法只能在战斗中进行"}
         if self.state.combat_subphase != CombatSubphase.PLAYER_ACTIONS.value:
             return {"success": False, "error": "协力施法只能在行动阶段操作"}
-        if actor is None or not actor.is_alive or actor.has_retreated:
+        if actor is None or not actor.is_alive:
             return {"success": False, "error": "actor_ref不是当前存活行动者"}
         if self.state.is_sealed_away(actor):
             return {"success": False, "error": f"{actor.name}正处于【封印】暂离，不能{action_label}"}

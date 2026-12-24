@@ -114,8 +114,8 @@ def test_zaosheng_only_creates_and_generic_xiuxing_handles_growth(tmp_path):
     assert (first.blood_limit, first.mana_limit,
             first.created_being_vision_range) == before
 
-    # 2026-12-21 修行已删：既有妖怪的成长改经通用【学习】分配收益。
-    first.death_page_count = max(first.death_page_count, len(first.acquired_daowen) + 2)
+    # 2026-12-24：局外【学习】整条删除——妖怪同样不可经学习获得道纹；
+    # 造生只创造、不培养，成长收益改经通用行动（残韵等）分配。
     known = set(first.dao_wen)
     learnable = [n for n in ("聚能", "召唤", "传送", "明灭", "看破")
                  if n not in known]
@@ -123,8 +123,8 @@ def test_zaosheng_only_creates_and_generic_xiuxing_handles_growth(tmp_path):
         "sub_action": "学习", "tier": 1, "names": learnable[:1],
         "recipient": first.name,
     })
-    assert grown["success"], grown
-    assert learnable[0] in first.dao_wen
+    assert not grown["success"] and "未知局外行动" in grown["error"], grown
+    assert learnable[0] not in first.dao_wen
     assert first.created_being_vision_range == before[2]
     assert (second.blood_limit, second.mana_limit) == second_before
     assert len(owned_yaoguai(engine.state)) == 2

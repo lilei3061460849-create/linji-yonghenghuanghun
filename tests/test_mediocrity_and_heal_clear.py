@@ -50,6 +50,7 @@ def test_mediocrity_triggers_after_five_idle_rounds():
         m.actions_used_this_round = 0
         p.damage_dealt_this_round = 1      # 玩家有作为，不应被凡庸波及
         p.actions_used_this_round = 1
+        p.net_change_this_round = True     # J1 后按当前生命排序：须以净变化隔离玩家
         res = cm.round_end()
         for ef in res.get("effects", []):
             if ef.get("type") == "mediocrity" and ef.get("entity") == m.name:
@@ -73,6 +74,7 @@ def test_mediocrity_on_monster_grants_free_crystal():
         m.actions_used_this_round = 0
         cm.state.player.damage_dealt_this_round = 1
         cm.state.player.actions_used_this_round = 1
+        cm.state.player.net_change_this_round = True
         cm.round_end()
 
     crystals = [c for c in cm.state.consumables if c.name == "自由结晶"]
@@ -107,14 +109,15 @@ def test_idle_counter_resets_on_net_change():
     assert m.no_net_change_rounds == 4
 
 
-def test_mediocrity_non_reincarnator_fires_first():
-    """正常：轮回者与怪物同时达阈值时，非轮回者先结算；怪物炸完战场清空，
-    战斗胜负已定，轮回者的凡庸中断结算（DM裁定 2026-08-18）"""
+def test_mediocrity_lowest_current_hp_fires_first():
+    """正常（2026-12-24 J1）：同拍触发者按当前生命从低到高结算；
+    朋友(30)→轮回者(40)依次炸裂，我方清空后胜负已定，怪物(200)的凡庸被中断。"""
     e = _engine()
     cm = e.combat
     cm.state.enemies = [_monster()]
     m = cm.state.enemies[0]
     p = cm.state.player
+    p.current_hp = 40
     friend = Entity(name="陪葬者", entity_type="朋友", blood_limit=30, current_hp=30,
                     )
     cm.state.friends = [friend]
@@ -135,15 +138,15 @@ def test_mediocrity_non_reincarnator_fires_first():
         if skips:
             interrupted = (r, skips)
 
-    assert fired == (5, ["陪葬者", "木桩"]), \
-        f"非轮回者优先结算；怪物炸完战场清空后轮回者不再炸裂，实际={fired}"
-    assert interrupted == (5, ["贾凡"]), f"轮回者的凡庸应记为中断结算，实际={interrupted}"
-    assert not m.is_alive and not friend.is_alive
-    assert p.is_alive, "战场已清空，轮回者的凡庸应被中断，不得死亡"
-    assert p.no_damage_rounds == 0 and p.no_action_rounds == 0, "中断者计数应清零"
+    assert fired == (5, ["陪葬者", "贾凡"]), \
+        f"应按当前生命从低到高结算（30→40→200）；我方清空后怪物中断，实际={fired}"
+    assert interrupted == (5, ["木桩"]), f"怪物的凡庸应记为中断结算，实际={interrupted}"
+    assert not friend.is_alive and not p.is_alive
+    assert m.is_alive, "胜负已定后尚未结算的凡庸不再触发，怪物存活"
+    assert m.no_net_change_rounds == 0, "中断者计数应清零"
     crystals = [c for c in cm.state.consumables if c.name == "自由结晶"]
-    assert len(crystals) == 1, "怪物凡庸仍应产出自由结晶"
-    assert e.state.last_death_cause != "mediocrity"
+    assert crystals == [], "怪物未炸裂，不应产出自由结晶"
+    assert e.state.last_death_cause == "mediocrity"
 
 
 def test_mediocrity_interrupt_requires_cleared_battlefield():
@@ -154,6 +157,8 @@ def test_mediocrity_interrupt_requires_cleared_battlefield():
     cm.state.enemies = [_monster("空转怪"), _monster("勤快怪")]
     idle_m, busy_m = cm.state.enemies
     p = cm.state.player
+    p.blood_limit = 300
+    p.current_hp = 300  # J1 按当前生命排序：置于两怪之后，隔离「战场未清空」语义本身
 
     for _ in range(5):
         idle_m.damage_dealt_this_round = 0
@@ -180,6 +185,8 @@ def test_mediocrity_interrupt_covers_multiple_monsters():
     friend = Entity(name="同伴", entity_type="朋友", blood_limit=30, current_hp=30,
                     )
     cm.state.friends = [friend]
+    p.blood_limit = 300
+    p.current_hp = 300  # J1 按当前生命排序：置于两怪之后，先结算两怪再中断玩家
 
     for _ in range(5):
         for m in cm.state.enemies:
@@ -199,7 +206,7 @@ def test_mediocrity_interrupt_covers_multiple_monsters():
 
 
 def test_mediocrity_reincarnator_still_fires_when_alone():
-    """边界：只有轮回者达阈值时，没有非轮回者也不阻挡其凡庸"""
+    """边界：只有轮回者达阈值时，其凡庸照常结算"""
     e = _engine()
     cm = e.combat
     cm.state.enemies = [_monster()]
@@ -219,7 +226,7 @@ def test_mediocrity_reincarnator_still_fires_when_alone():
 
 
 def test_mediocrity_priority_does_not_pull_unready_reincarnator():
-    """错误输入：非轮回者优先不得把未满五回合的轮回者一并炸裂"""
+    """错误输入：同拍结算不得把未满五回合的轮回者一并炸裂（J1）"""
     e = _engine()
     cm = e.combat
     cm.state.enemies = [_monster()]

@@ -28,7 +28,7 @@ from .models import (
 from .world import (ALLY_KINDS, ALLY_SUGGESTION_RANGE, ALLY_SUGGESTIONS,
                     WorldState, WorldActorState, suggestion_acceptance_percent)
 from .enums import (GamePhase, CombatSubphase, ActionPhase, TriggerTiming,
-                    InterruptType, EntityType, EffectScope, EffectPolarity)
+                    InterruptType, EntityType, EffectPolarity)
 from .dice import DiceEngine
 from .yaoguai import (
     BANNER_NAME, BANNER_CAPACITY,
@@ -675,7 +675,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 "skip": CombatSubphase.PLAYER_ACTIONS.value,
             }.get(action_type)
             player_actions = {
-                "use_daowen", "use_resonance", "use_relic",
+                "use_daowen", "use_resonance", "use_relic", "discard_relic",
                 "cast", "rest", "skip",
                 "deploy_employee",
                 "define_spell", "undefine_spell",
@@ -950,8 +950,13 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 if page_error:
                     result = {"success": False, "error": page_error}
 
+            if result.get("success", False):
+                # C6：痴迷排他丢弃的遗物在此收口落地为世界遗物地点
+                # （世界行动已把 world_state 落盘，此步按最新字典解析不被覆盖）。
+                self.state.flush_pending_obsession_discards()
             if not result.get("success", False) and transaction:
                 snapshot.restore(self)
+                self.state._pending_obsession_discards = []
                 # 两阶段提交失败：状态已整体回滚，pending保持有效——
                 # 失败提交不得把战斗锁死。
                 if action_type == "resolve_monster_phase" and self.state.pending_monster_phase:
@@ -1011,6 +1016,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             self.combat.resolution.end_action()
             if transaction:
                 snapshot.restore(self)
+                self.state._pending_obsession_discards = []
             # 引擎异常：状态已整体回滚，pending保持有效（与success=False路径一致），
             # 失败提交不得把战斗锁死——保留token供修正后重交。
             error_result = {
@@ -1067,7 +1073,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         action = params.get("sub_action", "")
         durations = {
             "休整": lambda p: p.get("tier", 1),
-            "学习": lambda p: 3,
             "共鸣": lambda p: 1,
             "改造": lambda p: 1,
             "雇佣": lambda p: 1,
@@ -1348,7 +1353,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         action = params.get("sub_action", "")
         result_map = {
             "休整": self._pre_battle_xiuzheng,
-            "学习": self._pre_battle_xuexi,
             "共鸣": self._pre_battle_gongming,
             "改造": self._pre_battle_gaizao,
             "雇佣": self._pre_battle_guyong,
@@ -1460,7 +1464,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         ],
         "龙心谷": [
             ("共心环", "[战始]，选择自身拥有的一枚【××龙心】；本场战斗中，自身、[朋友]与[员工]均可消耗该龙心耐久，抵消同类型代价"),
-            ("负岳碑", "当任意[朋友]或[员工]即将触发【撤退】时，可以支付生命20，抵消本次伤害并取消本次【撤退】"),
+            ("负岳碑", "当任意[朋友]或[员工]即将命零时，可以支付血限10，抵消本次伤害"),
             ("真龙之心", "你每实际支付1点数值型【代价】记1点代价累积；每满12点，获得1件未持有的龙族遗物"),
         ],
     }
@@ -1670,92 +1674,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             trigger=parsed.trigger,
         ), "parsed": parsed}
 
-    def _pre_battle_xuexi(self, params: dict) -> dict:
-        """局外【学习】：只能学习尚未持有的先天道纹（玩家通常未持有其中 5 个）。
-
-        2026-12-21 用户裁定：
-          * 候选范围只限 INNATE_DAOWEN 中目标 ``target.dao_wen`` 尚未持有的（出生只带阴阳，
-            故玩家初始候选为 聚能/召唤/传送/明灭/看破 5 个）；化力、庇护、格挡、杀伐及
-            全部普通后天（含原衍生池 10 牌）均不能经局外【学习】获得。
-          * tier=1 学 1 个（0 属性点）；tier=2 学 2 个不同先天（共 10 属性点）。
-          * 只有出生牌【阴阳】不占死者之页；经学习获得的先天牌各占 1 张死者之页。
-        """
-        player = self.state.player
-        if not player:
-            return {"success": False, "error": "没有玩家"}
-        sub = params.get("sub", "daowen")
-        tier = params.get("tier", 1)
-        if not isinstance(tier, int) or isinstance(tier, bool):
-            return {"success": False, "error": "学习tier必须是整数"}
-        if sub != "daowen":
-            return {"success": False, "error": "学习sub必须是daowen"}
-        cost_map = {1: 0, 2: 10}
-        if tier not in cost_map:
-            return {"success": False, "error": "学习道纹档位必须是1/2"}
-        cost = cost_map[tier]
-        names = params.get("names")
-        if names is None and tier == 1 and isinstance(params.get("name"), str):
-            names = [params["name"]]
-        if (not isinstance(names, list) or len(names) != tier or len(set(names)) != tier
-                or any(not isinstance(name, str) or not name for name in names)):
-            return {"success": False, "error": f"学习{tier}档必须用names提交{tier}个不同名称"}
-
-        recipient = str(params.get("recipient", "player") or "player")
-        reserve = recipient in {"pending", "unassigned", "reserve", "暂存"}
-        if reserve:
-            target_entity = None
-            held_for_dedup: set[str] = set(getattr(self.state, "pending_learned_daowen", []))
-            if any(name in held_for_dedup for name in names):
-                return {"success": False, "error": "该道纹已在待分配池中，不能重复暂存"}
-        else:
-            candidates = ([player] + self.state.friends + self.state.employees
-                          + self.state.temp_friends)
-            # 保留公开动作契约中的 recipient="player" 别名。
-            # 玩家显示名和 runtime_id 都可能变化，不能把稳定的 API 别名当成实体 ID 查找。
-            target_entity = player if recipient == "player" and player.is_alive else next(
-                (entity for entity in candidates
-                 if entity.is_alive and recipient in (entity.name, entity.runtime_id)), None)
-            if target_entity is None:
-                return {"success": False,
-                        "error": f"学习道纹的接收者【{recipient}】不存在或已离场；未来朋友可先选择recipient=pending"}
-            # 判重按 target.dao_wen（2026-12-21 用户裁定）；页数只免出生牌【阴阳】。
-            held_for_dedup = set(target_entity.dao_wen)
-            used_pages = len(target_entity.acquired_daowen)
-            new_names = [name for name in names if name not in target_entity.dao_wen]
-            cap = target_entity.daowen_capacity
-            if used_pages + len(new_names) > cap:
-                return {"success": False,
-                        "error": (f"道纹种类超出接收者死者之页承载：【{target_entity.name}】"
-                                  f"当前允许{cap}种（已用{used_pages}页，仅【阴阳】免页），"
-                                  f"本次新增{len(new_names)}页")}
-        if cost > 0 and self.state.attribute_points < cost:
-            return {"success": False, "error": f"属性点不足，需要{cost}"}
-
-        errors = [err for n in names
-                  if (err := innate_learnability_error(n, owned_daowen=held_for_dedup))]
-        if errors:
-            return {"success": False, "error": "；".join(errors)}
-        if reserve:
-            if not hasattr(self.state, "pending_learned_daowen"):
-                self.state.pending_learned_daowen = []
-            self.state.pending_learned_daowen.extend(names)
-            destination = "pending"
-        else:
-            for name in names:
-                cost_type, cost_formula, effect_formula = INNATE_LEARNED_CARD_META.get(
-                    name, ("消耗", "X", ""))
-                target_entity.dao_wen[name] = DaoWenInstance(
-                    DaoWen(name=name, formula=f"{name}X", cost_type=cost_type,
-                           cost_formula=cost_formula, effect_formula=effect_formula),
-                    x_free=True)
-            destination = target_entity.name
-        self.state.attribute_points -= cost
-        return {"success": True, "action": "学习·道纹",
-                "result": {"learned": "daowen", "names": names, "recipient": destination,
-                           "attribute_point_cost": cost,
-                           "pending_learned_daowen": list(getattr(self.state, "pending_learned_daowen", [])),
-                           "recipient_daowen": list(target_entity.dao_wen) if target_entity else []}}
-
     def _pre_battle_gongming(self, params: dict) -> dict:
         """共鸣：发现时随机列3件后显式选1；付费自选则直接加入。"""
         self._init_relic_pool()
@@ -1775,6 +1693,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 return {"success": False, "error": f"遗物池无此遗物: {name}"}
             if self.state.attribute_points < 15:
                 return {"success": False, "error": "属性点不足15"}
+            # C6：持有【痴迷】遗物期间遗物栏锁定，拦截一切获取（含自选）。
+            if self.state.relic_acquisition_locked(self.state.player):
+                return {"success": False, "error": "遗物栏被【痴迷】锁定，无法获得遗物"}
             # 2026-10-27：获得由事务层统一按死者之页校验，
             # 页数不足时整个行动回滚；合法获得默认启用。
             self.state.attribute_points -= 15
@@ -2582,9 +2503,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """
         if dest in player.dao_wen:
             return False
-        # ②：残韵转化补给施法者的这一份是真正的获得，
-        # 同样受【承载上限】约束；超出额度就**不授予**（持有者的一换一照常发生）。
-        if len(player.acquired_daowen) >= player.daowen_capacity:
+        # 先天道纹与怪物灵魂均不受页数约束；其余获得占页，满页由发动入口
+        # 在消耗核心前完成空页/替换校验，此处只做最终护栏。
+        from .gamedata import non_page_daowen as _non_page_now
+        if (dest not in _non_page_now()
+                and getattr(player, "entity_type", "") != "怪物"
+                and len(player.acquired_daowen) >= player.daowen_capacity):
             return False
         player.dao_wen[dest] = DaoWenInstance(DaoWen(
             name=dest, formula=f"{dest}X", cost_type="消耗",
@@ -2679,10 +2603,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
         扣 1 次；步骤道纹自身声明了更多出手（【聚能】2X）时一次付清。
         """
-        if (not actor.is_alive or actor.has_retreated
+        if (not actor.is_alive
                 or self.state.is_sealed_away(actor)):
             return {"reason": InterruptReason.CASTER_UNAVAILABLE.value,
-                    "detail": f"{actor.name}已死亡、撤退或暂离，后续步骤中断"}
+                    "detail": f"{actor.name}已死亡或暂离，后续步骤中断"}
         cost = self._spell_step_action_cost(actor, _step, _index, step_x)
         if cost > 1:
             error = self._consume_actions_or_error(
@@ -2827,7 +2751,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         actor_ref = params.get("actor_ref", "player:0")
         refs = self.combat._combat_entity_refs()
         actor = refs.get(actor_ref)
-        if actor is None or not actor.is_alive or actor.has_retreated:
+        if actor is None or not actor.is_alive:
             return {"success": False, "error": "actor_ref不是当前存活行动者"}
         if self.state.phase != GamePhase.IN_COMBAT.value:
             return {"success": False, "error": "瞬发法术只能在战斗中施放"}
@@ -2917,10 +2841,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             # 协力法术：每格出手已由填入者支付；这里只校验施法者仍在场上，
             # 不再消耗任何人的出手。
             def _coop_step_payment(caster, _step, _index):
-                if (not caster.is_alive or caster.has_retreated
+                if (not caster.is_alive
                         or self.state.is_sealed_away(caster)):
                     return {"reason": InterruptReason.CASTER_UNAVAILABLE.value,
-                            "detail": f"{caster.name}已死亡、撤退或暂离，后续步骤中断"}
+                            "detail": f"{caster.name}已死亡或暂离，后续步骤中断"}
                 return None
             execution.before_step = (
                 lambda step, index: _coop_step_payment(execution.caster, step, index))
@@ -3005,7 +2929,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         return self.combat._escape_blocked_reason()
 
     def _force_disengage(self, *, reason: str) -> dict:
-        """强制脱战（清理口径 = 原买路财撤退，不改语义）。
+        """强制脱战（清理动作统一经此入口）。
 
         调用方只剩两类：玩家发动【逃离】道纹且层数达标，以及
         【血翼／烬翼·立刻逃跑】的遗物效果。旧的独立「逃跑」行动入口已删除
@@ -3024,8 +2948,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             if emp.is_alive and not emp.is_debt_bound:
                 emp.is_deployed = False
                 emp.deployed_at_round = 0
-        for ally in self.state.friends + self.state.employees:
-            ally.has_retreated = False
         self.state.phase = "pre_battle"
         # 脱战是本场战斗的**终点**：把战斗子阶段一并归零。否则调用方会看到
         # 「pre_battle + await_round_end」这种不存在的组合，继续交 round_end
@@ -3198,7 +3120,23 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                                       "uses_remaining": remaining,
                                       "max_uses": item.max_uses,
                                       "is_depleted": item.is_depleted}
-            result.update(self._force_disengage(reason=f"{item.name}·立刻逃跑"))
+            if mode == WING_MODE_FLEE:
+                # 「立刻发动传送」（M1）：直接补满【传送】脱离门槛并按达标口径离场——
+                # 持有者在轮回者侧 → 整场脱战；敌方侧 → 仅其自身离场（不视为击杀）。
+                # 不消耗出手（handler 层 _free_action 已豁免），只耗 1 点耐久。
+                threshold = self.combat.escape_threshold(player)
+                layers = self.combat.add_escape_layers(player, threshold)
+                result.update({"teleport": True, "escape_layers": layers,
+                               "escape_threshold": threshold,
+                               "actor": player.name})
+                if layers >= threshold:
+                    player.escape_layers = 0
+                    if self.state.on_player_side(player):
+                        result.update(self._force_disengage(
+                            reason=f"{item.name}·立刻发动传送"))
+                    else:
+                        self.combat._remove_from_combat(player, "传送")
+                        result.update({"departed": True})
             return {
                 "success": True,
                 "action": f"使用消耗品【{item.name}】（{modes[mode]}）",
@@ -3214,7 +3152,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 target = self.combat._combat_entity_refs().get(params.get("target_ref", ""))
                 if target not in self._item_actor_opponents(actor):
                     target = None
-            result = self.combat.use_sculpture(item, target=target, mode=mode, actor=actor)
+            result = self.combat.use_sculpture(item, target=target, mode=mode, actor=actor,
+                                               hit_damages=params.get("hit_damages"))
             return {
                 "success": result.get("success", True),
                 "action": f"使用雕塑【{item_name}】({mode})",
@@ -3725,7 +3664,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                                 "effect_sequence": getattr(s, "effect_sequence", 0),
                                 "effect_data": dict(getattr(s, "effect_data", {})),
                                 "controller_runtime_id": getattr(s, "controller_runtime_id", None), "source": s.source,
-                                 "scope": s.scope, "polarity": s.polarity,
+                                 "polarity": s.polarity,
                                  "daowen_order": s.daowen_order}
                                 for s in e.status_effects],
         }
@@ -3828,7 +3767,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             e.status_effects.append(StatusEffect(name=st["name"], value=st.get("value", 0),
                                                   remaining_rounds=st.get("remaining_rounds", -1),
                                                   source=st.get("source", ""),
-                                                  scope=st.get("scope", EffectScope.BATTLE.value),
                                                   polarity=st.get("polarity", EffectPolarity.NEUTRAL.value),
                                                   # 旧档 X/施加序号仅保留为兼容元数据，不参与结算顺序。
                                                   effect_sequence=st.get("effect_sequence", 0),

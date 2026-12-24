@@ -63,15 +63,21 @@ def test_low_blood_does_not_limit_death_pages():
 
 
 def test_learn_daowen_over_capacity_is_rejected_without_spending():
+    """局外【学习】已删除（2026-12-24）：满页时经【典当】发现领取后天道纹
+    按空页校验拒绝、不消耗发现、不改动任何状态。"""
     e = _engine(); p = e.state.player
-    _fill_to(p, 1)
-    # 页数由 法器 占满（遗物自 2026-11-01 起不再占页）
-    e.state.artifacts_owned = [f"占页法器{i}" for i in range(9)]
+    # 占满 10 页后天道纹（候选“弱化”不预置，保证它在发现组中仍有效）
+    for _n in ("杀伐", "再生", "破碎", "束缚", "连击", "强化", "脆弱", "全力", "刚毅", "狂暴"):
+        if _n not in p.dao_wen:
+            _grant(p, _n)
+    assert len(p.acquired_daowen) >= p.daowen_capacity
+    e.state.pending_diandang_discoveries = [["弱化"]]
     e.state.attribute_points = 100
     before = (e.state.attribute_points, e.state.energy, list(p.dao_wen))
-    r = e.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen", "name": "弱化"})
-    assert not r["success"] and "死者之页" in r["error"]
+    r = e.execute_action("choose_diandang_daowen", {"daowen_name": "弱化"})
+    assert not r["success"] and "死者之页" in r["error"], r
     assert (e.state.attribute_points, e.state.energy, list(p.dao_wen)) == before
+    assert e.state.pending_diandang_discoveries == [["弱化"]], "被拒发现应保留待重试"
 
 
 def full_page_engine():

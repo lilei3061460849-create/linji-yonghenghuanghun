@@ -52,6 +52,8 @@ def _controlled_combat(engine: GameEngine) -> tuple[Entity, Entity]:
                     mana_limit=100, current_mana=100)
     monster = Entity("甲怪", "怪物", blood_limit=100, current_hp=100,
                      mana_limit=100, current_mana=100)
+    # 2026-12-24 J2：剥离自带偏爱，避免回始异变授予达阈值崩溃干扰受控战斗。
+    monster.relics = [r for r in monster.relics if r.name != "痛苦的偏爱"]
     engine.state.player = player
     engine.state.enemies = [monster]
     engine.state.phase = "in_combat"
@@ -331,6 +333,7 @@ def test_r11_r17_aoe_resolution_has_no_cross_action_dodge_state(tmp_path):
     player, first = _controlled_combat(engine)
     second = Entity("乙怪", "怪物", blood_limit=100, current_hp=100,
                     mana_limit=100, current_mana=100)
+    second.relics = [r for r in second.relics if r.name != "痛苦的偏爱"]  # J2 隔离
     engine.state.enemies.append(second)
     _dw(player, "波及", 2)
     _dw(player, "杀伐", 1)
@@ -493,6 +496,10 @@ def test_r25_r31_boundary_flight_grenade_and_all_character_cleanup(tmp_path):
     ])
     shot = engine.execute_action("use_relic", {"name": "反怪物电击枪", "target": "甲怪"})
     assert shot["result"]["flying_bonus"] == 0
+    # B3：连用两件主动遗物，交回己方回合后第二件才可发动。
+    engine.state.duel_turn = "player_side"
+    player.actions_used_this_round = 0
+    engine.state.combat_subphase = "player_actions"
     nade = engine.execute_action("use_relic", {"name": "高爆手雷", "target": "甲怪"})
     assert nade["success"]
     assert monster.get_status_value("手雷减攻") == 1

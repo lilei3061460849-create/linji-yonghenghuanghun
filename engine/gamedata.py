@@ -55,14 +55,11 @@ SHAFA_LOOP_DAOWEN = (
     "操纵", "束缚", "迟滞", "穿梭",
 )
 
-# 2026-12-21 用户裁定：按**分类**只分先天／后天两类（共 6 先天）：
-#   INNATE_DAOWEN＝全部先天道纹（聚能、召唤、阴阳、传送、明灭、看破）；
-#   其中只有【阴阳】出生自带（BIRTH_DAOWEN），其余 5 先天需经局外【学习】获得；
-#   【传送】＝原【逃离】改名（先天），【格挡】为普通后天道纹（不进先天）；
-#   【化力】【庇护】退出先天，成为普通后天道纹。
-#   后天道纹：道纹体系中除 6 先天以外的所有道纹（含化力、庇护、格挡、杀伐及原衍生池 10 牌等）。
+# 2026-12-24 最终版规格：先天 6（聚能、召唤、阴阳、传送、明灭、看破）来路＝出生配置
+# （阴阳＋其余 5 随机 1，玩家）/绝境觉醒（DM裁定）/残韵反向；先天一律不占死者之页。
+# 【铸盾】为普通后天道纹（原【格挡】道纹改名，状态名仍为格挡）；【化力】【庇护】为普通后天。
 INNATE_DAOWEN = ("聚能", "召唤", "阴阳", "传送", "明灭", "看破")
-# 出生自带道纹：所有角色（含怪物、造物）构造时仅自带【阴阳】，且只有它不占死者之页。
+# 出生自带道纹：所有角色（含怪物、造物）构造时仅自带【阴阳】；先天全员不占页。
 BIRTH_DAOWEN = ("阴阳",)
 # 原衍生池 10 张牌：2026-12-21 起不再是衍生类别，而是普通后天道纹，各占 1 张死者之页，
 # 经 use_daowen 按原费用原效果发动。它们不在局外【学习】与【典当】发现池内。
@@ -70,22 +67,19 @@ FORMER_DERIVATIVE_DAOWEN = (
     "连击", "虚耗", "断脉", "买命", "冲击",
     "呼唤", "燃命", "折年", "疯长", "自愈",
 )
-# 化力、庇护退为普通后天；格挡为普通后天——同样不在【典当】原有发现池内。
-NON_DIANDANG_EXTRA_DAOWEN = ("化力", "庇护", "格挡")
+# 化力、庇护为普通后天；铸盾为普通后天（原格挡道纹改名）——同样不在【典当】原有发现池内。
+NON_DIANDANG_EXTRA_DAOWEN = ("化力", "庇护", "铸盾")
 # 2026-12-09 用户裁定：删除【太极】（攻击行动随之退出）。原后天武学/攻击入口集合保留为空，
 # 只为旧调用方的集合语义（成员判断）不变；不得再登记新的攻击行动道纹。
 MARTIAL_DAOWEN: tuple = ()
 
 
 def non_page_daowen() -> frozenset:
-    """不占死者之页的道纹集合（只含出生牌【阴阳】）。
+    """不占死者之页的道纹集合（全部 6 先天）。
 
-    2026-12-21 用户裁定：**只有出生自带的【阴阳】不占死者之页**；其余 5 个先天
-    （聚能、召唤、传送、明灭、看破，含经学习获得的）与普通后天道纹一样各占 1 页。
-    页数/容量/死者之页资源键统一只认这份名单
-    （models.acquired_daowen / death_pages.resource_keys）。
+    2026-12-24 最终版规格：先天道纹一律不占页；后天道纹与遗物各占 1 页。
     """
-    return frozenset(BIRTH_DAOWEN) | frozenset(MARTIAL_DAOWEN)
+    return frozenset(INNATE_DAOWEN) | frozenset(MARTIAL_DAOWEN)
 
 
 # 经局外【学习】获得的非出生先天牌展示元数据（实际发动仍走 DaoWenEngine 计算器）。
@@ -115,14 +109,14 @@ def daowen_origin(name: str) -> dict:
             "class": "先天",
             "source": "出生自带（先天道纹）",
             "path": "出生自带",
-            "acquire": "任意角色（含怪物、造物）出生即持有；唯一不占死者之页的道纹",
+            "acquire": "任意角色（含怪物、造物）出生即持有；先天道纹不占死者之页",
         }
     if name in INNATE_DAOWEN:
         return {
             "class": "先天",
-            "source": "局外【学习】（先天道纹）",
-            "path": "局外【学习】",
-            "acquire": "局外【学习】习得尚未持有的先天道纹（学1个0属性点，或一次学2个不同先天共10属性点）；占1张死者之页；不经典当或普通后天途径获得",
+            "source": "先天道纹（出生配置／绝境觉醒／残韵反向）",
+            "path": "出生配置／绝境觉醒／残韵反向",
+            "acquire": "先天来路三条：出生配置（阴阳＋其余5随机1）、绝境觉醒（DM裁定）、残韵反向；不占死者之页",
         }
     if name in FIRST_EMBRACE_DAOWEN:
         return {"class": "后天", "source": "初拥之夜", "path": "初拥之夜选项",
@@ -194,23 +188,21 @@ FIRST_EMBRACE_DAOWEN = frozenset({"真理"})
 
 
 def innate_learnability_error(name, *, owned_daowen) -> str | None:
-    """局外【学习】的单名校验（2026-12-21 用户裁定）：只能学尚未持有的先天道纹。
+    """先天道纹不可学习：局外【学习】只收普通后天道纹。
 
-    ``owned_daowen`` 传目标的 ``target.dao_wen``（已持有道纹集合，判重严格按它）。
-    候选范围固定为 ``INNATE_DAOWEN``（玩家未学时实际候选＝聚能、召唤、传送、明灭、看破 5 个）。
-    化力、庇护、格挡、杀伐及一切普通后天（含原衍生池 10 牌）一律不能经【学习】获得。
-    本校验只管学习资格，不含页数/承载上限（那部分由学习入口统一按 acquired_daowen 检查）。
+    先天来路＝出生配置（阴阳＋其余5随机1）/绝境觉醒（DM裁定）/残韵反向；
+    不可学习、不花属性点、先天不占页（G-3）。
     """
-    if name not in INNATE_DAOWEN:
-        return f"【{name}】不能经局外【学习】获得：局外学习仅限尚未持有的先天道纹"
+    if name in INNATE_DAOWEN:
+        return f"【{name}】是先天道纹，不可学习：先天来路为出生配置、绝境觉醒或残韵反向"
     if name in owned_daowen:
         return f"已经掌握道纹: {name}"
     return None
 
 
 def innate_learnable_pool(*, owned_daowen) -> list:
-    """局外【学习】候选列表：``INNATE_DAOWEN`` 中目标 ``dao_wen`` 尚未持有的全部。"""
-    return [n for n in INNATE_DAOWEN if n not in owned_daowen]
+    """先天道纹没有学习候选（出生配置/绝境觉醒/残韵反向之外无学习途径）。"""
+    return []
 
 
 def learnability_error(name, *, owned, region, known) -> str | None:

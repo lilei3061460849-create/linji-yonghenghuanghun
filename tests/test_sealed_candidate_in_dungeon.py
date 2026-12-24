@@ -60,10 +60,14 @@ def test_sealed_candidate_fights_in_dungeon():
     e0.state.player.blood_limit = 150
     # 成长：+3法限 +2速限 + 学道纹 + 1朋友
     e0.state.player.mana_limit += 6
-    for dw in ("聚能", "召唤"):  # 2026-12-21：局外学习仅限未持有的非出生先天
-        learned = e0.execute_action("pre_battle_action", {"sub_action": "学习", "sub": "daowen",
-                                                           "tier": 1, "names": [dw]})
-        assert learned["success"], learned
+    # 2026-12-24：局外【学习】已删除；本条测的是封存快照携带成长道纹，
+    # 直接注入道纹模拟成长（先天不占页，血限抬高仅为旧学习夹具遗留）。
+    from engine.models import DaoWen, DaoWenInstance
+    for dw in ("聚能", "召唤"):
+        if dw not in e0.state.player.dao_wen:
+            e0.state.player.dao_wen[dw] = DaoWenInstance(
+                DaoWen(name=dw, formula=f"{dw}X", cost_type="消耗",
+                       cost_formula="X", effect_formula=""))
     e0.state.friends.append(Entity("岩行者", "朋友", blood_limit=54, current_hp=54,
                                    ))
     e0.state.attribute_points = 80

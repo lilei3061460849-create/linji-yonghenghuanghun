@@ -214,15 +214,6 @@ class AvailableActionsMixin:
                                      "constraint": ("amount总和=档位基础恢复量；若当前位于沉沦海潮下基地3×3区域，"
                                                     "则总恢复量额外增加12")}}},
             {"action_type": "pre_battle_action", "params_schema": {
-                "sub_action": "学习", "sub": ["daowen"],
-                "tier": {"daowen": [1, 2]},
-                "names": f"必填，1档1个先天（0属性点）、2档2个不同先天（共10属性点）；可选：{list(INNATE_DAOWEN)}中目标尚未持有者",
-                "recipient": "player（默认）、现存朋友/员工/妖怪名称，或pending暂存给未来朋友",
-                "note": "2026-12-21裁定：局外【学习】只能学习尚未持有的先天道纹（玩家未学时有聚能/召唤/传送/明灭/看破5个可选）；"
-                        "学得的先天各占1张死者之页（只有出生牌【阴阳】免页）。化力、庇护、格挡及一切普通后天不可经此学习。"
-                        "法术已于2026-09-16改为无需学习：持所需道纹即可在战斗中用 "
-                        "统一自定义施法（define_spell，消耗1次主动出手）"}},
-            {"action_type": "pre_battle_action", "params_schema": {
                 "sub_action": "共鸣",
                 "tier": {1: "随机列3件候选并显式选择1件", 2: "支付15属性点自选"},
                 "name": "2档必填，当前遗物池名称"}},
@@ -235,12 +226,6 @@ class AvailableActionsMixin:
                 "params_schema": {"sub_action": region_action["id"],
                                   **region_action["params_schema"]},
             })
-        pending_learned = list(getattr(self.state, "pending_learned_daowen", []))
-        if pending_learned:
-            actions.append({"action_type": "assign_learned_daowen",
-                            "params_schema": {"name": pending_learned,
-                                              "recipient": "现存轮回者/朋友/员工/妖怪名称或runtime_id"},
-                            "note": "学习成果可以暂存，待未来结识朋友后再分配"})
         if (has_yaoguai_banner(self.state)
                 and not any(action.get("params_schema", {}).get("sub_action") == "造生"
                             for action in actions)):
@@ -249,7 +234,7 @@ class AvailableActionsMixin:
                                 "sub_action": "造生",
                                 "name": "可选：新妖怪名称；省略时自动生成唯一名称"},
                             "note": "持有煌妖幡可在乱葬岗外创造妖怪；幡内最多6只。"
-                                    "造生不提供培养，成长收益通过学习等通用行动分配"})
+                                    "造生不提供培养，成长收益通过通用行动分配"})
         dormant_targets = [{"ref": entity.runtime_id, "name": entity.name,
                             "current_hp": entity.current_hp, "blood_limit": entity.blood_limit}
                            for entity in owned_yaoguai(self.state)
@@ -400,7 +385,7 @@ class AvailableActionsMixin:
             return [{"id": "造生", "params_schema": {
                 "name": "可选：新妖怪名称；须与其他角色不同，省略时自动生成唯一名称"},
                 "note": "仅创造：消耗10属性点并获得固定专属道纹、初始偏爱；不提供培养，"
-                        "成长收益通过学习等通用行动分配。未入幡妖怪每只占5张死者之页"}]
+                        "成长收益通过通用行动分配。未入幡妖怪每只占5张死者之页"}]
         return []
 
     def _get_battle_start_actions(self) -> dict:
@@ -750,7 +735,13 @@ class AvailableActionsMixin:
             if item.name in WING_MODES:
                 schema["mode"] = dict(WING_MODES[item.name])
                 entry["note"] = "翼类遗物：每次使用选一个 mode，耗 1 点耐久"
+            if item.current_uses is not None:
+                schema["hit_damages"] = "可选：阴阳逐击分配（非负整数列表，长度=ceil(sqrt(总和))，总和=固定伤害）"
+            entry["note"] = "战斗中主动使用占1次出手（翼类立刻传送除外）；只能由持有者发动"
             actions.append(entry)
+            # 丢弃遗物：移出持有栏即不再占死者之页页数（不占出手）。
+            actions.append({"action_type": "discard_relic",
+                            "params_schema": {"name": item.name}})
         plight_options = self.combat.get_plight_evolution_options()
         actions.append({"action_type": "declare_evolution", "available": bool(plight_options),
                         "params_schema": {"monster": "string", "daowen": "string", "x": "integer"},

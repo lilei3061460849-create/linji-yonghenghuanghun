@@ -67,15 +67,13 @@ DYNAMIC_SETTER_BUDGET = {
     ("engine/ai_preview.py", "ActionPreview.restore"): 1,
     ("engine/api.py", "GameEngine._restore_state_in_place.restore_object"): 3,
     ("engine/api.py", "GameEngine._migrate_legacy_daowen_status_order"): 1,
+    ("engine/combat.py", "CombatEngine._battle_delta"): 1,
     ("engine/combat.py", "CombatEngine.advance_target_rounds"): 1,
     ("engine/combat_parts/cost_payment.py", "CostPaymentMixin._apply_numeric_cost_part"): 1,
     ("engine/mechanisms/verbs.py", "_verb_reset_fields"): 1,
     ("engine/models.py", "Entity._clamp_current"): 1,
     ("engine/models.py", "Entity.__setattr__"): 1,
     ("engine/models.py", "GameState.__setattr__"): 1,
-    ("engine/models.py", "GameState.apply_scoped_delta"): 1,
-    ("engine/models.py", "GameState.rollback_scoped_effects"): 2,
-    ("engine/models.py", "GameState.rollback_scoped_sources"): 2,
     ("engine/rule_engine.py", "DamageResolutionContext.__post_init__"): 2,
     ("engine/sandbox.py", "restore_engine_side"): 1,
 }
@@ -260,10 +258,6 @@ class CurrentHpWriteAuditTests(unittest.TestCase):
         )
         self.assertNotIn("current_hp", _literal_strings(cycle_fields))
 
-        models = _function_node("engine/models.py", "GameState.apply_scoped_delta")
-        self.assertNotIn("current_hp", _literal_strings(models),
-                         "apply_scoped_delta 是普通效果，不得将 current_hp 加入可逆面板字段白名单")
-
         payment = _function_node("engine/combat_parts/cost_payment.py",
                                  "CostPaymentMixin._apply_numeric_cost_part")
         dynamic_cost_setters = [node for node in ast.walk(payment)
@@ -303,8 +297,6 @@ class CurrentHpWriteAuditTests(unittest.TestCase):
             ("engine/ai_preview.py", "ActionPreview._restore_group"),
             ("engine/ai_preview.py", "ActionPreview.restore"),
             ("engine/api.py", "GameEngine._restore_state_in_place.restore_object"),
-            ("engine/models.py", "GameState.rollback_scoped_effects"),
-            ("engine/models.py", "GameState.rollback_scoped_sources"),
             ("engine/sandbox.py", "restore_engine_side"),
         }
         self.assertTrue(rollback_scopes.issubset(DYNAMIC_SETTER_BUDGET))

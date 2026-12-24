@@ -78,6 +78,9 @@ def test_lamp_spends_durability_not_mana_or_actions_and_rejects_exhaustion():
     actions = player.actions_used_this_round
 
     for expected_uses, expected_stacks in ((1, 2), (0, 4)):
+        # B3：探照灯主动使用占 1 手；连用重置预算与优先权。
+        engine.state.duel_turn = "player_side"
+        player.actions_used_this_round = actions
         result = engine.execute_action("use_relic", {
             "name": item.name, "target_ref": "enemy:0",
         })
@@ -85,7 +88,7 @@ def test_lamp_spends_durability_not_mana_or_actions_and_rejects_exhaustion():
         assert item.current_uses == expected_uses
         assert monster.get_status_value("蒙蔽") == expected_stacks
         assert player.current_mana == mana
-        assert player.actions_used_this_round == actions
+        assert player.actions_used_this_round == actions + 1
 
     result = engine.execute_action("use_relic", {
         "name": item.name, "target_ref": "enemy:0",

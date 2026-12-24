@@ -288,7 +288,7 @@ def test_shared_dragon_heart_ring_requires_owned_heart_of_that_type():
 
 
 def test_fuyuebei_toll_protects_ally_from_retreat_and_costs_player_20():
-    """正常路径：预声明保护后，友方即将撤退时改为玩家流血20，取消本次伤害与撤退"""
+    """正常路径：预声明保护后，友方即将命零时改为声明者支付血限10，抵消本次伤害（2026-12-24 定案）"""
     engine = _new_engine("龙心谷", dbsuffix="toll")
     player = engine.state.player
     engine.state.artifacts_owned.append("负岳碑")
@@ -296,26 +296,26 @@ def test_fuyuebei_toll_protects_ally_from_retreat_and_costs_player_20():
     engine.state.friends.append(ally)
     engine.state.phase = "in_combat"
     engine.execute_action("declare_fuyuebei_toll", {"target_ref": "friend:0"})
-    player.current_hp = 40
+    bl_before = player.blood_limit
 
     result = engine.combat._apply_hostile_damage(ally, 9999, "普通")
-    assert result.get("fuyuebei_toll_paid") == 20
+    assert result.get("fuyuebei_toll_paid") == 10
     assert ally.current_hp == 10, "被保护的友方不应掉血"
-    assert ally.has_retreated is False
-    assert player.current_hp == 20, "玩家应流血20"
+    assert player.blood_limit == bl_before - 10, "声明者应支付血限10"
     assert "队友甲" not in engine.state.fuyuebei_declared, "用后即耗尽，需重新声明"
 
 
 def test_fuyuebei_toll_boundary_player_hp_too_low_falls_back_to_retreat():
-    """边界：玩家当前生命≤20时不满足触发条件，退回常规撤退逻辑"""
+    """边界：声明者血限≤10时不满足触发条件，伤害照常落地（无撤退机制，友方命零）"""
     engine = _new_engine("龙心谷", dbsuffix="toll_low")
     player = engine.state.player
     engine.state.artifacts_owned.append("负岳碑")
     ally = Entity(name="队友乙", entity_type="朋友", blood_limit=30, current_hp=10, is_deployed=True)
     engine.state.friends.append(ally)
     engine.execute_action("declare_fuyuebei_toll", {"target_ref": "friend:0"})
-    player.current_hp = 15
+    player.blood_limit = 10
+    player.current_hp = 10
 
     result = engine.combat._apply_hostile_damage(ally, 9999, "普通")
     assert "fuyuebei_toll_paid" not in result
-    assert ally.has_retreated is True
+    assert ally.is_alive is False, "无负岳碑抵伤时友方命零（撤退已删除）"

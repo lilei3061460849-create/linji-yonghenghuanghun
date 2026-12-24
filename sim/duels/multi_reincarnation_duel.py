@@ -517,7 +517,7 @@ def run_three_generations():
                     d_lines.append(f"  → 林渊 获得状态【庇护】{cast_x}（持续1）")
                 elif "加害" in p3.dao_wen and not opp2.has_status("加害") and p3.current_mana >= 6:
                     p3.current_mana -= 6
-                    opp2.add_status(StatusEffect(name="加害", remaining_rounds=-1, value=2, source="林渊", scope="battle"))
+                    opp2.add_status(StatusEffect(name="加害", remaining_rounds=-1, value=2, source="林渊"))
                     d_lines.append(f"出手{act_counter}（林渊）：发动【加害X=2】→消耗6")
                     d_lines.append(f"  → 目标苏星河 获得状态【加害2】（每次受到伤害+2，持续∞）")
                 elif p3.current_mana > 0:

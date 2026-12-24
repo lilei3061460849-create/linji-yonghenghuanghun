@@ -123,8 +123,10 @@ def test_kanpo_learnable_pre_battle_takes_one_page_gedang_rejected(tmp_path):
     engine.execute_action("choose_discovered_relic", {
         "relic_name": setup["result"]["relic_choices"][0]})
     player = engine.state.player
-    assert set(player.dao_wen) == {"阴阳"}
-    assert player.pages_used == 0
+    # 出生先天随机：只断言出生牌【阴阳】在、先天不占页、看破未自带。
+    # 开局流程已发放残韵核心与开局发现遗物（各占 1 页），基线页数非 0。
+    pages_before = player.pages_used
+    assert "阴阳" in player.dao_wen and "看破" not in player.dao_wen
 
     # 格挡是普通后天：1档、2档局外学习都应拒绝，且不扣属性点、不占页。
     ap_before = engine.state.attribute_points
@@ -135,27 +137,17 @@ def test_kanpo_learnable_pre_battle_takes_one_page_gedang_rejected(tmp_path):
         "sub_action": "学习", "sub": "daowen", "tier": 2, "names": ["格挡", "看破"]})
     assert not bad2["success"]
     assert "格挡" not in player.dao_wen and "看破" not in player.dao_wen
-    assert player.pages_used == 0
+    assert player.pages_used == pages_before
     assert engine.state.attribute_points == ap_before
 
-    # 看破是5个非出生先天之一：可学，学后占1页，卡面元数据与实际计算器一致。
+    # 2026-12-24：局外【学习】整条删除——看破（先天）同样不可经学习获得；
+    # 先天来路只剩出生配置、绝境觉醒与残韵反向。拒绝不扣点、不占页。
     ok = engine.execute_action("pre_battle_action", {
         "sub_action": "学习", "sub": "daowen", "tier": 1, "names": ["看破"]})
-    assert ok["success"], ok
-    assert "看破" in player.dao_wen and "格挡" not in player.dao_wen
-    assert "看破" in player.acquired_daowen
-    assert player.pages_used == 1
-    inst = player.dao_wen["看破"]
-    assert INNATE_LEARNED_CARD_META["看破"] == ("消耗", "X", "目标可以看到所有数值，持续X")
-    assert (inst.dao_wen.cost_type, inst.dao_wen.cost_formula) == ("消耗", "X")
-    assert inst.dao_wen.effect_formula == "目标可以看到所有数值，持续X"
-    assert inst.x_free
-
-
-# ---------------------------------------------------------------------------
-# 二、【格挡X】：支付法力X，套用现有格挡，持续1到期只清未吸收部分
-# ---------------------------------------------------------------------------
-
+    assert not ok["success"] and "未知局外行动" in ok["error"], ok
+    assert "看破" not in player.dao_wen and "格挡" not in player.dao_wen
+    assert player.pages_used == pages_before
+    assert engine.state.attribute_points == ap_before
 def test_gedang_costs_mana_x_grants_target_shield_and_requires_explicit_target():
     engine, player, first, second = _engine()
     _give(player, "格挡")
