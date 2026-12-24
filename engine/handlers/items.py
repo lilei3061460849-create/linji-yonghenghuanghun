@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+import uuid
+
 from .. import custom_resources
 from ..events import TWISTED_TOOL_LIBRARY
 from ..models import (Consumable, DaoWen, DaoWenInstance, Entity, Relic,
@@ -183,10 +185,71 @@ class ItemHandlersMixin:
             return {"success": False,
                     "error": f"【偏执】遗物「{item_name}」无论何处只有绑定主人可以控制，不能丢弃它"}
         self.state.discard_held_relic(item_user, item)
+        # M2：丢弃的遗物落地为世界遗物地点，可被拾取（无世界时仅移出持有栏）。
+        landed_pos = self._land_discarded_relic(item_user, item)
+        result = {"name": item_name, "holder": holder.name,
+                  "note": "已移出持有栏，不再占用死者之页页数"}
+        if landed_pos is not None:
+            result["landed_position"] = list(landed_pos)
+            result["note"] += "；遗物已落地于世界地图，可被拾取"
         return {"success": True,
                 "action": f"丢弃遗物【{item_name}】",
-                "result": {"name": item_name, "holder": holder.name,
-                           "note": "已移出持有栏，不再占用死者之页页数"}}
+                "result": result}
+
+    def _land_discarded_relic(self, owner, item):
+        """把丢弃（discard_relic 行动）的遗物写为世界地图上的真实遗物地点。
+
+        落点为持有者的世界角色所在格；该格已有特殊地点时向外搜索最近的
+        可通行空格（add_location 保证一格一个特殊地点）。无世界/无角色
+        位置时返回 None（遗物仅移出持有栏）。携带性格/偏执绑定/耐久，
+        拾取时由 _resolve_world_relic_pickups 恢复——偏执遗物落地后
+        仍只认原主（can_operate_relic 门禁不变）。
+        """
+        if not getattr(self.state, "world_state", None):
+            return None
+        try:
+            world = self._world_from_state()
+        except Exception:
+            return None
+        actor = world.actors.get(getattr(owner, "runtime_id", "") or "")
+        if actor is None or not actor.alive:
+            return None
+        origin = actor.position
+        target = None
+        # 按曼哈顿距离由近到远搜索空格（半径上限 8 足以覆盖拥挤城区）。
+        for radius in range(0, 9):
+            ring = [(origin[0] + dx, origin[1] + dy)
+                    for dx in range(-radius, radius + 1)
+                    for dy in range(-radius, radius + 1)
+                    if max(abs(dx), abs(dy)) == radius]
+            for pos in ring:
+                if (world.map.is_passable(pos)
+                        and world.map.location_at(pos) is None):
+                    target = pos
+                    break
+            if target is not None:
+                break
+        if target is None:
+            return None
+        location = {
+            "kind": "relic",
+            "relic_name": item.name,
+            "relic_effect": item.effect or "",
+            "relic_tags": list(getattr(item, "tags", None) or []),
+            "relic_personality": getattr(item, "personality", "") or "",
+            "relic_paranoia_owner_id": getattr(item, "paranoia_owner_id", None),
+            "relic_personality_battles": int(getattr(item, "personality_battles", 0) or 0),
+            "relic_current_uses": getattr(item, "current_uses", None),
+            "relic_max_uses": getattr(item, "max_uses", None),
+            "discarded_by": getattr(owner, "runtime_id", ""),
+        }
+        location_id = f"discard:{getattr(owner, 'runtime_id', 'x')}:{uuid.uuid4().hex[:8]}"
+        try:
+            world.map.add_location(location_id, {"x": target[0], "y": target[1], **location})
+        except ValueError:
+            return None
+        self.state.world_state = world.to_dict()
+        return target
 
     def _custom_relic_expected_selections(self, custom, item, params, item_user) -> int:
         """自定义遗物的预期选中数（见 custom_resources.expected_selection_count）。

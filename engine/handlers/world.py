@@ -526,6 +526,15 @@ class WorldHandlersMixin:
                 if relic_name not in owned_names:
                     relic = Relic(name=relic_name, effect=location.get("relic_effect", ""),
                                   tags=list(location.get("relic_tags") or []))
+                    # M2：丢弃落地遗物的性格/偏执绑定/耐久随地点恢复（偏执仍只认原主）。
+                    if location.get("relic_personality"):
+                        relic.personality = location["relic_personality"]
+                        relic.paranoia_owner_id = location.get("relic_paranoia_owner_id")
+                        relic.personality_battles = int(
+                            location.get("relic_personality_battles") or 0)
+                    if location.get("relic_current_uses") is not None:
+                        relic.current_uses = location["relic_current_uses"]
+                        relic.max_uses = location.get("relic_max_uses")
                     inventory.append(relic)
                     self.state.note_relic_gained(relic, holder=(self.state.player if is_player else entity))
                     location["active"] = False
