@@ -1,4 +1,4 @@
-"""【共罪】、再生6X与显式效果作用域账本的契约测试。"""
+"""【共罪】、再生6X与效果极性/战终清除的契约测试（2026-12-24 E：删作用域账本，面板直写）。"""
 from __future__ import annotations
 
 import pytest
@@ -7,7 +7,7 @@ from engine.api import GameEngine
 from engine.combat import CombatEngine
 from engine.daowen import DaoWenEngine
 from engine.dice import DiceEngine
-from engine.enums import CombatSubphase, EffectPolarity, EffectScope
+from engine.enums import CombatSubphase, EffectPolarity
 from engine.events import resolve_option_effect
 from engine.models import (Consumable, DaoWen, DaoWenInstance, Entity, GameState,
                            Relic, Spell, StatusEffect)
@@ -307,19 +307,14 @@ def test_regeneration_is_square_x_and_old_contracts_are_removed():
 
 
 def test_scoped_ledger_rolls_back_battle_effects_but_keeps_costs(tmp_path):
-    """正常路径：局内面板变化战终逆向清除；同字段上的血限代价仍然保留。"""
+    """正常路径（2026-12-24 E 直写口径）：战中面板变化直写保留，血限代价一并保留；
+    战终只清持续状态（代价标记保留）并复原法力。"""
     state, combat, player, _ = _state_with_blood_pact()
     state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
     state.current_battle = 1
-    state.apply_scoped_delta(
-        player, "blood_limit", 10,
-        scope=EffectScope.BATTLE.value, polarity=EffectPolarity.BUFF.value,
-        source="增殖")
+    player.blood_limit += 10
     mana_before = player.mana_limit
-    state.apply_scoped_delta(
-        player, "mana_limit", 5,
-        scope=EffectScope.BATTLE.value, polarity=EffectPolarity.BUFF.value,
-        source="增益")
+    player.mana_limit += 5
     combat.pay_numeric_cost(player, "血限", 3)
     player.total_healed = 17
     player.no_action_rounds = 4
@@ -334,18 +329,19 @@ def test_scoped_ledger_rolls_back_battle_effects_but_keeps_costs(tmp_path):
     result = engine.execute_action("battle_end", {})
 
     assert result["success"]
-    assert player.blood_limit == 97  # 初始100，仅保留血限3
-    assert player.mana_limit == mana_before  # 局内法限增益战终回滚
+    assert player.blood_limit == 107  # 初始100，+10直写保留，血限代价3一并保留
+    assert player.mana_limit == mana_before + 5  # 直写保留；战终只复原当前法力
     assert player.total_healed == 0
     assert player.no_action_rounds == player.no_damage_rounds == 0
     assert not hasattr(player, "_jisu_dodges")
     assert player.is_flying is False
     assert player.status_effects == []
-    assert state.scoped_effect_ledger == []
+    assert not hasattr(state, "scoped_effect_ledger")  # 账本已删（2026-12-24 E）
 
 
-def test_blood_limit_debuff_rolls_back_without_erasing_life_loss():
-    """关键边界：伤痕造成的局内血限减少战终清除，当前生命损失不能被回滚顺带治疗。"""
+def test_blood_limit_debuff_rolls_back_without_erasing_life_loss(tmp_path):
+    """关键边界（2026-12-24 E 直写口径）：伤痕造成的血限减少直写保留至战终之后，
+    当前生命损失不被战终处理顺带治疗。"""
     from engine.models import StatusEffect
     state = GameState(phase="in_combat")
     player = Entity("轮回者", "轮回者", blood_limit=100, current_hp=100,
@@ -358,40 +354,42 @@ def test_blood_limit_debuff_rolls_back_without_erasing_life_loss():
     target.add_status(StatusEffect(name="伤痕", remaining_rounds=3, value=5))
     combat._apply_hostile_damage(target, 5, source=player)
     assert target.blood_limit == 95 and target.current_hp == 95
-    state.rollback_scoped_effects(EffectScope.BATTLE.value)
+    engine = GameEngine(db_path=str(tmp_path / "scar.db"))
+    engine.state = state
+    engine.combat.state = state
+    state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
+    state.current_battle = 1
+    target.is_alive = False  # 模拟已分胜负，战终结算才放行
+    result = engine.execute_action("battle_end", {})
+    assert result["success"], result
 
-    assert target.blood_limit == 100
+    assert target.blood_limit == 95  # 直写保留，不再战终回滚
     assert target.current_hp == 95
 
 
 def test_duration_expiry_rolls_back_matching_scoped_delta():
-    """边界：持续效果到期时立即按来源回滚，不错误拖到战终。"""
+    """边界（2026-12-24 E）：持续状态到期只移除状态本身；弱化从不直改法限，
+    到期不触碰面板（无账本可回滚）。"""
     state = GameState(phase="in_combat")
     player = Entity("轮回者", "轮回者", blood_limit=100, current_hp=100,
                     mana_limit=10, current_mana=0)
     state.player = player
-    state.apply_scoped_delta(
-        player, "mana_limit", -7,
-        scope=EffectScope.BATTLE.value, polarity=EffectPolarity.DEBUFF.value,
-        source="弱化")
+    player.mana_limit -= 7  # 模拟调用方直写（旧账本入口已删）
     player.add_status(StatusEffect("弱化", 1, 1, "施法者"))
     assert player.mana_limit == 3
 
     CombatEngine(state, DiceEngine()).round_end()
 
-    assert player.mana_limit == 10
+    assert player.mana_limit == 3
     assert not player.has_status("弱化")
-    assert state.scoped_effect_ledger == []
+    assert not hasattr(state, "scoped_effect_ledger")
 
 
 def test_scoped_ledger_survives_versioned_save_round_trip(tmp_path):
-    """存档边界：作用域账本与稳定实体ID完整往返，载入后仍能回滚到当前实体。"""
+    """存档边界（2026-12-24 E）：面板直写随存档往返保留；账本字段已删，旧档不再有回滚。"""
     state, _, player, _ = _state_with_blood_pact()
     mana_before = player.mana_limit
-    state.apply_scoped_delta(
-        player, "mana_limit", 6,
-        scope=EffectScope.BATTLE.value, polarity=EffectPolarity.BUFF.value,
-        source="增益")
+    player.mana_limit += 6
     engine = GameEngine(db_path=str(tmp_path / "rulings.db"))
     engine.state = state
     engine.combat.state = state
@@ -400,17 +398,15 @@ def test_scoped_ledger_survives_versioned_save_round_trip(tmp_path):
     loaded = engine.load_game("scope")
 
     assert loaded["success"] and engine.state.player.mana_limit == mana_before + 6
-    assert len(engine.state.scoped_effect_ledger) == 1
-    engine.state.rollback_scoped_effects(EffectScope.BATTLE.value)
-    assert engine.state.player.mana_limit == mana_before
+    assert not hasattr(engine.state, "scoped_effect_ledger")
 
 
 def test_status_scope_and_polarity_are_explicit():
-    """状态元数据不再靠数值正负猜测：作用域与增减益极性分别可读。"""
+    """状态元数据不再靠数值正负猜测：增减益极性可读；作用域字段已删（2026-12-24 E）。"""
     entity = Entity("角色", "朋友")
     entity.add_status(StatusEffect("全力", -1, 2, "道纹"))
     entity.add_status(StatusEffect("坏死", 2, 1, "道纹"))
-    assert entity.get_status_effects("全力")[0].scope == EffectScope.BATTLE.value
+    assert not hasattr(entity.get_status_effects("全力")[0], "scope")
     assert entity.get_status_effects("全力")[0].polarity == EffectPolarity.BUFF.value
     assert entity.get_status_effects("坏死")[0].polarity == EffectPolarity.DEBUFF.value
 

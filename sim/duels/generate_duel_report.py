@@ -426,14 +426,14 @@ def run_full_reincarnation_with_duel(seed=42):
 
     # 出手3（林渊）：施加专属道纹【加害2】，建立长期增伤
     p.current_mana -= 6
-    opp.add_status(StatusEffect(name="加害", remaining_rounds=-1, value=2, source="林渊", scope="battle"))
+    opp.add_status(StatusEffect(name="加害", remaining_rounds=-1, value=2, source="林渊"))
     d_lines.append("出手3（林渊）：")
     d_lines.append("  [动作声明] 对贾希希发动专属道纹【加害X=2】（消耗6法力，林渊法力39→33）")
     d_lines.append("  [数值落地] 目标贾希希 获得状态【加害2】（每次受到伤害+2，持续∞）")
 
     # 出手4（贾希希）：施加专属道纹【裂变2】，拆分后续伤害
     opp.current_mana -= 6
-    p.add_status(StatusEffect(name="裂变", remaining_rounds=-1, value=2, source="贾希希", scope="battle"))
+    p.add_status(StatusEffect(name="裂变", remaining_rounds=-1, value=2, source="贾希希"))
     d_lines.append("出手4（贾希希）：")
     d_lines.append("  [动作声明] 对林渊发动专属道纹【裂变X=2】（消耗6法力，贾希希法力33→27）")
     d_lines.append("  [数值落地] 目标林渊 获得状态【裂变2】（受到的伤害改为分2次结算，持续∞）")
@@ -489,7 +489,7 @@ def run_full_reincarnation_with_duel(seed=42):
 
     # 出手1（林渊）：施加【裂变2】，形成【加害+裂变】双专属Combo
     p.current_mana -= 6
-    opp.add_status(StatusEffect(name="裂变", remaining_rounds=-1, value=2, source="林渊", scope="battle"))
+    opp.add_status(StatusEffect(name="裂变", remaining_rounds=-1, value=2, source="林渊"))
     d_lines.append("出手1（林渊）：")
     d_lines.append("  [动作声明] 对贾希希发动专属道纹【裂变X=2】（消耗6法力，林渊法力54→48）")
     d_lines.append("  [数值落地] 目标贾希希 获得状态【裂变2】（受到伤害分2次结算，持续∞）")

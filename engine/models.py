@@ -9,7 +9,7 @@ import math
 import json
 import uuid
 
-from .enums import EffectScope, EffectPolarity
+from .enums import EffectPolarity
 from .effect_context import EffectContext, make_context, normalize_context
 from .gamedata import BIRTH_DAOWEN, INNATE_DAOWEN, non_page_daowen
 from .resolution import KIND_HEAL, note_delta, resolution_frame
@@ -945,6 +945,11 @@ class ResonanceView(dict):
         return self
 
 
+# 代价后果标记名：战终不清除（公理·代价不可逆）。状态生命周期由持续标注决定，
+# 不再使用作用域枚举（2026-12-24 E：删 EffectScope 与局内增益账本，面板变化直写）。
+COST_MARKER_NAMES = frozenset({"生命", "血限", "枯竭", "法限", "异变", "迷失"})
+
+
 @dataclass
 class StatusEffect:
     """持续效果及其来源道纹的序列位置。
@@ -957,7 +962,6 @@ class StatusEffect:
     remaining_rounds: int        # 剩余回合（-1=∞；仍只代表本场战斗内的无限）
     value: int = 0               # 效果数值
     source: str = ""             # 来源
-    scope: str = EffectScope.BATTLE.value
     polarity: str = EffectPolarity.NEUTRAL.value
     activation_x: Optional[int] = None  # 旧版兼容字段，不参与排序
     application_sequence: int = 0  # 旧版兼容字段，不生成新排序序号
@@ -975,11 +979,6 @@ class StatusEffect:
         self.__dict__.setdefault("effect_sequence", 0)
         self.__dict__.setdefault("controller_runtime_id", None)
 
-    def __post_init__(self):
-        # 即使调用方直接append而不经过Entity.add_status，代价标记也不能被战终误清。
-        if (self.name in {"生命", "血限", "枯竭", "法限", "异变", "迷失"}
-                and self.scope == EffectScope.BATTLE.value):
-            self.scope = EffectScope.COST.value
 
     @property
     def ordering_key(self) -> tuple[int, int]:
@@ -1497,7 +1496,7 @@ class Entity:
         object.__setattr__(self, name, value)
         # 上限本身被调低（弱化/血限削减…）时，**下压当前值仍由既有
         # 管线负责**（`CombatEngine._apply_blood_limit_change` 的 clamp_hp、
-        # `clamp_immortal_body`、弱化的 rollback_scoped_sources 等）——那些地方
+        # `clamp_immortal_body`、弱化的到期还原等）——那些地方
         # 需要按顺序登记"失去生命前/后"上下文，若在这里抢先下压会吞掉
         # 失去生命的触发窗口（`test_after_life_lost_fires_on_blood_limit_pressure`）。
         if name == "attribute_points" and "attribute_points_peak" in self.__dict__:
@@ -2233,7 +2232,7 @@ class Entity:
             "relics": [r.to_dict() for r in self.relics] + [c.to_dict() for c in getattr(self, "consumables", []) or []],
             "status_effects": [
                 {"name": s.name, "value": s.value, "rounds": s.remaining_rounds,
-                 "source": s.source, "scope": s.scope, "polarity": s.polarity,
+                 "source": s.source, "polarity": s.polarity,
                  "controller_runtime_id": getattr(s, "controller_runtime_id", None),
                  "effect_sequence": getattr(s, "effect_sequence", 0),
                  "effect_data": dict(getattr(s, "effect_data", {}))}
@@ -2241,35 +2240,12 @@ class Entity:
             ],
             "paused_status_effects": [
                 {"name": s.name, "value": s.value, "rounds": s.remaining_rounds,
-                 "source": s.source, "scope": s.scope, "polarity": s.polarity,
+                 "source": s.source, "polarity": s.polarity,
                  "controller_runtime_id": getattr(s, "controller_runtime_id", None),
                  "effect_sequence": getattr(s, "effect_sequence", 0),
                  "effect_data": dict(getattr(s, "effect_data", {}))}
                 for s in getattr(self, "paused_status_effects", [])
             ]
-        }
-
-
-@dataclass
-class ScopedStatDelta:
-    """一笔可逆的字段变化；使用稳定实体引用，存档/事务回滚后仍指向当前状态对象。"""
-    entity_id: str
-    entity_name: str
-    field_name: str
-    delta: int
-    scope: str
-    polarity: str
-    source: str
-
-    def to_dict(self) -> dict:
-        return {
-            "entity_id": self.entity_id,
-            "entity": self.entity_name,
-            "field": self.field_name,
-            "delta": self.delta,
-            "scope": self.scope,
-            "polarity": self.polarity,
-            "source": self.source,
         }
 
 
@@ -2390,7 +2366,6 @@ class GameState:
     event_modifiers: dict[str, Any] = field(default_factory=dict)
     # 显式作用域账本：只登记需要按回合/战斗回滚的面板字段变化。
     # 代价、伤害、资源支出与永久成长不进入可逆账本。
-    scoped_effect_ledger: list[ScopedStatDelta] = field(default_factory=list)
     # 死斗对手自己的遗物。可选效果由对手决定是否发动，不跟挑战者的 state.relics 混用。
     opponent_relics: list[Relic] = field(default_factory=list)
     opponent_artifacts_owned: list[str] = field(default_factory=list)
@@ -3060,87 +3035,6 @@ class GameState:
                     + self.temp_friends + self.enemies)
         return next((entity for entity in entities if entity.runtime_id == runtime_id), None)
 
-    def apply_scoped_delta(
-        self,
-        entity: Entity,
-        field_name: str,
-        delta: int,
-        *,
-        scope: str = EffectScope.BATTLE.value,
-        polarity: str = EffectPolarity.NEUTRAL.value,
-        source: str,
-    ) -> int:
-        """应用并登记一笔可逆面板变化；仅 round/battle 作用域允许进入账本。"""
-        if scope not in (EffectScope.ROUND.value, EffectScope.BATTLE.value):
-            raise ValueError("可逆作用域账本只接受round或battle")
-        if field_name not in {"blood_limit", "mana_limit"}:
-            raise ValueError(f"字段{field_name}不允许进入作用域账本")
-        if not isinstance(delta, int) or isinstance(delta, bool):
-            raise ValueError("作用域delta必须是整数")
-        before = getattr(entity, field_name)
-        after = before + delta
-        after = max(0, after)
-        actual_delta = after - before
-        setattr(entity, field_name, after)
-        if actual_delta:
-            self.scoped_effect_ledger.append(ScopedStatDelta(
-                entity_id=entity.runtime_id,
-                entity_name=entity.name,
-                field_name=field_name,
-                delta=actual_delta,
-                scope=scope,
-                polarity=polarity,
-                source=source,
-            ))
-        return actual_delta
-
-    def rollback_scoped_effects(self, scope: str) -> list[dict]:
-        """逆序回滚指定作用域，保留代价/伤害/资源与其他作用域。"""
-        rolled_back: list[dict] = []
-        remaining: list[ScopedStatDelta] = []
-        for entry in reversed(self.scoped_effect_ledger):
-            if entry.scope != scope:
-                remaining.append(entry)
-                continue
-            entity = self.entity_by_runtime_id(entry.entity_id)
-            if entity is None:
-                remaining.append(entry)
-                continue
-            current = getattr(entity, entry.field_name)
-            setattr(entity, entry.field_name, max(0, current - entry.delta))
-            if entry.field_name in ("blood_limit", "mana_limit"):
-                current_field = {
-                    "blood_limit": "current_hp",
-                    "mana_limit": "current_mana",
-                }[entry.field_name]
-                setattr(entity, current_field,
-                        min(getattr(entity, current_field), getattr(entity, entry.field_name)))
-            rolled_back.append(entry.to_dict())
-        self.scoped_effect_ledger = list(reversed(remaining))
-        return rolled_back
-
-    def rollback_scoped_sources(self, entity: Entity, sources: set[str]) -> list[dict]:
-        """持续效果到期时回滚同一实体、同一来源的局内面板变化。"""
-        rolled_back: list[dict] = []
-        remaining: list[ScopedStatDelta] = []
-        entity_id = entity.runtime_id
-        for entry in reversed(self.scoped_effect_ledger):
-            if entry.entity_id != entity_id or entry.source not in sources:
-                remaining.append(entry)
-                continue
-            current = getattr(entity, entry.field_name)
-            setattr(entity, entry.field_name, max(0, current - entry.delta))
-            if entry.field_name in ("blood_limit", "mana_limit"):
-                current_field = {
-                    "blood_limit": "current_hp",
-                    "mana_limit": "current_mana",
-                }[entry.field_name]
-                setattr(entity, current_field,
-                        min(getattr(entity, current_field), getattr(entity, entry.field_name)))
-            rolled_back.append(entry.to_dict())
-        self.scoped_effect_ledger = list(reversed(remaining))
-        return rolled_back
-
     def grant_relic(self, name: str, effect: str, tag: str = "",
                     initial: bool = False) -> Relic:
         """授予一件遗物；tag 用于标记 血族/龙族 等来源。
@@ -3201,7 +3095,6 @@ class GameState:
             "pending_attack": self.pending_attack,
             "pending_event_queue": list(self.pending_event_queue),
             "event_modifiers": self.event_modifiers,
-            "scoped_effect_ledger": [entry.to_dict() for entry in self.scoped_effect_ledger],
             "forced_monsters_next_battle": self.forced_monsters_next_battle,
             "monster_reinforcements": list(self.monster_reinforcements),
             "delayed_monster_reentries": [

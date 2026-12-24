@@ -11,7 +11,7 @@ from ..models import Entity, StatusEffect, GameState, DaoWenInstance, DaoWen, Sp
 from ..daowen import DaoWenEngine, ResonanceEngine
 from ..dice import DiceEngine
 from ..enums import (ActionPhase, TriggerTiming, InterruptType, DamageType,
-                     EffectScope, EffectPolarity, CostType)
+                     EffectPolarity, CostType)
 from ..dm_rulings import Interrupt
 from ..combat_events import CombatEvent, CombatEventType, register_combat_event_observer
 from ..combat_hooks import CombatHookManager

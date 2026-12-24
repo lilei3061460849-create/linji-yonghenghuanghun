@@ -397,7 +397,7 @@ def run_asymmetric_duel_playthrough(seed=42):
 
     # 出手1（苏星河·罪孽都市）：先手挂【逼债5】，施加经济死线！
     opp_sin.current_mana -= 5
-    p.add_status(StatusEffect(name="逼债", remaining_rounds=-1, value=5, source="苏星河", scope="battle"))
+    p.add_status(StatusEffect(name="逼债", remaining_rounds=-1, value=5, source="苏星河"))
     d_lines.append("出手1（苏星河）：")
     d_lines.append("  [动作声明] 对林渊发动罪孽都市专属道纹【逼债X=5】（消耗5法力，苏星河法力46→41）")
     d_lines.append("  [数值落地] 目标林渊 获得状态【逼债5】（[回始]失去5属性点，否则扣减10点血限，持续∞）")
@@ -411,14 +411,14 @@ def run_asymmetric_duel_playthrough(seed=42):
 
     # 出手3（苏星河）：施加【点金3】掠夺属性点
     opp_sin.current_mana -= 9
-    opp_sin.add_status(StatusEffect(name="点金", remaining_rounds=3, value=3, source="苏星河", scope="battle"))
+    opp_sin.add_status(StatusEffect(name="点金", remaining_rounds=3, value=3, source="苏星河"))
     d_lines.append("出手3（苏星河）：")
     d_lines.append("  [动作声明] 对自身发动【点金X=3】（消耗9法力，苏星河法力41→32）")
     d_lines.append("  [数值落地] 苏星河 获得状态【点金3】（造成伤害时夺取等量属性点，持续3）")
 
     # 出手4（林渊）：发动专属道纹【加害2】
     p.current_mana -= 6
-    opp_sin.add_status(StatusEffect(name="加害", remaining_rounds=-1, value=2, source="林渊", scope="battle"))
+    opp_sin.add_status(StatusEffect(name="加害", remaining_rounds=-1, value=2, source="林渊"))
     d_lines.append("出手4（林渊）：")
     d_lines.append("  [动作声明] 对苏星河发动专属道纹【加害X=2】（消耗6法力，林渊法力39→33）")
     d_lines.append("  [数值落地] 目标苏星河 获得状态【加害2】（每次受到伤害+2，持续∞）")
@@ -435,7 +435,7 @@ def run_asymmetric_duel_playthrough(seed=42):
 
     # 出手6（林渊）：追加【裂变2】与【杀伐16】！
     p.current_mana -= 6
-    opp_sin.add_status(StatusEffect(name="裂变", remaining_rounds=-1, value=2, source="林渊", scope="battle"))
+    opp_sin.add_status(StatusEffect(name="裂变", remaining_rounds=-1, value=2, source="林渊"))
     d_lines.append("出手6（林渊）：")
     d_lines.append("  [动作声明] 对苏星河发动专属道纹【裂变X=2】（消耗6法力，林渊法力33→27）")
     d_lines.append("  [数值落地] 目标苏星河 获得状态【裂变2】（受到伤害分2次结算，持续∞）")
@@ -477,8 +477,8 @@ def run_asymmetric_duel_playthrough(seed=42):
     # 出手2（林渊）：格挡瘫痪下不退反进，发动龙心谷【逆鳞3】与【活血3】！
     p.current_hp -= 3
     p.current_mana -= 6
-    p.add_status(StatusEffect(name="逆鳞", remaining_rounds=3, value=3, source="林渊", scope="battle"))
-    p.add_status(StatusEffect(name="活血", remaining_rounds=3, value=3, source="林渊", scope="battle"))
+    p.add_status(StatusEffect(name="逆鳞", remaining_rounds=3, value=3, source="林渊"))
+    p.add_status(StatusEffect(name="活血", remaining_rounds=3, value=3, source="林渊"))
     d_lines.append("出手2（林渊）：")
     d_lines.append("  [动作声明] 放弃立盾，对自身发动专属道纹【逆鳞X=3】（代价流血3，生命 40→37）与【活血X=3】（消耗6法力，林渊法力54→48）")
     d_lines.append("  [数值落地] 林渊 获得【逆鳞3】层数，并获得【活血3】（每个回合每失2血回终回复1生命）")

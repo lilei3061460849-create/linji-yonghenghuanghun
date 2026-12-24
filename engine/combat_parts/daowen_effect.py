@@ -14,7 +14,7 @@ from ..models import Entity, StatusEffect, GameState, DaoWenInstance, DaoWen, Sp
 from ..daowen import DaoWenEngine, ResonanceEngine, PURIFIABLE_COST_KINDS, purifiable_cost_layers
 from ..dice import DiceEngine
 from ..enums import (ActionPhase, TriggerTiming, InterruptType, DamageType,
-                     EffectScope, EffectPolarity, CostType)
+                     EffectPolarity, CostType)
 from ..dm_rulings import Interrupt
 from ..combat_events import CombatEvent, CombatEventType, register_combat_event_observer
 from ..combat_hooks import CombatHookManager
@@ -889,14 +889,11 @@ class DaowenEffectMixin:
                 entity.current_hp = min(entity.current_hp, entity.blood_limit)
                 if entity.current_hp <= 0 and entity.is_alive:
                     self._check_hp_zero_death(entity)
-        panel_names = names & {"全力", "弱化"}
-        if panel_names:
-            self.state.rollback_scoped_sources(entity, panel_names)
         if "逆鳞" in names and not entity.has_status("逆鳞") and hasattr(entity, "_nilin"):
             entity._nilin = 0
         if "飞行" in names and not self._is_flying(entity):
             entity.is_flying = False
-        # 各状态的清理、面板回滚及命零先完成，再处理解除无限血限带来的生命封顶。
+        # 各状态的清理及命零先完成，再处理解除无限血限带来的生命封顶。
         if "无限血限" in names and entity.is_alive:
             self.check_redemption(entity)
 

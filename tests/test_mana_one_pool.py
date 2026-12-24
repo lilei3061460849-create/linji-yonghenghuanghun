@@ -246,18 +246,18 @@ def test_mana_gain_sources_unaffected_by_gouhun_status():
 
 
 def test_battle_end_refills_resources_after_scoped_limits_are_rolled_back():
-    """战终必须先回滚临时法限，再按恢复后的上限复原当前资源。"""
+    """战终按当前法限复原法力（2026-12-24 E：法限直写不回滚，复原至直写后的法限）。"""
     e = _engine("scope_limit_rollback", blood_points=7,  mana_points=10)
     player = e.state.player
     begin_battle(e)
     base_mana_limit = player.mana_limit
 
-    e.state.apply_scoped_delta(player, "mana_limit", -2, scope="battle", source="测试临时法限下降")
+    player.mana_limit -= 2  # 直写（2026-12-24 E：账本已删）
     e.combat.clamp_immortal_body(player)
     assert player.current_mana == base_mana_limit - 2
 
     _clear_enemies(e)
     result = e.execute_action("battle_end", {})
     assert result.get("success"), result
-    assert player.mana_limit == base_mana_limit
-    assert player.current_mana == base_mana_limit
+    assert player.mana_limit == base_mana_limit - 2  # 直写保留，战终不回滚法限
+    assert player.current_mana == base_mana_limit - 2  # 法力复原至当前法限

@@ -15,9 +15,8 @@ from ..combat_events import register_combat_event_observer
 from ..consumables import apply_battle_end_durability_recovery
 from ..effect_context import context_only, make_context, normalize_context
 from ..gamedata import INNATE_DAOWEN
-from ..enums import (CombatSubphase, EffectPolarity, EffectScope, GamePhase,
-                     TriggerTiming)
-from ..models import Entity, StatusEffect
+from ..enums import CombatSubphase, GamePhase, TriggerTiming
+from ..models import COST_MARKER_NAMES, Entity, StatusEffect
 from ..monster_phase_contract import MONSTER_PHASE_SUBMISSION_INSTRUCTION
 from ..npc_consumables import auto_use_consumables
 from ..yaoguai import find_owned_yaoguai, owned_yaoguai
@@ -628,7 +627,6 @@ class CombatHandlersMixin:
             entity.no_damage_rounds = 0
             entity.no_net_change_rounds = 0
             entity.net_change_this_round = False
-        self.state.scoped_effect_ledger = []
         # 2026-10-14：【增殖】战终待决按场重置（逃跑/重开等未结算路径不得带入下场）。
         # 事件流按场重置：只在本场战斗内可观测，避免长模拟无界增长。
         self.state.combat_events = []
@@ -734,12 +732,8 @@ class CombatHandlersMixin:
         if arena_percent:
             for monster in self.state.enemies:
                 gain = math.ceil(monster.blood_limit * arena_percent / 100)
-                self.state.apply_scoped_delta(
-                    monster, "blood_limit", gain,
-                    scope=EffectScope.BATTLE.value, polarity=EffectPolarity.BUFF.value,
-                    source="地下角斗场")
-                # 规则性血限增长等额抬高当前生命；此战始事件直接写作用域账本，
-                # 不经过 CombatEngine._apply_blood_limit_change。
+                # 规则性血限增长直写并等额抬高当前生命（2026-12-24 E：无作用域账本）。
+                monster.blood_limit += gain
                 monster.current_hp += gain
 
         # 法力不再每[回始]回填，改为一场战斗一池：[战始]补满，[战终]复原到[法限]。
@@ -925,9 +919,9 @@ class CombatHandlersMixin:
         all_characters = (([self.state.player] if self.state.player else [])
                           + self.state.friends + self.state.employees
                           + self.state.temp_friends + self.state.enemies)
-        persistent_scopes = {
-            EffectScope.COST.value, EffectScope.RUN.value, EffectScope.PERMANENT.value,
-        }
+        # 战终保留集 = 代价后果标记（公理·代价不可逆）；其余持续状态标注持续
+        # （有限/∞）随战终清除（公理·清除），无作用域枚举（2026-12-24 E）。
+        persistent_names = COST_MARKER_NAMES
         runtime_counter_attrs = (
             "_dongcha_pending", "_bizhong_left", "_nilin",
             "_beifu_left", "_beifu_target",   # 2026-10-11：_jiahuo_* 随【嫁祸】删除
@@ -949,7 +943,7 @@ class CombatHandlersMixin:
             entity._shield_turns_left = None
             self.combat.release_battle_ice(entity)
             entity.status_effects = [s for s in entity.status_effects
-                                     if s.scope in persistent_scopes]
+                                     if s.name in persistent_names]
             # 当前法力的复原放在作用域回滚之后，避免先按临时上限补满、
             # 再回滚上限时只被下压、不随恢复后的上限补回。
             entity.is_flying = False
@@ -969,10 +963,7 @@ class CombatHandlersMixin:
                     delattr(entity, attr)
         # 包括世界地图reserve/遭遇实体；战终后不能再携带本场结转。
         self.combat.clear_action_carry()
-        scoped_rollbacks = self.state.rollback_scoped_effects(EffectScope.BATTLE.value)
-        self.state.rollback_scoped_effects(EffectScope.ROUND.value)
-        # 先回滚局内/回合内上限变化，再按最终上限复原当前资源。
-        # 否则临时降低法限时，先补到临时上限、后恢复上限，会留下未补满的资源。
+        # 面板变化直写不回滚（2026-12-24 E）；法力战终复原至法限保留（公理·资源池）。
         for entity in all_characters:
             entity.current_mana = entity.mana_limit
         # 生命周期（Part 6）：battle 作用域的法术绑定随战终失效。
@@ -1117,7 +1108,7 @@ class CombatHandlersMixin:
             "zengzhi_settled": zengzhi_settled,
             "zi_yu_logs": zi_yu_logs,
             "spell_logs": spell_logs,
-            "scoped_effects_rolled_back": scoped_rollbacks,
+            "scoped_effects_rolled_back": [],
             "spell_bindings_removed": spell_bindings_removed,
             "employee_promotions": promoted,   # [员工]出场存活满3场 → 转为[朋友]
             "player_dead": (not self.state.player.is_alive) if self.state.player else False,

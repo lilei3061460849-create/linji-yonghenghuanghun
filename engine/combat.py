@@ -12,7 +12,7 @@ from .models import Entity, StatusEffect, GameState, DaoWenInstance, DaoWen, Spe
 from .daowen import DaoWenEngine, ResonanceEngine
 from .dice import DiceEngine
 from .enums import (ActionPhase, TriggerTiming, InterruptType, DamageType,
-                    EffectScope, EffectPolarity, CostType)
+                    EffectPolarity, CostType)
 from .dm_rulings import Interrupt
 from .combat_events import CombatEvent, CombatEventType, register_combat_event_observer
 from .combat_hooks import CombatHookManager
@@ -269,13 +269,20 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
 
     def _battle_delta(self, entity: Entity, field_name: str, delta: int,
                       source: str, polarity: str) -> int:
-        """战斗中未注明永久且不是代价/伤害的面板变化统一登记为局内效果。"""
-        return self.state.apply_scoped_delta(
-            entity, field_name, delta,
-            scope=EffectScope.BATTLE.value,
-            polarity=polarity,
-            source=source,
-        )
+        """面板变化直写（2026-12-24 E：删作用域账本）。
+
+        设定面板类效果到期由各自快照还原（饥饿/逆血/借尸；增殖走无限血限状态；
+        初拥按条文保留最后同步值），代价由支付入口直写。此处只做钳制与实际增量
+        回报；source/polarity 仅保留签名兼容，不再登记。
+        """
+        if field_name not in {"blood_limit", "mana_limit"}:
+            raise ValueError(f"字段{field_name}不允许经_battle_delta直写")
+        if not isinstance(delta, int) or isinstance(delta, bool):
+            raise ValueError("_battle_delta delta必须是整数")
+        before = getattr(entity, field_name)
+        after = max(0, before + delta)
+        setattr(entity, field_name, after)
+        return after - before
 
     # ========== 伤害计算 ==========
     
@@ -1789,8 +1796,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                         effects.append({"type": "infinite_blood_limit_expired", "entity": target.name,
                                         "blood_limit": target.blood_limit, "hp_before": before_hp,
                                         "hp_after": target.current_hp})
-                    panel_modifier_sources = {"全力", "弱化"}
-                    rolled_back = self.state.rollback_scoped_sources(target, set(expired) & panel_modifier_sources)
+                    rolled_back = []  # 2026-12-24 E：面板直写无账本，到期不回滚
                     effects.append({"type": "status_expired", "entity": target.name,
                                     "expired_effects": expired, "rolled_back_deltas": rolled_back})
                     if "逆鳞" in expired and hasattr(target, "_nilin"):
@@ -1956,11 +1962,9 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                         "hp_before": before_hp,
                         "hp_after": entity.current_hp,
                     })
-                # 只有“持续期间直接改写面板”的效果到期即还原；畸变/伤痕等
-                # 已经产生的累计局内后果保留到战终，再由battle作用域统一回滚。
-                panel_modifier_sources = {"全力", "弱化"}
-                rolled_back = self.state.rollback_scoped_sources(
-                    entity, set(expired) & panel_modifier_sources)
+                # 设定面板（饥饿等）到期由快照还原；已结算的面板变化直写保留
+                # （2026-12-24 E：删局内增益账本）。
+                rolled_back = []
                 effects.append({
                     "type": "status_expired",
                     "entity": entity.name,

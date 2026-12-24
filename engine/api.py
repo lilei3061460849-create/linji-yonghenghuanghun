@@ -28,7 +28,7 @@ from .models import (
 from .world import (ALLY_KINDS, ALLY_SUGGESTION_RANGE, ALLY_SUGGESTIONS,
                     WorldState, WorldActorState, suggestion_acceptance_percent)
 from .enums import (GamePhase, CombatSubphase, ActionPhase, TriggerTiming,
-                    InterruptType, EntityType, EffectScope, EffectPolarity)
+                    InterruptType, EntityType, EffectPolarity)
 from .dice import DiceEngine
 from .yaoguai import (
     BANNER_NAME, BANNER_CAPACITY,
@@ -3655,7 +3655,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                                 "effect_sequence": getattr(s, "effect_sequence", 0),
                                 "effect_data": dict(getattr(s, "effect_data", {})),
                                 "controller_runtime_id": getattr(s, "controller_runtime_id", None), "source": s.source,
-                                 "scope": s.scope, "polarity": s.polarity,
+                                 "polarity": s.polarity,
                                  "daowen_order": s.daowen_order}
                                 for s in e.status_effects],
         }
@@ -3758,7 +3758,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             e.status_effects.append(StatusEffect(name=st["name"], value=st.get("value", 0),
                                                   remaining_rounds=st.get("remaining_rounds", -1),
                                                   source=st.get("source", ""),
-                                                  scope=st.get("scope", EffectScope.BATTLE.value),
                                                   polarity=st.get("polarity", EffectPolarity.NEUTRAL.value),
                                                   # 旧档 X/施加序号仅保留为兼容元数据，不参与结算顺序。
                                                   effect_sequence=st.get("effect_sequence", 0),

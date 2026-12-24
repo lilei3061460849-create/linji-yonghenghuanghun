@@ -13,7 +13,7 @@ import math
 from ..action_registry import ACTION_REGISTRY
 from ..consumables import WING_EMBER, make_wing_item
 from ..dm_rulings import Interrupt
-from ..enums import EffectPolarity, EffectScope, InterruptType, normalize_payment_type
+from ..enums import InterruptType, normalize_payment_type
 from ..events import TWISTED_TOOL_LIBRARY
 from ..models import DaoWen, DaoWenInstance
 from ..yaoguai import BANNER_NAME
@@ -150,10 +150,7 @@ class EndgameHandlersMixin:
         halved = []
         for e in enemies:
             half = math.ceil(e.blood_limit / 2)
-            self.state.apply_scoped_delta(
-                e, "blood_limit", -half,
-                scope=EffectScope.BATTLE.value, polarity=EffectPolarity.DEBUFF.value,
-                source="黑金名片")
+            e.blood_limit = max(0, e.blood_limit - half)  # 直写（2026-12-24 E：无作用域账本）
             e.current_hp = min(e.current_hp, e.blood_limit)
             if e.current_hp <= 0 and e.is_alive:
                 self.combat._check_hp_zero_death(e)

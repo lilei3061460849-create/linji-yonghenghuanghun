@@ -12,7 +12,7 @@ from ..models import Entity, StatusEffect, GameState, DaoWenInstance, DaoWen, Sp
 from ..daowen import DaoWenEngine, ResonanceEngine
 from ..dice import DiceEngine
 from ..enums import (ActionPhase, TriggerTiming, InterruptType, DamageType,
-                     EffectScope, EffectPolarity, CostType)
+                     EffectPolarity, CostType)
 from ..dm_rulings import Interrupt
 from ..combat_events import CombatEvent, CombatEventType, register_combat_event_observer
 from ..consumables import note_blood_wing_hp_loss, note_ember_wing_monster_death
@@ -649,7 +649,7 @@ class DamageDeathMixin:
         clamp_hp: bool = True, lethal: bool = True,
         sync_current_hp: bool = True,
     ) -> dict:
-        """血限变化的统一入口：登记账本 → 增益同步生命 → 记录来源 → 封顶/命零。
+        """血限变化的统一入口：直写面板 → 增益同步生命 → 记录来源 → 封顶/命零。
 
         规则性血限增长按实际增加量等额抬高当前生命；这是资源同步，不是回复，
         不计累计治疗或回复反应。关系同步、精确快照恢复等由调用方显式设置当前生命时，

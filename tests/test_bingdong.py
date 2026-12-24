@@ -1,7 +1,6 @@
 """沉沦海【冰冻】：冷却X、自动降X、冻结道纹与暂停已有效果。"""
 from engine.api import GameEngine
 from engine.daowen import DaoWenEngine, ResonanceEngine
-from engine.enums import EffectScope
 from engine.gamedata import BIRTH_DAOWEN
 from engine.models import DaoWen, DaoWenInstance, Entity, StatusEffect
 
@@ -244,7 +243,7 @@ def test_release_battle_ice_restores_daowen_and_paused_statuses():
     _give(target, "飞行")
     player.add_status(StatusEffect("飞行", value=1, remaining_rounds=2, source="test"))
     target.add_status(StatusEffect("飞行", value=1, remaining_rounds=2,
-                                   source="test", scope=EffectScope.RUN.value))
+                                   source="test"))
     assert _cast(engine, 1, ["飞行"])["success"] is True
     assert not target.has_status("飞行")
     engine.combat.release_battle_ice(target)
