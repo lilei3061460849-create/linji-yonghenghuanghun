@@ -1049,10 +1049,11 @@ def test_evolution_plight_listing():
     assert set(info["borrowable_daowen"]) <= set(engine.state.player.dao_wen), \
         "借用池必须是轮回者持有的道纹的子集"
     assert "狂暴" not in info["borrowable_daowen"], "怪物已持有的道纹不可借用"
-    assert info["max_x_by_mutation"] is None, "怪物进化X不受异变限制，用None而不是0表达"
+    # J2/J3：怪物异变达50层崩溃，可用X须保证支付后仍低于阈值：(49-10)//5=7
+    assert info["max_x_by_mutation"] == 7, f"进化X预算应为7，实={info['max_x_by_mutation']}"
     assert info["mutation_lost_exempt"] is True
     print(f"  ✓ evolution项已暴露：困境怪（信号{info['difficulty_signals']}），"
-          f"借用池由玩家道纹决定，怪物不受迷失X限制={info['max_x_by_mutation']}")
+          f"借用池由玩家道纹决定，怪物进化X预算（崩溃阈值内）={info['max_x_by_mutation']}")
 
     # ---- 2. 边界：仅1个劣势信号 → 判定困境（裁定⑦：探针≥1） ----
     # Issue #150 P3：「攻击力极低」信号随攻击面板退役——用现存的

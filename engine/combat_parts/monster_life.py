@@ -30,7 +30,9 @@ class MonsterLifeMixin:
     def check_monster_difficulty(self, monster: Entity) -> Optional[dict]:
         """检查规则正文列明的怪物困境条件。
 
-        返回None表示未陷入困境，返回dict表示需要DM裁定（进化/逃跑）。
+        困境只是行为倾向（规则正文·怪物准则：怪物在困境中倾向于发动传送
+        或进化），不是强制行动：返回None表示未陷入困境，返回dict仅标注
+        困境信号供决策方参考；引擎只挂【进化】入口（每场限一次），不挂传送。
         """
         if not monster.is_alive:
             return None
@@ -63,7 +65,7 @@ class MonsterLifeMixin:
                 "monster": monster.name,
                 "hp_ratio": round(hp_ratio, 2),
                 "signals": difficulty_signals,
-                "action_required": "进化或逃跑（二选一，本场战斗限一次）",
+                "tendency": "怪物在困境中倾向于发动传送或进化（每场限一次；引擎只挂进化，不强制）",
                 "note": "困境检查以当前胜率为依据，而非当前生命"
             }
         
@@ -93,7 +95,8 @@ class MonsterLifeMixin:
         使玩家的构筑本身成为风险来源——越依赖某条公式化路线，被复制时反噬越重，
         从而抑制"无脑最优解"。同时保持怪物与轮回者的身份区隔
         （怪物仍不持有法力/速度/残韵/局外阶段，只是临时借用道纹）。
-        前置（规则正文·怪物准则·困境）：须处于困境；逃跑与进化二选一，每场战斗限一次。
+        前置（规则正文·怪物准则·困境）：须处于困境；困境只挂进化，每场限一次
+        （传送不在本入口范围，引擎不强制任何行动）。
         """
         if not monster.is_alive:
             return {"success": False, "error": f"{monster.name}已命零"}
@@ -156,9 +159,10 @@ class MonsterLifeMixin:
     
     def get_plight_evolution_options(self) -> list[dict]:
         """
-        供AI决策（事实源计算）：当前存活、处于困境、且本场未选择过逃跑/进化的怪物，
-        及其【原初X】可用参数。规则正文·怪物准则·困境：陷入困境时强制逃跑/进化二选一，每场限一次；
-        AI扮演怪物方，自行决定是否调用 declare_evolution 及参数。
+        供AI决策（事实源计算）：当前存活、处于困境、且本场未进化过的怪物，
+        及其【原初X】可用参数。规则正文·怪物准则·困境：怪物在困境中倾向于
+        发动传送或进化，每场限一次，只挂进化——引擎不强制，AI 自行决定
+        是否调用 declare_evolution 及参数。
         """
         options = []
         for m in self.state.enemies:
@@ -167,9 +171,10 @@ class MonsterLifeMixin:
             difficulty = self.check_monster_difficulty(m)
             if not difficulty:
                 continue
-            # None 表示异变不限制 X；不能伪造一个有限的迷失预算给免疫者。
-            max_x = (max(0, (Entity.MUTATION_COLLAPSE_THRESHOLD - 1 - m.mutation_count)
-                         // self.YUANCHU_COST_RATE) if m.can_trigger_mutation_lost() else None)
+            # 2026-12-24 J2/J3：怪物异变达阈值即【崩溃】命零，故可用 X 须保证
+            # 支付后仍低于崩溃阈值（有限预算，不再用 None 表示不受限）。
+            max_x = max(0, (Entity.MUTATION_COLLAPSE_THRESHOLD - 1 - m.mutation_count)
+                        // self.YUANCHU_COST_RATE)
             options.append({
                 "monster": m.name,
                 "difficulty_signals": difficulty.get("signals", []),

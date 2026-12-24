@@ -304,14 +304,13 @@ def _resolve_pending_choices(e) -> None:
 # --------------------------------------------------------------------------
 
 def _drive_plight_monsters(engine, telemetry: dict = None) -> None:
-    """困境驱动（DM裁定2026-08-23③：模拟器怪物执行准则#3强制二选一）。
+    """困境驱动（2026-12-24 J3：困境只是倾向，引擎只挂进化）。
 
-    每回合怪物阶段开始前：对所有处于困境的**怪物**——
-      1. 进化优先：有借用票（轮回者持有且自身未持有的道纹）→ 发动【原初X】，
-         借轮回者X值最高的道纹。怪物免于迷失，异变不限制 X；策略默认 X=3。
-      2. 否则逃跑（无票）：统一【离场】depart_battle("逃跑")，不视为
-         击杀、不产生属性点奖励，alt_victory 扫描自动记为「逃跑」类离场。
-    死斗不驱动（道规禁逃）；决斗对手是轮回者不是怪物（entity_type 门禁）。
+    每回合怪物阶段开始前：对处于困境且有借用票、异变预算足够的**怪物**，
+    发动【原初X】借轮回者X值最高的道纹（策略默认 X 至多 3）。
+    无票或预算不足时不做任何强制行动——怪物按常规回合继续行动，
+    本驱动不再强制离场（「只挂进化不挂传送」）。
+    死斗不驱动；决斗对手是轮回者不是怪物（entity_type 门禁）。
     """
     from engine.combat import CombatEngine  # noqa: F401  (类型提示用)
     combat = engine.combat
@@ -339,11 +338,7 @@ def _drive_plight_monsters(engine, telemetry: dict = None) -> None:
             key = "evolve" if res.get("success") else "evolve_failed"
             if stats is not None:
                 stats[key] = stats.get(key, 0) + 1
-        else:
-            combat._monster_evolved.add(id(monster))
-            combat._remove_from_combat(monster, "逃跑")
-            if stats is not None:
-                stats["escape"] = stats.get("escape", 0) + 1
+        # J3：无票/预算不足 → 不强制任何行动（含不强制离场），留待常规回合决策。
 
 
 def _resolve_monster_turn(engine):
