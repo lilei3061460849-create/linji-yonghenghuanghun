@@ -869,7 +869,7 @@ def _collect_daowen_activity(engine, result: dict) -> dict:
         passive[source] += 1
         triggered[source] += 1
         if row.get("event_type") in {"damage_applied", "heal_applied", "status_applied",
-                                      "entity_died", "entity_retreated", "blood_limit_changed"}:
+                                      "entity_died", "blood_limit_changed"}:
             effects[source] += 1
         if ctx.get("event_id"):
             event_ids[ctx["event_id"]] = source

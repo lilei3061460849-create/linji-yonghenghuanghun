@@ -2213,11 +2213,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             logs.extend(self._dispatch_phase(Phase.BATTLE_END, target=player))
         return logs
 
-    # 【买路财】遗物删除（2026-12-07 用户裁定：
-    # 旧的独立「逃跑」行动 declare_escape 整体删除，见 handlers/combat.py 的注记）。
-    # 原 buyaicai_escape_cost
-    # 与 api._action_retreat_via_toll 一并移除。
-
     def apply_opposing_longxi(self, actor: Entity) -> Optional[dict]:
         """若对方持有龙息，actor 行动前受到 10×当前回合数伤害。"""
         if actor is None or not actor.is_alive:

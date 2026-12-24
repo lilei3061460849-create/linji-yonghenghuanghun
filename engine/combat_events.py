@@ -21,7 +21,6 @@ class CombatEventType(str, Enum):
     BLOOD_LIMIT_CHANGED = "blood_limit_changed"
     STATUS_APPLIED = "status_applied"
     STATUS_EXPIRED = "status_expired"
-    ENTITY_RETREATED = "entity_retreated"
     ENTITY_DIED = "entity_died"
     YAOGUAI_DORMANT = "yaoguai_dormant"
     ROUND_END = "round_end"
