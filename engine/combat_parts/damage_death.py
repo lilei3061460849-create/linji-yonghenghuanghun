@@ -684,6 +684,73 @@ class DamageDeathMixin:
                 result["redemption"] = redemption
         return result
 
+    @staticmethod
+    def _relic_yinyang_hits(total: int, hit_damages=None) -> list[int]:
+        """遗物固定伤害阴阳化（B10）：X=⌈√总和⌉；分配为 X 次非负整数、总和=原伤害。
+
+        持有者可用 ``hit_damages`` 自选分配；未指定时均分（余数给前几击）。
+        百炼翻倍在逐击伤害入口放大，总和不按 X² 钳制（核对5遗物值结算）。
+        """
+        total = int(total)
+        x = math.ceil(math.sqrt(total)) if total > 0 else 0
+        if hit_damages is None:
+            if x == 0:
+                return []
+            base, rem = divmod(total, x)
+            return [base + 1 if i < rem else base for i in range(x)]
+        hits = list(hit_damages)
+        if (len(hits) != x
+                or any(not isinstance(h, int) or isinstance(h, bool) or h < 0 for h in hits)
+                or sum(hits) != total):
+            raise ValueError(f"阴阳分配必须为{x}次非负整数且总和={total}，收到{hits}")
+        return hits
+
+    def _apply_relic_yinyang_damage(self, holder: Entity, target: Entity, total: int, *,
+                                    source_name: str, hit_damages=None,
+                                    allow_flying_target: bool = False,
+                                    use_selection: bool = True,
+                                    source_type: str = "consumable",
+                                    subtype: str = "relic",
+                                    tags: tuple = ()) -> dict:
+        """以阴阳逐击结算遗物固定伤害（每击一次选中；0伤也是一次伤害判定）。"""
+        hits = self._relic_yinyang_hits(total, hit_damages)
+        details: list = []
+        sheltered_hits = 0
+        for hit_amt in hits:
+            if target is None or not target.is_alive:
+                break
+            ctx = {
+                "timing": self._current_context_timing(),
+                "source": source_name, "source_type": source_type,
+                "actor": holder, "target": target,
+                "owner": holder, "mechanic": "damage", "subtype": subtype,
+                "amount": hit_amt, "tags": tuple(tags),
+            }
+            selection = None
+            if use_selection and holder is not None and self.state.are_hostile(holder, target):
+                selection = self.begin_hostile_selection(
+                    holder, target, allow_flying_target=allow_flying_target)
+                try:
+                    if selection is not None and not selection.get("selected", True):
+                        sheltered_hits += 1
+                        details.append({"amount": hit_amt, "sheltered": True, "blocked": True})
+                        continue
+                    detail = self._apply_hostile_damage(target, hit_amt, source=holder, ctx=ctx)
+                finally:
+                    if selection is not None:
+                        self.end_hostile_selection(target, selection)
+            else:
+                detail = self._apply_hostile_damage(target, hit_amt, source=holder, ctx=ctx)
+            details.append(detail)
+        actual = sum(int(d.get("actual_damage", 0) or 0) for d in details if isinstance(d, dict))
+        return {
+            "x": len(hits), "hits": hits, "total": int(total),
+            "details": details, "sheltered_hits": sheltered_hits,
+            "actual_damage": actual,
+            "hp_after": target.current_hp if target is not None else None,
+            "died": False if target is None else not target.is_alive,
+        }
+
     def _apply_hostile_damage(self, target: Entity, amount: int,
                               damage_type: str = DamageType.NORMAL.value,
                               source: Optional[Entity] = None,

@@ -85,12 +85,12 @@ WING_MODES: dict[str, dict[str, str]] = {
     WING_BLOOD: {
         WING_MODE_LIFESTEAL: "你失去的生命改为回复，持续1",
         WING_MODE_FLY: "获得【飞行】持续1",
-        WING_MODE_FLEE: "立刻逃跑",
+        WING_MODE_FLEE: "立刻发动传送（不消耗出手，只耗1点耐久）",
     },
     WING_EMBER: {
         WING_MODE_SUPPRESS: "你不会触发任何特殊事件，持续1",
         WING_MODE_FLY: "获得【飞行】持续1",
-        WING_MODE_FLEE: "立刻逃跑",
+        WING_MODE_FLEE: "立刻发动传送（不消耗出手，只耗1点耐久）",
     },
 }
 

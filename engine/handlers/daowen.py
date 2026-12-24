@@ -891,9 +891,64 @@ class DaowenHandlersMixin:
         if not result["success"]:
             return {"success": False, "error": result["error"]}
 
-        capacity_error = self._conversion_capacity_error(holder, source, result["target"])
+        dest = result["target"]
+        self_use = holder is actor
+        from ..gamedata import INNATE_DAOWEN as _INNATE_SET, non_page_daowen as _non_page_set
+        _non_page = _non_page_set()
+
+        def _page_of(name: str) -> int:
+            return 0 if name in _non_page else 1
+
+        def _pages_full(ent) -> bool:
+            if getattr(ent, "entity_type", "") == "怪物":
+                return False
+            _acquired = getattr(ent, "acquired_daowen", None)
+            _used = (len(_acquired) if _acquired is not None
+                     else len([n for n in getattr(ent, "dao_wen", {}) if n not in _non_page]))
+            return _used >= int(getattr(ent, "daowen_capacity", 10) or 10)
+
+        # 同名唯一（规则6）：持有者已持有新道纹时该次未生效，不消耗核心。
+        if dest in holder.dao_wen:
+            return {"success": False,
+                    "error": f"{holder.name}已持有【{dest}】，该次残韵未生效"}
+
+        # 朋友/员工（D4）：自主经残韵获得普通后天道纹拒绝；先天来路（残韵反向）
+        # 与他人给予（施法者为他人）照常。
+        if getattr(actor, "entity_type", "") in ("朋友", "员工") and dest not in _INNATE_SET:
+            return {"success": False,
+                    "error": f"{actor.name}不能自主经残韵获得普通后天道纹【{dest}】"}
+
+        capacity_error = self._conversion_capacity_error(holder, source, dest)
         if capacity_error:
             return {"success": False, "error": capacity_error}
+
+        # 持有者页数：自用保留母本（新增占页）、出土保留原纹同理；他人替换页数变化校验。
+        _retain = self_use or self._excavation_rule(holder) is not None
+        _delta = _page_of(dest) - (0 if _retain else _page_of(source))
+        if _delta > 0 and _pages_full(holder):
+            return {"success": False,
+                    "error": f"{holder.name}满页，该次残韵未生效"}
+
+        # 施法者获得（核对1）：满页时以施法者自身后天道纹替换腾页；未指定
+        # replace_daowen 且施法者持有源道纹时以源道纹替换，否则拒绝且不消耗。
+        replaced_daowen = None
+        if (not self_use and dest not in actor.dao_wen and _page_of(dest) > 0
+                and _pages_full(actor)):
+            _cand = str(params.get("replace_daowen") or "")
+            if _cand:
+                if _cand not in actor.dao_wen:
+                    return {"success": False,
+                            "error": f"施法者未持有可替换道纹【{_cand}】，该次残韵未生效"}
+                if _page_of(_cand) == 0:
+                    return {"success": False,
+                            "error": f"【{_cand}】是先天道纹，不占页，不能以它腾页，该次残韵未生效"}
+                replaced_daowen = _cand
+            elif source in actor.dao_wen and _page_of(source) > 0:
+                replaced_daowen = source
+            else:
+                return {"success": False,
+                        "error": (f"施法者【{actor.name}】满页：请以 replace_daowen 指定自身"
+                                  f"一种后天道纹替换腾页后再获得【{dest}】，该次残韵未生效")}
 
         # 路径与持有者均已确认，此时才消耗（规则1：未生效不消耗）。
         # 玩家的核心在 State.relics，其它轮回者在实体级 relics——与读取侧同一池。
@@ -902,9 +957,16 @@ class DaowenHandlersMixin:
         else:
             actor.resonance_core = stock - 1
 
-        dest = result["target"]
-        holder_changed = self._permanently_convert_daowen(holder, source, dest)
-        granted = self._grant_transformed_daowen(actor, dest)
+        if self_use:
+            # 自用分支：保留母本，施法者永久获得新道纹，不改写持有者原道纹。
+            holder_changed = False
+            granted = self._grant_transformed_daowen(actor, dest)
+        else:
+            # 他人分支：目标道纹永久替换，施法者同时永久获得新道纹。
+            holder_changed = self._permanently_convert_daowen(holder, source, dest)
+            if replaced_daowen is not None:
+                actor.dao_wen.pop(replaced_daowen, None)
+            granted = self._grant_transformed_daowen(actor, dest)
         # 残韵只改变道纹**种类**。条文明确「道纹种类不影响常规救赎判定」，
         # 且救赎只在生命/血限/异变变化后检查（engine/redemption_triggers.py），
         # 因此这里不设救赎检查点——不以"目标是怪物"为由另开一条通路。
@@ -938,9 +1000,12 @@ class DaowenHandlersMixin:
                 else:
                     r2 = ResonanceEngine.apply_resonance(
                         second_source_daowen, rtype,
-                        caster_has_daowen=(second_source_daowen in actor.dao_wen),
+                        caster_has_daowen=(second_entity is actor),
                         target_has_daowen=True,
                         target_daowen=params.get("second_target_daowen", "") or "")
+                    if r2.get("success") and r2["target"] in second_entity.dao_wen:
+                        r2 = {"success": False,
+                              "error": f"{second_entity.name}已持有【{r2['target']}】，该次残韵未生效"}
                     if r2.get("success"):
                         capacity_error = self._conversion_capacity_error(
                             second_entity, second_source_daowen, r2["target"])
@@ -948,7 +1013,8 @@ class DaowenHandlersMixin:
                             r2 = {"success": False, "error": capacity_error}
                     if r2.get("success"):
                         new_name = r2["target"]
-                        self._permanently_convert_daowen(second_entity, second_source_daowen, new_name)
+                        if second_entity is not actor:
+                            self._permanently_convert_daowen(second_entity, second_source_daowen, new_name)
                         from ..models import consume_holder_passive_durability
                         _pen_holder = (actor if callable(relic_active) and relic_active(actor, "同魂笔")
                                        else self.state.player)
@@ -968,6 +1034,8 @@ class DaowenHandlersMixin:
             "holder": holder.name,
             "holder_is_player": caster_has,
             "holder_changed": holder_changed,
+            "self_use": self_use,
+            "replaced_daowen": replaced_daowen,
             "original_preserved": dest != source and source in holder.dao_wen,
             "granted_daowen": dest if granted else None,
             "actor": actor.name,
@@ -996,10 +1064,10 @@ class DaowenHandlersMixin:
             return {"success": False, "error": f"接收者【{recipient}】不存在或已离场"}
         if name in target.dao_wen:
             return {"success": False, "error": f"【{target.name}】已经拥有道纹【{name}】"}
-        # 页额度排除唯一免费出生牌【阴阳】；学来的其余先天各占1页（2026-12-21 用户裁定）。
-        if len(target.acquired_daowen) >= target.daowen_capacity:
+        from ..gamedata import INNATE_DAOWEN as _INNATE_NOW
+        if name in _INNATE_NOW:
             return {"success": False,
-                    "error": f"【{target.name}】死者之页承载已满，当前道纹额度{target.daowen_capacity}种"}
+                    "error": f"【{name}】是先天道纹，不可学习：先天来路为出生配置、绝境觉醒或残韵反向"}
         cost_type, cost_formula, effect_formula = INNATE_LEARNED_CARD_META.get(
             name, ("消耗", "X", ""))
         target.dao_wen[name] = DaoWenInstance(

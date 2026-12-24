@@ -624,6 +624,8 @@ class CombatHandlersMixin:
             entity.battle_start_hp = entity.current_hp
             entity.healed_this_battle = 0
             entity.total_healed = 0
+            entity.last_healed_delta = 0
+            entity._cancer_next_doublings = 0
             entity.no_action_rounds = 0
             entity.no_damage_rounds = 0
             entity.no_net_change_rounds = 0
@@ -942,8 +944,11 @@ class CombatHandlersMixin:
                                      if entity.is_alive else 0)
             # 休眠妖怪的怪物死亡恢复是跨战斗保留的唤醒进度，不按普通局内回复扣除。
             entity.healed_this_battle = 0
-            # 癌变累计回复量已裁定为局内减益追踪，每场必须归零。
+            # 癌变单次判定量与累计，每场归零。
             entity.total_healed = 0
+            entity.last_healed_delta = 0
+            entity._cancer_next_doublings = 0
+            entity._shield_turns_left = None
             self.combat.release_battle_ice(entity)
             entity.status_effects = [s for s in entity.status_effects
                                      if s.scope in persistent_scopes]

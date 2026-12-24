@@ -1758,7 +1758,7 @@ class DaowenEffectMixin:
                 if not target_effect_allowed(negate_target) or negate_target is None:
                     offset += int(charges)
                     continue
-                # 【化力 X】：支付X点法力。目标抵消 X 次0～∞伤害（每次额度非负、总和≤X²），持续1回合。
+                # 【化力X】：支付X点法力，目标抵消X次0到∞伤害，总和≤X²，持续∞；0伤害消耗1次。
                 # 次数保存在 value，每次可抵消上限按分配顺序存入 effect_data["hit_damages"]；
                 # 重复施加叠加次数并拼接分配表，不延长持续时间；波及多目标按分到次数切连续段。
                 seg = (all_values[offset:offset + int(charges)]
@@ -1769,7 +1769,7 @@ class DaowenEffectMixin:
                 applied_charges = len(seg) if seg is not None else charges
                 negate_target.add_status(self._daowen_status(
                     daowen_order=daowen_order, name="化力", value=applied_charges,
-                    remaining_rounds=1, source=caster.name, **status_kwargs))
+                    remaining_rounds=-1, source=caster.name, **status_kwargs))
                 entry = {"type": "huali_negate", "target": negate_target.name,
                          "charges": applied_charges}
                 if seg is not None:
@@ -2408,21 +2408,15 @@ class DaowenEffectMixin:
                 "duration": duration})
 
         if name == "扭曲" and (target is None or target_effect_allowed(target)):
-            # 【扭曲】（新增）：目标累积治疗量翻倍X次（×2^X）。
-            # 累积治疗量就是[癌变]用的 total_healed；翻倍后立即按阈值复核一次，
-            # 否则"把对手推过癌变线"这条唯一意义会被拖到下一次回复才兑现。
+            # 【扭曲X】：使[目标]下一次生命增加量×2^X，结算后复核（D5）。
+            # 登记在目标的 _cancer_next_doublings，下一次 heal 结算时放大癌变计入量并复核。
             if target is None:
                 raise ValueError("扭曲需要显式目标")
-            doublings = max(1, int(calc.get("heal_accumulation_doublings") or x))
-            before_healed = int(getattr(target, "total_healed", 0) or 0)
-            target.total_healed = before_healed * (2 ** doublings)
+            doublings = max(1, int(calc.get("next_heal_doublings") or calc.get("heal_accumulation_doublings") or x))
+            target._cancer_next_doublings = int(getattr(target, "_cancer_next_doublings", 0) or 0) + doublings
             result["effects"].append({
-                "type": "heal_accumulation_doubled", "target": target.name,
-                "doublings": doublings, "before": before_healed,
-                "after": int(target.total_healed)})
-            cancer = self.check_cancer(target)
-            if cancer:
-                result["effects"].append({"type": "cancer_check", "result": cancer})
+                "type": "next_heal_doubled", "target": target.name,
+                "doublings": doublings, "multiplier": 2 ** doublings})
 
         if name == "淬火" and (target is None or target_effect_allowed(target)):
             # 【淬火】：目标所有消耗品当前耐久 +X，不超过各自的耐久上限。

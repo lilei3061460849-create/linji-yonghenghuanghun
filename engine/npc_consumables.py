@@ -57,6 +57,17 @@ def consume_tool(combat, item, params, actor, opponents):
         elif selected not in (None, ""):
             return {"success": False, "error": "当前没有可由急救箱清除的负面状态"}
 
+    # 阴阳分配校验（全部参数合法后才扣耐久）
+    yinyang_base_names = {"反怪物电击枪", "高爆手雷"}
+    if name in yinyang_base_names:
+        _t = selected_enemy()
+        flying = bool(_t is not None and (_t.is_flying or _t.has_status("飞行")))
+        _total = 25 + (15 if flying else 0) if name == "反怪物电击枪" else 15
+        try:
+            combat._relic_yinyang_hits(_total, params.get("hit_damages"))
+        except ValueError as exc:
+            return {"success": False, "error": str(exc)}
+
     # 全部参数合法后统一扣耐久。
     remaining = item.use()
     result: dict[str, Any] = {"tool": name, "uses_remaining": remaining, "is_depleted": item.is_depleted}
@@ -68,25 +79,16 @@ def consume_tool(combat, item, params, actor, opponents):
             item.current_uses += 1
             return {"success": False, "error": "找不到敌方target_ref"}
         # 只有当前飞行状态算飞行；仅“持有”飞行道纹不算已经飞行。
-        flying = target.is_flying or target.has_status("飞行")
-        dmg = 25 + (15 if flying else 0)
-        selection = None
-        if combat.state.are_hostile(player, target):
-            selection = combat.begin_hostile_selection(
-                player, target, allow_flying_target=True)
-        try:
-            if selection is not None and not selection.get("selected", True):
-                result.update({"target": target.name, "shelter": selection.get("shelter"), "blocked": True, "flying_bonus": 15 if flying else 0})
-            else:
-                detail = combat._apply_hostile_damage(target, dmg, source=player, ctx={
-                    "timing": combat.state.combat_subphase or combat.state.phase, "source": "反怪物电击枪", "source_type": "consumable",
-                    "actor": player, "target": target, "mechanic": "damage", "subtype": "consumable",
-                    "amount": dmg, "tags": {"consumable"},
-                })
-                result.update({"target": target.name, "damage": dmg, "flying_bonus": 15 if flying else 0, "hp_after": target.current_hp, "detail": detail})
-        finally:
-            if selection is not None:
-                combat.end_hostile_selection(target, selection)
+        flying = bool(target.is_flying or target.has_status("飞行"))
+        dmg = 25 + (15 if flying else 0)  # 阴阳X: X=ceil(sqrt(dmg))，总和=dmg
+        detail = combat._apply_relic_yinyang_damage(
+            player, target, dmg, source_name="反怪物电击枪",
+            hit_damages=params.get("hit_damages"), allow_flying_target=True,
+            source_type="consumable", subtype="consumable", tags=("relic", "consumable"))
+        result.update({"target": target.name, "damage": dmg,
+                       "flying_bonus": 15 if flying else 0,
+                       "yinyang": detail, "blocked": detail["sheltered_hits"] > 0,
+                       "hp_after": target.current_hp, "detail": detail})
         # 2026-10-03：原“击落”（施【坠落1】）随道纹删除移除。
     # 2. 备用血泵：回复20（走 heal，计入癌变/战终回吐），≤30% 额外30格挡
     elif name == "备用血泵":
@@ -188,25 +190,20 @@ def consume_tool(combat, item, params, actor, opponents):
         if target is None:
             item.current_uses += 1
             return {"success": False, "error": "找不到敌方target_ref"}
-        selection = combat.begin_hostile_selection(player, target) if combat.state.are_hostile(player, target) else None
-        try:
-            if selection is not None and not selection.get("selected", True):
-                result.update({"target": target.name, "shelter": selection.get("shelter"), "blocked": True})
-            else:
-                detail = combat._apply_hostile_damage(target, 15, source=player, ctx={
-                    "timing": combat.state.combat_subphase or combat.state.phase, "source": "高爆手雷", "source_type": "consumable",
-                    "actor": player, "target": target, "mechanic": "damage", "subtype": "consumable",
-                    "amount": 15, "tags": {"consumable"},
-                })
-                # 本回合出手-1，由 single_round_action_count 统一读取
-                can_apply = target.departure_reason != "救赎" and not combat.is_redemption_pending(target)
-                if can_apply:
-                    target.add_status(StatusEffect(name="手雷减攻", value=1, remaining_rounds=1, source="高爆手雷"))
-                result.update({"target": target.name, "damage": 15, "detail": detail,
-                               "nade_minus": int(can_apply)})
-        finally:
-            if selection is not None:
-                combat.end_hostile_selection(target, selection)
+        detail = combat._apply_relic_yinyang_damage(
+            player, target, 15, source_name="高爆手雷",
+            hit_damages=params.get("hit_damages"),
+            source_type="consumable", subtype="consumable", tags=("relic", "consumable"))
+        # 本回合出手-1，由 single_round_action_count 统一读取（至少一击未被庇护才结算）
+        can_apply = (detail["sheltered_hits"] < len(detail["hits"])
+                     and target.is_alive
+                     and target.departure_reason != "救赎"
+                     and not combat.is_redemption_pending(target))
+        if can_apply:
+            target.add_status(StatusEffect(name="手雷减攻", value=1, remaining_rounds=1, source="高爆手雷"))
+        result.update({"target": target.name, "damage": 15, "yinyang": detail,
+                       "blocked": detail["sheltered_hits"] > 0, "detail": detail,
+                       "nade_minus": int(can_apply)})
     else:
         result.update({"note": "未知工具"})
     return {"success": True, "action": f"使用工具【{name}】", "result": result, "state": combat._get_combat_state()}
@@ -398,7 +395,7 @@ def consume_infinite_meat(combat, item, actor):
     before_total = actor.total_healed
     before_battle_total = actor.healed_this_battle
     remaining = item.use()
-    heal = combat.state.apply_heal(actor, 10, ctx={
+    heal = combat.state.apply_heal(actor, 10, cancer_excluded=True, ctx={
         "timing": combat.state.phase, "source": item.name, "source_type": "consumable",
         "actor": actor, "target": actor, "mechanic": "heal",
         "subtype": "infinite_meat", "amount": 10,

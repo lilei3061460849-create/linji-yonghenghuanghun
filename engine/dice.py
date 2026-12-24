@@ -94,6 +94,12 @@ class DiceEngine:
         """委托给引擎自身的随机源，返回 [0, n) 之间的随机整数（供需要rng对象的调用方使用）"""
         return self._rng.randrange(n)
 
+    def choice_world(self, options: list[Any]):
+        """开局/世界域专用随机选择：走独立骰流（种子可复现），不扰动战斗骰序。"""
+        if not options:
+            raise ValueError("choice_world 选项不能为空")
+        return self._world_rng.choice(list(options))
+
     def world_roll(self, pool_name: str, options: list[Any], context: str = "") -> dict:
         """世界事件专用自动结算：独立骰流、不消耗逆命筹、不扰动战斗骰。
 

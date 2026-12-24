@@ -675,7 +675,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 "skip": CombatSubphase.PLAYER_ACTIONS.value,
             }.get(action_type)
             player_actions = {
-                "use_daowen", "use_resonance", "use_relic",
+                "use_daowen", "use_resonance", "use_relic", "discard_relic",
                 "cast", "rest", "skip",
                 "deploy_employee",
                 "define_spell", "undefine_spell",
@@ -1671,15 +1671,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         ), "parsed": parsed}
 
     def _pre_battle_xuexi(self, params: dict) -> dict:
-        """局外【学习】：只能学习尚未持有的先天道纹（玩家通常未持有其中 5 个）。
-
-        2026-12-21 用户裁定：
-          * 候选范围只限 INNATE_DAOWEN 中目标 ``target.dao_wen`` 尚未持有的（出生只带阴阳，
-            故玩家初始候选为 聚能/召唤/传送/明灭/看破 5 个）；化力、庇护、格挡、杀伐及
-            全部普通后天（含原衍生池 10 牌）均不能经局外【学习】获得。
-          * tier=1 学 1 个（0 属性点）；tier=2 学 2 个不同先天（共 10 属性点）。
-          * 只有出生牌【阴阳】不占死者之页；经学习获得的先天牌各占 1 张死者之页。
-        """
+        """局外【学习】：只收普通后天道纹；先天不可学习（G-3）。"""
         player = self.state.player
         if not player:
             return {"success": False, "error": "没有玩家"}
@@ -1699,42 +1691,34 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         if (not isinstance(names, list) or len(names) != tier or len(set(names)) != tier
                 or any(not isinstance(name, str) or not name for name in names)):
             return {"success": False, "error": f"学习{tier}档必须用names提交{tier}个不同名称"}
-
+        from .gamedata import INNATE_DAOWEN, learnability_error
+        for name in names:
+            if name in INNATE_DAOWEN:
+                return {"success": False,
+                        "error": f"【{name}】是先天道纹，不可学习：先天来路为出生配置、绝境觉醒或残韵反向"}
         recipient = str(params.get("recipient", "player") or "player")
         reserve = recipient in {"pending", "unassigned", "reserve", "暂存"}
         if reserve:
             target_entity = None
             held_for_dedup: set[str] = set(getattr(self.state, "pending_learned_daowen", []))
-            if any(name in held_for_dedup for name in names):
-                return {"success": False, "error": "该道纹已在待分配池中，不能重复暂存"}
         else:
             candidates = ([player] + self.state.friends + self.state.employees
                           + self.state.temp_friends)
-            # 保留公开动作契约中的 recipient="player" 别名。
-            # 玩家显示名和 runtime_id 都可能变化，不能把稳定的 API 别名当成实体 ID 查找。
             target_entity = player if recipient == "player" and player.is_alive else next(
                 (entity for entity in candidates
                  if entity.is_alive and recipient in (entity.name, entity.runtime_id)), None)
             if target_entity is None:
                 return {"success": False,
                         "error": f"学习道纹的接收者【{recipient}】不存在或已离场；未来朋友可先选择recipient=pending"}
-            # 判重按 target.dao_wen（2026-12-21 用户裁定）；页数只免出生牌【阴阳】。
             held_for_dedup = set(target_entity.dao_wen)
-            used_pages = len(target_entity.acquired_daowen)
-            new_names = [name for name in names if name not in target_entity.dao_wen]
-            cap = target_entity.daowen_capacity
-            if used_pages + len(new_names) > cap:
-                return {"success": False,
-                        "error": (f"道纹种类超出接收者死者之页承载：【{target_entity.name}】"
-                                  f"当前允许{cap}种（已用{used_pages}页，仅【阴阳】免页），"
-                                  f"本次新增{len(new_names)}页")}
-        if cost > 0 and self.state.attribute_points < cost:
-            return {"success": False, "error": f"属性点不足，需要{cost}"}
-
         errors = [err for n in names
-                  if (err := innate_learnability_error(n, owned_daowen=held_for_dedup))]
+                  if (err := learnability_error(n, owned=held_for_dedup,
+                                                 region=self.state.current_region,
+                                                 known=DaoWenEngine.list_all()))]
         if errors:
             return {"success": False, "error": "；".join(errors)}
+        if cost > 0 and self.state.attribute_points < cost:
+            return {"success": False, "error": f"属性点不足，需要{cost}"}
         if reserve:
             if not hasattr(self.state, "pending_learned_daowen"):
                 self.state.pending_learned_daowen = []
@@ -1742,11 +1726,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             destination = "pending"
         else:
             for name in names:
-                cost_type, cost_formula, effect_formula = INNATE_LEARNED_CARD_META.get(
-                    name, ("消耗", "X", ""))
                 target_entity.dao_wen[name] = DaoWenInstance(
-                    DaoWen(name=name, formula=f"{name}X", cost_type=cost_type,
-                           cost_formula=cost_formula, effect_formula=effect_formula),
+                    DaoWen(name=name, formula=f"{name}X", cost_type="消耗",
+                           cost_formula="X", effect_formula=""),
                     x_free=True)
             destination = target_entity.name
         self.state.attribute_points -= cost
@@ -2582,9 +2564,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """
         if dest in player.dao_wen:
             return False
-        # ②：残韵转化补给施法者的这一份是真正的获得，
-        # 同样受【承载上限】约束；超出额度就**不授予**（持有者的一换一照常发生）。
-        if len(player.acquired_daowen) >= player.daowen_capacity:
+        # 先天道纹与怪物灵魂均不受页数约束；其余获得占页，满页由发动入口
+        # 在消耗核心前完成空页/替换校验，此处只做最终护栏。
+        from .gamedata import non_page_daowen as _non_page_now
+        if (dest not in _non_page_now()
+                and getattr(player, "entity_type", "") != "怪物"
+                and len(player.acquired_daowen) >= player.daowen_capacity):
             return False
         player.dao_wen[dest] = DaoWenInstance(DaoWen(
             name=dest, formula=f"{dest}X", cost_type="消耗",
@@ -3198,7 +3183,23 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                                       "uses_remaining": remaining,
                                       "max_uses": item.max_uses,
                                       "is_depleted": item.is_depleted}
-            result.update(self._force_disengage(reason=f"{item.name}·立刻逃跑"))
+            if mode == WING_MODE_FLEE:
+                # 「立刻发动传送」（M1）：直接补满【传送】脱离门槛并按达标口径离场——
+                # 持有者在轮回者侧 → 整场脱战；敌方侧 → 仅其自身离场（不视为击杀）。
+                # 不消耗出手（handler 层 _free_action 已豁免），只耗 1 点耐久。
+                threshold = self.combat.escape_threshold(player)
+                layers = self.combat.add_escape_layers(player, threshold)
+                result.update({"teleport": True, "escape_layers": layers,
+                               "escape_threshold": threshold,
+                               "actor": player.name})
+                if layers >= threshold:
+                    player.escape_layers = 0
+                    if self.state.on_player_side(player):
+                        result.update(self._force_disengage(
+                            reason=f"{item.name}·立刻发动传送"))
+                    else:
+                        self.combat._remove_from_combat(player, "传送")
+                        result.update({"departed": True})
             return {
                 "success": True,
                 "action": f"使用消耗品【{item.name}】（{modes[mode]}）",
@@ -3214,7 +3215,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 target = self.combat._combat_entity_refs().get(params.get("target_ref", ""))
                 if target not in self._item_actor_opponents(actor):
                     target = None
-            result = self.combat.use_sculpture(item, target=target, mode=mode, actor=actor)
+            result = self.combat.use_sculpture(item, target=target, mode=mode, actor=actor,
+                                               hit_damages=params.get("hit_damages"))
             return {
                 "success": result.get("success", True),
                 "action": f"使用雕塑【{item_name}】({mode})",

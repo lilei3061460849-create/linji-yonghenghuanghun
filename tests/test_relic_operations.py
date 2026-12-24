@@ -68,6 +68,9 @@ def test_holder_can_toggle_and_use_protected_relic_but_outsider_cannot_rust_it()
     engine.state.duel_turn = "player_side"  # 本用例隔离遗物所有权，不测试交替优先权
     calc = DaoWenEngine.resolve('锈蚀', 1, target=player)
     engine.combat.apply_daowen_effect('锈蚀', calc, target, player)
+    # B3 新口径：战斗中主动使用遗物占 1 次出手（上面的明灭已用掉本回合唯一出手）；
+    # 本用例只验证偏执所有权与锈蚀拦截，故重置出手预算。
+    player.actions_used_this_round = 0
     result = engine.execute_action('use_relic', {'name': item.name})
     assert result['success'], result
     assert item.current_uses == 1 and player.current_mana > 0

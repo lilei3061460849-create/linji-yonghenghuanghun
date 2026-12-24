@@ -176,7 +176,7 @@ class MonsterLifeMixin:
     # ========== 多路径胜利系统 ==========
     # 所有阈值数值均为占位初值，需经测试调整（见 AI_EXPERIENCE.md）
 
-    PROLIFERATION_THRESHOLD = Entity.CANCER_HEAL_MULTIPLIER  # 癌变：规则正文「累计恢复量达血限×2」；过量回复按原值计（阈值唯一事实源在 Entity，DM裁定2026-08-18）
+    PROLIFERATION_THRESHOLD = Entity.CANCER_THRESHOLD_RATIO  # 癌变：单次实际生命增加量 ≥ ⌈血限×该比例⌉（事实源 lethal_events.toml）
     CANCER_THRESHOLD = PROLIFERATION_THRESHOLD  # 别名：增生旧名已统一为癌变，二者同阈值
     DEBT_THRESHOLD = special_events.threshold("huanzhai")  # 动态阈值基数10来自 TOML；实际阈值=基数+角色历史最高属性点余额
     # 雕塑数值唯一事实源在 data/rules/special_events.toml（与 Entity 阈值同口径接线）
@@ -184,15 +184,17 @@ class MonsterLifeMixin:
     SCULPTURE_SHIELD = special_events.shield_per_durability("diaosu")    # 每点耐久可获得的格挡
 
     def cancer_threshold_of(self, entity: Entity) -> int:
-        """累计回复达到血限×2；【增殖】期间阈值视为无限，不会由有限回复量触发。"""
+        """⌈血限×80%⌉；【增殖】期间阈值视为无限，不会由有限增加量触发。"""
         if entity.has_status("无限血限") or entity.blood_limit <= 0:
             return 0
         return math.ceil(entity.blood_limit * self.PROLIFERATION_THRESHOLD)
 
     def check_cancer(self, entity: Entity) -> Optional[dict]:
-        """任一角色恢复量达阈值即癌变。怪物仍吸收进书；轮回者/同伴直接命零。"""
+        """单次实际生命增加量达阈值即癌变。怪物仍吸收进书产无限肉块（不产属性点）；非怪物命零。判定后消费本次增加量。"""
         if entity is None or not entity.is_alive or entity.is_proliferated:
             return None
+        _delta = int(getattr(entity, "last_healed_delta", 0) or 0)
+        entity.last_healed_delta = 0
         # 【烬翼·熄事】：本回合不触发特殊事件（癌变在此拦下，进度照常累计）。
         if self.state.suppresses_special_events(entity):
             return None
@@ -201,7 +203,7 @@ class MonsterLifeMixin:
         # 新条文只有「受到的[回复]与失去的生命翻倍」，两条倍率的唯一事实源在
         # GameState.heal_multiplier / life_loss_multiplier。
         threshold = self.cancer_threshold_of(entity)
-        if threshold <= 0 or entity.total_healed < threshold:
+        if threshold <= 0 or _delta < threshold:
             return None
         parent_heal = None
         heal_events = getattr(entity, "_heal_events", []) or []
@@ -210,7 +212,7 @@ class MonsterLifeMixin:
         cancer_ctx = make_context(
             timing=parent_heal.timing if parent_heal else self._current_context_timing(),
             source="癌变", source_type="system", actor=None, target=entity, owner=None,
-            mechanic="cancer", subtype="heal_threshold", amount=entity.total_healed,
+            mechanic="cancer", subtype="heal_threshold", amount=_delta,
             tags={"threshold", "heal_listener"},
             parent_event_id=parent_heal.event_id if parent_heal else None,
         )
@@ -595,10 +597,11 @@ class MonsterLifeMixin:
         }
 
     def use_sculpture(self, consumable: Consumable, target: Entity = None,
-                      mode: str = "damage", actor: Entity = None) -> dict:
+                      mode: str = "damage", actor: Entity = None,
+                      hit_damages=None) -> dict:
         """
-        使用雕塑：消耗1点耐久，造成15伤害或获得20格挡
-        mode: "damage"(对target造伤) / "shield"(自身格挡)
+        使用雕塑（石块）：消耗1点耐久，阴阳4总和15伤害（[4,4,4,3]，可自选分配）
+        或获得20格挡。mode: "damage"(对target造伤) / "shield"(自身格挡)
         """
         actor = actor if actor is not None else self.state.player
         if consumable.kind != "sculpture":
@@ -611,6 +614,11 @@ class MonsterLifeMixin:
             return {"success": False, "error": "伤害模式需指定目标"}
         if mode == "shield" and actor is None:
             return {"success": False, "error": "没有玩家，无法获得格挡"}
+        if mode == "damage" and hit_damages is not None:
+            try:
+                self._relic_yinyang_hits(self.SCULPTURE_DAMAGE, hit_damages)
+            except ValueError as exc:
+                return {"success": False, "error": str(exc)}
         selection = None
         if mode == "damage":
             selection = self.begin_hostile_selection(actor, target)
@@ -640,11 +648,13 @@ class MonsterLifeMixin:
             }
         else:
             try:
-                dmg = self._apply_hostile_damage(target, self.SCULPTURE_DAMAGE, source=actor, ctx={
-                    "timing": self._current_context_timing(), "source": "雕塑", "source_type": "consumable",
-                    "actor": actor, "target": target, "mechanic": "damage", "subtype": "sculpture",
-                    "amount": self.SCULPTURE_DAMAGE, "tags": {"consumable", "sculpture"},
-                })
+                dmg = self._apply_relic_yinyang_damage(
+                    actor, target, self.SCULPTURE_DAMAGE, source_name="雕塑",
+                    hit_damages=hit_damages, use_selection=False,
+                    source_type="consumable", subtype="sculpture",
+                    tags=("relic", "consumable", "sculpture"))
+            except ValueError as exc:
+                return {"success": False, "error": str(exc)}
             finally:
                 if selection is not None:
                     self.end_hostile_selection(target, selection)
@@ -653,10 +663,11 @@ class MonsterLifeMixin:
                 "type": "sculpture_damage",
                 "target": target.name,
                 "damage": self.SCULPTURE_DAMAGE,
+                "yinyang": dmg,
                 "target_hp_after": dmg["hp_after"],
                 "target_died": dmg["died"],
                 "remaining": consumable.current_uses,
-                "note": f"雕塑赋能：对{target.name}造成{self.SCULPTURE_DAMAGE}点伤害",
+                "note": f"雕塑赋能：阴阳{len(dmg['hits'])}总和{self.SCULPTURE_DAMAGE}，对{target.name}造成{self.SCULPTURE_DAMAGE}点伤害",
             }
 
     # 兼容旧接口名（降服已删，改为指代多路径胜利结算）

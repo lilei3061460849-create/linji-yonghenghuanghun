@@ -750,7 +750,13 @@ class AvailableActionsMixin:
             if item.name in WING_MODES:
                 schema["mode"] = dict(WING_MODES[item.name])
                 entry["note"] = "翼类遗物：每次使用选一个 mode，耗 1 点耐久"
+            if item.current_uses is not None:
+                schema["hit_damages"] = "可选：阴阳逐击分配（非负整数列表，长度=ceil(sqrt(总和))，总和=固定伤害）"
+            entry["note"] = "战斗中主动使用占1次出手（翼类立刻传送除外）；只能由持有者发动"
             actions.append(entry)
+            # 丢弃遗物：移出持有栏即不再占死者之页页数（不占出手）。
+            actions.append({"action_type": "discard_relic",
+                            "params_schema": {"name": item.name}})
         plight_options = self.combat.get_plight_evolution_options()
         actions.append({"action_type": "declare_evolution", "available": bool(plight_options),
                         "params_schema": {"monster": "string", "daowen": "string", "x": "integer"},

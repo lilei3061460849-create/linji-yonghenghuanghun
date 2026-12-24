@@ -1015,8 +1015,8 @@ class StatusEffect:
         if self.name != other.name:
             return False
         if self.name == "化力":
-            # 化力的次数可以叠加，但持续时间固定为1回合，不随重复施加延长。
-            self.remaining_rounds = 1
+            # 化力的次数可以叠加，持续∞，重复施加不缩短为有限回合。
+            self.remaining_rounds = -1
             # 双方都有逐次分配表时拼接列表（消耗顺序与分配顺序一致）；
             # 任一方为无分配表的纯计数状态（如手造 value 测试件）时退回纯次数计数。
             hd_self = self.effect_data.get("hit_damages") if isinstance(self.effect_data, dict) else None
@@ -1208,7 +1208,10 @@ class Entity:
     attribute_points_peak: int = 0          # 本局历史最高真实属性点余额 M，只升不降
     attribute_points: int = 0              # 怪物自带属性点（罪孽都市）/ 负值表示负债（还债）
     fake_attribute_points: int = 0         # 假属性点（罪孽都市：假钞产出；战斗中失去属性点时优先失去假属性点）
-    total_healed: int = 0        # 累计受到的恢复量（癌变；含过量部分，按原值计，双倍机制已删）
+    total_healed: int = 0        # 累计受到的恢复量（进度参考；癌变判定看单次实际生命增加量 last_healed_delta）
+    last_healed_delta: int = 0   # 上一次生命增加的实际判定量（癌变最近一次）
+    _cancer_next_doublings: int = 0  # 扭曲登记的下一次生命增加量翻倍次数（结算后复核）
+    _shield_turns_left = None    # 格挡池剩余持续（整体同一生命周期，持续2）
     is_sculptured: bool = False  # 已化为雕塑（连续两个回终法力为0）
     is_proliferated: bool = False  # 已被癌变吸收进死者之书（旧名 增生，已统一为 癌变；保留字段名兼容）
     is_debt_bound: bool = False  # 已因还债成为员工
@@ -1355,10 +1358,9 @@ class Entity:
             self.relics.append(
                 Relic(name=MONSTER_MANA_RELIC, effect=MONSTER_MANA_RELIC_EFFECT,
                       tags=["怪物自带"]))
-        # 2026-12-21 用户裁定：所有角色（含怪物、造物、轮回者）出生只自带【阴阳】
-        # （BIRTH_DAOWEN=("阴阳",)）。其余 5 个先天（聚能/召唤/传送/明灭/看破）出生不自带，
-        # 需经局外【学习】等后天途径获得；开局取消后天初始道纹 3 选 1。
-        # 任何构造路径都补齐同一出生不变量——不按来源/身份另开入口。
+        # 出生配置（G-3）：所有角色出生自带【阴阳】。玩家开局另随机1先天走
+        # GameEngine 开局入口（种子骰流），不在构造期掷骰；绝境觉醒与残韵反向
+        # 为后续获得途径（先天不占页）。
         for innate_name in BIRTH_DAOWEN:
             if innate_name not in self.dao_wen:
                 self.dao_wen[innate_name] = DaoWenInstance(
@@ -1647,11 +1649,9 @@ class Entity:
 
     @property
     def acquired_daowen(self) -> dict:
-        """计入死者之页承载的道纹（除唯一免费出生牌【阴阳】外的全部道纹）。
+        """计入死者之页承载的道纹（排除全部先天道纹）。
 
-        2026-12-21 用户裁定：只有出生牌【阴阳】不占死者之页（BIRTH_DAOWEN）；
-        经局外【学习】获得的其余 5 个先天（聚能/召唤/传送/明灭/看破）与所有
-        普通后天道纹各占 1 页。容量计算统一走 gamedata.non_page_daowen。
+        先天道纹不占页；普通后天道纹各占 1 页。容量统一走 gamedata.non_page_daowen。
         """
         skip = non_page_daowen()
         return {name: inst for name, inst in self.dao_wen.items() if name not in skip}
@@ -1852,7 +1852,8 @@ class Entity:
     MUTATION_COLLAPSE_THRESHOLD = lethal_events.threshold("mishi")  # 【迷失】：异变达到 50 层触发
     # [员工]出场并存活满这么多场战斗即转为[朋友]（唯一事实源）。
     EMPLOYEE_PROMOTION_BATTLES = 3
-    CANCER_HEAL_MULTIPLIER = lethal_events.threshold_multiplier("aibian")  # 【癌变】：本场累计回复量 ≥ 血限×该系数 即命零
+    CANCER_THRESHOLD_RATIO = lethal_events.threshold_ratio("aibian")  # 【癌变】：单次实际生命增加量 ≥ ⌈血限×该比例⌉ 即命零
+    CANCER_HEAL_MULTIPLIER = CANCER_THRESHOLD_RATIO  # 兼容别名（内部旧引用）
     MEDIOCRITY_ROUNDS = lethal_events.threshold("fanyong")  # 【凡庸】：连续 N 回合未造成战场净变化即命零
 
     def can_trigger_mutation_lost(self) -> bool:
@@ -1866,7 +1867,7 @@ class Entity:
         2026-10-13：怪物不触发迷失，因此不输出虚假的迷失致死进度。
         进度必须能被 AI 在面板上直接读到，不允许只留一个布尔结果。口径：
           * 迷失 = 异变层数 / MUTATION_COLLAPSE_THRESHOLD；
-          * 癌变 = 本场累计回复量 / ⌈血限×CANCER_HEAL_MULTIPLIER⌉；
+          * 癌变 = 单次实际生命增加量 / ⌈血限×CANCER_THRESHOLD_RATIO⌉；
           * 凡庸 = 连续未造成战场净变化回合数 / MEDIOCRITY_ROUNDS。
         """
         out: dict[str, tuple[int, int]] = {}
@@ -1874,10 +1875,10 @@ class Entity:
             out["迷失"] = (int(self.mutation_count), int(self.MUTATION_COLLAPSE_THRESHOLD))
         if self.has_status("无限血限"):
             # -1 是结构化数据中的无限阈值哨兵；展示层统一渲染为 ∞。
-            out["癌变"] = (int(self.total_healed), -1)
+            out["癌变"] = (int(getattr(self, "last_healed_delta", 0) or 0), -1)
         elif self.blood_limit > 0:
-            out["癌变"] = (int(self.total_healed),
-                           int(math.ceil(self.blood_limit * self.CANCER_HEAL_MULTIPLIER)))
+            out["癌变"] = (int(getattr(self, "last_healed_delta", 0) or 0),
+                           int(math.ceil(self.blood_limit * self.CANCER_THRESHOLD_RATIO)))
         if self.no_net_change_rounds:
             keys = lethal_events.progress_keys("fanyong") or ["凡庸·无净变化"]
             out[keys[0]] = (int(self.no_net_change_rounds), int(self.MEDIOCRITY_ROUNDS))
@@ -1937,11 +1938,13 @@ class Entity:
         """
         return math.inf if self.has_status("无限法限") else self.mana_limit
 
-    def heal(self, amount: int, count_multiplier: int = 1) -> dict:
+    def heal(self, amount: int, count_multiplier: int = 1, cancer_excluded: bool = False) -> dict:
         """回复生命。
 
-        `count_multiplier` 只影响**记账**（本场累计治疗量），不影响实际回复：
-        【疯长】回 8X 血，但这一发在累计治疗量里按双倍记，更快逼近【癌变】线。
+        `count_multiplier` 影响癌变判定记账，不影响实际回复：
+        【疯长】判定癌变时按双倍计。癌变只看单次实际生命增加量
+        （结算后当前生命实际上升值，含血限封顶截断）；`cancer_excluded`
+        为面板重设/连带调整血限类增加（如逆血、不限于此）登记，计入量为 0。
 
         2026-11-01 重构2：删掉 `allow_overflow` 死参数——"能否超过[血限]"
         已经由 `__setattr__` 统一判定（猩红果实 / 【增殖】的无限血限），
@@ -1959,6 +1962,12 @@ class Entity:
         # 受到的全部回复（含过量部分）一律按原值计入累计恢复量。
         self.total_healed += amount
         self.healed_this_battle += actual * max(1, int(count_multiplier or 1))
+        _cancer_delta = max(0, int(actual)) * max(1, int(count_multiplier or 1))
+        _doublings = int(getattr(self, "_cancer_next_doublings", 0) or 0)
+        if _doublings:
+            _cancer_delta *= (2 ** _doublings)
+            self._cancer_next_doublings = 0
+        self.last_healed_delta = 0 if cancer_excluded else _cancer_delta
         if (actual > 0 and self.current_hp > self.blood_limit
                 and self._relic_active_named("猩红果实")):
             # 猩红果实真使当前生命超出[血限]的 commit：扣 1 点被动耐久（查询豁免本身不扣）
@@ -1980,12 +1989,15 @@ class Entity:
         属自造规则，已撤销。负 amount（扣盾）只做下限 0 保护。
         """
         self.shield = max(0, self.shield + amount)
+        if amount > 0:
+            self._shield_turns_left = 2
         return self.shield
     
     def clear_shield(self):
         """清空格挡（[战终]统一清除）"""
         self.shield = 0
         self._gedang_shield_remaining = 0
+        self._shield_turns_left = None
     
     def mana_cost(self, amount: int) -> int:
         """返回实际法力支出；愤怒状态与贪婪的偏爱均使正数消耗减半、向上取整。"""
@@ -2106,6 +2118,14 @@ class Entity:
             else:
                 remaining.append(s)
         self.status_effects = remaining
+        # 格挡同一池同一生命周期：持续2，目标回合结束时递减（见持续状态二分 L）。
+        if getattr(self, "_shield_turns_left", None) is not None:
+            if int(self._shield_turns_left) <= 1:
+                self._shield_turns_left = None
+                self.shield = 0
+                self._gedang_shield_remaining = 0
+            else:
+                self._shield_turns_left = int(self._shield_turns_left) - 1
         return expired
     
     def ordered_statuses(self, names: Optional[set[str]] = None) -> list[StatusEffect]:
@@ -2598,6 +2618,7 @@ class GameState:
         self, entity: Entity, amount: int,
         ctx: Optional[EffectContext | dict] = None,
         count_multiplier: int = 1,
+        cancer_excluded: bool = False,
     ) -> dict:
         """统一回复入口；玩家侧溢出回复会被【龙血瓶】转为可提取耐久。
 
@@ -2612,13 +2633,15 @@ class GameState:
                               getattr(entity, "name", "?"), amount):
             try:
                 return self._apply_heal_inner(entity, amount, ctx,
-                                              count_multiplier=count_multiplier)
+                                              count_multiplier=count_multiplier,
+                                              cancer_excluded=cancer_excluded)
             finally:
                 note_delta(_heal_engine, "hp", _hp_before, entity.current_hp)
 
     def _apply_heal_inner(self, entity: Entity, amount: int,
                           ctx: Optional[EffectContext | dict] = None,
-                          count_multiplier: int = 1) -> dict:
+                          count_multiplier: int = 1,
+                          cancer_excluded: bool = False) -> dict:
         """回复的实现体（对外契约见 apply_heal）。
 
         【第一杯】：持有者受到的回复翻倍（唯一事实源 `heal_multiplier`）。
@@ -2659,7 +2682,7 @@ class GameState:
         # （溢出量归零，【忘忧香】/【龙血瓶】无溢出可吃——没有溢出，只有实打实的血）。
         # 2026-11-01 重构2：上限判定由 Entity.__setattr__ 统一完成（猩红果实/
         # 无限血限），此处不再传参——`heal` 的 allow_overflow 已删除。
-        detail = entity.heal(amount, count_multiplier=count_multiplier)
+        detail = entity.heal(amount, count_multiplier=count_multiplier, cancer_excluded=cancer_excluded)
         if count_multiplier != 1:
             # 让战报/审计看得见「回同样的血，账记两倍」这条特例。
             detail["heal_count_multiplier"] = count_multiplier

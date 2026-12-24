@@ -1,33 +1,31 @@
-"""死者之页的统一承载：每角色默认十页，资源按种类共用。
+"""死者之页的统一承载：每角色默认十页。
 
-非出生牌道纹／法器／消耗品每种一页；未收入【煌妖幡】的妖怪每只五页。
-妖怪页仍使用相同的二元资源键与快照，因此既有原子成长回滚无需另设接口。
+先天道纹不占页；一种后天道纹或一件遗物占 1 页；未收入【煌妖幡】的妖怪每只五页。
+页数源于灵魂完整性：人类灵魂完整不可更改故有十页上限；怪物灵魂已扭曲，
+不受页数约束（随机遗物不占承载保留）。
 
-★ 2026-12-21 用户裁定：**只有出生牌【阴阳】不占死者之页**（`non_page_daowen()` 只含它）；
-经学习获得的其余 5 个先天（聚能／召唤／传送／明灭／看破）与所有普通后天道纹各占 1 页。
 命零属性点公式：败者 20% 属性点（面板折算，向上取整），与道纹占页数无关。
-
-★ （重构1）：**遗物不再占死者之页**。
-持有遗物的总数量不受十页限制，因此战斗中的【交易】临时遗物、【豪夺】
-夺取/归还、世界事件授予遗物都不会触发页数超载或整行动回滚。
-遗物的"承载"改为**已启用件数上限**＝`ceil(血限 / 30)`，见
-`Entity.enabled_relic_names`（2026-12-10：启用槽上限已删除，状态由明灭负责）。
 """
 from .gamedata import non_page_daowen
 from .yaoguai import UNHOUSED_PAGE_COST, unhoused_yaoguai
 
 
 def resource_keys(entity):
+    # 怪物灵魂已扭曲，不受页数约束（同一规则不同灵魂状态的结果）。
+    if getattr(entity, "entity_type", "") == "怪物":
+        return set()
     resources = getattr(entity, "_page_resources", {})
-    # 只有出生牌【阴阳】不占页（non_page_daowen，2026-12-21 用户裁定）。
+    # 先天道纹不占页（non_page_daowen＝全部先天，2026-12-24 最终版规格）。
     skip = non_page_daowen()
     keys = {("道纹", name) for name in entity.dao_wen if name not in skip}
-    # 2026-11-01 重构1：遗物已脱离页数体系，只统计道纹/消耗品/法器。
-    for kind, field in (("消耗品", "consumables"), ("法器", "artifacts")):
+    # 一件遗物占 1 页（遗物含原法器/消耗品，统一按遗物计，逐件编号）。
+    index = 0
+    for field in ("relics", "consumables", "artifacts"):
         for item in resources.get(field, getattr(entity, field, [])) or []:
             name = item if isinstance(item, str) else item.get("name") if isinstance(item, dict) else item.name
             if name:
-                keys.add((kind, name))
+                keys.add(("遗物", f"{name}#{index}"))
+                index += 1
     for being in resources.get("unhoused_yaoguai", []) or []:
         for page_index in range(UNHOUSED_PAGE_COST):
             keys.add(("妖怪", f"{being.runtime_id}:{page_index + 1}"))
@@ -91,8 +89,8 @@ def yaoguai_creation_error(state, signature_daowen_name: str = "") -> str | None
     做法是直接模拟"造生完成后"的键集合，而不是另写一份近似算式：
 
     - 主人：现有键 + `UNHOUSED_PAGE_COST` 个妖怪页（妖怪本体）；
-    - 新妖怪自身：`{("道纹", 签名道纹)}`——签名道纹记在妖怪自己的页上；
-      **偏爱遗物在重构1（遗物脱离十页）后不再占任何页，故不计**。
+    - 新妖怪自身：签名道纹若为后天道纹记在妖怪自己的页上（先天不占页）；
+      偏爱遗物属怪物侧承载，怪物不受页数约束，故不计入主人页数。
 
     任一方的键数超过其自身 `load_capacity` 才报错，所以本函数放行的结果
     与 `growth_error` 放行的结果一致（不存在"预检过、事务层再拦"的错位）。

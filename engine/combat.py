@@ -864,14 +864,16 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         if target is None:
             return None
         self._remember_huifeng_target(holder, ref)
+        # 阴阳3总和5（X=ceil(sqrt(5))=3）；持有者可自选非负分配，默认 [2,2,1]
+        _hits = self._relic_yinyang_hits(5, (mana_ctx or {}).get("hit_damages"))
         damage = 5
-        detail = self._apply_hostile_damage(target, damage, source=holder, ctx={
-            "timing": (mana_ctx or {}).get("timing") or self._current_context_timing(),
-            "source": "回锋刀", "source_type": "relic", "actor": holder, "target": target,
-            "owner": holder, "mechanic": "damage", "subtype": "relic", "amount": damage,
-            "tags": {"relic", "mana_change_followup"},
-            "parent_event_id": (mana_ctx or {}).get("event_id"),
-        })
+        detail = self._apply_relic_yinyang_damage(
+            holder, target, damage, source_name="回锋刀",
+            hit_damages=_hits, use_selection=False,
+            source_type="relic", subtype="relic",
+            tags=("relic", "mana_change_followup"))
+        detail = {**detail, "actual_damage": detail["actual_damage"],
+                  "hp_after": detail["hp_after"], "died": detail["died"]}
         consume_holder_passive_durability(holder, "回锋刀", state=self.state)
         if holder is not None and detail.get("actual_damage", 0) > 0:
             holder.damage_dealt_this_round += detail["actual_damage"]
@@ -2151,12 +2153,12 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                     if d > 0 and any(enemy.is_alive for enemy in self.state.enemies):
                         enemy = self.state.enemies[choices["回锋刀"]["enemy_index"]]
                         self._remember_huifeng_target(player, f"enemy:{choices['回锋刀']['enemy_index']}")
-                        self._apply_hostile_damage(enemy, d, source=player, ctx={
-                            "timing": "round_start", "source": "回锋刀", "source_type": "relic",
-                            "actor": player, "target": enemy, "owner": player,
-                            "mechanic": "damage", "subtype": "round_start_gap", "amount": d,
-                            "tags": {"relic", "round_start"},
-                        })
+                        self._apply_relic_yinyang_damage(
+                            player, enemy, d, source_name="回锋刀",
+                            hit_damages=(choices.get("回锋刀") or {}).get("hit_damages"),
+                            use_selection=False,
+                            source_type="relic", subtype="round_start_gap",
+                            tags=("relic", "round_start"))
                         consume_holder_passive_durability(player, "回锋刀", state=self.state)
                         logs.append(f"回锋刀：对{enemy.name}造{d}伤")
             # 【回锋刀】敌方持有者的[回始]段（遗物按持有者阵营结算）。
@@ -2172,12 +2174,11 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 if target is None:
                     continue
                 self._remember_huifeng_target(holder, ref)
-                self._apply_hostile_damage(target, d, source=holder, ctx={
-                    "timing": "round_start", "source": "回锋刀", "source_type": "relic",
-                    "actor": holder, "target": target, "owner": holder,
-                    "mechanic": "damage", "subtype": "round_start_gap", "amount": d,
-                    "tags": {"relic", "round_start"},
-                })
+                self._apply_relic_yinyang_damage(
+                    holder, target, d, source_name="回锋刀",
+                    use_selection=False,
+                    source_type="relic", subtype="round_start_gap",
+                    tags=("relic", "round_start"))
                 consume_holder_passive_durability(holder, "回锋刀", state=self.state)
                 logs.append(f"回锋刀：{holder.name}对{target.name}造{d}伤")
             # 【余火印】整段删除（extra 方案废弃），本分支移除。
