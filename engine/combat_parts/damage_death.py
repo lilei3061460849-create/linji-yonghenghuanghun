@@ -1618,6 +1618,9 @@ class DamageDeathMixin:
             holder_box.remove(item_obj)
             if info.get("target_is_player"):
                 self.state.consumables.append(item_obj)
+                # C6 回归重放：【痴迷】遗物归还即再次排他丢弃＋锁定。
+                if getattr(item_obj, "personality", "") == "痴迷":
+                    self.state.apply_obsession_exclusivity(self.state.player, item_obj)
                 return relic_name
             for lst in (self.state.enemies, getattr(self.state, "friends", []),
                         getattr(self.state, "employees", []),
@@ -1625,6 +1628,8 @@ class DamageDeathMixin:
                 owner = next((e for e in lst if e.name == info.get("from_entity_name")), None)
                 if owner is not None:
                     self._consumable_container_of(owner).append(item_obj)
+                    if getattr(item_obj, "personality", "") == "痴迷":
+                        self.state.apply_obsession_exclusivity(owner, item_obj)
                     break
             return relic_name
         relic_obj = next((r for r in holder_list if r.name == relic_name), None)
@@ -1633,6 +1638,9 @@ class DamageDeathMixin:
         holder_list.remove(relic_obj)
         if info.get("target_is_player"):
             self.state.relics.append(relic_obj)
+            # C6 回归重放：被夺期间新得的其他遗物在归还时丢弃并重新锁定。
+            if getattr(relic_obj, "personality", "") == "痴迷":
+                self.state.apply_obsession_exclusivity(self.state.player, relic_obj)
             return relic_name
         # 回给对应实体：按 from_entity_name 在 enemies/friends/employees/temp_friends 里找
         for lst in (self.state.enemies, getattr(self.state, "friends", []),
@@ -1643,6 +1651,8 @@ class DamageDeathMixin:
                 if not hasattr(owner, "relics"):
                     owner.relics = []
                 owner.relics.append(relic_obj)
+                if getattr(relic_obj, "personality", "") == "痴迷":
+                    self.state.apply_obsession_exclusivity(owner, relic_obj)
                 break
         return relic_name
 
@@ -1802,10 +1812,17 @@ class DamageDeathMixin:
                 return ""
         else:
             stolen = candidates[0]
+        # C6：施法者持有【痴迷】遗物期间遗物栏锁定，豪夺获取同样被拦截。
+        if self.state.relic_acquisition_locked(caster, incoming=stolen):
+            return ""
         # 从目标列表移除
         tgt_list.remove(stolen)
         # 加入施法者列表（标记为"豪夺来的"，到期归还）
         cst_list.append(stolen)
+        # C6：统一触发——夺得【痴迷】遗物即对夺取方排他（丢弃其其他遗物，
+        # 【偏执】保留）；目标失去持有后锁定随派生解除。
+        if getattr(stolen, "personality", "") == "痴迷":
+            self.state.apply_obsession_exclusivity(caster, stolen)
         cst_stolen[stolen.name] = {
             "remaining": max(1, rounds),
             "from_entity_ref": id(target),
@@ -1850,8 +1867,14 @@ class DamageDeathMixin:
                 return ""
         else:
             stolen = candidates[0]
+        # C6：持有【痴迷】遗物期间遗物栏锁定，豪夺消耗品同样被拦截。
+        if self.state.relic_acquisition_locked(caster, incoming=stolen):
+            return ""
         tgt_list.remove(stolen)
         cst_list.append(stolen)
+        # C6：夺得【痴迷】消耗品同样触发夺取方排他。
+        if getattr(stolen, "personality", "") == "痴迷":
+            self.state.apply_obsession_exclusivity(caster, stolen)
         cst_stolen[stolen.name] = {
             "remaining": max(1, rounds),
             "from_entity_ref": id(target),

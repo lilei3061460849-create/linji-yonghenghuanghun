@@ -108,11 +108,14 @@ class ResourceHandlersMixin:
             return {"granted": True, "slot": "dao_wen", "recipient": recipient.name}
         if any(item.name == name for item in self.state.held_relics(recipient)):
             return {"granted": False, "reason": "已持有"}
+        # C6：受让方持有【痴迷】遗物期间遗物栏锁定，拦截一切获取。
+        if self.state.relic_acquisition_locked(recipient):
+            return {"granted": False, "reason": "【痴迷】锁定遗物栏"}
         uses = spec.get("uses")
         item = Relic(name=name, effect=spec.get("summary", ""), tags=["自定义"],
                      current_uses=uses, max_uses=uses, kind="custom")
         self.state._relic_pool_for(recipient).append(item)
-        self.state.note_relic_gained(item)
+        self.state.note_relic_gained(item, holder=recipient)
         return {"granted": True, "slot": "relics", "recipient": recipient.name}
 
     def _restore_custom_relics(self):

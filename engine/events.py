@@ -399,6 +399,9 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             # （与世界报价求购的收方守卫同口径；持有者主动卖出自己的偏执遗物仍属自操作，放行）。
             if not can_operate_relic(relic, engine.state.player, merchant):
                 return {"error": f"【偏执】遗物「{relic.name}」无论何处只有绑定主人可以控制，无法收购"}
+            # C6：持有【痴迷】遗物期间遗物栏锁定，拦截一切获取（含购买）。
+            if engine.state.relic_acquisition_locked(engine.state.player, incoming=relic):
+                return {"error": "遗物栏被【痴迷】锁定，无法购买遗物"}
             engine.state.attribute_points -= price
             merchant.attribute_points += price
             merchant.relics.remove(relic)
@@ -450,6 +453,10 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             applied.append("代价累积+12（真龙之心兑换门槛）")
             return {"applied": applied, "instructions": instructions}
         if text.startswith("拾取龙心"):
+            # C6：遗物栏锁定期间拦截一切获取（含龙心）。
+            if engine.state.relic_acquisition_locked(player):
+                applied.append("【痴迷】锁定遗物栏，未能获得血限龙心")
+                return {"applied": applied, "instructions": instructions}
             from .models import Consumable
             existing = next((c for c in engine.state.consumables
                              if c.name == "血限龙心" and c.kind == "dragon_heart"), None)
@@ -469,6 +476,10 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
     from .models import Relic, Consumable, gain_resonance_core
 
     def _grant_item(name, effect, kind="relic"):
+        # C6：遗物栏锁定期间拦截一切获取。
+        if engine.state.relic_acquisition_locked(player):
+            applied.append(f"【痴迷】锁定遗物栏，未能获得{name}")
+            return
         if kind == "consumable":
             engine.state.consumables.append(Consumable(
                 name=name, effect=effect, current_uses=1, max_uses=1))
@@ -663,6 +674,10 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         target = friends.get(ref)
         if target is None:
             return {"applied": [], "instructions": [], "error": "必须用friend_ref显式选择一名存活朋友"}
+        # C6：受让方遗物栏锁定期间拦截一切获取（不扣款）。
+        if engine.state.relic_acquisition_locked(target):
+            return {"applied": applied + [f"{target.name}遗物栏被【痴迷】锁定，未能获得防弹插板"],
+                    "instructions": []}
         _pay_numeric("属性点", 15)
         _bp = Relic("防弹插板", EVENT_RELICS["防弹插板"])
         target.relics.append(_bp)
@@ -878,17 +893,29 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         relic = Relic(name=name, effect=EVENT_RELICS[name], tags=["事件"])
         if name == "防弹插板":
             friend = next(f for f in engine.state.friends if f.name == params["friend"] and f.is_alive)
+            # C6：遗物栏锁定期间拦截一切获取。
+            if engine.state.relic_acquisition_locked(friend):
+                applied.append(f"【痴迷】锁定遗物栏，{friend.name}未能获得事件遗物·{name}")
+                continue
             friend.relics.append(relic)
             engine.state.note_relic_gained(relic, holder=friend)
             friend.blood_limit += 10
             friend.current_hp += 10
             applied.append(f"{friend.name}获得事件遗物·{name}")
         else:
+            # C6：遗物栏锁定期间拦截一切获取。
+            if engine.state.relic_acquisition_locked(engine.state.player):
+                applied.append(f"【痴迷】锁定遗物栏，未能获得事件遗物·{name}")
+                continue
             engine.state.relics.append(relic)
             engine.state.note_relic_gained(relic)
             applied.append(f"获得事件遗物·{name}")
     for name, (durability, effect) in EVENT_CONSUMABLES.items():
         if name in text:
+            # C6：遗物栏锁定期间拦截一切获取。
+            if engine.state.relic_acquisition_locked(engine.state.player):
+                applied.append(f"【痴迷】锁定遗物栏，未能获得消耗品·{name}")
+                continue
             engine.state.consumables.append(Consumable(
                 name=name, effect=effect, current_uses=durability, max_uses=durability,
             ))
@@ -897,6 +924,10 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
     # 自选遗物直接按显式名称取得；“随机遗物”则随机列3件后等待显式选1。
     if "自选一件遗物" in text:
         relic_name = params["relic_name"]
+        # C6：遗物栏锁定期间拦截一切获取（候选保留在池中）。
+        if engine.state.relic_acquisition_locked(engine.state.player):
+            return {"applied": applied, "instructions": instructions,
+                    "error": "遗物栏被【痴迷】锁定，无法获得遗物"}
         relic = next(r for r in engine.state.relics_pool if r.name == relic_name)
         engine.state.relics_pool.remove(relic)
         engine.state.relics.append(relic)

@@ -205,51 +205,10 @@ class ItemHandlersMixin:
         拾取时由 _resolve_world_relic_pickups 恢复——偏执遗物落地后
         仍只认原主（can_operate_relic 门禁不变）。
         """
-        if not getattr(self.state, "world_state", None):
-            return None
-        try:
-            world = self._world_from_state()
-        except Exception:
-            return None
-        actor = world.actors.get(getattr(owner, "runtime_id", "") or "")
-        if actor is None or not actor.alive:
-            return None
-        origin = actor.position
-        target = None
-        # 按曼哈顿距离由近到远搜索空格（半径上限 8 足以覆盖拥挤城区）。
-        for radius in range(0, 9):
-            ring = [(origin[0] + dx, origin[1] + dy)
-                    for dx in range(-radius, radius + 1)
-                    for dy in range(-radius, radius + 1)
-                    if max(abs(dx), abs(dy)) == radius]
-            for pos in ring:
-                if (world.map.is_passable(pos)
-                        and world.map.location_at(pos) is None):
-                    target = pos
-                    break
-            if target is not None:
-                break
-        if target is None:
-            return None
-        location = {
-            "kind": "relic",
-            "relic_name": item.name,
-            "relic_effect": item.effect or "",
-            "relic_tags": list(getattr(item, "tags", None) or []),
-            "relic_personality": getattr(item, "personality", "") or "",
-            "relic_paranoia_owner_id": getattr(item, "paranoia_owner_id", None),
-            "relic_personality_battles": int(getattr(item, "personality_battles", 0) or 0),
-            "relic_current_uses": getattr(item, "current_uses", None),
-            "relic_max_uses": getattr(item, "max_uses", None),
-            "discarded_by": getattr(owner, "runtime_id", ""),
-        }
-        location_id = f"discard:{getattr(owner, 'runtime_id', 'x')}:{uuid.uuid4().hex[:8]}"
-        try:
-            world.map.add_location(location_id, {"x": target[0], "y": target[1], **location})
-        except ValueError:
-            return None
-        self.state.world_state = world.to_dict()
-        return target
+        # 落地实现统一在 models.land_discarded_relic_to_world（C6 排他丢弃共用）。
+        from ..models import land_discarded_relic_to_world
+        return land_discarded_relic_to_world(
+            self.state, getattr(owner, "runtime_id", "") or "", item)
 
     def _custom_relic_expected_selections(self, custom, item, params, item_user) -> int:
         """自定义遗物的预期选中数（见 custom_resources.expected_selection_count）。
@@ -326,6 +285,11 @@ class ItemHandlersMixin:
         relic = next((r for r in self.state.relics_pool if r.name == choice), None)
         if relic is None:
             return {"success": False, "error": f"遗物池中不存在【{choice}】"}
+        # C6：持有【痴迷】遗物期间遗物栏锁定，拦截一切获取（含替换获得）；
+        # 额度满时的脱困出口是 discard_discovered_relic（不经本门禁）。
+        if self.state.relic_acquisition_locked(self.state.player, incoming=relic):
+            return {"success": False, "error": "遗物栏被【痴迷】锁定，无法获得遗物",
+                    "choices": list(choices)}
         # 2026-10-27：四类资源共用死者之页；替换保留，获得由事务层统一校验。
         player = self.state.player
         replace_name = (params.get("replace") or "").strip()

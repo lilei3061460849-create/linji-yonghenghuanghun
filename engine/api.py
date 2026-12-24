@@ -950,8 +950,13 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 if page_error:
                     result = {"success": False, "error": page_error}
 
+            if result.get("success", False):
+                # C6：痴迷排他丢弃的遗物在此收口落地为世界遗物地点
+                # （世界行动已把 world_state 落盘，此步按最新字典解析不被覆盖）。
+                self.state.flush_pending_obsession_discards()
             if not result.get("success", False) and transaction:
                 snapshot.restore(self)
+                self.state._pending_obsession_discards = []
                 # 两阶段提交失败：状态已整体回滚，pending保持有效——
                 # 失败提交不得把战斗锁死。
                 if action_type == "resolve_monster_phase" and self.state.pending_monster_phase:
@@ -1011,6 +1016,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             self.combat.resolution.end_action()
             if transaction:
                 snapshot.restore(self)
+                self.state._pending_obsession_discards = []
             # 引擎异常：状态已整体回滚，pending保持有效（与success=False路径一致），
             # 失败提交不得把战斗锁死——保留token供修正后重交。
             error_result = {
@@ -1687,6 +1693,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 return {"success": False, "error": f"遗物池无此遗物: {name}"}
             if self.state.attribute_points < 15:
                 return {"success": False, "error": "属性点不足15"}
+            # C6：持有【痴迷】遗物期间遗物栏锁定，拦截一切获取（含自选）。
+            if self.state.relic_acquisition_locked(self.state.player):
+                return {"success": False, "error": "遗物栏被【痴迷】锁定，无法获得遗物"}
             # 2026-10-27：获得由事务层统一按死者之页校验，
             # 页数不足时整个行动回滚；合法获得默认启用。
             self.state.attribute_points -= 15

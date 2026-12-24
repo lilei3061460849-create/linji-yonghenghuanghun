@@ -571,6 +571,12 @@ def apply_relic_personality(relic, holder=None, state=None) -> Relic:
         relic.enabled = True
         relic.max_uses = None
         relic.current_uses = None
+        # C6 痴迷排他：定型瞬间／获得／回归进入持有栏时，丢弃其他遗物
+        # （【偏执】保留、残韵核心不可丢弃保留），锁定由持有派生（见
+        # GameState.relic_acquisition_locked）。被丢弃遗物登记为待落地，
+        # 由 GameEngine 行动收口时 flush 落地为世界遗物地点。
+        if holder is not None and state is not None and hasattr(state, "apply_obsession_exclusivity"):
+            relic._obsession_discarded = state.apply_obsession_exclusivity(holder, relic)
     elif personality != "否认":
         # 切出痴迷（或其它原因使 37 上限为空）恢复满耐久；正常保留当前已扣耐久。
         if getattr(relic, "name", None) in PASSIVE_DURABILITY:
@@ -633,6 +639,67 @@ def destroy_relic_everywhere(state, relic) -> list[str]:
         for attr in ("relics", "consumables"):
             _drop(getattr(entity, attr, None))
     return removed
+
+
+def land_discarded_relic_to_world(state, owner_id, item, world=None):
+    """把被丢弃的遗物写为世界地图上的真实遗物地点，返回落点或 None。
+
+    落点为持有者世界角色所在格；该格已有特殊地点时向外搜索最近的可通行
+    空格（半径上限 8）。无世界/无角色位置时返回 None（遗物仅移出持有栏）。
+    传入 world（WorldState 实例）时只写入该实例不回写 state，由调用方在
+    持久化前统一落盘；否则解析 state.world_state 并回写。
+    携带性格/偏执绑定/耐久，拾取时由世界拾取流程恢复。
+    """
+    if state is None or item is None:
+        return None
+    _owns_world = world is None
+    if _owns_world:
+        if not getattr(state, "world_state", None):
+            return None
+        try:
+            from .world import WorldState
+            world = WorldState.from_dict(state.world_state)
+        except Exception:
+            return None
+    actor = world.actors.get(owner_id or "")
+    if actor is None or not actor.alive:
+        return None
+    origin = actor.position
+    target = None
+    for radius in range(0, 9):
+        ring = [(origin[0] + dx, origin[1] + dy)
+                for dx in range(-radius, radius + 1)
+                for dy in range(-radius, radius + 1)
+                if max(abs(dx), abs(dy)) == radius]
+        for pos in ring:
+            if (world.map.is_passable(pos)
+                    and world.map.location_at(pos) is None):
+                target = pos
+                break
+        if target is not None:
+            break
+    if target is None:
+        return None
+    location = {
+        "kind": "relic",
+        "relic_name": item.name,
+        "relic_effect": item.effect or "",
+        "relic_tags": list(getattr(item, "tags", None) or []),
+        "relic_personality": getattr(item, "personality", "") or "",
+        "relic_paranoia_owner_id": getattr(item, "paranoia_owner_id", None),
+        "relic_personality_battles": int(getattr(item, "personality_battles", 0) or 0),
+        "relic_current_uses": getattr(item, "current_uses", None),
+        "relic_max_uses": getattr(item, "max_uses", None),
+        "discarded_by": owner_id or "",
+    }
+    location_id = f"discard:{owner_id or 'x'}:{uuid.uuid4().hex[:8]}"
+    try:
+        world.map.add_location(location_id, {"x": target[0], "y": target[1], **location})
+    except ValueError:
+        return None
+    if _owns_world:
+        state.world_state = world.to_dict()
+    return target
 
 
 def consume_passive_durability(relic) -> bool:
@@ -789,12 +856,17 @@ def settle_suspicion_battles(state, roll_personality) -> list[dict]:
             item.personality_battles = 0
             new_p = roll_personality(item, holder)
             set_relic_personality(item, new_p, holder=holder, state=state)
-            logs.append({
+            log = {
                 "type": "relic_personality_awakened",
                 "item": getattr(item, "name", ""),
                 "personality": new_p,
                 "holder": getattr(holder, "name", None),
-            })
+            }
+            # C6：蜕变为【痴迷】时定型瞬间丢弃的其他遗物（待落地为世界地点）。
+            discarded = getattr(item, "_obsession_discarded", None) or []
+            if discarded:
+                log["discarded_relics"] = [getattr(d, "name", "") for d in discarded]
+            logs.append(log)
     return logs
 
 
@@ -2867,20 +2939,93 @@ class GameState:
         """本局玩家当前生效中的遗物种名集合。"""
         return {r.name for r in self.relics if getattr(r, "enabled", True)}
 
+    def relic_acquisition_locked(self, holder: Optional[Entity], incoming: Optional[Relic] = None) -> bool:
+        """C6 痴迷锁定：持有者持有【痴迷】遗物期间遗物栏锁定，拦截一切获取。
+
+        锁定完全由「当前持有痴迷遗物」派生：失去持有即解除（可豪夺/转移）。
+        incoming 为正在进入持有栏的那件时按身份排除其自身（获得痴迷本身、
+        或对已持痴迷重复登记不算被拦截）；第二件痴迷同样被拦截。
+        """
+        if holder is None:
+            return False
+        for item, _owner in held_relic_entries_for(self, holder):
+            if item is incoming:
+                continue
+            if getattr(item, "personality", "") == "痴迷":
+                return True
+        return False
+
+    def apply_obsession_exclusivity(self, holder: Entity, keep: Relic) -> list:
+        """C6 痴迷进入持有栏的排他落点：丢弃持有者其他遗物（【偏执】保留）。
+
+        残韵核心不可丢弃（只能经【使用残韵】消费），同样保留。被丢弃者移出
+        持有栏并登记到待落地队列，由 flush_pending_obsession_discards 落地
+        为世界遗物地点（无世界上下文时仅移出）。返回被丢弃的遗物实例列表。
+        """
+        discarded: list = []
+        if holder is None or keep is None:
+            return discarded
+        for item, _owner in held_relic_entries_for(self, holder):
+            if item is keep:
+                continue
+            if getattr(item, "name", "") == RESONANCE_CORE_NAME:
+                continue
+            if getattr(item, "personality", "") == "偏执":
+                continue
+            discarded.append(item)
+        if not discarded:
+            return discarded
+        pending = getattr(self, "_pending_obsession_discards", None)
+        if pending is None:
+            pending = self._pending_obsession_discards = []
+        for item in discarded:
+            self.discard_held_relic(holder, item)
+            pending.append((getattr(holder, "runtime_id", "") or "", item))
+        return discarded
+
+    def flush_pending_obsession_discards(self, world=None) -> int:
+        """把排他丢弃登记的遗物落地为世界遗物地点（无世界时仅登记、清空队列）。
+
+        由 GameEngine 行动收口在成功路径调用（此时世界行动已把
+        state.world_state 落盘，按最新字典解析不会被覆盖）；失败回滚路径
+        直接清空队列（见 api.py 回滚点）。
+        """
+        pending = getattr(self, "_pending_obsession_discards", None)
+        if not pending:
+            return 0
+        self._pending_obsession_discards = []
+        held_ids = {id(item) for _holder, item in iter_held_relic_pairs(self)}
+        landed = 0
+        for owner_id, item in pending:
+            if id(item) in held_ids:
+                continue  # 已回滚/重新持有：不是丢弃态，不重复落地
+            if land_discarded_relic_to_world(self, owner_id, item, world=world) is not None:
+                landed += 1
+        return landed
+
     def note_relic_gained(self, relic: Relic, initial: bool = False,
-                          holder: Optional[Entity] = None) -> None:
+                          holder: Optional[Entity] = None) -> bool:
         """合法获得遗物的统一归口：默认启用（2026-12-10：启用槽上限已删除）。
 
         性格来源规则：开局（含开局发现）与初始/血统 trait 传 initial=True 保持原性格（默认 ""）；
         其余局内新获得在未带性格时获得「猜疑」（不覆盖已有性格）；「否认」立即按身份销毁。
+
+        C6 痴迷锁定经此兜底：持有者已持有【痴迷】遗物时，任何新获得的
+        遗物在归口处按身份回滚移出持有栏并返回 False（玩家侧正式路径另有
+        事前门禁给出明确失败）。残韵核心是系统计数件，不受锁定拦截。
         """
         relic.enabled = True
         if holder is None:
             holder = find_relic_holder(self, relic) or self.player
+        if (getattr(relic, "name", "") != RESONANCE_CORE_NAME
+                and self.relic_acquisition_locked(holder, incoming=relic)):
+            self.discard_held_relic(holder, relic)
+            return False
         if not initial and not getattr(relic, "personality", ""):
             relic.personality = RELIC_SUSPECT
             relic.personality_battles = 0
         apply_relic_personality(relic, holder=holder, state=self)
+        return True
 
     # 2026-12-10 裁定：删除 enforce_enabled_relic_limit（启用槽上限全套删除）。
 
