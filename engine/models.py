@@ -1306,11 +1306,6 @@ class Entity:
     # 只统计"本场实际参战且[战终]仍存活"的场次：待命未上场不计，阵亡清零不计。
     survived_battles_as_employee: int = 0
 
-    # 撤退（任意[朋友]/[员工]即将受到足以使当前命零的伤害时自动触发）：
-    # 保留当前生命，不再计入本场战斗(get_all_player_side排除)，无法再次加入本场战斗；
-    # 但未死亡，[战终]后随存活[朋友]/[员工]一同留存，下一场重置为False可正常参战。
-    has_retreated: bool = False
-
     # 血誓戒：本回合是否已经触发过"首次主动支付生命"奖励（回始归零）
     blood_oath_used_this_round: bool = False
     # [战始]时的血限快照，用于击杀属性点按战始血限结算（增殖等战斗中改变血限不影响此值）
@@ -2203,7 +2198,6 @@ class Entity:
             "is_departed": self.is_departed,
             "departure_reason": self.departure_reason,
             "is_deployed": self.is_deployed,
-            "has_retreated": self.has_retreated,
             "battle_start_blood_limit": self.battle_start_blood_limit,
             "deployed_at_round": self.deployed_at_round,
             "attribute_points": self.attribute_points,
@@ -2502,8 +2496,6 @@ class GameState:
 
     # 雇佣后"发现并选择一种转化道纹"：{员工名: [3个候选道纹名]}，未选择前该员工暂不持有转化道纹
     pending_daowen_choices: dict[str, list[str]] = field(default_factory=dict)
-    # 学习获得但尚未分配的普通道纹；可留存，等未来结识朋友后再分配。
-    pending_learned_daowen: list[str] = field(default_factory=list)
 
     # 事件登记的"下一场战斗额外出现的怪物"（如龙心谷"追求者·拿走口粮"），[战始]出怪时读取并额外加入
     forced_monsters_next_battle: list[dict] = field(default_factory=list)
@@ -3191,7 +3183,6 @@ class GameState:
             "is_blacklisted": self.is_blacklisted,
             "pending_wage_decisions": self.pending_wage_decisions,
             "pending_daowen_choices": self.pending_daowen_choices,
-            "pending_learned_daowen": list(getattr(self, "pending_learned_daowen", [])),
             "pending_relic_choices": list(self.pending_relic_choices),
             "pending_relic_source": self.pending_relic_source,
             "pending_relic_discovery_rounds": int(
@@ -3295,20 +3286,20 @@ class GameState:
         entity._delayed_by_seal = False
 
     def get_all_player_side(self) -> list[Entity]:
-        """获取己方所有实体（[员工]需 is_deployed=True 才计入战场；已【撤退】者不再计入本场战斗）
+        """获取己方所有实体（[员工]需 is_deployed=True 才计入战场；已死亡者不再计入本场战斗）
 
         被【封印】暂离者不计入——它不在场上，也就吃不到[回始]/[回终]的持续结算。
         """
         entities = []
         if self.player and self.player.is_alive and not self.is_sealed_away(self.player):
             entities.append(self.player)
-        entities.extend(f for f in self.friends if f.is_alive and not f.has_retreated
+        entities.extend(f for f in self.friends if f.is_alive
                         and not self.is_sealed_away(f)
                         and (not getattr(f, "is_created_being", False)
                              or getattr(f, "is_summoned", False)))
-        entities.extend(e for e in self.employees if e.is_alive and e.is_deployed and not e.has_retreated
+        entities.extend(e for e in self.employees if e.is_alive and e.is_deployed
                         and not self.is_sealed_away(e))
-        entities.extend(t for t in self.temp_friends if t.is_alive and not t.has_retreated
+        entities.extend(t for t in self.temp_friends if t.is_alive
                         and not self.is_sealed_away(t))
         return entities
     

@@ -212,7 +212,7 @@ class CombatHandlersMixin:
         for prefix, entities in (("friend", self.state.friends),
                                  ("employee", self.state.employees)):
             for index, ally in enumerate(entities):
-                if not ally.is_alive or ally.has_retreated:
+                if not ally.is_alive:
                     continue
                 if prefix == "employee" and not ally.is_deployed:
                     continue
@@ -297,8 +297,6 @@ class CombatHandlersMixin:
             return {"success": False, "error": "ally_ref必须指向一名存活[朋友]/[员工]"}
         if ally.entity_type not in ("朋友", "员工"):
             return {"success": False, "error": "只有[朋友]/[员工]可被语言命令"}
-        if ally.has_retreated:
-            return {"success": False, "error": f"{ally.name}已撤退"}
 
         # ---- 护卫指令：无消耗强制挡伤（对盟友施加背负标记，复用重定向逻辑） ----
         for verb in self._ALLY_GUARD_VERBS:
@@ -1042,10 +1040,6 @@ class CombatHandlersMixin:
             if emp.is_alive and not emp.is_debt_bound:
                 emp.is_deployed = False
                 emp.deployed_at_round = 0
-
-        # 撤退：仅"无法再次加入本场战斗"，战终后重置，可正常参加下一场
-        for ally in self.state.friends + self.state.employees + self.state.temp_friends:
-            ally.has_retreated = False
 
         # 旧伙伴成长只修改已退役的攻击面板，不再结算或迁移。
         grown = []

@@ -1279,7 +1279,7 @@ def _passive_holders(combat, spec: dict, context_target) -> list:
     for e in pool:
         if e is None or not getattr(e, "is_alive", True):
             continue
-        if getattr(e, "is_departed", False) or getattr(e, "has_retreated", False):
+        if getattr(e, "is_departed", False):
             continue
         if checker is not None and not checker(e, name):
             continue

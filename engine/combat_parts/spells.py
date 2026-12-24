@@ -812,9 +812,9 @@ class SpellReactionMixin:
 
         返回 (early: StepResult|None, trigger_logs: list[dict])。
         """
-        if self.state.is_sealed_away(caster) or caster.is_departed or caster.has_retreated:
+        if self.state.is_sealed_away(caster) or caster.is_departed:
             return StepResult(status=StepStatus.INTERRUPTED,daowen=daowen,x=x,
-                reason=InterruptReason.CASTER_UNAVAILABLE,detail="施法者已暂离、离场或撤退"),[]
+                reason=InterruptReason.CASTER_UNAVAILABLE,detail="施法者已暂离或离场"),[]
         if caster.innate_daowen_blocked_by_shufu(daowen):
             return StepResult(
                 status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
@@ -885,7 +885,7 @@ class SpellReactionMixin:
                 reason=InterruptReason.CASTER_DEAD,
                 detail=f"{caster.name}发动道纹前被反应法术命零",
                 trigger_spell_logs=logs), logs
-        if self.state.is_sealed_away(caster) or caster.is_departed or caster.has_retreated:
+        if self.state.is_sealed_away(caster) or caster.is_departed:
             return StepResult(
                 status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
                 target_name=getattr(target, "name", ""),

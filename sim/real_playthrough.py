@@ -137,16 +137,16 @@ def player_turn(engine, ai, rec, rnd):
         return
     # test-driver flow: deploy + command employees/friends (TacticalAI has no ally logic)
     for i, emp in enumerate(engine.state.employees):
-        if emp.is_alive and not emp.is_deployed and not emp.has_retreated:
+        if emp.is_alive and not emp.is_deployed:
             r = engine.execute_action("deploy_employee", {"employee_ref": "employee:%d" % i})
             dlog(rec, "r%d:deploy_emp%d" % (rnd, i), r.get("success"))
     for i, emp in enumerate(engine.state.employees):
-        if emp.is_alive and emp.is_deployed and not emp.has_retreated:
+        if emp.is_alive and emp.is_deployed:
             r = engine.execute_action("command_ally", {
                 "ally_ref": "employee:%d" % i, "instruction": "\u653b\u51fb"})
             dlog(rec, "r%d:cmd_emp%d" % (rnd, i), r.get("success"))
     for i, fr in enumerate(engine.state.friends):
-        if fr.is_alive and not fr.has_retreated:
+        if fr.is_alive:
             r = engine.execute_action("command_ally", {
                 "ally_ref": "friend:%d" % i, "instruction": "\u653b\u51fb"})
             dlog(rec, "r%d:cmd_friend%d" % (rnd, i), r.get("success"))

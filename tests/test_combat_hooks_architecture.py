@@ -152,7 +152,7 @@ def test_damage_redirection_and_mitigation_hooks():
     # 它清的是目标侧的「被背负」标记，背负者自身的「背负」状态按到期清理，不在此摘。
     assert not hasattr(bearer, "_beifu_target")
 
-    # 2. 撤退保护
+    # 2. 负岳碑未声明时不拦截（撤退机制已删除，2026-12-24）：返回 None，伤害照常落地
     friend = Entity(name="小跟班", blood_limit=20, current_hp=5, entity_type="朋友")
     class MockCombat:
         def __init__(self):
@@ -165,8 +165,5 @@ def test_damage_redirection_and_mitigation_hooks():
             return {"friend:0": friend}
     mock_c = MockCombat()
     mit_res = manager.apply_mitigation(friend, 15, "普通", mock_c)
-    assert mit_res is not None
-    assert mit_res["retreated"] is True
-    assert friend.has_retreated is True
-    assert friend.current_hp == 5, "撤退后生命完好保留"
+    assert mit_res is None
 

@@ -467,7 +467,7 @@ class TacticalAI:
         else:
             kind = "tactician"   # 其余无面板位移的战术牌
         # dmg 口径：事件流 raw_damage（未扣盾），与上面的 kind 判定同源同口径。
-        # 取 max 而非直接替换：撤退/断尾求生/爆裂压制等路径不发 damage_applied
+        # 取 max 而非直接替换：负岳碑/断尾求生/爆裂压制等路径不发 damage_applied
         # 事件（面板位移亦为 0），保持这些情形 dmg=0 的旧行为不变。
         # heal 同理带意图口径：满血时 hp 位移为 0，但引擎仍发 heal_applied
         # 事件（含 actual_heal=0/overheal>0）——意图才是这张牌的「真脸」。
@@ -1207,9 +1207,9 @@ class TacticalAI:
 
     def _allies(self) -> list:
         out = [e for e in self.engine.state.friends
-               if e.is_alive and not e.has_retreated]
+               if e.is_alive]
         out += [e for e in self.engine.state.employees
-                if e.is_alive and not e.has_retreated and e.is_deployed]
+                if e.is_alive and e.is_deployed]
         return out
 
     def _best_attack_ally(self):

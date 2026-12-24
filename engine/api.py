@@ -1458,7 +1458,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         ],
         "龙心谷": [
             ("共心环", "[战始]，选择自身拥有的一枚【××龙心】；本场战斗中，自身、[朋友]与[员工]均可消耗该龙心耐久，抵消同类型代价"),
-            ("负岳碑", "当任意[朋友]或[员工]即将触发【撤退】时，可以支付生命20，抵消本次伤害并取消本次【撤退】"),
+            ("负岳碑", "当任意[朋友]或[员工]即将命零时，可以支付血限10，抵消本次伤害"),
             ("真龙之心", "你每实际支付1点数值型【代价】记1点代价累积；每满12点，获得1件未持有的龙族遗物"),
         ],
     }
@@ -2594,10 +2594,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
         扣 1 次；步骤道纹自身声明了更多出手（【聚能】2X）时一次付清。
         """
-        if (not actor.is_alive or actor.has_retreated
+        if (not actor.is_alive
                 or self.state.is_sealed_away(actor)):
             return {"reason": InterruptReason.CASTER_UNAVAILABLE.value,
-                    "detail": f"{actor.name}已死亡、撤退或暂离，后续步骤中断"}
+                    "detail": f"{actor.name}已死亡或暂离，后续步骤中断"}
         cost = self._spell_step_action_cost(actor, _step, _index, step_x)
         if cost > 1:
             error = self._consume_actions_or_error(
@@ -2742,7 +2742,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         actor_ref = params.get("actor_ref", "player:0")
         refs = self.combat._combat_entity_refs()
         actor = refs.get(actor_ref)
-        if actor is None or not actor.is_alive or actor.has_retreated:
+        if actor is None or not actor.is_alive:
             return {"success": False, "error": "actor_ref不是当前存活行动者"}
         if self.state.phase != GamePhase.IN_COMBAT.value:
             return {"success": False, "error": "瞬发法术只能在战斗中施放"}
@@ -2832,10 +2832,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             # 协力法术：每格出手已由填入者支付；这里只校验施法者仍在场上，
             # 不再消耗任何人的出手。
             def _coop_step_payment(caster, _step, _index):
-                if (not caster.is_alive or caster.has_retreated
+                if (not caster.is_alive
                         or self.state.is_sealed_away(caster)):
                     return {"reason": InterruptReason.CASTER_UNAVAILABLE.value,
-                            "detail": f"{caster.name}已死亡、撤退或暂离，后续步骤中断"}
+                            "detail": f"{caster.name}已死亡或暂离，后续步骤中断"}
                 return None
             execution.before_step = (
                 lambda step, index: _coop_step_payment(execution.caster, step, index))
@@ -2920,7 +2920,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         return self.combat._escape_blocked_reason()
 
     def _force_disengage(self, *, reason: str) -> dict:
-        """强制脱战（清理口径 = 原买路财撤退，不改语义）。
+        """强制脱战（清理动作统一经此入口）。
 
         调用方只剩两类：玩家发动【逃离】道纹且层数达标，以及
         【血翼／烬翼·立刻逃跑】的遗物效果。旧的独立「逃跑」行动入口已删除
@@ -2939,8 +2939,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             if emp.is_alive and not emp.is_debt_bound:
                 emp.is_deployed = False
                 emp.deployed_at_round = 0
-        for ally in self.state.friends + self.state.employees:
-            ally.has_retreated = False
         self.state.phase = "pre_battle"
         # 脱战是本场战斗的**终点**：把战斗子阶段一并归零。否则调用方会看到
         # 「pre_battle + await_round_end」这种不存在的组合，继续交 round_end

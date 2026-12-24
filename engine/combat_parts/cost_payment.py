@@ -55,7 +55,7 @@ class CostPaymentMixin:
         return submitted
 
     def caozuo_controller_of(self, entity: Entity) -> Optional[Entity]:
-        """【操纵】控制者实体；控制者已离场（死亡/暂离/撤退）时返回 None。"""
+        """【操纵】控制者实体；控制者已离场（死亡/暂离）时返回 None。"""
         ref = self.caozuo_controller_ref(entity)
         if not ref:
             return None
@@ -583,7 +583,7 @@ class CostPaymentMixin:
     ]
 
     def _living_allies_of(self, entity: Entity) -> list[Entity]:
-        """返回与 entity 同阵营、存活、且不是 entity 自身、且未撤退的实体列表。
+        """返回与 entity 同阵营、存活、且不是 entity 自身的实体列表。
         用于判定【迷失】时是否有队友——有队友则变身，无队友则命零。
         """
         if not self.state or not self.state.player:
@@ -595,7 +595,7 @@ class CostPaymentMixin:
                     getattr(self.state, "employees", []) or [],
                     getattr(self.state, "temp_friends", []) or []):
             for e in lst:
-                if e is entity or not e.is_alive or getattr(e, "has_retreated", False):
+                if e is entity or not e.is_alive:
                     continue
                 if getattr(e, "is_deployed", True) is False:
                     continue
@@ -603,7 +603,7 @@ class CostPaymentMixin:
         # 敌对阵营里如果存在与 entity 同阵营的轮回者（罕见：如被封印/策反的轮回者），也算队友
         if self.state.on_enemy_side(entity):
             for e in getattr(self.state, "enemies", []) or []:
-                if e is entity or not e.is_alive or getattr(e, "has_retreated", False):
+                if e is entity or not e.is_alive:
                     continue
                 if self.state.on_enemy_side(e):
                     pool.append(e)
@@ -668,7 +668,7 @@ class CostPaymentMixin:
         entity.entity_type = "怪物"
         entity.is_monster_transform = True
         # 重置一些会干扰"作为怪物重新激活"的临时状态
-        entity.has_retreated = False
+        # (原撤退重置已随撤退机制删除)
         entity.is_deployed = True
         # 加入敌方；如果 entity 原是玩家本人，不应让 state.player 指向一个敌方怪物，
         # 这里保留引用但在 on_player_side 判定中会按 entity_type==怪物返回 False。

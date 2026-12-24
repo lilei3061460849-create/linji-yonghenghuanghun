@@ -145,9 +145,9 @@ def test_jiaohhei_non_monster_death_no_trigger():
     friend = Entity("F", "朋友", blood_limit=10, current_hp=10)
     state2.friends = [friend]
     _kill_by_damage(combat2, friend, player2)
-    # 朋友受致命伤 → 撤退保护（不死亡、无 ENTITY_DIED）
-    assert friend.has_retreated is True and friend.is_alive is True
-    assert player2.current_mana == 0, "未发生死亡 → 不触发"
+    # 朋友受致命伤 → 正常命零（撤退已删除）；浇黑墨只对怪物死亡触发，朋友死亡不触发
+    assert friend.is_alive is False
+    assert player2.current_mana == 0, "非怪物死亡不触发浇黑墨"
 
 
 def test_jiaohhei_bleed_death_but_mutation_does_not_kill():

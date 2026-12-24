@@ -552,7 +552,7 @@ class DamageDeathMixin:
         返回本次调用是否判定了死亡（已死者返回 False，保持幂等）。
 
         注意：本方法只负责“判定 + 通知”，不做任何濒死保护——
-        濒死/保护（撤退、负岳碑、断尾求生）在伤害管线更早的 mitigation 阶段完成，
+        濒死/保护（负岳碑、断尾求生）在伤害管线更早的 mitigation 阶段完成，
         走到这里说明保护已经没有拦住。
         """
         with resolution_frame(self, KIND_DEATH, "命零",
@@ -1006,7 +1006,7 @@ class DamageDeathMixin:
                 and hasattr(source, "has_status") and source.has_status("贯穿")):
             apply_type = "无视格挡"
 
-        # 4. 濒死伤害拦截与保护 (撤退 / 负岳碑 / 断尾求生)。保护需要看到
+        # 4. 濒死伤害拦截与保护 (负岳碑 / 断尾求生)。保护需要看到
         # 真正会落地的数值，故在不修改实体的前提下预演一次「格挡→持续状态
         # X 排序」；真实扣血时 take_damage 会按同一函数再结算一次。
         shield_before_preview = getattr(target, "shield", 0)
@@ -1065,7 +1065,7 @@ class DamageDeathMixin:
             return self._attach_damage_context(mitigation, damage_ctx, legacy_ctx)
 
         # 2026-10-14 审计F4：【替死鬼】——玩家即将受到致死伤时，将其转移给攻击者。
-        # 位置在濒死保护之后：已有保护（撤退/负岳碑/断尾求生）优先，替死鬼是最后兜底。
+        # 位置在濒死保护之后：已有保护（负岳碑/断尾求生）优先，替死鬼是最后兜底。
         # 致死按预演落地值判定（与保护钩子同一份预演）；转移量=预演落地值，
         # 攻击者侧重新走完整管线（其格挡/保护照常生效）；转移伤害 subtype 不再是
         # attack（不触发攻击者【千荆甲】反噬，避免 A→B→A 循环）。

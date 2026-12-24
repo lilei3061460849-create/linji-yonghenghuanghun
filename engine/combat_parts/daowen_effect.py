@@ -2187,10 +2187,10 @@ class DaowenEffectMixin:
             # 造物、敌对轮回者，以及施法者自己（延后 X 回合再入场）。
             # 校验随之放开：只要"还活着、还在场上、没处于暂离中"即可，
             # 不再要求 entity_type == "怪物"，也不再要求属于 enemies。
-            # 但明确不允许封印已经永久离场/撤退的单位（那不是"暂离"的对象）。
+            # 但明确不允许封印已经永久离场（is_departed）的单位（那不是"暂离"的对象）。
             if target is None or not target.is_alive:
                 raise ValueError("【封印】的目标必须仍存活")
-            if target.is_departed or target.has_retreated:
+            if target.is_departed:
                 raise ValueError(f"【封印】的目标{target.name}已永久离场，不是暂离的对象")
             if self.state.is_sealed_away(target):
                 raise ValueError(f"【封印】的目标{target.name}已处于暂离中")

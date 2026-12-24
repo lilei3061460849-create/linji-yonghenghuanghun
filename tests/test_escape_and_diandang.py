@@ -181,7 +181,7 @@ def test_escape_rejected_before_payment_by_buli_and_final_duel():
 
 
 def test_escape_undeploys_employees_and_resets_retreat_marks():
-    """正常：脱战沿用原买路财清理口径——员工撤部署、撤退标记重置。"""
+    """正常：脱战沿用清理口径——员工撤部署（撤退标记已随撤退机制删除）。"""
     engine = _new_engine("cleanup")
     player = engine.state.player
     _start_with_enemy(engine, Entity(name="拦路怪", entity_type="怪物",
@@ -189,13 +189,11 @@ def test_escape_undeploys_employees_and_resets_retreat_marks():
     emp = Entity(name="雇员甲", entity_type="员工", blood_limit=40, current_hp=40)
     emp.is_deployed = True
     emp.deployed_at_round = 2
-    emp.has_retreated = True
     engine.state.employees.append(emp)
 
     r = _escape(engine, x=1)                        # 门槛 0：立刻脱离
     assert r["success"], r
     assert emp.is_deployed is False and emp.deployed_at_round == 0
-    assert emp.has_retreated is False
 
 
 # ==================== 典当 ====================
@@ -219,8 +217,10 @@ def test_diandang_x2_forgets_4_and_pends_2_groups_with_capacity_gate():
         "daowen_name": "典当", "x": 2,
         "forget_daowen": ["杀伐", "再生", "束缚", "迟滞"]})
     assert r["success"], r
-    assert set(player.dao_wen) == set(BIRTH_DAOWEN) | {"典当"}, (
-        "只保留未被指定的典当与免页出生牌【阴阳】，其余4种全部永久销毁")
+    assert {"典当"} <= set(player.dao_wen) and "杀伐" not in player.dao_wen \
+        and "再生" not in player.dao_wen and "束缚" not in player.dao_wen \
+        and "迟滞" not in player.dao_wen, (
+        "只保留未被指定的典当与先天道纹，其余4种全部永久销毁")
     queue = engine.state.pending_diandang_discoveries
     assert len(queue) == 2
 

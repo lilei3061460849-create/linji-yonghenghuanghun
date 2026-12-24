@@ -47,7 +47,7 @@ class DaowenHandlersMixin:
         # 是直取单字段，不过 _combat_entity_refs，必须在这里单独挡一道）。
         if self.state.is_sealed_away(actor):
             return {"success": False, "error": f"{actor.name}正处于【封印】暂离，不能发动道纹"}
-        if actor is None or not actor.is_alive or actor.has_retreated:
+        if actor is None or not actor.is_alive:
             return {"success": False, "error": "actor_ref不是当前存活行动者"}
         if actor is self.state.player:
             pass

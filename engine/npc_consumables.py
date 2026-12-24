@@ -447,7 +447,7 @@ def auto_use_consumables(combat, actor, opponents=None, *, submitter_ref: str = 
     """
     state = combat.state
     if (actor is None or actor is state.player or not actor.is_alive
-            or actor.is_departed or actor.has_retreated or state.is_sealed_away(actor)):
+            or actor.is_departed or state.is_sealed_away(actor)):
         return []
     if opponents is None:
         if actor not in state.get_all_player_side() + state.get_all_enemy_side():

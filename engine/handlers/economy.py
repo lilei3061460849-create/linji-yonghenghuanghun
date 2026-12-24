@@ -27,8 +27,6 @@ def handle_deploy_employee(engine: Any, params: Dict[str, Any]) -> Dict[str, Any
     name = emp.name
     if emp.is_debt_bound:
         return {"success": False, "error": f"{name}属于还债转化员工，已自动参战，无需派遣"}
-    if emp.has_retreated:
-        return {"success": False, "error": f"{name}本场已【撤退】，无法再次加入本场战斗"}
     if emp.is_deployed:
         return {"success": False, "error": f"{name}已在场，无需重复派遣"}
     if not engine.state.player:

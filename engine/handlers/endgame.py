@@ -231,7 +231,7 @@ class EndgameHandlersMixin:
 
     @ACTION_REGISTRY.action("declare_fuyuebei_toll", group="endgame")
     def _action_declare_fuyuebei_toll(self, params: dict) -> dict:
-        """负岳碑(龙心谷终音)：预先声明"下次该[朋友]/[员工]即将撤退时，改为玩家支付生命20取消撤退与本次伤害" """
+        """负岳碑(龙心谷终音)：预先声明"下次该[朋友]/[员工]即将命零时，声明者支付血限10抵消本次伤害" """
         if "负岳碑" not in self.state.artifacts_owned:
             return {"success": False, "error": "没有负岳碑"}
         ally = self.combat._combat_entity_refs().get(params.get("target_ref", ""))
@@ -240,7 +240,7 @@ class EndgameHandlersMixin:
         target_ref = params["target_ref"]
         cost_share_ref = params.get("cost_share_target_ref", "")
         self.combat.validate_numeric_cost(
-            self.state.player, "生命", 20, cost_share_ref)
+            self.state.player, "血限", 10, cost_share_ref)
         if target_ref not in self.state.fuyuebei_declared:
             self.state.fuyuebei_declared.append(target_ref)
         self.state.event_modifiers.setdefault("fuyuebei_cost_share_refs", {})[target_ref] = cost_share_ref

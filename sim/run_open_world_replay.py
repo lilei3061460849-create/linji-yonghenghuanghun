@@ -209,8 +209,9 @@ def _setup_player(engine: GameEngine, *, region: str = "罪孽都市",
     resonance = call(engine, "setup_choose_resonance", {"resonance_type": "转换"})
     region_result = call(engine, "setup_choose_region", {"region": region})
 
-    # 局外【学习】仅限尚未持有的先天道纹（tier1 0属性点，各占1页）。
-    # 优先学【召唤】（造物协同）与【聚能】（法力补给），严格按真实 gate 判定。
+    # 局外【学习】已整条删除（2026-12-24）：本回放如实尝试并记录未成功，不伪造学习成功。
+    # 成长改由 setup_choose_resonance（残韵核心）/典当；出生随机先天中【召唤】/【聚能】
+    # 仍可经同一尝试被记录为 kind=daowen 且 success=False（无引擎入口）。
     growth_actions = []
     learn_order = [n for n in ("召唤", "聚能", "传送", "明灭")
                    if n in innate_learnable_pool(owned_daowen=engine.state.player.dao_wen)]

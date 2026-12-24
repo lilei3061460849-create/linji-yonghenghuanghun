@@ -525,8 +525,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             if emp.is_alive and not emp.is_debt_bound:
                 emp.is_deployed = False
                 emp.deployed_at_round = 0
-        for ally in self.state.friends + self.state.employees:
-            ally.has_retreated = False
         self.state.phase = "pre_battle"
         self.state.combat_subphase = ""
         note = (f"本场战斗结束（脱战）；本场已命零怪物结算属性点奖励{reward_total}"
@@ -705,7 +703,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         if (actor is None or not getattr(actor, "is_alive", True)
                 or (getattr(actor, "is_departed", False)
                     and not self._is_active_debt_bound_employee(actor))
-                or getattr(actor, "has_retreated", False)
+
                 or self.state.is_sealed_away(actor)):
             result["blocked_by"] = "actor_unavailable"
             result["reason"] = "actor_unavailable"
@@ -713,7 +711,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         if (target is None or not getattr(target, "is_alive", True)
                 or (getattr(target, "is_departed", False)
                     and not self._is_active_debt_bound_employee(target))
-                or getattr(target, "has_retreated", False)
+
                 or self.is_redemption_pending(target)):
             result["blocked_by"] = "target_unavailable"
             result["reason"] = "target_unavailable"
@@ -959,7 +957,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             if id(entity) in seen:
                 continue
             seen.add(id(entity))
-            if (not entity.is_alive or getattr(entity, "has_retreated", False)
+            if (not entity.is_alive
                     or not getattr(entity, "in_combat", True)
                     or self.state.is_sealed_away(entity)):
                 continue
@@ -1279,9 +1277,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             result["hp_lost"] = damage_result["actual_damage"]
             result["target_died"] = damage_result["died"]
             result["target_hp_after"] = damage_result["hp_after"]
-            # 撤退：朋友/员工即将命零时自动撤退（伤害清零、保留生命、退出本场），透传给战报渲染
-            if damage_result.get("retreated"):
-                result["retreated"] = True
             if damage_result["actual_damage"] > 0:
                 attacker.damage_dealt_this_round += damage_result["actual_damage"]
             if "split" in damage_result:
@@ -1414,7 +1409,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         return self.can_act(entity)
 
     def side_can_act(self, side: str) -> bool:
-        """该侧是否还有未用完的出手预算（存活且未撤退；get_all_* 已排除死者/撤退者）。
+        """该侧是否还有未用完的出手预算（存活；get_all_* 已排除死者）。
 
         交替出手与回始初始优先权共用本判定，避免两套口径互相矛盾。
         怪物同样按 `single_round_action_count` 计入预算（与出手门禁同一口径）。
@@ -1426,7 +1421,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         # 通用规则：旁观者（`in_combat=False`）不在场上，不产生出手权。
         # 养蛊场的观众就是这样一个实体，因此不需要任何模式开关。
         return any(
-            e.is_alive and not getattr(e, "has_retreated", False)
+            e.is_alive
             and getattr(e, "in_combat", True)
             and e.actions_used_this_round < self.single_round_action_count(e)
             and self.entity_can_take_active_action(e)
@@ -1451,7 +1446,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                       else self._duel_priority_key_of(player))
         enemy_keys = [self._duel_priority_key_of(e) for e in self.state.enemies
                       if e is not None and e.is_alive
-                      and not getattr(e, "has_retreated", False)]
+]
         enemy_key = max(enemy_keys) if enemy_keys else None
         if player_key is None and enemy_key is None:
             return "player_side"
@@ -2215,7 +2210,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             logs.extend(self._dispatch_phase(Phase.BATTLE_END, target=player))
         return logs
 
-    # 【买路财】遗物删除；撤退现由【逃离】道纹独占（2026-12-07 用户裁定：
+    # 【买路财】遗物删除（2026-12-07 用户裁定：
     # 旧的独立「逃跑」行动 declare_escape 整体删除，见 handlers/combat.py 的注记）。
     # 原 buyaicai_escape_cost
     # 与 api._action_retreat_via_toll 一并移除。

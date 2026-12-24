@@ -92,7 +92,7 @@ class MonsterPhaseMixin:
             ("enemy", self.state.enemies),
         ):
             for i, entity in enumerate(entities):
-                if not entity.is_alive or entity.has_retreated:
+                if not entity.is_alive:
                     continue
                 if prefix == "employee" and not entity.is_deployed:
                     continue
@@ -643,7 +643,7 @@ class MonsterPhaseMixin:
                 monster, trigger_choices, refs, selection_sequence=selection_sequence,
                 selection_result=event)
             if (not monster.is_alive or self.state.is_sealed_away(monster)
-                    or monster.is_departed or monster.has_retreated):
+                    or monster.is_departed):
                 trigger_state["interrupted"] = True
                 return False
             return True
