@@ -74,7 +74,7 @@ def growth_error(state, before):
         old_keys = before.get(actor_id, (None, set()))[1]
         if len(keys) > entity.load_capacity and len(keys) > len(old_keys):
             return (f"【{entity.name}】死者之页承载不足：共{entity.load_capacity}张，"
-                    f"本次将占用{len(keys)}页（普通资源每种1页，未入幡妖怪每只5页）；"
+                    f"本次将占用{len(keys)}页（后天道纹每种1页、遗物每件1页，未入幡妖怪每只5页）；"
                     "未获得，原行动已回滚")
     return None
 
