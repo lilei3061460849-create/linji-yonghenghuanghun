@@ -741,8 +741,8 @@ class DaoWenEngine:
           * 名称：原【全速】改名为【破碎】（旧名的「攻击次数＝速限」效果整体废止）。
             原【全速】所在的通用四面体三位置随名称一起撤销，等待用户后续补位；
             当前占用通用四面体一的【庇护】原位置（庇护升为先天道纹而离场）。
-          * 支付：法力X。原条文是「冷却X」，但冷却类道纹受 X≤1 约束，
-            而新效果要能按 X=3 结算，故用户裁定改为法力X。
+          * 支付：法力X。原条文是「冷却X」；现行冷却数额≤法限（B5），
+            本效果要能按 X=3 结算（不限于低法限发动者），故用户裁定改为法力X。
           * 效果：每次伤害**额外复制X次**，复制份与原伤害数值完全相同——
             不重新计算来源、法力、攻击段数或任何伤害修正；过一次护盾/减伤的是
             原件，复制份按固定值直接扣生命（`_apply_posui_copy`）。
@@ -1662,13 +1662,14 @@ class DaoWenEngine:
         result = func(**params)
 
         # 冷却数额上限（B5）：冷却数额≤发动者法限；真理固定冷却2场除外。
-        # 怪物/无本法限者（法限=0）不受此约束——「删怪物准则『冷却代价类 X≤1』特例」
-        # 即解除怪物冷却上限，故此处仅对法限>0（持有法力的玩家/同伴）生效。
+        # 用户裁定（2026-12-25）：怪物不再有特例，与微光者一样有法限/血限面板；
+        # 故本校验对所有发动者统一生效，不按实体类型或法限是否为0豁免。
+        # 法限为0者冷却数额>0即不可发动——无面板法限的构造体不得发动冷却类道纹。
         if (result.get("cost_type") == "冷却" and dao_wen_name != "真理"
                 and caster is not None):
             cooldown_amount = int(result.get("cost", 0) or 0)
             mana_limit = int(getattr(caster, "mana_limit", 0) or 0)
-            if mana_limit > 0 and cooldown_amount > mana_limit:
+            if cooldown_amount > mana_limit:
                 raise ValueError(
                     f"【{dao_wen_name}】冷却数额{cooldown_amount}超过发动者法限{mana_limit}，不能发动")
 

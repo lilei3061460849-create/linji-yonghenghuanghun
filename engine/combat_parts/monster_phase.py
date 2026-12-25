@@ -208,20 +208,10 @@ class MonsterPhaseMixin:
                     # 面板不写死 X 时，X 由发动方自选，
                     # 「上限只受法限或者代价限制」。这里探出可负担上限，
                     # 连 X=1 都付不起 → 本道纹此刻不可发动，prepare 过滤。
-                    # 探测只用 X 取代价类型（冷却与否与 X 无关），X=1 即可
-                    # （波及 X≥2 下限 repealed，X=1 合法，X_MIN 已拔除）。
-                    _probe_x = 1
-                    cooldown_limited = (
-                        DaoWenEngine.resolve(effective_name, _probe_x,
-                                             target=preview_target, caster=monster)
-                        .get("cost_type") == "冷却")
-                    if cooldown_limited:
-                        # 怪物不得把冷却型道纹的 X 调大来延长战斗控制效果。
-                        # 成文（规则正文·怪物准则·共用面板）：怪物使用
-                        # 冷却代价类的道纹 X 值只能≤1，一律按 X=1 结算。
-                        max_x = 1
-                        effective_x = 1
-                    elif getattr(inst, "x_free", False):
+                    # 用户裁定（2026-12-25）：怪物与微光者一样有法限/血限，不再有
+                    # 「冷却代价类 X≤1」特例——冷却数额≤法限由 resolve 统一校验，
+                    # 探针在冷却数额超法限时即停（见 _monster_max_daowen_x）。
+                    if getattr(inst, "x_free", False):
                         max_x = self._monster_max_daowen_x(
                             monster, effective_name, preview_target,
                             hard_cap=len(wave_target_options) if effective_name == "波及" else None)
@@ -232,8 +222,6 @@ class MonsterPhaseMixin:
                             continue
                         effective_x = max_x
                     else:
-                        if cooldown_limited:
-                            effective_x = 1
                         effective_x = inst.x_value
                     # 面板 X 不合法（0/负数）＝这道纹此刻没有可结算的 X：
                     # 不能先把 0 递进 prepare 让 resolve 抛「X必须为正整数」。
@@ -275,8 +263,13 @@ class MonsterPhaseMixin:
                         ]
                         if not legal_targets:
                             continue
-                    preview_calc = DaoWenEngine.resolve(
-                        effective_name, effective_x, target=preview_target, caster=monster)
+                    try:
+                        preview_calc = DaoWenEngine.resolve(
+                            effective_name, effective_x, target=preview_target, caster=monster)
+                    except ValueError:
+                        # 固定面板 X 此刻不可结算（如冷却数额>法限，B5统一校验）：
+                        # 与付不起代价同口径，prepare 过滤该候选，不让整个准备阶段失败。
+                        continue
                     if not self._monster_can_pay_calc_cost(monster, preview_calc):
                         continue
                     wave_effective_x = 0
@@ -445,16 +438,10 @@ class MonsterPhaseMixin:
         # 面板未写死 X（x_free）时，X 由发动方在提交里自选，
         # 「上限只受法限或者代价限制」——这里按 prepare 同一口径重新探一次上限并校验，
         # 防止提交方给出此刻已付不起的 X（资源在 prepare 之后可能已被消耗）。
-        # 探测只用 X 取代价类型（冷却与否与 X 无关），X=1 即可
-        # （波及 X≥2 下限 repealed，X=1 合法，X_MIN 已拔除，
-        #  探测再也不会撞「X=1低于下限」守卫）。
-        _probe_x = 1
-        cooldown_limited = (
-            DaoWenEngine.resolve(effective_name, _probe_x, target=target, caster=monster)
-            .get("cost_type") == "冷却")
-        if cooldown_limited:
-            effective_x = 1  # 怪物冷却代价类道纹 X≤1（规则正文·怪物准则·共用面板）
-        elif getattr(inst, "x_free", False):
+        # 用户裁定（2026-12-25）：怪物与微光者一样有法限/血限，不再有
+        # 「冷却代价类 X≤1」特例——冷却型同样走 x_free 探针/固定面板 X，
+        # 冷却数额≤法限由 resolve 统一校验（B5）。
+        if getattr(inst, "x_free", False):
             submitted_x = choice.get("x")
             # 提交方没有给 X 时**回退到可负担上限**而非报错。
             # sim/ 下有几十处怪物阶段驱动各自拼装提交字典，面板去掉 X 后它们
@@ -825,8 +812,17 @@ class MonsterPhaseMixin:
 
         target, _ = self.resolve_tampered_target(monster, target, effective_name, choice, refs)
         if effective_name == "冰冻":
-            # 怪物冷却型道纹固定X=1；目标0种时prepare不会给出该选项。
-            self.prepare_bingdong(target, 1, choice.get("freeze_daowen"))
+            # 与执行阶段 _resolve_monster_daowen_choice 同一 X 口径校验选择数：
+            # x_free 取提交 X（缺省回退可负担上限），固定面板取面板 X。
+            # 用户裁定（2026-12-25）废止「怪物冷却型固定X=1」；目标0种时
+            # prepare 不会给出该选项。
+            if getattr(inst, "x_free", False):
+                preview_x = choice.get("x")
+                if preview_x is None:
+                    preview_x = self._monster_max_daowen_x(monster, effective_name, target)
+            else:
+                preview_x = inst.x_value
+            self.prepare_bingdong(target, preview_x, choice.get("freeze_daowen"))
         if "dodge" in choice or "dodge_targets" in choice:
             raise ValueError("【闪避】已废止；道纹提交中不得包含dodge字段")
         if effective_name == "波及":
