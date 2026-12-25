@@ -223,12 +223,12 @@ def test_monster_phase_liudong_uses_explicit_destination_and_status():
 
 
 def test_new_sin_city_nodes_fill_existing_loop_slots_without_losing_spur():
-    # 2026-11-02 四面体：罪孽一 曲解 点金⇄假钞；乱葬岗 曲解 待补⇄勾魂、凋零⇄招魂。
+    # 2026-11-02 节点组：罪孽一 曲解 点金⇄假钞；乱葬岗 曲解 待补⇄勾魂、凋零⇄招魂。
     assert ResonanceEngine.find_transformation("假钞", "曲解", "点金") == "点金"
     # 自由链：交易只有反转边（⇄豪夺），转换方向无边（赦免删除后不补位）。
     tx = ResonanceEngine.find_transformation("交易", "转换")
     assert tx is None
     assert ResonanceEngine.find_transformation("点金", "反转", "烁金") == "烁金"
     assert not ResonanceEngine.find_transformation("勾魂", "曲解", "呼唤")
-    assert ResonanceEngine.find_transformation("凋零", "曲解", "立冢") == "立冢"  # 2026-11-08 四面体二
+    assert ResonanceEngine.find_transformation("凋零", "曲解", "立冢") == "立冢"  # 2026-11-08 二组
     assert ResonanceEngine.find_transformation("勾魂", "曲解", "（待补）") is None

@@ -75,7 +75,8 @@ def test_floor_does_not_create_life_or_resurrect_dead_entity():
 
 def test_cancer_departure_is_not_prevented():
     e,p,t=setup('cancer');assert cast(e,t)['success']
-    t.total_healed=2*t.blood_limit
+    # D5：癌变看单次实际生命增加量（last_healed_delta），不看累计 total_healed。
+    t.last_healed_delta=e.combat.cancer_threshold_of(t)
     assert e.combat.check_cancer(t) is not None
     assert t.is_departed and not t.is_alive
 

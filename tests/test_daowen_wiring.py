@@ -348,8 +348,9 @@ def test_zengzhi_grants_temporary_infinite_blood_limit_and_bypasses_cancer():
     heal = engine.state.apply_heal(target, 300)
     assert heal["hp_after"] == 400
     assert target.total_healed == 300
-    assert engine.combat.check_cancer(target) is None
+    # D5：进度分母 ∞、分子为本次单次增量300，须在 check_cancer 消费该增量前读。
     assert "癌变（300/∞）" in target.lethal_progress()
+    assert engine.combat.check_cancer(target) is None
 
     # 回终递减持续时间；到期时撤销无限血限，并将生命封顶到基础血限。
     engine.combat.round_end()

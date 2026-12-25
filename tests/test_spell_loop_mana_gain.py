@@ -274,27 +274,23 @@ def test_loop_is_mana_neutral_across_many_iterations():
     assert player.is_alive
 
 
-def test_cancer_still_caps_the_loop():
-    """癌变是天然闸门：累计回复达2×血限即命零，max_iterations 再大也止步于此。"""
+def test_cumulative_heals_below_single_threshold_do_not_cap_loop():
+    """D5：癌变只看单次实恢——每轮再生实恢16 < ⌈128×80%⌉=103，累计再高也不提前命零。"""
     for max_iterations in (17, 50):
         engine = _engine_with_loop_spell(f"loop_cap_{max_iterations}", hp=40, mana=4)
         player = engine.state.player
         player.mana_limit = 20
         player.current_mana = 4
-        # 测试初值血限128→癌变换算256＝16轮×每轮再生4回16（16²步，每轮16回恰抵燃命4耗16）。
         player.blood_limit = 128
         player.current_hp = 40
-        cap = 2 * player.blood_limit
 
         result = _fire(engine, max_iterations=max_iterations, x=4)
 
-        assert player.total_healed == cap   # 256＝16×16，第16轮再生触发癌变命零
-        assert player.current_hp == 0
-        assert not player.is_alive
-        # 第 16 轮的【燃命】不再结算：循环因施法者命零而中止
+        assert player.total_healed == 16 * max_iterations
+        assert player.current_hp == 35 and player.is_alive
         logs = _spell_logs(result)
-        assert logs[-1]["interrupted"] == "caster_dead"
-        assert len(logs) == 32
+        assert len(logs) == 2 * max_iterations
+        assert logs[-1].get("loop_stop") == "max_iterations"
 
 
 def test_automatic_non_attack_reaction_uses_full_loop_and_no_trigger_action_cost():

@@ -8,13 +8,14 @@
 本文件覆盖：
 1. 回复翻倍（持有者本人；朋友/员工不继承；无遗物者行为与旧口径逐位相同）；
 2. 失去的生命翻倍（伤害/格挡交互、数值型代价【流血】、直接失血、血限与当前生命同时扣减）；
-3. 不再是免疫癌变——持有者照样癌变，且因回复翻倍更快撞上 2×[血限]；
+3. 不再是免疫癌变——持有者照样癌变，且因回复翻倍，单次实恢更容易达到 D5 的⌈血限×80%⌉；
 4. 明确**不**翻倍的两类：血限压顶造成的当前生命下降、把当前生命直接置0的命零类效果；
 5. 失血总账记的是翻倍后的真实失去量（承露盏/「失去生命后」反应据此结算）。
 
 运行：
     .venv/bin/python -m pytest tests/test_first_cup_rework.py -q
 """
+import math
 import os
 import sys
 
@@ -246,7 +247,8 @@ def test_first_cup_no_longer_blocks_cancer():
     """旧「免疫癌变」条款废止：持有者照样癌变（钱袋并入的那条效果已随重做删除）。"""
     engine = _cup_engine("cancer")
     player = engine.state.player
-    player.total_healed = engine.combat.cancer_threshold_of(player)
+    # D5：看单次实际生命增加量 last_healed_delta。
+    player.last_healed_delta = engine.combat.cancer_threshold_of(player)
 
     hit = engine.combat.check_cancer(player)
 
@@ -255,25 +257,25 @@ def test_first_cup_no_longer_blocks_cancer():
 
 
 def test_first_cup_cancer_threshold_is_unchanged():
-    """阈值本身没动：仍是本场累计回复 ≥ 2×[血限]（翻倍来自回复量，不是阈值）。"""
+    """D5：阈值 = ⌈血限×80%⌉，与【第一杯】无关（倍率只放大回复量，不改阈值）。"""
     engine = _cup_engine("cancer_th")
     player = engine.state.player
 
-    assert engine.combat.cancer_threshold_of(player) == player.blood_limit * 2
-    player.total_healed = player.blood_limit * 2 - 1
+    assert engine.combat.cancer_threshold_of(player) == math.ceil(player.blood_limit * 0.8)
+    player.last_healed_delta = engine.combat.cancer_threshold_of(player) - 1
     assert engine.combat.check_cancer(player) is None
 
 
 def test_first_cup_reaches_cancer_twice_as_fast():
-    """回复翻倍 ⇒ 同样的治疗量把持有者更快推到癌变线。"""
+    """回复翻倍 ⇒ 只需治疗量约一半的名义值即可让单次实恢达到 D5 癌变线。"""
     engine = _cup_engine("cancer_fast")
     player = engine.state.player
     player.current_hp = 1
     line = engine.combat.cancer_threshold_of(player)
 
-    engine.state.apply_heal(player, line // 2)      # 翻倍后恰好到线
+    engine.state.apply_heal(player, (line + 1) // 2)      # 名义⌈线/2⌉，翻倍后 ≥ 线
 
-    assert player.total_healed == line
+    assert player.total_healed == (line + 1) // 2 * 2
     assert engine.combat.check_cancer(player) is not None
 
 

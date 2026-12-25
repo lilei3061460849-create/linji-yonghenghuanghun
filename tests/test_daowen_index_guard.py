@@ -34,10 +34,10 @@ def test_daowen_index_is_up_to_date_with_the_engine():
     assert "本索引收录 87 条道纹" in index_text
     # 2026-11-02：龙心谷三纹实装，草案节点清零，索引不再挂「含N种草案」。
     assert "尚未接入运行时的草案节点" not in index_text
-    # 2026-11-02 四面体大改：遗物化占位整批撤销，索引里不应再有「？？」节点。
+    # 2026-11-02 节点组大改：遗物化占位整批撤销，索引里不应再有「？？」节点。
     assert "？？」" not in index_text.replace("`？？`", "")
     assert "（反转）→加害（反向）" not in index_text
-    assert "四面体" in index_text
+    assert "节点组" in index_text
     if not INDEX.exists():
         pytest.skip("全道纹索引.md 不存在")
     proc = subprocess.run(

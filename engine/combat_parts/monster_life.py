@@ -72,7 +72,7 @@ class MonsterLifeMixin:
         return None
     
     # 脱战现在只有一条玩家路径：【逃离】道纹（2026-12-07 用户裁定）。
-    # 旧的独立「逃跑」行动 declare_escape 与它的公式价已整体删除；
+    # 旧的独立「逃跑」行动与其公式价已整体删除；
     # 实现见 engine/combat.py 的 _escape_blocked_reason / _escape_disengage。
     # ========== 进化（原初X，引擎直接结算，无需DM中断） ==========
     
@@ -213,7 +213,7 @@ class MonsterLifeMixin:
         if self.state.suppresses_special_events(entity):
             return None
         # 2026-09-23：【第一杯】重做，旧「持有者免疫癌变」条款废止（原为钱袋并入的效果）。
-        # 现在持有者照样癌变——而且因为「受到的回复翻倍」，累计回复更快撞上 2×血限。
+        # 现在持有者照样癌变——而且因为「受到的回复翻倍」，单次实际生命增加量更快达到 ⌈血限×80%⌉。
         # 新条文只有「受到的[回复]与失去的生命翻倍」，两条倍率的唯一事实源在
         # GameState.heal_multiplier / life_loss_multiplier。
         threshold = self.cancer_threshold_of(entity)

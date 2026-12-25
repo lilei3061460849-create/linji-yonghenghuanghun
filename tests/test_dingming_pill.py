@@ -64,7 +64,7 @@ def test_old_daowen_is_retired_and_slot_cannot_be_obtained():
     assert "固执" not in SHAFA_LOOP_DAOWEN
     with pytest.raises(ValueError, match="未知道纹"):
         DaoWenEngine.resolve("固执", 1)
-    # 2026-11-02 四面体大改：占位节点整批撤销，通用四面体里没有「固执」。
+    # 2026-11-02 节点组大改：占位节点整批撤销，通用节点组里没有「固执」。
     assert all("固执" not in n for n in ResonanceEngine.nodes_of_region("通用"))
 
 

@@ -26,10 +26,10 @@ def test_twisted_tetrahedra_keep_the_deleted_slot_empty():
     assert ("增殖", "反转", "饥饿") in edges
     assert ("增殖", "转换", "扭曲") in edges
     assert ("增殖", "曲解", "坏死") in edges
-    # 删除旧节点后不补位、不重排：两个四面体仍各为4节点、6条既有边。
+    # 删除旧节点后不补位、不重排：两个节点组仍各为4节点、6条既有边。
     for name, tetra in ResonanceEngine.tetrahedra_of_region("扭曲都市").items():
         nodes = {n for src, _r, dst in tetra for n in (src, dst)}
-        assert len(nodes) == 4, f"{name} 不是四面体"
+        assert len(nodes) == 4, f"{name} 不是节点组"
         assert len(tetra) == 6, f"{name} 边数不是6"
         counts = {r: [x for _s, x, _d in tetra].count(r) for r in ("反转", "转换", "曲解")}
         assert counts == {"反转": 2, "转换": 2, "曲解": 2}

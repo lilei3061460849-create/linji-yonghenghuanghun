@@ -126,7 +126,7 @@ def test_no_gouhun_pays_normal_mana_cost():
 # ==================== 3. 残韵：转化只改牌面 ====================
 
 def test_resonance_conversion_uses_new_gouhun_edge():
-    """2026-11-08 四面体一：勾魂的反转出口是【化尸】（反转 化尸⇄勾魂）。
+    """2026-11-08 一组：勾魂的反转出口是【化尸】（反转 化尸⇄勾魂）。
 
     转化只改怪物牌面并授予施法者，不消耗玩家任何资源、不动已转移的道纹。
     """
@@ -158,10 +158,10 @@ def test_resonance_conversion_uses_new_gouhun_edge():
 
 
 def test_resonance_into_former_placeholder_now_grants_yapo():
-    """边界（四面体）：原「必中—转换→？？」空位是真边，不是占位符。
+    """边界（节点组）：原「必中—转换→？？」空位是真边，不是占位符。
 
     2026-11-02 该边由【篡改】补齐；2026-11-07 互换为【封印】；
-    2026-11-08 再次调换后，必中属通用四面体四，转换→【压迫】是真边：
+    2026-11-08 再次调换后，必中属通用四组，转换→【压迫】是真边：
     转化成功、消耗 1 次残韵、双方都拿到真实道纹。
     """
     from engine.api import GameEngine

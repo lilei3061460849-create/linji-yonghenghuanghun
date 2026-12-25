@@ -232,11 +232,10 @@ def _live_spell_choices(engine, actor_ref, target_ref, use, banned=()):
 
 
 def learnable_candidates(region: str = None) -> list:
-    """可经局外【学习】直接获得的道纹候选（2026-12-21 裁定：仅限 5 个非出生先天）。
+    """B8：局外【学习】已删除，先天不可学习，故可学候选为空池（保留签名兼容旧调用）。
 
-    出生只自带【阴阳】（唯一免页出生牌，不可经局外学习获得）；聚能/召唤/传送/明灭/看破
-    各占 1 张死者之页。化力/庇护/格挡/杀伐及全部普通后天（含原衍生 10 牌）均不能经
-    局外【学习】获得。调用方按目标 ``player.dao_wen`` 过滤已持有者。region 参数保留兼容。
+    开局自带【阴阳】并随机得其余5先天中1种；全部先天不占死者之页。
+    后天道纹只经残韵/典当获得。region 参数保留兼容。
     """
     from engine.gamedata import BIRTH_DAOWEN, innate_learnable_pool
     return list(innate_learnable_pool(owned_daowen=set(BIRTH_DAOWEN)))

@@ -2881,7 +2881,7 @@ class GameState:
         """【第一杯】：该实体受到的[回复]倍率（非持有者=1）。
 
         入口唯一：所有回复都经 `apply_heal` → `_apply_heal_inner`，
-        倍率在那里生效，因此累计回复量（癌变阈值）、回复事件与「回复量」本身
+        倍率在那里生效，因此单次回复增量（癌变阈值判定）、回复事件与「回复量」本身
         三者天然一致。
         """
         return self.FIRST_CUP_MULTIPLIER if self.side_has(entity, self.FIRST_CUP) else 1

@@ -13,7 +13,7 @@ from engine.models import Entity, StatusEffect
 from engine.daowen import DaoWenEngine, ResonanceEngine
 from engine.dice import DiceEngine
 from engine.enums import CostType, EntityType
-from engine.gamedata import BIRTH_DAOWEN
+from engine.gamedata import BIRTH_DAOWEN, INNATE_DAOWEN
 from tests.monster_phase_support import resolve_monster_phase
 from tests.setup_support import begin_round, finish_initial_daowen, grant_extra_actions
 import math
@@ -33,7 +33,7 @@ def _choose_region(engine, region):
 
 
 def test_setup():
-    """测试开局流程（2026-12-21）：出生只带【阴阳】→选开局遗物同时获得残韵核心→直接选副本；无初始道纹3选1。"""
+    """测试开局流程：B8 出生带【阴阳】并于开局随机得其余5先天中1种→选开局遗物同时获得残韵核心→直接选副本；无初始道纹3选1。"""
     print("\n=== 测试：开局 ===")
     engine = GameEngine(db_path="/tmp/linji_tests/test_rulings.db", rng_seed=7)
 
@@ -52,8 +52,12 @@ def test_setup():
     assert result["result"]["relic_choices"] == relic_choices
     assert len(relic_choices) == 3 and len(set(relic_choices)) == 3
     assert engine.state.pending_initial_daowen_choices == []
-    assert list(engine.state.player.dao_wen) == list(BIRTH_DAOWEN) == ["阴阳"]
-    print("  ✓ 属性分配正确，出生自带【阴阳】，先列出3件遗物发现候选")
+    # B8：出生牌仍只有【阴阳】，但 setup 已随机授予其余5先天中1种（不占页）。
+    opening_daowen = list(engine.state.player.dao_wen)
+    assert list(BIRTH_DAOWEN) == ["阴阳"] and opening_daowen[0] == "阴阳"
+    assert len(opening_daowen) == 2
+    assert opening_daowen[1] in set(INNATE_DAOWEN) - {"阴阳"}
+    print("  ✓ 属性分配正确，出生【阴阳】+随机先天1种，先列出3件遗物发现候选")
 
     # 遗物未选完前不能进入选副本；旧初始道纹端点也不能绕过遗物门禁。
     blocked_region = engine.execute_action("setup_choose_region", {"region": "扭曲都市"})
@@ -69,7 +73,7 @@ def test_setup():
     assert any(r.name == "残韵核心" for r in engine.state.relics)
     assert engine.state.resonance_core == 3
     assert engine.state.pending_initial_daowen_choices == []
-    assert list(engine.state.player.dao_wen) == ["阴阳"]
+    assert list(engine.state.player.dao_wen) == opening_daowen
     print(f"  ✓ 显式选择开局遗物【{relic_choices[0]}】后直接获得残韵核心，不发初始道纹")
 
     result = engine.execute_action("setup_attributes", {
@@ -78,7 +82,7 @@ def test_setup():
     assert not result["success"], "初始属性不能重复分配"
     illegal = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": "狂暴"})
     assert not illegal["success"] and "未知行动类型" in illegal["error"]
-    assert list(engine.state.player.dao_wen) == ["阴阳"]
+    assert list(engine.state.player.dao_wen) == opening_daowen
     print("  ✓ 重复分配属性与旧 setup_choose_initial_daowen 入口均被拒")
 
     resonance = engine.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
@@ -150,14 +154,14 @@ def test_resonance():
     assert result["target"] == "杀伐"
     print("  ✓ 再生 --反转--> 杀伐（反向）")
     
-    # 再生 → 曲解 → 脆弱（2026-11-09 四面体一：曲解 杀伐⇄庇护、再生⇄脆弱）
+    # 再生 → 曲解 → 脆弱（2026-11-09 一组：曲解 杀伐⇄庇护、再生⇄脆弱）
     result = ResonanceEngine.apply_resonance("再生", "曲解", False, True, target_daowen="脆弱")
     assert result["success"]
     assert result["target"] == "脆弱"
     print("  ✓ 再生 --曲解--> 脆弱")
 
     # 自由链100边口径（2026-12-24）：「全力」没有反转边 → 明确拒绝，
-    # 不再有四面体空占位/reserved 语义。
+    # 不再有节点组空占位/reserved 语义。
     result = ResonanceEngine.apply_resonance("全力", "反转", False, True)
     assert not result["success"] and "路径" in result.get("error", ""), result
     print("  ✓ 全力 --反转--> 自由链无此边，被正确拒绝")
@@ -444,13 +448,13 @@ def test_sculpture_and_proliferation():
     state2 = GameState()
     p2 = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60)
     state2.player = p2
-    m2 = Entity(name="肉瘤", entity_type="怪物", blood_limit=80, current_hp=40,
+    m2 = Entity(name="肉瘤", entity_type="怪物", blood_limit=80, current_hp=1,
                 )
     state2.enemies.append(m2)
     combat2 = CombatEngine(state2, DiceEngine())
-    # 对怪物过量恢复：实恢40 + 过量160按原值计 → total_healed=200 ≥ 80（双倍机制已删）
+    # D5：对怪物单次恢复实恢79 ≥ ⌈80×80%⌉=64 → 触发癌变（只看封顶后实际值）。
     m2.heal(200)
-    assert m2.total_healed >= 80
+    assert m2.total_healed >= 64
     paths2 = combat2.settle_victory_paths()
     assert any(p["type"] == "proliferation" for p in paths2), "应触发癌变"
     assert m2.is_proliferated and not m2.is_alive
@@ -630,7 +634,7 @@ def test_relic_effects():
     player.current_hp = 10
     heal = engine.state.apply_heal(player, 5)
     assert heal["heal_amount"] == 10 and player.current_hp == 20, "持有第一杯应使受到的回复翻倍"
-    player.total_healed = engine.combat.cancer_threshold_of(player)
+    player.last_healed_delta = engine.combat.cancer_threshold_of(player)  # D5：单次实恢增量
     hit = engine.combat.check_cancer(player)
     assert hit is not None and not player.is_alive, "第一杯不再免疫癌变"
     print("  ✓ 第一杯：回复翻倍，且不再免疫癌变")

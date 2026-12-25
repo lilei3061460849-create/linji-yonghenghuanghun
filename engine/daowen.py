@@ -178,7 +178,7 @@ class DaoWenEngine:
 
     # 【招架】已于 2026-12-10 用户裁定删除（原为【庇护】衍生道纹）。
 
-    # 【脆弱】原【连击】的通用四面体一格改由【脆弱】承接。
+    # 【脆弱】原【连击】的通用一组格改由【脆弱】承接。
     # 纯次数型：状态 value=X、remaining_rounds=-1（不按回合递减），下一次实际
     # 失去生命时由 CombatEngine._fragile_hp_loss 一次性消费。
     @staticmethod
@@ -596,7 +596,7 @@ class DaoWenEngine:
             "summary": f"支付：法限{x}，{target_name}接下来{x}次选中的目标由你决定",
         }
 
-    # 饥饿为扭曲都市新增道纹（四面体二，与增殖反转）。
+    # 饥饿为扭曲都市新增道纹（二组，与增殖反转）。
     @staticmethod
     def calculate_ji_e(x: int, target: Entity = None) -> dict:
         """饥饿X：支付：法力2X。使[目标]的[血限]等同其当前生命，持续X；到期恢复施加前的[血限]。
@@ -616,7 +616,7 @@ class DaoWenEngine:
                        f"（{hp}），持续{x}",
         }
 
-    # 扭曲为扭曲都市新增道纹（四面体二，与坏死反转）。
+    # 扭曲为扭曲都市新增道纹（二组，与坏死反转）。
     @staticmethod
     def calculate_niuqu(x: int, target: Entity = None) -> dict:
         """扭曲X：支付：法力3X。使[目标]下一次生命增加量×2^X，结算后复核。"""
@@ -630,7 +630,7 @@ class DaoWenEngine:
             "summary": f"支付：法力{3 * x}，使{target_name}下一次生命增加量×{2 ** x}，结算后复核",
         }
 
-    # 淬火为龙心谷新增道纹（四面体，与炽热反转）。
+    # 淬火为龙心谷新增道纹（节点组，与炽热反转）。
     @staticmethod
     def calculate_cuihuo(x: int, target: Entity = None) -> dict:
         """淬火X：支付：法力2X。使[目标]所有遗物的当前耐久+X（不超过各自的耐久上限）。
@@ -739,10 +739,10 @@ class DaoWenEngine:
 
         2026-12-07 用户裁定（Issue #150）：
           * 名称：原【全速】改名为【破碎】（旧名的「攻击次数＝速限」效果整体废止）。
-            原【全速】所在的通用四面体三位置随名称一起撤销，等待用户后续补位；
-            当前占用通用四面体一的【庇护】原位置（庇护升为先天道纹而离场）。
-          * 支付：法力X。原条文是「冷却X」，但冷却类道纹受 X≤1 约束，
-            而新效果要能按 X=3 结算，故用户裁定改为法力X。
+            原【全速】所在的通用三组位置随名称一起撤销，等待用户后续补位；
+            当前占用通用一组的【庇护】原位置（庇护升为先天道纹而离场）。
+          * 支付：法力X。原条文是「冷却X」；现行冷却数额≤法限（B5），
+            本效果要能按 X=3 结算（不限于低法限发动者），故用户裁定改为法力X。
           * 效果：每次伤害**额外复制X次**，复制份与原伤害数值完全相同——
             不重新计算来源、法力、攻击段数或任何伤害修正；过一次护盾/减伤的是
             原件，复制份按固定值直接扣生命（`_apply_posui_copy`）。
@@ -1189,7 +1189,7 @@ class DaoWenEngine:
             "summary": f"支付：法力{5*x}，使{target_name}无法使用用过的道纹，持续{x}",
         }
 
-    # ========== 四副本补齐（每副本 8 纹，第二四面体） ==========
+    # ========== 四副本补齐（每副本 8 纹，第二组） ==========
 
     @staticmethod
     def calculate_bailian(x: int, target: Entity = None) -> dict:
@@ -1318,7 +1318,7 @@ class DaoWenEngine:
 
         承接原【永生】草案的互换口径：互换造成的生命增加视为回复、减少视为
         失血，均按既有规则结算；持续结束时恢复至本次互换发生前记录的当前
-        生命，而不是按届时数值再次互换；不回退期间的累计回复量、失血记录
+        生命，而不是按届时数值再次互换；不回退期间的回复记录、失血记录
         或已支付代价。
         """
         if x < 1:
@@ -1516,7 +1516,7 @@ class DaoWenEngine:
         cls._register_static("重演", cls.calculate_chongyan, category="无", requires_target=True, inputs=("target", "replay_name"))
         cls._register_static("原初", cls.calculate_yuanchu, category="无", requires_target=True, inputs=("target",))
         cls._register_static("病变", cls.calculate_bingbian, category="代价", requires_target=True, inputs=("target", "from_kind", "to_kind"))
-        # 衍生道纹不是四面体节点，也不进学习/开局发现池；但它们是正常可发动的
+        # 衍生道纹不属于任何节点组，也不进学习/开局发现池；但它们是正常可发动的
         # 道纹，公式由 engine/derivatives.py 的单途径汇率表生成，避免第二份实现。
         for derived_name in derivative_rules.DERIVED_DAOWEN:
             calculator = derivative_rules.calculator_for(derived_name)
@@ -1662,6 +1662,9 @@ class DaoWenEngine:
         result = func(**params)
 
         # 冷却数额上限（B5）：冷却数额≤发动者法限；真理固定冷却2场除外。
+        # 用户裁定（2026-12-25）：怪物不再有特例，与微光者一样有法限/血限面板；
+        # 故本校验对所有发动者统一生效，不按实体类型或法限是否为0豁免。
+        # 法限为0者冷却数额>0即不可发动——无面板法限的构造体不得发动冷却类道纹。
         if (result.get("cost_type") == "冷却" and dao_wen_name != "真理"
                 and caster is not None):
             cooldown_amount = int(result.get("cost", 0) or 0)
@@ -1709,7 +1712,7 @@ class ResonanceEngine:
     # ==================== 自由链边集（2026-12-24 最终版规格 B3/B6/B7/G-2/G-5）====================
     # 单一事实源为《规则正文.md》「残韵作用·自由链边集」（全 ⇄ 双向），此处为其引擎镜像。
     # 迁移硬约束：迁移前快照有效边（91）除操纵/束缚/迟滞关联 6 边按 B6 删除外全量迁入，
-    # 再追加 B3 新增 5 边与 B7 转换吞并 10 边，共 100 边；四面体分组与占位节点载体已删除。
+    # 再追加 B3 新增 5 边与 B7 转换吞并 10 边，共 100 边；旧分组与占位节点载体已删除。
     # 边表只登记一次无向边，反向由 find_transformations 查询时展开，双向同类型、同支付（核心耐久1）。
     FREE_EDGES = [
         # 反转
@@ -1756,7 +1759,7 @@ class ResonanceEngine:
 
     @classmethod
     def tetrahedra_of_region(cls, region: str) -> dict[str, list]:
-        """[兼容] 区域自由链边集（四面体分组已取消，整区归入单一自由链分组）。"""
+        """[兼容] 区域自由链边集（旧分组已取消，整区归入单一自由链分组）。"""
         edges = cls.edges_of_region(region)
         return {f"自由链·{region}": edges} if edges else {}
 

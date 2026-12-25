@@ -14,7 +14,7 @@ def test_retirement_registration_learning_and_loop():
     assert "背负" not in REGION_EXCLUSIVE_DAOWEN["龙心谷"]
     with pytest.raises(ValueError):
         DaoWenEngine.resolve("背负", 1)
-    # 2026-11-02 四面体大改：遗物化占位不再保留，龙心谷四面体里根本没有「背负」。
+    # 2026-11-02 节点组大改：遗物化占位不再保留，龙心谷节点组里根本没有「背负」。
     assert all("背负" not in n for n in ResonanceEngine.nodes_of_region("龙心谷"))
 
 

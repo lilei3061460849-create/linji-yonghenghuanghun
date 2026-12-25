@@ -2,7 +2,7 @@
 
 先天道纹不占页；一种后天道纹或一件遗物占 1 页；未收入【煌妖幡】的妖怪每只五页。
 页数源于灵魂完整性：人类灵魂完整不可更改故有十页上限；怪物灵魂已扭曲，
-不受页数约束（随机遗物不占承载保留）。
+不受页数约束（随机遗物不计页保留）。
 
 命零属性点公式：败者 20% 属性点（面板折算，向上取整），与道纹占页数无关。
 """
@@ -74,7 +74,7 @@ def growth_error(state, before):
         old_keys = before.get(actor_id, (None, set()))[1]
         if len(keys) > entity.load_capacity and len(keys) > len(old_keys):
             return (f"【{entity.name}】死者之页承载不足：共{entity.load_capacity}张，"
-                    f"本次将占用{len(keys)}页（普通资源每种1页，未入幡妖怪每只5页）；"
+                    f"本次将占用{len(keys)}页（后天道纹每种1页、遗物每件1页，未入幡妖怪每只5页）；"
                     "未获得，原行动已回滚")
     return None
 

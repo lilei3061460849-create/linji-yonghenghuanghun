@@ -145,7 +145,9 @@ def test_structured_numbers_agree_with_rule_lines():
         if "durability_ratio" not in entry:
             continue
         joined = "".join(entry["rule_lines"])
-        assert f"造成{entry['damage_per_durability']}点伤害" in joined, \
+        # B10：固定伤害改阴阳后条文写「以阴阳X造成伤害，总和=原伤害」，原「造成N点伤害」亦可。
+        assert (f"造成{entry['damage_per_durability']}点伤害" in joined
+                or f"总和{entry['damage_per_durability']}" in joined), \
             f"{entry['name']} 的 rule_lines 与 damage_per_durability 不一致"
         assert f"获得{entry['shield_per_durability']}点格挡" in joined, \
             f"{entry['name']} 的 rule_lines 与 shield_per_durability 不一致"
@@ -159,9 +161,9 @@ def test_structured_numbers_agree_with_rule_lines():
 # ============================================================================
 
 def test_remaining_special_events_are_registered_and_debt_threshold_is_source_driven():
-    """十项遗留特殊事件全部进入结构化事实源，还债阈值不再硬编码。"""
+    """遗留特殊事件全部进入结构化事实源，还债阈值不再硬编码。A7：【逃跑与追击】整条已删。"""
     expected = {
-        "死者之页", "还债", "夺书", "逃跑与追击",
+        "死者之页", "还债", "夺书",
         "进化", "最终的冠冕", "救赎", "初拥之夜",
     }
     registered = {entry["name"] for entry in special_events.all()}

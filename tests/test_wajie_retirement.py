@@ -12,7 +12,7 @@ def test_registration_learning_and_loop_retired():
     assert "瓦解" not in DaoWenEngine.list_all()
     assert "瓦解" not in REGION_EXCLUSIVE_DAOWEN["乱葬岗"]
     with pytest.raises(ValueError): DaoWenEngine.resolve("瓦解", 3)
-    # 2026-11-02 四面体大改：占位节点撤销，四方体四节点全为真实道纹。
+    # 2026-11-02 节点组大改：占位节点撤销，四方体四节点全为真实道纹。
     assert all("瓦解" not in n for n in ResonanceEngine.nodes_of_region("乱葬岗"))
 
 

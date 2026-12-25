@@ -51,10 +51,8 @@ def run(region: str = "龙心谷", seed: int = 7, battles: int = 3) -> list[str]
     engine.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
     engine.execute_action("setup_choose_region", {"region": region})
 
-    # 局外【学习】按新裁定学未持有先天（聚能）；演示牌杀伐/再生经夹具直接注入使战报覆盖道纹输出。
-    r = engine.execute_action("pre_battle_action",
-                              {"sub_action": "学习", "sub": "daowen", "tier": 1, "names": ["聚能"]})
-    assert r.get("success"), r
+    # B8：局外【学习】已整条删除，不再经 pre_battle_action 发学习；
+    # 演示牌杀伐/再生经夹具直接注入使战报覆盖道纹输出。
     for dw in ("杀伐", "再生"):
         engine._grant_named_daowen(engine.state.player, dw)
     player = engine.state.player

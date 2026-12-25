@@ -41,7 +41,7 @@ def test_bingdong_registry_and_sinking_sea_tetrahedra():
     calc = DaoWenEngine.resolve("冰冻", 3, target=target)
     assert calc["cost_type"] == "冷却" and calc["cost"] == 3
     assert calc["duration"] == -1 and calc["freeze_count"] == 3
-    # 2026-11-02 四面体：沉沦海·二 曲解 大梦⇄冰冻（双向）；遗忘的曲解出口在四面体一。
+    # 2026-11-02 节点组：沉沦海·二 曲解 大梦⇄冰冻（双向）；遗忘的曲解出口在一组。
     assert ResonanceEngine.find_transformation("冰冻", "曲解", "大梦") == "大梦"
     assert ResonanceEngine.find_transformation("大梦", "曲解", "冰冻") == "冰冻"
     assert ResonanceEngine.find_transformation("遗忘", "曲解", "波及") == "波及"
@@ -152,7 +152,10 @@ def test_bingdong_pauses_effective_stat_overrides_not_only_status_display():
     assert target.paused_status_effects[0].name == "全力"
 
 
-def test_monster_phase_bingdong_uses_cooldown_x1_and_freezes_player_daowen():
+def test_monster_phase_bingdong_uses_panel_x_and_freezes_player_daowen():
+    """用户裁定（2026-12-25）：怪物不再有「冷却代价类 X≤1」特例，与微光者同口径——
+    自动提交未给 X 时回退到可负担上限，冰冻再按目标实际道纹种数钳制
+    （min(X,目标道纹种数)），冷却数额=钳制后 X。"""
     from tests.monster_phase_support import resolve_monster_phase
     engine, player, monster = _engine()
     _give(monster, "冰冻")
@@ -165,12 +168,12 @@ def test_monster_phase_bingdong_uses_cooldown_x1_and_freezes_player_daowen():
     result = resolve_monster_phase(engine.combat, {"enemy:0": "冰冻"},
                                    target_refs={"enemy:0": "player:0"})
     assert "error" not in result, result
-    assert monster.dao_wen["冰冻"].cooldown_remaining == 1
-    # 冷却型道纹固定 X=1：恰好冻结一种，且就是提交的那一种。
+    # 轮回者持有阴阳（出厂）+杀伐+再生共3种：钳制后 X=3，冷却3场，3种全冻。
+    assert monster.dao_wen["冰冻"].cooldown_remaining == 3
     frozen = [name for name, inst in player.dao_wen.items() if inst.ice_frozen]
     ice = player.get_status_effects("冰冻")[0]
-    assert frozen == list(ice.effect_data["frozen_daowen"]), (frozen, ice.effect_data)
-    assert len(frozen) == 1
+    assert set(frozen) == set(ice.effect_data["frozen_daowen"]), (frozen, ice.effect_data)
+    assert len(frozen) == 3
 
 
 def test_tactical_ai_submits_bingdong_choices_for_stable_target():

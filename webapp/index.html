@@ -894,7 +894,7 @@ const MENU_EXCLUDED = new Set([
   "use_relic", "use_resonance",
   "resolve_ally_phases", "command_ally", "deploy_employee",
   // 不进菜单的：危险区单独放、许愿是叙事、发现类走弹窗
-  "restart_battle", "declare_escape", "declare_wish",
+  "restart_battle", "declare_wish",
   "choose_discovered_relic", "choose_discovered_item", "choose_derivative_daowen",
   "refresh_derivative_choices", "choose_diandang_daowen", "resolve_redemption",
   "choose_hired_daowen",
@@ -1167,13 +1167,8 @@ function actionMenuFor(c){
     }
   }
 
-  /* 危险区（仅玩家）：逃跑 / 重来本场 */
+  /* 危险区（仅玩家）：重来本场 */
   if (isPlayer){
-    if (acts.some(a => a.action_type === "declare_escape")){
-      menu.append(menuItem("逃跑（一次付清 5 次出手，强制脱离）",
-        () => { if (confirm("确认逃跑？最终死斗与【不离】不可逃。")) act("declare_escape", {}); },
-        false, false, "danger"));
-    }
     if (acts.some(a => a.action_type === "restart_battle")){
       menu.append(menuItem("重来本场战斗（不保留本场结果）",
         () => { if (confirm("确认重来本场战斗？当前结果作废。")) act("restart_battle", {}); },

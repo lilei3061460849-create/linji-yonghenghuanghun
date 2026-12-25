@@ -256,10 +256,9 @@ class DaowenEffectMixin:
                 if not self._daowen_requires_target(name) and called_target is not holder:
                     raise ValueError("催化不扩大被调用道纹的目标范围")
                 called_target,_=self.resolve_tampered_target(holder,called_target,name,entry,refs)
+                # 冷却数额上限由 resolve 按持有者法限统一校验（B5）；怪物不再有X≤1特例。
                 calc_step=DaoWenEngine.resolve(name,x,target=called_target,caster=holder,
                     identity=entry.get("identity") or "", creation_mana_limit=entry.get("creation_mana_limit", 0))
-                if holder.entity_type=="怪物" and calc_step.get("cost_type")=="冷却" and x>1:
-                    raise ValueError("怪物冷却道纹仍受普通X上限约束")
                 if name=="真理":
                     self.prepare_truth_statement(holder,x,entry.get("statement",""))
                 if "dodge" in entry or "dodge_relic_target_ref" in entry:

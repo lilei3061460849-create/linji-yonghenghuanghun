@@ -52,6 +52,8 @@ def old_blood_lineage(state, combat, entity):
             "actor": entity, "target": entity, "owner": entity,
             "mechanic": "heal", "subtype": "blood_lineage", "amount": entity.damage_dealt_this_round,
             "tags": {"relic", "round_end"}})
+        # D5：回复后由 heal_listener 结算癌变（单次实恢达⌈血限×80%⌉时命零并产 entity_died）。
+        combat.check_cancer(entity)
         return {"type": "blood_lineage_heal", "entity": entity.name,
                 "amount": detail["actual_heal"], "heal_ctx": detail.get("heal_ctx")}
     payment = combat.pay_numeric_cost(entity, "流血", 20, forced=True, cost_context={

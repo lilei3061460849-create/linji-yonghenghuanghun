@@ -52,7 +52,7 @@ def test_duming_is_no_longer_a_daowen_and_is_in_the_relic_pool():
     assert len(edges) == 7 and not any("赌命" in (src, dst) for src, _, dst in edges)
     options = ResonanceEngine.get_available_resonance("假钞")
     assert not any(option["target_daowen"] == "赌命" for option in options)
-    # 四面体一：假钞 反转⇄典当、曲解⇄点金。
+    # 一组：假钞 反转⇄典当、曲解⇄点金。
     assert any(option["target_daowen"] == "点金" and not option.get("reserved")
                for option in options)
     stock = {"曲解": 1}

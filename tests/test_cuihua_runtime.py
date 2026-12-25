@@ -79,6 +79,9 @@ def test_catalyst_in_spell_uses_identical_executor():
 
 def test_catalysed_owner_not_the_catalyst_caster_executes():
     e,p,a=setup('owner');_give(a,'不死');a.dao_wen['不死'].cooldown_remaining=4
+    # 用户裁定（2026-12-25）：怪物与微光者一样有法限——被催化【不死】X=1 冷却数额
+    # 须≤发动者法限，夹具怪物补法限1（旧夹具默认0靠B5豁免）。
+    a.mana_limit=max(a.mana_limit,1);a.current_mana=a.mana_limit
     result=call(e,[step(x=1,ref='enemy:0')],target_ref='enemy:0')
     assert result['success'],result
     assert a.has_status('不死') and not p.has_status('不死')
@@ -89,6 +92,8 @@ def test_wave_splits_number_of_activations_instead_of_duplicating():
     e,p,a=setup('wave');b=_monster(e,'波及靶',hp=100)
     for m in (a,b):
         _give(m,'不死');m.dao_wen['不死'].cooldown_remaining=3
+        # 同上（2026-12-25裁定）：夹具怪物补法限≥1（被催化不死X=1需冷却≤法限）。
+        m.mana_limit=max(m.mana_limit,1);m.current_mana=m.mana_limit
     _give(p,'波及')
     e.combat.apply_daowen_effect('波及',{'x':1,'mark_targets':1},p,b)
     result=call(e,{'enemy:0':[step(x=1,ref='enemy:0')],
@@ -158,6 +163,9 @@ def test_monster_prepare_exposes_same_catalysis_and_control_submission_contract(
     from tests.test_cuangai_runtime import apply_rule
     e,p,a=setup('monster_schema');_give(a,'催化');a.dao_wen['催化'].x_value=1
     _give(a,'不死');a.dao_wen['不死'].cooldown_remaining=4
+    # 同上（2026-12-25裁定）：催化X=1冷却数额2须≤法限，夹具怪物补法限2
+    # （否则 prepare 按统一口径过滤，催化不再列出）。
+    a.mana_limit=max(a.mana_limit,2);a.current_mana=a.mana_limit
     apply_rule(e,p,a,1)
     prepared=e.combat.prepare_monster_phase()
     option=next(row for row in prepared['actors'][0]['daowen_options'] if row['name']=='催化')

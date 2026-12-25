@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def test_self_feed_is_not_a_registered_daowen_and_path_points_to_rebirth():
     DaoWenEngine.register_all()
     assert "自食" not in DaoWenEngine._registry
-    # 2026-11-02 四面体三：全力 曲解 → 弱化（原「全力→曲解→再生」已撤边），
+    # 2026-11-02 三组：全力 曲解 → 弱化（原「全力→曲解→再生」已撤边），
     # 但「自食」这个旧名依然不在注册表里。
     paths = ResonanceEngine.get_available_resonance("全力")
     assert any(
@@ -28,7 +28,8 @@ def test_rule_docs_do_not_use_legacy_payment_labels():
     for filename in ("规则正文.md", "全道纹索引.md", "法术索引.md", "物品索引.md", "副本/巴别塔.md", "副本/永夜庭.md", "副本/荒疫古城.md", "副本/沉沦海.md", "副本/龙心谷.md", "副本/罪孽都市.md", "副本/扭曲都市.md", "副本/乱葬岗.md"):
         text = (ROOT / filename).read_text(encoding="utf-8")
         assert "消耗：" not in text, f"{filename} 仍含旧标签「消耗：」"
-        assert "代价：" not in text, f"{filename} 仍含旧标签「代价：」"
+        # G10：规则正文的「特殊机制代价：枯竭/失忆/异变/冷却」是现行术语，不算旧标签。
+        assert "代价：" not in text.replace("特殊机制代价：", ""), f"{filename} 仍含旧标签「代价：」"
 
 
 def test_dungeon_daowen_mana_costs_are_not_left_as_bare_consumption_values():

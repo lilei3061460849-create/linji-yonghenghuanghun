@@ -28,9 +28,9 @@ def rules_text() -> str:
 
 
 def tetrahedron_spec(text: str | None = None) -> set:
-    """从规则正文的四面体串解析出 (节点, 残韵, 节点) 三元组。
+    """从规则正文的节点组串解析出 (节点, 残韵, 节点) 三元组。
 
-    关系表改为四面体，正文写法为
+    关系表改为节点组，正文写法为
     「反转 A⇄B、C⇄D ｜ 转换 A⇄C、B⇄D ｜ 曲解 A⇄D、B⇄C」。
     """
     txt = text if text is not None else rules_text()

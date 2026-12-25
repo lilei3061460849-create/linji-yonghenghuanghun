@@ -150,7 +150,8 @@ def test_character_cancer_gives_no_reward(tmp_path):
     """边界：轮回者癌变直接命零，不吸收进书、不产生肉块。"""
     engine = _engine(tmp_path)
     player = _setup_player(engine)
-    player.total_healed = engine.combat.cancer_threshold_of(player)
+    # D5：单次实际生命增加量达阈值即癌变（不再看累计 total_healed）。
+    player.last_healed_delta = engine.combat.cancer_threshold_of(player)
 
     result = engine.combat.check_cancer(player)
 

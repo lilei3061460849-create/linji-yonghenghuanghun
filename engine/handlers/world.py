@@ -1209,7 +1209,7 @@ class WorldHandlersMixin:
                             is_player = actor_entity is self.state.player
                             owned_relics = self.state.relics if is_player else actor_entity.relics
                             owned_names = {relic.name for relic in owned_relics}
-                            # 2026-11-01 重构1：遗物不占页，拾取不再有页数门禁。
+                            # 2026-11-01 重构1：遗物逐件占页计数，拾取不设页数门禁（满页亦可获得）。
                             # C6：持有【痴迷】遗物期间遗物栏锁定，不拾取（仅标记发现）。
                             if (location.get("relic_name") not in owned_names
                                     and not self.state.relic_acquisition_locked(actor_entity)):
@@ -1500,7 +1500,7 @@ class WorldHandlersMixin:
                         target_relic, self.state.player, target_entity):
                     return {"success": False,
                             "error": f"【偏执】遗物「{target_relic.name}」无论何处只有绑定主人可以控制，无法通过交易转移"}
-                # 2026-11-01 重构1：遗物不占页、持有不限量，交易不再因"承载满"拒绝；
+                # 2026-11-01 重构1：遗物逐件占页计数，交易不再因"承载满"拒绝（页数可超出上限）；
                 # 对方的启用槽位若已满，新到手的遗物按停用入库即可。
                 # 默认议价基准：一件遗物按10属性点估值。目标只接受自己收到的价值不低于付出的报价。
                 value_received = offer_attribute_points + (10 if give_relic else 0)

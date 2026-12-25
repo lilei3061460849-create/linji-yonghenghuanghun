@@ -1,5 +1,6 @@
-"""死者之页承载：道纹／法器／消耗品共十页；遗物自 2026-11-01 起脱离页数体系。
+"""死者之页承载：A2/B8 口径——默认十页，先天不占页，后天道纹每种1页、遗物每件1页。
 
+D15：遗物发现选择与共鸣自选不被超承载事务拦截（页数照常记账，只是该次获得不回滚）。
 2026-12-10：启用槽上限/免费配装已删除；遗物状态由明灭负责，不再有“同时启用件数”上限。
 """
 from __future__ import annotations
@@ -23,13 +24,13 @@ def _grant(entity, name):
 
 
 def _fill_to(player, n):
-    """把玩家的**后天道纹**补到 n 种（先天道纹不占页，不参与计数）。"""
-    page = [name for name in player.dao_wen if name not in BIRTH_DAOWEN]
+    """把玩家的**占页后天道纹**补到 n 种（B8：先天全不占页，按 acquired_daowen 计数）。"""
+    page = list(player.acquired_daowen)
     for name in page[n:]:
         player.dao_wen.pop(name, None)
-    # 2026-12-07：【庇护】升先天（不占页），补页改用【破碎】。
+    # 【庇护】是后天非先天（B8），可作补页牌；先天（阴阳+随机1种）不计入。
     for name in ("杀伐", "再生", "破碎", "束缚", "连击"):
-        if len([x for x in player.dao_wen if x not in BIRTH_DAOWEN]) >= n:
+        if len(player.acquired_daowen) >= n:
             break
         if name not in player.dao_wen:
             _grant(player, name)
@@ -94,7 +95,7 @@ def full_page_engine():
 
 
 def test_discovered_relic_is_not_blocked_by_full_pages():
-    """重构1：遗物不占页 → 满页也照常获得，奖励不再被吞。"""
+    """D15+A2：满页时遗物发现选择不被超承载拦截；遗物入库仍占1页（10→11）。"""
     e = full_page_engine()
     name = e.state.relics_pool[0].name
     e.state.pending_relic_choices = [name]
@@ -103,17 +104,19 @@ def test_discovered_relic_is_not_blocked_by_full_pages():
     assert r["success"], r
     assert any(item.name == name for item in e.state.relics)
     assert not any(item.name == name for item in e.state.relics_pool)
-    assert e.state.player.pages_used == 10, "遗物入库不涨页"
+    assert e.state.player.pages_used == 11, "A2：遗物每件占1页；D15：该次获得不回滚"
 
 
 def test_paid_relic_acquisition_with_full_pages_only_pays_once():
+    # D15：共鸣自选遗物同样不被超承载拦截；A2：遗物入库占1页（10→11），付费只扣一次。
     e = full_page_engine()
     e.state.attribute_points = 100
     e.state.energy = 2
     r = e.execute_action("pre_battle_action", {"sub_action": "共鸣", "tier": 2,
                                               "name": e.state.relics_pool[0].name})
     assert r["success"], r
-    assert len(e.state.relics) == 1 and e.state.player.pages_used == 10
+    assert e.state.attribute_points == 85 and e.state.energy == 2
+    assert len(e.state.relics) == 1 and e.state.player.pages_used == 11
 
 
 def test_resonance_transform_keeps_holder_count_and_stays_within_capacity():
@@ -143,8 +146,8 @@ def test_resonance_transform_keeps_holder_count_and_stays_within_capacity():
                                            "target_ref": "enemy:0"})
     assert r["success"], r
     assert len(monster.dao_wen) == 1, "持有者一换一，种类数不变"
-    # 2026-12-07：四面体三第四位待补，全力 --反转--> 空占位不可获得；
-    # 改用同一四面体里仍有真实终点的 全力 --曲解--> 弱化。
+    # 2026-12-07：三组第四位待补，全力 --反转--> 空占位不可获得；
+    # 改用同一节点组里仍有真实终点的 全力 --曲解--> 弱化。
     assert "弱化" in monster.dao_wen and "全力" not in monster.dao_wen
     # 施法者另获一份【弱化】；血限30 → 额度1，此时刚好等于额度，未超。
     assert list(p.dao_wen) == ["弱化"], "施法者获得转化后道纹"
@@ -162,7 +165,8 @@ def test_resonance_grant_beyond_capacity_is_refused():
     p.blood_limit = 30                      # 额度 1 种
     _fill_to(p, 1)
     e.state.artifacts_owned = [f"占页法器{i}" for i in range(9)]
-    held = [x for x in p.dao_wen if x not in BIRTH_DAOWEN][0]
+    # B8：held 取占页后天（acquired_daowen 首项），随机先天不计入。
+    held = list(p.acquired_daowen)[0]
     monster = Entity("M", "怪物", blood_limit=50, current_hp=50)
     _grant(monster, "全力")
     e.state.enemies = [monster]
@@ -177,6 +181,6 @@ def test_resonance_grant_beyond_capacity_is_refused():
                                            "target_ref": "enemy:0"})
     assert r["success"], r
     assert not r.get("granted_daowen"), f"超额时不应授予：{r.get('granted_daowen')}"
-    assert [x for x in p.dao_wen if x not in BIRTH_DAOWEN] == [held], \
-        f"施法者道纹不得增加：{list(p.dao_wen)}"
+    assert list(p.acquired_daowen) == [held], \
+        f"施法者占页后天不得增加：{list(p.dao_wen)}"
     assert "弱化" in monster.dao_wen and "全力" not in monster.dao_wen, "持有者的一换一照常"

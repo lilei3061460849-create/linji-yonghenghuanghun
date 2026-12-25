@@ -67,7 +67,7 @@ def test_cost_ownership_and_no_unconfirmed_resonance_edge():
         "凋零", owned={"勾魂"}, region="乱葬岗", known=known) is None
     assert "当前副本无法习得" in learnability_error(
         "凋零", owned={"勾魂"}, region="龙心谷", known=known)
-    # 2026-11-08 乱葬岗·四面体二（最终结构）：凋零 反转⇄招魂、转换⇄借尸、曲解⇄立冢。
+    # 2026-11-08 乱葬岗·二组（最终结构）：凋零 反转⇄招魂、转换⇄借尸、曲解⇄立冢。
     assert ResonanceEngine.find_transformation("凋零", "反转") == "招魂"
     assert ResonanceEngine.find_transformation("凋零", "转换") == "借尸"
     assert ResonanceEngine.find_transformation("凋零", "曲解") == "立冢"

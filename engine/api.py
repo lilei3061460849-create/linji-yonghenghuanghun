@@ -946,7 +946,11 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     if side_logs:
                         result.setdefault("result", {})["side_turn_end_spell_logs"] = side_logs
             if result.get("success", False):
-                page_error = growth_error(self.state, page_usage_before)
+                # D15：遗物发现选择与共鸣自选遗物不被超承载事务拦截（强制发现不得死局）；
+                # 页数仍按 A2 记账（遗物每件1页），只是该次获得不回滚。其他行动照常校验。
+                _relic_acquisition = action_type == "choose_discovered_relic" or (
+                    action_type == "pre_battle_action" and params.get("sub_action") == "共鸣")
+                page_error = None if _relic_acquisition else growth_error(self.state, page_usage_before)
                 if page_error:
                     result = {"success": False, "error": page_error}
 

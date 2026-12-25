@@ -34,7 +34,14 @@ def choose_daowen_extras(option: dict, out: dict) -> None:
         if items:
             out["item_name"] = items[0]
     if "freeze_daowen" in schema:
-        out["freeze_daowen"] = schema["freeze_daowen"]["options"].get(target_ref, [])[:1]
+        # 冰冻须显式选择 min(X,目标道纹种数) 种（prepare_bingdong 校验）；
+        # 怪物不再有「冷却代价类 X≤1」特例（用户裁定2026-12-25），故与 relic_names
+        # 同口径按实际 X 截取并在 x_free 时回写提交 X，不能写死 [:1]。
+        names = schema["freeze_daowen"]["options"].get(target_ref, [])
+        x = min(int(out.get("x") or option.get("x") or 1), len(names))
+        if option.get("x_free"):
+            out["x"] = x
+        out["freeze_daowen"] = names[:x]
     forget_count = max(0, int(option.get("forget_daowen", 0) or 0))
     if forget_count:
         out["forget_daowen"] = list(option.get("forget_daowen_options", []))[:forget_count]
