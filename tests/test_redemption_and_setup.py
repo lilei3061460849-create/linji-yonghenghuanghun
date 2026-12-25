@@ -172,18 +172,21 @@ def test_first_cup_no_longer_blocks_player_cancer():
     engine = _ready_combat(_engine("bag_ok"))
     engine.state.relics.append(Relic(name="第一杯", effect=""))
     player = engine.state.player
-    player.total_healed = engine.combat.cancer_threshold_of(player)
+    # D5：癌变看单次实际生命增加量 last_healed_delta。
+    player.last_healed_delta = engine.combat.cancer_threshold_of(player)
     assert engine.combat.check_cancer(player) is not None, "旧免疫条款已废止"
     assert not player.is_alive
 
 
 def test_moneybag_threshold_exactly_two_times_blood_limit():
+    # D5：阈值改为 ⌈血限×80%⌉（函数名保留历史命名）。
     engine = _ready_combat(_engine("bag_th"))
     player = engine.state.player
-    assert engine.combat.cancer_threshold_of(player) == player.blood_limit * 2
-    player.total_healed = player.blood_limit * 2 - 1
+    need = math.ceil(player.blood_limit * 0.8)
+    assert engine.combat.cancer_threshold_of(player) == need
+    player.last_healed_delta = need - 1
     assert engine.combat.check_cancer(player) is None
-    player.total_healed = player.blood_limit * 2
+    player.last_healed_delta = need
     hit = engine.combat.check_cancer(player)
     assert hit is not None and not player.is_alive
 
@@ -195,7 +198,8 @@ def test_first_cup_doubling_does_not_apply_to_friends():
     engine.state.friends.append(friend)
     detail = engine.state.apply_heal(friend, 5)
     assert detail["heal_amount"] == 5 and friend.current_hp == 15, "朋友不继承倍率"
-    friend.total_healed = engine.combat.cancer_threshold_of(friend)
+    # D5：看单次实际生命增加量 last_healed_delta。
+    friend.last_healed_delta = engine.combat.cancer_threshold_of(friend)
     hit = engine.combat.check_cancer(friend)
     assert hit is not None
     assert friend.is_proliferated

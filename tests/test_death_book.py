@@ -328,11 +328,12 @@ def test_echo_corridor_clears_by_title(tmp_path):
 
 
 def test_player_cancer_mingling_triggers_inheritance(tmp_path):
-    """正常路径：轮回者累计恢复达血限×2，癌变命零并触发死者之页。"""
+    """正常路径（D5）：轮回者单次实际恢复达⌈血限×80%⌉，癌变命零并触发死者之页。"""
     engine, _ = _engine(tmp_path, "cancer")
     p = engine.state.player
     need = engine.combat.cancer_threshold_of(p)
-    p.total_healed = need
+    p.current_hp = 1
+    engine.state.apply_heal(p, need)
     end = finish_round(engine)
     assert not p.is_alive
     assert p.is_proliferated
@@ -345,7 +346,8 @@ def test_player_cancer_boundary_just_below_threshold(tmp_path):
     engine, _ = _engine(tmp_path, "cancer_edge")
     p = engine.state.player
     need = engine.combat.cancer_threshold_of(p)
-    p.total_healed = need - 1
+    p.current_hp = 1
+    engine.state.apply_heal(p, need - 1)  # D5：单次实恢差1不到阈值
     finish_round(engine)
     assert p.is_alive
     assert not p.is_proliferated
@@ -357,6 +359,8 @@ def test_ally_cancer_kills_ally_not_player(tmp_path):
     friend = Entity(name="岩行者", entity_type="朋友", blood_limit=20, current_hp=20,
                     )
     engine.state.friends.append(friend)
+    # D5：朋友须以低血量承受单次实恢达阈值（满血 heal 实恢0 不触发）。
+    friend.current_hp = 1
     friend.heal(engine.combat.cancer_threshold_of(friend))
     end = finish_round(engine)
     assert not friend.is_alive

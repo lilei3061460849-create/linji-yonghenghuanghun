@@ -13,7 +13,7 @@ from engine.models import Consumable, Entity, GameState
 
 def test_cancer_context_uses_last_heal_event_and_death_parent():
     state = GameState(phase="in_combat", combat_subphase="player_actions")
-    player = Entity("P", "轮回者", blood_limit=10, current_hp=5)
+    player = Entity("P", "轮回者", blood_limit=10, current_hp=1)  # D5：单次实恢9 ≥ ⌈10×80%⌉
     state.player = player
     combat = CombatEngine(state, DiceEngine())
 
@@ -34,7 +34,7 @@ def test_cancer_context_uses_last_heal_event_and_death_parent():
 def test_monster_cancer_context_uses_last_heal_event_without_death():
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=60, current_hp=60)
-    monster = Entity("M", "怪物", blood_limit=10, current_hp=5)
+    monster = Entity("M", "怪物", blood_limit=10, current_hp=1)  # D5：单次实恢9 ≥ 阈值8
     state.player = player
     state.enemies = [monster]
     combat = CombatEngine(state, DiceEngine())
@@ -81,7 +81,7 @@ def test_cancer_death_ctx_subtype_is_cancer_not_hp_zero():
     死斗归因都只显示「自伤命零」，读日志的人（包括我）看不出是癌变。
     """
     state = GameState(phase="in_combat", combat_subphase="player_actions")
-    player = Entity("P", "轮回者", blood_limit=10, current_hp=5)
+    player = Entity("P", "轮回者", blood_limit=10, current_hp=1)  # D5：单次实恢9 ≥ ⌈10×80%⌉
     state.player = player
     combat = CombatEngine(state, DiceEngine())
 
@@ -134,16 +134,17 @@ def test_bottle_heals_ineligible_monster_normally(tmp_path):
 
 
 def test_bottle_cancer_precedes_redemption(tmp_path):
+    # D5：癌变看单次实恢——血限10、生命1时龙血瓶实恢9 ≥ 阈值8，癌变优先于救赎。
     engine = GameEngine(db_path=str(tmp_path / "bottle_cancer.db"), rng_seed=1)
     engine.state.player = Entity("P", "轮回者", blood_limit=100, current_hp=100)
-    m = Entity("M", "怪物", blood_limit=100, current_hp=15, mutation_count=49,
+    m = Entity("M", "怪物", blood_limit=10, current_hp=1, mutation_count=49,
                )
-    m.total_healed = 199
     engine.state.friends = [m]
     engine.state.phase = "in_combat"
     engine.state.combat_subphase = "player_actions"
     engine.state.consumables = [Consumable("龙血瓶", "", current_uses=10, max_uses=10)]
-    result = engine.execute_action("use_relic", {"name": "龙血瓶", "amount": 4, "target_ref": "friend:0"})
+    result = engine.execute_action("use_relic", {"name": "龙血瓶", "amount": 9, "target_ref": "friend:0"})
     assert result["success"], result
+    assert result["result"]["heal"]["actual_heal"] == 9
     assert result["result"]["heal"]["cancer"] and m.is_proliferated
     assert not engine.state.pending_redemption

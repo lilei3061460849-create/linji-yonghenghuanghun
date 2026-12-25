@@ -103,8 +103,8 @@ def test_ember_wing_suppress_blocks_special_events(tmp_path):
     assert e.execute_action("use_relic", {"name": "烬翼", "mode": "suppress"})["success"]
     assert e.state.suppresses_special_events(player)
 
-    # 癌变：即使累计回复远超阈值也不触发
-    player.total_healed = e.combat.cancer_threshold_of(player) * 3
+    # D5：癌变看单次实恢增量；熄事时即使单次增量远超阈值也不触发
+    player.last_healed_delta = e.combat.cancer_threshold_of(player) * 3
     assert e.combat.check_cancer(player) is None
     # 凡庸：结算被拦下，角色仍存活
     assert e.combat._apply_mediocrity(player, "连续五回合未出手")[0].get("suppressed") is True
@@ -118,7 +118,7 @@ def test_ember_wing_suppress_boundary_events_fire_without_it(tmp_path):
     """边界：未开启熄事时，癌变照常触发。"""
     e = _in_battle(tmp_path)
     player = e.state.player
-    player.total_healed = e.combat.cancer_threshold_of(player) * 3
+    player.last_healed_delta = e.combat.cancer_threshold_of(player) * 3  # D5：单次实恢增量
     assert e.combat.check_cancer(player) is not None
 
 
@@ -130,7 +130,7 @@ def test_ember_wing_suppress_expires_at_round_end(tmp_path):
     e.state.combat_subphase = "await_round_end"
     e.execute_action("round_end", {})
     assert not player.has_status("熄事")
-    player.total_healed = e.combat.cancer_threshold_of(player) * 3
+    player.last_healed_delta = e.combat.cancer_threshold_of(player) * 3  # D5：单次实恢增量
     assert e.combat.check_cancer(player) is not None
 
 
@@ -249,20 +249,20 @@ def test_lifesteal_heal_counts_toward_cancer_threshold(tmp_path):
 
 
 def test_suppress_prevents_cancer_death_that_lifesteal_would_cause(tmp_path):
-    """边界：噬血攒出的癌变，在【熄事】当回合不结算（角色存活）。"""
+    """边界：达线单次实恢在【熄事】当回合不结算癌变（角色存活，增量被消费）。"""
     e = _in_battle(tmp_path)
     player = e.state.player
     e.execute_action("use_relic", {"name": "烬翼", "mode": "suppress"})
-    player.total_healed = e.combat.cancer_threshold_of(player)
+    player.last_healed_delta = e.combat.cancer_threshold_of(player)  # D5：单次实恢增量
     e.combat.settle_victory_paths()
     assert player.is_alive
     assert e.combat.check_cancer(player) is None
 
 
 def test_cancer_death_fires_normally_without_suppress(tmp_path):
-    """错误/对照：没有熄事时，同样的癌变进度照常命零。"""
+    """错误/对照：没有熄事时，同样的单次实恢增量照常命零。"""
     e = _in_battle(tmp_path)
     player = e.state.player
-    player.total_healed = e.combat.cancer_threshold_of(player)
+    player.last_healed_delta = e.combat.cancer_threshold_of(player)  # D5：单次实恢增量
     assert e.combat.check_cancer(player) is not None
     assert not player.is_alive

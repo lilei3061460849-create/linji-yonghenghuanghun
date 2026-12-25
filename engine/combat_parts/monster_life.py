@@ -213,7 +213,7 @@ class MonsterLifeMixin:
         if self.state.suppresses_special_events(entity):
             return None
         # 2026-09-23：【第一杯】重做，旧「持有者免疫癌变」条款废止（原为钱袋并入的效果）。
-        # 现在持有者照样癌变——而且因为「受到的回复翻倍」，累计回复更快撞上 2×血限。
+        # 现在持有者照样癌变——而且因为「受到的回复翻倍」，单次实际生命增加量更快达到 ⌈血限×80%⌉。
         # 新条文只有「受到的[回复]与失去的生命翻倍」，两条倍率的唯一事实源在
         # GameState.heal_multiplier / life_loss_multiplier。
         threshold = self.cancer_threshold_of(entity)

@@ -1,13 +1,13 @@
 """`sim/alt_path_test.py` 与引擎口径的一致性护栏。
 
 `alt_path_test.py` 是"非击杀路径"的实测脚本（癌变/凡庸/雕塑/封印），它的模块
-docstring 里写着三条阈值（癌变 = 累计恢复 ≥ 血限×2、凡庸 = 连续 5 回合…）。
+docstring 里写着三条阈值（癌变 = 单次实际生命增加量 ≥ ⌈血限×80%⌉、凡庸 = 连续 5 回合…）。
 这类"脚本里抄一份规则"最容易和引擎悄悄分叉：脚本不变、引擎改了阈值，跑出来的
 数据就没人能解释。
 
 本测试不执行对局，只比对**声明**：
 
-1. docstring 里写死的 ×2 / 5 回合，必须等于引擎的唯一事实源常量；
+1. docstring 里写死的 80% / 5 回合，必须等于引擎的唯一事实源常量；
 2. 脚本结尾靠 `is_sculptured` / `is_proliferated` / `removed_without_kill` 三个
    标记分类，这三个标记必须真实存在于 `Entity` 上（改名即红）；
 3. 阈值本身必须仍然只有一处定义（防止有人再抄一份到 sim/）。
@@ -31,11 +31,11 @@ def _doc() -> str:
 
 
 def test_cancer_threshold_matches_engine():
-    """docstring 的「血限×2」必须等于 Entity.CANCER_HEAL_MULTIPLIER。"""
-    assert Entity.CANCER_HEAL_MULTIPLIER == 2, (
+    """D5：癌变阈值比例为 0.8，docstring 必须写「血限×80%」。"""
+    assert Entity.CANCER_HEAL_MULTIPLIER == 0.8, (
         f"引擎癌变倍率已改为 {Entity.CANCER_HEAL_MULTIPLIER}，"
         "sim/alt_path_test.py 的 docstring 也要同步")
-    assert "血限×2" in _doc()
+    assert "血限×80%" in _doc()
 
 
 def test_mediocrity_rounds_matches_engine():

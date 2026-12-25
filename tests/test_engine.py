@@ -448,13 +448,13 @@ def test_sculpture_and_proliferation():
     state2 = GameState()
     p2 = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60)
     state2.player = p2
-    m2 = Entity(name="肉瘤", entity_type="怪物", blood_limit=80, current_hp=40,
+    m2 = Entity(name="肉瘤", entity_type="怪物", blood_limit=80, current_hp=1,
                 )
     state2.enemies.append(m2)
     combat2 = CombatEngine(state2, DiceEngine())
-    # 对怪物过量恢复：实恢40 + 过量160按原值计 → total_healed=200 ≥ 80（双倍机制已删）
+    # D5：对怪物单次恢复实恢79 ≥ ⌈80×80%⌉=64 → 触发癌变（只看封顶后实际值）。
     m2.heal(200)
-    assert m2.total_healed >= 80
+    assert m2.total_healed >= 64
     paths2 = combat2.settle_victory_paths()
     assert any(p["type"] == "proliferation" for p in paths2), "应触发癌变"
     assert m2.is_proliferated and not m2.is_alive
@@ -634,7 +634,7 @@ def test_relic_effects():
     player.current_hp = 10
     heal = engine.state.apply_heal(player, 5)
     assert heal["heal_amount"] == 10 and player.current_hp == 20, "持有第一杯应使受到的回复翻倍"
-    player.total_healed = engine.combat.cancer_threshold_of(player)
+    player.last_healed_delta = engine.combat.cancer_threshold_of(player)  # D5：单次实恢增量
     hit = engine.combat.check_cancer(player)
     assert hit is not None and not player.is_alive, "第一杯不再免疫癌变"
     print("  ✓ 第一杯：回复翻倍，且不再免疫癌变")

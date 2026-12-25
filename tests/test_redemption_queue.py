@@ -677,14 +677,14 @@ def test_shared_life_cost_completes_all_parts_before_redemption(monkeypatch):
 
 
 def test_heal_verb_cancer_precedes_redemption():
+    # D5：癌变看单次实恢——生命10时 amount80 实恢80 达⌈100×80%⌉，癌变优先于救赎。
     from engine.mechanisms.verbs import apply_verb
     e = _ready_combat(_engine("heal_cancer_priority"))
     m = monster("癌变优先")
     m.current_hp = 10
-    m.total_healed = 199
     e.state.enemies[:] = [m]
-    result = apply_verb(e.combat, "heal", {"target": m, "amount": 1})
-    assert result["actual_heal"] == 1 and result["cancer"]
+    result = apply_verb(e.combat, "heal", {"target": m, "amount": 80})
+    assert result["actual_heal"] == 80 and result["cancer"]
     assert m.is_proliferated and not e.state.pending_redemption
     assert "redemption" not in result
 
@@ -926,20 +926,20 @@ def test_catalysis_skips_pending_holder_without_interrupting_other_pools():
     assert logs == [{"type": "catalysis_interrupted", "reason": "持有者已失效"}]
 
 
-def test_damage_heal_cancer_precedes_redemption_after_damage_pipeline():
+def test_damage_heal_below_cancer_threshold_does_not_block_redemption():
+    # D5：活血衣小额回复（实恢1）不足单次阈值80，不触发癌变；生命≤20% 照常进救赎。
     from engine.effect_context import make_context
     from engine.models import Relic
     e = _ready_combat(_engine("damage_heal_cancer"))
     m = monster("活血癌变")
     m.current_hp = 20
-    m.total_healed = 199
     m.relics.append(Relic("活血衣", ""))
     e.state.enemies[:] = [m]
     ctx = make_context(timing="player_action", source="攻击", source_type="attack",
                        actor=e.state.player, target=m, mechanic="damage", subtype="attack", amount=2)
     result = e.combat._apply_hostile_damage(m, 2, source=e.state.player, ctx=ctx)
-    assert result["huoxueyi_heal"]["actual"] == 1 and result["cancer"]
-    assert m.is_proliferated and not e.state.pending_redemption
+    assert result["huoxueyi_heal"]["actual"] == 1 and not result.get("cancer")
+    assert not m.is_proliferated and e.state.pending_redemption
 
 
 def test_blood_pact_echo_finishes_before_all_shared_redemptions(monkeypatch):

@@ -168,7 +168,7 @@ def test_first_cup_doubles_heal_and_no_longer_blocks_cancer():
 
     assert detail["heal_amount"] == 12, "持有第一杯应使受到的回复翻倍"
     assert player.current_hp == 21
-    player.total_healed = engine.combat.cancer_threshold_of(player)
+    player.last_healed_delta = engine.combat.cancer_threshold_of(player)  # D5：单次实恢增量
     hit = engine.combat.check_cancer(player)
     assert hit is not None
     assert not player.is_alive, "第一杯不再免疫癌变"
@@ -184,7 +184,7 @@ def test_first_cup_doubling_is_not_inherited_by_allies():
     engine.state.apply_heal(friend, 5)
 
     assert friend.current_hp == 15, "非持有者回复量不变"
-    friend.total_healed = engine.combat.cancer_threshold_of(friend)
+    friend.last_healed_delta = engine.combat.cancer_threshold_of(friend)  # D5：单次实恢增量
     hit = engine.combat.check_cancer(friend)
     assert hit is not None
     assert not friend.is_alive and friend.is_proliferated
