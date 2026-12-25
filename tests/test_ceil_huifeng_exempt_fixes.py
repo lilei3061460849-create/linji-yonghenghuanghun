@@ -236,5 +236,7 @@ def test_rule_texts_state_ceil_and_new_interrupt_wording():
     assert "某一步未能实际生效" not in spells
     assert "某一步未能成功发动" in spells
     items = open(os.path.join(root, "物品索引.md"), encoding="utf-8").read()
-    assert "对[目标]造成5点伤害" in items
+    # B10：回锋刀固定段5 改阴阳——以阴阳3造成伤害、总和5（不再写「造成5点伤害」）。
+    assert "对[目标]以阴阳3造成伤害，总和5" in items
+    assert "对[目标]造成5点伤害" not in items
     assert "对[目标]造成3点伤害" not in items
