@@ -1,6 +1,7 @@
 """事件探索收益审计工具的专用测试(小规模,不改生产行为)。"""
 import importlib
 import json
+import math
 import os
 import sys
 
@@ -31,19 +32,17 @@ def test_audit_engine_records_pre_battle_diff(tmp_path):
     e.execute_action("choose_discovered_relic",
                      {"relic_name": setup["result"]["relic_choices"][0]})
     attribute_points_before = e.state.attribute_points
-    # 2026-12-21 修行已删：改用仍在局的【学习】验证审计落账。
-    known = set(e.state.player.dao_wen)
-    # 2026-12-21：局外学习仅限尚未持有的先天（庇护已退后天，出生时仅未持5个非出生先天）。
-    learnable = [n for n in ("聚能", "召唤", "传送", "明灭", "看破")
-                 if n not in known]
-    r = e.execute_action("pre_battle_action", {"sub_action": "学习", "tier": 1,
-                                              "names": learnable[:1]})
+    # B8：局外【学习】已删除；改用仍有效的【休整】tier1（cost=0）验证审计落账。
+    heal = math.ceil(e.state.player.blood_limit * 20 / 100)
+    r = e.execute_action("pre_battle_action", {
+        "sub_action": "休整", "tier": 1,
+        "heal_allocations": [{"target_ref": "player:0", "amount": heal}]})
     assert r.get("success"), r
     entries = [x for x in e.audit_log if x["action_type"] == "pre_battle_action"]
     assert entries, "局外行动必须被审计引擎记录"
     entry = entries[-1]
     assert set(entry) >= {"action_type", "params", "ok", "before", "diff", "player_dead"}
-    assert entry["params"].get("sub_action") == "学习"
+    assert entry["params"].get("sub_action") == "休整"
     assert entry["before"]["attribute_points"] == attribute_points_before
     assert "mana_limit" in entry["diff"]
 
