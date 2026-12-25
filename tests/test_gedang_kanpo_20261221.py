@@ -1,12 +1,11 @@
-"""2026-12-21 用户原话落地契约：【格挡X】与【看破X】。
+"""【铸盾X】与【看破X】契约（历史 2026-12-21 用例已按现行裁定同步）。
 
-裁定原话：
-- 【格挡X】（普通后天）：「支付法力X，就套用现有的格挡效果呀，只是加了一个持续 1 的持续时间而已」。
-  现有格挡（规则正文）：抵消等量【伤害】，不吸收代价与非伤害效果，无上限。
-  只是加持续1：按目标自己的回合结束递减（持续X），到期只清本效果授予且未被打掉的部分，
-  不动其它来源的格挡；格挡仍不可经局外【学习】获得、不在典当池。
-- 【看破X】（先天6之一）：「支付：法力X，目标可以看到所有数值，持续 X」。
-  出生不自带（出生仅【阴阳】），经局外【学习】习得后占 1 页。目标是[目标]而非施法者，
+现行口径：
+- B1：原【格挡】道纹改名为【铸盾】；「格挡」仅保留为状态/盾池名，不再是可注册道纹名。
+  【铸盾X】（普通后天）支付法力X，使[目标]获得 X² 点格挡。格挡按 L 为同一池、同一生命周期：
+  持有量持续2，目标回合结束递减，到期清池不扣血；铸盾不在典当池。
+- B8：【看破X】（先天6之一）不占死者之页，先天来路只剩出生配置/绝境觉醒/残韵反向，
+  不可经学习获得。看破支付法力X，目标可以看到所有数值，持续X；目标是[目标]而非施法者，
   状态名为「看破」（不得占用「洞察」），持续X在目标回合结束时递减，到期失效。
 """
 from __future__ import annotations
@@ -50,42 +49,45 @@ def _player_ref(engine) -> str:
 # ---------------------------------------------------------------------------
 
 def test_classification_and_birth_and_pages_unchanged():
-    assert "看破" in INNATE_DAOWEN and "格挡" not in INNATE_DAOWEN
+    # B1：道纹注册名由【格挡】改为【铸盾】；「格挡」仅保留为状态/盾池名。
+    assert "看破" in INNATE_DAOWEN and "铸盾" not in INNATE_DAOWEN
+    assert "铸盾" in DaoWenEngine.list_all() and "格挡" not in DaoWenEngine.list_all()
     assert BIRTH_DAOWEN == ("阴阳",)
-    assert "格挡" in NON_DIANDANG_EXTRA_DAOWEN
+    assert "铸盾" in NON_DIANDANG_EXTRA_DAOWEN
     assert daowen_classification("看破") == "先天"
-    assert daowen_classification("格挡") == "后天"
+    assert daowen_classification("铸盾") == "后天"
 
-    # 出生不自带格挡或看破，出生只有【阴阳】且免页。
+    # 出生不自带铸盾或看破，出生只有【阴阳】且免页（B8：先天一律不占页）。
     fresh = Entity("新生儿", "轮回者", blood_limit=30, current_hp=30)
     assert set(fresh.dao_wen) == {"阴阳"}
     assert fresh.pages_used == 0
-    assert "看破" not in fresh.dao_wen and "格挡" not in fresh.dao_wen
+    assert "看破" not in fresh.dao_wen and "铸盾" not in fresh.dao_wen
 
     fresh.dao_wen["看破"] = _daowen_inst("看破")
-    assert fresh.pages_used == 1, "学来/后天持有的看破占1页"
-    fresh.dao_wen["格挡"] = _daowen_inst("格挡")
-    assert fresh.pages_used == 2, "普通后天格挡同样占1页"
+    assert fresh.pages_used == 0, "B8：看破是先天，不占死者之页"
+    fresh.dao_wen["铸盾"] = _daowen_inst("铸盾")
+    assert fresh.pages_used == 1, "普通后天铸盾占1页"
 
-    # 学习/典当资格：看破只能局外学习（不进典当），格挡两边都不能学。
-    assert innate_learnability_error("看破", owned_daowen=set()) is None
+    # B8：先天不可学习（来路只剩出生配置/绝境觉醒/残韵反向）；铸盾是后天非先天，
+    # 故 innate_learnability_error 判定其为非先天返回 None；典当口径另由 learnability_error 拦截。
+    assert innate_learnability_error("看破", owned_daowen=set()) is not None
     assert innate_learnability_error("看破", owned_daowen={"看破"}) is not None
-    assert innate_learnability_error("格挡", owned_daowen=set()) is not None
+    assert innate_learnability_error("铸盾", owned_daowen=set()) is None
     known = set(DaoWenEngine.list_all())
     assert learnability_error(
         "看破", owned=set(), region="龙心谷", known=known) is not None  # 先天不经典当
     assert learnability_error(
-        "格挡", owned=set(), region="龙心谷", known=known) is not None
+        "铸盾", owned=set(), region="龙心谷", known=known) is not None  # NON_DIANDANG_EXTRA
 
     # 契约声明：均需显式[目标]，结算类别为「无」（走格挡池与信息面，不是伤害/失血）。
-    assert DaoWenEngine.requires_target("格挡") is True
+    assert DaoWenEngine.requires_target("铸盾") is True
     assert DaoWenEngine.requires_target("看破") is True
 
 
 def _daowen_inst(name: str):
     from engine.models import DaoWen, DaoWenInstance
-    cost_type = "消耗" if name in ("格挡", "看破") else ""
-    effect = "目标可以看到所有数值，持续X" if name == "看破" else "使[目标]获得X点格挡，持续1"
+    cost_type = "消耗" if name in ("铸盾", "看破") else ""
+    effect = "目标可以看到所有数值，持续X" if name == "看破" else "使[目标]获得X²点格挡，持续2"
     return DaoWenInstance(
         DaoWen(name=name, formula=f"{name}X", cost_type=cost_type,
                cost_formula="X" if cost_type else "", effect_formula=effect),
@@ -94,12 +96,13 @@ def _daowen_inst(name: str):
 
 def test_calculators_return_real_cost_and_effect_fields():
     target = Entity("靶", "怪物", blood_limit=50, current_hp=50)
-    gedang = DaoWenEngine.resolve("格挡", 4, target=target)
+    gedang = DaoWenEngine.resolve("铸盾", 4, target=target)
     assert not gedang.get("pending_ruling_text")
+    assert gedang["dao_wen"] == "铸盾"      # B1：注册名是铸盾，状态名仍为格挡
     assert gedang["cost_type"] == CostType.MANA.value
     assert gedang["cost"] == 4
-    assert gedang["timed_shield"] == 4       # X 点格挡（1:1 抵消普通伤害）
-    assert gedang["shield_duration"] == 1   # 固定持续1，不随X拉长
+    assert gedang["timed_shield"] == 16      # B1：X² 点格挡
+    assert gedang["shield_duration"] == 2    # B1/L：固定持续2，不随X拉长
 
     kanpo = DaoWenEngine.resolve("看破", 3, target=target)
     assert not kanpo.get("pending_ruling_text")
@@ -128,15 +131,15 @@ def test_kanpo_learnable_pre_battle_takes_one_page_gedang_rejected(tmp_path):
     pages_before = player.pages_used
     assert "阴阳" in player.dao_wen and "看破" not in player.dao_wen
 
-    # 格挡是普通后天：1档、2档局外学习都应拒绝，且不扣属性点、不占页。
+    # B8：局外【学习】整条已删除；铸盾是普通后天，1档、2档学习同样拒绝，不扣点不占页。
     ap_before = engine.state.attribute_points
     bad1 = engine.execute_action("pre_battle_action", {
-        "sub_action": "学习", "sub": "daowen", "tier": 1, "names": ["格挡"]})
+        "sub_action": "学习", "sub": "daowen", "tier": 1, "names": ["铸盾"]})
     assert not bad1["success"]
     bad2 = engine.execute_action("pre_battle_action", {
-        "sub_action": "学习", "sub": "daowen", "tier": 2, "names": ["格挡", "看破"]})
+        "sub_action": "学习", "sub": "daowen", "tier": 2, "names": ["铸盾", "看破"]})
     assert not bad2["success"]
-    assert "格挡" not in player.dao_wen and "看破" not in player.dao_wen
+    assert "铸盾" not in player.dao_wen and "看破" not in player.dao_wen
     assert player.pages_used == pages_before
     assert engine.state.attribute_points == ap_before
 
@@ -145,131 +148,144 @@ def test_kanpo_learnable_pre_battle_takes_one_page_gedang_rejected(tmp_path):
     ok = engine.execute_action("pre_battle_action", {
         "sub_action": "学习", "sub": "daowen", "tier": 1, "names": ["看破"]})
     assert not ok["success"] and "未知局外行动" in ok["error"], ok
-    assert "看破" not in player.dao_wen and "格挡" not in player.dao_wen
+    assert "看破" not in player.dao_wen and "铸盾" not in player.dao_wen
     assert player.pages_used == pages_before
     assert engine.state.attribute_points == ap_before
 def test_gedang_costs_mana_x_grants_target_shield_and_requires_explicit_target():
     engine, player, first, second = _engine()
-    _give(player, "格挡")
+    _give(player, "铸盾")
     player.current_mana = 60
 
     # 需显式[目标]：缺 target_ref 时拒绝且不扣法力。
     _allow(engine)
     missing = engine.execute_action("use_daowen", {
-        "daowen_name": "格挡", "x": 8, "trigger_spell_choices": {}})
+        "daowen_name": "铸盾", "x": 8, "trigger_spell_choices": {}})
     assert not missing["success"]
     assert player.current_mana == 60 and first.shield == 0
 
-    # 显式选自己（player:0）：付 8 法力，得到 8 点格挡并挂持续1，别人不加盾。
-    r_self = _cast_on(engine, "格挡", 8, _player_ref(engine))
+    # B1：显式选自己（player:0）：付 8 法力，得到 8²=64 点格挡并挂持续2，别人不加盾。
+    r_self = _cast_on(engine, "铸盾", 8, _player_ref(engine))
     assert r_self["success"], r_self
     assert "pending_ruling_text" not in r_self.get("calculation", {})
     assert player.current_mana == 52
-    assert player.shield == 8
-    assert player.get_status_effects("格挡")[0].remaining_rounds == 1
+    assert player.shield == 64
+    assert player.get_status_effects("格挡")[0].remaining_rounds == 2
     assert first.shield == 0 and not first.has_status("格挡")
 
-    # 也可给[目标]（另一只存活角色）加盾：效果在目标身上。
-    r_other = _cast_on(engine, "格挡", 5, "enemy:0")
+    # 也可给[目标]（另一只存活角色）加盾：效果在目标身上，5²=25 点、持续2。
+    r_other = _cast_on(engine, "铸盾", 5, "enemy:0")
     assert r_other["success"], r_other
     assert player.current_mana == 47
-    assert first.shield == 5 and first.get_status_effects("格挡")[0].remaining_rounds == 1
-    assert player.shield == 8 and second.shield == 0
+    assert first.shield == 25 and first.get_status_effects("格挡")[0].remaining_rounds == 2
+    assert player.shield == 64 and second.shield == 0
 
 
 def test_gedang_duration1_expiry_removes_only_unabsorbed_granted_shield():
+    # B1/L：格挡同一池同一生命周期持续2；第1次目标回终只递减到1，第2次回终清池且不扣血。
     engine, player, first, _second = _engine()
-    _give(player, "格挡")
-    # 事先已有其它来源的7点格挡（非本道纹赋予），本道纹给10点 → 合计17。
+    _give(player, "铸盾")
+    # 事先已有其它来源的7点格挡进入同一池，铸盾X=10 再给100点 → 合计107。
     first.gain_shield(7)
-    r = _cast_on(engine, "格挡", 10, "enemy:0")
-    assert r["success"] and first.shield == 17
+    r = _cast_on(engine, "铸盾", 10, "enemy:0")
+    assert r["success"] and first.shield == 107
 
-    # 受到6点普通【伤害】：走共享盾池被吸收6点（剩余11），HP不变。
+    # 受到6点普通【伤害】：走共享盾池被吸收6点（剩余101），HP不变。
     hp_before = first.current_hp
     hit = first.take_damage(6, damage_type="普通")
     assert hit["shield_absorbed"] == 6
-    assert first.shield == 11 and first.current_hp == hp_before
+    assert first.shield == 101 and first.current_hp == hp_before
 
-    # 持续1在回合结束到期：只移除这次格挡还剩的4点，留下原来其它来源的7点盾！
+    # 持续2：第1次回终只递减，盾与状态保留。
+    engine.combat.round_end()
+    assert first.get_status_effects("格挡")[0].remaining_rounds == 1
+    assert first.shield == 101 and first.current_hp == hp_before
+
+    # 第2次回终到期：同一池余量清零（不是伤害，不扣血）；格挡状态同步消失。
     end = engine.combat.round_end()
     assert not first.has_status("格挡")
-    assert first.shield == 7, f"只清本效果未吸收余量，实际 shield={first.shield}"
+    assert first.shield == 0, f"L 同池到期应清池，实际 shield={first.shield}"
+    assert first.current_hp == hp_before, "到期清池不得扣血"
     expired_ev = [e for e in end.get("effects", []) if e.get("type") == "gedang_expired"]
-    assert len(expired_ev) == 1 and expired_ev[0]["shield_removed"] == 4
+    assert len(expired_ev) == 1 and expired_ev[0]["shield_after"] == 0
 
 
 def test_gedang_broken_early_does_not_recharge_or_deduct_at_expiry():
+    # B1：铸盾X=5 给25点格挡；全部打掉后到期不得回充，也不得扣其他来源盾或血。
     engine, player, first, _second = _engine()
-    _give(player, "格挡")
-    assert _cast_on(engine, "格挡", 5, "enemy:0")["success"]
-    assert first.shield == 5
+    _give(player, "铸盾")
+    assert _cast_on(engine, "铸盾", 5, "enemy:0")["success"]
+    assert first.shield == 25
 
-    # 被打掉全部5点盾再加3点伤害：盾到0、掉3血；格挡的5点已经吸光。
-    hit = first.take_damage(8, damage_type="普通")
-    assert hit["shield_absorbed"] == 5 and hit["actual_damage"] == 3
+    # 被打掉全部25点盾再加3点伤害：盾到0、掉3血；本效果授予的25点已吸光。
+    hit = first.take_damage(28, damage_type="普通")
+    assert hit["shield_absorbed"] == 25 and hit["actual_damage"] == 3
     assert first.shield == 0 and first.current_hp == first.blood_limit - 3
 
-    # 期间从别的来源又获得6点普通格挡；到期绝不能拿已用掉的5点来扣这6点盾或血。
+    # 期间从别的来源又获得6点普通格挡进入同一池；到期不回充已用掉的25点，也不扣血。
+    # L 同池生命周期下，这6点也会随持续2在第2次回终清零——那是池到期，不是重复扣账。
     first.gain_shield(6)
     hp_now = first.current_hp
     engine.combat.round_end()
-    assert not first.has_status("格挡")
+    assert first.get_status_effects("格挡")[0].remaining_rounds == 1
     assert first.shield == 6 and first.current_hp == hp_now
+    engine.combat.round_end()
+    assert not first.has_status("格挡")
+    assert first.shield == 0 and first.current_hp == hp_now
 
 
 def test_gedang_uses_existing_shield_pool_rules_cost_and_pierce_unblocked_and_advance_round():
     engine, player, first, _second = _engine()
-    _give(player, "格挡")
-    assert _cast_on(engine, "格挡", 10, "enemy:0")["success"]
+    _give(player, "铸盾")
+    assert _cast_on(engine, "铸盾", 10, "enemy:0")["success"]
     hp0 = first.current_hp
-    # 现有格挡不吸收代价（damage_type="代价"）与「无视格挡」伤害。
+    # B1：铸盾X=10 给100点格挡；现有格挡不吸收代价（damage_type="代价"）与「无视格挡」伤害。
     first.take_damage(4, damage_type="代价")
     first.take_damage(3, damage_type="无视格挡")
-    assert first.shield == 10, "代价和无视格挡都不得消耗格挡池"
+    assert first.shield == 100, "代价和无视格挡都不得消耗格挡池"
     assert first.current_hp == hp0 - 7
 
-    # 目标额外经历回合（advance_target_rounds）也走同一套目标回合结束递减与到期清理。
+    # B1：目标额外经历回合（advance_target_rounds）同样按持续2递减并到期清理。
     e2, _p2, target2, _ = _engine()
-    _give(_p2, "格挡")
-    # 直接效果层给 target2 加盾验证清理口独立有效；这里走正常 cast 更好：
-    assert _cast_on(e2, "格挡", 6, "enemy:0")["success"]
-    assert target2.shield == 6
+    _give(_p2, "铸盾")
+    assert _cast_on(e2, "铸盾", 6, "enemy:0")["success"]
+    assert target2.shield == 36
+    e2.combat.advance_target_rounds(target2, 1, source="大梦")
+    assert target2.get_status_effects("格挡")[0].remaining_rounds == 1 and target2.shield == 36
     e2.combat.advance_target_rounds(target2, 1, source="大梦")
     assert not target2.has_status("格挡") and target2.shield == 0
 
 
 def test_gedang_shelter_intercepts_and_wave_splits():
     engine, player, first, second = _engine()
-    _give(player, "格挡")
+    _give(player, "铸盾")
     player.current_mana = 100
     # 庇护：敌方选中受庇护者时消耗次数并免疫效果，不加格挡；自身对自己不被庇护拦。
     first.add_status(StatusEffect(name="庇护", value=1, remaining_rounds=-1, source="测试"))
-    r_shielded = _cast_on(engine, "格挡", 5, "enemy:0")
+    r_shielded = _cast_on(engine, "铸盾", 5, "enemy:0")
     assert r_shielded["success"] and r_shielded["selections"]["fully_sheltered"]
     assert first.shield == 0 and not first.has_status("格挡")
     assert first.get_status_value("庇护") == 0
-    r_self = _cast_on(engine, "格挡", 4, _player_ref(engine))
-    assert r_self["success"] and player.shield == 4
+    r_self = _cast_on(engine, "铸盾", 4, _player_ref(engine))
+    assert r_self["success"] and player.shield == 16  # B1：4²
 
-    # 波及：主目标+波及标记目标为多个时按数值平分（ceil），每份都带持续1记账。
+    # B1：波及主目标+波及标记目标为多个时按总盾量 X² 平分（ceil），每份都带持续2记账。
     e2, p2, m1, m2 = _engine()
     _give(p2, "波及")
-    _give(p2, "格挡")
+    _give(p2, "铸盾")
     p2.current_mana = 100
     mark = e2.execute_action("use_daowen", {
         "daowen_name": "波及", "x": 2,
         "targets": [{"target_ref": "enemy:0"}, {"target_ref": "enemy:1"}]})
     assert mark["success"] and m1.has_status("波及") and m2.has_status("波及")
-    r_wave = _cast_on(e2, "格挡", 7, "enemy:0")
+    r_wave = _cast_on(e2, "铸盾", 7, "enemy:0")
     assert r_wave["success"], r_wave
     spread = r_wave["execution"]["wave_spread"]
     assert spread["targets"] == [m1.name, m2.name]
-    assert sum(p["amount"] for p in r_wave["execution"]["effects"] if p["type"] == "shield") >= 7
-    # 平分份数：ceil(7/2)=4，每人分到4且都挂 remaining_rounds=1 的格挡状态。
-    assert (m1.shield, m2.shield) == (4, 4)
-    assert m1.get_status_effects("格挡")[0].remaining_rounds == 1
-    assert m2.get_status_effects("格挡")[0].remaining_rounds == 1
+    assert sum(p["amount"] for p in r_wave["execution"]["effects"] if p["type"] == "shield") >= 49
+    # B1：总盾量 7²=49，平分份数 ceil(49/2)=25，每人分到25且都挂持续2的格挡状态。
+    assert (m1.shield, m2.shield) == (25, 25)
+    assert m1.get_status_effects("格挡")[0].remaining_rounds == 2
+    assert m2.get_status_effects("格挡")[0].remaining_rounds == 2
 
 
 # ---------------------------------------------------------------------------
