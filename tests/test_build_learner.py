@@ -65,7 +65,7 @@ def test_starters_are_shafa_loop_not_forced_shaifa():
 
 
 def test_play_does_not_inject_shaifa_when_not_discovered(tmp_path):
-    """边界（2026-12-21 裁定）：出生只自带【阴阳】，模拟器不得把未获得的杀伐塞进玩家。"""
+    """边界（B8）：出生【阴阳】+setup随机1种其余先天；模拟器不得把未获得的杀伐塞进玩家。"""
     import inspect
     from engine.api import GameEngine
     from tests.setup_support import resolve_opening_relic
@@ -75,10 +75,12 @@ def test_play_does_not_inject_shaifa_when_not_discovered(tmp_path):
     engine.execute_action("setup_attributes", {
         "name": "贾凡", "blood_points": 11, "mana_points": 6,
     })
-    assert list(engine.state.player.dao_wen) == ["阴阳"]
+    opening_daowen = list(engine.state.player.dao_wen)
+    assert opening_daowen[0] == "阴阳" and len(opening_daowen) == 2
+    assert opening_daowen[1] in set(INNATE_DAOWEN) - {"阴阳"}
     resolve_opening_relic(engine)
     assert not engine.state.pending_initial_daowen_choices
-    assert set(engine.state.player.dao_wen) == {"阴阳"}
+    assert list(engine.state.player.dao_wen) == opening_daowen
     assert "杀伐" not in engine.state.player.dao_wen
     # 模拟器 _play 必须走正式开局而非旧的旁路注入函数。
     src = inspect.getsource(bl._play)
@@ -86,7 +88,7 @@ def test_play_does_not_inject_shaifa_when_not_discovered(tmp_path):
 
 
 def test_choose_discovered_honors_prefer_only_when_offered(tmp_path):
-    """正常（2026-12-21）：局外【学习】偏好只在未持有先天候选池内兑现，后天拒绝。"""
+    """B8：局外【学习】已删除、先天一律不可学习，learnable 候选池为空，prefer 不兑现。"""
     from engine.api import GameEngine
 
     engine = GameEngine(db_path=str(tmp_path / "disc_pref.db"), rng_seed=1)
@@ -99,22 +101,25 @@ def test_choose_discovered_honors_prefer_only_when_offered(tmp_path):
     })
     assert engine.execute_action("setup_choose_region", {"region": "罪孽都市"})["success"]
     p = engine.state.player
+    opening_daowen = list(p.dao_wen)
+    assert opening_daowen[0] == "阴阳" and len(opening_daowen) == 2
+    assert opening_daowen[1] in set(INNATE_DAOWEN) - {"阴阳"}
     offered = bl.learnable_candidates(engine.state.current_region)
-    assert set(offered) == set(INNATE_DAOWEN) - {"阴阳"}  # 5 个可学先天（出生【阴阳】不可学）
-    prefer = offered[1]
+    assert offered == [], "B8：无局外学习候选池"
+    prefer = next(n for n in INNATE_DAOWEN if n not in opening_daowen)
     chosen = engine.execute_action("pre_battle_action", {
         "sub_action": "学习", "sub": "daowen", "tier": 1, "names": [prefer],
     })
-    assert chosen["success"], chosen
-    assert prefer in p.dao_wen and prefer in p.acquired_daowen
-    assert p.acquired_daowen and "阴阳" not in p.acquired_daowen  # 只有阴阳免死者之页
-    assert set(p.dao_wen) == {"阴阳", prefer}
+    assert not chosen["success"] and "未知局外行动" in chosen["error"], chosen
+    assert list(p.dao_wen) == opening_daowen
+    # B8：全部先天不占页、也不进 acquired_daowen（占页账本只含后天）。
+    assert all(name not in p.acquired_daowen for name in opening_daowen)
 
-    # 不在学习候选池里的普通后天【杀伐】即便 prefer 它也会被真实拒绝。
+    # 普通后天【杀伐】同样不能经已删除的学习获得。
     bad = engine.execute_action("pre_battle_action", {
         "sub_action": "学习", "sub": "daowen", "tier": 1, "names": ["杀伐"],
     })
-    assert not bad["success"] and "先天" in bad["error"]
+    assert not bad["success"] and "未知局外行动" in bad["error"]
     assert "杀伐" not in p.dao_wen
 
 

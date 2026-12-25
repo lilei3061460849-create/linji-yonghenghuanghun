@@ -13,7 +13,7 @@ from engine.models import Entity, StatusEffect
 from engine.daowen import DaoWenEngine, ResonanceEngine
 from engine.dice import DiceEngine
 from engine.enums import CostType, EntityType
-from engine.gamedata import BIRTH_DAOWEN
+from engine.gamedata import BIRTH_DAOWEN, INNATE_DAOWEN
 from tests.monster_phase_support import resolve_monster_phase
 from tests.setup_support import begin_round, finish_initial_daowen, grant_extra_actions
 import math
@@ -33,7 +33,7 @@ def _choose_region(engine, region):
 
 
 def test_setup():
-    """测试开局流程（2026-12-21）：出生只带【阴阳】→选开局遗物同时获得残韵核心→直接选副本；无初始道纹3选1。"""
+    """测试开局流程：B8 出生带【阴阳】并于开局随机得其余5先天中1种→选开局遗物同时获得残韵核心→直接选副本；无初始道纹3选1。"""
     print("\n=== 测试：开局 ===")
     engine = GameEngine(db_path="/tmp/linji_tests/test_rulings.db", rng_seed=7)
 
@@ -52,8 +52,12 @@ def test_setup():
     assert result["result"]["relic_choices"] == relic_choices
     assert len(relic_choices) == 3 and len(set(relic_choices)) == 3
     assert engine.state.pending_initial_daowen_choices == []
-    assert list(engine.state.player.dao_wen) == list(BIRTH_DAOWEN) == ["阴阳"]
-    print("  ✓ 属性分配正确，出生自带【阴阳】，先列出3件遗物发现候选")
+    # B8：出生牌仍只有【阴阳】，但 setup 已随机授予其余5先天中1种（不占页）。
+    opening_daowen = list(engine.state.player.dao_wen)
+    assert list(BIRTH_DAOWEN) == ["阴阳"] and opening_daowen[0] == "阴阳"
+    assert len(opening_daowen) == 2
+    assert opening_daowen[1] in set(INNATE_DAOWEN) - {"阴阳"}
+    print("  ✓ 属性分配正确，出生【阴阳】+随机先天1种，先列出3件遗物发现候选")
 
     # 遗物未选完前不能进入选副本；旧初始道纹端点也不能绕过遗物门禁。
     blocked_region = engine.execute_action("setup_choose_region", {"region": "扭曲都市"})
@@ -69,7 +73,7 @@ def test_setup():
     assert any(r.name == "残韵核心" for r in engine.state.relics)
     assert engine.state.resonance_core == 3
     assert engine.state.pending_initial_daowen_choices == []
-    assert list(engine.state.player.dao_wen) == ["阴阳"]
+    assert list(engine.state.player.dao_wen) == opening_daowen
     print(f"  ✓ 显式选择开局遗物【{relic_choices[0]}】后直接获得残韵核心，不发初始道纹")
 
     result = engine.execute_action("setup_attributes", {
@@ -78,7 +82,7 @@ def test_setup():
     assert not result["success"], "初始属性不能重复分配"
     illegal = engine.execute_action("setup_choose_initial_daowen", {"daowen_name": "狂暴"})
     assert not illegal["success"] and "未知行动类型" in illegal["error"]
-    assert list(engine.state.player.dao_wen) == ["阴阳"]
+    assert list(engine.state.player.dao_wen) == opening_daowen
     print("  ✓ 重复分配属性与旧 setup_choose_initial_daowen 入口均被拒")
 
     resonance = engine.execute_action("setup_choose_resonance", {"resonance_type": "反转"})
