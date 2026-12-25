@@ -153,7 +153,7 @@ def test_max_x_boundary_accepted_and_exceeded_rejected(tmp_path):
 
 @pytest.mark.parametrize("mutation_before", [0, 49, 150])
 def test_monster_mutation_daowen_has_no_lost_cap(tmp_path, mutation_before):
-    """全力按异变5X计费；怪物无迷失上限，高异变也能实际发动。"""
+    """全力按异变5X计费且成功结算；J2：怪物异变达50按【崩溃】命零（不再是无上限存活）。"""
     e = _engine(tmp_path)
     m = _monster(mana=14, free_daowen=())
     m.mutation_count = mutation_before
@@ -167,7 +167,8 @@ def test_monster_mutation_daowen_has_no_lost_cap(tmp_path, mutation_before):
     result = _resolve(e, prep, actor, 10)
     assert result["success"], result
     assert m.mutation_count == mutation_before + 50
-    assert m.is_alive and m.current_hp == 234
+    assert not m.is_alive and m.current_hp == 0
+    assert m._death_ctx["subtype"] == "collapse" and m._death_ctx["source"] == "崩溃"
 
 
 @pytest.mark.parametrize("name,per_x", [("全力", 5), ("必中", 1)])
