@@ -571,9 +571,10 @@ def test_cooldown_cost_is_applied():
     assert begin_round(e, priority="player_side")["success"]
     m = e.state.enemies[0]
     m_ref = f"enemy:{e.state.enemies.index(m)}"
-    r1 = e.execute_action("use_daowen", {"daowen_name": "束缚", "x": 2, "target_ref": m_ref})
+    # B5 冷却上限：束缚冷却2X≤法限（法限=3 → x≤1），故取 x=1（2X=2）。
+    r1 = e.execute_action("use_daowen", {"daowen_name": "束缚", "x": 1, "target_ref": m_ref})
     assert r1["success"]
-    assert e.state.player.dao_wen["束缚"].cooldown_remaining == 4, "冷却2X未写入"
+    assert e.state.player.dao_wen["束缚"].cooldown_remaining == 2, "冷却2X未写入"
 
 
 def test_cooldown_blocks_reuse_in_same_battle():
@@ -593,14 +594,15 @@ def test_cooldown_blocks_reuse_in_same_battle():
     assert begin_round(e, priority="player_side")["success"]
     m = e.state.enemies[0]
     m_ref = f"enemy:{e.state.enemies.index(m)}"
-    r1 = e.execute_action("use_daowen", {"daowen_name": "束缚", "x": 2, "target_ref": m_ref})
+    # B5 冷却上限：束缚冷却2X≤法限（法限=3 → x≤1），故取 x=1。
+    r1 = e.execute_action("use_daowen", {"daowen_name": "束缚", "x": 1, "target_ref": m_ref})
     assert r1["success"], r1
     # 交替出手：第二次发动要落在「轮回者再出手」的位置，先让敌方按规则【休整】。
     # 否则先被优先权闸门拒绝，测不到冷却本身。
     from tests.setup_support import advance_to_player_turn
     advanced = advance_to_player_turn(e)
     assert advanced["success"], advanced
-    r2 = e.execute_action("use_daowen", {"daowen_name": "束缚", "x": 2, "target_ref": m_ref})
+    r2 = e.execute_action("use_daowen", {"daowen_name": "束缚", "x": 1, "target_ref": m_ref})
     assert not r2["success"], "冷却中的道纹被重复发动"
     assert "冷却" in r2["error"] or "不可用" in r2["error"]
 

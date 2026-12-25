@@ -1662,11 +1662,13 @@ class DaoWenEngine:
         result = func(**params)
 
         # 冷却数额上限（B5）：冷却数额≤发动者法限；真理固定冷却2场除外。
+        # 怪物/无本法限者（法限=0）不受此约束——「删怪物准则『冷却代价类 X≤1』特例」
+        # 即解除怪物冷却上限，故此处仅对法限>0（持有法力的玩家/同伴）生效。
         if (result.get("cost_type") == "冷却" and dao_wen_name != "真理"
                 and caster is not None):
             cooldown_amount = int(result.get("cost", 0) or 0)
             mana_limit = int(getattr(caster, "mana_limit", 0) or 0)
-            if cooldown_amount > mana_limit:
+            if mana_limit > 0 and cooldown_amount > mana_limit:
                 raise ValueError(
                     f"【{dao_wen_name}】冷却数额{cooldown_amount}超过发动者法限{mana_limit}，不能发动")
 
