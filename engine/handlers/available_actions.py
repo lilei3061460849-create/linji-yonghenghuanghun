@@ -736,7 +736,7 @@ class AvailableActionsMixin:
                 schema["mode"] = dict(WING_MODES[item.name])
                 entry["note"] = "翼类遗物：每次使用选一个 mode，耗 1 点耐久"
             if item.current_uses is not None:
-                schema["hit_damages"] = "可选：阴阳逐击分配（非负整数列表，长度=ceil(sqrt(总和))，总和=固定伤害）"
+                schema["hit_damages"] = "可选：阴阳逐击分配（非负整数列表，长度X、总和≤X²，X²为离原固定伤害最近的平方数）"
             entry["note"] = "战斗中主动使用占1次出手（翼类立刻传送除外）；只能由持有者发动"
             actions.append(entry)
             # 丢弃遗物：移出持有栏即不再占死者之页页数（不占出手）。

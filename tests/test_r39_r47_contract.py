@@ -538,10 +538,10 @@ def test_r46_boundary_death_dragon_and_might_triggers_without_dodge_hook(tmp_pat
     engine.combat._bind_existing_hp_hooks()  # 夹具在 CombatEngine 初始化后替换了实体
     assert not hasattr(engine.combat, "_spend_dodge_speed")
     assert player.shield == 0 and enemy.current_hp == 100
-    # 批次一：回锋刀改听「当前法力实际变化」，每次固定 5 点伤害。
+    # 第2批§2：回锋刀改听「当前法力实际变化」，每次以阴阳2造成伤害（总和4）。
     player.current_mana -= 1
     player.notify_mana_changed(player.current_mana + 1, player.current_mana)
-    assert enemy.current_hp == 95
+    assert enemy.current_hp == 96
     engine.state.relics.append(Relic("龙族血脉", "", tags=["龙族"]))
     # 2026-12-12 批次二：焦黑发丝改为获得法力2，法限留出空间。
     player.mana_limit = max(player.mana_limit, player.current_mana + 2)

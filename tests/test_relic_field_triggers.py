@@ -113,10 +113,10 @@ def test_xijie_steals_from_huifeng_damage(tmp_path):
     e.combat._remember_huifeng_target(p, "enemy:0")
     p.current_mana = 5
     p.spend_mana(2)
-    # 2026-12-12 批次一：回锋刀每次当前法力变化固定 5 伤。
-    assert m.current_hp == hp - 5
-    assert e.state.attribute_points == 5
-    assert m.attribute_points == 15
+    # 第2批§2：回锋刀每次当前法力变化以阴阳2造成4伤。
+    assert m.current_hp == hp - 4
+    assert e.state.attribute_points == 4
+    assert m.attribute_points == 16
 
 
 def test_xijie_absent_does_not_steal_from_huifeng(tmp_path):

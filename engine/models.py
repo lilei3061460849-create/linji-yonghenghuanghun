@@ -203,7 +203,7 @@ class Relic:
     # 耐久/使用次数（原消耗品字段；普通无耐久遗物保持 None/不写入）。
     current_uses: Optional[int]
     max_uses: Optional[int]
-    # kind: normal(普通) / sculpture(雕塑，1耐久=15伤害或20格挡)
+    # kind: normal(普通) / sculpture(雕塑，1耐久=阴阳4伤害或20格挡)
     #       / dragon_heart(龙心谷"炼心"产出，耐久=可抵消的同类型代价点数)
     #       / artifact(原法器迁移标记)
     kind: str

@@ -858,7 +858,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         """【回锋刀】：当前法力**实际变化**时触发（增加与减少均算）。
 
         - 触发条件：结算后 `当前法力 != 变化前法力`，与变化幅度无关。
-        - 伤害数值：每次固定 **5 点**。
+        - 伤害数值：每次以阴阳2造成伤害。
         - 目标：显式提交 → 已记住的目标 → 当前法术步骤主目标 → 唯一/首个敌方
           存活单位。缺参数时**绝不抛错**（`require_target` 保留形参只为兼容旧
           调用点，不再raise）：法术循环与 1v1 里没有"选目标"这一步。
@@ -869,9 +869,9 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         if target is None:
             return None
         self._remember_huifeng_target(holder, ref)
-        # 阴阳3总和5（X=ceil(sqrt(5))=3）；持有者可自选非负分配，默认 [2,2,1]
+        # 阴阳2（固定伤害5取最近平方4）；持有者可自选非负分配（长度2、总和≤4），默认 [2,2]
         _hits = self._relic_yinyang_hits(5, (mana_ctx or {}).get("hit_damages"))
-        damage = 5
+        damage = int(sum(_hits))
         detail = self._apply_relic_yinyang_damage(
             holder, target, damage, source_name="回锋刀",
             hit_damages=_hits, use_selection=False,
@@ -2155,7 +2155,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                         self._apply_relic_yinyang_damage(
                             player, enemy, d, source_name="回锋刀",
                             hit_damages=(choices.get("回锋刀") or {}).get("hit_damages"),
-                            use_selection=False,
+                            use_selection=False, exact_total=True,
                             source_type="relic", subtype="round_start_gap",
                             tags=("relic", "round_start"))
                         consume_holder_passive_durability(player, "回锋刀", state=self.state)
@@ -2175,7 +2175,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 self._remember_huifeng_target(holder, ref)
                 self._apply_relic_yinyang_damage(
                     holder, target, d, source_name="回锋刀",
-                    use_selection=False,
+                    use_selection=False, exact_total=True,
                     source_type="relic", subtype="round_start_gap",
                     tags=("relic", "round_start"))
                 consume_holder_passive_durability(holder, "回锋刀", state=self.state)

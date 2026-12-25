@@ -542,7 +542,7 @@ class MonsterLifeMixin:
                 }
         consumable = Consumable(
             name=sculpture_name,
-            effect=(f"每消耗1点耐久，对1个目标造成{self.SCULPTURE_DAMAGE}点伤害，"
+            effect=(f"每消耗1点耐久，对1个目标以阴阳4造成伤害，"
                     f"或使自身获得{self.SCULPTURE_SHIELD}点格挡"),
             current_uses=durability,
             max_uses=durability,
@@ -614,7 +614,7 @@ class MonsterLifeMixin:
                       mode: str = "damage", actor: Entity = None,
                       hit_damages=None) -> dict:
         """
-        使用雕塑（石块）：消耗1点耐久，阴阳4总和15伤害（[4,4,4,3]，可自选分配）
+        使用雕塑（石块）：消耗1点耐久，阴阳4造成伤害（默认[4,4,4,4]，可自选分配，总和≤16）
         或获得20格挡。mode: "damage"(对target造伤) / "shield"(自身格挡)
         """
         actor = actor if actor is not None else self.state.player
@@ -681,7 +681,7 @@ class MonsterLifeMixin:
                 "target_hp_after": dmg["hp_after"],
                 "target_died": dmg["died"],
                 "remaining": consumable.current_uses,
-                "note": f"雕塑赋能：阴阳{len(dmg['hits'])}总和{self.SCULPTURE_DAMAGE}，对{target.name}造成{self.SCULPTURE_DAMAGE}点伤害",
+                "note": f"雕塑赋能：阴阳{len(dmg['hits'])}造成伤害，对{target.name}造成{self.SCULPTURE_DAMAGE}点伤害",
             }
 
     # 兼容旧接口名（降服已删，改为指代多路径胜利结算）

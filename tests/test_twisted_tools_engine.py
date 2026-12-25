@@ -66,17 +66,17 @@ def test_normal_electric_gun():
     assert r["success"]
     assert r["result"]["damage"] == 25
     assert m.current_hp == 75
-    # 飞行：25+15=40 且坠落
+    # 飞行：主段阴阳5（25）+追加阴阳4（16）=41
     m.current_hp = 100
     m.is_flying = True
     _grant_tool(engine, "反怪物电击枪")
     _reset_turn(engine)
     r = engine.execute_action("use_relic", {"name": "反怪物电击枪", "target": m.name})
     assert r["success"]
-    assert r["result"]["damage"] == 40
-    assert r["result"]["flying_bonus"] == 15
+    assert r["result"]["damage"] == 41
+    assert r["result"]["flying_bonus"] == 16
     # 2026-10-03：【坠落】道纹删除，电击枪的“击落（施坠落1）”随之移除；
-    # 对飞行目标的额外 15 伤害保留，飞行状态本身不再被工具清除。
+    # 对飞行目标的额外阴阳4伤害保留，飞行状态本身不再被工具清除。
     assert m.is_flying and not m.has_status("坠落")
 
 def test_normal_blood_pump():
@@ -187,8 +187,8 @@ def test_normal_hand_grenade():
     _grant_tool(engine, "高爆手雷")
     r = engine.execute_action("use_relic", {"name": "高爆手雷", "target": m.name})
     assert r["success"]
-    assert r["result"]["damage"] == 15
-    assert m.current_hp == 85
+    assert r["result"]["damage"] == 16
+    assert m.current_hp == 84
     assert m.has_status("手雷减攻")
     budget_after = engine.combat.single_round_action_count(m)
     assert budget_after == max(0, budget_before - 1)

@@ -685,24 +685,43 @@ class DamageDeathMixin:
         return result
 
     @staticmethod
-    def _relic_yinyang_hits(total: int, hit_damages=None) -> list[int]:
-        """遗物固定伤害阴阳化（B10）：X=⌈√总和⌉；分配为 X 次非负整数、总和=原伤害。
+    def _relic_yinyang_hits(total: int, hit_damages=None, *, exact: bool = False) -> list[int]:
+        """遗物固定伤害阴阳化（第2批§2）：原固定伤害 D 改阴阳X，X² 取离 D 最近的
+        平方数；逐击为 X 次非负整数、总和≤X²。未指定分配时每击 X（总和恰为 X²，
+        即最近平方数本身）。持有者可用 ``hit_damages`` 自选分配（长度 X、总和≤X²）。
 
-        持有者可用 ``hit_damages`` 自选分配；未指定时均分（余数给前几击）。
-        百炼翻倍在逐击伤害入口放大，总和不按 X² 钳制（核对5遗物值结算）。
+        ``exact=True`` 只用于公式伤害（如回锋刀回始缺口伤 3×缺口）：不是固定伤害，
+        不做最近平方吸附，X=⌈√总和⌉、总和必须恰为原值，未指定时均分。
         """
         total = int(total)
-        x = math.ceil(math.sqrt(total)) if total > 0 else 0
+        if exact:
+            x = math.ceil(math.sqrt(total)) if total > 0 else 0
+            if hit_damages is None:
+                if x == 0:
+                    return []
+                base, rem = divmod(total, x)
+                return [base + 1 if i < rem else base for i in range(x)]
+            hits = list(hit_damages)
+            if (len(hits) != x
+                    or any(not isinstance(h, int) or isinstance(h, bool) or h < 0 for h in hits)
+                    or sum(hits) != total):
+                raise ValueError(f"阴阳分配必须为{x}次非负整数且总和={total}，收到{hits}")
+            return hits
+        if total <= 0:
+            x = 0
+        else:
+            lo = math.isqrt(total)
+            # lo² 与 (lo+1)² 距离比较（中点为 lo²+lo+0.5，整数 D 无平局）
+            x = lo if total - lo * lo <= (lo + 1) * (lo + 1) - total else lo + 1
         if hit_damages is None:
             if x == 0:
                 return []
-            base, rem = divmod(total, x)
-            return [base + 1 if i < rem else base for i in range(x)]
+            return [x] * x
         hits = list(hit_damages)
         if (len(hits) != x
                 or any(not isinstance(h, int) or isinstance(h, bool) or h < 0 for h in hits)
-                or sum(hits) != total):
-            raise ValueError(f"阴阳分配必须为{x}次非负整数且总和={total}，收到{hits}")
+                or sum(hits) > x * x):
+            raise ValueError(f"阴阳分配必须为{x}次非负整数且总和≤{x * x}，收到{hits}")
         return hits
 
     def _apply_relic_yinyang_damage(self, holder: Entity, target: Entity, total: int, *,
@@ -711,9 +730,11 @@ class DamageDeathMixin:
                                     use_selection: bool = True,
                                     source_type: str = "consumable",
                                     subtype: str = "relic",
-                                    tags: tuple = ()) -> dict:
-        """以阴阳逐击结算遗物固定伤害（每击一次选中；0伤也是一次伤害判定）。"""
-        hits = self._relic_yinyang_hits(total, hit_damages)
+                                    tags: tuple = (), exact_total: bool = False) -> dict:
+        """以阴阳逐击结算遗物固定伤害（每击一次选中；0伤也是一次伤害判定）。
+
+        ``exact_total=True`` 时按公式伤害精确结算（不做最近平方吸附）。"""
+        hits = self._relic_yinyang_hits(total, hit_damages, exact=exact_total)
         details: list = []
         sheltered_hits = 0
         for hit_amt in hits:
@@ -744,7 +765,7 @@ class DamageDeathMixin:
             details.append(detail)
         actual = sum(int(d.get("actual_damage", 0) or 0) for d in details if isinstance(d, dict))
         return {
-            "x": len(hits), "hits": hits, "total": int(total),
+            "x": len(hits), "hits": hits, "total": int(sum(hits)),
             "details": details, "sheltered_hits": sheltered_hits,
             "actual_damage": actual,
             "hp_after": target.current_hp if target is not None else None,

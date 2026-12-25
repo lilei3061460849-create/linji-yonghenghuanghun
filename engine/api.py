@@ -3148,7 +3148,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 "state": self.combat._get_combat_state(),
             }
 
-        # 雕塑：消耗1耐久造成15伤害或获得20格挡
+        # 雕塑：消耗1耐久以阴阳4造成伤害或获得20格挡
         if item.kind == "sculpture":
             mode = params.get("mode", "damage")  # damage / shield
             target = None

@@ -440,9 +440,9 @@ def test_sculpture_and_proliferation():
     target = Entity(name="靶怪", entity_type="怪物", blood_limit=50, current_hp=50)
     state.enemies.append(target)
     r = combat.use_sculpture(sc, target=target, mode="damage")
-    assert r["success"] and r["damage"] == 15
-    assert target.current_hp == 35
-    print(f"  ✓ 雕塑赋能：对靶怪造成15伤害，剩余耐久{sc.current_uses}")
+    assert r["success"] and r["damage"] == 16
+    assert target.current_hp == 34
+    print(f"  ✓ 雕塑赋能：对靶怪造成16伤害，剩余耐久{sc.current_uses}")
 
     # --- 癌变：恢复量达血限阈值 ---
     state2 = GameState()

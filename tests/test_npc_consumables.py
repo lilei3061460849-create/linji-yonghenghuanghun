@@ -91,7 +91,7 @@ def test_named_wing_sculpture_and_healing_use_real_holder():
     logs = auto_use_consumables(combat, npc)
     assert len(logs) == 4
     assert npc.has_status("固执") and npc.has_status("飞行")
-    assert npc.current_hp == 40 and combat.state.player.current_hp == 85
+    assert npc.current_hp == 40 and combat.state.player.current_hp == 84
     assert not combat.state.player.status_effects
 
 

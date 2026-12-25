@@ -47,7 +47,7 @@ def test_sculpture_constants_come_from_the_toml():
     assert MonsterLifeMixin.SCULPTURE_DAMAGE == special_events.damage_per_durability("diaosu")
     assert MonsterLifeMixin.SCULPTURE_SHIELD == special_events.shield_per_durability("diaosu")
     # 钉住当前数值，防止有人悄悄改了 toml 却没跑回归
-    assert MonsterLifeMixin.SCULPTURE_DAMAGE == 15
+    assert MonsterLifeMixin.SCULPTURE_DAMAGE == 16
     assert MonsterLifeMixin.SCULPTURE_SHIELD == 20
     assert special_events.durability_ratio("diaosu") == 0.05
     assert special_events.durability_min("diaosu") == 1
@@ -145,9 +145,12 @@ def test_structured_numbers_agree_with_rule_lines():
         if "durability_ratio" not in entry:
             continue
         joined = "".join(entry["rule_lines"])
-        # B10：固定伤害改阴阳后条文写「以阴阳X造成伤害，总和=原伤害」，原「造成N点伤害」亦可。
+        # 第2批§2：固定伤害条文只写「以阴阳X造成伤害」（X²=最近平方后的总和），原「造成N点伤害」亦可。
+        import math as _math
+        _x = _math.isqrt(entry['damage_per_durability'])
+        assert _x * _x == entry['damage_per_durability']
         assert (f"造成{entry['damage_per_durability']}点伤害" in joined
-                or f"总和{entry['damage_per_durability']}" in joined), \
+                or f"以阴阳{_x}造成伤害" in joined), \
             f"{entry['name']} 的 rule_lines 与 damage_per_durability 不一致"
         assert f"获得{entry['shield_per_durability']}点格挡" in joined, \
             f"{entry['name']} 的 rule_lines 与 shield_per_durability 不一致"
