@@ -1,9 +1,8 @@
 """死者之页容量回归。
 
-2026-10-27：十张死者之页，与血限脱钩。
-2026-12-01：**先天道纹不占死者之页**（聚能／召唤／日灼／月蚀 出生自带），只有后天道纹每种一页。
-2026-11-01（重构1）：**遗物脱离页数体系**——只统计道纹／消耗品／法器；
-遗物的承载改为"已启用件数 ≤ ceil(血限/30)"，见 test_relic_enabled_limit.py。
+A2/B8 最终口径：十张死者之页，与血限脱钩；先天道纹一律不占页，后天道纹每种1页，
+遗物（含统一按遗物计的消耗品／法器）每件1页；怪物灵魂扭曲不受页数约束（usage恒0）。
+（覆盖 2026-11-01「遗物脱离页数体系」旧口径，见规则正文·死者之页承载。）
 """
 import pickle
 import pytest
@@ -18,38 +17,45 @@ def grant_dw(p, name):
 
 @pytest.mark.parametrize("blood", [0, 1, 29, 30, 300, 3000])
 def test_everyone_defaults_to_ten_independent_of_blood(blood):
-    p = Entity("P", "怪物", blood_limit=blood)
+    # A2：默认十页与血限脱钩；轮回者按后天每种／遗物每件记账。
+    p = Entity("P", "轮回者", blood_limit=blood)
     assert p.load_capacity == 10
-    p.relics.clear()  # 怪物默认自带痛苦的偏爱，清除后再测试空页。
-    p.dao_wen.clear()  # 清空只为测"空页"口径；先天道纹本就不占页（2026-12-01）。
+    p.relics.clear()
+    p.dao_wen.clear()  # 清空只为测"空页"口径；先天道纹本就不占页（B8）。
     assert p.daowen_capacity == 10
     grant_dw(p, "杀伐")
     p.relics.append(Relic("叠鳞甲", ""))
     p.consumables.append(Consumable("破障晶", "", 2, 2))
     p.artifacts.append("法器甲")
-    # 2026-11-01 重构1：遗物不占页 → 这里只算 道纹1 + 消耗品1 + 法器1 = 3 页。
-    assert p.pages_used == 3 and p.daowen_capacity == 8
+    # A2：后天道纹1 + 遗物1 + 消耗品1 + 法器1 = 4 页；道纹可用页 = 10 − 非道纹3 = 7。
+    assert p.pages_used == 4 and p.daowen_capacity == 7
     p.blood_limit = 1
-    assert p.pages_used == 3 and p.load_capacity == 10
-    # 遗物完全不进账本；持有再多也不涨页。
+    assert p.pages_used == 4 and p.load_capacity == 10
+    # A2：遗物每件占1页，再持有5件遗物 → 9页。
     p.relics.extend(Relic(f"额外{i}", "") for i in range(5))
-    assert p.pages_used == 3
+    assert p.pages_used == 9
+    # B8：怪物灵魂扭曲不受页数约束，usage恒0（容量字段仍默认十页）。
+    m = Entity("M", "怪物", blood_limit=blood)
+    assert m.load_capacity == 10
+    grant_dw(m, "杀伐")
+    m.relics.append(Relic("偏爱甲", ""))
+    assert m.pages_used == 0 and m.daowen_capacity == 10
 
 
 def test_four_categories_share_pages_and_duplicates_do_not_charge_twice(tmp_path):
     e = engine(tmp_path); p = e.state.player
-    # 先天道纹不占页；发6种后天道纹 + 消耗品1 + 法器1 = 8 页，余 2。
+    # B8：先天不占页；A2：后天道纹每种1页、遗物/消耗品/法器每件1页（同名第二件另占1页）。
     for i in range(6): grant_dw(p, f"纹{i}")
     e.state.relics = [Relic("甲", "", enabled=False)]
     e.state.consumables = [Consumable("乙", "", 2, 2), Consumable("乙", "", 0, 2)]
     e.state.artifacts_owned = ["丙"]
     bind_resources(e.state)
-    # 后天道纹6 + 消耗品乙1 + 法器丙1 = 8 页；遗物甲与先天道纹都不占页。
-    assert p.pages_used == 8
-    assert can_accept(p, "消耗品", "乙") and can_accept(p, "消耗品", "丁")
-    assert p.daowen_capacity == 8
+    # 后天道纹6 + 遗物甲1 + 消耗品乙两件2 + 法器丙1 = 10 页满页；道纹可用页 = 10 − 非道纹4 = 6。
+    assert p.pages_used == 10
+    assert p.daowen_capacity == 6
+    assert not can_accept(p, "消耗品", "丁") and not can_accept(p, "消耗品", "乙")
     del p.dao_wen["纹0"]
-    assert p.pages_used == 7 and can_accept(p, "消耗品", "丁")
+    assert p.pages_used == 9 and can_accept(p, "消耗品", "丁")
 
 
 @pytest.mark.parametrize("kind", ["道纹", "法器", "消耗品"])
@@ -97,13 +103,14 @@ def test_full_pages_leave_map_item_and_allow_same_type_pickup(tmp_path):
 
 
 def test_relics_never_occupy_death_pages(tmp_path):
-    """2026-11-01 重构1：持有遗物不占死者之页；2026-12-10：启用槽上限已删除。"""
+    """A2（覆盖2026-11-01旧口径）：遗物每件占1页；启用/停用只改状态、不改页数。"""
     e = engine(tmp_path); p = e.state.player
     p.blood_limit = 1
     e.state.relics = [Relic(str(i), "", enabled=True) for i in range(12)]
     bind_resources(e.state)
     pages_before = p.pages_used
-    assert pages_before == len(p.acquired_daowen)  # 只有后天道纹占页（先天不占，2026-12-01）
+    # 页数 = 后天道纹（先天不占，B8）+ 遗物每件1页。
+    assert pages_before == len(p.acquired_daowen) + 12
     assert all(r.enabled for r in e.state.relics)
     # 启用/停用状态变化不影响死者之页（状态由明灭负责）
     e.state.relics[0].enabled = False
