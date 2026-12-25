@@ -26,8 +26,8 @@ class CombatHandlersMixin:
     """战斗回合行动处理器。宿主类：`GameEngine`。"""
     # ---------- 2026-09-28 新回合动作：cast/rest ----------
 
-    # 2026-12-07 用户裁定：旧的独立「逃跑」行动（declare_escape /
-    # _escape_action_cost）整体删除——所有脱离战斗统一走【逃离】道纹的发动流程，
+    # 2026-12-07 用户裁定：旧的独立「逃跑」行动（及其公式价）整体删除——
+    # 所有脱离战斗统一走【逃离】道纹的发动流程，
     # 见 DaowenHandlersMixin._action_use_daowen / DaowenEffectMixin._apply_taoli_effect。
     # 【血翼／烬翼·立刻逃跑】的遗物效果仍是内部直接脱战，共用
     # GameEngine._force_disengage（唯一脱战实现）。

@@ -138,8 +138,8 @@ def test_tonghunbi_grants_caster_real_daowen_from_second_target():
     engine.execute_action("battle_start", {})
     engine.state.enemies.clear()
     enemy = Entity(name="怪甲", entity_type="怪物", blood_limit=100, current_hp=100)
-    # 2026-12-07：四面体三第四位待补，全力--反转--> 无可获得终点；
-    # 改用四面体一现行边 脆弱--反转--> 破碎。
+    # 2026-12-07：三组第四位待补，全力--反转--> 无可获得终点；
+    # 改用一组现行边 脆弱--反转--> 破碎。
     _give_daowen(enemy, "脆弱", cost_type="异变")
     engine.state.enemies.append(enemy)
     begin_round(engine)

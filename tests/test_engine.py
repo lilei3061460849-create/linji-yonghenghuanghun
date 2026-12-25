@@ -154,14 +154,14 @@ def test_resonance():
     assert result["target"] == "杀伐"
     print("  ✓ 再生 --反转--> 杀伐（反向）")
     
-    # 再生 → 曲解 → 脆弱（2026-11-09 四面体一：曲解 杀伐⇄庇护、再生⇄脆弱）
+    # 再生 → 曲解 → 脆弱（2026-11-09 一组：曲解 杀伐⇄庇护、再生⇄脆弱）
     result = ResonanceEngine.apply_resonance("再生", "曲解", False, True, target_daowen="脆弱")
     assert result["success"]
     assert result["target"] == "脆弱"
     print("  ✓ 再生 --曲解--> 脆弱")
 
     # 自由链100边口径（2026-12-24）：「全力」没有反转边 → 明确拒绝，
-    # 不再有四面体空占位/reserved 语义。
+    # 不再有节点组空占位/reserved 语义。
     result = ResonanceEngine.apply_resonance("全力", "反转", False, True)
     assert not result["success"] and "路径" in result.get("error", ""), result
     print("  ✓ 全力 --反转--> 自由链无此边，被正确拒绝")

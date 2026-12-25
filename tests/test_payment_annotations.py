@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def test_self_feed_is_not_a_registered_daowen_and_path_points_to_rebirth():
     DaoWenEngine.register_all()
     assert "自食" not in DaoWenEngine._registry
-    # 2026-11-02 四面体三：全力 曲解 → 弱化（原「全力→曲解→再生」已撤边），
+    # 2026-11-02 三组：全力 曲解 → 弱化（原「全力→曲解→再生」已撤边），
     # 但「自食」这个旧名依然不在注册表里。
     paths = ResonanceEngine.get_available_resonance("全力")
     assert any(

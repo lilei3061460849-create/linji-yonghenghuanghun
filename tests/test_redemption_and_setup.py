@@ -118,7 +118,7 @@ def test_resonance_permanently_converts_and_grants():
     _give(engine.state.player, "杀伐")
     monster = Entity(name="慢怪", entity_type="怪物", blood_limit=80, current_hp=80,
                      )
-    # 使用【脆弱】反转为【破碎】（2026-12-07 四面体一），同时验证怪物其余原始道纹保留。
+    # 使用【脆弱】反转为【破碎】（2026-12-07 一组），同时验证怪物其余原始道纹保留。
     _give(monster, "脆弱")
     _give(monster, "必中")
     monster._had_monster_daowen = True

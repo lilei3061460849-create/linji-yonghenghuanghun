@@ -72,7 +72,7 @@ class MonsterLifeMixin:
         return None
     
     # 脱战现在只有一条玩家路径：【逃离】道纹（2026-12-07 用户裁定）。
-    # 旧的独立「逃跑」行动 declare_escape 与它的公式价已整体删除；
+    # 旧的独立「逃跑」行动与其公式价已整体删除；
     # 实现见 engine/combat.py 的 _escape_blocked_reason / _escape_disengage。
     # ========== 进化（原初X，引擎直接结算，无需DM中断） ==========
     

@@ -77,7 +77,7 @@ def test_rule_sync_extracts_same_common_daowen_after_migration():
     assert {"杀伐", "共罪", "穿梭", "飞行", "压迫", "全力", "必中", "破碎", "强化", "弱化",
             "庇护", "传送"} <= names
     assert "封印" not in names and "逃离" not in names
-    assert "全速" not in names, "【全速】已改名【破碎】并迁入四面体一"
+    assert "全速" not in names, "【全速】已改名【破碎】并迁入一组"
     assert {"寄生", "波及", "增殖"}.isdisjoint(names)
     assert sync.extract_derivative_daowen(COMMON_RULES_FILE) == [], "静态衍生类别已取消"
     assert sync.extract_daowen_from_file(README_FILE) == []

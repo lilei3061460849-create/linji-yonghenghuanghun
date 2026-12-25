@@ -64,7 +64,7 @@ class DaoWenAuditInventoryTests(unittest.TestCase):
         self.assertNotIn('馈赠', {r['name'] for r in self.rows})
         dungeon = (ROOT / '副本/永夜庭.md').read_text(encoding='utf-8')
         self.assertNotRegex(dungeon, r'馈赠(?:X|\d+)')
-        self.assertIn('永夜庭·四面体一：反转 血契X⇄索取X、共罪X⇄怜悯X', dungeon)
+        self.assertIn('永夜庭·一组：反转 血契X⇄索取X、共罪X⇄怜悯X', dungeon)
         scraps = (ROOT / '内部/废稿汇总.md').read_text(encoding='utf-8')
         self.assertIn('| A09 | 馈赠、受击次数供法力', scraps)
         self.assertIn('使目标受击时获得X点法力，持续∞', scraps)
@@ -72,8 +72,8 @@ class DaoWenAuditInventoryTests(unittest.TestCase):
     def test_round_blocking_is_implemented_sea_reversal(self):
         sea = (ROOT / '副本/沉沦海.md').read_text(encoding='utf-8')
         night = (ROOT / '副本/永夜庭.md').read_text(encoding='utf-8')
-        self.assertIn('沉沦海·四面体二：反转 大梦X⇄沉溺X、冰冻X⇄涌潮X', sea)
-        self.assertIn('8.沉溺X（四面体二）：支付：法力10X。', sea)
+        self.assertIn('沉沦海·二组：反转 大梦X⇄沉溺X、冰冻X⇄涌潮X', sea)
+        self.assertIn('8.沉溺X（二组）：支付：法力10X。', sea)
         self.assertIn('使[目标]无法经历X个回合。', sea)
         self.assertIn('中断该次回合，并使剩余阻断次数-1', sea)
         self.assertIn('普通回合与大梦产生的额外回合均适用', sea)
@@ -203,7 +203,7 @@ class DaoWenAuditInventoryTests(unittest.TestCase):
         self.assertNotIn('篡改X：支付', dungeon)
         rules = (ROOT / '规则正文.md').read_text(encoding='utf-8')
         self.assertIn('篡改X：支付：生命3X。使[目标]接下来X次发动道纹时的目标由你选择。', rules)
-        # 四面体已取消（B6）：两条边在自由链反转边集中显式存在。
+        # 节点组已取消（B6）：两条边在自由链反转边集中显式存在。
         self.assertIn('必中⇄飞行', rules)
         self.assertIn('压迫⇄篡改', rules)
         row = next(r for r in self.rows if r['name'] == '篡改')
@@ -302,8 +302,9 @@ class DaoWenAuditInventoryTests(unittest.TestCase):
     def test_rule_boundary_and_examples_remain_explicit(self):
         rules = (ROOT / '规则正文.md').read_text(encoding='utf-8')
         # 正文只留玩法边界与例子；判定指引（按语义判定、疑义处理）搬到《教案-涌现案例.md》附二。
-        # 旧「允许/不允许」边界示例句已由 L 持续状态二分与现行条文取代（2026-12-24 L 核对）。
-        for phrase in ('持续状态二分（L）', '层数类清单', '效果类清单',
+        # 旧「允许/不允许」边界示例句已由持续状态二分与现行条文取代（2026-12-24 核对；
+        # 验收闸门残词清理删除标题中的（L）标记）。
+        for phrase in ('持续状态二分', '层数类清单', '效果类清单',
                        '需要自动时机触发的效果，由法术或遗物承载',
                        '无法获得回复', '无法使用遗物',
                        '只分摊资源类代价', '目标组彼此平分道纹效果'):

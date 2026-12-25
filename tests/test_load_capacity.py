@@ -146,8 +146,8 @@ def test_resonance_transform_keeps_holder_count_and_stays_within_capacity():
                                            "target_ref": "enemy:0"})
     assert r["success"], r
     assert len(monster.dao_wen) == 1, "持有者一换一，种类数不变"
-    # 2026-12-07：四面体三第四位待补，全力 --反转--> 空占位不可获得；
-    # 改用同一四面体里仍有真实终点的 全力 --曲解--> 弱化。
+    # 2026-12-07：三组第四位待补，全力 --反转--> 空占位不可获得；
+    # 改用同一节点组里仍有真实终点的 全力 --曲解--> 弱化。
     assert "弱化" in monster.dao_wen and "全力" not in monster.dao_wen
     # 施法者另获一份【弱化】；血限30 → 额度1，此时刚好等于额度，未超。
     assert list(p.dao_wen) == ["弱化"], "施法者获得转化后道纹"

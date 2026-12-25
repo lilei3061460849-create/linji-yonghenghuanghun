@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-# 2026-12-07：【庇护】升为先天道纹（学习池外），改用顶替其四面体一位的【破碎】。
+# 2026-12-07：【庇护】升为先天道纹（学习池外），改用顶替其一组位的【破碎】。
 DEFAULT_DAOWEN = ("破碎", "再生", "冲击", "杀伐", "脆弱")
 
 

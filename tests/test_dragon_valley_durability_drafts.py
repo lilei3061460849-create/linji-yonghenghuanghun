@@ -46,7 +46,7 @@ def test_three_daowen_are_registered_runtime_and_learnable_in_region():
         assert calc["dao_wen"] == name
         assert calc["cost_type"] == "消耗"  # CostType.MANA 的展示名
 
-        # 2026-11-08 最终结构：每纹与本组四面体的另外三个节点相邻。
+        # 2026-11-08 最终结构：每纹与本组节点组的另外三个节点相邻。
         group = ({"淬火", "炽热", "百炼", "锈蚀"} if name in ("炽热", "淬火")
                  else {"锻造", "熔化", "回炉", "重铸"})
         outs = {cand["target_daowen"] for cand in ResonanceEngine.get_available_resonance(name)}

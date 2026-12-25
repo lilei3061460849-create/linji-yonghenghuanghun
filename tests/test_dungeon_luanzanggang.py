@@ -36,7 +36,7 @@ def test_dungeon_resonance_tetrahedron_complete():
     DaoWenEngine.register_all()
     undir = {tuple(sorted([(a, t), (b, t)])) for a, t, b in ResonanceEngine.FREE_EDGES}
     groups = [
-        # 原四面体一中非占位真实边（分裂占位边已删除）
+        # 原一组中非占位真实边（分裂占位边已删除）
         [("化尸", "反转", "勾魂"), ("合体", "转换", "勾魂"), ("合体", "曲解", "化尸")],
         [("招魂", "反转", "凋零"), ("立冢", "反转", "借尸"),
          ("招魂", "转换", "立冢"), ("凋零", "转换", "借尸"),
@@ -65,7 +65,7 @@ def test_reserved_slot_not_obtainable():
         target_daowen=DELETED_DAOWEN_SLOTS["分裂"])
     assert r["success"] is False
     assert stock["转换"] == 3, "非法目标不得消耗残韵"
-    # 真实边照常成立：勾魂 --转换--> 合体（2026-11-08 四面体一：转换 待补⇄化尸、合体⇄勾魂）。
+    # 真实边照常成立：勾魂 --转换--> 合体（2026-11-08 一组：转换 待补⇄化尸、合体⇄勾魂）。
     r2 = ResonanceEngine.apply_resonance("勾魂", "转换", True, True, dict(stock),
                                          target_daowen="合体")
     assert r2["success"] is True and r2["target"] == "合体"
