@@ -831,48 +831,26 @@ class DamageDeathMixin:
             return {"raw_damage": amount, "actual_damage": 0, "shield_absorbed": 0,
                     "hp_after": target.current_hp, "died": False,
                     "blocked_by": "蒙蔽"}
-        # 【化力 X】：目标抵消 X 次0～∞伤害，每次额度非负且总和≤X²，持续1回合。
-        # 每次受伤消耗1次机会（0伤害也消耗）：第 i 次使用分配表首项额度 d，抵消 min(伤害, d)；
-        # 若仍有未抵消完的伤害，继续走后续减伤/格挡/扣血；不能直接挡代价/直接失去生命。
-        # 兼容未携带 hit_damages 列表的手造 value 状态：每次消耗1层并全额抵消当次伤害。
-        huali_absorbed_total = 0
-        huali_left_after: Optional[int] = None
+        # 【化力 X】：支付X点法力获得X²层化力，每层抵消1次0～∞伤害（全额抵消当次
+        # 伤害实例），持续∞。0伤害照样消耗1层；代价不是伤害，不消耗化力；
+        # 直接失去生命走 _raw_hp_loss，不经本入口，同样不消耗化力。
         if damage_type != "代价":
-            def _huali_active(st) -> bool:
-                if st.name != "化力" or st.is_expired:
-                    return False
-                data = getattr(st, "effect_data", None) or {}
-                hd_list = data.get("hit_damages") if isinstance(data, dict) else None
-                if isinstance(hd_list, list):
-                    return len(hd_list) > 0
-                return int(getattr(st, "value", 0) or 0) > 0
-
-            huali_status = next((st for st in (getattr(target, "status_effects", []) or [])
-                                 if _huali_active(st)), None)
+            huali_status = next(
+                (st for st in (getattr(target, "status_effects", []) or [])
+                 if st.name == "化力" and not st.is_expired
+                 and int(getattr(st, "value", 0) or 0) > 0), None)
             if huali_status is not None:
-                huali_input = amount
-                data = getattr(huali_status, "effect_data", None) or {}
-                hd = data.get("hit_damages") if isinstance(data, dict) else None
-                if isinstance(hd, list):
-                    budget = max(0, int(hd.pop(0))) if hd else 0
-                    huali_status.value = len(hd)
-                else:
-                    budget = max(0, int(amount))
-                    huali_status.value = max(0, int(huali_status.value or 0) - 1)
-                huali_left_after = max(0, int(huali_status.value or 0))
-                if huali_status.value <= 0:
+                huali_status.value = max(0, int(huali_status.value or 0) - 1)
+                charges_left = max(0, int(huali_status.value or 0))
+                if charges_left <= 0:
                     try:
                         target.status_effects.remove(huali_status)
                     except ValueError:
                         pass
-                reduced = min(max(0, int(amount)), budget)
-                amount = max(0, int(amount) - reduced)
-                huali_absorbed_total = reduced
-                if amount <= 0:
-                    return {"raw_damage": huali_input, "actual_damage": 0, "shield_absorbed": 0,
-                            "hp_after": target.current_hp, "died": False,
-                            "blocked_by": "化力", "huali_absorbed": huali_absorbed_total,
-                            "huali_charges_left": max(0, int(huali_left_after))}
+                return {"raw_damage": amount, "actual_damage": 0, "shield_absorbed": 0,
+                        "hp_after": target.current_hp, "died": False,
+                        "blocked_by": "化力", "huali_absorbed": max(0, int(amount)),
+                        "huali_charges_left": charges_left}
         # 结算生命周期：深度/预算保险丝与可追踪性统一由 ResolutionContext 记账
         # （见 engine/resolution.py）。阈值 64 与既有 MAX_EFFECT_CHAIN_DEPTH 同义，
         # 实测合法峰值 5，故行为不变——只在真出现 A→B→A 循环时截断成可诊断异常。
@@ -914,9 +892,6 @@ class DamageDeathMixin:
                             "target": target.name, "mana_limit_reduced": mana_loss,
                             "mana_limit_after": target.mana_limit,
                         }
-                if huali_absorbed_total and isinstance(detail, dict):
-                    detail["huali_absorbed"] = huali_absorbed_total
-                    detail["huali_charges_left"] = max(0, int(huali_left_after or 0))
                 return detail
             finally:
                 self._hp_loss_recording -= 1

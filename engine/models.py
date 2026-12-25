@@ -1086,19 +1086,9 @@ class StatusEffect:
         if self.name != other.name:
             return False
         if self.name == "化力":
-            # 化力的次数可以叠加，持续∞，重复施加不缩短为有限回合。
+            # 化力层数同名叠加（纯计数），持续∞，重复施加不缩短为有限回合。
             self.remaining_rounds = -1
-            # 双方都有逐次分配表时拼接列表（消耗顺序与分配顺序一致）；
-            # 任一方为无分配表的纯计数状态（如手造 value 测试件）时退回纯次数计数。
-            hd_self = self.effect_data.get("hit_damages") if isinstance(self.effect_data, dict) else None
-            hd_other = other.effect_data.get("hit_damages") if isinstance(other.effect_data, dict) else None
             self.value += other.value
-            if isinstance(hd_self, list) and isinstance(hd_other, list):
-                merged_hits = list(hd_self) + list(hd_other)
-                self.effect_data["hit_damages"] = merged_hits
-                self.value = len(merged_hits)
-            elif isinstance(hd_self, list) or isinstance(hd_other, list):
-                self.effect_data.pop("hit_damages", None)
             self.refresh_order_from(other)
             return True
         elif self.is_permanent or other.is_permanent:
