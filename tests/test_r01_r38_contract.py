@@ -445,7 +445,9 @@ def test_r18_r24_normal_named_event_item_and_explicit_tool_discovery(tmp_path):
 
 def test_r18_r24_boundary_payment_and_random_source(tmp_path):
     engine = _engine(tmp_path, seed=3)
-    engine.state.player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
+    # 第2批§6：赌局边界为玩家负债上限 ⌈30÷6+25×2⌉=55，±50 均在界内。
+    engine.state.player = Entity("P", "轮回者", blood_limit=30, current_hp=30,
+                                  mana_limit=25, current_mana=25)
     engine.state.phase = "pre_battle"
     engine.state.current_region = "罪孽都市"
     engine.state.attribute_points = 0

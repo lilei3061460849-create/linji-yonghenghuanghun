@@ -7,13 +7,13 @@ import sim.duel_pvp as duel_pvp
 
 
 def test_threshold_profiles_match_current_rules_and_candidates():
-    assert PROFILES["baseline"] == {"cancer": 2.0, "mediocrity": 5, "debt": 10}
+    assert PROFILES["baseline"] == {"cancer": 2.0, "mediocrity": 5}
     assert PROFILES["cancer_3x"]["cancer"] == 3.0
     assert PROFILES["cancer_4x"]["cancer"] == 4.0
     assert PROFILES["mediocrity_7"]["mediocrity"] == 7
     assert PROFILES["mediocrity_8"]["mediocrity"] == 8
-    assert PROFILES["debt_20"]["debt"] == 20
-    assert PROFILES["debt_30"]["debt"] == 30
+    # 第2批§6：还债阈值已公式化，不再有 debt 调参维度。
+    assert all("debt" not in p for p in PROFILES.values())
 
 
 def test_profile_overrides_are_temporary_and_deadlock_guard_tracks_mediocrity():
@@ -24,7 +24,6 @@ def test_profile_overrides_are_temporary_and_deadlock_guard_tracks_mediocrity():
         duel_pvp.DEADLOCK_MIN_ROUNDS,
         CombatEngine.PROLIFERATION_THRESHOLD,
         CombatEngine.CANCER_THRESHOLD,
-        CombatEngine.DEBT_THRESHOLD,
     )
     with apply_profile("mediocrity_8"):
         assert Entity.MEDIOCRITY_ROUNDS == 8
@@ -37,5 +36,4 @@ def test_profile_overrides_are_temporary_and_deadlock_guard_tracks_mediocrity():
         duel_pvp.DEADLOCK_MIN_ROUNDS,
         CombatEngine.PROLIFERATION_THRESHOLD,
         CombatEngine.CANCER_THRESHOLD,
-        CombatEngine.DEBT_THRESHOLD,
     ) == original

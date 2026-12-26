@@ -13,6 +13,7 @@ from typing import Optional
 from .document_sources import COMMON_RULES_FILE
 from .dungeons import load_dungeon_documents
 from .resolution import KIND_EFFECT, resolution_frame
+from .models import debt_limit_of
 
 
 # 各池事件名（与规则正文一致）
@@ -210,7 +211,7 @@ def _event_preflight(text: str, engine, params: dict) -> Optional[str]:
     attribute_point_cost = sum(int(v) for v in re.findall(r"(?:失去|消耗)\s*(\d+)\s*\[?属性点\]?", text))
     if params.get("_event_name") == "医生" and text.startswith("雇佣医生"):
         attribute_point_cost = 10  # 后半句5属性点是未来升级价格，不是本选项即时支出。
-    # 赌局明确允许负债，单独由具名分支校验-50边界。
+    # 赌局明确允许负债，单独由具名分支校验第2批§6负债上限边界。
     if event_name := params.get("_event_name"):
         allow_debt = event_name == "遗落的赌局"
     else:
@@ -366,15 +367,15 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             f"随机结果{outcome_multiplier:+d}倍，{outcome}{abs(delta)}属性点，"
             f"净变化{delta:+d}，当前属性点{engine.state.attribute_points}")
         debt_result = None
-        player_peak = max(0, int(getattr(engine.state, "attribute_points_peak", 0)))
-        threshold = 10 + player_peak
-        if engine.state.attribute_points <= -threshold and player.is_alive:
+        # 第2批§6：负债上限 ⌈血限÷6+法限×2⌉；余额 < -上限触发。
+        threshold = debt_limit_of(player)
+        if engine.state.attribute_points < -threshold and player.is_alive:
             # 还债是直接吞噬/离场，不是一笔失血，也不触发失血反应。
             object.__setattr__(player, "current_hp", 0)
             player.depart_battle("还债")
             debt_result = {"type": "debt_death", "entity": player.name,
                            "debt": -engine.state.attribute_points, "threshold": threshold,
-                           "note": f"{player.name}被祭坛嚼碎：属性点余额{engine.state.attribute_points}触及动态还债线"}
+                           "note": f"{player.name}被祭坛嚼碎：属性点余额{engine.state.attribute_points}跌破负债上限-{threshold}"}
             applied.append(debt_result["note"])
         return {"applied": applied, "instructions": instructions,
                 "random": roll["record"], "outcome": outcome,
@@ -420,8 +421,9 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
     if event_name == "遗落的赌局" and text.startswith("下注"):
         x = params["x"]
         if text.startswith("下注[属性点]"):
-            if engine.state.attribute_points - 2 * x < -50:
-                return {"applied": [], "instructions": [], "error": "赌局失败后负债不得低于-50"}
+            debt_limit = debt_limit_of(engine.state.player)
+            if engine.state.attribute_points - 2 * x < -debt_limit:
+                return {"applied": [], "instructions": [], "error": f"赌局失败后负债不得低于-{debt_limit}"}
             roll = engine.dice.auto_roll("event_lost_gamble_attribute_points", ["win", "lose"], context="遗落的赌局·属性点")
             delta = 2 * x if roll["selected"] == "win" else -2 * x
             engine.state.attribute_points += delta

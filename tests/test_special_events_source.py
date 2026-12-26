@@ -164,16 +164,18 @@ def test_structured_numbers_agree_with_rule_lines():
 # 三、事实源自证：toml 本身要完整、与致死事件不撞车
 # ============================================================================
 
-def test_remaining_special_events_are_registered_and_debt_threshold_is_source_driven():
-    """遗留特殊事件全部进入结构化事实源，还债阈值不再硬编码。A7：【逃跑与追击】整条已删。"""
+def test_remaining_special_events_are_registered_and_debt_rule_is_formula_driven():
+    """遗留特殊事件全部进入结构化事实源。A7：【逃跑与追击】整条已删。
+    第2批§6：还债不再存硬编码阈值字段，上限为 ⌈血限÷6+法限×2⌉ 公式（条文事实源）。"""
     expected = {
         "死者之页", "还债", "夺书",
         "进化", "最终的冠冕", "救赎", "初拥之夜",
     }
     registered = {entry["name"] for entry in special_events.all()}
     assert expected <= registered
-    assert special_events.threshold("huanzhai") == 10
-    assert MonsterLifeMixin.DEBT_THRESHOLD == special_events.threshold("huanzhai")
+    huanzhai = next(e for e in special_events.all() if e["id"] == "huanzhai")
+    assert "threshold" not in huanzhai, "§6：还债阈值已公式化，不再存常量字段"
+    assert any("⌈血限÷6 + 法限×2⌉" in line for line in huanzhai["rule_lines"])
 
 
 def test_toml_entries_are_complete():

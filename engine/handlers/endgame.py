@@ -15,7 +15,7 @@ from ..consumables import WING_EMBER, make_wing_item
 from ..dm_rulings import Interrupt
 from ..enums import InterruptType, normalize_payment_type
 from ..events import TWISTED_TOOL_LIBRARY
-from ..models import DaoWen, DaoWenInstance
+from ..models import DaoWen, DaoWenInstance, debt_limit_of
 from ..yaoguai import BANNER_NAME
 from .duel import handle_activate_duel_relic, handle_resolve_final_duel
 
@@ -129,7 +129,7 @@ class EndgameHandlersMixin:
 
     @ACTION_REGISTRY.action("use_black_card", group="endgame")
     def _action_use_black_card(self, params: dict) -> dict:
-        """黑金名片(罪孽都市终音)：[战始]可使所有敌方[目标][血限]减半，付出等量[属性点](允许负债，负债≤50)"""
+        """黑金名片(罪孽都市终音)：[战始]可使所有敌方[目标][血限]减半，付出等量[属性点](允许负债，上限⌈血限÷6+法限×2⌉)"""
         if "黑金名片" not in self.state.artifacts_owned:
             return {"success": False, "error": "没有黑金名片"}
         if self.state.event_modifiers.get("black_card_used_battle") == self.state.current_battle:
@@ -138,8 +138,9 @@ class EndgameHandlersMixin:
         if not enemies:
             return {"success": False, "error": "没有可生效的敌方目标"}
         total_cost = sum(math.ceil(e.blood_limit / 2) for e in enemies)
-        if self.state.attribute_points - total_cost < -50:
-            return {"success": False, "error": f"负债不能超过50(需要付出{total_cost}，当前{self.state.attribute_points})"}
+        debt_limit = debt_limit_of(self.state.player)
+        if self.state.attribute_points - total_cost < -debt_limit:
+            return {"success": False, "error": f"负债不能超过上限-{debt_limit}(需要付出{total_cost}，当前{self.state.attribute_points})"}
         halved = []
         for e in enemies:
             half = math.ceil(e.blood_limit / 2)

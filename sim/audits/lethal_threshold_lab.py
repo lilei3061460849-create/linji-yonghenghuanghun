@@ -27,14 +27,13 @@ from engine.models import Entity
 from sim.audits.random_pvp_lab import run_one
 
 
+# 第2批§6：还债阈值已改为公式上限 ⌈血限÷6+法限×2⌉，不再是可调参常量，故 debt 维度移除。
 PROFILES = {
-    "baseline": {"cancer": 2.0, "mediocrity": 5, "debt": 10},
-    "cancer_3x": {"cancer": 3.0, "mediocrity": 5, "debt": 10},
-    "cancer_4x": {"cancer": 4.0, "mediocrity": 5, "debt": 10},
-    "mediocrity_7": {"cancer": 2.0, "mediocrity": 7, "debt": 10},
-    "mediocrity_8": {"cancer": 2.0, "mediocrity": 8, "debt": 10},
-    "debt_20": {"cancer": 2.0, "mediocrity": 5, "debt": 20},
-    "debt_30": {"cancer": 2.0, "mediocrity": 5, "debt": 30},
+    "baseline": {"cancer": 2.0, "mediocrity": 5},
+    "cancer_3x": {"cancer": 3.0, "mediocrity": 5},
+    "cancer_4x": {"cancer": 4.0, "mediocrity": 5},
+    "mediocrity_7": {"cancer": 2.0, "mediocrity": 7},
+    "mediocrity_8": {"cancer": 2.0, "mediocrity": 8},
 }
 
 SPECIAL_CATEGORIES = {
@@ -54,7 +53,6 @@ def apply_profile(profile_name: str):
         "deadlock_min": duel_pvp.DEADLOCK_MIN_ROUNDS,
         "combat_cancer": CombatEngine.PROLIFERATION_THRESHOLD,
         "combat_cancer_alias": CombatEngine.CANCER_THRESHOLD,
-        "combat_debt": CombatEngine.DEBT_THRESHOLD,
     }
     try:
         Entity.CANCER_HEAL_MULTIPLIER = values["cancer"]
@@ -63,7 +61,6 @@ def apply_profile(profile_name: str):
         duel_pvp.DEADLOCK_MIN_ROUNDS = values["mediocrity"] + 1
         CombatEngine.PROLIFERATION_THRESHOLD = values["cancer"]
         CombatEngine.CANCER_THRESHOLD = values["cancer"]
-        CombatEngine.DEBT_THRESHOLD = values["debt"]
         yield
     finally:
         Entity.CANCER_HEAL_MULTIPLIER = originals["entity_cancer"]
@@ -72,7 +69,6 @@ def apply_profile(profile_name: str):
         duel_pvp.DEADLOCK_MIN_ROUNDS = originals["deadlock_min"]
         CombatEngine.PROLIFERATION_THRESHOLD = originals["combat_cancer"]
         CombatEngine.CANCER_THRESHOLD = originals["combat_cancer_alias"]
-        CombatEngine.DEBT_THRESHOLD = originals["combat_debt"]
 
 
 def classify(row: dict) -> str:

@@ -1,5 +1,5 @@
 """CombatEngine 分片：怪物困境/进化/多路径胜利（癌变·赎罪·雕塑·还债）/谈判；
-含类级阈值常量（PROLIFERATION/CANCER/DEBT/SCULPTURE/REDEMPTION）
+含类级阈值常量（PROLIFERATION/CANCER/SCULPTURE/REDEMPTION）
 
 方法体自 engine/combat.py 原样搬来（逐字节），行为与对外契约不变；
 CombatEngine 仍是唯一入口（门面类继承本 Mixin）。
@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 import weakref
 from typing import Optional, Any
-from ..models import Entity, StatusEffect, GameState, DaoWenInstance, DaoWen, Spell, Consumable
+from ..models import Entity, StatusEffect, GameState, DaoWenInstance, DaoWen, Spell, Consumable, debt_limit_of
 from ..daowen import DaoWenEngine, ResonanceEngine
 from ..dice import DiceEngine
 from ..enums import (ActionPhase, TriggerTiming, DamageType,
@@ -195,7 +195,7 @@ class MonsterLifeMixin:
 
     PROLIFERATION_THRESHOLD = Entity.CANCER_THRESHOLD_RATIO  # 癌变：单次实际生命增加量 ≥ ⌈血限×该比例⌉（事实源 lethal_events.toml）
     CANCER_THRESHOLD = PROLIFERATION_THRESHOLD  # 别名：增生旧名已统一为癌变，二者同阈值
-    DEBT_THRESHOLD = special_events.threshold("huanzhai")  # 动态阈值基数10来自 TOML；实际阈值=基数+角色历史最高属性点余额
+    # 还债阈值已自第2批§6改为公式上限 ⌈血限÷6+法限×2⌉（models.debt_limit_of），不再是类级常量。
     # 雕塑数值唯一事实源在 data/rules/special_events.toml（与 Entity 阈值同口径接线）
     SCULPTURE_DAMAGE = special_events.damage_per_durability("diaosu")    # 每点耐久可造成的伤害
     SCULPTURE_SHIELD = special_events.shield_per_durability("diaosu")    # 每点耐久可获得的格挡
@@ -392,10 +392,10 @@ class MonsterLifeMixin:
                 results.append(cancer)
                 continue
 
-            # 3. 动态还债：M 为该角色本局历史最高真实属性点余额，阈值=10+M。
+            # 3. 还债（第2批§6）：全角色同口径上限 ⌈血限÷6+法限×2⌉；余额 < -上限触发。
             debt_balance = monster.attribute_points
-            debt_peak = max(0, int(getattr(monster, "attribute_points_peak", 0)))
-            if debt_balance <= -(self.DEBT_THRESHOLD + debt_peak):
+            debt_limit = debt_limit_of(monster)
+            if debt_balance < -debt_limit:
                 if monster.entity_type == "怪物":
                     results.append(self._debt_bind_monster(monster))
                 else:
@@ -404,8 +404,8 @@ class MonsterLifeMixin:
                     monster.depart_battle("还债")
                     results.append({"type": "debt_death", "entity": monster.name,
                                     "debt": -debt_balance,
-                                    "threshold": self.DEBT_THRESHOLD + debt_peak,
-                                    "note": f"{monster.name}属性点余额{debt_balance}触及动态还债线，已被吞噬并死亡"})
+                                    "threshold": debt_limit,
+                                    "note": f"{monster.name}属性点余额{debt_balance}跌破负债上限-{debt_limit}，已被吞噬并死亡"})
                 continue
 
         seen = {id(e) for e in self.state.enemies}
@@ -418,16 +418,15 @@ class MonsterLifeMixin:
             if self.state.suppresses_special_events(ally):
                 continue
             debt_balance = self.state.attribute_points if ally is self.state.player else ally.attribute_points
-            debt_peak = max(0, int(getattr(self.state, "attribute_points_peak", 0) if ally is self.state.player
-                                   else getattr(ally, "attribute_points_peak", 0)))
-            if debt_balance <= -(self.DEBT_THRESHOLD + debt_peak):
+            debt_limit = debt_limit_of(ally)
+            if debt_balance < -debt_limit:
                 # 还债是直接吞噬/离场，不是一笔失血，也不触发失血反应。
                 object.__setattr__(ally, "current_hp", 0)
                 ally.depart_battle("还债")
                 results.append({"type": "debt_death", "entity": ally.name,
                                 "debt": -debt_balance,
-                                "threshold": self.DEBT_THRESHOLD + debt_peak,
-                                "note": f"{ally.name}属性点余额{debt_balance}触及动态还债线，被祭坛嚼碎并死亡"})
+                                "threshold": debt_limit,
+                                "note": f"{ally.name}属性点余额{debt_balance}跌破负债上限-{debt_limit}，被祭坛嚼碎并死亡"})
                 continue
             cancer = self.check_cancer(ally)
             if cancer:

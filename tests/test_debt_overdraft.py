@@ -17,7 +17,7 @@ from engine import derivatives as derivative_rules
 from engine.combat import CombatEngine
 from engine.daowen import DaoWenEngine
 from engine.dice import DiceEngine
-from engine.models import DaoWen, DaoWenInstance, Entity, GameState, Relic
+from engine.models import DaoWen, DaoWenInstance, Entity, GameState, Relic, debt_limit_of
 
 
 def _make_combat(monster: Entity) -> CombatEngine:
@@ -222,3 +222,93 @@ def test_event_option_zero_cost_not_blocked_by_debt(tmp_path):
     blocked = resolve_option_effect("失去10属性点，获得力量", e, "通用事件", {})
     assert "无法完整承担属性点" in str(blocked.get("error")), blocked
     assert e.state.attribute_points == -1, "被拒选项不得扣属性点"
+
+
+# ============ 第2批§6：全角色同口径负债上限 ⌈血限÷6+法限×2⌉ ============
+
+def test_s6_debt_limit_formula():
+    """公式：血限30/法限10 → ⌈5+20⌉=25；血限31 → 26；双零面板 → 0。"""
+    assert debt_limit_of(Entity("A", "轮回者", blood_limit=30, mana_limit=10)) == 25
+    assert debt_limit_of(Entity("B", "怪物", blood_limit=31, mana_limit=10)) == 26
+    assert debt_limit_of(Entity("C", "造物", blood_limit=0, mana_limit=0)) == 0
+
+
+def test_s6_debt_limit_unlimited_status():
+    """无限血限状态下上限无穷。"""
+    from engine.models import StatusEffect
+    e = Entity("D", "怪物", blood_limit=10, mana_limit=1)
+    e.status_effects.append(StatusEffect("无限血限", 1, 1, "test"))
+    assert math.isinf(debt_limit_of(e))
+
+
+def _s6_combat():
+    state = GameState()
+    player = Entity("P", "轮回者", blood_limit=30, current_hp=30, mana_limit=10, current_mana=10)
+    state.player = player
+    return CombatEngine(state, DiceEngine()), state, player
+
+
+def test_s6_player_balance_at_limit_survives_below_limit_dies():
+    """25 点验收（玩家）：上限25 时余额-25 存活、-26 被还债吞噬死亡。"""
+    combat, state, player = _s6_combat()
+    state.attribute_points = -25  # 恰等于上限不触发
+    results = combat.settle_victory_paths()
+    assert player.is_alive and player.departure_reason == ""
+    assert not any(r.get("type") == "debt_death" for r in results)
+    state.attribute_points = -26
+    results = combat.settle_victory_paths()
+    assert not player.is_alive and player.current_hp == 0
+    assert player.departure_reason == "还债"
+    assert any(r.get("type") == "debt_death" and r.get("entity") == "P"
+               and r.get("threshold") == 25 for r in results)
+
+
+def test_s6_friend_at_limit_survives_below_limit_dies():
+    """25 点验收（朋友，同口径）：-25 存活、-26 死亡离场。"""
+    combat, state, player = _s6_combat()
+    ally = Entity("欠债朋友", "朋友", blood_limit=30, current_hp=30, mana_limit=10,
+                  attribute_points=-25)
+    state.friends.append(ally)
+    combat.settle_victory_paths()
+    assert ally.is_alive and ally.departure_reason == ""
+    ally.attribute_points = -26
+    results = combat.settle_victory_paths()
+    assert not ally.is_alive and ally.departure_reason == "还债"
+    assert any(r.get("type") == "debt_death" and r.get("entity") == "欠债朋友" for r in results)
+
+
+def test_s6_monster_at_limit_untouched_below_limit_binds():
+    """怪物同上限：-25 不变；-26 触发还债绑定（转员工债务轨道）。"""
+    combat, state, player = _s6_combat()
+    m = Entity("欠债怪", "怪物", blood_limit=30, current_hp=30, mana_limit=10,
+               attribute_points=-25)
+    state.enemies.append(m)
+    combat.settle_victory_paths()
+    assert m.is_alive and m.entity_type == "怪物" and not m.is_debt_bound
+    m.attribute_points = -26
+    results = combat.settle_victory_paths()
+    assert m.is_debt_bound and m.entity_type == "员工" and m in state.employees
+    assert any(r.get("type") == "debt_bind" for r in results)
+
+
+def test_s6_cap_follows_current_panel():
+    """上限随当前面板变化：血限36/法限10 上限26，余额-26 恰等上限不触发。"""
+    combat, state, player = _s6_combat()
+    ally = Entity("面板朋友", "朋友", blood_limit=36, current_hp=36, mana_limit=10,
+                  attribute_points=-26)
+    state.friends.append(ally)
+    combat.settle_victory_paths()
+    assert ally.is_alive and ally.departure_reason == ""
+
+
+def test_s6_gain_while_negative_repays_debt_first():
+    """负余额获得先还债：-10+15 → +5（可支付量5）；-10+5 → -5（可支付量仍0）。"""
+    combat, state, player = _s6_combat()
+    state.attribute_points = -10
+    state.attribute_points += 15  # 与引擎各增益路径一致的直加口径
+    assert state.attribute_points == 5
+    assert combat._attribute_points_of(player) == 5
+    state.attribute_points = -10
+    state.attribute_points += 5
+    assert state.attribute_points == -5
+    assert combat._attribute_points_of(player) == 0, "仍在负债：真属性点不产生可支付量"

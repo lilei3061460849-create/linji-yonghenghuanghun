@@ -2415,6 +2415,19 @@ class Entity:
         }
 
 
+def debt_limit_of(entity) -> float:
+    """第2批§6：全角色同口径负债上限 = ⌈血限÷6 + 法限×2⌉。
+
+    以生效血限/法限计：无限血限或无限法限时上限无穷。还债触发线为
+    真实属性点余额 < -（本上限）（恰等于上限不触发）。
+    """
+    blood = entity.effective_blood_limit()
+    mana = entity.effective_mana_limit()
+    if math.isinf(blood) or math.isinf(mana):
+        return math.inf
+    return math.ceil(blood / 6 + mana * 2)
+
+
 @dataclass
 class GameState:
     """完整游戏状态"""

@@ -317,7 +317,7 @@ engine.remove_personality(entity)       # 手工清除（幂等）
 | `define_resource` | 声明一条自定义资源（道纹/遗物/法器/消耗品）；`spec` 或 `specs`，默认就地授予。这是「当场设计」的唯一入口，不占出手 |
 | `activate_resource` | 主动激活自定义法器（默认不占出手；`costs_action=true` 才占） |
 | `list_resources` | 列出已注册的自定义资源 |
-| `use_black_card` | 黑金名片(罪孽都市终音)：敌方血限减半，等量属性点(允许负债≤50) |
+| `use_black_card` | 黑金名片(罪孽都市终音)：敌方血限减半，等量属性点(允许负债，上限⌈血限÷6+法限×2⌉) |
 | `use_crime_vault` | 罪业金库(罪孽都市终音)：消耗X属性点(≤2%当前属性点)换2X格挡 |
 | `fire_godfather_revolver` | 教父左轮(罪孽都市终音)：对target造成30%血限×本场使用次数的伤害（每场6发，[战始]回满） |
 | `select_shared_dragon_heart` | 共心环(龙心谷终音)：选定本场共享的龙心类型 |
