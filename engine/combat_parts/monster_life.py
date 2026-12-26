@@ -1,5 +1,5 @@
 """CombatEngine 分片：怪物困境/进化/多路径胜利（癌变·赎罪·雕塑·还债）/谈判；
-含类级阈值常量（PROLIFERATION/CANCER/DEBT/SCULPTURE/REDEMPTION）
+含类级阈值常量（PROLIFERATION/CANCER/SCULPTURE/REDEMPTION）
 
 方法体自 engine/combat.py 原样搬来（逐字节），行为与对外契约不变；
 CombatEngine 仍是唯一入口（门面类继承本 Mixin）。
@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 import weakref
 from typing import Optional, Any
-from ..models import Entity, StatusEffect, GameState, DaoWenInstance, DaoWen, Spell, Consumable
+from ..models import Entity, StatusEffect, GameState, DaoWenInstance, DaoWen, Spell, Consumable, debt_limit_of
 from ..daowen import DaoWenEngine, ResonanceEngine
 from ..dice import DiceEngine
 from ..enums import (ActionPhase, TriggerTiming, DamageType,
@@ -66,7 +66,7 @@ class MonsterLifeMixin:
                 "hp_ratio": round(hp_ratio, 2),
                 "signals": difficulty_signals,
                 "tendency": "怪物在困境中倾向于发动传送或进化（每场限一次；引擎只挂进化，不强制）",
-                "note": "困境检查以当前胜率为依据，而非当前生命"
+                "note": "困境信号（生命低于30%/被控制/道纹数值被退化/无法获得回复）任一成立即判定困境"
             }
         
         return None
@@ -76,27 +76,22 @@ class MonsterLifeMixin:
     # 实现见 engine/combat.py 的 _escape_blocked_reason / _escape_disengage。
     # ========== 进化（原初X，引擎直接结算，无需DM中断） ==========
     
-    def execute_evolution(self, monster: Entity, daowen_name: str, x: int) -> dict:
+    def execute_evolution(self, monster: Entity, x: int, target: Entity = None) -> dict:
         """【进化】的公开入口（开帧后转实现体 `_execute_evolution_impl`）。"""
         with resolution_frame(self, KIND_EVOLVE,
-                              getattr(monster, "name", "?"), daowen_name):
-            return self._execute_evolution_impl(monster, daowen_name, x)
+                              getattr(monster, "name", "?"),
+                              getattr(target, "name", "?") if target else "?"):
+            return self._execute_evolution_impl(monster, x, target)
 
-    def _execute_evolution_impl(self, monster: Entity, daowen_name: str, x: int) -> dict:
+    def _execute_evolution_impl(self, monster: Entity, x: int, target: Entity = None) -> dict:
         """
-        旧特殊事件【进化】实现，尚未同步新原初定义。
-        当前用户规则：异变5X，借用目标身上自身未拥有的随机X种道纹。
-        下列指定一种、固定借用数值X的路径仅描述旧接口实际行为，不能当成新规则。
-        旧特殊事件【进化】：怪物发动【原初X】。
-        原初X：代价：异变5X。选择一种**当前轮回者已持有**、且自身未持有的道纹，
-        [战终]前视为持有该道纹（其数值固定为本次X），借用的道纹发动时照常支付其自身代价。
-
-        设计意图：借用对象改为"轮回者的道纹"而非固定的7种原始怪物道纹，
-        使玩家的构筑本身成为风险来源——越依赖某条公式化路线，被复制时反噬越重，
-        从而抑制"无脑最优解"。同时保持怪物与轮回者的身份区隔
+        【进化】：怪物发动【原初X】。支付异变5X，借用[目标]身上自身未拥有的
+        随机X种道纹，持续∞（借用期间真正持有，X值抄目标当前值，可正常发动，
+        发动时照常支付其自身代价）。设计意图：借用对象是目标的道纹集合，
+        玩家的构筑本身成为风险来源。同时保持怪物与轮回者的身份区隔
         （怪物仍不持有法力/速度/残韵/局外阶段，只是临时借用道纹）。
         前置（规则正文·怪物准则·困境）：须处于困境；困境只挂进化，每场限一次
-        （传送不在本入口范围，引擎不强制任何行动）。
+        （传送不在本入口范围，引擎不强制任何行动）。目标缺省为轮回者。
         """
         if not monster.is_alive:
             return {"success": False, "error": f"{monster.name}已命零"}
@@ -105,16 +100,17 @@ class MonsterLifeMixin:
         difficulty = self.check_monster_difficulty(monster)
         if not difficulty:
             return {"success": False, "error": f"{monster.name}未陷入困境，不能进化"}
-        player = self.state.player
-        player_daowen = list(player.dao_wen.keys()) if player else []
-        if daowen_name not in player_daowen:
-            return {"success": False,
-                    "error": f"【{daowen_name}】不在轮回者当前持有的道纹中，"
-                             f"原初X只能借用：{'、'.join(player_daowen) if player_daowen else '（轮回者无道纹）'}"}
-        if daowen_name in monster.dao_wen:
-            return {"success": False, "error": f"{monster.name}已持有【{daowen_name}】，原初X只能借用自身未持有的原始怪物道纹"}
         if not isinstance(x, int) or isinstance(x, bool) or x < 1:
             return {"success": False, "error": "X必须为≥1的整数"}
+        if target is None:
+            target = self.state.player
+        if target is None:
+            return {"success": False, "error": "没有可借用的目标"}
+        candidates = [n for n in target.dao_wen if n not in monster.dao_wen]
+        if len(candidates) < x:
+            return {"success": False,
+                    "error": f"{target.name}身上自身未持有的道纹不足{x}种"
+                             f"（可选：{'、'.join(candidates) if candidates else '无'}），原初X不能发动"}
         
         # 支付代价：异变5X（代价从做出选择开始生效，优先于效果结算）
         cost = self.YUANCHU_COST_RATE * x
@@ -139,20 +135,25 @@ class MonsterLifeMixin:
                     "difficulty_signals": difficulty.get("signals", []),
                     "log": log, "mutation": pay, "state": self._get_combat_state()}
 
-        # 借用：战终前视为持有（enemies于[战终]清空，借用自动到期）
-        borrowed = DaoWen(
-            name=daowen_name,
-            formula=f"{daowen_name}X",
-            cost_type="代价",
-            cost_formula="异变5X",
-            effect_formula="",
-            is_monster_original=True,
-            tags=["原初借用"],
-        )
-        monster.dao_wen[daowen_name] = DaoWenInstance(dao_wen=borrowed, x_value=x)
-        log.append(f"{monster.name}[战终]前视为持有【{daowen_name}{x}】，发动时照常支付其自身代价")
+        # 借用：随机X种目标未持有的道纹，X值抄目标当前值（[战终]前持有）
+        picked = self.dice._rng.sample(candidates, x)
+        borrowed_list = []
+        for name in picked:
+            inst = DaoWen(
+                name=name,
+                formula=f"{name}X",
+                cost_type="代价",
+                cost_formula="异变5X",
+                effect_formula="",
+                is_monster_original=True,
+                tags=["原初借用"],
+            )
+            taken_x = target.dao_wen[name].x_value
+            monster.dao_wen[name] = DaoWenInstance(dao_wen=inst, x_value=taken_x)
+            borrowed_list.append({"name": name, "x": taken_x})
+            log.append(f"{monster.name}[战终]前视为持有【{name}{taken_x}】，发动时照常支付其自身代价")
         return {"success": True, "action": "进化·原初X", "collapsed": False,
-                "borrowed": {"name": daowen_name, "x": x},
+                "borrowed": borrowed_list,
                 "difficulty_signals": difficulty.get("signals", []),
                 "log": log, "mutation": pay,
                 "state": self._get_combat_state()}
@@ -181,9 +182,11 @@ class MonsterLifeMixin:
                 "mutation_layers": m.mutation_count,
                 "max_x_by_mutation": max_x,
                 "mutation_lost_exempt": not m.can_trigger_mutation_lost(),
-                # 借用池 = 轮回者当前持有、且该怪物尚未持有的道纹
+                # 借用池 = 轮回者当前持有、且该怪物尚未持有的道纹（随机X种从中抽取）
                 "borrowable_daowen": [d for d in (self.state.player.dao_wen if self.state.player else {})
                                       if d not in m.dao_wen],
+                "borrowable_count": len([d for d in (self.state.player.dao_wen if self.state.player else {})
+                                         if d not in m.dao_wen]),
             })
         return options
     
@@ -192,7 +195,7 @@ class MonsterLifeMixin:
 
     PROLIFERATION_THRESHOLD = Entity.CANCER_THRESHOLD_RATIO  # 癌变：单次实际生命增加量 ≥ ⌈血限×该比例⌉（事实源 lethal_events.toml）
     CANCER_THRESHOLD = PROLIFERATION_THRESHOLD  # 别名：增生旧名已统一为癌变，二者同阈值
-    DEBT_THRESHOLD = special_events.threshold("huanzhai")  # 动态阈值基数10来自 TOML；实际阈值=基数+角色历史最高属性点余额
+    # 还债阈值已自第2批§6改为公式上限 ⌈血限÷6+法限×2⌉（models.debt_limit_of），不再是类级常量。
     # 雕塑数值唯一事实源在 data/rules/special_events.toml（与 Entity 阈值同口径接线）
     SCULPTURE_DAMAGE = special_events.damage_per_durability("diaosu")    # 每点耐久可造成的伤害
     SCULPTURE_SHIELD = special_events.shield_per_durability("diaosu")    # 每点耐久可获得的格挡
@@ -389,10 +392,10 @@ class MonsterLifeMixin:
                 results.append(cancer)
                 continue
 
-            # 3. 动态还债：M 为该角色本局历史最高真实属性点余额，阈值=10+M。
+            # 3. 还债（第2批§6）：全角色同口径上限 ⌈血限÷6+法限×2⌉；余额 < -上限触发。
             debt_balance = monster.attribute_points
-            debt_peak = max(0, int(getattr(monster, "attribute_points_peak", 0)))
-            if debt_balance <= -(self.DEBT_THRESHOLD + debt_peak):
+            debt_limit = debt_limit_of(monster)
+            if debt_balance < -debt_limit:
                 if monster.entity_type == "怪物":
                     results.append(self._debt_bind_monster(monster))
                 else:
@@ -401,8 +404,8 @@ class MonsterLifeMixin:
                     monster.depart_battle("还债")
                     results.append({"type": "debt_death", "entity": monster.name,
                                     "debt": -debt_balance,
-                                    "threshold": self.DEBT_THRESHOLD + debt_peak,
-                                    "note": f"{monster.name}属性点余额{debt_balance}触及动态还债线，已被吞噬并死亡"})
+                                    "threshold": debt_limit,
+                                    "note": f"{monster.name}属性点余额{debt_balance}跌破负债上限-{debt_limit}，已被吞噬并死亡"})
                 continue
 
         seen = {id(e) for e in self.state.enemies}
@@ -415,16 +418,15 @@ class MonsterLifeMixin:
             if self.state.suppresses_special_events(ally):
                 continue
             debt_balance = self.state.attribute_points if ally is self.state.player else ally.attribute_points
-            debt_peak = max(0, int(getattr(self.state, "attribute_points_peak", 0) if ally is self.state.player
-                                   else getattr(ally, "attribute_points_peak", 0)))
-            if debt_balance <= -(self.DEBT_THRESHOLD + debt_peak):
+            debt_limit = debt_limit_of(ally)
+            if debt_balance < -debt_limit:
                 # 还债是直接吞噬/离场，不是一笔失血，也不触发失血反应。
                 object.__setattr__(ally, "current_hp", 0)
                 ally.depart_battle("还债")
                 results.append({"type": "debt_death", "entity": ally.name,
                                 "debt": -debt_balance,
-                                "threshold": self.DEBT_THRESHOLD + debt_peak,
-                                "note": f"{ally.name}属性点余额{debt_balance}触及动态还债线，被祭坛嚼碎并死亡"})
+                                "threshold": debt_limit,
+                                "note": f"{ally.name}属性点余额{debt_balance}跌破负债上限-{debt_limit}，被祭坛嚼碎并死亡"})
                 continue
             cancer = self.check_cancer(ally)
             if cancer:
@@ -493,7 +495,7 @@ class MonsterLifeMixin:
             self._hp_loss_recording -= 1
         if entity is self.state.player:
             self.state.last_death_cause = "cancer"
-        self._check_hp_zero_death(entity, ctx=cancer_ctx)
+        self._check_hp_zero_death(entity, bypass_hp_floor=True, ctx=cancer_ctx)
         return {
             "type": "cancer",
             "type_alias": "proliferation",
@@ -502,7 +504,7 @@ class MonsterLifeMixin:
             "absorbed_heal": entity.total_healed,
             "threshold": self.cancer_threshold_of(entity),
             "ctx": cancer_ctx.to_dict() if cancer_ctx else None,
-            "note": f"{entity.name}累计承受{entity.total_healed}点恢复，触发【癌变】：直接[命零]",
+            "note": f"{entity.name}累计承受{entity.total_healed}点恢复，触发【癌变】：直接死亡",
         }
 
     def _sculpture_monster(self, monster: Entity) -> dict:
@@ -513,7 +515,7 @@ class MonsterLifeMixin:
                     "note": f"{monster.name}受到【熄事】保护，本次不触发【雕塑】"}
         # 耐久 = ceil(初始[血限] × durability_ratio)，至少 durability_min（事实源见 toml）。
         # 初始血限取[战始]快照 battle_start_blood_limit（与属性点奖励同一口径）：
-        # 中途支付血限等不追溯改耐久；【增殖】的∞只是状态标记、账本仍是有限原值，
+        # 中途血限变化等不追溯改耐久；【增殖】的∞只是状态标记、账本仍是有限原值，
         # 同样按快照算，不会出现无限耐久（2026-11-07 用户确认）。
         base = monster.battle_start_blood_limit or monster.blood_limit
         durability = max(special_events.durability_min("diaosu"),
@@ -542,7 +544,7 @@ class MonsterLifeMixin:
                 }
         consumable = Consumable(
             name=sculpture_name,
-            effect=(f"每消耗1点耐久，对1个目标造成{self.SCULPTURE_DAMAGE}点伤害，"
+            effect=(f"每消耗1点耐久，对1个目标以阴阳4造成伤害，"
                     f"或使自身获得{self.SCULPTURE_SHIELD}点格挡"),
             current_uses=durability,
             max_uses=durability,
@@ -572,7 +574,7 @@ class MonsterLifeMixin:
         absorbed = monster.total_healed
         meat = Consumable(
             name="无限肉块",
-            effect="使用后恢复10生命，不计入癌变累计治疗量；战终恢复80%已损耐久，向上取整",
+            effect="使用后恢复10生命，不计入癌变判定；战终恢复80%已损耐久，向上取整",
             current_uses=1,
             max_uses=1,
             kind="infinite_meat",
@@ -589,6 +591,34 @@ class MonsterLifeMixin:
             "note": (f"{monster.name}累计承受{absorbed}点恢复被癌变吸收进《死者之书》，"
                      "轮回者获得【无限肉块】（1/1）")
         }
+
+    def check_debt_limit(self, entity: Entity) -> Optional[dict]:
+        """第三批§6 通用负债检查：余额 < -负债上限时当场按还债口径结算。
+
+        与回终 settle_victory_paths 同口径同守卫（雕塑/增殖/已还债绑定/
+        【烬翼·熄事】压制者跳过；恰等于 -上限不触发），但挂到支付与面板
+        削减路径上即时生效，不必等回终——回终检查保留为兜底（直写余额
+        的路径仍由它捕获）。怪物转还债绑定（员工债务轨道）；轮回者/
+        [朋友]/[员工] 被吞噬离场（直接离场，不是一笔失血）。
+        """
+        if (entity is None or not entity.is_alive or entity.is_sculptured
+                or entity.is_proliferated or entity.is_debt_bound):
+            return None
+        if self.state.suppresses_special_events(entity):
+            return None
+        balance = (self.state.attribute_points if entity is self.state.player
+                   else int(getattr(entity, "attribute_points", 0) or 0))
+        limit = debt_limit_of(entity)
+        if balance >= -limit:
+            return None
+        if entity.entity_type == "怪物" and entity in self.state.enemies:
+            return self._debt_bind_monster(entity)
+        # 还债是直接吞噬/离场，不是一笔失血，也不触发失血反应。
+        object.__setattr__(entity, "current_hp", 0)
+        entity.depart_battle("还债")
+        return {"type": "debt_death", "entity": entity.name,
+                "debt": -balance, "threshold": limit,
+                "note": f"{entity.name}属性点余额{balance}跌破负债上限-{limit}，被吞噬并死亡"}
 
     def _debt_bind_monster(self, monster: Entity) -> dict:
         """还债：负债达阈值→视为员工；负债还清后离开（走独立的负债经济轨道，不受出战支援/工资/黑名单约束）"""
@@ -614,7 +644,7 @@ class MonsterLifeMixin:
                       mode: str = "damage", actor: Entity = None,
                       hit_damages=None) -> dict:
         """
-        使用雕塑（石块）：消耗1点耐久，阴阳4总和15伤害（[4,4,4,3]，可自选分配）
+        使用雕塑（石块）：消耗1点耐久，阴阳4造成伤害（默认[4,4,4,4]，可自选分配，总和≤16）
         或获得20格挡。mode: "damage"(对target造伤) / "shield"(自身格挡)
         """
         actor = actor if actor is not None else self.state.player
@@ -681,7 +711,7 @@ class MonsterLifeMixin:
                 "target_hp_after": dmg["hp_after"],
                 "target_died": dmg["died"],
                 "remaining": consumable.current_uses,
-                "note": f"雕塑赋能：阴阳{len(dmg['hits'])}总和{self.SCULPTURE_DAMAGE}，对{target.name}造成{self.SCULPTURE_DAMAGE}点伤害",
+                "note": f"雕塑赋能：阴阳{len(dmg['hits'])}造成伤害，对{target.name}造成{self.SCULPTURE_DAMAGE}点伤害",
             }
 
     # 兼容旧接口名（降服已删，改为指代多路径胜利结算）

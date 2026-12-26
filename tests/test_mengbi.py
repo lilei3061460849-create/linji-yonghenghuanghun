@@ -30,7 +30,7 @@ def test_retired_daowen_entry_is_rejected_without_cost():
 
 
 def test_lamp_blocks_two_damage_instances_then_damage_returns():
-    """物品固定施加两层；伤害类衍生道纹（虚耗）连吃两次无效，第三次恢复。"""
+    """物品固定施加两层；伤害类衍生道纹（断脉）连吃两次无效，第三次恢复。"""
     engine, player, monster, item = _ready_with_lamp()
     result = engine.execute_action("use_relic", {
         "name": item.name, "target_ref": "enemy:0",
@@ -38,10 +38,11 @@ def test_lamp_blocks_two_damage_instances_then_damage_returns():
     assert result["success"], result
     hp = player.current_hp
     monster.current_mana = monster.mana_limit = 60
+    monster.attribute_points = 10  # §5 后【断脉】收属性点X，怪物额度读实体属性点
 
     def _lianji():
-        calc = DaoWenEngine.resolve("虚耗", 1, target=player, caster=monster)
-        return engine.combat.apply_daowen_effect("虚耗", calc, monster, player)
+        calc = DaoWenEngine.resolve("断脉", 1, target=player, caster=monster)
+        return engine.combat.apply_daowen_effect("断脉", calc, monster, player)
 
     first = _lianji()
     assert first.get("mengbi_blocked") is True
@@ -79,7 +80,7 @@ def test_lamp_spends_durability_not_mana_or_actions_and_rejects_exhaustion():
 
     for expected_uses, expected_stacks in ((1, 2), (0, 4)):
         # B3：探照灯主动使用占 1 手；连用重置预算与优先权。
-        engine.state.duel_turn = "player_side"
+        engine.state.turn_side = "player_side"
         player.actions_used_this_round = actions
         result = engine.execute_action("use_relic", {
             "name": item.name, "target_ref": "enemy:0",

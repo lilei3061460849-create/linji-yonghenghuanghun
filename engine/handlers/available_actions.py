@@ -120,7 +120,7 @@ class AvailableActionsMixin:
             # （没有 actions 数组），网页统一行动菜单读 S.actions.actions 会拿到空——
             # 表现为「B 方准备行动后：引擎当前没有可选战斗行动」。改回标准形状；
             # pending["options"]（actors/token 等）仍摊平在顶层供界面展示。
-            # 2026-12-01：补回顶层 action_type/params_schema——与攻击待决（resolve_attack 等）
+            # 2026-12-01：补回顶层 action_type/params_schema——与各待决阶段
             # 同一形状；占位 AI（PlaceholderBackend）按顶层 action_type 识别待提交阶段，
             # 2026-11-10 只留 actions 数组后它拿不到 action_type，怪物阶段只能 noop。
             return {
@@ -437,7 +437,7 @@ class AvailableActionsMixin:
             return self._get_battle_end_actions()
 
         player = self.state.player
-        if self.state.duel_turn == "opponent_side":
+        if self.state.turn_side == "opponent_side":
             refs = self.combat._combat_entity_refs()
             enemy_actors = [{"ref": ref, "name": entity.name}
                             for ref, entity in refs.items()
@@ -485,7 +485,7 @@ class AvailableActionsMixin:
                                 "note": "协力法术【%s】·取消（仅施法者%s）：已填的出手不退"
                                         % (spell.get("name", ""), spell.get("caster_name", ""))})
             return {"phase": subphase, "round": self.state.current_round,
-                    "duel_turn": self.state.duel_turn, "actions": actions,
+                    "turn_side": self.state.turn_side, "actions": actions,
                     "ended_turn_sides": sorted(self.combat._ended_turn_sides),
                     "spell_window": self._spell_window_payload()}
         if not player or not player.is_alive:
@@ -736,7 +736,7 @@ class AvailableActionsMixin:
                 schema["mode"] = dict(WING_MODES[item.name])
                 entry["note"] = "翼类遗物：每次使用选一个 mode，耗 1 点耐久"
             if item.current_uses is not None:
-                schema["hit_damages"] = "可选：阴阳逐击分配（非负整数列表，长度=ceil(sqrt(总和))，总和=固定伤害）"
+                schema["hit_damages"] = "可选：阴阳逐击分配（非负整数列表，长度X、总和≤X²，X²为离原固定伤害最近的平方数）"
             entry["note"] = "战斗中主动使用占1次出手（翼类立刻传送除外）；只能由持有者发动"
             actions.append(entry)
             # 丢弃遗物：移出持有栏即不再占死者之页页数（不占出手）。
@@ -744,7 +744,7 @@ class AvailableActionsMixin:
                             "params_schema": {"name": item.name}})
         plight_options = self.combat.get_plight_evolution_options()
         actions.append({"action_type": "declare_evolution", "available": bool(plight_options),
-                        "params_schema": {"monster": "string", "daowen": "string", "x": "integer"},
+                        "params_schema": {"monster": "string", "x": "integer", "target_ref": "string(可选，缺省轮回者)"},
                         "plight_monsters": plight_options})
         actor_options = [{"ref": ref, "name": entity.name} for ref, entity in refs.items()
                          if self.state.on_player_side(entity) and entity.is_alive]
@@ -837,7 +837,7 @@ class AvailableActionsMixin:
                     "刷新选项另付属性点2；领取／刷新／放弃也都不占出手",
         })
         return {"phase": subphase, "round": self.state.current_round,
-                "duel_turn": self.state.duel_turn,
+                "turn_side": self.state.turn_side,
                 "ended_turn_sides": sorted(self.combat._ended_turn_sides),
                 "spell_window": self._spell_window_payload(), "actions": actions}
 
@@ -992,7 +992,7 @@ class AvailableActionsMixin:
 
     def _get_dead_duel_actions(self) -> dict:
         return {"phase": "最终死斗", "actions": self._get_combat_actions().get("actions", []),
-                "note": "无法逃跑；必须遵守duel_turn和战斗子阶段"}
+                "note": "必须遵守turn_side和战斗子阶段"}
 
     # ==================== 核心行动接口 ====================
 

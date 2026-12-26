@@ -71,7 +71,8 @@ def test_handplay_resolves_wave_before_an_earlier_actor_can_kill_its_targets(tmp
     assert engine.execute_action("skip", {})["success"]
     second = _resolve_monster_turn_hand(engine, log)
     assert second["success"], second
-    assert second["result"]["player_dead"] is True
+    # §2乙：致死伤害后玩家归零挂起，怪阶当刻不宣布死亡（player_dead 在回始命零后才为真）
+    assert second["result"]["player_dead"] is False
 
 
 def test_placeholder_ai_orders_wave_before_target_killing_actor(tmp_path):
@@ -104,7 +105,8 @@ def test_placeholder_ai_orders_wave_before_target_killing_actor(tmp_path):
     assert [c["actor_ref"] for c in decision.params["choices"]] == ["enemy:0"]
     result = engine.execute_action(decision.action_type, decision.params)
     assert result["success"], result
-    assert result["result"]["player_dead"] is True
+    # §2乙：先手杀手击杀只造成归零挂起，怪阶当刻 player_dead=False
+    assert result["result"]["player_dead"] is False
 
 
 def test_handplay_fallback_resubmits_wave_targets(tmp_path, monkeypatch):
@@ -180,7 +182,7 @@ def test_real_winner_without_kill_daowen_falls_back_to_innate_yinyang():
     class InnateAttackEngine:
         def __init__(self):
             self.state = SimpleNamespace(
-                player=player, enemies=[target], duel_turn="player_side")
+                player=player, enemies=[target], turn_side="player_side")
             self.calls = []
             self.combat = SimpleNamespace(
                 _combat_entity_refs=lambda: {"player:0": player, "enemy:0": target},
@@ -195,10 +197,10 @@ def test_real_winner_without_kill_daowen_falls_back_to_innate_yinyang():
                         "execution": {"effects": [{"actual_damage": 4}]}}
             return {"success": False, "error": f"unexpected action {action}"}
 
-        def _check_duel_turn_or_error(self, actor):
+        def _check_turn_side_or_error(self, actor):
             return None
 
-        def _advance_duel_turn(self):
+        def _advance_turn_side(self):
             pass
 
     log = []

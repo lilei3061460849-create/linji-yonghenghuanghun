@@ -30,7 +30,7 @@ def _monster_phase_ready(engine) -> None:
     """直接构造可 prepare 的怪物阶段（白板回合之后、敌方持有优先权）。"""
     engine.state.phase = "in_combat"
     engine.state.combat_subphase = "player_actions"
-    engine.state.duel_turn = "opponent_side"
+    engine.state.turn_side = "opponent_side"
     engine.state.pending_monster_phase = {}
     engine.state.current_round = 2
 
@@ -61,6 +61,7 @@ def test_monster_phase_submission_requires_controller():
     """怪物阶段：无人代交被拒绝且零副作用；控制者代交才结算并扣次。"""
     e, p, a = setup("monster_submit")
     ctrl = _monster(e, "控者怪", hp=60)
+    ctrl.attribute_points = 10  # 操纵改属性点2X（第2批§5甲）
     ctrl.mana_limit = ctrl.current_mana = 10  # 操纵代价＝法限X，施术者自付
     a.mana_limit = a.current_mana = 30
     _give_monster_daowen(a, "烁金", x=2)
@@ -179,6 +180,10 @@ def test_player_wave_requires_controller_refs_and_deducts_each():
     e, p, a = setup("player_wave")
     _give(p, "波及")
     _monster(e, "第二靶", hp=80)
+    # 受术者（怪）付操纵属性点2X（第2批§5甲）：补其池
+    for _e in e.state.enemies:
+        if _e.name == "受术者":
+            _e.attribute_points = 10
     apply_caozuo(e, a, p, x=2)  # 受术者是控制者
     hand_priority_to_player(e)  # 夹具默认把优先权交给敌方；本例玩家要出手
     e.combat._ended_turn_sides.discard("player_side")  # 撤销夹具的「玩家已交出」声明

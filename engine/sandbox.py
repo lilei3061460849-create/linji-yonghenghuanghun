@@ -94,11 +94,9 @@ COMBAT_RUNTIME_ATTRS = (
     "_monster_evolved",            # 本场已进化怪物（每场一次）
     # _effect_chain_depth 是 resolution.depth 的视图，由 resolution 快照恢复。
     "_redemption_deferred",        # 自由结晶代价窗口，预演必须原地恢复
-    "_resolving_life_lost_reactions",  # 失去生命反应的再入保护计数
     "_hp_loss_recording",          # 失血事件记账计数（抑制兜底钩子）
     # 以下运行态由预演路径使用，需与沙盒状态一同隔离。
     "_hp_loss_ctx",                # 当前一次降血的来源上下文（持实体引用）
-    "_attack_after_window_target", # 当前攻击中走反应窗口的目标（持实体引用）
     "_selection_sequence_stack",   # 嵌套的有序目标选择上下文
     "_branch_owner_token_value",   # 反应法术分支归属 token（惰性创建，只写一次）
     "_spell_stack",                # 可暂停施法帧；进入沙盒时重建到副本实体

@@ -21,6 +21,7 @@ import math
 from typing import Optional
 
 from .daowen import DaoWenEngine
+from .models import debt_limit_of
 from .models import Entity
 
 
@@ -128,10 +129,10 @@ def try_select_shared_dragon_heart(engine, commit: bool = True) -> Optional[dict
 
 
 def try_use_black_card(engine, commit: bool = True) -> Optional[dict]:
-    """黑金名片：[战始]所有敌方[血限]减半，付出等量属性点（负债≤50）。
+    """黑金名片：[战始]所有敌方[血限]减半，付出等量属性点（负债上限⌈血限÷6+法限×2⌉）。
 
-    收益巨大（全体敌方血限减半），代价是属性点。负债上限50；本策略再保守留出
-    20属性点缓冲（工资/后续成长也要用），超过就不发动。
+    收益巨大（全体敌方血限减半），代价是属性点。负债上限按第2批§6公式；本策略再保守
+    在上限之下留出20属性点缓冲（工资/后续成长也要用），超过就不发动。
     """
     if "黑金名片" not in engine.state.artifacts_owned:
         return None
@@ -141,7 +142,9 @@ def try_use_black_card(engine, commit: bool = True) -> Optional[dict]:
     total = sum(math.ceil(e.blood_limit / 2) for e in enemies)
     if total <= 0:
         return None
-    if total > engine.state.attribute_points + 20:
+    debt_limit = debt_limit_of(engine.state.player)
+    buffer = math.inf if math.isinf(debt_limit) else max(0, debt_limit - 20)
+    if total > engine.state.attribute_points + buffer:
         return None
     if not commit:
         return {"_plan": True, "action_type": "use_black_card", "params": {}}

@@ -383,8 +383,11 @@ def test_entity_died_real_event_heals_holder():
     item = _held(engine, p, "送葬针")
     victim = _monster(engine, "将死者", hp=30)
 
-    # 用正式直接失血 hp_loss 动词致其命零死亡，触发引擎自动发出的 entity_died。
+    # 用正式直接失血 hp_loss 动词致其归零；第2批§2乙普通归零延迟命零，
+    # 下回始仍0才走统一死亡管线，entity_died 在那时发出、送葬针回复随之生效。
     apply_verb(engine.combat, "hp_loss", {"target": victim, "amount": 50}, ctx={"source": "测试"})
+    assert victim.is_alive and victim.current_hp == 0, "普通归零当回停0挂起"
+    engine.combat.round_start()
     assert not victim.is_alive
     assert p.current_hp == 35 and item.current_uses == 9
 
@@ -511,7 +514,7 @@ def test_deew_active_relic_heals_by_formula_status_value_rounds_and_if_filter():
     # 对满血怪通过 activate_resource 入口用：heal 步骤被 if 过滤（满血怪血仍满），
     # 但其余步骤（雾印）和生命代价与耐久照常结算——证明「步骤 if 只跳过该步」而非整次中断。
     # （新起一局战斗周期余手归零、行动方切回玩家侧；costs_action=True 仍需再付 1 次出手预算）
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     holder.actions_used_this_round = 0
     hp_full_before = full.current_hp
     hp_h0 = holder.current_hp
@@ -524,7 +527,7 @@ def test_deew_active_relic_heals_by_formula_status_value_rounds_and_if_filter():
 
     # 被动遗物不能手动使用（保留原契约）。
     _define_ok(engine, JISHENG_SPEC)
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     holder.actions_used_this_round = 0
     denied = engine.execute_action("use_relic", {"name": "记生鳞"})
     assert not denied["success"] and "被动" in denied["error"]

@@ -45,7 +45,7 @@ EXPECTED_PASSIVE_DURABILITY = {
     "蚀界残钟": 3,
     "寂灭面具": 3,
     "窥隙法匣": 3,
-    "疯狂": 3,
+    "狂热": 3,  # 第2批Q20：遗物改名（性格「疯狂」不变）
     "痛苦的偏爱": 3,
     "焦黑发丝": 3,
     "缓厄沙漏": 5,
@@ -187,7 +187,7 @@ TRIGGERS = {
         cb.round_start(),
         p.current_mana == 10,
     )[-1],
-    "疯狂": lambda st, cb, p, e, f, r: (
+    "狂热": lambda st, cb, p, e, f, r: (
         cb.round_start(),
         cb.single_round_action_count(p) == max(0, p.action_count) + 1,
     )[-1],
@@ -202,6 +202,8 @@ TRIGGERS = {
         setattr(p, "current_mana", 0),
         setattr(e, "current_hp", 10),
         cb._apply_hostile_damage(e, 50, source=p),
+        # 第2批§2乙：普通归零延迟到下回始命零，焦黑发丝那时触发
+        cb.round_start(),
         not e.is_alive and p.current_mana == 2,
     )[-1],
     "缓厄沙漏": lambda st, cb, p, e, f, r: (

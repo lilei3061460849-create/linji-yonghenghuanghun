@@ -9,7 +9,7 @@
            本轮无进展即停）/调用方上限 max_iterations/工程安全阀；
   STEP  —— "一步 = 一次发动道纹"：飞行、缄默面具、施法者死亡、属性点代价、
            「目标发动道纹前」反应窗口在各类法术里同一口径；
-           唯一显式差异是反应链层数（事件型法术不开新窗口）。
+           第三批§2 删除反应屏蔽后，唯一显式差异是嵌套窗提交是否必交。
 """
 import os
 import sys
@@ -104,7 +104,7 @@ def test_loop_re_evaluates_condition_every_round():
     """循环体每轮按真实状态重新选分支（否则会锁死在第一轮的选择上）。"""
     state, combat, player, enemy = _state(player_hp=40, mana=0)
     _give(player, "燃命", "再生")
-    flow = "若自身 生命 大于 30 则 发动燃命X于自身 否则 发动再生X于自身→循环"
+    flow = "若自身 生命 大于 30 则 发动燃命X于自身 否则 发动再生X于自身→循环10000次"
     execution = _cast(combat, player, enemy, flow,
                       [{"x": 3}, {"x": 3}], max_iterations=4)
     # 40 →燃命3(生命12) 28 → 28≤30 走再生3 → 40 → 燃命3 → 28 → 再生3 …
@@ -119,7 +119,7 @@ def test_loop_can_take_a_different_branch_on_each_round():
     flow = (
         "若自身 生命 大于 80 则 发动燃命X于自身 "
         "否则（若自身 生命 大于 50 则 发动燃命X于自身 "
-        "否则 发动再生X于自身）→循环"
+        "否则 发动再生X于自身）→循环10000次"
     )
     execution = _cast(combat, player, enemy, flow,
                       [{"x": 10}, {"x": 5}, {"x": 5}], max_iterations=3)
@@ -143,49 +143,39 @@ def test_fixed_count_loop_runs_exactly_n_rounds():
     assert execution.status == ExecutionStatus.COMPLETED
 
 
-def test_loop_with_no_reachable_step_interrupts_on_no_net_change():
-    """循环体里的分支都不成立 → 本轮零进展，单次循环前后战场无净变化 → 中断。
-
-    2026-11-01 用户补充中断规则：零进展与"执行了步骤但没改动战场"同归
-    `no_net_change` 中断，不再是"正常结束"。
-    """
+def test_loop_with_no_reachable_step_spins_declared_rounds():
+    """第2批§2：no_net_change 中断已删除——零进展轮次只按声明次数空转，
+    界满后正常结束（不再是 INTERRUPTED/no_net_change）。"""
     state, combat, player, enemy = _state(player_hp=100, mana=20)
     _give(player, "杀伐")
     execution = _cast(combat, player, enemy,
-                      "若自身 生命 小于 0 则 发动杀伐X于目标→循环",
-                      [{"x": 1, }])
-    assert execution.status == ExecutionStatus.INTERRUPTED
-    assert execution.interrupt_reason == InterruptReason.NO_NET_CHANGE
-    assert execution.loop_stop_reason == "no_net_change"
+                      "若自身 生命 小于 0 则 发动杀伐X于目标→循环10000次",
+                      [{"x": 1, }], max_iterations=3)
+    assert execution.status == ExecutionStatus.COMPLETED
+    assert execution.loop_stop_reason == "max_iterations"
     assert execution.results == []
-    assert execution.logs()[-1]["interrupted"] == "no_net_change"
 
 
-def test_loop_interrupts_when_round_leaves_battlefield_unchanged(monkeypatch):
-    """某一步真的执行了、但循环前后战场所有状态无净变化 → 中断。
 
-    这里用指纹恒定的桩来构造"执行了却没有净变化"：验证判据挂在
-    战场指纹比对（生命/法力/速度/格挡/状态效果/道纹层数）上，
-    而不是只看"有没有执行过步骤"。
-    """
-    import engine.spell_execution as spell_execution
-
+def test_loop_runs_declared_rounds_even_when_battlefield_unchanged():
+    """第2批§2：执行了步骤但战场无净变化不再中断循环（净零自持合法）；
+    循环按声明次数运行并保留每轮已结算步骤。"""
     state, combat, player, enemy = _state(mana=100)
     _give(player, "庇护")
-    monkeypatch.setattr(spell_execution, "battlefield_fingerprint",
-                        lambda *args, **kwargs: ("frozen",))
-    execution = _cast(combat, player, enemy, "发动庇护X于自身→循环", [{"x": 1}])
-    assert execution.status == ExecutionStatus.INTERRUPTED
-    assert execution.interrupt_reason == InterruptReason.NO_NET_CHANGE
-    assert len(execution.results) == 1  # 第一步照常结算并保留，不回溯撤销
-    assert execution.results[0].status == StepStatus.COMPLETED
+    execution = _cast(combat, player, enemy, "发动庇护X于自身→循环10000次", [{"x": 1}],
+                      max_iterations=2)
+    assert execution.status == ExecutionStatus.COMPLETED
+    assert execution.loop_stop_reason == "max_iterations"
+    assert len(execution.results) == 2
+    assert all(r.status == StepStatus.COMPLETED for r in execution.results)
+
 
 
 def test_loop_keeps_running_while_round_changes_battlefield():
-    """每轮都有净变化（法力/庇护层数变动）就不触发 no_net_change。"""
+    """每轮都有净变化（法力/庇护层数变动）时循环按声明次数运行。"""
     state, combat, player, enemy = _state(mana=20)
     _give(player, "庇护")
-    execution = _cast(combat, player, enemy, "发动庇护X于自身→循环", [{"x": 1}],
+    execution = _cast(combat, player, enemy, "发动庇护X于自身→循环10000次", [{"x": 1}],
                       max_iterations=3)
     assert execution.status == ExecutionStatus.COMPLETED
     assert execution.loop_stop_reason == "max_iterations"
@@ -198,7 +188,7 @@ def test_loop_hits_engineering_fuse_with_explicit_reason(monkeypatch):
     monkeypatch.setattr(spell_execution, "MAX_SPELL_LOOP_ITERATIONS", 3)
     state, combat, player, enemy = _state(mana=1000)
     _give(player, "庇护")
-    execution = _cast(combat, player, enemy, "发动庇护X于自身→循环", [{"x": 1}])
+    execution = _cast(combat, player, enemy, "发动庇护X于自身→循环10000次", [{"x": 1}])
     assert execution.status == ExecutionStatus.INTERRUPTED
     assert execution.interrupt_reason == InterruptReason.LOOP_GUARD
     assert len(execution.results) == 3
@@ -209,7 +199,7 @@ def test_loop_stops_when_caster_has_no_resource_left():
     """规则终止：法力耗尽 = mana_insufficient 中断，已结算步骤保留。"""
     state, combat, player, enemy = _state(mana=2)
     _give(player, "庇护")
-    execution = _cast(combat, player, enemy, "发动庇护X于自身→循环", [{"x": 1}])
+    execution = _cast(combat, player, enemy, "发动庇护X于自身→循环10000次", [{"x": 1}])
     assert [r.status for r in execution.results] == [
         StepStatus.COMPLETED, StepStatus.COMPLETED, StepStatus.INTERRUPTED]
     assert execution.results[-1].reason == InterruptReason.MANA_INSUFFICIENT
@@ -221,10 +211,12 @@ def test_loop_stops_when_caster_has_no_resource_left():
 # ---------------------------------------------------------------------------
 
 def test_step_policy_flags_are_explicit():
-    """唯一显式差异：事件型法术的步骤不开新的「目标发动道纹前」窗口。"""
+    """第三批§2：反应屏蔽已删除——两类策略都开窗，差异只剩嵌套提交是否必交。"""
     from engine.combat_parts.spells import SpellReactionMixin
-    assert SpellReactionMixin.CAST_STEP_POLICY.allow_trigger_reactions is True
-    assert SpellReactionMixin.EVENT_STEP_POLICY.allow_trigger_reactions is False
+    assert not hasattr(SpellReactionMixin.CAST_STEP_POLICY, "allow_trigger_reactions")
+    # 主动施法必交嵌套选择；事件型未交=默认放弃（见 test_reaction_chain_third_batch）
+    assert SpellReactionMixin.CAST_STEP_POLICY.trigger_choices_required is True
+    assert SpellReactionMixin.EVENT_STEP_POLICY.trigger_choices_required is False
     # 两类策略都声明"这一步是发动道纹"（飞行/缄默面具/施法者死亡/属性点代价同样适用）
     assert SpellReactionMixin.CAST_STEP_POLICY.declares_daowen is True
     assert SpellReactionMixin.EVENT_STEP_POLICY.declares_daowen is True
@@ -256,8 +248,9 @@ def test_instant_step_opens_target_before_daowen_window():
     assert execution2.results[0].trigger_spell_logs
 
 
-def test_event_path_does_not_open_trigger_window():
-    """事件型法术的步骤不开窗口：A→B 允许，B 不再为 A 开窗（防 A→B→A）。"""
+def test_event_path_without_nested_choices_declines_by_default():
+    """第三批§2：屏蔽已删。self 步本不开窗（无外部目标）；事件型非 self 步开窗后
+    未提交嵌套选择=默认放弃——后者由 test_reaction_chain_third_batch 锁定。"""
     state, combat, player, enemy = _state(player_hp=60, mana=20)
     _give(player, "再生")
     _give(enemy, "坠落", "杀伐", "连击")
@@ -273,7 +266,7 @@ def test_event_path_does_not_open_trigger_window():
         {"自愈": {"use": True, "steps": [{"x": 1, "target_ref": "player:0"}]}}, refs)
     fired = [lg for lg in logs if lg.get("spell") == "自愈" and lg.get("execution")]
     assert fired, logs
-    # 事件型步骤没有触发窗口 → 敌方咎由自取没有任何日志
+    # 本例是 self 步不开窗；且未预提交任何嵌套选择 → 敌方咎由自取没有任何日志
     assert not [lg for lg in logs if lg.get("spell") == "咎由自取"]
     assert enemy.current_hp == 100 and not enemy.has_status("坠落")
 
@@ -360,17 +353,19 @@ def test_multiple_independent_reactions_on_one_event():
     assert _shelter_charges(player) == 1
 
 
-def test_reaction_resolution_does_not_chain_into_itself():
-    """反应结算期间不再对新的失血开窗（A→B 允许，B→A 阻断）。"""
-    state, combat, player, enemy = _state(player_hp=60, mana=20)
-    _give(player, "再生")
-    player.spells.append(Spell(name="自愈", required_daowen=["再生"],
-                               trigger_condition="失去生命后", effect_flow="发动再生X于自身"))
-    combat._resolving_life_lost_reactions += 1
-    try:
-        assert combat._fire_after_life_lost(player, None) == []
-    finally:
-        combat._resolving_life_lost_reactions -= 1
+def test_reaction_resolution_chains_into_itself():
+    """第2批§2：反应守卫已删除——反应法术（燃命，触发失去生命后）结算中的
+    失血会再触发同一反应，形成连锁，直到 hp≤0 的外层结算收束。
+    断言：总失血远超单次燃命（连锁真实发生），且不静默吞掉触发。"""
+    state, combat, player, enemy = _state(player_hp=100, mana=0)
+    _give(player, "燃命")
+    player.spells.append(Spell(name="自燃", required_daowen=["燃命"],
+                               trigger_condition="失去生命后", effect_flow="发动燃命X于自身"))
+    hp0 = player.current_hp
+    logs = combat._fire_after_life_lost(player, None)
+    assert logs, "外层触发必须真实结算"
+    assert player.current_hp <= hp0 - 8, f"连锁应至少触发两轮燃命，实际失血 {hp0 - player.current_hp}"
+
 
 
 def test_any_target_slot_picks_submitted_entity():
@@ -440,7 +435,7 @@ def test_non_loop_flow_executes_through_control_program():
 def test_restore_dynamic_loop_branch_trace_without_reapplying_effects():
     state, combat, player, enemy = _state(player_hp=40, mana=0)
     _give(player, "燃命", "再生")
-    flow = "若自身 生命 大于 30 则 发动燃命X于自身 否则 发动再生X于自身→循环"
+    flow = "若自身 生命 大于 30 则 发动燃命X于自身 否则 发动再生X于自身→循环10000次"
     def make_execution():
         return combat.build_instant_execution(player, flow, enemy,
             [{"x": 3}, {"x": 3}], combat._combat_entity_refs(), max_iterations=4)
@@ -485,23 +480,23 @@ def _run_graph_loop(flow, steps, *, player_hp=50, mana=20, max_iterations=None):
 def test_graph_loop_execution_and_interruption():
     bounded = _run_graph_loop("发动庇护X于自身→循环2次", [{"x": 1}])
     assert len(bounded["steps"]) == 2 and bounded["stop"] == "max_iterations"
-    exhausted = _run_graph_loop("发动庇护X于自身→循环", [{"x": 1}], mana=2)
+    exhausted = _run_graph_loop("发动庇护X于自身→循环10000次", [{"x": 1}], mana=2)
     assert exhausted["interrupt"] == "mana_insufficient"
     dynamic = _run_graph_loop(
-        "若自身 生命 大于 30 则 发动燃命X于自身 否则 发动再生X于自身→循环",
+        "若自身 生命 大于 30 则 发动燃命X于自身 否则 发动再生X于自身→循环10000次",
         [{"x": 3}, {"x": 3}], player_hp=40, mana=0, max_iterations=4)
     assert [step[1] for step in dynamic["steps"]] == ["燃命", "再生", "燃命", "再生"]
 
 
-def test_graph_loop_no_net_change(monkeypatch):
-    import engine.spell_execution as spell_execution
-    monkeypatch.setattr(spell_execution, "battlefield_fingerprint", lambda *args, **kwargs: ("fixed",))
-    graph = _run_graph_loop("发动庇护X于自身→循环", [{"x": 1}])
-    assert graph["interrupt"] == "no_net_change" and len(graph["steps"]) == 1
+def test_graph_loop_no_net_change_deleted():
+    """第2批§2：指纹恒定不再中断循环；声明2次即运行2步正常结束。"""
+    graph = _run_graph_loop("发动庇护X于自身→循环10000次", [{"x": 1}], max_iterations=2)
+    assert graph["interrupt"] == "" and len(graph["steps"]) == 2
+    assert graph["stop"] == "max_iterations"
 
 
 def test_graph_loop_engineering_fuse(monkeypatch):
     import engine.spell_execution as spell_execution
     monkeypatch.setattr(spell_execution, "MAX_SPELL_LOOP_ITERATIONS", 3)
-    graph = _run_graph_loop("发动庇护X于自身→循环", [{"x": 1}], mana=100)
+    graph = _run_graph_loop("发动庇护X于自身→循环10000次", [{"x": 1}], mana=100)
     assert graph["interrupt"] == "loop_guard" and len(graph["steps"]) == 3

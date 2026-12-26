@@ -46,8 +46,10 @@ def consume_tool(combat, item, params, actor, opponents):
     # 急救箱的“清除一种”必须由AI显式选择，先校验后扣耐久。
     aid_status = None
     if name == "急救箱":
+        # 第2批Q19：持续∞计入持续X——永久状态（-1）同为可清除的持续效果。
         negative = [s for s in player.status_effects
-                    if s.remaining_rounds > 0 or s.name in ("坏死", "退化", "伤痕", "蒙蔽")]
+                    if s.remaining_rounds > 0 or s.is_permanent
+                    or s.name in ("坏死", "退化", "伤痕", "蒙蔽")]
         selected = params.get("remove_status")
         if negative:
             if not isinstance(selected, str) or selected not in [s.name for s in negative]:
@@ -57,12 +59,11 @@ def consume_tool(combat, item, params, actor, opponents):
         elif selected not in (None, ""):
             return {"success": False, "error": "当前没有可由急救箱清除的负面状态"}
 
-    # 阴阳分配校验（全部参数合法后才扣耐久）
+    # 阴阳分配校验（全部参数合法后才扣耐久）：hit_damages 只约束主段
+    # （电击枪主段阴阳5；飞行追加段阴阳4固定默认分配）。
     yinyang_base_names = {"反怪物电击枪", "高爆手雷"}
     if name in yinyang_base_names:
-        _t = selected_enemy()
-        flying = bool(_t is not None and (_t.is_flying or _t.has_status("飞行")))
-        _total = 25 + (15 if flying else 0) if name == "反怪物电击枪" else 15
+        _total = 25 if name == "反怪物电击枪" else 15
         try:
             combat._relic_yinyang_hits(_total, params.get("hit_damages"))
         except ValueError as exc:
@@ -71,7 +72,7 @@ def consume_tool(combat, item, params, actor, opponents):
     # 全部参数合法后统一扣耐久。
     remaining = item.use()
     result: dict[str, Any] = {"tool": name, "uses_remaining": remaining, "is_depleted": item.is_depleted}
-    # 1. 反怪物电击枪：对目标 25 伤害，飞行目标额外 +15
+    # 1. 反怪物电击枪：主段阴阳5；目标飞行时追加一段阴阳4。
     #
     if name == "反怪物电击枪":
         target = selected_enemy()
@@ -80,13 +81,27 @@ def consume_tool(combat, item, params, actor, opponents):
             return {"success": False, "error": "找不到敌方target_ref"}
         # 只有当前飞行状态算飞行；仅“持有”飞行道纹不算已经飞行。
         flying = bool(target.is_flying or target.has_status("飞行"))
-        dmg = 25 + (15 if flying else 0)  # 阴阳X: X=ceil(sqrt(dmg))，总和=dmg
         detail = combat._apply_relic_yinyang_damage(
-            player, target, dmg, source_name="反怪物电击枪",
+            player, target, 25, source_name="反怪物电击枪",
             hit_damages=params.get("hit_damages"), allow_flying_target=True,
             source_type="consumable", subtype="consumable", tags=("relic", "consumable"))
-        result.update({"target": target.name, "damage": dmg,
-                       "flying_bonus": 15 if flying else 0,
+        bonus_detail = None
+        flying_bonus = 0
+        if flying and target.is_alive:
+            bonus_detail = combat._apply_relic_yinyang_damage(
+                player, target, 15, source_name="反怪物电击枪·飞行追加",
+                allow_flying_target=True,
+                source_type="consumable", subtype="consumable", tags=("relic", "consumable"))
+            flying_bonus = int(bonus_detail["total"])
+            detail = {**detail,
+                      "hits": list(detail["hits"]) + list(bonus_detail["hits"]),
+                      "total": int(detail["total"]) + flying_bonus,
+                      "details": list(detail["details"]) + list(bonus_detail["details"]),
+                      "sheltered_hits": int(detail["sheltered_hits"]) + int(bonus_detail["sheltered_hits"]),
+                      "actual_damage": int(detail["actual_damage"]) + int(bonus_detail["actual_damage"]),
+                      "hp_after": bonus_detail["hp_after"], "died": bonus_detail["died"]}
+        result.update({"target": target.name, "damage": int(detail["total"]),
+                       "flying_bonus": flying_bonus,
                        "yinyang": detail, "blocked": detail["sheltered_hits"] > 0,
                        "hp_after": target.current_hp, "detail": detail})
         # 2026-10-03：原“击落”（施【坠落1】）随道纹删除移除。
@@ -100,7 +115,7 @@ def consume_tool(combat, item, params, actor, opponents):
         healed = heal_detail["actual_heal"]
         shield_gained = 0
         if player.current_hp <= player.blood_limit * 0.3:
-            player.shield += 30
+            player.gain_shield(30)
             shield_gained = 30
         cancer = combat.check_cancer(player)
         redemption = (combat.check_redemption(player)
@@ -136,8 +151,11 @@ def consume_tool(combat, item, params, actor, opponents):
                 if selection is not None and not selection.get("selected", True):
                     sheltered.append(m.name)
                     continue
-                removed = [s for s in m.status_effects if s.remaining_rounds > 0]
-                m.status_effects = [s for s in m.status_effects if s.remaining_rounds <= 0]
+                # 第2批Q19：持续∞计入持续X——永久效果一并清除，仅过期者保留。
+                removed = [s for s in m.status_effects
+                           if s.remaining_rounds > 0 or s.is_permanent]
+                m.status_effects = [s for s in m.status_effects
+                                    if s.remaining_rounds <= 0 and not s.is_permanent]
                 if removed:
                     combat._settle_removed_statuses(m, removed, moving=False)
                     cleared.append(m.name)
@@ -184,7 +202,7 @@ def consume_tool(combat, item, params, actor, opponents):
                 if selection is not None:
                     combat.end_hostile_selection(m, selection)
         result.update({"jammed": jammed, "sheltered": sheltered})
-    # 8. 高爆手雷：目标15伤害 + 本回合出手次数-1
+    # 8. 高爆手雷：阴阳4造成伤害 + 本回合出手次数-1
     elif name == "高爆手雷":
         target = selected_enemy()
         if target is None:
@@ -201,7 +219,7 @@ def consume_tool(combat, item, params, actor, opponents):
                      and not combat.is_redemption_pending(target))
         if can_apply:
             target.add_status(StatusEffect(name="手雷减攻", value=1, remaining_rounds=1, source="高爆手雷"))
-        result.update({"target": target.name, "damage": 15, "yinyang": detail,
+        result.update({"target": target.name, "damage": int(detail["total"]), "yinyang": detail,
                        "blocked": detail["sheltered_hits"] > 0, "detail": detail,
                        "nade_minus": int(can_apply)})
     else:
@@ -513,7 +531,7 @@ def auto_use_consumables(combat, actor, opponents=None, *, submitter_ref: str = 
                     continue
                 if name == "强光探照灯" and target.has_status("蒙蔽"):
                     continue
-                if name == "高压水枪" and not any(s.remaining_rounds > 0 for e in enemies for s in e.status_effects):
+                if name == "高压水枪" and not any(s.remaining_rounds > 0 or s.is_permanent for e in enemies for s in e.status_effects):
                     continue
                 if name == "干扰仪" and not any(e.dao_wen and not e.has_status("干扰") for e in enemies):
                     continue

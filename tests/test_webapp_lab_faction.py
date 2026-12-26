@@ -59,7 +59,7 @@ def _play_hand(engine, actor_ref, target_ref):
 
 def _play_both_hands(engine):
     """按当前交替出手次序，双方各行动一手。"""
-    turn = engine.state.duel_turn
+    turn = engine.state.turn_side
     first = "player:0" if turn == "player_side" else "enemy:0"
     second = "enemy:0" if first == "player:0" else "player:0"
     _play_hand(engine, first, "enemy:0" if first == "player:0" else "player:0")
@@ -162,7 +162,7 @@ def test_reincarnator_vs_monster_card_with_teammates():
     assert not engine.state.friends
 
     _install(engine)
-    turn = engine.state.duel_turn
+    turn = engine.state.turn_side
     actor = "player:0" if turn == "player_side" else "enemy:0"
     target = "enemy:1" if actor == "player:0" else "player:0"
     _play_hand(engine, actor, target)

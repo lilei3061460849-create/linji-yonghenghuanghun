@@ -59,7 +59,7 @@ def test_dameng_does_not_grant_actions_or_move_other_characters():
     ]
     _world_round_10(engine)
     subphase = engine.state.combat_subphase
-    turn = engine.state.duel_turn
+    turn = engine.state.turn_side
     player_actions_before = player.actions_used_this_round
 
     effects = engine.combat.advance_target_rounds(target, 3, source="大梦")
@@ -68,7 +68,7 @@ def test_dameng_does_not_grant_actions_or_move_other_characters():
     # 世界时间与全场流程不变
     assert engine.state.current_round == 10
     assert engine.state.combat_subphase == subphase
-    assert engine.state.duel_turn == turn
+    assert engine.state.turn_side == turn
     assert len(engine.state.monster_reinforcements) == 1
     # 其他角色的回合与状态不被推进
     assert other.get_status_effects("旁观状态")[0].remaining_rounds == 3

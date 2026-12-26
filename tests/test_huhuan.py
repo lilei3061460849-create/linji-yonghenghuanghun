@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine
 from engine.daowen import DaoWenEngine
 from engine.models import DaoWen, DaoWenInstance, Entity, Relic, StatusEffect
-from tests.attack_support import resolve_attack, NONPLAYER_DEFAULT_DAOWEN_SET
+from tests.attack_support import resolve_yinyang, NONPLAYER_DEFAULT_DAOWEN_SET
 
 
 def _engine(actor_is_monster: bool = False):
@@ -61,10 +61,10 @@ def _assert_minimal_creation(creation, creator):
     assert creation.artifacts == []
 
 
-def test_call_creates_x_units_without_a_resource_cost():
+def test_call_creates_x_units_costing_x_mana():
     for x in (1, 2, 3, 5):
         calc = DaoWenEngine.resolve("呼唤", x)
-        assert not any(k.startswith("cost") for k in calc)
+        assert calc["cost"] == x  # 法力X（Q04）
         assert calc["summon_creations"] == x
         assert (calc["creation_mana_limit"], calc["creation_blood_limit"]) == (1, 6)
 
@@ -87,7 +87,7 @@ def test_cast_uses_one_action_and_creates_exactly_x_minimal_creations():
     engine, player, _, _ = _engine()
     result = _cast(engine, x=3)
     assert result["success"] is True, result
-    assert player.current_hp == 200 and player.current_mana == 99
+    assert player.current_hp == 200 and player.current_mana == 96  # 呼唤3 付法力3
     assert player.actions_used_this_round == 1
     assert player.blood_limit == 200
     assert len(engine.state.temp_friends) == 3
@@ -113,7 +113,7 @@ def test_creation_is_inertial_meat_shield():
     # 施法者已让出优先权；敌方跳过后，造物不占双方任何出手。
     assert engine.execute_action("skip", {"actor_ref": "enemy:0"})["success"]
     # 直接伤害入口对造物关闭：不能被当作行动者提交【阴阳】。
-    denied = resolve_attack(engine, creation.name, arm=False)
+    denied = resolve_yinyang(engine, creation.name, arm=False)
     assert denied["success"] is False
     assert "行动者" in denied.get("error", "")
     assert monster.current_hp == hp_before

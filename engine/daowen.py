@@ -46,7 +46,7 @@ def is_reserved_slot(name) -> bool:
 # 道纹改名别名（旧档/旧面板读入时映射；引擎注册表只收新名，旧名提交照常报未知道纹）。
 # 【血债】改名【连击】并扩为多支付道纹，旧名只许在读入边界被映射。
 # 【血债】→【连击】是 2026-10-22 的改名；2026-11-09 第二轮的衍生道纹改名
-# （连珠→虚耗等）同样只在读入边界生效，别名表以 engine/derivatives.py 为唯一事实源。
+# （连珠→连击等）同样只在读入边界生效，别名表以 engine/derivatives.py 为唯一事实源。
 # 日灼／月蚀：2026-12-06 用户裁定由【阴阳】取代，旧档面板与旧存档在读入边界落到【阴阳】。
 LEGACY_DAOWEN_ALIASES = {"血债": "连击", "操作": "操纵", "透支": "聚能", "格挡": "铸盾",
                          "日灼": "阴阳", "月蚀": "阴阳",
@@ -323,8 +323,8 @@ class DaoWenEngine:
         return {
             "dao_wen": "召唤", "x": x,
             "cost_type": CostType.MANA.value, "cost": 2 * x,
-            # 0 出手：怪物阶段/玩家侧的出手记账都读这个键（缺省 1）。
-            "action_cost": 0,
+            # 占1次出手：玩家/怪物/友方/法术步骤/AI五路读此键（缺省 1）。
+            "action_cost": 1,
             "summon_creations": 1,
             "creation_mana_limit": creation_mana_limit, "creation_blood_limit": blood,
             "summary": f"支付：{2 * x}法力，召唤1只X={x}属性点的胚兽[造物]（法限{creation_mana_limit}／血限{blood}），持续∞",
@@ -391,38 +391,20 @@ class DaoWenEngine:
         }
 
     @staticmethod
-    def huali_allocation_error(x: int, hit_damages) -> Optional[str]:
-        """化力逐次抵消额度分配校验：返回错误文案，None＝合法（与阴阳同一约束）。"""
+    def calculate_huali(x: int, target: Entity = None) -> dict:
+        """化力X：支付X点法力，目标获得X层化力，每层抵消1次0～∞伤害，持续∞。
+        0伤害照样消耗1层；代价与直接失去生命不是伤害，不消耗化力。同名叠层。"""
         if not isinstance(x, int) or isinstance(x, bool) or x < 1:
-            return "化力X必须≥1且为整数"
-        if not isinstance(hit_damages, (list, tuple)) or len(hit_damages) != x:
-            return f"化力X={x}需要恰好{x}个逐次抵消额度（hit_damages）"
-        for v in hit_damages:
-            if not isinstance(v, int) or isinstance(v, bool) or v < 0:
-                return "化力每次抵消额度必须为非负整数"
-        if sum(hit_damages) > x * x:
-            return f"化力逐次抵消额度总和{sum(hit_damages)}超过上限X²={x * x}"
-        return None
-
-    @staticmethod
-    def calculate_huali(x: int, target: Entity = None, hit_damages=None) -> dict:
-        """化力X：支付X点法力，目标抵消X次0到∞伤害，每次分配额度0到∞整数且总和≤X²，持续∞，次数用尽即消散。0伤害是一次伤害判定，消耗化力1次层数"""
+            raise ValueError("化力X必须≥1且为整数")
         target_name = target.name if target is not None else "未选定目标"
-        if hit_damages is None:
-            hit_damages = [x] * x          # 未指定：每次 X（总和恰为 X²）
-        # 先校验再规范化：禁止 int() 截断掩盖非法输入（如 1.5/True）。
-        err = DaoWenEngine.huali_allocation_error(x, hit_damages)
-        if err:
-            raise ValueError(err)
-        hit_damages = [int(v) for v in hit_damages]
+        charges = x
         return {
             "dao_wen": "化力", "x": x,
             "cost_type": CostType.MANA.value, "cost": x,
-            "negate_charges": x,
-            "hit_damages": hit_damages,
+            "negate_charges": charges,
             "target_name": target_name,
-            "summary": (f"支付X点法力。{target_name}抵消{x}次0到∞伤害，"
-                        f"每次可抵消0到∞但总和≤{x * x}（X²），持续∞；本次分配{hit_damages}"),
+            "summary": (f"支付X点法力。{target_name}获得{charges}层化力，"
+                        f"每层抵消1次0～∞伤害，持续∞，层数用尽即消散。"),
         }
 
     
@@ -585,15 +567,15 @@ class DaoWenEngine:
     # 原【操作】改名【操纵】（旧名只允许在读入边界映射）。
     @staticmethod
     def calculate_caozuo(x: int, target: Entity = None) -> dict:
-        """操纵X：支付：法限X。[目标]接下来X次选中的目标由你决定。"""
+        """操纵X：支付：属性点2X。[目标]接下来X次选中的目标由你决定。"""
         target_name = target.name if target is not None else "未选定目标"
         return {
             "dao_wen": "操纵",
             "x": x,
-            "cost_type": CostType.SHRINK.value,
-            "cost_mana_cap": x,
+            "cost_type": "属性点",
+            "cost_attribute_points": 2 * x,
             "manipulation_uses": x,
-            "summary": f"支付：法限{x}，{target_name}接下来{x}次选中的目标由你决定",
+            "summary": f"支付：属性点{2 * x}，{target_name}接下来{x}次选中的目标由你决定",
         }
 
     # 饥饿为扭曲都市新增道纹（二组，与增殖反转）。
@@ -698,7 +680,7 @@ class DaoWenEngine:
     # 涌潮为沉沦海新增道纹，效果与遗物【苍白之花】同域。
     @staticmethod
     def calculate_yongchao(x: int, target: Entity = None) -> dict:
-        """涌潮X：支付：法限X。使[目标]的[法限]变为无限，当前法力可以突破法限，持续X。
+        """涌潮X：支付：属性点2X。使[目标]的[法限]变为无限，当前法力可以突破法限，持续X。
 
         到期把当前法力压回原法限。
         """
@@ -707,11 +689,11 @@ class DaoWenEngine:
         target_name = target.name if target is not None else "未选定目标"
         return {
             "dao_wen": "涌潮", "x": x,
-            "cost_type": CostType.SHRINK.value,
-            "cost_mana_cap": x,
+            "cost_type": "属性点",
+            "cost_attribute_points": 2 * x,
             "duration": x,
             "infinite_mana_limit": True,
-            "summary": f"支付：法限{x}，使{target_name}的法限变为∞（法力可突破法限），"
+            "summary": f"支付：属性点{2 * x}，使{target_name}的法限变为∞（法力可突破法限），"
                        f"持续{x}",
         }
 
@@ -791,7 +773,7 @@ class DaoWenEngine:
         """铸盾X：支付法力X。使[目标]获得X²格挡。
 
         普通后天道纹（原【格挡】道纹改名铸盾，状态名保留格挡）。
-        格挡生命周期统一见持续状态二分（L）：同一格挡池、持续2、逐层消耗、0伤不扣层。
+        格挡分批持有：每批独立持续2个目标回合，先扣最早到期的一批，0伤不扣层。
         """
         target_name = target.name if target is not None else "未选定目标"
         return {
@@ -966,11 +948,11 @@ class DaoWenEngine:
     
     @staticmethod
     def calculate_jiachao(x: int) -> dict:
-        """假钞X：支付：法力X。获得10X假属性点"""
+        """假钞X：支付：法力X。获得2X假属性点"""
         return {
             "dao_wen": "假钞", "x": x, "cost_type": CostType.MANA.value, "cost": x,
-            "fake_attribute_points": 10 * x,
-            "summary": f"支付：{x}法力，获得{10*x}假属性点"
+            "fake_attribute_points": 2 * x,
+            "summary": f"支付：{x}法力，获得{2*x}假属性点"
         }
     
     # ---- 龙心谷专属道纹 ----
@@ -1314,7 +1296,7 @@ class DaoWenEngine:
 
     @staticmethod
     def calculate_nixue(x: int, target: Entity = None) -> dict:
-        """逆血X：支付：血限5X。使[目标]的当前生命与已损生命互换（最低保留1点生命），持续X。
+        """逆血X：支付：属性点X。使[目标]的当前生命与已损生命互换（最低保留1点生命），持续X。
 
         承接原【永生】草案的互换口径：互换造成的生命增加视为回复、减少视为
         失血，均按既有规则结算；持续结束时恢复至本次互换发生前记录的当前
@@ -1326,9 +1308,9 @@ class DaoWenEngine:
         target_name = target.name if target is not None else "未选定目标"
         return {
             "dao_wen": "逆血", "x": x,
-            "cost_type": CostType.AGING.value, "cost_blood_limit": 5 * x,
+            "cost_type": "属性点", "cost_attribute_points": x,
             "swap_hp_with_lost": True, "duration": x,
-            "summary": f"支付：血限{5 * x}，使{target_name}的当前生命与已损生命互换（最低保留1），持续{x}",
+            "summary": f"支付：属性点{x}，使{target_name}的当前生命与已损生命互换（最低保留1），持续{x}",
         }
 
     @staticmethod
@@ -1451,7 +1433,7 @@ class DaoWenEngine:
         cls._register_static("聚能", cls.calculate_juneng, category="无", inputs=("caster", "attribute_points"))
         cls._register_static("召唤", cls.calculate_zhaohuan, category="无", inputs=("creation_mana_limit",))
         cls._register_static("阴阳", cls.calculate_yinyang, category="伤害", requires_target=True, inputs=("target", "hit_damages"))
-        cls._register_static("化力", cls.calculate_huali, category="无", requires_target=True, inputs=("target", "hit_damages"))
+        cls._register_static("化力", cls.calculate_huali, category="无", requires_target=True, inputs=("target",))
         cls._register_static("明灭", cls.calculate_mingmie, category="无", requires_target=True, inputs=("target", "relic_names"))
         cls._register_static("操纵", cls.calculate_caozuo, category="无", requires_target=True, inputs=("target",))
         cls._register_static("饥饿", cls.calculate_ji_e, category="无", requires_target=True, inputs=("target",))
@@ -1737,7 +1719,7 @@ class ResonanceEngine:
         ("遗忘", "转换", "流动"), ("大梦", "转换", "涌潮"), ("沉溺", "转换", "冰冻"),
         ("出土", "转换", "唯一"), ("感染", "转换", "原初"), ("净化", "转换", "重演"),
         ("病变", "转换", "催化"), ("化力", "转换", "铸盾"), ("杀伐", "转换", "连击"),
-        ("杀伐", "转换", "虚耗"), ("杀伐", "转换", "断脉"), ("杀伐", "转换", "买命"),
+        ("杀伐", "转换", "断脉"), ("杀伐", "转换", "买命"),
         ("杀伐", "转换", "冲击"), ("聚能", "转换", "燃命"), ("聚能", "转换", "折年"),
         ("召唤", "转换", "呼唤"), ("再生", "转换", "疯长"), ("再生", "转换", "自愈"),
         # 曲解

@@ -36,7 +36,7 @@ def test_derivative_daowen_can_go_straight_into_a_character_sheet():
 
     groups = {g["label"]: g["names"] for g in lab.options(refresh=True)["daowen_groups"]}
     label = next(name for name in groups if name.startswith("衍生道纹"))
-    assert set(groups[label]) >= {"连击", "虚耗", "断脉", "疯长"}
+    assert set(groups[label]) >= {"连击", "断脉", "疯长"}
     assert "搏命" not in groups[label]
 
     sheet = lab.normalize_sheet({
@@ -385,7 +385,7 @@ def test_duel_first_move_uses_the_engine_priority_rule(roster_file):
                            "manual_both": True, "seed": 7})["engine"]
         started = begin_round(engine, priority=None)
         assert started["success"], started
-        return engine.state.duel_turn
+        return engine.state.turn_side
 
     assert first_mover(weak["id"], strong["id"]) == "opponent_side"
     assert first_mover(strong["id"], weak["id"]) == "player_side"

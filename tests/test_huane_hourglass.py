@@ -108,8 +108,11 @@ def test_deferred_damage_can_kill_and_old_status_cannot_split_attacks():
     c._apply_hostile_damage(p, 160, source=m)
     assert p.current_hp == 20
     c.round_start()
-    assert p.current_hp == 0 and not p.is_alive
+    # 第2批§2乙：延后伤害结算使 p 归零——停0挂起（下回始仍0才命零）；再延后 40。
+    assert p.current_hp == 0 and p.is_alive, "归零挂起存活（§2乙延迟）"
     assert p.deferred_damage[0]["amount"] == 40
+    c.round_start()
+    assert not p.is_alive, "下回始仍0则命零"
 
 
 def test_preview_does_not_treat_the_delayed_half_as_immediate_lethal_damage():

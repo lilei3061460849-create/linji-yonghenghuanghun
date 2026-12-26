@@ -123,9 +123,16 @@ def assert_battle_invariants(engine, *, context: str = ""):
         assert isinstance(entity, Entity), f"{tag}非法实体：{entity!r}"
         assert entity.current_hp >= 0, f"{tag}{entity.name} 出现负血 {entity.current_hp}"
         assert entity.shield >= 0, f"{tag}{entity.name} 出现负护盾 {entity.shield}"
-        if entity.is_alive:
-            assert entity.current_hp > 0 or entity.is_departed, \
-                f"{tag}{entity.name} 活着却 0 血"
+        if entity.is_alive and entity.current_hp == 0 and not entity.is_departed:
+            # 第2批§2乙：归零延迟命零——0 血存活的合法形态只有两种：
+            # ①普通归零挂起（_death_pending_round_start，下回始仍0才命零）；
+            # ②三香通冥保护期内（含耗尽毁灭后待下回始命零的形态）。三者皆无 = 非法状态。
+            _pending = getattr(entity, "_death_pending_round_start", False)
+            _sanxiang = (combat._sanxiang_item(entity) is not None
+                         if hasattr(combat, "_sanxiang_item") else False)
+            _sanxiang_spent = getattr(entity, "_sanxiang_exhausted_zero", False)
+            assert _pending or _sanxiang or _sanxiang_spent, \
+                f"{tag}{entity.name} 活着却 0 血（无延迟挂起标记）"
         assert entity.name, f"{tag}存在无名实体"
         assert entity.dao_wen is not None and entity.status_effects is not None
 
@@ -232,9 +239,11 @@ def test_death_plus_revive_seal_reentry(tmp_path):
     combat.round_start({})
     assert_battle_invariants(engine, context="呼唤后")
 
-    # 死亡：击杀造物
+    # 死亡：击杀造物（第2批§2乙：普通归零延迟，下回始仍0才命零）
     combat._apply_hostile_damage(creation, creation.current_hp + 1,
                                  source=engine.state.player)
+    assert creation.is_alive and creation.current_hp == 0
+    combat.round_start({})
     assert not creation.is_alive
     assert KIND_DEATH in [f.kind for f in ctx.history], "命零没有走结算帧"
 
@@ -260,6 +269,7 @@ def test_death_plus_split_keeps_creations_legal(tmp_path):
     combat.round_start({})
     combat._apply_hostile_damage(creations[0], creations[0].current_hp + 1,
                                  source=engine.state.player)
+    combat.round_start({})  # 第2批§2乙：延迟一拍命零
     assert not creations[0].is_alive and creations[1].is_alive
     assert_battle_invariants(engine, context="死亡+呼唤")
 
@@ -296,7 +306,7 @@ def test_evolution_plus_trigger(tmp_path):
     _grant(engine, "杀伐")
     monster.current_hp = max(1, int(monster.blood_limit * 0.2))   # 制造「困境」
     assert combat.check_monster_difficulty(monster), "没有进入困境，测试前提不成立"
-    result = combat.execute_evolution(monster, "杀伐", 1)
+    result = combat.execute_evolution(monster, 1)
     assert isinstance(result, dict)
     assert result.get("success") is True, result.get("error")
     assert KIND_EVOLVE in [f.kind for f in combat.resolution.history], \

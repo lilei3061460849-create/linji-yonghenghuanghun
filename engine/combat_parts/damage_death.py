@@ -157,42 +157,20 @@ class DamageDeathMixin:
     ) -> Optional[dict]:
         """记录“实际失去生命”事件；不改变既有 hp_lost_this_round 数值来源。
 
-        「失去生命后」反应法术：无论因何失血（攻击/道纹/代价/血限压迫/爆裂反噬……）
-        一律触发。攻击路径的失血由 resolve_attack 的反应窗口结算，此处跳过以免双发；
-        反应法术自身的结算会把 _resolving_life_lost_reactions 置 >0，避免连锁死循环。
+        「失去生命后」反应法术：无论因何失血（伤害/道纹/代价/血限压迫/反噬……）
+        一律触发（第2批§2：反应结算中的失血可再触发反应，连锁合法）。
         """
         if entity is None or amount <= 0:
             return None
         # 该入口也接收刚写入账本的详情字典；先投影，再用于反应与父事件归因。
         parent_ctx = context_only(parent_ctx)
         # 先触发（沿用既有语义），再把结果写回同一笔失血账。
-        if (self._attack_after_window_target is not entity
-                and self._resolving_life_lost_reactions == 0):
-            logs = self._fire_after_life_lost(entity, parent_ctx)
-        else:
-            logs = None
+        logs = self._fire_after_life_lost(entity, parent_ctx)
         record = self._write_hp_loss_record(
             entity, amount, parent_ctx, subtype, logs,
             source_override=source_override, source_type_override=source_type_override,
             actor_override=actor_override, owner_override=owner_override,
             tags_extra=tags_extra)
-        # 蚀命刻尺订阅统一失血账：每次实际失去生命，受损角色支付血限1。
-        # 支付继续走统一资源总线；共罪、血契、可净化层数与命零判定不另开旁路。
-        if self._any_active_relic("蚀命刻尺"):
-            parent = normalize_context(parent_ctx)
-            record["shiming_chike"] = self.pay_numeric_cost(
-                entity, "血限", 1, forced=True,
-                ctx=make_context(
-                    timing=parent.timing if parent else self._current_context_timing(),
-                    source="蚀命刻尺", source_type="relic",
-                    actor=parent.actor if parent else None, target=entity,
-                    owner=parent.owner if parent else None,
-                    mechanic="cost", subtype="blood_limit", amount=1,
-                    tags=(set(parent.tags) if parent else set()) | {"relic"},
-                    parent_event_id=parent.event_id if parent else None,
-                ))
-            for _holder in self._relic_holders("蚀命刻尺"):
-                consume_holder_passive_durability(_holder, "蚀命刻尺", state=self.state)
         toll = self._settle_chenglu(entity, amount, parent_ctx)
         if toll:
             record["chenglu"] = toll
@@ -235,7 +213,7 @@ class DamageDeathMixin:
 
         余数滚存（chenglu_paid 记已兑换过的总额），所以"失去 7 + 失去 5"
         照样在第 10 点上结一次账，不会因为分笔挨打而永远凑不满。
-        不朽之躯的钳制照常生效：返还的法力仍然过 clamp，不能超过[法限]。
+        上限钳制照常生效：返还的法力仍然过 clamp，不能超过[法限]。
         """
         if entity is None or amount <= 0:
             return None
@@ -369,6 +347,9 @@ class DamageDeathMixin:
             record = self._record_hp_loss_event(
                 target, lost, damage_ctx, subtype="damage_copy",
                 tags_extra={"posui"})
+            if target.current_hp <= 0:
+                # 染血嫁衣（第2批Q16）：复制伤害的致死溢出同样登记。
+                target._pending_lethal_overflow = max(0, int(amount) - int(hp_before))
             died = (self._check_hp_zero_death(target, ctx=damage_ctx)
                     if target.current_hp <= 0 else False)
             effects.append({
@@ -430,15 +411,13 @@ class DamageDeathMixin:
     def _on_entity_hp_fallen(self, entity: Entity, old: int, new: int) -> None:
         """Entity.__setattr__ 兜底钩子：任何未被既有入口接管的生命下降都走这里。
 
-        被接管（_hp_loss_recording>0）或攻击失血（_attack_after_window_target）或
-        反应自身失血（_resolving_life_lost_reactions>0）时提前返回，避免双发。
+        被接管（_hp_loss_recording>0）时提前返回，避免双发；
+        第2批§2 起反应自身失血不再豁免，连锁照常触发。
         未来新增道纹/遗物只要让 current_hp 变小，无需再手工接线。
         """
         if entity is None or not entity.is_alive:
             return
         if self._hp_loss_recording > 0:
-            return
-        if self._attack_after_window_target is entity:
             return
         if not self._engine_owns(entity):
             return  # 深拷贝快照/外部实体不越界触发
@@ -540,6 +519,115 @@ class DamageDeathMixin:
                    cause=dormant_ctx.subtype)
         return True
 
+    # ---- 第2批Q15/Q16/Q18 濒死保护助手----
+
+    def _holds_named_item(self, entity, name: str) -> bool:
+        # 遗物/消耗品走统一枚举；终音法器（染血嫁衣）走法器登记名册。
+        if any(it.name == name for it in self.state.held_relics(entity)):
+            return True
+        if entity is self.state.player:
+            owned = set(getattr(self.state, "artifacts_owned", []) or [])
+            owned |= set(getattr(self.state, "artifacts", []) or [])
+            return name in owned
+        if self.state.on_enemy_side(entity):
+            return name in set(getattr(self.state, "opponent_artifacts_owned", []) or [])
+        return False
+
+    def _sanxiang_item(self, entity):
+        """三香通冥（Q15）：持有且耐久>0 才生效。"""
+        for it in self.state.held_relics(entity):
+            if it.name == "三香通冥" and (getattr(it, "current_uses", 0) or 0) > 0:
+                return it
+        return None
+
+    def _tick_sanxiang_items(self, entity):
+        """三香通冥（Q15）：[回终]耐久-1；归零毁灭，毁灭时仍归零标记待下回始命零。"""
+        effects = []
+        if not getattr(entity, "is_alive", False):
+            return effects
+        for it in list(self.state.held_relics(entity)):
+            if it.name == "三香通冥" and (getattr(it, "current_uses", 0) or 0) > 0:
+                it.current_uses -= 1
+                effects.append({"type": "sanxiang_durability",
+                                "target": getattr(entity, "name", ""),
+                                "relic": "三香通冥", "remaining": it.current_uses})
+                if it.current_uses <= 0:
+                    self.state.discard_held_relic(entity, it)
+                    if (entity.current_hp or 0) <= 0:
+                        entity._sanxiang_exhausted_zero = True
+        return effects
+
+    def _minghun_partner(self, entity):
+        """冥婚契约（Q18）：返回本场配对另一方（须存活且未离场），无配对返回 None。
+        """
+        pairs = getattr(self.state, "minghun_pairs", {}) or {}
+        pid = pairs.get(getattr(entity, "runtime_id", ""))
+        if not pid:
+            return None
+        for e in self._combat_entity_refs().values():
+            if (e is not None and e is not entity
+                    and getattr(e, "runtime_id", "") == pid
+                    and e.is_alive and not getattr(e, "is_departed", False)):
+                return e
+        return None
+
+    def _minghun_transfer_kill(self, partner, ctx) -> None:
+        """冥婚转接致死（Q18）：承受方直接命零（_force_lethal_zero + _on_entity_death），
+        不触发承受方自身三香/嫁衣等保护连环。"""
+        tctx = make_context(
+            timing=getattr(ctx, "timing", "") or self._current_context_timing(),
+            source=getattr(ctx, "source", "") or "冥婚契约",
+            source_type=getattr(ctx, "source_type", "") or "relic",
+            actor=partner, target=partner, owner=getattr(ctx, "owner", None),
+            mechanic=getattr(ctx, "mechanic", ""), subtype=getattr(ctx, "subtype", ""),
+            amount=getattr(ctx, "amount", 0),
+            tags=set(getattr(ctx, "tags", ()) or ()) | {"minghun_transfer"},
+            parent_event_id=getattr(ctx, "event_id", ""))
+        self._force_lethal_zero(partner)
+        self._on_entity_death(partner, ctx=tctx)
+
+    def _resolve_jiayi_transform(self, entity, overflow: int, ctx=None) -> bool:
+        """染血嫁衣（Q16）：生命归零时化身嫁衣鬼——超出致死之伤D取最近平方数得X，
+        对致死来源（缺省任一敌人）发动一次【阴阳X】，回复等同实际造成的伤害；
+        回复后生命>0 变回人形存活，否则直接死亡（D=0 不触发，由调用方判死）。"""
+        d_val = int(overflow or 0)
+        if d_val < 1:
+            return False
+        # 目标：致死来源优先（ctx.actor 存活且敌对），否则任一存活敌人
+        target = None
+        hint = getattr(ctx, "actor", None) if ctx is not None else None
+        if (hint is not None and hint is not entity and getattr(hint, "is_alive", False)
+                and self.state.are_hostile(entity, hint)):
+            target = hint
+        else:
+            for e in self._combat_entity_refs().values():
+                if (e is not None and e is not entity and e.is_alive
+                        and not getattr(e, "is_departed", False)
+                        and self.state.are_hostile(entity, e)):
+                    target = e
+                    break
+        if target is None:
+            return False
+        entity.is_alive = True  # 化身期间视同存活；失败由统一入口正式判死
+        self._jiayi_resolving = True
+        try:
+            res = self._apply_relic_yinyang_damage(
+                entity, target, d_val, source_name="染血嫁衣",
+                source_type="relic", subtype="jiayi_yinyang",
+                tags=("relic", "jiayi"))
+        finally:
+            self._jiayi_resolving = False
+        actual = int(res.get("actual_damage", 0) or 0)
+        if actual <= 0 or not entity.is_alive or getattr(entity, "_death_triggers_emitted", False):
+            return False
+        heal_ctx = make_context(
+            timing=self._current_context_timing(), source="染血嫁衣",
+            source_type="relic", actor=entity, target=entity, owner=entity,
+            mechanic="heal", subtype="jiayi_heal", amount=actual,
+            tags={"relic", "jiayi"})
+        self.state.apply_heal(entity, actual, ctx=heal_ctx)
+        return bool(entity.is_alive and (entity.current_hp or 0) > 0)
+
     def _check_hp_zero_death(
         self, entity: Optional[Entity],
         ctx: Optional[EffectContext | dict] = None,
@@ -573,6 +661,64 @@ class DamageDeathMixin:
             return False
         # 已经走过统一死亡管线（含 Entity.take_damage 先翻了 is_alive 的情况）就不重复触发。
         if getattr(entity, "_death_triggers_emitted", False):
+            return False
+        # ---- 第2批Q15/Q16/Q18：濒死保护统一挂在本入口----
+        # 致死溢出量由伤害管线在致死瞬间登记（_pending_lethal_overflow），读后即清。
+        _overflow = int(getattr(entity, "_pending_lethal_overflow", 0) or 0)
+        entity._pending_lethal_overflow = 0
+        _norm_ctx = normalize_context(ctx)
+        # Q18 冥婚契约：致死类特殊事件（癌变/凡庸）改为配对另一方承受该次死亡；
+        # 迷失/崩溃的旁路在各自结算点单独转接（cost_payment）。承受方直接命零，不连环触发保护。
+        if _norm_ctx is not None and (
+                getattr(_norm_ctx, "mechanic", "") == "cancer"
+                or getattr(_norm_ctx, "subtype", "") == "mediocrity"):
+            _partner = self._minghun_partner(entity)
+            if _partner is not None:
+                self._minghun_transfer_kill(_partner, _norm_ctx)
+                entity.is_alive = True
+                entity.heal(1, cancer_excluded=True)
+                if getattr(_norm_ctx, "mechanic", "") == "cancer":
+                    entity.is_cancer = False
+                    entity.is_proliferated = False
+                return True
+        if not bypass_hp_floor:
+            _jiayi_attempted = False
+            # Q16 染血嫁衣优先于三香：D（超出致死之伤）≥1 时化身嫁衣鬼发动一次阴阳X；
+            # 无次数上限（每次归零都可触发），直接死亡类 bypass 不进本分支。
+            if (_overflow >= 1
+                    and not getattr(self, "_jiayi_resolving", False)
+                    and self._holds_named_item(entity, "染血嫁衣")):
+                _jiayi_attempted = True
+                if self._resolve_jiayi_transform(entity, _overflow, _norm_ctx):
+                    return False
+                if getattr(entity, "_death_triggers_emitted", False):
+                    return True
+                # 化身失败 → 落入下方即时死亡分支：嫁衣条文「否则直接死亡」属条目致死，
+                # 按第2批§2 当即生效，不再吃三香、也不等下回始。
+            if not _jiayi_attempted and self._sanxiang_item(entity) is not None:
+                # Q15 三香通冥：生命归零时不会死亡（直接死亡类 bypass 不豁免）；
+                # 回终扣耐久在 combat 回终结算。
+                entity.is_alive = True
+                if _norm_ctx is not None and getattr(_norm_ctx, "mechanic", "") == "cancer":
+                    entity.is_cancer = False
+                    entity.is_proliferated = False
+                return False
+        if (not bypass_hp_floor and not _jiayi_attempted
+                and not getattr(entity, "is_created_being", False)):
+            # 妖怪（造物）hp=0 即转休眠是种族条目效果，不走延迟（_on_entity_death 分流）。
+            # 第2批§2乙：普通归零延迟命零——保护链（嫁衣/三香/冥婚）已在本入口
+            # 走完仍归零者，生命停在0 并挂起，期间可被回复救回；到下回合开始
+            # 时仍为0 才由 round_start 结算命零（条目致死/化身失败走即时分支）。
+            entity.is_alive = True
+            self._hp_loss_recording += 1
+            try:
+                object.__setattr__(entity, "current_hp", 0)
+            finally:
+                self._hp_loss_recording -= 1
+            entity._death_pending_round_start = True
+            # 登记原始致死上下文：下回始命零结算时透传，父链不退化为 legacy_death。
+            entity._death_pending_ctx = (_norm_ctx.to_dict()
+                                         if _norm_ctx is not None else None)
             return False
         self._hp_loss_recording += 1  # 命零置血=死亡收尾，不触发「失去生命后」
         try:
@@ -657,17 +803,35 @@ class DamageDeathMixin:
         """
         parent = normalize_context(ctx)
         hp_before = entity.current_hp
-        applied = self._battle_delta(entity, "blood_limit", delta, source, polarity)
+        # 第三批§2：本入口显式同步当前生命（提高抬高、降低等额降），故抑制
+        # Entity.__setattr__ 的中央同步，避免双算；sync_current_hp=False 的
+        # 绝对对齐调用方同样抑制，由其自行设定当前生命。
+        _prev_suppressed = bool(entity.__dict__.get("_limit_sync_suppressed", False))
+        object.__setattr__(entity, "_limit_sync_suppressed", True)
+        try:
+            applied = self._battle_delta(entity, "blood_limit", delta, source, polarity)
+        finally:
+            object.__setattr__(entity, "_limit_sync_suppressed", _prev_suppressed)
         if applied > 0 and sync_current_hp:
             entity.current_hp = max(0, int(entity.current_hp) + applied)
         bl_ctx = self._record_blood_limit_event(
             entity, applied, parent, source=source, source_type=source_type,
             subtype=subtype, actor=actor, owner=owner, tags=tags)
+        _before_fired = False
+        if (applied < 0 and sync_current_hp and clamp_hp
+                and not entity.has_status("无限血限")):
+            # 第三批§2：上限降低等额降低当前生命（不是只封顶）；下压前先发
+            # 「失去生命前」，实际下压由 Entity.__setattr__ 发「失去生命后」。
+            if hp_before > 0:
+                self._fire_before_life_lost(entity, bl_ctx or parent)
+                _before_fired = True
+            self._hp_loss_ctx = bl_ctx or parent
+            entity.current_hp = max(0, int(entity.current_hp) + applied)
         if clamp_hp:
             # 血限压降导致的当前生命下降同样是失血；统一交给
             # Entity.__setattr__ 的「失去生命后」钩子触发，不再手工接线。
             # 「失去生命前」：血限压迫即将把当前生命压下来。
-            if entity.current_hp > entity.effective_blood_limit() and self._attack_after_window_target is not entity:
+            if not _before_fired and entity.current_hp > entity.effective_blood_limit():
                 self._fire_before_life_lost(entity, bl_ctx or parent)
             self._hp_loss_ctx = bl_ctx or parent
             # 2026-10-14：【猩红果实】持有者豁免血限压顶（生命可超血限）。
@@ -682,27 +846,52 @@ class DamageDeathMixin:
             redemption = self.check_redemption(entity)
             if redemption:
                 result["redemption"] = redemption
+        # 第三批§6：通用负债检查挂面板削减路径——血限下调使负债上限收缩时，
+        # 既有负余额跌破新上限当场还债（不限回终结算点）。
+        if applied < 0:
+            debt_result = self.check_debt_limit(entity)
+            if debt_result:
+                result["debt_result"] = debt_result
         return result
 
     @staticmethod
-    def _relic_yinyang_hits(total: int, hit_damages=None) -> list[int]:
-        """遗物固定伤害阴阳化（B10）：X=⌈√总和⌉；分配为 X 次非负整数、总和=原伤害。
+    def _relic_yinyang_hits(total: int, hit_damages=None, *, exact: bool = False) -> list[int]:
+        """遗物固定伤害阴阳化（第2批§2）：原固定伤害 D 改阴阳X，X² 取离 D 最近的
+        平方数；逐击为 X 次非负整数、总和≤X²。未指定分配时每击 X（总和恰为 X²，
+        即最近平方数本身）。持有者可用 ``hit_damages`` 自选分配（长度 X、总和≤X²）。
 
-        持有者可用 ``hit_damages`` 自选分配；未指定时均分（余数给前几击）。
-        百炼翻倍在逐击伤害入口放大，总和不按 X² 钳制（核对5遗物值结算）。
+        ``exact=True`` 只用于公式伤害（如回锋刀回始缺口伤 3×缺口）：不是固定伤害，
+        不做最近平方吸附，X=⌈√总和⌉、总和必须恰为原值，未指定时均分。
         """
         total = int(total)
-        x = math.ceil(math.sqrt(total)) if total > 0 else 0
+        if exact:
+            x = math.ceil(math.sqrt(total)) if total > 0 else 0
+            if hit_damages is None:
+                if x == 0:
+                    return []
+                base, rem = divmod(total, x)
+                return [base + 1 if i < rem else base for i in range(x)]
+            hits = list(hit_damages)
+            if (len(hits) != x
+                    or any(not isinstance(h, int) or isinstance(h, bool) or h < 0 for h in hits)
+                    or sum(hits) != total):
+                raise ValueError(f"阴阳分配必须为{x}次非负整数且总和={total}，收到{hits}")
+            return hits
+        if total <= 0:
+            x = 0
+        else:
+            lo = math.isqrt(total)
+            # lo² 与 (lo+1)² 距离比较（中点为 lo²+lo+0.5，整数 D 无平局）
+            x = lo if total - lo * lo <= (lo + 1) * (lo + 1) - total else lo + 1
         if hit_damages is None:
             if x == 0:
                 return []
-            base, rem = divmod(total, x)
-            return [base + 1 if i < rem else base for i in range(x)]
+            return [x] * x
         hits = list(hit_damages)
         if (len(hits) != x
                 or any(not isinstance(h, int) or isinstance(h, bool) or h < 0 for h in hits)
-                or sum(hits) != total):
-            raise ValueError(f"阴阳分配必须为{x}次非负整数且总和={total}，收到{hits}")
+                or sum(hits) > x * x):
+            raise ValueError(f"阴阳分配必须为{x}次非负整数且总和≤{x * x}，收到{hits}")
         return hits
 
     def _apply_relic_yinyang_damage(self, holder: Entity, target: Entity, total: int, *,
@@ -711,9 +900,11 @@ class DamageDeathMixin:
                                     use_selection: bool = True,
                                     source_type: str = "consumable",
                                     subtype: str = "relic",
-                                    tags: tuple = ()) -> dict:
-        """以阴阳逐击结算遗物固定伤害（每击一次选中；0伤也是一次伤害判定）。"""
-        hits = self._relic_yinyang_hits(total, hit_damages)
+                                    tags: tuple = (), exact_total: bool = False) -> dict:
+        """以阴阳逐击结算遗物固定伤害（每击一次选中；0伤也是一次伤害判定）。
+
+        ``exact_total=True`` 时按公式伤害精确结算（不做最近平方吸附）。"""
+        hits = self._relic_yinyang_hits(total, hit_damages, exact=exact_total)
         details: list = []
         sheltered_hits = 0
         for hit_amt in hits:
@@ -744,7 +935,7 @@ class DamageDeathMixin:
             details.append(detail)
         actual = sum(int(d.get("actual_damage", 0) or 0) for d in details if isinstance(d, dict))
         return {
-            "x": len(hits), "hits": hits, "total": int(total),
+            "x": len(hits), "hits": hits, "total": int(sum(hits)),
             "details": details, "sheltered_hits": sheltered_hits,
             "actual_damage": actual,
             "hp_after": target.current_hp if target is not None else None,
@@ -759,6 +950,38 @@ class DamageDeathMixin:
         对target造成外部/敌对伤害的统一入口（通过 HookManager 全生命周期调度）。
         ctx 为兼容层来源上下文，不改变既有伤害结算顺序和返回核心字段。
         """
+        # 【万钧印】（第2批§3）：别人要造成伤害时，可把该次全部伤害改落在发动者
+        # 自己身上，每触发耗1点耐久。放在入口最前（百炼/来源修正/化力之前）；
+        # 改道后的那一次不再被改道（tag 防递归），代价不是伤害不触发。
+        if (isinstance(amount, int) and not isinstance(amount, bool) and amount > 0
+                and damage_type != "代价"
+                and source is not None and source is not target
+                and getattr(source, "is_alive", False)
+                and getattr(target, "is_alive", False)):
+            _ctx_tags = (set(ctx.get("tags") or ()) if isinstance(ctx, dict)
+                         else set(getattr(ctx, "tags", None) or ()))
+            _ctx_subtype = (ctx.get("subtype") if isinstance(ctx, dict)
+                            else getattr(ctx, "subtype", None))
+            if "wanjunyin_converted" not in _ctx_tags and _ctx_subtype != "wanjunyin_redirect":
+                _wj_item = self._wanjunyin_item(target)
+                if _wj_item is not None:
+                    _wj_item.use()
+                    _redirect_ctx = {
+                        "timing": self._current_context_timing(),
+                        "source": "万钧印", "source_type": "relic",
+                        "actor": target, "target": source, "owner": target,
+                        "mechanic": "damage", "subtype": "wanjunyin_redirect",
+                        "amount": amount,
+                        "tags": _ctx_tags | {"wanjunyin_converted", "relic"},
+                    }
+                    _detail = dict(self._apply_hostile_damage(
+                        source, amount, damage_type, target, ctx=_redirect_ctx))
+                    _detail["wanjunyin"] = {
+                        "relic": "万钧印", "original_target": target.name,
+                        "converted_to": source.name,
+                        "note": "万钧印：该次伤害改为由造成伤害者自己承受",
+                    }
+                    return _detail
         # 【百炼】窗口标记：使用消耗品期间伤害数值翻倍（同步窗口内设置）。
         _bailian_mult = int(getattr(self.state, "_consumable_effect_multiplier", 1) or 1)
         if _bailian_mult > 1 and amount > 0:
@@ -774,19 +997,17 @@ class DamageDeathMixin:
         # source 侧的 全力/强化/弱化/龙族利爪 按施加顺序折叠，改写本次伤害数值。
         # 落点：百炼/validate/负值 no-op 之后，永生/蒙蔽/化力与格挡、乘区之前；
         # 0 伤击同样改写；仅排除「代价」——直接失血不经过本入口，不受影响。
-        # 语义（规则正文 426/430/431 行与龙族利爪战始文本）：
-        #   全力 = set source.法限；龙族利爪 = set source.当前法力×2；
+        # 语义（规则正文）：全力 = set source.法限；龙族利爪（第2批Q14）= 本次伤害翻倍；
         #   强化 += 层数值；弱化 -= 层数值（下限 0）。
         if source is not None and damage_type != "代价":
             from ..effect_overrides import resolve as resolve_status_domain
             _source_mana_limit = int(getattr(source, "mana_limit", 0) or 0)
-            _source_current_mana = int(getattr(source, "current_mana", 0) or 0)
 
             def _adjust_set_mana_limit(_status, current):
                 return _source_mana_limit
 
             def _adjust_set_claw(_status, current):
-                return _source_current_mana * 2
+                return current * 2
 
             def _adjust_add(status, current):
                 return current + int(getattr(status, "value", 0) or 0)
@@ -831,48 +1052,46 @@ class DamageDeathMixin:
             return {"raw_damage": amount, "actual_damage": 0, "shield_absorbed": 0,
                     "hp_after": target.current_hp, "died": False,
                     "blocked_by": "蒙蔽"}
-        # 【化力 X】：目标抵消 X 次0～∞伤害，每次额度非负且总和≤X²，持续1回合。
-        # 每次受伤消耗1次机会（0伤害也消耗）：第 i 次使用分配表首项额度 d，抵消 min(伤害, d)；
-        # 若仍有未抵消完的伤害，继续走后续减伤/格挡/扣血；不能直接挡代价/直接失去生命。
-        # 兼容未携带 hit_damages 列表的手造 value 状态：每次消耗1层并全额抵消当次伤害。
-        huali_absorbed_total = 0
-        huali_left_after: Optional[int] = None
+        # 【化力 X】：支付X点法力获得X²层化力，每层抵消1次0～∞伤害（全额抵消当次
+        # 伤害实例），持续∞。0伤害照样消耗1层；代价不是伤害，不消耗化力；
+        # 直接失去生命走 _raw_hp_loss，不经本入口，同样不消耗化力。
         if damage_type != "代价":
-            def _huali_active(st) -> bool:
-                if st.name != "化力" or st.is_expired:
-                    return False
-                data = getattr(st, "effect_data", None) or {}
-                hd_list = data.get("hit_damages") if isinstance(data, dict) else None
-                if isinstance(hd_list, list):
-                    return len(hd_list) > 0
-                return int(getattr(st, "value", 0) or 0) > 0
-
-            huali_status = next((st for st in (getattr(target, "status_effects", []) or [])
-                                 if _huali_active(st)), None)
+            huali_status = next(
+                (st for st in (getattr(target, "status_effects", []) or [])
+                 if st.name == "化力" and not st.is_expired
+                 and int(getattr(st, "value", 0) or 0) > 0), None)
             if huali_status is not None:
-                huali_input = amount
-                data = getattr(huali_status, "effect_data", None) or {}
-                hd = data.get("hit_damages") if isinstance(data, dict) else None
-                if isinstance(hd, list):
-                    budget = max(0, int(hd.pop(0))) if hd else 0
-                    huali_status.value = len(hd)
-                else:
-                    budget = max(0, int(amount))
-                    huali_status.value = max(0, int(huali_status.value or 0) - 1)
-                huali_left_after = max(0, int(huali_status.value or 0))
-                if huali_status.value <= 0:
+                # 第三批§2：删除化力/格挡固定分段序，按生效先后结算——格挡段取
+                # gain_shield 的实体时钟戳（现存盾的生效戳），化力段取状态
+                # effect_sequence；格挡戳更早则先吸收，剩余再由化力抵消
+                # （剩余为0时化力层数照样消耗，条文「0伤害照样消耗1层」）。
+                # 无戳盾（直写 shield 的旧路径）戳为 None，按旧固定序化力在先。
+                _shield_absorbed_early = 0
+                _shield_stamp = getattr(target, "_shield_effect_sequence", None)
+                _huali_stamp = int(getattr(huali_status, "effect_sequence", 0) or 0)
+                _shield_first = (
+                    int(getattr(target, "shield", 0) or 0) > 0
+                    and _shield_stamp is not None
+                    and int(_shield_stamp) < _huali_stamp
+                    and not (source is not None and damage_type != "代价"
+                             and hasattr(source, "has_status")
+                             and source.has_status("贯穿")))
+                _raw_before_shield = int(amount)
+                if _shield_first:
+                    _shield_absorbed_early = target._absorb_shield(amount)
+                    amount = max(0, int(amount) - int(_shield_absorbed_early))
+                huali_status.value = max(0, int(huali_status.value or 0) - 1)
+                charges_left = max(0, int(huali_status.value or 0))
+                if charges_left <= 0:
                     try:
                         target.status_effects.remove(huali_status)
                     except ValueError:
                         pass
-                reduced = min(max(0, int(amount)), budget)
-                amount = max(0, int(amount) - reduced)
-                huali_absorbed_total = reduced
-                if amount <= 0:
-                    return {"raw_damage": huali_input, "actual_damage": 0, "shield_absorbed": 0,
-                            "hp_after": target.current_hp, "died": False,
-                            "blocked_by": "化力", "huali_absorbed": huali_absorbed_total,
-                            "huali_charges_left": max(0, int(huali_left_after))}
+                return {"raw_damage": _raw_before_shield, "actual_damage": 0,
+                        "shield_absorbed": int(_shield_absorbed_early),
+                        "hp_after": target.current_hp, "died": False,
+                        "blocked_by": "化力", "huali_absorbed": max(0, int(amount)),
+                        "huali_charges_left": charges_left}
         # 结算生命周期：深度/预算保险丝与可追踪性统一由 ResolutionContext 记账
         # （见 engine/resolution.py）。阈值 64 与既有 MAX_EFFECT_CHAIN_DEPTH 同义，
         # 实测合法峰值 5，故行为不变——只在真出现 A→B→A 循环时截断成可诊断异常。
@@ -914,9 +1133,6 @@ class DamageDeathMixin:
                             "target": target.name, "mana_limit_reduced": mana_loss,
                             "mana_limit_after": target.mana_limit,
                         }
-                if huali_absorbed_total and isinstance(detail, dict):
-                    detail["huali_absorbed"] = huali_absorbed_total
-                    detail["huali_charges_left"] = max(0, int(huali_left_after or 0))
                 return detail
             finally:
                 self._hp_loss_recording -= 1
@@ -948,11 +1164,10 @@ class DamageDeathMixin:
                 original_damage=original_damage,
             )
         # 道纹持续状态则在格挡之后进入同一 X 排序窗口。
-        # 癫狂之脑（通用遗物池，2026-10-03 新增）：你受到的**攻击伤害**翻倍。
-        # 只翻攻击行动造成的伤害（subtype=attack；含被万钧印改道的自攻）；
-        # 道纹/代价/直接失血不受影响。倍率发生在格挡/护盾之前，故本次伤害的
-        # "攻击伤害数值"整体翻倍，千荆甲反噬也按翻倍后的数值等量反射。
-        if (damage_ctx.subtype == "attack"
+        # 癫狂之脑（第2批§3）：每回合出手+1（预算侧），受到的伤害翻倍——不再区分
+        # 攻击行动与其它通道；代价不是伤害、不翻倍，直接失血不经过本入口。
+        # 倍率发生在格挡/护盾之前，千荆甲反噬也按翻倍后的数值等量反射。
+        if (damage_type != "代价"
                 and self._relic_active(target, "癫狂之脑")):
             amount = validate_damage_amount(
                 amount * 2, "CombatEngine.狂脑伤害倍率.result")
@@ -974,16 +1189,14 @@ class DamageDeathMixin:
             )
             return self._apply_hostile_damage(redirected_target, amount, damage_type, source, ctx=redirected_ctx)
 
-        # 2. 受到伤害前反噬 (千荆甲遗物：受到攻击伤害前，攻击者受等量伤害)
+        # 2. 受到伤害前反噬 (千荆甲遗物：别人造成伤害前，攻击者受等量失血)
         before_res = self.hook_manager.apply_before_damage(target, amount, damage_type, source, self.state)
-        # 千荆甲（通用遗物池，2026-10-03 出自被删【爆裂】道纹）：你受到攻击伤害**前**，
-        # 攻击者失去等量生命（条文改「失去等量生命」，避免被读成再打一次伤害）。
-        # 只对攻击行动（subtype=attack）生效，非攻击伤害不触发；
-        # 反噬本身是"直接失血"，不视为"受到攻击造成的伤害"，因此不会连环触发千荆甲/活血衣。
-        # 归因口径沿用 2026-10-03 裁定：这笔失血记【千荆甲】。
+        # 千荆甲（第2批§3）：别人对你造成伤害**前**，其失去等量生命——不再限于
+        # 攻击行动；代价不是伤害、不触发。反噬本身是"直接失血"，不经过伤害入口，
+        # 因此不会连环触发千荆甲/活血衣。归因口径：这笔失血记【千荆甲】。
         reflect_amount = 0
         if (source is not None and source is not target
-                and damage_ctx.subtype == "attack"
+                and damage_type != "代价" and amount > 0
                 and self._relic_active(target, "千荆甲")):
             reflect_amount = self.hook_manager.reflect_attack_damage(
                 target, amount, source, self.state)
@@ -1096,12 +1309,11 @@ class DamageDeathMixin:
                                                "attacker_detail": transfer}
                 return result
 
-        # ---- 「受到伤害前 / 失去生命前」自动反应窗口（非攻击伤害） ----
-        # 攻击路径（resolve_attack）由显式反应窗口结算，此处跳过以免双发；只有
-        # 非攻击伤害（道纹/反噬等）才在这里自动触发，且无需逐个效果开窗。
+        # ---- 「受到伤害前 / 失去生命前」自动反应窗口 ----
+        # 全部伤害通道统一在这里自动触发（第2批§3：攻击已并入伤害管线，
+        # 不再有显式攻击反应窗口需去重）。
         reaction_logs: list = []
-        if (self._attack_after_window_target is not target
-                and amount > 0 and target.is_alive):
+        if amount > 0 and target.is_alive:
             before = self._fire_auto_reaction(
                 target, ActionPhase.BEFORE_DAMAGE_TAKEN.value, damage_ctx)
             if before:
@@ -1179,6 +1391,11 @@ class DamageDeathMixin:
         actual_life_loss = max(0, detail.get("hp_before", target.current_hp)
                                - detail.get("hp_after", target.current_hp))
         detail["actual_life_loss"] = actual_life_loss
+        # 染血嫁衣（第2批Q16）：致死瞬间登记溢出伤（实际伤害超出致死前生命的部分），
+        # 供统一命零入口化身结算消费。
+        if target.current_hp <= 0 and actual > 0:
+            target._pending_lethal_overflow = max(
+                0, int(actual) - int(detail.get("hp_before", target.current_hp) or 0))
         committed_rule_context = committed_rule_contexts[-1] if committed_rule_contexts else None
         if committed_rule_context is not None:
             committed_rule_context.post_rule_damage = committed_rule_context.current_damage
@@ -1200,9 +1417,9 @@ class DamageDeathMixin:
             "preview": preview_rule_context.to_dict(),
             "commit": committed_rule_context.to_dict() if committed_rule_context else None,
         }
-        # 活血衣（通用遗物池，2026-10-03 出自被删【活血】道纹）：受到攻击伤害后，
-        # 恢复该次伤害一半的生命（向上取整，整数口径）。反噬等直接失血不算"受到攻击"。
-        if (damage_ctx.subtype == "attack" and actual > 0
+        # 活血衣（第2批§3）：受伤后恢复等同其一半的生命（向上取整，整数口径）——
+        # 不再限于攻击行动；代价不是伤害、不触发；被完全抵消（actual=0）不算受伤。
+        if (damage_type != "代价" and actual > 0
                 and self._relic_active(target, "活血衣")):
             heal_n = math.ceil(actual / 2)
             h = self.state.apply_heal(target, heal_n, ctx={
@@ -1216,9 +1433,10 @@ class DamageDeathMixin:
             detail["huoxueyi_heal"] = {"relic": "活血衣", "amount": heal_n,
                                        "actual": h.get("actual_heal"), "ctx": h.get("heal_ctx")}
         # 增生药剂（通用遗物池，2026-10-03 新增）：你每次对自己造成伤害后，恢复10生命。
-        # 触发口径＝这份伤害的 actor 就是被打者本人（self_attack / 自伤类），
+        # 触发口径＝这份伤害的 actor 就是被打者本人（自己对自己造成的伤害），
         # 或显式带 self_damage 标签；反噬等他人造成的直接失血不触发。
-        if (actual > 0 and self._relic_active(target, "增生药剂")
+        # 第2批：代价支付不是伤害，不触发（防「付生命代价→回10」循环）。
+        if (actual > 0 and damage_type != "代价" and self._relic_active(target, "增生药剂")
                 and (damage_ctx.actor is target or "self_damage" in set(damage_ctx.tags or ()))):
             zs_ctx = make_context(
                 timing=self._current_context_timing(), source="增生药剂", source_type="relic",
@@ -1229,10 +1447,25 @@ class DamageDeathMixin:
             consume_holder_passive_durability(target, "增生药剂", state=self.state)
             detail["zengsheng_heal"] = {"relic": "增生药剂", "amount": 10,
                                         "actual": zh.get("actual_heal"), "ctx": zh.get("heal_ctx")}
-        # 「受到伤害后」自动反应窗口：这一击已完整落地（即使被格挡全部吸收也算
-        # "受到了伤害"，与"失去生命后"要求 actual_damage>0 严格区分）。
-        if (self._attack_after_window_target is not target
-                and amount > 0 and target.is_alive):
+        # 蚀命刻尺（第2批§5）：任意角色受伤（实际伤害>0）时，其血限-1——是效果，
+        # 不是代价支付，不走资源总线、不触发共罪/血契分担。
+        if actual > 0 and target.is_alive and self._any_active_relic("蚀命刻尺"):
+            sk_ctx = make_context(
+                timing=self._current_context_timing(), source="蚀命刻尺", source_type="relic",
+                actor=source, target=target, owner=target,
+                mechanic="blood_limit_change", subtype="shiming_chike", amount=1,
+                parent_event_id=damage_ctx.event_id, tags={"relic"})
+            sk = self._apply_blood_limit_change(
+                target, -1, "蚀命刻尺", EffectPolarity.DEBUFF.value,
+                ctx=sk_ctx, source_type="relic", subtype="shiming_chike",
+                actor=source, owner=target, clamp_hp=True, lethal=True,
+                sync_current_hp=False)
+            detail["shiming_chike"] = {"applied": sk.get("applied"), "ctx": sk.get("ctx")}
+            for _holder in self._relic_holders("蚀命刻尺"):
+                consume_holder_passive_durability(_holder, "蚀命刻尺", state=self.state)
+        # 「受到伤害后」自动反应窗口：第2批§3——被完全抵消的伤害（格挡吃光/
+        # 减伤归零，actual=0）不算"受到伤害后"，不触发该窗口。
+        if actual > 0 and target.is_alive and (target.current_hp or 0) > 0:
             damage_after = self._fire_auto_reaction(
                 target, ActionPhase.AFTER_DAMAGE_TAKEN.value, damage_ctx)
             if damage_after:
@@ -1242,6 +1475,9 @@ class DamageDeathMixin:
         hp_loss_ctx = self._record_hp_loss_event(target, actual, damage_ctx, subtype="damage")
         if hp_loss_ctx:
             detail["hp_loss_ctx"] = hp_loss_ctx
+        # 三香/嫁衣在统一入口保命（HP≤0 但 is_alive）时，同步 died 口径。
+        if detail.get("died") and target.is_alive:
+            detail["died"] = False
         self._emit(
             CombatEventType.DAMAGE_APPLIED, actor=source, target=target, ctx=detail["ctx"],
             raw_damage=amount, actual_damage=actual,
@@ -1463,8 +1699,8 @@ class DamageDeathMixin:
         """直接生命损失（绕过格挡；爆裂反射/遗物灾厄轮盘用），计入失血追踪，含命零判定。"""
         before = entity.current_hp
         reaction_logs: list = []
-        # 「失去生命前」自动反应窗口：非攻击直接失血（爆裂/遗物灾厄轮盘等），生命尚未扣减。
-        if amount > 0 and entity.is_alive and self._attack_after_window_target is not entity:
+        # 「失去生命前」自动反应窗口：直接失血（反噬/遗物灾厄轮盘等），生命尚未扣减。
+        if amount > 0 and entity.is_alive:
             reaction_logs = self._fire_before_life_lost(entity, ctx) or []
         self._hp_loss_recording += 1  # 直接失血由 _record_hp_loss_event 接管，抑制兜底钩子
         previous_hp_loss_ctx = self._hp_loss_ctx

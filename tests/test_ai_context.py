@@ -88,7 +88,6 @@ def test_action_digest_is_only_the_combat_action_section():
     assert "攻击 X：失去 X 次出手" not in body  # 旧条目不得残留
     assert "招架X" not in body
     assert "玩家选择道纹即直接发动" in body
-    assert "支付2X次出手。获得等同你20X%属性点的法力。" in body
     # 只摘一节：篇幅有界，且其余章节标题一个都不许出现
     assert len(body) < 3000, f"行动摘录过长，疑似整篇规则被塞进来：{len(body)} 字"
     for other in ("基础定义", "道纹体系", "核心规则", "怪物准则", "特殊事件", "通用事件池"):
@@ -113,7 +112,8 @@ def test_mechanics_digest_covers_daowen_relics_spells_and_regions():
         assert marker in daowen, marker
     for name in ("不死", "出土", "篡改", "催化", "净化", "流动", "遗忘"):
         assert f"{name}：" in daowen, "已实装效果不能因所属副本尚未开放而被摘要丢弃"
-    assert "呼唤 X：创造 X 个1/6造物为你而战。" in daowen
+    assert "呼唤：支付：法力X。创造 X 个1/6造物为你而战。" in daowen
+    assert "聚能：支付2X次出手。获得等同你20X%属性点的法力。" in daowen
     assert "凋零：支付：法力10X。除[目标]外，当前生命≤X的角色立即死亡。" in daowen
     assert "沉溺：支付：法力10X。使[目标]无法经历X个回合。" in daowen
 

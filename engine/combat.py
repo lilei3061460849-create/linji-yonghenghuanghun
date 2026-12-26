@@ -34,7 +34,7 @@ MEDIOCRITY_ROUNDS = Entity.MEDIOCRITY_ROUNDS
 
 
 # 实现分片：方法体在 engine/combat_parts/*.py，本文件保留门面与核心结算
-# （__init__ / 伤害与数值管线 / resolve_attack / 回合管理 / 死者之页 /
+# （__init__ / 伤害与数值管线 / 回合管理 / 死者之页 /
 #  遗物结算 / 凡庸与目标合法性）。拆分不改变行为与对外契约：CombatEngine 仍是
 # 唯一入口，全部引用方（含 self.combat.X 与 CombatEngine.X）经 MRO 解析不变。
 # 新增分片时请同步 engine/validator.py 的机制护栏扫描范围。
@@ -98,18 +98,13 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         # 效果链深度保险丝（见 MAX_EFFECT_CHAIN_DEPTH / engine/resolution.py）。
         # 2026-09-20：不再是独立计数器——ResolutionContext 是唯一事实源
         # （下面的 self.resolution 创建之后，`_effect_chain_depth` 只是它的视图）。
-        # AFTER_LIFE_LOST(失去生命后) 反应法术在“非攻击失血”路径的自动触发状态：
-        #   _resolving_life_lost_reactions > 0 表示正在结算某次反应法术——反应
-        #     自身引发的失血不得再次触发反应（否则以牙还牙/连击会互相连锁死循环）。
-        #   _attack_after_window_target 是当前攻击中、其失血由 resolve_attack 的
-        #     反应窗口结算的目标；该目标失血不再重复走 hook（避免与窗口双发）。
+        # 第2批§2：反应连锁守卫已删除——反应法术结算中的失血可以再触发反应
+        #   （无限循环合法、以声明次数/资源收束，深度由 ResolutionContext 保险丝兜底）。
         # 【逃离】脱战回调：由 GameEngine 注入 _force_disengage（见 api.GameEngine.__init__）。
         # 刻意放实例属性而非 state/存档，避免引擎随快照被序列化。
         self._disengage_hook = None
-        self._resolving_life_lost_reactions = 0
         # 自由结晶代价结算窗口内，仅延迟被支付对象的救赎。
         self._redemption_deferred: set[str] = set()
-        self._attack_after_window_target = None
         # 「失去生命后」统一拦截（2026-08-30）：
         #   _hp_loss_recording>0 表示当前正由既有降血入口（_record_hp_loss_event /
         #     _apply_blood_limit_change / _apply_numeric_cost_part / 血限压迫等）接管，
@@ -506,9 +501,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
     # 不在生命写入钩子上拦截失血。必中是独立的回合外道纹发动限制，不改写庇护规则。
     # ------------------------------------------------------------------
     def _escape_blocked_reason(self) -> str:
-        """【逃离】前置校验：最终死斗与【不离】不可脱离。返回错误文案，空串表示可脱离。"""
-        if self.state.in_final_duel:
-            return "最终死斗无法逃跑"
+        """【逃离】前置校验：【不离】生效时不可脱离。返回错误文案，空串表示可脱离。"""
         if any(r.name == "不离" for r in self.state.relics
                if getattr(r, "enabled", True) and self.state.sealed_relics.get(r.name, 0) <= 0):
             return "【不离】：所有角色无法离场"
@@ -858,7 +851,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         """【回锋刀】：当前法力**实际变化**时触发（增加与减少均算）。
 
         - 触发条件：结算后 `当前法力 != 变化前法力`，与变化幅度无关。
-        - 伤害数值：每次固定 **5 点**。
+        - 伤害数值：每次以阴阳2造成伤害。
         - 目标：显式提交 → 已记住的目标 → 当前法术步骤主目标 → 唯一/首个敌方
           存活单位。缺参数时**绝不抛错**（`require_target` 保留形参只为兼容旧
           调用点，不再raise）：法术循环与 1v1 里没有"选目标"这一步。
@@ -869,9 +862,9 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         if target is None:
             return None
         self._remember_huifeng_target(holder, ref)
-        # 阴阳3总和5（X=ceil(sqrt(5))=3）；持有者可自选非负分配，默认 [2,2,1]
+        # 阴阳2（固定伤害5取最近平方4）；持有者可自选非负分配（长度2、总和≤4），默认 [2,2]
         _hits = self._relic_yinyang_hits(5, (mana_ctx or {}).get("hit_damages"))
-        damage = 5
+        damage = int(sum(_hits))
         detail = self._apply_relic_yinyang_damage(
             holder, target, damage, source_name="回锋刀",
             hit_damages=_hits, use_selection=False,
@@ -1029,7 +1022,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         n = normal + carried
         if self._relic_active(entity, "癫狂之脑"):
             n += 1
-        if self._any_active_relic("疯狂"):
+        if self._any_active_relic("狂热"):
             n += 1
         n -= entity.get_status_value("手雷减攻")  # 旧档状态名；仅扣本回合出手，不再改击数
         # 沉重枷锁不再全场被动减手，只读取主动跳过留下的本回合扣减。
@@ -1118,202 +1111,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             "普通": "normal",
             "代价": "cost",
         }.get(damage_type, damage_type or "normal")
-
-    def resolve_attack(
-        self,
-        attacker: Entity,
-        target: Entity,
-        hit_index: int = 0,
-        allocated_damage: Optional[int] = None,
-        spell_choices: Optional[dict] = None,
-        entity_refs: Optional[dict[str, Entity]] = None,
-        cost_share_target_ref: str = "",
-        wanjunyin: Optional[bool] = None,
-        selection_sequence: SelectionSequence | None = None,
-    ) -> dict:
-        """攻击结算公开入口；每击只接受当前攻击流程定义的目标、伤害和响应参数。"""
-        selection_sequence = selection_sequence or self.begin_selection_sequence(
-            attacker, source=f"attack:{hit_index + 1}")
-        with resolution_frame(self, KIND_EFFECT, "攻击",
-                              getattr(attacker, "name", "?"),
-                              "->", getattr(target, "name", "?")):
-            result = self._resolve_attack_impl(
-                attacker, target, hit_index, allocated_damage,
-                spell_choices, entity_refs, cost_share_target_ref, wanjunyin,
-                selection_sequence=selection_sequence)
-            # 万钧印改道不抹掉已完成的攻击目标选择。
-            self.note_target_lock(attacker, target)
-            return result
-
-    def _resolve_attack_impl(
-        self,
-        attacker: Entity,
-        target: Entity,
-        hit_index: int = 0,
-        allocated_damage: Optional[int] = None,
-        spell_choices: Optional[dict] = None,
-        entity_refs: Optional[dict[str, Entity]] = None,
-        cost_share_target_ref: str = "",
-        wanjunyin: Optional[bool] = None,
-        _wanjunyin_converted: bool = False,
-        selection_sequence: SelectionSequence | None = None,
-    ) -> dict:
-        """
-        解析一次攻击（一击）。【庇护】在实际选中时拦截该击；回合外主动响应
-        由同一选择结果开启。
-        """
-        entity_refs = entity_refs or self._combat_entity_refs()
-        spell_choices = spell_choices if spell_choices is not None else {"before": {}, "after": {}}
-        selection_sequence = selection_sequence or self.begin_selection_sequence(
-            attacker, source=f"attack:{hit_index + 1}")
-        if (selection_sequence.combat is not self
-                or selection_sequence.actor is not attacker):
-            raise ValueError("攻击选择序列必须属于同一战斗引擎和攻击者")
-        # 攻击失血由本方法的反应窗口结算，标记在下方置位。先清掉可能残留的旧标记，
-        # 避免异常中断后误伤后续失血的自动触发。
-        self._attack_after_window_target = None
-        result = {
-            "attacker": attacker.name,
-            "target": target.name,
-            "hit_index": hit_index,
-            "allocated_damage": allocated_damage,
-            "damage_dealt": 0,
-            "shield_absorbed": 0,
-            "hp_lost": 0,
-            "target_died": False,
-        }
-        # 万钧印（消耗品，按物品索引=持有者选择）：应对窗口显式请求（wanjunyin=True）
-        # 才把这一击改为攻击者对自己发动，触发消耗1点耐久；默认不触发。
-        # 被改道的一次自攻不会再被改道（_wanjunyin_converted 防 A→B→A 递归）。
-        if (not _wanjunyin_converted and wanjunyin is True
-                and attacker is not target and attacker.is_alive
-                and self._wanjunyin_holder(target)):
-            item = self._wanjunyin_item(target)
-            item.use()   # 改造合成条目：扣的是合成后共用的耐久池
-            # 原受击者的反应提交随改道失效；自攻目标按自身可用反应法术生成
-            # 显式「不发动」提交，避免把原目标的法术选择错配给攻击者。
-            redirected_choices = {
-                key: {name: {"use": False} for name in self._eligible_spell_flows(attacker, trigger)}
-                for key, trigger in self._REACTION_SPELL_SLOTS
-            }
-            converted = self._resolve_attack_impl(
-                attacker, attacker, hit_index, allocated_damage,
-                redirected_choices, entity_refs, cost_share_target_ref,
-                None, True, selection_sequence=selection_sequence)
-            converted["wanjunyin"] = {
-                "relic": "万钧印", "original_target": target.name,
-                "converted_to": attacker.name,
-                "note": "万钧印：本次攻击改为攻击者对自己发动",
-            }
-            return converted
-
-        # 统一选中事件：目标合法性 -> 庇护（唯一入口）。响应提交的候选集必须
-        # 以这次实际选择为上下文，不能在选择发生前拿名义目标预先校验。
-        selection = self.resolve_selection(
-            attacker, target, selection_sequence=selection_sequence, source="attack")
-        result["selection_result"] = selection
-        if selection.get("selection_occurred"):
-            # 万钧印改道时递归调用按最终受击者校验；原目标不会承受这次攻击。
-            self.validate_spell_reaction_submission(
-                target, attacker, spell_choices, entity_refs,
-                selection_sequence=selection_sequence, selection_result=selection)
-        if not selection["selected"]:
-            self.end_hostile_selection(target, selection)
-            if selection.get("reason") == "untargetable":
-                result["cant_target"] = True
-                result["note"] = "目标当前不可被选中"
-            else:
-                shelter = selection.get("shelter")
-                result["shelter"] = shelter
-                result["note"] = (f"【庇护】：本次选中被免疫，本击失效（剩余 {shelter['charges_left']} 次）"
-                                 if shelter else "目标当前不可被选中")
-            return result
-
-        try:
-            # 此入口仅结算调用方明确提交的伤害；独立普攻及攻击面板已退役，
-            # 缺省调用不再从角色属性推导伤害。
-            damage = 0 if allocated_damage is None else allocated_damage
-            # 逆鳞（F2）：下次伤害+全部层数后清空
-            if hasattr(attacker, "_nilin") and getattr(attacker, "_nilin", 0) > 0:
-                bonus = attacker._nilin
-                damage += bonus
-                result["nilin_bonus"] = bonus
-                attacker._nilin = 0
-            # （蒙蔽已改为统一伤害入口拦截：engine/combat_parts/damage_death.py）
-
-            # 检查贯穿（无视格挡）
-            ignore_shield = attacker.has_status("贯穿")
-            # 震岳龙躯（真龙之心遗物）：激活期间，自身受到超出15点的伤害无效
-            if self.state.side_body_shield(target) > 0:
-                damage = min(damage, 15)
-            # 本次攻击造成的失血由 resolve_attack 的既有反应窗口结算；标记该目标，
-            # 使失血后 hook 不再对同一目标重复触发。
-            self._attack_after_window_target = target
-            # 反应法术由攻击prepare列出、resolve显式提交；计算层不再自动选择X或目标。
-            if damage > 0:
-                slogs = self._resolve_spell_reactions(
-                    ActionPhase.BEFORE_DAMAGE_TAKEN.value, target, attacker,
-                    spell_choices["before"], entity_refs,
-                    selection_sequence=selection_sequence, selection_result=selection,
-                )
-                if slogs:
-                    result["spell_logs"] = slogs
-                if not attacker.is_alive:
-                    damage = 0
-            # 失去生命前：受到伤害前反应已结算完毕、伤害数值已最终确定，但生命尚未
-            # 真正扣减——这是"失去生命前"与"受到伤害前"语义区分之处（前者关心
-            # "即将失去多少生命"，后者关心"即将挨这一下打"）。复用同一套反应法术
-            # 流水线，只是挂接点更靠近扣血这一刻。
-            if damage > 0 and target.is_alive:
-                slogs_life_before = self._resolve_spell_reactions(
-                    ActionPhase.BEFORE_LIFE_LOST.value, target, attacker,
-                    spell_choices.get("life_before", {}), entity_refs,
-                    selection_sequence=selection_sequence, selection_result=selection,
-                )
-                if slogs_life_before:
-                    result.setdefault("spell_logs", []).extend(slogs_life_before)
-                if not attacker.is_alive:
-                    damage = 0
-            damage_result = self._apply_hostile_damage(
-                target, damage, "普通" if not ignore_shield else "无视格挡", attacker,
-                ctx={"timing": self._current_context_timing(), "source": "普通攻击", "source_type": "attack",
-                     "actor": attacker, "target": target, "mechanic": "damage", "subtype": "attack",
-                     "amount": damage, "tags": {"attack"}})
-            result["damage_dealt"] = damage_result["actual_damage"]
-            result["shield_absorbed"] = damage_result["shield_absorbed"]
-            result["hp_lost"] = damage_result["actual_damage"]
-            result["target_died"] = damage_result["died"]
-            result["target_hp_after"] = damage_result["hp_after"]
-            if damage_result["actual_damage"] > 0:
-                attacker.damage_dealt_this_round += damage_result["actual_damage"]
-            if "split" in damage_result:
-                result["split"] = damage_result["split"]
-            # 受到伤害后：这一击已经完整落地（格挡/固执/伤害减免均已算完），与
-            # "受到伤害前"对称的挂接点。判定用damage（这一击最终确定的伤害数值，
-            # 落地前就已确定，不受格挡是否吸收影响）而不是actual_damage——
-            # 即使格挡把伤害全部吸收，也应算"受到了一次伤害"，只是生命没有
-            # 实际减少（与"失去生命后"要求actual_damage>0严格区分）。
-            if damage > 0 and target.is_alive:
-                slogs_damage_after = self._resolve_spell_reactions(
-                    ActionPhase.AFTER_DAMAGE_TAKEN.value, target, attacker,
-                    spell_choices.get("damage_after", {}), entity_refs,
-                    selection_sequence=selection_sequence, selection_result=selection,
-                )
-                if slogs_damage_after:
-                    result.setdefault("spell_logs", []).extend(slogs_damage_after)
-            if damage_result["actual_damage"] > 0 and target.is_alive:
-                slogs2 = self._resolve_spell_reactions(
-                    ActionPhase.AFTER_LIFE_LOST.value, target, attacker,
-                    spell_choices["after"], entity_refs,
-                    selection_sequence=selection_sequence, selection_result=selection,
-                )
-                if slogs2:
-                    result.setdefault("spell_logs", []).extend(slogs2)
-            self._attack_after_window_target = None
-        
-        finally:
-            self.end_hostile_selection(target, selection)
-        return result
 
     # ========== 回合管理 ==========
 
@@ -1525,6 +1322,31 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             seen_entities.add(id(e))
             if self.chenni_round_blocked(e):
                 continue
+            # 三香通冥（Q15）：耐久耗尽时仍归零者，下回合开始命零；回始前已回复则免。
+            if getattr(e, "_sanxiang_exhausted_zero", False):
+                e._sanxiang_exhausted_zero = False
+                if ((e.current_hp or 0) <= 0 and e.is_alive
+                        and self._sanxiang_item(e) is None):
+                    self._check_hp_zero_death(e, bypass_hp_floor=True)
+                    effects.append({"type": "sanxiang_exhausted_death",
+                                    "target": getattr(e, "name", "")})
+                    continue
+            # 第2批§2乙：上个回合的归零存活者——下回始仍为0 则命零，已回复则解除。
+            # 状态扫描兜底（标记或 alive+0血+无三香）：快照恢复/三香消失等路径丢标记时
+            # 不留永不命零的僵尸 0 血实体；三香保护期内不结算（item 在则跳过）。
+            if (getattr(e, "_death_pending_round_start", False)
+                    or (e.is_alive and (e.current_hp or 0) <= 0
+                        and not getattr(e, "is_departed", False)
+                        and self._sanxiang_item(e) is None)):
+                e._death_pending_round_start = False
+                if ((e.current_hp or 0) <= 0 and e.is_alive
+                        and not getattr(e, "is_departed", False)):
+                    _pending_ctx = getattr(e, "_death_pending_ctx", None)
+                    e._death_pending_ctx = None
+                    self._check_hp_zero_death(e, bypass_hp_floor=True, ctx=_pending_ctx)
+                    effects.append({"type": "delayed_zero_death",
+                                    "target": getattr(e, "name", "")})
+                    continue
             # 窥隙法匣：成功中断法术后记下的法力只在下一回始领取，不与当次即时结算。
             # 它使用独立 pending；绝不能清理洞察状态的 _dongcha_pending。
             pending_kuixi = int(getattr(e, "_kuixi_pending_mana", 0) or 0)
@@ -1619,9 +1441,9 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             # 机制的报告条目并入 effects，战报格式与迁移前一致。
             effects.extend(self._dispatch_phase(Phase.ROUND_START, target=entity))
 
-        # 【疯狂】遗物光环的回始承诺点（每回始只扣一次耐久；查询出手数本身不扣）。
-        for _h in self._relic_holders("疯狂"):
-            consume_holder_passive_durability(_h, "疯狂", state=self.state)
+        # 【狂热】遗物光环的回始承诺点（每回始只扣一次耐久；查询出手数本身不扣）。
+        for _h in self._relic_holders("狂热"):
+            consume_holder_passive_durability(_h, "狂热", state=self.state)
 
         # 遗物【灾厄轮盘】回始结算相位；原清算机制已删除。
         effects.extend(self._dispatch_phase_all(
@@ -1641,6 +1463,9 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         # 同样可以发动道纹（spawned_round 仅作出生回合记录）。
         delayed = list(getattr(self.state, "delayed_monster_reentries", []) or [])
         due = [entry for entry in delayed if entry.get("return_round", 0) <= self.state.current_round]
+        # 第三批§2：同时进场按先手——同窗口到期的回场条目按先手三项
+        # （法限→血限→当前生命）降序进场；全平保持队列序（稳定排序）。
+        due.sort(key=lambda entry: self._duel_priority_key_of(entry["monster"]), reverse=True)
         if due:
             for entry in due:
                 monster = entry["monster"]
@@ -1668,11 +1493,17 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             from .monsters import make_monster_entity
             due = [entry for entry in queue
                    if int(entry.get("arrive_round", 1)) <= self.state.current_round]
+            # 第三批§2：同波增援同时进场按先手三项降序（全平保持队列序）；
+            # 先建实体、排序后再逐只移除出队与append，queued_left 递减口径不变。
+            _due_monsters = []
             for monster_def in due:
-                self.state.monster_reinforcements.remove(monster_def)
                 m = make_monster_entity(monster_def)
                 m.spawned_round = self.state.current_round
                 self.init_monster_attribute_points(m)
+                _due_monsters.append((monster_def, m))
+            _due_monsters.sort(key=lambda pair: self._duel_priority_key_of(pair[1]), reverse=True)
+            for monster_def, m in _due_monsters:
+                self.state.monster_reinforcements.remove(monster_def)
                 self.state.enemies.append(m)
                 effects.append({"type": "wave_spawn", "entity": m.name,
                                 "round": self.state.current_round,
@@ -1685,7 +1516,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             # 【封印】或出手预算为0而完全无法行动，此时把出手权留在无行动能力
             # 的一侧会让怪物阶段永远无法开始。双方都不能行动时保持轮回者侧，
             # 由统一子阶段门禁直接进入回终。
-            self.state.duel_turn = self._initial_priority_side()
+            self.state.turn_side = self._initial_priority_side()
         return {
             "round": self.state.current_round,
             "phase": "回始",
@@ -1759,6 +1590,9 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 why = self._tick_mediocrity_counters(target) if target.is_alive else None
                 if why:
                     effects.extend(self._apply_mediocrity(target, why))
+
+                # 三香通冥（Q15）：额外回合同样经历回终 tick。
+                effects.extend(self._tick_sanxiang_items(target))
 
                 # 【初拥】：额外回合结算前先与施法者对齐生命/血限（同回终口径）。
                 self._sync_chuyong(target)
@@ -1902,7 +1736,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
 
             # DM裁定 2026-09-10：格挡不再[敌回终]每回合清除。
             # 原口径下 4 法力换 8 点格挡、一回合就被抹掉，等于没有价值；改为保留到
-            # 被打掉或[战终]统一清除（api.py 战终处理里仍会 clear_shield）。
+            # 分批持续2个目标回合、[战终]统一清除（handlers 战终处理里 clear_shield）。
             # 注意：这使「庇护」的持续1回合失效为整场有效，是本次裁定的预期结果。
             
         # 法力清空（敌回终）
@@ -1921,6 +1755,8 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 continue
             # 【初拥】：持续期间每逢回终结算先与施法者对齐生命/血限，再递减。
             self._sync_chuyong(entity)
+            # 三香通冥（Q15）：[回终]耐久-1。
+            effects.extend(self._tick_sanxiang_items(entity))
             expired = entity.tick_status_effects()
             effects.extend(self._settle_daowen_status_expiry(entity, expired))
             if "熄事" in expired and entity.entity_type == "怪物":
@@ -1993,15 +1829,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             effects.append({"type": "haoduo_returned",
                             "returned": ticked["returned_steals"]})
 
-        # 震岳龙躯：两边各自递减
-        if self.state.dragon_body_shield_rounds > 0:
-            self.state.dragon_body_shield_rounds -= 1
-            effects.append({"type": "dragon_body_tick", "side": "player",
-                            "remaining": self.state.dragon_body_shield_rounds})
-        if self.state.opponent_dragon_body_shield_rounds > 0:
-            self.state.opponent_dragon_body_shield_rounds -= 1
-            effects.append({"type": "dragon_body_tick", "side": "opponent",
-                            "remaining": self.state.opponent_dragon_body_shield_rounds})
+        # 震岳龙躯旧回合盾（15点封顶）代码已删（第2批D28）；现行常驻封顶10在统一伤害入口。
 
         # 原皮衣记录→原逐实体追踪清理，保持机制优先的两个独立锚点顺序。
         effects.extend(self._dispatch_phase_all(
@@ -2155,7 +1983,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                         self._apply_relic_yinyang_damage(
                             player, enemy, d, source_name="回锋刀",
                             hit_damages=(choices.get("回锋刀") or {}).get("hit_damages"),
-                            use_selection=False,
+                            use_selection=False, exact_total=True,
                             source_type="relic", subtype="round_start_gap",
                             tags=("relic", "round_start"))
                         consume_holder_passive_durability(player, "回锋刀", state=self.state)
@@ -2175,7 +2003,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 self._remember_huifeng_target(holder, ref)
                 self._apply_relic_yinyang_damage(
                     holder, target, d, source_name="回锋刀",
-                    use_selection=False,
+                    use_selection=False, exact_total=True,
                     source_type="relic", subtype="round_start_gap",
                     tags=("relic", "round_start"))
                 consume_holder_passive_durability(holder, "回锋刀", state=self.state)
@@ -2265,12 +2093,13 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             entity.no_net_change_rounds = 0
             return [{"type": "mediocrity", "entity": entity.name, "suppressed": True,
                      "note": f"{entity.name}受到【熄事】保护，本次不触发【凡庸】"}]
-        self._hp_loss_recording += 1  # 凡庸直接命零=特殊死因，不触发「失去生命后」
+        self._hp_loss_recording += 1  # 凡庸直接死亡=特殊死因，不触发「失去生命后」；
+        # 第2批§2乙：条文「直接死亡」属条目致死，走 bypass 当即生效，不走延迟挂起。
         try:
             entity.current_hp = 0
         finally:
             self._hp_loss_recording -= 1
-        self._check_hp_zero_death(entity, ctx={
+        self._check_hp_zero_death(entity, bypass_hp_floor=True, ctx={
             "timing": "round_end", "source": "凡庸", "source_type": "system",
             "actor": entity, "target": entity, "mechanic": "death", "subtype": "mediocrity",
             "amount": 0, "tags": {"system", "round_end", "mediocrity"}})
@@ -2280,7 +2109,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         if entity is self.state.player:
             self.state.last_death_cause = "mediocrity"
         effects = [{"type": "mediocrity", "entity": entity.name,
-                    "note": f"{why}，触发【凡庸】：凭空全身炸裂，[命零]"}]
+                    "note": f"{why}，触发【凡庸】：凭空全身炸裂，直接死亡"}]
         if entity.entity_type == "怪物":
             # 旧【残骸】（恢复20生命+异变10）与旧【自由结晶】
             # （喂3次触发救赎）合并重做为单一【自由结晶】，效果见 物品索引.md。

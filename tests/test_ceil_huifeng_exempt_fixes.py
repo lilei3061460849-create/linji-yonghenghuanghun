@@ -114,7 +114,7 @@ def test_huifeng_triggers_on_mana_gain_with_fixed_five_damage():
     hp = enemy.current_hp
     gained = player.gain_mana(3)
     assert gained == 3
-    assert enemy.current_hp == hp - 5          # 固定5点，不再是3×点数
+    assert enemy.current_hp == hp - 4          # 阴阳2（固定段5取最近平方4），与法力变化幅度无关
 
 
 def test_huifeng_triggers_on_mana_loss_with_fixed_five_damage():
@@ -125,7 +125,7 @@ def test_huifeng_triggers_on_mana_loss_with_fixed_five_damage():
     hp = enemy.current_hp
     assert player.spend_mana(4) is True
     assert player.current_mana == 2
-    assert enemy.current_hp == hp - 5
+    assert enemy.current_hp == hp - 4
 
 
 def test_huifeng_autopicks_default_target_without_explicit_ref_1v1():
@@ -135,7 +135,7 @@ def test_huifeng_autopicks_default_target_without_explicit_ref_1v1():
     player.current_mana = 6
     hp = enemy.current_hp
     player.spend_mana(1)      # 无 relic_target_ref
-    assert enemy.current_hp == hp - 5
+    assert enemy.current_hp == hp - 4
 
 
 def test_huifeng_defaults_to_current_spell_target_when_several_enemies():
@@ -151,7 +151,7 @@ def test_huifeng_defaults_to_current_spell_target_when_several_enemies():
         player.spend_mana(1)
     finally:
         combat._huifeng_spell_target = None
-    assert second.current_hp == hp_second - 5
+    assert second.current_hp == hp_second - 4
     assert first.current_hp == hp_first
 
 
@@ -236,7 +236,8 @@ def test_rule_texts_state_ceil_and_new_interrupt_wording():
     assert "某一步未能实际生效" not in spells
     assert "某一步未能成功发动" in spells
     items = open(os.path.join(root, "物品索引.md"), encoding="utf-8").read()
-    # B10：回锋刀固定段5 改阴阳——以阴阳3造成伤害、总和5（不再写「造成5点伤害」）。
-    assert "对[目标]以阴阳3造成伤害，总和5" in items
+    # 第2批§2：回锋刀固定段5 改阴阳2（条文只写阴阳X，不写总和）。
+    assert "对[目标]以阴阳2造成伤害" in items
+    assert "阴阳3造成伤害，总和5" not in items
     assert "对[目标]造成5点伤害" not in items
     assert "对[目标]造成3点伤害" not in items

@@ -18,6 +18,7 @@ from engine.combat import CombatEngine
 from engine.dice import DiceEngine
 from engine.daowen import DaoWenEngine
 from engine.models import GameState
+from tests.attack_support import deal_damage
 from tests.monster_phase_support import resolve_monster_phase
 
 
@@ -108,7 +109,7 @@ def test_xijie_status_still_steals_attribute_points_on_damage():
     player = engine.state.player
     player.add_status(StatusEffect(name="洗劫", value=2, remaining_rounds=2, source=player.name))
     m = _add_monster(engine, attribute_points=20)
-    res = engine.combat.resolve_attack(player, m, hit_index=0, allocated_damage=5)
+    res = deal_damage(engine.combat, player, m, 5)
     assert res["damage_dealt"] == 5
     assert m.attribute_points == 15, f"应夺5属性点，实{m.attribute_points}"
     assert engine.state.attribute_points == 26 + 5  # 25-11-8+20 起始并入
@@ -119,7 +120,7 @@ def test_boundary_xijie_status_no_attribute_points_no_steal():
     player = engine.state.player
     player.add_status(StatusEffect(name="洗劫", value=1, remaining_rounds=2, source=player.name))
     m = _add_monster(engine, attribute_points=0)
-    res = engine.combat.resolve_attack(player, m, hit_index=0, allocated_damage=5)
+    res = deal_damage(engine.combat, player, m, 5)
     assert res["damage_dealt"] == 5
     assert m.attribute_points == 0 and engine.state.attribute_points == 26  # 无属性点则夺取无效
 
@@ -130,7 +131,7 @@ def test_monster_xijie_steals_player_attribute_points_fake_first():
     engine.state.fake_attribute_points = 10
     m = _add_monster(engine, attribute_points=0)
     m.add_status(StatusEffect(name="洗劫", value=1, remaining_rounds=2, source=m.name))
-    res = engine.combat.resolve_attack(m, player, hit_index=0, allocated_damage=5)
+    res = deal_damage(engine.combat, m, player, 5)
     assert res["damage_dealt"] == 5
     assert engine.state.fake_attribute_points == 5, "玩家被洗劫应先扣假属性点"  # 10-5
     assert engine.state.attribute_points == 26
@@ -324,11 +325,20 @@ def test_error_nimingchou_depleted_is_rejected_without_attribute_point_cost():
 
 # ==================== 假钞 ====================
 
+def test_jiachao_formula_two_per_x():
+    # §7 三条验收：1X→2、2X→4、5X→10 假属性点，支付恒为法力X
+    from engine.daowen import DaoWenEngine as DaowenSystem
+    for x, want in ((1, 2), (2, 4), (5, 10)):
+        calc = DaowenSystem.calculate_jiachao(x)
+        assert calc["fake_attribute_points"] == want
+        assert calc["cost"] == x and "法力" in calc["summary"]
+
+
 def test_normal_jiachao_gains_fake_attribute_points():
     engine = _setup(); _grant(engine, ["假钞"])
     r = engine.execute_action("use_daowen", {"daowen_name": "假钞", "x": 2})
     assert r["success"], r
-    assert engine.state.fake_attribute_points == 20, "假钞2应获得20假属性点"
+    assert engine.state.fake_attribute_points == 4, "假钞2应获得4假属性点（§7：10X→2X）"
     assert engine.state.attribute_points == 26, "真属性点不受影响"
 
 
@@ -352,23 +362,23 @@ def test_normal_qianjingjia_reflects_before_damage():
     engine.state.relics.append(Relic(name="千荆甲", effect=""))
     m = _add_monster(engine, hp=100, atk=5)
     hp_before = player.current_hp
-    res = engine.combat.resolve_attack(m, player, hit_index=0, allocated_damage=5)
+    res = deal_damage(engine.combat, m, player, 5)
     assert res["damage_dealt"] == 5
     assert m.current_hp == 100 - 5, f"攻击者应先失去等量生命，实差{100 - m.current_hp}"
     assert player.current_hp == hp_before - 5
 
 
 def test_boundary_qianjingjia_attacker_dies_attack_cancelled():
-    """边界：反噬把攻击者打死 → 本次攻击伤害不再落地（与旧【爆裂】同口径）。"""
+    """边界：反噬使攻击者归零 → 第2批§2乙延迟命零，本次攻击伤害照常落地。"""
     engine = _setup(region="扭曲都市")
     player = engine.state.player
     engine.state.relics.append(Relic(name="千荆甲", effect=""))
     hp_before = player.current_hp
     m = _add_monster(engine, hp=4, atk=5)     # 5 点反噬直接打死 4 血怪
-    res = engine.combat.resolve_attack(m, player, hit_index=0, allocated_damage=5)
-    assert not m.is_alive, "攻击者被反噬致死"
-    assert res["damage_dealt"] == 0
-    assert player.current_hp == hp_before, "攻击者先死，本次伤害不落地"
+    res = deal_damage(engine.combat, m, player, 5)
+    assert m.current_hp == 0 and m.is_alive, "攻击者被反噬归零挂起（延迟命零）"
+    assert res["damage_dealt"] == 5
+    assert player.current_hp == hp_before - 5, "归零延迟期间伤害照常落地"
 
 
 def test_qianjingjia_only_triggers_on_attack_damage():
@@ -401,9 +411,8 @@ def test_qianjingjia_both_sides_no_pingpong():
     player = engine.state.player
     engine.state.relics.append(Relic(name="千荆甲", effect=""))
     rival = _add_rival_with_qianjingjia(engine, hp=60, atk=10)
-    player.current_hp, player.blood_limit = 60, 60
-    res = engine.combat.resolve_attack(
-        player, rival, hit_index=0,  allocated_damage=10)
+    player.blood_limit, player.current_hp = 60, 60  # 第三批§2同步口径：先设上限再设当前值
+    res = deal_damage(engine.combat, player, rival, 10)
     assert res["damage_dealt"] == 10
     assert player.current_hp == 50, "攻击者只被反噬一次（10），不会因自己也穿千荆甲而翻倍或反弹"
     assert rival.current_hp == 50, "受击方的千荆甲不抵销攻击本身，伤害照常落地"
@@ -415,38 +424,35 @@ def test_qianjingjia_both_sides_reflect_ignores_defender_shield():
     player = engine.state.player
     engine.state.relics.append(Relic(name="千荆甲", effect=""))
     rival = _add_rival_with_qianjingjia(engine, hp=60, atk=10)
-    player.current_hp, player.blood_limit = 60, 60
+    player.blood_limit, player.current_hp = 60, 60  # 第三批§2同步口径：先设上限再设当前值
     player.shield = 6
     rival.shield = 6
-    res = engine.combat.resolve_attack(
-        player, rival, hit_index=0,  allocated_damage=10)
+    res = deal_damage(engine.combat, player, rival, 10)
     assert res["shield_absorbed"] == 6
     assert player.current_hp == 50, "反噬绕过格挡：攻击者照掉 10 点"
     assert rival.current_hp == 56, "受击方只掉穿甲后的 4 点"
 
 
 def test_qianjingjia_mutual_kill_attacker_dies_first_damage_cancelled():
-    """双方都有千荆甲、攻击者残血：反噬先打死攻击者，本次攻击伤害不落地。"""
+    """双方都有千荆甲、攻击者残血：反噬使攻击者归零挂起，本次攻击伤害照常落地（§2乙）。"""
     engine = _setup(region="扭曲都市")
     player = engine.state.player
     engine.state.relics.append(Relic(name="千荆甲", effect=""))
     rival = _add_rival_with_qianjingjia(engine, hp=60, atk=10)
     player.current_hp, player.blood_limit = 4, 60
-    res = engine.combat.resolve_attack(
-        player, rival, hit_index=0,  allocated_damage=10)
-    assert not player.is_alive, "攻击者被自己的攻击反噬致死"
-    assert res["damage_dealt"] == 0
-    assert rival.current_hp == 60, "攻击者已命零，受击方一点伤害都不吃"
+    res = deal_damage(engine.combat, player, rival, 10)
+    assert player.current_hp == 0 and player.is_alive, "攻击者被反噬归零挂起（延迟命零）"
+    assert res["damage_dealt"] == 10
+    assert rival.current_hp == 50, "反噬后攻击照常落地，受击方吃满10点（其自身千荆甲再反噬攻击者10点→双方归零）"
 
     # 反向：受击方残血、攻击者血厚 → 双方同时掉血，受击方死，攻击者活着
     engine2 = _setup(region="扭曲都市")
     p2 = engine2.state.player
     engine2.state.relics.append(Relic(name="千荆甲", effect=""))
     r2 = _add_rival_with_qianjingjia(engine2, hp=4, atk=10)
-    p2.current_hp, p2.blood_limit = 60, 60
-    res2 = engine2.combat.resolve_attack(
-        p2, r2, hit_index=0,  allocated_damage=10)
-    assert not r2.is_alive
+    p2.blood_limit, p2.current_hp = 60, 60  # 第三批§2同步口径：先设上限再设当前值
+    res2 = deal_damage(engine2.combat, p2, r2, 10)
+    assert r2.current_hp == 0 and r2.is_alive, "受击方被反噬归零挂起（延迟命零）"
     assert res2["damage_dealt"] == 10
     assert p2.current_hp == 50, "反噬在伤害落地前就结算，攻击者照样掉 10"
 
@@ -456,7 +462,7 @@ def test_qianjingjia_absent_no_reflect():
     engine = _setup(region="扭曲都市")
     player = engine.state.player
     m = _add_monster(engine, hp=100, atk=5)
-    engine.combat.resolve_attack(m, player, hit_index=0, )
+    deal_damage(engine.combat, m, player, 0)
     assert m.current_hp == 100
 
 

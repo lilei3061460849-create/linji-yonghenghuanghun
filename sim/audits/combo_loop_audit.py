@@ -367,8 +367,9 @@ def lab_evolution_rhyme():
     p = e.state.player
     m = _monster(e, hp=30, atk=1, ap=1, daowen={"狂暴": 2})
     e.state.resonance_core = 1
-    # 制造困境并进化借用杀伐
-    r = e.execute_action("declare_evolution", {"monster": m.name, "daowen": "杀伐", "x": 1})
+    # 制造困境并进化借用杀伐（收窄轮回者道纹池保证借到杀伐）
+    p.dao_wen = {"杀伐": p.dao_wen["杀伐"]} if "杀伐" in p.dao_wen else p.dao_wen
+    r = e.execute_action("declare_evolution", {"monster": m.name, "x": 1})
     borrowed = "杀伐" in m.dao_wen
     # 残韵改写借用道纹
     rr = e.execute_action("use_resonance", {

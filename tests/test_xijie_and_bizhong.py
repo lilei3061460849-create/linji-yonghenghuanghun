@@ -10,6 +10,7 @@ from engine.combat import CombatEngine
 from engine.daowen import DaoWenEngine
 from engine.dice import DiceEngine
 from engine.models import DaoWen, DaoWenInstance, Entity, GameState, StatusEffect
+from tests.attack_support import deal_damage
 from tests.monster_phase_support import resolve_monster_phase
 
 
@@ -53,7 +54,7 @@ def test_shaifa_without_xijie_does_not_steal():
     engine.combat.reset_monster_activation()
     engine.state.current_round = 1
     attribute_points0 = engine.state.attribute_points
-    engine.combat.resolve_attack(engine.state.player, m, hit_index=0)
+    deal_damage(engine.combat, engine.state.player, m, 0)
     assert m.attribute_points == 20
     assert engine.state.attribute_points == attribute_points0, "没洗劫时玩家属性点不应增加"
 
@@ -65,7 +66,7 @@ def test_shaifa_with_xijie_status_steals():
     player.current_mana = 5
     player.add_status(StatusEffect(name="洗劫", value=2, remaining_rounds=2, source=player.name))
     attribute_points0 = engine.state.attribute_points
-    engine.combat.resolve_attack(player, m, hit_index=0, allocated_damage=5)
+    deal_damage(engine.combat, player, m, 5)
     assert m.attribute_points == 15
     assert engine.state.attribute_points - attribute_points0 == 5, f"洗劫应偷5属性点，实际+{engine.state.attribute_points - attribute_points0}"
 
@@ -77,7 +78,7 @@ def test_xijie_expired_no_longer_steals():
     player.current_mana = 5
     player.add_status(StatusEffect(name="洗劫", value=0, remaining_rounds=0, source=player.name))
     attribute_points0 = engine.state.attribute_points
-    engine.combat.resolve_attack(player, m, hit_index=0)
+    deal_damage(engine.combat, player, m, 0)
     assert m.attribute_points == 20
     assert engine.state.attribute_points == attribute_points0
 

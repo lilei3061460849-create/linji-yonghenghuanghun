@@ -239,7 +239,6 @@ class SpellDefinition:
     automatic: bool = False
     effect_flow_text: str = ""
     custom_conditions: list[str] = field(default_factory=list)
-    loop_stop_conditions: list[str] = field(default_factory=list)
 
     def __post_init__(self):
         # DSL 是输入/校验语法；所有法术定义在创建时编译为唯一执行表示。
@@ -262,7 +261,6 @@ class SpellDefinition:
             "loop": self.loop,
             "effect_flow": self.effect_flow_text,
             "custom_conditions": list(self.custom_conditions),
-            "loop_stop_conditions": list(self.loop_stop_conditions),
         }
 
 
@@ -276,22 +274,26 @@ class SpellStepPolicy:
 
     规则结论（R-1，2026-10-02 定稿）：**法术的每一步都是一次"发动道纹"**，
     与 `use_daowen` 走同一批前置环节（目标合法/飞行、X、道纹可用、缄默面具、
-    属性点代价、施法者死亡中止）。唯一显式差异是反应链层数：
+    属性点代价、施法者死亡中止）。
 
-    - 反应链只允许 1 层。执行器在"正在结算反应法术"（reaction_depth>0）时
-      不再开启「目标发动道纹前」窗口——否则 A→B→A→… 无限递归。
-      这个差异编码在 allow_trigger_reactions 里，由执行位置决定，而不是
-      在每种法术类型里各写一份分支。
+    第三批§2（2026-12-26 裁定）：删除反应屏蔽。事件型法术的步骤同样开启
+    「目标发动道纹前」窗口，反应连锁（A→B→A）合法，不再有"只允许一层"
+    的口径。两类策略的唯一差异收窄为提交是否必交：
+
+    - trigger_choices_required=True（主动施法/直接发动道纹）：调用方必须
+      为该步提交 trigger_spell_choices，缺交/不合法以 trigger_choices_invalid
+      中断该步；
+    - trigger_choices_required=False（事件型法术）：窗口照开，但未提交的
+      嵌套选择一律视为放弃（默认拒绝），不中断该步；已提交但不合法的
+      选择仍以 trigger_choices_invalid 中断。
 
     declares_daowen=True 时：
       * 目标不可选中（飞行）→ interrupted(target_untargetable)
       * 缄默面具阻止附带代价的道纹 → interrupted(daowen_unusable)
-      * 允许开窗时，调用方必须提交该步的 trigger_spell_choices（结构同 use_daowen）
       * 反应把施法者打死后 → interrupted(caster_dead)
       * 消灾属性点不足 → interrupted(attribute_points_insufficient)
     """
     declares_daowen: bool = True
-    allow_trigger_reactions: bool = True
     trigger_choices_required: bool = True
 
 
@@ -325,7 +327,7 @@ class SpellCastRequest:
     use: bool = True
     steps: list[StepRequest] = field(default_factory=list)
     # 调用方可选的循环轮数上限（不是程序；程序里每个动作仍只提交一条决策）。
-    # None = 按规则一直循环到不能继续（法力耗尽/命零/无进展/DSL定次）。
+    # None = 按规则一直循环到不能继续（法力耗尽/命零/DSL定次）。
     max_iterations: Optional[int] = None
     # 事件级分支冻结：同一次提交（同一个 decision dict）在多次命中/多次结算中
     # 复用首次执行时的条件分支选择。空 dict 表示尚未冻结；由执行器原地写入。
@@ -577,13 +579,9 @@ class SpellExecution:
             if self.request.max_iterations is not None:
                 bound = (self.request.max_iterations if bound is None
                          else min(bound, self.request.max_iterations))
-            guard = getattr(self.engine, "spell_loop_guard", None)
-            if guard is not None and not self._replay_mode:
-                stop, reason = guard(self.definition, self.caster, self.attacker)
-                if stop:
-                    self.loop_stop_reason = reason
-                    self._control_loop_frames.pop()
-                    return True, region.exit
+            # 第2批§2：循环停止条件守卫已删除。循环只由声明次数（region/请求
+            # max_iterations）、资源不足/施法者命零等通用中断与工程安全阀收束；
+            # 无限循环合法（可宣布至多 MAX_SPELL_LOOP_ITERATIONS 次）。
             if bound is not None and rounds >= bound:
                 self.loop_stop_reason = "max_iterations"
                 self._control_loop_frames.pop()
@@ -600,15 +598,8 @@ class SpellExecution:
             return False, None
         if not self._control_loop_frames or self._control_loop_frames[-1]["entry"] != region.entry:
             raise ValueError("法术循环回边与活动上下文不一致")
-        frame = self._control_loop_frames[-1]
-        no_step_executed = self._executed_count() == frame["executed_before"]
-        no_net_change = (not self._replay_mode and self._battlefield_now() == frame["before"])
-        if no_step_executed or no_net_change:
-            self.loop_stop_reason = "no_net_change"
-            detail = "本轮没有任何一步真正执行" if no_step_executed else "本轮前后战场状态无净变化"
-            self._stop(ExecutionStatus.INTERRUPTED, InterruptReason.NO_NET_CHANGE,
-                       f"第{frame['rounds']}轮{detail}，循环按中断规则中止")
-            return True, None
+        # 第2批§2：删除 no_net_change 中断——净零自持是合法循环（每轮实际结算
+        # 照常推进），空转轮次也只按声明次数空转，不再被规则中断。
         return False, None
 
     def _run_control_program(self):

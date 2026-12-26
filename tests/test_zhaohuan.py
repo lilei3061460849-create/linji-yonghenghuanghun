@@ -24,7 +24,7 @@ def test_panel_scales_with_x_and_costs_mana_only():
     assert (beast.blood_limit, beast.current_hp) == (12, 12)
     assert set(beast.dao_wen) == set(BIRTH_DAOWEN)  # 2026-12-21：造物出生只自带【阴阳】
     assert p.current_mana == 96                               # 法力2X
-    assert p.actions_used_this_round == 0                     # 0 出手（2026-12-02）
+    assert p.actions_used_this_round == 1                     # 召唤占1出手（Q05）
     assert r["calculation"]["summary"].startswith("支付：4法力")
     effect = next(x for x in r["execution"]["effects"] if x["type"] == "summon")
     assert effect["source"] == "召唤" and effect["creations"] == 1
@@ -66,7 +66,7 @@ def test_calc_and_rules_text_agree():
     assert (calc["creation_mana_limit"], calc["creation_blood_limit"]) == (0, 18)
     with pytest.raises(ValueError):
         DaoWenEngine.resolve("召唤", 0)
-    text = open("规则正文.md", encoding="utf-8").read()
-    assert "召唤X（先天道纹）：支付法力2X" in text
+    text = open("全道纹索引.md", encoding="utf-8").read()
+    assert "召唤X：支付法力2X" in text
     assert "来源：育兽术" not in text  # 召唤是先天道纹，不再写育兽术来源
     assert "属性点由施法者自由分配到法限／血限（2点=1法限、1点=6血限）" in text

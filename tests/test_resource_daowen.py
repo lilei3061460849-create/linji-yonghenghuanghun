@@ -41,7 +41,7 @@ def _give(entity, name, *, fixed_x=0):
 
 def _allow(engine):
     # 每个用例中的连续发动是独立行为探针；不放宽生产交替优先权。
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     engine.state.player.actions_used_this_round = 0
 
 
@@ -231,8 +231,10 @@ def test_blood_pact_forced_shortfall_clamps_to_zero_and_life_can_kill():
 
     target.current_hp = 2
     engine.combat.pay_resource(payer, "生命", 1, ctx={"actor": payer, "source": "测试"})
-    assert target.current_hp == 0
-    assert not target.is_alive
+    # 第2批§2乙：共罪生命代价归零只挂起停0，下回始仍0才命零。
+    assert target.current_hp == 0 and target.is_alive, "归零挂起存活（§2乙延迟）"
+    engine.combat.round_start()
+    assert not target.is_alive, "下回始仍0则命零"
 
 
 def test_gongzui_shares_resources_in_both_directions_but_not_special_mechanisms():

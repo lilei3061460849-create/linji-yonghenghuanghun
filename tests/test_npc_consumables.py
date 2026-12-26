@@ -5,6 +5,7 @@ from engine.combat import CombatEngine
 from engine.dice import DiceEngine
 from engine.models import Entity, GameState, Consumable, StatusEffect
 from engine.npc_consumables import auto_use_consumables, consume_tool, tick_world_item_statuses
+from tests.attack_support import deal_damage
 from tests.test_ally_command_phases import _engine, _start_battle
 
 
@@ -91,7 +92,7 @@ def test_named_wing_sculpture_and_healing_use_real_holder():
     logs = auto_use_consumables(combat, npc)
     assert len(logs) == 4
     assert npc.has_status("固执") and npc.has_status("飞行")
-    assert npc.current_hp == 40 and combat.state.player.current_hp == 85
+    assert npc.current_hp == 40 and combat.state.player.current_hp == 84
     assert not combat.state.player.status_effects
 
 
@@ -99,14 +100,16 @@ def test_wanjunyin_owned_by_npc_and_never_borrowed_from_player():
     combat, npc = arena()
     npc.consumables = [item("万钧印")]
     assert combat._wanjunyin_holder(npc)
-    # 按物品索引=持有者选择：不显式请求（wanjunyin=True）不改道、不耗耐久。
-    combat.resolve_attack(combat.state.player, npc,
-                          spell_choices={"before": {}, "after": {}})
-    assert npc.consumables[0].current_uses == 2
-    combat.resolve_attack(combat.state.player, npc,
-                          spell_choices={"before": {}, "after": {}},
-                          wanjunyin=True)
+    # 第2批§3：万钧印在伤害管线入口自动触发——该次伤害改落玩家自己身上，不耗对方。
+    npc_hp0 = npc.current_hp
+    player_hp0 = combat.state.player.current_hp
+    first = deal_damage(combat, combat.state.player, npc, 5)
+    assert first["wanjunyin"]["converted_to"] == combat.state.player.name
+    assert npc.current_hp == npc_hp0 and combat.state.player.current_hp == player_hp0 - 5
     assert npc.consumables[0].current_uses == 1
+    second = deal_damage(combat, combat.state.player, npc, 5)
+    assert second["wanjunyin"]["converted_to"] == combat.state.player.name
+    assert npc.consumables[0].current_uses == 0
     ally = Entity("F", "朋友")
     combat.state.consumables = [item("万钧印")]
     assert not combat._wanjunyin_holder(ally)
@@ -143,8 +146,8 @@ def test_world_consumable_status_clock_ticks_once_and_survives_copy():
 def monster_submission():
     from tests.test_monster_phase_transaction import _arena, _actors
     e, npc, prep = _arena()
+    npc.blood_limit = 100  # 第三批§2同步口径：先设上限再设当前值
     npc.current_hp = 10
-    npc.blood_limit = 100
     npc.consumables = [item("备用血泵")]
     ref = next(iter(_actors(prep)))
     # 交替出手：一次提交＝一个行动（发放道纹时不再捆绑攻击组）；

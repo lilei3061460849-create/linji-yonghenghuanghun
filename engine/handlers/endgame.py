@@ -15,7 +15,7 @@ from ..consumables import WING_EMBER, make_wing_item
 from ..dm_rulings import Interrupt
 from ..enums import InterruptType, normalize_payment_type
 from ..events import TWISTED_TOOL_LIBRARY
-from ..models import DaoWen, DaoWenInstance
+from ..models import DaoWen, DaoWenInstance, debt_limit_of
 from ..yaoguai import BANNER_NAME
 from .duel import handle_activate_duel_relic, handle_resolve_final_duel
 
@@ -52,7 +52,7 @@ class EndgameHandlersMixin:
             self.state.seal_pending_after_embrace = True
             return {"success": True, "action": "领取终音法器",
                     "result": {"artifact": name, "effect": effect, "first_embrace_pending": True,
-                               "instruction": "已强制触发【初拥之夜】，请调用 choose_first_embrace(choice=1~8) 选择"}}
+                               "instruction": "已强制触发【初拥之夜】，请调用 choose_first_embrace(choice=1~7) 选择"}}
 
         seal = self._finalize_victory_seal(advance_tier=self.state.duel_tier or None)
         return {"success": True, "action": "领取终音法器",
@@ -61,7 +61,7 @@ class EndgameHandlersMixin:
     @ACTION_REGISTRY.action("choose_first_embrace", group="endgame")
     def _action_choose_first_embrace(self, params: dict) -> dict:
         """
-        初拥之夜：8选1。1~7每项限选1次（8「封存血脉」保留触发权），选择后[回复]30%[血限]。
+        初拥之夜：7选1。1~6每项限选1次（7「封存血脉」保留触发权），选择后[回复]30%[血限]。
         猩红尖牙触发的这一次选择完成后，若仍处于死斗胜利流程中，会紧接着完整封存角色。
         """
         if not self.state.pending_first_embrace:
@@ -106,13 +106,6 @@ class EndgameHandlersMixin:
             if name not in history:
                 history.append(name)
             self.state.first_embrace_history = history
-            if name == "不朽之躯":
-                player.blood_limit = math.ceil(player.blood_limit / 2)
-                # 2026-10-14：【猩红果实】持有者豁免血限压顶（生命可超血限）。
-                if not self.state.hp_overflow_exempt(player):
-                    player.current_hp = min(player.current_hp, player.blood_limit)
-                    if player.current_hp <= 0 and player.is_alive:
-                        self.combat._check_hp_zero_death(player)
         else:
             pass  # 封存血脉：不清空pending_first_embrace，保留触发权
 
@@ -136,7 +129,7 @@ class EndgameHandlersMixin:
 
     @ACTION_REGISTRY.action("use_black_card", group="endgame")
     def _action_use_black_card(self, params: dict) -> dict:
-        """黑金名片(罪孽都市终音)：[战始]可使所有敌方[目标][血限]减半，付出等量[属性点](允许负债，负债≤50)"""
+        """黑金名片(罪孽都市终音)：[战始]可使所有敌方[目标][血限]减半，付出等量[属性点](允许负债，上限⌈血限÷6+法限×2⌉)"""
         if "黑金名片" not in self.state.artifacts_owned:
             return {"success": False, "error": "没有黑金名片"}
         if self.state.event_modifiers.get("black_card_used_battle") == self.state.current_battle:
@@ -145,8 +138,9 @@ class EndgameHandlersMixin:
         if not enemies:
             return {"success": False, "error": "没有可生效的敌方目标"}
         total_cost = sum(math.ceil(e.blood_limit / 2) for e in enemies)
-        if self.state.attribute_points - total_cost < -50:
-            return {"success": False, "error": f"负债不能超过50(需要付出{total_cost}，当前{self.state.attribute_points})"}
+        debt_limit = debt_limit_of(self.state.player)
+        if self.state.attribute_points - total_cost < -debt_limit:
+            return {"success": False, "error": f"负债不能超过上限-{debt_limit}(需要付出{total_cost}，当前{self.state.attribute_points})"}
         halved = []
         for e in enemies:
             half = math.ceil(e.blood_limit / 2)
@@ -218,7 +212,7 @@ class EndgameHandlersMixin:
             return {"success": False, "error": "没有共心环"}
         if self.state.shared_dragon_heart_type:
             return {"success": False, "error": "共心环本场战始已经选择龙心"}
-        heart_type = normalize_payment_type(params.get("dragon_heart_type", ""))
+        heart_type = self.combat._heart_cost_type(params.get("dragon_heart_type", ""))
         heart = self.combat.available_dragon_heart(self.state.player, heart_type)
         if heart is None:
             return {"success": False, "error": f"自身没有持有{heart_type}龙心"}
@@ -228,7 +222,7 @@ class EndgameHandlersMixin:
 
     @ACTION_REGISTRY.action("declare_fuyuebei_toll", group="endgame")
     def _action_declare_fuyuebei_toll(self, params: dict) -> dict:
-        """负岳碑(龙心谷终音)：预先声明"下次该[朋友]/[员工]即将命零时，声明者支付血限10抵消本次伤害" """
+        """负岳碑(龙心谷终音)：预先声明"下次该[朋友]/[员工]即将归零时（伤害结算时触发），声明者支付属性点2抵消本次伤害" """
         if "负岳碑" not in self.state.artifacts_owned:
             return {"success": False, "error": "没有负岳碑"}
         ally = self.combat._combat_entity_refs().get(params.get("target_ref", ""))
@@ -237,7 +231,7 @@ class EndgameHandlersMixin:
         target_ref = params["target_ref"]
         cost_share_ref = params.get("cost_share_target_ref", "")
         self.combat.validate_numeric_cost(
-            self.state.player, "血限", 10, cost_share_ref)
+            self.state.player, "属性点", 2, cost_share_ref)
         if target_ref not in self.state.fuyuebei_declared:
             self.state.fuyuebei_declared.append(target_ref)
         self.state.event_modifiers.setdefault("fuyuebei_cost_share_refs", {})[target_ref] = cost_share_ref
@@ -255,11 +249,11 @@ class EndgameHandlersMixin:
     DRAGON_TRAITS = ["龙族血脉", "龙威", "龙族利爪", "龙息", "震岳龙躯", "吞骸龙胃", "断尾求生"]
     DRAGON_CONSUMABLE_TRAITS = {WING_EMBER: 5}
     DRAGON_TRAIT_EFFECTS = {
-        "龙族血脉": "对怪物造成伤害后，直接使其［命零］；对非怪物造成伤害翻倍",
+        "龙族血脉": "对怪物造成伤害后，直接死亡",
         "龙威": "［战始］起，所有敌方必须优先选择你为[目标]",
-        "龙族利爪": "［战始］起，你的[攻击力]等同当前法力×2",
+        "龙族利爪": "［战始］起，你造成的伤害翻倍",
         "龙息": "所有敌方[目标]行动前，受到10×当前回合数的伤害",
-        "震岳龙躯": "你受到的单次伤害超过15点时，超出部分无效",
+        "震岳龙躯": "你受到的单次伤害超过10点时，超出部分无效",
         "吞骸龙胃": "任意怪物［命零］后，可将其吞噬：自身获得[回复12]，并选择一枚【××龙心】，使其当前耐久+6",
         "断尾求生": "自身即将［命零］时，可销毁一件本场获得的其他龙族遗物，抵消本次使自身［命零］的伤害",
     }
@@ -344,7 +338,7 @@ class EndgameHandlersMixin:
 
     @ACTION_REGISTRY.action("enslave_as_chizu", group="endgame")
     def _action_enslave_as_chizu(self, params: dict) -> dict:
-        """血族尖牙：代价血限20，使生命低于自身的一个[目标]转化为听命于你的赤族"""
+        """血族尖牙：代价属性点4，使生命低于自身的一个[目标]转化为听命于你的赤族"""
         if "血族尖牙" not in self.state.first_embrace_traits:
             return {"success": False, "error": "没有血族尖牙"}
         player = self.state.player
@@ -354,7 +348,7 @@ class EndgameHandlersMixin:
         if target.current_hp >= player.current_hp:
             return {"success": False, "error": "目标当前生命必须低于自身才能被转化"}
         payment = self.combat.pay_numeric_cost(
-            player, "血限", 20,
+            player, "属性点", 4,
             cost_share_target_ref=params.get("cost_share_target_ref", ""),
             cost_context={"timing": "player_action", "source": "血族尖牙", "source_type": "relic", "tags": {"active_payment"}})
         target.entity_type = "赤族"
@@ -401,9 +395,10 @@ class EndgameHandlersMixin:
 
     # ==================== 自定义资源：声明 / 激活 / 列表 ====================
 
-    # 乱葬岗「亡者的执念」三选一法器（副本/乱葬岗.md）。
-    # 该副本终音尚未接入引擎：三件都只登记名字与效果，不发放。
-    DRAFT_ARTIFACTS = ("染血嫁衣", "燃魂灯", BANNER_NAME)
+    # 乱葬岗「亡者的执念」法器（副本/乱葬岗.md）。
+    # 第2批Q16 已转正：正式接入 TERMINAL_ARTIFACTS["乱葬岗"] 发放；
+    # 本元组保留仅供名册兼容引用。
+    DRAFT_ARTIFACTS = ("染血嫁衣", BANNER_NAME)
 
 
     # ==================== 终音法器：可主动发动的具体效果 ====================

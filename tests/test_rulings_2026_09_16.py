@@ -79,12 +79,9 @@ def test_dungeon_daowen_are_documented_in_authoritative_source():
     from engine.dungeons import load_dungeon_manifest
     from engine.gamedata import REGION_EXCLUSIVE_DAOWEN
 
-    lines = open("规则正文.md", encoding="utf-8").read().split("\n")
-    start = next(i for i, line in enumerate(lines)
-                 if line.startswith("### 副本专属道纹"))
-    end = next(i for i, line in enumerate(lines)
-               if i > start and line.startswith("### "))
-    section = "\n".join(lines[start:end])
+    # 第2批§1：第2批搬迁后副本专属条文进了《全道纹索引》对应节；
+    # 已实现副本的道纹按条头 `### 名` 出现在索引中即可。section 取索引全文。
+    section = open("全道纹索引.md", encoding="utf-8").read()
     statuses = {entry.name: entry.status
                 for entry in load_dungeon_manifest(Path("副本索引.md"))}
 
@@ -94,7 +91,7 @@ def test_dungeon_daowen_are_documented_in_authoritative_source():
     for region, names in REGION_EXCLUSIVE_DAOWEN.items():
         if statuses[region] == "已实现":
             for name in names:
-                assert f"【{name}】" in section, f"正文缺少已实现副本道纹【{name}】"
+                assert f"### {name}\n" in section, f"索引缺少已实现副本道纹【{name}】条头"
         else:
             draft = (Path("副本") / f"{region}.md").read_text(encoding="utf-8")
             for name in names:
@@ -179,7 +176,7 @@ def test_duel_monster_defender_is_capped_not_unlimited(tmp_path):
     它恰好能攻击 1 次，之后必须被预算封顶。
     """
     from tests.test_final_duel import _new_candidate, _finish_battle_7, _cleanup
-    from tests.attack_support import resolve_attack, arm_attacker
+    from tests.attack_support import resolve_yinyang, arm_attacker
 
     path = str(tmp_path / "duel.json")
     sealed = _new_candidate("b5_sealed", path,  name="对手")
@@ -199,13 +196,13 @@ def test_duel_monster_defender_is_capped_not_unlimited(tmp_path):
 
     acted = 0
     for _ in range(12):
-        if (ch.state.duel_turn == "player_side"
+        if (ch.state.turn_side == "player_side"
                 and player.actions_used_this_round < ch._action_budget_of(player)):
-            resolve_attack(ch, player.name, [], arm=False)
+            resolve_yinyang(ch, player.name, [], arm=False)
             continue
-        if ch.state.duel_turn != "opponent_side":
+        if ch.state.turn_side != "opponent_side":
             break
-        if resolve_attack(ch, mob.name, [], arm=False)["success"]:
+        if resolve_yinyang(ch, mob.name, [], arm=False)["success"]:
             acted += 1
         if ch.state.combat_subphase == "await_round_end":
             break
@@ -221,7 +218,9 @@ def test_blood_cycle_spell_has_builtin_flow(tmp_path):
     e = GameEngine(db_path=str(tmp_path / "d1.db"), rng_seed=1)
     flow = e.combat.SPELL_FLOWS.get("血炼周天")
     assert flow is not None, "血炼周天缺内置流程"
-    assert flow["loop"] is True
+    # 第三批§2：无限循环合法——血炼周天是无界循环，不再声明 10000 次上限。
+    assert flow.get("loop") is True
+    assert flow.get("declared_iterations") is None
     daowen = [e.combat._step_daowen(s) for s in flow["steps"]]
     assert daowen == ["再生", "燃命"], daowen
     assert e.SPELL_REGISTRY.get("血炼周天") == ["再生", "燃命"]

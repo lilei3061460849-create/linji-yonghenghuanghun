@@ -9,7 +9,7 @@
      帮派令：[战始]获得【洗劫3】；
      衰败：[回始]对自己造成 ceil(当前生命×10X/100) 点伤害，走完整伤害管线；
      焦黑发丝：怪物命零 → 玩家获得2点法力（经统一法入口）；
-     洞察·结算：[回始]待结算法力经 mana 动词获得（含不朽之躯钳制）；
+     洞察·结算：[回始]待结算法力经 mana 动词获得（含上限钳制）；
      狂暴·标记随【狂暴】道纹删除）；
   2. priority 保持原值或按旧代码位置固化：加害=20、龙鳞遗物=30（固定减伤先于道纹状态链）；
      衰败=10、洞察·结算=20（狂暴·标记随道纹删除）
@@ -167,7 +167,7 @@ def _has_dongcha_pending(ctx: TriggerContext) -> bool:
 def _dongcha_effect(ctx: TriggerContext, targets: list) -> dict:
     """旧 round_start 洞察块语义（逐字复刻）：
 
-    待结算法力 pending 经 mana 动词获得（含不朽之躯钳制），随后清零；
+    待结算法力 pending 经 mana 动词获得（含上限钳制），随后清零；
     只有 轮回者 且 存活 且有 pending 才触发（与旧条件逐字同义）。
     """
     entity = ctx.target
@@ -202,8 +202,8 @@ def _xijie_passive_effect(ctx: TriggerContext, targets: list) -> None:
     _xijie_steal 内部保留全部既有门闩（damage<=0 / 自伤 / 无洗劫状态 /
     目标无属性点 → 无操作），是夺属性点的唯一实现。
 
-    旧代码写回 detail["xijie_stolen"] 并在 resolve_attack 透传的孤儿诊断
-    字段随迁移正式废弃（全仓零消费方，2026-08-19 审计确认）。
+    旧代码写回 detail["xijie_stolen"] 的孤儿诊断字段随迁移正式废弃
+    （全仓零消费方，2026-08-19 审计确认）。
     """
     if ctx.source is None or ctx.target is None or ctx.event is None:
         return None
@@ -242,21 +242,16 @@ SILENT_MASK = Mechanism(
 
 
 def _dragon_claw_effect(ctx: TriggerContext, targets: list) -> str:
-    """【龙族利爪】（改版）：攻击力 = 当前法力×2。
+    """【龙族利爪】（第2批Q14）：造成的伤害翻倍。
 
-    旧版「初始3点攻击次数与1点攻击力；每完成一次行动后，攻击次数+1、攻击力+2」
-    写的是遗留字段 attack_power / attack_count。属性模型统一后
-    （攻击力=当前法力、攻击次数=当前速度），而 models.py 的写穿对轮回者不生效，
-    故旧版**对轮回者完全无效**——实测遗留字段 6→7 / 20→22，真实攻次与攻力恒定
-    6 / 20，整场每次行动都在空转。
-
-    新版改为被动倍率，走状态层，由 models.py::effective_attack_power 读取，
-    对轮回者/怪物/朋友/员工同口径生效。
+    战始挂「龙族利爪」状态作标记；伤害入口按状态顺序折叠时对本次伤害×2
+    （见 CombatEngine._apply_hostile_damage 来源侧折叠），对轮回者/怪物/
+    朋友/员工同口径生效。旧「攻击力=当前法力×2」口径已删。
     """
     player = ctx.target
     player.add_status(StatusEffect(
         name="龙族利爪", value=1, remaining_rounds=999, source="龙族利爪"))
-    return "龙族利爪：攻击力=当前法力×2"
+    return "龙族利爪：造成的伤害翻倍"
 
 
 DRAGON_CLAW = Mechanism(
@@ -483,12 +478,10 @@ ROUND_TRACKING_RESET = Mechanism(
 BULLETPROOF = Mechanism(
     name="防弹插板", when=Trigger.phase(Phase.BATTLE_START_AFTER_CHOICES), target=SELF,
     condition=all_(is_alive(), entity_has_relic("防弹插板")), effect=_bulletproof_effect, priority=10)
-DRAGON_BLOODLINE = Mechanism(
-    name="龙族血脉·乘区", when=Trigger.phase(Phase.MULTIPLIER_ADJUST), target=TARGET,
-    condition=all_(side_has("龙族血脉", of="source"), not_(entity_type("怪物")), damage_type_not("代价")),
-    effect=lambda ctx, targets: {"amount": ctx.amount * 2}, priority=10)
+# 【龙族血脉·乘区】已删（第2批Q14）：对非怪物不再翻倍；对怪物造成伤害后
+# 直接命零的斩杀走 combat_hooks 落地后管线。旧乘区机制随 Q14 一并移除。
 # 【三相残韵盘】遗物删除，SANXIANG_END（【三相残韵盘·战终】）一并移除。
 
 for _mechanism in (BLOOD_LINEAGE, RED_CURSE, FIRST_ROUND_SHIELD, LEATHER_SHIELD,
-                   LEATHER_RECORD, ROUND_TRACKING_RESET, BULLETPROOF, DRAGON_BLOODLINE, SHOUYEDENG):
+                   LEATHER_RECORD, ROUND_TRACKING_RESET, BULLETPROOF, SHOUYEDENG):
     MECHANISMS.register(_mechanism)

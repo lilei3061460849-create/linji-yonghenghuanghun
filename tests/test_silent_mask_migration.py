@@ -99,13 +99,14 @@ def test_silent_mask_ignores_legacy_x_field():
         assert player.mana_limit == 50
         player.mana_limit += 2
         assert player.mana_limit == 54
-        assert player.current_mana == 40, "提高法限本身不附带当前法力"
+        # 第三批§2：上限增减同步当前值——缄默面具翻倍后法限+4，当前法力等额同步+4。
+        assert player.current_mana == 44, "上限提高等额抬高当前法力"
 
 
-def test_silent_mask_immortal_clamp_after_limit_gain():
-    """不朽之躯不阻止法限成长；随后获得当前法力仍受新法限钳制。"""
+def test_silent_mask_clamp_after_limit_gain():
+    """额外持有遗物不阻止法限成长；随后获得当前法力仍受新法限钳制。"""
     state, combat, player = _arena(mana=45, mana_limit=50,
-                                   relics=("缄默面具", "不朽之躯"))
+                                   relics=("缄默面具", "缓厄沙漏"))
     combat._dispatch_phase(Phase.BATTLE_START, target=player)
     player.mana_limit += 2
     assert player.mana_limit == 54
@@ -163,7 +164,7 @@ def test_silent_mask_reference_sweep_zero_mismatch():
     for held, sealed, immortal in itertools.product(
             [False, True], [False, True], [False, True]):
         total += 1
-        relics = tuple((["缄默面具"] if held else []) + (["不朽之躯"] if immortal else []))
+        relics = tuple((["缄默面具"] if held else []) + (["缓厄沙漏"] if immortal else []))
         state_a, combat_a, player_a = _arena(
             mana=40, mana_limit=50, relics=relics,
             sealed={"缄默面具": 2} if sealed else None)

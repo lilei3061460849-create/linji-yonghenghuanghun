@@ -25,6 +25,9 @@ def test_damage_death_records_death_context_parent_event():
     })
 
     assert detail["died"] is True
+    # 第2批§2乙：普通归零延迟一拍（死亡上下文经透传登记，父链不变）
+    assert enemy.is_alive and enemy.current_hp == 0
+    combat.round_start()
     assert enemy.is_alive is False
     assert enemy._death_ctx["mechanic"] == "death"
     assert enemy._death_ctx["parent_event_id"] == "damage-kill-1"
@@ -49,6 +52,7 @@ def test_charred_hair_speed_gain_parent_is_death_event():
         "amount": 15, "tags": {"daowen"}, "event_id": "damage-kill-2",
     })
 
+    combat.round_start()  # 第2批§2乙：焦黑发丝在命零时触发
     assert player.current_mana == 7
     mana_events = (getattr(player, "_mana_change_events", [])
                    or getattr(player, "_speed_change_events", []))
@@ -65,6 +69,7 @@ def test_raw_hp_loss_death_records_legacy_death_context():
     result = combat._raw_hp_loss(player, 9)
 
     assert result["died"] is True
+    combat.round_start()  # 第2批§2乙：下回始仍0才命零，ctx 经透传登记
     assert player._death_ctx["mechanic"] == "death"
     assert player._death_ctx["tags"] == ["legacy_context"]
     assert player._death_ctx["parent_event_id"] == result["hp_loss_ctx"]["event_id"]

@@ -28,7 +28,7 @@ def test_legacy_panel_retypes_relic_without_losing_ability():
                              "mana_limit": 5, 
                              "dao_wen": {"疯狂": 3, "减速": 2, "杀伐": None}})
     assert set(m.dao_wen) == {"杀伐", *NONPLAYER_DEFAULT_DAOWEN_SET}  # 先天道纹出生自带＋过渡【太极】
-    assert "疯狂" in {r.name for r in m.relics}
+    assert "狂热" in {r.name for r in m.relics}  # 第2批Q20：旧面板【疯狂】遗物读入映射为【狂热】
     assert "减速" not in {r.name for r in m.relics}
 
 

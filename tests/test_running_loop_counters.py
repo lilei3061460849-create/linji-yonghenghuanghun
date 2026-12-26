@@ -12,7 +12,7 @@ def setup(suffix):
     _give(p,'杀伐');_give(p,'折年');_give(p,'不死')
     a=_monster(e,'反制者',hp=10000)
     hand_priority_to_player(e)
-    e.state.relics=[Relic('不朽之躯','')]
+    e.state.relics=[Relic('缓厄沙漏','')]
     p.current_mana=5
     return e,p,a
 
@@ -69,9 +69,10 @@ def test_relic_supply_can_be_removed_after_prefix_and_before_later_cost():
     blood=p.blood_limit
     # 豪夺是实际遗物转移执行器，不是测试直接把供能遗物pop掉。
     result=e.combat.apply_daowen_effect('豪夺',DaoWenEngine.resolve('豪夺',1,target=p),a,p)
-    assert not e.state.side_has(p,'不朽之躯'),result
+    assert not e.state.side_has(p,'缓厄沙漏'),result
     assert paid_step(e,p,'折年',p).status==StepStatus.COMPLETED
-    assert p.blood_limit==blood-1   # 2026-11-09 最简比：血限1X
+    # 第2批§5甲：折年改属性点X（不再付血限）——不朽移除后血限恒定不变
+    assert p.blood_limit==blood
 
 
 def test_bizhong_blocks_out_of_turn_daowen_reaction_spells():

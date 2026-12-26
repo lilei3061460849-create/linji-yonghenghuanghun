@@ -6,7 +6,7 @@ from pathlib import Path
 
 from engine.api import GameEngine
 from engine.models import Entity
-from tests.attack_support import resolve_attack
+from tests.attack_support import resolve_yinyang
 from tests.setup_support import begin_round, finish_initial_daowen
 
 
@@ -53,7 +53,7 @@ def _new_engine(tmp_path) -> GameEngine:
 
 
 def _skip_current(engine: GameEngine, monster: Entity) -> None:
-    side = engine.state.duel_turn
+    side = engine.state.turn_side
     if side == "player_side":
         actor_ref = "player:0"
     else:
@@ -79,9 +79,9 @@ def _finish_round(engine: GameEngine, monster: Entity) -> None:
 
 
 def _player_turn(engine: GameEngine, monster: Entity) -> None:
-    if engine.state.duel_turn != "player_side":
+    if engine.state.turn_side != "player_side":
         _skip_current(engine, monster)
-    assert engine.state.duel_turn == "player_side"
+    assert engine.state.turn_side == "player_side"
 
 
 def test_consecutive_skips_accumulate_without_spending_actions(tmp_path):
@@ -107,7 +107,7 @@ def test_spent_actions_are_not_carried_again(tmp_path):
     assert engine.combat.single_round_action_count(player) == 2
     _player_turn(engine, monster)
     player.current_mana = 20
-    result = resolve_attack(engine, player.name, [], arm=False)
+    result = resolve_yinyang(engine, player.name, [], arm=False)
     assert result.get("success"), result
     assert player.actions_used_this_round == 1
 
@@ -176,7 +176,7 @@ def test_monster_phase_reads_the_same_carried_budget(tmp_path):
     monster = engine.state.enemies[0]
     _finish_round(engine, monster)
     assert engine.combat.single_round_action_count(monster) == 2
-    if engine.state.duel_turn != "opponent_side":
+    if engine.state.turn_side != "opponent_side":
         _skip_current(engine, engine.state.player)
 
     result = engine.execute_action("prepare_monster_phase", {})
@@ -240,7 +240,7 @@ def test_auto_skip_also_carries_unspent_actions(tmp_path):
     for foe in engine.state.enemies:
         foe.dao_wen.clear()
         foe.current_mana = 0
-    engine.state.duel_turn = "opponent_side"
+    engine.state.turn_side = "opponent_side"
     engine.state.combat_subphase = "player_actions"
     engine.combat._ended_turn_sides.clear()
     result = engine.execute_action("prepare_monster_phase", {})

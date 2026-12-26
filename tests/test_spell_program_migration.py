@@ -32,18 +32,21 @@ def test_every_current_builtin_flow_compiles_to_cursor():
         program = definition.program
         assert program is not None, name
         ProgramCursor(program)
+        # 第三批§2：无限循环合法——血炼周天以无界 LoopStep 编译（max_iterations=None），
+        # 不再以执行时声明 10000 次冒充规则循环。
         if flow.get("loop"):
             loop_names.add(name)
             assert program.loops, name
-    assert loop_names == {"不死不休", "千刀万剐", "血炼周天", "徒劳无功"}
+            assert all(region.max_iterations is None for region in program.loops), name
+    assert loop_names == {"血炼周天"}
 
 
 @pytest.mark.parametrize("flow", [
-    "发动再生X于自身→发动燃命X于自身→循环",
+    "发动再生X于自身→发动燃命X于自身→循环10000次",  # §2：声明次数才成循环程序
     "发动庇护X于自身→循环2次",
-    "若自身 生命 大于 30 则 发动燃命X于自身 否则 发动再生X于自身→循环",
+    "若自身 生命 大于 30 则 发动燃命X于自身 否则 发动再生X于自身→循环10000次",
     "若自身 生命 大于 30 则（若自身 法力 大于 2 则 发动再生X于自身 "
-    "否则 发动燃命X于自身）否则 发动庇护X于自身→循环",
+    "否则 发动燃命X于自身）否则 发动庇护X于自身→循环10000次",
 ])
 def test_valid_custom_examples_compile(flow):
     body, loop = parse_effect_flow(flow, {"再生", "燃命", "庇护"})

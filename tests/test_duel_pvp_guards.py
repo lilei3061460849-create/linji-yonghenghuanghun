@@ -39,7 +39,7 @@ def _duel_engine(tmp_path, *, lord_relics=("共罪",), lord_hp=1, lord_daowen=("
     e.state.enemies.append(lord)
     e.state.opponent_relics = [Relic(name=n, effect="", tags=[]) for n in lord_relics]
     e.state.in_final_duel = True
-    e.state.duel_turn = "player_side"
+    e.state.turn_side = "player_side"
     e.state.phase = GamePhase.IN_COMBAT.value
     e.state.combat_subphase = "await_round_start"
     return e
@@ -147,7 +147,7 @@ def test_lord_attack_resolves_without_retired_dodge_response(tmp_path):
     arm_attacker(lord)
     lord.current_mana = 5
     e.execute_action("round_start", {"relic_choices": {}})
-    e.state.duel_turn = "opponent_side"
+    e.state.turn_side = "opponent_side"
     p = e.state.player
     before_hp = p.current_hp
     log = []

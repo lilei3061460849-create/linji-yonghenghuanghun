@@ -34,7 +34,7 @@ class CombatHandlersMixin:
 
     @ACTION_REGISTRY.action("declare_evolution", group="combat")
     def _action_declare_evolution(self, params: dict) -> dict:
-        """怪物进化：发动【原初X】借用原始怪物道纹（引擎直接结算，无需DM中断）"""
+        """怪物进化：发动【原初X】支付异变5X，借目标自身未拥有的随机X种道纹（引擎直接结算）"""
         monster_name = params.get("monster", "")
         # 同名重复抽 + 封印尸体仍留在 state.enemies：必须跳过已命零/已移出的，
         # 否则会命中第一具尸体并报「已命零」，活着的同名困境怪永远进化不了。
@@ -44,13 +44,28 @@ class CombatHandlersMixin:
         if not monster:
             return {"success": False, "error": f"找不到存活的怪物: {monster_name}"}
 
-        daowen_name = params.get("daowen", "")
+        if params.get("daowen"):
+            return {"success": False,
+                    "error": "原初X不再指定单种道纹：提交 x 与可选 target_ref/target，"
+                             "引擎随机借用目标自身未拥有的X种"}
         try:
             x = int(params.get("x", 1))
         except (TypeError, ValueError):
             return {"success": False, "error": "X必须为整数"}
+        target = None
+        refs = self.combat._combat_entity_refs()
+        if params.get("target_ref"):
+            target = refs.get(params["target_ref"])
+            if target is None:
+                return {"success": False, "error": f"找不到目标引用: {params['target_ref']}"}
+        elif params.get("target"):
+            matches = [e for e in refs.values() if e.name == params["target"]]
+            if len(matches) != 1:
+                return {"success": False,
+                        "error": f"目标名须唯一命中在场角色: {params['target']}"}
+            target = matches[0]
 
-        return self.combat.execute_evolution(monster, daowen_name, x)
+        return self.combat.execute_evolution(monster, x, target)
 
     @ACTION_REGISTRY.action("prepare_monster_phase", group="combat")
     def _action_prepare_monster_phase(self, params: dict) -> dict:
@@ -63,18 +78,18 @@ class CombatHandlersMixin:
             return {"success": False, "error": "已有待提交的怪物阶段决策"}
         # 空优先权＝尚无优先权记录（手工构造的战斗、旧存档、回始前的中间态）：
         # 既然此刻是在准备敌方行动，就按「敌方持有优先权」记录，避免出现
-        # 「当前轮到，」这类无主语拒绝；正常战斗在 battle_start 已写入 duel_turn。
-        if not self.state.duel_turn:
-            self.state.duel_turn = "opponent_side"
+        # 「当前轮到，」这类无主语拒绝；正常战斗在 battle_start 已写入 turn_side。
+        if not self.state.turn_side:
+            self.state.turn_side = "opponent_side"
         # 敌方这一侧根本没法出手（没有参战者、已被清场、或本回合余手用尽）：
         # 没有可准备的行动，按【跳过】结束敌方回合即可。若不先判这一步，
         # `_normalize_priority()` 会把优先权归位给玩家，紧接着的闸门就以
         # 「当前轮到player_side」拒绝——而调用方（驱动/夹具）在「场上已无怪」时
         # 准备怪物阶段是完全合法的收尾步骤。
-        if not self._duel_side_can_act("opponent_side"):
+        if not self._turn_side_can_act("opponent_side"):
             # 优先权确实在敌方这一侧、而敌方拿不出行动：按【跳过】把它的回合收掉，
             # 由 _advance_priority_skip 统一处理子阶段（双方都无余手 → await_round_end）。
-            self.state.duel_turn = "opponent_side"
+            self.state.turn_side = "opponent_side"
             self._advance_priority_skip()
             return {"success": True, "action": "敌方无可用出手，按【跳过】结束其回合",
                     "skipped": True,
@@ -87,15 +102,15 @@ class CombatHandlersMixin:
         # 观众（`in_combat=False`）不产生出手权，因此它的场景天然不会把优先权
         # 交到玩家侧——不需要按模式开口子。
         if (self.state.combat_subphase == CombatSubphase.AWAIT_ROUND_END.value
-                and not self._duel_side_can_act("player_side")
-                and not self._duel_side_can_act("opponent_side")):
+                and not self._turn_side_can_act("player_side")
+                and not self._turn_side_can_act("opponent_side")):
             return {"success": True, "action": "双方均已无可用出手，进入回终",
                     "skipped": True,
                     "result": {"token": None, "spell_logs": [], "skipped": [], "actors": []}}
-        if (self.state.duel_turn != "opponent_side"
+        if (self.state.turn_side != "opponent_side"
                 or "opponent_side" in self.combat._ended_turn_sides):
             return {"success": False,
-                    "error": f"交替出手：当前轮到{self.state.duel_turn}，不能准备怪物行动"}
+                    "error": f"交替出手：当前轮到{self.state.turn_side}，不能准备怪物行动"}
         # 侧回终不在prepare/每次单行动后重复触发，统一由中央行动路径按
         # “该侧确实失去本回合行动能力”结算。
         spell_logs = []
@@ -181,7 +196,7 @@ class CombatHandlersMixin:
         # 那场战斗已经结束，不能再把子阶段写成 await_round_end。
         if self.state.phase != GamePhase.IN_COMBAT.value:
             self.state.combat_subphase = ""
-        elif self._duel_side_can_act("player_side") or self._duel_side_can_act("opponent_side"):
+        elif self._turn_side_can_act("player_side") or self._turn_side_can_act("opponent_side"):
             self.state.combat_subphase = CombatSubphase.PLAYER_ACTIONS.value
         else:
             self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
@@ -430,15 +445,15 @@ class CombatHandlersMixin:
         result["spell_logs"] = self._resolve_global_trigger_spells_for_action(
             TriggerTiming.ROUND_START.value, params)
         self.state.combat_subphase = CombatSubphase.PLAYER_ACTIONS.value
-        if self.state.in_final_duel and self.state.duel_tie_alternating:
-            if self.state.duel_rounds_started > 0:
-                self.state.duel_round_first = (
-                    "opponent_side" if self.state.duel_round_first == "player_side" else "player_side"
+        if self.state.in_final_duel and self.state.turn_tie_alternating:
+            if self.state.turn_rounds_started > 0:
+                self.state.turn_round_first = (
+                    "opponent_side" if self.state.turn_round_first == "player_side" else "player_side"
                 )
-            self.state.duel_rounds_started += 1
-            self.state.duel_turn = self.state.duel_round_first
-            result["duel_round_first"] = self.state.duel_round_first
-            result["duel_tie_alternating"] = True
+            self.state.turn_rounds_started += 1
+            self.state.turn_side = self.state.turn_round_first
+            result["turn_round_first"] = self.state.turn_round_first
+            result["turn_tie_alternating"] = True
         return {"success": True, "action": "回始", "result": result}
 
     @ACTION_REGISTRY.action("round_end", group="combat")
@@ -502,6 +517,78 @@ class CombatHandlersMixin:
         result["action"] = "重来本场战斗"
         result["restart"] = True
         return result
+
+    # ---- 第2批Q17/Q18 战始声明----
+
+    def _map_declaration(self, ref, entity):
+        """把声明引用（friend:N / employee:N / runtime_id / 对象）解析到当前参战者。"""
+        if ref is None:
+            return None
+        if hasattr(ref, "runtime_id"):
+            return ref
+        if isinstance(ref, str):
+            for e in self.state.get_all_player_side():
+                if getattr(e, "runtime_id", "") == ref:
+                    return e
+            if ":" in ref:
+                kind, _, num = ref.partition(":")
+                try:
+                    idx = int(num)
+                except ValueError:
+                    return None
+                pool = {"friend": self.state.friends,
+                        "employee": self.state.employees}.get(kind)
+                if pool is not None and 0 <= idx < len(pool):
+                    return pool[idx]
+        return None
+
+    def _declare_minghun_contract(self, relic_choices) -> list:
+        """冥婚契约（Q18）：声明双方缔结本场配对；每场战始重建配对表（未声明即清空）。
+        """
+        logs = []
+        choices = relic_choices if isinstance(relic_choices, dict) else {}
+        decl = choices.get("冥婚契约")
+        pairs = {}
+        if decl:
+            if (isinstance(decl, (list, tuple)) and len(decl) == 2
+                    and isinstance(decl[0], (list, tuple))):
+                decl = list(decl)
+            elif isinstance(decl, dict) and "a" in decl and "b" in decl:
+                decl = [[decl["a"], decl["b"]]]
+            else:
+                decl = [decl]
+            used = set()
+            for pair in decl:
+                if not (isinstance(pair, (list, tuple)) and len(pair) == 2):
+                    logs.append({"type": "minghun", "error": f"配对声明非法：{pair!r}"})
+                    continue
+                a = self._map_declaration(pair[0], None)
+                b = self._map_declaration(pair[1], None)
+                if a is None or b is None or a is b:
+                    logs.append({"type": "minghun", "error": f"配对双方无法定位：{pair!r}"})
+                    continue
+                if (not a.is_alive or not b.is_alive
+                        or getattr(a, "is_departed", False)
+                        or getattr(b, "is_departed", False)):
+                    logs.append({"type": "minghun", "error": f"配对双方须存活且在场：{pair!r}"})
+                    continue
+                # 至少一方须持有【冥婚契约】（第2批Q18）。
+                if not (self.combat._holds_named_item(a, "冥婚契约")
+                        or self.combat._holds_named_item(b, "冥婚契约")):
+                    logs.append({"type": "minghun", "error": f"配对至少一方须持有冥婚契约：{pair!r}"})
+                    continue
+                if (getattr(a, "runtime_id", "") in used
+                        or getattr(b, "runtime_id", "") in used):
+                    logs.append({"type": "minghun", "error": f"一方不可重复缔婚：{pair!r}"})
+                    continue
+                used.add(getattr(a, "runtime_id", ""))
+                used.add(getattr(b, "runtime_id", ""))
+                pairs[getattr(a, "runtime_id", "")] = getattr(b, "runtime_id", "")
+                pairs[getattr(b, "runtime_id", "")] = getattr(a, "runtime_id", "")
+                logs.append({"type": "minghun",
+                             "pair": [getattr(a, "name", ""), getattr(b, "name", "")]})
+        self.state.minghun_pairs = pairs
+        return logs
 
     @ACTION_REGISTRY.action("battle_start", group="combat")
     def _action_battle_start(self, params: dict) -> dict:
@@ -635,7 +722,7 @@ class CombatHandlersMixin:
         self.combat.reset_monster_activation()
         self.combat._priority_passes = 0
         self.combat._ended_turn_sides.clear()
-        self.state.duel_turn = "player_side"
+        self.state.turn_side = "player_side"
         self.state.shared_dragon_heart_type = ""  # 共心环：每场需重新选定
         self.state.godfather_revolver_uses = 0  # 教父左轮：每场6发，[战始]回满即计数归零
 
@@ -732,9 +819,8 @@ class CombatHandlersMixin:
         if arena_percent:
             for monster in self.state.enemies:
                 gain = math.ceil(monster.blood_limit * arena_percent / 100)
-                # 规则性血限增长直写并等额抬高当前生命（2026-12-24 E：无作用域账本）。
+                # 规则性血限增长直写；当前生命由上限中央同步等额抬高（第三批§2）。
                 monster.blood_limit += gain
-                monster.current_hp += gain
 
         # 法力不再每[回始]回填，改为一场战斗一池：[战始]补满，[战终]复原到[法限]。
         # 先赋值再结算战始遗物，遗物额外法力因此叠在满池之上，不会被赋值冲掉。
@@ -755,6 +841,11 @@ class CombatHandlersMixin:
         # 法力加成。
         spell_logs = self._resolve_global_trigger_spells_for_action(
             TriggerTiming.BATTLE_START.value, params)
+
+        # 冥婚契约（第2批Q18）：战始声明双方缔结本场配对（任意一方触发致死特殊事件改由另一方承受）。
+        minghun_logs = self._declare_minghun_contract(relic_choices)
+        if minghun_logs:
+            spell_logs = list(spell_logs or []) + minghun_logs
 
         waves = (spawn_plan["waves"] if spawn_plan else [])
         return {
@@ -977,7 +1068,12 @@ class CombatHandlersMixin:
         # 体外心脏：临时翻倍的血限[战终]还原为基准值，当前生命同步封顶。
         if (self.state.player and "体外心脏" in self.state.artifacts_owned
                 and self._artifact_base_blood_limit > 0):
-            self.state.player.blood_limit = self._artifact_base_blood_limit
+            # 体外心脏还原是临时变化账本回滚（明定封顶口径）：抑制中央同步。
+            self.state.player._limit_sync_suppressed = True
+            try:
+                self.state.player.blood_limit = self._artifact_base_blood_limit
+            finally:
+                self.state.player._limit_sync_suppressed = False
             # 2026-10-14：【猩红果实】持有者豁免血限压顶（生命可超血限）。
             if not self.state.hp_overflow_exempt(self.state.player):
                 self.state.player.current_hp = min(self.state.player.current_hp, self.state.player.blood_limit)

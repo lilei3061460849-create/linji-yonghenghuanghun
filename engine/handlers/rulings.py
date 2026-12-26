@@ -12,6 +12,7 @@ from ..action_registry import ACTION_REGISTRY
 from ..dm_rulings import Interrupt
 from ..enums import InterruptType
 from ..events import TWISTED_TOOL_LIBRARY
+from ..models import debt_limit_of
 
 
 class RulingHandlersMixin:
@@ -56,17 +57,17 @@ class RulingHandlersMixin:
         if res.get("error"):
             return {"success": False, "error": res["error"],
                     "pages": res.get("pages"), "instruction": res.get("instruction", "")}
-        # 任意事件造成的真实属性点余额变化都立即检查动态还债线；历史峰值只在余额刷新纪录时上升。
+        # 任意事件造成的真实属性点余额变化都立即检查还债线（第2批§6：上限 ⌈血限÷6+法限×2⌉）。
         player = self.state.player
-        peak = max(0, int(getattr(self.state, "attribute_points_peak", 0)))
-        if player and player.is_alive and self.state.attribute_points <= -(10 + peak):
+        debt_limit = debt_limit_of(player) if player else 0
+        if player and player.is_alive and self.state.attribute_points < -debt_limit:
             # 还债是直接吞噬/离场，不是一笔失血，也不触发失血反应。
             object.__setattr__(player, "current_hp", 0)
             player.depart_battle("还债")
             res.setdefault("applied", []).append(
-                f"{player.name}被祭坛嚼碎：属性点余额{self.state.attribute_points}触及动态还债线-{10 + peak}")
+                f"{player.name}被祭坛嚼碎：属性点余额{self.state.attribute_points}跌破负债上限-{debt_limit}")
             res["debt_result"] = {"entity": player.name, "balance": self.state.attribute_points,
-                                  "threshold": 10 + peak, "triggered": True}
+                                  "threshold": debt_limit, "triggered": True}
         if is_reject:
             # DM 裁定 2026-09-10（用户）：事件选拒绝选项后获得残韵——
             # 「用其他道纹解决」怪物墙：放弃事件收益换构筑深度，而非数值对撞。

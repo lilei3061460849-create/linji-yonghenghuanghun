@@ -185,15 +185,16 @@ def test_effect_flow_rejects_unknown_target_word():
 
 
 def test_effect_flow_loop_marker():
-    """循环标记产出 LoopStep：控制流归执行器，不再预展开。"""
+    """第三批§2：无限循环合法——无次数「→循环」产 LoopStep(max_iterations=None)，
+    由执行器按规则循环到资源不足/步骤失败/施法者命零（工程安全阀除外）。"""
     steps, loop = parse_effect_flow("发动连击X于攻击者→循环直到法力耗尽", KNOWN)
     assert loop is True
     assert steps == [LoopStep(body=(ActionStep("连击", "attacker"),), max_iterations=None)]
 
     steps2, loop2 = parse_effect_flow("发动再生X于自身→发动连击X于攻击者→循环", KNOWN)
     assert loop2 is True
-    assert steps2 == [LoopStep(body=(ActionStep("再生", "self"),
-                                     ActionStep("连击", "attacker")), max_iterations=None)]
+    assert steps2 == [LoopStep(body=(ActionStep("再生", "self"), ActionStep("连击", "attacker")),
+                                max_iterations=None)]
 
 
 def test_effect_flow_fixed_count_loop():
@@ -253,7 +254,9 @@ def test_blood_splash_uses_mana_branch_before_loop():
     )
     parsed = parse_spell_definition("失去生命后", flow, KNOWN)
     assert parsed.loop is True
+    # 第三批§2：无次数「→循环」产无限 LoopStep，循环体即条件分支本身
     assert len(parsed.steps) == 1 and isinstance(parsed.steps[0], LoopStep)
+    assert parsed.steps[0].max_iterations is None
     branch = parsed.steps[0].body[0]
     assert isinstance(branch, IfStep)
     assert [step.daowen for step in branch.then_steps] == ["再生", "杀伐", "聚能"]
@@ -264,6 +267,7 @@ def test_effect_flow_mixed_branch_and_plain_steps():
     steps, loop = parse_effect_flow(
         "发动庇护X于自身→若目标 拥有 飞行 则 发动坠落X于目标→发动杀伐X于攻击者→循环", KNOWN)
     assert loop is True
+    # 第三批§2：无次数「→循环」产无限 LoopStep，循环体含三步
     assert len(steps) == 1 and isinstance(steps[0], LoopStep)
     body = steps[0].body
     assert len(body) == 3

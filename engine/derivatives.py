@@ -1,13 +1,13 @@
-"""普通后天道纹（原衍生池 10 牌）的单途径汇率与计算接口，以及自定义衍生索引。
+"""普通后天道纹（原衍生池 9 牌）的单途径汇率与计算接口，以及自定义衍生索引。
 
-2026-12-21 用户裁定：连击、虚耗、断脉、买命、冲击、呼唤、燃命、折年、疯长、自愈
-这 10 张牌改为**普通后天道纹**（不再属于衍生类别）：
+2026-12-21 用户裁定：连击、断脉、买命、冲击、呼唤、燃命、折年、疯长、自愈
+这 9 张牌改为**普通后天道纹**（不再属于衍生类别；第2批后【虚耗】删除，普通后天池 10→9）：
 - 存放在角色的 ``dao_wen`` 中、各占 1 张死者之页；
 - 通过普通 ``use_daowen`` 按原有费用与原有效果发动；
 - 不再进入静态衍生发现池（``pool_of`` 只列自定义衍生）；
 - 具体后天获取途径／双向关系网边集按用户后续给出的边表原话接入（不自行补位）。
 
-本模块保留这 10 张牌的 ``DerivativeSpec`` 与 ``calculation``／``calculator_for``
+本模块保留这 9 张牌的 ``DerivativeSpec`` 与 ``calculation``／``calculator_for``
 公式实现，作为唯一计算事实源供 ``DaoWenEngine`` 注册与呼唤造物结算复用。
 同时，自定义资源系统（``custom_resources.py``）动态声明的衍生道纹仍登记在
 ``_CUSTOM_DERIVATIVE_PARENTS`` 中——``is_derivative(name)`` **只**对这些动态
@@ -100,13 +100,9 @@ DERIVATIVE_SPECS: tuple[DerivativeSpec, ...] = (
                    "支付：生命2X", "选择[目标]X次，每次对其造成1点伤害。",
                    "杀伐池里唯一的低伤多段：单次 1 点，格挡按段结算。"
                    "费率 2生命:1伤害，写成最简比（原 10:5）。", 1),
-    DerivativeSpec("虚耗", "杀伐", "法限", 1, "damage",
-                   "支付：法限X", _SHAFA_DAMAGE,
-                   "原「法力通道」改收法限：法力已是母本杀伐的途径。"
-                   "法限库存极薄（初始 3），所以 1 点法限换 12 点伤害（1:12 已是最简比）。", 12),
-    DerivativeSpec("断脉", "杀伐", "血限", 1, "ignore_shield",
-                   "支付：血限X", "对[目标]造成X点伤害，无视格挡。",
-                   "单段伤害但无视格挡：换形态不换总量。费率 1:1（原 5:5）。", 1),
+    DerivativeSpec("断脉", "杀伐", "属性点", 1, "ignore_shield",
+                   "支付：属性点X", "对[目标]造成6X点伤害，无视格挡。",
+                   "第2批§5：改收属性点X，单段6X伤害无视格挡。", 6),
     DerivativeSpec("买命", "杀伐", "属性点", 1, "life_loss",
                    "支付：属性点X", "使[目标]直接失去X点生命。",
                    "属性点是全池唯一的局外资源；直接失去生命不吃格挡。费率 1:1（原 5:5）。", 1),
@@ -114,29 +110,28 @@ DERIVATIVE_SPECS: tuple[DerivativeSpec, ...] = (
                    "支付：法力X", _SHAFA_OTHERS,
                    "代价是法力X（不是速度）。除目标外所有角色失去生命；"
                    "把[目标]选成自己就是「敌方与友方全体失血、你不失血」。", 5),
-    DerivativeSpec("呼唤", "召唤", "", 0, "summon", "", "创造 X 个1/6造物为你而战。",
+    DerivativeSpec("呼唤", "召唤", "法力", 1, "summon", "支付：法力X", "创造 X 个1/6造物为你而战。",
                    "每个造物法限1、血限6，X决定数量。"),
     # 聚能：基础收益由支付2X次出手取得；衍生收益保持固定倍率。
     DerivativeSpec("燃命", "聚能", "生命", 4, "mana_gain",
                    "支付：生命4X", _JUNENG_GAIN,
                    "生命通道：生命4X换X法力（4:1 最简比）固定不抬；母本再生现为 X²，X=4 时与再生4的法力/生命收支相抵。"),
-    DerivativeSpec("折年", "聚能", "血限", 1, "mana_gain",
-                   "支付：血限X", _JUNENG_GAIN,
-                   "血限通道：费率 1:1（原 2:2 约成最简比，效率不变，门槛减半）。"),
+    DerivativeSpec("折年", "聚能", "属性点", 1, "mana_gain",
+                   "支付：属性点X", "你获得6X点法力。",
+                   "第2批§5：改收属性点X，换6X法力（6:1）。", 6),
     # 再生：母本只留【法力X】一条途径。
-    DerivativeSpec("疯长", "再生", "法限", 1, "growth_heal",
-                   "支付：法限X", "为[目标]回复8X点生命；这一发计入本场累计治疗量时按双倍记。",
-                   "固定线性产出 8X（母本再生为 X²），代价是同样的回复量按双倍压进【癌变】线——"
-                   "**疯长是真的疯长**，回得猛、也更快把自己推到癌变。收法限：法限是极稀缺刻度。", 8),
-    DerivativeSpec("自愈", "再生", "血限", 1, "self_heal",
-                   "支付：血限X", "你回复6X点生命。",
-                   "只能治自己（适用面受限），换取固定 6X 线性回复；母本再生为 X²，此处以血限X支付。", 6),
+    DerivativeSpec("疯长", "再生", "属性点", 1, "growth_heal",
+                   "支付：属性点X", "为[目标]回复4X点生命；这一发计入本场累计治疗量时按双倍记。",
+                   "第2批§5：改收属性点X，固定回复4X（双倍癌变记账不变）。", 4),
+    DerivativeSpec("自愈", "再生", "属性点", 1, "self_heal",
+                   "支付：属性点X", "你回复36X点生命。",
+                   "第2批§5：改收属性点X，只能治自己，固定回复36X。", 36),
 )
 
 BY_NAME: dict[str, DerivativeSpec] = {spec.name: spec for spec in DERIVATIVE_SPECS}
-# 原衍生池的 10 张普通后天牌名集合（不是衍生分类；供注册与文档引用）。
+# 原衍生池的 9 张普通后天牌名集合（不是衍生分类；供注册与文档引用）。
 DERIVED_DAOWEN: frozenset[str] = frozenset(BY_NAME)
-# 历史规格表中的母本参考名（仅作原 10 牌费用/领域资料参考，不代表它们是衍生类别或衍生池母本）。
+# 历史规格表中的母本参考名（仅作原 9 牌费用/领域资料参考，不代表它们是衍生类别或衍生池母本）。
 DERIVATIVE_PARENTS: tuple[str, ...] = tuple(dict.fromkeys(spec.parent for spec in DERIVATIVE_SPECS))
 
 # 运行期自定义衍生道纹：名称 → 所选非衍生母本。声明由 custom_resources 管理，
@@ -162,7 +157,7 @@ def unregister_custom_derivative(name: str) -> None:
 # 「最接近的现役条目」落地：竭伐→连击、伪伐→买命。
 DERIVATIVE_ALIASES: dict[str, str] = {
     "分裂": "呼唤",
-    "连珠": "虚耗",
+    "连珠": "连击",  # 第2批§5 删【虚耗】后旧名按「最接近现役条目」落【连击】
     "血伐": "断脉",
     "竭伐": "连击",
     "碎伐": "买命",
@@ -264,12 +259,20 @@ def calculation(name: str, x: int, target=None) -> dict:
     if spec.effect_kind == "summon":
         if type(x) is not int or x < 0:
             raise ValueError(f"{name}X必须是非负整数")
-        return {
+        calc = {
             "dao_wen": name, "x": x,
             "summon_creations": spec.effect_amount(x),
             "creation_mana_limit": 1, "creation_blood_limit": 6,
             "summary": spec.effect_text.replace("X", str(x)),
         }
+        if spec.cost_kind:
+            # Q04：呼唤按条文「支付：法力X」结算（与正文:300一致）。
+            cost_type, cost_key = _COST_FIELDS[spec.cost_kind]
+            calc["cost_type"] = cost_type
+            calc[cost_key] = spec.rate * x
+            calc["summary"] = (f"{spec.cost_text.replace('X', str(x))}。"
+                               f"{calc['summary']}")
+        return calc
     cost_type, cost_key = _COST_FIELDS[spec.cost_kind]
     amount = spec.rate * x
     target_name = target.name if target is not None else "未选定目标"

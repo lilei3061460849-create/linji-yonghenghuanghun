@@ -113,10 +113,10 @@ def test_xijie_steals_from_huifeng_damage(tmp_path):
     e.combat._remember_huifeng_target(p, "enemy:0")
     p.current_mana = 5
     p.spend_mana(2)
-    # 2026-12-12 批次一：回锋刀每次当前法力变化固定 5 伤。
-    assert m.current_hp == hp - 5
-    assert e.state.attribute_points == 5
-    assert m.attribute_points == 15
+    # 第2批§2：回锋刀每次当前法力变化以阴阳2造成4伤。
+    assert m.current_hp == hp - 4
+    assert e.state.attribute_points == 4
+    assert m.attribute_points == 16
 
 
 def test_xijie_absent_does_not_steal_from_huifeng(tmp_path):
@@ -146,6 +146,7 @@ def test_jiaohhei_on_bleed_death(tmp_path):
     p.current_mana = 0
     m.current_hp = 3
     e.combat._pay_bleed_cost(m, 5)
+    e.combat.round_start()  # 第2批§2乙：普通归零延迟一拍（发丝随之结算）
     assert not m.is_alive
     assert p.current_mana == 2
 
@@ -159,6 +160,7 @@ def test_jiaohhei_sealed_does_not_trigger(tmp_path):
     e.state.sealed_relics["焦黑发丝"] = 2
     p.current_mana = 0
     e.combat._apply_hostile_damage(m, m.current_hp + 10, source=p)
+    e.combat.round_start()  # 第2批§2乙：延迟一拍后封印期不触发
     assert not m.is_alive
     assert p.current_mana == 0
 
@@ -192,6 +194,7 @@ def test_jiaohhei_on_qianjingjia_reflect(tmp_path):
         "timing": "monster_action", "source": "普通攻击", "source_type": "attack",
         "actor": m, "target": p, "mechanic": "damage", "subtype": "attack",
         "amount": 10, "tags": {"attack"}})
+    e.combat.round_start()  # 第2批§2乙：反噬归零延迟一拍（发丝随之结算）
     assert not m.is_alive
     assert p.current_mana == 2
 
@@ -300,8 +303,8 @@ def test_baisu_gear_doubles_mana_gain_not_speed(tmp_path):
     begin_battle(e)
     p = e.state.player
     e.state.relics.append(Relic("倍速齿轮", ""))
+    p.mana_limit = max(p.mana_limit, 10)  # 第三批§2同步口径：先设上限再设当前值
     p.current_mana = 0
-    p.mana_limit = max(p.mana_limit, 10)
     assert p.gain_mana(2) == 4, "齿轮使实际获得的法力翻倍"
 
 

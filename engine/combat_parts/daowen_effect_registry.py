@@ -97,6 +97,11 @@ def apply_yinyang_effect(
         for per_hit in values:
             if not hit_target.is_alive or not target_effect_allowed(hit_target):
                 break
+            # 施法者中途死亡/离场（如千荆甲反噬，第2批§3扩到道纹伤害）→剩余命中作废，
+            # 优雅停手而非抛错回滚整次行动（含已落地命中）。
+            if not caster.is_alive or getattr(caster, "is_departed", False):
+                trigger_stopped = True
+                break
             landed += 1
             raw_total += per_hit
             # 阴阳X击＝X次选中；0伤击也消耗一次庇护。
@@ -115,6 +120,14 @@ def apply_yinyang_effect(
                         "reaction_logs": [],
                     })
                     continue
+                if selection.get("blocked_by") == "actor_unavailable":
+                    # 施法者已离场（多半被反噬打死）：停手，不回滚整次行动。
+                    trigger_stopped = True
+                    hit_reductions.append({
+                        "hit": landed, "caster_unavailable": True,
+                        "reaction_logs": [],
+                    })
+                    break
                 raise ValueError(f"{hit_target.name}当前不可被选中")
             damage = combat._apply_hostile_damage(
                 hit_target, per_hit, source=caster,

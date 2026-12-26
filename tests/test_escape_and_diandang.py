@@ -2,7 +2,7 @@
 pytest 风格测试 - 【传送】（原脱离道纹【逃离】机制现由【传送】承载）+ 【典当】+【逼债】删除。
 
 2026-12-21 用户裁定：逃离改名为先天【传送】，且【传送】不在出生牌中（出生只自带【阴阳】）。
-支付法力X 获得X层脱离进度，层数达门槛时立刻脱离本场战斗；最终死斗/【不离】不可脱离。
+支付法力X 获得X层脱离进度，层数达门槛时立刻脱离本场战斗；【不离】生效时不可脱离。
 典当X（罪孽专属，顶替逼债的闭环格）：代价失忆2X；从典当15池发现道纹（轮回者逐组3选1领取）。
 
 运行方式：
@@ -121,7 +121,7 @@ def test_escape_uses_highest_enemy_mana_limit_and_keeps_layers_until_threshold()
     assert player.escape_layers == 2                    # 未达门槛：保留
     assert engine.state.phase == "in_combat" and engine.state.enemies
 
-    engine.state.duel_turn = "player_side"              # 交替出手：交回优先权再发动
+    engine.state.turn_side = "player_side"              # 交替出手：交回优先权再发动
     player.actions_used_this_round = 0                  # 新的一回合
     r2 = _escape(engine, x=3)                           # 2+3=5 ≥ 5 → 脱离
     assert r2["success"], r2
@@ -158,8 +158,8 @@ def test_enemy_side_escape_only_removes_that_unit():
     assert enemy.departure_reason == "逃离"
 
 
-def test_escape_rejected_before_payment_by_buli_and_final_duel():
-    """错误输入：【不离】/最终死斗下不能在支付前发动——不扣法力、不加层数。"""
+def test_escape_rejected_before_payment_by_buli():
+    """错误输入：【不离】生效时不能在支付前发动——不扣法力、不加层数。"""
     engine = _new_engine("buli")
     player = engine.state.player
     _start_with_enemy(engine, Entity(name="拦路怪", entity_type="怪物",
@@ -170,14 +170,6 @@ def test_escape_rejected_before_payment_by_buli_and_final_duel():
     assert r["success"] is False and "不离" in r["error"]
     assert player.current_mana == mana_before and player.escape_layers == 0
 
-    engine.state.relics = []
-    engine.state.in_final_duel = True
-    player.actions_used_this_round = 0
-    engine.state.duel_turn = "player_side"
-    r2 = _escape(engine, x=1)
-    assert r2["success"] is False and "死斗" in r2["error"]
-    assert player.current_mana == mana_before and player.escape_layers == 0
-    engine.state.in_final_duel = False
 
 
 def test_escape_undeploys_employees_and_resets_retreat_marks():

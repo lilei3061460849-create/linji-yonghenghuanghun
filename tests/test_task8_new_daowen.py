@@ -57,11 +57,12 @@ class TestStructure20261108:
         names = set(DaoWenEngine.list_all())
         # 2026-11-09 衍生改名并删除【竭伐】/【伪伐】，增加【冲击】；
         # 2026-12-21：在85基础上，封印→穿梭、逃离→传送（仍87-2+2），新增【格挡】【看破】→ 87。
-        assert len(names) == 87
+        # 第2批§5：删【虚耗】（普通后天池10→9）→ 86。
+        assert len(names) == 86
         assert {"铸盾", "看破", "穿梭", "传送"} <= names
         assert "格挡" not in names  # 格挡道纹已改名【铸盾】（状态名保留格挡）
         assert "封印" not in names and "逃离" not in names
-        for n in ("脆弱", "连击", "虚耗", "断脉", "买命", "冲击",
+        for n in ("脆弱", "连击", "断脉", "买命", "冲击",
                   "燃命", "折年"):
             assert n in names
         for n in ("血伐", "竭伐", "碎伐", "伪伐", "燃血", "折寿", "疾贷", "搏命", "舍力", "连珠",
@@ -238,8 +239,8 @@ class TestEternalNightNew:
     def test_yongsheng_turns_damage_into_heal(self):
         ge, ce, player = _player_with("永生")
         enemy = monster(ge, ["杀伐"])
-        enemy.current_hp = 60
         enemy.blood_limit = 100
+        enemy.current_hp = 60
         cast(ce, player, "永生", 2, target=enemy)
         ce._apply_hostile_damage(enemy, 10, source=player)
         assert enemy.current_hp == 70
