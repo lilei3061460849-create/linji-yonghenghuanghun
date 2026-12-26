@@ -313,8 +313,8 @@ def test_flight_rule_line_matches_the_engine():
     最新裁定：飞行支付冷却X，保留非飞行者无法选择飞行者为[目标]。
     """
     rules = Path("规则正文.md").read_text(encoding="utf-8")
-    section = rules.split("### 战斗行动", 1)[1].split("\n### ", 1)[0]
-    assert "飞行X：支付：冷却X。非飞行者无法把飞行者选为[目标]，持续X。" in section
+    # D03–D07 合并重复条文后，飞行仅保留通用道纹（续）一处。
+    assert "飞行X（支付：冷却X：非飞行者无法把飞行者选为[目标]，持续X）" in rules
     assert "飞行" in DaoWenEngine._registry
 
     engine = _engine("flight_targeting")
