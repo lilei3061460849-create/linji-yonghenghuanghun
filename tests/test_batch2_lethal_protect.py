@@ -185,6 +185,27 @@ def test_minghun_cancer_transfer():
     assert not fr.is_alive
 
 
+def test_minghun_mediocrity_transfer_and_nonlethal_no_transfer():
+    e = _setup()
+    p = e.state.player
+    fr = Entity(name="友", entity_type="朋友", blood_limit=30, current_hp=30)
+    e.state.friends.append(fr)
+    e.state.relics.append(Relic(name="冥婚契约", effect=""))
+    e.state.minghun_pairs = {p.runtime_id: fr.runtime_id,
+                             fr.runtime_id: p.runtime_id}
+    ctx = make_context(timing="battle", source="凡庸测试", source_type="mechanic",
+                       actor=p, target=p, mechanic="mediocrity", subtype="mediocrity")
+    # 非致死情形（生命>0）：不转接
+    p.current_hp = 10
+    assert e.combat._check_hp_zero_death(p, ctx=ctx) is False
+    assert fr.is_alive and fr.current_hp == 30
+    # 致死的特殊事件：由配对另一方承受
+    p.current_hp = 0
+    e.combat._check_hp_zero_death(p, ctx=ctx)
+    assert p.is_alive and p.current_hp == 1
+    assert not fr.is_alive
+
+
 def test_minghun_declaration_requires_holder():
     e = _setup(phase="pre_battle")
     p = e.state.player
