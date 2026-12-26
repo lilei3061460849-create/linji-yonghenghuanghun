@@ -145,13 +145,14 @@ def test_structured_numbers_agree_with_rule_lines():
         if "durability_ratio" not in entry:
             continue
         joined = "".join(entry["rule_lines"])
-        # 第2批§2：固定伤害条文只写「以阴阳X造成伤害」（X²=最近平方后的总和），原「造成N点伤害」亦可。
+        # 第2批§2：固定伤害条文只写「以阴阳X造成伤害」一种形式（不写总和N）。
         import math as _math
         _x = _math.isqrt(entry['damage_per_durability'])
         assert _x * _x == entry['damage_per_durability']
-        assert (f"造成{entry['damage_per_durability']}点伤害" in joined
-                or f"以阴阳{_x}造成伤害" in joined), \
+        assert f"以阴阳{_x}造成伤害" in joined, \
             f"{entry['name']} 的 rule_lines 与 damage_per_durability 不一致"
+        assert f"造成{entry['damage_per_durability']}点伤害" not in joined, \
+            f"{entry['name']} 的 rule_lines 不得写总和N形式"
         assert f"获得{entry['shield_per_durability']}点格挡" in joined, \
             f"{entry['name']} 的 rule_lines 与 shield_per_durability 不一致"
         pct = round(entry["durability_ratio"] * 100)

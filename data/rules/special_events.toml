@@ -42,7 +42,7 @@ order = 4
 # ---- 结构化数值：引擎直接读，行为由这些字段决定 ----
 durability_ratio = 0.05        # 耐久上限 = ceil(初始[血限] × 本系数)，初始取[战始]快照
 durability_min = 1             # 耐久下限（血限过低时保底 1）
-damage_per_durability = 16     # 每消耗1点耐久：对1个[目标]以阴阳4造成的伤害（总和16）
+damage_per_durability = 16     # 每消耗1点耐久：对1个[目标]以阴阳4造成伤害（只写阴阳X，数值字段仍为总和16）
 shield_per_durability = 20     # 每消耗1点耐久：自身获得的格挡
 # 触发条件怎么判定（给人/AI 读的说明，引擎不使用本字段）
 threshold = 2
