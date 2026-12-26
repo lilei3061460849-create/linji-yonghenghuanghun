@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-from tests.attack_support import resolve_attack as resolve_player_attack, ensure_innate
+from tests.attack_support import resolve_yinyang as resolve_player_attack, ensure_innate
 from engine.api import GameEngine
 from engine.consumables import make_wing_item
 from engine.daowen import DaoWenEngine

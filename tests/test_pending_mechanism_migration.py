@@ -140,10 +140,11 @@ def test_no_skin_still_consumes_stale_pending_reward():
 @pytest.mark.parametrize("amount", [0, 1, 17])
 @pytest.mark.parametrize("damage_type", ["普通", "代价"])
 def test_dragon_multiplier_reference_and_no_incoming_double(target_type, amount, damage_type):
+    # 第2批Q14：龙族血脉对非怪物翻倍已删——乘区与承伤侧均原值（斩杀走落地后管线）。
     state, combat, player = arena(["龙族血脉"])
     target = state.enemies[0]
     target.entity_type = target_type
-    expected = amount * 2 if target_type != "怪物" and damage_type != "代价" else amount
+    expected = amount
     manager = combat.hook_manager
     result = manager.apply_multiplier_adjust(target, amount, damage_type, player, state)
     assert result == expected
@@ -177,7 +178,9 @@ def test_migrated_paths_are_unique():
         assert marker not in source
     assert "class DragonBloodlineMultiplierHook" not in (root / "engine/combat_hooks.py").read_text()
     names = ["赤族诅咒", "血族血脉·回终", "皮衣·获得格挡", "皮衣·记录",
-             "防弹插板", "龙族血脉·乘区"]
+             "防弹插板"]
     assert all(MECHANISMS.get(name) is not None for name in names)
     # 2026-10-13：【三相残韵盘·战终】随遗物删除，必须已注销。
     assert MECHANISMS.get("三相残韵盘·战终") is None
+    # 第2批Q14：【龙族血脉·乘区】随对非怪物翻倍删除一并注销。
+    assert MECHANISMS.get("龙族血脉·乘区") is None

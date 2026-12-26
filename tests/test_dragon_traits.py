@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-from tests.attack_support import resolve_attack as resolve_player_attack
+from tests.attack_support import deal_damage, resolve_yinyang as resolve_player_attack
 from engine.api import GameEngine
 from engine.models import Entity, DaoWen, DaoWenInstance
 from tests.monster_phase_support import resolve_monster_phase
@@ -107,7 +107,7 @@ def test_unlock_dragon_trait_requires_12_points_and_rejects_duplicates():
 # ========================================================================
 
 def test_dragon_bloodline_instakills_monsters_and_doubles_nonmonster_damage():
-    """正常路径：对怪物造成伤害后直接命零；对非怪物造成伤害翻倍"""
+    """正常路径（第2批Q14）：对怪物造成伤害后直接命零；对非怪物不再翻倍"""
     engine = _new_engine(dbsuffix="bloodline")
     player = engine.state.player
     _with_heart(engine)
@@ -127,9 +127,10 @@ def test_dragon_bloodline_instakills_monsters_and_doubles_nonmonster_damage():
     assert monster.is_alive is False, "怪物应被直接命零"
 
     non_monster = Entity(name="敌方轮回者", entity_type="轮回者", blood_limit=100, current_hp=100)
-    player.current_mana = 5   # 上一击【阴阳】X=1 耗了 1 法力，钉回法力 5 再验翻倍
-    dmg = engine.combat.resolve_attack(player, non_monster, allocated_damage=5)
-    assert dmg["damage_dealt"] == 10, "龙族利爪翻倍：当前法力5×2"
+    engine.state.enemies.append(non_monster)
+    engine.state.enemies.remove(monster)
+    dmg = deal_damage(engine.combat, player, non_monster, 5)
+    assert dmg["damage_dealt"] == 5, "第2批Q14：龙族血脉对非怪物不再翻倍"
 
 
 def test_dragon_bloodline_execute_does_not_emit_a_second_life_loss():
@@ -192,14 +193,7 @@ def test_dragon_might_monsters_always_target_player():
 # ========================================================================
 
 def test_dragon_claw_doubles_attack_power():
-    """正常路径（改版）：攻击力 = 当前法力×2。
-
-    旧版「初始3点攻击次数与1点攻击力；每完成一次行动后，攻击次数+1、攻击力+2」
-    写的是遗留字段 attack_count / attack_power。属性模型统一后
-    （攻击力=当前法力、攻击次数=当前速度），而 models.py 的写穿对轮回者不生效，
-    旧效果**对轮回者完全无效**——实测遗留字段 6→7 / 20→22，真实攻次与攻力恒定
-    6 / 20。故改为被动倍率，走状态层。
-    """
+    """正常路径（第2批Q14）：造成的伤害翻倍（与当前法力无关）。"""
     engine = _new_engine(dbsuffix="claw")
     player = engine.state.player
     _with_heart(engine)
@@ -208,9 +202,12 @@ def test_dragon_claw_doubles_attack_power():
     engine.execute_action("battle_start", {})
     assert player.has_status("龙族利爪"), "战始应挂上【龙族利爪】状态"
 
-    # 攻击面板已退役：龙族利爪改为伤害增减域里的 set(当前法力×2)，字段不复存在。
-    player.current_mana = 10
+    # 攻击面板已退役：造成的伤害直接翻倍，字段不复存在；与当前法力无关。
+    player.current_mana = 3
     assert not hasattr(player, "effective_attack_power")
+    target = engine.state.enemies[0]
+    dealt = deal_damage(engine.combat, player, target, 5)
+    assert dealt["damage_dealt"] == 10, "龙族利爪：5点伤害翻倍为10（法力3也不影响）"
     bare = _new_engine(dbsuffix="clawbare")
     bare.state.player.current_mana = 10
     assert not hasattr(bare.state.player, "effective_attack_power")
@@ -273,7 +270,7 @@ def test_dragon_body_passively_caps_single_hit_at_10():
                    )
     engine.state.enemies.append(heavy)
     hp_before = player.current_hp
-    result = engine.combat.resolve_attack(heavy, player, allocated_damage=50)
+    result = deal_damage(engine.combat, heavy, player, 50)
     assert result["damage_dealt"] == 10
     assert player.current_hp == hp_before - 10
 
@@ -292,7 +289,7 @@ def test_dragon_body_boundary_leaves_small_hits_untouched():
                    )
     engine.state.enemies.append(light)
     hp_before = player.current_hp
-    result = engine.combat.resolve_attack(light, player, allocated_damage=7)
+    result = deal_damage(engine.combat, light, player, 7)
     assert result["damage_dealt"] == 7
     assert player.current_hp == hp_before - 7
 

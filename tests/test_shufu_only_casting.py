@@ -35,10 +35,10 @@ def _bind(target):
 
 
 def test_shufu_does_not_create_a_dodge_exception():
+    # 第2批§3：旧攻击入口已删除，不存在为束缚开闪避例外的入口。
     engine, player, target = _engine()
     _bind(target)
-    with pytest.raises(TypeError, match="dodge"):
-        engine.combat.resolve_attack(player, target, hit_index=0, dodge=True)
+    assert not hasattr(engine.combat, "resolve" + "_attack")
 
 
 

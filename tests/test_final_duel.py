@@ -33,7 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-from tests.attack_support import resolve_attack as resolve_player_attack, arm_attacker
+from tests.attack_support import deal_damage, resolve_yinyang as resolve_player_attack, arm_attacker
 from tests.setup_support import begin_round, hand_priority_to_player, hand_priority_to_enemy
 from engine.api import GameEngine
 from engine.models import Entity, DaoWen, DaoWenInstance, StatusEffect
@@ -760,11 +760,11 @@ def test_duel_round_end_clears_nobody_mana():
 
 
 def test_duel_opponent_dragon_bloodline_doubles_vs_challenger():
-    """正常：对手持龙族血脉，打挑战者（非怪物）伤害翻倍；挑战者自己没有则不翻。"""
+    """正常（第2批Q14）：对手持龙族血脉，打挑战者（非怪物）不再翻倍。"""
     path = "data/test_duel_opp_bloodline.json"
     _cleanup(path)
     sealed = _new_candidate("oppbl_sealed", path,  name="封存者")
-    sealed.state.grant_relic("龙族血脉", "对非怪物翻倍", tag="龙族")
+    sealed.state.grant_relic("龙族血脉", "对怪物造成伤害后直接命零", tag="龙族")
     _finish_battle_7(sealed)
     challenger = _new_candidate("oppbl_challenger", path,  name="挑战者")
     _finish_battle_7(challenger)
@@ -772,12 +772,11 @@ def test_duel_opponent_dragon_bloodline_doubles_vs_challenger():
     player = challenger.state.player
     assert challenger.state.side_has(opp, "龙族血脉")
     assert not challenger.state.side_has(player, "龙族血脉")
-    # Issue #150 P3：攻击面板与「攻击力=当前法力」推导均已退役——
-    # resolve_attack 只接受显式 allocated_damage，乘区（×2）在伤害管线里生效。
-    dmg = challenger.combat.resolve_attack(opp, player, allocated_damage=5)
-    assert dmg["damage_dealt"] == 10, "龙族血脉对轮回者翻倍：5×2"
-    dmg2 = challenger.combat.resolve_attack(player, opp, allocated_damage=5)
-    assert dmg2["damage_dealt"] == 5, "无龙族血脉不翻倍"
+    # 第2批Q14：龙族血脉对非怪物不再翻倍，双方均为原值。
+    dmg = deal_damage(challenger.combat, opp, player, 5)
+    assert dmg["damage_dealt"] == 5, "Q14：对轮回者不翻倍"
+    dmg2 = deal_damage(challenger.combat, player, opp, 5)
+    assert dmg2["damage_dealt"] == 5, "无龙族血脉也不翻倍"
     _cleanup(path)
 
 

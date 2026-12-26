@@ -39,16 +39,12 @@ def test_active_relic_obeys_final_duel_priority_gate():
 def test_attack_resolver_rejects_retired_defense_and_hit_flags():
     engine, player, opponent = _engine()
 
-    for method in (engine.combat.calculate_attack_damage,
-                   engine.combat.resolve_attack,
-                   engine.combat._resolve_attack_impl):
-        assert "is_must_hit" not in inspect.signature(method).parameters
+    # 第2批§3：旧攻击入口/_impl 已删除，必中/招架旗标无处安放。
+    assert not hasattr(engine.combat, "resolve" + "_attack")
+    assert not hasattr(engine.combat, "_resolve" + "_attack_impl")
+    assert "is_must_hit" not in inspect.signature(
+        engine.combat.calculate_attack_damage).parameters
     assert "is_must_hit" not in engine.combat.calculate_attack_damage(player, opponent)
-
-    with pytest.raises(TypeError):
-        engine.combat.resolve_attack(player, opponent, parry=True)
-    with pytest.raises(TypeError):
-        engine.combat.resolve_attack(player, opponent, is_must_hit=True)
 
 
 def test_direct_damage_type_classification_is_retained():

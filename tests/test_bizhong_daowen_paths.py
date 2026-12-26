@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine  # noqa: E402
 from engine.models import DaoWen, DaoWenInstance, Entity, StatusEffect  # noqa: E402
 from tests.monster_phase_support import resolve_monster_phase  # noqa: E402
+from tests.attack_support import deal_damage  # noqa: E402
 from tests.setup_support import finish_initial_daowen  # noqa: E402
 
 
@@ -105,7 +106,7 @@ def test_bizhong_blocks_out_of_turn_daowen_only():
     assert e.combat.out_of_turn_daowen_blocked(m) is True
 
 
-def test_bizhong_does_not_penetrate_shelter_on_attack():
+def test_bizhong_does_not_penetrate_shelter_on_damage():
     """必中不穿透庇护（裁定保持）。"""
     e = _engine("no_penetrate_shelter")
     p = e.state.player
@@ -115,7 +116,7 @@ def test_bizhong_does_not_penetrate_shelter_on_attack():
     p.add_status(StatusEffect(name="必中", value=2, remaining_rounds=2, source="test"))
     hp0 = m.current_hp
 
-    hit = e.combat.resolve_attack(p, m, allocated_damage=9)
+    hit = deal_damage(e.combat, p, m, 9)
 
     assert m.current_hp == hp0, hit
     assert not any(s.name == "庇护" for s in m.status_effects)

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from engine.api import GameEngine
 from engine.models import Entity
-from tests.attack_support import resolve_attack
+from tests.attack_support import resolve_yinyang
 from tests.setup_support import begin_round, finish_initial_daowen
 
 
@@ -107,7 +107,7 @@ def test_spent_actions_are_not_carried_again(tmp_path):
     assert engine.combat.single_round_action_count(player) == 2
     _player_turn(engine, monster)
     player.current_mana = 20
-    result = resolve_attack(engine, player.name, [], arm=False)
+    result = resolve_yinyang(engine, player.name, [], arm=False)
     assert result.get("success"), result
     assert player.actions_used_this_round == 1
 

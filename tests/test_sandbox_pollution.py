@@ -85,11 +85,11 @@ def test_preview_leaves_whole_engine_unchanged(engine, action, params):
 
 
 def test_preview_sequence_two_phase_leaves_no_trace(engine):
-    """两段动作（prepare_attack → resolve_attack）整串预演同样零污染。"""
+    """两段动作（prepare_attack → legacy_attack）整串预演同样零污染。"""
     before = snapshot_runtime_state(engine)
     ActionPreview(engine).preview_sequence([
         ("prepare_attack", {}),
-        ("resolve_attack", lambda prev: {
+        ("legacy_attack", lambda prev: {
             "token": (prev.get("result") or {}).get("token"),
             "target": "赌鬼",
         }),

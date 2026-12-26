@@ -99,10 +99,10 @@ def extract_hit_facts(
     actor_side: str,
     target_side: str,
 ) -> list[dict]:
-    """从 attack 一击(resolve_attack 的 hit / resolve_monster_phase 的 detail)提取公开事实。
+    """从一击伤害明细（resolve_monster_phase 的 detail）提取公开事实。
 
-    兼容两种引擎结果形状：resolve_attack 返回的 hits[i]、resolve_monster_phase
-    返回的 details[i]（字段基本一致，均为扁平 dict，不含execution嵌套）。
+    字段为扁平 dict（damage_dealt/hp_lost/shield_absorbed/target_died），
+    不含 execution 嵌套。
     """
     if not isinstance(detail, dict):
         return []

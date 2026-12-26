@@ -30,6 +30,7 @@ from engine.daowen import DaoWenEngine
 from engine.enums import EffectPolarity
 from engine.mechanisms import MECHANISMS, MechanismHookAdapter
 from engine.models import Entity, GameState, Relic, StatusEffect
+from tests.attack_support import deal_damage
 
 
 def _arena(player_hp: int = 100, enemy_hp: int = 100, enemy_bl: int | None = None):
@@ -345,8 +346,8 @@ def test_f_hook_order_is_explicit_and_unchanged():
     """
     manager = CombatHookManager()
     order = [type(h).__name__ for h in manager.hooks()]
+    # 第2批Q14：龙族血脉乘区已删，不再占位。
     assert order == [
-        "MechanismHookAdapter",  # 龙族血脉乘区（priority 10）
         "MechanismHookAdapter",  # 【加害】迁移后：原 JiahaiHook 位置（priority 20）
         "MechanismHookAdapter",  # 【叠鳞甲】：原 LonglinHook 位置（priority 30）
         "MechanismHookAdapter",  # 【固执】也接入同一伤害相位（priority 40）
@@ -359,7 +360,7 @@ def test_f_hook_order_is_explicit_and_unchanged():
     assert priorities == sorted(priorities)
     adapter_priorities = [h.priority for h in manager.hooks()
                           if isinstance(h, MechanismHookAdapter)]
-    assert adapter_priorities == [10, 20, 30, 40], "加害(20)先于叠鳞甲(30)，固执(40)位于其后"
+    assert adapter_priorities == [20, 30, 40], "加害(20)先于叠鳞甲(30)，固执(40)位于其后"
 
 
 def test_f_jiahai_and_dielinjia_fixed_arithmetic():
@@ -502,11 +503,11 @@ def test_h_full_battle_path_produces_no_legacy_context(tmp_path):
 
     for _ in range(2):
         assert begin_round(engine)["success"]
-        # 攻击流程 API 入口已删 2026-12-09：走战斗层公开入口产生伤害事件
+        # 第2批§3：旧攻击入口已删，走统一伤害入口产生伤害事件
         # （返回逐击结果 dict，无 success 键）。
         foes = [x for x in engine.state.enemies if x.is_alive]
         if foes:
-            hit = engine.combat.resolve_attack(player, foes[0])
+            hit = deal_damage(engine.combat, player, foes[0], 1)
             assert hit["target"] == foes[0].name and "damage_dealt" in hit, hit
         engine.execute_action("use_daowen",
                               {"daowen_name": "杀伐", "x": 2, "target_ref": "enemy:0"})
@@ -611,7 +612,7 @@ def test_i_huoxueyi_rounds_up_on_odd_damage():
 
 
 def test_i_huoxueyi_does_not_trigger_on_daowen_damage():
-    """非攻击伤害（道纹）不触发活血衣。"""
+    """第2批§3新口径：道纹伤害也是伤害，触发活血衣（旧「非攻击不触发」口径已废）。"""
     state, combat, player, enemy = _huoxueyi_arena(player_hp=100)
     healed_before = _total_healed(player)
     combat._apply_hostile_damage(player, 20, source=enemy, ctx={
@@ -619,8 +620,8 @@ def test_i_huoxueyi_does_not_trigger_on_daowen_damage():
         "actor": enemy, "target": player, "mechanic": "damage", "subtype": "daowen",
         "amount": 20, "tags": {"daowen"},
     })
-    assert _total_healed(player) - healed_before == 0
-    assert player.current_hp == 80
+    assert _total_healed(player) - healed_before == 10
+    assert player.current_hp == 90
 
 
 def test_i_huoxueyi_does_not_trigger_without_actual_hp_loss():

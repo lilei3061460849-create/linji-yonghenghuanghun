@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine  # noqa: E402
 from engine.models import DaoWen, DaoWenInstance, Entity, StatusEffect  # noqa: E402
+from tests.attack_support import deal_damage  # noqa: E402
 from tests.setup_support import finish_initial_daowen  # noqa: E402
 
 
@@ -77,7 +78,7 @@ def test_shelter_blocks_hostile_daowen_even_with_bizhong_duration():
 
 
 def test_shelter_blocks_attack_even_with_bizhong_duration():
-    """攻击：庇护挡下该击；必中（持续）不穿透庇护。"""
+    """伤害：庇护挡下该击；必中（持续）不穿透庇护。"""
     e = _engine("shelter_blocks_attack")
     p = e.state.player
     enemy = _add_target(e)
@@ -85,7 +86,7 @@ def test_shelter_blocks_attack_even_with_bizhong_duration():
     p.add_status(StatusEffect(name="必中", value=1, remaining_rounds=2, source="test"))
     hp0 = enemy.current_hp
 
-    hit = e.combat.resolve_attack(p, enemy, allocated_damage=7)
+    hit = deal_damage(e.combat, p, enemy, 7)
 
     assert enemy.current_hp == hp0, hit
     assert not any(s.name == "庇护" for s in enemy.status_effects)

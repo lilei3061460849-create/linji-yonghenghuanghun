@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine  # noqa: E402
 from engine.consumables import make_wing_item  # noqa: E402
 from engine.models import Entity  # noqa: E402
+from tests.attack_support import deal_damage  # noqa: E402
 from tests.setup_support import begin_round, finish_initial_daowen  # noqa: E402
 
 
@@ -66,7 +67,7 @@ def test_blood_wing_lifesteal_heals_equal_to_damage_dealt(tmp_path):
     assert player.has_status("噬血")
     target = _enemy(e)
     before = player.current_hp
-    result = e.combat.resolve_attack(player, target, allocated_damage=5)
+    result = deal_damage(e.combat, player, target, 5)
     assert result["damage_dealt"] > 0
     assert player.current_hp == before + result["damage_dealt"]
 
@@ -78,7 +79,7 @@ def test_blood_wing_lifesteal_boundary_inactive_without_mode(tmp_path):
     player.current_hp = 30
     target = _enemy(e)
     before = player.current_hp
-    e.combat.resolve_attack(player, target)
+    deal_damage(e.combat, player, target, 5)
     assert player.current_hp == before
     assert not player.has_status("噬血")
 
@@ -244,7 +245,8 @@ def test_lifesteal_heal_counts_toward_cancer_threshold(tmp_path):
     e.execute_action("use_relic", {"name": "血翼", "mode": "lifesteal"})
     before = player.total_healed
     target = _enemy(e)
-    dealt = e.combat.resolve_attack(player, target)["damage_dealt"]
+    dealt = deal_damage(e.combat, player, target, 5)["damage_dealt"]
+    assert dealt == 5
     assert player.total_healed == before + dealt
 
 

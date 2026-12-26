@@ -12,6 +12,7 @@ import sys
 
 import pytest
 
+from tests.attack_support import deal_damage
 from tests.setup_support import begin_round, finish_initial_daowen, hand_priority_to_player
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -195,14 +196,14 @@ def test_cost_damage_still_ignores_shield():
     assert t.shield == 50
 
 
-def test_pierce_status_drives_attack_resolution():
-    """正常路径：持有【贯穿】状态的攻击者，其攻击应无视目标格挡"""
+def test_pierce_status_drives_damage_resolution():
+    """正常路径：持有【贯穿】状态的造成伤害者，其伤害应无视目标格挡"""
     from engine.models import StatusEffect
     e = _engine(starter="杀伐", learn=[], region="龙心谷", tmp="/tmp/pierce.db")
     p, m = e.state.player, e.state.enemies[0]
     p.shield = 60
     m.add_status(StatusEffect(name="贯穿", value=1, remaining_rounds=-1, source="test"))
-    r = e.combat.resolve_attack(m, p, allocated_damage=5)
+    r = deal_damage(e.combat, m, p, 5)
     assert r["hp_lost"] > 0, "贯穿攻击应造成实际生命损失"
     assert r["shield_absorbed"] == 0
 

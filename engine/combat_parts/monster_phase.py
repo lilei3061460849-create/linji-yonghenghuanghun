@@ -648,6 +648,11 @@ class MonsterPhaseMixin:
                             "trigger_spell_logs": list(trigger_state["logs"]),
                             "selection_results": [dict(result) for result in selection_results]}
                 if (not event["selected"] and event.get("shelter") is None):
+                    # 行动者中途死亡/离场（如千荆甲反噬，第2批§3）→ 中断返回，不抛错回滚。
+                    if event.get("blocked_by") == "actor_unavailable":
+                        return {"monster": monster.name, "interrupted_by_spell": True,
+                                "trigger_spell_logs": list(trigger_state["logs"]),
+                                "selection_results": [dict(result) for result in selection_results]}
                     raise ValueError(f"{selected_target.name}当前不可被选中")
         elif requires_target and not selection_is_per_hit(effective_name):
             primary_selection = self.resolve_selection(
@@ -659,6 +664,11 @@ class MonsterPhaseMixin:
                         "selection_results": [dict(result) for result in selection_results]}
             if (not primary_selection["selected"]
                     and primary_selection.get("shelter") is None):
+                # 行动者中途死亡/离场（如千荆甲反噬，第2批§3）→ 中断返回，不抛错回滚。
+                if primary_selection.get("blocked_by") == "actor_unavailable":
+                    return {"monster": monster.name, "interrupted_by_spell": True,
+                            "trigger_spell_logs": list(trigger_state["logs"]),
+                            "selection_results": [dict(result) for result in selection_results]}
                 raise ValueError(f"{target.name}当前不可被选中")
 
         trigger_logs = list(trigger_state["logs"])

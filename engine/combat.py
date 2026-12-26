@@ -34,7 +34,7 @@ MEDIOCRITY_ROUNDS = Entity.MEDIOCRITY_ROUNDS
 
 
 # 实现分片：方法体在 engine/combat_parts/*.py，本文件保留门面与核心结算
-# （__init__ / 伤害与数值管线 / resolve_attack / 回合管理 / 死者之页 /
+# （__init__ / 伤害与数值管线 / 回合管理 / 死者之页 /
 #  遗物结算 / 凡庸与目标合法性）。拆分不改变行为与对外契约：CombatEngine 仍是
 # 唯一入口，全部引用方（含 self.combat.X 与 CombatEngine.X）经 MRO 解析不变。
 # 新增分片时请同步 engine/validator.py 的机制护栏扫描范围。
@@ -101,15 +101,12 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         # AFTER_LIFE_LOST(失去生命后) 反应法术在“非攻击失血”路径的自动触发状态：
         #   _resolving_life_lost_reactions > 0 表示正在结算某次反应法术——反应
         #     自身引发的失血不得再次触发反应（否则以牙还牙/连击会互相连锁死循环）。
-        #   _attack_after_window_target 是当前攻击中、其失血由 resolve_attack 的
-        #     反应窗口结算的目标；该目标失血不再重复走 hook（避免与窗口双发）。
         # 【逃离】脱战回调：由 GameEngine 注入 _force_disengage（见 api.GameEngine.__init__）。
         # 刻意放实例属性而非 state/存档，避免引擎随快照被序列化。
         self._disengage_hook = None
         self._resolving_life_lost_reactions = 0
         # 自由结晶代价结算窗口内，仅延迟被支付对象的救赎。
         self._redemption_deferred: set[str] = set()
-        self._attack_after_window_target = None
         # 「失去生命后」统一拦截（2026-08-30）：
         #   _hp_loss_recording>0 表示当前正由既有降血入口（_record_hp_loss_event /
         #     _apply_blood_limit_change / _apply_numeric_cost_part / 血限压迫等）接管，
@@ -1118,202 +1115,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             "普通": "normal",
             "代价": "cost",
         }.get(damage_type, damage_type or "normal")
-
-    def resolve_attack(
-        self,
-        attacker: Entity,
-        target: Entity,
-        hit_index: int = 0,
-        allocated_damage: Optional[int] = None,
-        spell_choices: Optional[dict] = None,
-        entity_refs: Optional[dict[str, Entity]] = None,
-        cost_share_target_ref: str = "",
-        wanjunyin: Optional[bool] = None,
-        selection_sequence: SelectionSequence | None = None,
-    ) -> dict:
-        """攻击结算公开入口；每击只接受当前攻击流程定义的目标、伤害和响应参数。"""
-        selection_sequence = selection_sequence or self.begin_selection_sequence(
-            attacker, source=f"attack:{hit_index + 1}")
-        with resolution_frame(self, KIND_EFFECT, "攻击",
-                              getattr(attacker, "name", "?"),
-                              "->", getattr(target, "name", "?")):
-            result = self._resolve_attack_impl(
-                attacker, target, hit_index, allocated_damage,
-                spell_choices, entity_refs, cost_share_target_ref, wanjunyin,
-                selection_sequence=selection_sequence)
-            # 万钧印改道不抹掉已完成的攻击目标选择。
-            self.note_target_lock(attacker, target)
-            return result
-
-    def _resolve_attack_impl(
-        self,
-        attacker: Entity,
-        target: Entity,
-        hit_index: int = 0,
-        allocated_damage: Optional[int] = None,
-        spell_choices: Optional[dict] = None,
-        entity_refs: Optional[dict[str, Entity]] = None,
-        cost_share_target_ref: str = "",
-        wanjunyin: Optional[bool] = None,
-        _wanjunyin_converted: bool = False,
-        selection_sequence: SelectionSequence | None = None,
-    ) -> dict:
-        """
-        解析一次攻击（一击）。【庇护】在实际选中时拦截该击；回合外主动响应
-        由同一选择结果开启。
-        """
-        entity_refs = entity_refs or self._combat_entity_refs()
-        spell_choices = spell_choices if spell_choices is not None else {"before": {}, "after": {}}
-        selection_sequence = selection_sequence or self.begin_selection_sequence(
-            attacker, source=f"attack:{hit_index + 1}")
-        if (selection_sequence.combat is not self
-                or selection_sequence.actor is not attacker):
-            raise ValueError("攻击选择序列必须属于同一战斗引擎和攻击者")
-        # 攻击失血由本方法的反应窗口结算，标记在下方置位。先清掉可能残留的旧标记，
-        # 避免异常中断后误伤后续失血的自动触发。
-        self._attack_after_window_target = None
-        result = {
-            "attacker": attacker.name,
-            "target": target.name,
-            "hit_index": hit_index,
-            "allocated_damage": allocated_damage,
-            "damage_dealt": 0,
-            "shield_absorbed": 0,
-            "hp_lost": 0,
-            "target_died": False,
-        }
-        # 万钧印（消耗品，按物品索引=持有者选择）：应对窗口显式请求（wanjunyin=True）
-        # 才把这一击改为攻击者对自己发动，触发消耗1点耐久；默认不触发。
-        # 被改道的一次自攻不会再被改道（_wanjunyin_converted 防 A→B→A 递归）。
-        if (not _wanjunyin_converted and wanjunyin is True
-                and attacker is not target and attacker.is_alive
-                and self._wanjunyin_holder(target)):
-            item = self._wanjunyin_item(target)
-            item.use()   # 改造合成条目：扣的是合成后共用的耐久池
-            # 原受击者的反应提交随改道失效；自攻目标按自身可用反应法术生成
-            # 显式「不发动」提交，避免把原目标的法术选择错配给攻击者。
-            redirected_choices = {
-                key: {name: {"use": False} for name in self._eligible_spell_flows(attacker, trigger)}
-                for key, trigger in self._REACTION_SPELL_SLOTS
-            }
-            converted = self._resolve_attack_impl(
-                attacker, attacker, hit_index, allocated_damage,
-                redirected_choices, entity_refs, cost_share_target_ref,
-                None, True, selection_sequence=selection_sequence)
-            converted["wanjunyin"] = {
-                "relic": "万钧印", "original_target": target.name,
-                "converted_to": attacker.name,
-                "note": "万钧印：本次攻击改为攻击者对自己发动",
-            }
-            return converted
-
-        # 统一选中事件：目标合法性 -> 庇护（唯一入口）。响应提交的候选集必须
-        # 以这次实际选择为上下文，不能在选择发生前拿名义目标预先校验。
-        selection = self.resolve_selection(
-            attacker, target, selection_sequence=selection_sequence, source="attack")
-        result["selection_result"] = selection
-        if selection.get("selection_occurred"):
-            # 万钧印改道时递归调用按最终受击者校验；原目标不会承受这次攻击。
-            self.validate_spell_reaction_submission(
-                target, attacker, spell_choices, entity_refs,
-                selection_sequence=selection_sequence, selection_result=selection)
-        if not selection["selected"]:
-            self.end_hostile_selection(target, selection)
-            if selection.get("reason") == "untargetable":
-                result["cant_target"] = True
-                result["note"] = "目标当前不可被选中"
-            else:
-                shelter = selection.get("shelter")
-                result["shelter"] = shelter
-                result["note"] = (f"【庇护】：本次选中被免疫，本击失效（剩余 {shelter['charges_left']} 次）"
-                                 if shelter else "目标当前不可被选中")
-            return result
-
-        try:
-            # 此入口仅结算调用方明确提交的伤害；独立普攻及攻击面板已退役，
-            # 缺省调用不再从角色属性推导伤害。
-            damage = 0 if allocated_damage is None else allocated_damage
-            # 逆鳞（F2）：下次伤害+全部层数后清空
-            if hasattr(attacker, "_nilin") and getattr(attacker, "_nilin", 0) > 0:
-                bonus = attacker._nilin
-                damage += bonus
-                result["nilin_bonus"] = bonus
-                attacker._nilin = 0
-            # （蒙蔽已改为统一伤害入口拦截：engine/combat_parts/damage_death.py）
-
-            # 检查贯穿（无视格挡）
-            ignore_shield = attacker.has_status("贯穿")
-            # 震岳龙躯（真龙之心遗物）：激活期间，自身受到超出15点的伤害无效
-            if self.state.side_body_shield(target) > 0:
-                damage = min(damage, 15)
-            # 本次攻击造成的失血由 resolve_attack 的既有反应窗口结算；标记该目标，
-            # 使失血后 hook 不再对同一目标重复触发。
-            self._attack_after_window_target = target
-            # 反应法术由攻击prepare列出、resolve显式提交；计算层不再自动选择X或目标。
-            if damage > 0:
-                slogs = self._resolve_spell_reactions(
-                    ActionPhase.BEFORE_DAMAGE_TAKEN.value, target, attacker,
-                    spell_choices["before"], entity_refs,
-                    selection_sequence=selection_sequence, selection_result=selection,
-                )
-                if slogs:
-                    result["spell_logs"] = slogs
-                if not attacker.is_alive:
-                    damage = 0
-            # 失去生命前：受到伤害前反应已结算完毕、伤害数值已最终确定，但生命尚未
-            # 真正扣减——这是"失去生命前"与"受到伤害前"语义区分之处（前者关心
-            # "即将失去多少生命"，后者关心"即将挨这一下打"）。复用同一套反应法术
-            # 流水线，只是挂接点更靠近扣血这一刻。
-            if damage > 0 and target.is_alive:
-                slogs_life_before = self._resolve_spell_reactions(
-                    ActionPhase.BEFORE_LIFE_LOST.value, target, attacker,
-                    spell_choices.get("life_before", {}), entity_refs,
-                    selection_sequence=selection_sequence, selection_result=selection,
-                )
-                if slogs_life_before:
-                    result.setdefault("spell_logs", []).extend(slogs_life_before)
-                if not attacker.is_alive:
-                    damage = 0
-            damage_result = self._apply_hostile_damage(
-                target, damage, "普通" if not ignore_shield else "无视格挡", attacker,
-                ctx={"timing": self._current_context_timing(), "source": "普通攻击", "source_type": "attack",
-                     "actor": attacker, "target": target, "mechanic": "damage", "subtype": "attack",
-                     "amount": damage, "tags": {"attack"}})
-            result["damage_dealt"] = damage_result["actual_damage"]
-            result["shield_absorbed"] = damage_result["shield_absorbed"]
-            result["hp_lost"] = damage_result["actual_damage"]
-            result["target_died"] = damage_result["died"]
-            result["target_hp_after"] = damage_result["hp_after"]
-            if damage_result["actual_damage"] > 0:
-                attacker.damage_dealt_this_round += damage_result["actual_damage"]
-            if "split" in damage_result:
-                result["split"] = damage_result["split"]
-            # 受到伤害后：这一击已经完整落地（格挡/固执/伤害减免均已算完），与
-            # "受到伤害前"对称的挂接点。判定用damage（这一击最终确定的伤害数值，
-            # 落地前就已确定，不受格挡是否吸收影响）而不是actual_damage——
-            # 即使格挡把伤害全部吸收，也应算"受到了一次伤害"，只是生命没有
-            # 实际减少（与"失去生命后"要求actual_damage>0严格区分）。
-            if damage > 0 and target.is_alive:
-                slogs_damage_after = self._resolve_spell_reactions(
-                    ActionPhase.AFTER_DAMAGE_TAKEN.value, target, attacker,
-                    spell_choices.get("damage_after", {}), entity_refs,
-                    selection_sequence=selection_sequence, selection_result=selection,
-                )
-                if slogs_damage_after:
-                    result.setdefault("spell_logs", []).extend(slogs_damage_after)
-            if damage_result["actual_damage"] > 0 and target.is_alive:
-                slogs2 = self._resolve_spell_reactions(
-                    ActionPhase.AFTER_LIFE_LOST.value, target, attacker,
-                    spell_choices["after"], entity_refs,
-                    selection_sequence=selection_sequence, selection_result=selection,
-                )
-                if slogs2:
-                    result.setdefault("spell_logs", []).extend(slogs2)
-            self._attack_after_window_target = None
-        
-        finally:
-            self.end_hostile_selection(target, selection)
-        return result
 
     # ========== 回合管理 ==========
 

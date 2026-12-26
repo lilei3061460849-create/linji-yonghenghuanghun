@@ -20,6 +20,7 @@ from engine import custom_resources  # noqa: E402
 from engine.api import GameEngine  # noqa: E402
 from engine.combat_events import CombatEventType  # noqa: E402
 from engine.models import Entity, Relic  # noqa: E402
+from tests.attack_support import deal_damage  # noqa: E402
 from tests.setup_support import finish_initial_daowen  # noqa: E402
 
 EVENT_SPEC = {
@@ -88,7 +89,7 @@ def test_monster_event_relic_fires_via_real_damage_pipeline():
     assert item.current_uses == 5
 
     player = engine.state.player
-    result = engine.combat.resolve_attack(player, monster, allocated_damage=3)
+    result = deal_damage(engine.combat, player, monster, 3)
     assert result.get("selection_result", {}).get("selected", True), result
     assert monster.current_hp == 47, "伤害应真实落地"
     assert monster.shield == 5, "事件型自定义遗物应经总线触发并给出格挡"

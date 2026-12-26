@@ -179,7 +179,7 @@ def test_duel_monster_defender_is_capped_not_unlimited(tmp_path):
     它恰好能攻击 1 次，之后必须被预算封顶。
     """
     from tests.test_final_duel import _new_candidate, _finish_battle_7, _cleanup
-    from tests.attack_support import resolve_attack, arm_attacker
+    from tests.attack_support import resolve_yinyang, arm_attacker
 
     path = str(tmp_path / "duel.json")
     sealed = _new_candidate("b5_sealed", path,  name="对手")
@@ -201,11 +201,11 @@ def test_duel_monster_defender_is_capped_not_unlimited(tmp_path):
     for _ in range(12):
         if (ch.state.duel_turn == "player_side"
                 and player.actions_used_this_round < ch._action_budget_of(player)):
-            resolve_attack(ch, player.name, [], arm=False)
+            resolve_yinyang(ch, player.name, [], arm=False)
             continue
         if ch.state.duel_turn != "opponent_side":
             break
-        if resolve_attack(ch, mob.name, [], arm=False)["success"]:
+        if resolve_yinyang(ch, mob.name, [], arm=False)["success"]:
             acted += 1
         if ch.state.combat_subphase == "await_round_end":
             break

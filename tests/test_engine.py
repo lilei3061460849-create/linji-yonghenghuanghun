@@ -14,6 +14,7 @@ from engine.daowen import DaoWenEngine, ResonanceEngine
 from engine.dice import DiceEngine
 from engine.enums import CostType, EntityType
 from engine.gamedata import BIRTH_DAOWEN, INNATE_DAOWEN
+from tests.attack_support import deal_damage
 from tests.monster_phase_support import resolve_monster_phase
 from tests.setup_support import begin_round, finish_initial_daowen, grant_extra_actions
 import math
@@ -500,7 +501,7 @@ def test_daowen_effects_wired():
     r = engine.execute_action("use_daowen", {"daowen_name":"弱化","x":3,"target":"靶怪"})
     assert r["success"], r
     assert m.get_status_value("弱化") == 3, f"弱化层数应3，实{m.get_status_value('弱化')}"
-    dmg = engine.combat.resolve_attack(m, player, allocated_damage=10)
+    dmg = deal_damage(engine.combat, m, player, 10)
     assert dmg["damage_dealt"] == 7, \
         f"弱化3后靶怪伤害应为10-3=7，实{dmg['damage_dealt']}"
     # 全力2 → 伤害**锁定为来源[法限]**，持续X（与当前法力无关）。
@@ -512,7 +513,7 @@ def test_daowen_effects_wired():
     m.mana_limit = 7
     mana_before = m.current_mana
     m.current_mana = 1      # 花掉法力：set 用[法限]，与当前法力无关
-    dmg2 = engine.combat.resolve_attack(m, player, allocated_damage=10)
+    dmg2 = deal_damage(engine.combat, m, player, 10)
     assert dmg2["damage_dealt"] == 7, \
         f"全力后靶怪伤害应set为法限7，实{dmg2['damage_dealt']}"
     m.current_mana = mana_before
@@ -663,7 +664,7 @@ def test_monster_phase_engine():
     # 打手作为伤害来源时，伤害 set 为其[法限]。
     assert m.has_status("全力"), "全力应作为状态生效"
     m.mana_limit = 6
-    probe = combat.resolve_attack(m, st.player, allocated_damage=10)
+    probe = deal_damage(combat, m, st.player, 10)
     assert probe["damage_dealt"] == 6, \
         f"全力后打手伤害应set为法限6，实{probe['damage_dealt']}"
     assert len(r1) > 0, "怪物应有出手"
@@ -699,19 +700,15 @@ def test_spells_trigger():
     m = Entity(name="打手", entity_type="怪物", blood_limit=120, current_hp=120, )
     st.enemies.append(m)
     combat = CombatEngine(st, DiceEngine())
-    r = combat.resolve_attack(m, st.player, allocated_damage=20, spell_choices={
-        "before": {"后发制人": {"use": True, "steps": [
-            {"x": 10, "target_ref": "player:0", },
-        ]}},
-        "after": {},
-    })
-    assert "spell_logs" in r and r["spell_logs"], "应触发后发制人"
+    # 第2批§3：反应改为自动触发——受伤害前自动挂庇护（X 由自动预算决定）。
+    r = deal_damage(combat, m, st.player, 20)
+    assert r.get("reaction_logs"), f"应自动触发后发制人，实{r}"
     assert st.player.current_hp == 40, f"本击的选中已发生，20伤照常落地，实HP{st.player.current_hp}"
-    assert st.player.get_status_value("庇护") == 10, "庇护余次已挂在身上"
-    r_next = combat.resolve_attack(m, st.player, allocated_damage=20, spell_choices={
-        "before": {"后发制人": {"use": False}}, "after": {}})
+    shelter_left = st.player.get_status_value("庇护")
+    assert shelter_left >= 1, "庇护余次已挂在身上"
+    r_next = deal_damage(combat, m, st.player, 20)
     assert r_next.get("shelter") and st.player.current_hp == 40, "下一次被选中整笔免疫"
-    assert st.player.get_status_value("庇护") == 9
+    assert st.player.get_status_value("庇护") == shelter_left - 1
     print(f"  ✓ 后发制人：受伤害前发动庇护，本击照常落地，下一次选中免疫(HP{st.player.current_hp})")
 
     # 生生不息：失血后→再生
@@ -719,12 +716,7 @@ def test_spells_trigger():
     m2 = Entity(name="打手", entity_type="怪物", blood_limit=120, current_hp=120, )
     st2.enemies.append(m2)
     combat2 = CombatEngine(st2, DiceEngine())
-    r2 = combat2.resolve_attack(m2, st2.player, spell_choices={
-        "before": {},
-        "after": {"生生不息": {"use": True, "steps": [
-            {"x": 4, "target_ref": "player:0", },
-        ]}},
-    })
+    r2 = deal_damage(combat2, m2, st2.player, 8)  # 失血后自动触发再生
     assert st2.player.current_hp == 60, f"生生不息应奶回满，实HP{st2.player.current_hp}"
     print(f"  ✓ 生生不息：失血后发动再生，奶回满(HP{st2.player.current_hp})")
     print("  ✓ 法术触发测试通过")
@@ -742,7 +734,7 @@ def test_flying():
     m = Entity(name="地面怪", entity_type="怪物", blood_limit=50, current_hp=50, )
     st.enemies.append(m)
     combat = CombatEngine(st, DiceEngine())
-    r = combat.resolve_attack(m, st.player)
+    r = deal_damage(combat, m, st.player, 10)
     assert r.get("cant_target") is True, "地面怪应无法选中飞行玩家"
     assert st.player.current_hp == 60, "飞行玩家不应受伤"
     print("  ✓ 飞行：地面怪无法选中飞行玩家(HP不变)")
@@ -751,7 +743,7 @@ def test_flying():
 
 
 def test_huoxueyi_relic():
-    """测试【活血衣】（2026-10-03 承接已删【活血】道纹）：受到攻击伤害后回复其一半"""
+    """测试【活血衣】（第2批§3）：受到伤害后回复其一半"""
     print("\n=== 测试：活血衣（遗物） ===")
     from engine.models import GameState, Relic
     from engine.combat import CombatEngine
@@ -762,8 +754,8 @@ def test_huoxueyi_relic():
     st.enemies.append(m)
     combat = CombatEngine(st, DiceEngine()); combat.reset_monster_activation()
     combat.round_start()
-    # 玩家挨5点（Issue #150 P3：resolve_attack 须显式给伤害）：立刻回复 ceil(5/2)=3 → HP60→58
-    combat.resolve_attack(m, st.player, allocated_damage=5)
+    # 玩家挨5点：立刻回复 ceil(5/2)=3 → HP60→58
+    deal_damage(combat, m, st.player, 5)
     assert st.player.current_hp == 58, f"活血衣：受击5点→55，即时回复ceil(5/2)=3→58，实{st.player.current_hp}"
     assert st.player.hp_lost_this_round == 5
     combat.round_end()  # 活血衣是即时回复，回终不再有追加回复

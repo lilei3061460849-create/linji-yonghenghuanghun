@@ -438,7 +438,7 @@ class CostPaymentMixin:
                 source_type=(cost_context.source_type if cost_context else "cost"),
                 subtype="blood_limit_payment",
                 tags=(set(cost_context.tags) if cost_context else set()) | {"cost", "blood_limit_loss"})
-            if payer.current_hp > payer.effective_blood_limit() and self._attack_after_window_target is not payer:
+            if payer.current_hp > payer.effective_blood_limit():
                 self._fire_before_life_lost(payer, cost_context)
             self._hp_loss_ctx = cost_context
             if not self.state.hp_overflow_exempt(payer):
@@ -1133,9 +1133,9 @@ class CostPaymentMixin:
         """
         cost_context = normalize_context(cost_context)
         actual, offset = self._offset_with_dragon_heart(payer, "生命", amount, dragon_heart_use)
-        # 「失去生命前」自动反应窗口：非攻击生命支付，生命尚未扣减。
+        # 「失去生命前」自动反应窗口：生命支付，生命尚未扣减。
         life_before_logs: list = []
-        if actual > 0 and payer.is_alive and self._attack_after_window_target is not payer:
+        if actual > 0 and payer.is_alive:
             life_before_logs = self._fire_before_life_lost(payer, cost_context) or []
         self._hp_loss_recording += 1  # 代价失血由 _record_hp_loss_event 接管，抑制兜底钩子
         previous_hp_loss_ctx = self._hp_loss_ctx

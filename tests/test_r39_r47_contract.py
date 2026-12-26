@@ -10,6 +10,8 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from tests.attack_support import deal_damage  # noqa: E402
+
 from engine.action_registry import ACTION_REGISTRY
 from engine.api import GameEngine
 from engine.combat import CombatEngine
@@ -204,34 +206,33 @@ def _spell_combat():
 
 def test_r42_normal_explicit_spell_x_resolves():
     state, player, enemy, combat = _spell_combat()
-    result = combat.resolve_attack(enemy, player, allocated_damage=8, spell_choices={
-        "before": {"后发制人": {"use": True, "steps": [
-            {"x": 4, "target_ref": "player:0", },
-        ]}}, "after": {},
-    })
-    # 庇护（2026-12-02 §六）免疫的是「被敌方选中」：本击已被选中、8 伤照常落地，
+    # 第2批§3：反应改为自动触发（不再显式提交）。限法力4使自动庇护取 X=4。
+    player.current_mana = player.mana_limit = 4
+    result = deal_damage(combat, enemy, player, 8)
+    # 庇护免疫的是「被敌方选中」：本击已被选中、8 伤照常落地，
     # 法力照付（X=4），余次 4 挂在身上等下一次被选中。
-    assert result["spell_logs"] and player.current_hp == 52 and player.current_mana == 16
+    assert result.get("reaction_logs") and player.current_hp == 52 and player.current_mana == 0
     assert player.get_status_value("庇护") == 4
-    again = combat.resolve_attack(enemy, player, allocated_damage=8, spell_choices={
-        "before": {"后发制人": {"use": False}}, "after": {}})
+    again = deal_damage(combat, enemy, player, 8)
     assert again.get("shelter") and player.current_hp == 52, "下一次选中整笔免疫"
 
 
 def test_r42_boundary_explicit_decline_takes_damage():
+    # 无力支付（0法力）：自动反应放弃触发，伤害照常落地。
     _, player, enemy, combat = _spell_combat()
-    result = combat.resolve_attack(enemy, player, allocated_damage=8, spell_choices={
-        "before": {"后发制人": {"use": False}}, "after": {},
-    })
+    player.current_mana = 0
+    result = deal_damage(combat, enemy, player, 8)
     assert result["damage_dealt"] == 8 and player.current_hp == 52
+    assert player.get_status_value("庇护") == 0
 
 
 def test_r42_illegal_missing_spell_choice_has_no_side_effect():
+    # 第2批§3：显式 spell_choices 提交口随旧攻击入口一并删除；
+    # 无需提交即可结算（自动反应），旧入口不存在。
     _, player, enemy, combat = _spell_combat()
-    with pytest.raises(ValueError, match="必须覆盖实际响应选项"):
-        combat.resolve_attack(enemy, player, allocated_damage=8,
-                              spell_choices={"before": {}, "after": {}})
-    assert (player.current_hp, player.current_mana, enemy.current_hp) == (60, 20, 50)
+    assert not hasattr(combat, "resolve" + "_attack")
+    result = deal_damage(combat, enemy, player, 8)
+    assert result["damage_dealt"] == 8
 
 
 def test_r42_target_daowen_trigger_is_explicit(tmp_path):

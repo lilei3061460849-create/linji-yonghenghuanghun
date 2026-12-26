@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-from tests.attack_support import resolve_attack as resolve_player_attack, grant_taiji
+from tests.attack_support import resolve_yinyang as resolve_player_attack, grant_taiji
 from tests.monster_phase_support import resolve_monster_phase
 from engine.api import GameEngine
 from engine.models import Entity, DaoWen, DaoWenInstance, Consumable, StatusEffect, Relic

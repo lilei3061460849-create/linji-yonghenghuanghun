@@ -1897,18 +1897,16 @@ class SpellReactionMixin:
 
     def _fire_auto_reaction(self, holder: Entity, trigger: str,
                             loss_ctx: Optional[EffectContext | dict]) -> list[dict]:
-        """非攻击路径 → 自动触发反应型时点（受到伤害前/后、失去生命前/后）。
+        """自动触发反应型时点（受到伤害前/后、失去生命前/后）。
 
-        攻击路径（resolve_attack）由显式反应窗口按提交结算，不经过本方法；
-        这里处理其余一切导致"伤害/失血"的通道（道纹伤害/流血代价/血限压迫/
-        千荆甲反射/遗物灾厄轮盘/直接失血/未来新增效果……），对持有者而言"触发时机一到
-        就触发"——只检测事件，不逐个开窗。
+        第2批§3 起全部伤害/失血通道统一走这里（攻击已并入伤害管线，不再有
+        显式攻击反应窗口）：对持有者而言"触发时机一到就触发"——只检测事件，
+        不逐个开窗。反应法术自身结算期间置 _resolving_life_lost_reactions>0，
+        避免连锁死循环。
         """
         if holder is None or not holder.is_alive:
             return []
-        # 攻击失血由 resolve_attack 的反应窗口结算，本 hook 不重复触发；
-        # 反应法术自身结算期间置 _resolving_life_lost_reactions>0，避免连锁死循环。
-        if self._attack_after_window_target is holder or self._resolving_life_lost_reactions > 0:
+        if self._resolving_life_lost_reactions > 0:
             return []
         eligible = self._eligible_spell_flows(
             holder, trigger, out_of_turn=False, active=False)
@@ -1941,5 +1939,5 @@ class SpellReactionMixin:
 
     def _fire_before_life_lost(self, holder: Entity,
                                loss_ctx: Optional[EffectContext | dict]) -> list[dict]:
-        """生命即将下降 → 触发「失去生命前」反应法术（攻击路径由显式窗口结算）。"""
+        """生命即将下降 → 触发「失去生命前」反应法术。"""
         return self._fire_auto_reaction(holder, ActionPhase.BEFORE_LIFE_LOST.value, loss_ctx)

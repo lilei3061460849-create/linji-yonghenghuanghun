@@ -6,6 +6,7 @@ from engine.combat import CombatEngine
 from engine.dice import DiceEngine
 from engine.mechanisms import Phase
 from engine.models import Consumable, Entity, GameState, Relic
+from tests.attack_support import deal_damage
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -52,30 +53,23 @@ def test_wanjunyin_is_a_three_durability_consumable_not_a_relic():
     state.consumables.append(item)
     combat = CombatEngine(state, DiceEngine())
 
-    # 按物品索引=持有者选择：不显式请求就不改道，也不耗耐久。
-    plain = combat.resolve_attack(attacker, player, allocated_damage=10)
-    assert "wanjunyin" not in plain
-    assert player.current_hp == 90
-    assert item.current_uses == 3
-
-    first = combat.resolve_attack(attacker, player, allocated_damage=10,
-                                  wanjunyin=True)
+    # 第2批§3：万钧印在伤害入口自动改道（每次耗1耐久），耐久耗尽后不再改道。
+    first = deal_damage(combat, attacker, player, 10)
     assert first["wanjunyin"]["converted_to"] == attacker.name
+    assert player.current_hp == 100 and attacker.current_hp == 90
     assert item.current_uses == 2
 
-    second = combat.resolve_attack(attacker, player, allocated_damage=10,
-                                   wanjunyin=True)
+    second = deal_damage(combat, attacker, player, 10)
     assert second["wanjunyin"]["converted_to"] == attacker.name
     assert item.current_uses == 1
 
-    third = combat.resolve_attack(attacker, player, allocated_damage=10,
-                                  wanjunyin=True)
+    third = deal_damage(combat, attacker, player, 10)
     assert third["wanjunyin"]["converted_to"] == attacker.name
     assert item.current_uses == 0
 
-    fourth = combat.resolve_attack(attacker, player, allocated_damage=10,
-                                   wanjunyin=True)
+    fourth = deal_damage(combat, attacker, player, 10)
     assert "wanjunyin" not in fourth
+    assert player.current_hp == 90
     assert item.current_uses == 0
 
 

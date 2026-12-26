@@ -284,11 +284,11 @@ def test_grenade_reduces_only_the_current_action_budget():
     engine.state.current_round = 2
     engine.combat.reset_monster_activation()
     engine.state.consumables.append(Consumable(
-        name="高爆手雷", effect="造成15点伤害，并使其本回合出手次数-1",
+        name="高爆手雷", effect="造成阴阳4，并使其本回合出手次数-1",
         current_uses=2, max_uses=2))
     r = engine.execute_action("use_relic", {"name": "高爆手雷", "target": "畸变行者"})
     assert r["success"], r
-    assert m.current_hp == 195
+    assert m.current_hp == 194  # 第2批§2：手雷阴阳4（总和16）
     assert m.has_status("手雷减攻")
     assert engine.combat.single_round_action_count(m) == 0
     assert engine.combat.prepare_monster_phase()["actors"] == []
@@ -302,11 +302,11 @@ def test_grenade_does_not_sculpt_monster():
     engine.state.current_round = 2
     engine.combat.reset_monster_activation()
     engine.state.consumables.append(Consumable(
-        name="高爆手雷", effect="造成15点伤害，并使其本回合出手次数-1",
+        name="高爆手雷", effect="造成阴阳4，并使其本回合出手次数-1",
         current_uses=2, max_uses=2))
     r2 = engine.execute_action("use_relic", {"name": "高爆手雷", "target": "眼树"})
     assert r2["success"], r2
-    assert m.current_hp == 183
+    assert m.current_hp == 182  # 第2批§2：手雷阴阳4（总和16）
     assert engine.combat.single_round_action_count(m) == 0
     assert engine.combat.prepare_monster_phase()["actors"] == []
     assert m.is_alive and not m.is_sculptured

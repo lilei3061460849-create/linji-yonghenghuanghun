@@ -5,6 +5,7 @@ from engine.daowen import DaoWenEngine, ResonanceEngine, is_reserved_slot
 from engine.gamedata import MONSTER_TRANSFORM_DAOWEN
 from engine.models import Consumable, StatusEffect, DaoWen, DaoWenInstance
 from engine.monsters import make_monster_entity, parse_monster_pool
+from tests.attack_support import deal_damage
 from tests.test_pozhang_crystal import setup
 
 
@@ -31,17 +32,15 @@ def test_lamp_uses_durability_and_keeps_status_effect():
     assert not e.execute_action("use_relic", {"name": "强光探照灯", "target_ref": "enemy:0"})["success"]
 
 
-def test_two_attacks_are_nullified_then_damage_returns():
+def test_two_damages_are_nullified_then_damage_returns():
     e, p, m, _ = setup()
     e.state.consumables = [Consumable("强光探照灯", "", 2, 2)]
     assert e.execute_action("use_relic", {"name": "强光探照灯", "target_ref": "enemy:0"})["success"]
     m.current_mana = 10
     for _ in range(2):
-        e.combat.resolve_attack(m, p, allocated_damage=5,
-                                spell_choices={"before": {}, "after": {}})
+        deal_damage(e.combat, m, p, 5)
         assert p.current_hp == 100
-    e.combat.resolve_attack(m, p, allocated_damage=5,
-                            spell_choices={"before": {}, "after": {}})
+    deal_damage(e.combat, m, p, 5)
     assert p.current_hp < 100
 
 

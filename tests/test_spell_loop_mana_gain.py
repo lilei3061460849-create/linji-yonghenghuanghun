@@ -17,7 +17,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from engine.enums import ActionPhase
 from engine.models import StatusEffect,  DaoWen, DaoWenInstance, Relic
+from tests.attack_support import deal_damage
 from tests.attack_support import arm_monster
 from tests.setup_support import grant_extra_actions
 from tests.test_dragon_heart import _new_engine, _start_with_enemy
@@ -70,12 +72,18 @@ def _reaction_options(engine):
         engine.state.player, engine.state.enemies[0])
 
 
-def _fire(engine, max_iterations, x=3):
-    """直接结算一次攻击命中触发【失去生命后】，提交 max_iterations 轮上限。
+def _detach_spells(player, names):
+    saved = [s for s in player.spells if s.name in names]
+    player.spells[:] = [s for s in player.spells if s.name not in names]
+    return saved
 
-    2026-12-09 裁定删除玩家侧 prepare_attack 与怪物 attack_actions 提交入口后，
-    显式反应窗口仍由 resolve_attack（逐击结算实现，世界 NPC 遭遇等生产调用方保留）
-    承载；循环法术的决策槽位/max_iterations 契约不变。
+
+def _fire(engine, max_iterations, x=3):
+    """结算一次伤害命中触发【失去生命后】，提交 max_iterations 轮上限。
+
+    第2批§3：旧攻击入口已删除。本夹具先摘掉循环法术落地伤害（避免自动反应
+    与手动提交双发），再以同一份决策手动结算反应窗口——循环/分支冻结语义与
+    旧显式窗口一致（承露盏等失血订阅在反应结算前已落地）。
     """
     combat = engine.combat
     foe = engine.state.enemies[0]
@@ -88,17 +96,16 @@ def _fire(engine, max_iterations, x=3):
     assert len(schema["steps"]) == 2
 
     steps = [{"x": x, "target_ref": "player:0"} for _ in schema["steps"]]
-    spell_choices = {
-        "before": {s["spell_name"]: {"use": False} for s in options["before"]},
-        "after": {"周天自持": {"use": True, "steps": steps,
-                              "max_iterations": max_iterations}},
-        "damage_after": {s["spell_name"]: {"use": False} for s in options["damage_after"]},
-        "life_before": {s["spell_name"]: {"use": False} for s in options["life_before"]},
-    }
-    result = combat.resolve_attack(foe, player,
-                                   allocated_damage=5,
-                                   spell_choices=spell_choices, entity_refs=refs)
-    return [result]
+    decision = {"use": True, "steps": steps, "max_iterations": max_iterations}
+    saved = _detach_spells(player, {"周天自持"})
+    try:
+        deal_damage(combat, foe, player, 5)
+    finally:
+        player.spells.extend(saved)
+    logs = combat._resolve_spell_reactions(
+        ActionPhase.AFTER_LIFE_LOST.value, player, foe,
+        {"周天自持": decision}, refs)
+    return [{"spell_logs": logs}]
 
 
 def _spell_logs(result, name="周天自持"):
@@ -172,23 +179,30 @@ def _branch_choices(options, *, use, decision=None, max_iterations=1):
 
 
 def _resolve_branch_phase(engine, hits):
-    """逐击直接结算（resolve_attack 显式反应窗口），复用同一份提交。
+    """逐击结算伤害并手动结算反应提交，复用同一份决策 dict。
 
-    hits: [(use, spell_choices), ...]，每次命中一份提交；把同一份 dict 传给
+    hits: [(use, decision), ...]，每次命中一份提交；把同一份 dict 传给
     多个命中，就是"同一份提交在多次命中中复用"（条件分支冻结的真实场景）。
-    2026-12-09：attack_actions 提交入口已删除，逐击显式窗口改经 resolve_attack。
+    第2批§3：旧攻击管线已删除，改为先落地伤害再手动反应结算（摘法术防双发）。
     """
     combat = engine.combat
     foe = engine.state.enemies[0]
     player = engine.state.player
     refs = combat._combat_entity_refs()
-    options = _reaction_options(engine)
+    _reaction_options(engine)  # 资格集可读性检查（与旧夹具同一来源）
     results = []
     for index, (use, decision) in enumerate(hits):
-        spell_choices = _branch_choices(options, use=use, decision=decision)
-        results.append(combat.resolve_attack(
-            foe, player, hit_index=index, allocated_damage=5,
-            spell_choices=spell_choices, entity_refs=refs))
+        saved = _detach_spells(player, {"血溅五步"})
+        try:
+            deal_damage(combat, foe, player, 5)
+        finally:
+            player.spells.extend(saved)
+        logs = []
+        if use:
+            logs = combat._resolve_spell_reactions(
+                ActionPhase.AFTER_LIFE_LOST.value, player, foe,
+                {"血溅五步": decision}, refs)
+        results.append({"spell_logs": logs})
     return results
 
 
@@ -326,21 +340,19 @@ def test_unaffordable_pure_cost_loop_interrupts_without_crashing():
     combat = engine.combat
     foe = engine.state.enemies[0]
     refs = combat._combat_entity_refs()
-    options = _reaction_options(engine)
-    after = {s["spell_name"]: {"use": False} for s in options["after"]}
-    assert "纯耗周天" in after
-    after["纯耗周天"] = {"use": True,
-                        "steps": [{"x": 3, "target_ref": "player:0"}],
-                        "max_iterations": 5}
-    spell_choices = {
-        "before": {s["spell_name"]: {"use": False} for s in options["before"]},
-        "after": after,
-        "damage_after": {s["spell_name"]: {"use": False} for s in options["damage_after"]},
-        "life_before": {s["spell_name"]: {"use": False} for s in options["life_before"]},
-    }
-    result = [combat.resolve_attack(foe, player,
-                                    allocated_damage=5,
-                                    spell_choices=spell_choices, entity_refs=refs)]
+    _reaction_options(engine)
+    decision = {"use": True,
+                "steps": [{"x": 3, "target_ref": "player:0"}],
+                "max_iterations": 5}
+    saved = _detach_spells(player, {"纯耗周天"})
+    try:
+        deal_damage(combat, foe, player, 5)
+    finally:
+        player.spells.extend(saved)
+    logs = combat._resolve_spell_reactions(
+        ActionPhase.AFTER_LIFE_LOST.value, player, foe,
+        {"纯耗周天": decision}, refs)
+    result = [{"spell_logs": logs}]
     logs = [log for detail in result for log in detail.get("spell_logs", [])
             if log.get("spell") == "纯耗周天"]
     assert logs and logs[0]["interrupted"] == "mana_insufficient"

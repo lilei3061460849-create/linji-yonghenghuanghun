@@ -120,7 +120,7 @@ class AvailableActionsMixin:
             # （没有 actions 数组），网页统一行动菜单读 S.actions.actions 会拿到空——
             # 表现为「B 方准备行动后：引擎当前没有可选战斗行动」。改回标准形状；
             # pending["options"]（actors/token 等）仍摊平在顶层供界面展示。
-            # 2026-12-01：补回顶层 action_type/params_schema——与攻击待决（resolve_attack 等）
+            # 2026-12-01：补回顶层 action_type/params_schema——与各待决阶段
             # 同一形状；占位 AI（PlaceholderBackend）按顶层 action_type 识别待提交阶段，
             # 2026-11-10 只留 actions 数组后它拿不到 action_type，怪物阶段只能 noop。
             return {

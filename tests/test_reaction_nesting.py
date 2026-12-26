@@ -80,7 +80,7 @@ def _submit_attack(engine):
             else:
                 slot[s["spell_name"]] = {"use": False}
         spell_choices[timing] = slot
-    res = engine.execute_action("resolve_attack", {"token": tok, "hits": [{
+    res = engine.execute_action("legacy_attack", {"token": tok, "hits": [{
         "target_ref": target_opt["ref"],
         "spell_choices": spell_choices,
     }]})
@@ -182,7 +182,7 @@ if __name__ == "__main__":
     _print_header("结论汇总")
     print("见上方四个测试日志。关键事实：")
     print("""
-- 反应法术内的道纹通过 _apply_hostile_damage（非 resolve_attack）造成伤害，
+- 反应法术内的道纹通过 _apply_hostile_damage（非旧攻击入口）造成伤害，
   伤害落地前后不开放新的 '受到伤害前/后' 反应窗口。
 - 因此：B反应杀伐A时，A身上即便装了【受到伤害前】法术也不会被触发。
 - 链条严格停在 1 层反应：A普攻→B反应→反击A→A被打但无窗口，链结束。

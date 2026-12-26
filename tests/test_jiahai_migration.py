@@ -134,7 +134,7 @@ def test_jiahai_priority_position_unchanged():
     adapter = next(h for h in hooks
                    if isinstance(h, MechanismHookAdapter) and h.mechanism.name == "加害")
     assert adapter.priority == 20
-    assert hooks.index(adapter) == 1, "加害必须位于龙族血脉(10)之后、叠鳞甲(30)之前"
+    assert hooks.index(adapter) == 0, "第2批Q14：龙族血脉乘区删除后，加害(20)居首、叠鳞甲(30)其后"
     assert MECHANISMS.get("加害").priority < MECHANISMS.get("叠鳞甲").priority
 
 

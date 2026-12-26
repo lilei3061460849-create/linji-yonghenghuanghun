@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine
 from engine.daowen import DaoWenEngine
 from engine.models import DaoWen, DaoWenInstance, Entity, Relic, StatusEffect
-from tests.attack_support import resolve_attack, NONPLAYER_DEFAULT_DAOWEN_SET
+from tests.attack_support import resolve_yinyang, NONPLAYER_DEFAULT_DAOWEN_SET
 
 
 def _engine(actor_is_monster: bool = False):
@@ -113,7 +113,7 @@ def test_creation_is_inertial_meat_shield():
     # 施法者已让出优先权；敌方跳过后，造物不占双方任何出手。
     assert engine.execute_action("skip", {"actor_ref": "enemy:0"})["success"]
     # 直接伤害入口对造物关闭：不能被当作行动者提交【阴阳】。
-    denied = resolve_attack(engine, creation.name, arm=False)
+    denied = resolve_yinyang(engine, creation.name, arm=False)
     assert denied["success"] is False
     assert "行动者" in denied.get("error", "")
     assert monster.current_hp == hp_before
