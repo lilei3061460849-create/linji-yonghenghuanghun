@@ -143,46 +143,36 @@ def test_fixed_count_loop_runs_exactly_n_rounds():
     assert execution.status == ExecutionStatus.COMPLETED
 
 
-def test_loop_with_no_reachable_step_interrupts_on_no_net_change():
-    """循环体里的分支都不成立 → 本轮零进展，单次循环前后战场无净变化 → 中断。
-
-    2026-11-01 用户补充中断规则：零进展与"执行了步骤但没改动战场"同归
-    `no_net_change` 中断，不再是"正常结束"。
-    """
+def test_loop_with_no_reachable_step_spins_declared_rounds():
+    """第2批§2：no_net_change 中断已删除——零进展轮次只按声明次数空转，
+    界满后正常结束（不再是 INTERRUPTED/no_net_change）。"""
     state, combat, player, enemy = _state(player_hp=100, mana=20)
     _give(player, "杀伐")
     execution = _cast(combat, player, enemy,
                       "若自身 生命 小于 0 则 发动杀伐X于目标→循环",
-                      [{"x": 1, }])
-    assert execution.status == ExecutionStatus.INTERRUPTED
-    assert execution.interrupt_reason == InterruptReason.NO_NET_CHANGE
-    assert execution.loop_stop_reason == "no_net_change"
+                      [{"x": 1, }], max_iterations=3)
+    assert execution.status == ExecutionStatus.COMPLETED
+    assert execution.loop_stop_reason == "max_iterations"
     assert execution.results == []
-    assert execution.logs()[-1]["interrupted"] == "no_net_change"
 
 
-def test_loop_interrupts_when_round_leaves_battlefield_unchanged(monkeypatch):
-    """某一步真的执行了、但循环前后战场所有状态无净变化 → 中断。
 
-    这里用指纹恒定的桩来构造"执行了却没有净变化"：验证判据挂在
-    战场指纹比对（生命/法力/速度/格挡/状态效果/道纹层数）上，
-    而不是只看"有没有执行过步骤"。
-    """
-    import engine.spell_execution as spell_execution
-
+def test_loop_runs_declared_rounds_even_when_battlefield_unchanged():
+    """第2批§2：执行了步骤但战场无净变化不再中断循环（净零自持合法）；
+    循环按声明次数运行并保留每轮已结算步骤。"""
     state, combat, player, enemy = _state(mana=100)
     _give(player, "庇护")
-    monkeypatch.setattr(spell_execution, "battlefield_fingerprint",
-                        lambda *args, **kwargs: ("frozen",))
-    execution = _cast(combat, player, enemy, "发动庇护X于自身→循环", [{"x": 1}])
-    assert execution.status == ExecutionStatus.INTERRUPTED
-    assert execution.interrupt_reason == InterruptReason.NO_NET_CHANGE
-    assert len(execution.results) == 1  # 第一步照常结算并保留，不回溯撤销
-    assert execution.results[0].status == StepStatus.COMPLETED
+    execution = _cast(combat, player, enemy, "发动庇护X于自身→循环", [{"x": 1}],
+                      max_iterations=2)
+    assert execution.status == ExecutionStatus.COMPLETED
+    assert execution.loop_stop_reason == "max_iterations"
+    assert len(execution.results) == 2
+    assert all(r.status == StepStatus.COMPLETED for r in execution.results)
+
 
 
 def test_loop_keeps_running_while_round_changes_battlefield():
-    """每轮都有净变化（法力/庇护层数变动）就不触发 no_net_change。"""
+    """每轮都有净变化（法力/庇护层数变动）时循环按声明次数运行。"""
     state, combat, player, enemy = _state(mana=20)
     _give(player, "庇护")
     execution = _cast(combat, player, enemy, "发动庇护X于自身→循环", [{"x": 1}],
@@ -360,17 +350,19 @@ def test_multiple_independent_reactions_on_one_event():
     assert _shelter_charges(player) == 1
 
 
-def test_reaction_resolution_does_not_chain_into_itself():
-    """反应结算期间不再对新的失血开窗（A→B 允许，B→A 阻断）。"""
-    state, combat, player, enemy = _state(player_hp=60, mana=20)
-    _give(player, "再生")
-    player.spells.append(Spell(name="自愈", required_daowen=["再生"],
-                               trigger_condition="失去生命后", effect_flow="发动再生X于自身"))
-    combat._resolving_life_lost_reactions += 1
-    try:
-        assert combat._fire_after_life_lost(player, None) == []
-    finally:
-        combat._resolving_life_lost_reactions -= 1
+def test_reaction_resolution_chains_into_itself():
+    """第2批§2：反应守卫已删除——反应法术（燃命，触发失去生命后）结算中的
+    失血会再触发同一反应，形成连锁，直到 hp≤0 的外层结算收束。
+    断言：总失血远超单次燃命（连锁真实发生），且不静默吞掉触发。"""
+    state, combat, player, enemy = _state(player_hp=100, mana=0)
+    _give(player, "燃命")
+    player.spells.append(Spell(name="自燃", required_daowen=["燃命"],
+                               trigger_condition="失去生命后", effect_flow="发动燃命X于自身"))
+    hp0 = player.current_hp
+    logs = combat._fire_after_life_lost(player, None)
+    assert logs, "外层触发必须真实结算"
+    assert player.current_hp <= hp0 - 8, f"连锁应至少触发两轮燃命，实际失血 {hp0 - player.current_hp}"
+
 
 
 def test_any_target_slot_picks_submitted_entity():
@@ -493,11 +485,11 @@ def test_graph_loop_execution_and_interruption():
     assert [step[1] for step in dynamic["steps"]] == ["燃命", "再生", "燃命", "再生"]
 
 
-def test_graph_loop_no_net_change(monkeypatch):
-    import engine.spell_execution as spell_execution
-    monkeypatch.setattr(spell_execution, "battlefield_fingerprint", lambda *args, **kwargs: ("fixed",))
-    graph = _run_graph_loop("发动庇护X于自身→循环", [{"x": 1}])
-    assert graph["interrupt"] == "no_net_change" and len(graph["steps"]) == 1
+def test_graph_loop_no_net_change_deleted():
+    """第2批§2：指纹恒定不再中断循环；声明2次即运行2步正常结束。"""
+    graph = _run_graph_loop("发动庇护X于自身→循环", [{"x": 1}], max_iterations=2)
+    assert graph["interrupt"] == "" and len(graph["steps"]) == 2
+    assert graph["stop"] == "max_iterations"
 
 
 def test_graph_loop_engineering_fuse(monkeypatch):

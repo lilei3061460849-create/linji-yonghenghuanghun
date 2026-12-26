@@ -98,13 +98,11 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         # 效果链深度保险丝（见 MAX_EFFECT_CHAIN_DEPTH / engine/resolution.py）。
         # 2026-09-20：不再是独立计数器——ResolutionContext 是唯一事实源
         # （下面的 self.resolution 创建之后，`_effect_chain_depth` 只是它的视图）。
-        # AFTER_LIFE_LOST(失去生命后) 反应法术在“非攻击失血”路径的自动触发状态：
-        #   _resolving_life_lost_reactions > 0 表示正在结算某次反应法术——反应
-        #     自身引发的失血不得再次触发反应（否则以牙还牙/连击会互相连锁死循环）。
+        # 第2批§2：反应连锁守卫已删除——反应法术结算中的失血可以再触发反应
+        #   （无限循环合法、以声明次数/资源收束，深度由 ResolutionContext 保险丝兜底）。
         # 【逃离】脱战回调：由 GameEngine 注入 _force_disengage（见 api.GameEngine.__init__）。
         # 刻意放实例属性而非 state/存档，避免引擎随快照被序列化。
         self._disengage_hook = None
-        self._resolving_life_lost_reactions = 0
         # 自由结晶代价结算窗口内，仅延迟被支付对象的救赎。
         self._redemption_deferred: set[str] = set()
         # 「失去生命后」统一拦截（2026-08-30）：

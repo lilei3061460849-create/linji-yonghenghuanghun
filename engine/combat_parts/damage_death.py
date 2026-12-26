@@ -158,18 +158,14 @@ class DamageDeathMixin:
         """记录“实际失去生命”事件；不改变既有 hp_lost_this_round 数值来源。
 
         「失去生命后」反应法术：无论因何失血（伤害/道纹/代价/血限压迫/反噬……）
-        一律触发。反应法术自身的结算会把 _resolving_life_lost_reactions 置 >0，
-        避免连锁死循环。
+        一律触发（第2批§2：反应结算中的失血可再触发反应，连锁合法）。
         """
         if entity is None or amount <= 0:
             return None
         # 该入口也接收刚写入账本的详情字典；先投影，再用于反应与父事件归因。
         parent_ctx = context_only(parent_ctx)
         # 先触发（沿用既有语义），再把结果写回同一笔失血账。
-        if self._resolving_life_lost_reactions == 0:
-            logs = self._fire_after_life_lost(entity, parent_ctx)
-        else:
-            logs = None
+        logs = self._fire_after_life_lost(entity, parent_ctx)
         record = self._write_hp_loss_record(
             entity, amount, parent_ctx, subtype, logs,
             source_override=source_override, source_type_override=source_type_override,
@@ -415,8 +411,8 @@ class DamageDeathMixin:
     def _on_entity_hp_fallen(self, entity: Entity, old: int, new: int) -> None:
         """Entity.__setattr__ 兜底钩子：任何未被既有入口接管的生命下降都走这里。
 
-        被接管（_hp_loss_recording>0）或反应自身失血
-        （_resolving_life_lost_reactions>0）时提前返回，避免双发。
+        被接管（_hp_loss_recording>0）时提前返回，避免双发；
+        第2批§2 起反应自身失血不再豁免，连锁照常触发。
         未来新增道纹/遗物只要让 current_hp 变小，无需再手工接线。
         """
         if entity is None or not entity.is_alive:

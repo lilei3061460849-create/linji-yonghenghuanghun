@@ -82,11 +82,7 @@ class SpellReactionMixin:
         "徒劳无功": {"trigger": ActionPhase.AFTER_LIFE_LOST.value,
                      "steps": [("再生", "self"), ("燃命", "self"), ("弱化", "any")],
                      "effect_flow": "失去生命后→发动再生X于自身→发动燃命X于自身→发动弱化X于任意目标→循环",
-                     "loop": True,
-                     # 2026-12-20 用户裁定：循环停止条件改为「敌方法限≤弱化层数」时停止
-                     # （= 自身敌方法限余量≤0；无存活敌方取 0 → 停，与原「无怪即停」一致）。
-                     # 原「自身场上最高怪物攻击力等于0」随攻击指标退役删除。
-                     "loop_stop_conditions": ["自身敌方法限余量小于等于0", "自身癌变安全余量小于等于0"]},
+                     "loop": True},
     }
 
     # 内置法术的所需道纹（唯一事实源；api.GameEngine.SPELL_REGISTRY 是本表的别名）。
@@ -432,7 +428,6 @@ class SpellReactionMixin:
             rank=spell_tier(trigger_str, program),
             automatic=bool(flow.get("automatic")),
             effect_flow_text=flow.get("effect_flow", ""),
-            loop_stop_conditions=list(flow.get("loop_stop_conditions") or []),
         )
 
     def _resolve_step_subject(self, role: str, holder: Entity, attacker: Entity,
@@ -497,17 +492,6 @@ class SpellReactionMixin:
             }
             return mapping[field]
         return _resolve
-
-    def spell_loop_guard(self, definition, caster: Entity, attacker: Entity):
-        """通用循环守卫：由法术定义声明停止条件，执行器统一调用。"""
-        from ..spell_dsl import parse_condition, evaluate_condition, SpellDslError
-        for text in getattr(definition, "loop_stop_conditions", ()) or ():
-            try:
-                if evaluate_condition(parse_condition(text), self._condition_resolver(caster, attacker)):
-                    return True, f"loop_condition:{text}"
-            except SpellDslError as exc:
-                return True, f"invalid_loop_condition:{exc}"
-        return False, ""
 
     def _evaluate_spell_condition(self, node, caster: Entity, attacker: Entity) -> bool:
         """SpellExecution 在**执行到条件步骤的那一刻**求值条件（Part 3）。
@@ -1352,8 +1336,11 @@ class SpellReactionMixin:
         selection_result: dict | None = None,
         out_of_turn: bool = True, active: bool = True,
     ) -> list[dict]:
-        """反应法术结算（唯一执行路径：SpellExecution + 单步核心）。"""
-        self._resolving_life_lost_reactions += 1
+        """反应法术结算（唯一执行路径：SpellExecution + 单步核心）。
+
+        第2批§2：连锁守卫已删除——结算中的失血/伤害可再触发新一轮反应，
+        循环的收束交给声明次数（max_iterations）与资源/深度保险丝。
+        """
         try:
             flows = self._eligible_spell_flows(
                 holder, trigger, out_of_turn=out_of_turn, active=active,
@@ -1382,19 +1369,33 @@ class SpellReactionMixin:
                     logs.append({"spell": spell_name, "used": False})
                     continue
                 decision["_engine_automatic"] = bool(decision.get("_engine_automatic"))
-                execution = self._run_flow_spell(
-                    spell_name=spell_name, flow=flow, trigger_str=trigger,
-                    holder=holder, attacker=attacker, refs=refs, decision=decision,
-                    policy=self.EVENT_STEP_POLICY,
-                    selection_sequence=selection_sequence)
+                # 第2批§2：连锁触及 ResolutionContext 深度保险丝时是合法收束
+                # （无限循环以深度为界），记为中断日志而非程序错误上抛。
+                try:
+                    execution = self._run_flow_spell(
+                        spell_name=spell_name, flow=flow, trigger_str=trigger,
+                        holder=holder, attacker=attacker, refs=refs, decision=decision,
+                        policy=self.EVENT_STEP_POLICY,
+                        selection_sequence=selection_sequence)
+                except ValueError as exc:
+                    if "疑似循环结算" in str(exc):
+                        logs.append({"spell": spell_name, "interrupted": "chain_depth",
+                                     "detail": str(exc)})
+                        break
+                    raise
                 logs.extend(execution.logs())
                 if execution.status == ExecutionStatus.FAILED:
+                    _detail = execution.interrupt_detail or ""
+                    if "疑似循环结算" in _detail:
+                        logs.append({"spell": spell_name, "interrupted": "chain_depth",
+                                     "detail": _detail})
+                        break
                     raise ValueError(
                         f"法术{spell_name}执行失败: {execution.interrupt_reason.value} "
                         f"{execution.interrupt_detail}")
             return logs
         finally:
-            self._resolving_life_lost_reactions -= 1
+            pass
 
     # ==================================================================
     # 七、「目标发动道纹前」反应法术（咎由自取等）
@@ -1901,12 +1902,11 @@ class SpellReactionMixin:
 
         第2批§3 起全部伤害/失血通道统一走这里（攻击已并入伤害管线，不再有
         显式攻击反应窗口）：对持有者而言"触发时机一到就触发"——只检测事件，
-        不逐个开窗。反应法术自身结算期间置 _resolving_life_lost_reactions>0，
-        避免连锁死循环。
+        不逐个开窗。触发可选：持有者可在提交决策时放弃本次触发
+        （`use=False`），自动路径按预算与既有决策口径提交。
+        第2批§2：反应自身结算期间的失血照样触发新反应（连锁合法）。
         """
         if holder is None or not holder.is_alive:
-            return []
-        if self._resolving_life_lost_reactions > 0:
             return []
         eligible = self._eligible_spell_flows(
             holder, trigger, out_of_turn=False, active=False)

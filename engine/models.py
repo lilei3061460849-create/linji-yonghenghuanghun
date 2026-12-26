@@ -1574,9 +1574,7 @@ class Entity:
         owner = eng()
         if owner is None:
             return
-        # _resolving_life_lost_reactions>0 表示正结算反应自身 → 不再连锁。
-        if getattr(owner, "_resolving_life_lost_reactions", 0) > 0:
-            return
+        # 第2批§2：反应结算期间的失血同样触发反应（连锁合法，不再设守卫）。
         owner._on_entity_hp_fallen(self, old, new)
 
     def notify_mana_changed(self, old: int, new: int) -> None:

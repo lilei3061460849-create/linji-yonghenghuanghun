@@ -239,7 +239,6 @@ class SpellDefinition:
     automatic: bool = False
     effect_flow_text: str = ""
     custom_conditions: list[str] = field(default_factory=list)
-    loop_stop_conditions: list[str] = field(default_factory=list)
 
     def __post_init__(self):
         # DSL 是输入/校验语法；所有法术定义在创建时编译为唯一执行表示。
@@ -262,7 +261,6 @@ class SpellDefinition:
             "loop": self.loop,
             "effect_flow": self.effect_flow_text,
             "custom_conditions": list(self.custom_conditions),
-            "loop_stop_conditions": list(self.loop_stop_conditions),
         }
 
 
@@ -577,13 +575,9 @@ class SpellExecution:
             if self.request.max_iterations is not None:
                 bound = (self.request.max_iterations if bound is None
                          else min(bound, self.request.max_iterations))
-            guard = getattr(self.engine, "spell_loop_guard", None)
-            if guard is not None and not self._replay_mode:
-                stop, reason = guard(self.definition, self.caster, self.attacker)
-                if stop:
-                    self.loop_stop_reason = reason
-                    self._control_loop_frames.pop()
-                    return True, region.exit
+            # 第2批§2：循环停止条件守卫已删除。循环只由声明次数（region/请求
+            # max_iterations）、资源不足/施法者命零等通用中断与工程安全阀收束；
+            # 无限循环合法（可宣布至多 MAX_SPELL_LOOP_ITERATIONS 次）。
             if bound is not None and rounds >= bound:
                 self.loop_stop_reason = "max_iterations"
                 self._control_loop_frames.pop()
@@ -600,15 +594,8 @@ class SpellExecution:
             return False, None
         if not self._control_loop_frames or self._control_loop_frames[-1]["entry"] != region.entry:
             raise ValueError("法术循环回边与活动上下文不一致")
-        frame = self._control_loop_frames[-1]
-        no_step_executed = self._executed_count() == frame["executed_before"]
-        no_net_change = (not self._replay_mode and self._battlefield_now() == frame["before"])
-        if no_step_executed or no_net_change:
-            self.loop_stop_reason = "no_net_change"
-            detail = "本轮没有任何一步真正执行" if no_step_executed else "本轮前后战场状态无净变化"
-            self._stop(ExecutionStatus.INTERRUPTED, InterruptReason.NO_NET_CHANGE,
-                       f"第{frame['rounds']}轮{detail}，循环按中断规则中止")
-            return True, None
+        # 第2批§2：删除 no_net_change 中断——净零自持是合法循环（每轮实际结算
+        # 照常推进），空转轮次也只按声明次数空转，不再被规则中断。
         return False, None
 
     def _run_control_program(self):
