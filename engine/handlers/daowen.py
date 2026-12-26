@@ -928,8 +928,8 @@ class DaowenHandlersMixin:
             return {"success": False,
                     "error": f"{holder.name}满页，该次残韵未生效"}
 
-        # 施法者获得（核对1）：满页时以施法者自身后天道纹替换腾页；未指定
-        # replace_daowen 且施法者持有源道纹时以源道纹替换，否则拒绝且不消耗。
+        # 施法者获得满页（Q09）：施法者二选一——放弃获得，或以 replace_daowen
+        # 自选自身一种后天道纹替换腾页；代码不得代选（旧自动以源道纹腾页已删）。
         replaced_daowen = None
         if (not self_use and dest not in actor.dao_wen and _page_of(dest) > 0
                 and _pages_full(actor)):
@@ -942,12 +942,11 @@ class DaowenHandlersMixin:
                     return {"success": False,
                             "error": f"【{_cand}】是先天道纹，不占页，不能以它腾页，该次残韵未生效"}
                 replaced_daowen = _cand
-            elif source in actor.dao_wen and _page_of(source) > 0:
-                replaced_daowen = source
             else:
                 return {"success": False,
-                        "error": (f"施法者【{actor.name}】满页：请以 replace_daowen 指定自身"
-                                  f"一种后天道纹替换腾页后再获得【{dest}】，该次残韵未生效")}
+                        "error": (f"施法者【{actor.name}】满页：二选一——以 replace_daowen 自选自身"
+                                  f"一种后天道纹替换腾页后获得【{dest}】，或放弃本次获得；"
+                                  f"该次残韵未生效，不消耗残韵核心")}
 
         # 路径与持有者均已确认，此时才消耗（规则1：未生效不消耗）。
         # 玩家的核心在 State.relics，其它轮回者在实体级 relics——与读取侧同一池。
