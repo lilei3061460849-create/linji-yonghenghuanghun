@@ -604,6 +604,7 @@ class SpellReactionMixin:
             "steps": self._slot_schema(flow, holder, subject_of),
             "loop": any(isinstance(s, LoopStep) for s in flow.get("steps", [])),
             "max_iterations": "optional positive integer; 省略=按规则循环到不能继续",
+            "round": "optional positive integer; 指定第几轮循环时才响应（省略=每轮窗口都可响应）",
         }
 
     # ==================================================================
@@ -629,6 +630,9 @@ class SpellReactionMixin:
             raise ValueError(
                 f"法术{spell_name}必须完整提交{expected_slots}步的steps"
                 f"（程序含条件分支时，两个分支的步骤都要提交，顺序见spell_options）")
+        rnd = decision.get("round")
+        if rnd is not None and (not isinstance(rnd, int) or isinstance(rnd, bool) or rnd < 1):
+            raise ValueError(f"法术{spell_name}的round必须是≥1整数（指定第几轮循环时响应）")
         max_it = decision.get("max_iterations")
         if max_it is not None and (not isinstance(max_it, int) or isinstance(max_it, bool)
                                    or max_it < 1 or max_it > MAX_SPELL_LOOP_ITERATIONS):
@@ -841,7 +845,7 @@ class SpellReactionMixin:
         self, *, daowen: str, x: int, caster: Entity, target: Entity,
         refs: dict[str, Entity], entry_extra: dict,
         policy: SpellStepPolicy, selection_sequence: SelectionSequence,
-        selection_result: dict,
+        selection_result: dict, iteration: int = 0,
     ) -> tuple[Optional[StepResult], list[dict]]:
         """实际选择完成后再开放「目标发动道纹前」窗口。"""
         if not policy.allow_trigger_reactions:
@@ -859,7 +863,7 @@ class SpellReactionMixin:
                 detail=f"目标发动道纹前反应提交已不合法：{exc}"), []
         logs = self.resolve_daowen_trigger_spells(
             caster, choices, refs, selection_sequence=selection_sequence,
-            selection_result=selection_result)
+            selection_result=selection_result, iteration=iteration)
         if not caster.is_alive:
             return StepResult(
                 status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
@@ -1083,7 +1087,8 @@ class SpellReactionMixin:
             early_result, logs = self._resolve_daowen_trigger_window(
                 daowen=daowen, x=x, caster=caster, target=selected_target,
                 refs=refs, entry_extra=entry_dict, policy=policy,
-                selection_sequence=selection_sequence, selection_result=event)
+                selection_sequence=selection_sequence, selection_result=event,
+                iteration=iteration)
             trigger_window_state["logs"] = logs
             trigger_window_state["early"] = early_result
             return early_result is None
@@ -1479,7 +1484,7 @@ class SpellReactionMixin:
     def resolve_daowen_trigger_spells(
         self, actor: Entity, submitted: dict, refs: dict[str, Entity], *,
         selection_sequence: SelectionSequence | None = None,
-        selection_result: dict | None = None,
+        selection_result: dict | None = None, iteration: int = 0,
     ) -> list[dict]:
         """「目标发动道纹前」反应法术结算。
 
@@ -1515,6 +1520,11 @@ class SpellReactionMixin:
             resolver = self._daowen_trigger_resolver(actor)
             decision = choices[spell_name]
             if not decision.get("use"):
+                continue
+            # 第三批§2：对手可指定第几轮响应——decision["round"]=N 时只在
+            # 循环第 N 轮的窗口发动；其余轮次跳过（选择保留到指定轮次）。
+            _round = decision.get("round")
+            if _round is not None and int(_round) != int(iteration or 0):
                 continue
             definition = self._spell_definition_from_flow(spell_name, flow, "目标发动道纹前")
             request = SpellCastRequest(
