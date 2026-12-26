@@ -22,10 +22,16 @@ REGIONS = ("罪孽都市", "扭曲都市", "龙心谷")
 
 
 def _bullet_daowen(text: str, region: str) -> set[str]:
-    """从 `规则正文.md` 的「**<副本>**」小节里抓 `- 【X】` 定义名。"""
-    m = re.search(r"\*\*%s\*\*\n(.*?)(?=\n\*\*|\Z)" % re.escape(region), text, re.S)
-    assert m, f"规则正文.md 找不到 **{region}** 小节"
-    return set(re.findall(r"^- 【([^】]+)】", m.group(1), re.M))
+    """第2批§1 搬迁后：从 `全道纹索引.md` 对应副本节里抓定义名。
+
+    索引按节组织（先天/通用/普通后天/副本专属三节）：先按节标题定位本副本节，
+    再抓行首「【名】」条头。`text` 传索引全文。"""
+    heads = list(re.finditer(r"^## .+", text, re.M))
+    for i, h in enumerate(heads):
+        if region in h.group(0):
+            start, end = h.start(), (heads[i + 1].start() if i + 1 < len(heads) else len(text))
+            return set(re.findall(r"(?m)^#{3} (\S+)$", text[start:end]))
+    raise AssertionError(f"全道纹索引.md 找不到 {region} 专属道纹节")
 
 
 def _dungeon_daowen(region: str) -> set[str]:
@@ -65,7 +71,7 @@ def test_rule_text_daowen_names_match_the_engine_exactly():
     这条就是拦【点金】/【失忆】那类事故的：正文一旦把某条专属道纹写成别的名字，
     立刻红，由用户裁定谁对——**不再由实现方按"正文优先"自行统一全仓**。
     """
-    rules_text = (ROOT / "规则正文.md").read_text(encoding="utf-8")
+    rules_text = (ROOT / "全道纹索引.md").read_text(encoding="utf-8")
     for region in REGIONS:
         engine_set = set(REGION_EXCLUSIVE_DAOWEN[region])
         in_rules = _bullet_daowen(rules_text, region)
@@ -80,7 +86,7 @@ def test_rule_text_daowen_names_match_the_engine_exactly():
 
 def test_rule_text_definition_coverage_gap_is_exactly_the_registered_list():
     """定义覆盖：正文缺哪些定义必须与登记清单逐字一致（不许悄悄变大或变小）。"""
-    rules_text = (ROOT / "规则正文.md").read_text(encoding="utf-8")
+    rules_text = (ROOT / "全道纹索引.md").read_text(encoding="utf-8")
     for region in REGIONS:
         engine_set = set(REGION_EXCLUSIVE_DAOWEN[region])
         missing = engine_set - _bullet_daowen(rules_text, region)

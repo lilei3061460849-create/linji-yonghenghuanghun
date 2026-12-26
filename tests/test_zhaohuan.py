@@ -66,7 +66,7 @@ def test_calc_and_rules_text_agree():
     assert (calc["creation_mana_limit"], calc["creation_blood_limit"]) == (0, 18)
     with pytest.raises(ValueError):
         DaoWenEngine.resolve("召唤", 0)
-    text = open("规则正文.md", encoding="utf-8").read()
-    assert "召唤X（先天道纹）：支付法力2X" in text
+    text = open("全道纹索引.md", encoding="utf-8").read()
+    assert "召唤X：支付法力2X" in text
     assert "来源：育兽术" not in text  # 召唤是先天道纹，不再写育兽术来源
     assert "属性点由施法者自由分配到法限／血限（2点=1法限、1点=6血限）" in text

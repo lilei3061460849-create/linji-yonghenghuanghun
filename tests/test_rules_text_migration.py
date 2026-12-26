@@ -4,17 +4,18 @@
 开局/战斗/死斗/战报流程迁入 `推演规范.md`。本文件守住迁移不可回退的边界：
 
     README.md          入口、AI/维护速览、导航（非规范）
-    规则正文.md         通用规则/通用道纹/通用事件的唯一精确 Markdown 事实源
+    规则正文.md         《通用规则》：通用公理/机制与通用事件的唯一精确 Markdown 事实源
+                       （第2批§1 搬迁后单道纹条文以全道纹索引为准）
     推演规范.md         操作与记录规范
     engine/events.py   从规则正文解析通用事件
-    engine/rule_sync.py 从规则正文提取通用道纹
+    engine/rule_sync.py 从全道纹索引提取道纹条文
 
 若将条文偷偷抄回 README，会重新制造双事实源；若解析器仍读 README，则 README 瘦身后
 通用事件或道纹同步会静默失效。两种退化均必须在这里直接失败。
 """
 from pathlib import Path
 
-from engine.document_sources import COMMON_RULES_FILE, PLAYBOOK_FILE, README_FILE
+from engine.document_sources import COMMON_RULES_FILE, DAOWEN_INDEX_FILE, PLAYBOOK_FILE, README_FILE
 from engine.events import RULES_TEXT_FILE, parse_events
 from engine.rule_sync import RuleSync
 
@@ -42,9 +43,12 @@ def test_exact_rule_and_playbook_sections_moved_without_loss():
     rules = RULES_TEXT.read_text(encoding="utf-8")
     playbook = PLAYBOOK.read_text(encoding="utf-8")
 
+    assert rules.startswith("# 通用规则"), "规则正文标题应为《通用规则》（第2批§1）"
     for heading in ("### 基础定义", "### 核心规则", "### 道纹体系",
                     "### 特殊事件", "### 通用事件池"):
         assert heading in rules, f"规则正文缺少迁出的章节：{heading}"
+    # 第2批§1：单道纹条文已搬迁，通用规则正文不得再回长逐条条文行。
+    assert "杀伐X（起点）" not in rules and "层数类清单" not in rules
     for heading in ("## 五分钟上手", "## 游戏流程", "### 战斗整体结构", "### 报告书写口径"):
         assert heading in playbook, f"推演规范缺少迁出的章节：{heading}"
 
@@ -65,20 +69,21 @@ def test_readme_is_only_entry_not_a_second_chinese_rule_source():
 def test_rule_sync_extracts_same_common_daowen_after_migration():
     """瘦身 README 后通用道纹同步仍完整，避免错误迁移成 0 条的静默退化。"""
     sync = RuleSync(db_path="data/test_rule_sources.db")
-    names = {item["name"] for item in sync.extract_daowen_from_file(COMMON_RULES_FILE)}
-    # 2026-12-21：原衍生池 10 牌已改为普通后天，正文列在「### 衍生道纹」节的普通后天定义里，
-    # extract_daowen_from_file 不再按衍生身份排除它们；封印→穿梭、逃离→传送，新增格挡/看破。
-    assert len(names) == 33  # D03–D07 合并重复条文后去重 36→34；第2批§5 删【虚耗】后 34→33
+    names = {item["name"] for item in sync.extract_daowen_from_file(DAOWEN_INDEX_FILE)}
+    # 第2批§1：道纹条文事实源改《全道纹索引》（引擎生成 86 条全量：先天/通用/普通后天/副本专属）；
+    # 旧口径「规则正文通用区去重计数 33」废止。普通后天 9 牌 is_derivative 为 False，照常计入。
+    assert len(names) == 86
     assert {"明灭", "化力", "铸盾", "看破"} <= names
     assert {"连击", "断脉", "买命", "冲击", "呼唤", "燃命", "折年", "疯长", "自愈"} <= names
     assert "阴阳" in names
     assert not ({"日灼", "月蚀"} & names)
     assert not ({"太极", "招架"} & names), "已删除旧道纹不得回流"
-    # 共罪已随 D03–D07 移入永夜庭节，不再属通用区抽取。
+    # §1 后索引全量抽取：共罪（永夜庭节）也在抽取集内。
     assert {"杀伐", "穿梭", "飞行", "压迫", "全力", "必中", "破碎", "强化", "弱化",
             "庇护", "传送"} <= names
     assert "封印" not in names and "逃离" not in names
     assert "全速" not in names, "【全速】已改名【破碎】并迁入一组"
-    assert {"寄生", "波及", "增殖"}.isdisjoint(names)
-    assert sync.extract_derivative_daowen(COMMON_RULES_FILE) == [], "静态衍生类别已取消"
+    assert "共罪" in names and "波及" in names and "增殖" in names, "§1 后索引全量（含副本节）"
+    assert "寄生" not in names, "已删除旧道纹不得回流"
+    assert sync.extract_derivative_daowen(DAOWEN_INDEX_FILE) == [], "静态衍生类别已取消"
     assert sync.extract_daowen_from_file(README_FILE) == []

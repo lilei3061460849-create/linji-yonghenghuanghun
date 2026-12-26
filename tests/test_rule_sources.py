@@ -32,7 +32,9 @@ def test_project_rules_are_extracted_from_their_authoritative_documents():
     # 原 10 张衍生池牌全部转为普通后天道纹，其定义行不再按 is_derivative 从通用正文剔除（24−0+10+格挡+看破=36）。
     # D03–D07 合并重复条文（飞行/聚能战斗行动节副本删除；聚能、先天与情境类重复定义行不再双计）→ 34。
     # 第2批§5甲：删【虚耗】通用正文条目 → 33。
-    assert len(facts["common_daowen"]) == 33
+    # 第2批§1：道纹条文事实源改《全道纹索引》（引擎生成），common_daowen 改为全量 86 条
+    # （先天+通用+普通后天+副本专属），旧「通用正文去重计数」口径废止。
+    assert len(facts["common_daowen"]) == 86
     assert len(facts["dungeon_daowen"]) == 55
     # 2026-11-30（Issue #150）：法术大全补回【镇魔印】条目（引擎 SPELL_FLOWS 与
     # BUILTIN_SPELL_DAOWEN 一直有它，只有《死者之书》缺条文，本测试的下一条

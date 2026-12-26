@@ -1,12 +1,11 @@
 """护栏：道纹效果正文不得只剩支付句。
 
-`全道纹索引.md` 里出现了只有「X：支付：法力NX。」而无效果句的
-条目，且 `规则正文.md` 副本专属道纹节一度用「见《全道纹索引》」代替正文。两条都
-算效果描述丢失，本文件把这类退化钉死：
+第2批§1 搬迁后，单道纹条文的唯一正文事实源改为 `全道纹索引.md`（引擎生成），
+`规则正文.md` 只保留通用规则并指向索引。本文件把退化钉死在索引侧：
 
 1. 索引条目必须以道纹名开头，且代价段之后必须有非空效果句；
-2. 规则正文副本专属道纹节不得出现指向索引的指针，每条 bullet 必须有正文；
-3. 副本文件里出现的专属道纹名，必须能在索引或规则正文副本节里读到完整条文。
+2. 规则正文仍须保留通用规则与索引指针，不得回长逐条条文；
+3. 副本文件里出现的专属道纹名，必须能在索引里读到完整条文。
 """
 from __future__ import annotations
 
@@ -43,8 +42,9 @@ def _dungeon_daowen_names() -> set[str]:
 
 
 def _rule_dungeon_section() -> str:
+    """搬迁后：规则正文的道纹体系节即指针节（只剩总则+指向索引）。"""
     text = RULES.read_text(encoding="utf-8")
-    return text.split("### 副本专属道纹", 1)[1].split("### 原始怪物道纹", 1)[0]
+    return text.split("### 道纹体系", 1)[1].split("### 同伴规则", 1)[0]
 
 
 def test_every_index_entry_starts_with_its_name():
@@ -77,16 +77,15 @@ def test_every_index_entry_has_an_effect_sentence():
 
 def test_rule_dungeon_section_has_no_pointer_to_the_index():
     section = _rule_dungeon_section()
-    for phrase in ("见《全道纹索引》", "以《全道纹索引》为准", "效果正文同样见"):
-        assert phrase not in section, f"规则正文副本道纹节不得用指针「{phrase}」代替正文"
+    # 第2批§1：指针本身合法（且必须存在），但不得让条文回长——禁止再出现定义行。
+    assert "《全道纹索引》" in section, "规则正文道纹体系节必须指向《全道纹索引》"
 
 
 def test_rule_dungeon_section_bullets_carry_full_text():
+    # 搬迁后：定义行必须留在索引，规则正文不得回长逐条条文 bullet。
     section = _rule_dungeon_section()
-    bullets = re.findall(r"(?m)^- 【([\u4e00-\u9fff]{2})】(.*)$", section)
-    assert bullets, "规则正文副本道纹节没有任何道纹条文"
-    thin = [name for name, body in bullets if len(body.strip()) < 18]
-    assert thin == [], f"规则正文副本道纹条文过短，疑似只剩支付：{thin}"
+    names = re.findall(r"(?m)^\d+\.([\u4e00-\u9fff]{2})X", section)
+    assert names == [], f"规则正文不得回长道纹定义行（留在全道纹索引）：{names}"
 
 
 def test_dungeon_daowen_text_is_reachable_from_index_or_rules():
@@ -98,9 +97,7 @@ def test_dungeon_daowen_text_is_reachable_from_index_or_rules():
     """
     draft_only = {"藐视", "独断", "读心", "傲慢", "真诚"}
     index_names = set(_index_entries())
-    section = _rule_dungeon_section()
-    rule_names = set(re.findall(r"(?m)^- 【([\u4e00-\u9fff]{2})】", section))
-    missing = sorted(_dungeon_daowen_names() - index_names - rule_names - draft_only)
+    missing = sorted(_dungeon_daowen_names() - index_names - draft_only)
     assert missing == [], f"这些道纹在任何正文里都读不到效果：{missing}"
 
 

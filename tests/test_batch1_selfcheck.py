@@ -23,4 +23,5 @@ def test_d08_huanchao_shenjing_registered():
 def test_d08_rules_text_matches_engine_set():
     text = open("规则正文.md", encoding="utf-8").read()
     assert "当前明示项为【真理】（局外同样可发动）、【唤潮】与【蜃景】" in text
-    assert "【唤潮】【蜃景】现归鲛族专属道纹，仍作为沉沦海道纹保留" in text
+    index_text = open("全道纹索引.md", encoding="utf-8").read()
+    assert "鲛族专属" in index_text, "第2批§1：唤潮/蜃景条文在索引鲛族专属节"

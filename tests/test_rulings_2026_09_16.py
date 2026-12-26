@@ -79,12 +79,9 @@ def test_dungeon_daowen_are_documented_in_authoritative_source():
     from engine.dungeons import load_dungeon_manifest
     from engine.gamedata import REGION_EXCLUSIVE_DAOWEN
 
-    lines = open("规则正文.md", encoding="utf-8").read().split("\n")
-    start = next(i for i, line in enumerate(lines)
-                 if line.startswith("### 副本专属道纹"))
-    end = next(i for i, line in enumerate(lines)
-               if i > start and line.startswith("### "))
-    section = "\n".join(lines[start:end])
+    # 第2批§1：第2批搬迁后副本专属条文进了《全道纹索引》对应节；
+    # 已实现副本的道纹按条头 `### 名` 出现在索引中即可。section 取索引全文。
+    section = open("全道纹索引.md", encoding="utf-8").read()
     statuses = {entry.name: entry.status
                 for entry in load_dungeon_manifest(Path("副本索引.md"))}
 
@@ -94,7 +91,7 @@ def test_dungeon_daowen_are_documented_in_authoritative_source():
     for region, names in REGION_EXCLUSIVE_DAOWEN.items():
         if statuses[region] == "已实现":
             for name in names:
-                assert f"【{name}】" in section, f"正文缺少已实现副本道纹【{name}】"
+                assert f"### {name}\n" in section, f"索引缺少已实现副本道纹【{name}】条头"
         else:
             draft = (Path("副本") / f"{region}.md").read_text(encoding="utf-8")
             for name in names:
