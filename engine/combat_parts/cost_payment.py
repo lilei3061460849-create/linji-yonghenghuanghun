@@ -635,15 +635,12 @@ class CostPaymentMixin:
             # 无队友：命零。subtype 仍记为 "collapse" 以兼容死者之书既有死因分类
             # （死亡书 CAUSE_DRAFTS["collapse"] 的文案已改为"迷失"）。
             # 必须先把 hp 置 0、is_alive 翻 False，_on_entity_death 才能触发。
-            # 第2批Q16/Q18：先过冥婚/嫁衣统一结算（直接死亡不吃三香，Q15）。
+            # 第2批Q18：先过冥婚统一结算（直接死亡不触发嫁衣/三香，Q15/Q16）。
             _ctx = self._lost_context(entity, parent, subtype="collapse")
             outcome = self._settle_forced_lethal(entity, _ctx)
             if outcome == "minghun":
                 return {"lost": "minghun", "entity": entity.name,
                         "note": f"{entity.name}触发【迷失】，【冥婚契约】令配对另一方承受该次死亡"}
-            if outcome == "jiayi_survived":
-                return {"lost": "preserved", "entity": entity.name,
-                        "note": f"{entity.name}触发【迷失】，濒死保护使其存活（{outcome}）"}
             return {"lost": "death", "entity": entity.name,
                     "note": f"{entity.name}异变达到{entity.MUTATION_COLLAPSE_THRESHOLD}层，"
                             f"身旁已无可依的同伴，触发【迷失】：直接命零"}
@@ -711,10 +708,10 @@ class CostPaymentMixin:
                         f"触发【崩溃】：直接命零"}
 
     def _settle_forced_lethal(self, entity: Entity, ctx) -> str:
-        """迷失/崩溃等旁路强制致死的统一结算（第2批Q13/Q16/Q18）。
+        """迷失/崩溃等旁路强制致死的统一结算（第2批Q18）。
 
-        顺序：冥婚契约转接 → 染血嫁衣化身（溢出＝当前生命）→ 真正命零。
-        三香通冥不阻止直接死亡（Q15），旁路致死同样不豁免。
+        顺序：冥婚契约转接 → 真正命零。三香通冥（Q15）与染血嫁衣（Q16）
+        均不阻止直接死亡，旁路致死不触发化身。
         返回 outcome 字符串供调用方调整回执文案。
         """
         # Q18 冥婚契约：改由配对另一方承受该次死亡，本体生命保留 1 点。
@@ -725,19 +722,6 @@ class CostPaymentMixin:
             entity.is_alive = True
             entity.heal(1, cancer_excluded=True)
             return "minghun"
-        # Q16 染血嫁衣：溢出取当前生命（全部剩余生命视为溢出伤）。
-        overflow = max(0, int(entity.current_hp or 0))
-        if (overflow >= 2 and not getattr(entity, "_jiayi_transformed", False)
-                and not getattr(self, "_jiayi_resolving", False)
-                and self._holds_named_item(entity, "染血嫁衣")):
-            if self._resolve_jiayi_transform(entity, overflow):
-                return "jiayi_survived"
-            if getattr(entity, "_death_triggers_emitted", False):
-                return "death"
-            # 化身失败（敌人未灭尽）→ 彻底死亡，不再吃三香。
-            self._force_lethal_zero(entity)
-            self._on_entity_death(entity, ctx=ctx)
-            return "death"
         self._force_lethal_zero(entity)
         self._on_entity_death(entity, ctx=ctx)
         return "death"

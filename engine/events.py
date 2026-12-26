@@ -500,7 +500,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
                     "timing": "pre_battle_event", "source": "纸人冥婚", "source_type": "event",
                     "actor": player, "target": player, "mechanic": "cost",
                     "subtype": "mutation", "amount": 3, "tags": {"event"}}, subtype="collapse")
-                # 第2批Q16/Q18：战外迷失同样先过冥婚/嫁衣统一结算（直接死亡不吃三香，Q15）。
+                # 第2批Q18：战外迷失同样先过冥婚统一结算（直接死亡不触发嫁衣/三香，Q15/Q16）。
                 outcome = engine.combat._settle_forced_lethal(player, lost_ctx)
                 if outcome != "death":
                     applied.append(f"异变达阈值，触发【迷失】，但濒死保护使其存活（{outcome}）")

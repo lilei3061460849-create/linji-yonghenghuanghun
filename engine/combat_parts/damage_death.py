@@ -607,49 +607,47 @@ class DamageDeathMixin:
         self._force_lethal_zero(partner)
         self._on_entity_death(partner, ctx=tctx)
 
-    def _resolve_jiayi_transform(self, entity, overflow: int) -> bool:
-        """染血嫁衣（Q16）：化身嫁衣鬼——攻击=溢出致死伤、攻击次数=溢出伤//2、获得【嗜血】，
-        立即发动一轮攻击；击灭全部敌人则存活（生命置1），否则返回 False 由调用方判死。
-        """
-        from ..models import StatusEffect
-        # 模型层可能已先翻 is_alive=False，化身期间视同存活（失败则由统一入口正式判死）。
-        entity.is_alive = True
-        entity._jiayi_transformed = True
-        if not entity.has_status("嗜血"):
-            entity.add_status(StatusEffect(
-                name="嗜血", value=int(overflow), remaining_rounds=-1, source="染血嫁衣"))
+    def _resolve_jiayi_transform(self, entity, overflow: int, ctx=None) -> bool:
+        """染血嫁衣（Q16）：生命归零时化身嫁衣鬼——超出致死之伤D取最近平方数得X，
+        对致死来源（缺省任一敌人）发动一次【阴阳X】，回复等同实际造成的伤害；
+        回复后生命>0 变回人形存活，否则直接死亡（D=0 不触发，由调用方判死）。"""
+        d_val = int(overflow or 0)
+        if d_val < 1:
+            return False
+        # 目标：致死来源优先（ctx.actor 存活且敌对），否则任一存活敌人
+        target = None
+        hint = getattr(ctx, "actor", None) if ctx is not None else None
+        if (hint is not None and hint is not entity and getattr(hint, "is_alive", False)
+                and self.state.are_hostile(entity, hint)):
+            target = hint
+        else:
+            for e in self._combat_entity_refs().values():
+                if (e is not None and e is not entity and e.is_alive
+                        and not getattr(e, "is_departed", False)
+                        and self.state.are_hostile(entity, e)):
+                    target = e
+                    break
+        if target is None:
+            return False
+        entity.is_alive = True  # 化身期间视同存活；失败由统一入口正式判死
         self._jiayi_resolving = True
         try:
-            for _ in range(int(overflow) // 2):
-                if not entity.is_alive or getattr(entity, "_death_triggers_emitted", False):
-                    break
-                foes = [e for e in self._combat_entity_refs().values()
-                        if e is not None and e is not entity and e.is_alive
-                        and not getattr(e, "is_departed", False)
-                        and self.state.are_hostile(entity, e)]
-                if not foes:
-                    break
-                self._apply_hostile_damage(foes[0], int(overflow), source=entity, ctx={
-                    "timing": self._current_context_timing(),
-                    "source": "染血嫁衣", "source_type": "relic",
-                    "actor": entity, "target": foes[0], "mechanic": "damage",
-                    "subtype": "jiayi_attack", "amount": int(overflow),
-                    "tags": {"relic", "jiayi"},
-                })
+            res = self._apply_relic_yinyang_damage(
+                entity, target, d_val, source_name="染血嫁衣",
+                source_type="relic", subtype="jiayi_yinyang",
+                tags=("relic", "jiayi"))
         finally:
             self._jiayi_resolving = False
-        if not entity.is_alive or getattr(entity, "_death_triggers_emitted", False):
+        actual = int(res.get("actual_damage", 0) or 0)
+        if actual <= 0 or not entity.is_alive or getattr(entity, "_death_triggers_emitted", False):
             return False
-        foes_left = [e for e in self._combat_entity_refs().values()
-                     if e is not None and e is not entity and e.is_alive
-                     and not getattr(e, "is_departed", False)
-                     and self.state.are_hostile(entity, e)]
-        if foes_left:
-            return False
-        entity.is_alive = True
-        if entity.current_hp < 1:
-            entity.heal(1, cancer_excluded=True)
-        return True
+        heal_ctx = make_context(
+            timing=self._current_context_timing(), source="染血嫁衣",
+            source_type="relic", actor=entity, target=entity, owner=entity,
+            mechanic="heal", subtype="jiayi_heal", amount=actual,
+            tags={"relic", "jiayi"})
+        self.state.apply_heal(entity, actual, ctx=heal_ctx)
+        return bool(entity.is_alive and (entity.current_hp or 0) > 0)
 
     def _check_hp_zero_death(
         self, entity: Optional[Entity],
@@ -706,13 +704,13 @@ class DamageDeathMixin:
                 return True
         if not bypass_hp_floor:
             _jiayi_attempted = False
-            # Q16 染血嫁衣优先于三香：溢出足够（≥2）时化身嫁衣鬼发动一轮攻击。
-            if (_overflow >= 2
-                    and not getattr(entity, "_jiayi_transformed", False)
+            # Q16 染血嫁衣优先于三香：D（超出致死之伤）≥1 时化身嫁衣鬼发动一次阴阳X；
+            # 无次数上限（每次归零都可触发），直接死亡类 bypass 不进本分支。
+            if (_overflow >= 1
                     and not getattr(self, "_jiayi_resolving", False)
                     and self._holds_named_item(entity, "染血嫁衣")):
                 _jiayi_attempted = True
-                if self._resolve_jiayi_transform(entity, _overflow):
+                if self._resolve_jiayi_transform(entity, _overflow, _norm_ctx):
                     return False
                 if getattr(entity, "_death_triggers_emitted", False):
                     return True

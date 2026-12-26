@@ -4,8 +4,9 @@
 - Q13 不朽之躯：[血限]增长于统一入口归零。
 - Q15 三香通冥：生命归零不死，回终耐久-1；耐久耗尽仍归零则下回合开始命零；
   不阻止直接死亡（bypass 直判与迷失/崩溃旁路致死均不豁免）。
-- Q16 染血嫁衣：溢出≥2 化身一轮攻击（攻击=溢出、次数=溢出//2、得【嗜血】），
-  未灭尽敌人则彻底死亡；【嗜血】造成伤害后回复等量实际伤害。
+- Q16 染血嫁衣：归零化身嫁衣鬼，D=超出致死伤取最近平方得X发一次阴阳X，
+  回复=实际造成伤害，回复后>0变回人形否则直接死亡，D=0直死，
+  直接死亡类不触发，无次数上限和代价。
 - Q17 燃魂灯：战始声明自毁，【嗜血】至本场结束。
 - Q18 冥婚契约：战始配对，致死特殊事件改由另一方承受。
 """
@@ -113,27 +114,54 @@ def test_sanxiang_does_not_block_forced_lethal_bypass():
     assert outcome == "death" and not p.is_alive, "直接死亡不被三香阻止"
 
 
-# ---- Q16 染血嫁衣 + 嗜血 ----
+# ---- Q16 染血嫁衣 ----
 
-def test_jiayi_transform_kills_all_survives():
+def _jiayi_setup(hp=3, monster_hp=10):
     e = _setup()
     p = e.state.player
-    p.current_hp = 3
+    p.current_hp = hp
     e.state.artifacts_owned.append("染血嫁衣")
-    m = _monster(e, hp=10)
-    _hit(e, p, 8, m)
-    assert p.is_alive and not m.is_alive
-    assert p.has_status("嗜血")
+    m = _monster(e, hp=monster_hp)
+    return e, p, m
 
 
-def test_jiayi_transform_fail_dies():
-    e = _setup()
-    p = e.state.player
-    p.current_hp = 3
-    e.state.artifacts_owned.append("染血嫁衣")
-    m = _monster(e, hp=500)
+def test_jiayi_yinyang_heal_survives():
+    # D=8-3=5 → 最近平方4 → X=2 → 阴阳2共4伤 → 回复4 → 存活变回人形
+    e, p, m = _jiayi_setup(hp=3, monster_hp=10)
     _hit(e, p, 8, m)
+    assert p.is_alive and p.current_hp == 4, p.current_hp
+    assert m.current_hp == 6, "阴阳2应造成4点伤害"
+    assert not p.has_status("嗜血"), "不再授予【嗜血】"
+
+
+def test_jiayi_zero_actual_damage_dies():
+    e, p, m = _jiayi_setup(hp=3, monster_hp=50)
+    m.add_status(StatusEffect(name="化力", value=99, remaining_rounds=-1, source="test"))
+    _hit(e, p, 8, m)
+    assert not p.is_alive, "实际伤害0 → 回复0 → 直接死亡"
+
+
+def test_jiayi_d0_direct_death():
+    e, p, m = _jiayi_setup(hp=5, monster_hp=10)
+    _hit(e, p, 5, m)  # 恰好归零，D=0
     assert not p.is_alive
+
+
+def test_jiayi_bypass_does_not_trigger():
+    e, p, m = _jiayi_setup(hp=5, monster_hp=60)
+    p.blood_limit = 200
+    _hit(e, p, 20, m)  # D=15 → 最近平方16 → 阴阳4共16伤 → 回复16
+    assert p.is_alive and p.current_hp == 16 and m.current_hp == 44
+    assert e.combat._check_hp_zero_death(p, bypass_hp_floor=True)
+    assert not p.is_alive, "直接死亡类不触发嫁衣"
+
+
+def test_jiayi_no_once_limit():
+    e, p, m = _jiayi_setup(hp=3, monster_hp=60)
+    _hit(e, p, 8, m)   # D=5 → 回复4，hp4
+    assert p.is_alive and p.current_hp == 4
+    _hit(e, p, 9, m)   # 再归零 D=5 → 再次化身回复4
+    assert p.is_alive and p.current_hp == 4, "无次数上限，可重复触发"
 
 
 def test_shixue_heals_on_damage_dealt():
