@@ -2207,7 +2207,7 @@ class Entity:
             buffs = {
                 "固执", "贯穿", "急速", "洞察", "飞行",
                 "全力", "疯狂", "必中", "洗劫", "逆鳞", "背负",   # 2026-10-11 删【嫁祸】
-                "负岳索", "加速", "愤怒", "蓄锐·增",
+                "负岳索", "加速", "愤怒", "蓄锐·增", "嗜血",  # 第2批Q16嫁衣鬼形态
             }
             debuffs = {
                 "弱化", "无力", "减速", "破碎", "束缚", "封印", "冰冻",
@@ -2483,6 +2483,7 @@ class GameState:
         # 【残韵核心】耐久（按总量折算，封顶3），此后不再落任何独立库存。
         legacy = state.pop("resonance", None)
         self.__dict__.update(state)
+        self.__dict__.setdefault("minghun_pairs", {})
         if legacy:
             self.resonance = legacy
 
@@ -2603,6 +2604,9 @@ class GameState:
     pending_terminal_region: str = ""
     # 共心环：本场战斗选定的可共享龙心类型（空=未选定/未持有共心环）
     shared_dragon_heart_type: str = ""
+    # 冥婚契约（第2批Q18）：本场配对 {runtime_id: partner_runtime_id}，每场战始重建。
+    # 已由用户裁定确认无歧义
+    minghun_pairs: dict = field(default_factory=dict)
     # 负岳碑：预先声明保护的稳定实体引用（friend:index / employee:index）。
     fuyuebei_declared: list[str] = field(default_factory=list)
 

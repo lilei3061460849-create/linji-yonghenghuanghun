@@ -1561,6 +1561,20 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 if why:
                     effects.extend(self._apply_mediocrity(target, why))
 
+                # 三香通冥（第2批Q15）：持有者回终耐久 -1，归零即毁灭（负生命不再被保住）。
+                # 已由用户裁定确认无歧义
+                if getattr(target, "is_alive", False):
+                    for _it in list(self.state.held_relics(target)):
+                        if _it.name == "三香通冥" and (_it.current_uses or 0) > 0:
+                            _it.current_uses -= 1
+                            effects.append({"type": "sanxiang_durability",
+                                            "target": getattr(target, "name", ""),
+                                            "relic": "三香通冥", "remaining": _it.current_uses})
+                            if _it.current_uses <= 0:
+                                self._remove_relic_instance(target, _it)
+                                if (target.current_hp or 0) <= 0:
+                                    self._check_hp_zero_death(target, bypass_hp_floor=True)
+
                 # 【初拥】：额外回合结算前先与施法者对齐生命/血限（同回终口径）。
                 self._sync_chuyong(target)
                 expired = target.tick_status_effects()

@@ -503,6 +503,113 @@ class CombatHandlersMixin:
         result["restart"] = True
         return result
 
+    # ---- 第2批Q17/Q18 战始声明（已由用户裁定确认无歧义）----
+
+    def _map_declaration(self, ref, entity):
+        """把声明引用（friend:N / employee:N / runtime_id / 对象）解析到当前参战者。已由用户裁定确认无歧义"""
+        if ref is None:
+            return None
+        if hasattr(ref, "runtime_id"):
+            return ref
+        if isinstance(ref, str):
+            for e in self.state.get_all_player_side():
+                if getattr(e, "runtime_id", "") == ref:
+                    return e
+            if ":" in ref:
+                kind, _, num = ref.partition(":")
+                try:
+                    idx = int(num)
+                except ValueError:
+                    return None
+                pool = {"friend": self.state.friends,
+                        "employee": self.state.employees}.get(kind)
+                if pool is not None and 0 <= idx < len(pool):
+                    return pool[idx]
+        return None
+
+    def _declare_ranhun_deng(self, relic_choices) -> list:
+        """燃魂灯（Q17）：声明后本场燃魂灯自毁，持有者【嗜血】至本场结束。
+        已由用户裁定确认无歧义"""
+        from ..models import StatusEffect
+        logs = []
+        choices = relic_choices if isinstance(relic_choices, dict) else {}
+        decl = choices.get("燃魂灯")
+        if not decl:
+            return logs
+        refs = decl if isinstance(decl, (list, tuple)) else [decl]
+        for ref in refs:
+            holder = self._map_declaration(ref, None)
+            if holder is None:
+                logs.append({"type": "ranhundeng", "error": f"声明引用无法定位：{ref!r}"})
+                continue
+            lamp = next((it for it in self.state.held_relics(holder)
+                         if it.name == "燃魂灯"), None)
+            if lamp is not None:
+                lamp.current_uses = 0
+                self.combat._remove_relic_instance(holder, lamp)
+            elif holder is self.state.player and "燃魂灯" in (
+                    getattr(self.state, "artifacts_owned", []) or []):
+                self.state.artifacts_owned.remove("燃魂灯")
+            elif "燃魂灯" in (getattr(self.state, "opponent_artifacts_owned", []) or []):
+                self.state.opponent_artifacts_owned.remove("燃魂灯")
+            else:
+                logs.append({"type": "ranhundeng", "error": "持有者未持有燃魂灯，声明无效"})
+                continue
+            if not holder.has_status("嗜血"):
+                holder.add_status(StatusEffect(
+                    name="嗜血", value=0, remaining_rounds=-1, source="燃魂灯"))
+            logs.append({"type": "ranhundeng", "target": getattr(holder, "name", ""),
+                         "effect": "燃魂灯自毁，获得【嗜血】至本场结束"})
+        return logs
+
+    def _declare_minghun_contract(self, relic_choices) -> list:
+        """冥婚契约（Q18）：声明双方缔结本场配对；每场战始重建配对表（未声明即清空）。
+        已由用户裁定确认无歧义"""
+        logs = []
+        choices = relic_choices if isinstance(relic_choices, dict) else {}
+        decl = choices.get("冥婚契约")
+        pairs = {}
+        if decl:
+            if (isinstance(decl, (list, tuple)) and len(decl) == 2
+                    and isinstance(decl[0], (list, tuple))):
+                decl = list(decl)
+            elif isinstance(decl, dict) and "a" in decl and "b" in decl:
+                decl = [[decl["a"], decl["b"]]]
+            else:
+                decl = [decl]
+            used = set()
+            for pair in decl:
+                if not (isinstance(pair, (list, tuple)) and len(pair) == 2):
+                    logs.append({"type": "minghun", "error": f"配对声明非法：{pair!r}"})
+                    continue
+                a = self._map_declaration(pair[0], None)
+                b = self._map_declaration(pair[1], None)
+                if a is None or b is None or a is b:
+                    logs.append({"type": "minghun", "error": f"配对双方无法定位：{pair!r}"})
+                    continue
+                if (not a.is_alive or not b.is_alive
+                        or getattr(a, "is_departed", False)
+                        or getattr(b, "is_departed", False)):
+                    logs.append({"type": "minghun", "error": f"配对双方须存活且在场：{pair!r}"})
+                    continue
+                # 至少一方须持有【冥婚契约】（第2批Q18）。已由用户裁定确认无歧义
+                if not (self.combat._holds_named_item(a, "冥婚契约")
+                        or self.combat._holds_named_item(b, "冥婚契约")):
+                    logs.append({"type": "minghun", "error": f"配对至少一方须持有冥婚契约：{pair!r}"})
+                    continue
+                if (getattr(a, "runtime_id", "") in used
+                        or getattr(b, "runtime_id", "") in used):
+                    logs.append({"type": "minghun", "error": f"一方不可重复缔婚：{pair!r}"})
+                    continue
+                used.add(getattr(a, "runtime_id", ""))
+                used.add(getattr(b, "runtime_id", ""))
+                pairs[getattr(a, "runtime_id", "")] = getattr(b, "runtime_id", "")
+                pairs[getattr(b, "runtime_id", "")] = getattr(a, "runtime_id", "")
+                logs.append({"type": "minghun",
+                             "pair": [getattr(a, "name", ""), getattr(b, "name", "")]})
+        self.state.minghun_pairs = pairs
+        return logs
+
     @ACTION_REGISTRY.action("battle_start", group="combat")
     def _action_battle_start(self, params: dict) -> dict:
         """战始：配方式出怪(总数N=随机(1,上界)、首发S=随机(1,N)、增援R_i/T_i 随机；
@@ -755,6 +862,18 @@ class CombatHandlersMixin:
         # 法力加成。
         spell_logs = self._resolve_global_trigger_spells_for_action(
             TriggerTiming.BATTLE_START.value, params)
+
+        # 燃魂灯（第2批Q17）：战始声明——声明后本场燃魂灯自毁（耐久归零移除），
+        # 持有者【嗜血】至本场结束（烬翼熄事同源的长效状态标记，战始清空）。
+        # 已由用户裁定确认无歧义
+        ran_hun_logs = self._declare_ranhun_deng(relic_choices)
+        if ran_hun_logs:
+            spell_logs = list(spell_logs or []) + ran_hun_logs
+        # 冥婚契约（第2批Q18）：战始声明双方缔结本场配对（任意一方触发致死特殊事件改由另一方承受）。
+        # 已由用户裁定确认无歧义
+        minghun_logs = self._declare_minghun_contract(relic_choices)
+        if minghun_logs:
+            spell_logs = list(spell_logs or []) + minghun_logs
 
         waves = (spawn_plan["waves"] if spawn_plan else [])
         return {

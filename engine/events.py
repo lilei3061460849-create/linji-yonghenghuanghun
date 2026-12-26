@@ -503,9 +503,13 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
                     "timing": "pre_battle_event", "source": "纸人冥婚", "source_type": "event",
                     "actor": player, "target": player, "mechanic": "cost",
                     "subtype": "mutation", "amount": 3, "tags": {"event"}}, subtype="collapse")
-                engine.combat._check_hp_zero_death(
-                    player, ctx=lost_ctx, bypass_hp_floor=True)
-                applied.append("异变达阈值，触发【迷失】：身边无可战之敌，异变为怪物的你独自命零")
+                # 第2批Q15/Q16/Q18：战外迷失同样先过冥婚/嫁衣/三香统一结算。
+                # 已由用户裁定确认无歧义
+                outcome = engine.combat._settle_forced_lethal(player, lost_ctx)
+                if outcome != "death":
+                    applied.append(f"异变达阈值，触发【迷失】，但濒死保护使其存活（{outcome}）")
+                else:
+                    applied.append("异变达阈值，触发【迷失】：身边无可战之敌，异变为怪物的你独自命零")
             _grant_item("冥婚契约", "[战始]指定一名[目标]，当任意一方触发特殊事件时，改为由另一方承受该次死亡")
             return {"applied": applied, "instructions": instructions}
         if text.startswith("抢撒殡钱"):
@@ -593,7 +597,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             applied.append(f"枯竭{x}")
             for _ in range(x):
                 engine.state.consumables.append(Consumable(
-                    name="黄符", effect="将已学法术刻印其中，交给朋友/员工以法力/代价发动",
+                    name="黄符", effect="将拥有的瞬发法术刻印其中，交给朋友/员工以法力/代价发动",
                     current_uses=1, max_uses=1))
             applied.append(f"获得{x}张黄符")
             return {"applied": applied, "instructions": instructions}

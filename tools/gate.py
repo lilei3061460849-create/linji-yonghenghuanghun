@@ -23,7 +23,7 @@ RESIDUAL_CHECKS: list[tuple[str, list[str], str]] = [
     ("resolve_attack 管线", ["engine/combat.py", "engine/combat_parts", "tests"], "resolve_attack"),
     ("化力额度分配", ["engine/daowen.py", "engine/combat_parts/daowen_effect.py"], "huali_allocation"),
     ("震岳龙躯15点旧代码", ["engine"], "side_body_shield"),
-    ("燃魂灯", ["engine", "物品索引.md", "副本/乱葬岗.md", "副本索引.md"], "燃魂"),
+    # 燃魂灯已由用户裁定转正（第2批Q17战始声明版），「燃魂」不再列残词。
     ("???（名称待定）", ["物品索引.md"], "名称待定"),
     ("拾取后不占死者之页", ["物品索引.md", "规则正文.md"], "拾取后不占死者之页"),
     ("增生药剂自残", ["物品索引.md"], "自残"),

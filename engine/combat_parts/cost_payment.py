@@ -635,9 +635,16 @@ class CostPaymentMixin:
             # 无队友：命零。subtype 仍记为 "collapse" 以兼容死者之书既有死因分类
             # （死亡书 CAUSE_DRAFTS["collapse"] 的文案已改为"迷失"）。
             # 必须先把 hp 置 0、is_alive 翻 False，_on_entity_death 才能触发。
-            self._force_lethal_zero(entity)
-            self._on_entity_death(entity, ctx=self._lost_context(
-                entity, parent, subtype="collapse"))
+            # 第2批Q15/Q16/Q18：先过冥婚/嫁衣/三香统一结算，全部不豁免才真正命零。
+            # 已由用户裁定确认无歧义
+            _ctx = self._lost_context(entity, parent, subtype="collapse")
+            outcome = self._settle_forced_lethal(entity, _ctx)
+            if outcome == "minghun":
+                return {"lost": "minghun", "entity": entity.name,
+                        "note": f"{entity.name}触发【迷失】，【冥婚契约】令配对另一方承受该次死亡"}
+            if outcome in ("sanxiang", "jiayi_survived"):
+                return {"lost": "preserved", "entity": entity.name,
+                        "note": f"{entity.name}触发【迷失】，濒死保护使其存活（{outcome}）"}
             return {"lost": "death", "entity": entity.name,
                     "note": f"{entity.name}异变达到{entity.MUTATION_COLLAPSE_THRESHOLD}层，"
                             f"身旁已无可依的同伴，触发【迷失】：直接命零"}
@@ -694,13 +701,54 @@ class CostPaymentMixin:
         if self.state.suppresses_special_events(entity):
             return {"collapsed": False, "entity": entity.name, "suppressed": True,
                     "note": f"{entity.name}受到【熄事】保护，本次不触发【崩溃】"}
-        # 与迷失无队友命零同一置零口径（共用 _force_lethal_zero）。
-        self._force_lethal_zero(entity)
-        self._on_entity_death(entity, ctx=self._lost_context(
-            entity, parent, subtype="collapse", source="崩溃"))
+        # 与迷失无队友命零同一置零口径（共用 _settle_forced_lethal，本批起含濒死保护）。
+        # 已由用户裁定确认无歧义
+        _ctx = self._lost_context(entity, parent, subtype="collapse", source="崩溃")
+        outcome = self._settle_forced_lethal(entity, _ctx)
+        if outcome != "death":
+            return {"collapsed": False, "entity": entity.name, "preserved": outcome,
+                    "note": f"{entity.name}触发【崩溃】，濒死保护使其存活（{outcome}）"}
         return {"collapsed": True, "entity": entity.name,
                 "note": f"{entity.name}异变达到{entity.MUTATION_COLLAPSE_THRESHOLD}层，"
                         f"触发【崩溃】：直接命零"}
+
+    def _settle_forced_lethal(self, entity: Entity, ctx) -> str:
+        """迷失/崩溃等旁路强制致死的统一结算（第2批Q13/Q15/Q16/Q18）。
+
+        顺序与伤害致死一致：冥婚契约转接 → 染血嫁衣化身（溢出＝当前生命）→
+        三香通冥保命 → 真正命零。返回 outcome 字符串供调用方调整回执文案。
+        已由用户裁定确认无歧义
+        """
+        # Q18 冥婚契约：改由配对另一方承受该次死亡，本体生命保留 1 点。
+        partner = self._minghun_partner(entity)
+        if partner is not None:
+            self._minghun_transfer_kill(partner, ctx)
+            self._force_lethal_zero(entity)
+            entity.is_alive = True
+            entity.heal(1, cancer_excluded=True)
+            return "minghun"
+        # Q16 染血嫁衣：溢出取当前生命（全部剩余生命视为溢出伤）。
+        overflow = max(0, int(entity.current_hp or 0))
+        if (overflow >= 2 and not getattr(entity, "_jiayi_transformed", False)
+                and not getattr(self, "_jiayi_resolving", False)
+                and self._holds_named_item(entity, "染血嫁衣")):
+            if self._resolve_jiayi_transform(entity, overflow):
+                return "jiayi_survived"
+            if getattr(entity, "_death_triggers_emitted", False):
+                return "death"
+            # 化身失败（敌人未灭尽）→ 彻底死亡，不再吃三香。
+            self._force_lethal_zero(entity)
+            self._on_entity_death(entity, ctx=ctx)
+            return "death"
+        # Q15 三香通冥：负生命不死——旁路致死同样豁免。
+        if self._sanxiang_item(entity) is not None:
+            self._force_lethal_zero(entity)
+            entity.is_alive = True
+            entity.heal(1, cancer_excluded=True)
+            return "sanxiang"
+        self._force_lethal_zero(entity)
+        self._on_entity_death(entity, ctx=ctx)
+        return "death"
 
     def _force_lethal_zero(self, entity: Entity) -> None:
         """把目标生命强制置 0 并翻 is_alive=False，供迷失命零/崩溃结算前调用。
