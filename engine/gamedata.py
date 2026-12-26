@@ -120,34 +120,34 @@ def daowen_origin(name: str) -> dict:
         }
     if name in FIRST_EMBRACE_DAOWEN:
         return {"class": "后天", "source": "初拥之夜", "path": "初拥之夜选项",
-                "acquire": "仅由初拥之夜对应选项授予；不可学习、典当或残韵获得"}
+                "acquire": "仅由初拥之夜对应选项授予；不可经残韵或【典当】获得"}
     race_owner = next((race for race, pool in RACE_EXCLUSIVE_DAOWEN.items() if name in pool), None)
     if race_owner is not None:
         return {"class": "后天", "source": f"{race_owner}专属机制", "path": f"{race_owner}专属获取途径",
-                "acquire": f"仅通过{race_owner}专属机制获得；不计入副本学习池"}
+                "acquire": f"仅通过{race_owner}专属机制获得；普通残韵不能授予"}
     if name in BLOODLINE_EXCLUSIVE_DAOWEN:
         return {"class": "后天", "source": "血族专属机制", "path": "血族专属获取途径",
                 "acquire": "仅通过血族专属机制获得"}
     unimpl_owner = UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN.get(name)
     if unimpl_owner is not None:
         return {"class": "后天", "source": unimpl_owner, "path": f"{unimpl_owner}专属（副本未开放）",
-                "acquire": "所属副本尚未开放：当前不可学习或经残韵获得"}
+                "acquire": "所属副本尚未开放：当前不可获得"}
     region_owner = next((r for r, pool in REGION_EXCLUSIVE_DAOWEN.items() if name in pool), None)
     if region_owner is not None:
-        return {"class": "后天", "source": region_owner, "path": "残韵（本副本怪物）→ 本副本【学习】",
-                "acquire": "先经残韵从本副本怪物转化获得至少一种，此后可学习本副本其它专属；其它副本不可学"}
+        return {"class": "后天", "source": region_owner, "path": "残韵（本副本怪物）",
+                "acquire": "经残韵从本副本怪物处转化获得；其它副本专属道纹不可经残韵获得"}
     if name in FORMER_DERIVATIVE_DAOWEN:
         return {"class": "后天", "source": "通用后天（原衍生池 10 牌）", "path": "后天获取（普通后天道纹）",
-                "acquire": "普通后天道纹，占 1 张死者之页，经 use_daowen 按原费用与效果发动；不经局外【学习】或【典当】获得"}
+                "acquire": "普通后天道纹，占 1 张死者之页，经 use_daowen 按原费用与效果发动；仅经残韵获得"}
     if name in NON_DIANDANG_EXTRA_DAOWEN:
         return {"class": "后天", "source": "通用后天", "path": "后天获取（普通后天道纹）",
-                "acquire": "普通后天道纹，占 1 张死者之页；不经局外【学习】或【典当】获得"}
+                "acquire": "普通后天道纹，占 1 张死者之页；仅经残韵获得"}
     if name in SHAFA_LOOP_DAOWEN:
         return {"class": "后天", "source": "通用（一·二组）", "path": "【典当】发现／残韵",
-                "acquire": "可经【典当】发现或残韵获得；不能经局外【学习】直接习得"}
+                "acquire": "可经【典当】发现或残韵获得"}
     if name in ("全力", "必中", "飞行", "破碎", "强化", "弱化", "压迫", "篡改"):
         return {"class": "后天", "source": "通用（三·四组）", "path": "【典当】发现／残韵",
-                "acquire": "可经【典当】发现或残韵获得；不能经局外【学习】直接习得"}
+                "acquire": "可经【典当】发现或残韵获得"}
     from .derivatives import is_derivative
     if is_derivative(name):
         return {"class": "后天", "source": "自定义衍生机制", "path": "自定义资源衍生",
