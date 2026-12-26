@@ -3239,7 +3239,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 if selection is not None:
                     self.combat.end_hostile_selection(target, selection)
 
-        # 【无限肉块】：恢复10生命（5→10），但本次恢复不计入癌变累计治疗量。
+        # 【无限肉块】：恢复10生命（5→10），但本次恢复不计入癌变判定。
         if item.kind == "infinite_meat":
             return consume_infinite_meat(self.combat, item, actor)
 
