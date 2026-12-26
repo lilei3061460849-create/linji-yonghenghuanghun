@@ -312,7 +312,7 @@ class DaowenEffectMixin:
         from ..spell_execution import StepStatus
         logs=[]
         refs=self._combat_entity_refs()
-        policy=self.CAST_STEP_POLICY if calc.get("catalysis_allow_reactions",True) else self.EVENT_STEP_POLICY
+        policy=self.CAST_STEP_POLICY if calc.get("catalysis_choices_required",True) else self.EVENT_STEP_POLICY
         plans=calc.get("catalysis_plan",[])
         if sum(len(pool["steps"]) for pool in plans)!=calc.get("catalysis_count",0):
             parts=self._divide_quota(calc.get("catalysis_count",0),len(plans))

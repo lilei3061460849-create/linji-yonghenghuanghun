@@ -274,22 +274,26 @@ class SpellStepPolicy:
 
     规则结论（R-1，2026-10-02 定稿）：**法术的每一步都是一次"发动道纹"**，
     与 `use_daowen` 走同一批前置环节（目标合法/飞行、X、道纹可用、缄默面具、
-    属性点代价、施法者死亡中止）。唯一显式差异是反应链层数：
+    属性点代价、施法者死亡中止）。
 
-    - 反应链只允许 1 层。执行器在"正在结算反应法术"（reaction_depth>0）时
-      不再开启「目标发动道纹前」窗口——否则 A→B→A→… 无限递归。
-      这个差异编码在 allow_trigger_reactions 里，由执行位置决定，而不是
-      在每种法术类型里各写一份分支。
+    第三批§2（2026-12-26 裁定）：删除反应屏蔽。事件型法术的步骤同样开启
+    「目标发动道纹前」窗口，反应连锁（A→B→A）合法，不再有"只允许一层"
+    的口径。两类策略的唯一差异收窄为提交是否必交：
+
+    - trigger_choices_required=True（主动施法/直接发动道纹）：调用方必须
+      为该步提交 trigger_spell_choices，缺交/不合法以 trigger_choices_invalid
+      中断该步；
+    - trigger_choices_required=False（事件型法术）：窗口照开，但未提交的
+      嵌套选择一律视为放弃（默认拒绝），不中断该步；已提交但不合法的
+      选择仍以 trigger_choices_invalid 中断。
 
     declares_daowen=True 时：
       * 目标不可选中（飞行）→ interrupted(target_untargetable)
       * 缄默面具阻止附带代价的道纹 → interrupted(daowen_unusable)
-      * 允许开窗时，调用方必须提交该步的 trigger_spell_choices（结构同 use_daowen）
       * 反应把施法者打死后 → interrupted(caster_dead)
       * 消灾属性点不足 → interrupted(attribute_points_insufficient)
     """
     declares_daowen: bool = True
-    allow_trigger_reactions: bool = True
     trigger_choices_required: bool = True
 
 

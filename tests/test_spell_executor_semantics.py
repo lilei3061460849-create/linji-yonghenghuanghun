@@ -9,7 +9,7 @@
            本轮无进展即停）/调用方上限 max_iterations/工程安全阀；
   STEP  —— "一步 = 一次发动道纹"：飞行、缄默面具、施法者死亡、属性点代价、
            「目标发动道纹前」反应窗口在各类法术里同一口径；
-           唯一显式差异是反应链层数（事件型法术不开新窗口）。
+           第三批§2 删除反应屏蔽后，唯一显式差异是嵌套窗提交是否必交。
 """
 import os
 import sys
@@ -211,10 +211,12 @@ def test_loop_stops_when_caster_has_no_resource_left():
 # ---------------------------------------------------------------------------
 
 def test_step_policy_flags_are_explicit():
-    """唯一显式差异：事件型法术的步骤不开新的「目标发动道纹前」窗口。"""
+    """第三批§2：反应屏蔽已删除——两类策略都开窗，差异只剩嵌套提交是否必交。"""
     from engine.combat_parts.spells import SpellReactionMixin
-    assert SpellReactionMixin.CAST_STEP_POLICY.allow_trigger_reactions is True
-    assert SpellReactionMixin.EVENT_STEP_POLICY.allow_trigger_reactions is False
+    assert not hasattr(SpellReactionMixin.CAST_STEP_POLICY, "allow_trigger_reactions")
+    # 主动施法必交嵌套选择；事件型未交=默认放弃（见 test_reaction_chain_third_batch）
+    assert SpellReactionMixin.CAST_STEP_POLICY.trigger_choices_required is True
+    assert SpellReactionMixin.EVENT_STEP_POLICY.trigger_choices_required is False
     # 两类策略都声明"这一步是发动道纹"（飞行/缄默面具/施法者死亡/属性点代价同样适用）
     assert SpellReactionMixin.CAST_STEP_POLICY.declares_daowen is True
     assert SpellReactionMixin.EVENT_STEP_POLICY.declares_daowen is True
@@ -246,8 +248,9 @@ def test_instant_step_opens_target_before_daowen_window():
     assert execution2.results[0].trigger_spell_logs
 
 
-def test_event_path_does_not_open_trigger_window():
-    """事件型法术的步骤不开窗口：A→B 允许，B 不再为 A 开窗（防 A→B→A）。"""
+def test_event_path_without_nested_choices_declines_by_default():
+    """第三批§2：屏蔽已删。self 步本不开窗（无外部目标）；事件型非 self 步开窗后
+    未提交嵌套选择=默认放弃——后者由 test_reaction_chain_third_batch 锁定。"""
     state, combat, player, enemy = _state(player_hp=60, mana=20)
     _give(player, "再生")
     _give(enemy, "坠落", "杀伐", "连击")
@@ -263,7 +266,7 @@ def test_event_path_does_not_open_trigger_window():
         {"自愈": {"use": True, "steps": [{"x": 1, "target_ref": "player:0"}]}}, refs)
     fired = [lg for lg in logs if lg.get("spell") == "自愈" and lg.get("execution")]
     assert fired, logs
-    # 事件型步骤没有触发窗口 → 敌方咎由自取没有任何日志
+    # 本例是 self 步不开窗；且未预提交任何嵌套选择 → 敌方咎由自取没有任何日志
     assert not [lg for lg in logs if lg.get("spell") == "咎由自取"]
     assert enemy.current_hp == 100 and not enemy.has_status("坠落")
 

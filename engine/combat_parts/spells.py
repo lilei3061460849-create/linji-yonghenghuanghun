@@ -99,17 +99,14 @@ class SpellReactionMixin:
         "徒劳无功": ["再生", "燃命", "弱化"],
     }
 
-    # 一步 = 一次"发动道纹"。两类策略的唯一差异是**是否开启新的
-    # 「目标发动道纹前」反应窗口**（反应链只允许一层）：
-    #   主动施法（cast）走 CAST_STEP_POLICY：与 use_daowen 完全同口径；
-    #   事件型法术（反应/道纹前/全局）走 EVENT_STEP_POLICY：一步照常按
-    #   "发动道纹"的前置环节结算（飞行/缄默面具/施法者死亡/属性点代价），
-    #   但不再开新窗口，避免 A→B→A 无限递归。
+    # 一步 = 一次"发动道纹"。第三批§2：反应屏蔽已删除——两类策略都开启
+    # 「目标发动道纹前」窗口，唯一差异是该步的 trigger_spell_choices 是否必交：
+    #   主动施法（cast）与 use_daowen 走 CAST_STEP_POLICY：必交（缺交中断该步）；
+    #   事件型法术（反应/道纹前/全局）走 EVENT_STEP_POLICY：窗口照开，
+    #   未提交嵌套选择的持有者默认放弃，不中断该步（连锁 A→B→A 合法）。
     CAST_STEP_POLICY = SpellStepPolicy(declares_daowen=True,
-                                       allow_trigger_reactions=True,
                                        trigger_choices_required=True)
     EVENT_STEP_POLICY = SpellStepPolicy(declares_daowen=True,
-                                        allow_trigger_reactions=False,
                                         trigger_choices_required=False)
 
     # 已接线清单（11 项）。DSL 词汇表里的“敌回始”见下方注释：
@@ -679,7 +676,7 @@ class SpellReactionMixin:
                 x=entry.get("x", 0),
                 target_ref=entry.get("target_ref"),
                 extra={**dict(entry.get("extra") or {}),
-                       **{key: entry[key] for key in ("status_index", "status_indices", "flow_target_ref", "tamper", "catalysis_steps", "freeze_daowen", "relic_names", "item_name", "identity", "creation_mana_limit", "cost_channel", "cost_choices", "cost_share_target_ref", "dragon_heart_use", "y")
+                       **{key: entry[key] for key in ("status_index", "status_indices", "flow_target_ref", "tamper", "catalysis_steps", "freeze_daowen", "relic_names", "item_name", "identity", "creation_mana_limit", "cost_channel", "cost_choices", "cost_share_target_ref", "dragon_heart_use", "y", "trigger_spell_choices")
                           if key in entry}},
             ))
         return out
@@ -822,7 +819,8 @@ class SpellReactionMixin:
         if daowen == "催化":
             try:
                 self.prepare_catalysis(calc,caster,target,entry_extra,refs)
-                calc["catalysis_allow_reactions"]=policy.allow_trigger_reactions
+                # 第三批§2：催化步骤同样开窗；必交与否随来源策略（CAST必交/EVENT缺交默认放弃）
+                calc["catalysis_choices_required"]=policy.trigger_choices_required
             except ValueError as exc:
                 return StepResult(status=StepStatus.FAILED,daowen=daowen,x=x,
                                   reason=InterruptReason.INVALID_INPUT,detail=str(exc)),[]
@@ -847,14 +845,18 @@ class SpellReactionMixin:
         policy: SpellStepPolicy, selection_sequence: SelectionSequence,
         selection_result: dict, iteration: int = 0,
     ) -> tuple[Optional[StepResult], list[dict]]:
-        """实际选择完成后再开放「目标发动道纹前」窗口。"""
-        if not policy.allow_trigger_reactions:
-            return None, []
-        choices = (entry_extra or {}).get("trigger_spell_choices", {})
+        """实际选择完成后再开放「目标发动道纹前」窗口。
+
+        第三批§2：事件型步骤同样开窗。trigger_choices_required=True 时
+        必交（缺交/不合法中断该步）；False 时未提交=默认放弃，已提交
+        但不合法仍中断该步。
+        """
+        choices = (entry_extra or {}).get("trigger_spell_choices", {}) or {}
         try:
-            self.validate_daowen_trigger_spells(
-                caster, choices, refs, selection_sequence=selection_sequence,
-                selection_result=selection_result)
+            if policy.trigger_choices_required or choices:
+                self.validate_daowen_trigger_spells(
+                    caster, choices, refs, selection_sequence=selection_sequence,
+                    selection_result=selection_result)
         except ValueError as exc:
             return StepResult(
                 status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
@@ -1073,7 +1075,8 @@ class SpellReactionMixin:
         trigger_logs: list[dict] = []
         trigger_window_state = {"resolved": False, "early": None, "logs": [],
                                 "selection_result": None}
-        opens_trigger_window = bool(policy.allow_trigger_reactions and role != "self")
+        # 第三批§2：两类策略都开窗；self 步无外部目标，不开窗（口径不变）。
+        opens_trigger_window = role != "self"
 
         def _after_actual_selection(selected_target, event):
             """保留逐次选择结果，并在首次合法目标选择后只开一次响应窗口。"""
@@ -1406,7 +1409,7 @@ class SpellReactionMixin:
 
     def prepare_daowen_trigger_spells(
         self, actor: Entity, *, selection_sequence: SelectionSequence | None = None,
-        selection_result: dict | None = None,
+        selection_result: dict | None = None, nested: bool = False,
     ) -> dict:
         """列出[actor]即将发动道纹时，各个对手的可用反应法术及其槽位。"""
         refs = self._combat_entity_refs()
@@ -1417,7 +1420,7 @@ class SpellReactionMixin:
                 continue
             flows = self._eligible_spell_flows(
                 holder, "目标发动道纹前", out_of_turn=has_selection,
-                active=has_selection, selection_sequence=selection_sequence,
+                active=has_selection or nested, selection_sequence=selection_sequence,
                 selection_result=selection_result)
             if not flows:
                 continue
@@ -1518,7 +1521,8 @@ class SpellReactionMixin:
                 continue
             choices = (submitted or {}).get(holder_ref, {})
             resolver = self._daowen_trigger_resolver(actor)
-            decision = choices[spell_name]
+            # 第三批§2：事件型窗口未提交该法术=默认放弃（必交路径已由窗口校验保证齐全）
+            decision = choices.get(spell_name) or {}
             if not decision.get("use"):
                 continue
             # 第三批§2：对手可指定第几轮响应——decision["round"]=N 时只在
