@@ -68,7 +68,7 @@ def test_monster_juneng_not_offered_when_one_action_cannot_cover_2x():
         assert "聚能" not in {o["name"] for o in actor["daowen_options"]}, actor["daowen_options"]
 
 
-def test_monster_zhaohuan_costs_zero_actions():
+def test_monster_zhaohuan_costs_one_action():
     engine, _, monster = _engine(monster_mana=4)
     _only(monster, "召唤")
     monster.mana_limit, monster.current_mana = 4, 4
@@ -80,16 +80,15 @@ def test_monster_zhaohuan_costs_zero_actions():
     results = _resolve(engine, prepared, monster, dao={"name": "召唤"})
 
     assert results[0]["daowen_activated"] == "召唤", results
-    assert monster.actions_used_this_round == 0, "【召唤】不占出手"
+    assert monster.actions_used_this_round == 1, "【召唤】占1次出手（Q05）"
     assert monster.current_mana == 0
     assert [e.name for e in engine.state.enemies if e.entity_type == "造物"] == ["甲·胚兽"]
     creation = next(e for e in engine.state.enemies if e.entity_type == "造物")
     assert (creation.mana_limit, creation.blood_limit) == (0, 12)
     assert set(creation.dao_wen) == {"阴阳"}, f"胚兽出生只自带【阴阳】：{list(creation.dao_wen)}"
 
-    # 同一回合：召唤没花掉出手——剩余出手仍等于完整预算（2026-12-09 攻击流程删除，
-    # 剩余出手只能再走一手道纹；本夹具双召唤后法力为0，场面上已无可支付的行动）。
-    assert monster.actions_used_this_round == 0
+    # 同一回合：召唤已占掉唯一出手，剩余出手为0（Q05五路一致）。
+    assert monster.actions_used_this_round == 1
     assert engine.combat.single_round_action_count(monster) == 1
 
 
