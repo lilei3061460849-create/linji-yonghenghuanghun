@@ -66,7 +66,7 @@ class MonsterLifeMixin:
                 "hp_ratio": round(hp_ratio, 2),
                 "signals": difficulty_signals,
                 "tendency": "怪物在困境中倾向于发动传送或进化（每场限一次；引擎只挂进化，不强制）",
-                "note": "困境检查以当前胜率为依据，而非当前生命"
+                "note": "困境信号（生命低于30%/被控制/道纹数值被退化/无法获得回复）任一成立即判定困境"
             }
         
         return None

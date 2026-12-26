@@ -548,7 +548,7 @@ class RuleValidator:
                     return {
                         "severity": "info",
                         "rule_name": "怪物困境提醒",
-                        "rule_text": "怪物陷入困境时应检查是否逃跑/进化",
+                        "rule_text": "怪物陷入困境时应检查是否发动传送/进化",
                         "violation_description": f"{monster.name} 生命仅剩 {hp_ratio*100:.0f}%，可能应触发困境检查",
                         "context": {"monster": monster.name, "hp_ratio": round(hp_ratio, 2)}
                     }
