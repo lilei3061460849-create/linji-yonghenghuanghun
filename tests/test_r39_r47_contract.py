@@ -364,8 +364,8 @@ def test_r43_all_implemented_event_options_have_a_runtime_route(tmp_path):
             assert result["success"], (event_name, option["id"], result)
             assert not result.get("result", {}).get("instructions"), (event_name, option["id"], result)
             checked += 1
-    # 当前已接入的事件选项数；删除/迁移事件后同步更新此契约。
-    assert checked == 86
+    # 当前已接入的事件选项数；删除/迁移事件后同步更新此契约。（Q11 删「限制选择权」后 86→85。）
+    assert checked == 85
 
 
 # R44：统一向上取整
