@@ -99,7 +99,7 @@ class LethalMitigationHook:
         if damage_type == "代价" or not target or not getattr(target, "is_alive", False):
             return None
 
-        # 1. 负岳碑：朋友/员工即将命零时，声明者支付血限10抵消本次伤害（2026-12-24 定案）
+        # 1. 负岳碑：朋友/员工即将归零时（伤害结算时判定），声明者支付血限10抵消本次伤害
         if getattr(target, "entity_type", "") in ("朋友", "员工"):
             remaining_after_shield = (amount if damage_type == "无视格挡"
                                       else max(0, amount - getattr(target, "shield", 0))) if amount > 0 else 0

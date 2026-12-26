@@ -228,7 +228,7 @@ class EndgameHandlersMixin:
 
     @ACTION_REGISTRY.action("declare_fuyuebei_toll", group="endgame")
     def _action_declare_fuyuebei_toll(self, params: dict) -> dict:
-        """负岳碑(龙心谷终音)：预先声明"下次该[朋友]/[员工]即将命零时，声明者支付血限10抵消本次伤害" """
+        """负岳碑(龙心谷终音)：预先声明"下次该[朋友]/[员工]即将归零时（伤害结算时触发），声明者支付血限10抵消本次伤害" """
         if "负岳碑" not in self.state.artifacts_owned:
             return {"success": False, "error": "没有负岳碑"}
         ally = self.combat._combat_entity_refs().get(params.get("target_ref", ""))
