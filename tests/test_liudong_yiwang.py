@@ -77,17 +77,19 @@ def test_liudong_moves_original_status_object_to_other_target():
     assert status.remaining_rounds == 3 and status.effect_data["marker"] == "保留"
 
 
-def test_yiwang_insufficient_statuses_rejected_before_payment():
+def test_yiwang_insufficient_statuses_auto_reduces_x_and_pays_reduced():
+    # Q10：不足X自动降X，按降后的X支付（20×1）；不再拒绝。
     engine, player, source, _ = _engine()
     _give(player, "遗忘")
     source.add_status(StatusEffect("坏死", remaining_rounds=3))
     result = _cast(engine, "遗忘", 2)
-    assert result["success"] is False
-    assert player.current_mana == 100 and player.actions_used_this_round == 0
-    assert [status.name for status in source.status_effects] == ["坏死"]
+    assert result["success"] is True, result
+    assert player.current_mana == 80 and player.actions_used_this_round == 1
+    assert source.status_effects == []
 
 
-def test_yiwang_exact_count_can_auto_select_but_ambiguity_cannot():
+def test_yiwang_unselected_auto_selects_reduced_x():
+    # Q10：未显式选状态时自动全选降后的X种（X=1 时选首种有效状态）。
     engine, player, source, _ = _engine()
     _give(player, "遗忘")
     source.add_status(StatusEffect("坏死", remaining_rounds=3))
@@ -98,8 +100,9 @@ def test_yiwang_exact_count_can_auto_select_but_ambiguity_cannot():
     source.add_status(StatusEffect("坏死", remaining_rounds=3))
     source.add_status(StatusEffect("全力", remaining_rounds=2))
     result = _cast(engine, "遗忘", 1)
-    assert result["success"] is False
-    assert player.current_mana == 100 and len(source.status_effects) == 2
+    assert result["success"] is True, result
+    assert player.current_mana == 80
+    assert [status.name for status in source.status_effects] == ["全力"]
 
 
 def test_liudong_rejects_same_source_and_destination_without_payment():
@@ -232,3 +235,13 @@ def test_new_sin_city_nodes_fill_existing_loop_slots_without_losing_spur():
     assert not ResonanceEngine.find_transformation("勾魂", "曲解", "呼唤")
     assert ResonanceEngine.find_transformation("凋零", "曲解", "立冢") == "立冢"  # 2026-11-08 二组
     assert ResonanceEngine.find_transformation("勾魂", "曲解", "（待补）") is None
+
+
+def test_yiwang_zero_statuses_auto_zero_not_launched():
+    # Q10：降为0不发动——不支付法力、不消耗出手、目标无变化。
+    engine, player, source, _ = _engine()
+    _give(player, "遗忘")
+    result = _cast(engine, "遗忘", 2)
+    assert result["success"] is True, result
+    assert result.get("skipped") is True
+    assert player.current_mana == 100 and player.actions_used_this_round == 0

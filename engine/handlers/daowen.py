@@ -229,6 +229,23 @@ class DaowenHandlersMixin:
                                    "note": "目标没有道纹，冰冻X自动降为0；不支付冷却、不消耗出手"}}
             x = effective_x
             params = dict(params, x=x)
+        transfer_prepared = None
+        if name in {"流动", "遗忘"}:
+            _tmp_calc = {"x": x}
+            try:
+                self.combat.prepare_liudong_yiwang(
+                    name, _tmp_calc, actor, target,
+                    {"status_indices": params.get("status_indices"),
+                     "flow_target_ref": params.get("flow_target_ref")})
+            except ValueError as exc:
+                if "自动降为0" in str(exc):
+                    return {"success": True, "action": "use_daowen", "skipped": True,
+                            "result": {"daowen": name, "x": 0, "skipped": True,
+                                       "note": f"目标没有有效持续状态，{name}X自动降为0；不支付法力、不消耗出手"}}
+                return {"success": False, "error": str(exc)}
+            transfer_prepared = _tmp_calc
+            x = int(_tmp_calc.get("x", x))
+            params = dict(params, x=x)
         try:
             resolve_kw = {"target": target, "caster": actor}
             if name == "净化":
@@ -274,6 +291,10 @@ class DaowenHandlersMixin:
             calc = DaoWenEngine.resolve(name, x, **resolve_kw)
             if name == "冰冻":
                 calc["freeze_daowen"] = freeze_choices
+            if transfer_prepared is not None:
+                calc["status_transfer_selected"] = transfer_prepared.get("status_transfer_selected")
+                if "flow_target_ref" in transfer_prepared:
+                    calc["flow_target_ref"] = transfer_prepared["flow_target_ref"]
         except Exception as e:
             return {"success": False, "error": f"道纹计算失败: {str(e)}"}
         # 出手预算预检：在选中扣账、法力/代价支付前完成。各道纹按 calc["action_cost"]

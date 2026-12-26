@@ -168,8 +168,8 @@ class DaowenEffectMixin:
                 for ref, entity in refs.items()
             }
             schema["status_indices"] = {
-                "required": "目标有效持续状态数不等于X时必须显式提交",
-                "exact_count": "X；不足X种时拒绝发动，不自动降X",
+                "required": "可省略（自动全选降后的X种）；显式提交时为实际选择的索引",
+                "exact_count": "min(X,目标有效持续状态数)；不足X时自动降X，按降后的X支付；降为0不发动",
                 "options": status_options,
                 "format": "单来源提交索引数组；波及时按来源target_ref提交索引数组",
             }
@@ -751,7 +751,8 @@ class DaowenEffectMixin:
     def prepare_liudong_yiwang(self, name: str, calc: dict, caster: Entity, target: Entity,
                                choices: Optional[dict] = None,
                                refs: Optional[dict] = None) -> None:
-        """流动/遗忘支付前锁定状态对象；数量不足或歧义时拒绝，不自动降X。"""
+        """流动/遗忘支付前锁定状态对象（Q10）：X自动降至各目标实际有效种数，
+        按降后的X重算代价字段；降为0抛 ValueError（不发动、不支付、不耗出手）。"""
         if name not in {"流动", "遗忘"}:
             raise ValueError("状态转移前置仅适用于流动或遗忘")
         choices = choices or {}
@@ -776,32 +777,39 @@ class DaowenEffectMixin:
         waves = self._wave_targets(caster)
         if waves:
             recipients = ([target] if target is not caster and target.is_alive else []) + waves
-        selected = {}
+        selected_indices = {}
+        effective = x
         for recipient in recipients:
             if recipient is None or not recipient.is_alive:
                 raise ValueError(f"{name}需要存活来源目标")
-            if recipient.runtime_id in selected:
+            if recipient.runtime_id in selected_indices:
                 continue
             candidates = [i for i, status in enumerate(recipient.status_effects)
                           if not status.is_expired]
             indices = explicit.get(recipient.runtime_id,
                                    primary_indices if recipient is target else None)
             if indices is None:
-                if len(candidates) != x:
-                    raise ValueError(
-                        f"{recipient.name}有{len(candidates)}种有效持续状态，{name}X={x}须显式选择{x}种")
-                indices = candidates
-            if (not isinstance(indices, list) or len(indices) != x
+                # 未显式选择：自动全选（Q10），整体X再按各目标实际种数统一降。
+                effective = min(effective, len(candidates))
+                selected_indices[recipient.runtime_id] = candidates
+                continue
+            if (not isinstance(indices, list) or len(indices) < 1
                     or any(isinstance(index, bool) or not isinstance(index, int)
                            for index in indices)):
-                raise ValueError(f"{name}必须选择恰好{x}个整数状态索引")
-            if len(set(indices)) != x:
+                raise ValueError(f"{name}必须选择至少1个整数状态索引")
+            if len(set(indices)) != len(indices):
                 raise ValueError(f"{name}选择的状态索引不得重复")
             if any(not 0 <= index < len(recipient.status_effects)
                    or recipient.status_effects[index].is_expired for index in indices):
                 raise ValueError(f"{recipient.name}的{name}状态索引不是有效持续状态")
+            effective = min(effective, len(indices))
+            selected_indices[recipient.runtime_id] = list(indices)
+        if effective < 1:
+            raise ValueError(f"{name}X自动降为0：目标没有有效持续状态，不发动")
+        selected = {}
+        for recipient in recipients:
             tokens = []
-            for index in indices:
+            for index in selected_indices[recipient.runtime_id][:effective]:
                 status = recipient.status_effects[index]
                 token = getattr(status, "_status_move_token", None)
                 if token is None:
@@ -820,6 +828,19 @@ class DaowenEffectMixin:
             if destination is not caster and not self.is_targetable(caster, destination):
                 raise ValueError(f"流动接收目标{destination.name}当前不可被选中")
             calc["flow_target_ref"] = destination_ref
+        if effective != x:
+            try:
+                recalc = DaoWenEngine.resolve(name, effective, caster=caster, target=target)
+            except Exception:
+                recalc = None
+            if recalc:
+                for _k in list(calc):
+                    if _k.startswith("cost") and _k in recalc:
+                        calc[_k] = recalc[_k]
+                for _k in ("transfer_status_count", "remove_status_count"):
+                    if _k in calc and _k in recalc:
+                        calc[_k] = recalc[_k]
+        calc["x"] = effective
         calc["status_transfer_selected"] = selected
 
     @staticmethod

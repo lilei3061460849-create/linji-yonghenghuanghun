@@ -526,7 +526,14 @@ class MonsterPhaseMixin:
         if effective_name == "回响":
             self.prepare_huixiang(calc, monster, target, choice, refs)
         if effective_name in {"流动", "遗忘"}:
-            self.prepare_liudong_yiwang(effective_name, calc, monster, target, choice, refs)
+            try:
+                self.prepare_liudong_yiwang(effective_name, calc, monster, target, choice, refs)
+            except ValueError as exc:
+                if "自动降为0" in str(exc):
+                    return {"monster": monster.name, "daowen_skipped": name,
+                            "resolves_as": effective_name,
+                            "reason": f"{effective_name}X自动降为0：目标没有有效持续状态"}
+                raise
         # 动态代价校验：残韵改写/状态变化后怪物可能付不起代价；
         # 本次视为无法发动并跳过，不硬报错、不占出手。
         if not self._monster_can_pay_calc_cost(monster, calc):
