@@ -99,7 +99,7 @@ class LethalMitigationHook:
         if damage_type == "代价" or not target or not getattr(target, "is_alive", False):
             return None
 
-        # 1. 负岳碑：朋友/员工即将归零时（伤害结算时判定），声明者支付血限10抵消本次伤害
+        # 1. 负岳碑：朋友/员工即将归零时（伤害结算时判定），声明者支付属性点2抵消本次伤害（第2批§5）
         if getattr(target, "entity_type", "") in ("朋友", "员工"):
             remaining_after_shield = (amount if damage_type == "无视格挡"
                                       else max(0, amount - getattr(target, "shield", 0))) if amount > 0 else 0
@@ -107,11 +107,12 @@ class LethalMitigationHook:
                 player = combat.state.player
                 target_ref = next((ref for ref, entity in combat._combat_entity_refs().items() if entity is target), "")
                 if (target_ref in combat.state.fuyuebei_declared and "负岳碑" in combat.state.artifacts_owned
-                        and player is not None and player.effective_blood_limit() > 10):
+                        and player is not None
+                        and combat.state.attribute_points + combat.state.fake_attribute_points >= 2):
                     combat.state.fuyuebei_declared.remove(target_ref)
                     share_map = combat.state.event_modifiers.get("fuyuebei_cost_share_refs", {})
                     payment = combat.pay_numeric_cost(
-                        player, "血限", 10,
+                        player, "属性点", 2,
                         cost_share_target_ref=share_map.pop(target_ref, ""),
                         cost_context={"timing": "reaction", "source": "负岳碑", "source_type": "artifact", "tags": {"active_payment"}})
                     return {
@@ -119,7 +120,7 @@ class LethalMitigationHook:
                         "hp_before": target.current_hp, "hp_after": target.current_hp,
                         "blood_limit_before": target.blood_limit, "died": False,
                         "damage_type": damage_type,
-                        "fuyuebei_toll_paid": 10, "fuyuebei_cost": payment,
+                        "fuyuebei_toll_paid": 2, "fuyuebei_cost": payment,
                     }
 
         # 2. 断尾求生

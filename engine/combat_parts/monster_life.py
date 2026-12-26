@@ -516,7 +516,7 @@ class MonsterLifeMixin:
                     "note": f"{monster.name}受到【熄事】保护，本次不触发【雕塑】"}
         # 耐久 = ceil(初始[血限] × durability_ratio)，至少 durability_min（事实源见 toml）。
         # 初始血限取[战始]快照 battle_start_blood_limit（与属性点奖励同一口径）：
-        # 中途支付血限等不追溯改耐久；【增殖】的∞只是状态标记、账本仍是有限原值，
+        # 中途血限变化等不追溯改耐久；【增殖】的∞只是状态标记、账本仍是有限原值，
         # 同样按快照算，不会出现无限耐久（2026-11-07 用户确认）。
         base = monster.battle_start_blood_limit or monster.blood_limit
         durability = max(special_events.durability_min("diaosu"),

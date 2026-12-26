@@ -48,6 +48,7 @@ def test_caozuo_does_not_preselect_action_and_records_controller():
     """发动时不指定行动；状态记录控制者身份、剩余控制次数，并占用选择权字段。"""
     e, p, a = setup('no_order')
     cap_before = p.mana_limit
+    ap_before = e.state.attribute_points
     calc = DaoWenEngine.calculate_caozuo(2, a)
     assert 'caozuo_order' not in calc
     e.combat.apply_daowen_effect('操纵', calc, p, a)
@@ -62,7 +63,8 @@ def test_caozuo_does_not_preselect_action_and_records_controller():
     assert status.controller_runtime_id == str(p.runtime_id)
     assert e.combat.caozuo_controller_ref(a) == str(p.runtime_id)
     assert e.combat.caozuo_controller_of(a) is p
-    assert p.mana_limit == cap_before - 2, '操纵X支付法限X'
+    assert p.mana_limit == cap_before, '操纵X不再收法限（§5 改属性点2X）'
+    assert e.state.attribute_points == ap_before - 4, '操纵2支付属性点4'
 
 
 # ----------------------------------------- 端到端：仍存在的四种行动
@@ -144,7 +146,8 @@ def test_zero_hits_count_as_selections_and_controllers_queue():
     e, p, a = setup('multi')
     _give(a, '阴阳')
     second = _monster(e, '第二施术者', hp=80)
-    second.mana_limit = second.current_mana = 10  # 操纵代价=法限X，施术者需自付
+    second.mana_limit = second.current_mana = 10  # 操纵代价=属性点2X，施术者需自付
+    second.attribute_points = 10
     apply_caozuo(e, p, a, x=1)
     apply_caozuo(e, second, a, x=2)
     params = {'actor_ref': 'enemy:0', 'daowen_name': '阴阳', 'x': 2,
@@ -230,7 +233,8 @@ def test_second_controller_does_not_override_but_queues():
     _give(p, '操纵')
     apply_caozuo(e, p, a, x=1)
     m2 = _monster(e, '第二施术者', hp=80)
-    m2.mana_limit = m2.current_mana = 10  # 操纵代价=法限X，施术者需自付
+    m2.mana_limit = m2.current_mana = 10  # 操纵代价=属性点2X，施术者需自付
+    m2.attribute_points = 10
     _give(m2, '操纵')
     e.combat.apply_daowen_effect('操纵', DaoWenEngine.calculate_caozuo(1, a), m2, a)
     statuses = a.get_status_effects('操纵')

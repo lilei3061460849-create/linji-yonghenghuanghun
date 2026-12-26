@@ -64,8 +64,8 @@ def _start_with_enemy(engine, enemy):
 # 正常路径
 # ========================================================================
 
-def test_shiming_chike_converts_life_loss_to_blood_limit_payment():
-    """蚀命刻尺不再只挂一个无效状态：实际失血后支付血限1并登记可净化层数。"""
+def test_shiming_chike_reduces_blood_limit_on_injury_as_effect():
+    """§5：蚀命刻尺——受伤时血限-1（效果非代价）：血限减少、不登记可逆层、不走支付。"""
     engine = _new_engine("shiming_chike")
     engine.state.relics.append(Relic(name="蚀命刻尺", effect=""))
     enemy = Entity(name="靶怪", entity_type="怪物", blood_limit=100, current_hp=100)
@@ -77,7 +77,8 @@ def test_shiming_chike_converts_life_loss_to_blood_limit_payment():
     assert detail["actual_damage"] == 5
     assert enemy.current_hp == 95
     assert enemy.blood_limit == 99
-    assert enemy.reversible_cost_layers["血限"] == 1
+    assert detail["shiming_chike"]["applied"] == -1
+    assert not enemy.reversible_cost_layers.get("血限"), "效果不登记可逆支付层"
     assert not enemy.has_status("血限")
 
 

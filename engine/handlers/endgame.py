@@ -211,7 +211,7 @@ class EndgameHandlersMixin:
             return {"success": False, "error": "没有共心环"}
         if self.state.shared_dragon_heart_type:
             return {"success": False, "error": "共心环本场战始已经选择龙心"}
-        heart_type = normalize_payment_type(params.get("dragon_heart_type", ""))
+        heart_type = self.combat._heart_cost_type(params.get("dragon_heart_type", ""))
         heart = self.combat.available_dragon_heart(self.state.player, heart_type)
         if heart is None:
             return {"success": False, "error": f"自身没有持有{heart_type}龙心"}
@@ -221,7 +221,7 @@ class EndgameHandlersMixin:
 
     @ACTION_REGISTRY.action("declare_fuyuebei_toll", group="endgame")
     def _action_declare_fuyuebei_toll(self, params: dict) -> dict:
-        """负岳碑(龙心谷终音)：预先声明"下次该[朋友]/[员工]即将归零时（伤害结算时触发），声明者支付血限10抵消本次伤害" """
+        """负岳碑(龙心谷终音)：预先声明"下次该[朋友]/[员工]即将归零时（伤害结算时触发），声明者支付属性点2抵消本次伤害" """
         if "负岳碑" not in self.state.artifacts_owned:
             return {"success": False, "error": "没有负岳碑"}
         ally = self.combat._combat_entity_refs().get(params.get("target_ref", ""))
@@ -230,7 +230,7 @@ class EndgameHandlersMixin:
         target_ref = params["target_ref"]
         cost_share_ref = params.get("cost_share_target_ref", "")
         self.combat.validate_numeric_cost(
-            self.state.player, "血限", 10, cost_share_ref)
+            self.state.player, "属性点", 2, cost_share_ref)
         if target_ref not in self.state.fuyuebei_declared:
             self.state.fuyuebei_declared.append(target_ref)
         self.state.event_modifiers.setdefault("fuyuebei_cost_share_refs", {})[target_ref] = cost_share_ref
@@ -337,7 +337,7 @@ class EndgameHandlersMixin:
 
     @ACTION_REGISTRY.action("enslave_as_chizu", group="endgame")
     def _action_enslave_as_chizu(self, params: dict) -> dict:
-        """血族尖牙：代价血限20，使生命低于自身的一个[目标]转化为听命于你的赤族"""
+        """血族尖牙：代价属性点4，使生命低于自身的一个[目标]转化为听命于你的赤族"""
         if "血族尖牙" not in self.state.first_embrace_traits:
             return {"success": False, "error": "没有血族尖牙"}
         player = self.state.player
@@ -347,7 +347,7 @@ class EndgameHandlersMixin:
         if target.current_hp >= player.current_hp:
             return {"success": False, "error": "目标当前生命必须低于自身才能被转化"}
         payment = self.combat.pay_numeric_cost(
-            player, "血限", 20,
+            player, "属性点", 4,
             cost_share_target_ref=params.get("cost_share_target_ref", ""),
             cost_context={"timing": "player_action", "source": "血族尖牙", "source_type": "relic", "tags": {"active_payment"}})
         target.entity_type = "赤族"

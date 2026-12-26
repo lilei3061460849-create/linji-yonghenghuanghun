@@ -960,7 +960,15 @@ class CostPaymentMixin:
                             "payment": payment})
         return effects
 
-    DRAGON_HEART_COSTS = frozenset({"生命", "法限", "血限", "枯竭", "异变"})
+    # 第2批§5：【血限龙心】【法限龙心】合并为【属性点龙心】——可抵扣类型改为属性点；
+    # 旧存档的血限/法限（及旧名衰老）龙心在读取时按 _heart_cost_type 归一到属性点。
+    DRAGON_HEART_COSTS = frozenset({"生命", "枯竭", "异变", "属性点"})
+
+    @classmethod
+    def _heart_cost_type(cls, raw) -> str:
+        """龙心类型归一：旧【血限龙心】【法限龙心】并入【属性点】（含旧名「衰老」）。"""
+        t = normalize_payment_type(str(raw or ""))
+        return "属性点" if t in ("血限", "法限") else t
 
     @classmethod
     def _dragon_heart_matches(cls, item: Consumable, cost_type: str) -> bool:
@@ -970,14 +978,17 @@ class CostPaymentMixin:
         名字不再等于「××龙心」，所以按 effect_sources() 逐个来源判定；
         抵扣消耗的是合成后共用的耐久池（item.current_uses）。
         """
-        if cost_type not in cls.DRAGON_HEART_COSTS or item.is_depleted or not item.enabled:
+        if cls._heart_cost_type(cost_type) not in cls.DRAGON_HEART_COSTS or item.is_depleted or not item.enabled:
             return False
+        cost_type = cls._heart_cost_type(cost_type)
         legacy = next((old for old, new in LEGACY_COST_ALIASES.items() if new == cost_type), None)
         expected = {f"{cost_type}龙心", f"{legacy}龙心" if legacy else ""}
+        if cost_type == "属性点":
+            expected |= {"血限龙心", "法限龙心", "衰老龙心"}
         for source in item.effect_sources():
             if source.get("kind") != "dragon_heart":
                 continue
-            if normalize_payment_type(source.get("dragon_heart_type") or "") != cost_type:
+            if cls._heart_cost_type(source.get("dragon_heart_type") or "") != cost_type:
                 continue
             if source.get("name") in expected:
                 return True
@@ -989,7 +1000,7 @@ class CostPaymentMixin:
         if payer is not state.player and not (
             state._relic_active(state.player, "共心环")
             and any(payer is ally for ally in (*state.friends, *state.employees))
-            and normalize_payment_type(state.shared_dragon_heart_type) == cost_type
+            and self._heart_cost_type(state.shared_dragon_heart_type) == self._heart_cost_type(cost_type)
         ):
             return None
         return next((item for item in state.held_relics(state.player, operator=payer, durable=True)
@@ -1000,7 +1011,7 @@ class CostPaymentMixin:
         """可被炉心坠、吞骸龙胃补充耐久的独立龙心，包括耐久为零的条目。"""
         return (item for item in self.state.held_relics(self.state.player, durable=True)
                 if item.kind == "dragon_heart"
-                and normalize_payment_type(item.dragon_heart_type) in self.DRAGON_HEART_COSTS)
+                and self._heart_cost_type(item.dragon_heart_type) in self.DRAGON_HEART_COSTS)
 
     def _pay_numeric_cost_inner(
         self,
@@ -1229,10 +1240,11 @@ class CostPaymentMixin:
         """
         if not (payer is self.state.player and self.state.pending_lianxin and actual_paid > 0):
             return
-        if cost_type not in self.DRAGON_HEART_COSTS:
+        heart_type = self._heart_cost_type(cost_type)
+        if heart_type not in self.DRAGON_HEART_COSTS:
             return
         self.state.pending_lianxin = False
-        heart_name = f"{cost_type}龙心"
+        heart_name = f"{heart_type}龙心"
         existing = next((c for c in self.state.held_relics(payer, durable=True)
                          if c.name == heart_name and c.kind == "dragon_heart"), None)
         if existing:
@@ -1240,7 +1252,7 @@ class CostPaymentMixin:
             existing.max_uses += actual_paid
         else:
             self.state.consumables.append(Consumable(
-                name=heart_name, effect=f"消耗Y点耐久可抵消Y点{cost_type}代价",
+                name=heart_name, effect=f"消耗Y点耐久可抵消Y点{heart_type}代价",
                 current_uses=actual_paid, max_uses=actual_paid,
-                kind="dragon_heart", dragon_heart_type=cost_type))
+                kind="dragon_heart", dragon_heart_type=heart_type))
 

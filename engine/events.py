@@ -452,20 +452,20 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         if text.startswith("拾取龙心"):
             # C6：遗物栏锁定期间拦截一切获取（含龙心）。
             if engine.state.relic_acquisition_locked(player):
-                applied.append("【痴迷】锁定遗物栏，未能获得血限龙心")
+                applied.append("【痴迷】锁定遗物栏，未能获得属性点龙心")
                 return {"applied": applied, "instructions": instructions}
             from .models import Consumable
             existing = next((c for c in engine.state.consumables
-                             if c.name == "血限龙心" and c.kind == "dragon_heart"), None)
+                             if c.name == "属性点龙心" and c.kind == "dragon_heart"), None)
             if existing:
                 existing.current_uses += 6
                 existing.max_uses += 6
             else:
                 engine.state.consumables.append(Consumable(
-                    name="血限龙心", effect="消耗Y点耐久可抵消Y点血限支付",
+                    name="属性点龙心", effect="消耗Y点耐久可抵消Y点属性点支付",
                     current_uses=6, max_uses=6,
-                    kind="dragon_heart", dragon_heart_type="血限"))
-            applied.append("获得血限龙心(6/6)：消耗耐久可抵消等量血限支付")
+                    kind="dragon_heart", dragon_heart_type="属性点"))
+            applied.append("获得属性点龙心(6/6)：消耗耐久可抵消等量属性点支付")
             return {"applied": applied, "instructions": instructions}
         # 选项3"掩埋龙骨"落入通用"无事发生"分支。
 

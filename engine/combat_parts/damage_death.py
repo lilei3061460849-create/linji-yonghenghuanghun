@@ -175,23 +175,6 @@ class DamageDeathMixin:
             source_override=source_override, source_type_override=source_type_override,
             actor_override=actor_override, owner_override=owner_override,
             tags_extra=tags_extra)
-        # 蚀命刻尺订阅统一失血账：每次实际失去生命，受损角色支付血限1。
-        # 支付继续走统一资源总线；共罪、血契、可净化层数与命零判定不另开旁路。
-        if self._any_active_relic("蚀命刻尺"):
-            parent = normalize_context(parent_ctx)
-            record["shiming_chike"] = self.pay_numeric_cost(
-                entity, "血限", 1, forced=True,
-                ctx=make_context(
-                    timing=parent.timing if parent else self._current_context_timing(),
-                    source="蚀命刻尺", source_type="relic",
-                    actor=parent.actor if parent else None, target=entity,
-                    owner=parent.owner if parent else None,
-                    mechanic="cost", subtype="blood_limit", amount=1,
-                    tags=(set(parent.tags) if parent else set()) | {"relic"},
-                    parent_event_id=parent.event_id if parent else None,
-                ))
-            for _holder in self._relic_holders("蚀命刻尺"):
-                consume_holder_passive_durability(_holder, "蚀命刻尺", state=self.state)
         toll = self._settle_chenglu(entity, amount, parent_ctx)
         if toll:
             record["chenglu"] = toll
@@ -1406,6 +1389,22 @@ class DamageDeathMixin:
             consume_holder_passive_durability(target, "增生药剂", state=self.state)
             detail["zengsheng_heal"] = {"relic": "增生药剂", "amount": 10,
                                         "actual": zh.get("actual_heal"), "ctx": zh.get("heal_ctx")}
+        # 蚀命刻尺（第2批§5）：任意角色受伤（实际伤害>0）时，其血限-1——是效果，
+        # 不是代价支付，不走资源总线、不触发共罪/血契分担。
+        if actual > 0 and target.is_alive and self._any_active_relic("蚀命刻尺"):
+            sk_ctx = make_context(
+                timing=self._current_context_timing(), source="蚀命刻尺", source_type="relic",
+                actor=source, target=target, owner=target,
+                mechanic="blood_limit_change", subtype="shiming_chike", amount=1,
+                parent_event_id=damage_ctx.event_id, tags={"relic"})
+            sk = self._apply_blood_limit_change(
+                target, -1, "蚀命刻尺", EffectPolarity.DEBUFF.value,
+                ctx=sk_ctx, source_type="relic", subtype="shiming_chike",
+                actor=source, owner=target, clamp_hp=True, lethal=True,
+                sync_current_hp=False)
+            detail["shiming_chike"] = {"applied": sk.get("applied"), "ctx": sk.get("ctx")}
+            for _holder in self._relic_holders("蚀命刻尺"):
+                consume_holder_passive_durability(_holder, "蚀命刻尺", state=self.state)
         # 「受到伤害后」自动反应窗口：第2批§3——被完全抵消的伤害（格挡吃光/
         # 减伤归零，actual=0）不算"受到伤害后"，不触发该窗口。
         if actual > 0 and target.is_alive:

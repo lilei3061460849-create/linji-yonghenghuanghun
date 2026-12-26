@@ -278,16 +278,18 @@ def test_wing_consumable_recharge_caps_at_max_durability():
 # ========================================================================
 
 def test_option3_vampire_fang_enslaves_weaker_target_as_chizu():
-    """正常路径：衰老20，使生命低于自身的目标转化为赤族"""
+    """正常路径：属性点4（§5），使生命低于自身的目标转化为赤族"""
     engine = _new_engine(dbsuffix="fang")
     player = engine.state.player
     _grant(engine, 3)
     enemy = _start_battle_with_enemy(engine, hp=5)
     bl_before = player.blood_limit
+    ap_before = engine.state.attribute_points + engine.state.fake_attribute_points
 
     r = engine.execute_action("enslave_as_chizu", {"target_ref": "enemy:0"})
     assert r["success"] is True
-    assert player.blood_limit == bl_before - 20
+    assert player.blood_limit == bl_before, "不再收血限（§5 改属性点4）"
+    assert engine.state.attribute_points + engine.state.fake_attribute_points == ap_before - 4
     assert "怪物甲" in engine.state.chizu_names
     chizu = next(f for f in engine.state.friends if f.name == "怪物甲")
     assert chizu.entity_type == "赤族"

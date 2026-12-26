@@ -160,14 +160,14 @@ def _register_aging_probe(engine, monkeypatch, name="血限样本", amount_per_x
 
 
 def test_different_cost_types_produce_different_named_hearts(monkeypatch):
-    """正常路径：不同代价类型(生命/血限)炼心后应产生对应命名的独立龙心，互不混用"""
+    """正常路径：血限代价炼心后按§5并入【属性点龙心】（血限/法限龙心合并）"""
     engine = _new_engine("types_ok")
     probe = _register_aging_probe(engine, monkeypatch)
     engine.execute_action("pre_battle_action", {"sub_action": "炼心"})
     _start_with_enemy(engine)
     _use_daowen(engine, {"daowen_name": probe, "x": 3, "target": "轮回者"})
     names = {c.name for c in engine.state.consumables if c.kind == "dragon_heart"}
-    assert names == {"血限龙心"}
+    assert names == {"属性点龙心"}
 
 
 # ========================================================================

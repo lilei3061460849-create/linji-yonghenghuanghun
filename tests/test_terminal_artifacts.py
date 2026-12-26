@@ -284,11 +284,12 @@ def test_shared_dragon_heart_ring_requires_owned_heart_of_that_type():
         name="衰老龙心", effect="", current_uses=3, max_uses=3,
         kind="dragon_heart", dragon_heart_type="衰老"))
     ok = engine.execute_action("select_shared_dragon_heart", {"dragon_heart_type": "衰老"})
-    assert ok["success"] and engine.state.shared_dragon_heart_type == "血限"
+    # §5：旧【衰老龙心】并入【属性点龙心】类型，选定后共享类型归一为属性点
+    assert ok["success"] and engine.state.shared_dragon_heart_type == "属性点"
 
 
-def test_fuyuebei_toll_protects_ally_from_retreat_and_costs_player_20():
-    """正常路径：预声明保护后，友方即将命零时改为声明者支付血限10，抵消本次伤害（2026-12-24 定案）"""
+def test_fuyuebei_toll_protects_ally_from_retreat_and_costs_player_attribute_points():
+    """正常路径：预声明保护后，友方即将归零时改为声明者支付属性点2，抵消本次伤害（§3+§5）"""
     engine = _new_engine("龙心谷", dbsuffix="toll")
     player = engine.state.player
     engine.state.artifacts_owned.append("负岳碑")
@@ -297,24 +298,26 @@ def test_fuyuebei_toll_protects_ally_from_retreat_and_costs_player_20():
     engine.state.phase = "in_combat"
     engine.execute_action("declare_fuyuebei_toll", {"target_ref": "friend:0"})
     bl_before = player.blood_limit
+    ap_before = engine.state.attribute_points + engine.state.fake_attribute_points
 
     result = engine.combat._apply_hostile_damage(ally, 9999, "普通")
-    assert result.get("fuyuebei_toll_paid") == 10
+    assert result.get("fuyuebei_toll_paid") == 2
     assert ally.current_hp == 10, "被保护的友方不应掉血"
-    assert player.blood_limit == bl_before - 10, "声明者应支付血限10"
+    assert player.blood_limit == bl_before, "声明者不再付血限代价"
+    assert engine.state.attribute_points + engine.state.fake_attribute_points == ap_before - 2
     assert "队友甲" not in engine.state.fuyuebei_declared, "用后即耗尽，需重新声明"
 
 
-def test_fuyuebei_toll_boundary_player_hp_too_low_falls_back_to_retreat():
-    """边界：声明者血限≤10时不满足触发条件，伤害照常落地（无撤退机制，友方命零）"""
+def test_fuyuebei_toll_boundary_insufficient_points_falls_back():
+    """边界：声明者属性点不足2时不触发抵消，伤害照常落地，友方命零（撤退已删除）"""
     engine = _new_engine("龙心谷", dbsuffix="toll_low")
     player = engine.state.player
     engine.state.artifacts_owned.append("负岳碑")
     ally = Entity(name="队友乙", entity_type="朋友", blood_limit=30, current_hp=10, is_deployed=True)
     engine.state.friends.append(ally)
     engine.execute_action("declare_fuyuebei_toll", {"target_ref": "friend:0"})
-    player.blood_limit = 10
-    player.current_hp = 10
+    engine.state.attribute_points = 1
+    engine.state.fake_attribute_points = 0
 
     result = engine.combat._apply_hostile_damage(ally, 9999, "普通")
     assert "fuyuebei_toll_paid" not in result
