@@ -99,6 +99,7 @@ def test_hp_loss_event_details_are_projected_before_death(monkeypatch):
         "tags": {"probe"},
     })
     assert result["died"]
+    engine.combat.round_start()  # 第2批§2乙：下回始命零后 _death_ctx 登记（ctx 透传）
     assert player._hp_loss_events[-1]["wing_recharge"] == ["wing-detail"]
     assert player._death_ctx["source"] == "probe"
 

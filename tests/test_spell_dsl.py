@@ -185,15 +185,15 @@ def test_effect_flow_rejects_unknown_target_word():
 
 
 def test_effect_flow_loop_marker():
-    """循环标记产出 LoopStep：控制流归执行器，不再预展开。"""
+    """第2批§2：无次数循环标记已删除——不产 LoopStep，steps 为裸步骤（只结一轮）；
+    loop 返回值仍标记文本声明过循环，供上层知晓。定次「循环N次」才产 LoopStep。"""
     steps, loop = parse_effect_flow("发动连击X于攻击者→循环直到法力耗尽", KNOWN)
     assert loop is True
-    assert steps == [LoopStep(body=(ActionStep("连击", "attacker"),), max_iterations=None)]
+    assert steps == [ActionStep("连击", "attacker")]
 
     steps2, loop2 = parse_effect_flow("发动再生X于自身→发动连击X于攻击者→循环", KNOWN)
     assert loop2 is True
-    assert steps2 == [LoopStep(body=(ActionStep("再生", "self"),
-                                     ActionStep("连击", "attacker")), max_iterations=None)]
+    assert steps2 == [ActionStep("再生", "self"), ActionStep("连击", "attacker")]
 
 
 def test_effect_flow_fixed_count_loop():
@@ -253,8 +253,9 @@ def test_blood_splash_uses_mana_branch_before_loop():
     )
     parsed = parse_spell_definition("失去生命后", flow, KNOWN)
     assert parsed.loop is True
-    assert len(parsed.steps) == 1 and isinstance(parsed.steps[0], LoopStep)
-    branch = parsed.steps[0].body[0]
+    # 第2批§2：无次数「→循环」不产 LoopStep，顶层即条件分支本身
+    assert len(parsed.steps) == 1 and isinstance(parsed.steps[0], IfStep)
+    branch = parsed.steps[0]
     assert isinstance(branch, IfStep)
     assert [step.daowen for step in branch.then_steps] == ["再生", "杀伐", "聚能"]
     assert [step.daowen for step in branch.else_steps] == ["再生", "聚能"]
@@ -264,12 +265,11 @@ def test_effect_flow_mixed_branch_and_plain_steps():
     steps, loop = parse_effect_flow(
         "发动庇护X于自身→若目标 拥有 飞行 则 发动坠落X于目标→发动杀伐X于攻击者→循环", KNOWN)
     assert loop is True
-    assert len(steps) == 1 and isinstance(steps[0], LoopStep)
-    body = steps[0].body
-    assert len(body) == 3
-    assert isinstance(body[0], ActionStep)
-    assert isinstance(body[1], IfStep)
-    assert isinstance(body[2], ActionStep)
+    # 第2批§2：无次数「→循环」不产 LoopStep，三步裸列表
+    assert len(steps) == 3
+    assert isinstance(steps[0], ActionStep)
+    assert isinstance(steps[1], IfStep)
+    assert isinstance(steps[2], ActionStep)
 
 
 def test_effect_flow_rejects_empty():

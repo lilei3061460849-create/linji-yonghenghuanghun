@@ -152,12 +152,14 @@ def test_counter_kill_interrupts_caster_without_charging_dead_actor():
         "actor_ref": "enemy:0", "daowen_name": "杀伐", "x": 4,
         "target_ref": "player:0", "trigger_spell_choices": {}})
     assert killed["success"], killed
-    assert not player.is_alive
-    assert killed["spell_progress"][-1]["execution_status"] == "interrupted"
-    assert killed["spell_progress"][-1]["interrupt_reason"] == "caster_dead"
-    assert player.actions_used_this_round == 1
-    assert monster.actions_used_this_round == 1, "怪物的杀伐付 1 出手；死掉的施法者不再被扣"
-    assert engine.combat._spell_stack == []
+    # 第2批§2乙：反制道纹使施法者归零挂起（延迟到下回始命零）；挂起期间在途法术
+    # 继续结算（用户裁决「继续结算」）：首步再生把 hp 拉回 1，窗口不以 caster_dead 中断。
+    assert player.is_alive and player.current_hp == 1, "归零挂起后首步再生已回1血"
+    assert killed["spell_progress"][-1]["execution_status"] == "running"
+    assert killed["spell_progress"][-1].get("interrupt_reason") is None
+    assert player.actions_used_this_round == 2, "法术窗口推进次数照常计出手（施法者未死）"
+    assert monster.actions_used_this_round == 1, "怪物的杀伐付 1 出手"
+    assert len(engine.combat._spell_stack) == 1, "法术窗口仍挂起（awaiting opponent）"
 
 
 def test_failed_counter_action_rolls_back_without_advancing_parent():
@@ -260,7 +262,7 @@ def test_save_load_dynamic_loop_branches_do_not_replay_effects(tmp_path):
     player.dao_wen["燃命"] = DaoWenInstance(
         DaoWen(name="燃命", formula="", cost_type="消耗", cost_formula="X", effect_formula=""),
         x_value=0, x_free=True)
-    flow = "若自身 生命 大于 30 则 发动燃命X于自身 否则 发动再生X于自身→循环"
+    flow = "若自身 生命 大于 30 则 发动燃命X于自身 否则 发动再生X于自身→循环4次"  # §2：定次声明
     execution = engine.combat.build_instant_execution(player, flow, monster,
         [{"x": 3}, {"x": 3}], engine.combat._combat_entity_refs(), max_iterations=4)
     engine._bind_spell_step_payment(execution)

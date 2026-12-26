@@ -383,8 +383,11 @@ def test_entity_died_real_event_heals_holder():
     item = _held(engine, p, "送葬针")
     victim = _monster(engine, "将死者", hp=30)
 
-    # 用正式直接失血 hp_loss 动词致其命零死亡，触发引擎自动发出的 entity_died。
+    # 用正式直接失血 hp_loss 动词致其归零；第2批§2乙普通归零延迟命零，
+    # 下回始仍0才走统一死亡管线，entity_died 在那时发出、送葬针回复随之生效。
     apply_verb(engine.combat, "hp_loss", {"target": victim, "amount": 50}, ctx={"source": "测试"})
+    assert victim.is_alive and victim.current_hp == 0, "普通归零当回停0挂起"
+    engine.combat.round_start()
     assert not victim.is_alive
     assert p.current_hp == 35 and item.current_uses == 9
 

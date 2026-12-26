@@ -104,7 +104,7 @@ def test_loop_re_evaluates_condition_every_round():
     """循环体每轮按真实状态重新选分支（否则会锁死在第一轮的选择上）。"""
     state, combat, player, enemy = _state(player_hp=40, mana=0)
     _give(player, "燃命", "再生")
-    flow = "若自身 生命 大于 30 则 发动燃命X于自身 否则 发动再生X于自身→循环"
+    flow = "若自身 生命 大于 30 则 发动燃命X于自身 否则 发动再生X于自身→循环10000次"
     execution = _cast(combat, player, enemy, flow,
                       [{"x": 3}, {"x": 3}], max_iterations=4)
     # 40 →燃命3(生命12) 28 → 28≤30 走再生3 → 40 → 燃命3 → 28 → 再生3 …
@@ -119,7 +119,7 @@ def test_loop_can_take_a_different_branch_on_each_round():
     flow = (
         "若自身 生命 大于 80 则 发动燃命X于自身 "
         "否则（若自身 生命 大于 50 则 发动燃命X于自身 "
-        "否则 发动再生X于自身）→循环"
+        "否则 发动再生X于自身）→循环10000次"
     )
     execution = _cast(combat, player, enemy, flow,
                       [{"x": 10}, {"x": 5}, {"x": 5}], max_iterations=3)
@@ -149,7 +149,7 @@ def test_loop_with_no_reachable_step_spins_declared_rounds():
     state, combat, player, enemy = _state(player_hp=100, mana=20)
     _give(player, "杀伐")
     execution = _cast(combat, player, enemy,
-                      "若自身 生命 小于 0 则 发动杀伐X于目标→循环",
+                      "若自身 生命 小于 0 则 发动杀伐X于目标→循环10000次",
                       [{"x": 1, }], max_iterations=3)
     assert execution.status == ExecutionStatus.COMPLETED
     assert execution.loop_stop_reason == "max_iterations"
@@ -162,7 +162,7 @@ def test_loop_runs_declared_rounds_even_when_battlefield_unchanged():
     循环按声明次数运行并保留每轮已结算步骤。"""
     state, combat, player, enemy = _state(mana=100)
     _give(player, "庇护")
-    execution = _cast(combat, player, enemy, "发动庇护X于自身→循环", [{"x": 1}],
+    execution = _cast(combat, player, enemy, "发动庇护X于自身→循环10000次", [{"x": 1}],
                       max_iterations=2)
     assert execution.status == ExecutionStatus.COMPLETED
     assert execution.loop_stop_reason == "max_iterations"
@@ -175,7 +175,7 @@ def test_loop_keeps_running_while_round_changes_battlefield():
     """每轮都有净变化（法力/庇护层数变动）时循环按声明次数运行。"""
     state, combat, player, enemy = _state(mana=20)
     _give(player, "庇护")
-    execution = _cast(combat, player, enemy, "发动庇护X于自身→循环", [{"x": 1}],
+    execution = _cast(combat, player, enemy, "发动庇护X于自身→循环10000次", [{"x": 1}],
                       max_iterations=3)
     assert execution.status == ExecutionStatus.COMPLETED
     assert execution.loop_stop_reason == "max_iterations"
@@ -188,7 +188,7 @@ def test_loop_hits_engineering_fuse_with_explicit_reason(monkeypatch):
     monkeypatch.setattr(spell_execution, "MAX_SPELL_LOOP_ITERATIONS", 3)
     state, combat, player, enemy = _state(mana=1000)
     _give(player, "庇护")
-    execution = _cast(combat, player, enemy, "发动庇护X于自身→循环", [{"x": 1}])
+    execution = _cast(combat, player, enemy, "发动庇护X于自身→循环10000次", [{"x": 1}])
     assert execution.status == ExecutionStatus.INTERRUPTED
     assert execution.interrupt_reason == InterruptReason.LOOP_GUARD
     assert len(execution.results) == 3
@@ -199,7 +199,7 @@ def test_loop_stops_when_caster_has_no_resource_left():
     """规则终止：法力耗尽 = mana_insufficient 中断，已结算步骤保留。"""
     state, combat, player, enemy = _state(mana=2)
     _give(player, "庇护")
-    execution = _cast(combat, player, enemy, "发动庇护X于自身→循环", [{"x": 1}])
+    execution = _cast(combat, player, enemy, "发动庇护X于自身→循环10000次", [{"x": 1}])
     assert [r.status for r in execution.results] == [
         StepStatus.COMPLETED, StepStatus.COMPLETED, StepStatus.INTERRUPTED]
     assert execution.results[-1].reason == InterruptReason.MANA_INSUFFICIENT
@@ -432,7 +432,7 @@ def test_non_loop_flow_executes_through_control_program():
 def test_restore_dynamic_loop_branch_trace_without_reapplying_effects():
     state, combat, player, enemy = _state(player_hp=40, mana=0)
     _give(player, "燃命", "再生")
-    flow = "若自身 生命 大于 30 则 发动燃命X于自身 否则 发动再生X于自身→循环"
+    flow = "若自身 生命 大于 30 则 发动燃命X于自身 否则 发动再生X于自身→循环10000次"
     def make_execution():
         return combat.build_instant_execution(player, flow, enemy,
             [{"x": 3}, {"x": 3}], combat._combat_entity_refs(), max_iterations=4)
@@ -477,17 +477,17 @@ def _run_graph_loop(flow, steps, *, player_hp=50, mana=20, max_iterations=None):
 def test_graph_loop_execution_and_interruption():
     bounded = _run_graph_loop("发动庇护X于自身→循环2次", [{"x": 1}])
     assert len(bounded["steps"]) == 2 and bounded["stop"] == "max_iterations"
-    exhausted = _run_graph_loop("发动庇护X于自身→循环", [{"x": 1}], mana=2)
+    exhausted = _run_graph_loop("发动庇护X于自身→循环10000次", [{"x": 1}], mana=2)
     assert exhausted["interrupt"] == "mana_insufficient"
     dynamic = _run_graph_loop(
-        "若自身 生命 大于 30 则 发动燃命X于自身 否则 发动再生X于自身→循环",
+        "若自身 生命 大于 30 则 发动燃命X于自身 否则 发动再生X于自身→循环10000次",
         [{"x": 3}, {"x": 3}], player_hp=40, mana=0, max_iterations=4)
     assert [step[1] for step in dynamic["steps"]] == ["燃命", "再生", "燃命", "再生"]
 
 
 def test_graph_loop_no_net_change_deleted():
     """第2批§2：指纹恒定不再中断循环；声明2次即运行2步正常结束。"""
-    graph = _run_graph_loop("发动庇护X于自身→循环", [{"x": 1}], max_iterations=2)
+    graph = _run_graph_loop("发动庇护X于自身→循环10000次", [{"x": 1}], max_iterations=2)
     assert graph["interrupt"] == "" and len(graph["steps"]) == 2
     assert graph["stop"] == "max_iterations"
 
@@ -495,5 +495,5 @@ def test_graph_loop_no_net_change_deleted():
 def test_graph_loop_engineering_fuse(monkeypatch):
     import engine.spell_execution as spell_execution
     monkeypatch.setattr(spell_execution, "MAX_SPELL_LOOP_ITERATIONS", 3)
-    graph = _run_graph_loop("发动庇护X于自身→循环", [{"x": 1}], mana=100)
+    graph = _run_graph_loop("发动庇护X于自身→循环10000次", [{"x": 1}], mana=100)
     assert graph["interrupt"] == "loop_guard" and len(graph["steps"]) == 3

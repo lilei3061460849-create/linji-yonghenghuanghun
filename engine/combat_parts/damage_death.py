@@ -669,7 +669,7 @@ class DamageDeathMixin:
         _norm_ctx = normalize_context(ctx)
         # Q18 冥婚契约：致死类特殊事件（癌变/凡庸）改为配对另一方承受该次死亡；
         # 迷失/崩溃的旁路在各自结算点单独转接（cost_payment）。承受方直接命零，不连环触发保护。
-        if not bypass_hp_floor and _norm_ctx is not None and (
+        if _norm_ctx is not None and (
                 getattr(_norm_ctx, "mechanic", "") == "cancer"
                 or getattr(_norm_ctx, "subtype", "") == "mediocrity"):
             _partner = self._minghun_partner(entity)
@@ -703,7 +703,9 @@ class DamageDeathMixin:
                     entity.is_cancer = False
                     entity.is_proliferated = False
                 return False
-        if not bypass_hp_floor and not _jiayi_attempted:
+        if (not bypass_hp_floor and not _jiayi_attempted
+                and not getattr(entity, "is_created_being", False)):
+            # 妖怪（造物）hp=0 即转休眠是种族条目效果，不走延迟（_on_entity_death 分流）。
             # 第2批§2乙：普通归零延迟命零——保护链（嫁衣/三香/冥婚）已在本入口
             # 走完仍归零者，生命停在0 并挂起，期间可被回复救回；到下回合开始
             # 时仍为0 才由 round_start 结算命零（条目致死/化身失败走即时分支）。
@@ -714,6 +716,9 @@ class DamageDeathMixin:
             finally:
                 self._hp_loss_recording -= 1
             entity._death_pending_round_start = True
+            # 登记原始致死上下文：下回始命零结算时透传，父链不退化为 legacy_death。
+            entity._death_pending_ctx = (_norm_ctx.to_dict()
+                                         if _norm_ctx is not None else None)
             return False
         self._hp_loss_recording += 1  # 命零置血=死亡收尾，不触发「失去生命后」
         try:

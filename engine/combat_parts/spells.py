@@ -60,8 +60,8 @@ class SpellReactionMixin:
         "生生不息": {"trigger": ActionPhase.AFTER_LIFE_LOST.value, "steps": [("再生", "self")]},
         "以牙还牙": {"trigger": ActionPhase.AFTER_LIFE_LOST.value, "steps": [("再生", "self"), ("杀伐", "attacker")]},
         "借力打力": {"trigger": ActionPhase.BEFORE_DAMAGE_TAKEN.value, "steps": [("庇护", "self"), ("杀伐", "attacker")]},
-        "不死不休": {"trigger": ActionPhase.AFTER_LIFE_LOST.value, "steps": [("连击", "attacker")], "loop": True},
-        "千刀万剐": {"trigger": ActionPhase.AFTER_LIFE_LOST.value, "steps": [("再生", "self"), ("连击", "attacker")], "loop": True},
+        "不死不休": {"trigger": ActionPhase.AFTER_LIFE_LOST.value, "steps": [("连击", "attacker")]},
+        "千刀万剐": {"trigger": ActionPhase.AFTER_LIFE_LOST.value, "steps": [("再生", "self"), ("连击", "attacker")]},
         "咎由自取": {"trigger": "目标发动道纹前", "steps": [("杀伐", "target"), ("连击", "target")]},
         "镇魔印": {"trigger": TriggerTiming.SELF_TURN_END.value,
                    "steps": [("穿梭", "any")],
@@ -76,13 +76,12 @@ class SpellReactionMixin:
         "血炼周天": {"trigger": ActionPhase.AFTER_LIFE_LOST.value,
                      "steps": [("再生", "self"), ("燃命", "self")],
                      "effect_flow": "失去生命后→发动再生→发动燃命→循环",
-                     "loop": True},
+                     "declared_iterations": 10000},
         # 三阶动态循环：目标与中断条件由通用条件/目标选择器提供，
         # 不在法术名分支里写专用结算逻辑。
         "徒劳无功": {"trigger": ActionPhase.AFTER_LIFE_LOST.value,
                      "steps": [("再生", "self"), ("燃命", "self"), ("弱化", "any")],
-                     "effect_flow": "失去生命后→发动再生X于自身→发动燃命X于自身→发动弱化X于任意目标→循环",
-                     "loop": True},
+                     "effect_flow": "失去生命后→发动再生X于自身→发动燃命X于自身→发动弱化X于任意目标→循环"},
     }
 
     # 内置法术的所需道纹（唯一事实源；api.GameEngine.SPELL_REGISTRY 是本表的别名）。
@@ -257,8 +256,6 @@ class SpellReactionMixin:
             f"发动{daowen}X于{role_text.get(role, role)}"
             for daowen, role in flow.get("steps", [])
         )
-        if flow.get("loop"):
-            effect_flow += "→循环"
         return Spell(
             name=name,
             required_daowen=list(required),
@@ -391,9 +388,9 @@ class SpellReactionMixin:
         """流程 dict → 可执行程序（唯一规范化点）。
 
         - 内置流程表用 (道纹, 身份) 元组写步骤，这里统一转成 ActionStep；
-        - 内置流程表用 {"steps": [...], "loop": True} 表达"整体循环"，
-          DSL 解析产出的自创流程已经把循环写成了 LoopStep（可能带定次），
-          这里只给前者补上 LoopStep。
+        - 第2批§2：DSL/内置 "loop" 标记已删除。不再把流程包成无限 LoopStep；
+          循环只由声明次数驱动：DSL「循环N次」文本定次、或 flow 数据的
+          declared_iterations（血炼周天执行时声明10000）。无声明只结算一轮。
 
         规范化之后，执行器/校验/schema 只面对一种程序表示（ActionStep /
         IfStep / LoopStep），不存在第二套步骤语义。
@@ -404,8 +401,9 @@ class SpellReactionMixin:
                 steps.append(ActionStep(daowen=raw[0], target=raw[1]))
             else:
                 steps.append(raw)
-        if flow.get("loop") and not any(isinstance(s, LoopStep) for s in steps):
-            return [LoopStep(body=tuple(steps))]
+        declared = flow.get("declared_iterations")
+        if declared and not any(isinstance(s, LoopStep) for s in steps):
+            return [LoopStep(body=tuple(steps), max_iterations=int(declared))]
         return steps
 
     def _spell_definition_from_flow(self, name: str, flow: dict,
@@ -603,8 +601,7 @@ class SpellReactionMixin:
         return {
             "spell_name": name,
             "steps": self._slot_schema(flow, holder, subject_of),
-            "loop": bool(flow.get("loop")) or any(
-                isinstance(s, LoopStep) for s in flow.get("steps", [])),
+            "loop": any(isinstance(s, LoopStep) for s in flow.get("steps", [])),
             "max_iterations": "optional positive integer; 省略=按规则循环到不能继续",
         }
 

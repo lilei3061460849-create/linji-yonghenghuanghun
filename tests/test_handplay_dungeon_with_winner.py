@@ -71,7 +71,8 @@ def test_handplay_resolves_wave_before_an_earlier_actor_can_kill_its_targets(tmp
     assert engine.execute_action("skip", {})["success"]
     second = _resolve_monster_turn_hand(engine, log)
     assert second["success"], second
-    assert second["result"]["player_dead"] is True
+    # §2乙：致死伤害后玩家归零挂起，怪阶当刻不宣布死亡（player_dead 在回始命零后才为真）
+    assert second["result"]["player_dead"] is False
 
 
 def test_placeholder_ai_orders_wave_before_target_killing_actor(tmp_path):
@@ -104,7 +105,8 @@ def test_placeholder_ai_orders_wave_before_target_killing_actor(tmp_path):
     assert [c["actor_ref"] for c in decision.params["choices"]] == ["enemy:0"]
     result = engine.execute_action(decision.action_type, decision.params)
     assert result["success"], result
-    assert result["result"]["player_dead"] is True
+    # §2乙：先手杀手击杀只造成归零挂起，怪阶当刻 player_dead=False
+    assert result["result"]["player_dead"] is False
 
 
 def test_handplay_fallback_resubmits_wave_targets(tmp_path, monkeypatch):

@@ -134,10 +134,11 @@ def test_after_life_lost_blood_debt_fires_at_zero_mana():
         lg.get("spell") == "不死不休" and lg.get("daowen") == "连击"
         for e in events for lg in (e.get("reaction_logs") or []))
     assert fired, "0 法力时连击类‘失去生命后’反应应照常触发（连击=流血代价，不耗法力）"
-    # 自动事件监听不设单轮上限：连击每轮自流2血并造成1点伤害，
-    # 直到施法者命零这一规则中断条件出现。初始受伤6点后最多结算47轮。
-    assert player.current_hp == 0
-    assert enemy.current_hp == 100 - 47
+    # 第2批§2：反应连锁合法（连击流血再触发同名反应），但无循环声明只结一轮、
+    # 深度保险丝收束，不再靠「施法者命零」跑满47轮。实测：初始受伤6点后连击流血2点，
+    # 反击造成1点伤害，玩家停在92血、敌人99血，结算在有限步内完成（本断言能跑到即收束）。
+    assert player.current_hp == 92
+    assert enemy.current_hp == 99
 
 
 def test_after_life_lost_fires_on_blood_limit_pressure():

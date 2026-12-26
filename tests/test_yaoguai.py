@@ -147,7 +147,7 @@ def test_hp_zero_is_dormancy_and_monster_blood_limit_is_shared_without_waking(tm
     monster = Entity("血限25怪物", "怪物", blood_limit=25,
                      current_hp=0, is_alive=False)
     engine.state.enemies = [monster]
-    assert engine.combat._check_hp_zero_death(monster) is True
+    assert engine.combat._check_hp_zero_death(monster, bypass_hp_floor=True) is True  # 手动构造的已定死亡走条目即时判定（第2批§2乙）
     # 25点总池在两个休眠目标间平分，每份向上取整 ceil(25/2)=13 → 各13（2026-11-02）。
     assert sorted([first.current_hp, second.current_hp]) == [13, 13]
     assert first.is_dormant and second.is_dormant
@@ -165,7 +165,7 @@ def test_dormant_recovery_survives_battle_end_and_still_requires_wake(tmp_path):
     monster = Entity("血限18怪物", "怪物", blood_limit=18,
                      current_hp=0, is_alive=False)
     engine.state.enemies = [monster]
-    engine.combat._check_hp_zero_death(monster)
+    engine.combat._check_hp_zero_death(monster, bypass_hp_floor=True)  # 同上：已定死亡即时判定
     assert dormant.current_hp == 18 and dormant.healed_this_battle == 18
 
     engine.state.phase = "in_combat"

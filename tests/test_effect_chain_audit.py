@@ -129,6 +129,9 @@ def test_b_lethal_reflect_death_is_traceable():
         "amount": 10, "tags": {"attack"}, "event_id": "B-2",
     })
 
+    # 第2批§2乙：普通归零延迟一拍，下回始仍0才命零
+    assert enemy.is_alive and enemy.current_hp == 0
+    combat.round_start()
     assert enemy.is_alive is False
     assert enemy._death_ctx["mechanic"] == "death"
     assert enemy._death_ctx["source_type"] != "legacy"
@@ -154,7 +157,10 @@ def test_c_three_layer_chain_daowen_blood_limit_death():
     assert bl_events[0]["parent_event_id"] == root_id, "第二层必须指向道纹结算"
 
     assert enemy.blood_limit == 0 and enemy.current_hp == 0
-    assert enemy.is_alive is False, "血限压到 0 生命却仍存活 = 非法状态"
+    # 第2批§2乙：归零延迟到下回始命零（本例审计的父链在命零时登记，正是被测的第三层）
+    assert enemy.is_alive, "归零当回停0挂起（延迟口径）"
+    combat.round_start()
+    assert enemy.is_alive is False, "下回始仍0 → 命零"
     assert enemy._death_ctx["parent_event_id"] == bl_events[0]["event_id"], \
         "第三层必须指向血限变化，而不是直接跳回道纹"
 
@@ -248,6 +254,8 @@ def test_d_death_notification_is_idempotent():
         "actor": player, "target": enemy, "mechanic": "damage", "subtype": "daowen",
         "amount": 20, "tags": {"daowen"},
     })
+    # 第2批§2乙：首击只是归零挂起，先走一拍回始正常命零，再验幂等
+    combat.round_start()
     mana_after_first = player.current_mana
 
     # 再从别的入口重复宣告死亡
@@ -283,7 +291,10 @@ def test_e_unified_death_pipeline_from_hp_zero():
         "amount": 10, "tags": {"daowen"}, "event_id": "E-1",
     })
 
-    assert detail["died"] is True and enemy.is_alive is False and enemy.current_hp == 0
+    # 第2批§2乙：模型层 detail 仍报 died，但统一命零延迟到下回始
+    assert detail["died"] is True and enemy.is_alive and enemy.current_hp == 0
+    combat.round_start()
+    assert enemy.is_alive is False and enemy.current_hp == 0
     assert enemy._death_ctx["parent_event_id"] == "E-1"
     death_events = _events(combat, CombatEventType.ENTITY_DIED)
     assert len(death_events) == 1 and death_events[0].target_name == "M"
@@ -665,6 +676,7 @@ def test_j_entity_died_event_carries_actor_name_from_dict_context():
         "actor": player, "target": enemy, "mechanic": "damage", "subtype": "daowen",
         "amount": 30, "tags": {"daowen"}, "event_id": "AN-1",
     })
+    combat.round_start()  # 第2批§2乙：死亡事件在下回始命零时发出
     died = _events(combat, CombatEventType.ENTITY_DIED)
     assert len(died) == 1
     assert died[0].actor_name == "P" and died[0].target_name == "M"

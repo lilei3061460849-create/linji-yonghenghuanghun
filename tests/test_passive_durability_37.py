@@ -202,6 +202,8 @@ TRIGGERS = {
         setattr(p, "current_mana", 0),
         setattr(e, "current_hp", 10),
         cb._apply_hostile_damage(e, 50, source=p),
+        # 第2批§2乙：普通归零延迟到下回始命零，焦黑发丝那时触发
+        cb.round_start(),
         not e.is_alive and p.current_mana == 2,
     )[-1],
     "缓厄沙漏": lambda st, cb, p, e, f, r: (

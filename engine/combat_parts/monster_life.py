@@ -496,7 +496,7 @@ class MonsterLifeMixin:
             self._hp_loss_recording -= 1
         if entity is self.state.player:
             self.state.last_death_cause = "cancer"
-        self._check_hp_zero_death(entity, ctx=cancer_ctx)
+        self._check_hp_zero_death(entity, bypass_hp_floor=True, ctx=cancer_ctx)
         return {
             "type": "cancer",
             "type_alias": "proliferation",
@@ -505,7 +505,7 @@ class MonsterLifeMixin:
             "absorbed_heal": entity.total_healed,
             "threshold": self.cancer_threshold_of(entity),
             "ctx": cancer_ctx.to_dict() if cancer_ctx else None,
-            "note": f"{entity.name}累计承受{entity.total_healed}点恢复，触发【癌变】：直接[命零]",
+            "note": f"{entity.name}累计承受{entity.total_healed}点恢复，触发【癌变】：直接死亡",
         }
 
     def _sculpture_monster(self, monster: Entity) -> dict:

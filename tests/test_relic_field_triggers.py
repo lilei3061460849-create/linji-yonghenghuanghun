@@ -146,6 +146,7 @@ def test_jiaohhei_on_bleed_death(tmp_path):
     p.current_mana = 0
     m.current_hp = 3
     e.combat._pay_bleed_cost(m, 5)
+    e.combat.round_start()  # 第2批§2乙：普通归零延迟一拍（发丝随之结算）
     assert not m.is_alive
     assert p.current_mana == 2
 
@@ -159,6 +160,7 @@ def test_jiaohhei_sealed_does_not_trigger(tmp_path):
     e.state.sealed_relics["焦黑发丝"] = 2
     p.current_mana = 0
     e.combat._apply_hostile_damage(m, m.current_hp + 10, source=p)
+    e.combat.round_start()  # 第2批§2乙：延迟一拍后封印期不触发
     assert not m.is_alive
     assert p.current_mana == 0
 
@@ -192,6 +194,7 @@ def test_jiaohhei_on_qianjingjia_reflect(tmp_path):
         "timing": "monster_action", "source": "普通攻击", "source_type": "attack",
         "actor": m, "target": p, "mechanic": "damage", "subtype": "attack",
         "amount": 10, "tags": {"attack"}})
+    e.combat.round_start()  # 第2批§2乙：反噬归零延迟一拍（发丝随之结算）
     assert not m.is_alive
     assert p.current_mana == 2
 

@@ -71,7 +71,8 @@ def test_relic_supply_can_be_removed_after_prefix_and_before_later_cost():
     result=e.combat.apply_daowen_effect('豪夺',DaoWenEngine.resolve('豪夺',1,target=p),a,p)
     assert not e.state.side_has(p,'不朽之躯'),result
     assert paid_step(e,p,'折年',p).status==StepStatus.COMPLETED
-    assert p.blood_limit==blood-1   # 2026-11-09 最简比：血限1X
+    # 第2批§5甲：折年改属性点X（不再付血限）——不朽移除后血限恒定不变
+    assert p.blood_limit==blood
 
 
 def test_bizhong_blocks_out_of_turn_daowen_reaction_spells():

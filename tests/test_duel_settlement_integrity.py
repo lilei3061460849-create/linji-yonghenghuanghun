@@ -235,7 +235,10 @@ def test_bleed_cost_death_is_tagged_self_inflicted():
           "trigger_spell_choices": {},
     })
     assert r["success"] is True, r.get("error")
-    assert not p.is_alive, "2 血付流血 2 应命零"
+    # 第2批§2乙：流血代价普通归零延迟一拍（下回始仍0才命零）
+    assert p.is_alive and p.current_hp == 0, "2 血付流血 2 → 归零挂起"
+    engine.combat.round_start()  # api round_start 需 await_round_start 子阶段；直调 combat 回始结算挂起
+    assert not p.is_alive, "下回始仍0 → 命零"
     ctx = getattr(p, "_death_ctx", None) or {}
     assert ctx.get("source") == "连击", ctx
     assert ctx.get("actor") in (None, "", p.name), f"自杀必须是自己动手: {ctx}"

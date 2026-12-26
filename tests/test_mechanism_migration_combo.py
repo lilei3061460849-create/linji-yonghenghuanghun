@@ -108,6 +108,7 @@ def test_full_battle_cycle_all_mechanism_types_fire():
     # 击杀敌人 -> 焦黑发丝 +2 法力
     mana_before = player.current_mana
     combat._apply_hostile_damage(enemy, enemy.current_hp + 10, source=player)
+    combat.round_start()  # 第2批§2乙：归零延迟一拍（焦黑发丝随之结算）
     assert enemy.is_alive is False
     assert player.current_mana == mana_before + 2, "焦黑发丝必须在组合场景生效"
 
@@ -130,6 +131,7 @@ def test_damage_death_event_chain_shape_and_order():
     enemy.attribute_points = 6
 
     combat._apply_hostile_damage(enemy, 10, source=player)
+    combat.round_start()  # 第2批§2乙：ENTITY_DIED 在下回始命零时发出（ctx 透传父链不变）
 
     stream = combat.event_stream
     types = _stream_types(combat)
@@ -210,6 +212,7 @@ def test_monster_type_only_for_entity_type_conditions():
     # 玩家死亡不触发焦黑发丝（只认怪物）
     state.relics = [Relic("焦黑发丝", "")]
     combat._apply_hostile_damage(player, 200, source=enemy)
+    combat.round_start()  # 第2批§2乙：归零延迟一拍
     assert player.is_alive is False
 
 
@@ -319,6 +322,7 @@ def test_extreme_zero_hp_and_overkill():
     enemy.current_hp = 0
     state.player.current_mana = 0
     combat._apply_hostile_damage(enemy, 100, source=state.player)
+    combat.round_start()  # 第2批§2乙：0血起始归零同样延迟一拍
     assert enemy.current_hp == 0 and enemy.is_alive is False
     assert state.player.current_mana == 2
     assert [e.event_type for e in combat.event_stream] == \
@@ -379,7 +383,8 @@ def test_golden_event_sequence_scripted_round():
 
     combat.round_start()                  # 衰败已删：回始不再造伤，hp 仍 15
     combat._apply_hostile_damage(enemy, 5, source=player)   # 洗劫夺 5 -> hp 10（DAMAGE_APPLIED #1）
-    combat._apply_hostile_damage(enemy, 10, source=player)  # 致死 -> hp 0（DAMAGE_APPLIED #2, ENTITY_DIED）
+    combat._apply_hostile_damage(enemy, 10, source=player)  # 致死 -> hp 0（DAMAGE_APPLIED #2）
+    combat.round_start()  # 第2批§2乙：ENTITY_DIED 在此发出，事件序不变（仍在回终前）
     combat.round_end()
 
     stream = [(e.event_type.value, e.actor_name, e.target_name) for e in combat.event_stream]
@@ -418,8 +423,10 @@ def test_multi_death_jiaohheifasi_fires_per_monster():
 
     player.current_mana = 0
     combat._apply_hostile_damage(m1, 10, source=player)
+    combat.round_start()  # 第2批§2乙：一拍回始后第一只命零
     assert player.current_mana == 2, f"第一只死亡后法力={player.current_mana}"
     combat._apply_hostile_damage(m2, 10, source=player)
+    combat.round_start()
     assert player.current_mana == 4, f"第二只死亡后法力={player.current_mana}"
 
     died = [e for e in combat.event_stream if e.event_type == CombatEventType.ENTITY_DIED]

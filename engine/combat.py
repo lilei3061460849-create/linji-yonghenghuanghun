@@ -1331,12 +1331,19 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                     effects.append({"type": "sanxiang_exhausted_death",
                                     "target": getattr(e, "name", "")})
                     continue
-            # 第2批§2乙：上个回合挂起的归零者——下回始仍为0 则命零，已回复则解除。
-            if getattr(e, "_death_pending_round_start", False):
+            # 第2批§2乙：上个回合的归零存活者——下回始仍为0 则命零，已回复则解除。
+            # 状态扫描兜底（标记或 alive+0血+无三香）：快照恢复/三香消失等路径丢标记时
+            # 不留永不命零的僵尸 0 血实体；三香保护期内不结算（item 在则跳过）。
+            if (getattr(e, "_death_pending_round_start", False)
+                    or (e.is_alive and (e.current_hp or 0) <= 0
+                        and not getattr(e, "is_departed", False)
+                        and self._sanxiang_item(e) is None)):
                 e._death_pending_round_start = False
                 if ((e.current_hp or 0) <= 0 and e.is_alive
                         and not getattr(e, "is_departed", False)):
-                    self._check_hp_zero_death(e, bypass_hp_floor=True)
+                    _pending_ctx = getattr(e, "_death_pending_ctx", None)
+                    e._death_pending_ctx = None
+                    self._check_hp_zero_death(e, bypass_hp_floor=True, ctx=_pending_ctx)
                     effects.append({"type": "delayed_zero_death",
                                     "target": getattr(e, "name", "")})
                     continue
@@ -2077,12 +2084,13 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             entity.no_net_change_rounds = 0
             return [{"type": "mediocrity", "entity": entity.name, "suppressed": True,
                      "note": f"{entity.name}受到【熄事】保护，本次不触发【凡庸】"}]
-        self._hp_loss_recording += 1  # 凡庸直接命零=特殊死因，不触发「失去生命后」
+        self._hp_loss_recording += 1  # 凡庸直接死亡=特殊死因，不触发「失去生命后」；
+        # 第2批§2乙：条文「直接死亡」属条目致死，走 bypass 当即生效，不走延迟挂起。
         try:
             entity.current_hp = 0
         finally:
             self._hp_loss_recording -= 1
-        self._check_hp_zero_death(entity, ctx={
+        self._check_hp_zero_death(entity, bypass_hp_floor=True, ctx={
             "timing": "round_end", "source": "凡庸", "source_type": "system",
             "actor": entity, "target": entity, "mechanic": "death", "subtype": "mediocrity",
             "amount": 0, "tags": {"system", "round_end", "mediocrity"}})
@@ -2092,7 +2100,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         if entity is self.state.player:
             self.state.last_death_cause = "mediocrity"
         effects = [{"type": "mediocrity", "entity": entity.name,
-                    "note": f"{why}，触发【凡庸】：凭空全身炸裂，[命零]"}]
+                    "note": f"{why}，触发【凡庸】：凭空全身炸裂，直接死亡"}]
         if entity.entity_type == "怪物":
             # 旧【残骸】（恢复20生命+异变10）与旧【自由结晶】
             # （喂3次触发救赎）合并重做为单一【自由结晶】，效果见 物品索引.md。

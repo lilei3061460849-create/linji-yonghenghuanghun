@@ -156,9 +156,15 @@ def test_free_crystal_bleed_can_kill_before_redemption(tmp_path, single_cost):
         "name": "自由结晶", "target_ref": "enemy:0"})
 
     assert r["success"], r
-    assert not monster.is_alive, "生命10应直接命零"
+    # 第2批§2乙：生命代价归零只挂起停0（延迟到下回始命零）；check_redemption 对
+    # 0 血挂起怪返回 None（hp>0 门），下回始命零后 intercede 的救赎拦截生效。
+    assert monster.is_alive and monster.current_hp == 0, "归零挂起存活（§2乙延迟）"
     assert r["result"]["redemption"] is None
-    assert not engine.state.pending_redemption
+    assert not engine.state.pending_redemption, "当回不进救赎（0 血不满足 hp>0 门）"
+    assert getattr(monster, "_death_pending_round_start", False), "延迟命零挂起中"
+    engine.combat.round_start()
+    assert not monster.is_alive and not engine.state.pending_redemption, \
+        "下回始命零死亡，不进救赎（代价先结算，主题不变）"
 
 
 

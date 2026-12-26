@@ -243,8 +243,10 @@ def _verb_depart(combat, spec, ctx):
 
 
 def _verb_execute(combat, spec, ctx):
-    # 统一命零判定+死亡通知（非离场类"直接宣布死亡"）。
-    return combat._check_hp_zero_death(spec["target"], ctx=_ctx_of(spec, ctx))
+    # 统一命零判定+死亡通知（非离场类"直接宣布死亡"）。直接宣布死亡属条目致死，
+    # 第2批§2乙 bypass_hp_floor 当即生效，不走普通归零的下回始延迟。
+    return combat._check_hp_zero_death(spec["target"], ctx=_ctx_of(spec, ctx),
+                                       bypass_hp_floor=True)
 
 
 register_verb("damage", _verb_damage)

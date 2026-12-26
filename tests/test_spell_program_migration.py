@@ -32,18 +32,20 @@ def test_every_current_builtin_flow_compiles_to_cursor():
         program = definition.program
         assert program is not None, name
         ProgramCursor(program)
-        if flow.get("loop"):
+        # 第2批§2：循环声明化——无 "loop" 标记路径；执行时声明次数者 program 必带 loops。
+        assert not flow.get("loop"), name
+        if flow.get("declared_iterations"):
             loop_names.add(name)
             assert program.loops, name
-    assert loop_names == {"不死不休", "千刀万剐", "血炼周天", "徒劳无功"}
+    assert loop_names == {"血炼周天"}
 
 
 @pytest.mark.parametrize("flow", [
-    "发动再生X于自身→发动燃命X于自身→循环",
+    "发动再生X于自身→发动燃命X于自身→循环10000次",  # §2：声明次数才成循环程序
     "发动庇护X于自身→循环2次",
-    "若自身 生命 大于 30 则 发动燃命X于自身 否则 发动再生X于自身→循环",
+    "若自身 生命 大于 30 则 发动燃命X于自身 否则 发动再生X于自身→循环10000次",
     "若自身 生命 大于 30 则（若自身 法力 大于 2 则 发动再生X于自身 "
-    "否则 发动燃命X于自身）否则 发动庇护X于自身→循环",
+    "否则 发动燃命X于自身）否则 发动庇护X于自身→循环10000次",
 ])
 def test_valid_custom_examples_compile(flow):
     body, loop = parse_effect_flow(flow, {"再生", "燃命", "庇护"})

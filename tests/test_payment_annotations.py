@@ -52,5 +52,7 @@ def test_spell_index_examples_follow_rebirth_square_healing():
     assert "回复X²点生命" in spell_index
     assert "为[目标][回复] X² 点生命" in rules_text
     assert "回复4X点生命" not in spell_index
-    assert "回复4X点生命" not in rules_text
+    # 第2批§5甲后【疯长】合法使用「回复4X点生命」（属性点X换 4X 回复），改为只约束再生母本行。
+    rebirth_line = next(line for line in rules_text.splitlines() if line.startswith("再生"))
+    assert "回复4X点生命" not in rebirth_line
     assert "恢复3X生命" not in spell_index

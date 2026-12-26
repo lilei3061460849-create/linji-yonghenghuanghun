@@ -69,6 +69,8 @@ def test_daowen_registry_every_daowen_has_positive_cost_channel():
     # 2026-12-21：封印→穿梭、逃离→传送；新增普通后天【格挡】与先天【看破】（不写回历史审查清单 rows）。
     expected.discard("封印")
     expected.discard("逃离")
+    # 第2批§5甲：删除【虚耗】（运行时注册表已移除），历史审查清单保留。
+    expected.discard("虚耗")
     expected.update({"穿梭", "传送", "铸盾", "看破"})
     assert set(DaoWenEngine._registry) == expected  # 比较确切名称，不以旧数量40冒充覆盖
     # 删除/遗物化边界必须是硬约束，防止后续注册时意外复活旧道纹。

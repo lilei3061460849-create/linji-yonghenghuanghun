@@ -216,12 +216,12 @@ def test_ember_wing_recharges_on_monster_death(tmp_path):
     wing.current_uses = 2
     monster = _enemy(e, name="死亡靶", hp=20)
     monster.current_hp = 0
-    e.combat._check_hp_zero_death(monster, None)
+    e.combat._check_hp_zero_death(monster, None, bypass_hp_floor=True)  # 手动已定死亡（§2乙）
     assert wing.current_uses == 3
     wing.current_uses = wing.max_uses
     monster2 = _enemy(e, name="死亡靶二", hp=20)
     monster2.current_hp = 0
-    e.combat._check_hp_zero_death(monster2, None)
+    e.combat._check_hp_zero_death(monster2, None, bypass_hp_floor=True)  # 手动已定死亡（§2乙）
     assert wing.current_uses == wing.max_uses
 
 

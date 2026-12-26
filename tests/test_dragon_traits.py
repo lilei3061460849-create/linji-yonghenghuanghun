@@ -248,8 +248,11 @@ def test_dragon_breath_can_kill_monster_before_it_acts():
     begin_round(engine, priority="opponent_side")
     # 不指定道纹 → 夹具默认挑合法项（怪物须以道纹行动，攻击入口已删）
     results = resolve_monster_phase(engine.combat, {})
-    assert weak.is_alive is False
-    assert not any(r.get("attacker") == "弱怪" for r in results), "已被龙息命零的怪物不应再发动攻击"
+    # 第2批§2乙：龙息普通伤害使弱怪归零挂起（延迟到下回始命零）；挂起期间仍可结算行动。
+    # 「龙息在行动前结算」不变：伤害先落地，只是死亡事件后移。
+    assert weak.current_hp == 0 and weak.is_alive, "龙息致其归零挂起"
+    # 怪物阶段以当前生命>0 为行动门：归零挂起者本回不再被选为行动者（下回始命零后离场）
+    assert not any(r.get("attacker") == "弱怪" for r in results), "0血挂起者不被怪物阶段选作行动者"
 
 
 # ========================================================================
@@ -413,7 +416,7 @@ def test_ember_wing_recharges_on_any_monster_death():
     monster = Entity(name="杂兵", entity_type="怪物", blood_limit=20, current_hp=20)
     engine.state.enemies.append(monster)
     monster.current_hp = 0
-    engine.combat._check_hp_zero_death(monster, None)
+    engine.combat._check_hp_zero_death(monster, None, bypass_hp_floor=True)  # 手动构造的已定死亡（§2乙）
     assert wing.current_uses == 3
 
 
@@ -434,7 +437,7 @@ def test_ember_wing_recharge_ignores_non_monsters_and_caps():
     monster = Entity(name="杂兵二", entity_type="怪物", blood_limit=20, current_hp=20)
     engine.state.enemies.append(monster)
     monster.current_hp = 0
-    engine.combat._check_hp_zero_death(monster, None)
+    engine.combat._check_hp_zero_death(monster, None, bypass_hp_floor=True)  # 手动构造的已定死亡（§2乙）
     assert wing.current_uses == wing.max_uses, "满耐久不得溢出"
 
 

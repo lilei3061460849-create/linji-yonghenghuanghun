@@ -179,7 +179,10 @@ def test_lethal_blood_limit_change_is_death_not_redemption():
     m = monster("血限归零")
     e.state.enemies[:] = [m]
     result = e.combat._apply_blood_limit_change(m, -100, "血限归零", "down")
-    assert result["died"] and m.current_hp == 0 and not m.is_alive
+    # §2乙：血限归零压 hp 同样走普通归零——延迟一拍，不触发救赎
+    assert not result["died"] and m.current_hp == 0 and m.is_alive  # §2乙延迟：本路 died 镜像判定返回值
+    e.combat.round_start()
+    assert not m.is_alive
     assert not m.is_departed and not e.state.pending_redemption
 
 
@@ -694,7 +697,9 @@ def test_lethal_blood_limit_payment_has_death_priority():
     m = monster("致死血限")
     e.state.enemies[:] = [m]
     result = e.combat.pay_numeric_cost(m, "血限", 100)
-    assert result["owner"]["paid"] == 100 and m.current_hp == 0 and not m.is_alive
+    assert result["owner"]["paid"] == 100 and m.current_hp == 0 and m.is_alive  # §2乙挂起
+    e.combat.round_start()
+    assert not m.is_alive
     assert not m.is_departed and not e.state.pending_redemption
 
 
@@ -823,7 +828,10 @@ def test_chuyong_synchronizing_zero_hp_resolves_death_first():
     m.add_status(StatusEffect(name="初拥", remaining_rounds=2,
                               effect_data={"caster_id": caster.runtime_id}))
     assert e.combat._sync_chuyong(m)
-    assert m.current_hp == 0 and not m.is_alive and not m.is_departed
+    # §2乙：同步归零先结算（延迟），死亡优先于救赎的口径在下回始命零后成立
+    assert m.current_hp == 0 and m.is_alive
+    e.combat.round_start()
+    assert not m.is_alive and not m.is_departed
     assert not e.state.pending_redemption
 
 

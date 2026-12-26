@@ -22,7 +22,7 @@ APPROVED_PRIMITIVE_SITES = Counter({
     ("engine/models.py", "Entity.heal", "assign",
      "self.current_hp = gained if ceiling == math.inf else min(ceiling, gained)"): 1,
     ("engine/combat_parts/damage_death.py", "DamageDeathMixin._check_hp_zero_death_inner", "call",
-     "object.__setattr__(entity, 'current_hp', 0)"): 1,
+     "object.__setattr__(entity, 'current_hp', 0)"): 2,  # 第2批§2乙延迟分支新增一处（挂起停0，录制守卫内）
     ("engine/combat_parts/damage_death.py", "DamageDeathMixin._check_hp_zero_death_inner", "assign",
      "entity.current_hp = 0"): 1,
     ("engine/combat_parts/damage_death.py", "DamageDeathMixin._apply_blood_limit_change", "assign",

@@ -83,12 +83,15 @@ def extract_daowen_facts(
                 "amount": eff.get("actual_damage"),
                 "absorbed": eff.get("shield_absorbed") or 0,
                 "died": bool(eff.get("died")),
+                # 第2批§2乙：当回归零但未命零（延迟到下回始）记为可观察的「归零」
+                "zeroed": eff.get("hp_after") == 0,
             })
         elif eff.get("type") == "target_life_loss" and hostile:
             # 杀伐等直接失去生命不是伤害，但数值与命零同样是公开可观察结果。
             facts.append({
                 "kind": "life_loss", "target": eff.get("target"),
                 "amount": eff.get("lost", 0), "died": bool(eff.get("died")),
+                "zeroed": eff.get("hp_after") == 0,
             })
     return facts
 
@@ -235,11 +238,15 @@ def _render_fact(fact: dict) -> Optional[str]:
             parts.append(f"（格挡吸收{fact['absorbed']}点）")
         if fact.get("died"):
             parts.append("，当场[命零]")
+        elif fact.get("zeroed"):
+            parts.append("，归零（下回合开始仍0才命零）")
         return "".join(parts)
     if kind == "life_loss":
         parts = [f"{fact.get('target')} 失去{fact.get('amount')}点生命"]
         if fact.get("died"):
             parts.append("，当场[命零]")
+        elif fact.get("zeroed"):
+            parts.append("，归零（下回合开始仍0才命零）")
         return "".join(parts)
     if kind == "no_action":
         return "未能完成本次行动"

@@ -86,8 +86,10 @@ def test_blood_lineage_reference_sweep(hp, dealt):
     assert canonical({"effects": result, "events": [e.to_dict() for e in state.combat_events]}) == canonical({
         "effects": [expected], "events": [e.to_dict() for e in old_state.combat_events]})
     if dealt == 0 and hp < 20:
-        # 自动流血付不起照扣，正常命零，不报错。
-        assert player.current_hp == 0 and not player.is_alive
+        # 第2批§2乙：自动流血致归零只挂起停0（下回始仍0才命零），不报错；
+        # cost detail 的 died 仍报「本次支付使 hp 归零」True，但实体当回存活挂起。
+        assert player.current_hp == 0 and player.is_alive
+        assert getattr(player, "_death_pending_round_start", False), "归零挂起（§2乙延迟）"
         assert result[0]["cost"]["owner"]["detail"]["died"] is True
     assert (player.current_hp, player.is_alive, player.total_healed) == (
         old_player.current_hp, old_player.is_alive, old_player.total_healed)

@@ -369,16 +369,16 @@ def test_normal_qianjingjia_reflects_before_damage():
 
 
 def test_boundary_qianjingjia_attacker_dies_attack_cancelled():
-    """边界：反噬把攻击者打死 → 本次攻击伤害不再落地（与旧【爆裂】同口径）。"""
+    """边界：反噬使攻击者归零 → 第2批§2乙延迟命零，本次攻击伤害照常落地。"""
     engine = _setup(region="扭曲都市")
     player = engine.state.player
     engine.state.relics.append(Relic(name="千荆甲", effect=""))
     hp_before = player.current_hp
     m = _add_monster(engine, hp=4, atk=5)     # 5 点反噬直接打死 4 血怪
     res = deal_damage(engine.combat, m, player, 5)
-    assert not m.is_alive, "攻击者被反噬致死"
-    assert res["damage_dealt"] == 0
-    assert player.current_hp == hp_before, "攻击者先死，本次伤害不落地"
+    assert m.current_hp == 0 and m.is_alive, "攻击者被反噬归零挂起（延迟命零）"
+    assert res["damage_dealt"] == 5
+    assert player.current_hp == hp_before - 5, "归零延迟期间伤害照常落地"
 
 
 def test_qianjingjia_only_triggers_on_attack_damage():
@@ -434,16 +434,16 @@ def test_qianjingjia_both_sides_reflect_ignores_defender_shield():
 
 
 def test_qianjingjia_mutual_kill_attacker_dies_first_damage_cancelled():
-    """双方都有千荆甲、攻击者残血：反噬先打死攻击者，本次攻击伤害不落地。"""
+    """双方都有千荆甲、攻击者残血：反噬使攻击者归零挂起，本次攻击伤害照常落地（§2乙）。"""
     engine = _setup(region="扭曲都市")
     player = engine.state.player
     engine.state.relics.append(Relic(name="千荆甲", effect=""))
     rival = _add_rival_with_qianjingjia(engine, hp=60, atk=10)
     player.current_hp, player.blood_limit = 4, 60
     res = deal_damage(engine.combat, player, rival, 10)
-    assert not player.is_alive, "攻击者被自己的攻击反噬致死"
-    assert res["damage_dealt"] == 0
-    assert rival.current_hp == 60, "攻击者已命零，受击方一点伤害都不吃"
+    assert player.current_hp == 0 and player.is_alive, "攻击者被反噬归零挂起（延迟命零）"
+    assert res["damage_dealt"] == 10
+    assert rival.current_hp == 50, "反噬后攻击照常落地，受击方吃满10点（其自身千荆甲再反噬攻击者10点→双方归零）"
 
     # 反向：受击方残血、攻击者血厚 → 双方同时掉血，受击方死，攻击者活着
     engine2 = _setup(region="扭曲都市")
@@ -452,7 +452,7 @@ def test_qianjingjia_mutual_kill_attacker_dies_first_damage_cancelled():
     r2 = _add_rival_with_qianjingjia(engine2, hp=4, atk=10)
     p2.current_hp, p2.blood_limit = 60, 60
     res2 = deal_damage(engine2.combat, p2, r2, 10)
-    assert not r2.is_alive
+    assert r2.current_hp == 0 and r2.is_alive, "受击方被反噬归零挂起（延迟命零）"
     assert res2["damage_dealt"] == 10
     assert p2.current_hp == 50, "反噬在伤害落地前就结算，攻击者照样掉 10"
 

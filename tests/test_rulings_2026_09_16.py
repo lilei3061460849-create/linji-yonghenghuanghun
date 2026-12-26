@@ -221,7 +221,9 @@ def test_blood_cycle_spell_has_builtin_flow(tmp_path):
     e = GameEngine(db_path=str(tmp_path / "d1.db"), rng_seed=1)
     flow = e.combat.SPELL_FLOWS.get("血炼周天")
     assert flow is not None, "血炼周天缺内置流程"
-    assert flow["loop"] is True
+    # 第2批§2：循环声明化——不再用 "loop" 标记路径；血炼周天执行时声明 10000 次。
+    assert flow.get("loop") is not True
+    assert flow.get("declared_iterations") == 10000
     daowen = [e.combat._step_daowen(s) for s in flow["steps"]]
     assert daowen == ["再生", "燃命"], daowen
     assert e.SPELL_REGISTRY.get("血炼周天") == ["再生", "燃命"]

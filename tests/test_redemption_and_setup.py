@@ -513,7 +513,11 @@ def test_direct_lethal_loss_remains_death_not_redemption():
     engine.state.enemies[:] = [monster]
     result = engine.combat._raw_hp_loss(monster, 5)
     assert result["died"] and not engine.state.pending_redemption
+    # 第2批§2乙：普通归零挂起，下回始仍0才命零；救赎不得在回始结算前触发
+    assert monster.is_alive and monster.current_hp == 0
+    engine.combat.round_start()
     assert not monster.is_alive and not monster.is_departed
+    assert not engine.state.pending_redemption
 
 
 def test_redemption_rounding_allows_monster_at_one_full_hp():
@@ -604,4 +608,6 @@ def test_lethal_life_cost_does_not_trigger_redemption():
     engine.state.enemies[:] = [monster]
     engine.combat.pay_numeric_cost(monster, "生命", 5)
     assert not engine.state.pending_redemption
+    assert monster.is_alive and monster.current_hp == 0  # §2乙归零挂起
+    engine.combat.round_start()
     assert not monster.is_alive and not monster.is_departed

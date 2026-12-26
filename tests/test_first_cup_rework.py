@@ -305,7 +305,11 @@ def test_first_cup_death_zeroing_is_idempotent():
     engine.combat._raw_hp_loss(player, 4)      # 4 → 翻倍 8，但生命只有 3
 
     assert player.current_hp == 0
-    assert not player.is_alive, "过量失血照常命零，不得出现 0 血存活"
+    # 第2批§2乙：普通归零先挂起停0，下回合开始仍0才命零，不得出现永不命零的 0 血存活。
+    assert player.is_alive and getattr(player, "_death_pending_round_start", False), \
+        "归零挂起存活（§2乙延迟）"
+    engine.combat.round_start()
+    assert not player.is_alive, "下回始仍0则命零"
 
 
 # ==================== 5. 预览一致性（不得只在正式结算里翻倍） ====================

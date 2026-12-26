@@ -3,8 +3,10 @@
 架构（2026-10-02，Part 4）：DSL 里的【循环】由 SpellExecution 的 LoopStep 拥有。
 调用方为程序里每个 ActionStep 提交一条决策（X/目标），可选地给一个
 ``max_iterations`` 上限（"我最多跑几轮"），但**不能**预先展开每轮的步骤列表。
-终止条件全部由规则给出：法力耗尽、施法者命零、目标失效、本轮无进展、
-DSL 定次（循环N次）。10000 次是工程安全阀，不是游戏规则。
+终止条件由声明与规则给出：执行时声明次数（decision 的 max_iterations 与
+DSL 定次取小）、法力耗尽、目标失效；施法者归零延迟命零期间仍可结算。
+第2批§2：DSL 无次数循环标记已删除，本夹具以定次 10000 为容器、由 decision 封顶。
+10000 次之上的工程安全阀见执行器常量，不是游戏规则。
 
 本文件锁定三条真实语义：
 1. 零法力起步的【燃命】+【再生】自持循环可以提交并结算（校验期不得把
@@ -31,7 +33,7 @@ SPELL = {
     "name": "周天自持",
     "required_daowen": ["再生", "燃命"],
     "trigger_condition": "失去生命后",
-    "effect_flow": "发动再生X于自身→发动燃命X于自身→循环",
+    "effect_flow": "发动再生X于自身→发动燃命X于自身→循环10000次",
 }
 SEED_MANA = 3
 
@@ -120,7 +122,7 @@ BRANCH_SPELL = {
     "effect_flow": (
         "若自身 法力 大于等于 2 则 "
         "发动再生X于自身；发动杀伐X于攻击者；发动燃命X于自身 "
-        "否则 发动再生X于自身；发动燃命X于自身→循环"
+        "否则 发动再生X于自身；发动燃命X于自身→循环10000次"
     ),
 }
 
@@ -332,7 +334,7 @@ def test_unaffordable_pure_cost_loop_interrupts_without_crashing():
         "name": "纯耗周天",
         "required_daowen": ["再生"],
         "trigger_condition": "失去生命后",
-        "effect_flow": "发动再生X于自身→循环",
+        "effect_flow": "发动再生X于自身→循环10000次",
     }
     engine = _engine_with_loop_spell("loop_broke", hp=40, mana=0, spells=(spell,))
     player = engine.state.player
