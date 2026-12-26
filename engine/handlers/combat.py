@@ -542,41 +542,6 @@ class CombatHandlersMixin:
                     return pool[idx]
         return None
 
-    def _declare_ranhun_deng(self, relic_choices) -> list:
-        """燃魂灯（Q17）：声明后本场燃魂灯自毁，持有者【嗜血】至本场结束。
-        """
-        from ..models import StatusEffect
-        logs = []
-        choices = relic_choices if isinstance(relic_choices, dict) else {}
-        decl = choices.get("燃魂灯")
-        if not decl:
-            return logs
-        refs = decl if isinstance(decl, (list, tuple)) else [decl]
-        for ref in refs:
-            holder = self._map_declaration(ref, None)
-            if holder is None:
-                logs.append({"type": "ranhundeng", "error": f"声明引用无法定位：{ref!r}"})
-                continue
-            lamp = next((it for it in self.state.held_relics(holder)
-                         if it.name == "燃魂灯"), None)
-            if lamp is not None:
-                lamp.current_uses = 0
-                self.combat._remove_relic_instance(holder, lamp)
-            elif holder is self.state.player and "燃魂灯" in (
-                    getattr(self.state, "artifacts_owned", []) or []):
-                self.state.artifacts_owned.remove("燃魂灯")
-            elif "燃魂灯" in (getattr(self.state, "opponent_artifacts_owned", []) or []):
-                self.state.opponent_artifacts_owned.remove("燃魂灯")
-            else:
-                logs.append({"type": "ranhundeng", "error": "持有者未持有燃魂灯，声明无效"})
-                continue
-            if not holder.has_status("嗜血"):
-                holder.add_status(StatusEffect(
-                    name="嗜血", value=0, remaining_rounds=-1, source="燃魂灯"))
-            logs.append({"type": "ranhundeng", "target": getattr(holder, "name", ""),
-                         "effect": "燃魂灯自毁，获得【嗜血】至本场结束"})
-        return logs
-
     def _declare_minghun_contract(self, relic_choices) -> list:
         """冥婚契约（Q18）：声明双方缔结本场配对；每场战始重建配对表（未声明即清空）。
         """
@@ -878,11 +843,6 @@ class CombatHandlersMixin:
         spell_logs = self._resolve_global_trigger_spells_for_action(
             TriggerTiming.BATTLE_START.value, params)
 
-        # 燃魂灯（第2批Q17）：战始声明——声明后本场燃魂灯自毁（耐久归零移除），
-        # 持有者【嗜血】至本场结束（烬翼熄事同源的长效状态标记，战始清空）。
-        ran_hun_logs = self._declare_ranhun_deng(relic_choices)
-        if ran_hun_logs:
-            spell_logs = list(spell_logs or []) + ran_hun_logs
         # 冥婚契约（第2批Q18）：战始声明双方缔结本场配对（任意一方触发致死特殊事件改由另一方承受）。
         minghun_logs = self._declare_minghun_contract(relic_choices)
         if minghun_logs:

@@ -1,4 +1,4 @@
-"""第2批余项：濒死保护统一结算（Q13/Q15/Q16/Q17/Q18）与嗜血。
+"""第2批余项：濒死保护统一结算（Q13/Q15/Q16/Q18）。
 
 各条口径见对应执行单条目：
 - Q13 不朽之躯：[血限]增长于统一入口归零。
@@ -7,7 +7,6 @@
 - Q16 染血嫁衣：归零化身嫁衣鬼，D=超出致死伤取最近平方得X发一次阴阳X，
   回复=实际造成伤害，回复后>0变回人形否则直接死亡，D=0直死，
   直接死亡类不触发，无次数上限和代价。
-- Q17 燃魂灯：战始声明自毁，【嗜血】至本场结束。
 - Q18 冥婚契约：战始配对，致死特殊事件改由另一方承受。
 """
 from engine.api import GameEngine
@@ -164,27 +163,6 @@ def test_jiayi_no_once_limit():
     assert p.is_alive and p.current_hp == 4, "无次数上限，可重复触发"
 
 
-def test_shixue_heals_on_damage_dealt():
-    e = _setup()
-    p = e.state.player
-    p.current_hp = 10
-    p.add_status(StatusEffect(name="嗜血", value=0, remaining_rounds=-1, source="test"))
-    m = _monster(e, hp=100)
-    _hit(e, m, 7, p)
-    assert p.current_hp == 17
-
-
-# ---- Q17 燃魂灯战始声明 ----
-
-def test_ranhundeng_battle_start_declaration():
-    e = _setup(phase="pre_battle")
-    p = e.state.player
-    e.state.artifacts_owned.append("燃魂灯")
-    res = e.execute_action("battle_start",
-                           {"relic_choices": {"燃魂灯": p.runtime_id}})
-    assert res["success"]
-    assert p.has_status("嗜血")
-    assert "燃魂灯" not in e.state.artifacts_owned
 
 
 # ---- Q18 冥婚契约 ----

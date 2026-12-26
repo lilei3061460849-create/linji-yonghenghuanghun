@@ -543,7 +543,7 @@ class DamageDeathMixin:
     # ---- 第2批Q15/Q16/Q18 濒死保护助手----
 
     def _holds_named_item(self, entity, name: str) -> bool:
-        # 遗物/消耗品走统一枚举；终音法器（染血嫁衣/燃魂灯）走法器登记名册。
+        # 遗物/消耗品走统一枚举；终音法器（染血嫁衣）走法器登记名册。
         if any(it.name == name for it in self.state.held_relics(entity)):
             return True
         if entity is self.state.player:
@@ -1406,18 +1406,6 @@ class DamageDeathMixin:
             consume_holder_passive_durability(target, "增生药剂", state=self.state)
             detail["zengsheng_heal"] = {"relic": "增生药剂", "amount": 10,
                                         "actual": zh.get("actual_heal"), "ctx": zh.get("heal_ctx")}
-        # 嗜血（第2批Q16 染血嫁衣形态）：造成伤害后回复等量实际伤害（直接失血/代价不触发）。
-        if (actual > 0 and damage_type != "代价" and source is not None
-                and source is not target and source.is_alive
-                and source.has_status("嗜血")):
-            sx_ctx = make_context(
-                timing=self._current_context_timing(), source="嗜血", source_type="status",
-                actor=source, target=source, owner=source, mechanic="heal",
-                subtype="shixue_heal", amount=int(actual),
-                parent_event_id=damage_ctx.event_id, tags={"status", "after_damage"})
-            sh = self.state.apply_heal(source, int(actual), ctx=sx_ctx)
-            detail["shixue_heal"] = {"amount": int(actual),
-                                     "actual": sh.get("actual_heal"), "ctx": sh.get("heal_ctx")}
         # 「受到伤害后」自动反应窗口：第2批§3——被完全抵消的伤害（格挡吃光/
         # 减伤归零，actual=0）不算"受到伤害后"，不触发该窗口。
         if actual > 0 and target.is_alive:
