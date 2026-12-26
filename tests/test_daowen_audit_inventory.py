@@ -269,7 +269,7 @@ class DaoWenAuditInventoryTests(unittest.TestCase):
         index = (ROOT / '全道纹索引.md').read_text(encoding='utf-8')
         self.assertNotIn('### 分裂\n', index)
         entry = index.split('### 呼唤\n', 1)[1].split('### ', 1)[0]
-        self.assertIn('呼唤 X：创造 X 个1/6造物为你而战。', entry)
+        self.assertIn('呼唤X：支付：法力X。创造 X 个1/6造物为你而战。', entry)
         # 2026-12-21：呼唤转为普通后天（原衍生池牌），索引保留「原母本参考」注记；
         # 运行时 is_derivative/parent_of/pool_of 只认动态自定义衍生。
         self.assertIn('分类：后天', entry)

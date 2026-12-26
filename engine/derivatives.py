@@ -114,7 +114,7 @@ DERIVATIVE_SPECS: tuple[DerivativeSpec, ...] = (
                    "支付：法力X", _SHAFA_OTHERS,
                    "代价是法力X（不是速度）。除目标外所有角色失去生命；"
                    "把[目标]选成自己就是「敌方与友方全体失血、你不失血」。", 5),
-    DerivativeSpec("呼唤", "召唤", "", 0, "summon", "", "创造 X 个1/6造物为你而战。",
+    DerivativeSpec("呼唤", "召唤", "法力", 1, "summon", "支付：法力X", "创造 X 个1/6造物为你而战。",
                    "每个造物法限1、血限6，X决定数量。"),
     # 聚能：基础收益由支付2X次出手取得；衍生收益保持固定倍率。
     DerivativeSpec("燃命", "聚能", "生命", 4, "mana_gain",
@@ -264,12 +264,20 @@ def calculation(name: str, x: int, target=None) -> dict:
     if spec.effect_kind == "summon":
         if type(x) is not int or x < 0:
             raise ValueError(f"{name}X必须是非负整数")
-        return {
+        calc = {
             "dao_wen": name, "x": x,
             "summon_creations": spec.effect_amount(x),
             "creation_mana_limit": 1, "creation_blood_limit": 6,
             "summary": spec.effect_text.replace("X", str(x)),
         }
+        if spec.cost_kind:
+            # Q04：呼唤按条文「支付：法力X」结算（与正文:300一致）。
+            cost_type, cost_key = _COST_FIELDS[spec.cost_kind]
+            calc["cost_type"] = cost_type
+            calc[cost_key] = spec.rate * x
+            calc["summary"] = (f"{spec.cost_text.replace('X', str(x))}。"
+                               f"{calc['summary']}")
+        return calc
     cost_type, cost_key = _COST_FIELDS[spec.cost_kind]
     amount = spec.rate * x
     target_name = target.name if target is not None else "未选定目标"

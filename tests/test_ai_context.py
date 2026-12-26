@@ -113,7 +113,7 @@ def test_mechanics_digest_covers_daowen_relics_spells_and_regions():
         assert marker in daowen, marker
     for name in ("不死", "出土", "篡改", "催化", "净化", "流动", "遗忘"):
         assert f"{name}：" in daowen, "已实装效果不能因所属副本尚未开放而被摘要丢弃"
-    assert "呼唤 X：创造 X 个1/6造物为你而战。" in daowen
+    assert "呼唤：支付：法力X。创造 X 个1/6造物为你而战。" in daowen
     assert "凋零：支付：法力10X。除[目标]外，当前生命≤X的角色立即死亡。" in daowen
     assert "沉溺：支付：法力10X。使[目标]无法经历X个回合。" in daowen
 
