@@ -46,7 +46,7 @@ class QianjingjiaHook:
 
     与旧【爆裂】Hook 同口径：直接改 attacker.current_hp，不走 take_damage，
     因此无视格挡/护盾；【第一杯】失血倍率经 state.life_loss_multiplier 生效。
-    触发条件（"只有攻击行动"与"持有者是否激活"）由 CombatEngine 侧判定，
+    触发条件（伤害不是「代价」、数额为正、持有者已激活千荆甲）由 CombatEngine 侧判定，
     本 Hook 只负责把"等量伤害"换成"实际扣掉的生命"。
     反噬本身是直接失血，不会再触发千荆甲（防 A→B→A 反弹）。
     """

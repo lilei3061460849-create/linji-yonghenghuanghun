@@ -329,7 +329,7 @@ engine.remove_personality(entity)       # 手工清除（幂等）
 | `enslave_as_chizu` | 初拥之夜·血族尖牙：血限20，将生命低于自身的目标转化为赤族 |
 | `blood_feast` | 初拥之夜·血食：命零一名赤族，回复等量生命 |
 | `choose_diandang_daowen` | 领取【典当】发现：从当前组3选1里选1种获得，不消耗出手 |
-| `prepare_attack` / `resolve_attack` | 两阶段攻击：逐击绑定目标、分配伤害并处理合法的法术反应；闪避／招架不属于提交字段 |
+| `prepare_attack` | 攻击准备：绑定目标并处理合法的法术反应；闪避／招架不属于提交字段 |
 | `consume_item` | 使用消耗品 |
 | `declare_wish` | 声明许愿：轮回者向"某人"祈求（消耗1出手） |
 | `declare_evolution` | 怪物进化：发动【原初X】（支付异变5X，借[目标]身上自身未拥有的随机X种道纹） |
