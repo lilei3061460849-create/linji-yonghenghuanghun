@@ -68,9 +68,9 @@ def test_rule_sync_extracts_same_common_daowen_after_migration():
     names = {item["name"] for item in sync.extract_daowen_from_file(COMMON_RULES_FILE)}
     # 2026-12-21：原衍生池 10 牌已改为普通后天，正文列在「### 衍生道纹」节的普通后天定义里，
     # extract_daowen_from_file 不再按衍生身份排除它们；封印→穿梭、逃离→传送，新增格挡/看破。
-    assert len(names) == 34  # D03–D07 合并重复条文后去重 36→34
+    assert len(names) == 33  # D03–D07 合并重复条文后去重 36→34；第2批§5 删【虚耗】后 34→33
     assert {"明灭", "化力", "铸盾", "看破"} <= names
-    assert {"连击", "虚耗", "断脉", "买命", "冲击", "呼唤", "燃命", "折年", "疯长", "自愈"} <= names
+    assert {"连击", "断脉", "买命", "冲击", "呼唤", "燃命", "折年", "疯长", "自愈"} <= names
     assert "阴阳" in names
     assert not ({"日灼", "月蚀"} & names)
     assert not ({"太极", "招架"} & names), "已删除旧道纹不得回流"

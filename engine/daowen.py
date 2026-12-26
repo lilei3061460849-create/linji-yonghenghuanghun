@@ -46,7 +46,7 @@ def is_reserved_slot(name) -> bool:
 # 道纹改名别名（旧档/旧面板读入时映射；引擎注册表只收新名，旧名提交照常报未知道纹）。
 # 【血债】改名【连击】并扩为多支付道纹，旧名只许在读入边界被映射。
 # 【血债】→【连击】是 2026-10-22 的改名；2026-11-09 第二轮的衍生道纹改名
-# （连珠→虚耗等）同样只在读入边界生效，别名表以 engine/derivatives.py 为唯一事实源。
+# （连珠→连击等）同样只在读入边界生效，别名表以 engine/derivatives.py 为唯一事实源。
 # 日灼／月蚀：2026-12-06 用户裁定由【阴阳】取代，旧档面板与旧存档在读入边界落到【阴阳】。
 LEGACY_DAOWEN_ALIASES = {"血债": "连击", "操作": "操纵", "透支": "聚能", "格挡": "铸盾",
                          "日灼": "阴阳", "月蚀": "阴阳",
@@ -567,15 +567,15 @@ class DaoWenEngine:
     # 原【操作】改名【操纵】（旧名只允许在读入边界映射）。
     @staticmethod
     def calculate_caozuo(x: int, target: Entity = None) -> dict:
-        """操纵X：支付：法限X。[目标]接下来X次选中的目标由你决定。"""
+        """操纵X：支付：属性点2X。[目标]接下来X次选中的目标由你决定。"""
         target_name = target.name if target is not None else "未选定目标"
         return {
             "dao_wen": "操纵",
             "x": x,
-            "cost_type": CostType.SHRINK.value,
-            "cost_mana_cap": x,
+            "cost_type": "属性点",
+            "cost_attribute_points": 2 * x,
             "manipulation_uses": x,
-            "summary": f"支付：法限{x}，{target_name}接下来{x}次选中的目标由你决定",
+            "summary": f"支付：属性点{2 * x}，{target_name}接下来{x}次选中的目标由你决定",
         }
 
     # 饥饿为扭曲都市新增道纹（二组，与增殖反转）。
@@ -680,7 +680,7 @@ class DaoWenEngine:
     # 涌潮为沉沦海新增道纹，效果与遗物【苍白之花】同域。
     @staticmethod
     def calculate_yongchao(x: int, target: Entity = None) -> dict:
-        """涌潮X：支付：法限X。使[目标]的[法限]变为无限，当前法力可以突破法限，持续X。
+        """涌潮X：支付：属性点2X。使[目标]的[法限]变为无限，当前法力可以突破法限，持续X。
 
         到期把当前法力压回原法限。
         """
@@ -689,11 +689,11 @@ class DaoWenEngine:
         target_name = target.name if target is not None else "未选定目标"
         return {
             "dao_wen": "涌潮", "x": x,
-            "cost_type": CostType.SHRINK.value,
-            "cost_mana_cap": x,
+            "cost_type": "属性点",
+            "cost_attribute_points": 2 * x,
             "duration": x,
             "infinite_mana_limit": True,
-            "summary": f"支付：法限{x}，使{target_name}的法限变为∞（法力可突破法限），"
+            "summary": f"支付：属性点{2 * x}，使{target_name}的法限变为∞（法力可突破法限），"
                        f"持续{x}",
         }
 
@@ -1296,7 +1296,7 @@ class DaoWenEngine:
 
     @staticmethod
     def calculate_nixue(x: int, target: Entity = None) -> dict:
-        """逆血X：支付：血限5X。使[目标]的当前生命与已损生命互换（最低保留1点生命），持续X。
+        """逆血X：支付：属性点X。使[目标]的当前生命与已损生命互换（最低保留1点生命），持续X。
 
         承接原【永生】草案的互换口径：互换造成的生命增加视为回复、减少视为
         失血，均按既有规则结算；持续结束时恢复至本次互换发生前记录的当前
@@ -1308,9 +1308,9 @@ class DaoWenEngine:
         target_name = target.name if target is not None else "未选定目标"
         return {
             "dao_wen": "逆血", "x": x,
-            "cost_type": CostType.AGING.value, "cost_blood_limit": 5 * x,
+            "cost_type": "属性点", "cost_attribute_points": x,
             "swap_hp_with_lost": True, "duration": x,
-            "summary": f"支付：血限{5 * x}，使{target_name}的当前生命与已损生命互换（最低保留1），持续{x}",
+            "summary": f"支付：属性点{x}，使{target_name}的当前生命与已损生命互换（最低保留1），持续{x}",
         }
 
     @staticmethod
@@ -1719,7 +1719,7 @@ class ResonanceEngine:
         ("遗忘", "转换", "流动"), ("大梦", "转换", "涌潮"), ("沉溺", "转换", "冰冻"),
         ("出土", "转换", "唯一"), ("感染", "转换", "原初"), ("净化", "转换", "重演"),
         ("病变", "转换", "催化"), ("化力", "转换", "铸盾"), ("杀伐", "转换", "连击"),
-        ("杀伐", "转换", "虚耗"), ("杀伐", "转换", "断脉"), ("杀伐", "转换", "买命"),
+        ("杀伐", "转换", "断脉"), ("杀伐", "转换", "买命"),
         ("杀伐", "转换", "冲击"), ("聚能", "转换", "燃命"), ("聚能", "转换", "折年"),
         ("召唤", "转换", "呼唤"), ("再生", "转换", "疯长"), ("再生", "转换", "自愈"),
         # 曲解

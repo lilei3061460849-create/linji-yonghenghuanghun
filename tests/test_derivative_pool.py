@@ -3,12 +3,13 @@
 第一轮把【连击】六通道拆成六条「效果恒同、只换支付途径」的衍生；第二轮用户
 裁定后改为：
 
-* 只保留**一条**多段低伤（【连击】生命5X），其余改伤害表现——
-  【虚耗】单段、【断脉】单段+无视格挡、【买命】直接失去生命、【冲击】除目标外全体；
-* 取消假属性点途径（属性点只留【买命】一条，走通用属性点口径：真+假、先假后真）；
+* 只保留**一条**多段低伤（【连击】生命2X），其余改伤害表现——
+  【断脉】单段+无视格挡、【买命】直接失去生命、【冲击】除目标外全体；
+* 属性点途径走通用口径：真+假、先假后真；
 * 取消枯竭途径（枯竭是特殊机制代价，不是资源）；
-* 原「法力通道」改收【法限】——法力本身已经是母本【杀伐】的支付途径；
-* 改名：连珠→虚耗、血伐→断脉、碎伐／伪伐→买命、燃血→燃命、折寿→折年；旧名只在读入边界归一。
+* 第2批§5：删【虚耗】（后天池10→9）；断脉/折年/疯长/自愈改收属性点X，
+  效果依次为6X伤害无视格挡、6X法力、4X回复双倍癌变记账、36X自愈；
+* 改名：连珠→连击（旧名只在读入边界归一）、血伐→断脉、碎伐／伪伐→买命、燃血→燃命、折寿→折年。
 * 后续删除【搏命】及其旧名【疾贷】的现行映射。
 
 本文件锁：每条衍生只有一条支付途径；同域不同形态；战斗中真实落账；旧名边界。
@@ -29,14 +30,13 @@ from tests.setup_support import begin_battle, begin_round, finish_initial_daowen
 
 @pytest.mark.parametrize("name,cost_key,amount,cost_type", [
     ("连击", "cost_hp", 14, "生命"),
-    ("虚耗", "cost_mana_cap", 7, "法限"),
-    ("断脉", "cost_blood_limit", 7, "血限"),
+    ("断脉", "cost_attribute_points", 7, "属性点"),
     ("买命", "cost_attribute_points", 7, "属性点"),
     ("冲击", "cost", 7, "消耗"),
     ("燃命", "cost_hp", 28, "生命"),
-    ("折年", "cost_blood_limit", 7, "血限"),
-    ("疯长", "cost_mana_cap", 7, "法限"),
-    ("自愈", "cost_blood_limit", 7, "血限"),
+    ("折年", "cost_attribute_points", 7, "属性点"),
+    ("疯长", "cost_attribute_points", 7, "属性点"),
+    ("自愈", "cost_attribute_points", 7, "属性点"),
 ])
 def test_derivative_has_exactly_one_channel(name, cost_key, amount, cost_type):
     DaoWenEngine.register_all()
@@ -52,17 +52,16 @@ def test_derivative_has_exactly_one_channel(name, cost_key, amount, cost_type):
     assert f"支付：{label}{amount}" in calc["summary"]
 
 
-def test_shafa_pool_is_one_pool_with_five_forms():
-    # 2026-12-21：原衍生池 10 牌全部改为普通后天，不再属于静态衍生发现池。
-    for name in ("连击", "虚耗", "断脉", "买命", "冲击"):
+def test_shafa_pool_is_one_pool_with_four_forms():
+    # 2026-12-21：原衍生池牌全部改为普通后天，不再属于静态衍生发现池（§5 删【虚耗】后为 9 牌）。
+    for name in ("连击", "断脉", "买命", "冲击"):
         assert not derivative_rules.is_derivative(name)
         assert name not in derivative_rules.pool_of("杀伐")
 
 
 @pytest.mark.parametrize("name,key,value", [
     ("连击", "hits", 7),                # 1 段/X
-    ("虚耗", "target_damage", 84),      # 12X
-    ("断脉", "target_damage", 7),       # 1:1
+    ("断脉", "target_damage", 42),      # 6X
     ("买命", "target_life_loss", 7),    # 1:1
     ("冲击", "others_life_loss", 35),   # 5X
 ])
@@ -80,9 +79,9 @@ def test_shafa_derivatives_have_distinct_damage_forms(name, key, value):
         assert not calc.get("ignore_shield")
 
 
-@pytest.mark.parametrize("name,mana", [("燃命", 7), ("折年", 7)])
+@pytest.mark.parametrize("name,mana", [("燃命", 7), ("折年", 42)])
 def test_touzhi_derivatives_gain_mana(name, mana):
-    """透支域都换成法力，且都压成最简比 1 法力 : 1 倍率。"""
+    """聚能域都换成法力：燃命X换X、折年属性点X换6X（§5）。"""
     assert DaoWenEngine.resolve(name, 7)["mana_gain"] == mana
 
 
@@ -117,7 +116,7 @@ def test_old_name_not_registered():
 
 
 @pytest.mark.parametrize("legacy,current", [
-    ("血债", "连击"), ("连珠", "虚耗"), ("血伐", "断脉"), ("碎伐", "买命"),
+    ("血债", "连击"), ("连珠", "连击"), ("血伐", "断脉"), ("碎伐", "买命"),
     ("伪伐", "买命"), ("燃血", "燃命"), ("折寿", "折年"), ("竭伐", "连击"),
 ])
 def test_normalize_maps_every_legacy_name(legacy, current):
@@ -134,8 +133,8 @@ def test_deleted_boming_name_is_not_migrated_into_an_active_daowen():
 
 
 def test_daowen_post_init_normalizes_legacy_derivative_names():
-    dw = DaoWen(name="连珠", formula="", cost_type="法限", cost_formula="X", effect_formula="")
-    assert dw.name == "虚耗"
+    dw = DaoWen(name="连珠", formula="", cost_type="生命", cost_formula="X", effect_formula="")
+    assert dw.name == "连击"
 
 
 def test_monster_panel_old_name_normalized():
@@ -191,17 +190,16 @@ def _cast(e, m, name, x):
         "daowen_name": name, "x": x, "target": m.name, })
 
 
-def test_battle_mana_limit_channel_derivative(tmp_path):
-    """【虚耗】收的是法限（不是法力）：法力不变、法限 -X。"""
-    e, p, m = _setup_battle(tmp_path, "虚耗")
-    mana0, mana_cap0, hp0 = p.current_mana, p.mana_limit, p.current_hp
-    r = _cast(e, m, "虚耗", 2)
+def test_battle_attribute_point_channel_derivative(tmp_path):
+    """§5：【断脉】改收属性点X——真属性点减少、法力/血限不变，单段6X无视格挡。"""
+    e, p, m = _setup_battle(tmp_path, "断脉")
+    ap0 = e.state.attribute_points
+    blood0 = p.blood_limit
+    r = _cast(e, m, "断脉", 2)
     assert r["success"], r
-    assert p.mana_limit == mana_cap0 - 2
-    # 收的是**上限**，不是法力：当前法力只因上限变低被夹到新上限。
-    assert p.current_mana == min(mana0, mana_cap0 - 2)
-    assert p.current_hp == hp0
-    assert m.current_hp == 80 - 24     # 12X
+    assert e.state.attribute_points == ap0 - 2
+    assert p.blood_limit == blood0
+    assert m.current_hp == 80 - 12     # 6X
 
 
 def test_battle_shard_derivative_spends_fake_first(tmp_path):
@@ -233,14 +231,15 @@ def test_battle_shard_derivative_insufficient_rejected_cleanly(tmp_path):
 
 
 def test_battle_pierce_derivative_ignores_shield(tmp_path):
-    """【断脉】无视格挡：目标有格挡时生命照样掉。"""
+    """【断脉】无视格挡：目标有格挡时生命照样掉6X，支付属性点4。"""
     e, p, m = _setup_battle(tmp_path, "断脉")
     m.shield = 30
+    ap0 = e.state.attribute_points
     r = _cast(e, m, "断脉", 4)
     assert r["success"], r
     assert m.shield == 30, "无视格挡不得消耗格挡"
-    assert m.current_hp == 80 - 4
-    assert p.blood_limit < 60 or p.current_hp <= p.blood_limit  # 血限支付已落地
+    assert m.current_hp == 80 - 24     # 6X 无视格挡
+    assert e.state.attribute_points == ap0 - 4
 
 
 def test_battle_multi_hit_derivative_is_split_across_hits(tmp_path):
@@ -287,22 +286,22 @@ def test_zaisheng_pool_has_two_entries_after_xianfeng_removed():
 
 
 def test_battle_growth_derivative_double_counts_healing(tmp_path):
-    """【疯长】回 8X 血，但计入本场累计治疗量时按双倍记（更快撞癌变线）。"""
+    """【疯长】回 4X 血（§5），但计入本场累计治疗量时按双倍记（更快撞癌变线）。"""
     e, p, m = _setup_battle(tmp_path, "疯长")
-    cap0 = p.mana_limit
+    ap0 = e.state.attribute_points
     m.current_hp = 10
     m.healed_this_battle = 0
     r = _cast(e, m, "疯长", 2)
     assert r["success"], r
-    assert p.mana_limit == cap0 - 2, "收法限X"
-    assert m.current_hp == 10 + 16, "8X 实际回血"
-    assert m.healed_this_battle == 32, "记账翻倍：16 的回复按 32 累计"
+    assert e.state.attribute_points == ap0 - 2, "改收属性点X"
+    assert m.current_hp == 10 + 8, "4X 实际回血"
+    assert m.healed_this_battle == 16, "记账翻倍：8 的回复按 16 累计"
     heal = next(fx for fx in r["execution"]["effects"] if fx["type"] == "heal")
     assert heal.get("heal_count_multiplier") == 2
 
 
 def test_battle_self_heal_derivative_only_heals_caster_and_pays_blood_limit(tmp_path):
-    """【自愈】只作用于自己：支付血限X，回复6X生命；指定别人一律拒绝。"""
+    """【自愈】只作用于自己：支付属性点X，回复36X生命（§5）；指定别人一律拒绝。"""
     e, p, m = _setup_battle(tmp_path, "自愈")
     blood_limit0 = p.blood_limit
     p.current_hp = 10
@@ -310,7 +309,9 @@ def test_battle_self_heal_derivative_only_heals_caster_and_pays_blood_limit(tmp_
     assert rejected["success"] is False and "只作用于自身" in rejected["error"]
     assert p.current_hp == 10 and p.blood_limit == blood_limit0
 
+    ap0 = e.state.attribute_points
     ok = e.execute_action("use_daowen", {"daowen_name": "自愈", "x": 2, })
     assert ok["success"], ok
-    assert p.blood_limit == blood_limit0 - 2
-    assert p.current_hp == 10 + 12, "6X 自身回复"
+    assert p.blood_limit == blood_limit0, "不再收血限"
+    assert e.state.attribute_points == ap0 - 2
+    assert p.current_hp == min(blood_limit0, 10 + 72), "36X 自身回复（受血限封顶）"

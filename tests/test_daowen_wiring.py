@@ -277,7 +277,7 @@ def test_retired_healing_runes_are_not_registered():
     """边界：滋养与眩晕已删除，不得通过旧注册表恢复。
 
     「自愈」这个**名字**重新启用；2026-12-21 起它是普通后天道纹（不再是衍生）
-    （血限X → 自身回复6X，只能作用于发动者），不是当年那条被删的回血道纹；
+    （属性点X → 自身回复36X，只能作用于发动者；第2批§5 改收属性点），不是当年那条被删的回血道纹；
     消耗品被动里的「自愈X」（恢复耐久）又是另一套机制，两者只在名字上重合。
     """
     DaoWenEngine.register_all()
@@ -285,7 +285,7 @@ def test_retired_healing_runes_are_not_registered():
     assert "眩晕" not in DaoWenEngine._registry
     from engine.derivatives import is_derivative
     assert not is_derivative("自愈")
-    assert DaoWenEngine.resolve("自愈", 1)["cost_type"] == "血限"
+    assert DaoWenEngine.resolve("自愈", 1)["cost_type"] == "属性点"
 
 
 def test_relicized_trigger_daowen_registry_and_flight_is_real_daowen():

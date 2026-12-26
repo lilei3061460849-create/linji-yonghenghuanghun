@@ -36,7 +36,7 @@ def test_derivative_daowen_can_go_straight_into_a_character_sheet():
 
     groups = {g["label"]: g["names"] for g in lab.options(refresh=True)["daowen_groups"]}
     label = next(name for name in groups if name.startswith("衍生道纹"))
-    assert set(groups[label]) >= {"连击", "虚耗", "断脉", "疯长"}
+    assert set(groups[label]) >= {"连击", "断脉", "疯长"}
     assert "搏命" not in groups[label]
 
     sheet = lab.normalize_sheet({
