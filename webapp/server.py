@@ -263,8 +263,8 @@ def _battle_view(engine: GameEngine) -> dict[str, Any] | None:
     view: dict[str, Any] = {
         "round": state.current_round,
         "subphase": state.combat_subphase,
-        "duel_turn": state.duel_turn or "player_side",
-        # 回始前 duel_turn 只是占位值（引擎在 round_start 才按先手规则定方），
+        "turn_side": state.turn_side or "player_side",
+        # 回始前 turn_side 只是占位值（引擎在 round_start 才按先手规则定方），
         # 界面据此把「当前行动方」写成未定，别让人以为默认 A 先手。
         "round_started": state.combat_subphase != "await_round_start",
         "manual_both": bool(state.event_modifiers.get("lab_manual_both")),
@@ -669,7 +669,7 @@ def _debug_state(engine: GameEngine) -> dict[str, Any]:
         "global": {
             "phase": state.phase,
             "combat_subphase": state.combat_subphase,
-            "duel_turn": state.duel_turn or "",
+            "turn_side": state.turn_side or "",
             **{field: int(getattr(state, field, 0))
                for field in _DEBUG_GLOBAL_INT_FIELDS},
         },

@@ -23,7 +23,7 @@ def test_lamp_uses_durability_and_keeps_status_effect():
     e.state.consumables = [Consumable("强光探照灯", "", 2, 2)]
     for remaining in (1, 0):
         # B3：主动使用占 1 手并受交替优先权门禁；连用交回己方回合。
-        e.state.duel_turn = "player_side"
+        e.state.turn_side = "player_side"
         p.actions_used_this_round = 0
         r = e.execute_action("use_relic", {"name": "强光探照灯", "target_ref": "enemy:0"})
         assert r["success"], r

@@ -46,7 +46,7 @@ def _combat(engine):
 def _resolve_empty_monster_phase(engine):
     """把本轮驱动到回终：玩家侧显式跳过，怪物侧只提交规则允许的道纹行动。"""
     from engine.monster_phase_submit import daowen_submission
-    if engine.state.duel_turn != "opponent_side":
+    if engine.state.turn_side != "opponent_side":
         skipped = engine.execute_action("skip", {"actor_ref": "player:0"})
         assert skipped["success"], skipped
         if engine.state.combat_subphase == "await_round_end":
@@ -55,7 +55,7 @@ def _resolve_empty_monster_phase(engine):
     for _ in range(8):  # 安全阀：单回合出手有限（本夹具最多 2+2）
         if engine.state.combat_subphase == "await_round_end":
             return last or {"success": True}
-        if engine.state.duel_turn != "opponent_side":
+        if engine.state.turn_side != "opponent_side":
             skipped = engine.execute_action("skip", {"actor_ref": "player:0"})
             last = skipped
             if not skipped.get("success"):
@@ -437,14 +437,14 @@ def test_r45_all_current_named_consumable_handlers(tmp_path):
     buff = engine.execute_action("use_relic", {"name": "破障晶"})
     assert buff["success"] and player.has_status("贯穿") and enemy.current_hp == 100
     # B3：逐件主动使用各占 1 手，连用需逐次交回己方回合。
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     player.actions_used_this_round = 0
     engine.state.combat_subphase = "player_actions"
     bottle = engine.execute_action("use_relic", {
         "name": "龙血瓶", "amount": 3, "target_ref": "player:0",
     })
     assert bottle["success"] and player.current_hp == 83 and items[1].current_uses == 7
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     player.actions_used_this_round = 0
     engine.state.combat_subphase = "player_actions"
     mud = engine.execute_action("use_relic", {"name": "绝息淤泥"})
@@ -453,7 +453,7 @@ def test_r45_all_current_named_consumable_handlers(tmp_path):
     engine.state.current_round = 0
     player.current_mana = 5
     # B3：活性土壤在战始窗口使用同样占 1 手，交回己方回合后使用。
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     player.actions_used_this_round = 0
     soil = engine.execute_action("use_relic", {
         "name": "活性土壤", "x": 5, "dm_approved": True,
@@ -592,7 +592,7 @@ def test_r47_boundary_pending_and_rng_round_trip(tmp_path):
     """待提交协议往返：pending_attack 已随攻击删除，由 pending_monster_phase 承接。"""
     engine = _engine(tmp_path, seed=9); _combat(engine)
     roll = engine.dice.auto_roll("before_save", ["a", "b"], context="test")
-    if engine.state.duel_turn != "opponent_side":
+    if engine.state.turn_side != "opponent_side":
         skipped = engine.execute_action("skip", {"actor_ref": "player:0"})
         assert skipped["success"], skipped
     prepared = engine.execute_action("prepare_monster_phase", {})

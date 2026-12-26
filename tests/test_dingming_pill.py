@@ -21,7 +21,7 @@ def test_use_twice_and_reject_exhausted_item():
     mana = p.current_mana
     for remaining in (1, 0):
         # B3：每次主动使用占 1 手且交替优先权；连用两件需交回己方回合。
-        e.state.duel_turn = "player_side"
+        e.state.turn_side = "player_side"
         p.actions_used_this_round = 0
         r = e.execute_action("use_relic", {"name": "定命丸"})
         assert r["success"], r

@@ -102,7 +102,7 @@ def test_huali_same_name_stacks_layers():
     assert _huali_layers(enemy) == 1
     e.combat._ended_turn_sides.discard("player_side")
     e.combat._ended_turn_sides.discard("opponent_side")
-    e.state.duel_turn = "player_side"
+    e.state.turn_side = "player_side"
     p.actions_used_this_round = 0
     r2 = e.execute_action("use_daowen", {"daowen_name": "化力", "target_ref": "enemy:0", "x": 2})
     assert r2["success"], r2

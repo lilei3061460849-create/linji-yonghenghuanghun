@@ -503,9 +503,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
     # 不在生命写入钩子上拦截失血。必中是独立的回合外道纹发动限制，不改写庇护规则。
     # ------------------------------------------------------------------
     def _escape_blocked_reason(self) -> str:
-        """【逃离】前置校验：最终死斗与【不离】不可脱离。返回错误文案，空串表示可脱离。"""
-        if self.state.in_final_duel:
-            return "最终死斗无法逃跑"
+        """【逃离】前置校验：【不离】生效时不可脱离。返回错误文案，空串表示可脱离。"""
         if any(r.name == "不离" for r in self.state.relics
                if getattr(r, "enabled", True) and self.state.sealed_relics.get(r.name, 0) <= 0):
             return "【不离】：所有角色无法离场"
@@ -1486,7 +1484,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             # 【封印】或出手预算为0而完全无法行动，此时把出手权留在无行动能力
             # 的一侧会让怪物阶段永远无法开始。双方都不能行动时保持轮回者侧，
             # 由统一子阶段门禁直接进入回终。
-            self.state.duel_turn = self._initial_priority_side()
+            self.state.turn_side = self._initial_priority_side()
         return {
             "round": self.state.current_round,
             "phase": "回始",

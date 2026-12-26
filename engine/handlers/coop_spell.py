@@ -127,7 +127,7 @@ class CoopSpellHandlersMixin:
             return {"success": False, "error": "actor_ref不是当前存活行动者"}
         if self.state.is_sealed_away(actor):
             return {"success": False, "error": f"{actor.name}正处于【封印】暂离，不能{action_label}"}
-        duel_err = self._check_duel_turn_or_error(actor)
+        duel_err = self._check_turn_side_or_error(actor)
         if duel_err:
             return duel_err
         if not self.combat.can_act(actor, action_type="fill_spell"):

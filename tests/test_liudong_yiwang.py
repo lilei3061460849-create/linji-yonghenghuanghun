@@ -158,7 +158,7 @@ def test_yiwang_removing_ice_releases_frozen_daowen_and_paused_effects():
     assert frozen["success"] is True, frozen
     assert source.dao_wen["飞行"].ice_frozen and not source.has_status("飞行")
     player.actions_used_this_round = 0
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     removed = _cast(engine, "遗忘", 1, status_indices=[0])
     assert removed["success"] is True, removed
     assert not source.dao_wen["飞行"].ice_frozen

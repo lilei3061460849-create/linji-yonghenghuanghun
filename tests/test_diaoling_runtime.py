@@ -42,7 +42,7 @@ def _give(entity, name, cost_type="消耗", cost_formula="10X"):
 def _next_round(engine):
     engine.combat.round_start()
     engine.state.combat_subphase = "player_actions"
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
 
 
 def _cast(engine, name, x, target_ref="player:0"):

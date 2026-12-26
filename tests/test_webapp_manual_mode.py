@@ -89,10 +89,10 @@ def test_duel_without_the_flag_keeps_the_ai_flow(roster_file):
 
 def test_turn_flips_after_each_side_acts(roster_file):
     engine, _ = _install_duel(roster_file)
-    assert _battle(engine)["duel_turn"] == "player_side"
+    assert _battle(engine)["turn_side"] == "player_side"
 
     _player_acts(engine)
-    assert _battle(engine)["duel_turn"] == "opponent_side"
+    assert _battle(engine)["turn_side"] == "opponent_side"
 
     prepared = server._ui_monster_prepare()
     assert prepared["success"], prepared
@@ -110,7 +110,7 @@ def test_turn_flips_after_each_side_acts(roster_file):
     assert result["success"], result
     assert player.current_hp < hp_before
     # 交替出手：B 方行动完自动回到 A 方。
-    assert _battle(engine)["duel_turn"] == "player_side"
+    assert _battle(engine)["turn_side"] == "player_side"
 
 
 def test_manual_mode_never_calls_the_ai_choice_builder(roster_file, monkeypatch):
@@ -143,7 +143,7 @@ def test_invalid_daowen_is_a_user_error_and_side_can_be_ended(roster_file):
     skip = server._ui_end_side({"actor_ref": "enemy:0"})
     assert skip["success"], skip
     assert engine.state.pending_monster_phase == {}
-    assert _battle(engine)["duel_turn"] == "player_side"
+    assert _battle(engine)["turn_side"] == "player_side"
 
 
 def test_pending_monster_phase_keeps_standard_actions_shape(roster_file):
@@ -155,7 +155,7 @@ def test_pending_monster_phase_keeps_standard_actions_shape(roster_file):
     engine, _ = _install_duel(roster_file)
     # A 先打一手，交出优先权（_player_acts 自带 round_start）
     _player_acts(engine)
-    assert _battle(engine)["duel_turn"] == "opponent_side"
+    assert _battle(engine)["turn_side"] == "opponent_side"
 
     # B 准备行动：留下 pending
     assert server._ui_monster_prepare()["success"]

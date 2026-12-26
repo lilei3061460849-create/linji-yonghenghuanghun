@@ -274,7 +274,7 @@ def test_zhenhun_nail_shackles_and_optional_zero_mana():
     # 2026-12-13 裁定：束缚X「目标无法使用先天道纹，持续X」。
     # 它不夺走出手，也不禁止施法与消耗品，所以目标仍然可以行动；后天道纹也不被禁止。
     assert engine.combat.can_act(m)
-    engine.state.duel_turn = "opponent_side"  # 交替出手：轮到怪物侧才能提交它的道纹
+    engine.state.turn_side = "opponent_side"  # 交替出手：轮到怪物侧才能提交它的道纹
     blocked_innate = engine.execute_action("use_daowen", {
         "actor_ref": f"enemy:{engine.state.enemies.index(m)}",
         "daowen_name": "召唤", "x": 1, "target_ref": "player:0"})
@@ -378,7 +378,7 @@ def test_huangfu_imprint_and_deliver_and_command_cast():
     m = _add_monster(engine)
     # B3：投递黄符同样占 1 手；刻印已用掉本回合出手，交回己方回合后投递。
     engine.state.combat_subphase = "player_actions"
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     player.actions_used_this_round = 0
     r = engine.execute_action("use_relic", {"name": "黄符", "target_ref": "friend:0"})
     assert r["success"], r
@@ -386,7 +386,7 @@ def test_huangfu_imprint_and_deliver_and_command_cast():
     assert (f.runtime_id, "试火") in engine.state.huangfu_grants()
 
     # 投递已交出优先权；指挥友方需先交回己方回合。
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     r = engine.execute_action("command_ally", {
         "ally_ref": "friend:0", "instruction": "发动 试火 打 靶怪",
         "spell_steps": [{"x": 1,  "trigger_spell_choices": {}}]})
@@ -427,7 +427,7 @@ def test_huangfu_grant_expires_at_battle_end():
     m = _add_monster(engine)
     # B3：投递占 1 手，交回己方回合后投递。
     engine.state.combat_subphase = "player_actions"
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     engine.state.player.actions_used_this_round = 0
     assert engine.execute_action("use_relic", {"name": "黄符", "target_ref": "friend:0"})["success"]
     assert f.spells and engine.state.huangfu_grants()

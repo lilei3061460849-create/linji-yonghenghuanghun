@@ -4,13 +4,13 @@ pytest 风格测试 - 里程碑7：最终的冠冕 / 第8场最终死斗
 原文：
 "完成第7场后触发【最终的冠冕】：若无封存候选，本次轮回角色被完整封存，玩家以新的轮回者重新开始；
 若已有封存候选，双方进入死斗。先手顺序：[法限]→[血限]→当前生命。每轮交替消耗出手次数，
-残韵可任意时刻插队，无法逃跑。死斗只允许一名轮回者离开。胜者进入下一阶副本，败者失去轮回者身份，
+残韵可任意时刻插队。死斗只允许一名轮回者离开。胜者进入下一阶副本，败者失去轮回者身份，
 触发【死者之页】。"
 
 设计要点(已与用户逐条确认)：
 1. 持久化：JSON文件(sealed_candidate_path)，可在不同GameEngine实例间共享，模拟跨playthrough持久化。
 2. 死斗范围：双方各自带队伍(朋友/员工)一起参战，不是严格1v1。
-3. 交替出手：新增state.in_final_duel/duel_turn，attack/use_daowen强制按边交替，
+3. 交替出手：新增state.in_final_duel/turn_side，attack/use_daowen强制按边交替，
    非当前出手方的行动一律拒绝。
 4. 二阶及以上副本未实现：胜者同样被完整封存(而非接入不存在的下一阶内容)，
    成为下一位挑战者的候选人，形成擂台循环。
@@ -140,7 +140,7 @@ def test_second_candidate_triggers_duel_with_correct_first_mover():
     assert crown["outcome"] == "duel_start"
     assert fast.state.in_final_duel is True
     assert crown["first_mover"] == "player_side", "挑战者法限更高，应先手"
-    assert fast.state.duel_turn == "player_side"
+    assert fast.state.turn_side == "player_side"
     assert crown["opponent_name"] == "低法限者"
     _cleanup(path)
 
@@ -194,44 +194,19 @@ def test_strict_turn_alternation_enforced():
     opp = challenger.state.enemies[0]
 
     assert _begin_duel_round(challenger)["success"]
-    assert challenger.state.duel_turn == "player_side"
+    assert challenger.state.turn_side == "player_side"
     r1 = resolve_player_attack(challenger, "挑战者", [])
     assert r1["success"] is True
-    assert challenger.state.duel_turn == "opponent_side"
+    assert challenger.state.turn_side == "opponent_side"
 
     r2 = resolve_player_attack(challenger, "挑战者", [])
     assert r2["success"] is False, "还没轮到自己这边，不能连续行动第二次"
 
     r3 = resolve_player_attack(challenger, opp.name, [])
     assert r3["success"] is True
-    assert challenger.state.duel_turn == "player_side", "对方行动后应轮回挑战者"
+    assert challenger.state.turn_side == "player_side", "对方行动后应轮回挑战者"
     _cleanup(path)
 
-
-def test_escape_forbidden_during_duel():
-    """正常路径：死斗中无法逃跑"""
-    path = "data/test_duel_escape.json"
-    _cleanup(path)
-    sealed = _new_candidate("escape_sealed", path, name="对手")
-    _finish_battle_7(sealed)
-    challenger = _new_candidate("escape_challenger", path, name="挑战者")
-    _finish_battle_7(challenger)
-
-    # 死斗中【传送】脱离在支付前就被拒绝：不扣法力、不加层数。
-    from engine.models import DaoWen, DaoWenInstance
-    challenger.state.player.dao_wen["传送"] = DaoWenInstance(
-        DaoWen(name="传送", formula="传送X", cost_type="消耗", cost_formula="X",
-               effect_formula=""), x_value=0)
-    challenger.state.duel_turn = "player_side"
-    challenger.state.combat_subphase = "player_actions"
-    mana_before = challenger.state.player.current_mana
-    r = challenger.execute_action(
-        "use_daowen", {"daowen_name": "传送", "x": 1, "target_ref": "player:0"})
-    assert r["success"] is False
-    assert "最终死斗无法逃跑" in r["error"]
-    assert challenger.state.player.current_mana == mana_before
-    assert challenger.state.player.escape_layers == 0
-    _cleanup(path)
 
 
 def test_victory_seals_winner_forming_arena_cycle():
@@ -415,7 +390,7 @@ def test_duel_opponent_reincarnator_can_cast_with_full_pool():
     assert cast["success"] is True, cast
     assert challenger.state.player.current_hp == hp_before - 9   # 杀伐3→X²=9（2026-09-13）
     assert opp.current_mana == opp.mana_limit - 3
-    assert challenger.state.duel_turn == "player_side"
+    assert challenger.state.turn_side == "player_side"
     _cleanup(path)
 
 
@@ -463,7 +438,7 @@ def test_duel_opponent_wave_hits_player_side_not_self():
     hp_player = player.current_hp
     hp_friend = friend.current_hp
     # 死斗交替出手：测试单元直接切回对手行动侧（跳过中间一次玩家出手）。
-    challenger.state.duel_turn = "opponent_side"
+    challenger.state.turn_side = "opponent_side"
     # 对手发动杀伐4X=8伤打挑战者：波及平分 → 挑战者4 + 队友4，对手自己不掉血
     r2 = challenger.execute_action("use_daowen", {
         "actor": opp.name, "daowen_name": "杀伐", "x": 4, "target_ref": "player:0",
@@ -526,7 +501,7 @@ def test_duel_opponent_cast_rejected_on_wrong_turn_and_without_mana():
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
     _begin_duel_round(challenger)
 
-    assert challenger.state.duel_turn == "player_side"
+    assert challenger.state.turn_side == "player_side"
     r1 = challenger.execute_action("use_daowen", {
         "actor": opp.name, "daowen_name": "杀伐", "x": 1, "target": "挑战贾凡",
     })
@@ -537,7 +512,7 @@ def test_duel_opponent_cast_rejected_on_wrong_turn_and_without_mana():
     challenger.execute_action("use_daowen", {
         "daowen_name": "杀伐", "x": 1, "target": opp.name,
     })
-    assert challenger.state.duel_turn == "opponent_side"
+    assert challenger.state.turn_side == "opponent_side"
     opp.current_mana = 0
     r2 = challenger.execute_action("use_daowen", {
         "actor": opp.name, "daowen_name": "杀伐", "x": 3, "target": "挑战贾凡",
@@ -609,7 +584,7 @@ def test_duel_leftover_actions_continue_when_other_exhausted():
     player_budget = challenger.combat.single_round_action_count(player)
     opp_budget = challenger.combat.single_round_action_count(opp)
     assert player_budget > opp_budget, "本用例需要本侧出手多于对方"
-    assert challenger.state.duel_turn == "player_side"
+    assert challenger.state.turn_side == "player_side"
     opp_attacks = opp_budget // ATTACK_COST
     player_attacks = player_budget // ATTACK_COST
     assert opp_attacks >= 1 and player_attacks > opp_attacks
@@ -617,10 +592,10 @@ def test_duel_leftover_actions_continue_when_other_exhausted():
     for _ in range(opp_attacks):
         r_p = resolve_player_attack(challenger, "挑战者", [], arm=False)
         assert r_p["success"] is True, r_p
-        assert challenger.state.duel_turn == "opponent_side"
+        assert challenger.state.turn_side == "opponent_side"
         r_o = resolve_player_attack(challenger, opp.name, [], arm=False)
         assert r_o["success"] is True, r_o
-        assert challenger.state.duel_turn == "player_side"
+        assert challenger.state.turn_side == "player_side"
 
 
     assert opp.actions_used_this_round == opp_attacks * ATTACK_COST
@@ -630,7 +605,7 @@ def test_duel_leftover_actions_continue_when_other_exhausted():
         rest = resolve_player_attack(challenger, "挑战者", [], arm=False)
         assert rest["success"] is True, rest
         if index < leftover - 1:
-            assert challenger.state.duel_turn == "player_side", "对方出手已尽，本侧应连动"
+            assert challenger.state.turn_side == "player_side", "对方出手已尽，本侧应连动"
     assert player.actions_used_this_round == player_attacks * ATTACK_COST
     # 双方出手都花完：进入统一回终，不再有哪一侧能继续行动。
     assert challenger.state.combat_subphase == "await_round_end"
@@ -720,10 +695,10 @@ def test_duel_still_rejects_wrong_side_while_other_has_actions():
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
     _begin_duel_round(challenger)
 
-    assert challenger.state.duel_turn == "player_side"
+    assert challenger.state.turn_side == "player_side"
     first = resolve_player_attack(challenger, "挑战者", [])
     assert first["success"] is True
-    assert challenger.state.duel_turn == "opponent_side"
+    assert challenger.state.turn_side == "opponent_side"
 
     twice = resolve_player_attack(challenger, "挑战者", [])
     assert twice["success"] is False
@@ -885,27 +860,27 @@ def test_duel_deploy_employee_advances_turn():
         name="打手", entity_type="员工", blood_limit=24, current_hp=24,
         mana_limit=10, current_mana=10, is_deployed=False))
     _begin_duel_round(challenger)
-    assert challenger.state.duel_turn == "player_side"
+    assert challenger.state.turn_side == "player_side"
     r = challenger.execute_action("deploy_employee", {"name": "打手"})
     assert r["success"], r
     emp = next(e for e in challenger.state.employees if e.name == "打手")
     assert emp.is_deployed is True
     assert challenger.state.player.actions_used_this_round == 0, "派遣不消耗轮回者出手"
-    assert challenger.state.duel_turn == "player_side"
+    assert challenger.state.turn_side == "player_side"
     # 单行动契约：轮回者自己那一次出手用掉后立即换边；没轮到本侧时再出手被拒。
     player = challenger.state.player
     assert challenger.combat.single_round_action_count(player) == 1
     assert resolve_player_attack(challenger, "挑战者", [])["success"]
-    assert challenger.state.duel_turn == "opponent_side"
+    assert challenger.state.turn_side == "opponent_side"
     twice = resolve_player_attack(challenger, "挑战者", [])
     assert twice["success"] is False
     assert "交替出手" in twice["error"]
     # 派遣进来的打手有自己的出手预算：对手行动完、优先权回到本侧后仍可出手。
     opp = next(e for e in challenger.state.enemies if e.entity_type == "轮回者")
     assert resolve_player_attack(challenger, opp.name, [])["success"]
-    assert challenger.state.duel_turn == "player_side"
+    assert challenger.state.turn_side == "player_side"
     assert resolve_player_attack(challenger, "打手", [])["success"]
-    assert challenger.state.duel_turn == "opponent_side"
+    assert challenger.state.turn_side == "opponent_side"
     _cleanup(path)
 
 
@@ -929,10 +904,10 @@ def test_duel_deploy_stays_when_opponent_exhausted():
     assert resolve_player_attack(challenger, "挑战者", [])["success"]
     assert resolve_player_attack(challenger, opp.name, [])["success"]
     assert opp.actions_used_this_round == 1, "对手基础预算 1 正好用尽"
-    assert challenger.state.duel_turn == "player_side"
+    assert challenger.state.turn_side == "player_side"
     r = challenger.execute_action("deploy_employee", {"name": "后援"})
     assert r["success"], r
-    assert challenger.state.duel_turn == "player_side"
+    assert challenger.state.turn_side == "player_side"
     _cleanup(path)
 
 
@@ -949,7 +924,7 @@ def test_duel_deploy_rejected_on_wrong_turn():
           is_deployed=False))
     _begin_duel_round(challenger)
     assert resolve_player_attack(challenger, "挑战者", [])["success"]
-    assert challenger.state.duel_turn == "opponent_side"
+    assert challenger.state.turn_side == "opponent_side"
     r = challenger.execute_action("deploy_employee", {"name": "待命"})
     assert r["success"] is False
     assert "交替出手" in r["error"]

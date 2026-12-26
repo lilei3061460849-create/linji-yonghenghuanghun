@@ -79,7 +79,7 @@ def test_lamp_spends_durability_not_mana_or_actions_and_rejects_exhaustion():
 
     for expected_uses, expected_stacks in ((1, 2), (0, 4)):
         # B3：探照灯主动使用占 1 手；连用重置预算与优先权。
-        engine.state.duel_turn = "player_side"
+        engine.state.turn_side = "player_side"
         player.actions_used_this_round = actions
         result = engine.execute_action("use_relic", {
             "name": item.name, "target_ref": "enemy:0",

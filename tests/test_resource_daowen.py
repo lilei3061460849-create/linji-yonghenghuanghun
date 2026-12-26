@@ -41,7 +41,7 @@ def _give(entity, name, *, fixed_x=0):
 
 def _allow(engine):
     # 每个用例中的连续发动是独立行为探针；不放宽生产交替优先权。
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     engine.state.player.actions_used_this_round = 0
 
 

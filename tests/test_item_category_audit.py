@@ -173,7 +173,7 @@ def test_consume_dedicated_and_generic_cost_no_action_and_decrement():
     assert engine.execute_action("use_relic", {"name": "假钞贴"})["success"]
     assert jia.current_uses == 1 and engine.state.fake_attribute_points == 20
     # B3：每次主动使用占 1 手；本用例连用两件，交回己方回合并重置预算后第二件照常结算。
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     engine.state.player.actions_used_this_round = 0
     engine.state.combat_subphase = "player_actions"
     assert engine.execute_action("use_relic", {"name": "无限肉块"})["success"]

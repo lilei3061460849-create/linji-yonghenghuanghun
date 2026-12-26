@@ -90,7 +90,7 @@ def _cast(engine, flow, steps, target=None, **extra):
     if not resp.get("success"):
         return resp
     while engine.combat._spell_stack:
-        side = engine.state.duel_turn
+        side = engine.state.turn_side
         actor_ref = next(
             ref for ref, entity in engine.combat._combat_entity_refs().items()
             if entity.is_alive and engine.state.on_player_side(entity) == (side == "player_side"))

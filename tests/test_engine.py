@@ -497,7 +497,7 @@ def test_daowen_effects_wired():
     # Issue #150 P3（伤害增减 literal）：弱化/全力不再是攻击面板——
     # 靶怪作为伤害来源时，弱化 = 伤害-层数值（下限0），全力 = set 伤害为来源[法限]。
     engine.state.player.actions_used_this_round = 0
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     r = engine.execute_action("use_daowen", {"daowen_name":"弱化","x":3,"target":"靶怪"})
     assert r["success"], r
     assert m.get_status_value("弱化") == 3, f"弱化层数应3，实{m.get_status_value('弱化')}"
@@ -506,7 +506,7 @@ def test_daowen_effects_wired():
         f"弱化3后靶怪伤害应为10-3=7，实{dmg['damage_dealt']}"
     # 全力2 → 伤害**锁定为来源[法限]**，持续X（与当前法力无关）。
     engine.state.player.actions_used_this_round = 0
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     r = engine.execute_action("use_daowen", {"daowen_name":"全力","x":2,"target":"靶怪"})
     assert r["success"], r
     assert m.has_status("全力"), "全力应作为状态生效"
@@ -523,7 +523,7 @@ def test_daowen_effects_wired():
     attribute_points_before = engine.state.attribute_points
     # 前序弱化/全力各占一个回合的出手：起新回合并把出手权归本侧
     engine.state.player.actions_used_this_round = 0
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     r = engine.execute_action("use_daowen", {"daowen_name":"烁金","x":2,"target":"靶怪"})
     assert r["success"], f"烁金失败: {r}"
     assert m.attribute_points == 0, f"烁金X2应烧掉靶怪现有20属性点，实{m.attribute_points}"
@@ -531,7 +531,7 @@ def test_daowen_effects_wired():
     print(f"  ✓ 烁金：靶怪属性点20→0，玩家属性点不变")
 
     engine.state.player.actions_used_this_round = 0
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     r = engine.execute_action("use_daowen", {"daowen_name":"变形","x":1,"target_ref":"player:0","identity":"微光者"})
     assert r["success"], r
     assert player.entity_type == "微光者"

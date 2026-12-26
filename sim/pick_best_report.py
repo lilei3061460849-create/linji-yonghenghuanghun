@@ -212,7 +212,7 @@ def play_and_record(region: str, seed: int, battles: int = 7):
             for _ in range(12):
                 if engine.state.combat_subphase == "await_round_end":
                     break
-                if engine.state.duel_turn == "player_side":
+                if engine.state.turn_side == "player_side":
                     passed = engine.execute_action("skip", {})
                     if not passed["success"]:
                         return {"invalid": True, "reason": passed.get("error")}

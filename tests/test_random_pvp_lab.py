@@ -42,7 +42,7 @@ def test_random_pvp_builds_two_real_opening_characters(tmp_path):
         r.name for r in right.state.relics
     }
     assert first in {"player_side", "opponent_side"}
-    assert left.state.duel_turn == first
+    assert left.state.turn_side == first
     assert left.state.phase == "in_combat"
     assert left.state.combat_subphase == "await_round_start"
 

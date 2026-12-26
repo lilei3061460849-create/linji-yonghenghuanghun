@@ -102,10 +102,10 @@ def test_cross_side_fill_and_release_flow(roster_file):
     assert filled["success"], filled
     # B 填完换回 A；A 这一手已付掉（基础1手/回合）则推进到新回合再发动
     # ——协力法术跨回合保留，正是这条规则的存在意义。
-    if engine.state.duel_turn != "player_side":
+    if engine.state.turn_side != "player_side":
         assert engine.execute_action("skip", {"actor_ref": "enemy:0"})["success"]
     if engine.state.combat_subphase != "player_actions" or \
-            engine.state.duel_turn != "player_side":
+            engine.state.turn_side != "player_side":
         assert engine.execute_action("round_end", {})["success"]
         begin_round(engine, priority="player_side")
     released = engine.execute_action("release_spell", {"spell_id": spell_id})

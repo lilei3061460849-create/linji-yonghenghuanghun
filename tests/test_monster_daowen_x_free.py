@@ -49,7 +49,7 @@ def _setup(e: GameEngine, monster: Entity):
     e.state.enemies = [monster]
     e.state.phase = "in_combat"
     e.state.combat_subphase = "player_actions"
-    e.state.duel_turn = "opponent_side"  # 本组直接驱动怪物阶段，显式交给敌方优先权
+    e.state.turn_side = "opponent_side"  # 本组直接驱动怪物阶段，显式交给敌方优先权
     e.state.pending_monster_phase = {}
     e.state.current_round = 2      # 跳过白板回合，怪物可发动道纹
     return player
@@ -291,7 +291,7 @@ def _preview_scenario(tmp_path, dw, *, monster_hp=300, monster_mana=40,
     e.state.enemies = [m]
     e.state.phase = "in_combat"
     e.state.combat_subphase = "player_actions"
-    e.state.duel_turn = "opponent_side"
+    e.state.turn_side = "opponent_side"
     e.state.pending_monster_phase = {}
     e.state.current_round = 2
     prep = e.execute_action("prepare_monster_phase", {})

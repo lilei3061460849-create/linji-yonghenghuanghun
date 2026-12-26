@@ -199,11 +199,11 @@ def test_duel_monster_defender_is_capped_not_unlimited(tmp_path):
 
     acted = 0
     for _ in range(12):
-        if (ch.state.duel_turn == "player_side"
+        if (ch.state.turn_side == "player_side"
                 and player.actions_used_this_round < ch._action_budget_of(player)):
             resolve_yinyang(ch, player.name, [], arm=False)
             continue
-        if ch.state.duel_turn != "opponent_side":
+        if ch.state.turn_side != "opponent_side":
             break
         if resolve_yinyang(ch, mob.name, [], arm=False)["success"]:
             acted += 1

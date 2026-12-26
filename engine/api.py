@@ -706,7 +706,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             if action_type in self._PRIORITY_GATED_ACTIONS:
                 actor = self._bound_action_actor(action_type, params)
                 if actor is not None:
-                    priority_error = self._check_duel_turn_or_error(actor)
+                    priority_error = self._check_turn_side_or_error(actor)
                     if priority_error:
                         return priority_error
 
@@ -894,7 +894,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     activity_before = battlefield_fingerprint(self, exclude_mediocrity=True)
         nested_action = getattr(self, "_nested_action_count", 0) > 0
         side_capacity_before = {
-            side: self._duel_side_can_act(side)
+            side: self._turn_side_can_act(side)
             for side in ("player_side", "opponent_side")
         } if not nested_action else {}
         try:
@@ -940,7 +940,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                         and not self.combat._spell_stack):
                     if action_spent:
                         self.combat._priority_passes = 0
-                        self._advance_duel_turn()
+                        self._advance_turn_side()
                 if result.get("success"):
                     side_logs = self._settle_side_turn_end_spells(side_capacity_before, params)
                     if side_logs:
@@ -2071,21 +2071,21 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
     # ==================== 最终死斗·交替出手校验 ====================
 
-    def _check_duel_turn_or_error(self, actor: "Entity") -> Optional[dict]:
-        """死斗中(state.in_final_duel)，出手方必须与state.duel_turn一致，否则拒绝；非死斗时直接放行"""
+    def _check_turn_side_or_error(self, actor: "Entity") -> Optional[dict]:
+        """死斗中(state.in_final_duel)，出手方必须与state.turn_side一致，否则拒绝；非死斗时直接放行"""
         if self.state.phase != GamePhase.IN_COMBAT.value:
             return None
-        if not self.state.duel_turn:
-            self.state.duel_turn = "player_side"
+        if not self.state.turn_side:
+            self.state.turn_side = "player_side"
         actor_side = "player_side" if actor in self.state.get_all_player_side() else "opponent_side"
         if actor_side in self.combat._ended_turn_sides:
             return {"success": False,
                     "error": f"{actor.name}所在阵营已结束本回合，不能再开始新的主动行动"}
-        if actor_side != self.state.duel_turn:
+        if actor_side != self.state.turn_side:
             scope = ("施法空档" if self.combat._spell_stack else
                      "死斗交替出手" if self.state.in_final_duel else "交替出手")
             return {"success": False,
-                    "error": f"{scope}：当前轮到{self.state.duel_turn}，{actor.name}({actor_side})不能行动"}
+                    "error": f"{scope}：当前轮到{self.state.turn_side}，{actor.name}({actor_side})不能行动"}
         return None
 
     def _has_spell_action_option(self, entity: "Entity") -> bool:
@@ -2095,7 +2095,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     def _entity_can_take_active_action(self, entity: "Entity") -> bool:
         return self.combat.entity_can_take_active_action(entity)
 
-    def _duel_side_can_act(self, side: str) -> bool:
+    def _turn_side_can_act(self, side: str) -> bool:
         """该侧是否还有未用完的出手预算；唯一事实源在 CombatEngine。"""
         return self.combat.side_can_act(side)
 
@@ -2107,7 +2107,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         logs = {}
         for side, trigger in (("player_side", TriggerTiming.SELF_TURN_END.value),
                               ("opponent_side", TriggerTiming.ENEMY_ROUND_END.value)):
-            if capacity_before.get(side) and not self._duel_side_can_act(side):
+            if capacity_before.get(side) and not self._turn_side_can_act(side):
                 logs[side] = self._resolve_global_trigger_spells_for_action(trigger, params)
         return logs
 
@@ -2117,15 +2117,15 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         自动无行动时的跳过与显式 skip/rest 共用这一入口；同一回合同一阵营只
         结转一次，避免重复保存已经保留过的出手。
         """
-        current = self.state.duel_turn or "player_side"
+        current = self.state.turn_side or "player_side"
         if current not in self.combat._ended_turn_sides:
             self.combat.save_skipped_action_carry(current)
         self.combat._ended_turn_sides.add(current)
         self.combat._priority_passes = 0
         other = "opponent_side" if current == "player_side" else "player_side"
-        self.state.duel_turn = other
-        if (not self._duel_side_can_act("player_side")
-                and not self._duel_side_can_act("opponent_side")):
+        self.state.turn_side = other
+        if (not self._turn_side_can_act("player_side")
+                and not self._turn_side_can_act("opponent_side")):
             self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
         else:
             self.state.combat_subphase = CombatSubphase.PLAYER_ACTIONS.value
@@ -2139,17 +2139,17 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """
         if self.state.phase != GamePhase.IN_COMBAT.value:
             return
-        current = self.state.duel_turn or "player_side"
+        current = self.state.turn_side or "player_side"
         other = "opponent_side" if current == "player_side" else "player_side"
-        if not self._duel_side_can_act(current) and self._duel_side_can_act(other):
-            self.state.duel_turn = other
-        elif (not self._duel_side_can_act(current) and not self._duel_side_can_act(other)
+        if not self._turn_side_can_act(current) and self._turn_side_can_act(other):
+            self.state.turn_side = other
+        elif (not self._turn_side_can_act(current) and not self._turn_side_can_act(other)
                 and self.state.combat_subphase == CombatSubphase.PLAYER_ACTIONS.value):
             # 双方都拿不出可出手的人（例如轮回者被【封印】暂离、敌人又被限制了行动）：
             # 没有任何一方能持有优先权，本回合直接进入回终。
             self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
 
-    def _advance_duel_turn(self):
+    def _advance_turn_side(self):
         """一次出手后：对方还有余手则换边；否则本侧连动，余手不作废。
 
         对称性修复：原实现只对挑战者侧生效——挑战者每次出手后换边，
@@ -2157,14 +2157,14 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         （镜像12/12全胜暴露）。修复后守擂侧同样遵守本换边：守擂每步只结算
         1个actor（见 resolve_monster_phase 死斗部分提交），双方逐出手交替，
         任一侧余手耗尽则另一方连动。"""
-        other = "opponent_side" if self.state.duel_turn == "player_side" else "player_side"
-        if self._duel_side_can_act(other):
-            self.state.duel_turn = other
-        elif not self._duel_side_can_act(self.state.duel_turn):
+        other = "opponent_side" if self.state.turn_side == "player_side" else "player_side"
+        if self._turn_side_can_act(other):
+            self.state.turn_side = other
+        elif not self._turn_side_can_act(self.state.turn_side):
             # 当前侧也已无可用出手时仍保留当前侧标记；回终由统一子阶段门禁负责。
-            self.state.duel_turn = other
-        if (not self._duel_side_can_act("player_side")
-                and not self._duel_side_can_act("opponent_side")):
+            self.state.turn_side = other
+        if (not self._turn_side_can_act("player_side")
+                and not self._turn_side_can_act("opponent_side")):
             self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
         elif not self.combat._spell_stack:
             self.state.combat_subphase = CombatSubphase.PLAYER_ACTIONS.value
@@ -2671,7 +2671,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         }
         self.combat._spell_stack.append(frame)
         self.combat._priority_passes = 0
-        self.state.duel_turn = frame["awaiting_side"]
+        self.state.turn_side = frame["awaiting_side"]
         self.state.combat_subphase = CombatSubphase.PLAYER_ACTIONS.value
         return frame
 
@@ -2708,7 +2708,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 frame["awaiting_side"] = self._other_spell_side(frame["caster_side"])
                 if frame["awaiting_side"] in self.combat._ended_turn_sides:
                     continue  # 已结束回合的一方自动让过这个空档
-                self.state.duel_turn = frame["awaiting_side"]
+                self.state.turn_side = frame["awaiting_side"]
                 self.state.combat_subphase = CombatSubphase.PLAYER_ACTIONS.value
                 break
             self.combat._spell_stack.pop()
@@ -2718,12 +2718,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 continue
             caster_side = frame["caster_side"]
             other = self._other_spell_side(caster_side)
-            if self._duel_side_can_act(caster_side):
-                self.state.duel_turn = caster_side
-            elif self._duel_side_can_act(other):
-                self.state.duel_turn = other
-            if (not self._duel_side_can_act("player_side")
-                    and not self._duel_side_can_act("opponent_side")):
+            if self._turn_side_can_act(caster_side):
+                self.state.turn_side = caster_side
+            elif self._turn_side_can_act(other):
+                self.state.turn_side = other
+            if (not self._turn_side_can_act("player_side")
+                    and not self._turn_side_can_act("opponent_side")):
                 self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
             else:
                 self.state.combat_subphase = CombatSubphase.PLAYER_ACTIONS.value
@@ -2771,7 +2771,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             return {"success": False, "error": "actor_ref不是当前存活行动者"}
         if self.state.phase != GamePhase.IN_COMBAT.value:
             return {"success": False, "error": "瞬发法术只能在战斗中施放"}
-        duel_err = self._check_duel_turn_or_error(actor)
+        duel_err = self._check_turn_side_or_error(actor)
         if duel_err:
             return duel_err
         if not self.combat.can_act(actor, action_type="cast"):
@@ -2927,7 +2927,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         actor = refs.get(actor_ref)
         if actor is None or not actor.is_alive:
             return {"success": False, "error": "actor_ref不是当前存活行动者"}
-        duel_err = self._check_duel_turn_or_error(actor)
+        duel_err = self._check_turn_side_or_error(actor)
         if duel_err:
             return duel_err
         # 只有显式 skip/rest 触发；敌方无合法行动时的自动跳过不触发遗物。
@@ -2941,7 +2941,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                            "note": "结束你的回合；不消耗出手，保留并跨回合累积未消耗的出手"}}
 
     def _escape_blocked_reason(self) -> str:
-        """离场前置校验：最终死斗与【不离】不可脱离（实现只有一份，见 CombatEngine）。"""
+        """离场前置校验：【不离】生效时不可脱离（实现只有一份，见 CombatEngine）。"""
         return self.combat._escape_blocked_reason()
 
     def _force_disengage(self, *, reason: str) -> dict:
@@ -4158,10 +4158,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             first_mover = roll["selected"]
         else:
             first_mover = "player_side" if challenger_key > opponent_key else "opponent_side"
-        self.state.duel_turn = first_mover
-        self.state.duel_tie_alternating = complete_tie
-        self.state.duel_round_first = first_mover
-        self.state.duel_rounds_started = 0
+        self.state.turn_side = first_mover
+        self.state.turn_tie_alternating = complete_tie
+        self.state.turn_round_first = first_mover
+        self.state.turn_rounds_started = 0
         self.state.phase = GamePhase.IN_COMBAT.value
         self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_START.value
 
@@ -4180,7 +4180,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "optional_relics": optional,
             "artifact_logs": artifact_logs,
             "exhaust_logs": exhaust_logs,
-            "instruction": f"第8场最终死斗（{tier}阶）开始：双方交替出手，残韵可任意时刻插队，无法逃跑。"
+            "instruction": f"第8场最终死斗（{tier}阶）开始：双方交替出手，残韵可任意时刻插队。"
                            "可选遗物由持有者自己决定是否发动（activate_duel_relic）；"
                            "请调用 resolve_final_duel(outcome=victory/defeat) 结算胜负",
         }

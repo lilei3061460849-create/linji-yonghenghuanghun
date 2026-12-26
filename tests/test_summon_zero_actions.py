@@ -37,7 +37,7 @@ def test_summon_consumes_one_action_and_repeats_after_budget_refresh():
 
     # 预算刷新后可重复召唤（正文：每次各付一次代价）。
     p.actions_used_this_round = 0
-    e.state.duel_turn = "player_side"
+    e.state.turn_side = "player_side"
     r2 = e.execute_action("use_daowen", {
         "actor_ref": "player:0", "daowen_name": "召唤", "x": 2,
         "creation_mana_limit": 1, "trigger_spell_choices": {},
@@ -56,7 +56,7 @@ def test_summon_on_enemy_side_consumes_one_action():
         x_value=0, x_free=True)
     m1.mana_limit = m1.current_mana = 50
     m1.actions_used_this_round = e.combat.single_round_action_count(m1) - 1
-    e.state.duel_turn = "opponent_side"
+    e.state.turn_side = "opponent_side"
     ref = next(ref for ref, ent in e.combat._combat_entity_refs().items() if ent is m1)
     before = len(e.state.enemies)
     r = e.execute_action("use_daowen", {

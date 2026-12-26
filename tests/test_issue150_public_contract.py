@@ -22,13 +22,13 @@ def _engine() -> tuple[GameEngine, Entity, Entity]:
     engine.state.phase = "in_combat"
     engine.state.combat_subphase = "player_actions"
     engine.state.in_final_duel = True
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     return engine, player, opponent
 
 
 def test_active_relic_obeys_final_duel_priority_gate():
     engine, _, _ = _engine()
-    engine.state.duel_turn = "opponent_side"
+    engine.state.turn_side = "opponent_side"
 
     error = engine._phase_error("use_relic", {"name": "测试遗物"})
 
@@ -71,7 +71,7 @@ def test_entity_snapshots_drop_retired_speed_and_attack_fields():
 
 def test_activate_resource_priority_uses_the_actual_resource_owner():
     engine, _, opponent = _engine()
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
 
     error = engine._phase_error("activate_resource", {
         "name": "测试遗物", "owner_ref": opponent.runtime_id,

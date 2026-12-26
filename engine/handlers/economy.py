@@ -31,7 +31,7 @@ def handle_deploy_employee(engine: Any, params: Dict[str, Any]) -> Dict[str, Any
         return {"success": False, "error": f"{name}已在场，无需重复派遣"}
     if not engine.state.player:
         return {"success": False, "error": "没有玩家"}
-    duel_error = engine._check_duel_turn_or_error(engine.state.player)
+    duel_error = engine._check_turn_side_or_error(engine.state.player)
     if duel_error:
         return duel_error
     emp.is_deployed = True

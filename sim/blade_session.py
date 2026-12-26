@@ -158,10 +158,10 @@ def _apply_attack(engine: GameEngine, act: dict) -> str:
     """玩家普攻走战斗层公开入口；击数＝当前攻次，逐击伤害总额受预算上限约束。
 
     防御不是普攻的有效提交字段。闸门镜像旧 prepare/resolve：交替出手＋出手预算，
-    结算后手动补记出手并换边（与 execute_action 的 action_spent → _advance_duel_turn 同口径）。
+    结算后手动补记出手并换边（与 execute_action 的 action_spent → _advance_turn_side 同口径）。
     """
     attacker = engine.state.player
-    err = engine._check_duel_turn_or_error(attacker)
+    err = engine._check_turn_side_or_error(attacker)
     if err:
         raise SystemExit(f"准备攻击失败：{err['error']}")
     if attacker.actions_used_this_round >= engine._action_budget_of(attacker):
@@ -194,7 +194,7 @@ def _apply_attack(engine: GameEngine, act: dict) -> str:
             attacker, target, hit_index=index,
             allocated_damage=damages[index], spell_choices=decline))
     attacker.actions_used_this_round += 1
-    engine._advance_duel_turn()
+    engine._advance_turn_side()
     dealt = [hit.get("damage_dealt") for hit in hits]
     notes = [hit.get("note") for hit in hits if hit.get("note")]
     return (f"轮回者攻击：击数{len(hits)}／总伤上限{damage_budget}，"

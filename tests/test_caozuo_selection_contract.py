@@ -30,7 +30,7 @@ def _monster_phase_ready(engine) -> None:
     """直接构造可 prepare 的怪物阶段（白板回合之后、敌方持有优先权）。"""
     engine.state.phase = "in_combat"
     engine.state.combat_subphase = "player_actions"
-    engine.state.duel_turn = "opponent_side"
+    engine.state.turn_side = "opponent_side"
     engine.state.pending_monster_phase = {}
     engine.state.current_round = 2
 

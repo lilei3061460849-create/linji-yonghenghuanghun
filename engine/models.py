@@ -2580,6 +2580,15 @@ class GameState:
         # 旧 pickle 存档把残韵存成独立 dict 字段（类型→数量）；读档边界合并成
         # 【残韵核心】耐久（按总量折算，封顶3），此后不再落任何独立库存。
         legacy = state.pop("resonance", None)
+        # Q07：轮转字段改名（duel_turn→turn_side 等）；旧 pickle 存档按键名迁回。
+        for legacy_key, new_key in (("duel_turn", "turn_side"),
+                                    ("duel_tie_alternating", "turn_tie_alternating"),
+                                    ("duel_round_first", "turn_round_first"),
+                                    ("duel_rounds_started", "turn_rounds_started")):
+            if legacy_key in state and new_key not in state:
+                state[new_key] = state.pop(legacy_key)
+            else:
+                state.pop(legacy_key, None)
         self.__dict__.update(state)
         self.__dict__.setdefault("minghun_pairs", {})
         if legacy:
@@ -2671,11 +2680,11 @@ class GameState:
     dungeon_exit: dict = field(default_factory=dict)
     # 最终的冠冕/第8场死斗：进行中标记 + 当前该谁出手("player_side"/"opponent_side")
     in_final_duel: bool = False
-    duel_turn: str = ""
+    turn_side: str = ""
     # 先手三项属性完全相同时：首回合随机，之后每回合交换先手方。
-    duel_tie_alternating: bool = False
-    duel_round_first: str = ""
-    duel_rounds_started: int = 0
+    turn_tie_alternating: bool = False
+    turn_round_first: str = ""
+    turn_rounds_started: int = 0
 
     # 龙心谷"炼心"：待生效标记；下一次玩家实际支付数值型代价后转化为对应类型的【××龙心】消耗品
     pending_lianxin: bool = False
@@ -3337,9 +3346,9 @@ class GameState:
                 for entry in getattr(self, "delayed_monster_reentries", [])
             ],
             "in_final_duel": self.in_final_duel,
-            "duel_turn": self.duel_turn,
-            "duel_tie_alternating": self.duel_tie_alternating,
-            "duel_round_first": self.duel_round_first,
+            "turn_side": self.turn_side,
+            "turn_tie_alternating": self.turn_tie_alternating,
+            "turn_round_first": self.turn_round_first,
             "sealed_candidates": self.sealed_candidates,
             "first_embrace_history": list(getattr(self, "first_embrace_history", []) or []),
             "duel_tier": self.duel_tier,

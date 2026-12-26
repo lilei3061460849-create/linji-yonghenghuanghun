@@ -42,7 +42,7 @@ def _new_engine(tmp_path, region="龙心谷"):
 
 
 def _resolve_monster_phase(e):
-    if e.state.duel_turn != "opponent_side":
+    if e.state.turn_side != "opponent_side":
         skipped = e.execute_action("skip", {"actor_ref": "player:0"})
         assert skipped["success"], skipped
     prepared = e.execute_action("prepare_monster_phase", {})

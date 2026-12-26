@@ -202,7 +202,7 @@ class DaowenHandlersMixin:
                 return {"success": False,
                         "error": f"【压迫】生效中：{actor.name}只能以自身为[目标]（豁免目标：{locked_by.name}）"}
             return {"success": False, "error": f"{target.name}处于飞行，无法被选中"}
-        duel_error = self._check_duel_turn_or_error(actor)
+        duel_error = self._check_turn_side_or_error(actor)
         if duel_error:
             return duel_error
         # 战斗内能否行动在此处先拦（死亡/封印暂离/沉溺等）；
@@ -670,7 +670,7 @@ class DaowenHandlersMixin:
                 cost_share_target_ref=params.get("cost_share_target_ref",""))
             self.combat.consume_tamper(actor, tamper_rule)
             actor.mark_daowen_used(name)
-            if self.state.in_final_duel and not self._duel_side_can_act("player_side") and not self._duel_side_can_act("opponent_side"):
+            if self.state.in_final_duel and not self._turn_side_can_act("player_side") and not self._turn_side_can_act("opponent_side"):
                 self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
             return {
                 "success": True,
@@ -743,7 +743,7 @@ class DaowenHandlersMixin:
                  "remaining": self.state.pending_relic_discovery_rounds}
                 if offer.get("success") else {"error": offer.get("error")})
         self.combat.consume_tamper(actor, tamper_rule)
-        if self.state.in_final_duel and not self._duel_side_can_act("player_side") and not self._duel_side_can_act("opponent_side"):
+        if self.state.in_final_duel and not self._turn_side_can_act("player_side") and not self._turn_side_can_act("opponent_side"):
             self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
 
         return {

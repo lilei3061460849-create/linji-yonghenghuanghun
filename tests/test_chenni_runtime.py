@@ -166,7 +166,7 @@ def test_blocked_player_has_no_action_or_round_cooldown_tick():
     engine.state.combat_subphase = "await_round_start"
     started = begin_round(engine, priority=None)
     assert started["success"] is True, started
-    assert engine.state.duel_turn == "opponent_side", "沉溺使轮回者无行动能力时，首手应让给敌方"
+    assert engine.state.turn_side == "opponent_side", "沉溺使轮回者无行动能力时，首手应让给敌方"
     assert engine.combat.chenni_round_blocked(player)
     assert player.current_mana == 190  # 被中断的普通回合不触发守夜灯
     assert player.dao_wen["沉溺"].cooldown_rounds_remaining == 2

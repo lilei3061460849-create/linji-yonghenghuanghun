@@ -15,7 +15,7 @@ opponent 侧已放行，且自动走：
   - 法力制（发动消耗道纹扣守擂主将法力）
   - 轮回者出手次数按 Entity.action_count（基础1次，统一应用疯狂／无力等修正）；朋友/员工 = 攻击次数/3
   - 道纹 X 自由控（由本驱动决策，与挑战者同策略）
-  - 每次行动后 _advance_duel_turn 对称换边
+  - 每次行动后 _advance_turn_side 对称换边
 """
 import os
 import random
@@ -473,7 +473,7 @@ def run_duel_pvp(e, player_act=None, max_rounds=60, max_steps=400, log=None,
         或 LegacyAwareAI 可回到启发式/遗言桥口径（旧报告实录均为该口径）。
 
     resume=True：从**进行中的死斗状态**续跑（供整局推演 WinOnlyAI 用）——跳过
-        设名/读书/性格播种与首个 round_start，直接从当前 duel_turn 接管。
+        设名/读书/性格播种与首个 round_start，直接从当前 turn_side 接管。
         常规调用（resume=False）行为完全不变。
 
     player_act(): 挑战者侧行动1次（成功返回 True，引擎已换边；无行动返回 False）。
@@ -642,12 +642,12 @@ def run_duel_pvp(e, player_act=None, max_rounds=60, max_steps=400, log=None,
                 # 「法力枯竭」而非死斗终局——先结束本回合让回始回填法力，下一回合
                 # 继续对耗。真正的死锁（回填后仍无净变化）由回合末 hp_frozen_rounds 判定。
                 break
-            if e.state.duel_turn == "player_side":
+            if e.state.turn_side == "player_side":
                 acted = player_act()
                 if not acted:
                     ra = e.execute_action("resolve_ally_phases", {})
                     if not (ra.get("result", {}) or {}).get("acted_count", 0):
-                        e.state.duel_turn = "opponent_side"  # 挑战者无行动 → 让守擂
+                        e.state.turn_side = "opponent_side"  # 挑战者无行动 → 让守擂
             else:
                 if _def_tai is not None:
                     acted = _def_tai.take_action()
@@ -662,7 +662,7 @@ def run_duel_pvp(e, player_act=None, max_rounds=60, max_steps=400, log=None,
                 else:
                     acted = _resolve_opponent_one(e, log, 对话)
                 if not acted:
-                    e.state.duel_turn = "player_side"  # 守擂无行动 → 让回挑战者
+                    e.state.turn_side = "player_side"  # 守擂无行动 → 让回挑战者
         # 本回合双方在死斗里都经"玩家侧接口"驱动（use_daowen/普攻走战斗层入口），
         # 这些 action 只在双方都不能行动时才把 subphase 推到 await_round_end；但守擂侧
         # 由 _resolve_opponent_one 驱动、不触发该收尾，subphase 会停在 player_actions，

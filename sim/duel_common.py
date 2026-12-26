@@ -2,12 +2,12 @@
 """死斗对称交替驱动（修复守擂方机制性必胜 bug 后的公平驱动）。
 
 背景：原死斗循环（build_learner 同款）是
-  round_start → 挑战者 take_turn（受 duel_turn 严格交替限制，实际每回合只能出1手）
-           → resolve_ally_phases → 守擂怪物阶段（原无 duel_turn 校验，每回合全量输出）
+  round_start → 挑战者 take_turn（受 turn_side 严格交替限制，实际每回合只能出1手）
+           → resolve_ally_phases → 守擂怪物阶段（原无 turn_side 校验，每回合全量输出）
 → 挑战者1手 vs 守擂全量 = 守擂方机制性必胜（镜像12/12全胜暴露）。
 
 修复（规则正文「每轮双方交替消耗出手次数，一方耗尽后另一方余下继续」的对称实现）：
-  - 挑战者每次出手后 _advance_duel_turn 换边（守擂若有余手）
+  - 挑战者每次出手后 _advance_turn_side 换边（守擂若有余手）
   - 守擂每步只结算1个 actor（resolve_monster_phase 死斗部分提交），结算后换回挑战者
   - 双方逐出手交替；任一侧余手耗尽则另一方连动
 """
@@ -102,7 +102,7 @@ def _resolve_monster_turn_one(e, skip_refs: set):
 def run_duel_alternating(e, player_act, max_rounds=60, max_steps=400):
     """逐出手对称交替死斗。
 
-    player_act(): 挑战者侧行动1次（成功返回 True，duel_turn 已按 _advance_duel_turn
+    player_act(): 挑战者侧行动1次（成功返回 True，turn_side 已按 _advance_turn_side
                    换边；无行动返回 False）。
     返回 dict: {'winner': 'challenger'|'defender', 'rounds': n, 'reason': str}
     """
@@ -130,12 +130,12 @@ def run_duel_alternating(e, player_act, max_rounds=60, max_steps=400):
                 return {"winner": "defender", "rounds": rnd, "reason": "挑战者阵亡"}
             if not _opponent_lord_alive():
                 return {"winner": "challenger", "rounds": rnd, "reason": "守擂主将阵亡"}
-            if e.state.duel_turn == "player_side":
+            if e.state.turn_side == "player_side":
                 acted = player_act()
                 if not acted:
                     ra = e.execute_action("resolve_ally_phases", {})
                     if not (ra.get("result", {}) or {}).get("acted_count", 0):
-                        e.state.duel_turn = "opponent_side"  # 挑战者无行动 → 让守擂
+                        e.state.turn_side = "opponent_side"  # 挑战者无行动 → 让守擂
             else:  # opponent_side
                 mp, acted_ref = _resolve_monster_turn_one(e, acted_refs)
                 if not mp.get("success"):
@@ -144,9 +144,9 @@ def run_duel_alternating(e, player_act, max_rounds=60, max_steps=400):
                 if mp["result"].get("player_dead"):
                     return {"winner": "defender", "rounds": rnd, "reason": "挑战者阵亡于守擂回合"}
                 if acted_ref is None:
-                    e.state.duel_turn = "player_side"  # 守擂全部已行动 → 让回挑战者
+                    e.state.turn_side = "player_side"  # 守擂全部已行动 → 让回挑战者
                 else:
                     acted_refs.add(acted_ref)
-                    e.state.duel_turn = "player_side"
+                    e.state.turn_side = "player_side"
         e.execute_action("round_end", {})
     return {"winner": "defender", "rounds": max_rounds, "reason": "回合上限"}

@@ -511,7 +511,7 @@ def test_deew_active_relic_heals_by_formula_status_value_rounds_and_if_filter():
     # 对满血怪通过 activate_resource 入口用：heal 步骤被 if 过滤（满血怪血仍满），
     # 但其余步骤（雾印）和生命代价与耐久照常结算——证明「步骤 if 只跳过该步」而非整次中断。
     # （新起一局战斗周期余手归零、行动方切回玩家侧；costs_action=True 仍需再付 1 次出手预算）
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     holder.actions_used_this_round = 0
     hp_full_before = full.current_hp
     hp_h0 = holder.current_hp
@@ -524,7 +524,7 @@ def test_deew_active_relic_heals_by_formula_status_value_rounds_and_if_filter():
 
     # 被动遗物不能手动使用（保留原契约）。
     _define_ok(engine, JISHENG_SPEC)
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     holder.actions_used_this_round = 0
     denied = engine.execute_action("use_relic", {"name": "记生鳞"})
     assert not denied["success"] and "被动" in denied["error"]

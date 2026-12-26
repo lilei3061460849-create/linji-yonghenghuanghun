@@ -162,16 +162,6 @@ def test_wing_flee_mode_leaves_battle_without_action_cost(tmp_path, name):
     assert player.actions_used_this_round == actions_before, "消耗品不占出手"
 
 
-@pytest.mark.parametrize("name", ["血翼", "烬翼"])
-def test_wing_flee_blocked_in_final_duel_and_keeps_durability(tmp_path, name):
-    """边界：最终死斗不能逃，且失败不扣耐久。"""
-    e = _in_battle(tmp_path)
-    e.state.in_final_duel = True
-    before = _wing(e, name).current_uses
-    r = e.execute_action("use_relic", {"name": name, "mode": "flee"})
-    assert r["success"] is False
-    assert _wing(e, name).current_uses == before
-
 
 # ==================== 错误输入 ====================
 

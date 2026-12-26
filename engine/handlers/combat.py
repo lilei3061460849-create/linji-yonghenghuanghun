@@ -78,18 +78,18 @@ class CombatHandlersMixin:
             return {"success": False, "error": "已有待提交的怪物阶段决策"}
         # 空优先权＝尚无优先权记录（手工构造的战斗、旧存档、回始前的中间态）：
         # 既然此刻是在准备敌方行动，就按「敌方持有优先权」记录，避免出现
-        # 「当前轮到，」这类无主语拒绝；正常战斗在 battle_start 已写入 duel_turn。
-        if not self.state.duel_turn:
-            self.state.duel_turn = "opponent_side"
+        # 「当前轮到，」这类无主语拒绝；正常战斗在 battle_start 已写入 turn_side。
+        if not self.state.turn_side:
+            self.state.turn_side = "opponent_side"
         # 敌方这一侧根本没法出手（没有参战者、已被清场、或本回合余手用尽）：
         # 没有可准备的行动，按【跳过】结束敌方回合即可。若不先判这一步，
         # `_normalize_priority()` 会把优先权归位给玩家，紧接着的闸门就以
         # 「当前轮到player_side」拒绝——而调用方（驱动/夹具）在「场上已无怪」时
         # 准备怪物阶段是完全合法的收尾步骤。
-        if not self._duel_side_can_act("opponent_side"):
+        if not self._turn_side_can_act("opponent_side"):
             # 优先权确实在敌方这一侧、而敌方拿不出行动：按【跳过】把它的回合收掉，
             # 由 _advance_priority_skip 统一处理子阶段（双方都无余手 → await_round_end）。
-            self.state.duel_turn = "opponent_side"
+            self.state.turn_side = "opponent_side"
             self._advance_priority_skip()
             return {"success": True, "action": "敌方无可用出手，按【跳过】结束其回合",
                     "skipped": True,
@@ -102,15 +102,15 @@ class CombatHandlersMixin:
         # 观众（`in_combat=False`）不产生出手权，因此它的场景天然不会把优先权
         # 交到玩家侧——不需要按模式开口子。
         if (self.state.combat_subphase == CombatSubphase.AWAIT_ROUND_END.value
-                and not self._duel_side_can_act("player_side")
-                and not self._duel_side_can_act("opponent_side")):
+                and not self._turn_side_can_act("player_side")
+                and not self._turn_side_can_act("opponent_side")):
             return {"success": True, "action": "双方均已无可用出手，进入回终",
                     "skipped": True,
                     "result": {"token": None, "spell_logs": [], "skipped": [], "actors": []}}
-        if (self.state.duel_turn != "opponent_side"
+        if (self.state.turn_side != "opponent_side"
                 or "opponent_side" in self.combat._ended_turn_sides):
             return {"success": False,
-                    "error": f"交替出手：当前轮到{self.state.duel_turn}，不能准备怪物行动"}
+                    "error": f"交替出手：当前轮到{self.state.turn_side}，不能准备怪物行动"}
         # 侧回终不在prepare/每次单行动后重复触发，统一由中央行动路径按
         # “该侧确实失去本回合行动能力”结算。
         spell_logs = []
@@ -196,7 +196,7 @@ class CombatHandlersMixin:
         # 那场战斗已经结束，不能再把子阶段写成 await_round_end。
         if self.state.phase != GamePhase.IN_COMBAT.value:
             self.state.combat_subphase = ""
-        elif self._duel_side_can_act("player_side") or self._duel_side_can_act("opponent_side"):
+        elif self._turn_side_can_act("player_side") or self._turn_side_can_act("opponent_side"):
             self.state.combat_subphase = CombatSubphase.PLAYER_ACTIONS.value
         else:
             self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
@@ -445,15 +445,15 @@ class CombatHandlersMixin:
         result["spell_logs"] = self._resolve_global_trigger_spells_for_action(
             TriggerTiming.ROUND_START.value, params)
         self.state.combat_subphase = CombatSubphase.PLAYER_ACTIONS.value
-        if self.state.in_final_duel and self.state.duel_tie_alternating:
-            if self.state.duel_rounds_started > 0:
-                self.state.duel_round_first = (
-                    "opponent_side" if self.state.duel_round_first == "player_side" else "player_side"
+        if self.state.in_final_duel and self.state.turn_tie_alternating:
+            if self.state.turn_rounds_started > 0:
+                self.state.turn_round_first = (
+                    "opponent_side" if self.state.turn_round_first == "player_side" else "player_side"
                 )
-            self.state.duel_rounds_started += 1
-            self.state.duel_turn = self.state.duel_round_first
-            result["duel_round_first"] = self.state.duel_round_first
-            result["duel_tie_alternating"] = True
+            self.state.turn_rounds_started += 1
+            self.state.turn_side = self.state.turn_round_first
+            result["turn_round_first"] = self.state.turn_round_first
+            result["turn_tie_alternating"] = True
         return {"success": True, "action": "回始", "result": result}
 
     @ACTION_REGISTRY.action("round_end", group="combat")
@@ -757,7 +757,7 @@ class CombatHandlersMixin:
         self.combat.reset_monster_activation()
         self.combat._priority_passes = 0
         self.combat._ended_turn_sides.clear()
-        self.state.duel_turn = "player_side"
+        self.state.turn_side = "player_side"
         self.state.shared_dragon_heart_type = ""  # 共心环：每场需重新选定
         self.state.godfather_revolver_uses = 0  # 教父左轮：每场6发，[战始]回满即计数归零
 

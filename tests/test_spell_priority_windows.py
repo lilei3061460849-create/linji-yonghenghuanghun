@@ -36,7 +36,7 @@ def _engine(*, player_extra=0):
     state.phase = "in_combat"
     state.combat_subphase = "player_actions"
     state.current_round = 1
-    state.duel_turn = "player_side"
+    state.turn_side = "player_side"
     engine.combat._bind_existing_hp_hooks()
     return engine, player, monster
 
@@ -192,7 +192,7 @@ def test_failure_after_parent_resume_restores_old_window(monkeypatch):
     assert monster.current_hp == 50
     assert len(engine.combat._spell_stack) == 1
     assert _names(engine._spell_window_payload()) == ["庇护"]
-    assert engine.state.duel_turn == "opponent_side"
+    assert engine.state.turn_side == "opponent_side"
 
     monkeypatch.setattr("engine.death_pages.growth_error", lambda *_: None)
     resumed = _skip(engine, "enemy:0")
@@ -220,7 +220,7 @@ def test_paused_spell_save_load_replays_records_without_reapplying_effects(tmp_p
     assert restored["success"], restored
     lp, lm = loaded.state.player, loaded.state.enemies[0]
     assert len(loaded.combat._spell_stack) == 1
-    assert loaded.state.duel_turn == "opponent_side"
+    assert loaded.state.turn_side == "opponent_side"
     assert lm.current_hp == 49  # 重放记录没有再次发动第一步杀伐
     assert lp.actions_used_this_round == 1
 

@@ -437,7 +437,7 @@ class AvailableActionsMixin:
             return self._get_battle_end_actions()
 
         player = self.state.player
-        if self.state.duel_turn == "opponent_side":
+        if self.state.turn_side == "opponent_side":
             refs = self.combat._combat_entity_refs()
             enemy_actors = [{"ref": ref, "name": entity.name}
                             for ref, entity in refs.items()
@@ -485,7 +485,7 @@ class AvailableActionsMixin:
                                 "note": "协力法术【%s】·取消（仅施法者%s）：已填的出手不退"
                                         % (spell.get("name", ""), spell.get("caster_name", ""))})
             return {"phase": subphase, "round": self.state.current_round,
-                    "duel_turn": self.state.duel_turn, "actions": actions,
+                    "turn_side": self.state.turn_side, "actions": actions,
                     "ended_turn_sides": sorted(self.combat._ended_turn_sides),
                     "spell_window": self._spell_window_payload()}
         if not player or not player.is_alive:
@@ -837,7 +837,7 @@ class AvailableActionsMixin:
                     "刷新选项另付属性点2；领取／刷新／放弃也都不占出手",
         })
         return {"phase": subphase, "round": self.state.current_round,
-                "duel_turn": self.state.duel_turn,
+                "turn_side": self.state.turn_side,
                 "ended_turn_sides": sorted(self.combat._ended_turn_sides),
                 "spell_window": self._spell_window_payload(), "actions": actions}
 
@@ -992,7 +992,7 @@ class AvailableActionsMixin:
 
     def _get_dead_duel_actions(self) -> dict:
         return {"phase": "最终死斗", "actions": self._get_combat_actions().get("actions", []),
-                "note": "无法逃跑；必须遵守duel_turn和战斗子阶段"}
+                "note": "必须遵守turn_side和战斗子阶段"}
 
     # ==================== 核心行动接口 ====================
 
