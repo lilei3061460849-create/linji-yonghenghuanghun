@@ -392,12 +392,12 @@ class DaoWenEngine:
 
     @staticmethod
     def calculate_huali(x: int, target: Entity = None) -> dict:
-        """化力X：支付X点法力，目标获得X²层化力，每层抵消1次0～∞伤害，持续∞。
+        """化力X：支付X点法力，目标获得X层化力，每层抵消1次0～∞伤害，持续∞。
         0伤害照样消耗1层；代价与直接失去生命不是伤害，不消耗化力。同名叠层。"""
         if not isinstance(x, int) or isinstance(x, bool) or x < 1:
             raise ValueError("化力X必须≥1且为整数")
         target_name = target.name if target is not None else "未选定目标"
-        charges = x * x
+        charges = x
         return {
             "dao_wen": "化力", "x": x,
             "cost_type": CostType.MANA.value, "cost": x,

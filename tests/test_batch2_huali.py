@@ -1,4 +1,4 @@
-"""第2批 §1 化力新口径：支付X法力得X²层，每层全额抵消1次0～∞伤害，持续∞。
+"""第2批 §1 化力口径：支付X法力得X层，每层全额抵消1次0～∞伤害，持续∞。
 
 - 0伤害照样消耗1层；
 - 代价与直接失去生命不是伤害，不消耗化力；
@@ -47,7 +47,7 @@ def _huali_layers(entity):
     return sum(s.value for s in entity.status_effects if s.name == "化力")
 
 
-def test_huali_x2_grants_four_layers_permanent():
+def test_huali_x2_grants_two_layers_permanent():
     e = _engine("x2_layers")
     p = e.state.player
     p.current_mana = p.mana_limit = 99
@@ -55,7 +55,7 @@ def test_huali_x2_grants_four_layers_permanent():
     _give_dw(p, "化力", x=2)
     r = e.execute_action("use_daowen", {"daowen_name": "化力", "target_ref": "enemy:0", "x": 2})
     assert r["success"], r
-    assert _huali_layers(enemy) == 4, "化力2 应得 2²=4 层"
+    assert _huali_layers(enemy) == 2, "化力2 应得 2 层"
     st = next(s for s in enemy.status_effects if s.name == "化力")
     assert st.remaining_rounds == -1, "化力持续∞"
 
@@ -106,4 +106,4 @@ def test_huali_same_name_stacks_layers():
     p.actions_used_this_round = 0
     r2 = e.execute_action("use_daowen", {"daowen_name": "化力", "target_ref": "enemy:0", "x": 2})
     assert r2["success"], r2
-    assert _huali_layers(enemy) == 1 + 4
+    assert _huali_layers(enemy) == 1 + 2
