@@ -365,7 +365,8 @@ def test_scar_cuts_blood_limit_with_life_loss():
 
     cm._apply_hostile_damage(m, 20, source=p)
 
-    assert m.current_hp == 180
+    # 第三批§2上限同步口径：伤痕扣血限6 → 当前值等额再降6（180→174），不再是封顶不变
+    assert m.current_hp == 174
     assert m.blood_limit == 194
 
 

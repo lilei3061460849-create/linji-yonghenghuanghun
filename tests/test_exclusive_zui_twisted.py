@@ -411,7 +411,7 @@ def test_qianjingjia_both_sides_no_pingpong():
     player = engine.state.player
     engine.state.relics.append(Relic(name="千荆甲", effect=""))
     rival = _add_rival_with_qianjingjia(engine, hp=60, atk=10)
-    player.current_hp, player.blood_limit = 60, 60
+    player.blood_limit, player.current_hp = 60, 60  # 第三批§2同步口径：先设上限再设当前值
     res = deal_damage(engine.combat, player, rival, 10)
     assert res["damage_dealt"] == 10
     assert player.current_hp == 50, "攻击者只被反噬一次（10），不会因自己也穿千荆甲而翻倍或反弹"
@@ -424,7 +424,7 @@ def test_qianjingjia_both_sides_reflect_ignores_defender_shield():
     player = engine.state.player
     engine.state.relics.append(Relic(name="千荆甲", effect=""))
     rival = _add_rival_with_qianjingjia(engine, hp=60, atk=10)
-    player.current_hp, player.blood_limit = 60, 60
+    player.blood_limit, player.current_hp = 60, 60  # 第三批§2同步口径：先设上限再设当前值
     player.shield = 6
     rival.shield = 6
     res = deal_damage(engine.combat, player, rival, 10)
@@ -450,7 +450,7 @@ def test_qianjingjia_mutual_kill_attacker_dies_first_damage_cancelled():
     p2 = engine2.state.player
     engine2.state.relics.append(Relic(name="千荆甲", effect=""))
     r2 = _add_rival_with_qianjingjia(engine2, hp=4, atk=10)
-    p2.current_hp, p2.blood_limit = 60, 60
+    p2.blood_limit, p2.current_hp = 60, 60  # 第三批§2同步口径：先设上限再设当前值
     res2 = deal_damage(engine2.combat, p2, r2, 10)
     assert r2.current_hp == 0 and r2.is_alive, "受击方被反噬归零挂起（延迟命零）"
     assert res2["damage_dealt"] == 10

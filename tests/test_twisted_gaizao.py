@@ -84,8 +84,8 @@ def test_merged_item_executes_every_source_effect(tmp_path):
     engine.state.phase = "in_combat"
     player = engine.state.player
     player.current_hp = max(1, player.blood_limit - 40)
-    player.current_mana = 0
-    player.mana_limit = 40          # 夹具法限只有3，先抬高才看得见储能电池的12点
+    player.mana_limit = 40  # 第三批§2同步口径：先抬上限再置零当前值（夹具法限只有3，先抬高才看得见储能电池的12点）
+    player.current_mana = 0          # 夹具法限只有3，先抬高才看得见储能电池的12点
     hp_before, mana_before = player.current_hp, player.current_mana
 
     used = engine.execute_action("use_relic", {"name": "备用血泵"})

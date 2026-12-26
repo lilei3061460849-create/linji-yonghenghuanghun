@@ -39,7 +39,8 @@ def test_project_rules_are_extracted_from_their_authoritative_documents():
     # 2026-11-30（Issue #150）：法术大全补回【镇魔印】条目（引擎 SPELL_FLOWS 与
     # BUILTIN_SPELL_DAOWEN 一直有它，只有《死者之书》缺条文，本测试的下一条
     # 断言早就要求它在 spells 里）。10 → 11。
-    assert len(facts["spells"]) == 11  # 2026-09-16：删「血溅五步」（无引擎流程的空名字）
+    # 第三批D11（6552490）：【空间放逐】按裁定删除（法术大全整段清源）→ 11 → 10。
+    assert len(facts["spells"]) == 10  # 2026-09-16：删「血溅五步」（无引擎流程的空名字）
     assert len(facts["dungeons"]) == 8
     assert len(facts["monsters"]) == 48  # 36 + 乱葬岗12(已实现)
     diff = sync.diff_project_daowen()

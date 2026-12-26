@@ -303,8 +303,8 @@ def test_baisu_gear_doubles_mana_gain_not_speed(tmp_path):
     begin_battle(e)
     p = e.state.player
     e.state.relics.append(Relic("倍速齿轮", ""))
+    p.mana_limit = max(p.mana_limit, 10)  # 第三批§2同步口径：先设上限再设当前值
     p.current_mana = 0
-    p.mana_limit = max(p.mana_limit, 10)
     assert p.gain_mana(2) == 4, "齿轮使实际获得的法力翻倍"
 
 

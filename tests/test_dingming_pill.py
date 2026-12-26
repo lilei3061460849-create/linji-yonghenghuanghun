@@ -9,7 +9,8 @@ from tests.test_daowen_wiring import _engine, _monster
 def ready():
     e = _engine("dingming_pill")
     p = e.state.player
-    p.current_hp = p.blood_limit = 100
+    p.blood_limit = 100  # 第三批§2同步口径：先设上限再设当前值
+    p.current_hp = 100
     item = Consumable("定命丸", "你每次失去的生命不会超过1，持续1回合", 2, 2)
     e.state.consumables = [item]
     m = _monster(e, "靶", hp=100)

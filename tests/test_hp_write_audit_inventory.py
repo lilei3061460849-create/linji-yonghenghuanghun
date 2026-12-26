@@ -25,14 +25,18 @@ APPROVED_PRIMITIVE_SITES = Counter({
      "object.__setattr__(entity, 'current_hp', 0)"): 2,  # 第2批§2乙延迟分支新增一处（挂起停0，录制守卫内）
     ("engine/combat_parts/damage_death.py", "DamageDeathMixin._check_hp_zero_death_inner", "assign",
      "entity.current_hp = 0"): 1,
+    # 同一原语两向同步：上行（增长抬高，旧）+ 第三批§2新增的降低等额下压写入（同文同签名），故预算 1→2
     ("engine/combat_parts/damage_death.py", "DamageDeathMixin._apply_blood_limit_change", "assign",
-     "entity.current_hp = max(0, int(entity.current_hp) + applied)"): 1,
+     "entity.current_hp = max(0, int(entity.current_hp) + applied)"): 2,
     ("engine/combat_parts/damage_death.py", "DamageDeathMixin._apply_blood_limit_change", "assign",
      "entity.current_hp = min(entity.current_hp, entity.effective_blood_limit())"): 1,
     ("engine/combat_parts/damage_death.py", "DamageDeathMixin._raw_hp_loss", "assign",
      "entity.current_hp = max(0, entity.current_hp - max(0, amount) * self.state.life_loss_multiplier(entity))"): 1,
     ("engine/combat_parts/cost_payment.py", "CostPaymentMixin._apply_numeric_cost_part", "assign",
      "payer.current_hp = min(payer.current_hp, payer.effective_blood_limit())"): 1,
+    # 第三批§2：血限代价支付显式等额下压当前生命（抑制中央同步后由本原语唯一写入）
+    ("engine/combat_parts/cost_payment.py", "CostPaymentMixin._apply_numeric_cost_part", "assign",
+     "payer.current_hp = max(0, _hp_before + _actual_delta)"): 1,
     ("engine/combat.py", "CombatEngine.clamp_immortal_body", "assign",
      "entity.current_hp = min(entity.current_hp, entity.effective_blood_limit())"): 1,
 })
@@ -72,7 +76,8 @@ DYNAMIC_SETTER_BUDGET = {
     ("engine/combat_parts/cost_payment.py", "CostPaymentMixin._apply_numeric_cost_part"): 1,
     ("engine/mechanisms/verbs.py", "_verb_reset_fields"): 1,
     ("engine/models.py", "Entity._clamp_current"): 1,
-    ("engine/models.py", "Entity.__setattr__"): 1,
+    # 1=脆弱拦截改写；+1=第三批§2上限增减中央同步的动态 setattr（_cur_name=current_hp/mana 同一调用点）
+    ("engine/models.py", "Entity.__setattr__"): 2,
     ("engine/models.py", "GameState.__setattr__"): 1,
     ("engine/rule_engine.py", "DamageResolutionContext.__post_init__"): 2,
     ("engine/sandbox.py", "restore_engine_side"): 1,

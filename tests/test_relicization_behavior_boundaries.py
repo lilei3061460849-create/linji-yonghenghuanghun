@@ -135,8 +135,9 @@ def test_shijie_zhong_clock_erodes_each_living_roles_own_mana_times_round():
 
     assert player.blood_limit == 85
     assert target.blood_limit == 71
-    assert player.current_hp == 50
-    assert target.current_hp == 40
+    # 第三批§2上限同步口径：血限被侵蚀降低时当前生命等额同步降低（50-15 / 40-9）
+    assert player.current_hp == 35
+    assert target.current_hp == 31
 
 
 def test_shuai_bian_sha_lou_reduces_effect_x_by_one_but_clamps_at_zero():

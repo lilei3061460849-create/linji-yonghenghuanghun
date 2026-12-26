@@ -146,8 +146,8 @@ def test_world_consumable_status_clock_ticks_once_and_survives_copy():
 def monster_submission():
     from tests.test_monster_phase_transaction import _arena, _actors
     e, npc, prep = _arena()
+    npc.blood_limit = 100  # 第三批§2同步口径：先设上限再设当前值
     npc.current_hp = 10
-    npc.blood_limit = 100
     npc.consumables = [item("备用血泵")]
     ref = next(iter(_actors(prep)))
     # 交替出手：一次提交＝一个行动（发放道纹时不再捆绑攻击组）；

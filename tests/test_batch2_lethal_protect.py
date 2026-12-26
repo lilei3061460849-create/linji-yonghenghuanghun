@@ -173,6 +173,7 @@ def test_jiayi_d0_direct_death():
 def test_jiayi_bypass_does_not_trigger():
     e, p, m = _jiayi_setup(hp=5, monster_hp=60)
     p.blood_limit = 200
+    p.current_hp = 5  # 第三批§2同步口径：提上限等额抬高当前值，复原为夹具意图的5
     _hit(e, p, 20, m)  # D=15 → 最近平方16 → 阴阳4共16伤 → 回复16
     assert p.is_alive and p.current_hp == 16 and m.current_hp == 44
     assert e.combat._check_hp_zero_death(p, bypass_hp_floor=True)

@@ -31,8 +31,9 @@ def _engine(suffix):
     p = engine.state.player
     # 多道纹同回合连发需要 7 手预算。全体角色基础1次，改用【疯狂】+6
     # 把预算抬到7——本文件测的是道纹接线，不是出手预算。
-    p.current_mana = 80
+    # 第三批§2同步口径：先设上限再设当前值（否则上限同步等额改写当前值）
     p.mana_limit = 80
+    p.current_mana = 80
     p.add_status(StatusEffect(name="疯狂", value=6, remaining_rounds=-1, source="test"))
     assert p.action_count == 7, f"夹具应给出7手预算，实{p.action_count}"
     return engine

@@ -3576,14 +3576,26 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
         if "体外心脏" in self.state.artifacts_owned and player:
             self._artifact_base_blood_limit = player.blood_limit
-            player.blood_limit *= 2
+            # 第三批§2：翻倍点显式双写（上限与当前值各×2）；抑制中央上限同步防双算，
+            # 与 handlers/combat.py 的战终还原（抑制后封顶）对称。
+            _prev_suppressed = bool(player.__dict__.get("_limit_sync_suppressed", False))
+            player._limit_sync_suppressed = True
+            try:
+                player.blood_limit *= 2
+            finally:
+                player._limit_sync_suppressed = _prev_suppressed
             player.current_hp *= 2
             logs.append(
                 f"体外心脏：血限与当前生命临时翻倍"
                 f"({self._artifact_base_blood_limit}→{player.blood_limit})")
         if "体外心脏" in self.state.opponent_artifacts_owned and opp:
             self._opponent_artifact_base_blood_limit = opp.blood_limit
-            opp.blood_limit *= 2
+            _prev_suppressed = bool(opp.__dict__.get("_limit_sync_suppressed", False))
+            opp._limit_sync_suppressed = True
+            try:
+                opp.blood_limit *= 2
+            finally:
+                opp._limit_sync_suppressed = _prev_suppressed
             opp.current_hp *= 2
             logs.append(
                 f"对手体外心脏：血限与当前生命临时翻倍"

@@ -105,8 +105,8 @@ def test_lamb_tears_halves_everyone_on_battle_start():
     engine = _new_engine("扭曲都市", dbsuffix="lamb")
     engine.state.artifacts_owned.append("羔羊之泪")
     player = engine.state.player
+    player.blood_limit = 100  # 第三批§2同步口径：先设上限再设当前值
     player.current_hp = 100
-    player.blood_limit = 100
     _start_battle(engine)
     assert player.current_hp == 50
     assert engine.state.enemies, "本回合应有抽取到的怪物"
