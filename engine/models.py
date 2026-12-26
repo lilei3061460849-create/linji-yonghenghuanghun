@@ -1274,6 +1274,7 @@ class Entity:
     _cancer_next_doublings: int = 0  # 扭曲登记的下一次生命增加量翻倍次数（结算后复核）
     _shield_turns_left = None    # 兼容镜像：当前最早到期批次的剩余回合（无批次=None）
     _shield_batches = None       # 格挡批次 [[量, 剩余目标回合, 是否限时格挡], ...]（Q01分批计时）
+    _shield_effect_sequence = None  # 格挡段生效戳（与状态共用 _effect_sequence 时钟；None=无戳/直写盾）
     is_sculptured: bool = False  # 已化为雕塑（连续两个回终法力为0）
     is_proliferated: bool = False  # 已被癌变吸收进死者之书（旧名 增生，已统一为 癌变；保留字段名兼容）
     is_debt_bound: bool = False  # 已因还债成为员工
@@ -1845,6 +1846,7 @@ class Entity:
         # 且尚未被吸收的额度，供持续1到期时精确回滚；异常回滚时与 shield 一并还原。
         gedang_shield_before = max(0, int(getattr(self, "_gedang_shield_remaining", 0)))
         shield_batches_before = [list(b) for b in (self.__dict__.get("_shield_batches") or [])]
+        shield_stamp_before = self.__dict__.get("_shield_effect_sequence")
         try:
             # 格挡抵消（代价类型的伤害不被格挡抵消；"无视格挡"为【贯穿】等效果，同样跳过格挡）
             # Q01：分批计时，先扣最早到期的一批。
@@ -1890,6 +1892,7 @@ class Entity:
             # 不留下半次结算已消耗防御资源的状态。
             self.shield = shield_before
             self._shield_batches = shield_batches_before
+            self._shield_effect_sequence = shield_stamp_before
             self._gedang_shield_remaining = gedang_shield_before
             raise
 
@@ -2096,6 +2099,8 @@ class Entity:
                 timed_absorbed += take
         batches[:] = [b for b in batches if b[0] > 0]
         self.shield = max(0, int(self.shield) - absorbed)
+        if int(self.shield or 0) <= 0:
+            self._shield_effect_sequence = None
         if timed_absorbed:
             self._gedang_shield_remaining = max(
                 0, int(getattr(self, "_gedang_shield_remaining", 0)) - timed_absorbed)
@@ -2117,6 +2122,8 @@ class Entity:
             removed += take
         batches[:] = [b for b in batches if b[0] > 0]
         self.shield = max(0, int(self.shield) - removed)
+        if int(self.shield or 0) <= 0:
+            self._shield_effect_sequence = None
         self._sync_shield_compat()
         return removed
 
@@ -2145,8 +2152,14 @@ class Entity:
                 batches[:] = [b for b in batches if b[0] > 0]
             # 第三批§2：持续0立即结束——不建批次、不加盾（不再强制至少1）。
             if int(duration) > 0:
+                _shield_was_zero = int(self.shield or 0) <= 0
                 batches.append([amount, int(duration), bool(timed)])
                 self.shield = int(self.shield or 0) + amount
+                if _shield_was_zero:
+                    # 格挡段生效戳：与状态共用实体时钟（add_status 的 _effect_sequence），
+                    # 供伤害结算中「格挡/化力按生效先后」比较；已有盾时保留最早戳。
+                    self._effect_sequence = int(getattr(self, "_effect_sequence", 0) or 0) + 1
+                    self._shield_effect_sequence = self._effect_sequence
         elif amount < 0:
             self._absorb_shield(-amount)
             return self.shield
@@ -2156,6 +2169,7 @@ class Entity:
     def clear_shield(self):
         """清空格挡（[战终]统一清除）"""
         self.shield = 0
+        self._shield_effect_sequence = None
         self._gedang_shield_remaining = 0
         self._shield_batches = []
         self._shield_turns_left = None
@@ -2298,6 +2312,8 @@ class Entity:
             self._shield_batches = _kept
             if _lost:
                 self.shield = max(0, int(self.shield) - _lost)
+                if int(self.shield or 0) <= 0:
+                    self._shield_effect_sequence = None
             if _timed_lost:
                 self._gedang_shield_remaining = max(
                     0, int(getattr(self, "_gedang_shield_remaining", 0)) - _timed_lost)

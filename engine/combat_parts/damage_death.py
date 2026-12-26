@@ -1055,6 +1055,25 @@ class DamageDeathMixin:
                  if st.name == "化力" and not st.is_expired
                  and int(getattr(st, "value", 0) or 0) > 0), None)
             if huali_status is not None:
+                # 第三批§2：删除化力/格挡固定分段序，按生效先后结算——格挡段取
+                # gain_shield 的实体时钟戳（现存盾的生效戳），化力段取状态
+                # effect_sequence；格挡戳更早则先吸收，剩余再由化力抵消
+                # （剩余为0时化力层数照样消耗，条文「0伤害照样消耗1层」）。
+                # 无戳盾（直写 shield 的旧路径）戳为 None，按旧固定序化力在先。
+                _shield_absorbed_early = 0
+                _shield_stamp = getattr(target, "_shield_effect_sequence", None)
+                _huali_stamp = int(getattr(huali_status, "effect_sequence", 0) or 0)
+                _shield_first = (
+                    int(getattr(target, "shield", 0) or 0) > 0
+                    and _shield_stamp is not None
+                    and int(_shield_stamp) < _huali_stamp
+                    and not (source is not None and damage_type != "代价"
+                             and hasattr(source, "has_status")
+                             and source.has_status("贯穿")))
+                _raw_before_shield = int(amount)
+                if _shield_first:
+                    _shield_absorbed_early = target._absorb_shield(amount)
+                    amount = max(0, int(amount) - int(_shield_absorbed_early))
                 huali_status.value = max(0, int(huali_status.value or 0) - 1)
                 charges_left = max(0, int(huali_status.value or 0))
                 if charges_left <= 0:
@@ -1062,7 +1081,8 @@ class DamageDeathMixin:
                         target.status_effects.remove(huali_status)
                     except ValueError:
                         pass
-                return {"raw_damage": amount, "actual_damage": 0, "shield_absorbed": 0,
+                return {"raw_damage": _raw_before_shield, "actual_damage": 0,
+                        "shield_absorbed": int(_shield_absorbed_early),
                         "hp_after": target.current_hp, "died": False,
                         "blocked_by": "化力", "huali_absorbed": max(0, int(amount)),
                         "huali_charges_left": charges_left}
