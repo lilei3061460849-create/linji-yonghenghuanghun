@@ -252,10 +252,11 @@ def test_pool_relic_text_snapshot():
     """
     defs = GameEngine.RELIC_DEFS
     names = [n for n, _ in defs]
+    # 第2批Q20/Q23：疯狂遗物改名狂热、逆命筹入池，池共27件。
     expected={"缓厄沙漏","叠鳞甲","血誓戒","同魂笔","回锋刀","避风铃","守夜灯","无所求","忘忧香",
         "承露盏","千荆甲","癫狂之脑","活血衣","增生药剂","灾厄轮盘","逆血龙鳞","蚀命刻尺",
         "噬伤血囊","倍速齿轮","沉重枷锁","寂灭面具","衰变沙漏","蚀界残钟",
-        "窥隙法匣","共生血囊","疯狂"}
+        "窥隙法匣","共生血囊","狂热","逆命筹"}
     assert set(names)==expected and len(names)==len(expected)
     # 2026-10-25：引擎早有实现的【共生血囊】补登记；【煌妖幡】（旧名万魂幡）归法器并退出本池。
     assert "共生血囊" in names and "万魂幡" not in names

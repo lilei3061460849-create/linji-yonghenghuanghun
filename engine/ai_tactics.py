@@ -1497,7 +1497,7 @@ class TacticalAI:
             results.append(c)
         # 出手预算只有一个口径：CombatEngine.single_round_action_count
         # （基础 1 次 + 【疯狂】/【癫狂之脑】等通用修正）。此前这里直接读
-        # player.action_count，凡有全场修正（如某只怪物携带遗物【疯狂】：所有角色
+        # player.action_count，凡有全场修正（如某只怪物携带遗物【狂热】：所有角色
         # 出手+1）时玩家就会漏掉那一次出手，出手预算永远用不完、回合推不到
         # await_round_end，战斗卡死在 player_actions。
         budget = self.engine.combat.single_round_action_count(self.player)

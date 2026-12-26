@@ -46,8 +46,10 @@ def consume_tool(combat, item, params, actor, opponents):
     # 急救箱的“清除一种”必须由AI显式选择，先校验后扣耐久。
     aid_status = None
     if name == "急救箱":
+        # 第2批Q19：持续∞计入持续X——永久状态（-1）同为可清除的持续效果。
         negative = [s for s in player.status_effects
-                    if s.remaining_rounds > 0 or s.name in ("坏死", "退化", "伤痕", "蒙蔽")]
+                    if s.remaining_rounds > 0 or s.is_permanent
+                    or s.name in ("坏死", "退化", "伤痕", "蒙蔽")]
         selected = params.get("remove_status")
         if negative:
             if not isinstance(selected, str) or selected not in [s.name for s in negative]:
@@ -149,8 +151,11 @@ def consume_tool(combat, item, params, actor, opponents):
                 if selection is not None and not selection.get("selected", True):
                     sheltered.append(m.name)
                     continue
-                removed = [s for s in m.status_effects if s.remaining_rounds > 0]
-                m.status_effects = [s for s in m.status_effects if s.remaining_rounds <= 0]
+                # 第2批Q19：持续∞计入持续X——永久效果一并清除，仅过期者保留。
+                removed = [s for s in m.status_effects
+                           if s.remaining_rounds > 0 or s.is_permanent]
+                m.status_effects = [s for s in m.status_effects
+                                    if s.remaining_rounds <= 0 and not s.is_permanent]
                 if removed:
                     combat._settle_removed_statuses(m, removed, moving=False)
                     cleared.append(m.name)
@@ -526,7 +531,7 @@ def auto_use_consumables(combat, actor, opponents=None, *, submitter_ref: str = 
                     continue
                 if name == "强光探照灯" and target.has_status("蒙蔽"):
                     continue
-                if name == "高压水枪" and not any(s.remaining_rounds > 0 for e in enemies for s in e.status_effects):
+                if name == "高压水枪" and not any(s.remaining_rounds > 0 or s.is_permanent for e in enemies for s in e.status_effects):
                     continue
                 if name == "干扰仪" and not any(e.dao_wen and not e.has_status("干扰") for e in enemies):
                     continue

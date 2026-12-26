@@ -211,9 +211,9 @@ def test_crazy_personality_blocks_passive_and_consumption(name):
     assert not relic_passive_works(r)
     assert passive_relic_instances(p, name, st) == []
     assert not st._relic_active(p, name)
-    # 37 遗物『疯狂』这个名字本身与性格『疯狂』不同：
-    crazy_item = Relic("疯狂", "遗物本身的名字")
-    assert crazy_item.name == "疯狂" and crazy_item.personality == ""
+    # 37 遗物『狂热』这个名字本身与性格『疯狂』不同（遗物已改名狂热，Q20）：
+    crazy_item = Relic("狂热", "遗物本身的名字")
+    assert crazy_item.name == "狂热" and crazy_item.personality == ""
     assert relic_passive_works(crazy_item)
 
     before = r.current_uses

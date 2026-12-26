@@ -131,9 +131,9 @@ def test_normal_water_gun():
     r = engine.execute_action("use_relic", {"name": "高压水枪"})
     assert r["success"]
     assert r["result"]["cleared_enemies"] == [m.name]
-    # 爆裂 should be cleared (remaining 2 >0), 疯狂 permanent (-1) should remain
+    # 第2批Q19：持续∞计入持续X——爆裂(2)与疯狂(-1永久)一并清除。
     assert not any(s.name == "爆裂" for s in m.status_effects)
-    assert any(s.name == "疯狂" for s in m.status_effects)
+    assert not any(s.name == "疯狂" for s in m.status_effects)
 
 def test_normal_battery():
     engine = _setup_engine()
@@ -214,7 +214,8 @@ def test_boundary_water_gun_no_continuous():
     engine = _setup_engine()
     m = engine.state.enemies[0]
     # No continuous effects
-    m.status_effects = [StatusEffect(name="疯狂", value=1, remaining_rounds=-1, source="test")]
+    # 过期状态（remaining 0、非永久）不算持续效果（第2批Q19后口径不变）。
+    m.status_effects = [StatusEffect(name="疯狂", value=1, remaining_rounds=0, source="test")]
     _grant_tool(engine, "高压水枪")
     r = engine.execute_action("use_relic", {"name": "高压水枪"})
     assert r["success"]

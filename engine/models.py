@@ -151,7 +151,7 @@ PASSIVE_DURABILITY: dict[str, int] = {
     "蚀界残钟": 3,
     "寂灭面具": 3,
     "窥隙法匣": 3,
-    "疯狂": 3,
+    "狂热": 3,
     "痛苦的偏爱": 3,
     "焦黑发丝": 3,
     # 5 耐久（17 件）
@@ -2439,7 +2439,6 @@ class GameState:
     # 死斗对手自己的遗物。可选效果由对手决定是否发动，不跟挑战者的 state.relics 混用。
     opponent_relics: list[Relic] = field(default_factory=list)
     opponent_artifacts_owned: list[str] = field(default_factory=list)
-    opponent_dragon_body_shield_rounds: int = 0
     opponent_dragon_tail_sacrifice_declared: str = ""
     consumables: list[Consumable] = field(default_factory=list)
     # 抵扣X封印的玩家遗物 {遗物名: 剩余回合}，[回终]-1，归零解封（封印期间不触发 process_relics）
@@ -2593,8 +2592,6 @@ class GameState:
     # 不再是可支配资源——玩家实际支付的数值型【代价】自动累加，满 12 点换 1 件
     # 未持有的龙族遗物。已解锁的龙族项目以【遗物】形式存放在 self.relics（tags含"龙族"）。
     dragon_cost_points: int = 0
-    # 震岳龙躯已改为常驻被动（单次伤害封顶15），此字段仅为旧存档兼容保留，不再读取。
-    dragon_body_shield_rounds: int = 0
     # 断尾求生：预先声明"若本次伤害会使自身命零，移除该龙族遗物来抵消伤害"；为空=未声明保护
     dragon_tail_sacrifice_declared: str = ""
 
@@ -3131,13 +3128,6 @@ class GameState:
         # 怪物也能持有随机遗物——队友与怪物按各自 relics 判定。
         # （此前这里对所有非「玩家／敌方轮回者」直接返回 False，怪物抽到的遗物一律读不到。）
         return any(r.name == name for r in getattr(entity, "relics", []))
-
-    def side_body_shield(self, entity: Entity) -> int:
-        if entity is self.player:
-            return self.dragon_body_shield_rounds
-        if entity is not None and entity.base_entity_type == "轮回者" and self.on_enemy_side(entity):
-            return self.opponent_dragon_body_shield_rounds
-        return 0
 
     def side_tail_declared(self, entity: Entity) -> str:
         if entity is self.player:

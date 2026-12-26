@@ -1026,7 +1026,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         n = normal + carried
         if self._relic_active(entity, "癫狂之脑"):
             n += 1
-        if self._any_active_relic("疯狂"):
+        if self._any_active_relic("狂热"):
             n += 1
         n -= entity.get_status_value("手雷减攻")  # 旧档状态名；仅扣本回合出手，不再改击数
         # 沉重枷锁不再全场被动减手，只读取主动跳过留下的本回合扣减。
@@ -1420,9 +1420,9 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             # 机制的报告条目并入 effects，战报格式与迁移前一致。
             effects.extend(self._dispatch_phase(Phase.ROUND_START, target=entity))
 
-        # 【疯狂】遗物光环的回始承诺点（每回始只扣一次耐久；查询出手数本身不扣）。
-        for _h in self._relic_holders("疯狂"):
-            consume_holder_passive_durability(_h, "疯狂", state=self.state)
+        # 【狂热】遗物光环的回始承诺点（每回始只扣一次耐久；查询出手数本身不扣）。
+        for _h in self._relic_holders("狂热"):
+            consume_holder_passive_durability(_h, "狂热", state=self.state)
 
         # 遗物【灾厄轮盘】回始结算相位；原清算机制已删除。
         effects.extend(self._dispatch_phase_all(
@@ -1794,15 +1794,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             effects.append({"type": "haoduo_returned",
                             "returned": ticked["returned_steals"]})
 
-        # 震岳龙躯：两边各自递减
-        if self.state.dragon_body_shield_rounds > 0:
-            self.state.dragon_body_shield_rounds -= 1
-            effects.append({"type": "dragon_body_tick", "side": "player",
-                            "remaining": self.state.dragon_body_shield_rounds})
-        if self.state.opponent_dragon_body_shield_rounds > 0:
-            self.state.opponent_dragon_body_shield_rounds -= 1
-            effects.append({"type": "dragon_body_tick", "side": "opponent",
-                            "remaining": self.state.opponent_dragon_body_shield_rounds})
+        # 震岳龙躯旧回合盾（15点封顶）代码已删（第2批D28）；现行常驻封顶10在统一伤害入口。
 
         # 原皮衣记录→原逐实体追踪清理，保持机制优先的两个独立锚点顺序。
         effects.extend(self._dispatch_phase_all(

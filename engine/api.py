@@ -1524,14 +1524,20 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         ("共生血囊", "由你创造的造物造成伤害时，造物按目标实际减少的生命回复；"
                      "超出造物生命上限的回复量改为回复创造者"),
         # 两条旧怪物道纹遗物化，进通用遗物池。
-        ("疯狂", "所有角色每回合出手次数+1"),
+        ("狂热", "所有角色每回合出手次数+1"),
+        # 第2批Q23：逆命筹入通用遗物池（耐久1，由 _init_relic_pool 赋）。
+        ("逆命筹", "使用后使下一次随机结算额外投掷一次，并以第二次结果为准。"),
     ]
 
     def _init_relic_pool(self):
         """每局仅初始化一次，池耗尽后不得重新生成重复遗物。"""
         if self.state.relic_pool_initialized:
             return
-        self.state.relics_pool = [Relic(name=n, effect=e) for n, e in self.RELIC_DEFS]
+        # 逆命筹是主动使用型、耐久1（Q23），不在 PASSIVE_DURABILITY 表内，池内直赋。
+        self.state.relics_pool = [
+            Relic(name=n, effect=e,
+                  **({"current_uses": 1, "max_uses": 1} if n == "逆命筹" else {}))
+            for n, e in self.RELIC_DEFS]
         self.state.relic_pool_initialized = True
 
     def _initialize_merchant_inventory(self):
