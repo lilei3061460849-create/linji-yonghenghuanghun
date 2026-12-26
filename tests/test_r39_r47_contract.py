@@ -452,14 +452,15 @@ def test_r45_all_current_named_consumable_handlers(tmp_path):
     engine.state.combat_subphase = "await_round_start"
     engine.state.current_round = 0
     player.current_mana = 5
-    # B3：活性土壤在战始窗口使用同样占 1 手，交回己方回合后使用。
+    engine.state.attribute_points = 10
+    # B3：活性土壤在战始窗口使用同样占 1 手，交回己方回合后使用（Q21：扣属性点不扣法力）。
     engine.state.turn_side = "player_side"
     player.actions_used_this_round = 0
     soil = engine.execute_action("use_relic", {
-        "name": "活性土壤", "x": 5, "dm_approved": True,
+        "name": "活性土壤",
         "friend": {"name": "芽", "blood_limit": 6, "mana_limit": 0},
     })
-    assert soil["success"] and engine.state.friends[-1].name == "芽" and player.current_mana == 0
+    assert soil["success"] and engine.state.friends[-1].name == "芽" and player.current_mana == 5
 
 
 # R46：事件遗物与统一触发

@@ -3283,7 +3283,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     or self.state.combat_subphase != CombatSubphase.AWAIT_ROUND_START.value
                     or self.state.current_round != 0):
                 return {"success": False, "error": "活性土壤只能在本场[战始]窗口使用"}
-            x = params.get("x")
             panel = params.get("friend")
             retired_fields = {"speed_points", "speed_limit", "current_speed",
                               "attack_count", "attack_power"}
@@ -3291,46 +3290,30 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 retired = ", ".join(sorted(retired_fields.intersection(panel)))
                 return {"success": False,
                         "error": f"活性土壤面板含已退役字段：{retired}；只支持血限与法限"}
-            if not params.get("dm_approved"):
-                interrupt = Interrupt(
-                    interrupt_type=InterruptType.UNSEEN_SCENE,
-                    description="玩家设计朋友面板，等待DM确认",
-                    context={"x": x, "friend": panel}, options=[],
-                    state_snapshot=self.state.to_dict(),
-                )
-                self._pending_interrupts.append(interrupt)
-                return {"success": True, "action": "活性土壤等待DM确认",
-                        "interrupt": interrupt.to_dict(), "uses_remaining": item.current_uses}
-            if (not isinstance(x, int) or isinstance(x, bool) or x < 1
-                    or not isinstance(panel, dict)):
-                return {"success": False, "error": "活性土壤需要合法x、足够法力和DM确认的friend面板"}
+            if not isinstance(panel, dict):
+                return {"success": False, "error": "活性土壤需要friend面板（name/血限/法限）"}
             hp, mana = panel.get("blood_limit"), panel.get("mana_limit", 0)
             valid_attributes = all(
                 isinstance(value, int) and not isinstance(value, bool) and value >= 0
                 for value in (hp, mana)
             )
             budget = math.ceil(hp / 6) + 2 * mana if valid_attributes else -1
-            if (not valid_attributes or hp < 1 or budget > x
+            if (not valid_attributes or hp < 1
                     or not isinstance(panel.get("name"), str) or not panel["name"]):
                 return {"success": False,
-                        "error": f"朋友面板仅支持血限/法限，属性点成本（⌈血限/6⌉+2×法限）必须≤X={x}"}
-            mana_paid = player.mana_cost(x)
-            try:
-                mana_payment = self.combat.pay_resource(
-                    player, "法力", mana_paid, nominal_amount=x,
-                    ctx={"timing": self.state.combat_subphase or self.state.phase,
-                         "source": "活性土壤", "source_type": "consumable",
-                         "actor": player, "target": player, "owner": player,
-                         "mechanic": "cost", "subtype": "mana", "amount": mana_paid,
-                         "tags": {"consumable", "active_soil"}})
-            except ValueError as exc:
-                return {"success": False, "error": f"活性土壤支付失败：{exc}"}
+                        "error": "朋友面板仅支持血限/法限，血限至少1"}
+            # Q21：只按属性点结算——无失去法力、无DM确认。
+            if self.state.attribute_points < budget:
+                return {"success": False,
+                        "error": f"属性点不足：需要{budget}，当前{self.state.attribute_points}"}
+            self.state.attribute_points -= budget
             friend = Entity(panel["name"], "朋友", blood_limit=hp, current_hp=hp,
                             mana_limit=mana, current_mana=mana)
             self.state.friends.append(friend)
             item.use()
-            result.update({"friend": friend.name, "budget": budget, "mana_paid": mana_paid,
-                           "mana_nominal_cost": x, "mana_payment": mana_payment})
+            result.update({"friend": friend.name, "attribute_points_paid": budget,
+                           "budget": budget,
+                           "attribute_points": self.state.attribute_points})
         elif name == "假钞贴":
             item.use(); self.state.fake_attribute_points += 20
             result.update({"fake_attribute_points_gained": 20, "fake_attribute_points": self.state.fake_attribute_points})

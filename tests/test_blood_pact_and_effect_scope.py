@@ -456,23 +456,25 @@ def test_manual_cost_share_param_is_retired():
                                      cost_share_target_ref="friend:0")
 
 
-def test_active_soil_mana_payment_uses_gongzui_bus(tmp_path):
-    """活性土壤不再直接扣发动者法力；3点由三个支付名额各承担1点。"""
+def test_active_soil_pays_attribute_points_not_mana(tmp_path):
+    """Q21：活性土壤只扣属性点（⌈血限/6⌉+2×法限），不动任何法力。"""
     engine, player, ally, second = _game_with_three_slots(tmp_path)
     engine.state.combat_subphase = CombatSubphase.AWAIT_ROUND_START.value
     engine.state.current_round = 0
     engine.state.consumables = [Consumable("活性土壤", "", 1, 1)]
+    engine.state.attribute_points = 10
     before = [entity.current_mana for entity in (player, ally, second)]
     result = engine.execute_action("use_relic", {
-        "name": "活性土壤", "x": 3, "dm_approved": True,
+        "name": "活性土壤",
         "friend": {"name": "新同伴", "blood_limit": 6, "mana_limit": 0},
     })
     assert result["success"], result
-    after = [entity.current_mana for entity in (player, ally, second)]
-    assert [old - new for old, new in zip(before, after)] == [1, 1, 1]
-    payment = result["result"]["mana_payment"]
-    assert payment["actual_paid"] == 3 and payment["owner"]["paid"] == 1
+    # 成本 = ⌈6/6⌉+2×0 = 1 点属性点
+    assert result["result"]["attribute_points_paid"] == 1
+    assert engine.state.attribute_points == 9
+    assert [entity.current_mana for entity in (player, ally, second)] == before
     assert engine.state.friends[-1].name == "新同伴"
+
 
 
 def test_huangfu_imprint_mana_payment_uses_gongzui_bus(tmp_path):
@@ -531,27 +533,26 @@ def test_event_shard_payment_uses_gongzui_bus(tmp_path):
 
 
 def test_active_soil_payment_failure_is_atomic(tmp_path):
-    """任一共罪名额法力不足时，不创生、不耗耐久，也不扣任何名额的法力。"""
+    """Q21：属性点不足时不创生、不耗耐久、不扣法力。"""
     engine, player, ally, second = _game_with_three_slots(tmp_path)
     engine.state.combat_subphase = CombatSubphase.AWAIT_ROUND_START.value
     engine.state.current_round = 0
     engine.state.consumables = [Consumable("活性土壤", "", 1, 1)]
-    for entity in (player, ally, second):
-        entity.current_mana = 0
+    engine.state.attribute_points = 0
     before_actions = player.actions_used_this_round
     before_friends = len(engine.state.friends)
 
     result = engine.execute_action("use_relic", {
-        "name": "活性土壤", "x": 3, "dm_approved": True,
+        "name": "活性土壤",
         "friend": {"name": "不应创生", "blood_limit": 6, "mana_limit": 0},
     })
 
     assert result["success"] is False
-    assert "支付失败" in result["error"]
-    assert [entity.current_mana for entity in (player, ally, second)] == [0, 0, 0]
+    assert "属性点不足" in result["error"]
     assert len(engine.state.friends) == before_friends
     assert engine.state.consumables[0].current_uses == 1
     assert player.actions_used_this_round == before_actions
+
 
 
 def test_huangfu_imprint_payment_failure_is_atomic(tmp_path):
@@ -603,29 +604,28 @@ def test_huangfu_spell_payment_failure_cleans_temp_daowen(tmp_path):
     assert engine.state.enemies[0].current_hp == 100
 
 
-def test_active_soil_payment_receipt_includes_xueqi(tmp_path):
-    """活性土壤名义法力3触发血契2：目标额外支付法力6并写入同一回执。"""
+def test_active_soil_no_mana_payment_no_blood_pact_echo(tmp_path):
+    """Q21：无名义法力支付 → 血契不触发追加支付，回执无mana_payment。"""
     engine, player, _ally, _second = _game_with_three_slots(tmp_path)
     engine.state.combat_subphase = CombatSubphase.AWAIT_ROUND_START.value
     engine.state.current_round = 0
     engine.state.consumables = [Consumable("活性土壤", "", 1, 1)]
+    engine.state.attribute_points = 10
     enemy = Entity("血契目标", "怪物", blood_limit=100, current_hp=100,
                    mana_limit=20, current_mana=20)
     engine.state.enemies = [enemy]
     _bind_xueqi(player, enemy, 2)
 
     result = engine.execute_action("use_relic", {
-        "name": "活性土壤", "x": 3, "dm_approved": True,
+        "name": "活性土壤",
         "friend": {"name": "新同伴", "blood_limit": 6, "mana_limit": 0},
     })
 
     assert result["success"], result
-    payment = result["result"]["mana_payment"]
-    assert payment["nominal_amount"] == 3
-    assert enemy.current_mana == 14
-    echo = payment["blood_pact_effects"][0]
-    assert echo["nominal_amount"] == 3 and echo["multiplier"] == 2
-    assert echo["payment"]["actual_paid"] == 6
+    assert enemy.current_mana == 20, "血契目标不应被追加扣法力"
+    assert "mana_payment" not in result["result"]
+    assert result["result"]["attribute_points_paid"] == 1
+
 
 
 def test_huangfu_imprint_payment_receipt_includes_xueqi(tmp_path):
