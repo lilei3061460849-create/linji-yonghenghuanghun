@@ -561,6 +561,23 @@ class DamageDeathMixin:
                 return it
         return None
 
+    def _tick_sanxiang_items(self, entity):
+        """三香通冥（Q15）：[回终]耐久-1；归零毁灭，毁灭时仍归零标记待下回始命零。"""
+        effects = []
+        if not getattr(entity, "is_alive", False):
+            return effects
+        for it in list(self.state.held_relics(entity)):
+            if it.name == "三香通冥" and (getattr(it, "current_uses", 0) or 0) > 0:
+                it.current_uses -= 1
+                effects.append({"type": "sanxiang_durability",
+                                "target": getattr(entity, "name", ""),
+                                "relic": "三香通冥", "remaining": it.current_uses})
+                if it.current_uses <= 0:
+                    self.state.discard_held_relic(entity, it)
+                    if (entity.current_hp or 0) <= 0:
+                        entity._sanxiang_exhausted_zero = True
+        return effects
+
     def _minghun_partner(self, entity):
         """冥婚契约（Q18）：返回本场配对另一方（须存活且未离场），无配对返回 None。
         """
@@ -701,7 +718,8 @@ class DamageDeathMixin:
                     return True
                 # 化身失败（敌人未灭尽）→ 彻底死亡，不再吃三香（条文「若未击灭全部敌人则彻底死亡」）。
             if not _jiayi_attempted and self._sanxiang_item(entity) is not None:
-                # Q15 三香通冥：处于负生命（HP≤0）时不会死亡；回终扣耐久在 combat 回终结算。
+                # Q15 三香通冥：生命归零时不会死亡（直接死亡类 bypass 不豁免）；
+                # 回终扣耐久在 combat 回终结算。
                 entity.is_alive = True
                 if _norm_ctx is not None and getattr(_norm_ctx, "mechanic", "") == "cancer":
                     entity.is_cancer = False

@@ -1324,6 +1324,15 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             seen_entities.add(id(e))
             if self.chenni_round_blocked(e):
                 continue
+            # 三香通冥（Q15）：耐久耗尽时仍归零者，下回合开始命零；回始前已回复则免。
+            if getattr(e, "_sanxiang_exhausted_zero", False):
+                e._sanxiang_exhausted_zero = False
+                if ((e.current_hp or 0) <= 0 and e.is_alive
+                        and self._sanxiang_item(e) is None):
+                    self._check_hp_zero_death(e, bypass_hp_floor=True)
+                    effects.append({"type": "sanxiang_exhausted_death",
+                                    "target": getattr(e, "name", "")})
+                    continue
             # 窥隙法匣：成功中断法术后记下的法力只在下一回始领取，不与当次即时结算。
             # 它使用独立 pending；绝不能清理洞察状态的 _dongcha_pending。
             pending_kuixi = int(getattr(e, "_kuixi_pending_mana", 0) or 0)
@@ -1559,18 +1568,8 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 if why:
                     effects.extend(self._apply_mediocrity(target, why))
 
-                # 三香通冥（第2批Q15）：持有者回终耐久 -1，归零即毁灭（负生命不再被保住）。
-                if getattr(target, "is_alive", False):
-                    for _it in list(self.state.held_relics(target)):
-                        if _it.name == "三香通冥" and (_it.current_uses or 0) > 0:
-                            _it.current_uses -= 1
-                            effects.append({"type": "sanxiang_durability",
-                                            "target": getattr(target, "name", ""),
-                                            "relic": "三香通冥", "remaining": _it.current_uses})
-                            if _it.current_uses <= 0:
-                                self._remove_relic_instance(target, _it)
-                                if (target.current_hp or 0) <= 0:
-                                    self._check_hp_zero_death(target, bypass_hp_floor=True)
+                # 三香通冥（Q15）：额外回合同样经历回终 tick。
+                effects.extend(self._tick_sanxiang_items(target))
 
                 # 【初拥】：额外回合结算前先与施法者对齐生命/血限（同回终口径）。
                 self._sync_chuyong(target)
@@ -1733,6 +1732,8 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 continue
             # 【初拥】：持续期间每逢回终结算先与施法者对齐生命/血限，再递减。
             self._sync_chuyong(entity)
+            # 三香通冥（Q15）：[回终]耐久-1。
+            effects.extend(self._tick_sanxiang_items(entity))
             expired = entity.tick_status_effects()
             effects.extend(self._settle_daowen_status_expiry(entity, expired))
             if "熄事" in expired and entity.entity_type == "怪物":

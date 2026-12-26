@@ -1,9 +1,9 @@
 """第2批余项：濒死保护统一结算（Q13/Q15/Q16/Q17/Q18）与嗜血。
 
-现场裁定口径（细则原文缺失，用户授权现场判定，代码注释均标注
-「已由用户裁定确认无歧义」）：
+各条口径见对应执行单条目：
 - Q13 不朽之躯：[血限]增长于统一入口归零。
-- Q15 三香通冥：负生命（HP≤0）不死，回终耐久-1，归零毁灭；bypass 直判除外。
+- Q15 三香通冥：生命归零不死，回终耐久-1；耐久耗尽仍归零则下回合开始命零；
+  不阻止直接死亡（bypass 直判与迷失/崩溃旁路致死均不豁免）。
 - Q16 染血嫁衣：溢出≥2 化身一轮攻击（攻击=溢出、次数=溢出//2、得【嗜血】），
   未灭尽敌人则彻底死亡；【嗜血】造成伤害后回复等量实际伤害。
 - Q17 燃魂灯：战始声明自毁，【嗜血】至本场结束。
@@ -71,6 +71,46 @@ def test_sanxiang_no_item_dies():
     m = _monster(e)
     _hit(e, p, 20, m)
     assert not p.is_alive
+
+
+def test_sanxiang_exhausted_zero_dies_at_next_round_start():
+    e = _setup()
+    p = e.state.player
+    p.current_hp = 5
+    e.state.consumables.append(
+        Consumable(name="三香通冥", effect="", current_uses=1, max_uses=1))
+    m = _monster(e)
+    _hit(e, p, 20, m)
+    assert p.is_alive and p.current_hp == 0
+    e.combat.round_end()  # 回终耐久耗尽毁灭
+    assert p.is_alive and p.current_hp == 0, "毁灭当回终不立即命零"
+    e.combat.round_start()  # 下回合开始仍归零 → 命零
+    assert not p.is_alive
+
+
+def test_sanxiang_exhausted_but_healed_before_round_start_survives():
+    e = _setup()
+    p = e.state.player
+    p.current_hp = 5
+    e.state.consumables.append(
+        Consumable(name="三香通冥", effect="", current_uses=1, max_uses=1))
+    m = _monster(e)
+    _hit(e, p, 20, m)
+    e.combat.round_end()
+    p.heal(5)
+    e.combat.round_start()
+    assert p.is_alive and p.current_hp == 5
+
+
+def test_sanxiang_does_not_block_forced_lethal_bypass():
+    e = _setup()
+    p = e.state.player
+    e.state.consumables.append(
+        Consumable(name="三香通冥", effect="", current_uses=3, max_uses=3))
+    ctx = make_context(timing="battle", source="test", source_type="test",
+                       actor=p, target=p)
+    outcome = e.combat._settle_forced_lethal(p, ctx)
+    assert outcome == "death" and not p.is_alive, "直接死亡不被三香阻止"
 
 
 # ---- Q16 染血嫁衣 + 嗜血 ----

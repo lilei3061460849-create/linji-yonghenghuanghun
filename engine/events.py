@@ -500,7 +500,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
                     "timing": "pre_battle_event", "source": "纸人冥婚", "source_type": "event",
                     "actor": player, "target": player, "mechanic": "cost",
                     "subtype": "mutation", "amount": 3, "tags": {"event"}}, subtype="collapse")
-                # 第2批Q15/Q16/Q18：战外迷失同样先过冥婚/嫁衣/三香统一结算。
+                # 第2批Q16/Q18：战外迷失同样先过冥婚/嫁衣统一结算（直接死亡不吃三香，Q15）。
                 outcome = engine.combat._settle_forced_lethal(player, lost_ctx)
                 if outcome != "death":
                     applied.append(f"异变达阈值，触发【迷失】，但濒死保护使其存活（{outcome}）")
@@ -566,7 +566,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             applied.append("血限6")
             # 【三香通冥】由遗物改消耗品（耐久3/3）。
             engine.state.consumables.append(Consumable(
-                name="三香通冥", effect="当你处于负数生命时不会死亡，[回终]耐久-1",
+                name="三香通冥", effect="生命归零时不会死亡，[回终]耐久-1。耐久耗尽毁灭；毁灭时若仍归零，[回始]命零。此条不阻止直接死亡。",
                 current_uses=3, max_uses=3))
             applied.append("获得消耗品三香通冥（耐久3/3）")
             return {"applied": applied, "instructions": instructions}

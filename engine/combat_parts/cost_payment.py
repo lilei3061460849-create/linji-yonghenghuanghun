@@ -635,13 +635,13 @@ class CostPaymentMixin:
             # 无队友：命零。subtype 仍记为 "collapse" 以兼容死者之书既有死因分类
             # （死亡书 CAUSE_DRAFTS["collapse"] 的文案已改为"迷失"）。
             # 必须先把 hp 置 0、is_alive 翻 False，_on_entity_death 才能触发。
-            # 第2批Q15/Q16/Q18：先过冥婚/嫁衣/三香统一结算，全部不豁免才真正命零。
+            # 第2批Q16/Q18：先过冥婚/嫁衣统一结算（直接死亡不吃三香，Q15）。
             _ctx = self._lost_context(entity, parent, subtype="collapse")
             outcome = self._settle_forced_lethal(entity, _ctx)
             if outcome == "minghun":
                 return {"lost": "minghun", "entity": entity.name,
                         "note": f"{entity.name}触发【迷失】，【冥婚契约】令配对另一方承受该次死亡"}
-            if outcome in ("sanxiang", "jiayi_survived"):
+            if outcome == "jiayi_survived":
                 return {"lost": "preserved", "entity": entity.name,
                         "note": f"{entity.name}触发【迷失】，濒死保护使其存活（{outcome}）"}
             return {"lost": "death", "entity": entity.name,
@@ -711,10 +711,11 @@ class CostPaymentMixin:
                         f"触发【崩溃】：直接命零"}
 
     def _settle_forced_lethal(self, entity: Entity, ctx) -> str:
-        """迷失/崩溃等旁路强制致死的统一结算（第2批Q13/Q15/Q16/Q18）。
+        """迷失/崩溃等旁路强制致死的统一结算（第2批Q13/Q16/Q18）。
 
-        顺序与伤害致死一致：冥婚契约转接 → 染血嫁衣化身（溢出＝当前生命）→
-        三香通冥保命 → 真正命零。返回 outcome 字符串供调用方调整回执文案。
+        顺序：冥婚契约转接 → 染血嫁衣化身（溢出＝当前生命）→ 真正命零。
+        三香通冥不阻止直接死亡（Q15），旁路致死同样不豁免。
+        返回 outcome 字符串供调用方调整回执文案。
         """
         # Q18 冥婚契约：改由配对另一方承受该次死亡，本体生命保留 1 点。
         partner = self._minghun_partner(entity)
@@ -737,12 +738,6 @@ class CostPaymentMixin:
             self._force_lethal_zero(entity)
             self._on_entity_death(entity, ctx=ctx)
             return "death"
-        # Q15 三香通冥：负生命不死——旁路致死同样豁免。
-        if self._sanxiang_item(entity) is not None:
-            self._force_lethal_zero(entity)
-            entity.is_alive = True
-            entity.heal(1, cancer_excluded=True)
-            return "sanxiang"
         self._force_lethal_zero(entity)
         self._on_entity_death(entity, ctx=ctx)
         return "death"
