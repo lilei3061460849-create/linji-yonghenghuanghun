@@ -592,6 +592,34 @@ class MonsterLifeMixin:
                      "轮回者获得【无限肉块】（1/1）")
         }
 
+    def check_debt_limit(self, entity: Entity) -> Optional[dict]:
+        """第三批§6 通用负债检查：余额 < -负债上限时当场按还债口径结算。
+
+        与回终 settle_victory_paths 同口径同守卫（雕塑/增殖/已还债绑定/
+        【烬翼·熄事】压制者跳过；恰等于 -上限不触发），但挂到支付与面板
+        削减路径上即时生效，不必等回终——回终检查保留为兜底（直写余额
+        的路径仍由它捕获）。怪物转还债绑定（员工债务轨道）；轮回者/
+        [朋友]/[员工] 被吞噬离场（直接离场，不是一笔失血）。
+        """
+        if (entity is None or not entity.is_alive or entity.is_sculptured
+                or entity.is_proliferated or entity.is_debt_bound):
+            return None
+        if self.state.suppresses_special_events(entity):
+            return None
+        balance = (self.state.attribute_points if entity is self.state.player
+                   else int(getattr(entity, "attribute_points", 0) or 0))
+        limit = debt_limit_of(entity)
+        if balance >= -limit:
+            return None
+        if entity.entity_type == "怪物" and entity in self.state.enemies:
+            return self._debt_bind_monster(entity)
+        # 还债是直接吞噬/离场，不是一笔失血，也不触发失血反应。
+        object.__setattr__(entity, "current_hp", 0)
+        entity.depart_battle("还债")
+        return {"type": "debt_death", "entity": entity.name,
+                "debt": -balance, "threshold": limit,
+                "note": f"{entity.name}属性点余额{balance}跌破负债上限-{limit}，被吞噬并死亡"}
+
     def _debt_bind_monster(self, monster: Entity) -> dict:
         """还债：负债达阈值→视为员工；负债还清后离开（走独立的负债经济轨道，不受出战支援/工资/黑名单约束）"""
         monster.is_debt_bound = True

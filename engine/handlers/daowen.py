@@ -629,10 +629,17 @@ class DaowenHandlersMixin:
         if mana_error:
             return {"success": False, "error": mana_error}
 
-        # 属性点类主动道纹代价预检与支付
-        shard_error = self._pay_daowen_attribute_point_cost(actor, name, calc, x)
+        # 属性点类主动道纹代价预检与支付（第三批§6：不足可逐点指定血限/法限/负债）
+        shard_error = self._pay_daowen_attribute_point_cost(
+            actor, name, calc, x,
+            attribute_point_choices=params.get("attribute_point_choices"))
         if shard_error:
             return {"success": False, "error": shard_error}
+        # 第三批§6：支付后跌破负债上限被还债吞噬/绑定——本次发动不再继续结算。
+        if calc.get("_debt_result") and (actor.is_departed or not actor.is_alive):
+            return {"success": True,
+                    "action": f"{actor.name}支付属性点时跌破负债上限被还债吞噬",
+                    "result": {"debt_result": calc["_debt_result"], "daowen_resolved": False}}
 
         # 自定义道纹：法力以外的代价（生命/血限/法限/异变/属性点/冷却…）在占出手前支付，
         # 付不起就当次发动失败、不消耗出手（与内建道纹同一口径）。

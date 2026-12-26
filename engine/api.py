@@ -2291,12 +2291,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """
         return self.combat.silenced_by_mask(actor, calc)
 
-    def _pay_daowen_attribute_point_cost(self, actor: Entity, name: str, calc: dict, x: int) -> Optional[str]:
+    def _pay_daowen_attribute_point_cost(self, actor: Entity, name: str, calc: dict, x: int, attribute_point_choices=None) -> Optional[str]:
         """结算需要属性点支付的旧道纹代价。
 
         规则实现由 CombatEngine.pay_daowen_attribute_point_cost 统一处理。
         """
-        return self.combat.pay_daowen_attribute_point_cost(actor, name, calc, x)
+        return self.combat.pay_daowen_attribute_point_cost(actor, name, calc, x, attribute_point_choices)
 
     def _action_tidecall(self, params: dict, actor: Entity) -> dict:
         """开放地图道纹：选择自身周围X个可用格改为水流；仅鲛族可通行。"""

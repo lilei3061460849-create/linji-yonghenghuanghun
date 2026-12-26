@@ -846,6 +846,12 @@ class DamageDeathMixin:
             redemption = self.check_redemption(entity)
             if redemption:
                 result["redemption"] = redemption
+        # 第三批§6：通用负债检查挂面板削减路径——血限下调使负债上限收缩时，
+        # 既有负余额跌破新上限当场还债（不限回终结算点）。
+        if applied < 0:
+            debt_result = self.check_debt_limit(entity)
+            if debt_result:
+                result["debt_result"] = debt_result
         return result
 
     @staticmethod

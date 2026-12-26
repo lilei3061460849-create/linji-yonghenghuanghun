@@ -602,6 +602,7 @@ class SpellReactionMixin:
             "loop": any(isinstance(s, LoopStep) for s in flow.get("steps", [])),
             "max_iterations": "optional positive integer; 省略=按规则循环到不能继续",
             "round": "optional positive integer; 指定第几轮循环时才响应（省略=每轮窗口都可响应）",
+            "attribute_point_choices": "list, one token per shortfall point (血限/法限/负债); only when 属性点额度不足",
         }
 
     # ==================================================================
@@ -676,7 +677,7 @@ class SpellReactionMixin:
                 x=entry.get("x", 0),
                 target_ref=entry.get("target_ref"),
                 extra={**dict(entry.get("extra") or {}),
-                       **{key: entry[key] for key in ("status_index", "status_indices", "flow_target_ref", "tamper", "catalysis_steps", "freeze_daowen", "relic_names", "item_name", "identity", "creation_mana_limit", "cost_channel", "cost_choices", "cost_share_target_ref", "dragon_heart_use", "y", "trigger_spell_choices")
+                       **{key: entry[key] for key in ("status_index", "status_indices", "flow_target_ref", "tamper", "catalysis_steps", "freeze_daowen", "relic_names", "item_name", "identity", "creation_mana_limit", "cost_channel", "cost_choices", "cost_share_target_ref", "dragon_heart_use", "y", "trigger_spell_choices", "attribute_point_choices")
                           if key in entry}},
             ))
         return out
@@ -717,35 +718,61 @@ class SpellReactionMixin:
                     and calc.get("cost_type") not in (None, "", "消耗"))
 
     def pay_daowen_attribute_point_cost(self, actor: Entity, name: str, calc: dict,
-                              x: int) -> Optional[str]:
-        """现役道纹的属性点支付（的口径）。
+                              x: int, attribute_point_choices=None) -> Optional[str]:
+        """现役道纹的属性点支付（第三批§6 逐点选择）。
 
         - 支付[属性点]的额度 = 真属性点 + 假属性点；实际扣除**先假后真**，
-          与"失去属性点"的优先序一致。假属性点因此不再是"支付通道里不存在的钱"。
-        - [假属性点]代价仍然只能由假属性点池承担（那是它自己的资源类型）。
+          与"失去属性点"优先序一致。假属性点因此不再是"支付通道里不存在的钱"。
+        - [假属性点]代价仍然只能由假属性点池承担（那是它自己的资源类型），
+          不足不可转面板/负债。
         - 两种代价同时存在时先付[假属性点]，再付[属性点]（属性点池会吃掉剩余假属性点），
           并在任何扣款之前做完合计校验，避免"付了一半再报错"。
+        - 第三批§6：额度不足部分可经 ``attribute_point_choices`` 逐点指定去向——
+          长度须恰等于缺口，每点一令牌：``"血限"`` 扣血限面板1点、``"法限"``
+          扣法限面板1点、``"负债"`` 记负债（真属性点余额-1）。额度足够时
+          不得提交该参数；缺口、令牌或面板余量不合法时整笔拒绝、零扣费。
+          结算后跑通用负债检查（check_debt_limit），触发时结果写入
+          ``calc["_debt_result"]``，由调用方据此中断本步/本次发动。
         """
         real_need = int(calc.get("cost_real_attribute_points", 0) or 0)
         fake_need = int(calc.get("cost_fake_attribute_points", 0) or 0)
         # 【买命】等走通用【属性点】口径（cost_attribute_points）：额度＝真＋假、先扣假。
         universal_need = int(calc.get("cost_attribute_points", 0) or 0)
         if real_need <= 0 and fake_need <= 0 and universal_need <= 0:
+            if attribute_point_choices:
+                return "本次发动没有属性点代价，不得提交attribute_point_choices"
             return None
-        fake_avail = max(0, int(getattr(self.state if actor is self.state.player else actor,
-                                        "fake_attribute_points", 0) or 0))
-        real_avail = max(0, int(getattr(self.state if actor is self.state.player else actor,
-                                        "attribute_points", 0) or 0))
+        pool = self.state if actor is self.state.player else actor
+        fake_avail = max(0, int(getattr(pool, "fake_attribute_points", 0) or 0))
+        real_avail = max(0, int(getattr(pool, "attribute_points", 0) or 0))
         if fake_need > fake_avail:
             return (f"{actor.name}无法完整承担假属性点{fake_need}"
                     f"（可支付{fake_avail}）")
         shard_capacity = max(0, fake_avail - fake_need) + real_avail
-        if real_need + universal_need > shard_capacity:
-            need_total = real_need + universal_need
-            return (f"{actor.name}无法完整承担属性点{need_total}"
-                    f"（可支付{shard_capacity}：真属性点{real_avail}＋假属性点"
-                    f"{max(0, fake_avail - fake_need)}）")
-        for resource, need in (("假属性点", fake_need), ("属性点", real_need + universal_need)):
+        need_total = real_need + universal_need
+        shortfall = need_total - shard_capacity
+        allocation = {"血限": 0, "法限": 0, "负债": 0}
+        if shortfall > 0:
+            if (not isinstance(attribute_point_choices, (list, tuple))
+                    or len(attribute_point_choices) != shortfall
+                    or any(choice not in allocation
+                           for choice in attribute_point_choices)):
+                return (f"{actor.name}无法完整承担属性点{need_total}"
+                        f"（可支付{shard_capacity}：真属性点{real_avail}＋假属性点"
+                        f"{max(0, fake_avail - fake_need)}）；不足{shortfall}点须经"
+                        f"attribute_point_choices逐点指定去向（血限/法限/负债）")
+            for choice in attribute_point_choices:
+                allocation[choice] += 1
+            if allocation["血限"] > int(getattr(actor, "blood_limit", 0) or 0):
+                return (f"{actor.name}血限面板不足以承担逐点选择的"
+                        f"{allocation['血限']}点血限扣减")
+            if allocation["法限"] > int(getattr(actor, "mana_limit", 0) or 0):
+                return (f"{actor.name}法限面板不足以承担逐点选择的"
+                        f"{allocation['法限']}点法限扣减")
+        elif attribute_point_choices:
+            return "属性点额度足够时不得提交attribute_point_choices逐点选择"
+        pool_pay = min(need_total, shard_capacity)
+        for resource, need in (("假属性点", fake_need), ("属性点", pool_pay)):
             if need <= 0:
                 continue
             try:
@@ -756,6 +783,27 @@ class SpellReactionMixin:
                          "target": actor, "tags": {"active_payment"}})
             except ValueError as exc:
                 return str(exc)
+        if shortfall > 0:
+            # 两池已扣至可用量见底；逐点去向依次结算（面板扣减走数值支付原语，
+            # 负债直接记入真属性点余额），最后跑通用负债检查。
+            shortfall_ctx = make_context(
+                timing="monster_action" if actor.entity_type == "怪物" else "player_action",
+                source=name, source_type="daowen", actor=actor, target=actor,
+                owner=actor, mechanic="cost", subtype="attribute_point_shortfall",
+                amount=shortfall, tags={"active_payment"})
+            _part_debt = None
+            if allocation["血限"]:
+                _part = self._apply_numeric_cost_part(actor, "血限", allocation["血限"], shortfall_ctx)
+                _part_debt = _part_debt or _part.get("debt_result")
+            if allocation["法限"]:
+                _part = self._apply_numeric_cost_part(actor, "法限", allocation["法限"], shortfall_ctx)
+                _part_debt = _part_debt or _part.get("debt_result")
+            if allocation["负债"]:
+                pool.attribute_points = int(getattr(pool, "attribute_points", 0) or 0) - allocation["负债"]
+            # 面板扣减步可能已先触发（此时主体已离场，复查返回 None）——两者取一。
+            debt_result = _part_debt or self.check_debt_limit(actor)
+            if debt_result:
+                calc["_debt_result"] = debt_result
         if universal_need > 0:
             # 通用【属性点】口径已在法术前置里付清，效果层不得再扣一次。
             calc["_attribute_points_prepaid"] = True
@@ -1134,12 +1182,24 @@ class SpellReactionMixin:
                 selection_results=list(selection_results), iteration=iteration)
 
         # --- 属性点代价（衍生【买命】真属性点／【买命】假属性点独立通道） ---
-        shard_error = self.pay_daowen_attribute_point_cost(caster, daowen, calc, x)
+        shard_error = self.pay_daowen_attribute_point_cost(
+            caster, daowen, calc, x,
+            attribute_point_choices=entry_dict.get("attribute_point_choices"))
         if shard_error:
             return StepResult(
                 status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
                 target_ref=target_ref, target_name=target.name, cost_paid=cost_paid,
                 reason=InterruptReason.SHARDS_INSUFFICIENT, detail=shard_error,
+                trigger_spell_logs=trigger_logs, selection_result=selection_result,
+                selection_results=list(selection_results), iteration=iteration)
+        # 第三批§6：逐点负债/面板扣减后跌破负债上限被还债吞噬——支付已结算，
+        # 本步效果不再执行（施法者已离场/被绑定）。
+        if calc.get("_debt_result") and (caster.is_departed or not caster.is_alive):
+            return StepResult(
+                status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
+                target_ref=target_ref, target_name=target.name, cost_paid=cost_paid,
+                reason=InterruptReason.CASTER_UNAVAILABLE,
+                detail=f"{caster.name}支付属性点时跌破负债上限被还债吞噬，本步中断",
                 trigger_spell_logs=trigger_logs, selection_result=selection_result,
                 selection_results=list(selection_results), iteration=iteration)
 
@@ -1790,7 +1850,7 @@ class SpellReactionMixin:
                 target_ref=entry.get("target_ref") if is_any else None,
                 # 每一步都是一次"发动道纹"：敌方「目标发动道纹前」反应的逐步提交
                 extra={"trigger_spell_choices": entry.get("trigger_spell_choices", {}),
-                       **{key: entry[key] for key in ("status_index", "status_indices", "flow_target_ref", "tamper", "catalysis_steps", "freeze_daowen", "relic_names", "item_name", "identity", "creation_mana_limit", "cost_channel", "cost_choices", "cost_share_target_ref", "dragon_heart_use", "y")
+                       **{key: entry[key] for key in ("status_index", "status_indices", "flow_target_ref", "tamper", "catalysis_steps", "freeze_daowen", "relic_names", "item_name", "identity", "creation_mana_limit", "cost_channel", "cost_choices", "cost_share_target_ref", "dragon_heart_use", "y", "attribute_point_choices")
                           if key in entry}},
             ))
 

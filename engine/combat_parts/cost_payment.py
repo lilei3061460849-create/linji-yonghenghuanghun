@@ -531,6 +531,12 @@ class CostPaymentMixin:
             redemption = self.check_redemption(payer)
             if redemption:
                 result["redemption"] = redemption
+        # 第三批§6：通用负债检查挂支付路径——面板削减（血限/法限）使上限收缩、
+        # 或属性点支付加深负债时，余额跌破上限当场还债，不等回终结算点。
+        if cost_type in {"血限", "法限", "属性点", "假属性点"}:
+            debt_result = self.check_debt_limit(payer)
+            if debt_result:
+                result["debt_result"] = debt_result
         return result
 
     def settle_battle_start_exhaust(self) -> list[dict]:
