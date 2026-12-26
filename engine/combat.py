@@ -1463,6 +1463,9 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         # 同样可以发动道纹（spawned_round 仅作出生回合记录）。
         delayed = list(getattr(self.state, "delayed_monster_reentries", []) or [])
         due = [entry for entry in delayed if entry.get("return_round", 0) <= self.state.current_round]
+        # 第三批§2：同时进场按先手——同窗口到期的回场条目按先手三项
+        # （法限→血限→当前生命）降序进场；全平保持队列序（稳定排序）。
+        due.sort(key=lambda entry: self._duel_priority_key_of(entry["monster"]), reverse=True)
         if due:
             for entry in due:
                 monster = entry["monster"]
@@ -1490,11 +1493,17 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             from .monsters import make_monster_entity
             due = [entry for entry in queue
                    if int(entry.get("arrive_round", 1)) <= self.state.current_round]
+            # 第三批§2：同波增援同时进场按先手三项降序（全平保持队列序）；
+            # 先建实体、排序后再逐只移除出队与append，queued_left 递减口径不变。
+            _due_monsters = []
             for monster_def in due:
-                self.state.monster_reinforcements.remove(monster_def)
                 m = make_monster_entity(monster_def)
                 m.spawned_round = self.state.current_round
                 self.init_monster_attribute_points(m)
+                _due_monsters.append((monster_def, m))
+            _due_monsters.sort(key=lambda pair: self._duel_priority_key_of(pair[1]), reverse=True)
+            for monster_def, m in _due_monsters:
+                self.state.monster_reinforcements.remove(monster_def)
                 self.state.enemies.append(m)
                 effects.append({"type": "wave_spawn", "entity": m.name,
                                 "round": self.state.current_round,
