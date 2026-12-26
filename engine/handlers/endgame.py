@@ -107,8 +107,6 @@ class EndgameHandlersMixin:
                 history.append(name)
             self.state.first_embrace_history = history
             if name == "不朽之躯":
-                # 第2批Q13：获得时[血限]减半；此后[血限]无法增加（统一入口封口）。
-                # 已由用户裁定确认无歧义
                 player.blood_limit = math.ceil(player.blood_limit / 2)
                 # 2026-10-14：【猩红果实】持有者豁免血限压顶（生命可超血限）。
                 if not self.state.hp_overflow_exempt(player):
@@ -405,7 +403,7 @@ class EndgameHandlersMixin:
 
     # 乱葬岗「亡者的执念」三选一法器（副本/乱葬岗.md）。
     # 第2批Q16/Q17 已裁定转正：正式接入 TERMINAL_ARTIFACTS["乱葬岗"] 发放；
-    # 本元组保留仅供名册兼容引用。已由用户裁定确认无歧义
+    # 本元组保留仅供名册兼容引用。
     DRAFT_ARTIFACTS = ("染血嫁衣", "燃魂灯", BANNER_NAME)
 
 

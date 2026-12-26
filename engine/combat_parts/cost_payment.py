@@ -636,7 +636,6 @@ class CostPaymentMixin:
             # （死亡书 CAUSE_DRAFTS["collapse"] 的文案已改为"迷失"）。
             # 必须先把 hp 置 0、is_alive 翻 False，_on_entity_death 才能触发。
             # 第2批Q15/Q16/Q18：先过冥婚/嫁衣/三香统一结算，全部不豁免才真正命零。
-            # 已由用户裁定确认无歧义
             _ctx = self._lost_context(entity, parent, subtype="collapse")
             outcome = self._settle_forced_lethal(entity, _ctx)
             if outcome == "minghun":
@@ -702,7 +701,6 @@ class CostPaymentMixin:
             return {"collapsed": False, "entity": entity.name, "suppressed": True,
                     "note": f"{entity.name}受到【熄事】保护，本次不触发【崩溃】"}
         # 与迷失无队友命零同一置零口径（共用 _settle_forced_lethal，本批起含濒死保护）。
-        # 已由用户裁定确认无歧义
         _ctx = self._lost_context(entity, parent, subtype="collapse", source="崩溃")
         outcome = self._settle_forced_lethal(entity, _ctx)
         if outcome != "death":
@@ -717,7 +715,6 @@ class CostPaymentMixin:
 
         顺序与伤害致死一致：冥婚契约转接 → 染血嫁衣化身（溢出＝当前生命）→
         三香通冥保命 → 真正命零。返回 outcome 字符串供调用方调整回执文案。
-        已由用户裁定确认无歧义
         """
         # Q18 冥婚契约：改由配对另一方承受该次死亡，本体生命保留 1 点。
         partner = self._minghun_partner(entity)

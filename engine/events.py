@@ -504,7 +504,6 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
                     "actor": player, "target": player, "mechanic": "cost",
                     "subtype": "mutation", "amount": 3, "tags": {"event"}}, subtype="collapse")
                 # 第2批Q15/Q16/Q18：战外迷失同样先过冥婚/嫁衣/三香统一结算。
-                # 已由用户裁定确认无歧义
                 outcome = engine.combat._settle_forced_lethal(player, lost_ctx)
                 if outcome != "death":
                     applied.append(f"异变达阈值，触发【迷失】，但濒死保护使其存活（{outcome}）")

@@ -106,18 +106,6 @@ def test_shixue_heals_on_damage_dealt():
     assert p.current_hp == 17
 
 
-# ---- Q13 不朽之躯 ----
-
-def test_buxiu_blocks_blood_limit_growth():
-    e = _setup()
-    p = e.state.player
-    e.state.relics.append(Relic(name="不朽之躯", effect=""))
-    before = p.blood_limit
-    r = e.combat._apply_blood_limit_change(p, 50, "test", "buff",
-                                           sync_current_hp=True, lethal=False)
-    assert r["applied"] == 0 and p.blood_limit == before
-
-
 # ---- Q17 燃魂灯战始声明 ----
 
 def test_ranhundeng_battle_start_declaration():

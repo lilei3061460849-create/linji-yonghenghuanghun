@@ -2605,7 +2605,6 @@ class GameState:
     # 共心环：本场战斗选定的可共享龙心类型（空=未选定/未持有共心环）
     shared_dragon_heart_type: str = ""
     # 冥婚契约（第2批Q18）：本场配对 {runtime_id: partner_runtime_id}，每场战始重建。
-    # 已由用户裁定确认无歧义
     minghun_pairs: dict = field(default_factory=dict)
     # 负岳碑：预先声明保护的稳定实体引用（friend:index / employee:index）。
     fuyuebei_declared: list[str] = field(default_factory=list)

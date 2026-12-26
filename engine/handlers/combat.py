@@ -503,10 +503,10 @@ class CombatHandlersMixin:
         result["restart"] = True
         return result
 
-    # ---- 第2批Q17/Q18 战始声明（已由用户裁定确认无歧义）----
+    # ---- 第2批Q17/Q18 战始声明----
 
     def _map_declaration(self, ref, entity):
-        """把声明引用（friend:N / employee:N / runtime_id / 对象）解析到当前参战者。已由用户裁定确认无歧义"""
+        """把声明引用（friend:N / employee:N / runtime_id / 对象）解析到当前参战者。"""
         if ref is None:
             return None
         if hasattr(ref, "runtime_id"):
@@ -529,7 +529,7 @@ class CombatHandlersMixin:
 
     def _declare_ranhun_deng(self, relic_choices) -> list:
         """燃魂灯（Q17）：声明后本场燃魂灯自毁，持有者【嗜血】至本场结束。
-        已由用户裁定确认无歧义"""
+        """
         from ..models import StatusEffect
         logs = []
         choices = relic_choices if isinstance(relic_choices, dict) else {}
@@ -564,7 +564,7 @@ class CombatHandlersMixin:
 
     def _declare_minghun_contract(self, relic_choices) -> list:
         """冥婚契约（Q18）：声明双方缔结本场配对；每场战始重建配对表（未声明即清空）。
-        已由用户裁定确认无歧义"""
+        """
         logs = []
         choices = relic_choices if isinstance(relic_choices, dict) else {}
         decl = choices.get("冥婚契约")
@@ -592,7 +592,7 @@ class CombatHandlersMixin:
                         or getattr(b, "is_departed", False)):
                     logs.append({"type": "minghun", "error": f"配对双方须存活且在场：{pair!r}"})
                     continue
-                # 至少一方须持有【冥婚契约】（第2批Q18）。已由用户裁定确认无歧义
+                # 至少一方须持有【冥婚契约】（第2批Q18）。
                 if not (self.combat._holds_named_item(a, "冥婚契约")
                         or self.combat._holds_named_item(b, "冥婚契约")):
                     logs.append({"type": "minghun", "error": f"配对至少一方须持有冥婚契约：{pair!r}"})
@@ -865,12 +865,10 @@ class CombatHandlersMixin:
 
         # 燃魂灯（第2批Q17）：战始声明——声明后本场燃魂灯自毁（耐久归零移除），
         # 持有者【嗜血】至本场结束（烬翼熄事同源的长效状态标记，战始清空）。
-        # 已由用户裁定确认无歧义
         ran_hun_logs = self._declare_ranhun_deng(relic_choices)
         if ran_hun_logs:
             spell_logs = list(spell_logs or []) + ran_hun_logs
         # 冥婚契约（第2批Q18）：战始声明双方缔结本场配对（任意一方触发致死特殊事件改由另一方承受）。
-        # 已由用户裁定确认无歧义
         minghun_logs = self._declare_minghun_contract(relic_choices)
         if minghun_logs:
             spell_logs = list(spell_logs or []) + minghun_logs

@@ -1562,7 +1562,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                     effects.extend(self._apply_mediocrity(target, why))
 
                 # 三香通冥（第2批Q15）：持有者回终耐久 -1，归零即毁灭（负生命不再被保住）。
-                # 已由用户裁定确认无歧义
                 if getattr(target, "is_alive", False):
                     for _it in list(self.state.held_relics(target)):
                         if _it.name == "三香通冥" and (_it.current_uses or 0) > 0:

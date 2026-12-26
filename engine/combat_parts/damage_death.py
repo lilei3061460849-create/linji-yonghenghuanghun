@@ -369,7 +369,7 @@ class DamageDeathMixin:
                 target, lost, damage_ctx, subtype="damage_copy",
                 tags_extra={"posui"})
             if target.current_hp <= 0:
-                # 染血嫁衣（第2批Q16）：复制伤害的致死溢出同样登记（已由用户裁定确认无歧义）。
+                # 染血嫁衣（第2批Q16）：复制伤害的致死溢出同样登记。
                 target._pending_lethal_overflow = max(0, int(amount) - int(hp_before))
             died = (self._check_hp_zero_death(target, ctx=damage_ctx)
                     if target.current_hp <= 0 else False)
@@ -540,11 +540,10 @@ class DamageDeathMixin:
                    cause=dormant_ctx.subtype)
         return True
 
-    # ---- 第2批Q15/Q16/Q18 濒死保护助手（已由用户裁定确认无歧义）----
+    # ---- 第2批Q15/Q16/Q18 濒死保护助手----
 
     def _holds_named_item(self, entity, name: str) -> bool:
         # 遗物/消耗品走统一枚举；终音法器（染血嫁衣/燃魂灯）走法器登记名册。
-        # 已由用户裁定确认无歧义
         if any(it.name == name for it in self.state.held_relics(entity)):
             return True
         if entity is self.state.player:
@@ -556,7 +555,7 @@ class DamageDeathMixin:
         return False
 
     def _sanxiang_item(self, entity):
-        """三香通冥（Q15）：持有且耐久>0 才生效。已由用户裁定确认无歧义"""
+        """三香通冥（Q15）：持有且耐久>0 才生效。"""
         for it in self.state.held_relics(entity):
             if it.name == "三香通冥" and (getattr(it, "current_uses", 0) or 0) > 0:
                 return it
@@ -564,7 +563,7 @@ class DamageDeathMixin:
 
     def _minghun_partner(self, entity):
         """冥婚契约（Q18）：返回本场配对另一方（须存活且未离场），无配对返回 None。
-        已由用户裁定确认无歧义"""
+        """
         pairs = getattr(self.state, "minghun_pairs", {}) or {}
         pid = pairs.get(getattr(entity, "runtime_id", ""))
         if not pid:
@@ -578,7 +577,7 @@ class DamageDeathMixin:
 
     def _minghun_transfer_kill(self, partner, ctx) -> None:
         """冥婚转接致死（Q18）：承受方直接命零（_force_lethal_zero + _on_entity_death），
-        不触发承受方自身三香/嫁衣等保护连环。已由用户裁定确认无歧义"""
+        不触发承受方自身三香/嫁衣等保护连环。"""
         tctx = make_context(
             timing=getattr(ctx, "timing", "") or self._current_context_timing(),
             source=getattr(ctx, "source", "") or "冥婚契约",
@@ -594,10 +593,9 @@ class DamageDeathMixin:
     def _resolve_jiayi_transform(self, entity, overflow: int) -> bool:
         """染血嫁衣（Q16）：化身嫁衣鬼——攻击=溢出致死伤、攻击次数=溢出伤//2、获得【嗜血】，
         立即发动一轮攻击；击灭全部敌人则存活（生命置1），否则返回 False 由调用方判死。
-        已由用户裁定确认无歧义"""
+        """
         from ..models import StatusEffect
         # 模型层可能已先翻 is_alive=False，化身期间视同存活（失败则由统一入口正式判死）。
-        # 已由用户裁定确认无歧义
         entity.is_alive = True
         entity._jiayi_transformed = True
         if not entity.has_status("嗜血"):
@@ -670,7 +668,7 @@ class DamageDeathMixin:
         # 已经走过统一死亡管线（含 Entity.take_damage 先翻了 is_alive 的情况）就不重复触发。
         if getattr(entity, "_death_triggers_emitted", False):
             return False
-        # ---- 第2批Q15/Q16/Q18：濒死保护统一挂在本入口（已由用户裁定确认无歧义）----
+        # ---- 第2批Q15/Q16/Q18：濒死保护统一挂在本入口----
         # 致死溢出量由伤害管线在致死瞬间登记（_pending_lethal_overflow），读后即清。
         _overflow = int(getattr(entity, "_pending_lethal_overflow", 0) or 0)
         entity._pending_lethal_overflow = 0
@@ -791,11 +789,6 @@ class DamageDeathMixin:
         应传 ``sync_current_hp=False``，避免把绝对值对齐误算成增益。
         """
         parent = normalize_context(ctx)
-        # 不朽之躯（第2批Q13）：[血限]无法增加——规则性增长（sync_current_hp=True）一律归零，
-        # 封口于统一入口，覆盖设定型面板/动词等全部增长路径；快照同步与到期还原
-        # （sync_current_hp=False）不受影响。已由用户裁定确认无歧义
-        if delta > 0 and sync_current_hp and self.state.side_has(entity, "不朽之躯"):
-            return {"applied": 0, "ctx": None, "died": False, "blocked_by": "不朽之躯"}
         hp_before = entity.current_hp
         applied = self._battle_delta(entity, "blood_limit", delta, source, polarity)
         if applied > 0 and sync_current_hp:
@@ -1342,7 +1335,7 @@ class DamageDeathMixin:
                                - detail.get("hp_after", target.current_hp))
         detail["actual_life_loss"] = actual_life_loss
         # 染血嫁衣（第2批Q16）：致死瞬间登记溢出伤（实际伤害超出致死前生命的部分），
-        # 供统一命零入口化身结算消费。已由用户裁定确认无歧义
+        # 供统一命零入口化身结算消费。
         if target.current_hp <= 0 and actual > 0:
             target._pending_lethal_overflow = max(
                 0, int(actual) - int(detail.get("hp_before", target.current_hp) or 0))
@@ -1386,7 +1379,6 @@ class DamageDeathMixin:
         # 触发口径＝这份伤害的 actor 就是被打者本人（自己对自己造成的伤害），
         # 或显式带 self_damage 标签；反噬等他人造成的直接失血不触发。
         # 第2批：代价支付不是伤害，不触发（防「付生命代价→回10」循环）。
-        # 已由用户裁定确认无歧义
         if (actual > 0 and damage_type != "代价" and self._relic_active(target, "增生药剂")
                 and (damage_ctx.actor is target or "self_damage" in set(damage_ctx.tags or ()))):
             zs_ctx = make_context(
@@ -1399,7 +1391,6 @@ class DamageDeathMixin:
             detail["zengsheng_heal"] = {"relic": "增生药剂", "amount": 10,
                                         "actual": zh.get("actual_heal"), "ctx": zh.get("heal_ctx")}
         # 嗜血（第2批Q16 染血嫁衣形态）：造成伤害后回复等量实际伤害（直接失血/代价不触发）。
-        # 已由用户裁定确认无歧义
         if (actual > 0 and damage_type != "代价" and source is not None
                 and source is not target and source.is_alive
                 and source.has_status("嗜血")):
@@ -1424,7 +1415,6 @@ class DamageDeathMixin:
         if hp_loss_ctx:
             detail["hp_loss_ctx"] = hp_loss_ctx
         # 三香/嫁衣在统一入口保命（HP≤0 但 is_alive）时，同步 died 口径。
-        # 已由用户裁定确认无歧义
         if detail.get("died") and target.is_alive:
             detail["died"] = False
         self._emit(
