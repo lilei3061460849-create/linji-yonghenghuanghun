@@ -332,7 +332,7 @@ engine.remove_personality(entity)       # 手工清除（幂等）
 | `prepare_attack` / `resolve_attack` | 两阶段攻击：逐击绑定目标、分配伤害并处理合法的法术反应；闪避／招架不属于提交字段 |
 | `consume_item` | 使用消耗品 |
 | `declare_wish` | 声明许愿：轮回者向"某人"祈求（消耗1出手） |
-| `declare_evolution` | 旧怪物进化借用接口；尚未同步原初的目标随机X种新定义 |
+| `declare_evolution` | 怪物进化：发动【原初X】（支付异变5X，借[目标]身上自身未拥有的随机X种道纹） |
 | `round_start` | 回始结算 |
 | `round_end` | 回终结算 |
 | `battle_start` | 战始（配方式出怪：N=随机(1,上界), S=随机(1,N), 增援 R_i/T_i 随机；上界一阶=max(1,战斗场数-3)、二阶及以上=12；从当前副本池随机抽取允许重复；战斗背景纯叙事不做机制化；无尽模式出怪池=所有副本合并、面板按轮次递增） |

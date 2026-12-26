@@ -304,7 +304,7 @@ def test_no_shouyedeng_means_no_round_start_bonus():
 # ========================================================================
 
 def test_borrowed_shaifa_fires_in_monster_phase():
-    """正常路径：困境怪借杀伐2后，怪物回合按 X²=4 打向轮回者。"""
+    """正常路径：困境怪借到轮回者的杀伐2后，怪物回合按 X²=4 打向轮回者。"""
     engine = _engine("evo_happy")
     engine.execute_action("battle_start", {})
     # 2026-09-16：怪物[法力]即[攻击力]。杀伐2 需 2 点法力，故给足 2 点——
@@ -313,8 +313,13 @@ def test_borrowed_shaifa_fires_in_monster_phase():
                        mana_limit=2, current_mana=2)
     _put_enemy(engine, monster)
     _advance_to_active_round(engine)
+    # 原初随机借1种：把轮回者道纹池收窄为仅杀伐2，保证借到杀伐且值抄为2
+    engine.state.player.dao_wen.clear()
+    engine.state.player.dao_wen["杀伐"] = DaoWenInstance(
+        dao_wen=DaoWen(name="杀伐", formula="", cost_type="消耗", cost_formula="X",
+                       effect_formula=""), x_value=2)
     ev = engine.execute_action("declare_evolution", {
-        "monster": "困境怪", "daowen": "杀伐", "x": 2,
+        "monster": "困境怪", "x": 1,
     })
     assert ev["success"], ev
     assert "原初借用" in monster.dao_wen["杀伐"].dao_wen.tags
@@ -342,8 +347,12 @@ def test_borrowed_shaifa_x1_deals_two():
                        mana_limit=1, current_mana=1)
     _put_enemy(engine, monster)
     _advance_to_active_round(engine)
+    engine.state.player.dao_wen.clear()
+    engine.state.player.dao_wen["杀伐"] = DaoWenInstance(
+        dao_wen=DaoWen(name="杀伐", formula="", cost_type="消耗", cost_formula="X",
+                       effect_formula=""), x_value=1)
     assert engine.execute_action("declare_evolution", {
-        "monster": "困境怪", "daowen": "杀伐", "x": 1,
+        "monster": "困境怪", "x": 1,
     })["success"]
     _advance_to_active_round(engine)
     hp_before = engine.state.player.current_hp

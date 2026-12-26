@@ -34,7 +34,7 @@ class CombatHandlersMixin:
 
     @ACTION_REGISTRY.action("declare_evolution", group="combat")
     def _action_declare_evolution(self, params: dict) -> dict:
-        """怪物进化：发动【原初X】借用原始怪物道纹（引擎直接结算，无需DM中断）"""
+        """怪物进化：发动【原初X】支付异变5X，借目标自身未拥有的随机X种道纹（引擎直接结算）"""
         monster_name = params.get("monster", "")
         # 同名重复抽 + 封印尸体仍留在 state.enemies：必须跳过已命零/已移出的，
         # 否则会命中第一具尸体并报「已命零」，活着的同名困境怪永远进化不了。
@@ -44,13 +44,28 @@ class CombatHandlersMixin:
         if not monster:
             return {"success": False, "error": f"找不到存活的怪物: {monster_name}"}
 
-        daowen_name = params.get("daowen", "")
+        if params.get("daowen"):
+            return {"success": False,
+                    "error": "原初X不再指定单种道纹：提交 x 与可选 target_ref/target，"
+                             "引擎随机借用目标自身未拥有的X种"}
         try:
             x = int(params.get("x", 1))
         except (TypeError, ValueError):
             return {"success": False, "error": "X必须为整数"}
+        target = None
+        refs = self.combat._combat_entity_refs()
+        if params.get("target_ref"):
+            target = refs.get(params["target_ref"])
+            if target is None:
+                return {"success": False, "error": f"找不到目标引用: {params['target_ref']}"}
+        elif params.get("target"):
+            matches = [e for e in refs.values() if e.name == params["target"]]
+            if len(matches) != 1:
+                return {"success": False,
+                        "error": f"目标名须唯一命中在场角色: {params['target']}"}
+            target = matches[0]
 
-        return self.combat.execute_evolution(monster, daowen_name, x)
+        return self.combat.execute_evolution(monster, x, target)
 
     @ACTION_REGISTRY.action("prepare_monster_phase", group="combat")
     def _action_prepare_monster_phase(self, params: dict) -> dict:

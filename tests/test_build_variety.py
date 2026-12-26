@@ -230,20 +230,24 @@ def _plight_engine(player_daowen=("杀伐", "庇护", "聚能")):
 
 
 def test_evolution_borrows_from_player_daowen():
-    """正常路径：进化只能借用轮回者当前持有的道纹"""
-    # 2026-11-01：怪物出生自带【透支】，不能再借自己已持有的道纹；改用【怜悯】取样。
+    """正常路径：原初X随机借轮回者身上自身未拥有的X种道纹，X值抄目标"""
     e, m = _plight_engine(("杀伐", "庇护", "怜悯"))
-    r = e.execute_action("declare_evolution", {"monster": "困境怪", "daowen": "怜悯", "x": 1})
+    r = e.execute_action("declare_evolution", {"monster": "困境怪", "x": 1})
     assert r["success"], r.get("error")
-    assert "怜悯" in m.dao_wen, "应借用到轮回者的【怜悯】"
+    assert len(r["borrowed"]) == 1, "原初1应借1种"
+    name = r["borrowed"][0]["name"]
+    assert name in m.dao_wen and name in e.state.player.dao_wen, "应借到轮回者持有的道纹"
+    assert m.dao_wen[name].x_value == e.state.player.dao_wen[name].x_value, "借用X值应抄目标"
 
 
-def test_evolution_rejects_daowen_player_lacks():
-    """错误输入：轮回者没有的道纹不可被借用"""
+def test_evolution_rejects_when_pool_too_small():
+    """错误输入：目标身上自身未拥有的道纹不足X种时拒绝（不扣异变）"""
     e, m = _plight_engine(("杀伐",))
-    r = e.execute_action("declare_evolution", {"monster": "困境怪", "daowen": "自愈", "x": 1})
+    e.state.player.dao_wen = {k: v for k, v in e.state.player.dao_wen.items()
+                               if k in m.dao_wen or k == "杀伐"}
+    r = e.execute_action("declare_evolution", {"monster": "困境怪", "x": 2})
     assert not r["success"]
-    assert "不在轮回者当前持有的道纹中" in r["error"]
+    assert "不足" in r["error"] and m.mutation_count == 0
 
 
 def test_evolution_pool_tracks_player_build():
@@ -264,9 +268,9 @@ def test_evolution_pool_tracks_player_build():
 
 def test_evolution_still_costs_mutation():
     """边界：改动不得绕过原有代价（异变5X）与每场一次限制"""
-    e, m = _plight_engine(("脆弱",))
-    r = e.execute_action("declare_evolution", {"monster": "困境怪", "daowen": "脆弱", "x": 2})
+    e, m = _plight_engine(("脆弱", "庇护"))
+    r = e.execute_action("declare_evolution", {"monster": "困境怪", "x": 2})
     assert r["success"]
     assert m.mutation_count == 10, "异变代价应为5X=10"
-    r2 = e.execute_action("declare_evolution", {"monster": "困境怪", "daowen": "脆弱", "x": 1})
+    r2 = e.execute_action("declare_evolution", {"monster": "困境怪", "x": 1})
     assert not r2["success"], "每场战斗限一次"

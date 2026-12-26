@@ -525,7 +525,7 @@ def test_evolution_mutation_cost_checks_before_borrowing(monkeypatch):
     e.state.player.dao_wen["加害"] = DaoWenInstance(
         DaoWen(name="加害", formula="", cost_type="消耗", cost_formula="X", effect_formula=""))
     monkeypatch.setattr(e.combat, "check_monster_difficulty", lambda _: {"signals": []})
-    outcome = e.combat.execute_evolution(m, "加害", 1)
+    outcome = e.combat.execute_evolution(m, 1)
     assert outcome["success"] and outcome["interrupted_by_redemption"]
     assert m.mutation_count == 45 and m.departure_reason == "救赎"
     assert "加害" not in m.dao_wen and id(m) in e.combat._monster_evolved

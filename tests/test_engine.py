@@ -885,20 +885,23 @@ def test_evolution_yuanchu():
                                effect_formula="", is_monster_original=True), x_value=x)
         return m
 
-    # ---- 1. 正常路径：困境怪物发动原初2借用【必中2】 ----
+    # ---- 1. 正常路径：困境怪物发动原初2随机借2种轮回者道纹（值抄目标） ----
     engine = mk_engine()
     m = mk_plight_monster(dw=[("全力", 2)])   # 2026-10-03：【狂暴】删除，改用同为原始怪物道纹的【全力】
     engine.state.enemies.append(m)
-    r = engine.execute_action("declare_evolution", {"monster": "困境怪", "daowen": "必中", "x": 2})
+    r = engine.execute_action("declare_evolution", {"monster": "困境怪", "x": 2})
     assert r["success"], f"正常进化应成功: {r}"
     assert m.mutation_count == 10, f"门票异变应为5×2=10，实{m.mutation_count}"
-    assert "必中" in m.dao_wen and m.dao_wen["必中"].x_value == 2, "应借用【必中2】"
-    assert "原初借用" in m.dao_wen["必中"].dao_wen.tags, "借用道纹应有原初借用标记"
+    assert len(r["borrowed"]) == 2, "原初2应借2种"
+    for b in r["borrowed"]:
+        assert b["name"] in m.dao_wen and b["name"] != "全力", "借用须为自身未拥有的道纹"
+        assert "原初借用" in m.dao_wen[b["name"]].dao_wen.tags, "借用道纹应有原初借用标记"
+        assert m.dao_wen[b["name"]].x_value == engine.state.player.dao_wen[b["name"]].x_value, "借用X应抄目标现值"
     assert r["collapsed"] is False, "10层不应迷失"
-    print(f"  ✓ 困境怪发动【原初2】：异变+10（当前{m.mutation_count}层），借用【必中2】至战终")
+    print(f"  ✓ 困境怪发动【原初2】：异变+10（当前{m.mutation_count}层），借用{[b['name'] for b in r['borrowed']]}至战终")
 
     # ---- 2. 边界：同场第二次进化 → 拒绝 ----
-    r2 = engine.execute_action("declare_evolution", {"monster": "困境怪", "daowen": "变形", "x": 1})
+    r2 = engine.execute_action("declare_evolution", {"monster": "困境怪", "x": 1})
     assert not r2["success"] and "限一次" in r2["error"], f"同场二次进化应被拒绝: {r2}"
     assert m.mutation_count == 10, "被拒绝的进化不得扣异变"
     print(f"  ✓ 同场第二次进化被拒绝（每场限一次），异变仍为{m.mutation_count}层")
@@ -908,7 +911,7 @@ def test_evolution_yuanchu():
     m29 = mk_plight_monster(name="临界怪")
     m29.mutation_count = T - 11
     engine.state.enemies.append(m29)
-    r3 = engine.execute_action("declare_evolution", {"monster": "临界怪", "daowen": "必中", "x": 2})
+    r3 = engine.execute_action("declare_evolution", {"monster": "临界怪", "x": 2})
     assert r3["success"] and r3["collapsed"] is False, f"{T-1}层应存活: {r3}"
     assert m29.mutation_count == T - 1 and m29.is_alive, f"{T-1}层应存活"
     print(f"  ✓ 异变{T-11}+10={T-1}层：存活，借用生效（迷失阈值{T}未达）")
@@ -917,39 +920,32 @@ def test_evolution_yuanchu():
     m30 = mk_plight_monster(name="崩溃怪")
     m30.mutation_count = T - 10
     engine.state.enemies.append(m30)
-    r4 = engine.execute_action("declare_evolution", {"monster": "崩溃怪", "daowen": "必中", "x": 2})
+    r4 = engine.execute_action("declare_evolution", {"monster": "崩溃怪", "x": 2})
     assert r4["success"] and r4["collapsed"] is True, f"怪物{T}层异变触发崩溃: {r4}"
     assert m30.mutation_count == T and not m30.is_alive and m30.current_hp == 0
-    assert "必中" not in m30.dao_wen, "崩溃命零后借用不生效"
+    assert not r4.get("borrowed"), "崩溃命零后借用不生效"
     print(f"  ✓ 怪物异变{T-10}+10={T}层：触发【崩溃】命零，借用未生效")
 
-    # ---- 5. 非法输入：借用轮回者未持有的道纹 → 拒绝 ----
+    # ---- 5. 非法输入：目标身上自身未拥有的道纹不足X种 → 拒绝（已持有者不计入候选）----
     engine2 = mk_engine()
-    m_bad = mk_plight_monster(name="非法怪", dw=[("狂暴", 2)])
+    m_bad = mk_plight_monster(name="非法怪", dw=[("狂暴", 2), ("全力", 1)])
     engine2.state.enemies.append(m_bad)
-    r5 = engine2.execute_action("declare_evolution", {"monster": "非法怪", "daowen": "愤怒", "x": 1})
-    assert not r5["success"] and "不在轮回者当前持有的道纹中" in r5["error"], \
-        f"借用轮回者未持有的道纹应被拒绝: {r5}"
-    # ---- 非法输入：借用怪物自身已持有的道纹 → 拒绝 ----
-    # 用轮回者也持有的"全力"，确保先通过"必须在轮回者道纹池内"这一关，
-    # 从而真正命中"怪物已持有"的拒绝分支。
-    from engine.models import DaoWen as _DW, DaoWenInstance as _DWI
-    m_bad.dao_wen["全力"] = _DWI(dao_wen=_DW(name="全力", formula="", cost_type="代价",
-                                             cost_formula="异变5X", effect_formula="",
-                                             is_monster_original=True), x_value=1)
-    r6 = engine2.execute_action("declare_evolution", {"monster": "非法怪", "daowen": "全力", "x": 1})
-    assert not r6["success"] and "已持有" in r6["error"], f"借用已持有道纹应被拒绝: {r6}"
+    engine2.state.player.dao_wen = {k: v for k, v in engine2.state.player.dao_wen.items()
+                                     if k in m_bad.dao_wen}
+    r5 = engine2.execute_action("declare_evolution", {"monster": "非法怪", "x": 1})
+    assert not r5["success"] and "不足" in r5["error"], \
+        f"无可借道纹时原初X应被拒绝: {r5}"
     # ---- 非法输入：X=0 → 拒绝 ----
-    r7 = engine2.execute_action("declare_evolution", {"monster": "非法怪", "daowen": "必中", "x": 0})
+    r7 = engine2.execute_action("declare_evolution", {"monster": "非法怪", "x": 0})
     assert not r7["success"], f"X=0应被拒绝: {r7}"
     # ---- 非法输入：非困境 → 拒绝 ----
     m_fine = Entity(name="满状态怪", entity_type="怪物", blood_limit=120, current_hp=120,
                     )
     engine2.state.enemies.append(m_fine)
-    r8 = engine2.execute_action("declare_evolution", {"monster": "满状态怪", "daowen": "必中", "x": 1})
+    r8 = engine2.execute_action("declare_evolution", {"monster": "满状态怪", "x": 1})
     assert not r8["success"] and "未陷入困境" in r8["error"], f"非困境进化应被拒绝: {r8}"
     assert m_bad.mutation_count == 0 and m_fine.mutation_count == 0, "被拒绝的进化均不扣异变"
-    print(f"  ✓ 非法输入全部拒绝：转化道纹/已持有/X=0/非困境，且均不扣异变")
+    print(f"  ✓ 非法输入全部拒绝：无可借/X=0/非困境，且均不扣异变")
 
     # ---- 6. 原始道纹真实计费，偏爱每回始另加法限等量异变；怪物不迷失 ----
     st = GameState()
@@ -991,23 +987,23 @@ def test_evolution_yuanchu():
     m_b = mk_plight_monster(name="借用怪", hp=120, cur=30, atk=1)  # 无自有道纹，仅借用
     st3.enemies.append(m_b)
     combat3 = CombatEngine(st3, DiceEngine()); combat3.reset_monster_activation()
-    ev = combat3.execute_evolution(m_b, "必中", 2)
-    assert ev["success"] and m_b.mutation_count == 10, f"原初2门票应为10层: {ev}"
+    ev = combat3.execute_evolution(m_b, 1)
+    assert ev["success"] and m_b.mutation_count == 5, f"原初1门票应为5层: {ev}"
+    assert [b["name"] for b in ev["borrowed"]] == ["必中"] and ev["borrowed"][0]["x"] == 1
     combat3.round_start(); combat3.round_start()
     resolve_monster_phase(combat3, {"借用怪": "必中"})  # 第2回合显式选择借用的减速2
     total1 = m_b.mutation_count
-    # 进化原初2 门票异变10（原初条文 5X）；借用的【必中2】按条文再付异变2。
-    assert total1 == 12 + 2 * m_b.mana_limit, "进化10 + 必中2付异变2 + 两次偏爱回始异变"
-    assert m_b.is_alive, "12层应存活"
-    # 道纹递增（每次发动 X+2×副本阶级）已废止，
-    # X 保持借用时写定的数值不变，重复发动按同一个 X 计费。
-    assert m_b.dao_wen["必中"].x_value == 2, "递增已废止，X应保持借用的2"
+    # 进化门票异变5（原初条文 5X）；借用的【必中1】按条文再付异变1。
+    assert total1 == 6 + 2 * m_b.mana_limit, "进化5 + 必中1付异变1 + 两次偏爱回始异变"
+    assert m_b.is_alive, "应存活"
+    # X 保持借用时抄自目标的数值（1）不变，重复发动按同一个 X 计费。
+    assert m_b.dao_wen["必中"].x_value == 1, "X应保持抄自目标的1"
     combat3.round_start()
     resolve_monster_phase(combat3, {"借用怪": "必中"})
     total2 = m_b.mutation_count
-    assert total2 == total1 + m_b.mana_limit + 2 and m_b.is_alive, "回始偏爱与再次发动各自计入"
-    assert m_b.dao_wen["必中"].x_value == 2
-    print(f"  ✓ 借用门票10层、借来的【必中2】按条文付2层，偏爱回始另累计，最终{total2}层")
+    assert total2 == total1 + m_b.mana_limit + 1 and m_b.is_alive, "回始偏爱与再次发动各自计入"
+    assert m_b.dao_wen["必中"].x_value == 1
+    print(f"  ✓ 借用门票5层、借来的【必中1】按条文付1层，偏爱回始另累计，最终{total2}层")
     print("  ✓ 进化（原初X）与迷失测试通过")
 
 

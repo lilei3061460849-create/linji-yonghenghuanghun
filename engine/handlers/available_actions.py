@@ -744,7 +744,7 @@ class AvailableActionsMixin:
                             "params_schema": {"name": item.name}})
         plight_options = self.combat.get_plight_evolution_options()
         actions.append({"action_type": "declare_evolution", "available": bool(plight_options),
-                        "params_schema": {"monster": "string", "daowen": "string", "x": "integer"},
+                        "params_schema": {"monster": "string", "x": "integer", "target_ref": "string(可选，缺省轮回者)"},
                         "plight_monsters": plight_options})
         actor_options = [{"ref": ref, "name": entity.name} for ref, entity in refs.items()
                          if self.state.on_player_side(entity) and entity.is_alive]

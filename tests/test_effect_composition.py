@@ -296,7 +296,7 @@ def test_evolution_plus_trigger(tmp_path):
     _grant(engine, "杀伐")
     monster.current_hp = max(1, int(monster.blood_limit * 0.2))   # 制造「困境」
     assert combat.check_monster_difficulty(monster), "没有进入困境，测试前提不成立"
-    result = combat.execute_evolution(monster, "杀伐", 1)
+    result = combat.execute_evolution(monster, 1)
     assert isinstance(result, dict)
     assert result.get("success") is True, result.get("error")
     assert KIND_EVOLVE in [f.kind for f in combat.resolution.history], \

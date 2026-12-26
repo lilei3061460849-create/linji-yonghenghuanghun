@@ -47,7 +47,7 @@ def test_evolution_skips_sealed_corpse_and_hits_living_namesake():
     engine.state.enemies = [dead, live]
     engine.state.phase = "in_combat"
     r = engine.execute_action("declare_evolution", {
-        "monster": "孢子母体", "daowen": "杀伐", "x": 1,
+        "monster": "孢子母体", "x": 1,
     })
     assert r["success"], r
     assert r["interrupted_by_redemption"] and r["redemption"]["type"] == "redemption"
@@ -66,7 +66,7 @@ def test_evolution_two_living_namesakes_picks_first_alive():
     engine.state.enemies = [a, b]
     engine.state.phase = "in_combat"
     r = engine.execute_action("declare_evolution", {
-        "monster": "血肉巨囊", "daowen": "杀伐", "x": 1,
+        "monster": "血肉巨囊", "x": 1,
     })
     assert r["success"], r
     assert r["interrupted_by_redemption"] and r["redemption"]["type"] == "redemption"
@@ -87,7 +87,7 @@ def test_evolution_payment_to_50_collapses_instead_of_borrowing():
     engine.state.enemies = [live]
     engine.state.phase = "in_combat"
     result = engine.execute_action("declare_evolution", {
-        "monster": live.name, "daowen": "杀伐", "x": 1})
+        "monster": live.name, "x": 1})
     assert result["success"] and result["collapsed"] is True
     assert result["interrupted_by_collapse"] is True
     assert live.mutation_count == 50 and not live.is_alive
@@ -105,7 +105,7 @@ def test_evolution_only_corpses_rejected():
     engine.state.enemies = [dead]
     engine.state.phase = "in_combat"
     r = engine.execute_action("declare_evolution", {
-        "monster": "孢子母体", "daowen": "杀伐", "x": 1,
+        "monster": "孢子母体", "x": 1,
     })
     assert r["success"] is False
     assert "找不到存活" in r["error"]

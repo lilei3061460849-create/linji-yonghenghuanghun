@@ -76,27 +76,22 @@ class MonsterLifeMixin:
     # 实现见 engine/combat.py 的 _escape_blocked_reason / _escape_disengage。
     # ========== 进化（原初X，引擎直接结算，无需DM中断） ==========
     
-    def execute_evolution(self, monster: Entity, daowen_name: str, x: int) -> dict:
+    def execute_evolution(self, monster: Entity, x: int, target: Entity = None) -> dict:
         """【进化】的公开入口（开帧后转实现体 `_execute_evolution_impl`）。"""
         with resolution_frame(self, KIND_EVOLVE,
-                              getattr(monster, "name", "?"), daowen_name):
-            return self._execute_evolution_impl(monster, daowen_name, x)
+                              getattr(monster, "name", "?"),
+                              getattr(target, "name", "?") if target else "?"):
+            return self._execute_evolution_impl(monster, x, target)
 
-    def _execute_evolution_impl(self, monster: Entity, daowen_name: str, x: int) -> dict:
+    def _execute_evolution_impl(self, monster: Entity, x: int, target: Entity = None) -> dict:
         """
-        旧特殊事件【进化】实现，尚未同步新原初定义。
-        当前用户规则：异变5X，借用目标身上自身未拥有的随机X种道纹。
-        下列指定一种、固定借用数值X的路径仅描述旧接口实际行为，不能当成新规则。
-        旧特殊事件【进化】：怪物发动【原初X】。
-        原初X：代价：异变5X。选择一种**当前轮回者已持有**、且自身未持有的道纹，
-        [战终]前视为持有该道纹（其数值固定为本次X），借用的道纹发动时照常支付其自身代价。
-
-        设计意图：借用对象改为"轮回者的道纹"而非固定的7种原始怪物道纹，
-        使玩家的构筑本身成为风险来源——越依赖某条公式化路线，被复制时反噬越重，
-        从而抑制"无脑最优解"。同时保持怪物与轮回者的身份区隔
+        【进化】：怪物发动【原初X】。支付异变5X，借用[目标]身上自身未拥有的
+        随机X种道纹，持续∞（借用期间真正持有，X值抄目标当前值，可正常发动，
+        发动时照常支付其自身代价）。设计意图：借用对象是目标的道纹集合，
+        玩家的构筑本身成为风险来源。同时保持怪物与轮回者的身份区隔
         （怪物仍不持有法力/速度/残韵/局外阶段，只是临时借用道纹）。
         前置（规则正文·怪物准则·困境）：须处于困境；困境只挂进化，每场限一次
-        （传送不在本入口范围，引擎不强制任何行动）。
+        （传送不在本入口范围，引擎不强制任何行动）。目标缺省为轮回者。
         """
         if not monster.is_alive:
             return {"success": False, "error": f"{monster.name}已命零"}
@@ -105,16 +100,17 @@ class MonsterLifeMixin:
         difficulty = self.check_monster_difficulty(monster)
         if not difficulty:
             return {"success": False, "error": f"{monster.name}未陷入困境，不能进化"}
-        player = self.state.player
-        player_daowen = list(player.dao_wen.keys()) if player else []
-        if daowen_name not in player_daowen:
-            return {"success": False,
-                    "error": f"【{daowen_name}】不在轮回者当前持有的道纹中，"
-                             f"原初X只能借用：{'、'.join(player_daowen) if player_daowen else '（轮回者无道纹）'}"}
-        if daowen_name in monster.dao_wen:
-            return {"success": False, "error": f"{monster.name}已持有【{daowen_name}】，原初X只能借用自身未持有的原始怪物道纹"}
         if not isinstance(x, int) or isinstance(x, bool) or x < 1:
             return {"success": False, "error": "X必须为≥1的整数"}
+        if target is None:
+            target = self.state.player
+        if target is None:
+            return {"success": False, "error": "没有可借用的目标"}
+        candidates = [n for n in target.dao_wen if n not in monster.dao_wen]
+        if len(candidates) < x:
+            return {"success": False,
+                    "error": f"{target.name}身上自身未持有的道纹不足{x}种"
+                             f"（可选：{'、'.join(candidates) if candidates else '无'}），原初X不能发动"}
         
         # 支付代价：异变5X（代价从做出选择开始生效，优先于效果结算）
         cost = self.YUANCHU_COST_RATE * x
@@ -139,20 +135,25 @@ class MonsterLifeMixin:
                     "difficulty_signals": difficulty.get("signals", []),
                     "log": log, "mutation": pay, "state": self._get_combat_state()}
 
-        # 借用：战终前视为持有（enemies于[战终]清空，借用自动到期）
-        borrowed = DaoWen(
-            name=daowen_name,
-            formula=f"{daowen_name}X",
-            cost_type="代价",
-            cost_formula="异变5X",
-            effect_formula="",
-            is_monster_original=True,
-            tags=["原初借用"],
-        )
-        monster.dao_wen[daowen_name] = DaoWenInstance(dao_wen=borrowed, x_value=x)
-        log.append(f"{monster.name}[战终]前视为持有【{daowen_name}{x}】，发动时照常支付其自身代价")
+        # 借用：随机X种目标未持有的道纹，X值抄目标当前值（[战终]前持有）
+        picked = self.dice._rng.sample(candidates, x)
+        borrowed_list = []
+        for name in picked:
+            inst = DaoWen(
+                name=name,
+                formula=f"{name}X",
+                cost_type="代价",
+                cost_formula="异变5X",
+                effect_formula="",
+                is_monster_original=True,
+                tags=["原初借用"],
+            )
+            taken_x = target.dao_wen[name].x_value
+            monster.dao_wen[name] = DaoWenInstance(dao_wen=inst, x_value=taken_x)
+            borrowed_list.append({"name": name, "x": taken_x})
+            log.append(f"{monster.name}[战终]前视为持有【{name}{taken_x}】，发动时照常支付其自身代价")
         return {"success": True, "action": "进化·原初X", "collapsed": False,
-                "borrowed": {"name": daowen_name, "x": x},
+                "borrowed": borrowed_list,
                 "difficulty_signals": difficulty.get("signals", []),
                 "log": log, "mutation": pay,
                 "state": self._get_combat_state()}
@@ -181,9 +182,11 @@ class MonsterLifeMixin:
                 "mutation_layers": m.mutation_count,
                 "max_x_by_mutation": max_x,
                 "mutation_lost_exempt": not m.can_trigger_mutation_lost(),
-                # 借用池 = 轮回者当前持有、且该怪物尚未持有的道纹
+                # 借用池 = 轮回者当前持有、且该怪物尚未持有的道纹（随机X种从中抽取）
                 "borrowable_daowen": [d for d in (self.state.player.dao_wen if self.state.player else {})
                                       if d not in m.dao_wen],
+                "borrowable_count": len([d for d in (self.state.player.dao_wen if self.state.player else {})
+                                         if d not in m.dao_wen]),
             })
         return options
     

@@ -327,13 +327,9 @@ def _drive_plight_monsters(engine, telemetry: dict = None) -> None:
         limit = opt.get("max_x_by_mutation", 0)
         max_x = 3 if limit is None else int(limit)
         if borrowable and max_x >= 1:
-            player = engine.state.player
-            pick = max(borrowable,
-                       key=lambda d: (player.dao_wen[d].x_value
-                                      if player is not None and d in player.dao_wen else 0, d))
             res = engine.execute_action("declare_evolution", {
-                "monster": monster.name, "daowen": pick,
-                "x": max(1, min(max_x, 3))})
+                "monster": monster.name,
+                "x": max(1, min(max_x, 3, len(borrowable)))})
             key = "evolve" if res.get("success") else "evolve_failed"
             if stats is not None:
                 stats[key] = stats.get(key, 0) + 1
