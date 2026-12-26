@@ -1331,6 +1331,15 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                     effects.append({"type": "sanxiang_exhausted_death",
                                     "target": getattr(e, "name", "")})
                     continue
+            # 第2批§2乙：上个回合挂起的归零者——下回始仍为0 则命零，已回复则解除。
+            if getattr(e, "_death_pending_round_start", False):
+                e._death_pending_round_start = False
+                if ((e.current_hp or 0) <= 0 and e.is_alive
+                        and not getattr(e, "is_departed", False)):
+                    self._check_hp_zero_death(e, bypass_hp_floor=True)
+                    effects.append({"type": "delayed_zero_death",
+                                    "target": getattr(e, "name", "")})
+                    continue
             # 窥隙法匣：成功中断法术后记下的法力只在下一回始领取，不与当次即时结算。
             # 它使用独立 pending；绝不能清理洞察状态的 _dongcha_pending。
             pending_kuixi = int(getattr(e, "_kuixi_pending_mana", 0) or 0)

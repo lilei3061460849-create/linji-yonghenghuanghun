@@ -321,4 +321,6 @@ def test_fuyuebei_toll_boundary_insufficient_points_falls_back():
 
     result = engine.combat._apply_hostile_damage(ally, 9999, "普通")
     assert "fuyuebei_toll_paid" not in result
-    assert ally.is_alive is False, "无负岳碑抵伤时友方命零（撤退已删除）"
+    assert ally.is_alive and ally.current_hp == 0, "无负岳碑抵伤时友方归零（撤退已删除）；第2批§2乙延迟命零"
+    engine.combat.round_start()
+    assert ally.is_alive is False, "下回始仍为0 → 命零"

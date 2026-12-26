@@ -64,15 +64,35 @@ def test_sanxiang_bypass_still_kills():
 
 
 def test_sanxiang_no_item_dies():
+    """第2批§2乙：无保护者普通归零延迟命零——当回结算结束时仍存活于0 hp，
+    下个回始仍为0 时才命零；在此之前可被回复救回。"""
     e = _setup()
     p = e.state.player
     p.current_hp = 5
     m = _monster(e)
     _hit(e, p, 20, m)
-    assert not p.is_alive
+    assert p.is_alive and p.current_hp == 0, "无保护普通归零：当回不命零，生命停0挂起"
+    e.combat.round_start()
+    assert not p.is_alive, "下回始仍为0 → 命零"
+
+
+def test_zero_hp_pending_heal_revives():
+    """第2批§2乙验收：归零延迟期间生命停0，期间可被回复救回（下回始仍0才命零）。"""
+    e = _setup()
+    p = e.state.player
+    p.current_hp = 5
+    m = _monster(e)
+    _hit(e, p, 20, m)
+    assert p.is_alive and p.current_hp == 0
+    p.heal(3)
+    assert p.current_hp == 3 and p.is_alive
+    e.combat.round_start()
+    assert p.is_alive and p.current_hp == 3, "已回复者解除延迟，不命零"
 
 
 def test_sanxiang_exhausted_zero_dies_at_next_round_start():
+    """第2批§2乙：第2批Q15口径下，三香耗尽毁灭时仍归零者下回始命零；
+    现在普通归零本身就延迟到下回始，双重路径都应命零（幂等不重复死亡触发）。"""
     e = _setup()
     p = e.state.player
     p.current_hp = 5
@@ -140,8 +160,13 @@ def test_jiayi_zero_actual_damage_dies():
 
 
 def test_jiayi_d0_direct_death():
+    """第2批§2乙：D=0 时嫁衣不发动；普通归零按延迟口径（下回始仍0命零）——
+    嫁衣条文「否则直接死亡」中 D=0 属无发动情形，与化身失败的条目致死分开
+    口径：失败分支已在§2乙按条目致死当即生效，本测锁定 D=0 的延迟行为。"""
     e, p, m = _jiayi_setup(hp=5, monster_hp=10)
     _hit(e, p, 5, m)  # 恰好归零，D=0
+    assert p.is_alive and p.current_hp == 0
+    e.combat.round_start()
     assert not p.is_alive
 
 

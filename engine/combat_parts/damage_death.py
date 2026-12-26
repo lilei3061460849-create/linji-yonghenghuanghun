@@ -693,7 +693,8 @@ class DamageDeathMixin:
                     return False
                 if getattr(entity, "_death_triggers_emitted", False):
                     return True
-                # 化身失败（敌人未灭尽）→ 彻底死亡，不再吃三香（条文「若未击灭全部敌人则彻底死亡」）。
+                # 化身失败 → 落入下方即时死亡分支：嫁衣条文「否则直接死亡」属条目致死，
+                # 按第2批§2 当即生效，不再吃三香、也不等下回始。
             if not _jiayi_attempted and self._sanxiang_item(entity) is not None:
                 # Q15 三香通冥：生命归零时不会死亡（直接死亡类 bypass 不豁免）；
                 # 回终扣耐久在 combat 回终结算。
@@ -702,6 +703,18 @@ class DamageDeathMixin:
                     entity.is_cancer = False
                     entity.is_proliferated = False
                 return False
+        if not bypass_hp_floor and not _jiayi_attempted:
+            # 第2批§2乙：普通归零延迟命零——保护链（嫁衣/三香/冥婚）已在本入口
+            # 走完仍归零者，生命停在0 并挂起，期间可被回复救回；到下回合开始
+            # 时仍为0 才由 round_start 结算命零（条目致死/化身失败走即时分支）。
+            entity.is_alive = True
+            self._hp_loss_recording += 1
+            try:
+                object.__setattr__(entity, "current_hp", 0)
+            finally:
+                self._hp_loss_recording -= 1
+            entity._death_pending_round_start = True
+            return False
         self._hp_loss_recording += 1  # 命零置血=死亡收尾，不触发「失去生命后」
         try:
             if bypass_hp_floor:
@@ -1403,7 +1416,7 @@ class DamageDeathMixin:
                 consume_holder_passive_durability(_holder, "蚀命刻尺", state=self.state)
         # 「受到伤害后」自动反应窗口：第2批§3——被完全抵消的伤害（格挡吃光/
         # 减伤归零，actual=0）不算"受到伤害后"，不触发该窗口。
-        if actual > 0 and target.is_alive:
+        if actual > 0 and target.is_alive and (target.current_hp or 0) > 0:
             damage_after = self._fire_auto_reaction(
                 target, ActionPhase.AFTER_DAMAGE_TAKEN.value, damage_ctx)
             if damage_after:
