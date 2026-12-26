@@ -1716,7 +1716,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
 
             # DM裁定 2026-09-10：格挡不再[敌回终]每回合清除。
             # 原口径下 4 法力换 8 点格挡、一回合就被抹掉，等于没有价值；改为保留到
-            # 被打掉或[战终]统一清除（api.py 战终处理里仍会 clear_shield）。
+            # 分批持续2个目标回合、[战终]统一清除（handlers 战终处理里 clear_shield）。
             # 注意：这使「庇护」的持续1回合失效为整场有效，是本次裁定的预期结果。
             
         # 法力清空（敌回终）

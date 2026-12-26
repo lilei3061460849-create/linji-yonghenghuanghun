@@ -115,7 +115,7 @@ def consume_tool(combat, item, params, actor, opponents):
         healed = heal_detail["actual_heal"]
         shield_gained = 0
         if player.current_hp <= player.blood_limit * 0.3:
-            player.shield += 30
+            player.gain_shield(30)
             shield_gained = 30
         cancer = combat.check_cancer(player)
         redemption = (combat.check_redemption(player)

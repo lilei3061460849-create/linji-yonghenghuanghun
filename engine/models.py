@@ -1272,7 +1272,8 @@ class Entity:
     total_healed: int = 0        # 累计受到的恢复量（进度参考；癌变判定看单次实际生命增加量 last_healed_delta）
     last_healed_delta: int = 0   # 上一次生命增加的实际判定量（癌变最近一次）
     _cancer_next_doublings: int = 0  # 扭曲登记的下一次生命增加量翻倍次数（结算后复核）
-    _shield_turns_left = None    # 格挡池剩余持续（整体同一生命周期，持续2）
+    _shield_turns_left = None    # 兼容镜像：当前最早到期批次的剩余回合（无批次=None）
+    _shield_batches = None       # 格挡批次 [[量, 剩余目标回合, 是否限时格挡], ...]（Q01分批计时）
     is_sculptured: bool = False  # 已化为雕塑（连续两个回终法力为0）
     is_proliferated: bool = False  # 已被癌变吸收进死者之书（旧名 增生，已统一为 癌变；保留字段名兼容）
     is_debt_bound: bool = False  # 已因还债成为员工
@@ -1830,13 +1831,12 @@ class Entity:
         # 限时格挡（【格挡X】）账本：共用 self.shield 承伤，但记录其中属于本次限时效果
         # 且尚未被吸收的额度，供持续1到期时精确回滚；异常回滚时与 shield 一并还原。
         gedang_shield_before = max(0, int(getattr(self, "_gedang_shield_remaining", 0)))
+        shield_batches_before = [list(b) for b in (self.__dict__.get("_shield_batches") or [])]
         try:
             # 格挡抵消（代价类型的伤害不被格挡抵消；"无视格挡"为【贯穿】等效果，同样跳过格挡）
+            # Q01：分批计时，先扣最早到期的一批。
             if self.shield > 0 and damage_type not in ("代价", "无视格挡"):
-                absorbed = min(self.shield, remaining)
-                self.shield -= absorbed
-                if gedang_shield_before > 0:
-                    self._gedang_shield_remaining = max(0, gedang_shield_before - absorbed)
+                absorbed = self._absorb_shield(remaining)
                 remaining -= absorbed
                 detail["shield_absorbed"] = absorbed
 
@@ -1876,6 +1876,7 @@ class Entity:
             # 状态执行/数值校验失败时，尚未扣血；把此前吸收的护盾一并回滚，
             # 不留下半次结算已消耗防御资源的状态。
             self.shield = shield_before
+            self._shield_batches = shield_batches_before
             self._gedang_shield_remaining = gedang_shield_before
             raise
 
@@ -2044,23 +2045,104 @@ class Entity:
             "overheal": overheal
         }
     
-    def gain_shield(self, amount: int) -> int:
-        """获得格挡。
+    def _shield_batch_list(self) -> list:
+        """格挡批次列表（惰性初始化；旧档只有 shield 总量时种一批持续2）。"""
+        batches = self.__dict__.get("_shield_batches")
+        if batches is None:
+            batches = []
+            if int(self.shield or 0) > 0:
+                batches.append([int(self.shield), 2, False])
+            self._shield_batches = batches
+        return batches
+
+    def _sync_shield_compat(self) -> None:
+        batches = self.__dict__.get("_shield_batches") or []
+        self._shield_turns_left = min((b[1] for b in batches), default=None)
+
+    def _absorb_shield(self, amount: int) -> int:
+        """从格挡批次中先扣最早到期的一批，返回实际吸收量（Q01）。"""
+        amount = max(0, int(amount))
+        if amount <= 0 or int(self.shield or 0) <= 0:
+            return 0
+        batches = self._shield_batch_list()
+        drift = int(self.shield) - sum(b[0] for b in batches)
+        if drift > 0:
+            batches.append([drift, 2, False])
+        order = sorted(range(len(batches)), key=lambda i: (batches[i][1], i))
+        absorbed = 0
+        timed_absorbed = 0
+        for idx in order:
+            if absorbed >= amount:
+                break
+            take = min(int(batches[idx][0]), amount - absorbed)
+            if take <= 0:
+                continue
+            batches[idx][0] -= take
+            absorbed += take
+            if batches[idx][2]:
+                timed_absorbed += take
+        batches[:] = [b for b in batches if b[0] > 0]
+        self.shield = max(0, int(self.shield) - absorbed)
+        if timed_absorbed:
+            self._gedang_shield_remaining = max(
+                0, int(getattr(self, "_gedang_shield_remaining", 0)) - timed_absorbed)
+        self._sync_shield_compat()
+        return absorbed
+
+    def _remove_timed_shield(self, amount: int) -> int:
+        """移除限时格挡（【格挡X】）批次剩余量，返回实际移除量。"""
+        amount = max(0, int(amount))
+        batches = self._shield_batch_list()
+        removed = 0
+        for b in batches:
+            if removed >= amount:
+                break
+            if not b[2]:
+                continue
+            take = min(int(b[0]), amount - removed)
+            b[0] -= take
+            removed += take
+        batches[:] = [b for b in batches if b[0] > 0]
+        self.shield = max(0, int(self.shield) - removed)
+        self._sync_shield_compat()
+        return removed
+
+    def gain_shield(self, amount: int, duration: int = 2, timed: bool = False) -> int:
+        """获得格挡（Q01统一入口）：每批独立持续duration个目标回合，先扣最早到期。
 
         格挡**没有**上限：格挡只写
         「可抵消等量伤害」，正文从未规定它不得超过[血限]，血限 36 的角色叠到
         68 盾是合法面板，不是假账。曾误以为这是"永远消耗不完的堆积"而擅自压帽，
         属自造规则，已撤销。负 amount（扣盾）只做下限 0 保护。
         """
-        self.shield = max(0, self.shield + amount)
+        amount = int(amount)
         if amount > 0:
-            self._shield_turns_left = 2
+            batches = self._shield_batch_list()
+            drift = int(self.shield or 0) - sum(b[0] for b in batches)
+            if drift > 0:
+                batches.append([drift, 2, False])
+            elif drift < 0:
+                excess = -drift
+                for b in reversed(batches):
+                    if excess <= 0:
+                        break
+                    cut = min(int(b[0]), excess)
+                    b[0] -= cut
+                    excess -= cut
+                batches[:] = [b for b in batches if b[0] > 0]
+            batches.append([amount, max(1, int(duration)), bool(timed)])
+            self.shield = int(self.shield or 0) + amount
+        elif amount < 0:
+            self._absorb_shield(-amount)
+            return self.shield
+        self._sync_shield_compat()
         return self.shield
     
     def clear_shield(self):
         """清空格挡（[战终]统一清除）"""
         self.shield = 0
         self._gedang_shield_remaining = 0
+        self._shield_batches = []
         self._shield_turns_left = None
     
     def mana_cost(self, amount: int) -> int:
@@ -2182,14 +2264,29 @@ class Entity:
             else:
                 remaining.append(s)
         self.status_effects = remaining
-        # 格挡同一池同一生命周期：持续2，目标回合结束时递减（见持续状态二分 L）。
-        if getattr(self, "_shield_turns_left", None) is not None:
-            if int(self._shield_turns_left) <= 1:
-                self._shield_turns_left = None
-                self.shield = 0
-                self._gedang_shield_remaining = 0
-            else:
-                self._shield_turns_left = int(self._shield_turns_left) - 1
+        # 格挡分批计时（Q01）：每批独立持续2个目标回合，各自递减、各自到期消失。
+        _batches = self.__dict__.get("_shield_batches")
+        if _batches is None and int(self.shield or 0) > 0:
+            _batches = self._shield_batch_list()
+        if _batches:
+            _kept = []
+            _lost = 0
+            _timed_lost = 0
+            for _b in _batches:
+                _b[1] -= 1
+                if _b[1] <= 0:
+                    _lost += int(_b[0])
+                    if _b[2]:
+                        _timed_lost += int(_b[0])
+                else:
+                    _kept.append(_b)
+            self._shield_batches = _kept
+            if _lost:
+                self.shield = max(0, int(self.shield) - _lost)
+            if _timed_lost:
+                self._gedang_shield_remaining = max(
+                    0, int(getattr(self, "_gedang_shield_remaining", 0)) - _timed_lost)
+            self._sync_shield_compat()
         return expired
     
     def ordered_statuses(self, names: Optional[set[str]] = None) -> list[StatusEffect]:
@@ -2261,6 +2358,7 @@ class Entity:
             "actions_carried_this_round": int(getattr(self, "actions_carried_this_round", 0) or 0),
             "actions_carried_next_round": int(getattr(self, "actions_carried_next_round", 0) or 0),
             "shield": self.shield,
+            "shield_batches": [list(b) for b in (self.__dict__.get("_shield_batches") or [])],
             "is_flying": self.is_flying,
             "is_alive": self.is_alive,
             "removed_without_kill": self.removed_without_kill,

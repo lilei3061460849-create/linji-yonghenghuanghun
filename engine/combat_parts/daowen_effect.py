@@ -620,9 +620,8 @@ class DaowenEffectMixin:
             # 已吸收部分在 take_damage 中从 _gedang_shield_remaining 扣减过，不重复扣；
             # min(..., entity.shield) 保证扣到0为止、绝不动其它来源的格挡或生命。
             tracked = max(0, int(getattr(entity, "_gedang_shield_remaining", 0)))
-            removed = min(tracked, max(0, int(entity.shield)))
-            if removed > 0:
-                entity.shield = int(entity.shield) - removed
+            # Q01：批次已在 tick 中各自到期者不再重复扣；残量走批次入口移除。
+            removed = entity._remove_timed_shield(tracked)
             entity._gedang_shield_remaining = 0
             effects.append({"type": "gedang_expired", "entity": entity.name,
                             "shield_removed": removed, "shield_after": entity.shield})
@@ -1733,7 +1732,8 @@ class DaowenEffectMixin:
                     continue
                 if amount <= 0:
                     continue
-                grantee.gain_shield(amount)
+                # Q01：限时格挡走分批入口，批次时长=状态时长、到期各自消失。
+                grantee.gain_shield(amount, duration=shield_duration, timed=True)
                 grantee._gedang_shield_remaining = (
                     max(0, int(getattr(grantee, "_gedang_shield_remaining", 0))) + amount)
                 grantee.add_status(self._daowen_status(
