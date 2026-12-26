@@ -591,8 +591,13 @@ class DaowenEffectMixin:
             snapshot = getattr(entity, "_jieshi_snapshot", None)
             if snapshot is not None:
                 del entity._jieshi_snapshot
-                entity.blood_limit = int(snapshot["blood_limit"])
-                entity.mana_limit = int(snapshot["mana_limit"])
+                # 借尸到期是快照回滚：抑制上限中央同步，当前值由下文绝对设定。
+                entity._limit_sync_suppressed = True
+                try:
+                    entity.blood_limit = int(snapshot["blood_limit"])
+                    entity.mana_limit = int(snapshot["mana_limit"])
+                finally:
+                    entity._limit_sync_suppressed = False
 
                 restore_hp_snapshot = "current_hp" in snapshot and entity.is_alive
                 # 当前生命回到借用前是快照回滚，不是回复/失血；死亡目标不恢复生命，
@@ -1658,8 +1663,7 @@ class DaowenEffectMixin:
                     amount = int(reductions["血限"])
                     # 净化恢复可逆代价不是战斗临时增益，保留直接账本写入；
                     # 但实际增加的血限仍按规则等额同步当前生命（不是回复）。
-                    wt.blood_limit += amount
-                    wt.current_hp += amount
+                    wt.blood_limit += amount  # 当前生命由上限中央同步等额抬高
                     applied["血限"] = amount
                     if isinstance(ledger, dict):
                         ledger["血限"] = max(0, int(ledger.get("血限", 0)) - amount)
@@ -2517,9 +2521,15 @@ class DaowenEffectMixin:
                 result["effects"].append({"type": "merge_interrupted", "reason": "救赎目标已失效"})
             else:
                 survivor, merged_away = creations[0], creations[1:]
+                # 合体合并双方各自的上限与当前值：抑制中央同步，逐项显式相加。
+                survivor._limit_sync_suppressed = True
+                try:
+                    for other in merged_away:
+                        survivor.blood_limit += int(other.blood_limit)
+                        survivor.mana_limit += int(other.mana_limit)
+                finally:
+                    survivor._limit_sync_suppressed = False
                 for other in merged_away:
-                    survivor.blood_limit += int(other.blood_limit)
-                    survivor.mana_limit += int(other.mana_limit)
                     survivor.current_hp += int(other.current_hp)
                     survivor.current_mana += int(other.current_mana)
                     survivor.shield = int(getattr(survivor, "shield", 0)) + int(getattr(other, "shield", 0))
@@ -2584,8 +2594,13 @@ class DaowenEffectMixin:
                         "mana_limit": int(recipient.mana_limit),
                         "current_mana": int(recipient.current_mana),
                     }
-                recipient.blood_limit = int(corpse.blood_limit)
-                recipient.mana_limit = int(corpse.mana_limit)
+                # 借尸是绝对面板同步：抑制上限中央同步，当前值由下文绝对设定。
+                recipient._limit_sync_suppressed = True
+                try:
+                    recipient.blood_limit = int(corpse.blood_limit)
+                    recipient.mana_limit = int(corpse.mana_limit)
+                finally:
+                    recipient._limit_sync_suppressed = False
                 # 借尸是绝对面板同步，不按失血/法力获得或支付结算。
                 self._set_current_hp_without_loss_reactions(recipient, int(corpse.blood_limit))
                 recipient.current_mana = int(corpse.mana_limit)

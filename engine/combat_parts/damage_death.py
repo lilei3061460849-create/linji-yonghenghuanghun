@@ -803,17 +803,35 @@ class DamageDeathMixin:
         """
         parent = normalize_context(ctx)
         hp_before = entity.current_hp
-        applied = self._battle_delta(entity, "blood_limit", delta, source, polarity)
+        # 第三批§2：本入口显式同步当前生命（提高抬高、降低等额降），故抑制
+        # Entity.__setattr__ 的中央同步，避免双算；sync_current_hp=False 的
+        # 绝对对齐调用方同样抑制，由其自行设定当前生命。
+        _prev_suppressed = bool(entity.__dict__.get("_limit_sync_suppressed", False))
+        object.__setattr__(entity, "_limit_sync_suppressed", True)
+        try:
+            applied = self._battle_delta(entity, "blood_limit", delta, source, polarity)
+        finally:
+            object.__setattr__(entity, "_limit_sync_suppressed", _prev_suppressed)
         if applied > 0 and sync_current_hp:
             entity.current_hp = max(0, int(entity.current_hp) + applied)
         bl_ctx = self._record_blood_limit_event(
             entity, applied, parent, source=source, source_type=source_type,
             subtype=subtype, actor=actor, owner=owner, tags=tags)
+        _before_fired = False
+        if (applied < 0 and sync_current_hp and clamp_hp
+                and not entity.has_status("无限血限")):
+            # 第三批§2：上限降低等额降低当前生命（不是只封顶）；下压前先发
+            # 「失去生命前」，实际下压由 Entity.__setattr__ 发「失去生命后」。
+            if hp_before > 0:
+                self._fire_before_life_lost(entity, bl_ctx or parent)
+                _before_fired = True
+            self._hp_loss_ctx = bl_ctx or parent
+            entity.current_hp = max(0, int(entity.current_hp) + applied)
         if clamp_hp:
             # 血限压降导致的当前生命下降同样是失血；统一交给
             # Entity.__setattr__ 的「失去生命后」钩子触发，不再手工接线。
             # 「失去生命前」：血限压迫即将把当前生命压下来。
-            if entity.current_hp > entity.effective_blood_limit():
+            if not _before_fired and entity.current_hp > entity.effective_blood_limit():
                 self._fire_before_life_lost(entity, bl_ctx or parent)
             self._hp_loss_ctx = bl_ctx or parent
             # 2026-10-14：【猩红果实】持有者豁免血限压顶（生命可超血限）。

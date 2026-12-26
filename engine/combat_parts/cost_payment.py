@@ -425,23 +425,47 @@ class CostPaymentMixin:
 
         detail = {}
         if cost_type == "血限":
-            payer.blood_limit = max(0, payer.blood_limit - amount)
+            # 第三批§2：血限支付按上限同步等额降低当前生命（本处显式同步，
+            # 抑制 __setattr__ 中央同步避免双算；先发失去生命前再下压）。
+            _limit_before = int(payer.blood_limit)
+            _hp_before = int(payer.current_hp)
+            _prev_suppressed = bool(payer.__dict__.get("_limit_sync_suppressed", False))
+            object.__setattr__(payer, "_limit_sync_suppressed", True)
+            try:
+                payer.blood_limit = max(0, payer.blood_limit - amount)
+            finally:
+                object.__setattr__(payer, "_limit_sync_suppressed", _prev_suppressed)
+            _actual_delta = int(payer.blood_limit) - _limit_before
             self._record_blood_limit_event(
                 payer, -amount, cost_context,
                 source=(cost_context.source if cost_context else "血限"),
                 source_type=(cost_context.source_type if cost_context else "cost"),
                 subtype="blood_limit_payment",
                 tags=(set(cost_context.tags) if cost_context else set()) | {"cost", "blood_limit_loss"})
-            if payer.current_hp > payer.effective_blood_limit():
+            # 生效血限为∞（增殖）时只动基础账本，当前生命不随有限差额同步。
+            _sync_down = _actual_delta < 0 and not payer.has_status("无限血限")
+            if _hp_before > 0 and _sync_down:
                 self._fire_before_life_lost(payer, cost_context)
             self._hp_loss_ctx = cost_context
+            if _sync_down:
+                payer.current_hp = max(0, _hp_before + _actual_delta)
             if not self.state.hp_overflow_exempt(payer):
                 payer.current_hp = min(payer.current_hp, payer.effective_blood_limit())
             self._check_hp_zero_death(payer, ctx=cost_context)
         elif cost_type == "法限":
+            # 第三批§2：法限支付等额降低当前法力（显式同步，抑制中央同步）。
             before = payer.mana_limit
-            payer.mana_limit = max(0, before - amount)
-            payer.current_mana = min(payer.current_mana, payer.mana_limit)
+            _mana_before = int(payer.current_mana)
+            _prev_suppressed = bool(payer.__dict__.get("_limit_sync_suppressed", False))
+            object.__setattr__(payer, "_limit_sync_suppressed", True)
+            try:
+                payer.mana_limit = max(0, before - amount)
+            finally:
+                object.__setattr__(payer, "_limit_sync_suppressed", _prev_suppressed)
+            _actual_delta = int(payer.mana_limit) - int(before)
+            payer.current_mana = (max(0, _mana_before + _actual_delta)
+                                  if _actual_delta < 0 and not payer.has_status("无限法限")
+                                  else min(payer.current_mana, payer.mana_limit))
             detail = {"mana_limit_before": before, "mana_limit_after": payer.mana_limit}
         elif cost_type == "法力":
             before = payer.current_mana

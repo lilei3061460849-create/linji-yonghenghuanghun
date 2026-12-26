@@ -684,7 +684,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         _bp = Relic("防弹插板", EVENT_RELICS["防弹插板"])
         target.relics.append(_bp)
         engine.state.note_relic_gained(_bp, holder=target)
-        target.blood_limit += 10; target.current_hp += 10
+        target.blood_limit += 10  # 当前生命由上限中央同步等额抬高
         return {"applied": ["失去15属性点", f"{target.name}获得防弹插板并血限+10"], "instructions": []}
     if event_name == "医生" and text.startswith("雇佣医生"):
         doctor = Entity("医生", "员工", blood_limit=50, current_hp=50,
@@ -877,7 +877,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         x = int(m.group(1)); engine.state.attribute_points += x; _record_attribute_points_peak(); applied.append(f"获得{x}属性点")
     # 血限+X
     for m in re.finditer(r'\[?血限\]?\s*\+\s*(\d+)', text):
-        x = int(m.group(1)); player.blood_limit += x; player.current_hp += x; applied.append(f"血限+{x}")
+        x = int(m.group(1)); player.blood_limit += x; applied.append(f"血限+{x}")  # 当前生命由上限中央同步
     # 获得残韵 → 残韵核心耐久+1（三种残韵合并，事件奖励统一回复耐久）
     if "残韵" in text:
         _core = gain_resonance_core(engine.state, 1)

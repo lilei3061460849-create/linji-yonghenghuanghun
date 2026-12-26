@@ -653,7 +653,8 @@ def test_blood_limit_cost_completes_callback_and_ledger_before_redemption(monkey
         (who.blood_limit, who.current_hp, who.reversible_cost_layers["血限"],
          bool(e.state.pending_redemption))))
     result = e.combat.pay_numeric_cost(m, "血限", 1)
-    assert seen == [(99, 10, 1, False)]
+    # 第三批§2：血限支付1时当前生命同步-1，回调时见 (血限99, 生命9, 账本1, 未待救赎)。
+    assert seen == [(99, 9, 1, False)]
     assert result["owner"]["paid"] == 1 and result["owner"]["redemption"]["type"] == "redemption"
     assert m.departure_reason == "救赎"
 

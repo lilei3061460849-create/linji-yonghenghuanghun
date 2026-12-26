@@ -819,9 +819,8 @@ class CombatHandlersMixin:
         if arena_percent:
             for monster in self.state.enemies:
                 gain = math.ceil(monster.blood_limit * arena_percent / 100)
-                # 规则性血限增长直写并等额抬高当前生命（2026-12-24 E：无作用域账本）。
+                # 规则性血限增长直写；当前生命由上限中央同步等额抬高（第三批§2）。
                 monster.blood_limit += gain
-                monster.current_hp += gain
 
         # 法力不再每[回始]回填，改为一场战斗一池：[战始]补满，[战终]复原到[法限]。
         # 先赋值再结算战始遗物，遗物额外法力因此叠在满池之上，不会被赋值冲掉。
@@ -1069,7 +1068,12 @@ class CombatHandlersMixin:
         # 体外心脏：临时翻倍的血限[战终]还原为基准值，当前生命同步封顶。
         if (self.state.player and "体外心脏" in self.state.artifacts_owned
                 and self._artifact_base_blood_limit > 0):
-            self.state.player.blood_limit = self._artifact_base_blood_limit
+            # 体外心脏还原是临时变化账本回滚（明定封顶口径）：抑制中央同步。
+            self.state.player._limit_sync_suppressed = True
+            try:
+                self.state.player.blood_limit = self._artifact_base_blood_limit
+            finally:
+                self.state.player._limit_sync_suppressed = False
             # 2026-10-14：【猩红果实】持有者豁免血限压顶（生命可超血限）。
             if not self.state.hp_overflow_exempt(self.state.player):
                 self.state.player.current_hp = min(self.state.player.current_hp, self.state.player.blood_limit)

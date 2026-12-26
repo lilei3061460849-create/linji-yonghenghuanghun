@@ -239,8 +239,8 @@ class TestEternalNightNew:
     def test_yongsheng_turns_damage_into_heal(self):
         ge, ce, player = _player_with("永生")
         enemy = monster(ge, ["杀伐"])
-        enemy.current_hp = 60
         enemy.blood_limit = 100
+        enemy.current_hp = 60
         cast(ce, player, "永生", 2, target=enemy)
         ce._apply_hostile_damage(enemy, 10, source=player)
         assert enemy.current_hp == 70

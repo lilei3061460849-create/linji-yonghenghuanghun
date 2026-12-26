@@ -2572,8 +2572,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         mana_gain = vals["mana_points"] // 2
         self.state.attribute_points -= need
         if blood_gain:
+            # 第三批§2：上限写入由 Entity.__setattr__ 中央同步等额抬高当前生命。
             target_entity.blood_limit += blood_gain
-            target_entity.current_hp += blood_gain
         target_entity.mana_limit += mana_gain
         target_entity.current_mana = target_entity.mana_limit
         return {"success": True, "action": "兑换属性点",

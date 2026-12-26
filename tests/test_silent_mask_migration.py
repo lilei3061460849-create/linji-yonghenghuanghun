@@ -99,7 +99,8 @@ def test_silent_mask_ignores_legacy_x_field():
         assert player.mana_limit == 50
         player.mana_limit += 2
         assert player.mana_limit == 54
-        assert player.current_mana == 40, "提高法限本身不附带当前法力"
+        # 第三批§2：上限增减同步当前值——缄默面具翻倍后法限+4，当前法力等额同步+4。
+        assert player.current_mana == 44, "上限提高等额抬高当前法力"
 
 
 def test_silent_mask_clamp_after_limit_gain():

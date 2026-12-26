@@ -353,7 +353,8 @@ def test_blood_limit_debuff_rolls_back_without_erasing_life_loss(tmp_path):
     # 伤痕X=5：目标每次掉血后血限-5（切割道纹已删除，2026-08-21）
     target.add_status(StatusEffect(name="伤痕", remaining_rounds=3, value=5))
     combat._apply_hostile_damage(target, 5, source=player)
-    assert target.blood_limit == 95 and target.current_hp == 95
+    # 第三批§2：伤痕血限-5 按上限同步等额降低当前生命（95-5=90），不再只封顶。
+    assert target.blood_limit == 95 and target.current_hp == 90
     engine = GameEngine(db_path=str(tmp_path / "scar.db"))
     engine.state = state
     engine.combat.state = state
@@ -364,7 +365,7 @@ def test_blood_limit_debuff_rolls_back_without_erasing_life_loss(tmp_path):
     assert result["success"], result
 
     assert target.blood_limit == 95  # 直写保留，不再战终回滚
-    assert target.current_hp == 95
+    assert target.current_hp == 90  # 同步造成的生命损失不被战终处理治疗
 
 
 def test_duration_expiry_rolls_back_matching_scoped_delta():

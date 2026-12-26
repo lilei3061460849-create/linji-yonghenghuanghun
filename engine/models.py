@@ -1557,6 +1557,21 @@ class Entity:
         if name == "attribute_points_peak" and old is not None:
             value = max(int(value), int(old))
         object.__setattr__(self, name, value)
+        # 第三批§2：上限增减时当前值同步调整——上限提高等额抬高当前值，
+        # 上限降低等额降低当前值（不再只是封顶）。快照/绝对对齐站点设
+        # `_limit_sync_suppressed` 抑制本同步，改由站点显式设定当前值。
+        _inf_name = "无限血限" if name == "blood_limit" else "无限法限"
+        if (name in ("blood_limit", "mana_limit")
+                and isinstance(old, int) and isinstance(value, int)
+                and not self.__dict__.get("_limit_sync_suppressed", False)
+                and not any(getattr(s, "name", None) == _inf_name and not s.is_expired
+                            for s in self.__dict__.get("status_effects", ()))):
+            _delta = int(value) - int(old)
+            if _delta:
+                _cur_name = "current_hp" if name == "blood_limit" else "current_mana"
+                _cur_val = self.__dict__.get(_cur_name, 0)
+                if isinstance(_cur_val, int):
+                    setattr(self, _cur_name, max(0, _cur_val + _delta))
         # 上限本身被调低（弱化/血限削减…）时，**下压当前值仍由既有
         # 管线负责**（`CombatEngine._apply_blood_limit_change` 的 clamp_hp、
         # `clamp_immortal_body`、弱化的到期还原等）——那些地方
