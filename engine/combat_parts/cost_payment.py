@@ -376,8 +376,7 @@ class CostPaymentMixin:
             for entity, part in required.values():
                 if forced:
                     continue
-                capacity = (None if cost_type == "血限" and self.state.side_has(entity, "不朽之躯")
-                            else self._cost_capacity(entity, cost_type))
+                capacity = self._cost_capacity(entity, cost_type)
                 if capacity is not None and part > capacity:
                     raise ValueError(f"{entity.name}无法完整承担{cost_type}{part}（可支付{capacity}）")
             return payer, 0, None, 0
@@ -395,8 +394,7 @@ class CostPaymentMixin:
                 continue
             if forced:
                 continue  # 强制代价：足额不足照扣，后续结算自然命零，不在此报错。
-            capacity = (None if cost_type == "血限" and self.state.side_has(entity, "不朽之躯")
-                        else self._cost_capacity(entity, cost_type))
+            capacity = self._cost_capacity(entity, cost_type)
             if capacity is not None and part > capacity:
                 raise ValueError(
                     f"{entity.name}无法完整承担{cost_type}{part}（可支付{capacity}）")
@@ -419,18 +417,14 @@ class CostPaymentMixin:
             ledger = getattr(payer, "reversible_cost_layers", None)
             if ledger is None:
                 payer.reversible_cost_layers = ledger = {}
-            immune = cost_type == "血限" and self.state.side_has(payer, "不朽之躯")
-            if not immune:
-                if cost_type == "枯竭":
-                    ledger[cost_type] = ledger.get(cost_type, 0) + amount
-                else:
-                    capacity = {"血限": payer.blood_limit, "法限": payer.mana_limit}[cost_type]
-                    ledger[cost_type] = ledger.get(cost_type, 0) + min(amount, max(0, capacity))
+            if cost_type == "枯竭":
+                ledger[cost_type] = ledger.get(cost_type, 0) + amount
+            else:
+                capacity = {"血限": payer.blood_limit, "法限": payer.mana_limit}[cost_type]
+                ledger[cost_type] = ledger.get(cost_type, 0) + min(amount, max(0, capacity))
 
         detail = {}
         if cost_type == "血限":
-            if self.state.side_has(payer, "不朽之躯"):
-                return {"payer": payer.name, "cost_type": cost_type, "paid": 0, "immune": True}
             payer.blood_limit = max(0, payer.blood_limit - amount)
             self._record_blood_limit_event(
                 payer, -amount, cost_context,
@@ -1066,8 +1060,7 @@ class CostPaymentMixin:
                 shares[share_indices[key]][1] += part
             if not forced:
                 for entity, part in shares:
-                    capacity = (None if cost_type == "血限" and self.state.side_has(entity, "不朽之躯")
-                                else self._cost_capacity(entity, cost_type))
+                    capacity = self._cost_capacity(entity, cost_type)
                     if capacity is not None and part > capacity:
                         raise ValueError(f"{entity.name}无法完整承担{cost_type}{part}（可支付{capacity}）")
             owner_detail = {"payer": payer.name, "cost_type": cost_type, "paid": 0}

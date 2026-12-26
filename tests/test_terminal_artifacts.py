@@ -153,7 +153,7 @@ def test_crimson_fang_triggers_first_embrace_then_seals():
     assert not os.path.exists(sealed), "初拥之夜完成前不应封存"
 
     # 2026-12-13 裁定：血影删除，封存血脉顺延为8号。
-    r2 = challenger.execute_action("choose_first_embrace", {"choice": 8})  # 封存血脉，保留触发权
+    r2 = challenger.execute_action("choose_first_embrace", {"choice": 7})  # 封存血脉，保留触发权（§5 编号顺延后为7号）
     assert r2["success"] is True
     assert os.path.exists(sealed), "即便选8号，只要是猩红尖牙触发的这次，完成选择后也应封存"
 

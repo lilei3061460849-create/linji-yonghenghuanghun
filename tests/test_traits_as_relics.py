@@ -57,7 +57,7 @@ def test_truth_is_stored_as_bloodline_daowen_not_relic(tmp_path):
     """选项5只授予专属道纹【真理】，不增加血族遗物名单。"""
     e = _engine(tmp_path)
     e.state.pending_first_embrace = True
-    result = e.execute_action("choose_first_embrace", {"choice": 5})
+    result = e.execute_action("choose_first_embrace", {"choice": 4})  # 真理（§5 编号顺延后为4号）
     assert result["success"], result.get("error")
     assert "真理" in e.state.player.dao_wen
     assert "真理" not in [relic.name for relic in e.state.relics]

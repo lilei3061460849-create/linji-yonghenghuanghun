@@ -83,7 +83,7 @@ def test_zengzhi_settles_at_battle_end_and_cooldown_blocks_recast():
     assert not f.has_status("无限血限")
 
 
-def test_zengzhi_settle_fizzles_on_dead_target_and_immortal_body():
+def test_zengzhi_settle_fizzles_on_dead_target():
     engine = _setup()
     _grant(engine, ["增殖"])
     m = _add_monster(engine)
@@ -95,19 +95,6 @@ def test_zengzhi_settle_fizzles_on_dead_target_and_immortal_body():
     assert end["success"]
     assert end["result"]["zengzhi_settled"] == []
 
-    # 不朽之躯：结算时阻挡
-    engine2 = _setup()
-    _grant(engine2, ["增殖"])
-    p2 = engine2.state.player
-    engine2.state.relics = [Relic("不朽之躯", "")]
-    m2 = _add_monster(engine2)
-    assert engine2.execute_action(
-        "use_daowen", {"daowen_name": "增殖", "x": 1, "target_ref": "player:0"})["success"]
-    m2.is_alive = False
-    engine2.state.enemies = []
-    end2 = engine2.execute_action("battle_end", {})
-    assert end2["result"]["zengzhi_settled"] == []
-    assert not p2.has_status("无限血限")
 
 
 def test_zengzhi_pending_void_on_escape():
@@ -154,7 +141,7 @@ def _cast_touzhi(name="聚能", x=1, extra=None):
     if extra:
         params.update(extra)
     snap = {"hp": player.current_hp, "bl": player.blood_limit,
-            "ml": player.mana_limit}
+            "ml": player.mana_limit, "ap": engine.state.attribute_points}
     r = engine.execute_action("use_daowen", params)
     return engine, player, snap, r
 
@@ -188,17 +175,18 @@ def test_ranxue_derivative_costs_life():
     assert player.blood_limit == snap["bl"]
 
 
-def test_zheshou_derivative_costs_blood_limit():
-    """【折年】血限X → X 法力（2026-11-09 压成最简比 1:1）。"""
+def test_zheshou_derivative_costs_attribute_points():
+    """【折年】属性点X → 6X 法力（第2批§5 改收属性点；血限不动）。"""
     engine, player, snap, r = _cast_touzhi("折年")
     assert r["success"], r
-    assert player.blood_limit == snap["bl"] - 1
-    assert player.current_hp == snap["bl"] - 1
-    assert player.current_mana == 1
+    assert engine.state.attribute_points == snap["ap"] - 1
+    assert player.blood_limit == snap["bl"]
+    assert player.current_hp == snap["hp"]
+    assert player.current_mana == min(6, snap["ml"])  # 6X 法力受法限封顶
 
 
-def test_zheshou_heart_offsets_same_channel_cost():
-    """龙心通用抵扣同类代价（衰老龙心抵【折年】的血限代价）。"""
+def test_zhenian_does_not_use_aging_heart_or_blood_limit():
+    """§5 后【折年】收属性点：衰老龙心不再抵扣、无 aging_cost 效果、血限不动。"""
     engine = _setup()
     player = engine.state.player
     _grant(engine, ["折年"])
@@ -207,15 +195,14 @@ def test_zheshou_heart_offsets_same_channel_cost():
         Consumable("衰老龙心", "", 5, 5, kind="dragon_heart", dragon_heart_type="衰老")]
     _add_monster(engine)
     bl0 = player.blood_limit
-    r = engine.execute_action("use_daowen", {"daowen_name": "折年", "x": 1,
-                                             "dragon_heart_use": 1})
+    ap0 = engine.state.attribute_points
+    r = engine.execute_action("use_daowen", {"daowen_name": "折年", "x": 1})
     assert r["success"], r
-    fx = next(e for e in r["execution"]["effects"] if e["type"] == "aging_cost")
-    assert fx["dragon_heart_offset"] == 1
-    assert player.blood_limit == bl0, "1点代价被龙心全额抵消，血限不动"
-    assert engine.state.consumables[0].current_uses == 4
-    assert player.current_mana == 1
-
+    assert not any(e["type"] == "aging_cost" for e in r["execution"]["effects"])
+    assert player.blood_limit == bl0
+    assert engine.state.attribute_points == ap0 - 1
+    assert engine.state.consumables[0].current_uses == 5, "衰老龙心不应被消耗"
+    assert player.current_mana == min(6, player.mana_limit)
 
 def test_legacy_channel_param_is_ignored():
     """旧多途径入口已删除：传 touzhi_cost 也只按母本【聚能】的唯一代价（出手）结算。"""

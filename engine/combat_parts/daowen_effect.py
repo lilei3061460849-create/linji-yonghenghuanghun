@@ -1863,11 +1863,6 @@ class DaowenEffectMixin:
                 for wt, piece in zip(wave_status_targets, pieces):
                     if not target_effect_allowed(wt):
                         continue
-                    # 不朽之躯（初拥之夜遗物）：血限无法增加，对该实体的增殖等血限增长一律归零
-                    if self.state.side_has(wt, "不朽之躯"):
-                        result["effects"].append({"type": "blood_limit_increase", "target": wt.name,
-                                                   "increase": 0, "blocked_by": "不朽之躯"})
-                        continue
                     increase = self._apply_blood_limit_change(
                         wt, piece, name, EffectPolarity.BUFF.value,
                         ctx=daowen_ctx, source_type="daowen", subtype="blood_limit_increase",
@@ -1879,20 +1874,15 @@ class DaowenEffectMixin:
                         if redemption:
                             result["effects"].append(redemption)
             elif target_effect_allowed(target):
-                # 不朽之躯（初拥之夜遗物）：血限无法增加，对该实体的增殖等血限增长一律归零
-                if self.state.side_has(target, "不朽之躯"):
-                    result["effects"].append({"type": "blood_limit_increase", "target": target.name,
-                                               "increase": 0, "blocked_by": "不朽之躯"})
-                else:
-                    increase = self._apply_blood_limit_change(
-                        target, calc["blood_limit_increase"], name, EffectPolarity.BUFF.value,
-                        ctx=daowen_ctx, source_type="daowen", subtype="blood_limit_increase",
-                        actor=caster, owner=caster, clamp_hp=False, lethal=False)["applied"]
-                    result["effects"].append({"type": "blood_limit_increase", "target": target.name,
-                                              "increase": increase})
-                    if increase:
-                        redemption = self.check_redemption(target)
-                        if redemption:
+                increase = self._apply_blood_limit_change(
+                    target, calc["blood_limit_increase"], name, EffectPolarity.BUFF.value,
+                    ctx=daowen_ctx, source_type="daowen", subtype="blood_limit_increase",
+                    actor=caster, owner=caster, clamp_hp=False, lethal=False)["applied"]
+                result["effects"].append({"type": "blood_limit_increase", "target": target.name,
+                                          "increase": increase})
+                if increase:
+                    redemption = self.check_redemption(target)
+                    if redemption:
                             result["effects"].append(redemption)
         # ---- 攻击面板修改 ----
         # 攻击面板（attack_boost/attack_fixed/attack_count_fixed 直写字段）已随

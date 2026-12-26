@@ -95,7 +95,7 @@ def test_full_battle_cycle_all_mechanism_types_fire():
 
     # 回始数值链（P: hp100 满血；自愈与衰败均已删除，回始不再改动生命）
     assert player.current_hp == 100, f"P hp={player.current_hp}"
-    # mana: 50(初始) + 50(回填) + 4(洞察) = 104（无不朽之躯 -> 不钳制）
+    # mana: 50(初始) + 50(回填) + 4(洞察) = 104
     # 一池制：回始少了 +法限50 的回填，故 104 → 54
     assert player.current_mana == 54, f"P mana={player.current_mana}"
 
@@ -346,24 +346,15 @@ def test_extreme_blood_limit_one_and_mana_bounds():
     assert p2.current_mana == 9, f"勾魂不改消耗倍率，实剩 {p2.current_mana}"
 
     # 法力满 + 洞察 pending：
-    #   「所有属性不得超过其上限」全局化后，
-    #   持不持有【不朽之躯】结果相同——都封顶到[法限]。
+    #   「所有属性不得超过其上限」为通用规则——获得法力一律封顶到[法限]。
     state3, combat3 = _arena()
     p3 = state3.player
     p3.mana_limit = 50    # 本例专验封顶，显式把[法限]收回 50
     p3.current_mana = 50  # 已满
     p3._dongcha_pending = 20
     combat3._dispatch_phase(Phase.ROUND_START, target=p3)
-    assert p3.current_mana == p3.mana_limit, f"2026-09-13 全局上限：无不朽之躯也封顶到法限: {p3.current_mana}"
+    assert p3.current_mana == p3.mana_limit, f"2026-09-13 全局上限：所有人获得法力都封顶到法限: {p3.current_mana}"
 
-    #   有不朽之躯（side_has 识别的是遗物/初拥/龙族条目，不是状态）-> 同样钳制到法限
-    state4, combat4 = _arena(relics=[Relic("不朽之躯", "")])
-    p4 = state4.player
-    p4.mana_limit = 50
-    p4.current_mana = 50
-    p4._dongcha_pending = 20
-    combat4._dispatch_phase(Phase.ROUND_START, target=p4)
-    assert p4.current_mana == 50, f"不朽之躯必须钳制: {p4.current_mana}"
 
 
 

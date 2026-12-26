@@ -234,7 +234,7 @@ class DamageDeathMixin:
 
         余数滚存（chenglu_paid 记已兑换过的总额），所以"失去 7 + 失去 5"
         照样在第 10 点上结一次账，不会因为分笔挨打而永远凑不满。
-        不朽之躯的钳制照常生效：返还的法力仍然过 clamp，不能超过[法限]。
+        上限钳制照常生效：返还的法力仍然过 clamp，不能超过[法限]。
         """
         if entity is None or amount <= 0:
             return None

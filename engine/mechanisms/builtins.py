@@ -9,7 +9,7 @@
      帮派令：[战始]获得【洗劫3】；
      衰败：[回始]对自己造成 ceil(当前生命×10X/100) 点伤害，走完整伤害管线；
      焦黑发丝：怪物命零 → 玩家获得2点法力（经统一法入口）；
-     洞察·结算：[回始]待结算法力经 mana 动词获得（含不朽之躯钳制）；
+     洞察·结算：[回始]待结算法力经 mana 动词获得（含上限钳制）；
      狂暴·标记随【狂暴】道纹删除）；
   2. priority 保持原值或按旧代码位置固化：加害=20、龙鳞遗物=30（固定减伤先于道纹状态链）；
      衰败=10、洞察·结算=20（狂暴·标记随道纹删除）
@@ -167,7 +167,7 @@ def _has_dongcha_pending(ctx: TriggerContext) -> bool:
 def _dongcha_effect(ctx: TriggerContext, targets: list) -> dict:
     """旧 round_start 洞察块语义（逐字复刻）：
 
-    待结算法力 pending 经 mana 动词获得（含不朽之躯钳制），随后清零；
+    待结算法力 pending 经 mana 动词获得（含上限钳制），随后清零；
     只有 轮回者 且 存活 且有 pending 才触发（与旧条件逐字同义）。
     """
     entity = ctx.target

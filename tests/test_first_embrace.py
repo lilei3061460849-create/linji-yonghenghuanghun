@@ -1,7 +1,8 @@
 """
-pytest 风格测试 - 里程碑：初拥之夜（8选1特殊事件）
+pytest 风格测试 - 里程碑：初拥之夜（7选1特殊事件）
 
 2026-12-13 裁定：血影机制删除，初拥之夜对应选项一并移除，后续选项顺延。
+第2批§5：【不朽之躯】选项删除，后续编号再次顺延（血翼3→2、血族尖牙4→3、真理5→4、寒冰法力6→5、血食7→6、封存血脉8→7）。
 
 覆盖范围：choose_first_embrace 的门槛校验 + 各选项机制效果。
 """
@@ -99,7 +100,7 @@ def test_truth_is_not_available_through_regular_learning_or_discovery():
 def test_truth_cannot_be_embedded_as_a_spell_step():
     """DM中断型真理必须独立发动，避免普通法术数值流程吞掉其裁定效果。"""
     engine = _new_engine(dbsuffix="truth_spell")
-    _grant(engine, 5)
+    _grant(engine, 4)
     player = engine.state.player
     spell = engine._build_custom_spell(player, {
         "name": "强制真理", "required_daowen": ["真理"],
@@ -114,8 +115,8 @@ def test_truth_cannot_be_embedded_as_a_spell_step():
             engine.combat._combat_entity_refs())
 
 
-def test_cannot_reselect_same_trait_1_to_7():
-    """错误输入：1~7号每项限选1次，重复选择被拒绝；8号不受此限制"""
+def test_cannot_reselect_same_trait_1_to_6():
+    """错误输入：1~6号每项限选1次，重复选择被拒绝；7号不受此限制"""
     engine = _new_engine(dbsuffix="gate3")
     r1 = _grant(engine, 1)
     assert r1["success"] is True
@@ -123,16 +124,16 @@ def test_cannot_reselect_same_trait_1_to_7():
     assert r_dup["success"] is False
     assert "已经选过" in r_dup["error"]
 
-    r5 = _grant(engine, 5)
+    r5 = _grant(engine, 4)
     assert r5["success"] is True
-    r5_dup = _grant(engine, 5)
+    r5_dup = _grant(engine, 4)
     assert r5_dup["success"] is False
     assert "已经选过" in r5_dup["error"]
 
-    r8a = _grant(engine, 8)
+    r8a = _grant(engine, 7)
     assert r8a["success"] is True
-    r8b = _grant(engine, 8)
-    assert r8b["success"] is True, "8号可重复选择"
+    r8b = _grant(engine, 7)
+    assert r8b["success"] is True, "7号可重复选择"
 
 
 def test_heal_30_percent_blood_limit_on_choice():
@@ -145,10 +146,10 @@ def test_heal_30_percent_blood_limit_on_choice():
     assert r["result"]["healed"] == min(expected, player.blood_limit - 1)
 
 
-def test_option8_seal_blood_lineage_retains_trigger_right():
-    """正常路径：8号封存血脉不获得血脉，也不清空pending_first_embrace（保留再次触发权）"""
+def test_option7_seal_blood_lineage_retains_trigger_right():
+    """正常路径：7号封存血脉不获得血脉，也不清空pending_first_embrace（保留再次触发权）"""
     engine = _new_engine(dbsuffix="opt8")
-    r = _grant(engine, 8)
+    r = _grant(engine, 7)
     assert r["success"] is True
     assert r["result"]["trait"] == "封存血脉"
     assert engine.state.first_embrace_traits == []
@@ -185,64 +186,14 @@ def test_option1_blood_lineage_heals_when_damage_dealt_else_bleeds_20():
 
 
 # ========================================================================
-# 2. 不朽之躯
+# 2. 血翼（消耗品）——原 3 号；第2批§5 删【不朽之躯】选项后编号顺延
 # ========================================================================
 
-def test_option2_immortal_body_halves_blood_limit_and_blocks_growth():
-    """正常路径：立即血限减半；免疫衰老代价；血限无法增加；属性点修行不受限；获得的法力不超法限"""
-    engine = _new_engine(dbsuffix="immortal")
-    player = engine.state.player
-    base_bl = player.blood_limit
-    r = _grant(engine, 2)
-    assert r["success"] is True
-    assert player.blood_limit == math.ceil(base_bl / 2)
-
-    # 2026-12-21 修行已删：属性点增长改由命零直接产出，与不朽之躯无关。
-    engine.state.energy = 3
-    ml_before = player.mana_limit
-    engine.state.attribute_points = max(engine.state.attribute_points, 15)
-    r_redeem = engine.execute_action("redeem_attribute_points", {
-        "allocations": {"blood_points": 0, "mana_points": 2}})
-    assert r_redeem["success"] is True, r_redeem
-    assert player.mana_limit == ml_before + 1, "不朽之躯不阻止属性点兑换提升法限"
-    engine.state.energy = 0
-
-    # 获得的法力无法超过法限：折速战始+24与守夜灯[回增]叠加都被钳到法限
-    engine.state.relics.append(Relic(name="折速法印", effect="[战始]可疲惫X获得6X法力"))
-    engine.state.relics.append(Relic(name="守夜灯", effect="[回增]获得当前世界回合数的法力"))
-    zhesu = {"折速法印": {"use": True, "x": 4}}
-    if any(r.name == "回锋刀" for r in engine.state.relics):
-        zhesu["回锋刀"] = {"enemy_index": 0}
-    r_bs = engine.execute_action("battle_start", {"relic_choices": zhesu})
-    assert r_bs["success"] is True, r_bs
-    assert player.current_mana == player.mana_limit, \
-        f"不朽之躯获得的法力不得超过法限：当前{player.current_mana} 法限{player.mana_limit}"
-    engine.state.enemies.clear()
-    begin_round(engine)
-    assert player.current_mana == player.mana_limit, \
-        f"回始获得法限后仍钳在法限：当前{player.current_mana} 法限{player.mana_limit}"
-    engine.combat._dispatch_phase(Phase.ROUND_INCREASE, target=player)
-    assert player.current_mana == player.mana_limit, \
-        f"守夜灯回增加叠的法力也被钳到法限：当前{player.current_mana} 法限{player.mana_limit}"
-
-    # 免疫衰老代价（2026-11-09：衰老通道已拆为衍生【折年】，血限2X）
-    engine.state.player.dao_wen["折年"] = DaoWenInstance(
-        DaoWen(name="折年", formula="", cost_type="代价", cost_formula="X", effect_formula=""))
-    bl_before = player.blood_limit
-    r_dw = engine.execute_action("use_daowen", {"daowen_name": "折年", "x": 5})
-    assert r_dw["success"] is True
-    assert player.blood_limit == bl_before, "不朽之躯应免疫衰老代价"
-
-
-# ========================================================================
-# 3. 血翼（消耗品）
-# ========================================================================
-
-def test_option3_grants_wing_consumable_not_relic():
-    """正常路径（2026-10-23 重做）：选项3 发放消耗品【血翼】3/3，不占遗物位。"""
+def test_option2_grants_wing_consumable_not_relic():
+    """正常路径（2026-10-23 重做）：选项2 发放消耗品【血翼】3/3，不占遗物位。"""
     engine = _new_engine(dbsuffix="wing_item")
     engine.state.pending_first_embrace = True
-    r = engine.execute_action("choose_first_embrace", {"choice": 3})
+    r = engine.execute_action("choose_first_embrace", {"choice": 2})
     assert r["success"], r.get("error")
     wing = next((c for c in engine.state.consumables if c.name == "血翼"), None)
     assert wing is not None, [c.name for c in engine.state.consumables]
@@ -252,17 +203,17 @@ def test_option3_grants_wing_consumable_not_relic():
     assert engine.state.first_embrace_history == ["血翼"]
 
 
-def test_option3_cannot_be_reselected_after_consumable_is_gone():
+def test_option2_cannot_be_reselected_after_consumable_is_gone():
     """血翼被消耗/移除后，历史选择仍阻止再次领取。"""
     engine = _new_engine(dbsuffix="wing_once")
-    assert _grant(engine, 3)["success"]
+    assert _grant(engine, 2)["success"]
     engine.state.consumables.clear()  # 模拟旧机制/外部效果移除已耗尽消耗品
 
     snapshot = engine._serialize_full_character()
     assert snapshot["first_embrace_history"] == ["血翼"]
     assert engine.state.to_dict()["first_embrace_history"] == ["血翼"]
 
-    duplicate = _grant(engine, 3)
+    duplicate = _grant(engine, 2)
     assert duplicate["success"] is False
     assert "已经选过" in duplicate["error"]
     assert not any(item.name == "血翼" for item in engine.state.consumables)
@@ -323,14 +274,14 @@ def test_wing_consumable_recharge_caps_at_max_durability():
 
 
 # ========================================================================
-# 4. 血族尖牙 + 8. 血食
+# 3. 血族尖牙 + 6. 血食
 # ========================================================================
 
-def test_option4_vampire_fang_enslaves_weaker_target_as_chizu():
+def test_option3_vampire_fang_enslaves_weaker_target_as_chizu():
     """正常路径：衰老20，使生命低于自身的目标转化为赤族"""
     engine = _new_engine(dbsuffix="fang")
     player = engine.state.player
-    _grant(engine, 4)
+    _grant(engine, 3)
     enemy = _start_battle_with_enemy(engine, hp=5)
     bl_before = player.blood_limit
 
@@ -344,10 +295,10 @@ def test_option4_vampire_fang_enslaves_weaker_target_as_chizu():
     assert enemy not in engine.state.enemies
 
 
-def test_option4_error_target_not_weaker_or_missing():
+def test_option3_error_target_not_weaker_or_missing():
     """错误输入：目标生命不低于自身，或目标不存在/已死亡"""
     engine = _new_engine(dbsuffix="fang_err")
-    _grant(engine, 4)
+    _grant(engine, 3)
     _start_battle_with_enemy(engine, hp=99999)
     r = engine.execute_action("enslave_as_chizu", {"target_ref": "enemy:0"})
     assert r["success"] is False
@@ -356,12 +307,12 @@ def test_option4_error_target_not_weaker_or_missing():
     assert r2["success"] is False
 
 
-def test_option7_blood_feast_kills_chizu_and_heals_equal_amount():
+def test_option6_blood_feast_kills_chizu_and_heals_equal_amount():
     """正常路径：命零一名赤族，自身获得等同其当前生命的回复"""
     engine = _new_engine(dbsuffix="feast")
     player = engine.state.player
-    _grant(engine, 4)
-    _grant(engine, 7)
+    _grant(engine, 3)
+    _grant(engine, 6)
     _start_battle_with_enemy(engine, hp=5)
     engine.execute_action("enslave_as_chizu", {"target_ref": "enemy:0"})
     chizu = next(f for f in engine.state.friends if f.name == "怪物甲")
@@ -378,12 +329,12 @@ def test_option7_blood_feast_kills_chizu_and_heals_equal_amount():
     assert after_life_lost.call_count == 0, "献祭命零不应再触发一笔失血反应"
 
 
-def test_option8_error_without_trait_or_invalid_chizu():
+def test_option7_error_without_trait_or_invalid_chizu():
     """错误输入：没有血食血脉时拒绝；指定的赤族不存在时拒绝"""
     engine = _new_engine(dbsuffix="feast_err")
     r = engine.execute_action("blood_feast", {"target_ref": "friend:99"})
     assert r["success"] is False
-    _grant(engine, 7)
+    _grant(engine, 6)
     r2 = engine.execute_action("blood_feast", {"target_ref": "friend:99"})
     assert r2["success"] is False
 
@@ -391,7 +342,7 @@ def test_option8_error_without_trait_or_invalid_chizu():
 def test_chizu_curse_bleeds_20_each_round_end():
     """正常路径：赤族诅咒——存活的赤族[回终]固定流血20"""
     engine = _new_engine(dbsuffix="curse")
-    _grant(engine, 4)
+    _grant(engine, 3)
     _start_battle_with_enemy(engine, hp=5)
     engine.execute_action("enslave_as_chizu", {"target_ref": "enemy:0"})
     chizu = next(f for f in engine.state.friends if f.name == "怪物甲")
@@ -402,14 +353,14 @@ def test_chizu_curse_bleeds_20_each_round_end():
 
 
 # ========================================================================
-# 5. 真理
+# 4. 真理
 # ========================================================================
 
-def test_option5_truth_is_a_daowen_and_raises_dm_interrupt_without_spending_action():
-    """正常路径：选项5授予专属道纹；效果仍交DM裁定且不消耗出手。"""
+def test_option4_truth_is_a_daowen_and_raises_dm_interrupt_without_spending_action():
+    """正常路径：选项4授予专属道纹；效果仍交DM裁定且不消耗出手。"""
     engine = _new_engine(dbsuffix="truth")
     player = engine.state.player
-    result = _grant(engine, 5)
+    result = _grant(engine, 4)
     assert result["success"] is True
     assert result["result"]["trait"] == "真理"
     assert "真理" in player.dao_wen
@@ -445,7 +396,7 @@ def test_option5_truth_is_a_daowen_and_raises_dm_interrupt_without_spending_acti
 def test_legacy_truth_eye_action_alias_routes_to_the_new_daowen():
     """兼容旧客户端的 use_truth_eye action 名称，但统一按新道纹结算。"""
     engine = _new_engine(dbsuffix="truth_alias")
-    _grant(engine, 5)
+    _grant(engine, 4)
     _start_battle_with_enemy(engine)
     result = engine.execute_action("use_truth_eye", {
         "target_ref": "enemy:0", "statement": "旧客户端兼容"})
@@ -455,10 +406,10 @@ def test_legacy_truth_eye_action_alias_routes_to_the_new_daowen():
     assert engine.state.player.dao_wen["真理"].cooldown_remaining == 2
 
 
-def test_option5_cooldown_blocks_reuse_and_decrements_per_battle_end():
+def test_option4_cooldown_blocks_reuse_and_decrements_per_battle_end():
     """边界：冷却期内再次发动应拒绝；冷却随每次[战终]递减，归零后可再次使用"""
     engine = _new_engine(dbsuffix="truth_cd")
-    _grant(engine, 5)
+    _grant(engine, 4)
     _start_battle_with_enemy(engine)
     engine.execute_action("use_daowen", {
         "daowen_name": "真理", "target_ref": "enemy:0", "statement": "第一次"})
@@ -488,7 +439,7 @@ def test_truth_cooldown_round_trips_through_game_save(tmp_path):
     """存档往返后，真理的战斗场数冷却保存在专属道纹实例上。"""
     engine = _new_engine(dbsuffix="truth_save")
     engine.save_dir = str(tmp_path)
-    _grant(engine, 5)
+    _grant(engine, 4)
     _start_battle_with_enemy(engine)
     used = engine.execute_action("use_daowen", {
         "daowen_name": "真理", "target_ref": "enemy:0", "statement": "存档冷却"})
@@ -532,7 +483,7 @@ def test_truth_dm_lie_ruling_kills_target_through_unified_death_entry():
       且走的是 _check_hp_zero_death，而不是只改文案或直接翻 is_alive）。
     """
     engine = _new_engine(dbsuffix="truth_lie")
-    _grant(engine, 5)
+    _grant(engine, 4)
     enemy = _start_battle_with_enemy(engine, hp=50)
     result = engine.execute_action("use_daowen", {
         "daowen_name": "真理", "target_ref": "enemy:0", "statement": "你藏着钥匙"})
@@ -575,15 +526,15 @@ def test_truth_dm_lie_ruling_kills_target_through_unified_death_entry():
 
 
 # ========================================================================
-# 6. 寒冰法力
+# 5. 寒冰法力
 # ========================================================================
 
-def test_option6_frost_mana_reduces_target_action_count_per_10_points():
+def test_option5_frost_mana_reduces_target_action_count_per_10_points():
     """正常路径：持有者对任意目标(含自身)累计施加满10点消耗法力，使其本回合出手次数-1"""
     # 杀伐 x=10 要付 10 法力 → 法限须 ≥10（mana_points=20 → 法限10，速4 血1，共25）
     engine = _new_engine(dbsuffix="ice", speed=4, mana=20)
     player = engine.state.player
-    _grant(engine, 6)
+    _grant(engine, 5)
     enemy = _start_battle_with_enemy(engine, hp=1000)
     r = engine.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 10, "target": "怪物甲"})
     assert r["success"] is True
@@ -591,7 +542,7 @@ def test_option6_frost_mana_reduces_target_action_count_per_10_points():
     assert enemy.get_status_value("无力") == 1
 
 
-def test_option6_boundary_below_10_does_not_stack():
+def test_option5_boundary_below_10_does_not_stack():
     """边界：不足10点时不叠加【无力】，跨越多个10的倍数一次性叠加对应层数"""
     # 提高法限分配，使单次施放能一次性跨越多个10点门槛
     # 法点必须偶数（向下取偶后 21 非法）：20 点 → 法限10
@@ -601,7 +552,7 @@ def test_option6_boundary_below_10_does_not_stack():
     # 本条要在同回合花掉 5+25=30 法力；25 点开局预算最多给到法限12，
     # 直接抬法限（本条测的是【无力】按累计法力叠层，与法限定价无关）。
     player.mana_limit = player.current_mana = 40
-    _grant(engine, 6)
+    _grant(engine, 5)
     enemy = _start_battle_with_enemy(engine, hp=1000)
     first = engine.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 5, "target": "怪物甲"})
     assert first["success"], first

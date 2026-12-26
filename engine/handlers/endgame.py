@@ -52,7 +52,7 @@ class EndgameHandlersMixin:
             self.state.seal_pending_after_embrace = True
             return {"success": True, "action": "领取终音法器",
                     "result": {"artifact": name, "effect": effect, "first_embrace_pending": True,
-                               "instruction": "已强制触发【初拥之夜】，请调用 choose_first_embrace(choice=1~8) 选择"}}
+                               "instruction": "已强制触发【初拥之夜】，请调用 choose_first_embrace(choice=1~7) 选择"}}
 
         seal = self._finalize_victory_seal(advance_tier=self.state.duel_tier or None)
         return {"success": True, "action": "领取终音法器",
@@ -106,13 +106,6 @@ class EndgameHandlersMixin:
             if name not in history:
                 history.append(name)
             self.state.first_embrace_history = history
-            if name == "不朽之躯":
-                player.blood_limit = math.ceil(player.blood_limit / 2)
-                # 2026-10-14：【猩红果实】持有者豁免血限压顶（生命可超血限）。
-                if not self.state.hp_overflow_exempt(player):
-                    player.current_hp = min(player.current_hp, player.blood_limit)
-                    if player.current_hp <= 0 and player.is_alive:
-                        self.combat._check_hp_zero_death(player)
         else:
             pass  # 封存血脉：不清空pending_first_embrace，保留触发权
 

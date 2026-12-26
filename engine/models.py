@@ -2213,7 +2213,7 @@ class Entity:
         - （旧【勾魂】「无法获得法力」已于 2026-11-08 随【勾魂】重做撤销；）
         - 其余情况按 [法限] 封顶，返回封顶后真正落到账上的数量。
 
-        调用方若要 clamp_immortal_body（不朽之躯钳制），请在拿到返回值后
+        调用方若要 clamp_immortal_body（上限钳制），请在拿到返回值后
         按既有口径自行调用——那是 CombatEngine 的方法，Entity 层拿不到。
         """
         if amount <= 0:

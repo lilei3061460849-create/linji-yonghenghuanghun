@@ -1,7 +1,7 @@
 """【洞察】迁移验证：round_start 内嵌块 → ROUND_START 相位 Mechanism（priority 30）。
 
 验证点：
-  - mana 动词（统一法力入口）逐字覆盖旧 洞察 语义（+= pending + 不朽之躯钳制）；
+  - mana 动词（统一法力入口）逐字覆盖旧 洞察 语义（+= pending + 上限钳制）；
   - 条件：pending>0 且 轮回者 且 存活（与旧块短路顺序同义——不满足则不触发也不清零）；
   - 顺序：洞察(20) → 畸变·标记(60) → 勾魂（尚未迁移，硬编码块在其后）；
     自愈(10) 与 衰败 已随道纹删除。
@@ -28,7 +28,7 @@ COMBAT_SOURCE = (ROOT / "engine" / "combat.py").read_text(encoding="utf-8")
 
 
 def _arena(pending=0, entity_type="轮回者", mana=20, mana_limit=50,
-           immortal=False, alive=True):
+           alive=True):
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=100, current_hp=100,
                     mana_limit=50, current_mana=0, )
@@ -39,8 +39,6 @@ def _arena(pending=0, entity_type="轮回者", mana=20, mana_limit=50,
     ent.is_alive = alive
     state.player = player
     state.enemies = [ent]
-    if immortal:
-        state.relics = [Relic("不朽之躯", "")]
     return state, CombatEngine(state, DiceEngine()), player, ent
 
 
@@ -93,20 +91,19 @@ def test_dongcha_normal():
     assert getattr(ent, "_dongcha_pending", None) is None or ent._dongcha_pending == 0
 
 
-def test_dongcha_immortal_clamp():
-    """不朽之躯钳制：持有者（玩家自身）获得后被封顶到法限。"""
+def test_dongcha_mana_clamped_to_limit():
+    """上限钳制：玩家自身获得后被封顶到法限（§5 删【不朽之躯】后钳制为通用口径）。"""
     state = GameState(phase="in_combat", combat_subphase="player_actions")
     player = Entity("P", "轮回者", blood_limit=100, current_hp=100,
                     mana_limit=50, current_mana=40, )
     player._dongcha_pending = 15
     state.player = player
     state.enemies = [Entity("M", "怪物", blood_limit=50, current_hp=50)]
-    state.relics = [Relic("不朽之躯", "")]
     combat = CombatEngine(state, DiceEngine())
     results = combat._dispatch_phase(Phase.ROUND_START, target=player)
     assert any(isinstance(r, dict) and r.get("type") == "dongcha_mana"
                for r in results)
-    assert player.current_mana == 50, "不朽之躯钳制到法限"
+    assert player.current_mana == 50, "获得法力被钳到法限"
 
 
 def test_dongcha_skips_without_pending():
@@ -146,29 +143,28 @@ def test_dongcha_executes_exactly_once():
 # ==================== 4. 参考实现 sweep ====================
 
 def test_dongcha_reference_sweep_zero_mismatch():
-    """旧洞察块 vs 新机制：pending×实体类型×存活×不朽×当前法力 全场景逐结果一致。"""
+    """旧洞察块 vs 新机制：pending×实体类型×存活×当前法力 全场景逐结果一致。"""
     mismatches = []
     total = 0
-    for pending, etype, alive, immortal, mana in itertools.product(
-            [0, 5, 15], ["轮回者", "怪物"], [False, True],
-            [False, True], [20, 70]):
+    for pending, etype, alive, mana in itertools.product(
+            [0, 5, 15], ["轮回者", "怪物"], [False, True], [20, 70]):
         total += 1
         state_a, combat_a, _, ent_a = _arena(pending=pending, entity_type=etype,
-                                             mana=mana, immortal=immortal, alive=alive)
+                                             mana=mana, alive=alive)
         state_b, combat_b, _, ent_b = _arena(pending=pending, entity_type=etype,
-                                             mana=mana, immortal=immortal, alive=alive)
+                                             mana=mana, alive=alive)
         entry_a = _old_dongcha(combat_a, ent_a)
         entry_b = _run_new(combat_b, ent_b)
         if entry_a != entry_b:
-            mismatches.append(("entry", pending, etype, alive, immortal, mana,
+            mismatches.append(("entry", pending, etype, alive, mana,
                                entry_a, entry_b))
         if ent_a.current_mana != ent_b.current_mana:
-            mismatches.append(("mana", pending, etype, alive, immortal, mana,
+            mismatches.append(("mana", pending, etype, alive, mana,
                                ent_a.current_mana, ent_b.current_mana))
         pa = getattr(ent_a, "_dongcha_pending", None)
         pb = getattr(ent_b, "_dongcha_pending", None)
         if pa != pb:
-            mismatches.append(("pending_after", pending, etype, alive, immortal, mana, pa, pb))
+            mismatches.append(("pending_after", pending, etype, alive, mana, pa, pb))
 
     assert not mismatches, f"{total} 组场景出现 {len(mismatches)} 组差异: {mismatches[:3]}"
 

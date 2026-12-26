@@ -156,9 +156,9 @@ def _verb_mana(combat, spec, ctx):
 
     语义 = 现有全部法力站点的字面约定：
       - 获得（delta>0）：current_mana += delta，随后 clamp_immortal_body
-        （不朽之躯钳制——所有既有获取点均如此，如洞察/守夜灯/共罪）；
+        （上限钳制——所有既有获取点均如此，如洞察/守夜灯/共罪）；
       - 失去（delta<0）：实际失去 = min(当前法力, -delta)，下限 0
-        （勾魂语义；失去不受不朽之躯钳制——该遗物只限制"获得"）；
+        （勾魂语义；失去不受上限钳制影响）；
       - delta==0：无操作。
     返回 {delta: 实际带符号变化, gained, lost, current_mana}。
     """
