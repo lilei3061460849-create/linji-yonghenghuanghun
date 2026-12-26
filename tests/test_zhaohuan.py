@@ -24,7 +24,7 @@ def test_panel_scales_with_x_and_costs_mana_only():
     assert (beast.blood_limit, beast.current_hp) == (12, 12)
     assert set(beast.dao_wen) == set(BIRTH_DAOWEN)  # 2026-12-21：造物出生只自带【阴阳】
     assert p.current_mana == 96                               # 法力2X
-    assert p.actions_used_this_round == 0                     # 0 出手（2026-12-02）
+    assert p.actions_used_this_round == 1                     # 召唤占1出手（Q05）
     assert r["calculation"]["summary"].startswith("支付：4法力")
     effect = next(x for x in r["execution"]["effects"] if x["type"] == "summon")
     assert effect["source"] == "召唤" and effect["creations"] == 1
