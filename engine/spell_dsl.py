@@ -606,9 +606,10 @@ def parse_effect_flow(text: str, known_daowen: set[str]):
         steps.append(_parse_clause(clause, known_daowen))
     if not steps:
         raise SpellDslError(f"效果流程【{raw}】未解析出任何有效步骤")
-    # 第2批§2：循环标记删除——无次数的「→循环/循环直到法力耗尽」不再生成
-    # 无限 LoopStep（无声明只结算一轮）；循环只由文本定次「循环N次」声明驱动。
-    if loop and max_iterations is not None:
+    # 第三批§2：无限循环合法——无次数的「→循环/循环直到法力耗尽」生成
+    # max_iterations=None 的规则循环（执行到资源不足/步骤失败/命零为止，
+    # 工程安全阀除外）；「循环N次」生成定次循环。
+    if loop:
         steps = [LoopStep(body=tuple(steps), max_iterations=max_iterations)]
     return steps, loop
 

@@ -76,7 +76,7 @@ class SpellReactionMixin:
         "血炼周天": {"trigger": ActionPhase.AFTER_LIFE_LOST.value,
                      "steps": [("再生", "self"), ("燃命", "self")],
                      "effect_flow": "失去生命后→发动再生→发动燃命→循环",
-                     "declared_iterations": 10000},
+                     "loop": True},
         # 三阶动态循环：目标与中断条件由通用条件/目标选择器提供，
         # 不在法术名分支里写专用结算逻辑。
         "徒劳无功": {"trigger": ActionPhase.AFTER_LIFE_LOST.value,
@@ -388,9 +388,9 @@ class SpellReactionMixin:
         """流程 dict → 可执行程序（唯一规范化点）。
 
         - 内置流程表用 (道纹, 身份) 元组写步骤，这里统一转成 ActionStep；
-        - 第2批§2：DSL/内置 "loop" 标记已删除。不再把流程包成无限 LoopStep；
-          循环只由声明次数驱动：DSL「循环N次」文本定次、或 flow 数据的
-          declared_iterations（血炼周天执行时声明10000）。无声明只结算一轮。
+        - 第三批§2：无限循环合法。DSL「→循环」无次数即无限 LoopStep；
+          「循环N次」/flow 的 declared_iterations 为定次上限；flow 的
+          "loop": True 包成无界 LoopStep（血炼周天）。
 
         规范化之后，执行器/校验/schema 只面对一种程序表示（ActionStep /
         IfStep / LoopStep），不存在第二套步骤语义。
@@ -402,8 +402,9 @@ class SpellReactionMixin:
             else:
                 steps.append(raw)
         declared = flow.get("declared_iterations")
-        if declared and not any(isinstance(s, LoopStep) for s in steps):
-            return [LoopStep(body=tuple(steps), max_iterations=int(declared))]
+        if (declared or flow.get("loop")) and not any(isinstance(s, LoopStep) for s in steps):
+            return [LoopStep(body=tuple(steps),
+                             max_iterations=int(declared) if declared else None)]
         return steps
 
     def _spell_definition_from_flow(self, name: str, flow: dict,

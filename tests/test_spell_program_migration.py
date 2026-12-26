@@ -32,11 +32,12 @@ def test_every_current_builtin_flow_compiles_to_cursor():
         program = definition.program
         assert program is not None, name
         ProgramCursor(program)
-        # 第2批§2：循环声明化——无 "loop" 标记路径；执行时声明次数者 program 必带 loops。
-        assert not flow.get("loop"), name
-        if flow.get("declared_iterations"):
+        # 第三批§2：无限循环合法——血炼周天以无界 LoopStep 编译（max_iterations=None），
+        # 不再以执行时声明 10000 次冒充规则循环。
+        if flow.get("loop"):
             loop_names.add(name)
             assert program.loops, name
+            assert all(region.max_iterations is None for region in program.loops), name
     assert loop_names == {"血炼周天"}
 
 

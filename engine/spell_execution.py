@@ -323,7 +323,7 @@ class SpellCastRequest:
     use: bool = True
     steps: list[StepRequest] = field(default_factory=list)
     # 调用方可选的循环轮数上限（不是程序；程序里每个动作仍只提交一条决策）。
-    # None = 按规则一直循环到不能继续（法力耗尽/命零/无进展/DSL定次）。
+    # None = 按规则一直循环到不能继续（法力耗尽/命零/DSL定次）。
     max_iterations: Optional[int] = None
     # 事件级分支冻结：同一次提交（同一个 decision dict）在多次命中/多次结算中
     # 复用首次执行时的条件分支选择。空 dict 表示尚未冻结；由执行器原地写入。
