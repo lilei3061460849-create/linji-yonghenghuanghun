@@ -207,7 +207,9 @@ def _spell_combat():
 def test_r42_normal_explicit_spell_x_resolves():
     state, player, enemy, combat = _spell_combat()
     # 第2批§3：反应改为自动触发（不再显式提交）。限法力4使自动庇护取 X=4。
-    player.current_mana = player.mana_limit = 4
+    # 第三批§2 上限同步口径：先设上限（连带同步当前值）再设当前值=4。
+    player.mana_limit = 4
+    player.current_mana = 4
     result = deal_damage(combat, enemy, player, 8)
     # 庇护免疫的是「被敌方选中」：本击已被选中、8 伤照常落地，
     # 法力照付（X=4），余次 4 挂在身上等下一次被选中。
@@ -546,7 +548,11 @@ def test_r46_boundary_death_dragon_and_might_triggers_without_dodge_hook(tmp_pat
     assert enemy.current_hp == 96
     engine.state.relics.append(Relic("龙族血脉", "", tags=["龙族"]))
     # 2026-12-12 批次二：焦黑发丝改为获得法力2，法限留出空间。
-    player.mana_limit = max(player.mana_limit, player.current_mana + 2)
+    # 第三批§2 上限同步口径：提上限会等额抬高当前值，故抬高后把当前值复原，
+    # 保持"当前值不变、仅留出2点余量"的原夹具意图。
+    _mana_before_limit = player.current_mana
+    player.mana_limit = max(player.mana_limit, _mana_before_limit + 2)
+    player.current_mana = _mana_before_limit
     before_mana = player.current_mana
     engine.combat._apply_hostile_damage(enemy, 1, source=player)
     assert not enemy.is_alive and player.current_mana == before_mana + 2
