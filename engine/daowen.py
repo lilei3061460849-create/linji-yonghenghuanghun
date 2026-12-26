@@ -948,11 +948,11 @@ class DaoWenEngine:
     
     @staticmethod
     def calculate_jiachao(x: int) -> dict:
-        """假钞X：支付：法力X。获得10X假属性点"""
+        """假钞X：支付：法力X。获得2X假属性点"""
         return {
             "dao_wen": "假钞", "x": x, "cost_type": CostType.MANA.value, "cost": x,
-            "fake_attribute_points": 10 * x,
-            "summary": f"支付：{x}法力，获得{10*x}假属性点"
+            "fake_attribute_points": 2 * x,
+            "summary": f"支付：{x}法力，获得{2*x}假属性点"
         }
     
     # ---- 龙心谷专属道纹 ----

@@ -325,11 +325,20 @@ def test_error_nimingchou_depleted_is_rejected_without_attribute_point_cost():
 
 # ==================== 假钞 ====================
 
+def test_jiachao_formula_two_per_x():
+    # §7 三条验收：1X→2、2X→4、5X→10 假属性点，支付恒为法力X
+    from engine.daowen import DaoWenEngine as DaowenSystem
+    for x, want in ((1, 2), (2, 4), (5, 10)):
+        calc = DaowenSystem.calculate_jiachao(x)
+        assert calc["fake_attribute_points"] == want
+        assert calc["cost"] == x and "法力" in calc["summary"]
+
+
 def test_normal_jiachao_gains_fake_attribute_points():
     engine = _setup(); _grant(engine, ["假钞"])
     r = engine.execute_action("use_daowen", {"daowen_name": "假钞", "x": 2})
     assert r["success"], r
-    assert engine.state.fake_attribute_points == 20, "假钞2应获得20假属性点"
+    assert engine.state.fake_attribute_points == 4, "假钞2应获得4假属性点（§7：10X→2X）"
     assert engine.state.attribute_points == 26, "真属性点不受影响"
 
 
