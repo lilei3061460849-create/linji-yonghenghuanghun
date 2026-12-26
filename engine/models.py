@@ -2143,8 +2143,10 @@ class Entity:
                     b[0] -= cut
                     excess -= cut
                 batches[:] = [b for b in batches if b[0] > 0]
-            batches.append([amount, max(1, int(duration)), bool(timed)])
-            self.shield = int(self.shield or 0) + amount
+            # 第三批§2：持续0立即结束——不建批次、不加盾（不再强制至少1）。
+            if int(duration) > 0:
+                batches.append([amount, int(duration), bool(timed)])
+                self.shield = int(self.shield or 0) + amount
         elif amount < 0:
             self._absorb_shield(-amount)
             return self.shield
@@ -2313,6 +2315,9 @@ class Entity:
 
     def add_status(self, effect: StatusEffect):
         """添加状态效果；未显式给出极性时按规则表标注，生命周期仍由scope独立决定。"""
+        # 第三批§2：持续0立即结束——已过期效果不入场、不合并刷新同名状态。
+        if effect.is_expired:
+            return
         if effect.polarity == EffectPolarity.NEUTRAL.value:
             buffs = {
                 "固执", "贯穿", "急速", "洞察", "飞行",
