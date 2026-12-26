@@ -338,7 +338,7 @@ class MonsterPhaseMixin:
                 return False
         if calc.get("forget_daowen", 0) > len(getattr(caster, "dao_wen", {}) or {}):
             return False
-        # 出手代价（【聚能】2X 次；【召唤】0 次）：付不起就不公布，与玩家侧
+        # 出手代价（【聚能】2X 次；【召唤】1 次）：付不起就不公布，与玩家侧
         # available_actions 的候选上限同口径。
         action_cost = int(calc.get("action_cost", 1) or 0)
         if self.validate_action_budget(
@@ -687,7 +687,7 @@ class MonsterPhaseMixin:
 
         # 生命支付可能触发救赎并使全场出手加成失效，不能事后倒查已经成交的预算。
         # 出手记账按条文（2026-12-02 用户裁定，任何角色同口径）：calc["action_cost"]
-        # 给出本次发动占用几次出手——【聚能】2X、【召唤】0；没有该键的道纹仍是 1 次。
+        # 给出本次发动占用几次出手——【聚能】2X、【召唤】1；没有该键的道纹仍是 1 次。
         # prepare 探测与反应后预检（_monster_can_pay_calc_cost）已按同一口径过滤，
         # 这里再守一次预算，超付即整次提交回滚。
         action_cost = max(0, int(calc.get("action_cost", 1) or 0))

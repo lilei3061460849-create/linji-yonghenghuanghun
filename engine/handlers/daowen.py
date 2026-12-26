@@ -276,8 +276,8 @@ class DaowenHandlersMixin:
                 calc["freeze_daowen"] = freeze_choices
         except Exception as e:
             return {"success": False, "error": f"道纹计算失败: {str(e)}"}
-        # 出手预算预检：在选中扣账、法力/代价支付前完成。基础 0 出手（calc["action_cost"] == 0，
-        # 如【召唤】）在普通出手用完后仍可发动；若【迟滞】等带来额外成本则由统一校验拦下。
+        # 出手预算预检：在选中扣账、法力/代价支付前完成。各道纹按 calc["action_cost"]
+        # 校验（缺省 1；【聚能】2X、【召唤】1）；【迟滞】等额外成本由统一校验拦下。
         if self.state.phase == "in_combat":
             budget_cost = int(calc.get("action_cost", 1) or 0)
             budget_error = self.combat.validate_action_budget(
@@ -577,7 +577,7 @@ class DaowenHandlersMixin:
 
         # 行动预算必须在法力/属性点等资源支付前校验；真正扣账仍在支付后统一提交。
         if self.state.phase == "in_combat":
-            action_cost = 0 if name == "召唤" else (2 * x if name == "聚能" else 1)
+            action_cost = int(calc.get("action_cost", 1) or 0)
             budget_error = self.combat.validate_action_budget(
                 actor, action_cost, action_type="use_daowen", allow_zero=(action_cost == 0))
             if budget_error:
@@ -624,9 +624,8 @@ class DaowenHandlersMixin:
 
         if self.state.phase == "in_combat":
             if name == "召唤":
-                # 【召唤】基础出手成本为0；仍走统一行动资格入口，【迟滞】会增加实际成本。
-                budget_error = self._consume_action_budget(
-                    actor, 0, action_type="use_daowen", allow_zero=True)
+                # 【召唤】占1次出手（Q05：不得为0）；仍走统一行动资格入口，【迟滞】会增加实际成本。
+                budget_error = self._consume_action_or_error(actor, action_type="use_daowen")
                 if budget_error:
                     return budget_error
             elif name == "聚能":

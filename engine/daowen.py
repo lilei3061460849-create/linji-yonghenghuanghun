@@ -323,8 +323,8 @@ class DaoWenEngine:
         return {
             "dao_wen": "召唤", "x": x,
             "cost_type": CostType.MANA.value, "cost": 2 * x,
-            # 0 出手：怪物阶段/玩家侧的出手记账都读这个键（缺省 1）。
-            "action_cost": 0,
+            # 占1次出手：玩家/怪物/友方/法术步骤/AI五路读此键（缺省 1）。
+            "action_cost": 1,
             "summon_creations": 1,
             "creation_mana_limit": creation_mana_limit, "creation_blood_limit": blood,
             "summary": f"支付：{2 * x}法力，召唤1只X={x}属性点的胚兽[造物]（法限{creation_mana_limit}／血限{blood}），持续∞",
