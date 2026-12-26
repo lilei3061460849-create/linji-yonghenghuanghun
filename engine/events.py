@@ -328,7 +328,6 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         return {"applied": [], "instructions": [], "error": preflight_error}
     creative = (
         (event_name == "无名冢" and "设计一种新的遗物" in text)
-        or (event_name == "过路商人" and text.startswith("限制选择权"))
         or (event_name == "绝望来电" and text.startswith("接听"))
         or (event_name == "生锈邮筒" and text.startswith("写信"))
     )
@@ -984,7 +983,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             or text.startswith('目送') or text.startswith('绕桥') or text.startswith('让炉')):
         applied.append("无事发生")
     # 特殊效果（下注/设计/限制/移植/抽取/雇佣/自定义等）→交DM
-    special_kw = ['下注', '设计', '限制选择权', '强制移植', '抽取灵魂', '雇佣', 'diy', '定制', '押注', '负债', '双倍', '随机数', '写信', '寄']
+    special_kw = ['下注', '设计', '强制移植', '抽取灵魂', '雇佣', 'diy', '定制', '押注', '负债', '双倍', '随机数', '写信', '寄']
     if any(k in text for k in special_kw) and not applied:
         instructions.append("含随机/自定义效果，需DM裁定")
     return {"applied": applied, "instructions": instructions}
