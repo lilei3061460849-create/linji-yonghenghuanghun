@@ -61,10 +61,10 @@ def _assert_minimal_creation(creation, creator):
     assert creation.artifacts == []
 
 
-def test_call_creates_x_units_without_a_resource_cost():
+def test_call_creates_x_units_costing_x_mana():
     for x in (1, 2, 3, 5):
         calc = DaoWenEngine.resolve("呼唤", x)
-        assert not any(k.startswith("cost") for k in calc)
+        assert calc["cost"] == x  # 法力X（Q04）
         assert calc["summon_creations"] == x
         assert (calc["creation_mana_limit"], calc["creation_blood_limit"]) == (1, 6)
 
@@ -87,7 +87,7 @@ def test_cast_uses_one_action_and_creates_exactly_x_minimal_creations():
     engine, player, _, _ = _engine()
     result = _cast(engine, x=3)
     assert result["success"] is True, result
-    assert player.current_hp == 200 and player.current_mana == 99
+    assert player.current_hp == 200 and player.current_mana == 96  # 呼唤3 付法力3
     assert player.actions_used_this_round == 1
     assert player.blood_limit == 200
     assert len(engine.state.temp_friends) == 3

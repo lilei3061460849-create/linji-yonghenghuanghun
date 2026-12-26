@@ -89,7 +89,7 @@ def test_daowen_registry_every_daowen_has_positive_cost_channel():
         assert not calc.get("pending_ruling_text"), f"{name}仍挂占位标记"
         amounts = [(k, calc[k]) for k in COST_AMOUNT_KEYS if k in calc]
         if name == "呼唤":
-            assert not amounts and calc["summon_creations"]
+            assert calc.get("cost") == 1 and calc["summon_creations"]  # 法力X（Q04）
             continue
         if name in ACTION_COST_DAOWEN:
             # 出手型道纹（【聚能】）的代价是行动预算，不是任何一种资源：
