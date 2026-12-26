@@ -265,8 +265,6 @@ def _event_preflight(text: str, engine, params: dict) -> Optional[str]:
                 return "过路商人当前没有这件遗物；售出后不会自动补货"
             if price > engine.state.attribute_points:
                 return f"你没有足够属性点购买该遗物：需要{price}，当前{engine.state.attribute_points}"
-            # 遗物持有不再受承载拦截，可照常买入；
-            # 生效数超承载时先不生效，[战始]用 active_relics 自定义启用。
         else:
             if not any(r.name == relic_name for r in engine.state.relics):
                 return "你当前没有这件可出售遗物"
