@@ -61,7 +61,7 @@ class EndgameHandlersMixin:
     @ACTION_REGISTRY.action("choose_first_embrace", group="endgame")
     def _action_choose_first_embrace(self, params: dict) -> dict:
         """
-        初拥之夜：8选1。1~7每项限选1次（8「封存血脉」保留触发权），选择后[回复]30%[血限]。
+        初拥之夜：7选1。1~6每项限选1次（7「封存血脉」保留触发权），选择后[回复]30%[血限]。
         猩红尖牙触发的这一次选择完成后，若仍处于死斗胜利流程中，会紧接着完整封存角色。
         """
         if not self.state.pending_first_embrace:

@@ -312,11 +312,11 @@ def test_verb_mana_gain_is_capped_at_limit():
     res = apply_verb(combat, "mana", {"target": player, "delta": 30})
     assert res["gained"] == 30 and player.current_mana == 50, "无遗物也须封顶"
 
-    # 持有不朽之躯：结果相同，该遗物不再独占此项
+    # 持有无关遗物：结果相同（钳制是通用口径，与持有何物无关）
     state, combat, player = _arena_mana(player_mana=40, mana_limit=50,
-                                        relic_names=("不朽之躯",))
+                                        relic_names=("缓厄沙漏",))
     res = apply_verb(combat, "mana", {"target": player, "delta": 30})
-    assert res["gained"] == 30 and player.current_mana == 50, "不朽之躯钳制"
+    assert res["gained"] == 30 and player.current_mana == 50, "通用钳制"
 
 
 def test_verb_mana_loss_floor_zero():
@@ -335,7 +335,7 @@ def test_verb_mana_matches_dongcha_site_semantics():
     """现场验证①洞察：旧块  +=pending + clamp 与动词逐场景一致。"""
     for pending, mana, limit, immortal in itertools.product(
             [5, 15], [20, 70], [50], [False, True]):
-        relics = ("不朽之躯",) if immortal else ()
+        relics = ("缓厄沙漏",) if immortal else ()
         state_a, combat_a, player_a = _arena_mana(player_mana=mana,
                                                   mana_limit=limit, relic_names=relics)
         state_b, combat_b, player_b = _arena_mana(player_mana=mana,
@@ -366,7 +366,7 @@ def test_verb_mana_matches_gouhun_site_semantics():
 def test_verb_mana_matches_silent_mask_site_semantics():
     """现场验证③缄默面具：旧块  +=20*x + clamp 与动词逐场景一致。"""
     for x, mana, immortal in itertools.product([0, 1, 2], [0, 45], [False, True]):
-        relics = ("不朽之躯",) if immortal else ()
+        relics = ("缓厄沙漏",) if immortal else ()
         state_a, combat_a, player_a = _arena_mana(player_mana=mana,
                                                   mana_limit=50, relic_names=relics)
         state_b, combat_b, player_b = _arena_mana(player_mana=mana,

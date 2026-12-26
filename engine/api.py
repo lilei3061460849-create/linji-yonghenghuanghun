@@ -1478,7 +1478,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         ],
     }
 
-    # 初拥之夜7选1（1~6限选1次，7号可重复保留触发权）；血影、【不朽之躯】选项先后删除，后续编号顺延。
+    # 初拥之夜7选1（1~6限选1次，7号可重复保留触发权）。
     # 选项2【血翼】为消耗品（耐久3/3），选择历史单独记录，不依赖持有状态。
     FIRST_EMBRACE_OPTIONS = {
         1: ("血族血脉", "[回终]若本回合造成伤害则获得等量[回复]，否则支付生命20"),

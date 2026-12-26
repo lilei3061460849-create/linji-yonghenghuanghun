@@ -566,3 +566,20 @@ def test_option5_boundary_below_10_does_not_stack():
     # 累计5+25=30，跨越3个10 => 3层
     assert enemy.mana_inflicted_this_round == 30
     assert enemy.get_status_value("无力") == 3
+
+
+def test_immortal_body_removed_from_all_factsources():
+    """第三批§5：不朽之躯须从引擎选项、事件事实源与物品索引三处同时消失。"""
+    from pathlib import Path
+
+    from engine.rules_source import special_events
+
+    root = Path(__file__).resolve().parents[1]
+    assert "不朽之躯" not in (root / "物品索引.md").read_text(encoding="utf-8")
+    lines = special_events.rule_lines("chu_yong_zhi_ye")
+    assert all("不朽之躯" not in line for line in lines)
+    option_lines = [line for line in lines if line[:2] in
+                    ("1.", "2.", "3.", "4.", "5.", "6.", "7.", "8.")]
+    assert len(option_lines) == 7
+    names = [value[0] for value in GameEngine.FIRST_EMBRACE_OPTIONS.values()]
+    assert "不朽之躯" not in names and len(names) == 7
