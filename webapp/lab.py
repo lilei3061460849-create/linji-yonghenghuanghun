@@ -495,6 +495,167 @@ def delete_sheet(character_id: str) -> bool:
     return roster.delete_character(str(character_id or ""))
 
 
+# ---------------------------------------------------------------- 封存母板编辑（E3）
+
+_SEAL_NUM_MAX = 100000
+
+
+def _registered_daowen_names() -> set[str]:
+    return set(DaoWenEngine.list_all())
+
+
+def _registered_relic_names() -> set[str]:
+    # RELIC_DEFS 是 (名字, 效果) 元组列表；另加引擎内建的残韵核心与怪物偏爱遗物。
+    from engine.models import MONSTER_MANA_RELIC, RESONANCE_CORE_NAME
+    names = {name for name, _effect in GameEngine.RELIC_DEFS}
+    return names | {MONSTER_MANA_RELIC, RESONANCE_CORE_NAME}
+
+
+def _registered_artifact_names() -> set[str]:
+    return {name for pool in GameEngine.TERMINAL_ARTIFACTS.values() for name, _ in pool}
+
+
+def _seal_entities(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    player = snapshot.get("player") if isinstance(snapshot.get("player"), dict) else {}
+    friends = [f for f in (snapshot.get("friends") or []) if isinstance(f, dict)]
+    employees = [e for e in (snapshot.get("employees") or []) if isinstance(e, dict)]
+    return [player] + friends + employees
+
+
+def _check_added_names(label: str, stored: set[str], new: set[str],
+                       registered: set[str], kind: str) -> None:
+    added = new - stored
+    bogus = sorted(added - registered)
+    if bogus:
+        raise ValueError(f"{label}新增{kind}未登记：{'、'.join(bogus)}"
+                         f"（增删必须是引擎已登记条目）")
+
+
+def _validate_seal_relics(label: str, stored_list: Any, new_list: Any,
+                          registered: set[str]) -> list[dict[str, Any]]:
+    if not isinstance(new_list, list):
+        raise ValueError(f"{label}遗物必须是列表")
+    stored_names = {r.get("name") for r in (stored_list or [])
+                    if isinstance(r, dict) and r.get("name")}
+    out: list[dict[str, Any]] = []
+    new_names: set[str] = set()
+    for relic in new_list:
+        if not isinstance(relic, dict) or not str(relic.get("name") or "").strip():
+            raise ValueError(f"{label}遗物条目缺少名字")
+        entry = dict(relic)
+        entry["name"] = str(entry["name"]).strip()
+        new_names.add(entry["name"])
+        for field in ("current_uses", "max_uses"):
+            if entry.get(field) is not None:
+                entry[field] = _as_int(entry[field], f"{label}遗物{entry['name']}{field}", 0, _SEAL_NUM_MAX)
+        cur, mx = entry.get("current_uses"), entry.get("max_uses")
+        if cur is not None and mx is not None and cur > mx:
+            raise ValueError(f"{label}遗物{entry['name']}耐久当前值({cur})不能超过上限({mx})")
+        out.append(entry)
+    _check_added_names(label, stored_names, new_names, registered, "遗物")
+    return out
+
+
+def _validate_seal_entity(label: str, stored: dict[str, Any], ent: dict[str, Any],
+                          daowen_registered: set[str], relic_registered: set[str]) -> None:
+    """就地清洗单个实体字典（上限/当前值/属性点/道纹/遗物耐久）。"""
+    ent["blood_limit"] = _as_int(ent.get("blood_limit", 1), f"{label}血限", 1, _SEAL_NUM_MAX)
+    ent["current_hp"] = min(
+        _as_int(ent.get("current_hp", ent["blood_limit"]), f"{label}当前生命", 0, _SEAL_NUM_MAX),
+        ent["blood_limit"])
+    ent["mana_limit"] = _as_int(ent.get("mana_limit", 0), f"{label}法限", 0, _SEAL_NUM_MAX)
+    ent["current_mana"] = min(
+        _as_int(ent.get("current_mana", ent["mana_limit"]), f"{label}当前法力", 0, _SEAL_NUM_MAX),
+        ent["mana_limit"])
+    if "speed_limit" in ent:
+        ent["speed_limit"] = _as_int(ent["speed_limit"], f"{label}速限", 0, _SEAL_NUM_MAX)
+    if "current_speed" in ent:
+        ent["current_speed"] = _as_int(ent["current_speed"], f"{label}当前速度", 0, _SEAL_NUM_MAX)
+    if "attribute_points" in ent:
+        ent["attribute_points"] = _as_int(ent["attribute_points"], f"{label}属性点",
+                                          -MAX_SHARDS, MAX_SHARDS)
+    dao_wen = ent.get("dao_wen")
+    if dao_wen is None:
+        dao_wen = {}
+    if not isinstance(dao_wen, dict):
+        raise ValueError(f"{label}道纹必须是对象")
+    stored_dao = stored.get("dao_wen") if isinstance(stored.get("dao_wen"), dict) else {}
+    cleaned: dict[str, int] = {}
+    for name, x_value in dao_wen.items():
+        cname = str(name).strip()
+        if not cname:
+            raise ValueError(f"{label}道纹名不能为空")
+        cleaned[cname] = _as_int(x_value, f"{label}道纹{cname}的X值", 0, _SEAL_NUM_MAX)
+    _check_added_names(label, set(stored_dao.keys()), set(cleaned.keys()),
+                       daowen_registered, "道纹")
+    ent["dao_wen"] = cleaned
+    if "relics" in ent:
+        ent["relics"] = _validate_seal_relics(label, stored.get("relics"), ent.get("relics"),
+                                              relic_registered)
+
+
+def _validate_seal_snapshot_edit(stored: dict[str, Any], new: Any) -> dict[str, Any]:
+    """校验并清洗封存母板编辑后的快照（E3）。
+
+    法限/血限/当前值/属性点走整数口径（当前值钳制到上限内）；道纹、遗物、
+    终音法器的**新增**名必须是引擎已登记条目，删除任意；快照里已存在但
+    现已下架的名字按差集放行（存量兼容），不清空存量。
+    """
+    if not isinstance(new, dict):
+        raise ValueError("封存快照必须是对象")
+    out = copy.deepcopy(new)
+    player = out.get("player")
+    if not isinstance(player, dict) or not str(player.get("name") or "").strip():
+        raise ValueError("封存快照缺少玩家实体（player.name 不能为空）")
+    player["name"] = str(player["name"]).strip()
+    daowen_registered = _registered_daowen_names()
+    relic_registered = _registered_relic_names()
+    stored_entities = _seal_entities(stored if isinstance(stored, dict) else {})
+    for index, ent in enumerate(_seal_entities(out)):
+        label = str(ent.get("name") or (f"单位{index + 1}"))
+        stored_ent = stored_entities[index] if index < len(stored_entities) else {}
+        _validate_seal_entity(label, stored_ent, ent, daowen_registered, relic_registered)
+    if "relics" in out:
+        out["relics"] = _validate_seal_relics("快照顶层", stored.get("relics") if isinstance(stored, dict) else None,
+                                              out.get("relics"), relic_registered)
+    if "attribute_points" in out:
+        out["attribute_points"] = _as_int(out["attribute_points"], "快照属性点",
+                                          -MAX_SHARDS, MAX_SHARDS)
+    if "artifacts_owned" in out:
+        artifacts = out["artifacts_owned"]
+        if not isinstance(artifacts, list) or not all(isinstance(a, str) for a in artifacts):
+            raise ValueError("终音法器必须是名字列表")
+        stored_art = set(stored.get("artifacts_owned") or []) if isinstance(stored, dict) else set()
+        _check_added_names("快照", stored_art, set(artifacts),
+                           _registered_artifact_names(), "终音法器")
+    return out
+
+
+def get_seal_motherboard(archive_id: str) -> dict[str, Any]:
+    """读取封存母板编辑视图（深拷贝，调用方改动不直接污染存档）。"""
+    entry = roster.get_seal_entry(str(archive_id or ""))
+    if entry is None:
+        raise ValueError(f"封存母板不存在：统一档案中没有 id={archive_id}")
+    return {"id": entry.get("id") or "", "tier": int(entry.get("tier") or 1),
+            "snapshot": copy.deepcopy(entry.get("snapshot") or {})}
+
+
+def save_seal_motherboard(archive_id: str, snapshot: dict[str, Any]) -> dict[str, Any]:
+    """保存封存母板编辑（校验通过后写回统一档案同一条目；手动卡条目不动）。"""
+    entry = roster.get_seal_entry(str(archive_id or ""))
+    if entry is None:
+        raise ValueError(f"封存母板不存在：统一档案中没有 id={archive_id}")
+    cleaned = _validate_seal_snapshot_edit(entry.get("snapshot") or {}, snapshot)
+    updated = roster.update_seal_snapshot(entry["id"], cleaned)
+    return {"id": updated.get("id") or "", "tier": int(updated.get("tier") or 1),
+            "snapshot": cleaned}
+
+
+def delete_seal_motherboard(archive_id: str) -> bool:
+    """删除封存母板（手动卡与跨轮回进度不动）。"""
+    return roster.delete_seal(str(archive_id or ""))
+
+
 # ---------------------------------------------------------------- 开局装配
 
 

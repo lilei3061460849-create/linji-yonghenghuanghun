@@ -845,6 +845,29 @@ class Handler(BaseHTTPRequestHandler):
                     self._json({"success": removed,
                                 "error": None if removed else "角色卡不存在",
                                 "characters": lab.list_sheets(), "sync": synced})
+                elif path == "/api/lab/seal/get":
+                    try:
+                        seal = lab.get_seal_motherboard(str(payload.get("id") or ""))
+                    except ValueError as exc:
+                        self._json({"success": False, "error": str(exc)}, 400)
+                        return
+                    self._json({"success": True, "seal": seal})
+                elif path == "/api/lab/seal/save":
+                    try:
+                        seal = lab.save_seal_motherboard(
+                            str(payload.get("id") or ""), payload.get("snapshot") or {})
+                    except ValueError as exc:
+                        self._json({"success": False, "error": str(exc)}, 400)
+                        return
+                    synced = character_sync.sync("编辑封存母板")
+                    self._json({"success": True, "seal": seal,
+                                "characters": lab.list_sheets(), "sync": synced})
+                elif path == "/api/lab/seal/delete":
+                    removed = lab.delete_seal_motherboard(str(payload.get("id") or ""))
+                    synced = character_sync.sync("删除封存母板") if removed else None
+                    self._json({"success": removed,
+                                "error": None if removed else "封存母板不存在",
+                                "characters": lab.list_sheets(), "sync": synced})
                 elif path == "/api/lab/sync":
                     self._json({"success": True,
                                 "sync": character_sync.sync("手动同步"),

@@ -71,13 +71,10 @@ def _read() -> list[dict[str, Any]]:
             and e["card"].get("id")]
 
 
-def _write(characters: list[dict[str, Any]]) -> None:
-    """写回统一档案：只替换 manual 条目，封存母板条目与顶层兼容键原样保留。"""
+def _persist_entries(entries: list[dict[str, Any]]) -> None:
+    """把统一档案条目整体写回（manual/seal 共用）；顶层兼容键保留。"""
     path = storage_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    kept = [e for e in read_archive_entries() if e.get("source") != "manual"]
-    entries = ([{"id": c.get("id") or "", "source": "manual", "card": c} for c in characters]
-               + kept)
     payload: dict[str, Any] = {"version": 1, "archives": entries}
     raw = _read_file_payload()
     if raw.get("death_book_wisdom"):
@@ -92,6 +89,14 @@ def _write(characters: list[dict[str, Any]]) -> None:
     except BaseException:
         Path(temp_name).unlink(missing_ok=True)
         raise
+
+
+def _write(characters: list[dict[str, Any]]) -> None:
+    """写回统一档案：只替换 manual 条目，封存母板条目与顶层兼容键原样保留。"""
+    kept = [e for e in read_archive_entries() if e.get("source") != "manual"]
+    entries = ([{"id": c.get("id") or "", "source": "manual", "card": c} for c in characters]
+               + kept)
+    _persist_entries(entries)
 
 
 def list_characters() -> list[dict[str, Any]]:
@@ -151,4 +156,49 @@ def delete_character(character_id: str) -> bool:
         if len(kept) == len(characters):
             return False
         _write(kept)
+    return True
+
+
+# ---------------------------------------------------------------- 封存母板条目
+
+
+def get_seal_entry(archive_id: str) -> dict[str, Any] | None:
+    """按 id 取封存母板条目深拷贝（含 snapshot）；不存在返回 None。"""
+    import copy as _copy
+    wanted = str(archive_id or "")
+    if not wanted:
+        return None
+    with _LOCK:
+        for entry in read_archive_entries():
+            if entry.get("source") == "seal" and str(entry.get("id") or "") == wanted:
+                return _copy.deepcopy(entry)
+    return None
+
+
+def update_seal_snapshot(archive_id: str, snapshot: dict[str, Any]) -> dict[str, Any]:
+    """把校验后的快照写回同一封存母板条目（manual 条目不动）；条目不存在抛 ValueError。"""
+    import copy as _copy
+    wanted = str(archive_id or "")
+    with _LOCK:
+        entries = read_archive_entries()
+        for entry in entries:
+            if entry.get("source") == "seal" and str(entry.get("id") or "") == wanted:
+                entry["snapshot"] = _copy.deepcopy(snapshot)
+                _persist_entries(entries)
+                return _copy.deepcopy(entry)
+    raise ValueError(f"封存母板不存在：统一档案中没有 id={wanted}")
+
+
+def delete_seal(archive_id: str) -> bool:
+    """删除一张封存母板；不存在返回 False。不影响手动卡与跨轮回进度。"""
+    wanted = str(archive_id or "")
+    if not wanted:
+        return False
+    with _LOCK:
+        entries = read_archive_entries()
+        kept = [e for e in entries
+                if not (e.get("source") == "seal" and str(e.get("id") or "") == wanted)]
+        if len(kept) == len(entries):
+            return False
+        _persist_entries(kept)
     return True

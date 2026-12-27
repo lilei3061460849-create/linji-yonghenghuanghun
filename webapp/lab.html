@@ -64,6 +64,10 @@
   .chip{font-size:12.5px;border:1px solid var(--line);border-radius:15px;padding:5px 11px;
     color:#aab6c4;background:#131920;cursor:pointer;user-select:none}
   .chip.on{border-color:var(--gold);background:#2e2612;color:#ffe9a8}
+  .seal-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0;font-size:13px}
+  .seal-row input[type=number]{width:92px}
+  .seal-row input[type=text]{width:150px}
+  .seal-ent{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0;background:var(--panel-2)}
   .group-label{font-size:12px;color:var(--muted);margin:10px 0 5px}
   .group-label:first-child{margin-top:0}
   .group-label b{color:#c7d2df;font-weight:600}
@@ -249,6 +253,18 @@
         <button id="cancelEdit">取消</button>
       </div>
       <div class="hintline" id="eSaveHint"></div>
+    </div>
+
+    <div class="card" id="sealEditor" hidden>
+      <h2><span id="sealEditorTitle">编辑封存母板</span></h2>
+      <div class="hintline">改血限/法限/当前值/属性点、增删道纹与遗物（含耐久）后保存：
+        增删的名字必须是引擎已登记条目；保存直接写回仓库统一档案。终音法器只读展示。</div>
+      <div id="sealEditorBody"></div>
+      <div class="btnbar">
+        <button id="saveSealBtn" class="primary">保存母板</button>
+        <button id="cancelSealBtn">取消</button>
+      </div>
+      <div class="hintline" id="sealSaveHint"></div>
     </div>
   </section>
 
@@ -473,11 +489,13 @@ function renderChars(){
     if (sheet.source === "seal") top.append(el("span", "meta", `封存母板 · ${sheet.tier || 1}阶`));
     const ops = el("div", "ops");
     if (sheet.source === "seal"){
-      /* 封存母板（E1）：列表只读——可在单位挑选里摆到 B 侧调用复制体，
-         也可存为一张新的手动角色卡副本；母板本体编辑走 E3。 */
-      const toCard = el("button", null, "存为角色卡");
-      toCard.onclick = () => openEditor({...sheet, id: "", name: (sheet.name + "卡").slice(0, 12)});
-      ops.append(toCard);
+      /* 封存母板（E1/E3）：可编辑母板本体（写回统一档案）、删除母板；
+         调用走单位挑选摆 B 侧复制体。跨轮回进度与母板解耦，删母板不回退。 */
+      const editSeal = el("button", null, "编辑母板");
+      editSeal.onclick = () => openSealEditor(sheet);
+      const delSeal = el("button", "danger", "删除");
+      delSeal.onclick = () => removeSeal(sheet);
+      ops.append(editSeal, delSeal);
     } else {
       const edit = el("button", null, "编辑");
       edit.onclick = () => openEditor(sheet);
@@ -785,6 +803,217 @@ async function saveChar(){
     $("saveChar").disabled = false;
   }
 }
+
+/* ------------------------------------------------ 封存母板编辑（E3） */
+
+let SEAL_EDIT = null;   // {id, tier, snapshot}，编辑期间的深拷贝工作副本
+
+function sealEntitiesOf(snap){
+  const out = [];
+  if (snap.player) out.push({role: "玩家", ent: snap.player});
+  (snap.friends || []).forEach(f => out.push({role: "朋友", ent: f}));
+  (snap.employees || []).forEach(e => out.push({role: "员工", ent: e}));
+  return out;
+}
+
+function sealNumInput(id, val){
+  const i = el("input"); i.type = "number"; i.id = id; i.value = (val ?? 0);
+  return i;
+}
+
+function sealNameSelect(id, names){
+  const sel = el("select"); sel.id = id;
+  for (const n of names) sel.append(el("option", null, n));
+  return sel;
+}
+
+function sealAllDaowen(){
+  return ((OPTIONS.daowen_groups || []).flatMap(g => g.names || []));
+}
+
+function sealRelicEditor(scope, list){
+  const wrap = el("div");
+  wrap.append(el("div", "group-label", "遗物（可调耐久）"));
+  list.forEach((relic, j) => {
+    const row = el("div", "seal-row");
+    row.append(el("span", null, relic.name));
+    if (relic.current_uses !== null && relic.current_uses !== undefined
+        && relic.max_uses !== null && relic.max_uses !== undefined){
+      row.append(document.createTextNode("耐久 "),
+        sealNumInput(`se-rel-${scope}-${j}-cur`, relic.current_uses),
+        document.createTextNode(" / "),
+        sealNumInput(`se-rel-${scope}-${j}-max`, relic.max_uses));
+    } else {
+      row.append(el("span", "meta", "无耐久"));
+    }
+    const del = el("button", "danger mini", "删除");
+    del.onclick = () => { list.splice(j, 1); renderSealEditor(); };
+    row.append(del);
+    wrap.append(row);
+  });
+  const addRow = el("div", "seal-row");
+  const sel = sealNameSelect(`se-relsel-${scope}`, (OPTIONS.relics || []).map(r => r.name));
+  const add = el("button", "mini", "添加遗物");
+  add.onclick = () => {
+    const name = sel.value;
+    if (!name || list.some(r => r.name === name)) return;
+    const found = (OPTIONS.relics || []).find(r => r.name === name);
+    list.push({name, effect: found ? found.effect : "", tags: [], enabled: true});
+    renderSealEditor();
+  };
+  addRow.append(sel, add);
+  wrap.append(addRow);
+  return wrap;
+}
+
+function sealEntityEditor(idx, role, ent){
+  const box = el("div", "seal-ent");
+  box.append(el("div", "group-label", `${role}：${ent.name || ""}`));
+  const nameRow = el("div", "seal-row");
+  const nameInput = el("input"); nameInput.type = "text"; nameInput.id = `se-name-${idx}`;
+  nameInput.value = ent.name || ""; nameInput.maxLength = 24;
+  nameRow.append(document.createTextNode("名字 "), nameInput);
+  box.append(nameRow);
+  const mk = (label, field) => {
+    const row = el("span");
+    row.append(document.createTextNode(`${label} `), sealNumInput(`se-${field}-${idx}`, ent[field]));
+    return row;
+  };
+  const nums = el("div", "seal-row");
+  nums.append(mk("血限", "blood_limit"), mk("当前生命", "current_hp"),
+              mk("法限", "mana_limit"), mk("当前法力", "current_mana"));
+  if ("speed_limit" in ent) nums.append(mk("速限", "speed_limit"));
+  if ("current_speed" in ent) nums.append(mk("当前速度", "current_speed"));
+  box.append(nums);
+  /* 道纹：chips 可删，下拉添加（必须是已登记道纹；后端还会再验一次）。 */
+  const dwBox = el("div", "seal-row");
+  dwBox.append(el("span", null, "道纹："));
+  const daoWen = ent.dao_wen || (ent.dao_wen = {});
+  for (const name of Object.keys(daoWen)){
+    const chip = el("span", "chip on", `${name} ×`);
+    chip.title = "点击删除该道纹";
+    chip.onclick = () => { delete daoWen[name]; renderSealEditor(); };
+    dwBox.append(chip);
+  }
+  const dwSel = sealNameSelect(`se-dw-${idx}`, sealAllDaowen());
+  const dwAdd = el("button", "mini", "添加道纹");
+  dwAdd.onclick = () => {
+    const name = dwSel.value;
+    if (name && !(name in daoWen)) daoWen[name] = 0;
+    renderSealEditor();
+  };
+  dwBox.append(dwSel, dwAdd);
+  box.append(dwBox);
+  if (Array.isArray(ent.relics)) box.append(sealRelicEditor(`e${idx}`, ent.relics));
+  return box;
+}
+
+function renderSealEditor(){
+  if (!SEAL_EDIT) return;
+  const snap = SEAL_EDIT.snapshot;
+  const body = $("sealEditorBody");
+  body.innerHTML = "";
+  $("sealEditorTitle").textContent =
+    `编辑封存母板（${(snap.player && snap.player.name) || "无名"}，${SEAL_EDIT.tier}阶）`;
+  const topRow = el("div", "seal-row");
+  topRow.append(document.createTextNode("属性点（快照顶层） "),
+                sealNumInput("se-attr", snap.attribute_points ?? 0));
+  body.append(topRow);
+  sealEntitiesOf(snap).forEach(({role, ent}, idx) => body.append(sealEntityEditor(idx, role, ent)));
+  if (Array.isArray(snap.relics)) body.append(sealRelicEditor("top", snap.relics));
+  const arts = snap.artifacts_owned || [];
+  body.append(el("div", "meta",
+    `终音法器（只读）：${arts.length ? arts.join("、") : "无"}`));
+}
+
+function sealInt(id, fallback){
+  const node = document.getElementById(id);
+  if (!node) return fallback;
+  const v = parseInt(node.value, 10);
+  return Number.isNaN(v) ? fallback : v;
+}
+
+function collectSealEditor(){
+  const snap = SEAL_EDIT.snapshot;
+  snap.attribute_points = sealInt("se-attr", snap.attribute_points ?? 0);
+  sealEntitiesOf(snap).forEach(({ent}, idx) => {
+    const nameNode = document.getElementById(`se-name-${idx}`);
+    if (nameNode && nameNode.value.trim()) ent.name = nameNode.value.trim();
+    ent.blood_limit = sealInt(`se-blood_limit-${idx}`, ent.blood_limit ?? 1);
+    ent.current_hp = sealInt(`se-current_hp-${idx}`, ent.current_hp ?? ent.blood_limit);
+    ent.mana_limit = sealInt(`se-mana_limit-${idx}`, ent.mana_limit ?? 0);
+    ent.current_mana = sealInt(`se-current_mana-${idx}`, ent.current_mana ?? ent.mana_limit);
+    if ("speed_limit" in ent) ent.speed_limit = sealInt(`se-speed_limit-${idx}`, ent.speed_limit);
+    if ("current_speed" in ent) ent.current_speed = sealInt(`se-current_speed-${idx}`, ent.current_speed);
+    (ent.relics || []).forEach((relic, j) => {
+      const cur = document.getElementById(`se-rel-e${idx}-${j}-cur`);
+      const mx = document.getElementById(`se-rel-e${idx}-${j}-max`);
+      if (cur) relic.current_uses = sealInt(`se-rel-e${idx}-${j}-cur`, relic.current_uses);
+      if (mx) relic.max_uses = sealInt(`se-rel-e${idx}-${j}-max`, relic.max_uses);
+    });
+  });
+  (snap.relics || []).forEach((relic, j) => {
+    if (document.getElementById(`se-rel-top-${j}-cur`))
+      relic.current_uses = sealInt(`se-rel-top-${j}-cur`, relic.current_uses);
+    if (document.getElementById(`se-rel-top-${j}-max`))
+      relic.max_uses = sealInt(`se-rel-top-${j}-max`, relic.max_uses);
+  });
+}
+
+async function openSealEditor(sheet){
+  try {
+    const res = await fetch("/api/lab/seal/get", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({id: sheet.id}),
+    });
+    const data = await res.json();
+    if (!data.success){ toast(data.error || "封存母板读取失败"); return; }
+    SEAL_EDIT = data.seal;
+    if (!SEAL_EDIT.snapshot || !SEAL_EDIT.snapshot.player){
+      toast("这张封存母板没有玩家快照，无法编辑"); SEAL_EDIT = null; return;
+    }
+    renderSealEditor();
+    $("sealEditor").hidden = false;
+    $("sealEditor").scrollIntoView({behavior: "smooth"});
+  } catch (err) { toast("读取封存母板失败：" + err); }
+}
+
+async function saveSealEditor(){
+  if (!SEAL_EDIT) return;
+  collectSealEditor();
+  try {
+    const res = await fetch("/api/lab/seal/save", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({id: SEAL_EDIT.id, snapshot: SEAL_EDIT.snapshot}),
+    });
+    const data = await res.json();
+    if (!data.success){ toast(data.error || "保存失败"); return; }
+    SEAL_EDIT = data.seal;
+    CHARS = data.characters || CHARS;
+    $("sealEditor").hidden = true;
+    renderChars(); renderUnitPicker();
+    toast("封存母板已保存并同步到仓库");
+  } catch (err) { toast("保存封存母板失败：" + err); }
+}
+
+async function removeSeal(sheet){
+  if (!confirm(`删除封存母板「${sheet.name}」？删除后不可恢复；跨轮回阶级进度不受影响（进度与母板解耦）。`))
+    return;
+  try {
+    const res = await fetch("/api/lab/seal/delete", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({id: sheet.id}),
+    });
+    const data = await res.json();
+    CHARS = data.characters || CHARS;
+    renderChars(); renderUnitPicker();
+    toast(data.success ? "封存母板已删除" : ("删除失败：" + (data.error || "未知错误")));
+  } catch (err) { toast("删除封存母板失败：" + err); }
+}
+
+$("saveSealBtn").onclick = saveSealEditor;
+$("cancelSealBtn").onclick = () => { $("sealEditor").hidden = true; };
+
 
 async function removeChar(sheet){
   if (!sheet.id) return;
