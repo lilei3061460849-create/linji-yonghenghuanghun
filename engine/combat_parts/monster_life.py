@@ -118,7 +118,7 @@ class MonsterLifeMixin:
         self._monster_evolved.add(id(monster))
         log = [f"{monster.name}发动【原初{x}】：异变+{cost}（当前{pay['mutation_total']}层）"]
 
-        # 支付异变达阈值：怪物崩溃命零（2026-12-24 J2），借纹不再进行。
+        # 支付异变达阈值：怪物崩溃直接死亡（2026-12-24 J2），借纹不再进行。
         if pay.get("collapsed"):
             self._resolve_mutation_collapse(monster)
             log.append(f"{monster.name}异变达{pay['mutation_total']}层，触发【崩溃】命零")

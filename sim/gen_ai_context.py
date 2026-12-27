@@ -203,15 +203,22 @@ def extract_daowen_houtian(root: Path, relpath: str) -> str:
     return _extract_daowen(root, relpath, False)
 
 
+# 《死者之书》「## 规则」节中收进 AI_CONTEXT 特殊事件单列的事件（书中顺序）：
+# 致死三事件（迷失/癌变/凡庸）+ 非致死事件（雕塑/走马灯/还债/进化/最终的冠冕/救赎/初拥之夜）。
+SPECIAL_EVENT_NAMES_ORDERED: tuple[str, ...] = (
+    "迷失", "癌变", "凡庸", "雕塑", "走马灯", "还债", "进化", "最终的冠冕", "救赎", "初拥之夜",
+)
+
+
 def extract_special_events(root: Path, relpath: str) -> str:
-    """致死特殊事件单列：《死者之书》「## 规则」节中迷失/癌变/凡庸三事件正文。"""
+    """特殊事件单列：《死者之书》「## 规则」节 SPECIAL_EVENT_NAMES_ORDERED 十事件正文。"""
     raw = _read_raw(root, relpath)
     rule_match = re.search(r"^##\s+规则\s*$", raw, re.MULTILINE)
     if not rule_match:
         return ""
     section = raw[rule_match.end():]
     out: list[str] = []
-    for name in ("迷失", "癌变", "凡庸"):
+    for name in SPECIAL_EVENT_NAMES_ORDERED:
         m = re.search(
             rf"^###\s+？？？·特殊事件·{re.escape(name)}\s*$"
             r"(?P<body>.*?)(?=^###\s|^##\s|\Z)",
@@ -349,7 +356,7 @@ def context_blocks() -> list[tuple[str, str, str, str]]:
     return loaded
 
 
-SPECIAL_EVENT_NAMES: tuple[str, ...] = ("迷失", "癌变", "凡庸")
+SPECIAL_EVENT_NAMES: tuple[str, ...] = SPECIAL_EVENT_NAMES_ORDERED
 
 
 def build_glossary() -> dict[str, str]:
@@ -370,7 +377,7 @@ def build_glossary() -> dict[str, str]:
         if 2 <= len(name) <= 20 and name != "X":
             glossary.setdefault(name, match.group(2).strip())
     for name in SPECIAL_EVENT_NAMES:
-        glossary.setdefault(name, "致死特殊事件，正文见特殊事件单列。")
+        glossary.setdefault(name, "特殊事件，正文见特殊事件单列。")
     return {k: v.replace("`", "").replace("\n", " ") for k, v in glossary.items()}
 
 

@@ -39,7 +39,7 @@ def test_normal_auto_trigger_list_matches_rules_text():
     assert "癌变（任一角色单次实际生命增加量≥⌈[血限]×80%⌉时触发" in book
     assert "只在战斗内判定" in book
     assert "迷失（非怪物角色【异变】达到" in book
-    assert "怪物【异变】达到50层时崩溃命零" in book
+    assert "怪物【异变】达到50层时崩溃，直接死亡" in book
     assert "救赎（怪物当前生命≤⌈其[血限]×20%⌉" in book
     assert "### 特殊事件" in rules and "《死者之书.md》" in rules.split("### 特殊事件", 1)[1]
 

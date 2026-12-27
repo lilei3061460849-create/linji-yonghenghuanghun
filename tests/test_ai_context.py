@@ -114,7 +114,9 @@ def test_daowen_split_xiantian_houtian_and_special_events_single_column():
     assert "杀伐：" in houtian and "再生：" in houtian
     assert "杀伐：" not in xiantian
     events = bodies["特殊事件（单列）"]
-    for name in ("迷失", "癌变", "凡庸"):
+    # C5：单列补全十事件（致死三 + 非致死七），按《死者之书》「## 规则」节为正本。
+    for name in ("迷失", "癌变", "凡庸", "雕塑", "走马灯", "还债", "进化",
+                 "最终的冠冕", "救赎", "初拥之夜"):
         assert f"特殊事件·{name}" in events, name
     assert "该角色直接" in events  # 迷失条目：直接死亡（不等下回合）
 

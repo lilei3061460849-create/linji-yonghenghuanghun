@@ -586,8 +586,8 @@ class CostPaymentMixin:
         否则迷失不会触发对应的[命零]效果（焦黑发丝/招魂尸体/呼唤）。
 
         subtype 取值：
-          * "collapse" —— 命零结算标识：非怪物迷失命零，或怪物异变【崩溃】命零（J2）；
-          * "lost_death" —— 非怪物迷失但无队友，直接命零；
+          * "collapse" —— 直接死亡结算标识：非怪物迷失直接死亡，或怪物异变【崩溃】直接死亡（J2）；
+          * "lost_death" —— 非怪物迷失但无队友，直接死亡；
           * "lost_transform" —— 非怪物迷失且有队友，异变为怪物（不进死亡管线，
             仅作事件记录）。
         """
@@ -676,7 +676,7 @@ class CostPaymentMixin:
                         "note": f"{entity.name}触发【迷失】，【冥婚契约】令配对另一方承受该次死亡"}
             return {"lost": "death", "entity": entity.name,
                     "note": f"{entity.name}异变达到{entity.MUTATION_COLLAPSE_THRESHOLD}层，"
-                            f"身旁已无可依的同伴，触发【迷失】：直接命零"}
+                            f"身旁已无可依的同伴，触发【迷失】：直接死亡"}
         # 有队友：异变为怪物
         flavor_idx = self.dice.randrange(len(self._LOST_TRANSFORM_FLAVORS))
         flavor = self._LOST_TRANSFORM_FLAVORS[flavor_idx].format(name=entity.name)
@@ -719,7 +719,7 @@ class CostPaymentMixin:
     def _resolve_mutation_collapse(
         self, entity: Entity, parent: Optional[EffectContext | dict] = None,
     ) -> dict:
-        """怪物异变达到阈值后的【崩溃】处理：直接命零（2026-12-24 J2，与人类迷失对称）。
+        """怪物异变达到阈值后的【崩溃】处理：直接死亡（2026-12-24 J2，与人类迷失对称）。
 
         不走变身分支——怪物本就是怪物，异变叠满即崩溃，走统一死亡管线，
         死因 subtype 仍记 "collapse"（死者之书既有分类），source 记「崩溃」。
@@ -738,7 +738,7 @@ class CostPaymentMixin:
                     "note": f"{entity.name}触发【崩溃】，濒死保护使其存活（{outcome}）"}
         return {"collapsed": True, "entity": entity.name,
                 "note": f"{entity.name}异变达到{entity.MUTATION_COLLAPSE_THRESHOLD}层，"
-                        f"触发【崩溃】：直接命零"}
+                        f"触发【崩溃】：直接死亡"}
 
     def _settle_forced_lethal(self, entity: Entity, ctx) -> str:
         """迷失/崩溃等旁路强制致死的统一结算（第2批Q18）。
@@ -760,7 +760,7 @@ class CostPaymentMixin:
         return "death"
 
     def _force_lethal_zero(self, entity: Entity) -> None:
-        """把目标生命强制置 0 并翻 is_alive=False，供迷失命零/崩溃结算前调用。
+        """把目标生命强制置 0 并翻 is_alive=False，供迷失/崩溃直接死亡结算前调用。
 
         _hp_loss_recording 期间不额外触发「失去生命后」反应（与旧内联口径一致）；
         两个 object.__setattr__ 是本文件仅有的两处待迁移直写（审计预算内）。

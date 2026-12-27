@@ -2928,7 +2928,7 @@ class DaowenEffectMixin:
                     return result
             if dst == "异变":
                 _mut = target.add_mutation(layers)
-                # 转换压入异变达阈值：怪物崩溃命零 / 非怪物迷失结算（2026-12-24 J2）
+                # 转换压入异变达阈值：怪物崩溃直接死亡 / 非怪物迷失结算（2026-12-24 J2）
                 if _mut.get("collapsed"):
                     self._resolve_mutation_collapse(target, daowen_ctx)
                 elif _mut.get("lost"):

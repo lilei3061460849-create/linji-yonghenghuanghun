@@ -370,7 +370,7 @@ class AfterDamageEffectsHook:
                 consume_holder_passive_durability(healer, "负岳索", state=combat.state)
                 detail["fuyuesuo_heal"] = {"healer": healer.name, **healed}
 
-        # 龙族血脉：对怪物造成实际伤害后直接命零。斩杀本身是死亡效果，不是
+        # 龙族血脉：对怪物造成实际伤害后直接死亡。斩杀本身是死亡效果，不是
         # 第二笔失血；经统一死亡入口的 bypass_hp_floor 收尾，避免失血反应/账本双发。
         dragon_bloodline_execute = False
         _bloodline_checker = getattr(combat.state, "_relic_active", None) or getattr(combat.state, "side_has", None)

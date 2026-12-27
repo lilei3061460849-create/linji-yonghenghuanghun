@@ -572,7 +572,7 @@ class DamageDeathMixin:
         return None
 
     def _minghun_transfer_kill(self, partner, ctx) -> None:
-        """冥婚转接致死（Q18）：承受方直接命零（_force_lethal_zero + _on_entity_death），
+        """冥婚转接致死（Q18）：承受方直接死亡（_force_lethal_zero + _on_entity_death），
         不触发承受方自身三香/嫁衣等保护连环。"""
         tctx = make_context(
             timing=getattr(ctx, "timing", "") or self._current_context_timing(),
@@ -668,7 +668,7 @@ class DamageDeathMixin:
         entity._pending_lethal_overflow = 0
         _norm_ctx = normalize_context(ctx)
         # Q18 冥婚契约：致死类特殊事件（癌变/凡庸）改为配对另一方承受该次死亡；
-        # 迷失/崩溃的旁路在各自结算点单独转接（cost_payment）。承受方直接命零，不连环触发保护。
+        # 迷失/崩溃的旁路在各自结算点单独转接（cost_payment）。承受方直接死亡，不连环触发保护。
         if _norm_ctx is not None and (
                 getattr(_norm_ctx, "mechanic", "") == "cancer"
                 or getattr(_norm_ctx, "subtype", "") == "mediocrity"):
