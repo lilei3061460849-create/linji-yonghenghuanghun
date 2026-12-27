@@ -29,25 +29,30 @@ from engine.ai_tactics import daowen_text_kind
 from engine.combat import MEDIOCRITY_ROUNDS
 
 
-def stage_sealed_opponent(engine):
-    """实验室脚手架：从封存槽取出本阶级队首候选，还原为敌方轮回者一方。
+def stage_sealed_opponent(engine, archive_id=None, tier=None, index=0):
+    """实验室脚手架：从统一档案取封存母板，还原为敌方轮回者一方。
 
-    最终死斗已从引擎整套删除（正式流程无擂台战）；本 helper 只供 PvP 推演
-    工具把封存小白鼠摆成普通战斗的敌方轮回者，战斗本身走通用交替出手规则。
-    无候选返回 None；成功返回守擂的轮回者实体。
+    母板规则（E2）：只读调用——深拷贝快照造复制体参战，同一母板可调用 N 次、
+    永不消耗、永不回写。archive_id 指定任意一张母板；否则取当前阶级（或 tier
+    参数）队列第 index 张（默认队首）。最终死斗已从引擎整套删除（正式流程无
+    擂台战）；本 helper 只供 PvP 推演工具把封存母板摆成普通战斗的敌方轮回者，
+    战斗本身走通用交替出手规则。无候选返回 None；成功返回守擂的轮回者实体。
     """
+    import copy
     from engine.enums import GamePhase
     from engine.gamedata import REGION_TIERS
     from engine.models import Relic
 
-    tier = REGION_TIERS.get(engine.state.current_region, 1)
-    slots = engine._load_seal_slots()
-    queue = [q for q in slots.get(tier, []) if q]
-    if not queue:
-        return None
-    snapshot = queue.pop(0)
-    slots[tier] = queue
-    engine._save_seal_slots(slots)
+    if archive_id:
+        snapshot = engine.get_sealed_snapshot(str(archive_id))
+        if snapshot is None:
+            return None
+    else:
+        use_tier = int(tier) if tier is not None else REGION_TIERS.get(engine.state.current_region, 1)
+        queue = [q for q in engine._load_seal_slots().get(use_tier, []) if q]
+        if not (0 <= int(index) < len(queue)):
+            return None
+        snapshot = copy.deepcopy(queue[int(index)])
 
     opponent_side = engine._restore_side_from_snapshot(snapshot)
     leader = next((x for x in opponent_side if x.entity_type == "轮回者"), None)
@@ -103,6 +108,12 @@ def stage_sealed_opponent(engine):
     engine.state.phase = GamePhase.IN_COMBAT.value
     engine.state.combat_subphase = CombatSubphase.AWAIT_ROUND_START.value
     return leader
+
+def list_sealed_motherboards(engine):
+    """统一档案中的封存母板清单 [{"id", "tier", "name"}]，供演武场/sim 挑选调用。"""
+    return [{"id": e["id"], "tier": e.get("tier", 1), "name": e.get("name", "")}
+            for e in engine.list_archive_entries() if e.get("source") == "seal"]
+
 
 # 顺序与定性（2026-08-31 DM 裁定）：【凡庸】是**规则**层的反乌龟机制，
 # 死锁防护只是 sim 层防卡死的**程序兜底**。兜底必须让凡庸先走满它所需的连续

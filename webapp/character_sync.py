@@ -1,11 +1,11 @@
 """把角色卡同步进 GitHub：仓库分支上的一个 JSON 文件。
 
 为什么这么做：浏览器里的预览沙箱是临时的，换手机/换会话就没了；而
-``data/player_characters.json`` 提交进仓库后，数据就跟着 GitHub 走。
+``data/character_archive.json``（统一档案：含手动角色卡与封存母板）提交进仓库后，数据就跟着 GitHub 走。
 
 同步口径：
 
-* 只提交 ``data/player_characters.json`` 这一个路径（``git commit -- <path>``），
+* 只提交 ``data/character_archive.json`` 这一个路径（``git commit -- <path>``），
   不会把工作区里其它未完成的改动一起带上；
 * 推到**当前分支**（本会话分支），不切分支、不推到 main；
 * 任何一步失败都返回 ``ok=False`` 和可读原因，本机文件仍然保留——
@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-RELATIVE_PATH = "data/player_characters.json"
+RELATIVE_PATH = "data/character_archive.json"
 TIMEOUT_SECONDS = 30
 
 _LOCK = threading.Lock()
@@ -101,7 +101,7 @@ def sync(reason: str = "手动同步") -> dict[str, Any]:
             staged = _git("diff", "--cached", "--quiet", "--", RELATIVE_PATH)
             committed = False
             if staged.returncode != 0:
-                message = f"存档：角色卡（{reason}）"
+                message = f"存档：统一档案（{reason}）"
                 commit = _git(*_identity_args(), "commit", "-m", message,
                               "--", RELATIVE_PATH)
                 if commit.returncode != 0:

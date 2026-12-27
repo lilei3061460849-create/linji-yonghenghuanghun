@@ -569,6 +569,17 @@ def extract_sealed_snapshot(seal_data: dict, tier: int) -> dict:
     The engine persists candidates as {candidates: {tier: [full_character_snapshot]}}.
     That container is not itself a winner sample and must never be copied into winner_XX.json.
     """
+    # E1：统一档案格式 {archives: [{source: "seal", tier, snapshot}]} 优先；手动卡条目忽略。
+    archives = seal_data.get("archives") if isinstance(seal_data, dict) else None
+    if isinstance(archives, list):
+        seals = [e.get("snapshot") for e in archives
+                 if isinstance(e, dict) and e.get("source") == "seal"
+                 and int(e.get("tier") or 1) == int(tier)
+                 and isinstance(e.get("snapshot"), dict)
+                 and isinstance(e["snapshot"].get("player"), dict)]
+        if len(seals) != 1:
+            raise ValueError(f"expected exactly one newly sealed tier-{tier} candidate")
+        return seals[0]
     if isinstance(seal_data, dict) and isinstance(seal_data.get("player"), dict):
         if "candidates" in seal_data:
             raise ValueError("ambiguous seal data contains both player and candidates")

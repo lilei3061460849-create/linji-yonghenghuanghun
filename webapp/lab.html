@@ -169,7 +169,7 @@
       <div class="btnbar" style="margin-top:8px">
         <button id="syncNow">同步到 GitHub</button>
       </div>
-      <div class="hintline">保存后会自动提交并推送到仓库<b>当前分支</b>的 data/player_characters.json；
+      <div class="hintline">保存后会自动提交并推送到仓库<b>当前分支</b>的 data/character_archive.json（统一档案：角色卡＋封存母板）；
         换设备时从 GitHub 上取回即可。仓库是公开的，角色卡内容会公开可见，请勿写入真实姓名等隐私。</div>
     </div>
 
@@ -470,14 +470,23 @@ function renderChars(){
     const card = el("div", "char");
     const top = el("div", "top");
     top.append(el("span", "name", sheet.name));
+    if (sheet.source === "seal") top.append(el("span", "meta", `封存母板 · ${sheet.tier || 1}阶`));
     const ops = el("div", "ops");
-    const edit = el("button", null, "编辑");
-    edit.onclick = () => openEditor(sheet);
-    const copy = el("button", null, "复制");
-    copy.onclick = () => openEditor({...sheet, id: "", name: (sheet.name + "副本").slice(0, 12)});
-    const del = el("button", "danger", "删除");
-    del.onclick = () => removeChar(sheet);
-    ops.append(edit, copy, del);
+    if (sheet.source === "seal"){
+      /* 封存母板（E1）：列表只读——可在单位挑选里摆到 B 侧调用复制体，
+         也可存为一张新的手动角色卡副本；母板本体编辑走 E3。 */
+      const toCard = el("button", null, "存为角色卡");
+      toCard.onclick = () => openEditor({...sheet, id: "", name: (sheet.name + "卡").slice(0, 12)});
+      ops.append(toCard);
+    } else {
+      const edit = el("button", null, "编辑");
+      edit.onclick = () => openEditor(sheet);
+      const copy = el("button", null, "复制");
+      copy.onclick = () => openEditor({...sheet, id: "", name: (sheet.name + "副本").slice(0, 12)});
+      const del = el("button", "danger", "删除");
+      del.onclick = () => removeChar(sheet);
+      ops.append(edit, copy, del);
+    }
     top.append(ops);
     card.append(top, el("div", "meta", sheetLine(sheet)));
     box.append(card);
@@ -811,6 +820,7 @@ function unitLabel(unit){
     const faction = (sheet && sheet.faction === "怪物") ? " ⚔怪物" : "";
     return `${unit.name}${faction}`;
   }
+  if (unit.kind === "seal") return `${unit.name}（封存母板）`;
   return `${unit.name}（怪物）`;
 }
 
@@ -878,10 +888,14 @@ function renderUnitPicker(){
     }
     for (const sheet of list){
       const row = el("div", "tool-row");
-      row.append(el("span", null, `${sheet.name}${sheet.faction === "怪物" ? " ⚔怪物" : ""}`),
+      const isSeal = sheet.source === "seal";
+      row.append(el("span", null, `${sheet.name}${isSeal ? " ⚜封存母板" : (sheet.faction === "怪物" ? " ⚔怪物" : "")}`),
         el("span", "eff", sheetLine(sheet)));
-      const add = el("button", "mini", "加入");
-      add.onclick = () => addUnit({kind: "card", cardId: sheet.id, name: sheet.name});
+      const add = el("button", "mini", isSeal ? "母板加入" : "加入");
+      /* 封存母板只能摆 B 侧（对手复制体）；A 侧主控仍用角色卡。 */
+      add.onclick = () => isSeal
+        ? addUnit({kind: "seal", archiveId: sheet.id, name: sheet.name}, "B")
+        : addUnit({kind: "card", cardId: sheet.id, name: sheet.name});
       row.append(add);
       box.append(row);
     }
@@ -904,10 +918,10 @@ function renderUnitPicker(){
   }
 }
 
-function addUnit(unit){
+function addUnit(unit, forceSide){
   if (UNITS.length >= MAX_SIDE_UNITS * 2){ toast(`总共最多 ${MAX_SIDE_UNITS * 2} 名单位`); return; }
-  // 第一个单位默认 A 侧（主控），之后默认 B 侧；行上随时切换。
-  const side = UNITS.some(u => u.side === "A") ? "B" : "A";
+  // 第一个单位默认 A 侧（主控），之后默认 B 侧；行上随时切换。封存母板强制 B 侧。
+  const side = forceSide || (UNITS.some(u => u.side === "A") ? "B" : "A");
   UNITS.push({...unit, side});
   renderUnits();
   renderUnitPicker();     // 连续添加不关窗
@@ -931,9 +945,17 @@ async function startDuel(){
     direct: true,
     seed: $("dSeed").value.trim(),
   };
+  if (UNITS.some(u => u.side === "A" && u.kind === "seal")){
+    toast("封存母板只能摆 B 侧：请把母板切到 B 侧，或删除该单位");
+    return;
+  }
+  const bSeal = bUnits.find(u => u.kind === "seal");
   const bCards = bUnits.filter(u => u.kind === "card");
   const bMons = expand(bUnits.filter(u => u.kind === "monster"));
-  if (bCards.length){
+  if (bSeal){
+    /* 封存母板自带整队与终音法器：B 侧整侧由母板复制体构成，其余 B 单位不合并。 */
+    payload.b = {kind: "seal", archive_id: bSeal.archiveId};
+  } else if (bCards.length){
     payload.b = {id: bCards[0].cardId,
                  companions: bCards.slice(1).map(u => ({id: u.cardId})),
                  teammates: bMons};

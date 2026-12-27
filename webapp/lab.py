@@ -17,6 +17,7 @@
 """
 from __future__ import annotations
 
+import copy
 import os
 import random
 import tempfile
@@ -443,8 +444,51 @@ def save_sheet(payload: dict[str, Any]) -> dict[str, Any]:
     return roster.save_character(sheet)
 
 
+def _seal_snapshot_from_archive(archive_id: str) -> dict[str, Any] | None:
+    """按统一档案 id 取封存母板快照深拷贝（只读，调用方造复制体，永不回写）。"""
+    for entry in roster.read_archive_entries():
+        if entry.get("source") == "seal" and str(entry.get("id") or "") == str(archive_id or ""):
+            snap = entry.get("snapshot")
+            return copy.deepcopy(snap) if isinstance(snap, dict) else None
+    return None
+
+
+def seal_sheet_summaries() -> list[dict[str, Any]]:
+    """统一档案中封存母板的列表摘要（演武场显示全部档案，E1）。
+
+    字段与角色卡对齐供前端渲染，并带 source="seal"/tier 标记；母板调用走
+    duel 的 kind="seal" 只读复制体路径，编辑入口见 E3。
+    """
+    out: list[dict[str, Any]] = []
+    for entry in roster.read_archive_entries():
+        if entry.get("source") != "seal":
+            continue
+        snap = entry.get("snapshot") if isinstance(entry.get("snapshot"), dict) else {}
+        player = snap.get("player") if isinstance(snap.get("player"), dict) else {}
+        dao_wen = player.get("dao_wen") if isinstance(player.get("dao_wen"), dict) else {}
+        out.append({
+            "id": entry.get("id") or "",
+            "source": "seal",
+            "tier": int(entry.get("tier") or 1),
+            "name": player.get("name") or "封存母板",
+            "faction": "轮回者",
+            "blood_limit": player.get("blood_limit", 0),
+            "mana_limit": player.get("mana_limit", 0),
+            "daowen": sorted(dao_wen.keys()),
+            "relics": [r["name"] for r in (snap.get("relics") or [])
+                       if isinstance(r, dict) and r.get("name")],
+            "readonly": True,
+        })
+    return out
+
+
 def list_sheets() -> list[dict[str, Any]]:
-    return roster.list_characters()
+    """演武场档案列表：手动角色卡 + 封存母板（统一档案全部条目）。"""
+    sheets = roster.list_characters()
+    for sheet in sheets:
+        sheet.setdefault("source", "manual")
+    sheets.extend(seal_sheet_summaries())
+    return sheets
 
 
 def delete_sheet(character_id: str) -> bool:
@@ -593,7 +637,7 @@ def _entity_from_sheet(engine: GameEngine, sheet: dict[str, Any],
     ``ceil(血限/30)``）；**敌方轮回者**的遗物要另外汇总进
     ``state.opponent_relics`` 通道才生效，由调用方（``duel``）统一收集。
     """
-    from engine.models import Entity
+    from engine.models import RESONANCE_CORE_MAX_USES, Entity
 
     faction = sheet_faction(sheet)
     blood, mana = _sheet_limits(sheet)
@@ -623,9 +667,9 @@ def _entity_from_sheet(engine: GameEngine, sheet: dict[str, Any],
             name=entry["name"], effect=spec["effect"],
             current_uses=int(entry["uses"]), max_uses=int(entry["uses"])))
     if sheet["resonance"]:
-        # 残韵核心（耐久3/3）开局即满；角色卡里的「残韵方向」只决定首次
-        # 【使用残韵】的变化方向，不再给额外耐久。
-        entity.resonance_core = 1
+        # 残韵核心开局即满耐久（3/3，引擎标准物件 RESONANCE_CORE_MAX_USES）；
+        # 角色卡里的「残韵方向」只决定首次【使用残韵】的变化方向，不给额外耐久。
+        entity.resonance_core = RESONANCE_CORE_MAX_USES
     return entity
 
 
@@ -782,14 +826,25 @@ def duel(payload: dict[str, Any]) -> dict[str, Any]:
     a_sheet = _resolve_side(payload.get("a"), "A方")
     b_side = payload.get("b") if isinstance(payload.get("b"), dict) else {}
     b_is_monster = str(b_side.get("kind") or "") == "monster"
+    b_is_seal = str(b_side.get("kind") or "") == "seal"
     b_names: list[str] = []
     b_sheet: dict[str, Any] | None = None
+    b_archive_id = ""
+    b_seal_snapshot: dict[str, Any] | None = None
     if b_is_monster:
         b_names = _as_name_list(b_side.get("monsters"), "B方怪物")
         if not b_names:
             raise ValueError("B方还没有选怪物")
         if len(b_names) > MAX_ENEMIES:
             raise ValueError(f"B方最多 {MAX_ENEMIES} 只怪物")
+    elif b_is_seal:
+        # 封存母板（E1）：按统一档案 id 指定任意一张；只读深拷贝，永不消耗母板。
+        b_archive_id = str(b_side.get("archive_id") or b_side.get("id") or "")
+        if not b_archive_id:
+            raise ValueError("B方封存母板缺少 archive_id")
+        b_seal_snapshot = _seal_snapshot_from_archive(b_archive_id)
+        if b_seal_snapshot is None:
+            raise ValueError(f"B方封存母板不存在：统一档案中没有 id={b_archive_id}")
     else:
         b_sheet = _resolve_side(b_side, "B方")
 
@@ -844,8 +899,32 @@ def duel(payload: dict[str, Any]) -> dict[str, Any]:
 
     entities: list[Any] = []
     enemy_raizhe_sheets: list[dict[str, Any]] = []
+    seal_leader_name = ""
     if b_is_monster:
         entities = _monster_entities(engine, b_names)
+    elif b_is_seal:
+        assert b_seal_snapshot is not None
+        entities = engine._restore_side_from_snapshot(copy.deepcopy(b_seal_snapshot))
+        if len(entities) > MAX_ENEMIES + 1:
+            raise ValueError(f"B方封存母板队伍共 {len(entities)} 名，超过演武场上限 {MAX_ENEMIES + 1} 名")
+        seal_leader = next((x for x in entities if x.entity_type == "轮回者"), None)
+        if seal_leader is not None:
+            seal_leader_name = seal_leader.name
+            sec_core = b_seal_snapshot.get("resonance_core")
+            if sec_core is None:
+                legacy_core = b_seal_snapshot.get("resonance") or {}
+                try:
+                    sec_core = sum(int(v) for v in dict(legacy_core).values())
+                except (TypeError, ValueError):
+                    sec_core = 0
+            seal_leader.resonance_core = sec_core or 0
+        engine.state.opponent_relics = [
+            Relic(**r) for r in (b_seal_snapshot.get("relics") or [])
+            if isinstance(r, dict) and r.get("name")
+        ]
+        engine.state.opponent_artifacts_owned = list(b_seal_snapshot.get("artifacts_owned") or [])
+        notes.append(f"B方封存母板（{b_archive_id}）：深拷贝复制体 {len(entities)} 名参战，母板不变；"
+                     "队伍/遗物/终音法器按快照还原生效。")
     else:
         assert b_sheet is not None
         entities.append(_make_rival(engine, b_sheet, a_sheet["name"]))
@@ -899,6 +978,9 @@ def duel(payload: dict[str, Any]) -> dict[str, Any]:
                 f"启用 {enabled}/{len(b_sheet['relics'])} 件；"
                 "遗物按持有者阵营结算（回锋刀[回始]、减速、忘忧香、同魂笔已与 A 方对称）；"
                 "仅「无所求」事件选项依赖玩家交互，B 方无对应动作。")
+    elif b_is_seal:
+        notes.append(f"B方封存母板（{b_archive_id}）：{seal_leader_name} 率队 {len(entities)} 名，"
+                     "遗物与终音法器已写入对手通道（opponent_relics / opponent_artifacts_owned）。")
     else:
         notes.append(f"B方怪物：{'、'.join(b_names)}")
     notes.append(f"开战：{'、'.join(battle['enemies'])}")

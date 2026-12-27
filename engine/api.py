@@ -120,15 +120,17 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     """
 
     def __init__(self, db_path: str = "data/dm_rulings.db", save_dir: str = "data/saves", autosave: bool = True,
-                 rng_seed: Optional[int] = None, sealed_candidate_path: str = "data/sealed_candidate.json",
+                 rng_seed: Optional[int] = None, sealed_candidate_path: str = "data/character_archive.json",
                  death_book_path: str = "死者之书.md"):
         """
         rng_seed: 引擎自身随机源的种子。默认为None（真实随机，用于实际游戏）；
         测试/回归场景可传入固定整数，使全程随机结果可复现。
-        sealed_candidate_path: "最终的冠冕"封存候选人的持久化文件路径。必须在不同GameEngine
-        实例/不同轮回者playthrough之间共享同一路径，候选人数据才能被下一位到达者读取。
-        同一个文件同时承载阶级进度（`progression` 段，见 _load_progression）：
+        sealed_candidate_path: 统一档案文件路径（手动角色卡 + "最终的冠冕"封存母板同住一份，
+        条目带 source 标签，见 _archive_entries）。必须在不同GameEngine实例/不同轮回者
+        playthrough之间共享同一路径，候选人数据才能被下一位到达者读取。阶级进度另存
+        同目录兄弟文件 progression.json（与母板解耦，见 _load_progression）：
         跨轮回、按引擎实例隔离，测试传 tmp 路径即可，不会污染生产文件。
+        旧封存文件（{"candidates": …} 格式）在同一路径上仍可读，写回时自动迁移。
         """
         self.state = GameState()
         self.dice = DiceEngine(seed=rng_seed)
@@ -3910,8 +3912,14 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             _uniquify(self._deserialize_entity_full(e))
         return side
 
-    def _read_seal_payload(self) -> dict:
-        """封存槽文件的原始 payload（{"candidates": …, "progression": …}）；缺失/坏文件→空。"""
+    def _progression_path(self) -> str:
+        """阶级进度兄弟文件路径（与统一档案同目录的 progression.json，E4 解耦）。"""
+        path = self.sealed_candidate_path or "data/character_archive.json"
+        directory = os.path.dirname(path)
+        return os.path.join(directory, "progression.json") if directory else "progression.json"
+
+    def _read_archive_payload(self) -> dict:
+        """统一档案文件的原始 payload；缺失/坏文件→空 dict。"""
         path = self.sealed_candidate_path
         if not path or not os.path.exists(path):
             return {}
@@ -3921,6 +3929,67 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         except (ValueError, OSError):
             return {}
         return data if isinstance(data, dict) else {}
+
+    def _archive_entries(self) -> list[dict]:
+        """统一档案条目 [{id, source, tier?, card?/snapshot?}]（手动卡 source="manual"、
+        封存母板 source="seal"）。旧封存文件（{"candidates": {tier: [快照]}} 或单候选
+        {"player": …}）现场合成 seal 条目（id 暂空，写回时补发），保证旧档读入不丢。"""
+        data = self._read_archive_payload()
+        entries = data.get("archives")
+        if isinstance(entries, list):
+            return [e for e in entries if isinstance(e, dict)
+                    and e.get("source") in ("manual", "seal")]
+        out: list[dict] = []
+        candidates = data.get("candidates")
+        if isinstance(candidates, dict):
+            for tier_str, queue in candidates.items():
+                try:
+                    tier = int(tier_str)
+                except (TypeError, ValueError):
+                    continue
+                for snap in queue or []:
+                    if isinstance(snap, dict):
+                        out.append({"id": "", "source": "seal", "tier": tier, "snapshot": snap})
+        elif isinstance(data.get("player"), dict):
+            out.append({"id": "", "source": "seal", "tier": 1, "snapshot": data})
+        return out
+
+    def _read_progression_payload(self) -> dict:
+        """阶级进度读取：兄弟 progression.json 优先；缺失时回落旧封存文件内联
+        `progression` 段（兼容旧档与旧测试夹具）。"""
+        ppath = self._progression_path()
+        if ppath and os.path.exists(ppath):
+            try:
+                with open(ppath, encoding="utf-8") as f:
+                    data = json.load(f)
+            except (ValueError, OSError):
+                data = None
+            if isinstance(data, dict):
+                prog = data.get("progression", data)
+                return prog if isinstance(prog, dict) else {}
+            return {}
+        prog = self._read_archive_payload().get("progression")
+        return prog if isinstance(prog, dict) else {}
+
+    def _read_seal_payload(self) -> dict:
+        """封存槽合成视图（{"candidates": {tier: [快照]}（str 键）, "progression": …}）。
+
+        数据源是统一档案的 seal 条目 + 兄弟进度文件；形状保持旧封存文件口径，
+        既有调用方（_load_seal_slots/_load_progression）无需改动。"""
+        candidates: dict = {}
+        for entry in self._archive_entries():
+            if entry.get("source") != "seal":
+                continue
+            snap = entry.get("snapshot")
+            if isinstance(snap, dict):
+                candidates.setdefault(int(entry.get("tier") or 1), []).append(snap)
+        payload: dict = {}
+        if candidates:
+            payload["candidates"] = {str(t): q for t, q in sorted(candidates.items())}
+        progression = self._read_progression_payload()
+        if progression:
+            payload["progression"] = progression
+        return payload
 
     def _progression_payload(self) -> dict:
         """跨轮回进度的落盘内容。
@@ -3939,22 +4008,57 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 "endless_mode": bool(self.state.endless_mode),
                 "endless_cycle": int(self.state.endless_cycle)}
 
-    def _write_seal_payload(self, candidates: dict, progression: dict) -> None:
-        """写回封存槽与进度；两者皆空时删除文件（旧「无候选即删文件」语义不变）。"""
+    def _write_archive_entries(self, entries: list[dict]) -> None:
+        """把统一档案条目写回 sealed_candidate_path；条目全空时删除文件。
+        顶层兼容键（death_book_wisdom，仅旧档 init 读取用）原样保留。"""
         path = self.sealed_candidate_path
-        payload: dict = {}
-        non_empty_candidates = {str(t): q for t, q in sorted(candidates.items()) if q}
-        if non_empty_candidates:
-            payload["candidates"] = non_empty_candidates
-        if progression:
-            payload["progression"] = progression
-        if not payload:
+        if not path:
+            return
+        if not entries:
             if os.path.exists(path):
                 os.remove(path)
             return
+        payload: dict = {"version": 1, "archives": entries}
+        raw = self._read_archive_payload()
+        if raw.get("death_book_wisdom"):
+            payload["death_book_wisdom"] = raw["death_book_wisdom"]
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, indent=2)
+
+    def _write_progression_payload(self, progression: dict) -> None:
+        """把阶级进度写到兄弟 progression.json；payload 为空时删除兄弟文件。
+        与封存母板解耦：删/编母板绝不回写进度（E4）。"""
+        ppath = self._progression_path()
+        if not progression:
+            if ppath and os.path.exists(ppath):
+                os.remove(ppath)
+            return
+        os.makedirs(os.path.dirname(ppath) or ".", exist_ok=True)
+        with open(ppath, "w", encoding="utf-8") as f:
+            json.dump({"progression": progression}, f, ensure_ascii=False, indent=2)
+
+    def _write_seal_payload(self, candidates: dict, progression: dict) -> None:
+        """写回封存母板（统一档案 seal 条目，manual 条目与顶层键保留；母板 id 按
+        (阶级, 位置) 复用现存 id 保持稳定）+ 兄弟进度文件。档案无任何条目且进度
+        为空时删除档案文件（旧「无候选即删文件」语义在统一档案下等价）。"""
+        import uuid as _uuid
+        existing = self._archive_entries()
+        manual = [e for e in existing if e.get("source") == "manual"]
+        old_ids: dict[int, list[str]] = {}
+        for entry in existing:
+            if entry.get("source") == "seal":
+                old_ids.setdefault(int(entry.get("tier") or 1), []).append(str(entry.get("id") or ""))
+        seals: list[dict] = []
+        for tier in sorted(candidates):
+            ids = old_ids.get(int(tier), [])
+            for index, snap in enumerate(candidates.get(tier) or []):
+                if not isinstance(snap, dict):
+                    continue
+                aid = ids[index] if index < len(ids) and ids[index] else _uuid.uuid4().hex[:12]
+                seals.append({"id": aid, "source": "seal", "tier": int(tier), "snapshot": snap})
+        self._write_archive_entries(manual + seals)
+        self._write_progression_payload(progression)
 
     def _load_seal_slots(self) -> dict:
         """读取阶级封存槽文件 {阶级: [候选快照, ...]}（先来后到队列）。
@@ -3976,15 +4080,46 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         return slots
 
     def _save_seal_slots(self, slots: dict) -> None:
-        """写回阶级封存槽文件；空阶级槽不落盘；全部槽为空时删除文件（跨轮回进度随后落盘）。"""
+        """写回阶级封存母板到统一档案（空阶级槽不落盘；无任何条目时删除档案文件）；
+        跨轮回进度同写兄弟文件（见 _save_progression）。"""
         self._write_seal_payload(slots, self._progression_payload())
+
+    def list_archive_entries(self) -> list[dict]:
+        """统一档案条目摘要（手动卡 + 封存母板），供演武场/sim 列出全部档案并按 id 调用。"""
+        out: list[dict] = []
+        for entry in self._archive_entries():
+            if entry.get("source") == "manual":
+                card = entry.get("card") if isinstance(entry.get("card"), dict) else {}
+                out.append({"id": entry.get("id") or card.get("id") or "", "source": "manual",
+                            "name": card.get("name") or "", "card": card})
+            else:
+                snap = entry.get("snapshot") if isinstance(entry.get("snapshot"), dict) else {}
+                player = snap.get("player") if isinstance(snap.get("player"), dict) else {}
+                out.append({"id": entry.get("id") or "", "source": "seal",
+                            "tier": int(entry.get("tier") or 1),
+                            "name": player.get("name") or "", "player": player, "snapshot": snap})
+        return out
+
+    def get_sealed_snapshot(self, archive_id: str) -> dict | None:
+        """按统一档案 id 取封存母板快照的深拷贝（造复制体用，调用方改动不回写母板）。"""
+        import copy as _copy
+        wanted = str(archive_id or "")
+        if not wanted:
+            return None
+        for entry in self._archive_entries():
+            if entry.get("source") == "seal" and str(entry.get("id") or "") == wanted:
+                snap = entry.get("snapshot")
+                return _copy.deepcopy(snap) if isinstance(snap, dict) else None
+        return None
 
     # ==================== 阶级推进 / 无尽模式 ====================
 
     def _load_progression(self) -> None:
-        """从封存槽文件的 `progression` 段装回「已解锁阶级 / 无尽模式」。
+        """从阶级进度兄弟文件（progression.json，旧档内联段回落）装回
+        「已解锁阶级 / 无尽模式」。
 
-        与封存槽同文件：跨轮回有效、随 `sealed_candidate_path` 一起被测试隔离。
+        与封存母板解耦（E4）：进度只在通关那一刻由 _advance_region_unlock 写死，
+        删/编统一档案里的母板不回退。随 `sealed_candidate_path` 一起被测试隔离。
         文件缺失、缺段或数值非法时一律保持初始值（1 阶、非无尽、0 轮）。
         """
         data = self._read_seal_payload().get("progression")
@@ -3998,11 +4133,13 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         self.state.endless_mode = bool(data.get("endless_mode", False))
 
     def _save_progression(self, slots: Optional[dict] = None) -> None:
-        """落盘「已解锁阶级 / 无尽模式」：跨轮回进度，不随新轮回者清零（候选队列原样保留）。
-        若调用方已加载好 slots（例如已把本次胜者追加进去），直接使用以避免把胜者写丢。
-        """
-        base = slots if slots is not None else self._load_seal_slots()
-        self._write_seal_payload(base, self._progression_payload())
+        """落盘「已解锁阶级 / 无尽模式」到兄弟进度文件：跨轮回进度，不随新轮回者清零，
+        也不依赖统一档案现存内容（E4）。若调用方已加载好 slots（例如已把本次胜者
+        追加进去），直接使用以避免把胜者快照写丢。"""
+        if slots is not None:
+            self._save_seal_slots(slots)
+            return
+        self._write_progression_payload(self._progression_payload())
 
     def _advance_region_unlock(self, cleared_tier: int, slots: Optional[dict] = None) -> dict:
         """完整通关某阶级副本（带【最终的冠冕】脱离）后推进阶级：解锁 `cleared_tier + 1` 阶副本。

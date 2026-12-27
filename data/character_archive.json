@@ -1,7 +1,79 @@
 {
-  "candidates": {
-    "1": [
-      {
+  "version": 1,
+  "archives": [
+    {
+      "id": "93369bc2b6d1",
+      "source": "manual",
+      "card": {
+        "mode": "free",
+        "blood_points": 0,
+        "speed_points": 0,
+        "mana_points": 0,
+        "blood_limit": 85,
+        "speed_limit": 1,
+        "mana_limit": 14,
+        "attribute_points": 0,
+        "id": "93369bc2b6d1",
+        "name": "npc",
+        "resonance": "转换",
+        "daowen": [
+          "杀伐"
+        ],
+        "relics": [],
+        "consumables": [],
+        "shards": 20,
+        "roll": {
+          "blood": [
+            6,
+            150
+          ],
+          "speed": [
+            1,
+            15
+          ],
+          "mana": [
+            1,
+            15
+          ]
+        },
+        "energy": 0,
+        "created_at": "2026-11-09T17:31:13",
+        "updated_at": "2026-11-10T10:15:56"
+      }
+    },
+    {
+      "id": "f604af92dc78",
+      "source": "manual",
+      "card": {
+        "mode": "free",
+        "blood_points": 0,
+        "speed_points": 0,
+        "mana_points": 0,
+        "blood_limit": 30,
+        "speed_limit": 5,
+        "mana_limit": 5,
+        "attribute_points": 0,
+        "id": "f604af92dc78",
+        "name": "李丽",
+        "faction": "轮回者",
+        "resonance": "转换",
+        "daowen": [
+          "庇护"
+        ],
+        "relics": [],
+        "consumables": [],
+        "shards": 20,
+        "roll": {},
+        "energy": 0,
+        "created_at": "2026-11-09T17:20:06",
+        "updated_at": "2026-11-10T12:23:24"
+      }
+    },
+    {
+      "id": "8ee99e4b32d3",
+      "source": "seal",
+      "tier": 1,
+      "snapshot": {
         "player": {
           "name": "陆沉",
           "entity_type": "轮回者",
@@ -160,6 +232,6 @@
         "dragon_traits": [],
         "has_sacrifice_action": false
       }
-    ]
-  }
+    }
+  ]
 }

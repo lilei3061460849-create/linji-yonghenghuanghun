@@ -30,8 +30,8 @@ def test_status_reports_non_git_directory(monkeypatch):
 def test_sync_marks_a_failed_push_without_losing_local_data(monkeypatch, tmp_path):
     monkeypatch.setattr(character_sync, "ROOT", tmp_path)
     (tmp_path / "data").mkdir()
-    (tmp_path / "data" / "player_characters.json").write_text(
-        '{"version": 1, "characters": []}', encoding="utf-8")
+    (tmp_path / "data" / "character_archive.json").write_text(
+        '{"version": 1, "archives": []}', encoding="utf-8")
 
     def fake_git(*args):
         if args[:2] == ("rev-parse", "--is-inside-work-tree"):
@@ -55,14 +55,14 @@ def test_sync_marks_a_failed_push_without_losing_local_data(monkeypatch, tmp_pat
     assert result["ok"] is False
     assert result["committed"] is True
     assert "推送失败" in result["message"]
-    assert (tmp_path / "data" / "player_characters.json").exists()
+    assert (tmp_path / "data" / "character_archive.json").exists()
 
 
 def test_sync_reports_success_and_skips_empty_commit(monkeypatch, tmp_path):
     monkeypatch.setattr(character_sync, "ROOT", tmp_path)
     (tmp_path / "data").mkdir()
-    (tmp_path / "data" / "player_characters.json").write_text(
-        '{"version": 1, "characters": []}', encoding="utf-8")
+    (tmp_path / "data" / "character_archive.json").write_text(
+        '{"version": 1, "archives": []}', encoding="utf-8")
     seen = []
 
     def fake_git(*args):

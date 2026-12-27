@@ -182,8 +182,11 @@ def test_first_seal_does_not_write_progression_segment(tmp_path):
     r = _finish_seventh_no_candidate(e)
     assert r["result"]["final_crown"]["outcome"] == "sealed"
     data = json.loads(sealed.read_text(encoding="utf-8"))
-    assert "candidates" in data
+    # E1/E4：封存写入统一档案（source="seal" 条目）；进度不在档案文件里，
+    # 开关关闭时兄弟 progression.json 也不落盘。
+    assert any(e.get("source") == "seal" for e in data.get("archives") or [])
     assert "progression" not in data
+    assert not (sealed.parent / "progression.json").exists()
 
 
 def test_victory_does_not_unlock_when_disabled(tmp_path):
@@ -220,8 +223,8 @@ def test_victory_unlocks_next_tier_and_persists(tmp_path):
     assert seal["tier"] == 1  # 封存入本阶级槽（解锁的下一阶级是血脉进度，不是封存槽）
     assert seal["progression"]["unlocked_tier"] == 2
     assert seal["progression"]["advanced"] is True
-    data = json.loads(sealed.read_text(encoding="utf-8"))
-    assert data["progression"]["unlocked_tier"] == 2
+    prog_data = json.loads((sealed.parent / "progression.json").read_text(encoding="utf-8"))
+    assert prog_data["progression"]["unlocked_tier"] == 2
     e2 = _new_engine(sealed, region="扭曲都市", select_region=False)
     assert e2.state.unlocked_tier == 2
     assert "乱葬岗" in _selectable_regions(e2)
@@ -247,9 +250,9 @@ def test_fifth_tier_victory_enters_endless_mode(tmp_path):
     assert prog["endless_mode"] is True
     assert prog["endless_cycle"] == 1
     assert prog["unlocked_tier"] == GameState.MAX_TIER + 1
-    data = json.loads(sealed.read_text(encoding="utf-8"))
-    assert data["progression"]["endless_mode"] is True
-    assert data["progression"]["endless_cycle"] == 1
+    prog_data = json.loads((sealed.parent / "progression.json").read_text(encoding="utf-8"))
+    assert prog_data["progression"]["endless_mode"] is True
+    assert prog_data["progression"]["endless_cycle"] == 1
 
     # 新轮回者：无尽模式开启 → 不设阶级门禁、旧探索入口不可用
     e2 = _new_engine(sealed, region="扭曲都市", select_region=False)

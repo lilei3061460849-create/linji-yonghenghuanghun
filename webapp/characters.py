@@ -4,11 +4,12 @@
 
 * 只存**配方**，不存引擎对象——名字、血限/法限、资源、道纹、遗物、消耗品；
   开局时再按配方现场构造实体，避免把某个版本的运行时对象序列化进存档；
-* 单文件 JSON（默认 ``data/player_characters.json``，可用环境变量
-  ``LINJI_CHARACTERS_FILE`` 覆盖），写入走「临时文件 + os.replace」，断电不会写出半个文件；
+* 统一档案单文件 JSON（默认 ``data/character_archive.json``，可用环境变量
+  ``LINJI_CHARACTERS_FILE`` 覆盖）中 source="manual" 条目——与通关封存母板
+  （source="seal"）同住一份（E1）；写入走「临时文件 + os.replace」，断电不会写坏。
 * 只允许本进程写入，读改写全程持锁；同名不合并，按 ``id`` 区分。
 
-存档是玩家本地数据，不是规则事实源：``.gitignore`` 已排除该文件。
+统一档案提交进仓库（换设备不丢），但内容是玩家本地数据，不是规则事实源。
 """
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_PATH = ROOT / "data" / "player_characters.json"
+DEFAULT_PATH = ROOT / "data" / "character_archive.json"
 
 #: 单文件最多保留多少张角色卡（防止前端循环写入把文件撑爆）。
 MAX_CHARACTERS = 80
@@ -35,25 +36,52 @@ def storage_path() -> Path:
     return Path(override) if override else DEFAULT_PATH
 
 
-def _read() -> list[dict[str, Any]]:
-    """读取全部角色卡；文件缺失/损坏时按空列表处理（不静默覆盖坏文件）。"""
+def _read_file_payload() -> dict[str, Any]:
+    """统一档案原始 payload；文件缺失/损坏时按空对象处理（不静默覆盖坏文件）。"""
     path = storage_path()
     if not path.exists():
-        return []
+        return {}
     try:
         raw = json.loads(path.read_text(encoding="utf-8") or "{}")
     except (OSError, json.JSONDecodeError):
-        return []
-    characters = raw.get("characters") if isinstance(raw, dict) else None
-    if not isinstance(characters, list):
-        return []
-    return [item for item in characters if isinstance(item, dict) and item.get("id")]
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def read_archive_entries() -> list[dict[str, Any]]:
+    """统一档案全部条目 [{id, source, tier?, card?/snapshot?}]。
+
+    兼容旧角色卡文件格式 {"characters": [...]}：现场合成 source="manual" 条目，
+    下一次写入即迁移为统一格式。"""
+    raw = _read_file_payload()
+    entries = raw.get("archives")
+    if isinstance(entries, list):
+        return [e for e in entries if isinstance(e, dict)]
+    out: list[dict[str, Any]] = []
+    for card in raw.get("characters") or []:
+        if isinstance(card, dict) and card.get("id"):
+            out.append({"id": card["id"], "source": "manual", "card": card})
+    return out
+
+
+def _read() -> list[dict[str, Any]]:
+    """读取全部手动角色卡（统一档案 source="manual" 条目的 card）。"""
+    return [e["card"] for e in read_archive_entries()
+            if e.get("source") == "manual" and isinstance(e.get("card"), dict)
+            and e["card"].get("id")]
 
 
 def _write(characters: list[dict[str, Any]]) -> None:
+    """写回统一档案：只替换 manual 条目，封存母板条目与顶层兼容键原样保留。"""
     path = storage_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"version": 1, "characters": characters}
+    kept = [e for e in read_archive_entries() if e.get("source") != "manual"]
+    entries = ([{"id": c.get("id") or "", "source": "manual", "card": c} for c in characters]
+               + kept)
+    payload: dict[str, Any] = {"version": 1, "archives": entries}
+    raw = _read_file_payload()
+    if raw.get("death_book_wisdom"):
+        payload["death_book_wisdom"] = raw["death_book_wisdom"]
     handle, temp_name = tempfile.mkstemp(prefix=".characters-", dir=str(path.parent))
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as stream:
