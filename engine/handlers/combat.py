@@ -1040,6 +1040,19 @@ class CombatHandlersMixin:
                     if entity.current_hp <= 0:
                         # 战终已无下回合：扣到0当场按命零收口（不用战斗内“延迟到下回始”）。
                         self.combat._check_hp_zero_death(entity, bypass_hp_floor=True)
+            # 假属性点加的面板（第三节）：战终撤销台账记下的血限/法限增量，
+            # 上限写入由中央同步等额下压当前值；扣到0即命零（账面归零）。
+            _fake_pb = max(0, int(getattr(entity, "_fake_panel_blood", 0) or 0))
+            _fake_pm = max(0, int(getattr(entity, "_fake_panel_mana", 0) or 0))
+            entity._fake_panel_blood = 0
+            entity._fake_panel_mana = 0
+            if _fake_pb > 0:
+                entity.blood_limit = max(0, int(entity.blood_limit) - _fake_pb)
+            if _fake_pm > 0:
+                entity.mana_limit = max(0, int(entity.mana_limit) - _fake_pm)
+            if (_fake_pb > 0 and entity.is_alive and entity.current_hp <= 0
+                    and not getattr(entity, "is_dormant", False)):
+                self.combat._check_hp_zero_death(entity, bypass_hp_floor=True)
             # 休眠妖怪的怪物死亡恢复是跨战斗保留的唤醒进度，不按普通局内回复扣除。
             entity.healed_this_battle = 0
             # 癌变单次判定量与累计，每场归零。
@@ -1067,6 +1080,13 @@ class CombatHandlersMixin:
             for attr in runtime_counter_attrs:
                 if hasattr(entity, attr):
                     delattr(entity, attr)
+        # 假属性点战终归零（第三节）：池内未花完的假点不带出本场战斗；
+        # 怪物自身假池不在此列（那是敌方资源，不归玩家假池口径）。
+        self.state.fake_attribute_points = 0
+        for _side_entity in (([self.state.player] if self.state.player else [])
+                             + self.state.friends + self.state.employees
+                             + self.state.temp_friends):
+            _side_entity.fake_attribute_points = 0
         # 包括世界地图reserve/遭遇实体；战终后不能再携带本场结转。
         self.combat.clear_action_carry()
         # 面板变化直写不回滚（2026-12-24 E）；法力战终复原至法限保留（公理·资源池）。

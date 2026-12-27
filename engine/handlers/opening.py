@@ -129,3 +129,18 @@ class OpeningHandlersMixin:
                              "{'blood_points': 非负整数, 'mana_points': 偶数}",
                     "attribute_points": self.state.attribute_points}
         return self._redeem_attribute_points(allocations, target=params.get("target", "player"))
+
+    @ACTION_REGISTRY.action("redeem_fake_attribute_points", group="opening")
+    def _action_redeem_fake_attribute_points(self, params: dict) -> dict:
+        """自由动作：把假属性点加到面板（局外/战斗随时，不占出手）。
+
+        阶段门禁在 `_phase_error` 放行 pre_battle/in_combat；这里只校验提交形状。
+        加入面板的量记台账，战终撤销并同步下压当前值（见 _redeem_fake_attribute_points）。
+        """
+        allocations = params.get("allocations")
+        if not isinstance(allocations, dict):
+            return {"success": False,
+                    "error": "请用 allocations 指定兑换："
+                             "{'blood_points': 非负整数, 'mana_points': 偶数}",
+                    "fake_attribute_points": int(getattr(self.state, "fake_attribute_points", 0) or 0)}
+        return self._redeem_fake_attribute_points(allocations, target=params.get("target", "player"))

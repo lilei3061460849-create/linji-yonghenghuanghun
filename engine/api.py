@@ -628,6 +628,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 and action_type not in {"resolve_event", "choose_discovered_relic", "choose_discovered_item"}):
             return {"success": False,
                     "error": f"事件【{self.event_pool.current}】尚未结算，不能执行其它行动"}
+        # 第三节：假属性点随时加面板，不占出手，局外/战斗中均可（连战斗子阶段
+        # 也不限制）；只受开局前无角色这一条自然约束（handler 内报错）。
+        if action_type == "redeem_fake_attribute_points" and phase in ("pre_battle", "in_combat"):
+            return None
         if action_type.startswith("setup_") and phase != "setup":
             return {"success": False, "error": f"【{action_type}】只能在开局阶段执行"}
         if action_type.startswith("world_") and phase != "pre_battle":
@@ -2580,6 +2584,84 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 "result": {"target": target_entity.name,
                            "gained": {"blood": blood_gain, "mana": mana_gain},
                            "attribute_points": self.state.attribute_points,
+                           "blood_limit": target_entity.blood_limit,
+                           "mana_limit": target_entity.mana_limit}}
+
+    def _redeem_target_entity(self, target: str):
+        """兑换目标解析：轮回者本人，或存活的朋友/员工/临时朋友。"""
+        player = self.state.player
+        if player is None:
+            return None
+        if target in ("", "player", player.name, player.runtime_id):
+            return player
+        return next((entity for group in
+                     (self.state.friends, self.state.employees, self.state.temp_friends)
+                     for entity in group
+                     if entity.is_alive and target in (entity.name, entity.runtime_id)), None)
+
+    def _redeem_fake_attribute_points(self, allocations: dict, target: str = "player") -> dict:
+        """把假属性点加到面板（第三节）：随时可为，不占出手。
+
+        与真属性点兑换同价（1点=6血限、2点=1法限），但只扣假属性点池、
+        不补满当前法力（上限写入由中央同步等额抬高当前值）。本次加上的
+        血限/法限记入实体台账（_fake_panel_blood/_fake_panel_mana），
+        战终统一撤销：上限同步下压当前值，扣到0即命零；未花完的假
+        属性点池战终归零。
+        """
+        player = self.state.player
+        if player is None:
+            return {"success": False, "error": "尚未分配初始属性"}
+        target_entity = self._redeem_target_entity(target)
+        if target_entity is None:
+            return {"success": False, "error": f"属性点目标【{target}】不存在或已离场"}
+        retired_fields = {"speed_points", "speed_limit", "current_speed",
+                          "attack_count", "attack_power"}
+        supplied_retired = sorted(retired_fields.intersection(allocations))
+        if supplied_retired:
+            return {"success": False,
+                    "error": f"已退役的兑换属性字段不接受：{', '.join(supplied_retired)}"}
+        vals = {}
+        for key in ("blood_points", "mana_points"):
+            v = allocations.get(key, 0)
+            if not isinstance(v, int) or isinstance(v, bool) or v < 0:
+                return {"success": False, "error": f"{key} 必须是非负整数"}
+            vals[key] = v
+        need = sum(vals.values())
+        if target_entity is player:
+            pool = int(self.state.fake_attribute_points or 0)
+        else:
+            pool = int(getattr(target_entity, "fake_attribute_points", 0) or 0)
+        if need == 0:
+            return {"success": True, "action": "兑换假属性点",
+                    "result": {"gained": {"blood": 0, "mana": 0},
+                               "fake_attribute_points": pool}}
+        if need > pool:
+            return {"success": False,
+                    "error": f"假属性点不足：需要{need}，池内{pool}"}
+        if vals["mana_points"] % 2:
+            return {"success": False,
+                    "error": "法限按2假属性点一档计价，兑换点数必须是偶数",
+                    "instruction": "血限按1假属性点=6血限兑换，不必偶数"}
+        blood_gain = vals["blood_points"] * 6
+        mana_gain = vals["mana_points"] // 2
+        if target_entity is player:
+            self.state.fake_attribute_points -= need
+            pool_after = int(self.state.fake_attribute_points or 0)
+        else:
+            target_entity.fake_attribute_points = pool - need
+            pool_after = target_entity.fake_attribute_points
+        if blood_gain:
+            target_entity.blood_limit += blood_gain
+            target_entity._fake_panel_blood = (
+                int(getattr(target_entity, "_fake_panel_blood", 0) or 0) + blood_gain)
+        if mana_gain:
+            target_entity.mana_limit += mana_gain
+            target_entity._fake_panel_mana = (
+                int(getattr(target_entity, "_fake_panel_mana", 0) or 0) + mana_gain)
+        return {"success": True, "action": "兑换假属性点",
+                "result": {"target": target_entity.name,
+                           "gained": {"blood": blood_gain, "mana": mana_gain},
+                           "fake_attribute_points": pool_after,
                            "blood_limit": target_entity.blood_limit,
                            "mana_limit": target_entity.mana_limit}}
 

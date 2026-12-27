@@ -200,6 +200,31 @@ class AvailableActionsMixin:
                                 "params_schema": {"region": self.unlocked_regions()}})
         return {"phase": GamePhase.SETUP.value, "actions": actions}
 
+    def _fake_redeem_action(self):
+        """假属性点加面板的可用行动条目（第三节）：池非空时才公布。
+
+        随时可为、不占出手；公布当前各池余额与目标名单，提交形状与
+        真属性点兑换同一口径（allocations={blood_points, mana_points偶数}）。
+        """
+        pools = {}
+        state_pool = int(getattr(self.state, "fake_attribute_points", 0) or 0)
+        if self.state.player is not None:
+            pools[self.state.player.name] = state_pool
+        for group in (self.state.friends, self.state.employees, self.state.temp_friends):
+            for entity in group:
+                if entity.is_alive:
+                    pools[entity.name] = int(getattr(entity, "fake_attribute_points", 0) or 0)
+        if not any(pools.values()):
+            return None
+        return {"action_type": "redeem_fake_attribute_points", "available": True,
+                "params_schema": {
+                    "allocations": {"blood_points": "非负整数（1点=6血限）",
+                                    "mana_points": "偶数非负整数（2点=1法限）"},
+                    "target": "可选；缺省轮回者本人，可为存活的朋友/员工/临时朋友名"},
+                "fake_attribute_points": pools,
+                "note": "假属性点随时加面板，不占出手；加上的血限/法限战终撤销，"
+                        "未花完的假属性点池战终归零"}
+
     def _get_pre_battle_actions(self) -> dict:
         heal_targets = ([{"ref": "player:0", "name": self.state.player.name}]
                         if self.state.player and self.state.player.is_alive else [])
@@ -220,6 +245,9 @@ class AvailableActionsMixin:
             # 2026-12-10：set_active_relics / toggle_relic 已删除（启用槽上限/免费配装删除）。
             # 遗物启用/停用由先天道纹【明灭】负责（含自指）。
         ]
+        fake_entry = self._fake_redeem_action()
+        if fake_entry is not None:
+            actions.append(fake_entry)
         for region_action in self._get_region_actions():
             actions.append({
                 "action_type": "pre_battle_action",
@@ -413,6 +441,9 @@ class AvailableActionsMixin:
             actions.insert(0, {"action_type": "activate_duel_relic",
                                "params_schema": {"side": ["player_side", "opponent_side"],
                                                  "relic": "持有者的可选战始遗物参数"}})
+        fake_entry = self._fake_redeem_action()
+        if fake_entry is not None:
+            actions.append(fake_entry)
         return {"phase": CombatSubphase.AWAIT_ROUND_START.value,
                 "current_battle": self.state.current_battle, "actions": actions}
 
@@ -498,6 +529,9 @@ class AvailableActionsMixin:
             "params_schema": {},
             "note": "结束本场战斗，恢复到战始前状态，并按当前规则重新开始本场战斗；不保留本场战斗结果",
         }]
+        fake_entry = self._fake_redeem_action()
+        if fake_entry is not None:
+            actions.append(fake_entry)
         for name, instance in player.dao_wen.items():
             # 【唤潮】【蜃景】是开放地图道纹，不在战斗行动列表里显示。
             if name in {"唤潮", "蜃景"}:
