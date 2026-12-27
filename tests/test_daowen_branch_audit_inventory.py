@@ -34,7 +34,7 @@ BRANCH_BUDGET_BY_FILE = {
     "engine/combat_parts/spells.py": 8,
     "engine/events.py": 1,
     "engine/gamedata.py": 2,
-    "engine/handlers/available_actions.py": 25,
+    "engine/handlers/available_actions.py": 26,  # B1 全员透支：_max_legal_daowen_x 探针重构新增「聚能」条件展开1处，复核后上调
     "engine/handlers/combat.py": 1,
     "engine/handlers/daowen.py": 40,
     "engine/handlers/endgame.py": 2,

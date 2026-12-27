@@ -220,7 +220,7 @@ def test_event_option_zero_cost_not_blocked_by_debt(tmp_path):
     assert not ok.get("error"), ok
     # 正属性点选项负债仍拒（支出冻结语义不变）
     blocked = resolve_option_effect("失去10属性点，获得力量", e, "通用事件", {})
-    assert "无法完整承担属性点" in str(blocked.get("error")), blocked
+    assert "属性点不足10点" in str(blocked.get("error")), blocked  # B1：未提交逐点选择时的新错误口径
     assert e.state.attribute_points == -1, "被拒选项不得扣属性点"
 
 
