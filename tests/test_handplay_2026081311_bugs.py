@@ -47,7 +47,7 @@ def test_evolution_skips_sealed_corpse_and_hits_living_namesake():
     engine.state.enemies = [dead, live]
     engine.state.phase = "in_combat"
     r = engine.execute_action("declare_evolution", {
-        "monster": "孢子母体", "daowen": "杀伐", "x": 1,
+        "monster": "孢子母体", "x": 1,
     })
     assert r["success"], r
     assert r["interrupted_by_redemption"] and r["redemption"]["type"] == "redemption"
@@ -66,7 +66,7 @@ def test_evolution_two_living_namesakes_picks_first_alive():
     engine.state.enemies = [a, b]
     engine.state.phase = "in_combat"
     r = engine.execute_action("declare_evolution", {
-        "monster": "血肉巨囊", "daowen": "杀伐", "x": 1,
+        "monster": "血肉巨囊", "x": 1,
     })
     assert r["success"], r
     assert r["interrupted_by_redemption"] and r["redemption"]["type"] == "redemption"
@@ -87,7 +87,7 @@ def test_evolution_payment_to_50_collapses_instead_of_borrowing():
     engine.state.enemies = [live]
     engine.state.phase = "in_combat"
     result = engine.execute_action("declare_evolution", {
-        "monster": live.name, "daowen": "杀伐", "x": 1})
+        "monster": live.name, "x": 1})
     assert result["success"] and result["collapsed"] is True
     assert result["interrupted_by_collapse"] is True
     assert live.mutation_count == 50 and not live.is_alive
@@ -105,7 +105,7 @@ def test_evolution_only_corpses_rejected():
     engine.state.enemies = [dead]
     engine.state.phase = "in_combat"
     r = engine.execute_action("declare_evolution", {
-        "monster": "孢子母体", "daowen": "杀伐", "x": 1,
+        "monster": "孢子母体", "x": 1,
     })
     assert r["success"] is False
     assert "找不到存活" in r["error"]
@@ -284,11 +284,11 @@ def test_grenade_reduces_only_the_current_action_budget():
     engine.state.current_round = 2
     engine.combat.reset_monster_activation()
     engine.state.consumables.append(Consumable(
-        name="高爆手雷", effect="造成15点伤害，并使其本回合出手次数-1",
+        name="高爆手雷", effect="造成阴阳4，并使其本回合出手次数-1",
         current_uses=2, max_uses=2))
     r = engine.execute_action("use_relic", {"name": "高爆手雷", "target": "畸变行者"})
     assert r["success"], r
-    assert m.current_hp == 195
+    assert m.current_hp == 194  # 第2批§2：手雷阴阳4（总和16）
     assert m.has_status("手雷减攻")
     assert engine.combat.single_round_action_count(m) == 0
     assert engine.combat.prepare_monster_phase()["actors"] == []
@@ -302,11 +302,11 @@ def test_grenade_does_not_sculpt_monster():
     engine.state.current_round = 2
     engine.combat.reset_monster_activation()
     engine.state.consumables.append(Consumable(
-        name="高爆手雷", effect="造成15点伤害，并使其本回合出手次数-1",
+        name="高爆手雷", effect="造成阴阳4，并使其本回合出手次数-1",
         current_uses=2, max_uses=2))
     r2 = engine.execute_action("use_relic", {"name": "高爆手雷", "target": "眼树"})
     assert r2["success"], r2
-    assert m.current_hp == 183
+    assert m.current_hp == 182  # 第2批§2：手雷阴阳4（总和16）
     assert engine.combat.single_round_action_count(m) == 0
     assert engine.combat.prepare_monster_phase()["actors"] == []
     assert m.is_alive and not m.is_sculptured

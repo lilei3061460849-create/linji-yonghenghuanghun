@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
 from engine.models import DaoWen, DaoWenInstance, Entity, Spell
+from tests.attack_support import deal_damage
 from tests.setup_support import finish_initial_daowen
 
 
@@ -43,11 +44,7 @@ def _engine(tmp_path):
 
 
 def _fire_reaction_spell(e, spell_x=2):
-    """直接结算一次攻击命中（resolve_attack 显式反应窗口），玩家用【先发制人】反打。
-
-    2026-12-09：attack_actions 提交入口已删除；显式反应窗口仍由 resolve_attack
-    （逐击结算实现，世界 NPC 遭遇等生产调用方保留）承载。返回 (明细列表, 提交dict)。
-    """
+    """第2批§3：伤害走统一管线，反打由「受到伤害前」自动反应触发。返回明细。"""
     # 2026-10-03：开局自动授予的遗物里新增了【活血衣】（挨打回血），会干扰本用例的
     # HP 断言；本用例只测反应法术冻结字段的序列化，故清空遗物。
     e.state.relics = []
@@ -57,31 +54,34 @@ def _fire_reaction_spell(e, spell_x=2):
     e.state.phase = "in_combat"
     e.state.combat_subphase = "player_actions"
     e.state.current_round = 2
-    options = e.combat.prepare_spell_reactions(e.state.player, m)
-    before = {sp["spell_name"]: {"use": False} for sp in options.get("before", [])}
-    steps = next((sp["steps"] for sp in options.get("before", [])
-                  if sp["spell_name"] == "先发制人"), None)
-    assert steps, "攻击的反应窗口里应带出【先发制人】候选"
-    before["先发制人"] = {"use": True,
-                       "steps": [{"x": spell_x, "target_ref": steps[0]["target_ref"],
-                                  }]}
-    after = {sp["spell_name"]: {"use": False} for sp in options.get("after", [])}
-    spell_choices = {"before": before, "after": after}
-    res = [e.combat.resolve_attack(m, e.state.player, allocated_damage=3,
-                                   spell_choices=spell_choices)]
-    return res, spell_choices
+    res = [deal_damage(e.combat, m, e.state.player, 3)]
+    assert any(lg.get("spell") == "先发制人" and lg.get("execution")
+               for lg in (res[0].get("reaction_logs") or [])), "先发制人应自动反打"
+    return res, res[0]
 
 
 def test_reaction_spell_freezes_branch_with_string_owner(tmp_path):
     """冻结字段必须是可序列化的字符串标记，而非引擎活引用。"""
     e = _engine(tmp_path)
-    res, spell_choices = _fire_reaction_spell(e)
-    fired = [lg for hit in res for lg in (hit.get("spell_logs") or [])
+    res, detail = _fire_reaction_spell(e)
+    fired = [lg for hit in res for lg in (hit.get("reaction_logs") or [])
              if lg.get("spell") == "先发制人"]
     assert fired, "先发制人应当实际触发"
-    owner = spell_choices["before"]["先发制人"]["_engine_branch_owner"]
-    assert isinstance(owner, str), f"归属标记必须是字符串，实{type(owner).__name__}"
-    pickle.dumps(spell_choices)  # 冻结字段本身可序列化（缺陷期间这里会抛异常）
+    # 冻结归属标记若出现在任何公开明细里必须是字符串（不得夹带引擎活引用）；
+    # 整份明细与行动历史都必须可 pickle（缺陷期间这里会抛异常）。
+    def _owners(node):
+        if isinstance(node, dict):
+            for k, v in node.items():
+                if k == "_engine_branch_owner":
+                    yield v
+                yield from _owners(v)
+        elif isinstance(node, (list, tuple)):
+            for v in node:
+                yield from _owners(v)
+    for owner in _owners(detail):
+        assert isinstance(owner, str) or owner is None, f"归属标记必须是字符串，实{type(owner).__name__}"
+    pickle.dumps(detail)
+    pickle.dumps(e._action_history)
 
 
 def test_reaction_spell_save_and_load_roundtrip(tmp_path):

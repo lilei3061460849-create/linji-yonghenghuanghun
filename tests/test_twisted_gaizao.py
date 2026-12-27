@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
 from engine.models import Consumable, Entity
+from tests.attack_support import deal_damage
 from tests.setup_support import finish_initial_daowen
 
 
@@ -83,8 +84,8 @@ def test_merged_item_executes_every_source_effect(tmp_path):
     engine.state.phase = "in_combat"
     player = engine.state.player
     player.current_hp = max(1, player.blood_limit - 40)
-    player.current_mana = 0
-    player.mana_limit = 40          # 夹具法限只有3，先抬高才看得见储能电池的12点
+    player.mana_limit = 40  # 第三批§2同步口径：先抬上限再置零当前值（夹具法限只有3，先抬高才看得见储能电池的12点）
+    player.current_mana = 0          # 夹具法限只有3，先抬高才看得见储能电池的12点
     hp_before, mana_before = player.current_hp, player.current_mana
 
     used = engine.execute_action("use_relic", {"name": "备用血泵"})
@@ -130,9 +131,7 @@ def test_wanjunyin_still_triggers_after_being_merged(tmp_path):
     engine.state.enemies = [enemy]
     before = enemy.current_hp
 
-    engine.combat.resolve_attack(enemy, player, hit_index=0,
-                                  allocated_damage=10,
-                                 wanjunyin=True)
+    deal_damage(engine.combat, enemy, player, 10)
     assert enemy.current_hp == before - 10, "改道：这一击打回攻击者自己"
     assert host.current_uses == 5, "触发消耗的是合成条目的共用耐久池"
 
@@ -199,8 +198,8 @@ def test_gaizao_shard_ladder_matches_item_count(tmp_path):
     assert [item.name for item in engine.state.consumables] == before
 
 
-def test_wanjunyin_redirect_is_an_explicit_request(tmp_path):
-    """按物品索引=持有者选择：显式请求（wanjunyin=True）才把这一击打回攻击者。"""
+def test_wanjunyin_redirect_fires_in_damage_pipeline(tmp_path):
+    """第2批§3：万钧印在伤害入口自动触发，把这一击打回造成伤害者。"""
     engine = _engine(tmp_path)
     engine.state.phase = "in_combat"
     player = engine.state.player
@@ -208,9 +207,7 @@ def test_wanjunyin_redirect_is_an_explicit_request(tmp_path):
                    )
     engine.state.enemies = [enemy]
     engine.state.consumables = [_tool("万钧印")]
-    # 攻击流程 API 入口已删 2026-12-09：走战斗层公开入口，显式请求改道。
-    step = engine.combat.resolve_attack(enemy, player, allocated_damage=10,
-                                        wanjunyin=True)
+    step = deal_damage(engine.combat, enemy, player, 10)
     assert step["wanjunyin"]["converted_to"] == enemy.name
     assert enemy.current_hp == 90, "改道：这一击打回攻击者自己"
     assert player.current_hp == player.blood_limit

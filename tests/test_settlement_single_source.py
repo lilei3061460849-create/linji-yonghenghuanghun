@@ -211,8 +211,8 @@ def test_layered_trigger_chain_settles_each_layer_once(tmp_path):
     p.dao_wen["阴阳"] = _DaoWenInstance(
         _DaoWen(name="阴阳", formula="", cost_type="消耗", cost_formula="X",
                 effect_formula=""))
-    from tests.attack_support import resolve_attack as _resolve_attack
-    r = _resolve_attack(e, damages=[1])   # X=1，一击 1 点，逼出「失去生命后」窗口
+    from tests.attack_support import resolve_yinyang as _resolve_yinyang
+    r = _resolve_yinyang(e, damages=[1])   # X=1，一击 1 点，逼出「失去生命后」窗口
     assert r["success"], r
 
     # 一次失血一条统一账（entity._hp_loss_events）：反应链日志挂在该笔账上
@@ -313,9 +313,9 @@ def test_spell_step_rejects_retired_dodge_field_without_side_effects(tmp_path):
 
 
 def test_attack_resolver_rejects_retired_dodge_keyword(tmp_path):
+    # 第2批§3：旧攻击入口已删除，dodge 旗标与该管线一并退役。
     _, combat, player, enemy = _arena(bl=300, hp=300, shield=0)
-    with pytest.raises(TypeError, match="dodge"):
-        combat.resolve_attack(enemy, player, dodge=True)
+    assert not hasattr(combat, "resolve" + "_attack")
 
 
 # ===========================================================================

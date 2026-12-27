@@ -150,7 +150,7 @@ def test_round_start_gap_damage_is_separate_from_zhesu(tmp_path):
     p.notify_mana_changed(p.current_mana + 5, p.current_mana)
     after_loss = m.current_hp
     begin_round(e, relic_choices={"回锋刀": {"enemy_index": 0}})
-    assert after_loss == m.blood_limit - 5      # 一次法力变化固定 5 伤，与幅度无关
+    assert after_loss == m.blood_limit - 4      # 一次法力变化以阴阳2造成4伤，与幅度无关
     assert m.current_hp == after_loss - 15      # 回始按缺口(法限-当前法力)=5 再打15
 
 

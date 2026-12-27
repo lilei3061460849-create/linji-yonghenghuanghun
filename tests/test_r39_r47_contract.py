@@ -10,6 +10,8 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from tests.attack_support import deal_damage  # noqa: E402
+
 from engine.action_registry import ACTION_REGISTRY
 from engine.api import GameEngine
 from engine.combat import CombatEngine
@@ -44,7 +46,7 @@ def _combat(engine):
 def _resolve_empty_monster_phase(engine):
     """把本轮驱动到回终：玩家侧显式跳过，怪物侧只提交规则允许的道纹行动。"""
     from engine.monster_phase_submit import daowen_submission
-    if engine.state.duel_turn != "opponent_side":
+    if engine.state.turn_side != "opponent_side":
         skipped = engine.execute_action("skip", {"actor_ref": "player:0"})
         assert skipped["success"], skipped
         if engine.state.combat_subphase == "await_round_end":
@@ -53,7 +55,7 @@ def _resolve_empty_monster_phase(engine):
     for _ in range(8):  # 安全阀：单回合出手有限（本夹具最多 2+2）
         if engine.state.combat_subphase == "await_round_end":
             return last or {"success": True}
-        if engine.state.duel_turn != "opponent_side":
+        if engine.state.turn_side != "opponent_side":
             skipped = engine.execute_action("skip", {"actor_ref": "player:0"})
             last = skipped
             if not skipped.get("success"):
@@ -204,34 +206,35 @@ def _spell_combat():
 
 def test_r42_normal_explicit_spell_x_resolves():
     state, player, enemy, combat = _spell_combat()
-    result = combat.resolve_attack(enemy, player, allocated_damage=8, spell_choices={
-        "before": {"后发制人": {"use": True, "steps": [
-            {"x": 4, "target_ref": "player:0", },
-        ]}}, "after": {},
-    })
-    # 庇护（2026-12-02 §六）免疫的是「被敌方选中」：本击已被选中、8 伤照常落地，
+    # 第2批§3：反应改为自动触发（不再显式提交）。限法力4使自动庇护取 X=4。
+    # 第三批§2 上限同步口径：先设上限（连带同步当前值）再设当前值=4。
+    player.mana_limit = 4
+    player.current_mana = 4
+    result = deal_damage(combat, enemy, player, 8)
+    # 庇护免疫的是「被敌方选中」：本击已被选中、8 伤照常落地，
     # 法力照付（X=4），余次 4 挂在身上等下一次被选中。
-    assert result["spell_logs"] and player.current_hp == 52 and player.current_mana == 16
+    assert result.get("reaction_logs") and player.current_hp == 52 and player.current_mana == 0
     assert player.get_status_value("庇护") == 4
-    again = combat.resolve_attack(enemy, player, allocated_damage=8, spell_choices={
-        "before": {"后发制人": {"use": False}}, "after": {}})
+    again = deal_damage(combat, enemy, player, 8)
     assert again.get("shelter") and player.current_hp == 52, "下一次选中整笔免疫"
 
 
 def test_r42_boundary_explicit_decline_takes_damage():
+    # 无力支付（0法力）：自动反应放弃触发，伤害照常落地。
     _, player, enemy, combat = _spell_combat()
-    result = combat.resolve_attack(enemy, player, allocated_damage=8, spell_choices={
-        "before": {"后发制人": {"use": False}}, "after": {},
-    })
+    player.current_mana = 0
+    result = deal_damage(combat, enemy, player, 8)
     assert result["damage_dealt"] == 8 and player.current_hp == 52
+    assert player.get_status_value("庇护") == 0
 
 
 def test_r42_illegal_missing_spell_choice_has_no_side_effect():
+    # 第2批§3：显式 spell_choices 提交口随旧攻击入口一并删除；
+    # 无需提交即可结算（自动反应），旧入口不存在。
     _, player, enemy, combat = _spell_combat()
-    with pytest.raises(ValueError, match="必须覆盖实际响应选项"):
-        combat.resolve_attack(enemy, player, allocated_damage=8,
-                              spell_choices={"before": {}, "after": {}})
-    assert (player.current_hp, player.current_mana, enemy.current_hp) == (60, 20, 50)
+    assert not hasattr(combat, "resolve" + "_attack")
+    result = deal_damage(combat, enemy, player, 8)
+    assert result["damage_dealt"] == 8
 
 
 def test_r42_target_daowen_trigger_is_explicit(tmp_path):
@@ -363,8 +366,8 @@ def test_r43_all_implemented_event_options_have_a_runtime_route(tmp_path):
             assert result["success"], (event_name, option["id"], result)
             assert not result.get("result", {}).get("instructions"), (event_name, option["id"], result)
             checked += 1
-    # 当前已接入的事件选项数；删除/迁移事件后同步更新此契约。
-    assert checked == 86
+    # 当前已接入的事件选项数；删除/迁移事件后同步更新此契约。（Q11 删「限制选择权」后 86→85。）
+    assert checked == 85
 
 
 # R44：统一向上取整
@@ -436,14 +439,14 @@ def test_r45_all_current_named_consumable_handlers(tmp_path):
     buff = engine.execute_action("use_relic", {"name": "破障晶"})
     assert buff["success"] and player.has_status("贯穿") and enemy.current_hp == 100
     # B3：逐件主动使用各占 1 手，连用需逐次交回己方回合。
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     player.actions_used_this_round = 0
     engine.state.combat_subphase = "player_actions"
     bottle = engine.execute_action("use_relic", {
         "name": "龙血瓶", "amount": 3, "target_ref": "player:0",
     })
     assert bottle["success"] and player.current_hp == 83 and items[1].current_uses == 7
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     player.actions_used_this_round = 0
     engine.state.combat_subphase = "player_actions"
     mud = engine.execute_action("use_relic", {"name": "绝息淤泥"})
@@ -451,14 +454,15 @@ def test_r45_all_current_named_consumable_handlers(tmp_path):
     engine.state.combat_subphase = "await_round_start"
     engine.state.current_round = 0
     player.current_mana = 5
-    # B3：活性土壤在战始窗口使用同样占 1 手，交回己方回合后使用。
-    engine.state.duel_turn = "player_side"
+    engine.state.attribute_points = 10
+    # B3：活性土壤在战始窗口使用同样占 1 手，交回己方回合后使用（Q21：扣属性点不扣法力）。
+    engine.state.turn_side = "player_side"
     player.actions_used_this_round = 0
     soil = engine.execute_action("use_relic", {
-        "name": "活性土壤", "x": 5, "dm_approved": True,
+        "name": "活性土壤",
         "friend": {"name": "芽", "blood_limit": 6, "mana_limit": 0},
     })
-    assert soil["success"] and engine.state.friends[-1].name == "芽" and player.current_mana == 0
+    assert soil["success"] and engine.state.friends[-1].name == "芽" and player.current_mana == 5
 
 
 # R46：事件遗物与统一触发
@@ -538,13 +542,17 @@ def test_r46_boundary_death_dragon_and_might_triggers_without_dodge_hook(tmp_pat
     engine.combat._bind_existing_hp_hooks()  # 夹具在 CombatEngine 初始化后替换了实体
     assert not hasattr(engine.combat, "_spend_dodge_speed")
     assert player.shield == 0 and enemy.current_hp == 100
-    # 批次一：回锋刀改听「当前法力实际变化」，每次固定 5 点伤害。
+    # 第2批§2：回锋刀改听「当前法力实际变化」，每次以阴阳2造成伤害（总和4）。
     player.current_mana -= 1
     player.notify_mana_changed(player.current_mana + 1, player.current_mana)
-    assert enemy.current_hp == 95
+    assert enemy.current_hp == 96
     engine.state.relics.append(Relic("龙族血脉", "", tags=["龙族"]))
     # 2026-12-12 批次二：焦黑发丝改为获得法力2，法限留出空间。
-    player.mana_limit = max(player.mana_limit, player.current_mana + 2)
+    # 第三批§2 上限同步口径：提上限会等额抬高当前值，故抬高后把当前值复原，
+    # 保持"当前值不变、仅留出2点余量"的原夹具意图。
+    _mana_before_limit = player.current_mana
+    player.mana_limit = max(player.mana_limit, _mana_before_limit + 2)
+    player.current_mana = _mana_before_limit
     before_mana = player.current_mana
     engine.combat._apply_hostile_damage(enemy, 1, source=player)
     assert not enemy.is_alive and player.current_mana == before_mana + 2
@@ -591,7 +599,7 @@ def test_r47_boundary_pending_and_rng_round_trip(tmp_path):
     """待提交协议往返：pending_attack 已随攻击删除，由 pending_monster_phase 承接。"""
     engine = _engine(tmp_path, seed=9); _combat(engine)
     roll = engine.dice.auto_roll("before_save", ["a", "b"], context="test")
-    if engine.state.duel_turn != "opponent_side":
+    if engine.state.turn_side != "opponent_side":
         skipped = engine.execute_action("skip", {"actor_ref": "player:0"})
         assert skipped["success"], skipped
     prepared = engine.execute_action("prepare_monster_phase", {})

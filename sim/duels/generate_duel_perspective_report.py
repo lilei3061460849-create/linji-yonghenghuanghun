@@ -78,7 +78,7 @@ def build_duel_engine(tmp_dir=None):
     e.state.opponent_relics = [Relic(name="守夜灯", effect="", tags=[])]
 
     e.state.in_final_duel = True
-    e.state.duel_turn = "player_side"
+    e.state.turn_side = "player_side"
     e.state.phase = GamePhase.IN_COMBAT.value
     e.state.combat_subphase = "await_round_start"
     return e
@@ -140,8 +140,8 @@ def run_smoke():
                   f"林渊：生命{p.current_hp}/{p.blood_limit} 法力{p.current_mana}/{p.mana_limit}",
                   f"贾希希：生命{lord.current_hp}/{lord.blood_limit} 法力{lord.current_mana}/{lord.mana_limit}"])
 
-    # 死斗严格交替出手：谁先手取决于上一手结算后的 state.duel_turn，不手写死。
-    if e.state.duel_turn == "opponent_side":
+    # 死斗严格交替出手：谁先手取决于上一手结算后的 state.turn_side，不手写死。
+    if e.state.turn_side == "opponent_side":
         DP.record_speech(perspective_entries, e.state.current_round, "贾希希", "看好了，我要反击了！")
         r3 = e.execute_action("use_daowen", {
             "actor_ref": "enemy:0", "daowen_name": "杀伐", "x": 8, "target_ref": "player:0",
@@ -161,8 +161,8 @@ def run_smoke():
         audit("出手3（林渊）", BR.format_player_action(3, "林渊", r3))
 
     lord.current_hp = 3  # 手操推进到濒死，便于展示"命零"这一公开可观察结果
-    if e.state.duel_turn != "player_side":
-        e.state.duel_turn = "player_side"
+    if e.state.turn_side != "player_side":
+        e.state.turn_side = "player_side"
     DP.record_speech(perspective_entries, e.state.current_round, "林渊", "结束了。")
     r4 = e.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 5, "target_ref": "enemy:0"})
     assert r4["success"], r4

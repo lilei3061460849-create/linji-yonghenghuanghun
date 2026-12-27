@@ -9,8 +9,7 @@
 
 另两条**反向**裁定也在此落库（防止后人"顺手修好"）：
    - 格挡允许超出[血限]（正文只说「抵消等量伤害」，不设压帽）。
-   - 法力允许超出[法限]（回始是加法，守夜灯等额外获得可叠加）。
-     只有遗物【不朽之躯】才把获得的法力/速度 clamp 到上限。
+   - 法力上限钳制已成为通用规则（第2批§5 删【不朽之躯】后，所有人一律不得超过[法限]）。
 
 背景：本文件初版曾给格挡加了「≤血限」压帽，DM 于同日撤销——那是一条
 **自造规则**（正文从未规定格挡不得超过血限），违反开发规则第 2 条。
@@ -236,7 +235,10 @@ def test_bleed_cost_death_is_tagged_self_inflicted():
           "trigger_spell_choices": {},
     })
     assert r["success"] is True, r.get("error")
-    assert not p.is_alive, "2 血付流血 2 应命零"
+    # 第2批§2乙：流血代价普通归零延迟一拍（下回始仍0才命零）
+    assert p.is_alive and p.current_hp == 0, "2 血付流血 2 → 归零挂起"
+    engine.combat.round_start()  # api round_start 需 await_round_start 子阶段；直调 combat 回始结算挂起
+    assert not p.is_alive, "下回始仍0 → 命零"
     ctx = getattr(p, "_death_ctx", None) or {}
     assert ctx.get("source") == "连击", ctx
     assert ctx.get("actor") in (None, "", p.name), f"自杀必须是自己动手: {ctx}"
@@ -248,23 +250,14 @@ def test_bleed_cost_death_is_tagged_self_inflicted():
 def test_mana_is_capped_at_mana_limit_for_everyone():
     """裁定（2026-09-13，推翻旧反向裁定）：任何人法力都不得超过[法限]。
 
-    旧裁定是"无【不朽之躯】时超池合法，只有该遗物才 clamp"，本测试原本正是
-    它的防回退守卫。用户已明确改判为**所有属性一律不得超过其上限**，故本条
-    反向：不持有【不朽之躯】也照样压回[法限]，该遗物不再独占此项。
+    旧裁定曾允许法力超池；现行口径为**所有属性一律不得超过其上限**（通用钳制）。
     """
     engine = _engine("mana_over")
     p = engine.state.player
     begin_round(engine)
     p.current_mana = p.mana_limit + 17
-    assert not engine.state.side_has(p, "不朽之躯")
     engine.combat.clamp_immortal_body(p)
-    assert p.current_mana == p.mana_limit, "无不朽之躯也须压回法限（全局上限）"
-    # 持有该遗物时结果相同——它的效果已成为通用规则的一部分。
-    engine.state.player.side_relics = None
-    engine.state.relics = [type("R", (), {"name": "不朽之躯", "effect": "", "tags": []})()]
-    p.current_mana = p.mana_limit + 5
-    engine.combat.clamp_immortal_body(p)
-    assert p.current_mana == p.mana_limit
+    assert p.current_mana == p.mana_limit, "所有人法力一律压回法限（全局上限）"
 
 
 def test_death_attribution_names_cancer():

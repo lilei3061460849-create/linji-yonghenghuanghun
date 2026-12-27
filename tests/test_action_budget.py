@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-from tests.attack_support import resolve_attack as resolve_player_attack, grant_taiji
+from tests.attack_support import resolve_yinyang as resolve_player_attack, grant_taiji
 from tests.monster_phase_support import resolve_monster_phase
 from engine.api import GameEngine
 from engine.models import Entity, DaoWen, DaoWenInstance, Consumable, StatusEffect, Relic
@@ -90,7 +90,7 @@ def test_player_action_count_formula_and_budget_enforced():
     assert first["success"] is True, first
     assert player.actions_used_this_round == 1, "一次道纹行动付 1 出手"
     # 优先权已翻到敌方；交回玩家后预算已尽——同一入口拒绝且不扣出手
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     second = resolve_player_attack(engine, player.name, [], arm=False)
     assert second["success"] is False
     assert "出手" in second["error"], second
@@ -181,7 +181,7 @@ def test_consume_item_and_resonance_do_not_consume_budget():
     engine.state.consumables.append(Consumable(name="急救箱", effect="使自身获得[回复25]", current_uses=2, max_uses=2))
     for _ in range(player.action_count):           # 用光全部出手
         resolve_player_attack(engine, player.name, [])
-    engine.state.duel_turn = "player_side"  # 本用例隔离预算，不测试优先权
+    engine.state.turn_side = "player_side"  # 本用例隔离预算，不测试优先权
     used_before = player.actions_used_this_round
     r_item = engine.execute_action("use_relic", {"name": "急救箱"})
     assert r_item["success"] is False, "新口径：消耗品占出手，预算用光时应拒绝"
@@ -193,7 +193,7 @@ def test_consume_item_and_resonance_do_not_consume_budget():
     assert player.actions_used_this_round == used_before + 1
 
     engine.state.resonance["反转"] = 1
-    engine.state.duel_turn = "player_side"  # 交替出手优先权与出手预算是两套账，分别交回
+    engine.state.turn_side = "player_side"  # 交替出手优先权与出手预算是两套账，分别交回
     r_res = engine.execute_action("use_resonance", {"source_daowen": "杀伐", "resonance_type": "反转",
                                                  "target_daowen": "再生"})
     assert r_res["success"] is True, f"残韵可任意时刻插队使用，不应受出手预算限制: {r_res}"
@@ -217,12 +217,12 @@ def test_daowen_actions_share_one_budget_pool():
     assert r1["success"] is True
     assert player.actions_used_this_round == 1
     # 交替出手：把优先权交回玩家（skip 会结束敌方整侧本回合，不属本用例）
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     r2 = engine.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target": "靶怪"})
     assert r2["success"] is True, "第2次出手仍可发动道纹（与前一次共用同一份预算）"
     assert player.actions_used_this_round == 2
     # 预算用尽：交回优先权后，预算门禁拒绝（不是交替出手门禁）
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     r3 = engine.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 1, "target": "靶怪"})
     assert r3["success"] is False, "2次出手用完后，再发动道纹应被拒绝"
     assert "出手" in r3["error"], r3["error"]
@@ -252,7 +252,7 @@ def test_escape_daowen_rejected_when_action_budget_is_exhausted():
         resolve_player_attack(engine, player.name, [])
     # 本用例只关心"出手耗尽后被拒"；把优先权交回玩家，
     # 否则交替出手门禁会先拒绝（那条错误来自另一条规则，不属本用例）。
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     assert "传送" in player.dao_wen               # 夹具显式授予的脱离道纹
     used_before = player.actions_used_this_round
     mana_before = player.current_mana

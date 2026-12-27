@@ -81,7 +81,7 @@ def test_escape_via_daowen_taoliu_end_to_end(tmp_path):
     p.dao_wen["传送"] = DaoWenInstance(
         DaoWen(name="传送", formula="", cost_type="消耗", cost_formula="X",
                effect_formula=""), x_value=0, x_free=True)
-    e.state.duel_turn = "player_side"
+    e.state.turn_side = "player_side"
     p.actions_used_this_round = 0
     p.current_mana = 100
     expected_dead = math.ceil(dead.attribute_points_total * 0.2)

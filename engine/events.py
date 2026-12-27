@@ -13,6 +13,7 @@ from typing import Optional
 from .document_sources import COMMON_RULES_FILE
 from .dungeons import load_dungeon_documents
 from .resolution import KIND_EFFECT, resolution_frame
+from .models import debt_limit_of
 
 
 # 各池事件名（与规则正文一致）
@@ -34,15 +35,15 @@ EVENT_RELICS = {
 
 # 扭曲都市废墟设施工具库（9件：名→(耐久, 效果文本逐字)）
 TWISTED_TOOL_LIBRARY = {
-    "反怪物电击枪": (3, "对一个[目标]造成25点伤害；若[目标]处于【飞行】，额外造成15点伤害。"),
+    "反怪物电击枪": (3, "对一个[目标]以阴阳5造成伤害；若[目标]处于【飞行】，额外以阴阳4造成伤害。"),
     "备用血泵": (3, "使自身获得20点［回复］；若自身当前生命≤30%，额外获得30点格挡。"),
     "强光探照灯": (2, "使一个[目标]陷入【蒙蔽2】"),
-    "高压水枪": (2, "清除全场所有敌方[目标]身上的所有“持续X”效果"),
+    "高压水枪": (2, "清除全场所有敌方[目标]身上的所有“持续X”效果（持续∞计入）"),
     "储能电池": (3, "立即获得12点法力。"),
     "急救箱": (2, "使自身获得[回复25]，并清除自身身上一种“持续X”的负面减益。"),
     "干扰仪": (2, "使全场所有敌方[目标]本回合无法发动自身道纹"),
-    "高爆手雷": (2, "对一个[目标]造成15点伤害，并使其本回合出手次数-1"),
-    "万钧印": (3, "有[目标]发动攻击时，可将其改为该攻击者对自己发动攻击；每触发一次消耗1点耐久。"),
+    "高爆手雷": (2, "对一个[目标]以阴阳4造成伤害，并使其本回合出手次数-1"),
+    "万钧印": (3, "别人要对你造成伤害时，可把该次全部伤害改落在造成伤害者自己身上；每触发一次消耗1点耐久。"),
 }
 
 EVENT_CONSUMABLES = {
@@ -210,7 +211,7 @@ def _event_preflight(text: str, engine, params: dict) -> Optional[str]:
     attribute_point_cost = sum(int(v) for v in re.findall(r"(?:失去|消耗)\s*(\d+)\s*\[?属性点\]?", text))
     if params.get("_event_name") == "医生" and text.startswith("雇佣医生"):
         attribute_point_cost = 10  # 后半句5属性点是未来升级价格，不是本选项即时支出。
-    # 赌局明确允许负债，单独由具名分支校验-50边界。
+    # 赌局明确允许负债，单独由具名分支校验第2批§6负债上限边界。
     if event_name := params.get("_event_name"):
         allow_debt = event_name == "遗落的赌局"
     else:
@@ -265,8 +266,6 @@ def _event_preflight(text: str, engine, params: dict) -> Optional[str]:
                 return "过路商人当前没有这件遗物；售出后不会自动补货"
             if price > engine.state.attribute_points:
                 return f"你没有足够属性点购买该遗物：需要{price}，当前{engine.state.attribute_points}"
-            # 遗物持有不再受承载拦截，可照常买入；
-            # 生效数超承载时先不生效，[战始]用 active_relics 自定义启用。
         else:
             if not any(r.name == relic_name for r in engine.state.relics):
                 return "你当前没有这件可出售遗物"
@@ -328,7 +327,6 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         return {"applied": [], "instructions": [], "error": preflight_error}
     creative = (
         (event_name == "无名冢" and "设计一种新的遗物" in text)
-        or (event_name == "过路商人" and text.startswith("限制选择权"))
         or (event_name == "绝望来电" and text.startswith("接听"))
         or (event_name == "生锈邮筒" and text.startswith("写信"))
     )
@@ -369,15 +367,15 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             f"随机结果{outcome_multiplier:+d}倍，{outcome}{abs(delta)}属性点，"
             f"净变化{delta:+d}，当前属性点{engine.state.attribute_points}")
         debt_result = None
-        player_peak = max(0, int(getattr(engine.state, "attribute_points_peak", 0)))
-        threshold = 10 + player_peak
-        if engine.state.attribute_points <= -threshold and player.is_alive:
+        # 第2批§6：负债上限 ⌈血限÷6+法限×2⌉；余额 < -上限触发。
+        threshold = debt_limit_of(player)
+        if engine.state.attribute_points < -threshold and player.is_alive:
             # 还债是直接吞噬/离场，不是一笔失血，也不触发失血反应。
             object.__setattr__(player, "current_hp", 0)
             player.depart_battle("还债")
             debt_result = {"type": "debt_death", "entity": player.name,
                            "debt": -engine.state.attribute_points, "threshold": threshold,
-                           "note": f"{player.name}被祭坛嚼碎：属性点余额{engine.state.attribute_points}触及动态还债线"}
+                           "note": f"{player.name}被祭坛嚼碎：属性点余额{engine.state.attribute_points}跌破负债上限-{threshold}"}
             applied.append(debt_result["note"])
         return {"applied": applied, "instructions": instructions,
                 "random": roll["record"], "outcome": outcome,
@@ -423,8 +421,9 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
     if event_name == "遗落的赌局" and text.startswith("下注"):
         x = params["x"]
         if text.startswith("下注[属性点]"):
-            if engine.state.attribute_points - 2 * x < -50:
-                return {"applied": [], "instructions": [], "error": "赌局失败后负债不得低于-50"}
+            debt_limit = debt_limit_of(engine.state.player)
+            if engine.state.attribute_points - 2 * x < -debt_limit:
+                return {"applied": [], "instructions": [], "error": f"赌局失败后负债不得低于-{debt_limit}"}
             roll = engine.dice.auto_roll("event_lost_gamble_attribute_points", ["win", "lose"], context="遗落的赌局·属性点")
             delta = 2 * x if roll["selected"] == "win" else -2 * x
             engine.state.attribute_points += delta
@@ -455,20 +454,20 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         if text.startswith("拾取龙心"):
             # C6：遗物栏锁定期间拦截一切获取（含龙心）。
             if engine.state.relic_acquisition_locked(player):
-                applied.append("【痴迷】锁定遗物栏，未能获得血限龙心")
+                applied.append("【痴迷】锁定遗物栏，未能获得属性点龙心")
                 return {"applied": applied, "instructions": instructions}
             from .models import Consumable
             existing = next((c for c in engine.state.consumables
-                             if c.name == "血限龙心" and c.kind == "dragon_heart"), None)
+                             if c.name == "属性点龙心" and c.kind == "dragon_heart"), None)
             if existing:
                 existing.current_uses += 6
                 existing.max_uses += 6
             else:
                 engine.state.consumables.append(Consumable(
-                    name="血限龙心", effect="消耗Y点耐久可抵消Y点血限支付",
+                    name="属性点龙心", effect="消耗Y点耐久可抵消Y点属性点支付",
                     current_uses=6, max_uses=6,
-                    kind="dragon_heart", dragon_heart_type="血限"))
-            applied.append("获得血限龙心(6/6)：消耗耐久可抵消等量血限支付")
+                    kind="dragon_heart", dragon_heart_type="属性点"))
+            applied.append("获得属性点龙心(6/6)：消耗耐久可抵消等量属性点支付")
             return {"applied": applied, "instructions": instructions}
         # 选项3"掩埋龙骨"落入通用"无事发生"分支。
 
@@ -503,10 +502,13 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
                     "timing": "pre_battle_event", "source": "纸人冥婚", "source_type": "event",
                     "actor": player, "target": player, "mechanic": "cost",
                     "subtype": "mutation", "amount": 3, "tags": {"event"}}, subtype="collapse")
-                engine.combat._check_hp_zero_death(
-                    player, ctx=lost_ctx, bypass_hp_floor=True)
-                applied.append("异变达阈值，触发【迷失】：身边无可战之敌，异变为怪物的你独自命零")
-            _grant_item("冥婚契约", "[战始]指定一名[目标]，当任意一方触发特殊事件时，改为由另一方承受该次死亡")
+                # 第2批Q18：战外迷失同样先过冥婚统一结算（直接死亡不触发嫁衣/三香，Q15/Q16）。
+                outcome = engine.combat._settle_forced_lethal(player, lost_ctx)
+                if outcome != "death":
+                    applied.append(f"异变达阈值，触发【迷失】，但濒死保护使其存活（{outcome}）")
+                else:
+                    applied.append("异变达阈值，触发【迷失】：身边无可战之敌，异变为怪物的你独自命零")
+            _grant_item("冥婚契约", "[战始]指定一名[目标]，当任意一方触发致死的特殊事件时，改为由另一方承受该次死亡")
             return {"applied": applied, "instructions": instructions}
         if text.startswith("抢撒殡钱"):
             _pay_numeric("法限", 2)
@@ -566,7 +568,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             applied.append("血限6")
             # 【三香通冥】由遗物改消耗品（耐久3/3）。
             engine.state.consumables.append(Consumable(
-                name="三香通冥", effect="当你处于负数生命时不会死亡，[回终]耐久-1",
+                name="三香通冥", effect="生命归零时不会死亡，[回终]耐久-1。耐久耗尽毁灭；毁灭时若仍归零，[回始]命零。此条不阻止直接死亡。",
                 current_uses=3, max_uses=3))
             applied.append("获得消耗品三香通冥（耐久3/3）")
             return {"applied": applied, "instructions": instructions}
@@ -593,7 +595,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             applied.append(f"枯竭{x}")
             for _ in range(x):
                 engine.state.consumables.append(Consumable(
-                    name="黄符", effect="将已学法术刻印其中，交给朋友/员工以法力/代价发动",
+                    name="黄符", effect="将拥有的瞬发法术刻印其中，交给朋友/员工以法力/代价发动",
                     current_uses=1, max_uses=1))
             applied.append(f"获得{x}张黄符")
             return {"applied": applied, "instructions": instructions}
@@ -682,7 +684,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         _bp = Relic("防弹插板", EVENT_RELICS["防弹插板"])
         target.relics.append(_bp)
         engine.state.note_relic_gained(_bp, holder=target)
-        target.blood_limit += 10; target.current_hp += 10
+        target.blood_limit += 10  # 当前生命由上限中央同步等额抬高
         return {"applied": ["失去15属性点", f"{target.name}获得防弹插板并血限+10"], "instructions": []}
     if event_name == "医生" and text.startswith("雇佣医生"):
         doctor = Entity("医生", "员工", blood_limit=50, current_hp=50,
@@ -875,7 +877,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         x = int(m.group(1)); engine.state.attribute_points += x; _record_attribute_points_peak(); applied.append(f"获得{x}属性点")
     # 血限+X
     for m in re.finditer(r'\[?血限\]?\s*\+\s*(\d+)', text):
-        x = int(m.group(1)); player.blood_limit += x; player.current_hp += x; applied.append(f"血限+{x}")
+        x = int(m.group(1)); player.blood_limit += x; applied.append(f"血限+{x}")  # 当前生命由上限中央同步
     # 获得残韵 → 残韵核心耐久+1（三种残韵合并，事件奖励统一回复耐久）
     if "残韵" in text:
         _core = gain_resonance_core(engine.state, 1)
@@ -981,7 +983,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             or text.startswith('目送') or text.startswith('绕桥') or text.startswith('让炉')):
         applied.append("无事发生")
     # 特殊效果（下注/设计/限制/移植/抽取/雇佣/自定义等）→交DM
-    special_kw = ['下注', '设计', '限制选择权', '强制移植', '抽取灵魂', '雇佣', 'diy', '定制', '押注', '负债', '双倍', '随机数', '写信', '寄']
+    special_kw = ['下注', '设计', '强制移植', '抽取灵魂', '雇佣', 'diy', '定制', '押注', '负债', '双倍', '随机数', '写信', '寄']
     if any(k in text for k in special_kw) and not applied:
         instructions.append("含随机/自定义效果，需DM裁定")
     return {"applied": applied, "instructions": instructions}

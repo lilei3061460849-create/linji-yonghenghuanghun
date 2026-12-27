@@ -156,16 +156,16 @@ def assemble_duel(challenger_engine: GameEngine, defender_engine: GameEngine,
     state.in_final_duel = True
     state.phase = GamePhase.IN_COMBAT.value
     state.combat_subphase = "await_round_start"
-    state.duel_rounds_started = 0
+    state.turn_rounds_started = 0
 
     left = _initiative_key(challenger)
     right = _initiative_key(defender)
     if left == right:
         first = random.Random(seed ^ 0xD0E1).choice(("player_side", "opponent_side"))
-        state.duel_tie_alternating = True
+        state.turn_tie_alternating = True
     else:
         first = "player_side" if left > right else "opponent_side"
-        state.duel_tie_alternating = False
-    state.duel_round_first = first
-    state.duel_turn = first
+        state.turn_tie_alternating = False
+    state.turn_round_first = first
+    state.turn_side = first
     return first

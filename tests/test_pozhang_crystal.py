@@ -23,7 +23,7 @@ def test_only_self_buff_and_no_launch():
     assert m.current_hp == 91 and m.shield == 100
     assert item.current_uses == 1
     # B3：第二次主动使用需交回己方回合并重置出手预算。
-    e.state.duel_turn = "player_side"
+    e.state.turn_side = "player_side"
     p.actions_used_this_round = 0
     assert e.execute_action("use_relic", {"name": item.name})["success"]
     assert item.current_uses == 0
@@ -34,7 +34,7 @@ def test_buff_refreshes_expires_and_does_not_ignore_reduction_or_cap():
     e, p, m, item = setup()
     for _ in range(2):
         # B3：连用两件需逐次交回己方回合并重置出手预算。
-        e.state.duel_turn = "player_side"
+        e.state.turn_side = "player_side"
         p.actions_used_this_round = 0
         assert e.execute_action("use_relic", {"name": item.name, "mode": "破障"})["success"]
     assert sum(s.remaining_rounds for s in p.status_effects if s.name == "贯穿") == 1

@@ -30,6 +30,7 @@ from engine.daowen import DaoWenEngine
 from engine.enums import EffectPolarity
 from engine.mechanisms import MECHANISMS, MechanismHookAdapter
 from engine.models import Entity, GameState, Relic, StatusEffect
+from tests.attack_support import deal_damage
 
 
 def _arena(player_hp: int = 100, enemy_hp: int = 100, enemy_bl: int | None = None):
@@ -128,6 +129,9 @@ def test_b_lethal_reflect_death_is_traceable():
         "amount": 10, "tags": {"attack"}, "event_id": "B-2",
     })
 
+    # 第2批§2乙：普通归零延迟一拍，下回始仍0才命零
+    assert enemy.is_alive and enemy.current_hp == 0
+    combat.round_start()
     assert enemy.is_alive is False
     assert enemy._death_ctx["mechanic"] == "death"
     assert enemy._death_ctx["source_type"] != "legacy"
@@ -153,7 +157,10 @@ def test_c_three_layer_chain_daowen_blood_limit_death():
     assert bl_events[0]["parent_event_id"] == root_id, "第二层必须指向道纹结算"
 
     assert enemy.blood_limit == 0 and enemy.current_hp == 0
-    assert enemy.is_alive is False, "血限压到 0 生命却仍存活 = 非法状态"
+    # 第2批§2乙：归零延迟到下回始命零（本例审计的父链在命零时登记，正是被测的第三层）
+    assert enemy.is_alive, "归零当回停0挂起（延迟口径）"
+    combat.round_start()
+    assert enemy.is_alive is False, "下回始仍0 → 命零"
     assert enemy._death_ctx["parent_event_id"] == bl_events[0]["event_id"], \
         "第三层必须指向血限变化，而不是直接跳回道纹"
 
@@ -247,6 +254,8 @@ def test_d_death_notification_is_idempotent():
         "actor": player, "target": enemy, "mechanic": "damage", "subtype": "daowen",
         "amount": 20, "tags": {"daowen"},
     })
+    # 第2批§2乙：首击只是归零挂起，先走一拍回始正常命零，再验幂等
+    combat.round_start()
     mana_after_first = player.current_mana
 
     # 再从别的入口重复宣告死亡
@@ -282,7 +291,10 @@ def test_e_unified_death_pipeline_from_hp_zero():
         "amount": 10, "tags": {"daowen"}, "event_id": "E-1",
     })
 
-    assert detail["died"] is True and enemy.is_alive is False and enemy.current_hp == 0
+    # 第2批§2乙：模型层 detail 仍报 died，但统一命零延迟到下回始
+    assert detail["died"] is True and enemy.is_alive and enemy.current_hp == 0
+    combat.round_start()
+    assert enemy.is_alive is False and enemy.current_hp == 0
     assert enemy._death_ctx["parent_event_id"] == "E-1"
     death_events = _events(combat, CombatEventType.ENTITY_DIED)
     assert len(death_events) == 1 and death_events[0].target_name == "M"
@@ -345,8 +357,8 @@ def test_f_hook_order_is_explicit_and_unchanged():
     """
     manager = CombatHookManager()
     order = [type(h).__name__ for h in manager.hooks()]
+    # 第2批Q14：龙族血脉乘区已删，不再占位。
     assert order == [
-        "MechanismHookAdapter",  # 龙族血脉乘区（priority 10）
         "MechanismHookAdapter",  # 【加害】迁移后：原 JiahaiHook 位置（priority 20）
         "MechanismHookAdapter",  # 【叠鳞甲】：原 LonglinHook 位置（priority 30）
         "MechanismHookAdapter",  # 【固执】也接入同一伤害相位（priority 40）
@@ -359,7 +371,7 @@ def test_f_hook_order_is_explicit_and_unchanged():
     assert priorities == sorted(priorities)
     adapter_priorities = [h.priority for h in manager.hooks()
                           if isinstance(h, MechanismHookAdapter)]
-    assert adapter_priorities == [10, 20, 30, 40], "加害(20)先于叠鳞甲(30)，固执(40)位于其后"
+    assert adapter_priorities == [20, 30, 40], "加害(20)先于叠鳞甲(30)，固执(40)位于其后"
 
 
 def test_f_jiahai_and_dielinjia_fixed_arithmetic():
@@ -502,11 +514,11 @@ def test_h_full_battle_path_produces_no_legacy_context(tmp_path):
 
     for _ in range(2):
         assert begin_round(engine)["success"]
-        # 攻击流程 API 入口已删 2026-12-09：走战斗层公开入口产生伤害事件
+        # 第2批§3：旧攻击入口已删，走统一伤害入口产生伤害事件
         # （返回逐击结果 dict，无 success 键）。
         foes = [x for x in engine.state.enemies if x.is_alive]
         if foes:
-            hit = engine.combat.resolve_attack(player, foes[0])
+            hit = deal_damage(engine.combat, player, foes[0], 1)
             assert hit["target"] == foes[0].name and "damage_dealt" in hit, hit
         engine.execute_action("use_daowen",
                               {"daowen_name": "杀伐", "x": 2, "target_ref": "enemy:0"})
@@ -611,7 +623,7 @@ def test_i_huoxueyi_rounds_up_on_odd_damage():
 
 
 def test_i_huoxueyi_does_not_trigger_on_daowen_damage():
-    """非攻击伤害（道纹）不触发活血衣。"""
+    """第2批§3新口径：道纹伤害也是伤害，触发活血衣（旧「非攻击不触发」口径已废）。"""
     state, combat, player, enemy = _huoxueyi_arena(player_hp=100)
     healed_before = _total_healed(player)
     combat._apply_hostile_damage(player, 20, source=enemy, ctx={
@@ -619,8 +631,8 @@ def test_i_huoxueyi_does_not_trigger_on_daowen_damage():
         "actor": enemy, "target": player, "mechanic": "damage", "subtype": "daowen",
         "amount": 20, "tags": {"daowen"},
     })
-    assert _total_healed(player) - healed_before == 0
-    assert player.current_hp == 80
+    assert _total_healed(player) - healed_before == 10
+    assert player.current_hp == 90
 
 
 def test_i_huoxueyi_does_not_trigger_without_actual_hp_loss():
@@ -664,6 +676,7 @@ def test_j_entity_died_event_carries_actor_name_from_dict_context():
         "actor": player, "target": enemy, "mechanic": "damage", "subtype": "daowen",
         "amount": 30, "tags": {"daowen"}, "event_id": "AN-1",
     })
+    combat.round_start()  # 第2批§2乙：死亡事件在下回始命零时发出
     died = _events(combat, CombatEventType.ENTITY_DIED)
     assert len(died) == 1
     assert died[0].actor_name == "P" and died[0].target_name == "M"

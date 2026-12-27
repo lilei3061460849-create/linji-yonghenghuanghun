@@ -59,8 +59,8 @@ def test_risk_classify_critical_on_low_hp():
     """CRITICAL：HP 极低且动作继续扣血。"""
     e = _engine()
     p = e.state.player
+    p.blood_limit = 60  # 第三批§2同步口径：先设上限再设当前值
     p.current_hp = 5
-    p.blood_limit = 60
     diff = {"player": {"hp_after": 2, "hp_before": 5,
                        "mutation_delta": 0, "mutation_after": 0},
             "player_dead": False}
@@ -72,8 +72,8 @@ def test_risk_classify_critical_hp_at_10pct_boundary():
     """CRITICAL 边界：HP 恰为血限 10%（生产规则 HP≤10%，DM 裁定 2026-08-24）且继续扣血。"""
     e = _engine()
     p = e.state.player
+    p.blood_limit = 60  # 第三批§2同步口径：先设上限再设当前值
     p.current_hp = 6
-    p.blood_limit = 60
     diff = {"player": {"hp_after": 5, "hp_before": 6,
                        "mana_after": p.current_mana,
                        "mutation_delta": 0, "mutation_after": 0},
@@ -86,8 +86,8 @@ def test_risk_classify_hp_above_10pct_not_critical():
     """HP > 血限10%（7/60≈11.7%）即使继续小扣血也不得 CRITICAL——旧 15% 实现下此断言失败。"""
     e = _engine()
     p = e.state.player
+    p.blood_limit = 60  # 第三批§2同步口径：先设上限再设当前值
     p.current_hp = 7
-    p.blood_limit = 60
     diff = {"player": {"hp_after": 6, "hp_before": 7,
                        "mana_after": p.current_mana,
                        "mutation_delta": 0, "mutation_after": 0},

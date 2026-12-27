@@ -57,18 +57,18 @@ def test_real_lianji_is_blocked_per_hit():
 
 
 def test_single_hit_derivative_is_not_blocked_into_zero():
-    """同一条遗物挡不住单段大额：【虚耗】照常打出，只被减 1 点。"""
+    """同一条遗物挡不住单段大额：【断脉】照常打出，只被减 1 点（§5 后杀伐域单段代表）。"""
     e = _engine("longlin_big_hit")
     p = e.state.player
-    _give(p, "虚耗")
+    _give(p, "断脉")
     target = _monster(e, "鳞甲靶", hp=100)
     target.relics.append(Relic("叠鳞甲", ""))
-    mana_cap0 = p.mana_limit
-    r = e.execute_action("use_daowen", {"daowen_name": "虚耗", "x": 1,
+    ap0 = e.state.attribute_points
+    r = e.execute_action("use_daowen", {"daowen_name": "断脉", "x": 3,
         "target": target.name,  })
     assert r["success"], r
-    assert target.current_hp == 100 - 11   # 12 点整笔，龙鳞减 1
-    assert p.mana_limit == mana_cap0 - 1   # 法限X
+    assert target.current_hp == 100 - 17   # 6X=18 点整笔，龙鳞减 1
+    assert e.state.attribute_points == ap0 - 3   # 属性点X
 
 
 def test_enabled_and_sealed_relic_rules_are_respected():

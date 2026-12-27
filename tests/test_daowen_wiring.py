@@ -31,8 +31,9 @@ def _engine(suffix):
     p = engine.state.player
     # 多道纹同回合连发需要 7 手预算。全体角色基础1次，改用【疯狂】+6
     # 把预算抬到7——本文件测的是道纹接线，不是出手预算。
-    p.current_mana = 80
+    # 第三批§2同步口径：先设上限再设当前值（否则上限同步等额改写当前值）
     p.mana_limit = 80
+    p.current_mana = 80
     p.add_status(StatusEffect(name="疯狂", value=6, remaining_rounds=-1, source="test"))
     assert p.action_count == 7, f"夹具应给出7手预算，实{p.action_count}"
     return engine
@@ -277,7 +278,7 @@ def test_retired_healing_runes_are_not_registered():
     """边界：滋养与眩晕已删除，不得通过旧注册表恢复。
 
     「自愈」这个**名字**重新启用；2026-12-21 起它是普通后天道纹（不再是衍生）
-    （血限X → 自身回复6X，只能作用于发动者），不是当年那条被删的回血道纹；
+    （属性点X → 自身回复36X，只能作用于发动者；第2批§5 改收属性点），不是当年那条被删的回血道纹；
     消耗品被动里的「自愈X」（恢复耐久）又是另一套机制，两者只在名字上重合。
     """
     DaoWenEngine.register_all()
@@ -285,7 +286,7 @@ def test_retired_healing_runes_are_not_registered():
     assert "眩晕" not in DaoWenEngine._registry
     from engine.derivatives import is_derivative
     assert not is_derivative("自愈")
-    assert DaoWenEngine.resolve("自愈", 1)["cost_type"] == "血限"
+    assert DaoWenEngine.resolve("自愈", 1)["cost_type"] == "属性点"
 
 
 def test_relicized_trigger_daowen_registry_and_flight_is_real_daowen():
@@ -312,9 +313,9 @@ def test_flight_rule_line_matches_the_engine():
 
     最新裁定：飞行支付冷却X，保留非飞行者无法选择飞行者为[目标]。
     """
-    rules = Path("规则正文.md").read_text(encoding="utf-8")
-    section = rules.split("### 战斗行动", 1)[1].split("\n### ", 1)[0]
-    assert "飞行X：支付：冷却X。非飞行者无法把飞行者选为[目标]，持续X。" in section
+    rules = Path("全道纹索引.md").read_text(encoding="utf-8")
+    # 第2批§1：飞行条文在全道纹索引。
+    assert "飞行X：支付：冷却X。非飞行者无法把飞行者选为[目标]" in rules
     assert "飞行" in DaoWenEngine._registry
 
     engine = _engine("flight_targeting")

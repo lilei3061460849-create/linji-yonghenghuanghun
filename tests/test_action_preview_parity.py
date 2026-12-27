@@ -124,7 +124,7 @@ def test_preview_sequence_monster_phase_two_phase(engines):
     """两阶段动作（prepare_monster_phase → resolve_monster_phase）整串预演的等价性。"""
     a, b = engines
     # 怪物两阶段只在敌方优先权下可准备（round_start 后优先权在玩家侧）
-    a.state.duel_turn = "opponent_side"
+    a.state.turn_side = "opponent_side"
     before = _fingerprint(a.state)
 
     def _choice(prev):

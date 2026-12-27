@@ -60,8 +60,8 @@ class SpellReactionMixin:
         "生生不息": {"trigger": ActionPhase.AFTER_LIFE_LOST.value, "steps": [("再生", "self")]},
         "以牙还牙": {"trigger": ActionPhase.AFTER_LIFE_LOST.value, "steps": [("再生", "self"), ("杀伐", "attacker")]},
         "借力打力": {"trigger": ActionPhase.BEFORE_DAMAGE_TAKEN.value, "steps": [("庇护", "self"), ("杀伐", "attacker")]},
-        "不死不休": {"trigger": ActionPhase.AFTER_LIFE_LOST.value, "steps": [("连击", "attacker")], "loop": True},
-        "千刀万剐": {"trigger": ActionPhase.AFTER_LIFE_LOST.value, "steps": [("再生", "self"), ("连击", "attacker")], "loop": True},
+        "不死不休": {"trigger": ActionPhase.AFTER_LIFE_LOST.value, "steps": [("连击", "attacker")]},
+        "千刀万剐": {"trigger": ActionPhase.AFTER_LIFE_LOST.value, "steps": [("再生", "self"), ("连击", "attacker")]},
         "咎由自取": {"trigger": "目标发动道纹前", "steps": [("杀伐", "target"), ("连击", "target")]},
         "镇魔印": {"trigger": TriggerTiming.SELF_TURN_END.value,
                    "steps": [("穿梭", "any")],
@@ -81,12 +81,7 @@ class SpellReactionMixin:
         # 不在法术名分支里写专用结算逻辑。
         "徒劳无功": {"trigger": ActionPhase.AFTER_LIFE_LOST.value,
                      "steps": [("再生", "self"), ("燃命", "self"), ("弱化", "any")],
-                     "effect_flow": "失去生命后→发动再生X于自身→发动燃命X于自身→发动弱化X于任意目标→循环",
-                     "loop": True,
-                     # 2026-12-20 用户裁定：循环停止条件改为「敌方法限≤弱化层数」时停止
-                     # （= 自身敌方法限余量≤0；无存活敌方取 0 → 停，与原「无怪即停」一致）。
-                     # 原「自身场上最高怪物攻击力等于0」随攻击指标退役删除。
-                     "loop_stop_conditions": ["自身敌方法限余量小于等于0", "自身癌变安全余量小于等于0"]},
+                     "effect_flow": "失去生命后→发动再生X于自身→发动燃命X于自身→发动弱化X于任意目标→循环"},
     }
 
     # 内置法术的所需道纹（唯一事实源；api.GameEngine.SPELL_REGISTRY 是本表的别名）。
@@ -104,17 +99,14 @@ class SpellReactionMixin:
         "徒劳无功": ["再生", "燃命", "弱化"],
     }
 
-    # 一步 = 一次"发动道纹"。两类策略的唯一差异是**是否开启新的
-    # 「目标发动道纹前」反应窗口**（反应链只允许一层）：
-    #   主动施法（cast）走 CAST_STEP_POLICY：与 use_daowen 完全同口径；
-    #   事件型法术（反应/道纹前/全局）走 EVENT_STEP_POLICY：一步照常按
-    #   "发动道纹"的前置环节结算（飞行/缄默面具/施法者死亡/属性点代价），
-    #   但不再开新窗口，避免 A→B→A 无限递归。
+    # 一步 = 一次"发动道纹"。第三批§2：反应屏蔽已删除——两类策略都开启
+    # 「目标发动道纹前」窗口，唯一差异是该步的 trigger_spell_choices 是否必交：
+    #   主动施法（cast）与 use_daowen 走 CAST_STEP_POLICY：必交（缺交中断该步）；
+    #   事件型法术（反应/道纹前/全局）走 EVENT_STEP_POLICY：窗口照开，
+    #   未提交嵌套选择的持有者默认放弃，不中断该步（连锁 A→B→A 合法）。
     CAST_STEP_POLICY = SpellStepPolicy(declares_daowen=True,
-                                       allow_trigger_reactions=True,
                                        trigger_choices_required=True)
     EVENT_STEP_POLICY = SpellStepPolicy(declares_daowen=True,
-                                        allow_trigger_reactions=False,
                                         trigger_choices_required=False)
 
     # 已接线清单（11 项）。DSL 词汇表里的“敌回始”见下方注释：
@@ -261,8 +253,6 @@ class SpellReactionMixin:
             f"发动{daowen}X于{role_text.get(role, role)}"
             for daowen, role in flow.get("steps", [])
         )
-        if flow.get("loop"):
-            effect_flow += "→循环"
         return Spell(
             name=name,
             required_daowen=list(required),
@@ -395,9 +385,9 @@ class SpellReactionMixin:
         """流程 dict → 可执行程序（唯一规范化点）。
 
         - 内置流程表用 (道纹, 身份) 元组写步骤，这里统一转成 ActionStep；
-        - 内置流程表用 {"steps": [...], "loop": True} 表达"整体循环"，
-          DSL 解析产出的自创流程已经把循环写成了 LoopStep（可能带定次），
-          这里只给前者补上 LoopStep。
+        - 第三批§2：无限循环合法。DSL「→循环」无次数即无限 LoopStep；
+          「循环N次」/flow 的 declared_iterations 为定次上限；flow 的
+          "loop": True 包成无界 LoopStep（血炼周天）。
 
         规范化之后，执行器/校验/schema 只面对一种程序表示（ActionStep /
         IfStep / LoopStep），不存在第二套步骤语义。
@@ -408,8 +398,10 @@ class SpellReactionMixin:
                 steps.append(ActionStep(daowen=raw[0], target=raw[1]))
             else:
                 steps.append(raw)
-        if flow.get("loop") and not any(isinstance(s, LoopStep) for s in steps):
-            return [LoopStep(body=tuple(steps))]
+        declared = flow.get("declared_iterations")
+        if (declared or flow.get("loop")) and not any(isinstance(s, LoopStep) for s in steps):
+            return [LoopStep(body=tuple(steps),
+                             max_iterations=int(declared) if declared else None)]
         return steps
 
     def _spell_definition_from_flow(self, name: str, flow: dict,
@@ -432,7 +424,6 @@ class SpellReactionMixin:
             rank=spell_tier(trigger_str, program),
             automatic=bool(flow.get("automatic")),
             effect_flow_text=flow.get("effect_flow", ""),
-            loop_stop_conditions=list(flow.get("loop_stop_conditions") or []),
         )
 
     def _resolve_step_subject(self, role: str, holder: Entity, attacker: Entity,
@@ -497,17 +488,6 @@ class SpellReactionMixin:
             }
             return mapping[field]
         return _resolve
-
-    def spell_loop_guard(self, definition, caster: Entity, attacker: Entity):
-        """通用循环守卫：由法术定义声明停止条件，执行器统一调用。"""
-        from ..spell_dsl import parse_condition, evaluate_condition, SpellDslError
-        for text in getattr(definition, "loop_stop_conditions", ()) or ():
-            try:
-                if evaluate_condition(parse_condition(text), self._condition_resolver(caster, attacker)):
-                    return True, f"loop_condition:{text}"
-            except SpellDslError as exc:
-                return True, f"invalid_loop_condition:{exc}"
-        return False, ""
 
     def _evaluate_spell_condition(self, node, caster: Entity, attacker: Entity) -> bool:
         """SpellExecution 在**执行到条件步骤的那一刻**求值条件（Part 3）。
@@ -619,9 +599,10 @@ class SpellReactionMixin:
         return {
             "spell_name": name,
             "steps": self._slot_schema(flow, holder, subject_of),
-            "loop": bool(flow.get("loop")) or any(
-                isinstance(s, LoopStep) for s in flow.get("steps", [])),
+            "loop": any(isinstance(s, LoopStep) for s in flow.get("steps", [])),
             "max_iterations": "optional positive integer; 省略=按规则循环到不能继续",
+            "round": "optional positive integer; 指定第几轮循环时才响应（省略=每轮窗口都可响应）",
+            "attribute_point_choices": "list, one token per shortfall point (血限/法限/负债); only when 属性点额度不足",
         }
 
     # ==================================================================
@@ -647,6 +628,9 @@ class SpellReactionMixin:
             raise ValueError(
                 f"法术{spell_name}必须完整提交{expected_slots}步的steps"
                 f"（程序含条件分支时，两个分支的步骤都要提交，顺序见spell_options）")
+        rnd = decision.get("round")
+        if rnd is not None and (not isinstance(rnd, int) or isinstance(rnd, bool) or rnd < 1):
+            raise ValueError(f"法术{spell_name}的round必须是≥1整数（指定第几轮循环时响应）")
         max_it = decision.get("max_iterations")
         if max_it is not None and (not isinstance(max_it, int) or isinstance(max_it, bool)
                                    or max_it < 1 or max_it > MAX_SPELL_LOOP_ITERATIONS):
@@ -693,7 +677,7 @@ class SpellReactionMixin:
                 x=entry.get("x", 0),
                 target_ref=entry.get("target_ref"),
                 extra={**dict(entry.get("extra") or {}),
-                       **{key: entry[key] for key in ("status_index", "status_indices", "flow_target_ref", "tamper", "catalysis_steps", "freeze_daowen", "relic_names", "item_name", "identity", "creation_mana_limit", "cost_channel", "cost_choices", "cost_share_target_ref", "dragon_heart_use", "y")
+                       **{key: entry[key] for key in ("status_index", "status_indices", "flow_target_ref", "tamper", "catalysis_steps", "freeze_daowen", "relic_names", "item_name", "identity", "creation_mana_limit", "cost_channel", "cost_choices", "cost_share_target_ref", "dragon_heart_use", "y", "trigger_spell_choices", "attribute_point_choices")
                           if key in entry}},
             ))
         return out
@@ -734,35 +718,61 @@ class SpellReactionMixin:
                     and calc.get("cost_type") not in (None, "", "消耗"))
 
     def pay_daowen_attribute_point_cost(self, actor: Entity, name: str, calc: dict,
-                              x: int) -> Optional[str]:
-        """现役道纹的属性点支付（的口径）。
+                              x: int, attribute_point_choices=None) -> Optional[str]:
+        """现役道纹的属性点支付（第三批§6 逐点选择）。
 
         - 支付[属性点]的额度 = 真属性点 + 假属性点；实际扣除**先假后真**，
-          与"失去属性点"的优先序一致。假属性点因此不再是"支付通道里不存在的钱"。
-        - [假属性点]代价仍然只能由假属性点池承担（那是它自己的资源类型）。
+          与"失去属性点"优先序一致。假属性点因此不再是"支付通道里不存在的钱"。
+        - [假属性点]代价仍然只能由假属性点池承担（那是它自己的资源类型），
+          不足不可转面板/负债。
         - 两种代价同时存在时先付[假属性点]，再付[属性点]（属性点池会吃掉剩余假属性点），
           并在任何扣款之前做完合计校验，避免"付了一半再报错"。
+        - 第三批§6：额度不足部分可经 ``attribute_point_choices`` 逐点指定去向——
+          长度须恰等于缺口，每点一令牌：``"血限"`` 扣血限面板1点、``"法限"``
+          扣法限面板1点、``"负债"`` 记负债（真属性点余额-1）。额度足够时
+          不得提交该参数；缺口、令牌或面板余量不合法时整笔拒绝、零扣费。
+          结算后跑通用负债检查（check_debt_limit），触发时结果写入
+          ``calc["_debt_result"]``，由调用方据此中断本步/本次发动。
         """
         real_need = int(calc.get("cost_real_attribute_points", 0) or 0)
         fake_need = int(calc.get("cost_fake_attribute_points", 0) or 0)
         # 【买命】等走通用【属性点】口径（cost_attribute_points）：额度＝真＋假、先扣假。
         universal_need = int(calc.get("cost_attribute_points", 0) or 0)
         if real_need <= 0 and fake_need <= 0 and universal_need <= 0:
+            if attribute_point_choices:
+                return "本次发动没有属性点代价，不得提交attribute_point_choices"
             return None
-        fake_avail = max(0, int(getattr(self.state if actor is self.state.player else actor,
-                                        "fake_attribute_points", 0) or 0))
-        real_avail = max(0, int(getattr(self.state if actor is self.state.player else actor,
-                                        "attribute_points", 0) or 0))
+        pool = self.state if actor is self.state.player else actor
+        fake_avail = max(0, int(getattr(pool, "fake_attribute_points", 0) or 0))
+        real_avail = max(0, int(getattr(pool, "attribute_points", 0) or 0))
         if fake_need > fake_avail:
             return (f"{actor.name}无法完整承担假属性点{fake_need}"
                     f"（可支付{fake_avail}）")
         shard_capacity = max(0, fake_avail - fake_need) + real_avail
-        if real_need + universal_need > shard_capacity:
-            need_total = real_need + universal_need
-            return (f"{actor.name}无法完整承担属性点{need_total}"
-                    f"（可支付{shard_capacity}：真属性点{real_avail}＋假属性点"
-                    f"{max(0, fake_avail - fake_need)}）")
-        for resource, need in (("假属性点", fake_need), ("属性点", real_need + universal_need)):
+        need_total = real_need + universal_need
+        shortfall = need_total - shard_capacity
+        allocation = {"血限": 0, "法限": 0, "负债": 0}
+        if shortfall > 0:
+            if (not isinstance(attribute_point_choices, (list, tuple))
+                    or len(attribute_point_choices) != shortfall
+                    or any(choice not in allocation
+                           for choice in attribute_point_choices)):
+                return (f"{actor.name}无法完整承担属性点{need_total}"
+                        f"（可支付{shard_capacity}：真属性点{real_avail}＋假属性点"
+                        f"{max(0, fake_avail - fake_need)}）；不足{shortfall}点须经"
+                        f"attribute_point_choices逐点指定去向（血限/法限/负债）")
+            for choice in attribute_point_choices:
+                allocation[choice] += 1
+            if allocation["血限"] > int(getattr(actor, "blood_limit", 0) or 0):
+                return (f"{actor.name}血限面板不足以承担逐点选择的"
+                        f"{allocation['血限']}点血限扣减")
+            if allocation["法限"] > int(getattr(actor, "mana_limit", 0) or 0):
+                return (f"{actor.name}法限面板不足以承担逐点选择的"
+                        f"{allocation['法限']}点法限扣减")
+        elif attribute_point_choices:
+            return "属性点额度足够时不得提交attribute_point_choices逐点选择"
+        pool_pay = min(need_total, shard_capacity)
+        for resource, need in (("假属性点", fake_need), ("属性点", pool_pay)):
             if need <= 0:
                 continue
             try:
@@ -773,6 +783,27 @@ class SpellReactionMixin:
                          "target": actor, "tags": {"active_payment"}})
             except ValueError as exc:
                 return str(exc)
+        if shortfall > 0:
+            # 两池已扣至可用量见底；逐点去向依次结算（面板扣减走数值支付原语，
+            # 负债直接记入真属性点余额），最后跑通用负债检查。
+            shortfall_ctx = make_context(
+                timing="monster_action" if actor.entity_type == "怪物" else "player_action",
+                source=name, source_type="daowen", actor=actor, target=actor,
+                owner=actor, mechanic="cost", subtype="attribute_point_shortfall",
+                amount=shortfall, tags={"active_payment"})
+            _part_debt = None
+            if allocation["血限"]:
+                _part = self._apply_numeric_cost_part(actor, "血限", allocation["血限"], shortfall_ctx)
+                _part_debt = _part_debt or _part.get("debt_result")
+            if allocation["法限"]:
+                _part = self._apply_numeric_cost_part(actor, "法限", allocation["法限"], shortfall_ctx)
+                _part_debt = _part_debt or _part.get("debt_result")
+            if allocation["负债"]:
+                pool.attribute_points = int(getattr(pool, "attribute_points", 0) or 0) - allocation["负债"]
+            # 面板扣减步可能已先触发（此时主体已离场，复查返回 None）——两者取一。
+            debt_result = _part_debt or self.check_debt_limit(actor)
+            if debt_result:
+                calc["_debt_result"] = debt_result
         if universal_need > 0:
             # 通用【属性点】口径已在法术前置里付清，效果层不得再扣一次。
             calc["_attribute_points_prepaid"] = True
@@ -836,7 +867,8 @@ class SpellReactionMixin:
         if daowen == "催化":
             try:
                 self.prepare_catalysis(calc,caster,target,entry_extra,refs)
-                calc["catalysis_allow_reactions"]=policy.allow_trigger_reactions
+                # 第三批§2：催化步骤同样开窗；必交与否随来源策略（CAST必交/EVENT缺交默认放弃）
+                calc["catalysis_choices_required"]=policy.trigger_choices_required
             except ValueError as exc:
                 return StepResult(status=StepStatus.FAILED,daowen=daowen,x=x,
                                   reason=InterruptReason.INVALID_INPUT,detail=str(exc)),[]
@@ -859,16 +891,20 @@ class SpellReactionMixin:
         self, *, daowen: str, x: int, caster: Entity, target: Entity,
         refs: dict[str, Entity], entry_extra: dict,
         policy: SpellStepPolicy, selection_sequence: SelectionSequence,
-        selection_result: dict,
+        selection_result: dict, iteration: int = 0,
     ) -> tuple[Optional[StepResult], list[dict]]:
-        """实际选择完成后再开放「目标发动道纹前」窗口。"""
-        if not policy.allow_trigger_reactions:
-            return None, []
-        choices = (entry_extra or {}).get("trigger_spell_choices", {})
+        """实际选择完成后再开放「目标发动道纹前」窗口。
+
+        第三批§2：事件型步骤同样开窗。trigger_choices_required=True 时
+        必交（缺交/不合法中断该步）；False 时未提交=默认放弃，已提交
+        但不合法仍中断该步。
+        """
+        choices = (entry_extra or {}).get("trigger_spell_choices", {}) or {}
         try:
-            self.validate_daowen_trigger_spells(
-                caster, choices, refs, selection_sequence=selection_sequence,
-                selection_result=selection_result)
+            if policy.trigger_choices_required or choices:
+                self.validate_daowen_trigger_spells(
+                    caster, choices, refs, selection_sequence=selection_sequence,
+                    selection_result=selection_result)
         except ValueError as exc:
             return StepResult(
                 status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
@@ -877,7 +913,7 @@ class SpellReactionMixin:
                 detail=f"目标发动道纹前反应提交已不合法：{exc}"), []
         logs = self.resolve_daowen_trigger_spells(
             caster, choices, refs, selection_sequence=selection_sequence,
-            selection_result=selection_result)
+            selection_result=selection_result, iteration=iteration)
         if not caster.is_alive:
             return StepResult(
                 status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
@@ -1087,7 +1123,8 @@ class SpellReactionMixin:
         trigger_logs: list[dict] = []
         trigger_window_state = {"resolved": False, "early": None, "logs": [],
                                 "selection_result": None}
-        opens_trigger_window = bool(policy.allow_trigger_reactions and role != "self")
+        # 第三批§2：两类策略都开窗；self 步无外部目标，不开窗（口径不变）。
+        opens_trigger_window = role != "self"
 
         def _after_actual_selection(selected_target, event):
             """保留逐次选择结果，并在首次合法目标选择后只开一次响应窗口。"""
@@ -1101,7 +1138,8 @@ class SpellReactionMixin:
             early_result, logs = self._resolve_daowen_trigger_window(
                 daowen=daowen, x=x, caster=caster, target=selected_target,
                 refs=refs, entry_extra=entry_dict, policy=policy,
-                selection_sequence=selection_sequence, selection_result=event)
+                selection_sequence=selection_sequence, selection_result=event,
+                iteration=iteration)
             trigger_window_state["logs"] = logs
             trigger_window_state["early"] = early_result
             return early_result is None
@@ -1144,12 +1182,24 @@ class SpellReactionMixin:
                 selection_results=list(selection_results), iteration=iteration)
 
         # --- 属性点代价（衍生【买命】真属性点／【买命】假属性点独立通道） ---
-        shard_error = self.pay_daowen_attribute_point_cost(caster, daowen, calc, x)
+        shard_error = self.pay_daowen_attribute_point_cost(
+            caster, daowen, calc, x,
+            attribute_point_choices=entry_dict.get("attribute_point_choices"))
         if shard_error:
             return StepResult(
                 status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
                 target_ref=target_ref, target_name=target.name, cost_paid=cost_paid,
                 reason=InterruptReason.SHARDS_INSUFFICIENT, detail=shard_error,
+                trigger_spell_logs=trigger_logs, selection_result=selection_result,
+                selection_results=list(selection_results), iteration=iteration)
+        # 第三批§6：逐点负债/面板扣减后跌破负债上限被还债吞噬——支付已结算，
+        # 本步效果不再执行（施法者已离场/被绑定）。
+        if calc.get("_debt_result") and (caster.is_departed or not caster.is_alive):
+            return StepResult(
+                status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
+                target_ref=target_ref, target_name=target.name, cost_paid=cost_paid,
+                reason=InterruptReason.CASTER_UNAVAILABLE,
+                detail=f"{caster.name}支付属性点时跌破负债上限被还债吞噬，本步中断",
                 trigger_spell_logs=trigger_logs, selection_result=selection_result,
                 selection_results=list(selection_results), iteration=iteration)
 
@@ -1352,8 +1402,11 @@ class SpellReactionMixin:
         selection_result: dict | None = None,
         out_of_turn: bool = True, active: bool = True,
     ) -> list[dict]:
-        """反应法术结算（唯一执行路径：SpellExecution + 单步核心）。"""
-        self._resolving_life_lost_reactions += 1
+        """反应法术结算（唯一执行路径：SpellExecution + 单步核心）。
+
+        第2批§2：连锁守卫已删除——结算中的失血/伤害可再触发新一轮反应，
+        循环的收束交给声明次数（max_iterations）与资源/深度保险丝。
+        """
         try:
             flows = self._eligible_spell_flows(
                 holder, trigger, out_of_turn=out_of_turn, active=active,
@@ -1382,19 +1435,33 @@ class SpellReactionMixin:
                     logs.append({"spell": spell_name, "used": False})
                     continue
                 decision["_engine_automatic"] = bool(decision.get("_engine_automatic"))
-                execution = self._run_flow_spell(
-                    spell_name=spell_name, flow=flow, trigger_str=trigger,
-                    holder=holder, attacker=attacker, refs=refs, decision=decision,
-                    policy=self.EVENT_STEP_POLICY,
-                    selection_sequence=selection_sequence)
+                # 第2批§2：连锁触及 ResolutionContext 深度保险丝时是合法收束
+                # （无限循环以深度为界），记为中断日志而非程序错误上抛。
+                try:
+                    execution = self._run_flow_spell(
+                        spell_name=spell_name, flow=flow, trigger_str=trigger,
+                        holder=holder, attacker=attacker, refs=refs, decision=decision,
+                        policy=self.EVENT_STEP_POLICY,
+                        selection_sequence=selection_sequence)
+                except ValueError as exc:
+                    if "疑似循环结算" in str(exc):
+                        logs.append({"spell": spell_name, "interrupted": "chain_depth",
+                                     "detail": str(exc)})
+                        break
+                    raise
                 logs.extend(execution.logs())
                 if execution.status == ExecutionStatus.FAILED:
+                    _detail = execution.interrupt_detail or ""
+                    if "疑似循环结算" in _detail:
+                        logs.append({"spell": spell_name, "interrupted": "chain_depth",
+                                     "detail": _detail})
+                        break
                     raise ValueError(
                         f"法术{spell_name}执行失败: {execution.interrupt_reason.value} "
                         f"{execution.interrupt_detail}")
             return logs
         finally:
-            self._resolving_life_lost_reactions -= 1
+            pass
 
     # ==================================================================
     # 七、「目标发动道纹前」反应法术（咎由自取等）
@@ -1402,7 +1469,7 @@ class SpellReactionMixin:
 
     def prepare_daowen_trigger_spells(
         self, actor: Entity, *, selection_sequence: SelectionSequence | None = None,
-        selection_result: dict | None = None,
+        selection_result: dict | None = None, nested: bool = False,
     ) -> dict:
         """列出[actor]即将发动道纹时，各个对手的可用反应法术及其槽位。"""
         refs = self._combat_entity_refs()
@@ -1413,7 +1480,7 @@ class SpellReactionMixin:
                 continue
             flows = self._eligible_spell_flows(
                 holder, "目标发动道纹前", out_of_turn=has_selection,
-                active=has_selection, selection_sequence=selection_sequence,
+                active=has_selection or nested, selection_sequence=selection_sequence,
                 selection_result=selection_result)
             if not flows:
                 continue
@@ -1480,7 +1547,7 @@ class SpellReactionMixin:
     def resolve_daowen_trigger_spells(
         self, actor: Entity, submitted: dict, refs: dict[str, Entity], *,
         selection_sequence: SelectionSequence | None = None,
-        selection_result: dict | None = None,
+        selection_result: dict | None = None, iteration: int = 0,
     ) -> list[dict]:
         """「目标发动道纹前」反应法术结算。
 
@@ -1514,8 +1581,14 @@ class SpellReactionMixin:
                 continue
             choices = (submitted or {}).get(holder_ref, {})
             resolver = self._daowen_trigger_resolver(actor)
-            decision = choices[spell_name]
+            # 第三批§2：事件型窗口未提交该法术=默认放弃（必交路径已由窗口校验保证齐全）
+            decision = choices.get(spell_name) or {}
             if not decision.get("use"):
+                continue
+            # 第三批§2：对手可指定第几轮响应——decision["round"]=N 时只在
+            # 循环第 N 轮的窗口发动；其余轮次跳过（选择保留到指定轮次）。
+            _round = decision.get("round")
+            if _round is not None and int(_round) != int(iteration or 0):
                 continue
             definition = self._spell_definition_from_flow(spell_name, flow, "目标发动道纹前")
             request = SpellCastRequest(
@@ -1777,7 +1850,7 @@ class SpellReactionMixin:
                 target_ref=entry.get("target_ref") if is_any else None,
                 # 每一步都是一次"发动道纹"：敌方「目标发动道纹前」反应的逐步提交
                 extra={"trigger_spell_choices": entry.get("trigger_spell_choices", {}),
-                       **{key: entry[key] for key in ("status_index", "status_indices", "flow_target_ref", "tamper", "catalysis_steps", "freeze_daowen", "relic_names", "item_name", "identity", "creation_mana_limit", "cost_channel", "cost_choices", "cost_share_target_ref", "dragon_heart_use", "y")
+                       **{key: entry[key] for key in ("status_index", "status_indices", "flow_target_ref", "tamper", "catalysis_steps", "freeze_daowen", "relic_names", "item_name", "identity", "creation_mana_limit", "cost_channel", "cost_choices", "cost_share_target_ref", "dragon_heart_use", "y", "attribute_point_choices")
                           if key in entry}},
             ))
 
@@ -1897,18 +1970,15 @@ class SpellReactionMixin:
 
     def _fire_auto_reaction(self, holder: Entity, trigger: str,
                             loss_ctx: Optional[EffectContext | dict]) -> list[dict]:
-        """非攻击路径 → 自动触发反应型时点（受到伤害前/后、失去生命前/后）。
+        """自动触发反应型时点（受到伤害前/后、失去生命前/后）。
 
-        攻击路径（resolve_attack）由显式反应窗口按提交结算，不经过本方法；
-        这里处理其余一切导致"伤害/失血"的通道（道纹伤害/流血代价/血限压迫/
-        千荆甲反射/遗物灾厄轮盘/直接失血/未来新增效果……），对持有者而言"触发时机一到
-        就触发"——只检测事件，不逐个开窗。
+        第2批§3 起全部伤害/失血通道统一走这里（攻击已并入伤害管线，不再有
+        显式攻击反应窗口）：对持有者而言"触发时机一到就触发"——只检测事件，
+        不逐个开窗。触发可选：持有者可在提交决策时放弃本次触发
+        （`use=False`），自动路径按预算与既有决策口径提交。
+        第2批§2：反应自身结算期间的失血照样触发新反应（连锁合法）。
         """
         if holder is None or not holder.is_alive:
-            return []
-        # 攻击失血由 resolve_attack 的反应窗口结算，本 hook 不重复触发；
-        # 反应法术自身结算期间置 _resolving_life_lost_reactions>0，避免连锁死循环。
-        if self._attack_after_window_target is holder or self._resolving_life_lost_reactions > 0:
             return []
         eligible = self._eligible_spell_flows(
             holder, trigger, out_of_turn=False, active=False)
@@ -1941,5 +2011,5 @@ class SpellReactionMixin:
 
     def _fire_before_life_lost(self, holder: Entity,
                                loss_ctx: Optional[EffectContext | dict]) -> list[dict]:
-        """生命即将下降 → 触发「失去生命前」反应法术（攻击路径由显式窗口结算）。"""
+        """生命即将下降 → 触发「失去生命前」反应法术。"""
         return self._fire_auto_reaction(holder, ActionPhase.BEFORE_LIFE_LOST.value, loss_ctx)

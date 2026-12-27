@@ -92,7 +92,7 @@ def begin_round(engine, relic_choices=None, *, priority="player_side", action_ex
     需验证真实属性先手/随机平局的用例显式传 ``priority=None``；需要敌方先手的
     阶段测试传 ``priority="opponent_side"``。``action_executor`` 可由 Webapp 等
     边界测试传入适配器，同时保留其公开提交入口。这样普通机制测试不依赖随机属性分配，
-    也不需要逐个测试手改 ``duel_turn``。
+    也不需要逐个测试手改 ``turn_side``。
     """
     if priority not in (None, "player_side", "opponent_side"):
         raise ValueError("priority须为None/player_side/opponent_side")
@@ -143,7 +143,7 @@ def opponent_passes(engine) -> dict:
     本夹具只执行规则内的【跳过】：不消耗敌方出手，也不改动其状态与资源；
     它不是绕过优先权的旁路，也不改变世界回合数。
     """
-    if engine.state.duel_turn != "opponent_side":
+    if engine.state.turn_side != "opponent_side":
         return {"success": True, "skipped": False, "note": "当前本就不在敌方出手权"}
     refs = engine.combat._combat_entity_refs()
     ref = next((ref for ref, entity in refs.items()
@@ -161,9 +161,9 @@ def hand_priority_to_player(engine) -> dict:
     与 `hand_priority_to_enemy` 完全对称——它不执行行动、不改资源，也不触发
     「对方跳过」类遗物。
     """
-    if engine.state.duel_turn == "player_side":
+    if engine.state.turn_side == "player_side":
         return {"success": True, "changed": False, "note": "优先权已在轮回者"}
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     engine.combat._ended_turn_sides.discard("opponent_side")
     return {"success": True, "changed": True}
 
@@ -179,8 +179,8 @@ def hand_priority_to_enemy(engine) -> dict:
     这是夹具的状态声明，不是绕过闸门：生产代码里的优先权检查一行未改，
     真正越过优先权的提交仍会被拒（见 `tests/test_priority_gate.py`）。
     """
-    changed = engine.state.duel_turn != "opponent_side"
-    engine.state.duel_turn = "opponent_side"
+    changed = engine.state.turn_side != "opponent_side"
+    engine.state.turn_side = "opponent_side"
     # 与真实【跳过】一致：轮回者这一侧本回合不再有出手（否则怪物行动后子阶段会
     # 停在 player_actions 等一个夹具里根本不存在的玩家行动）。先手改为通用规则后，
     # 回始的优先权本来就可能已在敌方，此时同样要声明玩家侧已交出——否则本函数的
@@ -191,7 +191,7 @@ def hand_priority_to_enemy(engine) -> dict:
 
 def player_passes(engine) -> dict:
     """让轮回者以规则内的【跳过】交出出手权（会触发「对方跳过」类遗物）。"""
-    if engine.state.duel_turn == "opponent_side":
+    if engine.state.turn_side == "opponent_side":
         return {"success": True, "skipped": False, "note": "优先权已在敌方"}
     result = engine.execute_action("skip", {})
     assert result.get("success"), result
@@ -204,7 +204,7 @@ def advance_to_player_turn(engine) -> dict:
     「交替出手」下同一侧不能连续主动行动：一次玩家行动之后出手权归敌方，
     玩家要把下一次行动落到规则允许的位置，必须经过敌方的行动/【跳过】，
     若双方本回合余手都已用尽还要走一次回终。本夹具只做这三步规则内动作
-    （【休整】→ 回终 → 回始），不直接改写 `duel_turn`，也不是优先权旁路。
+    （【休整】→ 回终 → 回始），不直接改写 `turn_side`，也不是优先权旁路。
     """
     from engine.enums import CombatSubphase
 
@@ -221,7 +221,7 @@ def advance_to_player_turn(engine) -> dict:
             steps.append(("round_start", begin_round(engine, priority=None)))
             subphase = engine.state.combat_subphase
         if (subphase == CombatSubphase.PLAYER_ACTIONS.value
-                and engine.state.duel_turn == "opponent_side"):
+                and engine.state.turn_side == "opponent_side"):
             steps.append(("enemy_pass", opponent_passes(engine)))
         failed = [(name, res) for name, res in steps if not res.get("success")]
         if failed:
@@ -229,11 +229,11 @@ def advance_to_player_turn(engine) -> dict:
         # 优先权归到玩家侧仍不够：刚经过敌方跳过时双方可能都已耗尽，
         # 必须继续回终/回始，直到下一次玩家确实处于可行动子阶段。
         if (engine.state.combat_subphase == CombatSubphase.PLAYER_ACTIONS.value
-                and engine.state.duel_turn == "player_side"
-                and engine._duel_side_can_act("player_side")):
+                and engine.state.turn_side == "player_side"
+                and engine._turn_side_can_act("player_side")):
             break
     ready = (engine.state.combat_subphase == CombatSubphase.PLAYER_ACTIONS.value
-             and engine.state.duel_turn == "player_side"
-             and engine._duel_side_can_act("player_side"))
-    return {"success": ready, "steps": steps, "duel_turn": engine.state.duel_turn,
+             and engine.state.turn_side == "player_side"
+             and engine._turn_side_can_act("player_side"))
+    return {"success": ready, "steps": steps, "turn_side": engine.state.turn_side,
             **({} if ready else {"error": "未能推进到轮回者可行动阶段"})}

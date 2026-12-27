@@ -228,8 +228,9 @@ def test_battle_end_blocked_while_queue_pending():
 
 def test_single_monster_battle_unaffected():
     """边界：第1场配方上界 cap=2（2026-12 起下界由1抬到2），但 N 掷出 1 时仍只出1只、无队列"""
-    # 实测扭曲都市 rng_seed=2 在第1场 roll_spawn_plan 掷出 N=1、S=1、waves=[]。
-    engine = _new_engine("solo", seed=2)
+    # 实测扭曲都市第1场 roll_spawn_plan 掷出 N=1、S=1、waves=[]。
+    # 第2批Q23逆命筹入池后池序/随机流偏移，seed=2 改掷 N=2；改用实测 seed=3（N=1）。
+    engine = _new_engine("solo", seed=3)
     r = engine.execute_action("battle_start", {})
     assert r["draw_count"] == 1
     assert r["first_wave_count"] == 1

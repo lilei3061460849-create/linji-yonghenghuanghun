@@ -1205,7 +1205,7 @@ function renderBattle(){
     const foesAlive = b.combatants.filter(c => c.side === "enemy" && c.alive && c.ref);
     const turnText = b.round_started === false
       ? "当前行动方：未定（点「开始本回合」后按先手规则判定）"
-      : b.duel_turn === "opponent_side"
+      : b.turn_side === "opponent_side"
         ? `当前行动方：B 方（${foesAlive.map(c => c.name).join("、") || "无存活单位"}）`
         : "当前行动方：A 方";
     body.append(el("div","banner", turnText + " · 推演模式（不用 AI，双方都由你操作）"));
@@ -1226,7 +1226,7 @@ function renderBattle(){
     /* 行动导向：轮到谁，谁的名字旁只有一个「行动」按钮 */
     const myTurn = b.round_started !== false && !b.peaceful && c.alive && c.ref
       && c.actions_left > 0
-      && (b.duel_turn === "player_side") === (c.side === "player");
+      && (b.turn_side === "player_side") === (c.side === "player");
     const canMenu = has("use_daowen") || has("cast")
       || has("declare_spell") || has("fill_spell") || has("focus")
       || has("use_relic") || has("use_resonance") || has("skip")

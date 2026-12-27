@@ -72,10 +72,11 @@ def _lethal_consumable(e, mutation=46):
 
 def _ai_ready(e, player_hp, player_mana, daowen, enemies):
     p = e.state.player
-    p.current_hp = player_hp
+    # 第三批§2同步口径：先设上限再设当前值（否则上限同步会等额改写当前值）
     p.blood_limit = 100
-    p.current_mana = player_mana
+    p.current_hp = player_hp
     p.mana_limit = player_mana
+    p.current_mana = player_mana
     for name, x in daowen.items():
         _give(e, name, x)
     e.state.enemies = enemies

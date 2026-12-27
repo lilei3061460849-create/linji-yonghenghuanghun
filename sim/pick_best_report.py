@@ -111,13 +111,13 @@ def _resolve_monster_plight(engine, rng) -> list:
         max_x = 2 if limit is None else limit
         signals = "、".join(o.get("difficulty_signals", [])) or "陷入困境"
         if pool and max_x >= 1:
-            x = min(max_x, 2)
-            dw = rng.choice(pool)
+            x = min(max_x, 2, len(pool))
             r = engine.execute_action("declare_evolution",
-                                      {"monster": name, "daowen": dw, "x": x})
+                                      {"monster": name, "x": x})
             if r.get("success"):
+                got = "、".join(f"【{b['name']}{b['x']}】" for b in r.get("borrowed", []))
                 out.append(f"※【进化】{name}（{signals}）发动【原初{x}】"
-                           f"→ 借用轮回者道纹【{dw}{x}】，代价异变{5 * x}")
+                           f"→ 借用轮回者道纹{got}，代价异变{5 * x}")
                 for lg in r.get("log", []):
                     out.append(f"    {lg}")
                 if r.get("collapsed"):
@@ -212,7 +212,7 @@ def play_and_record(region: str, seed: int, battles: int = 7):
             for _ in range(12):
                 if engine.state.combat_subphase == "await_round_end":
                     break
-                if engine.state.duel_turn == "player_side":
+                if engine.state.turn_side == "player_side":
                     passed = engine.execute_action("skip", {})
                     if not passed["success"]:
                         return {"invalid": True, "reason": passed.get("error")}

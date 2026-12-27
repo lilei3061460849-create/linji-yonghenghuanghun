@@ -6,6 +6,7 @@ from engine.combat import CombatEngine
 from engine.daowen import DaoWenEngine
 from engine.dice import DiceEngine
 from engine.models import Entity, GameState, Relic, StatusEffect
+from tests.attack_support import deal_damage
 
 
 def _combat():
@@ -90,7 +91,7 @@ def test_chongzhong_jiasuo_only_cuts_saved_action_of_enemy_who_targeted_holder()
     # 只持有遗物不会削任何人；实际攻击即使零伤害也留下本场目标记录。
     assert combat.single_round_action_count(player) == base_player_actions == 1
     assert combat.single_round_action_count(target) == base_target_actions == 1
-    combat.resolve_attack(target, player, allocated_damage=0)
+    deal_damage(combat, target, player, 0)
     assert target.runtime_id in player.hostile_targeters_this_battle
 
     # 敌人有2手、已用1手并留1手后动；跳过后这份剩余出手立即归0。
@@ -134,8 +135,9 @@ def test_shijie_zhong_clock_erodes_each_living_roles_own_mana_times_round():
 
     assert player.blood_limit == 85
     assert target.blood_limit == 71
-    assert player.current_hp == 50
-    assert target.current_hp == 40
+    # 第三批§2上限同步口径：血限被侵蚀降低时当前生命等额同步降低（50-15 / 40-9）
+    assert player.current_hp == 35
+    assert target.current_hp == 31
 
 
 def test_shuai_bian_sha_lou_reduces_effect_x_by_one_but_clamps_at_zero():

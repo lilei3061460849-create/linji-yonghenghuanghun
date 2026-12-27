@@ -44,15 +44,17 @@ X_DOES_NOT_SCALE: set[str] = {"扭曲"}
 # 遗物条文中出现 X 变量的已知违例。「遗物彻底重做、不保留原效果」
 # 后，血族/龙族/鲛族/事件/草案共 13 件全部改为无 X，违例清空。此集合保持为空：
 # 新增任何带 X 的遗物都会让快照测试立刻失败（遗物一律无 X）。
-RELIC_X_DEBT: set[tuple[str, str]] = set()
+RELIC_X_DEBT: set[tuple[str, str]] = {
+    ("副本专属遗物", "染血嫁衣"),  # Q16 新口径：D 取最近平方得X、发动阴阳X，X 为条文定义变量
+}
 
 # 遗物条文没有可识别触发时机的已知违例。同日重做后 13 件均补齐触发时机，清空同上。
 # 2026-11-07 用户新版条目登记两件常驻例外：【不离】（所有角色无法离场）与
 # 【孤独的王】（按场上其他角色数缩放三限）均为持续生效的 standing 效果，
 # 没有离散触发时点，故条文不含时机词；若日后改写出时机表述，从此集合移除。
 RELIC_TRIGGER_DEBT: set[tuple[str, str]] = {
-    ("有耐久的遗物", "原初之水"),  # 仅有待补全占位，不擅定效果。
-    ("副本专属遗物", "原初之泉"),
+    ("荒疫古城遗物（草案）", "原初之水"),  # 仅有待补全占位，不擅定效果（第2批Q25移入草案区）。
+    ("荒疫古城遗物（草案）", "原初之泉"),
     ("尚未开放的副本遗物", "不离"),
     ("尚未开放的副本遗物", "孤独的王"),
 }
@@ -305,7 +307,7 @@ def test_artifact_section_exists_and_entries_are_unique():
     assert "\n## 副本专属遗物\n" in text
     section = text.split("\n## 副本专属遗物\n", 1)[1].split("\n## ", 1)[0]
     names = re.findall(r"^###\s+(.*)$", section, re.MULTILINE)
-    assert len(names) >= 20, f"专属遗物条目过少：{names}"
+    assert len(names) >= 18, f"专属遗物条目过少：{names}"  # Q17 删除燃魂灯后为18件
     assert len(set(names)) == len(names)
 
     relic_names = {n for n, _ in GameEngine.RELIC_DEFS}

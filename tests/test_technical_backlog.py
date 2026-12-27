@@ -32,7 +32,7 @@ def duel_with_monster(tmp_path, seed=30601):
     e.state.in_final_duel = True
     e.state.phase = "in_combat"
     e.state.combat_subphase = "player_actions"
-    e.state.duel_turn = "opponent_side"
+    e.state.turn_side = "opponent_side"
     return e
 
 
@@ -60,7 +60,7 @@ def test_real_slow_duel_reports_resource_timeout_without_a_verdict(tmp_path):
     e = duel_with_monster(tmp_path)
     e.state.enemies = e.state.enemies[:1]
     e.state.combat_subphase = "await_round_start"
-    e.state.duel_turn = "player_side"
+    e.state.turn_side = "player_side"
     calls = []
 
     def slow_action():

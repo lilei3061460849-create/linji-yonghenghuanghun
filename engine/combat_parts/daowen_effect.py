@@ -168,8 +168,8 @@ class DaowenEffectMixin:
                 for ref, entity in refs.items()
             }
             schema["status_indices"] = {
-                "required": "目标有效持续状态数不等于X时必须显式提交",
-                "exact_count": "X；不足X种时拒绝发动，不自动降X",
+                "required": "可省略（自动全选降后的X种）；显式提交时为实际选择的索引",
+                "exact_count": "min(X,目标有效持续状态数)；不足X时自动降X，按降后的X支付；降为0不发动",
                 "options": status_options,
                 "format": "单来源提交索引数组；波及时按来源target_ref提交索引数组",
             }
@@ -312,7 +312,7 @@ class DaowenEffectMixin:
         from ..spell_execution import StepStatus
         logs=[]
         refs=self._combat_entity_refs()
-        policy=self.CAST_STEP_POLICY if calc.get("catalysis_allow_reactions",True) else self.EVENT_STEP_POLICY
+        policy=self.CAST_STEP_POLICY if calc.get("catalysis_choices_required",True) else self.EVENT_STEP_POLICY
         plans=calc.get("catalysis_plan",[])
         if sum(len(pool["steps"]) for pool in plans)!=calc.get("catalysis_count",0):
             parts=self._divide_quota(calc.get("catalysis_count",0),len(plans))
@@ -591,8 +591,13 @@ class DaowenEffectMixin:
             snapshot = getattr(entity, "_jieshi_snapshot", None)
             if snapshot is not None:
                 del entity._jieshi_snapshot
-                entity.blood_limit = int(snapshot["blood_limit"])
-                entity.mana_limit = int(snapshot["mana_limit"])
+                # 借尸到期是快照回滚：抑制上限中央同步，当前值由下文绝对设定。
+                entity._limit_sync_suppressed = True
+                try:
+                    entity.blood_limit = int(snapshot["blood_limit"])
+                    entity.mana_limit = int(snapshot["mana_limit"])
+                finally:
+                    entity._limit_sync_suppressed = False
 
                 restore_hp_snapshot = "current_hp" in snapshot and entity.is_alive
                 # 当前生命回到借用前是快照回滚，不是回复/失血；死亡目标不恢复生命，
@@ -620,9 +625,8 @@ class DaowenEffectMixin:
             # 已吸收部分在 take_damage 中从 _gedang_shield_remaining 扣减过，不重复扣；
             # min(..., entity.shield) 保证扣到0为止、绝不动其它来源的格挡或生命。
             tracked = max(0, int(getattr(entity, "_gedang_shield_remaining", 0)))
-            removed = min(tracked, max(0, int(entity.shield)))
-            if removed > 0:
-                entity.shield = int(entity.shield) - removed
+            # Q01：批次已在 tick 中各自到期者不再重复扣；残量走批次入口移除。
+            removed = entity._remove_timed_shield(tracked)
             entity._gedang_shield_remaining = 0
             effects.append({"type": "gedang_expired", "entity": entity.name,
                             "shield_removed": removed, "shield_after": entity.shield})
@@ -752,7 +756,8 @@ class DaowenEffectMixin:
     def prepare_liudong_yiwang(self, name: str, calc: dict, caster: Entity, target: Entity,
                                choices: Optional[dict] = None,
                                refs: Optional[dict] = None) -> None:
-        """流动/遗忘支付前锁定状态对象；数量不足或歧义时拒绝，不自动降X。"""
+        """流动/遗忘支付前锁定状态对象（Q10）：X自动降至各目标实际有效种数，
+        按降后的X重算代价字段；降为0抛 ValueError（不发动、不支付、不耗出手）。"""
         if name not in {"流动", "遗忘"}:
             raise ValueError("状态转移前置仅适用于流动或遗忘")
         choices = choices or {}
@@ -777,32 +782,39 @@ class DaowenEffectMixin:
         waves = self._wave_targets(caster)
         if waves:
             recipients = ([target] if target is not caster and target.is_alive else []) + waves
-        selected = {}
+        selected_indices = {}
+        effective = x
         for recipient in recipients:
             if recipient is None or not recipient.is_alive:
                 raise ValueError(f"{name}需要存活来源目标")
-            if recipient.runtime_id in selected:
+            if recipient.runtime_id in selected_indices:
                 continue
             candidates = [i for i, status in enumerate(recipient.status_effects)
                           if not status.is_expired]
             indices = explicit.get(recipient.runtime_id,
                                    primary_indices if recipient is target else None)
             if indices is None:
-                if len(candidates) != x:
-                    raise ValueError(
-                        f"{recipient.name}有{len(candidates)}种有效持续状态，{name}X={x}须显式选择{x}种")
-                indices = candidates
-            if (not isinstance(indices, list) or len(indices) != x
+                # 未显式选择：自动全选（Q10），整体X再按各目标实际种数统一降。
+                effective = min(effective, len(candidates))
+                selected_indices[recipient.runtime_id] = candidates
+                continue
+            if (not isinstance(indices, list) or len(indices) < 1
                     or any(isinstance(index, bool) or not isinstance(index, int)
                            for index in indices)):
-                raise ValueError(f"{name}必须选择恰好{x}个整数状态索引")
-            if len(set(indices)) != x:
+                raise ValueError(f"{name}必须选择至少1个整数状态索引")
+            if len(set(indices)) != len(indices):
                 raise ValueError(f"{name}选择的状态索引不得重复")
             if any(not 0 <= index < len(recipient.status_effects)
                    or recipient.status_effects[index].is_expired for index in indices):
                 raise ValueError(f"{recipient.name}的{name}状态索引不是有效持续状态")
+            effective = min(effective, len(indices))
+            selected_indices[recipient.runtime_id] = list(indices)
+        if effective < 1:
+            raise ValueError(f"{name}X自动降为0：目标没有有效持续状态，不发动")
+        selected = {}
+        for recipient in recipients:
             tokens = []
-            for index in indices:
+            for index in selected_indices[recipient.runtime_id][:effective]:
                 status = recipient.status_effects[index]
                 token = getattr(status, "_status_move_token", None)
                 if token is None:
@@ -821,6 +833,19 @@ class DaowenEffectMixin:
             if destination is not caster and not self.is_targetable(caster, destination):
                 raise ValueError(f"流动接收目标{destination.name}当前不可被选中")
             calc["flow_target_ref"] = destination_ref
+        if effective != x:
+            try:
+                recalc = DaoWenEngine.resolve(name, effective, caster=caster, target=target)
+            except Exception:
+                recalc = None
+            if recalc:
+                for _k in list(calc):
+                    if _k.startswith("cost") and _k in recalc:
+                        calc[_k] = recalc[_k]
+                for _k in ("transfer_status_count", "remove_status_count"):
+                    if _k in calc and _k in recalc:
+                        calc[_k] = recalc[_k]
+        calc["x"] = effective
         calc["status_transfer_selected"] = selected
 
     @staticmethod
@@ -1638,8 +1663,7 @@ class DaowenEffectMixin:
                     amount = int(reductions["血限"])
                     # 净化恢复可逆代价不是战斗临时增益，保留直接账本写入；
                     # 但实际增加的血限仍按规则等额同步当前生命（不是回复）。
-                    wt.blood_limit += amount
-                    wt.current_hp += amount
+                    wt.blood_limit += amount  # 当前生命由上限中央同步等额抬高
                     applied["血限"] = amount
                     if isinstance(ledger, dict):
                         ledger["血限"] = max(0, int(ledger.get("血限", 0)) - amount)
@@ -1733,7 +1757,8 @@ class DaowenEffectMixin:
                     continue
                 if amount <= 0:
                     continue
-                grantee.gain_shield(amount)
+                # Q01：限时格挡走分批入口，批次时长=状态时长、到期各自消失。
+                grantee.gain_shield(amount, duration=shield_duration, timed=True)
                 grantee._gedang_shield_remaining = (
                     max(0, int(getattr(grantee, "_gedang_shield_remaining", 0))) + amount)
                 grantee.add_status(self._daowen_status(
@@ -1747,30 +1772,17 @@ class DaowenEffectMixin:
             negate_targets = wave_status_targets if has_wave_targets else [target]
             pieces = (self._divide_flat(calc["negate_charges"], len(negate_targets))
                       if len(negate_targets) > 1 else [calc["negate_charges"]])
-            all_values = ([int(v) for v in calc["hit_damages"]]
-                          if isinstance(calc.get("hit_damages"), (list, tuple)) else None)
-            offset = 0
             for negate_target, charges in zip(negate_targets, pieces):
                 if not target_effect_allowed(negate_target) or negate_target is None:
-                    offset += int(charges)
                     continue
-                # 【化力X】：支付X点法力，目标抵消X次0到∞伤害，总和≤X²，持续∞；0伤害消耗1次。
-                # 次数保存在 value，每次可抵消上限按分配顺序存入 effect_data["hit_damages"]；
-                # 重复施加叠加次数并拼接分配表，不延长持续时间；波及多目标按分到次数切连续段。
-                seg = (all_values[offset:offset + int(charges)]
-                       if all_values is not None else None)
-                offset += len(seg) if seg is not None else int(charges)
-                status_kwargs = ({"effect_data": {"hit_damages": list(seg)}}
-                                 if seg is not None else {})
-                applied_charges = len(seg) if seg is not None else charges
+                # 【化力X】：支付X点法力获得X²层化力，每层抵消1次0～∞伤害，持续∞；
+                # 0伤害照样消耗1层。层数保存在 value，同名叠层；波及多目标按分摊分到层数。
+                applied_charges = int(charges)
                 negate_target.add_status(self._daowen_status(
                     daowen_order=daowen_order, name="化力", value=applied_charges,
-                    remaining_rounds=-1, source=caster.name, **status_kwargs))
-                entry = {"type": "huali_negate", "target": negate_target.name,
-                         "charges": applied_charges}
-                if seg is not None:
-                    entry["hit_damages"] = list(seg)
-                result["effects"].append(entry)
+                    remaining_rounds=-1, source=caster.name))
+                result["effects"].append({"type": "huali_negate", "target": negate_target.name,
+                                          "charges": applied_charges})
         if "escape_layers" in calc:
             # 【逃离】（先天道纹，2026-12-07 用户裁定）：支付法力X → 获得X层逃离；
             # 层数 ≥ 敌方法限 − 目标法限 时立刻脱离本场战斗。
@@ -1855,11 +1867,6 @@ class DaowenEffectMixin:
                 for wt, piece in zip(wave_status_targets, pieces):
                     if not target_effect_allowed(wt):
                         continue
-                    # 不朽之躯（初拥之夜遗物）：血限无法增加，对该实体的增殖等血限增长一律归零
-                    if self.state.side_has(wt, "不朽之躯"):
-                        result["effects"].append({"type": "blood_limit_increase", "target": wt.name,
-                                                   "increase": 0, "blocked_by": "不朽之躯"})
-                        continue
                     increase = self._apply_blood_limit_change(
                         wt, piece, name, EffectPolarity.BUFF.value,
                         ctx=daowen_ctx, source_type="daowen", subtype="blood_limit_increase",
@@ -1871,20 +1878,15 @@ class DaowenEffectMixin:
                         if redemption:
                             result["effects"].append(redemption)
             elif target_effect_allowed(target):
-                # 不朽之躯（初拥之夜遗物）：血限无法增加，对该实体的增殖等血限增长一律归零
-                if self.state.side_has(target, "不朽之躯"):
-                    result["effects"].append({"type": "blood_limit_increase", "target": target.name,
-                                               "increase": 0, "blocked_by": "不朽之躯"})
-                else:
-                    increase = self._apply_blood_limit_change(
-                        target, calc["blood_limit_increase"], name, EffectPolarity.BUFF.value,
-                        ctx=daowen_ctx, source_type="daowen", subtype="blood_limit_increase",
-                        actor=caster, owner=caster, clamp_hp=False, lethal=False)["applied"]
-                    result["effects"].append({"type": "blood_limit_increase", "target": target.name,
-                                              "increase": increase})
-                    if increase:
-                        redemption = self.check_redemption(target)
-                        if redemption:
+                increase = self._apply_blood_limit_change(
+                    target, calc["blood_limit_increase"], name, EffectPolarity.BUFF.value,
+                    ctx=daowen_ctx, source_type="daowen", subtype="blood_limit_increase",
+                    actor=caster, owner=caster, clamp_hp=False, lethal=False)["applied"]
+                result["effects"].append({"type": "blood_limit_increase", "target": target.name,
+                                          "increase": increase})
+                if increase:
+                    redemption = self.check_redemption(target)
+                    if redemption:
                             result["effects"].append(redemption)
         # ---- 攻击面板修改 ----
         # 攻击面板（attack_boost/attack_fixed/attack_count_fixed 直写字段）已随
@@ -2519,9 +2521,15 @@ class DaowenEffectMixin:
                 result["effects"].append({"type": "merge_interrupted", "reason": "救赎目标已失效"})
             else:
                 survivor, merged_away = creations[0], creations[1:]
+                # 合体合并双方各自的上限与当前值：抑制中央同步，逐项显式相加。
+                survivor._limit_sync_suppressed = True
+                try:
+                    for other in merged_away:
+                        survivor.blood_limit += int(other.blood_limit)
+                        survivor.mana_limit += int(other.mana_limit)
+                finally:
+                    survivor._limit_sync_suppressed = False
                 for other in merged_away:
-                    survivor.blood_limit += int(other.blood_limit)
-                    survivor.mana_limit += int(other.mana_limit)
                     survivor.current_hp += int(other.current_hp)
                     survivor.current_mana += int(other.current_mana)
                     survivor.shield = int(getattr(survivor, "shield", 0)) + int(getattr(other, "shield", 0))
@@ -2586,8 +2594,13 @@ class DaowenEffectMixin:
                         "mana_limit": int(recipient.mana_limit),
                         "current_mana": int(recipient.current_mana),
                     }
-                recipient.blood_limit = int(corpse.blood_limit)
-                recipient.mana_limit = int(corpse.mana_limit)
+                # 借尸是绝对面板同步：抑制上限中央同步，当前值由下文绝对设定。
+                recipient._limit_sync_suppressed = True
+                try:
+                    recipient.blood_limit = int(corpse.blood_limit)
+                    recipient.mana_limit = int(corpse.mana_limit)
+                finally:
+                    recipient._limit_sync_suppressed = False
                 # 借尸是绝对面板同步，不按失血/法力获得或支付结算。
                 self._set_current_hp_without_loss_reactions(recipient, int(corpse.blood_limit))
                 recipient.current_mana = int(corpse.mana_limit)

@@ -198,11 +198,12 @@ class DaoWenAuditInventoryTests(unittest.TestCase):
         self.assertTrue(row['runtime'])
 
     def test_tampering_retains_target_selection_rule(self):
-        """2026-11-02：篡改移入通用正文，荒疫古城不再写它。"""
+        """2026-11-02：篡改移入通用正文，荒疫古城不再写它。第2批§1 后条文在全道纹索引。"""
         dungeon = (ROOT / '副本/荒疫古城.md').read_text(encoding='utf-8')
         self.assertNotIn('篡改X：支付', dungeon)
         rules = (ROOT / '规则正文.md').read_text(encoding='utf-8')
-        self.assertIn('篡改X：支付：生命3X。使[目标]接下来X次发动道纹时的目标由你选择。', rules)
+        index = (ROOT / '全道纹索引.md').read_text(encoding='utf-8')
+        self.assertIn('篡改X：支付：生命3X。使[目标]接下来X次发动道纹的目标由你选择。', index)
         # 节点组已取消（B6）：两条边在自由链反转边集中显式存在。
         self.assertIn('必中⇄飞行', rules)
         self.assertIn('压迫⇄篡改', rules)
@@ -269,7 +270,7 @@ class DaoWenAuditInventoryTests(unittest.TestCase):
         index = (ROOT / '全道纹索引.md').read_text(encoding='utf-8')
         self.assertNotIn('### 分裂\n', index)
         entry = index.split('### 呼唤\n', 1)[1].split('### ', 1)[0]
-        self.assertIn('呼唤 X：创造 X 个1/6造物为你而战。', entry)
+        self.assertIn('呼唤X：支付：法力X。创造 X 个1/6造物为你而战。', entry)
         # 2026-12-21：呼唤转为普通后天（原衍生池牌），索引保留「原母本参考」注记；
         # 运行时 is_derivative/parent_of/pool_of 只认动态自定义衍生。
         self.assertIn('分类：后天', entry)
@@ -304,11 +305,16 @@ class DaoWenAuditInventoryTests(unittest.TestCase):
         # 正文只留玩法边界与例子；判定指引（按语义判定、疑义处理）搬到《教案-涌现案例.md》附二。
         # 旧「允许/不允许」边界示例句已由持续状态二分与现行条文取代（2026-12-24 核对；
         # 验收闸门残词清理删除标题中的（L）标记）。
-        for phrase in ('持续状态二分', '层数类清单', '效果类清单',
+        # 第2批§1：通用公理短语留《通用规则》；逐状态规则句已搬入全道纹索引对应条目/注释。
+        for phrase in ('持续状态二分',
                        '需要自动时机触发的效果，由法术或遗物承载',
-                       '无法获得回复', '无法使用遗物',
-                       '只分摊资源类代价', '目标组彼此平分道纹效果'):
+                       '只分摊资源类代价'):
             self.assertIn(phrase, rules)
+        index = (ROOT / '全道纹索引.md').read_text(encoding='utf-8')
+        for phrase in ('无法获得回复', '无法使用遗物',
+                       '目标组彼此平分道纹效果', '格挡分批持有',
+                       '跳过、无目标行动和非选中伤害不扣次数', '敌方选中即扣次'):
+            self.assertIn(phrase, index)
         self.assertNotIn('在事件发生时改写结算的效果，不符合道纹定义', rules)
         self.assertNotIn('按规则语义而非写法判定', rules, '判定指引不该再写在正文里')
         lesson = (ROOT / '教案-涌现案例.md').read_text(encoding='utf-8')

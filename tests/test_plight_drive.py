@@ -64,17 +64,21 @@ def _plight_monster(name: str = "困境兽", hp_ratio: float = 0.29) -> Entity:
 
 
 def test_plight_evolution_first_borrows_player_daowen(tmp_path):
-    """困境+有票+预算足 → 进化：借玩家X最高的道纹，付异变5X，本场锁定。"""
+    """困境+有票+预算足 → 进化：随机借玩家3种未持有道纹（值抄目标），付异变5X。"""
     e = _engine(tmp_path)
     _full_ok(e)
     m = _plight_monster()
     _combat(e, [m], {"加害": 4, "自愈": 2})
+    before = set(m.dao_wen)
     telemetry: dict = {}
     _drive_plight_monsters(e, telemetry)
     assert m.is_alive, "进化的怪物不应离场"
-    assert "加害" in m.dao_wen, f"应借X最高的【加害】: {list(m.dao_wen)}"
-    assert m.dao_wen["加害"].x_value == 3, "异变预算充足（上限9），策略默认X=3"
-    assert m.mutation_count == 15, f"门票异变=5X=15，实际{m.mutation_count}"
+    borrowed = set(m.dao_wen) - before
+    assert len(borrowed) == 2, f"借用池仅2种，策略X=min(预算,池大小)=2: {borrowed}"
+    for name in borrowed:
+        assert name in e.state.player.dao_wen, "借用须来自轮回者持有"
+        assert m.dao_wen[name].x_value == e.state.player.dao_wen[name].x_value, "借用X应抄目标"
+    assert m.mutation_count == 10, f"门票异变=5X=10，实际{m.mutation_count}"
     assert telemetry["plight"]["evolve"] == 1
     assert id(m) in e.combat._monster_evolved
     # 每场限一次：再次驱动不得重复触发

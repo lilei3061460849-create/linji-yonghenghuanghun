@@ -138,9 +138,15 @@ def test_player_mingling_queues_interrupt_and_approve_writes_file(tmp_path):
                                     for ref, spells in opt.get("trigger_spell_options", {}).items()}},
                      }],
     })
-    assert r["result"]["player_dead"] is True
-    assert r.get("interrupt", {}).get("interrupt_type") == "死者之页"
-    draft = r["interrupt"]["context"]["draft"]
+    # 第2批§2乙：致死伤害使玩家归零挂起（延迟到下回始命零）；怪阶结算当刻不宣布死亡
+    assert r["result"]["player_dead"] is False
+    assert engine.state.player.current_hp == 0 and engine.state.player.is_alive
+    assert engine.execute_action("round_end", {})["success"]
+    sr = engine.execute_action("round_start", {})
+    assert sr["success"], sr
+    assert engine.state.player.is_alive is False
+    assert sr.get("interrupt", {}).get("interrupt_type") == "死者之页"
+    draft = sr["interrupt"]["context"]["draft"]
     # 2026-10-25：草稿只有生平（含死因），遗言要本人自己写，引擎不代编
     assert draft.get("life"), f"草稿必须带自动生平：{draft}"
     assert "text" not in draft, f"草稿不得替本人编遗言：{draft}"

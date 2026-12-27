@@ -33,7 +33,7 @@ from engine.combat import CombatEngine
 from engine.dice import DiceEngine
 
 # 覆盖阈值（与combat.py一致）
-bs.TUNING.update({"PROLIF_THRESHOLD":1.0,"DEBT_THRESHOLD":10})
+bs.TUNING.update({"PROLIF_THRESHOLD":1.0})
 
 # ===== 可调设计参数（扫参用） =====
 PARAMS = {
@@ -220,7 +220,6 @@ def run_multi_battle(player, monster_defs, rng):
     state.enemies = monsters
     combat = CombatEngine(state, DiceEngine())
     combat.PROLIFERATION_THRESHOLD = bs.TUNING["PROLIF_THRESHOLD"]
-    combat.DEBT_THRESHOLD = bs.TUNING["DEBT_THRESHOLD"]
     for m in monsters:
         combat.init_monster_attribute_points(m)
     combat.reset_monster_activation()  # 进化记录按战斗重置（裁定②接线）

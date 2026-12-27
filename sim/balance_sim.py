@@ -20,7 +20,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # ===== 占位阈值（与 combat.py 保持一致，供调参覆盖） =====
 TUNING = {
     "PROLIF_THRESHOLD": 1.0,   # 癌变：累计恢复 ≥ 血限×N
-    "DEBT_THRESHOLD": 10,      # 还债：负债 ≤ -N
     "SCULPTURE_DAMAGE": 15,
     "SCULPTURE_SHIELD": 20,
 }
@@ -461,7 +460,6 @@ def run_battle(md, policy, rng, player_dw=None):
     state.enemies.append(monster)
     combat = CombatEngine(state, DiceEngine())
     combat.PROLIFERATION_THRESHOLD = TUNING["PROLIF_THRESHOLD"]
-    combat.DEBT_THRESHOLD = TUNING["DEBT_THRESHOLD"]
     combat.SCULPTURE_DAMAGE = TUNING["SCULPTURE_DAMAGE"]
     combat.SCULPTURE_SHIELD = TUNING["SCULPTURE_SHIELD"]
     combat.init_monster_attribute_points(monster)

@@ -88,8 +88,8 @@ def test_shouyedeng_mana_enables_reaction_spell(tmp_path):
     e = _engine(tmp_path)
     e.state.relics.append(Relic(name="守夜灯", effect="", tags=[]))
     p = e.state.player
+    p.mana_limit = 20  # 第三批§2同步口径：先设上限再设当前值，避免上限同步抬高当前值
     p.current_mana = 0
-    p.mana_limit = 20
     e.state.current_round = 10  # 世界第10回合，每次经历回合授予10点法力
     assert _grant_round_increase(e, p)["gained"] == 10
     assert p.current_mana == 10
@@ -112,8 +112,8 @@ def test_shouyedeng_mana_persists_after_monster_phase(tmp_path):
     e = _engine(tmp_path)
     e.state.relics.append(Relic(name="守夜灯", effect="", tags=[]))
     p = e.state.player
+    p.mana_limit = 20  # 第三批§2同步口径：先设上限再设当前值，避免上限同步抬高当前值
     p.current_mana = 0
-    p.mana_limit = 20
     e.state.current_round = 10
     _grant_round_increase(e, p)  # 第10回合＝10点法力
     assert p.current_mana == 10
@@ -132,8 +132,8 @@ def test_shouyedeng_grants_for_each_experienced_round(tmp_path):
     e = _engine(tmp_path)
     e.state.relics.append(Relic(name="守夜灯", effect="", tags=[]))
     p = e.state.player
+    p.mana_limit = 20  # 第三批§2同步口径：先设上限再设当前值，避免上限同步抬高当前值
     p.current_mana = 0
-    p.mana_limit = 20
     e.state.current_round = 10
     first = _grant_round_increase(e, p)
     assert first["gained"] == 10
@@ -154,8 +154,8 @@ def test_insufficient_real_mana_downgrades_x_at_runtime(tmp_path):
     e = _engine(tmp_path)
     e.state.relics.append(Relic(name="守夜灯", effect="", tags=[]))
     p = e.state.player
+    p.mana_limit = 4  # 第三批§2同步口径：先设上限再设当前值，避免上限同步抬高当前值
     p.current_mana = 0
-    p.mana_limit = 4
     e.state.current_round = 2
     _grant_round_increase(e, p)  # 第2回合授予2；自动反应挑可支付上限 X=2
     prepared, choice = _monster_phase_submit(e, hit_damages=(3, 0))

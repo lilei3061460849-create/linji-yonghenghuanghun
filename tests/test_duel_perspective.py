@@ -252,7 +252,8 @@ def test_death_and_retreat_are_observable(tmp_path):
                      actor_side="player_side", actor_name="挑战者甲", result=r,
                      target_side="opponent_side", target_name="守擂乙")
     text = "\n".join(DP.render_report(entries))
-    assert "命零" in text
+    # 第2批§2乙：当回只归零、命零延迟下回始；展示同步为「归零」
+    assert "归零" in text
 
 
 # ---------------------------------------------------------------------------

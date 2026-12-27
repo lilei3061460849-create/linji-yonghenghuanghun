@@ -69,6 +69,8 @@ def test_daowen_registry_every_daowen_has_positive_cost_channel():
     # 2026-12-21：封印→穿梭、逃离→传送；新增普通后天【格挡】与先天【看破】（不写回历史审查清单 rows）。
     expected.discard("封印")
     expected.discard("逃离")
+    # 第2批§5甲：删除【虚耗】（运行时注册表已移除），历史审查清单保留。
+    expected.discard("虚耗")
     expected.update({"穿梭", "传送", "铸盾", "看破"})
     assert set(DaoWenEngine._registry) == expected  # 比较确切名称，不以旧数量40冒充覆盖
     # 删除/遗物化边界必须是硬约束，防止后续注册时意外复活旧道纹。
@@ -89,7 +91,7 @@ def test_daowen_registry_every_daowen_has_positive_cost_channel():
         assert not calc.get("pending_ruling_text"), f"{name}仍挂占位标记"
         amounts = [(k, calc[k]) for k in COST_AMOUNT_KEYS if k in calc]
         if name == "呼唤":
-            assert not amounts and calc["summon_creations"]
+            assert calc.get("cost") == 1 and calc["summon_creations"]  # 法力X（Q04）
             continue
         if name in ACTION_COST_DAOWEN:
             # 出手型道纹（【聚能】）的代价是行动预算，不是任何一种资源：
@@ -173,7 +175,7 @@ def test_consume_dedicated_and_generic_cost_no_action_and_decrement():
     assert engine.execute_action("use_relic", {"name": "假钞贴"})["success"]
     assert jia.current_uses == 1 and engine.state.fake_attribute_points == 20
     # B3：每次主动使用占 1 手；本用例连用两件，交回己方回合并重置预算后第二件照常结算。
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     engine.state.player.actions_used_this_round = 0
     engine.state.combat_subphase = "player_actions"
     assert engine.execute_action("use_relic", {"name": "无限肉块"})["success"]
@@ -252,10 +254,11 @@ def test_pool_relic_text_snapshot():
     """
     defs = GameEngine.RELIC_DEFS
     names = [n for n, _ in defs]
+    # 第2批Q20/Q23：疯狂遗物改名狂热、逆命筹入池，池共27件。
     expected={"缓厄沙漏","叠鳞甲","血誓戒","同魂笔","回锋刀","避风铃","守夜灯","无所求","忘忧香",
         "承露盏","千荆甲","癫狂之脑","活血衣","增生药剂","灾厄轮盘","逆血龙鳞","蚀命刻尺",
         "噬伤血囊","倍速齿轮","沉重枷锁","寂灭面具","衰变沙漏","蚀界残钟",
-        "窥隙法匣","共生血囊","疯狂"}
+        "窥隙法匣","共生血囊","狂热","逆命筹"}
     assert set(names)==expected and len(names)==len(expected)
     # 2026-10-25：引擎早有实现的【共生血囊】补登记；【煌妖幡】（旧名万魂幡）归法器并退出本池。
     assert "共生血囊" in names and "万魂幡" not in names

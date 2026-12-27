@@ -51,7 +51,7 @@ def test_zhiren_option1_grant_relic_and_costs():
 
 
 def test_zhiren_option2_grants_attribute_points_without_retired_dodge_modifier():
-    """抢撒殡钱只支付法限并获属性点，不再附带已废止的闪避限制。"""
+    """抢撒殡钱只付法限代价并获属性点，不再附带已废止的闪避限制。"""
     e = _engine("zh2")
     player = e.state.player
     mana_limit, attribute_points = player.mana_limit, e.state.attribute_points

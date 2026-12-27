@@ -271,7 +271,7 @@ def run(seed: int, name: str, slots: str, out_path: str):
                     return False
                 # 战斗层入口不走 execute_action：手动补记出手并换边
                 p.actions_used_this_round += 1
-                e._advance_duel_turn()
+                e._advance_turn_side()
                 duel_log.append({
                     "action": "challenger_combat_resolve_attack",
                     "target": target.name, "hit_count": len(hits),

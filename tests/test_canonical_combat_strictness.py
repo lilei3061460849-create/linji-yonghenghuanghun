@@ -129,7 +129,7 @@ def test_step3_no_speed_based_dodge_exception(tmp_path):
 # ==================== 4. 千荆甲受到伤害前反噬测试（2026-10-03 承接原【爆裂】） ====================
 
 def test_step4_qianjingjia_reflects_before_damage(tmp_path):
-    """正常路径：千荆甲在受到攻击伤害前扣除攻击者生命；若攻击者因此命零，伤害不落地"""
+    """正常路径：千荆甲在受到攻击伤害前扣除攻击者生命；攻击者归零按延迟口径挂起，本次伤害仍落地"""
     e = _setup_engine(tmp_path)
     p = e.state.player
     enemy = Entity(name="脆皮怪", blood_limit=15, current_hp=15,  entity_type="怪物")
@@ -137,13 +137,15 @@ def test_step4_qianjingjia_reflects_before_damage(tmp_path):
     p.shield = 10
     hp_before = p.current_hp
 
-    # 脆皮怪对玩家造成20点攻击伤害：受到伤害前反噬20点生命 -> 脆皮怪当前生命归零[命零]，攻击取消
+    # 脆皮怪对玩家造成20点攻击伤害：受到伤害前反噬20点生命 -> 脆皮怪归零（延迟命零），伤害落地
     dmg_res = e.combat._apply_hostile_damage(p, 20, "普通", enemy, ctx={
         "timing": "monster_action", "source": "普通攻击", "source_type": "attack",
         "actor": enemy, "target": p, "mechanic": "damage", "subtype": "attack",
         "amount": 20, "tags": {"attack"}})
-    assert enemy.current_hp <= 0 or not enemy.is_alive
-    assert p.current_hp == hp_before, "攻击者在造成伤害前命零，落地伤害取消"
+    # 第2批§2乙：千荆甲反噬的失血是普通失血，攻击者归零后延迟到下回始才命零，
+    # 本次攻击伤害照常落地（10点盾全吸收后余10点落地）；攻击者停在0血挂起。
+    assert enemy.current_hp == 0 and enemy.is_alive, "攻击者归零延迟：停0存活待下回始结算"
+    assert p.current_hp == hp_before - 10, "归零延迟期间伤害照常落地"
 
 
 # ==================== 5. 伤害重定向与濒死拦截测试 ====================

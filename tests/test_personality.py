@@ -197,7 +197,8 @@ def test_death_removes_traits_via_unified_pipeline(tmp_path):
 
     detail = monster.take_damage(30, "普通")
     assert detail["died"] is True
-    assert combat._check_hp_zero_death(monster) is True   # 统一死亡入口
+    # 手动已定死亡走条目即时判定（第2批§2乙；测统一管线本身）
+    assert combat._check_hp_zero_death(monster, bypass_hp_floor=True) is True   # 统一死亡入口
     assert rid not in state.personality_traits, "命零必须自动清除该实例的性格数据"
     # 幂等：重复通知不炸、不误删别人
     assert combat._check_hp_zero_death(monster) is False
@@ -213,7 +214,7 @@ def test_gameengine_death_flow_clears_personality(tmp_path):
     engine.update_personality(engine.state.player, "resource_view", +1, evidence="全程只捡必需品")
 
     friend.take_damage(99, "代价")
-    assert engine.combat._check_hp_zero_death(friend) is True
+    assert engine.combat._check_hp_zero_death(friend, bypass_hp_floor=True) is True  # 手动已定死亡即时判定（§2乙）
     assert friend.runtime_id not in engine.state.personality_traits
     assert engine.state.player.runtime_id in engine.state.personality_traits, "不得波及其他角色"
 
@@ -229,7 +230,7 @@ def test_dead_character_unreachable_by_ai(tmp_path):
     engine.format_personality_for_ai(friend)  # 活着时可读
 
     friend.take_damage(99, "代价")
-    engine.combat._check_hp_zero_death(friend)
+    engine.combat._check_hp_zero_death(friend, bypass_hp_floor=True)  # 手动已定死亡即时判定（§2乙）
 
     for ref in (friend, friend.runtime_id, "白原"):
         assert engine.get_personality(ref) == {"success": False,

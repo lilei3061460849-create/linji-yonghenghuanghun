@@ -3,7 +3,7 @@
 口径：原原始怪物道纹【疯狂】退出道纹体系，改为通用遗物——
 「所有角色每回合出手次数+1」。判定走全场遗物查询，不再挂状态。
 
-- 正常：任一场上角色持有【疯狂】，双方每人每回合出手 +1。
+- 正常：任一场上角色持有【狂热】（旧名【疯狂】遗物，Q20改名），双方每人每回合出手 +1。
 - 边界：没有该遗物时无加成；同一件只加一次（多人持有不叠加）；
   遗物被停用（enabled=False）时不生效。
 - 错误：遗物化后它不再是可发动道纹，道纹注册表里查不到，提交发动必须被拒。
@@ -43,14 +43,14 @@ def _monster(engine, name="疯狂怪", hp=100):
     return m
 
 
-def _hold(engine, entity, name="疯狂", enabled=True):
+def _hold(engine, entity, name="狂热", enabled=True):
     """玩家侧遗物挂 state.relics（归属查询读那里），其余角色挂自身 relics。"""
     target = engine.state.relics if entity.entity_type == "轮回者" else entity.relics
     target.append(Relic(name=name, effect="所有角色每回合出手次数+1", enabled=enabled))
 
 
 def test_normal_relic_boosts_every_character():
-    """正常：玩家持有【疯狂】，双方出手预算都 +1。"""
+    """正常：玩家持有【狂热】，双方出手预算都 +1。"""
     engine = _engine("normal")
     player = engine.state.player
     monster = _monster(engine)

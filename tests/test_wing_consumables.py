@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine  # noqa: E402
 from engine.consumables import make_wing_item  # noqa: E402
 from engine.models import Entity  # noqa: E402
+from tests.attack_support import deal_damage  # noqa: E402
 from tests.setup_support import begin_round, finish_initial_daowen  # noqa: E402
 
 
@@ -66,7 +67,7 @@ def test_blood_wing_lifesteal_heals_equal_to_damage_dealt(tmp_path):
     assert player.has_status("噬血")
     target = _enemy(e)
     before = player.current_hp
-    result = e.combat.resolve_attack(player, target, allocated_damage=5)
+    result = deal_damage(e.combat, player, target, 5)
     assert result["damage_dealt"] > 0
     assert player.current_hp == before + result["damage_dealt"]
 
@@ -78,7 +79,7 @@ def test_blood_wing_lifesteal_boundary_inactive_without_mode(tmp_path):
     player.current_hp = 30
     target = _enemy(e)
     before = player.current_hp
-    e.combat.resolve_attack(player, target)
+    deal_damage(e.combat, player, target, 5)
     assert player.current_hp == before
     assert not player.has_status("噬血")
 
@@ -161,16 +162,6 @@ def test_wing_flee_mode_leaves_battle_without_action_cost(tmp_path, name):
     assert player.actions_used_this_round == actions_before, "消耗品不占出手"
 
 
-@pytest.mark.parametrize("name", ["血翼", "烬翼"])
-def test_wing_flee_blocked_in_final_duel_and_keeps_durability(tmp_path, name):
-    """边界：最终死斗不能逃，且失败不扣耐久。"""
-    e = _in_battle(tmp_path)
-    e.state.in_final_duel = True
-    before = _wing(e, name).current_uses
-    r = e.execute_action("use_relic", {"name": name, "mode": "flee"})
-    assert r["success"] is False
-    assert _wing(e, name).current_uses == before
-
 
 # ==================== 错误输入 ====================
 
@@ -225,12 +216,12 @@ def test_ember_wing_recharges_on_monster_death(tmp_path):
     wing.current_uses = 2
     monster = _enemy(e, name="死亡靶", hp=20)
     monster.current_hp = 0
-    e.combat._check_hp_zero_death(monster, None)
+    e.combat._check_hp_zero_death(monster, None, bypass_hp_floor=True)  # 手动已定死亡（§2乙）
     assert wing.current_uses == 3
     wing.current_uses = wing.max_uses
     monster2 = _enemy(e, name="死亡靶二", hp=20)
     monster2.current_hp = 0
-    e.combat._check_hp_zero_death(monster2, None)
+    e.combat._check_hp_zero_death(monster2, None, bypass_hp_floor=True)  # 手动已定死亡（§2乙）
     assert wing.current_uses == wing.max_uses
 
 
@@ -244,7 +235,8 @@ def test_lifesteal_heal_counts_toward_cancer_threshold(tmp_path):
     e.execute_action("use_relic", {"name": "血翼", "mode": "lifesteal"})
     before = player.total_healed
     target = _enemy(e)
-    dealt = e.combat.resolve_attack(player, target)["damage_dealt"]
+    dealt = deal_damage(e.combat, player, target, 5)["damage_dealt"]
+    assert dealt == 5
     assert player.total_healed == before + dealt
 
 

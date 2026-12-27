@@ -156,7 +156,7 @@ def fight(engine: GameEngine, encounter_id: str, timeline: list[dict[str, Any]],
             continue
         if engine.state.phase != "in_combat":
             break
-        if engine.state.duel_turn == "player_side":
+        if engine.state.turn_side == "player_side":
             acted = player_ai.take_action()
             if acted is not None:
                 timeline.append({"type": "player_daowen", "battle": engine.state.current_battle,

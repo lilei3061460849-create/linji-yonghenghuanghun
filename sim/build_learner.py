@@ -327,13 +327,9 @@ def _drive_plight_monsters(engine, telemetry: dict = None) -> None:
         limit = opt.get("max_x_by_mutation", 0)
         max_x = 3 if limit is None else int(limit)
         if borrowable and max_x >= 1:
-            player = engine.state.player
-            pick = max(borrowable,
-                       key=lambda d: (player.dao_wen[d].x_value
-                                      if player is not None and d in player.dao_wen else 0, d))
             res = engine.execute_action("declare_evolution", {
-                "monster": monster.name, "daowen": pick,
-                "x": max(1, min(max_x, 3))})
+                "monster": monster.name,
+                "x": max(1, min(max_x, 3, len(borrowable)))})
             key = "evolve" if res.get("success") else "evolve_failed"
             if stats is not None:
                 stats[key] = stats.get(key, 0) + 1
@@ -355,7 +351,7 @@ def _resolve_monster_turn(engine):
     # 若轮回者一侧本回合已经交过优先权（`_ended_turn_sides` 已有记录），再【跳过】
     # 会被引擎按「所在阵营已结束本回合」拒绝——这一步只在还没交权时才做。
     if (engine.combat._combat_entity_refs().get("player:0") is not None
-            and engine.state.duel_turn != "opponent_side"
+            and engine.state.turn_side != "opponent_side"
             and engine.state.player is not None and engine.state.player.is_alive
             and "player_side" not in engine.combat._ended_turn_sides
             and engine.state.combat_subphase not in ("await_round_end", "await_round_start")):

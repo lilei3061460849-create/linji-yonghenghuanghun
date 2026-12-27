@@ -60,6 +60,7 @@ def test_cross_engine_load_rebinds_observer_and_event_mechanisms_fire(tmp_path):
 
     # 命零 → 焦黑发丝（ENTITY_DIED 事件机制）必须触发（批次二：获得法力2）
     e2.combat._apply_hostile_damage(m2, 60, source=p2)
+    e2.combat.round_start()  # 第2批§2乙：普通归零延迟一拍（发丝随之生效）
     assert m2.is_alive is False
     assert p2.current_mana == mana_before + 2, "跨进程读档后焦黑发丝必须生效"
 
@@ -162,6 +163,7 @@ def test_cross_engine_load_continue_battle_full_round(tmp_path):
     # 击杀 -> 焦黑发丝（ENTITY_DIED 事件机制）：按当前 hp 补足致死伤害
     kill_dmg = m2.current_hp + 10
     e2.combat._apply_hostile_damage(m2, kill_dmg, source=p2)
+    e2.combat.round_start()  # 第2批§2乙：延迟一拍（发丝随之生效）
     assert m2.is_alive is False
     assert p2.current_mana == mana_before2 + 2, "读档后焦黑发丝必须继续生效"
 

@@ -706,7 +706,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             if action_type in self._PRIORITY_GATED_ACTIONS:
                 actor = self._bound_action_actor(action_type, params)
                 if actor is not None:
-                    priority_error = self._check_duel_turn_or_error(actor)
+                    priority_error = self._check_turn_side_or_error(actor)
                     if priority_error:
                         return priority_error
 
@@ -894,7 +894,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     activity_before = battlefield_fingerprint(self, exclude_mediocrity=True)
         nested_action = getattr(self, "_nested_action_count", 0) > 0
         side_capacity_before = {
-            side: self._duel_side_can_act(side)
+            side: self._turn_side_can_act(side)
             for side in ("player_side", "opponent_side")
         } if not nested_action else {}
         try:
@@ -940,7 +940,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                         and not self.combat._spell_stack):
                     if action_spent:
                         self.combat._priority_passes = 0
-                        self._advance_duel_turn()
+                        self._advance_turn_side()
                 if result.get("success"):
                     side_logs = self._settle_side_turn_end_spells(side_capacity_before, params)
                     if side_logs:
@@ -1462,32 +1462,36 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             ("猩红尖牙", "获得该法器，并立刻强制触发特殊事件\"初拥之夜\""),
         ],
         "罪孽都市": [
-            ("黑金名片", "[战始]，可使场上所有敌方[目标][血限]减半后，付出等量[属性点]（允许负债，负债≤50）"),
+            ("黑金名片", "[战始]，可使场上所有敌方[目标][血限]减半后，付出等量[属性点]（允许负债，上限⌈血限÷6+法限×2⌉）"),
             ("罪业金库", "[回始]，可消耗X点[属性点]，获得2X点格挡（X≤2%当前属性点）"),
             ("教父左轮", "对[目标]造成30%自身[血限]×本场使用次数的伤害（每场6发，[战始]自动回满）"),
         ],
         "龙心谷": [
             ("共心环", "[战始]，选择自身拥有的一枚【××龙心】；本场战斗中，自身、[朋友]与[员工]均可消耗该龙心耐久，抵消同类型代价"),
-            ("负岳碑", "当任意[朋友]或[员工]即将命零时，可以支付血限10，抵消本次伤害"),
+            ("负岳碑", "当任意[朋友]或[员工]即将归零时，可以支付属性点2，抵消本次伤害"),
             ("真龙之心", "你每实际支付1点数值型【代价】记1点代价累积；每满12点，获得1件未持有的龙族遗物"),
+        ],
+        # 第2批Q16：乱葬岗「亡者的执念」终音法器（原 DRAFT_ARTIFACTS 草案转正）。
+        "乱葬岗": [
+            ("染血嫁衣", "生命归零时化身嫁衣鬼：超出致死之伤记为D，D=0则直接死亡；D>0取最近的平方数得X，发动一次【阴阳X】，回复等同实际造成的伤害。回复后生命>0变回人形，否则直接死亡。无次数上限，无代价；直接死亡不触发。"),
+            ("煌妖幡", "持有时可在乱葬岗以外发动造生，并可收纳最多6只由你创造的妖怪"),
         ],
     }
 
-    # 初拥之夜8选1（1~7限选1次，8号可重复保留触发权）；血影选项删除，后续编号顺延。
-    # 选项3【血翼】为消耗品（耐久3/3），选择历史单独记录，不依赖持有状态。
+    # 初拥之夜7选1（1~6限选1次，7号可重复保留触发权）。
+    # 选项2【血翼】为消耗品（耐久3/3），选择历史单独记录，不依赖持有状态。
     FIRST_EMBRACE_OPTIONS = {
         1: ("血族血脉", "[回终]若本回合造成伤害则获得等量[回复]，否则支付生命20"),
-        2: ("不朽之躯", "当前[血限]减半；免疫血限支付；[血限]无法增加"),
-        3: ("血翼", "消耗品（耐久3/3）：主动使用后获得【飞行】持续1回合；你每累计失去100%[血限]的生命，耐久+1"),
-        4: ("血族尖牙", "代价：血限20，使生命低于自身的一个[目标]转化为听命于你的赤族（诅咒：[回终]赤族支付生命20）"),
-        5: ("真理", "专属道纹：冷却2场；提出X句陈述，要求[目标]逐句言明真理，任一句被DM判定为说谎则目标立即命零；真伪由DM逐句裁定"),
-        6: ("寒冰法力", "对[目标]每累计施加10法力，使其本回合出手次数-1"),
-        7: ("血食", "可使一名听命于你的赤族[命零]，自身获得等同于该赤族当前生命的[回复]"),
-        8: ("封存血脉", "保留触发权，随时再次触发初拥之夜"),
+        2: ("血翼", "消耗品（耐久3/3）：主动使用后获得【飞行】持续1回合；你每累计失去100%[血限]的生命，耐久+1"),
+        3: ("血族尖牙", "代价：属性点4，使生命低于自身的一个[目标]转化为听命于你的赤族（诅咒：[回终]赤族支付生命20）"),
+        4: ("真理", "专属道纹：冷却2场；提出X句陈述，要求[目标]逐句言明真理，任一句被DM判定为说谎则目标立即命零；真伪由DM逐句裁定"),
+        5: ("寒冰法力", "对[目标]每累计施加10法力，使其本回合出手次数-1"),
+        6: ("血食", "可使一名听命于你的赤族[命零]，自身获得等同于该赤族当前生命的[回复]"),
+        7: ("封存血脉", "保留触发权，随时再次触发初拥之夜"),
     }
-    # 选项 → 发放的消耗品（不占遗物位）：选项3 授予【血翼】。
-    FIRST_EMBRACE_CONSUMABLES = {3: WING_BLOOD}
-    FIRST_EMBRACE_RETAIN_CHOICE = 8
+    # 选项 → 发放的消耗品（不占遗物位）：选项2 授予【血翼】。
+    FIRST_EMBRACE_CONSUMABLES = {2: WING_BLOOD}
+    FIRST_EMBRACE_RETAIN_CHOICE = 7
 
     # 遗物池定义（27件；【发现】只列候选，效果在对应触发时点应用）
     # 【买路财】改制为轮回者【逃跑】行动，【三相残韵盘】删除
@@ -1497,22 +1501,22 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         ("叠鳞甲", "你受到的所有伤害-1，最低为0。"),
         ("血誓戒", "[回始]首次主动支付生命时，获得等同于本次实际支付生命的格挡；若支付后生命≤30%，改为获得等量生命"),
         ("同魂笔", "当你对[目标]发动残韵时，可以选择另一个[目标]，使其拥有的一种道纹受到同种残韵影响。"),
-        ("回锋刀", "每当你的当前法力发生实际变化时（增加或减少均算），对[目标]造成5点伤害；[回始]，对[目标]造成3×（你的[法限]-你的当前法力）的伤害。"),
+        ("回锋刀", "每当你的当前法力发生实际变化时（增加或减少均算），对[目标]以阴阳2造成伤害；[回始]，对[目标]造成3×（你的[法限]-你的当前法力）的伤害。"),
         ("避风铃", "每次成功抵消伤害后获得3格挡；当前法力归零时获得15格挡"),
         ("守夜灯", "[回增]，你获得等同于增加后当前回合数的法力。"),
         ("无所求", "每当你在事件中选择「拒绝」类选项，永久获得1点属性点。"),
         ("忘忧香", "你受到溢出的回复时将其转化为等量格挡"),
         ("承露盏", "每累计失去10点生命，获得1点法力。本场累计，余数滚存，[战始]归零。"),
         # 2026-10-03 新增 5 件（承接被删道纹，全部加入通用遗物池）：
-        ("千荆甲", "你受到攻击伤害（指攻击行动所造成的伤害）前，攻击者失去等量生命。"),
+        ("千荆甲", "别人对你造成伤害前，攻击者失去等量生命。"),
         
-        ("癫狂之脑", "你每回合的出手次数+1，受到的攻击伤害翻倍"),
-        ("活血衣", "你受到攻击造成的伤害后，恢复等同其一半的生命"),
+        ("癫狂之脑", "你每回合的出手次数+1，受到的伤害翻倍"),
+        ("活血衣", "你受到伤害后，恢复等同其一半的生命"),
         ("增生药剂", "你每次对自己造成伤害后，恢复10生命"),
         ("灾厄轮盘", "[回始]从场上存活角色（包括你）中随机选一名，使其失去30%当前生命"),
         # 2026-10-14：已裁定遗物化的道纹，统一加入通用遗物池。
         ("逆血龙鳞", "本回合你每失去1点生命，造成的伤害+1"),
-        ("蚀命刻尺", "任意角色每次失去生命时，使其支付血限1"),
+        ("蚀命刻尺", "任意角色每次受伤时，其[血限]-1"),
         ("噬伤血囊", "任意角色受到伤害时，你回复该次实际伤害的20%"),
         ("倍速齿轮", "你获得法力时，实际获得的法力翻倍"),
         ("沉重枷锁", "当你选择跳过时，本场战斗中曾以你为目标的敌方角色出手-1。"),
@@ -1524,14 +1528,20 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         ("共生血囊", "由你创造的造物造成伤害时，造物按目标实际减少的生命回复；"
                      "超出造物生命上限的回复量改为回复创造者"),
         # 两条旧怪物道纹遗物化，进通用遗物池。
-        ("疯狂", "所有角色每回合出手次数+1"),
+        ("狂热", "所有角色每回合出手次数+1"),
+        # 第2批Q23：逆命筹入通用遗物池（耐久1，由 _init_relic_pool 赋）。
+        ("逆命筹", "使用后使下一次随机结算额外投掷一次，并以第二次结果为准。"),
     ]
 
     def _init_relic_pool(self):
         """每局仅初始化一次，池耗尽后不得重新生成重复遗物。"""
         if self.state.relic_pool_initialized:
             return
-        self.state.relics_pool = [Relic(name=n, effect=e) for n, e in self.RELIC_DEFS]
+        # 逆命筹是主动使用型、耐久1（Q23），不在 PASSIVE_DURABILITY 表内，池内直赋。
+        self.state.relics_pool = [
+            Relic(name=n, effect=e,
+                  **({"current_uses": 1, "max_uses": 1} if n == "逆命筹" else {}))
+            for n, e in self.RELIC_DEFS]
         self.state.relic_pool_initialized = True
 
     def _initialize_merchant_inventory(self):
@@ -2059,21 +2069,21 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
     # ==================== 最终死斗·交替出手校验 ====================
 
-    def _check_duel_turn_or_error(self, actor: "Entity") -> Optional[dict]:
-        """死斗中(state.in_final_duel)，出手方必须与state.duel_turn一致，否则拒绝；非死斗时直接放行"""
+    def _check_turn_side_or_error(self, actor: "Entity") -> Optional[dict]:
+        """死斗中(state.in_final_duel)，出手方必须与state.turn_side一致，否则拒绝；非死斗时直接放行"""
         if self.state.phase != GamePhase.IN_COMBAT.value:
             return None
-        if not self.state.duel_turn:
-            self.state.duel_turn = "player_side"
+        if not self.state.turn_side:
+            self.state.turn_side = "player_side"
         actor_side = "player_side" if actor in self.state.get_all_player_side() else "opponent_side"
         if actor_side in self.combat._ended_turn_sides:
             return {"success": False,
                     "error": f"{actor.name}所在阵营已结束本回合，不能再开始新的主动行动"}
-        if actor_side != self.state.duel_turn:
+        if actor_side != self.state.turn_side:
             scope = ("施法空档" if self.combat._spell_stack else
                      "死斗交替出手" if self.state.in_final_duel else "交替出手")
             return {"success": False,
-                    "error": f"{scope}：当前轮到{self.state.duel_turn}，{actor.name}({actor_side})不能行动"}
+                    "error": f"{scope}：当前轮到{self.state.turn_side}，{actor.name}({actor_side})不能行动"}
         return None
 
     def _has_spell_action_option(self, entity: "Entity") -> bool:
@@ -2083,7 +2093,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     def _entity_can_take_active_action(self, entity: "Entity") -> bool:
         return self.combat.entity_can_take_active_action(entity)
 
-    def _duel_side_can_act(self, side: str) -> bool:
+    def _turn_side_can_act(self, side: str) -> bool:
         """该侧是否还有未用完的出手预算；唯一事实源在 CombatEngine。"""
         return self.combat.side_can_act(side)
 
@@ -2095,7 +2105,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         logs = {}
         for side, trigger in (("player_side", TriggerTiming.SELF_TURN_END.value),
                               ("opponent_side", TriggerTiming.ENEMY_ROUND_END.value)):
-            if capacity_before.get(side) and not self._duel_side_can_act(side):
+            if capacity_before.get(side) and not self._turn_side_can_act(side):
                 logs[side] = self._resolve_global_trigger_spells_for_action(trigger, params)
         return logs
 
@@ -2105,15 +2115,15 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         自动无行动时的跳过与显式 skip/rest 共用这一入口；同一回合同一阵营只
         结转一次，避免重复保存已经保留过的出手。
         """
-        current = self.state.duel_turn or "player_side"
+        current = self.state.turn_side or "player_side"
         if current not in self.combat._ended_turn_sides:
             self.combat.save_skipped_action_carry(current)
         self.combat._ended_turn_sides.add(current)
         self.combat._priority_passes = 0
         other = "opponent_side" if current == "player_side" else "player_side"
-        self.state.duel_turn = other
-        if (not self._duel_side_can_act("player_side")
-                and not self._duel_side_can_act("opponent_side")):
+        self.state.turn_side = other
+        if (not self._turn_side_can_act("player_side")
+                and not self._turn_side_can_act("opponent_side")):
             self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
         else:
             self.state.combat_subphase = CombatSubphase.PLAYER_ACTIONS.value
@@ -2127,17 +2137,17 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """
         if self.state.phase != GamePhase.IN_COMBAT.value:
             return
-        current = self.state.duel_turn or "player_side"
+        current = self.state.turn_side or "player_side"
         other = "opponent_side" if current == "player_side" else "player_side"
-        if not self._duel_side_can_act(current) and self._duel_side_can_act(other):
-            self.state.duel_turn = other
-        elif (not self._duel_side_can_act(current) and not self._duel_side_can_act(other)
+        if not self._turn_side_can_act(current) and self._turn_side_can_act(other):
+            self.state.turn_side = other
+        elif (not self._turn_side_can_act(current) and not self._turn_side_can_act(other)
                 and self.state.combat_subphase == CombatSubphase.PLAYER_ACTIONS.value):
             # 双方都拿不出可出手的人（例如轮回者被【封印】暂离、敌人又被限制了行动）：
             # 没有任何一方能持有优先权，本回合直接进入回终。
             self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
 
-    def _advance_duel_turn(self):
+    def _advance_turn_side(self):
         """一次出手后：对方还有余手则换边；否则本侧连动，余手不作废。
 
         对称性修复：原实现只对挑战者侧生效——挑战者每次出手后换边，
@@ -2145,14 +2155,14 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         （镜像12/12全胜暴露）。修复后守擂侧同样遵守本换边：守擂每步只结算
         1个actor（见 resolve_monster_phase 死斗部分提交），双方逐出手交替，
         任一侧余手耗尽则另一方连动。"""
-        other = "opponent_side" if self.state.duel_turn == "player_side" else "player_side"
-        if self._duel_side_can_act(other):
-            self.state.duel_turn = other
-        elif not self._duel_side_can_act(self.state.duel_turn):
+        other = "opponent_side" if self.state.turn_side == "player_side" else "player_side"
+        if self._turn_side_can_act(other):
+            self.state.turn_side = other
+        elif not self._turn_side_can_act(self.state.turn_side):
             # 当前侧也已无可用出手时仍保留当前侧标记；回终由统一子阶段门禁负责。
-            self.state.duel_turn = other
-        if (not self._duel_side_can_act("player_side")
-                and not self._duel_side_can_act("opponent_side")):
+            self.state.turn_side = other
+        if (not self._turn_side_can_act("player_side")
+                and not self._turn_side_can_act("opponent_side")):
             self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
         elif not self.combat._spell_stack:
             self.state.combat_subphase = CombatSubphase.PLAYER_ACTIONS.value
@@ -2281,12 +2291,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """
         return self.combat.silenced_by_mask(actor, calc)
 
-    def _pay_daowen_attribute_point_cost(self, actor: Entity, name: str, calc: dict, x: int) -> Optional[str]:
+    def _pay_daowen_attribute_point_cost(self, actor: Entity, name: str, calc: dict, x: int, attribute_point_choices=None) -> Optional[str]:
         """结算需要属性点支付的旧道纹代价。
 
         规则实现由 CombatEngine.pay_daowen_attribute_point_cost 统一处理。
         """
-        return self.combat.pay_daowen_attribute_point_cost(actor, name, calc, x)
+        return self.combat.pay_daowen_attribute_point_cost(actor, name, calc, x, attribute_point_choices)
 
     def _action_tidecall(self, params: dict, actor: Entity) -> dict:
         """开放地图道纹：选择自身周围X个可用格改为水流；仅鲛族可通行。"""
@@ -2559,16 +2569,11 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     "error": "法限按2属性点一档计价，兑换点数必须是偶数",
                     "instruction": "血限按1属性点=6血限兑换，不必偶数"}
         blood_gain = vals["blood_points"] * 6
-        # 不朽之躯：[血限]无法增加，兑血限的点会白扔，直接拒绝而不是静默吞点。
-        if blood_gain and self.state._relic_active(target_entity, "不朽之躯"):
-            return {"success": False,
-                    "error": "【不朽之躯】使[血限]无法增加，不能把属性点兑成血限",
-                    "instruction": "改兑 mana_points"}
         mana_gain = vals["mana_points"] // 2
         self.state.attribute_points -= need
         if blood_gain:
+            # 第三批§2：上限写入由 Entity.__setattr__ 中央同步等额抬高当前生命。
             target_entity.blood_limit += blood_gain
-            target_entity.current_hp += blood_gain
         target_entity.mana_limit += mana_gain
         target_entity.current_mana = target_entity.mana_limit
         return {"success": True, "action": "兑换属性点",
@@ -2659,7 +2664,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         }
         self.combat._spell_stack.append(frame)
         self.combat._priority_passes = 0
-        self.state.duel_turn = frame["awaiting_side"]
+        self.state.turn_side = frame["awaiting_side"]
         self.state.combat_subphase = CombatSubphase.PLAYER_ACTIONS.value
         return frame
 
@@ -2696,7 +2701,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 frame["awaiting_side"] = self._other_spell_side(frame["caster_side"])
                 if frame["awaiting_side"] in self.combat._ended_turn_sides:
                     continue  # 已结束回合的一方自动让过这个空档
-                self.state.duel_turn = frame["awaiting_side"]
+                self.state.turn_side = frame["awaiting_side"]
                 self.state.combat_subphase = CombatSubphase.PLAYER_ACTIONS.value
                 break
             self.combat._spell_stack.pop()
@@ -2706,12 +2711,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 continue
             caster_side = frame["caster_side"]
             other = self._other_spell_side(caster_side)
-            if self._duel_side_can_act(caster_side):
-                self.state.duel_turn = caster_side
-            elif self._duel_side_can_act(other):
-                self.state.duel_turn = other
-            if (not self._duel_side_can_act("player_side")
-                    and not self._duel_side_can_act("opponent_side")):
+            if self._turn_side_can_act(caster_side):
+                self.state.turn_side = caster_side
+            elif self._turn_side_can_act(other):
+                self.state.turn_side = other
+            if (not self._turn_side_can_act("player_side")
+                    and not self._turn_side_can_act("opponent_side")):
                 self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
             else:
                 self.state.combat_subphase = CombatSubphase.PLAYER_ACTIONS.value
@@ -2759,7 +2764,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             return {"success": False, "error": "actor_ref不是当前存活行动者"}
         if self.state.phase != GamePhase.IN_COMBAT.value:
             return {"success": False, "error": "瞬发法术只能在战斗中施放"}
-        duel_err = self._check_duel_turn_or_error(actor)
+        duel_err = self._check_turn_side_or_error(actor)
         if duel_err:
             return duel_err
         if not self.combat.can_act(actor, action_type="cast"):
@@ -2915,7 +2920,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         actor = refs.get(actor_ref)
         if actor is None or not actor.is_alive:
             return {"success": False, "error": "actor_ref不是当前存活行动者"}
-        duel_err = self._check_duel_turn_or_error(actor)
+        duel_err = self._check_turn_side_or_error(actor)
         if duel_err:
             return duel_err
         # 只有显式 skip/rest 触发；敌方无合法行动时的自动跳过不触发遗物。
@@ -2929,7 +2934,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                            "note": "结束你的回合；不消耗出手，保留并跨回合累积未消耗的出手"}}
 
     def _escape_blocked_reason(self) -> str:
-        """离场前置校验：最终死斗与【不离】不可脱离（实现只有一份，见 CombatEngine）。"""
+        """离场前置校验：【不离】生效时不可脱离（实现只有一份，见 CombatEngine）。"""
         return self.combat._escape_blocked_reason()
 
     def _force_disengage(self, *, reason: str) -> dict:
@@ -2966,7 +2971,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """自由结晶：强制目标付出指定代价共计 amount。
 
         生命/法限/枯竭/血限/异变走统一代价结算入口 _apply_numeric_cost_part
-        （含致死判定、不朽之躯免疫、异变迷失等既有口径）；失忆与冷却没有
+        （含致死判定、异变迷失等既有口径）；失忆与冷却没有
         现成结算体，在这里按 物品索引.md#自由结晶 的定义实现：失忆＝随机失去至多
         X 种自身道纹，冷却＝其持有的全部道纹进入冷却 X 场。
         """
@@ -3092,7 +3097,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     "error": f"遗物「{item_name}」性格为【恐惧】，恐惧性格遗物不可手动使用"}
         if is_pure_passive_relic(item):
             if item.name == "万钧印":
-                return {"success": False, "error": "万钧印在受到攻击时自动触发，不可主动使用"}
+                return {"success": False, "error": "万钧印在别人要对你造成伤害时自动触发，不可主动使用"}
             return {"success": False,
                     "error": f"遗物「{item_name}」是被动触发型纯被动遗物，满足条件时自动触发，不可手动使用"}
 
@@ -3148,7 +3153,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 "state": self.combat._get_combat_state(),
             }
 
-        # 雕塑：消耗1耐久造成15伤害或获得20格挡
+        # 雕塑：消耗1耐久以阴阳4造成伤害或获得20格挡
         if item.kind == "sculpture":
             mode = params.get("mode", "damage")  # damage / shield
             target = None
@@ -3227,7 +3232,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 if selection is not None:
                     self.combat.end_hostile_selection(target, selection)
 
-        # 【无限肉块】：恢复10生命（5→10），但本次恢复不计入癌变累计治疗量。
+        # 【无限肉块】：恢复10生命（5→10），但本次恢复不计入癌变判定。
         if item.kind == "infinite_meat":
             return consume_infinite_meat(self.combat, item, actor)
 
@@ -3272,7 +3277,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     or self.state.combat_subphase != CombatSubphase.AWAIT_ROUND_START.value
                     or self.state.current_round != 0):
                 return {"success": False, "error": "活性土壤只能在本场[战始]窗口使用"}
-            x = params.get("x")
             panel = params.get("friend")
             retired_fields = {"speed_points", "speed_limit", "current_speed",
                               "attack_count", "attack_power"}
@@ -3280,46 +3284,30 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 retired = ", ".join(sorted(retired_fields.intersection(panel)))
                 return {"success": False,
                         "error": f"活性土壤面板含已退役字段：{retired}；只支持血限与法限"}
-            if not params.get("dm_approved"):
-                interrupt = Interrupt(
-                    interrupt_type=InterruptType.UNSEEN_SCENE,
-                    description="玩家设计朋友面板，等待DM确认",
-                    context={"x": x, "friend": panel}, options=[],
-                    state_snapshot=self.state.to_dict(),
-                )
-                self._pending_interrupts.append(interrupt)
-                return {"success": True, "action": "活性土壤等待DM确认",
-                        "interrupt": interrupt.to_dict(), "uses_remaining": item.current_uses}
-            if (not isinstance(x, int) or isinstance(x, bool) or x < 1
-                    or not isinstance(panel, dict)):
-                return {"success": False, "error": "活性土壤需要合法x、足够法力和DM确认的friend面板"}
+            if not isinstance(panel, dict):
+                return {"success": False, "error": "活性土壤需要friend面板（name/血限/法限）"}
             hp, mana = panel.get("blood_limit"), panel.get("mana_limit", 0)
             valid_attributes = all(
                 isinstance(value, int) and not isinstance(value, bool) and value >= 0
                 for value in (hp, mana)
             )
             budget = math.ceil(hp / 6) + 2 * mana if valid_attributes else -1
-            if (not valid_attributes or hp < 1 or budget > x
+            if (not valid_attributes or hp < 1
                     or not isinstance(panel.get("name"), str) or not panel["name"]):
                 return {"success": False,
-                        "error": f"朋友面板仅支持血限/法限，属性点成本（⌈血限/6⌉+2×法限）必须≤X={x}"}
-            mana_paid = player.mana_cost(x)
-            try:
-                mana_payment = self.combat.pay_resource(
-                    player, "法力", mana_paid, nominal_amount=x,
-                    ctx={"timing": self.state.combat_subphase or self.state.phase,
-                         "source": "活性土壤", "source_type": "consumable",
-                         "actor": player, "target": player, "owner": player,
-                         "mechanic": "cost", "subtype": "mana", "amount": mana_paid,
-                         "tags": {"consumable", "active_soil"}})
-            except ValueError as exc:
-                return {"success": False, "error": f"活性土壤支付失败：{exc}"}
+                        "error": "朋友面板仅支持血限/法限，血限至少1"}
+            # Q21：只按属性点结算——无失去法力、无DM确认。
+            if self.state.attribute_points < budget:
+                return {"success": False,
+                        "error": f"属性点不足：需要{budget}，当前{self.state.attribute_points}"}
+            self.state.attribute_points -= budget
             friend = Entity(panel["name"], "朋友", blood_limit=hp, current_hp=hp,
                             mana_limit=mana, current_mana=mana)
             self.state.friends.append(friend)
             item.use()
-            result.update({"friend": friend.name, "budget": budget, "mana_paid": mana_paid,
-                           "mana_nominal_cost": x, "mana_payment": mana_payment})
+            result.update({"friend": friend.name, "attribute_points_paid": budget,
+                           "budget": budget,
+                           "attribute_points": self.state.attribute_points})
         elif name == "假钞贴":
             item.use(); self.state.fake_attribute_points += 20
             result.update({"fake_attribute_points_gained": 20, "fake_attribute_points": self.state.fake_attribute_points})
@@ -3588,14 +3576,26 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
         if "体外心脏" in self.state.artifacts_owned and player:
             self._artifact_base_blood_limit = player.blood_limit
-            player.blood_limit *= 2
+            # 第三批§2：翻倍点显式双写（上限与当前值各×2）；抑制中央上限同步防双算，
+            # 与 handlers/combat.py 的战终还原（抑制后封顶）对称。
+            _prev_suppressed = bool(player.__dict__.get("_limit_sync_suppressed", False))
+            player._limit_sync_suppressed = True
+            try:
+                player.blood_limit *= 2
+            finally:
+                player._limit_sync_suppressed = _prev_suppressed
             player.current_hp *= 2
             logs.append(
                 f"体外心脏：血限与当前生命临时翻倍"
                 f"({self._artifact_base_blood_limit}→{player.blood_limit})")
         if "体外心脏" in self.state.opponent_artifacts_owned and opp:
             self._opponent_artifact_base_blood_limit = opp.blood_limit
-            opp.blood_limit *= 2
+            _prev_suppressed = bool(opp.__dict__.get("_limit_sync_suppressed", False))
+            opp._limit_sync_suppressed = True
+            try:
+                opp.blood_limit *= 2
+            finally:
+                opp._limit_sync_suppressed = _prev_suppressed
             opp.current_hp *= 2
             logs.append(
                 f"对手体外心脏：血限与当前生命临时翻倍"
@@ -4146,10 +4146,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             first_mover = roll["selected"]
         else:
             first_mover = "player_side" if challenger_key > opponent_key else "opponent_side"
-        self.state.duel_turn = first_mover
-        self.state.duel_tie_alternating = complete_tie
-        self.state.duel_round_first = first_mover
-        self.state.duel_rounds_started = 0
+        self.state.turn_side = first_mover
+        self.state.turn_tie_alternating = complete_tie
+        self.state.turn_round_first = first_mover
+        self.state.turn_rounds_started = 0
         self.state.phase = GamePhase.IN_COMBAT.value
         self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_START.value
 
@@ -4168,7 +4168,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "optional_relics": optional,
             "artifact_logs": artifact_logs,
             "exhaust_logs": exhaust_logs,
-            "instruction": f"第8场最终死斗（{tier}阶）开始：双方交替出手，残韵可任意时刻插队，无法逃跑。"
+            "instruction": f"第8场最终死斗（{tier}阶）开始：双方交替出手，残韵可任意时刻插队。"
                            "可选遗物由持有者自己决定是否发动（activate_duel_relic）；"
                            "请调用 resolve_final_duel(outcome=victory/defeat) 结算胜负",
         }

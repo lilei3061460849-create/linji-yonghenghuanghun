@@ -168,12 +168,16 @@ def _op_split(engine, rng):
 
 
 def _op_evolve(engine, rng):
-    monsters = [e for e in engine.state.enemies if e.is_alive]
+    # 血限<=0 者排除：第2批§2乙下直写 current_hp 会被钳到0血绕过判定（夹具直写须守不变式）
+    monsters = [e for e in engine.state.enemies if e.is_alive and e.blood_limit > 0]
     if not monsters or not engine.state.player.dao_wen:
         return {"action": "evolve", "result": "no_target"}
     monster = rng.choice(monsters)
     if rng.random() < 0.5:            # 一半样例刻意制造困境前提
         monster.current_hp = max(1, monster.current_hp // 4)
+        # 直写可能被当前上限钳到 0（cap）：补走判定入口守不变式（第2批§2乙）
+        if monster.current_hp <= 0:
+            engine.combat._check_hp_zero_death(monster)
     result = engine.combat.execute_evolution(
         monster, rng.choice(list(engine.state.player.dao_wen)), rng.choice([1, 1, 2]))
     return {"action": "evolve", "result": result}

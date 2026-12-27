@@ -1,4 +1,4 @@
-"""②：先天【召唤】基础 0 出手，不被通用“本回合出手已用完”预检拦截。"""
+"""Q05：先天【召唤】占 1 出手，与其他道纹一致受出手预算约束。"""
 from __future__ import annotations
 
 from engine.models import DaoWen, DaoWenInstance, StatusEffect
@@ -14,19 +14,30 @@ def _summon_ready():
     return e, p, m1, m2
 
 
-def test_summon_succeeds_after_actions_used_up_and_repeats():
+def test_summon_consumes_one_action_and_repeats_after_budget_refresh():
     e, p, _m1, _m2 = _summon_ready()
-    p.actions_used_this_round = 1  # 基础预算 1 已用尽
+    # Q05：出手预算用尽时召唤同其他道纹一样被拒。
+    p.actions_used_this_round = 1
+    blocked = e.execute_action("use_daowen", {
+        "actor_ref": "player:0", "daowen_name": "召唤", "x": 1,
+        "creation_mana_limit": 0, "trigger_spell_choices": {},
+    })
+    assert not blocked.get("success") and "本回合出手已用完" in blocked["error"]
+    assert e.state.temp_friends == [] and p.current_mana == 100
+
+    p.actions_used_this_round = 0
     r1 = e.execute_action("use_daowen", {
         "actor_ref": "player:0", "daowen_name": "召唤", "x": 1,
         "creation_mana_limit": 0, "trigger_spell_choices": {},
     })
     assert r1.get("success"), r1
     assert len(e.state.temp_friends) == 1
-    assert p.actions_used_this_round == 1  # 0 出手道纹不增加已用出手
+    assert p.actions_used_this_round == 1  # 召唤占 1 出手
     assert p.current_mana == 98
 
-    # 正文：每场战斗可重复召唤，每次各付一次代价。
+    # 预算刷新后可重复召唤（正文：每次各付一次代价）。
+    p.actions_used_this_round = 0
+    e.state.turn_side = "player_side"
     r2 = e.execute_action("use_daowen", {
         "actor_ref": "player:0", "daowen_name": "召唤", "x": 2,
         "creation_mana_limit": 1, "trigger_spell_choices": {},
@@ -38,14 +49,14 @@ def test_summon_succeeds_after_actions_used_up_and_repeats():
     assert p.current_mana == 94
 
 
-def test_summon_on_enemy_side_after_actions_used_up():
+def test_summon_on_enemy_side_consumes_one_action():
     e, _p, m1, _m2 = _summon_ready()
     m1.dao_wen["召唤"] = DaoWenInstance(
         DaoWen(name="召唤", formula="", cost_type="消耗", cost_formula="2*X", effect_formula=""),
         x_value=0, x_free=True)
     m1.mana_limit = m1.current_mana = 50
-    m1.actions_used_this_round = e.combat.single_round_action_count(m1)
-    e.state.duel_turn = "opponent_side"
+    m1.actions_used_this_round = e.combat.single_round_action_count(m1) - 1
+    e.state.turn_side = "opponent_side"
     ref = next(ref for ref, ent in e.combat._combat_entity_refs().items() if ent is m1)
     before = len(e.state.enemies)
     r = e.execute_action("use_daowen", {
@@ -54,7 +65,7 @@ def test_summon_on_enemy_side_after_actions_used_up():
     })
     assert r.get("success"), r
     assert len(e.state.enemies) == before + 1
-    assert m1.actions_used_this_round == e.combat.single_round_action_count(m1)
+    assert m1.actions_used_this_round == e.combat.single_round_action_count(m1)  # 恰好填满预算
 
 
 def test_other_daowen_still_blocked_when_actions_used_up():
@@ -80,12 +91,20 @@ def test_summon_with_chizhi_penalty_still_respects_budget():
     assert not r.get("success"), r
     assert e.state.temp_friends == []
 
-    # 未用普通出手（剩 1 点）时，迟滞 +1 成本恰好用掉 1 点预算，可以发动并计 1。
+    # 迟滞下召唤需 1（召唤）+1（迟滞）=2 点预算，基础预算 1 不足 → 拒绝。
     p.actions_used_this_round = 0
     p.current_mana = 100
     r2 = e.execute_action("use_daowen", {
         "actor_ref": "player:0", "daowen_name": "召唤", "x": 1,
         "creation_mana_limit": 0, "trigger_spell_choices": {},
     })
-    assert r2.get("success"), r2
+    assert not r2.get("success") and "需2次" in r2["error"], r2
+    assert e.state.temp_friends == []
+    # 迟滞解除后恢复正常：占 1 出手。
+    p.status_effects = [s for s in p.status_effects if s.name != "迟滞"]
+    r3 = e.execute_action("use_daowen", {
+        "actor_ref": "player:0", "daowen_name": "召唤", "x": 1,
+        "creation_mana_limit": 0, "trigger_spell_choices": {},
+    })
+    assert r3.get("success"), r3
     assert p.actions_used_this_round == 1

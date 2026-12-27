@@ -227,7 +227,7 @@ MONSTER_PREFERENCE_POOL = (
 # 【共生血囊】入池：它的判定锚在「创建者持有该遗物」，
 # 怪物成为造物创建者时同样成立。
 MONSTER_RELIC_POOL = (
-    "疯狂", "癫狂之脑", "千荆甲", "活血衣", "增生药剂", "承露盏",
+    "狂热", "癫狂之脑", "千荆甲", "活血衣", "增生药剂", "承露盏",  # 第2批Q20：旧名【疯狂】改名【狂热】
     "守夜灯", "避风铃", "回锋刀", "窥隙法匣", "逆血龙鳞",
     "噬伤血囊", "倍速齿轮", "寂灭面具", "沉重枷锁", "共生血囊",
 )
@@ -305,14 +305,15 @@ def make_monster_entity(monster_def: dict):
     relic_defs = dict(GameEngine.RELIC_DEFS)
     panel_relics = list(monster_def.get("relics", []))
     # Compatibility for old saved panels: retype, do not silently drop abilities.
-    panel_relics += [n for n in monster_def["dao_wen"] if n in {"疯狂", "龙鳞", "裂变"}]
+    panel_relics += [n for n in monster_def["dao_wen"] if n in {"疯狂", "狂热", "龙鳞", "裂变"}]
     for relic_name in dict.fromkeys(panel_relics):
-        relic_name = {"龙鳞": "叠鳞甲", "裂变": "缓厄沙漏"}.get(relic_name, relic_name)
+        # 旧档面板里的【疯狂】遗物已改名【狂热】（Q20），读入即映射。
+        relic_name = {"疯狂": "狂热", "龙鳞": "叠鳞甲", "裂变": "缓厄沙漏"}.get(relic_name, relic_name)
         if not any(r.name == relic_name for r in m.relics):
             m.relics.append(Relic(relic_name, relic_defs.get(relic_name, "")))
     from .daowen import normalize_daowen_name
     for dw_name, x in monster_def["dao_wen"].items():
-        if dw_name in {"疯狂", "减速", "龙鳞", "固执", "贯穿", "裂变", "背负", "蒙蔽", "清算", "瓦解",
+        if dw_name in {"疯狂", "狂热", "减速", "龙鳞", "固执", "贯穿", "裂变", "背负", "蒙蔽", "清算", "瓦解",
                        "抢劫", "勒索"}:
             continue
         dw_name = normalize_daowen_name(dw_name)  # 旧面板【血债】读入即映射【连击】

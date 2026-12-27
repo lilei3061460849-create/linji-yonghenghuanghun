@@ -151,7 +151,7 @@ PASSIVE_DURABILITY: dict[str, int] = {
     "蚀界残钟": 3,
     "寂灭面具": 3,
     "窥隙法匣": 3,
-    "疯狂": 3,
+    "狂热": 3,
     "痛苦的偏爱": 3,
     "焦黑发丝": 3,
     # 5 耐久（17 件）
@@ -203,7 +203,7 @@ class Relic:
     # 耐久/使用次数（原消耗品字段；普通无耐久遗物保持 None/不写入）。
     current_uses: Optional[int]
     max_uses: Optional[int]
-    # kind: normal(普通) / sculpture(雕塑，1耐久=15伤害或20格挡)
+    # kind: normal(普通) / sculpture(雕塑，1耐久=阴阳4伤害或20格挡)
     #       / dragon_heart(龙心谷"炼心"产出，耐久=可抵消的同类型代价点数)
     #       / artifact(原法器迁移标记)
     kind: str
@@ -1086,19 +1086,9 @@ class StatusEffect:
         if self.name != other.name:
             return False
         if self.name == "化力":
-            # 化力的次数可以叠加，持续∞，重复施加不缩短为有限回合。
+            # 化力层数同名叠加（纯计数），持续∞，重复施加不缩短为有限回合。
             self.remaining_rounds = -1
-            # 双方都有逐次分配表时拼接列表（消耗顺序与分配顺序一致）；
-            # 任一方为无分配表的纯计数状态（如手造 value 测试件）时退回纯次数计数。
-            hd_self = self.effect_data.get("hit_damages") if isinstance(self.effect_data, dict) else None
-            hd_other = other.effect_data.get("hit_damages") if isinstance(other.effect_data, dict) else None
             self.value += other.value
-            if isinstance(hd_self, list) and isinstance(hd_other, list):
-                merged_hits = list(hd_self) + list(hd_other)
-                self.effect_data["hit_damages"] = merged_hits
-                self.value = len(merged_hits)
-            elif isinstance(hd_self, list) or isinstance(hd_other, list):
-                self.effect_data.pop("hit_damages", None)
             self.refresh_order_from(other)
             return True
         elif self.is_permanent or other.is_permanent:
@@ -1282,7 +1272,9 @@ class Entity:
     total_healed: int = 0        # 累计受到的恢复量（进度参考；癌变判定看单次实际生命增加量 last_healed_delta）
     last_healed_delta: int = 0   # 上一次生命增加的实际判定量（癌变最近一次）
     _cancer_next_doublings: int = 0  # 扭曲登记的下一次生命增加量翻倍次数（结算后复核）
-    _shield_turns_left = None    # 格挡池剩余持续（整体同一生命周期，持续2）
+    _shield_turns_left = None    # 兼容镜像：当前最早到期批次的剩余回合（无批次=None）
+    _shield_batches = None       # 格挡批次 [[量, 剩余目标回合, 是否限时格挡], ...]（Q01分批计时）
+    _shield_effect_sequence = None  # 格挡段生效戳（与状态共用 _effect_sequence 时钟；None=无戳/直写盾）
     is_sculptured: bool = False  # 已化为雕塑（连续两个回终法力为0）
     is_proliferated: bool = False  # 已被癌变吸收进死者之书（旧名 增生，已统一为 癌变；保留字段名兼容）
     is_debt_bound: bool = False  # 已因还债成为员工
@@ -1566,6 +1558,21 @@ class Entity:
         if name == "attribute_points_peak" and old is not None:
             value = max(int(value), int(old))
         object.__setattr__(self, name, value)
+        # 第三批§2：上限增减时当前值同步调整——上限提高等额抬高当前值，
+        # 上限降低等额降低当前值（不再只是封顶）。快照/绝对对齐站点设
+        # `_limit_sync_suppressed` 抑制本同步，改由站点显式设定当前值。
+        _inf_name = "无限血限" if name == "blood_limit" else "无限法限"
+        if (name in ("blood_limit", "mana_limit")
+                and isinstance(old, int) and isinstance(value, int)
+                and not self.__dict__.get("_limit_sync_suppressed", False)
+                and not any(getattr(s, "name", None) == _inf_name and not s.is_expired
+                            for s in self.__dict__.get("status_effects", ()))):
+            _delta = int(value) - int(old)
+            if _delta:
+                _cur_name = "current_hp" if name == "blood_limit" else "current_mana"
+                _cur_val = self.__dict__.get(_cur_name, 0)
+                if isinstance(_cur_val, int):
+                    setattr(self, _cur_name, max(0, _cur_val + _delta))
         # 上限本身被调低（弱化/血限削减…）时，**下压当前值仍由既有
         # 管线负责**（`CombatEngine._apply_blood_limit_change` 的 clamp_hp、
         # `clamp_immortal_body`、弱化的到期还原等）——那些地方
@@ -1583,9 +1590,7 @@ class Entity:
         owner = eng()
         if owner is None:
             return
-        # _resolving_life_lost_reactions>0 表示正结算反应自身 → 不再连锁。
-        if getattr(owner, "_resolving_life_lost_reactions", 0) > 0:
-            return
+        # 第2批§2：反应结算期间的失血同样触发反应（连锁合法，不再设守卫）。
         owner._on_entity_hp_fallen(self, old, new)
 
     def notify_mana_changed(self, old: int, new: int) -> None:
@@ -1840,13 +1845,13 @@ class Entity:
         # 限时格挡（【格挡X】）账本：共用 self.shield 承伤，但记录其中属于本次限时效果
         # 且尚未被吸收的额度，供持续1到期时精确回滚；异常回滚时与 shield 一并还原。
         gedang_shield_before = max(0, int(getattr(self, "_gedang_shield_remaining", 0)))
+        shield_batches_before = [list(b) for b in (self.__dict__.get("_shield_batches") or [])]
+        shield_stamp_before = self.__dict__.get("_shield_effect_sequence")
         try:
             # 格挡抵消（代价类型的伤害不被格挡抵消；"无视格挡"为【贯穿】等效果，同样跳过格挡）
+            # Q01：分批计时，先扣最早到期的一批。
             if self.shield > 0 and damage_type not in ("代价", "无视格挡"):
-                absorbed = min(self.shield, remaining)
-                self.shield -= absorbed
-                if gedang_shield_before > 0:
-                    self._gedang_shield_remaining = max(0, gedang_shield_before - absorbed)
+                absorbed = self._absorb_shield(remaining)
                 remaining -= absorbed
                 detail["shield_absorbed"] = absorbed
 
@@ -1886,6 +1891,8 @@ class Entity:
             # 状态执行/数值校验失败时，尚未扣血；把此前吸收的护盾一并回滚，
             # 不留下半次结算已消耗防御资源的状态。
             self.shield = shield_before
+            self._shield_batches = shield_batches_before
+            self._shield_effect_sequence = shield_stamp_before
             self._gedang_shield_remaining = gedang_shield_before
             raise
 
@@ -2054,23 +2061,117 @@ class Entity:
             "overheal": overheal
         }
     
-    def gain_shield(self, amount: int) -> int:
-        """获得格挡。
+    def _shield_batch_list(self) -> list:
+        """格挡批次列表（惰性初始化；旧档只有 shield 总量时种一批持续2）。"""
+        batches = self.__dict__.get("_shield_batches")
+        if batches is None:
+            batches = []
+            if int(self.shield or 0) > 0:
+                batches.append([int(self.shield), 2, False])
+            self._shield_batches = batches
+        return batches
+
+    def _sync_shield_compat(self) -> None:
+        batches = self.__dict__.get("_shield_batches") or []
+        self._shield_turns_left = min((b[1] for b in batches), default=None)
+
+    def _absorb_shield(self, amount: int) -> int:
+        """从格挡批次中先扣最早到期的一批，返回实际吸收量（Q01）。"""
+        amount = max(0, int(amount))
+        if amount <= 0 or int(self.shield or 0) <= 0:
+            return 0
+        batches = self._shield_batch_list()
+        drift = int(self.shield) - sum(b[0] for b in batches)
+        if drift > 0:
+            batches.append([drift, 2, False])
+        order = sorted(range(len(batches)), key=lambda i: (batches[i][1], i))
+        absorbed = 0
+        timed_absorbed = 0
+        for idx in order:
+            if absorbed >= amount:
+                break
+            take = min(int(batches[idx][0]), amount - absorbed)
+            if take <= 0:
+                continue
+            batches[idx][0] -= take
+            absorbed += take
+            if batches[idx][2]:
+                timed_absorbed += take
+        batches[:] = [b for b in batches if b[0] > 0]
+        self.shield = max(0, int(self.shield) - absorbed)
+        if int(self.shield or 0) <= 0:
+            self._shield_effect_sequence = None
+        if timed_absorbed:
+            self._gedang_shield_remaining = max(
+                0, int(getattr(self, "_gedang_shield_remaining", 0)) - timed_absorbed)
+        self._sync_shield_compat()
+        return absorbed
+
+    def _remove_timed_shield(self, amount: int) -> int:
+        """移除限时格挡（【格挡X】）批次剩余量，返回实际移除量。"""
+        amount = max(0, int(amount))
+        batches = self._shield_batch_list()
+        removed = 0
+        for b in batches:
+            if removed >= amount:
+                break
+            if not b[2]:
+                continue
+            take = min(int(b[0]), amount - removed)
+            b[0] -= take
+            removed += take
+        batches[:] = [b for b in batches if b[0] > 0]
+        self.shield = max(0, int(self.shield) - removed)
+        if int(self.shield or 0) <= 0:
+            self._shield_effect_sequence = None
+        self._sync_shield_compat()
+        return removed
+
+    def gain_shield(self, amount: int, duration: int = 2, timed: bool = False) -> int:
+        """获得格挡（Q01统一入口）：每批独立持续duration个目标回合，先扣最早到期。
 
         格挡**没有**上限：格挡只写
         「可抵消等量伤害」，正文从未规定它不得超过[血限]，血限 36 的角色叠到
         68 盾是合法面板，不是假账。曾误以为这是"永远消耗不完的堆积"而擅自压帽，
         属自造规则，已撤销。负 amount（扣盾）只做下限 0 保护。
         """
-        self.shield = max(0, self.shield + amount)
+        amount = int(amount)
         if amount > 0:
-            self._shield_turns_left = 2
+            batches = self._shield_batch_list()
+            drift = int(self.shield or 0) - sum(b[0] for b in batches)
+            if drift > 0:
+                batches.append([drift, 2, False])
+            elif drift < 0:
+                excess = -drift
+                for b in reversed(batches):
+                    if excess <= 0:
+                        break
+                    cut = min(int(b[0]), excess)
+                    b[0] -= cut
+                    excess -= cut
+                batches[:] = [b for b in batches if b[0] > 0]
+            # 第三批§2：持续0立即结束——不建批次、不加盾（不再强制至少1）。
+            if int(duration) > 0:
+                _shield_was_zero = int(self.shield or 0) <= 0
+                batches.append([amount, int(duration), bool(timed)])
+                self.shield = int(self.shield or 0) + amount
+                if _shield_was_zero:
+                    # 格挡段生效戳：与状态共用实体时钟（add_status 的 _effect_sequence），
+                    # 供伤害结算中「格挡/化力按生效先后」比较；已有盾时保留最早戳。
+                    self._effect_sequence = int(getattr(self, "_effect_sequence", 0) or 0) + 1
+                    self._shield_effect_sequence = self._effect_sequence
+        elif amount < 0:
+            self._absorb_shield(-amount)
+            return self.shield
+        self._sync_shield_compat()
         return self.shield
     
     def clear_shield(self):
         """清空格挡（[战终]统一清除）"""
         self.shield = 0
+        self._shield_effect_sequence = None
         self._gedang_shield_remaining = 0
+        self._shield_batches = []
         self._shield_turns_left = None
     
     def mana_cost(self, amount: int) -> int:
@@ -2141,7 +2242,7 @@ class Entity:
         - （旧【勾魂】「无法获得法力」已于 2026-11-08 随【勾魂】重做撤销；）
         - 其余情况按 [法限] 封顶，返回封顶后真正落到账上的数量。
 
-        调用方若要 clamp_immortal_body（不朽之躯钳制），请在拿到返回值后
+        调用方若要 clamp_immortal_body（上限钳制），请在拿到返回值后
         按既有口径自行调用——那是 CombatEngine 的方法，Entity 层拿不到。
         """
         if amount <= 0:
@@ -2192,14 +2293,31 @@ class Entity:
             else:
                 remaining.append(s)
         self.status_effects = remaining
-        # 格挡同一池同一生命周期：持续2，目标回合结束时递减（见持续状态二分 L）。
-        if getattr(self, "_shield_turns_left", None) is not None:
-            if int(self._shield_turns_left) <= 1:
-                self._shield_turns_left = None
-                self.shield = 0
-                self._gedang_shield_remaining = 0
-            else:
-                self._shield_turns_left = int(self._shield_turns_left) - 1
+        # 格挡分批计时（Q01）：每批独立持续2个目标回合，各自递减、各自到期消失。
+        _batches = self.__dict__.get("_shield_batches")
+        if _batches is None and int(self.shield or 0) > 0:
+            _batches = self._shield_batch_list()
+        if _batches:
+            _kept = []
+            _lost = 0
+            _timed_lost = 0
+            for _b in _batches:
+                _b[1] -= 1
+                if _b[1] <= 0:
+                    _lost += int(_b[0])
+                    if _b[2]:
+                        _timed_lost += int(_b[0])
+                else:
+                    _kept.append(_b)
+            self._shield_batches = _kept
+            if _lost:
+                self.shield = max(0, int(self.shield) - _lost)
+                if int(self.shield or 0) <= 0:
+                    self._shield_effect_sequence = None
+            if _timed_lost:
+                self._gedang_shield_remaining = max(
+                    0, int(getattr(self, "_gedang_shield_remaining", 0)) - _timed_lost)
+            self._sync_shield_compat()
         return expired
     
     def ordered_statuses(self, names: Optional[set[str]] = None) -> list[StatusEffect]:
@@ -2213,6 +2331,9 @@ class Entity:
 
     def add_status(self, effect: StatusEffect):
         """添加状态效果；未显式给出极性时按规则表标注，生命周期仍由scope独立决定。"""
+        # 第三批§2：持续0立即结束——已过期效果不入场、不合并刷新同名状态。
+        if effect.is_expired:
+            return
         if effect.polarity == EffectPolarity.NEUTRAL.value:
             buffs = {
                 "固执", "贯穿", "急速", "洞察", "飞行",
@@ -2271,6 +2392,7 @@ class Entity:
             "actions_carried_this_round": int(getattr(self, "actions_carried_this_round", 0) or 0),
             "actions_carried_next_round": int(getattr(self, "actions_carried_next_round", 0) or 0),
             "shield": self.shield,
+            "shield_batches": [list(b) for b in (self.__dict__.get("_shield_batches") or [])],
             "is_flying": self.is_flying,
             "is_alive": self.is_alive,
             "removed_without_kill": self.removed_without_kill,
@@ -2327,6 +2449,19 @@ class Entity:
                 for s in getattr(self, "paused_status_effects", [])
             ]
         }
+
+
+def debt_limit_of(entity) -> float:
+    """第2批§6：全角色同口径负债上限 = ⌈血限÷6 + 法限×2⌉。
+
+    以生效血限/法限计：无限血限或无限法限时上限无穷。还债触发线为
+    真实属性点余额 < -（本上限）（恰等于上限不触发）。
+    """
+    blood = entity.effective_blood_limit()
+    mana = entity.effective_mana_limit()
+    if math.isinf(blood) or math.isinf(mana):
+        return math.inf
+    return math.ceil(blood / 6 + mana * 2)
 
 
 @dataclass
@@ -2449,7 +2584,6 @@ class GameState:
     # 死斗对手自己的遗物。可选效果由对手决定是否发动，不跟挑战者的 state.relics 混用。
     opponent_relics: list[Relic] = field(default_factory=list)
     opponent_artifacts_owned: list[str] = field(default_factory=list)
-    opponent_dragon_body_shield_rounds: int = 0
     opponent_dragon_tail_sacrifice_declared: str = ""
     consumables: list[Consumable] = field(default_factory=list)
     # 抵扣X封印的玩家遗物 {遗物名: 剩余回合}，[回终]-1，归零解封（封印期间不触发 process_relics）
@@ -2493,7 +2627,17 @@ class GameState:
         # 旧 pickle 存档把残韵存成独立 dict 字段（类型→数量）；读档边界合并成
         # 【残韵核心】耐久（按总量折算，封顶3），此后不再落任何独立库存。
         legacy = state.pop("resonance", None)
+        # Q07：轮转字段改名（duel_turn→turn_side 等）；旧 pickle 存档按键名迁回。
+        for legacy_key, new_key in (("duel_turn", "turn_side"),
+                                    ("duel_tie_alternating", "turn_tie_alternating"),
+                                    ("duel_round_first", "turn_round_first"),
+                                    ("duel_rounds_started", "turn_rounds_started")):
+            if legacy_key in state and new_key not in state:
+                state[new_key] = state.pop(legacy_key)
+            else:
+                state.pop(legacy_key, None)
         self.__dict__.update(state)
+        self.__dict__.setdefault("minghun_pairs", {})
         if legacy:
             self.resonance = legacy
 
@@ -2583,11 +2727,11 @@ class GameState:
     dungeon_exit: dict = field(default_factory=dict)
     # 最终的冠冕/第8场死斗：进行中标记 + 当前该谁出手("player_side"/"opponent_side")
     in_final_duel: bool = False
-    duel_turn: str = ""
+    turn_side: str = ""
     # 先手三项属性完全相同时：首回合随机，之后每回合交换先手方。
-    duel_tie_alternating: bool = False
-    duel_round_first: str = ""
-    duel_rounds_started: int = 0
+    turn_tie_alternating: bool = False
+    turn_round_first: str = ""
+    turn_rounds_started: int = 0
 
     # 龙心谷"炼心"：待生效标记；下一次玩家实际支付数值型代价后转化为对应类型的【××龙心】消耗品
     pending_lianxin: bool = False
@@ -2603,8 +2747,6 @@ class GameState:
     # 不再是可支配资源——玩家实际支付的数值型【代价】自动累加，满 12 点换 1 件
     # 未持有的龙族遗物。已解锁的龙族项目以【遗物】形式存放在 self.relics（tags含"龙族"）。
     dragon_cost_points: int = 0
-    # 震岳龙躯已改为常驻被动（单次伤害封顶15），此字段仅为旧存档兼容保留，不再读取。
-    dragon_body_shield_rounds: int = 0
     # 断尾求生：预先声明"若本次伤害会使自身命零，移除该龙族遗物来抵消伤害"；为空=未声明保护
     dragon_tail_sacrifice_declared: str = ""
 
@@ -2616,6 +2758,8 @@ class GameState:
     pending_terminal_region: str = ""
     # 共心环：本场战斗选定的可共享龙心类型（空=未选定/未持有共心环）
     shared_dragon_heart_type: str = ""
+    # 冥婚契约（第2批Q18）：本场配对 {runtime_id: partner_runtime_id}，每场战始重建。
+    minghun_pairs: dict = field(default_factory=dict)
     # 负岳碑：预先声明保护的稳定实体引用（friend:index / employee:index）。
     fuyuebei_declared: list[str] = field(default_factory=list)
 
@@ -3142,13 +3286,6 @@ class GameState:
         # （此前这里对所有非「玩家／敌方轮回者」直接返回 False，怪物抽到的遗物一律读不到。）
         return any(r.name == name for r in getattr(entity, "relics", []))
 
-    def side_body_shield(self, entity: Entity) -> int:
-        if entity is self.player:
-            return self.dragon_body_shield_rounds
-        if entity is not None and entity.base_entity_type == "轮回者" and self.on_enemy_side(entity):
-            return self.opponent_dragon_body_shield_rounds
-        return 0
-
     def side_tail_declared(self, entity: Entity) -> str:
         if entity is self.player:
             return self.dragon_tail_sacrifice_declared
@@ -3256,9 +3393,9 @@ class GameState:
                 for entry in getattr(self, "delayed_monster_reentries", [])
             ],
             "in_final_duel": self.in_final_duel,
-            "duel_turn": self.duel_turn,
-            "duel_tie_alternating": self.duel_tie_alternating,
-            "duel_round_first": self.duel_round_first,
+            "turn_side": self.turn_side,
+            "turn_tie_alternating": self.turn_tie_alternating,
+            "turn_round_first": self.turn_round_first,
             "sealed_candidates": self.sealed_candidates,
             "first_embrace_history": list(getattr(self, "first_embrace_history", []) or []),
             "duel_tier": self.duel_tier,

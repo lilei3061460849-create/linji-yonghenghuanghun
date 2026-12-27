@@ -105,8 +105,8 @@ def test_lamb_tears_halves_everyone_on_battle_start():
     engine = _new_engine("扭曲都市", dbsuffix="lamb")
     engine.state.artifacts_owned.append("羔羊之泪")
     player = engine.state.player
+    player.blood_limit = 100  # 第三批§2同步口径：先设上限再设当前值
     player.current_hp = 100
-    player.blood_limit = 100
     _start_battle(engine)
     assert player.current_hp == 50
     assert engine.state.enemies, "本回合应有抽取到的怪物"
@@ -153,7 +153,7 @@ def test_crimson_fang_triggers_first_embrace_then_seals():
     assert not os.path.exists(sealed), "初拥之夜完成前不应封存"
 
     # 2026-12-13 裁定：血影删除，封存血脉顺延为8号。
-    r2 = challenger.execute_action("choose_first_embrace", {"choice": 8})  # 封存血脉，保留触发权
+    r2 = challenger.execute_action("choose_first_embrace", {"choice": 7})  # 封存血脉，保留触发权（§5 编号顺延后为7号）
     assert r2["success"] is True
     assert os.path.exists(sealed), "即便选8号，只要是猩红尖牙触发的这次，完成选择后也应封存"
 
@@ -284,11 +284,12 @@ def test_shared_dragon_heart_ring_requires_owned_heart_of_that_type():
         name="衰老龙心", effect="", current_uses=3, max_uses=3,
         kind="dragon_heart", dragon_heart_type="衰老"))
     ok = engine.execute_action("select_shared_dragon_heart", {"dragon_heart_type": "衰老"})
-    assert ok["success"] and engine.state.shared_dragon_heart_type == "血限"
+    # §5：旧【衰老龙心】并入【属性点龙心】类型，选定后共享类型归一为属性点
+    assert ok["success"] and engine.state.shared_dragon_heart_type == "属性点"
 
 
-def test_fuyuebei_toll_protects_ally_from_retreat_and_costs_player_20():
-    """正常路径：预声明保护后，友方即将命零时改为声明者支付血限10，抵消本次伤害（2026-12-24 定案）"""
+def test_fuyuebei_toll_protects_ally_from_retreat_and_costs_player_attribute_points():
+    """正常路径：预声明保护后，友方即将归零时改为声明者支付属性点2，抵消本次伤害（§3+§5）"""
     engine = _new_engine("龙心谷", dbsuffix="toll")
     player = engine.state.player
     engine.state.artifacts_owned.append("负岳碑")
@@ -297,25 +298,29 @@ def test_fuyuebei_toll_protects_ally_from_retreat_and_costs_player_20():
     engine.state.phase = "in_combat"
     engine.execute_action("declare_fuyuebei_toll", {"target_ref": "friend:0"})
     bl_before = player.blood_limit
+    ap_before = engine.state.attribute_points + engine.state.fake_attribute_points
 
     result = engine.combat._apply_hostile_damage(ally, 9999, "普通")
-    assert result.get("fuyuebei_toll_paid") == 10
+    assert result.get("fuyuebei_toll_paid") == 2
     assert ally.current_hp == 10, "被保护的友方不应掉血"
-    assert player.blood_limit == bl_before - 10, "声明者应支付血限10"
+    assert player.blood_limit == bl_before, "声明者不再付血限代价"
+    assert engine.state.attribute_points + engine.state.fake_attribute_points == ap_before - 2
     assert "队友甲" not in engine.state.fuyuebei_declared, "用后即耗尽，需重新声明"
 
 
-def test_fuyuebei_toll_boundary_player_hp_too_low_falls_back_to_retreat():
-    """边界：声明者血限≤10时不满足触发条件，伤害照常落地（无撤退机制，友方命零）"""
+def test_fuyuebei_toll_boundary_insufficient_points_falls_back():
+    """边界：声明者属性点不足2时不触发抵消，伤害照常落地，友方命零（撤退已删除）"""
     engine = _new_engine("龙心谷", dbsuffix="toll_low")
     player = engine.state.player
     engine.state.artifacts_owned.append("负岳碑")
     ally = Entity(name="队友乙", entity_type="朋友", blood_limit=30, current_hp=10, is_deployed=True)
     engine.state.friends.append(ally)
     engine.execute_action("declare_fuyuebei_toll", {"target_ref": "friend:0"})
-    player.blood_limit = 10
-    player.current_hp = 10
+    engine.state.attribute_points = 1
+    engine.state.fake_attribute_points = 0
 
     result = engine.combat._apply_hostile_damage(ally, 9999, "普通")
     assert "fuyuebei_toll_paid" not in result
-    assert ally.is_alive is False, "无负岳碑抵伤时友方命零（撤退已删除）"
+    assert ally.is_alive and ally.current_hp == 0, "无负岳碑抵伤时友方归零（撤退已删除）；第2批§2乙延迟命零"
+    engine.combat.round_start()
+    assert ally.is_alive is False, "下回始仍为0 → 命零"

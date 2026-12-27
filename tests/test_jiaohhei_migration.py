@@ -44,11 +44,14 @@ def _events(combat, event_type):
 
 def _kill_by_damage(combat, target, source):
     combat._apply_hostile_damage(target, target.current_hp + 10, source=source)
+    # 第2批§2乙：普通归零延迟到下回始命零；helper 统一走一拍回始（已即时死亡者幂等）
+    combat.round_start()
 
 
 def _kill_by_bleed(combat, target):
     target.current_hp = 3
     combat._pay_bleed_cost(target, 5)
+    combat.round_start()  # 同上：下回始仍0才命零
 
 
 def _pay_mutation(combat, target):

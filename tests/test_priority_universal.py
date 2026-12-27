@@ -70,11 +70,11 @@ def test_higher_mana_monster_takes_the_first_hand_in_an_open_map_encounter(tmp_p
     player = e.state.player
     assert e.combat._duel_priority_key_of(e.state.enemies[0]) > \
         e.combat._duel_priority_key_of(player), "夹具前提：怪物法限占优"
-    assert e.state.duel_turn == "opponent_side", "怪物必须先手"
+    assert e.state.turn_side == "opponent_side", "怪物必须先手"
 
     # 而且这个先手是真的能办事的优先权：怪物【休整】交出后轮回者才接手。
     assert opponent_passes(e)["success"]
-    assert e.state.duel_turn == "player_side"
+    assert e.state.turn_side == "player_side"
 
 
 def test_player_mana_wins_even_when_monster_speed_is_higher(tmp_path):
@@ -89,7 +89,7 @@ def test_player_mana_wins_even_when_monster_speed_is_higher(tmp_path):
     assert e.state.player.mana_limit > e.state.enemies[0].mana_limit
     assert e.combat._duel_priority_key_of(e.state.player) > \
         e.combat._duel_priority_key_of(e.state.enemies[0]), "夹具前提：玩家法限占优"
-    assert e.state.duel_turn == "player_side"
+    assert e.state.turn_side == "player_side"
 
 
 def test_equal_priority_stats_tie_even_when_speed_differs_then_alternates(tmp_path):
@@ -122,4 +122,4 @@ def test_priority_no_longer_depends_on_a_mode_flag(tmp_path):
     e = _open_map_battle(tmp_path, "noflag",   mana_limit=9,
                          current_mana=9)
     assert "duel_priority_by_stats" not in e.state.event_modifiers
-    assert e.state.duel_turn == "opponent_side"
+    assert e.state.turn_side == "opponent_side"

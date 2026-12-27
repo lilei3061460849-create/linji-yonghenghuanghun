@@ -50,7 +50,7 @@ def _grant_tool(engine, name):
 
 def _reset_turn(engine):
     """B3：主动使用占 1 手并受交替优先权门禁；连用工具前交回己方回合。"""
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     engine.state.player.actions_used_this_round = 0
 
 # ---------- 正常路径：8 件逐一验证 ----------
@@ -66,17 +66,17 @@ def test_normal_electric_gun():
     assert r["success"]
     assert r["result"]["damage"] == 25
     assert m.current_hp == 75
-    # 飞行：25+15=40 且坠落
+    # 飞行：主段阴阳5（25）+追加阴阳4（16）=41
     m.current_hp = 100
     m.is_flying = True
     _grant_tool(engine, "反怪物电击枪")
     _reset_turn(engine)
     r = engine.execute_action("use_relic", {"name": "反怪物电击枪", "target": m.name})
     assert r["success"]
-    assert r["result"]["damage"] == 40
-    assert r["result"]["flying_bonus"] == 15
+    assert r["result"]["damage"] == 41
+    assert r["result"]["flying_bonus"] == 16
     # 2026-10-03：【坠落】道纹删除，电击枪的“击落（施坠落1）”随之移除；
-    # 对飞行目标的额外 15 伤害保留，飞行状态本身不再被工具清除。
+    # 对飞行目标的额外阴阳4伤害保留，飞行状态本身不再被工具清除。
     assert m.is_flying and not m.has_status("坠落")
 
 def test_normal_blood_pump():
@@ -131,9 +131,9 @@ def test_normal_water_gun():
     r = engine.execute_action("use_relic", {"name": "高压水枪"})
     assert r["success"]
     assert r["result"]["cleared_enemies"] == [m.name]
-    # 爆裂 should be cleared (remaining 2 >0), 疯狂 permanent (-1) should remain
+    # 第2批Q19：持续∞计入持续X——爆裂(2)与疯狂(-1永久)一并清除。
     assert not any(s.name == "爆裂" for s in m.status_effects)
-    assert any(s.name == "疯狂" for s in m.status_effects)
+    assert not any(s.name == "疯狂" for s in m.status_effects)
 
 def test_normal_battery():
     engine = _setup_engine()
@@ -173,7 +173,7 @@ def test_normal_jammer():
     # 既无道纹也无攻击可选 → 整只被跳过（旧口径「列出但 daowen_options 为空」
     # 依赖攻击入口兜底，随攻击流程一并废止）。对照：未受干扰时同怪列出先天道纹。
     engine.state.current_round = 2
-    engine.state.duel_turn = "opponent_side"  # 本用例只测干扰造成的怪物行动可满足性
+    engine.state.turn_side = "opponent_side"  # 本用例只测干扰造成的怪物行动可满足性
     prepared = engine.execute_action("prepare_monster_phase", {})
     assert prepared["result"]["actors"] == []
     assert prepared["result"]["skipped"], prepared["result"]
@@ -187,8 +187,8 @@ def test_normal_hand_grenade():
     _grant_tool(engine, "高爆手雷")
     r = engine.execute_action("use_relic", {"name": "高爆手雷", "target": m.name})
     assert r["success"]
-    assert r["result"]["damage"] == 15
-    assert m.current_hp == 85
+    assert r["result"]["damage"] == 16
+    assert m.current_hp == 84
     assert m.has_status("手雷减攻")
     budget_after = engine.combat.single_round_action_count(m)
     assert budget_after == max(0, budget_before - 1)
@@ -214,7 +214,8 @@ def test_boundary_water_gun_no_continuous():
     engine = _setup_engine()
     m = engine.state.enemies[0]
     # No continuous effects
-    m.status_effects = [StatusEffect(name="疯狂", value=1, remaining_rounds=-1, source="test")]
+    # 过期状态（remaining 0、非永久）不算持续效果（第2批Q19后口径不变）。
+    m.status_effects = [StatusEffect(name="疯狂", value=1, remaining_rounds=0, source="test")]
     _grant_tool(engine, "高压水枪")
     r = engine.execute_action("use_relic", {"name": "高压水枪"})
     assert r["success"]

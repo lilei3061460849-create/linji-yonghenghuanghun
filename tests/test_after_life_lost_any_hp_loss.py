@@ -1,12 +1,12 @@
 """修复验证：『失去生命后』(AFTER_LIFE_LOST) 反应法术对任意原因的生命下降触发。
 
-背景：此前只有 resolve_attack 的普通攻击会打开『失去生命后』窗口；同一持有者
+背景：此前只有旧攻击入口的普通攻击会打开『失去生命后』窗口；同一持有者
 因道纹伤害 / 流血代价 / 直接失血 / 血限压迫等原因降低生命时，生生不息 / 以牙还牙
 等反应法术完全不会触发。用户要求：只检测生命下降就触发，不关心成因。
 
 本测试锁定修复后的契约：
   1. 非攻击失血（道纹伤害、流血代价、直接 _raw_hp_loss）都会触发生生不息。
-  2. 普通攻击路径由 resolve_attack 的显式反应窗口结算，不重复经 hook 双发。
+  2. 第2批§3 起伤害统一走伤害管线：同一失血只自动触发一次，不双发。
   3. 法力不足（再生类消耗法力）时不触发、且不崩溃；连击类（流血代价、非法力）
      即使 0 法力也照常触发。
 """
@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.combat import CombatEngine
 from engine.dice import DiceEngine
 from engine.models import Entity, GameState, DaoWen, DaoWenInstance, Spell
+from tests.attack_support import deal_damage
 
 
 def _combat_with_reactions(player_mana: int) -> tuple[GameState, CombatEngine, Entity, Entity]:
@@ -86,24 +87,14 @@ def test_after_life_lost_fires_on_raw_hp_loss_legacy():
 
 
 def test_after_life_lost_no_double_fire_on_attack():
-    """普通攻击失血由 resolve_attack 的反应窗口结算，hook 不重复双发。"""
+    """第2批§3：伤害走统一管线，失血后反应只自动触发一次（不经双通道双发）。"""
     _, combat, player, enemy = _combat_with_reactions(player_mana=20)
-    refs = combat._combat_entity_refs()
-    spell_choices = {
-        "before": {},
-        "after": {"生生不息": {"use": True,
-                            "steps": [{"x": 1, "target_ref": "player:0", }]}},
-    }
-    res = combat.resolve_attack(enemy, player, allocated_damage=8,
-                                 spell_choices=spell_choices, entity_refs=refs)
-    # 窗口结算一次：生生不息执行
-    fired_in_window = any(
-        lg.get("spell") == "生生不息" and lg.get("execution")
-        for lg in (res.get("spell_logs") or []))
-    assert fired_in_window
-    # hook 未在攻击目标的 hp_loss_ctx 上重复挂 reaction_logs
-    hlc = getattr(player, "_hp_loss_events", [])[-1] if getattr(player, "_hp_loss_events", []) else {}
-    assert "reaction_logs" not in hlc
+    deal_damage(combat, enemy, player, 8)
+    assert _fired_in_hp_loss(player)
+    events = getattr(player, "_hp_loss_events", []) or []
+    fired = [lg for e in events for lg in (e.get("reaction_logs") or [])
+             if lg.get("spell") == "生生不息" and lg.get("execution")]
+    assert len(fired) == 1, f"同一失血应只触发一次，实{len(fired)}次"
 
 
 def test_after_life_lost_insufficient_mana_does_not_fire_or_crash():
@@ -143,10 +134,11 @@ def test_after_life_lost_blood_debt_fires_at_zero_mana():
         lg.get("spell") == "不死不休" and lg.get("daowen") == "连击"
         for e in events for lg in (e.get("reaction_logs") or []))
     assert fired, "0 法力时连击类‘失去生命后’反应应照常触发（连击=流血代价，不耗法力）"
-    # 自动事件监听不设单轮上限：连击每轮自流2血并造成1点伤害，
-    # 直到施法者命零这一规则中断条件出现。初始受伤6点后最多结算47轮。
-    assert player.current_hp == 0
-    assert enemy.current_hp == 100 - 47
+    # 反应连锁合法（连击流血再触发同名反应）；本流程无「→循环」标记，
+    # 单次触发只走一轮步骤、靠连锁逐次触发，深度保险丝收束。实测：初始受伤6点后连击流血2点，
+    # 反击造成1点伤害，玩家停在92血、敌人99血，结算在有限步内完成（本断言能跑到即收束）。
+    assert player.current_hp == 92
+    assert enemy.current_hp == 99
 
 
 def test_after_life_lost_fires_on_blood_limit_pressure():

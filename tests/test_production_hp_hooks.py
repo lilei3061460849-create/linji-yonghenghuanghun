@@ -64,7 +64,7 @@ def test_fragile_repeats_player_hp_loss_without_manual_hook_binding(engine):
     foe = Entity("靶怪", "怪物", blood_limit=80, current_hp=80,
                  )
     engine.state.enemies[:] = [foe]
-    engine.state.duel_turn = "player_side"  # 已替换整支敌队，本例专测受击钩子。
+    engine.state.turn_side = "player_side"  # 已替换整支敌队，本例专测受击钩子。
     p.dao_wen["脆弱"] = DaoWenInstance(
         DaoWen(name="脆弱", formula="", cost_type="消耗",
                cost_formula="2X", effect_formula=""), x_value=0, x_free=True)

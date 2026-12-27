@@ -445,7 +445,9 @@ def test_r18_r24_normal_named_event_item_and_explicit_tool_discovery(tmp_path):
 
 def test_r18_r24_boundary_payment_and_random_source(tmp_path):
     engine = _engine(tmp_path, seed=3)
-    engine.state.player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
+    # 第2批§6：赌局边界为玩家负债上限 ⌈30÷6+25×2⌉=55，±50 均在界内。
+    engine.state.player = Entity("P", "轮回者", blood_limit=30, current_hp=30,
+                                  mana_limit=25, current_mana=25)
     engine.state.phase = "pre_battle"
     engine.state.current_region = "罪孽都市"
     engine.state.attribute_points = 0
@@ -497,7 +499,7 @@ def test_r25_r31_boundary_flight_grenade_and_all_character_cleanup(tmp_path):
     shot = engine.execute_action("use_relic", {"name": "反怪物电击枪", "target": "甲怪"})
     assert shot["result"]["flying_bonus"] == 0
     # B3：连用两件主动遗物，交回己方回合后第二件才可发动。
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     player.actions_used_this_round = 0
     engine.state.combat_subphase = "player_actions"
     nade = engine.execute_action("use_relic", {"name": "高爆手雷", "target": "甲怪"})
@@ -561,13 +563,13 @@ def test_r32_r38_boundary_complete_tie_alternates_round_first(tmp_path):
     assert result["outcome"] == "duel_start"
     assert result["complete_tie_alternating"] is True
     assert result["first_mover"] in ("player_side", "opponent_side")
-    first = engine.state.duel_round_first
+    first = engine.state.turn_round_first
     assert begin_round(engine, relic_choices={}, priority=None)["success"]
-    assert engine.state.duel_turn == first
+    assert engine.state.turn_side == first
     engine.state.combat_subphase = "await_round_end"  # 边界测试跳过双方出手，仅验证完全平局首手轮换
     engine.execute_action("round_end", {})
     assert begin_round(engine, relic_choices={}, priority=None)["success"]
-    assert engine.state.duel_turn != first
+    assert engine.state.turn_side != first
 
 
 def test_r32_r38_illegal_non_tie_does_not_enable_tie_rotation_and_remainder_continues(tmp_path):
@@ -575,14 +577,14 @@ def test_r32_r38_illegal_non_tie_does_not_enable_tie_rotation_and_remainder_cont
     player, opponent = _controlled_combat(engine)
     opponent.entity_type = "轮回者"
     engine.state.in_final_duel = True
-    engine.state.duel_tie_alternating = False
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_tie_alternating = False
+    engine.state.turn_side = "player_side"
     player.actions_used_this_round = 0
     opponent.actions_used_this_round = opponent.action_count
-    engine._advance_duel_turn()
-    assert engine.state.duel_turn == "player_side"  # 对方耗尽后，己方余下出手继续。
+    engine._advance_turn_side()
+    assert engine.state.turn_side == "player_side"  # 对方耗尽后，己方余下出手继续。
 
     # 非平局不能伪造开启轮换；round_start保持原流程。
-    engine.state.duel_round_first = "opponent_side"
+    engine.state.turn_round_first = "opponent_side"
     begin_round(engine, priority=None)
-    assert engine.state.duel_turn == "player_side"
+    assert engine.state.turn_side == "player_side"

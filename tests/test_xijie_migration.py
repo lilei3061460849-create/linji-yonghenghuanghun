@@ -242,7 +242,8 @@ def test_xijie_steal_then_kill_death_chain():
 
     # 洗劫·夺属性点：8 属性点全夺（伤害 15 > 属性点 8）
     assert enemy.attribute_points == 0 and state.attribute_points == 8
-    # 死亡：ENTITY_DIED
+    # 死亡：ENTITY_DIED（§2乙延迟一拍后发出，事件序不变）
+    combat.round_start()
     assert enemy.is_alive is False
     # 焦黑发丝（批次二）：法力 +2
     assert player.current_mana == mana_before + 2

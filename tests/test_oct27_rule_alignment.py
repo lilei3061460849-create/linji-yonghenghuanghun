@@ -9,7 +9,7 @@ def test_necrosis_is_five_x():
     for x in (1, 2, 7):
         result = DaoWenEngine.resolve("坏死", x)
         assert result["cost"] == 5 * x and result["duration"] == x
-    assert "【坏死】X：支付：法力5X" in Path("规则正文.md").read_text()
+    assert "坏死X：支付：法力5X" in Path("全道纹索引.md").read_text(encoding="utf-8")
 
 
 def test_old_gouhun_drain_description_is_removed():

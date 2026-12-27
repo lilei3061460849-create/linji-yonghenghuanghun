@@ -14,6 +14,7 @@ from engine.daowen import DaoWenEngine, ResonanceEngine
 from engine.dice import DiceEngine
 from engine.enums import CostType, EntityType
 from engine.gamedata import BIRTH_DAOWEN, INNATE_DAOWEN
+from tests.attack_support import deal_damage
 from tests.monster_phase_support import resolve_monster_phase
 from tests.setup_support import begin_round, finish_initial_daowen, grant_extra_actions
 import math
@@ -440,9 +441,9 @@ def test_sculpture_and_proliferation():
     target = Entity(name="靶怪", entity_type="怪物", blood_limit=50, current_hp=50)
     state.enemies.append(target)
     r = combat.use_sculpture(sc, target=target, mode="damage")
-    assert r["success"] and r["damage"] == 15
-    assert target.current_hp == 35
-    print(f"  ✓ 雕塑赋能：对靶怪造成15伤害，剩余耐久{sc.current_uses}")
+    assert r["success"] and r["damage"] == 16
+    assert target.current_hp == 34
+    print(f"  ✓ 雕塑赋能：对靶怪造成16伤害，剩余耐久{sc.current_uses}")
 
     # --- 癌变：恢复量达血限阈值 ---
     state2 = GameState()
@@ -496,23 +497,23 @@ def test_daowen_effects_wired():
     # Issue #150 P3（伤害增减 literal）：弱化/全力不再是攻击面板——
     # 靶怪作为伤害来源时，弱化 = 伤害-层数值（下限0），全力 = set 伤害为来源[法限]。
     engine.state.player.actions_used_this_round = 0
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     r = engine.execute_action("use_daowen", {"daowen_name":"弱化","x":3,"target":"靶怪"})
     assert r["success"], r
     assert m.get_status_value("弱化") == 3, f"弱化层数应3，实{m.get_status_value('弱化')}"
-    dmg = engine.combat.resolve_attack(m, player, allocated_damage=10)
+    dmg = deal_damage(engine.combat, m, player, 10)
     assert dmg["damage_dealt"] == 7, \
         f"弱化3后靶怪伤害应为10-3=7，实{dmg['damage_dealt']}"
     # 全力2 → 伤害**锁定为来源[法限]**，持续X（与当前法力无关）。
     engine.state.player.actions_used_this_round = 0
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     r = engine.execute_action("use_daowen", {"daowen_name":"全力","x":2,"target":"靶怪"})
     assert r["success"], r
     assert m.has_status("全力"), "全力应作为状态生效"
     m.mana_limit = 7
     mana_before = m.current_mana
     m.current_mana = 1      # 花掉法力：set 用[法限]，与当前法力无关
-    dmg2 = engine.combat.resolve_attack(m, player, allocated_damage=10)
+    dmg2 = deal_damage(engine.combat, m, player, 10)
     assert dmg2["damage_dealt"] == 7, \
         f"全力后靶怪伤害应set为法限7，实{dmg2['damage_dealt']}"
     m.current_mana = mana_before
@@ -522,7 +523,7 @@ def test_daowen_effects_wired():
     attribute_points_before = engine.state.attribute_points
     # 前序弱化/全力各占一个回合的出手：起新回合并把出手权归本侧
     engine.state.player.actions_used_this_round = 0
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     r = engine.execute_action("use_daowen", {"daowen_name":"烁金","x":2,"target":"靶怪"})
     assert r["success"], f"烁金失败: {r}"
     assert m.attribute_points == 0, f"烁金X2应烧掉靶怪现有20属性点，实{m.attribute_points}"
@@ -530,7 +531,7 @@ def test_daowen_effects_wired():
     print(f"  ✓ 烁金：靶怪属性点20→0，玩家属性点不变")
 
     engine.state.player.actions_used_this_round = 0
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     r = engine.execute_action("use_daowen", {"daowen_name":"变形","x":1,"target_ref":"player:0","identity":"微光者"})
     assert r["success"], r
     assert player.entity_type == "微光者"
@@ -663,7 +664,7 @@ def test_monster_phase_engine():
     # 打手作为伤害来源时，伤害 set 为其[法限]。
     assert m.has_status("全力"), "全力应作为状态生效"
     m.mana_limit = 6
-    probe = combat.resolve_attack(m, st.player, allocated_damage=10)
+    probe = deal_damage(combat, m, st.player, 10)
     assert probe["damage_dealt"] == 6, \
         f"全力后打手伤害应set为法限6，实{probe['damage_dealt']}"
     assert len(r1) > 0, "怪物应有出手"
@@ -699,19 +700,15 @@ def test_spells_trigger():
     m = Entity(name="打手", entity_type="怪物", blood_limit=120, current_hp=120, )
     st.enemies.append(m)
     combat = CombatEngine(st, DiceEngine())
-    r = combat.resolve_attack(m, st.player, allocated_damage=20, spell_choices={
-        "before": {"后发制人": {"use": True, "steps": [
-            {"x": 10, "target_ref": "player:0", },
-        ]}},
-        "after": {},
-    })
-    assert "spell_logs" in r and r["spell_logs"], "应触发后发制人"
+    # 第2批§3：反应改为自动触发——受伤害前自动挂庇护（X 由自动预算决定）。
+    r = deal_damage(combat, m, st.player, 20)
+    assert r.get("reaction_logs"), f"应自动触发后发制人，实{r}"
     assert st.player.current_hp == 40, f"本击的选中已发生，20伤照常落地，实HP{st.player.current_hp}"
-    assert st.player.get_status_value("庇护") == 10, "庇护余次已挂在身上"
-    r_next = combat.resolve_attack(m, st.player, allocated_damage=20, spell_choices={
-        "before": {"后发制人": {"use": False}}, "after": {}})
+    shelter_left = st.player.get_status_value("庇护")
+    assert shelter_left >= 1, "庇护余次已挂在身上"
+    r_next = deal_damage(combat, m, st.player, 20)
     assert r_next.get("shelter") and st.player.current_hp == 40, "下一次被选中整笔免疫"
-    assert st.player.get_status_value("庇护") == 9
+    assert st.player.get_status_value("庇护") == shelter_left - 1
     print(f"  ✓ 后发制人：受伤害前发动庇护，本击照常落地，下一次选中免疫(HP{st.player.current_hp})")
 
     # 生生不息：失血后→再生
@@ -719,12 +716,7 @@ def test_spells_trigger():
     m2 = Entity(name="打手", entity_type="怪物", blood_limit=120, current_hp=120, )
     st2.enemies.append(m2)
     combat2 = CombatEngine(st2, DiceEngine())
-    r2 = combat2.resolve_attack(m2, st2.player, spell_choices={
-        "before": {},
-        "after": {"生生不息": {"use": True, "steps": [
-            {"x": 4, "target_ref": "player:0", },
-        ]}},
-    })
+    r2 = deal_damage(combat2, m2, st2.player, 8)  # 失血后自动触发再生
     assert st2.player.current_hp == 60, f"生生不息应奶回满，实HP{st2.player.current_hp}"
     print(f"  ✓ 生生不息：失血后发动再生，奶回满(HP{st2.player.current_hp})")
     print("  ✓ 法术触发测试通过")
@@ -742,7 +734,7 @@ def test_flying():
     m = Entity(name="地面怪", entity_type="怪物", blood_limit=50, current_hp=50, )
     st.enemies.append(m)
     combat = CombatEngine(st, DiceEngine())
-    r = combat.resolve_attack(m, st.player)
+    r = deal_damage(combat, m, st.player, 10)
     assert r.get("cant_target") is True, "地面怪应无法选中飞行玩家"
     assert st.player.current_hp == 60, "飞行玩家不应受伤"
     print("  ✓ 飞行：地面怪无法选中飞行玩家(HP不变)")
@@ -751,7 +743,7 @@ def test_flying():
 
 
 def test_huoxueyi_relic():
-    """测试【活血衣】（2026-10-03 承接已删【活血】道纹）：受到攻击伤害后回复其一半"""
+    """测试【活血衣】（第2批§3）：受到伤害后回复其一半"""
     print("\n=== 测试：活血衣（遗物） ===")
     from engine.models import GameState, Relic
     from engine.combat import CombatEngine
@@ -762,8 +754,8 @@ def test_huoxueyi_relic():
     st.enemies.append(m)
     combat = CombatEngine(st, DiceEngine()); combat.reset_monster_activation()
     combat.round_start()
-    # 玩家挨5点（Issue #150 P3：resolve_attack 须显式给伤害）：立刻回复 ceil(5/2)=3 → HP60→58
-    combat.resolve_attack(m, st.player, allocated_damage=5)
+    # 玩家挨5点：立刻回复 ceil(5/2)=3 → HP60→58
+    deal_damage(combat, m, st.player, 5)
     assert st.player.current_hp == 58, f"活血衣：受击5点→55，即时回复ceil(5/2)=3→58，实{st.player.current_hp}"
     assert st.player.hp_lost_this_round == 5
     combat.round_end()  # 活血衣是即时回复，回终不再有追加回复
@@ -893,20 +885,23 @@ def test_evolution_yuanchu():
                                effect_formula="", is_monster_original=True), x_value=x)
         return m
 
-    # ---- 1. 正常路径：困境怪物发动原初2借用【必中2】 ----
+    # ---- 1. 正常路径：困境怪物发动原初2随机借2种轮回者道纹（值抄目标） ----
     engine = mk_engine()
     m = mk_plight_monster(dw=[("全力", 2)])   # 2026-10-03：【狂暴】删除，改用同为原始怪物道纹的【全力】
     engine.state.enemies.append(m)
-    r = engine.execute_action("declare_evolution", {"monster": "困境怪", "daowen": "必中", "x": 2})
+    r = engine.execute_action("declare_evolution", {"monster": "困境怪", "x": 2})
     assert r["success"], f"正常进化应成功: {r}"
     assert m.mutation_count == 10, f"门票异变应为5×2=10，实{m.mutation_count}"
-    assert "必中" in m.dao_wen and m.dao_wen["必中"].x_value == 2, "应借用【必中2】"
-    assert "原初借用" in m.dao_wen["必中"].dao_wen.tags, "借用道纹应有原初借用标记"
+    assert len(r["borrowed"]) == 2, "原初2应借2种"
+    for b in r["borrowed"]:
+        assert b["name"] in m.dao_wen and b["name"] != "全力", "借用须为自身未拥有的道纹"
+        assert "原初借用" in m.dao_wen[b["name"]].dao_wen.tags, "借用道纹应有原初借用标记"
+        assert m.dao_wen[b["name"]].x_value == engine.state.player.dao_wen[b["name"]].x_value, "借用X应抄目标现值"
     assert r["collapsed"] is False, "10层不应迷失"
-    print(f"  ✓ 困境怪发动【原初2】：异变+10（当前{m.mutation_count}层），借用【必中2】至战终")
+    print(f"  ✓ 困境怪发动【原初2】：异变+10（当前{m.mutation_count}层），借用{[b['name'] for b in r['borrowed']]}至战终")
 
     # ---- 2. 边界：同场第二次进化 → 拒绝 ----
-    r2 = engine.execute_action("declare_evolution", {"monster": "困境怪", "daowen": "变形", "x": 1})
+    r2 = engine.execute_action("declare_evolution", {"monster": "困境怪", "x": 1})
     assert not r2["success"] and "限一次" in r2["error"], f"同场二次进化应被拒绝: {r2}"
     assert m.mutation_count == 10, "被拒绝的进化不得扣异变"
     print(f"  ✓ 同场第二次进化被拒绝（每场限一次），异变仍为{m.mutation_count}层")
@@ -916,7 +911,7 @@ def test_evolution_yuanchu():
     m29 = mk_plight_monster(name="临界怪")
     m29.mutation_count = T - 11
     engine.state.enemies.append(m29)
-    r3 = engine.execute_action("declare_evolution", {"monster": "临界怪", "daowen": "必中", "x": 2})
+    r3 = engine.execute_action("declare_evolution", {"monster": "临界怪", "x": 2})
     assert r3["success"] and r3["collapsed"] is False, f"{T-1}层应存活: {r3}"
     assert m29.mutation_count == T - 1 and m29.is_alive, f"{T-1}层应存活"
     print(f"  ✓ 异变{T-11}+10={T-1}层：存活，借用生效（迷失阈值{T}未达）")
@@ -925,39 +920,32 @@ def test_evolution_yuanchu():
     m30 = mk_plight_monster(name="崩溃怪")
     m30.mutation_count = T - 10
     engine.state.enemies.append(m30)
-    r4 = engine.execute_action("declare_evolution", {"monster": "崩溃怪", "daowen": "必中", "x": 2})
+    r4 = engine.execute_action("declare_evolution", {"monster": "崩溃怪", "x": 2})
     assert r4["success"] and r4["collapsed"] is True, f"怪物{T}层异变触发崩溃: {r4}"
     assert m30.mutation_count == T and not m30.is_alive and m30.current_hp == 0
-    assert "必中" not in m30.dao_wen, "崩溃命零后借用不生效"
+    assert not r4.get("borrowed"), "崩溃命零后借用不生效"
     print(f"  ✓ 怪物异变{T-10}+10={T}层：触发【崩溃】命零，借用未生效")
 
-    # ---- 5. 非法输入：借用轮回者未持有的道纹 → 拒绝 ----
+    # ---- 5. 非法输入：目标身上自身未拥有的道纹不足X种 → 拒绝（已持有者不计入候选）----
     engine2 = mk_engine()
-    m_bad = mk_plight_monster(name="非法怪", dw=[("狂暴", 2)])
+    m_bad = mk_plight_monster(name="非法怪", dw=[("狂暴", 2), ("全力", 1)])
     engine2.state.enemies.append(m_bad)
-    r5 = engine2.execute_action("declare_evolution", {"monster": "非法怪", "daowen": "愤怒", "x": 1})
-    assert not r5["success"] and "不在轮回者当前持有的道纹中" in r5["error"], \
-        f"借用轮回者未持有的道纹应被拒绝: {r5}"
-    # ---- 非法输入：借用怪物自身已持有的道纹 → 拒绝 ----
-    # 用轮回者也持有的"全力"，确保先通过"必须在轮回者道纹池内"这一关，
-    # 从而真正命中"怪物已持有"的拒绝分支。
-    from engine.models import DaoWen as _DW, DaoWenInstance as _DWI
-    m_bad.dao_wen["全力"] = _DWI(dao_wen=_DW(name="全力", formula="", cost_type="代价",
-                                             cost_formula="异变5X", effect_formula="",
-                                             is_monster_original=True), x_value=1)
-    r6 = engine2.execute_action("declare_evolution", {"monster": "非法怪", "daowen": "全力", "x": 1})
-    assert not r6["success"] and "已持有" in r6["error"], f"借用已持有道纹应被拒绝: {r6}"
+    engine2.state.player.dao_wen = {k: v for k, v in engine2.state.player.dao_wen.items()
+                                     if k in m_bad.dao_wen}
+    r5 = engine2.execute_action("declare_evolution", {"monster": "非法怪", "x": 1})
+    assert not r5["success"] and "不足" in r5["error"], \
+        f"无可借道纹时原初X应被拒绝: {r5}"
     # ---- 非法输入：X=0 → 拒绝 ----
-    r7 = engine2.execute_action("declare_evolution", {"monster": "非法怪", "daowen": "必中", "x": 0})
+    r7 = engine2.execute_action("declare_evolution", {"monster": "非法怪", "x": 0})
     assert not r7["success"], f"X=0应被拒绝: {r7}"
     # ---- 非法输入：非困境 → 拒绝 ----
     m_fine = Entity(name="满状态怪", entity_type="怪物", blood_limit=120, current_hp=120,
                     )
     engine2.state.enemies.append(m_fine)
-    r8 = engine2.execute_action("declare_evolution", {"monster": "满状态怪", "daowen": "必中", "x": 1})
+    r8 = engine2.execute_action("declare_evolution", {"monster": "满状态怪", "x": 1})
     assert not r8["success"] and "未陷入困境" in r8["error"], f"非困境进化应被拒绝: {r8}"
     assert m_bad.mutation_count == 0 and m_fine.mutation_count == 0, "被拒绝的进化均不扣异变"
-    print(f"  ✓ 非法输入全部拒绝：转化道纹/已持有/X=0/非困境，且均不扣异变")
+    print(f"  ✓ 非法输入全部拒绝：无可借/X=0/非困境，且均不扣异变")
 
     # ---- 6. 原始道纹真实计费，偏爱每回始另加法限等量异变；怪物不迷失 ----
     st = GameState()
@@ -999,23 +987,23 @@ def test_evolution_yuanchu():
     m_b = mk_plight_monster(name="借用怪", hp=120, cur=30, atk=1)  # 无自有道纹，仅借用
     st3.enemies.append(m_b)
     combat3 = CombatEngine(st3, DiceEngine()); combat3.reset_monster_activation()
-    ev = combat3.execute_evolution(m_b, "必中", 2)
-    assert ev["success"] and m_b.mutation_count == 10, f"原初2门票应为10层: {ev}"
+    ev = combat3.execute_evolution(m_b, 1)
+    assert ev["success"] and m_b.mutation_count == 5, f"原初1门票应为5层: {ev}"
+    assert [b["name"] for b in ev["borrowed"]] == ["必中"] and ev["borrowed"][0]["x"] == 1
     combat3.round_start(); combat3.round_start()
     resolve_monster_phase(combat3, {"借用怪": "必中"})  # 第2回合显式选择借用的减速2
     total1 = m_b.mutation_count
-    # 进化原初2 门票异变10（原初条文 5X）；借用的【必中2】按条文再付异变2。
-    assert total1 == 12 + 2 * m_b.mana_limit, "进化10 + 必中2付异变2 + 两次偏爱回始异变"
-    assert m_b.is_alive, "12层应存活"
-    # 道纹递增（每次发动 X+2×副本阶级）已废止，
-    # X 保持借用时写定的数值不变，重复发动按同一个 X 计费。
-    assert m_b.dao_wen["必中"].x_value == 2, "递增已废止，X应保持借用的2"
+    # 进化门票异变5（原初条文 5X）；借用的【必中1】按条文再付异变1。
+    assert total1 == 6 + 2 * m_b.mana_limit, "进化5 + 必中1付异变1 + 两次偏爱回始异变"
+    assert m_b.is_alive, "应存活"
+    # X 保持借用时抄自目标的数值（1）不变，重复发动按同一个 X 计费。
+    assert m_b.dao_wen["必中"].x_value == 1, "X应保持抄自目标的1"
     combat3.round_start()
     resolve_monster_phase(combat3, {"借用怪": "必中"})
     total2 = m_b.mutation_count
-    assert total2 == total1 + m_b.mana_limit + 2 and m_b.is_alive, "回始偏爱与再次发动各自计入"
-    assert m_b.dao_wen["必中"].x_value == 2
-    print(f"  ✓ 借用门票10层、借来的【必中2】按条文付2层，偏爱回始另累计，最终{total2}层")
+    assert total2 == total1 + m_b.mana_limit + 1 and m_b.is_alive, "回始偏爱与再次发动各自计入"
+    assert m_b.dao_wen["必中"].x_value == 1
+    print(f"  ✓ 借用门票5层、借来的【必中1】按条文付1层，偏爱回始另累计，最终{total2}层")
     print("  ✓ 进化（原初X）与迷失测试通过")
 
 

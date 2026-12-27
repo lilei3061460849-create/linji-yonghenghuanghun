@@ -51,7 +51,7 @@ def _single_monster(engine: GameEngine) -> Entity:
     engine.state.combat_subphase = "player_actions"
     engine.state.pending_monster_phase = {}
     engine.state.current_round = 2
-    engine.state.duel_turn = "player_side"
+    engine.state.turn_side = "player_side"
     return monster
 
 

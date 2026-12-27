@@ -202,7 +202,7 @@ class DaowenHandlersMixin:
                 return {"success": False,
                         "error": f"【压迫】生效中：{actor.name}只能以自身为[目标]（豁免目标：{locked_by.name}）"}
             return {"success": False, "error": f"{target.name}处于飞行，无法被选中"}
-        duel_error = self._check_duel_turn_or_error(actor)
+        duel_error = self._check_turn_side_or_error(actor)
         if duel_error:
             return duel_error
         # 战斗内能否行动在此处先拦（死亡/封印暂离/沉溺等）；
@@ -228,6 +228,23 @@ class DaowenHandlersMixin:
                         "result": {"daowen": name, "x": 0, "skipped": True,
                                    "note": "目标没有道纹，冰冻X自动降为0；不支付冷却、不消耗出手"}}
             x = effective_x
+            params = dict(params, x=x)
+        transfer_prepared = None
+        if name in {"流动", "遗忘"}:
+            _tmp_calc = {"x": x}
+            try:
+                self.combat.prepare_liudong_yiwang(
+                    name, _tmp_calc, actor, target,
+                    {"status_indices": params.get("status_indices"),
+                     "flow_target_ref": params.get("flow_target_ref")})
+            except ValueError as exc:
+                if "自动降为0" in str(exc):
+                    return {"success": True, "action": "use_daowen", "skipped": True,
+                            "result": {"daowen": name, "x": 0, "skipped": True,
+                                       "note": f"目标没有有效持续状态，{name}X自动降为0；不支付法力、不消耗出手"}}
+                return {"success": False, "error": str(exc)}
+            transfer_prepared = _tmp_calc
+            x = int(_tmp_calc.get("x", x))
             params = dict(params, x=x)
         try:
             resolve_kw = {"target": target, "caster": actor}
@@ -274,10 +291,14 @@ class DaowenHandlersMixin:
             calc = DaoWenEngine.resolve(name, x, **resolve_kw)
             if name == "冰冻":
                 calc["freeze_daowen"] = freeze_choices
+            if transfer_prepared is not None:
+                calc["status_transfer_selected"] = transfer_prepared.get("status_transfer_selected")
+                if "flow_target_ref" in transfer_prepared:
+                    calc["flow_target_ref"] = transfer_prepared["flow_target_ref"]
         except Exception as e:
             return {"success": False, "error": f"道纹计算失败: {str(e)}"}
-        # 出手预算预检：在选中扣账、法力/代价支付前完成。基础 0 出手（calc["action_cost"] == 0，
-        # 如【召唤】）在普通出手用完后仍可发动；若【迟滞】等带来额外成本则由统一校验拦下。
+        # 出手预算预检：在选中扣账、法力/代价支付前完成。各道纹按 calc["action_cost"]
+        # 校验（缺省 1；【聚能】2X、【召唤】1）；【迟滞】等额外成本由统一校验拦下。
         if self.state.phase == "in_combat":
             budget_cost = int(calc.get("action_cost", 1) or 0)
             budget_error = self.combat.validate_action_budget(
@@ -577,7 +598,7 @@ class DaowenHandlersMixin:
 
         # 行动预算必须在法力/属性点等资源支付前校验；真正扣账仍在支付后统一提交。
         if self.state.phase == "in_combat":
-            action_cost = 0 if name == "召唤" else (2 * x if name == "聚能" else 1)
+            action_cost = int(calc.get("action_cost", 1) or 0)
             budget_error = self.combat.validate_action_budget(
                 actor, action_cost, action_type="use_daowen", allow_zero=(action_cost == 0))
             if budget_error:
@@ -608,10 +629,17 @@ class DaowenHandlersMixin:
         if mana_error:
             return {"success": False, "error": mana_error}
 
-        # 属性点类主动道纹代价预检与支付
-        shard_error = self._pay_daowen_attribute_point_cost(actor, name, calc, x)
+        # 属性点类主动道纹代价预检与支付（第三批§6：不足可逐点指定血限/法限/负债）
+        shard_error = self._pay_daowen_attribute_point_cost(
+            actor, name, calc, x,
+            attribute_point_choices=params.get("attribute_point_choices"))
         if shard_error:
             return {"success": False, "error": shard_error}
+        # 第三批§6：支付后跌破负债上限被还债吞噬/绑定——本次发动不再继续结算。
+        if calc.get("_debt_result") and (actor.is_departed or not actor.is_alive):
+            return {"success": True,
+                    "action": f"{actor.name}支付属性点时跌破负债上限被还债吞噬",
+                    "result": {"debt_result": calc["_debt_result"], "daowen_resolved": False}}
 
         # 自定义道纹：法力以外的代价（生命/血限/法限/异变/属性点/冷却…）在占出手前支付，
         # 付不起就当次发动失败、不消耗出手（与内建道纹同一口径）。
@@ -624,9 +652,8 @@ class DaowenHandlersMixin:
 
         if self.state.phase == "in_combat":
             if name == "召唤":
-                # 【召唤】基础出手成本为0；仍走统一行动资格入口，【迟滞】会增加实际成本。
-                budget_error = self._consume_action_budget(
-                    actor, 0, action_type="use_daowen", allow_zero=True)
+                # 【召唤】占1次出手（Q05：不得为0）；仍走统一行动资格入口，【迟滞】会增加实际成本。
+                budget_error = self._consume_action_or_error(actor, action_type="use_daowen")
                 if budget_error:
                     return budget_error
             elif name == "聚能":
@@ -650,7 +677,7 @@ class DaowenHandlersMixin:
                 cost_share_target_ref=params.get("cost_share_target_ref",""))
             self.combat.consume_tamper(actor, tamper_rule)
             actor.mark_daowen_used(name)
-            if self.state.in_final_duel and not self._duel_side_can_act("player_side") and not self._duel_side_can_act("opponent_side"):
+            if self.state.in_final_duel and not self._turn_side_can_act("player_side") and not self._turn_side_can_act("opponent_side"):
                 self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
             return {
                 "success": True,
@@ -723,7 +750,7 @@ class DaowenHandlersMixin:
                  "remaining": self.state.pending_relic_discovery_rounds}
                 if offer.get("success") else {"error": offer.get("error")})
         self.combat.consume_tamper(actor, tamper_rule)
-        if self.state.in_final_duel and not self._duel_side_can_act("player_side") and not self._duel_side_can_act("opponent_side"):
+        if self.state.in_final_duel and not self._turn_side_can_act("player_side") and not self._turn_side_can_act("opponent_side"):
             self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
 
         return {
@@ -929,8 +956,8 @@ class DaowenHandlersMixin:
             return {"success": False,
                     "error": f"{holder.name}满页，该次残韵未生效"}
 
-        # 施法者获得（核对1）：满页时以施法者自身后天道纹替换腾页；未指定
-        # replace_daowen 且施法者持有源道纹时以源道纹替换，否则拒绝且不消耗。
+        # 施法者获得满页（Q09）：施法者二选一——放弃获得，或以 replace_daowen
+        # 自选自身一种后天道纹替换腾页；代码不得代选（旧自动以源道纹腾页已删）。
         replaced_daowen = None
         if (not self_use and dest not in actor.dao_wen and _page_of(dest) > 0
                 and _pages_full(actor)):
@@ -943,12 +970,11 @@ class DaowenHandlersMixin:
                     return {"success": False,
                             "error": f"【{_cand}】是先天道纹，不占页，不能以它腾页，该次残韵未生效"}
                 replaced_daowen = _cand
-            elif source in actor.dao_wen and _page_of(source) > 0:
-                replaced_daowen = source
             else:
                 return {"success": False,
-                        "error": (f"施法者【{actor.name}】满页：请以 replace_daowen 指定自身"
-                                  f"一种后天道纹替换腾页后再获得【{dest}】，该次残韵未生效")}
+                        "error": (f"施法者【{actor.name}】满页：二选一——以 replace_daowen 自选自身"
+                                  f"一种后天道纹替换腾页后获得【{dest}】，或放弃本次获得；"
+                                  f"该次残韵未生效，不消耗残韵核心")}
 
         # 路径与持有者均已确认，此时才消耗（规则1：未生效不消耗）。
         # 玩家的核心在 State.relics，其它轮回者在实体级 relics——与读取侧同一池。

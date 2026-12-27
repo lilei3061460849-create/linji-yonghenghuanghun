@@ -9,7 +9,8 @@ from tests.test_daowen_wiring import _engine, _monster
 def ready():
     e = _engine("dingming_pill")
     p = e.state.player
-    p.current_hp = p.blood_limit = 100
+    p.blood_limit = 100  # 第三批§2同步口径：先设上限再设当前值
+    p.current_hp = 100
     item = Consumable("定命丸", "你每次失去的生命不会超过1，持续1回合", 2, 2)
     e.state.consumables = [item]
     m = _monster(e, "靶", hp=100)
@@ -21,7 +22,7 @@ def test_use_twice_and_reject_exhausted_item():
     mana = p.current_mana
     for remaining in (1, 0):
         # B3：每次主动使用占 1 手且交替优先权；连用两件需交回己方回合。
-        e.state.duel_turn = "player_side"
+        e.state.turn_side = "player_side"
         p.actions_used_this_round = 0
         r = e.execute_action("use_relic", {"name": "定命丸"})
         assert r["success"], r

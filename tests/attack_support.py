@@ -89,7 +89,54 @@ def ensure_innate(entity):
     return entity
 
 
-def resolve_attack(engine, attacker_name=None, target_selections=None, *,
+def deal_damage(combat, attacker, target, amount):
+    """伤害管线一击（第2批§3 替代已删旧攻击入口）：敌对先选中（含庇护拦截），
+    再走统一敌对伤害入口 _apply_hostile_damage。返回明细并补旧键名别名
+    （damage_dealt/hp_lost/target_died/target_hp_after）便于既有断言迁移。"""
+    detail = None
+    selection = None
+    if (attacker is not None and target is not None
+            and combat.state.are_hostile(attacker, target)):
+        # 旧攻击入口包装层恒记录目标锁定（沉重枷锁等据此判定"曾以你为目标"）。
+        combat.note_target_lock(attacker, target)
+        selection = combat.begin_hostile_selection(attacker, target)
+        if not selection["selected"]:
+            combat.end_hostile_selection(target, selection)
+            return {
+                "actual_damage": 0, "damage_dealt": 0, "hp_lost": 0,
+                "shield_absorbed": 0, "hp_after": target.current_hp,
+                "target_hp_after": target.current_hp,
+                "died": not target.is_alive, "target_died": not target.is_alive,
+                "shelter": selection.get("shelter"),
+                "cant_target": selection.get("reason") == "untargetable",
+                "selection_result": selection,
+            }
+        try:
+            hit_amount = amount
+            detail = combat._apply_hostile_damage(
+                target, hit_amount, source=attacker, ctx={
+                    "timing": combat._current_context_timing(),
+                    "source": "测试伤害", "source_type": "test",
+                    "actor": attacker, "target": target,
+                    "mechanic": "damage", "subtype": "damage",
+                    "amount": hit_amount, "tags": {"test"},
+                })
+        finally:
+            combat.end_hostile_selection(target, selection)
+    else:
+        detail = combat._apply_hostile_damage(target, amount, source=attacker)
+    detail = dict(detail)
+    detail.setdefault("target", target.name if target is not None else None)
+    detail.setdefault("damage_dealt", detail.get("actual_damage", 0))
+    detail.setdefault("hp_lost", detail.get("actual_damage", 0))
+    detail.setdefault("target_died", detail.get("died", False))
+    detail.setdefault("target_hp_after", detail.get("hp_after"))
+    if detail.get("actual_damage", 0) > 0 and attacker is not None:
+        attacker.damage_dealt_this_round += detail["actual_damage"]
+    return detail
+
+
+def resolve_yinyang(engine, attacker_name=None, target_selections=None, *,
                    damages=None, arm=True, attacks=1):
     """测试夹具：直接伤害＝【阴阳】（2026-12-09 裁定：攻击流程与太极已删除）。
 

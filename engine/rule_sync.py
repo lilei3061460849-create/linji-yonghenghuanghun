@@ -17,8 +17,8 @@ from pathlib import Path
 from .daowen import DaoWenEngine
 from . import derivatives as derivative_rules
 from .dm_rulings import DMRulingsDB
-from .document_sources import (COMMON_RULES_FILE, DEATH_BOOK_FILE, DUNGEON_INDEX_FILE,
-                               ITEM_INDEX_FILE)
+from .document_sources import (COMMON_RULES_FILE, DAOWEN_INDEX_FILE, DEATH_BOOK_FILE,
+                               DUNGEON_INDEX_FILE, ITEM_INDEX_FILE)
 
 
 class RuleFile:
@@ -154,9 +154,10 @@ class RuleSync:
         content = full_path.read_text(encoding="utf-8")
 
         # 限定到通用道纹正文，避免把“冷却X/生命X”等代价定义误识别成道纹。
-        # README 自 2026-10-09 起只作入口；精确条文由规则正文.md 提供。
-        if full_path.name == COMMON_RULES_FILE and "### 道纹体系\n" in content:
-            content = content.split("### 道纹体系\n", 1)[1].split("### 特殊事件", 1)[0]
+        # 第2批§1：道纹条文事实源为全道纹索引（引擎生成），条目行即「NameX：支付…」格式，
+        # 全文扫描即可；总览表行首「|」与「> 注」行均不匹配条目行首格式。
+        if full_path.name == DAOWEN_INDEX_FILE:
+            pass
         elif "道纹定义：" in content:
             content = content.split("道纹定义：", 1)[1].split("专属行动", 1)[0]
         elif "道纹网络】" in content and "专属行动" in content:
@@ -169,11 +170,12 @@ class RuleSync:
 
         definitions: dict[str, dict] = {}
         lines = content.splitlines()
-        # 2026-11-09：【衍生道纹】条文与通用道纹同写《规则正文》，但衍生不是通用
+        # 2026-11-09：自定义【衍生道纹】条文与普通后天道纹同写《全道纹索引》，但衍生不是通用
         # 道纹（不进学习/发现池、不占节点组名额、只能局外衍生获取）。抽取通用
-        # 道纹时必须按唯一事实源把它们排除，否则 common 19→30 且双事实源失配。
+        # 道纹时必须按唯一事实源把它们排除，否则双事实源失配。普通后天 9 牌
+        # is_derivative 为 False（2026-12-21 裁定），照常计入。
         def is_common_only(name: str) -> bool:
-            return not (full_path.name == COMMON_RULES_FILE
+            return not (full_path.name == DAOWEN_INDEX_FILE
                         and derivative_rules.is_derivative(name))
 
         for line_number, line in enumerate(lines, 1):
@@ -208,18 +210,22 @@ class RuleSync:
 
         return list(definitions.values())
 
-    def extract_derivative_daowen(self, filepath: str = COMMON_RULES_FILE) -> list[dict]:
-        """从《规则正文》【衍生道纹】节抽取衍生条文（与通用道纹分开计数）。
+    def extract_derivative_daowen(self, filepath: str = DAOWEN_INDEX_FILE) -> list[dict]:
+        """从《全道纹索引》原衍生池牌节抽取自定义衍生条文（与通用道纹分开计数）。
 
-        衍生条文与通用道纹写在同一个文件里，但既不是通用道纹也不是副本道纹：
-        `extract_daowen_from_file` 必须继续只返回 19 条通用，差异检测则需要把
-        这 10 条算进「正文已定义」，否则引擎注册会被误报成 engine-only 缺口。
+        自定义衍生条文与普通后天道纹写在同一个索引里，但既不是通用道纹也不是
+        副本道纹：`extract_daowen_from_file` 必须继续排除它们，差异检测则需要
+        把它们算进「正文已定义」，否则引擎注册会被误报成 engine-only 缺口。
         """
         full_path = Path(filepath) if Path(filepath).is_absolute() else Path(self.rules_dir) / filepath
         if not full_path.exists():
             return []
         lines = full_path.read_text(encoding="utf-8").splitlines()
-        start = next((i for i, line in enumerate(lines) if line == "### 衍生道纹"), None)
+        if full_path.name == DAOWEN_INDEX_FILE:
+            start = next((i for i, line in enumerate(lines)
+                          if line.startswith("## 普通后天道纹·原衍生池牌")), None)
+        else:
+            start = next((i for i, line in enumerate(lines) if line == "### 衍生道纹"), None)
         if start is None:
             return []
         end = next((i for i in range(start + 1, len(lines))
@@ -486,8 +492,8 @@ class RuleSync:
         index_path = Path(self.rules_dir) / "副本索引.md"
         manifest = load_dungeon_manifest(index_path)
         return {
-            "common_daowen": self.extract_daowen_from_file(COMMON_RULES_FILE),
-            "derivative_daowen": self.extract_derivative_daowen(COMMON_RULES_FILE),
+            "common_daowen": self.extract_daowen_from_file(DAOWEN_INDEX_FILE),
+            "derivative_daowen": self.extract_derivative_daowen(DAOWEN_INDEX_FILE),
             "dungeon_daowen": self.extract_dungeon_daowen(include_drafts=True),
             "event_daowen": self.extract_event_daowen(),
             "spells": self.extract_spells_from_file(DEATH_BOOK_FILE),
@@ -518,8 +524,8 @@ class RuleSync:
 
     def diff_project_daowen(self) -> dict:
         """比较引擎与当前已实现正文中的通用及副本专属道纹。"""
-        file_daowen = self.extract_daowen_from_file(COMMON_RULES_FILE)
-        file_daowen += self.extract_derivative_daowen(COMMON_RULES_FILE)
+        file_daowen = self.extract_daowen_from_file(DAOWEN_INDEX_FILE)
+        file_daowen += self.extract_derivative_daowen(DAOWEN_INDEX_FILE)
         file_daowen += self.extract_dungeon_daowen(include_drafts=False)
         # 初拥选项5中的专属道纹定义于结构化特殊事件事实源，而非通用/副本正文。
         file_daowen += self.extract_event_daowen()

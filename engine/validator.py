@@ -14,7 +14,7 @@ import hashlib
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional, Any, Callable
-from .models import Entity, GameState, StatusEffect
+from .models import Entity, GameState, StatusEffect, debt_limit_of
 from .enums import InterruptType
 
 
@@ -498,14 +498,18 @@ class RuleValidator:
         return None
     
     def _check_shard_non_negative(self, state: GameState, action: dict, result: dict) -> Optional[dict]:
-        """检查属性点非负（允许负债的情况除外）"""
-        if state.attribute_points < -50:
+        """检查属性点负债上限（第2批§6：⌈血限÷6+法限×2⌉，按玩家当前面板计算）"""
+        player = getattr(state, "player", None)
+        if player is None:
+            return None
+        debt_limit = debt_limit_of(player)
+        if state.attribute_points < -debt_limit:
             return {
                 "severity": "error",
                 "rule_name": "属性点负债上限",
-                "rule_text": "属性点负债不超过50",
-                "violation_description": f"属性点为{state.attribute_points}，低于-50下限",
-                "context": {"attribute_points": state.attribute_points}
+                "rule_text": "属性点负债不超过负债上限⌈血限÷6+法限×2⌉",
+                "violation_description": f"属性点为{state.attribute_points}，低于-{debt_limit}下限",
+                "context": {"attribute_points": state.attribute_points, "debt_limit": debt_limit}
             }
         return None
     
@@ -548,7 +552,7 @@ class RuleValidator:
                     return {
                         "severity": "info",
                         "rule_name": "怪物困境提醒",
-                        "rule_text": "怪物陷入困境时应检查是否逃跑/进化",
+                        "rule_text": "怪物陷入困境时应检查是否发动传送/进化",
                         "violation_description": f"{monster.name} 生命仅剩 {hp_ratio*100:.0f}%，可能应触发困境检查",
                         "context": {"monster": monster.name, "hp_ratio": round(hp_ratio, 2)}
                     }

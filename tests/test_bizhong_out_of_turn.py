@@ -7,6 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine  # noqa: E402
 from engine.daowen import DaoWenEngine  # noqa: E402
 from engine.models import DaoWen, DaoWenInstance, Entity, StatusEffect  # noqa: E402
+from tests.attack_support import deal_damage  # noqa: E402
 
 
 def _engine():
@@ -54,6 +55,6 @@ def test_bizhong_blocks_out_of_turn_daowen_but_not_other_active_actions():
 def test_bizhong_does_not_consume_on_selection():
     engine, player, target = _engine()
     target.add_status(StatusEffect(name="必中", value=2, remaining_rounds=2, source=player.name))
-    engine.combat.resolve_attack(player, target, hit_index=0, allocated_damage=1)
+    deal_damage(engine.combat, player, target, 1)
     st = [s for s in target.status_effects if s.name == "必中"]
     assert st and st[0].remaining_rounds == 2

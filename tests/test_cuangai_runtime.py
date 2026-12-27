@@ -11,7 +11,7 @@ def setup(suffix):
     _give(p,'篡改');_give(p,'杀伐')
     a=_monster(e,'原靶',hp=100);b=_monster(e,'改靶',hp=100)
     hand_priority_to_player(e)
-    p.current_hp=p.blood_limit=100
+    p.blood_limit=100; p.current_hp=100  # 第三批§2同步口径：先设上限再设当前值
     return e,p,a,b
 
 

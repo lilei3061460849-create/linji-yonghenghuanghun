@@ -90,7 +90,7 @@ def _cast(engine, flow, steps, target=None, **extra):
     if not resp.get("success"):
         return resp
     while engine.combat._spell_stack:
-        side = engine.state.duel_turn
+        side = engine.state.turn_side
         actor_ref = next(
             ref for ref, entity in engine.combat._combat_entity_refs().items()
             if entity.is_alive and engine.state.on_player_side(entity) == (side == "player_side"))
@@ -583,7 +583,7 @@ def test_instant_step_reaction_requires_a_hostile_target_selection():
     assert player.current_hp < hp0 + 4      # 被反应打了（再生 4 点也没补回来）
 
 
-def test_instant_caster_killed_by_reaction_is_normal_interrupt():
+def test_instant_caster_zeroed_by_reaction_continues_and_heals():  # 第2批§2乙口径
     engine = _setup("p2_zyzq_dead", mana=10)
     player, foe = engine.state.player, engine.state.enemies[0]
     _give(foe, "坠落", "杀伐", "连击")
@@ -598,13 +598,14 @@ def test_instant_caster_killed_by_reaction_is_normal_interrupt():
                   {"x": 1, "trigger_spell_choices": choices}], target=foe)
 
     assert resp["success"], resp
-    assert not player.is_alive
+    # 第2批§2乙+挂起继续结算裁决：反制使施法者归零只挂起停0（下回始仍0才命零）；
+    # 后续效果照常结算——第二步【再生】把施法者拉回 1 血，执行 completed 不中断。
+    assert player.is_alive and player.current_hp == 1, "归零挂起后再生回1血存活"
     sr = resp["result"]["step_results"]
-    assert [s["status"] for s in sr] == [STEP_INTERRUPTED]   # 第二步没有结果
-    assert sr[0]["reason"] == InterruptReason.CASTER_DEAD.value
-    assert resp["result"]["execution_status"] == EXECUTION_INTERRUPTED
-    assert foe.current_hp == foe_hp0                          # 杀伐没有发出去
-    assert player.actions_used_this_round == used0 + 1        # 仅已尝试的第一步收费
+    assert [s["status"] for s in sr] == ["completed", "completed"]
+    assert resp["result"]["execution_status"] == "completed"
+    assert foe.current_hp < foe_hp0                           # 杀伐照常落地对目标造成伤害
+    assert player.actions_used_this_round == used0 + 2        # 两步均已尝试并收费
 
 
 def test_instant_missing_trigger_choices_rejected_without_consuming_action():

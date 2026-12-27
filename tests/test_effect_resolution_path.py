@@ -97,13 +97,12 @@ def test_daowen_effect_entry_is_the_only_public_name():
 
 
 def test_every_effect_entry_opens_a_frame_before_touching_state():
-    """五个入口（道纹/攻击/怪物阶段/进化/选项）都在改状态之前开帧。"""
+    """四个入口（道纹/怪物阶段/进化/选项）都在改状态之前开帧（旧攻击入口第2批§3已删）。"""
     from engine.combat import CombatEngine
     import engine.events as events
-    for name in ("_apply_daowen_effect_impl", "_resolve_attack_impl",
+    for name in ("_apply_daowen_effect_impl",
                  "_resolve_monster_phase_impl", "_execute_evolution_impl"):
         wrapper = {"_apply_daowen_effect_impl": "apply_daowen_effect",
-                   "_resolve_attack_impl": "resolve_attack",
                    "_resolve_monster_phase_impl": "resolve_monster_phase",
                    "_execute_evolution_impl": "execute_evolution"}[name]
         func = getattr(CombatEngine, wrapper)

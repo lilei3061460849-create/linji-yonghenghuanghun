@@ -47,7 +47,7 @@ def test_sculpture_constants_come_from_the_toml():
     assert MonsterLifeMixin.SCULPTURE_DAMAGE == special_events.damage_per_durability("diaosu")
     assert MonsterLifeMixin.SCULPTURE_SHIELD == special_events.shield_per_durability("diaosu")
     # 钉住当前数值，防止有人悄悄改了 toml 却没跑回归
-    assert MonsterLifeMixin.SCULPTURE_DAMAGE == 15
+    assert MonsterLifeMixin.SCULPTURE_DAMAGE == 16
     assert MonsterLifeMixin.SCULPTURE_SHIELD == 20
     assert special_events.durability_ratio("diaosu") == 0.05
     assert special_events.durability_min("diaosu") == 1
@@ -145,10 +145,14 @@ def test_structured_numbers_agree_with_rule_lines():
         if "durability_ratio" not in entry:
             continue
         joined = "".join(entry["rule_lines"])
-        # B10：固定伤害改阴阳后条文写「以阴阳X造成伤害，总和=原伤害」，原「造成N点伤害」亦可。
-        assert (f"造成{entry['damage_per_durability']}点伤害" in joined
-                or f"总和{entry['damage_per_durability']}" in joined), \
+        # 第2批§2：固定伤害条文只写「以阴阳X造成伤害」一种形式（不写总和N）。
+        import math as _math
+        _x = _math.isqrt(entry['damage_per_durability'])
+        assert _x * _x == entry['damage_per_durability']
+        assert f"以阴阳{_x}造成伤害" in joined, \
             f"{entry['name']} 的 rule_lines 与 damage_per_durability 不一致"
+        assert f"造成{entry['damage_per_durability']}点伤害" not in joined, \
+            f"{entry['name']} 的 rule_lines 不得写总和N形式"
         assert f"获得{entry['shield_per_durability']}点格挡" in joined, \
             f"{entry['name']} 的 rule_lines 与 shield_per_durability 不一致"
         pct = round(entry["durability_ratio"] * 100)
@@ -160,16 +164,18 @@ def test_structured_numbers_agree_with_rule_lines():
 # 三、事实源自证：toml 本身要完整、与致死事件不撞车
 # ============================================================================
 
-def test_remaining_special_events_are_registered_and_debt_threshold_is_source_driven():
-    """遗留特殊事件全部进入结构化事实源，还债阈值不再硬编码。A7：【逃跑与追击】整条已删。"""
+def test_remaining_special_events_are_registered_and_debt_rule_is_formula_driven():
+    """遗留特殊事件全部进入结构化事实源。A7：【逃跑与追击】整条已删。
+    第2批§6：还债不再存硬编码阈值字段，上限为 ⌈血限÷6+法限×2⌉ 公式（条文事实源）。"""
     expected = {
         "死者之页", "还债", "夺书",
         "进化", "最终的冠冕", "救赎", "初拥之夜",
     }
     registered = {entry["name"] for entry in special_events.all()}
     assert expected <= registered
-    assert special_events.threshold("huanzhai") == 10
-    assert MonsterLifeMixin.DEBT_THRESHOLD == special_events.threshold("huanzhai")
+    huanzhai = next(e for e in special_events.all() if e["id"] == "huanzhai")
+    assert "threshold" not in huanzhai, "§6：还债阈值已公式化，不再存常量字段"
+    assert any("⌈血限÷6 + 法限×2⌉" in line for line in huanzhai["rule_lines"])
 
 
 def test_toml_entries_are_complete():

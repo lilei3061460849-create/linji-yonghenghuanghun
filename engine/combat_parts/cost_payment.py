@@ -376,8 +376,7 @@ class CostPaymentMixin:
             for entity, part in required.values():
                 if forced:
                     continue
-                capacity = (None if cost_type == "血限" and self.state.side_has(entity, "不朽之躯")
-                            else self._cost_capacity(entity, cost_type))
+                capacity = self._cost_capacity(entity, cost_type)
                 if capacity is not None and part > capacity:
                     raise ValueError(f"{entity.name}无法完整承担{cost_type}{part}（可支付{capacity}）")
             return payer, 0, None, 0
@@ -395,8 +394,7 @@ class CostPaymentMixin:
                 continue
             if forced:
                 continue  # 强制代价：足额不足照扣，后续结算自然命零，不在此报错。
-            capacity = (None if cost_type == "血限" and self.state.side_has(entity, "不朽之躯")
-                        else self._cost_capacity(entity, cost_type))
+            capacity = self._cost_capacity(entity, cost_type)
             if capacity is not None and part > capacity:
                 raise ValueError(
                     f"{entity.name}无法完整承担{cost_type}{part}（可支付{capacity}）")
@@ -419,35 +417,55 @@ class CostPaymentMixin:
             ledger = getattr(payer, "reversible_cost_layers", None)
             if ledger is None:
                 payer.reversible_cost_layers = ledger = {}
-            immune = cost_type == "血限" and self.state.side_has(payer, "不朽之躯")
-            if not immune:
-                if cost_type == "枯竭":
-                    ledger[cost_type] = ledger.get(cost_type, 0) + amount
-                else:
-                    capacity = {"血限": payer.blood_limit, "法限": payer.mana_limit}[cost_type]
-                    ledger[cost_type] = ledger.get(cost_type, 0) + min(amount, max(0, capacity))
+            if cost_type == "枯竭":
+                ledger[cost_type] = ledger.get(cost_type, 0) + amount
+            else:
+                capacity = {"血限": payer.blood_limit, "法限": payer.mana_limit}[cost_type]
+                ledger[cost_type] = ledger.get(cost_type, 0) + min(amount, max(0, capacity))
 
         detail = {}
         if cost_type == "血限":
-            if self.state.side_has(payer, "不朽之躯"):
-                return {"payer": payer.name, "cost_type": cost_type, "paid": 0, "immune": True}
-            payer.blood_limit = max(0, payer.blood_limit - amount)
+            # 第三批§2：血限支付按上限同步等额降低当前生命（本处显式同步，
+            # 抑制 __setattr__ 中央同步避免双算；先发失去生命前再下压）。
+            _limit_before = int(payer.blood_limit)
+            _hp_before = int(payer.current_hp)
+            _prev_suppressed = bool(payer.__dict__.get("_limit_sync_suppressed", False))
+            object.__setattr__(payer, "_limit_sync_suppressed", True)
+            try:
+                payer.blood_limit = max(0, payer.blood_limit - amount)
+            finally:
+                object.__setattr__(payer, "_limit_sync_suppressed", _prev_suppressed)
+            _actual_delta = int(payer.blood_limit) - _limit_before
             self._record_blood_limit_event(
                 payer, -amount, cost_context,
                 source=(cost_context.source if cost_context else "血限"),
                 source_type=(cost_context.source_type if cost_context else "cost"),
                 subtype="blood_limit_payment",
                 tags=(set(cost_context.tags) if cost_context else set()) | {"cost", "blood_limit_loss"})
-            if payer.current_hp > payer.effective_blood_limit() and self._attack_after_window_target is not payer:
+            # 生效血限为∞（增殖）时只动基础账本，当前生命不随有限差额同步。
+            _sync_down = _actual_delta < 0 and not payer.has_status("无限血限")
+            if _hp_before > 0 and _sync_down:
                 self._fire_before_life_lost(payer, cost_context)
             self._hp_loss_ctx = cost_context
+            if _sync_down:
+                payer.current_hp = max(0, _hp_before + _actual_delta)
             if not self.state.hp_overflow_exempt(payer):
                 payer.current_hp = min(payer.current_hp, payer.effective_blood_limit())
             self._check_hp_zero_death(payer, ctx=cost_context)
         elif cost_type == "法限":
+            # 第三批§2：法限支付等额降低当前法力（显式同步，抑制中央同步）。
             before = payer.mana_limit
-            payer.mana_limit = max(0, before - amount)
-            payer.current_mana = min(payer.current_mana, payer.mana_limit)
+            _mana_before = int(payer.current_mana)
+            _prev_suppressed = bool(payer.__dict__.get("_limit_sync_suppressed", False))
+            object.__setattr__(payer, "_limit_sync_suppressed", True)
+            try:
+                payer.mana_limit = max(0, before - amount)
+            finally:
+                object.__setattr__(payer, "_limit_sync_suppressed", _prev_suppressed)
+            _actual_delta = int(payer.mana_limit) - int(before)
+            payer.current_mana = (max(0, _mana_before + _actual_delta)
+                                  if _actual_delta < 0 and not payer.has_status("无限法限")
+                                  else min(payer.current_mana, payer.mana_limit))
             detail = {"mana_limit_before": before, "mana_limit_after": payer.mana_limit}
         elif cost_type == "法力":
             before = payer.current_mana
@@ -513,6 +531,12 @@ class CostPaymentMixin:
             redemption = self.check_redemption(payer)
             if redemption:
                 result["redemption"] = redemption
+        # 第三批§6：通用负债检查挂支付路径——面板削减（血限/法限）使上限收缩、
+        # 或属性点支付加深负债时，余额跌破上限当场还债，不等回终结算点。
+        if cost_type in {"血限", "法限", "属性点", "假属性点"}:
+            debt_result = self.check_debt_limit(payer)
+            if debt_result:
+                result["debt_result"] = debt_result
         return result
 
     def settle_battle_start_exhaust(self) -> list[dict]:
@@ -635,9 +659,12 @@ class CostPaymentMixin:
             # 无队友：命零。subtype 仍记为 "collapse" 以兼容死者之书既有死因分类
             # （死亡书 CAUSE_DRAFTS["collapse"] 的文案已改为"迷失"）。
             # 必须先把 hp 置 0、is_alive 翻 False，_on_entity_death 才能触发。
-            self._force_lethal_zero(entity)
-            self._on_entity_death(entity, ctx=self._lost_context(
-                entity, parent, subtype="collapse"))
+            # 第2批Q18：先过冥婚统一结算（直接死亡不触发嫁衣/三香，Q15/Q16）。
+            _ctx = self._lost_context(entity, parent, subtype="collapse")
+            outcome = self._settle_forced_lethal(entity, _ctx)
+            if outcome == "minghun":
+                return {"lost": "minghun", "entity": entity.name,
+                        "note": f"{entity.name}触发【迷失】，【冥婚契约】令配对另一方承受该次死亡"}
             return {"lost": "death", "entity": entity.name,
                     "note": f"{entity.name}异变达到{entity.MUTATION_COLLAPSE_THRESHOLD}层，"
                             f"身旁已无可依的同伴，触发【迷失】：直接命零"}
@@ -694,13 +721,34 @@ class CostPaymentMixin:
         if self.state.suppresses_special_events(entity):
             return {"collapsed": False, "entity": entity.name, "suppressed": True,
                     "note": f"{entity.name}受到【熄事】保护，本次不触发【崩溃】"}
-        # 与迷失无队友命零同一置零口径（共用 _force_lethal_zero）。
-        self._force_lethal_zero(entity)
-        self._on_entity_death(entity, ctx=self._lost_context(
-            entity, parent, subtype="collapse", source="崩溃"))
+        # 与迷失无队友命零同一置零口径（共用 _settle_forced_lethal，本批起含濒死保护）。
+        _ctx = self._lost_context(entity, parent, subtype="collapse", source="崩溃")
+        outcome = self._settle_forced_lethal(entity, _ctx)
+        if outcome != "death":
+            return {"collapsed": False, "entity": entity.name, "preserved": outcome,
+                    "note": f"{entity.name}触发【崩溃】，濒死保护使其存活（{outcome}）"}
         return {"collapsed": True, "entity": entity.name,
                 "note": f"{entity.name}异变达到{entity.MUTATION_COLLAPSE_THRESHOLD}层，"
                         f"触发【崩溃】：直接命零"}
+
+    def _settle_forced_lethal(self, entity: Entity, ctx) -> str:
+        """迷失/崩溃等旁路强制致死的统一结算（第2批Q18）。
+
+        顺序：冥婚契约转接 → 真正命零。三香通冥（Q15）与染血嫁衣（Q16）
+        均不阻止直接死亡，旁路致死不触发化身。
+        返回 outcome 字符串供调用方调整回执文案。
+        """
+        # Q18 冥婚契约：改由配对另一方承受该次死亡，本体生命保留 1 点。
+        partner = self._minghun_partner(entity)
+        if partner is not None:
+            self._minghun_transfer_kill(partner, ctx)
+            self._force_lethal_zero(entity)
+            entity.is_alive = True
+            entity.heal(1, cancer_excluded=True)
+            return "minghun"
+        self._force_lethal_zero(entity)
+        self._on_entity_death(entity, ctx=ctx)
+        return "death"
 
     def _force_lethal_zero(self, entity: Entity) -> None:
         """把目标生命强制置 0 并翻 is_alive=False，供迷失命零/崩溃结算前调用。
@@ -942,7 +990,15 @@ class CostPaymentMixin:
                             "payment": payment})
         return effects
 
-    DRAGON_HEART_COSTS = frozenset({"生命", "法限", "血限", "枯竭", "异变"})
+    # 第2批§5：【血限龙心】【法限龙心】合并为【属性点龙心】——可抵扣类型改为属性点；
+    # 旧存档的血限/法限（及旧名衰老）龙心在读取时按 _heart_cost_type 归一到属性点。
+    DRAGON_HEART_COSTS = frozenset({"生命", "枯竭", "异变", "属性点"})
+
+    @classmethod
+    def _heart_cost_type(cls, raw) -> str:
+        """龙心类型归一：旧【血限龙心】【法限龙心】并入【属性点】（含旧名「衰老」）。"""
+        t = normalize_payment_type(str(raw or ""))
+        return "属性点" if t in ("血限", "法限") else t
 
     @classmethod
     def _dragon_heart_matches(cls, item: Consumable, cost_type: str) -> bool:
@@ -952,14 +1008,17 @@ class CostPaymentMixin:
         名字不再等于「××龙心」，所以按 effect_sources() 逐个来源判定；
         抵扣消耗的是合成后共用的耐久池（item.current_uses）。
         """
-        if cost_type not in cls.DRAGON_HEART_COSTS or item.is_depleted or not item.enabled:
+        if cls._heart_cost_type(cost_type) not in cls.DRAGON_HEART_COSTS or item.is_depleted or not item.enabled:
             return False
+        cost_type = cls._heart_cost_type(cost_type)
         legacy = next((old for old, new in LEGACY_COST_ALIASES.items() if new == cost_type), None)
         expected = {f"{cost_type}龙心", f"{legacy}龙心" if legacy else ""}
+        if cost_type == "属性点":
+            expected |= {"血限龙心", "法限龙心", "衰老龙心"}
         for source in item.effect_sources():
             if source.get("kind") != "dragon_heart":
                 continue
-            if normalize_payment_type(source.get("dragon_heart_type") or "") != cost_type:
+            if cls._heart_cost_type(source.get("dragon_heart_type") or "") != cost_type:
                 continue
             if source.get("name") in expected:
                 return True
@@ -971,7 +1030,7 @@ class CostPaymentMixin:
         if payer is not state.player and not (
             state._relic_active(state.player, "共心环")
             and any(payer is ally for ally in (*state.friends, *state.employees))
-            and normalize_payment_type(state.shared_dragon_heart_type) == cost_type
+            and self._heart_cost_type(state.shared_dragon_heart_type) == self._heart_cost_type(cost_type)
         ):
             return None
         return next((item for item in state.held_relics(state.player, operator=payer, durable=True)
@@ -982,7 +1041,7 @@ class CostPaymentMixin:
         """可被炉心坠、吞骸龙胃补充耐久的独立龙心，包括耐久为零的条目。"""
         return (item for item in self.state.held_relics(self.state.player, durable=True)
                 if item.kind == "dragon_heart"
-                and normalize_payment_type(item.dragon_heart_type) in self.DRAGON_HEART_COSTS)
+                and self._heart_cost_type(item.dragon_heart_type) in self.DRAGON_HEART_COSTS)
 
     def _pay_numeric_cost_inner(
         self,
@@ -1042,8 +1101,7 @@ class CostPaymentMixin:
                 shares[share_indices[key]][1] += part
             if not forced:
                 for entity, part in shares:
-                    capacity = (None if cost_type == "血限" and self.state.side_has(entity, "不朽之躯")
-                                else self._cost_capacity(entity, cost_type))
+                    capacity = self._cost_capacity(entity, cost_type)
                     if capacity is not None and part > capacity:
                         raise ValueError(f"{entity.name}无法完整承担{cost_type}{part}（可支付{capacity}）")
             owner_detail = {"payer": payer.name, "cost_type": cost_type, "paid": 0}
@@ -1133,9 +1191,9 @@ class CostPaymentMixin:
         """
         cost_context = normalize_context(cost_context)
         actual, offset = self._offset_with_dragon_heart(payer, "生命", amount, dragon_heart_use)
-        # 「失去生命前」自动反应窗口：非攻击生命支付，生命尚未扣减。
+        # 「失去生命前」自动反应窗口：生命支付，生命尚未扣减。
         life_before_logs: list = []
-        if actual > 0 and payer.is_alive and self._attack_after_window_target is not payer:
+        if actual > 0 and payer.is_alive:
             life_before_logs = self._fire_before_life_lost(payer, cost_context) or []
         self._hp_loss_recording += 1  # 代价失血由 _record_hp_loss_event 接管，抑制兜底钩子
         previous_hp_loss_ctx = self._hp_loss_ctx
@@ -1212,10 +1270,11 @@ class CostPaymentMixin:
         """
         if not (payer is self.state.player and self.state.pending_lianxin and actual_paid > 0):
             return
-        if cost_type not in self.DRAGON_HEART_COSTS:
+        heart_type = self._heart_cost_type(cost_type)
+        if heart_type not in self.DRAGON_HEART_COSTS:
             return
         self.state.pending_lianxin = False
-        heart_name = f"{cost_type}龙心"
+        heart_name = f"{heart_type}龙心"
         existing = next((c for c in self.state.held_relics(payer, durable=True)
                          if c.name == heart_name and c.kind == "dragon_heart"), None)
         if existing:
@@ -1223,7 +1282,7 @@ class CostPaymentMixin:
             existing.max_uses += actual_paid
         else:
             self.state.consumables.append(Consumable(
-                name=heart_name, effect=f"消耗Y点耐久可抵消Y点{cost_type}代价",
+                name=heart_name, effect=f"消耗Y点耐久可抵消Y点{heart_type}代价",
                 current_uses=actual_paid, max_uses=actual_paid,
-                kind="dragon_heart", dragon_heart_type=cost_type))
+                kind="dragon_heart", dragon_heart_type=heart_type))
 

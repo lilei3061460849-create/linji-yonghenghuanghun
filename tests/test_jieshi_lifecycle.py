@@ -112,12 +112,9 @@ def test_jieshi_expiry_never_restores_hp_after_target_dies():
     _borrow(combat, player, player, corpse)
     assert player.current_hp == 120
 
-    death = combat._raw_hp_loss(player, player.current_hp, ctx={
-        "timing": "player_action", "source": "测试致死失血", "source_type": "test",
-        "actor": player, "target": player, "mechanic": "hp_loss",
-        "subtype": "test_death", "amount": player.current_hp, "tags": {"test"},
-    })
-    assert death["died"]
+    # 第2批§2乙：失血致死走「直接死亡」条目口径 bypass（当即命零），
+    # 借尸到期不得复活——本测主题不变。
+    combat._check_hp_zero_death(player, bypass_hp_floor=True)
     assert player.current_hp == 0 and not player.is_alive
     assert player._death_triggers_emitted
     dead_count = sum(entity is player for entity in combat.state.dead_monsters)

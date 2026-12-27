@@ -1,6 +1,6 @@
 """修复验证：非攻击伤害/失血路径也会真实触发其余反应型时点。
 
-背景：受到伤害前 / 受到伤害后 / 失去生命前 这三个反应时点此前只在 resolve_attack
+背景：受到伤害前 / 受到伤害后 / 失去生命前 这三个反应时点此前只在旧攻击入口
 的普通攻击路径由显式窗口结算；同一持有者因道纹伤害 / 流血代价 / 直接失血等原因
 降低生命时，这些反应法术（先发制人 / 护佑 / 亡语等）完全不会触发。用户要求：
 只检测“该时点事件发生”就触发，不关心具体成因，也不逐个效果开窗。
@@ -10,7 +10,7 @@
      失去生命前 / 失去生命后 四个窗口，且日志挂在 detail["reaction_logs"]。
   2. 流血代价（pay_numeric_cost）会触发 失去生命前。
   3. 直接失血（_raw_hp_loss）会触发 失去生命前。
-  4. 普通攻击路径由 resolve_attack 的显式窗口结算，不重复双发通用入口。
+  4. 第2批§3 起伤害统一走伤害管线，同一失血只触发一次。
 """
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.combat import CombatEngine
 from engine.dice import DiceEngine
 from engine.models import Entity, GameState, DaoWen, DaoWenInstance, Spell
+from tests.attack_support import deal_damage
 
 
 def _state(player_mana: int = 20) -> tuple[GameState, CombatEngine, Entity, Entity]:
@@ -131,26 +132,14 @@ def test_before_life_lost_fires_on_raw_hp_loss():
 
 
 def test_windows_do_not_double_fire_on_attack():
-    """普通攻击由 resolve_attack 显式窗口结算；通用入口不重复双发「失去生命后」。"""
+    """第2批§3：伤害统一走伤害管线，「失去生命后」只自动触发一次。"""
     _, combat, player, enemy = _state()
     _add_spell(player, "再生", "失去生命后", "发动再生 X于自身")
-    refs = combat._combat_entity_refs()
-    spell_choices = {
-        "before": {},
-        "after": {"再生-失去生命后": {"use": True,
-                                "steps": [{"x": 1, "target_ref": "player:0", }]}},
-    }
-    res = combat.resolve_attack(enemy, player, allocated_damage=8,
-                                 spell_choices=spell_choices, entity_refs=refs)
-    # 窗口结算了一次生生不息。
-    window_fired = any(
-        lg.get("spell") == "再生-失去生命后" and lg.get("execution")
-        for lg in (res.get("spell_logs") or []))
-    assert window_fired
-    # 攻击失血由 resolve_attack 的显式窗口接管；通用入口不再往 hp_loss_ctx 挂 reaction_logs，
-    # 从而避免同一事件双发。
-    hlc = getattr(player, "_hp_loss_events", [])[-1] if getattr(player, "_hp_loss_events", []) else {}
-    assert "reaction_logs" not in hlc
+    deal_damage(combat, enemy, player, 8)
+    events = getattr(player, "_hp_loss_events", []) or []
+    fired = [lg for e in events for lg in (e.get("reaction_logs") or [])
+             if lg.get("spell") == "再生-失去生命后" and lg.get("execution")]
+    assert len(fired) == 1, f"同一失血应只触发一次，实{len(fired)}次"
 
 
 def _duel_state(enemy_speed: int):

@@ -81,7 +81,7 @@ def test_player_battle_action_is_daowen_with_round_budget(duel):
     assert second["success"] is False
     assert "出手" in second["error"]
     # 行动耗尽 → 优先权交给 B 方
-    assert engine.state.duel_turn == "opponent_side"
+    assert engine.state.turn_side == "opponent_side"
 
 
 def test_manual_monster_panel_requires_a_prepare_option_daowen(duel):
@@ -89,7 +89,7 @@ def test_manual_monster_panel_requires_a_prepare_option_daowen(duel):
     engine = duel
     server._execute("use_daowen", {"daowen_name": "杀伐", "x": 1,
                                    "target_ref": "enemy:0"})
-    assert engine.state.duel_turn == "opponent_side"
+    assert engine.state.turn_side == "opponent_side"
 
     prepared = server._ui_monster_prepare()
     assert prepared["success"], prepared
@@ -115,4 +115,4 @@ def test_manual_monster_panel_requires_a_prepare_option_daowen(duel):
                                    "target_ref": "player:0", })
     assert ok["success"], ok
     assert engine.state.player.current_hp < hp_before
-    assert engine.state.duel_turn == "player_side"
+    assert engine.state.turn_side == "player_side"

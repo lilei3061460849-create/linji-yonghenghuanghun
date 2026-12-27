@@ -6,6 +6,7 @@ from engine.combat import CombatEngine
 from engine.dice import DiceEngine
 from engine.mechanisms import Phase
 from engine.models import Consumable, Entity, GameState, Relic
+from tests.attack_support import deal_damage
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -52,30 +53,23 @@ def test_wanjunyin_is_a_three_durability_consumable_not_a_relic():
     state.consumables.append(item)
     combat = CombatEngine(state, DiceEngine())
 
-    # 按物品索引=持有者选择：不显式请求就不改道，也不耗耐久。
-    plain = combat.resolve_attack(attacker, player, allocated_damage=10)
-    assert "wanjunyin" not in plain
-    assert player.current_hp == 90
-    assert item.current_uses == 3
-
-    first = combat.resolve_attack(attacker, player, allocated_damage=10,
-                                  wanjunyin=True)
+    # 第2批§3：万钧印在伤害入口自动改道（每次耗1耐久），耐久耗尽后不再改道。
+    first = deal_damage(combat, attacker, player, 10)
     assert first["wanjunyin"]["converted_to"] == attacker.name
+    assert player.current_hp == 100 and attacker.current_hp == 90
     assert item.current_uses == 2
 
-    second = combat.resolve_attack(attacker, player, allocated_damage=10,
-                                   wanjunyin=True)
+    second = deal_damage(combat, attacker, player, 10)
     assert second["wanjunyin"]["converted_to"] == attacker.name
     assert item.current_uses == 1
 
-    third = combat.resolve_attack(attacker, player, allocated_damage=10,
-                                  wanjunyin=True)
+    third = deal_damage(combat, attacker, player, 10)
     assert third["wanjunyin"]["converted_to"] == attacker.name
     assert item.current_uses == 0
 
-    fourth = combat.resolve_attack(attacker, player, allocated_damage=10,
-                                   wanjunyin=True)
+    fourth = deal_damage(combat, attacker, player, 10)
     assert "wanjunyin" not in fourth
+    assert player.current_hp == 90
     assert item.current_uses == 0
 
 
@@ -83,7 +77,7 @@ def test_relic_wording_uses_requested_concise_descriptions():
     index = (ROOT / "物品索引.md").read_text(encoding="utf-8")
     api = (ROOT / "engine/api.py").read_text(encoding="utf-8")
     assert "[回增]，你获得等同于增加后当前回合数的法力。" in index
-    assert "任意角色每次失去生命时，使其支付血限1。" in index
+    assert "任意角色每次受伤时，其[血限]-1。" in index
     assert "本回合你每失去1点生命，造成的伤害+1。" in index
     assert "战斗被动" not in index
     # 缓厄沙漏的奇数延期按现行裁定向上取整，不再把必要结算术语当旧文案禁词。
