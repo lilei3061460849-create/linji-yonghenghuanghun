@@ -84,3 +84,23 @@ def test_available_actions_lists_attribute_daowen_with_empty_pool():
     assert e._max_legal_daowen_x(p, "买命") == 1
     e.state.attribute_points = 2
     assert e._max_legal_daowen_x(p, "买命") == 2  # 池口径上限不因透支放宽
+
+
+def test_generic_lifesteal_status_heals_equal_to_actual_damage():
+    """B5：通用【吸血】状态——造成伤害时回复等量（扣除格挡后）生命。"""
+    from engine.models import StatusEffect
+    from tests.attack_support import resolve_yinyang
+
+    e = _engine("lifesteal_generic")
+    _ready_combat(e)
+    p = e.state.player
+    enemy = e.state.enemies[0]
+    p.add_status(StatusEffect(name="吸血", value=1, remaining_rounds=2, source="测试"))
+    p.current_hp = max(1, p.blood_limit - 30)
+    hp_before = p.current_hp
+    enemy_hp_before = enemy.current_hp
+    result = resolve_yinyang(e, p.name, [0], damages=[2, 2])
+    assert result.get("success"), result
+    expected_heal = enemy_hp_before - enemy.current_hp
+    assert expected_heal > 0
+    assert p.current_hp == hp_before + expected_heal

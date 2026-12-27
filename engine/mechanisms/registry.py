@@ -39,9 +39,9 @@ class Mechanism:
         if self.status_name and entity is not None:
             status = next((s for s in getattr(entity, "status_effects", ())
                            if s.name == self.status_name and not s.is_expired), None)
-            # 只有显式道纹序列位置才构成锚点；旧状态/测试状态没有位置时
-            # 必须退回 priority，不能无条件压过无状态机制。
-            if status is not None and status.daowen_order is not None:
+            # 状态本身即锚点：排序按生效戳（ordering_key）；未盖戳状态由
+            # ordering_key 落入后组，仍在无状态机制之前（B6 统一生效先后）。
+            if status is not None:
                 return (0, *status.ordering_key, self.priority, self.name)
         return (1, self.priority, self.name)
 
@@ -157,7 +157,7 @@ class MechanismHookAdapter:
                      if status.name == status_name and not status.is_expired), None)
 
     def incoming_order_key(self, target) -> tuple:
-        """活跃持续状态按发动 X 降序、同 X 按施加先后；静态 priority 仅为后备。"""
+        """活跃持续状态按生效先后（effect_sequence）；静态 priority 仅为后备（B6）。"""
         status = self.incoming_status(target)
         if self.mechanism.before_status_rules:
             return (-1, self.priority, self.mechanism.name)

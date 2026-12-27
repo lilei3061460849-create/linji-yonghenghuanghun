@@ -199,7 +199,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         """宣布一个管线相位时点（机制系统，通用分发，不含任何机制判断）。
 
         同一实体/相位的持续状态机制按「生效先后」执行（状态锚点
-        daowen_order 越小越先，见 StatusEffect.ordering_key）；
+        effect_sequence 生效戳越小越先，见 StatusEffect.ordering_key；B6 统一）；
         无状态锚点的遗物/系统机制才使用静态 priority 后备。自然相位本身并不
         倒流。返回值是各机制的报告条目（由调用点并入 effects/战报）。
 
@@ -231,7 +231,8 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         """全场相位分发：同一待结算窗口按统一状态排序，而非旧机制优先循环。
 
         自然时机仍由调用点锚定（例如回始·全场结算）；进入该窗口后，带状态
-        锚点的效果不论来自哪个实体均按生效先后（daowen_order）排列。遗物、账本等
+        锚点的效果在同一实体内按生效先后（effect_sequence）排列；跨实体无全局时钟，
+        仍以实体列表顺序作稳定后备。遗物、账本等
         无状态锚点才保留 priority/实体列表顺序作为稳定后备。
         """
         results = []

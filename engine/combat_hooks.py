@@ -222,6 +222,26 @@ class AfterDamageEffectsHook:
             res.setdefault("血翼·噬血", []).append({
                 "holder": attacker.name, "requested": actual_damage, **healed})
 
+        # 通用【吸血】状态（规则词条：造成伤害时回复等量生命；B5 补齐，2026-12-27）：
+        # 与【血翼·噬血】同构，但状态名是通用词条【吸血】本身；按扣除格挡后的
+        # 实际伤害等量回复攻击者（走统一 apply_heal，坏死/救赎待定者除外）。
+        if (actual_damage > 0 and attacker is not None
+                and getattr(attacker, "is_alive", False)
+                and not combat.is_redemption_pending(attacker)
+                and attacker.has_status("吸血")
+                and not attacker.has_status("坏死")):
+            healed = combat.state.apply_heal(attacker, actual_damage, ctx={
+                "timing": damage_ctx.timing if damage_ctx else "",
+                "source": "吸血", "source_type": "status",
+                "actor": attacker, "target": attacker, "owner": attacker,
+                "mechanic": "heal", "subtype": "lifesteal",
+                "amount": actual_damage, "tags": {"after_damage", "lifesteal"},
+                "parent_event_id": damage_event_id,
+            })
+            settle_other_healer(attacker, healed)
+            res.setdefault("吸血", []).append({
+                "holder": attacker.name, "requested": actual_damage, **healed})
+
         # 遗物【共生血囊】：由持有该遗物的创建者所创造的呼唤造物造成伤害后，
         # 造物先回复等同实际失血的生命；超过造物生命上限的部分再回复创建者。
         # 以实际生命减少量为基数，避免把超过目标剩余生命的过量伤害计入。

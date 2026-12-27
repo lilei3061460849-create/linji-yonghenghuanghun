@@ -1024,9 +1024,10 @@ COST_MARKER_NAMES = frozenset({"生命", "血限", "枯竭", "法限", "异变",
 class StatusEffect:
     """持续效果及其来源道纹的序列位置。
 
-    道纹排序只看 ``daowen_order``（越小越先）；X 值和状态施加/刷新时间
-    不参与排序。旧字段 activation_x/application_sequence 暂保留用于旧调用兼容，
-    但不再是结算顺序依据。没有道纹位置的普通状态保持原有列表顺序。
+    同时结算一律按生效先后（2026-12-27 B6 统一裁定）：排序键只看生效戳
+    ``effect_sequence``（add_status 施加时由实体时钟盖戳，越小越先生效）；
+    X 值、道纹序列位置（``daowen_order``，旧字段仅兼容存档）不参与排序。
+    没有盖戳的状态（旧档/直写）排在已盖戳之后并保持原有列表顺序。
     """
     name: str
     remaining_rounds: int        # 剩余回合（-1=∞；仍只代表本场战斗内的无限）
@@ -1035,8 +1036,8 @@ class StatusEffect:
     polarity: str = EffectPolarity.NEUTRAL.value
     activation_x: Optional[int] = None  # 旧版兼容字段，不参与排序
     application_sequence: int = 0  # 旧版兼容字段，不生成新排序序号
-    daowen_order: Optional[int] = None  # 发动该状态的道纹在持有者序列中的位置，越小越先
-    effect_sequence: int = 0  # 仅相反输出约束覆盖使用，不参与自然窗口排序
+    daowen_order: Optional[int] = None  # 旧兼容字段（道纹序列位置），不再参与排序（B6）
+    effect_sequence: int = 0  # 生效戳：add_status 施加时盖戳，同时结算按它升序（B6 统一）
     effect_data: dict = field(default_factory=dict)  # 明确约束所需快照；非历史状态回滚
     # 选择权持有者（稳定身份而非名字）：【篡改】用它改写目标选择，
     # 【操纵】用它表示「下次选中时由谁决定目标」。两者是同一语义
@@ -1052,13 +1053,14 @@ class StatusEffect:
 
     @property
     def ordering_key(self) -> tuple[int, int]:
-        """道纹位置优先；未知位置的状态稳定地排在已知道纹之后。"""
-        if self.daowen_order is None:
-            return (1, 0)
-        return (0, int(self.daowen_order))
+        """同时结算按生效先后：生效戳小者先；未盖戳排在已盖戳之后（稳定保持列表序）。"""
+        seq = int(getattr(self, "effect_sequence", 0) or 0)
+        if seq > 0:
+            return (0, seq)
+        return (1, 0)
 
     def refresh_order_from(self, other: 'StatusEffect') -> None:
-        """刷新状态来源与道纹序列位置；施加时间和 X 不影响结算顺序。"""
+        """刷新状态来源与生效戳（同名合并保留首次生效戳）；X 与序列位置不影响结算顺序。"""
         self.effect_sequence = getattr(other, "effect_sequence", 0)
         self.effect_data = dict(getattr(other, "effect_data", {}))
         self.daowen_order = other.daowen_order
@@ -1807,7 +1809,7 @@ class Entity:
         受到伤害，返回结算详情。
 
         格挡先在伤害资源层吸收；随后（若由战斗引擎传入）在同一伤害窗口调用
-        ``status_adjuster``，以统一的「发动 X 降序、同 X 施加先后」处理所有
+        ``status_adjuster``，以统一的「生效先后（effect_sequence）」处理所有
         持续状态。adjuster 只要收到一笔仍有效的伤害，就必须自行允许 0 被后续
         状态继续修正。代价不经该持续状态调整区。
 
@@ -2312,9 +2314,9 @@ class Entity:
         return expired
     
     def ordered_statuses(self, names: Optional[set[str]] = None) -> list[StatusEffect]:
-        """按来源道纹的序列位置返回状态；未知位置的旧状态稳定保留原列表顺序。
+        """按生效先后（effect_sequence）返回状态；未盖戳的旧状态稳定保留原列表顺序。
 
-        调用者只决定自然时机与候选状态集合，不得用 X 值或施加/刷新时间重排。
+        调用者只决定自然时机与候选状态集合，不得用 X 值或道纹序列位置重排（B6）。
         """
         statuses = (status for status in self.status_effects
                     if names is None or status.name in names)

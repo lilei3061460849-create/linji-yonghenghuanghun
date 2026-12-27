@@ -2,7 +2,8 @@
 
 - 最终死斗系统已删除：resolve_final_duel/activate_duel_relic 不再是行动，
   GameState 不再有 in_final_duel；角色封存（_finalize_victory_seal/封存槽）保留。
-- 庇护消耗按同时结算口径 ordering_key（daowen_order）取首个，不按 effect_sequence。
+- 庇护消耗按同时结算口径 ordering_key 取首个；2026-12-27 B6 统一裁定后
+  ordering_key = 生效先后（effect_sequence），不再看 daowen_order。
 - 救赎接纳：员工面板 = 原怪物面板/2——血限与法限都取一半（向上取整）且满状态。
 """
 import math
@@ -16,8 +17,8 @@ from engine.models import Entity, GameState, StatusEffect
 from tests.test_redemption_and_setup import _engine, _ready_combat
 
 
-def test_shelter_consumes_by_ordering_key_not_effect_sequence():
-    """两个庇护：daowen_order 小者先被消耗，即使它施加得更晚（effect_sequence 更大）。"""
+def test_shelter_consumes_by_effect_sequence_order():
+    """两个庇护：生效戳小者先被消耗，即使它道纹序列位置更靠后（B6 统一生效先后）。"""
     e = GameEngine(autosave=False)
     player = Entity("玩家", "轮回者", blood_limit=60, current_hp=60,
                     mana_limit=20, current_mana=20)
@@ -35,9 +36,9 @@ def test_shelter_consumes_by_ordering_key_not_effect_sequence():
 
     log = e.combat.consume_shelter_on_selection(player, enemy)
     assert log is not None
-    assert early_order.value == 1, "应先消耗 daowen_order 更小（先生效）的庇护"
-    assert late_order.value == 5, "effect_sequence 更小但生效更晚，不应先被消耗"
-    assert log["charges_left"] == 1
+    assert late_order.value == 4, "应先消耗 effect_sequence 更小（先生效）的庇护（B6）"
+    assert early_order.value == 2, "daowen_order 更小但生效更晚，不应先被消耗"
+    assert log["charges_left"] == 4  # 后生效庇护（5层）被消耗1层，剩4
 
 
 def test_final_duel_system_removed_but_sealing_kept():
