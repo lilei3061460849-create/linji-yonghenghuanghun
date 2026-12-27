@@ -10,8 +10,8 @@
 根本没有专门的 PvP 程序执行 PvP 规则。
 
 本驱动让守擂方走与挑战者相同的玩家侧接口（use_daowen / use_resonance；
-普攻兜底走战斗层公开入口 combat.resolve_attack），引擎对 in_final_duel 的
-opponent 侧已放行，且自动走：
+普攻兜底走战斗层公开入口 combat.resolve_attack），引擎对敌方轮回者的
+主动行动已放行，且自动走：
   - 法力制（发动消耗道纹扣守擂主将法力）
   - 轮回者出手次数按 Entity.action_count（基础1次，统一应用疯狂／无力等修正）；朋友/员工 = 攻击次数/3
   - 道纹 X 自由控（由本驱动决策，与挑战者同策略）
@@ -27,6 +27,82 @@ from engine.enums import CombatSubphase
 from engine.gamedata import INNATE_DAOWEN
 from engine.ai_tactics import daowen_text_kind
 from engine.combat import MEDIOCRITY_ROUNDS
+
+
+def stage_sealed_opponent(engine):
+    """实验室脚手架：从封存槽取出本阶级队首候选，还原为敌方轮回者一方。
+
+    最终死斗已从引擎整套删除（正式流程无擂台战）；本 helper 只供 PvP 推演
+    工具把封存小白鼠摆成普通战斗的敌方轮回者，战斗本身走通用交替出手规则。
+    无候选返回 None；成功返回守擂的轮回者实体。
+    """
+    from engine.enums import GamePhase
+    from engine.gamedata import REGION_TIERS
+    from engine.models import Relic
+
+    tier = REGION_TIERS.get(engine.state.current_region, 1)
+    slots = engine._load_seal_slots()
+    queue = [q for q in slots.get(tier, []) if q]
+    if not queue:
+        return None
+    snapshot = queue.pop(0)
+    slots[tier] = queue
+    engine._save_seal_slots(slots)
+
+    opponent_side = engine._restore_side_from_snapshot(snapshot)
+    leader = next((x for x in opponent_side if x.entity_type == "轮回者"), None)
+    if leader is not None:
+        core = snapshot.get("resonance_core")
+        if core is None:
+            legacy = snapshot.get("resonance") or {}
+            try:
+                core = sum(int(v) for v in dict(legacy).values())
+            except (TypeError, ValueError):
+                core = 0
+        leader.resonance_core = core or 0
+
+    engine.state.enemies = opponent_side
+    engine.combat.clear_action_carry()
+    engine.state.current_round = 0
+    engine.state.reset_sculpture_checks()
+    engine.combat.reset_monster_activation()
+    engine.state.opponent_relics = [
+        Relic(**r) for r in (snapshot.get("relics") or []) if r.get("name")
+    ]
+    engine.state.opponent_artifacts_owned = list(snapshot.get("artifacts_owned") or [])
+    # 旧快照兼容：真理眼记在顶层血族遗物中 → 迁为守擂者道纹；龙族/血族标签补回。
+    embrace_names = list(snapshot.get("first_embrace_traits") or [])
+    dragon_names = list(snapshot.get("dragon_traits") or [])
+    if leader is not None and ("真理眼" in embrace_names or any(
+            r.name == "真理眼" for r in engine.state.opponent_relics)):
+        cooldown = max(0, int(snapshot.get("truth_eye_cooldown", 0) or 0))
+        inst = leader.dao_wen.get("真理")
+        if inst is None:
+            leader.dao_wen["真理"] = engine._new_truth_daowen_instance(cooldown)
+        else:
+            inst.cooldown_remaining = max(inst.cooldown_remaining, cooldown)
+        engine.state.opponent_relics = [
+            r for r in engine.state.opponent_relics if r.name != "真理眼"]
+        embrace_names = [n for n in embrace_names if n != "真理眼"]
+    for r in engine.state.opponent_relics:
+        if r.name in dragon_names and "龙族" not in r.tags:
+            r.tags.append("龙族")
+        if r.name in embrace_names and "血族" not in r.tags:
+            r.tags.append("血族")
+
+    for entity in [engine.state.player] + list(engine.state.friends)             + list(engine.state.employees) + list(opponent_side):
+        if entity is not None:
+            entity.healed_this_battle = 0
+    engine.combat.settle_battle_start_exhaust()
+    engine._apply_terminal_artifacts_on_battle_start()
+
+    challenger = engine.state.player
+    ckey = engine.combat._priority_key_of(challenger) if challenger is not None else (0, 0, 0)
+    okey = engine.combat._priority_key_of(leader) if leader is not None else (0, 0, 0)
+    engine.state.turn_side = "player_side" if ckey >= okey else "opponent_side"
+    engine.state.phase = GamePhase.IN_COMBAT.value
+    engine.state.combat_subphase = CombatSubphase.AWAIT_ROUND_START.value
+    return leader
 
 # 顺序与定性（2026-08-31 DM 裁定）：【凡庸】是**规则**层的反乌龟机制，
 # 死锁防护只是 sim 层防卡死的**程序兜底**。兜底必须让凡庸先走满它所需的连续
@@ -509,7 +585,7 @@ def run_duel_pvp(e, player_act=None, max_rounds=60, max_steps=400, log=None,
             if foe.entity_type == "轮回者":
                 _seed_duelist_personality(e, foe)
     # 残韵：挑战者沿用 State.resonance_core（load_winner 已从快照还原其真实准备量）；
-    # 守擂者在 _trigger_final_crown 也已从快照还原其真实准备量（无则 0）。
+    # 守擂者在 stage_sealed_opponent 也已从快照还原其真实准备量（无则 0）。
     # 一律**只使用真实准备的残韵**，绝不凭空充能——没有就是没有。
     # 挑战者用 TacticalAI 驱动（残韵+性格+变数）
     from engine.ai_tactics import TacticalAI

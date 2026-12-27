@@ -26,7 +26,7 @@ import types
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine  # noqa: E402
-from sim.duel_pvp import run_duel_pvp  # noqa: E402
+from sim.duel_pvp import run_duel_pvp, stage_sealed_opponent  # noqa: E402
 
 WINNER_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                           "data", "breed_winners")
@@ -114,13 +114,9 @@ def traced_duel(challenger_path: str, defender_path: str, seed: int,
         guard += 1
         if guard > 5:
             break
-    # 2026-10-31：第7场战终不再自动开启死斗（改由【最终的冠冕】世界事件承载），
-    # 本追溯脚手架显式走旧入口进入死斗。
-    if "final_crown" not in (be.get("result") or {}):
-        e._trigger_final_crown()
-    crown = (be.get("result") or {}).get("final_crown", {})
-    if crown.get("outcome") != "duel_start" and not e.state.in_final_duel:
-        print("未进入死斗:", crown.get("outcome"), str(be.get("error"))[:200])
+    # 最终死斗已从引擎整套删除；本追溯脚手架用实验室 staging 摆出守擂者。
+    if stage_sealed_opponent(e) is None:
+        print("未进入死斗（封存槽无候选）:", str(be.get("error"))[:200])
         return {}
 
     orig = e.execute_action

@@ -32,9 +32,12 @@ def test_purification_requires_owned_cost_and_cannot_inflate(kind, attr):
     # X 是总层数上限，实际选择的层数不得超过目标持有量，因此显式写2层。
     params = {"daowen_name": "净化", "x": 3, "target": m.name,
               "cost_choices": [{"type": kind, "layers": 2}]}
+    # 第三节统一降X：目标可净化总层数0 → X降0不发动、零支付（success+skipped），不凭空增加。
+    mana_before = e.state.player.current_mana
     rejected = e.execute_action("use_daowen", params)
-    assert not rejected["success"]
+    assert rejected["success"] and rejected.get("skipped"), rejected
     assert getattr(m, attr) == before
+    assert e.state.player.current_mana == mana_before, "降0不发动不得扣费"
     e.combat._apply_numeric_cost_part(m, kind, 2)
     result = e.execute_action("use_daowen", params)
     assert result["success"], result
@@ -42,8 +45,8 @@ def test_purification_requires_owned_cost_and_cannot_inflate(kind, attr):
     if kind == "血限":
         assert m.current_hp == before, "净化恢复血限时，当前生命须等额同步恢复"
     assert m.reversible_cost_layers[kind] == 0
-    assert result["calculation"]["cost"] == 60
-    assert e.state.player.current_mana == 20
+    assert result["calculation"]["cost"] == 40, "X由3降为2后按降后X计价（20×2）"
+    assert e.state.player.current_mana == mana_before - 40
 
 
 def test_purification_mutation_is_explicit_single_choice():
@@ -74,7 +77,8 @@ def test_amnesia_is_rejected_without_returning_rune_or_spending_mana():
         "daowen_name": "净化", "x": 1, "target_ref": "player:0",
         "cost_choices": [{"type": "失忆"}],
     })
-    assert not result["success"], result
+    # 第三节统一降X：目标可净化层数0 → 降0不发动（success+skipped），不退还已遗忘道纹。
+    assert result["success"] and result.get("skipped"), result
     assert "固执" not in p.dao_wen
     assert inst.cooldown_remaining == 7 and inst.is_frozen
     assert p.refundable_daowen() == [inst]
@@ -94,7 +98,8 @@ def test_cooldown_is_rejected_without_altering_either_cooldown():
         "daowen_name": "净化", "x": 3, "target_ref": "player:0",
         "cost_choices": [{"type": "冷却", "daowen_name": "固执"}],
     })
-    assert not result["success"], result
+    # 第三节统一降X：可净化层数0 → 降0不发动（success+skipped），两边冷却都不动。
+    assert result["success"] and result.get("skipped"), result
     assert p.current_mana == 80
     assert p.actions_used_this_round == 0
     assert p.dao_wen["固执"].cooldown_remaining == 2
@@ -138,7 +143,8 @@ def test_dianjin_ally_purification_amnesia_loop_is_blocked():
         "daowen_name": "净化", "x": 1, "actor_ref": "friend:0", "target_ref": "player:0",
         "cost_choices": [{"type": "失忆"}],
     })
-    assert not refund["success"], refund
+    # 第三节统一降X：玩家可净化层数0 → 降0不发动（success+skipped），循环切断不变。
+    assert refund["success"] and refund.get("skipped"), refund
     assert "杀伐" not in p.dao_wen
     assert e.state.attribute_points == attribute_points_before + 80
     assert ally.current_mana == mana_before

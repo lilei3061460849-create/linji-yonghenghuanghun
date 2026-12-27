@@ -64,11 +64,16 @@ class OpeningHandlersMixin:
             existing.update(entity.name for entity in self.state.enemies if entity.is_alive)
             if name in existing:
                 return {"success": False, "error": f"名字【{name}】已被占用，请换一个"}
+            # 「面板=原怪物面板/2（满血）」：血限与法限都取一半（向上取整、与血限同口径），
+            # 当前值=上限。旧快照可能没有 mana_limit 键，按 0 兜底。
+            _mana_half = math.ceil(int(pending.get("mana_limit", 0) or 0) / 2)
             employee = Entity(
                 name=name,
                 entity_type="员工",
                 blood_limit=math.ceil(pending["blood_limit"] / 2),
                 current_hp=math.ceil(pending["blood_limit"] / 2),
+                mana_limit=_mana_half,
+                current_mana=_mana_half,
                 is_deployed=False,
             )
             self.state.employees.append(employee)

@@ -605,7 +605,9 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                     if st.name == "庇护" and not st.is_expired and st.value > 0]
         if not statuses:
             return None
-        statuses.sort(key=lambda st: getattr(st, "effect_sequence", 0) or 0)
+        # 与全场同时结算同一口径：按 daowen_order（ordering_key）取首个庇护，
+        # 不按施加先后 effect_sequence（那只管相反持续状态的覆盖，第五节裁定）。
+        statuses.sort(key=lambda st: st.ordering_key)
         status = statuses[0]
         status.value -= 1
         status.effect_data["blocked_selections"] = int(status.effect_data.get("blocked_selections", 0)) + 1
@@ -1231,7 +1233,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             for e in entities)
 
     @staticmethod
-    def _duel_priority_key_of(entity) -> tuple:
+    def _priority_key_of(entity) -> tuple:
         """先手三项：法限→血限→当前生命，数值大者先手。"""
         return (entity.mana_limit, entity.blood_limit, entity.current_hp)
 
@@ -1246,8 +1248,8 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         """
         player = self.state.player
         player_key = (None if player is None or not player.is_alive
-                      else self._duel_priority_key_of(player))
-        enemy_keys = [self._duel_priority_key_of(e) for e in self.state.enemies
+                      else self._priority_key_of(player))
+        enemy_keys = [self._priority_key_of(e) for e in self.state.enemies
                       if e is not None and e.is_alive
 ]
         enemy_key = max(enemy_keys) if enemy_keys else None
@@ -1464,7 +1466,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         due = [entry for entry in delayed if entry.get("return_round", 0) <= self.state.current_round]
         # 第三批§2：同时进场按先手——同窗口到期的回场条目按先手三项
         # （法限→血限→当前生命）降序进场；全平保持队列序（稳定排序）。
-        due.sort(key=lambda entry: self._duel_priority_key_of(entry["monster"]), reverse=True)
+        due.sort(key=lambda entry: self._priority_key_of(entry["monster"]), reverse=True)
         if due:
             for entry in due:
                 monster = entry["monster"]
@@ -1486,9 +1488,9 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
 
         # 出怪配方：增援在第 i 波 `T_i` 累加的回合进场，
         # 一波可进 R_i（≥1）只；旧的固定波次 R4/R7/R10 已废止。
-        # 死斗无增援；增援怪进场当回合即可发动道纹（删除白板）。
+        # 增援怪进场当回合即可发动道纹（删除白板）。
         queue = list(getattr(self.state, "monster_reinforcements", []) or [])
-        if queue and not self.state.in_final_duel:
+        if queue:
             from .monsters import make_monster_entity
             due = [entry for entry in queue
                    if int(entry.get("arrive_round", 1)) <= self.state.current_round]
@@ -1500,7 +1502,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 m.spawned_round = self.state.current_round
                 self.init_monster_attribute_points(m)
                 _due_monsters.append((monster_def, m))
-            _due_monsters.sort(key=lambda pair: self._duel_priority_key_of(pair[1]), reverse=True)
+            _due_monsters.sort(key=lambda pair: self._priority_key_of(pair[1]), reverse=True)
             for monster_def, m in _due_monsters:
                 self.state.monster_reinforcements.remove(monster_def)
                 self.state.enemies.append(m)
@@ -1510,12 +1512,11 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
 
         self._priority_passes = 0
         self._ended_turn_sides.clear()
-        if not self.state.in_final_duel:
-            # 回始的初始出手权交给实际还能行动的一方：轮回者侧可能因【沉溺】、
-            # 【封印】或出手预算为0而完全无法行动，此时把出手权留在无行动能力
-            # 的一侧会让怪物阶段永远无法开始。双方都不能行动时保持轮回者侧，
-            # 由统一子阶段门禁直接进入回终。
-            self.state.turn_side = self._initial_priority_side()
+        # 回始的初始出手权交给实际还能行动的一方：轮回者侧可能因【沉溺】、
+        # 【封印】或出手预算为0而完全无法行动，此时把出手权留在无行动能力
+        # 的一侧会让怪物阶段永远无法开始。双方都不能行动时保持轮回者侧，
+        # 由统一子阶段门禁直接进入回终。
+        self.state.turn_side = self._initial_priority_side()
         return {
             "round": self.state.current_round,
             "phase": "回始",

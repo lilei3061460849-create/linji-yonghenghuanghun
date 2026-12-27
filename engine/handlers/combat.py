@@ -438,22 +438,11 @@ class CombatHandlersMixin:
             for instance in entity.dao_wen.values():
                 if getattr(instance, "cooldown_rounds_remaining", 0) > 0:
                     instance.cooldown_rounds_remaining -= 1
-        # 全局法术【回始】：普通战斗与死斗双方共用同一个回始，因此持有者扫描
-        # 覆盖玩家侧与死斗对手侧；死斗对手视角下这就是其"敌回始"，见下方
-        # _action_prepare_monster_phase/_action_resolve_monster_phase 的普通
-        # 战斗敌回始接线，以及 round_start 本身对死斗对手来说是"己方回始"。
+        # 全局法术【回始】：双方共用同一个回始，持有者扫描覆盖两类 /
+        # _action_prepare_monster_phase/_action_resolve_monster_phase 的敌回始接线。
         result["spell_logs"] = self._resolve_global_trigger_spells_for_action(
             TriggerTiming.ROUND_START.value, params)
         self.state.combat_subphase = CombatSubphase.PLAYER_ACTIONS.value
-        if self.state.in_final_duel and self.state.turn_tie_alternating:
-            if self.state.turn_rounds_started > 0:
-                self.state.turn_round_first = (
-                    "opponent_side" if self.state.turn_round_first == "player_side" else "player_side"
-                )
-            self.state.turn_rounds_started += 1
-            self.state.turn_side = self.state.turn_round_first
-            result["turn_round_first"] = self.state.turn_round_first
-            result["turn_tie_alternating"] = True
         return {"success": True, "action": "回始", "result": result}
 
     @ACTION_REGISTRY.action("round_end", group="combat")
@@ -872,9 +861,8 @@ class CombatHandlersMixin:
         }
 
     # ==================== 战终与终局边界 ====================
-    # 现行默认终局是开放地图世界事件【最终的冠冕】（engine/handlers/world.py 按世界回合
-    # 排期、刷新、计时与脱离），与战斗场数无关：本战终不自动触发封存或死斗。
-    # 旧第8场死斗链（_trigger_final_crown / resolve_final_duel）仅作显式兼容路径保留。
+    # 现行终局是开放地图世界事件【最终的冠冕】（engine/handlers/world.py 按世界回合
+    # 排期、刷新、计时与脱离），与战斗场数无关：本战终不自动触发封存。最终死斗已删除。
 
     @ACTION_REGISTRY.action("battle_end", group="combat")
     def _action_battle_end(self, params: dict) -> dict:

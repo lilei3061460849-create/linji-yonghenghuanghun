@@ -2,7 +2,7 @@
 """
 真实死斗冒烟：生成一份同时含【当事人视角】与【后台审计数据】的完整死斗战报。
 
-驱动方式：直接用 execute_action 手操推进一场 in_final_duel 状态下的死斗
+驱动方式：直接用 execute_action 手操推进一场双轮回者对战（死斗系统已删）
 （构造方式与 tests/test_duel_pvp_guards.py / tests/test_duel_perspective.py
 一致的最小夹具，跳过 7 场通关的耗时铺垫，专注验证"前台信息隔离是否真实生效"）。
 
@@ -77,7 +77,7 @@ def build_duel_engine(tmp_dir=None):
     e.state.enemies.append(lord)
     e.state.opponent_relics = [Relic(name="守夜灯", effect="", tags=[])]
 
-    e.state.in_final_duel = True
+    # （死斗标记已随系统删除；本脚本手摆敌方轮回者，战斗走通用交替出手。）
     e.state.turn_side = "player_side"
     e.state.phase = GamePhase.IN_COMBAT.value
     e.state.combat_subphase = "await_round_start"

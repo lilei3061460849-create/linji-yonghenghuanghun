@@ -240,7 +240,7 @@ def test_battle_end_on_battle_seven_no_longer_starts_a_duel(tmp_path):
     assert result["success"], result
     assert "final_crown" not in (result.get("result") or {}), \
         "战终不得再自动开启第8场死斗"
-    assert e.state.in_final_duel is False
+    assert not hasattr(e.state, "in_final_duel"), "最终死斗已删除：不应再有死斗标记"
     assert e.state.player is not None, "角色不再被自动封存/替换"
 
 

@@ -30,6 +30,7 @@ from engine.api import GameEngine
 from engine.models import StatusEffect
 from engine import battle_report as BR
 from sim.optional_actions import battle_start_relic_choices, round_start_relic_choices
+from sim.duel_pvp import stage_sealed_opponent
 
 
 from sim.common import best_cultivate_tier, _resolve_monster_turn_smart
@@ -256,10 +257,9 @@ def run_three_generations():
             e2.execute_action("round_end", {})
         e2.execute_action("battle_end", {})
         # 2026-10-31：战终不再自动开启死斗；本脚本显式走旧入口。
-        if not e2.state.in_final_duel:
-            e2._trigger_final_crown()
+        stage_sealed_opponent(e2)  # 死斗已删：实验室 staging 摆出封存守擂者
 
-    print(f"Gen 2: 苏星河通关7场，触发【最终的冠冕】(in_final_duel={e2.state.in_final_duel})，迎战初代胜者贾希希！")
+    print(f"Gen 2: 苏星河通关7场，实验室 staging 摆出封存守擂者迎战！")
     opp1 = e2.state.enemies[0]
     p2.current_hp = p2.blood_limit
     opp1.current_hp = opp1.blood_limit
@@ -463,14 +463,13 @@ def run_three_generations():
         be = e3.execute_action("battle_end", {})
         b_lines.extend(BR.format_battle_end(be.get("result") or be))
         # 2026-10-31：战终不再自动开启死斗；本脚本显式走旧入口。
-        if not e3.state.in_final_duel:
-            e3._trigger_final_crown()
+        stage_sealed_opponent(e3)  # 死斗已删：实验室 staging 摆出封存守擂者
         battle_blocks.append("\n".join(b_lines))
 
     # -------------------------------------------------------------
     # 步骤 3：第 8 场 · 最终死斗（林渊 VS 二代封存胜者·苏星河）
     # -------------------------------------------------------------
-    assert e3.state.in_final_duel is True
+    assert any(x.entity_type == "轮回者" for x in e3.state.enemies)
     opp2 = e3.state.enemies[0]
     p3.current_hp = p3.blood_limit
     opp2.current_hp = opp2.blood_limit

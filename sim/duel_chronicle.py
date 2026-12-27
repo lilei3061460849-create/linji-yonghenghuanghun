@@ -22,7 +22,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine                     # noqa: E402
-from sim.duel_pvp import run_duel_pvp                 # noqa: E402
+from sim.duel_pvp import run_duel_pvp, stage_sealed_opponent  # noqa: E402
 from tests.setup_support import finish_initial_daowen  # noqa: E402
 from sim.handplay_dungeon_with_winner import load_winner  # noqa: E402
 from sim.optional_actions import start_battle         # noqa: E402
@@ -91,13 +91,10 @@ def chronicle(challenger_path: str, defender_path: str, seed: int,
         guard += 1
         if guard > 5:
             break
-    # 2026-10-31 规则变更：第7场战终不再自动开启死斗（改为【最终的冠冕】世界事件）。
-    # 本 harness 是"死斗/对局压力测试"脚手架，故显式走旧入口进入死斗。
-    if "final_crown" not in (be.get("result") or {}):
-        e._trigger_final_crown()
-    if (be.get("result") or {}).get("final_crown", {}).get("outcome") != "duel_start" \
-            and not e.state.in_final_duel:
-        return {"error": "未进入死斗"}
+    # 最终死斗已从引擎整套删除；本 harness 是对局压力测试脚手架，
+    # 用实验室 staging 从封存槽摆出守擂者（正式流程无擂台战）。
+    if stage_sealed_opponent(e) is None:
+        return {"error": "未进入死斗（封存槽无候选）"}
 
     # ---- 逐手捕获（真实世界判定 = state 身份）----
     real_state = e.state

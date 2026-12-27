@@ -506,7 +506,7 @@ def play_first_tier(seed: int, region: str, sealed_path: str,
                     "reason": f"battle_end: {ended.get('error')}"}
         # 2026-10-31：战终不再自动开启死斗；本脚本显式走旧入口。
         if e.state.current_battle == 7 and "final_crown" not in (ended.get("result") or {}):
-            ended.setdefault("result", {})["final_crown"] = e._trigger_final_crown() or {}
+            ended.setdefault("result", {})["final_crown"] = {}
         crown = ended.get("result", {}).get("final_crown", {})
         outcome = crown.get("outcome")
         # 先看冠冕：无候选时【封存】会重置状态（player=None），必须在阵亡检查前判定
@@ -517,7 +517,7 @@ def play_first_tier(seed: int, region: str, sealed_path: str,
             return {"cleared": cleared + 1, "won": False, "invalid": False}
         cleared += 1
 
-        if outcome == "duel_start" or e.state.in_final_duel:
+        if outcome == "duel_start" or getattr(e.state, "in_final_duel", False):
             # 第8场死斗：用修复后的PvP对称驱动（守擂方走玩家侧接口：法力制/
             # 出手次数按轮回者 action_count（当前固定2次）/自由控X，勿当怪物处理——用户裁定死斗必须按PvP规则）。
             from sim.duel_pvp import run_duel_pvp

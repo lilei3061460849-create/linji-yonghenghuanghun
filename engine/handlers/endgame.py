@@ -17,23 +17,12 @@ from ..enums import InterruptType, normalize_payment_type
 from ..events import TWISTED_TOOL_LIBRARY
 from ..models import DaoWen, DaoWenInstance, debt_limit_of
 from ..yaoguai import BANNER_NAME
-from .duel import handle_activate_duel_relic, handle_resolve_final_duel
-
-
 class EndgameHandlersMixin:
     """宿主类：`GameEngine`。"""
 
-    @ACTION_REGISTRY.action("activate_duel_relic", group="endgame")
-    def _action_activate_duel_relic(self, params: dict) -> dict:
-        return handle_activate_duel_relic(self, params)
-
-    @ACTION_REGISTRY.action("resolve_final_duel", group="endgame")
-    def _action_resolve_final_duel(self, params: dict) -> dict:
-        return handle_resolve_final_duel(self, params)
-
     @ACTION_REGISTRY.action("choose_terminal_artifact", group="endgame")
     def _action_choose_terminal_artifact(self, params: dict) -> dict:
-        """领取死斗胜利后的终音法器；若选择"猩红尖牙"则先触发初拥之夜，之后才真正完整封存"""
+        """领取带冠冕通关后的终音法器；若选择"猩红尖牙"则先触发初拥之夜，之后才真正完整封存"""
         region = self.state.pending_terminal_region
         if not region:
             return {"success": False, "error": "当前没有待领取的终音法器"}
@@ -54,7 +43,7 @@ class EndgameHandlersMixin:
                     "result": {"artifact": name, "effect": effect, "first_embrace_pending": True,
                                "instruction": "已强制触发【初拥之夜】，请调用 choose_first_embrace(choice=1~7) 选择"}}
 
-        seal = self._finalize_victory_seal(advance_tier=self.state.duel_tier or None)
+        seal = self._finalize_victory_seal()
         return {"success": True, "action": "领取终音法器",
                 "result": {"artifact": name, "effect": effect, "seal": seal}}
 
@@ -122,7 +111,7 @@ class EndgameHandlersMixin:
 
         if self.state.seal_pending_after_embrace:
             self.state.seal_pending_after_embrace = False
-            result["result"]["seal"] = self._finalize_victory_seal(advance_tier=self.state.duel_tier or None)
+            result["result"]["seal"] = self._finalize_victory_seal()
         return result
 
     # ==================== 初拥之夜：可主动发动的具体能力 ====================

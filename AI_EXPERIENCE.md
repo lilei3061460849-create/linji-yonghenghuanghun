@@ -510,7 +510,7 @@ python sim/audit_monsters.py
 
 - 致死类特殊事件必须随面板输出**进度**（致死进度以统一格式显示）：【迷失】异变X/50、【癌变】本场累计回复X/⌈血限×2⌉、【凡庸】连续空转X/5，统一由 `Entity.lethal_progress()` 渲染成「迷失（10/50）」这类串，出现在 `Entity.to_dict()["lethal_progress"/"lethal_counters"]`、战报资源面板（`battle_report.resource_line`）、`prepare_monster_phase` 每个 actor（仅输出各角色实际适用的致死进度，怪物不显示迷失倒计时）与手操驱动器面板里；阈值唯一事实源＝`Entity.MUTATION_COLLAPSE_THRESHOLD`／`Entity.CANCER_HEAL_MULTIPLIER`／`Entity.MEDIOCRITY_ROUNDS`，`CombatEngine` 的同名量一律引用，禁止再写死数字。
 - 出怪配方：`N=随机(1,上界), S=随机(1,N), R_i=随机(1,N-S-ΣR_j), T_i=随机(1,5)` 直到 `S+ΣR_i=N`；上界按阶级递增：一阶沿用 `max(1, 战斗场数-3)` 作为 N 的上界（旧七场序列 1/1/1/1/2/3/4 由「确定值」变为「随机上界」），二阶及以上上界固定为怪物池规模 12；[战始]放 S 只首发，其余每波间隔 T_i 回合增援 R_i 只直到全部入场（一波可进多只，旧的固定波次 R4/R7/R10 已废止）。唯一事实源：`engine/monsters.py::roll_spawn_plan`、`compute_draw_cap`、`engine/api.py::_action_battle_start`、`engine/combat.py::round_start`。
-- 阶级推进与无尽模式：通过某阶最终死斗后解锁下一阶级，持久化到 `data/sealed_candidate.json` 的 `progression` 段；跨轮回生效。五阶死斗胜利后进入无尽模式：怪物池=所有已实现副本合并（`engine/monsters.py::merge_monster_pools`）、强度逐轮递增（`scale_monster_def_for_endless`，每轮血限×1.25、法限+3）、无尽模式只递增怪物强度，不限制开放地图行动。五阶副本「启示录」正文尚未落地，当前引擎只实现"分支契约+持久化+怪物强度递增"，端到端走 7 场→死斗→终音→封印路径需等启示录副本接入。唯一事实源：`engine/api.py::_advance_region_unlock`、`_advance_endless_cycle`、`unlocked_regions`、`_monster_pool_for_battle`，以及 `tests/test_progression_endless.py`。
+- 阶级推进与无尽模式：完整通关（带冠冕脱离）某阶副本后解锁下一阶级，持久化到 `data/sealed_candidate.json` 的 `progression` 段；跨轮回生效。五阶通关后进入无尽模式：怪物池=所有已实现副本合并（`engine/monsters.py::merge_monster_pools`）、强度逐轮递增（`scale_monster_def_for_endless`，每轮血限×1.25、法限+3）、无尽模式只递增怪物强度，不限制开放地图行动。五阶副本「启示录」正文尚未落地，当前引擎只实现"分支契约+持久化+怪物强度递增"，端到端走带冠冕脱离→领终音→封存路径需等启示录副本接入。唯一事实源：`engine/api.py::_advance_region_unlock`、`_advance_endless_cycle`、`unlocked_regions`、`_monster_pool_for_battle`，以及 `tests/test_progression_endless.py`。
 - 一阶副本普通怪物池预算为50点；权威条文在 `规则正文.md`「怪物准则」，与 `副本索引.md` 的25点“属性点”元数据分开。成本只计血限/法限：`ceil(血限/6) + 2×法限`（1点=6血限、2点=1法限）；旧 `ceil(血限/6) + 2×攻击次数 + 2×攻击力` 公式废止。运行时速度/速限与独立攻击字段删除尚未完成，不能据面板审计宣称 P3 验收。本次核定的36只一阶面板超预算数为0；改面板后必须跑 `python sim/audit_monsters.py`。预算常量与成本函数统一在 `sim/monster_budget.py`，审计/测试/报告脚本不得另写副本；`sim/audit_monsters.py` 仅重导出该共享口径。这只验证当前怪物面板预算，不代表 Issue #150 P3 或全局速度/攻击迁移已验收。
 - 怪物困境信号≥1 触发强制二选一：进化借轮回者当前持有且自身未持有的纹（每场逃跑/进化限一次）；可选项只能由引擎列出。
 - **怪物不会触发【迷失】**，但仍累计【异变】；非怪物仍按异变50层的原规则处理。
@@ -521,7 +521,7 @@ python sim/audit_monsters.py
   不是 X=0、不可进化或必须逃跑。历史存档里的【崩解】/怪物迷失自爆是已废止的旧规则，
   内部兼容标识符（`collapse`/`collapsed`/`MUTATION_COLLAPSE_THRESHOLD`）保留。
 - 【活血】已随 2026-10-03 删除；其"按本回合失血"的口径由遗物【活血衣】（受到攻击伤害后回复一半）替代。
-- 死斗按阶级封存（先来后到队列），胜者进阶封存不得再与同阶死斗。
+- 完整通关者按其副本阶级封存入封存槽，仅作档案供取用研究；最终死斗已整套删除（无擂主队列、无第8场）。
 - 【死者之页】必须经 DM 审核确认后方可记入《死者之书.md》（生平引擎自动生成、遗言本人自定义≤20字）；回音长廊涉及页面选择/写入同样必须停下来询问。
 - 负岳碑与断尾求生使用"预声明后命中条件消费"接口；当前 API 不支持伤害结算中途插入交互。
 - 【发现】/雇佣转化先由 `DiceEngine` 列候选再显式选择；【探索】免费发现1件/30碎片发现2件，事件队首制，候选待决时锁定其它推进。
@@ -564,7 +564,7 @@ python sim/audit_monsters.py
 分支选择、PR 创建、分段备份、合并与关闭统一遵循根目录 `AGENTS.md`；本文件不另设分支策略。具体分支和 PR 状态以 GitHub 远端为准。
 
 ### 开放世界终局
-默认终局由世界事件【最终的冠冕】推进；常规战斗场数不自动触发封存或死斗。具体触发、刷新、拾取、掉落与脱离以 `data/rules/special_events.toml` 和当前引擎实现为准；显式兼容路径不代表默认流程。
+默认终局由世界事件【最终的冠冕】推进；常规战斗场数不自动触发封存。具体触发、刷新、拾取、掉落与脱离以 `data/rules/special_events.toml` 和当前引擎实现为准；最终死斗系统已删除。
 
 ### 开放世界回放验收
 - 回放必须校验合法终局、真实初始角色与地点、战斗回放和事件计数一致；CI 工件路径必须与脚本输出目录一致，工件名中的种子必须与实际运行种子一致。

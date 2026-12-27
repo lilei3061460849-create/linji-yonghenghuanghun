@@ -43,6 +43,7 @@ from engine.api import GameEngine
 from engine.models import StatusEffect, Entity
 from engine import battle_report as BR
 from sim.optional_actions import battle_start_relic_choices, round_start_relic_choices
+from sim.duel_pvp import stage_sealed_opponent
 
 
 from sim.common import best_cultivate_tier  # 2026-11-03：6 份逐字相同的副本统一到 sim/common.py
@@ -370,14 +371,13 @@ def run_full_reincarnation_with_duel(seed=42):
         battle_blocks.append("\n".join(b_lines))
         # 2026-10-31：第7场战终不再自动开启死斗（改由【最终的冠冕】世界事件承载）；
         # 本脚本是死斗脚手架，显式走旧入口。
-        if not e.state.in_final_duel:
-            e._trigger_final_crown()
+        stage_sealed_opponent(e)  # 死斗已删：实验室 staging 摆出封存守擂者
 
 
     # =========================================================================
     # 步骤 3：第 8 场 · 真正的双雄不对称巅峰王座死斗（林渊 VS 贾希希）
     # =========================================================================
-    assert e.state.in_final_duel is True
+    assert any(x.entity_type == "轮回者" for x in e.state.enemies)
     battles_count += 1
     opp = e.state.enemies[0]
 

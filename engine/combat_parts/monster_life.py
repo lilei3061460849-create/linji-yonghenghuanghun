@@ -329,6 +329,7 @@ class MonsterLifeMixin:
             "name": monster.name,
             "runtime_id": monster.runtime_id,
             "blood_limit": monster.blood_limit,
+            "mana_limit": monster.mana_limit,
             "dao_wen": {name: inst.x_value for name, inst in monster.dao_wen.items()},
             "cause": cause,
             "mutation": monster.mutation_count,

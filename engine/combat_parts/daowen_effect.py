@@ -276,7 +276,7 @@ class DaowenEffectMixin:
     def prepare_truth_statement(self, actor, x, statement):
         import re
         if (actor is not self.state.player and not (
-                self.state.in_final_duel and actor.entity_type=="轮回者"
+                actor.entity_type=="轮回者"
                 and actor in self.state.get_all_enemy_side())):
             raise ValueError("只有持有初拥血脉的轮回者才能发动【真理】")
         if not isinstance(statement,str) or not statement:

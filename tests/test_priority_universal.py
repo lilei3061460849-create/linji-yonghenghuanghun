@@ -55,7 +55,7 @@ def _open_map_battle(tmp_path, name: str, start_round: bool = True,
     e.state.enemies.clear()
     e.state.enemies.append(Entity("靶怪", "怪物", **stats))
     e.state.monster_reinforcements = []
-    assert e.state.in_final_duel is False, "本文件必须跑在开放地图路径上"
+    assert not hasattr(e.state, "in_final_duel"), "死斗已删除，本文件跑在开放地图路径上"
     if start_round:
         started = begin_round(
             e, relic_choices=round_start_relic_choices(e), priority=None)
@@ -68,8 +68,8 @@ def test_higher_mana_monster_takes_the_first_hand_in_an_open_map_encounter(tmp_p
     e = _open_map_battle(tmp_path, "high_mana",  
                          mana_limit=9, current_mana=9)
     player = e.state.player
-    assert e.combat._duel_priority_key_of(e.state.enemies[0]) > \
-        e.combat._duel_priority_key_of(player), "夹具前提：怪物法限占优"
+    assert e.combat._priority_key_of(e.state.enemies[0]) > \
+        e.combat._priority_key_of(player), "夹具前提：怪物法限占优"
     assert e.state.turn_side == "opponent_side", "怪物必须先手"
 
     # 而且这个先手是真的能办事的优先权：怪物【休整】交出后轮回者才接手。
@@ -87,8 +87,8 @@ def test_player_mana_wins_even_when_monster_speed_is_higher(tmp_path):
         e, relic_choices=round_start_relic_choices(e), priority=None)
     assert started["success"], started
     assert e.state.player.mana_limit > e.state.enemies[0].mana_limit
-    assert e.combat._duel_priority_key_of(e.state.player) > \
-        e.combat._duel_priority_key_of(e.state.enemies[0]), "夹具前提：玩家法限占优"
+    assert e.combat._priority_key_of(e.state.player) > \
+        e.combat._priority_key_of(e.state.enemies[0]), "夹具前提：玩家法限占优"
     assert e.state.turn_side == "player_side"
 
 
@@ -97,7 +97,7 @@ def test_equal_priority_stats_tie_even_when_speed_differs_then_alternates(tmp_pa
     # 先起战斗、不急着回始：照轮回者回始前的三项面板造一只同档怪，速限更高。
     e = _open_map_battle(tmp_path, "tie", start_round=False,  
                          mana_limit=1, current_mana=1)
-    key = e.combat._duel_priority_key_of(e.state.player)
+    key = e.combat._priority_key_of(e.state.player)
     e.state.enemies[0] = Entity(
         "同档怪", "怪物",
         blood_limit=key[1], current_hp=key[2],
@@ -105,7 +105,7 @@ def test_equal_priority_stats_tie_even_when_speed_differs_then_alternates(tmp_pa
         
         mana_limit=key[0], current_mana=key[0],
         )
-    assert e.combat._duel_priority_key_of(e.state.enemies[0]) == key, "夹具前提：先手三项全同"
+    assert e.combat._priority_key_of(e.state.enemies[0]) == key, "夹具前提：先手三项全同"
     started = begin_round(
         e, relic_choices=round_start_relic_choices(e), priority=None)
     assert started["success"], started

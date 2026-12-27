@@ -51,9 +51,6 @@ class DaowenHandlersMixin:
             return {"success": False, "error": "actor_ref不是当前存活行动者"}
         if actor is self.state.player:
             pass
-        elif (self.state.in_final_duel and actor.entity_type == "轮回者"
-              and actor in self.state.get_all_enemy_side()):
-            pass
         elif actor in self.state.friends or actor in [e for e in self.state.employees if e.is_deployed]:
             is_command = True
         elif actor in self.state.get_all_enemy_side():
@@ -689,8 +686,6 @@ class DaowenHandlersMixin:
                 cost_share_target_ref=params.get("cost_share_target_ref",""))
             self.combat.consume_tamper(actor, tamper_rule)
             actor.mark_daowen_used(name)
-            if self.state.in_final_duel and not self._turn_side_can_act("player_side") and not self._turn_side_can_act("opponent_side"):
-                self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
             return {
                 "success": True,
                 "action": f"发动道纹【{name}X={x}】" + (f"（{actor.name}听从指令发动）" if is_command else ""),
@@ -762,8 +757,6 @@ class DaowenHandlersMixin:
                  "remaining": self.state.pending_relic_discovery_rounds}
                 if offer.get("success") else {"error": offer.get("error")})
         self.combat.consume_tamper(actor, tamper_rule)
-        if self.state.in_final_duel and not self._turn_side_can_act("player_side") and not self._turn_side_can_act("opponent_side"):
-            self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
 
         return {
             "success": True,

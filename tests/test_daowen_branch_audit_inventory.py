@@ -29,7 +29,7 @@ BRANCH_BUDGET_BY_FILE = {
     "engine/ai_tactics.py": 10,
     "engine/api.py": 9,
     "engine/combat_parts/cost_payment.py": 0,
-    "engine/combat_parts/daowen_effect.py": 77,
+    "engine/combat_parts/daowen_effect.py": 92,  # 第三节统一降X表（_daowen_x_cap 按道纹名枚举目标数上限）复核后上调
     "engine/combat_parts/monster_phase.py": 30,
     "engine/combat_parts/spells.py": 8,
     "engine/events.py": 1,

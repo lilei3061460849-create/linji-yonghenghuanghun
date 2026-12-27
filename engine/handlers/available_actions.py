@@ -437,10 +437,6 @@ class AvailableActionsMixin:
                                    if self.combat.available_dragon_heart(self.state.player, cost)]}})
         if "罪业金库" in self.state.artifacts_owned:
             actions.insert(0, {"action_type": "use_crime_vault", "params_schema": {"x": "integer"}})
-        if self.state.in_final_duel:
-            actions.insert(0, {"action_type": "activate_duel_relic",
-                               "params_schema": {"side": ["player_side", "opponent_side"],
-                                                 "relic": "持有者的可选战始遗物参数"}})
         fake_entry = self._fake_redeem_action()
         if fake_entry is not None:
             actions.append(fake_entry)
@@ -1036,9 +1032,7 @@ class AvailableActionsMixin:
         "deploy_employee", "lianxin_in_battle", "declare_evolution",
         "prepare_monster_phase", "resolve_monster_phase", "monster_phase",
         "round_start", "round_end",
-        # resolve_final_duel不在此列：死斗败者先过死者之页（reset进setup相）
-        # 再结算defeat，战斗限定会把它挡在setup外导致擂主永不回槽（r16实战复现）。
-        "activate_duel_relic", "use_black_card", "use_crime_vault",
+        "use_black_card", "use_crime_vault",
         "fire_godfather_revolver", "select_shared_dragon_heart", "declare_fuyuebei_toll",
         "devour_monster", "declare_tail_sacrifice",
         "enslave_as_chizu", "blood_feast",

@@ -117,13 +117,13 @@ def test_huixiang_cannot_target_pure_charge_status_and_charges_no_fee():
 # ---------------- 修复6：招魂无尸体不许吞代价 ----------------
 
 def test_zhaohun_without_corpse_is_refused_before_mana_payment():
+    """第三节统一降X（含招魂无例外）：无尸体可招 → X降0不发动、零支付。"""
     engine, player, monster = _engine()
     _give(player, "招魂")
     engine.state.dead_monsters = []
     mana_before = player.current_mana
     result = _cast(engine, "招魂", 1, "player:0")
-    assert result["success"] is False, result
-    assert "已死亡角色" in result["error"], result
+    assert result["success"] and result.get("skipped"), result
     assert player.current_mana == mana_before
     assert player.actions_used_this_round == 0
     assert engine.state.temp_friends == []

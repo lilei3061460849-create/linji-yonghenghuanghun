@@ -35,7 +35,7 @@ def test_random_pvp_builds_two_real_opening_characters(tmp_path):
     assert left_build["attribute_points"] != right_build["attribute_points"]
 
     first = assemble_duel(left, right, seed=303)
-    assert left.state.in_final_duel is True
+    assert not hasattr(left.state, "in_final_duel"), "死斗标记已删：assemble_duel 只摆敌方轮回者"
     assert len(left.state.enemies) == 1
     assert left.state.enemies[0].entity_type == "轮回者"
     assert {r.name for r in left.state.opponent_relics} == {

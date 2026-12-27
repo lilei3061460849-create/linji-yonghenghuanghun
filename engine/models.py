@@ -2652,20 +2652,15 @@ class GameState:
     
     # 封存候选人（最终的冠冕）
     sealed_candidate: Optional[dict] = None
-    # 死斗规则：通过死斗的角色进入"进阶封存"，封存按阶级分槽存放。
-    # 每个阶级封存槽是一份先来后到的候选队列；该阶级的挑战者依次与队首死斗。
-    # 当前正在进行的死斗所属阶级（1=一阶挑战者/胜者死斗，2=二阶…；0=非死斗）。
+    # 封存按阶级分槽存放：完整通关者连同队伍封存入其副本阶级的槽（仅作档案，
+    # 供日后取用研究；最终死斗已删除，不再有擂主队列战）。
     sealed_candidates: dict = field(default_factory=dict)  # {阶级: [候选快照, ...]}
-    duel_tier: int = 0
-    # 当前死斗中被挑战的擂主原始快照（触发时从队列取出后暂存）：
-    # 挑战者落败（擂主卫冕成功）时须按 规则正文规则放回队首重新封存。
-    duel_defending_snapshot: dict = field(default_factory=dict)
 
     # 阶级推进与无尽模式
-    # unlocked_tier：已解锁的最高副本阶级。开局只能选阶级≤它的副本；通过某阶最终死斗
-    # 后解锁下一阶（持久化在 data/progression.json，跨轮回有效——"胜者进入下一阶级副本"
-    # 落在轮回者血脉上，而不是落在已被封存的单个角色身上）。
-    # endless_mode/endless_cycle：通过五阶死斗后进入无尽模式；cycle 是第几轮无尽，
+    # unlocked_tier：已解锁的最高副本阶级。开局只能选阶级≤它的副本；完整通关某阶副本
+    # （带冠冕脱离）后解锁下一阶（持久化在 data/progression.json，跨轮回有效——"通关者进入
+    # 下一阶级副本"落在轮回者血脉上，而不是落在已被封存的单个角色身上）。
+    # endless_mode/endless_cycle：通过五阶通关后进入无尽模式；cycle 是第几轮无尽，
     # 每轮结束时+1，用于强度递增。
     MAX_TIER = 5  # 阶级推进的终点（五阶·启示录）；再往上就是无尽模式
 
@@ -2716,8 +2711,7 @@ class GameState:
     # 默认 False——正式玩法与既有测试完全不受影响。
     # 【最终的冠冕】世界事件的结算记录（脱离副本时写入；reason/actor/世界回合）。
     dungeon_exit: dict = field(default_factory=dict)
-    # 最终的冠冕/第8场死斗：进行中标记 + 当前该谁出手("player_side"/"opponent_side")
-    in_final_duel: bool = False
+    # 当前该谁出手("player_side"/"opponent_side")
     turn_side: str = ""
     # 先手三项属性完全相同时：首回合随机，之后每回合交换先手方。
     turn_tie_alternating: bool = False
@@ -3378,14 +3372,11 @@ class GameState:
                  "home": entry.get("home") or "enemies"}
                 for entry in getattr(self, "delayed_monster_reentries", [])
             ],
-            "in_final_duel": self.in_final_duel,
             "turn_side": self.turn_side,
             "turn_tie_alternating": self.turn_tie_alternating,
             "turn_round_first": self.turn_round_first,
             "sealed_candidates": self.sealed_candidates,
             "first_embrace_history": list(getattr(self, "first_embrace_history", []) or []),
-            "duel_tier": self.duel_tier,
-            "duel_defending_snapshot": self.duel_defending_snapshot,
             # 阶级推进 / 无尽模式
             "unlocked_tier": self.unlocked_tier,
             "endless_mode": self.endless_mode,
