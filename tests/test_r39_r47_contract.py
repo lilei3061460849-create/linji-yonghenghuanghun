@@ -367,7 +367,7 @@ def test_r43_all_implemented_event_options_have_a_runtime_route(tmp_path):
             assert not result.get("result", {}).get("instructions"), (event_name, option["id"], result)
             checked += 1
     # 当前已接入的事件选项数；删除/迁移事件后同步更新此契约。（Q11 删「限制选择权」后 86→85。）
-    assert checked == 85
+    assert checked == 83  # 2026-12-27：血肉温室删采摘两项（猩红果实/苍白之花）后选项总数 85→83
 
 
 # R44：统一向上取整

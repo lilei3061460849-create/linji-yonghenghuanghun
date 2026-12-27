@@ -132,16 +132,14 @@ class Spell:
         }
 
 
-# ---- 37 件原无耐久被动改固定耐久（2026-12-21 用户裁定）----
-# 3/5/7 三档固定耐久：3 耐久 16 件、5 耐久 17 件、7 耐久 4 件，共 37 件。
+# ---- 35 件原无耐久被动改固定耐久（2026-12-21 用户裁定；2026-12-27 删【猩红果实】【苍白之花】两件后为 35 件）----
+# 3/5/7 三档固定耐久：3 耐久 14 件、5 耐久 17 件、7 耐久 4 件，共 35 件。
 # 万钧印（耐久 3）原已有耐久不在本表，但同样禁止手动使用；残韵核心、龙心、
 # 扭曲工具库、翼类等原已有耐久的条目也不在本表。
 PASSIVE_DURABILITY: dict[str, int] = {
-    # 3 耐久（16 件）
+    # 3 耐久（14 件）
     "守夜灯": 3,
     "忘忧香": 3,
-    "苍白之花": 3,
-    "猩红果实": 3,
     "帮派令": 3,
     "防弹插板": 3,
     "炉心坠": 3,
@@ -178,7 +176,7 @@ PASSIVE_DURABILITY: dict[str, int] = {
     "千荆甲": 7,
     "沉重枷锁": 7,
 }
-assert len(PASSIVE_DURABILITY) == 37
+assert len(PASSIVE_DURABILITY) == 35
 
 # 遗物性格（存于 relic.personality，与 tags 无关）：
 # "" ＝初始/出厂/怪物自带/血统自带的普通无性格状态；「猜疑」＝局内新获得的未定型状态。
@@ -1469,9 +1467,9 @@ class Entity:
 
         ★ 2026-11-01 重构2：这是**唯一**的豁免判定入口，`__setattr__` 的封顶
         与 `CombatEngine.clamp_immortal_body` 都读它，避免两处各写一份而漂移。
-        - 当前生命：遗物【猩红果实】（`GameState.hp_overflow_exempt`）或【增殖】
+        - 当前生命：【增殖】的无限血限状态（`GameState.hp_overflow_exempt`）
           的无限血限（`effective_blood_limit` 已是 inf，另在下面兜底）。
-        - 当前法力：遗物【苍白之花】（`CombatEngine.mana_overflow_exempt`）。
+        - 当前法力：【涌潮】的无限法限状态（`CombatEngine.mana_overflow_exempt`）。
         未绑定战斗引擎（模型层/局外/深拷贝）时一律不豁免。
         """
         state = self.__dict__.get("_hp_state_ref")
@@ -1518,7 +1516,7 @@ class Entity:
         if name in {"speed_limit", "current_speed", "attack_count", "attack_power"}:
             raise AttributeError(f"实体字段{name}已退役")
         # ★ 2026-11-01 重构2：属性模型的上限不变量在写入处统一执行。
-        # 当前生命 ≤ 血限（豁免：猩红果实 / 无限血限）；当前法力 ≤ 法限（豁免：苍白之花）。
+        # 当前生命 ≤ 血限（豁免：无限血限状态）；当前法力 ≤ 法限（豁免：无限法限状态）。
         if name in ("blood_limit", "mana_limit"):
             pass      # 写入上限后由下面的 _clamp_current 下压当前值。
         elif (name in ("current_hp", "current_mana")
@@ -2028,7 +2026,7 @@ class Entity:
         为面板重设/连带调整血限类增加（如逆血、不限于此）登记，计入量为 0。
 
         2026-11-01 重构2：删掉 `allow_overflow` 死参数——"能否超过[血限]"
-        已经由 `__setattr__` 统一判定（猩红果实 / 【增殖】的无限血限），
+        已经由 `__setattr__` 统一判定（【增殖】的无限血限），
         本方法只负责写值，不再自带一份上限判断。
         """
         before = self.current_hp
@@ -2049,10 +2047,6 @@ class Entity:
             _cancer_delta *= (2 ** _doublings)
             self._cancer_next_doublings = 0
         self.last_healed_delta = 0 if cancer_excluded else _cancer_delta
-        if (actual > 0 and self.current_hp > self.blood_limit
-                and self._relic_active_named("猩红果实")):
-            # 猩红果实真使当前生命超出[血限]的 commit：扣 1 点被动耐久（查询豁免本身不扣）
-            consume_holder_passive_durability(self, "猩红果实", state=_state_for_entity(self))
         return {
             "heal_amount": amount,
             "actual_heal": actual,
@@ -2264,9 +2258,6 @@ class Entity:
         if gear_triggered and gained_now > 0:
             # 倍速齿轮翻倍真实给法力：commit 扣 1 点耐久
             consume_holder_passive_durability(self, "倍速齿轮", state=p_state)
-        if self.current_mana > self.mana_limit and gained_now > 0 and self._relic_active_named("苍白之花"):
-            # 苍白之花真把当前法力推过[法限]的 commit：扣 1 点被动耐久
-            consume_holder_passive_durability(self, "苍白之花", state=p_state)
         return gained_now
 
     def get_status_effects(self, name: str) -> list[StatusEffect]:
@@ -2869,7 +2860,7 @@ class GameState:
             return {"heal_amount": amount, "actual_heal": 0,
                     "hp_before": entity.current_hp, "hp_after": entity.current_hp,
                     "overheal": 0, "blocked_by": "坏死", "heal_ctx": heal_ctx.to_dict()}
-        # 2026-10-14：【猩红果实】持有者当前生命可超出[血限]，回复不再封顶
+        # 【增殖】无限血限持有者当前生命可超出[血限]，回复不再封顶
         # （溢出量归零，【忘忧香】/【龙血瓶】无溢出可吃——没有溢出，只有实打实的血）。
         # 2026-11-01 重构2：上限判定由 Entity.__setattr__ 统一完成（猩红果实/
         # 无限血限），此处不再传参——`heal` 的 allow_overflow 已删除。
@@ -3226,20 +3217,17 @@ class GameState:
         return grants
 
     def mana_overflow_exempt(self, entity: Entity) -> bool:
-        """当前法力是否允许超出[法限]（唯一豁免：遗物【苍白之花】）。
+        """当前法力是否允许超出[法限]（唯一豁免：道纹【涌潮】的无限法限状态）。
 
         2026-11-01 重构2：这里成为唯一实现，`CombatEngine.mana_overflow_exempt`
         只是转调；`Entity.__setattr__` 的封顶也读同一条判定。
+        2026-12-27：遗物【苍白之花】整件删除，遗物不再豁免；只认【涌潮】状态，
+        对任何持有者生效（敌我同规则）。
         """
         if entity is None:
             return False
-        # 【涌潮】（2026-11-02）：无限法限对任何持有者生效（敌我同规则）。
-        if any(status.name == "无限法限" and not status.is_expired
-               for status in getattr(entity, "status_effects", ()) or ()):
-            return True
-        if entity is not self.player:
-            return False
-        return self._relic_active(entity, "苍白之花")
+        return any(status.name == "无限法限" and not status.is_expired
+                   for status in getattr(entity, "status_effects", ()) or ())
 
     def link_entity(self, entity: Entity) -> None:
         """给实体挂上 state 弱引用，使局外（未绑定战斗引擎）也能读到豁免规则。
@@ -3256,17 +3244,15 @@ class GameState:
             pass
 
     def hp_overflow_exempt(self, entity: Entity) -> bool:
-        """当前生命是否允许超出[血限]（唯一豁免：遗物【猩红果实】）。
+        """当前生命是否允许超出[血限]（唯一豁免：道纹【增殖】的无限血限状态）。
 
-        【猩红果实】重做为纯被动（`物品索引.md`
-        「你的当前生命可以超出[血限]。」），旧效果「战始可选流血10、
-        战终血限+2」移交道纹【增殖】。与【苍白之花】的法力豁免
-        （`CombatEngine.mana_overflow_exempt`）镜像：只豁免玩家本人，
-        被封印时豁免消失。
+        2026-12-27：遗物【猩红果实】整件删除，遗物不再豁免；只认【增殖】状态，
+        对任何持有者生效（敌我同规则），与法力侧【涌潮】豁免镜像。
         """
-        if entity is None or entity is not self.player:
+        if entity is None:
             return False
-        return self._relic_active(entity, "猩红果实")
+        return any(status.name == "无限血限" and not status.is_expired
+                   for status in getattr(entity, "status_effects", ()) or ())
 
     def side_has(self, entity: Entity, name: str) -> bool:
         """该实体所属轮回者是否持有该终音/初拥/龙族项目。朋友/员工不继承。"""

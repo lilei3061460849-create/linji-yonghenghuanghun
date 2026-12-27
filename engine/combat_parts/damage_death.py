@@ -834,7 +834,7 @@ class DamageDeathMixin:
             if not _before_fired and entity.current_hp > entity.effective_blood_limit():
                 self._fire_before_life_lost(entity, bl_ctx or parent)
             self._hp_loss_ctx = bl_ctx or parent
-            # 2026-10-14：【猩红果实】持有者豁免血限压顶（生命可超血限）。
+            # 【增殖】无限血限持有者豁免血限压顶（生命可超血限）。
             if not self.state.hp_overflow_exempt(entity):
                 entity.current_hp = min(entity.current_hp, entity.effective_blood_limit())
         died = (self._check_hp_zero_death(entity, ctx=context_only(bl_ctx or parent))

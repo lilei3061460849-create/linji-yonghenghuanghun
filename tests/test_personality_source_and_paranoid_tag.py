@@ -290,7 +290,7 @@ def test_37_items_cannot_be_merged():
     a = Relic("叠鳞甲", "被动")
     b = Relic("叠鳞甲", "被动")
     assert a.merge(b) is False
-    assert len(PASSIVE_DURABILITY) == 37 and "叠鳞甲" in PASSIVE_DURABILITY
+    assert len(PASSIVE_DURABILITY) == 35 and "叠鳞甲" in PASSIVE_DURABILITY  # 2026-12-27 删两件遗物后 37→35
 
 
 # ---------------------------------------------------------------------------

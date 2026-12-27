@@ -630,6 +630,22 @@ class DaowenEffectMixin:
             entity._gedang_shield_remaining = 0
             effects.append({"type": "gedang_expired", "entity": entity.name,
                             "shield_removed": removed, "shield_after": entity.shield})
+        if "再生" in expired:
+            # 【再生】到期（持续∞ ⇒ 仅战终）：扣回实际加上的量，可扣到0。
+            # 死亡目标不扣（尸体不因状态到期变成负数生命）。
+            # 台账在施加时累计（状态被 tick 摘除后仍可读）。
+            tracked = max(0, int(getattr(entity, "_regen_borrowed_total", 0) or 0))
+            if tracked > 0 and entity.is_alive:
+                before_hp = int(entity.current_hp)
+                entity.current_hp = max(0, before_hp - tracked)
+                # 台账段已扣回：从局内回复累计里剔除，防战终通用扣回重复结算。
+                entity.healed_this_battle = max(0, int(entity.healed_this_battle or 0) - tracked)
+                effects.append({"type": "regen_expired", "entity": entity.name,
+                                "tracked": tracked, "hp_before": before_hp,
+                                "hp_after": entity.current_hp})
+                if entity.current_hp <= 0:
+                    self._check_hp_zero_death(entity)
+            entity._regen_borrowed_total = 0
         return effects
 
     def visible_values_for(self, viewer) -> dict:
@@ -1611,6 +1627,36 @@ class DaowenEffectMixin:
                 "amount": amount, "tags": {"daowen", "wave"} if wave else {"daowen"},
             }, count_multiplier=count_multiplier)
             result["effects"].append({"type": effect_type, "target": recipient.name, **detail})
+            # 【再生】（2026-12-27）：持续∞的临时回复——记录“实际加上的量”，
+            # 战终（持续∞的唯一到期点）由 _settle_daowen_status_expiry 扣回。
+            # 同名叠加时把量相加（效果类：X 代表什么就加什么）。
+            # 以 calc 的 regen_borrowed 标记分流（不新加道纹名条件分支）。
+            if (not percent and int(calc.get("regen_borrowed", 0) or 0) > 0
+                    and int(detail.get("actual_heal", 0) or 0) > 0
+                    and target_effect_allowed(recipient) and recipient.is_alive):
+                borrowed = int(detail["actual_heal"])
+                existing = next((s for s in recipient.status_effects
+                                 if s.name == "再生" and not s.is_expired), None)
+                if existing is not None:
+                    existing.value = int(existing.value) + borrowed
+                    tracked = int(existing.value)
+                else:
+                    recipient.add_status(StatusEffect(
+                        name="再生", value=borrowed, remaining_rounds=-1,
+                        source=caster.name, effect_data={"source_daowen": "再生"}))
+                    tracked = borrowed
+                # 台账与状态并存：状态到期时 tick 已把状态摘除，扣回读台账。
+                recipient._regen_borrowed_total = (
+                    int(getattr(recipient, "_regen_borrowed_total", 0) or 0) + borrowed)
+                result["effects"].append({"type": "regen_borrowed", "target": recipient.name,
+                                          "amount": borrowed, "tracked": tracked})
+            # 【慈悲】（2026-12-27）：永久回复——记台账，战终通用扣回时排除这部分。
+            if (not percent and int(calc.get("cibei_permanent", 0) or 0) > 0
+                    and int(detail.get("actual_heal", 0) or 0) > 0
+                    and target_effect_allowed(recipient) and recipient.is_alive):
+                recipient._cibei_permanent_total = (
+                    int(getattr(recipient, "_cibei_permanent_total", 0) or 0)
+                    + int(detail["actual_heal"]))
             cancer = self.check_cancer(recipient)
             if cancer:
                 result["effects"].append(cancer)
@@ -1841,7 +1887,7 @@ class DaowenEffectMixin:
             else:
                 _target_hp = target.current_hp
             self._hp_loss_ctx = daowen_ctx
-            # 2026-10-14：【猩红果实】持有者豁免血限压顶（生命可超血限）。
+            # 【增殖】无限血限持有者豁免血限压顶（生命可超血限）。
             if self.state.hp_overflow_exempt(target):
                 target.current_hp = max(0, _target_hp)
             else:

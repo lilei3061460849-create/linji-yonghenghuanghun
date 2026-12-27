@@ -793,7 +793,7 @@ class CombatHandlersMixin:
             if self.state.attribute_points < 0 and self.state.player:
                 interest = math.ceil(abs(self.state.attribute_points) / 10) * 5
                 self.state.player.blood_limit = max(0, self.state.player.blood_limit - interest)
-                # 2026-10-14：【猩红果实】持有者豁免血限压顶（生命可超血限）。
+                # 【增殖】无限血限持有者豁免血限压顶（生命可超血限）。
                 if not self.state.hp_overflow_exempt(self.state.player):
                     self.state.player.current_hp = min(self.state.player.current_hp, self.state.player.blood_limit)
         red_spring = modifiers.get("red_spring_battle_losses", 0)
@@ -1022,9 +1022,24 @@ class CombatHandlersMixin:
         )
         for entity in all_characters:
             entity.clear_shield()
-            if entity.healed_this_battle > 0 and not getattr(entity, "is_dormant", False):
-                entity.current_hp = (max(1, entity.current_hp - entity.healed_this_battle)
-                                     if entity.is_alive else 0)
+            # 【再生】（2026-12-27）：持续∞的临时回复，战终扣回**实际加上的量，可扣到0**
+            # （与普通局内回复“扣回但保底1”不同）；台账在发动结算时累计。
+            _regen_borrowed = max(0, int(getattr(entity, "_regen_borrowed_total", 0) or 0))
+            entity._regen_borrowed_total = 0
+            # 【慈悲】永久回复部分不参与战终扣回。
+            _cibei_perm = max(0, int(getattr(entity, "_cibei_permanent_total", 0) or 0))
+            entity._cibei_permanent_total = 0
+            if not getattr(entity, "is_dormant", False):
+                if entity.healed_this_battle > 0:
+                    _generic_heal = max(0, int(entity.healed_this_battle)
+                                        - _regen_borrowed - _cibei_perm)
+                    entity.current_hp = (max(1, entity.current_hp - _generic_heal)
+                                         if entity.is_alive else 0)
+                if _regen_borrowed > 0 and entity.is_alive:
+                    entity.current_hp = max(0, entity.current_hp - _regen_borrowed)
+                    if entity.current_hp <= 0:
+                        # 战终已无下回合：扣到0当场按命零收口（不用战斗内“延迟到下回始”）。
+                        self.combat._check_hp_zero_death(entity, bypass_hp_floor=True)
             # 休眠妖怪的怪物死亡恢复是跨战斗保留的唤醒进度，不按普通局内回复扣除。
             entity.healed_this_battle = 0
             # 癌变单次判定量与累计，每场归零。
@@ -1074,7 +1089,7 @@ class CombatHandlersMixin:
                 self.state.player.blood_limit = self._artifact_base_blood_limit
             finally:
                 self.state.player._limit_sync_suppressed = False
-            # 2026-10-14：【猩红果实】持有者豁免血限压顶（生命可超血限）。
+            # 【增殖】无限血限持有者豁免血限压顶（生命可超血限）。
             if not self.state.hp_overflow_exempt(self.state.player):
                 self.state.player.current_hp = min(self.state.player.current_hp, self.state.player.blood_limit)
             self._artifact_base_blood_limit = 0

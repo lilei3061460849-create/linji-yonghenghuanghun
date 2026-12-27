@@ -467,14 +467,12 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         return False
 
     def mana_overflow_exempt(self, entity) -> bool:
-        """当前法力是否允许超出[法限]（唯一豁免：遗物【苍白之花】）。
+        """当前法力是否允许超出[法限]（唯一豁免：道纹【涌潮】的无限法限状态）。
 
-        `物品索引.md:110`「你的当前法力可以超出[法限]。」。
-        只豁免**当前法力**这一项；当前生命≤[血限] 另有自己的豁免
-        （2026-10-14【猩红果实】，见
-        `GameState.hp_overflow_exempt`），不在本方法内。
-        因为 [攻击力]=当前法力，溢出直接抬高普攻输出——这就是该遗物的全部效果。
-        遗物被封印时豁免同时消失（sealed_relics 计数 > 0）。
+        只豁免**当前法力**这一项；当前生命≤[血限] 的豁免是【增殖】的无限血限
+        （见 `GameState.hp_overflow_exempt`），不在本方法内。
+        因为 [攻击力]=当前法力，溢出直接抬高普攻输出。
+        2026-12-27：遗物【苍白之花】整件删除，遗物不再豁免。
         抽成方法是为了让代价路径（`cost_payment.py` 的【枯竭】）读同一条判定，
         避免两处各写一份而漂移。
         """
@@ -487,7 +485,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             return
         if not self.mana_overflow_exempt(entity):
             entity.current_mana = min(entity.current_mana, entity.mana_limit)
-        # 2026-10-14：【猩红果实】持有者当前生命可超出[血限]，与法力侧镜像。
+        # 【增殖】无限血限持有者当前生命可超出[血限]，与法力侧镜像。
         if not self.state.hp_overflow_exempt(entity):
             entity.current_hp = min(entity.current_hp, entity.effective_blood_limit())
 

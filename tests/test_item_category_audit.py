@@ -71,7 +71,8 @@ def test_daowen_registry_every_daowen_has_positive_cost_channel():
     expected.discard("逃离")
     # 第2批§5甲：删除【虚耗】（运行时注册表已移除），历史审查清单保留。
     expected.discard("虚耗")
-    expected.update({"穿梭", "传送", "铸盾", "看破"})
+    # 2026-12-27：新增普通后天【慈悲】（再生⇄慈悲转换边）。
+    expected.update({"穿梭", "传送", "铸盾", "看破", "慈悲"})
     assert set(DaoWenEngine._registry) == expected  # 比较确切名称，不以旧数量40冒充覆盖
     # 删除/遗物化边界必须是硬约束，防止后续注册时意外复活旧道纹。
     assert "坠落" not in DaoWenEngine._registry
@@ -222,29 +223,25 @@ def test_relic_round_start_choice_costs_no_action():
     assert player.actions_used_this_round == 0
 
 
-def test_scarlet_fruit_is_pure_passive_hp_may_exceed_blood_limit():
-    """F1 已执行（2026-10-14）：猩红果实是纯被动——无战始决策，生命可超血限。
+def test_zengzhi_infinite_blood_limit_hp_may_exceed_blood_limit():
+    """2026-12-27：遗物【猩红果实】整件删除；生命可超[血限]只认道纹【增殖】的「无限血限」状态。
 
-    旧效果「战始可选流血10、战终血限+2」已移交道纹【增殖】（见 test_zengzhi_*）。
+    旧效果「战始可选流血10、战终血限+2」早在 2026-10-14 已移交道纹【增殖】（见 test_zengzhi_*）。
     """
+    from engine.models import StatusEffect
     engine = _setup()
     player = engine.state.player
+    # 遗物已删：名为【猩红果实】的空名遗物不再产生任何豁免。
     engine.state.relics = [Relic("猩红果实", "")]
-    # 无决策：空 choices 战始直接通过。
-    engine.combat.validate_battle_start_relic_choices({})
-    logs = engine.combat.process_relics(TriggerTiming.BATTLE_START, {"relic_choices": {}})
-    assert player.current_hp == player.blood_limit, logs
-    assert "scarlet_fruit_active" not in engine.state.event_modifiers
-    # 被动：回复不再按血限封顶。
+    engine.state.apply_heal(player, player.blood_limit)
+    assert player.current_hp == player.blood_limit
+    engine.state.relics = []
+    # 【增殖】无限血限状态：回复不再按血限封顶，钳制也不削溢出。
+    player.add_status(StatusEffect("无限血限", 1, 0, "增殖"))
     engine.state.apply_heal(player, player.blood_limit)
     assert player.current_hp == 2 * player.blood_limit
-    # 钳制也不削溢出。
     engine.combat.clamp_immortal_body(player)
     assert player.current_hp == 2 * player.blood_limit
-    # 封印后豁免消失。
-    engine.state.sealed_relics["猩红果实"] = 1
-    engine.combat.clamp_immortal_body(player)
-    assert player.current_hp == player.blood_limit
 
 
 def test_pool_relic_text_snapshot():

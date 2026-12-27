@@ -36,7 +36,8 @@ def test_yinyang_rejects_bad_allocation_in_calculation():
 
 def test_yinyang_summary_uses_latest_ruling_text():
     calc = DaoWenEngine.resolve("阴阳", 2, target=Entity("靶", "怪物"), caster=None, hit_damages=[1, 3])
-    assert "支付 X 点法力" in calc["summary"]
+    # 2026-12-27 新裁定条文：「支付X法力，目标受到X次0～∞伤害，0≤总和≤X²」
+    assert "支付2法力" in calc["summary"]
     assert "0～∞伤害" in calc["summary"]
     assert "0≤总和≤4" in calc["summary"]
 

@@ -433,14 +433,16 @@ def test_r18_r24_normal_named_event_item_and_explicit_tool_discovery(tmp_path):
     engine.event_pool.current = "血肉温室"
     result = engine.execute_action("resolve_event", {"event": "血肉温室", "option_id": 1})
     assert result["success"]
-    assert [r.name for r in engine.state.relics] == ["猩红果实"]
+    # 2026-12-27：血肉温室采摘两项（猩红果实/苍白之花）删除，选项1改为收集活性养分。
+    assert engine.state.relics == []
+    assert [c.name for c in engine.state.consumables] == ["活性土壤"]
     assert len(engine.state.pending_item_choices) == 3
     available = engine.get_available_actions()
     assert available["phase"] == "遗物发现待选"
     assert len(available["actions"]) == 3
     choice = engine.state.pending_item_choices[1]
     assert engine.execute_action("choose_discovered_item", {"item_name": choice})["success"]
-    assert [c.name for c in engine.state.consumables] == [choice]
+    assert [c.name for c in engine.state.consumables] == ["活性土壤", choice]
 
 
 def test_r18_r24_boundary_payment_and_random_source(tmp_path):
