@@ -608,7 +608,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
                          mana_limit=2, current_mana=2, is_deployed=False)
             # 当前副本文档只保留血限/法限；旧逆鳞/固执道纹已退役，不凭空补替代资产。
             engine.state.employees.append(emp)
-            applied.append("获得追求者(96/2)作为员工，默认待命，需deploy_employee派遣")
+            applied.append("获得追求者(96/2)作为员工，默认待命，deploy_employee派遣出战（不消耗出手）")
             return {"applied": applied, "instructions": instructions}
         elif text.startswith("拿走口粮"):
             engine.state.attribute_points += 50

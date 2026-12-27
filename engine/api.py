@@ -1863,7 +1863,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "result": {"name": name, "blood_limit": blood_limit,
                        "is_deployed": False,
                        "discovered_daowen_choices": discovered,
-                       "note": "已加入员工名单，默认待命不占场；战斗中需调用 deploy_employee 消耗1出手派遣出战后才会参战与计入战终工资结算。"
+                       "note": "已加入员工名单，默认待命不占场；战斗中调用 deploy_employee 派遣出战（不消耗轮回者出手）后才会参战与计入战终工资结算。"
                                 "请从 discovered_daowen_choices 中调用 choose_hired_daowen(name, daowen) 选择1种通用道纹"},
         }
 
@@ -2035,7 +2035,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             self.state.is_blacklisted = True
 
     # ==================== 出手预算校验 ====================
-    # 覆盖：attack/use_daowen/deploy_employee 消耗出手；
+    # 覆盖：attack/use_daowen 等主动行动消耗出手（deploy_employee 不消耗轮回者出手，第四节）；
     # 2026-12-07 用户裁定：旧的「逃跑」行动入口删除，脱离战斗统一走【逃离】道纹，
     # 与其它道纹同口径消耗 1 次出手（支付法力X）、不再另设公式价。
     # use_relic(原消耗品/可用遗物，明确不消耗出手)、use_resonance(可任意时刻插队)不受此约束。

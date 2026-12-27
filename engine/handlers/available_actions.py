@@ -786,7 +786,8 @@ class AvailableActionsMixin:
             if employee.is_alive and not employee.is_deployed and not employee.is_debt_bound:
                 actions.append({"action_type": "deploy_employee",
                                 "params_schema": {"employee_ref": f"employee:{employee_index}",
-                                                  "name": employee.name}})
+                                                  "name": employee.name},
+                                "note": "派遣不消耗轮回者出手"})
         blood_pact_cost_targets = [
             {"ref": ref, "name": entity.name}
             for ref, entity in self.combat.blood_pact_targets().items()

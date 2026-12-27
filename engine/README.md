@@ -306,7 +306,7 @@ engine.remove_personality(entity)       # 手工清除（幂等）
 | `cast` | 施法。`kind=daowen`（默认）=发动单个道纹；`kind=spell`=统一自定义施法；带 `flow` = **瞬发法术**：一次出手依次发动多种道纹（只扣1出手，每步都是一次发动道纹，逐步按真实法力结算，中断保留已结算步骤、出手不退，不写入角色法术列表）。见 法术索引.md §5.4 |
 | `use_resonance` | 使用残韵（消耗残韵核心耐久1；类型只决定变化方向） |
 | `attack` | 普通攻击（attacker可指定为已部署[朋友]/[员工]，目标自动限定为对方阵营） |
-| `deploy_employee` | 派遣[员工]出战(出战支援，消耗1出手) |
+| `deploy_employee` | 派遣[员工]出战(出战支援，不消耗轮回者出手) |
 | `dismiss_employee` | 解雇[员工]（自由行动，无代价） |
 | `pay_employee_wage` | 战终对某[员工]的工资做出pay/refuse决策 |
 | `choose_hired_daowen` | 雇佣diy后，从3个发现的转化道纹候选中选择1个 |
