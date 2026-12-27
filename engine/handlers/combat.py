@@ -263,11 +263,16 @@ class CombatHandlersMixin:
                 extra = {}
                 if params.get("target_ref"):
                     extra["controller_ref"] = params.get("controller_ref") or "player:0"
+                ally_target_ref = (params.get("target_ref")
+                                   or f"enemy:{self.state.enemies.index(target)}")
                 if name == "变形":
-                    extra["identity"] = "造物"
+                    # 变形X要提交X个目标；朋友/员工自主施放只朝当前目标出手，
+                    # 所以按1人来发动，种族固定「造物」。
+                    daowen_x = 1
+                    extra["targets"] = [{"target_ref": ally_target_ref, "identity": "造物"}]
                 use = self._execute_nested_action("use_daowen", {
                     "actor_ref": ally_ref, "daowen_name": name, "x": daowen_x,
-                    "target_ref": params.get("target_ref") or f"enemy:{self.state.enemies.index(target)}",
+                    "target_ref": ally_target_ref,
                     "trigger_spell_choices": {}, **extra})
                 if use.get("success"):
                     return {"kind": "daowen", "name": name, "target": target.name,

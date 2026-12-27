@@ -47,7 +47,8 @@ def test_discard_lands_relic_and_player_can_pick_it_back(tmp_path):
     assert any(r.name == "测试遗物" for r in engine.state.relics), "落地遗物应可被重新拾取"
 
 
-def test_discard_paranoia_relic_keeps_owner_binding_after_pickup(tmp_path):
+def test_paranoia_relic_cannot_be_discarded_even_by_its_bound_owner(tmp_path):
+    """【偏执】＝无法丢弃：连绑定主人本人也丢不掉（2026-12-27 用户裁定）。"""
     engine = _world_engine(tmp_path)
     player = engine.state.player
     relic = _give_relic(engine, name="偏执遗物", personality="偏执")
@@ -55,15 +56,28 @@ def test_discard_paranoia_relic_keeps_owner_binding_after_pickup(tmp_path):
     relic.paranoia_owner_id = owner_id
 
     result = engine.execute_action("discard_relic", {"name": "偏执遗物"})
-    assert result["success"], result
-    assert engine.execute_action("world_wait", {"turns": 1})["success"]
-
-    back = next(r for r in engine.state.relics if r.name == "偏执遗物")
-    assert back.personality == "偏执"
-    assert back.paranoia_owner_id == owner_id, "偏执绑定应随落地保留，只认原主"
+    assert result["success"] is False
+    assert "无法丢弃" in result["error"]
+    assert any(r.name == "偏执遗物" for r in engine.state.relics), "偏执遗物必须仍在持有栏"
+    assert relic.personality == "偏执"
+    assert relic.paranoia_owner_id == owner_id, "偏执绑定不因丢弃被清空"
     other = Entity("外人", "朋友", blood_limit=10, current_hp=10)
-    assert can_operate_relic(back, other, player) is False
-    assert can_operate_relic(back, player, player) is True
+    assert can_operate_relic(relic, other, player) is False
+    assert can_operate_relic(relic, player, player) is True
+
+
+def test_discard_locked_flag_survives_save_round_trip():
+    """「不可丢弃」标记是遗物自己的字段，必须跟着 to_dict / 旧档重建一起活下来。"""
+    from engine.models import _coerce_relic
+    curse = Relic(name="血之诅咒", effect="[回终]支付生命20",
+                  tags=["赤族"], personality="痴迷", discard_locked=True)
+    payload = curse.to_dict()
+    assert payload["discard_locked"] is True
+    back = _coerce_relic(payload)
+    assert back.discard_locked is True
+    assert back.personality == "痴迷"
+    # 普通遗物默认不带这个标记
+    assert Relic(name="普通遗物", effect="效果").discard_locked is False
 
 
 def test_discard_without_world_just_removes_relic(tmp_path):

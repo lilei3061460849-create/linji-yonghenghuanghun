@@ -15,7 +15,7 @@ from ..consumables import WING_EMBER, make_wing_item
 from ..dm_rulings import Interrupt
 from ..enums import InterruptType, normalize_payment_type
 from ..events import TWISTED_TOOL_LIBRARY
-from ..models import DaoWen, DaoWenInstance, debt_limit_of
+from ..models import BLOOD_CURSE_EFFECT, BLOOD_CURSE_RELIC, DaoWen, DaoWenInstance, Relic, debt_limit_of
 from ..yaoguai import BANNER_NAME
 class EndgameHandlersMixin:
     """宿主类：`GameEngine`。"""
@@ -330,7 +330,11 @@ class EndgameHandlersMixin:
 
     @ACTION_REGISTRY.action("enslave_as_chizu", group="endgame")
     def _action_enslave_as_chizu(self, params: dict) -> dict:
-        """血族尖牙：代价属性点4，使生命低于自身的一个[目标]转化为听命于你的赤族"""
+        """血族尖牙：代价属性点4，把生命低于自身的一个[目标]收服为赤族。
+
+        「赤族」＝被收服的角色自带一件普通遗物【血之诅咒】（[回终]支付生命20）。
+        本入口只授予遗物，不改 entity_type，也不在结算层写任何种族分支。
+        """
         if "血族尖牙" not in self.state.first_embrace_traits:
             return {"success": False, "error": "没有血族尖牙"}
         player = self.state.player
@@ -343,7 +347,15 @@ class EndgameHandlersMixin:
             player, "属性点", 4,
             cost_share_target_ref=params.get("cost_share_target_ref", ""),
             cost_context={"timing": "player_action", "source": "血族尖牙", "source_type": "relic", "tags": {"active_payment"}})
-        target.entity_type = "赤族"
+        if not any(r.name == BLOOD_CURSE_RELIC for r in getattr(target, "relics", []) or []):
+            # 由诅咒强行附上的遗物，性格【痴迷】（2026-12-27 用户裁定：痴迷本来就是恶意）：
+            # 强制启用、耐久∞、本人停不掉；进栏即排他（持有者其它遗物被丢弃）、
+            # 此后持有者的遗物栏被锁；再标上「不可丢弃」，彻底甩不掉。
+            curse = Relic(name=BLOOD_CURSE_RELIC, effect=BLOOD_CURSE_EFFECT,
+                          tags=["赤族"], personality="痴迷", discard_locked=True)
+            target.relics.append(curse)
+            # 走统一归口，让痴迷的排他/强制启用等既有规则照常落地（不另写分支）。
+            self.state.note_relic_gained(curse, holder=target)
         target.is_chizu_of = player.name
         target.is_deployed = True
         self.state.enemies.remove(target)
@@ -365,9 +377,11 @@ class EndgameHandlersMixin:
             return {"success": False, "error": "没有血食"}
         player = self.state.player
         chizu = self.combat._combat_entity_refs().get(params.get("target_ref", ""))
+        # 「是赤族」＝持有遗物【血之诅咒】且未被封印/明灭停用（普通遗物口径）。
         if (not player or chizu is None or chizu not in self.state.friends
-                or chizu.entity_type != "赤族" or not chizu.is_alive):
-            return {"success": False, "error": "target_ref不是存活赤族"}
+                or not self.combat._relic_active(chizu, BLOOD_CURSE_RELIC)
+                or not chizu.is_alive):
+            return {"success": False, "error": "target_ref不是出自身遗物【血之诅咒】的存活角色"}
         amount = chizu.current_hp
         feast_ctx = {
             "timing": self.state.combat_subphase or self.state.phase, "source": "血食",

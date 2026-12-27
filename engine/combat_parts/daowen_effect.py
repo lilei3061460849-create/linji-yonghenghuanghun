@@ -23,7 +23,7 @@ from ..effect_context import EffectContext, make_context, normalize_context
 from ..mechanisms import MECHANISMS, Phase, TriggerBus, TriggerContext
 from ..personality import remove_personality
 from ..resolution import KIND_EFFECT, resolution_frame
-from ..models import (MONSTER_MANA_RELIC, can_operate_relic,
+from ..models import (MONSTER_MANA_RELIC, PARANOIA_EFFECT_TEXT, can_operate_relic,
                       consume_holder_passive_durability)
 from ..mechanisms.verbs import apply_verb
 from .daowen_effect_registry import DAOWEN_EFFECTS
@@ -145,8 +145,15 @@ class DaowenEffectMixin:
                             for ref, target in refs.items()},
             }
         if name == "变形":
-            from ..enums import EntityType
-            schema["identity"] = {"required": True, "options": [kind.value for kind in EntityType]}
+            from ..enums import RACE_IDENTITIES
+            schema["targets"] = {
+                "required": True,
+                "exact_count": "X（可以包含自己）",
+                "format": "按顺序提交 [{\"target_ref\": 引用, \"identity\": 种族}]，每个目标各写一个种族",
+                "identity_options": list(RACE_IDENTITIES),
+                "note": ("一次把 X 个目标的种族各改成你指定的种族，互不重复；"
+                         "血族／赤族／龙族／鲛族是遗物统称，不是种族，不在候选内"),
+            }
         if name == "召唤":
             schema["creation_mana_limit"] = {
                 "type": "integer", "minimum": 0, "maximum": "floor(X/2)", "default": 0,
@@ -409,7 +416,11 @@ class DaowenEffectMixin:
             if name not in owned:
                 raise ValueError(f"明灭必须唯一指定目标持有的遗物：{name}")
             if not can_operate_relic(owned[name], actor, target):
-                raise ValueError(f"【偏执】遗物「{name}」无论何处只有偏执绑定主人可以控制")
+                raise ValueError(f"【偏执】遗物「{name}」{PARANOIA_EFFECT_TEXT}")
+            # 【痴迷】强制启用（C6）：连持有者本人也停不掉，明灭在支付前就拒绝。
+            if (getattr(owned[name], "personality", "") or "") == "痴迷":
+                raise ValueError(
+                    f"【痴迷】遗物「{name}」强制启用，无法被停用（连持有者本人也关不掉）")
         return x, list(picked)
 
     def prepare_durability_item(self, caster, target, name, wanted):
@@ -992,6 +1003,19 @@ class DaowenEffectMixin:
                 "rounds": [status.remaining_rounds for status in selected],
             })
 
+    @staticmethod
+    def _bianxing_identity_for(calc: dict, entity: Entity) -> str:
+        """取出「这个目标」本次被指定的种族：先按逐目标表，再退回单一身份。"""
+        mapping = calc.get("identities") or {}
+        if isinstance(mapping, dict):
+            for key in (getattr(entity, "runtime_id", ""), getattr(entity, "name", "")):
+                if not key:
+                    continue
+                value = mapping.get(str(key))
+                if value:
+                    return str(value)
+        return str(calc.get("identity") or "")
+
     def _daowen_x_cap(self, name: str, caster: Entity, target, extra=None) -> Optional[int]:
         """第三节统一降X：返回当前合法目标数上限（实际数），None=不按目标数限X。
 
@@ -1007,9 +1031,21 @@ class DaowenEffectMixin:
         if name == "波及":
             return sum(1 for e in sides if e is not caster and e.is_alive
                        and self.is_targetable(caster, e))
-        if name == "共罪":
-            return sum(1 for e in sides if e is not caster and e.is_alive
-                       and self.is_targetable(caster, e))
+        if name in ("共罪", "变形"):
+            # 共罪：可选中的其他存活角色数；变形：同一口径，再把自己算进去
+            # （变形X可以改到自己）。两者都按实际人数降X。
+            allow_self = name == "变形"
+            count = 0
+            for entity in sides:
+                if not entity.is_alive:
+                    continue
+                if entity is caster:
+                    if allow_self:
+                        count += 1
+                    continue
+                if self.is_targetable(caster, entity):
+                    count += 1
+            return count
         if name == "招魂":
             return len(getattr(self.state, "dead_monsters", []) or [])
         if name == "借尸":
@@ -1068,7 +1104,7 @@ class DaowenEffectMixin:
                 out["revive_character_names"] = [
                     item for item in out["revive_character_names"]
                     if item in by_name][:cap]
-        elif name in ("波及", "共罪"):
+        elif name in ("波及", "共罪", "变形"):
             entries = out.get("targets")
             if isinstance(entries, list):
                 refs = refs if refs is not None else self._combat_entity_refs()
@@ -1220,7 +1256,7 @@ class DaowenEffectMixin:
                                and (getattr(_x, "personality", "") == "偏执"
                                     or getattr(_x, "is_eternal", False))
                                for _x in (list(_t_pool) + list(_t_c)))
-                _extra = "；【偏执】遗物无论何处只有绑定主人可以控制" if _is_para else ""
+                _extra = f"；【偏执】遗物{PARANOIA_EFFECT_TEXT}" if _is_para else ""
                 raise ValueError(f"【豪夺】目标没有可夺取的遗物或消耗品「{wanted}」，可选 {names}{_extra}")
             if not wanted:
                 if len(pool) > 1 and caster is self.state.player:
@@ -1455,6 +1491,19 @@ class DaowenEffectMixin:
                     else:
                         result["wave_spread"] = {
                             "targets": [e.name for e in effective], "status_only": True}
+
+        # 变形X：作用对象就是本次提交的 X 个角色（可以含施法者自己），
+        # 不是「波及」那种额外标注出来的清单；不参与数值平分，逐目标各挂一份状态。
+        if calc.get("identities") and aoe_targets_override:
+            bianxing_targets: list[Entity] = []
+            for et in aoe_targets_override:
+                if et is None or not et.is_alive:
+                    continue
+                if all(et is not prev for prev in bianxing_targets):
+                    bianxing_targets.append(et)
+            if bianxing_targets:
+                wave_status_targets = bianxing_targets
+                has_wave_targets = False
 
         # 【冷却X】代价：规则正文「冷却X：使用后该道纹记为【X(0)/Y】，[战终]后已完成
         # 战斗场数+1，达到Y时才能再次使用」。此前从未写入 cooldown_remaining，
@@ -2106,7 +2155,12 @@ class DaowenEffectMixin:
             for key in names:
                 relic = pool[key]
                 if not can_operate_relic(relic, caster, target):
-                    raise ValueError(f"【偏执】遗物「{relic.name}」无论何处只有偏执绑定主人可以控制")
+                    raise ValueError(f"【偏执】遗物「{relic.name}」{PARANOIA_EFFECT_TEXT}")
+                # 【痴迷】强制启用（C6）：本人也停不掉，明灭对它无效。
+                if (getattr(relic, "personality", "") or "") == "痴迷":
+                    raise ValueError(
+                        f"【痴迷】遗物「{relic.name}」强制启用，无法被停用"
+                        "（连持有者本人也关不掉）")
                 relic.enabled = not bool(getattr(relic, "enabled", True))
                 changed.append({"name": relic.name, "enabled": bool(relic.enabled)})
             result["effects"].append({"type": "relic_toggle", "target": target.name,
@@ -2415,7 +2469,11 @@ class DaowenEffectMixin:
                     if name in ("百炼", "锈蚀"):
                         data["operator_id"] = caster.runtime_id
                     if name == "变形":
-                        data["identity"] = calc["identity"]
+                        identity = self._bianxing_identity_for(calc, et)
+                        if not identity:
+                            # 没提交这个目标的种族就不改它，引擎不替玩家猜。
+                            continue
+                        data["identity"] = identity
                     et.add_status(self._daowen_status(daowen_order=daowen_order, name=status_name,
                         remaining_rounds=duration, value=x, source=caster.name, effect_data=data))
                     result["effects"].append({"type": "status_added", "target": et.name,

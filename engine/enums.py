@@ -117,3 +117,38 @@ class EntityType(Enum):
         if value == "临时朋友":
             return cls.CREATION
         return None
+
+
+# 「种族（即身份）」的唯一清单（2026-12-27 定稿），也是【变形】的可选身份。
+#
+# 判定原则：只收引擎里真实作为 entity_type 出现过、且确实属于「种族/身份」的值。
+# 血族／赤族／龙族／鲛族不在此列——它们是一组遗物／道纹的统称（见《规则正文·
+# 种族（即身份）》），不是种族栏里的字，因此也不是变形的可选身份。
+# 与 EntityType 的关系：EntityType 是历史枚举（含已遗物化的 RED_CLAN／MERFOLK），
+# 本清单才是规则口径；新增种族时两处要一起改。
+RACE_IDENTITIES: tuple[str, ...] = (
+    "微光者",   # 基础种族
+    "轮回者",   # 持有《死者之书》的微光者
+    "朋友",     # 同行的微光者
+    "员工",     # 为你工作的微光者
+    "怪物",     # 异变到失去自我的微光者
+    "造物",     # 战斗中临时创造的角色
+    "妖怪",     # 由【造生】创造、归宿在《煌妖幡》的造物
+    "特殊角色", # 商人等由事件/世界生成的固定角色
+)
+
+# 旧档/旧文案别名 → 现行种族名（与 models.LEGACY_ENTITY_TYPE_ALIASES 同口径）。
+RACE_ALIASES = {"临时朋友": "造物"}
+
+
+def normalize_race(value: str) -> str:
+    """把旧名归一为现行种族名；不做合法性校验（校验见 resolve_race）。"""
+    return RACE_ALIASES.get(value, value)
+
+
+def resolve_race(value: str) -> str:
+    """校验并归一一个种族名；非法值抛 ValueError（错误文案直接列出全部可选）。"""
+    name = normalize_race(value or "")
+    if name not in RACE_IDENTITIES:
+        raise ValueError("种族必须是以下之一：" + "、".join(RACE_IDENTITIES))
+    return name

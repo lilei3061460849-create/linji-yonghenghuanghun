@@ -16,7 +16,8 @@ from typing import Optional
 from ..action_registry import ACTION_REGISTRY
 from ..consumables import WING_MODES, make_wing_item
 from ..events import TWISTED_TOOL_LIBRARY
-from ..models import Consumable, DaoWenInstance, Entity, LongJiXin, Relic, can_operate_relic
+from ..models import (Consumable, DaoWenInstance, Entity, LongJiXin, PARANOIA_EFFECT_TEXT,
+                      Relic, can_operate_relic)
 from ..npc_consumables import tick_world_item_statuses
 from ..world import (ALLY_KINDS, ALLY_SUGGESTION_RANGE, ALLY_SUGGESTIONS,
                      WorldActorState, WorldState, suggestion_acceptance_percent)
@@ -28,10 +29,13 @@ class WorldHandlersMixin:
 
 
     def _entity_is_merfolk(self, entity: Entity | None) -> bool:
+        """「是鲛族」＝持有遗物【鲛族血脉】（耐久∞）。
+
+        2026-12-27 用户裁定：种族一律由遗物/道纹表达，不再看 entity_type 或状态，
+        也不给结算层加任何种族分支。遗物被【明灭】【封印】【豪夺】影响时同样失灵。
+        """
         if entity is None:
             return False
-        if entity.entity_type == "鲛族" or entity.has_status("鲛族"):
-            return True
         return bool(self.combat._relic_active(entity, "鲛族血脉"))
 
     def _world_from_state(self) -> WorldState:
@@ -1499,7 +1503,7 @@ class WorldHandlersMixin:
                 if target_relic is not None and not can_operate_relic(
                         target_relic, self.state.player, target_entity):
                     return {"success": False,
-                            "error": f"【偏执】遗物「{target_relic.name}」无论何处只有绑定主人可以控制，无法通过交易转移"}
+                            "error": f"【偏执】遗物「{target_relic.name}」{PARANOIA_EFFECT_TEXT}，无法通过交易转移"}
                 # 2026-11-01 重构1：遗物逐件占页计数，交易不再因"承载满"拒绝（页数可超出上限）；
                 # 对方的启用槽位若已满，新到手的遗物按停用入库即可。
                 # 默认议价基准：一件遗物按10属性点估值。目标只接受自己收到的价值不低于付出的报价。

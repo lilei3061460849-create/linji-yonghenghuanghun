@@ -9,7 +9,7 @@ import math
 import json
 import uuid
 
-from .enums import EffectPolarity
+from .enums import EffectPolarity, RACE_IDENTITIES, normalize_race
 from .effect_context import EffectContext, make_context, normalize_context
 from .gamedata import BIRTH_DAOWEN, INNATE_DAOWEN, non_page_daowen
 from .resolution import KIND_HEAL, note_delta, resolution_frame
@@ -182,7 +182,9 @@ assert len(PASSIVE_DURABILITY) == 35
 # "" ＝初始/出厂/怪物自带/血统自带的普通无性格状态；「猜疑」＝局内新获得的未定型状态。
 RELIC_PERSONALITIES = ("偏执", "疯狂", "恐惧", "否认", "痴迷")
 RELIC_SUSPECT = "猜疑"
-PARANOIA_EFFECT_TEXT = "无论何处，只有你可以控制该遗物"
+# 【猜疑】定型场数（2026-12-27 用户裁定：5 场太长，改 1 场——一场打完就定型）。
+SUSPICION_BATTLES_TO_SETTLE = 1
+PARANOIA_EFFECT_TEXT = "该遗物无法丢弃，无论何处，只有你可以控制"
 
 
 @dataclass(init=False)
@@ -218,7 +220,7 @@ class Relic:
                  dragon_heart_type: str = "", progress: int = 0,
                  merged_sources=None, personality: str = "",
                  paranoia_owner_id: Optional[str] = None,
-                 personality_battles: int = 0, **_ignored):
+                 personality_battles: int = 0, discard_locked: bool = False, **_ignored):
         self.name = name
         self.effect = effect
         self.tags = list(tags or [])
@@ -233,6 +235,8 @@ class Relic:
         self.personality = personality if personality in ("", RELIC_SUSPECT, *RELIC_PERSONALITIES) else ""
         self.paranoia_owner_id = paranoia_owner_id
         self.personality_battles = max(0, int(personality_battles or 0))
+        # 不可丢弃标记：写在该遗物自己身上（与性格是两件事，任何性格都可标）。
+        self.discard_locked = bool(discard_locked)
         self.__post_init__()
 
     def __setstate__(self, state: dict) -> None:
@@ -241,6 +245,7 @@ class Relic:
         self.__dict__.setdefault("personality", "")
         self.__dict__.setdefault("paranoia_owner_id", None)
         self.__dict__.setdefault("personality_battles", 0)
+        self.__dict__.setdefault("discard_locked", False)
 
     def __post_init__(self):
         # 实体、本局遗物与死斗对手的旧档都会重新构造 Relic，描述统一随规则升级。
@@ -341,6 +346,8 @@ class Relic:
             d["paranoia_owner_id"] = self.paranoia_owner_id
         if getattr(self, "personality_battles", 0):
             d["personality_battles"] = int(self.personality_battles or 0)
+        if getattr(self, "discard_locked", False):
+            d["discard_locked"] = True
         if self.is_eternal:
             d["eternal"] = True
         if personality == "痴迷":
@@ -372,6 +379,14 @@ class Relic:
 # 两侧都要引用，放 models 可避免 monsters ↔ combat 的循环导入。
 MONSTER_MANA_RELIC = "痛苦的偏爱"
 MONSTER_MANA_RELIC_EFFECT = "[回始]获得等同[法限]的法力和【异变】"
+
+# 【血之诅咒】（2026-12-27 用户裁定）：赤族不是种族，而是「被血族尖牙收服、
+# 因此随身带着这件遗物」的角色。它就是一件普通遗物：占 1 页、无耐久上限，
+# 与其它遗物同栏，可被【明灭】【豪夺】【封印】照常影响。
+# [回终]固定支付生命 20 的结算读本遗物持有判定（mechanisms/builtins.RED_CURSE），
+# 不再读 entity_type——结算底层不为它加任何种族分支。
+BLOOD_CURSE_RELIC = "血之诅咒"
+BLOOD_CURSE_EFFECT = "[回终]支付生命20（生命不足20亦照扣至命零）"
 
 
 class Consumable(Relic):
@@ -416,6 +431,7 @@ class Consumable(Relic):
             personality=kwargs.pop("personality", "") or "",
             paranoia_owner_id=kwargs.pop("paranoia_owner_id", None),
             personality_battles=kwargs.pop("personality_battles", 0) or 0,
+            discard_locked=kwargs.pop("discard_locked", False),
         )
 
 
@@ -429,6 +445,7 @@ def _coerce_relic(value) -> Relic:
             "name", "effect", "tags", "enabled", "eternal", "current_uses", "max_uses",
             "kind", "dragon_heart_type", "progress", "merged_sources",
             "personality", "paranoia_owner_id", "personality_battles",
+            "discard_locked",
         }}
         if d.get("name") in PASSIVE_DURABILITY:
             return Relic(**fields)
@@ -530,7 +547,7 @@ def relic_can_manual_use(relic) -> bool:
 def can_operate_relic(relic, operator, holder=None) -> bool:
     """能否对某遗物进行控制/外部操作（明灭、封印、豪夺、重铸、交易、使用等）。
 
-    「偏执」文案：无论何处，只有你可以控制该遗物。绑定主人是变偏执瞬间的持有者
+    「偏执」文案：该遗物无法丢弃，无论何处，只有你可以控制。绑定主人是变偏执瞬间的持有者
     （paranoia_owner_id），转手不改绑；非绑定主人的操作一律拒绝。
     未写 paranoia_owner_id 的手造测试实例退回用当前 holder 判定；操作者未给（None）
     的被动外部操作视为非绑定主人。
@@ -551,6 +568,24 @@ def can_operate_relic(relic, operator, holder=None) -> bool:
             getattr(operator, "runtime_id", None) is not None
             and getattr(operator, "runtime_id", None) == getattr(holder, "runtime_id", None)))
     return True
+
+
+def relic_discard_block_reason(relic, operator=None, holder=None) -> str:
+    """遗物能否被丢弃；不能时返回给玩家的拒绝理由。
+
+    【偏执】（2026-12-27 用户裁定）：连绑定主人本人也丢不掉——想丢也丢不掉，
+    只能靠外部规则改变它（例如【明灭】停用、被【否认】销毁等既有途径）。
+    其它性格不影响丢弃，是否本人操作仍由 can_operate_relic 判定。
+    """
+    if relic is None:
+        return ""
+    if (getattr(relic, "personality", "") or "") == "偏执":
+        return (f"【偏执】遗物「{relic.name}」无法丢弃："
+                + PARANOIA_EFFECT_TEXT)
+    if getattr(relic, "discard_locked", False):
+        return (f"遗物「{relic.name}」无法丢弃："
+                "它被这条诅咒本质上锁在持有栏里，想丢也丢不掉")
+    return ""
 
 
 def apply_relic_personality(relic, holder=None, state=None) -> Relic:
@@ -839,7 +874,7 @@ def iter_held_relic_pairs(state) -> list:
 
 
 def settle_suspicion_battles(state, roll_personality) -> list[dict]:
-    """战末结算【猜疑】：持有者名下仍为猜疑的遗物每场 personality_battles+1，每满5场清零并随机蜕变。
+    """战末结算【猜疑】：持有者名下仍为猜疑的遗物每场 personality_battles+1，满 SUSPICION_BATTLES_TO_SETTLE 场清零并随机蜕变。
 
     roll_personality(relic, holder) -> 新的性格名（偏执/疯狂/恐惧/否认/痴迷）。
     返回发生性格转变的日志摘要列表。
@@ -850,7 +885,7 @@ def settle_suspicion_battles(state, roll_personality) -> list[dict]:
             continue
         battles = int(getattr(item, "personality_battles", 0) or 0) + 1
         item.personality_battles = battles
-        if battles >= 5:
+        if battles >= SUSPICION_BATTLES_TO_SETTLE:
             item.personality_battles = 0
             new_p = roll_personality(item, holder)
             set_relic_personality(item, new_p, holder=holder, state=state)
@@ -1133,8 +1168,16 @@ class _EntityIdentity:
         if entity is None:
             raise AttributeError("entity_type")  # dataclass 必填字段，没有默认值
         for status in reversed(entity.__dict__.get("status_effects", ())):
-            if status.name == "变形" and not status.is_expired and status.effect_data.get("identity"):
-                return status.effect_data["identity"]
+            if not (status.name == "变形" and not status.is_expired):
+                continue
+            identity = status.effect_data.get("identity")
+            if not identity:
+                continue
+            # 只认种族清单里的值：旧档/非法值（如已遗物化的「赤族」）不覆盖种族栏，
+            # 否则一个不是种族的值会漏进 entity_type，让所有按种族分流的地方跟着歪。
+            identity = normalize_race(identity)
+            if identity in RACE_IDENTITIES:
+                return identity
         return entity.base_entity_type
 
     def __set__(self, entity, value):
@@ -1397,7 +1440,8 @@ class Entity:
     healed_this_battle: int = 0
     # 本场[战始]时的当前生命，作为回复清除后的生命下限
     battle_start_hp: int = 0
-    # 赤族诅咒标记：entity_type=="赤族"的实体[回终]固定支付生命20；is_chizu_of记录其主人名字(仅用于血食校验)
+    # 收服记录：持有遗物【血之诅咒】的角色[回终]固定支付生命20（机制读遗物持有，
+    # 不读 entity_type）；is_chizu_of 记录其主人名字（仅用于血食校验）。
     is_chizu_of: str = ""
 
     def __post_init__(self):

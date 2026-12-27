@@ -27,7 +27,7 @@ import math
 
 from ..combat_events import CombatEventType
 from ..effect_context import context_only
-from ..models import StatusEffect, consume_holder_passive_durability
+from ..models import BLOOD_CURSE_RELIC, StatusEffect, consume_holder_passive_durability
 from ..rule_engine import (
     DAOWEN_RULES, STATUS_DAMAGE_RULES, DamageResolutionContext, RULE_EXECUTOR, rule_matches,
 )
@@ -399,8 +399,13 @@ def _blood_lineage_effect(ctx: TriggerContext, targets: list) -> dict:
 
 
 def _red_curse_effect(ctx: TriggerContext, targets: list) -> dict:
+    """【血之诅咒】：持有该遗物的角色[回终]支付生命20。
+
+    条件读遗物持有（relic_active），不读 entity_type——赤族就是「带着这件遗物的
+    角色」，因此【明灭】停用、【封印】封住、【豪夺】夺走都会照常让它失效。
+    """
     entity = ctx.target
-    curse = make_context(timing="round_end", source="赤族诅咒", source_type="bloodline",
+    curse = make_context(timing="round_end", source=BLOOD_CURSE_RELIC, source_type="relic",
                          actor=entity, target=entity, owner=entity,
                          mechanic="cost", subtype="bleed", amount=20,
                          tags={"bloodline", "round_end", "automatic"})
@@ -461,8 +466,8 @@ BLOOD_LINEAGE = Mechanism(
     name="血族血脉·回终", when=Trigger.phase(Phase.ROUND_END_POST_MEDIOCRITY), target=SELF,
     condition=all_(entity_type("轮回者"), side_has("血族血脉")), effect=_blood_lineage_effect, priority=10)
 RED_CURSE = Mechanism(
-    name="赤族诅咒", when=Trigger.phase(Phase.ROUND_END_POST_MEDIOCRITY), target=SELF,
-    condition=all_(entity_type("赤族"), is_alive()), effect=_red_curse_effect, priority=20)
+    name="血之诅咒·回终", when=Trigger.phase(Phase.ROUND_END_POST_MEDIOCRITY), target=SELF,
+    condition=all_(relic_active(BLOOD_CURSE_RELIC), is_alive()), effect=_red_curse_effect, priority=20)
 FIRST_ROUND_SHIELD = Mechanism(
     name="事件·首回合格挡", when=Trigger.phase(Phase.ROUND_START_PREPARE), target=SELF,
     condition=_player_subject, effect=_first_round_shield_effect, priority=5)

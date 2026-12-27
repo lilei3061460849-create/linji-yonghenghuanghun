@@ -532,7 +532,9 @@ def test_daowen_effects_wired():
 
     engine.state.player.actions_used_this_round = 0
     engine.state.turn_side = "player_side"
-    r = engine.execute_action("use_daowen", {"daowen_name":"变形","x":1,"target_ref":"player:0","identity":"微光者"})
+    r = engine.execute_action("use_daowen", {
+        "daowen_name":"变形","x":1,"target_ref":"player:0",
+        "targets":[{"target_ref":"player:0","identity":"微光者"}]})
     assert r["success"], r
     assert player.entity_type == "微光者"
     print("  ✓ 道纹效果落地测试通过")

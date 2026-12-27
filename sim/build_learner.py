@@ -908,10 +908,11 @@ def _take_discovered_relic(e, prefer: Optional[str] = None):
     r = e.execute_action("choose_discovered_relic", {"relic_name": name})
     if r.get("success"):
         return r
-    # 除「遗物承载上限」外，死者之页容量不足同样会让选择被拒；
-    # 两者都走裁定③的同一出口（替换 → 放弃），否则 pending 池永远清不掉。
+    # 除「遗物承载上限」外，死者之页容量不足、以及持有【痴迷】遗物导致遗物栏
+    # 被锁（2026-12-27 猜疑改为 1 场后，痴迷出现得更早）同样会让选择被拒；
+    # 三者都走裁定③的同一出口（替换 → 放弃），否则 pending 池永远清不掉。
     err = r.get("error") or ""
-    if "超出承载" not in err and "死者之页承载不足" not in err:
+    if not any(token in err for token in ("超出承载", "死者之页承载不足", "痴迷")):
         return r
     p = e.state.player
     held = next((x.name for x in e.state.relics if x.name != name), None)
