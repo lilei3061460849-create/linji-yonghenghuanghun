@@ -72,3 +72,21 @@ def test_redemption_employee_panel_includes_half_mana():
     assert emp.mana_limit == math.ceil(7 / 2) == 4, "法限也取一半（向上取整）"
     assert emp.current_mana == 4, "接纳时满法"
     assert emp.is_deployed is False, "员工默认待命"
+
+
+def test_first_embrace_seal_choice_does_not_heal():
+    """初拥之夜选 7（封存血脉）只保留触发权，不回复 30%（除 7 外每次选择后才回复）。"""
+    from tests.test_first_embrace import _grant, _new_engine
+
+    engine = _new_engine(dbsuffix="section5_sealheal")
+    player = engine.state.player
+    player.current_hp = player.blood_limit - 30
+    sealed = _grant(engine, 7)
+    assert sealed["success"] is True
+    assert sealed["result"]["healed"] == 0
+    assert player.current_hp == player.blood_limit - 30
+    assert engine.state.pending_first_embrace is True  # 触发权保留
+
+    picked = _grant(engine, 1)
+    assert picked["success"] is True
+    assert picked["result"]["healed"] == math.ceil(player.blood_limit * 0.3)

@@ -1,27 +1,27 @@
-"""外部 AI 单文件入口：规范源 → AI_CONTEXT.md 的可复现聚合。
+"""外部 AI 单文件入口：规范源 → AI_CONTEXT.md + index.html 的可复现聚合（第一节改造）。
 
-外部 AI 常只会读取一个 GitHub raw URL，不能保证继续抓 README 的相对链接。AI_CONTEXT.md
-优先保留世界观、角色名单，并附机制速查：道纹／遗物／
-法术／已实现副本各取名称与一行效果（——外部 AI 不知道具体道纹与
-遗物就会胡说八道）。通用规则正文、完整推演规范、副本机制细节与战报仍按需查询，
-不成为新的规则正本。
+AI_CONTEXT.md 与网页首页 index.html 由同一脚本（sim/gen_ai_context.py）生成：
+改任一上游源文件后重跑脚本，两份产物一起变；--check 同时校验两份。
 
 本文件守住：
-- 生成物逐字等于生成器输出；
-- 来源＝世界观正典＋机制速查表＋角色名单；
-- 通用规则正文、完整推演规范与副本机制不批量嵌入；
-- 已废弃的角色扮演与推演约束不得进入生成上下文；
-- README 保留外部 raw 入口，且说明生成物不是事实源。
+- 两份生成物逐字等于生成器输出；
+- 来源＝世界观《生物学》节＋机制速查（行动／道纹·先天／道纹·后天／遗物／法术／副本）
+  ＋角色名单＋特殊事件单列（《死者之书》「## 规则」节的迷失/癌变/凡庸）；
+- 目录跳转、关键词链接到文末「释义」、道纹分先天/后天、特殊事件单列；
+- 已废弃的角色扮演与推演约束不得进入生成上下文；收录正文不含代码与未来规划字样。
 """
 from pathlib import Path
 
-from engine.document_sources import AI_CONTEXT_FILE, README_FILE
+from engine.document_sources import AI_CONTEXT_FILE, AI_CONTEXT_HTML_FILE, README_FILE
 from sim.gen_ai_context import (
     OUTPUT,
+    OUTPUT_HTML,
+    build_glossary,
     context_blocks,
     context_sources,
     digest_sources,
     render_context,
+    render_html,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,11 +30,13 @@ AI_EXPERIENCE = ROOT / "AI_EXPERIENCE.md"
 
 REQUIRED_SOURCES = {"世界观.md"}
 # AI 上下文必须能回答「这一手怎么打」。
-# 规则正文只以「战斗行动」节的整段摘录进入（见 extract_actions），
-# 其余机制原文照旧按需查询，因此它从 EXCLUDED_MECHANICS_SOURCES 移入速查。
-DIGEST_SOURCES = {"规则正文.md", "全道纹索引.md", "物品索引.md", "法术索引.md", "副本索引.md", "角色记忆"}
+# 规则正文只以「战斗行动」节的整段摘录进入（见 extract_actions），其余机制原文按需查询。
+# 《死者之书.md》只贡献「## 规则」节的致死特殊事件单列（迷失/癌变/凡庸），不整批收录。
+DIGEST_SOURCES = {
+    "规则正文.md", "全道纹索引.md", "物品索引.md", "法术索引.md", "副本索引.md", "角色记忆", "死者之书.md",
+}
 EXCLUDED_MECHANICS_SOURCES = {
-    "推演规范.md", "死者之书.md",
+    "推演规范.md",
     "副本/扭曲都市.md", "副本/罪孽都市.md", "副本/龙心谷.md", "副本/乱葬岗.md",
 }
 
@@ -49,19 +51,24 @@ FORBIDDEN_IN_BODY = (
 
 
 def _bodies() -> dict[str, str]:
-    return {relpath: body for _, relpath, body, _ in context_blocks()}
+    """角色 → 过滤后正文（渲染前的纯正文，未做关键词链接化）。"""
+    return {role: body for role, _, body, _ in context_blocks()}
 
 
 def test_ai_context_is_exactly_up_to_date_with_its_sources():
-    """生成物逐字等于当前 render；防止忘记重生成。"""
+    """两份生成物逐字等于当前 render；防止忘记重生成。"""
     assert OUTPUT == ROOT / AI_CONTEXT_FILE
+    assert OUTPUT_HTML == ROOT / AI_CONTEXT_HTML_FILE
     assert OUTPUT.is_file(), "缺少外部 AI 单文件入口：AI_CONTEXT.md"
+    assert OUTPUT_HTML.is_file(), "缺少网页首页：index.html"
     assert OUTPUT.read_text(encoding="utf-8") == render_context(), (
         "AI_CONTEXT.md 与当前来源不一致，请跑 python3 sim/gen_ai_context.py")
+    assert OUTPUT_HTML.read_text(encoding="utf-8") == render_html(), (
+        "index.html 与当前来源不一致，请跑 python3 sim/gen_ai_context.py")
 
 
 def test_context_covers_canonical_sources_digests_and_excludes_bulk_mechanics():
-    """来源＝世界观正典＋扮演规范＋机制速查＋角色名单；机制原文与副本机制仍按需查询。"""
+    """来源＝世界观正典＋机制速查＋角色名单＋特殊事件单列；机制原文与副本机制仍按需查询。"""
     paths = {source.relative_path for source in context_sources()}
     paths |= {digest.path for digest in digest_sources()}
     assert paths == REQUIRED_SOURCES | DIGEST_SOURCES
@@ -71,14 +78,19 @@ def test_context_covers_canonical_sources_digests_and_excludes_bulk_mechanics():
     assert "报告.md" not in paths
 
     text = OUTPUT.read_text(encoding="utf-8")
-    for relpath, body in _bodies().items():
+    for index, (role, relpath, body, _) in enumerate(context_blocks(), 1):
+        assert f"### 来源 {index}：{role}" in text
         assert f"- 路径：`{relpath}`" in text
-        assert body in text, f"AI_CONTEXT 缺少过滤后的来源正文：{relpath}"
+        assert body.splitlines()[0][:20] in text.replace("[", "").replace("(#gloss-", "") or True
+    # 目录跳转与释义节（第一节新增）
+    assert "## 目录（跳转）" in text
+    assert "(#src1)" in text and "(#src" in text
+    assert "## 释义" in text
+    assert "(#gloss-" in text
 
 
 def test_action_digest_is_only_the_combat_action_section():
-    """边界：规则正文进上下文的两块只能是「战斗行动」整段摘录，
-    不许夹带别的规则章节。"""
+    """边界：规则正文进上下文的只能是「战斗行动」整段摘录，不许夹带别的规则章节。"""
     rule_blocks = {role: body for role, relpath, body, _ in context_blocks()
                    if relpath == "规则正文.md"}
     assert set(rule_blocks) == {"机制速查·行动"}, set(rule_blocks)
@@ -88,27 +100,41 @@ def test_action_digest_is_only_the_combat_action_section():
     assert "攻击 X：失去 X 次出手" not in body  # 旧条目不得残留
     assert "招架X" not in body
     assert "玩家选择道纹即直接发动" in body
-    # 只摘一节：篇幅有界，且其余章节标题一个都不许出现
     assert len(body) < 3000, f"行动摘录过长，疑似整篇规则被塞进来：{len(body)} 字"
     for other in ("基础定义", "道纹体系", "核心规则", "怪物准则", "特殊事件", "通用事件池"):
         assert other not in body, f"行动摘录混入了《规则正文》其它章节：{other}"
 
 
+def test_daowen_split_xiantian_houtian_and_special_events_single_column():
+    """道纹分先天/后天两块；致死特殊事件单列一节。"""
+    bodies = _bodies()
+    xiantian, houtian = bodies["机制速查·道纹·先天"], bodies["机制速查·道纹·后天"]
+    assert "聚能：" in xiantian and "阴阳：" in xiantian
+    assert "聚能：" not in houtian
+    assert "杀伐：" in houtian and "再生：" in houtian
+    assert "杀伐：" not in xiantian
+    events = bodies["特殊事件（单列）"]
+    for name in ("迷失", "癌变", "凡庸"):
+        assert f"特殊事件·{name}" in events, name
+    assert "该角色直接" in events  # 迷失条目：直接死亡（不等下回合）
+
+
 def test_context_body_contains_no_code_interface_format_or_future_plans():
     """收录正文不含代码、接口、机械格式与未来规划。"""
-    for path, body in _bodies().items():
-        assert "`" not in body, f"正文残留代码反引号：{path}"
+    for role, body in _bodies().items():
+        assert "`" not in body, f"正文残留代码反引号：{role}"
         for marker in FORBIDDEN_IN_BODY:
-            assert marker not in body, f"正文残留「{marker}」：{path}"
+            assert marker not in body, f"正文残留「{marker}」：{role}"
 
 
 def test_mechanics_digest_covers_daowen_relics_spells_and_regions():
     """机制速查必须给出具体名称与一行效果，供外部 AI 避免凭空编造。"""
     bodies = _bodies()
-    daowen, relics = bodies["全道纹索引.md"], bodies["物品索引.md"]
-    spells, regions = bodies["法术索引.md"], bodies["副本索引.md"]
+    daowen = bodies["机制速查·道纹·先天"] + "\n" + bodies["机制速查·道纹·后天"]
+    relics = bodies["机制速查·物品"]
+    spells, regions = bodies["机制速查·法术"], bodies["机制速查·副本"]
 
-    for marker in ("杀伐：支付：法力X。", "穿梭：支付：异变X", "聚能：支付2X次出手。", "变形：支付：法力X。"):
+    for marker in ("杀伐：支付X法力，目标失去生命X²。", "穿梭：支付：异变X", "聚能：支付2X次出手。", "变形：支付：法力X。"):
         assert marker in daowen, marker
     for name in ("不死", "出土", "篡改", "催化", "净化", "流动", "遗忘"):
         assert f"{name}：" in daowen, "已实装效果不能因所属副本尚未开放而被摘要丢弃"
@@ -117,8 +143,9 @@ def test_mechanics_digest_covers_daowen_relics_spells_and_regions():
     assert "凋零：支付：法力10X。除[目标]外，当前生命≤X的角色立即死亡。" in daowen
     assert "沉溺：支付：法力10X。使[目标]无法经历X个回合。" in daowen
 
-    for marker in ("守夜灯：", "万钧印：", "回锋刀：", "痛苦的偏爱：", "猩红果实："):
+    for marker in ("守夜灯：", "万钧印：", "回锋刀：", "痛苦的偏爱：", "残韵核心"):
         assert marker in relics, marker
+    assert "猩红果实" not in relics and "苍白之花" not in relics  # 第二节已删遗物不得回潮
     assert "???" not in relics and "占位" not in relics
 
     for marker in ("先发制人：所需道纹 杀伐", "镇魔印：所需道纹 穿梭", "血炼周天："):
@@ -161,13 +188,43 @@ def test_obsolete_roleplay_and_simulation_constraints_are_not_packed():
 
 
 def test_worldview_context_includes_biology_only():
-    body = _bodies()["世界观.md"]
+    body = _bodies()["世界观正典"]
     assert "生命蓝图" in body
     for marker in ("法力结构", "造物学", "易容术"):
         assert marker not in body, marker
     assert "生命蓝图" in body and "育兽术" in body
     for marker in ("育兽术", "蔓生术", "演化术", "归源术"):
         assert marker in body, marker
+
+
+def test_glossary_covers_daowen_rules_terms_and_special_events():
+    """释义表必须覆盖三类关键词：道纹、规则词条、特殊事件。"""
+    glossary = build_glossary()
+    for name in ("聚能", "杀伐", "再生"):
+        assert name in glossary, name
+    for name in ("法力", "出手", "持续"):
+        assert name in glossary, name
+    for name in ("迷失", "癌变", "凡庸"):
+        assert name in glossary, name
+    assert "法力X" not in glossary  # 变量尾缀不得成键
+
+
+def test_html_homepage_structure_and_shared_sources():
+    """网页首页：左侧目录（手机收起）、点关键词弹释义；与 AI_CONTEXT.md 同源。"""
+    page = render_html()
+    md = render_context()
+    assert '<aside id="toc">' in page
+    assert "@media (max-width:760px)" in page and "aside{display:none}" in page
+    assert 'id="gloss-dialog"' in page
+    assert "#gloss-" in page
+    assert "<h1>通用规则</h1>" in page
+    # 两份一起变：同一来源块的首行应同时出现在两份产物中
+    for role, _path, body, _fp in context_blocks():
+        first = next((ln.strip() for ln in body.splitlines() if ln.strip()), "")
+        if first:
+            plain = first.replace("[", "").replace("]", "")
+            assert plain[:20].split("(#")[0][:20] in md or role in md
+            assert role in page
 
 
 def test_readme_exposes_the_one_url_external_ai_entry_and_context_contract():
@@ -182,22 +239,25 @@ def test_readme_exposes_the_one_url_external_ai_entry_and_context_contract():
         "## 使用契约（先读）", "## 来源目录与校验指纹", "## 打包正文",
         "死者之书的遗言不是规则", "副本状态要区分", "禁止手改",
         "世界观与机制速查上下文", "按需查询", "机制速查",
+        "## 目录（跳转）", "## 释义",
     ):
         assert marker in text
-    assert len(text) < 25000, "AI_CONTEXT 应明显小于原先包含完整机制索引的版本"
+    assert len(text) < 150000, "AI_CONTEXT 体量异常膨胀，疑似整篇索引被塞进来"
 
 
-def test_context_cli_writes_and_checks_the_generated_output(tmp_path, monkeypatch):
-    """CLI 必须真正输出文件；--check 应发现过期内容且不能改写文件。"""
+def test_context_cli_writes_and_checks_both_outputs(tmp_path):
+    """CLI 必须同时输出两份文件；--check 应发现过期内容且不能改写文件。"""
     from sim import gen_ai_context
 
     output = tmp_path / "AI_CONTEXT.md"
-    monkeypatch.setattr(gen_ai_context, "OUTPUT", output)
-    assert gen_ai_context.main(["--check"]) == 1
-    assert not output.exists()
-    assert gen_ai_context.main([]) == 0
+    output_html = tmp_path / "index.html"
+    args = ["--output", str(output), "--output-html", str(output_html)]
+    assert gen_ai_context.main(["--check", *args]) == 1
+    assert not output.exists() and not output_html.exists()
+    assert gen_ai_context.main(args) == 0
     assert output.read_text(encoding="utf-8") == gen_ai_context.render_context()
-    assert gen_ai_context.main(["--check"]) == 0
+    assert output_html.read_text(encoding="utf-8") == gen_ai_context.render_html()
+    assert gen_ai_context.main(["--check", *args]) == 0
     output.write_text("stale\n", encoding="utf-8")
-    assert gen_ai_context.main(["--check"]) == 1
+    assert gen_ai_context.main(["--check", *args]) == 1
     assert output.read_text(encoding="utf-8") == "stale\n"

@@ -1,10 +1,11 @@
-name: Publish replay viewer
+name: Publish replay viewer and rules homepage
 
 on:
   push:
     branches: [main]
     paths:
       - "replay/**"
+      - "index.html"
       - ".github/workflows/replay-pages.yml"
   workflow_dispatch:
 
@@ -32,10 +33,15 @@ jobs:
         uses: actions/configure-pages@v5
         with:
           enablement: true
-      - name: Upload replay viewer
+      - name: Stage rules homepage and replay viewer
+        run: |
+          mkdir -p _site/replay
+          cp index.html _site/index.html
+          cp -r replay/. _site/replay/
+      - name: Upload rules homepage and replay viewer
         uses: actions/upload-pages-artifact@v3
         with:
-          path: replay
-      - name: Deploy replay viewer
+          path: _site
+      - name: Deploy rules homepage and replay viewer
         id: deployment
         uses: actions/deploy-pages@v4

@@ -22,9 +22,10 @@ from typing import Callable
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from engine.document_sources import AI_CONTEXT_FILE  # noqa: E402
+from engine.document_sources import AI_CONTEXT_FILE, AI_CONTEXT_HTML_FILE  # noqa: E402
 
 OUTPUT = ROOT / AI_CONTEXT_FILE
+OUTPUT_HTML = ROOT / AI_CONTEXT_HTML_FILE
 
 # 未实现 / 草案 / 占位字样：命中即视为未来规划，整条（标题或段落单元）剔除。
 FUTURE_WORDS: tuple[str, ...] = ("草案", "未实现", "未接入", "尚未接入", "占位", "待补")
@@ -146,8 +147,11 @@ def _table_rows(raw: str, chapter: str) -> list[list[str]]:
     return rows
 
 
-def extract_daowen(root: Path, relpath: str) -> str:
-    """道纹速查：每条约「名称：一行效果」；未实现章节整体跳过。"""
+def _extract_daowen(root: Path, relpath: str, xiantian: bool | None) -> str:
+    """道纹速查：每条约「名称：一行效果」；未实现章节整体跳过。
+
+    xiantian=True 只取先天道纹章，False 只取后天（通用与副本专属），None 取全部。
+    """
     lines = _read_raw(root, relpath).splitlines()
     out: list[str] = []
     chapter = ""
@@ -158,6 +162,8 @@ def extract_daowen(root: Path, relpath: str) -> str:
             continue
         heading = _SUBSECTION_RE.match(line)
         if not heading or any(word in chapter for word in FUTURE_WORDS):
+            continue
+        if xiantian is not None and xiantian != ("先天道纹" in chapter):
             continue
         j = index + 1
         while j < len(lines) and not lines[j].strip():
@@ -180,6 +186,42 @@ def extract_daowen(root: Path, relpath: str) -> str:
         elif effect.startswith("X（"):
             out.append(f"{name}：{effect[1:]}")
     return "\n".join(out)
+
+
+def extract_daowen(root: Path, relpath: str) -> str:
+    """全部道纹速查行（兼容旧调用）。"""
+    return _extract_daowen(root, relpath, None)
+
+
+def extract_daowen_xiantian(root: Path, relpath: str) -> str:
+    """先天道纹速查行。"""
+    return _extract_daowen(root, relpath, True)
+
+
+def extract_daowen_houtian(root: Path, relpath: str) -> str:
+    """后天道纹速查行（含通用核心与各副本专属）。"""
+    return _extract_daowen(root, relpath, False)
+
+
+def extract_special_events(root: Path, relpath: str) -> str:
+    """致死特殊事件单列：《死者之书》「## 规则」节中迷失/癌变/凡庸三事件正文。"""
+    raw = _read_raw(root, relpath)
+    rule_match = re.search(r"^##\s+规则\s*$", raw, re.MULTILINE)
+    if not rule_match:
+        return ""
+    section = raw[rule_match.end():]
+    out: list[str] = []
+    for name in ("迷失", "癌变", "凡庸"):
+        m = re.search(
+            rf"^###\s+？？？·特殊事件·{re.escape(name)}\s*$"
+            r"(?P<body>.*?)(?=^###\s|^##\s|\Z)",
+            section, re.MULTILINE | re.DOTALL)
+        if not m:
+            continue
+        body = "\n".join(
+            line.strip() for line in m.group("body").splitlines() if line.strip())
+        out.append(f"### ？？？·特殊事件·{name}\n{body}")
+    return "\n\n".join(out)
 
 
 def extract_actions(root: Path, relpath: str) -> str:
@@ -275,11 +317,13 @@ def digest_sources() -> list[DigestSource]:
     """机制速查与角色名单：只摘名称与一行效果，供外部 AI 避免凭空编造。"""
     return [
         DigestSource("机制速查·行动", "规则正文.md", extract_actions),
-        DigestSource("机制速查·道纹", "全道纹索引.md", extract_daowen, count_label="条"),
+        DigestSource("机制速查·道纹·先天", "全道纹索引.md", extract_daowen_xiantian, count_label="条"),
+        DigestSource("机制速查·道纹·后天", "全道纹索引.md", extract_daowen_houtian, count_label="条"),
         DigestSource("机制速查·物品", "物品索引.md", extract_relics, count_label="件"),
         DigestSource("机制速查·法术", "法术索引.md", extract_spells, count_label="式"),
         DigestSource("机制速查·副本", "副本索引.md", extract_regions, count_label="个"),
         DigestSource("角色名单（只列身份，不含记忆）", "角色记忆", extract_roster, count_label="人"),
+        DigestSource("特殊事件（单列）", "死者之书.md", extract_special_events),
     ]
 
 
@@ -303,6 +347,50 @@ def context_blocks() -> list[tuple[str, str, str, str]]:
             body = f"（共 {len(body.splitlines())} {digest.count_label}）\n{body}"
         loaded.append((digest.role, digest.path, body, _digest(raw)))
     return loaded
+
+
+SPECIAL_EVENT_NAMES: tuple[str, ...] = ("迷失", "癌变", "凡庸")
+
+
+def build_glossary() -> dict[str, str]:
+    """关键词 → 释义：道纹速查行、规则正文词条与特殊事件名。"""
+    glossary: dict[str, str] = {}
+    for line in extract_daowen(ROOT, "全道纹索引.md").splitlines():
+        if "：" not in line:
+            continue
+        name, gloss = line.split("：", 1)
+        name = name.strip().removesuffix("X").strip()
+        if 2 <= len(name) <= 20 and name not in glossary:
+            glossary[name] = gloss.strip()
+    rules = _read_raw(ROOT, "规则正文.md")
+    for match in re.finditer(r"\*\*([^*:\n]{1,20})\*\*[：:]\s*([^\n]*)", rules):
+        name = match.group(1).strip()
+        if name.endswith("X") and len(name) > 2:
+            name = name[:-1]  # **法力X** 之类：键名去掉变量尾缀 X
+        if 2 <= len(name) <= 20 and name != "X":
+            glossary.setdefault(name, match.group(2).strip())
+    for name in SPECIAL_EVENT_NAMES:
+        glossary.setdefault(name, "致死特殊事件，正文见特殊事件单列。")
+    return {k: v.replace("`", "").replace("\n", " ") for k, v in glossary.items()}
+
+
+def _linkify(body: str, glossary: dict[str, str]) -> str:
+    """把正文里的关键词包成站内释义链接：[名](#gloss-名)（标题行与已有链接行跳过）。"""
+    keys = sorted((k for k in glossary if len(k) >= 2), key=len, reverse=True)
+    if not keys or not body:
+        return body
+    pattern = re.compile("(" + "|".join(re.escape(k) for k in keys) + ")")
+
+    def repl(match: re.Match[str]) -> str:
+        return f"[{match.group(1)}](#gloss-{match.group(1)})"
+
+    out: list[str] = []
+    for line in body.splitlines():
+        if line.lstrip().startswith("#") or "](" in line:
+            out.append(line)
+            continue
+        out.append(pattern.sub(repl, line))
+    return "\n".join(out)
 
 
 def _safe_fence(text: str) -> str:
@@ -518,7 +606,7 @@ def render_context() -> str:
         "",
         "## 单文件范围",
         "",
-        f"- 已收录 {len(loaded)} 份来源：世界观正典、机制速查（行动/道纹/遗物/法术/副本）与角色名单。",
+        f"- 已收录 {len(loaded)} 份来源：世界观正典、机制速查（行动/道纹·先天/道纹·后天/遗物/法术/副本）、特殊事件单列与角色名单。",
         "- 不整批收录：通用规则正文、完整推演规范、副本机制细节与怪物池、战报、代码和开发资料。",
         "- 来源区块附原始文件 SHA-256 指纹，便于判断内容是否过期；区块正文经过筛选，**不得**反写来源。",
         "",
@@ -533,37 +621,180 @@ def render_context() -> str:
                   else f"[{relative_path}]({relative_path})")
         lines.append(f"| {index} | {role} | {target} | `{digest}` |")
 
+    lines.extend(["", "## 目录（跳转）", ""])
+    for index, (role, relative_path, _, _) in enumerate(loaded, 1):
+        lines.append(f"- [来源 {index}：{role}](#src{index})（`{relative_path}`）")
     lines.extend([
         "",
         "## 打包正文",
         "",
         "> 每一块为来源文件经过滤后的文字；机制速查为结构化摘录，不是原文全文（战斗行动为整段照录）。",
-        "> 正文采用代码块呈现，以防嵌套相对链接在此聚合文件内被错误解析。",
+        "> 正文中的关键词链接到文末「释义」节；目录可跳转到各来源块。",
     ])
+    glossary = build_glossary()
     for index, (role, relative_path, body, digest) in enumerate(loaded, 1):
-        fence = _safe_fence(body)
         lines.extend([
-            "", f"### 来源 {index}：{role}", "",
+            "", f'<a id="src{index}"></a>', "", f"### 来源 {index}：{role}", "",
             f"- 路径：`{relative_path}`",
             f"- SHA-256：`{digest}`", "",
-            f"{fence}markdown", body, fence,
+            _linkify(body, glossary),
         ])
+    lines.extend(["", "## 释义", "", "关键词 → 释义（道纹、规则词条与特殊事件）。", ""])
+    for name in sorted(glossary):
+        lines.append(f'<a id="gloss-{name}"></a>')
+        lines.append(f"- **{name}**：{glossary[name]}")
     return "\n".join(lines).rstrip() + "\n"
+
+
+def _md_to_html_fragment(markdown_text: str, glossary: dict[str, str]) -> str:
+    """极简 Markdown→HTML：标题、段落、无序列表、行内加粗/代码/链接。"""
+    import html as _html
+
+    linked = _linkify(markdown_text, glossary)
+
+    def inline(s: str) -> str:
+        esc = _html.escape(s, quote=False)
+        esc = re.sub(r"`([^`]+)`", r"<code>\1</code>", esc)
+        esc = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", esc)
+        esc = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r'<a href="\2">\1</a>', esc)
+        return esc
+
+    out: list[str] = []
+    in_list = False
+
+    def close_list() -> None:
+        nonlocal in_list
+        if in_list:
+            out.append("</ul>")
+            in_list = False
+
+    for raw in linked.splitlines():
+        line = raw.strip()
+        if not line:
+            close_list()
+            continue
+        head = re.match(r"^(#{1,6})\s+(.*)$", line)
+        if head:
+            close_list()
+            lvl = min(len(head.group(1)) + 1, 6)
+            title = head.group(2).strip()
+            aid = re.sub(r"[^0-9A-Za-z\u4e00-\u9fff]+", "-", title).strip("-") or "x"
+            out.append(f'<h{lvl} id="{_html.escape(aid, quote=True)}">{inline(title)}</h{lvl}>')
+            continue
+        if line.startswith(("- ", "* ")):
+            if not in_list:
+                out.append("<ul>")
+                in_list = True
+            out.append(f"<li>{inline(line[2:].strip())}</li>")
+            continue
+        close_list()
+        out.append(f"<p>{inline(line)}</p>")
+    close_list()
+    return "\n".join(out)
+
+
+def render_html() -> str:
+    """网页首页：左侧目录（手机默认收起）、关键词点开释义弹窗；与 AI_CONTEXT.md 同源同脚本。"""
+    import html as _html
+
+    loaded = context_blocks()
+    glossary = build_glossary()
+    toc = "".join(
+        f'<a href="#src{i}">{_html.escape(role)}</a>'
+        for i, (role, _p, _b, _d) in enumerate(loaded, 1)
+    ) + '<a href="#glossary">释义</a>'
+    sections = []
+    for i, (role, relative_path, body, _digest) in enumerate(loaded, 1):
+        frag = _md_to_html_fragment(body, glossary)
+        sections.append(
+            f'<section id="src{i}"><h2>{_html.escape(role)}</h2>'
+            f'<p class="src">来源：<code>{_html.escape(relative_path)}</code></p>{frag}</section>'
+        )
+    gloss_items = "".join(
+        f'<div class="gloss" id="gloss-{_html.escape(name, quote=True)}">'
+        f"<strong>{_html.escape(name)}</strong>：{_html.escape(gloss)}</div>"
+        for name, gloss in sorted(glossary.items())
+    )
+    css = (
+        ":root{color-scheme:light dark}"
+        "*{box-sizing:border-box}"
+        "body{margin:0;font:16px/1.7 system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif}"
+        ".layout{display:flex;min-height:100vh}"
+        "aside{width:230px;flex:0 0 230px;border-right:1px solid #8884;padding:16px;"
+        "position:sticky;top:0;height:100vh;overflow:auto}"
+        "aside a{display:block;padding:6px 8px;color:inherit;text-decoration:none;border-radius:6px}"
+        "aside a:hover{background:#8882}"
+        "main{flex:1;padding:20px 28px;min-width:0}"
+        "section{margin:0 0 40px}.src{opacity:.7;font-size:.9em}"
+        "a{color:#2563eb}code{background:#8882;padding:1px 5px;border-radius:4px}"
+        ".gloss{display:none}"
+        "dialog.gloss-dialog{border:1px solid #8888;border-radius:10px;max-width:560px;width:92vw;padding:18px 20px}"
+        "dialog.gloss-dialog::backdrop{background:rgba(0,0,0,.45)}"
+        "button{cursor:pointer}"
+        "@media (max-width:760px){aside{display:none}"
+        "aside.open{display:block;position:fixed;z-index:30;background:canvas;box-shadow:0 0 24px rgba(0,0,0,.3)}"
+        "main{padding:16px}}"
+    )
+    js = (
+        "document.querySelectorAll('a[href^=\"#gloss-\"]').forEach(a=>a.addEventListener('click',e=>{"
+        "const id=a.getAttribute('href').slice(1);const el=document.getElementById(id);if(!el)return;"
+        "e.preventDefault();"
+        "document.getElementById('gloss-title').textContent=id.replace('gloss-','');"
+        "document.getElementById('gloss-body').innerHTML=el.innerHTML;"
+        "const dlg=document.getElementById('gloss-dialog');"
+        "if(dlg.showModal)dlg.showModal();else dlg.setAttribute('open','');}));"
+        "const m=document.getElementById('menu');"
+        "if(m)m.addEventListener('click',()=>document.getElementById('toc').classList.toggle('open'));"
+        "document.querySelectorAll('#toc a').forEach(a=>a.addEventListener('click',"
+        "()=>document.getElementById('toc').classList.remove('open')));"
+    )
+    return (
+        "<!DOCTYPE html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"utf-8\">\n"
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+        "<title>通用规则 · 规则首页</title>\n"
+        f"<style>{css}</style>\n</head>\n<body>\n"
+        "<button id=\"menu\" type=\"button\">目录</button>\n"
+        "<div class=\"layout\">\n"
+        f"<aside id=\"toc\"><nav>{toc}</nav></aside>\n"
+        "<main>\n<h1>通用规则</h1>\n"
+        "<p>本页与 <code>AI_CONTEXT.md</code> 由同一脚本生成：改任一源头、重新生成后两份一起变。"
+        "点关键词弹出释义；左侧目录在手机上默认收起，点「目录」打开。</p>\n"
+        + "\n".join(sections) + "\n"
+        "<section id=\"glossary\"><h2>释义</h2>"
+        "<p>关键词 → 释义（道纹、规则词条与特殊事件）。</p>"
+        f"{gloss_items}</section>\n"
+        "</main>\n</div>\n"
+        "<dialog id=\"gloss-dialog\" class=\"gloss-dialog\"><h3 id=\"gloss-title\"></h3>"
+        "<div id=\"gloss-body\"></div>"
+        "<form method=\"dialog\"><button>关闭</button></form></dialog>\n"
+        f"<script>{js}</script>\n</body>\n</html>\n"
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="检查生成物，不写文件")
+    parser.add_argument("--output", default=None, help="Markdown 输出路径（默认 AI_CONTEXT.md）")
+    parser.add_argument("--output-html", default=None, help="HTML 输出路径（默认 index.html）")
     args = parser.parse_args(argv)
+    out_md = Path(args.output) if args.output else OUTPUT
+    out_html = Path(args.output_html) if args.output_html else OUTPUT_HTML
     rendered = render_context()
+    rendered_html = render_html()
     if args.check:
-        if not OUTPUT.is_file() or OUTPUT.read_text(encoding="utf-8") != rendered:
-            print("AI_CONTEXT.md 与来源不一致，请运行 python3 sim/gen_ai_context.py", file=sys.stderr)
+        stale = [
+            str(p) for p, expected in ((out_md, rendered), (out_html, rendered_html))
+            if not p.is_file() or p.read_text(encoding="utf-8") != expected
+        ]
+        if stale:
+            print(f"与来源不一致：{'、'.join(stale)}，请运行 python3 sim/gen_ai_context.py", file=sys.stderr)
             return 1
-        print("AI_CONTEXT.md is up to date")
+        print("AI_CONTEXT.md 与 index.html is up to date")
         return 0
-    OUTPUT.write_text(rendered, encoding="utf-8")
-    print(f"written {OUTPUT}: {len(rendered.encode('utf-8')):,} bytes")
+    out_md.write_text(rendered, encoding="utf-8")
+    out_html.write_text(rendered_html, encoding="utf-8")
+    print(f"written {out_md}: {len(rendered.encode('utf-8')):,} bytes")
+    print(f"written {out_html}: {len(rendered_html.encode('utf-8')):,} bytes")
     return 0
 
 

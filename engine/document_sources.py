@@ -12,6 +12,7 @@ README 只作入口与 AI/维护速览（2026-10-09 迁移）；不得再把精�
 
 README_FILE = "README.md"
 AI_CONTEXT_FILE = "AI_CONTEXT.md"  # 生成聚合物，不是事实源
+AI_CONTEXT_HTML_FILE = "index.html"  # 与 AI_CONTEXT.md 同脚本生成的网页首页，不是事实源
 COMMON_RULES_FILE = "规则正文.md"
 DAOWEN_INDEX_FILE = "全道纹索引.md"
 PLAYBOOK_FILE = "推演规范.md"

@@ -50,8 +50,8 @@ class EndgameHandlersMixin:
     @ACTION_REGISTRY.action("choose_first_embrace", group="endgame")
     def _action_choose_first_embrace(self, params: dict) -> dict:
         """
-        初拥之夜：7选1。1~6每项限选1次（7「封存血脉」保留触发权），选择后[回复]30%[血限]。
-        猩红尖牙触发的这一次选择完成后，若仍处于死斗胜利流程中，会紧接着完整封存角色。
+        初拥之夜：7选1。1~6每项限选1次（7「封存血脉」保留触发权），除7外每次选择后[回复]30%[血限]。
+        猩红尖牙触发的这一次选择完成后，若有待封存标记，会紧接着完整封存角色。
         """
         if not self.state.pending_first_embrace:
             return {"success": False, "error": "当前没有待处理的初拥之夜"}
@@ -98,12 +98,15 @@ class EndgameHandlersMixin:
         else:
             pass  # 封存血脉：不清空pending_first_embrace，保留触发权
 
-        heal_amount = math.ceil(player.blood_limit * 0.3)
-        heal_detail = self.state.apply_heal(player, heal_amount, ctx={
-            "timing": "pre_battle_event", "source": "初拥之夜", "source_type": "event",
-            "actor": player, "target": player, "mechanic": "heal", "subtype": "first_embrace",
-            "amount": heal_amount, "tags": {"event"},
-        })
+        # 条文口径：除 7（封存血脉）外每次选择后回复 30% 血限；选 7 只保留触发权，不回复。
+        heal_detail = {"actual_heal": 0}
+        if choice != self.FIRST_EMBRACE_RETAIN_CHOICE:
+            heal_amount = math.ceil(player.blood_limit * 0.3)
+            heal_detail = self.state.apply_heal(player, heal_amount, ctx={
+                "timing": "pre_battle_event", "source": "初拥之夜", "source_type": "event",
+                "actor": player, "target": player, "mechanic": "heal", "subtype": "first_embrace",
+                "amount": heal_amount, "tags": {"event"},
+            })
 
         result = {"success": True, "action": "初拥之夜",
                   "result": {"choice": choice, "trait": name, "effect": effect,
