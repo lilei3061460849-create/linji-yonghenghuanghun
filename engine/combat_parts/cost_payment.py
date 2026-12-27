@@ -348,11 +348,16 @@ class CostPaymentMixin:
         amount: int,
         cost_share_target_ref: str = "",
         forced: bool = False,
+        *,
+        allow_attribute_overdraft: bool = False,
     ) -> tuple[Entity, int, Optional[Entity], int]:
         """纯校验并计算共罪拆分；无法整除时**每份向上取整**（见 `_divide_flat`）。
 
         forced=True 跳过足额校验（共罪资格与存活校验保留）：用于裁定为
-        “付不起照扣、正常死亡”的自动代价（2026-10-13 血族血脉）。"""
+        “付不起照扣、正常死亡”的自动代价（2026-10-13 血族血脉）。
+        allow_attribute_overdraft=True（仅 cost_type=属性点）：跳过额度不足校验——
+        全员透支口径下，调用方须已对缺口逐点选扣面板/记负债并另行结算缺口，
+        本校验只负责拆分与资格（B1 三处统一，2026-12-27）。"""
         cost_type = normalize_payment_type(cost_type)
         if cost_type not in set(RESOURCE_TYPES) | {"枯竭", "异变"}:
             raise ValueError(f"{cost_type}不是可支付的数值资源或特殊机制代价")
@@ -376,6 +381,8 @@ class CostPaymentMixin:
             for entity, part in required.values():
                 if forced:
                     continue
+                if allow_attribute_overdraft and cost_type == "属性点":
+                    continue
                 capacity = self._cost_capacity(entity, cost_type)
                 if capacity is not None and part > capacity:
                     raise ValueError(f"{entity.name}无法完整承担{cost_type}{part}（可支付{capacity}）")
@@ -394,6 +401,8 @@ class CostPaymentMixin:
                 continue
             if forced:
                 continue  # 强制代价：足额不足照扣，后续结算自然命零，不在此报错。
+            if allow_attribute_overdraft and cost_type == "属性点":
+                continue  # 全员透支：缺口由调用方逐点选扣面板/记负债，本校验不拒绝。
             capacity = self._cost_capacity(entity, cost_type)
             if capacity is not None and part > capacity:
                 raise ValueError(
@@ -842,6 +851,7 @@ class CostPaymentMixin:
         forced: bool = False,
         nominal_amount: Optional[int] = None,
         trigger_blood_pact: bool = True,
+        allow_attribute_overdraft: bool = False,
     ) -> dict:
         """统一资源／特殊机制支付：名义量记账，抵扣与共罪只改实际承担。
 
@@ -891,7 +901,8 @@ class CostPaymentMixin:
                         cost_share_target_ref=cost_share_target_ref,
                         dragon_heart_use=dragon_heart_use, ctx=ctx,
                         cost_context=cost_context, forced=forced,
-                        trigger_blood_pact=trigger_blood_pact)
+                        trigger_blood_pact=trigger_blood_pact,
+                        allow_attribute_overdraft=allow_attribute_overdraft)
                     payment["nominal_amount"] = nominal
                     if trigger_blood_pact and nominal > 0 and cost_type in RESOURCE_TYPES:
                         payment["blood_pact_effects"] = self._trigger_xueqi_payment(
@@ -1055,6 +1066,7 @@ class CostPaymentMixin:
         cost_context: Optional[EffectContext | dict] = None,
         forced: bool = False,
         trigger_blood_pact: bool = True,
+        allow_attribute_overdraft: bool = False,
     ) -> dict:
         """代价支付的实现体（对外契约见 pay_numeric_cost）。
 
@@ -1130,7 +1142,8 @@ class CostPaymentMixin:
                 "ctx": normalized_ctx.to_dict() if normalized_ctx is not None else None,
             }
         _, owner_amount, ally, ally_amount = self.validate_numeric_cost(
-            payer, cost_type, remaining, cost_share_target_ref, forced=forced)
+            payer, cost_type, remaining, cost_share_target_ref, forced=forced,
+            allow_attribute_overdraft=allow_attribute_overdraft)
         owner_detail = self._apply_numeric_cost_part(payer, cost_type, owner_amount, normalized_ctx)
         ally_detail = (self._apply_numeric_cost_part(ally, cost_type, ally_amount, normalized_ctx)
                        if ally is not None else None)

@@ -962,6 +962,9 @@ class AvailableActionsMixin:
                     "枯竭": calc.get("cost_mana_limit", calc.get("cost", 0)),
                     "法限": calc.get("cost_mana_cap", calc.get("cost", 0)),
                     "异变": calc.get("cost_mutation", calc.get("cost", 0)),
+                    "属性点": calc.get("cost_attribute_points", calc.get("cost", 0) or 0),
+                    "假属性点": calc.get("cost_fake_attribute_points", calc.get("cost", 0) or 0),
+                    "法力": calc.get("cost", 0) or 0,
                 }[ctype]
                 candidate_refs = [""]
                 if self.combat._has_active_blood_pact(actor):
@@ -989,6 +992,18 @@ class AvailableActionsMixin:
             candidates = [e for e in self.combat._combat_entity_refs().values()
                           if e.is_alive and e is not actor]
             legal = min(legal, len(candidates)) if name == "波及" else (legal if len(candidates) >= 2 else 0)
+        if legal == 0:
+            # 全员透支（B1）：属性点池不足以付最小 X 时仍列出 X=1，执行时须以
+            # attribute_point_choices 逐点选扣面板/记负债；列出的上限仍按池口径，
+            # 不因透支放宽（避免 schema 给出永远付不起的巨大 X）。
+            try:
+                probe = DaoWenEngine.resolve(name, 1, y=y, caster=actor,
+                                             **({"_state": self.state} if name == "聚能" else {}),
+                                             **probe_kwargs)
+                if probe.get("cost_type") == "属性点":
+                    legal = 1
+            except Exception:
+                pass
         return legal
 
     def _get_battle_end_actions(self) -> dict:
