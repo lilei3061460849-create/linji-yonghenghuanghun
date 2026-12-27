@@ -162,6 +162,8 @@ def options(refresh: bool = False) -> dict[str, Any]:
         "daowen_groups": _daowen_groups(),
         "daowen_effects": _daowen_effects(),
         "consumables": _consumables(),
+        "terminal_artifacts": sorted(
+            {name for pool in GameEngine.TERMINAL_ARTIFACTS.values() for name, _effect in pool}),
         "max_enemies": MAX_ENEMIES,
         "notes": [
             "演武场只写本进程的临时对局，不修改《规则正文》与任何数据源。",

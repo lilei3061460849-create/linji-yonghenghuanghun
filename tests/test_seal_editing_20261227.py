@@ -187,3 +187,34 @@ def test_delete_seal_motherboard_keeps_manual_card(tmp_path, monkeypatch):
         lab.get_seal_motherboard(seal_id)
     with pytest.raises(ValueError, match="封存母板不存在"):
         lab.save_seal_motherboard(seal_id, {"player": {"name": "x"}})
+
+
+def test_options_include_registered_terminal_artifacts():
+    """E3 前端增删的候选名单必须来自引擎已登记终音法器全表（11 件）。"""
+    from webapp import lab
+
+    names = lab.options()["terminal_artifacts"]
+    assert "猩红尖牙" in names and "体外心脏" in names and "教父左轮" in names
+    assert len(names) == 11
+
+
+def test_edit_terminal_artifacts_add_and_remove(tmp_path, monkeypatch):
+    """终音法器增删：登记名可加可删并写回同一条目；手动卡不动。"""
+    from webapp import lab
+
+    archive, seal_id = _seed_archive(tmp_path, monkeypatch)
+    snap = lab.get_seal_motherboard(seal_id)["snapshot"]
+    assert snap["artifacts_owned"] == []
+
+    snap["artifacts_owned"] = ["体外心脏", "猩红尖牙"]
+    saved = lab.save_seal_motherboard(seal_id, snap)
+    assert saved["snapshot"]["artifacts_owned"] == ["体外心脏", "猩红尖牙"]
+
+    snap2 = lab.get_seal_motherboard(seal_id)["snapshot"]
+    snap2["artifacts_owned"] = ["猩红尖牙"]
+    saved2 = lab.save_seal_motherboard(seal_id, snap2)
+    assert saved2["snapshot"]["artifacts_owned"] == ["猩红尖牙"]
+
+    payload = json.loads(archive.read_text(encoding="utf-8"))
+    assert {e["source"] for e in payload["archives"]} == {"manual", "seal"}
+    assert [c["name"] for c in lab.list_sheets()] == ["手动陪练", "母板主将"]

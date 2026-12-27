@@ -257,8 +257,8 @@
 
     <div class="card" id="sealEditor" hidden>
       <h2><span id="sealEditorTitle">编辑封存母板</span></h2>
-      <div class="hintline">改血限/法限/当前值/属性点、增删道纹与遗物（含耐久）后保存：
-        增删的名字必须是引擎已登记条目；保存直接写回仓库统一档案。终音法器只读展示。</div>
+      <div class="hintline">改血限/法限/当前值/属性点、增删道纹与遗物（含耐久）、增删终音法器后保存：
+        增删的名字必须是引擎已登记条目；保存直接写回仓库统一档案。</div>
       <div id="sealEditorBody"></div>
       <div class="btnbar">
         <button id="saveSealBtn" class="primary">保存母板</button>
@@ -921,9 +921,31 @@ function renderSealEditor(){
   body.append(topRow);
   sealEntitiesOf(snap).forEach(({role, ent}, idx) => body.append(sealEntityEditor(idx, role, ent)));
   if (Array.isArray(snap.relics)) body.append(sealRelicEditor("top", snap.relics));
-  const arts = snap.artifacts_owned || [];
-  body.append(el("div", "meta",
-    `终音法器（只读）：${arts.length ? arts.join("、") : "无"}`));
+  /* 终音法器增删：chips 可删、下拉添加（候选只来自 OPTIONS 已登记名单，
+     后端按 TERMINAL_ARTIFACTS 全表差集校验，E3）。 */
+  const arts = snap.artifacts_owned || (snap.artifacts_owned = []);
+  const artRow = el("div", "seal-row");
+  artRow.append(el("span", null, "终音法器："));
+  if (!arts.length) artRow.append(el("span", "meta", "无"));
+  for (const name of [...arts]){
+    const chip = el("span", "chip on", `${name} ×`);
+    chip.title = "点击删除该终音法器";
+    chip.onclick = () => {
+      const i = arts.indexOf(name);
+      if (i >= 0) arts.splice(i, 1);
+      renderSealEditor();
+    };
+    artRow.append(chip);
+  }
+  const artSel = sealNameSelect("se-art-sel", OPTIONS.terminal_artifacts || []);
+  const artAdd = el("button", "mini", "添加终音法器");
+  artAdd.onclick = () => {
+    const name = artSel.value;
+    if (name && !arts.includes(name)) arts.push(name);
+    renderSealEditor();
+  };
+  artRow.append(artSel, artAdd);
+  body.append(artRow);
 }
 
 function sealInt(id, fallback){
