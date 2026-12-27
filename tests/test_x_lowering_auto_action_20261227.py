@@ -226,3 +226,30 @@ def test_monster_choice_lowers_ganran():
     assert "daowen_skipped" not in result, result
     assert m.mutation_count == mut0 + 4, "怪物路同样降X：异变2×2=4"
     assert "杀伐" not in p.dao_wen and "感染" in p.dao_wen
+
+
+def test_monster_attribute_point_overdraft_with_explicit_choices():
+    """第三节：只有属性点代价可透支、逐点选扣面板或记负债（怪物路同口径）。"""
+    e = _engine("monster_overdraft")
+    m = _monster(e, "施法怪")
+    m.dao_wen.clear()
+    _give(m, "豪夺")
+    m.dao_wen["豪夺"].x_value = 1
+    m.attribute_points = 2  # 豪夺1需5点属性点，缺口3
+    m.fake_attribute_points = 0
+    refs = e.combat._combat_entity_refs()
+
+    # 不给逐点选择 → 付不起跳过、零扣费。
+    skipped = e.combat._resolve_monster_daowen_choice(
+        m, {"name": "豪夺", "target_ref": "player:0"}, refs, set(), {})
+    assert skipped.get("daowen_skipped") == "豪夺", skipped
+    assert m.attribute_points == 2
+
+    # 给出恰好缺口的逐点选择（3点记负债）→ 支付成立、不再被跳过。
+    result = e.combat._resolve_monster_daowen_choice(
+        m, {"name": "豪夺", "target_ref": "player:0",
+            "attribute_point_choices": ["负债", "负债", "负债"]},
+        refs, set(), {})
+    assert "daowen_skipped" not in result, result
+    assert not result.get("error"), result
+    assert m.attribute_points == -3, "先付2点真池，缺口3点记负债"

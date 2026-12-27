@@ -827,8 +827,9 @@ class SpellReactionMixin:
             debt_result = _part_debt or self.check_debt_limit(actor)
             if debt_result:
                 calc["_debt_result"] = debt_result
-        if universal_need > 0:
-            # 通用【属性点】口径已在法术前置里付清，效果层不得再扣一次。
+        if real_need > 0 or fake_need > 0 or universal_need > 0:
+            # 属性点类代价已在本函数付清（通用口径/真假分开口径皆然），
+            # 效果层不得再扣一次（通用分支读此标记，怪物分支同理）。
             calc["_attribute_points_prepaid"] = True
         return None
 

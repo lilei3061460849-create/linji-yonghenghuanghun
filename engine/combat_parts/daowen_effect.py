@@ -2133,7 +2133,7 @@ class DaowenEffectMixin:
                      "target": caster, "tags": {"active_payment"}})
             result["effects"].append({"type": "cost_attribute_points", "spent": payment["actual_paid"],
                                       "payment": payment})
-        if caster.entity_type == "怪物":
+        if caster.entity_type == "怪物" and not attribute_points_prepaid:
             real_cost = int(calc.get("cost_real_attribute_points", 0) or 0)
             fake_cost = int(calc.get("cost_fake_attribute_points", 0) or 0)
             for resource, amount in (("属性点", real_cost), ("假属性点", fake_cost)):
