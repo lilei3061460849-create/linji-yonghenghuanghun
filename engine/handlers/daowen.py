@@ -172,6 +172,18 @@ class DaowenHandlersMixin:
             target_ref = params["target_ref"]
         if is_command and name != "招魂" and target is actor:
             return {"success": False, "error": "听从指令发动道纹必须指定一个非自身目标"}
+        # 第三节：目标不足X时降X（统一口径，支付前）。合法目标数 cap<x →
+        # 按实际数以X发动、按降后X付代价；cap==0 → 降0不发动、零支付。
+        # 已提交的选择列表同步过滤截断；未降X时原校验不变。
+        _x_cap = self.combat._daowen_x_cap(name, actor, target, params)
+        if _x_cap is not None and _x_cap < x:
+            if _x_cap == 0:
+                return {"success": True, "action": "use_daowen", "skipped": True,
+                        "result": {"daowen": name, "x": 0, "skipped": True,
+                                   "note": f"目标不足，{name}X自动降为0；不发动、不支付法力、不消耗出手"}}
+            x = _x_cap
+            params = self.combat._truncate_daowen_selections(
+                dict(params, x=x), name, x, actor, target, refs)
         if name == "共罪":
             # 共罪选 X 个非自身目标（不再固定 2 个）。
             pact_entries = list(params.get("targets") or [])

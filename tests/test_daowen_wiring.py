@@ -121,7 +121,7 @@ def test_boba_spreads_damage_equally_with_random_remainder():
 
 def test_boba_boundary_and_invalid_submissions():
     """边界/错误：X 为负数/非整数非法（X=0 自 2026-08-30 起合法＝拒绝发动）；
-    目标不足X个/重复/数量不符时被拒；波及不作用于自身。"""
+    目标不足X时按第三节降X（2026-12-27，此前为被拒）；波及不作用于自身。"""
     engine = _engine("boba_keys")
     p = engine.state.player
     _give(p, "波及")
@@ -138,13 +138,26 @@ def test_boba_boundary_and_invalid_submissions():
     assert r0b["success"] is False
     assert "X必须≥1" in r0b["error"]
 
-    # 目标数量必须等于 X
+    # 第三节（2026-12-27）：合法目标不足X时X降到实际数并按降后付代价——
+    # 场上仅1个合法目标，波及2自动降为波及1（法力2X=2），不再因不足被拒。
+    mana_before = p.current_mana
     r1 = engine.execute_action("use_daowen", {
         "daowen_name": "波及", "x": 2,
         "targets": [{"target_ref": "enemy:0",  }],
     })
-    assert r1["success"] is False
-    assert "恰好2个目标" in r1.get("error", "")
+    assert r1["success"] is True, r1
+    assert r1["calculation"]["mark_targets"] == 1
+    assert p.current_mana == mana_before - 2
+    assert m.has_status("波及")
+    # 撤回标记（波及再次选中同一目标即解除），恢复下方原流程的前提。
+    opponent_passes(engine)  # 交替出手：敌方跳过后轮回者再获出手权
+    r1b = engine.execute_action("use_daowen", {
+        "daowen_name": "波及", "x": 1,
+        "targets": [{"target_ref": "enemy:0",  }],
+    })
+    assert r1b["success"] is True, r1b
+    assert not m.has_status("波及")
+    opponent_passes(engine)
 
     # 不能标记自身（X=2 档、数量对得上，触发的必须是「非自身」那条校验）
     p_ref = next(ref for ref, e in engine.combat._combat_entity_refs().items() if e is p)

@@ -478,6 +478,20 @@ class MonsterPhaseMixin:
                 return {"monster": monster.name, "daowen_skipped": name,
                         "resolves_as": effective_name, "reason": "目标没有道纹，冰冻X自动降为0"}
 
+        # 第三节：目标不足X时降X（与主动/法术路同一口径，支付前）。
+        # 【波及】自由X已在上方按合法目标数封顶；固定X在此再降一次并同步
+        # 已提交的targets，cap==0 → 跳过本次发动、零支付、不占出手。
+        _x_cap = self._daowen_x_cap(effective_name, monster, target, choice)
+        if _x_cap is not None and _x_cap < effective_x:
+            if _x_cap == 0:
+                return {"monster": monster.name, "daowen_skipped": name,
+                        "resolves_as": effective_name,
+                        "reason": f"目标不足，{effective_name}X自动降为0，不发动、不支付"}
+            effective_x = _x_cap
+            choice = self._truncate_daowen_selections(
+                dict(choice, x=effective_x), effective_name, effective_x,
+                monster, target, refs)
+
         # 【唯一】（2026-11-02 修复1）：准备阶段之后才被锁上时，本次视为发不动
         # （不付代价、不占出手），而不是让计算层抛异常。
         if monster.daowen_locked_by_unique(effective_name):
@@ -586,9 +600,11 @@ class MonsterPhaseMixin:
         if effective_name == "波及":
             # 波及X：选择X个[目标]建立/解除波及效果（持续∞）。
             submitted_targets = choice.get("targets")
-            # DM裁定2026-08-23自适应降X：以prepare快照的wave_effective_x为准。
-            mark_count = int(prepared_option.get("wave_effective_x")
-                             or calc.get("mark_targets", effective_x))
+            # DM裁定2026-08-23自适应降X：以prepare快照的wave_effective_x为准，
+            # 但结算时刻合法目标进一步减少时再按第三节降X后的 effective_x 收口。
+            mark_count = min(int(prepared_option.get("wave_effective_x")
+                                 or calc.get("mark_targets", effective_x)),
+                             int(calc.get("mark_targets", effective_x) or effective_x))
             if not isinstance(submitted_targets, list) or len(submitted_targets) != mark_count:
                 raise ValueError(f"道纹【波及】必须为{mark_count}个目标显式提交targets")
             expected_refs = {

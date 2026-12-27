@@ -345,7 +345,10 @@ class DaowenEffectMixin:
                 outcome=self._execute_single_daowen_step(
                     definition=None,step=ActionStep(daowen=name,target="any"),entry=entry,
                     caster=holder,attacker=None,refs=refs,policy=policy,
-                    _cooldown_permission=inst)
+                    _cooldown_permission=inst,
+                    # 事件型催化（自动触发）的被调用步同样按声明 action_cost 支付；
+                    # 主动施法催化不重复扣（催化本身已付主动出手）。
+                    charge_declared_action_cost=not calc.get("catalysis_choices_required", True))
                 logs.append({"type":"catalysed_daowen","holder":holder.name,
                              "daowen":name,"result":outcome.to_log()})
                 if outcome.status not in (StepStatus.COMPLETED, StepStatus.SHELTERED, StepStatus.SKIPPED):
@@ -988,6 +991,98 @@ class DaowenEffectMixin:
                 "statuses": [status.name for status in selected],
                 "rounds": [status.remaining_rounds for status in selected],
             })
+
+    def _daowen_x_cap(self, name: str, caster: Entity, target, extra=None) -> Optional[int]:
+        """第三节统一降X：返回当前合法目标数上限（实际数），None=不按目标数限X。
+
+        调用方口径：effective_x = min(x, cap)；cap==0 → X降0不发动、零支付；
+        cap<x → 按降后的X重新计算并支付。只覆盖「X=目标种数/个数/层数」
+        的道纹；冰冻/明灭/流动·遗忘各有专用 prepare（先降X再校验选择），
+        催化须完整预选 catalysis_steps（不足是提交契约错误，见 prepare_catalysis），
+        故不在此列。【借尸】的X是持续回合数、【重演】的X是借用数值，
+        两者仅在目标完全不存在（无尸体/无发动史）时降0。
+        """
+        extra = extra or {}
+        sides = self.state.get_all_player_side() + self.state.get_all_enemy_side()
+        if name == "波及":
+            return sum(1 for e in sides if e is not caster and e.is_alive
+                       and self.is_targetable(caster, e))
+        if name == "共罪":
+            return sum(1 for e in sides if e is not caster and e.is_alive
+                       and self.is_targetable(caster, e))
+        if name == "招魂":
+            return len(getattr(self.state, "dead_monsters", []) or [])
+        if name == "借尸":
+            return 0 if not (getattr(self.state, "dead_monsters", []) or []) else None
+        if name == "合体":
+            side = (self.state.get_all_player_side()
+                    if not self.state.on_enemy_side(caster)
+                    else self.state.get_all_enemy_side())
+            return sum(1 for e in side if e is not caster and e.treated_as_creation())
+        if target is None:
+            return None
+        if name == "感染":
+            return sum(1 for n in target.dao_wen if n != "感染")
+        if name == "勾魂":
+            return len(target.dao_wen)
+        if name == "原初":
+            return sum(1 for n in target.dao_wen if n not in caster.dao_wen)
+        if name == "病变":
+            src = str(extra.get("from_kind") or "")
+            return purifiable_cost_layers(target, src) if src else None
+        if name == "净化":
+            return sum(purifiable_cost_layers(target, kind)
+                       for kind in PURIFIABLE_COST_KINDS)
+        if name == "重演":
+            history = [n for n in getattr(target, "daowen_use_history", set())
+                       if n in DaoWenEngine.list_all() and n != "重演"]
+            return 0 if not history else None
+        return None
+
+    def _truncate_daowen_selections(self, extra: dict, name: str, cap: int,
+                                    caster: Entity, target, refs=None) -> dict:
+        """降X后把已提交的选择列表过滤到仍合法者并截断到cap（返回新dict，不改原dict）。
+
+        只在 cap<x 的降X分支调用：未降X时提交形状错误仍按既有校验报错。
+        """
+        out = dict(extra or {})
+        if name == "感染" and target is not None:
+            cand = [n for n in target.dao_wen if n != "感染"]
+            picked = [str(n) for n in (out.get("daowen_names") or []) if str(n) in cand]
+            if picked:
+                out["daowen_names"] = picked[:cap]
+        elif name == "勾魂" and target is not None:
+            cand = list(target.dao_wen)
+            picked = [str(n) for n in (out.get("daowen_names") or []) if str(n) in cand]
+            if picked:
+                out["daowen_names"] = picked[:cap]
+        elif name == "招魂":
+            corpses = list(getattr(self.state, "dead_monsters", []) or [])
+            if isinstance(out.get("revive_character_ids"), list):
+                by_id = {str(getattr(e, "runtime_id", "")) for e in corpses}
+                out["revive_character_ids"] = [
+                    item for item in out["revive_character_ids"]
+                    if str(item) in by_id][:cap]
+            if isinstance(out.get("revive_character_names"), list):
+                by_name = {e.name for e in corpses}
+                out["revive_character_names"] = [
+                    item for item in out["revive_character_names"]
+                    if item in by_name][:cap]
+        elif name in ("波及", "共罪"):
+            entries = out.get("targets")
+            if isinstance(entries, list):
+                refs = refs if refs is not None else self._combat_entity_refs()
+                kept = []
+                for entry in entries:
+                    if not isinstance(entry, dict):
+                        continue
+                    ent = refs.get(entry.get("target_ref"))
+                    # 只过滤已失效（不存在/已死亡）的引用——那是「目标不足」；
+                    # 选自身等明确非法提交保留原样，交给下游校验报错。
+                    if ent is not None and ent.is_alive:
+                        kept.append(entry)
+                out["targets"] = kept[:cap]
+        return out
 
     def prepare_bingdong(self, target: Entity, x: int, choices) -> tuple[int, list[str]]:
         """冰冻支付前校验：X先降至目标实际道纹种数，再校验明确选择。"""
