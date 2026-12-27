@@ -30,9 +30,9 @@ class MonsterLifeMixin:
     def check_monster_difficulty(self, monster: Entity) -> Optional[dict]:
         """检查规则正文列明的怪物困境条件。
 
-        困境只是行为倾向（规则正文·怪物准则：怪物在困境中倾向于发动传送
-        或进化），不是强制行动：返回None表示未陷入困境，返回dict仅标注
-        困境信号供决策方参考；引擎只挂【进化】入口（每场限一次），不挂传送。
+        困境只是行为倾向（规则正文·怪物准则：怪物在困境中倾向于发动进化），
+        不是强制行动：返回None表示未陷入困境，返回dict仅标注困境信号供
+        决策方参考；引擎只挂【进化】入口（每场限一次）。
         """
         if not monster.is_alive:
             return None
@@ -65,7 +65,7 @@ class MonsterLifeMixin:
                 "monster": monster.name,
                 "hp_ratio": round(hp_ratio, 2),
                 "signals": difficulty_signals,
-                "tendency": "怪物在困境中倾向于发动传送或进化（每场限一次；引擎只挂进化，不强制）",
+                "tendency": "怪物在困境中倾向于发动进化（每场限一次；引擎只挂进化，不强制）",
                 "note": "困境信号（生命低于30%/被控制/道纹数值被退化/无法获得回复）任一成立即判定困境"
             }
         
@@ -162,7 +162,7 @@ class MonsterLifeMixin:
         """
         供AI决策（事实源计算）：当前存活、处于困境、且本场未进化过的怪物，
         及其【原初X】可用参数。规则正文·怪物准则·困境：怪物在困境中倾向于
-        发动传送或进化，每场限一次，只挂进化——引擎不强制，AI 自行决定
+        发动进化，每场限一次——引擎不强制，AI 自行决定
         是否调用 declare_evolution 及参数。
         """
         options = []

@@ -1775,7 +1775,7 @@ class DaowenEffectMixin:
             for negate_target, charges in zip(negate_targets, pieces):
                 if not target_effect_allowed(negate_target) or negate_target is None:
                     continue
-                # 【化力X】：支付X点法力获得X²层化力，每层抵消1次0～∞伤害，持续∞；
+                # 【化力X】：支付X点法力获得X层化力，每层抵消1次0～∞伤害，持续∞；
                 # 0伤害照样消耗1层。层数保存在 value，同名叠层；波及多目标按分摊分到层数。
                 applied_charges = int(charges)
                 negate_target.add_status(self._daowen_status(
