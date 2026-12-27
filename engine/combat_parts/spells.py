@@ -717,6 +717,29 @@ class SpellReactionMixin:
         return bool(self.state._relic_active(actor, "缄默面具")
                     and calc.get("cost_type") not in (None, "", "消耗"))
 
+    def _pay_auto_declared_action_cost(self, caster: Entity, declared: int,
+                                       daowen: str) -> Optional[str]:
+        """第三节：自动触发的法术步按道纹声明的 action_cost 支付出手。
+
+        只付声明值（【聚能】2X、【召唤】1……），不付「基础1手」——基础1手
+        是主动施法才付的（api._spell_step_payment），自动步无此项；两者以
+        charge_declared_action_cost 开关互斥，不会重复扣费。含【迟滞】的
+        通用额外成本（action_cost_penalty 每行动+1）。不结算龙息（与怪物
+        阶段口径一致，apply_longxi=False），避免在自动结算中途连锁反应。
+        返回 None=已支付；返回 str=出手不足（调用方跳步，零支付）。
+        """
+        cost = int(declared) + max(0, int(getattr(caster, "action_cost_penalty", 0) or 0))
+        if cost <= 0:
+            return None
+        if self.chenni_round_blocked(caster):
+            return f"{caster.name}的本次回合已被【沉溺】中断，无法支付【{daowen}】的出手代价"
+        budget = self.single_round_action_count(caster)
+        if int(getattr(caster, "actions_used_this_round", 0) or 0) + cost > budget:
+            return (f"{caster.name}出手不足：【{daowen}】声明需{cost}次出手，"
+                    f"本回合仅剩{max(0, budget - int(getattr(caster, 'actions_used_this_round', 0) or 0))}次")
+        caster.actions_used_this_round = int(getattr(caster, "actions_used_this_round", 0) or 0) + cost
+        return None
+
     def pay_daowen_attribute_point_cost(self, actor: Entity, name: str, calc: dict,
                               x: int, attribute_point_choices=None) -> Optional[str]:
         """现役道纹的属性点支付（第三批§6 逐点选择）。
@@ -804,8 +827,9 @@ class SpellReactionMixin:
             debt_result = _part_debt or self.check_debt_limit(actor)
             if debt_result:
                 calc["_debt_result"] = debt_result
-        if universal_need > 0:
-            # 通用【属性点】口径已在法术前置里付清，效果层不得再扣一次。
+        if real_need > 0 or fake_need > 0 or universal_need > 0:
+            # 属性点类代价已在本函数付清（通用口径/真假分开口径皆然），
+            # 效果层不得再扣一次（通用分支读此标记，怪物分支同理）。
             calc["_attribute_points_prepaid"] = True
         return None
 
@@ -938,7 +962,8 @@ class SpellReactionMixin:
                                     policy: Optional[SpellStepPolicy] = None,
                                     step_key: str = "", iteration: int = 0,
                                     selection_sequence: SelectionSequence | None = None,
-                                    _cooldown_permission=None) -> StepResult:
+                                    _cooldown_permission=None,
+                                    charge_declared_action_cost: bool = False) -> StepResult:
         """执行法术中的单步道纹（=一次"发动道纹"），返回 StepResult。
 
         这是唯一的单步结算核心：反应法术 / 道纹前法术 / 全局时点法术 / 瞬发法术
@@ -1088,6 +1113,23 @@ class SpellReactionMixin:
                     target_ref=target_ref, target_name=target.name,
                     detail=skip_reason, iteration=iteration)
 
+        # --- 第三节：目标不足X时降X（统一口径，先于计算与任何支付） ---
+        # 合法目标数 cap<x → 按实际数以X发动并按降后代价支付；cap==0 → 降0
+        # 不发动、零支付跳步。【冰冻】已在上方 prepare 降过（cap口径同为目标
+        # 道纹种数），这里对它 cap 必≥x，不重复处理。
+        _x_cap = self._daowen_x_cap(daowen, caster, target, entry_dict)
+        if _x_cap is not None and _x_cap < x:
+            if _x_cap == 0:
+                return StepResult(
+                    status=StepStatus.SKIPPED, daowen=daowen, x=0,
+                    target_ref=target_ref, target_name=target.name,
+                    reason=InterruptReason.INVALID_X,
+                    detail=f"目标不足，{daowen}X自动降为0，不发动、不支付",
+                    iteration=iteration, step_key=step_key)
+            x = _x_cap
+            entry_dict = self._truncate_daowen_selections(
+                dict(entry_dict, x=x), daowen, x, caster, target, refs)
+
         # --- 道纹计算 ---
         try:
             if daowen in ("重铸", "回炉"):
@@ -1116,6 +1158,19 @@ class SpellReactionMixin:
             early.target_ref = target_ref
             early.iteration = iteration
             return early
+
+        # --- 第三节：自动步按声明 action_cost 支付出手（不足跳步，零支付） ---
+        if charge_declared_action_cost:
+            _declared = int(calc.get("action_cost", 0) or 0)
+            if _declared > 0:
+                _paid_error = self._pay_auto_declared_action_cost(caster, _declared, daowen)
+                if _paid_error:
+                    return StepResult(
+                        status=StepStatus.SKIPPED, daowen=daowen, x=x,
+                        target_ref=target_ref, target_name=target.name,
+                        reason=InterruptReason.ACTION_INSUFFICIENT,
+                        detail=_paid_error, iteration=iteration, step_key=step_key)
+                calc["_auto_action_cost_paid"] = _declared
 
         per_hit_selection = selection_is_per_hit(daowen)
         selection_result = None

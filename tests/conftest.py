@@ -12,7 +12,7 @@ D3（清单 2026-09-16）：《死者之书》默认路径是仓库里的 `死�
    需要读真实档案的用例（如校验自爆警示仍在）请显式传路径。
 
 2. `sealed_candidate_path`（2026-10-09）
-   `data/sealed_candidate.json` 存的是【最终的冠冕】封存候选 = 死斗的
+   `data/character_archive.json` 是统一档案（手动角色卡 + 【最终的冠冕】封存母板），
    守擂擂主。它**跨进程持久化且被 .gitignore 忽略**，谁跑完第 7 场就往里
    写，下一个跑的进程就拿它当对手。同一个 seed 会因上一次运行留下的擂主
    不同而走出完全不同的结局（实测：seed 901 在两种残留状态下分别得到
@@ -39,7 +39,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 DEFAULT_BOOK = ROOT / "死者之书.md"
-DEFAULT_SEALED = ROOT / "data" / "sealed_candidate.json"
+DEFAULT_SEALED = ROOT / "data" / "character_archive.json"
 
 
 @pytest.fixture(autouse=True)
@@ -62,8 +62,8 @@ def _isolate_death_book(tmp_path, monkeypatch):
             kwargs["death_book_path"] = str(sandbox)
 
         sealed = kwargs.get("sealed_candidate_path")
-        if sealed is None or str(sealed) == str(DEFAULT_SEALED) or sealed == "data/sealed_candidate.json":
-            kwargs["sealed_candidate_path"] = str(tmp_path / "sealed_candidate.json")
+        if sealed is None or str(sealed) == str(DEFAULT_SEALED) or sealed == "data/character_archive.json":
+            kwargs["sealed_candidate_path"] = str(tmp_path / "character_archive.json")
 
         original(self, *args, **kwargs)
 

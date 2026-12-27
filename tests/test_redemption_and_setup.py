@@ -241,7 +241,9 @@ def test_jinghua_rejects_unowned_mutation():
         "daowen_name": "净化", "x": 30, "target_ref": "enemy:0",
         "cost_choices": [{"type": "异变"}],   "trigger_spell_choices": {},
     })
-    assert not r["success"]
+    # 第三节统一降X：无可净化层数 → X降0不发动、零支付（success + skipped），不是拒绝。
+    assert r["success"] and r.get("skipped"), r
+    assert player.current_mana == 200, "降0不发动，零支付"
     assert monster.mutation_count == 0
     assert not engine.state.pending_redemption
     assert monster.is_alive

@@ -132,16 +132,14 @@ class Spell:
         }
 
 
-# ---- 37 件原无耐久被动改固定耐久（2026-12-21 用户裁定）----
-# 3/5/7 三档固定耐久：3 耐久 16 件、5 耐久 17 件、7 耐久 4 件，共 37 件。
+# ---- 35 件原无耐久被动改固定耐久（2026-12-21 用户裁定；2026-12-27 删【猩红果实】【苍白之花】两件后为 35 件）----
+# 3/5/7 三档固定耐久：3 耐久 14 件、5 耐久 17 件、7 耐久 4 件，共 35 件。
 # 万钧印（耐久 3）原已有耐久不在本表，但同样禁止手动使用；残韵核心、龙心、
 # 扭曲工具库、翼类等原已有耐久的条目也不在本表。
 PASSIVE_DURABILITY: dict[str, int] = {
-    # 3 耐久（16 件）
+    # 3 耐久（14 件）
     "守夜灯": 3,
     "忘忧香": 3,
-    "苍白之花": 3,
-    "猩红果实": 3,
     "帮派令": 3,
     "防弹插板": 3,
     "炉心坠": 3,
@@ -178,7 +176,7 @@ PASSIVE_DURABILITY: dict[str, int] = {
     "千荆甲": 7,
     "沉重枷锁": 7,
 }
-assert len(PASSIVE_DURABILITY) == 37
+assert len(PASSIVE_DURABILITY) == 35
 
 # 遗物性格（存于 relic.personality，与 tags 无关）：
 # "" ＝初始/出厂/怪物自带/血统自带的普通无性格状态；「猜疑」＝局内新获得的未定型状态。
@@ -1026,9 +1024,10 @@ COST_MARKER_NAMES = frozenset({"生命", "血限", "枯竭", "法限", "异变",
 class StatusEffect:
     """持续效果及其来源道纹的序列位置。
 
-    道纹排序只看 ``daowen_order``（越小越先）；X 值和状态施加/刷新时间
-    不参与排序。旧字段 activation_x/application_sequence 暂保留用于旧调用兼容，
-    但不再是结算顺序依据。没有道纹位置的普通状态保持原有列表顺序。
+    同时结算一律按生效先后（2026-12-27 B6 统一裁定）：排序键只看生效戳
+    ``effect_sequence``（add_status 施加时由实体时钟盖戳，越小越先生效）；
+    X 值、道纹序列位置（``daowen_order``，旧字段仅兼容存档）不参与排序。
+    没有盖戳的状态（旧档/直写）排在已盖戳之后并保持原有列表顺序。
     """
     name: str
     remaining_rounds: int        # 剩余回合（-1=∞；仍只代表本场战斗内的无限）
@@ -1037,8 +1036,8 @@ class StatusEffect:
     polarity: str = EffectPolarity.NEUTRAL.value
     activation_x: Optional[int] = None  # 旧版兼容字段，不参与排序
     application_sequence: int = 0  # 旧版兼容字段，不生成新排序序号
-    daowen_order: Optional[int] = None  # 发动该状态的道纹在持有者序列中的位置，越小越先
-    effect_sequence: int = 0  # 仅相反输出约束覆盖使用，不参与自然窗口排序
+    daowen_order: Optional[int] = None  # 旧兼容字段（道纹序列位置），不再参与排序（B6）
+    effect_sequence: int = 0  # 生效戳：add_status 施加时盖戳，同时结算按它升序（B6 统一）
     effect_data: dict = field(default_factory=dict)  # 明确约束所需快照；非历史状态回滚
     # 选择权持有者（稳定身份而非名字）：【篡改】用它改写目标选择，
     # 【操纵】用它表示「下次选中时由谁决定目标」。两者是同一语义
@@ -1054,13 +1053,14 @@ class StatusEffect:
 
     @property
     def ordering_key(self) -> tuple[int, int]:
-        """道纹位置优先；未知位置的状态稳定地排在已知道纹之后。"""
-        if self.daowen_order is None:
-            return (1, 0)
-        return (0, int(self.daowen_order))
+        """同时结算按生效先后：生效戳小者先；未盖戳排在已盖戳之后（稳定保持列表序）。"""
+        seq = int(getattr(self, "effect_sequence", 0) or 0)
+        if seq > 0:
+            return (0, seq)
+        return (1, 0)
 
     def refresh_order_from(self, other: 'StatusEffect') -> None:
-        """刷新状态来源与道纹序列位置；施加时间和 X 不影响结算顺序。"""
+        """刷新状态来源与生效戳（同名合并保留首次生效戳）；X 与序列位置不影响结算顺序。"""
         self.effect_sequence = getattr(other, "effect_sequence", 0)
         self.effect_data = dict(getattr(other, "effect_data", {}))
         self.daowen_order = other.daowen_order
@@ -1469,9 +1469,9 @@ class Entity:
 
         ★ 2026-11-01 重构2：这是**唯一**的豁免判定入口，`__setattr__` 的封顶
         与 `CombatEngine.clamp_immortal_body` 都读它，避免两处各写一份而漂移。
-        - 当前生命：遗物【猩红果实】（`GameState.hp_overflow_exempt`）或【增殖】
+        - 当前生命：【增殖】的无限血限状态（`GameState.hp_overflow_exempt`）
           的无限血限（`effective_blood_limit` 已是 inf，另在下面兜底）。
-        - 当前法力：遗物【苍白之花】（`CombatEngine.mana_overflow_exempt`）。
+        - 当前法力：【涌潮】的无限法限状态（`CombatEngine.mana_overflow_exempt`）。
         未绑定战斗引擎（模型层/局外/深拷贝）时一律不豁免。
         """
         state = self.__dict__.get("_hp_state_ref")
@@ -1518,7 +1518,7 @@ class Entity:
         if name in {"speed_limit", "current_speed", "attack_count", "attack_power"}:
             raise AttributeError(f"实体字段{name}已退役")
         # ★ 2026-11-01 重构2：属性模型的上限不变量在写入处统一执行。
-        # 当前生命 ≤ 血限（豁免：猩红果实 / 无限血限）；当前法力 ≤ 法限（豁免：苍白之花）。
+        # 当前生命 ≤ 血限（豁免：无限血限状态）；当前法力 ≤ 法限（豁免：无限法限状态）。
         if name in ("blood_limit", "mana_limit"):
             pass      # 写入上限后由下面的 _clamp_current 下压当前值。
         elif (name in ("current_hp", "current_mana")
@@ -1809,7 +1809,7 @@ class Entity:
         受到伤害，返回结算详情。
 
         格挡先在伤害资源层吸收；随后（若由战斗引擎传入）在同一伤害窗口调用
-        ``status_adjuster``，以统一的「发动 X 降序、同 X 施加先后」处理所有
+        ``status_adjuster``，以统一的「生效先后（effect_sequence）」处理所有
         持续状态。adjuster 只要收到一笔仍有效的伤害，就必须自行允许 0 被后续
         状态继续修正。代价不经该持续状态调整区。
 
@@ -2028,7 +2028,7 @@ class Entity:
         为面板重设/连带调整血限类增加（如逆血、不限于此）登记，计入量为 0。
 
         2026-11-01 重构2：删掉 `allow_overflow` 死参数——"能否超过[血限]"
-        已经由 `__setattr__` 统一判定（猩红果实 / 【增殖】的无限血限），
+        已经由 `__setattr__` 统一判定（【增殖】的无限血限），
         本方法只负责写值，不再自带一份上限判断。
         """
         before = self.current_hp
@@ -2049,10 +2049,6 @@ class Entity:
             _cancer_delta *= (2 ** _doublings)
             self._cancer_next_doublings = 0
         self.last_healed_delta = 0 if cancer_excluded else _cancer_delta
-        if (actual > 0 and self.current_hp > self.blood_limit
-                and self._relic_active_named("猩红果实")):
-            # 猩红果实真使当前生命超出[血限]的 commit：扣 1 点被动耐久（查询豁免本身不扣）
-            consume_holder_passive_durability(self, "猩红果实", state=_state_for_entity(self))
         return {
             "heal_amount": amount,
             "actual_heal": actual,
@@ -2264,9 +2260,6 @@ class Entity:
         if gear_triggered and gained_now > 0:
             # 倍速齿轮翻倍真实给法力：commit 扣 1 点耐久
             consume_holder_passive_durability(self, "倍速齿轮", state=p_state)
-        if self.current_mana > self.mana_limit and gained_now > 0 and self._relic_active_named("苍白之花"):
-            # 苍白之花真把当前法力推过[法限]的 commit：扣 1 点被动耐久
-            consume_holder_passive_durability(self, "苍白之花", state=p_state)
         return gained_now
 
     def get_status_effects(self, name: str) -> list[StatusEffect]:
@@ -2321,9 +2314,9 @@ class Entity:
         return expired
     
     def ordered_statuses(self, names: Optional[set[str]] = None) -> list[StatusEffect]:
-        """按来源道纹的序列位置返回状态；未知位置的旧状态稳定保留原列表顺序。
+        """按生效先后（effect_sequence）返回状态；未盖戳的旧状态稳定保留原列表顺序。
 
-        调用者只决定自然时机与候选状态集合，不得用 X 值或施加/刷新时间重排。
+        调用者只决定自然时机与候选状态集合，不得用 X 值或道纹序列位置重排（B6）。
         """
         statuses = (status for status in self.status_effects
                     if names is None or status.name in names)
@@ -2661,20 +2654,15 @@ class GameState:
     
     # 封存候选人（最终的冠冕）
     sealed_candidate: Optional[dict] = None
-    # 死斗规则：通过死斗的角色进入"进阶封存"，封存按阶级分槽存放。
-    # 每个阶级封存槽是一份先来后到的候选队列；该阶级的挑战者依次与队首死斗。
-    # 当前正在进行的死斗所属阶级（1=一阶挑战者/胜者死斗，2=二阶…；0=非死斗）。
+    # 封存按阶级分槽存放：完整通关者连同队伍封存入其副本阶级的槽（仅作档案，
+    # 供日后取用研究；最终死斗已删除，不再有擂主队列战）。
     sealed_candidates: dict = field(default_factory=dict)  # {阶级: [候选快照, ...]}
-    duel_tier: int = 0
-    # 当前死斗中被挑战的擂主原始快照（触发时从队列取出后暂存）：
-    # 挑战者落败（擂主卫冕成功）时须按 规则正文规则放回队首重新封存。
-    duel_defending_snapshot: dict = field(default_factory=dict)
 
     # 阶级推进与无尽模式
-    # unlocked_tier：已解锁的最高副本阶级。开局只能选阶级≤它的副本；通过某阶最终死斗
-    # 后解锁下一阶（持久化在 data/progression.json，跨轮回有效——"胜者进入下一阶级副本"
-    # 落在轮回者血脉上，而不是落在已被封存的单个角色身上）。
-    # endless_mode/endless_cycle：通过五阶死斗后进入无尽模式；cycle 是第几轮无尽，
+    # unlocked_tier：已解锁的最高副本阶级。开局只能选阶级≤它的副本；完整通关某阶副本
+    # （带冠冕脱离）后解锁下一阶（持久化在 data/progression.json，跨轮回有效——"通关者进入
+    # 下一阶级副本"落在轮回者血脉上，而不是落在已被封存的单个角色身上）。
+    # endless_mode/endless_cycle：通过五阶通关后进入无尽模式；cycle 是第几轮无尽，
     # 每轮结束时+1，用于强度递增。
     MAX_TIER = 5  # 阶级推进的终点（五阶·启示录）；再往上就是无尽模式
 
@@ -2725,8 +2713,7 @@ class GameState:
     # 默认 False——正式玩法与既有测试完全不受影响。
     # 【最终的冠冕】世界事件的结算记录（脱离副本时写入；reason/actor/世界回合）。
     dungeon_exit: dict = field(default_factory=dict)
-    # 最终的冠冕/第8场死斗：进行中标记 + 当前该谁出手("player_side"/"opponent_side")
-    in_final_duel: bool = False
+    # 当前该谁出手("player_side"/"opponent_side")
     turn_side: str = ""
     # 先手三项属性完全相同时：首回合随机，之后每回合交换先手方。
     turn_tie_alternating: bool = False
@@ -2869,7 +2856,7 @@ class GameState:
             return {"heal_amount": amount, "actual_heal": 0,
                     "hp_before": entity.current_hp, "hp_after": entity.current_hp,
                     "overheal": 0, "blocked_by": "坏死", "heal_ctx": heal_ctx.to_dict()}
-        # 2026-10-14：【猩红果实】持有者当前生命可超出[血限]，回复不再封顶
+        # 【增殖】无限血限持有者当前生命可超出[血限]，回复不再封顶
         # （溢出量归零，【忘忧香】/【龙血瓶】无溢出可吃——没有溢出，只有实打实的血）。
         # 2026-11-01 重构2：上限判定由 Entity.__setattr__ 统一完成（猩红果实/
         # 无限血限），此处不再传参——`heal` 的 allow_overflow 已删除。
@@ -3226,20 +3213,17 @@ class GameState:
         return grants
 
     def mana_overflow_exempt(self, entity: Entity) -> bool:
-        """当前法力是否允许超出[法限]（唯一豁免：遗物【苍白之花】）。
+        """当前法力是否允许超出[法限]（唯一豁免：道纹【涌潮】的无限法限状态）。
 
         2026-11-01 重构2：这里成为唯一实现，`CombatEngine.mana_overflow_exempt`
         只是转调；`Entity.__setattr__` 的封顶也读同一条判定。
+        2026-12-27：遗物【苍白之花】整件删除，遗物不再豁免；只认【涌潮】状态，
+        对任何持有者生效（敌我同规则）。
         """
         if entity is None:
             return False
-        # 【涌潮】（2026-11-02）：无限法限对任何持有者生效（敌我同规则）。
-        if any(status.name == "无限法限" and not status.is_expired
-               for status in getattr(entity, "status_effects", ()) or ()):
-            return True
-        if entity is not self.player:
-            return False
-        return self._relic_active(entity, "苍白之花")
+        return any(status.name == "无限法限" and not status.is_expired
+                   for status in getattr(entity, "status_effects", ()) or ())
 
     def link_entity(self, entity: Entity) -> None:
         """给实体挂上 state 弱引用，使局外（未绑定战斗引擎）也能读到豁免规则。
@@ -3256,17 +3240,15 @@ class GameState:
             pass
 
     def hp_overflow_exempt(self, entity: Entity) -> bool:
-        """当前生命是否允许超出[血限]（唯一豁免：遗物【猩红果实】）。
+        """当前生命是否允许超出[血限]（唯一豁免：道纹【增殖】的无限血限状态）。
 
-        【猩红果实】重做为纯被动（`物品索引.md`
-        「你的当前生命可以超出[血限]。」），旧效果「战始可选流血10、
-        战终血限+2」移交道纹【增殖】。与【苍白之花】的法力豁免
-        （`CombatEngine.mana_overflow_exempt`）镜像：只豁免玩家本人，
-        被封印时豁免消失。
+        2026-12-27：遗物【猩红果实】整件删除，遗物不再豁免；只认【增殖】状态，
+        对任何持有者生效（敌我同规则），与法力侧【涌潮】豁免镜像。
         """
-        if entity is None or entity is not self.player:
+        if entity is None:
             return False
-        return self._relic_active(entity, "猩红果实")
+        return any(status.name == "无限血限" and not status.is_expired
+                   for status in getattr(entity, "status_effects", ()) or ())
 
     def side_has(self, entity: Entity, name: str) -> bool:
         """该实体所属轮回者是否持有该终音/初拥/龙族项目。朋友/员工不继承。"""
@@ -3392,14 +3374,11 @@ class GameState:
                  "home": entry.get("home") or "enemies"}
                 for entry in getattr(self, "delayed_monster_reentries", [])
             ],
-            "in_final_duel": self.in_final_duel,
             "turn_side": self.turn_side,
             "turn_tie_alternating": self.turn_tie_alternating,
             "turn_round_first": self.turn_round_first,
             "sealed_candidates": self.sealed_candidates,
             "first_embrace_history": list(getattr(self, "first_embrace_history", []) or []),
-            "duel_tier": self.duel_tier,
-            "duel_defending_snapshot": self.duel_defending_snapshot,
             # 阶级推进 / 无尽模式
             "unlocked_tier": self.unlocked_tier,
             "endless_mode": self.endless_mode,

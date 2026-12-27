@@ -1351,81 +1351,12 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
                     "pm": _postmortem(e, cleared, todo), "death_trace": (_death_trace_payload(e, cleared, round_snapshots) if death_trace else None)}
         cleared += 1
 
-        # 第7场战终触发【最终的冠冕】：第一名封存；第二名进入第8场死斗。
-        # 死斗胜利后须领取终音法器（choose_terminal_artifact）才算完整通关并封存。
-        # 2026-10-31：战终不再自动开启死斗（改由冠冕世界事件承载）；本学习器是死斗
-        # 脚手架，显式走旧入口以保留 tier 推进的采样口径。
-        if e.state.current_battle == 7 and "final_crown" not in (ended.get("result") or {}):
-            ended.setdefault("result", {})["final_crown"] = e._trigger_final_crown() or {}
-        crown = ended.get("result", {}).get("final_crown", {})
-        outcome = crown.get("outcome")
-        if outcome == "sealed":
-            # DM裁定（2026-08-22）：第7场封存≠完整轮回——只有打过死斗（PvP）
-            # 才算完成一次完整轮回；封存只是"进队当擂主"，won 只认死斗胜利。
-            return {"cleared": cleared, "won": False, "invalid": False, "final_daowen": list(final_daowen),
-                                "consumable_uses": sum(v for k2, v in getattr(ai, "used", {}).items() if str(k2).startswith("消耗品")),
-                    "duel_fought": False, "sealed": True,
-                    "sealed_name": crown.get("sealed_name")}
-        if outcome == "duel_start" or e.state.in_final_duel:
-            # 第8场死斗：用新的对称PvP驱动（守擂方走玩家侧接口，逐出手交替）。
-            from sim.duel_pvp import run_duel_pvp
-            log_buf = []
-            def _act():
-                if not e.state.player or not e.state.player.is_alive:
-                    return False
-                ai.new_round()
-                try:
-                    ai.take_turn()
-                except Exception:
-                    return False
-                return True
-            dr = run_duel_pvp(e, _act, max_rounds=60, max_steps=400, log=log_buf,
-                              max_wall_seconds=30, ai_cls=ai_cls)
-            duel_won = dr.get("winner") == "challenger"
-            duel_rounds = dr.get("rounds")
-            if dr.get("timeout"):
-                # 卡死守护命中（2026-08-22 批次13教训）：打印证据，便于归因而非无声挂起
-                print(f"    [死斗超时] 回合{dr.get('rounds')} 资源超时，不判胜负｜state字段deepcopy成本(ms): "
-                      f"{dr.get('diag_state_sizes')}", flush=True)
-            opp = next((x.name for x in e.state.enemies
-                        if x.entity_type == "轮回者"), "")  # 守擂擂主名（供PvP经验记录）
-            if not duel_won or not e.state.player or not e.state.player.is_alive:
-                # 打过死斗但落败：轮回不完整（DM裁定2026-08-22），继续只留下 PV数据。
-                out = {"cleared": cleared, "won": False, "invalid": False, "final_daowen": list(final_daowen),
-                                    "consumable_uses": sum(v for k2, v in getattr(ai, "used", {}).items() if str(k2).startswith("消耗品")),
-                       "duel_fought": True, "duel_won": False,
-                       "duel_opponent": opp,
-                       "duel_rounds": duel_rounds,
-                       "pm": _postmortem(e, cleared, todo, killer_hint=opp)}
-                if dr.get("timeout"):
-                    out["duel_timeout"] = True
-                    out["timeout_kind"] = "wall_clock"
-                    out["reason"] = "pvp_timeout"
-                    out.pop("pm", None)  # 资源未完成不是阵亡，不生成虚假的死亡归因。
-                elif dr.get("error"):
-                    out["invalid"] = True
-                    out["reason"] = dr.get("reason", "pvp_engine_error")
-                return out
-            # 死斗胜利：领取终音法器
-            dr = e.execute_action("resolve_final_duel", {"outcome": "victory"})
-            if not dr.get("success"):
-                return {"cleared": cleared, "won": False, "invalid": True,
-                        "reason": f"resolve_final_duel: {dr.get('error')}"}
-            if dr.get("result", {}).get("pending_terminal_choice"):
-                region2 = dr["result"]["pending_terminal_choice"]
-                options = dr["result"].get("options") or []
-                if options:
-                    ca = e.execute_action("choose_terminal_artifact", {"choice": 1})
-                    if not ca.get("success"):
-                        return {"cleared": cleared, "won": False, "invalid": True,
-                                "reason": f"choose_terminal_artifact: {ca.get('error')}"}
-                    # 若选了猩红尖牙会触发初拥之夜，需继续选择
-                    if e.state.pending_first_embrace:
-                        e.execute_action("choose_first_embrace", {"choice": 1})
+        # 第7场战终：本局通关。最终死斗已删除——正式通关走开放世界【最终的冠冕】事件
+        # （带冠冕脱离→领终音→封存）；本学习器不驱动开放世界，跑满 7 场即记完整轮回。
+        if e.state.current_battle == 7:
             return {"cleared": cleared, "won": True, "invalid": False, "final_daowen": list(final_daowen),
-                                "consumable_uses": sum(v for k2, v in getattr(ai, "used", {}).items() if str(k2).startswith("消耗品")),
-                    "duel_fought": True, "duel_won": True, "duel_opponent": opp,
-                    "duel_rounds": duel_rounds, "terminal_artifact": True}
+                    "consumable_uses": sum(v for k2, v in getattr(ai, "used", {}).items() if str(k2).startswith("消耗品")),
+                    "duel_fought": False, "sealed": True}
 
     # 循环走满 7 场却未见冠冕（理论上不应到达）：按裁定同样不算完整轮回。
     return {"cleared": cleared, "won": False, "invalid": False, "final_daowen": list(final_daowen),

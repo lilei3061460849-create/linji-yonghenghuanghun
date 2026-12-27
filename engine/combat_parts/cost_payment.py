@@ -348,11 +348,16 @@ class CostPaymentMixin:
         amount: int,
         cost_share_target_ref: str = "",
         forced: bool = False,
+        *,
+        allow_attribute_overdraft: bool = False,
     ) -> tuple[Entity, int, Optional[Entity], int]:
         """纯校验并计算共罪拆分；无法整除时**每份向上取整**（见 `_divide_flat`）。
 
         forced=True 跳过足额校验（共罪资格与存活校验保留）：用于裁定为
-        “付不起照扣、正常死亡”的自动代价（2026-10-13 血族血脉）。"""
+        “付不起照扣、正常死亡”的自动代价（2026-10-13 血族血脉）。
+        allow_attribute_overdraft=True（仅 cost_type=属性点）：跳过额度不足校验——
+        全员透支口径下，调用方须已对缺口逐点选扣面板/记负债并另行结算缺口，
+        本校验只负责拆分与资格（B1 三处统一，2026-12-27）。"""
         cost_type = normalize_payment_type(cost_type)
         if cost_type not in set(RESOURCE_TYPES) | {"枯竭", "异变"}:
             raise ValueError(f"{cost_type}不是可支付的数值资源或特殊机制代价")
@@ -376,6 +381,8 @@ class CostPaymentMixin:
             for entity, part in required.values():
                 if forced:
                     continue
+                if allow_attribute_overdraft and cost_type == "属性点":
+                    continue
                 capacity = self._cost_capacity(entity, cost_type)
                 if capacity is not None and part > capacity:
                     raise ValueError(f"{entity.name}无法完整承担{cost_type}{part}（可支付{capacity}）")
@@ -394,6 +401,8 @@ class CostPaymentMixin:
                 continue
             if forced:
                 continue  # 强制代价：足额不足照扣，后续结算自然命零，不在此报错。
+            if allow_attribute_overdraft and cost_type == "属性点":
+                continue  # 全员透支：缺口由调用方逐点选扣面板/记负债，本校验不拒绝。
             capacity = self._cost_capacity(entity, cost_type)
             if capacity is not None and part > capacity:
                 raise ValueError(
@@ -577,8 +586,8 @@ class CostPaymentMixin:
         否则迷失不会触发对应的[命零]效果（焦黑发丝/招魂尸体/呼唤）。
 
         subtype 取值：
-          * "collapse" —— 命零结算标识：非怪物迷失命零，或怪物异变【崩溃】命零（J2）；
-          * "lost_death" —— 非怪物迷失但无队友，直接命零；
+          * "collapse" —— 直接死亡结算标识：非怪物迷失直接死亡，或怪物异变【崩溃】直接死亡（J2）；
+          * "lost_death" —— 非怪物迷失但无队友，直接死亡；
           * "lost_transform" —— 非怪物迷失且有队友，异变为怪物（不进死亡管线，
             仅作事件记录）。
         """
@@ -667,7 +676,7 @@ class CostPaymentMixin:
                         "note": f"{entity.name}触发【迷失】，【冥婚契约】令配对另一方承受该次死亡"}
             return {"lost": "death", "entity": entity.name,
                     "note": f"{entity.name}异变达到{entity.MUTATION_COLLAPSE_THRESHOLD}层，"
-                            f"身旁已无可依的同伴，触发【迷失】：直接命零"}
+                            f"身旁已无可依的同伴，触发【迷失】：直接死亡"}
         # 有队友：异变为怪物
         flavor_idx = self.dice.randrange(len(self._LOST_TRANSFORM_FLAVORS))
         flavor = self._LOST_TRANSFORM_FLAVORS[flavor_idx].format(name=entity.name)
@@ -710,7 +719,7 @@ class CostPaymentMixin:
     def _resolve_mutation_collapse(
         self, entity: Entity, parent: Optional[EffectContext | dict] = None,
     ) -> dict:
-        """怪物异变达到阈值后的【崩溃】处理：直接命零（2026-12-24 J2，与人类迷失对称）。
+        """怪物异变达到阈值后的【崩溃】处理：直接死亡（2026-12-24 J2，与人类迷失对称）。
 
         不走变身分支——怪物本就是怪物，异变叠满即崩溃，走统一死亡管线，
         死因 subtype 仍记 "collapse"（死者之书既有分类），source 记「崩溃」。
@@ -729,7 +738,7 @@ class CostPaymentMixin:
                     "note": f"{entity.name}触发【崩溃】，濒死保护使其存活（{outcome}）"}
         return {"collapsed": True, "entity": entity.name,
                 "note": f"{entity.name}异变达到{entity.MUTATION_COLLAPSE_THRESHOLD}层，"
-                        f"触发【崩溃】：直接命零"}
+                        f"触发【崩溃】：直接死亡"}
 
     def _settle_forced_lethal(self, entity: Entity, ctx) -> str:
         """迷失/崩溃等旁路强制致死的统一结算（第2批Q18）。
@@ -751,7 +760,7 @@ class CostPaymentMixin:
         return "death"
 
     def _force_lethal_zero(self, entity: Entity) -> None:
-        """把目标生命强制置 0 并翻 is_alive=False，供迷失命零/崩溃结算前调用。
+        """把目标生命强制置 0 并翻 is_alive=False，供迷失/崩溃直接死亡结算前调用。
 
         _hp_loss_recording 期间不额外触发「失去生命后」反应（与旧内联口径一致）；
         两个 object.__setattr__ 是本文件仅有的两处待迁移直写（审计预算内）。
@@ -842,6 +851,7 @@ class CostPaymentMixin:
         forced: bool = False,
         nominal_amount: Optional[int] = None,
         trigger_blood_pact: bool = True,
+        allow_attribute_overdraft: bool = False,
     ) -> dict:
         """统一资源／特殊机制支付：名义量记账，抵扣与共罪只改实际承担。
 
@@ -891,7 +901,8 @@ class CostPaymentMixin:
                         cost_share_target_ref=cost_share_target_ref,
                         dragon_heart_use=dragon_heart_use, ctx=ctx,
                         cost_context=cost_context, forced=forced,
-                        trigger_blood_pact=trigger_blood_pact)
+                        trigger_blood_pact=trigger_blood_pact,
+                        allow_attribute_overdraft=allow_attribute_overdraft)
                     payment["nominal_amount"] = nominal
                     if trigger_blood_pact and nominal > 0 and cost_type in RESOURCE_TYPES:
                         payment["blood_pact_effects"] = self._trigger_xueqi_payment(
@@ -1055,6 +1066,7 @@ class CostPaymentMixin:
         cost_context: Optional[EffectContext | dict] = None,
         forced: bool = False,
         trigger_blood_pact: bool = True,
+        allow_attribute_overdraft: bool = False,
     ) -> dict:
         """代价支付的实现体（对外契约见 pay_numeric_cost）。
 
@@ -1130,7 +1142,8 @@ class CostPaymentMixin:
                 "ctx": normalized_ctx.to_dict() if normalized_ctx is not None else None,
             }
         _, owner_amount, ally, ally_amount = self.validate_numeric_cost(
-            payer, cost_type, remaining, cost_share_target_ref, forced=forced)
+            payer, cost_type, remaining, cost_share_target_ref, forced=forced,
+            allow_attribute_overdraft=allow_attribute_overdraft)
         owner_detail = self._apply_numeric_cost_part(payer, cost_type, owner_amount, normalized_ctx)
         ally_detail = (self._apply_numeric_cost_part(ally, cost_type, ally_amount, normalized_ctx)
                        if ally is not None else None)

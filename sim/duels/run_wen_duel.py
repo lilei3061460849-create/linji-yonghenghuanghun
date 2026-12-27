@@ -28,7 +28,7 @@ from pathlib import Path
 from engine.api import GameEngine
 from engine.ai_tactics import TacticalAI
 from sim.build_learner import _resolve_monster_turn
-from sim.duel_pvp import run_duel_pvp
+from sim.duel_pvp import run_duel_pvp, stage_sealed_opponent
 from sim.optional_actions import battle_start_relic_choices, round_start_relic_choices
 
 
@@ -242,7 +242,7 @@ def run(seed: int, name: str, slots: str, out_path: str):
         ended = act("battle_end", {}, f"第{battle_no}场战终")
         # 2026-10-31：战终不再自动开启死斗；本脚本显式走旧入口。
         if e.state.current_battle == 7 and "final_crown" not in (ended.get("result") or {}):
-            ended.setdefault("result", {})["final_crown"] = e._trigger_final_crown() or {}
+            stage_sealed_opponent(e)  # 死斗已删：实验室 staging 摆出封存守擂者
         crown = (ended.get("result") or {}).get("final_crown") or {}
         if crown.get("outcome") == "duel_start":
             duel_log = []

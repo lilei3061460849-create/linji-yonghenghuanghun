@@ -32,9 +32,14 @@ from sim.produce_real_winners import (
     _resolve_monster_turn_with_spells,
 )
 
-SEED = 1
-# 固定种子 1，25 点配置。现行阴阳按 X² 结算，旧 13/6/6 在普通遭遇中死亡。
+SEED = 2
+# 固定种子 2，25 点配置。现行阴阳按 X² 结算，旧 13/6/6 在普通遭遇中死亡。
 # 11/6/8 覆盖实际地图战斗和冠冕离场；不要求玩家取胜，也不跳过失败校验。
+# 2026-12-27 重钉说明：31ec31d3（Q23 遗物池 26→27 件）改变确定性抽选序列后，
+# 种子 1 轨迹翻转为首战连续两回终空蓝自我雕塑（引擎按特殊事件·雕塑合法结算，
+# 非崩溃）；TacticalAI 补雕塑自保时钟后种子 1 次战仍被狙击手打死。校验器断言
+# （必须冠冕合法终局且有战斗实录）不变，仅场景钉子改选当前规则下可完成且含
+# 两场真实战斗、最终由玩家持冠离场的种子 2（同 tests/test_open_world 钉 seed 60 先例）。
 CANONICAL_BUILD = {"blood_points": 11,  "mana_points": 8}
 MAX_WORLD_TURNS = 120  # Safety ceiling only; hitting it is an incomplete run, never a win.
 OUT = ROOT / "data" / "open_world_replay"

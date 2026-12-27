@@ -724,6 +724,10 @@ class SpellExecution:
                 step_key=str(index),
                 iteration=iteration,
                 selection_sequence=self.selection_sequence,
+                # 无 before_step = 自动步（反应/全局/事件）：按道纹声明的
+                # action_cost 支付出手、不足跳步（第三节）。主动施法已由
+                # before_step 扣过，不在此重复扣。
+                charge_declared_action_cost=self.before_step is None,
             )
             selection_events = result.selection_results or (
                 [result.selection_result] if result.selection_result is not None else [])

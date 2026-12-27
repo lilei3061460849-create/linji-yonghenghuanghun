@@ -271,20 +271,19 @@ engine.remove_personality(entity)       # 手工清除（幂等）
 
 ## 最终的冠冕（开放地图世界事件）
 
-已实现，详见 README.md 与 AI_EXPERIENCE.md。要点：默认流程是开放地图，冠冕是世界事件而非第8场死斗。
+已实现，详见 README.md 与 AI_EXPERIENCE.md。要点：默认流程是开放地图，最终死斗已删除，冠冕脱离即完整通关。
 数值唯一事实源为 `data/rules/special_events.toml`（`zui_zhong_guanmian` 的 `spawn_world_turns` /
 `hold_world_turns`），`engine/world.py` 的 `CROWN_SPAWN_WORLD_TURNS` / `CROWN_HOLD_WORLD_TURNS`
 由此读取。冠冕在世界回合推进时排期，延迟若干世界回合后在随机可通行非水格刷新；任何存活单位
 踩中即持有，持有者连续存活满持有回合（期间不在遭遇战中）即带冠冕脱离副本，死亡或离场时
 冠冕掉回地图且计时清零。玩家带冠冕脱离＝通关：领终音法器后封存，不产生阶级推进；
 非玩家单位带冠冕脱离＝冠冕被夺，副本关闭，留置玩家困死（`crown_lost`）。`battle_end`
-不再自动触发封存或死斗；旧死斗链（`_trigger_final_crown`、`resolve_final_duel`）仅作显式
-兼容路径保留，普通对局不得调用。
+不会自动触发封存；最终死斗系统已整套删除（无擂主队列、无第8场），通关只走冠冕脱离。
 
 ## 三副本终音法器 / 初拥之夜 / 真龙之心
 
 已实现，详见 README.md 与 AI_EXPERIENCE.md。要点：玩家带冠冕脱离后按`current_region`从`GameEngine.TERMINAL_ARTIFACTS`
-对应列表中选1件（`choose_terminal_artifact`；旧死斗胜利时亦可达），选到"猩红尖牙"会先强制触发初拥之夜
+对应列表中选1件（`choose_terminal_artifact`），选到"猩红尖牙"会先强制触发初拥之夜
 （`GameEngine.FIRST_EMBRACE_OPTIONS`9选1，`choose_first_embrace`）完成后才真正封存；
 "真龙之心"解锁后进入龙族项目系统：`GameEngine.DRAGON_TRAITS` 7 件遗物 + `DRAGON_CONSUMABLE_TRAITS` 的消耗品【烬翼】。2026-10-23 起废除「龙性」货币：玩家实际支付的数值型【代价】自动记入 `state.dragon_cost_points`（只作兑换门槛，不可花用），满 12 点换 1 件。
 
@@ -306,13 +305,12 @@ engine.remove_personality(entity)       # 手工清除（幂等）
 | `cast` | 施法。`kind=daowen`（默认）=发动单个道纹；`kind=spell`=统一自定义施法；带 `flow` = **瞬发法术**：一次出手依次发动多种道纹（只扣1出手，每步都是一次发动道纹，逐步按真实法力结算，中断保留已结算步骤、出手不退，不写入角色法术列表）。见 法术索引.md §5.4 |
 | `use_resonance` | 使用残韵（消耗残韵核心耐久1；类型只决定变化方向） |
 | `attack` | 普通攻击（attacker可指定为已部署[朋友]/[员工]，目标自动限定为对方阵营） |
-| `deploy_employee` | 派遣[员工]出战(出战支援，消耗1出手) |
+| `deploy_employee` | 派遣[员工]出战(出战支援，不消耗轮回者出手) |
 | `dismiss_employee` | 解雇[员工]（自由行动，无代价） |
 | `pay_employee_wage` | 战终对某[员工]的工资做出pay/refuse决策 |
 | `choose_hired_daowen` | 雇佣diy后，从3个发现的转化道纹候选中选择1个 |
-| `resolve_final_duel` | （兼容路径）第8场死斗结算；失败时触发【死者之页】中断，可选带`death_book_entry`作草稿。默认开放地图流程不调用 |
 | `submit_ruling`（死者之页） | 轮回者命零后审核其页：`action=approve/edit/reject`；生平由引擎自动总结（`summarize_life`），玩家只自定义`text`（≤20字），通过或修改后写入`死者之书.md`的「## 死者之页」节 |
-| `choose_terminal_artifact` | 带冠冕脱离后按副本领取终音法器并封存(choice=序号)；旧死斗胜利时亦可达 |
+| `choose_terminal_artifact` | 带冠冕脱离后按副本领取终音法器并封存(choice=序号) |
 | `choose_first_embrace` | 初拥之夜8选1(choice=1~8，1~7限选1次，8可重复)；选项3 发放消耗品【血翼】3/3，不占遗物位 |
 | `define_resource` | 声明一条自定义资源（道纹/遗物/法器/消耗品）；`spec` 或 `specs`，默认就地授予。这是「当场设计」的唯一入口，不占出手 |
 | `activate_resource` | 主动激活自定义法器（默认不占出手；`costs_action=true` 才占） |

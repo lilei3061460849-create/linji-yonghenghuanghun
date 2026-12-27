@@ -168,7 +168,7 @@ def test_remaining_special_events_are_registered_and_debt_rule_is_formula_driven
     """遗留特殊事件全部进入结构化事实源。A7：【逃跑与追击】整条已删。
     第2批§6：还债不再存硬编码阈值字段，上限为 ⌈血限÷6+法限×2⌉ 公式（条文事实源）。"""
     expected = {
-        "死者之页", "还债", "夺书",
+        "走马灯", "还债", "夺书",
         "进化", "最终的冠冕", "救赎", "初拥之夜",
     }
     registered = {entry["name"] for entry in special_events.all()}

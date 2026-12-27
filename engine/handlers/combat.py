@@ -438,22 +438,11 @@ class CombatHandlersMixin:
             for instance in entity.dao_wen.values():
                 if getattr(instance, "cooldown_rounds_remaining", 0) > 0:
                     instance.cooldown_rounds_remaining -= 1
-        # 全局法术【回始】：普通战斗与死斗双方共用同一个回始，因此持有者扫描
-        # 覆盖玩家侧与死斗对手侧；死斗对手视角下这就是其"敌回始"，见下方
-        # _action_prepare_monster_phase/_action_resolve_monster_phase 的普通
-        # 战斗敌回始接线，以及 round_start 本身对死斗对手来说是"己方回始"。
+        # 全局法术【回始】：双方共用同一个回始，持有者扫描覆盖两类 /
+        # _action_prepare_monster_phase/_action_resolve_monster_phase 的敌回始接线。
         result["spell_logs"] = self._resolve_global_trigger_spells_for_action(
             TriggerTiming.ROUND_START.value, params)
         self.state.combat_subphase = CombatSubphase.PLAYER_ACTIONS.value
-        if self.state.in_final_duel and self.state.turn_tie_alternating:
-            if self.state.turn_rounds_started > 0:
-                self.state.turn_round_first = (
-                    "opponent_side" if self.state.turn_round_first == "player_side" else "player_side"
-                )
-            self.state.turn_rounds_started += 1
-            self.state.turn_side = self.state.turn_round_first
-            result["turn_round_first"] = self.state.turn_round_first
-            result["turn_tie_alternating"] = True
         return {"success": True, "action": "回始", "result": result}
 
     @ACTION_REGISTRY.action("round_end", group="combat")
@@ -793,7 +782,7 @@ class CombatHandlersMixin:
             if self.state.attribute_points < 0 and self.state.player:
                 interest = math.ceil(abs(self.state.attribute_points) / 10) * 5
                 self.state.player.blood_limit = max(0, self.state.player.blood_limit - interest)
-                # 2026-10-14：【猩红果实】持有者豁免血限压顶（生命可超血限）。
+                # 【增殖】无限血限持有者豁免血限压顶（生命可超血限）。
                 if not self.state.hp_overflow_exempt(self.state.player):
                     self.state.player.current_hp = min(self.state.player.current_hp, self.state.player.blood_limit)
         red_spring = modifiers.get("red_spring_battle_losses", 0)
@@ -872,9 +861,8 @@ class CombatHandlersMixin:
         }
 
     # ==================== 战终与终局边界 ====================
-    # 现行默认终局是开放地图世界事件【最终的冠冕】（engine/handlers/world.py 按世界回合
-    # 排期、刷新、计时与脱离），与战斗场数无关：本战终不自动触发封存或死斗。
-    # 旧第8场死斗链（_trigger_final_crown / resolve_final_duel）仅作显式兼容路径保留。
+    # 现行终局是开放地图世界事件【最终的冠冕】（engine/handlers/world.py 按世界回合
+    # 排期、刷新、计时与脱离），与战斗场数无关：本战终不自动触发封存。最终死斗已删除。
 
     @ACTION_REGISTRY.action("battle_end", group="combat")
     def _action_battle_end(self, params: dict) -> dict:
@@ -1022,9 +1010,37 @@ class CombatHandlersMixin:
         )
         for entity in all_characters:
             entity.clear_shield()
-            if entity.healed_this_battle > 0 and not getattr(entity, "is_dormant", False):
-                entity.current_hp = (max(1, entity.current_hp - entity.healed_this_battle)
-                                     if entity.is_alive else 0)
+            # 【再生】（2026-12-27）：持续∞的临时回复，战终扣回**实际加上的量，可扣到0**
+            # （与普通局内回复“扣回但保底1”不同）；台账在发动结算时累计。
+            _regen_borrowed = max(0, int(getattr(entity, "_regen_borrowed_total", 0) or 0))
+            entity._regen_borrowed_total = 0
+            # 【慈悲】永久回复部分不参与战终扣回。
+            _cibei_perm = max(0, int(getattr(entity, "_cibei_permanent_total", 0) or 0))
+            entity._cibei_permanent_total = 0
+            if not getattr(entity, "is_dormant", False):
+                if entity.healed_this_battle > 0:
+                    _generic_heal = max(0, int(entity.healed_this_battle)
+                                        - _regen_borrowed - _cibei_perm)
+                    entity.current_hp = (max(1, entity.current_hp - _generic_heal)
+                                         if entity.is_alive else 0)
+                if _regen_borrowed > 0 and entity.is_alive:
+                    entity.current_hp = max(0, entity.current_hp - _regen_borrowed)
+                    if entity.current_hp <= 0:
+                        # 战终已无下回合：扣到0当场按命零收口（不用战斗内“延迟到下回始”）。
+                        self.combat._check_hp_zero_death(entity, bypass_hp_floor=True)
+            # 假属性点加的面板（第三节）：战终撤销台账记下的血限/法限增量，
+            # 上限写入由中央同步等额下压当前值；扣到0即命零（账面归零）。
+            _fake_pb = max(0, int(getattr(entity, "_fake_panel_blood", 0) or 0))
+            _fake_pm = max(0, int(getattr(entity, "_fake_panel_mana", 0) or 0))
+            entity._fake_panel_blood = 0
+            entity._fake_panel_mana = 0
+            if _fake_pb > 0:
+                entity.blood_limit = max(0, int(entity.blood_limit) - _fake_pb)
+            if _fake_pm > 0:
+                entity.mana_limit = max(0, int(entity.mana_limit) - _fake_pm)
+            if (_fake_pb > 0 and entity.is_alive and entity.current_hp <= 0
+                    and not getattr(entity, "is_dormant", False)):
+                self.combat._check_hp_zero_death(entity, bypass_hp_floor=True)
             # 休眠妖怪的怪物死亡恢复是跨战斗保留的唤醒进度，不按普通局内回复扣除。
             entity.healed_this_battle = 0
             # 癌变单次判定量与累计，每场归零。
@@ -1052,6 +1068,13 @@ class CombatHandlersMixin:
             for attr in runtime_counter_attrs:
                 if hasattr(entity, attr):
                     delattr(entity, attr)
+        # 假属性点战终归零（第三节）：池内未花完的假点不带出本场战斗；
+        # 怪物自身假池不在此列（那是敌方资源，不归玩家假池口径）。
+        self.state.fake_attribute_points = 0
+        for _side_entity in (([self.state.player] if self.state.player else [])
+                             + self.state.friends + self.state.employees
+                             + self.state.temp_friends):
+            _side_entity.fake_attribute_points = 0
         # 包括世界地图reserve/遭遇实体；战终后不能再携带本场结转。
         self.combat.clear_action_carry()
         # 面板变化直写不回滚（2026-12-24 E）；法力战终复原至法限保留（公理·资源池）。
@@ -1074,7 +1097,7 @@ class CombatHandlersMixin:
                 self.state.player.blood_limit = self._artifact_base_blood_limit
             finally:
                 self.state.player._limit_sync_suppressed = False
-            # 2026-10-14：【猩红果实】持有者豁免血限压顶（生命可超血限）。
+            # 【增殖】无限血限持有者豁免血限压顶（生命可超血限）。
             if not self.state.hp_overflow_exempt(self.state.player):
                 self.state.player.current_hp = min(self.state.player.current_hp, self.state.player.blood_limit)
             self._artifact_base_blood_limit = 0

@@ -251,30 +251,17 @@ def test_gongzui_targets_must_be_non_self_and_caster_still_adds_a_slot(tmp_path)
     # 自身不再可作为共罪目标（条文改「选择X个非自身目标」）。
     assert result["success"] is False and "非自身角色" in result["error"], result
 
+    # 第三节统一降X：重复引用去重后只有1个合法目标 → X由2降为1成功发动。
     result = engine.execute_action("use_daowen", {
         "daowen_name": "共罪", "x": 2,
         "targets": [
             {"target_ref": "friend:0",  },
-            {"target_ref": "friend:0",  },
-        ],
-    })
-    assert result["success"] is False, result
-
-    result = engine.execute_action("use_daowen", {
-        "daowen_name": "共罪", "x": 2,
-        "targets": [
-            {"target_ref": "friend:0",  },
-        ],
-    })
-    assert result["success"] is False and "恰好2个" in result["error"], result
-
-    result = engine.execute_action("use_daowen", {
-        "daowen_name": "共罪", "x": 1,
-        "targets": [
             {"target_ref": "friend:0",  },
         ],
     })
     assert result["success"] is True, result
+    assert result["calculation"]["x"] == 1, result["calculation"]
+    assert [e.name for e in result["calculation"]["targets"]] == [ally.name]
     # 一个非自身目标 + 发动者追加一份 = 两个支付名额。
     assert combat._blood_pact_group(player) == [ally, player]
     player_status = player.get_status_effects("共罪")[0]

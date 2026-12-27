@@ -17,23 +17,12 @@ from ..enums import InterruptType, normalize_payment_type
 from ..events import TWISTED_TOOL_LIBRARY
 from ..models import DaoWen, DaoWenInstance, debt_limit_of
 from ..yaoguai import BANNER_NAME
-from .duel import handle_activate_duel_relic, handle_resolve_final_duel
-
-
 class EndgameHandlersMixin:
     """宿主类：`GameEngine`。"""
 
-    @ACTION_REGISTRY.action("activate_duel_relic", group="endgame")
-    def _action_activate_duel_relic(self, params: dict) -> dict:
-        return handle_activate_duel_relic(self, params)
-
-    @ACTION_REGISTRY.action("resolve_final_duel", group="endgame")
-    def _action_resolve_final_duel(self, params: dict) -> dict:
-        return handle_resolve_final_duel(self, params)
-
     @ACTION_REGISTRY.action("choose_terminal_artifact", group="endgame")
     def _action_choose_terminal_artifact(self, params: dict) -> dict:
-        """领取死斗胜利后的终音法器；若选择"猩红尖牙"则先触发初拥之夜，之后才真正完整封存"""
+        """领取带冠冕通关后的终音法器；若选择"猩红尖牙"则先触发初拥之夜，之后才真正完整封存"""
         region = self.state.pending_terminal_region
         if not region:
             return {"success": False, "error": "当前没有待领取的终音法器"}
@@ -54,15 +43,15 @@ class EndgameHandlersMixin:
                     "result": {"artifact": name, "effect": effect, "first_embrace_pending": True,
                                "instruction": "已强制触发【初拥之夜】，请调用 choose_first_embrace(choice=1~7) 选择"}}
 
-        seal = self._finalize_victory_seal(advance_tier=self.state.duel_tier or None)
+        seal = self._finalize_victory_seal()
         return {"success": True, "action": "领取终音法器",
                 "result": {"artifact": name, "effect": effect, "seal": seal}}
 
     @ACTION_REGISTRY.action("choose_first_embrace", group="endgame")
     def _action_choose_first_embrace(self, params: dict) -> dict:
         """
-        初拥之夜：7选1。1~6每项限选1次（7「封存血脉」保留触发权），选择后[回复]30%[血限]。
-        猩红尖牙触发的这一次选择完成后，若仍处于死斗胜利流程中，会紧接着完整封存角色。
+        初拥之夜：7选1。1~6每项限选1次（7「封存血脉」保留触发权），除7外每次选择后[回复]30%[血限]。
+        猩红尖牙触发的这一次选择完成后，若有待封存标记，会紧接着完整封存角色。
         """
         if not self.state.pending_first_embrace:
             return {"success": False, "error": "当前没有待处理的初拥之夜"}
@@ -109,12 +98,15 @@ class EndgameHandlersMixin:
         else:
             pass  # 封存血脉：不清空pending_first_embrace，保留触发权
 
-        heal_amount = math.ceil(player.blood_limit * 0.3)
-        heal_detail = self.state.apply_heal(player, heal_amount, ctx={
-            "timing": "pre_battle_event", "source": "初拥之夜", "source_type": "event",
-            "actor": player, "target": player, "mechanic": "heal", "subtype": "first_embrace",
-            "amount": heal_amount, "tags": {"event"},
-        })
+        # 条文口径：除 7（封存血脉）外每次选择后回复 30% 血限；选 7 只保留触发权，不回复。
+        heal_detail = {"actual_heal": 0}
+        if choice != self.FIRST_EMBRACE_RETAIN_CHOICE:
+            heal_amount = math.ceil(player.blood_limit * 0.3)
+            heal_detail = self.state.apply_heal(player, heal_amount, ctx={
+                "timing": "pre_battle_event", "source": "初拥之夜", "source_type": "event",
+                "actor": player, "target": player, "mechanic": "heal", "subtype": "first_embrace",
+                "amount": heal_amount, "tags": {"event"},
+            })
 
         result = {"success": True, "action": "初拥之夜",
                   "result": {"choice": choice, "trait": name, "effect": effect,
@@ -122,7 +114,7 @@ class EndgameHandlersMixin:
 
         if self.state.seal_pending_after_embrace:
             self.state.seal_pending_after_embrace = False
-            result["result"]["seal"] = self._finalize_victory_seal(advance_tier=self.state.duel_tier or None)
+            result["result"]["seal"] = self._finalize_victory_seal()
         return result
 
     # ==================== 初拥之夜：可主动发动的具体能力 ====================

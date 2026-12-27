@@ -28,6 +28,7 @@ from tests.setup_support import finish_initial_daowen
 from engine.api import GameEngine
 from engine import battle_report as BR
 from sim.optional_actions import battle_start_relic_choices, round_start_relic_choices
+from sim.duel_pvp import stage_sealed_opponent
 
 
 from sim.common import best_cultivate_tier, _resolve_monster_turn_smart
@@ -474,8 +475,7 @@ def run_full_handplay_session(seed=42):
         b_end = e.execute_action("battle_end", {})
         assert b_end["success"], b_end
         # 2026-10-31：战终不再自动开启死斗；本手操脚本显式走旧入口。
-        if not e.state.in_final_duel:
-            e._trigger_final_crown()
+        stage_sealed_opponent(e)  # 死斗已删：实验室 staging 摆出封存守擂者
         attribute_points_gained = b_end["result"].get("attribute_points_gained", 0)
         b_lines.append("")
         b_lines.append("[战终]")
@@ -503,7 +503,7 @@ def run_full_handplay_session(seed=42):
     b8_lines.append("")
 
     e.execute_action("battle_start", {"relic_choices": battle_start_relic_choices(e)})
-    assert e.state.in_final_duel, "必须进入最终死斗状态"
+    assert any(x.entity_type == "轮回者" for x in e.state.enemies), "封存守擂者必须已摆出"
     duel_target = e.state.enemies[0]
 
     d_round = 0

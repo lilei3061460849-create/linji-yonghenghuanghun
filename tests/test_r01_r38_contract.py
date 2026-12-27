@@ -433,14 +433,16 @@ def test_r18_r24_normal_named_event_item_and_explicit_tool_discovery(tmp_path):
     engine.event_pool.current = "血肉温室"
     result = engine.execute_action("resolve_event", {"event": "血肉温室", "option_id": 1})
     assert result["success"]
-    assert [r.name for r in engine.state.relics] == ["猩红果实"]
+    # 2026-12-27：血肉温室采摘两项（猩红果实/苍白之花）删除，选项1改为收集活性养分。
+    assert engine.state.relics == []
+    assert [c.name for c in engine.state.consumables] == ["活性土壤"]
     assert len(engine.state.pending_item_choices) == 3
     available = engine.get_available_actions()
     assert available["phase"] == "遗物发现待选"
     assert len(available["actions"]) == 3
     choice = engine.state.pending_item_choices[1]
     assert engine.execute_action("choose_discovered_item", {"item_name": choice})["success"]
-    assert [c.name for c in engine.state.consumables] == [choice]
+    assert [c.name for c in engine.state.consumables] == ["活性土壤", choice]
 
 
 def test_r18_r24_boundary_payment_and_random_source(tmp_path):
@@ -550,33 +552,29 @@ def test_r32_r38_burn_uses_only_current_resources(tmp_path):
 
 
 def test_r32_r38_boundary_complete_tie_alternates_round_first(tmp_path):
+    """先手三项完全相同时随机首手并逐回合交替（通用规则，不再依赖死斗触发）。"""
     engine = _engine(tmp_path, seed=11)
     player = Entity("挑战者", "轮回者", blood_limit=60, current_hp=60,
                     mana_limit=10, current_mana=10)
+    enemy = Entity("同档对手", "轮回者", blood_limit=60, current_hp=60,
+                   mana_limit=10, current_mana=10)
     engine.state.player = player
+    engine.state.enemies = [enemy]
     engine.state.current_region = "罪孽都市"
-    snapshot = engine._serialize_full_character()
-    snapshot["player"]["name"] = "守擂者"
-    with open(engine.sealed_candidate_path, "w", encoding="utf-8") as fh:
-        json.dump(snapshot, fh, ensure_ascii=False)
-    result = engine._trigger_final_crown()
-    assert result["outcome"] == "duel_start"
-    assert result["complete_tie_alternating"] is True
-    assert result["first_mover"] in ("player_side", "opponent_side")
-    first = engine.state.turn_round_first
+    engine.state.phase = "in_combat"
+    engine.state.combat_subphase = "await_round_start"
     assert begin_round(engine, relic_choices={}, priority=None)["success"]
-    assert engine.state.turn_side == first
+    first = engine.state.turn_side
+    assert first in ("player_side", "opponent_side")
     engine.state.combat_subphase = "await_round_end"  # 边界测试跳过双方出手，仅验证完全平局首手轮换
     engine.execute_action("round_end", {})
     assert begin_round(engine, relic_choices={}, priority=None)["success"]
     assert engine.state.turn_side != first
 
-
 def test_r32_r38_illegal_non_tie_does_not_enable_tie_rotation_and_remainder_continues(tmp_path):
     engine = _engine(tmp_path)
     player, opponent = _controlled_combat(engine)
     opponent.entity_type = "轮回者"
-    engine.state.in_final_duel = True
     engine.state.turn_tie_alternating = False
     engine.state.turn_side = "player_side"
     player.actions_used_this_round = 0

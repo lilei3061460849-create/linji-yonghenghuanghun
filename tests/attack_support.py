@@ -144,7 +144,7 @@ def resolve_yinyang(engine, attacker_name=None, target_selections=None, *,
     支付 X 点法力。arm=True 时先把施法者法力补到够付 X。
     返回 use_daowen 的结果。
     """
-    if engine.state.in_final_duel and engine.state.combat_subphase == "await_round_start":
+    if engine.state.combat_subphase == "await_round_start":
         started = engine.execute_action("round_start", {"relic_choices": {}})
         if not started.get("success"):
             return started

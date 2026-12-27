@@ -429,7 +429,7 @@ def play_and_record(region: str, seed: int, battles: int = 7):
                 lines.append("")
                 lines.append(f"### 【最终的冠冕】触发前 · 当前生命 {hp_now}")
                 if engine.state.current_battle == 7 and "final_crown" not in (be.get("result") or {}):
-                    be.setdefault("result", {})["final_crown"] = engine._trigger_final_crown() or {}
+                    be.setdefault("result", {})["final_crown"] = {}
                 crown = be["result"].get("final_crown")
                 if crown:
                     lines.append(f"结算：{crown}")

@@ -29,12 +29,12 @@ BRANCH_BUDGET_BY_FILE = {
     "engine/ai_tactics.py": 10,
     "engine/api.py": 9,
     "engine/combat_parts/cost_payment.py": 0,
-    "engine/combat_parts/daowen_effect.py": 77,
+    "engine/combat_parts/daowen_effect.py": 92,  # 第三节统一降X表（_daowen_x_cap 按道纹名枚举目标数上限）复核后上调
     "engine/combat_parts/monster_phase.py": 30,
     "engine/combat_parts/spells.py": 8,
     "engine/events.py": 1,
     "engine/gamedata.py": 2,
-    "engine/handlers/available_actions.py": 25,
+    "engine/handlers/available_actions.py": 26,  # B1 全员透支：_max_legal_daowen_x 探针重构新增「聚能」条件展开1处，复核后上调
     "engine/handlers/combat.py": 1,
     "engine/handlers/daowen.py": 40,
     "engine/handlers/endgame.py": 2,

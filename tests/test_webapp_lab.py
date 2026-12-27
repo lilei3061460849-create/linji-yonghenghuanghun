@@ -195,7 +195,8 @@ def test_duel_character_vs_character_builds_a_real_rival(roster_file):
     assert (rival.blood_limit, rival.mana_limit) == (120, 6)
     assert (rival.current_hp, rival.current_mana) == (120, 6)
     assert {"庇护", "操纵"} <= set(rival.dao_wen)
-    assert rival.resonance_core == 1
+    # E7：残韵核心开局即满耐久 3/3（RESONANCE_CORE_MAX_USES），旧预期 1 是漂移值。
+    assert rival.resonance_core == 3
     assert _game_relic_names(rival.relics) == ["缓厄沙漏"]
     assert [item.name for item in rival.consumables] == ["定命丸"]
 

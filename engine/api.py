@@ -82,10 +82,6 @@ from .handlers.economy import (
     handle_repay_debt_employee,
     handle_pay_employee_wage,
 )
-from .handlers.duel import (
-    handle_activate_duel_relic,
-    handle_resolve_final_duel,
-)
 from .handlers.available_actions import AvailableActionsMixin
 from .handlers.combat import CombatHandlersMixin
 from .handlers.companions import CompanionHandlersMixin
@@ -124,15 +120,17 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     """
 
     def __init__(self, db_path: str = "data/dm_rulings.db", save_dir: str = "data/saves", autosave: bool = True,
-                 rng_seed: Optional[int] = None, sealed_candidate_path: str = "data/sealed_candidate.json",
+                 rng_seed: Optional[int] = None, sealed_candidate_path: str = "data/character_archive.json",
                  death_book_path: str = "死者之书.md"):
         """
         rng_seed: 引擎自身随机源的种子。默认为None（真实随机，用于实际游戏）；
         测试/回归场景可传入固定整数，使全程随机结果可复现。
-        sealed_candidate_path: "最终的冠冕"封存候选人的持久化文件路径。必须在不同GameEngine
-        实例/不同轮回者playthrough之间共享同一路径，候选人数据才能被下一位到达者读取。
-        同一个文件同时承载阶级进度（`progression` 段，见 _load_progression）：
+        sealed_candidate_path: 统一档案文件路径（手动角色卡 + "最终的冠冕"封存母板同住一份，
+        条目带 source 标签，见 _archive_entries）。必须在不同GameEngine实例/不同轮回者
+        playthrough之间共享同一路径，候选人数据才能被下一位到达者读取。阶级进度另存
+        同目录兄弟文件 progression.json（与母板解耦，见 _load_progression）：
         跨轮回、按引擎实例隔离，测试传 tmp 路径即可，不会污染生产文件。
+        旧封存文件（{"candidates": …} 格式）在同一路径上仍可读，写回时自动迁移。
         """
         self.state = GameState()
         self.dice = DiceEngine(seed=rng_seed)
@@ -628,6 +626,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 and action_type not in {"resolve_event", "choose_discovered_relic", "choose_discovered_item"}):
             return {"success": False,
                     "error": f"事件【{self.event_pool.current}】尚未结算，不能执行其它行动"}
+        # 第三节：假属性点随时加面板，不占出手，局外/战斗中均可（连战斗子阶段
+        # 也不限制）；只受开局前无角色这一条自然约束（handler 内报错）。
+        if action_type == "redeem_fake_attribute_points" and phase in ("pre_battle", "in_combat"):
+            return None
         if action_type.startswith("setup_") and phase != "setup":
             return {"success": False, "error": f"【{action_type}】只能在开局阶段执行"}
         if action_type.startswith("world_") and phase != "pre_battle":
@@ -681,7 +683,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 "define_spell", "undefine_spell",
                 # 协力施法：发起/填入/发动都是行动阶段的施法类操作。
                 "declare_spell", "fill_spell", "release_spell", "cancel_spell",
-                "lianxin_in_battle", "declare_evolution", "activate_duel_relic",
+                "lianxin_in_battle", "declare_evolution",
                 "activate_resource",
                 "use_black_card", "use_crime_vault", "fire_godfather_revolver",
                 "select_shared_dragon_heart", "declare_fuyuebei_toll",
@@ -696,8 +698,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 required = CombatSubphase.AWAIT_ROUND_START.value
             if action_type in ("use_black_card", "select_shared_dragon_heart",
                                "use_crime_vault"):
-                required = CombatSubphase.AWAIT_ROUND_START.value
-            if action_type == "activate_duel_relic" and self.state.in_final_duel:
                 required = CombatSubphase.AWAIT_ROUND_START.value
             if required and subphase != required:
                 return {"success": False,
@@ -1454,7 +1454,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     SPELL_REGISTRY = CombatEngine.BUILTIN_SPELL_DAOWEN
     # 教父左轮：每场弹药数（[战始]回满＝把本场使用次数清零，见 _action_fire_godfather_revolver）
     GODFATHER_REVOLVER_AMMO = 6
-    # 三副本终音法器（死斗胜利后按current_region发放，见resolve_final_duel/choose_terminal_artifact）
+    # 三副本终音法器（带冠冕通关后按current_region发放，见 choose_terminal_artifact）
     TERMINAL_ARTIFACTS = {
         "扭曲都市": [
             ("体外心脏", "[战始]，自身[血限]与当前生命临时翻倍"),
@@ -1859,7 +1859,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "result": {"name": name, "blood_limit": blood_limit,
                        "is_deployed": False,
                        "discovered_daowen_choices": discovered,
-                       "note": "已加入员工名单，默认待命不占场；战斗中需调用 deploy_employee 消耗1出手派遣出战后才会参战与计入战终工资结算。"
+                       "note": "已加入员工名单，默认待命不占场；战斗中调用 deploy_employee 派遣出战（不消耗轮回者出手）后才会参战与计入战终工资结算。"
                                 "请从 discovered_daowen_choices 中调用 choose_hired_daowen(name, daowen) 选择1种通用道纹"},
         }
 
@@ -2031,7 +2031,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             self.state.is_blacklisted = True
 
     # ==================== 出手预算校验 ====================
-    # 覆盖：attack/use_daowen/deploy_employee 消耗出手；
+    # 覆盖：attack/use_daowen 等主动行动消耗出手（deploy_employee 不消耗轮回者出手，第四节）；
     # 2026-12-07 用户裁定：旧的「逃跑」行动入口删除，脱离战斗统一走【逃离】道纹，
     # 与其它道纹同口径消耗 1 次出手（支付法力X）、不再另设公式价。
     # use_relic(原消耗品/可用遗物，明确不消耗出手)、use_resonance(可任意时刻插队)不受此约束。
@@ -2067,10 +2067,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         return self._consume_action_budget(
             entity, count, action_label=action_label, action_type=action_type)
 
-    # ==================== 最终死斗·交替出手校验 ====================
+    # ==================== 交替出手校验 ====================
 
     def _check_turn_side_or_error(self, actor: "Entity") -> Optional[dict]:
-        """死斗中(state.in_final_duel)，出手方必须与state.turn_side一致，否则拒绝；非死斗时直接放行"""
+        """交替出手：出手方必须与 state.turn_side 一致，否则拒绝"""
         if self.state.phase != GamePhase.IN_COMBAT.value:
             return None
         if not self.state.turn_side:
@@ -2080,8 +2080,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             return {"success": False,
                     "error": f"{actor.name}所在阵营已结束本回合，不能再开始新的主动行动"}
         if actor_side != self.state.turn_side:
-            scope = ("施法空档" if self.combat._spell_stack else
-                     "死斗交替出手" if self.state.in_final_duel else "交替出手")
+            scope = "施法空档" if self.combat._spell_stack else "交替出手"
             return {"success": False,
                     "error": f"{scope}：当前轮到{self.state.turn_side}，{actor.name}({actor_side})不能行动"}
         return None
@@ -2100,8 +2099,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     def _settle_side_turn_end_spells(self, capacity_before: dict[str, bool],
                                      params: dict) -> dict[str, list]:
         """在一方真正失去本世界时间的行动能力后结算回终触发。"""
-        if self.state.in_final_duel:
-            return {}
         logs = {}
         for side, trigger in (("player_side", TriggerTiming.SELF_TURN_END.value),
                               ("opponent_side", TriggerTiming.ENEMY_ROUND_END.value)):
@@ -2580,6 +2577,84 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 "result": {"target": target_entity.name,
                            "gained": {"blood": blood_gain, "mana": mana_gain},
                            "attribute_points": self.state.attribute_points,
+                           "blood_limit": target_entity.blood_limit,
+                           "mana_limit": target_entity.mana_limit}}
+
+    def _redeem_target_entity(self, target: str):
+        """兑换目标解析：轮回者本人，或存活的朋友/员工/临时朋友。"""
+        player = self.state.player
+        if player is None:
+            return None
+        if target in ("", "player", player.name, player.runtime_id):
+            return player
+        return next((entity for group in
+                     (self.state.friends, self.state.employees, self.state.temp_friends)
+                     for entity in group
+                     if entity.is_alive and target in (entity.name, entity.runtime_id)), None)
+
+    def _redeem_fake_attribute_points(self, allocations: dict, target: str = "player") -> dict:
+        """把假属性点加到面板（第三节）：随时可为，不占出手。
+
+        与真属性点兑换同价（1点=6血限、2点=1法限），但只扣假属性点池、
+        不补满当前法力（上限写入由中央同步等额抬高当前值）。本次加上的
+        血限/法限记入实体台账（_fake_panel_blood/_fake_panel_mana），
+        战终统一撤销：上限同步下压当前值，扣到0即命零；未花完的假
+        属性点池战终归零。
+        """
+        player = self.state.player
+        if player is None:
+            return {"success": False, "error": "尚未分配初始属性"}
+        target_entity = self._redeem_target_entity(target)
+        if target_entity is None:
+            return {"success": False, "error": f"属性点目标【{target}】不存在或已离场"}
+        retired_fields = {"speed_points", "speed_limit", "current_speed",
+                          "attack_count", "attack_power"}
+        supplied_retired = sorted(retired_fields.intersection(allocations))
+        if supplied_retired:
+            return {"success": False,
+                    "error": f"已退役的兑换属性字段不接受：{', '.join(supplied_retired)}"}
+        vals = {}
+        for key in ("blood_points", "mana_points"):
+            v = allocations.get(key, 0)
+            if not isinstance(v, int) or isinstance(v, bool) or v < 0:
+                return {"success": False, "error": f"{key} 必须是非负整数"}
+            vals[key] = v
+        need = sum(vals.values())
+        if target_entity is player:
+            pool = int(self.state.fake_attribute_points or 0)
+        else:
+            pool = int(getattr(target_entity, "fake_attribute_points", 0) or 0)
+        if need == 0:
+            return {"success": True, "action": "兑换假属性点",
+                    "result": {"gained": {"blood": 0, "mana": 0},
+                               "fake_attribute_points": pool}}
+        if need > pool:
+            return {"success": False,
+                    "error": f"假属性点不足：需要{need}，池内{pool}"}
+        if vals["mana_points"] % 2:
+            return {"success": False,
+                    "error": "法限按2假属性点一档计价，兑换点数必须是偶数",
+                    "instruction": "血限按1假属性点=6血限兑换，不必偶数"}
+        blood_gain = vals["blood_points"] * 6
+        mana_gain = vals["mana_points"] // 2
+        if target_entity is player:
+            self.state.fake_attribute_points -= need
+            pool_after = int(self.state.fake_attribute_points or 0)
+        else:
+            target_entity.fake_attribute_points = pool - need
+            pool_after = target_entity.fake_attribute_points
+        if blood_gain:
+            target_entity.blood_limit += blood_gain
+            target_entity._fake_panel_blood = (
+                int(getattr(target_entity, "_fake_panel_blood", 0) or 0) + blood_gain)
+        if mana_gain:
+            target_entity.mana_limit += mana_gain
+            target_entity._fake_panel_mana = (
+                int(getattr(target_entity, "_fake_panel_mana", 0) or 0) + mana_gain)
+        return {"success": True, "action": "兑换假属性点",
+                "result": {"target": target_entity.name,
+                           "gained": {"blood": blood_gain, "mana": mana_gain},
+                           "fake_attribute_points": pool_after,
                            "blood_limit": target_entity.blood_limit,
                            "mana_limit": target_entity.mana_limit}}
 
@@ -3837,12 +3912,14 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             _uniquify(self._deserialize_entity_full(e))
         return side
 
-    def _duel_priority_key(self, e: Entity) -> tuple:
-        """先手顺序：法限→血限→当前生命，数值越大越先手"""
-        return (e.mana_limit, e.blood_limit, e.current_hp)
+    def _progression_path(self) -> str:
+        """阶级进度兄弟文件路径（与统一档案同目录的 progression.json，E4 解耦）。"""
+        path = self.sealed_candidate_path or "data/character_archive.json"
+        directory = os.path.dirname(path)
+        return os.path.join(directory, "progression.json") if directory else "progression.json"
 
-    def _read_seal_payload(self) -> dict:
-        """封存槽文件的原始 payload（{"candidates": …, "progression": …}）；缺失/坏文件→空。"""
+    def _read_archive_payload(self) -> dict:
+        """统一档案文件的原始 payload；缺失/坏文件→空 dict。"""
         path = self.sealed_candidate_path
         if not path or not os.path.exists(path):
             return {}
@@ -3852,6 +3929,67 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         except (ValueError, OSError):
             return {}
         return data if isinstance(data, dict) else {}
+
+    def _archive_entries(self) -> list[dict]:
+        """统一档案条目 [{id, source, tier?, card?/snapshot?}]（手动卡 source="manual"、
+        封存母板 source="seal"）。旧封存文件（{"candidates": {tier: [快照]}} 或单候选
+        {"player": …}）现场合成 seal 条目（id 暂空，写回时补发），保证旧档读入不丢。"""
+        data = self._read_archive_payload()
+        entries = data.get("archives")
+        if isinstance(entries, list):
+            return [e for e in entries if isinstance(e, dict)
+                    and e.get("source") in ("manual", "seal")]
+        out: list[dict] = []
+        candidates = data.get("candidates")
+        if isinstance(candidates, dict):
+            for tier_str, queue in candidates.items():
+                try:
+                    tier = int(tier_str)
+                except (TypeError, ValueError):
+                    continue
+                for snap in queue or []:
+                    if isinstance(snap, dict):
+                        out.append({"id": "", "source": "seal", "tier": tier, "snapshot": snap})
+        elif isinstance(data.get("player"), dict):
+            out.append({"id": "", "source": "seal", "tier": 1, "snapshot": data})
+        return out
+
+    def _read_progression_payload(self) -> dict:
+        """阶级进度读取：兄弟 progression.json 优先；缺失时回落旧封存文件内联
+        `progression` 段（兼容旧档与旧测试夹具）。"""
+        ppath = self._progression_path()
+        if ppath and os.path.exists(ppath):
+            try:
+                with open(ppath, encoding="utf-8") as f:
+                    data = json.load(f)
+            except (ValueError, OSError):
+                data = None
+            if isinstance(data, dict):
+                prog = data.get("progression", data)
+                return prog if isinstance(prog, dict) else {}
+            return {}
+        prog = self._read_archive_payload().get("progression")
+        return prog if isinstance(prog, dict) else {}
+
+    def _read_seal_payload(self) -> dict:
+        """封存槽合成视图（{"candidates": {tier: [快照]}（str 键）, "progression": …}）。
+
+        数据源是统一档案的 seal 条目 + 兄弟进度文件；形状保持旧封存文件口径，
+        既有调用方（_load_seal_slots/_load_progression）无需改动。"""
+        candidates: dict = {}
+        for entry in self._archive_entries():
+            if entry.get("source") != "seal":
+                continue
+            snap = entry.get("snapshot")
+            if isinstance(snap, dict):
+                candidates.setdefault(int(entry.get("tier") or 1), []).append(snap)
+        payload: dict = {}
+        if candidates:
+            payload["candidates"] = {str(t): q for t, q in sorted(candidates.items())}
+        progression = self._read_progression_payload()
+        if progression:
+            payload["progression"] = progression
+        return payload
 
     def _progression_payload(self) -> dict:
         """跨轮回进度的落盘内容。
@@ -3870,22 +4008,57 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 "endless_mode": bool(self.state.endless_mode),
                 "endless_cycle": int(self.state.endless_cycle)}
 
-    def _write_seal_payload(self, candidates: dict, progression: dict) -> None:
-        """写回封存槽与进度；两者皆空时删除文件（旧「无候选即删文件」语义不变）。"""
+    def _write_archive_entries(self, entries: list[dict]) -> None:
+        """把统一档案条目写回 sealed_candidate_path；条目全空时删除文件。
+        顶层兼容键（death_book_wisdom，仅旧档 init 读取用）原样保留。"""
         path = self.sealed_candidate_path
-        payload: dict = {}
-        non_empty_candidates = {str(t): q for t, q in sorted(candidates.items()) if q}
-        if non_empty_candidates:
-            payload["candidates"] = non_empty_candidates
-        if progression:
-            payload["progression"] = progression
-        if not payload:
+        if not path:
+            return
+        if not entries:
             if os.path.exists(path):
                 os.remove(path)
             return
+        payload: dict = {"version": 1, "archives": entries}
+        raw = self._read_archive_payload()
+        if raw.get("death_book_wisdom"):
+            payload["death_book_wisdom"] = raw["death_book_wisdom"]
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, indent=2)
+
+    def _write_progression_payload(self, progression: dict) -> None:
+        """把阶级进度写到兄弟 progression.json；payload 为空时删除兄弟文件。
+        与封存母板解耦：删/编母板绝不回写进度（E4）。"""
+        ppath = self._progression_path()
+        if not progression:
+            if ppath and os.path.exists(ppath):
+                os.remove(ppath)
+            return
+        os.makedirs(os.path.dirname(ppath) or ".", exist_ok=True)
+        with open(ppath, "w", encoding="utf-8") as f:
+            json.dump({"progression": progression}, f, ensure_ascii=False, indent=2)
+
+    def _write_seal_payload(self, candidates: dict, progression: dict) -> None:
+        """写回封存母板（统一档案 seal 条目，manual 条目与顶层键保留；母板 id 按
+        (阶级, 位置) 复用现存 id 保持稳定）+ 兄弟进度文件。档案无任何条目且进度
+        为空时删除档案文件（旧「无候选即删文件」语义在统一档案下等价）。"""
+        import uuid as _uuid
+        existing = self._archive_entries()
+        manual = [e for e in existing if e.get("source") == "manual"]
+        old_ids: dict[int, list[str]] = {}
+        for entry in existing:
+            if entry.get("source") == "seal":
+                old_ids.setdefault(int(entry.get("tier") or 1), []).append(str(entry.get("id") or ""))
+        seals: list[dict] = []
+        for tier in sorted(candidates):
+            ids = old_ids.get(int(tier), [])
+            for index, snap in enumerate(candidates.get(tier) or []):
+                if not isinstance(snap, dict):
+                    continue
+                aid = ids[index] if index < len(ids) and ids[index] else _uuid.uuid4().hex[:12]
+                seals.append({"id": aid, "source": "seal", "tier": int(tier), "snapshot": snap})
+        self._write_archive_entries(manual + seals)
+        self._write_progression_payload(progression)
 
     def _load_seal_slots(self) -> dict:
         """读取阶级封存槽文件 {阶级: [候选快照, ...]}（先来后到队列）。
@@ -3907,15 +4080,46 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         return slots
 
     def _save_seal_slots(self, slots: dict) -> None:
-        """写回阶级封存槽文件；空阶级槽不落盘；全部槽为空时删除文件（跨轮回进度随后落盘）。"""
+        """写回阶级封存母板到统一档案（空阶级槽不落盘；无任何条目时删除档案文件）；
+        跨轮回进度同写兄弟文件（见 _save_progression）。"""
         self._write_seal_payload(slots, self._progression_payload())
+
+    def list_archive_entries(self) -> list[dict]:
+        """统一档案条目摘要（手动卡 + 封存母板），供演武场/sim 列出全部档案并按 id 调用。"""
+        out: list[dict] = []
+        for entry in self._archive_entries():
+            if entry.get("source") == "manual":
+                card = entry.get("card") if isinstance(entry.get("card"), dict) else {}
+                out.append({"id": entry.get("id") or card.get("id") or "", "source": "manual",
+                            "name": card.get("name") or "", "card": card})
+            else:
+                snap = entry.get("snapshot") if isinstance(entry.get("snapshot"), dict) else {}
+                player = snap.get("player") if isinstance(snap.get("player"), dict) else {}
+                out.append({"id": entry.get("id") or "", "source": "seal",
+                            "tier": int(entry.get("tier") or 1),
+                            "name": player.get("name") or "", "player": player, "snapshot": snap})
+        return out
+
+    def get_sealed_snapshot(self, archive_id: str) -> dict | None:
+        """按统一档案 id 取封存母板快照的深拷贝（造复制体用，调用方改动不回写母板）。"""
+        import copy as _copy
+        wanted = str(archive_id or "")
+        if not wanted:
+            return None
+        for entry in self._archive_entries():
+            if entry.get("source") == "seal" and str(entry.get("id") or "") == wanted:
+                snap = entry.get("snapshot")
+                return _copy.deepcopy(snap) if isinstance(snap, dict) else None
+        return None
 
     # ==================== 阶级推进 / 无尽模式 ====================
 
     def _load_progression(self) -> None:
-        """从封存槽文件的 `progression` 段装回「已解锁阶级 / 无尽模式」。
+        """从阶级进度兄弟文件（progression.json，旧档内联段回落）装回
+        「已解锁阶级 / 无尽模式」。
 
-        与封存槽同文件：跨轮回有效、随 `sealed_candidate_path` 一起被测试隔离。
+        与封存母板解耦（E4）：进度只在通关那一刻由 _advance_region_unlock 写死，
+        删/编统一档案里的母板不回退。随 `sealed_candidate_path` 一起被测试隔离。
         文件缺失、缺段或数值非法时一律保持初始值（1 阶、非无尽、0 轮）。
         """
         data = self._read_seal_payload().get("progression")
@@ -3929,18 +4133,20 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         self.state.endless_mode = bool(data.get("endless_mode", False))
 
     def _save_progression(self, slots: Optional[dict] = None) -> None:
-        """落盘「已解锁阶级 / 无尽模式」：跨轮回进度，不随新轮回者清零（候选队列原样保留）。
-        若调用方已加载好 slots（例如已把本次胜者追加进去），直接使用以避免把胜者写丢。
-        """
-        base = slots if slots is not None else self._load_seal_slots()
-        self._write_seal_payload(base, self._progression_payload())
+        """落盘「已解锁阶级 / 无尽模式」到兄弟进度文件：跨轮回进度，不随新轮回者清零，
+        也不依赖统一档案现存内容（E4）。若调用方已加载好 slots（例如已把本次胜者
+        追加进去），直接使用以避免把胜者快照写丢。"""
+        if slots is not None:
+            self._save_seal_slots(slots)
+            return
+        self._write_progression_payload(self._progression_payload())
 
-    def _advance_region_unlock(self, won_duel_tier: int, slots: Optional[dict] = None) -> dict:
-        """死斗胜利后推进阶级：解锁 `won_duel_tier + 1` 阶副本。
+    def _advance_region_unlock(self, cleared_tier: int, slots: Optional[dict] = None) -> dict:
+        """完整通关某阶级副本（带【最终的冠冕】脱离）后推进阶级：解锁 `cleared_tier + 1` 阶副本。
 
-        「胜者进入下一阶级副本」在引擎里的落点是**轮回者血脉的进度**（持久化），
-        因为胜者本人随后进进阶封存槽、不再被玩家操作。
-        通过五阶死斗 ⇒ 进入无尽模式（`endless_cycle` 从 1 起算）。
+        「通关者进入下一阶级副本」在引擎里的落点是**轮回者血脉的进度**（持久化），
+        因为通关者本人随后完整封存、不再被玩家操作。
+        通过五阶通关 ⇒ 进入无尽模式（`endless_cycle` 从 1 起算）。
 
         参数 `slots`：调用方已组装好的封存槽（含本次胜者）；当开关关闭时仍需落盘
         （否则下面 _replace_state_preserving_death_book_progress 会清空 state，
@@ -3955,13 +4161,13 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             if slots is not None:
                 self._save_seal_slots(slots)
             return {}
-        won_duel_tier = int(won_duel_tier or 0)
-        if won_duel_tier <= 0:
+        cleared_tier = int(cleared_tier or 0)
+        if cleared_tier <= 0:
             return {}
         before = int(self.state.unlocked_tier)
-        self.state.unlocked_tier = max(before, won_duel_tier + 1)
+        self.state.unlocked_tier = max(before, cleared_tier + 1)
         entered_endless = False
-        if won_duel_tier >= GameState.MAX_TIER and not self.state.endless_mode:
+        if cleared_tier >= GameState.MAX_TIER and not self.state.endless_mode:
             self.state.endless_mode = True
             self.state.endless_cycle = 1
             entered_endless = True
@@ -3977,10 +4183,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 "note": note}
 
     def _advance_endless_cycle(self) -> dict:
-        """无尽模式每完成一轮（第7场战终）强度递增一档。
+        """无尽模式每完成一轮完整通关（带冠冕脱离封存）强度递增一档。
 
         总开关 PROGRESSION_ENABLED=False 时不推进轮次（无尽模式本身只会由
-        _advance_region_unlock 打开，关推进=永不进入无尽）。
+        _advance_region_unlock 打开，关推进=永不进入无尽）。由 _finalize_victory_seal 在落盘后调用。
         """
         from .monsters import PROGRESSION_ENABLED
         if not PROGRESSION_ENABLED or not self.state.endless_mode:
@@ -4016,188 +4222,27 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         from .gamedata import REGION_TIERS
         return int(REGION_TIERS.get(self.state.current_region, 1))
 
-    def _trigger_final_crown(self) -> dict:
-        """旧入口：封存候选人 / 开启第8场死斗（**只在显式调用时发生**）。
+    def _finalize_victory_seal(self) -> dict:
+        """完整封存当前通关角色，写入其当前副本阶级的封存槽，重置引擎状态等待新轮回者。
 
-        死斗不再是强硬规则 —— 第7场战终**不再**自动调用本方法，
-        收尾条件改由【最终的冠冕】世界事件承载（`_resolve_world_crown`：地图随机刷新 +
-        持有存活 5 个世界回合即自动脱离副本）。
-
-        保留本方法只作为**显式**入口：封存候选队列与阶级推进的既有机制、以及
-        死斗脚手架（sim/*、回归用例）仍需它。任何自动分支都不得调用它。
-
-        死斗规则：封存按阶级分槽，每个阶级槽是一份候选队列。
-        挑战者只能与自身副本阶级的队首候选死斗；通过死斗者进入下一阶级封存槽
-        （进阶封存），不得再与原阶级角色死斗。
+        封存槽只作档案保存（供日后取用研究）；最终死斗已删除，不再有擂主队列战。
         """
         from .gamedata import REGION_TIERS
+        sealed_name = self.state.player.name if self.state.player else "轮回者"
         tier = REGION_TIERS.get(self.state.current_region, 1)
-        # 无尽模式：一轮=7场打完触发冠冕，此时强度递增一档。
-        # 放在封存/转场之前，因为下面的流程可能整体替换 state。
-        endless_update = self._advance_endless_cycle()
-        sealed_name = self.state.player.name if self.state.player else "轮回者"
-        slots = self._load_seal_slots()
-        queue = [q for q in slots.get(tier, []) if q]
-        if not queue:
-            slots[tier] = [self._serialize_full_character()]
-            self._save_seal_slots(slots)
-            self._replace_state_preserving_death_book_progress()
-            return {
-                "outcome": "sealed",
-                "sealed_name": sealed_name,
-                "tier": tier,
-                "endless": (endless_update or None),
-                "instruction": f"无{tier}阶封存候选，{sealed_name}已连同队伍完整封存入{tier}阶封存槽；"
-                               "请调用 setup_attributes 开始新的轮回者"
-                               + (f"；无尽第{endless_update['endless_cycle']}轮开始，"
-                                  if endless_update else ""),
-            }
-        candidate_snapshot = queue.pop(0)
-        slots[tier] = queue
-        self._save_seal_slots(slots)  # 队首候选已被取用；同槽剩余候选继续排队
-        # 暂存擂主快照：挑战者落败时放回队首（规则正文「封存…直到下一名同阶级
-        # 轮回者完成第7场战斗"——卫冕成功则封存依旧有效，此前擂主被无声吞掉）。
-        self.state.duel_defending_snapshot = candidate_snapshot
-
-        self.state.duel_tier = tier
-        challenger_player = self.state.player
-        opponent_side = self._restore_side_from_snapshot(candidate_snapshot)
-        opponent_leader = next((e for e in opponent_side if e.entity_type == "轮回者"), None)
-        # 残韵核心是轮回者**局外准备**的资源；封存快照顶层把主人的核心耐久完整记载。
-        # 守擂者同为轮回者，应带上自己真实准备的核心（哪怕为 0），而非清空或凭空充能——
-        # 这样「有就有，没有就没有」，才不会给没准备的对手塞残韵。
-        if opponent_leader is not None:
-            _core = candidate_snapshot.get("resonance_core")
-            if _core is None:
-                # 兼容旧快照：类型→数量 dict 折算成核心耐久（封顶3）。
-                _legacy = candidate_snapshot.get("resonance") or {}
-                try:
-                    _core = sum(int(v) for v in dict(_legacy).values())
-                except (TypeError, ValueError):
-                    _core = 0
-            opponent_leader.resonance_core = _core or 0
-
-        self.state.enemies = opponent_side
-        self.combat.clear_action_carry()
-        self.state.current_round = 0
-        self.state.reset_sculpture_checks()
-        self.combat.reset_monster_activation()
-        self.state.in_final_duel = True
-        self.state.opponent_relics = [
-            Relic(**r)
-            for r in (candidate_snapshot.get("relics") or [])
-            if r.get("name")
-        ]
-        self.state.opponent_artifacts_owned = list(candidate_snapshot.get("artifacts_owned") or [])
-        # 旧快照可能只记下了 dragon_traits / first_embrace_traits 名字，遗物缺 tag
-        dragon_names = list(candidate_snapshot.get("dragon_traits") or [])
-        embrace_names = list(candidate_snapshot.get("first_embrace_traits") or [])
-        legacy_truth_eye = ("真理眼" in embrace_names
-                            or any(relic.name == "真理眼" for relic in self.state.opponent_relics))
-        if legacy_truth_eye:
-            # 旧封存候选把真理眼记在顶层血族遗物中；现迁至擂主的道纹槽。
-            if opponent_leader is not None:
-                try:
-                    legacy_cooldown = max(0, int(candidate_snapshot.get("truth_eye_cooldown", 0)))
-                except (TypeError, ValueError):
-                    legacy_cooldown = 0
-                truth_instance = opponent_leader.dao_wen.get("真理")
-                if truth_instance is None:
-                    opponent_leader.dao_wen["真理"] = self._new_truth_daowen_instance(legacy_cooldown)
-                else:
-                    truth_instance.cooldown_remaining = max(
-                        truth_instance.cooldown_remaining, legacy_cooldown)
-            self.state.opponent_relics = [
-                relic for relic in self.state.opponent_relics if relic.name != "真理眼"]
-            embrace_names = [name for name in embrace_names if name != "真理眼"]
-        existing = {r.name for r in self.state.opponent_relics}
-        for r in self.state.opponent_relics:
-            if r.name in dragon_names and "龙族" not in r.tags:
-                r.tags.append("龙族")
-            if r.name in embrace_names and "血族" not in r.tags:
-                r.tags.append("血族")
-        for name in dragon_names:
-            if name not in existing:
-                self.state.opponent_relics.append(Relic(name=name, effect="", tags=["龙族"]))
-                existing.add(name)
-        for name in embrace_names:
-            if name not in existing:
-                self.state.opponent_relics.append(Relic(name=name, effect="", tags=["血族"]))
-                existing.add(name)
-        # 与战始相同：死斗开场给双方轮回者各一满池法力，
-        # 整场不再回填，[战终]复原。
-        for entity in self.state.get_all_player_side() + self.state.get_all_enemy_side():
-            if entity.entity_type == "轮回者" and entity.is_alive:
-                entity.current_mana = entity.mana_limit
-                entity.battle_start_hp = entity.current_hp
-                entity.healed_this_battle = 0
-        exhaust_logs = self.combat.settle_battle_start_exhaust()
-        artifact_logs = self._apply_terminal_artifacts_on_battle_start()
-
-        challenger_key = self._duel_priority_key(challenger_player)
-        opponent_key = self._duel_priority_key(opponent_leader) if opponent_leader else (0, 0, 0)
-        complete_tie = challenger_key == opponent_key
-        if complete_tie:
-            roll = self.dice.auto_roll(
-                "final_duel_complete_tie_first",
-                ["player_side", "opponent_side"],
-                context="最终死斗先手属性完全平局：随机首手",
-            )
-            first_mover = roll["selected"]
-        else:
-            first_mover = "player_side" if challenger_key > opponent_key else "opponent_side"
-        self.state.turn_side = first_mover
-        self.state.turn_tie_alternating = complete_tie
-        self.state.turn_round_first = first_mover
-        self.state.turn_rounds_started = 0
-        self.state.phase = GamePhase.IN_COMBAT.value
-        self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_START.value
-
-        # 删【三相残韵盘】后，死斗开场已无可选遗物；
-        # optional_relics 键保留（契约稳定），恒为空列表。
-        optional = []
-
-        return {
-            "outcome": "duel_start",
-            "tier": tier,
-            "endless": (endless_update or None),
-            "opponent_name": opponent_leader.name if opponent_leader else "未知对手",
-            "opponent_side": [e.name for e in opponent_side],
-            "first_mover": first_mover,
-            "complete_tie_alternating": complete_tie,
-            "optional_relics": optional,
-            "artifact_logs": artifact_logs,
-            "exhaust_logs": exhaust_logs,
-            "instruction": f"第8场最终死斗（{tier}阶）开始：双方交替出手，残韵可任意时刻插队。"
-                           "可选遗物由持有者自己决定是否发动（activate_duel_relic）；"
-                           "请调用 resolve_final_duel(outcome=victory/defeat) 结算胜负",
-        }
-
-    def _finalize_victory_seal(self, advance_tier: Optional[int] = None) -> dict:
-        """完整封存当前(胜利的)角色，写入阶级封存槽，重置引擎状态等待新轮回者。
-
-        advance_tier：死斗胜者传入其死斗阶级——胜者进入下一阶级的进阶封存，
-        不得再与原阶级角色死斗。未传入时按当前副本阶级封存。
-        """
-        from .gamedata import REGION_TIERS
-        sealed_name = self.state.player.name if self.state.player else "轮回者"
-        if advance_tier:
-            tier = advance_tier + 1
-        else:
-            tier = REGION_TIERS.get(self.state.current_region, 1)
         slots = self._load_seal_slots()
         slots.setdefault(tier, []).append(self._serialize_full_character())
         # 阶级推进：
-        # - 开关关闭：仅把含本次胜者的 slots 落盘，不推进阶级。
+        # - 开关关闭：仅把含本次通关者的 slots 落盘，不推进阶级。
         # - 开关打开：同时推进 unlocked_tier/endless 并把 slots+progression 一起落盘。
         # 必须 **在** replace_state 之前落盘，否则新 state 的默认 unlocked_tier=1 会把进度写没。
-        progression = self._advance_region_unlock(int(advance_tier or 0), slots=slots)
+        progression = self._advance_region_unlock(int(tier), slots=slots)
+        self._advance_endless_cycle()
         self._replace_state_preserving_death_book_progress()
         note = ("；" + progression["note"]) if progression and progression.get("note") else ""
         return {"sealed_name": sealed_name, "tier": tier,
                 "progression": (progression or None),
-                "instruction": f"{sealed_name}获胜并连同队伍完整封存入{tier}阶封存槽"
-                               f"（进阶封存：不再与原阶级角色死斗）；"
+                "instruction": f"{sealed_name}完整通关并连同队伍封存入{tier}阶封存槽；"
                                "请调用 setup_attributes 开始新的轮回者" + note}
 
     @staticmethod
@@ -4300,7 +4345,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         if not instance.can_use():
             return {"success": False, "error": "道纹真理不可用（冷却/封印）"}
         if (actor is not self.state.player
-                and not (self.state.in_final_duel and actor.entity_type == "轮回者"
+                and not (actor.entity_type == "轮回者"
                          and actor in self.state.get_all_enemy_side())):
             return {"success": False, "error": "只有持有初拥血脉的轮回者才能发动【真理】"}
 
@@ -4354,11 +4399,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
         癌变休整加成已废止，此处不再携带 rest_heal_bonus。"""
         wisdom = list(self.state.death_book_wisdom)
-        # 死斗败者先过死者之页（reset）再走resolve_final_duel(defeat)；
-        # reset若清空擂主快照，defeat就无声吞掉擂主（r14实战复现）。
-        was_duel = self.state.in_final_duel
-        duel_snap = dict(self.state.duel_defending_snapshot) if was_duel else {}
-        duel_tier = self.state.duel_tier if was_duel else 0
         # 阶级推进与无尽模式属于跨轮回进度：换新轮回者时随文件装回，不清零。
         unlocked_tier = int(self.state.unlocked_tier)
         endless_mode = bool(self.state.endless_mode)
@@ -4367,10 +4407,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         self.state.unlocked_tier = unlocked_tier
         self.state.endless_mode = endless_mode
         self.state.endless_cycle = endless_cycle
-        if was_duel:
-            self.state.in_final_duel = True
-            self.state.duel_tier = duel_tier
-            self.state.duel_defending_snapshot = duel_snap
         self.combat.state = self.state
         # 事件遭遇记录属于单次轮回；新轮回不得继承已触发事件或未结算队列。
         self.event_pool.triggered.clear()
@@ -4390,8 +4426,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         if (player is not None and player.can_trigger_mutation_lost()
                 and player.mutation_count >= Entity.MUTATION_COLLAPSE_THRESHOLD):
             return "collapse"
-        if self.state.in_final_duel or action_type == "resolve_final_duel":
-            return "duel"
         if action_type == "round_end":
             return "mediocrity"
         if action_type == "use_relic":

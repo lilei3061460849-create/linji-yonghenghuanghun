@@ -205,7 +205,6 @@ def test_step7_nilin_and_shanghen_triggers(tmp_path):
 def test_step8_duel_alternation_and_exhaustion(tmp_path):
     """正常路径：双方均有出手时强制交替；一方耗尽后另一方余量继续"""
     e = _setup_engine(tmp_path)
-    e.state.in_final_duel = True
     p = e.state.player
     # 《规则正文》第7条/第191行：所有角色每回合基础 1 次出手，再叠加通用修正。
     # 要造出「一方多手、一方少手」的出手差，只能用【疯狂】这类通用修正（+2）。

@@ -526,11 +526,12 @@ def test_negative_hostile_damage_is_an_explicit_noop_without_spending_shield():
 
 
 def test_status_ordering_rejects_noninteger_x_and_preserves_mainline_sequence_order():
-    # activation_x is legacy metadata only; mainline ordering uses daowen_order.
+    # B6 统一裁定（2026-12-27）：同时结算按生效先后（effect_sequence），
+    # activation_x/daowen_order 均为旧兼容元数据，不再参与排序。
     unanchored = StatusEffect("invalid-x", value=5, activation_x=float("inf"),
-                              remaining_rounds=-1)
+                              remaining_rounds=-1, daowen_order=3)
     anchored = StatusEffect("anchored", value=5, activation_x=float("inf"),
-                            remaining_rounds=-1, daowen_order=3)
+                            remaining_rounds=-1, effect_sequence=3)
     assert unanchored.ordering_key == (1, 0)
     assert anchored.ordering_key == (0, 3)
 

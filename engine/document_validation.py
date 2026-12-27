@@ -72,6 +72,8 @@ def _document_anchors(path: Path) -> set[str]:
     anchors = set()
     counts: dict[str, int] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
+        # 显式 HTML 锚点（<a id="...">）同样是合法跳转目标。
+        anchors.update(re.findall(r'\bid="([^"]+)"', line))
         match = HEADING.match(line)
         if not match:
             continue

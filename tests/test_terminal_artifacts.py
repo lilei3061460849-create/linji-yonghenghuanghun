@@ -126,25 +126,9 @@ def test_crimson_fang_triggers_first_embrace_then_seals():
     """正常路径：猩红尖牙领取后强制触发初拥之夜；完成选择前不封存，完成后（不论选几号）才封存"""
     sealed = "data/test_artifact_fang_sealed.json"
     _cleanup(sealed)
-    engine = _new_engine("扭曲都市", name="种子候选", dbsuffix="fang_seed", sealed=sealed)
-    engine.state.current_battle = 7
-    engine.state.enemies.clear()
-    engine.state.monster_reinforcements.clear()
-    engine.state.phase = "in_combat"
-    engine.execute_action("battle_end", {})
-    # 第7场战终不再自动封存（改为【最终的冠冕】世界事件）；本文件测终音法器，
-    # 显式走旧的封存入口。
-    engine._trigger_final_crown()  # 无候选，直接封存
-
+    # 死斗已删除：带冠冕通关后以 pending_terminal_region 表示待领终音（见 world.py 封存链路）。
     challenger = _new_engine("扭曲都市", name="挑战者", speed=12, dbsuffix="fang_challenger", sealed=sealed)  # 速点必须偶数
-    challenger.state.current_battle = 7
-    challenger.state.enemies.clear()
-    challenger.state.monster_reinforcements.clear()
-    challenger.state.phase = "in_combat"
-    challenger.execute_action("battle_end", {})
-    challenger._trigger_final_crown()
-    assert challenger.state.in_final_duel
-    challenger.execute_action("resolve_final_duel", {"outcome": "victory"})
+    challenger.state.pending_terminal_region = "扭曲都市"
 
     r = challenger.execute_action("choose_terminal_artifact", {"choice": 3})  # 猩红尖牙
     assert r["success"] is True
@@ -159,7 +143,9 @@ def test_crimson_fang_triggers_first_embrace_then_seals():
 
     import json
     with open(sealed, encoding="utf-8") as f:
-        snapshot = json.load(f)["candidates"]["2"][0]  # 一阶死斗胜者进入二阶进阶封存
+        payload = json.load(f)
+    snapshot = next(e["snapshot"] for e in payload["archives"]
+                    if e.get("source") == "seal" and e.get("tier") == 1)  # 通关者封存入本阶级（一阶）槽
     assert snapshot["pending_first_embrace"] is True, "封存快照应保留8号的再次触发权"
     assert "猩红尖牙" in snapshot["artifacts_owned"]
     _cleanup(sealed)

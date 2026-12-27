@@ -153,7 +153,7 @@ def assemble_duel(challenger_engine: GameEngine, defender_engine: GameEngine,
     state = challenger_engine.state
     state.enemies = [defender]
     state.opponent_relics = copy.deepcopy(defender_engine.state.relics)
-    state.in_final_duel = True
+    # （死斗标记已删；双轮回者对战走通用交替出手。）
     state.phase = GamePhase.IN_COMBAT.value
     state.combat_subphase = "await_round_start"
     state.turn_rounds_started = 0

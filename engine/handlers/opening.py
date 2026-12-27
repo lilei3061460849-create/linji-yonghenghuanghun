@@ -64,11 +64,16 @@ class OpeningHandlersMixin:
             existing.update(entity.name for entity in self.state.enemies if entity.is_alive)
             if name in existing:
                 return {"success": False, "error": f"名字【{name}】已被占用，请换一个"}
+            # 「面板=原怪物面板/2（满血）」：血限与法限都取一半（向上取整、与血限同口径），
+            # 当前值=上限。旧快照可能没有 mana_limit 键，按 0 兜底。
+            _mana_half = math.ceil(int(pending.get("mana_limit", 0) or 0) / 2)
             employee = Entity(
                 name=name,
                 entity_type="员工",
                 blood_limit=math.ceil(pending["blood_limit"] / 2),
                 current_hp=math.ceil(pending["blood_limit"] / 2),
+                mana_limit=_mana_half,
+                current_mana=_mana_half,
                 is_deployed=False,
             )
             self.state.employees.append(employee)
@@ -129,3 +134,18 @@ class OpeningHandlersMixin:
                              "{'blood_points': 非负整数, 'mana_points': 偶数}",
                     "attribute_points": self.state.attribute_points}
         return self._redeem_attribute_points(allocations, target=params.get("target", "player"))
+
+    @ACTION_REGISTRY.action("redeem_fake_attribute_points", group="opening")
+    def _action_redeem_fake_attribute_points(self, params: dict) -> dict:
+        """自由动作：把假属性点加到面板（局外/战斗随时，不占出手）。
+
+        阶段门禁在 `_phase_error` 放行 pre_battle/in_combat；这里只校验提交形状。
+        加入面板的量记台账，战终撤销并同步下压当前值（见 _redeem_fake_attribute_points）。
+        """
+        allocations = params.get("allocations")
+        if not isinstance(allocations, dict):
+            return {"success": False,
+                    "error": "请用 allocations 指定兑换："
+                             "{'blood_points': 非负整数, 'mana_points': 偶数}",
+                    "fake_attribute_points": int(getattr(self.state, "fake_attribute_points", 0) or 0)}
+        return self._redeem_fake_attribute_points(allocations, target=params.get("target", "player"))

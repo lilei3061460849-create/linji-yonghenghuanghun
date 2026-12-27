@@ -51,9 +51,6 @@ class DaowenHandlersMixin:
             return {"success": False, "error": "actor_ref不是当前存活行动者"}
         if actor is self.state.player:
             pass
-        elif (self.state.in_final_duel and actor.entity_type == "轮回者"
-              and actor in self.state.get_all_enemy_side()):
-            pass
         elif actor in self.state.friends or actor in [e for e in self.state.employees if e.is_deployed]:
             is_command = True
         elif actor in self.state.get_all_enemy_side():
@@ -172,6 +169,18 @@ class DaowenHandlersMixin:
             target_ref = params["target_ref"]
         if is_command and name != "招魂" and target is actor:
             return {"success": False, "error": "听从指令发动道纹必须指定一个非自身目标"}
+        # 第三节：目标不足X时降X（统一口径，支付前）。合法目标数 cap<x →
+        # 按实际数以X发动、按降后X付代价；cap==0 → 降0不发动、零支付。
+        # 已提交的选择列表同步过滤截断；未降X时原校验不变。
+        _x_cap = self.combat._daowen_x_cap(name, actor, target, params)
+        if _x_cap is not None and _x_cap < x:
+            if _x_cap == 0:
+                return {"success": True, "action": "use_daowen", "skipped": True,
+                        "result": {"daowen": name, "x": 0, "skipped": True,
+                                   "note": f"目标不足，{name}X自动降为0；不发动、不支付法力、不消耗出手"}}
+            x = _x_cap
+            params = self.combat._truncate_daowen_selections(
+                dict(params, x=x), name, x, actor, target, refs)
         if name == "共罪":
             # 共罪选 X 个非自身目标（不再固定 2 个）。
             pact_entries = list(params.get("targets") or [])
@@ -677,8 +686,6 @@ class DaowenHandlersMixin:
                 cost_share_target_ref=params.get("cost_share_target_ref",""))
             self.combat.consume_tamper(actor, tamper_rule)
             actor.mark_daowen_used(name)
-            if self.state.in_final_duel and not self._turn_side_can_act("player_side") and not self._turn_side_can_act("opponent_side"):
-                self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
             return {
                 "success": True,
                 "action": f"发动道纹【{name}X={x}】" + (f"（{actor.name}听从指令发动）" if is_command else ""),
@@ -750,8 +757,6 @@ class DaowenHandlersMixin:
                  "remaining": self.state.pending_relic_discovery_rounds}
                 if offer.get("success") else {"error": offer.get("error")})
         self.combat.consume_tamper(actor, tamper_rule)
-        if self.state.in_final_duel and not self._turn_side_can_act("player_side") and not self._turn_side_can_act("opponent_side"):
-            self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
 
         return {
             "success": True,

@@ -21,7 +21,6 @@ def _engine() -> tuple[GameEngine, Entity, Entity]:
     engine.combat.state = engine.state
     engine.state.phase = "in_combat"
     engine.state.combat_subphase = "player_actions"
-    engine.state.in_final_duel = True
     engine.state.turn_side = "player_side"
     return engine, player, opponent
 

@@ -1,7 +1,7 @@
-"""37 件固定耐久被动遗物（PASSIVE_DURABILITY）的统一耐久规则与逐件真实触发验证。
+"""35 件固定耐久被动遗物（2026-12-27 删【猩红果实】【苍白之花】后由 37 件收口为 35 件）（PASSIVE_DURABILITY）的统一耐久规则与逐件真实触发验证。
 
 口径：
-- 37 件被动放在 relics（不进 state.consumables），被动生效后每次结算扣 1 点耐久；
+- 35 件被动放在 relics（不进 state.consumables），被动生效后每次结算扣 1 点耐久；
 - current_uses 到 0 后 is_depleted=True、relic_passive_works=False，被动不再生效也不再扣，
   遗物本身不销毁、enabled 不被改动；
 - 性格「恐惧」被动照常生效但不扣耐久；性格「痴迷」无耐久概念、永不耗尽；
@@ -34,9 +34,7 @@ from engine.models import (
 EXPECTED_PASSIVE_DURABILITY = {
     "守夜灯": 3,
     "忘忧香": 3,
-    "苍白之花": 3,
-    "猩红果实": 3,
-    "帮派令": 3,
+        "帮派令": 3,
     "防弹插板": 3,
     "炉心坠": 3,
     "同魂笔": 3,
@@ -131,18 +129,6 @@ TRIGGERS = {
         setattr(p, "shield", 0),
         st.apply_heal(p, 6, ctx=_heal_ctx(p)),
         p.shield == 6,
-    )[-1],
-    "苍白之花": lambda st, cb, p, e, f, r: (
-        setattr(p, "mana_limit", 10),
-        setattr(p, "current_mana", 10),
-        p.gain_mana(5),
-        p.current_mana == 15,
-    )[-1],
-    "猩红果实": lambda st, cb, p, e, f, r: (
-        setattr(p, "blood_limit", 100),
-        setattr(p, "current_hp", 100),
-        st.apply_heal(p, 10, ctx=_heal_ctx(p)),
-        p.current_hp == 110,
     )[-1],
     "帮派令": lambda st, cb, p, e, f, r: (
         cb._dispatch_phase(Phase.BATTLE_START, target=p),
@@ -373,12 +359,12 @@ def _owner_list(st, holder, r):
     return holder.relics
 
 
-def test_table_has_exact_37_items_and_expected_values():
+def test_table_has_exact_35_items_and_expected_values():
     assert PASSIVE_DURABILITY == EXPECTED_PASSIVE_DURABILITY
-    assert len(PASSIVE_DURABILITY) == 37
+    assert len(PASSIVE_DURABILITY) == 35
 
 
-def test_item_index_has_matching_fixed_durability_lines_for_all_37():
+def test_item_index_has_matching_fixed_durability_lines_for_all_35():
     lines = Path("物品索引.md").read_text(encoding="utf-8").splitlines()
     found = {}
     current = None
@@ -392,7 +378,7 @@ def test_item_index_has_matching_fixed_durability_lines_for_all_37():
     assert found == EXPECTED_PASSIVE_DURABILITY
 
 
-def test_relic_init_places_37_in_relics_with_full_durability_and_pure_passive():
+def test_relic_init_places_35_in_relics_with_full_durability_and_pure_passive():
     st = GameState()
     p = Entity("P", "轮回者")
     st.player = p
@@ -508,7 +494,7 @@ def _bare_engine():
     return eng
 
 
-def test_manual_use_of_37_via_use_relic_is_refused_as_passive():
+def test_manual_use_of_35_via_use_relic_is_refused_as_passive():
     eng = _bare_engine()
     st = eng.state
     r = Relic("叠鳞甲", "你受到的所有伤害-1，最低为0。")
@@ -527,7 +513,7 @@ def test_manual_use_of_37_via_use_relic_is_refused_as_passive():
 def test_exhausted_manual_active_tool_reports_not_found_without_becoming_negative():
     eng = _bare_engine()
     st = eng.state
-    # 非37普通主动消耗工具，max_uses=2、current_uses=0（已耗尽）。
+    # 非35普通主动消耗工具，max_uses=2、current_uses=0（已耗尽）。
     r = Relic("自制残烛棒", "手动获得2点法力", current_uses=0, max_uses=2)
     r.kind = "custom"
     st.relics.append(r)
@@ -558,7 +544,7 @@ def test_custom_trigger_relic_is_refused_as_passive_triggered():
         out = custom_resources.use_active_relic(eng, spec_res, item, eng.state.player, {})
         assert out["success"] is False
         assert "被动触发型" in out["error"] and "被动" in out["error"]
-        # 37 纯被动走 held_relics(..., durable=True) 也会被拒绝（durable 视图不含37被动）。
+        # 35 纯被动走 held_relics(..., durable=True) 也会被拒绝（durable 视图不含37被动）。
     finally:
         res_obj = custom_resources._REGISTRY.pop(name, None)
         if res_obj is not None and res_obj.mechanism is not None:
@@ -566,7 +552,7 @@ def test_custom_trigger_relic_is_refused_as_passive_triggered():
             MECHANISMS.unregister(res_obj.mechanism.name)
 
 
-def test_37_remain_in_relics_after_exhaustion_and_reload(tmp_path):
+def test_35_remain_in_relics_after_exhaustion_and_reload(tmp_path):
     from engine.api import GameEngine
 
     st = GameState(phase="in_combat", combat_subphase="player_actions")
@@ -582,7 +568,7 @@ def test_37_remain_in_relics_after_exhaustion_and_reload(tmp_path):
     d = p.to_dict()
     d["relics"] = [r.to_dict() for r in st.relics]
     back = eng._deserialize_entity_full(d)
-    assert len(back.relics) == 37
+    assert len(back.relics) == 35
     assert len(back.consumables) == 0
     assert all(r.name in PASSIVE_DURABILITY for r in back.relics)
     assert all(r.is_depleted and r.current_uses == 0 for r in back.relics)

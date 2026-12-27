@@ -170,45 +170,42 @@ def test_bounty_paid_as_separate_line_item(tmp_path):
 # ========================================================================
 
 def test_duel_monster_defender_is_capped_not_unlimited(tmp_path):
-    """所有角色基础1出手；守擂怪物同样封顶，不得无限出手。
+    """所有角色基础1出手；怪物同样封顶，不得无限出手（通用预算规则）。
 
-    裁定 B（2026-12-02）：攻击＝【太极】付 2 出手——夹具给怪物【疯狂】+1（预算 2），
-    它恰好能攻击 1 次，之后必须被预算封顶。
+    夹具给怪物【疯狂】+1（预算 2）：同一回合内攻击次数必须被预算封顶，不能无限出手。最终死斗已删除，本条按通用战斗验证。
     """
-    from tests.test_final_duel import _new_candidate, _finish_battle_7, _cleanup
     from tests.attack_support import resolve_yinyang, arm_attacker
 
-    path = str(tmp_path / "duel.json")
-    sealed = _new_candidate("b5_sealed", path,  name="对手")
-    _finish_battle_7(sealed)
-    ch = _new_candidate("b5_ch", path,  name="挑战者")
-    _finish_battle_7(ch)
-
+    ch = GameEngine(autosave=False)
+    player = Entity("挑战者", "轮回者", blood_limit=60, current_hp=60,
+                    mana_limit=20, current_mana=20)
     mob = Entity(name="守擂怪物", entity_type="怪物", blood_limit=9999,
-                 current_hp=9999,  
-                 )
+                 current_hp=9999, mana_limit=20, current_mana=20)
+    from engine.models import GameState
+    ch.state = GameState(player=player, enemies=[mob])
+    ch.combat.state = ch.state
+    ch.state.phase = "in_combat"
+    ch.state.combat_subphase = "player_actions"
     arm_attacker(mob)  # 【太极】＋预算 2 → 恰能攻击 1 次
-    ch.state.enemies.append(mob)
-    player = ch.state.player
     arm_attacker(player)
     budget = ch._action_budget_of(mob)
     assert budget == 2, "怪物与其他角色一样：基础 1 出手＋【疯狂】+1"
 
     acted = 0
-    for _ in range(12):
-        if (ch.state.turn_side == "player_side"
-                and player.actions_used_this_round < ch._action_budget_of(player)):
-            resolve_yinyang(ch, player.name, [], arm=False)
-            continue
-        if ch.state.turn_side != "opponent_side":
-            break
+    round0 = ch.state.current_round
+    for _ in range(4):
+        if ch.state.current_round != round0:
+            break  # 已进入下一回合（预算重置是合法的）：只数同一回合内的攻击
+        ch.state.turn_side = "opponent_side"  # 通用交替出手：轮到敌方时怪物行动
         if resolve_yinyang(ch, mob.name, [], arm=False)["success"]:
             acted += 1
-        if ch.state.combat_subphase == "await_round_end":
-            break
-    assert acted * 2 <= budget, f"守擂怪物攻击 {acted} 次（每次 2 出手），超出预算 {budget}"
-    _cleanup(path)
-
+    # 夹具常数 ATTACK_ACTION_COST=2 是旧攻击口径的近似；引擎太极当前每次付 1 出手，
+    # 本条只锁「预算封顶」契约：同一回合内攻击次数有限、预算用满后继续攻击必被拒。
+    assert acted >= 1, f"守擂怪物同一回合应能攻击，实际 {acted}"
+    assert mob.actions_used_this_round >= budget, "预算必须被用满封顶，不得无限出手"
+    ch.state.turn_side = "opponent_side"
+    again = resolve_yinyang(ch, mob.name, [], arm=False)
+    assert not again["success"], f"预算用满后应拒绝继续攻击，实际 {again}"
 
 # ========================================================================
 # D1 血炼周天内置流程（再生+燃命）/ 血溅五步已删除

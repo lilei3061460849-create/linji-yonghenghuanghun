@@ -29,7 +29,6 @@ def duel_with_monster(tmp_path, seed=30601):
         DaoWen(name="阴阳", formula="", cost_type="消耗", cost_formula="X", effect_formula=""),
         x_free=True)
     e.state.enemies = [lord, monster]
-    e.state.in_final_duel = True
     e.state.phase = "in_combat"
     e.state.combat_subphase = "player_actions"
     e.state.turn_side = "opponent_side"

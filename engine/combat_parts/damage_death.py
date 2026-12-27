@@ -572,7 +572,7 @@ class DamageDeathMixin:
         return None
 
     def _minghun_transfer_kill(self, partner, ctx) -> None:
-        """冥婚转接致死（Q18）：承受方直接命零（_force_lethal_zero + _on_entity_death），
+        """冥婚转接致死（Q18）：承受方直接死亡（_force_lethal_zero + _on_entity_death），
         不触发承受方自身三香/嫁衣等保护连环。"""
         tctx = make_context(
             timing=getattr(ctx, "timing", "") or self._current_context_timing(),
@@ -668,7 +668,7 @@ class DamageDeathMixin:
         entity._pending_lethal_overflow = 0
         _norm_ctx = normalize_context(ctx)
         # Q18 冥婚契约：致死类特殊事件（癌变/凡庸）改为配对另一方承受该次死亡；
-        # 迷失/崩溃的旁路在各自结算点单独转接（cost_payment）。承受方直接命零，不连环触发保护。
+        # 迷失/崩溃的旁路在各自结算点单独转接（cost_payment）。承受方直接死亡，不连环触发保护。
         if _norm_ctx is not None and (
                 getattr(_norm_ctx, "mechanic", "") == "cancer"
                 or getattr(_norm_ctx, "subtype", "") == "mediocrity"):
@@ -834,7 +834,7 @@ class DamageDeathMixin:
             if not _before_fired and entity.current_hp > entity.effective_blood_limit():
                 self._fire_before_life_lost(entity, bl_ctx or parent)
             self._hp_loss_ctx = bl_ctx or parent
-            # 2026-10-14：【猩红果实】持有者豁免血限压顶（生命可超血限）。
+            # 【增殖】无限血限持有者豁免血限压顶（生命可超血限）。
             if not self.state.hp_overflow_exempt(entity):
                 entity.current_hp = min(entity.current_hp, entity.effective_blood_limit())
         died = (self._check_hp_zero_death(entity, ctx=context_only(bl_ctx or parent))
@@ -949,6 +949,12 @@ class DamageDeathMixin:
         """
         对target造成外部/敌对伤害的统一入口（通过 HookManager 全生命周期调度）。
         ctx 为兼容层来源上下文，不改变既有伤害结算顺序和返回核心字段。
+
+        结算顺序总则（2026-12-27 B6 统一）：各段是先后依存的变换阶段
+        （落点改道→来源修正→目标转换/拦截→吸收层→状态调整窗→失血），
+        阶段之间按管线位置进行、不构成同时结算；同一阶段内相互竞争的
+        效果一律按生效先后（effect_sequence 戳升序）——格挡/化力戳序、
+        来源域折叠戳序、incoming 状态调整窗戳序均为此口径。
         """
         # 【万钧印】（第2批§3）：别人要造成伤害时，可把该次全部伤害改落在发动者
         # 自己身上，每触发耗1点耐久。放在入口最前（百炼/来源修正/化力之前）；

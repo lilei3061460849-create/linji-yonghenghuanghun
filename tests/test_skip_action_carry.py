@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 
 from engine.api import GameEngine
@@ -337,5 +338,8 @@ def test_rule_text_and_generated_sources_share_cross_round_carry():
         "AI_CONTEXT.md",
     ):
         text = (root / relpath).read_text(encoding="utf-8")
+        if relpath == "AI_CONTEXT.md":
+            # 第一节关键词链接化会把「跨回合」包成链接，先还原纯文本再比对用词。
+            text = re.sub(r"\[([^\]]+)\]\(#gloss-[^)]+\)", r"\1", text)
         assert phrase in text, relpath
         assert old_phrase not in text, relpath

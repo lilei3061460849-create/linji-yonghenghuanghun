@@ -83,26 +83,16 @@ def _finish_seventh_no_candidate(e: GameEngine, region: str = "扭曲都市"):
     e.state.delayed_monster_reentries = []
     e.state.phase = "in_combat"
     result = e.execute_action("battle_end", {})
-    # 第8场死斗不再由战终自动触发（规则改为【最终的冠冕】世界事件）；
-    # 本文件测阶级推进/封存槽，故显式走旧入口。
-    if result.get("success") and "final_crown" not in (result.get("result") or {}):
-        result.setdefault("result", {})["final_crown"] = e._trigger_final_crown()
+    # 最终死斗已删除：本文件测阶级推进/封存槽，显式走通关封存入口。
+    seal = e._finalize_victory_seal()
+    seal["outcome"] = "sealed"
+    result.setdefault("result", {})["final_crown"] = seal
     return result
 
 
 def _win_duel(e: GameEngine, terminal_choice: int = 2):
-    """新轮回者到达第7场触发死斗并获胜，领取指定终音法器完成进阶封存。"""
-    e.state.current_battle = 7
-    e.state.enemies.clear()
-    e.state.monster_reinforcements = []
-    e.state.phase = "in_combat"
-    crown = e.execute_action("battle_end", {})
-    assert crown["success"] is True
-    final_crown = (crown.get("result") or {}).get("final_crown") or e._trigger_final_crown()
-    assert final_crown["outcome"] == "duel_start", final_crown
-    r = e.execute_action("resolve_final_duel", {"outcome": "victory"})
-    assert r["success"] is True
-    assert r["result"]["pending_terminal_choice"]
+    """新轮回者完整通关（带冠冕脱离）后领取指定终音法器完成封存。"""
+    e.state.pending_terminal_region = e.state.current_region
     return e.execute_action("choose_terminal_artifact", {"choice": terminal_choice})
 
 
@@ -192,12 +182,15 @@ def test_first_seal_does_not_write_progression_segment(tmp_path):
     r = _finish_seventh_no_candidate(e)
     assert r["result"]["final_crown"]["outcome"] == "sealed"
     data = json.loads(sealed.read_text(encoding="utf-8"))
-    assert "candidates" in data
+    # E1/E4：封存写入统一档案（source="seal" 条目）；进度不在档案文件里，
+    # 开关关闭时兄弟 progression.json 也不落盘。
+    assert any(e.get("source") == "seal" for e in data.get("archives") or [])
     assert "progression" not in data
+    assert not (sealed.parent / "progression.json").exists()
 
 
 def test_victory_does_not_unlock_when_disabled(tmp_path):
-    """开关关闭：一阶死斗胜利后不解锁、不进下一阶级；胜者按旧擂台循环封入二阶槽。"""
+    """开关关闭：通关一阶副本后不解锁下一阶级；通关者封存入本阶级槽。"""
     sealed = tmp_path / "no_unlock.json"
     _write_fresh_progression(sealed, unlocked_tier=1)
     seed = _new_engine(sealed, region="扭曲都市")
@@ -206,34 +199,32 @@ def test_victory_does_not_unlock_when_disabled(tmp_path):
     winner = _new_engine(sealed, region="扭曲都市")
     r = _win_duel(winner, terminal_choice=2)
     assert r["success"] is True
-    assert r["result"]["seal"]["tier"] == 2, "胜者仍按旧逻辑进二阶槽"
+    assert r["result"]["seal"]["tier"] == 1, "通关者封存入本阶级（一阶）槽"
     assert not r["result"]["seal"].get("progression"), "开关关闭时不应返回 progression"
-    # 胜者进二阶槽时一阶槽被取空、当前只有二阶槽有候选，文件应包含 candidates 但不含 progression
+    # 开关关闭时文件应包含 candidates 但不含 progression
     if sealed.exists():
         data = json.loads(sealed.read_text(encoding="utf-8"))
         assert "progression" not in data, f"开关关闭时不得落盘 progression 段，实际键: {list(data)}"
 
 
 def test_victory_unlocks_next_tier_and_persists(tmp_path):
-    """开关打开时：一阶死斗胜利 → 解锁二阶；跨引擎实例持久化生效。"""
+    """开关打开时：通关一阶副本 → 解锁二阶；跨引擎实例持久化生效。"""
     set_progression_enabled(True)
     sealed = tmp_path / "unlock.json"
     if sealed.exists():
         sealed.unlink()
     _write_fresh_progression(sealed, unlocked_tier=1)
-    seed = _new_engine(sealed, region="扭曲都市")
-    _finish_seventh_no_candidate(seed)
-    del seed
+    # 死斗已删除：无擂主队列，不再需要种子候选；通关本身即推进阶级。
     winner = _new_engine(sealed, region="扭曲都市")
     assert winner.state.unlocked_tier == 1
     r = _win_duel(winner, terminal_choice=2)
     assert r["success"] is True
     seal = r["result"]["seal"]
-    assert seal["tier"] == 2
+    assert seal["tier"] == 1  # 封存入本阶级槽（解锁的下一阶级是血脉进度，不是封存槽）
     assert seal["progression"]["unlocked_tier"] == 2
     assert seal["progression"]["advanced"] is True
-    data = json.loads(sealed.read_text(encoding="utf-8"))
-    assert data["progression"]["unlocked_tier"] == 2
+    prog_data = json.loads((sealed.parent / "progression.json").read_text(encoding="utf-8"))
+    assert prog_data["progression"]["unlocked_tier"] == 2
     e2 = _new_engine(sealed, region="扭曲都市", select_region=False)
     assert e2.state.unlocked_tier == 2
     assert "乱葬岗" in _selectable_regions(e2)
@@ -259,9 +250,9 @@ def test_fifth_tier_victory_enters_endless_mode(tmp_path):
     assert prog["endless_mode"] is True
     assert prog["endless_cycle"] == 1
     assert prog["unlocked_tier"] == GameState.MAX_TIER + 1
-    data = json.loads(sealed.read_text(encoding="utf-8"))
-    assert data["progression"]["endless_mode"] is True
-    assert data["progression"]["endless_cycle"] == 1
+    prog_data = json.loads((sealed.parent / "progression.json").read_text(encoding="utf-8"))
+    assert prog_data["progression"]["endless_mode"] is True
+    assert prog_data["progression"]["endless_cycle"] == 1
 
     # 新轮回者：无尽模式开启 → 不设阶级门禁、旧探索入口不可用
     e2 = _new_engine(sealed, region="扭曲都市", select_region=False)

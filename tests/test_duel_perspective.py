@@ -463,11 +463,3 @@ def test_transaction_rollback_unaffected(tmp_path):
     assert e.state.player.current_mana == mana_before
 
 
-def test_duel_resolution_flow_unaffected(tmp_path):
-    """12：死斗结算（resolve_final_duel）路径完全不受前台模块影响。"""
-    e = _duel_engine(tmp_path)
-    e.state.enemies[0].current_hp = 0
-    e.state.enemies[0].is_alive = False
-    r = e.execute_action("resolve_final_duel", {"outcome": "victory"})
-    assert r["success"]
-    assert r["result"]["outcome"] == "victory"

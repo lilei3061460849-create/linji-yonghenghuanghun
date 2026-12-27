@@ -504,9 +504,9 @@ def play_first_tier(seed: int, region: str, sealed_path: str,
         if not ended.get("success"):
             return {"cleared": cleared, "won": False, "invalid": True,
                     "reason": f"battle_end: {ended.get('error')}"}
-        # 2026-10-31：战终不再自动开启死斗；本脚本显式走旧入口。
+        # 第7场战终结果可能没有 final_crown 键（冠冕/终音流程走 pending 选择口），补空字典保读取安全。
         if e.state.current_battle == 7 and "final_crown" not in (ended.get("result") or {}):
-            ended.setdefault("result", {})["final_crown"] = e._trigger_final_crown() or {}
+            ended.setdefault("result", {})["final_crown"] = {}
         crown = ended.get("result", {}).get("final_crown", {})
         outcome = crown.get("outcome")
         # 先看冠冕：无候选时【封存】会重置状态（player=None），必须在阵亡检查前判定
@@ -517,49 +517,6 @@ def play_first_tier(seed: int, region: str, sealed_path: str,
             return {"cleared": cleared + 1, "won": False, "invalid": False}
         cleared += 1
 
-        if outcome == "duel_start" or e.state.in_final_duel:
-            # 第8场死斗：用修复后的PvP对称驱动（守擂方走玩家侧接口：法力制/
-            # 出手次数按轮回者 action_count（当前固定2次）/自由控X，勿当怪物处理——用户裁定死斗必须按PvP规则）。
-            from sim.duel_pvp import run_duel_pvp
-            def _act():
-                """挑战者死斗：专注杀守擂主将（轮回者）——与守擂方专注策略对称。
-                TacticalAI 会分散输出（保命/控场），死斗胜率仅1/6；专注杀主将
-                才能与守擂方五五开（死斗只允许一名轮回者离开：主将死即败）。"""
-                p = e.state.player
-                if not p or not p.is_alive:
-                    return False
-                lord = next((x for x in e.state.enemies
-                             if x.is_alive and x.entity_type == "轮回者"), None)
-                if lord is None:
-                    return False
-                x = max(1, p.current_mana - 3)
-                if x < 1:
-                    return False
-                r = e.execute_action("use_daowen", {
-                    "daowen_name": "杀伐", "x": x,
-                    "target_ref": f"enemy:{e.state.enemies.index(lord)}",
-                    "trigger_spell_choices": {}})
-                return bool(r.get("success"))
-            dr = run_duel_pvp(e, _act, max_rounds=60, max_steps=400)
-            duel_won = dr.get("winner") == "challenger"
-            if not duel_won or not e.state.player or not e.state.player.is_alive:
-                return {"cleared": cleared, "won": False, "invalid": False,
-                        "duel": "lost", "duel_reason": dr.get("reason")}
-            dr = e.execute_action("resolve_final_duel", {"outcome": "victory"})
-            if not dr.get("success"):
-                return {"cleared": cleared, "won": False, "invalid": True,
-                        "reason": f"resolve_final_duel: {dr.get('error')}"}
-            if dr.get("result", {}).get("pending_terminal_choice"):
-                options = dr["result"].get("options") or []
-                if options:
-                    ca = e.execute_action("choose_terminal_artifact", {"choice": 1})
-                    if not ca.get("success"):
-                        return {"cleared": cleared, "won": False, "invalid": True,
-                                "reason": f"choose_terminal_artifact: {ca.get('error')}"}
-                    if e.state.pending_first_embrace:
-                        e.execute_action("choose_first_embrace", {"choice": 1})
-            return {"cleared": cleared, "won": True, "invalid": False,
-                    "duel_won": True, "terminal_artifact": True}
     return {"cleared": cleared, "won": True, "invalid": False}
 
 
@@ -569,6 +526,17 @@ def extract_sealed_snapshot(seal_data: dict, tier: int) -> dict:
     The engine persists candidates as {candidates: {tier: [full_character_snapshot]}}.
     That container is not itself a winner sample and must never be copied into winner_XX.json.
     """
+    # E1：统一档案格式 {archives: [{source: "seal", tier, snapshot}]} 优先；手动卡条目忽略。
+    archives = seal_data.get("archives") if isinstance(seal_data, dict) else None
+    if isinstance(archives, list):
+        seals = [e.get("snapshot") for e in archives
+                 if isinstance(e, dict) and e.get("source") == "seal"
+                 and int(e.get("tier") or 1) == int(tier)
+                 and isinstance(e.get("snapshot"), dict)
+                 and isinstance(e["snapshot"].get("player"), dict)]
+        if len(seals) != 1:
+            raise ValueError(f"expected exactly one newly sealed tier-{tier} candidate")
+        return seals[0]
     if isinstance(seal_data, dict) and isinstance(seal_data.get("player"), dict):
         if "candidates" in seal_data:
             raise ValueError("ambiguous seal data contains both player and candidates")

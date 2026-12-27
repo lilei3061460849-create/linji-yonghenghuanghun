@@ -58,17 +58,10 @@ def pick_wave_targets(option: dict) -> list[dict]:
 def battle_start_relic_choices(engine) -> dict:
     """战始可选遗物显式决策。
 
-    - 猩红果实：流血10 → [战终]血限+2（永久成长）。付得起就用。
-    （【三相残韵盘】遗物删除，决策分支一并移除。）
+    2026-12-27：【猩红果实】整件删除，战始暂无可选遗物，本函数恒返回空决策
+    （保留入口签名，供回始/战始调用方兼容）。
     """
-    active = {r.name for r in engine.state.relics
-              if getattr(r, "enabled", True) and engine.state.sealed_relics.get(r.name, 0) <= 0}
-    p = engine.state.player
     out: dict = {}
-    if "猩红果实" in active and p is not None:
-        affordable = p.current_hp >= 10 + max(10, math.ceil(p.blood_limit * 0.15))
-        out["猩红果实"] = {"use": affordable}
-    # 2026-10-11：【苍白之花】重做为被动（当前法力可超出[法限]），战始无需决策。
     # 【回锋刀】当前法力变化触发由资源支付与法力同步入口自动结算；
     # [回始] 法力缺口伤害在 round_start_relic_choices 中提交目标。
     return out

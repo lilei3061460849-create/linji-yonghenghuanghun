@@ -18,10 +18,8 @@ from .models import debt_limit_of
 
 # 各池事件名（与规则正文一致）
 EVENT_RELICS = {
-    # 重做：旧「战始可选流血10 → 战终血限+2」移交道纹【增殖】，改为被动。
-    "猩红果实": "你的当前生命可以超出[血限]",
-    # 重做：旧战始疲惫与战终恢复效果废止，改为被动。
-    "苍白之花": "你的当前法力可以超出[法限]",
+    # 【猩红果实】【苍白之花】已整件删除（2026-12-27）：超出上限只认道纹
+    # 【增殖】（无限血限）/【涌潮】（无限法限）状态，遗物不再豁免。
     "缄默面具": "无法再使用任何附带「代价」的道纹，每场[战终][法限]+X",
     "焦黑发丝": "每当场上有一个怪物死亡时，你获得2点法力",
     "皮衣": "上回合失去生命时，下回合获得等量格挡",
@@ -217,13 +215,38 @@ def _event_preflight(text: str, engine, params: dict) -> Optional[str]:
     else:
         allow_debt = False
     # 普通属性点支出与其他资源一样预检并走支付总线；只有明确允许负债的赌局保留透支。
+    # 全员透支（B1 三处统一）：非赌局事件的属性点缺口也可经 attribute_point_choices
+    # 逐点选扣血限/法限/记负债（与道纹口径一致）；共罪分担在场时仍按足额口径预检。
     if attribute_point_cost > 0 and not allow_debt:
         numeric_costs["属性点"] = attribute_point_cost
     try:
         for cost_type, amount in numeric_costs.items():
-            if amount > 0:
-                engine.combat.validate_numeric_cost(
-                    player, cost_type, amount, cost_share_ref)
+            if amount <= 0:
+                continue
+            if (cost_type == "属性点" and not allow_debt and not cost_share_ref):
+                capacity = (max(0, int(getattr(engine.state, "fake_attribute_points", 0) or 0))
+                            + max(0, int(getattr(engine.state, "attribute_points", 0) or 0)))
+                shortfall = amount - capacity
+                choices = params.get("attribute_point_choices")
+                if shortfall > 0:
+                    if (not isinstance(choices, (list, tuple))
+                            or len(choices) != shortfall
+                            or any(c not in ("血限", "法限", "负债") for c in choices)
+                            or list(choices).count("血限") > int(getattr(player, "blood_limit", 0) or 0)
+                            or list(choices).count("法限") > int(getattr(player, "mana_limit", 0) or 0)):
+                        return (f"属性点不足{shortfall}点（可支付{capacity}）；"
+                                f"须经attribute_point_choices逐点指定去向（血限/法限/负债）")
+                    engine.combat.validate_numeric_cost(
+                        player, cost_type, amount, cost_share_ref,
+                        allow_attribute_overdraft=True)
+                else:
+                    if choices:
+                        return "属性点额度足够时不得提交attribute_point_choices逐点选择"
+                    engine.combat.validate_numeric_cost(
+                        player, cost_type, amount, cost_share_ref)
+                continue
+            engine.combat.validate_numeric_cost(
+                player, cost_type, amount, cost_share_ref)
     except ValueError as exc:
         return str(exc)
     if cost_share_ref and not any(numeric_costs.values()):
@@ -340,10 +363,32 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             max(0, int(engine.state.attribute_points)))
 
     def _pay_numeric(cost_type: str, amount: int) -> dict:
-        return engine.combat.pay_numeric_cost(
+        overdraft_choices: list = []
+        allow_od = False
+        if cost_type == "属性点" and (event_name or "") != "遗落的赌局" \
+                and not params.get("cost_share_target_ref"):
+            capacity = (max(0, int(getattr(engine.state, "fake_attribute_points", 0) or 0))
+                        + max(0, int(getattr(engine.state, "attribute_points", 0) or 0)))
+            if amount > capacity:
+                allow_od = True
+                overdraft_choices = list(params.get("attribute_point_choices") or [])
+        detail = engine.combat.pay_numeric_cost(
             player, cost_type, amount,
             cost_share_target_ref=params.get("cost_share_target_ref", ""),
-            cost_context={"timing": "pre_battle_event", "source": event_name or "事件", "source_type": "event", "tags": {"active_payment"}})
+            cost_context={"timing": "pre_battle_event", "source": event_name or "事件", "source_type": "event", "tags": {"active_payment"}},
+            allow_attribute_overdraft=allow_od)
+        if overdraft_choices:
+            # 缺口逐点结算：面板扣减走数值支付原语，负债直接记入真属性点余额。
+            for token in ("血限", "法限"):
+                count = overdraft_choices.count(token)
+                if count:
+                    engine.combat._apply_numeric_cost_part(player, token, count, None)
+            debt_count = overdraft_choices.count("负债")
+            if debt_count:
+                engine.state.attribute_points = int(
+                    getattr(engine.state, "attribute_points", 0) or 0) - debt_count
+            engine.combat.check_debt_limit(player)
+        return detail
 
     # ---- 祭坛：玩家自选倍率，随机整数本身就是最终盈亏倍数 ----
     if event_name == "祭坛" and text.startswith("投资"):
@@ -610,7 +655,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
                          mana_limit=2, current_mana=2, is_deployed=False)
             # 当前副本文档只保留血限/法限；旧逆鳞/固执道纹已退役，不凭空补替代资产。
             engine.state.employees.append(emp)
-            applied.append("获得追求者(96/2)作为员工，默认待命，需deploy_employee派遣")
+            applied.append("获得追求者(96/2)作为员工，默认待命，deploy_employee派遣出战（不消耗出手）")
             return {"applied": applied, "instructions": instructions}
         elif text.startswith("拿走口粮"):
             engine.state.attribute_points += 50

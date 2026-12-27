@@ -120,7 +120,7 @@ class DaoWenEngine:
     
     @staticmethod
     def calculate_shaifa(x: int, target: Entity = None) -> dict:
-        """杀伐X：支付：法力X。使[目标]生命-X²。
+        """杀伐X：支付X法力，目标失去生命X²。
 
         DM裁定 2026-09-10：法力改一池制后（战终才复原，不再每回合回填），道纹数值
         的约束从「速率」变成「预算」，可以放开。
@@ -136,14 +136,17 @@ class DaoWenEngine:
             "cost_type": CostType.MANA.value,
             "cost": x,
             "target_life_loss": life_loss,
-            "summary": f"支付：法力{x}，{target_name}生命-{life_loss}"
+            "summary": f"支付{x}法力，{target_name}失去生命{life_loss}"
         }
     
     @staticmethod
     def calculate_zaisheng(x: int, target: Entity = None) -> dict:
-        """再生X：支付：法力X。为[目标]回复X²点生命。
+        """再生X：支付X法力，目标生命+X²，持续∞。到期扣回实际加上的量，可扣到0。
 
-        支付法力X，回复 X² 点生命。
+        2026-12-27 裁定：再生由“一次性回复 X²”改为**持续∞的临时回复**——
+        立即回复 X²，同时挂上持续∞的【再生】状态记录“实际加上的量”，
+        战终（持续∞的唯一到期点）扣回该量，当前生命可扣到0。
+        与【慈悲】（X 点永久回复）为转换边。
         """
         target_name = target.name if target is not None else "未选定目标"
         heal = x * x
@@ -151,9 +154,30 @@ class DaoWenEngine:
             "dao_wen": "再生", "x": x,
             "cost_type": CostType.MANA.value, "cost": x,
             "target_heal": heal,
-            "summary": f"支付：法力{x}，为{target_name}回复{heal}点生命",
+            "regen_borrowed": heal,
+            "duration": -1,
+            "summary": f"支付：法力{x}，{target_name}生命+{heal}，持续∞（到期扣回实际加上的量）",
         }
     
+    @staticmethod
+    def calculate_cibei(x: int, target: Entity = None) -> dict:
+        """慈悲X：支付X法力，目标生命+X，永久。
+
+        2026-12-27 新增（后天道纹）：与【再生】为转换边（再生⇄慈悲）。
+        再生是 X² 的临时回复（持续∞，到期扣回实际加上的量）；慈悲是 X 的永久回复，
+        不带持续轴、战终不清除，也不建立任何状态。
+        """
+        if not isinstance(x, int) or isinstance(x, bool) or x < 1:
+            raise ValueError("慈悲X必须≥1且为整数")
+        target_name = target.name if target is not None else "未选定目标"
+        return {
+            "dao_wen": "慈悲", "x": x,
+            "cost_type": CostType.MANA.value, "cost": x,
+            "target_heal": x,
+            "cibei_permanent": x,
+            "summary": f"支付{x}法力，{target_name}生命+{x}，永久",
+        }
+
     @staticmethod
     def calculate_bihu(x: int, target: Entity = None) -> dict:
         """庇护X：支付法力X。使[目标]免疫敌方将其选为目标的下X次效果，持续∞，次数用尽即消散。
@@ -278,7 +302,7 @@ class DaoWenEngine:
 
     @staticmethod
     def calculate_zengzhi(x: int, target: Entity = None) -> dict:
-        """增殖X：支付：冷却X。使[目标]的[血限]变为∞，持续X。"""
+        """增殖X：支付冷却X，目标生命可超出血限，持续X。到期丢弃超出部分。"""
         # 代价由血限X 改为冷却X（原 cost_blood_limit 账本撤销，
         # 与【迟滞】【飞行】同走 COOLDOWN 支付通道）；效果（无限血限）不变。
         target_name = target.name if target is not None else "未选定目标"
@@ -289,7 +313,7 @@ class DaoWenEngine:
             "cost": x,
             "duration": x,
             "infinite_blood_limit": True,
-            "summary": f"支付：冷却{x}，使{target_name}的血限变为∞，持续{x}"
+            "summary": f"支付冷却{x}，{target_name}生命可超出血限，持续{x}（到期丢弃超出部分）"
         }
     
     @staticmethod
@@ -374,7 +398,7 @@ class DaoWenEngine:
 
     @staticmethod
     def calculate_yinyang(x: int, target: Entity = None, hit_damages=None) -> dict:
-        """阴阳 X：支付 X 点法力，对目标造成 X 次0～∞伤害，0≤总和≤X²"""
+        """阴阳X：支付X法力，目标受到X次0～∞伤害，0≤总和≤X²。"""
         target_name = target.name if target is not None else "未选定目标"
         if hit_damages is None:
             hit_damages = [x] * x          # 未指定：每击 X（总和恰为 X²）
@@ -387,12 +411,12 @@ class DaoWenEngine:
             "dao_wen": "阴阳", "x": x,
             "cost_type": CostType.MANA.value, "cost": x,
             "hits": x, "hit_damages": hit_damages,
-            "summary": (f"支付 X 点法力，对{target_name}造成 {x} 次0～∞伤害，0≤总和≤{x * x}；本次逐击{hit_damages}"),
+            "summary": (f"支付{x}法力，对{target_name}造成 {x} 次0～∞伤害，0≤总和≤{x * x}；本次逐击{hit_damages}"),
         }
 
     @staticmethod
     def calculate_huali(x: int, target: Entity = None) -> dict:
-        """化力X：支付X点法力，目标获得X层化力，每层抵消1次0～∞伤害，持续∞。
+        """化力X：支付X法力，目标获得X层化力，每层抵消1次任意大小伤害，0伤害也消耗，代价和直接失去生命不消耗，持续∞。
         0伤害照样消耗1层；代价与直接失去生命不是伤害，不消耗化力。同名叠层。"""
         if not isinstance(x, int) or isinstance(x, bool) or x < 1:
             raise ValueError("化力X必须≥1且为整数")
@@ -403,8 +427,8 @@ class DaoWenEngine:
             "cost_type": CostType.MANA.value, "cost": x,
             "negate_charges": charges,
             "target_name": target_name,
-            "summary": (f"支付X点法力。{target_name}获得{charges}层化力，"
-                        f"每层抵消1次0～∞伤害，持续∞，层数用尽即消散。"),
+            "summary": (f"支付{x}法力，{target_name}获得{charges}层化力，"
+                        f"每层抵消1次任意大小伤害，0伤害也消耗，代价和直接失去生命不消耗，持续∞"),
         }
 
     
@@ -677,10 +701,10 @@ class DaoWenEngine:
             "summary": f"支付：法力{5 * x}，发现一个遗物并给予其{x}耐久",
         }
 
-    # 涌潮为沉沦海新增道纹，效果与遗物【苍白之花】同域。
+    # 涌潮为沉沦海新增道纹。
     @staticmethod
     def calculate_yongchao(x: int, target: Entity = None) -> dict:
-        """涌潮X：支付：属性点2X。使[目标]的[法限]变为无限，当前法力可以突破法限，持续X。
+        """涌潮X：支付属性点2X，目标法力可超出法限，持续X。到期丢弃超出部分。
 
         到期把当前法力压回原法限。
         """
@@ -693,8 +717,7 @@ class DaoWenEngine:
             "cost_attribute_points": 2 * x,
             "duration": x,
             "infinite_mana_limit": True,
-            "summary": f"支付：属性点{2 * x}，使{target_name}的法限变为∞（法力可突破法限），"
-                       f"持续{x}",
+            "summary": f"支付属性点{2 * x}，{target_name}法力可超出法限，持续{x}（到期丢弃超出部分）",
         }
 
     @staticmethod
@@ -1423,6 +1446,7 @@ class DaoWenEngine:
         cls._contracts = CONTRACTS
         cls._register_static("杀伐", cls.calculate_shaifa, category="直接失血", requires_target=True, inputs=("target",))
         cls._register_static("再生", cls.calculate_zaisheng, category="回血", requires_target=True, inputs=("target",))
+        cls._register_static("慈悲", cls.calculate_cibei, category="回血", requires_target=True, inputs=("target",))
         cls._register_static("庇护", cls.calculate_bihu, category="无", requires_target=True, inputs=("target",))
         cls._register_static("脆弱", cls.calculate_cuiruo, category="直接失血", requires_target=True, inputs=("target",))
         cls._register_static("波及", cls.calculate_boba, category="无")
@@ -1722,6 +1746,7 @@ class ResonanceEngine:
         ("杀伐", "转换", "断脉"), ("杀伐", "转换", "买命"),
         ("杀伐", "转换", "冲击"), ("聚能", "转换", "燃命"), ("聚能", "转换", "折年"),
         ("召唤", "转换", "呼唤"), ("再生", "转换", "疯长"), ("再生", "转换", "自愈"),
+        ("再生", "转换", "慈悲"),
         # 曲解
         ("杀伐", "曲解", "破碎"), ("再生", "曲解", "脆弱"), ("弱化", "曲解", "全力"),
         ("必中", "曲解", "篡改"), ("飞行", "曲解", "压迫"), ("点金", "曲解", "假钞"),
