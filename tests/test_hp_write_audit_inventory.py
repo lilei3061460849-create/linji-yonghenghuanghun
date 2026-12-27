@@ -39,6 +39,11 @@ APPROVED_PRIMITIVE_SITES = Counter({
      "payer.current_hp = max(0, _hp_before + _actual_delta)"): 1,
     ("engine/combat.py", "CombatEngine.clamp_immortal_body", "assign",
      "entity.current_hp = min(entity.current_hp, entity.effective_blood_limit())"): 1,
+    # 第三批§6（275c6081）：通用负债致死检查——余额跌破负债上限时还债吞噬离场，
+    # 直接死亡非失血、不走伤害管线；与回终 settle_victory_paths/祭坛还债同口径同守卫，
+    # 挂支付与面板削减路径即时生效（回终保留兜底）。人工分类登记为规则明定死亡入口。
+    ("engine/combat_parts/monster_life.py", "MonsterLifeMixin.check_debt_limit", "call",
+     "object.__setattr__(entity, 'current_hp', 0)"): 1,
 })
 APPROVED_SCOPES = {(path, scope) for path, scope, _kind, _source in APPROVED_PRIMITIVE_SITES}
 
