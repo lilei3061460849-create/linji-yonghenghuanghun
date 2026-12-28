@@ -524,7 +524,9 @@ def _changmingxin_effect(ctx: TriggerContext, targets: list) -> dict | str:
 
 BLOOD_LINEAGE = Mechanism(
     name="血族血脉·回终", when=Trigger.phase(Phase.ROUND_END_POST_MEDIOCRITY), target=SELF,
-    condition=all_(entity_type("轮回者"), side_has("血族血脉")), effect=_blood_lineage_effect, priority=10)
+    # 只认「持有并生效中的【血族血脉】」——持有即血族；不再额外要求身份标签是轮回者，
+    # 否则被【变形】改成血族的造物/朋友拿不到这条回终规则（§4：变形后按新种族跑）。
+    condition=all_(side_has("血族血脉"), is_alive()), effect=_blood_lineage_effect, priority=10)
 RED_CURSE = Mechanism(
     name="血之诅咒·回终", when=Trigger.phase(Phase.ROUND_END_POST_MEDIOCRITY), target=SELF,
     condition=all_(relic_active(BLOOD_CURSE_RELIC), is_alive()), effect=_red_curse_effect, priority=20)
