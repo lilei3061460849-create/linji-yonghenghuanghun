@@ -224,9 +224,9 @@
       <div class="hintline" id="eAttrHint"></div>
 
       <div class="grid2" style="margin-top:10px">
-        <label class="field">属性点<input id="eShards" type="number" min="0" max="999999" value="20"></label>
         <label class="field">残韵方向<select id="eResonance"></select></label>
-        <div class="hintline">残韵核心（耐久3/3）开局发放，这里选的是首次【使用残韵】的变化方向；事件奖励回复核心耐久+1（封顶3）。</div>
+        <input id="eShards" type="hidden" value="0">
+        <div class="hintline">残韵核心（耐久3/3）开局发放；面板折算值由血限÷6＋法限×2自动计算，不再手填属性点。</div>
       </div>
 
       <h2 style="margin-top:16px">道纹<span id="eDaowenCount">0 种</span></h2>
@@ -240,12 +240,11 @@
       <div class="detail" id="eRelicDetail">点一下遗物，这里显示它的完整效果。</div>
       <div class="hintline" id="eRelicHint"></div>
 
-      <h2 style="margin-top:16px">旧消耗品（兼容旧卡，现已统一为遗物）<span id="eItemCount">0 件</span></h2>
-      <input id="eItemSearch" type="search" placeholder="搜索旧条目名 / 类型 / 效果…"
-             style="margin-bottom:6px" />
-      <div id="eItemPicker" class="picker"></div>
-      <div class="detail" id="eItemDetail">点一下条目，这里显示它的完整效果。</div>
-      <div id="eItemSelected" style="margin-top:6px"></div>
+      <div id="eItemPicker" class="picker" hidden></div>
+      <div class="detail" id="eItemDetail" hidden></div>
+      <div id="eItemSelected" hidden></div>
+      <input id="eItemSearch" type="hidden" value="">
+      <span id="eItemCount" hidden></span>
 
       <div class="btnbar">
         <button id="saveChar" class="primary">保存角色</button>
@@ -388,8 +387,7 @@ function sheetLine(sheet){
   const rolled = (sheet.roll && Object.keys(sheet.roll).length) ? " · 🎲随机" : "";
   const faction = sheet.faction === "怪物" ? " · ⚔怪物" : "";
   return `${faction ? "⚔怪物 · " : ""}血 ${l.blood} / 法 ${l.mana}${rolled} · 道纹 ${(sheet.daowen || []).length}`
-       + ` · 遗物 ${(sheet.relics || []).length}`
-       + ` · 属性点 ${sheet.shards ?? 0}`;
+       + ` · 遗物 ${(sheet.relics || []).length}`;
 }
 
 /* ---------------------------------------------------------------- 数据加载 */
@@ -635,7 +633,7 @@ function updateEditorHint(){
   }
   const l = limitsOf(editing);
   $("eAttrHint").textContent = `${hint} 当前：血 ${l.blood} / 法 ${l.mana}`
-    + ` · 遗物可同时启用 ${Math.ceil(Math.max(0, l.blood) / 30)} 件`;
+    + ` · 死者之页 10 张`;
 }
 
 /* 点选即显示完整条文：名称 + 效果，已选/未选标注在第二行。 */
