@@ -44,7 +44,9 @@ def test_bianxing_rejects_non_race_identity():
     """错误输入：不在种族清单里的值一律拒绝，并列出全部可选。"""
     import pytest
     from engine.enums import RACE_IDENTITIES
-    for bad in ("赤族", "鲛族", "血族", "龙族", "商人", "", "Monster"):
+    # 亚种（朋友/员工/轮回者/造物/妖怪/赤族/特殊角色）不是种族，一律拒绝。
+    for bad in ("赤族", "造物", "朋友", "员工", "轮回者", "妖怪", "特殊角色",
+                "商人", "临时朋友", "", "Monster"):
         with pytest.raises(ValueError) as exc:
             DaoWenEngine.resolve("变形", 1, identities={"enemy:0": bad})
         assert "种族必须是以下之一" in str(exc.value)
@@ -52,11 +54,13 @@ def test_bianxing_rejects_non_race_identity():
 
 
 def test_bianxing_into_monster_lifts_death_page_capacity():
-    """变形成怪物＝种族栏变成怪物：死者之页按怪物口径不受限制；到期恢复原种族。"""
+    """变形成怪物＝种族变成怪物：死者之页按怪物口径不受限制；到期恢复原种族。"""
     from engine.death_pages import resource_keys
+    from engine.models import Entity
     state, combat, player = _arena()
-    target = _monster()
-    target.entity_type = "微光者"          # 起点：一个普通微光者
+    # 起点：一个真正的微光者（种族由身份标签＋先天件决定，不能只改标签）
+    target = Entity("靶怪", "微光者", blood_limit=100, current_hp=100,
+                    mana_limit=10, current_mana=10)
     target.relics.append(_make_relic())
     state.enemies.append(target)
     pages = len(resource_keys(target))
@@ -139,16 +143,19 @@ def test_posui_layers_are_single_window_and_copied_life_loss_is_recorded():
 
 
 def test_bianxing_uses_race_identity_list_and_expires_without_rewriting_resources():
-    """2026-12-27 定稿：变形只改「种族（即身份）」栏，候选＝enums.RACE_IDENTITIES。"""
+    """2026-12-28 定稿：变形候选＝6 个种族；到期恢复原种族与原先天遗物。"""
     from engine.enums import RACE_IDENTITIES
+    from engine.models import INNATE_RELIC_NAMES
     state, combat, player = _arena()
     target = _monster()
     state.enemies.append(target)
+    assert target.race == "怪物"
     for identity in RACE_IDENTITIES:
         calc = DaoWenEngine.resolve(
             "变形", 2, target=target, identities={str(target.runtime_id): identity})
         combat.apply_daowen_effect("变形", calc, player, target)
         assert target.entity_type == identity
+        assert target.race == identity
         assert target.to_dict()["entity_type"] == identity
         assert target.base_entity_type == "怪物"
         target.tick_status_effects()
@@ -156,7 +163,46 @@ def test_bianxing_uses_race_identity_list_and_expires_without_rewriting_resource
         target.current_mana = 4
         target.tick_status_effects()
         assert target.entity_type == "怪物"
+        assert target.race == "怪物"
         assert target.current_mana == 4
+        # 到期后先天遗物换回原种族：只剩怪物自己的偏爱件
+        assert {r.name for r in target.relics} & INNATE_RELIC_NAMES == {"痛苦的偏爱"}
+
+
+def test_bianxing_swaps_innate_relics_with_target_race():
+    """换种族＝交换先天遗物：失原得新，普通遗物不动。【变形】同样如此。"""
+    from engine.models import (BLOOD_CLAN_RELIC, DRAGON_BLOOD_RELIC,
+                               MERFOLK_BLOOD_RELIC, RESONANCE_CORE_NAME)
+    state, combat, player = _arena()
+    target = _monster()
+    target.relics.append(_make_relic())      # 普通遗物，不该被动
+    state.enemies.append(target)
+
+    def names(entity):
+        return {relic.name for relic in entity.relics}
+
+    combat.apply_daowen_effect(
+        "变形", DaoWenEngine.resolve("变形", 3, target=target, identity="血族"),
+        player, target)
+    assert BLOOD_CLAN_RELIC in names(target)
+    assert "痛苦的偏爱" not in names(target)      # 失去怪物的先天件
+    assert "测试遗物" in names(target)            # 普通遗物不受影响
+    assert target.race == "血族" and target.identity == "血族"
+
+    target.current_mana = 0
+    target.tick_status_effects(); target.tick_status_effects()
+    target.tick_status_effects()
+    assert target.race == "怪物" and "痛苦的偏爱" in names(target)
+    assert BLOOD_CLAN_RELIC not in names(target)
+
+    # 鲛族／龙族同理，血脉件本身就是该族的判定依据
+    for race, relic in (("鲛族", MERFOLK_BLOOD_RELIC), ("龙族", DRAGON_BLOOD_RELIC)):
+        combat.apply_daowen_effect(
+            "变形", DaoWenEngine.resolve("变形", 1, target=target, identity=race),
+            player, target)
+        assert relic in names(target) and target.race == race
+        target.tick_status_effects()
+        assert target.race == "怪物" and RESONANCE_CORE_NAME not in names(target)
 
 
 def test_bianxing_schema_asks_for_target_and_race_per_target():
@@ -168,9 +214,9 @@ def test_bianxing_schema_asks_for_target_and_race_per_target():
     schema = combat.daowen_extra_choice_schema(player, "变形")["targets"]
     choices = schema["identity_options"]
     assert choices == list(RACE_IDENTITIES)
-    assert {"微光者", "轮回者", "朋友", "员工", "怪物", "造物", "妖怪", "特殊角色"} == set(choices)
-    # 血族／赤族／龙族／鲛族是遗物统称，不是种族栏的值
-    assert not {"血族", "赤族", "龙族", "鲛族"} & set(choices)
+    assert {"微光者", "怪物", "鲛族", "血族", "龙族", "NPC"} == set(choices)
+    # 亚种不是变形目标
+    assert not {"赤族", "造物", "朋友", "员工", "轮回者", "妖怪", "特殊角色"} & set(choices)
     assert schema["exact_count"].startswith("X")
     assert "target_ref" in schema["format"] and "identity" in schema["format"]
 
@@ -181,11 +227,11 @@ def test_bianxing_gives_each_of_the_x_targets_its_own_race():
     engine, player, first, second = _engine()
     _give(player, "变形")
     result = _cast(engine, "变形", 2, targets=[
-        {"target_ref": "enemy:0", "identity": "造物"},
-        {"target_ref": "enemy:1", "identity": "妖怪"},
+        {"target_ref": "enemy:0", "identity": "NPC"},
+        {"target_ref": "enemy:1", "identity": "鲛族"},
     ])
     assert result["success"], result
-    assert (first.entity_type, second.entity_type) == ("造物", "妖怪")
+    assert (first.entity_type, second.entity_type) == ("NPC", "鲛族")
     assert player.entity_type == "轮回者"      # 没提交自己就不动自己
     assert player.current_mana == 98           # 法力X，一次付清
     # 到期各自恢复原种族
@@ -194,6 +240,7 @@ def test_bianxing_gives_each_of_the_x_targets_its_own_race():
     first.tick_status_effects()
     second.tick_status_effects()
     assert (first.entity_type, second.entity_type) == ("怪物", "怪物")
+    assert (first.race, second.race) == ("怪物", "怪物")
 
 
 def test_bianxing_may_target_the_caster_itself():
@@ -203,13 +250,16 @@ def test_bianxing_may_target_the_caster_itself():
     _give(player, "变形")
     result = _cast(engine, "变形", 2, targets=[
         {"target_ref": "player:0", "identity": "怪物"},
-        {"target_ref": "enemy:0", "identity": "员工"},
+        {"target_ref": "enemy:0", "identity": "NPC"},
     ])
     assert result["success"], result
-    assert (player.entity_type, first.entity_type) == ("怪物", "员工")
+    assert (player.entity_type, first.entity_type) == ("怪物", "NPC")
+    assert player.race == "怪物" and "痛苦的偏爱" in {r.name for r in player.relics}
     player.tick_status_effects()
     player.tick_status_effects()
     assert player.entity_type == "轮回者"
+    assert player.race == "微光者"
+    assert "痛苦的偏爱" not in {r.name for r in player.relics}
 
 
 def test_bianxing_validates_before_spending_and_roundtrips():
@@ -217,8 +267,8 @@ def test_bianxing_validates_before_spending_and_roundtrips():
     from tests.test_resource_daowen import _engine, _cast, _give
     engine, player, first, second = _engine()
     _give(player, "变形")
-    two = [{"target_ref": "enemy:0", "identity": "造物"},
-           {"target_ref": "enemy:1", "identity": "造物"}]
+    two = [{"target_ref": "enemy:0", "identity": "NPC"},
+           {"target_ref": "enemy:1", "identity": "NPC"}]
     bad_cases = [
         {},                                                            # 没交目标
         {"targets": two[:1]},                                          # X=2 只交1个
@@ -233,9 +283,9 @@ def test_bianxing_validates_before_spending_and_roundtrips():
         assert (first.entity_type, second.entity_type) == ("怪物", "怪物")
     result = _cast(engine, "变形", 2, targets=two)
     assert result["success"], result
-    assert player.current_mana == 98 and first.entity_type == "造物"
+    assert player.current_mana == 98 and first.entity_type == "NPC"
     restored = engine._deserialize_entity_full(engine._serialize_entity_full(first))
-    assert restored.entity_type == "造物"
+    assert restored.entity_type == "NPC"
     restored.status_effects.clear()
     assert restored.entity_type == "怪物"
 
@@ -262,28 +312,28 @@ def test_monster_bianxing_transforms_each_submitted_target():
 
     for bad in (
         [{"target_ref": "friend:0", "identity": "赤族"},
-         {"target_ref": "friend:1", "identity": "造物"}],
-        [{"target_ref": "friend:0", "identity": "造物"},
-         {"target_ref": "friend:0", "identity": "妖怪"}],
-        [{"target_ref": "friend:0", "identity": "造物"}],       # X=2 只交1个
+         {"target_ref": "friend:1", "identity": "NPC"}],
+        [{"target_ref": "friend:0", "identity": "NPC"},
+         {"target_ref": "friend:0", "identity": "鲛族"}],
+        [{"target_ref": "friend:0", "identity": "NPC"}],       # X=2 只交1个
     ):
         with pytest.raises(ValueError):
             submit(bad)
         assert (first.entity_type, second.entity_type) == ("微光者", "微光者")
 
-    out = submit([{"target_ref": "friend:0", "identity": "造物"},
-                  {"target_ref": "friend:1", "identity": "妖怪"}])
+    out = submit([{"target_ref": "friend:0", "identity": "NPC"},
+                  {"target_ref": "friend:1", "identity": "鲛族"}])
     assert out.get("daowen_activated") == "变形", out
-    assert (first.entity_type, second.entity_type) == ("造物", "妖怪")
+    assert (first.entity_type, second.entity_type) == ("NPC", "鲛族")
 
 
 def test_bianxing_follows_transferred_status_not_original_target():
     state, combat, player = _arena()
     target = _monster()
     state.enemies.append(target)
-    calc = DaoWenEngine.resolve("变形", 1, target=target, identity="员工")
+    calc = DaoWenEngine.resolve("变形", 1, target=target, identity="鲛族")
     combat.apply_daowen_effect("变形", calc, player, target)
     player.add_status(target.status_effects.pop())
-    assert (target.entity_type, player.entity_type) == ("怪物", "员工")
+    assert (target.entity_type, player.entity_type) == ("怪物", "鲛族")
     player.tick_status_effects()
-    assert player.entity_type == "轮回者"
+    assert player.entity_type == "轮回者" and player.race == "微光者"

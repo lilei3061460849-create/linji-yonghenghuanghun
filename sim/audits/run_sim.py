@@ -326,7 +326,7 @@ def main():
     args = sys.argv[1:]
     if args and args[0] == "all":
         runs = int(args[1]) if len(args) > 1 else 300
-        bs.SIM_STATS["evolutions"] = 0; bs.SIM_STATS["collapses"] = 0
+        bs.SIM_STATS["evolutions"] = 0; bs.SIM_STATS["immunities"] = 0
         print(f"各副本7场通关率（激进修行策略，每次{runs}局）\n")
         total_cleared = 0
         for region in ["扭曲都市", "罪孽都市", "龙心谷"]:
@@ -340,7 +340,7 @@ def main():
             dist = " ".join(f"{('通关' if k==8 else '第'+str(k)+'败')}:{reached.get(k,0)*100//runs}%" for k in range(1,9) if reached.get(k))
             print(f"  {region}: 通关率 {rate:.1f}%  | {dist}")
         print(f"\n  三副本平均通关率: {total_cleared/(runs*3)*100:.1f}%")
-        print(f"  [裁定②接线] 进化触发 {bs.SIM_STATS['evolutions']} 次 | 崩解自毁 {bs.SIM_STATS['collapses']} 次（共{runs*3}局）")
+        print(f"  [裁定②接线] 进化触发 {bs.SIM_STATS['evolutions']} 次 | 异变免疫 {bs.SIM_STATS['immunities']} 次（共{runs*3}局）")
         return
     if args and args[0] == "sweep":
         # 扫参找30%：出怪offset × 修行方向

@@ -24,6 +24,7 @@ from ..mechanisms import MECHANISMS, Phase, TriggerBus, TriggerContext
 from ..personality import remove_personality
 from ..resolution import KIND_EFFECT, resolution_frame
 from ..models import (MONSTER_MANA_RELIC, PARANOIA_EFFECT_TEXT, can_operate_relic,
+                      swap_innate_relics,
                       consume_holder_passive_durability)
 from ..mechanisms.verbs import apply_verb
 from .daowen_effect_registry import DAOWEN_EFFECTS
@@ -2473,7 +2474,15 @@ class DaowenEffectMixin:
                         if not identity:
                             # 没提交这个目标的种族就不改它，引擎不替玩家猜。
                             continue
+                        # 换种族＝交换先天遗物（失原得新）；到期由状态侧换回原种族。
                         data["identity"] = identity
+                        data["pre_race"] = et.race
+                        swap = swap_innate_relics(
+                            et, identity, preferences=getattr(et, "preferences", None))
+                        data["removed_innate"] = list(swap["removed"])
+                        result.setdefault("bianxing_swaps", []).append({
+                            "target": et.name, "race": identity,
+                            "removed": swap["removed"], "added": swap["added"]})
                     et.add_status(self._daowen_status(daowen_order=daowen_order, name=status_name,
                         remaining_rounds=duration, value=x, source=caster.name, effect_data=data))
                     result["effects"].append({"type": "status_added", "target": et.name,
@@ -2986,9 +2995,9 @@ class DaowenEffectMixin:
                     return result
             if dst == "异变":
                 _mut = target.add_mutation(layers)
-                # 转换压入异变达阈值：怪物崩溃直接死亡 / 非怪物迷失结算（2026-12-24 J2）
-                if _mut.get("collapsed"):
-                    self._resolve_mutation_collapse(target, daowen_ctx)
+                # 转换压入异变：怪物每满50层发一份免疫，非怪物走迷失结算。
+                if _mut.get("mutation_immunity_due"):
+                    _mut["mutation_immunity"] = self._roll_mutation_immunity(target)
                 elif _mut.get("lost"):
                     self._resolve_mutation_lost(target, daowen_ctx)
             elif dst == "枯竭":

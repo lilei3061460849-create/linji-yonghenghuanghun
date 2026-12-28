@@ -314,8 +314,8 @@ def test_e_departure_is_not_death():
     assert enemy.is_departed is True
 
 
-def test_e_monster_mutation_collapse_emits_death_event():
-    """怪物异变达到50层崩溃命零（2026-12-24 J2）：走统一死亡管线并发出 ENTITY_DIED。"""
+def test_e_monster_mutation_threshold_grants_immunity_not_death():
+    """怪物异变达到50层（2026-12-28 定版）：只随机免疫一种特殊事件，不走死亡管线。"""
     state, combat, player, enemy = _arena(enemy_hp=40)
     enemy.mutation_count = 49
     combat.pay_numeric_cost(enemy, "异变", 5, cost_context={
@@ -324,10 +324,10 @@ def test_e_monster_mutation_collapse_emits_death_event():
         "amount": 5, "tags": {"active_payment"},
     })
     assert enemy.mutation_count == 54
-    assert not enemy.is_alive and enemy.current_hp == 0
-    assert enemy._death_ctx["subtype"] == "collapse"
-    assert enemy._death_ctx["source"] == "崩溃"
-    assert len(_events(combat, CombatEventType.ENTITY_DIED)) == 1
+    assert enemy.is_alive and enemy.current_hp == 40
+    assert len(enemy.mutation_immunities) == 1
+    assert enemy.has_mutation_immunity(enemy.mutation_immunities[0])
+    assert len(_events(combat, CombatEventType.ENTITY_DIED)) == 0
 
 
 def test_e_non_monster_lost_still_uses_unified_death():

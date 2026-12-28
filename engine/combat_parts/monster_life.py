@@ -19,7 +19,7 @@ from ..effect_context import EffectContext, make_context, normalize_context
 from ..mechanisms import MECHANISMS, Phase, TriggerBus, TriggerContext
 from ..resolution import KIND_EFFECT, KIND_EVOLVE, resolution_frame
 from ..personality import remove_personality
-from ..models import MONSTER_MANA_RELIC
+from ..models import MONSTER_MANA_RELIC, swap_innate_relics
 from ..rules_source import special_events
 from ..redemption_triggers import REDEMPTION_TRIGGERS  # noqa: F401  (登记表：见模块 docstring)
 
@@ -118,14 +118,13 @@ class MonsterLifeMixin:
         self._monster_evolved.add(id(monster))
         log = [f"{monster.name}发动【原初{x}】：异变+{cost}（当前{pay['mutation_total']}层）"]
 
-        # 支付异变达阈值：怪物崩溃直接死亡（2026-12-24 J2），借纹不再进行。
-        if pay.get("collapsed"):
-            self._resolve_mutation_collapse(monster)
-            log.append(f"{monster.name}异变达{pay['mutation_total']}层，触发【崩溃】命零")
-            return {"success": True, "action": "进化·原初X", "collapsed": True,
-                    "interrupted_by_collapse": True,
-                    "difficulty_signals": difficulty.get("signals", []),
-                    "log": log, "mutation": pay, "state": self._get_combat_state()}
+        # 支付异变叠满 50 层：随机免疫一种特殊事件（2026-12-28 定版，不再崩溃命零）。
+        if pay.get("mutation_immunity_due"):
+            immunity = self._roll_mutation_immunity(monster)
+            pay["mutation_immunity"] = immunity
+            if immunity.get("granted"):
+                log.append(f"{monster.name}异变达{pay['mutation_total']}层，"
+                           f"随机免疫【{immunity['granted'][0]}】")
 
         # 代价与选择账本完成后再判定，已离场或待决的怪物不再借纹。
         redemption = self.check_redemption(monster)
@@ -152,7 +151,7 @@ class MonsterLifeMixin:
             monster.dao_wen[name] = DaoWenInstance(dao_wen=inst, x_value=taken_x)
             borrowed_list.append({"name": name, "x": taken_x})
             log.append(f"{monster.name}[战终]前视为持有【{name}{taken_x}】，发动时照常支付其自身代价")
-        return {"success": True, "action": "进化·原初X", "collapsed": False,
+        return {"success": True, "action": "进化·原初X",
                 "borrowed": borrowed_list,
                 "difficulty_signals": difficulty.get("signals", []),
                 "log": log, "mutation": pay,
@@ -172,8 +171,8 @@ class MonsterLifeMixin:
             difficulty = self.check_monster_difficulty(m)
             if not difficulty:
                 continue
-            # 2026-12-24 J2/J3：怪物异变达阈值即【崩溃】命零，故可用 X 须保证
-            # 支付后仍低于崩溃阈值（有限预算，不再用 None 表示不受限）。
+            # AI 侧保守预算（引擎不校验）：2026-12-28 起异变叠满不再崩溃致死，
+            # 此上限只是沿用旧口径的提示值，供 sim 决策时别把异变堆太高。
             max_x = max(0, (Entity.MUTATION_COLLAPSE_THRESHOLD - 1 - m.mutation_count)
                         // self.YUANCHU_COST_RATE)
             options.append({
@@ -214,6 +213,9 @@ class MonsterLifeMixin:
         entity.last_healed_delta = 0
         # 【烬翼·熄事】：本回合不触发特殊事件（癌变在此拦下，进度照常累计）。
         if self.state.suppresses_special_events(entity):
+            return None
+        # 怪物异变叠层获得的免疫：整条特殊事件被挡下，进度照常累计。
+        if entity.has_mutation_immunity("癌变"):
             return None
         # 2026-09-23：【第一杯】重做，旧「持有者免疫癌变」条款废止（原为钱袋并入的效果）。
         # 现在持有者照样癌变——而且因为「受到的回复翻倍」，单次实际生命增加量更快达到 ⌈血限×80%⌉。
@@ -365,7 +367,8 @@ class MonsterLifeMixin:
         results = []
         for key, entity in zero.items():
             if (state.zero_mana_rounds[key] >= threshold and key not in suppressed
-                    and not state.suppresses_special_events(entity) and entity.is_alive):
+                    and not state.suppresses_special_events(entity) and entity.is_alive
+                    and not entity.has_mutation_immunity("雕塑")):
                 results.append(self._sculpture_monster(entity))
                 del state.zero_mana_rounds[key]
         return results
@@ -630,6 +633,8 @@ class MonsterLifeMixin:
         # 注意：还债者以员工身份继续参战，不置 is_alive=False，故不走 depart_battle，
         # 仅记录 is_departed/departure_reason 供战报分类；其已从 enemies 列表移除。
         monster.entity_type = "员工"
+        # 转成员工＝微光者亚种：先天件按微光者换回（失去偏爱，得到残韵核心）。
+        swap_innate_relics(monster, "微光者")
         monster.is_deployed = True  # "视为其参战"：立即出战，不需要玩家消耗出手派遣
         self.state.employees.append(monster)
         self.state.enemies.remove(monster)

@@ -1955,7 +1955,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             context=f"{name}诞生：随机获得一种固有偏爱")["selected"])
         half = lambda value: max(0, math.ceil(int(value) / 2))
         being = Entity(
-            name=name, entity_type="朋友",
+            # 妖怪＝怪物的亚种（由【造生】创造、归宿在《煌妖幡》）；名单仍进 friends。
+            name=name, entity_type="妖怪",
             blood_limit=max(1, half(player.blood_limit)),
             current_hp=max(1, half(player.blood_limit)),
             mana_limit=half(player.mana_limit), current_mana=half(player.mana_limit),
@@ -1970,10 +1971,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             x_free=signature_x is None,
         )
         being.preferences = [preference]
-        if preference == "痛苦的偏爱":
-            being.relics.append(Relic(
-                name=MONSTER_MANA_RELIC, effect=MONSTER_MANA_RELIC_EFFECT,
-                tags=["怪物偏爱"]))
+        # 妖怪是怪物亚种：先天件＝它抽到的那一枚偏爱（换种族时按先天件整组交换）。
+        from .models import sync_preference_relics
+        sync_preference_relics(being, [preference])
         self.state.friends.append(being)
         self.state.attribute_points -= cost
         from .death_pages import bind_resources

@@ -156,16 +156,15 @@ def monster_activate(m, activated, rng):
     成长型：疯狂X攻击出手+X；全力使每击伤害按[法限]；狂暴+1攻击出手；必中持续X，只封锁目标回合外主动发动道纹（本模拟不建模该窗口）；自愈/庇护回始生效
     控场型（对轮回者）：蒙蔽X下X次伤害无效；坏死禁疗；减速速度减半；僵化攻击力固定1
     【异变计费接线，裁定②】原始怪物道纹以【异变】为代价：激活支付异变5×面板X；
-    达阈值触发【崩解】直接命零，返回"崩解:道纹名"，本次激活效果中断。
+    达阈值只随机免疫一种特殊事件（2026-12-28 起不再崩解自毁），本次激活照常生效。
     """
     priority = ["疯狂", "全力", "狂暴", "必中", "蒙蔽", "坏死", "减速", "僵化", "自愈", "庇护", "飞行"]
     for g in priority:
         if g in m.dao_wen and g not in activated:
             if g in CombatEngine.ORIGINAL_MONSTER_DAOWEN:
                 pay = m.add_mutation(CombatEngine.YUANCHU_COST_RATE * m.dao_wen[g].x_value)
-                if pay["collapsed"]:
-                    SIM_STATS["collapses"] += 1
-                    return "崩解:" + g
+                if pay.get("mutation_immunity_due"):
+                    SIM_STATS["immunities"] += 1
             activated.add(g)
             if g == "全力":
                 pass
@@ -179,7 +178,7 @@ def monster_activate(m, activated, rng):
 
 
 # 模拟统计（裁定②接线）：供跑批报告进化/崩解发生频次
-SIM_STATS = {"evolutions": 0, "collapses": 0}
+SIM_STATS = {"evolutions": 0, "immunities": 0}
 
 # 困境进化默认策略的借用优先级（在原始道纹范围内按模拟器激活优先级排序）
 EVO_PRIORITY = [d for d in ["疯狂", "全力", "狂暴", "必中", "蒙蔽", "坏死", "减速", "僵化", "自愈", "庇护", "飞行"]

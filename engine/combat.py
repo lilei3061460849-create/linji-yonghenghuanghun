@@ -2087,6 +2087,13 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         """结算一名角色的凡庸。调用方必须已按当前生命从低到高排好序（J1）。"""
         if not entity.is_alive:
             return []
+        # 怪物异变叠层获得的免疫：本次凡庸不结算，计数清零。
+        if entity.has_mutation_immunity("凡庸"):
+            entity.no_action_rounds = 0
+            entity.no_damage_rounds = 0
+            entity.no_net_change_rounds = 0
+            return [{"type": "mediocrity", "entity": entity.name, "immune": True,
+                     "note": f"{entity.name}已免疫【凡庸】，本次不触发"}]
         # 【烬翼·熄事】：本回合不触发特殊事件（凡庸不结算，计数照常清零）。
         if self.state.suppresses_special_events(entity):
             entity.no_action_rounds = 0

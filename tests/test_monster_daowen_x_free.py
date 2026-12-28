@@ -153,7 +153,7 @@ def test_max_x_boundary_accepted_and_exceeded_rejected(tmp_path):
 
 @pytest.mark.parametrize("mutation_before", [0, 49, 150])
 def test_monster_mutation_daowen_has_no_lost_cap(tmp_path, mutation_before):
-    """全力按异变5X计费且成功结算；J2：怪物异变达50按【崩溃】命零（不再是无上限存活）。"""
+    """全力按异变5X计费且成功结算；怪物异变叠满只发免疫，不迷失也不崩溃致死。"""
     e = _engine(tmp_path)
     m = _monster(mana=14, free_daowen=())
     m.mutation_count = mutation_before
@@ -167,8 +167,13 @@ def test_monster_mutation_daowen_has_no_lost_cap(tmp_path, mutation_before):
     result = _resolve(e, prep, actor, 10)
     assert result["success"], result
     assert m.mutation_count == mutation_before + 50
-    assert not m.is_alive and m.current_hp == 0
-    assert m._death_ctx["subtype"] == "collapse" and m._death_ctx["source"] == "崩溃"
+    assert m.is_alive and m.current_hp > 0
+    from engine.models import mutation_immunity_pool_for
+    expected = min(m.mutation_count // Entity.MUTATION_COLLAPSE_THRESHOLD,
+                   len(mutation_immunity_pool_for(m)))
+    assert len(m.mutation_immunities) == expected
+    assert len(set(m.mutation_immunities)) == expected, "免疫不重复"
+    assert "迷失" not in m.mutation_immunities, "迷失不只作用于微光者，不在怪物池里"
 
 
 @pytest.mark.parametrize("name,per_x", [("全力", 5), ("必中", 1)])

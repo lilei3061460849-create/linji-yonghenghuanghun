@@ -76,6 +76,9 @@ class OpeningHandlersMixin:
                 current_mana=_mana_half,
                 is_deployed=False,
             )
+            # 救赎回来的是微光者：先天件按微光者换回（失去偏爱、得到残韵核心）。
+            from ..models import swap_innate_relics
+            swap_innate_relics(employee, "微光者")
             self.state.employees.append(employee)
             self.state.pending_redemption = {}
             rechecked = self.combat.recheck_redemption_candidates()

@@ -21,7 +21,8 @@ from ..effect_context import EffectContext, context_only, make_context, normaliz
 from ..mechanisms import MECHANISMS, Phase, TriggerBus, TriggerContext
 from ..personality import remove_personality
 from ..resolution import KIND_COST, note_delta, resolution_frame
-from ..models import MONSTER_MANA_RELIC, consume_holder_passive_durability
+from ..models import (MONSTER_MANA_RELIC, consume_holder_passive_durability,
+                      swap_innate_relics)
 from .daowen_effect_registry import selection_is_per_hit
 
 
@@ -512,9 +513,9 @@ class CostPaymentMixin:
                 int(getattr(payer, "pending_exhaust_mana", 0) or 0) + amount)
         elif cost_type == "异变":
             mutation = payer.add_mutation(amount)
-            if mutation.get("collapsed"):
-                self._resolve_mutation_collapse(payer, cost_context)
-            elif mutation.get("lost"):
+            if mutation.get("mutation_immunity_due"):
+                mutation["mutation_immunity"] = self._roll_mutation_immunity(payer)
+            if mutation.get("lost"):
                 self._resolve_mutation_lost(payer, cost_context)
             self._bank_lianxin(payer, cost_type, amount)
             nail = self._on_cost_paid(payer, cost_context)
@@ -657,6 +658,10 @@ class CostPaymentMixin:
           * 否则 → 直接[命零]死亡，走统一死亡管线。
         返回说明 dict（包含 flavor 文本，便于日志/面板展示）。
         """
+        # 已免疫【迷失】者直接跳过（怪物异变叠层可获得此免疫）。
+        if entity.has_mutation_immunity("迷失"):
+            return {"lost": False, "entity": entity.name, "immune": True,
+                    "note": f"{entity.name}已免疫【迷失】"}
         if not entity.can_trigger_mutation_lost():
             return {"lost": False, "entity": entity.name, "note": "怪物不会触发【迷失】"}
         # 【烬翼·熄事】：本回合不触发特殊事件（异变层数保留，只是不结算迷失）。
@@ -694,6 +699,8 @@ class CostPaymentMixin:
             removed_from = "enemies"
         # 翻转阵营
         entity.entity_type = "怪物"
+        # 换种族＝交换先天遗物：失去原种族的先天件（例：残韵核心），得到怪物的偏爱。
+        swap_innate_relics(entity, "怪物", preferences=getattr(entity, "preferences", None))
         entity.is_monster_transform = True
         # 重置一些会干扰"作为怪物重新激活"的临时状态
         # (原撤退重置已随撤退机制删除)
@@ -716,29 +723,33 @@ class CostPaymentMixin:
                 "note": f"{entity.name}异变达到{entity.MUTATION_COLLAPSE_THRESHOLD}层，触发【迷失】——"
                         f"{flavor} {entity.name}已异变为怪物，与原队伍开战"}
 
-    def _resolve_mutation_collapse(
-        self, entity: Entity, parent: Optional[EffectContext | dict] = None,
-    ) -> dict:
-        """怪物异变达到阈值后的【崩溃】处理：直接死亡（2026-12-24 J2，与人类迷失对称）。
+    def _roll_mutation_immunity(self, entity: Entity) -> dict:
+        """怪物异变每满 50 层：随机免疫一种「特殊事件致死/离场」（2026-12-28 定版）。
 
-        不走变身分支——怪物本就是怪物，异变叠满即崩溃，走统一死亡管线，
-        死因 subtype 仍记 "collapse"（死者之书既有分类），source 记「崩溃」。
+        取代旧的【崩溃】直接死亡（J2 撤销）。池子＝癌变／凡庸／雕塑（动态：已免疫的
+        移出池子，抽空了就不再给；迷失只作用于微光者，不进怪物池）。叠层可累加。
         """
-        if entity.entity_type != "怪物":
-            return {"collapsed": False, "entity": entity.name, "note": "非怪物不会触发【崩溃】"}
-        # 【烬翼·熄事】：本回合不触发特殊事件（异变层数保留，只是不结算崩溃）。
-        if self.state.suppresses_special_events(entity):
-            return {"collapsed": False, "entity": entity.name, "suppressed": True,
-                    "note": f"{entity.name}受到【熄事】保护，本次不触发【崩溃】"}
-        # 与迷失无队友命零同一置零口径（共用 _settle_forced_lethal，本批起含濒死保护）。
-        _ctx = self._lost_context(entity, parent, subtype="collapse", source="崩溃")
-        outcome = self._settle_forced_lethal(entity, _ctx)
-        if outcome != "death":
-            return {"collapsed": False, "entity": entity.name, "preserved": outcome,
-                    "note": f"{entity.name}触发【崩溃】，濒死保护使其存活（{outcome}）"}
-        return {"collapsed": True, "entity": entity.name,
-                "note": f"{entity.name}异变达到{entity.MUTATION_COLLAPSE_THRESHOLD}层，"
-                        f"触发【崩溃】：直接死亡"}
+        from ..models import mutation_immunity_pool_for
+        if entity is None or not entity.is_alive:
+            return {"granted": [], "entity": getattr(entity, "name", "")}
+        immunities = list(getattr(entity, "mutation_immunities", []) or [])
+        slots = int(entity.mutation_count) // int(entity.MUTATION_COLLAPSE_THRESHOLD)
+        pool = [name for name in mutation_immunity_pool_for(entity) if name not in immunities]
+        granted: list[str] = []
+        while len(immunities) < slots and pool:
+            picked = str(self.dice.auto_roll(
+                f"mutation_immunity_{entity.runtime_id}_{len(immunities) + 1}",
+                pool, context=f"{entity.name}异变叠满{entity.MUTATION_COLLAPSE_THRESHOLD}层：随机免疫一种特殊事件"
+            )["selected"])
+            granted.append(picked)
+            immunities.append(picked)
+            pool.remove(picked)
+        entity.mutation_immunities = immunities
+        return {"granted": granted, "entity": entity.name,
+                "immunities": list(immunities),
+                "exhausted": not pool,
+                "note": (f"{entity.name}异变叠满{entity.MUTATION_COLLAPSE_THRESHOLD}层，"
+                         f"随机免疫【{granted[0]}】" if granted else "")}
 
     def _settle_forced_lethal(self, entity: Entity, ctx) -> str:
         """迷失/崩溃等旁路强制致死的统一结算（第2批Q18）。

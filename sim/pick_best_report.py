@@ -120,8 +120,9 @@ def _resolve_monster_plight(engine, rng) -> list:
                            f"→ 借用轮回者道纹{got}，代价异变{5 * x}")
                 for lg in r.get("log", []):
                     out.append(f"    {lg}")
-                if r.get("collapsed"):
-                    out.append(f"    → 异变达阈值，触发【崩解】：{name}直接[命零]")
+                immunity = (r.get("mutation") or {}).get("mutation_immunity") or {}
+                for gained in immunity.get("granted", []):
+                    out.append(f"    → 异变叠满{5 * x}层以上，{name}随机免疫【{gained}】")
                 continue
         out.append(f"※【困境标注】{name}（{signals}）无进化条件（无借用票或异变预算不足），按常规行动继续")
     return out

@@ -339,20 +339,13 @@ def consume_ordinary(combat, item, actor):
         mutation_info = {
             "mutation_added": mut["mutation_added"],
             "mutation_total": mut["mutation_total"],
-            "collapsed": mut["collapsed"],
             "lost": mut.get("lost", False),
         }
-        if mut["collapsed"]:
-            # 怪物持有者：异变达阈值崩溃直接死亡（2026-12-24 J2，走统一结算）
-            combat._resolve_mutation_collapse(actor, {
-                "timing": combat.state.combat_subphase or combat.state.phase,
-                "source": "消耗品", "source_type": "consumable",
-                "actor": actor, "target": actor,
-                "mechanic": "cost", "subtype": "mutation", "amount": layers,
-                "tags": {"consumable", "active_payment"}})
-            mutation_info["note"] = (
-                f"异变达{mut['mutation_total']}层触发【崩溃】，"
-                f"{actor.name}崩溃，直接死亡")
+        if mut.get("mutation_immunity_due"):
+            # 怪物持有者：异变每满50层随机免疫一种特殊事件致死/离场。
+            immunity = combat._roll_mutation_immunity(actor)
+            mutation_info["mutation_immunity"] = immunity
+            mutation_info["note"] = immunity.get("note") or "异变叠层：特殊事件免疫已发放"
         elif mut.get("lost"):
             # 非怪物：触发【迷失】——战斗中则变身/命零；局外则直接命零。
             if combat.state.phase == "in_combat":

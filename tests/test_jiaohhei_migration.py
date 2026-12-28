@@ -153,18 +153,27 @@ def test_jiaohhei_non_monster_death_no_trigger():
     assert player2.current_mana == 0, "非怪物死亡不触发浇黑墨"
 
 
-def test_jiaohhei_bleed_death_and_mutation_collapse_both_trigger():
-    """失血命零与怪物异变【崩溃】命零均触发焦黑发丝（2026-12-24 J2）。"""
+def test_jiaohhei_bleed_death_and_damage_death_both_trigger():
+    """失血命零与被直接打死的命零均触发焦黑发丝。
+
+    2026-12-28：怪物异变叠满不再崩溃致死，因此第二条来源改用普通伤害致死。
+    """
     state, combat, player, enemy = _arena(player_speed=5)
     _prepare(state, combat, held=True)
     _kill_by_bleed(combat, enemy)
     assert enemy.is_alive is False and player.current_mana == 2
 
+    # 异变叠层：只发免疫，不再命零，发丝不该触发
     state2, combat2, player2, enemy2 = _arena(player_speed=5)
     _prepare(state2, combat2, held=True)
     _pay_mutation(combat2, enemy2)
-    assert enemy2.is_alive is False and enemy2.mutation_count == 54
-    assert enemy2._death_ctx["subtype"] == "collapse"
+    assert enemy2.is_alive is True and enemy2.mutation_count == 54
+    assert len(enemy2.mutation_immunities) == 1
+    assert player2.current_mana == 0
+    # 普通伤害致死：发丝照常 +2
+    combat2._apply_hostile_damage(enemy2, enemy2.current_hp + 50, source=player2)
+    combat2.round_start()
+    assert enemy2.is_alive is False
     assert player2.current_mana == 2
     assert len(_events(combat2, CombatEventType.ENTITY_DIED)) == 1
 

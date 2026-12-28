@@ -58,11 +58,12 @@ def test_round_start_grants_mana_and_full_limit_mutation_each_round():
         result = combat.round_start()
         assert monster.current_mana == 10
         assert monster.mutation_count == expected_mutation
+        # 2026-12-28 定版：异变叠满不再崩溃致死，改为随机免疫一种特殊事件。
+        assert monster.is_alive and monster.current_hp == 100
         if round_no < 3:
-            assert monster.is_alive and monster.current_hp == 100
+            assert monster.mutation_immunities == []
         else:
-            # 第三次回始授予使异变达55层：怪物【崩溃】命零（2026-12-24 J2）
-            assert not monster.is_alive and monster.current_hp == 0
+            assert len(monster.mutation_immunities) == 1
         assert player.current_mana == 3 and player.mutation_count == 0
         effects = _relic_effects(result)
         assert len(effects) == 1
@@ -175,8 +176,9 @@ def test_friend_holder_keeps_existing_lost_transformation_behavior():
     assert friend.is_alive and friend.entity_type == "怪物"
     assert friend not in state.friends and friend in state.enemies
     combat.round_start()
-    # 变身后的怪物继续被回始授予异变达56层：触发【崩溃】命零（2026-12-24 J2）
-    assert friend.mutation_count == 56 and not friend.is_alive
+    # 变身后的怪物继续被回始授予异变达56层：叠满一层，随机免疫一种特殊事件（不再命零）。
+    assert friend.mutation_count == 56 and friend.is_alive
+    assert len(friend.mutation_immunities) == 1
 
 
 def test_same_holder_in_two_side_lists_triggers_only_once():
@@ -188,9 +190,11 @@ def test_same_holder_in_two_side_lists_triggers_only_once():
 
 
 @pytest.mark.parametrize("source", ["model", "cost", "verb"])
-def test_monster_triggers_collapse_not_lost_from_any_mutation_source(source):
-    """2026-12-24 J2：怪物异变达阈值不触发【迷失】（lost 恒 False），改走【崩溃】——
-    模型层仅标记 collapsed；cost/verb 战斗入口立即崩溃命零。"""
+def test_monster_mutation_milestones_grant_immunity_from_any_source(source):
+    """2026-12-28 定版：怪物异变叠满 50 层不再崩溃致死，改为随机免疫一种特殊事件。
+
+    模型层只报「待发放额度」，cost/verb 等战斗入口当场抽签发放；三种来源都不死人。
+    """
     _, combat, _, monster = _arena()
     monster.mutation_count = 49
     if source == "model":
@@ -200,15 +204,17 @@ def test_monster_triggers_collapse_not_lost_from_any_mutation_source(source):
     else:
         result = apply_verb(combat, "mutation", {"target": monster, "layers": 100})
     assert result["mutation_total"] == 149
-    assert not result["lost"] and result["collapsed"]
+    assert not result["lost"]
+    # 149 // 50 = 2 层额度
+    assert result["mutation_immunity_due"] == 2
     died = [event for event in combat.event_stream
             if event.event_type == CombatEventType.ENTITY_DIED]
+    assert monster.is_alive and monster.current_hp == 100 and not died
     if source == "model":
-        assert monster.is_alive and monster.current_hp == 100
-        assert not died
+        assert monster.mutation_immunities == []
     else:
-        assert not monster.is_alive and monster.current_hp == 0
-        assert len(died) == 1
+        assert len(monster.mutation_immunities) == 2
+        assert len(set(monster.mutation_immunities)) == 2
 
 
 def test_direct_lost_resolver_cannot_kill_or_transform_a_monster():
@@ -236,7 +242,7 @@ def test_non_monster_lost_threshold_is_unchanged(entity_type):
     entity = _entity(entity_type, entity_type)
     entity.add_mutation(49)
     result = entity.add_mutation(1)
-    assert result["lost"] is True and result["collapsed"] is False
+    assert result["lost"] is True and result["mutation_immunity_due"] == 0
     assert entity.is_alive  # 模型层仍交由战斗层处理非怪物迷失
     assert entity.lethal_counters()["迷失"] == (50, 50)
 
@@ -310,4 +316,5 @@ def test_real_entity_load_upgrades_old_descriptions_and_applies_the_new_effect(t
     _, combat, _, restored = _arena(restored)
     combat.round_start()
     assert restored.current_mana == 10 and restored.mutation_count == 59
-    assert not restored.is_alive and restored.current_hp == 0  # 异变59≥50：【崩溃】命零（J2）
+    # 异变 59 层：叠满一层，随机免疫一种特殊事件（2026-12-28 版，不再命零）
+    assert restored.is_alive and len(restored.mutation_immunities) == 1

@@ -90,6 +90,10 @@ class EndgameHandlersMixin:
             else:
                 # 其余初拥项目仍以遗物形式存放，继承遗物通用规则。
                 self.state.grant_relic(name, effect, tag="血族")
+                if name == "血族血脉":
+                    # 拿到【血族血脉】＝成为血族：失去原种族的先天件（例：残韵核心）。
+                    from ..models import swap_innate_relics
+                    swap_innate_relics(player, "血族")
             self.state.pending_first_embrace = False
             history = list(getattr(self.state, "first_embrace_history", []) or [])
             if name not in history:
@@ -281,6 +285,10 @@ class EndgameHandlersMixin:
                                "cost_points_remaining": self.state.dragon_cost_points}}
         effect = self.DRAGON_TRAIT_EFFECTS[trait]
         self.state.grant_relic(trait, effect, tag="龙族")
+        if trait == "龙族血脉":
+            # 拿到【龙族血脉】＝成为龙族：失去原种族的先天件。
+            from ..models import swap_innate_relics
+            swap_innate_relics(self.state.player, "龙族")
         return {"success": True, "action": f"真龙之心·解锁{trait}",
                 "result": {"trait": trait, "effect": effect,
                            "cost_points_remaining": self.state.dragon_cost_points}}

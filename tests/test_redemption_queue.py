@@ -264,15 +264,15 @@ def test_mutation_verb_honors_free_crystal_defer_without_advancing_sculpture():
     assert event["type"] == "redemption" and not m.is_sculptured
 
 
-def test_mutation_raising_to_50_collapses_and_reduction_of_survivor_redeems():
+def test_mutation_milestone_immunity_and_reduction_of_survivor_redeems():
     from engine.mechanisms.verbs import apply_verb
     e = _ready_combat(_engine("mutation_sequence"))
     m = monster("连续异变")
     e.state.enemies[:] = [m]
     up = apply_verb(e.combat, "mutation", {"target": m, "layers": 1})
-    # 2026-12-24 J2：异变达50层即【崩溃】命零，不进入救赎队列。
-    assert up["mutation_total"] == 50 and not m.is_alive and up["collapsed"]
-    assert m._death_ctx["subtype"] == "collapse"
+    # 2026-12-28 定版：异变达50层不再崩溃致死，改为随机免疫一种特殊事件；不入救赎队列。
+    assert up["mutation_total"] == 50 and m.is_alive
+    assert len(m.mutation_immunities) == 1
     assert not e.state.pending_redemption
     # 直接置于50层（绕过达阈值结算）而存活的怪物，异变回落时仍可触发救赎。
     m2 = monster("回落异变")
@@ -436,15 +436,15 @@ def test_mutation_payment_completes_before_redemption():
     assert m.departure_reason == "救赎"
 
 
-def test_mutation_payment_to_50_collapses_then_eligible_payment_redeems():
+def test_mutation_payment_to_50_grants_immunity_then_eligible_payment_redeems():
     e = _ready_combat(_engine("cost_mutation_ineligible"))
     m = monster("未满足")
     m.mutation_count = 49
     e.state.enemies[:] = [m]
     payment = e.combat.pay_numeric_cost(m, "异变", 1)
     assert payment["owner"]["paid"] == 1 and m.mutation_count == 50
-    # 2026-12-24 J2：支付抵达50层即触发【崩溃】命零（旧口径为存活且不救赎）。
-    assert not m.is_alive and m._death_ctx["subtype"] == "collapse"
+    # 2026-12-28 定版：支付抵达50层＝随机免疫一种特殊事件，怪物存活且不入救赎队列。
+    assert m.is_alive and len(m.mutation_immunities) == 1
     assert not e.state.pending_redemption
     m2 = monster("满足者")
     m2.mutation_count = 40

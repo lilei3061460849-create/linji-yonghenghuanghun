@@ -78,9 +78,9 @@ def test_evolution_two_living_namesakes_picks_first_alive():
 
 
 
-def test_evolution_payment_to_50_collapses_instead_of_borrowing():
-    """异变45→50：2026-12-24 J2 起怪物达阈值【崩溃】命零，借纹不再进行
-    （旧口径为「超出救赎上限仍借纹」，已被 J2 取代）。"""
+def test_evolution_payment_to_50_grants_immunity_and_still_borrows():
+    """异变45→50：2026-12-28 定版起怪物达阈值只随机免疫一种特殊事件，
+    不再崩溃致死，借纹照常进行。"""
     engine = _engine("evo_no_redemption")
     live = _plight("孢子母体", hp=30, limit=252)
     live.mutation_count = 45
@@ -88,11 +88,10 @@ def test_evolution_payment_to_50_collapses_instead_of_borrowing():
     engine.state.phase = "in_combat"
     result = engine.execute_action("declare_evolution", {
         "monster": live.name, "x": 1})
-    assert result["success"] and result["collapsed"] is True
-    assert result["interrupted_by_collapse"] is True
-    assert live.mutation_count == 50 and not live.is_alive
-    assert live._death_ctx["subtype"] == "collapse"
-    assert "杀伐" not in live.dao_wen
+    assert result["success"]
+    assert live.mutation_count == 50 and live.is_alive
+    assert len(live.mutation_immunities) == 1
+    assert result["borrowed"], "不再崩溃致死，借纹照常进行"
     assert not engine.state.pending_redemption
 
 

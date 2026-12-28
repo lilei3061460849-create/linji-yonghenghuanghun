@@ -5,7 +5,7 @@
 覆盖：
 - 正常路径：进度串（迷失（10/50））与结构化计数同时可见；
 - 边界条件：凡庸两条线取更接近触发的一条、血限为 0 时不产生癌变线、阈值恰好触发迷失；
-  * 怪物达阈值：照常累计异变，collapsed=False / lost=False，不命零；
+  * 怪物达阈值：照常累计异变，lost=False，每满50层发一份特殊事件免疫，不命零；
   * 非怪物达阈值：lost=True（由战斗层 _resolve_mutation_lost 决定变身/命零）。
 - 错误输入：阈值唯一事实源——CombatEngine 的同名量必须引用 Entity，不得各写一份。
 """
@@ -74,19 +74,21 @@ def test_thresholds_have_a_single_source():
     assert Entity.MUTATION_COLLAPSE_THRESHOLD == 50
 
 
-def test_monster_mutation_threshold_flags_collapse():
-    """2026-12-24 J2：怪物异变达阈值时模型层返回 collapsed=True（lost 恒 False），
-    并输出【崩溃】致死进度；模型层不直接命零，交战斗层崩溃结算。"""
+def test_monster_mutation_threshold_flags_immunity():
+    """2026-12-28 定版：怪物异变达阈值时模型层返回 mutation_immunity_due（lost 恒 False），
+    模型层不直接命零，免疫抽签由战斗层发放。"""
     m = _monster()
     m.add_mutation(49)
     assert m.is_alive is True
-    for layers in (1, 100):
-        r = m.add_mutation(layers)
-        assert r["collapsed"] is True and r["lost"] is False
-        assert m.is_alive is True and m.current_hp == 30  # 模型层未结算
+    r1 = m.add_mutation(1)
+    assert r1["mutation_immunity_due"] == 1 and r1["lost"] is False
+    r2 = m.add_mutation(100)
+    assert r2["mutation_immunity_due"] == 3 and r2["lost"] is False  # 150 层＝3 份额度
+    assert m.is_alive is True and m.current_hp == 30  # 模型层未结算
     assert m.mutation_count == 150
-    assert m.lethal_counters()["崩溃"] == (150, 50)
-    assert "崩溃（150/50）" in m.lethal_progress()
+    # 怪物不再有「崩溃」致死进度；迷失本来就不作用于怪物
+    assert "崩溃" not in m.lethal_counters()
+    assert "迷失" not in m.lethal_counters()
 
 
 def test_lost_non_monster_flags_lost_without_dying():
@@ -96,7 +98,7 @@ def test_lost_non_monster_flags_lost_without_dying():
     p.add_mutation(49)
     assert p.is_alive is True
     r = p.add_mutation(1)
-    assert r["collapsed"] is False
+    assert r["mutation_immunity_due"] == 0
     assert r["lost"] is True
     # 模型层不直接改 is_alive：变身/命零属于战斗层逻辑
     assert p.is_alive is True

@@ -10,9 +10,17 @@ from .gamedata import non_page_daowen
 from .yaoguai import UNHOUSED_PAGE_COST, unhoused_yaoguai
 
 
+def _page_exempt_relic(name: str) -> bool:
+    """先天偏好件（怪物先天件）由怪物侧承载，不占任何人的死者之页。"""
+    from .models import PREFERENCE_RELICS
+    return name in PREFERENCE_RELICS
+
+
 def resource_keys(entity):
     # 怪物灵魂已扭曲，不受页数约束（同一规则不同灵魂状态的结果）。
-    if getattr(entity, "entity_type", "") == "怪物":
+    # 按**种族**判；妖怪是怪物亚种，但它的页数规则只长在妖怪自己身上
+    # （签名称号记在妖怪自身页上），所以妖怪不跟着享受怪物的免页。
+    if getattr(entity, "race", "") == "怪物" and not getattr(entity, "is_yaoguai", False):
         return set()
     resources = getattr(entity, "_page_resources", {})
     # 先天道纹不占页（non_page_daowen＝全部先天，2026-12-24 最终版规格）。
@@ -23,7 +31,7 @@ def resource_keys(entity):
     for field in ("relics", "consumables", "artifacts"):
         for item in resources.get(field, getattr(entity, field, [])) or []:
             name = item if isinstance(item, str) else item.get("name") if isinstance(item, dict) else item.name
-            if name:
+            if name and not _page_exempt_relic(name):
                 keys.add(("遗物", f"{name}#{index}"))
                 index += 1
     for being in resources.get("unhoused_yaoguai", []) or []:
