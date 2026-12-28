@@ -1666,7 +1666,9 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
 
         return effects
 
-    def round_end(self, blood_lineage_cost_share_target_ref: str = "") -> dict:
+    def round_end(self, blood_lineage_cost_share_target_ref: str = "",
+                  changmingxin_targets: Optional[dict] = None,
+                  changmingxin_target_ref: str = "") -> dict:
         """
         回终结算
         1. 回终类效果结算
@@ -1733,7 +1735,10 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             # 凡庸之后的原第二实体循环；保持实体优先，不能提前到 ROUND_END。
             effects.extend(self._dispatch_phase(
                 Phase.ROUND_END_POST_MEDIOCRITY, target=entity,
-                picks={"blood_lineage_cost_share_target_ref": blood_lineage_cost_share_target_ref}))
+                picks={"blood_lineage_cost_share_target_ref": blood_lineage_cost_share_target_ref,
+                       # §6【长明芯】[回终]自动阴阳：默认随机敌方，指挥者可指定目标。
+                       "changmingxin_targets": dict(changmingxin_targets or {}),
+                       "changmingxin_target_ref": changmingxin_target_ref}))
 
             # DM裁定 2026-09-10：格挡不再[敌回终]每回合清除。
             # 原口径下 4 法力换 8 点格挡、一回合就被抹掉，等于没有价值；改为保留到
@@ -2087,6 +2092,13 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         """结算一名角色的凡庸。调用方必须已按当前生命从低到高排好序（J1）。"""
         if not entity.is_alive:
             return []
+        # 怪物异变叠层获得的免疫：本次凡庸不结算，计数清零。
+        if entity.has_mutation_immunity("凡庸"):
+            entity.no_action_rounds = 0
+            entity.no_damage_rounds = 0
+            entity.no_net_change_rounds = 0
+            return [{"type": "mediocrity", "entity": entity.name, "immune": True,
+                     "note": f"{entity.name}已免疫【凡庸】，本次不触发"}]
         # 【烬翼·熄事】：本回合不触发特殊事件（凡庸不结算，计数照常清零）。
         if self.state.suppresses_special_events(entity):
             entity.no_action_rounds = 0

@@ -532,7 +532,9 @@ def test_daowen_effects_wired():
 
     engine.state.player.actions_used_this_round = 0
     engine.state.turn_side = "player_side"
-    r = engine.execute_action("use_daowen", {"daowen_name":"变形","x":1,"target_ref":"player:0","identity":"微光者"})
+    r = engine.execute_action("use_daowen", {
+        "daowen_name":"变形","x":1,"target_ref":"player:0",
+        "targets":[{"target_ref":"player:0","identity":"微光者"}]})
     assert r["success"], r
     assert player.entity_type == "微光者"
     print("  ✓ 道纹效果落地测试通过")
@@ -897,7 +899,7 @@ def test_evolution_yuanchu():
         assert b["name"] in m.dao_wen and b["name"] != "全力", "借用须为自身未拥有的道纹"
         assert "原初借用" in m.dao_wen[b["name"]].dao_wen.tags, "借用道纹应有原初借用标记"
         assert m.dao_wen[b["name"]].x_value == engine.state.player.dao_wen[b["name"]].x_value, "借用X应抄目标现值"
-    assert r["collapsed"] is False, "10层不应迷失"
+    assert m.mutation_immunities == [], "10层不应达到免疫层级"
     print(f"  ✓ 困境怪发动【原初2】：异变+10（当前{m.mutation_count}层），借用{[b['name'] for b in r['borrowed']]}至战终")
 
     # ---- 2. 边界：同场第二次进化 → 拒绝 ----
@@ -912,19 +914,20 @@ def test_evolution_yuanchu():
     m29.mutation_count = T - 11
     engine.state.enemies.append(m29)
     r3 = engine.execute_action("declare_evolution", {"monster": "临界怪", "x": 2})
-    assert r3["success"] and r3["collapsed"] is False, f"{T-1}层应存活: {r3}"
+    assert r3["success"] and m29.mutation_immunities == [], f"{T-1}层应存活: {r3}"
     assert m29.mutation_count == T - 1 and m29.is_alive, f"{T-1}层应存活"
     print(f"  ✓ 异变{T-11}+10={T-1}层：存活，借用生效（迷失阈值{T}未达）")
 
-    # ---- 4. 边界：异变恰好到阈值 → 怪物【崩溃】命零，借用不生效（2026-12-24 J2） ----
-    m30 = mk_plight_monster(name="崩溃怪")
+    # ---- 4. 边界：异变恰好到阈值 → 不再崩溃致死，改为随机免疫一种特殊事件（2026-12-28） ----
+    m30 = mk_plight_monster(name="叠层怪")
     m30.mutation_count = T - 10
     engine.state.enemies.append(m30)
-    r4 = engine.execute_action("declare_evolution", {"monster": "崩溃怪", "x": 2})
-    assert r4["success"] and r4["collapsed"] is True, f"怪物{T}层异变触发崩溃: {r4}"
-    assert m30.mutation_count == T and not m30.is_alive and m30.current_hp == 0
-    assert not r4.get("borrowed"), "崩溃命零后借用不生效"
-    print(f"  ✓ 怪物异变{T-10}+10={T}层：触发【崩溃】命零，借用未生效")
+    r4 = engine.execute_action("declare_evolution", {"monster": "叠层怪", "x": 2})
+    assert r4["success"], r4
+    assert m30.mutation_count == T and m30.is_alive and m30.current_hp > 0
+    assert len(m30.mutation_immunities) == 1, "叠满50层应随机免疫一种特殊事件"
+    assert r4.get("borrowed"), "不再崩溃致死，借用照常生效"
+    print(f"  ✓ 怪物异变{T-10}+10={T}层：随机免疫【{m30.mutation_immunities[0]}】，借用照常")
 
     # ---- 5. 非法输入：目标身上自身未拥有的道纹不足X种 → 拒绝（已持有者不计入候选）----
     engine2 = mk_engine()
@@ -972,9 +975,9 @@ def test_evolution_yuanchu():
     assert m_col.is_alive and m_col.mutation_count == Entity.MUTATION_COLLAPSE_THRESHOLD - 3
     r10 = resolve_monster_phase(combat2, {"自毁怪": "全力"})
     assert m_col.mutation_count == Entity.MUTATION_COLLAPSE_THRESHOLD - 3 + 15
-    assert not m_col.is_alive and m_col.current_hp == 0  # 达62层：【崩溃】命零
-    assert m_col._death_ctx["subtype"] == "collapse"
-    print(f"  ✓ 怪物支付异变越过阈值触发【崩溃】命零（J2）")
+    assert m_col.is_alive and m_col.current_hp > 0        # 达62层：不再命零
+    assert len(m_col.mutation_immunities) == 1            # 改为随机免疫一种特殊事件
+    print(f"  ✓ 怪物支付异变越过阈值：随机免疫【{m_col.mutation_immunities[0]}】（不再命零）")
 
     # ---- 7. 借用道纹：原初门票与首次发动各付一次，持续期间不再计费 ----
     st3 = GameState()
@@ -1149,7 +1152,7 @@ def test_original_daowen_only_charges_mutation_on_activation():
     c1.round_start(); resolve_monster_phase(c1, {"持续怪": "必中"})
     # 【必中X】条文＝支付异变X：必中2 付 2 层（不是怪物专用的 5X=10）。
     assert m1.mutation_count == 2 + 2 * m1.mana_limit and m1.is_alive
-    # 只跑两轮：再下一轮回始授予将使异变达52层触发【崩溃】（J2），与「必中不重复计费」无关。
+    # 只跑两轮：再下一轮回始授予会使异变叠满一层并发放免疫，与「必中不重复计费」无关。
     for _ in range(2):
         before = m1.mutation_count
         c1.round_start(); resolve_monster_phase(c1, {"持续怪": "庇护"})
@@ -1168,18 +1171,19 @@ def test_original_daowen_only_charges_mutation_on_activation():
     assert m2.mutation_count == 3 + 3 * m2.mana_limit and m2.is_alive
     print("  ✓ 必中3首次支付异变3，未再发动则不再计费")
 
-    # 怪物异变达阈值崩溃：回始授予使异变从40升至50层即【崩溃】命零（2026-12-24 J2），
-    # 后续发动不再进行。
-    m3 = mk("临界怪", [("必中", 2)])
+    # 怪物异变达阈值：回始授予使异变从40升至50层 → 随机免疫一种特殊事件，不再命零
+    # （2026-12-28 定版，撤销 J2 的崩溃死亡）。
+    m3 = mk("叠层怪", [("必中", 2)])
     m3.mutation_count = Entity.MUTATION_COLLAPSE_THRESHOLD - 10
     m3.dao_wen["庇护"] = DaoWenInstance(
         dao_wen=DaoWen(name="庇护", formula="", cost_type="消耗", cost_formula="X",
                        effect_formula=""), x_value=1)
     _, c3 = mkbed(m3)
-    c3.round_start(); resolve_monster_phase(c3, {"临界怪": "庇护"})
-    assert not m3.is_alive
+    c3.round_start(); resolve_monster_phase(c3, {"叠层怪": "庇护"})
+    assert m3.is_alive and m3.current_hp > 0
     assert m3.mutation_count == Entity.MUTATION_COLLAPSE_THRESHOLD
-    print("  ✓ 怪物异变达50层触发【崩溃】命零（J2）")
+    assert len(m3.mutation_immunities) == 1
+    print(f"  ✓ 怪物异变达50层：随机免疫【{m3.mutation_immunities[0]}】（不再命零）")
 
 
 def test_consumable_mutation_wiring():
@@ -1209,7 +1213,8 @@ def test_consumable_mutation_wiring():
     assert r["success"], f"使用残骸应成功: {r}"
     p = engine.state.player
     assert p.mutation_count == 10, f"残骸应+10异变，实{p.mutation_count}"
-    assert r["result"]["mutation"]["mutation_total"] == 10 and not r["result"]["mutation"]["collapsed"]
+    assert r["result"]["mutation"]["mutation_total"] == 10
+    assert "mutation_immunity" not in r["result"]["mutation"]
     assert engine.state.consumables[0].is_depleted, "残骸（1/1）应用尽"
     print(f"  ✓ 残骸使用：异变+10（当前{p.mutation_count}层，阈值{T}），耐久1→0")
 
@@ -1218,7 +1223,7 @@ def test_consumable_mutation_wiring():
     engine2.state.consumables.append(Consumable(
         name="残骸", effect="局内使用恢复20生命并获得异变10", current_uses=1, max_uses=1))
     r2 = engine2.execute_action("use_relic", {"name": "残骸"})
-    assert r2["success"] and r2["result"]["mutation"]["collapsed"], f"{T-10}+10应迷失: {r2}"
+    assert r2["success"], f"{T-10}+10应迷失: {r2}"
     p2 = engine2.state.player
     assert p2.mutation_count == T and not p2.is_alive and p2.current_hp == 0, \
         "轮回者迷失应直接命零"

@@ -23,6 +23,9 @@ DAOWEN_ID_KEYS = {
 }
 
 # 2026-12-19 Issue #150 P3 选择账本／废止字段拒绝分支人工复核后，更新两处预算。
+# 2026-12-27 【变形】改为「X个目标逐个选种族」（对标无为转变）人工复核：
+#   monster_phase 新增2处（怪物侧 targets 解析、逐目标生效），复核后 30→32；
+#   gamedata 实计1处，预算由2收紧至1，总数保持不变（225→225，上限224→224）。
 # 按文件约束，未知文件默认 0。
 BRANCH_BUDGET_BY_FILE = {
     "engine/ai_player.py": 3,
@@ -30,10 +33,10 @@ BRANCH_BUDGET_BY_FILE = {
     "engine/api.py": 9,
     "engine/combat_parts/cost_payment.py": 0,
     "engine/combat_parts/daowen_effect.py": 92,  # 第三节统一降X表（_daowen_x_cap 按道纹名枚举目标数上限）复核后上调
-    "engine/combat_parts/monster_phase.py": 30,
+    "engine/combat_parts/monster_phase.py": 32,  # 变形X＝X个目标逐项选族（见上方复核说明）
     "engine/combat_parts/spells.py": 8,
     "engine/events.py": 1,
-    "engine/gamedata.py": 2,
+    "engine/gamedata.py": 1,
     "engine/handlers/available_actions.py": 26,  # B1 全员透支：_max_legal_daowen_x 探针重构新增「聚能」条件展开1处，复核后上调
     "engine/handlers/combat.py": 1,
     "engine/handlers/daowen.py": 40,

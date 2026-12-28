@@ -607,7 +607,18 @@ class TacticalAI:
                 p["targets"] = candidates[:x]
                 p["target_ref"] = candidates[0]["target_ref"]
         if name == "变形":
-            p["identity"] = "造物"
+            # 变形X：要 X 个目标，每个目标各写一个种族；AI 统一改成「造物」。
+            refs = self.engine.combat._combat_entity_refs()
+            selected = [
+                {"target_ref": ref, "identity": "造物"}
+                for ref, entity in refs.items()
+                if entity.is_alive
+            ][:x]
+            if len(selected) == x:
+                p["targets"] = selected
+                p["target_ref"] = selected[0]["target_ref"]
+            else:
+                p["identity"] = "造物"
         if name in {"冰冻", "勾魂"}:
             # 冰冻：冻结目标 X 种道纹；勾魂（2026-11-08 重做）：转移须显式指定 X 种道纹，
             # 接收方[造物]缺省由 handler 取己方第一个。选取顺序：**后天优先、先天补足**——

@@ -63,7 +63,7 @@ def old_blood_lineage(state, combat, entity):
 
 
 def old_red_curse(state, combat, entity):
-    context = make_context(timing="round_end", source="赤族诅咒", source_type="bloodline",
+    context = make_context(timing="round_end", source="血之诅咒", source_type="relic",
                            actor=entity, target=entity, owner=entity,
                            mechanic="cost", subtype="bleed", amount=20,
                            tags={"bloodline", "round_end", "automatic"})
@@ -99,10 +99,11 @@ def test_blood_lineage_reference_sweep(hp, dealt):
 @pytest.mark.parametrize("hp", [1, 20, 50])
 @pytest.mark.parametrize("first_cup,stubborn", [(False, False), (True, False), (False, True)])
 def test_red_curse_reference_sweep(hp, first_cup, stubborn):
-    state, combat, player = arena(["第一杯"] if first_cup else [])
-    old_state, old_combat, old_player = arena(["第一杯"] if first_cup else [])
+    # 2026-12-27：赤族＝持有普通遗物【血之诅咒】的角色，条件改读遗物持有。
+    relics = ["血之诅咒"] + (["第一杯"] if first_cup else [])
+    state, combat, player = arena(relics)
+    old_state, old_combat, old_player = arena(relics)
     for st, pl in ((state, player), (old_state, old_player)):
-        pl.entity_type = "赤族"
         pl.current_hp = hp
         if stubborn:
             pl.add_status(StatusEffect("固执", 2, 1, "test"))
@@ -179,7 +180,7 @@ def test_migrated_paths_are_unique():
                    '"type": "leather_shield"', '防弹插板：{ally.name}', 'if trigger == "battle_end" and "三相残韵盘"'):
         assert marker not in source
     assert "class DragonBloodlineMultiplierHook" not in (root / "engine/combat_hooks.py").read_text()
-    names = ["赤族诅咒", "血族血脉·回终", "皮衣·获得格挡", "皮衣·记录",
+    names = ["血之诅咒·回终", "血族血脉·回终", "皮衣·获得格挡", "皮衣·记录",
              "防弹插板"]
     assert all(MECHANISMS.get(name) is not None for name in names)
     # 2026-10-13：【三相残韵盘·战终】随遗物删除，必须已注销。

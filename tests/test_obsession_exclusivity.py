@@ -33,6 +33,19 @@ def _names(st):
     return [r.name for r in st.relics]
 
 
+def test_suspicion_settles_after_one_battle_only():
+    """2026-12-27 裁定：【猜疑】只计 1 场就定型，不再拖 5 场。"""
+    from engine.models import SUSPICION_BATTLES_TO_SETTLE
+    assert SUSPICION_BATTLES_TO_SETTLE == 1
+    st, p = _state_and_player()
+    fresh = Relic("新获得遗物", "效果")
+    fresh.personality = "猜疑"
+    st.relics.append(fresh)
+    logs = settle_suspicion_battles(st, lambda relic, holder: "恐惧")
+    assert fresh.personality == "恐惧"
+    assert logs and logs[0]["personality"] == "恐惧"
+
+
 def test_suspicion_awakening_to_obsession_discards_others_keeps_paranoid_and_core():
     st, p = _state_and_player()
     core = resonance_core_relic()

@@ -11,7 +11,7 @@ from ..models import Entity, StatusEffect, GameState, DaoWenInstance, DaoWen, Sp
 from ..daowen import DaoWenEngine, ResonanceEngine
 from ..dice import DiceEngine
 from ..enums import (ActionPhase, TriggerTiming, InterruptType, DamageType,
-                     EffectPolarity, CostType)
+                     EffectPolarity, CostType, resolve_race)
 from ..dm_rulings import Interrupt
 from ..combat_events import CombatEvent, CombatEventType, register_combat_event_observer
 from ..combat_hooks import CombatHookManager
@@ -428,6 +428,11 @@ class MonsterPhaseMixin:
         requires_target = self._daowen_requires_target(effective_name)
         target_ref = choice.get("target_ref", "")
         if requires_target:
+            if not target_ref:
+                # 多目标提交（变形X等）没单写 target_ref 时取首个目标，与玩家侧一致。
+                target_ref = next(
+                    (entry.get("target_ref") for entry in (choice.get("targets") or [])
+                     if isinstance(entry, dict) and entry.get("target_ref")), "")
             target = refs.get(target_ref)
             if target is None:
                 raise ValueError(f"道纹【{effective_name}】必须提交合法target_ref")
@@ -606,6 +611,7 @@ class MonsterPhaseMixin:
         # 怪物支付法力（旧条文"不支付法力"已废止）。
         # 付不起的情况已由上一闸门挡掉，这里只做实际支付。
         wave_target_choices: list[Entity] = []
+        bianxing_identities: dict[str, str] = {}
         if effective_name == "波及":
             # 波及X：选择X个[目标]建立/解除波及效果（持续∞）。
             submitted_targets = choice.get("targets")
@@ -636,6 +642,30 @@ class MonsterPhaseMixin:
                 wave_target_choices.append(entity)
             if "dodge" in choice or "dodge_targets" in choice:
                 raise ValueError("【闪避】已废止；波及只提交targets")
+        elif effective_name == "变形" and choice.get("targets"):
+            # 变形X：怪物与玩家同一契约——提交X个目标，每个目标各写一个种族（可含自己）。
+            submitted_targets = choice.get("targets")
+            if not isinstance(submitted_targets, list) or len(submitted_targets) != effective_x:
+                raise ValueError(f"道纹【变形】必须为{effective_x}个目标显式提交targets")
+            received: set[str] = set()
+            for entry in submitted_targets:
+                if not isinstance(entry, dict) or not isinstance(entry.get("target_ref"), str):
+                    raise ValueError("变形targets每项必须包含target_ref与identity")
+                entity = refs.get(entry["target_ref"])
+                if entity is None or not entity.is_alive:
+                    raise ValueError("prepare中的变形目标已失效，请重新prepare_monster_phase")
+                if entity is not monster and not self.is_targetable(monster, entity):
+                    raise ValueError(f"{entity.name}当前不可被选中")
+                if entry["target_ref"] in received:
+                    raise ValueError("变形targets不得重复")
+                received.add(entry["target_ref"])
+                try:
+                    bianxing_identities[str(entity.runtime_id)] = resolve_race(
+                        entry.get("identity") or "")
+                except ValueError as exc:
+                    raise ValueError(f"变形目标{entity.name}：{exc}")
+                wave_target_choices.append(entity)
+            calc["identities"] = bianxing_identities
         else:
             if choice.get("targets") not in (None, []):
                 raise ValueError(f"道纹【{effective_name}】不接受targets")
@@ -669,11 +699,11 @@ class MonsterPhaseMixin:
 
         primary_selection = None
         wave_selections: list[tuple[Entity, dict]] = []
-        if effective_name == "波及":
+        if effective_name in ("波及", "变形") and wave_target_choices:
             for selected_target in wave_target_choices:
                 event = self.resolve_selection(
                     monster, selected_target, selection_sequence=selection_sequence,
-                    source="monster-daowen:波及")
+                    source=f"monster-daowen:{effective_name}")
                 wave_selections.append((selected_target, event))
                 if not _after_actual_selection(selected_target, event):
                     return {"monster": monster.name, "interrupted_by_spell": True,
@@ -796,6 +826,15 @@ class MonsterPhaseMixin:
                     "target": target.name, "execution": execution,
                     "trigger_spell_logs": trigger_logs,
                     "selection_results": [dict(event) for event in selection_results]}
+        elif effective_name == "变形":
+            aoe_targets_override = [entity for entity, event in wave_selections
+                                    if event.get("selected")]
+            if not aoe_targets_override:
+                return {"monster": monster.name, "daowen_activated": name, "x": effective_x,
+                        "resolves_as": effective_name,
+                        "execution": {"effects": [], "shelter": "全部目标被庇护"},
+                        "trigger_spell_logs": trigger_logs,
+                        "selection_results": [dict(event) for event in selection_results]}
         elif requires_target:
             selection = primary_selection
             if selection is not None and not selection["selected"]:

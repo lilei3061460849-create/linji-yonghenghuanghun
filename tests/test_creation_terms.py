@@ -39,6 +39,10 @@ def test_legacy_entity_type_migrates_during_save_load_without_rewriting_build(tm
     assert loaded.dao_wen["庇护"].x_value == 2
 
 
-def test_legacy_enum_value_resolves_to_creation():
-    assert EntityType("临时朋友") is EntityType.CREATION
-    assert EntityType.CREATION.value == "造物"
+def test_legacy_enum_value_resolves_to_npc():
+    """2026-12-28 定版：造物＝NPC 亚种，种族枚举只剩 6 个值。"""
+    assert EntityType("临时朋友") is EntityType.NPC
+    assert EntityType("造物") is EntityType.NPC
+    assert EntityType.NPC.value == "NPC"
+    assert sorted(member.value for member in EntityType) == sorted(
+        ["微光者", "怪物", "鲛族", "血族", "龙族", "NPC"])

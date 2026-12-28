@@ -27,7 +27,8 @@ import math
 
 from ..combat_events import CombatEventType
 from ..effect_context import context_only
-from ..models import StatusEffect, consume_holder_passive_durability
+from ..models import (BLOOD_CURSE_RELIC, LONG_MING_XIN, StatusEffect,
+                     consume_holder_passive_durability)
 from ..rule_engine import (
     DAOWEN_RULES, STATUS_DAMAGE_RULES, DamageResolutionContext, RULE_EXECUTOR, rule_matches,
 )
@@ -399,8 +400,13 @@ def _blood_lineage_effect(ctx: TriggerContext, targets: list) -> dict:
 
 
 def _red_curse_effect(ctx: TriggerContext, targets: list) -> dict:
+    """【血之诅咒】：持有该遗物的角色[回终]支付生命20。
+
+    条件读遗物持有（relic_active），不读 entity_type——赤族就是「带着这件遗物的
+    角色」，因此【明灭】停用、【封印】封住、【豪夺】夺走都会照常让它失效。
+    """
     entity = ctx.target
-    curse = make_context(timing="round_end", source="赤族诅咒", source_type="bloodline",
+    curse = make_context(timing="round_end", source=BLOOD_CURSE_RELIC, source_type="relic",
                          actor=entity, target=entity, owner=entity,
                          mechanic="cost", subtype="bleed", amount=20,
                          tags={"bloodline", "round_end", "automatic"})
@@ -457,12 +463,73 @@ def _player_subject(ctx: TriggerContext) -> bool:
     return ctx.target is ctx.state.player and ctx.target is not None
 
 
+def _changmingxin_target(ctx: TriggerContext, holder):
+    """[回终]自动阴阳的目标：指挥者指定优先，缺省从敌对存活者里随机抽一名。
+
+    指挥者的指定同时接受 `_combat_entity_refs` 的引用键（如 "enemy:0"）与 runtime_id。
+    """
+    state = ctx.state
+    refs = dict(getattr(ctx.combat, "_combat_entity_refs", lambda: {})() or {}) if ctx.combat else {}
+    by_id = {str(getattr(entity, "runtime_id", "")): entity for entity in refs.values()}
+    on_enemy_side = getattr(ctx.combat, "on_enemy_side", lambda e: False)
+    designated = ctx.picks.get("changmingxin_targets") or {}
+    picked_ref = ""
+    if isinstance(designated, dict):
+        picked_ref = str(designated.get(str(getattr(holder, "runtime_id", ""))) or "")
+    if not picked_ref:
+        picked_ref = str(ctx.picks.get("changmingxin_target_ref") or "")
+    if picked_ref:
+        chosen = refs.get(picked_ref) or by_id.get(picked_ref)
+        if chosen is not None and chosen.is_alive and chosen is not holder:
+            return chosen, "指定"
+    hostile_side = (state.get_all_player_side() if on_enemy_side(holder)
+                    else state.get_all_enemy_side())
+    candidates = [e for e in hostile_side if e is not None and e is not holder and e.is_alive]
+    if not candidates:
+        return None, ""
+    dice = getattr(ctx.combat, "dice", None) if ctx.combat is not None else None
+    if dice is None:
+        return candidates[0], "首个"
+    roll = dice.auto_roll(
+        f"changmingxin_target_{getattr(holder, 'runtime_id', '')}_"
+        f"{int(getattr(state, 'current_round', 0) or 0)}",
+        [str(entity.runtime_id) for entity in candidates],
+        context=f"{holder.name}长明芯[回终]续火：随机选择敌方目标")
+    chosen = by_id.get(str(roll["selected"]))
+    return (chosen, "随机") if chosen is not None else (candidates[0], "首个")
+
+
+def _changmingxin_effect(ctx: TriggerContext, targets: list) -> dict | str:
+    """【长明芯·回终续火】：持有者[回终]免费发动一次阴阳X。
+
+    X＝持有者[法限]，受当前法力封顶（免扣不免校验，法限/法力为 0 就不发动）。
+    目标默认随机敌方，指挥者可用 round_end 的 changmingxin_targets 指定。
+    """
+    holder = ctx.target
+    if holder is None or not holder.is_alive or ctx.combat is None:
+        return ""
+    x = min(int(holder.mana_limit), int(holder.current_mana))
+    if x < 1:
+        return ""
+    target, how = _changmingxin_target(ctx, holder)
+    if target is None:
+        return ""
+    from ..daowen import DaoWenEngine
+    calc = DaoWenEngine.calculate_yinyang(x, target, None)
+    execution = ctx.combat.apply_daowen_effect("阴阳", calc, holder, target)
+    return {"type": "changmingxin_yinyang", "entity": holder.name,
+            "x": x, "target": target.name, "target_pick": how,
+            "execution": execution}
+
+
 BLOOD_LINEAGE = Mechanism(
     name="血族血脉·回终", when=Trigger.phase(Phase.ROUND_END_POST_MEDIOCRITY), target=SELF,
-    condition=all_(entity_type("轮回者"), side_has("血族血脉")), effect=_blood_lineage_effect, priority=10)
+    # 只认「持有并生效中的【血族血脉】」——持有即血族；不再额外要求身份标签是轮回者，
+    # 否则被【变形】改成血族的造物/朋友拿不到这条回终规则（§4：变形后按新种族跑）。
+    condition=all_(side_has("血族血脉"), is_alive()), effect=_blood_lineage_effect, priority=10)
 RED_CURSE = Mechanism(
-    name="赤族诅咒", when=Trigger.phase(Phase.ROUND_END_POST_MEDIOCRITY), target=SELF,
-    condition=all_(entity_type("赤族"), is_alive()), effect=_red_curse_effect, priority=20)
+    name="血之诅咒·回终", when=Trigger.phase(Phase.ROUND_END_POST_MEDIOCRITY), target=SELF,
+    condition=all_(relic_active(BLOOD_CURSE_RELIC), is_alive()), effect=_red_curse_effect, priority=20)
 FIRST_ROUND_SHIELD = Mechanism(
     name="事件·首回合格挡", when=Trigger.phase(Phase.ROUND_START_PREPARE), target=SELF,
     condition=_player_subject, effect=_first_round_shield_effect, priority=5)
@@ -475,6 +542,10 @@ LEATHER_RECORD = Mechanism(
 ROUND_TRACKING_RESET = Mechanism(
     name="回终·计账清理", when=Trigger.phase(Phase.ROUND_END_TRACKING), target=SELF,
     effect=_round_tracking_reset_effect, priority=20)
+CHANGMINGXIN = Mechanism(
+    name="长明芯·回终续火", when=Trigger.phase(Phase.ROUND_END_POST_MEDIOCRITY), target=SELF,
+    condition=all_(is_alive(), relic_active(LONG_MING_XIN)), effect=_changmingxin_effect,
+    priority=30)
 BULLETPROOF = Mechanism(
     name="防弹插板", when=Trigger.phase(Phase.BATTLE_START_AFTER_CHOICES), target=SELF,
     condition=all_(is_alive(), entity_has_relic("防弹插板")), effect=_bulletproof_effect, priority=10)
@@ -482,6 +553,6 @@ BULLETPROOF = Mechanism(
 # 直接命零的斩杀走 combat_hooks 落地后管线。旧乘区机制随 Q14 一并移除。
 # 【三相残韵盘】遗物删除，SANXIANG_END（【三相残韵盘·战终】）一并移除。
 
-for _mechanism in (BLOOD_LINEAGE, RED_CURSE, FIRST_ROUND_SHIELD, LEATHER_SHIELD,
+for _mechanism in (BLOOD_LINEAGE, RED_CURSE, CHANGMINGXIN, FIRST_ROUND_SHIELD, LEATHER_SHIELD,
                    LEATHER_RECORD, ROUND_TRACKING_RESET, BULLETPROOF, SHOUYEDENG):
     MECHANISMS.register(_mechanism)

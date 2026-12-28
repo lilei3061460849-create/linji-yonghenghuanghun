@@ -22,7 +22,7 @@ from typing import Optional, Any
 from .models import (
     Entity, GameState, DaoWen, DaoWenInstance, Spell,
     Relic, Consumable, StatusEffect, LongJiXin,
-    PASSIVE_DURABILITY, RELIC_PERSONALITIES, can_operate_relic,
+    PASSIVE_DURABILITY, PARANOIA_EFFECT_TEXT, RELIC_PERSONALITIES, can_operate_relic,
     is_pure_passive_relic, held_relic_entries_for,
 )
 from .world import (ALLY_KINDS, ALLY_SUGGESTION_RANGE, ALLY_SUGGESTIONS,
@@ -1483,10 +1483,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     FIRST_EMBRACE_OPTIONS = {
         1: ("血族血脉", "[回终]若本回合造成伤害则获得等量[回复]，否则支付生命20"),
         2: ("血翼", "消耗品（耐久3/3）：主动使用后获得【飞行】持续1回合；你每累计失去100%[血限]的生命，耐久+1"),
-        3: ("血族尖牙", "代价：属性点4，使生命低于自身的一个[目标]转化为听命于你的赤族（诅咒：[回终]赤族支付生命20）"),
+        3: ("血族尖牙", "代价：属性点4，把生命低于自身的一个[目标]收服为听命于你的赤族——即给它附上普通遗物【血之诅咒】（[回终]支付生命20，性格【痴迷】，无法丢弃）。不改种族栏"),
         4: ("真理", "专属道纹：冷却2场；提出X句陈述，要求[目标]逐句言明真理，任一句被DM判定为说谎则目标立即命零；真伪由DM逐句裁定"),
         5: ("寒冰法力", "对[目标]每累计施加10法力，使其本回合出手次数-1"),
-        6: ("血食", "可使一名听命于你的赤族[命零]，自身获得等同于该赤族当前生命的[回复]"),
+        6: ("血食", "可使一名自带【血之诅咒】的赤族[命零]，自身获得等同于该赤族当前生命的[回复]"),
         7: ("封存血脉", "保留触发权，随时再次触发初拥之夜"),
     }
     # 选项 → 发放的消耗品（不占遗物位）：选项2 授予【血翼】。
@@ -1772,7 +1772,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         for _r_item in resolved.values():
             if not can_operate_relic(_r_item, self.state.player, self.state.player):
                 return {"success": False,
-                        "error": f"【偏执】遗物「{_r_item.name}」无论何处只有绑定主人可以控制，不能参与改造"}
+                        "error": f"【偏执】遗物「{_r_item.name}」{PARANOIA_EFFECT_TEXT}，不能参与改造"}
         if cost > 0 and self.state.attribute_points < cost:  # 负债口径：0费档不属于支出
             return {"success": False, "error": f"属性点不足，需要{cost}"}
 
@@ -1955,7 +1955,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             context=f"{name}诞生：随机获得一种固有偏爱")["selected"])
         half = lambda value: max(0, math.ceil(int(value) / 2))
         being = Entity(
-            name=name, entity_type="朋友",
+            # 妖怪＝怪物的亚种（由【造生】创造、归宿在《煌妖幡》）；名单仍进 friends。
+            name=name, entity_type="妖怪",
             blood_limit=max(1, half(player.blood_limit)),
             current_hp=max(1, half(player.blood_limit)),
             mana_limit=half(player.mana_limit), current_mana=half(player.mana_limit),
@@ -1970,10 +1971,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             x_free=signature_x is None,
         )
         being.preferences = [preference]
-        if preference == "痛苦的偏爱":
-            being.relics.append(Relic(
-                name=MONSTER_MANA_RELIC, effect=MONSTER_MANA_RELIC_EFFECT,
-                tags=["怪物偏爱"]))
+        # 妖怪是怪物亚种：先天件＝它抽到的那一枚偏爱（换种族时按先天件整组交换）。
+        from .models import sync_preference_relics
+        sync_preference_relics(being, [preference])
         self.state.friends.append(being)
         self.state.attribute_points -= cost
         from .death_pages import bind_resources
@@ -2218,7 +2218,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
         primary_selection = None
         if (record_primary_selection and target is not None
-                and name not in ("共罪", "波及")
+                and name not in ("共罪", "波及", "变形")
                 and not selection_is_per_hit(name)):
             primary_selection = _select(target, f"daowen:{name}")
             if log.get("trigger_interrupted"):
@@ -2227,10 +2227,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 log["fully_sheltered"] = True
                 return log, None, primary_selection
 
-        if name in ("共罪", "波及"):
+        if name in ("共罪", "波及", "变形"):
+            allow_self = name == "变形"
             if not isinstance(target_entries, list) or len(target_entries) != wave_count:
-                label = "共罪" if name == "共罪" else "波及"
-                raise ValueError(f"{label}必须显式提交恰好{wave_count}个目标")
+                raise ValueError(f"{name}必须显式提交恰好{wave_count}个目标")
             refs = self.combat._combat_entity_refs()
             entries_by_ref = {}
             for entry in target_entries:
@@ -2240,8 +2240,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 if ref in entries_by_ref:
                     raise ValueError(f"{name}目标不得重复")
                 entity = refs.get(ref)
-                if (entity is None or not entity.is_alive or entity is actor
-                        or not self.combat.is_targetable(actor, entity)):
+                if (entity is None or not entity.is_alive
+                        or (entity is actor and not allow_self)
+                        or (entity is not actor
+                            and not self.combat.is_targetable(actor, entity))):
+                    if allow_self:
+                        raise ValueError(f"{name}目标必须为当前可选的存活角色（可含自身）")
                     raise ValueError(f"{name}目标必须为当前可选的存活非自身角色")
                 entries_by_ref[ref] = entity
 
@@ -2261,6 +2265,11 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
             if name == "共罪":
                 log["blood_pact_targets"] = [entity.name for entity in accepted]
+                log["fully_sheltered"] = not accepted
+                return log, accepted, primary_selection
+            if name == "变形":
+                # 变形X：逐目标改种族，实际生效的就是这一整组目标（被【庇护】拦下的不算）。
+                log["bianxing_targets"] = [entity.name for entity in accepted]
                 log["fully_sheltered"] = not accepted
                 return log, accepted, primary_selection
             log.setdefault("wave_marked", [])
@@ -3166,7 +3175,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         holder = _holders if _holders is not None else actor
         if not can_operate_relic(item, actor, holder):
             return {"success": False,
-                    "error": f"【偏执】遗物「{item_name}」无论何处只有绑定主人可以控制，不能操作或使用"}
+                    "error": f"【偏执】遗物「{item_name}」{PARANOIA_EFFECT_TEXT}，不能操作或使用"}
         if getattr(item, "personality", "") == "恐惧":
             return {"success": False,
                     "error": f"遗物「{item_name}」性格为【恐惧】，恐惧性格遗物不可手动使用"}

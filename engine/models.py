@@ -9,7 +9,8 @@ import math
 import json
 import uuid
 
-from .enums import EffectPolarity
+from .enums import (EffectPolarity, RACE_IDENTITIES, normalize_race,
+                    normalize_sub_race, race_of)
 from .effect_context import EffectContext, make_context, normalize_context
 from .gamedata import BIRTH_DAOWEN, INNATE_DAOWEN, non_page_daowen
 from .resolution import KIND_HEAL, note_delta, resolution_frame
@@ -182,7 +183,9 @@ assert len(PASSIVE_DURABILITY) == 35
 # "" ＝初始/出厂/怪物自带/血统自带的普通无性格状态；「猜疑」＝局内新获得的未定型状态。
 RELIC_PERSONALITIES = ("偏执", "疯狂", "恐惧", "否认", "痴迷")
 RELIC_SUSPECT = "猜疑"
-PARANOIA_EFFECT_TEXT = "无论何处，只有你可以控制该遗物"
+# 【猜疑】定型场数（2026-12-27 用户裁定：5 场太长，改 1 场——一场打完就定型）。
+SUSPICION_BATTLES_TO_SETTLE = 1
+PARANOIA_EFFECT_TEXT = "该遗物无法丢弃，无论何处，只有你可以控制"
 
 
 @dataclass(init=False)
@@ -218,7 +221,7 @@ class Relic:
                  dragon_heart_type: str = "", progress: int = 0,
                  merged_sources=None, personality: str = "",
                  paranoia_owner_id: Optional[str] = None,
-                 personality_battles: int = 0, **_ignored):
+                 personality_battles: int = 0, discard_locked: bool = False, **_ignored):
         self.name = name
         self.effect = effect
         self.tags = list(tags or [])
@@ -233,6 +236,8 @@ class Relic:
         self.personality = personality if personality in ("", RELIC_SUSPECT, *RELIC_PERSONALITIES) else ""
         self.paranoia_owner_id = paranoia_owner_id
         self.personality_battles = max(0, int(personality_battles or 0))
+        # 不可丢弃标记：写在该遗物自己身上（与性格是两件事，任何性格都可标）。
+        self.discard_locked = bool(discard_locked)
         self.__post_init__()
 
     def __setstate__(self, state: dict) -> None:
@@ -241,6 +246,7 @@ class Relic:
         self.__dict__.setdefault("personality", "")
         self.__dict__.setdefault("paranoia_owner_id", None)
         self.__dict__.setdefault("personality_battles", 0)
+        self.__dict__.setdefault("discard_locked", False)
 
     def __post_init__(self):
         # 实体、本局遗物与死斗对手的旧档都会重新构造 Relic，描述统一随规则升级。
@@ -341,6 +347,8 @@ class Relic:
             d["paranoia_owner_id"] = self.paranoia_owner_id
         if getattr(self, "personality_battles", 0):
             d["personality_battles"] = int(self.personality_battles or 0)
+        if getattr(self, "discard_locked", False):
+            d["discard_locked"] = True
         if self.is_eternal:
             d["eternal"] = True
         if personality == "痴迷":
@@ -372,6 +380,14 @@ class Relic:
 # 两侧都要引用，放 models 可避免 monsters ↔ combat 的循环导入。
 MONSTER_MANA_RELIC = "痛苦的偏爱"
 MONSTER_MANA_RELIC_EFFECT = "[回始]获得等同[法限]的法力和【异变】"
+
+# 【血之诅咒】（2026-12-27 用户裁定）：赤族不是种族，而是「被血族尖牙收服、
+# 因此随身带着这件遗物」的角色。它就是一件普通遗物：占 1 页、无耐久上限，
+# 与其它遗物同栏，可被【明灭】【豪夺】【封印】照常影响。
+# [回终]固定支付生命 20 的结算读本遗物持有判定（mechanisms/builtins.RED_CURSE），
+# 不再读 entity_type——结算底层不为它加任何种族分支。
+BLOOD_CURSE_RELIC = "血之诅咒"
+BLOOD_CURSE_EFFECT = "[回终]支付生命20（生命不足20亦照扣至命零）"
 
 
 class Consumable(Relic):
@@ -416,6 +432,7 @@ class Consumable(Relic):
             personality=kwargs.pop("personality", "") or "",
             paranoia_owner_id=kwargs.pop("paranoia_owner_id", None),
             personality_battles=kwargs.pop("personality_battles", 0) or 0,
+            discard_locked=kwargs.pop("discard_locked", False),
         )
 
 
@@ -429,6 +446,7 @@ def _coerce_relic(value) -> Relic:
             "name", "effect", "tags", "enabled", "eternal", "current_uses", "max_uses",
             "kind", "dragon_heart_type", "progress", "merged_sources",
             "personality", "paranoia_owner_id", "personality_battles",
+            "discard_locked",
         }}
         if d.get("name") in PASSIVE_DURABILITY:
             return Relic(**fields)
@@ -530,7 +548,7 @@ def relic_can_manual_use(relic) -> bool:
 def can_operate_relic(relic, operator, holder=None) -> bool:
     """能否对某遗物进行控制/外部操作（明灭、封印、豪夺、重铸、交易、使用等）。
 
-    「偏执」文案：无论何处，只有你可以控制该遗物。绑定主人是变偏执瞬间的持有者
+    「偏执」文案：该遗物无法丢弃，无论何处，只有你可以控制。绑定主人是变偏执瞬间的持有者
     （paranoia_owner_id），转手不改绑；非绑定主人的操作一律拒绝。
     未写 paranoia_owner_id 的手造测试实例退回用当前 holder 判定；操作者未给（None）
     的被动外部操作视为非绑定主人。
@@ -551,6 +569,24 @@ def can_operate_relic(relic, operator, holder=None) -> bool:
             getattr(operator, "runtime_id", None) is not None
             and getattr(operator, "runtime_id", None) == getattr(holder, "runtime_id", None)))
     return True
+
+
+def relic_discard_block_reason(relic, operator=None, holder=None) -> str:
+    """遗物能否被丢弃；不能时返回给玩家的拒绝理由。
+
+    【偏执】（2026-12-27 用户裁定）：连绑定主人本人也丢不掉——想丢也丢不掉，
+    只能靠外部规则改变它（例如【明灭】停用、被【否认】销毁等既有途径）。
+    其它性格不影响丢弃，是否本人操作仍由 can_operate_relic 判定。
+    """
+    if relic is None:
+        return ""
+    if (getattr(relic, "personality", "") or "") == "偏执":
+        return (f"【偏执】遗物「{relic.name}」无法丢弃："
+                + PARANOIA_EFFECT_TEXT)
+    if getattr(relic, "discard_locked", False):
+        return (f"遗物「{relic.name}」无法丢弃："
+                "它被这条诅咒本质上锁在持有栏里，想丢也丢不掉")
+    return ""
 
 
 def apply_relic_personality(relic, holder=None, state=None) -> Relic:
@@ -839,7 +875,7 @@ def iter_held_relic_pairs(state) -> list:
 
 
 def settle_suspicion_battles(state, roll_personality) -> list[dict]:
-    """战末结算【猜疑】：持有者名下仍为猜疑的遗物每场 personality_battles+1，每满5场清零并随机蜕变。
+    """战末结算【猜疑】：持有者名下仍为猜疑的遗物每场 personality_battles+1，满 SUSPICION_BATTLES_TO_SETTLE 场清零并随机蜕变。
 
     roll_personality(relic, holder) -> 新的性格名（偏执/疯狂/恐惧/否认/痴迷）。
     返回发生性格转变的日志摘要列表。
@@ -850,7 +886,7 @@ def settle_suspicion_battles(state, roll_personality) -> list[dict]:
             continue
         battles = int(getattr(item, "personality_battles", 0) or 0) + 1
         item.personality_battles = battles
-        if battles >= 5:
+        if battles >= SUSPICION_BATTLES_TO_SETTLE:
             item.personality_battles = 0
             new_p = roll_personality(item, holder)
             set_relic_personality(item, new_p, holder=holder, state=state)
@@ -952,6 +988,181 @@ def set_resonance_core(owner, value: int) -> int:
 def gain_resonance_core(owner, amount: int = 1) -> int:
     """回复残韵核心耐久（封顶3），返回回复后的耐久。"""
     return set_resonance_core(owner, get_resonance_core(owner) + max(0, int(amount)))
+
+
+# ============================================================================
+# 种族 ⇄ 先天遗物（2026-12-28 定版）
+#
+# **持有何种先天遗物＝何种族**，这是唯一口径：
+#   微光者＝残韵核心｜怪物＝随机偏爱（偏好池）｜鲛族＝鲛族血脉
+#   血族＝血族血脉｜龙族＝龙族血脉｜NPC＝无（默认只有出生自带的【阴阳】）
+# 赤族＝血族＋【血之诅咒】（血之诅咒是普通遗物，由血族尖牙附加，不是先天件）。
+#
+# 换种族一律走 `swap_innate_relics`：先失去原种族的先天件，再得到新种族的先天件。
+# 变形到期、初拥、真龙之心、迷失、救赎都调它，不各写一份加减逻辑。
+# ============================================================================
+PREFERENCE_RELICS: tuple[str, ...] = (
+    "痛苦的偏爱", "贪婪的偏爱", "永恒的偏爱", "饥荒的偏爱", "时间的偏爱",
+)
+PREFERENCE_RELIC_EFFECTS: dict[str, str] = {
+    "痛苦的偏爱": MONSTER_MANA_RELIC_EFFECT,
+    "贪婪的偏爱": "你获得[回复]时额外获得等量[回复]的一半（见【贪婪的偏爱】判定）",
+    "永恒的偏爱": "你施加的持续状态额外延长1回合（见【永恒的偏爱】判定）",
+    "饥荒的偏爱": "你造成实际伤害后，削减目标等量[法限]（见【饥荒的偏爱】判定）",
+    "时间的偏爱": "你的道纹冷却按回合递减，不按战斗场数（见【时间的偏爱】判定）",
+}
+
+# 怪物异变每满 50 层，随机免疫一种「特殊事件致死/离场」（2026-12-28 定版，取代旧的
+# 崩溃死亡 J2）。池子＝癌变／凡庸／雕塑，另含迷失但按规则对怪物不生效，见
+# `mutation_immunity_pool_for`。不重复、可累加、池子抽空后不再给。
+MUTATION_IMMUNITY_POOL: tuple[str, ...] = ("迷失", "癌变", "凡庸", "雕塑")
+# 只作用于微光者、从不落到怪物头上的特殊事件：不进怪物免疫池（抽了也是废签）。
+NON_MONSTER_EVENT_IMMUNITIES: tuple[str, ...] = ("迷失",)
+
+
+def mutation_immunity_pool_for(entity) -> tuple[str, ...]:
+    """该实体异变叠层能抽到的免疫池（动态过滤掉对这名实体根本不生效的事件）。"""
+    pool = list(MUTATION_IMMUNITY_POOL)
+    if getattr(entity, "race", "") == "怪物" or getattr(entity, "entity_type", "") == "怪物":
+        pool = [name for name in pool if name not in NON_MONSTER_EVENT_IMMUNITIES]
+    return tuple(pool)
+
+# 【长明芯】（2026-12-28 §6）：造物召唤时授予的功能遗物——常驻被动、无耐久、按普通
+# 遗物可被【豪夺】/【封印】/【明灭】。持有者的【阴阳】免扣法力但仍受当前法力封顶
+# （免扣不免校验），并在[回终]自动对随机敌方发动一次阴阳X（X＝法限，受当前法力封顶）。
+# 故意不加防盗：别人抢到芯就能免费打阴阳，这是设计内的战术。
+LONG_MING_XIN = "长明芯"
+# 条文不写 X 变量（遗物一律无 X，见 tests/test_resource_design_standard.py）：
+# 「次数」就是引擎里的 X。
+LONG_MING_XIN_EFFECT = (
+    "你的【阴阳】不消耗法力（次数仍不能超过你的当前法力）；"
+    "[回终]对随机敌方发动一次【阴阳】，次数取你的[法限]（受当前法力封顶），指挥者可指定目标"
+)
+
+MERFOLK_BLOOD_RELIC = "鲛族血脉"
+MERFOLK_BLOOD_EFFECT = "鲛族血脉：持有即视为鲛族（规格为耐久∞的先天遗物）"
+BLOOD_CLAN_RELIC = "血族血脉"
+BLOOD_CLAN_EFFECT = "[回终]若本回合造成伤害则获得等量[回复]，否则支付生命20；持有即视为血族"
+DRAGON_BLOOD_RELIC = "龙族血脉"
+DRAGON_BLOOD_EFFECT = "对怪物造成伤害后，直接死亡；持有即视为龙族"
+
+# 血脉件 → 种族（血脉优先于身份标签；七：鲛族只认【鲛族血脉】）
+BLOODLINE_RELIC_RACES: dict[str, str] = {
+    MERFOLK_BLOOD_RELIC: "鲛族",
+    BLOOD_CLAN_RELIC: "血族",
+    DRAGON_BLOOD_RELIC: "龙族",
+}
+
+# 每个种族的先天件（怪物是偏好池里的一件，逐个实体不同）
+RACE_INNATE_RELICS: dict[str, tuple[str, ...]] = {
+    "微光者": (RESONANCE_CORE_NAME,),
+    "怪物": PREFERENCE_RELICS,
+    "鲛族": (MERFOLK_BLOOD_RELIC,),
+    "血族": (BLOOD_CLAN_RELIC,),
+    "龙族": (DRAGON_BLOOD_RELIC,),
+    "NPC": (),
+}
+
+# 先天件的全集：换种族时要整组清掉，普通遗物（含【血之诅咒】）不动。
+INNATE_RELIC_NAMES = frozenset(
+    {RESONANCE_CORE_NAME, *PREFERENCE_RELICS, *BLOODLINE_RELIC_RACES}
+)
+
+
+def label_race(entity) -> str:
+    """只按身份标签推种族（不读遗物、不读变形状态），用于构造期与互换判定。"""
+    return race_of(getattr(entity, "base_entity_type", "") or "")
+
+
+def held_innate_relics(entity) -> set[str]:
+    return {getattr(relic, "name", "") for relic in (getattr(entity, "relics", None) or ())
+            if getattr(relic, "name", "") in INNATE_RELIC_NAMES}
+
+
+def race_from_innate_relics(entity) -> str:
+    """血脉件 → 种族；没有血脉件时返回空串（由调用方回退到身份标签）。
+
+    只有血脉件（鲛族／血族／龙族）能单独把种族改掉——「持有即视为该族」是这三件
+    遗物自己的规则（七：鲛族只认【鲛族血脉】）。偏爱件是怪物的先天件，不反过来
+    定义种族：随便拿到一枚【痛苦的偏爱】（例如被【豪夺】）不该把人变成怪物。
+    """
+    held = held_innate_relics(entity)
+    for relic, race in BLOODLINE_RELIC_RACES.items():
+        if relic in held:
+            return race
+    return ""
+
+
+def innate_relic_objects(race: str, preferences=None) -> list[Relic]:
+    """按种族给出该补齐的先天件（怪物按偏好池，未指定时用【痛苦的偏爱】）。"""
+    if race == "微光者":
+        return [resonance_core_relic()]
+    if race == "怪物":
+        names = [p for p in (preferences or []) if p in PREFERENCE_RELICS]
+        if not names:
+            names = [MONSTER_MANA_RELIC]
+        return [Relic(name=name, effect=PREFERENCE_RELIC_EFFECTS.get(name, ""),
+                      tags=["怪物偏爱"])
+                for name in dict.fromkeys(names)]
+    if race == "鲛族":
+        return [Relic(name=MERFOLK_BLOOD_RELIC, effect=MERFOLK_BLOOD_EFFECT,
+                      tags=["先天", "鲛族"])]
+    if race == "血族":
+        return [Relic(name=BLOOD_CLAN_RELIC, effect=BLOOD_CLAN_EFFECT,
+                      tags=["先天", "血族"])]
+    if race == "龙族":
+        return [Relic(name=DRAGON_BLOOD_RELIC, effect=DRAGON_BLOOD_EFFECT,
+                      tags=["先天", "龙族"])]
+    return []
+
+
+def swap_innate_relics(entity, race: str, *, preferences=None, add: bool = True) -> dict:
+    """换种族＝交换先天遗物：先失去原种族全部先天件，再补齐新种族的先天件。
+
+    普通遗物（含【血之诅咒】、龙心、工具库等）不受影响。
+    返回 {"race", "removed", "added"}，供调用方写日志或回滚。
+    """
+    pool = getattr(entity, "relics", None)
+    if pool is None:
+        pool = []
+        setattr(entity, "relics", pool)
+    removed: list[str] = []
+    kept = []
+    for relic in pool:
+        name = getattr(relic, "name", "")
+        if name in INNATE_RELIC_NAMES:
+            removed.append(name)
+            continue
+        kept.append(relic)
+    pool[:] = kept
+    added: list[str] = []
+    # add=False：只失去、不补发——用于「变形前本来就没有先天件」的复原。
+    for relic in (innate_relic_objects(race, preferences) if add else ()):
+        if any(getattr(existing, "name", "") == relic.name for existing in pool):
+            continue
+        pool.append(relic)
+        added.append(relic.name)
+    return {"race": race, "removed": removed, "added": added}
+
+
+def sync_preference_relics(entity, preferences=None) -> None:
+    """让怪物的先天件与其偏好池一一对应（非怪物不补）。"""
+    if label_race(entity) != "怪物":
+        return
+    wanted = [p for p in (preferences if preferences is not None
+                          else getattr(entity, "preferences", []) or [])
+              if p in PREFERENCE_RELICS] or [MONSTER_MANA_RELIC]
+    pool = getattr(entity, "relics", None)
+    if pool is None:
+        pool = []
+        entity.relics = pool
+    for relic in [r for r in pool if getattr(r, "name", "") in PREFERENCE_RELICS
+                  and getattr(r, "name", "") not in wanted]:
+        pool.remove(relic)
+    for name in dict.fromkeys(wanted):
+        if not any(getattr(r, "name", "") == name for r in pool):
+            pool.append(Relic(name=name, effect=PREFERENCE_RELIC_EFFECTS.get(name, ""),
+                              tags=["怪物偏爱"]))
 
 
 class ResonanceView(dict):
@@ -1133,8 +1344,16 @@ class _EntityIdentity:
         if entity is None:
             raise AttributeError("entity_type")  # dataclass 必填字段，没有默认值
         for status in reversed(entity.__dict__.get("status_effects", ())):
-            if status.name == "变形" and not status.is_expired and status.effect_data.get("identity"):
-                return status.effect_data["identity"]
+            if not (status.name == "变形" and not status.is_expired):
+                continue
+            identity = status.effect_data.get("identity")
+            if not identity:
+                continue
+            # 只认 6 个种族值：亚种标签（旧档里的「赤族」「造物」等）不覆盖种族栏，
+            # 否则一个不是种族的值会漏进 entity_type，让所有按种族分流的地方跟着歪。
+            identity = normalize_race(identity)
+            if identity in RACE_IDENTITIES:
+                return identity
         return entity.base_entity_type
 
     def __set__(self, entity, value):
@@ -1151,6 +1370,45 @@ class Entity:
     @property
     def base_entity_type(self) -> str:
         return self.__dict__["entity_type"]
+
+    @property
+    def race(self) -> str:
+        """当前种族（6 值之一）：变形状态优先 → 先天遗物 → 身份标签。"""
+        for status in reversed(self.__dict__.get("status_effects", ())):
+            if status.name == "变形" and not status.is_expired:
+                identity = status.effect_data.get("identity")
+                if identity in RACE_IDENTITIES:
+                    return identity
+        from_relic = race_from_innate_relics(self)
+        if from_relic:
+            return from_relic
+        return race_of(self.base_entity_type)
+
+    @property
+    def identity(self) -> str:
+        """亚种/身份标签：由当前种族＋名单事实派生；变形期间跟着种族走。
+
+        朋友／员工／轮回者是微光者的亚种，妖怪是怪物的亚种，造物是 NPC 的亚种。
+        """
+        race = self.race
+        base = normalize_sub_race(self.base_entity_type)
+        if race == "怪物":
+            return "妖怪" if getattr(self, "is_created_being", False) else "怪物"
+        if race == "血族":
+            return "赤族" if any(getattr(relic, "name", "") == BLOOD_CURSE_RELIC
+                                 for relic in (self.relics or ())) else "血族"
+        if race == "NPC":
+            if base == "造物":
+                return "造物"
+            return "特殊角色" if base in ("特殊角色", "商人") else "NPC"
+        if race == "微光者":
+            return base if base in ("轮回者", "朋友", "员工") else "微光者"
+        return race
+
+    @property
+    def is_yaoguai(self) -> bool:
+        """妖怪＝由【造生】创造、归宿在《煌妖幡》的怪物；只认它自己，不扩散到其他怪物。"""
+        return bool(getattr(self, "is_created_being", False))
 
     runtime_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     # 呼唤造物的创建者身份；供遗物被动追踪归属，不依赖可能重名的实体名称。
@@ -1172,6 +1430,8 @@ class Entity:
     # 【造生】的妖怪是具有专属身份的朋友，不是【召唤】系道纹产生的造物。
     # 字段名保留 created_being 以兼容既有存档与开放世界记录。
     is_created_being: bool = False
+    # 怪物因异变叠层获得的特殊事件免疫（不重复、可累加；见 MUTATION_IMMUNITY_POOL）。
+    mutation_immunities: list[str] = field(default_factory=list)
     created_by_runtime_id: str = ""
     # 妖怪视野范围随存档保存；旧档可能带有历史成长值，现行造生不再提供培养。
     created_being_vision_range: int = 1
@@ -1336,7 +1596,7 @@ class Entity:
     def is_cancer(self, value: bool):
         self.is_proliferated = value
 
-    # 异变计数：非怪物达迷失阈值、怪物达崩溃阈值（同值50）时均交战斗层处理。
+    # 异变计数：非怪物达迷失阈值（50）交战斗层；怪物每满50层发一份特殊事件免疫。
     forgotten_cost_daowen: list[DaoWenInstance] = field(default_factory=list)
     reversible_cost_layers: dict[str, int] = field(default_factory=dict)
     mutation_count: int = 0
@@ -1397,7 +1657,8 @@ class Entity:
     healed_this_battle: int = 0
     # 本场[战始]时的当前生命，作为回复清除后的生命下限
     battle_start_hp: int = 0
-    # 赤族诅咒标记：entity_type=="赤族"的实体[回终]固定支付生命20；is_chizu_of记录其主人名字(仅用于血食校验)
+    # 收服记录：持有遗物【血之诅咒】的角色[回终]固定支付生命20（机制读遗物持有，
+    # 不读 entity_type）；is_chizu_of 记录其主人名字（仅用于血食校验）。
     is_chizu_of: str = ""
 
     def __post_init__(self):
@@ -1408,14 +1669,9 @@ class Entity:
         self.attribute_points_peak = max(0, int(self.attribute_points_peak), int(self.attribute_points))
         if self.battle_start_blood_limit == 0:
             self.battle_start_blood_limit = self.blood_limit
-        # 每个怪物出厂自带【痛苦的偏爱】，覆盖工厂、手造与读档全部构造路径。
-        # 2026-10-13：回始获得法限等量法力与异变；是否触发迷失由角色类型决定，
-        # 不由遗物决定。持有者不限于怪物，失去遗物的怪物仍免于迷失。
-        if self.entity_type == "怪物" and not any(
-                r.name == MONSTER_MANA_RELIC for r in self.relics):
-            self.relics.append(
-                Relic(name=MONSTER_MANA_RELIC, effect=MONSTER_MANA_RELIC_EFFECT,
-                      tags=["怪物自带"]))
+        # 怪物的先天件＝其偏好池里的偏爱（未定偏好时给【痛苦的偏爱】），
+        # 与「持有何种先天遗物＝何种族」同一口径。
+        sync_preference_relics(self)
         # 出生配置（G-3）：所有角色出生自带【阴阳】。玩家开局另随机1先天走
         # GameEngine 开局入口（种子骰流），不在构造期掷骰；绝境觉醒与残韵反向
         # 为后续获得途径（先天不占页）。
@@ -1930,14 +2186,14 @@ class Entity:
     MEDIOCRITY_ROUNDS = lethal_events.threshold("fanyong")  # 【凡庸】：连续 N 回合未造成战场净变化即命零
 
     def can_trigger_mutation_lost(self) -> bool:
-        """是否受【迷失】阈值约束（类型豁免来自结构化事实源）。"""
-        return lethal_events.applies_to("mishi", self.entity_type)
+        """是否受【迷失】阈值约束（豁免来自结构化事实源，按**种族**判）。"""
+        return lethal_events.applies_to("mishi", self.race)
 
     def lethal_counters(self) -> dict:
         """致死类特殊事件的进度：{名称: (当前值, 阈值)}。
 
         非怪物异变达阈值：有队友→变怪物开战；无队友→命零。
-        2026-12-24 J2：怪物不触发迷失，但异变达同一阈值输出【崩溃】致死进度。
+        2026-12-28：怪物不触发迷失；异变每满50层改为发放特殊事件免疫，不再有崩溃致死进度。
         进度必须能被 AI 在面板上直接读到，不允许只留一个布尔结果。口径：
           * 迷失 = 异变层数 / MUTATION_COLLAPSE_THRESHOLD；
           * 癌变 = 单次实际生命增加量 / ⌈血限×CANCER_THRESHOLD_RATIO⌉；
@@ -1946,8 +2202,6 @@ class Entity:
         out: dict[str, tuple[int, int]] = {}
         if self.can_trigger_mutation_lost():
             out["迷失"] = (int(self.mutation_count), int(self.MUTATION_COLLAPSE_THRESHOLD))
-        elif self.entity_type == "怪物":
-            out["崩溃"] = (int(self.mutation_count), int(self.MUTATION_COLLAPSE_THRESHOLD))
         if self.has_status("无限血限"):
             # -1 是结构化数据中的无限阈值哨兵；展示层统一渲染为 ∞。
             out["癌变"] = (int(getattr(self, "last_healed_delta", 0) or 0), -1)
@@ -1970,10 +2224,6 @@ class Entity:
             if name == "癌变" and limit == -1:
                 out.append(f"癌变（{current}/∞）")
                 continue
-            if name == "崩溃":
-                # 怪物异变崩溃进度（2026-12-24 J2）：与迷失共用阈值，标签独立。
-                out.append(f"崩溃（{current}/{limit}）")
-                continue
             fmt = lethal_events.by_name(name)["progress_format"]
             out.append(fmt.format(name=name, current=current, limit=limit))
         return out
@@ -1981,9 +2231,10 @@ class Entity:
     def add_mutation(self, layers: int) -> dict:
         """增减异变层数。正值累加，负值削减，可降到负数。
 
-        特殊事件【迷失】/【崩溃】：
-          * 怪物：不触发【迷失】；异变达到阈值时返回 collapsed=True，交战斗层
-            _resolve_mutation_collapse 直接命零（2026-12-24 J2）。
+        特殊事件【迷失】：
+          * 怪物：不触发【迷失】；每满 50 层返回 `mutation_immunity_due`，由战斗层
+            `_roll_mutation_immunity` 随机发放一种「特殊事件致死/离场」免疫
+            （2026-12-28 定版，取代旧的崩溃死亡）。
           * 非怪物角色（轮回者/朋友/员工/造物/赤族等）：达到阈值时不在模型层直接命零，
             返回 `lost=True` 交由战斗层 _resolve_mutation_lost 判定——
               - 己方还有其他存活角色（队友/朋友/员工/造物/其他轮回者阵营角色）：
@@ -1997,15 +2248,25 @@ class Entity:
         if layers != 0:
             self.mutation_count += layers
         threshold_hit = self.mutation_count >= self.MUTATION_COLLAPSE_THRESHOLD
-        # 模型层只标记达阈值状态，变身/命零仍由战斗层处理（迷失与崩溃同口径）。
+        # 模型层只标记达阈值状态，变身/命零仍由战斗层处理。
         lost = threshold_hit and self.is_alive and self.can_trigger_mutation_lost()
-        collapsed = threshold_hit and self.is_alive and self.entity_type == "怪物"
+        # 怪物：每满一层 50 就给一份免疫额度（战斗层随机抽具体事件）。
+        immunities = list(getattr(self, "mutation_immunities", []) or [])
+        due = 0
+        if self.race == "怪物" and self.is_alive:
+            slots = self.mutation_count // self.MUTATION_COLLAPSE_THRESHOLD
+            due = max(0, slots - len(immunities))
         return {
             "mutation_added": layers,
             "mutation_total": self.mutation_count,
-            "collapsed": collapsed,   # 怪物达阈值待战斗层崩溃结算（2026-12-24 J2）
-            "lost": lost,             # 非怪物触发"迷失"，等待战斗层处理
+            "lost": lost,                          # 非怪物触发「迷失」，等待战斗层处理
+            "mutation_immunity_due": due,          # 待发放的特殊事件免疫数量
+            "mutation_immunities": immunities,
         }
+
+    def has_mutation_immunity(self, event: str) -> bool:
+        """是否已免疫某条特殊事件（怪物异变叠层获得）。"""
+        return event in (getattr(self, "mutation_immunities", []) or [])
     
     def effective_blood_limit(self):
         """当前生效血限：增殖是真正无穷约束，blood_limit保留既有基础账本。"""
@@ -2274,6 +2535,7 @@ class Entity:
     def tick_status_effects(self, skip_names: tuple = ()) -> list[str]:
         """回合递减，返回已过期的效果名。skip_names 本拍不减。"""
         expired = []
+        expired_objects = []
         remaining = []
         for s in self.status_effects:
             if s.name in skip_names or s.effect_data.get("manual_round_countdown"):
@@ -2283,9 +2545,13 @@ class Entity:
                 continue
             if not s.tick():
                 expired.append(s.name)
+                expired_objects.append(s)
             else:
                 remaining.append(s)
         self.status_effects = remaining
+        if any(status.name == "变形" for status in expired_objects):
+            # 变形到期＝换回原种族，先天遗物跟着换回去（失新得原）。
+            self.restore_race_after_bianxing(expired_objects)
         # 格挡分批计时（Q01）：每批独立持续2个目标回合，各自递减、各自到期消失。
         _batches = self.__dict__.get("_shield_batches")
         if _batches is None and int(self.shield or 0) > 0:
@@ -2313,6 +2579,31 @@ class Entity:
             self._sync_shield_compat()
         return expired
     
+    def restore_race_after_bianxing(self, expired: tuple | list = ()) -> None:
+        """变形状态结束后把种族与先天遗物换回去；仍有多层变形时按最后一层对齐。"""
+        live = [status for status in self.status_effects
+                if status.name == "变形" and not status.is_expired]
+        if live:
+            identity = live[-1].effect_data.get("identity")
+            if identity in RACE_IDENTITIES:
+                swap_innate_relics(self, identity,
+                                   preferences=getattr(self, "preferences", None))
+            return
+        pre_race = ""
+        removed: list[str] = []
+        for status in reversed(list(expired)):
+            data = getattr(status, "effect_data", {}) or {}
+            candidate = data.get("pre_race", "")
+            if candidate in RACE_IDENTITIES:
+                pre_race = candidate
+                removed = list(data.get("removed_innate") or [])
+                break
+        if pre_race:
+            # 变形前本来就没有先天件的，复原时也不要凭空补一件（只把新种族那件收走）。
+            swap_innate_relics(self, pre_race,
+                               preferences=getattr(self, "preferences", None),
+                               add=bool(removed))
+
     def ordered_statuses(self, names: Optional[set[str]] = None) -> list[StatusEffect]:
         """按生效先后（effect_sequence）返回状态；未盖戳的旧状态稳定保留原列表顺序。
 
@@ -3052,7 +3343,9 @@ class GameState:
             return False
         if entity is self.player:
             return self.sealed_relics.get(name, 0) <= 0
-        return True
+        # 非玩家持有者的封印记在实体自身的 sealed_relics 上（【封印】对造物/怪物遗物
+        # 生效的唯一口径）。此前这里直接返回 True，导致封印对它们形同虚设。
+        return (getattr(entity, "sealed_relics", {}) or {}).get(name, 0) <= 0
 
     def _relic_object(self, entity: Entity, name: str) -> Optional[Relic]:
         """按归属找到名为 name 的遗物对象（找不到返回 None，如法器名不在遗物列表）。"""

@@ -277,6 +277,9 @@ def assign_monster_preferences(entity, tier: int, dice) -> list[str]:
         selected.append(choice)
         remaining.remove(choice)
     entity.preferences = selected
+    # 持有何种先天遗物＝何种族：怪物的先天件就是它抽到的那些偏爱。
+    from .models import sync_preference_relics
+    sync_preference_relics(entity, selected)
     # 「痛苦的偏爱」沿用原有[回始]效果，但只在该偏爱被抽中时授予；
     # 不能再让一阶怪物固定拥有它、同时又额外抽取一项偏爱。
     from .models import MONSTER_MANA_RELIC, MONSTER_MANA_RELIC_EFFECT, Relic

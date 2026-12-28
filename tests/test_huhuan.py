@@ -57,7 +57,8 @@ def _assert_minimal_creation(creation, creator):
     assert creation.is_created_being is False  # 呼唤造物不是【造生】妖怪
     assert set(creation.dao_wen) == NONPLAYER_DEFAULT_DAOWEN_SET
     assert creation.preferences == []
-    assert creation.relics == []
+    # §6（2026-12-28）：造物召唤时自带功能遗物《长明芯》，除此之外不带任何遗物。
+    assert [relic.name for relic in creation.relics] == ["长明芯"]
     assert creation.artifacts == []
 
 

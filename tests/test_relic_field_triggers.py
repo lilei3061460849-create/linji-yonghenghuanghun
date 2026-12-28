@@ -165,18 +165,25 @@ def test_jiaohhei_sealed_does_not_trigger(tmp_path):
     assert p.current_mana == 0
 
 
-def test_jiaohhei_triggers_on_monster_mutation_collapse(tmp_path):
-    """怪物异变达50层【崩溃】命零（2026-12-24 J2），焦黑发丝照常触发。"""
+def test_jiaohhei_triggers_on_monster_death(tmp_path):
+    """怪物命零（例：被直接打死）时焦黑发丝照常触发。
+
+    2026-12-28：异变叠满不再崩溃致死，所以这里改用普通死亡验证同一触发链。
+    """
     e = _engine(tmp_path, "hair_collapse")
     begin_battle(e)
     strip_monster_relics(e)  # 隔离随机怪物遗物（如寂灭面具会阻止命零触发）
     p, m = e.state.player, e.state.enemies[0]
     e.state.relics.append(Relic("焦黑发丝", ""))
     p.current_mana = 0
+    # 异变叠满：只发免疫、不死人，焦黑发丝不该被触发
     m.mutation_count = 49
     e.combat.pay_numeric_cost(m, "异变", 1)
-    assert not m.is_alive and m.mutation_count == 50
-    assert m._death_ctx["subtype"] == "collapse"
+    assert m.is_alive and m.mutation_count == 50 and p.current_mana == 0
+    # 正常命零：焦黑发丝照常 +2（命中归零延迟一拍结算）
+    e.combat._apply_hostile_damage(m, m.current_hp + 50, source=p)
+    e.combat.round_start()
+    assert not m.is_alive
     assert p.current_mana == 2
 
 

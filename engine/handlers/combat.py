@@ -263,11 +263,25 @@ class CombatHandlersMixin:
                 extra = {}
                 if params.get("target_ref"):
                     extra["controller_ref"] = params.get("controller_ref") or "player:0"
+                ally_target_ref = (params.get("target_ref")
+                                   or f"enemy:{self.state.enemies.index(target)}")
                 if name == "变形":
-                    extra["identity"] = "造物"
+                    # 变形X：自主施放与玩家同一契约——自己挑 X 个目标、逐个挑种族。
+                    # 目标池＝当前可选的敌方角色（不够 X 个就按实际数降 X）；
+                    # 种族固定「NPC」（对敌方而言是弱化），不再是旧的「1人·造物」特例。
+                    refs_now = self.combat._combat_entity_refs()
+                    picks = [ref for ref, entity in refs_now.items()
+                             if ref.startswith("enemy:")
+                             and entity.is_alive and entity is not ally]
+                    picks = picks[:daowen_x]
+                    if not picks:
+                        continue
+                    daowen_x = len(picks)
+                    extra["targets"] = [{"target_ref": ref, "identity": "NPC"}
+                                        for ref in picks]
                 use = self._execute_nested_action("use_daowen", {
                     "actor_ref": ally_ref, "daowen_name": name, "x": daowen_x,
-                    "target_ref": params.get("target_ref") or f"enemy:{self.state.enemies.index(target)}",
+                    "target_ref": ally_target_ref,
                     "trigger_spell_choices": {}, **extra})
                 if use.get("success"):
                     return {"kind": "daowen", "name": name, "target": target.name,
@@ -457,7 +471,9 @@ class CombatHandlersMixin:
         spell_logs = self._resolve_global_trigger_spells_for_action(
             TriggerTiming.ROUND_END.value, params)
         result = self.combat.round_end(
-            params.get("blood_lineage_cost_share_target_ref", ""))
+            params.get("blood_lineage_cost_share_target_ref", ""),
+            changmingxin_targets=params.get("changmingxin_targets") or {},
+            changmingxin_target_ref=str(params.get("changmingxin_target_ref") or ""))
         result["spell_logs"] = spell_logs
         self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_START.value
 

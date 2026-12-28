@@ -45,7 +45,8 @@ def handle_setup_attributes(engine: Any, params: Dict[str, Any]) -> Dict[str, An
 
     player = Entity(
         name=params.get("name", "轮回者"),
-        entity_type=EntityType.REINCARNATOR.value,
+        # 轮回者是「持《死者之书》的微光者」这一身份，种族栏仍是微光者。
+        entity_type="轮回者",
         earned_attribute_points=mana_points + blood_points,
         blood_limit=blood_limit,
         current_hp=blood_limit,

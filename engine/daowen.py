@@ -5,7 +5,8 @@
 from __future__ import annotations
 from typing import Optional, Any
 from .models import Entity, StatusEffect, DaoWen, DaoWenInstance
-from .enums import EntityType, CostType, RESOURCE_TYPES, normalize_payment_type
+from .enums import (EntityType, CostType, RACE_IDENTITIES, RESOURCE_TYPES,
+                    normalize_payment_type, resolve_race)
 from .rule_engine import daowen_migration_status, get_daowen_rule
 from .gamedata import UNIMPLEMENTED_DAOWEN, RACE_EXCLUSIVE_DAOWEN, BLOODLINE_EXCLUSIVE_DAOWEN
 from . import derivatives as derivative_rules
@@ -338,6 +339,10 @@ class DaoWenEngine:
         """召唤X：支付法力2X。召唤1只X属性点的[造物]为你而战，持续∞。属性点由施法者自由分配到法限／血限（2点=1法限、1点=6血限）。
 
         指定法限后，剩余点数全部分配给血限；未指定时全部分配给血限。
+
+        §6：造物出生自带功能遗物《长明芯》——持有者的【阴阳】免扣法力（X 仍受当前法力
+        封顶），[回终]自动发动一次阴阳X（X＝法限，受当前法力封顶）。X 的血限/法限分配
+        完全由施法者决定，引擎不替他选。
         """
         if not isinstance(x, int) or isinstance(x, bool) or x < 1:
             raise ValueError("召唤X必须为正整数")
@@ -845,18 +850,28 @@ class DaoWenEngine:
     
 
     @staticmethod
-    def calculate_bianxing(x: int, target: Entity = None, identity: str | None = None) -> dict:
-        """变形X：支付：法力X。改变[目标]身份，持续X。"""
-        # 候选及费用探测尚未选择身份。实际发动由各入口传入选择。
-        if identity is not None:
-            try:
-                identity = EntityType(identity).value
-            except (ValueError, TypeError):
-                raise ValueError("变形须选择程序中已有的身份") from None
+    def calculate_bianxing(x: int, target: Entity = None, identity: str | None = None,
+                           identities: dict | None = None) -> dict:
+        """变形X：支付：法力X。选 X 个[目标]（可含自己），逐个把其种族改成你指定的种族，持续X。
+
+        目标与种族逐项配对：`identities` 是 {目标运行时id或名字: 种族}，来自玩家/怪物
+        的显式提交；只给单个 `identity` 时作为本次全部目标的缺省种族（怪物单目标路径）。
+        可选种族＝`enums.RACE_IDENTITIES`；血族／赤族／龙族／鲛族是遗物／道纹的统称，
+        不是种族栏的值，故不在候选内。
+        """
+        mapping: dict[str, str] = {}
+        if isinstance(identities, dict):
+            for ref, value in identities.items():
+                # 逐目标提交的种族必须逐个合法（少写/写错都拒绝）。
+                mapping[str(ref)] = resolve_race("" if value is None else str(value))
+        # 单一 identity 是「本次全体目标的缺省种族」：留空表示未指定，由提交方校验兜住。
+        fallback = resolve_race(str(identity)) if identity else ""
         return {
             "dao_wen": "变形", "x": x, "cost_type": CostType.MANA.value, "cost": x,
-            "duration": x, "identity": identity,
-            "summary": f"支付：{x}法力，改变[目标]身份为{identity or '所选身份'}，持续{x}",
+            "duration": x, "identity": fallback, "identities": mapping,
+            "target_count": x,
+            "summary": (f"支付：{x}法力，把{x}个[目标]的种族各改为指定种族，持续{x}"
+                        f"（可选：{'、'.join(RACE_IDENTITIES)}）"),
         }
 
     @staticmethod
@@ -1486,7 +1501,7 @@ class DaoWenEngine:
         cls._register_static("破碎", cls.calculate_posui, category="无", requires_target=True, inputs=("target",))
         cls._register_static("传送", cls.calculate_chuansong, category="无", requires_target=True, inputs=("target", "enemy_top_mana_limit"))
         cls._register_static("压迫", cls.calculate_yapo, category="无", requires_target=True, inputs=("target",))
-        cls._register_static("变形", cls.calculate_bianxing, category="无", requires_target=True, inputs=("target", "identity"))
+        cls._register_static("变形", cls.calculate_bianxing, category="无", requires_target=True, inputs=("target", "identity", "identities"))
         cls._register_static("坏死", cls.calculate_huaisi, category="无", requires_target=True, inputs=("target",))
         cls._register_static("点金", cls.calculate_dianjin, category="无")
         cls._register_static("典当", cls.calculate_diandang, category="无")

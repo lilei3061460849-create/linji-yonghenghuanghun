@@ -13,7 +13,7 @@ from typing import Optional
 from .document_sources import COMMON_RULES_FILE
 from .dungeons import load_dungeon_documents
 from .resolution import KIND_EFFECT, resolution_frame
-from .models import debt_limit_of
+from .models import PARANOIA_EFFECT_TEXT, debt_limit_of
 
 
 # 各池事件名（与规则正文一致）
@@ -441,7 +441,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             # 2026-12-11 用户裁定：收购他人持有的【偏执】遗物＝外部操作，一律拒绝
             # （与世界报价求购的收方守卫同口径；持有者主动卖出自己的偏执遗物仍属自操作，放行）。
             if not can_operate_relic(relic, engine.state.player, merchant):
-                return {"error": f"【偏执】遗物「{relic.name}」无论何处只有绑定主人可以控制，无法收购"}
+                return {"error": f"【偏执】遗物「{relic.name}」{PARANOIA_EFFECT_TEXT}，无法收购"}
             # C6：持有【痴迷】遗物期间遗物栏锁定，拦截一切获取（含购买）。
             if engine.state.relic_acquisition_locked(engine.state.player, incoming=relic):
                 return {"error": "遗物栏被【痴迷】锁定，无法购买遗物"}

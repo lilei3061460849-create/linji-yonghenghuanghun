@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 import weakref
 from typing import Optional, Any
-from ..models import Entity, StatusEffect, GameState, DaoWenInstance, DaoWen, Spell, Consumable
+from ..models import Entity, StatusEffect, GameState, DaoWenInstance, DaoWen, Spell, Consumable, Relic
 from ..daowen import DaoWenEngine, ResonanceEngine
 from ..dice import DiceEngine
 from ..enums import (ActionPhase, TriggerTiming, InterruptType, DamageType,
@@ -1634,6 +1634,11 @@ class DamageDeathMixin:
                 mana_limit=mana, current_mana=mana,
                 copy_creator_runtime_id=caster.runtime_id,
             )
+            # §6【长明芯】：造物召唤时授予的功能遗物（常驻被动、无耐久）。故意不加
+            # 防盗：它按普通遗物可被【豪夺】/【封印】/【明灭】，别人抢到照样能用。
+            from ..models import LONG_MING_XIN, LONG_MING_XIN_EFFECT
+            creation.relics.append(Relic(name=LONG_MING_XIN, effect=LONG_MING_XIN_EFFECT,
+                                         tags=["造物", "功能遗物"]))
             self._bind_hp_hook(creation)
             if self.state.on_enemy_side(caster):
                 self.state.enemies.append(creation)

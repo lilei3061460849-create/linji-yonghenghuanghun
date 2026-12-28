@@ -168,6 +168,22 @@ def test_real_paranoia_personality_rejects_non_owner_operations():
     assert fitem.current_uses == 3
 
 
+def test_obsession_relic_cannot_be_disabled_by_mingmie():
+    """【痴迷】强制启用（C6）：连持有者本人也不能用【明灭】把它关掉。"""
+    st, cb, p = _state_and_combat()
+    item = Relic("痴迷遗物", "效果", personality="痴迷")
+    st.relics.append(item)
+    set_relic_personality(item, "痴迷", holder=p, state=st)
+    assert item.enabled is True
+    with pytest.raises(ValueError) as exc_info:
+        cb.prepare_mingmie(p, p, 1, ["痴迷遗物"])
+    assert "痴迷" in str(exc_info.value)
+    # 非痴迷遗物照常可切换
+    ordinary = Relic("普通遗物", "效果")
+    st.relics.append(ordinary)
+    assert cb.prepare_mingmie(p, p, 1, ["普通遗物"]) == (1, ["普通遗物"])
+
+
 def test_real_paranoia_binding_survives_handover():
     st, cb, owner = _state_and_combat()
     second_holder = Entity("第二任", "轮回者", blood_limit=80, current_hp=80)

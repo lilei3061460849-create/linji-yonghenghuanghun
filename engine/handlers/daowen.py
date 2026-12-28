@@ -10,10 +10,10 @@ from .. import custom_resources
 from .. import derivatives as derivative_rules
 from ..action_registry import ACTION_REGISTRY
 from ..daowen import DaoWenEngine, ResonanceEngine
-from ..enums import CombatSubphase, GamePhase
+from ..enums import CombatSubphase, GamePhase, resolve_race
 from ..effect_context import make_context
 from ..gamedata import learnability_error, INNATE_LEARNED_CARD_META
-from ..models import DaoWen, DaoWenInstance
+from ..models import PARANOIA_EFFECT_TEXT, DaoWen, DaoWenInstance
 
 
 class DaowenHandlersMixin:
@@ -119,7 +119,9 @@ class DaowenHandlersMixin:
         requires_target = DaoWenEngine.requires_target(name)
         explicit_targets = params.get("targets") or []
         target_count = len(explicit_targets) if isinstance(explicit_targets, list) and explicit_targets else None
-        count = self.combat.selection_count(name, x, requires_target or name in ("波及", "共罪"), target_count=target_count)
+        count = self.combat.selection_count(
+            name, x, requires_target or name in ("波及", "共罪", "变形"),
+            target_count=target_count)
         # 公共选择契约：自定义道纹按效果声明展开目标，计划数不得少于实际选中数
         # （非自定义道纹返回 0）。第2..N次选中若绕过计划，会失去【操纵】校验。
         expected_custom = custom_resources.expected_daowen_selection_count(
@@ -131,7 +133,7 @@ class DaowenHandlersMixin:
             selections = self.combat.plan_selections(actor, count, params)
         except ValueError as exc:
             return {"success": False, "error": str(exc)}
-        if name in ("波及", "共罪") and not (target_ref or target_name):
+        if name in ("波及", "共罪", "变形") and not (target_ref or target_name):
             # 多目标道纹：从目标列表取首个引用作为通用目标。
             submitted = list(params.get("targets") or [])
             if submitted and isinstance(submitted[0], dict) and submitted[0].get("target_ref"):
@@ -199,6 +201,33 @@ class DaowenHandlersMixin:
             if any(isinstance(entry, dict) and "dodge" in entry
                    for entry in pact_entries):
                 return {"success": False, "error": "【闪避】已废止；共罪targets每项只提交target_ref"}
+        bianxing_identities: dict[str, str] = {}
+        if name == "变形":
+            # 变形X：选X个[目标]（可含自己），逐个指定改成哪个种族。
+            # 目标数与X同数、互不重复，且每个目标都必须自带合法种族——
+            # 缺一个就不发动的提交契约错误，不替玩家补选。
+            entries = list(params.get("targets") or [])
+            if len(entries) != x:
+                return {"success": False, "error": f"变形X={x}必须显式选择恰好{x}个目标"}
+            picked_refs: list[str] = []
+            for entry in entries:
+                if not isinstance(entry, dict) or not entry.get("target_ref"):
+                    return {"success": False, "error": "变形每个目标必须提交target_ref"}
+                ref = str(entry["target_ref"])
+                entity = refs.get(ref)
+                if entity is None or not entity.is_alive:
+                    return {"success": False, "error": "变形目标必须为当前可选的存活角色"}
+                if entity is not actor and not self.combat.is_targetable(actor, entity):
+                    return {"success": False, "error": f"变形目标{entity.name}当前不可被选中"}
+                try:
+                    # 效果层按运行时id查表（状态挂到谁身上就改谁，与状态转移一致）
+                    bianxing_identities[str(entity.runtime_id)] = \
+                        resolve_race(entry.get("identity") or "")
+                except ValueError as exc:
+                    return {"success": False, "error": f"变形目标{entity.name}：{exc}"}
+                picked_refs.append(ref)
+            if len(set(picked_refs)) != len(picked_refs):
+                return {"success": False, "error": "变形目标不得重复"}
         if name == "明灭":
             try:
                 x, picked = self.combat.prepare_mingmie(actor, target, x, params.get("relic_names"))
@@ -289,6 +318,8 @@ class DaowenHandlersMixin:
                 resolve_kw["hit_damages"] = params.get("hit_damages")
             if name == "变形":
                 resolve_kw["identity"] = params.get("identity") or ""
+                if bianxing_identities:
+                    resolve_kw["identities"] = bianxing_identities
             if name == "召唤":
                 resolve_kw["creation_mana_limit"] = params.get("creation_mana_limit", 0)
             if DaoWenEngine.accepts_input(name, "enemy_top_mana_limit"):
@@ -398,7 +429,7 @@ class DaowenHandlersMixin:
                                and (getattr(_x, "personality", "") == "偏执"
                                     or getattr(_x, "is_eternal", False))
                                for _x in (list(_t_pool) + list(_t_c)))
-                _extra = "；其中【偏执】遗物无论何处只有绑定主人可以控制" if _is_para else ""
+                _extra = f"；其中【偏执】遗物{PARANOIA_EFFECT_TEXT}" if _is_para else ""
                 return {"success": False,
                         "error": f"【豪夺】目标没有可夺取的遗物或消耗品「{wanted}」，可选 {names}{_extra}"}
             if not wanted:
@@ -572,7 +603,7 @@ class DaowenHandlersMixin:
                 self._resolve_daowen_selections(
                     name, actor, target, target_entries,
                     # 共罪的目标数=X（不借用波及的 mark_targets 字段）。
-                    wave_count=(x if name == "共罪" else int(calc.get("mark_targets", 0))),
+                    wave_count=(x if name in ("共罪", "变形") else int(calc.get("mark_targets", 0))),
                     activation_x=x, selection_sequence=selection_sequence,
                     on_selection=_after_actual_selection,
                     record_primary_selection=bool(requires_target or target_ref or target_name),
@@ -677,8 +708,8 @@ class DaowenHandlersMixin:
                     return budget_error
 
         self.combat.pay_daowen_cooldown(name,calc,actor)
-        if name == "共罪":
-            # 共罪：把本次实际提交并接受的目标整组交给效果层，不再写死两个字段。
+        if name in ("共罪", "变形"):
+            # 共罪/变形：把本次实际提交并接受的目标整组交给效果层，不再写死两个字段。
             calc["targets"] = list(aoe_targets_override or [])
         if selection_log.get("fully_sheltered"):
             missed_numeric_cost=self.combat.pay_daowen_numeric_cost(name,calc,actor,

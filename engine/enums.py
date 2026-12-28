@@ -96,24 +96,95 @@ class DamageType(Enum):
     COST = "代价"  # 代价绝对无法被格挡吸收
 
 
+# ============================================================================
+# 种族：唯一枚举（2026-12-28 定版）
+#
+# 一张卡只有一栏「种族」，取值只有这 6 个。朋友／员工／轮回者／造物／妖怪／赤族
+# 都是**亚种或身份**：它们一定属于某个种族（微光者{朋友·员工·轮回者}、
+# 怪物{妖怪}、血族{赤族}、NPC{造物}），由名单／持书／雇佣等事实判定，不占种族栏。
+#
+# 这 6 个种族也是【变形】的唯一候选：亚种不是变形目标。
+# 与先天遗物的绑定见 `engine/models.py::RACE_INNATE_RELICS`。
+# ============================================================================
+RACE_IDENTITIES: tuple[str, ...] = (
+    "微光者",
+    "怪物",
+    "鲛族",
+    "血族",
+    "龙族",
+    "NPC",
+)
+
+# 亚种/身份 → 所属种族。旧名「临时朋友」统一归一为「造物」。
+SUB_RACE_ALIASES = {"临时朋友": "造物"}
+SUB_RACES: dict[str, str] = {
+    "轮回者": "微光者",   # 持有《死者之书》的微光者
+    "朋友": "微光者",
+    "员工": "微光者",
+    "妖怪": "怪物",       # 由【造生】创造、归宿在《煌妖幡》的怪物
+    "赤族": "血族",       # 自带【血之诅咒】的血族
+    "造物": "NPC",        # 战斗中临时创造的 NPC
+    "临时朋友": "NPC",
+    "特殊角色": "NPC",    # 商人等由事件/世界生成的固定角色
+    "商人": "NPC",
+}
+
+# 兼容旧引用：本表不再做合法性校验，只把旧名转成现行亚种名。
+RACE_ALIASES = SUB_RACE_ALIASES
+
+
+def normalize_sub_race(value: str) -> str:
+    """旧亚种名 → 现行亚种名（只做术语迁移，不判合法性）。"""
+    return SUB_RACE_ALIASES.get(value, value)
+
+
+def race_of(value: str) -> str:
+    """身份/亚种名 → 6 种族之一。
+
+    不认识的值原样返回（例如旧档里已废弃的字），由调用方决定怎么处理；
+    需要校验的地方用 `resolve_race`。
+    """
+    name = value or ""
+    if name in RACE_IDENTITIES:
+        return name
+    return SUB_RACES.get(name, name)
+
+
+def is_sub_race(value: str) -> bool:
+    """是否是亚种/身份标签（不是种族值本身）。"""
+    return normalize_sub_race(value or "") in SUB_RACES and value not in RACE_IDENTITIES
+
+
+def resolve_race(value: str) -> str:
+    """校验并返回一个**种族**；亚种名一律拒绝（变形只认 6 种族）。"""
+    name = value or ""
+    if name not in RACE_IDENTITIES:
+        raise ValueError("种族必须是以下之一：" + "、".join(RACE_IDENTITIES))
+    return name
+
+
+# 兼容旧名：`normalize_race` 现在等价于 `race_of`（旧调用只做术语迁移）。
+normalize_race = race_of
+
+
 class EntityType(Enum):
-    """实体类型"""
-    REINCARNATOR = "轮回者"
+    """种族枚举（唯一事实源，与 `RACE_IDENTITIES` 一一对应）。
+
+    亚种/身份（朋友、员工、轮回者、造物、妖怪、赤族、特殊角色）通过
+    `EntityType("朋友")` 仍可取到所属种族（微光者），但枚举值本身只有 6 个。
+    """
+
     GLIMMER = "微光者"
-    RED_CLAN = "赤族"
-    MERFOLK = "鲛族"
-    SPECIAL = "特殊角色"
-    YAO = "妖怪"
     MONSTER = "怪物"
-    FRIEND = "朋友"
-    EMPLOYEE = "员工"
-    CREATION = "造物"
-    # 兼容旧代码可能引用的枚举成员名；新实体与新文案统一使用 CREATION。
-    TEMP_FRIEND = "造物"
+    MERFOLK = "鲛族"
+    BLOOD_CLAN = "血族"
+    DRAGON_CLAN = "龙族"
+    NPC = "NPC"
 
     @classmethod
     def _missing_(cls, value):
-        # 旧存档若以枚举值保存“临时朋友”，读入时归一为“造物”。
-        if value == "临时朋友":
-            return cls.CREATION
+        # 旧存档/旧文案：亚种名与已废名一律归到所属种族。
+        mapped = race_of(value if isinstance(value, str) else "")
+        if mapped in RACE_IDENTITIES:
+            return cls(mapped)
         return None

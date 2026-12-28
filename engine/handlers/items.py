@@ -11,8 +11,10 @@ import uuid
 from .. import custom_resources
 from ..events import TWISTED_TOOL_LIBRARY
 from ..models import (Consumable, DaoWen, DaoWenInstance, Entity, Relic,
-                      RESONANCE_CORE_NAME, RESONANCE_CORE_MAX_USES, can_operate_relic,
-                      is_pure_passive_relic, held_relic_entries_for)
+                      RESONANCE_CORE_NAME, RESONANCE_CORE_MAX_USES, PARANOIA_EFFECT_TEXT,
+                      can_operate_relic,
+                      is_pure_passive_relic, held_relic_entries_for,
+                      relic_discard_block_reason)
 
 from ..action_registry import ACTION_REGISTRY
 from ..consumables import WING_MODE_FLEE
@@ -158,8 +160,9 @@ class ItemHandlersMixin:
     def _action_discard_relic(self, params: dict) -> dict:
         """丢弃自己持有的一件遗物（B3）：移出持有栏即不再占死者之页页数。
 
-        不消耗出手（栏位管理）；只能由持有者本人丢弃自己栏中的遗物，
-        【偏执】遗物仍只有绑定主人可操作。残韵核心不可丢弃（经【使用残韵】消费）。
+        不消耗出手（栏位管理）；只能由持有者本人丢弃自己栏中的遗物。
+        【偏执】遗物无法丢弃，连绑定主人本人也丢不掉（2026-12-27 用户裁定）；
+        残韵核心不可丢弃（经【使用残韵】消费）。
         """
         item_name = params.get("name", "")
         if item_name == RESONANCE_CORE_NAME:
@@ -181,9 +184,13 @@ class ItemHandlersMixin:
         if holder is not item_user:
             return {"success": False,
                     "error": f"遗物【{item_name}】只能由持有者{holder.name}丢弃"}
+        # 【偏执】先于操作权限判定：连绑定主人本人也丢不掉（想丢也丢不掉）。
+        block = relic_discard_block_reason(item, item_user, holder)
+        if block:
+            return {"success": False, "error": block}
         if not can_operate_relic(item, item_user, holder):
             return {"success": False,
-                    "error": f"【偏执】遗物「{item_name}」无论何处只有绑定主人可以控制，不能丢弃它"}
+                    "error": f"【偏执】遗物「{item_name}」{PARANOIA_EFFECT_TEXT}，不能丢弃它"}
         self.state.discard_held_relic(item_user, item)
         # M2：丢弃的遗物落地为世界遗物地点，可被拾取（无世界时仅移出持有栏）。
         landed_pos = self._land_discarded_relic(item_user, item)
@@ -236,7 +243,7 @@ class ItemHandlersMixin:
             return ""
         holder = item_user if holder is None else holder
         if not can_operate_relic(item, item_user, holder):
-            return f"【偏执】遗物「{item.name}」无论何处只有绑定主人可以控制，不能操作它"
+            return f"【偏执】遗物「{item.name}」{PARANOIA_EFFECT_TEXT}，不能操作它"
         if getattr(item, "personality", "") == "恐惧":
             return f"遗物「{item.name}」性格为【恐惧】，恐惧性格遗物不可手动使用"
         if is_pure_passive_relic(item):

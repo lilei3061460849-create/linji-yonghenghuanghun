@@ -292,9 +292,29 @@ def test_option3_vampire_fang_enslaves_weaker_target_as_chizu():
     assert engine.state.attribute_points + engine.state.fake_attribute_points == ap_before - 4
     assert "怪物甲" in engine.state.chizu_names
     chizu = next(f for f in engine.state.friends if f.name == "怪物甲")
-    assert chizu.entity_type == "赤族"
+    # 2026-12-27：「赤族」不再写 entity_type，改为自带普通遗物【血之诅咒】。
+    assert chizu.entity_type == "怪物", "收服不改种族字段"
+    assert "血之诅咒" in [r.name for r in chizu.relics]
     assert chizu.is_chizu_of == player.name
     assert enemy not in engine.state.enemies
+
+
+def test_chizu_curse_relic_is_obsession_locked_and_undiscardable():
+    """【血之诅咒】性格【痴迷】：强制启用、耐久∞、本人也丢不掉（2026-12-27 裁定）。"""
+    from engine.models import relic_discard_block_reason
+    engine = _new_engine(dbsuffix="curse_obsession")
+    _grant(engine, 3)
+    _start_battle_with_enemy(engine, hp=5)
+    engine.execute_action("enslave_as_chizu", {"target_ref": "enemy:0"})
+    chizu = next(f for f in engine.state.friends if f.name == "怪物甲")
+    curse = next(r for r in chizu.relics if r.name == "血之诅咒")
+    assert curse.personality == "痴迷", "痴迷本身就是恶意"
+    assert curse.enabled is True and curse.current_uses is None
+    assert curse.discard_locked is True, "诅咒标了不可丢弃"
+    assert "无法丢弃" in relic_discard_block_reason(curse, chizu, chizu)
+    # 痴迷进栏即锁定持有者的遗物栏（持有者再也拿不到新遗物）
+    assert engine.state.relic_acquisition_locked(chizu) is True
+    assert curse in chizu.relics
 
 
 def test_option3_error_target_not_weaker_or_missing():
@@ -342,7 +362,7 @@ def test_option7_error_without_trait_or_invalid_chizu():
 
 
 def test_chizu_curse_bleeds_20_each_round_end():
-    """正常路径：赤族诅咒——存活的赤族[回终]固定流血20"""
+    """正常路径：血量之诅咒——持有【血之诅咒】的角色[回终]固定流血20"""
     engine = _new_engine(dbsuffix="curse")
     _grant(engine, 3)
     _start_battle_with_enemy(engine, hp=5)
@@ -352,6 +372,25 @@ def test_chizu_curse_bleeds_20_each_round_end():
     chizu.current_hp = 30
     finish_round(engine)
     assert chizu.current_hp == 10
+
+
+def test_curse_bleed_follows_the_relic_not_a_race_field():
+    """回终 -20 读的是遗物持有：遗物没了就不再扣（不靠 entity_type）。"""
+    engine = _new_engine(dbsuffix="curse_relic_removed")
+    _grant(engine, 3)
+    _start_battle_with_enemy(engine, hp=5)
+    engine.execute_action("enslave_as_chizu", {"target_ref": "enemy:0"})
+    chizu = next(f for f in engine.state.friends if f.name == "怪物甲")
+    chizu.blood_limit = 30
+    chizu.current_hp = 30
+    finish_round(engine)
+    assert chizu.current_hp == 10, "持有【血之诅咒】时回终扣 20"
+
+    # 强行把诅咒遗物从持有栏移出（正常途径丢不掉，这里只验判定口）
+    chizu.relics[:] = [r for r in chizu.relics if r.name != "血之诅咒"]
+    chizu.current_hp = 30
+    finish_round(engine)
+    assert chizu.current_hp == 30, "没有诅咒遗物就不再扣生命周期结算"
 
 
 # ========================================================================

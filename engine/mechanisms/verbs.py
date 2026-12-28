@@ -136,13 +136,13 @@ def _verb_shield(combat, spec, ctx):
 
 
 def _verb_mutation(combat, spec, ctx):
-    """施加异变；非怪物达阈值走迷失结算，怪物达阈值走崩溃直接死亡（J2）。"""
+    """施加异变；非怪物达阈值走迷失结算，怪物每满50层随机免疫一种特殊事件。"""
     target = spec["target"]
     layers = spec.get("layers", spec.get("amount", 0))
     mut = target.add_mutation(layers)
-    if mut.get("collapsed"):
-        combat._resolve_mutation_collapse(target, ctx)
-    elif mut.get("lost"):
+    if mut.get("mutation_immunity_due"):
+        mut["mutation_immunity"] = combat._roll_mutation_immunity(target)
+    if mut.get("lost"):
         combat._resolve_mutation_lost(target, ctx)
     if layers and target.is_alive:
         redemption = combat.check_redemption(target)
