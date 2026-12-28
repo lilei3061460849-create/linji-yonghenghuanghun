@@ -471,7 +471,9 @@ class CombatHandlersMixin:
         spell_logs = self._resolve_global_trigger_spells_for_action(
             TriggerTiming.ROUND_END.value, params)
         result = self.combat.round_end(
-            params.get("blood_lineage_cost_share_target_ref", ""))
+            params.get("blood_lineage_cost_share_target_ref", ""),
+            changmingxin_targets=params.get("changmingxin_targets") or {},
+            changmingxin_target_ref=str(params.get("changmingxin_target_ref") or ""))
         result["spell_logs"] = spell_logs
         self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_START.value
 

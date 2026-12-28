@@ -1666,7 +1666,9 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
 
         return effects
 
-    def round_end(self, blood_lineage_cost_share_target_ref: str = "") -> dict:
+    def round_end(self, blood_lineage_cost_share_target_ref: str = "",
+                  changmingxin_targets: Optional[dict] = None,
+                  changmingxin_target_ref: str = "") -> dict:
         """
         回终结算
         1. 回终类效果结算
@@ -1733,7 +1735,10 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             # 凡庸之后的原第二实体循环；保持实体优先，不能提前到 ROUND_END。
             effects.extend(self._dispatch_phase(
                 Phase.ROUND_END_POST_MEDIOCRITY, target=entity,
-                picks={"blood_lineage_cost_share_target_ref": blood_lineage_cost_share_target_ref}))
+                picks={"blood_lineage_cost_share_target_ref": blood_lineage_cost_share_target_ref,
+                       # §6【长明芯】[回终]自动阴阳：默认随机敌方，指挥者可指定目标。
+                       "changmingxin_targets": dict(changmingxin_targets or {}),
+                       "changmingxin_target_ref": changmingxin_target_ref}))
 
             # DM裁定 2026-09-10：格挡不再[敌回终]每回合清除。
             # 原口径下 4 法力换 8 点格挡、一回合就被抹掉，等于没有价值；改为保留到

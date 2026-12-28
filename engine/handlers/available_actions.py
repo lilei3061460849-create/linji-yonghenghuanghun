@@ -1024,6 +1024,20 @@ class AvailableActionsMixin:
                 "_instruction": "存在【回终】全局法术候选，须逐一显式提交use/steps（循环法术可另附 max_iterations）",
                 "candidates": global_spells_end,
             }
+        # §6【长明芯】：场上有生效中的长明芯持有者时，允许指挥者指定[回终]自动阴阳的目标。
+        cmx_holders = [e for e in self.combat._relic_holders("长明芯")
+                       if getattr(e, "is_alive", False)]
+        if cmx_holders:
+            round_end_schema["changmingxin_targets"] = {
+                "_instruction": "长明芯[回终]自动发动【阴阳X】（X＝法限，受当前法力封顶）；"
+                                "缺省随机敌方。需要指定时按持有者提交 {持有者ref: 目标ref}",
+                "holders": [{"ref": str(e.runtime_id), "name": e.name,
+                             "x": min(int(e.mana_limit), int(e.current_mana))}
+                            for e in cmx_holders],
+                "targets": [{"ref": str(t.runtime_id), "name": t.name}
+                            for t in self.combat._combat_entity_refs().values()
+                            if getattr(t, "is_alive", False)],
+            }
         actions = [{"action_type": "round_end", "params_schema": round_end_schema}]
         if self.state.battle_won():
             battle_end_schema: dict[str, Any] = {}

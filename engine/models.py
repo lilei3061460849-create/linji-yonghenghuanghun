@@ -1027,6 +1027,18 @@ def mutation_immunity_pool_for(entity) -> tuple[str, ...]:
         pool = [name for name in pool if name not in NON_MONSTER_EVENT_IMMUNITIES]
     return tuple(pool)
 
+# 【长明芯】（2026-12-28 §6）：造物召唤时授予的功能遗物——常驻被动、无耐久、按普通
+# 遗物可被【豪夺】/【封印】/【明灭】。持有者的【阴阳】免扣法力但仍受当前法力封顶
+# （免扣不免校验），并在[回终]自动对随机敌方发动一次阴阳X（X＝法限，受当前法力封顶）。
+# 故意不加防盗：别人抢到芯就能免费打阴阳，这是设计内的战术。
+LONG_MING_XIN = "长明芯"
+# 条文不写 X 变量（遗物一律无 X，见 tests/test_resource_design_standard.py）：
+# 「次数」就是引擎里的 X。
+LONG_MING_XIN_EFFECT = (
+    "你的【阴阳】不消耗法力（次数仍不能超过你的当前法力）；"
+    "[回终]对随机敌方发动一次【阴阳】，次数取你的[法限]（受当前法力封顶），指挥者可指定目标"
+)
+
 MERFOLK_BLOOD_RELIC = "鲛族血脉"
 MERFOLK_BLOOD_EFFECT = "鲛族血脉：持有即视为鲛族（规格为耐久∞的先天遗物）"
 BLOOD_CLAN_RELIC = "血族血脉"
@@ -3331,7 +3343,9 @@ class GameState:
             return False
         if entity is self.player:
             return self.sealed_relics.get(name, 0) <= 0
-        return True
+        # 非玩家持有者的封印记在实体自身的 sealed_relics 上（【封印】对造物/怪物遗物
+        # 生效的唯一口径）。此前这里直接返回 True，导致封印对它们形同虚设。
+        return (getattr(entity, "sealed_relics", {}) or {}).get(name, 0) <= 0
 
     def _relic_object(self, entity: Entity, name: str) -> Optional[Relic]:
         """按归属找到名为 name 的遗物对象（找不到返回 None，如法器名不在遗物列表）。"""
