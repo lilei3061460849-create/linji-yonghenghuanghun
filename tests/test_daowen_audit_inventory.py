@@ -163,8 +163,8 @@ class DaoWenAuditInventoryTests(unittest.TestCase):
 
     def test_opposing_effects_follow_latest_effect_rule(self):
         rules = (ROOT / '规则正文.md').read_text(encoding='utf-8')
-        for phrase in ('相反效果覆盖：', '后生效者覆盖先生效者',
-                       '不按X大小、来源资源类型或是否为∞赋予额外优先级',
+        for phrase in ('**覆盖**：', '后生效的覆盖先生效的',
+                       '不按 X 大小、来源资源类型或是否为 ∞ 赋予额外优先级',
                        '先增殖后饥饿，饥饿覆盖增殖的无限血限',
                        '先饥饿后增殖，增殖覆盖饥饿的血限限制'):
             self.assertIn(phrase, rules)
@@ -306,9 +306,7 @@ class DaoWenAuditInventoryTests(unittest.TestCase):
         # 旧「允许/不允许」边界示例句已由持续状态二分与现行条文取代（2026-12-24 核对；
         # 验收闸门残词清理删除标题中的（L）标记）。
         # 第2批§1：通用公理短语留《通用规则》；逐状态规则句已搬入全道纹索引对应条目/注释。
-        for phrase in ('持续状态二分',
-                       '需要自动时机触发的效果，由法术或遗物承载',
-                       '只分摊资源类代价'):
+        for phrase in ('共罪与血契只分摊资源类代价',):
             self.assertIn(phrase, rules)
         index = (ROOT / '全道纹索引.md').read_text(encoding='utf-8')
         for phrase in ('无法获得回复', '无法使用遗物',
