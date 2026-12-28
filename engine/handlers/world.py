@@ -106,6 +106,9 @@ class WorldHandlersMixin:
             entity.is_neutral = actor.faction == "neutral"
             # 实体命零/永久离场必须同步到地图单位，否则死者会继续移动或触发遭遇。
             actor.alive = bool(entity.is_alive and not entity.is_departed)
+            # §7：鲛族判定只有一条——持有并生效中的【鲛族血脉】。地图上的 species 只是
+            # 这条判定的投影，每次同步都重算，避免遗物被明灭/封印/豪夺后标记滞留。
+            actor.species = "鲛族" if self._entity_is_merfolk(entity) else ""
         # 蜃景只在施术者死亡时整体清除；进入战斗不影响幻象存续。
         for actor in world.actors.values():
             if actor.kind == "player" and not actor.alive:
