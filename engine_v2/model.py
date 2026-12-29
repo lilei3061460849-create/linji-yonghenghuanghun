@@ -245,7 +245,13 @@ class Character:
 
     @property
     def is_dead(self) -> bool:
-        return (not self.alive) or self.hp <= 0
+        """死了才算死：归零（生命或血限为 0）只是归零，到回始仍为 0 才死。"""
+        return not self.alive
+
+    @property
+    def is_zeroed(self) -> bool:
+        """归零：当前生命或血限变为 0（《规则正文·生死》）。"""
+        return self.hp <= 0 or self.blood_limit <= 0
 
     def ability_keys(self) -> list[str]:
         return [a.key for a in self.abilities]

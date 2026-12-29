@@ -1,21 +1,35 @@
 {
   "version": 1,
-  "note": "第二轮：四个「时机」试验能力，全部只写数据、不改引擎。回终回血、敌回终扣血、命零时触发、状态到期时触发。",
+  "note": "第三轮：时机试验能力，全部只写数据、不改引擎。回终回血、敌回终扣血、命零时触发、状态到期时触发；再来两条生死口径的：归零时救回（续命）、削血限（削限）。",
   "entries": [
     {
       "key": "trial_roundend_heal",
       "name": "试验·回息",
       "text": "试验·回息X：支付X法力与1次出手，自身获得回息X（持续∞）；每回合结束时回复X点生命。",
       "timing": "active",
-      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": "1"}],
-      "target": {"mode": "explicit", "count": "1"},
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "X"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
       "duration": null,
       "ops": [
         {
           "op": "add_status",
           "kind": "回息",
           "remains": "inf",
-          "values": {"amount": "X"},
+          "values": {
+            "amount": "X"
+          },
           "listen": [
             {
               "on": "round.end",
@@ -24,7 +38,9 @@
                   "action": "add_effect",
                   "kind": "heal",
                   "target": "listener_owner",
-                  "amount": {"ref": "status.values.amount"}
+                  "amount": {
+                    "ref": "status.values.amount"
+                  }
                 }
               ]
             }
@@ -37,25 +53,46 @@
       "name": "试验·夜潮",
       "text": "试验·夜潮X：支付X法力与1次出手，自身获得夜潮X（持续∞）；敌对的角色行动完毕时，该角色失去X点生命（每次触发另付1法力）。",
       "timing": "active",
-      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": "1"}],
-      "target": {"mode": "explicit", "count": "1"},
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "X"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
       "duration": null,
       "ops": [
         {
           "op": "add_status",
           "kind": "夜潮",
           "remains": "inf",
-          "values": {"amount": "X"},
+          "values": {
+            "amount": "X"
+          },
           "listen": [
             {
               "on": "enemy.turn.end",
-              "cost": [{"resource": "mana", "amount": 1}],
+              "cost": [
+                {
+                  "resource": "mana",
+                  "amount": 1
+                }
+              ],
               "do": [
                 {
                   "action": "add_effect",
                   "kind": "damage",
                   "target": "event_actor",
-                  "amount": {"ref": "status.values.amount"}
+                  "amount": {
+                    "ref": "status.values.amount"
+                  }
                 }
               ]
             }
@@ -68,25 +105,43 @@
       "name": "试验·余响",
       "text": "试验·余响X：支付X法力与1次出手，自身获得余响X（持续∞）；自己命零时，其他所有角色各失去X点生命。",
       "timing": "active",
-      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": "1"}],
-      "target": {"mode": "explicit", "count": "1"},
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "X"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
       "duration": null,
       "ops": [
         {
           "op": "add_status",
           "kind": "余响",
           "remains": "inf",
-          "values": {"amount": "X"},
+          "values": {
+            "amount": "X"
+          },
           "listen": [
             {
               "on": "hp.zero",
-              "when": {"subject_is_owner": true},
+              "when": {
+                "subject_is_owner": true
+              },
               "do": [
                 {
                   "action": "add_effect",
                   "kind": "damage",
                   "target": "all_others",
-                  "amount": {"ref": "status.values.amount"}
+                  "amount": {
+                    "ref": "status.values.amount"
+                  }
                 }
               ]
             }
@@ -99,29 +154,125 @@
       "name": "试验·焦痕",
       "text": "试验·焦痕X：支付X法力与1次出手，目标获得焦痕X（持续1）；焦痕到期时，其主人失去X点生命。",
       "timing": "active",
-      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": "1"}],
-      "target": {"mode": "explicit", "count": "1"},
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "X"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
       "duration": null,
       "ops": [
         {
           "op": "add_status",
           "kind": "焦痕",
           "remains": 1,
-          "values": {"amount": "X"},
+          "values": {
+            "amount": "X"
+          },
           "listen": [
             {
               "on": "status.expire",
-              "when": {"status_is_own": true},
+              "when": {
+                "status_is_own": true
+              },
               "do": [
                 {
                   "action": "add_effect",
                   "kind": "damage",
                   "target": "listener_owner",
-                  "amount": {"ref": "status.values.amount"}
+                  "amount": {
+                    "ref": "status.values.amount"
+                  }
                 }
               ]
             }
           ]
+        }
+      ]
+    },
+    {
+      "key": "trial_border_heal",
+      "name": "试验·续命",
+      "text": "试验·续命X：支付X法力与1次出手，自身获得续命X（持续∞）；自己归零的那一刻回复X点生命。",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "X"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "add_status",
+          "kind": "续命",
+          "remains": "inf",
+          "values": {
+            "amount": "X"
+          },
+          "listen": [
+            {
+              "on": "zero",
+              "when": {
+                "subject_is_owner": true
+              },
+              "do": [
+                {
+                  "action": "add_effect",
+                  "kind": "heal",
+                  "target": "listener_owner",
+                  "amount": {
+                    "ref": "status.values.amount"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "trial_wither",
+      "name": "试验·削限",
+      "text": "试验·削限X：支付1法力与1次出手，目标的血限 -X（最低 0），当前生命同步下降。",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "1"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "add_panel",
+          "field": "blood_limit",
+          "amount": "-X",
+          "note": "血限被削"
         }
       ]
     }

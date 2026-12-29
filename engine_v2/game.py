@@ -63,6 +63,7 @@ class Game:
         self._round_checkpoint: tuple[int, int] = self.ledger.checkpoint()
         self._event_depth = 0
         self._entered: list[str] = []
+        self._zeroed: set[str] = set()
 
     # ---- 日志与编号 ----------------------------------------------------
     def emit(self, text: str) -> None:
@@ -143,6 +144,7 @@ class Game:
     def begin_round(self) -> None:
         self.round_no += 1
         self._round_checkpoint = self.ledger.checkpoint()
+        self.judge_deaths()                     # 回始：先判命零，再结算回始效果
         self.order = self.compute_order(first_round=self.round_no == 1)
         self.emit(
             f"【第{self.round_no}回合·回始】排队顺序："
@@ -372,7 +374,6 @@ class Game:
         self.emit(
             f"  记账：事件单#{sheet.sid} 完成（账本共 {len(self.ledger.changes)} 笔改动）"
         )
-        self._check_deaths()
         return sheet
 
     # ---- 结算单 --------------------------------------------------------
@@ -422,7 +423,6 @@ class Game:
             return self._void(sheet)
         sheet.phase = "触发"
         self.bus.fire("sheet.after", sheet)
-        self._check_deaths()
         self.emit(f"  记账：结算单#{sheet.sid} 完成（账本共 {len(self.ledger.changes)} 笔改动）")
         return sheet
 
@@ -455,7 +455,27 @@ class Game:
             sheet.forbid("没有可用出手")
             return False
         need = spec.target.count_for(x)
-        if len(targets) != need or len({t.uid for t in targets}) != len(targets):
+        if len({t.uid for t in targets}) != len(targets):
+            sheet.forbid("目标重复")
+            self.emit("  无效：目标重复。")
+            return False
+        if len(targets) > need:
+            sheet.forbid("目标不合规")
+            self.emit(f"  无效：目标不合规（需要 {need} 个互不重复的目标，实给 {len(targets)} 个）。")
+            return False
+        if len(targets) < need and spec.target.mode != "mapped":
+            # 对象不足 X 个：X 降到实际数量，按降后的 X 付代价（降到 0 则不发动）
+            if not targets:
+                sheet.forbid("没有目标")
+                self.emit("  无效：没有目标（X 降到 0，不发动、不支付、不占出手）。")
+                return False
+            self.emit(
+                f"  降 X：目标只有 {len(targets)} 个，X 由 {x} 降到 {len(targets)}，"
+                "按降后的 X 付代价。"
+            )
+            sheet.x = len(targets)
+            x = sheet.x
+        elif len(targets) < need:
             sheet.forbid("目标不合规")
             self.emit(f"  无效：目标不合规（需要 {need} 个互不重复的目标，实给 {len(targets)} 个）。")
             return False
@@ -683,8 +703,8 @@ class Game:
                 what=f"{label} 伤害{effect.amount}",
             )
             self.emit(
-                f"  执行：{target.name} 失去 {effect.amount} → 命 {before}→{target.hp}"
-                f"（来源：{who}）"
+                f"  执行：{target.name} 受到 {effect.amount} 点伤害"
+                f"（来源：{who}），命 {before}→{target.hp}"
             )
             return
         before = target.hp
@@ -694,7 +714,8 @@ class Game:
         )
         applied = target.hp - before
         self.emit(
-            f"  执行：{target.name} 生命 {before}→{target.hp}（实际 +{applied}；来源：{who}）"
+            f"  执行：{target.name} 回复 {effect.amount} 点（来源：{who}），"
+            f"命 {before}→{target.hp}（实际 +{applied}）"
         )
         clawback = effect.payload.get("clawback")
         if isinstance(clawback, bool):
@@ -715,21 +736,30 @@ class Game:
         spec = self.registry.abilities.get(key)
         return spec.name if spec else key
 
-    def _check_deaths(self) -> None:
-        """命零与离场都是事件：先退出在场，再让数据里挂在命零上的触发算。"""
-        guard = 0
-        while True:
-            dying = [c for c in self.characters if c.hp <= 0 and c.alive]
-            if not dying:
-                return
-            guard += 1
-            if guard > 32:
-                raise RuntimeError("命零触发的链条停不下来：检查数据里的 listen")
-            for char in dying:
-                self.basic.set_cell(char, "alive", False, who="世界", what="命零")
-                self.emit(f"  触发：{char.name} 命零，退出在场")
-                self.open_event("hp.zero", subject=char, label=f"{char.name} 命零")
-                self.open_event("leave", subject=char, label=f"{char.name} 离场")
+    def clear_zero(self, char: Character) -> None:
+        """回到非归零状态（被回复、血限被抬回），下一回再归零才是新的一次。"""
+        self._zeroed.discard(char.uid)
+
+    def on_zeroed(self, char: Character, reason: str) -> None:
+        """归零那一刻：生命或血限刚变成 0（“归零时／即将归零／致死”都在此刻触发）。"""
+        if self._event_depth >= EVENT_MAX_DEPTH:
+            return
+        if char.uid in self._zeroed:
+            return                                   # 同一时刻只算一次（生命与血限一起到 0）
+        self._zeroed.add(char.uid)
+        self.emit(f"  触发：{char.name} 归零（{reason}）")
+        self.open_event("zero", subject=char, label=f"{char.name} 归零（{reason}）")
+
+    def judge_deaths(self) -> None:
+        """命零判定：归零的角色到下回合开始仍为 0，才死亡（回始第一步）。"""
+        zeroed = [c for c in self.characters if c.alive and c.is_zeroed]
+        if zeroed:
+            self.emit(f"【第{self.round_no}回合·回始】先判命零：")
+        for char in zeroed:
+            self.basic.set_cell(char, "alive", False, who="世界", what="命零")
+            self.emit(f"  触发：{char.name} 到回始仍为 0，命零")
+            self.open_event("hp.zero", subject=char, label=f"{char.name} 命零")
+            self.open_event("leave", subject=char, label=f"{char.name} 离场")
 
     # ---- 结束一段持续 --------------------------------------------------
     def end_status(self, status: Status, *, reason: str = "到期") -> None:

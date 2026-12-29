@@ -164,8 +164,14 @@ class BasicActions:
 
     def change_hp(self, char: Character, delta: int, *, who: str, what: str,
                   restorable: bool = True) -> None:
+        """改当前生命：封顶在上限、不低过 0；掉血先吃临时加值；到 0 就是归零。"""
         before = char.hp
-        after = max(0, before + delta)
+        if delta >= 0:
+            after = before + delta
+            if not self.hp_cap_exempt(char):
+                after = min(after, char.blood_limit)
+        else:
+            after = max(0, before + delta)
         if before == after:
             return None
         self._emit(
@@ -179,7 +185,57 @@ class BasicActions:
             restore=lambda: char.cells["hp"].set(before),
             restorable=restorable,
         )
-        # 命零不在格子上直接判死：交给 Game._check_deaths 开事件单（命零／离场都是触发点）。
+        if after < before:
+            self.consume_temp_boost(char, before - after, who=who, what=what)
+        if after > 0:
+            self.game.clear_zero(char)
+        if before > 0 and after == 0:
+            # 归零：此刻触发（命零要等到下回合开始再判）
+            self.game.on_zeroed(char, "生命")
+
+    def hp_cap_exempt(self, char: Character) -> bool:
+        """上限封顶的豁免：数据里给状态写 values 之外的 payload.exempt_cap。"""
+        return any(
+            status.payload.get("exempt_cap") == "hp"
+            for status in char.statuses
+            if not status.suspended
+        )
+
+    def consume_temp_boost(self, char: Character, loss: int, *, who: str, what: str) -> None:
+        """“只加当前值”的临时效果（数据里用 clawback 记的那种）最先被消耗。"""
+        left = loss
+        for status in list(char.statuses):
+            if left <= 0:
+                return
+            boost = status.values.get("clawback", 0)
+            if boost <= 0:
+                continue
+            used = min(boost, left)
+            self.set_status_value(
+                char, status, "clawback", boost - used,
+                who=who, what=f"{what}：临时加值先抵掉 {used}",
+            )
+            left -= used
+
+    def set_panel(self, char: Character, field: str, value: int, *,
+                  who: str, what: str) -> None:
+        """改上限（血限／法限）：当前值同步增减，降到 0 就归零。"""
+        if field not in {"blood_limit", "mana_limit"}:
+            raise ValueError(f"不是上限：{field}")
+        before = char.get(field)
+        after = max(0, value)
+        if after == before:
+            return None
+        self.set_cell(char, field, after, who=who, what=what)
+        delta = after - before
+        if field == "blood_limit":
+            self.change_hp(char, delta, who=who, what=f"{what}（当前生命同步）")
+            if after == 0:
+                self.game.on_zeroed(char, "血限")
+        else:
+            current = char.mana
+            target = max(0, min(current + delta, after))
+            self.set_cell(char, "mana", target, who=who, what=f"{what}（当前法力同步）")
 
     # ---- 状态 ----------------------------------------------------------
     def add_status(self, char: Character, *, kind: str, source_key: str | None,

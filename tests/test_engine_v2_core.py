@@ -215,6 +215,7 @@ def test_resonance_keeps_x_and_target_and_costs_action_and_durability():
             return ("反转", "再生")
         return None
 
+    game.basic.change_hp(b, -10, who="测试", what="先掉血，好看出回复")
     game.set_resonance_policy(policy)
     game.open_turn(a)
     sheet = game.use_ability(a, "dmg_square", 2, [b])
@@ -225,7 +226,7 @@ def test_resonance_keeps_x_and_target_and_costs_action_and_durability():
     assert sheet.x == 2 and sheet.targets == [b]
     assert [r.durability for r in b.relics if r.key == "resonance_core"][0] == started_core - 1
     assert b.actions == 0
-    assert b.hp == 24, "改成再生后 X 与目标不变：给同一个目标回 4"
+    assert b.hp == 14, "改成再生后 X 与目标不变：给同一个目标回 4（10→14）"
 
 
 def test_resonance_requires_an_existing_edge():
@@ -358,10 +359,12 @@ def test_new_ability_by_data_only_works_with_groups_and_resonance():
     a, b, c = game.characters
     game.basic.grant_ability(a, spec.key, "acquired", who="世界", what="现场写入")
 
+    game.basic.change_hp(b, -5, who="测试", what="先掉血，好看出回复")
+    game.basic.change_hp(c, -5, who="测试", what="先掉血，好看出回复")
     game.begin_round()
     act(game, a, "spread_group", 2, [b, c])
     act(game, a, spec.key, 2, [b])
-    assert (b.hp, c.hp) == (21, 21), "新道纹照样被平分（2 点回复各 1）"
+    assert (b.hp, c.hp) == (16, 16), "新道纹照样被平分（2 点回复各 1）"
 
     def policy(responder, sheet, options):
         if responder is c and ("转换", spec.name) in options:

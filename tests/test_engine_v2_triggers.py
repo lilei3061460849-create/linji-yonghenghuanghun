@@ -156,7 +156,7 @@ def test_death_trigger_fires_once_and_spares_its_owner():
     game.begin_round()
     act(game, a, "trial_death_burst", 2, [a])
     game.basic.change_hp(a, -20, who="世界", what="打到命零")
-    game._check_deaths()
+    game.judge_deaths()
     assert not a.alive and a.hp == 0
     assert b.hp == 18 and c.hp == 18, "命零时触发：其他角色各掉 2"
     assert len(event_sheets(game, "hp.zero")) == 1, "同一次命零只触发一次"
@@ -238,7 +238,7 @@ def test_round_begin_and_leave_triggers_are_available():
     game.begin_round()
     assert a.hp == hp_a + 1, "回始要能挂触发"
     game.basic.change_hp(a, -a.hp, who="世界", what="打到命零")
-    game._check_deaths()
+    game.judge_deaths()
     assert b.hp == hp_b - 1, "离场要能挂触发"
 
 

@@ -88,6 +88,19 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
             game.emit(f"  结算：{target.name} 命 {target.hp}")
         return
 
+    if kind == "add_panel":
+        target = (ctx.get("targets") or (sheet.targets if sheet is not None else []))[0]
+        field = op.get("field")
+        if field not in {"blood_limit", "mana_limit"}:
+            raise ValueError(f"add_panel 改的不是上限：{field}")
+        delta = resolve_amount(op.get("amount"), game, sheet, ctx)
+        game.basic.set_panel(
+            target, field, target.get(field) + delta,
+            who=who, what=f"{op.get('note', '改上限')} {delta:+d}",
+        )
+        game.emit(f"  结算：{target.name} {field} {target.get(field)}")
+        return
+
     if kind == "add_status":
         targets = ctx.get("targets") or (sheet.targets if sheet is not None else [])
         remains = resolve_remains(op.get("remains"), x)

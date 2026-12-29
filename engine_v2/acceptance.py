@@ -378,7 +378,7 @@ def demo_enemy_turn_end(game: Game) -> Game:
 
 
 def demo_hp_zero(game: Game) -> Game:
-    section("验收十二（第二轮·时机）：命零时触发")
+    section("验收十二（第二轮·时机）：命零时触发（归零后到回始才死）")
     install_triggers(game)
     a3, b2, b3 = game.find("阿丙"), game.find("伯二"), game.find("伯三")
     game.basic.grant_ability(a3, "trial_death_burst", "acquired", who="世界", what="试验能力")
@@ -386,8 +386,12 @@ def demo_hp_zero(game: Game) -> Game:
     act(game, a3, "trial_death_burst", 3, [a3])
     game.basic.change_hp(a3, -(a3.hp - 4), who="世界", what="演示前先削血")
     hp = (b2.hp, b3.hp)
-    act(game, game.find("伯一"), "dmg_square", 2, [a3])   # 4 点：阿丙命零
-    print(f"\n→ 阿丙命零：其他角色各失去 3 —— 伯二 {hp[0]}→{b2.hp}、伯三 {hp[1]}→{b3.hp}")
+    act(game, game.find("伯一"), "dmg_square", 2, [a3])   # 4 点：阿丙归零
+    print(f"\n→ 阿丙归零（命 {a3.hp}，还活着）：命零类触发此刻不结算，伯二 {b2.hp}、伯三 {b3.hp}")
+    assert a3.alive and a3.hp == 0 and (b2.hp, b3.hp) == hp
+    game.end_round()
+    game.begin_round()                                    # 回始：先判命零
+    print(f"→ 下回合回始判命零：阿丙死了，余响这时才炸 —— 伯二 {hp[0]}→{b2.hp}、伯三 {hp[1]}→{b3.hp}")
     assert not a3.alive and (hp[0] - b2.hp, hp[1] - b3.hp) == (3, 3)
     return game
 
@@ -475,6 +479,139 @@ def demo_sheets_are_events(*games: Game) -> None:
         print(f"  - {event}")
 
 
+# ---------------------------------------------------------------- 第三轮
+def zero_out(game: Game, char: Character, keep: int = 4) -> None:
+    """演示用：先把血削到 keep，再由攻击打到 0。"""
+    if char.hp > keep:
+        game.basic.change_hp(char, -(char.hp - keep), who="世界", what="演示前先削血")
+
+
+def demo_zero_then_counter(game: Game) -> Game:
+    section("验收十七（第三轮·归零）：打到 0 → 本回合还能还手 → 队友回血救回")
+    install_triggers(game)
+    a1, a3, b1 = game.find("阿甲"), game.find("阿丙"), game.find("伯一")
+    game.basic.grant_ability(a1, "heal_square", "acquired", who="世界", what="演示授予")
+    game.begin_round()
+    zero_out(game, a3, keep=4)
+    act(game, b1, "dmg_square", 2, [a3])          # 4 点：阿丙 归零
+    print(f"\n→ 阿丙归零：命 {a3.hp}，但还活着（归零不是当场死亡）")
+    assert a3.alive and a3.hp == 0
+    print(f"→ 归零者仍在排队里：{a3.name} 在 {[c.name for c in game.order]}")
+    hp_b1 = b1.hp
+    act(game, a3, "dmg_square", 1, [b1])          # 归零者还手
+    print(f"→ 阿丙还手 1 点：伯一 {hp_b1}→{b1.hp}（归零者仍能行动、仍能被选为目标）")
+    act(game, a1, "heal_square", 2, [a3])         # 队友回血
+    print(f"→ 队友回血 4 点：阿丙 {a3.hp}/40")
+    assert a3.hp == 4
+    game.end_round()
+    game.begin_round()
+    print(f"→ 下回合回始：阿丙还活着？{a3.alive}（救回来了就不判命零）")
+    assert a3.alive
+    return game
+
+
+def demo_zero_trigger(game: Game) -> Game:
+    section("验收十八（第三轮·归零那一刻）：归零时／即将归零／致死 的触发在此刻结算")
+    install_triggers(game)
+    a3, b1 = game.find("阿丙"), game.find("伯一")
+    game.basic.grant_ability(a3, "trial_border_heal", "acquired", who="世界", what="试验能力")
+    game.begin_round()
+    act(game, a3, "trial_border_heal", 3, [a3])
+    zero_out(game, a3, keep=4)
+    act(game, b1, "dmg_square", 2, [a3])          # 4 点 → 归零 → 续命当场回 3
+    print(f"\n→ 阿丙归零 → 续命立刻回 3：命 {a3.hp}，不算归零状态了")
+    assert a3.hp == 3
+    game.end_round()
+    game.begin_round()
+    print(f"→ 下回合回始：还活着？{a3.alive}")
+    assert a3.alive
+    return game
+
+
+def demo_zero_to_death(game: Game) -> Game:
+    section("验收十九（第三轮·命零）：打到 0 → 无人救 → 下回合回始死亡")
+    install_triggers(game)
+    a3, b1 = game.find("阿丙"), game.find("伯一")
+    game.basic.grant_ability(a3, "trial_death_burst", "acquired", who="世界", what="试验能力")
+    game.begin_round()
+    act(game, a3, "trial_death_burst", 3, [a3])
+    zero_out(game, a3, keep=4)
+    act(game, b1, "dmg_square", 2, [a3])
+    print(f"\n→ 阿丙归零（命 0），本回合仍在场：{a3.alive}")
+    game.end_round()
+    hp = {c.name: c.hp for c in game.characters}
+    game.begin_round()
+    print(f"→ 下回合回始：阿丙 alive={a3.alive}，余响在这一刻才结算：")
+    for name in ("伯一", "伯二", "伯三", "阿甲", "阿乙"):
+        char = game.find(name)
+        print(f"    {name} {hp[name]}→{char.hp}")
+    assert not a3.alive
+    return game
+
+
+def demo_blood_limit_zero(game: Game) -> Game:
+    section("验收二十（第三轮·血限归零）：血限归零走同一套流程")
+    install_triggers(game)
+    a3 = game.find("阿丙")
+    game.basic.grant_ability(a3, "trial_wither", "acquired", who="世界", what="试验能力")
+    game.basic.grant_ability(a3, "trial_death_burst", "acquired", who="世界", what="试验能力")
+    game.begin_round()
+    act(game, a3, "trial_death_burst", 2, [a3])
+    act(game, a3, "trial_wither", 40, [a3])       # 血限 40 → 0，当前生命同步到 0
+    print(f"\n→ 血限被削到 {a3.blood_limit}，当前生命同步到 {a3.hp}：alive={a3.alive}")
+    assert a3.blood_limit == 0 and a3.hp == 0 and a3.alive
+    game.open_turn(a3)
+    act(game, a3, "dmg_square", 1, [game.find("伯一")])
+    print("→ 归零者仍然行动、仍然能被选中（血限归零也一样）")
+    game.end_round()
+    game.begin_round()
+    print(f"→ 下回合回始：血限仍为 {a3.blood_limit} → alive={a3.alive}")
+    assert not a3.alive
+    return game
+
+
+def demo_rewind_zero_and_death() -> None:
+    section("验收二十一（第三轮）：倒回能撤销归零与命零")
+    game = build()
+    install_triggers(game)
+    a3, b1 = game.find("阿丙"), game.find("伯一")
+    zero_out(game, a3, keep=4)
+    game.begin_round()
+    act(game, b1, "dmg_square", 2, [a3])
+    print(f"\n① 阿丙归零：命 {a3.hp}")
+    game.rewind_to_round_start()
+    print(f"   倒回后：命 {a3.hp}（归零被撤销）")
+    assert a3.hp == 4
+
+    game2 = build()
+    a3b, b1b = game2.find("阿丙"), game2.find("伯一")
+    zero_out(game2, a3b, keep=4)
+    game2.begin_round()
+    act(game2, b1b, "dmg_square", 2, [a3b])
+    game2.end_round()
+    game2.begin_round()
+    print(f"② 下回合回始判命零：alive={a3b.alive}、命 {a3b.hp}")
+    assert not a3b.alive
+    game2.rewind_to_round_start()
+    print(f"   倒回后：alive={a3b.alive}、命 {a3b.hp}（命零被撤销，回到判命零之前）")
+    assert a3b.alive
+
+
+def demo_rule_table() -> None:
+    section("验收二十二（第三轮）：规则正文逐条对照（完整表见 engine_v2/对照表-规则正文.md）")
+    path = Path(__file__).resolve().parent / "对照表-规则正文.md"
+    rows = [line for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("| ")]
+    counts: dict[str, int] = {}
+    for line in rows:
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if len(cells) < 4 or cells[3] == "结论" or set(cells[3]) <= {"-", ":"}:
+            continue
+        counts[cells[3]] = counts.get(cells[3], 0) + 1
+    for status, count in sorted(counts.items()):
+        print(f"  {status}：{count} 条")
+    print(f"  合计 {sum(counts.values())} 条")
+
+
 def single_use_code(game: Game) -> list[tuple[str, str]]:
     return [
         ("effects.py · disable_abilities",
@@ -532,6 +669,18 @@ def main() -> None:
     demo_trigger_split_and_block()
     demo_rewind_triggers()
     demo_sheets_are_events(*round2)
+
+    # ---------------- 第三轮：归零与命零 ----------------
+    print()
+    print("#" * 78)
+    print("# 返工第三轮（2026-12-29）：归零与命零按《规则正文·生死》重做")
+    print("#" * 78)
+    demo_zero_then_counter(build())
+    demo_zero_trigger(build())
+    demo_zero_to_death(build())
+    demo_blood_limit_zero(build())
+    demo_rewind_zero_and_death()
+    demo_rule_table()
 
     section("附：第一场（3 对 3）的账本尾 10 笔（每笔都记改前的值）")
     for change in game.ledger.changes[-10:]:

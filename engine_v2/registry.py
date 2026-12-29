@@ -30,6 +30,7 @@ PRIMITIVE_OPS = frozenset(
         "swap_innate_relic",
         "revert_race",
         "restore_innate_relic",
+        "add_panel",
     }
 )
 # 监听器能听的事件：数据里写字符串，引擎不认识就报错。
@@ -40,8 +41,8 @@ EVENTS = frozenset(
         "sheet.open", "cost.before", "sheet.before", "effect.before", "effect.after", "sheet.after",
         # 回合与行动
         "round.begin", "round.end", "turn.begin", "turn.end", "enemy.turn.end",
-        # 在场
-        "enter", "leave", "hp.zero",
+        # 在场与生死
+        "enter", "leave", "zero", "hp.zero",
         # 持续层
         "status.gain", "status.expire",
     }
