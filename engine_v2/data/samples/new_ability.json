@@ -10,18 +10,32 @@
       {
         "resource": "mana",
         "expr": "X"
+      },
+      {
+        "resource": "action",
+        "expr": "1"
       }
     ],
     "target": {
       "mode": "explicit",
       "count": 1
     },
-    "duration": "inf",
+    "duration": null,
     "ops": [
       {
         "op": "gain_hp",
         "amount": "X",
-        "clawback": true
+        "clawback": {
+          "kind": "生命加成",
+          "on_expire": [
+            {
+              "op": "lose_hp",
+              "amount": {
+                "ref": "status.values.clawback"
+              }
+            }
+          ]
+        }
       }
     ],
     "extra_edges": [
@@ -30,10 +44,6 @@
         "from": "再生",
         "to": "共鸣"
       }
-    ],
-    "tags": [
-      "heal",
-      "duration"
     ]
   }
 }

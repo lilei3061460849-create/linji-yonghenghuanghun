@@ -117,6 +117,13 @@ class Status:
     remains: int | None
     payload: dict[str, Any] = field(default_factory=dict)
     suspended: bool = False
+    # 数值格子（如吸收量）。改动一样要走基本动作。
+    values: dict[str, int] = field(default_factory=dict)
+    # 这条状态挂的监听器（数据里写的 listen），以及到期时要跑的动作。
+    listeners: tuple[dict[str, Any], ...] = ()
+    on_expire: tuple[dict[str, Any], ...] = ()
+    # 最近一次因“行动完毕”递减的回合号；进账本，倒回会一起还原。
+    last_tick_round: int | None = None
 
     def label(self) -> str:
         span = "∞" if self.remains is None else str(self.remains)

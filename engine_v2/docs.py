@@ -80,11 +80,11 @@ def load_relic_entries(path: Path = RELIC_INDEX) -> dict[str, DocEntry]:
     return entries
 
 
-_EDGE_KEYS = ("反转", "转换", "曲解")
-
-
 def load_resonance_edges(path: Path = RULES_TEXT) -> dict[str, tuple[tuple[str, str], ...]]:
-    """从《规则正文·残韵作用》读自由链边集。边是无向的。"""
+    """从《规则正文·残韵作用》读自由链边集。
+
+    类型名由文档自己给出（每行形如「某类：A⇄B、C⇄D」），引擎不写死类型名。
+    """
     lines = path.read_text(encoding="utf-8").splitlines()
     start = None
     for i, line in enumerate(lines):
@@ -93,21 +93,24 @@ def load_resonance_edges(path: Path = RULES_TEXT) -> dict[str, tuple[tuple[str, 
             break
     if start is None:
         raise RuntimeError("规则正文里找不到自由链边集")
-    edges: dict[str, list[tuple[str, str]]] = {key: [] for key in _EDGE_KEYS}
+    edges: dict[str, list[tuple[str, str]]] = {}
+    pattern = re.compile(r"^([^：\s]{1,6})：(.+)$")
     for line in lines[start: start + 40]:
         stripped = line.strip()
-        for key in _EDGE_KEYS:
-            prefix = f"{key}："
-            if not stripped.startswith(prefix):
+        match = pattern.match(stripped)
+        if not match:
+            continue
+        kind, body = match.group(1), match.group(2)
+        if "⇄" not in body:
+            continue
+        bucket = edges.setdefault(kind, [])
+        for chunk in re.split(r"[、；]", body):
+            chunk = chunk.strip().strip("。")
+            if "⇄" not in chunk:
                 continue
-            body = stripped[len(prefix):]
-            for chunk in re.split(r"[、；]", body):
-                chunk = chunk.strip().strip("。")
-                if "⇄" not in chunk:
-                    continue
-                left, right = (part.strip() for part in chunk.split("⇄", 1))
-                if left and right and (left, right) not in edges[key]:
-                    edges[key].append((left, right))
+            left, right = (part.strip() for part in chunk.split("⇄", 1))
+            if left and right and (left, right) not in bucket:
+                bucket.append((left, right))
     return {key: tuple(value) for key, value in edges.items()}
 
 

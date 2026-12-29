@@ -185,7 +185,10 @@ class BasicActions:
     # ---- 状态 ----------------------------------------------------------
     def add_status(self, char: Character, *, kind: str, source_key: str | None,
                    remains: int | None, payload: dict[str, Any] | None = None,
-                   who: str, what: str) -> Status:
+                   who: str, what: str,
+                   values: dict[str, int] | None = None,
+                   listeners: tuple[dict[str, Any], ...] = (),
+                   on_expire: tuple[dict[str, Any], ...] = ()) -> Status:
         status = Status(
             sid=self.game.next_status_id(),
             kind=kind,
@@ -193,6 +196,9 @@ class BasicActions:
             owner_uid=char.uid,
             remains=remains,
             payload=dict(payload or {}),
+            values=dict(values or {}),
+            listeners=tuple(listeners),
+            on_expire=tuple(on_expire),
         )
         self._emit(
             who=who,
@@ -233,6 +239,41 @@ class BasicActions:
             restore=lambda: (dst.statuses.remove(status), src.statuses.insert(src_index, status)),
         )
         status.owner_uid = dst.uid
+
+    def set_status_value(self, char: Character, status: Status, name: str, value: int,
+                         *, who: str, what: str) -> None:
+        before = status.values.get(name, 0)
+        if before == value:
+            return None
+        return self._emit(
+            who=who,
+            what=what,
+            target=char.name,
+            field_name=f"status.values.{name}",
+            before=before,
+            after=value,
+            mutate=lambda: status.values.__setitem__(name, value),
+            restore=lambda: status.values.__setitem__(name, before),
+        )
+
+    def pay_relic(self, char: Character, relic: RelicInstance, amount: int, *, who: str,
+                  what: str) -> None:
+        """扣遗物耐久：代价，倒回不退。"""
+        before = relic.durability
+        after = (before or 0) - amount
+        if after < 0:
+            raise ValueError(f"{char.name} 的遗物耐久不足 {amount}")
+        return self._emit(
+            who=who,
+            what=what,
+            target=char.name,
+            field_name="relic.durability",
+            before=before,
+            after=after,
+            mutate=lambda: setattr(relic, "durability", after),
+            restore=lambda: setattr(relic, "durability", before),
+            restorable=False,
+        )
 
     def set_status_field(self, char: Character, status: Status, field_name: str, value: Any,
                          *, who: str, what: str) -> None:

@@ -1,49 +1,33 @@
-"""引擎小样：结算单 + 账本 + 排队 + 持续层。
+"""引擎小样：结算单 + 账本 + 排队 + 持续层 + 通用触发机制。
 
-结构（对应本单第一节）：
-- 角色只是格子（见 `model.py`），没有主角。
-- 能力只是数据（见 `registry.py`），引擎代码不写任何名字。
-- 每件事先开结算单：谁、对谁、用什么、多少 → 付代价 → 插手 → 执行 → 记账 → 触发。
-- 账本记改前的值；所有改动走基本动作（见 `basic.py`）。
+结构：
+- 角色只是格子（`model.py`），没有主角。
+- 能力只是数据（`registry.py` + `data/*.json`），引擎代码不写任何名字。
+- 每件事先开单：谁、对谁、用什么、多少 → 付代价 → 插手 → 执行 → 记账 → 触发。
+- 插手不写死在引擎里：数据在事件点（`sheet.open` / `cost.before` / `sheet.before` /
+  `effect.before` / `effect.after` / `sheet.after`）上挂监听器（`events.py`）。
+- 账本记改前的值；所有改动走基本动作（`basic.py`）。
 """
 from __future__ import annotations
 
 import random
-from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
+from engine_v2 import effects as op_runner
 from engine_v2.basic import BasicActions
+from engine_v2.events import EventBus, ceil_share
 from engine_v2.ledger import Ledger
-from engine_v2.model import Character, Status
+from engine_v2.model import Character, RelicInstance, Status
 from engine_v2.registry import AbilitySpec, Registry, eval_expr
+from engine_v2.sheet import CostItem, Effect, Sheet
 
 PHASES = ("开单", "付代价", "插手", "执行", "记账", "触发")
 
 
-@dataclass
-class Sheet:
-    """结算单。"""
-
-    sid: int
-    actor: Character
-    ability: AbilitySpec
-    x: int
-    targets: list[Character]
-    params: dict[str, Any] = field(default_factory=dict)
-    phase: str = "开单"
-    resonance: tuple[str, str] | None = None      # （残韵类型, 插手者名）
-    original_ability: AbilitySpec | None = None
-    paid: dict[str, int] = field(default_factory=dict)
-    notes: list[str] = field(default_factory=list)
-    valid: bool = True
-
-    def head(self) -> str:
-        names = "、".join(t.name for t in self.targets) or "—"
-        return f"结算单#{self.sid}：{self.actor.name} → {names} 用【{self.ability.name}】X={self.x}"
-
-
 class Game:
     """一场对局。"""
+
+    page_limit = 10
 
     def __init__(
         self,
@@ -58,20 +42,23 @@ class Game:
         self.rng = random.Random(seed)
         self.ledger = Ledger()
         self.basic = BasicActions(self)
+        self.bus = EventBus(self)
         self.round_no = 0
         self.order: list[Character] = []
         self.sheets: list[Sheet] = []
         self.log: list[str] = []
         self.echo = echo
-        self.resonance_policy: Callable[..., Any] | None = None
+        self.policy: Callable[..., Any] | None = None
+        self.turn_owner: Character | None = None
         self._status_seq = 0
         self._group_seq = 0
         self._sheet_seq = 0
+        self._effect_seq = 0
+        self._cost_seq = 0
         self._tie_orders: dict[tuple[int, int, int], list[str]] = {}
         self._round_checkpoint: tuple[int, int] = self.ledger.checkpoint()
-        self._turn_owner: Character | None = None
 
-    # ---- 日志 ----------------------------------------------------------
+    # ---- 日志与编号 ----------------------------------------------------
     def emit(self, text: str) -> None:
         self.log.append(text)
         if self.echo is not None:
@@ -88,6 +75,14 @@ class Game:
     def next_sheet_id(self) -> int:
         self._sheet_seq += 1
         return self._sheet_seq
+
+    def next_effect_id(self) -> int:
+        self._effect_seq += 1
+        return self._effect_seq
+
+    def next_cost_id(self) -> int:
+        self._cost_seq += 1
+        return self._cost_seq
 
     # ---- 排队 ----------------------------------------------------------
     @staticmethod
@@ -123,18 +118,19 @@ class Game:
         return order
 
     def queue_position(self, char: Character) -> int:
-        if char in self.order:
-            return self.order.index(char)
-        return len(self.order)
+        return self.order.index(char) if char in self.order else len(self.order)
 
     # ---- 回合 ----------------------------------------------------------
     def begin_round(self) -> None:
         self.round_no += 1
         self._round_checkpoint = self.ledger.checkpoint()
         self.order = self.compute_order(first_round=self.round_no == 1)
-        self.emit(f"【第{self.round_no}回合·回始】排队顺序：" + " → ".join(
-            f"{c.name}(法限{c.mana_limit}/血限{c.blood_limit}/命{c.hp})" for c in self.order
-        ))
+        self.emit(
+            f"【第{self.round_no}回合·回始】排队顺序："
+            + " → ".join(
+                f"{c.name}(法限{c.mana_limit}/血限{c.blood_limit}/命{c.hp})" for c in self.order
+            )
+        )
         for char in self.order:
             self.basic.gain_action(char, 1, what="回始获得出手1")
         self.emit("【回始】各自获得 1 次出手：" + "，".join(
@@ -142,11 +138,11 @@ class Game:
         ))
 
     def open_turn(self, actor: Character) -> None:
-        self._turn_owner = actor
+        self.turn_owner = actor
         self.emit(f"【{actor.name}·行动】{actor.sheet_line()}")
 
     def close_turn(self, actor: Character) -> None:
-        self._turn_owner = None
+        self.turn_owner = None
         self.emit(f"【{actor.name}·行动完毕】该角色的“持续X”减 1（本回合一次）")
         self._tick_durations(actor)
 
@@ -154,14 +150,17 @@ class Game:
         for status in list(actor.statuses):
             if status.remains is None:
                 continue
-            if status.payload.get("ticked_round") == self.round_no:
+            if status.last_tick_round == self.round_no:
                 continue
             left = status.remains - 1
             self.basic.set_status_field(
                 actor, status, "remains", left, who="世界",
                 what=f"行动完毕递减（{status.label()}）",
             )
-            status.payload["ticked_round"] = self.round_no
+            self.basic.set_status_field(
+                actor, status, "last_tick_round", self.round_no, who="世界",
+                what="记下本回合已减过（进账本，倒回一起还原）",
+            )
             self.emit(f"  持续递减：{status.label()}")
             if left <= 0:
                 self.end_status(status, reason="到期")
@@ -189,11 +188,78 @@ class Game:
 
     def _affordable(self, actor: Character, spec: AbilitySpec, x: int) -> bool:
         for cost in spec.costs:
+            if cost.resource in {"action", "relic"}:
+                continue
             if cost.amount(x) > actor.get(cost.resource):
                 return False
         return True
 
-    # ---- 结算单主流程 --------------------------------------------------
+    # ---- 辅助 ----------------------------------------------------------
+    def find(self, name: str) -> Character:
+        for char in self.characters:
+            if char.name == name:
+                return char
+        raise KeyError(name)
+
+    def roster(self) -> str:
+        return " ｜ ".join(c.sheet_line() for c in self.characters)
+
+    def group_members(self, gid: int | None) -> list[Character]:
+        if gid is None:
+            return []
+        return [
+            c for c in self.characters
+            if not c.is_dead and any(ref.gid == gid for ref in c.groups)
+        ]
+
+    def innate_relic(self, char: Character) -> RelicInstance | None:
+        for relic in char.relics:
+            if relic.displaced:
+                continue
+            if "innate_race_relic" in self.registry.relic(relic.key).traits:
+                return relic
+        return None
+
+    def relic_with_trait(self, char: Character, trait: str | None) -> RelicInstance | None:
+        for relic in char.relics:
+            if not relic.usable:
+                continue
+            if trait and trait in self.registry.relic(relic.key).traits:
+                return relic
+        return None
+
+    def acquired_count(self, char: Character) -> int:
+        return len([a for a in char.abilities if a.origin != "innate"])
+
+    # ---- 插手选择 ------------------------------------------------------
+    def set_policy(self, policy: Callable[..., Any] | None) -> None:
+        self.policy = policy
+
+    def set_resonance_policy(self, policy: Callable[..., Any] | None) -> None:
+        """兼容旧调用名：插手策略统一走 `policy`。"""
+        self.policy = policy
+
+    def choice_options(self, listener: Any, sheet: Sheet) -> list[tuple[str, str]]:
+        """插手者能选什么，由数据里的 `choose` 决定（引擎只认几种选法）。"""
+        choose = listener.choose or {}
+        kind = choose.get("type")
+        if kind != "edges":
+            return []
+        types = choose.get("types") or list(self.registry.resonance_types)
+        exclude_held = bool(choose.get("exclude_held", True))
+        options: list[tuple[str, str]] = []
+        edges = self.registry.edges_of(sheet.ability.name)
+        for edge_kind in types:
+            for name in sorted(edges.get(edge_kind, set())):
+                if name not in self.registry.abilities_by_name:
+                    continue
+                spec = self.registry.spec_for_name(name)
+                if exclude_held and listener.owner.has_ability(spec.key):
+                    continue
+                options.append((edge_kind, name))
+        return options
+
+    # ---- 结算单 --------------------------------------------------------
     def use_ability(
         self,
         actor: Character,
@@ -208,444 +274,304 @@ class Game:
             if key_or_name in self.registry.abilities
             else self.registry.spec_for_name(key_or_name)
         )
-        targets = list(targets or [])
         sheet = Sheet(
             sid=self.next_sheet_id(),
             actor=actor,
             ability=spec,
             x=x,
-            targets=targets,
+            targets=list(targets or []),
             params=dict(params or {}),
         )
         self.sheets.append(sheet)
-        self.emit(f"  结算单#{sheet.sid} 开单：{actor.name} 用【{spec.name}】X={x}"
-                  f" → {'、'.join(t.name for t in targets) or '—'}")
+        self.emit(
+            f"  结算单#{sheet.sid} 开单：{actor.name} 用【{spec.name}】X={x}"
+            f" → {sheet.target_names()}"
+        )
+        if not self._static_validate(sheet):
+            return sheet
+        self.bus.fire("sheet.open", sheet)
+        if not sheet.valid:
+            return self._void(sheet)
+        self.phase_cost(sheet)
+        if not sheet.valid:
+            return self._void(sheet)
+        sheet.phase = "插手"
+        self.bus.fire("sheet.before", sheet)
+        if not sheet.valid:
+            return self._void(sheet)
+        sheet.phase = "执行"
+        self._execute(sheet)
+        if not sheet.valid:
+            return self._void(sheet)
+        sheet.phase = "触发"
+        self.bus.fire("sheet.after", sheet)
+        self._check_deaths()
+        self.emit(f"  记账：结算单#{sheet.sid} 完成（账本共 {len(self.ledger.changes)} 笔改动）")
+        return sheet
+
+    def _void(self, sheet: Sheet) -> Sheet:
+        self.emit(f"  记账：结算单#{sheet.sid} 作废（{sheet.forbid_reason or '无效'}）")
+        return sheet
+
+    def _static_validate(self, sheet: Sheet) -> bool:
+        actor, spec, targets, x = sheet.actor, sheet.ability, sheet.targets, sheet.x
         if x < 1:
-            sheet.valid = False
+            sheet.forbid("X=0：拒绝发动")
             self.emit("  X=0：拒绝发动，不支付代价、不消耗出手、不产生结算。")
-            return sheet
+            return False
         if actor.is_dead:
-            sheet.valid = False
-            self.emit("  无效：发动者不在场。")
-            return sheet
+            sheet.forbid("发动者不在场")
+            return False
         instance = actor.ability(spec.key)
         if instance is None:
-            sheet.valid = False
+            sheet.forbid("没有这张道纹")
             self.emit(f"  无效：{actor.name} 没有这张道纹。")
-            return sheet
+            return False
         if instance.disabled:
-            sheet.valid = False
-            self.emit(f"  无效：【{spec.name}】已被停用（停用类效果），不能生效。")
-            return sheet
+            sheet.forbid("道纹被停用")
+            self.emit(f"  无效：【{spec.name}】已被停用，不能生效。")
+            return False
         if actor.actions < 1:
-            sheet.valid = False
-            self.emit("  无效：没有可用出手。")
-            return sheet
+            sheet.forbid("没有可用出手")
+            return False
         need = spec.target.count_for(x)
         if len(targets) != need or len({t.uid for t in targets}) != len(targets):
-            sheet.valid = False
+            sheet.forbid("目标不合规")
             self.emit(f"  无效：目标不合规（需要 {need} 个互不重复的目标，实给 {len(targets)} 个）。")
-            return sheet
-        if any(t not in self.characters for t in targets):
-            sheet.valid = False
-            self.emit("  无效：目标不合法（不在这一场里）。")
-            return sheet
-        if any(t.is_dead for t in targets):
-            sheet.valid = False
-            self.emit("  无效：目标不合法（已不在场）。")
-            return sheet
+            return False
+        if any(t not in self.characters or t.is_dead for t in targets):
+            sheet.forbid("目标不合法")
+            self.emit("  无效：目标不合法（不在场）。")
+            return False
         if spec.target.mode == "mapped":
             races = sheet.params.get("races") or {}
             if len(races) != need or any(t.name not in races for t in targets):
-                sheet.valid = False
-                self.emit("  无效：每个目标必须写明种族。")
-                return sheet
-
-        if not self._pay_cost(sheet):
-            sheet.valid = False
-            return sheet
-        sheet.phase = "插手"
-        self._resonance_window(sheet)
-        sheet.phase = "执行"
-        self._execute(sheet)
-        sheet.phase = "触发"
-        self._trigger(sheet)
-        return sheet
-
-    # ---- 付代价 --------------------------------------------------------
-    def _shared_cost_members(self, payer: Character) -> list[Character]:
-        gids = {ref.gid for ref in payer.in_group("shared_cost")}
-        if not gids:
-            return [payer]
-        members = [
-            c for c in self.characters
-            if not c.is_dead and any(ref.gid in gids for ref in c.in_group("shared_cost"))
-        ]
-        return members or [payer]
-
-    def _pay_cost(self, sheet: Sheet) -> bool:
-        payer = sheet.actor
-        for cost in sheet.ability.costs:
-            amount = cost.amount(sheet.x)
-            if amount <= 0:
-                continue
-            members = self._shared_cost_members(payer)
-            if len(members) > 1:
-                shares = self._split(amount, members)
-                self.emit(
-                    f"  {self.registry.group_label('shared_cost')}均摊资源代价 {cost.resource}{amount} → "
-                    + "、".join(f"{m.name} 付 {v}" for m, v in shares)
-                    + "（出手不摊）"
-                )
-                for member, share in shares:
-                    if member.get(cost.resource) < share:
-                        self.emit(f"  付不起：{member.name} 的 {cost.resource} 不足 {share}")
-                        return False
-                for member, share in shares:
-                    self.basic.pay(
-                        member, cost.resource, share, who=payer.name,
-                        what=f"{sheet.ability.name} 代价（均摊）",
-                    )
-                sheet.paid[cost.resource] = amount
-            else:
-                if payer.get(cost.resource) < amount:
-                    self.emit(
-                        f"  付不起：{cost.resource} 需要 {amount}，"
-                        f"{payer.name} 只有 {payer.get(cost.resource)}"
-                    )
-                    return False
-                before = payer.get(cost.resource)
-                self.basic.pay(
-                    payer, cost.resource, amount, who=payer.name,
-                    what=f"{sheet.ability.name} 代价",
-                )
-                sheet.paid[cost.resource] = amount
-                self.emit(f"  付代价：{cost.resource} {before}→{payer.get(cost.resource)}")
-        before_actions = payer.actions
-        self.basic.spend_action(payer, who=payer.name, what=f"{sheet.ability.name} 出手")
-        self.emit(f"  付代价：出手 {before_actions}→{payer.actions}")
-        sheet.phase = "付代价完成"
+                sheet.forbid("目标没写明种族")
+                return False
+        for required in spec.requires:
+            value = sheet.params.get(required)
+            if not isinstance(value, Character) or value not in self.characters or value.is_dead:
+                sheet.forbid(f"缺 {required}")
+                self.emit(f"  无效：缺 {required}（目标不合法）。")
+                return False
         return True
 
-    # ---- 残韵插手 ------------------------------------------------------
-    def set_resonance_policy(self, policy: Callable[..., Any] | None) -> None:
-        self.resonance_policy = policy
+    # ---- 付代价 --------------------------------------------------------
+    def spawn_cost(self, sheet: Sheet, *, payer: Character, resource: str, amount: int,
+                   trait: str | None = None) -> CostItem:
+        item = CostItem(
+            cid=self.next_cost_id(), payer=payer, resource=resource,
+            amount=amount, trait=trait,
+        )
+        sheet.costs.append(item)
+        return item
 
-    def resonance_options(self, responder: Character, sheet: Sheet) -> list[tuple[str, str]]:
-        options: list[tuple[str, str]] = []
-        for resonance in ("反转", "转换", "曲解"):
-            for name in self.registry.resonance_targets(resonance, sheet.ability.name):
-                if name not in self.registry.abilities_by_name:
-                    continue
-                if responder.has_ability(self.registry.spec_for_name(name).key):
-                    continue
-                options.append((resonance, name))
-        return options
-
-    def _core_relic(self, char: Character):
-        for relic in char.relics:
-            spec = self.registry.relic(relic.key)
-            if "resonance_core" in spec.traits and relic.durability and relic.durability > 0:
-                return relic
-        return None
-
-    def _resonance_window(self, sheet: Sheet) -> None:
-        if self.resonance_policy is None:
-            return
-        for responder in self.order:
-            if responder is sheet.actor or responder.is_dead:
-                continue
-            core = self._core_relic(responder)
-            if core is None or responder.actions < 1:
-                continue
-            options = self.resonance_options(responder, sheet)
-            if not options:
-                continue
-            choice = self.resonance_policy(responder, sheet, options)
-            if not choice:
-                continue
-            resonance, new_name = choice
-            if (resonance, new_name) not in options:
-                raise ValueError(f"{responder.name} 选的残韵边不存在：{resonance}→{new_name}")
-            new_spec = self.registry.spec_for_name(new_name)
-            durability_before = core.durability
-            self.basic.set_relic_field(
-                responder, core, "durability", core.durability - 1,
-                who=responder.name, what="核心耐久 -1", restorable=False,
+    def phase_cost(self, sheet: Sheet) -> None:
+        for cost in sheet.ability.costs:
+            self.spawn_cost(
+                sheet,
+                payer=sheet.actor,
+                resource=cost.resource,
+                amount=cost.amount(sheet.x),
+                trait=cost.trait,
             )
-            actions_before = responder.actions
-            self.basic.spend_action(responder, who=responder.name, what="残韵插手")
-            sheet.original_ability = sheet.ability
-            sheet.ability = new_spec
-            sheet.resonance = (resonance, responder.name)
-            self.emit(
-                f"  插手（残韵·{resonance}）：{responder.name} 把【"
-                f"{sheet.original_ability.name}】换成【{new_spec.name}】"
-                f"，X={sheet.x} 与目标不变，不另付代价；"
-                f"扣出手 {actions_before}→{responder.actions}、"
-                f"核心耐久 {durability_before}→{core.durability}"
+        index = 0
+        guard = 0
+        while index < len(sheet.costs):
+            guard += 1
+            if guard > 128:
+                raise RuntimeError("代价拆得太多：检查数据里的 split_cost")
+            item = sheet.costs[index]
+            index += 1
+            if item.paid or item.skipped or item.amount <= 0:
+                continue
+            self.bus.fire("cost.before", sheet, {"item": item})
+            if not sheet.valid:
+                return
+            if item.paid or item.skipped:
+                continue
+            if not self._pay_item(sheet, item):
+                sheet.forbid("付不起代价")
+                self.emit(
+                    f"  付不起：{item.payer.name} 的 {item.resource}{item.amount}"
+                )
+                return
+        sheet.phase = "付代价"
+
+    def _pay_item(self, sheet: Sheet, item: CostItem, *, restorable: bool = False) -> bool:
+        payer = item.payer
+        if item.resource == "action":
+            if payer.actions < item.amount:
+                return False
+            for _ in range(item.amount):
+                self.basic.spend_action(payer, who=sheet.actor.name, what="出手")
+            self.emit(f"  付代价：出手 {payer.actions + item.amount}→{payer.actions}")
+            item.paid = True
+            return True
+        if item.resource == "relic":
+            relic = self.relic_with_trait(payer, item.trait)
+            if relic is None or (relic.durability or 0) < item.amount:
+                return False
+            before = relic.durability
+            self.basic.pay_relic(
+                payer, relic, item.amount, who=payer.name,
+                what=f"{self.registry.relic(relic.key).name}耐久 -{item.amount}",
             )
-            self.emit("  残韵本身不再开新的插入窗口。")
-            return
+            self.emit(f"  付代价：{self.registry.relic(relic.key).name}耐久 {before}→{relic.durability}")
+            item.paid = True
+            return True
+        if payer.get(item.resource) < item.amount:
+            return False
+        self.basic.pay(
+            payer, item.resource, item.amount, who=payer.name,
+            what=f"{sheet.ability.name} 代价",
+        )
+        self.emit(f"  付代价：{item.resource} {payer.get(item.resource) + item.amount}→{payer.get(item.resource)}")
+        item.paid = True
+        return True
 
     # ---- 执行 ----------------------------------------------------------
-    def _spread_members(self, char: Character) -> list[Character]:
-        gids = {ref.gid for ref in char.in_group("spread")}
-        if not gids:
-            return [char]
-        members = [
-            c for c in self.characters
-            if not c.is_dead and any(ref.gid in gids for ref in c.in_group("spread"))
-        ]
-        return members or [char]
+    def spawn_effect(self, sheet: Sheet, *, kind: str, target: Character, amount: int,
+                     source: str, payload: dict[str, Any] | None = None) -> Effect:
+        effect = Effect(
+            eid=self.next_effect_id(), kind=kind, target=target, amount=amount,
+            source=source, payload=dict(payload or {}),
+        )
+        sheet.effects.append(effect)
+        return effect
 
-    def _split(self, amount: int, members: list[Character]) -> list[tuple[Character, int]]:
-        """平分；除不尽的余数按排队顺序一位一位发。"""
-        if not members:
-            return []
-        n = len(members)
-        base, rem = divmod(amount, n)
-        ordered = [c for c in self.order if c in members]
-        ordered += [c for c in members if c not in ordered]
-        return [(c, base + (1 if i < rem else 0)) for i, c in enumerate(ordered)]
-
-    def _effect_groups(self, primary: Character) -> list[list[tuple[Character, int]]]:
-        return []
-
-    def _apply_effect(
-        self,
-        sheet: Sheet,
-        primary: Character,
-        amount: int,
-        *,
-        label: str,
-        apply: Callable[[Character, int], None],
-    ) -> None:
-        members = self._spread_members(primary)
-        if len(members) > 1:
-            shares = self._split(amount, members)
-            self.emit(
-                f"  {self.registry.group_label('spread')}均摊：{label}{amount} 由 "
-                + "、".join(m.name for m in members)
-                + " 平分 → " + "、".join(f"{m.name} {v}" for m, v in shares)
-            )
-            for member, share in shares:
-                apply(member, share)
-        else:
-            apply(primary, amount)
+    def resolve_amount(self, spec: Any, sheet: Sheet, ctx: dict[str, Any]) -> int:
+        return op_runner.resolve_amount(spec, self, sheet, ctx)
 
     def _execute(self, sheet: Sheet) -> None:
+        ctx: dict[str, Any] = {
+            "who": sheet.actor.name,
+            "targets": sheet.targets,
+            "x": sheet.x,
+        }
         for op in sheet.ability.ops:
-            self._execute_op(sheet, op)
-        if sheet.ability.duration is not None and not any(
-            op.get("op") in {"make_group", "morph_race"} for op in sheet.ability.ops
-        ):
-            for target in sheet.targets:
-                remains = None if sheet.ability.duration == "inf" else eval_expr(
-                    sheet.ability.duration, sheet.x
-                )
-                payload = {"x": sheet.x}
-                payload.update(sheet.params.get("_status_payload", {}))
-                self.basic.add_status(
-                    target,
-                    kind=f"{sheet.ability.name}效果",
-                    source_key=sheet.ability.key,
-                    remains=remains,
-                    payload=payload,
-                    who=sheet.actor.name,
-                    what=f"{sheet.ability.name} 落地为持续状态",
-                )
-                self.emit(
-                    f"  落地：{target.name} 获得持续"
-                    f"{'∞' if remains is None else remains}状态（源【{sheet.ability.name}】）"
-                )
+            if op["op"] in {"lose_hp", "gain_hp"}:
+                self._plan_effects(sheet, op)
+            else:
+                op_runner.run_op(self, sheet, op, ctx)
+        if sheet.effects:
+            self._run_effects(sheet)
 
-    def _execute_op(self, sheet: Sheet, op: dict[str, Any]) -> None:
-        kind = op["op"]
-        if kind == "lose_hp":
-            amount = eval_expr(op["amount"], sheet.x)
-            for target in sheet.targets:
-                self._apply_effect(
-                    sheet, target, amount,
-                    label="失去生命",
-                    apply=lambda who, value: self.basic.change_hp(
-                        who, -value, who=sheet.actor.name,
-                        what=f"{sheet.ability.name} 使失去生命{value}",
-                    ),
-                )
-                self.emit(f"  执行：{target.name} 命 {target.hp}")
-        elif kind == "gain_hp":
-            amount = eval_expr(op["amount"], sheet.x)
-            for target in sheet.targets:
-                def apply(who: Character, value: int, _target=target) -> None:
-                    before = who.hp
-                    self.basic.change_hp(
-                        who, value, who=sheet.actor.name,
-                        what=f"{sheet.ability.name} 生命+{value}",
-                    )
-                    applied = who.hp - before
-                    if op.get("clawback"):
-                        self.basic.add_status(
-                            who, kind="生命加成", source_key=sheet.ability.key,
-                            remains=None, payload={"clawback": applied, "x": sheet.x},
-                            who=sheet.actor.name, what="记录到期要扣回的实际加值",
-                        )
-                    self.emit(
-                        f"  执行：{who.name} 生命 {before}→{who.hp}（实际+{applied}，"
-                        f"到期扣回）"
-                    )
-                self._apply_effect(sheet, target, amount, label="生命+", apply=apply)
-        elif kind == "random_hits":
-            hits = eval_expr(op["hits"], sheet.x)
-            cap = eval_expr(op["cap"], sheet.x)
-            target = sheet.targets[0]
-            total = self.basic.draw(
-                who=sheet.actor.name, what=f"{sheet.ability.name} 总伤（0～{cap}）",
-                value=self.rng.randint(0, cap),
-            )
-            cuts = sorted(
-                self.basic.draw(
-                    who=sheet.actor.name, what=f"{sheet.ability.name} 第{i}段",
-                    value=self.rng.randint(0, total),
-                )
-                for i in range(max(0, hits - 1))
-            )
-            parts: list[int] = []
-            last = 0
-            for cut in cuts:
-                parts.append(cut - last)
-                last = cut
-            parts.append(total - last)
-            self.emit(
-                f"  执行（随机重掷）：{sheet.ability.name} 掷出总伤 {total}，"
-                f"{hits} 段 {parts}"
-            )
-            for part in parts:
-                if part <= 0:
-                    continue
-                self._apply_effect(
-                    sheet, target, part,
-                    label="每段伤害",
-                    apply=lambda who, value: self.basic.change_hp(
-                        who, -value, who=sheet.actor.name,
-                        what=f"{sheet.ability.name} 段伤{value}",
-                    ),
-                )
-            self.emit(f"  执行：{target.name} 命 {target.hp}")
-        elif kind == "make_group":
-            gid = self.next_group_id()
-            members = list(sheet.targets)
-            if op.get("include_self") and sheet.actor not in members:
-                members.insert(0, sheet.actor)
-            for member in members:
-                self.basic.add_group(
-                    member, op["group"], gid, who=sheet.actor.name,
-                    what=f"{sheet.ability.name} 组#{gid}",
-                )
-            self.emit(
-                f"  执行：{self.registry.group_label(op['group'])}#{gid} 成立，成员 "
-                + "、".join(m.name for m in members)
-                + "（持续∞）"
-            )
-        elif kind == "disable_abilities":
-            target = sheet.targets[0]
-            chosen = list(sheet.params.get("abilities") or [])
-            pool = [a for a in target.abilities if not a.disabled]
-            if not chosen:
-                chosen = [a.key for a in pool[: eval_expr(op.get("count", "X"), sheet.x)]]
-            sheet.params.setdefault("_status_payload", {})["disabled"] = list(chosen)
-            for key in chosen:
-                instance = target.ability(key)
-                if instance is None:
-                    continue
-                self.basic.set_ability_disabled(
-                    target, instance, True, who=sheet.actor.name,
-                    what=f"{sheet.ability.name} 停用",
-                )
-                for status in target.statuses:
-                    if status.source_key == key and not status.suspended:
-                        self.basic.set_status_field(
-                            target, status, "suspended", True, who=sheet.actor.name,
-                            what="来源道纹被停用，效果一起暂停",
-                        )
+    def _plan_effects(self, sheet: Sheet, op: dict[str, Any]) -> None:
+        kind = "damage" if op["op"] == "lose_hp" else "heal"
+        for target in sheet.targets:
+            if "random_total" in op:
+                cap = eval_expr(str(op["random_total"]), sheet.x)
+                times = max(1, eval_expr(str(op.get("times", "1")), sheet.x))
+                parts = self._random_parts(cap, times, sheet)
                 self.emit(
-                    f"  执行：{target.name} 的【{self.registry.abilities[key].name}】被停用，"
-                    f"它带来的效果一并暂停（持续∞）"
+                    f"  结算（随机）：{sheet.ability.name} 掷出 {parts}（总伤不得超过 {cap}）"
                 )
-        elif kind == "move_status":
-            src = sheet.targets[0]
-            receiver = sheet.params.get("receiver")
-            wanted = sheet.params.get("statuses") or []
-            chosen = [s for s in src.statuses if s.sid in wanted]
-            if not chosen:
-                chosen = list(src.statuses[: eval_expr(op.get("count", "X"), sheet.x)])
-            for status in chosen:
-                self.basic.move_status(
-                    src, receiver, status, who=sheet.actor.name,
-                    what=f"{sheet.ability.name} 搬状态",
-                )
-                self.emit(
-                    f"  执行：{status.label()} 由 {src.name} 搬到 {receiver.name}"
-                    f"（保留剩余回合与效果数据，不按状态名区分）"
-                )
-        elif kind == "morph_race":
-            races = sheet.params["races"]
-            remains = eval_expr(sheet.ability.duration or "X", sheet.x)
-            for target in sheet.targets:
-                race = self.registry.race_by_name(races[target.name])
-                prev_race = target.race_key
-                prev_innate = self._innate_relic(target)
-                self.basic.set_cell(
-                    target, "race_key", race.key, who=sheet.actor.name,
-                    what=f"{sheet.ability.name} 改种族",
-                )
-                if prev_innate is not None:
-                    self.basic.set_relic_field(
-                        target, prev_innate, "displaced", True,
-                        who=sheet.actor.name, what="种族置换顶掉先天遗物（不算丢弃，保留）",
+                for part in parts:
+                    self.spawn_effect(
+                        sheet, kind=kind, target=target, amount=part,
+                        source=sheet.ability.key, payload=dict(op.get("effect_payload", {})),
                     )
-                new_key = race.innate
-                if new_key is not None:
-                    self.basic.grant_relic(
-                        target, new_key, self.registry.relic(new_key).durability,
-                        who=sheet.actor.name, what=f"{sheet.ability.name} 换上新生族先天遗物",
-                    )
-                self.basic.add_status(
-                    target, kind="种族置换", source_key=sheet.ability.key, remains=remains,
-                    payload={"prev_race": prev_race,
-                             "prev_relic": None if prev_innate is None else prev_innate.key},
-                    who=sheet.actor.name, what="种族置换到期要换回",
-                )
-                self.emit(
-                    f"  执行：{target.name} 种族 {prev_race}→{race.key}，"
-                    f"先天遗物换新，持续{remains}（到期换回）"
-                )
-        else:  # pragma: no cover - 注册表已挡住
-            raise ValueError(f"没实现的动作：{kind}")
-
-    def _innate_relic(self, char: Character):
-        for relic in char.relics:
-            if relic.displaced:
                 continue
-            if "innate_race_relic" in self.registry.relic(relic.key).traits:
-                return relic
-        return None
+            amount = eval_expr(str(op["amount"]), sheet.x)
+            payload = dict(op.get("effect_payload", {}))
+            if op.get("clawback"):
+                payload["clawback"] = dict(op["clawback"])
+            self.spawn_effect(
+                sheet, kind=kind, target=target, amount=amount,
+                source=sheet.ability.key, payload=payload,
+            )
 
-    # ---- 触发 ----------------------------------------------------------
-    def _trigger(self, sheet: Sheet) -> None:
-        self.emit(f"  记账：结算单#{sheet.sid} 完成（账本共 {len(self.ledger.changes)} 笔改动）")
+    def _random_parts(self, cap: int, times: int, sheet: Sheet) -> list[int]:
+        total = self.basic.draw(
+            who=sheet.actor.name, what=f"{sheet.ability.name} 总量（0～{cap}）",
+            value=self.rng.randint(0, cap),
+        )
+        cuts = sorted(
+            self.basic.draw(
+                who=sheet.actor.name, what=f"{sheet.ability.name} 第{i}刀",
+                value=self.rng.randint(0, total),
+            )
+            for i in range(times - 1)
+        )
+        parts: list[int] = []
+        last = 0
+        for cut in cuts:
+            parts.append(cut - last)
+            last = cut
+        parts.append(total - last)
+        return parts
+
+    def _run_effects(self, sheet: Sheet) -> None:
+        index = 0
+        guard = 0
+        while index < len(sheet.effects):
+            guard += 1
+            if guard > 256:
+                raise RuntimeError("效果越滚越多：检查数据里的 add_effect")
+            effect = sheet.effects[index]
+            index += 1
+            if effect.done or effect.amount <= 0:
+                continue
+            self.bus.fire("effect.before", sheet, {"effect": effect})
+            if not sheet.valid:
+                return
+            if effect.amount > 0:
+                self._apply_effect(sheet, effect)
+            effect.done = True
+            self.bus.fire("effect.after", sheet, {"effect": effect})
+            if not sheet.valid:
+                return
+
+    def _apply_effect(self, sheet: Sheet, effect: Effect) -> None:
+        target = effect.target
+        if effect.kind == "damage":
+            before = target.hp
+            self.basic.change_hp(
+                target, -effect.amount, who=sheet.actor.name,
+                what=f"{self._name(effect.source)} 伤害{effect.amount}",
+            )
+            self.emit(
+                f"  执行：{target.name} 失去 {effect.amount} → 命 {before}→{target.hp}"
+            )
+            return
+        before = target.hp
+        self.basic.change_hp(
+            target, effect.amount, who=sheet.actor.name,
+            what=f"{self._name(effect.source)} 回复{effect.amount}",
+        )
+        applied = target.hp - before
+        self.emit(f"  执行：{target.name} 生命 {before}→{target.hp}（实际 +{applied}）")
+        clawback = effect.payload.get("clawback")
+        if isinstance(clawback, bool):
+            clawback = {"kind": "生命加成", "on_expire": []} if clawback else None
+        if clawback:
+            self.basic.add_status(
+                target,
+                kind=clawback.get("kind", "生命加成"),
+                source_key=effect.source,
+                remains=None,
+                values={"clawback": applied},
+                on_expire=tuple(clawback.get("on_expire", ())),
+                who=sheet.actor.name,
+                what="记录到期要扣回的实际加值",
+            )
+
+    def _name(self, key: str) -> str:
+        spec = self.registry.abilities.get(key)
+        return spec.name if spec else key
+
+    def _check_deaths(self) -> None:
         for char in self.characters:
-            if char.is_dead and char.alive:
+            if char.hp <= 0 and char.alive:
                 self.basic.set_cell(char, "alive", False, who="世界", what="命零")
                 self.emit(f"  触发：{char.name} 命零，退出在场")
 
-    # ---- 结束一段持续（测试用动作） -------------------------------------
+    # ---- 结束一段持续 --------------------------------------------------
     def end_status(self, status: Status, *, reason: str = "到期") -> None:
         owner = next((c for c in self.characters if c.uid == status.owner_uid), None)
         if owner is None or status not in owner.statuses:
             return
-        if status.kind == "种族置换":
-            self._revert_morph(owner, status)
         disabled = list(status.payload.get("disabled") or [])
         if disabled:
             for char in self.characters:
@@ -653,8 +579,7 @@ class Game:
                     instance = char.ability(key)
                     if instance is not None and instance.disabled:
                         self.basic.set_ability_disabled(
-                            char, instance, False, who="世界",
-                            what=f"解除停用（源{status.label()}）",
+                            char, instance, False, who="世界", what="解除停用"
                         )
                 for other in char.statuses:
                     if other.source_key in disabled and other.suspended:
@@ -663,44 +588,17 @@ class Game:
                             what="来源道纹恢复，效果恢复",
                         )
                         self.emit(f"  恢复：{other.label()} 的效果恢复")
-            self.emit(f"  解除：{owner.name} 被停用的 "
-                      + "、".join(self.registry.abilities[k].name for k in disabled if k in self.registry.abilities)
-                      + " 恢复可用")
-        if status.kind == "生命加成" and status.payload.get("clawback"):
-            amount = status.payload["clawback"]
-            self.basic.change_hp(
-                owner, -amount, who="世界",
-                what=f"加成到期扣回实际加上的 {amount}",
+            names = [self._name(k) for k in disabled if k in self.registry.abilities]
+            self.emit(f"  解除：{owner.name} 被停用的 " + "、".join(names) + " 恢复可用")
+        if status.on_expire:
+            op_runner.run_ops(
+                self, None, status.on_expire,
+                {"owner": owner, "status": status, "targets": [owner], "who": "世界"},
             )
-            self.emit(f"  到期：{owner.name} 扣回 {amount} → 命 {owner.hp}")
         self.basic.remove_status(owner, status, who="世界", what=f"持续结束（{reason}）")
         self.emit(f"  解除：{owner.name} 的 {status.label()}（{reason}）")
 
-    def _revert_morph(self, owner: Character, status: Status) -> None:
-        prev_race = status.payload.get("prev_race")
-        prev_relic_key = status.payload.get("prev_relic")
-        if prev_race:
-            self.basic.set_cell(
-                owner, "race_key", prev_race, who="世界", what="种族置换到期换回原种族",
-            )
-        for relic in list(owner.relics):
-            if relic.displaced and prev_relic_key and relic.key == prev_relic_key:
-                self.basic.set_relic_field(
-                    owner, relic, "displaced", False, who="世界",
-                    what="种族置换到期换回原先天遗物",
-                )
-        current = self._innate_relic(owner)
-        if current is not None and current.key != prev_relic_key:
-            self.basic.set_relic_field(
-                owner, current, "displaced", True, who="世界",
-                what="种族置换到期收起新种族先天遗物",
-            )
-        self.emit(
-            f"  换回：{owner.name} 种族回到 {prev_race}，先天遗物换回"
-            f"（种族置换不算丢弃）"
-        )
-
-    # ---- 倒回（测试用动作） ---------------------------------------------
+    # ---- 倒回（测试用动作） --------------------------------------------
     def rewind_to_round_start(self) -> dict[str, Any]:
         result = self.ledger.rewind(self._round_checkpoint)
         self.emit(
@@ -711,12 +609,5 @@ class Game:
         )
         return result
 
-    # ---- 辅助 ----------------------------------------------------------
-    def find(self, name: str) -> Character:
-        for char in self.characters:
-            if char.name == name:
-                return char
-        raise KeyError(name)
 
-    def roster(self) -> str:
-        return " ｜ ".join(c.sheet_line() for c in self.characters)
+__all__ = ["Game", "PHASES", "ceil_share"]

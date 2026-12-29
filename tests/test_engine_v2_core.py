@@ -218,7 +218,8 @@ def test_resonance_keeps_x_and_target_and_costs_action_and_durability():
     game.set_resonance_policy(policy)
     game.open_turn(a)
     sheet = game.use_ability(a, "dmg_square", 2, [b])
-    assert sheet.resonance == ("反转", "乙")
+    assert sheet.interferences and sheet.interferences[0]["owner"] == "乙"
+    assert sheet.interferences[0]["choice"] == ("反转", "再生")
     assert sheet.original_ability.key == "dmg_square"
     assert sheet.ability.key == "heal_square"
     assert sheet.x == 2 and sheet.targets == [b]
@@ -237,7 +238,7 @@ def test_resonance_requires_an_existing_edge():
 
     game.set_resonance_policy(policy)
     with pytest.raises(ValueError):
-        game.use_ability(a, "dmg_square", 1, [b])
+        game.use_ability(a, "dmg_square", 1, [b])   # 曲解没有这条边
 
 
 # ---------------------------------------------------------------- 平分
@@ -267,18 +268,14 @@ def test_effect_split_remainder_follows_queue_order():
     game.begin_round()
     act(game, a, "spread_group", 2, [b, c])
     act(game, a, "dmg_square", 3, [b])
-    assert sorted([b.hp, c.hp]) == [15, 16], "9 点伤害平分 4/5：伤害总量不丢"
-    assert (b.hp + c.hp) == 40 - 9
-    order = [x.name for x in game.order if x in (b, c)]
-    got = {b.name: 20 - b.hp, c.name: 20 - c.hp}
-    assert [got[name] for name in order] == [5, 4], "余数按排队顺序一位一位发"
+    assert (20 - b.hp, 20 - c.hp) == (5, 5), "每一份各自向上取整：9 点两人分各 5"
 
 
 # ---------------------------------------------------------------- 停用
 def test_disable_then_restore_ability_and_its_effects():
     game = make_game(
         ["甲", "乙", "丙"],
-        abilities={"甲": ["disable_abilities"], "乙": ["heal_square", "dmg_square"]},
+        abilities={"甲": ["freeze_abilities"], "乙": ["heal_square", "dmg_square"]},
     )
     a, b, c = game.characters
     game.begin_round()
@@ -287,7 +284,7 @@ def test_disable_then_restore_ability_and_its_effects():
     game.close_turn(b)
 
     game.open_turn(a)
-    game.use_ability(a, "disable_abilities", 1, [b], params={"abilities": ["heal_square"]})
+    game.use_ability(a, "freeze_abilities", 1, [b], params={"abilities": ["heal_square"]})
     assert b.ability("heal_square").disabled is True
     assert all(s.suspended for s in b.statuses if s.source_key == "heal_square")
     game.close_turn(a)
@@ -305,14 +302,14 @@ def test_disable_then_restore_ability_and_its_effects():
 
 # ---------------------------------------------------------------- 流动
 def test_move_status_keeps_remaining_and_payload():
-    game = make_game(["甲", "乙"], abilities={"甲": ["move_status"]})
+    game = make_game(["甲", "乙"], abilities={"甲": ["transfer_status"]})
     a, b = game.characters
     game.begin_round()
     game.basic.add_status(a, kind="试验", source_key=None, remains=4, payload={"k": 1},
                           who="测试", what="挂状态")
     status = [s for s in a.statuses if s.kind == "试验"][0]
     game.open_turn(a)
-    game.use_ability(a, "move_status", 1, [a], params={"receiver": b})
+    game.use_ability(a, "transfer_status", 1, [a], params={"receiver": b})
     assert status in b.statuses and status not in a.statuses
     assert status.remains == 4 and status.payload == {"k": 1}
 
@@ -364,7 +361,7 @@ def test_new_ability_by_data_only_works_with_groups_and_resonance():
     game.begin_round()
     act(game, a, "spread_group", 2, [b, c])
     act(game, a, spec.key, 2, [b])
-    assert (b.hp, c.hp) == (21, 21), "新道纹照样被平分"
+    assert (b.hp, c.hp) == (21, 21), "新道纹照样被平分（2 点回复各 1）"
 
     def policy(responder, sheet, options):
         if responder is c and ("转换", spec.name) in options:

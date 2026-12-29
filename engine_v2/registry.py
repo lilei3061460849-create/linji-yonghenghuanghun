@@ -22,18 +22,52 @@ PRIMITIVE_OPS = frozenset(
     {
         "lose_hp",
         "gain_hp",
-        "random_hits",
+        "add_status",
         "make_group",
         "disable_abilities",
         "move_status",
-        "morph_race",
+        "set_race",
+        "swap_innate_relic",
+        "revert_race",
+        "restore_innate_relic",
     }
 )
-RESOURCES = frozenset({"mana", "hp", "cooldown", "points"})
+# 监听器能听的事件：数据里写字符串，引擎不认识就报错。
+EVENTS = frozenset(
+    {"sheet.open", "cost.before", "sheet.before", "effect.before", "effect.after", "sheet.after"}
+)
+# 监听器能对结算单做的动作。
+LISTENER_ACTIONS = frozenset(
+    {
+        "absorb",
+        "split_effect",
+        "split_cost",
+        "add_effect",
+        "forbid",
+        "replace_sheet_ability",
+        "grant_ability",
+        "replace_daowen",
+    }
+)
+CONDITIONS = frozenset(
+    {
+        "effect_kind",
+        "effect_target_is_owner",
+        "effect_amount_positive",
+        "actor_is_owner",
+        "owner_not_turn_owner",
+        "listener_owner_is_not_sheet_actor",
+        "holder_lacks_choice",
+        "effect_target_shares_group_with_owner",
+        "payer_shares_group_with_owner",
+    }
+)
+RESOURCES = frozenset({"mana", "hp", "cooldown", "points", "action", "relic"})
 TIMINGS = frozenset({"active"})
 TARGET_MODES = frozenset({"explicit", "mapped"})
 DURATIONS = frozenset({"inf", "X"})
-RESONANCE_TYPES = ("反转", "转换", "曲解")
+# 边集类型名由《规则正文》逐行给出；数据里也可以追加。
+DEFAULT_RESONANCE_TYPES: tuple[str, ...] = ()
 
 
 class SpecError(RuntimeError):
@@ -76,6 +110,7 @@ def eval_expr(expr: str | int, x: int) -> int:
 class CostSpec:
     resource: str
     expr: str
+    trait: str | None = None
 
     def amount(self, x: int) -> int:
         return eval_expr(self.expr, x)
@@ -104,6 +139,8 @@ class AbilitySpec:
     duration: str | None
     ops: tuple[dict[str, Any], ...]
     tags: tuple[str, ...]
+    listen: tuple[dict[str, Any], ...] = ()
+    requires: tuple[str, ...] = ()
 
     def describe(self) -> str:
         return f"{self.name}（{self.key}）：{self.text}"
@@ -116,6 +153,7 @@ class RelicSpec:
     durability: int | None
     traits: tuple[str, ...]
     text: str
+    listen: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -135,6 +173,10 @@ class Registry:
         self._load_relics()
         self._load_races()
         self.edges = docs.load_resonance_edges(self.root / "规则正文.md")
+        extra_types = tuple(self._extra_types)
+        self.resonance_types = tuple(self.edges) + tuple(
+            kind for kind in extra_types if kind not in self.edges
+        )
         self._validate_edges()
 
     # ---- 读数据 --------------------------------------------------------
@@ -155,7 +197,35 @@ class Registry:
         self.abilities = abilities
         self.abilities_by_name = by_name
         self._extra_edges = list(payload.get("extra_edges", ()))
+        self._extra_types = list(payload.get("resonance_types", ()))
         self.group_labels = dict(payload.get("group_labels", {}))
+
+    def _validate_listen(self, listen: Any, where: str) -> tuple[dict[str, Any], ...]:
+        out: list[dict[str, Any]] = []
+        for item in list(listen or ()):
+            if item.get("on") not in EVENTS:
+                raise SpecError(f"{where} 听了没有登记的事件：{item.get('on')}")
+            for condition in item.get("when", {}):
+                if condition not in CONDITIONS:
+                    raise SpecError(f"{where} 用了没有登记的条件：{condition}")
+            for action in item.get("do", []):
+                if action.get("action") not in LISTENER_ACTIONS:
+                    raise SpecError(f"{where} 用了没有登记的插手动作：{action.get('action')}")
+            for cost in item.get("cost", []):
+                if cost.get("resource") not in RESOURCES:
+                    raise SpecError(f"{where} 的插手代价没有登记：{cost.get('resource')}")
+            out.append(dict(item))
+        return tuple(out)
+
+    def _validate_ops(self, ops: Any, where: str) -> tuple[dict[str, Any], ...]:
+        out: list[dict[str, Any]] = []
+        for op in list(ops or ()):
+            if op.get("op") not in PRIMITIVE_OPS:
+                raise SpecError(f"{where} 用了没登记的动作：{op.get('op')}")
+            self._validate_listen(op.get("listen"), where)
+            self._validate_ops(op.get("on_expire"), f"{where}·到期")
+            out.append(dict(op))
+        return tuple(out)
 
     def _build_spec(self, raw: dict[str, Any]) -> AbilitySpec:
         heading = raw.get("heading")
@@ -168,7 +238,10 @@ class Registry:
             name = raw["name"]
             text = raw["text"]
             notes = tuple(raw.get("notes", ()))
-        costs = tuple(CostSpec(c["resource"], str(c["expr"])) for c in raw.get("cost", []))
+        costs = tuple(
+            CostSpec(c["resource"], str(c.get("expr", 1)), c.get("trait"))
+            for c in raw.get("cost", [])
+        )
         for cost in costs:
             if cost.resource not in RESOURCES:
                 raise SpecError(f"{name} 的代价资源没有登记：{cost.resource}")
@@ -183,10 +256,9 @@ class Registry:
             raise SpecError(f"{name} 的目标模式没有登记：{target.mode}")
         if raw["timing"] not in TIMINGS:
             raise SpecError(f"{name} 的时机没有登记：{raw['timing']}")
-        ops = tuple(raw.get("ops", []))
-        for op in ops:
-            if op.get("op") not in PRIMITIVE_OPS:
-                raise SpecError(f"{name} 用了没登记的动作：{op.get('op')}")
+        ops = self._validate_ops(raw.get("ops"), name)
+        listen = self._validate_listen(raw.get("listen"), name)
+        requires = tuple(raw.get("requires", ()))
         duration = raw.get("duration")
         if duration is not None and duration not in DURATIONS:
             raise SpecError(f"{name} 的持续时间写法没有登记：{duration}")
@@ -201,6 +273,8 @@ class Registry:
             duration=duration,
             ops=ops,
             tags=tuple(raw.get("tags", [])),
+            listen=listen,
+            requires=requires,
         )
 
     def install_ability(self, raw: dict[str, Any]) -> AbilitySpec:
@@ -215,8 +289,10 @@ class Registry:
         return spec
 
     def add_edge(self, resonance: str, left: str, right: str) -> None:
-        if resonance not in RESONANCE_TYPES:
-            raise SpecError(f"残韵类型没有登记：{resonance}")
+        known = set(self.resonance_types) | set(self.edges) | set(getattr(self, "_extra_types", ()))
+        if resonance not in known:
+            self._extra_types = list(getattr(self, "_extra_types", ())) + [resonance]
+            self.resonance_types = self.resonance_types + (resonance,)
         for a, b in ((left, right), (right, left)):
             self._edge_index.setdefault(a, {}).setdefault(resonance, set()).add(b)
             pairs = self.edges.setdefault(resonance, [])
@@ -241,6 +317,7 @@ class Registry:
                 durability=raw.get("durability"),
                 traits=tuple(raw.get("traits", [])),
                 text=text,
+                listen=self._validate_listen(raw.get("listen"), heading),
             )
         self.relics = relics
 
@@ -273,10 +350,14 @@ class Registry:
                     self._edge_index.setdefault(a, {}).setdefault(resonance, set()).add(b)
         for edge in self._extra_edges:
             resonance = edge["type"]
-            if resonance not in RESONANCE_TYPES:
-                raise SpecError(f"残韵类型没有登记：{resonance}")
+            if resonance not in set(self.resonance_types) | set(self.edges):
+                self.resonance_types = self.resonance_types + (resonance,)
             for a, b in ((edge["from"], edge["to"]), (edge["to"], edge["from"])):
                 self._edge_index.setdefault(a, {}).setdefault(resonance, set()).add(b)
+
+    def edges_of(self, name: str) -> dict[str, set[str]]:
+        """某个名字在各类边上能到达的名字。"""
+        return self._edge_index.get(name, {})
 
     def resonance_targets(self, resonance: str, name: str) -> list[str]:
         """沿固定边从 name 出发能到的名字（同一条边双向）。"""

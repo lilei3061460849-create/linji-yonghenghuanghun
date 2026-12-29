@@ -1,0 +1,251 @@
+"""动作执行：把数据里的 op 变成对格子的基本动作。
+
+引擎只认这些动词，参数全在数据里。结构性动作（造状态、建组、改种族、
+搬状态、停用）在“执行”阶段跑；伤害／回复会先变成结算单上的效果项，
+交给监听器改，再落地。
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from engine_v2.registry import eval_expr
+
+
+def resolve_remains(spec: Any, x: int) -> int | None:
+    if spec is None or spec == "inf":
+        return None
+    if isinstance(spec, int):
+        return spec
+    return eval_expr(str(spec), x)
+
+
+def resolve_amount(spec: Any, game: Any, sheet: Any, ctx: dict[str, Any]) -> int:
+    """数值：可以是整数、X 表达式，或 {"expr": "@ref+..."} 这类引用。"""
+    if isinstance(spec, int):
+        return spec
+    if isinstance(spec, str):
+        return _eval_with_refs(spec, game, sheet, ctx)
+    if isinstance(spec, dict):
+        if "ref" in spec:
+            base = _ref_value(spec["ref"], ctx)
+            extra = spec.get("expr", "A")
+            return _eval_with_refs(str(extra), game, sheet, ctx, extra_vars={"A": base})
+        return _eval_with_refs(str(spec.get("expr", "0")), game, sheet, ctx)
+    return 0
+
+
+def _ref_value(ref: str, ctx: dict[str, Any]) -> int:
+    effect = ctx.get("effect")
+    if ref == "effect.amount" and effect is not None:
+        return int(effect.amount)
+    if ref.startswith("status.values."):
+        status = ctx.get("status")
+        if status is not None:
+            return int(status.values.get(ref.split(".", 2)[2], 0))
+    return 0
+
+
+def _eval_with_refs(expr: str, game: Any, sheet: Any, ctx: dict[str, Any],
+                    extra_vars: dict[str, int] | None = None) -> int:
+    text = expr
+    variables = dict(extra_vars or {})
+    for key in ("prev_race", "prev_relic"):
+        value = ctx.get(key)
+        if value is not None:
+            variables[key] = 0
+    # 只替换已知变量，表达式其余部分仍交给受限解释器。
+    for name, value in variables.items():
+        text = text.replace(name, str(int(value)))
+    x = getattr(sheet, "x", 0) if sheet is not None else int(ctx.get("x", 0))
+    return eval_expr(text, x)
+
+
+def run_ops(game: Any, sheet: Any, ops: Any, ctx: dict[str, Any]) -> None:
+    for op in ops or ():
+        run_op(game, sheet, op, ctx)
+
+
+def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> None:
+    kind = op["op"]
+    x = getattr(sheet, "x", 0) if sheet is not None else int(ctx.get("x", 0))
+    who = ctx.get("who") or (sheet.actor.name if sheet is not None else "世界")
+
+    if kind in {"lose_hp", "gain_hp"}:
+        targets = ctx.get("targets") or (sheet.targets if sheet is not None else [])
+        amount = resolve_amount(op.get("amount"), game, sheet, ctx)
+        for target in targets:
+            delta = -amount if kind == "lose_hp" else amount
+            game.basic.change_hp(
+                target, delta, who=who,
+                what=f"{op.get('note', '到期结算')}{amount}",
+            )
+            game.emit(f"  结算：{target.name} 命 {target.hp}")
+        return
+
+    if kind == "add_status":
+        targets = ctx.get("targets") or (sheet.targets if sheet is not None else [])
+        remains = resolve_remains(op.get("remains"), x)
+        values = {name: resolve_amount(spec, game, sheet, ctx)
+                  for name, spec in op.get("values", {}).items()}
+        for target in targets:
+            payload = dict(op.get("payload", {}))
+            if payload.get("prev_race") == "@prev_race":
+                payload["prev_race"] = ctx.get("prev_race", {}).get(target.uid)
+            if payload.get("prev_relic") == "@prev_relic":
+                payload["prev_relic"] = ctx.get("prev_relic", {}).get(target.uid)
+            game.basic.add_status(
+                target,
+                kind=op["kind"],
+                source_key=op.get("source_key") or (
+                    sheet.ability.key if sheet is not None else None
+                ),
+                remains=remains,
+                payload=payload,
+                values=values,
+                listeners=tuple(op.get("listen", ())),
+                on_expire=tuple(op.get("on_expire", ())),
+                who=who,
+                what=f"{op['kind']}落地",
+            )
+            game.emit(
+                f"  落地：{target.name} 获得 {op['kind']}"
+                f"（持续{'∞' if remains is None else remains}）"
+            )
+        return
+
+    if kind == "make_group":
+        members = list(ctx.get("targets") or (sheet.targets if sheet is not None else []))
+        if op.get("include_self") and sheet is not None and sheet.actor not in members:
+            members.insert(0, sheet.actor)
+        gid = game.next_group_id()
+        label = game.registry.group_label(op["group"])
+        for member in members:
+            game.basic.add_group(member, op["group"], gid, who=who, what=f"{label}#{gid}")
+            game.basic.add_status(
+                member,
+                kind=f"{label}#{gid}",
+                source_key=sheet.ability.key if sheet is not None else None,
+                remains=resolve_remains(op.get("remains", "inf"), x),
+                payload={"gid": gid, "group": op["group"]},
+                listeners=tuple(op.get("listen", ())),
+                on_expire=tuple(op.get("on_expire", ())),
+                who=who,
+                what=f"{label}#{gid} 成员标记",
+            )
+        game.emit(f"  执行：{label}#{gid} 成立，成员 " + "、".join(m.name for m in members))
+        return
+
+    if kind == "disable_abilities":
+        target = (ctx.get("targets") or (sheet.targets if sheet is not None else []))[0]
+        count = eval_expr(str(op.get("count", "X")), x)
+        chosen = list((sheet.params.get("abilities") if sheet is not None else None) or [])
+        if not chosen:
+            pool = [a for a in target.abilities if not a.disabled]
+            chosen = [a.key for a in pool[:count]]
+        for key in chosen:
+            instance = target.ability(key)
+            if instance is None:
+                continue
+            game.basic.set_ability_disabled(
+                target, instance, True, who=who, what="停用"
+            )
+            game.emit(
+                f"  执行：{target.name} 的【{game.registry.abilities[key].name}】被停用"
+            )
+        game.basic.add_status(
+            target,
+            kind="停用",
+            source_key=sheet.ability.key if sheet is not None else None,
+            remains=resolve_remains(op.get("remains", "inf"), x),
+            payload={"disabled": chosen},
+            who=who,
+            what="停用状态",
+        )
+        for status in target.statuses:
+            if status.source_key in chosen and not status.suspended:
+                game.basic.set_status_field(
+                    target, status, "suspended", True, who=who, what="效果一起暂停"
+                )
+        game.emit(f"  执行：{target.name} 被停用道纹带来的效果一并暂停")
+        return
+
+    if kind == "move_status":
+        targets = ctx.get("targets") or (sheet.targets if sheet is not None else [])
+        src = targets[0]
+        receiver = sheet.params.get("receiver") if sheet is not None else None
+        count = eval_expr(str(op.get("count", "X")), x)
+        wanted = (sheet.params.get("statuses") if sheet is not None else None) or []
+        chosen = [s for s in src.statuses if s.sid in wanted]
+        if not chosen:
+            chosen = list(src.statuses[:count])
+        for status in chosen:
+            game.basic.move_status(src, receiver, status, who=who, what="搬状态")
+            game.emit(
+                f"  执行：{status.label()} 由 {src.name} 搬到 {receiver.name}"
+                "（保留剩余回合与效果数据）"
+            )
+        return
+
+    if kind == "set_race":
+        races = (sheet.params.get("races") if sheet is not None else None) or {}
+        prev: dict[str, Any] = {}
+        for target in ctx.get("targets") or sheet.targets:
+            race = game.registry.race_by_name(races[target.name])
+            prev[target.uid] = target.race_key
+            game.basic.set_cell(
+                target, "race_key", race.key, who=who, what="改种族"
+            )
+            game.emit(f"  执行：{target.name} 种族 {prev[target.uid]}→{race.key}")
+        ctx["prev_race"] = prev
+        return
+
+    if kind == "swap_innate_relic":
+        prev: dict[str, Any] = {}
+        for target in ctx.get("targets") or sheet.targets:
+            old = game.innate_relic(target)
+            if old is not None:
+                prev[target.uid] = old.key
+                game.basic.set_relic_field(
+                    target, old, "displaced", True, who=who,
+                    what="顶掉先天遗物（不算丢弃，保留）",
+                )
+            new_key = game.registry.race(target.race_key).innate
+            if new_key is not None:
+                game.basic.grant_relic(
+                    target, new_key, game.registry.relic(new_key).durability,
+                    who=who, what="换上新生族先天遗物",
+                )
+        ctx["prev_relic"] = prev
+        return
+
+    if kind == "revert_race":
+        status = ctx.get("status")
+        owner = ctx.get("owner")
+        if status is not None and owner is not None and status.payload.get("prev_race"):
+            game.basic.set_cell(
+                owner, "race_key", status.payload["prev_race"],
+                who=who, what="到期换回原种族",
+            )
+            game.emit(f"  换回：{owner.name} 种族回到 {status.payload['prev_race']}")
+        return
+
+    if kind == "restore_innate_relic":
+        status = ctx.get("status")
+        owner = ctx.get("owner")
+        if status is None or owner is None:
+            return
+        prev_key = status.payload.get("prev_relic")
+        for relic in list(owner.relics):
+            if prev_key and relic.key == prev_key and relic.displaced:
+                game.basic.set_relic_field(
+                    owner, relic, "displaced", False, who=who, what="到期换回先天遗物"
+                )
+        current = game.innate_relic(owner)
+        if current is not None and current.key != prev_key:
+            game.basic.set_relic_field(
+                owner, current, "displaced", True, who=who, what="收起新种族的先天遗物"
+            )
+        game.emit(f"  换回：{owner.name} 的先天遗物换回（置换不算丢弃）")
+        return
+
+    raise ValueError(f"没实现的 op：{kind}")
