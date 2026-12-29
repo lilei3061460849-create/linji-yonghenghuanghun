@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "note": "验收六示范用的“现场只写数据”样例：装一个本地新道纹，不改引擎代码。",
+  "entry": {
+    "key": "flat_heal_x",
+    "name": "共鸣",
+    "text": "共鸣X：支付X法力，目标生命+X，持续∞。",
+    "timing": "active",
+    "cost": [
+      {
+        "resource": "mana",
+        "expr": "X"
+      }
+    ],
+    "target": {
+      "mode": "explicit",
+      "count": 1
+    },
+    "duration": "inf",
+    "ops": [
+      {
+        "op": "gain_hp",
+        "amount": "X",
+        "clawback": true
+      }
+    ],
+    "extra_edges": [
+      {
+        "type": "转换",
+        "from": "再生",
+        "to": "共鸣"
+      }
+    ],
+    "tags": [
+      "heal",
+      "duration"
+    ]
+  }
+}

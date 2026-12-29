@@ -27,15 +27,16 @@ def _game_relic_names(pool) -> list[str]:
 
 
 def test_derivative_daowen_can_go_straight_into_a_character_sheet():
-    """衍生道纹也能像普通道纹一样直接放进角色卡的道纹栏。
+    """普通后天道纹也能像普通道纹一样直接放进角色卡的道纹栏。
 
-    角色卡是局外配装，不该被「局内 0 出手衍生」这一条获得途径锁死——衍生道纹
-    既是母本的收益置换，也是怪物去同质化的素材，必须先能在卡里选到。
+    角色卡是局外配装，不该被「局内获得途径」锁死——普通后天 9 牌既是母本的
+    收益置换，也是怪物去同质化的素材，必须先能在卡里选到。
+    （2026-12-29：分组名从「衍生道纹」改为《规则正文》的正式名「普通后天」。）
     """
     from webapp import lab
 
     groups = {g["label"]: g["names"] for g in lab.options(refresh=True)["daowen_groups"]}
-    label = next(name for name in groups if name.startswith("衍生道纹"))
+    label = next(name for name in groups if name.startswith("普通后天"))
     assert set(groups[label]) >= {"连击", "断脉", "疯长"}
     assert "搏命" not in groups[label]
 

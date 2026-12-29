@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "note": "遗物＝数据。名字来自《物品索引》，引擎代码不写名字。",
+  "relics": [
+    {
+      "key": "resonance_core",
+      "heading": "残韵核心",
+      "durability": 3,
+      "traits": ["resonance_core"]
+    },
+    {
+      "key": "merfolk_blood",
+      "heading": "鲛族血脉",
+      "durability": null,
+      "traits": ["innate_race_relic"]
+    },
+    {
+      "key": "vampire_blood",
+      "heading": "血族血脉",
+      "durability": null,
+      "traits": ["innate_race_relic"]
+    },
+    {
+      "key": "dragon_blood",
+      "heading": "龙族血脉",
+      "durability": null,
+      "traits": ["innate_race_relic"]
+    },
+    {
+      "key": "obsession",
+      "heading": "偏执",
+      "durability": null,
+      "doc": "规则正文.md",
+      "traits": ["undroppable", "innate_race_relic"]
+    }
+  ]
+}

@@ -1,0 +1,230 @@
+{
+  "version": 1,
+  "note": "能力＝数据：时机、条件、代价、目标、动作。名字只在这里和仓库文档里出现，引擎代码不写名字。",
+  "resources": [
+    "mana",
+    "hp",
+    "cooldown",
+    "points"
+  ],
+  "timings": [
+    "active"
+  ],
+  "entries": [
+    {
+      "key": "dmg_square",
+      "heading": "杀伐",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "X"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": 1
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "lose_hp",
+          "amount": "X*X"
+        }
+      ],
+      "tags": [
+        "damage"
+      ]
+    },
+    {
+      "key": "heal_square",
+      "heading": "再生",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "X"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": 1
+      },
+      "duration": "inf",
+      "ops": [
+        {
+          "op": "gain_hp",
+          "amount": "X*X",
+          "clawback": true
+        }
+      ],
+      "tags": [
+        "heal",
+        "duration"
+      ]
+    },
+    {
+      "key": "random_volley",
+      "heading": "阴阳",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "X"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": 1
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "random_hits",
+          "hits": "X",
+          "cap": "X*X"
+        }
+      ],
+      "tags": [
+        "damage",
+        "random"
+      ]
+    },
+    {
+      "key": "spread_group",
+      "heading": "波及",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "2*X"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "X"
+      },
+      "duration": "inf",
+      "ops": [
+        {
+          "op": "make_group",
+          "group": "spread",
+          "members": "targets",
+          "include_self": false
+        }
+      ],
+      "tags": [
+        "group"
+      ]
+    },
+    {
+      "key": "shared_cost_group",
+      "heading": "共罪",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "hp",
+          "expr": "5*X"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "X",
+        "exclude_self": true
+      },
+      "duration": "inf",
+      "ops": [
+        {
+          "op": "make_group",
+          "group": "shared_cost",
+          "members": "targets",
+          "include_self": true
+        }
+      ],
+      "tags": [
+        "group"
+      ]
+    },
+    {
+      "key": "disable_abilities",
+      "heading": "冰冻",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "cooldown",
+          "expr": "X"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": 1
+      },
+      "duration": "inf",
+      "ops": [
+        {
+          "op": "disable_abilities",
+          "count": "X"
+        }
+      ],
+      "tags": [
+        "control"
+      ]
+    },
+    {
+      "key": "move_status",
+      "heading": "流动",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "10*X"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": 1
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "move_status",
+          "count": "X"
+        }
+      ],
+      "tags": [
+        "status"
+      ]
+    },
+    {
+      "key": "morph_race",
+      "heading": "变形",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "X"
+        }
+      ],
+      "target": {
+        "mode": "mapped",
+        "count": "X",
+        "payload": "race"
+      },
+      "duration": "X",
+      "ops": [
+        {
+          "op": "morph_race"
+        }
+      ],
+      "tags": [
+        "race",
+        "duration"
+      ]
+    }
+  ],
+  "extra_edges": [],
+  "group_labels": {
+    "spread": "平分组",
+    "shared_cost": "均摊组"
+  }
+}
