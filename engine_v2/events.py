@@ -1,0 +1,505 @@
+"""事件与监听器。
+
+引擎只提供两样东西：
+1. 事件点：结算单上的六处（`sheet.open` / `cost.before` / `sheet.before` /
+   `effect.before` / `effect.after` / `sheet.after`），以及不是道纹引起的那些时机
+   （`round.begin` / `round.end` / `turn.begin` / `turn.end` / `enemy.turn.end` /
+   `hp.zero` / `enter` / `leave` / `status.gain` / `status.expire`）。
+2. 对结算单的动词：改数值、拆分、追加、拦截、禁止、换掉单上的道纹、给人道纹。
+
+两条硬口径：
+- 效果记来源：`add_effect` 造出来的效果，来源＝触发者（不是原单的发动者）。
+- 同一条监听在一次原始结算里最多“触发”一次（只约束会产生新效果的那种监听），
+  互相反弹才不会自己弹自己。
+
+哪个能力在哪个事件点做什么，全写在数据里（`listen`），引擎不认识任何具体能力。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from engine_v2.model import Character, Status
+from engine_v2.sheet import CostItem, Effect, Sheet
+
+MAX_FIRINGS = 64
+
+
+@dataclass
+class Listener:
+    lid: str
+    owner: Character
+    on: str
+    when: dict[str, Any]
+    do: tuple[dict[str, Any], ...]
+    cost: tuple[dict[str, Any], ...]
+    choose: dict[str, Any] | None
+    status: Status | None
+    source: str
+
+
+def ceil_share(total: int, parts: int) -> int:
+    """每一份各自向上取整。"""
+    if parts <= 0:
+        return total
+    return -(-total // parts)
+
+
+class EventBus:
+    def __init__(self, game: Any) -> None:
+        self.game = game
+
+    # ---- 收集 ----------------------------------------------------------
+    DEAD_MAY_LISTEN = frozenset({"hp.zero", "leave"})
+
+    def collect(self, event: str) -> list[Listener]:
+        game = self.game
+        allow_dead = event in self.DEAD_MAY_LISTEN
+        ordered = [c for c in game.order if allow_dead or not c.is_dead]
+        ordered += [
+            c for c in game.characters
+            if c not in ordered and (allow_dead or not c.is_dead)
+        ]
+        out: list[Listener] = []
+        for char in ordered:
+            for status in char.statuses:
+                if status.suspended:
+                    continue
+                for index, spec in enumerate(status.listeners):
+                    if spec.get("on") != event:
+                        continue
+                    out.append(
+                        Listener(
+                            lid=f"{char.uid}:status{status.sid}:{index}",
+                            owner=char,
+                            on=event,
+                            when=dict(spec.get("when", {})),
+                            do=tuple(spec.get("do", ())),
+                            cost=tuple(spec.get("cost", ())),
+                            choose=spec.get("choose"),
+                            status=status,
+                            source=status.kind,
+                        )
+                    )
+            for instance in char.abilities:
+                if instance.disabled:
+                    continue
+                for index, spec in enumerate(game.registry.abilities[instance.key].listen):
+                    if spec.get("on") != event:
+                        continue
+                    out.append(
+                        Listener(
+                            lid=f"{char.uid}:ability:{instance.key}:{index}",
+                            owner=char,
+                            on=event,
+                            when=dict(spec.get("when", {})),
+                            do=tuple(spec.get("do", ())),
+                            cost=tuple(spec.get("cost", ())),
+                            choose=spec.get("choose"),
+                            status=None,
+                            source=instance.key,
+                        )
+                    )
+            for relic in char.relics:
+                if not relic.usable:
+                    continue
+                for index, spec in enumerate(game.registry.relic(relic.key).listen):
+                    if spec.get("on") != event:
+                        continue
+                    out.append(
+                        Listener(
+                            lid=f"{char.uid}:relic:{relic.key}:{index}",
+                            owner=char,
+                            on=event,
+                            when=dict(spec.get("when", {})),
+                            do=tuple(spec.get("do", ())),
+                            cost=tuple(spec.get("cost", ())),
+                            choose=spec.get("choose"),
+                            status=None,
+                            source=relic.key,
+                        )
+                    )
+        return out
+
+    # ---- 触发 ----------------------------------------------------------
+    def fire(self, event: str, sheet: Sheet, ctx: dict[str, Any] | None = None) -> None:
+        ctx = dict(ctx or {})
+        ctx["event"] = event
+        asked: set[tuple[str, Any, Any]] = set()
+        for _ in range(MAX_FIRINGS):
+            progressed = False
+            for listener in self.collect(event):
+                if not sheet.valid:
+                    return
+                effect = ctx.get("effect")
+                item = ctx.get("item")
+                mark = (
+                    listener.lid,
+                    getattr(effect, "eid", None),
+                    getattr(item, "cid", None),
+                )
+                if mark in asked:
+                    continue
+                marker = self._marker(listener)
+                if effect is not None and marker in effect.payload.get("done_listeners", ()):
+                    continue
+                if item is not None and marker in item.done_listeners:
+                    continue
+                if event == "enemy.turn.end" and not self._is_enemy_turn(listener, ctx):
+                    continue
+                if not self._conditions(listener, sheet, ctx):
+                    continue
+                if self._triggers(listener) and listener.lid in sheet.triggered:
+                    continue
+                asked.add(mark)
+                choice = None
+                if listener.choose:
+                    options = self.game.choice_options(listener, sheet)
+                    if not options:
+                        continue
+                    if self.game.policy is None:
+                        continue
+                    choice = self.game.policy(listener.owner, sheet, options)
+                    if choice is None:
+                        continue
+                    if tuple(choice) not in options:
+                        raise ValueError(
+                            f"{listener.owner.name} 选的边不在候选里：{choice}"
+                        )
+                if self._apply(listener, sheet, ctx, choice):
+                    progressed = True
+            if not progressed:
+                return
+        raise RuntimeError("插手次数超过上限：检查数据里的 listen 是否互相触发")
+
+    # ---- 条件 ----------------------------------------------------------
+    @staticmethod
+    def _marker(listener: Listener) -> str:
+        """同一组对同一段效果只处理一次：标记用组号，不用某个成员的监听器编号。"""
+        gid = listener.status.payload.get("gid") if listener.status else None
+        return f"gid:{gid}" if gid is not None else listener.lid
+
+    def _shares_group(self, listener: Listener, other: Character | None) -> bool:
+        if listener.status is None or other is None:
+            return False
+        gid = listener.status.payload.get("gid")
+        if gid is None:
+            return False
+        return any(ref.gid == gid for ref in other.groups)
+
+    def _is_enemy_turn(self, listener: Listener, ctx: dict[str, Any]) -> bool:
+        """敌回终＝敌对的单个角色行动完毕。"""
+        actor = ctx.get("actor")
+        if actor is None or actor is listener.owner:
+            return False
+        return self.game.is_enemy(listener.owner, actor)
+
+    @staticmethod
+    def _triggers(listener: Listener) -> bool:
+        """会产生新效果的那种监听：一次原始结算里只准触发一次。"""
+        return any(action.get("action") == "add_effect" for action in listener.do)
+
+    def _conditions(self, listener: Listener, sheet: Sheet, ctx: dict[str, Any]) -> bool:
+        when = listener.when
+        effect = ctx.get("effect")
+        item = ctx.get("item")
+        actor = ctx.get("actor") or sheet.actor
+        if "effect_kind" in when:
+            kinds = when["effect_kind"]
+            kinds = [kinds] if isinstance(kinds, str) else list(kinds)
+            if effect is None or effect.kind not in kinds:
+                return False
+        if when.get("effect_target_is_owner") and (effect is None or effect.target is not listener.owner):
+            return False
+        if when.get("effect_amount_positive") and (effect is None or effect.amount <= 0):
+            return False
+        if when.get("actor_is_owner") and actor is not listener.owner:
+            return False
+        if when.get("actor_is_enemy") and (actor is None or not self.game.is_enemy(listener.owner, actor)):
+            return False
+        if when.get("actor_is_not_owner") and actor is listener.owner:
+            return False
+        if when.get("subject_is_owner") and ctx.get("subject") is not listener.owner:
+            return False
+        if when.get("status_is_own") and ctx.get("status") is not listener.status:
+            return False
+        if when.get("owner_not_turn_owner") and self.game.turn_owner is listener.owner:
+            return False
+        if when.get("listener_owner_is_not_sheet_actor") and listener.owner is sheet.actor:
+            return False
+        if when.get("effect_target_shares_group_with_owner") and not self._shares_group(
+            listener, effect.target if effect else None
+        ):
+            return False
+        if when.get("payer_shares_group_with_owner") and not self._shares_group(
+            listener, item.payer if item else None
+        ):
+            return False
+        return True
+
+    def _action_conditions(
+        self,
+        when: dict[str, Any],
+        listener: Listener,
+        sheet: Sheet,
+        ctx: dict[str, Any],
+    ) -> bool:
+        actor = ctx.get("actor") or sheet.actor
+        if when.get("listener_owner_is_not_sheet_actor") and listener.owner is sheet.actor:
+            return False
+        if when.get("actor_is_owner") and actor is not listener.owner:
+            return False
+        if when.get("actor_is_enemy") and (
+            actor is None or not self.game.is_enemy(listener.owner, actor)
+        ):
+            return False
+        if when.get("actor_is_not_owner") and actor is listener.owner:
+            return False
+        if when.get("subject_is_owner") and ctx.get("subject") is not listener.owner:
+            return False
+        if when.get("status_is_own") and ctx.get("status") is not listener.status:
+            return False
+        return True
+
+    def _effect_targets(
+        self,
+        ref: str,
+        listener: Listener,
+        sheet: Sheet,
+        ctx: dict[str, Any],
+    ) -> list[Character]:
+        """追加效果打到谁身上。引擎只认这几种说法，具体用哪个写在数据里。"""
+        effect: Effect | None = ctx.get("effect")
+        game = self.game
+        if ref == "all_others":
+            subject = ctx.get("subject") or sheet.actor
+            return [c for c in game.characters if not c.is_dead and c is not subject]
+        if ref == "all":
+            return [c for c in game.characters if not c.is_dead]
+        one = {
+            "sheet_actor": sheet.actor,
+            "listener_owner": listener.owner,
+            "effect_target": effect.target if effect is not None else None,
+            "effect_source": game.by_uid(effect.source_uid) if effect is not None else None,
+            "event_actor": ctx.get("actor"),
+            "subject": ctx.get("subject"),
+        }.get(ref)
+        if one is None:
+            return []
+        return [one]
+
+    # ---- 动手 ----------------------------------------------------------
+    def _pay(self, listener: Listener, sheet: Sheet) -> bool:
+        """插手的代价也变成单上的代价项：一样能被均摊、一样进账本。"""
+        game = self.game
+        start = len(sheet.costs)
+        for cost in listener.cost:
+            game.spawn_cost(
+                sheet,
+                payer=listener.owner,
+                resource=cost["resource"],
+                amount=int(cost.get("amount", 1)),
+                trait=cost.get("trait"),
+            )
+        return game.pay_cost_items(sheet, start)
+
+    def _apply(
+        self,
+        listener: Listener,
+        sheet: Sheet,
+        ctx: dict[str, Any],
+        choice: tuple[str, str] | None,
+    ) -> bool:
+        if not self._pay(listener, sheet):
+            return False
+        sheet.interferences.append(
+            {
+                "listener": listener.lid,
+                "owner": listener.owner.name,
+                "event": ctx.get("event"),
+                "choice": choice,
+            }
+        )
+        applied = False
+        for action in listener.do:
+            if "when" in action and not self._action_conditions(
+                action["when"], listener, sheet, ctx
+            ):
+                continue
+            applied = self._do(action, listener, sheet, ctx, choice) or applied
+        return applied
+
+    def _do(
+        self,
+        action: dict[str, Any],
+        listener: Listener,
+        sheet: Sheet,
+        ctx: dict[str, Any],
+        choice: tuple[str, str] | None,
+    ) -> bool:
+        game = self.game
+        kind = action["action"]
+        effect: Effect | None = ctx.get("effect")
+        item: CostItem | None = ctx.get("item")
+
+        if kind == "absorb":
+            if effect is None or listener.status is None:
+                return False
+            field = action.get("field", "value")
+            avail = listener.status.values.get(field, 0)
+            used = min(avail, effect.amount)
+            if used <= 0:
+                return False
+            game.basic.set_status_value(
+                listener.owner, listener.status, field, avail - used,
+                who=listener.owner.name, what="挡掉一部分",
+            )
+            game.emit(
+                f"  插手（{listener.source}·吸收）：{listener.owner.name} 挡掉 {used}"
+                f"（{field} {avail}→{avail - used}），本段 {effect.amount}→{effect.amount - used}"
+            )
+            effect.amount -= used
+            effect.payload["absorbed"] = effect.payload.get("absorbed", 0) + used
+            return True
+
+        if kind == "split_effect":
+            if effect is None:
+                return False
+            gid = listener.status.payload.get("gid") if listener.status else None
+            members = game.group_members(gid) or [effect.target]
+            if len(members) < 2:
+                return False
+            each = ceil_share(effect.amount, len(members))
+            game.emit(
+                f"  插手（{listener.source}·平分）：{effect.amount} 由 "
+                + "、".join(m.name for m in members)
+                + f" 各得 {each}（每一份各自向上取整）"
+            )
+            first = members[0]
+            effect.target = first
+            effect.amount = each
+            done = tuple(effect.payload.get("done_listeners", ())) + (self._marker(listener),)
+            effect.payload["done_listeners"] = done
+            for member in members[1:]:
+                game.spawn_effect(
+                    sheet, kind=effect.kind, target=member, amount=each,
+                    source=effect.source, payload={**effect.payload, "done_listeners": done},
+                )
+            return True
+
+        if kind == "split_cost":
+            if item is None or item.paid or item.skipped:
+                return False
+            if item.resource in set(action.get("exclude", ())):
+                return False
+            gid = listener.status.payload.get("gid") if listener.status else None
+            members = game.group_members(gid) or [item.payer]
+            if len(members) < 2:
+                return False
+            if item.payer not in members:
+                return False
+            each = ceil_share(item.amount, len(members))
+            game.emit(
+                f"  插手（{listener.source}·均摊）：{item.resource}{item.amount} 由 "
+                + "、".join(m.name for m in members)
+                + f" 各付 {each}（每一份各自向上取整；出手不摊）"
+            )
+            done = tuple(item.done_listeners) + (self._marker(listener),)
+            item.payer = members[0]
+            item.amount = each
+            item.done_listeners = done
+            for member in members[1:]:
+                child = game.spawn_cost(
+                    sheet, payer=member, resource=item.resource, amount=each,
+                    trait=item.trait,
+                )
+                child.done_listeners = done
+            return True
+
+        if kind == "add_effect":
+            targets = self._effect_targets(action.get("target", "sheet_actor"), listener, sheet, ctx)
+            if not targets:
+                return False
+            amount_ctx = {**ctx, "status": listener.status or ctx.get("status"),
+                          "listener": listener, "owner": listener.owner}
+            amount = game.resolve_amount(action.get("amount"), sheet, amount_ctx)
+            if amount <= 0:
+                return False
+            inherited = dict(effect.payload) if effect is not None else {}
+            inherited["done_listeners"] = tuple(
+                inherited.get("done_listeners", ())
+            ) + (self._marker(listener),)
+            sheet.triggered.add(listener.lid)
+            for target in targets:
+                game.emit(
+                    f"  插手（{listener.source}）：{listener.owner.name} 追加一段 "
+                    f"{action.get('kind', 'damage')} {amount} → {target.name}"
+                    f"（来源＝{listener.owner.name}）"
+                )
+                game.spawn_effect(
+                    sheet, kind=action.get("kind", "damage"), target=target, amount=amount,
+                    source=listener.source, source_uid=listener.owner.uid,
+                    payload=dict(inherited),
+                )
+            return True
+
+        if kind == "forbid":
+            reason = action.get("reason", "被拦截")
+            sheet.forbid(reason)
+            game.emit(f"  插手（{listener.source}）：{reason} → 整张单无效")
+            return True
+
+        if kind == "replace_sheet_ability":
+            if choice is None:
+                return False
+            new_spec = game.registry.spec_for_name(choice[1])
+            sheet.original_ability = sheet.ability
+            sheet.ability = new_spec
+            game.emit(
+                f"  插手（{listener.source}·{choice[0]}）：{listener.owner.name} 把"
+                f"【{sheet.original_ability.name}】换成【{new_spec.name}】，"
+                f"X={sheet.x} 与目标不变，不另付代价"
+            )
+            return True
+
+        if kind == "grant_ability":
+            if choice is None:
+                return False
+            new_spec = game.registry.spec_for_name(choice[1])
+            if listener.owner.has_ability(new_spec.key):
+                return False
+            if game.acquired_count(listener.owner) >= game.page_limit:
+                game.emit(
+                    f"  {listener.owner.name} 的页满了：放弃新道纹或自选一张替换，"
+                    "引擎不代选（先按放弃处理）。"
+                )
+                return True
+            game.basic.grant_ability(
+                listener.owner, new_spec.key, "acquired",
+                who=listener.owner.name, what="残韵学会新道纹",
+            )
+            game.emit(f"  学会：{listener.owner.name} 获得【{new_spec.name}】")
+            return True
+
+        if kind == "replace_daowen":
+            if choice is None:
+                return False
+            new_spec = game.registry.spec_for_name(choice[1])
+            holder_name = action.get("target", "sheet_actor")
+            holder = sheet.actor if holder_name == "sheet_actor" else listener.owner
+            old = sheet.original_ability or sheet.ability
+            if holder.has_ability(old.key):
+                game.basic.remove_ability(
+                    holder, old.key, who=listener.owner.name, what="残韵永久替换"
+                )
+            if not holder.has_ability(new_spec.key):
+                game.basic.grant_ability(
+                    holder, new_spec.key, "acquired",
+                    who=listener.owner.name, what="残韵永久替换",
+                )
+            game.emit(
+                f"  替换：{holder.name} 的【{old.name}】永久变成【{new_spec.name}】"
+            )
+            return True
+
+        raise ValueError(f"没实现的插手动作：{kind}")

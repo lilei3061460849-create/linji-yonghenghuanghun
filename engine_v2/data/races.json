@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "note": "种族＝数据；名字必须出现在《规则正文·种族》的六族清单里。innate 是出生自带的那件遗物键，null 表示没有先天遗物。",
+  "races": [
+    {"key": "race_microlight", "name": "微光者", "innate": "resonance_core"},
+    {"key": "race_monster", "name": "怪物", "innate": "obsession"},
+    {"key": "race_merfolk", "name": "鲛族", "innate": "merfolk_blood"},
+    {"key": "race_vampire", "name": "血族", "innate": "vampire_blood"},
+    {"key": "race_dragon", "name": "龙族", "innate": "dragon_blood"},
+    {"key": "race_npc", "name": "NPC", "innate": null}
+  ]
+}

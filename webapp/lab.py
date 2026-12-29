@@ -95,9 +95,9 @@ def _daowen_groups() -> list[dict[str, Any]]:
     # 衍生道纹可以像普通道纹一样直接放进角色卡的道纹栏，
     # 不必非得在局内花【转换】+血限2+属性点3 去发现。这里单独成组，名字与条文
     # 直接从 engine.derivatives 取，避免界面自建一份名单。
-    add("衍生道纹（母本衍生）", [spec.name for spec in derivative_rules.DERIVATIVE_SPECS],
-        "由母本道纹（杀伐／透支／再生）收益置换而来；局内也可用 0 出手【衍生】发现。")
-    add("通用核心（开局可发现）", list(SHAFA_LOOP_DAOWEN),
+    add("普通后天", [spec.name for spec in derivative_rules.DERIVATIVE_SPECS],
+        "普通后天 9 牌，按各自原支付与原效果发动、各占 1 张死者之页。")
+    add("通用道纹", list(SHAFA_LOOP_DAOWEN),
         "开局【发现】只从这八种里抽；演武场里可任选。")
     add("原始怪物", sorted(ORIGINAL_MONSTER_DAOWEN))
     add("怪物转化", sorted(MONSTER_TRANSFORM_DAOWEN))

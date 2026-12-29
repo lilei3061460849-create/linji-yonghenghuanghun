@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "note": "三个试验能力：只写数据、不改引擎。格挡＝受伤前挡掉一部分；反伤＝受伤后让攻击者掉血；封锁＝目标在自己行动之外不能发动道纹。",
+  "entries": [
+    {
+      "key": "trial_block",
+      "name": "试验·格挡",
+      "text": "试验·格挡X：支付X法力，自身获得格挡X，持续∞。",
+      "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": "1"}],
+      "target": {"mode": "explicit", "count": "1"},
+      "duration": null,
+      "ops": [
+        {
+          "op": "add_status",
+          "kind": "格挡",
+          "remains": "inf",
+          "values": {"block": "X"},
+          "listen": [
+            {
+              "on": "effect.before",
+              "when": {"effect_kind": "damage", "effect_target_is_owner": true},
+              "do": [{"action": "absorb", "field": "block"}]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "trial_thorns",
+      "name": "试验·反伤",
+      "text": "试验·反伤X：支付X法力，自身获得反伤，持续∞；受到伤害后攻击者失去等量生命。",
+      "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": "1"}],
+      "target": {"mode": "explicit", "count": "1"},
+      "duration": null,
+      "ops": [
+        {
+          "op": "add_status",
+          "kind": "反伤",
+          "remains": "inf",
+          "listen": [
+            {
+              "on": "effect.after",
+              "when": {
+                "effect_kind": "damage",
+                "effect_target_is_owner": true,
+                "effect_amount_positive": true
+              },
+              "do": [
+                {
+                  "action": "add_effect",
+                  "kind": "damage",
+                  "target": "effect_source",
+                  "amount": {"ref": "effect.amount"}
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "trial_seal",
+      "name": "试验·封锁",
+      "text": "试验·封锁X：支付X法力，目标在自己行动之外不能发动道纹，持续∞。",
+      "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": "1"}],
+      "target": {"mode": "explicit", "count": "1"},
+      "duration": null,
+      "ops": [
+        {
+          "op": "add_status",
+          "kind": "封锁",
+          "remains": "inf",
+          "listen": [
+            {
+              "on": "sheet.open",
+              "when": {"actor_is_owner": true, "owner_not_turn_owner": true},
+              "do": [{"action": "forbid", "reason": "被封住：自己行动之外不能发动道纹"}]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

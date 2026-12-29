@@ -168,7 +168,7 @@
       <div class="btnbar">
         <button id="newChar" class="primary">＋ 新建角色</button>
       </div>
-      <div class="hintline">角色卡只保存配方（名字/血限与法限/资源/道纹/遗物/消耗品），开局时再按配方现场构造。</div>
+      <div class="hintline">角色卡只保存配方（名字/血限与法限/资源/道纹/遗物），开局时再按配方现场构造。</div>
       <div class="hintline" id="syncText">正在读取 GitHub 同步状态…</div>
       <div class="btnbar" style="margin-top:8px">
         <button id="syncNow">同步到 GitHub</button>
@@ -188,7 +188,7 @@
         <button id="eFactionPlayer" class="on">轮回者</button>
         <button id="eFactionMonster">怪物</button>
       </div>
-      <div class="hintline" id="eFactionHint" style="margin-bottom:8px">轮回者阵营：玩家侧逻辑（施法/消耗品/癌变…）。对决里摆到轮回者侧。</div>
+      <div class="hintline" id="eFactionHint" style="margin-bottom:8px">轮回者阵营：玩家侧逻辑（施法/遗物/癌变…）。对决里摆到轮回者侧。</div>
 
       <div class="row" style="margin-bottom:8px">
         <button id="eModeRule" class="on">规则模式（25 点）</button>
@@ -224,9 +224,9 @@
       <div class="hintline" id="eAttrHint"></div>
 
       <div class="grid2" style="margin-top:10px">
-        <label class="field">碎片<input id="eShards" type="number" min="0" max="999999" value="20"></label>
         <label class="field">残韵方向<select id="eResonance"></select></label>
-        <div class="hintline">残韵核心（耐久3/3）开局发放，这里选的是首次【使用残韵】的变化方向；事件奖励回复核心耐久+1（封顶3）。</div>
+        <input id="eShards" type="hidden" value="0">
+        <div class="hintline">残韵核心（耐久3/3）开局发放；面板折算值由血限÷6＋法限×2自动计算，不再手填属性点。</div>
       </div>
 
       <h2 style="margin-top:16px">道纹<span id="eDaowenCount">0 种</span></h2>
@@ -240,12 +240,11 @@
       <div class="detail" id="eRelicDetail">点一下遗物，这里显示它的完整效果。</div>
       <div class="hintline" id="eRelicHint"></div>
 
-      <h2 style="margin-top:16px">消耗品<span id="eItemCount">0 件</span></h2>
-      <input id="eItemSearch" type="search" placeholder="搜索消耗品名 / 类型 / 效果…"
-             style="margin-bottom:6px" />
-      <div id="eItemPicker" class="picker"></div>
-      <div class="detail" id="eItemDetail">点一下消耗品，这里显示它的完整效果。</div>
-      <div id="eItemSelected" style="margin-top:6px"></div>
+      <div id="eItemPicker" class="picker" hidden></div>
+      <div class="detail" id="eItemDetail" hidden></div>
+      <div id="eItemSelected" hidden></div>
+      <input id="eItemSearch" type="hidden" value="">
+      <span id="eItemCount" hidden></span>
 
       <div class="btnbar">
         <button id="saveChar" class="primary">保存角色</button>
@@ -388,8 +387,7 @@ function sheetLine(sheet){
   const rolled = (sheet.roll && Object.keys(sheet.roll).length) ? " · 🎲随机" : "";
   const faction = sheet.faction === "怪物" ? " · ⚔怪物" : "";
   return `${faction ? "⚔怪物 · " : ""}血 ${l.blood} / 法 ${l.mana}${rolled} · 道纹 ${(sheet.daowen || []).length}`
-       + ` · 遗物 ${(sheet.relics || []).length} · 消耗品 ${(sheet.consumables || []).length}`
-       + ` · 碎片 ${sheet.shards ?? 0}`;
+       + ` · 遗物 ${(sheet.relics || []).length}`;
 }
 
 /* ---------------------------------------------------------------- 数据加载 */
@@ -549,7 +547,7 @@ function setEditorFaction(faction){
   $("eFactionMonster").classList.toggle("on", editing.faction === "怪物");
   $("eFactionHint").textContent = editing.faction === "怪物"
     ? "怪物阵营：怪物侧逻辑（痛苦的偏爱、回始回满法力与异变…）。对决里自动摆到怪物侧（A/B 槽位都行）；单人演武不支持。"
-    : "轮回者阵营：玩家侧逻辑（施法/消耗品/癌变…）。对决里摆到轮回者侧。";
+    : "轮回者阵营：玩家侧逻辑（施法/遗物/癌变…）。对决里摆到轮回者侧。";
 }
 $("eFactionPlayer").onclick = () => setEditorFaction("轮回者");
 $("eFactionMonster").onclick = () => setEditorFaction("怪物");
@@ -635,7 +633,7 @@ function updateEditorHint(){
   }
   const l = limitsOf(editing);
   $("eAttrHint").textContent = `${hint} 当前：血 ${l.blood} / 法 ${l.mana}`
-    + ` · 遗物可同时启用 ${Math.ceil(Math.max(0, l.blood) / 30)} 件`;
+    + ` · 死者之页 10 张`;
 }
 
 /* 点选即显示完整条文：名称 + 效果，已选/未选标注在第二行。 */

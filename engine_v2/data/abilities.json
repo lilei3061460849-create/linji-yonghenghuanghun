@@ -1,0 +1,320 @@
+{
+  "version": 3,
+  "note": "能力＝数据：时机、条件、代价、目标、动作、监听器。名字只在这里和仓库文档里出现，引擎代码不写名字。",
+  "group_labels": {
+    "spread": "平分组",
+    "shared_cost": "均摊组"
+  },
+  "entries": [
+    {
+      "key": "dmg_square",
+      "heading": "杀伐",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "X"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "lose_hp",
+          "amount": "X*X"
+        }
+      ]
+    },
+    {
+      "key": "heal_square",
+      "heading": "再生",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "X"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "gain_hp",
+          "amount": "X*X",
+          "clawback": {
+            "kind": "生命加成",
+            "on_expire": [
+              {
+                "op": "lose_hp",
+                "amount": {
+                  "ref": "status.values.clawback"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "random_volley",
+      "heading": "阴阳",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "X"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "lose_hp",
+          "random_total": "X*X",
+          "times": "X"
+        }
+      ]
+    },
+    {
+      "key": "spread_group",
+      "heading": "波及",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "2*X"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "X"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "make_group",
+          "group": "spread",
+          "include_self": false,
+          "remains": "inf",
+          "listen": [
+            {
+              "on": "effect.before",
+              "when": {
+                "effect_target_shares_group_with_owner": true
+              },
+              "do": [
+                {
+                  "action": "split_effect"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "shared_cost_group",
+      "heading": "共罪",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "hp",
+          "expr": "5*X"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "X",
+        "exclude_self": true
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "make_group",
+          "group": "shared_cost",
+          "include_self": true,
+          "remains": "inf",
+          "listen": [
+            {
+              "on": "cost.before",
+              "when": {
+                "payer_shares_group_with_owner": true
+              },
+              "do": [
+                {
+                  "action": "split_cost",
+                  "exclude": [
+                    "action"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "freeze_abilities",
+      "heading": "冰冻",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "cooldown",
+          "expr": "X"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "disable_abilities",
+          "count": "X",
+          "remains": "inf"
+        }
+      ]
+    },
+    {
+      "key": "transfer_status",
+      "heading": "流动",
+      "timing": "active",
+      "requires": [
+        "receiver"
+      ],
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "10*X"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "move_status",
+          "count": "X"
+        }
+      ]
+    },
+    {
+      "key": "morph_race",
+      "heading": "变形",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "X"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "mapped",
+        "count": "X",
+        "payload": "race"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "set_race"
+        },
+        {
+          "op": "swap_innate_relic"
+        },
+        {
+          "op": "add_status",
+          "kind": "种族置换",
+          "remains": "X",
+          "payload": {
+            "prev_race": "@prev_race",
+            "prev_relic": "@prev_relic"
+          },
+          "on_expire": [
+            {
+              "op": "revert_race"
+            },
+            {
+              "op": "restore_innate_relic"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "mercy_flat",
+      "heading": "慈悲",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "X"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "gain_hp",
+          "amount": "X"
+        }
+      ]
+    }
+  ],
+  "extra_edges": [],
+  "resonance_types": [
+    "反转",
+    "转换",
+    "曲解"
+  ]
+}

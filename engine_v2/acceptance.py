@@ -1,0 +1,734 @@
+"""验收剧本（返工版）：四个 bug 的修复 + 三个只写数据的试验能力 + 一次性叠加。
+
+跑法：`.venv/bin/python -m engine_v2.acceptance`
+
+本文件也扫名字：里面不写任何道纹／遗物／种族的名字，需要显示名字时一律从数据读。
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from engine_v2.game import Game
+from engine_v2.model import Character
+from engine_v2.registry import Registry
+
+DATA = Path(__file__).resolve().parent / "data" / "samples"
+
+
+def nm(game: Game, key: str) -> str:
+    return game.registry.abilities[key].name
+
+
+def rn(game: Game, key: str) -> str:
+    return game.registry.races[key].name
+
+
+def gl(game: Game, kind: str) -> str:
+    return game.registry.group_label(kind)
+
+
+def edge(game: Game, index: int) -> str:
+    """边集类型名（谁⇄谁的那种边），由《规则正文》给出。"""
+    return game.registry.resonance_types[index]
+
+
+def load_trials() -> list[dict[str, Any]]:
+    return json.loads((DATA / "trial_abilities.json").read_text(encoding="utf-8"))["entries"]
+
+
+def load_triggers() -> list[dict[str, Any]]:
+    return json.loads((DATA / "trial_triggers.json").read_text(encoding="utf-8"))["entries"]
+
+
+def load_new_ability() -> dict[str, Any]:
+    return json.loads((DATA / "new_ability.json").read_text(encoding="utf-8"))["entry"]
+
+
+def section(title: str) -> None:
+    print()
+    print("=" * 78)
+    print(title)
+    print("=" * 78)
+
+
+_TRIGGERS_ANNOUNCED = False
+
+
+def install_triggers(game: Game) -> None:
+    global _TRIGGERS_ANNOUNCED
+    for entry in load_triggers():
+        spec = game.registry.install_ability(entry)
+        if not _TRIGGERS_ANNOUNCED:
+            print("已装数据：", spec.describe())
+    _TRIGGERS_ANNOUNCED = True
+
+
+def build(seed: int = 20261229) -> Game:
+    reg = Registry()
+    specs = [
+        # uid, 名字, 法限, 血限, 命, 冷却, 法力, 阵营
+        ("b1", "伯一", 12, 35, 35, 0, 12, "B"),
+        ("b2", "伯二", 11, 30, 30, 0, 11, "B"),
+        ("b3", "伯三", 11, 30, 30, 0, 11, "B"),
+        ("a1", "阿甲", 9, 40, 40, 0, 9, "A"),
+        ("a2", "阿乙", 7, 40, 40, 0, 7, "A"),
+        ("a3", "阿丙", 6, 40, 40, 4, 6, "A"),
+    ]
+    chars = [
+        Character(
+            uid, name, race_key="race_microlight", faction_key=faction,
+            mana_limit=mana_limit, blood_limit=blood_limit, hp=hp,
+            mana=mana, cooldown=cooldown,
+        )
+        for uid, name, mana_limit, blood_limit, hp, cooldown, mana, faction in specs
+    ]
+    game = Game(chars, reg, seed=seed, echo=print)
+    roster = {
+        "伯一": ["dmg_square", "heal_square", "morph_race", "freeze_abilities"],
+        "伯二": ["transfer_status", "dmg_square"],
+        "伯三": ["random_volley", "heal_square"],
+        "阿甲": ["spread_group", "dmg_square"],
+        "阿乙": ["shared_cost_group", "dmg_square"],
+        "阿丙": ["freeze_abilities", "dmg_square", "transfer_status"],
+    }
+    for char in chars:
+        race = reg.race(char.race_key)
+        if race.innate is not None:
+            relic = reg.relic(race.innate)
+            game.basic.grant_relic(
+                char, relic.key, relic.durability, who="世界", what="出生自带先天遗物"
+            )
+        for key in roster[char.name]:
+            game.basic.grant_ability(
+                char, key, "acquired", who="世界", what="持有能力"
+            )
+    return game
+
+
+def act(game: Game, char: Character, key: str, x: int, targets, *, params=None):
+    game.basic.gain_action(char, 1, what="演示补出手")
+    return game.use_ability(char, key, x, targets, params=params)
+
+
+def resupply(game: Game) -> None:
+    """验收剧本的补给：法力、生命、出手回满，方便每一节独立演示（同样走账本）。"""
+    for char in game.characters:
+        if char.mana < char.mana_limit:
+            game.basic.set_cell(char, "mana", char.mana_limit,
+                                who="世界", what="演示补给回满法力")
+        if char.hp < char.blood_limit:
+            game.basic.set_cell(char, "hp", char.blood_limit,
+                                who="世界", what="演示补给回满生命")
+        if char.actions < 1:
+            game.basic.gain_action(char, 1, what="演示补给出手")
+
+
+def core(game: Game, char: Character) -> list[int]:
+    return [r.durability for r in char.relics if r.key == "resonance_core"]
+
+
+def demo_queue(game: Game) -> None:
+    section("验收一：3 对 3 排队与“持续X”递减（原任务清单仍有效）")
+    game.begin_round()
+    for actor in list(game.order):
+        game.open_turn(actor)
+        if actor.name == "伯一":
+            act(game, actor, "morph_race", 1, [game.find("伯二")],
+                params={"races": {"伯二": rn(game, "race_monster")}})
+        else:
+            print(f"【{actor.name}·行动】跳过，攒下的出手保留（{actor.actions}）")
+        game.close_turn(actor)
+
+
+def demo_bug_rounding(game: Game) -> None:
+    section("验收二（bug 1）：平分时每一份各自向上取整")
+    a1, a2, b2, b3 = (game.find(n) for n in ("阿甲", "阿乙", "伯二", "伯三"))
+    game.begin_round()
+    act(game, a1, "spread_group", 2, [b2, b3])
+    hp = (b2.hp, b3.hp)
+    print(f"→ {gl(game, 'spread')}已成立，伯二命 {hp[0]} / 伯三命 {hp[1]}")
+    act(game, a1, "dmg_square", 3, [b2])
+    print(f"→ 9 点伤害两人分（每份 ceil(9/2)=5）：伯二 {hp[0]}→{b2.hp}、伯三 {hp[1]}→{b3.hp}")
+    assert (hp[0] - b2.hp, hp[1] - b3.hp) == (5, 5)
+
+    b1 = game.find("伯一")
+    act(game, a2, "shared_cost_group", 1, [b1])
+    mana = (a2.mana, b1.mana)
+    act(game, a2, "dmg_square", 3, [b3])
+    print(f"→ {gl(game, 'shared_cost')}付 3 法力（每份 ceil(3/2)=2）：阿乙 {mana[0]}→{a2.mana}、"
+          f"伯一 {mana[1]}→{b1.mana}")
+    assert (mana[0] - a2.mana, mana[1] - b1.mana) == (2, 2)
+
+
+def demo_bug_rewind(game: Game) -> None:
+    section("验收三（bug 2）：倒回之后，持续照样能再减一次")
+    char = game.find("伯三")
+    game.basic.add_status(char, kind="试验", source_key=None, remains=2, payload={},
+                          who="世界", what="挂一条持续2")
+    status = [s for s in char.statuses if s.kind == "试验"][0]
+    game.begin_round()
+    game.open_turn(char)
+    game.close_turn(char)
+    print(f"→ 第一次行动完毕：持续 {status.remains}（回合号也进账本：{status.last_tick_round}）")
+    first = status.remains
+    game.rewind_to_round_start()
+    print(f"→ 倒回到本回合开始：持续回到 {status.remains}，回合号回到 {status.last_tick_round}")
+    game.open_turn(char)
+    game.close_turn(char)
+    print(f"→ 再次行动完毕：持续 {status.remains}（修好前这里会卡在 2 不再减）")
+    assert first == 1 and status.remains == 1
+
+
+def demo_bug_receiver(game: Game) -> None:
+    section(f"验收四（bug 3）：{nm(game, 'transfer_status')}没填接收人 → 整单无效、不扣代价")
+    b1, a3 = game.find("伯一"), game.find("阿丙")
+    game.basic.add_status(b1, kind="试验", source_key=None, remains=2, payload={},
+                          who="世界", what="挂一条持续2")
+    game.begin_round()
+    mana, actions = a3.mana, a3.actions
+    a3.cells["actions"].set(1) if False else None
+    game.basic.gain_action(a3, 1, what="演示补出手")
+    actions = a3.actions
+    sheet = game.use_ability(a3, "transfer_status", 1, [b1])
+    print(f"→ 单据有效？{sheet.valid}，原因：{sheet.forbid_reason}")
+    print(f"→ 阿丙 法力 {mana}→{a3.mana}，出手 {actions}→{a3.actions}（都没扣）")
+    assert sheet.valid is False and a3.mana == mana and a3.actions == actions
+
+
+def demo_bug_resonance(game: Game) -> None:
+    section("验收五（bug 4）：残韵同一窗口可多次插入、发动者本人也能插、学会与永久替换")
+    a1, a2, a3, b2, b3 = (game.find(n) for n in ("阿甲", "阿乙", "阿丙", "伯二", "伯三"))
+    game.begin_round()
+
+    # (a) 同一窗口插两次：按先来后到，第一个插完之后第二个仍能插
+    def policy_two(responder, sheet, options):
+        want = {"伯二": (edge(game, 0), nm(game, "heal_square")),
+                "伯三": (edge(game, 1), nm(game, "mercy_flat"))}
+        if responder.name in want and want[responder.name] in options:
+            return want[responder.name]
+        return None
+
+    game.set_resonance_policy(policy_two)
+    before = (core(game, b2)[0], core(game, b3)[0])
+    print(f"→ 阿丙发动{nm(game, 'dmg_square')}；伯二先插（{edge(game, 0)}→{nm(game, 'heal_square')}），伯三接着插（{edge(game, 1)}→{nm(game, 'mercy_flat')}）：")
+    act(game, a3, "dmg_square", 2, [a1])
+    game.set_resonance_policy(None)
+    after = (core(game, b2)[0], core(game, b3)[0])
+    print(f"   伯二核心耐久 {before[0]}→{after[0]}，伯三核心耐久 {before[1]}→{after[1]}")
+    assert after == (before[0] - 1, before[1] - 1)
+
+    # (b) 发动者本人插自己的道纹：自用＝保留母本 + 学会新的
+    game.set_resonance_policy(
+        lambda responder, sheet, options: (
+            (edge(game, 0), nm(game, "heal_square")) if responder is a2
+            and (edge(game, 0), nm(game, "heal_square")) in options else None
+        )
+    )
+    print(f"→ 阿乙发动{nm(game, 'dmg_square')}，自己插残韵改成"
+          f"{nm(game, 'heal_square')}（自用）：")
+    act(game, a2, "dmg_square", 2, [a1])
+    game.set_resonance_policy(None)
+    print(f"   阿乙仍持有{nm(game, 'dmg_square')}？{a2.has_ability('dmg_square')}；"
+          f"学会{nm(game, 'heal_square')}？{a2.has_ability('heal_square')}")
+    assert a2.has_ability("dmg_square") and a2.has_ability("heal_square")
+
+    # (c) 他人插：目标道纹永久变成新的，插手者同时学会
+    game.set_resonance_policy(
+        lambda responder, sheet, options: (
+            (edge(game, 0), nm(game, "heal_square")) if responder is a3
+            and (edge(game, 0), nm(game, "heal_square")) in options else None
+        )
+    )
+    print(f"→ 阿乙再发{nm(game, 'dmg_square')}，阿丙插手改成"
+          f"{nm(game, 'heal_square')}（他人用）：")
+    act(game, a2, "dmg_square", 1, [a1])
+    game.set_resonance_policy(None)
+    print(f"   阿乙还持有{nm(game, 'dmg_square')}？{a2.has_ability('dmg_square')}；"
+          f"阿乙有{nm(game, 'heal_square')}？{a2.has_ability('heal_square')}；"
+          f"阿丙学会{nm(game, 'heal_square')}？{a3.has_ability('heal_square')}")
+    assert not a2.has_ability("dmg_square")
+    assert a3.has_ability("heal_square")
+
+    # 演示用：把被替换掉的那张补回去，后面的验收还要用
+    game.basic.grant_ability(a2, "dmg_square", "acquired", who="世界", what="演示后补回")
+
+
+def demo_trials(game: Game) -> None:
+    section("验收六：三个只写数据的试验能力（格挡／反伤／封锁）")
+    for entry in load_trials():
+        spec = game.registry.install_ability(entry)
+        print("已装数据：", spec.describe())
+    a1, a3, b1, b2 = (game.find(n) for n in ("阿甲", "阿丙", "伯一", "伯二"))
+    resupply(game)
+    for key in ("trial_block", "trial_thorns"):
+        game.basic.grant_ability(a1, key, "acquired", who="世界", what="试验能力")
+    game.basic.grant_ability(b2, "trial_seal", "acquired", who="世界", what="试验能力")
+    game.begin_round()
+
+    print("\n① 格挡：受伤前挡掉一部分")
+    resupply(game)
+    act(game, a1, "trial_block", 3, [a1])
+    hp = a1.hp
+    act(game, b1, "dmg_square", 2, [a1])
+    print(f"→ 4 点伤害，挡掉 3，只掉 1：阿甲 {hp}→{a1.hp}")
+    assert hp - a1.hp == 1
+
+    print("\n② 反伤：受伤后让攻击者掉血")
+    act(game, a1, "trial_thorns", 1, [a1])
+    hp_b1 = b1.hp
+    act(game, b1, "dmg_square", 1, [a1])
+    print(f"→ 伯一打阿甲 1 点，反伤回到伯一：{hp_b1}→{b1.hp}")
+    assert b1.hp < hp_b1
+
+    print("\n③ 封锁：目标在自己行动之外不能发动道纹")
+    game.open_turn(b2)
+    act(game, b2, "trial_seal", 1, [a3])
+    game.close_turn(b2)
+    mana = a3.mana
+    ability = "heal_square" if a3.has_ability("heal_square") else "mercy_flat"
+    sheet = act(game, a3, ability, 1, [b2])
+    print(f"→ 阿丙在伯二行动之外想发动道纹：有效？{sheet.valid}"
+          f"（{sheet.forbid_reason}），法力 {mana}→{a3.mana}（没扣）")
+    assert sheet.valid is False and a3.mana == mana
+
+
+def demo_combo(game: Game) -> None:
+    section(f"验收七：{nm(game, 'trial_block')} + {nm(game, 'spread_group')} + 残韵 在同一张结算单上一起作用")
+    a1, a3, b2, b3 = (game.find(n) for n in ("阿甲", "阿丙", "伯二", "伯三"))
+    resupply(game)
+    game.begin_round()
+    game.basic.grant_ability(b2, "trial_block", "acquired", who="世界", what="试验能力")
+    print(f"开场：伯二先给自己挂{nm(game, 'trial_block')} 2；伯二、伯三在同一个"
+          f"{gl(game, 'spread')}里；阿丙持{game.registry.relic('resonance_core').name}。")
+    act(game, b2, "trial_block", 2, [b2])
+
+    def policy(responder, sheet, options):
+        if responder is a3 and (edge(game, 2), nm(game, "random_volley")) in options:
+            return (edge(game, 2), nm(game, "random_volley"))
+        return None
+
+    game.set_resonance_policy(policy)
+    print(f"阿甲对伯二发动{nm(game, 'dmg_square')} X=2，阿丙插残韵（{edge(game, 2)}→"
+          f"{nm(game, 'random_volley')}）把道纹换掉，X 与目标不变；换完仍是伤害，"
+          f"于是继续走{gl(game, 'spread')}与{nm(game, 'trial_block')}：")
+    before = (b2.hp, b3.hp)
+    act(game, a1, "dmg_square", 2, [b2])
+    game.set_resonance_policy(None)
+    print(f"→ 伯二 {before[0]}→{b2.hp}（分到他那份被格挡吃掉，一点没掉）、"
+          f"伯三 {before[1]}→{b3.hp}")
+    assert b2.hp == before[0] and b3.hp < before[1], "格挡、平分、残韵三样都在这一单上生效"
+
+
+# ---------------------------------------------------------------- 第二轮
+def demo_reflect(game: Game) -> Game:
+    section("验收九（第二轮·效果记来源）：双方都有反伤，A 打 B 4 点")
+    install_triggers(game)
+    for entry in load_trials():
+        game.registry.install_ability(entry)
+    a1, b2 = game.find("阿甲"), game.find("伯二")
+    for char in (a1, b2):
+        game.basic.grant_ability(char, "trial_thorns", "acquired", who="世界", what="试验能力")
+    game.begin_round()
+    act(game, a1, "trial_thorns", 4, [a1])
+    act(game, b2, "trial_thorns", 4, [b2])
+    hp = (a1.hp, b2.hp)
+    print("\n阿甲打伯二 4 点：伯二掉 4 → 伯二的反伤弹回阿甲 4 → 阿甲的反伤再弹回伯二 4，"
+          "伯二那条监听这一单已经触发过，停。")
+    act(game, a1, "dmg_square", 2, [b2])
+    print(f"→ 阿甲 {hp[0]}→{a1.hp}（掉 {hp[0] - a1.hp}）、伯二 {hp[1]}→{b2.hp}"
+          f"（掉 {hp[1] - b2.hp}）")
+    assert (hp[0] - a1.hp, hp[1] - b2.hp) == (4, 8), "互相反弹：各弹一次就停"
+    print("   （修好前：反伤把“攻击者”当成原单发动者，阿甲自己的反伤弹回了自己，阿甲掉 8）")
+    return game
+
+
+def demo_round_end_heal(game: Game) -> Game:
+    section("验收十（第二轮·时机）：回终回血")
+    install_triggers(game)
+    a1 = game.find("阿甲")
+    game.basic.grant_ability(a1, "trial_roundend_heal", "acquired", who="世界", what="试验能力")
+    game.begin_round()
+    act(game, a1, "trial_roundend_heal", 3, [a1])
+    game.basic.change_hp(a1, -10, who="世界", what="演示前先掉血")
+    hp = a1.hp
+    game.end_round()
+    print(f"→ 回终：阿甲 {hp}→{a1.hp}")
+    assert a1.hp == hp + 3
+    return game
+
+
+def demo_enemy_turn_end(game: Game) -> Game:
+    section("验收十一（第二轮·时机）：敌回终扣血（触发代价会被均摊组摊掉）")
+    install_triggers(game)
+    a2, b2 = game.find("阿乙"), game.find("伯二")
+    for key in ("trial_enemy_end_drain", "shared_cost_group"):
+        game.basic.grant_ability(a2, key, "acquired", who="世界", what="试验能力")
+    game.begin_round()
+    act(game, a2, "trial_enemy_end_drain", 2, [a2])
+    act(game, a2, "shared_cost_group", 1, [b2])     # 阿乙与伯二同组：代价均摊
+    hp_b, mana = b2.hp, (a2.mana, b2.mana)
+    game.open_turn(b2)
+    game.close_turn(b2)
+    print(f"\n→ 敌对的伯二行动完毕：伯二 {hp_b}→{b2.hp}（触发者付的 1 法力由组员各 1）")
+    print(f"→ 阿乙法力 {mana[0]}→{a2.mana}、伯二法力 {mana[1]}→{b2.mana}")
+    assert b2.hp == hp_b - 2
+    return game
+
+
+def demo_hp_zero(game: Game) -> Game:
+    section("验收十二（第二轮·时机）：命零时触发（归零后到回始才死）")
+    install_triggers(game)
+    a3, b2, b3 = game.find("阿丙"), game.find("伯二"), game.find("伯三")
+    game.basic.grant_ability(a3, "trial_death_burst", "acquired", who="世界", what="试验能力")
+    game.begin_round()
+    act(game, a3, "trial_death_burst", 3, [a3])
+    game.basic.change_hp(a3, -(a3.hp - 4), who="世界", what="演示前先削血")
+    hp = (b2.hp, b3.hp)
+    act(game, game.find("伯一"), "dmg_square", 2, [a3])   # 4 点：阿丙归零
+    print(f"\n→ 阿丙归零（命 {a3.hp}，还活着）：命零类触发此刻不结算，伯二 {b2.hp}、伯三 {b3.hp}")
+    assert a3.alive and a3.hp == 0 and (b2.hp, b3.hp) == hp
+    game.end_round()
+    game.begin_round()                                    # 回始：先判命零
+    print(f"→ 下回合回始判命零：阿丙死了，余响这时才炸 —— 伯二 {hp[0]}→{b2.hp}、伯三 {hp[1]}→{b3.hp}")
+    assert not a3.alive and (hp[0] - b2.hp, hp[1] - b3.hp) == (3, 3)
+    return game
+
+
+def demo_status_expire(game: Game) -> Game:
+    section("验收十三（第二轮·时机）：状态到期时触发")
+    install_triggers(game)
+    a1, b1 = game.find("阿甲"), game.find("伯一")
+    game.basic.grant_ability(a1, "trial_expire_burn", "acquired", who="世界", what="试验能力")
+    game.begin_round()
+    act(game, a1, "trial_expire_burn", 2, [b1])
+    hp = b1.hp
+    game.open_turn(b1)
+    game.close_turn(b1)
+    print(f"\n→ 焦痕（持续1）到期：伯一 {hp}→{b1.hp}")
+    assert b1.hp == hp - 2
+    return game
+
+
+def demo_trigger_split_and_block() -> None:
+    section("验收十四（第二轮）：触发造成的伤害照样被平分组各分、被格挡挡下")
+    print("① 被格挡挡下")
+    game = build()
+    install_triggers(game)
+    a1, b1 = game.find("阿甲"), game.find("伯一")
+    for entry in load_trials():
+        game.registry.install_ability(entry)
+    game.basic.grant_ability(a1, "trial_expire_burn", "acquired", who="世界", what="试验能力")
+    game.basic.grant_ability(b1, "trial_block", "acquired", who="世界", what="试验能力")
+    game.begin_round()
+    act(game, b1, "trial_block", 3, [b1])
+    act(game, a1, "trial_expire_burn", 2, [b1])
+    hp = b1.hp
+    game.open_turn(b1)
+    game.close_turn(b1)
+    print(f"→ 到期伤害 2 被格挡吃掉：伯一 {hp}→{b1.hp}")
+    assert b1.hp == hp
+
+    print("\n② 被平分组各分")
+    game = build()
+    install_triggers(game)
+    a1, b1, b2 = game.find("阿甲"), game.find("伯一"), game.find("伯二")
+    game.basic.grant_ability(a1, "trial_expire_burn", "acquired", who="世界", what="试验能力")
+    game.begin_round()
+    act(game, a1, "spread_group", 2, [b1, b2])
+    act(game, a1, "trial_expire_burn", 3, [b1])
+    hp = (b1.hp, b2.hp)
+    game.open_turn(b1)
+    game.close_turn(b1)
+    print(f"→ 到期伤害 3 被两人各分 ceil(3/2)=2：伯一 {hp[0]}→{b1.hp}、伯二 {hp[1]}→{b2.hp}")
+    assert (hp[0] - b1.hp, hp[1] - b2.hp) == (2, 2)
+
+
+def demo_rewind_triggers() -> None:
+    section("验收十五（第二轮）：倒回一次，触发造成的改动都还原")
+    game = build()
+    install_triggers(game)
+    a1, b1 = game.find("阿甲"), game.find("伯一")
+    game.basic.grant_ability(a1, "trial_roundend_heal", "acquired", who="世界", what="试验能力")
+    game.basic.grant_ability(b1, "trial_expire_burn", "acquired", who="世界", what="试验能力")
+    game.begin_round()
+    act(game, a1, "trial_roundend_heal", 3, [a1])
+    game.end_round()
+    hp_a = a1.hp
+    print(f"→ 回终回血后：阿甲 {hp_a}")
+    result = game.rewind_to_round_start()
+    print(f"→ 倒回后：阿甲 {a1.hp}，撤销 {len(result['undone'])} 笔")
+    assert a1.hp == 40
+
+
+def demo_sheets_are_events(*games: Game) -> None:
+    section("验收十六（第二轮）：这些时机都走结算单与账本")
+    counts: dict[str, int] = {}
+    for game in games:
+        for sheet in game.sheets:
+            if sheet.kind == "event":
+                counts[sheet.event] = counts.get(sheet.event, 0) + 1
+    for event, count in sorted(counts.items()):
+        print(f"  {event}：{count} 张事件单")
+    assert "hp.zero" in counts and "round.end" in counts and "status.expire" in counts
+    from engine_v2.registry import EVENTS
+
+    print("\n数据里能挂的全部事件点：")
+    for event in sorted(EVENTS):
+        print(f"  - {event}")
+
+
+# ---------------------------------------------------------------- 第三轮
+def zero_out(game: Game, char: Character, keep: int = 4) -> None:
+    """演示用：先把血削到 keep，再由攻击打到 0。"""
+    if char.hp > keep:
+        game.basic.change_hp(char, -(char.hp - keep), who="世界", what="演示前先削血")
+
+
+def demo_zero_then_counter(game: Game) -> Game:
+    section("验收十七（第三轮·归零）：打到 0 → 本回合还能还手 → 队友回血救回")
+    install_triggers(game)
+    a1, a3, b1 = game.find("阿甲"), game.find("阿丙"), game.find("伯一")
+    game.basic.grant_ability(a1, "heal_square", "acquired", who="世界", what="演示授予")
+    game.begin_round()
+    zero_out(game, a3, keep=4)
+    act(game, b1, "dmg_square", 2, [a3])          # 4 点：阿丙 归零
+    print(f"\n→ 阿丙归零：命 {a3.hp}，但还活着（归零不是当场死亡）")
+    assert a3.alive and a3.hp == 0
+    print(f"→ 归零者仍在排队里：{a3.name} 在 {[c.name for c in game.order]}")
+    hp_b1 = b1.hp
+    act(game, a3, "dmg_square", 1, [b1])          # 归零者还手
+    print(f"→ 阿丙还手 1 点：伯一 {hp_b1}→{b1.hp}（归零者仍能行动、仍能被选为目标）")
+    act(game, a1, "heal_square", 2, [a3])         # 队友回血
+    print(f"→ 队友回血 4 点：阿丙 {a3.hp}/40")
+    assert a3.hp == 4
+    game.end_round()
+    game.begin_round()
+    print(f"→ 下回合回始：阿丙还活着？{a3.alive}（救回来了就不判命零）")
+    assert a3.alive
+    return game
+
+
+def demo_zero_trigger(game: Game) -> Game:
+    section("验收十八（第三轮·归零那一刻）：归零时／即将归零／致死 的触发在此刻结算")
+    install_triggers(game)
+    a3, b1 = game.find("阿丙"), game.find("伯一")
+    game.basic.grant_ability(a3, "trial_border_heal", "acquired", who="世界", what="试验能力")
+    game.begin_round()
+    act(game, a3, "trial_border_heal", 3, [a3])
+    zero_out(game, a3, keep=4)
+    act(game, b1, "dmg_square", 2, [a3])          # 4 点 → 归零 → 续命当场回 3
+    print(f"\n→ 阿丙归零 → 续命立刻回 3：命 {a3.hp}，不算归零状态了")
+    assert a3.hp == 3
+    game.end_round()
+    game.begin_round()
+    print(f"→ 下回合回始：还活着？{a3.alive}")
+    assert a3.alive
+    return game
+
+
+def demo_zero_to_death(game: Game) -> Game:
+    section("验收十九（第三轮·命零）：打到 0 → 无人救 → 下回合回始死亡")
+    install_triggers(game)
+    a3, b1 = game.find("阿丙"), game.find("伯一")
+    game.basic.grant_ability(a3, "trial_death_burst", "acquired", who="世界", what="试验能力")
+    game.begin_round()
+    act(game, a3, "trial_death_burst", 3, [a3])
+    zero_out(game, a3, keep=4)
+    act(game, b1, "dmg_square", 2, [a3])
+    print(f"\n→ 阿丙归零（命 0），本回合仍在场：{a3.alive}")
+    game.end_round()
+    hp = {c.name: c.hp for c in game.characters}
+    game.begin_round()
+    print(f"→ 下回合回始：阿丙 alive={a3.alive}，余响在这一刻才结算：")
+    for name in ("伯一", "伯二", "伯三", "阿甲", "阿乙"):
+        char = game.find(name)
+        print(f"    {name} {hp[name]}→{char.hp}")
+    assert not a3.alive
+    return game
+
+
+def demo_blood_limit_zero(game: Game) -> Game:
+    section("验收二十（第三轮·血限归零）：血限归零走同一套流程")
+    install_triggers(game)
+    a3 = game.find("阿丙")
+    game.basic.grant_ability(a3, "trial_wither", "acquired", who="世界", what="试验能力")
+    game.basic.grant_ability(a3, "trial_death_burst", "acquired", who="世界", what="试验能力")
+    game.begin_round()
+    act(game, a3, "trial_death_burst", 2, [a3])
+    act(game, a3, "trial_wither", 40, [a3])       # 血限 40 → 0，当前生命同步到 0
+    print(f"\n→ 血限被削到 {a3.blood_limit}，当前生命同步到 {a3.hp}：alive={a3.alive}")
+    assert a3.blood_limit == 0 and a3.hp == 0 and a3.alive
+    game.open_turn(a3)
+    act(game, a3, "dmg_square", 1, [game.find("伯一")])
+    print("→ 归零者仍然行动、仍然能被选中（血限归零也一样）")
+    game.end_round()
+    game.begin_round()
+    print(f"→ 下回合回始：血限仍为 {a3.blood_limit} → alive={a3.alive}")
+    assert not a3.alive
+    return game
+
+
+def demo_rewind_zero_and_death() -> None:
+    section("验收二十一（第三轮）：倒回能撤销归零与命零")
+    game = build()
+    install_triggers(game)
+    a3, b1 = game.find("阿丙"), game.find("伯一")
+    zero_out(game, a3, keep=4)
+    game.begin_round()
+    act(game, b1, "dmg_square", 2, [a3])
+    print(f"\n① 阿丙归零：命 {a3.hp}")
+    game.rewind_to_round_start()
+    print(f"   倒回后：命 {a3.hp}（归零被撤销）")
+    assert a3.hp == 4
+
+    game2 = build()
+    a3b, b1b = game2.find("阿丙"), game2.find("伯一")
+    zero_out(game2, a3b, keep=4)
+    game2.begin_round()
+    act(game2, b1b, "dmg_square", 2, [a3b])
+    game2.end_round()
+    game2.begin_round()
+    print(f"② 下回合回始判命零：alive={a3b.alive}、命 {a3b.hp}")
+    assert not a3b.alive
+    game2.rewind_to_round_start()
+    print(f"   倒回后：alive={a3b.alive}、命 {a3b.hp}（命零被撤销，回到判命零之前）")
+    assert a3b.alive
+
+
+def demo_rewind_queue() -> None:
+    section("验收二十三（封冻收尾）：倒回后归零者回到本回合队列，按顺序拿到自己的回合")
+    game = build()
+    a3, b1 = game.find("阿丙"), game.find("伯一")
+    zero_out(game, a3, keep=4)
+    game.begin_round()
+    act(game, b1, "dmg_square", 2, [a3])            # 4 → 0：归零
+    print(f"\n→ 阿丙归零：命 {a3.hp}，alive={a3.alive}")
+    game.end_round()
+    game.begin_round()                              # 回始先判命零
+    print(f"→ 回始判命零：alive={a3.alive}，本回合队列 {[c.name for c in game.order]}")
+    assert not a3.alive and a3 not in game.order
+
+    game.rewind_to_round_start()                    # 倒回到本回合开始
+    queue = [c.name for c in game.order]
+    print(f"→ 倒回：alive={a3.alive}、命 {a3.hp}（命零撤销）")
+    print(f"→ 重排后的队列：{queue}")
+    assert a3.alive and a3 in game.order, "倒回后归零者要回到队列里"
+    assert all(c.alive for c in game.order)
+
+    for char in game.order:                         # 按队列顺序走一遍
+        game.open_turn(char)
+        if char is a3:
+            before = a3.actions
+            sheet = game.use_ability(a3, "dmg_square", 1, [b1])
+            print(f"→ 轮到阿丙：出手 {before}→{a3.actions}，伯一 命 {b1.hp}"
+                  f"（单据有效={sheet.valid}）")
+            assert sheet.valid
+        game.close_turn(char)
+    print("→ 队列里每个人都拿到了自己的回合" + ("，包括刚被倒回复活的阿丙" if a3 in game.order else ""))
+
+
+def demo_rule_table() -> None:
+    section("验收二十二（第三轮）：规则正文逐条对照（完整表见 engine_v2/对照表-规则正文.md）")
+    path = Path(__file__).resolve().parent / "对照表-规则正文.md"
+    rows = [line for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("| ")]
+    counts: dict[str, int] = {}
+    for line in rows:
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if len(cells) < 4 or cells[3] == "结论" or set(cells[3]) <= {"-", ":"}:
+            continue
+        counts[cells[3]] = counts.get(cells[3], 0) + 1
+    for status, count in sorted(counts.items()):
+        print(f"  {status}：{count} 条")
+    print(f"  合计 {sum(counts.values())} 条")
+
+
+def single_use_code(game: Game) -> list[tuple[str, str]]:
+    return [
+        ("effects.py · disable_abilities",
+         f"目前只有{nm(game, 'freeze_abilities')}用；数量、持续都在数据里。"
+         "再有第二个能力要停用道纹，不用改引擎。"),
+        ("effects.py · transfer_status",
+         f"目前只有{nm(game, 'transfer_status')}用；源、接收人、条数都由数据与参数给。"),
+        ("effects.py · set_race / swap_innate_relic / revert_race / restore_innate_relic",
+         f"目前只有{nm(game, 'morph_race')}用；到期动作写在数据 on_expire 里，引擎只跑动词。"),
+        ("game.py · 随机总量拆分（random_total / times）",
+         f"目前只有{nm(game, 'random_volley')}用；数值上限与段数在数据里。"),
+        ("game.py · clawback（到期扣回）",
+         f"目前只有{nm(game, 'heal_square')}用；扣回动作写在数据 on_expire 里。"),
+    ]
+
+
+def report_single_use(game: Game) -> None:
+    section("验收八：引擎里仍只为某一个能力服务的代码")
+    for where, why in single_use_code(game):
+        print(f"  - {where}：{why}")
+    print()
+    print("已删掉的专用分支：")
+    print(f"  - 代价均摊（原本写在付代价流程里的组判断）→ 数据里的 cost.before 监听器")
+    print(f"  - 伤害平分（原本写在效果落地流程里的组判断）→ 数据里的 effect.before 监听器")
+    print("  - 残韵插入窗口（原本一段专门的窗口函数）→ 遗物数据里的 sheet.before 监听器")
+
+
+def main() -> None:
+    game = build()
+    section("0. 开局名单（没有主角，所有人都只是格子）")
+    for char in game.characters:
+        print(" ", char.sheet_line(), "｜能力", char.ability_keys(),
+              "｜遗物", [(r.key, r.durability) for r in char.relics])
+    demo_queue(game)
+    demo_bug_rounding(game)
+    demo_bug_rewind(game)
+    demo_bug_receiver(game)
+    demo_bug_resonance(game)
+    demo_trials(game)
+    demo_combo(game)
+    report_single_use(game)
+
+    # ---------------- 第二轮：补时机 + 效果记来源 ----------------
+    print()
+    print("#" * 78)
+    print("# 返工第二轮（2026-12-29）：时机补齐 + 每个效果记来源")
+    print("#" * 78)
+    round2 = [
+        demo_reflect(build()),
+        demo_round_end_heal(build()),
+        demo_enemy_turn_end(build()),
+        demo_hp_zero(build()),
+        demo_status_expire(build()),
+    ]
+    demo_trigger_split_and_block()
+    demo_rewind_triggers()
+    demo_sheets_are_events(*round2)
+
+    # ---------------- 第三轮：归零与命零 ----------------
+    print()
+    print("#" * 78)
+    print("# 返工第三轮（2026-12-29）：归零与命零按《规则正文·生死》重做")
+    print("#" * 78)
+    demo_zero_then_counter(build())
+    demo_zero_trigger(build())
+    demo_zero_to_death(build())
+    demo_blood_limit_zero(build())
+    demo_rewind_zero_and_death()
+    demo_rule_table()
+
+    # ---------------- 封冻收尾：倒回与队列 ----------------
+    print()
+    print("#" * 78)
+    print("# 封冻收尾（2026-12-29）：裁定写进正文 + 倒回后归零者回到队列")
+    print("#" * 78)
+    demo_rewind_queue()
+
+    section("附：第一场（3 对 3）的账本尾 10 笔（每笔都记改前的值）")
+    for change in game.ledger.changes[-10:]:
+        print(
+            f"  #{change.seq} 第{change.round_no}回合 {change.who} {change.what}"
+            f"｜{change.target}.{change.field_name}: {change.before} → {change.after}"
+            f"｜{'可还原' if change.restorable else '代价不退'}"
+        )
+
+
+if __name__ == "__main__":
+    main()

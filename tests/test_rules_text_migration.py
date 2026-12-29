@@ -44,9 +44,9 @@ def test_exact_rule_and_playbook_sections_moved_without_loss():
     playbook = PLAYBOOK.read_text(encoding="utf-8")
 
     assert rules.startswith("# 通用规则"), "规则正文标题应为《通用规则》（第2批§1）"
-    for heading in ("### 基础定义", "### 核心规则", "### 道纹体系",
+    for heading in ("## 总则", "## 属性", "## 发动", "## 回合", "### 道纹体系",
                     "### 特殊事件", "### 通用事件池"):
-        assert heading in rules, f"规则正文缺少迁出的章节：{heading}"
+        assert heading in rules, f"规则正文缺少章节：{heading}"
     # 第2批§1：单道纹条文已搬迁，通用规则正文不得再回长逐条条文行。
     assert "杀伐X（起点）" not in rules and "层数类清单" not in rules
     for heading in ("## 五分钟上手", "## 游戏流程", "### 战斗整体结构", "### 报告书写口径"):
