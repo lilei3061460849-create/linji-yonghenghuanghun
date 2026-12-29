@@ -64,6 +64,10 @@ class Game:
         self._event_depth = 0
         self._entered: list[str] = []
         self._zeroed: set[str] = set()
+        # 回始那一刻的快照：倒回要按它把队列与几处内存标记一起退回去
+        self._round_open = False
+        self._zeroed_snapshot: set[str] = set()
+        self._entered_snapshot: list[str] = []
 
     # ---- 日志与编号 ----------------------------------------------------
     def emit(self, text: str) -> None:
@@ -144,6 +148,9 @@ class Game:
     def begin_round(self) -> None:
         self.round_no += 1
         self._round_checkpoint = self.ledger.checkpoint()
+        self._round_open = True
+        self._zeroed_snapshot = set(self._zeroed)
+        self._entered_snapshot = list(self._entered)
         self.judge_deaths()                     # 回始：先判命零，再结算回始效果
         self.order = self.compute_order(first_round=self.round_no == 1)
         self.emit(
@@ -796,6 +803,12 @@ class Game:
 
     # ---- 倒回（测试用动作） --------------------------------------------
     def rewind_to_round_start(self) -> dict[str, Any]:
+        """回到本回合开始：账本回滚 + 重新排队。
+
+        账本只管格子值，管不到“谁还在队列里”“谁已经归零过”“并列怎么定的序”。
+        所以倒回后要把这几处内存标记退回回始快照，再按还原后的在场角色重排一次；
+        否则回始被判命零的人虽然活了，却不在 `self.order` 里，拿不到自己的回合。
+        """
         result = self.ledger.rewind(self._round_checkpoint)
         self.emit(
             f"【倒回】照账本还原到第{self.round_no}回合开始：撤销 "
@@ -803,6 +816,21 @@ class Game:
             f"（法力、生命、出手、耐久不退），作废随机记录 {result['voided_draws']} 条"
             "——同样的动作再走一次会重掷。"
         )
+        self._zeroed = set(self._zeroed_snapshot)
+        self._entered = list(self._entered_snapshot)
+        self.turn_owner = None
+        if self._round_open:
+            self.order = self.compute_order(first_round=self.round_no == 1)
+            for char in self.order:
+                self.basic.gain_action(char, 1, what="倒回重排后补发回始出手")
+            self.emit(
+                "【倒回·重排】本回合排队顺序："
+                + " → ".join(
+                    f"{c.name}(法限{c.mana_limit}/血限{c.blood_limit}/命{c.hp})"
+                    for c in self.order
+                )
+                + "（归零但还没命零的照常入列）"
+            )
         return result
 
 

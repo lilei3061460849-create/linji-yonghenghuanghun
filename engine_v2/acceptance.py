@@ -597,6 +597,38 @@ def demo_rewind_zero_and_death() -> None:
     assert a3b.alive
 
 
+def demo_rewind_queue() -> None:
+    section("验收二十三（封冻收尾）：倒回后归零者回到本回合队列，按顺序拿到自己的回合")
+    game = build()
+    a3, b1 = game.find("阿丙"), game.find("伯一")
+    zero_out(game, a3, keep=4)
+    game.begin_round()
+    act(game, b1, "dmg_square", 2, [a3])            # 4 → 0：归零
+    print(f"\n→ 阿丙归零：命 {a3.hp}，alive={a3.alive}")
+    game.end_round()
+    game.begin_round()                              # 回始先判命零
+    print(f"→ 回始判命零：alive={a3.alive}，本回合队列 {[c.name for c in game.order]}")
+    assert not a3.alive and a3 not in game.order
+
+    game.rewind_to_round_start()                    # 倒回到本回合开始
+    queue = [c.name for c in game.order]
+    print(f"→ 倒回：alive={a3.alive}、命 {a3.hp}（命零撤销）")
+    print(f"→ 重排后的队列：{queue}")
+    assert a3.alive and a3 in game.order, "倒回后归零者要回到队列里"
+    assert all(c.alive for c in game.order)
+
+    for char in game.order:                         # 按队列顺序走一遍
+        game.open_turn(char)
+        if char is a3:
+            before = a3.actions
+            sheet = game.use_ability(a3, "dmg_square", 1, [b1])
+            print(f"→ 轮到阿丙：出手 {before}→{a3.actions}，伯一 命 {b1.hp}"
+                  f"（单据有效={sheet.valid}）")
+            assert sheet.valid
+        game.close_turn(char)
+    print("→ 队列里每个人都拿到了自己的回合" + ("，包括刚被倒回复活的阿丙" if a3 in game.order else ""))
+
+
 def demo_rule_table() -> None:
     section("验收二十二（第三轮）：规则正文逐条对照（完整表见 engine_v2/对照表-规则正文.md）")
     path = Path(__file__).resolve().parent / "对照表-规则正文.md"
@@ -681,6 +713,13 @@ def main() -> None:
     demo_blood_limit_zero(build())
     demo_rewind_zero_and_death()
     demo_rule_table()
+
+    # ---------------- 封冻收尾：倒回与队列 ----------------
+    print()
+    print("#" * 78)
+    print("# 封冻收尾（2026-12-29）：裁定写进正文 + 倒回后归零者回到队列")
+    print("#" * 78)
+    demo_rewind_queue()
 
     section("附：第一场（3 对 3）的账本尾 10 笔（每笔都记改前的值）")
     for change in game.ledger.changes[-10:]:

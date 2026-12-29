@@ -175,6 +175,42 @@ def test_rewind_undoes_death():
     assert b.alive and b.hp == 0, "倒回把命零撤销（回到回始判命零之前）"
 
 
+def test_rewind_puts_revived_character_back_into_this_rounds_queue():
+    """封冻收尾 bug：倒回撤销命零后，归零者要回到本回合队列里，按顺序拿到自己的回合。"""
+    game = make_game([("甲", "A"), ("乙", "B")],
+                     abilities={"甲": ["dmg_square"], "乙": ["dmg_square"]})
+    a, b = game.characters
+    game.begin_round()
+    act(game, a, "dmg_square", 3, [b])          # 乙 8→0：归零但没死
+    game.end_round()
+    game.begin_round()                          # 回始判命零：乙 死，不进本回合队列
+    assert not b.alive and b not in game.order
+
+    game.rewind_to_round_start()                # 倒回到本回合开始
+    assert b.alive and b.hp == 0, "命零被撤销"
+    assert b in game.order, "倒回后归零者要回到本回合队列里"
+    assert all(c.alive for c in game.order), "队列里只放在场角色"
+    assert b.actions >= 1, "重排后要补回本回合的出手"
+
+    game.open_turn(b)
+    sheet = game.use_ability(b, "dmg_square", 1, [a])
+    assert sheet.valid, "归零者倒回后能按队列顺序拿到自己的回合"
+    game.close_turn(b)
+
+
+def test_rewind_restores_zeroed_marker_so_zero_fires_again():
+    """倒回也要把“已经归零过”的标记退回去，否则同一回合再归零不触发。"""
+    game = make_game([("甲", "A"), ("乙", "B")], abilities={"甲": ["dmg_square"]})
+    a, b = game.characters
+    zero_hits = lambda: [line for line in game.log if "归零（生命）" in line]  # noqa: E731
+    game.begin_round()
+    act(game, a, "dmg_square", 3, [b])
+    assert len(zero_hits()) == 1
+    game.rewind_to_round_start()
+    act(game, a, "dmg_square", 3, [b])          # 同一次归零再来一遍
+    assert len(zero_hits()) == 2, "倒回后应重新触发归零"
+
+
 # --------------------------------------------------- 上限与临时加值（对照表里修的两条）
 def test_heal_cannot_exceed_blood_limit():
     game = make_game([("甲", "A"), ("乙", "B", {"hp": 18})], abilities={"甲": ["heal_square"]})
