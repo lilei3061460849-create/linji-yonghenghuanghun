@@ -22,7 +22,8 @@ class Effect:
     kind: str                       # damage / heal
     target: Character
     amount: int
-    source: str
+    source: str                     # 造成它的道纹／状态／事件（显示用）
+    source_uid: str | None = None   # 是谁造成的（触发产生的效果＝触发者）
     payload: dict[str, Any] = field(default_factory=dict)
     done: bool = False
 
@@ -48,12 +49,18 @@ class Sheet:
     """结算单。"""
 
     sid: int
-    actor: Character
-    ability: AbilitySpec
+    actor: Character | None
+    ability: AbilitySpec | None     # 事件单没有道纹，用 label 说话
     x: int
     targets: list[Character]
     params: dict[str, Any] = field(default_factory=dict)
     phase: str = "开单"
+    kind: str = "ability"           # ability / event
+    label: str = ""                 # 事件单的名字（回终、命零……）
+    event: str | None = None        # 这张单是哪个事件点开的
+    subject: Character | None = None  # 事件的主角（命零的人、行动完毕的人、状态的主人）
+    # 同一条监听在这张原始结算里最多“触发”一次（只约束会产生新效果的监听）
+    triggered: set[str] = field(default_factory=set)
     original_ability: AbilitySpec | None = None
     effects: list[Effect] = field(default_factory=list)
     costs: list[CostItem] = field(default_factory=list)
@@ -62,9 +69,22 @@ class Sheet:
     forbid_reason: str | None = None
     valid: bool = True
 
+    def title(self) -> str:
+        """这张单在账本／日志里的名字。"""
+        if self.ability is not None:
+            return self.ability.name
+        return self.label or "事件"
+
     def head(self) -> str:
         names = "、".join(t.name for t in self.targets) or "—"
-        return f"结算单#{self.sid}：{self.actor.name} → {names} 用【{self.ability.name}】X={self.x}"
+        return f"结算单#{self.sid}：{self.actor.name} → {names} 用【{self.title()}】X={self.x}"
+
+    def describe(self) -> str:
+        """事件单的一行说明。"""
+        if self.kind == "event":
+            who = self.subject.name if self.subject is not None else "全场"
+            return f"{self.title()}（{who}）"
+        return f"{self.actor.name if self.actor else '—'} 用【{self.title()}】X={self.x}"
 
     def forbid(self, reason: str) -> None:
         self.valid = False

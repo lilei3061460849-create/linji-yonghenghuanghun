@@ -51,7 +51,7 @@
                 {
                   "action": "add_effect",
                   "kind": "damage",
-                  "target": "sheet_actor",
+                  "target": "effect_source",
                   "amount": {"ref": "effect.amount"}
                 }
               ]

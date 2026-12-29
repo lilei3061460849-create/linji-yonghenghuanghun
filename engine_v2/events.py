@@ -1,10 +1,16 @@
 """事件与监听器。
 
 引擎只提供两样东西：
-1. 事件点：`sheet.open`（开单后、付代价前）／`cost.before`（每笔代价付之前）／
-   `sheet.before`（代价付完、开始生效前）／`effect.before`（每段效果生效前）／
-   `effect.after`（每段效果结算后）／`sheet.after`（整单结束）。
+1. 事件点：结算单上的六处（`sheet.open` / `cost.before` / `sheet.before` /
+   `effect.before` / `effect.after` / `sheet.after`），以及不是道纹引起的那些时机
+   （`round.begin` / `round.end` / `turn.begin` / `turn.end` / `enemy.turn.end` /
+   `hp.zero` / `enter` / `leave` / `status.gain` / `status.expire`）。
 2. 对结算单的动词：改数值、拆分、追加、拦截、禁止、换掉单上的道纹、给人道纹。
+
+两条硬口径：
+- 效果记来源：`add_effect` 造出来的效果，来源＝触发者（不是原单的发动者）。
+- 同一条监听在一次原始结算里最多“触发”一次（只约束会产生新效果的那种监听），
+  互相反弹才不会自己弹自己。
 
 哪个能力在哪个事件点做什么，全写在数据里（`listen`），引擎不认识任何具体能力。
 """
@@ -44,10 +50,16 @@ class EventBus:
         self.game = game
 
     # ---- 收集 ----------------------------------------------------------
+    DEAD_MAY_LISTEN = frozenset({"hp.zero", "leave"})
+
     def collect(self, event: str) -> list[Listener]:
         game = self.game
-        ordered = [c for c in game.order if not c.is_dead]
-        ordered += [c for c in game.characters if c not in ordered and not c.is_dead]
+        allow_dead = event in self.DEAD_MAY_LISTEN
+        ordered = [c for c in game.order if allow_dead or not c.is_dead]
+        ordered += [
+            c for c in game.characters
+            if c not in ordered and (allow_dead or not c.is_dead)
+        ]
         out: list[Listener] = []
         for char in ordered:
             for status in char.statuses:
@@ -133,7 +145,11 @@ class EventBus:
                     continue
                 if item is not None and marker in item.done_listeners:
                     continue
+                if event == "enemy.turn.end" and not self._is_enemy_turn(listener, ctx):
+                    continue
                 if not self._conditions(listener, sheet, ctx):
+                    continue
+                if self._triggers(listener) and listener.lid in sheet.triggered:
                     continue
                 asked.add(mark)
                 choice = None
@@ -171,10 +187,23 @@ class EventBus:
             return False
         return any(ref.gid == gid for ref in other.groups)
 
+    def _is_enemy_turn(self, listener: Listener, ctx: dict[str, Any]) -> bool:
+        """敌回终＝敌对的单个角色行动完毕。"""
+        actor = ctx.get("actor")
+        if actor is None or actor is listener.owner:
+            return False
+        return self.game.is_enemy(listener.owner, actor)
+
+    @staticmethod
+    def _triggers(listener: Listener) -> bool:
+        """会产生新效果的那种监听：一次原始结算里只准触发一次。"""
+        return any(action.get("action") == "add_effect" for action in listener.do)
+
     def _conditions(self, listener: Listener, sheet: Sheet, ctx: dict[str, Any]) -> bool:
         when = listener.when
         effect = ctx.get("effect")
         item = ctx.get("item")
+        actor = ctx.get("actor") or sheet.actor
         if "effect_kind" in when:
             kinds = when["effect_kind"]
             kinds = [kinds] if isinstance(kinds, str) else list(kinds)
@@ -184,7 +213,15 @@ class EventBus:
             return False
         if when.get("effect_amount_positive") and (effect is None or effect.amount <= 0):
             return False
-        if when.get("actor_is_owner") and sheet.actor is not listener.owner:
+        if when.get("actor_is_owner") and actor is not listener.owner:
+            return False
+        if when.get("actor_is_enemy") and (actor is None or not self.game.is_enemy(listener.owner, actor)):
+            return False
+        if when.get("actor_is_not_owner") and actor is listener.owner:
+            return False
+        if when.get("subject_is_owner") and ctx.get("subject") is not listener.owner:
+            return False
+        if when.get("status_is_own") and ctx.get("status") is not listener.status:
             return False
         if when.get("owner_not_turn_owner") and self.game.turn_owner is listener.owner:
             return False
@@ -200,44 +237,71 @@ class EventBus:
             return False
         return True
 
-    def _action_conditions(self, when: dict[str, Any], listener: Listener, sheet: Sheet) -> bool:
+    def _action_conditions(
+        self,
+        when: dict[str, Any],
+        listener: Listener,
+        sheet: Sheet,
+        ctx: dict[str, Any],
+    ) -> bool:
+        actor = ctx.get("actor") or sheet.actor
         if when.get("listener_owner_is_not_sheet_actor") and listener.owner is sheet.actor:
             return False
-        if when.get("actor_is_owner") and sheet.actor is not listener.owner:
+        if when.get("actor_is_owner") and actor is not listener.owner:
+            return False
+        if when.get("actor_is_enemy") and (
+            actor is None or not self.game.is_enemy(listener.owner, actor)
+        ):
+            return False
+        if when.get("actor_is_not_owner") and actor is listener.owner:
+            return False
+        if when.get("subject_is_owner") and ctx.get("subject") is not listener.owner:
+            return False
+        if when.get("status_is_own") and ctx.get("status") is not listener.status:
             return False
         return True
 
-    # ---- 动手 ----------------------------------------------------------
-    def _pay(self, listener: Listener) -> bool:
+    def _effect_targets(
+        self,
+        ref: str,
+        listener: Listener,
+        sheet: Sheet,
+        ctx: dict[str, Any],
+    ) -> list[Character]:
+        """追加效果打到谁身上。引擎只认这几种说法，具体用哪个写在数据里。"""
+        effect: Effect | None = ctx.get("effect")
         game = self.game
+        if ref == "all_others":
+            subject = ctx.get("subject") or sheet.actor
+            return [c for c in game.characters if not c.is_dead and c is not subject]
+        if ref == "all":
+            return [c for c in game.characters if not c.is_dead]
+        one = {
+            "sheet_actor": sheet.actor,
+            "listener_owner": listener.owner,
+            "effect_target": effect.target if effect is not None else None,
+            "effect_source": game.by_uid(effect.source_uid) if effect is not None else None,
+            "event_actor": ctx.get("actor"),
+            "subject": ctx.get("subject"),
+        }.get(ref)
+        if one is None:
+            return []
+        return [one]
+
+    # ---- 动手 ----------------------------------------------------------
+    def _pay(self, listener: Listener, sheet: Sheet) -> bool:
+        """插手的代价也变成单上的代价项：一样能被均摊、一样进账本。"""
+        game = self.game
+        start = len(sheet.costs)
         for cost in listener.cost:
-            resource = cost["resource"]
-            amount = int(cost.get("amount", 1))
-            if resource == "action":
-                if listener.owner.actions < amount:
-                    return False
-                game.basic.spend_action(
-                    listener.owner, who=listener.owner.name, what="插手代价"
-                )
-            elif resource == "relic":
-                relic = game.relic_with_trait(listener.owner, cost.get("trait"))
-                if relic is None or (relic.durability or 0) < amount:
-                    return False
-                game.basic.pay_relic(
-                    listener.owner,
-                    relic,
-                    amount,
-                    who=listener.owner.name,
-                    what=f"{game.registry.relic(relic.key).name}耐久 -{amount}",
-                )
-            else:
-                if listener.owner.get(resource) < amount:
-                    return False
-                game.basic.pay(
-                    listener.owner, resource, amount,
-                    who=listener.owner.name, what="插手代价",
-                )
-        return True
+            game.spawn_cost(
+                sheet,
+                payer=listener.owner,
+                resource=cost["resource"],
+                amount=int(cost.get("amount", 1)),
+                trait=cost.get("trait"),
+            )
+        return game.pay_cost_items(sheet, start)
 
     def _apply(
         self,
@@ -246,7 +310,7 @@ class EventBus:
         ctx: dict[str, Any],
         choice: tuple[str, str] | None,
     ) -> bool:
-        if not self._pay(listener):
+        if not self._pay(listener, sheet):
             return False
         sheet.interferences.append(
             {
@@ -258,7 +322,9 @@ class EventBus:
         )
         applied = False
         for action in listener.do:
-            if "when" in action and not self._action_conditions(action["when"], listener, sheet):
+            if "when" in action and not self._action_conditions(
+                action["when"], listener, sheet, ctx
+            ):
                 continue
             applied = self._do(action, listener, sheet, ctx, choice) or applied
         return applied
@@ -351,29 +417,30 @@ class EventBus:
             return True
 
         if kind == "add_effect":
-            target_ref = action.get("target", "sheet_actor")
-            target = {
-                "sheet_actor": sheet.actor,
-                "listener_owner": listener.owner,
-                "effect_target": effect.target if effect else None,
-            }.get(target_ref)
-            if target is None:
+            targets = self._effect_targets(action.get("target", "sheet_actor"), listener, sheet, ctx)
+            if not targets:
                 return False
-            amount = game.resolve_amount(action.get("amount"), sheet, ctx)
+            amount_ctx = {**ctx, "status": listener.status or ctx.get("status"),
+                          "listener": listener, "owner": listener.owner}
+            amount = game.resolve_amount(action.get("amount"), sheet, amount_ctx)
             if amount <= 0:
                 return False
-            game.emit(
-                f"  插手（{listener.source}）：{listener.owner.name} 追加一段 "
-                f"{action.get('kind', 'damage')} {amount} → {target.name}"
-            )
             inherited = dict(effect.payload) if effect is not None else {}
             inherited["done_listeners"] = tuple(
                 inherited.get("done_listeners", ())
             ) + (self._marker(listener),)
-            game.spawn_effect(
-                sheet, kind=action.get("kind", "damage"), target=target, amount=amount,
-                source=action.get("action", "trigger"), payload=inherited,
-            )
+            sheet.triggered.add(listener.lid)
+            for target in targets:
+                game.emit(
+                    f"  插手（{listener.source}）：{listener.owner.name} 追加一段 "
+                    f"{action.get('kind', 'damage')} {amount} → {target.name}"
+                    f"（来源＝{listener.owner.name}）"
+                )
+                game.spawn_effect(
+                    sheet, kind=action.get("kind", "damage"), target=target, amount=amount,
+                    source=listener.source, source_uid=listener.owner.uid,
+                    payload=dict(inherited),
+                )
             return True
 
         if kind == "forbid":

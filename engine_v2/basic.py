@@ -179,8 +179,7 @@ class BasicActions:
             restore=lambda: char.cells["hp"].set(before),
             restorable=restorable,
         )
-        if after == 0 and char.alive:
-            self.set_cell(char, "alive", False, who=who, what="命零")
+        # 命零不在格子上直接判死：交给 Game._check_deaths 开事件单（命零／离场都是触发点）。
 
     # ---- 状态 ----------------------------------------------------------
     def add_status(self, char: Character, *, kind: str, source_key: str | None,
@@ -210,6 +209,7 @@ class BasicActions:
             mutate=lambda: char.statuses.append(status),
             restore=lambda: char.statuses.remove(status),
         )
+        self.game.fire_status_gained(char, status)
         return status
 
     def remove_status(self, char: Character, status: Status, *, who: str, what: str) -> None:

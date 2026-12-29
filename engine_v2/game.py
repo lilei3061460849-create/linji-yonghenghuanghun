@@ -4,8 +4,10 @@
 - 角色只是格子（`model.py`），没有主角。
 - 能力只是数据（`registry.py` + `data/*.json`），引擎代码不写任何名字。
 - 每件事先开单：谁、对谁、用什么、多少 → 付代价 → 插手 → 执行 → 记账 → 触发。
-- 插手不写死在引擎里：数据在事件点（`sheet.open` / `cost.before` / `sheet.before` /
-  `effect.before` / `effect.after` / `sheet.after`）上挂监听器（`events.py`）。
+- 插手不写死在引擎里：数据在事件点上挂监听器（`events.py`）。事件点分两类：
+  结算单上的六处（`sheet.open` / `cost.before` / `sheet.before` / `effect.before` /
+  `effect.after` / `sheet.after`），以及不是道纹引起的那些时机（回始、回终、行动开始／完毕、
+  敌回终、命零、进场、离场、状态获得／到期）——后者同样开一张“事件结算单”并走账本。
 - 账本记改前的值；所有改动走基本动作（`basic.py`）。
 """
 from __future__ import annotations
@@ -22,6 +24,8 @@ from engine_v2.registry import AbilitySpec, Registry, eval_expr
 from engine_v2.sheet import CostItem, Effect, Sheet
 
 PHASES = ("开单", "付代价", "插手", "执行", "记账", "触发")
+# 事件套事件的上限：数据里的 listen 互相触发时得早点炸，而不是跑到天亮。
+EVENT_MAX_DEPTH = 16
 
 
 class Game:
@@ -57,6 +61,8 @@ class Game:
         self._cost_seq = 0
         self._tie_orders: dict[tuple[int, int, int], list[str]] = {}
         self._round_checkpoint: tuple[int, int] = self.ledger.checkpoint()
+        self._event_depth = 0
+        self._entered: list[str] = []
 
     # ---- 日志与编号 ----------------------------------------------------
     def emit(self, text: str) -> None:
@@ -83,6 +89,19 @@ class Game:
     def next_cost_id(self) -> int:
         self._cost_seq += 1
         return self._cost_seq
+
+    def by_uid(self, uid: str | None) -> Character | None:
+        if uid is None:
+            return None
+        for char in self.characters:
+            if char.uid == uid:
+                return char
+        return None
+
+    @staticmethod
+    def is_enemy(left: Character, right: Character) -> bool:
+        """敌对＝不同阵营（阵营写在角色的格子里，引擎不认具体阵营名）。"""
+        return left.faction_key != right.faction_key
 
     # ---- 排队 ----------------------------------------------------------
     @staticmethod
@@ -136,14 +155,28 @@ class Game:
         self.emit("【回始】各自获得 1 次出手：" + "，".join(
             f"{c.name} 出手{c.actions}" for c in self.order
         ))
+        for char in self.order:
+            if char.uid not in self._entered:
+                self._entered.append(char.uid)
+                self.open_event("enter", subject=char, label=f"{char.name} 进场")
+        self.open_event("round.begin", label=f"第{self.round_no}回合 回始")
+
+    def end_round(self) -> None:
+        """回终：开一张事件单，让数据里挂在回终的触发先算，再进下一回合。"""
+        self.emit(f"【第{self.round_no}回合·回终】")
+        self.open_event("round.end", label=f"第{self.round_no}回合 回终")
 
     def open_turn(self, actor: Character) -> None:
         self.turn_owner = actor
         self.emit(f"【{actor.name}·行动】{actor.sheet_line()}")
+        self.open_event("turn.begin", subject=actor, actor=actor, label=f"{actor.name} 行动开始")
 
     def close_turn(self, actor: Character) -> None:
+        self.emit(f"【{actor.name}·行动完毕】触发行动完毕；随后该角色的“持续X”减 1（本回合一次）")
+        self.open_event("turn.end", subject=actor, actor=actor, label=f"{actor.name} 行动完毕")
+        self.open_event("enemy.turn.end", subject=actor, actor=actor,
+                        label=f"敌回终（{actor.name} 行动完毕）")
         self.turn_owner = None
-        self.emit(f"【{actor.name}·行动完毕】该角色的“持续X”减 1（本回合一次）")
         self._tick_durations(actor)
 
     def _tick_durations(self, actor: Character) -> None:
@@ -259,6 +292,89 @@ class Game:
                 options.append((edge_kind, name))
         return options
 
+    # ---- 事件结算单（不是道纹引起的那些时机） --------------------------
+    def fire_status_gained(self, char: Character, status: Status) -> None:
+        """状态获得：数据里可以挂触发（这里只负责把事件送出去）。"""
+        if self._event_depth >= EVENT_MAX_DEPTH:
+            return
+        self.open_event(
+            "status.gain", subject=char, status=status,
+            label=f"{char.name} 获得 {status.label()}",
+        )
+
+    def live_listeners(self, event: str, ctx: dict[str, Any]) -> list[Any]:
+        """这个事件点上真会动的监听器（敌回终先把不相干的人筛掉）。"""
+        out = []
+        for listener in self.bus.collect(event):
+            if event == "enemy.turn.end" and not self.bus._is_enemy_turn(listener, ctx):
+                continue
+            out.append(listener)
+        return out
+
+    def open_event(
+        self,
+        event: str,
+        *,
+        subject: Character | None = None,
+        actor: Character | None = None,
+        label: str = "",
+        status: Status | None = None,
+        ops: Any = (),
+    ) -> Sheet | None:
+        """开一张事件单：谁都没“用道纹”，但一样付代价、执行、记账。
+
+        没人听、也没有要跑的到期动作就不开单（省得日志全是空单）。
+        """
+        if self._event_depth >= EVENT_MAX_DEPTH:
+            raise RuntimeError(
+                f"事件套事件太深（{event}）：检查数据里的 listen 是否互相触发"
+            )
+        probe: dict[str, Any] = {"subject": subject, "actor": actor or subject, "status": status}
+        if not ops and not self.live_listeners(event, probe):
+            return None
+        sheet = Sheet(
+            sid=self.next_sheet_id(),
+            actor=actor or subject,
+            ability=None,
+            x=0,
+            targets=[subject] if subject is not None else [],
+            kind="event",
+            event=event,
+            label=label or event,
+            subject=subject,
+        )
+        self.sheets.append(sheet)
+        self.emit(f"  事件单#{sheet.sid} 开单：{sheet.describe()}")
+        ctx: dict[str, Any] = {"subject": subject, "actor": actor or subject, "status": status}
+        self._event_depth += 1
+        try:
+            self.bus.fire(event, sheet, ctx)
+            if not sheet.valid:
+                return self._void(sheet)
+            sheet.phase = "执行"
+            if ops:
+                self._run_ops_on_sheet(
+                    sheet, ops,
+                    {
+                        **ctx,
+                        "owner": subject,
+                        "targets": sheet.targets,
+                        "who": "世界",
+                        "source_uid": None,
+                    },
+                )
+            if sheet.effects:
+                self._run_effects(sheet)
+            sheet.phase = "触发"
+            self.bus.fire("sheet.after", sheet)
+        finally:
+            self._event_depth -= 1
+        self.emit(
+            f"  记账：事件单#{sheet.sid} 完成（账本共 {len(self.ledger.changes)} 笔改动）"
+        )
+        self._check_deaths()
+        return sheet
+
     # ---- 结算单 --------------------------------------------------------
     def use_ability(
         self,
@@ -281,6 +397,7 @@ class Game:
             x=x,
             targets=list(targets or []),
             params=dict(params or {}),
+            kind="ability",
         )
         self.sheets.append(sheet)
         self.emit(
@@ -310,7 +427,10 @@ class Game:
         return sheet
 
     def _void(self, sheet: Sheet) -> Sheet:
-        self.emit(f"  记账：结算单#{sheet.sid} 作废（{sheet.forbid_reason or '无效'}）")
+        self.emit(
+            f"  记账：{'事件单' if sheet.kind == 'event' else '结算单'}#{sheet.sid}"
+            f" 作废（{sheet.forbid_reason or '无效'}）"
+        )
         return sheet
 
     def _static_validate(self, sheet: Sheet) -> bool:
@@ -375,7 +495,14 @@ class Game:
                 amount=cost.amount(sheet.x),
                 trait=cost.trait,
             )
-        index = 0
+        if not self.pay_cost_items(sheet, 0):
+            sheet.forbid("付不起代价")
+            return
+        sheet.phase = "付代价"
+
+    def pay_cost_items(self, sheet: Sheet, start: int) -> bool:
+        """从第 start 笔开始付：监听器可以拆出新代价，拆出来的接在后面一起付。"""
+        index = start
         guard = 0
         while index < len(sheet.costs):
             guard += 1
@@ -387,16 +514,15 @@ class Game:
                 continue
             self.bus.fire("cost.before", sheet, {"item": item})
             if not sheet.valid:
-                return
+                return False
             if item.paid or item.skipped:
                 continue
             if not self._pay_item(sheet, item):
-                sheet.forbid("付不起代价")
                 self.emit(
                     f"  付不起：{item.payer.name} 的 {item.resource}{item.amount}"
                 )
-                return
-        sheet.phase = "付代价"
+                return False
+        return True
 
     def _pay_item(self, sheet: Sheet, item: CostItem, *, restorable: bool = False) -> bool:
         payer = item.payer
@@ -424,7 +550,7 @@ class Game:
             return False
         self.basic.pay(
             payer, item.resource, item.amount, who=payer.name,
-            what=f"{sheet.ability.name} 代价",
+            what=f"{sheet.title()} 代价",
         )
         self.emit(f"  付代价：{item.resource} {payer.get(item.resource) + item.amount}→{payer.get(item.resource)}")
         item.paid = True
@@ -432,10 +558,11 @@ class Game:
 
     # ---- 执行 ----------------------------------------------------------
     def spawn_effect(self, sheet: Sheet, *, kind: str, target: Character, amount: int,
-                     source: str, payload: dict[str, Any] | None = None) -> Effect:
+                     source: str, source_uid: str | None = None,
+                     payload: dict[str, Any] | None = None) -> Effect:
         effect = Effect(
             eid=self.next_effect_id(), kind=kind, target=target, amount=amount,
-            source=source, payload=dict(payload or {}),
+            source=source, source_uid=source_uid, payload=dict(payload or {}),
         )
         sheet.effects.append(effect)
         return effect
@@ -445,51 +572,64 @@ class Game:
 
     def _execute(self, sheet: Sheet) -> None:
         ctx: dict[str, Any] = {
-            "who": sheet.actor.name,
+            "who": sheet.actor.name if sheet.actor is not None else "世界",
             "targets": sheet.targets,
             "x": sheet.x,
+            "source_uid": sheet.actor.uid if sheet.actor is not None else None,
         }
-        for op in sheet.ability.ops:
-            if op["op"] in {"lose_hp", "gain_hp"}:
-                self._plan_effects(sheet, op)
-            else:
-                op_runner.run_op(self, sheet, op, ctx)
+        self._run_ops_on_sheet(sheet, sheet.ability.ops if sheet.ability is not None else (), ctx)
         if sheet.effects:
             self._run_effects(sheet)
 
-    def _plan_effects(self, sheet: Sheet, op: dict[str, Any]) -> None:
+    def _run_ops_on_sheet(self, sheet: Sheet, ops: Any, ctx: dict[str, Any]) -> None:
+        """数据里的 ops：伤害／回复先变成单上的效果项（能被插手改），其余当场跑。"""
+        for op in ops or ():
+            if op["op"] in {"lose_hp", "gain_hp"}:
+                self._plan_effects(sheet, op, ctx)
+            else:
+                op_runner.run_op(self, sheet, op, ctx)
+
+    def _plan_effects(self, sheet: Sheet, op: dict[str, Any], ctx: dict[str, Any]) -> None:
         kind = "damage" if op["op"] == "lose_hp" else "heal"
-        for target in sheet.targets:
+        targets = list(ctx.get("targets") or sheet.targets)
+        source_uid = ctx.get("source_uid")
+        if source_uid is None and sheet.actor is not None:
+            source_uid = sheet.actor.uid
+        source = sheet.ability.key if sheet.ability is not None else (sheet.label or sheet.event)
+        for target in targets:
             if "random_total" in op:
                 cap = eval_expr(str(op["random_total"]), sheet.x)
                 times = max(1, eval_expr(str(op.get("times", "1")), sheet.x))
                 parts = self._random_parts(cap, times, sheet)
                 self.emit(
-                    f"  结算（随机）：{sheet.ability.name} 掷出 {parts}（总伤不得超过 {cap}）"
+                    f"  结算（随机）：{sheet.title()} 掷出 {parts}（总伤不得超过 {cap}）"
                 )
                 for part in parts:
                     self.spawn_effect(
                         sheet, kind=kind, target=target, amount=part,
-                        source=sheet.ability.key, payload=dict(op.get("effect_payload", {})),
+                        source=source, source_uid=source_uid,
+                        payload=dict(op.get("effect_payload", {})),
                     )
                 continue
-            amount = eval_expr(str(op["amount"]), sheet.x)
+            amount = self.resolve_amount(op.get("amount"), sheet, ctx)
             payload = dict(op.get("effect_payload", {}))
             if op.get("clawback"):
                 payload["clawback"] = dict(op["clawback"])
             self.spawn_effect(
                 sheet, kind=kind, target=target, amount=amount,
-                source=sheet.ability.key, payload=payload,
+                source=source, source_uid=source_uid, payload=payload,
             )
 
     def _random_parts(self, cap: int, times: int, sheet: Sheet) -> list[int]:
         total = self.basic.draw(
-            who=sheet.actor.name, what=f"{sheet.ability.name} 总量（0～{cap}）",
+            who=sheet.actor.name if sheet.actor is not None else "世界",
+            what=f"{sheet.title()} 总量（0～{cap}）",
             value=self.rng.randint(0, cap),
         )
         cuts = sorted(
             self.basic.draw(
-                who=sheet.actor.name, what=f"{sheet.ability.name} 第{i}刀",
+                who=sheet.actor.name if sheet.actor is not None else "世界",
+                what=f"{sheet.title()} 第{i}刀",
                 value=self.rng.randint(0, total),
             )
             for i in range(times - 1)
@@ -523,25 +663,39 @@ class Game:
             if not sheet.valid:
                 return
 
+    def _source_name(self, effect: Effect, sheet: Sheet) -> str:
+        """这笔改动是谁做的：触发产生的效果记在触发者名下。"""
+        source = self.by_uid(effect.source_uid)
+        if source is not None:
+            return source.name
+        if sheet.actor is not None:
+            return sheet.actor.name
+        return "世界"
+
     def _apply_effect(self, sheet: Sheet, effect: Effect) -> None:
         target = effect.target
+        who = self._source_name(effect, sheet)
+        label = self._name(effect.source)
         if effect.kind == "damage":
             before = target.hp
             self.basic.change_hp(
-                target, -effect.amount, who=sheet.actor.name,
-                what=f"{self._name(effect.source)} 伤害{effect.amount}",
+                target, -effect.amount, who=who,
+                what=f"{label} 伤害{effect.amount}",
             )
             self.emit(
                 f"  执行：{target.name} 失去 {effect.amount} → 命 {before}→{target.hp}"
+                f"（来源：{who}）"
             )
             return
         before = target.hp
         self.basic.change_hp(
-            target, effect.amount, who=sheet.actor.name,
-            what=f"{self._name(effect.source)} 回复{effect.amount}",
+            target, effect.amount, who=who,
+            what=f"{label} 回复{effect.amount}",
         )
         applied = target.hp - before
-        self.emit(f"  执行：{target.name} 生命 {before}→{target.hp}（实际 +{applied}）")
+        self.emit(
+            f"  执行：{target.name} 生命 {before}→{target.hp}（实际 +{applied}；来源：{who}）"
+        )
         clawback = effect.payload.get("clawback")
         if isinstance(clawback, bool):
             clawback = {"kind": "生命加成", "on_expire": []} if clawback else None
@@ -553,7 +707,7 @@ class Game:
                 remains=None,
                 values={"clawback": applied},
                 on_expire=tuple(clawback.get("on_expire", ())),
-                who=sheet.actor.name,
+                who=who,
                 what="记录到期要扣回的实际加值",
             )
 
@@ -562,10 +716,20 @@ class Game:
         return spec.name if spec else key
 
     def _check_deaths(self) -> None:
-        for char in self.characters:
-            if char.hp <= 0 and char.alive:
+        """命零与离场都是事件：先退出在场，再让数据里挂在命零上的触发算。"""
+        guard = 0
+        while True:
+            dying = [c for c in self.characters if c.hp <= 0 and c.alive]
+            if not dying:
+                return
+            guard += 1
+            if guard > 32:
+                raise RuntimeError("命零触发的链条停不下来：检查数据里的 listen")
+            for char in dying:
                 self.basic.set_cell(char, "alive", False, who="世界", what="命零")
                 self.emit(f"  触发：{char.name} 命零，退出在场")
+                self.open_event("hp.zero", subject=char, label=f"{char.name} 命零")
+                self.open_event("leave", subject=char, label=f"{char.name} 离场")
 
     # ---- 结束一段持续 --------------------------------------------------
     def end_status(self, status: Status, *, reason: str = "到期") -> None:
@@ -590,11 +754,13 @@ class Game:
                         self.emit(f"  恢复：{other.label()} 的效果恢复")
             names = [self._name(k) for k in disabled if k in self.registry.abilities]
             self.emit(f"  解除：{owner.name} 被停用的 " + "、".join(names) + " 恢复可用")
-        if status.on_expire:
-            op_runner.run_ops(
-                self, None, status.on_expire,
-                {"owner": owner, "status": status, "targets": [owner], "who": "世界"},
-            )
+        self.open_event(
+            "status.expire",
+            subject=owner,
+            status=status,
+            label=f"{status.label()} 到期",
+            ops=tuple(status.on_expire),
+        )
         self.basic.remove_status(owner, status, who="世界", what=f"持续结束（{reason}）")
         self.emit(f"  解除：{owner.name} 的 {status.label()}（{reason}）")
 

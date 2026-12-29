@@ -65,10 +65,16 @@ def run_ops(game: Any, sheet: Any, ops: Any, ctx: dict[str, Any]) -> None:
         run_op(game, sheet, op, ctx)
 
 
+def _sheet_source_key(sheet: Any) -> str | None:
+    ability = getattr(sheet, "ability", None) if sheet is not None else None
+    return ability.key if ability is not None else None
+
+
 def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> None:
     kind = op["op"]
     x = getattr(sheet, "x", 0) if sheet is not None else int(ctx.get("x", 0))
-    who = ctx.get("who") or (sheet.actor.name if sheet is not None else "世界")
+    actor = getattr(sheet, "actor", None) if sheet is not None else None
+    who = ctx.get("who") or (actor.name if actor is not None else "世界")
 
     if kind in {"lose_hp", "gain_hp"}:
         targets = ctx.get("targets") or (sheet.targets if sheet is not None else [])
@@ -96,9 +102,7 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
             game.basic.add_status(
                 target,
                 kind=op["kind"],
-                source_key=op.get("source_key") or (
-                    sheet.ability.key if sheet is not None else None
-                ),
+                source_key=op.get("source_key") or _sheet_source_key(sheet),
                 remains=remains,
                 payload=payload,
                 values=values,
@@ -124,7 +128,7 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
             game.basic.add_status(
                 member,
                 kind=f"{label}#{gid}",
-                source_key=sheet.ability.key if sheet is not None else None,
+                source_key=_sheet_source_key(sheet),
                 remains=resolve_remains(op.get("remains", "inf"), x),
                 payload={"gid": gid, "group": op["group"]},
                 listeners=tuple(op.get("listen", ())),
@@ -155,7 +159,7 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
         game.basic.add_status(
             target,
             kind="停用",
-            source_key=sheet.ability.key if sheet is not None else None,
+            source_key=_sheet_source_key(sheet),
             remains=resolve_remains(op.get("remains", "inf"), x),
             payload={"disabled": chosen},
             who=who,

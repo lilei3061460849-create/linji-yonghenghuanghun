@@ -33,8 +33,18 @@ PRIMITIVE_OPS = frozenset(
     }
 )
 # 监听器能听的事件：数据里写字符串，引擎不认识就报错。
+# 结算单上的六处 ＋ 回合／行动／命零／进出场／状态这些“不是道纹引起”的时机。
 EVENTS = frozenset(
-    {"sheet.open", "cost.before", "sheet.before", "effect.before", "effect.after", "sheet.after"}
+    {
+        # 结算单
+        "sheet.open", "cost.before", "sheet.before", "effect.before", "effect.after", "sheet.after",
+        # 回合与行动
+        "round.begin", "round.end", "turn.begin", "turn.end", "enemy.turn.end",
+        # 在场
+        "enter", "leave", "hp.zero",
+        # 持续层
+        "status.gain", "status.expire",
+    }
 )
 # 监听器能对结算单做的动作。
 LISTENER_ACTIONS = frozenset(
@@ -60,6 +70,11 @@ CONDITIONS = frozenset(
         "holder_lacks_choice",
         "effect_target_shares_group_with_owner",
         "payer_shares_group_with_owner",
+        # 事件单上的条件（不是道纹引起的那些时机）
+        "subject_is_owner",
+        "actor_is_enemy",
+        "actor_is_not_owner",
+        "status_is_own",
     }
 )
 RESOURCES = frozenset({"mana", "hp", "cooldown", "points", "action", "relic"})
