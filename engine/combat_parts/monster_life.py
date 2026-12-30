@@ -360,8 +360,10 @@ class MonsterLifeMixin:
             return []
         previous = getattr(state, "zero_mana_rounds", {}) if state.sculpture_check_round == turn - 1 else {}
         threshold = special_events.threshold("diaosu")
+        min_mana_limit = special_events.by_id("diaosu")["min_mana_limit"]
         zero = {e.runtime_id: e for e in state.get_all_enemy_side() + state.get_all_player_side()
-                if e.current_mana == 0 and not e.is_sculptured and not state.is_sealed_away(e)}
+                if e.current_mana == 0 and e.effective_mana_limit() >= min_mana_limit
+                and not e.is_sculptured and not state.is_sealed_away(e)}
         state.sculpture_check_round = turn
         state.zero_mana_rounds = {key: previous.get(key, 0) + 1 for key in zero}
         results = []
@@ -512,7 +514,7 @@ class MonsterLifeMixin:
         }
 
     def _sculpture_monster(self, monster: Entity) -> dict:
-        """雕塑：任一角色连续两个回终法力为0→化为雕塑遗物（耐久=初始血限5%）"""
+        """将符合雕塑条件的角色化为遗物（耐久＝初始血限5%）。"""
         if self.state.suppresses_special_events(monster):
             # 【烬翼·熄事】：本回合不触发特殊事件；雕塑不成立，角色留在场上。
             return {"type": "sculpture", "monster": monster.name, "suppressed": True,

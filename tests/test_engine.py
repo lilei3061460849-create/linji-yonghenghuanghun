@@ -423,7 +423,7 @@ def test_sculpture_and_proliferation():
                       mana_limit=1, current_mana=1)
     state.player = player
     m = Entity(name="石像鬼", entity_type="怪物", blood_limit=100, current_hp=100,
-               )
+               mana_limit=1)
     state.enemies.append(m)
     combat = CombatEngine(state, DiceEngine())
     m.current_mana = 0

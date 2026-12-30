@@ -310,8 +310,11 @@ def test_sculpture_monster_and_weiguang_on_both_sides():
     state.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
                             mana_limit=1, current_mana=1)
     m = _monster("石像鬼", hp=100, atk=0, power=0)
+    m.mana_limit = 5
+    m.current_mana = 0
     friend = Entity(name="岩行者", entity_type="朋友", blood_limit=40, current_hp=40,
-                      is_deployed=True)
+                      mana_limit=5, is_deployed=True)
+    friend.current_mana = 0
     state.enemies.append(m)
     state.friends.append(friend)
     combat = CombatEngine(state, DiceEngine())
@@ -330,9 +333,10 @@ def test_sculpture_employee_and_temp_friend_zero_count():
     state.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
                             mana_limit=1, current_mana=1)
     emp = Entity(name="打手", entity_type="员工", blood_limit=48, current_hp=48,
-                   is_deployed=True)
-    temp = Entity(name="路人", entity_type="造物", blood_limit=20, current_hp=20,
-                  )
+                   mana_limit=5, is_deployed=True)
+    emp.current_mana = 0
+    temp = Entity(name="路人", entity_type="造物", blood_limit=20, current_hp=20, mana_limit=5)
+    temp.current_mana = 0
     ok = Entity(name="力士", entity_type="朋友", blood_limit=30, current_hp=30,
                   mana_limit=1, current_mana=1, is_deployed=True)
     state.employees.append(emp)
@@ -348,13 +352,12 @@ def test_sculpture_employee_and_temp_friend_zero_count():
 def test_sculpture_includes_chizu_and_reincarnator():
     """赤族与双方轮回者均适用连续两个回终零法力规则。"""
     state = GameState()
-    player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
-                    )
+    player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60, mana_limit=5)
     state.player = player
-    foe = Entity(name="敌对轮回者", entity_type="轮回者", blood_limit=70, current_hp=70,
-                 )
-    chizu = Entity(name="赤仆", entity_type="赤族", blood_limit=30, current_hp=30,
-                   )
+    foe = Entity(name="敌对轮回者", entity_type="轮回者", blood_limit=70, current_hp=70, mana_limit=5)
+    chizu = Entity(name="赤仆", entity_type="赤族", blood_limit=30, current_hp=30, mana_limit=5)
+    chizu.current_mana = 0
+    foe.current_mana = 0
     state.enemies.append(foe)
     state.friends.append(chizu)
     combat = CombatEngine(state, DiceEngine())
@@ -380,8 +383,8 @@ def test_sculpture_on_infinite_blood_limit_monster_uses_initial_blood_limit():
     state = GameState()
     state.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
                             mana_limit=1, current_mana=1)
-    monster = Entity(name="血肉巨囊", entity_type="怪物", blood_limit=200, current_hp=200,
-                     )
+    monster = Entity(name="血肉巨囊", entity_type="怪物", blood_limit=200, current_hp=200, mana_limit=5)
+    monster.current_mana = 0
     monster.add_status(StatusEffect("无限血限", -1, 1, "增殖"))
     state.enemies.append(monster)
     assert monster.effective_blood_limit() == math.inf
@@ -402,21 +405,39 @@ def test_sculpture_on_infinite_blood_limit_monster_uses_initial_blood_limit():
     assert consumable.current_uses == consumable.max_uses == 10
 
 
-def test_sculpture_now_includes_zero_attack_reincarnator():
-    """只剩轮回者时，连续两个回终法力为0同样产生雕塑。"""
-    state = GameState()
-    player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
-                    )
-    state.player = player
-    foe = Entity(name="敌对轮回者", entity_type="轮回者", blood_limit=70, current_hp=70,
-                 )
-    state.enemies.append(foe)
+def test_zero_mana_limit_monsters_and_reincarnators_are_never_counted():
+    """法限为 0 的怪物、轮回者连续空蓝也不登记雕塑计数。"""
+    player = Entity("贾凡", "轮回者", blood_limit=60, current_hp=60)
+    foe = _monster("零法怪")
+    state = GameState(player=player, enemies=[foe])
     combat = CombatEngine(state, DiceEngine())
-    paths = _two_zero_checks(combat)
-    assert sum(1 for p in paths if p["type"] == "sculpture") == 2
-    assert player.is_sculptured and foe.is_sculptured
-    assert {c.name for c in state.consumables if c.kind == "sculpture"} == {
-        "贾凡雕塑", "敌对轮回者雕塑"}
+    for round_no in range(1, 5):
+        state.current_round = round_no
+        assert not combat.settle_victory_paths()
+        assert not state.zero_mana_rounds
+    assert player.is_alive and foe.is_alive
+    assert not state.consumables
+
+
+def test_sculpture_clock_uses_mana_limit_at_each_round_end():
+    target = _monster("可削法怪")
+    target.mana_limit = 2
+    assert target.spend_mana(2)
+    state = GameState(enemies=[target], current_round=1)
+    combat = CombatEngine(state, DiceEngine())
+    assert not combat.settle_victory_paths()
+    assert state.zero_mana_rounds[target.runtime_id] == 1
+    combat.pay_numeric_cost(target, "法限", 2)
+    state.current_round = 2
+    assert not combat.settle_victory_paths()
+    assert target.is_alive and not state.zero_mana_rounds
+    target.mana_limit = 2
+    assert target.spend_mana(2)
+    state.current_round = 3
+    assert not combat.settle_victory_paths()
+    state.current_round = 4
+    assert [p["type"] for p in combat.settle_victory_paths()] == ["sculpture"]
+    assert target.is_sculptured
 
 
 def test_sculpture_zero_mana_streak_resets_on_recovery_or_absence():
@@ -464,7 +485,7 @@ def test_sculpture_after_load_not_on_payment_or_spawn(tmp_path):
     state = engine.state
     state.current_round = 2
     engine.combat.round_end()
-    assert state.player.is_sculptured and state.temp_friends[0].is_sculptured
+    assert state.player.is_sculptured and not state.temp_friends[0].is_sculptured
 
 
 def test_sculpture_suppression_blocks_trigger_and_disengagement_clears_streak():
@@ -487,7 +508,8 @@ def test_sculpture_suppression_blocks_trigger_and_disengagement_clears_streak():
 
 def test_sculpture_requires_adjacent_rounds():
     state = GameState(current_round=1)
-    target = _monster("零法")
+    target = _monster("空蓝")
+    target.mana_limit = 5
     state.enemies = [target]
     target.current_mana = 0
     combat = CombatEngine(state, DiceEngine())
