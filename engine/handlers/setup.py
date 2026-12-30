@@ -119,7 +119,10 @@ def handle_setup_choose_region(engine: Any, params: Dict[str, Any]) -> Dict[str,
             return {"success": False,
                     "error": f"地区【{region}】尚未实装，只能从{valid}中选择"}
         return {"success": False, "error": f"只能从{valid}中选择"}
-    endless_requested = bool(params.get("endless", engine.state.endless_mode))
+    # 无尽是选地区时的开关（返工单 #181-2）：不传参数＝普通地区；
+    # 传参时只认真值布尔/字符串，避免 "false" 被当成 True。
+    raw_endless = params.get("endless", False)
+    endless_requested = raw_endless not in (False, None, "", 0, "0", "false", "False")
     evacuated = list(getattr(engine.state, "evacuated_regions_this_cycle", []) or [])
     if endless_requested and len(evacuated) < 3:
         return {"success": False,

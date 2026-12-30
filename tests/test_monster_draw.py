@@ -168,7 +168,12 @@ def test_forced_monster_from_event_appears_extra_next_battle():
     assert engine.state.forced_monsters_next_battle == [], "登记项使用后应清空，不能在第三场重复出现"
 
     zhuiqiuzhe = next(e for e in engine.state.enemies if e.name == "追求者")
-    assert (zhuiqiuzhe.blood_limit, zhuiqiuzhe.mana_limit) == (96, 2)
+    # 返工单 #181-6：怪物追求者与其他怪一致——面板按进地区快照的 P 分配，
+    # 后天道纹 ⌈P/20⌉ 条（出生自带【阴阳】不计）。
+    from engine.monster_points import panel_cost, snapshot_points
+    expected_points = snapshot_points(engine.state.region_monster_snapshot)
+    assert panel_cost(zhuiqiuzhe.blood_limit, zhuiqiuzhe.mana_limit) == expected_points
+    assert len([d for d in zhuiqiuzhe.dao_wen if d != "阴阳"]) == -(-expected_points // 20)
 
 
 def test_bounty_extra_monster_joins_beyond_snapshot_count():

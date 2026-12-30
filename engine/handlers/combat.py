@@ -832,13 +832,21 @@ class CombatHandlersMixin:
         forced = list(self.state.forced_monsters_next_battle)
         self.state.forced_monsters_next_battle = []
         for fm in forced:
-            # 事件怪面板以事件登记为准；偏爱/道纹数量按其自身面板成本推导。
-            from ..monster_points import panel_cost as _panel_cost
-            forced_points = _panel_cost(int(fm.get("blood_limit", 0) or 0),
-                                        int(fm.get("mana_limit", 0) or 0))
-            m = generate_monster(dict(fm), points=forced_points, region=region or "",
-                                 dice=self.dice, apply_panel=False,
-                                 roll_key=f"forced:{self.state.current_battle}:{fm.get('name', '')}")
+            # 返工单 #181-6：事件登记没有写死面板（blood_limit/mana_limit 均缺）
+            # 时，与其他怪一致走进地区快照的 P 由公式分配面板；旧事件仍带写死
+            # 面板的按登记为准（apply_panel=False）。
+            has_fixed_panel = bool(fm.get("blood_limit") or fm.get("mana_limit"))
+            if has_fixed_panel:
+                from ..monster_points import panel_cost as _panel_cost
+                forced_points = _panel_cost(int(fm.get("blood_limit", 0) or 0),
+                                            int(fm.get("mana_limit", 0) or 0))
+                m = generate_monster(dict(fm), points=forced_points, region=region or "",
+                                     dice=self.dice, apply_panel=False,
+                                     roll_key=f"forced:{self.state.current_battle}:{fm.get('name', '')}")
+            else:
+                m = generate_monster(dict(fm), points=points, region=region or "",
+                                     dice=self.dice, apply_panel=True,
+                                     roll_key=f"forced:{self.state.current_battle}:{fm.get('name', '')}")
             m.spawned_round = 1
             self.state.enemies.append(m)
             drawn_names.append(fm["name"] + "(额外出现)")

@@ -14,7 +14,7 @@ import sys
 
 import pytest
 
-from tests.setup_support import begin_battle, begin_round, finish_initial_daowen
+from tests.setup_support import begin_battle, begin_round, finish_initial_daowen, strip_monster_relics
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
@@ -189,6 +189,18 @@ def test_lamp_grants_at_round_increase_and_keeps_it(tmp_path):
     e.state.relics.append(Relic("守夜灯", ""))
     begin_battle(e)
     p = e.state.player
+    # 返工单 #181-5：罪孽都市怪物补充池新增【波及】等分摊支付型道纹（标记
+    # 玩家后按规则分摊灯授予的法力），且怪物打中人会触发【饥荒的偏爱】削法限。
+    # 本测试只关心灯的授予与保留——按仓库口径 strip_monster_relics、摘掉
+    # 分摊型道纹，并把偏爱列表一并摘掉（饥荒的偏爱按 preferences 列表结算，
+    # 只清遗物拦不住）。
+    strip_monster_relics(e)
+    share_daowen = {"波及", "豪夺", "典当", "点金", "交易"}
+    for enemy in e.state.enemies:
+        enemy.preferences = []
+        for name in list(enemy.dao_wen):
+            if name in share_daowen:
+                del enemy.dao_wen[name]
     # 满池时授予会被上限全额吃掉，先花干净再看自然回合的[回增]授予。
     p.current_mana = 0
     begin_round(e)

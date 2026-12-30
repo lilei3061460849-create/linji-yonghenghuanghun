@@ -4228,17 +4228,21 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         任务单一（2026-12-29）：带冠冕撤离不再走这里（队伍保留、回选地区）；
         只有玩家主动"结束本次轮回"（end_current_cycle）才封存并开新轮回者。
         封存槽只作档案保存（供日后取用研究）；数据格式不变，不迁移档案。
+        返工单 #181-3：撤离会清空 current_region——若结束轮回发生在选地区
+        相位，按最后一次撤离地区（last_evacuated_region）对应的格封存。
         """
         from .gamedata import REGION_TIERS
         sealed_name = self.state.player.name if self.state.player else "轮回者"
-        tier = REGION_TIERS.get(self.state.current_region, 1)
+        region = (self.state.current_region
+                  or getattr(self.state, "last_evacuated_region", "") or "")
+        tier = REGION_TIERS.get(region, 1)
         slots = self._load_seal_slots()
         slots.setdefault(tier, []).append(self._serialize_full_character())
         # 必须 **在** replace_state 之前落盘，否则新 state 的默认字段会把进度写没。
         self._save_seal_slots(slots)
         self._replace_state_preserving_death_book_progress()
-        return {"sealed_name": sealed_name, "tier": tier,
-                "instruction": f"{sealed_name}本次轮回结束，连同队伍封存入{tier}阶封存槽；"
+        return {"sealed_name": sealed_name, "tier": tier, "region": region,
+                "instruction": f"{sealed_name}本次轮回结束，连同队伍封存入{tier}号封存格；"
                                "请调用 setup_attributes 开始新的轮回者"}
 
     def _continue_after_evacuation(self, region: str, payload: dict | None = None) -> dict:
@@ -4254,6 +4258,11 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             if region and region not in evacuated:
                 evacuated.append(region)
             self.state.evacuated_regions_this_cycle = evacuated
+        # 返工单 #181-2：撤离即复位无尽开关——回选地区默认普通地区，
+        # 要再进无尽必须重新带上开关（已撤离≥3 时允许）。
+        # 返工单 #181-3：记住最后撤离的地区，主动结束轮回按它对应的格封存。
+        self.state.endless_mode = False
+        self.state.last_evacuated_region = region or ""
         # 离开地区：地图、快照与敌方单位全部作废；下一次 setup_choose_region 重新生成。
         self.state.world_state = {}
         self.state.region_monster_snapshot = {}

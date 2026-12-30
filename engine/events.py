@@ -660,13 +660,13 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         elif text.startswith("拿走口粮"):
             engine.state.attribute_points += 50
             applied.append("获得50属性点")
+            # 返工单 #181-6：怪物分支不再登记写死面板（96/2=20点是旧口径）——
+            # 追求者作为怪物与其他怪一致，按进地区快照的 P 由公式分配面板。
             engine.state.forced_monsters_next_battle.append({
-                "name": "追求者", "mana_limit": 2, "blood_limit": 96,
-                # x=None → x_free，与雇佣分支一致
-                "dao_wen": {},
+                "name": "追求者",
             })
             applied.append("已登记：下一场战斗追求者将作为怪物额外出现"
-                            "(记录于 state.forced_monsters_next_battle，出怪流程本身另行接入时读取)")
+                            "(面板按进地区快照点数公式分配；记录于 state.forced_monsters_next_battle)")
             return {"applied": applied, "instructions": instructions}
         # 选项3"离开"落入下方通用的"无事发生"分支，无需特殊处理
 

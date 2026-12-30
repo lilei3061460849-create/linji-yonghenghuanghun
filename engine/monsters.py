@@ -187,20 +187,78 @@ def assign_monster_preferences(entity, points: int, dice, roll_key: str = "") ->
     return selected
 
 
+# 各地区文档的「本地区怪物道纹：」行——怪物补充道纹的唯一事实源（返工单 #181-5：
+# 代码不写死池子）。行内顿号/逗号分隔，条目可带数字 X（写死 X 原样保留）。
+_MONSTER_DAOWEN_LINE = re.compile(r"^本地区怪物道纹[:：](.+)$", re.MULTILINE)
+
+
+def _extract_monster_daowen_line(document: str) -> tuple[str, ...]:
+    """从地区文档正文提取「本地区怪物道纹：」一行的条目（保持文档顺序）。"""
+    match = _MONSTER_DAOWEN_LINE.search(document)
+    if not match:
+        return ()
+    out: list[str] = []
+    for token in re.split(r"[，,、]", match.group(1)):
+        token = token.strip()
+        if token:
+            out.append(token)
+    return tuple(out)
+
+
+def region_monster_daowen_pools(index_path: str | Path | None = None):
+    """解析全部实装地区文档的怪物道纹池：``{地区名: (道纹名, …)}``。
+
+    事实源＝各地区文档的「本地区怪物道纹：」行；文档没写该行的地区没有
+    补充池（怪物只保留面板既有道纹）。结果按索引路径缓存——文档在进程内
+    静态，测试用临时索引传不同路径即可绕开缓存。
+    """
+    from functools import lru_cache
+    from .dungeons import DEFAULT_INDEX
+    cache = _pools_cache()
+    path_key = str(index_path or DEFAULT_INDEX)
+    if path_key not in cache:
+        cache[path_key] = {
+            region: _extract_monster_daowen_line(document)
+            for region, document in load_dungeon_documents(path_key).items()
+        }
+    return cache[path_key]
+
+
+def _pools_cache() -> dict:
+    global _REGION_DAOWEN_POOLS_CACHE
+    try:
+        return _REGION_DAOWEN_POOLS_CACHE
+    except NameError:
+        _REGION_DAOWEN_POOLS_CACHE = {}
+        return _REGION_DAOWEN_POOLS_CACHE
+
+
 def apply_monster_daowen(entity, points: int, region: str, dice,
                          roll_key: str = "") -> list[str]:
     """道纹数量 `⌈P÷20⌉`（出生自带【阴阳】不计）。
 
-    先用怪物面板写的道纹；不足的从**本地区专属道纹**里随机补，不重复；
-    补到池子空了为止。面板已超出的不删。
+    先用怪物面板写的道纹；不足的从**地区文档「本地区怪物道纹：」行**里
+    随机补，不重复；补到池子空了为止。面板已超出的不删。
     """
     from .daowen import normalize_daowen_name
-    from .gamedata import BIRTH_DAOWEN, REGION_EXCLUSIVE_DAOWEN
+    from .gamedata import BIRTH_DAOWEN
     from .models import DaoWen, DaoWenInstance
     from .monster_points import daowen_count
     needed = daowen_count(points)
     existing = [name for name in entity.dao_wen if name not in BIRTH_DAOWEN]
-    pool = sorted(REGION_EXCLUSIVE_DAOWEN.get(region, set()) or set())
+    raw_pool = region_monster_daowen_pools().get(region, ())
+    names = []
+    x_by_name: dict[str, int | None] = {}
+    for token in raw_pool:
+        match = _DAOWEN_TOKEN.match(token)
+        if not match:
+            continue
+        name, digits = match.group(1), match.group(2)
+        if name not in x_by_name:
+            names.append(name)
+        x_by_name[name] = int(digits) if digits else None
+    pool = sorted(names)
+    remaining = [name for name in pool if name not in entity.dao_wen]
     remaining = [name for name in pool if name not in entity.dao_wen]
     added: list[str] = []
     for index in range(max(0, needed - len(existing))):
@@ -216,10 +274,11 @@ def apply_monster_daowen(entity, points: int, region: str, dice,
         remaining = [name for name in remaining if name != choice]
         if choice in entity.dao_wen:
             continue
+        x = x_by_name.get(choice)
         entity.dao_wen[choice] = DaoWenInstance(
             dao_wen=DaoWen(name=choice, formula="", cost_type="", cost_formula="",
                            effect_formula=""),
-            x_value=0, x_free=True)
+            x_value=(x or 0), x_free=(x is None))
         added.append(choice)
     return added
 
@@ -256,23 +315,27 @@ def make_monster_entity(monster_def: dict):
     """按怪物定义构造Entity（延迟导入避免循环依赖）"""
     from .models import Entity, DaoWen, DaoWenInstance, Relic
     # 怪物与其他角色共用血限/法限面板；独立速限、攻击次数和攻击力不再从旧定义迁入。
+    # 面板键缺省容错：事件登记只给名字的怪（如"追求者"，返工单 #181-6）
+    # 由 generate_monster(apply_panel=True) 先算好面板再进来。
     mana_limit = int(monster_def.get("mana_limit", 0))
+    blood_limit = int(monster_def.get("blood_limit", 0))
     m = Entity(name=monster_def["name"], entity_type="怪物",
-               blood_limit=monster_def["blood_limit"], current_hp=monster_def["blood_limit"],
+               blood_limit=blood_limit, current_hp=blood_limit,
                mana_limit=mana_limit, current_mana=mana_limit)
     # 遗物【痛苦的偏爱】由 Entity.__post_init__ 统一授予，此处不再重复挂载。
     from .api import GameEngine
     relic_defs = dict(GameEngine.RELIC_DEFS)
     panel_relics = list(monster_def.get("relics", []))
     # Compatibility for old saved panels: retype, do not silently drop abilities.
-    panel_relics += [n for n in monster_def["dao_wen"] if n in {"疯狂", "狂热", "龙鳞", "裂变"}]
+    panel_relics += [n for n in (monster_def.get("dao_wen") or {})
+                     if n in {"疯狂", "狂热", "龙鳞", "裂变"}]
     for relic_name in dict.fromkeys(panel_relics):
         # 旧档面板里的【疯狂】遗物已改名【狂热】（Q20），读入即映射。
         relic_name = {"疯狂": "狂热", "龙鳞": "叠鳞甲", "裂变": "缓厄沙漏"}.get(relic_name, relic_name)
         if not any(r.name == relic_name for r in m.relics):
             m.relics.append(Relic(relic_name, relic_defs.get(relic_name, "")))
     from .daowen import normalize_daowen_name
-    for dw_name, x in monster_def["dao_wen"].items():
+    for dw_name, x in (monster_def.get("dao_wen") or {}).items():
         if dw_name in {"疯狂", "狂热", "减速", "龙鳞", "固执", "贯穿", "裂变", "背负", "蒙蔽", "清算", "瓦解",
                        "抢劫", "勒索"}:
             continue

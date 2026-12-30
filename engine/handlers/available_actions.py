@@ -202,6 +202,10 @@ class AvailableActionsMixin:
                                 "params_schema": {"region": self.unlocked_regions(),
                                                   "endless": "boolean；本轮回已撤离地区数≥3 才可开启"},
                                 "evacuated_regions_this_cycle": evacuated})
+            # 玩家主动结束本次轮回（撤离不封存，只有这一步封存并开新轮回者）；
+            # 注册表 allowed_phases 含 setup，这里公布出来网页才有按钮（返工单 #181-1）。
+            actions.append({"action_type": "end_current_cycle", "params_schema": {},
+                            "note": "结束本次轮回：连同队伍封存进最后撤离地区的封存格，然后开新轮回者（不可撤销）"})
         return {"phase": GamePhase.SETUP.value, "actions": actions}
 
     def _fake_redeem_action(self):

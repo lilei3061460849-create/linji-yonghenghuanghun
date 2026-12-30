@@ -427,6 +427,40 @@ def _derivative_view(engine: GameEngine, actions: dict[str, Any]) -> dict[str, A
     }
 
 
+def _cycle_view(engine: GameEngine) -> dict[str, Any]:
+    """撤离/轮回链路的界面数据（返工单 #181-1）。
+
+    把「领终音法器（含初拥之夜）→ 选下一个地区（无尽开关）→ 生成地图 →
+    结束本次轮回」所需的全部选项一次性给前端，页面不需要任何高级指令。
+    """
+    state = engine.state
+    actions = engine.get_available_actions().get("actions", [])
+    action_types = {a.get("action_type") or a.get("type") for a in actions}
+    region = str(state.pending_terminal_region or "")
+    options = engine.TERMINAL_ARTIFACTS.get(region, []) if region else []
+    embrace = engine.FIRST_EMBRACE_OPTIONS
+    evacuated = list(getattr(state, "evacuated_regions_this_cycle", []) or [])
+    return {
+        "pending_terminal_region": region,
+        "terminal_options": [{"index": i + 1, "name": name, "effect": effect}
+                             for i, (name, effect) in enumerate(options)],
+        "pending_first_embrace": bool(state.pending_first_embrace),
+        "first_embrace_options": [{"index": key, "name": embrace[key][0],
+                                   "effect": embrace[key][1]}
+                                  for key in sorted(embrace)],
+        "evacuated_regions_this_cycle": evacuated,
+        "endless_available": len(evacuated) >= 3,
+        "endless_mode": bool(state.endless_mode),
+        "region_choices": next((a.get("params_schema", {}).get("region") or []
+                                for a in actions
+                                if (a.get("action_type") or a.get("type")) == "setup_choose_region"),
+                               []),
+        "can_choose_region": "setup_choose_region" in action_types,
+        "can_initialize_world": "world_initialize" in action_types,
+        "can_end_cycle": "end_current_cycle" in action_types,
+    }
+
+
 def _snapshot(engine: GameEngine | None) -> dict[str, Any]:
     if engine is None:
         return {"started": False, "log": []}
@@ -439,6 +473,7 @@ def _snapshot(engine: GameEngine | None) -> dict[str, Any]:
         "battle": _battle_view(engine),
         "event": _event_view(engine, actions),
         "derivative": _derivative_view(engine, actions),
+        "cycle": _cycle_view(engine),
         "actions": actions,
         "manual_both": bool(
             engine.state.event_modifiers.get("lab_manual_both")),

@@ -2984,6 +2984,9 @@ class GameState:
     # 本轮回已撤离地区（带【最终的冠冕】撤离并领终音法器后登记）。
     # 同一地区只登记一次；玩家主动结束本轮回到新轮回者时清零。无尽开放条件=长度≥3。
     evacuated_regions_this_cycle: list[str] = field(default_factory=list)
+    # 最后一次撤离的地区（返工单 #181-3）：撤离会清空 current_region，
+    # 主动"结束本次轮回"时按本字段对应的封存格归档。
+    last_evacuated_region: str = ""
 
     # 【封印X】的暂离队列：元素为
     #   {"monster": Entity, "return_round": int, "delay_rounds": int,
@@ -3666,6 +3669,7 @@ class GameState:
             "forced_monsters_next_battle": self.forced_monsters_next_battle,
             "region_monster_snapshot": dict(getattr(self, "region_monster_snapshot", {}) or {}),
             "evacuated_regions_this_cycle": list(getattr(self, "evacuated_regions_this_cycle", []) or []),
+            "last_evacuated_region": str(getattr(self, "last_evacuated_region", "") or ""),
 
             "delayed_monster_reentries": [
                 {"name": entry["monster"].name, "return_round": entry["return_round"],

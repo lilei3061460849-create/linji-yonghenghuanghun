@@ -182,6 +182,11 @@
 
 <main>
   <section class="stack">
+    <div class="card" id="cycleCard" style="display:none">
+      <h2>轮回 · 地区 <span id="cycleLabel"></span></h2>
+      <div id="cycleBody" class="stack"></div>
+    </div>
+
     <div class="card" id="mapCard">
       <h2>地图 <span id="turnLabel"></span></h2>
       <div class="mapwrap">
@@ -394,9 +399,122 @@ function summarize(action, result){
 function render(){
   const mapCard = $("mapCard");
   if (mapCard) mapCard.style.display = (S && S.direct) ? "none" : "";
-  renderHeader(); renderSheet(); renderPending(); renderMap(); renderAllies(); renderNear(); renderLocations();
+  renderHeader(); renderCycle(); renderSheet(); renderPending(); renderMap(); renderAllies(); renderNear(); renderLocations();
   renderEvent(); renderBattle(); renderDerivative(); renderDirectDone(); renderLog(); renderFacts(); renderOver();
   maybeScrollBattle();
+}
+
+/* ===== 轮回 · 地区（返工单 #181-1）：撤离链路的专用按钮 =====
+ * 领终音法器（含初拥之夜）→ 选下一个地区（无尽开关）→ 生成地图 →
+ * 结束本次轮回（页面内二次确认）——全程不需要高级指令。 */
+window.END_ARMED = 0;   // 结束本次轮回的二次确认时间戳（window 级便于验收脚本观测）
+
+async function cycleChooseRegion(name, endless){
+  const checkbox = $("endlessSwitch");
+  await act("setup_choose_region", {region: name, endless: !!endless});
+  END_ARMED = 0;
+}
+
+function renderCycle(){
+  const card = $("cycleCard"), body = $("cycleBody"), label = $("cycleLabel");
+  if (!card || !body) return;
+  const c = S && S.cycle;
+  if (!S || !S.started || !c){
+    card.style.display = "none";
+    return;
+  }
+  const show = !!(c.pending_terminal_region || c.pending_first_embrace
+    || c.can_choose_region || c.can_initialize_world || c.can_end_cycle);
+  card.style.display = show ? "" : "none";
+  if (!show) return;
+  body.innerHTML = "";
+  if (Date.now() - END_ARMED > 8000) END_ARMED = 0;   // 8 秒后自动解除确认
+
+  /* 1) 领终音法器（撤离后待领取） */
+  if (c.pending_terminal_region && (c.terminal_options || []).length){
+    label.textContent = `带冠冕撤离【${c.pending_terminal_region}】`;
+    body.append(el("div", "name", "领取该地区的终音法器（选择其一；已拥有则不再发放）"));
+    const row = el("div", "row");
+    for (const opt of c.terminal_options){
+      const b = el("button", "primary", `${opt.index}. ${opt.name}`);
+      b.title = opt.effect;
+      b.onclick = () => act("choose_terminal_artifact", {choice: opt.index});
+      row.append(b);
+    }
+    body.append(row);
+    const hint = el("div", "hint", (c.terminal_options || [])
+      .map(o => `${o.index}.${o.name}：${o.effect}`).join("｜"));
+    body.append(hint);
+  }
+
+  /* 2) 初拥之夜（猩红尖牙触发） */
+  if (c.pending_first_embrace){
+    label.textContent = "初拥之夜";
+    body.append(el("div", "name", "初拥之夜 7 选 1（1~6 每项限选 1 次，选后回复30%血限；7「封存血脉」保留触发权）"));
+    const row = el("div", "row");
+    for (const opt of (c.first_embrace_options || [])){
+      const b = el("button", "", `${opt.index}. ${opt.name}`);
+      b.title = opt.effect;
+      b.onclick = () => act("choose_first_embrace", {choice: opt.index});
+      row.append(b);
+    }
+    body.append(row);
+  }
+
+  /* 3) 选下一个地区（撤离/新轮回共用；含无尽开关） */
+  if (c.can_choose_region){
+    label.textContent = "选择下一个地区";
+    body.append(el("div", "name",
+      `本轮回已撤离：${(c.evacuated_regions_this_cycle || []).join("、") || "（无）"}`));
+    const switchRow = el("div", "row");
+    const cb = el("input"); cb.type = "checkbox"; cb.id = "endlessSwitch";
+    cb.checked = false;   // 返工单 #181-2：默认普通地区，开无尽必须显式勾选
+    const lb = el("label", null, " 无尽远征");
+    switchRow.append(cb, lb);
+    body.append(switchRow);
+    if (c.endless_available){
+      body.append(el("div", "hint", "无尽远征：地图＝所选地区，怪物池＝全部实装地区合并，怪物点数按撤离数放大；无尽里的撤离不计入远征条件。"));
+    } else {
+      body.append(el("div", "banner",
+        `尚未满足远征条件：无尽需要本轮回已撤离地区数≥3（当前 ${(c.evacuated_regions_this_cycle || []).length}）。`));
+    }
+    const row = el("div", "row");
+    for (const name of (c.region_choices || [])){
+      const b = el("button", "primary", name);
+      b.onclick = () => cycleChooseRegion(name, cb && cb.checked);
+      row.append(b);
+    }
+    body.append(row);
+  }
+
+  /* 4) 生成地图（选完地区后） */
+  if (c.can_initialize_world){
+    label.textContent = "进入地区";
+    const b = el("button", "primary", "生成地图，进入开放世界（21×21）");
+    b.onclick = () => act("world_initialize", {});
+    body.append(b);
+  }
+
+  /* 5) 结束本次轮回（页面内二次确认） */
+  if (c.can_end_cycle){
+    const armed = Date.now() - END_ARMED < 8000;
+    const b = el("button", armed ? "danger" : "", armed
+      ? "再点一次确认：封存本轮回并开新轮回者（不可撤销）"
+      : "结束本次轮回（封存并开新轮回者）");
+    b.onclick = async () => {
+      if (Date.now() - END_ARMED >= 8000){
+        END_ARMED = Date.now();
+        toast("再点一次「结束本次轮回」确认执行（8 秒内有效）");
+        render();
+        return;
+      }
+      END_ARMED = 0;
+      await act("end_current_cycle", {});
+      toast("本轮已结束并封存；点右上角「新开一局」开始新的轮回者");
+    };
+    body.append(el("div", "hint", "结束＝本轮到此为止：连同队伍封存进最后撤离地区的封存格，然后开新轮回者。撤离本身不会封存。"));
+    body.append(b);
+  }
 }
 
 function renderDirectDone(){
@@ -419,7 +537,6 @@ function renderHeader(){
       d.append(b, el("b", null, ` ${p.hp}/${p.hp_limit}`)); return d;})(),
     (()=>{const d=el("span","stat");const b=el("div","bar mana");const i=el("i");i.style.width=mpPct+"%";b.append(i);
       d.append(b, el("b", null, ` ${p.mana}/${p.mana_limit}`)); return d;})(),
-    el("span","stat", `碎片 ${p.shards}`),
     el("span","stat", `属性点 ${p.attribute_points ?? 0} · 残韵核心 ${p.resonance_core ?? 0}/3`),
     el("span","stat", `遗物 ${p.relics.length} · 道纹 ${p.daowen.length}`),
     el("span","stat", `地区 ${p.region || ""}`),

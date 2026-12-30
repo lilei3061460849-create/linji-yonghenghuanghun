@@ -268,9 +268,13 @@ class WorldHandlersMixin:
 
         有该地区终音法器先挂待领取（choose_terminal_artifact），
         领取完由 _continue_after_evacuation 登记撤离并回选地区；没有则直接完成撤离。
+        返工单 #181-4：该地区终音法器已拥有则不再发，直接完成撤离
+        （同一地区反复撤离不重复发放）。
         """
         region = self.state.current_region
-        if self.TERMINAL_ARTIFACTS.get(region):
+        terminal_names = {name for name, _effect in (self.TERMINAL_ARTIFACTS.get(region) or [])}
+        already_owned = bool(terminal_names & set(self.state.artifacts_owned))
+        if terminal_names and not already_owned:
             self.state.pending_terminal_region = region
             payload["pending_terminal_choice"] = region
             payload["instruction"] = (f"{payload['actor_name']}带着【最终的冠冕】撤离【{region}】："
@@ -278,6 +282,9 @@ class WorldHandlersMixin:
                                       "领取后队伍保留，回到选地区")
             self.state.dungeon_exit = dict(payload)
             return
+        if already_owned:
+            payload["instruction"] = (f"{payload['actor_name']}带着【最终的冠冕】再次撤离【{region}】："
+                                      "该地区终音法器已拥有，不再发放；队伍保留，回到选地区")
         payload["evacuation"] = self._continue_after_evacuation(region)
         self.state.dungeon_exit = dict(payload)
 
