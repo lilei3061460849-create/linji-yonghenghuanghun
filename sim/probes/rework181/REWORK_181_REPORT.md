@@ -186,3 +186,289 @@ OK: 全道纹索引.md 与引擎一致（647 lines, 87 indexed daowen; 87 runtim
 ```
 （已通过项未改坏：gate 全绿；单人四地区各 1 只怪、P=50、道纹 3、偏爱 1、
 随机遗物；2 人出 2 只；快照定死；悬赏怪和「追求者」能出现在地图上。）
+
+---
+
+## 返工单二（2026-12-30）
+
+PR [#184](https://github.com/lilei3061460849-create/linji-yonghenghuanghun/pull/184)。本轮修前基线为实际 PR 头 `8d774d7`；另从 #181 历史取到用户引用的 `a9b2a9b`，也用 3.11 实跑了旧签名探针。待议清单、待裁定项与引擎结算原样保留。
+
+| 条目 | 提交 | 交付 |
+| --- | --- | --- |
+| 1 | `300a6ef3` | 重钉签名种子，接入 Python 3.11 / 3.12 Actions 硬失败任务 |
+| 2 | `846fbdb4` | 引擎 README 撤退、普攻、负岳碑三处订正 |
+| 3 | `01bdb9ad` | 核对实际脱战路径后，只更改血翼/烬翼③显示 |
+| 4 | `5248858b` | 沉沦海涌潮条文校正，删除旧来源注，三生成器检查 |
+| 5 | `4cf23169` | 苍白之花旧注、冲击设计备注及 B7 沿革 |
+| 6 | 本节所在提交 | 完整验收与实录；相同的派生物更新由 `github-actions[bot]` 提交 `4fa1aa30` 落盘 |
+
+### 1. 签名探针：112 → 147
+
+在 `8d774d7` 上，两个 Python 版本的 seed 112 均为龙心谷首战 `player_dead`。仅观察 RNG 池、选中序号和行动快照（去除运行时 ID）：3.11.2 与 3.12.16 各跑 `PYTHONHASHSEED=0/1/2/random`，直到失败的 188 条随机池/选择记录及行动序列均一致。第 14 世界回合首场遭遇为「流浪轮回者·2」，先手池 `duel_priority_tie_first` 两项取第 2 项，玩家生命 90→65→0。`ace7118` 上同样失败，随机池记录一致。
+
+另在 #181 首评 `0d1a9f8` 实跑 `112` 是四次撤离并主动封存成功（exit 0）；`a9b2a9b` 实跑是龙心谷首战失败（exit 1）。相比 `0d1a9f8`，首个分叉是第 13 条随机记录 `region_monsters:1:monster_daowen_1`：旧地域专属池剩 8 项，取第 8 项「锻造」；`8d774d7` 的龙心谷文档怪物池剩 11 项，取第 9 项「重铸」。随后偏爱、遗物和墓门卫落点的抽取都分叉，墓门卫从 `(12, 17)` 变为 `(0, 12)`。两个池都按名称排序；是 `4085bcf3`（#181 返工第 5 项）采用地区文档池后，抽取范围发生变化，并未观察到 Python 版本或哈希顺序分叉。
+
+循 A1 `fb360930` 先例在真实链路重钉 147；脚本 11 条断言 AST 逐一相同，引擎零改动，探针存档也写入原有临时目录。3.11 另以哈希种子 1、2、随机且省略 `--seed` 复跑，输出与 CI 命令相同。147 的这条路线未遭遇地图战，真实战斗覆盖另由 seed 1 的开放世界回放提供。
+
+**修前 · CPython 3.11.2，完整输出**
+
+```text
+Python 3.11.2 (main, Apr  8 2026, 01:58:00) [GCC 12.2.0]
+$ PYTHONHASHSEED=0 python3.11 -u sim/probes/probe_three_regions_endless.py --seed 112
+[1/3] 进入【龙心谷】快照={'sigma': 25, 'headcount': 1, 'points': 50, 'region': '龙心谷', 'endless': False, 'evacuated_count': 0} 出怪1
+Traceback (most recent call last):
+  File "/home/user/linji-yonghenghuanghun/sim/probes/probe_three_regions_endless.py", line 208, in <module>
+    main()
+  File "/home/user/linji-yonghenghuanghun/sim/probes/probe_three_regions_endless.py", line 165, in main
+    exit_record = _walk_until_crown_exit(engine)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/linji-yonghenghuanghun/sim/probes/probe_three_regions_endless.py", line 80, in _walk_until_crown_exit
+    raise RuntimeError(f"地图战斗未正常收尾：{outcome}")
+RuntimeError: 地图战斗未正常收尾：player_dead
+exit=1
+```
+
+**修前 · CPython 3.12.16，完整输出**
+
+```text
+Python 3.12.16 (main, Dec 30 2026, 10:02:25) [GCC 12.2.0]
+$ PYTHONHASHSEED=0 python3.12 -u sim/probes/probe_three_regions_endless.py --seed 112
+[1/3] 进入【龙心谷】快照={'sigma': 25, 'headcount': 1, 'points': 50, 'region': '龙心谷', 'endless': False, 'evacuated_count': 0} 出怪1
+Traceback (most recent call last):
+  File "/tmp/linji-rework2/reference-8d774d7/sim/probes/probe_three_regions_endless.py", line 208, in <module>
+    main()
+  File "/tmp/linji-rework2/reference-8d774d7/sim/probes/probe_three_regions_endless.py", line 165, in main
+    exit_record = _walk_until_crown_exit(engine)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/linji-rework2/reference-8d774d7/sim/probes/probe_three_regions_endless.py", line 80, in _walk_until_crown_exit
+    raise RuntimeError(f"地图战斗未正常收尾：{outcome}")
+RuntimeError: 地图战斗未正常收尾：player_dead
+exit=1
+```
+
+**修后 · CPython 3.11.2，完整输出**
+
+```text
+Python 3.11.2 (main, Apr  8 2026, 01:58:00) [GCC 12.2.0]
+$ PYTHONHASHSEED=0 python3.11 -u sim/probes/probe_three_regions_endless.py --seed 147
+[1/3] 进入【龙心谷】快照={'sigma': 25, 'headcount': 1, 'points': 50, 'region': '龙心谷', 'endless': False, 'evacuated_count': 0} 出怪1
+    冠冕撤离：远征探针；本轮回已撤离=['龙心谷']
+[2/3] 进入【扭曲都市】快照={'sigma': 25, 'headcount': 1, 'points': 50, 'region': '扭曲都市', 'endless': False, 'evacuated_count': 1} 出怪1
+    冠冕撤离：远征探针；本轮回已撤离=['龙心谷', '扭曲都市']
+[3/3] 进入【罪孽都市】快照={'sigma': 25, 'headcount': 1, 'points': 50, 'region': '罪孽都市', 'endless': False, 'evacuated_count': 2} 出怪1
+    冠冕撤离：远征探针；本轮回已撤离=['龙心谷', '扭曲都市', '罪孽都市']
+[无尽] 进入【乱葬岗】快照={'sigma': 25, 'headcount': 1, 'points': 75, 'region': '乱葬岗', 'endless': True, 'evacuated_count': 3}
+[无尽] 怪物池=48只（应=全部实装地区合并）
+[无尽] 冠冕撤离：远征探针；撤离计数 3→3（无尽不计入）
+[封存] end_current_cycle：结束本次轮回 完成
+PROBE(h) OK：3地区冠冕撤离 + 无尽远征 + 无尽撤离不计数 + 主动封存 全链路通过
+exit=0
+```
+
+**修后 · CPython 3.12.16，完整输出**
+
+```text
+Python 3.12.16 (main, Dec 30 2026, 10:02:25) [GCC 12.2.0]
+$ PYTHONHASHSEED=0 python3.12 -u sim/probes/probe_three_regions_endless.py --seed 147
+[1/3] 进入【龙心谷】快照={'sigma': 25, 'headcount': 1, 'points': 50, 'region': '龙心谷', 'endless': False, 'evacuated_count': 0} 出怪1
+    冠冕撤离：远征探针；本轮回已撤离=['龙心谷']
+[2/3] 进入【扭曲都市】快照={'sigma': 25, 'headcount': 1, 'points': 50, 'region': '扭曲都市', 'endless': False, 'evacuated_count': 1} 出怪1
+    冠冕撤离：远征探针；本轮回已撤离=['龙心谷', '扭曲都市']
+[3/3] 进入【罪孽都市】快照={'sigma': 25, 'headcount': 1, 'points': 50, 'region': '罪孽都市', 'endless': False, 'evacuated_count': 2} 出怪1
+    冠冕撤离：远征探针；本轮回已撤离=['龙心谷', '扭曲都市', '罪孽都市']
+[无尽] 进入【乱葬岗】快照={'sigma': 25, 'headcount': 1, 'points': 75, 'region': '乱葬岗', 'endless': True, 'evacuated_count': 3}
+[无尽] 怪物池=48只（应=全部实装地区合并）
+[无尽] 冠冕撤离：远征探针；撤离计数 3→3（无尽不计入）
+[封存] end_current_cycle：结束本次轮回 完成
+PROBE(h) OK：3地区冠冕撤离 + 无尽远征 + 无尽撤离不计数 + 主动封存 全链路通过
+exit=0
+```
+
+Actions 与主测共用同一 Python 矩阵，无 `continue-on-error`、跳过或吞退出码路径；首条提交实跑通过 [3.11](https://github.com/lilei3061460849-create/linji-yonghenghuanghun/actions/runs/52727559073/job/163188564392) / [3.12](https://github.com/lilei3061460849-create/linji-yonghenghuanghun/actions/runs/52727559073/job/163188564270)。
+
+**合并保护尚需管理员启用。** `main` 无生效的必需检查规则；注册两项必需检查时 GitHub API 返回 HTTP 403 `Resource not accessible by integration`。工作流失败会报红，但本次连接无法使 GitHub 自动拒绝合并。仓库管理员需在 `main` 的规则集中把 GitHub Actions 的 `Three-region endless probe (3.11)` 和 `Three-region endless probe (3.12)` 设为必需；本 PR 保持开放。
+
+### 2. 引擎 README
+
+修前摘录：
+
+```md
+## 撤退机制
+已实现，详见 README.md 与 AI_EXPERIENCE.md。要点：所有角色的 `action_count` 均为**基础1次**再叠加通用修正（【疯狂】+X/【无力】-X/【蓄锐·增】+X）；普攻占用一次主动出手但不消耗速度。双方每次只提交一个行动并交替出手；【跳过】结束当前方回合但不消耗出手。施法按效果步骤逐次支付1手，步骤间留敌方行动空档；已定义的自动触发法术【镇魔印】不额外占主动出手。
+| `declare_fuyuebei_toll` | 负岳碑(龙心谷终音)：预声明保护某[朋友]/[员工]下次撤退 |
+```
+
+修后摘录（撤退整节删除、保留交替出手）：
+
+```md
+已实现，详见 README.md 与 AI_EXPERIENCE.md。要点：所有角色的 `action_count` 均为**基础1次**再叠加通用修正（【疯狂】+X/【无力】-X/【蓄锐·增】+X）；双方每次只提交一个行动并交替出手；【跳过】结束当前方回合但不消耗出手。施法按效果步骤逐次支付1手，步骤间留敌方行动空档；已定义的自动触发法术【镇魔印】不额外占主动出手。
+| `declare_fuyuebei_toll` | 负岳碑(龙心谷终音)：当任意[朋友]或[员工]即将归零时，可以支付属性点2抵消本次伤害 |
+```
+
+负岳碑专项 `python -m pytest -q tests/test_terminal_artifacts.py -k fuyuebei`：
+
+```text
+..                                                                       [100%]
+2 passed, 12 deselected in 0.26s
+```
+
+### 3. 血翼/烬翼③
+
+先确认 M1（`任务清单.md:73`）、`物品索引.md:437/441`。`engine/handlers/items.py:92–113` 豁免出手；`engine/api.py:3208–3233` 在扣耐久前校验【不离】，两翼共用同一分支，补满传送门槛后轮回者侧走 `GameEngine._force_disengage`，敌方按共用离场语义只离场自身。普通【传送】达标经 `engine/combat.py::_escape_disengage` 和其 `_disengage_hook` 进入同一脱战实现。用转发原方法的调用观察器实跑，修前与修后脱战记录完全一致：
+
+```text
+血翼 use_relic: 门槛=5；_force_disengage=1 次；出手 0→0，法力 0→0，耐久 3→2，phase=pre_battle
+血翼 use_relic: 【不离】：所有角色无法离场；_force_disengage=0 次；出手/法力/耐久/脱离层数均保持，phase=in_combat
+烬翼 consume_item: 门槛=5；_force_disengage=1 次；出手 0→0，法力 0→0，耐久 3→2，phase=pre_battle
+烬翼 consume_item: 【不离】：所有角色无法离场；_force_disengage=0 次；出手/法力/耐久/脱离层数均保持，phase=in_combat
+直接发动【传送】达标：经 _disengage_hook 进入同一个 GameEngine._force_disengage
+```
+
+修前实际显示：
+
+```text
+血翼 display=主动使用（选一）：①你失去的生命改为回复，持续1；②获得【飞行】持续1；③立刻逃跑。你每累计失去等同于[血限]的生命，耐久+1
+烬翼 display=主动使用（选一）：①你不会触发任何特殊事件，持续1；②获得【飞行】持续1；③立刻逃跑。任意怪物［命零］时，耐久+1
+```
+
+修后实际显示：
+
+```text
+血翼 display=主动使用（选一）：①你失去的生命改为回复，持续1；②获得【飞行】持续1；③立刻发动传送（不消耗出手，只耗1点耐久）。你每累计失去等同于[血限]的生命，耐久+1
+烬翼 display=主动使用（选一）：①你不会触发任何特殊事件，持续1；②获得【飞行】持续1；③立刻发动传送（不消耗出手，只耗1点耐久）。任意怪物［命零］时，耐久+1
+```
+
+翼类、共用脱战和传送相关原测试：
+
+```text
+...........................................                              [100%]
+43 passed in 1.22s
+```
+
+### 4. 沉沦海·涌潮
+
+`副本/沉沦海.md:17` 的修前 / 修后：
+
+```diff
+-7.涌潮X（2026-11-02 新增，源出遗物【苍白之花】）：支付：法限X。使[目标]的[法限]变为∞（当前法力可以突破[法限]），持续X回合；到期把当前法力压回原[法限]。
++7.涌潮X：支付属性点2X，目标法力可超出法限，持续X。到期丢弃超出部分。
+```
+
+紧接着执行三生成器 `--check`：
+
+```text
+$ .venv/bin/python sim/gen_rules.py --check
+OK: 「## 规则」节与事实源一致
+$ .venv/bin/python sim/gen_ai_context.py --check
+AI_CONTEXT.md 与 index.html is up to date
+$ .venv/bin/python sim/gen_daowen_index.py --check
+OK: 全道纹索引.md 与引擎一致（647 lines, 87 indexed daowen; 87 runtime）
+```
+
+### 5. 零结算改动订正
+
+- `combat.py` 删除原「苍白之花改为纯被动」三行注释，沿用 `events.py:21` 的整件删除记录；其余历史注释保留。
+- `derivatives.py` 的冲击设计文案由「代价是法力X（不是速度）。」改为「代价是法力X。」；内部键 `attack_power_to_mana_limit` 保留。
+- B7 保留原迁移历史，并记 2026-12-26 §5甲删除【虚耗】及杀伐⇄虚耗转换边、2026-12-27 新增再生⇄慈悲转换边和其测试守护。
+
+实际 AST 核对与 `tests/test_regen_cibei_20261227.py` 输出：
+
+```text
+engine/combat.py: AST identical (comments only)
+engine/derivatives.py: AST identical after the single display-string edit
+.........                                                                [100%]
+9 passed in 0.24s
+```
+
+### 6. 复验
+
+首次从 `4cf23169` 跑 `tools/gate.py` 时，冲击设计注记已更改，而派生索引仍是旧行；门禁如实报错。实际输出摘录：
+
+```text
+FAILED tests/test_daowen_index_guard.py::test_daowen_index_is_up_to_date_with_the_engine
+1 failed, 4040 passed, 8 skipped, 3 xfailed in 160.94s (0:02:40)
+DRIFT: 全道纹索引.md 与引擎/事实源不一致，请跑 python3 sim/gen_daowen_index.py
+--- sim/gen_daowen_index.py --check: FAIL (exit 1)
+结论：未通过，见上方 FAIL 项
+```
+
+用生成器只同步 `全道纹索引.md` 的冲击注记一行，原护栏不变：
+
+```text
+written /home/user/linji-yonghenghuanghun/全道纹索引.md: 647 lines, 87 indexed daowen; 87 runtime
+..                                                                       [100%]
+2 passed in 0.30s
+```
+
+索引变化后，第二次整闸揭出下游 `AI_CONTEXT.md` 的来源摘要也需更新：
+
+```text
+FAILED tests/test_ai_context.py::test_ai_context_is_exactly_up_to_date_with_its_sources
+1 failed, 4040 passed, 8 skipped, 3 xfailed in 152.44s (0:02:32)
+与来源不一致：/home/user/linji-yonghenghuanghun/AI_CONTEXT.md，请运行 python3 sim/gen_ai_context.py
+--- sim/gen_ai_context.py --check: FAIL (exit 1)
+```
+
+再运行 `sim/gen_ai_context.py`，`AI_CONTEXT.md` 仅更新索引来源摘要；`index.html` 重生成后逐字相同。两组生成物护栏实跑：
+
+```text
+...............                                                          [100%]
+15 passed in 1.01s
+```
+
+**修后最终 `python tools/gate.py`（CPython 3.11.2，exit 0；略去 pytest 进度行）**：
+
+```text
+=== pytest 全量: /home/user/linji-yonghenghuanghun/.venv/bin/python -m pytest -q ===
+4041 passed, 8 skipped, 3 xfailed in 157.03s (0:02:37)
+--- pytest 全量: PASS (exit 0)
+
+=== ruff: /home/user/linji-yonghenghuanghun/.venv/bin/python -m ruff check . ===
+All checks passed!
+--- ruff: PASS (exit 0)
+
+=== sim/gen_rules.py --check: /home/user/linji-yonghenghuanghun/.venv/bin/python sim/gen_rules.py --check ===
+OK: 「## 规则」节与事实源一致
+--- sim/gen_rules.py --check: PASS (exit 0)
+
+=== sim/gen_ai_context.py --check: /home/user/linji-yonghenghuanghun/.venv/bin/python sim/gen_ai_context.py --check ===
+AI_CONTEXT.md 与 index.html is up to date
+--- sim/gen_ai_context.py --check: PASS (exit 0)
+
+=== sim/gen_daowen_index.py --check: /home/user/linji-yonghenghuanghun/.venv/bin/python sim/gen_daowen_index.py --check ===
+OK: 全道纹索引.md 与引擎一致（647 lines, 87 indexed daowen; 87 runtime）
+--- sim/gen_daowen_index.py --check: PASS (exit 0)
+
+=== 残词检查 ===
+残词[四面体] PASS
+残词[declare_escape] PASS
+残词[保留到被打掉] PASS
+残词[resolve_attack 管线] PASS
+残词[化力额度分配] PASS
+残词[震岳龙躯15点旧代码] PASS
+残词[燃魂灯] PASS
+残词[???（名称待定）] PASS
+残词[拾取后不占死者之页] PASS
+残词[增生药剂自残] PASS
+残词[黄符已学法术] PASS
+
+结论：可以合并
+```
+
+**修后 seed 1 开放世界回放**（CPython 3.12.16，原入口 `sim/run_open_world_replay.py`，exit 0）：
+
+```text
+seed=1 game_complete=True stop_reason='crown carried out' world_turn=33
+held_world_turns=5 player_hp=62/66
+initial_population={'monsters': 1, 'other_reincarnators': 2, 'special_locations': 95}
+world_events=263 timeline_entries=312 ordinary_battles=1 battle_round_counts=[2] combat_event_count=10
+```
+
+同 CI 的五项位置审计（到达事件、一次资源收集、共鸣落真实遗物、拾取、移动时保留招募信号）：
+
+```text
+.....                                                                    [100%]
+5 passed, 80 deselected in 1.50s
+```
+
+已实跑的 `4cf23169` [签名检查 3.11](https://github.com/lilei3061460849-create/linji-yonghenghuanghun/actions/runs/52727866143/job/163189760509) / [3.12](https://github.com/lilei3061460849-create/linji-yonghenghuanghun/actions/runs/52727866143/job/163189760693) 以及[回放与位置审计](https://github.com/lilei3061460849-create/linji-yonghenghuanghun/actions/runs/52727866109) 均通过；该中间头的全量测试因上述派生索引差异未通过。最终报告提交的 CI 结论及回放产物链接见 [PR #184](https://github.com/lilei3061460849-create/linji-yonghenghuanghun/pull/184) 评论。
