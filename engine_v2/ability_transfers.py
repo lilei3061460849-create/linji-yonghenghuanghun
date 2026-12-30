@@ -57,7 +57,7 @@ class AbilityTransfers:
                     self.game.basic.remove_status(source, retention, who=who, what="保留次数用完")
             self.game.basic.move_ability(moved, source if retention is None else None, dest, who=who, what=what)
             self.game.basic.add_status(
-                dest, kind="道纹转移", source_key=sheet.ability.key, remains=remains,
+                dest, kind="道纹转移", source_key=sheet.ability.key if sheet.ability else None, remains=remains,
                 payload={"transfer_instance": moved, "transfer_source": source.uid if retention is None else None,
                          "finish_at_battle_end": True},
                 on_expire=on_expire, who=who, what=f"{what}：登记原持有者",

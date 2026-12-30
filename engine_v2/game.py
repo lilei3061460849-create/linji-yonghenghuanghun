@@ -944,7 +944,7 @@ class Game:
             sheet.forbid("当前不能使用该遗物")
         elif choice is None or target not in self._relic_targets(actor, choice.target):
             sheet.forbid("遗物用法或目标不合法")
-        if not sheet.valid:
+        if not sheet.valid or not self._validate_op_inputs(sheet, choice.ops):
             return self._void(sheet)
         if not self._prepare_declarations(sheet, choice.declarations, f"relic:{spec.key}:{mode}"):
             return self._void(sheet)
@@ -1061,8 +1061,9 @@ class Game:
                 sheet.forbid("目标不合法")
                 self.emit("  无效：目标不合法（不在场）。")
                 return False
-            if spec.target.domain == "creation" and any(t not in self.legal_targets(actor, spec, x) for t in targets):
-                sheet.forbid("目标须属于可选造物")
+            allowed = set(self.legal_targets(actor, spec, x))
+            if any(t not in allowed for t in targets):
+                sheet.forbid("目标须属于可选造物" if spec.target.domain == "creation" else "目标不在合法候选中")
                 return False
             count = len(targets)
         if not self._adjust_target_count(sheet, need, count):
@@ -1070,15 +1071,10 @@ class Game:
         if any(cost.resource in actor.value_links and cost.amount(sheet.x) > 0 for cost in spec.costs):
             sheet.forbid("正跟随另一数值的面板不能直接用作代价")
             return False
-        projected_links: dict[Character, dict[str, ValueLink]] = {}
+        if not self._validate_op_inputs(sheet, spec.ops):
+            return False
         try:
             for op in spec.ops:
-                if op["op"] in {"follow_value", "unfollow_value"}:
-                    for target in dict.fromkeys(op_runner.op_targets(self, sheet, op, {})):
-                        links = projected_links.get(target, target.value_links)
-                        projected_links[target] = self.basic.plan_value_link(
-                            target, links, op["field"], ValueLink.from_op(op, sheet.x),
-                        )
                 if op["op"] in CONTROL_OPS:
                     actual = op_runner.op_targets(self, sheet, op, {})
                     if len(actual) != 1:
@@ -1100,7 +1096,7 @@ class Game:
             return False
         if spec.target.mode == "mapped":
             races = sheet.params.get("races") or {}
-            if len(races) != need or any(t.name not in races for t in targets):
+            if not isinstance(races, dict) or any(t.name not in races for t in targets):
                 sheet.forbid("目标没写明种族")
                 return False
         for required in spec.requires:
@@ -1109,6 +1105,33 @@ class Game:
                 sheet.forbid(f"缺 {required}")
                 self.emit(f"  无效：缺 {required}（目标不合法）。")
                 return False
+        return True
+
+    def _validate_op_inputs(self, sheet: Sheet, ops: Any) -> bool:
+        projected: dict[Character, dict[str, ValueLink]] = {}
+        try:
+            for op in ops or ():
+                kind = op["op"]
+                if kind in {"follow_value", "unfollow_value"}:
+                    for target in dict.fromkeys(op_runner.op_targets(self, sheet, op, {})):
+                        links = projected.get(target, target.value_links)
+                        projected[target] = self.basic.plan_value_link(
+                            target, links, op["field"], ValueLink.from_op(op, sheet.x),
+                        )
+                elif kind == "set_race":
+                    races = sheet.params.get("races") or {}
+                    targets = op_runner.op_targets(self, sheet, op, {})
+                    if not isinstance(races, dict) or any(
+                            not isinstance(races.get(t.name), str) or races[t.name] not in self.registry.races_by_name
+                            for t in targets):
+                        raise ValueError("须为改种族动作的每名对象提交合法种族")
+                elif kind == "move_status":
+                    receiver = sheet.params.get("receiver")
+                    if not isinstance(receiver, Character) or receiver not in self.characters or not receiver.alive:
+                        raise ValueError("须指定一名合法的状态接收者")
+        except ValueError as exc:
+            sheet.forbid(str(exc))
+            return False
         return True
 
     def _select_corpses(self, sheet: Sheet, need: int) -> bool:
@@ -1474,12 +1497,14 @@ class Game:
         if ops is None:
             ops = sheet.ability.ops if sheet.ability is not None else ()
         self._run_ops_on_sheet(sheet, ops, ctx)
-        if sheet.effects:
+        if sheet.valid and sheet.effects:
             self._run_effects(sheet)
 
     def _run_ops_on_sheet(self, sheet: Sheet, ops: Any, ctx: dict[str, Any]) -> None:
         """数据里的 ops：伤害／回复先变成单上的效果项（能被插手改），其余当场跑。"""
         for op in ops or ():
+            if not sheet.valid:
+                break
             if op["op"] not in {"lose_hp", "gain_hp"} and any(not e.done for e in sheet.effects):
                 # 按声明顺序完成生命结算；中间状态已救赎的目标不能继续吃后续动作。
                 self._run_effects(sheet)

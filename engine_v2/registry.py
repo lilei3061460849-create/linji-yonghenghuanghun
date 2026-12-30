@@ -57,6 +57,11 @@ PRIMITIVE_OPS = frozenset(
 )
 # 以一名来源或持有者为参数的动词。
 SINGLE_TARGET_OPS = frozenset({"move_status", "transfer_abilities", "toggle_relics", "take_relic", "seal_relic"})
+# 这些动词处理单据／到期凭据，而非另一批角色，不能宣称把凭据发给场上所有人。
+_CONTEXT_OPS = frozenset({"admit_creations", "merge_creations", "random_pool", "return_ability", "release_relic",
+                          "revert_race", "restore_innate_relic"})
+_SUBJECT_EVENTS = frozenset({"turn.begin", "turn.end", "enemy.turn.end", "enter", "leave", "zero", "hp.zero",
+                            "hp.loss", "heal", "status.gain", "status.expire", "status.threshold"})
 
 # 监听器能听的事件：数据里写字符串，引擎不认识就报错。
 # 结算单上的六处 ＋ 回合／行动／命零／进出场／状态这些“不是道纹引起”的时机。
@@ -343,7 +348,8 @@ class Registry:
                     if not isinstance(scope, str) or scope not in OP_TARGETS | EVENT_TARGETS:
                         raise SpecError(f"{where} 的追加效果对象没有登记：{scope}")
                 if action["action"] == "run_ops":
-                    self._validate_ops(action.get("ops"), f"{where}·监听动作")
+                    self._validate_ops(action.get("ops"), f"{where}·监听动作",
+                                       single_selection=item["on"] in _SUBJECT_EVENTS)
                 if action["action"] == "invoke_ability":
                     cap = action.get("up_to")
                     if (not isinstance(action.get("key"), str) or not isinstance(cap, list) or not cap
@@ -366,8 +372,8 @@ class Registry:
             if (op["op"] in SINGLE_TARGET_OPS and scope != "self"
                     and not (scope == "selected" and single_selection)):
                 raise SpecError(f"{where} 的 {op['op']} 需要固定 1 名角色目标")
-            if op["op"] == "merge_creations" and scope != "selected":
-                raise SpecError(f"{where} 的 {op['op']} 使用显式提交的整组造物")
+            if op["op"] in _CONTEXT_OPS and scope != "selected":
+                raise SpecError(f"{where} 的 {op['op']} 操作单据或凭据，不接受额外对象：{scope}")
             if op["op"] in {"follow_value", "unfollow_value"}:
                 field = op.get("field")
                 if not isinstance(field, str) or field not in FOLLOW_FIELDS:
@@ -474,7 +480,7 @@ class Registry:
             unit=target_raw.get("unit", "role" if target_raw.get("domain", "character") == "character"
                                 and target_raw["mode"] == "explicit" else "character"),
         )
-        if target.unit not in {"role", "character"} or (target.unit == "role" and (
+        if target.unit not in ("role", "character") or (target.unit == "role" and (
                 target.mode == "mapped" or target.domain == "corpse")):
             raise SpecError(f"{name} 的目标单位须与目标域及提交方式相容")
         if (target.domain not in {"character", "corpse", "creation"}

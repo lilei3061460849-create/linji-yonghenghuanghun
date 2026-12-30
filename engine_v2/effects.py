@@ -8,8 +8,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from engine_v2.model import Character
 from engine_v2.numeric import ValueLink
-from engine_v2.registry import eval_expr
+from engine_v2.registry import SINGLE_TARGET_OPS, eval_expr
 from engine_v2.relics import CONTROL_OPS
 from engine_v2.targeting import recipients
 
@@ -90,6 +91,11 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
     who = ctx.get("who") or (actor.name if actor is not None else "世界")
     if targets is None:
         targets = op_targets(game, sheet, op, ctx)
+    if kind in SINGLE_TARGET_OPS and len(targets) != 1:
+        # 过滤后的空集不偷换成原选择；残韵等改单也不能使单目标动词静默截断。
+        if targets:
+            sheet.forbid(f"{kind} 需要固定 1 名角色目标")
+        return
 
     if kind in {"lose_hp", "gain_hp"}:
         amount = resolve_amount(op.get("amount"), game, sheet, ctx)
@@ -97,7 +103,7 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
             delta = -amount if kind == "lose_hp" else amount
             before = target.hp
             # 击杀来源＝结算单发动者（lose_hp 才记；gain_hp 无来源）
-            source_uid = sheet.actor.uid if (sheet is not None and kind == "lose_hp") else None
+            source_uid = actor.uid if actor is not None and kind == "lose_hp" else None
             game.basic.change_hp(
                 target, delta, who=who,
                 what=f"{op.get('note', '到期结算')}{amount}",
@@ -125,8 +131,6 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         return
 
     if kind == "transfer_abilities":
-        if not targets:
-            return
         try:
             source, dest, keys = game.transfers.select(sheet, targets, recipient_domain=op["recipient_domain"])
         except ValueError as exc:
@@ -378,10 +382,11 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         return
 
     if kind == "move_status":
-        if not targets:
-            return
         src, = targets
-        receiver = sheet.params.get("receiver") if sheet is not None else None
+        receiver = sheet.params.get("receiver")
+        if not isinstance(receiver, Character) or receiver not in game.characters or not receiver.alive:
+            sheet.forbid("须指定一名合法的状态接收者")
+            return
         count = eval_expr(str(op.get("count", "X")), x)
         wanted = (sheet.params.get("statuses") if sheet is not None else None) or []
         chosen = [s for s in src.statuses if s.sid in wanted]
@@ -396,8 +401,6 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         return
 
     if kind in CONTROL_OPS:
-        if not targets:
-            return
         holder, = targets
         try:
             selected = game.relics.selected(sheet, kind, holder)
@@ -414,6 +417,10 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
 
     if kind == "set_race":
         races = (sheet.params.get("races") if sheet is not None else None) or {}
+        if not isinstance(races, dict) or any(not isinstance(races.get(t.name), str)
+                                              or races[t.name] not in game.registry.races_by_name for t in targets):
+            sheet.forbid("须为改种族动作的每名对象提交合法种族")
+            return
         prev: dict[str, Any] = {}
         for target in targets:
             race = game.registry.race_by_name(races[target.name])

@@ -315,3 +315,80 @@ def test_follow_requires_numeric_non_self_reference_and_restricted_formula(overr
     sample = next(row for row in SAMPLES["entries"] if row["key"] == "trial_value_follow")
     with pytest.raises(SpecError, match="跟随"):
         game.registry.install_ability({**sample, "ops": [{**sample["ops"][0], **override}]})
+
+
+def test_single_subject_op_can_use_self_even_when_sheet_selects_two():
+    game, caster, left, right = battlefield()
+    sample = SAMPLES["entries"][0]
+    spec = game.registry.install_ability({**sample, "ops": [{"op": "move_status", "target": "self"}]})
+    game.basic.grant_ability(caster, spec.key, "acquired", **FIXTURE)
+    status = game.basic.add_status(caster, kind="试验状态", source_key=None, remains=2, **FIXTURE)
+    game.begin_round()
+    assert game.use_ability(caster, spec.key, 1, [left, right], params={"receiver": right}).valid
+    assert status.owner_uid == right.uid and right.statuses == [status]
+    assert not caster.statuses and not left.statuses
+
+
+def test_nested_actions_and_relics_share_load_validation():
+    game, *_ = battlefield()
+    op = {"op": "seal_relic", "target": "all"}
+    raw = {**SAMPLES["entries"][0], "ops": [
+        {"op": "add_status", "kind": "试验状态", "on_expire": [op]},
+    ]}
+    with pytest.raises(SpecError, match="到期.*seal_relic 需要固定 1 名角色目标"):
+        game.registry.install_ability(raw)
+    with pytest.raises(SpecError, match="seal_relic 需要固定 1 名角色目标"):
+        game.registry.install_relic({"key": "trial_bad_relic", "name": "试验遗物", "durability": 2,
+                                    "active": {"use": {"target": "self", "ops": [op]}}})
+    with pytest.raises(SpecError, match="监听动作.*seal_relic 需要固定 1 名角色目标"):
+        game.registry.install_ability({**raw, "ops": [], "listen": [
+            {"on": "sheet.after", "do": [{"action": "run_ops", "ops": [op]}]},
+        ]})
+
+
+def test_role_slots_grant_turns_without_duplicate_listener_collection():
+    game, _, double, other = battlefield()
+    spec = install(game, double, "trial_role_count")
+    mark = game.registry.install_ability({**SAMPLES["entries"][0], "key": "trial_turn_marks", "ops": [],
+                                         "listen": [{"on": "turn.begin", "when": {"subject_is_owner": True}, "do": [
+        {"action": "run_ops", "ops": [{"op": "add_resource", "target": "self", "resource": "points", "amount": 1}]},
+    ]}]})
+    game.basic.grant_ability(double, mark.key, "acquired", **FIXTURE)
+    game.begin_round()
+    assert game.use_ability(double, spec.key, 1, [double]).valid
+    game.end_round()
+    game.begin_round()
+    positions = []
+    for char in game.order:
+        game.open_turn(char)
+        if char is double:
+            positions.append(game.queue_position(char))
+        game.close_turn(char)
+    assert len(positions) == 2 and positions[0] < positions[1]
+    assert (double.points, other.points) == (27, 25)
+
+
+def test_same_data_can_combine_loss_count_follow_and_role_consumers():
+    game, caster, holder, _ = battlefield()
+    chain = install(game, caster, "trial_follow_chain")
+    edit = install(game, caster, "trial_edit_source")
+    hit = install(game, caster, "trial_loss_hit")
+    raw = next(row for row in SAMPLES["entries"] if row["key"] == "trial_loss_counter")
+    loss = game.registry.install_ability({**raw, "key": "trial_shedding", "cost": [], "listen": [{
+        "on": "hp.loss", "every": 5, "do": [{"action": "run_ops", "ops": [
+            {"op": "add_mutation", "target": "self", "amount": -2},
+        ]}],
+    }]})
+    game.basic.grant_ability(holder, loss.key, "acquired", **FIXTURE)
+    game.begin_round()
+    assert game.use_ability(caster, edit.key, 8, [holder]).valid
+    assert game.use_ability(caster, chain.key, 1, [holder]).valid
+    assert (holder.hp, holder.mutation, holder.mana_limit, holder.role_count) == (30, 5, 5, 3)
+    assert game.use_ability(caster, hit.key, 7, [holder]).valid
+    assert (holder.hp, holder.mutation, holder.mana_limit, holder.role_count) == (23, 3, 3, 2)
+    assert game.legal_targets(caster, hit, 1).count(holder) == 2
+    game.end_round()
+    game.begin_round()
+    assert game.order.count(holder) == 2
+    print("纯数据拼接：实失 7（每5触发一次），(生命, 异变, 法限, 份数) (30, 5, 5, 3)→(23, 3, 3, 2)；"
+          "余2；新显选与次轮队列均读2份")
