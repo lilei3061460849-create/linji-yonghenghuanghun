@@ -70,6 +70,461 @@
       }
     },
     {
+      "id": "15c21abe61d7",
+      "source": "manual",
+      "card": {
+        "mode": "rule",
+        "blood_points": 11,
+        "mana_points": 6,
+        "attribute_points": 8,
+        "id": "15c21abe61d7",
+        "name": "旧字段卡",
+        "faction": "轮回者",
+        "resonance": "转换",
+        "blood_limit": 66,
+        "mana_limit": 3,
+        "daowen": [
+          "杀伐",
+          "庇护"
+        ],
+        "relics": [
+          "守夜灯"
+        ],
+        "consumables": [],
+        "roll": {},
+        "energy": 0,
+        "created_at": "2026-12-30T05:21:02",
+        "updated_at": "2026-12-30T05:21:02"
+      }
+    },
+    {
+      "id": "625263374a52",
+      "source": "manual",
+      "card": {
+        "mode": "rule",
+        "blood_points": 11,
+        "mana_points": 6,
+        "attribute_points": 8,
+        "id": "625263374a52",
+        "name": "旧字段卡",
+        "faction": "轮回者",
+        "resonance": "转换",
+        "blood_limit": 66,
+        "mana_limit": 3,
+        "daowen": [
+          "杀伐",
+          "庇护"
+        ],
+        "relics": [
+          "守夜灯"
+        ],
+        "consumables": [],
+        "roll": {},
+        "energy": 0,
+        "created_at": "2026-12-30T05:21:18",
+        "updated_at": "2026-12-30T05:21:18"
+      }
+    },
+    {
+      "id": "e04dc41c3ff6",
+      "source": "manual",
+      "card": {
+        "mode": "rule",
+        "blood_points": 11,
+        "mana_points": 6,
+        "attribute_points": 8,
+        "id": "e04dc41c3ff6",
+        "name": "旧字段卡",
+        "faction": "轮回者",
+        "resonance": "转换",
+        "blood_limit": 66,
+        "mana_limit": 3,
+        "daowen": [
+          "杀伐",
+          "庇护"
+        ],
+        "relics": [
+          "守夜灯"
+        ],
+        "consumables": [],
+        "roll": {},
+        "energy": 0,
+        "created_at": "2026-12-30T05:21:32",
+        "updated_at": "2026-12-30T05:21:32"
+      }
+    },
+    {
+      "id": "61a6c50fb5c8",
+      "source": "manual",
+      "card": {
+        "mode": "rule",
+        "blood_points": 11,
+        "mana_points": 6,
+        "attribute_points": 8,
+        "id": "61a6c50fb5c8",
+        "name": "对手甲",
+        "faction": "怪物",
+        "resonance": "转换",
+        "blood_limit": 66,
+        "mana_limit": 3,
+        "daowen": [
+          "连击"
+        ],
+        "relics": [],
+        "consumables": [],
+        "roll": {},
+        "energy": 0,
+        "created_at": "2026-12-30T05:21:32",
+        "updated_at": "2026-12-30T05:21:32"
+      }
+    },
+    {
+      "id": "9adfacc47209",
+      "source": "manual",
+      "card": {
+        "mode": "rule",
+        "blood_points": 11,
+        "mana_points": 6,
+        "attribute_points": 8,
+        "id": "9adfacc47209",
+        "name": "旧字段卡",
+        "faction": "轮回者",
+        "resonance": "转换",
+        "blood_limit": 66,
+        "mana_limit": 3,
+        "daowen": [
+          "杀伐",
+          "庇护"
+        ],
+        "relics": [
+          "守夜灯"
+        ],
+        "consumables": [],
+        "roll": {},
+        "energy": 0,
+        "created_at": "2026-12-30T05:21:45",
+        "updated_at": "2026-12-30T05:21:45"
+      }
+    },
+    {
+      "id": "8a0f01751580",
+      "source": "manual",
+      "card": {
+        "mode": "rule",
+        "blood_points": 11,
+        "mana_points": 6,
+        "attribute_points": 8,
+        "id": "8a0f01751580",
+        "name": "对手甲",
+        "faction": "怪物",
+        "resonance": "转换",
+        "blood_limit": 66,
+        "mana_limit": 3,
+        "daowen": [
+          "连击"
+        ],
+        "relics": [],
+        "consumables": [],
+        "roll": {},
+        "energy": 0,
+        "created_at": "2026-12-30T05:21:45",
+        "updated_at": "2026-12-30T05:21:45"
+      }
+    },
+    {
+      "id": "b5515d195bd4",
+      "source": "manual",
+      "card": {
+        "mode": "rule",
+        "blood_points": 11,
+        "mana_points": 6,
+        "attribute_points": 8,
+        "id": "b5515d195bd4",
+        "name": "旧字段卡",
+        "faction": "轮回者",
+        "resonance": "转换",
+        "blood_limit": 66,
+        "mana_limit": 3,
+        "daowen": [
+          "杀伐",
+          "庇护"
+        ],
+        "relics": [
+          "守夜灯"
+        ],
+        "consumables": [],
+        "roll": {},
+        "energy": 0,
+        "created_at": "2026-12-30T05:21:55",
+        "updated_at": "2026-12-30T05:21:55"
+      }
+    },
+    {
+      "id": "3512496ee954",
+      "source": "manual",
+      "card": {
+        "mode": "rule",
+        "blood_points": 11,
+        "mana_points": 6,
+        "attribute_points": 8,
+        "id": "3512496ee954",
+        "name": "对手甲",
+        "faction": "怪物",
+        "resonance": "转换",
+        "blood_limit": 66,
+        "mana_limit": 3,
+        "daowen": [
+          "连击"
+        ],
+        "relics": [],
+        "consumables": [],
+        "roll": {},
+        "energy": 0,
+        "created_at": "2026-12-30T05:21:55",
+        "updated_at": "2026-12-30T05:21:55"
+      }
+    },
+    {
+      "id": "cf2068a64ffe",
+      "source": "manual",
+      "card": {
+        "mode": "rule",
+        "blood_points": 11,
+        "mana_points": 6,
+        "attribute_points": 8,
+        "id": "cf2068a64ffe",
+        "name": "旧字段卡",
+        "faction": "轮回者",
+        "resonance": "转换",
+        "blood_limit": 66,
+        "mana_limit": 3,
+        "daowen": [
+          "杀伐",
+          "庇护"
+        ],
+        "relics": [
+          "守夜灯"
+        ],
+        "consumables": [],
+        "roll": {},
+        "energy": 0,
+        "created_at": "2026-12-30T05:22:08",
+        "updated_at": "2026-12-30T05:22:08"
+      }
+    },
+    {
+      "id": "b88e6c91ca33",
+      "source": "manual",
+      "card": {
+        "mode": "rule",
+        "blood_points": 11,
+        "mana_points": 6,
+        "attribute_points": 8,
+        "id": "b88e6c91ca33",
+        "name": "对手甲",
+        "faction": "怪物",
+        "resonance": "转换",
+        "blood_limit": 66,
+        "mana_limit": 3,
+        "daowen": [
+          "连击"
+        ],
+        "relics": [],
+        "consumables": [],
+        "roll": {},
+        "energy": 0,
+        "created_at": "2026-12-30T05:22:08",
+        "updated_at": "2026-12-30T05:22:08"
+      }
+    },
+    {
+      "id": "835dd9bd6d53",
+      "source": "manual",
+      "card": {
+        "mode": "rule",
+        "blood_points": 11,
+        "mana_points": 6,
+        "attribute_points": 8,
+        "id": "835dd9bd6d53",
+        "name": "旧字段卡",
+        "faction": "轮回者",
+        "resonance": "转换",
+        "blood_limit": 66,
+        "mana_limit": 3,
+        "daowen": [
+          "杀伐",
+          "庇护"
+        ],
+        "relics": [
+          "守夜灯"
+        ],
+        "consumables": [],
+        "roll": {},
+        "energy": 0,
+        "created_at": "2026-12-30T05:22:20",
+        "updated_at": "2026-12-30T05:22:20"
+      }
+    },
+    {
+      "id": "aea2061615b4",
+      "source": "manual",
+      "card": {
+        "mode": "rule",
+        "blood_points": 11,
+        "mana_points": 6,
+        "attribute_points": 8,
+        "id": "aea2061615b4",
+        "name": "对手甲",
+        "faction": "怪物",
+        "resonance": "转换",
+        "blood_limit": 66,
+        "mana_limit": 3,
+        "daowen": [
+          "连击"
+        ],
+        "relics": [],
+        "consumables": [],
+        "roll": {},
+        "energy": 0,
+        "created_at": "2026-12-30T05:22:20",
+        "updated_at": "2026-12-30T05:22:20"
+      }
+    },
+    {
+      "id": "a910fbf58f91",
+      "source": "manual",
+      "card": {
+        "mode": "rule",
+        "blood_points": 11,
+        "mana_points": 6,
+        "attribute_points": 8,
+        "id": "a910fbf58f91",
+        "name": "旧字段卡",
+        "faction": "轮回者",
+        "resonance": "转换",
+        "blood_limit": 66,
+        "mana_limit": 3,
+        "daowen": [
+          "杀伐",
+          "庇护"
+        ],
+        "relics": [
+          "守夜灯"
+        ],
+        "consumables": [],
+        "roll": {},
+        "energy": 0,
+        "created_at": "2026-12-30T05:22:34",
+        "updated_at": "2026-12-30T05:22:34"
+      }
+    },
+    {
+      "id": "8358c94acb25",
+      "source": "manual",
+      "card": {
+        "mode": "rule",
+        "blood_points": 11,
+        "mana_points": 6,
+        "attribute_points": 8,
+        "id": "8358c94acb25",
+        "name": "对手甲",
+        "faction": "怪物",
+        "resonance": "转换",
+        "blood_limit": 66,
+        "mana_limit": 3,
+        "daowen": [
+          "连击"
+        ],
+        "relics": [],
+        "consumables": [],
+        "roll": {},
+        "energy": 0,
+        "created_at": "2026-12-30T05:22:34",
+        "updated_at": "2026-12-30T05:22:34"
+      }
+    },
+    {
+      "id": "c94f2a128600",
+      "source": "manual",
+      "card": {
+        "mode": "rule",
+        "blood_points": 11,
+        "mana_points": 6,
+        "attribute_points": 8,
+        "id": "c94f2a128600",
+        "name": "旧字段卡",
+        "faction": "轮回者",
+        "resonance": "转换",
+        "blood_limit": 66,
+        "mana_limit": 3,
+        "daowen": [
+          "杀伐",
+          "庇护"
+        ],
+        "relics": [
+          "守夜灯"
+        ],
+        "consumables": [],
+        "roll": {},
+        "energy": 0,
+        "created_at": "2026-12-30T05:22:46",
+        "updated_at": "2026-12-30T05:22:46"
+      }
+    },
+    {
+      "id": "9eaa832a4c40",
+      "source": "manual",
+      "card": {
+        "mode": "rule",
+        "blood_points": 11,
+        "mana_points": 6,
+        "attribute_points": 8,
+        "id": "9eaa832a4c40",
+        "name": "对手甲",
+        "faction": "怪物",
+        "resonance": "转换",
+        "blood_limit": 66,
+        "mana_limit": 3,
+        "daowen": [
+          "连击"
+        ],
+        "relics": [],
+        "consumables": [],
+        "roll": {},
+        "energy": 0,
+        "created_at": "2026-12-30T05:22:46",
+        "updated_at": "2026-12-30T05:22:46"
+      }
+    },
+    {
+      "id": "265fa770da30",
+      "source": "manual",
+      "card": {
+        "mode": "rule",
+        "blood_points": 11,
+        "mana_points": 6,
+        "attribute_points": 8,
+        "id": "265fa770da30",
+        "name": "旧字段卡",
+        "faction": "轮回者",
+        "resonance": "转换",
+        "blood_limit": 66,
+        "mana_limit": 3,
+        "daowen": [
+          "杀伐",
+          "庇护"
+        ],
+        "relics": [
+          "守夜灯"
+        ],
+        "consumables": [],
+        "roll": {},
+        "energy": 0,
+        "created_at": "2026-12-30T05:23:32",
+        "updated_at": "2026-12-30T05:23:32"
+      }
+    },
+    {
       "id": "8ee99e4b32d3",
       "source": "seal",
       "tier": 1,
