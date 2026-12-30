@@ -300,8 +300,8 @@ def consume_named_combat_item(combat, item, params, actor, *, opponents=None, in
 
 
 def consume_ordinary(combat, item, actor):
-    # 普通消耗品：扣减耐久；异变类效果走统一入口 add_mutation
-    # （裁定⑧= A4全量：任何角色的任何异变来源同一入口，达50层即【迷失】命零；
+    # 普通消耗品：扣减耐久；异变类效果走统一入口 change_mutation
+    # （裁定⑧= A4全量：任何角色的任何异变来源同一入口，非怪物达到自身阈值即【迷失】命零；
     #  其余效果仅限已经有机械解析器的回复/异变文本；未知效果在扣耐久前拒绝。）
     effect = item.effect or ""
     heal_match = (re.search(r"恢复(\d+)生命", effect)
@@ -331,55 +331,23 @@ def consume_ordinary(combat, item, actor):
                         combat.state.last_death_cause = "cancer"
             if heal_info.get("actual_heal", 0) > 0 and actor.is_alive:
                 redemption = combat.check_redemption(actor)
-    mut_match = re.search(r"获得异变(\d+)", effect)
     if (mut_match and actor and actor.is_alive and not actor.is_departed
             and not combat.is_redemption_pending(actor)):
         layers = int(mut_match.group(1))
-        mut = actor.add_mutation(layers)
-        mutation_info = {
-            "mutation_added": mut["mutation_added"],
-            "mutation_total": mut["mutation_total"],
-            "lost": mut.get("lost", False),
-        }
-        if mut.get("mutation_immunity_due"):
-            # 怪物持有者：异变每满50层随机免疫一种特殊事件致死/离场。
-            immunity = combat._roll_mutation_immunity(actor)
-            mutation_info["mutation_immunity"] = immunity
-            mutation_info["note"] = immunity.get("note") or "异变叠层：特殊事件免疫已发放"
-        elif mut.get("lost"):
-            # 非怪物：触发【迷失】——战斗中则变身/命零；局外则直接命零。
-            if combat.state.phase == "in_combat":
-                res = combat._resolve_mutation_lost(actor, {
-                    "timing": combat.state.combat_subphase or combat.state.phase,
-                    "source": "消耗品", "source_type": "consumable",
-                    "actor": actor, "target": actor,
-                    "mechanic": "cost", "subtype": "mutation", "amount": layers,
-                    "tags": {"consumable", "active_payment"}})
-                # 变身不产生"死亡"，不触发死者之页；命零才走 collapse 死因
-                if res["lost"] == "death":
-                    if actor is combat.state.player:
-                        combat.state.last_death_cause = "collapse"
-                mutation_info["note"] = res["note"]
-                mutation_info["lost_transform"] = (res["lost"] == "transform")
-                mutation_info["collapsed"] = (res["lost"] == "death")
-            else:
-                # 局外触发【迷失】无队友可战：直接命零。经统一入口收尾，避免
-                # 把特殊死亡误作一次生命损失，同时保留既有 collapse 死亡上下文。
-                lost_ctx = combat._lost_context(actor, {
-                    "timing": combat.state.combat_subphase or combat.state.phase,
-                    "source": "消耗品", "source_type": "consumable",
-                    "actor": actor, "target": actor,
-                    "mechanic": "cost", "subtype": "mutation", "amount": layers,
-                    "tags": {"consumable", "active_payment"}}, subtype="collapse")
-                combat._check_hp_zero_death(actor, ctx=lost_ctx, bypass_hp_floor=True)
-                if actor is combat.state.player:
-                    combat.state.last_death_cause = "collapse"
-                mutation_info["collapsed"] = True
-                mutation_info["note"] = (
-                    f"异变达{mut['mutation_total']}层触发【迷失】，"
-                    f"身边无可战之敌，{actor.name}直接命零")
-    if mutation_info and actor:
-        redemption = combat.check_redemption(actor) or redemption
+        mut = combat.change_mutation(actor, layers, {
+            "timing": combat.state.combat_subphase or combat.state.phase,
+            "source": item.name, "source_type": "consumable", "actor": actor, "target": actor,
+            "mechanic": "mutation", "subtype": "consumable", "amount": layers,
+            "tags": {"consumable"},
+        })
+        mutation_info = {key: mut[key] for key in ("mutation_added", "mutation_total", "lost")}
+        if "mutation_immunity" in mut:
+            mutation_info["mutation_immunity"] = mut["mutation_immunity"]
+            mutation_info["note"] = mut["mutation_immunity"]["note"]
+        if "lost_resolution" in mut:
+            resolution = mut["lost_resolution"]
+            mutation_info.update(note=resolution["note"], collapsed=resolution["lost"] == "death")
+        redemption = mut.get("redemption") or redemption
     return {
         "success": True,
         "action": f"使用消耗品【{item.name}】",

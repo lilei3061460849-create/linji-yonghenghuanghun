@@ -114,17 +114,13 @@ class MonsterLifeMixin:
         
         # 支付代价：异变5X（代价从做出选择开始生效，优先于效果结算）
         cost = self.YUANCHU_COST_RATE * x
-        pay = monster.add_mutation(cost)
+        pay = self.change_mutation(monster, cost, recheck_redemption=False)
         self._monster_evolved.add(id(monster))
         log = [f"{monster.name}发动【原初{x}】：异变+{cost}（当前{pay['mutation_total']}层）"]
 
-        # 支付异变叠满 50 层：随机免疫一种特殊事件（2026-12-28 定版，不再崩溃命零）。
-        if pay.get("mutation_immunity_due"):
-            immunity = self._roll_mutation_immunity(monster)
-            pay["mutation_immunity"] = immunity
-            if immunity.get("granted"):
-                log.append(f"{monster.name}异变达{pay['mutation_total']}层，"
-                           f"随机免疫【{immunity['granted'][0]}】")
+        immunity = pay.get("mutation_immunity")
+        if immunity and immunity.get("granted"):
+            log.append(immunity["note"])
 
         # 代价与选择账本完成后再判定，已离场或待决的怪物不再借纹。
         redemption = self.check_redemption(monster)
@@ -171,9 +167,9 @@ class MonsterLifeMixin:
             difficulty = self.check_monster_difficulty(m)
             if not difficulty:
                 continue
-            # AI 侧保守预算（引擎不校验）：2026-12-28 起异变叠满不再崩溃致死，
-            # 此上限只是沿用旧口径的提示值，供 sim 决策时别把异变堆太高。
-            max_x = max(0, (Entity.MUTATION_COLLAPSE_THRESHOLD - 1 - m.mutation_count)
+            # 给 AI 的提示：若想保留救赎资格，最多还能支付多少异变。
+            # 怪物豁免迷失，这个提示不是可发动性限制。
+            max_x = max(0, (m.mutation_lost_threshold() - 1 - m.mutation_count)
                         // self.YUANCHU_COST_RATE)
             options.append({
                 "monster": m.name,
@@ -239,12 +235,11 @@ class MonsterLifeMixin:
             return self._proliferate_monster(entity, ctx=cancer_ctx)
         return self._cancer_character(entity, ctx=cancer_ctx)
 
-    REDEMPTION_MUTATION_MAX = 49
-
     def redemption_hp_threshold(self, monster: Entity) -> int:
         if monster is None or monster.blood_limit <= 0:
             return 0
-        return (monster.blood_limit + 4) // 5
+        from ..monster_points import scale_panel_points
+        return scale_panel_points(monster.blood_limit, special_events.by_id("jiu_shu")["hp_threshold_ratio"])
 
     def is_redemption_pending(self, entity: Entity) -> bool:
         """候选尚待选择时，禁止新的不兼容目标效果继续作用。"""
@@ -252,16 +247,16 @@ class MonsterLifeMixin:
                                    for item in self.state.pending_redemption_candidates))
 
     def check_redemption(self, monster: Entity, *, force: bool = False) -> Optional[dict]:
-        """救赎判定的**唯一入口**：生命≤20%血限且异变≤49；自由结晶保留强制例外。
+        """救赎判定的**唯一入口**：生命≤20%血限且异变＜自身迷失阈值；自由结晶保留强制例外。
 
         触发时机不由本函数决定，而由 `engine/redemption_triggers.py` 的登记表决定
-        （条文：每次生命、血限或异变变化后立即检查）。调用点必须落在登记表的三条
+        （条文：每次生命、血限、法限或异变变化后立即检查）。调用点必须落在登记表的四条
         通路之一，不得按身份/阶段/代价类型另开检查点。
         """
         if (monster is None or monster.entity_type != "怪物" or not monster.is_alive
                 or monster.current_hp <= 0 or monster.blood_limit <= 0):
             return None
-        if monster.runtime_id in getattr(self, "_redemption_deferred", ()):
+        if monster.is_departed or monster.runtime_id in getattr(self, "_redemption_deferred", ()):
             return None
         # 熄事也抑制自由结晶强制救赎。
         if self.state.suppresses_special_events(monster):
@@ -271,7 +266,7 @@ class MonsterLifeMixin:
         if getattr(monster, "removed_without_kill", False):
             return None
         if not force and (monster.current_hp > self.redemption_hp_threshold(monster)
-                          or monster.mutation_count > self.REDEMPTION_MUTATION_MAX):
+                          or monster.mutation_count >= monster.mutation_lost_threshold()):
             return None
         if self.state.pending_redemption:
             candidates = self.state.pending_redemption_candidates
@@ -300,7 +295,7 @@ class MonsterLifeMixin:
                     or monster.current_hp <= 0 or monster.blood_limit <= 0):
                 continue
             if not candidate["force"] and (monster.current_hp > self.redemption_hp_threshold(monster)
-                    or monster.mutation_count > self.REDEMPTION_MUTATION_MAX):
+                    or monster.mutation_count >= monster.mutation_lost_threshold()):
                 continue
             redemption = self.check_redemption(monster, force=candidate["force"])
             if redemption:
@@ -313,7 +308,7 @@ class MonsterLifeMixin:
                     or self.state.suppresses_special_events(monster)
                     or monster.current_hp <= 0 or monster.blood_limit <= 0
                     or monster.current_hp > self.redemption_hp_threshold(monster)
-                    or monster.mutation_count > self.REDEMPTION_MUTATION_MAX):
+                    or monster.mutation_count >= monster.mutation_lost_threshold()):
                 continue
             redemption = self.check_redemption(monster)
             if redemption:
@@ -386,7 +381,7 @@ class MonsterLifeMixin:
             if self.state.suppresses_special_events(monster):
                 continue
 
-            # 2. 救赎：生命≤血限20%且异变≤49
+            # 2. 救赎：生命≤血限20%且异变＜自身迷失阈值
             redemption = self.check_redemption(monster)
             if redemption:
                 results.append(redemption)
@@ -640,6 +635,7 @@ class MonsterLifeMixin:
         monster.is_deployed = True  # "视为其参战"：立即出战，不需要玩家消耗出手派遣
         self.state.employees.append(monster)
         self.state.enemies.remove(monster)
+        self.on_threshold_input_changed(monster, "种族")
         return {
             "type": "debt_bind",
             "monster": monster.name,

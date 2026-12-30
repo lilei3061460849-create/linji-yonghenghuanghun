@@ -106,7 +106,6 @@ class DaoWenEngine:
         "枯竭": lambda state: state.get("mana_limit", math.inf),    # 0≤X≤当前法限
         "法限": lambda state: state.get("mana_limit", math.inf),     # 0≤X≤当前法限
         "失忆": lambda state: state.get("daowen_count", math.inf),  # 0≤X≤当前道纹数量
-        "异变": lambda state: 50,                # 0≤X≤50
     }
     
     # ========== 核心道纹效果表 ==========

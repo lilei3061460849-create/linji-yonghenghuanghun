@@ -1,4 +1,4 @@
-"""救赎触发时机登记表：三条通路 + 唯一判定入口（审计 B 项）。"""
+"""救赎触发时机登记表：四条通路 + 唯一判定入口（审计 B 项）。"""
 import re
 import pathlib
 
@@ -9,13 +9,13 @@ from engine.redemption_triggers import (
 
 
 def test_triggers_match_the_rule_line():
-    """条文原话是「生命、血限或异变变化后立即检查」——登记表必须逐字对应。"""
+    """条文原话是「生命、血限、法限或异变变化后立即检查」——登记表必须逐字对应。"""
     text = pathlib.Path("data/rules/special_events.toml").read_text(encoding="utf-8")
     rule = next(line for line in text.splitlines()
-                if "每次生命、血限或异变变化后立即检查" in line)
+                if "每次生命、血限、法限或异变变化后立即检查" in line)
     for trigger in REDEMPTION_TRIGGERS:
         assert trigger in rule, f"登记通路 {trigger} 在条文里找不到"
-    assert REDEMPTION_TRIGGERS == ("生命", "血限", "异变")
+    assert REDEMPTION_TRIGGERS == ("生命", "血限", "法限", "异变")
 
 
 def test_derived_cases_fall_into_declared_triggers():
@@ -36,6 +36,7 @@ def test_derived_cases_fall_into_declared_triggers():
 def test_trigger_mapping_from_numeric_changes():
     assert trigger_of_change(hp_changed=True) == "生命"
     assert trigger_of_change(blood_limit_changed=True) == "血限"
+    assert trigger_of_change(mana_limit_changed=True) == "法限"
     assert trigger_of_change(mutation_changed=True) == "异变"
     assert trigger_of_change() is None
 
@@ -48,5 +49,5 @@ def test_check_redemption_has_a_single_definition():
     assert definitions == [root / "combat_parts" / "monster_life.py"], definitions
     # 阈值公式也不得复制：只有 redemption_hp_threshold 一处。
     threshold_owners = [p for p in root.rglob("*.py")
-                        if "blood_limit + 4) // 5" in p.read_text(encoding="utf-8")]
+                        if "def redemption_hp_threshold(" in p.read_text(encoding="utf-8")]
     assert threshold_owners == [root / "combat_parts" / "monster_life.py"], threshold_owners

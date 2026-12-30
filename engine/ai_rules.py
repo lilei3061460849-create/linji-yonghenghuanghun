@@ -210,7 +210,7 @@ MANA_POOL_SPEND_RATIO = 0.5
 # 生命支付：单次发动最多动用当前生命的比例，且绝不把自己支付到命零。
 HP_SPEND_RATIO = 0.25
 
-# 异变：累加到 MUTATION_COLLAPSE_THRESHOLD 就【迷失】命零，且跨战斗不回退，
+# 异变：累加到自身迷失阈值 就【迷失】命零，且跨战斗不回退，
 # 是最贵的一种"预算"。留 20% 安全边距（与 TacticalAI.SELF_PRESERVE_MARGIN 同口径）。
 MUTATION_SAFE_RATIO = 0.8
 
@@ -248,7 +248,7 @@ def _can_pay(ally: Entity, calc: dict) -> bool:
             return False
     # 仅对可能迷失的角色按生存线封顶；怪物照常累计异变。
     if calc.get("cost_type") == "异变" and ally.can_trigger_mutation_lost():
-        headroom = Entity.MUTATION_COLLAPSE_THRESHOLD - getattr(ally, "mutation_count", 0)
+        headroom = ally.mutation_lost_threshold() - getattr(ally, "mutation_count", 0)
         if calc.get("cost_mutation", 0) >= headroom:
             return False
     return True
@@ -281,7 +281,7 @@ def _within_budget(ally: Entity, calc: dict, x: int,
 
     if calc.get("cost_type") == "异变" and ally.can_trigger_mutation_lost():
         after = getattr(ally, "mutation_count", 0) + (calc.get("cost_mutation", 0) or 0)
-        if after > Entity.MUTATION_COLLAPSE_THRESHOLD * MUTATION_SAFE_RATIO:
+        if after > ally.mutation_lost_threshold() * MUTATION_SAFE_RATIO:
             return False
     return True
 

@@ -2652,14 +2652,15 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         else:
             target_entity.fake_attribute_points = pool - need
             pool_after = target_entity.fake_attribute_points
-        if blood_gain:
-            target_entity.blood_limit += blood_gain
-            target_entity._fake_panel_blood = (
-                int(getattr(target_entity, "_fake_panel_blood", 0) or 0) + blood_gain)
-        if mana_gain:
-            target_entity.mana_limit += mana_gain
-            target_entity._fake_panel_mana = (
-                int(getattr(target_entity, "_fake_panel_mana", 0) or 0) + mana_gain)
+        for field, ledger, requested in (("blood_limit", "_fake_panel_blood", blood_gain),
+                                         ("mana_limit", "_fake_panel_mana", mana_gain)):
+            if not requested:
+                continue
+            before = getattr(target_entity, field)
+            target_entity.set_limit_before_threshold_check(field, before + requested)
+            # 先同步整笔实际面板增量（包含被动倍率），再检查基础面板。
+            target_entity.__dict__[ledger] = int(getattr(target_entity, ledger, 0) or 0) + getattr(target_entity, field) - before
+            self.combat.on_threshold_input_changed(target_entity, "血限" if field == "blood_limit" else "法限")
         return {"success": True, "action": "兑换假属性点",
                 "result": {"target": target_entity.name,
                            "gained": {"blood": blood_gain, "mana": mana_gain},
@@ -4471,7 +4472,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         if player is not None and getattr(player, "is_proliferated", False):
             return "cancer"
         if (player is not None and player.can_trigger_mutation_lost()
-                and player.mutation_count >= Entity.MUTATION_COLLAPSE_THRESHOLD):
+                and player.mutation_count >= player.mutation_lost_threshold()):
             return "collapse"
         if action_type == "round_end":
             return "mediocrity"

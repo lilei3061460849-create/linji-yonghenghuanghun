@@ -1318,7 +1318,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         # 活血追踪归零 + 出手预算归零（回始重置本回合已用出手次数）+ 血誓戒每回合限一次归零 + 血族血脉判定归零
         seen_entities: set[int] = set()
         for e in self.state.get_all_player_side() + self.state.get_all_enemy_side():
-            # 迷失变身后 player 引用可能同时出现在 enemies；每个持有者每回始只触发一次。
+            # 兼容旧档的跨名单引用；每个持有者每回始只触发一次。
             if id(e) in seen_entities:
                 continue
             seen_entities.add(id(e))

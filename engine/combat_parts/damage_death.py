@@ -837,15 +837,13 @@ class DamageDeathMixin:
             # 【增殖】无限血限持有者豁免血限压顶（生命可超血限）。
             if not self.state.hp_overflow_exempt(entity):
                 entity.current_hp = min(entity.current_hp, entity.effective_blood_limit())
-        died = (self._check_hp_zero_death(entity, ctx=context_only(bl_ctx or parent))
-                if lethal else False)
-        result = {"applied": applied, "ctx": bl_ctx, "died": died}
-        # 只有完整的原子血限结算才在此检查；clamp_hp/lethal 关闭的调用方
-        # 正在处理复合效果，必须由该调用方在完成相应步骤后自行检查。
-        if clamp_hp and lethal and not died and (applied or entity.current_hp != hp_before):
-            redemption = self.check_redemption(entity)
-            if redemption:
-                result["redemption"] = redemption
+        # 复合效果由调用方在生命与面板对齐之后再检查，不在中间快照上判定。
+        events = (self.on_threshold_input_changed(entity, "血限", bl_ctx or parent)
+                  if clamp_hp and lethal and applied else {})
+        died = events.get("lost_resolution", {}).get("lost") == "death"
+        if lethal and not died and not events.get("redemption"):
+            died = self._check_hp_zero_death(entity, ctx=context_only(bl_ctx or parent))
+        result = {"applied": applied, "ctx": bl_ctx, "died": died, **events}
         # 第三批§6：通用负债检查挂面板削减路径——血限下调使负债上限收缩时，
         # 既有负余额跌破新上限当场还债（不限回终结算点）。
         if applied < 0:
@@ -1133,8 +1131,9 @@ class DamageDeathMixin:
                     mana_loss = min(max(0, int(getattr(target, "mana_limit", 0))),
                                     max(0, int(detail.get("actual_damage", 0) or 0)))
                     if mana_loss:
-                        target.mana_limit = max(0, target.mana_limit - mana_loss)
+                        target.set_limit_before_threshold_check("mana_limit", target.mana_limit - mana_loss)
                         target.current_mana = min(target.current_mana, target.mana_limit)
+                        detail.update(self.on_threshold_input_changed(target, "法限", damage_ctx))
                         detail["famine_preference"] = {
                             "target": target.name, "mana_limit_reduced": mana_loss,
                             "mana_limit_after": target.mana_limit,

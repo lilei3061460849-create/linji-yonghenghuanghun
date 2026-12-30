@@ -125,15 +125,16 @@ def test_r01_r10_illegal_phase_and_missing_target_are_atomic(tmp_path):
     assert engine.state.player.current_mana == mana
     assert engine.state.player.actions_used_this_round == used
 
-    # R10：朋友与其他角色一样，连续两个回终法力为0才触发。
-    friend = Entity("零攻朋友", "朋友", blood_limit=20, current_hp=20)
+    # R10：正法限朋友与其他正法限角色一样，连续两个回终法力为0才触发。
+    friend = Entity("耗尽的朋友", "朋友", blood_limit=20, current_hp=20, mana_limit=1)
+    friend.current_mana = 0
     engine.state.friends.append(friend)
     engine.state.current_round = 1
     engine.combat.settle_victory_paths()
     assert not friend.is_sculptured
     engine.state.current_round = 2
     settled = engine.combat.settle_victory_paths()
-    assert any(x.get("monster") == "零攻朋友" for x in settled)
+    assert any(x.get("monster") == "耗尽的朋友" for x in settled)
 
 
 # R11-R17：两阶段怪物决策与显式可选参数

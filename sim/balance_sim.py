@@ -198,7 +198,7 @@ def sim_maybe_evolve(m, combat):
     if target is None:
         return None
     max_x = (combat._DAOWEN_X_PROBE_CAP if not m.can_trigger_mutation_lost() else
-             (Entity.MUTATION_COLLAPSE_THRESHOLD - 1 - m.mutation_count) // CombatEngine.YUANCHU_COST_RATE)
+             (m.mutation_lost_threshold() - 1 - m.mutation_count) // CombatEngine.YUANCHU_COST_RATE)
     if max_x < 1:
         return None
     r = combat.execute_evolution(m, target, max_x)

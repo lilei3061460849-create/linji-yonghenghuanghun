@@ -295,7 +295,9 @@ def generate_monster(monster_def: dict, *, points: int, region: str, dice,
 
     已生成并存进地图/存档的怪读回时不重掷。
     """
-    from .monster_points import allocate_panel
+    from .monster_points import allocate_panel, panel_cost, scale_panel_points
+    from .models import grant_mutation_immunities
+    from .rules_source import lethal_events
     definition = dict(monster_def)
     if apply_panel:
         # 面板先掷后建：血限/法限作为构造入参传入，[战始]血限快照
@@ -305,7 +307,12 @@ def generate_monster(monster_def: dict, *, points: int, region: str, dice,
             _roll_key(f"monster_panel_{monster_def.get('name', '')}_", roll_key, "panel"))
         definition["blood_limit"] = blood
         definition["mana_limit"] = mana
+    # 出生异变取生成面板，不追溯任何遗物调整，也不会在回场/读档/变形时重算。
+    birth_points = points if apply_panel else panel_cost(
+        int(definition.get("blood_limit", 0)), int(definition.get("mana_limit", 0)))
     entity = make_monster_entity(definition)
+    entity.add_mutation(scale_panel_points(birth_points, lethal_events.by_id("mishi")["monster_birth_ratio"]))
+    grant_mutation_immunities(entity, dice.world_roll, roll_key=roll_key)
     apply_monster_daowen(entity, points, region, dice, roll_key)
     assign_monster_preferences(entity, points, dice, roll_key)
     return entity

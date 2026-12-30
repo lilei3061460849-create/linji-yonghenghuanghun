@@ -168,8 +168,8 @@ def test_monster_mutation_daowen_has_no_lost_cap(tmp_path, mutation_before):
     assert result["success"], result
     assert m.mutation_count == mutation_before + 50
     assert m.is_alive and m.current_hp > 0
-    from engine.models import mutation_immunity_pool_for
-    expected = min(m.mutation_count // Entity.MUTATION_COLLAPSE_THRESHOLD,
+    from engine.models import MUTATION_IMMUNITY_INTERVAL, mutation_immunity_pool_for
+    expected = min(m.mutation_count // MUTATION_IMMUNITY_INTERVAL,
                    len(mutation_immunity_pool_for(m)))
     assert len(m.mutation_immunities) == expected
     assert len(set(m.mutation_immunities)) == expected, "免疫不重复"
@@ -373,7 +373,7 @@ def test_original_monster_mutation_cost_queues_without_applying_effect(tmp_path)
     m = _monster(mana=14, free_daowen=("必中",))
     m.blood_limit, m.current_hp, m.mutation_count = 100, 20, 40
     _setup(e, m)
-    first = Entity("已待决", "怪物", blood_limit=100, current_hp=20,
+    first = Entity("已待决", "怪物", blood_limit=100, current_hp=20, mana_limit=4,
                      mutation_count=40)
     e.state.enemies.insert(0, first)
     prep = e.execute_action("prepare_monster_phase", {})

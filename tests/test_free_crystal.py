@@ -201,6 +201,7 @@ def test_free_crystal_retains_forced_mutation_exception(tmp_path, single_cost):
                        mutation_count=50,
                      )
     engine.state.enemies.append(monster)
+    assert monster.mutation_count >= monster.mutation_lost_threshold()
     _grant_crystal(engine)
     r = engine.execute_action("use_relic", {
         "name": "自由结晶", "target_ref": "enemy:0"})

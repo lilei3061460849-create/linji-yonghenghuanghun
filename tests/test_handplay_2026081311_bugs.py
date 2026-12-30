@@ -82,7 +82,7 @@ def test_evolution_payment_to_50_grants_immunity_and_still_borrows():
     """异变45→50：2026-12-28 定版起怪物达阈值只随机免疫一种特殊事件，
     不再崩溃致死，借纹照常进行。"""
     engine = _engine("evo_no_redemption")
-    live = _plight("孢子母体", hp=30, limit=252)
+    live = _plight("孢子母体", hp=60, limit=252)  # 有困境但未到救赎生命线
     live.mutation_count = 45
     engine.state.enemies = [live]
     engine.state.phase = "in_combat"

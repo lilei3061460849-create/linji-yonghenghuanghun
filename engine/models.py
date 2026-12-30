@@ -1012,20 +1012,39 @@ PREFERENCE_RELIC_EFFECTS: dict[str, str] = {
     "时间的偏爱": "你的道纹冷却按回合递减，不按战斗场数（见【时间的偏爱】判定）",
 }
 
-# 怪物异变每满 50 层，随机免疫一种「特殊事件致死/离场」（2026-12-28 定版，取代旧的
-# 崩溃死亡 J2）。池子＝癌变／凡庸／雕塑，另含迷失但按规则对怪物不生效，见
-# `mutation_immunity_pool_for`。不重复、可累加、池子抽空后不再给。
-MUTATION_IMMUNITY_POOL: tuple[str, ...] = ("迷失", "癌变", "凡庸", "雕塑")
-# 只作用于微光者、从不落到怪物头上的特殊事件：不进怪物免疫池（抽了也是废签）。
-NON_MONSTER_EVENT_IMMUNITIES: tuple[str, ...] = ("迷失",)
+# 免疫间隔与【迷失】的实时阈值独立，只有当前种族为怪物时可累积免疫。
+MUTATION_IMMUNITY_INTERVAL = lethal_events.by_id("mishi")["mutation_immunity_interval"]
+MUTATION_IMMUNITY_POOL = tuple(lethal_events.by_id("mishi")["mutation_immunity_events"])
 
 
 def mutation_immunity_pool_for(entity) -> tuple[str, ...]:
-    """该实体异变叠层能抽到的免疫池（动态过滤掉对这名实体根本不生效的事件）。"""
-    pool = list(MUTATION_IMMUNITY_POOL)
-    if getattr(entity, "race", "") == "怪物" or getattr(entity, "entity_type", "") == "怪物":
-        pool = [name for name in pool if name not in NON_MONSTER_EVENT_IMMUNITIES]
-    return tuple(pool)
+    """仅怪物按异变层数抽取特殊事件免疫。"""
+    return MUTATION_IMMUNITY_POOL if entity.race == "怪物" else ()
+
+
+def grant_mutation_immunities(entity, roll, *, roll_key: str = "") -> dict:
+    """出生与后续叠层共用同一个发放入口；已授予的免疫不会因扣层而收回。"""
+    pool = mutation_immunity_pool_for(entity) if entity.is_alive else ()
+    if not pool:
+        return {"granted": [], "entity": entity.name}
+    immunities = list(entity.mutation_immunities or ())
+    remaining = [name for name in pool if name not in immunities]
+    earned = entity.mutation_count // MUTATION_IMMUNITY_INTERVAL
+    granted = []
+    while len(pool) - len(remaining) < earned and remaining:
+        picked = roll(
+            f"mutation_immunity_{roll_key or entity.runtime_id}_{len(immunities) + 1}",
+            remaining, context=f"{entity.name}每满{MUTATION_IMMUNITY_INTERVAL}层异变随机免疫一种特殊事件",
+        )["selected"]
+        granted.append(picked)
+        immunities.append(picked)
+        remaining.remove(picked)
+    if granted:
+        entity.mutation_immunities = immunities
+    return {"granted": granted, "entity": entity.name, "immunities": immunities,
+            "exhausted": not remaining,
+            "note": f"{entity.name}获得异变免疫：{'、'.join(granted)}" if granted else ""}
+
 
 # 【长明芯】（2026-12-28 §6）：造物召唤时授予的功能遗物——常驻被动、无耐久、按普通
 # 遗物可被【豪夺】/【封印】/【明灭】。持有者的【阴阳】免扣法力但仍受当前法力封顶
@@ -1596,7 +1615,7 @@ class Entity:
     def is_cancer(self, value: bool):
         self.is_proliferated = value
 
-    # 异变计数：非怪物达迷失阈值（50）交战斗层；怪物每满50层发一份特殊事件免疫。
+    # 异变计数：非怪物达动态迷失阈值交战斗层；怪物每满50层发一份特殊事件免疫。
     forgotten_cost_daowen: list[DaoWenInstance] = field(default_factory=list)
     reversible_cost_layers: dict[str, int] = field(default_factory=dict)
     mutation_count: int = 0
@@ -1839,6 +1858,34 @@ class Entity:
                 object.__setattr__(self, "attribute_points_peak", int(value))
         if name == "current_hp" and old is not None and value < old:
             self._fire_hp_loss(old, value)
+        if (name in ("blood_limit", "mana_limit") and isinstance(old, int) and old != value
+                and not self.__dict__.get("_limit_sync_suppressed", False)
+                and not self.__dict__.get("_threshold_write_deferred", False)):
+            self.notify_threshold_input_changed("血限" if name == "blood_limit" else "法限")
+
+    def set_limit_before_threshold_check(self, field: str, value: int) -> None:
+        """写上限并照常同步当前值；需要返回事件或先对齐复合结算的调用方随后重查。"""
+        if field not in ("blood_limit", "mana_limit"):
+            raise ValueError(f"不是面板上限：{field}")
+        nested = self.__dict__.get("_threshold_write_deferred", False)
+        self.__dict__["_threshold_write_deferred"] = True
+        try:
+            if field == "blood_limit":
+                self.blood_limit = value
+            else:
+                self.mana_limit = value
+        finally:
+            if not nested:
+                self.__dict__.pop("_threshold_write_deferred", None)
+
+    def notify_threshold_input_changed(self, trigger: str) -> None:
+        """直接面板写入与种族生命周期的兜底；显式原子结算在同步完后自己发通知。"""
+        ref = self.__dict__.get("_hp_engine_ref") or self.__dict__.get("_hp_intercept_ref")
+        owner = ref() if ref is not None else None
+        if owner is not None:
+            owner.on_threshold_input_changed(self, trigger,
+                                             recheck_redemption=owner.state.phase == "in_combat")
+
     def _fire_hp_loss(self, old: int, new: int) -> None:
         eng = getattr(self, "_hp_engine_ref", None)
         if eng is None:
@@ -2174,11 +2221,6 @@ class Entity:
         
         return detail
     
-    # 2026-10-08 起：这三个阈值的**事实源在 data/rules/lethal_events.toml**，
-    # 经 engine/rules_source.py 在 import 时载入。保留成类属性是为了让全仓库
-    # 那几十处 `Entity.MUTATION_COLLAPSE_THRESHOLD` 的写法一个都不用改——
-    # 改规则现在只动 toml，这里不再是数字的家。
-    MUTATION_COLLAPSE_THRESHOLD = lethal_events.threshold("mishi")  # 【迷失】：异变达到 50 层触发
     # [员工]出场并存活满这么多场战斗即转为[朋友]（唯一事实源）。
     EMPLOYEE_PROMOTION_BATTLES = 3
     CANCER_THRESHOLD_RATIO = lethal_events.threshold_ratio("aibian")  # 【癌变】：单次实际生命增加量 ≥ ⌈血限×该比例⌉ 即命零
@@ -2189,19 +2231,22 @@ class Entity:
         """是否受【迷失】阈值约束（豁免来自结构化事实源，按**种族**判）。"""
         return lethal_events.applies_to("mishi", self.race)
 
+    def mutation_lost_threshold(self) -> int:
+        """只读基础面板，假点增量和无限上限均不参与折算；怪物救赎复用此线。"""
+        from .monster_points import entity_attribute_cost, scale_panel_points
+        return scale_panel_points(entity_attribute_cost(self), lethal_events.threshold_ratio("mishi"))
+
     def lethal_counters(self) -> dict:
         """致死类特殊事件的进度：{名称: (当前值, 阈值)}。
 
-        非怪物异变达阈值：有队友→变怪物开战；无队友→命零。
-        2026-12-28：怪物不触发迷失；异变每满50层改为发放特殊事件免疫，不再有崩溃致死进度。
         进度必须能被 AI 在面板上直接读到，不允许只留一个布尔结果。口径：
-          * 迷失 = 异变层数 / MUTATION_COLLAPSE_THRESHOLD；
+          * 迷失 = 异变层数 / 实时迷失阈值；
           * 癌变 = 单次实际生命增加量 / ⌈血限×CANCER_THRESHOLD_RATIO⌉；
           * 凡庸 = 连续未造成战场净变化回合数 / MEDIOCRITY_ROUNDS。
         """
         out: dict[str, tuple[int, int]] = {}
         if self.can_trigger_mutation_lost():
-            out["迷失"] = (int(self.mutation_count), int(self.MUTATION_COLLAPSE_THRESHOLD))
+            out["迷失"] = (int(self.mutation_count), self.mutation_lost_threshold())
         if self.has_status("无限血限"):
             # -1 是结构化数据中的无限阈值哨兵；展示层统一渲染为 ∞。
             out["癌变"] = (int(getattr(self, "last_healed_delta", 0) or 0), -1)
@@ -2229,38 +2274,21 @@ class Entity:
         return out
 
     def add_mutation(self, layers: int) -> dict:
-        """增减异变层数。正值累加，负值削减，可降到负数。
-
-        特殊事件【迷失】：
-          * 怪物：不触发【迷失】；每满 50 层返回 `mutation_immunity_due`，由战斗层
-            `_roll_mutation_immunity` 随机发放一种「特殊事件致死/离场」免疫
-            （2026-12-28 定版，取代旧的崩溃死亡）。
-          * 非怪物角色（轮回者/朋友/员工/造物/赤族等）：达到阈值时不在模型层直接命零，
-            返回 `lost=True` 交由战斗层 _resolve_mutation_lost 判定——
-              - 己方还有其他存活角色（队友/朋友/员工/造物/其他轮回者阵营角色）：
-                该角色异变为怪物，立刻与原队伍开战；
-              - 否则：直接[命零]死亡。
-        模型层只负责数值与阈值，"变谁的敌/是否命零"由战斗引擎处理。
-        正在结算的效果是否中断由调用方判定（与中断规则同精神：代价先付）。
-        """
+        """写入异变数值，返回结算条件；游戏层通过 change_mutation 执行事件。"""
         if not isinstance(layers, int) or isinstance(layers, bool):
             raise ValueError("异变层数必须是整数")
-        if layers != 0:
+        if layers:
             self.mutation_count += layers
-        threshold_hit = self.mutation_count >= self.MUTATION_COLLAPSE_THRESHOLD
-        # 模型层只标记达阈值状态，变身/命零仍由战斗层处理。
-        lost = threshold_hit and self.is_alive and self.can_trigger_mutation_lost()
-        # 怪物：每满一层 50 就给一份免疫额度（战斗层随机抽具体事件）。
-        immunities = list(getattr(self, "mutation_immunities", []) or [])
-        due = 0
-        if self.race == "怪物" and self.is_alive:
-            slots = self.mutation_count // self.MUTATION_COLLAPSE_THRESHOLD
-            due = max(0, slots - len(immunities))
+        pool = mutation_immunity_pool_for(self)
+        immunities = list(self.mutation_immunities or ())
+        slots = min(len(pool), self.mutation_count // MUTATION_IMMUNITY_INTERVAL)
+        due = max(0, slots - sum(name in pool for name in immunities)) if layers > 0 and self.is_alive else 0
         return {
             "mutation_added": layers,
             "mutation_total": self.mutation_count,
-            "lost": lost,                          # 非怪物触发「迷失」，等待战斗层处理
-            "mutation_immunity_due": due,          # 待发放的特殊事件免疫数量
+            "lost": (self.is_alive and self.can_trigger_mutation_lost()
+                     and self.mutation_count >= self.mutation_lost_threshold()),
+            "mutation_immunity_due": due,
             "mutation_immunities": immunities,
         }
 
@@ -2552,6 +2580,7 @@ class Entity:
         if any(status.name == "变形" for status in expired_objects):
             # 变形到期＝换回原种族，先天遗物跟着换回去（失新得原）。
             self.restore_race_after_bianxing(expired_objects)
+            self.notify_threshold_input_changed("种族")
         # 格挡分批计时（Q01）：每批独立持续2个目标回合，各自递减、各自到期消失。
         _batches = self.__dict__.get("_shield_batches")
         if _batches is None and int(self.shield or 0) > 0:

@@ -16,6 +16,8 @@
 """
 from __future__ import annotations
 
+from fractions import Fraction
+from math import ceil
 from typing import Any, Iterable
 
 BLOOD_LIMIT_PER_POINT = 6
@@ -38,6 +40,11 @@ def panel_cost(blood_limit: int, mana_limit: int) -> int:
             raise ValueError(f"{name} must be a non-negative integer")
     return (-(-int(blood_limit) // BLOOD_LIMIT_PER_POINT)
             + int(mana_limit) * MANA_LIMIT_POINTS)
+
+
+def scale_panel_points(points: int, ratio: float) -> int:
+    """按规则倍率放大面板折算值，向上取整，不经二进制浮点乘法。"""
+    return ceil(points * Fraction(str(ratio)))
 
 
 def entity_attribute_cost(entity: Any) -> int:

@@ -100,7 +100,7 @@ def test_cancer_death_ctx_subtype_is_cancer_not_hp_zero():
 def test_bottle_heals_player_side_monster_then_redeems(tmp_path):
     engine = GameEngine(db_path=str(tmp_path / "bottle_redemption.db"), rng_seed=1)
     engine.state.player = Entity("P", "轮回者", blood_limit=100, current_hp=100)
-    m = Entity("M", "怪物", blood_limit=100, current_hp=15, mutation_count=49,
+    m = Entity("M", "怪物", blood_limit=100, current_hp=15, mana_limit=4, mutation_count=49,
                )
     engine.state.friends = [m]
     engine.state.phase = "in_combat"
