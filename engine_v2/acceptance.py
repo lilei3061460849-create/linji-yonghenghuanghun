@@ -1658,6 +1658,26 @@ def demo_merge_creations() -> None:
     print(f"倒回：{second.uid} 回到队列，状态与遗物实例归原持有者，施法者法力 {master.mana}")
 
 
+def demo_temporary_life_audit() -> None:
+    section("验收五十（批8，只核查）：临时生命显式到期／真实战终")
+    for finish in ("到期", "战终"):
+        game, master, foe, _ = build_creation_demo("heal_square")
+        game.basic.set_panel(master, "blood_limit", 66, who="世界", what="演示配置")
+        game.basic.change_hp(master, -2, who="世界", what="演示配置")
+        assert game.use_ability(master, "heal_square", 2, [master]).valid
+        grown = master.hp
+        boost, = master.statuses
+        game.basic.change_hp(master, -1, who="世界", what="实际失血")
+        paid, balance = master.hp, boost.values["clawback"]
+        if finish == "到期":
+            game.end_status(boost)
+        else:
+            game.leave_battle(foe)
+            assert game.battle_over
+        assert boost not in master.statuses
+        print(f"{nm(game, 'heal_square')}2／{finish}：64→{grown}→{paid}→{master.hp}，清除前余额 {balance}")
+
+
 def main() -> None:
     game = build()
     section("0. 开局名单（没有主角，所有人都只是格子）")
@@ -1757,6 +1777,7 @@ def main() -> None:
     demo_admit_from_corpses()
     demo_ability_transfers()
     demo_merge_creations()
+    demo_temporary_life_audit()
 
     section("附：第一场（3 对 3）的账本尾 10 笔（每笔都记改前的值）")
     for change in game.ledger.changes[-10:]:
