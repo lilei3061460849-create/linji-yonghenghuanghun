@@ -552,6 +552,27 @@ class BasicActions:
             restorable=restorable,
         )
 
+    def move_ability(self, instance: AbilityInstance, source: Character | None, dest: Character | None,
+                     *, who: str, what: str) -> None:
+        index = (next(i for i, item in enumerate(source.abilities) if item is instance)
+                 if source is not None else 0)
+
+        def move() -> None:
+            if source is not None:
+                source.abilities.pop(index)
+            if dest is not None:
+                dest.abilities.append(instance)
+
+        def restore() -> None:
+            if dest is not None:
+                dest.abilities.pop(next(i for i, item in enumerate(dest.abilities) if item is instance))
+            if source is not None:
+                source.abilities.insert(index, instance)
+
+        self._emit(who=who, what=what, target=instance.key, field_name="abilities.holder",
+                   before=source.uid if source is not None else None,
+                   after=dest.uid if dest is not None else None, mutate=move, restore=restore)
+
     def set_ability_disabled(self, char: Character, instance: AbilityInstance, value: bool,
                              *, who: str, what: str) -> None:
         before = instance.disabled

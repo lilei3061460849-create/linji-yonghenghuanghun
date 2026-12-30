@@ -101,6 +101,21 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
                 )
         return
 
+    if kind == "transfer_abilities":
+        try:
+            source, dest, keys = game.transfers.select(sheet, recipient_domain=op["recipient_domain"])
+        except ValueError as exc:
+            sheet.forbid(str(exc))
+            return
+        game.transfers.transfer(sheet, source, dest, keys,
+                                remains=resolve_remains(op.get("remains"), x),
+                                on_expire=tuple(op.get("on_expire", ())))
+        return
+
+    if kind == "return_ability":
+        game.transfers.release(ctx["status"])
+        return
+
     if kind == "record_corpses":
         count = resolve_amount(op["count"], game, sheet, ctx)
         for target in ctx["targets"]:

@@ -16,6 +16,7 @@ import random
 from typing import Any, Callable, Iterable
 
 from engine_v2 import effects as op_runner
+from engine_v2.ability_transfers import AbilityTransfers
 from engine_v2.arithmetic import ceil_div, ceil_sqrt
 from engine_v2.basic import BLOOD_PER_POINT, POINTS_PER_MANA, BasicActions
 from engine_v2.corpses import CorpseBook, PanelSnapshot
@@ -59,6 +60,7 @@ class Game:
         self.declarations = DeclarationFlow(self)
         self.relics = RelicRules(self)
         self.creations = CreationRules(self)
+        self.transfers = AbilityTransfers(self)
         self.corpses = CorpseBook(self)
         self.special = SpecialEvents(self)
         self._special_snapshot = self.special.checkpoint()
@@ -1056,6 +1058,10 @@ class Game:
                     self.relics.selected(sheet, op["op"], targets[0], preflight=True)
                 if op["op"] == "admit_creations":
                     self.creations.plan(sheet, op)
+                if op["op"] == "transfer_abilities":
+                    _, _, keys = self.transfers.select(sheet, recipient_domain=op["recipient_domain"])
+                    if not self._adjust_target_count(sheet, sheet.x, len(keys)):
+                        return False
         except ValueError as exc:
             sheet.forbid(str(exc))
             return False
@@ -1772,7 +1778,8 @@ class Game:
         self.special.zero_mana_rounds.clear()
         for char in list(self.characters):
             for status in list(char.statuses):
-                if status.payload.get("prev_race") or status.payload.get("relic_op"):
+                if (status.payload.get("prev_race") or status.payload.get("relic_op")
+                        or status.payload.get("finish_at_battle_end")):
                     self.end_status(status, reason="战终")
                 else:
                     self.basic.remove_status(char, status, who="世界",

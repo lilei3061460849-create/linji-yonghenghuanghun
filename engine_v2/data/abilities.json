@@ -7,6 +7,16 @@
   },
   "entries": [
     {
+      "key": "transfer_ability_set",
+      "heading": "勾魂",
+      "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": "1"}],
+      "target": {"mode": "explicit", "count": "1"},
+      "duration": "inf",
+      "ops": [{"op": "transfer_abilities", "recipient_domain": "creation", "remains": "inf",
+               "on_expire": [{"op": "return_ability"}]}]
+    },
+    {
       "key": "admit_from_corpses",
       "heading": "招魂",
       "timing": "active",

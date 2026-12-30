@@ -1604,6 +1604,26 @@ def demo_admit_from_corpses() -> None:
     print(f"同一记录再次选取作废；倒回恢复可选、撤销入场，已付法力仍为 {master.mana}")
 
 
+def demo_ability_transfers() -> None:
+    section("验收四十八（批8）：道纹实例转移与真实战终归还")
+    game, master, foe, _ = build_creation_demo("create_fixed_batch", "transfer_ability_set")
+    source = game.basic.grant_ability(foe, "heal_square", "acquired", who="世界", what="演示配置")
+    assert game.use_ability(master, "create_fixed_batch", 1).valid
+    char = game.characters[-1]
+    picks = {"choices": {"targets": {"recipient": char.uid}, "abilities": {foe.uid: [source.key]}}}
+    before = master.mana
+    assert act(game, master, "transfer_ability_set", 1, [foe], params=picks).valid
+    assert not foe.has_ability(source.key) and char.ability(source.key) is source
+    print(f"{nm(game, 'transfer_ability_set')}1：法力 {before}→{master.mana}，"
+          f"{nm(game, source.key)}原实例 {foe.uid}→{char.uid}，造物占页")
+    game.close_turn(char)
+    assert char.ability(source.key) is source
+    print("行动完毕：持续∞，原实例仍在造物栏")
+    game.leave_battle(foe)
+    assert game.battle_over and not char.has_ability(source.key) and foe.ability(source.key) is source
+    print("实际战终：原道纹实例归还，造物消散")
+
+
 def main() -> None:
     game = build()
     section("0. 开局名单（没有主角，所有人都只是格子）")
@@ -1701,6 +1721,7 @@ def main() -> None:
     demo_creations()
     demo_corpses()
     demo_admit_from_corpses()
+    demo_ability_transfers()
 
     section("附：第一场（3 对 3）的账本尾 10 笔（每笔都记改前的值）")
     for change in game.ledger.changes[-10:]:
