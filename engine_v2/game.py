@@ -583,13 +583,29 @@ class Game:
     def acquired_count(self, char: Character) -> int:
         return len([a for a in char.abilities if a.origin != "innate"])
 
-    def can_gain_relic(self, char: Character) -> bool:
+    def has_free_page(self, char: Character) -> bool:
         if self.special.is_monster(char):
             return True
         innate_keys = {race.innate for race in self.registry.races.values()}
         extra_relics = sum(r.key not in innate_keys and "innate_race_relic" not in self.registry.relic(r.key).traits
                            for r in char.relics)
         return self.acquired_count(char) + extra_relics < self.page_limit
+
+    def can_gain_relic(self, char: Character) -> bool:
+        return self.has_free_page(char)
+
+    @staticmethod
+    def ability_origin(spec: AbilitySpec) -> str:
+        return "innate" if "innate" in spec.tags else "acquired"
+
+    def resonance_target_allows(self, sheet: Sheet, responder: Character, spec: AbilitySpec) -> bool:
+        holder = sheet.actor
+        if holder is None or holder.has_ability(spec.key) or spec.key in holder.forgotten:
+            return False
+        if self.ability_origin(spec) == "innate" or self.has_free_page(holder):
+            return True
+        replacing = holder.ability(sheet.ability.key)
+        return holder is not responder and replacing is not None and replacing.origin != "innate"
 
     # ---- 插手选择 ------------------------------------------------------
     def set_policy(self, policy: Callable[..., Any] | None) -> None:
@@ -615,6 +631,8 @@ class Game:
                     continue
                 spec = self.registry.spec_for_name(name)
                 if exclude_held and listener.owner.has_ability(spec.key):
+                    continue
+                if not self.resonance_target_allows(sheet, listener.owner, spec):
                     continue
                 options.append((edge_kind, name))
         return options

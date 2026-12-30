@@ -502,3 +502,26 @@ basic.random_pool: False
 ```
 
 发现池排除了已持有的 `dmg_square` 与已失忆的 `transfer_status`，偏爱取两项且无重复。`seed` 是实际初始化骰流的整数；`result_index` 是当次合格池内从 1 起的位置，`seq` 是单调的账本位置。并列定序、整数随机、随机代价、失忆和异变免疫也走相同记账入口；倒回撤销候选与取得，重掷接续骰流。专项：`pytest -q tests/test_engine_v2_*.py` → **175 passed**；Ruff 对改动代码通过。
+
+### #69：满页选择仅影响额外获得步
+
+正文「残韵·6」的自用空页校验在候选边阶段执行。对他人插入时，目标一换一和核心耐久按原顺序走；额外获得的选择使用 `params.choices.resonance_overflow[施法者 UID]`，提交 `{"action":"decline"}` 或 `{"action":"replace","ability":"自身后天道纹键"}`。测试同时覆盖遗物占页、先天换入、怪物免页及目标同名。缺交和非法保持施法者原页，和显式放弃分别记录。
+
+**修前**（`bf367998` 运行同一测试夹具，节选）：
+
+```text
+replace: 单据=heal_square 持有者=['heal_square'] 插手者=['transfer_status', 'random_volley'] 耐久=2
+missing: 单据=heal_square 持有者=['heal_square'] 插手者=['transfer_status', 'random_volley'] 耐久=2
+self: 单据=heal_square 持有者=['dmg_square', 'random_volley', 'heal_square'] 插手者=['dmg_square', 'random_volley', 'heal_square'] 耐久=2
+```
+
+**修后**（`pytest -q -s tests/test_engine_v2_resonance_overflow.py`，节选）：
+
+```text
+replace: 单据=heal_square 持有者=['heal_square'] 插手者=['random_volley', 'heal_square'] 耐久=2
+missing: 单据=heal_square 持有者=['heal_square'] 插手者=['transfer_status', 'random_volley'] 耐久=2
+self: 单据=dmg_square 持有者=['dmg_square', 'random_volley'] 耐久=3
+11 passed in 0.25s
+```
+
+同轮 `pytest -q tests/test_engine_v2_*.py` → **186 passed**；Ruff 对改动代码通过。

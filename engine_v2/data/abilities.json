@@ -73,6 +73,7 @@
       "key": "random_volley",
       "heading": "阴阳",
       "timing": "active",
+      "tags": ["innate"],
       "cost": [
         {
           "resource": "mana",

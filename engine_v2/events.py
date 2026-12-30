@@ -522,19 +522,29 @@ class EventBus:
             if choice is None:
                 return False
             new_spec = game.registry.spec_for_name(choice[1])
-            if listener.owner.has_ability(new_spec.key):
+            owner = listener.owner
+            if owner.has_ability(new_spec.key) or new_spec.key in owner.forgotten:
                 return False
-            if game.acquired_count(listener.owner) >= game.page_limit:
-                game.emit(
-                    f"  {listener.owner.name} 的页满了：放弃新道纹或自选一张替换，"
-                    "引擎不代选（先按放弃处理）。"
-                )
-                return True
-            game.basic.grant_ability(
-                listener.owner, new_spec.key, "acquired",
-                who=listener.owner.name, what="残韵学会新道纹",
-            )
-            game.emit(f"  学会：{listener.owner.name} 获得【{new_spec.name}】")
+            origin = game.ability_origin(new_spec)
+            if origin == "acquired" and not game.has_free_page(owner):
+                # 自用的空页条件在选择边时已检查；这里的选择属于对他人插入后的额外获得。
+                if owner is sheet.actor:
+                    return False
+                reply = sheet.submitted_choice("resonance_overflow", owner.uid)
+                if reply == {"action": "decline"}:
+                    game.emit(f"  {owner.name} 提交放弃额外获得【{new_spec.name}】")
+                    return False
+                if (isinstance(reply, dict) and set(reply) == {"action", "ability"}
+                        and reply["action"] == "replace" and isinstance(reply["ability"], str)):
+                    replacing = owner.ability(reply["ability"])
+                else:
+                    replacing = None
+                if replacing is None or replacing.origin == "innate":
+                    game.emit(f"  {owner.name} 的额外获得保留原页：请明确放弃或指定自身后天道纹")
+                    return False
+                game.basic.remove_ability(owner, replacing.key, who=owner.name, what="残韵自选腾页")
+            game.basic.grant_ability(owner, new_spec.key, origin, who=owner.name, what="残韵学会新道纹")
+            game.emit(f"  学会：{owner.name} 获得【{new_spec.name}】")
             return True
 
         if kind == "replace_daowen":
@@ -550,7 +560,7 @@ class EventBus:
                 )
             if not holder.has_ability(new_spec.key):
                 game.basic.grant_ability(
-                    holder, new_spec.key, "acquired",
+                    holder, new_spec.key, game.ability_origin(new_spec),
                     who=listener.owner.name, what="残韵永久替换",
                 )
             game.emit(

@@ -74,6 +74,12 @@ class Sheet:
     forbid_reason: str | None = None
     valid: bool = True
 
+    def submitted_choice(self, channel: str, key: str) -> Any:
+        """统一提交形状：params.choices[channel][key]。"""
+        choices = self.params.get("choices")
+        data = choices.get(channel) if isinstance(choices, dict) else None
+        return data.get(key) if isinstance(data, dict) else None
+
     def pick_from_pool(self, key: str, choice: str) -> str:
         """校验调用方为当前候选池明确提交的一项，供后续效果使用。"""
         if choice not in self.random_pools.get(key, ()):
