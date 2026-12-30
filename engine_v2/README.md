@@ -10,9 +10,9 @@
 .venv/bin/python -m pytest tests/test_engine_v2_zeroing.py -q   # 第三轮返工（归零／命零）
 ```
 
-逐条对照《规则正文》的结算类条文见 `engine_v2/对照表-规则正文.md`（83 条）。
+逐条对照《规则正文》的结算类条文见 `engine_v2/对照表-规则正文.md`（90 条）。
 
-返工验收记录见 `engine_v2/验收记录.txt`（贴的是实际运行输出）。
+返工实录见 [`验收记录.txt`](验收记录.txt)；#184 开放性验收见 [`开放性验收.md`](开放性验收.md)。
 
 ## 一、结构
 
@@ -22,10 +22,12 @@
 | `ledger.py` | 账本：每笔改动记 `before`／`after`／`undo`，代价条目记 `restorable=False`（倒回不退）；随机抽取单独记一栏，倒回时作废重掷。 |
 | `basic.py` | 基本动作词表：改格子、付代价、出手、生命、状态、能力、遗物、组、随机。引擎里**只有**这些动词能改状态。 |
 | `sheet.py` | 结算单：`Effect`（要做的事，带 `source_uid` 记“谁造成的”）、`CostItem`（要付的代价）、事件单（`kind="event"`）。 |
-| `events.py` | **通用事件总线**：结算单六处，以及回合、行动、状态、回复、生死、进出场和声明裁定事件。监听器能改单上的效果或代价。 |
+| `events.py` | **通用事件总线**：结算单六处，以及回合、行动、状态、回复、实际失血、生死、进出场和声明裁定事件。监听器能改单上的效果或代价。 |
 | `declarations.py` | 声明在指定窗口公开并入账；规则和适用先例由程序直接裁定，每项独立。仅未知项待裁定，拦下一次行动推进。 |
 | `effects.py` | 效果脚本：把数据里的 `ops` 逐条跑成基本动作；`resolve_amount` 支持 `{"ref": ...}` 取单据上的值。 |
 | `game.py` | 回合与结算流程：排队、开单、付代价、执行、记账、持续递减、倒回、插手选项；`open_event` 把“不是道纹引起的事”也开成结算单。**不含任何能力名或能力专用分支。** |
+| `targeting.py` | 主动动作与监听追加共用对象解析；全场及其他按份数的消费者可把角色展开为席位。 |
+| `numeric.py` | 同一角色的数值依赖定义与成环检查；派生值经基本动作写真正的面板格子。 |
 | `registry.py` | 能力＝数据：时机、条件、代价、目标、动作、监听器。数据对不上仓库文档就报错。 |
 | `docs.py` | 从《全道纹索引》《物品索引》《规则正文》读原文、残韵边集（类型名也由文档逐行给出）、六族清单。 |
 | `data/*.json` | 全部名字与全部规则参数都在这里（能力、遗物、种族、组名、监听器）。 |
@@ -33,7 +35,7 @@
 ## 二、结算规则落地
 
 1. 回始按 法限→血限→当前生命 从大到小排队；三项全同成组，首回合随机定序，之后每回合组内轮转一位（`Game.compute_order`）。
-2. 出手、跳过、行动完毕按单个角色算；`持续X` 在该角色自己行动完毕时减 1，一回合只减一次。
+2. 默认每名角色一份。每份得一席和 1 次出手，同一角色的各席共享出手与资源；`持续X` 仍对同一状态每回合最多减 1 次。
 3. 结算先发生先结算；代价付了不退；目标不合法或付不起，整张单作废且不扣代价。
 4. 平分除不尽时，**每一份各自向上取整**（波及 9 点两人＝5/5；共罪 3 法力两人＝2/2）。
 5. **不是道纹引起的事也开单**：回合节点、状态到期（含到期扣血）、命零、进出场、状态获得，
@@ -64,17 +66,17 @@
 | 批次 | 事件点 |
 | --- | --- |
 | 结算单上的六处 | `sheet.open`（开单后）／`cost.before`／`sheet.before`（代价付完、执行前）／`effect.before`／`effect.after`／`sheet.after` |
-| 独立事件单 | `round.increase` 回增／`round.begin` 回始／`round.end` 回终／`turn.begin` 行动开始／`turn.end` 行动完毕／`enemy.turn.end` 敌回终／`zero` 归零／`hp.zero` 命零／`enter` 进场／`leave` 离场／`status.gain` 状态获得／`status.expire` 状态到期／`status.threshold` 越过层数阈值／`heal` 回复／`declaration.judged` 单项声明裁定 |
+| 独立事件单 | `round.increase` 回增／`round.begin` 回始／`round.end` 回终／`turn.begin` 行动开始／`turn.end` 行动完毕／`enemy.turn.end` 敌回终／`zero` 归零／`hp.zero` 命零／`enter` 进场／`leave` 离场／`status.gain` 状态获得／`status.expire` 状态到期／`status.threshold` 越过层数阈值／`heal` 回复／`hp.loss` 实际失去生命／`declaration.judged` 单项声明裁定 |
 
   “敌回终”＝**敌对的单个角色**行动完毕；本小样把“敌对”实现为**阵营不同**（`Game.is_enemy`，阵营写在角色格子里，引擎不认具体阵营名），已列入第八节待裁定。
 - 插手动作：`absorb`（吃掉一部分，可记到状态的数值格）、`split_effect` / `split_cost`（拆成几份，各自向上取整）、
   `add_effect`、`forbid`（整单或单项无效）、`replace_sheet_ability`（换掉整张单的道纹）、
-  `grant_ability`（插手者学会）、`add_status` 等。
+  `grant_ability`（插手者学会）、`run_ops`（按通常动作格式追加执行）等。
 - 拆出来的子项带 `done_listeners` 标记，同一条监听器不会对自己的产物再跑一遍（挡住自我递归）。
 - **效果记来源**：每段效果带 `source_uid`。道纹打出的效果记在发动者名下；`add_effect` 造出来的
   效果记在**触发者**名下（不是原单发动者）。追加效果打谁由数据说：
-  `sheet_actor`／`listener_owner`／`effect_target`／`effect_source`（造成这段效果的人）／
-  `event_actor`（事件里行动的那个人）／`subject`／`all_others`／`all`。
+  `selected`（默认）／`self`／`all_others`／`all`，和主动 `op` 同义（见下）。`add_effect` 仍可显式使用
+  `sheet_actor`／`listener_owner`／`effect_target`／`effect_source`／`event_actor`／`subject`。
 - **一次原始结算里，同一条“会产生新效果”的监听最多触发一次**：互相反弹才不会自己弹自己。
   只改数值／拆分的那种监听（挡下、平分）不受这条限制，每段效果都能处理。
 - 残韵的“选哪条边”也是数据：`"choose": {"type": "edges", "exclude_held": true}`，
@@ -102,13 +104,54 @@
 }
 ```
 
-动作词表（数据只能点这些，不能自带代码）：
-`lose_hp`、`gain_hp`（可带 `clawback` 到期扣回）、`random_hits`、`make_group`、
-`disable_abilities`、`transfer_status`、`morph_race`（种族三步）、`add_status`。
+动作只能使用 [`registry.py`](registry.py) 的 `PRIMITIVE_OPS`，不能自带代码。常用动作如
+`lose_hp`、`gain_hp`（可带 `clawback`）、`add_panel`、`surge_panel`、`make_group`、
+`disable_abilities`、`move_status`、`add_status`、`extend_status`。
 
 **只写数据、不改引擎**就能装上新能力：`data/samples/trial_abilities.json` 是三条真能力
 （格挡／反伤／封锁），`registry.install_ability(entry)` 装上即可；
 `data/samples/new_ability.json` 是“现场新增道纹”的范例，带 `extra_edges` 会自动进残韵边集。
+
+### 逐动作对象
+
+结算单的 `target` 决定玩家提交什么；每个作用于角色的 `op.target` 决定本步实际落到谁身上。比如：
+
+```json
+[
+  {"op": "lose_hp", "amount": "3*X"},
+  {"op": "add_panel", "target": "self", "field": "mana_limit", "amount": "X"}
+]
+```
+
+| `target` | 主动和监听共用的含义 |
+| --- | --- |
+| `selected`（缺省） | 当前单显选的对象；普通事件单取其主体，有明确空集就结算空集。 |
+| `self` | 主动发动者；在监听中是**监听持有人**，不是原单发动者。 |
+| `all_others` | 全场可生效对象，排除 `self` 的所有份。 |
+| `all` | 全场可生效对象（不排除 `self`）。 |
+
+监听用 `{"action":"run_ops","ops":[...]}` 原样拼接动作，或用 `add_effect` 追加可插手的单项伤害／回复。
+旧数据若希望追加给原单发动者，要明确写 `"target":"sheet_actor"`；没有 `target` 时一律按 `selected`。
+单来源／持有者动作（如 `move_status`、`transfer_abilities`、遗物封印）须显选固定 1 名，或用 `self`；
+错误对象在装载（含遗物、监听和到期动作）时拒绝。抽池、建造、合并、凭据归还等操作的是单据或指定凭据，不接受额外对象范围。
+
+### 可组合的三项机制
+
+- **份数。** `{"op":"set_role_count","target":"self","amount":2}` 把当前角色设为两份，最低 1。
+  当前轮新进场及下一次排队各按份数入席、每席增 1 出手；改份数不重发当轮已排席位。普通显选默认用
+  `"unit":"role"`，同一 UID 可提交到份数上限；`"unit":"character"` 用于需要独立实体的能力，映射、造物和尸体域默认使用实体。
+  `all`／`all_others` 按份执行逐目标效果，平分／均摊用总份数作分母、逐份向上取整。同一角色只登记一次监听，不因有两席重复注册。
+- **累计失血。** 监听写 `"on":"hp.loss","every":10`，每满 10 点实际失去的生命执行一次 `do`。
+  `every` 是正整数，默认只累计该监听的持有人；新的一场 `Game` 不继承余数。一笔可跨多档，余数跨笔跨回合，
+  已全挡的伤害不计、溢出伤害只计实扣；生命支付与上限同步等实际 HP 扣减同走正式入口。普通 `hp.loss` 监听可不写 `every`（每笔一次）。
+  倒回撤销可恢复的失血和奖励，不退的生命代价仍留在累计账，不重发历史奖励。
+- **数值跟随。** `{"op":"follow_value","field":"mana_limit","source":"mutation"}` 令目标自身法限等于异变层数。
+  可选 `expr`（默认 `A`，`A` 为源值，`X` 为绑定时的 X；如 `"A/2"`），源一落地即同步，不等回合。
+  来源支持血限、法限、份数、异变、真／假属性点、冷却格、枯竭；输出为血限、法限或份数，走相应基本动作并记账。
+  绑定可串联，拒绝成环；有待撤销的临时上限须先结束，绑定中的上限不直接拿来支付。
+  `unfollow_value`（指定 `field`）解除绑定、保留当时的值；倒回撤销新绑定并按仍生效的依赖与保留的代价重算。
+
+数据范例：[`data/samples/openness.json`](data/samples/openness.json)；实跑：`python3 -m pytest -q -s tests/test_engine_v2_openness.py`。
 
 ## 五、倒回
 
