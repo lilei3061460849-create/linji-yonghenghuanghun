@@ -271,7 +271,11 @@ class Game:
             if instance.disabled:
                 continue
             spec = self.registry.abilities[instance.key]
-            for x in range(1, max(1, actor.mana) + 3):
+            # 属性点代价可透支（X 理论上无上界）：可用性启发用池子兜底
+            upper = max(1, actor.mana) + 3
+            if any(c.resource == "points" for c in spec.costs):
+                upper = max(upper, 28 + actor.get("points") + actor.get("fake_points"))
+            for x in range(1, upper + 1):
                 if self._affordable(actor, spec, x) and len(
                     self.legal_targets(actor, spec, x)
                 ) >= spec.target.count_for(x):
@@ -280,7 +284,8 @@ class Game:
 
     def _affordable(self, actor: Character, spec: AbilitySpec, x: int) -> bool:
         for cost in spec.costs:
-            if cost.resource in {"action", "relic"}:
+            if cost.resource in {"action", "relic", "points"}:
+                # 出手/耐久在结算时再看；属性点可透支（先假后真，不足扣面板或记负债）
                 continue
             if cost.amount(x) > actor.get(cost.resource):
                 return False
@@ -603,6 +608,8 @@ class Game:
 
     def _pay_item(self, sheet: Sheet, item: CostItem, *, restorable: bool = False) -> bool:
         payer = item.payer
+        if item.resource == "points":
+            return self._pay_points_item(sheet, item)
         if item.resource == "action":
             if payer.actions < item.amount:
                 return False
@@ -632,6 +639,78 @@ class Game:
         self.emit(f"  付代价：{item.resource} {payer.get(item.resource) + item.amount}→{payer.get(item.resource)}")
         item.paid = True
         return True
+
+    def _pay_points_item(self, sheet: Sheet, item: CostItem) -> bool:
+        """属性点代价：先花空闲池（先假后真），不足部分逐点透支。
+
+        正文「发动」：付不起时只有属性点代价可以透支，不足部分逐点选扣面板
+        抵属性点或记负债；未提交逐点选择（或选择不合法）时拒绝发动、零扣费。
+        计价（正文「属性」）：1 属性点＝6 血限；2 属性点＝1 法限（成档）。
+        「假属性点与真属性点同为属性点代价池，先花假的」（正文「代价」）。
+        """
+        payer = item.payer
+        need = item.amount
+        use_fake = min(payer.get("fake_points"), need)
+        need -= use_fake
+        use_real = min(max(payer.get("points"), 0), need)
+        shortfall = need - use_real
+        plan: list[str] | None = []
+        if shortfall:
+            plan = self._expand_overdraft(sheet.params.get("point_overdraft"), shortfall)
+            if plan is None:
+                self.emit(
+                    f"  透支失败：{payer.name} 差 {shortfall} 点属性点，"
+                    "未提交逐点选择（或选择不合法）→ 拒绝发动、零扣费"
+                )
+                return False
+        what = f"{sheet.title()} 代价"
+        if use_fake:
+            before = payer.get("fake_points")
+            self.basic.pay(payer, "fake_points", use_fake, who=payer.name,
+                           what=f"{what}（先花假属性点）")
+            self.emit(f"  付代价：假属性点 {before}→{payer.get('fake_points')}（先花假点）")
+        if use_real:
+            before = payer.get("points")
+            self.basic.pay(payer, "points", use_real, who=payer.name, what=what)
+            self.emit(f"  付代价：属性点 {before}→{payer.get('points')}")
+        for choice in plan or []:
+            if choice == "blood":
+                before = payer.blood_limit
+                self.basic.set_panel(payer, "blood_limit", before - 6, who=payer.name,
+                                     what="透支：扣面板抵属性点（1 点＝6 血限）")
+                self.emit(f"  透支：扣 6 血限抵 1 属性点（血限 {before}→{payer.blood_limit}）")
+            elif choice == "mana":
+                before = payer.mana_limit
+                self.basic.set_panel(payer, "mana_limit", before - 1, who=payer.name,
+                                     what="透支：扣面板抵属性点（2 点＝1 法限）")
+                self.emit(f"  透支：扣 1 法限抵 2 属性点（法限 {before}→{payer.mana_limit}）")
+            else:
+                before = payer.get("points")
+                self.basic.set_cell(payer, "points", before - 1, who=payer.name,
+                                    what="透支：记 1 点负债", restorable=False)
+                self.emit(f"  透支：记 1 点负债（属性点 {before}→{payer.get('points')}）")
+        item.paid = True
+        return True
+
+    @staticmethod
+    def _expand_overdraft(raw: Any, shortfall: int) -> list[str] | None:
+        """逐点透支选择：blood=1 点（扣 6 血限）、mana=2 点（扣 1 法限）、debt=1 点。
+
+        覆盖量必须恰好等于缺口，否则不合法 → 拒绝发动、零扣费。
+        """
+        if not isinstance(raw, list) or not raw:
+            return None
+        coverage = 0
+        for choice in raw:
+            if choice in {"blood", "debt"}:
+                coverage += 1
+            elif choice == "mana":
+                coverage += 2
+            else:
+                return None
+        if coverage != shortfall:
+            return None
+        return list(raw)
 
     # ---- 执行 ----------------------------------------------------------
     def spawn_effect(self, sheet: Sheet, *, kind: str, target: Character, amount: int,

@@ -31,6 +31,7 @@ PRIMITIVE_OPS = frozenset(
         "revert_race",
         "restore_innate_relic",
         "add_panel",
+        "add_resource",
     }
 )
 # 监听器能听的事件：数据里写字符串，引擎不认识就报错。
@@ -78,7 +79,7 @@ CONDITIONS = frozenset(
         "status_is_own",
     }
 )
-RESOURCES = frozenset({"mana", "hp", "cooldown", "points", "action", "relic"})
+RESOURCES = frozenset({"mana", "hp", "cooldown", "points", "fake_points", "action", "relic"})
 TIMINGS = frozenset({"active"})
 TARGET_MODES = frozenset({"explicit", "mapped"})
 DURATIONS = frozenset({"inf", "X"})

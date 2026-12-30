@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import math
 from typing import Any, Callable
 
 from engine_v2.model import (
@@ -22,7 +23,13 @@ RESOURCE_CELLS = {
     "hp": "hp",
     "cooldown": "cooldown",
     "points": "points",
+    "fake_points": "fake_points",
 }
+
+# 属性点计价（正文「属性」）：1 属性点＝6 血限，2 属性点＝1 法限。
+BLOOD_PER_POINT = 6
+POINTS_PER_MANA = 2
+PANEL_FIELDS = {"blood_limit", "mana_limit"}
 
 
 class BasicActions:
@@ -269,6 +276,31 @@ class BasicActions:
         return status
 
     def remove_status(self, char: Character, status: Status, *, who: str, what: str) -> None:
+        # 通用撤销钩子：状态 payload 里带 revoke 的（如假属性点加面板），移除时
+        # 上限按增量撤销；当前值按“实际加过的量”全额扣回
+        # （正文「伤害与状态·临时效果（改上限）」：撤销时按上限同步，当前值全额扣回，
+        #   因此归零即命零——上限已被扣到 0 的，撤销后当前值也扣到 0，走归零/命零）。
+        revoke = status.payload.get("revoke")
+        if isinstance(revoke, dict):
+            for field_name, amount in revoke.items():
+                if field_name not in PANEL_FIELDS or not amount:
+                    continue
+                amount = int(amount)
+                before = char.get(field_name)
+                label = "血限" if field_name == "blood_limit" else "法限"
+                self.set_cell(char, field_name, max(0, before - amount), who=who,
+                              what=f"{what}：撤销上限加成（{label} -{amount}）")
+                if field_name == "blood_limit" and max(0, before - amount) == 0 and before:
+                    self.game.on_zeroed(char, "血限")
+            for cur_field, amount in (status.payload.get("revoke_current") or {}).items():
+                if not amount:
+                    continue
+                if cur_field == "hp":
+                    self.change_hp(char, -int(amount), who=who,
+                                   what=f"{what}：当前生命全额扣回")
+                elif cur_field == "mana":
+                    self.set_cell(char, "mana", max(0, char.mana - int(amount)), who=who,
+                                  what=f"{what}：当前法力全额扣回")
         index = char.statuses.index(status)
         self._emit(
             who=who,
@@ -443,6 +475,105 @@ class BasicActions:
         return ref
 
     # ---- 随机 ----------------------------------------------------------
+    # ---- 属性点池（正文「属性」） ----------------------------------------
+    def exchange_points(self, char: Character, kind: str, units: int, *,
+                        who: str, what: str = "属性点兑换面板") -> None:
+        """真实属性点兑换面板：血限 1 点一档（+6 血限），法限 2 点一档（+1 法限）。
+
+        兑换仅限战前（正文「属性」）；引擎只提供动词，时机由局外调用方控制。
+        当前值同步：血限按「实际增加X点血限当前生命同步+X」；法限只同步不补满。
+        """
+        if units < 1:
+            raise ValueError("兑换档数至少 1")
+        if kind == "blood":
+            cost, panel, delta, label = units, "blood_limit", BLOOD_PER_POINT * units, "血限"
+        elif kind == "mana":
+            cost, panel, delta, label = POINTS_PER_MANA * units, "mana_limit", units, "法限"
+        else:
+            raise ValueError(f"不是面板档位：{kind}")
+        if char.get("points") < cost:
+            raise ValueError(
+                f"{char.name} 属性点不够兑换：要 {cost} 点，池里只有 {char.get('points')}"
+            )
+        self.pay(char, "points", cost, who=who, what=f"{what}（{label}档 {cost} 点）")
+        self.set_panel(char, panel, char.get(panel) + delta, who=who,
+                       what=f"{what}：{label} +{delta}")
+
+    def gain_fake_points(self, char: Character, n: int, *, who: str,
+                         what: str = "获得假属性点") -> None:
+        if n < 0:
+            raise ValueError("假属性点只做获得（失去请走代价）")
+        self.add_int(char, "fake_points", n, who=who, what=what)
+
+    def apply_fake_to_panel(self, char: Character, kind: str, units: int, *,
+                            who: str, what: str = "假属性点加面板") -> None:
+        """假属性点加到面板：不占出手，只同步上限与当前值、不补满当前法力。
+
+        撤销语义挂在状态 payload.revoke 上：这条状态被移除时按上限同步、
+        当前值全额扣回，因此归零即命零（走通用归零/命零机制）。
+        """
+        if units < 1:
+            raise ValueError("假属性点档数至少 1")
+        if kind == "blood":
+            add, panel, label = BLOOD_PER_POINT * units, "blood_limit", "血限"
+        elif kind == "mana":
+            if units % POINTS_PER_MANA:
+                raise ValueError("法限档须偶数点（2 属性点＝1 法限）")
+            add, panel, label = units // POINTS_PER_MANA, "mana_limit", "法限"
+        else:
+            raise ValueError(f"不是面板档位：{kind}")
+        self.pay(char, "fake_points", units, who=who, what=f"{what}（花 {units} 假点）")
+        cur_field = "hp" if kind == "blood" else "mana"
+        cur_before = char.get(cur_field)
+        self.set_panel(char, panel, char.get(panel) + add, who=who,
+                       what=f"{what}：{label} +{add}（不占出手）")
+        actual_gain = char.get(cur_field) - cur_before
+        self.add_status(
+            char, kind="假点加成", source_key=None, remains=None,
+            values={panel: add},
+            payload={"revoke": {panel: add}, "revoke_current": {cur_field: actual_gain}},
+            who=who, what=f"{what}：记录撤销时要扣回的增量",
+        )
+
+    def panel_cost(self, char: Character, *, include_fake: bool = False) -> int:
+        """面板折算值＝⌈血限÷6⌉＋法限×2（对照表 #16）。
+
+        include_fake=False（默认）：不计假属性点加到面板的增量（产出/Σ 快照口径）；
+        include_fake=True：按当前生效血限与法限（还债上限口径）。
+        """
+        fake = {} if include_fake else self._fake_panel_boost(char)
+        blood = char.blood_limit - fake.get("blood_limit", 0)
+        mana = char.mana_limit - fake.get("mana_limit", 0)
+        return math.ceil(max(blood, 0) / 6) + POINTS_PER_MANA * max(mana, 0)
+
+    def debt_limit(self, char: Character) -> int:
+        """负债上限＝⌈生效血限÷6＋生效法限×2⌉（《死者之书·还债》）。"""
+        return self.panel_cost(char, include_fake=True)
+
+    def _fake_panel_boost(self, char: Character) -> dict[str, int]:
+        boost: dict[str, int] = {}
+        for status in char.statuses:
+            if status.suspended:
+                continue
+            revoke = status.payload.get("revoke")
+            if isinstance(revoke, dict):
+                for field_name, amount in revoke.items():
+                    if field_name in PANEL_FIELDS:
+                        boost[field_name] = boost.get(field_name, 0) + int(amount)
+        return boost
+
+    def clear_fake_points(self, char: Character, *, who: str,
+                          what: str = "战终：假属性点归零") -> None:
+        """假池清零＋撤销以假点加到面板的增量。
+
+        战终接线在批3（战终判定）；「谁的假池不归零」由调用方按角色数据判断（正文：战终假池归零只对玩家侧）。
+        """
+        for status in [s for s in char.statuses
+                       if isinstance(s.payload.get("revoke"), dict)]:
+            self.remove_status(char, status, who=who, what=what)
+        if char.get("fake_points"):
+            self.set_cell(char, "fake_points", 0, who=who, what=what)
+
     def draw(self, *, who: str, what: str, value: int) -> int:
         self.ledger.record_draw(round_no=self._round(), who=who, what=what, value=value)
         return value

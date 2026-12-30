@@ -101,6 +101,20 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
         game.emit(f"  结算：{target.name} {field} {target.get(field)}")
         return
 
+    if kind == "add_resource":
+        resource = op.get("resource")
+        if resource not in {"points", "fake_points"}:
+            raise ValueError(f"add_resource 只认属性点池：{resource}")
+        delta = resolve_amount(op.get("amount"), game, sheet, ctx)
+        if delta < 0:
+            raise ValueError("add_resource 只做获得（失去属性点请写成代价）")
+        targets = ctx.get("targets") or (sheet.targets if sheet is not None else [])
+        for target in targets:
+            game.basic.add_int(target, resource, delta, who=who,
+                               what=op.get("note", "获得属性点"))
+            game.emit(f"  结算：{target.name} 的 {resource} +{delta}")
+        return
+
     if kind == "add_status":
         targets = ctx.get("targets") or (sheet.targets if sheet is not None else [])
         remains = resolve_remains(op.get("remains"), x)

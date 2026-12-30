@@ -709,6 +709,119 @@ def demo_skip_and_force(game: Game) -> Game:
     game.close_turn(rich)
     return game
 
+
+def demo_points_exchange(game: Game) -> Game:
+    section("验收二十七（任务清单B批2）：属性点池（开局25）与计价兑换（1点=6血限、2点=1法限）")
+    a1 = game.find("阿甲")
+    game.begin_round()
+    print(f"→ 阿甲开局属性点池：{a1.points}（正文「属性」：开局 25 点）")
+    assert a1.points == 25
+    game.basic.pay(a1, "mana", 3, who="世界", what="演示先空扣3法力")
+    before = (a1.points, a1.blood_limit, a1.hp)
+    game.basic.exchange_points(a1, "blood", 2, who="世界", what="战前兑换")
+    print(f"→ 兑换血限2档：属性点 {before[0]}→{a1.points}，血限 {before[1]}→{a1.blood_limit}，"
+          f"当前生命同步 {before[2]}→{a1.hp}")
+    assert (a1.points, a1.blood_limit, a1.hp) == (23, 52, 52)
+    before = (a1.points, a1.mana_limit, a1.mana)
+    game.basic.exchange_points(a1, "mana", 1, who="世界", what="战前兑换")
+    print(f"→ 兑换法限1档：属性点 {before[0]}→{a1.points}，法限 {before[1]}→{a1.mana_limit}，"
+          f"当前法力 {before[2]}→{a1.mana}（只同步、不补满）")
+    assert (a1.points, a1.mana_limit, a1.mana) == (21, 10, 7)
+    try:
+        game.basic.exchange_points(a1, "blood", 25, who="世界", what="超额兑换")
+    except ValueError as e:
+        print(f"→ 兑换 25 档要 25 点、池里只有 21 → 不够：{e}")
+    else:
+        raise AssertionError("属性点不够兑换应报错")
+    return game
+
+
+def demo_overdraft(game: Game) -> Game:
+    section("验收二十八（任务清单B批2）：属性点代价透支——先花假点，不足逐点扣面板或记负债")
+    install_triggers(game)
+    a1, a2 = game.find("阿甲"), game.find("阿乙")
+    for char in (a1, a2):
+        game.basic.grant_ability(char, "trial_point_cost", "acquired", who="世界", what="试验能力")
+    game.begin_round()
+    # 阿乙：付 30 点只有 25 → 逐点选择：2点扣血限（-12）、3点记负债
+    params = {"point_overdraft": ["blood", "blood", "debt", "debt", "debt"]}
+    sheet = game.use_ability(a2, "trial_point_cost", 30, [a1], params=params)
+    print(f"\n→ 阿乙付30点（池25）：{sheet.title()} 有效={sheet.valid}")
+    print(f"   血限 40→{a2.blood_limit}，当前生命 40→{a2.hp}，属性点 25→{a2.points}（负债3）")
+    assert sheet.valid
+    assert (a2.blood_limit, a2.hp, a2.points) == (28, 28, -3)
+    assert a1.hp == 10                            # 30 点伤害也打上去了
+    # 未提交逐点选择 → 拒绝发动、零扣费
+    game.basic.gain_action(a2, 1, what="演示补出手")
+    held = (a2.points, a2.blood_limit, a2.actions)
+    sheet = game.use_ability(a2, "trial_point_cost", 30, [a1])
+    print(f"→ 再付30点、没交选择：有效={sheet.valid}（{sheet.forbid_reason}），"
+          f"属性点 {held[0]}→{a2.points}、血限 {held[1]}→{a2.blood_limit}、出手 {held[2]}→{a2.actions} 都没动")
+    assert not sheet.valid and (a2.points, a2.blood_limit, a2.actions) == held
+    # 选择不合法（覆盖量对不上）→ 同样拒绝
+    sheet = game.use_ability(a2, "trial_point_cost", 30, [a1],
+                             params={"point_overdraft": ["mana"]})
+    assert not sheet.valid and (a2.points, a2.blood_limit, a2.actions) == held
+    print("→ 交了不合法的选择（['mana'] 只覆盖2点≠缺口30）→ 同样拒绝、零扣费")
+    # 阿甲：法限档透支（缺口2点=1法限）
+    sheet = game.use_ability(a1, "trial_point_cost", 27, [a2],
+                             params={"point_overdraft": ["mana"]})
+    print(f"→ 阿甲付27点（池25）：属性点 25→{a1.points}，缺口2点扣法限1：法限 9→{a1.mana_limit}，"
+          f"当前法力 9→{a1.mana}（同步）")
+    assert sheet.valid and (a1.points, a1.mana_limit, a1.mana) == (0, 8, 8)
+    return game
+
+
+def demo_fake_points(game: Game) -> Game:
+    section("验收二十九（任务清单B批2）：假属性点——先花假的、加面板不占出手、移除同步扣")
+    install_triggers(game)
+    a3, b1 = game.find("阿丙"), game.find("伯一")
+    for key in ("trial_fake_gain", "trial_point_cost", "trial_fake_cost"):
+        game.basic.grant_ability(a3, key, "acquired", who="世界", what="试验能力")
+    game.begin_round()
+    act(game, a3, "trial_fake_gain", 6, [a3])
+    print(f"\n→ 虚点6：阿丙假池 0→{a3.fake_points}")
+    assert a3.fake_points == 6
+    # 属性点代价先花假的
+    act(game, a3, "trial_point_cost", 4, [b1])
+    print(f"→ 点池X=4：假点 6→{a3.fake_points}、真点 {a3.points}→没动（先花假的），伯一 命 {b1.hp}")
+    assert (a3.fake_points, a3.points) == (2, 25) and b1.hp == 31
+    # 加面板不占出手
+    actions = a3.actions
+    game.basic.apply_fake_to_panel(a3, "blood", 2, who="世界", what="演示")
+    print(f"→ 假点2加血限：血限 40→{a3.blood_limit}，当前生命 40→{a3.hp}，"
+          f"出手 {actions}→{a3.actions}（不占出手），假点 2→{a3.fake_points}")
+    assert (a3.blood_limit, a3.hp, a3.actions, a3.fake_points) == (52, 52, actions, 0)
+    # 面板折算值：不计假点增量 vs 生效面板
+    real_cost = game.basic.panel_cost(a3)
+    eff_cost = game.basic.panel_cost(a3, include_fake=True)
+    print(f"→ 面板折算值：不计假点 ⌈40/6⌉+2×6={real_cost}；生效面板 ⌈52/6⌉+2×6={eff_cost}；"
+          f"负债上限（生效口径）={game.basic.debt_limit(a3)}")
+    assert real_cost == 19 and eff_cost == 21 and game.basic.debt_limit(a3) == 21
+    # 假点代价只从假池扣
+    game.basic.gain_fake_points(a3, 3, who="世界", what="演示补假点")
+    act(game, a3, "trial_fake_cost", 2, [b1])
+    print(f"→ 燃池X=2：假点 3→{a3.fake_points}，伯一 命 {b1.hp}（31→失去2）")
+    assert a3.fake_points == 1 and b1.hp == 29
+    held = (a3.fake_points, b1.hp)
+    sheet = game.use_ability(a3, "trial_fake_cost", 5, [b1])
+    print(f"→ 燃池X=5、假点只有1：有效={sheet.valid}（付不起），假点 {held[0]}→{a3.fake_points} 没动")
+    assert not sheet.valid and (a3.fake_points, b1.hp) == held
+    # 移除时同步扣减（撤销上限加成，当前值全额扣回）
+    boost = next(s for s in a3.statuses if s.kind == "假点加成")
+    game.basic.remove_status(a3, boost, who="世界", what="演示移除假点加成")
+    print(f"→ 移除假点加成：血限 52→{a3.blood_limit}，当前生命 52→{a3.hp}（全额扣回）")
+    assert (a3.blood_limit, a3.hp) == (40, 40)
+    # 战终假点归零动词（接线在批3）：清假池＋撤销增量
+    game.basic.gain_fake_points(a3, 4, who="世界", what="演示补假点")
+    game.basic.apply_fake_to_panel(a3, "mana", 2, who="世界", what="演示法限档")
+    print(f"→ 假点2加法限：法限 6→{a3.mana_limit}、当前法力 6→{a3.mana}，假池余 {a3.fake_points}")
+    assert (a3.mana_limit, a3.mana, a3.fake_points) == (7, 5, 3)
+    game.basic.clear_fake_points(a3, who="世界", what="演示战终清假点")
+    print(f"→ 清假点：法限 {a3.mana_limit}、当前法力 {a3.mana}、假池 {a3.fake_points}（增量同步撤销）")
+    assert (a3.mana_limit, a3.mana, a3.fake_points) == (6, 4, 0)
+    return game
+
 def demo_rule_table() -> None:
     section("验收二十二（第三轮）：规则正文逐条对照（完整表见 engine_v2/对照表-规则正文.md）")
     path = Path(__file__).resolve().parent / "对照表-规则正文.md"
@@ -809,6 +922,15 @@ def main() -> None:
     demo_round_increase(build())
     demo_midround_admit(build())
     demo_skip_and_force(build())
+
+    # ---------------- 任务清单B 批2：属性点 ----------------
+    print()
+    print("#" * 78)
+    print("# 任务清单B 批2（2026-12-30）：属性点池与计价 / 逐点透支 / 假属性点")
+    print("#" * 78)
+    demo_points_exchange(build())
+    demo_overdraft(build())
+    demo_fake_points(build())
 
     section("附：第一场（3 对 3）的账本尾 10 笔（每笔都记改前的值）")
     for change in game.ledger.changes[-10:]:

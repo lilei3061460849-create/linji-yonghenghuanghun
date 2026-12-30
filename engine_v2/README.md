@@ -218,3 +218,16 @@
 
 新增数据：`data/samples/trial_triggers.json` 的试验·回增涌动（round.increase 监听，只写数据零改引擎）。
 新增测试：`tests/test_engine_v2_round_close.py`（7 项）。
+
+## 十、任务清单 B 批2：属性点（2026-12-30）
+
+| 项 | 落地 | 验收 |
+| --- | --- | --- |
+| 属性点池（开局25）＋计价 | `Character.points`（默认 25）＋`fake_points` 格；`exchange_points`（血限 1点=6血限、法限 2点=1法限，战前动词，当前值同步、法力不补满）（对照表 #15） | 验收二十七 |
+| 面板折算值 | `panel_cost(char)`＝⌈血限÷6⌉＋法限×2（默认不计假点增量）；`include_fake=True`/`debt_limit` 按生效面板（对照表 #16） | 验收二十九 |
+| 逐点透支 | 代价资源 `points`：先花假点再真点，不足按 `sheet.params["point_overdraft"]` 逐点扣面板（blood=1点/6血限、mana=2点/1法限）或记负债（`points` 负数）；未交/不合法 → 拒绝发动、零扣费（对照表 #19） | 验收二十八 |
+| 假属性点X／属性点X 代价 | 代价资源 `fake_points`（只从假池扣）＋数据动作 `add_resource`（获得点）（对照表 #29） | 验收二十八/二十九 |
+| 假点加面板／撤销 | `apply_fake_to_panel`（不占出手，法限档须偶数）；状态 `payload.revoke`＋`revoke_current` 通用撤销钩子：任何移除路径按上限同步、当前值全额扣回、归零即命零（对照表 #55）；`clear_fake_points`（战终接线在批3） | 验收二十九 |
+
+新增测试：`tests/test_engine_v2_points.py`（15 项）。
+待裁定：代价「假属性点X」不够时是否也允许透支（现按「只认属性点代价可透支」：不允许，单据无效）。

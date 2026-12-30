@@ -168,7 +168,8 @@ class Character:
         hp: int,
         mana: int,
         cooldown: int = 0,
-        points: int = 0,
+        points: int = 25,
+        fake_points: int = 0,
     ) -> None:
         object.__setattr__(self, "uid", uid)
         object.__setattr__(self, "name", name)
@@ -184,6 +185,7 @@ class Character:
                 "mana": Cell("mana", mana),
                 "cooldown": Cell("cooldown", cooldown),
                 "points": Cell("points", points),
+                "fake_points": Cell("fake_points", fake_points),
                 "actions": Cell("actions", 0),
                 "alive": Cell("alive", True),
             },
@@ -234,6 +236,10 @@ class Character:
     @property
     def points(self) -> int:
         return self.cells["points"].get()
+
+    @property
+    def fake_points(self) -> int:
+        return self.cells["fake_points"].get()
 
     @property
     def actions(self) -> int:
