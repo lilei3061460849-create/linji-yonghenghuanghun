@@ -68,3 +68,36 @@ def test_single_subject_verbs_reject_multitarget_specs_on_load(op, count):
     assert raw["key"] not in game.registry.abilities
     if count == 2 and op == "move_status":
         print(f"装载拒绝：{exc.value}")
+
+
+def test_op_routes_from_one_cast_to_selected_self_other_and_all():
+    game, caster, left, right = battlefield()
+    spec = install(game, caster, "trial_op_recipients")
+    game.begin_round()
+    for char in game.characters:
+        game.basic.change_hp(char, -2, **FIXTURE)
+    assert game.use_ability(caster, spec.key, 1, [left]).valid
+    result = [(c.hp, c.mana_limit, c.points) for c in (caster, left, right)]
+    assert result == [(29, 3, 25), (26, 2, 26), (29, 2, 26)]
+    print(f"同单三人 (生命, 法限, 点)：[(28, 2, 25)]×3 → {result}")
+
+
+def test_listener_has_same_scopes_self_is_listener_not_cast_actor():
+    game, caster, listener, chosen = battlefield()
+    install(game, listener, "trial_op_recipients")
+    game.basic.grant_ability(caster, "dmg_square", "acquired", **FIXTURE)
+    game.begin_round()
+    game.basic.change_hp(chosen, -3, **FIXTURE)
+    assert game.use_ability(caster, "dmg_square", 1, [chosen]).valid
+    assert (caster.mana_limit, listener.mana_limit, chosen.mana_limit) == (2, 3, 2)
+    assert (caster.points, listener.points, chosen.points) == (26, 25, 26)
+    assert (caster.hp, listener.hp, chosen.hp) == (30, 30, 28)
+    print("监听：发起者法限 2→2，监听者 2→3；默认追加给所选者，生命 27→26→28")
+
+
+@pytest.mark.parametrize("scope", ["typo", [], None])
+def test_unknown_op_scopes_fail_to_load(scope):
+    game, *_ = battlefield()
+    raw = {**SAMPLES["entries"][0], "ops": [{"op": "lose_hp", "target": scope}]}
+    with pytest.raises(SpecError, match="动作对象没有登记"):
+        game.registry.install_ability(raw)

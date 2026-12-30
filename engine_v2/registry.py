@@ -16,6 +16,7 @@ from typing import Any
 
 from engine_v2 import docs
 from engine_v2.arithmetic import ceil_div
+from engine_v2.targeting import EVENT_TARGETS, OP_TARGETS
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 
@@ -80,6 +81,7 @@ LISTENER_ACTIONS = frozenset(
         "split_effect",
         "split_cost",
         "add_effect",
+        "run_ops",
         "forbid",
         "replace_sheet_ability",
         "grant_ability",
@@ -329,6 +331,12 @@ class Registry:
             for action in item.get("do", []):
                 if action.get("action") not in LISTENER_ACTIONS:
                     raise SpecError(f"{where} 用了没有登记的插手动作：{action.get('action')}")
+                if action["action"] == "add_effect":
+                    scope = action.get("target", "selected")
+                    if not isinstance(scope, str) or scope not in OP_TARGETS | EVENT_TARGETS:
+                        raise SpecError(f"{where} 的追加效果对象没有登记：{scope}")
+                if action["action"] == "run_ops":
+                    self._validate_ops(action.get("ops"), f"{where}·监听动作")
                 if action["action"] == "invoke_ability":
                     cap = action.get("up_to")
                     if (not isinstance(action.get("key"), str) or not isinstance(cap, list) or not cap
@@ -340,11 +348,19 @@ class Registry:
             out.append(dict(item))
         return tuple(out)
 
-    def _validate_ops(self, ops: Any, where: str) -> tuple[dict[str, Any], ...]:
+    def _validate_ops(self, ops: Any, where: str, *, single_selection: bool = False) -> tuple[dict[str, Any], ...]:
         out: list[dict[str, Any]] = []
         for op in list(ops or ()):
             if op.get("op") not in PRIMITIVE_OPS:
                 raise SpecError(f"{where} 用了没登记的动作：{op.get('op')}")
+            scope = op.get("target", "selected")
+            if not isinstance(scope, str) or scope not in OP_TARGETS:
+                raise SpecError(f"{where} 的动作对象没有登记：{scope}")
+            if (op["op"] in SINGLE_TARGET_OPS and scope != "self"
+                    and not (scope == "selected" and single_selection)):
+                raise SpecError(f"{where} 的 {op['op']} 需要固定 1 名角色目标")
+            if op["op"] == "merge_creations" and scope != "selected":
+                raise SpecError(f"{where} 的 {op['op']} 使用显式提交的整组造物")
             if op.get("op") == "random_cost":
                 pool = op.get("pool")
                 if not pool or len(set(pool)) != len(pool) or not set(pool) <= NUMERIC_FORCED_COSTS:
@@ -360,8 +376,10 @@ class Registry:
                         or op.get("exclude_held") not in (None, "abilities", "relics")):
                     raise SpecError(f"{where} 的随机池需要名称、去重的选项键、抽取数与有效的持有过滤")
             self._validate_listen(op.get("listen"), where)
-            self._validate_ops(op.get("on_expire"), f"{where}·到期")
-            self._validate_ops(op.get("on_threshold"), f"{where}·阈值")
+            self._validate_ops(op.get("on_expire"), f"{where}·到期", single_selection=True)
+            self._validate_ops(op.get("on_threshold"), f"{where}·阈值", single_selection=True)
+            if isinstance(op.get("clawback"), dict):
+                self._validate_ops(op["clawback"].get("on_expire"), f"{where}·到期", single_selection=True)
             out.append(dict(op))
         return tuple(out)
 
@@ -441,10 +459,8 @@ class Registry:
             raise SpecError(f"{name} 的目标模式没有登记：{target.mode}")
         if raw["timing"] not in TIMINGS:
             raise SpecError(f"{name} 的时机没有登记：{raw['timing']}")
-        ops = self._validate_ops(raw.get("ops"), name)
-        for op in ops:
-            if op["op"] in SINGLE_TARGET_OPS and (target.domain == "corpse" or not target.exactly_one()):
-                raise SpecError(f"{name} 的 {op['op']} 需要固定 1 名角色目标")
+        ops = self._validate_ops(raw.get("ops"), name,
+                                 single_selection=target.domain != "corpse" and target.exactly_one())
         listen = self._validate_listen(raw.get("listen"), name)
         requires = tuple(raw.get("requires", ()))
         duration = raw.get("duration")
@@ -495,7 +511,7 @@ class Registry:
             target = mode["target"]
             if target not in {"explicit", "enemy", "self"}:
                 raise SpecError(f"{name} 的遗物目标没有登记：{target}")
-            modes[key] = RelicMode(target, self._validate_ops(mode["ops"], name),
+            modes[key] = RelicMode(target, self._validate_ops(mode["ops"], name, single_selection=True),
                                    self.declaration_specs(mode.get("declarations"), name))
         return modes
 

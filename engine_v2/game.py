@@ -550,7 +550,7 @@ class Game:
         if spec.target.domain == "creation":
             alive = [c for c in alive if c.creation_controller is not None]
         for op in spec.ops:
-            if op["op"] in CONTROL_OPS:
+            if op["op"] in CONTROL_OPS and op.get("target", "selected") == "selected":
                 alive = [c for c in alive if self.relics.available(op["op"], actor, c)]
         return alive
 
@@ -810,6 +810,8 @@ class Game:
                 self._run_effects(sheet)
             sheet.phase = "触发"
             self.bus.fire("sheet.after", sheet)
+            if sheet.valid and any(not effect.done for effect in sheet.effects):
+                self._run_effects(sheet)
         finally:
             self._event_depth -= 1
         self.emit(
@@ -986,6 +988,8 @@ class Game:
             return self._void(sheet)
         sheet.phase = "触发"
         self.bus.fire("sheet.after", sheet)
+        if sheet.valid and any(not effect.done for effect in sheet.effects):
+            self._run_effects(sheet)
         if not sheet.valid:
             return self._void(sheet)
         self._register_cooldown(sheet)
@@ -1055,13 +1059,17 @@ class Game:
         try:
             for op in spec.ops:
                 if op["op"] in CONTROL_OPS:
-                    self.relics.selected(sheet, op["op"], targets[0], preflight=True)
+                    actual = op_runner.op_targets(self, sheet, op, {})
+                    if len(actual) != 1:
+                        raise ValueError("遗物操作须有一名合法持有者")
+                    self.relics.selected(sheet, op["op"], actual[0], preflight=True)
                 if op["op"] == "admit_creations":
                     self.creations.plan(sheet, op)
                 if op["op"] == "merge_creations":
                     self.creations.check_merge(targets)
                 if op["op"] == "transfer_abilities":
-                    _, _, keys = self.transfers.select(sheet, recipient_domain=op["recipient_domain"])
+                    actual = op_runner.op_targets(self, sheet, op, {})
+                    _, _, keys = self.transfers.select(sheet, actual, recipient_domain=op["recipient_domain"])
                     if not self._adjust_target_count(sheet, sheet.x, len(keys)):
                         return False
         except ValueError as exc:
@@ -1450,26 +1458,43 @@ class Game:
                 self._run_effects(sheet)
                 if not sheet.valid:
                     break
-            if sheet.kind in {"ability", "relic"} and sheet.targets:
-                active = [target for target in sheet.targets if self.special.effect_target_available(target)]
-                if not active:
-                    break
-                ctx["targets"] = active
+            targets = op_runner.op_targets(self, sheet, op, ctx)
             if op["op"] in {"lose_hp", "gain_hp"}:
-                self._plan_effects(sheet, op, ctx)
+                self._plan_effects(sheet, op, ctx, targets)
             else:
-                op_runner.run_op(self, sheet, op, ctx)
+                op_runner.run_op(self, sheet, op, ctx, targets=targets)
 
-    def _plan_effects(self, sheet: Sheet, op: dict[str, Any], ctx: dict[str, Any]) -> None:
+    def run_listener_ops(self, parent: Sheet, listener: Any, ops: list[dict[str, Any]], ctx: dict[str, Any]) -> bool:
+        """监听动作另开执行单；沿用原单的 X、选择与一次原始结算的防重标记。"""
+        if not ops:
+            return False
+        owner = listener.owner
+        child = Sheet(self.next_sheet_id(), owner, None, parent.x, list(parent.targets),
+                      kind="event", event=ctx.get("event"), label=listener.source, subject=owner,
+                      params={key: value for key, value in parent.params.items() if key != "fixed_hits"},
+                      triggered=parent.triggered)
+        self.sheets.append(child)
+        before = self.ledger.checkpoint()
+        self._run_ops_on_sheet(child, ops, {**ctx, "listener": listener, "owner": owner, "who": owner.name,
+                                           "source": listener.source, "source_uid": owner.uid,
+                                           "status": listener.status or ctx.get("status")})
+        if child.valid:
+            self._run_effects(child)
+        return child.valid and (bool(child.effects) or self.ledger.checkpoint() != before)
+
+    def _plan_effects(self, sheet: Sheet, op: dict[str, Any], ctx: dict[str, Any],
+                      targets: list[Character]) -> None:
         kind = "damage" if op["op"] == "lose_hp" else "heal"
-        targets = list(ctx.get("targets") or sheet.targets)
         source_uid = ctx.get("source_uid")
         if source_uid is None and sheet.actor is not None:
             source_uid = sheet.actor.uid
-        source = sheet.ability.key if sheet.ability is not None else (sheet.label or sheet.event)
+        source = ctx.get("source") or (sheet.ability.key if sheet.ability is not None else (sheet.label or sheet.event))
         for target in targets:
             if "fixed_total" in op:
-                for part in sheet.params["fixed_hits"]:
+                hits = sheet.params.get("fixed_hits")
+                if hits is None:
+                    hits = self._fixed_hits(self.resolve_amount(op["fixed_total"], sheet, ctx), None)
+                for part in hits:
                     self.spawn_effect(sheet, kind=kind, target=target, amount=part,
                                       source=source, source_uid=source_uid)
                 continue

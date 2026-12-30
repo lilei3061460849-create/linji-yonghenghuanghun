@@ -21,6 +21,30 @@
         {"op": "extend_status", "status_kind": "试验增幅", "amount": "X"},
         {"op": "disable_abilities", "count": "X", "remains": 1}
       ]
+    },
+    {
+      "key": "trial_op_recipients",
+      "name": "试验·分向",
+      "text": "给所选者伤害，给自己法限，给其余角色属性点，再给全场回复。",
+      "timing": "active",
+      "cost": [{"resource": "action"}],
+      "target": {"mode": "explicit", "count": "1"},
+      "ops": [
+        {"op": "lose_hp", "amount": "3*X"},
+        {"op": "add_panel", "target": "self", "field": "mana_limit", "amount": "X"},
+        {"op": "add_resource", "target": "all_others", "resource": "points", "amount": 1},
+        {"op": "gain_hp", "target": "all", "amount": 1}
+      ],
+      "listen": [{
+        "on": "sheet.after", "when": {"actor_is_not_owner": true},
+        "do": [
+          {"action": "run_ops", "ops": [
+            {"op": "add_panel", "target": "self", "field": "mana_limit", "amount": "X"},
+            {"op": "add_resource", "target": "all_others", "resource": "points", "amount": 1}
+          ]},
+          {"action": "add_effect", "kind": "heal", "amount": 2}
+        ]
+      }]
     }
   ]
 }

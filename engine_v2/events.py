@@ -22,6 +22,7 @@ from typing import Any
 from engine_v2.arithmetic import ceil_div
 from engine_v2.model import Character, RelicInstance, Status
 from engine_v2.sheet import CostItem, Effect, Sheet
+from engine_v2.targeting import OP_TARGETS, recipients
 
 MAX_FIRINGS = 64
 
@@ -205,7 +206,7 @@ class EventBus:
     @staticmethod
     def _triggers(listener: Listener) -> bool:
         """会产生新效果的那种监听：一次原始结算里只准触发一次。"""
-        return any(action.get("action") == "add_effect" for action in listener.do)
+        return any(action.get("action") in {"add_effect", "run_ops"} for action in listener.do)
 
     def _conditions(self, listener: Listener, sheet: Sheet, ctx: dict[str, Any]) -> bool:
         when = listener.when
@@ -288,11 +289,8 @@ class EventBus:
         """追加效果打到谁身上。引擎只认这几种说法，具体用哪个写在数据里。"""
         effect: Effect | None = ctx.get("effect")
         game = self.game
-        if ref == "all_others":
-            subject = ctx.get("subject") or sheet.actor
-            return [c for c in game.characters if not c.is_dead and c is not subject]
-        if ref == "all":
-            return [c for c in game.characters if not c.is_dead]
+        if ref in OP_TARGETS:
+            return recipients(game, ref, listener.owner, ctx.get("targets", sheet.targets))
         one = {
             "sheet_actor": sheet.actor,
             "listener_owner": listener.owner,
@@ -493,8 +491,12 @@ class EventBus:
             )
             return True
 
+        if kind == "run_ops":
+            sheet.triggered.add(listener.lid)
+            return game.run_listener_ops(sheet, listener, action.get("ops", []), ctx)
+
         if kind == "add_effect":
-            targets = self._effect_targets(action.get("target", "sheet_actor"), listener, sheet, ctx)
+            targets = self._effect_targets(action.get("target", "selected"), listener, sheet, ctx)
             if not targets:
                 return False
             amount_ctx = {**ctx, "status": listener.status or ctx.get("status"),

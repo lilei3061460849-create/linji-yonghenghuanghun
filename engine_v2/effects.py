@@ -10,6 +10,7 @@ from typing import Any
 
 from engine_v2.registry import eval_expr
 from engine_v2.relics import CONTROL_OPS
+from engine_v2.targeting import recipients
 
 
 def resolve_remains(spec: Any, x: int) -> int | None:
@@ -73,12 +74,21 @@ def _sheet_source_key(sheet: Any) -> str | None:
     return ability.key if ability is not None else None
 
 
-def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> None:
+def op_targets(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> list:
+    actor = getattr(sheet, "actor", None)
+    selected = ctx.get("targets", sheet.targets if sheet is not None else [])
+    # 到期事件仍能在离场的原持有者上清账；全场选择始终使用当前在场名单。
+    return recipients(game, op.get("target", "selected"), ctx.get("owner", actor), selected,
+                      filter_selected=getattr(sheet, "kind", None) != "event" or "listener" in ctx)
+
+
+def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, targets: list | None = None) -> None:
     kind = op["op"]
     x = getattr(sheet, "x", 0) if sheet is not None else int(ctx.get("x", 0))
     actor = getattr(sheet, "actor", None) if sheet is not None else None
     who = ctx.get("who") or (actor.name if actor is not None else "世界")
-    targets = ctx.get("targets", sheet.targets if sheet is not None else [])
+    if targets is None:
+        targets = op_targets(game, sheet, op, ctx)
 
     if kind in {"lose_hp", "gain_hp"}:
         amount = resolve_amount(op.get("amount"), game, sheet, ctx)
@@ -114,8 +124,10 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
         return
 
     if kind == "transfer_abilities":
+        if not targets:
+            return
         try:
-            source, dest, keys = game.transfers.select(sheet, recipient_domain=op["recipient_domain"])
+            source, dest, keys = game.transfers.select(sheet, targets, recipient_domain=op["recipient_domain"])
         except ValueError as exc:
             sheet.forbid(str(exc))
             return
@@ -290,8 +302,9 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
 
     if kind == "make_group":
         members = list(targets)
-        if op.get("include_self") and sheet is not None and sheet.actor not in members:
-            members.insert(0, sheet.actor)
+        owner = ctx.get("owner", actor)
+        if op.get("include_self") and owner is not None and owner not in members:
+            members.insert(0, owner)
         gid = game.next_group_id()
         label = game.registry.group_label(op["group"])
         for member in members:
@@ -341,6 +354,8 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
         return
 
     if kind == "move_status":
+        if not targets:
+            return
         src, = targets
         receiver = sheet.params.get("receiver") if sheet is not None else None
         count = eval_expr(str(op.get("count", "X")), x)
@@ -357,6 +372,8 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
         return
 
     if kind in CONTROL_OPS:
+        if not targets:
+            return
         holder, = targets
         try:
             selected = game.relics.selected(sheet, kind, holder)

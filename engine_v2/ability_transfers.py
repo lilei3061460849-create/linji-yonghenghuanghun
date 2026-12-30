@@ -14,10 +14,11 @@ class AbilityTransfers:
     def __init__(self, game: Game) -> None:
         self.game = game
 
-    def select(self, sheet: Sheet, *, recipient_domain: str) -> tuple[Character, Character, tuple[str, ...]]:
-        if len(sheet.targets) != 1:
+    def select(self, sheet: Sheet, targets: list[Character], *,
+               recipient_domain: str) -> tuple[Character, Character, tuple[str, ...]]:
+        if len(targets) != 1:
             raise ValueError("道纹转移须指定一名来源角色")
-        source, = sheet.targets
+        source, = targets
         uid = sheet.submitted_choice("targets", "recipient")
         dest = self.game.by_uid(uid) if isinstance(uid, str) else None
         if (dest is None or dest is source or not self.game.special.effect_target_available(dest)
