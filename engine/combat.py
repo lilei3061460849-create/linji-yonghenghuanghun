@@ -1874,9 +1874,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                   and (r.name not in PASSIVE_DURABILITY or self._relic_active(self.state.player, r.name))}
         player = self.state.player
         # 【三相残韵盘】遗物删除，原战始显式决策分支一并移除。
-        # 【苍白之花】改为纯被动（物品索引.md:110「你的当前法力可以
-        # 超出[法限]。」），旧效果「战始可选择疲惫5；战终精力+1」废止——它不再出现在
-        # 战始可选遗物里，也不再有 use 布尔值需要提交。
         # 【猩红果实】重做为纯被动（当前生命可超出[血限]），
         # 旧效果「战始可选流血10、战终血限+2」移交道纹【增殖】——战始 use 决策取消。
         refs = self._combat_entity_refs()
