@@ -12,6 +12,7 @@ from engine_v2.model import Character, RelicInstance
 from engine_v2.registry import AbilitySpec
 
 if TYPE_CHECKING:
+    from engine_v2.corpses import Corpse
     from engine_v2.declarations import DeclarationInput
 
 PHASES = ("开单", "付代价", "插手", "执行", "记账", "触发")
@@ -80,6 +81,7 @@ class Sheet:
     forbid_reason: str | None = None
     valid: bool = True
     automatic: bool = False
+    corpse_targets: tuple[Corpse, ...] = ()
 
     def submitted_choice(self, channel: str, key: str) -> Any:
         """统一提交形状：params.choices[channel][key]。"""
@@ -109,4 +111,4 @@ class Sheet:
         self.forbid_reason = reason
 
     def target_names(self) -> str:
-        return "、".join(t.name for t in self.targets) or "—"
+        return "、".join(t.name for t in self.targets) or "、".join(c.cid for c in self.corpse_targets) or "—"

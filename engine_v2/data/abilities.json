@@ -7,6 +7,16 @@
   },
   "entries": [
     {
+      "key": "admit_from_corpses",
+      "heading": "招魂",
+      "timing": "active",
+      "cost": [{"resource": "mana", "expr": "2*X"}, {"resource": "action", "expr": "1"}],
+      "target": {"mode": "explicit", "count": "X", "domain": "corpse", "corpse_source": "death"},
+      "duration": "inf",
+      "ops": [{"op": "admit_creations", "count": "X", "blood_limit": 12, "mana_limit": 0,
+               "from_corpses": true, "name_suffix": "（魂）"}]
+    },
+    {
       "key": "register_corpse_templates",
       "heading": "立冢",
       "timing": "active",

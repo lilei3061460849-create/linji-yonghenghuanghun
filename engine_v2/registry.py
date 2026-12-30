@@ -171,6 +171,9 @@ class TargetSpec:
     count: str
     exclude_self: bool = False
     payload: str | None = None
+    domain: str = "character"
+    corpse_source: str | None = None
+    allied: bool = False
 
     def count_for(self, x: int) -> int:
         return eval_expr(self.count, x)
@@ -413,7 +416,14 @@ class Registry:
             count=str(target_raw["count"]),
             exclude_self=bool(target_raw.get("exclude_self", False)),
             payload=target_raw.get("payload"),
+            domain=target_raw.get("domain", "character"),
+            corpse_source=target_raw.get("corpse_source"),
+            allied=bool(target_raw.get("allied", False)),
         )
+        if (target.domain not in {"character", "corpse", "creation"}
+                or target.corpse_source not in {None, "death", "template"}
+                or (target.domain == "corpse" and target.mode != "explicit")):
+            raise SpecError(f"{name} 的目标须使用已登记的候选域")
         if target.mode not in TARGET_MODES:
             raise SpecError(f"{name} 的目标模式没有登记：{target.mode}")
         if raw["timing"] not in TIMINGS:

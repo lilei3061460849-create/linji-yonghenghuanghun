@@ -1579,6 +1579,31 @@ def demo_corpses() -> None:
     print("倒回次回始：撤销真实死亡记录，两个模板记录保留，归零者回队列")
 
 
+def demo_admit_from_corpses() -> None:
+    section("验收四十七（批8）：已死亡角色的显式选择、降 X 与共用入场")
+    game, master, foe, _ = build_creation_demo("admit_from_corpses")
+    reserve = Character("b2", "乙二", race_key=foe.race_key, faction_key=foe.faction_key,
+                        blood_limit=40, hp=40, mana_limit=1, mana=1)
+    game.admit(reserve)
+    empty = game.use_ability(master, "admit_from_corpses", 3)
+    assert not empty.valid and empty.x == 0 and master.mana == 32 and master.actions == 1
+    print(f"空池：X={empty.x}，法力={master.mana}、出手={master.actions}，未付代价")
+    game.die(foe)
+    corpse, = game.corpses.records
+    game.begin_round()
+    selected = {"choices": {"targets": {"corpses": [corpse.cid]}}}
+    sheet = game.use_ability(master, "admit_from_corpses", 3, params=selected)
+    assert sheet.valid and sheet.x == 1 and master.mana == 30
+    char = game.order[-1]
+    assert char.hp == 12 and char in game.characters and not game.corpses.available("death")
+    print(f"显式选 {corpse.cid}：X 3→{sheet.x}，法力 32→{master.mana}；{char.name}生命={char.hp}，队尾进场")
+    rejected = game.use_ability(master, "admit_from_corpses", 1, params=selected)
+    assert not rejected.valid and master.mana == 30
+    game.rewind_to_round_start()
+    assert game.corpses.available("death") == (corpse,) and char not in game.characters and master.mana == 30
+    print(f"同一记录再次选取作废；倒回恢复可选、撤销入场，已付法力仍为 {master.mana}")
+
+
 def main() -> None:
     game = build()
     section("0. 开局名单（没有主角，所有人都只是格子）")
@@ -1675,6 +1700,7 @@ def main() -> None:
     demo_declarations()
     demo_creations()
     demo_corpses()
+    demo_admit_from_corpses()
 
     section("附：第一场（3 对 3）的账本尾 10 笔（每笔都记改前的值）")
     for change in game.ledger.changes[-10:]:

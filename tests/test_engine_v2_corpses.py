@@ -14,7 +14,7 @@ def battle():
     targets = [Character(f"b{i}", "同名乙", race_key="race_microlight", faction_key="B",
                          blood_limit=18, hp=5, mana_limit=4, mana=4) for i in (1, 2)]
     game = Game([actor, *targets], seed=3)
-    for key in ("register_corpse_templates", "dmg_square"):
+    for key in ("register_corpse_templates", "admit_from_corpses", "dmg_square"):
         game.basic.grant_ability(actor, key, "acquired", who="测试", what="持有")
     game.begin_round()
     return game, actor, *targets
@@ -102,3 +102,64 @@ def test_template_on_the_losing_side_does_not_delay_actual_battle_end():
     game.die(target)
     assert game.battle_over and game.battle_result == "胜方阵营 A"
     assert [c.source for c in game.corpses.records] == ["template", "death"]
+
+
+def revive(game, actor, x, ids=None):
+    params = {} if ids is None else {"choices": {"targets": {"corpses": ids}}}
+    return game.use_ability(actor, "admit_from_corpses", x, params=params)
+
+
+def test_real_death_cast_lowers_x_claims_the_record_and_uses_creation_pipeline():
+    game, actor, target, _ = battle()
+    game.die(target)
+    corpse, = game.corpses.records
+    game.begin_round()
+    spell = revive(game, actor, 3, [corpse.cid])
+    assert spell.valid and spell.x == 1 and spell.corpse_targets == (corpse,)
+    raised = game.characters[-1]
+    assert (raised.name, raised.blood_limit, raised.hp, raised.mana_limit) == ("同名乙（魂）", 12, 12, 0)
+    assert (raised.race_key, raised.faction_key, raised.creation_controller) == ("race_npc", actor.faction_key, actor.uid)
+    assert raised is game.order[-1] and raised.actions == 1
+    assert raised.ability_keys() == ["random_volley"] and [r.key for r in raised.relics] == ["everlight_core"]
+    assert game.corpses.records == (corpse,) and not game.corpses.available("death") and actor.mana == 18
+    game.basic.gain_action(actor, 1)
+    before = game.ledger.checkpoint()
+    assert not revive(game, actor, 1, [corpse.cid]).valid
+    assert game.ledger.checkpoint() == before
+    assert (result := revive(game, actor, 2)).x == 0 and not result.valid
+    assert game.ledger.checkpoint() == before
+    game.rewind_to_round_start()
+    assert raised not in game.characters and game.corpses.available("death") == (corpse,)
+    assert actor.mana == 18 and revive(game, actor, 1, [corpse.cid]).valid
+    assert game.characters[-1].uid != raised.uid
+
+
+def test_only_explicit_distinct_ids_from_the_authorized_corpse_domain_are_accepted():
+    game, actor, first, second = battle()
+    spare = Character("b3", "乙三", race_key=first.race_key, faction_key=first.faction_key,
+                      blood_limit=30, hp=30, mana_limit=2, mana=2)
+    game.admit(spare)
+    assert game.use_ability(actor, "register_corpse_templates", 1, [first]).valid
+    template, = game.corpses.records
+    game.die(first)
+    game.die(second)
+    d1, d2 = game.corpses.available("death")
+    game.begin_round()
+    for ids in (None, [], [d1.cid], [d1.cid, d1.cid], [d1.cid, template.cid], [d1.cid, spare.uid]):
+        before = game.ledger.checkpoint()
+        assert not revive(game, actor, 2, ids).valid
+        assert game.ledger.checkpoint() == before
+    assert (spell := revive(game, actor, 2, [d2.cid, d1.cid])).valid
+    assert spell.corpse_targets == (d2, d1)
+    assert len({c.uid for c in game.characters[-2:]}) == 2
+    assert actor.mana == 13
+
+
+def test_zeroed_and_merely_departed_roles_are_not_in_the_death_pool():
+    game, actor, first, second = battle()
+    game.leave_battle(second)
+    game.basic.change_hp(first, -first.hp, who="测试", what="归零")
+    assert first.alive and first.is_zeroed and not game.battle_over
+    before = game.ledger.checkpoint()
+    sheet = revive(game, actor, 4)
+    assert not sheet.valid and sheet.x == 0 and game.ledger.checkpoint() == before

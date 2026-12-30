@@ -538,9 +538,15 @@ class Game:
 
     # ---- 有效操作 ------------------------------------------------------
     def legal_targets(self, actor: Character, spec: AbilitySpec, x: int) -> list[Character]:
+        if spec.target.domain == "corpse":
+            return []
         alive = [c for c in self.characters if not c.is_dead and c.present]
         if spec.target.exclude_self:
             alive = [c for c in alive if c is not actor]
+        if spec.target.allied:
+            alive = [c for c in alive if not self.is_enemy(actor, c)]
+        if spec.target.domain == "creation":
+            alive = [c for c in alive if c.creation_controller is not None]
         for op in spec.ops:
             if op["op"] in CONTROL_OPS:
                 alive = [c for c in alive if self.relics.available(op["op"], actor, c)]
@@ -563,9 +569,9 @@ class Game:
             if any(c.resource == "points" for c in spec.costs):
                 upper = max(upper, 28 + actor.get("points") + actor.get("fake_points"))
             for x in range(1, upper + 1):
-                if self._affordable(actor, spec, x) and len(
-                    self.legal_targets(actor, spec, x)
-                ) >= spec.target.count_for(x):
+                candidates = (self.corpses.available(spec.target.corpse_source) if spec.target.domain == "corpse"
+                              else self.legal_targets(actor, spec, x))
+                if self._affordable(actor, spec, x) and len(candidates) >= spec.target.count_for(x):
                     return True
         return False
 
@@ -967,6 +973,11 @@ class Game:
         self.bus.fire("sheet.before", sheet)
         if not sheet.valid:
             return self._void(sheet)
+        if (sheet.original_ability is not None and sheet.ability.target.domain != sheet.original_ability.target.domain
+                and not (sheet.ability.target.domain == "creation"
+                         and all(t.creation_controller is not None for t in sheet.targets))):
+            sheet.forbid("变化后的能力须沿用同域合法目标")
+            return self._void(sheet)
         sheet.phase = "执行"
         self._execute(sheet, ops=ops)
         if not sheet.valid:
@@ -1017,36 +1028,27 @@ class Game:
             sheet.forbid("没有可用出手")
             return False
         need = spec.target.count_for(x)
-        if any(not isinstance(t, Character) or t not in self.characters for t in targets):
-            sheet.forbid("目标须为本场角色")
-            return False
-        if len({t.uid for t in targets}) != len(targets):
-            sheet.forbid("目标重复")
-            self.emit("  无效：目标重复。")
-            return False
-        if len(targets) > need:
-            sheet.forbid("目标不合规")
-            self.emit(f"  无效：目标不合规（需要 {need} 个互不重复的目标，实给 {len(targets)} 个）。")
-            return False
-        if len(targets) < need and spec.target.mode != "mapped":
-            # 对象不足 X 个：X 降到实际数量，按降后的 X 付代价（降到 0 则不发动）
-            if not targets:
-                sheet.forbid("没有目标")
-                self.emit("  无效：没有目标（X 降到 0，不发动、不支付、不占出手）。")
+        if spec.target.domain == "corpse":
+            if not self._select_corpses(sheet, need):
                 return False
-            self.emit(
-                f"  降 X：目标只有 {len(targets)} 个，X 由 {x} 降到 {len(targets)}，"
-                "按降后的 X 付代价。"
-            )
-            sheet.x = len(targets)
-            x = sheet.x
-        elif len(targets) < need:
-            sheet.forbid("目标不合规")
-            self.emit(f"  无效：目标不合规（需要 {need} 个互不重复的目标，实给 {len(targets)} 个）。")
-            return False
-        if any(t not in self.characters or t.is_dead or not t.present for t in targets):
-            sheet.forbid("目标不合法")
-            self.emit("  无效：目标不合法（不在场）。")
+            count = len(sheet.corpse_targets)
+        else:
+            if any(not isinstance(t, Character) or t not in self.characters for t in targets):
+                sheet.forbid("目标须为本场角色")
+                return False
+            if len({t.uid for t in targets}) != len(targets):
+                sheet.forbid("目标重复")
+                self.emit("  无效：目标重复。")
+                return False
+            if any(t.is_dead or not t.present for t in targets):
+                sheet.forbid("目标不合法")
+                self.emit("  无效：目标不合法（不在场）。")
+                return False
+            if spec.target.domain == "creation" and any(t not in self.legal_targets(actor, spec, x) for t in targets):
+                sheet.forbid("目标须属于可选造物")
+                return False
+            count = len(targets)
+        if not self._adjust_target_count(sheet, need, count):
             return False
         try:
             for op in spec.ops:
@@ -1070,6 +1072,36 @@ class Game:
                 sheet.forbid(f"缺 {required}")
                 self.emit(f"  无效：缺 {required}（目标不合法）。")
                 return False
+        return True
+
+    def _select_corpses(self, sheet: Sheet, need: int) -> bool:
+        raw = sheet.submitted_choice("targets", "corpses")
+        available = {c.cid: c for c in self.corpses.available(sheet.ability.target.corpse_source)}
+        selected = [] if raw is None else raw
+        if (sheet.targets or not isinstance(selected, list)
+                or any(not isinstance(cid, str) or cid not in available for cid in selected)
+                or len(set(selected)) != len(selected) or len(selected) != min(need, len(available))):
+            sheet.forbid("须显式提交对应数量的本场可选尸体编号")
+            return False
+        sheet.corpse_targets = tuple(available[cid] for cid in selected)
+        if selected:
+            self.emit("  尸体目标：" + sheet.target_names())
+        return True
+
+    def _adjust_target_count(self, sheet: Sheet, need: int, count: int) -> bool:
+        if count > need or (count < need and sheet.ability.target.mode == "mapped"):
+            sheet.forbid("目标不合规")
+            self.emit(f"  无效：目标不合规（需要 {need} 个互不重复的目标，实给 {count} 个）。")
+            return False
+        if count == need:
+            return True
+        original = sheet.x
+        sheet.x = count
+        if not count:
+            sheet.forbid("没有目标")
+            self.emit("  无效：没有目标（X 降到 0，不发动、不支付、不占出手）。")
+            return False
+        self.emit(f"  降 X：目标只有 {count} 个，X 由 {original} 降到 {count}，按降后的 X 付代价。")
         return True
 
     # ---- 付代价 --------------------------------------------------------
