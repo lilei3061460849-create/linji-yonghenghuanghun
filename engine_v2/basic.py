@@ -24,6 +24,7 @@ RESOURCE_CELLS = {
     "cooldown": "cooldown",
     "points": "points",
     "fake_points": "fake_points",
+    "depletion": "depletion",
 }
 
 # 属性点计价（正文「属性」）：1 属性点＝6 血限，2 属性点＝1 法限。
@@ -446,7 +447,15 @@ class BasicActions:
 
     # ---- 能力与遗物 ----------------------------------------------------
     def grant_ability(self, char: Character, key: str, origin: str, *, who: str,
-                      what: str) -> AbilityInstance:
+                      what: str) -> AbilityInstance | None:
+        if key in char.forgotten:
+            # 失忆X（正文）：本次轮回永久失去，无法再次获得。
+            self._emit(who=who, what=f"{what}：{char.name} 已失忆 {key}，无法再次获得",
+                       target=char.name, field_name="abilities",
+                       before=f"{len(char.abilities)} 张",
+                       after=f"{len(char.abilities)} 张（失忆，拒绝获得 {key}）",
+                       mutate=lambda: None, restore=lambda: None)
+            return None
         instance = AbilityInstance(key=key, origin=origin)
         self._emit(
             who=who,

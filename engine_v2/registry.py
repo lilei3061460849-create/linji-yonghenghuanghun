@@ -57,6 +57,7 @@ LISTENER_ACTIONS = frozenset(
     {
         "absorb",
         "absorb_hit",
+        "blood_pact",
         "split_effect",
         "split_cost",
         "add_effect",
@@ -75,6 +76,7 @@ CONDITIONS = frozenset(
         "owner_not_turn_owner",
         "listener_owner_is_not_sheet_actor",
         "holder_lacks_choice",
+        "payer_is_owner",
         "effect_target_shares_group_with_owner",
         "payer_shares_group_with_owner",
         # 事件单上的条件（不是道纹引起的那些时机）
@@ -84,7 +86,11 @@ CONDITIONS = frozenset(
         "status_is_own",
     }
 )
-RESOURCES = frozenset({"mana", "hp", "cooldown", "points", "fake_points", "action", "relic"})
+RESOURCES = frozenset({
+    "mana", "hp", "cooldown", "points", "fake_points", "action", "relic",
+    # 跨战与代价类：枯竭（登记，下一场战始扣）、面板代价（血限/法限）、异变层数、失忆
+    "depletion", "mana_limit", "blood_limit", "mutation", "forget",
+})
 TIMINGS = frozenset({"active"})
 TARGET_MODES = frozenset({"explicit", "mapped"})
 DURATIONS = frozenset({"inf", "X"})
@@ -163,6 +169,7 @@ class AbilitySpec:
     tags: tuple[str, ...]
     listen: tuple[dict[str, Any], ...] = ()
     requires: tuple[str, ...] = ()
+    cooldown: str | None = None      # 冷却X：发动后再打完 X 场才能再用（X 表达式）
 
     def describe(self) -> str:
         return f"{self.name}（{self.key}）：{self.text}"
@@ -176,6 +183,9 @@ class RelicSpec:
     traits: tuple[str, ...]
     text: str
     listen: tuple[dict[str, Any], ...] = ()
+    # 抵扣类遗物：可抵扣的代价资源类型（hp/mana/points/fake_points/
+    # mana_limit/blood_limit/depletion/mutation…），None＝普通遗物
+    offset_type: str | None = None
 
 
 @dataclass(frozen=True)
@@ -298,6 +308,7 @@ class Registry:
             tags=tuple(raw.get("tags", [])),
             listen=listen,
             requires=requires,
+            cooldown=raw.get("cooldown"),
         )
 
     def install_ability(self, raw: dict[str, Any]) -> AbilitySpec:
@@ -341,6 +352,7 @@ class Registry:
                 traits=tuple(raw.get("traits", [])),
                 text=text,
                 listen=self._validate_listen(raw.get("listen"), heading),
+                offset_type=raw.get("offset_type"),
             )
         self.relics = relics
 
@@ -393,6 +405,20 @@ class Registry:
 
     def group_label(self, key: str) -> str:
         return self.group_labels.get(key, key)
+
+    def install_relic(self, raw: dict[str, Any]) -> RelicSpec:
+        """现场装一条试验遗物（验收剧本用；正式遗物仍走数据文件）。"""
+        spec = RelicSpec(
+            key=raw["key"],
+            name=raw["name"],
+            durability=raw.get("durability"),
+            traits=tuple(raw.get("traits", [])),
+            text=raw.get("text", ""),
+            listen=tuple(raw.get("listen", ())),
+            offset_type=raw.get("offset_type"),
+        )
+        self.relics[spec.key] = spec
+        return spec
 
     def relic(self, key: str) -> RelicSpec:
         return self.relics[key]

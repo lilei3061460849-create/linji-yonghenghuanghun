@@ -174,6 +174,7 @@ class Character:
         fake_points: int = 0,
         present: bool = True,
         monster: bool = False,
+        depletion: int = 0,
     ) -> None:
         object.__setattr__(self, "uid", uid)
         object.__setattr__(self, "name", name)
@@ -192,6 +193,9 @@ class Character:
                 "fake_points": Cell("fake_points", fake_points),
                 "present": Cell("present", present),
                 "monster": Cell("monster", monster),
+                "depletion": Cell("depletion", depletion),
+                "cooldowns": Cell("cooldowns", {}),
+                "forgotten": Cell("forgotten", []),
                 "actions": Cell("actions", 0),
                 "alive": Cell("alive", True),
             },
@@ -251,6 +255,21 @@ class Character:
     def present(self) -> bool:
         """在场：死亡或离场后为 False（离场＝脱离战斗但没死）。"""
         return bool(self.cells["present"].get())
+
+    @property
+    def depletion(self) -> int:
+        """待结算枯竭：下一场战始法力补满后 -X（最低 0），随后清除（一场一扣）。"""
+        return int(self.cells["depletion"].get())
+
+    @property
+    def cooldowns(self) -> dict:
+        """跨战冷却：能力键 → 还需打完的场数（战终统一 -1）。"""
+        return self.cells["cooldowns"].get()
+
+    @property
+    def forgotten(self) -> list:
+        """本轮回已失忆的能力键：无法再次获得。"""
+        return self.cells["forgotten"].get()
 
     @property
     def monster(self) -> bool:

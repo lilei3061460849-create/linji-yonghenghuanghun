@@ -164,6 +164,8 @@ class Game:
         self._killer_of_snapshot = dict(self._killer_of)
         if self.battle_over:
             raise RuntimeError("战斗已结束（战终）；要继续请 rewind_to_round_start 倒回或另开新局")
+        if self.round_no == 1:
+            self.start_battle()          # 战始（一场一次）：法力给满＋枯竭结算
         # ① 回增：回合数 +1（数据里可挂 round.increase 监听；对照表 #35）
         self.open_event("round.increase", label=f"第{self.round_no}回合 回增（回合数+1）")
         self.judge_deaths()                     # 回始：先判命零，再结算回始效果
@@ -189,6 +191,44 @@ class Game:
         """回终：开一张事件单，让数据里挂在回终的触发先算，再进下一回合。"""
         self.emit(f"【第{self.round_no}回合·回终】")
         self.open_event("round.end", label=f"第{self.round_no}回合 回终")
+
+    def start_battle(self) -> None:
+        """战始（跨战概念）：法力一场一池——按法限给满，再结算枯竭登记。
+
+        枯竭X（正文「代价」）：进入下一场战斗的战始、法力按法限补满后，
+        当前法力 -X（最低 0），随后清除登记（同一笔只结算一次）。
+        冷却不重置：冷却X 要「再打完 X 场」（战终统一 -1）。
+        """
+        self.emit("【战始】法力按法限给满（一场一池），结算枯竭登记")
+        for char in self.characters:
+            if not char.alive or not char.present:
+                continue
+            self.basic.set_cell(char, "mana", char.mana_limit, who="世界",
+                                what="战始法力给满")
+            dep = char.get("depletion")
+            if dep:
+                paid = min(dep, char.mana_limit)
+                self.basic.set_cell(char, "mana", char.mana_limit - paid, who="世界",
+                                    what=f"枯竭{dep}：战始当前法力 -{paid}（最低 0）")
+                self.basic.set_cell(char, "depletion", 0, who="世界",
+                                    what="枯竭登记只结算一次，清除")
+                self.emit(f"  枯竭：{char.name} 法力 {char.mana_limit}→{char.mana_limit - paid}"
+                          f"（登记 {dep} 清零）")
+
+    def _register_cooldown(self, sheet: Sheet) -> None:
+        """冷却X（正文「发动」）：发动后再打完 X 场才能再用；X 不超过法限由数据自管。"""
+        spec = sheet.ability
+        if spec is None or not spec.cooldown:
+            return
+        value = eval_expr(str(spec.cooldown), sheet.x)
+        if value <= 0:
+            return
+        actor = sheet.actor
+        cds = dict(actor.cooldowns)
+        cds[spec.key] = value
+        self.basic.set_cell(actor, "cooldowns", cds, who=actor.name,
+                            what=f"冷却{value}：发动后再打完 {value} 场才能再用")
+        self.emit(f"  冷却：【{spec.name}】进入冷却 {value} 场")
 
     def admit(self, char: Character) -> None:
         """中途进场：排本回合队尾（对照表 #37），进场事件照开，补发本回合出手。
@@ -277,7 +317,7 @@ class Game:
         if actor.is_dead or actor.actions < 1:
             return False
         for instance in actor.abilities:
-            if instance.disabled:
+            if instance.disabled or actor.cooldowns.get(instance.key, 0) > 0:
                 continue
             spec = self.registry.abilities[instance.key]
             # 属性点代价可透支（X 理论上无上界）：可用性启发用池子兜底
@@ -293,8 +333,10 @@ class Game:
 
     def _affordable(self, actor: Character, spec: AbilitySpec, x: int) -> bool:
         for cost in spec.costs:
-            if cost.resource in {"action", "relic", "points"}:
-                # 出手/耐久在结算时再看；属性点可透支（先假后真，不足扣面板或记负债）
+            if cost.resource in {"action", "relic", "points", "depletion",
+                                 "mana_limit", "blood_limit", "mutation", "forget"}:
+                # 出手/耐久在结算时再看；属性点可透支（先假后真，不足扣面板或记负债）；
+                # 枯竭=登记额度、面板代价与异变层数=结算时看、失忆=按自身拥有的道纹种数看
                 continue
             if cost.amount(x) > actor.get(cost.resource):
                 return False
@@ -514,6 +556,9 @@ class Game:
             return self._void(sheet)
         sheet.phase = "触发"
         self.bus.fire("sheet.after", sheet)
+        if not sheet.valid:
+            return self._void(sheet)
+        self._register_cooldown(sheet)
         self.emit(f"  记账：结算单#{sheet.sid} 完成（账本共 {len(self.ledger.changes)} 笔改动）")
         return sheet
 
@@ -541,6 +586,11 @@ class Game:
         if instance.disabled:
             sheet.forbid("道纹被停用")
             self.emit(f"  无效：【{spec.name}】已被停用，不能生效。")
+            return False
+        if actor.cooldowns.get(spec.key, 0) > 0:
+            sheet.forbid("冷却中")
+            self.emit(f"  无效：【{spec.name}】冷却中（还需打完 "
+                      f"{actor.cooldowns.get(spec.key)} 场才能再用）。")
             return False
         if actor.actions < 1:
             sheet.forbid("没有可用出手")
@@ -589,10 +639,10 @@ class Game:
 
     # ---- 付代价 --------------------------------------------------------
     def spawn_cost(self, sheet: Sheet, *, payer: Character, resource: str, amount: int,
-                   trait: str | None = None) -> CostItem:
+                   trait: str | None = None, note: str = "") -> CostItem:
         item = CostItem(
             cid=self.next_cost_id(), payer=payer, resource=resource,
-            amount=amount, trait=trait,
+            amount=amount, nominal=amount, trait=trait, note=note,
         )
         sheet.costs.append(item)
         return item
@@ -623,6 +673,11 @@ class Game:
             index += 1
             if item.paid or item.skipped or item.amount <= 0:
                 continue
+            self._apply_offsets(sheet, item)          # 先结算抵扣，再分摊剩余实际支付
+            if item.amount <= 0:
+                item.paid = True
+                self.emit(f"  抵扣：{item.payer.name} 的 {item.resource}{item.nominal} 已全部抵扣")
+                continue
             self.bus.fire("cost.before", sheet, {"item": item})
             if not sheet.valid:
                 return False
@@ -635,10 +690,103 @@ class Game:
                 return False
         return True
 
+    def _apply_offsets(self, sheet: Sheet, item: CostItem) -> None:
+        """抵扣（正文·代价：分摊类先结算抵扣，再平分剩余实际支付）。
+
+        params["offsets"]＝[{"key": 遗物键, "amount": Y}]：消耗该遗物 Y 点耐久，
+        抵扣 Y 点同类型（offset_type）代价；未被抵消的剩余代价照常支付。
+        """
+        raw = sheet.params.get("offsets") or []
+        if not isinstance(raw, list):
+            return
+        for entry in raw:
+            if not isinstance(entry, dict):
+                continue
+            key, want = entry.get("key"), int(entry.get("amount", 0))
+            if not key or want <= 0:
+                continue
+            relic = next((r for r in item.payer.relics
+                          if r.key == key and r.usable), None)
+            if relic is None:
+                continue
+            spec = self.registry.relic(key)
+            if spec.offset_type != item.resource:
+                continue
+            used = min(want, relic.durability or 0, item.amount)
+            if used <= 0:
+                continue
+            self.basic.pay_relic(
+                item.payer, relic, used, who=item.payer.name,
+                what=f"{spec.name} 抵扣同类型代价 {used} 点",
+            )
+            self.emit(
+                f"  抵扣：{item.payer.name} 用 {spec.name} 耐久 -{used}"
+                f"（本笔 {item.resource} {item.amount}→{item.amount - used}）"
+            )
+            item.amount -= used
+
     def _pay_item(self, sheet: Sheet, item: CostItem, *, restorable: bool = False) -> bool:
         payer = item.payer
         if item.resource == "points":
             return self._pay_points_item(sheet, item)
+        if item.resource == "depletion":
+            # 枯竭X（正文「代价」）：登记待扣额度，支付时不改当前法力或法限；
+            # 进入下一场战斗的战始、法力补满后 -X（最低 0），随后清除登记（只结算一次）。
+            self.basic.set_cell(
+                payer, "depletion", payer.get("depletion") + item.amount,
+                who=payer.name, what="枯竭登记（下一场战始扣，只结算一次）",
+                restorable=False,
+            )
+            self.emit(f"  付代价：枯竭登记 +{item.amount}"
+                      f"（下一场战始当前法力 -{item.amount}，最低 0）")
+            item.paid = True
+            return True
+        if item.resource in {"mana_limit", "blood_limit"}:
+            if payer.get(item.resource) < item.amount:
+                return False
+            label = "法限" if item.resource == "mana_limit" else "血限"
+            before = payer.get(item.resource)
+            self.basic.set_panel(
+                payer, item.resource, before - item.amount, who=payer.name,
+                what=f"{sheet.title()} 代价：{label} -{item.amount}",
+            )
+            self.emit(f"  付代价：{label} {before}→{payer.get(item.resource)}")
+            item.paid = True
+            return True
+        if item.resource == "mutation":
+            stack = next((s for s in payer.statuses if s.payload.get("stack_field")), None)
+            if stack is None:
+                return False
+            field = stack.payload["stack_field"]
+            before = stack.values.get(field, 0)
+            self.basic.set_status_value(
+                payer, stack, field, before + item.amount,
+                who=payer.name, what=f"{sheet.title()} 代价：异变 +{item.amount} 层",
+            )
+            self.emit(f"  付代价：异变 {before}→{stack.values.get(field, 0)} 层")
+            item.paid = True
+            return True
+        if item.resource == "forget":
+            # 失忆X（正文「代价」）：本次轮回永久失去自身拥有的 X 种道纹。
+            keys = sheet.params.get("forget")
+            owned = [inst.key for inst in payer.abilities]
+            if (not isinstance(keys, list) or len(keys) != item.amount
+                    or len(set(keys)) != len(keys)
+                    or any(k not in owned for k in keys)):
+                self.emit(
+                    f"  失忆失败：{payer.name} 未提交 {item.amount} 种自己拥有的道纹"
+                    "（或选择不合法）→ 拒绝结算失忆"
+                )
+                return False
+            for key in keys:
+                self.basic.remove_ability(payer, key, who=payer.name,
+                                          what="失忆：本次轮回永久失去")
+                forgotten = list(payer.forgotten) + [key]
+                self.basic.set_cell(payer, "forgotten", forgotten, who=payer.name,
+                                    what="失忆：无法再次获得", restorable=False)
+                self.emit(f"  失忆：{payer.name} 永久失去【{self._name(key)}】")
+            item.paid = True
+            return True
         if item.resource == "action":
             if payer.actions < item.amount:
                 return False
@@ -657,6 +805,19 @@ class Game:
                 what=f"{self.registry.relic(relic.key).name}耐久 -{item.amount}",
             )
             self.emit(f"  付代价：{self.registry.relic(relic.key).name}耐久 {before}→{relic.durability}")
+            item.paid = True
+            return True
+        if item.clamp:
+            # 强加的代价（如同担倍付）：资源不足扣至 0，生命不足正常命零（pay→change_hp 语义）。
+            paid = min(max(payer.get(item.resource), 0), item.amount)
+            if paid < item.amount:
+                self.emit(f"  不足扣至0：{payer.name} 的 {item.resource} 只有 "
+                          f"{paid}（欠 {item.amount}）")
+            self.basic.pay(
+                payer, item.resource, paid, who=payer.name,
+                what=f"{sheet.title()} 强加代价（不足扣至0）",
+            )
+            self.emit(f"  付代价：{item.resource} 实付 {paid}，余 {payer.get(item.resource)}")
             item.paid = True
             return True
         if payer.get(item.resource) < item.amount:
@@ -689,7 +850,7 @@ class Game:
             if plan is None:
                 self.emit(
                     f"  透支失败：{payer.name} 差 {shortfall} 点属性点，"
-                    "未提交逐点选择（或选择不合法）→ 拒绝发动、零扣费"
+                    "未提交逐点选择（或选择不合法）→ 拒绝结算失忆"
                 )
                 return False
         what = f"{sheet.title()} 代价"
@@ -1063,6 +1224,13 @@ class Game:
             for status in list(char.statuses):
                 self.basic.remove_status(char, status, who="世界",
                                          what="战终清除持续效果")
+            cds = char.get("cooldowns")
+            if any(v > 0 for v in cds.values()):
+                self.basic.set_cell(
+                    char, "cooldowns",
+                    {k: max(0, int(v) - 1) for k, v in cds.items()},
+                    who="世界", what="战终：再打完一场，冷却 -1",
+                )
             if char.mana != char.mana_limit:
                 self.basic.set_cell(char, "mana", char.mana_limit, who="世界",
                                     what="战终法力复原")

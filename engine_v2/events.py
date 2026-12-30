@@ -235,6 +235,10 @@ class EventBus:
             listener, item.payer if item else None
         ):
             return False
+        if "payer_is_owner" in when and (
+            item is None or (item.payer is listener.owner) != bool(when["payer_is_owner"])
+        ):
+            return False
         return True
 
     def _action_conditions(
@@ -436,6 +440,36 @@ class EventBus:
                     trait=item.trait,
                 )
                 child.done_listeners = done
+            return True
+
+        if kind == "blood_pact":
+            # 正文（代价·同担倍付）：你支付资源时，目标额外支付 X 倍相同资源，
+            # 按你的名义支付量（item.nominal）计算，不是代付。
+            if item is None or item.paid or item.skipped:
+                return False
+            # 只同担资源类代价，不分摊出手（正文「代价」）
+            if item.resource in set(action.get("exclude", ())) | {"action"}:
+                return False
+            multiple = game.resolve_amount(action.get("multiple", 1), sheet,
+                                           {**ctx, "status": listener.status,
+                                            "listener": listener, "owner": listener.owner})
+            extra = item.nominal * multiple
+            if extra <= 0:
+                return False
+            target = listener.owner
+            done = tuple(item.done_listeners) + (self._marker(listener),)
+            pact = game.spawn_cost(
+                sheet, payer=target, resource=item.resource, amount=extra,
+                trait=item.trait, note=f"同担倍付：{item.payer.name} 的名义支付量×{multiple}",
+            )
+            pact.done_listeners = done
+            pact.nominal = extra
+            pact.clamp = True             # 不足扣至 0（生命不足正常命零）
+            game.emit(
+                f"  插手（{listener.source}·同担倍付）：{target.name} 额外支付 "
+                f"{item.resource}×{multiple}＝{extra}（按 {item.payer.name} 的名义支付量"
+                f"{item.nominal} 算，不足扣至 0、生命不足正常命零）"
+            )
             return True
 
         if kind == "add_effect":
