@@ -207,6 +207,7 @@ def test_free_crystal_retains_forced_mutation_exception(tmp_path, single_cost):
         "name": "自由结晶", "target_ref": "enemy:0"})
     assert r["success"] and r["result"]["redemption"] is not None
     assert engine.state.pending_redemption["mutation"] == 50
+    print(f"旧引擎：异变50 ≥ 阈值{monster.mutation_lost_threshold()}，结晶先登记枯竭10再强制救赎")
 
 
 def test_free_crystal_nonlethal_life_payment_finishes_before_forced_redemption(tmp_path, single_cost):

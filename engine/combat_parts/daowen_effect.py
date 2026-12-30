@@ -1003,9 +1003,8 @@ class DaowenEffectMixin:
             destination_race = destination.race
             for status in selected:
                 if status.name == "变形" and status.effect_data.get("identity"):
-                    status.effect_data["pre_race"] = destination.race
-                    swap = swap_innate_relics(destination, status.effect_data["identity"])
-                    status.effect_data["removed_innate"] = list(swap["removed"])
+                    morph, _ = destination.begin_race_morph(status.effect_data["identity"])
+                    status.effect_data.update(morph)
                 destination.status_effects.append(status)
                 destination._effect_sequence = max(
                     getattr(destination, "_effect_sequence", 0),
@@ -2491,11 +2490,8 @@ class DaowenEffectMixin:
                             # 没提交这个目标的种族就不改它，引擎不替玩家猜。
                             continue
                         # 换种族＝交换先天遗物（失原得新）；到期由状态侧换回原种族。
-                        data["identity"] = identity
-                        data["pre_race"] = et.race
-                        swap = swap_innate_relics(
-                            et, identity, preferences=getattr(et, "preferences", None))
-                        data["removed_innate"] = list(swap["removed"])
+                        morph, swap = et.begin_race_morph(identity)
+                        data.update(morph)
                         result.setdefault("bianxing_swaps", []).append({
                             "target": et.name, "race": identity,
                             "removed": swap["removed"], "added": swap["added"]})

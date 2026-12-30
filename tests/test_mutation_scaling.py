@@ -130,3 +130,26 @@ def test_mutation_x_has_no_absolute_fifty_cap():
     hero = player(300, 25)
     value = DaoWenEngine.resolve("全力", 51, caster=hero, target=hero)
     assert value["cost_type"] == "异变" and value["x"] == 51
+
+
+def test_formula_monster_requires_positive_blood_and_mana_without_inventing_points():
+    dice = DiceEngine(seed=17)
+    with pytest.raises(ValueError, match="至少3点"):
+        generate_monster({"name": "低预算"}, points=2, region="罪孽都市", dice=dice)
+    assert not dice.get_history()
+    m = generate_monster({"name": "最小面板"}, points=3, region="罪孽都市", dice=dice)
+    assert (m.blood_limit, m.mana_limit, m.mutation_count) == (6, 1, 2)
+
+
+def test_repeated_morph_still_reverts_to_original_race_after_stacked_duration():
+    hero, caster = player(), Entity("施法者", "朋友", blood_limit=150, current_hp=150, mana_limit=10)
+    _, combat = battle(hero, friends=[caster])
+    combat.change_mutation(hero, 49)
+    for duration in (1, 2):
+        combat.apply_daowen_effect("变形", {"x": 1, "duration": duration, "identity": "怪物"}, caster, hero)
+    combat.change_mutation(hero, 1)
+    for _ in range(2):
+        hero.tick_status_effects()
+        assert hero.race == "怪物" and hero.is_alive and hero.mutation_count == 50
+    hero.tick_status_effects()
+    assert not hero.is_alive and hero._death_ctx["source"] == "迷失"

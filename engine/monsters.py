@@ -300,6 +300,8 @@ def generate_monster(monster_def: dict, *, points: int, region: str, dice,
     from .rules_source import lethal_events
     definition = dict(monster_def)
     if apply_panel:
+        if points < 3:
+            raise ValueError("公式生成要求至少3点，才能同时分配正血限和正法限")
         # 面板先掷后建：血限/法限作为构造入参传入，[战始]血限快照
         # （Entity.__post_init__ 的 battle_start_blood_limit）随之同口径。
         blood, mana = allocate_panel(

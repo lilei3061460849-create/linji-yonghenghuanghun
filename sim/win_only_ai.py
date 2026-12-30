@@ -397,6 +397,13 @@ class WinOnlyAI(TacticalAI):
                     immediate_damage_candidates.add(id(cand))
             if s is None:
                 continue
+            # 采用预演后的面板和种族；迷失即时结算，终结本场也不会豁免。
+            after = diff.get("player") or {}
+            threshold = after.get("mutation_threshold_after")
+            projected = after.get("mutation_after")
+            if (after.get("mutation_sensitive_after") and threshold is not None
+                    and projected is not None and projected >= threshold):
+                continue
             scored.append((s + resonance_bonus.get(id(cand), 0.0), cand))
         # 第一次接触先造成实际伤害，再允许下一回合使用【封印】等控制。
         # 这是对“连续封印、五回合零伤害、被【凡庸】处决”的通用修复，

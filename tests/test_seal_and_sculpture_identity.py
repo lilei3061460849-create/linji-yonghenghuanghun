@@ -417,6 +417,7 @@ def test_zero_mana_limit_monsters_and_reincarnators_are_never_counted():
         assert not state.zero_mana_rounds
     assert player.is_alive and foe.is_alive
     assert not state.consumables
+    print("旧引擎：法限0的玩家与怪物连续4个回终0蓝，记录始终为空、仍在场")
 
 
 def test_sculpture_clock_uses_mana_limit_at_each_round_end():
@@ -438,6 +439,7 @@ def test_sculpture_clock_uses_mana_limit_at_each_round_end():
     state.current_round = 4
     assert [p["type"] for p in combat.settle_victory_paths()] == ["sculpture"]
     assert target.is_sculptured
+    print("旧引擎：空蓝第1回终记1；第2回终法限削至0清记录；恢复2法限再耗尽，第3/4回终重新累计后石化")
 
 
 def test_sculpture_zero_mana_streak_resets_on_recovery_or_absence():

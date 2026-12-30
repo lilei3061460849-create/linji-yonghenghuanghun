@@ -1393,11 +1393,9 @@ class Entity:
     @property
     def race(self) -> str:
         """当前种族（6 值之一）：变形状态优先 → 先天遗物 → 身份标签。"""
-        for status in reversed(self.__dict__.get("status_effects", ())):
-            if status.name == "变形" and not status.is_expired:
-                identity = status.effect_data.get("identity")
-                if identity in RACE_IDENTITIES:
-                    return identity
+        morphs = self.active_race_morphs()
+        if morphs:
+            return morphs[-1].effect_data["identity"]
         from_relic = race_from_innate_relics(self)
         if from_relic:
             return from_relic
@@ -2608,30 +2606,38 @@ class Entity:
             self._sync_shield_compat()
         return expired
     
+    def active_race_morphs(self) -> list[StatusEffect]:
+        return sorted((s for s in self.__dict__.get("status_effects", ())
+                       if s.name == "变形" and not s.is_expired
+                       and s.effect_data.get("identity") in RACE_IDENTITIES), key=lambda s: s.ordering_key)
+
+    def begin_race_morph(self, race: str) -> tuple[dict, dict]:
+        """记录整段变形的原种族；多层错开到期时不会复原成早已结束的任一层。"""
+        previous = self.race
+        active = self.active_race_morphs()
+        earlier = active[0].effect_data if active else {}
+        swap = swap_innate_relics(self, race, preferences=getattr(self, "preferences", None))
+        return ({"identity": race, "pre_race": previous, "removed_innate": list(swap["removed"]),
+                 "origin_race": earlier.get("origin_race", earlier.get("pre_race", previous)),
+                 "origin_had_innate": earlier.get("origin_had_innate", bool(earlier.get(
+                     "removed_innate", swap["removed"])))}, swap)
+
     def restore_race_after_bianxing(self, expired: tuple | list = ()) -> None:
-        """变形状态结束后把种族与先天遗物换回去；仍有多层变形时按最后一层对齐。"""
-        live = [status for status in self.status_effects
-                if status.name == "变形" and not status.is_expired]
-        if live:
-            identity = live[-1].effect_data.get("identity")
-            if identity in RACE_IDENTITIES:
-                swap_innate_relics(self, identity,
-                                   preferences=getattr(self, "preferences", None))
+        """恢复最新一层的种族，最后一层消失时恢复整段变形前的种族。"""
+        if not self.is_alive:
             return
-        pre_race = ""
-        removed: list[str] = []
-        for status in reversed(list(expired)):
-            data = getattr(status, "effect_data", {}) or {}
-            candidate = data.get("pre_race", "")
-            if candidate in RACE_IDENTITIES:
-                pre_race = candidate
-                removed = list(data.get("removed_innate") or [])
-                break
-        if pre_race:
-            # 变形前本来就没有先天件的，复原时也不要凭空补一件（只把新种族那件收走）。
-            swap_innate_relics(self, pre_race,
-                               preferences=getattr(self, "preferences", None),
-                               add=bool(removed))
+        live = self.active_race_morphs()
+        if live:
+            swap_innate_relics(self, live[-1].effect_data["identity"],
+                               preferences=getattr(self, "preferences", None))
+            return
+        for status in sorted(expired, key=lambda s: s.ordering_key):
+            data = status.effect_data
+            pre_race = data.get("origin_race", data.get("pre_race"))
+            if pre_race in RACE_IDENTITIES:
+                swap_innate_relics(self, pre_race, preferences=getattr(self, "preferences", None),
+                                   add=data.get("origin_had_innate", bool(data.get("removed_innate"))))
+                return
 
     def ordered_statuses(self, names: Optional[set[str]] = None) -> list[StatusEffect]:
         """按生效先后（effect_sequence）返回状态；未盖戳的旧状态稳定保留原列表顺序。

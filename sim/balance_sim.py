@@ -11,7 +11,7 @@
 import sys, os, re, math, random
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from engine.models import Entity, GameState, DaoWen, DaoWenInstance, StatusEffect
+from engine.models import Entity, GameState, DaoWen, DaoWenInstance, StatusEffect, grant_mutation_immunities
 from engine.combat import CombatEngine
 from engine.dice import DiceEngine
 
@@ -164,7 +164,8 @@ def monster_activate(m, activated, rng):
             if g in CombatEngine.ORIGINAL_MONSTER_DAOWEN:
                 pay = m.add_mutation(CombatEngine.YUANCHU_COST_RATE * m.dao_wen[g].x_value)
                 if pay.get("mutation_immunity_due"):
-                    SIM_STATS["immunities"] += 1
+                    granted = grant_mutation_immunities(m, lambda _, choices, **kw: {"selected": rng.choice(choices)})
+                    SIM_STATS["immunities"] += len(granted["granted"])
             activated.add(g)
             if g == "全力":
                 pass
