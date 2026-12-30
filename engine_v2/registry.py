@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from engine_v2 import docs
+from engine_v2.arithmetic import ceil_div
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 
@@ -108,7 +109,7 @@ class SpecError(RuntimeError):
 
 
 def eval_expr(expr: str | int, x: int, extra: dict[str, int] | None = None) -> int:
-    """只允许 + - * // % 与整数常量、X，以及 extra 提供的整型变量。"""
+    """数值表达式使用整数；`/` 与旧式 `//` 都按总则向上取整。"""
     if isinstance(expr, int):
         return expr
     tree = ast.parse(str(expr), mode="eval")
@@ -132,8 +133,8 @@ def eval_expr(expr: str | int, x: int, extra: dict[str, int] | None = None) -> i
                 return left - right
             if isinstance(node.op, ast.Mult):
                 return left * right
-            if isinstance(node.op, ast.FloorDiv):
-                return left // right if right else 0
+            if isinstance(node.op, (ast.Div, ast.FloorDiv)):
+                return ceil_div(left, right) if right else 0
             if isinstance(node.op, ast.Mod):
                 return left % right if right else 0
         raise SpecError(f"表达式里出现不允许的写法：{expr}")

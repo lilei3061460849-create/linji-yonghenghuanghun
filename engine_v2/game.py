@@ -13,10 +13,10 @@
 from __future__ import annotations
 
 import random
-from math import isqrt
 from typing import Any, Callable, Iterable
 
 from engine_v2 import effects as op_runner
+from engine_v2.arithmetic import ceil_div, ceil_sqrt
 from engine_v2.basic import BLOOD_PER_POINT, POINTS_PER_MANA, BasicActions
 from engine_v2.special_events import SpecialEvents
 from engine_v2.events import EventBus, ceil_share
@@ -135,6 +135,7 @@ class Game:
         """首次生成；以预算 P 初始化面板和出生异变。已生成的角色直接走进场。"""
         if type(points) is not int or points < POINTS_PER_MANA + 1:
             raise ValueError("公式生成要求至少3点，才能同时分配正血限和正法限")
+        # 合法域上界：给血限至少留一档预算。
         mana = self.basic.random_int(1, (points - 1) // POINTS_PER_MANA, who=name, what="生成法限")
         blood = (points - POINTS_PER_MANA * mana) * BLOOD_PER_POINT
         char = Character(uid, name, race_key=self.special.monster_race, faction_key=faction_key,
@@ -1308,8 +1309,9 @@ class Game:
     @staticmethod
     def _fixed_hits(total: int, hits: list[int] | None) -> list[int]:
         """固定伤害按最近平方数的段数分配；每段非负，总和不超过该平方。"""
-        low = isqrt(total)
-        times = low if total <= low * (low + 1) else low + 1
+        upper = ceil_sqrt(total)
+        lower = max(0, upper - 1)
+        times = min((lower, upper), key=lambda root: abs(root * root - total))
         if hits is None:
             return [times] * times
         if (not isinstance(hits, (list, tuple)) or len(hits) != times
@@ -1318,6 +1320,7 @@ class Game:
         return list(hits)
 
     def _random_parts(self, cap: int, times: int, sheet: Sheet) -> list[int]:
+        """整数切点之间作差；各段之和恰为掷出的整数总量。"""
         who = sheet.actor.name if sheet.actor is not None else "世界"
         total = self.basic.random_int(0, cap, who=who, what=f"{sheet.title()} 总量（0～{cap}）")
         cuts = sorted(self.basic.random_int(0, total, who=who, what=f"{sheet.title()} 第{i}刀")
@@ -1518,7 +1521,7 @@ class Game:
 
     def settle_death_output(self, char: Character) -> None:
         """死亡产出：20% 属性点（面板折算，向上取整）归击杀者；没有击杀者则消散。"""
-        share = (self.basic.panel_cost(char) + 4) // 5        # ⌈折算值×20%⌉，整数运算
+        share = ceil_div(self.basic.panel_cost(char), 5)       # ⌈折算值×20%⌉
         killer_uid = self._killer_of.get(char.uid)
         killer = next((c for c in self.characters
                        if c.uid == killer_uid and c.alive and c.present), None)

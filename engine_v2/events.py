@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from engine_v2.arithmetic import ceil_div
 from engine_v2.model import Character, Status
 from engine_v2.sheet import CostItem, Effect, Sheet
 
@@ -42,7 +43,7 @@ def ceil_share(total: int, parts: int) -> int:
     """每一份各自向上取整。"""
     if parts <= 0:
         return total
-    return -(-total // parts)
+    return ceil_div(total, parts)
 
 
 class EventBus:

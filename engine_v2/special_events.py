@@ -6,6 +6,7 @@ from fractions import Fraction
 from math import ceil
 from typing import TYPE_CHECKING
 
+from engine_v2.arithmetic import ceil_div
 from engine_v2.model import RelicInstance
 
 if TYPE_CHECKING:
@@ -51,6 +52,7 @@ class SpecialEvents:
             return
         granted = list(char.get("mutation_immunities"))
         pool = self.lost["mutation_immunity_events"]
+        # 每满一档才获得一次抽取资格。
         earned = min(len(pool), char.mutation // self.lost["mutation_immunity_interval"])
         count = max(0, earned - sum(name in granted for name in pool))
         for name in self.game.basic.random_pool(pool, who=char.name, what="异变免疫", count=count,
@@ -129,7 +131,7 @@ class SpecialEvents:
             if option == "接纳":
                 if not name or not name.strip() or any(c.name == name.strip() for c in self.game.characters):
                     raise ValueError("接纳须提供未被使用的名字")
-                blood, mana = ((pending[k] + 1) // 2 for k in ("blood_limit", "mana_limit"))
+                blood, mana = (ceil_div(pending[k], 2) for k in ("blood_limit", "mana_limit"))
                 race = self.game.registry.race_by_name(self.redemption["redeemed_race"])
                 recruit = Character(f"redeemed:{char.uid}", name.strip(), race_key=race.key,
                                     faction_key=recipient.faction_key, blood_limit=blood,

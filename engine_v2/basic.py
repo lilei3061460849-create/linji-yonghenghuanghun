@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Sequence, TypeVar
 
+from engine_v2.arithmetic import ceil_div
 from engine_v2.model import (
     AbilityInstance,
     Cell,
@@ -459,6 +460,7 @@ class BasicActions:
         # 通用层数阈值：每跨过一个倍数触发一次 on_threshold；异变有独立跨战账本。
         threshold = status.payload.get("threshold")
         if threshold:
+            # 分别数完整阈值档位，差值就是实际越过的档数。
             crossed = (value // threshold) - (before // threshold)
             for _ in range(max(0, crossed)):
                 self.game.fire_status_threshold(char, status)
@@ -680,7 +682,7 @@ class BasicActions:
             boosts = [s.payload.get("overflow_revoke", {}) for s in char.statuses]
             blood -= sum(boost.get("blood_limit", 0) for boost in boosts)
             mana -= sum(boost.get("mana_limit", 0) for boost in boosts)
-        return -(-max(blood, 0) // BLOOD_PER_POINT) + POINTS_PER_MANA * max(mana, 0)
+        return ceil_div(max(blood, 0), BLOOD_PER_POINT) + POINTS_PER_MANA * max(mana, 0)
 
     def debt_limit(self, char: Character) -> int:
         """负债上限＝⌈生效血限÷6＋生效法限×2⌉（《死者之书·还债》）。"""

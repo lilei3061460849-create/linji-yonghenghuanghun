@@ -525,3 +525,51 @@ self: 单据=dmg_square 持有者=['dmg_square', 'random_volley'] 耐久=3
 ```
 
 同轮 `pytest -q tests/test_engine_v2_*.py` → **186 passed**；Ruff 对改动代码通过。
+
+### #5：正式数值向上取整，档位和候选域保持精确
+
+复核入口：`python sim/probes/rework181/audit_v2_rounding.py`，在基线和修后各跑一遍。扫描了 v2 下全部 Python AST（基线 12 个／本提交 13 个，包括验收和文档加载）与全部 JSON（6／7 个），另解析 v2 读取的 `lethal_events.toml`、`special_events.toml`。审计覆盖 `/ // % ** << >>` 及其赋值形式、开方、取整、比率构造、浮点字面量与 `int()` 入参。对输出按计算含义逐项分类：
+
+| 实跑/读取点 | 计算性质与口径 |
+|---|---|
+| `registry.eval_expr`（`CostSpec.amount`、`TargetSpec.count_for`、`effects.resolve_amount/resolve_remains`、法术 X 与冷却等共用） | 基线 `//` 向下、`/` 报不支持；两种写法统一精确 ceil。`%` 仍表示余数。JSON 现有配置没有额外的分数表达式。 |
+| `events.ceil_share` 的伤害和代价两条调用 | 正式平均份数各 ceil；共用 `arithmetic.ceil_div`。 |
+| `basic.panel_cost`、`debt_limit`、`Game.settle_death_output` | 血限÷6 向上；法限×2 整数；死亡产出再 ceil 20%。`acceptance.demo_direct_death_output` 的 `(+4)//5` 是独立验算值。 |
+| `SpecialEvents._scaled` 四个调用 | 迷失 ×2.0、出生异变 ×0.5、救赎正生命阈值 ×0.2、雕塑耐久 ×0.05，均 `ceil(value * Fraction(str(ratio)))`；事件接纳的半面板两值各 ceil。TOML 的癌变 ×0.8 只随表装载，本体未接 v2。 |
+| `Game.generate_monster` | `(P-1)//2` 是至少预留一档正血限时可抽的最大整数法限；P=4 只可给 1，取 2 会耗尽血限预算。 |
+| `basic.set_status_value`、`SpecialEvents.grant_mutation_immunities` | 商数数已经跨过的完整阈值；50 层一档，49 层仍为 0 档。 |
+| `basic.apply_fake_to_panel`、`Game.compute_order` | 前者先验偶数再求精确档数，后者按回合取余轮换；沿用原路径。 |
+| `Game._fixed_hits` → `arithmetic.ceil_sqrt` | 整数开方提供平方候选边界；最近平方是离散选择（《物品索引》亦明确区分“最近的平方数”），保持原最近点。`fixed_total` 在 v2 数据只见雕塑 `damage_per_durability=16`，四段不变；这里未接嫁衣本体。 |
+| `Game._random_parts` | `X*X` 只是总量上界，直接掷整数总量及 `X-1` 个整数切点；逐段作差，总和精确等于所掷总量，既非比例也非等分。 |
+| 其它 AST 项 | `Registry` 的 `/` 是路径拼接。19 处 `int()` 是状态/资源计数、表达式常量或引用、冷却/出手 X、扣耐久提交、事件效果字段的整数读取；绑定事件字段是 `damage_per_durability=16` / `shield_per_durability=20`，比例由 `_scaled` 单独读取。没有其它已接入的分数结算分支。 |
+
+**修前**（`bf367998`）：
+
+```text
+X//2 (X=3) => 1
+SpecError 表达式里出现不允许的写法：X/2
+-X//2 (X=3) => -2
+fixed_total=5, default segments: [2, 2]
+fixed_total=16, default segments: [4, 4, 4, 4]
+```
+
+**修后**（`pytest -q -s tests/test_engine_v2_rounding.py`）：
+
+```text
+X/2 (X=3) => 2
+X//2 (X=3) => 2
+-X//2 (X=3) => -1
+X/-2 (X=3) => -1
+X%2 (X=3) => 1
+X/2 (X=4) => 2
+X=3：两目标，各受 2，法力 10→8
+平方：⌈√(10^50+1)⌉= 10000000000000000000000001 ；最近平方预设 D=5 [2, 2] ；雕塑 D=16 [4, 4, 4, 4]
+点数 P=4 的合法法限＝1；25×50%→13；81×20%→17；⌈81/6⌉+20＝34
+阴阳 seed=0: 总量=6 切点=[0, 2] 段=[0, 2, 4]
+阴阳 seed=7: 总量=2 切点=[1, 2] 段=[1, 1, 0]
+阴阳 seed=24: 总量=9 切点=[2, 3] 段=[2, 1, 6]
+阴阳 seed=147: 总量=6 切点=[3, 4] 段=[3, 1, 2]
+10 passed in 0.21s
+```
+
+平分实跑另见 `demo_bug_rounding`：9 点伤害为 5/5、3 法力为 2/2。`pytest -q tests/test_engine_v2_*.py` → **196 passed**；Ruff 对改动代码通过。
