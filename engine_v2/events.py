@@ -135,6 +135,8 @@ class EventBus:
             for listener in self.collect(event):
                 if not sheet.valid:
                     return
+                if not listener.owner.present and listener.owner is not ctx.get("subject"):
+                    continue
                 if listener.relic is not None and not self.game.relic_passive(listener.owner, listener.relic):
                     continue
                 effect = ctx.get("effect")
@@ -361,6 +363,9 @@ class EventBus:
         kind = action["action"]
         effect: Effect | None = ctx.get("effect")
         item: CostItem | None = ctx.get("item")
+
+        if kind == "invoke_ability":
+            return game._invoke_triggered_ability(sheet, listener.owner, action["key"], action["up_to"])
 
         if kind == "absorb":
             if effect is None or listener.status is None:

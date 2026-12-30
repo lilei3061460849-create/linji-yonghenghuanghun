@@ -3,6 +3,18 @@
   "note": "遗物＝数据。名字来自《物品索引》，引擎代码不写名字；残韵的插手规则也在这里。",
   "relics": [
     {
+      "key": "everlight_core",
+      "heading": "长明芯",
+      "durability": null,
+      "traits": ["free_volley"],
+      "listen": [
+        {
+          "on": "round.end",
+          "do": [{"action": "invoke_ability", "key": "random_volley", "up_to": ["mana_limit", "mana"]}]
+        }
+      ]
+    },
+    {
       "key": "resonance_core",
       "heading": "残韵核心",
       "durability": 3,

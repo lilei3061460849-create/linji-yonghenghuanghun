@@ -101,6 +101,12 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
                 )
         return
 
+    if kind == "admit_creations":
+        count, blood, mana = game.creations.plan(sheet, op)
+        for _ in range(count):
+            game.creations.spawn(actor, blood_limit=blood, mana_limit=mana)
+        return
+
     if kind == "add_mutation":
         layers = resolve_amount(op.get("amount"), game, sheet, ctx)
         for target in ctx.get("targets") or sheet.targets:

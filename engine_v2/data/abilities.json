@@ -7,6 +7,25 @@
   },
   "entries": [
     {
+      "key": "create_from_budget",
+      "heading": "召唤",
+      "timing": "active",
+      "tags": ["innate"],
+      "cost": [{"resource": "mana", "expr": "2*X"}, {"resource": "action", "expr": "1"}],
+      "target": {"mode": "explicit", "count": "0"},
+      "duration": "inf",
+      "ops": [{"op": "admit_creations", "count": 1, "budget": "X", "mana_choice": "creation_mana_limit"}]
+    },
+    {
+      "key": "create_fixed_batch",
+      "heading": "呼唤",
+      "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": "1"}],
+      "target": {"mode": "explicit", "count": "0"},
+      "duration": "inf",
+      "ops": [{"op": "admit_creations", "count": "X", "blood_limit": 6, "mana_limit": 1}]
+    },
+    {
       "key": "shift_relic_state",
       "heading": "明灭",
       "timing": "active",
@@ -94,7 +113,9 @@
       "cost": [
         {
           "resource": "mana",
-          "expr": "X"
+          "expr": "X",
+          "waived_by": "free_volley",
+          "waiver_requires_positive": "mana_limit"
         },
         {
           "resource": "action",

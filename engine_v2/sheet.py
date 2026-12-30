@@ -79,6 +79,7 @@ class Sheet:
     declaration_source: str = ""
     forbid_reason: str | None = None
     valid: bool = True
+    automatic: bool = False
 
     def submitted_choice(self, channel: str, key: str) -> Any:
         """统一提交形状：params.choices[channel][key]。"""

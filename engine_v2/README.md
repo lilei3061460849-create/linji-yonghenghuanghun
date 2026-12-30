@@ -309,3 +309,10 @@
 - 倒回撤销本回合的公开、候判、判定与可还原效果，不退已付代价，旧编号不复用。之前确认的精确可复用先例保留在本局；倒回重打时仍由程序裁定。未发生指定判定时点的项不会变成错误。
 
 验收四十四读取 `data/samples/declarations.json`，专项见 `tests/test_engine_v2_declarations.py`。本节交付通用入口和数据试件，未搬旧引擎的裁定库、UI、正式条目及其改判例外。
+
+### 批8：临时造物
+
+- `data/creations.json` 是出生配置；`admit_creations` 的数量或配点由能力数据提供，统一出生、登记进场和队尾补出手。配点输入 `params.creation_mana_limit` 默认 0；实际造物用控制者 UID 标记，与种族栏分开。
+- `Game.command_creation(controller, creation, AbilityOrder(...))` 使用造物持有的能力并扣它自己的出手。回合调用方可用 `act_for_creation(creation, decide=...)` 提供该角色的性格决策；默认从当前持有且可结算的基础伤害/回复里选一手。
+- `Game.end_round(commander=..., trigger_targets={持有者UID: 目标UID})` 支持指定自动触发目标；默认从敌对在场者随机抽取并记录随机账。遗物通用 `waived_by` 在支付前保留门槛，普通拿取、停用与封印入口照常接管。
+- 验收四十五可重跑；`tests/test_engine_v2_creations.py` 覆盖双阵营、坏配点、主动/自动费用、状态与持有权、倒回、正常死亡和战终消散。

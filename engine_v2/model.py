@@ -206,6 +206,7 @@ class Character:
         present: bool = True,
         monster: bool = False,
         depletion: int = 0,
+        creation_controller: str | None = None,
     ) -> None:
         object.__setattr__(self, "uid", uid)
         object.__setattr__(self, "name", name)
@@ -214,6 +215,7 @@ class Character:
             "cells",
             {
                 "race_key": Cell("race_key", race_key),
+                "creation_controller": Cell("creation_controller", creation_controller),
                 "faction_key": Cell("faction_key", faction_key),
                 "mana_limit": Cell("mana_limit", mana_limit),
                 "blood_limit": Cell("blood_limit", blood_limit),
@@ -253,6 +255,10 @@ class Character:
     @property
     def race_key(self) -> str:
         return self.cells["race_key"].get()
+
+    @property
+    def creation_controller(self) -> str | None:
+        return self.get("creation_controller")
 
     @property
     def faction_key(self) -> str:

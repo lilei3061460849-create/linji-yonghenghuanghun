@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from engine_v2.creations import AbilityOrder
 from engine_v2.declarations import DeclarationPending
 from engine_v2.game import Game
 from engine_v2.model import Character
@@ -1506,6 +1507,54 @@ def demo_declarations() -> None:
     print(f"倒回重打：{[(d.did, d.verdict, d.verdict_source) for d in game.declarations.records]}；生命={hero.hp}")
 
 
+def build_creation_demo(*keys: str) -> tuple[Game, Character, Character, Character]:
+    master = Character("a", "甲", race_key="race_microlight", faction_key="A",
+                       blood_limit=96, hp=96, mana_limit=32, mana=32)
+    foe = Character("b", "乙", race_key="race_microlight", faction_key="B",
+                    blood_limit=90, hp=90, mana_limit=2, mana=2)
+    merchant = Character("shop", "商人", race_key="race_npc", faction_key="A",
+                         blood_limit=30, hp=30, mana_limit=0, mana=0)
+    game = Game([master, foe, merchant], seed=7)
+    for key in keys:
+        game.basic.grant_ability(master, key, game.ability_origin(game.registry.abilities[key]),
+                                 who="世界", what="演示配置")
+    game.begin_round()
+    return game, master, foe, merchant
+
+
+def demo_creations() -> None:
+    section("验收四十五（批8）：共用造物入场、指挥与回终")
+    game, master, foe, merchant = build_creation_demo("create_from_budget", "create_fixed_batch")
+    for x, params in ((3, {}), (5, {"creation_mana_limit": 2})):
+        before = master.mana
+        assert act(game, master, "create_from_budget", x, [], params=params).valid
+        char = game.characters[-1]
+        print(f"{nm(game, 'create_from_budget')}{x}：实付{before - master.mana}，"
+              f"{rn(game, char.race_key)} 法限{char.mana_limit}/血限{char.blood_limit}，队尾 {char.uid}")
+    assert act(game, master, "create_fixed_batch", 2, []).valid
+    created = game.characters[-4:]
+    panel = [(c.mana_limit, c.blood_limit) for c in created]
+    assert panel == [(0, 18), (2, 6), (1, 6), (1, 6)] and game.order[-4:] == created
+    print(f"{nm(game, 'create_fixed_batch')}2 实付2：队尾 {panel[-2:]}，每只各有独立实例")
+    char = created[1]
+    item, = char.relics
+    assert item.durability is None and game.innate_relic(char) is None
+    game.basic.set_cell(char, "mana", 1, who="世界", what="只余一蓝")
+    command = AbilityOrder("random_volley", 1, (foe,))
+    before = master.actions
+    assert game.command_creation(master, char, command).valid
+    assert master.actions == before and (char.mana, char.actions) == (1, 0)
+    print(f"{game.registry.relic(item.key).name}：指挥前后主人出手 {before}→{master.actions}，"
+          "造物出手 1→0、法力 1→1")
+    game.end_round(commander=master, trigger_targets={char.uid: foe.uid})
+    auto = [(s.actor.uid, s.x, s.targets[0].uid) for s in game.sheets if s.automatic]
+    assert len(auto) == 3 and (char.uid, 1, foe.uid) in auto and char.actions == 0 and char.mana == 1
+    print(f"回终自动单（持有者/X/目标）：{auto}；零法限单位未出单，随机目标已记骰")
+    game.leave_battle(foe)
+    assert game.battle_over and all(not c.present for c in created) and merchant.present
+    print(f"实际战终：造物在场 {sum(c.present for c in created)}；固定商人仍在场 {merchant.present}")
+
+
 def main() -> None:
     game = build()
     section("0. 开局名单（没有主角，所有人都只是格子）")
@@ -1600,6 +1649,7 @@ def main() -> None:
     demo_sculpture_clock()
     demo_random_pools()
     demo_declarations()
+    demo_creations()
 
     section("附：第一场（3 对 3）的账本尾 10 笔（每笔都记改前的值）")
     for change in game.ledger.changes[-10:]:

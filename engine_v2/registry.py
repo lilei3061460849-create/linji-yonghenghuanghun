@@ -43,6 +43,7 @@ PRIMITIVE_OPS = frozenset(
         "add_resource",
         "extend_status",
         "surge_panel",
+        "admit_creations",
     }
 )
 # 监听器能听的事件：数据里写字符串，引擎不认识就报错。
@@ -76,6 +77,7 @@ LISTENER_ACTIONS = frozenset(
         "replace_sheet_ability",
         "grant_ability",
         "replace_daowen",
+        "invoke_ability",
     }
 )
 CONDITIONS = frozenset(
@@ -155,6 +157,8 @@ class CostSpec:
     resource: str
     expr: str
     trait: str | None = None
+    waived_by: str | None = None
+    waiver_requires_positive: str | None = None
 
     def amount(self, x: int) -> int:
         return eval_expr(self.expr, x)
@@ -236,6 +240,13 @@ class RaceSpec:
     innate: str | None
 
 
+@dataclass(frozen=True)
+class CreationProfile:
+    race: str
+    birth_abilities: tuple[str, ...]
+    birth_relics: tuple[str, ...]
+
+
 class Registry:
     """全部规则数据。引擎只认键，不认名字。"""
 
@@ -254,6 +265,7 @@ class Registry:
         self._load_abilities()
         self._load_relics()
         self._load_races()
+        self._load_creation_profile()
         self.edges = docs.load_resonance_edges(self.root / "规则正文.md")
         extra_types = tuple(self._extra_types)
         self.resonance_types = tuple(self.edges) + tuple(
@@ -300,6 +312,11 @@ class Registry:
             for action in item.get("do", []):
                 if action.get("action") not in LISTENER_ACTIONS:
                     raise SpecError(f"{where} 用了没有登记的插手动作：{action.get('action')}")
+                if action["action"] == "invoke_ability":
+                    cap = action.get("up_to")
+                    if (not isinstance(action.get("key"), str) or not isinstance(cap, list) or not cap
+                            or any(field not in {"mana", "mana_limit", "hp", "blood_limit"} for field in cap)):
+                        raise SpecError(f"{where} 的自动发动需要能力键及有效数值门槛")
             for cost in item.get("cost", []):
                 if cost.get("resource") not in RESOURCES:
                     raise SpecError(f"{where} 的插手代价没有登记：{cost.get('resource')}")
@@ -379,12 +396,16 @@ class Registry:
             text = raw["text"]
             notes = tuple(raw.get("notes", ()))
         costs = tuple(
-            CostSpec(c["resource"], str(c.get("expr", 1)), c.get("trait"))
+            CostSpec(c["resource"], str(c.get("expr", 1)), c.get("trait"),
+                     c.get("waived_by"), c.get("waiver_requires_positive"))
             for c in raw.get("cost", [])
         )
         for cost in costs:
             if cost.resource not in RESOURCES:
                 raise SpecError(f"{name} 的代价资源没有登记：{cost.resource}")
+            if cost.waived_by and (cost.resource not in {"hp", "mana"}
+                                   or cost.waiver_requires_positive not in (None, "hp", "mana", "blood_limit", "mana_limit")):
+                raise SpecError(f"{name} 的遗物代价豁免须声明有效当前值与正值门槛")
         target_raw = raw["target"]
         target = TargetSpec(
             mode=target_raw["mode"],
@@ -501,6 +522,15 @@ class Registry:
             by_name[raw["name"]] = spec
         self.races = races
         self.races_by_name = by_name
+
+    def _load_creation_profile(self) -> None:
+        data = self._read("creations.json")
+        profile = CreationProfile(data["race"], tuple(data["birth_abilities"]), tuple(data["birth_relics"]))
+        if (profile.race not in self.races or self.races[profile.race].innate is not None
+                or not set(profile.birth_abilities) <= self.abilities.keys()
+                or not set(profile.birth_relics) <= self.relics.keys()):
+            raise SpecError("造物出生配置须引用已登记的种族、能力及遗物")
+        self.creation_profile = profile
 
     # ---- 残韵边 --------------------------------------------------------
     def _validate_edges(self) -> None:

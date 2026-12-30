@@ -18,6 +18,7 @@ from typing import Any, Callable, Iterable
 from engine_v2 import effects as op_runner
 from engine_v2.arithmetic import ceil_div, ceil_sqrt
 from engine_v2.basic import BLOOD_PER_POINT, POINTS_PER_MANA, BasicActions
+from engine_v2.creations import AbilityOrder, CreationRules
 from engine_v2.declarations import Declaration, DeclarationFlow, ruling_boundary
 from engine_v2.special_events import SpecialEvents
 from engine_v2.events import EventBus, ceil_share
@@ -56,6 +57,7 @@ class Game:
         self.basic = BasicActions(self)
         self.declarations = DeclarationFlow(self)
         self.relics = RelicRules(self)
+        self.creations = CreationRules(self)
         self.special = SpecialEvents(self)
         self._special_snapshot = self.special.checkpoint()
         self.bus = EventBus(self)
@@ -237,7 +239,8 @@ class Game:
         self.open_event("round.begin", label=f"第{self.round_no}回合 回始")
 
     @ruling_boundary()
-    def end_round(self, *, relic_recipient: Character | None = None) -> None:
+    def end_round(self, *, relic_recipient: Character | None = None,
+                  commander: Character | None = None, trigger_targets: dict[str, str] | None = None) -> None:
         """先跑回终监听，再结算特殊事件；调用方可明确提供本场事件产物的持有者。"""
         if self.battle_over or not self.round_no or self.special.sculpture_round == self.round_no:
             return
@@ -246,8 +249,17 @@ class Game:
         if relic_recipient is not None and (relic_recipient not in self.characters
                                             or not relic_recipient.alive or not relic_recipient.present):
             raise ValueError("事件产物接收者不在场")
+        picks = dict(trigger_targets or {})
+        for uid, target_uid in picks.items():
+            holder, target = self.by_uid(uid), self.by_uid(target_uid)
+            if (commander not in self.characters or not commander.alive or not commander.present
+                    or holder is None or not holder.alive or not holder.present
+                    or (holder is not commander and holder.creation_controller != commander.uid)
+                    or target is None or target is holder or not self.special.effect_target_available(target)):
+                raise ValueError("回终指定须由在场指挥者为自己或所属造物选择另一名在场角色")
         self.emit(f"【第{self.round_no}回合·回终】")
-        self.open_event("round.end", label=f"第{self.round_no}回合 回终")
+        self.open_event("round.end", label=f"第{self.round_no}回合 回终",
+                        params={"choices": {"trigger_targets": picks}})
         self.special.settle_round_end(relic_recipient)
 
     # ---- 法术 ------------------------------------------------------------
@@ -557,6 +569,10 @@ class Game:
 
     def _affordable(self, actor: Character, spec: AbilitySpec, x: int) -> bool:
         for cost in spec.costs:
+            if self._waiving_relic(actor, cost) is not None:
+                if not self._meets_waiver_gate(actor, cost, x):
+                    return False
+                continue
             if cost.resource in {"action", "relic", "points", "depletion",
                                  "mana_limit", "blood_limit", "mutation", "forget"}:
                 # 出手/耐久在结算时再看；属性点可透支（先假后真，不足扣面板或记负债）；
@@ -820,6 +836,21 @@ class Game:
         *,
         params: dict[str, Any] | None = None,
     ) -> Sheet:
+        return self._use_ability(actor, key_or_name, x, targets, params=params)
+
+    @ruling_boundary()
+    def command_creation(self, controller: Character, char: Character, order: AbilityOrder) -> Sheet:
+        self.creations.require_control(controller, char)
+        return self.use_ability(char, order.key, order.x, list(order.targets), params=order.params)
+
+    @ruling_boundary()
+    def act_for_creation(self, char: Character, *,
+                         decide: Callable[[Character, tuple[AbilityOrder, ...]], AbilityOrder | None] | None = None) -> Sheet | None:
+        return self.creations.act(char, decide)
+
+    def _use_ability(self, actor: Character, key_or_name: str, x: int,
+                     targets: list[Character] | None = None, *, params: dict[str, Any] | None = None,
+                     automatic: bool = False) -> Sheet:
         spec = (
             self.registry.abilities[key_or_name]
             if key_or_name in self.registry.abilities
@@ -833,6 +864,7 @@ class Game:
             targets=list(targets or []),
             params=dict(params or {}),
             kind="ability",
+            automatic=automatic,
         )
         self.sheets.append(sheet)
         self.emit(
@@ -844,6 +876,29 @@ class Game:
         if not self._prepare_declarations(sheet, spec.declarations, f"ability:{spec.key}"):
             return self._void(sheet)
         return self._resolve_sheet(sheet)
+
+    def _invoke_triggered_ability(self, parent: Sheet, actor: Character,
+                                  key: str, up_to: list[str]) -> bool:
+        # 以持有者和能力为单位：同一事件里，即使有多件同类来源也只发动一次。
+        marker = f"invoke:{actor.uid}:{key}"
+        if marker in parent.triggered or not self.special.effect_target_available(actor) or self.battle_over:
+            return False
+        x = min(actor.get(field) for field in up_to)
+        inst = actor.ability(key)
+        if x < 1 or inst is None or inst.disabled or actor.cooldowns.get(key, 0) > 0:
+            return False
+        allowed = [c for c in self.legal_targets(actor, self.registry.abilities[key], x)
+                   if c is not actor and self.special.effect_target_available(c)]
+        target = self.by_uid(parent.submitted_choice("trigger_targets", actor.uid))
+        if target not in allowed:
+            candidates = sorted((c for c in allowed if self.is_enemy(actor, c)), key=lambda c: c.uid)
+            if not candidates:
+                return False
+            chosen, = self.basic.random_pool([c.uid for c in candidates], who=actor.name,
+                                             what="触发随机敌方")
+            target = self.by_uid(chosen)
+        parent.triggered.add(marker)
+        return self._use_ability(actor, key, x, [target], automatic=True).valid
 
     def _relic_targets(self, actor: Character, mode: str) -> list[Character]:
         return [c for c in self.characters if self.special.effect_target_available(c)
@@ -938,7 +993,7 @@ class Game:
         if self.special.pending_redemption is not None:
             sheet.forbid("须先结算救赎")
             return False
-        if actor.is_dead or not actor.present:
+        if self.battle_over or actor not in self.characters or actor.is_dead or not actor.present:
             sheet.forbid("发动者不在场")
             return False
         instance = actor.ability(spec.key)
@@ -955,7 +1010,7 @@ class Game:
             self.emit(f"  无效：【{spec.name}】冷却中（还需打完 "
                       f"{actor.cooldowns.get(spec.key)} 场才能再用）。")
             return False
-        if actor.actions < 1 and not sheet.params.get("spell_step"):
+        if actor.actions < 1 and not (sheet.params.get("spell_step") or sheet.automatic):
             # 法术步骤的出手由法术层逐步支付，这里不重复要求
             sheet.forbid("没有可用出手")
             return False
@@ -988,13 +1043,17 @@ class Game:
             sheet.forbid("目标不合法")
             self.emit("  无效：目标不合法（不在场）。")
             return False
-        for op in spec.ops:
-            if op["op"] in CONTROL_OPS:
-                try:
+        try:
+            for op in spec.ops:
+                if op["op"] in CONTROL_OPS:
                     self.relics.selected(sheet, op["op"], targets[0], preflight=True)
-                except ValueError as exc:
-                    sheet.forbid(str(exc))
-                    return False
+                if op["op"] == "admit_creations":
+                    self.creations.plan(sheet, op)
+        except ValueError as exc:
+            sheet.forbid(str(exc))
+            return False
+        if not self._validate_cost_waivers(sheet):
+            return False
         if spec.target.mode == "mapped":
             races = sheet.params.get("races") or {}
             if len(races) != need or any(t.name not in races for t in targets):
@@ -1019,27 +1078,38 @@ class Game:
         sheet.costs.append(item)
         return item
 
-    def phase_cost(self, sheet: Sheet) -> None:
-        # 法术步骤：每步的出手由法术层逐步支付，道纹自带的出手条目不再重复收
-        skip_action = bool(sheet.params.get("spell_step"))
+    def _waiving_relic(self, actor: Character, cost) -> RelicInstance | None:
+        return self.relic_with_trait(actor, cost.waived_by, passive=True) if cost.waived_by else None
+
+    @staticmethod
+    def _meets_waiver_gate(actor: Character, cost, x: int) -> bool:
+        positive = cost.waiver_requires_positive
+        return actor.get(cost.resource) >= cost.amount(x) and (positive is None or actor.get(positive) > 0)
+
+    def _validate_cost_waivers(self, sheet: Sheet) -> bool:
         for cost in sheet.ability.costs:
-            if skip_action and cost.resource == "action":
-                item = self.spawn_cost(
-                    sheet,
-                    payer=sheet.actor,
-                    resource=cost.resource,
-                    amount=cost.amount(sheet.x),
-                    trait=cost.trait,
-                )
-                item.skipped = True
-                continue
-            self.spawn_cost(
-                sheet,
-                payer=sheet.actor,
-                resource=cost.resource,
-                amount=cost.amount(sheet.x),
-                trait=cost.trait,
+            if (self._waiving_relic(sheet.actor, cost) is not None
+                    and not self._meets_waiver_gate(sheet.actor, cost, sheet.x)):
+                sheet.forbid("代价豁免仍须满足当前值与上限门槛")
+                return False
+        return True
+
+    def phase_cost(self, sheet: Sheet) -> None:
+        # 法术步骤与自动触发只免重复占手，其余代价走同一张单。
+        if not self._validate_cost_waivers(sheet):
+            return
+        skip_action = sheet.automatic or bool(sheet.params.get("spell_step"))
+        for cost in sheet.ability.costs:
+            item = self.spawn_cost(
+                sheet, payer=sheet.actor, resource=cost.resource,
+                amount=cost.amount(sheet.x), trait=cost.trait,
             )
+            waiver = self._waiving_relic(sheet.actor, cost)
+            if waiver is not None:
+                item.skipped = True
+                self.emit(f"  代价豁免：{self.registry.relic(waiver.key).name} 免付 {cost.resource}{item.nominal}")
+            elif skip_action and cost.resource == "action":
+                item.skipped = True
         if not self.pay_cost_items(sheet, 0):
             sheet.forbid("付不起代价")
             return
@@ -1682,6 +1752,7 @@ class Game:
             if not char.monster and (char.fake_points or char.statuses):
                 self.basic.clear_fake_points(char, who="世界",
                                              what="战终：假属性点归零（玩家侧）")
+        self.creations.disperse()
         self.relics.battle_end()
 
     # ---- 结束一段持续 --------------------------------------------------
