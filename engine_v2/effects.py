@@ -106,12 +106,27 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
             game.basic.change_mutation(target, layers, who=who, what=f"异变 {layers:+d}")
         return
 
+    if kind == "random_pool":
+        owner = ctx.get("owner") or actor
+        held: set[str] = set()
+        if op.get("exclude_held"):
+            if owner is None:
+                raise ValueError("持有条件需要一个池的归属角色")
+            if op["exclude_held"] == "abilities":
+                held = {instance.key for instance in owner.abilities} | set(owner.forgotten)
+            elif op["exclude_held"] == "relics":
+                held = {instance.key for instance in owner.relics}
+        key = op["key"]
+        picks = game.basic.random_pool(op["pool"], who=owner.name if owner else who, what=key,
+                                       count=op.get("count", 1), eligible=lambda value: value not in held)
+        game.basic.record_pool_offer(sheet, key, tuple(picks), who=who)
+        return
+
     if kind == "random_cost":
         amount = resolve_amount(op["amount"], game, sheet, ctx)
         for target in ctx.get("targets") or sheet.targets:
             eligible = op.get("force_low_hp_redemption", False) and game.special.low_hp_monster(target)
-            resource = game.basic.draw(who=target.name, what=f"{sheet.title()} 随机代价",
-                                       value=game.rng.choice(op["pool"]))
+            resource, = game.basic.random_pool(op["pool"], who=target.name, what=f"{sheet.title()} 随机代价")
             item = game.spawn_cost(sheet, payer=target, resource=resource, amount=amount)
             item.clamp = True
             # 只延迟该目标的救赎；归零和迷失按各自规则先结算。

@@ -48,7 +48,8 @@ class Game:
     ) -> None:
         self.characters = list(characters)
         self.registry = registry or Registry()
-        self.rng = random.Random(seed)
+        self.seed = seed if seed is not None else random.SystemRandom().getrandbits(64)
+        self.rng = random.Random(self.seed)
         self.ledger = Ledger()
         self.basic = BasicActions(self)
         self.special = SpecialEvents(self)
@@ -67,6 +68,7 @@ class Game:
         self._effect_seq = 0
         self._cost_seq = 0
         self._tie_orders: dict[tuple[int, int, int], list[str]] = {}
+        self._tie_snapshot: dict[tuple[int, int, int], list[str]] = {}
         self._round_checkpoint: tuple[int, int] = self.ledger.checkpoint()
         self._event_depth = 0
         self._spell_seq = 0
@@ -133,8 +135,7 @@ class Game:
         """首次生成；以预算 P 初始化面板和出生异变。已生成的角色直接走进场。"""
         if type(points) is not int or points < POINTS_PER_MANA + 1:
             raise ValueError("公式生成要求至少3点，才能同时分配正血限和正法限")
-        mana = self.basic.draw(who=name, what="生成法限",
-                               value=self.rng.randint(1, (points - 1) // POINTS_PER_MANA))
+        mana = self.basic.random_int(1, (points - 1) // POINTS_PER_MANA, who=name, what="生成法限")
         blood = (points - POINTS_PER_MANA * mana) * BLOOD_PER_POINT
         char = Character(uid, name, race_key=self.special.monster_race, faction_key=faction_key,
                          blood_limit=blood, mana_limit=mana, hp=blood, mana=mana, monster=True, points=0)
@@ -168,7 +169,9 @@ class Game:
                 continue
             if first_round or key not in self._tie_orders:
                 uids = [c.uid for c in members]
-                self.rng.shuffle(uids)
+                for index in range(len(uids) - 1, 0, -1):
+                    swap = self.basic.random_int(0, index, who="世界", what="并列定序")
+                    uids[index], uids[swap] = uids[swap], uids[index]
                 self._tie_orders[key] = uids
                 self.emit(
                     "[并列定序] 三项全同的 "
@@ -194,6 +197,7 @@ class Game:
             raise RuntimeError("战斗已结束（战终）；要继续请 rewind_to_round_start 倒回或另开新局")
         self.round_no += 1
         self._round_checkpoint = self.ledger.checkpoint()
+        self._tie_snapshot = self._tie_orders.copy()
         self._round_open = True
         self._zeroed_snapshot = set(self._zeroed)
         self._entered_snapshot = list(self._entered)
@@ -1057,8 +1061,8 @@ class Game:
             count = item.amount
             if item.clamp:
                 count = min(count, len(owned))
-                keys = self.basic.draw(who=payer.name, what=f"{sheet.title()} 随机失忆",
-                                       value=self.rng.sample(owned, count)) if count else []
+                keys = self.basic.random_pool(owned, who=payer.name, what=f"{sheet.title()} 随机失忆",
+                                              count=count, legacy_sample=True)
             else:
                 keys = sheet.params.get("forget")
             if (not isinstance(keys, list) or len(keys) != count
@@ -1296,19 +1300,10 @@ class Game:
         return list(hits)
 
     def _random_parts(self, cap: int, times: int, sheet: Sheet) -> list[int]:
-        total = self.basic.draw(
-            who=sheet.actor.name if sheet.actor is not None else "世界",
-            what=f"{sheet.title()} 总量（0～{cap}）",
-            value=self.rng.randint(0, cap),
-        )
-        cuts = sorted(
-            self.basic.draw(
-                who=sheet.actor.name if sheet.actor is not None else "世界",
-                what=f"{sheet.title()} 第{i}刀",
-                value=self.rng.randint(0, total),
-            )
-            for i in range(times - 1)
-        )
+        who = sheet.actor.name if sheet.actor is not None else "世界"
+        total = self.basic.random_int(0, cap, who=who, what=f"{sheet.title()} 总量（0～{cap}）")
+        cuts = sorted(self.basic.random_int(0, total, who=who, what=f"{sheet.title()} 第{i}刀")
+                      for i in range(times - 1))
         parts: list[int] = []
         last = 0
         for cut in cuts:
@@ -1646,6 +1641,7 @@ class Game:
         """
         result = self.ledger.rewind(self._round_checkpoint)
         self.special.restore(self._special_snapshot)
+        self._tie_orders = self._tie_snapshot.copy()
         self.emit(
             f"【倒回】照账本还原到第{self.round_no}回合开始：撤销 "
             f"{len(result['undone'])} 笔改动，保留已付代价 {len(result['kept'])} 笔"

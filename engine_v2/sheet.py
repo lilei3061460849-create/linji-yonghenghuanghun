@@ -70,8 +70,15 @@ class Sheet:
     costs: list[CostItem] = field(default_factory=list)
     interferences: list[dict[str, Any]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    random_pools: dict[str, tuple[str, ...]] = field(default_factory=dict)
     forbid_reason: str | None = None
     valid: bool = True
+
+    def pick_from_pool(self, key: str, choice: str) -> str:
+        """校验调用方为当前候选池明确提交的一项，供后续效果使用。"""
+        if choice not in self.random_pools.get(key, ()):
+            raise ValueError(f"请从当前候选池 {key} 提交一项")
+        return choice
 
     def title(self) -> str:
         """这张单在账本／日志里的名字。"""

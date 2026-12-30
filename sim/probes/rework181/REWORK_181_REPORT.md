@@ -472,3 +472,33 @@ world_events=263 timeline_entries=312 ordinary_battles=1 battle_round_counts=[2]
 ```
 
 已实跑的 `4cf23169` [签名检查 3.11](https://github.com/lilei3061460849-create/linji-yonghenghuanghun/actions/runs/52727866143/job/163189760509) / [3.12](https://github.com/lilei3061460849-create/linji-yonghenghuanghun/actions/runs/52727866143/job/163189760693) 以及[回放与位置审计](https://github.com/lilei3061460849-create/linji-yonghenghuanghun/actions/runs/52727866109) 均通过；该中间头的全量测试因上述派生索引差异未通过。最终报告提交的 CI 结论及回放产物链接见 [PR #184](https://github.com/lilei3061460849-create/linji-yonghenghuanghun/pull/184) 评论。
+
+---
+
+## 任务清单 B 批7：engine_v2 对照表（基线 `bf367998`）
+
+范围：#5 / #10 / #11 / #69 / #75 / #79。以下分项记录专项实跑；全量门禁另记。
+
+### #10：先筛合格项，再掷随机池
+
+样本：`engine_v2/data/samples/random_pools.json`。通过相同的注册器把两份样本装入引擎；发现的三项候选由调用方显式提交中间项，校验候选后走取得动词。偏爱样本只演示抽取；正式事件池留内容批。
+
+**修前**（在 `bf367998` 加载同一份样本数据）：
+
+```text
+basic.random_pool: False
+试验·发现 用了没登记的动作：random_pool
+试验·怪物偏爱 用了没登记的动作：random_pool
+随机记录字段: seq, round_no, who, what, value
+```
+
+**修后**（`.venv/bin/python -c 'from engine_v2.acceptance import demo_random_pools; demo_random_pools()'`）：
+
+```text
+发现：候选=['mercy_flat', 'morph_race', 'heal_square']；提交并取得=morph_race
+偏爱：候选=['贪婪的偏爱', '永恒的偏爱']
+旧骰 (seq, 种子, 序号, 池大小, 结果)=[(7, 24, 4, 4, 'mercy_flat'), (8, 24, 3, 3, 'morph_race'), (9, 24, 1, 2, 'heal_square'), (12, 24, 2, 5, '贪婪的偏爱'), (13, 24, 2, 4, '永恒的偏爱')]
+倒回：作废 5 骰；旧候选撤销；新骰=[(17, 24, 2, 4, 'freeze_abilities'), (18, 24, 1, 3, 'heal_square'), (19, 24, 1, 2, 'morph_race')]
+```
+
+发现池排除了已持有的 `dmg_square` 与已失忆的 `transfer_status`，偏爱取两项且无重复。`seed` 是实际初始化骰流的整数；`result_index` 是当次合格池内从 1 起的位置，`seq` 是单调的账本位置。并列定序、整数随机、随机代价、失忆和异变免疫也走相同记账入口；倒回撤销候选与取得，重掷接续骰流。专项：`pytest -q tests/test_engine_v2_*.py` → **175 passed**；Ruff 对改动代码通过。

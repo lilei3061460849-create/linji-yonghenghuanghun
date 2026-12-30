@@ -34,6 +34,7 @@ PRIMITIVE_OPS = frozenset(
         "add_panel",
         "add_mutation",
         "random_cost",
+        "random_pool",
         "add_resource",
         "extend_status",
         "surge_panel",
@@ -277,6 +278,16 @@ class Registry:
                 pool = op.get("pool")
                 if not pool or len(set(pool)) != len(pool) or not set(pool) <= NUMERIC_FORCED_COSTS:
                     raise SpecError(f"{where} 用了无效的随机代价池：{pool}")
+            if op.get("op") == "random_pool":
+                pool = op.get("pool")
+                count = op.get("count", 1)
+                if (not isinstance(op.get("key"), str) or not op["key"]
+                        or not isinstance(pool, list)
+                        or any(not isinstance(value, str) or not value for value in pool)
+                        or len(set(pool)) != len(pool)
+                        or type(count) is not int or count < 0
+                        or op.get("exclude_held") not in (None, "abilities", "relics")):
+                    raise SpecError(f"{where} 的随机池需要名称、去重的选项键、抽取数与有效的持有过滤")
             self._validate_listen(op.get("listen"), where)
             self._validate_ops(op.get("on_expire"), f"{where}·到期")
             self._validate_ops(op.get("on_threshold"), f"{where}·阈值")

@@ -442,7 +442,7 @@ def test_immunity_draws_rewind_and_kept_cost_rerolls_on_the_real_ledger(monkeypa
     assert monster.mutation == 51
     result = game.rewind_to_round_start()
     assert monster.mutation == 50 and game.immune_causes(monster) == {"雕塑"}
-    assert result["voided_draws"] == 1
+    assert result["voided_draws"] == 2  # 免疫抽取与同面板角色的并列定序各一骰
     assert [draw.value for draw in game.ledger.draws if draw.what == "异变免疫"] == ["雕塑"]
     print("新引擎：49+1临时+1代价→51层；倒回作废首次免疫抽签，保留50层并实际重掷")
 

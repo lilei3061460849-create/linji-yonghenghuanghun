@@ -5,7 +5,7 @@
 """
 from __future__ import annotations
 
-from typing import Any, Callable, TypeVar
+from typing import Any, Callable, Sequence, TypeVar
 
 from engine_v2.model import (
     AbilityInstance,
@@ -604,7 +604,6 @@ class BasicActions:
         )
         return ref
 
-    # ---- 随机 ----------------------------------------------------------
     # ---- 属性点池（正文「属性」） ----------------------------------------
     def exchange_points(self, char: Character, kind: str, units: int, *,
                         who: str, what: str = "属性点兑换面板") -> None:
@@ -711,6 +710,45 @@ class BasicActions:
         if char.get("fake_points"):
             self.set_cell(char, "fake_points", 0, who=who, what=what)
 
-    def draw(self, *, who: str, what: str, value: _Draw) -> _Draw:
-        self.ledger.record_draw(round_no=self._round(), who=who, what=what, value=value)
+    # ---- 随机 ----------------------------------------------------------
+    def _record_draw(self, *, who: str, what: str, value: _Draw, index: int, size: int) -> None:
+        self.ledger.record_draw(round_no=self._round(), who=who, what=what, value=value,
+                                seed=self.game.seed, result_index=index, pool_size=size)
+
+    def random_pool(self, candidates: Sequence[_Draw], *, who: str, what: str, count: int = 1,
+                    eligible: Callable[[_Draw], bool] | None = None, legacy_sample: bool = False) -> list[_Draw]:
+        """先过滤再抽取，保持候选顺序，无放回。抽满 count 才启动掷骰。"""
+        if type(count) is not int or count < 0:
+            raise ValueError("随机池须指定非负整数抽取数")
+        pool = [value for value in candidates if eligible is None or eligible(value)]
+        if len(pool) < count:
+            return []
+        selected: list[_Draw] = []
+        # 失忆沿用原先的 sample 骰流。
+        batch = iter(self.game.rng.sample(pool, count)) if legacy_sample else None
+        for _ in range(count):
+            value = next(batch) if batch is not None else self.game.rng.choice(pool)
+            index = pool.index(value)
+            self._record_draw(who=who, what=what, value=value, index=index + 1, size=len(pool))
+            selected.append(pool.pop(index))
+        return selected
+
+    def random_int(self, low: int, high: int, *, who: str, what: str) -> int:
+        """范围含两端，每个整数对应一个池位置。"""
+        value = self.game.rng.randint(low, high)
+        self._record_draw(who=who, what=what, value=value, index=value - low + 1, size=high - low + 1)
         return value
+
+    def record_pool_offer(self, sheet: Any, key: str, options: tuple[str, ...], *, who: str) -> None:
+        offers = sheet.random_pools
+        before = offers.get(key)
+
+        def restore() -> None:
+            if before is None:
+                offers.pop(key, None)
+            else:
+                offers[key] = before
+
+        self._emit(who=who, what=key, target=f"结算单#{sheet.sid}", field_name="random_pools",
+                   before=before, after=options, mutate=lambda: offers.__setitem__(key, options),
+                   restore=restore)

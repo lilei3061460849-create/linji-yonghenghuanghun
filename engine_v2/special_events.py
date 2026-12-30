@@ -51,12 +51,10 @@ class SpecialEvents:
             return
         granted = list(char.get("mutation_immunities"))
         pool = self.lost["mutation_immunity_events"]
-        remaining = [name for name in pool if name not in granted]
         earned = min(len(pool), char.mutation // self.lost["mutation_immunity_interval"])
-        for _ in range(earned - (len(pool) - len(remaining))):
-            name = self.game.rng.choice(remaining)
-            remaining.remove(name)
-            self.game.basic.draw(who=char.name, what="异变免疫", value=name)
+        count = max(0, earned - sum(name in granted for name in pool))
+        for name in self.game.basic.random_pool(pool, who=char.name, what="异变免疫", count=count,
+                                               eligible=lambda option: option not in granted):
             self.game.basic.grant_immunity(char, name)
             self.game.emit(f"  异变：{char.name} 获得【{name}】免疫")
 

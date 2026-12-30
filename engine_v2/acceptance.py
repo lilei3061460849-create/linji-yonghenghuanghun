@@ -1424,6 +1424,46 @@ def demo_sculpture_clock() -> None:
     print(f"→ 四段实伤{[eff.amount for eff in sheet.effects]}，目标生命{dummy.hp}，余耐久{item.durability}")
 
 
+def demo_random_pools() -> None:
+    section("验收四十三（批7·#10）：发现三选一／偏爱抽取、池序号与倒回")
+    hero = Character("h", "发现者", race_key="race_microlight", faction_key="A",
+                     blood_limit=60, mana_limit=3, hp=60, mana=3)
+    monster = Character("m", "偏爱者", race_key="race_monster", faction_key="B",
+                        blood_limit=54, mana_limit=4, hp=54, mana=4)
+    game = Game([hero, monster], seed=24)
+    entries = json.loads((DATA / "random_pools.json").read_text(encoding="utf-8"))["entries"]
+    for owner, entry in zip(game.characters, entries, strict=True):
+        spec = game.registry.install_ability(entry)
+        game.basic.grant_ability(owner, spec.key, "acquired", who="验收", what="装数据试验")
+    game.basic.grant_ability(hero, "dmg_square", "acquired", who="验收", what="已持有项")
+    game.basic.set_cell(hero, "forgotten", ["transfer_status"], who="验收", what="已失忆项")
+    game.begin_round()
+
+    offer = game.use_ability(hero, entries[0]["key"], 1, [hero])
+    key = entries[0]["ops"][0]["key"]
+    candidates = offer.random_pools[key]
+    assert len(set(candidates)) == 3 and not {"dmg_square", "transfer_status"}.intersection(candidates)
+    # 外部剧本提交中间项；由单据先验证它确属本次池，再走取得动词。
+    chosen = offer.pick_from_pool(key, candidates[1])
+    assert game.basic.grant_ability(hero, chosen, "acquired", who=hero.name, what="提交发现选择")
+    assert [option for option in candidates if hero.has_ability(option)] == [chosen]
+    print(f"发现：候选={list(candidates)}；提交并取得={chosen}")
+
+    prefs = game.use_ability(monster, entries[1]["key"], 1, [monster])
+    preferences = prefs.random_pools[entries[1]["ops"][0]["key"]]
+    assert len(set(preferences)) == 2
+    print(f"偏爱：候选={list(preferences)}")
+    first = [(d.seq, d.seed, d.result_index, d.pool_size, d.value) for d in game.ledger.draws]
+    print(f"旧骰 (seq, 种子, 序号, 池大小, 结果)={first}")
+    result = game.rewind_to_round_start()
+    assert result["voided_draws"] == 5 and not offer.random_pools and not prefs.random_pools
+    assert not hero.has_ability(chosen)
+    new_offer = game.use_ability(hero, entries[0]["key"], 1, [hero])
+    new = [(d.seq, d.seed, d.result_index, d.pool_size, d.value) for d in game.ledger.draws]
+    assert new[0][0] > first[-1][0] and len(new_offer.random_pools[key]) == 3
+    print(f"倒回：作废 {result['voided_draws']} 骰；旧候选撤销；新骰={new}")
+
+
 def main() -> None:
     game = build()
     section("0. 开局名单（没有主角，所有人都只是格子）")
@@ -1516,6 +1556,7 @@ def main() -> None:
     demo_spells()
     demo_scaled_special_events()
     demo_sculpture_clock()
+    demo_random_pools()
 
     section("附：第一场（3 对 3）的账本尾 10 笔（每笔都记改前的值）")
     for change in game.ledger.changes[-10:]:
