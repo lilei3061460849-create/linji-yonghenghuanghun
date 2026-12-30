@@ -47,6 +47,7 @@ PRIMITIVE_OPS = frozenset(
         "record_corpses",
         "transfer_abilities",
         "return_ability",
+        "merge_creations",
     }
 )
 # 监听器能听的事件：数据里写字符串，引擎不认识就报错。

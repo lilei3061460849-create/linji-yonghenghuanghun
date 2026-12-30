@@ -632,11 +632,11 @@ class Game:
     def acquired_count(self, char: Character) -> int:
         return len([a for a in char.abilities if a.origin != "innate"])
 
-    def has_free_page(self, char: Character) -> bool:
-        if self.special.is_monster(char):
+    def has_free_page(self, char: Character, *, count: int = 1) -> bool:
+        if count == 0 or self.special.is_monster(char):
             return True
         extra_relics = sum(not self.registry.relic(r.key).innate for r in char.relics)
-        return self.acquired_count(char) + extra_relics < self.page_limit
+        return self.acquired_count(char) + extra_relics + count <= self.page_limit
 
     def can_gain_relic(self, char: Character) -> bool:
         return self.relics.can_acquire(char)
@@ -1058,6 +1058,8 @@ class Game:
                     self.relics.selected(sheet, op["op"], targets[0], preflight=True)
                 if op["op"] == "admit_creations":
                     self.creations.plan(sheet, op)
+                if op["op"] == "merge_creations":
+                    self.creations.check_merge(targets)
                 if op["op"] == "transfer_abilities":
                     _, _, keys = self.transfers.select(sheet, recipient_domain=op["recipient_domain"])
                     if not self._adjust_target_count(sheet, sheet.x, len(keys)):

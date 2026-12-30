@@ -32,8 +32,7 @@ class AbilityTransfers:
             raise ValueError("须显式指定来源角色持有的对应数量道纹")
         acquired = sum(source.ability(key).origin != "innate" for key in keys
                        if not dest.has_ability(key) and key not in dest.forgotten)
-        used = self.game.acquired_count(dest) + sum(not self.game.registry.relic(r.key).innate for r in dest.relics)
-        if acquired and not self.game.special.is_monster(dest) and used + acquired > self.game.page_limit:
+        if not self.game.has_free_page(dest, count=acquired):
             raise ValueError("接收者须有足够的死者之页")
         return source, dest, tuple(keys)
 

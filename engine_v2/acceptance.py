@@ -1624,6 +1624,40 @@ def demo_ability_transfers() -> None:
     print("实际战终：原道纹实例归还，造物消散")
 
 
+def demo_merge_creations() -> None:
+    section("验收四十九（批8）：显式合并面板、状态和遗物，倒回恢复原持有者")
+    game, master, foe, _ = build_creation_demo("create_fixed_batch", "merge_creation_set")
+    assert game.use_ability(master, "create_fixed_batch", 2).valid
+    first, second = game.characters[-2:]
+    setup = {"who": "世界", "what": "演示配置"}
+    game.basic.change_hp(second, -2, **setup)
+    stack = game.basic.add_status(first, kind="合并试验", source_key=None, remains=2,
+                                  values={"layers": 2}, **setup)
+    game.basic.add_status(second, kind=stack.kind, source_key=None, remains=3,
+                          values={"layers": 3}, **setup)
+    moved = game.basic.add_status(second, kind="接续试验", source_key=None, remains=2, **setup)
+    item = second.relics[0]
+    game.begin_round()
+    before = master.mana
+    assert game.use_ability(master, "merge_creation_set", 2, [first, second]).valid
+    assert len(first.relics) == 2 and item in first.relics and not second.relics
+    assert (first.blood_limit, first.hp, first.mana_limit, first.mana) == (12, 10, 2, 2)
+    assert stack.values["layers"] == stack.remains == 5 and moved.owner_uid == first.uid
+    assert second.alive and not second.present and not game.corpses.records
+    print(f"{nm(game, 'merge_creation_set')}2：法力 {before}→{master.mana}；"
+          f"血限/生命/法限/法力 = {first.blood_limit}/{first.hp}/{first.mana_limit}/{first.mana}")
+    print(f"同型层数 {stack.values['layers']}、剩余 {stack.remains}；持有实例 {len(first.relics)}；"
+          f"并入者存活={second.alive}、在场={second.present}、尸体记录={len(game.corpses.records)}")
+    game.end_round(commander=master, trigger_targets={first.uid: foe.uid})
+    auto, = (sheet for sheet in game.sheets if sheet.automatic)
+    assert auto.actor is first
+    print(f"回终：两件遗物在栏，共触发一次，实际 X={auto.x}")
+    game.rewind_to_round_start()
+    assert second in game.order and moved.owner_uid == second.uid and item in second.relics
+    assert stack.values["layers"] == stack.remains == 2 and master.mana == before - 10
+    print(f"倒回：{second.uid} 回到队列，状态与遗物实例归原持有者，施法者法力 {master.mana}")
+
+
 def main() -> None:
     game = build()
     section("0. 开局名单（没有主角，所有人都只是格子）")
@@ -1722,6 +1756,7 @@ def main() -> None:
     demo_corpses()
     demo_admit_from_corpses()
     demo_ability_transfers()
+    demo_merge_creations()
 
     section("附：第一场（3 对 3）的账本尾 10 笔（每笔都记改前的值）")
     for change in game.ledger.changes[-10:]:

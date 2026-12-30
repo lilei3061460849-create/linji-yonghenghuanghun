@@ -78,6 +78,10 @@ class RelicRules:
             return None
         return self._enter(holder, RelicInstance(key, durability, label=label), None, who=who, what=what)
 
+    def change_holder(self, relic: RelicInstance, src: Character, dst: Character, *, who: str, what: str) -> None:
+        """把同一实例交给新持有者，沿用已有的持有者履历。"""
+        self._enter(dst, relic, src.relics, who=who, what=what)
+
     def discard(self, holder: Character, relic: RelicInstance) -> bool:
         self.game.declarations.require_clear()
         if (not self.can_control(holder, holder, relic) or relic.personality == "paranoid"

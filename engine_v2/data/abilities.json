@@ -7,6 +7,14 @@
   },
   "entries": [
     {
+      "key": "merge_creation_set",
+      "heading": "合体",
+      "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": "1"}],
+      "target": {"mode": "explicit", "count": "X", "domain": "creation", "allied": true, "exclude_self": true},
+      "ops": [{"op": "merge_creations"}]
+    },
+    {
       "key": "transfer_ability_set",
       "heading": "勾魂",
       "timing": "active",

@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable
 
 from engine_v2.basic import BLOOD_PER_POINT, POINTS_PER_MANA
-from engine_v2.model import Character
+from engine_v2.model import Character, Status
 
 if TYPE_CHECKING:
     from engine_v2.game import Game
@@ -111,6 +111,97 @@ class CreationRules:
                     result.append(AbilityOrder(spec.key, x, tuple(targets[:need])))
                     break
         return tuple(result)
+
+    def check_merge(self, targets: list[Character]) -> None:
+        game = self.game
+        if not targets or any(not game.special.effect_target_available(c) for c in targets):
+            raise ValueError("合并须提交在场的目标造物")
+        leader, *others = targets
+        if not others:
+            return
+        if any(s.payload.get("prev_race") for c in targets for s in c.statuses):
+            raise ValueError("种族覆盖的合并归属待裁")
+        items = [relic for char in others for relic in char.relics]
+        if items and game.relics.locked(leader):
+            raise ValueError("接收造物须有可用遗物栏")
+        if any(item.bound_uid is not None or item.personality == "obsessed" for item in items):
+            raise ValueError("带绑定或排他遗物的合并归属待裁")
+        known = {card.key: card for card in leader.abilities}
+        temporary = {id(s.payload["transfer_instance"]) for char in game.characters for s in char.statuses
+                     if "transfer_instance" in s.payload}
+        incoming = sum(not game.registry.relic(item.key).innate for item in items)
+        for char in others:
+            for card in char.abilities:
+                existing = known.get(card.key)
+                if card.key in leader.forgotten or (existing is not None and (
+                        existing != card or id(card) in temporary or id(existing) in temporary)):
+                    raise ValueError("冲突道纹实例的合并归属待裁")
+                if existing is None:
+                    known[card.key] = card
+                    incoming += card.origin != "innate"
+        if not game.has_free_page(leader, count=incoming):
+            raise ValueError("接收造物须有足够的死者之页")
+
+    def merge(self, targets: list[Character], *, who: str, what: str) -> None:
+        game = self.game
+        leader, *others = targets
+        if not others:
+            return
+        for key in ("blood_limit", "hp", "mana_limit", "mana", "points", "fake_points", "mutation",
+                    "actions", "cooldown", "depletion", "battle_start_blood_limit"):
+            game.basic.set_cell(leader, key, sum(c.get(key) for c in targets), who=who, what=what,
+                                check_events=False, undo_as_delta=True)
+        immunities = tuple(dict.fromkeys(cause for c in targets for cause in c.get("mutation_immunities")))
+        game.basic.set_cell(leader, "mutation_immunities", immunities, who=who, what=what)
+        for other in others:
+            for status in list(other.statuses):
+                self._merge_status(other, leader, status, who=who, what=what)
+            for ref in list(other.groups):
+                if not any(group.gid == ref.gid for group in leader.groups):
+                    game.basic.add_group(leader, ref.kind, ref.gid, who=who, what=what)
+                game.basic.remove_group(other, ref, who=who, what=what)
+            for card in list(other.abilities):
+                if not leader.has_ability(card.key):
+                    game.basic.move_ability(card, other, leader, who=who, what=what)
+            for relic in list(other.relics):
+                game.relics.change_holder(relic, other, leader, who=who, what=what)
+        for other in others:
+            game.leave_battle(other, reason=what, check_end=False)
+        if not leader.is_zeroed:
+            game.clear_zero(leader)
+        game.special.grant_mutation_immunities(leader)
+        game.special.recheck(leader, "panel")
+        game.check_battle_end()
+
+    def _merge_status(self, source: Character, dest: Character, status: Status, *, who: str, what: str) -> None:
+        """同型状态加数量和剩余时长；独立的绑定及不同触发定义整项搬入。"""
+        actions = self.game.basic
+        numeric_maps = {"revoke", "revoke_current", "overflow_revoke"}
+        individual = {"prev_race", "relic_op", "transfer_instance"}
+
+        def shape(s: Status) -> tuple:
+            return (s.kind, s.source_key, s.suspended, s.listeners, s.on_expire, s.on_threshold,
+                    {k: v for k, v in s.payload.items() if k not in numeric_maps})
+
+        per_batch = any(action["action"] == "absorb" for listener in status.listeners
+                        for action in listener.get("do", ()))
+        existing = (None if per_batch or individual & status.payload.keys() else
+                    next((s for s in dest.statuses if shape(s) == shape(status)), None))
+        if existing is None:
+            actions.move_status(source, dest, status, who=who, what=what)
+            return
+        for key, value in status.values.items():
+            actions.set_status_value(dest, existing, key, existing.values.get(key, 0) + value, who=who, what=what)
+        duration = (None if existing.remains is None or status.remains is None else existing.remains + status.remains)
+        actions.set_status_field(dest, existing, "remains", duration, who=who, what=what)
+        payload = dict(existing.payload)
+        for key in sorted(numeric_maps & status.payload.keys()):
+            aggregate = dict(payload.get(key, {}))
+            for field_name, value in status.payload[key].items():
+                aggregate[field_name] = aggregate.get(field_name, 0) + value
+            payload[key] = aggregate
+        actions.set_status_field(dest, existing, "payload", payload, who=who, what=what)
+        actions.detach_status(source, status, who=who, what=what)
 
     def disperse(self) -> None:
         for char in list(self.game.characters):

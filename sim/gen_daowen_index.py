@@ -126,6 +126,10 @@ def target_label(name):
         return "X个非自身（显式提交）"
     if name == "招魂":
         return "X个已死亡角色（显式选择）"
+    if name == "勾魂":
+        return "道纹来源、X种道纹、1个接收造物（显式选择）"
+    if name == "合体":
+        return "X个造物（显式选择）"
     if name == "唤潮":
         return "自身周围X个可用地图格"
     if name == "蜃景":

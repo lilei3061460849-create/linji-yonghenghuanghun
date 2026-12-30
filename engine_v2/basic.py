@@ -93,6 +93,7 @@ class BasicActions:
         what: str,
         restorable: bool = True,
         check_events: bool = True,
+        undo_as_delta: bool = False,
     ) -> None:
         cell: Cell = char.cells[field_name]
         before = cell.get()
@@ -102,8 +103,9 @@ class BasicActions:
             return self.change_mutation(char, value - before, who=who, what=what, restorable=restorable)
         def undo() -> None:
             # 撤销白给的上限/当前资源增量，不覆盖之后实际支付的代价。
-            if field_name in PANEL_FIELDS or field_name in {"hp", "mana"}:
-                cell.set(max(0, cell.get() - (value - before)))
+            if undo_as_delta or field_name in PANEL_FIELDS or field_name in {"hp", "mana"}:
+                reverted = cell.get() - (value - before)
+                cell.set(reverted if field_name == "points" else max(0, reverted))
             else:
                 cell.set(before)
 
@@ -420,23 +422,34 @@ class BasicActions:
                                       what=f"{what}：到期丢弃超出部分")
                 if pre_zero is not None and before:
                     self.game.on_zeroed(char, "血限", pre_zero=pre_zero)
+        self.detach_status(char, status, who=who, what=what)
+        if revoke or overflow or status.payload.get("suppress_special_events"):
+            self.game.special.recheck(char, "panel")
+
+    def detach_status(self, char: Character, status: Status, *, who: str, what: str) -> None:
+        """记账移出状态；已经并入别的状态的数值留在新实例上。"""
         index = char.statuses.index(status)
         self._emit(
-            who=who,
-            what=what,
-            target=char.name,
-            field_name="statuses",
-            before=f"{len(char.statuses)} 条",
-            after=f"{len(char.statuses) - 1} 条",
+            who=who, what=what, target=char.name, field_name="statuses",
+            before=f"{len(char.statuses)} 条", after=f"{len(char.statuses) - 1} 条",
             mutate=lambda: char.statuses.remove(status),
             restore=lambda: char.statuses.insert(index, status),
         )
-        if revoke or overflow or status.payload.get("suppress_special_events"):
-            self.game.special.recheck(char, "panel")
 
     def move_status(self, src: Character, dst: Character, status: Status, *, who: str,
                     what: str) -> None:
         src_index = src.statuses.index(status)
+
+        def move() -> None:
+            src.statuses.remove(status)
+            dst.statuses.append(status)
+            status.owner_uid = dst.uid
+
+        def restore() -> None:
+            dst.statuses.remove(status)
+            src.statuses.insert(src_index, status)
+            status.owner_uid = src.uid
+
         self._emit(
             who=who,
             what=f"{what}（{status.label()}）",
@@ -444,16 +457,23 @@ class BasicActions:
             field_name="statuses",
             before=f"{src.name} 持有",
             after=f"{dst.name} 持有",
-            mutate=lambda: (src.statuses.remove(status), dst.statuses.append(status)),
-            restore=lambda: (dst.statuses.remove(status), src.statuses.insert(src_index, status)),
+            mutate=move,
+            restore=restore,
         )
-        status.owner_uid = dst.uid
 
     def set_status_value(self, char: Character, status: Status, name: str, value: int,
                          *, who: str, what: str) -> None:
+        had_value = name in status.values
         before = status.values.get(name, 0)
         if before == value:
             return None
+
+        def restore() -> None:
+            if had_value:
+                status.values[name] = before
+            else:
+                status.values.pop(name)
+
         change = self._emit(
             who=who,
             what=what,
@@ -462,7 +482,7 @@ class BasicActions:
             before=before,
             after=value,
             mutate=lambda: status.values.__setitem__(name, value),
-            restore=lambda: status.values.__setitem__(name, before),
+            restore=restore,
         )
         # 通用层数阈值：每跨过一个倍数触发一次 on_threshold；异变有独立跨战账本。
         threshold = status.payload.get("threshold")
@@ -644,6 +664,12 @@ class BasicActions:
             restore=lambda: char.groups.remove(ref),
         )
         return ref
+
+    def remove_group(self, char: Character, ref: GroupRef, *, who: str, what: str) -> None:
+        index = char.groups.index(ref)
+        self._emit(who=who, what=what, target=char.name, field_name="groups",
+                   before=f"{ref.kind}#{ref.gid}", after="—",
+                   mutate=lambda: char.groups.remove(ref), restore=lambda: char.groups.insert(index, ref))
 
     def record_ruling(self, records: dict, key: Any, value: Any, *, who: str, what: str, field: str,
                       restorable: bool = True) -> None:

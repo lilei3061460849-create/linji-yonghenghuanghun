@@ -101,6 +101,19 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
                 )
         return
 
+    if kind == "merge_creations":
+        targets = ctx["targets"]
+        if targets != sheet.targets:
+            game.emit("  合并所选目标已变动，本步结束")
+            return
+        try:
+            game.creations.check_merge(targets)
+        except ValueError as exc:
+            game.emit(f"  合并中止：{exc}")
+            return
+        game.creations.merge(targets, who=who, what=sheet.title())
+        return
+
     if kind == "transfer_abilities":
         try:
             source, dest, keys = game.transfers.select(sheet, recipient_domain=op["recipient_domain"])
