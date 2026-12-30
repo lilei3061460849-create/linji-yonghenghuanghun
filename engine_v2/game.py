@@ -20,12 +20,15 @@ from engine_v2.basic import BasicActions
 from engine_v2.events import EventBus, ceil_share
 from engine_v2.ledger import Ledger
 from engine_v2.model import Character, RelicInstance, Status
-from engine_v2.registry import AbilitySpec, Registry, eval_expr
+from engine_v2.registry import EVENTS, AbilitySpec, Registry, eval_expr
 from engine_v2.sheet import CostItem, Effect, Sheet
 
 PHASES = ("开单", "付代价", "插手", "执行", "记账", "触发")
 # 事件套事件的上限：数据里的 listen 互相触发时得早点炸，而不是跑到天亮。
 EVENT_MAX_DEPTH = 16
+# 法术循环的安全阀：只防程序卡死。按“本轮触发共可发动的步数总额”计——
+# 触发时保留已结算结果并停下，不报错、不回滚（合法循环照常结算到停为止）。
+SPELL_MAX_RUNS = 20
 
 
 class Game:
@@ -62,6 +65,10 @@ class Game:
         self._tie_orders: dict[tuple[int, int, int], list[str]] = {}
         self._round_checkpoint: tuple[int, int] = self.ledger.checkpoint()
         self._event_depth = 0
+        self._spell_seq = 0
+        self._spell_depth = 0
+        self._spell_fuel = 0
+        self._spell_chain: dict[str, int] = {}
         self._entered: list[str] = []
         self._zeroed: set[str] = set()
         # 本回合中途进场的角色（uid，按进场顺序＝队尾顺序）
@@ -191,6 +198,149 @@ class Game:
         """回终：开一张事件单，让数据里挂在回终的触发先算，再进下一回合。"""
         self.emit(f"【第{self.round_no}回合·回终】")
         self.open_event("round.end", label=f"第{self.round_no}回合 回终")
+
+    # ---- 法术 ------------------------------------------------------------
+
+    def define_spell(self, char: Character, name: str, steps: list[dict[str, Any]], *,
+                     trigger: dict[str, Any] | None = None, x: int = 0,
+                     lifecycle: str = "battle", who: str | None = None,
+                     what: str | None = None) -> dict[str, Any] | None:
+        """定义法术：触发时机＋一串道纹发动；定义流程固定支付 1 次主动出手。
+
+        持有所需道纹即可定义；默认本场有效（战终清除），显式 permanent 跨战保留。
+        触发时机必须是已登记事件；法术本身不是监听器——时机出现时由引擎逐单发动。
+        """
+        who = who or char.name
+        if lifecycle not in {"battle", "permanent"}:
+            raise ValueError(f"生命周期只有本场/跨战两种：{lifecycle}")
+        norm_steps = []
+        for step in steps:
+            key = step.get("ability")
+            if key not in self.registry.abilities:
+                raise ValueError(f"法术步骤的道纹没登记：{key}")
+            if not char.has_ability(key):
+                raise ValueError(f"{char.name} 未持有 {self._name(key)}，不能定义该法术")
+            norm_steps.append({"ability": key, "x": step.get("x", "X"),
+                               "target": step.get("target", "caster")})
+        if trigger is not None and trigger.get("event") not in EVENTS:
+            raise ValueError(f"法术触发时机没有登记：{trigger.get('event')}")
+        if char.actions < 1:
+            self.emit(f"  无效：{char.name} 没有出手支付法术定义流程")
+            return None
+        self.basic.spend_action(char, who=who, what="法术定义流程（固定 1 次主动出手）")
+        binding = {"name": name, "trigger": trigger, "steps": norm_steps, "x": x,
+                   "lifecycle": lifecycle, "seq": self._spell_seq}
+        self._spell_seq += 1
+        self.basic.set_cell(char, "spells", list(char.spells) + [binding], who=who,
+                            what=f"定义法术【{name}】"
+                                 + ("（登记触发时机）" if trigger else "（主动施放）"))
+        return binding
+
+    def cast_spell(self, char: Character, name: str, *, x: int = 0,
+                   gap: Callable[[Character], Any] | None = None) -> None:
+        """主动施放：每个实际效果步骤开始前各支付 1 次主动出手，步骤间留敌方空档。"""
+        binding = next((b for b in char.spells if b["name"] == name), None)
+        if binding is None:
+            raise ValueError(f"{char.name} 没有定义法术【{name}】")
+        self._run_spell(char, binding, spell_x=x, auto=False, gap=gap, count=0)
+
+    def _run_spell(self, char: Character, binding: dict[str, Any], *, spell_x: int,
+                   auto: bool, gap: Callable[[Character], Any] | None, count: int) -> None:
+        """逐步推进：一步做完再做下一步；发动不了就停在这里，已发生的保留。"""
+        tag = "触发" if auto else "主动施放"
+        self.emit(f"  法术【{binding['name']}】{tag}开始"
+                  + (f"（循环第 {count + 1} 轮）" if count else ""))
+        for index, step in enumerate(binding["steps"]):
+            if not auto:
+                if char.actions < 1:
+                    self.emit(f"  法术中断：第 {index + 1} 步前主动出手不足"
+                              "——已结算步骤保留，出手不退")
+                    return
+                self.basic.spend_action(
+                    char, who=char.name,
+                    what=f"法术【{binding['name']}】第 {index + 1} 步",
+                )
+            x_step = eval_expr(str(step.get("x", "X")), spell_x, {"count": count})
+            target = self._spell_target(char, step.get("target", "caster"))
+            sheet = self.use_ability(
+                char, step["ability"], x_step,
+                [target] if target is not None else [],
+                params={"spell_step": True},
+            )
+            if not sheet.valid:
+                self.emit(f"  法术中断：第 {index + 1} 步【{self._name(step['ability'])}】"
+                          f"未能发动（{sheet.forbid_reason}）——已结算步骤保留，出手不退")
+                return
+            if not auto:
+                self._enemy_gap(char, gap)
+        self.emit(f"  法术【{binding['name']}】结束")
+
+    def _spell_target(self, char: Character, spec: str) -> Character | None:
+        if spec == "caster":
+            return char
+        if spec == "caster_enemy":
+            return next((c for c in self.characters
+                         if c.alive and c.present and self.is_enemy(char, c)), None)
+        if spec.startswith("uid:"):
+            uid = spec[4:]
+            return next((c for c in self.characters if c.uid == uid), None)
+        return None
+
+    def _enemy_gap(self, caster: Character,
+                   handler: Callable[[Character], Any] | None) -> None:
+        """敌方空档：队列里施法者之后的下一个敌对角色可做一个行动或【跳过】，
+        只给这一个角色一次机会；施法者之后没有敌对角色时，空档直接让过。"""
+        enemy = None
+        if caster in self.order:
+            after = self.order[self.order.index(caster) + 1:]
+            enemy = next((c for c in after
+                          if self.is_enemy(caster, c) and c.alive and c.present), None)
+        if enemy is None:
+            self.emit("  敌方空档：队列里施法者之后没有敌对角色，空档直接让过")
+            return
+        self.emit(f"  敌方空档：{enemy.name} 可做一个行动或【跳过】")
+        if handler is None:
+            self.emit(f"  敌方空档：{enemy.name} 跳过")
+            return
+        handler(enemy)
+
+    def _fire_spells(self, event: str, ctx: dict[str, Any]) -> None:
+        """登记在触发时机的法术：时机出现一次即可发动一次（也可不发——没有绑定的时机自然不跑）。
+
+        所有在场角色都适用；同条件触发顺序＝法术定义完成的先后顺序。
+        循环：某一步又造成自己的触发时机＝无限循环合法；任意一步 X=0 即停、
+        发动不了即停——已结算的全部保留；深度安全阀只防程序卡死。
+        """
+        bindings: list[tuple[int, Character, dict[str, Any]]] = []
+        for char in self.characters:
+            if not char.alive or not char.present:
+                continue
+            for binding in char.spells:
+                if binding.get("trigger") and binding["trigger"].get("event") == event:
+                    bindings.append((binding["seq"], char, binding))
+        if not bindings:
+            return
+        if self._spell_depth == 0:
+            # 顶层触发：本轮法术结算的总额预算从这里重置
+            self._spell_chain = {}
+            self._spell_fuel = SPELL_MAX_RUNS
+        for seq, char, binding in sorted(bindings):
+            if self._spell_fuel <= 0:
+                self.emit("  深度安全阀：法术循环到此停（已结算步骤全部保留，不报错、不回滚）")
+                return
+            if self._spell_fuel <= 0:
+                self.emit("  深度安全阀：法术循环到此停（已结算步骤全部保留，不报错、不回滚）")
+                return
+            self._spell_fuel -= 1
+            key = f"{char.uid}:{binding['name']}"
+            count = self._spell_chain.get(key, 0)
+            self._spell_chain[key] = count + 1
+            self._spell_depth += 1
+            try:
+                self._run_spell(char, binding, spell_x=int(binding.get("x", 0)),
+                                auto=True, gap=None, count=count)
+            finally:
+                self._spell_depth -= 1
 
     def start_battle(self) -> None:
         """战始（跨战概念）：法力一场一池——按法限给满，再结算枯竭登记。
@@ -454,6 +604,26 @@ class Game:
         ops: Any = (),
         extra: dict[str, Any] | None = None,
     ) -> Sheet | None:
+        """开一张事件单（对外入口）：单子开完后，登记在该时机的法术可发动一次。"""
+        sheet = self._open_event_once(
+            event, subject=subject, actor=actor, label=label,
+            status=status, ops=ops, extra=extra,
+        )
+        self._fire_spells(event, {"subject": subject, "actor": actor or subject,
+                                  "status": status, **(extra or {})})
+        return sheet
+
+    def _open_event_once(
+        self,
+        event: str,
+        *,
+        subject: Character | None = None,
+        actor: Character | None = None,
+        label: str = "",
+        status: Status | None = None,
+        ops: Any = (),
+        extra: dict[str, Any] | None = None,
+    ) -> Sheet | None:
         """开一张事件单：谁都没“用道纹”，但一样付代价、执行、记账。
 
         没人听、也没有要跑的到期动作就不开单（省得日志全是空单）。
@@ -592,7 +762,8 @@ class Game:
             self.emit(f"  无效：【{spec.name}】冷却中（还需打完 "
                       f"{actor.cooldowns.get(spec.key)} 场才能再用）。")
             return False
-        if actor.actions < 1:
+        if actor.actions < 1 and not sheet.params.get("spell_step"):
+            # 法术步骤的出手由法术层逐步支付，这里不重复要求
             sheet.forbid("没有可用出手")
             return False
         need = spec.target.count_for(x)
@@ -648,7 +819,19 @@ class Game:
         return item
 
     def phase_cost(self, sheet: Sheet) -> None:
+        # 法术步骤：每步的出手由法术层逐步支付，道纹自带的出手条目不再重复收
+        skip_action = bool(sheet.params.get("spell_step"))
         for cost in sheet.ability.costs:
+            if skip_action and cost.resource == "action":
+                item = self.spawn_cost(
+                    sheet,
+                    payer=sheet.actor,
+                    resource=cost.resource,
+                    amount=cost.amount(sheet.x),
+                    trait=cost.trait,
+                )
+                item.skipped = True
+                continue
             self.spawn_cost(
                 sheet,
                 payer=sheet.actor,
@@ -1231,6 +1414,14 @@ class Game:
                     {k: max(0, int(v) - 1) for k, v in cds.items()},
                     who="世界", what="战终：再打完一场，冷却 -1",
                 )
+            battle_spells = [b for b in char.spells if b.get("lifecycle") != "permanent"]
+            if battle_spells:
+                self.basic.set_cell(
+                    char, "spells",
+                    [b for b in char.spells if b.get("lifecycle") == "permanent"],
+                    who="世界", what="战终清除本场法术定义（跨战定义保留）",
+                )
+                self.emit("  战终清除法术：" + "、".join(b["name"] for b in battle_spells))
             if char.mana != char.mana_limit:
                 self.basic.set_cell(char, "mana", char.mana_limit, who="世界",
                                     what="战终法力复原")

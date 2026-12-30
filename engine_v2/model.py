@@ -196,6 +196,7 @@ class Character:
                 "depletion": Cell("depletion", depletion),
                 "cooldowns": Cell("cooldowns", {}),
                 "forgotten": Cell("forgotten", []),
+                "spells": Cell("spells", []),
                 "actions": Cell("actions", 0),
                 "alive": Cell("alive", True),
             },
@@ -270,6 +271,11 @@ class Character:
     def forgotten(self) -> list:
         """本轮回已失忆的能力键：无法再次获得。"""
         return self.cells["forgotten"].get()
+
+    @property
+    def spells(self) -> list:
+        """已定义的法术：触发时机＋一串道纹发动（本场有效，显式跨战保留）。"""
+        return self.cells["spells"].get()
 
     @property
     def monster(self) -> bool:
