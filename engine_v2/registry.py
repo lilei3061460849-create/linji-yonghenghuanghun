@@ -102,8 +102,8 @@ class SpecError(RuntimeError):
     """数据写错了，或者文档里没有对应原文。"""
 
 
-def eval_expr(expr: str | int, x: int) -> int:
-    """只允许 + - * // % 与整数常量、X。"""
+def eval_expr(expr: str | int, x: int, extra: dict[str, int] | None = None) -> int:
+    """只允许 + - * // % 与整数常量、X，以及 extra 提供的整型变量。"""
     if isinstance(expr, int):
         return expr
     tree = ast.parse(str(expr), mode="eval")
@@ -115,6 +115,8 @@ def eval_expr(expr: str | int, x: int) -> int:
             return int(node.value)
         if isinstance(node, ast.Name) and node.id == "X":
             return x
+        if isinstance(node, ast.Name) and extra and node.id in extra:
+            return int(extra[node.id])
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
             return -walk(node.operand)
         if isinstance(node, ast.BinOp):

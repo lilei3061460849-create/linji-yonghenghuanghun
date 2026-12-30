@@ -674,6 +674,23 @@
       },
       "ops": [],
       "text": "付1点法力，自身永久失去X种自己拥有的道纹（本次轮回无法再次获得）。"
+    },
+    {
+      "key": "trial_free_heal",
+      "name": "试验·无偿回复",
+      "timing": "active",
+      "cost": [],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "ops": [
+        {
+          "op": "gain_hp",
+          "amount": "1"
+        }
+      ],
+      "text": "目标回复1点生命（无任何代价，供法术循环演示）。"
     }
   ]
 }

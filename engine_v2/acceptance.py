@@ -869,6 +869,8 @@ def demo_battle_end_window(game: Game) -> Game:
 def demo_direct_death_output(game: Game) -> Game:
     section("验收三十一（任务清单B批3）：直接死亡+死亡产出20%归击杀者、自付代价死消散、离场不产")
     a1, b1, b2 = game.find("阿甲"), game.find("伯一"), game.find("伯二")
+    for key in ("heal_square",):
+        game.basic.grant_ability(a1, key, "acquired", who="世界", what="试验持有")
     game.begin_round()
     share = (game.basic.panel_cost(b1) + 4) // 5
     print(f"\n→ 伯一面板折算 {game.basic.panel_cost(b1)} → 20% 向上取整 = {share} 点")
@@ -1197,6 +1199,102 @@ def demo_offsets_pact_forget() -> None:
     print("→ 跨战场（角色复用）仍拒绝：失忆持续到本次轮回结束")
 
 
+def demo_spells() -> None:
+    section("验收四十（任务清单B批6）：法术系统——定义／主动施放逐步推进＋敌方空档／中断保留／触发循环／安全阀")
+    # ---- 主动施放：逐步推进＋敌方空档＋中断保留 ------------------------------
+    game = build()
+    install_triggers(game)
+    a1, b1 = game.find("阿甲"), game.find("伯一")
+    game.basic.grant_ability(a1, "heal_square", "acquired", who="世界", what="试验持有")
+    game.begin_round()
+    try:
+        game.define_spell(a1, "试法·双响", [{"ability": "random_volley", "x": "1"}])
+    except ValueError as e:
+        print(f"\n→ 未持有所需道纹 → 拒绝定义：{e}")
+    game.define_spell(b1, "试法·双响", [
+        {"ability": "dmg_square", "x": "1", "target": "caster_enemy"},
+        {"ability": "heal_square", "x": "1", "target": "caster"},
+    ])
+    print(f"→ 伯一定义【试法·双响】：定义流程固定花 1 出手（{b1.actions}）")
+    assert b1.actions == 0
+    game.basic.gain_action(b1, 2, what="演示补出手")
+    game.basic.change_hp(b1, -6, who="世界", what="演示掉血")
+
+    def gap_reply(enemy):
+        if enemy.actions < 1:
+            return
+        game.use_ability(enemy, "dmg_square", 1, [b1])
+    game.cast_spell(b1, "试法·双响", gap=gap_reply)
+    print(f"\n→ 逐步推进：步骤1 伤害方阵（阿甲 -1）→ 敌方空档 阿甲 反击（伯一 -1）→ "
+          f"步骤2 回复方阵（伯一 +1）→ 空档 阿甲 无出手可支 → 跳过 → 结束")
+    print(f"   伯一 命 29→{b1.hp}、阿甲 命 {a1.hp}；出手：伯一 {b1.actions}、阿甲 {a1.actions}")
+    assert b1.hp == 29 and a1.hp == 39 and b1.actions == 0 and a1.actions == 0
+    # 中断：下一步发动不了就停，已结算保留、出手不退
+    game.basic.set_cell(a1, "mana", 1, who="世界", what="法力只剩1")
+    game.basic.change_hp(a1, -6, who="世界", what="演示掉血")
+    hp = a1.hp
+    game.basic.gain_action(a1, 1, what="演示补出手（定义流程用）")
+    game.define_spell(a1, "试法·断章", [
+        {"ability": "heal_square", "x": "1", "target": "caster"},
+        {"ability": "dmg_square", "x": "3", "target": "caster_enemy"},
+    ])
+    game.basic.gain_action(a1, 2, what="演示补出手")
+    game.cast_spell(a1, "试法·断章")
+    print(f"→ 阿甲施【试法·断章】：步骤1 回复成功（命 {hp}→{a1.hp}），"
+          f"步骤2 付不起 9 法力 → 中断：已结算保留，两步的出手已花不退（{a1.actions}）")
+    assert a1.hp == hp + 1 and a1.actions == 0
+
+    # ---- 事件型＋循环：时机出现自动发动一次（不耗出手）；X=0 即停 -------------
+    game = build()
+    install_triggers(game)
+    b1 = game.find("伯一")
+    game.begin_round()
+    game.basic.change_hp(b1, -10, who="世界", what="演示掉血")
+    game.define_spell(b1, "试法·回环", [
+        {"ability": "heal_square", "x": "X - count", "target": "caster"},
+    ], trigger={"event": "heal"}, x=2)
+    print(f"\n→ 伯一定义【试法·回环】（触发时机=收到回复；X=2，每轮 X−count）")
+    actions_before = b1.actions
+    act(game, game.find("伯三"), "heal_square", 1, [b1])
+    print(f"→ 触发链：伯三 回复1 → 法术自动回4 → 再触发 → 回1 → 再触发 X=0 即停"
+          f"（命 25→{b1.hp}，+6；伯一出手 {b1.actions} 未动＝自动发动不耗出手）")
+    assert b1.hp == 25 + 1 + 4 + 1 and b1.actions == actions_before
+
+    # ---- 无限循环合法：安全阀只防程序卡死——保留已结算并停，不报错不回滚 ------
+    game = build()
+    install_triggers(game)
+    b2 = game.find("伯二")
+    game.basic.grant_ability(b2, "trial_free_heal", "acquired",
+                             who="世界", what="试验持有")
+    game.begin_round()
+    game.basic.change_hp(b2, -25, who="世界", what="演示掉血")
+    game.define_spell(b2, "试法·空转", [
+        {"ability": "trial_free_heal", "x": "1", "target": "caster"},
+    ], trigger={"event": "heal"})
+    act(game, game.find("伯三"), "heal_square", 1, [b2])
+    print(f"\n→ 无限循环合法（无偿回复不耗任何资源）：深度安全阀在第 20 层停——"
+          f"命 5→{b2.hp}（+1 触发段 +20 循环段，有界、无异常、不回滚）")
+    assert b2.hp == 5 + 21 and any("深度安全阀" in line for line in game.log)
+
+    # ---- 战终：本场定义清除，跨战定义保留 ------------------------------------
+    game = build()
+    install_triggers(game)
+    a1, b1 = game.find("阿甲"), game.find("伯一")
+    for key in ("heal_square", "trial_free_heal"):
+        game.basic.grant_ability(a1, key, "acquired", who="世界", what="试验持有")
+    game.begin_round()
+    game.define_spell(b1, "试法·双响", [{"ability": "dmg_square", "x": "1",
+                                         "target": "caster_enemy"}])
+    game.define_spell(a1, "试法·恒常", [{"ability": "trial_free_heal", "x": "1",
+                                         "target": "caster"}], lifecycle="permanent")
+    for victim in (game.find("伯三"), game.find("伯二")):
+        game.die(victim, killer_uid=a1.uid, reason="直接死亡（收尾）")
+    game.die(b1, killer_uid=a1.uid, reason="直接死亡（收尾）")
+    assert not b1.spells and [b["name"] for b in a1.spells] == ["试法·恒常"]
+    print(f"\n→ 战终：本场定义全部清除（伯一 法术归零），"
+          f"阿甲的跨战定义保留 {[b['name'] for b in a1.spells]}")
+
+
 def demo_rule_table() -> None:
     section("验收二十二（第三轮）：规则正文逐条对照（完整表见 engine_v2/对照表-规则正文.md）")
     path = Path(__file__).resolve().parent / "对照表-规则正文.md"
@@ -1328,6 +1426,7 @@ def main() -> None:
     demo_aura_and_heal_react(build())
     demo_battles_cooldown_depletion()
     demo_offsets_pact_forget()
+    demo_spells()
 
     section("附：第一场（3 对 3）的账本尾 10 笔（每笔都记改前的值）")
     for change in game.ledger.changes[-10:]:
