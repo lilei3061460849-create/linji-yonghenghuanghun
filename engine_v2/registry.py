@@ -40,7 +40,7 @@ EVENTS = frozenset(
         # 结算单
         "sheet.open", "cost.before", "sheet.before", "effect.before", "effect.after", "sheet.after",
         # 回合与行动
-        "round.begin", "round.end", "turn.begin", "turn.end", "enemy.turn.end",
+        "round.increase", "round.begin", "round.end", "turn.begin", "turn.end", "enemy.turn.end",
         # 在场与生死
         "enter", "leave", "zero", "hp.zero",
         # 持续层

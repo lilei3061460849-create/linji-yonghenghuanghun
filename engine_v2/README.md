@@ -63,7 +63,7 @@
 | 批次 | 事件点 |
 | --- | --- |
 | 结算单上的六处 | `sheet.open`（开单后）／`cost.before`／`sheet.before`（代价付完、执行前）／`effect.before`／`effect.after`／`sheet.after` |
-| 不是道纹引起的十一处 | `round.begin` 回始／`round.end` 回终／`turn.begin` 行动开始／`turn.end` 行动完毕／`enemy.turn.end` 敌回终／`zero` 归零（生命或血限刚变 0 那一刻）／`hp.zero` 命零（回始判死时）／`enter` 进场／`leave` 离场／`status.gain` 状态获得／`status.expire` 状态到期 |
+| 不是道纹引起的十二处 | `round.increase` 回增（回合数+1，2026-12-30 批1）／`round.begin` 回始／`round.end` 回终／`turn.begin` 行动开始／`turn.end` 行动完毕／`enemy.turn.end` 敌回终／`zero` 归零（生命或血限刚变 0 那一刻）／`hp.zero` 命零（回始判死时）／`enter` 进场／`leave` 离场／`status.gain` 状态获得／`status.expire` 状态到期 |
 
   “敌回终”＝**敌对的单个角色**行动完毕；本小样把“敌对”实现为**阵营不同**（`Game.is_enemy`，阵营写在角色格子里，引擎不认具体阵营名），已列入第八节待裁定。
 - 插手动作：`absorb`（吃掉一部分，可记到状态的数值格）、`split_effect` / `split_cost`（拆成几份，各自向上取整）、
@@ -206,3 +206,15 @@
    代价类（`relic` / `action`）在数据里排除，不参与均摊。要不要连插手代价一起摊，请裁定。
 4. 先天遗物“固定【偏执】”已写进正文，但小样没有性格系统（对照表 79 记“部分实现”）；
    “变形换下的那件保留、到期换回、不算丢弃”已做。
+
+## 九、任务清单 B 批1：回合收尾（2026-12-30）
+
+| 项 | 落地 | 验收 |
+| --- | --- | --- |
+| ① 回增事件点 | `begin_round` 回合数+1 后先开 `round.increase` 事件单，再判命零／回始（对照表 #35） | 验收二十四：试验·回增涌动（只写数据）在回增时回复 |
+| 中途进场排本回合队尾 | `admit(char)`：真正入册＋排队尾＋补发本回合出手＋进场事件（对照表 #37）；回始前进场的等回始排队 | 验收二十五：后进者队尾拿到自己的回合 |
+| 【跳过】动作 | `skip_turn(actor)`：不消耗出手的行动完毕，剩余出手保留累积、持续照减（对照表 #38） | 验收二十六 |
+| 无有效操作强制跳过 | `force_skip_if_stuck(actor)`：`has_valid_action` 为假 → 引擎强制跳过（对照表 #72） | 验收二十六 |
+
+新增数据：`data/samples/trial_triggers.json` 的试验·回增涌动（round.increase 监听，只写数据零改引擎）。
+新增测试：`tests/test_engine_v2_round_close.py`（7 项）。

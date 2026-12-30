@@ -629,6 +629,86 @@ def demo_rewind_queue() -> None:
     print("→ 队列里每个人都拿到了自己的回合" + ("，包括刚被倒回复活的阿丙" if a3 in game.order else ""))
 
 
+
+# ---------------------------------------------------------------- 任务清单B 批1
+def demo_round_increase(game: Game) -> Game:
+    section("验收二十四（任务清单B批1）：回增事件点（回合数+1，数据可挂 round.increase 监听）")
+    install_triggers(game)
+    a1 = game.find("阿甲")
+    game.basic.grant_ability(a1, "trial_roundup_heal", "acquired", who="世界", what="试验能力")
+    game.begin_round()
+    act(game, a1, "trial_roundup_heal", 2, [a1])
+    game.basic.change_hp(a1, -8, who="世界", what="演示前先掉血")
+    hp = a1.hp
+    game.end_round()
+    hp = a1.hp
+    game.begin_round()                               # 回增：先开 round.increase 单，再判命零/回始
+    print(f"\n→ 回增（第{game.round_no}回合）：阿甲 {hp}→{a1.hp}（回增涌动回复2）")
+    assert a1.hp == hp + 2
+    return game
+
+
+def demo_midround_admit(game: Game) -> Game:
+    section("验收二十五（任务清单B批1）：中途进场排本回合队尾，拿得到自己的回合")
+    game = build()
+    late = Character("late1", "后进者", race_key="race_microlight", faction_key="A",
+                     mana_limit=10, blood_limit=28, hp=28, mana=10)
+    # 开局不在场：不入 game.characters，回合中途再 admit 进来
+    game.begin_round()
+    queue_before = [c.name for c in game.order]
+    print(f"→ 回始队列：{' → '.join(queue_before)}（后进者不在列）")
+    assert late not in game.order
+    # 回合中途进场（进场后按数据学会伤害类道纹——与开局同一口径）
+    game.admit(late)
+    game.basic.grant_ability(late, "dmg_square", "acquired",
+                             who="世界", what="进场后学会伤害类道纹")
+    print(f"→ 后进者中途进场：队列变为 {' → '.join(c.name for c in game.order)}")
+    assert game.order[-1] is late
+    assert late.actions >= 1
+    # 前面的人行动完，队尾的后进者拿到自己的回合
+    for char in list(game.order):
+        if char is late:
+            game.open_turn(late)
+            sheet = game.use_ability(late, "dmg_square", 1, [game.find("伯一")])
+            print(f"→ 轮到队尾的后进者：X=1 有效={sheet.valid}，伯一 命 {game.find('伯一').hp}")
+            assert sheet.valid
+            game.close_turn(late)
+        else:
+            game.open_turn(char)
+            game.close_turn(char)
+    print("→ 队尾的后进者拿到了本回合的回合（中途进场不落空）")
+    return game
+
+
+def demo_skip_and_force(game: Game) -> Game:
+    section("验收二十六（任务清单B批1）：【跳过】动作＋无有效操作自动强制跳过")
+    game = build()
+    poor = game.find("阿丙")
+    game.begin_round()
+    # 出手累积演示：先攒出手再跳过，跳过不消耗、保留累积
+    game.basic.gain_action(poor, 2, what="演示攒出手")
+    held = poor.actions
+    game.open_turn(poor)
+    game.skip_turn(poor)
+    print(f"\n→ 跳过：出手 {held}→{poor.actions}（不消耗、保留累积），行动完毕触发已走")
+    assert poor.actions == held
+    # 强制跳过：法力 0、全部道纹停用 → 没有任何有效操作
+    poor2 = game.find("阿乙")
+    game.basic.set_cell(poor2, "mana", 0, who="世界", what="演示清空法力")
+    for instance in list(poor2.abilities):
+        game.basic.set_ability_disabled(poor2, instance, True, who="世界", what="演示停用全部道纹")
+    game.open_turn(poor2)
+    forced = game.force_skip_if_stuck(poor2)
+    print(f"→ 强制跳过：有效操作一个都没有 → {forced}（正文：回合·有效操作）")
+    assert forced
+    # 对照：有有效操作的人不会被强制跳过
+    rich = game.find("伯一")
+    game.open_turn(rich)
+    assert not game.force_skip_if_stuck(rich)
+    print("→ 伯一有有效操作：不会被强制跳过（对照）")
+    game.close_turn(rich)
+    return game
+
 def demo_rule_table() -> None:
     section("验收二十二（第三轮）：规则正文逐条对照（完整表见 engine_v2/对照表-规则正文.md）")
     path = Path(__file__).resolve().parent / "对照表-规则正文.md"
@@ -720,6 +800,15 @@ def main() -> None:
     print("# 封冻收尾（2026-12-29）：裁定写进正文 + 倒回后归零者回到队列")
     print("#" * 78)
     demo_rewind_queue()
+
+    # ---------------- 任务清单B 批1：回合收尾 ----------------
+    print()
+    print("#" * 78)
+    print("# 任务清单B 批1（2026-12-30）：回增事件点 / 中途进场队尾 / 跳过与强制跳过")
+    print("#" * 78)
+    demo_round_increase(build())
+    demo_midround_admit(build())
+    demo_skip_and_force(build())
 
     section("附：第一场（3 对 3）的账本尾 10 笔（每笔都记改前的值）")
     for change in game.ledger.changes[-10:]:

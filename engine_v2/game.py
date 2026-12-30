@@ -64,10 +64,13 @@ class Game:
         self._event_depth = 0
         self._entered: list[str] = []
         self._zeroed: set[str] = set()
+        # 本回合中途进场的角色（uid，按进场顺序＝队尾顺序）
+        self._midround: list[str] = []
         # 回始那一刻的快照：倒回要按它把队列与几处内存标记一起退回去
         self._round_open = False
         self._zeroed_snapshot: set[str] = set()
         self._entered_snapshot: list[str] = []
+        self._midround_snapshot: list[str] = []
 
     # ---- 日志与编号 ----------------------------------------------------
     def emit(self, text: str) -> None:
@@ -151,6 +154,9 @@ class Game:
         self._round_open = True
         self._zeroed_snapshot = set(self._zeroed)
         self._entered_snapshot = list(self._entered)
+        self._midround_snapshot = list(self._midround)
+        # ① 回增：回合数 +1（数据里可挂 round.increase 监听；对照表 #35）
+        self.open_event("round.increase", label=f"第{self.round_no}回合 回增（回合数+1）")
         self.judge_deaths()                     # 回始：先判命零，再结算回始效果
         self.order = self.compute_order(first_round=self.round_no == 1)
         self.emit(
@@ -174,6 +180,50 @@ class Game:
         """回终：开一张事件单，让数据里挂在回终的触发先算，再进下一回合。"""
         self.emit(f"【第{self.round_no}回合·回终】")
         self.open_event("round.end", label=f"第{self.round_no}回合 回终")
+
+    def admit(self, char: Character) -> None:
+        """中途进场：排本回合队尾（对照表 #37），进场事件照开，补发本回合出手。
+
+        回合还没开（回始前）时不排：等下一回始由 compute_order 自然入列。
+        出手按回始同款补发 1 次（进队尾就要轮得到；实现口径，验收剧本里演示）。
+        """
+        if char.is_dead:
+            raise ValueError("已死亡的角色不能再进场")
+        if char not in self.characters:
+            self.characters.append(char)             # 中途进场：先真正入册
+        if not self._round_open:
+            self.emit(f"【进场】{char.name} 在回始前进场，待本回合回始排队")
+            return
+        if char in self.order:
+            return
+        self.order.append(char)
+        if char.uid not in self._entered:
+            self._entered.append(char.uid)
+            self.open_event("enter", subject=char, label=f"{char.name} 进场")
+        if char.uid not in self._midround:
+            self._midround.append(char.uid)
+        self.basic.gain_action(char, 1, what="中途进场补发本回合出手")
+        self.emit(
+            f"【中途进场】{char.name} 排本回合队尾（第 {len(self.order)} 位）"
+        )
+
+    def skip_turn(self, actor: Character) -> None:
+        """【跳过】：不消耗出手，直接行动完毕（对照表 #38；剩余出手保留累积）。"""
+        self.emit(
+            f"【{actor.name}·跳过】不消耗出手，直接行动完毕"
+            f"（剩余出手 {actor.actions} 保留累积）"
+        )
+        self.close_turn(actor)
+
+    def force_skip_if_stuck(self, actor: Character) -> bool:
+        """有效操作一个都没有 → 强制跳过（对照表 #72：回合·有效操作）。"""
+        if self.has_valid_action(actor):
+            return False
+        self.emit(
+            f"【强制跳过】{actor.name} 没有任何占出手且现在做得了的行动"
+        )
+        self.skip_turn(actor)
+        return True
 
     def open_turn(self, actor: Character) -> None:
         self.turn_owner = actor
@@ -818,6 +868,7 @@ class Game:
         )
         self._zeroed = set(self._zeroed_snapshot)
         self._entered = list(self._entered_snapshot)
+        self._midround = list(self._midround_snapshot)
         self.turn_owner = None
         if self._round_open:
             self.order = self.compute_order(first_round=self.round_no == 1)
