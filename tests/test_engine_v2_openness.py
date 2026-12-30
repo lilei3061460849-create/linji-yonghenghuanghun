@@ -161,3 +161,65 @@ def test_role_slots_roll_back_and_mid_round_admit_counts_them():
     assert game.order[-2:] == [double, double] and double.actions == 3
     game.rewind_to_round_start()
     assert double.present and double.role_count == 1 and game.order.count(double) == double.actions == 1
+
+
+def test_loss_threshold_counts_paid_hp_cross_round_and_caps_overkill():
+    game, caster, holder, other = battlefield()
+    tick = install(game, holder, "trial_loss_counter")
+    hit = install(game, caster, "trial_loss_hit")
+    game.begin_round()
+    assert game.use_ability(caster, hit.key, 7, [other]).valid and other.hp == 23
+    assert game.use_ability(caster, hit.key, 7, [holder]).valid
+    assert (holder.hp, holder.points) == (23, 25)
+    game.end_round()
+    game.begin_round()
+    assert game.use_ability(holder, tick.key, 1, [holder]).valid
+    assert (holder.hp, holder.points) == (18, 26)
+    assert game.use_ability(caster, hit.key, 100, [holder]).valid
+    assert (holder.hp, holder.points, holder.alive) == (0, 28, True)
+    assert list(game.bus.hp_loss_totals.values()) == [30]
+    print("累计失血 (生命, 属性点)：(30, 25)→(23, 25)→(18, 26)→(0, 28)；"
+          "跨回合 7+5，余 2；名义伤害 100 实扣 18，再触发 2 次")
+
+
+def test_loss_counter_rewinds_damage_but_keeps_actual_life_cost():
+    game, caster, holder, _ = battlefield()
+    tick = install(game, holder, "trial_loss_counter")
+    hit = install(game, caster, "trial_loss_hit")
+    game.begin_round()
+    assert game.use_ability(caster, hit.key, 7, [holder]).valid
+    assert game.use_ability(holder, tick.key, 1, [holder]).valid
+    assert (holder.hp, holder.points) == (18, 26)
+    game.rewind_to_round_start()
+    assert (holder.hp, holder.points) == (25, 25)
+    assert list(game.bus.hp_loss_totals.values()) == [5]
+    assert game.use_ability(caster, hit.key, 5, [holder]).valid
+    assert (holder.hp, holder.points) == (20, 26)
+    print("失血倒回：(生命, 点, 累计) (18, 26, 12)→(25, 25, 5)；再失 5→(20, 26, 10)")
+
+
+def test_loss_listener_from_relic_consumes_per_crossing_and_ignores_blocked_damage():
+    game, caster, holder, _ = battlefield()
+    trial = next(row for row in SAMPLES["entries"] if row["key"] == "trial_loss_counter")
+    relic = game.registry.install_relic({"key": "trial_counter_relic", "name": "试验遗物·刻度", "durability": 2,
+                                       "listen": trial["listen"]})
+    actual = game.basic.grant_relic(holder, relic.key, relic.durability, **FIXTURE)
+    guards = Path(__file__).resolve().parents[1] / "engine_v2/data/samples/trial_abilities.json"
+    spec = game.registry.install_ability(next(row for row in json.loads(guards.read_text())["entries"]
+                                              if row["key"] == "trial_block"))
+    game.basic.grant_ability(holder, spec.key, "acquired", **FIXTURE)
+    hit = install(game, caster, "trial_loss_hit")
+    game.begin_round()
+    assert game.use_ability(holder, spec.key, 2, [holder]).valid
+    assert game.use_ability(caster, hit.key, 2, [holder]).valid
+    assert (holder.hp, actual.durability, game.bus.hp_loss_totals) == (30, 2, {})
+    assert game.use_ability(caster, hit.key, 22, [holder]).valid
+    assert (holder.hp, holder.points, actual.durability) == (8, 27, 0)
+
+
+@pytest.mark.parametrize("on,every", [("hp.loss", 0), ("hp.loss", True), ("hp.loss", "X"), ("turn.end", 5)])
+def test_invalid_loss_threshold_fails_to_load(on, every):
+    game, *_ = battlefield()
+    raw = {**SAMPLES["entries"][0], "listen": [{"on": on, "every": every, "do": []}]}
+    with pytest.raises(SpecError, match="every 只用于 hp.loss"):
+        game.registry.install_ability(raw)

@@ -186,6 +186,58 @@
           "amount": 1
         }
       ]
+    },
+    {
+      "key": "trial_loss_counter",
+      "name": "试验·刻度",
+      "text": "自身每实失 10 点生命，获得 1 属性点。发动时支付 5 生命。",
+      "timing": "active",
+      "target": {
+        "mode": "explicit",
+        "count": 1
+      },
+      "cost": [
+        {
+          "resource": "hp",
+          "expr": 5
+        }
+      ],
+      "ops": [],
+      "listen": [
+        {
+          "on": "hp.loss",
+          "every": 10,
+          "do": [
+            {
+              "action": "run_ops",
+              "ops": [
+                {
+                  "op": "add_resource",
+                  "target": "self",
+                  "resource": "points",
+                  "amount": 1
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "trial_loss_hit",
+      "name": "试验·冲量",
+      "text": "所选角色受到 X 点伤害。",
+      "timing": "active",
+      "target": {
+        "mode": "explicit",
+        "count": 1
+      },
+      "ops": [
+        {
+          "op": "lose_hp",
+          "amount": "X"
+        }
+      ]
     }
   ]
 }

@@ -183,8 +183,8 @@ class BasicActions:
         if resource == "hp":
             # 生命代价＝失去生命：走 change_hp，归零/命零语义照走；
             # 来源不记＝死于自己支付的代价，无击杀者（产出消散）。
-            return self.change_hp(char, -amount, who=who,
-                                  what=what or f"支付生命{amount}", restorable=False)
+            self.change_hp(char, -amount, who=who, what=what or f"支付生命{amount}", restorable=False)
+            return
         return self._emit(
             who=who,
             what=what or f"支付{resource}{amount}",
@@ -228,8 +228,8 @@ class BasicActions:
 
     def change_hp(self, char: Character, delta: int, *, who: str, what: str,
                   restorable: bool = True, source_uid: str | None = None,
-                  check_events: bool = True, pre_zero: PanelSnapshot | None = None) -> None:
-        """改当前生命：封顶在上限、不低过 0；掉血先吃临时加值；到 0 就是归零。"""
+                  check_events: bool = True, pre_zero: PanelSnapshot | None = None) -> int:
+        """改当前生命并返回本笔实际差值，不把后续触发另改的生命算进来。"""
         before = char.hp
         if delta >= 0:
             after = before + delta
@@ -238,7 +238,7 @@ class BasicActions:
         else:
             after = max(0, before + delta)
         if before == after:
-            return None
+            return 0
         if before > 0 and after == 0 and pre_zero is None:
             pre_zero = PanelSnapshot.capture(char)
         self._emit(
@@ -259,8 +259,24 @@ class BasicActions:
         if before > 0 and after == 0:
             # 归零：此刻触发（命零要等到下回合开始再判）；击杀来源一并记下
             self.game.on_zeroed(char, "生命", killer_uid=source_uid, pre_zero=pre_zero, restorable=restorable)
+        loss = before - after
+        if loss > 0 and self.game.round_no and not self.game.battle_over and char.alive and char.present:
+            self.game.open_event("hp.loss", subject=char, actor=self.game.by_uid(source_uid),
+                                 label=f"{char.name} 实际失去生命{loss}",
+                                 extra={"actual": loss, "restorable": restorable})
         if check_events:
             self.game.special.recheck(char, "hp", source_uid=source_uid)
+        return after - before
+
+    def advance_loss_total(self, totals: dict[str, int], key: str, char: Character, amount: int, *,
+                           restorable: bool) -> tuple[int, int]:
+        before = totals.get(key, 0)
+        after = before + amount
+        # 只撤销被倒回的那笔失血；同一阈值账里的实付生命代价不退。
+        self._emit(who=char.name, what=key, target=char.name, field_name="hp.loss.total",
+                   before=before, after=after, mutate=lambda: totals.__setitem__(key, after),
+                   restore=lambda: totals.__setitem__(key, totals[key] - amount), restorable=restorable)
+        return before, after
 
     def hp_cap_exempt(self, char: Character) -> bool:
         """上限封顶的豁免：数据里给状态写 values 之外的 payload.exempt_cap。"""

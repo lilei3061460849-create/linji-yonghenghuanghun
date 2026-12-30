@@ -1595,7 +1595,7 @@ class Game:
         label = self._name(effect.source)
         if effect.kind == "damage":
             before = target.hp
-            self.basic.change_hp(
+            delta = self.basic.change_hp(
                 target, -effect.amount, who=who,
                 what=f"{label} 伤害{effect.amount}",
                 source_uid=effect.source_uid,
@@ -1606,7 +1606,7 @@ class Game:
             )
             # 吸血（正文：造成伤害后回复自身等量，按本次实际伤害，扣格挡后）
             if effect.payload.get("leech") and effect.source_uid:
-                actual = before - target.hp
+                actual = -delta
                 leecher = next((c for c in self.characters
                                 if c.uid == effect.source_uid and c.alive and c.present), None)
                 if leecher is not None and actual > 0:

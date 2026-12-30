@@ -39,6 +39,7 @@ class Listener:
     status: Status | None
     source: str
     relic: RelicInstance | None = None
+    every: int | None = None
 
 
 def ceil_share(total: int, parts: int) -> int:
@@ -51,6 +52,7 @@ def ceil_share(total: int, parts: int) -> int:
 class EventBus:
     def __init__(self, game: Any) -> None:
         self.game = game
+        self.hp_loss_totals: dict[str, int] = {}
 
     # ---- 收集 ----------------------------------------------------------
     DEAD_MAY_LISTEN = frozenset({"hp.zero", "leave"})
@@ -80,6 +82,7 @@ class EventBus:
                             do=tuple(spec.get("do", ())),
                             cost=tuple(spec.get("cost", ())),
                             choose=spec.get("choose"),
+                            every=spec.get("every"),
                             status=status,
                             source=status.kind,
                         )
@@ -99,6 +102,7 @@ class EventBus:
                             do=tuple(spec.get("do", ())),
                             cost=tuple(spec.get("cost", ())),
                             choose=spec.get("choose"),
+                            every=spec.get("every"),
                             status=None,
                             source=instance.key,
                         )
@@ -118,6 +122,7 @@ class EventBus:
                             do=tuple(spec.get("do", ())),
                             cost=tuple(spec.get("cost", ())),
                             choose=spec.get("choose"),
+                            every=spec.get("every"),
                             status=None,
                             source=relic.key,
                             relic=relic,
@@ -161,25 +166,43 @@ class EventBus:
                 if self._triggers(listener) and listener.lid in sheet.triggered:
                     continue
                 asked.add(mark)
-                choice = None
-                if listener.choose:
-                    options = self.game.choice_options(listener, sheet)
-                    if not options:
-                        continue
-                    if self.game.policy is None:
-                        continue
-                    choice = self.game.policy(listener.owner, sheet, options)
-                    if choice is None:
-                        continue
-                    if tuple(choice) not in options:
-                        raise ValueError(
-                            f"{listener.owner.name} 选的边不在候选里：{choice}"
-                        )
-                if self._apply(listener, sheet, ctx, choice):
-                    progressed = True
+                count = self._hp_loss_crossings(listener, ctx) if listener.every is not None else 1
+                for _ in range(count):
+                    if not sheet.valid:
+                        return
+                    if listener.relic is not None and not self.game.relic_passive(listener.owner, listener.relic):
+                        break
+                    if self._attempt(listener, sheet, ctx):
+                        progressed = True
             if not progressed:
                 return
         raise RuntimeError("插手次数超过上限：检查数据里的 listen 是否互相触发")
+
+    def _hp_loss_crossings(self, listener: Listener, ctx: dict[str, Any]) -> int:
+        amount = ctx.get("actual", 0)
+        every = listener.every
+        if every is None or ctx.get("subject") is not listener.owner or amount <= 0:
+            return 0
+        before, after = self.game.basic.advance_loss_total(
+            self.hp_loss_totals, listener.lid, listener.owner, amount, restorable=ctx.get("restorable", True),
+        )
+        count = after // every - before // every
+        self.game.emit(f"  累计失血（{listener.source}·{listener.owner.name}）：{before}→{after}，"
+                       f"每 {every} 点 1 次，本笔 {count} 次（余 {after % every}）")
+        return count
+
+    def _attempt(self, listener: Listener, sheet: Sheet, ctx: dict[str, Any]) -> bool:
+        choice = None
+        if listener.choose:
+            options = self.game.choice_options(listener, sheet)
+            if not options or self.game.policy is None:
+                return False
+            choice = self.game.policy(listener.owner, sheet, options)
+            if choice is None:
+                return False
+            if tuple(choice) not in options:
+                raise ValueError(f"{listener.owner.name} 选的边不在候选里：{choice}")
+        return self._apply(listener, sheet, ctx, choice)
 
     # ---- 条件 ----------------------------------------------------------
     @staticmethod

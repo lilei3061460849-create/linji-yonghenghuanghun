@@ -64,7 +64,7 @@ EVENTS = frozenset(
         # 回合与行动
         "round.increase", "round.begin", "round.end", "turn.begin", "turn.end", "enemy.turn.end",
         # 在场与生死
-        "enter", "leave", "zero", "hp.zero",
+        "enter", "leave", "zero", "hp.zero", "hp.loss",
         # 持续层
         "status.gain", "status.expire", "status.threshold",
         # 回复（血限同步不算回复，不会触发这个事件）
@@ -324,6 +324,8 @@ class Registry:
         for item in list(listen or ()):
             if item.get("on") not in EVENTS:
                 raise SpecError(f"{where} 听了没有登记的事件：{item.get('on')}")
+            if "every" in item and (item["on"] != "hp.loss" or type(item["every"]) is not int or item["every"] < 1):
+                raise SpecError(f"{where} 的 every 只用于 hp.loss，须给出正整数失血阈值")
             when = item.get("when", {})
             for condition in when:
                 if condition not in CONDITIONS:
