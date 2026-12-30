@@ -4,6 +4,7 @@
 - 位置／状态／格子的值照账本还原；
 - 已经付过的代价不退（法力、生命、出手、耐久、冷却、属性点）——这些条目记成
   `restorable=False`；
+- 声明与单项判定按账本撤销；经裁定确认、机制明确可复用的先例不随战场倒回。
 - 随机结果重掷：检查点之后的随机抽取记录作废，重新抽取。
 """
 from __future__ import annotations
@@ -87,7 +88,7 @@ class Ledger:
         return (len(self.changes), len(self.draws))
 
     def rewind(self, checkpoint: tuple[int, int]) -> dict[str, Any]:
-        """照账本还原到检查点。代价条目保留，随机记录作废。"""
+        """照账本还原到检查点。不可倒回的条目保留，随机记录作废。"""
         change_count, draw_count = checkpoint
         undone: list[Change] = []
         kept: list[Change] = []
@@ -98,7 +99,7 @@ class Ledger:
             else:
                 kept.append(change)
         del self.changes[change_count:]
-        # 保留的代价条目仍留在账本里（作为“已付不退”的事实），重新挂回去。
+        # 已付代价等不可倒回的记录仍留在账本里。
         for change in sorted(kept, key=lambda c: c.seq):
             self.changes.append(change)
         voided = len(self.draws) - draw_count

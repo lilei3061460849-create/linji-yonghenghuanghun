@@ -128,6 +128,7 @@ class EventBus:
     def fire(self, event: str, sheet: Sheet, ctx: dict[str, Any] | None = None) -> None:
         ctx = dict(ctx or {})
         ctx["event"] = event
+        self.game.declarations.on_event(event, sheet, ctx)
         asked: set[tuple[str, Any, Any]] = set()
         for _ in range(MAX_FIRINGS):
             progressed = False
@@ -209,6 +210,11 @@ class EventBus:
         effect = ctx.get("effect")
         item = ctx.get("item")
         actor = ctx.get("actor") or sheet.actor
+        declaration = ctx.get("declaration")
+        if "declaration_key" in when and (declaration is None or declaration.spec.key != when["declaration_key"]):
+            return False
+        if "declaration_verdict" in when and (declaration is None or declaration.verdict is not when["declaration_verdict"]):
+            return False
         if "effect_kind" in when:
             kinds = when["effect_kind"]
             kinds = [kinds] if isinstance(kinds, str) else list(kinds)

@@ -71,7 +71,9 @@ def test_personalities_filter_all_activation_paths_and_charge_only_finite_durabi
     game.basic.change_hp(a, -10, **SOURCE)
     game.begin_round()
     assert game.has_valid_action(a) is active
+    before_actions = a.actions
     assert game.use_relic(a, item).valid is active
+    assert before_actions - a.actions == int(active)  # 现行正文「主动使用不受影响」
     game.end_round()
     assert a.hp == 30 + int(active) + 2 * int(passive)
     assert item.durability == {'mad': 2, 'fearful': 3, 'obsessed': None}[form]

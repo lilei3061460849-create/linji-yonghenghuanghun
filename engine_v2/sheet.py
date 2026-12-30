@@ -6,10 +6,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from engine_v2.model import Character, RelicInstance
 from engine_v2.registry import AbilitySpec
+
+if TYPE_CHECKING:
+    from engine_v2.declarations import DeclarationInput
 
 PHASES = ("开单", "付代价", "插手", "执行", "记账", "触发")
 
@@ -72,6 +75,8 @@ class Sheet:
     interferences: list[dict[str, Any]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     random_pools: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    declaration_inputs: tuple[DeclarationInput, ...] = ()
+    declaration_source: str = ""
     forbid_reason: str | None = None
     valid: bool = True
 

@@ -617,6 +617,20 @@ class BasicActions:
         )
         return ref
 
+    def record_ruling(self, records: dict, key: Any, value: Any, *, who: str, what: str, field: str,
+                      restorable: bool = True) -> None:
+        exists = key in records
+        before = records.get(key)
+
+        def restore() -> None:
+            if exists:
+                records[key] = before
+            else:
+                records.pop(key, None)
+
+        self._emit(who=who, what=what, target=str(key), field_name=field, before=before, after=value,
+                   restorable=restorable, mutate=lambda: records.__setitem__(key, value), restore=restore)
+
     # ---- 属性点池（正文「属性」） ----------------------------------------
     def exchange_points(self, char: Character, kind: str, units: int, *,
                         who: str, what: str = "属性点兑换面板") -> None:

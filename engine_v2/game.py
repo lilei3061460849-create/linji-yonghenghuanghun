@@ -18,11 +18,12 @@ from typing import Any, Callable, Iterable
 from engine_v2 import effects as op_runner
 from engine_v2.arithmetic import ceil_div, ceil_sqrt
 from engine_v2.basic import BLOOD_PER_POINT, POINTS_PER_MANA, BasicActions
+from engine_v2.declarations import Declaration, DeclarationFlow, ruling_boundary
 from engine_v2.special_events import SpecialEvents
 from engine_v2.events import EventBus, ceil_share
 from engine_v2.ledger import Ledger
 from engine_v2.model import Character, RelicInstance, Status
-from engine_v2.registry import EVENTS, AbilitySpec, Registry, eval_expr
+from engine_v2.registry import EVENTS, AbilitySpec, DeclarationSpec, Registry, eval_expr
 from engine_v2.relics import CONTROL_OPS, RelicRules
 from engine_v2.sheet import CostItem, Effect, Sheet
 
@@ -53,6 +54,7 @@ class Game:
         self.rng = random.Random(self.seed)
         self.ledger = Ledger()
         self.basic = BasicActions(self)
+        self.declarations = DeclarationFlow(self)
         self.relics = RelicRules(self)
         self.special = SpecialEvents(self)
         self._special_snapshot = self.special.checkpoint()
@@ -133,6 +135,7 @@ class Game:
         """敌对＝不同阵营（阵营写在角色的格子里，引擎不认具体阵营名）。"""
         return left.faction_key != right.faction_key
 
+    @ruling_boundary()
     def generate_monster(self, uid: str, name: str, *, faction_key: str, points: int) -> Character:
         """首次生成；以预算 P 初始化面板和出生异变。已生成的角色直接走进场。"""
         if type(points) is not int or points < POINTS_PER_MANA + 1:
@@ -150,6 +153,7 @@ class Game:
             self.basic.grant_relic(char, relic.key, relic.durability, who="世界", what="先天遗物")
         return char
 
+    @ruling_boundary()
     def resolve_redemption(self, option: str, *, recipient: Character,
                            name: str | None = None) -> Character | None:
         return self.special.resolve_redemption(option, recipient=recipient, name=name)
@@ -193,6 +197,7 @@ class Game:
         return self.order.index(char) if char in self.order else len(self.order)
 
     # ---- 回合 ----------------------------------------------------------
+    @ruling_boundary()
     def begin_round(self) -> None:
         if self.special.pending_redemption is not None:
             raise ValueError("须先结算救赎")
@@ -231,6 +236,7 @@ class Game:
                 self.open_event("enter", subject=char, label=f"{char.name} 进场")
         self.open_event("round.begin", label=f"第{self.round_no}回合 回始")
 
+    @ruling_boundary()
     def end_round(self, *, relic_recipient: Character | None = None) -> None:
         """先跑回终监听，再结算特殊事件；调用方可明确提供本场事件产物的持有者。"""
         if self.battle_over or not self.round_no or self.special.sculpture_round == self.round_no:
@@ -246,6 +252,7 @@ class Game:
 
     # ---- 法术 ------------------------------------------------------------
 
+    @ruling_boundary()
     def define_spell(self, char: Character, name: str, steps: list[dict[str, Any]], *,
                      trigger: dict[str, Any] | None = None, x: int = 0,
                      lifecycle: str = "battle", who: str | None = None,
@@ -281,6 +288,7 @@ class Game:
                                  + ("（登记触发时机）" if trigger else "（主动施放）"))
         return binding
 
+    @ruling_boundary()
     def cast_spell(self, char: Character, name: str, *, x: int = 0,
                    gap: Callable[[Character], Any] | None = None) -> None:
         """主动施放：每个实际效果步骤开始前各支付 1 次主动出手，步骤间留敌方空档。"""
@@ -390,6 +398,7 @@ class Game:
             finally:
                 self._spell_depth -= 1
 
+    @ruling_boundary()
     def start_battle(self) -> None:
         """战始（跨战概念）：法力一场一池——按法限给满，再结算枯竭登记。
 
@@ -430,6 +439,7 @@ class Game:
                             what=f"冷却{value}：发动后再打完 {value} 场才能再用")
         self.emit(f"  冷却：【{spec.name}】进入冷却 {value} 场")
 
+    @ruling_boundary()
     def admit(self, char: Character) -> None:
         """中途进场：排本回合队尾（对照表 #37），进场事件照开，补发本回合出手。
 
@@ -458,6 +468,7 @@ class Game:
             f"【中途进场】{char.name} 排本回合队尾（第 {len(self.order)} 位）"
         )
 
+    @ruling_boundary()
     def skip_turn(self, actor: Character) -> None:
         """【跳过】：不消耗出手，直接行动完毕（对照表 #38；剩余出手保留累积）。"""
         self.emit(
@@ -466,6 +477,7 @@ class Game:
         )
         self.close_turn(actor)
 
+    @ruling_boundary()
     def force_skip_if_stuck(self, actor: Character) -> bool:
         """有效操作一个都没有 → 强制跳过（对照表 #72：回合·有效操作）。"""
         if self.has_valid_action(actor):
@@ -476,11 +488,13 @@ class Game:
         self.skip_turn(actor)
         return True
 
+    @ruling_boundary()
     def open_turn(self, actor: Character) -> None:
         self.turn_owner = actor
         self.emit(f"【{actor.name}·行动】{actor.sheet_line()}")
         self.open_event("turn.begin", subject=actor, actor=actor, label=f"{actor.name} 行动开始")
 
+    @ruling_boundary()
     def close_turn(self, actor: Character) -> None:
         self.emit(f"【{actor.name}·行动完毕】触发行动完毕；随后该角色的“持续X”减 1（本回合一次）")
         self.open_event("turn.end", subject=actor, actor=actor, label=f"{actor.name} 行动完毕")
@@ -519,8 +533,8 @@ class Game:
         return alive
 
     def has_valid_action(self, actor: Character) -> bool:
-        if (self.battle_over or self.special.pending_redemption is not None or actor not in self.characters
-                or not actor.alive or not actor.present or actor.actions < 1):
+        if (self.battle_over or self.special.pending_redemption is not None or self.declarations.pending
+                or actor not in self.characters or not actor.alive or not actor.present or actor.actions < 1):
             return False
         for relic in actor.relics:
             if self.relic_active(actor, relic) and any(
@@ -681,6 +695,7 @@ class Game:
             out.append(listener)
         return out
 
+    @ruling_boundary()
     def open_event(
         self,
         event: str,
@@ -691,11 +706,13 @@ class Game:
         status: Status | None = None,
         ops: Any = (),
         extra: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
+        declarations: tuple[DeclarationSpec, ...] = (),
     ) -> Sheet | None:
         """开一张事件单（对外入口）：单子开完后，登记在该时机的法术可发动一次。"""
         sheet = self._open_event_once(
             event, subject=subject, actor=actor, label=label,
-            status=status, ops=ops, extra=extra,
+            status=status, ops=ops, extra=extra, params=params, declarations=declarations,
         )
         self._fire_spells(event, {"subject": subject, "actor": actor or subject,
                                   "status": status, **(extra or {})})
@@ -711,18 +728,22 @@ class Game:
         status: Status | None = None,
         ops: Any = (),
         extra: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
+        declarations: tuple[DeclarationSpec, ...] = (),
     ) -> Sheet | None:
         """开一张事件单：谁都没“用道纹”，但一样付代价、执行、记账。
 
-        没人听、也没有要跑的到期动作就不开单（省得日志全是空单）。
+        没有监听、要跑的动作或声明窗口，就不开空单。
         """
         if self._event_depth >= EVENT_MAX_DEPTH:
             raise RuntimeError(
                 f"事件套事件太深（{event}）：检查数据里的 listen 是否互相触发"
             )
-        probe: dict[str, Any] = {"subject": subject, "actor": actor or subject, "status": status,
-                                 **(extra or {})}
-        if not ops and not self.live_listeners(event, probe):
+        ctx: dict[str, Any] = {"subject": subject, "actor": actor or subject, "status": status,
+                               **(extra or {})}
+        if (not ops and not declarations
+                and not self.declarations.needs_event(event, ctx.get("subject") or ctx.get("actor"))
+                and not self.live_listeners(event, ctx)):
             return None
         sheet = Sheet(
             sid=self.next_sheet_id(),
@@ -734,11 +755,14 @@ class Game:
             event=event,
             label=label or event,
             subject=subject,
+            params=dict(params or {}),
+            declaration_source=f"event:{event}",
         )
+        if any(spec.on != event for spec in declarations):
+            raise ValueError("事件单的声明提交不在登记窗口")
+        self.declarations.prepare(sheet, declarations)
         self.sheets.append(sheet)
         self.emit(f"  事件单#{sheet.sid} 开单：{sheet.describe()}")
-        ctx: dict[str, Any] = {"subject": subject, "actor": actor or subject, "status": status,
-                               **(extra or {})}
         self._event_depth += 1
         try:
             self.bus.fire(event, sheet, ctx)
@@ -767,6 +791,15 @@ class Game:
         )
         return sheet
 
+    @ruling_boundary(resume=True)
+    def submit_declaration_rulings(self, verdicts: dict[str, bool]) -> tuple[Declaration, ...]:
+        """裁定端补交已到点的未知项；行动参数不能给声明定正误。"""
+        result = self.declarations._submit(verdicts)
+        if not self.declarations.pending:
+            self.check_battle_end()
+        return result
+
+    @ruling_boundary()
     def choose_from_pool(self, sheet: Sheet, key: str, choice: str) -> str:
         """显式提交一项，消费这份候选；后续授予由调用方执行。"""
         if (not sheet.valid or not any(item is sheet for item in self.sheets)
@@ -777,6 +810,7 @@ class Game:
         return choice
 
     # ---- 结算单 --------------------------------------------------------
+    @ruling_boundary()
     def use_ability(
         self,
         actor: Character,
@@ -807,21 +841,25 @@ class Game:
         )
         if not self._static_validate(sheet):
             return sheet
+        if not self._prepare_declarations(sheet, spec.declarations, f"ability:{spec.key}"):
+            return self._void(sheet)
         return self._resolve_sheet(sheet)
 
     def _relic_targets(self, actor: Character, mode: str) -> list[Character]:
         return [c for c in self.characters if self.special.effect_target_available(c)
                 and (mode != "self" or c is actor) and (mode != "enemy" or self.is_enemy(actor, c))]
 
+    @ruling_boundary()
     def use_relic(self, actor: Character, relic: RelicInstance, *, mode: str = "use",
-                  target: Character | None = None, hit_damages: list[int] | None = None) -> Sheet:
+                  target: Character | None = None, hit_damages: list[int] | None = None,
+                  params: dict[str, Any] | None = None) -> Sheet:
         """主动遗物也开单；参数和合法性在扣出手、耐久以前确认。"""
         spec = self.registry.relic(relic.key)
         choice = spec.active.get(mode)
         if choice is not None and choice.target == "self" and target is None:
             target = actor
         sheet = Sheet(self.next_sheet_id(), actor, None, 1, [target] if target is not None else [],
-                      kind="relic", label=relic.label or spec.name, relic=relic)
+                      kind="relic", label=relic.label or spec.name, relic=relic, params=dict(params or {}))
         self.sheets.append(sheet)
         if (self.battle_over or self.special.pending_redemption is not None
                 or actor not in self.characters or not actor.alive or not actor.present
@@ -830,6 +868,8 @@ class Game:
         elif choice is None or target not in self._relic_targets(actor, choice.target):
             sheet.forbid("遗物用法或目标不合法")
         if not sheet.valid:
+            return self._void(sheet)
+        if not self._prepare_declarations(sheet, choice.declarations, f"relic:{spec.key}:{mode}"):
             return self._void(sheet)
         for op in choice.ops:
             if "fixed_total" in op:
@@ -843,6 +883,15 @@ class Game:
         self.spawn_cost(sheet, payer=actor, resource="action", amount=1)
         self.spawn_cost(sheet, payer=actor, resource="relic", amount=1, relic=relic)
         return self._resolve_sheet(sheet, ops=choice.ops)
+
+    def _prepare_declarations(self, sheet: Sheet, specs: tuple[DeclarationSpec, ...], source: str) -> bool:
+        try:
+            self.declarations.prepare(sheet, specs)
+        except ValueError as exc:
+            sheet.forbid(str(exc))
+            return False
+        sheet.declaration_source = source
+        return True
 
     def _resolve_sheet(self, sheet: Sheet, *, ops=None) -> Sheet:
         actor = sheet.actor
@@ -1481,6 +1530,7 @@ class Game:
         self.emit(f"  触发：{char.name} 归零（{reason}）")
         self.open_event("zero", subject=char, label=f"{char.name} 归零（{reason}）")
 
+    @ruling_boundary()
     def judge_deaths(self) -> None:
         """命零判定：归零的角色到下回合开始仍为 0，才死亡（回始第一步）。"""
         zeroed = [c for c in self.characters if c.alive and c.is_zeroed]
@@ -1498,6 +1548,7 @@ class Game:
             self.check_battle_end()
 
     # ---- 生死：直接死亡 / 离场 / 产出 / 战终 ------------------------------
+    @ruling_boundary()
     def die(self, char: Character, *, killer_uid: str | None = None,
             reason: str = "直接死亡", cause: str | None = None,
             corpse_race: str | None = None) -> bool:
@@ -1526,6 +1577,7 @@ class Game:
         self.check_battle_end()
         return True
 
+    @ruling_boundary()
     def leave_battle(self, char: Character, *, reason: str = "主动离场",
                      cause: str | None = None, check_end: bool = True) -> bool:
         """离场：脱离战斗但没死，不产属性点（对照表 #64）。"""
@@ -1571,7 +1623,7 @@ class Game:
         """
         if self.battle_over:
             return True
-        if self.special.pending_redemption is not None:
+        if self.special.pending_redemption is not None or self.declarations.pending:
             return False
         factions = {c.faction_key for c in self.characters}
         standing: dict[str, list[Character]] = {f: [] for f in factions}
@@ -1597,6 +1649,7 @@ class Game:
         self.cleanup_battle_end()
         return True
 
+    @ruling_boundary()
     def cleanup_battle_end(self) -> None:
         """战终清理：清除持续效果（含持续∞；带撤销钩子的同步撤销）、法力复原、
         玩家侧假属性点归零（正文「属性·假属性点」：战终假池归零只对玩家侧）。"""
@@ -1632,6 +1685,7 @@ class Game:
         self.relics.battle_end()
 
     # ---- 结束一段持续 --------------------------------------------------
+    @ruling_boundary()
     def end_status(self, status: Status, *, reason: str = "到期") -> None:
         owner = next((c for c in self.characters if c.uid == status.owner_uid), None)
         if owner is None or status not in owner.statuses:
@@ -1681,6 +1735,7 @@ class Game:
         self.emit(f"  解除：{owner.name} 的 {status.label()}（{reason}）")
 
     # ---- 倒回（测试用动作） --------------------------------------------
+    @ruling_boundary(resume=True)
     def rewind_to_round_start(self) -> dict[str, Any]:
         """回到本回合开始：账本回滚 + 重新排队。
 
@@ -1693,7 +1748,7 @@ class Game:
         self._tie_orders = self._tie_snapshot.copy()
         self.emit(
             f"【倒回】照账本还原到第{self.round_no}回合开始：撤销 "
-            f"{len(result['undone'])} 笔改动，保留已付代价 {len(result['kept'])} 笔"
+            f"{len(result['undone'])} 笔改动，保留 {len(result['kept'])} 笔不可倒回记录"
             f"（法力、生命、出手、耐久不退），作废随机记录 {result['voided_draws']} 条"
             "——同样的动作再走一次会重掷。"
         )

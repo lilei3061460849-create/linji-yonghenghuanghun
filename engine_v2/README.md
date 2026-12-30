@@ -22,7 +22,8 @@
 | `ledger.py` | 账本：每笔改动记 `before`／`after`／`undo`，代价条目记 `restorable=False`（倒回不退）；随机抽取单独记一栏，倒回时作废重掷。 |
 | `basic.py` | 基本动作词表：改格子、付代价、出手、生命、状态、能力、遗物、组、随机。引擎里**只有**这些动词能改状态。 |
 | `sheet.py` | 结算单：`Effect`（要做的事，带 `source_uid` 记“谁造成的”）、`CostItem`（要付的代价）、事件单（`kind="event"`）。 |
-| `events.py` | **通用事件总线**：17 个事件点（结算单六处 ＋ 回合／行动／归零／命零／进出场／状态十一个），监听器按注册顺序（先来后到）依次插手，能改内容／改数值／拆分／拦截／禁止。 |
+| `events.py` | **通用事件总线**：结算单六处，以及回合、行动、状态、回复、生死、进出场和声明裁定事件。监听器能改单上的效果或代价。 |
+| `declarations.py` | 声明在指定窗口公开并入账；规则和适用先例由程序直接裁定，每项独立。仅未知项待裁定，拦下一次行动推进。 |
 | `effects.py` | 效果脚本：把数据里的 `ops` 逐条跑成基本动作；`resolve_amount` 支持 `{"ref": ...}` 取单据上的值。 |
 | `game.py` | 回合与结算流程：排队、开单、付代价、执行、记账、持续递减、倒回、插手选项；`open_event` 把“不是道纹引起的事”也开成结算单。**不含任何能力名或能力专用分支。** |
 | `registry.py` | 能力＝数据：时机、条件、代价、目标、动作、监听器。数据对不上仓库文档就报错。 |
@@ -37,7 +38,7 @@
 4. 平分除不尽时，**每一份各自向上取整**（波及 9 点两人＝5/5；共罪 3 法力两人＝2/2）。
 5. **不是道纹引起的事也开单**：回合节点、状态到期（含到期扣血）、命零、进出场、状态获得，
    都在 `game.open_event` 里开一张“事件结算单”，一样付代价、一样执行效果、一样记账。
-   没人听、也没有到期动作就不开单（省得日志全是空单）。
+   没有监听、要跑的动作或声明窗口，就不开空单。
 6. **归零不是死亡**（《规则正文》177／178）：当前生命或血限**变成 0 的那一瞬**叫归零，
    归零那一刻开 `zero` 事件单，归零者仍然活着——能行动、能被选、能被回复救回；
    到**下回合回始**仍为 0 才判命零（`Game.begin_round()` 的第一步 `judge_deaths()`，
@@ -63,7 +64,7 @@
 | 批次 | 事件点 |
 | --- | --- |
 | 结算单上的六处 | `sheet.open`（开单后）／`cost.before`／`sheet.before`（代价付完、执行前）／`effect.before`／`effect.after`／`sheet.after` |
-| 不是道纹引起的十二处 | `round.increase` 回增（回合数+1，2026-12-30 批1）／`round.begin` 回始／`round.end` 回终／`turn.begin` 行动开始／`turn.end` 行动完毕／`enemy.turn.end` 敌回终／`zero` 归零（生命或血限刚变 0 那一刻）／`hp.zero` 命零（回始判死时）／`enter` 进场／`leave` 离场／`status.gain` 状态获得／`status.expire` 状态到期 |
+| 独立事件单 | `round.increase` 回增／`round.begin` 回始／`round.end` 回终／`turn.begin` 行动开始／`turn.end` 行动完毕／`enemy.turn.end` 敌回终／`zero` 归零／`hp.zero` 命零／`enter` 进场／`leave` 离场／`status.gain` 状态获得／`status.expire` 状态到期／`status.threshold` 越过层数阈值／`heal` 回复／`declaration.judged` 单项声明裁定 |
 
   “敌回终”＝**敌对的单个角色**行动完毕；本小样把“敌对”实现为**阵营不同**（`Game.is_enemy`，阵营写在角色格子里，引擎不认具体阵营名），已列入第八节待裁定。
 - 插手动作：`absorb`（吃掉一部分，可记到状态的数值格）、`split_effect` / `split_cost`（拆成几份，各自向上取整）、
@@ -298,3 +299,13 @@
 - 残韵另授的满页选择使用 `params.choices.resonance_overflow[持有者 uid]`：`{"action":"decline"}` 或 `{"action":"replace","ability":"后天道纹键"}`。自用的空页条件在选边时校验。
 - `Game.relics` 管持有栏：`discard(holder, instance)` / `pick_up(holder, instance)`；入栏、定型、移出与性格记忆都走账本。试验战场的落地池为 `game.relics.ground`。
 - 遗物控制在 `use_ability` 单上提交 `params.choices.relics[目标 uid] = [实例 pickup_seq, …]`；明灭、豪夺在扣费前走统一守卫，遗物封印动词有数据试验，沿用持续到期入口。默认先天件用 `innate_race_relic`（种族）或 `innate_relic`（个体专属）登记。
+
+### 声明 (#11)
+
+- 道纹与主动遗物的 `declarations` 规格给出 `key`、数量 `count`、公开时点 `on` 与判定时点 `judge`。其中 `sheet.before` 是实际付完代价后的窗口。事件单也能承载声明：机制先用 `Registry.declaration_specs(..., event=...)` 登记规格，由 `open_event(..., declarations=..., params=...)` 在该事件公开。绑了 `judge_owner` 的声明只等作出者对应的事件。同单时点只匹配原单。
+- 行动仅交 `params.choices.declarations[规格键] = [文本, …]`。数量按实际 X 检查，缺项、空文、数量不符在扣费前拒绝；程序到了指定窗口才公开，每条各有不可改的文本和编号。
+- 到判定时点，先按规格的 `confirmed` 正误表，再按机制明确允许复用的精确先例。`reuse: true` 仅用于来源、作出者、目标、判定事件主角、项次、实际 X 和文本均相同时能复用的规则。不查面板去证明声明文字，也不把近似检索当作裁定。
+- 只有规则和先例都没有时，`game.declarations.pending` 才出现待判项；该项不算错、不触发正误效果。同批已能判的项照常结算，下一次顶层战斗推进受 `DeclarationPending` 拦截。裁定端用 `game.submit_declaration_rulings({编号: true/false})` 提交（Python 中用 `True/False`），可分次；拒绝抢判、重判和无效编号。已裁定项各发一次 `declaration.judged`，可按 `declaration_key`、`declaration_verdict` 监听。行动参数不能提交正误。
+- 倒回撤销本回合的公开、候判、判定与可还原效果，不退已付代价，旧编号不复用。之前确认的精确可复用先例保留在本局；倒回重打时仍由程序裁定。未发生指定判定时点的项不会变成错误。
+
+验收四十四读取 `data/samples/declarations.json`，专项见 `tests/test_engine_v2_declarations.py`。本节交付通用入口和数据试件，未搬旧引擎的裁定库、UI、正式条目及其改判例外。

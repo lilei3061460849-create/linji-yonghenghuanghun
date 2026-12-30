@@ -79,6 +79,7 @@ class RelicRules:
         return self._enter(holder, RelicInstance(key, durability, label=label), None, who=who, what=what)
 
     def discard(self, holder: Character, relic: RelicInstance) -> bool:
+        self.game.declarations.require_clear()
         if (not self.can_control(holder, holder, relic) or relic.personality == "paranoid"
                 or "undroppable" in self._spec(relic).traits):
             return False
@@ -87,6 +88,7 @@ class RelicRules:
         return True
 
     def pick_up(self, holder: Character, relic: RelicInstance) -> bool:
+        self.game.declarations.require_clear()
         if (relic not in self.ground or (relic.bound_uid is not None and relic.bound_uid != holder.uid)
                 or not self.can_acquire(holder, innate=self._spec(relic).innate)):
             return False

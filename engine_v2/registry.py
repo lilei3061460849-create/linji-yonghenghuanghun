@@ -58,9 +58,11 @@ EVENTS = frozenset(
         # 持续层
         "status.gain", "status.expire", "status.threshold",
         # 回复（血限同步不算回复，不会触发这个事件）
-        "heal",
+        "heal", "declaration.judged",
     }
 )
+DECLARATION_PHASES = frozenset({"sheet.open", "sheet.before", "sheet.after"})
+SHEET_PHASES = ("sheet.open", "cost.before", "sheet.before", "effect.before", "effect.after", "sheet.after")
 # 监听器能对结算单做的动作。
 LISTENER_ACTIONS = frozenset(
     {
@@ -93,6 +95,8 @@ CONDITIONS = frozenset(
         "actor_is_enemy",
         "actor_is_not_owner",
         "status_is_own",
+        "declaration_key",
+        "declaration_verdict",
     }
 )
 RESOURCES = frozenset({
@@ -168,6 +172,17 @@ class TargetSpec:
 
 
 @dataclass(frozen=True)
+class DeclarationSpec:
+    key: str
+    count: str
+    on: str
+    judge: str
+    judge_owner: bool
+    confirmed: tuple[tuple[str, bool], ...]
+    reuse: bool
+
+
+@dataclass(frozen=True)
 class AbilitySpec:
     key: str
     name: str
@@ -182,6 +197,7 @@ class AbilitySpec:
     listen: tuple[dict[str, Any], ...] = ()
     requires: tuple[str, ...] = ()
     cooldown: str | None = None      # 冷却X：发动后再打完 X 场才能再用（X 表达式）
+    declarations: tuple[DeclarationSpec, ...] = ()
 
     def describe(self) -> str:
         return f"{self.name}（{self.key}）：{self.text}"
@@ -191,6 +207,7 @@ class AbilitySpec:
 class RelicMode:
     target: str
     ops: tuple[dict[str, Any], ...]
+    declarations: tuple[DeclarationSpec, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -274,9 +291,12 @@ class Registry:
         for item in list(listen or ()):
             if item.get("on") not in EVENTS:
                 raise SpecError(f"{where} 听了没有登记的事件：{item.get('on')}")
-            for condition in item.get("when", {}):
+            when = item.get("when", {})
+            for condition in when:
                 if condition not in CONDITIONS:
                     raise SpecError(f"{where} 用了没有登记的条件：{condition}")
+            if "declaration_verdict" in when and type(when["declaration_verdict"]) is not bool:
+                raise SpecError(f"{where} 的声明裁定条件须用布尔值")
             for action in item.get("do", []):
                 if action.get("action") not in LISTENER_ACTIONS:
                     raise SpecError(f"{where} 用了没有登记的插手动作：{action.get('action')}")
@@ -310,6 +330,42 @@ class Registry:
             self._validate_ops(op.get("on_threshold"), f"{where}·阈值")
             out.append(dict(op))
         return tuple(out)
+
+    @staticmethod
+    def declaration_specs(entries: Any, where: str, *, event: str | None = None) -> tuple[DeclarationSpec, ...]:
+        """声明的时点、数量、已确认裁定由机制数据给出。"""
+        if entries is None:
+            return ()
+        if not isinstance(entries, (list, tuple)) or (event is not None and (event not in EVENTS or event in SHEET_PHASES)):
+            raise SpecError(f"{where} 的声明规格须为列表，事件登记须使用事件单时机")
+        allowed = {event} if event is not None else DECLARATION_PHASES
+        result: dict[str, DeclarationSpec] = {}
+        for entry in entries:
+            if not isinstance(entry, dict):
+                raise SpecError(f"{where} 的声明规格须为对象")
+            key, on, judge = entry.get("key"), entry.get("on"), entry.get("judge")
+            confirmed = entry.get("confirmed", {})
+            count = entry.get("count", "X" if event is None else "1")
+            judge_owner, reuse = entry.get("judge_owner", False), entry.get("reuse", False)
+            if (not isinstance(key, str) or not key.strip() or key in result
+                    or not isinstance(on, str) or on not in allowed
+                    or not isinstance(judge, str) or judge not in EVENTS
+                    or not isinstance(confirmed, dict)
+                    or any(not isinstance(text, str) or not text.strip() or type(verdict) is not bool
+                           for text, verdict in confirmed.items())
+                    or type(judge_owner) is not bool or type(reuse) is not bool
+                    or type(count) not in (str, int)):
+                raise SpecError(f"{where} 的声明须给出不重复的键、登记时点、判定时点与有效裁定规格")
+            if judge in SHEET_PHASES and (
+                    (event is None and SHEET_PHASES.index(on) > SHEET_PHASES.index(judge))
+                    or (event is not None and judge in {"sheet.open", "sheet.before"})):
+                raise SpecError(f"{where} 的声明必须先公开，再在本单能到达的时点判定")
+            try:
+                eval_expr(count, 1)
+            except (SyntaxError, SpecError) as exc:
+                raise SpecError(f"{where} 的声明数量表达式不合法：{count}") from exc
+            result[key] = DeclarationSpec(key, str(count), on, judge, judge_owner, tuple(sorted(confirmed.items())), reuse)
+        return tuple(result.values())
 
     def _build_spec(self, raw: dict[str, Any]) -> AbilitySpec:
         heading = raw.get("heading")
@@ -360,6 +416,7 @@ class Registry:
             listen=listen,
             requires=requires,
             cooldown=raw.get("cooldown"),
+            declarations=self.declaration_specs(raw.get("declarations"), name),
         )
 
     def install_ability(self, raw: dict[str, Any]) -> AbilitySpec:
@@ -390,7 +447,8 @@ class Registry:
             target = mode["target"]
             if target not in {"explicit", "enemy", "self"}:
                 raise SpecError(f"{name} 的遗物目标没有登记：{target}")
-            modes[key] = RelicMode(target, self._validate_ops(mode["ops"], name))
+            modes[key] = RelicMode(target, self._validate_ops(mode["ops"], name),
+                                   self.declaration_specs(mode.get("declarations"), name))
         return modes
 
     def _fixed_personality(self, raw: dict) -> str | None:

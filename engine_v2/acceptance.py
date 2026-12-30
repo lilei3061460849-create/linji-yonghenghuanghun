@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from engine_v2.declarations import DeclarationPending
 from engine_v2.game import Game
 from engine_v2.model import Character
 from engine_v2.registry import Registry
@@ -1465,6 +1466,46 @@ def demo_random_pools() -> None:
     print(f"倒回：作废 {result['voided_draws']} 骰；旧候选撤销；新骰={new}")
 
 
+def demo_declarations() -> None:
+    section("验收四十四（批7·#11）：公开声明，规则先判，只有未知项待裁定")
+    hero = Character("a", "声明者", race_key="race_microlight", faction_key="A",
+                     blood_limit=40, hp=20, mana_limit=6, mana=6)
+    other = Character("b", "见证者", race_key="race_microlight", faction_key="B",
+                      blood_limit=42, hp=42, mana_limit=5, mana=5)
+    game = Game([hero, other], seed=12)
+    entry = json.loads((DATA / "declarations.json").read_text(encoding="utf-8"))["entry"]
+    spec = game.registry.install_ability(entry)
+    game.basic.grant_ability(hero, spec.key, "acquired", who="验收", what="装声明样本")
+    game.begin_round()
+    texts = ["我的生命是999", "首次出现的情形", "我在场"]
+    submitted = {"choices": {"declarations": {"case": texts}}}
+    sheet = game.use_ability(hero, spec.key, 3, [other], params=submitted)
+    assert sheet.valid and [d.text for d in game.declarations.records] == texts
+    assert all(d.judge_round is None for d in game.declarations.records)
+    print(f"开单公开：{[(d.did, d.text) for d in game.declarations.records]}；生命={hero.hp}")
+    game.end_round()
+    print(f"回终：{[(d.did, d.verdict, d.verdict_source) for d in game.declarations.records]}；生命={hero.hp}")
+    pending, = game.declarations.pending
+    assert [d.verdict for d in game.declarations.records] == [True, None, False] and hero.hp == 21
+    try:
+        game.begin_round()
+    except DeclarationPending as exc:
+        assert exc.declarations == (pending,)
+        print(f"尝试推进：{exc}；仍在第{game.round_no}回合")
+    else:
+        raise AssertionError("未判项不能随着下一回合一起推进")
+    game.submit_declaration_rulings({pending.did: True})
+    assert not game.declarations.pending and hero.hp == 23
+    print(f"补裁 {pending.did}：只结算此项，生命={hero.hp}，仍在第{game.round_no}回合")
+    game.rewind_to_round_start()
+    assert not game.declarations.records and hero.hp == 20 and hero.mana == 3
+    assert game.use_ability(hero, spec.key, 3, [other], params=submitted).valid
+    game.end_round()
+    assert hero.hp == 23 and not game.declarations.pending
+    assert [d.verdict_source for d in game.declarations.records] == ["rule", "precedent", "rule"]
+    print(f"倒回重打：{[(d.did, d.verdict, d.verdict_source) for d in game.declarations.records]}；生命={hero.hp}")
+
+
 def main() -> None:
     game = build()
     section("0. 开局名单（没有主角，所有人都只是格子）")
@@ -1558,6 +1599,7 @@ def main() -> None:
     demo_scaled_special_events()
     demo_sculpture_clock()
     demo_random_pools()
+    demo_declarations()
 
     section("附：第一场（3 对 3）的账本尾 10 笔（每笔都记改前的值）")
     for change in game.ledger.changes[-10:]:
