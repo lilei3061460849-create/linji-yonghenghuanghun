@@ -49,6 +49,7 @@ PRIMITIVE_OPS = frozenset(
         "transfer_abilities",
         "return_ability",
         "merge_creations",
+        "set_role_count",
     }
 )
 # 以一名来源或持有者为参数的动词。
@@ -182,6 +183,7 @@ class TargetSpec:
     domain: str = "character"
     corpse_source: str | None = None
     allied: bool = False
+    unit: str = "role"          # role / character
 
     def count_for(self, x: int) -> int:
         return eval_expr(self.count, x)
@@ -450,7 +452,12 @@ class Registry:
             domain=target_raw.get("domain", "character"),
             corpse_source=target_raw.get("corpse_source"),
             allied=bool(target_raw.get("allied", False)),
+            unit=target_raw.get("unit", "role" if target_raw.get("domain", "character") == "character"
+                                and target_raw["mode"] == "explicit" else "character"),
         )
+        if target.unit not in {"role", "character"} or (target.unit == "role" and (
+                target.mode == "mapped" or target.domain == "corpse")):
+            raise SpecError(f"{name} 的目标单位须与目标域及提交方式相容")
         if (target.domain not in {"character", "corpse", "creation"}
                 or target.corpse_source not in {None, "death", "template"}
                 or (target.domain == "corpse" and target.mode != "explicit")):
@@ -461,6 +468,8 @@ class Registry:
             raise SpecError(f"{name} 的时机没有登记：{raw['timing']}")
         ops = self._validate_ops(raw.get("ops"), name,
                                  single_selection=target.domain != "corpse" and target.exactly_one())
+        if any(op["op"] == "merge_creations" for op in ops) and target.unit != "character":
+            raise SpecError(f"{name} 的合并动作以角色实体为目标单位")
         listen = self._validate_listen(raw.get("listen"), name)
         requires = tuple(raw.get("requires", ()))
         duration = raw.get("duration")

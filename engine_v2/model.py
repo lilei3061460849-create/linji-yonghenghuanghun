@@ -207,7 +207,10 @@ class Character:
         monster: bool = False,
         depletion: int = 0,
         creation_controller: str | None = None,
+        role_count: int = 1,
     ) -> None:
+        if type(role_count) is not int or role_count < 1:
+            raise ValueError("角色份数须为正整数")
         object.__setattr__(self, "uid", uid)
         object.__setattr__(self, "name", name)
         object.__setattr__(
@@ -216,6 +219,7 @@ class Character:
             {
                 "race_key": Cell("race_key", race_key),
                 "creation_controller": Cell("creation_controller", creation_controller),
+                "role_count": Cell("role_count", role_count),
                 "faction_key": Cell("faction_key", faction_key),
                 "mana_limit": Cell("mana_limit", mana_limit),
                 "blood_limit": Cell("blood_limit", blood_limit),
@@ -260,6 +264,10 @@ class Character:
     @property
     def creation_controller(self) -> str | None:
         return self.get("creation_controller")
+
+    @property
+    def role_count(self) -> int:
+        return self.get("role_count")
 
     @property
     def faction_key(self) -> str:

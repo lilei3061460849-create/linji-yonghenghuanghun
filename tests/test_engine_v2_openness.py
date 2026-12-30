@@ -101,3 +101,63 @@ def test_unknown_op_scopes_fail_to_load(scope):
     raw = {**SAMPLES["entries"][0], "ops": [{"op": "lose_hp", "target": scope}]}
     with pytest.raises(SpecError, match="动作对象没有登记"):
         game.registry.install_ability(raw)
+
+
+def test_role_slots_flow_through_queue_selection_and_area():
+    game, caster, double, single = battlefield()
+    many = install(game, double, "trial_role_count")
+    named = install(game, caster, "trial_many_fields")
+    crowd = install(game, caster, "trial_counted_crowd")
+    assert double.role_count == single.role_count == 1
+    game.begin_round()
+    assert game.use_ability(double, many.key, 1, [double]).valid
+    assert (game.order.count(double), double.actions) == (1, 1)
+    assert game.legal_targets(caster, named, 1).count(double) == 2
+    game.end_round()
+    game.begin_round()
+    assert (game.order.count(double), double.actions, single.actions) == (2, 3, 2)
+    print(f"角色份数：{double.uid} 1→{double.role_count}；席位 1→{game.order.count(double)}；"
+          f"次轮增加出手 +{double.actions - 1}（普通角色 +{single.actions - 1}）")
+    assert not game.use_ability(caster, named.key, 1, [single, single]).valid
+    assert game.use_ability(caster, named.key, 1, [double, double]).valid
+    assert (double.hp, double.mana_limit, single.hp) == (24, 4, 30)
+    print(f"两份显选同一个实体：(生命, 法限) (30, 2)→{(double.hp, double.mana_limit)}")
+    assert game.use_ability(caster, crowd.key, 1, [double]).valid
+    assert (caster.points, double.points, single.points) == (25, 27, 26)
+    print(f"除自己全场、按份结算：属性点 (25, 25, 25)→{(caster.points, double.points, single.points)}")
+
+
+def test_role_slots_weight_both_kind_of_splits():
+    game, caster, double, single = battlefield()
+    count = install(game, double, "trial_role_count")
+    pay = install(game, double, "trial_weighted_cost")
+    for char in game.characters:
+        game.basic.set_panel(char, "mana_limit", 20, **FIXTURE)
+    for char, keys in ((caster, ["spread_group", "dmg_square"]), (double, ["shared_cost_group"])):
+        for key in keys:
+            game.basic.grant_ability(char, key, "acquired", **FIXTURE)
+    game.begin_round()
+    assert game.use_ability(double, count.key, 1, [double]).valid
+    assert game.use_ability(caster, "spread_group", 2, [double, single]).valid
+    game.basic.gain_action(caster)
+    assert game.use_ability(caster, "dmg_square", 2, [single]).valid
+    assert (double.hp, single.hp) == (26, 28)
+    print(f"6 伤害平分：每份 2，双份/单份生命 (30, 30)→{(double.hp, single.hp)}")
+    assert game.use_ability(double, "shared_cost_group", 1, [single]).valid
+    game.basic.gain_action(double)
+    assert game.use_ability(double, pay.key, 1, [double]).valid
+    assert (double.mana, single.mana) == (14, 17)
+    print(f"7 法力均摊：每份 ceil(7/3)=3，双份/单份法力 (20, 20)→{(double.mana, single.mana)}")
+
+
+def test_role_slots_roll_back_and_mid_round_admit_counts_them():
+    game, _, double, _ = battlefield()
+    count = install(game, double, "trial_role_count")
+    game.begin_round()
+    assert game.use_ability(double, count.key, 1, [double]).valid
+    game.leave_battle(double)
+    assert double not in game.order
+    game.admit(double)
+    assert game.order[-2:] == [double, double] and double.actions == 3
+    game.rewind_to_round_start()
+    assert double.present and double.role_count == 1 and game.order.count(double) == double.actions == 1

@@ -95,6 +95,8 @@ class BasicActions:
         check_events: bool = True,
         undo_as_delta: bool = False,
     ) -> None:
+        if field_name == "role_count" and (type(value) is not int or value < 1):
+            raise ValueError("角色份数须为正整数")
         cell: Cell = char.cells[field_name]
         before = cell.get()
         if before == value:
@@ -816,6 +818,13 @@ class BasicActions:
             self._record_draw(who=who, what=what, value=value, index=index + 1, size=len(pool))
             selected.append(pool.pop(index))
         return selected
+
+    def random_slot(self, slots: Sequence[_Draw], *, who: str, what: str) -> _Draw:
+        """按位置抽一份；多份可以同时指向同一个角色。"""
+        index = self.game.rng.randrange(len(slots))
+        value = slots[index]
+        self._record_draw(who=who, what=what, value=value, index=index + 1, size=len(slots))
+        return value
 
     def random_int(self, low: int, high: int, *, who: str, what: str) -> int:
         """范围含两端，每个整数对应一个池位置。"""

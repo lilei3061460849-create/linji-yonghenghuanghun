@@ -58,7 +58,7 @@ class EventBus:
     def collect(self, event: str) -> list[Listener]:
         game = self.game
         allow_dead = event in self.DEAD_MAY_LISTEN
-        ordered = [c for c in game.order if allow_dead or not c.is_dead]
+        ordered = [c for c in dict.fromkeys(game.order) if allow_dead or not c.is_dead]
         ordered += [
             c for c in game.characters
             if c not in ordered and (allow_dead or not c.is_dead)
@@ -428,7 +428,8 @@ class EventBus:
             for member in members[1:]:
                 game.spawn_effect(
                     sheet, kind=effect.kind, target=member, amount=each,
-                    source=effect.source, payload={**effect.payload, "done_listeners": done},
+                    source=effect.source, source_uid=effect.source_uid,
+                    payload={**effect.payload, "done_listeners": done},
                 )
             return True
 

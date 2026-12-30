@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import random
+from collections import Counter
 from typing import Any, Callable, Iterable
 
 from engine_v2 import effects as op_runner
@@ -28,6 +29,7 @@ from engine_v2.ledger import Ledger
 from engine_v2.model import Character, RelicInstance, Status
 from engine_v2.registry import EVENTS, AbilitySpec, DeclarationSpec, Registry, eval_expr
 from engine_v2.relics import CONTROL_OPS, RelicRules
+from engine_v2.targeting import role_slots
 from engine_v2.sheet import CostItem, Effect, Sheet
 
 PHASES = ("开单", "付代价", "插手", "执行", "记账", "触发")
@@ -77,8 +79,9 @@ class Game:
         self._sheet_seq = 0
         self._effect_seq = 0
         self._cost_seq = 0
-        self._tie_orders: dict[tuple[int, int, int], list[str]] = {}
-        self._tie_snapshot: dict[tuple[int, int, int], list[str]] = {}
+        self._tie_orders: dict[tuple[int, int, int], list[tuple[str, int]]] = {}
+        self._tie_snapshot: dict[tuple[int, int, int], list[tuple[str, int]]] = {}
+        self._turn_visits: dict[str, int] = {}
         self._round_checkpoint: tuple[int, int] = self.ledger.checkpoint()
         self._event_depth = 0
         self._spell_seq = 0
@@ -170,37 +173,41 @@ class Game:
         return (-char.mana_limit, -char.blood_limit, -char.hp)
 
     def compute_order(self, *, first_round: bool = False) -> list[Character]:
-        alive = [c for c in self.characters if not c.is_dead and c.present]
         buckets: dict[tuple[int, int, int], list[Character]] = {}
-        for char in alive:
-            buckets.setdefault(self.sort_key(char), []).append(char)
+        for char in self.characters:
+            if char.alive and char.present:
+                buckets.setdefault(self.sort_key(char), []).append(char)
         order: list[Character] = []
         for key in sorted(buckets):
-            members = sorted(buckets[key], key=lambda c: c.uid)
-            if len(members) == 1:
-                order.extend(members)
+            bodies = sorted(buckets[key], key=lambda char: char.uid)
+            seats = {(char.uid, i): char for char in bodies for i in range(char.role_count)}
+            if len(seats) == 1:
+                order.extend(seats.values())
                 continue
-            if first_round or key not in self._tie_orders:
-                uids = [c.uid for c in members]
-                for index in range(len(uids) - 1, 0, -1):
+            seen = self._tie_orders.get(key)
+            if first_round or seen is None:
+                tokens = list(seats)
+                for index in range(len(tokens) - 1, 0, -1):
                     swap = self.basic.random_int(0, index, who="世界", what="并列定序")
-                    uids[index], uids[swap] = uids[swap], uids[index]
-                self._tie_orders[key] = uids
+                    tokens[index], tokens[swap] = tokens[swap], tokens[index]
                 self.emit(
-                    "[并列定序] 三项全同的 "
-                    + "、".join(c.name for c in members)
+                    "[并列定序] 三项全同的 " + "、".join(c.name for c in seats.values())
                     + " → 首回合随机定序："
-                    + "、".join(uids)
+                    + "、".join(uid if i == 0 else f"{uid}#{i + 1}" for uid, i in tokens)
                 )
-            uids = self._tie_orders[key]
-            shift = (max(1, self.round_no) - 1) % len(uids)
-            rotated = uids[shift:] + uids[:shift]
-            by_uid = {c.uid: c for c in members}
-            order.extend(by_uid[uid] for uid in rotated if uid in by_uid)
+            else:
+                tokens = [slot for slot in seen if slot in seats]
+                tokens.extend(slot for slot in seats if slot not in seen)
+            # 保留短暂换档的旧并列席，回来时继续按最初定过的相对顺序。
+            self._tie_orders[key] = tokens if first_round or seen is None else seen + [s for s in tokens if s not in seen]
+            shift = (max(1, self.round_no) - 1) % len(tokens)
+            order.extend(seats[slot] for slot in tokens[shift:] + tokens[:shift])
         return order
 
     def queue_position(self, char: Character) -> int:
-        return self.order.index(char) if char in self.order else len(self.order)
+        slots = [index for index, owner in enumerate(self.order) if owner is char]
+        used = self._turn_visits.get(char.uid, 0) if self.turn_owner is char else 0
+        return slots[min(max(0, used - 1), len(slots) - 1)] if slots else len(self.order)
 
     # ---- 回合 ----------------------------------------------------------
     @ruling_boundary()
@@ -210,6 +217,7 @@ class Game:
         if self.battle_over:
             raise RuntimeError("战斗已结束（战终）；要继续请 rewind_to_round_start 倒回或另开新局")
         self.round_no += 1
+        self._turn_visits.clear()
         self._round_checkpoint = self.ledger.checkpoint()
         self._tie_snapshot = self._tie_orders.copy()
         self._round_open = True
@@ -233,8 +241,8 @@ class Game:
         )
         for char in self.order:
             self.basic.gain_action(char, 1, what="回始获得出手1")
-        self.emit("【回始】各自获得 1 次出手：" + "，".join(
-            f"{c.name} 出手{c.actions}" for c in self.order
+        self.emit("【回始】各份获得 1 次出手：" + "，".join(
+            f"{c.name} 出手{c.actions}" for c in dict.fromkeys(self.order)
         ))
         for char in self.order:
             if char.uid not in self._entered:
@@ -364,7 +372,7 @@ class Game:
         只给这一个角色一次机会；施法者之后没有敌对角色时，空档直接让过。"""
         enemy = None
         if caster in self.order:
-            after = self.order[self.order.index(caster) + 1:]
+            after = self.order[self.queue_position(caster) + 1:]
             enemy = next((c for c in after
                           if self.is_enemy(caster, c) and c.alive and c.present), None)
         if enemy is None:
@@ -460,7 +468,7 @@ class Game:
         """中途进场：排本回合队尾（对照表 #37），进场事件照开，补发本回合出手。
 
         回合还没开（回始前）时不排：等下一回始由 compute_order 自然入列。
-        出手按回始同款补发 1 次（进队尾就要轮得到；实现口径，验收剧本里演示）。
+        每份补发本回合的 1 次出手。
         """
         if char.is_dead:
             raise ValueError("已死亡的角色不能再进场")
@@ -473,13 +481,14 @@ class Game:
             return
         if char in self.order:
             return
-        self.order.append(char)
+        seats = role_slots([char])
+        self.order.extend(seats)
         if char.uid not in self._entered:
             self._entered.append(char.uid)
             self.open_event("enter", subject=char, label=f"{char.name} 进场")
         if char.uid not in self._midround:
             self._midround.append(char.uid)
-        self.basic.gain_action(char, 1, what="中途进场补发本回合出手")
+        self.basic.gain_action(char, len(seats), what="中途进场补发本回合出手")
         self.emit(
             f"【中途进场】{char.name} 排本回合队尾（第 {len(self.order)} 位）"
         )
@@ -507,6 +516,7 @@ class Game:
     @ruling_boundary()
     def open_turn(self, actor: Character) -> None:
         self.turn_owner = actor
+        self._turn_visits[actor.uid] = self._turn_visits.get(actor.uid, 0) + 1
         self.emit(f"【{actor.name}·行动】{actor.sheet_line()}")
         self.open_event("turn.begin", subject=actor, actor=actor, label=f"{actor.name} 行动开始")
 
@@ -552,7 +562,7 @@ class Game:
         for op in spec.ops:
             if op["op"] in CONTROL_OPS and op.get("target", "selected") == "selected":
                 alive = [c for c in alive if self.relics.available(op["op"], actor, c)]
-        return alive
+        return role_slots(alive) if spec.target.unit == "role" else alive
 
     def has_valid_action(self, actor: Character) -> bool:
         if (self.battle_over or self.special.pending_redemption is not None or self.declarations.pending
@@ -605,10 +615,8 @@ class Game:
     def group_members(self, gid: int | None) -> list[Character]:
         if gid is None:
             return []
-        return [
-            c for c in self.characters
-            if not c.is_dead and any(ref.gid == gid for ref in c.groups)
-        ]
+        return role_slots(c for c in self.characters
+                          if self.special.effect_target_available(c) and any(ref.gid == gid for ref in c.groups))
 
     def innate_relic(self, char: Character) -> RelicInstance | None:
         for relic in char.relics:
@@ -906,8 +914,7 @@ class Game:
             candidates = sorted((c for c in allowed if self.is_enemy(actor, c)), key=lambda c: c.uid)
             if not candidates:
                 return False
-            chosen, = self.basic.random_pool([c.uid for c in candidates], who=actor.name,
-                                             what="触发随机敌方")
+            chosen = self.basic.random_slot([c.uid for c in candidates], who=actor.name, what="触发随机敌方")
             target = self.by_uid(chosen)
         parent.triggered.add(marker)
         return self._use_ability(actor, key, x, [target], automatic=True).valid
@@ -1042,9 +1049,10 @@ class Game:
             if any(not isinstance(t, Character) or t not in self.characters for t in targets):
                 sheet.forbid("目标须为本场角色")
                 return False
-            if len({t.uid for t in targets}) != len(targets):
-                sheet.forbid("目标重复")
-                self.emit("  无效：目标重复。")
+            if any(count > (char.role_count if spec.target.unit == "role" else 1)
+                   for char, count in Counter(targets).items()):
+                sheet.forbid("所选目标超出可用份数")
+                self.emit("  无效：所选目标超出可用份数。")
                 return False
             if any(t.is_dead or not t.present for t in targets):
                 sheet.forbid("目标不合法")
@@ -1107,7 +1115,7 @@ class Game:
     def _adjust_target_count(self, sheet: Sheet, need: int, count: int) -> bool:
         if count > need or (count < need and sheet.ability.target.mode == "mapped"):
             sheet.forbid("目标不合规")
-            self.emit(f"  无效：目标不合规（需要 {need} 个互不重复的目标，实给 {count} 个）。")
+            self.emit(f"  无效：目标不合规（需要 {need} 份合法目标，实给 {count} 份）。")
             return False
         if count == need:
             return True
@@ -1723,8 +1731,7 @@ class Game:
         self.settle_death_output(char)
         if corpse_race is not None:
             self.basic.set_cell(char, "race_key", corpse_race, who="世界", what="迷失后的尸体种族")
-        if char in self.order:
-            self.order.remove(char)
+        self.order[:] = [member for member in self.order if member is not char]
 
     @ruling_boundary()
     def leave_battle(self, char: Character, *, reason: str = "主动离场",
@@ -1740,8 +1747,7 @@ class Game:
         self.basic.set_cell(char, "present", False, who=char.name, what=reason)
         self.emit(f"【离场】{char.name} 脱离战斗（没死、不产属性点）")
         self.open_event("leave", subject=char, label=f"{char.name} 离场")
-        if char in self.order:
-            self.order.remove(char)
+        self.order[:] = [member for member in self.order if member is not char]
         if check_end:
             self.check_battle_end()
         return True
@@ -1909,6 +1915,7 @@ class Game:
         self.battle_over = False
         self.battle_result = None
         self.turn_owner = None
+        self._turn_visits.clear()
         for char in list(self.characters):
             if char.present:
                 if char.mutation > self._mutation_snapshot.get(char.uid, char.mutation):

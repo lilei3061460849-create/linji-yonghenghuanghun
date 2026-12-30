@@ -12,6 +12,11 @@ OP_TARGETS = frozenset({"selected", "self", "all_others", "all"})
 EVENT_TARGETS = frozenset({"sheet_actor", "listener_owner", "effect_target", "effect_source", "event_actor", "subject"})
 
 
+def role_slots(characters: Iterable[Character]) -> list[Character]:
+    """Each seat points to its original character; all seats share its resources."""
+    return [char for char in characters for _ in range(char.role_count)]
+
+
 def recipients(game: Game, selector: str, owner: Character | None, selected: Iterable[Character], *,
                filter_selected: bool = True) -> list[Character]:
     available = game.special.effect_target_available
@@ -20,5 +25,5 @@ def recipients(game: Game, selector: str, owner: Character | None, selected: Ite
     if selector == "self":
         return [owner] if owner is not None and available(owner) else []
     if selector in {"all", "all_others"}:
-        return [char for char in game.characters if available(char) and (selector == "all" or char is not owner)]
+        return role_slots(char for char in game.characters if available(char) and (selector == "all" or char is not owner))
     raise ValueError(f"未知动作对象：{selector}")

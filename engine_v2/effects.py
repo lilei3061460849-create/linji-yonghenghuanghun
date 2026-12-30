@@ -158,6 +158,12 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
                 game.creations.spawn(actor, blood_limit=blood, mana_limit=mana)
         return
 
+    if kind == "set_role_count":
+        amount = max(1, resolve_amount(op["amount"], game, sheet, ctx))
+        for target in dict.fromkeys(targets):
+            game.basic.set_cell(target, "role_count", amount, who=who, what="设定角色份数")
+        return
+
     if kind == "add_mutation":
         layers = resolve_amount(op.get("amount"), game, sheet, ctx)
         for target in targets:
@@ -301,7 +307,7 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         return
 
     if kind == "make_group":
-        members = list(targets)
+        members = list(dict.fromkeys(targets))
         owner = ctx.get("owner", actor)
         if op.get("include_self") and owner is not None and owner not in members:
             members.insert(0, owner)
