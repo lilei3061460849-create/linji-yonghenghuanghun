@@ -27,6 +27,7 @@ from engine_v2.special_events import SpecialEvents
 from engine_v2.events import EventBus, ceil_share
 from engine_v2.ledger import Ledger
 from engine_v2.model import Character, RelicInstance, Status
+from engine_v2.numeric import ValueLink
 from engine_v2.registry import EVENTS, AbilitySpec, DeclarationSpec, Registry, eval_expr
 from engine_v2.relics import CONTROL_OPS, RelicRules
 from engine_v2.targeting import role_slots
@@ -589,6 +590,8 @@ class Game:
 
     def _affordable(self, actor: Character, spec: AbilitySpec, x: int) -> bool:
         for cost in spec.costs:
+            if cost.resource in actor.value_links and cost.amount(x) > 0:
+                return False
             if self._waiving_relic(actor, cost) is not None:
                 if not self._meets_waiver_gate(actor, cost, x):
                     return False
@@ -1064,8 +1067,18 @@ class Game:
             count = len(targets)
         if not self._adjust_target_count(sheet, need, count):
             return False
+        if any(cost.resource in actor.value_links and cost.amount(sheet.x) > 0 for cost in spec.costs):
+            sheet.forbid("正跟随另一数值的面板不能直接用作代价")
+            return False
+        projected_links: dict[Character, dict[str, ValueLink]] = {}
         try:
             for op in spec.ops:
+                if op["op"] in {"follow_value", "unfollow_value"}:
+                    for target in dict.fromkeys(op_runner.op_targets(self, sheet, op, {})):
+                        links = projected_links.get(target, target.value_links)
+                        projected_links[target] = self.basic.plan_value_link(
+                            target, links, op["field"], ValueLink.from_op(op, sheet.x),
+                        )
                 if op["op"] in CONTROL_OPS:
                     actual = op_runner.op_targets(self, sheet, op, {})
                     if len(actual) != 1:
@@ -1258,6 +1271,9 @@ class Game:
             item.paid = True
             return True
         if item.resource in {"mana_limit", "blood_limit"}:
+            if item.resource in payer.value_links:
+                self.emit(f"  付不起：{payer.name} 的 {item.resource} 正在跟随另一数值")
+                return False
             before = payer.get(item.resource)
             if before < item.amount and not item.clamp:
                 return False
@@ -1382,6 +1398,9 @@ class Game:
                     "未提交逐点选择（或选择不合法）→ 拒绝结算失忆"
                 )
                 return False
+        if any(f"{choice}_limit" in payer.value_links for choice in plan or []):
+            self.emit(f"  透支失败：{payer.name} 选择了正在跟随另一数值的面板")
+            return False
         what = f"{sheet.title()} 代价"
         if use_fake:
             before = payer.get("fake_points")
@@ -1917,6 +1936,7 @@ class Game:
         self.turn_owner = None
         self._turn_visits.clear()
         for char in list(self.characters):
+            self.basic.refresh_value_links(char, who="世界", check_events=False)
             if char.present:
                 if char.mutation > self._mutation_snapshot.get(char.uid, char.mutation):
                     # 随机判定已撤销；保留的异变代价若仍跨档，按还原后的种族/层数重掷。

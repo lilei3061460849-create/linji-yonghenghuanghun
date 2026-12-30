@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from engine_v2.numeric import ValueLink
 from engine_v2.registry import eval_expr
 from engine_v2.relics import CONTROL_OPS
 from engine_v2.targeting import recipients
@@ -164,6 +165,18 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
             game.basic.set_cell(target, "role_count", amount, who=who, what="设定角色份数")
         return
 
+    if kind in {"follow_value", "unfollow_value"}:
+        field, link = op["field"], ValueLink.from_op(op, x)
+        try:
+            planned = {target: game.basic.plan_value_link(target, target.value_links, field, link)
+                       for target in dict.fromkeys(targets)}
+        except ValueError as exc:
+            sheet.forbid(str(exc))
+            return
+        for target, links in planned.items():
+            game.basic.apply_value_links(target, links, who=who)
+        return
+
     if kind == "add_mutation":
         layers = resolve_amount(op.get("amount"), game, sheet, ctx)
         for target in targets:
@@ -224,23 +237,28 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         remains = resolve_remains(op.get("remains"), x)
         kind_name = op.get("kind", "超出上限")
         for target in targets:
+            if field in target.value_links:
+                game.emit(f"  {target.name} 的 {field} 正在跟随另一数值，本次不添加临时上限")
+                continue
+            before = target.get(field)
             game.basic.set_panel(
-                target, field, target.get(field) + delta, who=who,
+                target, field, before + delta, who=who,
                 what=f"{op.get('note', kind_name)} +{delta}", check_events=False,
             )
-            payload: dict = {"overflow_revoke": {field: delta}}
+            applied = target.get(field) - before
+            payload: dict = {"overflow_revoke": {field: applied}}
             if op.get("exempt_cap"):
                 payload["exempt_cap"] = op["exempt_cap"]
             if op.get("override_kind"):
                 payload["override_kind"] = op["override_kind"]
             game.basic.add_status(
                 target, kind=kind_name, source_key=_sheet_source_key(sheet),
-                remains=remains, payload=payload, values={"boost": delta},
+                remains=remains, payload=payload, values={"boost": applied},
                 who=who,
                 what=f"{kind_name} 落地（持续{'∞' if remains is None else remains}）",
             )
             game.special.recheck(target, field)
-            game.emit(f"  落地：{target.name} {field} +{delta}（到期丢弃超出部分）")
+            game.emit(f"  落地：{target.name} {field} +{applied}（到期丢弃超出部分）")
         return
 
     if kind == "extend_status":

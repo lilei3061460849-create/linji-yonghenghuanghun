@@ -11,7 +11,10 @@ from __future__ import annotations
 
 import contextlib
 from dataclasses import dataclass, field
-from typing import Any, Iterator
+from typing import TYPE_CHECKING, Any, Iterator
+
+if TYPE_CHECKING:
+    from engine_v2.numeric import ValueLink
 
 
 class OutsideBasicAction(RuntimeError):
@@ -220,6 +223,7 @@ class Character:
                 "race_key": Cell("race_key", race_key),
                 "creation_controller": Cell("creation_controller", creation_controller),
                 "role_count": Cell("role_count", role_count),
+                "value_links": Cell("value_links", {}),
                 "faction_key": Cell("faction_key", faction_key),
                 "mana_limit": Cell("mana_limit", mana_limit),
                 "blood_limit": Cell("blood_limit", blood_limit),
@@ -264,6 +268,10 @@ class Character:
     @property
     def creation_controller(self) -> str | None:
         return self.get("creation_controller")
+
+    @property
+    def value_links(self) -> dict[str, ValueLink]:
+        return self.get("value_links")
 
     @property
     def role_count(self) -> int:

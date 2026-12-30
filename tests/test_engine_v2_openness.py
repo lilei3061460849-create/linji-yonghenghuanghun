@@ -223,3 +223,95 @@ def test_invalid_loss_threshold_fails_to_load(on, every):
     raw = {**SAMPLES["entries"][0], "listen": [{"on": on, "every": every, "do": []}]}
     with pytest.raises(SpecError, match="every 只用于 hp.loss"):
         game.registry.install_ability(raw)
+
+
+def test_live_value_link_updates_immediately_through_real_panel_setter():
+    game, caster, holder, other = battlefield()
+    follow = install(game, caster, "trial_value_follow")
+    change = install(game, caster, "trial_edit_source")
+    release = install(game, caster, "trial_unfollow")
+    game.begin_round()
+    assert game.use_ability(caster, change.key, 4, [holder]).valid
+
+    def values():
+        return holder.mutation, holder.mana_limit, holder.mana
+
+    results = [values()]
+    assert game.use_ability(caster, follow.key, 1, [holder]).valid
+    results.append(values())
+    assert game.use_ability(caster, change.key, 6, [holder]).valid
+    results.append(values())
+    assert game.use_ability(caster, change.key, 1, [holder]).valid
+    results.append(values())
+    assert game.use_ability(caster, change.key, 1, [holder]).valid
+    results.append(values())
+    assert results == [(1, 2, 2), (1, 1, 1), (4, 4, 4), (2, 2, 2), (0, 0, 0)]
+    assert game.round_no == 1 and (other.mutation, other.mana_limit) == (0, 2)
+    assert (holder.name, "mana_limit", 4, 2) in [(c.target, c.field_name, c.before, c.after)
+                                                for c in game.ledger.changes]
+    assert game.use_ability(caster, release.key, 1, [holder]).valid
+    assert game.use_ability(caster, change.key, 5, [holder]).valid
+    assert values() == (2, 0, 0)
+    print("即时跟随 (异变, 法限, 法力)：" + "→".join(map(str, results)) + f"；解除再加异变→{values()}")
+
+
+def test_value_link_chain_reconciles_after_a_retained_mutation_cost():
+    game, caster, holder, _ = battlefield()
+    bind = install(game, caster, "trial_follow_chain")
+    change = install(game, caster, "trial_edit_source")
+    pay = install(game, holder, "trial_mutation_cost")
+    game.begin_round()
+    assert game.use_ability(caster, change.key, 7, [holder]).valid
+    assert game.use_ability(caster, bind.key, 1, [holder]).valid
+    assert (holder.mutation, holder.mana_limit, holder.role_count) == (4, 4, 2)
+    game.end_round()
+    game.begin_round()
+    assert game.use_ability(caster, change.key, 1, [holder]).valid
+    assert (holder.mutation, holder.mana_limit, holder.role_count) == (2, 2, 1)
+    assert game.use_ability(holder, pay.key, 1, [holder]).valid
+    assert (holder.mutation, holder.mana_limit, holder.role_count) == (4, 4, 2)
+    game.rewind_to_round_start()
+    assert (holder.mutation, holder.mana_limit, holder.mana, holder.role_count) == (6, 6, 6, 3)
+    assert game.order.count(holder) == 3
+    print("跟随链倒回：本轮 (异变, 法限, 份数) (4, 4, 2)→(2, 2, 1)→(4, 4, 2)；"
+          "保留异变代价后 (6, 6, 3)，重排三席")
+
+
+def test_bound_value_cannot_be_bought_or_directly_overwritten():
+    game, caster, holder, _ = battlefield()
+    follow = install(game, caster, "trial_value_follow")
+    change = install(game, caster, "trial_edit_source")
+    sample = SAMPLES["entries"][0]
+    pay = game.registry.install_ability({**sample, "key": "trial_limit_cost", "ops": [],
+                                         "cost": [{"resource": "action"}, {"resource": "mana_limit"}],
+                                         "target": {"mode": "explicit", "count": 1}})
+    game.basic.grant_ability(holder, pay.key, "acquired", **FIXTURE)
+    game.begin_round()
+    assert game.use_ability(caster, change.key, 7, [holder]).valid
+    assert game.use_ability(caster, follow.key, 1, [holder]).valid
+    assert not game.use_ability(holder, pay.key, 1, [holder]).valid
+    game.basic.set_panel(holder, "mana_limit", 15, **FIXTURE)
+    assert (holder.mana_limit, holder.mana, holder.actions) == (4, 4, 1)
+
+
+def test_follow_cycle_is_rejected_before_pay():
+    game, caster, holder, _ = battlefield()
+    sample = SAMPLES["entries"][0]
+    spec = game.registry.install_ability({**sample, "key": "trial_cycle", "target": {"mode": "explicit", "count": 1},
+                                         "ops": [
+        {"op": "follow_value", "field": "mana_limit", "source": "role_count"},
+        {"op": "follow_value", "field": "role_count", "source": "mana_limit"},
+    ]})
+    game.basic.grant_ability(caster, spec.key, "acquired", **FIXTURE)
+    game.begin_round()
+    result = game.use_ability(caster, spec.key, 1, [holder])
+    assert not result.valid and "形成循环" in (result.forbid_reason or "")
+    assert caster.actions == 1 and not holder.value_links and holder.mana_limit == 2
+
+
+@pytest.mark.parametrize("override", [{"field": "name"}, {"source": "uid"}, {"source": "mana_limit"}, {"expr": "B"}])
+def test_follow_requires_numeric_non_self_reference_and_restricted_formula(override):
+    game, *_ = battlefield()
+    sample = next(row for row in SAMPLES["entries"] if row["key"] == "trial_value_follow")
+    with pytest.raises(SpecError, match="跟随"):
+        game.registry.install_ability({**sample, "ops": [{**sample["ops"][0], **override}]})

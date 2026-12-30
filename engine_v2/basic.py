@@ -9,6 +9,8 @@ from typing import Any, Callable, Sequence, TypeVar
 
 from engine_v2.arithmetic import ceil_div
 from engine_v2.corpses import PanelSnapshot
+from engine_v2.numeric import ValueLink, with_link
+from engine_v2.registry import eval_expr
 from engine_v2.model import (
     AbilityInstance,
     Cell,
@@ -94,7 +96,10 @@ class BasicActions:
         restorable: bool = True,
         check_events: bool = True,
         undo_as_delta: bool = False,
+        _defer_followers: bool = False,
     ) -> None:
+        if field_name in char.value_links:
+            value = self._followed_value(char, field_name)
         if field_name == "role_count" and (type(value) is not int or value < 1):
             raise ValueError("角色份数须为正整数")
         cell: Cell = char.cells[field_name]
@@ -122,6 +127,8 @@ class BasicActions:
             restore=undo,
             restorable=restorable,
         )
+        if not _defer_followers:
+            self._update_followers(char, field_name, who=who, check_events=check_events)
         if check_events and field_name in {"hp", "race_key"}:
             self.game.special.recheck(char, field_name)
         return change
@@ -144,6 +151,7 @@ class BasicActions:
         self._emit(who=who, what=what, target=char.name, field_name="mutation",
                    before=before, after=before + layers, mutate=lambda: cell.set(cell.get() + layers),
                    restore=lambda: cell.set(cell.get() - layers), restorable=restorable)
+        self._update_followers(char, "mutation", who=who, check_events=False)
         if layers > 0:
             self.game.special.grant_mutation_immunities(char)
         self.game.special.recheck(char, "mutation")
@@ -170,6 +178,43 @@ class BasicActions:
             restorable=restorable,
         )
 
+    # ---- 数值跟随 -------------------------------------------------------
+    @staticmethod
+    def plan_value_link(char: Character, links: dict[str, ValueLink], field: str,
+                        link: ValueLink | None) -> dict[str, ValueLink]:
+        if link is not None and field in PANEL_FIELDS and any(
+            field in (status.payload.get(tag) or {}) for status in char.statuses
+            for tag in ("revoke", "overflow_revoke")
+        ):
+            raise ValueError(f"{char.name} 的 {field} 有待撤销加值，须先结束该状态再绑定")
+        return with_link(links, field, link)
+
+    def apply_value_links(self, char: Character, links: dict[str, ValueLink], *, who: str) -> None:
+        self.set_cell(char, "value_links", links, who=who, what="设置数值跟随关系")
+        self.refresh_value_links(char, who=who)
+
+    @staticmethod
+    def _followed_value(char: Character, field: str) -> int:
+        link = char.value_links[field]
+        return max(1 if field == "role_count" else 0, eval_expr(link.expr, link.x, {"A": char.get(link.source)}))
+
+    def _update_followers(self, char: Character, source: str, *, who: str, check_events: bool) -> None:
+        for field, link in char.value_links.items():
+            if link.source != source or char.value_links.get(field) is not link:
+                continue
+            what = f"跟随数值 {field} ← {source}"
+            value = self._followed_value(char, field)
+            if field in PANEL_FIELDS:
+                self.set_panel(char, field, value, who=who, what=what, check_events=check_events)
+            else:
+                self.set_cell(char, field, value, who=who, what=what, check_events=check_events)
+
+    def refresh_value_links(self, char: Character, *, who: str, check_events: bool = True) -> None:
+        # 先更新非跟随字段的出边，沿依赖链同步。倒回只根据仍存在的绑定和不退的代价重算。
+        roots = dict.fromkeys(link.source for link in char.value_links.values() if link.source not in char.value_links)
+        for source in roots:
+            self._update_followers(char, source, who=who, check_events=check_events)
+
     # ---- 资源与代价 ----------------------------------------------------
     def pay(self, char: Character, resource: str, amount: int, *, who: str, what: str) -> None:
         """付代价。付过的代价倒回不退。"""
@@ -185,7 +230,7 @@ class BasicActions:
             # 来源不记＝死于自己支付的代价，无击杀者（产出消散）。
             self.change_hp(char, -amount, who=who, what=what or f"支付生命{amount}", restorable=False)
             return
-        return self._emit(
+        self._emit(
             who=who,
             what=what or f"支付{resource}{amount}",
             target=char.name,
@@ -196,6 +241,7 @@ class BasicActions:
             restore=lambda: char.cells[field_name].set(before),
             restorable=False,
         )
+        self._update_followers(char, field_name, who=who, check_events=True)
 
     def spend_action(self, char: Character, *, who: str, what: str = "出手") -> None:
         before = char.actions
@@ -309,14 +355,15 @@ class BasicActions:
         if field not in {"blood_limit", "mana_limit"}:
             raise ValueError(f"不是上限：{field}")
         before = char.get(field)
-        after = max(0, value)
+        after = self._followed_value(char, field) if field in char.value_links else max(0, value)
         if after == before:
             return None
         delta = after - before
         pre_zero = (PanelSnapshot.capture(char) if field == "blood_limit"
                     and (after == 0 or char.hp + delta <= 0) else None)
-        self.set_cell(char, field, after, who=who, what=what, restorable=restorable)
+        self.set_cell(char, field, after, who=who, what=what, restorable=restorable, _defer_followers=True)
         if field == "blood_limit":
+            self._update_followers(char, field, who=who, check_events=False)
             self.change_hp(char, delta, who=who, what=f"{what}（当前生命同步）",
                            check_events=False, source_uid=source_uid, restorable=restorable, pre_zero=pre_zero)
             if after == 0:
@@ -326,6 +373,7 @@ class BasicActions:
             target = max(0, min(current + delta, after))
             self.set_cell(char, "mana", target, who=who, what=f"{what}（当前法力同步）",
                           restorable=restorable)
+            self._update_followers(char, field, who=who, check_events=False)
         if check_events:
             self.game.special.recheck(char, field, source_uid=source_uid)
 
@@ -719,6 +767,8 @@ class BasicActions:
             cost, panel, delta, label = POINTS_PER_MANA * units, "mana_limit", units, "法限"
         else:
             raise ValueError(f"不是面板档位：{kind}")
+        if panel in char.value_links:
+            raise ValueError(f"{panel} 正在跟随另一数值，不能兑换该面板")
         if char.get("points") < cost:
             raise ValueError(
                 f"{char.name} 属性点不够兑换：要 {cost} 点，池里只有 {char.get('points')}"
@@ -750,6 +800,8 @@ class BasicActions:
             add, panel, label = units // POINTS_PER_MANA, "mana_limit", "法限"
         else:
             raise ValueError(f"不是面板档位：{kind}")
+        if panel in char.value_links:
+            raise ValueError(f"{panel} 正在跟随另一数值，不能加临时面板")
         self.pay(char, "fake_points", units, who=who, what=f"{what}（花 {units} 假点）")
         cur_field = "hp" if kind == "blood" else "mana"
         cur_before = char.get(cur_field)

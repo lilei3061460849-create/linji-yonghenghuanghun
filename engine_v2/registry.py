@@ -16,6 +16,7 @@ from typing import Any
 
 from engine_v2 import docs
 from engine_v2.arithmetic import ceil_div
+from engine_v2.numeric import FOLLOW_FIELDS, FOLLOW_SOURCES
 from engine_v2.targeting import EVENT_TARGETS, OP_TARGETS
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -50,6 +51,8 @@ PRIMITIVE_OPS = frozenset(
         "return_ability",
         "merge_creations",
         "set_role_count",
+        "follow_value",
+        "unfollow_value",
     }
 )
 # 以一名来源或持有者为参数的动词。
@@ -365,6 +368,20 @@ class Registry:
                 raise SpecError(f"{where} 的 {op['op']} 需要固定 1 名角色目标")
             if op["op"] == "merge_creations" and scope != "selected":
                 raise SpecError(f"{where} 的 {op['op']} 使用显式提交的整组造物")
+            if op["op"] in {"follow_value", "unfollow_value"}:
+                field = op.get("field")
+                if not isinstance(field, str) or field not in FOLLOW_FIELDS:
+                    raise SpecError(f"{where} 的跟随目标须使用已登记数值字段：{field}")
+                if op["op"] == "follow_value":
+                    source, expr = op.get("source"), op.get("expr", "A")
+                    if not isinstance(source, str) or source not in FOLLOW_SOURCES or source == field:
+                        raise SpecError(f"{where} 的跟随来源须使用另一数值字段：{source}")
+                    try:
+                        if type(expr) not in {str, int}:
+                            raise ValueError("非数值表达式")
+                        eval_expr(expr, 1, {"A": 1})
+                    except (SyntaxError, SpecError, ValueError) as exc:
+                        raise SpecError(f"{where} 的跟随表达式须使用 A（源值）、X 或整数") from exc
             if op.get("op") == "random_cost":
                 pool = op.get("pool")
                 if not pool or len(set(pool)) != len(pool) or not set(pool) <= NUMERIC_FORCED_COSTS:
