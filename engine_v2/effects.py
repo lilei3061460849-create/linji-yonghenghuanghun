@@ -81,9 +81,12 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
         amount = resolve_amount(op.get("amount"), game, sheet, ctx)
         for target in targets:
             delta = -amount if kind == "lose_hp" else amount
+            # 击杀来源＝结算单发动者（lose_hp 才记；gain_hp 无来源）
+            source_uid = sheet.actor.uid if (sheet is not None and kind == "lose_hp") else None
             game.basic.change_hp(
                 target, delta, who=who,
                 what=f"{op.get('note', '到期结算')}{amount}",
+                source_uid=source_uid,
             )
             game.emit(f"  结算：{target.name} 命 {target.hp}")
         return
@@ -97,6 +100,7 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
         game.basic.set_panel(
             target, field, target.get(field) + delta,
             who=who, what=f"{op.get('note', '改上限')} {delta:+d}",
+            source_uid=sheet.actor.uid if sheet is not None else None,
         )
         game.emit(f"  结算：{target.name} {field} {target.get(field)}")
         return

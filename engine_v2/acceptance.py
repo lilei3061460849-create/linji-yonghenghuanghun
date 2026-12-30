@@ -822,6 +822,95 @@ def demo_fake_points(game: Game) -> Game:
     assert (a3.mana_limit, a3.mana, a3.fake_points) == (6, 4, 0)
     return game
 
+
+def demo_battle_end_window(game: Game) -> Game:
+    section("验收三十（任务清单B批3）：战终判定——归零不算死（反扑窗口）、全灭才终局、清持续+法力复原")
+    a1, a3, b1 = game.find("阿甲"), game.find("阿丙"), game.find("伯一")
+    game.begin_round()
+    # A 方打到只剩阿丙，且阿丙归零（还没死）
+    game.basic.set_cell(a1, "alive", False, who="世界", what="演示阵亡（直接标记）")
+    game.basic.set_cell(game.find("阿乙"), "alive", False, who="世界", what="演示阵亡（直接标记）")
+    game.basic.change_hp(a3, -40, who="世界", what="演示打到归零")
+    print(f"\n→ A 方只剩阿丙且归零：alive={a3.alive}，战终了吗？{game.check_battle_end()}（归零不算死，反扑窗口保留）")
+    assert not game.battle_over and a3.alive
+    # 反扑：阿丙被回复拉回，把伯一打到归零
+    game.basic.change_hp(a3, 40, who="世界", what="反扑窗口：回复拉回")
+    act(game, a3, "dmg_square", 3, [b1])
+    game.basic.add_status(a3, kind="演示护盾", source_key=None, remains=9, payload={},
+                          who="世界", what="挂一条持续∞，等战终清除")
+    game.basic.gain_fake_points(a3, 4, who="世界", what="演示假池")
+    game.basic.apply_fake_to_panel(a3, "mana", 2, who="世界", what="假点加法限")
+    b2 = game.find("伯二")
+    game.basic.set_cell(b2, "monster", True, who="世界", what="演示：伯二按非玩家侧处理")
+    game.basic.gain_fake_points(b2, 3, who="世界", what="非玩家侧假池演示")
+    # 直接死亡动词收尾：B 方三人接连直接死亡 → B 方空 → 战终
+    print("\n→ 阿丙反扑后用【直接死亡】动词接连收掉 B 方三人：")
+    for victim in (b1, b2, game.find("伯三")):
+        game.die(victim, killer_uid=a3.uid, reason="直接死亡（反扑斩杀）")
+    assert game.battle_over and all(not c.alive for c in (b1, b2, game.find("伯三")))
+    print(f"   战终结果：{game.battle_result}；三人产出各 ⌈面板折算×20%⌉ 归阿丙")
+    print(f"   清持续：阿丙 的 演示护盾 还在吗？"
+          f"{bool([s for s in a3.statuses if s.kind == '演示护盾'])}（战终清除，含持续∞）")
+    assert not [s for s in a3.statuses if s.kind == "演示护盾"]
+    print(f"   法力复原：阿丙 法力 {a3.mana}（=法限 {a3.mana_limit}）；"
+          f"阿丙 假池 →{a3.fake_points}（玩家侧战终归零）；"
+          f"伯二（非玩家侧）假池保留 {b2.fake_points}")
+    assert a3.mana == a3.mana_limit and a3.fake_points == 0 and b2.fake_points == 3
+    try:
+        game.begin_round()
+    except RuntimeError as e:
+        print(f"   战终后开新回合 → 拒绝：{e}")
+    else:
+        raise AssertionError("战终后 begin_round 应拒绝")
+    game.rewind_to_round_start()
+    print("   rewind_to_round_start → 战终标记撤销，可继续（测试用动作）")
+    assert not game.battle_over
+    return game
+
+
+def demo_direct_death_output(game: Game) -> Game:
+    section("验收三十一（任务清单B批3）：直接死亡+死亡产出20%归击杀者、自付代价死消散、离场不产")
+    a1, b1, b2 = game.find("阿甲"), game.find("伯一"), game.find("伯二")
+    game.begin_round()
+    share = (game.basic.panel_cost(b1) + 4) // 5
+    print(f"\n→ 伯一面板折算 {game.basic.panel_cost(b1)} → 20% 向上取整 = {share} 点")
+    game.die(b1, killer_uid=a1.uid, reason="直接死亡")
+    print(f"   伯一 直接死亡：alive={b1.alive}；阿甲 属性点 {a1.points}→{a1.points}（产出已入袋）")
+    assert not b1.alive and a1.points == 25 + share
+    # 自付代价死：无击杀者 → 消散
+    game.basic.pay(b2, "hp", b2.hp, who=b2.name, what="演示自付生命代价至归零")
+    print(f"\n→ 伯二 自付生命代价到归零：hp={b2.hp}（归零，killer 记录＝无）")
+    assert b2.hp == 0
+    game.end_round()
+    game.begin_round()                      # 回始判命零
+    assert not b2.alive
+    print(f"   回始命零：alive={b2.alive}；产出 {share} 点无击杀者 → 消散（伯一那个教训）")
+    print(f"   阿甲 属性点仍 {a1.points}（没有多拿）")
+    assert a1.points == 25 + share
+    # 离场：脱离战斗不产属性点，也不算死
+    a2 = game.find("阿乙")
+    game.leave_battle(a2, reason="演示撤离")
+    print(f"\n→ 阿乙 离场：alive={a2.alive}、在场={a2.present}、产出=无")
+    assert a2.alive and not a2.present
+    return game
+
+
+def demo_mutual_draw(game: Game) -> Game:
+    section("验收三十二（任务清单B批3）：双方同一刻全灭＝双输，属性点都消散")
+    game.begin_round()
+    for char in game.characters:            # 全场六人同时打到归零（都没死）
+        game.basic.change_hp(char, -char.hp, who="世界", what="演示打到归零")
+    print(f"\n→ 全场六人同时归零（都没死）：战终了吗？{game.check_battle_end()}（反扑窗口）")
+    assert not game.battle_over
+    game.end_round()
+    game.begin_round()                      # 回始：六人一起命零
+    print(f"→ 回始判命零：alive={[c.alive for c in game.characters]} → {game.battle_result}")
+    assert game.battle_over and game.battle_result == "双输"
+    pools = [c.get("points") for c in game.characters]
+    print(f"→ 双方属性点池全部消散：{pools}（谁也不拿）")
+    assert all(v == 0 for v in pools)
+    return game
+
 def demo_rule_table() -> None:
     section("验收二十二（第三轮）：规则正文逐条对照（完整表见 engine_v2/对照表-规则正文.md）")
     path = Path(__file__).resolve().parent / "对照表-规则正文.md"
@@ -931,6 +1020,15 @@ def main() -> None:
     demo_points_exchange(build())
     demo_overdraft(build())
     demo_fake_points(build())
+
+    # ---------------- 任务清单B 批3：战终与生死 ----------------
+    print()
+    print("#" * 78)
+    print("# 任务清单B 批3（2026-12-30）：战终判定 / 清持续+法力复原 / 直接死亡 / 离场 / 产出 / 双输")
+    print("#" * 78)
+    demo_battle_end_window(build())
+    demo_direct_death_output(build())
+    demo_mutual_draw(build())
 
     section("附：第一场（3 对 3）的账本尾 10 笔（每笔都记改前的值）")
     for change in game.ledger.changes[-10:]:

@@ -66,11 +66,17 @@ class Game:
         self._zeroed: set[str] = set()
         # 本回合中途进场的角色（uid，按进场顺序＝队尾顺序）
         self._midround: list[str] = []
+        # 归零那一刻记下的击杀来源（uid）：命零/直接死亡时决定产出归谁（None＝消散）
+        self._killer_of: dict[str, str | None] = {}
+        # 战终标记（check_battle_end 设置；rewind_to_round_start 撤销）
+        self.battle_over: bool = False
+        self.battle_result: str | None = None
         # 回始那一刻的快照：倒回要按它把队列与几处内存标记一起退回去
         self._round_open = False
         self._zeroed_snapshot: set[str] = set()
         self._entered_snapshot: list[str] = []
         self._midround_snapshot: list[str] = []
+        self._killer_of_snapshot: dict[str, str | None] = {}
 
     # ---- 日志与编号 ----------------------------------------------------
     def emit(self, text: str) -> None:
@@ -117,7 +123,7 @@ class Game:
         return (-char.mana_limit, -char.blood_limit, -char.hp)
 
     def compute_order(self, *, first_round: bool = False) -> list[Character]:
-        alive = [c for c in self.characters if not c.is_dead]
+        alive = [c for c in self.characters if not c.is_dead and c.present]
         buckets: dict[tuple[int, int, int], list[Character]] = {}
         for char in alive:
             buckets.setdefault(self.sort_key(char), []).append(char)
@@ -155,6 +161,9 @@ class Game:
         self._zeroed_snapshot = set(self._zeroed)
         self._entered_snapshot = list(self._entered)
         self._midround_snapshot = list(self._midround)
+        self._killer_of_snapshot = dict(self._killer_of)
+        if self.battle_over:
+            raise RuntimeError("战斗已结束（战终）；要继续请 rewind_to_round_start 倒回或另开新局")
         # ① 回增：回合数 +1（数据里可挂 round.increase 监听；对照表 #35）
         self.open_event("round.increase", label=f"第{self.round_no}回合 回增（回合数+1）")
         self.judge_deaths()                     # 回始：先判命零，再结算回始效果
@@ -259,7 +268,7 @@ class Game:
 
     # ---- 有效操作 ------------------------------------------------------
     def legal_targets(self, actor: Character, spec: AbilitySpec, x: int) -> list[Character]:
-        alive = [c for c in self.characters if not c.is_dead]
+        alive = [c for c in self.characters if not c.is_dead and c.present]
         if spec.target.exclude_self:
             alive = [c for c in alive if c is not actor]
         return alive
@@ -837,6 +846,7 @@ class Game:
             self.basic.change_hp(
                 target, -effect.amount, who=who,
                 what=f"{label} 伤害{effect.amount}",
+                source_uid=effect.source_uid,
             )
             self.emit(
                 f"  执行：{target.name} 受到 {effect.amount} 点伤害"
@@ -876,13 +886,18 @@ class Game:
         """回到非归零状态（被回复、血限被抬回），下一回再归零才是新的一次。"""
         self._zeroed.discard(char.uid)
 
-    def on_zeroed(self, char: Character, reason: str) -> None:
-        """归零那一刻：生命或血限刚变成 0（“归零时／即将归零／致死”都在此刻触发）。"""
+    def on_zeroed(self, char: Character, reason: str,
+                  killer_uid: str | None = None) -> None:
+        """归零那一刻：生命或血限刚变成 0（“归零时／即将归零／致死”都在此刻触发）。
+
+        killer_uid＝把 ta 打到归零的来源（效果记来源的 uid）；None＝自付代价/事件等。
+        """
         if self._event_depth >= EVENT_MAX_DEPTH:
             return
         if char.uid in self._zeroed:
             return                                   # 同一时刻只算一次（生命与血限一起到 0）
         self._zeroed.add(char.uid)
+        self._killer_of[char.uid] = killer_uid
         self.emit(f"  触发：{char.name} 归零（{reason}）")
         self.open_event("zero", subject=char, label=f"{char.name} 归零（{reason}）")
 
@@ -896,6 +911,107 @@ class Game:
             self.emit(f"  触发：{char.name} 到回始仍为 0，命零")
             self.open_event("hp.zero", subject=char, label=f"{char.name} 命零")
             self.open_event("leave", subject=char, label=f"{char.name} 离场")
+            self.settle_death_output(char)
+            if char in self.order:
+                self.order.remove(char)
+        if zeroed:
+            self.check_battle_end()
+
+    # ---- 生死：直接死亡 / 离场 / 产出 / 战终 ------------------------------
+    def die(self, char: Character, *, killer_uid: str | None = None,
+            reason: str = "直接死亡") -> None:
+        """直接死亡：当即死亡，不等下回合（对照表 #62）。
+
+        killer_uid＝致死效果的来源；None＝无击杀者（产出消散）。
+        """
+        if not char.alive:
+            return
+        self._killer_of[char.uid] = killer_uid
+        self.basic.set_cell(char, "alive", False, who="世界", what=reason)
+        self.emit(f"  触发：{char.name} {reason}（当即死亡，不等下回合）")
+        self.open_event("hp.zero", subject=char, label=f"{char.name} {reason}")
+        self.open_event("leave", subject=char, label=f"{char.name} 离场")
+        self.settle_death_output(char)
+        if char in self.order:
+            self.order.remove(char)
+        self.check_battle_end()
+
+    def leave_battle(self, char: Character, *, reason: str = "主动离场") -> None:
+        """离场：脱离战斗但没死，不产属性点（对照表 #64）。"""
+        if not char.alive:
+            raise ValueError("死亡的角色不能再离场")
+        if not char.present:
+            return
+        self.basic.set_cell(char, "present", False, who=char.name, what=reason)
+        self.emit(f"【离场】{char.name} 脱离战斗（没死、不产属性点）")
+        self.open_event("leave", subject=char, label=f"{char.name} 离场")
+        if char in self.order:
+            self.order.remove(char)
+        self.check_battle_end()
+
+    def settle_death_output(self, char: Character) -> None:
+        """死亡产出：20% 属性点（面板折算，向上取整）归击杀者；没有击杀者则消散。"""
+        share = (self.basic.panel_cost(char) + 4) // 5        # ⌈折算值×20%⌉，整数运算
+        killer_uid = self._killer_of.get(char.uid)
+        killer = next((c for c in self.characters
+                       if c.uid == killer_uid and c.alive and c.present), None)
+        if killer is None:
+            self.emit(
+                f"  产出：{char.name} 的属性点产出 {share} 点"
+                "（面板折算，向上取整）没有击杀者，消散"
+            )
+            return
+        self.basic.add_int(killer, "points", share, who="世界",
+                           what=f"击杀产出：{char.name} 的 20% 属性点")
+        self.emit(
+            f"  产出：{char.name} 产出 {share} 点属性点"
+            f"（⌈面板折算{self.basic.panel_cost(char)}×20%⌉）归 {killer.name}"
+        )
+
+    def check_battle_end(self) -> bool:
+        """战终判定：一方在场者全部死亡或离场 → 战斗结束；双方同一刻全灭＝双输。
+
+        归零但还没死的不算（保留反扑窗口，对照表 #44）。
+        """
+        if self.battle_over:
+            return True
+        factions = {c.faction_key for c in self.characters}
+        standing: dict[str, list[Character]] = {f: [] for f in factions}
+        for c in self.characters:
+            if c.alive and c.present and c.faction_key in standing:
+                standing[c.faction_key].append(c)
+        empty = [f for f in factions if not standing[f]]
+        if not empty:
+            return False
+        self.battle_over = True
+        if len(empty) == len(factions):
+            self.battle_result = "双输"
+            self.emit("【战终】双方在场者同一刻全灭＝双输：双方的属性点都消散，谁也不拿")
+            for c in self.characters:
+                if c.get("points"):
+                    self.basic.set_cell(c, "points", 0, who="世界",
+                                        what="双输：属性点消散")
+        else:
+            winners = [f for f in factions if f not in empty]
+            self.battle_result = "胜方阵营 " + "、".join(sorted(winners))
+            self.emit(f"【战终】一方在场者全部死亡或离场——战斗结束（胜方：{self.battle_result}）")
+        self.emit("【战终】清除持续效果，法力复原")
+        self.cleanup_battle_end()
+        return True
+
+    def cleanup_battle_end(self) -> None:
+        """战终清理：清除持续效果（含持续∞；带撤销钩子的同步撤销）、法力复原、
+        玩家侧假属性点归零（正文「属性·假属性点」：战终假池归零只对玩家侧）。"""
+        for char in list(self.characters):
+            for status in list(char.statuses):
+                self.basic.remove_status(char, status, who="世界",
+                                         what="战终清除持续效果")
+            if char.mana != char.mana_limit:
+                self.basic.set_cell(char, "mana", char.mana_limit, who="世界",
+                                    what="战终法力复原")
+            if not char.monster and (char.fake_points or char.statuses):
+                self.basic.clear_fake_points(char, who="世界",
+                                             what="战终：假属性点归零（玩家侧）")
 
     # ---- 结束一段持续 --------------------------------------------------
     def end_status(self, status: Status, *, reason: str = "到期") -> None:
@@ -948,6 +1064,9 @@ class Game:
         self._zeroed = set(self._zeroed_snapshot)
         self._entered = list(self._entered_snapshot)
         self._midround = list(self._midround_snapshot)
+        self._killer_of = dict(self._killer_of_snapshot)
+        self.battle_over = False
+        self.battle_result = None
         self.turn_owner = None
         if self._round_open:
             self.order = self.compute_order(first_round=self.round_no == 1)

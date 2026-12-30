@@ -170,6 +170,8 @@ class Character:
         cooldown: int = 0,
         points: int = 25,
         fake_points: int = 0,
+        present: bool = True,
+        monster: bool = False,
     ) -> None:
         object.__setattr__(self, "uid", uid)
         object.__setattr__(self, "name", name)
@@ -186,6 +188,8 @@ class Character:
                 "cooldown": Cell("cooldown", cooldown),
                 "points": Cell("points", points),
                 "fake_points": Cell("fake_points", fake_points),
+                "present": Cell("present", present),
+                "monster": Cell("monster", monster),
                 "actions": Cell("actions", 0),
                 "alive": Cell("alive", True),
             },
@@ -240,6 +244,16 @@ class Character:
     @property
     def fake_points(self) -> int:
         return self.cells["fake_points"].get()
+
+    @property
+    def present(self) -> bool:
+        """在场：死亡或离场后为 False（离场＝脱离战斗但没死）。"""
+        return bool(self.cells["present"].get())
+
+    @property
+    def monster(self) -> bool:
+        """战终假池归零只对非本标记角色（正文「属性·假属性点」：玩家侧归零、另一侧不归零）。"""
+        return bool(self.cells["monster"].get())
 
     @property
     def actions(self) -> int:

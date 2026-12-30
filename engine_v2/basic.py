@@ -128,6 +128,11 @@ class BasicActions:
         after = before - amount
         if after < 0:
             raise ValueError(f"{char.name} 付不起 {resource}{amount}")
+        if resource == "hp":
+            # 生命代价＝失去生命：走 change_hp，归零/命零语义照走；
+            # 来源不记＝死于自己支付的代价，无击杀者（产出消散）。
+            return self.change_hp(char, -amount, who=who,
+                                  what=what or f"支付生命{amount}", restorable=False)
         return self._emit(
             who=who,
             what=what or f"支付{resource}{amount}",
@@ -170,7 +175,7 @@ class BasicActions:
         )
 
     def change_hp(self, char: Character, delta: int, *, who: str, what: str,
-                  restorable: bool = True) -> None:
+                  restorable: bool = True, source_uid: str | None = None) -> None:
         """改当前生命：封顶在上限、不低过 0；掉血先吃临时加值；到 0 就是归零。"""
         before = char.hp
         if delta >= 0:
@@ -197,8 +202,8 @@ class BasicActions:
         if after > 0:
             self.game.clear_zero(char)
         if before > 0 and after == 0:
-            # 归零：此刻触发（命零要等到下回合开始再判）
-            self.game.on_zeroed(char, "生命")
+            # 归零：此刻触发（命零要等到下回合开始再判）；击杀来源一并记下
+            self.game.on_zeroed(char, "生命", killer_uid=source_uid)
 
     def hp_cap_exempt(self, char: Character) -> bool:
         """上限封顶的豁免：数据里给状态写 values 之外的 payload.exempt_cap。"""
@@ -225,7 +230,7 @@ class BasicActions:
             left -= used
 
     def set_panel(self, char: Character, field: str, value: int, *,
-                  who: str, what: str) -> None:
+                  who: str, what: str, source_uid: str | None = None) -> None:
         """改上限（血限／法限）：当前值同步增减，降到 0 就归零。"""
         if field not in {"blood_limit", "mana_limit"}:
             raise ValueError(f"不是上限：{field}")
@@ -238,7 +243,7 @@ class BasicActions:
         if field == "blood_limit":
             self.change_hp(char, delta, who=who, what=f"{what}（当前生命同步）")
             if after == 0:
-                self.game.on_zeroed(char, "血限")
+                self.game.on_zeroed(char, "血限", killer_uid=source_uid)
         else:
             current = char.mana
             target = max(0, min(current + delta, after))
