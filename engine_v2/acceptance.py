@@ -1023,7 +1023,7 @@ def demo_surge_and_override(game: Game) -> Game:
 
 
 def demo_layers_threshold(game: Game) -> Game:
-    section("验收三十六（任务清单B批4）：同名层数相加＋跨过50层阈值（非玩家侧每50层免疫一种）")
+    section("验收三十六（任务清单B批4）：同名层数相加＋试验状态阈值（与验收四十一的正式异变分开）")
     install_triggers(game)
     b1 = game.find("伯一")
     game.basic.set_cell(b1, "monster", True, who="世界", what="演示：按非玩家侧处理")
@@ -1337,6 +1337,93 @@ def report_single_use(game: Game) -> None:
     print("  - 残韵插入窗口（原本一段专门的窗口函数）→ 遗物数据里的 sheet.before 监听器")
 
 
+def demo_scaled_special_events() -> None:
+    section("验收四十一（总清单 §二）：异变缩放、实时迷失、出生免疫与救赎")
+    write = {"who": "验收", "what": "缩放锚点"}
+    for blood, mana, expected in ((61, 7, 50), (300, 25, 200)):
+        trial = Character("c", "试者", race_key="race_microlight", faction_key="A",
+                          blood_limit=blood, hp=blood, mana_limit=mana, mana=mana)
+        game = Game([trial], seed=17)
+        line = game.special.mutation_threshold(trial)
+        assert line == expected
+        game.basic.change_mutation(trial, line - 1, **write)
+        assert trial.alive
+        print(f"→ P={game.basic.panel_cost(trial)}，异变{trial.mutation}，阈值{line}：仍存活")
+        game.basic.change_mutation(trial, 1, **write)
+        assert trial.is_dead and trial.hp == 0 and game.special.is_monster(trial)
+        print(f"→ 异变{trial.mutation}：直接死亡；尸体种族={rn(game, trial.race_key)}，阵营={trial.faction_key}")
+
+    host = Character("a", "持有者", race_key="race_microlight", faction_key="A",
+                     blood_limit=61, hp=61, mana_limit=7, mana=7, points=0)
+    game = Game([host], seed=17)
+    for points, birth, slots in ((50, 25, 0), (100, 50, 1), (300, 150, 3)):
+        target = game.generate_monster(f"c{points}", f"试生成{points}", faction_key="B", points=points)
+        immunity = target.get("mutation_immunities")
+        assert target.mutation == birth and len(set(immunity)) == slots
+        print(f"→ 生成 P={points}，面板血/法={target.blood_limit}/{target.mana_limit}，"
+              f"出生异变{target.mutation}，免疫{list(immunity)}")
+        if points == 50:
+            first = target
+    game.admit(first)
+    game.begin_round()
+    game.basic.change_mutation(first, 75, **write)
+    low = game.special.redemption_hp_threshold(first)
+    game.basic.change_hp(first, low - first.hp, **write)
+    assert first.present and game.special.pending_redemption is None
+    print(f"→ P50 目标压至生命{first.hp}（门槛{low}），异变{first.mutation}不救赎")
+    game.basic.change_mutation(first, -1, **write)
+    assert not first.present and game.special.pending_redemption["mutation"] == 99
+    print(f"→ 生命{first.hp}不变、异变{first.mutation}：离场待救赎")
+    game.resolve_redemption("终结", recipient=host)
+    assert first.is_dead and host.get("points") == 10
+    print(f"→ 终结后按击杀产出，持有者得{host.get('points')}点")
+
+    game = build(seed=17)
+    caster, target = game.find("伯一"), game.find("伯二")
+    game.begin_round()
+    line = game.special.mutation_threshold(target)
+    game.basic.change_mutation(target, line - 1, **write)
+    race = rn(game, game.special.monster_race)
+    sheet = game.use_ability(caster, "morph_race", 1, [target], params={"races": {target.name: race}})
+    assert sheet.valid and game.special.is_monster(target) and target.mutation == line - 1
+    print(f"→ {nm(game, 'morph_race')}切入 {race} 后仍 {target.mutation} 层，未加出生异变")
+    game.basic.change_mutation(target, 1, **write)
+    assert target.alive
+    print(f"→ 继续叠到 {target.mutation} 层，仍存活；结束该角色行动触发到期")
+    game.close_turn(target)
+    assert target.is_dead and target.mutation == line
+    print(f"→ 原种族恢复时保留 {target.mutation} 层，当场迷失")
+
+
+def demo_sculpture_clock() -> None:
+    section("验收四十二（总清单 §二）：法限检查、雕塑入库与实际使用")
+    hero = Character("a", "持有者", race_key="race_microlight", faction_key="A",
+                     blood_limit=61, hp=61, mana_limit=7, mana=7)
+    mage = Character("m", "法师", race_key="race_microlight", faction_key="B",
+                     blood_limit=101, hp=101, mana_limit=1, mana=1)
+    dummy = Character("d", "零法限目标", race_key="race_microlight", faction_key="B",
+                      blood_limit=61, hp=61, mana_limit=0, mana=0)
+    game = Game([hero, mage, dummy], seed=17)
+    write = {"who": "验收", "what": "回终锚点"}
+    for round_no, limit, count in ((1, 1, 1), (2, 0, 0), (3, 1, 1), (4, 1, 0)):
+        game.begin_round()
+        game.basic.set_panel(mage, "mana_limit", limit, **write)
+        game.basic.pay(mage, "mana", mage.mana, **write)
+        game.end_round(relic_recipient=hero)
+        streak = game.special.zero_mana_rounds.get(mage.uid, 0)
+        assert dummy.present and dummy.uid not in game.special.zero_mana_rounds and streak == count
+        print(f"→ 回终{round_no}：零法限目标在场={dummy.present}；法师法限{mage.mana_limit}、"
+              f"法力{mage.mana}、在场={mage.present}、连续记录{streak}")
+    item, = hero.relics
+    assert not mage.present and mage.alive and item.durability == 6
+    assert game.use_relic(hero, item, mode="shield").valid
+    print(f"→ 战始血限{mage.get('battle_start_blood_limit')}，所得【{item.label}】6耐久；"
+          f"使用获得{hero.statuses[0].values['pool']}格挡")
+    sheet = game.use_relic(hero, item, mode="damage", target=dummy, hit_damages=[1, 2, 3, 10])
+    assert sheet.valid and dummy.hp == 45 and item.durability == 4
+    print(f"→ 四段实伤{[eff.amount for eff in sheet.effects]}，目标生命{dummy.hp}，余耐久{item.durability}")
+
+
 def main() -> None:
     game = build()
     section("0. 开局名单（没有主角，所有人都只是格子）")
@@ -1427,6 +1514,8 @@ def main() -> None:
     demo_battles_cooldown_depletion()
     demo_offsets_pact_forget()
     demo_spells()
+    demo_scaled_special_events()
+    demo_sculpture_clock()
 
     section("附：第一场（3 对 3）的账本尾 10 笔（每笔都记改前的值）")
     for change in game.ledger.changes[-10:]:

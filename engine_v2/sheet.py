@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from engine_v2.model import Character
+from engine_v2.model import Character, RelicInstance
 from engine_v2.registry import AbilitySpec
 
 PHASES = ("开单", "付代价", "插手", "执行", "记账", "触发")
@@ -40,6 +40,7 @@ class CostItem:
     clamp: bool = False             # 强加的代价：资源不足扣至 0（生命不足正常命零）
     trait: str | None = None
     note: str = ""
+    relic: RelicInstance | None = None
     paid: bool = False
     skipped: bool = False
     # 已经处理过这笔代价的监听器（防止自己拆出来的新代价又被自己拆）
@@ -57,7 +58,8 @@ class Sheet:
     targets: list[Character]
     params: dict[str, Any] = field(default_factory=dict)
     phase: str = "开单"
-    kind: str = "ability"           # ability / event
+    kind: str = "ability"           # ability / event / relic
+    relic: RelicInstance | None = None
     label: str = ""                 # 事件单的名字（回终、命零……）
     event: str | None = None        # 这张单是哪个事件点开的
     subject: Character | None = None  # 事件的主角（命零的人、行动完毕的人、状态的主人）

@@ -13,10 +13,12 @@
 from __future__ import annotations
 
 import random
+from math import isqrt
 from typing import Any, Callable, Iterable
 
 from engine_v2 import effects as op_runner
-from engine_v2.basic import BasicActions
+from engine_v2.basic import BLOOD_PER_POINT, POINTS_PER_MANA, BasicActions
+from engine_v2.special_events import SpecialEvents
 from engine_v2.events import EventBus, ceil_share
 from engine_v2.ledger import Ledger
 from engine_v2.model import Character, RelicInstance, Status
@@ -49,6 +51,8 @@ class Game:
         self.rng = random.Random(seed)
         self.ledger = Ledger()
         self.basic = BasicActions(self)
+        self.special = SpecialEvents(self)
+        self._special_snapshot = self.special.checkpoint()
         self.bus = EventBus(self)
         self.round_no = 0
         self.order: list[Character] = []
@@ -84,6 +88,7 @@ class Game:
         self._entered_snapshot: list[str] = []
         self._midround_snapshot: list[str] = []
         self._killer_of_snapshot: dict[str, str | None] = {}
+        self._mutation_snapshot = {char.uid: char.mutation for char in self.characters}
 
     # ---- 日志与编号 ----------------------------------------------------
     def emit(self, text: str) -> None:
@@ -124,6 +129,27 @@ class Game:
         """敌对＝不同阵营（阵营写在角色的格子里，引擎不认具体阵营名）。"""
         return left.faction_key != right.faction_key
 
+    def generate_monster(self, uid: str, name: str, *, faction_key: str, points: int) -> Character:
+        """首次生成；以预算 P 初始化面板和出生异变。已生成的角色直接走进场。"""
+        if type(points) is not int or points < POINTS_PER_MANA + 1:
+            raise ValueError("公式生成要求至少3点，才能同时分配正血限和正法限")
+        mana = self.basic.draw(who=name, what="生成法限",
+                               value=self.rng.randint(1, (points - 1) // POINTS_PER_MANA))
+        blood = (points - POINTS_PER_MANA * mana) * BLOOD_PER_POINT
+        char = Character(uid, name, race_key=self.special.monster_race, faction_key=faction_key,
+                         blood_limit=blood, mana_limit=mana, hp=blood, mana=mana, monster=True, points=0)
+        self.basic.change_mutation(char, self.special.birth_layers(points),
+                                   who="世界", what=f"生成点数 {points}：出生异变")
+        innate = self.registry.race(char.race_key).innate
+        if innate:
+            relic = self.registry.relic(innate)
+            self.basic.grant_relic(char, relic.key, relic.durability, who="世界", what="先天遗物")
+        return char
+
+    def resolve_redemption(self, option: str, *, recipient: Character,
+                           name: str | None = None) -> Character | None:
+        return self.special.resolve_redemption(option, recipient=recipient, name=name)
+
     # ---- 排队 ----------------------------------------------------------
     @staticmethod
     def sort_key(char: Character) -> tuple[int, int, int]:
@@ -162,6 +188,10 @@ class Game:
 
     # ---- 回合 ----------------------------------------------------------
     def begin_round(self) -> None:
+        if self.special.pending_redemption is not None:
+            raise ValueError("须先结算救赎")
+        if self.battle_over:
+            raise RuntimeError("战斗已结束（战终）；要继续请 rewind_to_round_start 倒回或另开新局")
         self.round_no += 1
         self._round_checkpoint = self.ledger.checkpoint()
         self._round_open = True
@@ -169,8 +199,8 @@ class Game:
         self._entered_snapshot = list(self._entered)
         self._midround_snapshot = list(self._midround)
         self._killer_of_snapshot = dict(self._killer_of)
-        if self.battle_over:
-            raise RuntimeError("战斗已结束（战终）；要继续请 rewind_to_round_start 倒回或另开新局")
+        self._mutation_snapshot = {char.uid: char.mutation for char in self.characters}
+        self._special_snapshot = self.special.checkpoint()
         if self.round_no == 1:
             self.start_battle()          # 战始（一场一次）：法力给满＋枯竭结算
         # ① 回增：回合数 +1（数据里可挂 round.increase 监听；对照表 #35）
@@ -194,10 +224,18 @@ class Game:
                 self.open_event("enter", subject=char, label=f"{char.name} 进场")
         self.open_event("round.begin", label=f"第{self.round_no}回合 回始")
 
-    def end_round(self) -> None:
-        """回终：开一张事件单，让数据里挂在回终的触发先算，再进下一回合。"""
+    def end_round(self, *, relic_recipient: Character | None = None) -> None:
+        """先跑回终监听，再结算特殊事件；调用方可明确提供本场事件产物的持有者。"""
+        if self.battle_over or not self.round_no or self.special.sculpture_round == self.round_no:
+            return
+        if self.special.pending_redemption is not None:
+            raise ValueError("须先结算救赎")
+        if relic_recipient is not None and (relic_recipient not in self.characters
+                                            or not relic_recipient.alive or not relic_recipient.present):
+            raise ValueError("事件产物接收者不在场")
         self.emit(f"【第{self.round_no}回合·回终】")
         self.open_event("round.end", label=f"第{self.round_no}回合 回终")
+        self.special.settle_round_end(relic_recipient)
 
     # ---- 法术 ------------------------------------------------------------
 
@@ -251,6 +289,9 @@ class Game:
         self.emit(f"  法术【{binding['name']}】{tag}开始"
                   + (f"（循环第 {count + 1} 轮）" if count else ""))
         for index, step in enumerate(binding["steps"]):
+            if self.special.pending_redemption is not None or not char.alive or not char.present:
+                self.emit("  法术中断：待救赎或施放者已离场")
+                return
             if not auto:
                 if char.actions < 1:
                     self.emit(f"  法术中断：第 {index + 1} 步前主动出手不足"
@@ -353,6 +394,8 @@ class Game:
         for char in self.characters:
             if not char.alive or not char.present:
                 continue
+            self.basic.set_cell(char, "battle_start_blood_limit", char.blood_limit,
+                                who="世界", what="战始血限快照")
             self.basic.set_cell(char, "mana", char.mana_limit, who="世界",
                                 what="战始法力给满")
             dep = char.get("depletion")
@@ -389,7 +432,9 @@ class Game:
         if char.is_dead:
             raise ValueError("已死亡的角色不能再进场")
         if char not in self.characters:
-            self.characters.append(char)             # 中途进场：先真正入册
+            self.basic.add_character(char, who="世界", what="进场登记")
+        if not char.present:
+            self.basic.set_cell(char, "present", True, who="世界", what="进入战斗")
         if not self._round_open:
             self.emit(f"【进场】{char.name} 在回始前进场，待本回合回始排队")
             return
@@ -464,8 +509,13 @@ class Game:
         return alive
 
     def has_valid_action(self, actor: Character) -> bool:
-        if actor.is_dead or actor.actions < 1:
+        if (self.battle_over or self.special.pending_redemption is not None or actor not in self.characters
+                or not actor.alive or not actor.present or actor.actions < 1):
             return False
+        for relic in actor.relics:
+            if relic.usable and relic.durability is not None and any(
+                    self._relic_targets(actor, choice.target) for choice in self.registry.relic(relic.key).active.values()):
+                return True
         for instance in actor.abilities:
             if instance.disabled or actor.cooldowns.get(instance.key, 0) > 0:
                 continue
@@ -529,6 +579,14 @@ class Game:
     def acquired_count(self, char: Character) -> int:
         return len([a for a in char.abilities if a.origin != "innate"])
 
+    def can_gain_relic(self, char: Character) -> bool:
+        if self.special.is_monster(char):
+            return True
+        innate_keys = {race.innate for race in self.registry.races.values()}
+        extra_relics = sum(r.key not in innate_keys and "innate_race_relic" not in self.registry.relic(r.key).traits
+                           for r in char.relics)
+        return self.acquired_count(char) + extra_relics < self.page_limit
+
     # ---- 插手选择 ------------------------------------------------------
     def set_policy(self, policy: Callable[..., Any] | None) -> None:
         self.policy = policy
@@ -541,7 +599,7 @@ class Game:
         """插手者能选什么，由数据里的 `choose` 决定（引擎只认几种选法）。"""
         choose = listener.choose or {}
         kind = choose.get("type")
-        if kind != "edges":
+        if kind != "edges" or sheet.ability is None:
             return []
         types = choose.get("types") or list(self.registry.resonance_types)
         exclude_held = bool(choose.get("exclude_held", True))
@@ -569,10 +627,11 @@ class Game:
         )
 
     def immune_causes(self, char: Character) -> set[str]:
-        """当前免疫的特殊事件致死/离场成因（异变累积 50 层所得，数据写在状态 payload）。"""
-        causes: set[str] = set()
+        """当前免疫的特殊事件成因：累积异变所得，以及数据声明的有效状态。"""
+        causes: set[str] = set(char.get("mutation_immunities"))
         for status in char.statuses:
-            causes.update(status.payload.get("immune_causes") or ())
+            if not status.suspended:
+                causes.update(status.payload.get("immune_causes") or ())
         return causes
 
     def fire_status_gained(self, char: Character, status: Status) -> None:
@@ -710,10 +769,55 @@ class Game:
         )
         if not self._static_validate(sheet):
             return sheet
+        return self._resolve_sheet(sheet)
+
+    def _relic_targets(self, actor: Character, mode: str) -> list[Character]:
+        return [c for c in self.characters if self.special.effect_target_available(c)
+                and (mode != "self" or c is actor) and (mode != "enemy" or self.is_enemy(actor, c))]
+
+    def use_relic(self, actor: Character, relic: RelicInstance, *, mode: str = "use",
+                  target: Character | None = None, hit_damages: list[int] | None = None) -> Sheet:
+        """主动遗物也开单；参数和合法性在扣出手、耐久以前确认。"""
+        spec = self.registry.relic(relic.key)
+        choice = spec.active.get(mode)
+        if choice is not None and choice.target == "self" and target is None:
+            target = actor
+        sheet = Sheet(self.next_sheet_id(), actor, None, 1, [target] if target is not None else [],
+                      kind="relic", label=relic.label or spec.name, relic=relic)
+        self.sheets.append(sheet)
+        if (self.battle_over or self.special.pending_redemption is not None
+                or actor not in self.characters or not actor.alive or not actor.present
+                or not any(r is relic for r in actor.relics) or not relic.usable
+                or relic.durability is None or actor.actions < 1):
+            sheet.forbid("当前不能使用该遗物")
+        elif choice is None or target not in self._relic_targets(actor, choice.target):
+            sheet.forbid("遗物用法或目标不合法")
+        if not sheet.valid:
+            return self._void(sheet)
+        for op in choice.ops:
+            if "fixed_total" in op:
+                total = self.resolve_amount(op["fixed_total"], sheet, {})
+                try:
+                    sheet.params["fixed_hits"] = self._fixed_hits(total, hit_damages)
+                except ValueError as exc:
+                    sheet.forbid(str(exc))
+                    return self._void(sheet)
+        self.emit(f"  结算单#{sheet.sid} 开单：{actor.name} 用【{sheet.title()}】 → {sheet.target_names()}")
+        self.spawn_cost(sheet, payer=actor, resource="action", amount=1)
+        self.spawn_cost(sheet, payer=actor, resource="relic", amount=1, relic=relic)
+        return self._resolve_sheet(sheet, ops=choice.ops)
+
+    def _resolve_sheet(self, sheet: Sheet, *, ops=None) -> Sheet:
+        actor = sheet.actor
         self.bus.fire("sheet.open", sheet)
         if not sheet.valid:
             return self._void(sheet)
-        self.phase_cost(sheet)
+        if sheet.ability is not None:
+            self.phase_cost(sheet)
+        elif not self.pay_cost_items(sheet, 0):
+            sheet.forbid("付不起代价")
+        if not actor.alive or not actor.present:
+            sheet.forbid("代价结算后发动者已死亡或离场")
         if not sheet.valid:
             return self._void(sheet)
         sheet.phase = "插手"
@@ -721,7 +825,7 @@ class Game:
         if not sheet.valid:
             return self._void(sheet)
         sheet.phase = "执行"
-        self._execute(sheet)
+        self._execute(sheet, ops=ops)
         if not sheet.valid:
             return self._void(sheet)
         sheet.phase = "触发"
@@ -745,7 +849,10 @@ class Game:
             sheet.forbid("X=0：拒绝发动")
             self.emit("  X=0：拒绝发动，不支付代价、不消耗出手、不产生结算。")
             return False
-        if actor.is_dead:
+        if self.special.pending_redemption is not None:
+            sheet.forbid("须先结算救赎")
+            return False
+        if actor.is_dead or not actor.present:
             sheet.forbid("发动者不在场")
             return False
         instance = actor.ability(spec.key)
@@ -791,7 +898,7 @@ class Game:
             sheet.forbid("目标不合规")
             self.emit(f"  无效：目标不合规（需要 {need} 个互不重复的目标，实给 {len(targets)} 个）。")
             return False
-        if any(t not in self.characters or t.is_dead for t in targets):
+        if any(t not in self.characters or t.is_dead or not t.present for t in targets):
             sheet.forbid("目标不合法")
             self.emit("  无效：目标不合法（不在场）。")
             return False
@@ -810,10 +917,11 @@ class Game:
 
     # ---- 付代价 --------------------------------------------------------
     def spawn_cost(self, sheet: Sheet, *, payer: Character, resource: str, amount: int,
-                   trait: str | None = None, note: str = "") -> CostItem:
+                   trait: str | None = None, note: str = "",
+                   relic: RelicInstance | None = None) -> CostItem:
         item = CostItem(
             cid=self.next_cost_id(), payer=payer, resource=resource,
-            amount=amount, nominal=amount, trait=trait, note=note,
+            amount=amount, nominal=amount, trait=trait, note=note, relic=relic,
         )
         sheet.costs.append(item)
         return item
@@ -925,35 +1033,35 @@ class Game:
             item.paid = True
             return True
         if item.resource in {"mana_limit", "blood_limit"}:
-            if payer.get(item.resource) < item.amount:
+            before = payer.get(item.resource)
+            if before < item.amount and not item.clamp:
                 return False
             label = "法限" if item.resource == "mana_limit" else "血限"
-            before = payer.get(item.resource)
             self.basic.set_panel(
                 payer, item.resource, before - item.amount, who=payer.name,
-                what=f"{sheet.title()} 代价：{label} -{item.amount}",
+                what=f"{sheet.title()} 代价：{label} -{item.amount}", restorable=restorable,
             )
             self.emit(f"  付代价：{label} {before}→{payer.get(item.resource)}")
             item.paid = True
             return True
         if item.resource == "mutation":
-            stack = next((s for s in payer.statuses if s.payload.get("stack_field")), None)
-            if stack is None:
-                return False
-            field = stack.payload["stack_field"]
-            before = stack.values.get(field, 0)
-            self.basic.set_status_value(
-                payer, stack, field, before + item.amount,
-                who=payer.name, what=f"{sheet.title()} 代价：异变 +{item.amount} 层",
-            )
-            self.emit(f"  付代价：异变 {before}→{stack.values.get(field, 0)} 层")
+            before = payer.mutation
+            self.basic.change_mutation(payer, item.amount, who=payer.name,
+                                       what=f"{sheet.title()} 代价：异变 +{item.amount} 层", restorable=False)
+            self.emit(f"  付代价：异变 {before}→{payer.mutation} 层")
             item.paid = True
             return True
         if item.resource == "forget":
             # 失忆X（正文「代价」）：本次轮回永久失去自身拥有的 X 种道纹。
-            keys = sheet.params.get("forget")
-            owned = [inst.key for inst in payer.abilities]
-            if (not isinstance(keys, list) or len(keys) != item.amount
+            owned = list(dict.fromkeys(inst.key for inst in payer.abilities))
+            count = item.amount
+            if item.clamp:
+                count = min(count, len(owned))
+                keys = self.basic.draw(who=payer.name, what=f"{sheet.title()} 随机失忆",
+                                       value=self.rng.sample(owned, count)) if count else []
+            else:
+                keys = sheet.params.get("forget")
+            if (not isinstance(keys, list) or len(keys) != count
                     or len(set(keys)) != len(keys)
                     or any(k not in owned for k in keys)):
                 self.emit(
@@ -963,11 +1071,19 @@ class Game:
                 return False
             for key in keys:
                 self.basic.remove_ability(payer, key, who=payer.name,
-                                          what="失忆：本次轮回永久失去")
+                                          what="失忆：本次轮回永久失去", restorable=restorable)
                 forgotten = list(payer.forgotten) + [key]
                 self.basic.set_cell(payer, "forgotten", forgotten, who=payer.name,
                                     what="失忆：无法再次获得", restorable=False)
                 self.emit(f"  失忆：{payer.name} 永久失去【{self._name(key)}】")
+            item.paid = True
+            return True
+        if item.resource == "cooldown" and item.clamp:
+            cds = dict(payer.cooldowns)
+            for instance in payer.abilities:
+                cds[instance.key] = max(cds.get(instance.key, 0), item.amount)
+            self.basic.set_cell(payer, "cooldowns", cds, who=payer.name,
+                                what=f"{sheet.title()} 全部道纹冷却{item.amount}", restorable=False)
             item.paid = True
             return True
         if item.resource == "action":
@@ -979,8 +1095,9 @@ class Game:
             item.paid = True
             return True
         if item.resource == "relic":
-            relic = self.relic_with_trait(payer, item.trait)
-            if relic is None or (relic.durability or 0) < item.amount:
+            relic = item.relic if item.relic is not None else self.relic_with_trait(payer, item.trait)
+            if (relic is None or not any(r is relic for r in payer.relics)
+                    or not relic.usable or (relic.durability or 0) < item.amount):
                 return False
             before = relic.durability
             self.basic.pay_relic(
@@ -1099,20 +1216,32 @@ class Game:
     def resolve_amount(self, spec: Any, sheet: Sheet, ctx: dict[str, Any]) -> int:
         return op_runner.resolve_amount(spec, self, sheet, ctx)
 
-    def _execute(self, sheet: Sheet) -> None:
+    def _execute(self, sheet: Sheet, *, ops=None) -> None:
         ctx: dict[str, Any] = {
             "who": sheet.actor.name if sheet.actor is not None else "世界",
             "targets": sheet.targets,
             "x": sheet.x,
             "source_uid": sheet.actor.uid if sheet.actor is not None else None,
         }
-        self._run_ops_on_sheet(sheet, sheet.ability.ops if sheet.ability is not None else (), ctx)
+        if ops is None:
+            ops = sheet.ability.ops if sheet.ability is not None else ()
+        self._run_ops_on_sheet(sheet, ops, ctx)
         if sheet.effects:
             self._run_effects(sheet)
 
     def _run_ops_on_sheet(self, sheet: Sheet, ops: Any, ctx: dict[str, Any]) -> None:
         """数据里的 ops：伤害／回复先变成单上的效果项（能被插手改），其余当场跑。"""
         for op in ops or ():
+            if op["op"] not in {"lose_hp", "gain_hp"} and any(not e.done for e in sheet.effects):
+                # 按声明顺序完成生命结算；中间状态已救赎的目标不能继续吃后续动作。
+                self._run_effects(sheet)
+                if not sheet.valid:
+                    break
+            if sheet.kind in {"ability", "relic"} and sheet.targets:
+                active = [target for target in sheet.targets if self.special.effect_target_available(target)]
+                if not active:
+                    break
+                ctx["targets"] = active
             if op["op"] in {"lose_hp", "gain_hp"}:
                 self._plan_effects(sheet, op, ctx)
             else:
@@ -1126,6 +1255,11 @@ class Game:
             source_uid = sheet.actor.uid
         source = sheet.ability.key if sheet.ability is not None else (sheet.label or sheet.event)
         for target in targets:
+            if "fixed_total" in op:
+                for part in sheet.params["fixed_hits"]:
+                    self.spawn_effect(sheet, kind=kind, target=target, amount=part,
+                                      source=source, source_uid=source_uid)
+                continue
             if "random_total" in op:
                 cap = eval_expr(str(op["random_total"]), sheet.x)
                 times = max(1, eval_expr(str(op.get("times", "1")), sheet.x))
@@ -1148,6 +1282,18 @@ class Game:
                 sheet, kind=kind, target=target, amount=amount,
                 source=source, source_uid=source_uid, payload=payload,
             )
+
+    @staticmethod
+    def _fixed_hits(total: int, hits: list[int] | None) -> list[int]:
+        """固定伤害按最近平方数的段数分配；每段非负，总和不超过该平方。"""
+        low = isqrt(total)
+        times = low if total <= low * (low + 1) else low + 1
+        if hits is None:
+            return [times] * times
+        if (not isinstance(hits, (list, tuple)) or len(hits) != times
+                or any(type(hit) is not int or hit < 0 for hit in hits) or sum(hits) > times * times):
+            raise ValueError(f"伤害分配须为{times}次非负整数，合计不超过{times * times}")
+        return list(hits)
 
     def _random_parts(self, cap: int, times: int, sheet: Sheet) -> list[int]:
         total = self.basic.draw(
@@ -1180,7 +1326,8 @@ class Game:
                 raise RuntimeError("效果越滚越多：检查数据里的 add_effect")
             effect = sheet.effects[index]
             index += 1
-            if effect.done:
+            if effect.done or not self.special.effect_target_available(effect.target):
+                effect.done = True
                 continue
             # 0 点的效果也照常走 before/after（正文：出手时本来就是 0 的伤害照常结算；
             # 每层抵一次的 0 伤害也消耗）——要不要只认正数，数据用 effect_amount_positive 自己筛。
@@ -1310,7 +1457,8 @@ class Game:
 
     # ---- 生死：直接死亡 / 离场 / 产出 / 战终 ------------------------------
     def die(self, char: Character, *, killer_uid: str | None = None,
-            reason: str = "直接死亡", cause: str | None = None) -> bool:
+            reason: str = "直接死亡", cause: str | None = None,
+            corpse_race: str | None = None) -> bool:
         """直接死亡：当即死亡，不等下回合（对照表 #62）。
 
         killer_uid＝致死效果的来源；None＝无击杀者（产出消散）。
@@ -1323,17 +1471,21 @@ class Game:
             return False
         self._killer_of[char.uid] = killer_uid
         self.basic.set_cell(char, "alive", False, who="世界", what=reason)
+        if corpse_race is not None:
+            self.basic.set_cell(char, "hp", 0, who="世界", what="死亡后的生命")
         self.emit(f"  触发：{char.name} {reason}（当即死亡，不等下回合）")
         self.open_event("hp.zero", subject=char, label=f"{char.name} {reason}")
         self.open_event("leave", subject=char, label=f"{char.name} 离场")
         self.settle_death_output(char)
+        if corpse_race is not None:
+            self.basic.set_cell(char, "race_key", corpse_race, who="世界", what="迷失后的尸体种族")
         if char in self.order:
             self.order.remove(char)
         self.check_battle_end()
         return True
 
     def leave_battle(self, char: Character, *, reason: str = "主动离场",
-                     cause: str | None = None) -> bool:
+                     cause: str | None = None, check_end: bool = True) -> bool:
         """离场：脱离战斗但没死，不产属性点（对照表 #64）。"""
         if not char.alive:
             raise ValueError("死亡的角色不能再离场")
@@ -1347,7 +1499,8 @@ class Game:
         self.open_event("leave", subject=char, label=f"{char.name} 离场")
         if char in self.order:
             self.order.remove(char)
-        self.check_battle_end()
+        if check_end:
+            self.check_battle_end()
         return True
 
     def settle_death_output(self, char: Character) -> None:
@@ -1376,6 +1529,8 @@ class Game:
         """
         if self.battle_over:
             return True
+        if self.special.pending_redemption is not None:
+            return False
         factions = {c.faction_key for c in self.characters}
         standing: dict[str, list[Character]] = {f: [] for f in factions}
         for c in self.characters:
@@ -1403,10 +1558,14 @@ class Game:
     def cleanup_battle_end(self) -> None:
         """战终清理：清除持续效果（含持续∞；带撤销钩子的同步撤销）、法力复原、
         玩家侧假属性点归零（正文「属性·假属性点」：战终假池归零只对玩家侧）。"""
+        self.special.zero_mana_rounds.clear()
         for char in list(self.characters):
             for status in list(char.statuses):
-                self.basic.remove_status(char, status, who="世界",
-                                         what="战终清除持续效果")
+                if status.payload.get("prev_race"):
+                    self.end_status(status, reason="战终")
+                else:
+                    self.basic.remove_status(char, status, who="世界",
+                                             what="战终清除持续效果")
             cds = char.get("cooldowns")
             if any(v > 0 for v in cds.values()):
                 self.basic.set_cell(
@@ -1452,14 +1611,29 @@ class Game:
                         self.emit(f"  恢复：{other.label()} 的效果恢复")
             names = [self._name(k) for k in disabled if k in self.registry.abilities]
             self.emit(f"  解除：{owner.name} 被停用的 " + "、".join(names) + " 恢复可用")
+        race_before = owner.race_key
+        expire_ops = tuple(status.on_expire)
+        if status.payload.get("prev_race"):
+            # 若上方还有一层，种族不变；把该层的还原目的地接回本层之前。
+            later = next((s for s in owner.statuses[owner.statuses.index(status) + 1:]
+                          if s.payload.get("prev_race")), None)
+            if later is not None:
+                self.basic.set_status_field(
+                    owner, later, "payload", {**later.payload, "prev_race": status.payload["prev_race"],
+                                               "prev_relic": status.payload.get("prev_relic")},
+                    who="世界", what="种族覆盖层到期，接续原还原记录",
+                )
+                expire_ops = tuple(op for op in expire_ops if op["op"] not in {"revert_race", "restore_innate_relic"})
         self.open_event(
             "status.expire",
             subject=owner,
             status=status,
             label=f"{status.label()} 到期",
-            ops=tuple(status.on_expire),
+            ops=expire_ops,
         )
         self.basic.remove_status(owner, status, who="世界", what=f"持续结束（{reason}）")
+        if owner.race_key != race_before:
+            self.special.recheck(owner, "race_key")
         self.emit(f"  解除：{owner.name} 的 {status.label()}（{reason}）")
 
     # ---- 倒回（测试用动作） --------------------------------------------
@@ -1471,6 +1645,7 @@ class Game:
         否则回始被判命零的人虽然活了，却不在 `self.order` 里，拿不到自己的回合。
         """
         result = self.ledger.rewind(self._round_checkpoint)
+        self.special.restore(self._special_snapshot)
         self.emit(
             f"【倒回】照账本还原到第{self.round_no}回合开始：撤销 "
             f"{len(result['undone'])} 笔改动，保留已付代价 {len(result['kept'])} 笔"
@@ -1484,7 +1659,13 @@ class Game:
         self.battle_over = False
         self.battle_result = None
         self.turn_owner = None
-        if self._round_open:
+        for char in list(self.characters):
+            if char.present:
+                if char.mutation > self._mutation_snapshot.get(char.uid, char.mutation):
+                    # 随机判定已撤销；保留的异变代价若仍跨档，按还原后的种族/层数重掷。
+                    self.special.grant_mutation_immunities(char)
+                self.special.recheck(char, "mutation")
+        if self._round_open and not self.battle_over:
             self.order = self.compute_order(first_round=self.round_no == 1)
             for char in self.order:
                 self.basic.gain_action(char, 1, what="倒回重排后补发回始出手")

@@ -26,6 +26,8 @@ def resolve_amount(spec: Any, game: Any, sheet: Any, ctx: dict[str, Any]) -> int
     if isinstance(spec, str):
         return _eval_with_refs(spec, game, sheet, ctx)
     if isinstance(spec, dict):
+        if "event" in spec:
+            return int(game.registry.special_events[spec["event"]][spec["field"]])
         if "ref" in spec:
             base = _ref_value(spec["ref"], ctx)
             extra = spec.get("expr", "A")
@@ -98,6 +100,27 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
                 )
         return
 
+    if kind == "add_mutation":
+        layers = resolve_amount(op.get("amount"), game, sheet, ctx)
+        for target in ctx.get("targets") or sheet.targets:
+            game.basic.change_mutation(target, layers, who=who, what=f"异变 {layers:+d}")
+        return
+
+    if kind == "random_cost":
+        amount = resolve_amount(op["amount"], game, sheet, ctx)
+        for target in ctx.get("targets") or sheet.targets:
+            eligible = op.get("force_low_hp_redemption", False) and game.special.low_hp_monster(target)
+            resource = game.basic.draw(who=target.name, what=f"{sheet.title()} 随机代价",
+                                       value=game.rng.choice(op["pool"]))
+            item = game.spawn_cost(sheet, payer=target, resource=resource, amount=amount)
+            item.clamp = True
+            # 只延迟该目标的救赎；归零和迷失按各自规则先结算。
+            with game.special.defer_redemption(target):
+                game.pay_cost_items(sheet, len(sheet.costs) - 1)
+            if item.paid:
+                game.special.check_redemption(target, force=eligible, source_uid=sheet.actor.uid)
+        return
+
     if kind == "add_panel":
         target = (ctx.get("targets") or (sheet.targets if sheet is not None else []))[0]
         field = op.get("field")
@@ -120,11 +143,11 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
         if field not in {"blood_limit", "mana_limit"}:
             raise ValueError(f"surge_panel 改的不是上限：{field}")
         delta = resolve_amount(op.get("amount"), game, sheet, ctx)
-        remains = resolve_remains(op.get("remains"), sheet.x)
+        remains = resolve_remains(op.get("remains"), x)
         kind_name = op.get("kind", "超出上限")
         game.basic.set_panel(
             target, field, target.get(field) + delta, who=who,
-            what=f"{op.get('note', kind_name)} +{delta}",
+            what=f"{op.get('note', kind_name)} +{delta}", check_events=False,
         )
         payload: dict = {"overflow_revoke": {field: delta}}
         if op.get("exempt_cap"):
@@ -137,6 +160,7 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
             who=who,
             what=f"{kind_name} 落地（持续{'∞' if remains is None else remains}）",
         )
+        game.special.recheck(target, field)
         game.emit(f"  落地：{target.name} {field} +{delta}（到期丢弃超出部分）")
         return
 
@@ -197,6 +221,8 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
                 who=who,
                 what=f"{op['kind']}落地",
             )
+            if payload.get("prev_race"):
+                game.special.recheck(target, "race_key")
             game.emit(
                 f"  落地：{target.name} 获得 {op['kind']}"
                 f"（持续{'∞' if remains is None else remains}）"
@@ -284,7 +310,8 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
             race = game.registry.race_by_name(races[target.name])
             prev[target.uid] = target.race_key
             game.basic.set_cell(
-                target, "race_key", race.key, who=who, what="改种族"
+                target, "race_key", race.key, who=who, what="改种族",
+                check_events=not op.get("defer_check", False),
             )
             game.emit(f"  执行：{target.name} 种族 {prev[target.uid]}→{race.key}")
         ctx["prev_race"] = prev
@@ -295,7 +322,7 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
         for target in ctx.get("targets") or sheet.targets:
             old = game.innate_relic(target)
             if old is not None:
-                prev[target.uid] = old.key
+                prev[target.uid] = old
                 game.basic.set_relic_field(
                     target, old, "displaced", True, who=who,
                     what="顶掉先天遗物（不算丢弃，保留）",
@@ -312,10 +339,10 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
     if kind == "revert_race":
         status = ctx.get("status")
         owner = ctx.get("owner")
-        if status is not None and owner is not None and status.payload.get("prev_race"):
+        if status is not None and owner is not None and owner.alive and status.payload.get("prev_race"):
             game.basic.set_cell(
                 owner, "race_key", status.payload["prev_race"],
-                who=who, what="到期换回原种族",
+                who=who, what="到期换回原种族", check_events=False,
             )
             game.emit(f"  换回：{owner.name} 种族回到 {status.payload['prev_race']}")
         return
@@ -323,19 +350,19 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
     if kind == "restore_innate_relic":
         status = ctx.get("status")
         owner = ctx.get("owner")
-        if status is None or owner is None:
+        if status is None or owner is None or not owner.alive:
             return
-        prev_key = status.payload.get("prev_relic")
-        for relic in list(owner.relics):
-            if prev_key and relic.key == prev_key and relic.displaced:
-                game.basic.set_relic_field(
-                    owner, relic, "displaced", False, who=who, what="到期换回先天遗物"
-                )
+        prior = status.payload.get("prev_relic")
+        # 同一规格可被多层置换；记下确切实例才能换回原有的耐久。
+        if not any(r is prior for r in owner.relics):
+            prior = None
         current = game.innate_relic(owner)
-        if current is not None and current.key != prev_key:
+        if current is not None:
             game.basic.set_relic_field(
                 owner, current, "displaced", True, who=who, what="收起新种族的先天遗物"
             )
+        if prior is not None:
+            game.basic.set_relic_field(owner, prior, "displaced", False, who=who, what="到期换回先天遗物")
         game.emit(f"  换回：{owner.name} 的先天遗物换回（置换不算丢弃）")
         return
 

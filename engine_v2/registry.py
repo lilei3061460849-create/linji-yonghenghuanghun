@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import ast
 import json
-from dataclasses import dataclass
+import tomllib
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,8 @@ PRIMITIVE_OPS = frozenset(
         "revert_race",
         "restore_innate_relic",
         "add_panel",
+        "add_mutation",
+        "random_cost",
         "add_resource",
         "extend_status",
         "surge_panel",
@@ -91,6 +94,7 @@ RESOURCES = frozenset({
     # 跨战与代价类：枯竭（登记，下一场战始扣）、面板代价（血限/法限）、异变层数、失忆
     "depletion", "mana_limit", "blood_limit", "mutation", "forget",
 })
+NUMERIC_FORCED_COSTS = frozenset({"hp", "blood_limit", "mana_limit", "depletion", "forget", "mutation", "cooldown"})
 TIMINGS = frozenset({"active"})
 TARGET_MODES = frozenset({"explicit", "mapped"})
 DURATIONS = frozenset({"inf", "X"})
@@ -178,6 +182,12 @@ class AbilitySpec:
 
 
 @dataclass(frozen=True)
+class RelicMode:
+    target: str
+    ops: tuple[dict[str, Any], ...]
+
+
+@dataclass(frozen=True)
 class RelicSpec:
     key: str
     name: str
@@ -188,6 +198,7 @@ class RelicSpec:
     # 抵扣类遗物：可抵扣的代价资源类型（hp/mana/points/fake_points/
     # mana_limit/blood_limit/depletion/mutation…），None＝普通遗物
     offset_type: str | None = None
+    active: dict[str, RelicMode] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -203,6 +214,8 @@ class Registry:
     def __init__(self, data_dir: Path | None = None, root: Path | None = None) -> None:
         self.data_dir = data_dir or DATA_DIR
         self.root = root or docs.REPO_ROOT
+        self.lethal_events = self._read_events("lethal_events.toml")
+        self.special_events = self._read_events("special_events.toml")
         self._load_abilities()
         self._load_relics()
         self._load_races()
@@ -216,6 +229,10 @@ class Registry:
     # ---- 读数据 --------------------------------------------------------
     def _read(self, name: str) -> dict[str, Any]:
         return json.loads((self.data_dir / name).read_text(encoding="utf-8"))
+
+    def _read_events(self, name: str) -> dict[str, dict]:
+        with (self.root / "data" / "rules" / name).open("rb") as source:
+            return {row["id"]: row for row in tomllib.load(source)["event"]}
 
     def _load_abilities(self) -> None:
         payload = self._read("abilities.json")
@@ -256,6 +273,10 @@ class Registry:
         for op in list(ops or ()):
             if op.get("op") not in PRIMITIVE_OPS:
                 raise SpecError(f"{where} 用了没登记的动作：{op.get('op')}")
+            if op.get("op") == "random_cost":
+                pool = op.get("pool")
+                if not pool or len(set(pool)) != len(pool) or not set(pool) <= NUMERIC_FORCED_COSTS:
+                    raise SpecError(f"{where} 用了无效的随机代价池：{pool}")
             self._validate_listen(op.get("listen"), where)
             self._validate_ops(op.get("on_expire"), f"{where}·到期")
             self._validate_ops(op.get("on_threshold"), f"{where}·阈值")
@@ -335,6 +356,15 @@ class Registry:
             if (a, b) not in pairs:
                 self.edges[resonance] = tuple(list(pairs) + [(a, b)])
 
+    def _relic_modes(self, raw: dict, name: str) -> dict[str, RelicMode]:
+        modes = {}
+        for key, mode in raw.get("active", {}).items():
+            target = mode["target"]
+            if target not in {"explicit", "enemy", "self"}:
+                raise SpecError(f"{name} 的遗物目标没有登记：{target}")
+            modes[key] = RelicMode(target, self._validate_ops(mode["ops"], name))
+        return modes
+
     def _load_relics(self) -> None:
         payload = self._read("relics.json")
         relic_docs = docs.load_relic_entries(self.root / "物品索引.md")
@@ -343,7 +373,12 @@ class Registry:
         for raw in payload["relics"]:
             heading = raw["heading"]
             text = raw.get("text", "")
-            if heading in relic_docs:
+            if "event" in raw:
+                event = self.special_events.get(raw["event"], {})
+                if event.get("name") != heading or event.get("relic_key") != raw["key"]:
+                    raise SpecError(f"事件遗物与规则源不匹配：{heading}")
+                text = "\n".join(event["rule_lines"])
+            elif heading in relic_docs:
                 text = relic_docs[heading].text
             elif heading not in rules_text:
                 raise SpecError(f"《物品索引》与《规则正文》里都没有这件遗物：{heading}")
@@ -355,6 +390,7 @@ class Registry:
                 text=text,
                 listen=self._validate_listen(raw.get("listen"), heading),
                 offset_type=raw.get("offset_type"),
+                active=self._relic_modes(raw, heading),
             )
         self.relics = relics
 
@@ -416,8 +452,9 @@ class Registry:
             durability=raw.get("durability"),
             traits=tuple(raw.get("traits", [])),
             text=raw.get("text", ""),
-            listen=tuple(raw.get("listen", ())),
+            listen=self._validate_listen(raw.get("listen"), raw["name"]),
             offset_type=raw.get("offset_type"),
+            active=self._relic_modes(raw, raw["name"]),
         )
         self.relics[spec.key] = spec
         return spec

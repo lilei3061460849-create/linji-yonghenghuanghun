@@ -260,7 +260,8 @@
       "duration": null,
       "ops": [
         {
-          "op": "set_race"
+          "op": "set_race",
+          "defer_check": true
         },
         {
           "op": "swap_innate_relic"

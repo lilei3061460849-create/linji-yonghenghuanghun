@@ -1395,7 +1395,7 @@ class Entity:
         """当前种族（6 值之一）：变形状态优先 → 先天遗物 → 身份标签。"""
         morphs = self.active_race_morphs()
         if morphs:
-            return morphs[-1].effect_data["identity"]
+            return normalize_race(morphs[-1].effect_data["identity"])
         from_relic = race_from_innate_relics(self)
         if from_relic:
             return from_relic
@@ -2607,9 +2607,9 @@ class Entity:
         return expired
     
     def active_race_morphs(self) -> list[StatusEffect]:
-        return sorted((s for s in self.__dict__.get("status_effects", ())
-                       if s.name == "变形" and not s.is_expired
-                       and s.effect_data.get("identity") in RACE_IDENTITIES), key=lambda s: s.ordering_key)
+        return [s for s in self.__dict__.get("status_effects", ())
+                if s.name == "变形" and not s.is_expired
+                and normalize_race(s.effect_data.get("identity")) in RACE_IDENTITIES]
 
     def begin_race_morph(self, race: str) -> tuple[dict, dict]:
         """记录整段变形的原种族；多层错开到期时不会复原成早已结束的任一层。"""
@@ -2628,10 +2628,12 @@ class Entity:
             return
         live = self.active_race_morphs()
         if live:
-            swap_innate_relics(self, live[-1].effect_data["identity"],
+            swap_innate_relics(self, normalize_race(live[-1].effect_data["identity"]),
                                preferences=getattr(self, "preferences", None))
             return
-        for status in sorted(expired, key=lambda s: s.ordering_key):
+        for status in expired:
+            if status.name != "变形":
+                continue
             data = status.effect_data
             pre_race = data.get("origin_race", data.get("pre_race"))
             if pre_race in RACE_IDENTITIES:

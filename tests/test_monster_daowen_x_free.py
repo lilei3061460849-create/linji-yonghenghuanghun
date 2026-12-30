@@ -361,8 +361,7 @@ def test_original_monster_mutation_cost_can_trigger_redemption(tmp_path):
     r = _resolve(e, prep, actor, 1, name="必中")
     assert r["success"], r
     # 【必中X】条文是「支付：异变X」，怪物与轮回者同口径，付 1 层（不是 5 层）。
-    # 45 层会超出救赎的异变上限 49 之外的另一条门禁（≤49 才可救赎），
-    # 所以这里用 49→50 之外的真实路径：先付 1 层到 41 且生命≤20%，仍可救赎。
+    # 先付 1 层到 41；仍低于该怪的实时迷失线且生命≤20%，立即救赎。
     assert m.mutation_count == 41, "【必中X】按条文付异变X，不再有怪物专用5倍"
     assert e.state.pending_redemption["runtime_id"] == m.runtime_id
     assert not m.has_status("必中")

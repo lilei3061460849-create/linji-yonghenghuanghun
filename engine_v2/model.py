@@ -122,7 +122,7 @@ class Status:
     # 这条状态挂的监听器（数据里写的 listen），以及到期时要跑的动作。
     listeners: tuple[dict[str, Any], ...] = ()
     on_expire: tuple[dict[str, Any], ...] = ()
-    # 层数跨过 payload.threshold 的倍数时要跑的动作（如异变每累积50层）
+    # 通用状态跨过 payload.threshold 的倍数时要跑的动作。
     on_threshold: tuple[dict[str, Any], ...] = ()
     # 最近一次因“行动完毕”递减的回合号；进账本，倒回会一起还原。
     last_tick_round: int | None = None
@@ -138,6 +138,7 @@ class RelicInstance:
     key: str
     durability: int | None = None
     displaced: bool = False          # 被种族置换顶掉但保留，到期换回
+    label: str = ""                 # 事件产物可以有单件显示名，效果仍由同一规格决定
 
     @property
     def usable(self) -> bool:
@@ -186,6 +187,9 @@ class Character:
                 "faction_key": Cell("faction_key", faction_key),
                 "mana_limit": Cell("mana_limit", mana_limit),
                 "blood_limit": Cell("blood_limit", blood_limit),
+                "battle_start_blood_limit": Cell("battle_start_blood_limit", blood_limit),
+                "mutation": Cell("mutation", 0),
+                "mutation_immunities": Cell("mutation_immunities", ()),
                 "hp": Cell("hp", hp),
                 "mana": Cell("mana", mana),
                 "cooldown": Cell("cooldown", cooldown),
@@ -276,6 +280,10 @@ class Character:
     def spells(self) -> list:
         """已定义的法术：触发时机＋一串道纹发动（本场有效，显式跨战保留）。"""
         return self.cells["spells"].get()
+
+    @property
+    def mutation(self) -> int:
+        return self.get("mutation")
 
     @property
     def monster(self) -> bool:

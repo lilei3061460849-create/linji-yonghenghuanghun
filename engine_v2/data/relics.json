@@ -7,7 +7,8 @@
       "heading": "残韵核心",
       "durability": 3,
       "traits": [
-        "resonance_core"
+        "resonance_core",
+        "innate_race_relic"
       ],
       "listen": [
         {
@@ -81,6 +82,82 @@
         "undroppable",
         "innate_race_relic"
       ]
+    },
+    {
+      "key": "free_crystal",
+      "heading": "自由结晶",
+      "durability": 1,
+      "active": {
+        "use": {
+          "target": "explicit",
+          "ops": [
+            {
+              "op": "random_cost",
+              "amount": 10,
+              "pool": [
+                "hp",
+                "mana_limit",
+                "depletion",
+                "blood_limit",
+                "forget",
+                "mutation",
+                "cooldown"
+              ],
+              "force_low_hp_redemption": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "formed_sculpture",
+      "heading": "雕塑",
+      "event": "diaosu",
+      "active": {
+        "damage": {
+          "target": "enemy",
+          "ops": [
+            {
+              "op": "lose_hp",
+              "fixed_total": {
+                "event": "diaosu",
+                "field": "damage_per_durability"
+              }
+            }
+          ]
+        },
+        "shield": {
+          "target": "self",
+          "ops": [
+            {
+              "op": "add_status",
+              "kind": "格挡",
+              "remains": 2,
+              "values": {
+                "pool": {
+                  "event": "diaosu",
+                  "field": "shield_per_durability"
+                }
+              },
+              "listen": [
+                {
+                  "on": "effect.before",
+                  "when": {
+                    "effect_kind": "damage",
+                    "effect_target_is_owner": true
+                  },
+                  "do": [
+                    {
+                      "action": "absorb",
+                      "field": "pool"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
     }
   ]
 }

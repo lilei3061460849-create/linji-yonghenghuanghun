@@ -5,8 +5,7 @@
 """
 from __future__ import annotations
 
-import math
-from typing import Any, Callable
+from typing import Any, Callable, TypeVar
 
 from engine_v2.model import (
     AbilityInstance,
@@ -26,6 +25,8 @@ RESOURCE_CELLS = {
     "fake_points": "fake_points",
     "depletion": "depletion",
 }
+
+_Draw = TypeVar("_Draw")
 
 # 属性点计价（正文「属性」）：1 属性点＝6 血限，2 属性点＝1 法限。
 BLOOD_PER_POINT = 6
@@ -89,12 +90,22 @@ class BasicActions:
         who: str,
         what: str,
         restorable: bool = True,
+        check_events: bool = True,
     ) -> None:
         cell: Cell = char.cells[field_name]
         before = cell.get()
         if before == value:
             return None
-        return self._emit(
+        if field_name == "mutation" and check_events:
+            return self.change_mutation(char, value - before, who=who, what=what, restorable=restorable)
+        def undo() -> None:
+            # 撤销白给的上限/当前资源增量，不覆盖之后实际支付的代价。
+            if field_name in PANEL_FIELDS or field_name in {"hp", "mana"}:
+                cell.set(max(0, cell.get() - (value - before)))
+            else:
+                cell.set(before)
+
+        change = self._emit(
             who=who,
             what=what,
             target=char.name,
@@ -102,9 +113,43 @@ class BasicActions:
             before=before,
             after=value,
             mutate=lambda: cell.set(value),
-            restore=lambda: cell.set(before),
+            restore=undo,
             restorable=restorable,
         )
+        if check_events and field_name in {"hp", "race_key"}:
+            self.game.special.recheck(char, field_name)
+        return change
+
+    def add_character(self, char: Character, *, who: str, what: str) -> None:
+        self._emit(who=who, what=what, target=char.name, field_name="characters",
+                   before="未登记", after="已登记",
+                   mutate=lambda: self.game.characters.append(char),
+                   restore=lambda: self.game.characters.remove(char))
+
+    def change_mutation(self, char: Character, layers: int, *, who: str, what: str,
+                        restorable: bool = True) -> None:
+        if type(layers) is not int:
+            raise ValueError("异变层数必须是整数")
+        if not layers or not char.alive:
+            return
+        cell = char.cells["mutation"]
+        before = char.mutation
+        # 按增量撤销：期间支付过的异变代价仍留在同一个格子。
+        self._emit(who=who, what=what, target=char.name, field_name="mutation",
+                   before=before, after=before + layers, mutate=lambda: cell.set(cell.get() + layers),
+                   restore=lambda: cell.set(cell.get() - layers), restorable=restorable)
+        if layers > 0:
+            self.game.special.grant_mutation_immunities(char)
+        self.game.special.recheck(char, "mutation")
+
+    def grant_immunity(self, char: Character, cause: str) -> None:
+        cell = char.cells["mutation_immunities"]
+        before = cell.get()
+        if cause not in before:
+            self._emit(who="世界", what="结算异变免疫", target=char.name,
+                       field_name="mutation_immunities", before=before, after=(*before, cause),
+                       mutate=lambda: cell.set((*cell.get(), cause)),
+                       restore=lambda: cell.set(tuple(c for c in cell.get() if c != cause)))
 
     def add_int(self, char: Character, field_name: str, delta: int, *, who: str, what: str,
                 restorable: bool = True) -> None:
@@ -176,7 +221,8 @@ class BasicActions:
         )
 
     def change_hp(self, char: Character, delta: int, *, who: str, what: str,
-                  restorable: bool = True, source_uid: str | None = None) -> None:
+                  restorable: bool = True, source_uid: str | None = None,
+                  check_events: bool = True) -> None:
         """改当前生命：封顶在上限、不低过 0；掉血先吃临时加值；到 0 就是归零。"""
         before = char.hp
         if delta >= 0:
@@ -195,7 +241,7 @@ class BasicActions:
             before=before,
             after=after,
             mutate=lambda: char.cells["hp"].set(after),
-            restore=lambda: char.cells["hp"].set(before),
+            restore=lambda: char.cells["hp"].set(max(0, char.hp - (after - before))),
             restorable=restorable,
         )
         if after < before:
@@ -205,6 +251,8 @@ class BasicActions:
         if before > 0 and after == 0:
             # 归零：此刻触发（命零要等到下回合开始再判）；击杀来源一并记下
             self.game.on_zeroed(char, "生命", killer_uid=source_uid)
+        if check_events:
+            self.game.special.recheck(char, "hp", source_uid=source_uid)
 
     def hp_cap_exempt(self, char: Character) -> bool:
         """上限封顶的豁免：数据里给状态写 values 之外的 payload.exempt_cap。"""
@@ -231,7 +279,8 @@ class BasicActions:
             left -= used
 
     def set_panel(self, char: Character, field: str, value: int, *,
-                  who: str, what: str, source_uid: str | None = None) -> None:
+                  who: str, what: str, source_uid: str | None = None,
+                  check_events: bool = True, restorable: bool = True) -> None:
         """改上限（血限／法限）：当前值同步增减，降到 0 就归零。"""
         if field not in {"blood_limit", "mana_limit"}:
             raise ValueError(f"不是上限：{field}")
@@ -239,16 +288,20 @@ class BasicActions:
         after = max(0, value)
         if after == before:
             return None
-        self.set_cell(char, field, after, who=who, what=what)
+        self.set_cell(char, field, after, who=who, what=what, restorable=restorable)
         delta = after - before
         if field == "blood_limit":
-            self.change_hp(char, delta, who=who, what=f"{what}（当前生命同步）")
+            self.change_hp(char, delta, who=who, what=f"{what}（当前生命同步）",
+                           check_events=False, source_uid=source_uid, restorable=restorable)
             if after == 0:
                 self.game.on_zeroed(char, "血限", killer_uid=source_uid)
         else:
             current = char.mana
             target = max(0, min(current + delta, after))
-            self.set_cell(char, "mana", target, who=who, what=f"{what}（当前法力同步）")
+            self.set_cell(char, "mana", target, who=who, what=f"{what}（当前法力同步）",
+                          restorable=restorable)
+        if check_events:
+            self.game.special.recheck(char, field, source_uid=source_uid)
 
     # ---- 状态 ----------------------------------------------------------
     def add_status(self, char: Character, *, kind: str, source_key: str | None,
@@ -331,7 +384,7 @@ class BasicActions:
                     continue
                 if cur_field == "hp":
                     self.change_hp(char, -int(amount), who=who,
-                                   what=f"{what}：当前生命全额扣回")
+                                   what=f"{what}：当前生命全额扣回", check_events=False)
                 elif cur_field == "mana":
                     self.set_cell(char, "mana", max(0, char.mana - int(amount)), who=who,
                                   what=f"{what}：当前法力全额扣回")
@@ -353,7 +406,7 @@ class BasicActions:
                 if cur > new_limit:
                     if cur_field == "hp":
                         self.change_hp(char, new_limit - cur, who=who,
-                                       what=f"{what}：到期丢弃超出部分")
+                                       what=f"{what}：到期丢弃超出部分", check_events=False)
                     else:
                         self.set_cell(char, "mana", new_limit, who=who,
                                       what=f"{what}：到期丢弃超出部分")
@@ -370,6 +423,8 @@ class BasicActions:
             mutate=lambda: char.statuses.remove(status),
             restore=lambda: char.statuses.insert(index, status),
         )
+        if revoke or overflow or status.payload.get("suppress_special_events"):
+            self.game.special.recheck(char, "panel")
 
     def move_status(self, src: Character, dst: Character, status: Status, *, who: str,
                     what: str) -> None:
@@ -401,8 +456,7 @@ class BasicActions:
             mutate=lambda: status.values.__setitem__(name, value),
             restore=lambda: status.values.__setitem__(name, before),
         )
-        # 层数阈值（正文「异变X」：跨到 50 层有专属后果；非玩家侧每累积 50 层免疫一种）：
-        # 每跨过一个阈值倍数触发一次 on_threshold。
+        # 通用层数阈值：每跨过一个倍数触发一次 on_threshold；异变有独立跨战账本。
         threshold = status.payload.get("threshold")
         if threshold:
             crossed = (value // threshold) - (before // threshold)
@@ -469,7 +523,8 @@ class BasicActions:
         )
         return instance
 
-    def remove_ability(self, char: Character, key: str, *, who: str, what: str) -> None:
+    def remove_ability(self, char: Character, key: str, *, who: str, what: str,
+                       restorable: bool = True) -> None:
         instance = char.ability(key)
         if instance is None:
             return None
@@ -483,6 +538,7 @@ class BasicActions:
             after=f"{len(char.abilities) - 1} 张（去 {key}）",
             mutate=lambda: char.abilities.remove(instance),
             restore=lambda: char.abilities.insert(index, instance),
+            restorable=restorable,
         )
 
     def set_ability_disabled(self, char: Character, instance: AbilityInstance, value: bool,
@@ -502,8 +558,8 @@ class BasicActions:
         )
 
     def grant_relic(self, char: Character, key: str, durability: int | None, *, who: str,
-                    what: str) -> RelicInstance:
-        instance = RelicInstance(key=key, durability=durability)
+                    what: str, label: str = "") -> RelicInstance:
+        instance = RelicInstance(key=key, durability=durability, label=label)
         self._emit(
             who=who,
             what=what,
@@ -600,7 +656,7 @@ class BasicActions:
         cur_field = "hp" if kind == "blood" else "mana"
         cur_before = char.get(cur_field)
         self.set_panel(char, panel, char.get(panel) + add, who=who,
-                       what=f"{what}：{label} +{add}（不占出手）")
+                       what=f"{what}：{label} +{add}（不占出手）", check_events=False)
         actual_gain = char.get(cur_field) - cur_before
         self.add_status(
             char, kind="假点加成", source_key=None, remains=None,
@@ -608,17 +664,24 @@ class BasicActions:
             payload={"revoke": {panel: add}, "revoke_current": {cur_field: actual_gain}},
             who=who, what=f"{what}：记录撤销时要扣回的增量",
         )
+        self.game.special.recheck(char, panel)
 
-    def panel_cost(self, char: Character, *, include_fake: bool = False) -> int:
+    def panel_cost(self, char: Character, *, include_fake: bool = False,
+                   exclude_overflow: bool = False) -> int:
         """面板折算值＝⌈血限÷6⌉＋法限×2（对照表 #16）。
 
         include_fake=False（默认）：不计假属性点加到面板的增量（产出/Σ 快照口径）；
         include_fake=True：按当前生效血限与法限（还债上限口径）。
+        exclude_overflow=True：取迷失所需的基础账本，不计超出上限型状态带来的增量。
         """
         fake = {} if include_fake else self._fake_panel_boost(char)
         blood = char.blood_limit - fake.get("blood_limit", 0)
         mana = char.mana_limit - fake.get("mana_limit", 0)
-        return math.ceil(max(blood, 0) / 6) + POINTS_PER_MANA * max(mana, 0)
+        if exclude_overflow:
+            boosts = [s.payload.get("overflow_revoke", {}) for s in char.statuses]
+            blood -= sum(boost.get("blood_limit", 0) for boost in boosts)
+            mana -= sum(boost.get("mana_limit", 0) for boost in boosts)
+        return -(-max(blood, 0) // BLOOD_PER_POINT) + POINTS_PER_MANA * max(mana, 0)
 
     def debt_limit(self, char: Character) -> int:
         """负债上限＝⌈生效血限÷6＋生效法限×2⌉（《死者之书·还债》）。"""
@@ -648,6 +711,6 @@ class BasicActions:
         if char.get("fake_points"):
             self.set_cell(char, "fake_points", 0, who=who, what=what)
 
-    def draw(self, *, who: str, what: str, value: int) -> int:
+    def draw(self, *, who: str, what: str, value: _Draw) -> _Draw:
         self.ledger.record_draw(round_no=self._round(), who=who, what=what, value=value)
         return value

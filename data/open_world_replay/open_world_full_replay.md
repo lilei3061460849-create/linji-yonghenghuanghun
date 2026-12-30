@@ -10,7 +10,7 @@
 - 游戏完成：True
 - 胜者：测试轮回者
 - 结束原因：crown carried out
-- 玩家最终状态：{'name': '测试轮回者', 'runtime_id': '0b59af9c5a914824900f2d031650e945', 'alive': True, 'hp': 62, 'blood_limit': 66}
+- 玩家最终状态：{'name': '测试轮回者', 'runtime_id': '6de731d14d3744b69d1d7a83bc6523e5', 'alive': True, 'hp': 62, 'blood_limit': 66}
 
 ## 最终地图
 P=玩家位置（若仍在场），R=其他轮回者，M=怪物，$=中立单位；#=墙，:=废墟。
