@@ -140,7 +140,8 @@ def test_round_start_gap_damage_is_separate_from_zhesu(tmp_path):
     # 「回始缺口伤」两条独立条款的数值，靶子必须唯一且活得过 30 点总伤，
     # 否则第二只怪参战/靶子提前阵亡都会把断言变成 0 == 负数。
     e.state.enemies[:] = e.state.enemies[:1]
-    e.state.monster_reinforcements = []
+    from tests.setup_support import strip_monster_relics
+    strip_monster_relics(e)   # 任务单一后怪物随机遗物按 P 抽取，先隔离再断言精确数值
     m = e.state.enemies[0]
     m.blood_limit = max(m.blood_limit, 200)
     m.current_hp = m.blood_limit
@@ -156,9 +157,10 @@ def test_round_start_gap_damage_is_separate_from_zhesu(tmp_path):
 
 def test_round_start_huifeng_fizzles_when_no_enemy_alive(tmp_path):
     """边界（2026-10-14 修 bone_angel/wushen 红）：回锋刀回始缺口伤>0，但场上
-    无存活敌人（如增援未到）→ 不发 demand、直接哑火，不得整单报错。
+    无存活敌人（如【封印】暂离未回场）→ 不发 demand、直接哑火，不得整单报错。
 
     引擎此前要求不可能的提交（可选[]），整局 sim 被误标 invalid。
+    任务单一（2026-12-29）后增援队列已废除；"战斗未结束"的等价前置改用封印暂离队列。
     """
     e = _engine(tmp_path, "hf_empty")
     e.state.relics.append(Relic("回锋刀", ""))
@@ -170,7 +172,11 @@ def test_round_start_huifeng_fizzles_when_no_enemy_alive(tmp_path):
     m = e.state.enemies[0]
     m.is_alive = False
     m.current_hp = 0
-    e.state.monster_reinforcements = [{"name": "增援怪", "arrive_round": 99}]  # 增援未到：战斗未结束
+    monster = Entity(name="暂离怪", entity_type="怪物", blood_limit=10, current_hp=10,
+                     mana_limit=0, current_mana=0)
+    e.state.delayed_monster_reentries.append(
+        {"monster": monster, "return_round": 99, "delay_rounds": 5,
+         "home": "enemies", "index": 0})   # 封印暂离未回场：战斗未结束
     r = begin_round(e, relic_choices={})
     assert r["success"], r.get("error")
 

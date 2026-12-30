@@ -1,18 +1,19 @@
 """
-pytest 风格测试 - 阶级推进 / 无尽模式（，待办②落地）
+pytest 风格测试 - 地区化与无尽远征（任务单一 2026-12-29）
 
 规则：
-* 阶级推进：通过某阶最终死斗 → 解锁下一阶级；阶级未解锁的副本开局不能选。
-  跨引擎实例以 `sealed_candidate_path` 的 `progression` 段持久；默认（无持久文件）
-  所有已实现阶级都已解锁，保持「旧夹具开局能直接选二阶乱葬岗」的兼容。
-* 五阶死斗胜利 → 无尽模式：怪物池=所有已实现副本合并、强度逐轮递增、
-  精力逐轮递减（3→2→1 后封底）、【探索】不开放。
+* 只开放 4 个实装地区（扭曲都市/罪孽都市/龙心谷/乱葬岗）；按阶进入的门禁废除
+  （unlocked_tier 字段保留但不再作条件）。
+* 无尽是选地区时的开关：本轮回已撤离地区数≥3 才开放；未满足时提示
+  "尚未满足远征条件"。地图按所选地区，怪物池＝全部实装地区合并。
+* 无尽每只怪 P＝Σ×已撤离地区数（不除以人数）；进地区快照，Σ 0 按 25。
+* 无尽里的撤离不计数；撤离登记"本轮回已撤离地区"，同地区只算一次。
 
 事实源：
-* `engine/api.py::_advance_region_unlock / _advance_endless_cycle /
-  unlocked_regions / _monster_pool_for_battle`
-* `engine/models.py::GameState.energy_budget`
-* `engine/monsters.py::merge_monster_pools / scale_monster_def_for_endless`
+* `engine/api.py::unlocked_regions / _monster_pool_for_battle /
+  _continue_after_evacuation`
+* `engine/monster_points.py::endless_points`
+* `engine/monsters.py::merge_monster_pools`
 
 运行方式：
     python -m pytest tests/test_progression_endless.py -v
@@ -29,32 +30,22 @@ os.makedirs("/tmp/linji_tests", exist_ok=True)
 import pytest
 
 from engine.api import GameEngine
-from engine.gamedata import REGION_TIERS
 from engine.models import GameState
-from engine.monsters import (merge_monster_pools, scale_monster_def_for_endless,
-                             set_progression_enabled)
+from engine.monster_points import endless_points
+from engine.monsters import merge_monster_pools
 from tests.setup_support import finish_initial_daowen
-
-
-@pytest.fixture(autouse=True)
-def _progression_disabled_by_default():
-    """默认开关关闭（与生产一致）；需要验证阶级推进/无尽行为的用例自己临时打开。"""
-    set_progression_enabled(False)
-    yield
-    set_progression_enabled(False)
 
 
 def _new_engine(sealed_path: Path, seed: int = 1,
                 region: str = "扭曲都市", speed_points: int = 8,
                 select_region: bool = True) -> GameEngine:
-    """构造一个已完成开局配置的引擎：默认进入 pre_battle 阶段（已选副本）；
-    select_region=False 时停在「未选副本」的 SETUP 阶段，用于断言可选地区列表。"""
+    """构造一个已完成开局配置的引擎：默认进入 pre_battle 阶段（已选地区）。"""
     e = GameEngine(db_path=str(sealed_path.parent / f"{sealed_path.stem}.db"),
                    rng_seed=seed,
                    sealed_candidate_path=str(sealed_path))
     e.execute_action("setup_attributes",
                      {"name": "测试者", "blood_points": 25 - speed_points - 6,
-                       "mana_points": 6})
+                      "mana_points": 6})
     finish_initial_daowen(e)
     e.execute_action("setup_choose_resonance", {"resonance_type": "转换"})
     if not select_region:
@@ -71,51 +62,14 @@ def _selectable_regions(e: GameEngine) -> list[str]:
     return list(choice["params_schema"]["region"])
 
 
-def _finish_seventh_no_candidate(e: GameEngine, region: str = "扭曲都市"):
-    """把当前引擎推到「第7场战终·无候选封存」：把 candidate 槽保留给下一个实例。
-
-    region 决定擂主进哪个阶级槽（与正文口径：挑战者只能与自身副本阶级的队首死斗）。
-    """
-    e.state.current_region = region
-    e.state.current_battle = 7
-    e.state.enemies.clear()
-    e.state.monster_reinforcements = []
-    e.state.delayed_monster_reentries = []
-    e.state.phase = "in_combat"
-    result = e.execute_action("battle_end", {})
-    # 最终死斗已删除：本文件测阶级推进/封存槽，显式走通关封存入口。
-    seal = e._finalize_victory_seal()
-    seal["outcome"] = "sealed"
-    result.setdefault("result", {})["final_crown"] = seal
-    return result
-
-
-def _win_duel(e: GameEngine, terminal_choice: int = 2):
-    """新轮回者完整通关（带冠冕脱离）后领取指定终音法器完成封存。"""
-    e.state.pending_terminal_region = e.state.current_region
-    return e.execute_action("choose_terminal_artifact", {"choice": terminal_choice})
-
-
 # --------------------------------------------------------------------------- 事实源单测
 
-def test_scale_monster_def_for_endless_cycle1_is_identity():
-    base = {"name": "X", "blood_limit": 100, "mana_limit": 4}
-    out = scale_monster_def_for_endless(dict(base), 1)
-    assert out == base
-    # 不回写原字典
-    base["blood_limit"] = 100
-
-
-def test_scale_monster_def_for_endless_higher_cycles():
-    """无尽模式第 C 轮：血限×(100+25(C-1))% 向上取整，法限/速限各+3(C-1)。"""
-    base = {"name": "X", "blood_limit": 100, "mana_limit": 4}
-    c2 = scale_monster_def_for_endless(dict(base), 2)
-    assert c2["blood_limit"] == 125   # 100*1.25 向上
-    assert c2["mana_limit"] == 7
-    assert not {"speed_limit", "current_speed", "attack_count", "attack_power"} & c2.keys()
-    c4 = scale_monster_def_for_endless(dict(base), 4)
-    assert c4["blood_limit"] == 175   # 100*1.75
-    assert c4["mana_limit"] == 13
+def test_endless_points_multiply_by_evacuated_count():
+    """无尽每只怪 P＝Σ×已撤离地区数（不除以人数）；Σ 0 按 25；撤离5按公式级传数。"""
+    assert endless_points(50, 3) == 150
+    assert endless_points(50, 5) == 250
+    assert endless_points(51, 2) == 102
+    assert endless_points(0, 3) == 75
 
 
 def test_merge_monster_pools_deduplicates():
@@ -134,157 +88,116 @@ def test_legacy_energy_budget_is_not_part_of_game_state():
 
 # --------------------------------------------------------------------------- 引擎集成测试
 
-def _write_fresh_progression(sealed: Path, unlocked_tier: int = 1,
-                             endless_mode: bool = False, cycle: int = 0):
-    """构造「从头开荒」起点：持久文件明确 unlocked_tier=1（或其他给定值）。"""
-    sealed.parent.mkdir(parents=True, exist_ok=True)
-    sealed.write_text(json.dumps({
-        "progression": {"unlocked_tier": unlocked_tier,
-                        "endless_mode": endless_mode, "endless_cycle": cycle}
-    }, ensure_ascii=False), encoding="utf-8")
-
-
-def test_default_unlocked_all_tiers_when_no_progression_file(tmp_path):
-    """兼容：跨轮回持久文件不存在/没有 progression 段时，所有已实现副本都可选
-    （保留「旧夹具开局能直接选二阶乱葬岗」的默认语义）。"""
-    sealed = tmp_path / "sealed.json"
+def test_all_implemented_regions_selectable_from_start(tmp_path):
+    """门禁废除：开局（unlocked_tier=1）即可选全部实装地区（含乱葬岗）。"""
+    sealed = tmp_path / "regions.json"
     e = _new_engine(sealed, select_region=False)
+    e.state.unlocked_tier = 1
     assert set(_selectable_regions(e)) == set(e.monster_pool.keys())
+    assert set(e.monster_pool.keys()) == {"扭曲都市", "罪孽都市", "龙心谷", "乱葬岗"}
 
 
-def test_setup_rejects_unlocked_higher_tier(tmp_path):
-    """门禁：开关打开 + 持久文件明确 unlocked_tier=1 时，二阶乱葬岗开局被拒绝。"""
-    set_progression_enabled(True)
-    sealed = tmp_path / "prog_locked.json"
-    _write_fresh_progression(sealed, unlocked_tier=1)
+def test_endless_requires_three_evacuated_regions(tmp_path):
+    """无尽开关：已撤离地区数<3 时拒绝并提示"尚未满足远征条件"（不写"解锁"）。"""
+    sealed = tmp_path / "endless_gate.json"
     e = _new_engine(sealed, select_region=False)
-    assert e.state.unlocked_tier == 1
-    assert "乱葬岗" not in _selectable_regions(e)
-    r = e.execute_action("setup_choose_region", {"region": "乱葬岗"})
-    assert not r["success"] and "阶" in r["error"]
-    r_ok = e.execute_action("setup_choose_region", {"region": "扭曲都市"})
-    assert r_ok["success"] is True
+    r = e.execute_action("setup_choose_region", {"region": "扭曲都市", "endless": True})
+    assert not r["success"] and "尚未满足远征条件" in r["error"]
+    assert e.state.endless_mode is False
+    # 撤离 2 个地区仍不够
+    e._continue_after_evacuation("扭曲都市")
+    e._continue_after_evacuation("罪孽都市")
+    r2 = e.execute_action("setup_choose_region", {"region": "扭曲都市", "endless": True})
+    assert not r2["success"] and "尚未满足远征条件" in r2["error"]
+    # 撤离第 3 个地区后开放
+    e._continue_after_evacuation("龙心谷")
+    setup = e.execute_action("setup_choose_region", {"region": "龙心谷", "endless": True})
+    assert setup["success"] is True and e.state.endless_mode is True
 
 
-def test_default_all_regions_when_progression_disabled(tmp_path):
-    """默认（开关关闭）：开局可选所有已实现副本（含二阶乱葬岗），不做阶级门禁。"""
-    sealed = tmp_path / "default_disabled.json"
-    _write_fresh_progression(sealed, unlocked_tier=1)
+def test_evacuated_regions_counted_once_per_cycle(tmp_path):
+    """同地区撤离 3 次只算 1；无尽里的撤离不计数。"""
+    sealed = tmp_path / "evac_once.json"
     e = _new_engine(sealed, select_region=False)
-    assert set(_selectable_regions(e)) == set(e.monster_pool.keys()), \
-        "开关关闭时应直接列出所有已实现副本"
+    e._continue_after_evacuation("扭曲都市")
+    e._continue_after_evacuation("扭曲都市")
+    e._continue_after_evacuation("扭曲都市")
+    assert e.state.evacuated_regions_this_cycle == ["扭曲都市"]
+    # 无尽里的撤离不登记
+    e.state.endless_mode = True
+    e._continue_after_evacuation("罪孽都市")
+    assert e.state.evacuated_regions_this_cycle == ["扭曲都市"]
 
 
-def test_first_seal_does_not_write_progression_segment(tmp_path):
-    """首次通关一阶（无候选→直接封存）：开关关闭时持久文件不写 progression 段。"""
-    sealed = tmp_path / "first_seal.json"
-    e = _new_engine(sealed,  region="扭曲都市")
-    r = _finish_seventh_no_candidate(e)
-    assert r["result"]["final_crown"]["outcome"] == "sealed"
-    data = json.loads(sealed.read_text(encoding="utf-8"))
-    # E1/E4：封存写入统一档案（source="seal" 条目）；进度不在档案文件里，
-    # 开关关闭时兄弟 progression.json 也不落盘。
-    assert any(e.get("source") == "seal" for e in data.get("archives") or [])
-    assert "progression" not in data
-    assert not (sealed.parent / "progression.json").exists()
-
-
-def test_victory_does_not_unlock_when_disabled(tmp_path):
-    """开关关闭：通关一阶副本后不解锁下一阶级；通关者封存入本阶级槽。"""
-    sealed = tmp_path / "no_unlock.json"
-    _write_fresh_progression(sealed, unlocked_tier=1)
-    seed = _new_engine(sealed, region="扭曲都市")
-    _finish_seventh_no_candidate(seed)
-    del seed
-    winner = _new_engine(sealed, region="扭曲都市")
-    r = _win_duel(winner, terminal_choice=2)
-    assert r["success"] is True
-    assert r["result"]["seal"]["tier"] == 1, "通关者封存入本阶级（一阶）槽"
-    assert not r["result"]["seal"].get("progression"), "开关关闭时不应返回 progression"
-    # 开关关闭时文件应包含 candidates 但不含 progression
-    if sealed.exists():
-        data = json.loads(sealed.read_text(encoding="utf-8"))
-        assert "progression" not in data, f"开关关闭时不得落盘 progression 段，实际键: {list(data)}"
-
-
-def test_victory_unlocks_next_tier_and_persists(tmp_path):
-    """开关打开时：通关一阶副本 → 解锁二阶；跨引擎实例持久化生效。"""
-    set_progression_enabled(True)
-    sealed = tmp_path / "unlock.json"
-    if sealed.exists():
-        sealed.unlink()
-    _write_fresh_progression(sealed, unlocked_tier=1)
-    # 死斗已删除：无擂主队列，不再需要种子候选；通关本身即推进阶级。
-    winner = _new_engine(sealed, region="扭曲都市")
-    assert winner.state.unlocked_tier == 1
-    r = _win_duel(winner, terminal_choice=2)
-    assert r["success"] is True
-    seal = r["result"]["seal"]
-    assert seal["tier"] == 1  # 封存入本阶级槽（解锁的下一阶级是血脉进度，不是封存槽）
-    assert seal["progression"]["unlocked_tier"] == 2
-    assert seal["progression"]["advanced"] is True
-    prog_data = json.loads((sealed.parent / "progression.json").read_text(encoding="utf-8"))
-    assert prog_data["progression"]["unlocked_tier"] == 2
-    e2 = _new_engine(sealed, region="扭曲都市", select_region=False)
-    assert e2.state.unlocked_tier == 2
-    assert "乱葬岗" in _selectable_regions(e2)
-
-
-def test_fifth_tier_victory_enters_endless_mode(tmp_path):
-    """五阶死斗胜利 → 进入无尽模式（endless_mode=True, endless_cycle=1），
-    新实例开局可选所有副本；【探索】不出现在可用行动里；战始出怪池=所有副本合并。
-
-    注意：「五阶副本·启示录」正文/怪物池/终音法器目前尚未接入运行时，端到端
-    7场→死斗→胜利→终音→封印路径要等启示录正文落地后才能走通；本测试锁定
-    _advance_region_unlock(MAX_TIER) 的分支契约（接口点见 _finalize_victory_seal），
-    并验证持久化后的无尽模式行为（门禁与旧探索入口禁用）。
-    """
-    sealed = tmp_path / "endless.json"
-    if sealed.exists():
-        sealed.unlink()
-    set_progression_enabled(True)
-    _write_fresh_progression(sealed, unlocked_tier=GameState.MAX_TIER)
-    e = _new_engine(sealed, region="扭曲都市")
-    prog = e._advance_region_unlock(GameState.MAX_TIER)
-    assert prog["advanced"] is True
-    assert prog["endless_mode"] is True
-    assert prog["endless_cycle"] == 1
-    assert prog["unlocked_tier"] == GameState.MAX_TIER + 1
-    prog_data = json.loads((sealed.parent / "progression.json").read_text(encoding="utf-8"))
-    assert prog_data["progression"]["endless_mode"] is True
-    assert prog_data["progression"]["endless_cycle"] == 1
-
-    # 新轮回者：无尽模式开启 → 不设阶级门禁、旧探索入口不可用
-    e2 = _new_engine(sealed, region="扭曲都市", select_region=False)
-    assert e2.state.endless_mode is True
-    assert e2.state.endless_cycle == 1
-    assert set(_selectable_regions(e2)) == set(e2.monster_pool.keys()), "无尽模式不设阶级门禁"
-    setup = e2.execute_action("setup_choose_region", {"region": "扭曲都市"})
-    e2.execute_action("choose_discovered_relic",
-                      {"relic_name": setup["result"]["relic_choices"][0]})
-    actions = e2.get_available_actions()["actions"]
-    sub_actions = {a.get("params_schema", {}).get("sub_action") for a in actions}
-    assert "探索" not in sub_actions, "无尽模式下【探索】不出现在可用行动里"
-    legacy_explore = e2.execute_action("pre_battle_action", {"sub_action": "探索", "tier": 1})
-    assert legacy_explore["success"] is False and "未知局外行动" in legacy_explore["error"]
-    assert not hasattr(e2.state, "energy") and not hasattr(e2.state, "energy_budget")
-
-
-def test_endless_battle_start_draws_from_merged_pool_with_scaled_stats(tmp_path):
-    """无尽模式战始出怪池 = 所有副本合并；怪物面板按 endless_cycle 递增。"""
+def test_endless_uses_merged_pool_and_scaled_points(tmp_path):
+    """无尽：地图按所选地区；怪物池＝全部实装地区合并；P＝Σ×已撤离地区数。"""
     sealed = tmp_path / "endless_draw.json"
-    _write_fresh_progression(sealed, unlocked_tier=GameState.MAX_TIER,
-                             endless_mode=True, cycle=3)
     e = _new_engine(sealed, region="扭曲都市")
-    assert e.state.endless_mode is True
+    for region in ("扭曲都市", "罪孽都市", "龙心谷"):
+        e._continue_after_evacuation(region)
+    setup = e.execute_action("setup_choose_region", {"region": "龙心谷", "endless": True})
+    assert setup["success"] is True
+    assert e.state.current_region == "龙心谷", "无尽地图按所选地区"
     assert e._monster_pool_for_battle() == merge_monster_pools(e.monster_pool), \
-        "无尽模式战始出怪池应合并所有已实现副本"
+        "无尽模式战始出怪池应合并所有已实装地区"
+    snapshot = e._region_monster_snapshot()
+    # Σ=17（单人 66血/3法），已撤离 3 → P=51
+    assert snapshot["points"] == 51
     r = e.execute_action("battle_start", {})
     assert r["success"] is True
-    # 第3轮：面板应比基线高（血限×1.5、法/速+6）；基线扭曲都市怪物血限是 270/216
+    assert r["draw_count"] == 1 and r["monster_points"] == 51
     for m in e.state.enemies:
-        assert m.blood_limit > 216 or m.mana_limit > 3 or m.speed_limit > 3, \
-            f"无尽第3轮怪物面板应被放大，实际血{m.blood_limit}/法{m.mana_limit}/速{m.speed_limit}"
+        assert -(-m.blood_limit // 6) + m.mana_limit * 2 == 51
+
+
+def test_evacuation_preserves_team_and_returns_to_region_choice(tmp_path):
+    """撤离 1 个地区后队伍保留（面板/道纹/遗物/属性点/终音法器/队友），回选地区。"""
+    sealed = tmp_path / "evac_team.json"
+    e = _new_engine(sealed, region="扭曲都市")
+    player = e.state.player
+    player.blood_limit = 200
+    player.dao_wen["测试道纹"] = player.dao_wen.get("阴阳")
+    relics_before = [r.name for r in e.state.relics]
+    artifacts_before = list(e.state.artifacts_owned)
+    points_before = e.state.attribute_points
+    result = e._continue_after_evacuation("扭曲都市")
+    assert result["evacuated_regions_this_cycle"] == ["扭曲都市"]
+    assert e.state.phase == "setup" and e.state.current_region == ""
+    assert player.blood_limit == 200, "面板保留"
+    assert "测试道纹" in player.dao_wen, "道纹保留"
+    assert [r.name for r in e.state.relics] == relics_before, "遗物保留"
+    assert e.state.artifacts_owned == artifacts_before, "终音法器保留"
+    assert e.state.attribute_points == points_before, "属性点保留"
+    # 回选地区重新生成：快照重算（同一地区再进也重算）
+    setup = e.execute_action("setup_choose_region", {"region": "罪孽都市"})
+    assert setup["success"] is True
+    assert e.state.region_monster_snapshot == {}, "换地区后快照作废待重算"
+
+
+def test_end_current_cycle_seals_and_resets_evacuation_counter(tmp_path):
+    """主动结束本次轮回才封存；新轮回者已撤离地区计数归零。"""
+    sealed = tmp_path / "end_cycle.json"
+    e = _new_engine(sealed, region="扭曲都市")
+    for region in ("扭曲都市", "罪孽都市", "龙心谷"):
+        e._continue_after_evacuation(region)
+    r = e.execute_action("end_current_cycle", {})
+    assert r["success"] is True and r["result"]["seal"]["sealed_name"] == "测试者"
+    # 封存槽落盘（数据格式不变）
+    data = json.loads(sealed.read_text(encoding="utf-8"))
+    assert any(entry.get("source") == "seal" for entry in data.get("archives") or [])
+    # 新轮回者：计数归零
+    e2 = _new_engine(sealed, region="扭曲都市", select_region=False)
+    assert e2.state.evacuated_regions_this_cycle == []
+    assert e2.state.endless_mode is False
+
+
+def test_finalize_victory_seal_no_progression_payload(tmp_path):
+    """封存不再推进阶级/无尽：不写 progression 段、返回值无 progression 键。"""
+    sealed = tmp_path / "no_prog.json"
+    e = _new_engine(sealed, region="扭曲都市")
+    seal = e._finalize_victory_seal()
+    assert "progression" not in seal
+    assert not (sealed.parent / "progression.json").exists()
 
 
 if __name__ == "__main__":

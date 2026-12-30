@@ -249,11 +249,14 @@ def test_battle_end_on_battle_seven_no_longer_starts_a_duel(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_crown_exit_seals_the_runner_as_a_completed_run(tmp_path):
+    """任务单一（2026-12-29）：带冠冕撤离＝队伍保留并登记已撤离地区，不再封存。"""
     from engine.gamedata import REGION_TIERS
 
     e = _world_engine(tmp_path, "seal")
     region = e.state.current_region
-    sealed_name = e.state.player.name
+    runner_name = e.state.player.name
+    blood_before = e.state.player.blood_limit
+    relics_before = [r.name for r in e.state.relics]
     x, y = _place_crown_next_to_player(e)
     assert e.execute_action("world_move", {"x": x, "y": y})["success"]
     for _ in range(CROWN_HOLD_WORLD_TURNS):
@@ -262,17 +265,22 @@ def test_crown_exit_seals_the_runner_as_a_completed_run(tmp_path):
 
     payload = waited["result"]["dungeon_exit"]
     assert payload["pending_terminal_choice"] == region, \
-        "脱冠通关应走既有封存链路：先领终音法器"
+        "撤离应先领该地区终音法器"
     assert e.state.pending_terminal_region == region
 
     chosen = e.execute_action("choose_terminal_artifact", {"choice": 1})
     assert chosen["success"], chosen
-    seal = chosen["result"]["seal"]
-    assert seal["sealed_name"] == sealed_name
-    assert seal["tier"] == REGION_TIERS[region], "未死斗 → 按当前副本阶级封存"
+    evacuation = chosen["result"]["evacuation"]
+    assert evacuation["evacuated_region"] == region
+    assert evacuation["evacuated_regions_this_cycle"] == [region]
+    assert e.state.player.name == runner_name, "队伍保留：轮回者不被封存替换"
+    assert e.state.player.blood_limit == blood_before, "当前生命保留"
+    assert [r.name for r in e.state.relics] == relics_before, "遗物保留"
+    assert e.state.evacuated_regions_this_cycle == [region]
+    assert e.state.phase == "setup" and e.state.current_region == ""
+    assert e.state.world_state == {}, "地图作废待重生成"
     slots = e._load_seal_slots()
-    assert any(entry.get("player", {}).get("name") == sealed_name
-               for entry in slots[seal["tier"]]), slots
+    assert not slots, "撤离不封存：封存槽不应有本次轮回者"
 
 
 # ---------------------------------------------------------------------------

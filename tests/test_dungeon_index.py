@@ -27,8 +27,11 @@ def test_index_normal_path_loads_only_four_implemented_dungeons():
 
     documents = load_dungeon_documents()
     assert list(documents) == IMPLEMENTED
-    first_tier = [entry for entry in manifest if entry.tier == "一阶"]
-    assert {entry.attribute_points for entry in first_tier} == {25}
+    # 2026-12-29（任务单一）：地区不再有阶级；属性点仍是地区元数据（不决定怪物面板）。
+    implemented_entries = [entry for entry in manifest if entry.status == "已实现"]
+    assert {entry.attribute_points for entry in implemented_entries} == {25, 100}
+    assert {entry.attribute_points for entry in manifest if entry.status == "未实现"} == {None}
+    assert "阶级" not in INDEX.read_text(encoding="utf-8")
     assert all(entry.attribute_points == 100
                for entry in manifest if entry.name == "乱葬岗")
     pools = parse_monster_pool(INDEX)
@@ -52,7 +55,8 @@ def test_draft_documents_are_indexed_but_excluded_from_runtime():
 
 def test_all_dungeon_documents_have_index_entries_and_resolving_links():
     """边界：副本目录无孤儿文档，全部使用标准H1，且嵌套链接目标存在。"""
-    assert "[全副本索引](副本索引.md)" in README.read_text(encoding="utf-8")
+    # 2026-12-29（任务单一）：索引更名「全地区索引」，README 链接随之改口。
+    assert "[全地区索引](副本索引.md)" in README.read_text(encoding="utf-8")
     assert "扭曲都市（一阶副本" not in README.read_text(encoding="utf-8")
 
     manifest = load_dungeon_manifest()
@@ -68,7 +72,7 @@ def test_all_dungeon_documents_have_index_entries_and_resolving_links():
 
 
 def test_invalid_duplicate_index_configuration_is_rejected(tmp_path):
-    """错误输入：跨已实现/草案表的重复名称必须被拒绝。"""
+    """错误输入：跨已实装/草案表的重复名称必须被拒绝（历史格式行也识别）。"""
     implemented = tmp_path / "a.md"
     draft = tmp_path / "b.md"
     implemented.write_text("# 重复副本\n", encoding="utf-8")
@@ -77,7 +81,7 @@ def test_invalid_duplicate_index_configuration_is_rejected(tmp_path):
     invalid.write_text(
         "| 重复副本 | 60 | 3 | 8 | [查看副本](a.md) |\n"
         "| 重复副本 | 二阶 | 未实现 | [查看草案](b.md) |\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="重复副本名称"):
+    with pytest.raises(ValueError, match="重复地区名称"):
         load_dungeon_manifest(invalid)
 
 

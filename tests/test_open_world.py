@@ -527,14 +527,14 @@ def test_world_initialization_spawns_current_dungeon_monster_population_and_even
     engine.state.player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
     engine.state.current_region = "乱葬岗"
     engine.state.phase = "pre_battle"
-    expected_pool = engine._monster_pool_for_battle()
+    # 任务单一（2026-12-29）：一次性投放 N＝快照人数（单人=1只）。
     result = engine.execute_action("world_initialize", {"width": 21, "height": 21})
     assert result["success"], result
-    assert result["result"]["spawned_monsters"] == len(expected_pool)
+    assert result["result"]["spawned_monsters"] == 1
     assert result["result"]["spawned_reincarnators"] >= 2
     monsters = [entity for entity in engine.state.enemies if entity.entity_type == "怪物"]
     reincarnators = [entity for entity in engine.state.enemies if entity.entity_type == "轮回者"]
-    assert len(monsters) == len(expected_pool)
+    assert len(monsters) == 1
     assert len(reincarnators) == result["result"]["spawned_reincarnators"]
 
     world = WorldState.from_dict(engine.state.world_state)
@@ -2241,9 +2241,12 @@ def test_replay_terminates_on_a_crown_ending_instead_of_hanging():
     # 2026-12-21：新开局规则下龙心谷种子 27 覆盖冠冕离场、world_wait 和合法终局导出。
     # 2026-12-24：出生先天随机+学习删除后种子 27 的玩家先化为雕塑离场；
     # 种子 57 仍满足冠冕离场 / world_wait / 终局导出校验，改钉 57。
+    # 2026-12-29（任务单一）：怪物面板由进地区快照点数公式决定（强度显著高于
+    # 旧模板）；把开局面板抬到 15血点+10法点并改钉种子 16——AI 得打得动也活得下来，
+    # 冠冕离场 / world_wait / 战报导出校验照旧。
     replay = run_playthrough(
-        seed=57, region="龙心谷", player_name="测试轮回者",
-        blood_points=11,  mana_points=8,
+        seed=16, region="龙心谷", player_name="测试轮回者",
+        blood_points=15,  mana_points=10,
     )
 
     assert replay["final_state"]["stop_reason"] in {"crown carried out", "crown lost"}

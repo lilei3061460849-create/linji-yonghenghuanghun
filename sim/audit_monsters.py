@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
 """
-怪物面板合规审计工具（只读，不修改任何文件）
-现行口径：一阶怪物面板预算为 50 点，道纹数量单独审查。
-面板成本：⌈血限/6⌉ + 2×法限；不再给已删除的速度、攻击次数或攻击力计价；成本不得超过 50。
-（历史记录：2026-09-14 曾将上限调至35点，后恢复为60点并调整36只面板；该历史预算已由当前50点口径覆盖。）
-道纹审查：数量=3 / 同池组合唯一 / 池许可（通用核心+原始+转化+本副本专属）
-（**道纹总值配额已废止**，；面板亦不再写死 X，X 由 AI 发动时自选）。
-事件/雇佣面板（追求者/医生等）经裁定⑤豁免属性点约束，仅列参照数值。
+地区怪物池模板审计工具（只读，不修改任何文件）
+
+任务单一（2026-12-29）后，文档面板不再是"预算合规"对象：
+* 实战怪物面板/道纹数/偏爱/遗物由**进地区快照的点数公式**决定，
+  唯一事实源＝`engine/monster_points.py`（P=⌈2×Σ÷人数⌉；⌈血限/6⌉+2×法限=P）。
+* 文档里的血限/法限/道纹只是**种族模板**：本审计只复核模板池可解析、
+  道纹在许可池内、同池组合不重复；打印模板成本仅作参照，不再有"≤50"判定。
+事件/雇佣面板（追求者/医生等）本就不走地区池，仅列参照数值。
 用法: python sim/audit_monsters.py
 """
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.monsters import parse_monster_pool
-from sim.monster_budget import TIER1_MONSTER_ATTRIBUTE_BUDGET, panel_cost
+from engine.monster_points import panel_cost
 
-# 道纹池（正文：道纹体系两闭环=通用核心14；道纹归属规则=原始7+转化19；各副本专属8）
+# 道纹池（正文：道纹体系两闭环=通用核心14；道纹归属规则=原始7+转化19；各地区专属8）
 CORE = {"杀伐","再生","庇护","固执","连击","波及","透支","贯穿","束缚","封印"}
 ORIGINAL = {"狂暴","全力","疯狂","减速","必中","自愈","飞行"}
 # （A14）：【无神】【借力】【衰败】已删除；早先批次已删的
@@ -31,7 +32,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def tier1_monsters():
-    """以运行时怪物面板解析器读取一阶怪物的血限、法限和道纹。"""
+    """以运行时怪物面板解析器读取三个实装地区模板的血限、法限和道纹。"""
     pools = parse_monster_pool(os.path.join(ROOT, "副本索引.md"))
     return [
         {
@@ -49,27 +50,19 @@ def tier1_monsters():
 
 def audit():
     monsters = tier1_monsters()
-    assert len(monsters) == 36, f"应解析36只一阶池怪，实{len(monsters)}"
-    attr_cap = TIER1_MONSTER_ATTRIBUTE_BUDGET
-    print(f"解析到36只一阶副本池怪，属性点上限={attr_cap}（⌈血限/6⌉+2×法限）\n")
-    print(f"{'怪物':<8}{'副本':<6}{'面板':<13}{'道纹(数量)':<22}"
-          f"{'成本':<6}{'判定':<8}{'道纹审查'}")
+    assert len(monsters) == 36, f"应解析36只地区池模板怪，实{len(monsters)}"
+    print("文档面板＝种族模板；实战面板由进地区快照点数公式决定"
+          "（engine/monster_points.py：P=⌈2×Σ÷人数⌉，⌈血限/6⌉+2×法限=P）\n")
+    print(f"{'怪物':<8}{'地区':<6}{'模板面板':<13}{'道纹(数量)':<22}{'模板成本':<8}{'道纹审查'}")
     all_viol = []
     for region in ["扭曲都市", "罪孽都市", "龙心谷"]:
         seen = {}
         for m in [x for x in monsters if x["region"] == region]:
             cost = panel_cost(m["blood_limit"], m["mana_limit"])
-            verdict = "合规" if cost <= attr_cap else f"超{cost-attr_cap}"
-            if cost > attr_cap: all_viol.append(m["name"])
-            # 道纹审查
+            # 道纹审查（模板本身仍须在许可池内、同池组合不重复）
             dws = list(m["dao_wen"].items())
             n = len(dws)
             issues = []
-
-            # 「道纹总值」配额已废止（它本是"怪物不支付法力"的
-            # 补丁，改付法力后由[法限]预算承担约束）。此处不再审查总值，
-            # 且面板已不写 X，dw 的值为 None，求和会直接抛 TypeError。
-            if n != 3: issues.append(f"数量{n}≠3")
             key = (m["mana_limit"], m["blood_limit"], tuple(sorted(dws)))
             if key in seen: issues.append(f"与{seen[key]}组合重复")
             seen[key] = m["name"]
@@ -83,13 +76,15 @@ def audit():
             panel = f"{m['mana_limit']}法/{m['blood_limit']}血"
             print(f"{m['name']:<8}{region:<6}{panel:<13}"
                   f"{dw_str+' ('+str(n)+'条)':<22}"
-                  f"{cost:<6}{verdict:<8}{'；'.join(issues) if issues else '合规'}")
+                  f"{cost:<6}{'；'.join(issues) if issues else '合规'}")
+            if issues:
+                all_viol.append(m["name"])
         print()
     print("===== 汇总 =====")
-    print(f"面板违规 {len(all_viol)}/36：{all_viol if all_viol else '无，全部合规'}")
+    print(f"模板道纹违规 {len(all_viol)}/36：{all_viol if all_viol else '无，全部合规'}")
 
-    # 事件/雇佣面板（裁定⑤：豁免属性点约束，仅列参照数值）
-    print("\n===== 事件/雇佣面板（裁定⑤豁免属性点，仅参照） =====")
+    # 事件/雇佣面板（不走地区池公式，仅列参照数值）
+    print("\n===== 事件/雇佣面板（不走地区池公式，仅参照） =====")
     extra = [
         ("追求者(事件怪/员工)", 2, 96, "逆鳞+活血+固执"),
         ("医生(员工)", 1, 50, "无"),

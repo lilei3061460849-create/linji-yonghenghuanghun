@@ -38,14 +38,17 @@ class EndgameHandlersMixin:
             self.state.has_sacrifice_action = True
         if name == "猩红尖牙":
             self.state.pending_first_embrace = True
-            self.state.seal_pending_after_embrace = True
+            # 记下撤离地区名（沿用旧字段名，值由“待封存”改为“待撤离地区”）：
+            # 初拥完成后登记撤离并回选地区。
+            self.state.seal_pending_after_embrace = region
             return {"success": True, "action": "领取终音法器",
                     "result": {"artifact": name, "effect": effect, "first_embrace_pending": True,
                                "instruction": "已强制触发【初拥之夜】，请调用 choose_first_embrace(choice=1~7) 选择"}}
 
-        seal = self._finalize_victory_seal()
+        # 任务单一（2026-12-29）：领取终音法器不再封存；队伍保留、登记撤离并回选地区。
+        evacuation = self._continue_after_evacuation(region)
         return {"success": True, "action": "领取终音法器",
-                "result": {"artifact": name, "effect": effect, "seal": seal}}
+                "result": {"artifact": name, "effect": effect, "evacuation": evacuation}}
 
     @ACTION_REGISTRY.action("choose_first_embrace", group="endgame")
     def _action_choose_first_embrace(self, params: dict) -> dict:
@@ -117,8 +120,10 @@ class EndgameHandlersMixin:
                              "healed": heal_detail["actual_heal"]}}
 
         if self.state.seal_pending_after_embrace:
+            # 任务单一（2026-12-29）：初拥完成后不再封存；队伍保留、登记撤离并回选地区。
+            evacuated_region = str(self.state.seal_pending_after_embrace or "")
             self.state.seal_pending_after_embrace = False
-            result["result"]["seal"] = self._finalize_victory_seal()
+            result["result"]["evacuation"] = self._continue_after_evacuation(evacuated_region)
         return result
 
     # ==================== 初拥之夜：可主动发动的具体能力 ====================

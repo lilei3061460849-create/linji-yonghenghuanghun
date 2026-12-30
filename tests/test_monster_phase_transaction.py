@@ -39,7 +39,6 @@ def _arena(seed: int = 1):
 
     # 本测试钉的是事务，不依赖随机怪物数量或具体能力。
     engine.state.enemies[:] = engine.state.enemies[:1]
-    engine.state.monster_reinforcements = []
     monster = engine.state.enemies[0]
     monster.attribute_points = 100
     monster.dao_wen.clear()

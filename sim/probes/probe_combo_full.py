@@ -100,7 +100,7 @@ def run(seed,relic,region,combo,attrs=ATTRS):
             binfo['rounds']=rnd
             if not e.state.player or not e.state.player.is_alive:break
             alive=[m for m in e.state.enemies if m.is_alive]
-            if not alive and not getattr(e.state,'monster_reinforcements',[]):break
+            if not alive:break
             rs=e.execute_action('round_start',{'relic_choices':round_start_relic_choices(e)})
             if not rs.get('success'):return dict(rec,ok=False,cleared=cleared,died_at=b,reason='round_start',detail=rs)
             if combo!='blood' and acq is None:
@@ -108,10 +108,10 @@ def run(seed,relic,region,combo,attrs=ATTRS):
                 if _a.get('success'): acq=_a
             ai.new_round(); ai.take_turn()
             if not e.state.player or not e.state.player.is_alive:break
-            if not any(m.is_alive for m in e.state.enemies) and not getattr(e.state,'monster_reinforcements',[]):break
+            if not any(m.is_alive for m in e.state.enemies):break
             ap=e.execute_action('resolve_ally_phases',{})
             if not ap.get('success'):return dict(rec,ok=False,cleared=cleared,died_at=b,reason='ally',detail=ap)
-            if not any(m.is_alive for m in e.state.enemies) and not getattr(e.state,'monster_reinforcements',[]):break
+            if not any(m.is_alive for m in e.state.enemies):break
             mp=_resolve_monster_turn(e)
             if not mp.get('success'):return dict(rec,ok=False,cleared=cleared,died_at=b,reason='monster',detail=mp)
             if mp.get('result',{}).get('player_dead'):break

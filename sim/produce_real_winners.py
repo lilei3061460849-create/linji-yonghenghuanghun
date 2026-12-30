@@ -148,10 +148,9 @@ def _resolve_pending_redemption(engine):
 
 
 def _has_remaining_enemies(engine) -> bool:
-    """Queued waves count as remaining enemies even when the current wave is dead."""
+    """封印暂离的单位也算未清场（任务单一后已无增援队列）。"""
     return bool(
         any(enemy.is_alive for enemy in engine.state.enemies)
-        or engine.state.monster_reinforcements
         or engine.state.delayed_monster_reentries
     )
 

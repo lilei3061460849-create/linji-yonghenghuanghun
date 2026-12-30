@@ -178,7 +178,6 @@ def test_sealed_candidate_dungeon_growth_applies():
     assert started["success"], started
     # 2026-09-28：乱葬岗配方式出怪会随机 S 只首发并登记增援队列；本用例只验朋友成长，
     # 增援与额外首发都不属于断言面，直接清掉以保留"打一只怪→战终成长"的可预测场景。
-    e.state.monster_reinforcements = []
     for m in list(e.state.enemies)[1:]:
         m.is_alive = False
         m.current_hp = 0

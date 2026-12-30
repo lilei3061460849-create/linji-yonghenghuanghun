@@ -281,7 +281,7 @@ def _event_preflight(text: str, engine, params: dict) -> Optional[str]:
             return "交易价格必须是非负整数属性点"
         merchant = getattr(engine.state, "merchant", None)
         if merchant is None:
-            return "过路商人尚未进入本局副本，当前没有可交易的商人库存"
+            return "过路商人尚未进入本局地区，当前没有可交易的商人库存"
         if direction == "buy":
             if any(r.name == relic_name for r in engine.state.relics):
                 return "你已经持有这件遗物，不可重复购买"
@@ -435,7 +435,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         price = params["price"]
         merchant = engine.state.merchant
         if merchant is None:
-            return {"applied": [], "instructions": [], "error": "过路商人尚未进入本局副本"}
+            return {"applied": [], "instructions": [], "error": "过路商人尚未进入本局地区"}
         if direction == "buy":
             relic = next(r for r in merchant.relics if r.name == relic_name)
             # 2026-12-11 用户裁定：收购他人持有的【偏执】遗物＝外部操作，一律拒绝

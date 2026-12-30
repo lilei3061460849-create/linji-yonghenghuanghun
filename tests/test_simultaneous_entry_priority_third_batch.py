@@ -54,20 +54,8 @@ def test_entry_priority_ties_fall_through_stats_then_stable():
     assert entered == ["血高", "全平先队列", "全平后队列", "命高"]
 
 
-def test_wave_reinforcements_enter_in_priority_order():
-    state, combat = _combat()
-    def _def(name, mana_limit, blood_limit):
-        return {"name": name, "arrive_round": 2, "blood_limit": blood_limit,
-                "mana_limit": mana_limit, "dao_wen": {}, "relics": []}
-    state.monster_reinforcements = [
-        _def("低先序", mana_limit=3, blood_limit=90),
-        _def("高先序", mana_limit=40, blood_limit=10),
-        _def("中先序", mana_limit=15, blood_limit=60),
-    ]
-    result = combat.round_start()
-    spawned = [e["entity"] for e in result["effects"] if e.get("type") == "wave_spawn"]
-    assert spawned == ["高先序", "中先序", "低先序"]
-    assert [e.name for e in state.enemies] == ["高先序", "中先序", "低先序"]
+# 任务单一（2026-12-29）：增援波次已废除（进地区一次性投放）；
+# 同回合多单位进场保序语义由封印回场（seal_reentry）测试覆盖。
 
 
 def test_not_due_entries_do_not_enter():

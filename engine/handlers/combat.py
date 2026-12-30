@@ -595,15 +595,49 @@ class CombatHandlersMixin:
         self.state.minghun_pairs = pairs
         return logs
 
+    def _join_extra_monster_to_world_encounter(self, world, encounter, monster) -> None:
+        """把战始额外怪（悬赏/事件）登记成真实地图单位并加入当前遭遇。
+
+        任务单一（2026-12-29）：悬赏怪与事件怪在地图模式下必须真出现在地图，
+        不能只在战斗容器里结算后就消失。
+        """
+        from ..world import WorldActorState
+        actor_id = getattr(monster, "runtime_id", "") or f"extra-monster:{monster.name}"
+        monster.runtime_id = actor_id
+        position = encounter.location if encounter is not None else (1, 1)
+        position = (max(0, min(world.map.width - 1, int(position[0]))),
+                    max(0, min(world.map.height - 1, int(position[1]))))
+        world.add_actor(WorldActorState(
+            actor_id=actor_id, name=monster.name, kind="enemy",
+            x=position[0], y=position[1], alive=bool(monster.is_alive),
+            faction="monster", mode="autonomous"))
+        if encounter is not None and actor_id not in encounter.participants:
+            encounter.participants.append(actor_id)
+        entities = list(getattr(self.state, "world_encounter_entities", []) or [])
+        if all(entity is not monster for entity in entities):
+            entities.append(monster)
+        self.state.world_encounter_entities = entities
+        world.record("extra_monster_spawned", actor_id, name=monster.name,
+                     position=list(position))
+        world.map.version += 1
+        # `_world_from_state` 返回的是拷贝；不同步回 state.world_state，
+        # 战终从旧 state 重建世界时这只怪就会凭空消失（探针④实测踩中）。
+        self.state.world_state = world.to_dict()
+
     @ACTION_REGISTRY.action("battle_start", group="combat")
     def _action_battle_start(self, params: dict) -> dict:
-        """战始：配方式出怪(总数N=随机(1,上界)、首发S=随机(1,N)、增援R_i/T_i 随机；
-        上界：一阶=战斗场数-3最低1，二阶及以上=12；允许重复抽选同一怪物种族)→结算战始遗物。
-        配方口径唯一事实源见 `engine/monsters.py::roll_spawn_plan`。
+        """战始：按进地区快照一次性出齐 N 只怪（无增援波次）→结算战始遗物。
+
+        任务单一（2026-12-29）：
+        * 地图遭遇：参战者就是地图上已有单位，不额外抽怪。
+        * 非地图开战：也按快照一次性投放 N 只（N＝快照人数，兜底1），打完不刷新。
+        * 悬赏额外怪与事件怪（追求者等）是快照之外加怪；地图模式必须真出现在
+          地图并加入本场遭遇。
         战斗背景：文档"战斗背景：（名称与影响）"仅为战斗推演格式里的占位提示，
-        正文未定义任何具体名称与机制效果，故本引擎不做机制化处理，留给叙事层自由发挥。"""
-        from ..monsters import (make_monster_entity, roll_spawn_plan,
-                               scale_monster_def_for_endless, assign_monster_preferences)
+        正文未定义任何具体名称与机制效果，故本引擎不做机制化处理，留给叙事层自由发挥。
+        """
+        from ..monster_points import snapshot_points
+        from ..monsters import generate_monster
         relic_choices = params.get("relic_choices", {})
         # 2026-12-10：启用槽上限/免费配装已删除；遗物状态由明灭负责。
         if params.get("active_relics") is not None:
@@ -733,63 +767,45 @@ class CombatHandlersMixin:
 
         region = self.state.current_region
         pool = self._monster_pool_for_battle()
-        endless_cycle = int(getattr(self.state, "endless_cycle", 0) or 0)
+        snapshot = self._region_monster_snapshot()
+        points = snapshot_points(snapshot)
         self.state.enemies.clear()
-        self.state.monster_reinforcements = []
         self.state.delayed_monster_reentries = []
         drawn_names = []
-        queued_names = []
         draw_count = 0
-        spawn_plan = None
         if world_battle:
             self.state.enemies.extend(world_participant_enemies)
             draw_count = len(world_participant_enemies)
             drawn_names = [entity.name for entity in world_participant_enemies]
-            spawn_plan = {"total": draw_count, "first_count": draw_count,
-                          "queue_rounds": [], "waves": [], "world_encounter_id": world_encounter_id}
         elif injected_enemies:
+            # 演武场等显式注入：假人面板照旧手填，不走点数公式。
             self.state.enemies.extend(injected_enemies)
             draw_count = len(injected_enemies)
             drawn_names = [entity.name for entity in injected_enemies]
-            spawn_plan = {"total": draw_count, "first_count": draw_count,
-                          "queue_rounds": [], "waves": []}
-        elif pool:
-            spawn_plan = roll_spawn_plan(self.dice, self.state.current_battle, self._current_tier())
-            draw_count = spawn_plan["total"]
-            drawn_defs = []
-            for i in range(draw_count):
-                roll = self.dice.auto_roll(f"monster_draw_{self.state.current_battle}_{i}", pool,
-                                            context=f"出怪(第{self.state.current_battle}场,第{i + 1}只)")
-                drawn_defs.append(scale_monster_def_for_endless(roll["selected"], endless_cycle))
-            first_count = min(int(spawn_plan["first_count"]), draw_count)
-            queue_rounds = spawn_plan["queue_rounds"]
-            for i, monster_def in enumerate(drawn_defs):
-                if i < first_count:
-                    m = make_monster_entity(monster_def)
-                    assign_monster_preferences(m, self._current_tier(), self.dice)
-                    m.spawned_round = 1
-                    self.combat.init_monster_attribute_points(m)
-                    self.state.enemies.append(m)
-                    drawn_names.append(monster_def["name"])
-                else:
-                    entry = dict(monster_def)
-                    entry["arrive_round"] = int(queue_rounds[i - first_count])
-                    self.state.monster_reinforcements.append(entry)
-                    queued_names.append(entry["name"])
+        else:
+            # 任务单一（2026-12-29）：非地图开战也按快照一次性出齐 N 只；
+            # 无首发/增援区分，打完不刷新。
+            spawned = self._spawn_region_monsters(
+                roll_key_prefix=f"battle_monsters_{self.state.current_battle}")
+            draw_count = len(spawned)
+            drawn_names = [entity.name for entity in spawned]
 
         # 事件登记的下一场修正全部在战始一次性消费。
         modifiers = self.state.event_modifiers
         reveal_full_information = bool(modifiers.pop("next_battle_full_information", False))
-        if not world_battle and modifiers.pop("bounty_extra_monster", False) and pool:
+        if modifiers.pop("bounty_extra_monster", False) and pool:
+            # 悬赏额外怪是快照投放之外加怪；地图模式必须真出现在地图并加入本场遭遇。
             roll = self.dice.auto_roll(
                 f"bounty_monster_{self.state.current_battle}", pool,
                 context="通缉悬赏榜额外帮派怪物",
             )
-            bonus = make_monster_entity(scale_monster_def_for_endless(roll["selected"], endless_cycle))
-            assign_monster_preferences(bonus, self._current_tier(), self.dice)
-            self.combat.init_monster_attribute_points(bonus)
+            bonus = generate_monster(dict(roll["selected"]), points=points,
+                                     region=region or "", dice=self.dice,
+                                     roll_key=f"bounty_extra:{self.state.current_battle}")
             self.state.enemies.append(bonus)
             drawn_names.append(bonus.name + "(悬赏额外)")
+            if world_battle:
+                self._join_extra_monster_to_world_encounter(world, encounter, bonus)
         next_fake = modifiers.pop("next_battle_fake_attribute_points", 0)
         if next_fake:
             self.state.fake_attribute_points += next_fake
@@ -811,15 +827,23 @@ class CombatHandlersMixin:
             modifiers["red_spring_battle_losses"] = red_spring - 1
 
         # 事件登记的"下一场额外出现的怪物"（如龙心谷"追求者·拿走口粮"）
-        forced = [] if world_battle else list(self.state.forced_monsters_next_battle)
-        if not world_battle:
-            self.state.forced_monsters_next_battle = []
+        # 任务单一：不再限制"只在非地图战斗结算"——地图模式下额外怪同样
+        # 真实出现在地图上并加入本场遭遇。
+        forced = list(self.state.forced_monsters_next_battle)
+        self.state.forced_monsters_next_battle = []
         for fm in forced:
-            m = make_monster_entity(scale_monster_def_for_endless(fm, endless_cycle))
-            assign_monster_preferences(m, self._current_tier(), self.dice)
-            self.combat.init_monster_attribute_points(m)
+            # 事件怪面板以事件登记为准；偏爱/道纹数量按其自身面板成本推导。
+            from ..monster_points import panel_cost as _panel_cost
+            forced_points = _panel_cost(int(fm.get("blood_limit", 0) or 0),
+                                        int(fm.get("mana_limit", 0) or 0))
+            m = generate_monster(dict(fm), points=forced_points, region=region or "",
+                                 dice=self.dice, apply_panel=False,
+                                 roll_key=f"forced:{self.state.current_battle}:{fm.get('name', '')}")
+            m.spawned_round = 1
             self.state.enemies.append(m)
             drawn_names.append(fm["name"] + "(额外出现)")
+            if world_battle:
+                self._join_extra_monster_to_world_encounter(world, encounter, m)
         arena_percent = modifiers.pop("arena_health_percent", 0)
         if arena_percent:
             for monster in self.state.enemies:
@@ -852,28 +876,21 @@ class CombatHandlersMixin:
         if minghun_logs:
             spell_logs = list(spell_logs or []) + minghun_logs
 
-        waves = (spawn_plan["waves"] if spawn_plan else [])
         return {
             "success": True, "action": "战始",
             "battle_number": self.state.current_battle,
             "region": region,
-            "draw_count": draw_count,                 # 本场怪物总数 N（配方口径）
-            "first_wave_count": (spawn_plan["first_count"] if spawn_plan else 0),
-            "spawn_plan": spawn_plan,                  # 配方明细：N/S/每波进场回合与数量
+            "draw_count": draw_count,                 # 本场怪物总数 N（快照人数口径）
+            "monster_points": points,                 # 每只怪的属性点 P（进地区快照）
             "enemies": drawn_names,
-            "queued_reinforcements": queued_names,
-            "reinforcement_waves": waves,
             "full_information": ([enemy.to_dict() for enemy in self.state.enemies]
                                  if reveal_full_information else None),
             "relic_logs": relic_logs,
             "spell_logs": spell_logs,
             "artifact_logs": artifact_logs,
             "exhaust_logs": exhaust_logs,
-            "instruction": ((f"首发{len(drawn_names)}只怪物已进场"
-                             + (f"；另有{len(queued_names)}只增援待命（"
-                                + "、".join(f"R{w['arrive_round']}进{w['count']}只" for w in waves)
-                                + "）" if queued_names else "（无增援）")
-                             + "；请补充选择本场战斗背景(纯叙事，不影响数值)并结算其余[战始]效果")),
+            "instruction": (f"{len(drawn_names)}只怪物已一次性进场（无增援波次）；"
+                            "请补充选择本场战斗背景(纯叙事，不影响数值)并结算其余[战始]效果"),
         }
 
     # ==================== 战终与终局边界 ====================
@@ -888,9 +905,6 @@ class CombatHandlersMixin:
         escaping = self.state.event_modifiers.pop("escape_at_battle_end", False)
         if living and not escaping:
             return {"success": False, "error": f"仍有存活敌人，不能结算战终: {living}"}
-        queued = list(getattr(self.state, "monster_reinforcements", []) or [])
-        if queued and not escaping:
-            return {"success": False, "error": f"仍有{len(queued)}只怪物增援未进场，不能结算战终: {[m.get('name', '?') for m in queued]}"}
         delayed = list(getattr(self.state, "delayed_monster_reentries", []) or [])
         if delayed and not escaping:
             return {"success": False, "error": f"仍有{len(delayed)}个单位处于【封印】暂离，不能结算战终: {[e['monster'].name for e in delayed]}"}

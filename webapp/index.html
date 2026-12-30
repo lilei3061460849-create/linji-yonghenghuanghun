@@ -206,7 +206,7 @@
 
     <div class="card" id="directDoneCard" style="display:none">
       <h2>本场结束 <span>演武场 · 直接对战</span></h2>
-      <div class="kv">对手倒下、结算完毕。这一局没有副本地图要跑。</div>
+      <div class="kv">对手倒下、结算完毕。这一局没有地区地图要跑。</div>
       <div class="row">
         <button class="primary" onclick="location.href='/lab'">回演武场再来一局</button>
         <button id="directMapBtn">继续：生成地图（可选）</button>
@@ -305,7 +305,7 @@
   <div class="card">
     <h2>开局 <span>25 点属性池（血限／法限）</span></h2>
     <div class="field"><label>名字</label><input id="fName" type="text" value="轮回者" maxlength="12" /></div>
-    <div class="field"><label>副本</label>
+    <div class="field"><label>地区</label>
       <select id="fRegion">
         <option>罪孽都市</option><option>扭曲都市</option><option>龙心谷</option><option>乱葬岗</option>
       </select>
@@ -318,13 +318,13 @@
     </div>
     <div class="field"><label>地图</label>
       <select id="fSize">
-        <option value="21">21 × 21（完整副本，含其他轮回者）</option>
+        <option value="21">21 × 21（完整地区，含其他轮回者）</option>
         <option value="13">13 × 13（小地图，只有怪物）</option>
       </select>
     </div>
     <div class="row" style="margin-top:12px;justify-content:flex-end">
       <button id="cancelBtn">取消</button>
-      <button id="startBtn" class="primary">进入副本</button>
+      <button id="startBtn" class="primary">进入地区</button>
     </div>
     <div class="hint" style="text-align:left;margin-top:8px">
       开局自动选择发现的第一件遗物与第一枚道纹，共鸣取「转换」；之后一切判定仍由引擎完成。
@@ -422,7 +422,7 @@ function renderHeader(){
     el("span","stat", `碎片 ${p.shards}`),
     el("span","stat", `属性点 ${p.attribute_points ?? 0} · 残韵核心 ${p.resonance_core ?? 0}/3`),
     el("span","stat", `遗物 ${p.relics.length} · 道纹 ${p.daowen.length}`),
-    el("span","stat", `副本 ${p.region || ""}`),
+    el("span","stat", `地区 ${p.region || ""}`),
   );
   const w = S.world;
   const ended = !!((w && w.ended) || (w && w.final_duel && w.final_duel.complete));
@@ -434,7 +434,7 @@ function renderHeader(){
   const stale = $("staleBanner");
   stale.style.display = (w && w.stale) ? "" : "none";
   if (w && w.stale) stale.textContent = (w.blocked || "地图暂时冻结") + " —— 先处理当前事件。";
-  if (ended) $("posLabel").textContent = "结局已出：胜者离开副本。";
+  if (ended) $("posLabel").textContent = "结局已出：胜者离开地区。";
   else $("posLabel").textContent = (w && w.self)
     ? `你位于 (${w.self.position[0]}, ${w.self.position[1]}) · 建议范围 ${w.suggestion_range} 格`
     : (w && w.stale ? "事件待结算，地图冻结" : "");
@@ -1819,7 +1819,7 @@ function renderOver(){
   const fd = S.world.final_duel;
   body.innerHTML = "";
   body.append(el("div", null, `胜者：${fd.winner_name || fd.winner || "未知"}`));
-  body.append(el("div", "hint", "最终生存阶段已结束；胜者离开副本。"));
+  body.append(el("div", "hint", "最终生存阶段已结束；胜者离开地区。"));
 }
 
 document.addEventListener("keydown", (e) => {

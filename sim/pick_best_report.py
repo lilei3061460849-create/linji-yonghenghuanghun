@@ -203,8 +203,7 @@ def play_and_record(region: str, seed: int, battles: int = 7):
                     if enemy.is_alive and not getattr(enemy, "is_departed", False)]
 
         def _pending_arrivals():
-            return bool(getattr(engine.state, "monster_reinforcements", None)
-                        or getattr(engine.state, "delayed_monster_reentries", None))
+            return bool(getattr(engine.state, "delayed_monster_reentries", None))
 
         def _advance_empty_round():
             """当前没有活跃敌人但仍有待入场增援/封印回场时，推进回合而非误结算战斗。"""

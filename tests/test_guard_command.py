@@ -51,7 +51,6 @@ def _start_battle_with(engine, monster):
     engine.state.enemies.clear()
     arm_monster(monster)  # 裁定 B：本文件验的是「轮回者下指令」，夹具单怪须能攻击
     engine.state.enemies.append(monster)
-    engine.state.monster_reinforcements = []
     # 本文件验的是「轮回者下指令」，场景明确声明玩家侧先手。
     result = begin_round(engine, relic_choices=round_start_relic_choices(engine),
                          priority="player_side")
@@ -358,7 +357,6 @@ def test_alt_path_resolve_monster_turn_with_daowen_monster_no_nameerror():
     # 支付150层异变，第1回合即触发【崩溃】命零，与本回归的道纹选项意图无关。
     monster.dao_wen.pop("全力", None)
     e.state.enemies = [monster]
-    e.state.monster_reinforcements = []
 
     # 第 1 回合（白板：怪物只普攻不出道纹）；场景要求敌方先手。
     assert begin_round(e, relic_choices={}, priority="opponent_side")["success"]

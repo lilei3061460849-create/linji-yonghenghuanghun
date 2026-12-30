@@ -26,12 +26,16 @@ def roster_file(tmp_path, monkeypatch):
 
 
 def _duel(roster_file):
-    """A 方（杀伐/再生）vs 一只副本怪物的直接对战，回合已开始。"""
+    """A 方（杀伐/再生）vs 一只副本怪物的直接对战，回合已开始。
+
+    任务单一（2026-12-29）后 B 方池怪面板/遗物由点数公式抽取：给 A 方固定
+    【癫狂之脑】保证 2 手/回合，使"填格付1手后仍能发动"的前提稳定。
+    """
     catalog = lab.options(refresh=True)
     region = catalog["regions"][0]
     prepared = lab.duel({
-        "a": {"name": "甲", "mode": "free", "blood_limit": 60, 
-              "mana_limit": 8, "daowen": ["杀伐", "再生"], "relics": [],
+        "a": {"name": "甲", "mode": "free", "blood_limit": 60,
+              "mana_limit": 8, "daowen": ["杀伐", "再生"], "relics": ["癫狂之脑"],
               "resonance": "转换"},
         "b": {"kind": "monster", "monsters": [region["monsters"][0]["name"]]},
         "region": region["name"], "direct": True,

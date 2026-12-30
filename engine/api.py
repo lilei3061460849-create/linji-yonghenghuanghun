@@ -1097,7 +1097,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         except ValueError as exc:
             return {"success": False, "error": str(exc)}
         if world.crown_exited:
-            return {"success": False, "error": "【最终的冠冕】已被带出副本，不能继续耗时行动"}
+            return {"success": False, "error": "【最终的冠冕】已被带出地区，不能继续耗时行动"}
         player_id = next((key for key, actor in world.actors.items() if actor.kind == "player"), None)
         if player_id is None:
             return {"success": False, "error": "地图上找不到轮回者单位"}
@@ -1180,7 +1180,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                         "result": {"sub_action": action, "elapsed_turns": elapsed,
                                    "required_turns": 1, "reward_applied": False,
                                    "reason": "crown_exited"},
-                        "instruction": "【最终的冠冕】已被带出副本，耗时行动未获得奖励"}
+                        "instruction": "【最终的冠冕】已被带出地区，耗时行动未获得奖励"}
             # 等待期间边界可能收缩；投放范围必须按结算后的真实地图重新计算。
             player_actor = world.actors[player_id]
             distances = {player_actor.position: 0}
@@ -1281,7 +1281,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     "result": {"sub_action": action, "elapsed_turns": elapsed,
                                "required_turns": duration, "reward_applied": False,
                                "reason": "crown_exited"},
-                    "instruction": "【最终的冠冕】已被带出副本，耗时行动未获得奖励"}
+                    "instruction": "【最终的冠冕】已被带出地区，耗时行动未获得奖励"}
 
         if action == "雇佣":
             player_actor = world.actors[player_id]
@@ -1369,7 +1369,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         if action == "造生" and has_yaoguai_banner(self.state):
             need_region = None
         if need_region and self.state.current_region != need_region:
-            return {"success": False, "error": f"【{action}】是{need_region}专属行动，当前副本为{self.state.current_region or '未选择'}"}
+            return {"success": False, "error": f"【{action}】是{need_region}专属行动，当前地区为{self.state.current_region or '未选择'}"}
         if action in result_map:
             return result_map[action](params)
         return {"success": False, "error": f"未知局外行动: {action}"}
@@ -1545,7 +1545,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         self.state.relic_pool_initialized = True
 
     def _initialize_merchant_inventory(self):
-        """过路商人首次进入本局副本时，从真实遗物池随机取得5件独立库存，不重复生成。"""
+        """过路商人首次进入本局地区时，从真实遗物池随机取得5件独立库存，不重复生成。"""
         if getattr(self.state, "merchant", None) is not None:
             return self.state.merchant
         self._init_relic_pool()
@@ -1557,7 +1557,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             roll = self.dice.auto_roll(
                 f"merchant_initial_stock_{slot + 1}",
                 [r.name for r in remaining],
-                context=f"过路商人首次进入副本：随机取得初始遗物{slot + 1}/5",
+                context=f"过路商人首次进入地区：随机取得初始遗物{slot + 1}/5",
             )
             index = int(roll["record"]["selected_index"])
             chosen.append(remaining.pop(index))
@@ -4001,17 +4001,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         return payload
 
     def _progression_payload(self) -> dict:
-        """跨轮回进度的落盘内容。
+        """跨轮回进度的落盘内容（旧档兼容；任务单一已废除按阶推进）。
 
-        返回非空（需要落盘）的条件：
-        1) PROGRESSION_ENABLED=True —— 只要开关打开，就持久化 unlocked_tier/endless_mode/
-           endless_cycle，哪怕 unlocked_tier=1、还在第一阶；
-        2) 或者当前已处于无尽模式（endless_mode=True）—— 即使开关已关，也保留无尽进度
-           避免回退。
-        否则返回 {} —— 默认第一阶体验不写任何 progression 段，保持旧「无进度即无段」语义。
+        阶级推进已删除：unlocked_tier 不再写入；只有当前已处于无尽模式时
+        保留 endless 字段，避免旧档回退。
         """
-        from .monsters import PROGRESSION_ENABLED
-        if not PROGRESSION_ENABLED and not self.state.endless_mode:
+        if not self.state.endless_mode:
             return {}
         return {"unlocked_tier": int(self.state.unlocked_tier),
                 "endless_mode": bool(self.state.endless_mode),
@@ -4150,109 +4145,143 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             return
         self._write_progression_payload(self._progression_payload())
 
-    def _advance_region_unlock(self, cleared_tier: int, slots: Optional[dict] = None) -> dict:
-        """完整通关某阶级副本（带【最终的冠冕】脱离）后推进阶级：解锁 `cleared_tier + 1` 阶副本。
-
-        「通关者进入下一阶级副本」在引擎里的落点是**轮回者血脉的进度**（持久化），
-        因为通关者本人随后完整封存、不再被玩家操作。
-        通过五阶通关 ⇒ 进入无尽模式（`endless_cycle` 从 1 起算）。
-
-        参数 `slots`：调用方已组装好的封存槽（含本次胜者）；当开关关闭时仍需落盘
-        （否则下面 _replace_state_preserving_death_book_progress 会清空 state，
-        本次胜者的快照丢失）。开关打开时则由 _save_progression 一并把 slots 重写。
-
-        阶级推进总开关 `PROGRESSION_ENABLED` 默认 False；
-        关闭时不修改 unlocked_tier/endless_mode、不写 progression 段——
-        留作未来五阶全部接入后启用。
-        """
-        from .monsters import PROGRESSION_ENABLED
-        if not PROGRESSION_ENABLED:
-            if slots is not None:
-                self._save_seal_slots(slots)
-            return {}
-        cleared_tier = int(cleared_tier or 0)
-        if cleared_tier <= 0:
-            return {}
-        before = int(self.state.unlocked_tier)
-        self.state.unlocked_tier = max(before, cleared_tier + 1)
-        entered_endless = False
-        if cleared_tier >= GameState.MAX_TIER and not self.state.endless_mode:
-            self.state.endless_mode = True
-            self.state.endless_cycle = 1
-            entered_endless = True
-        self._save_progression(slots=slots)
-        note = ""
-        if self.state.unlocked_tier > before:
-            note = (f"阶级推进：已解锁至{self.state.unlocked_tier}阶副本"
-                    + ("；无尽模式开启（怪物池=全部副本，强度逐轮递增）" if entered_endless else ""))
-        return {"unlocked_tier": self.state.unlocked_tier,
-                "advanced": self.state.unlocked_tier > before,
-                "endless_mode": self.state.endless_mode,
-                "endless_cycle": self.state.endless_cycle,
-                "note": note}
-
-    def _advance_endless_cycle(self) -> dict:
-        """无尽模式每完成一轮完整通关（带冠冕脱离封存）强度递增一档。
-
-        总开关 PROGRESSION_ENABLED=False 时不推进轮次（无尽模式本身只会由
-        _advance_region_unlock 打开，关推进=永不进入无尽）。由 _finalize_victory_seal 在落盘后调用。
-        """
-        from .monsters import PROGRESSION_ENABLED
-        if not PROGRESSION_ENABLED or not self.state.endless_mode:
-            return {}
-        self.state.endless_cycle = int(self.state.endless_cycle) + 1
-        self._save_progression()
-        return {"endless_cycle": self.state.endless_cycle,
-                }
-
     def unlocked_regions(self) -> list[str]:
-        """当前可选副本：已实现（进入运行时）且阶级≤已解锁阶级；无尽模式不设限制。
+        """当前可选地区：只看已实装（进入运行时）的地区。
 
-        阶级推进总开关关闭（PROGRESSION_ENABLED=False）时，固定返回全部已实现副本，
-        与 2026-09-28 之前的旧行为一致；开关打开后才按 unlocked_tier 门禁。
-        顺序固定按 `副本索引.md` 的登记顺序（`monster_pool` 的键序）。
+        任务单一（2026-12-29）：按阶进入的门禁废除，unlocked_tier 字段保留但不再作条件；
+        无尽不是地区，是选地区时的开关。顺序固定按 `副本索引.md` 的登记顺序
+        （`monster_pool` 的键序）。
         """
-        from .gamedata import REGION_TIERS
-        from .monsters import PROGRESSION_ENABLED
-        regions = list(self.monster_pool.keys())
-        if not PROGRESSION_ENABLED or self.state.endless_mode:
-            return regions
-        return [r for r in regions if int(REGION_TIERS.get(r, 1)) <= int(self.state.unlocked_tier)]
+        return list(self.monster_pool.keys())
 
     def _monster_pool_for_battle(self) -> list[dict]:
-        """本场出怪池：无尽模式＝全部已实现副本合并。"""
+        """本场出怪池：无尽模式＝全部已实现地区合并。"""
         if self.state.endless_mode:
             from .monsters import merge_monster_pools
             return merge_monster_pools(self.monster_pool)
         return self.monster_pool.get(self.state.current_region, [])
 
+    def _region_monster_snapshot(self, *, force: bool = False) -> dict:
+        """进地区怪物快照（任务单一 3.2）：存 GameState、随存档。
+
+        * 同一地区逗留期间只算一次：局内赚点/队友死亡/中途加入/变形不重算。
+        * 旧档缺快照时首次用到补算一次。
+        * 换地区、开关无尽或撤离后（调用方清掉快照）才重算。
+        """
+        from .monster_points import build_snapshot
+        existing = dict(getattr(self.state, "region_monster_snapshot", {}) or {})
+        region = self.state.current_region or ""
+        endless = bool(self.state.endless_mode)
+        if (not force and existing.get("points") and existing.get("region") == region
+                and bool(existing.get("endless", False)) == endless):
+            return existing
+        snapshot = build_snapshot(
+            self.state, region=region, endless=endless,
+            evacuated_count=len(self.state.evacuated_regions_this_cycle or []))
+        self.state.region_monster_snapshot = snapshot
+        return snapshot
+
+    def _spawn_region_monsters(self, *, roll_key_prefix: str = "region_monsters") -> list:
+        """按快照一次性生成并投放 N 只本地区怪物（进地图与非地图开战共用）。
+
+        N＝快照时的己方人数（兜底1）；从本地区池不重复抽，只有 N 超过池大小
+        时才整池重置再抽（允许重复）。每只怪的面板/道纹/偏爱/遗物都走统一
+        生成入口 `generate_monster`；已生成的怪存进 state.enemies / 地图 /
+        存档后读回不重掷。
+        """
+        from .monster_points import snapshot_monster_count, snapshot_points
+        from .monsters import generate_monster
+        snapshot = self._region_monster_snapshot()
+        pool = self._monster_pool_for_battle()
+        if not pool:
+            return []
+        # 任务单一（2026-12-29）：投放数量只看快照人数，不再被池大小封顶——
+        # 队伍大于池时按规格整池重置再抽，保证人数=怪数。
+        count = max(1, snapshot_monster_count(snapshot))
+        remaining_defs = list(pool)
+        spawned = []
+        for index in range(count):
+            if not remaining_defs:
+                remaining_defs = list(pool)
+            draw = self.dice.auto_roll(
+                f"{roll_key_prefix}_draw_{index + 1}", remaining_defs,
+                context=f"一次性投放怪物第{index + 1}/{count}只（点数{snapshot_points(snapshot)}）")
+            definition = dict(draw["selected"])
+            remaining_defs.remove(draw["selected"])
+            monster = generate_monster(
+                definition, points=snapshot_points(snapshot),
+                region=self.state.current_region or "", dice=self.dice,
+                roll_key=f"{roll_key_prefix}:{index + 1}")
+            self.state.enemies.append(monster)
+            spawned.append(monster)
+        return spawned
+
+
     def _current_tier(self) -> int:
-        """当前副本阶级（无尽模式下按当前副本记，用于出怪配方 N 的上界）。"""
+        """当前地区阶级（兼容保留；任务单一后实战面板/道纹不再按阶级取值）。"""
         from .gamedata import REGION_TIERS
         return int(REGION_TIERS.get(self.state.current_region, 1))
 
     def _finalize_victory_seal(self) -> dict:
-        """完整封存当前通关角色，写入其当前副本阶级的封存槽，重置引擎状态等待新轮回者。
+        """结束本次轮回：把当前轮回者连同队伍封存进其地区的封存槽，重置引擎状态等待新轮回者。
 
-        封存槽只作档案保存（供日后取用研究）；最终死斗已删除，不再有擂主队列战。
+        任务单一（2026-12-29）：带冠冕撤离不再走这里（队伍保留、回选地区）；
+        只有玩家主动"结束本次轮回"（end_current_cycle）才封存并开新轮回者。
+        封存槽只作档案保存（供日后取用研究）；数据格式不变，不迁移档案。
         """
         from .gamedata import REGION_TIERS
         sealed_name = self.state.player.name if self.state.player else "轮回者"
         tier = REGION_TIERS.get(self.state.current_region, 1)
         slots = self._load_seal_slots()
         slots.setdefault(tier, []).append(self._serialize_full_character())
-        # 阶级推进：
-        # - 开关关闭：仅把含本次通关者的 slots 落盘，不推进阶级。
-        # - 开关打开：同时推进 unlocked_tier/endless 并把 slots+progression 一起落盘。
-        # 必须 **在** replace_state 之前落盘，否则新 state 的默认 unlocked_tier=1 会把进度写没。
-        progression = self._advance_region_unlock(int(tier), slots=slots)
-        self._advance_endless_cycle()
+        # 必须 **在** replace_state 之前落盘，否则新 state 的默认字段会把进度写没。
+        self._save_seal_slots(slots)
         self._replace_state_preserving_death_book_progress()
-        note = ("；" + progression["note"]) if progression and progression.get("note") else ""
         return {"sealed_name": sealed_name, "tier": tier,
-                "progression": (progression or None),
-                "instruction": f"{sealed_name}完整通关并连同队伍封存入{tier}阶封存槽；"
-                               "请调用 setup_attributes 开始新的轮回者" + note}
+                "instruction": f"{sealed_name}本次轮回结束，连同队伍封存入{tier}阶封存槽；"
+                               "请调用 setup_attributes 开始新的轮回者"}
+
+    def _continue_after_evacuation(self, region: str, payload: dict | None = None) -> dict:
+        """带冠冕撤离并领完终音法器后：队伍保留、回到选地区，不再立刻封存。
+
+        * 登记本轮回已撤离地区（同地区只算一次；无尽里的撤离不计数）。
+        * 地图作废（世界状态/快照/敌人清空），重新生成地图、冠冕、怪物（快照重算）。
+        * 面板/当前生命法力/道纹/遗物/属性点/终音法器/队友原样保留。
+        * unlocked_tier 不复用。
+        """
+        if not getattr(self.state, "endless_mode", False):
+            evacuated = list(getattr(self.state, "evacuated_regions_this_cycle", []) or [])
+            if region and region not in evacuated:
+                evacuated.append(region)
+            self.state.evacuated_regions_this_cycle = evacuated
+        # 离开地区：地图、快照与敌方单位全部作废；下一次 setup_choose_region 重新生成。
+        self.state.world_state = {}
+        self.state.region_monster_snapshot = {}
+        self.state.enemies.clear()
+        self.state.delayed_monster_reentries = []
+        self.state.pending_monster_phase = {}
+        self.state.current_battle = 0
+        self.state.combat_subphase = ""
+        self.state.phase = "setup"
+        self.state.current_region = ""
+        evacuated = list(getattr(self.state, "evacuated_regions_this_cycle", []) or [])
+        result = {"evacuated_region": region,
+                  "evacuated_regions_this_cycle": evacuated,
+                  "endless_available": len(evacuated) >= 3,
+                  "team_preserved": True,
+                  "instruction": "撤离完成，队伍保留；请调用 setup_choose_region 前往下一个地区"}
+        if payload:
+            result["exit"] = payload
+        return result
+
+    @ACTION_REGISTRY.action("end_current_cycle", group="setup",
+                            allowed_phases=("pre_battle", "in_world", "setup"))
+    def _action_end_current_cycle(self, params: dict | None = None) -> dict:
+        """玩家主动结束本次轮回：立刻封存并开新轮回者（已撤离地区计数随之归零）。"""
+        if self.state.player is None:
+            return {"success": False, "error": "当前没有轮回者"}
+        return {"success": True, "action": "结束本次轮回",
+                "result": {"seal": self._finalize_victory_seal()}}
 
     @staticmethod
     def _new_truth_daowen_instance(cooldown_remaining: int = 0) -> DaoWenInstance:

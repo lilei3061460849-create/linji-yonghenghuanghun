@@ -1487,29 +1487,8 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                                 "delay_rounds": entry.get("delay_rounds", 0),
                                 "home": entry.get("home") or "enemies"})
 
-        # 出怪配方：增援在第 i 波 `T_i` 累加的回合进场，
-        # 一波可进 R_i（≥1）只；旧的固定波次 R4/R7/R10 已废止。
-        # 增援怪进场当回合即可发动道纹（删除白板）。
-        queue = list(getattr(self.state, "monster_reinforcements", []) or [])
-        if queue:
-            from .monsters import make_monster_entity
-            due = [entry for entry in queue
-                   if int(entry.get("arrive_round", 1)) <= self.state.current_round]
-            # 第三批§2：同波增援同时进场按先手三项降序（全平保持队列序）；
-            # 先建实体、排序后再逐只移除出队与append，queued_left 递减口径不变。
-            _due_monsters = []
-            for monster_def in due:
-                m = make_monster_entity(monster_def)
-                m.spawned_round = self.state.current_round
-                self.init_monster_attribute_points(m)
-                _due_monsters.append((monster_def, m))
-            _due_monsters.sort(key=lambda pair: self._priority_key_of(pair[1]), reverse=True)
-            for monster_def, m in _due_monsters:
-                self.state.monster_reinforcements.remove(monster_def)
-                self.state.enemies.append(m)
-                effects.append({"type": "wave_spawn", "entity": m.name,
-                                "round": self.state.current_round,
-                                "queued_left": len(self.state.monster_reinforcements)})
+        # 出怪配方已废除（任务单一 2026-12-29）：进地区时怪物一次性投放，
+        # 不再有按场数的增援波次；只有【封印】暂离的怪按队列回场（见上）。
 
         self._priority_passes = 0
         self._ended_turn_sides.clear()

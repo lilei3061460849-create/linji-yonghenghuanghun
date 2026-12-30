@@ -1,4 +1,7 @@
-"""怪物固有偏爱按副本阶位生成的回归测试。"""
+"""怪物固有偏爱按点数 P 生成的回归测试（任务单一 2026-12-29）。
+
+偏爱数＝随机遗物数＝⌈P÷50⌉（不超池：偏爱5、遗物16，单只不重复）。
+"""
 import os
 import sys
 
@@ -6,15 +9,26 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.dice import DiceEngine
 from engine.models import Entity, MONSTER_MANA_RELIC
-from engine.monsters import MONSTER_PREFERENCE_POOL, assign_monster_preferences
+from engine.monster_points import preference_count, relic_count
+from engine.monsters import (MONSTER_PREFERENCE_POOL, MONSTER_RELIC_POOL,
+                             assign_monster_preferences)
 
 
-def test_monster_gets_exactly_one_distinct_preference_per_tier():
-    for tier in range(1, len(MONSTER_PREFERENCE_POOL) + 1):
-        entity = Entity(name=f"测试怪物{tier}", entity_type="怪物")
-        preferences = assign_monster_preferences(entity, tier, DiceEngine(seed=tier))
-        assert len(preferences) == tier
-        assert len(set(preferences)) == tier
+def test_preference_and_relic_counts_follow_points():
+    assert (preference_count(50), relic_count(50)) == (1, 1)
+    assert (preference_count(101), relic_count(101)) == (3, 3)
+    assert (preference_count(250), relic_count(250)) == (5, 5)
+    assert (preference_count(20), relic_count(20)) == (1, 1)
+
+
+def test_monster_gets_exactly_expected_distinct_preferences_per_points():
+    for points in (50, 100, 150, 200, 250):
+        entity = Entity(name=f"测试怪物{points}", entity_type="怪物")
+        preferences = assign_monster_preferences(
+            entity, points, DiceEngine(seed=points), roll_key=f"p{points}")
+        expected = preference_count(points)
+        assert len(preferences) == expected
+        assert len(set(preferences)) == expected
         assert set(preferences).issubset(set(MONSTER_PREFERENCE_POOL))
         assert entity.to_dict()["preferences"] == preferences
         # 痛苦的偏爱保留旧的[回始]效果，但不再默认人人固定拥有。
@@ -23,11 +37,20 @@ def test_monster_gets_exactly_one_distinct_preference_per_tier():
         )
 
 
+def test_random_relics_are_distinct_and_from_pool():
+    entity = Entity(name="遗物怪", entity_type="怪物")
+    assign_monster_preferences(entity, 500, DiceEngine(seed=5), roll_key="relics")
+    random_relics = [r.name for r in entity.relics if "怪物随机遗物" in (r.tags or [])]
+    assert len(random_relics) == relic_count(500)
+    assert len(set(random_relics)) == len(random_relics), "单只怪物随机遗物不重复"
+    assert set(random_relics) <= set(MONSTER_RELIC_POOL)
+
+
 def test_preference_assignment_is_reproducible_and_never_duplicates():
     first = Entity(name="同名怪物", entity_type="怪物")
     second = Entity(name="同名怪物", entity_type="怪物")
-    one = assign_monster_preferences(first, 4, DiceEngine(seed=123))
-    two = assign_monster_preferences(second, 4, DiceEngine(seed=123))
+    one = assign_monster_preferences(first, 200, DiceEngine(seed=123), roll_key="k")
+    two = assign_monster_preferences(second, 200, DiceEngine(seed=123), roll_key="k")
     assert one == two
     assert len(set(one)) == 4
 

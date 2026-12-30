@@ -93,7 +93,6 @@ def test_body_outside_heart_doubles_and_reverts():
     for enemy in engine.state.enemies:
         enemy.current_hp = 0
         enemy.is_alive = False
-    engine.state.monster_reinforcements.clear()   # 夹具只打这一波
     ended = engine.execute_action("battle_end", {})
     assert ended["success"], ended
     assert player.blood_limit == base_bl
@@ -122,11 +121,12 @@ def test_legacy_sacrifice_action_remains_locked_without_unlock():
     assert not hasattr(engine.state, "energy")
 
 
-def test_crimson_fang_triggers_first_embrace_then_seals():
-    """正常路径：猩红尖牙领取后强制触发初拥之夜；完成选择前不封存，完成后（不论选几号）才封存"""
+def test_crimson_fang_triggers_first_embrace_then_evacuates():
+    """正常路径（任务单一 2026-12-29）：猩红尖牙领取后强制触发初拥之夜；
+    完成选择（含7号"封存血脉"保留触发权）后登记撤离并回选地区，不再封存。"""
     sealed = "data/test_artifact_fang_sealed.json"
     _cleanup(sealed)
-    # 死斗已删除：带冠冕通关后以 pending_terminal_region 表示待领终音（见 world.py 封存链路）。
+    # 死斗已删除：带冠冕撤离后以 pending_terminal_region 表示待领终音（见 world.py 撤离链路）。
     challenger = _new_engine("扭曲都市", name="挑战者", speed=12, dbsuffix="fang_challenger", sealed=sealed)  # 速点必须偶数
     challenger.state.pending_terminal_region = "扭曲都市"
 
@@ -139,15 +139,13 @@ def test_crimson_fang_triggers_first_embrace_then_seals():
     # 2026-12-13 裁定：血影删除，封存血脉顺延为8号。
     r2 = challenger.execute_action("choose_first_embrace", {"choice": 7})  # 封存血脉，保留触发权（§5 编号顺延后为7号）
     assert r2["success"] is True
-    assert os.path.exists(sealed), "即便选8号，只要是猩红尖牙触发的这次，完成选择后也应封存"
-
-    import json
-    with open(sealed, encoding="utf-8") as f:
-        payload = json.load(f)
-    snapshot = next(e["snapshot"] for e in payload["archives"]
-                    if e.get("source") == "seal" and e.get("tier") == 1)  # 通关者封存入本阶级（一阶）槽
-    assert snapshot["pending_first_embrace"] is True, "封存快照应保留8号的再次触发权"
-    assert "猩红尖牙" in snapshot["artifacts_owned"]
+    assert not os.path.exists(sealed), "撤离不再封存：队伍保留、回选地区"
+    evacuation = r2["result"]["evacuation"]
+    assert evacuation["evacuated_region"] == "扭曲都市"
+    assert challenger.state.evacuated_regions_this_cycle == ["扭曲都市"]
+    assert challenger.state.player.name == "挑战者", "队伍保留"
+    assert "猩红尖牙" in challenger.state.artifacts_owned, "终音法器保留"
+    assert challenger.state.pending_first_embrace is True, "7号保留触发权：pending 不清空"
     _cleanup(sealed)
 
 
@@ -162,7 +160,6 @@ def test_black_gold_card_debt_limit_rejects_before_mutating_state():
     engine.state.attribute_points = 10
     _start_battle(engine, start_round=False)
     engine.state.enemies.clear()
-    engine.state.monster_reinforcements.clear()
     big = Entity(name="大怪", entity_type="怪物", blood_limit=200, current_hp=200)
     engine.state.enemies.append(big)
 
@@ -179,7 +176,6 @@ def test_black_gold_card_success_path():
     engine.state.attribute_points = 200
     _start_battle(engine, start_round=False)
     engine.state.enemies.clear()
-    engine.state.monster_reinforcements.clear()
     big = Entity(name="大怪", entity_type="怪物", blood_limit=200, current_hp=200)
     engine.state.enemies.append(big)
     r = engine.execute_action("use_black_card", {})
@@ -212,7 +208,6 @@ def test_godfather_revolver_escalates_and_refills_next_battle():
     player = engine.state.player
     _start_battle(engine)
     engine.state.enemies.clear()
-    engine.state.monster_reinforcements.clear()
     foe = Entity(name="靶子", entity_type="怪物", blood_limit=100000, current_hp=100000)
     engine.state.enemies.append(foe)
 

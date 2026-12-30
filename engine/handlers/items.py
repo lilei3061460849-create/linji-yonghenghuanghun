@@ -343,7 +343,7 @@ class ItemHandlersMixin:
                 self.state.resonance_core = RESONANCE_CORE_MAX_USES
             result["result"]["resonance_core"] = self.state.resonance_core
             result["next_actions"] = ["setup_choose_region"]
-            result["note"] = "开局遗物已选择，残韵核心（3/3）已发放；角色道纹为出生自带的【阴阳】，可选择副本。"
+            result["note"] = "开局遗物已选择，残韵核心（3/3）已发放；角色道纹为出生自带的【阴阳】，可选择地区。"
         return result
 
     @ACTION_REGISTRY.action("discard_discovered_relic", group="items")

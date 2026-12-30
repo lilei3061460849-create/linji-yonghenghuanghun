@@ -81,119 +81,6 @@ def parse_monster_pool(index_path: str | Path) -> dict:
     return pools
 
 
-# 出怪配方的三个常量：N 的上界、T_i 的上界、一阶的场数偏置。
-# 正文口径见 推演规范.md「[战始]：抽取出怪」与 AI_EXPERIENCE.md「当前有效的工程约束」。
-MONSTER_POOL_LIMIT = 12      # 每副本怪物池 12 种，也是配方 N=随机(1,12) 的上界
-SPAWN_WAVE_GAP_LIMIT = 5     # T_i=随机(1,5)：上一波之后最多等待 5 回合
-SPAWN_TIER1_BATTLE_BIAS = 3  # 一阶把旧「战斗场数-3」保留为 N 的上界（见 compute_draw_cap）
-# 一阶上界的下界。出怪不再固定数量，前四场「恒为1只」的确定段
-# 去掉，改为 N=随机(1,2)；第 6 场起的上界梯度（3/4/5/…）保持不变。
-SPAWN_TIER1_MIN_CAP = 2
-
-# 阶级推进总开关：
-# 机制代码完整保留，但默认关闭——玩家通过一阶死斗不会自动解锁二阶/五阶→无尽。
-# 未来五阶副本【启示录】正文与怪物池全部接入后，再把此开关拨为 True 启用自动推进。
-# 测试可通过 `engine.monsters.set_progression_enabled(True/False)` 临时覆盖。
-PROGRESSION_ENABLED = False
-
-
-def set_progression_enabled(value: bool) -> None:
-    """测试用：临时开关阶级推进。生产代码不要调用。"""
-    global PROGRESSION_ENABLED
-    PROGRESSION_ENABLED = bool(value)
-
-
-def compute_draw_cap(battle_number: int, tier: int = 1) -> int:
-    """本场怪物总数 N 的随机上界（配方式出怪，按阶级递增）。
-
-    * 一阶：上界沿用旧「数量 = 战斗场数 - 3」，因此旧七场序列 `1/1/1/1/2/3/4`
-      从"确定值"变成"上限"（N=随机(1,上限)）；上界再被怪物池规模 12 夹住，
-      使第 8 场以后（无尽/自定义长局）不会突破「N=随机(1,12)」的正文口径。
-      「修改出怪公式，不再像现在这样固定数量，而是全随机」，
-      按用户选定的最小改动口径：**只去掉前四场「恒为1只」的确定段**——下界从 1 抬到 2，
-      于是第 1~5 场一律 N=随机(1,2)，第 6 场起仍是 3/4/5/…（梯度与上界都不动）。
-    * 二阶及以上：上界固定为怪物池规模 12，即 N=随机(1,12)。
-    旧口径里"数量=战斗场数-3"是**精确值**；本函数只保留它作为**上界**的语义。
-    """
-    if int(tier) <= 1:
-        # 下界 2：前四场不再恒为 1 只（详见本函数 docstring）。
-        return min(MONSTER_POOL_LIMIT,
-                   max(SPAWN_TIER1_MIN_CAP, int(battle_number) - SPAWN_TIER1_BATTLE_BIAS))
-    return MONSTER_POOL_LIMIT
-
-
-def _roll_upper(dice, pool_name: str, upper: int, context: str) -> int:
-    """在 1..upper 中随机一个整数。
-
-    正式随机源唯一：走 `DiceEngine.auto_roll`（记录种子与序号，可复现），
-    不引入模块级 random。`upper <= 1` 时不掷骰（随机数恒为 1，不占随机流）。
-    """
-    if upper <= 1:
-        return 1
-    roll = dice.auto_roll(pool_name, list(range(1, upper + 1)), context=context)
-    return int(roll["selected"])
-
-
-def roll_spawn_plan(dice, battle_number: int, tier: int = 1) -> dict:
-    """出怪配方（，取代"数量=战斗场数-3"的确定值口径）。
-
-    ```text
-    N=随机(1,上界)，S=随机(1,N)，R_i=随机(1,N-S-ΣR_j)，T_i=随机(1,5)，直至 S+ΣR_i=N
-    ```
-
-    * N＝本场怪物总数（上界见 `compute_draw_cap`：一阶按场数且不低于2、二阶及以上为12）；
-    * S＝[战始]（R1）首发数量；若仍有未出场怪物，则等待 T_i 回合后增援 R_i 只，
-      R_i 不超过剩余未出场数量，循环到全部怪物入场（一波可进多只）。
-    * 增援回合相对**上一波**累计（首发波记为 R1），因此第 i 波在
-      `R1 + T_1 + … + T_i` 回合的[回始]进场。
-    返回 `{"total": N, "first_count": S, "waves": [{"arrive_round": r, "count": c}, …],
-    "queue_rounds": [每一只待增援怪物的进场回合]}`。
-    """
-    cap = compute_draw_cap(battle_number, tier)
-    total = _roll_upper(dice, f"spawn_total_{battle_number}", cap,
-                        f"出怪配方·本场怪物总数N(第{battle_number}场,上限{cap})")
-    first_count = _roll_upper(dice, f"spawn_first_count_{battle_number}", total,
-                              f"出怪配方·战始首发数量S(第{battle_number}场)")
-    waves: list[dict] = []
-    queue_rounds: list[int] = []
-    remaining = total - first_count
-    cursor_round = 1  # 首发波在 R1 进场，T_i 从它往后累计
-    index = 0
-    while remaining > 0:
-        index += 1
-        count = _roll_upper(dice, f"spawn_reinforce_count_{battle_number}_{index}", remaining,
-                            f"出怪配方·第{index}波增援数量R_i(剩余{remaining})")
-        gap = _roll_upper(dice, f"spawn_reinforce_wait_{battle_number}_{index}",
-                          SPAWN_WAVE_GAP_LIMIT,
-                          f"出怪配方·第{index}波增援等待回合T_i(1~{SPAWN_WAVE_GAP_LIMIT})")
-        cursor_round += gap
-        waves.append({"arrive_round": cursor_round, "count": count})
-        queue_rounds.extend([cursor_round] * count)
-        remaining -= count
-    return {"total": total, "first_count": first_count,
-            "waves": waves, "queue_rounds": queue_rounds, "cap": cap}
-
-
-def scale_monster_def_for_endless(monster_def: dict, cycle: int) -> dict:
-    """无尽模式强度递增：第 C 轮把怪物面板整体抬高。
-
-    C<=1 时原样返回（无尽首轮＝基线）；C>=2 起
-    [血限]×(100+25(C-1))% 向上取整、[法限]+3(C-1)。
-    不再缩放已删除的速限或攻击面板。只改**本场出怪用的定义副本**，
-    不回写 `monster_pool`，因此跨场/跨轮回不会复利。
-    """
-    if int(cycle) <= 1:
-        return monster_def
-    factor = 100 + 25 * (int(cycle) - 1)
-    bump = 3 * (int(cycle) - 1)
-    scaled = dict(monster_def)
-    scaled["blood_limit"] = -(-int(monster_def["blood_limit"]) * factor // 100)  # 向上取整
-    scaled["mana_limit"] = int(monster_def["mana_limit"]) + bump
-    for obsolete in ("speed_limit", "current_speed", "attack_count", "attack_power"):
-        scaled.pop(obsolete, None)
-    return scaled
-
-
 def merge_monster_pools(monster_pools: dict) -> list[dict]:
     """无尽模式怪物池（怪物池包含所有副本）。
 
@@ -212,14 +99,14 @@ def merge_monster_pools(monster_pools: dict) -> list[dict]:
     return merged
 
 
-# 当前偏爱池。效果定义与偏爱数量规则以 Issue #66 为准；每只怪物按当前副本阶位
-# 从池中无放回随机抽取，使用引擎骰子记录每一次选择。
+# 当前偏爱池。每只怪物按点数 P 从池中无放回随机抽取 `⌈P÷50⌉` 种，
+# 使用引擎骰子记录每一次选择。
 MONSTER_PREFERENCE_POOL = (
     "痛苦的偏爱", "贪婪的偏爱", "永恒的偏爱", "饥荒的偏爱", "时间的偏爱",
 )
 
 
-# 怪物随机遗物池（X阶怪物 = X种随机偏爱 + X种随机遗物）。
+# 怪物随机遗物池（数量＝`⌈P÷50⌉`，与偏爱各自独立抽取）。
 # 只收「效果由逐实体判定结算」的遗物：这些判定读持有者自身的 relics，
 # 换到怪物身上照样成立。依赖局外／事件／玩家专属入口的遗物（同魂笔、
 # 无所求、忘忧香、灾厄轮盘、蚀命刻尺、衰变沙漏、蚀界残钟）
@@ -233,45 +120,50 @@ MONSTER_RELIC_POOL = (
 )
 
 
-def assign_monster_relics(entity, tier: int, dice) -> list[str]:
-    """X阶怪物额外获得 X 种随机遗物（与偏爱各自独立抽取）。
+def _roll_key(prefix: str, roll_key: str, tag: str) -> str:
+    """统一骰池名：优先用调用方给定的稳定 key，避免 uuid 破坏可复现。"""
+    return f"{roll_key}:{tag}" if roll_key else f"{prefix}{tag}"
 
-    随机流单独一条：种子取「引擎种子 + 怪物 runtime_id + 标签」，
-    不再从共享骰子流里取数——否则每多抽一件遗物都会把后续出怪、
-    事件与增援的随机结果整体推移，等于悄悄改掉所有既有随机契约。
-    同种子同怪物重放结果一致。
-    """
-    import random as _random
+
+def assign_monster_relics(entity, points: int, dice, roll_key: str = "") -> list[str]:
+    """怪物随机获得 `⌈P÷50⌉` 种不重复随机遗物（与偏爱各自独立抽取）。"""
     from .api import GameEngine
     from .models import Relic
+    from .monster_points import relic_count
     effects = dict(GameEngine.RELIC_DEFS)
-    count = min(len(MONSTER_RELIC_POOL), max(0, int(tier)))
+    count = min(len(MONSTER_RELIC_POOL), max(0, relic_count(points)))
     remaining = [name for name in MONSTER_RELIC_POOL
                  if not any(relic.name == name for relic in entity.relics)]
     selected: list[str] = []
-    # 种子用「引擎种子 + 阶位 + 怪物名」：runtime_id 是 uuid，拿它当种子会让
-    # 同种子两次运行抽出不同遗物，直接破坏「同种子可复现」这条契约。
-    rng = _random.Random(f"{getattr(dice, '_seed', 0)}:{int(tier)}:{entity.name}:monster_relic")
-    for _ in range(count):
+    for index in range(count):
         if not remaining:
             break
-        choice = remaining.pop(rng.randrange(len(remaining)))
+        roll = dice.auto_roll(
+            _roll_key(f"monster_relic_{entity.name}_", roll_key,
+                      f"monster_relic_{index + 1}"),
+            remaining,
+            context=f"{entity.name}·第{index + 1}件怪物随机遗物",
+        )
+        choice = str(roll["selected"])
+        remaining.remove(choice)
         selected.append(choice)
         entity.relics.append(Relic(name=choice, effect=effects.get(choice, ""),
                                    tags=["怪物随机遗物"]))
     return selected
 
 
-def assign_monster_preferences(entity, tier: int, dice) -> list[str]:
-    """为怪物配置与副本阶位相同数量的不同偏爱。"""
-    count = min(len(MONSTER_PREFERENCE_POOL), max(1, int(tier)))
+def assign_monster_preferences(entity, points: int, dice, roll_key: str = "") -> list[str]:
+    """为怪物配置 `⌈P÷50⌉` 种不同偏爱，并抽取随机遗物。"""
+    from .monster_points import preference_count
+    count = min(len(MONSTER_PREFERENCE_POOL), max(0, preference_count(points)))
     remaining = list(MONSTER_PREFERENCE_POOL)
     selected: list[str] = []
     for index in range(count):
         roll = dice.auto_roll(
-            f"monster_preference_{entity.runtime_id}_{index + 1}",
+            _roll_key(f"monster_preference_{entity.name}_", roll_key,
+                      f"monster_preference_{index + 1}"),
             remaining,
-            context=f"{entity.name}·第{index + 1}种固有偏爱（副本{tier}阶）",
+            context=f"{entity.name}·第{index + 1}种固有偏爱",
         )
         choice = str(roll["selected"])
         selected.append(choice)
@@ -291,8 +183,73 @@ def assign_monster_preferences(entity, tier: int, dice) -> list[str]:
     else:
         entity.relics = [relic for relic in entity.relics
                          if relic.name != MONSTER_MANA_RELIC]
-    assign_monster_relics(entity, tier, dice)
+    assign_monster_relics(entity, points, dice, roll_key)
     return selected
+
+
+def apply_monster_daowen(entity, points: int, region: str, dice,
+                         roll_key: str = "") -> list[str]:
+    """道纹数量 `⌈P÷20⌉`（出生自带【阴阳】不计）。
+
+    先用怪物面板写的道纹；不足的从**本地区专属道纹**里随机补，不重复；
+    补到池子空了为止。面板已超出的不删。
+    """
+    from .daowen import normalize_daowen_name
+    from .gamedata import BIRTH_DAOWEN, REGION_EXCLUSIVE_DAOWEN
+    from .models import DaoWen, DaoWenInstance
+    from .monster_points import daowen_count
+    needed = daowen_count(points)
+    existing = [name for name in entity.dao_wen if name not in BIRTH_DAOWEN]
+    pool = sorted(REGION_EXCLUSIVE_DAOWEN.get(region, set()) or set())
+    remaining = [name for name in pool if name not in entity.dao_wen]
+    added: list[str] = []
+    for index in range(max(0, needed - len(existing))):
+        if not remaining:
+            break
+        roll = dice.auto_roll(
+            _roll_key(f"monster_daowen_{entity.name}_", roll_key,
+                      f"monster_daowen_{index + 1}"),
+            remaining,
+            context=f"{entity.name}·补充本地区专属道纹第{index + 1}条",
+        )
+        choice = normalize_daowen_name(str(roll["selected"]))
+        remaining = [name for name in remaining if name != choice]
+        if choice in entity.dao_wen:
+            continue
+        entity.dao_wen[choice] = DaoWenInstance(
+            dao_wen=DaoWen(name=choice, formula="", cost_type="", cost_formula="",
+                           effect_formula=""),
+            x_value=0, x_free=True)
+        added.append(choice)
+    return added
+
+
+def generate_monster(monster_def: dict, *, points: int, region: str, dice,
+                     roll_key: str = "", apply_panel: bool = True):
+    """统一怪物生成入口（任务单一 3.6）。
+
+    * `apply_panel=True`（开放地图生成、悬赏额外怪、非地图开战）：
+      面板按点数公式分配，道纹/偏爱/随机遗物按点数抽取。
+    * `apply_panel=False`（事件登记的强制出场怪，如"追求者"）：
+      面板以事件给定的血限/法限为准，只按同一公式补道纹/偏爱/遗物
+      （数量按该面板自己的点数成本 ⌈血限÷6⌉＋法限×2 推导）。
+
+    已生成并存进地图/存档的怪读回时不重掷。
+    """
+    from .monster_points import allocate_panel
+    definition = dict(monster_def)
+    if apply_panel:
+        # 面板先掷后建：血限/法限作为构造入参传入，[战始]血限快照
+        # （Entity.__post_init__ 的 battle_start_blood_limit）随之同口径。
+        blood, mana = allocate_panel(
+            points, dice,
+            _roll_key(f"monster_panel_{monster_def.get('name', '')}_", roll_key, "panel"))
+        definition["blood_limit"] = blood
+        definition["mana_limit"] = mana
+    entity = make_monster_entity(definition)
+    apply_monster_daowen(entity, points, region, dice, roll_key)
+    assign_monster_preferences(entity, points, dice, roll_key)
+    return entity
 
 
 def make_monster_entity(monster_def: dict):
