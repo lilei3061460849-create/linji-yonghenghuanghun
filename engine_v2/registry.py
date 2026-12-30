@@ -44,6 +44,7 @@ PRIMITIVE_OPS = frozenset(
         "extend_status",
         "surge_panel",
         "admit_creations",
+        "record_corpses",
     }
 )
 # 监听器能听的事件：数据里写字符串，引擎不认识就报错。

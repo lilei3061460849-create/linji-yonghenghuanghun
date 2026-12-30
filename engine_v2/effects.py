@@ -101,6 +101,12 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
                 )
         return
 
+    if kind == "record_corpses":
+        count = resolve_amount(op["count"], game, sheet, ctx)
+        for target in ctx["targets"]:
+            game.corpses.record_template(target, count=count, who=who, what=sheet.title())
+        return
+
     if kind == "admit_creations":
         count, blood, mana = game.creations.plan(sheet, op)
         for _ in range(count):

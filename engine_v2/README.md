@@ -316,3 +316,5 @@
 - `Game.command_creation(controller, creation, AbilityOrder(...))` 使用造物持有的能力并扣它自己的出手。回合调用方可用 `act_for_creation(creation, decide=...)` 提供该角色的性格决策；默认从当前持有且可结算的基础伤害/回复里选一手。
 - `Game.end_round(commander=..., trigger_targets={持有者UID: 目标UID})` 支持指定自动触发目标；默认从敌对在场者随机抽取并记录随机账。遗物通用 `waived_by` 在支付前保留门槛，普通拿取、停用与封印入口照常接管。
 - 验收四十五可重跑；`tests/test_engine_v2_creations.py` 覆盖双阵营、坏配点、主动/自动费用、状态与持有权、倒回、正常死亡和战终消散。
+
+- `Game.corpses.records` 是只读尸体快照，真实死亡与模板生成都有来源标签。失血/降血限归零前和正式死亡判定前各留对应面板；记录随回合倒回，与尸体借用时机的裁定分开。验收四十六。

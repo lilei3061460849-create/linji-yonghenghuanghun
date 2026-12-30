@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any, Callable, Sequence, TypeVar
 
 from engine_v2.arithmetic import ceil_div
+from engine_v2.corpses import PanelSnapshot
 from engine_v2.model import (
     AbilityInstance,
     Cell,
@@ -223,7 +224,7 @@ class BasicActions:
 
     def change_hp(self, char: Character, delta: int, *, who: str, what: str,
                   restorable: bool = True, source_uid: str | None = None,
-                  check_events: bool = True) -> None:
+                  check_events: bool = True, pre_zero: PanelSnapshot | None = None) -> None:
         """改当前生命：封顶在上限、不低过 0；掉血先吃临时加值；到 0 就是归零。"""
         before = char.hp
         if delta >= 0:
@@ -234,6 +235,8 @@ class BasicActions:
             after = max(0, before + delta)
         if before == after:
             return None
+        if before > 0 and after == 0 and pre_zero is None:
+            pre_zero = PanelSnapshot.capture(char)
         self._emit(
             who=who,
             what=what,
@@ -251,7 +254,7 @@ class BasicActions:
             self.game.clear_zero(char)
         if before > 0 and after == 0:
             # 归零：此刻触发（命零要等到下回合开始再判）；击杀来源一并记下
-            self.game.on_zeroed(char, "生命", killer_uid=source_uid)
+            self.game.on_zeroed(char, "生命", killer_uid=source_uid, pre_zero=pre_zero, restorable=restorable)
         if check_events:
             self.game.special.recheck(char, "hp", source_uid=source_uid)
 
@@ -289,13 +292,15 @@ class BasicActions:
         after = max(0, value)
         if after == before:
             return None
-        self.set_cell(char, field, after, who=who, what=what, restorable=restorable)
         delta = after - before
+        pre_zero = (PanelSnapshot.capture(char) if field == "blood_limit"
+                    and (after == 0 or char.hp + delta <= 0) else None)
+        self.set_cell(char, field, after, who=who, what=what, restorable=restorable)
         if field == "blood_limit":
             self.change_hp(char, delta, who=who, what=f"{what}（当前生命同步）",
-                           check_events=False, source_uid=source_uid, restorable=restorable)
+                           check_events=False, source_uid=source_uid, restorable=restorable, pre_zero=pre_zero)
             if after == 0:
-                self.game.on_zeroed(char, "血限", killer_uid=source_uid)
+                self.game.on_zeroed(char, "血限", killer_uid=source_uid, pre_zero=pre_zero, restorable=restorable)
         else:
             current = char.mana
             target = max(0, min(current + delta, after))
@@ -376,10 +381,11 @@ class BasicActions:
                 amount = int(amount)
                 before = char.get(field_name)
                 label = "血限" if field_name == "blood_limit" else "法限"
+                pre_zero = PanelSnapshot.capture(char) if field_name == "blood_limit" and 0 < before <= amount else None
                 self.set_cell(char, field_name, max(0, before - amount), who=who,
                               what=f"{what}：撤销上限加成（{label} -{amount}）")
-                if field_name == "blood_limit" and max(0, before - amount) == 0 and before:
-                    self.game.on_zeroed(char, "血限")
+                if pre_zero is not None:
+                    self.game.on_zeroed(char, "血限", pre_zero=pre_zero)
             for cur_field, amount in (status.payload.get("revoke_current") or {}).items():
                 if not amount:
                     continue
@@ -400,6 +406,7 @@ class BasicActions:
                 before = char.get(field_name)
                 new_limit = max(0, before - amount)
                 label = "血限" if field_name == "blood_limit" else "法限"
+                pre_zero = PanelSnapshot.capture(char) if field_name == "blood_limit" and new_limit == 0 else None
                 self.set_cell(char, field_name, new_limit, who=who,
                               what=f"{what}：撤销上限加成（{label} -{amount}）")
                 cur_field = "hp" if field_name == "blood_limit" else "mana"
@@ -407,12 +414,12 @@ class BasicActions:
                 if cur > new_limit:
                     if cur_field == "hp":
                         self.change_hp(char, new_limit - cur, who=who,
-                                       what=f"{what}：到期丢弃超出部分", check_events=False)
+                                       what=f"{what}：到期丢弃超出部分", check_events=False, pre_zero=pre_zero)
                     else:
                         self.set_cell(char, "mana", new_limit, who=who,
                                       what=f"{what}：到期丢弃超出部分")
-                if new_limit == 0 and before:
-                    self.game.on_zeroed(char, "血限")
+                if pre_zero is not None and before:
+                    self.game.on_zeroed(char, "血限", pre_zero=pre_zero)
         index = char.statuses.index(status)
         self._emit(
             who=who,

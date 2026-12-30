@@ -1555,6 +1555,30 @@ def demo_creations() -> None:
     print(f"实际战终：造物在场 {sum(c.present for c in created)}；固定商人仍在场 {merchant.present}")
 
 
+def demo_corpses() -> None:
+    section("验收四十六（批8）：模板尸体、归零与真实死亡的记录")
+    game, master, foe, _ = build_creation_demo("register_corpse_templates", "dmg_square")
+    other = Character("b2", "乙二", race_key=foe.race_key, faction_key=foe.faction_key,
+                      blood_limit=80, hp=80, mana_limit=1, mana=1)
+    game.admit(other)
+    game.basic.change_hp(foe, 5 - foe.hp, who="世界", what="设为演示命线")
+    order = list(game.order)
+    assert game.use_ability(master, "register_corpse_templates", 2, [foe]).valid
+    assert game.order == order and master.mana == 26
+    print(f"{nm(game, 'register_corpse_templates')}2 实付6："
+          f"{[(c.cid, c.source, c.destroyed, c.panel.hp) for c in game.corpses.records]}；队列不变")
+    assert act(game, master, "dmg_square", 3, [foe]).valid
+    assert foe.alive and foe.hp == 0 and len(game.corpses.records) == 2
+    print("归零：生命 5→0，仍存活；尸体条数仍为 2")
+    game.begin_round()
+    corpse = game.corpses.records[-1]
+    assert corpse.source == "death" and corpse.pre_zero.hp == 5 and corpse.panel.hp == 0
+    print(f"次回始命零：{corpse.cid}，归零前 {corpse.pre_zero}，死亡判定前 {corpse.panel}")
+    game.rewind_to_round_start()
+    assert len(game.corpses.records) == 2 and foe.alive and foe.is_zeroed and foe in game.order
+    print("倒回次回始：撤销真实死亡记录，两个模板记录保留，归零者回队列")
+
+
 def main() -> None:
     game = build()
     section("0. 开局名单（没有主角，所有人都只是格子）")
@@ -1650,6 +1674,7 @@ def main() -> None:
     demo_random_pools()
     demo_declarations()
     demo_creations()
+    demo_corpses()
 
     section("附：第一场（3 对 3）的账本尾 10 笔（每笔都记改前的值）")
     for change in game.ledger.changes[-10:]:

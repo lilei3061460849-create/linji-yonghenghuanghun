@@ -18,6 +18,7 @@ from typing import Any, Callable, Iterable
 from engine_v2 import effects as op_runner
 from engine_v2.arithmetic import ceil_div, ceil_sqrt
 from engine_v2.basic import BLOOD_PER_POINT, POINTS_PER_MANA, BasicActions
+from engine_v2.corpses import CorpseBook, PanelSnapshot
 from engine_v2.creations import AbilityOrder, CreationRules
 from engine_v2.declarations import Declaration, DeclarationFlow, ruling_boundary
 from engine_v2.special_events import SpecialEvents
@@ -58,6 +59,7 @@ class Game:
         self.declarations = DeclarationFlow(self)
         self.relics = RelicRules(self)
         self.creations = CreationRules(self)
+        self.corpses = CorpseBook(self)
         self.special = SpecialEvents(self)
         self._special_snapshot = self.special.checkpoint()
         self.bus = EventBus(self)
@@ -1015,6 +1017,9 @@ class Game:
             sheet.forbid("没有可用出手")
             return False
         need = spec.target.count_for(x)
+        if any(not isinstance(t, Character) or t not in self.characters for t in targets):
+            sheet.forbid("目标须为本场角色")
+            return False
         if len({t.uid for t in targets}) != len(targets):
             sheet.forbid("目标重复")
             self.emit("  无效：目标重复。")
@@ -1583,10 +1588,15 @@ class Game:
 
     def clear_zero(self, char: Character) -> None:
         """回到非归零状态（被回复、血限被抬回），下一回再归零才是新的一次。"""
+        if char.is_zeroed:
+            return
         self._zeroed.discard(char.uid)
+        if char.get("pre_zero_panel") is not None:
+            self.basic.set_cell(char, "pre_zero_panel", None, who="世界", what="解除归零的面板记录")
 
     def on_zeroed(self, char: Character, reason: str,
-                  killer_uid: str | None = None) -> None:
+                  killer_uid: str | None = None, pre_zero: PanelSnapshot | None = None,
+                  restorable: bool = True) -> None:
         """归零那一刻：生命或血限刚变成 0（“归零时／即将归零／致死”都在此刻触发）。
 
         killer_uid＝把 ta 打到归零的来源（效果记来源的 uid）；None＝自付代价/事件等。
@@ -1596,6 +1606,9 @@ class Game:
         if char.uid in self._zeroed:
             return                                   # 同一时刻只算一次（生命与血限一起到 0）
         self._zeroed.add(char.uid)
+        if pre_zero is not None:
+            self.basic.set_cell(char, "pre_zero_panel", pre_zero, who="世界", what="归零前面板快照",
+                                restorable=restorable)
         self._killer_of[char.uid] = killer_uid
         self.emit(f"  触发：{char.name} 归零（{reason}）")
         self.open_event("zero", subject=char, label=f"{char.name} 归零（{reason}）")
@@ -1607,13 +1620,8 @@ class Game:
         if zeroed:
             self.emit(f"【第{self.round_no}回合·回始】先判命零：")
         for char in zeroed:
-            self.basic.set_cell(char, "alive", False, who="世界", what="命零")
-            self.emit(f"  触发：{char.name} 到回始仍为 0，命零")
-            self.open_event("hp.zero", subject=char, label=f"{char.name} 命零")
-            self.open_event("leave", subject=char, label=f"{char.name} 离场")
-            self.settle_death_output(char)
-            if char in self.order:
-                self.order.remove(char)
+            if char.alive:
+                self._finish_death(char, reason="命零", announcement=f"{char.name} 到回始仍为 0，命零")
         if zeroed:
             self.check_battle_end()
 
@@ -1633,10 +1641,18 @@ class Game:
             self.emit(f"  免疫：{char.name} 免疫「{cause}」致死，未被杀掉")
             return False
         self._killer_of[char.uid] = killer_uid
+        self._finish_death(char, reason=reason, corpse_race=corpse_race,
+                           announcement=f"{char.name} {reason}（当即死亡，不等下回合）")
+        self.check_battle_end()
+        return True
+
+    def _finish_death(self, char: Character, *, reason: str, announcement: str,
+                      corpse_race: str | None = None) -> None:
+        self.corpses.record_death(char, reason=reason, corpse_race=corpse_race)
         self.basic.set_cell(char, "alive", False, who="世界", what=reason)
         if corpse_race is not None:
             self.basic.set_cell(char, "hp", 0, who="世界", what="死亡后的生命")
-        self.emit(f"  触发：{char.name} {reason}（当即死亡，不等下回合）")
+        self.emit(f"  触发：{announcement}")
         self.open_event("hp.zero", subject=char, label=f"{char.name} {reason}")
         self.open_event("leave", subject=char, label=f"{char.name} 离场")
         self.settle_death_output(char)
@@ -1644,8 +1660,6 @@ class Game:
             self.basic.set_cell(char, "race_key", corpse_race, who="世界", what="迷失后的尸体种族")
         if char in self.order:
             self.order.remove(char)
-        self.check_battle_end()
-        return True
 
     @ruling_boundary()
     def leave_battle(self, char: Character, *, reason: str = "主动离场",

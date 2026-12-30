@@ -7,6 +7,14 @@
   },
   "entries": [
     {
+      "key": "register_corpse_templates",
+      "heading": "立冢",
+      "timing": "active",
+      "cost": [{"resource": "mana", "expr": "3*X"}, {"resource": "action", "expr": "1"}],
+      "target": {"mode": "explicit", "count": "1"},
+      "ops": [{"op": "record_corpses", "count": "X"}]
+    },
+    {
       "key": "create_from_budget",
       "heading": "召唤",
       "timing": "active",

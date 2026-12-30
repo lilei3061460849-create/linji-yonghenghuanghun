@@ -235,6 +235,7 @@ class Character:
                 "spells": Cell("spells", []),
                 "actions": Cell("actions", 0),
                 "alive": Cell("alive", True),
+                "pre_zero_panel": Cell("pre_zero_panel", None),
             },
         )
         object.__setattr__(self, "abilities", GuardedList("abilities"))
