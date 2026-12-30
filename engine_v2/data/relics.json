@@ -8,7 +8,8 @@
       "durability": 3,
       "traits": [
         "resonance_core",
-        "innate_race_relic"
+        "innate_race_relic",
+        "keep_on_exclusion"
       ],
       "listen": [
         {

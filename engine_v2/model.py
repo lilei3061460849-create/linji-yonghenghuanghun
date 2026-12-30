@@ -133,16 +133,46 @@ class Status:
         return f"状态#{self.sid}·{self.kind}·持续{span}{tag}"
 
 
-@dataclass
+@dataclass(eq=False, init=False)
 class RelicInstance:
     key: str
-    durability: int | None = None
-    displaced: bool = False          # 被种族置换顶掉但保留，到期换回
-    label: str = ""                 # 事件产物可以有单件显示名，效果仍由同一规格决定
+    remaining_uses: int | None
+    displaced: bool
+    label: str
+    enabled: bool = True
+    sealed: bool = False
+    personality: str = "suspicion"
+    battles: int = 0
+    bound_uid: str | None = None
+    pickup_seq: int = 0
+    borrowed_from: str | None = None
+    profiles: dict[str, tuple[str, int]] = field(default_factory=dict)
+
+    def __init__(self, key: str, durability: int | None = None,
+                 displaced: bool = False, label: str = "") -> None:
+        self.key, self.remaining_uses, self.displaced, self.label = key, durability, displaced, label
+        self.profiles = {}
+
+    @property
+    def durability(self) -> int | None:
+        # 无限耐久是性格覆盖层，底账保留实际消耗过的有限耐久。
+        return None if self.personality == "obsessed" else self.remaining_uses
 
     @property
     def usable(self) -> bool:
-        return not self.displaced and (self.durability is None or self.durability > 0)
+        return (not self.displaced and not self.sealed and self.enabled
+                and self.personality != "denial" and (self.durability is None or self.durability > 0))
+
+    @property
+    def passive_usable(self) -> bool:
+        return self.usable and self.personality != "mad"
+
+    @property
+    def active_usable(self) -> bool:
+        return self.usable and self.personality != "fearful"
+
+    def durability_for(self, *, passive: bool) -> int | None:
+        return None if passive and self.personality == "fearful" else self.durability
 
 
 @dataclass

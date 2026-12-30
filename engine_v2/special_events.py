@@ -193,13 +193,12 @@ class SpecialEvents:
         relic = RelicInstance(key, durability, label=name)
         holder = None
         if recipient is not None and recipient.alive and recipient.present:
-            if self.game.can_gain_relic(recipient):
-                relic = self.game.basic.grant_relic(recipient, key, durability, who="世界",
-                                                    what="雕塑产物入库", label=name)
+            relic = self.game.basic.grant_relic(recipient, key, durability, who="世界",
+                                                what="雕塑产物入库", label=name)
+            if relic is not None:
                 holder = recipient.uid
             else:
-                relic = None
-                self.game.emit(f"  {recipient.name} 死者之页已满，未保留【{name}】")
+                self.game.emit(f"  {recipient.name} 的持有栏保留原状，产物【{name}】未入库")
         self.sculptures.append({"uid": char.uid, "name": name, "durability": durability,
                                 "holder_uid": holder, "relic": relic})
         self.game.emit(f"【雕塑】{char.name} 化为雕塑遗物（耐久 {durability}/{durability}）")

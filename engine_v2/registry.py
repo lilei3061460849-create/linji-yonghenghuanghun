@@ -32,6 +32,10 @@ PRIMITIVE_OPS = frozenset(
         "swap_innate_relic",
         "revert_race",
         "restore_innate_relic",
+        "toggle_relics",
+        "take_relic",
+        "seal_relic",
+        "release_relic",
         "add_panel",
         "add_mutation",
         "random_cost",
@@ -201,6 +205,11 @@ class RelicSpec:
     # mana_limit/blood_limit/depletion/mutation…），None＝普通遗物
     offset_type: str | None = None
     active: dict[str, RelicMode] = field(default_factory=dict)
+    fixed_personality: str | None = None
+
+    @property
+    def innate(self) -> bool:
+        return "innate_race_relic" in self.traits or "innate_relic" in self.traits
 
 
 @dataclass(frozen=True)
@@ -218,6 +227,13 @@ class Registry:
         self.root = root or docs.REPO_ROOT
         self.lethal_events = self._read_events("lethal_events.toml")
         self.special_events = self._read_events("special_events.toml")
+        personality = self._read("relic_personalities.json")
+        self.relic_personalities = personality["labels"]
+        self.relic_forms = tuple(key for key in self.relic_personalities if key != "suspicion")
+        self.suspicion_battles = personality["battles_to_settle"]
+        if (set(self.relic_forms) != {"paranoid", "mad", "fearful", "denial", "obsessed"}
+                or type(self.suspicion_battles) is not int or self.suspicion_battles < 1):
+            raise SpecError("遗物性格数据须给出五个定型类别与正整数场次")
         self._load_abilities()
         self._load_relics()
         self._load_races()
@@ -377,6 +393,14 @@ class Registry:
             modes[key] = RelicMode(target, self._validate_ops(mode["ops"], name))
         return modes
 
+    def _fixed_personality(self, raw: dict) -> str | None:
+        if set(raw.get("traits", ())) & {"innate_race_relic", "innate_relic"}:
+            return "paranoid"
+        form = raw.get("fixed_personality")
+        if form is not None and form not in self.relic_forms:
+            raise SpecError(f"遗物 {raw['key']} 的固定性格未登记：{form}")
+        return form
+
     def _load_relics(self) -> None:
         payload = self._read("relics.json")
         relic_docs = docs.load_relic_entries(self.root / "物品索引.md")
@@ -403,6 +427,7 @@ class Registry:
                 listen=self._validate_listen(raw.get("listen"), heading),
                 offset_type=raw.get("offset_type"),
                 active=self._relic_modes(raw, heading),
+                fixed_personality=self._fixed_personality(raw),
             )
         self.relics = relics
 
@@ -467,6 +492,7 @@ class Registry:
             listen=self._validate_listen(raw.get("listen"), raw["name"]),
             offset_type=raw.get("offset_type"),
             active=self._relic_modes(raw, raw["name"]),
+            fixed_personality=self._fixed_personality(raw),
         )
         self.relics[spec.key] = spec
         return spec

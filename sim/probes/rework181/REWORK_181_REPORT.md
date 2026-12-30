@@ -573,3 +573,34 @@ X=3：两目标，各受 2，法力 10→8
 ```
 
 平分实跑另见 `demo_bug_rounding`：9 点伤害为 5/5、3 法力为 2/2。`pytest -q tests/test_engine_v2_*.py` → **196 passed**；Ruff 对改动代码通过。
+
+### #75／#79：性格、先天件与遗物操作守卫（同一项实现）
+
+**修前**（`bf367998` 实跑获得、战终）：
+
+```text
+获得: a resonance_core personality= 字段缺失 battles= 字段缺失
+获得: b free_crystal personality= 字段缺失 battles= 字段缺失
+获得: a free_crystal personality= 字段缺失 battles= 字段缺失
+战终: True 定型骰= []
+丢弃/拾取/豪夺/封印/明灭入口: False
+```
+
+**修后**（`pytest -q -s tests/test_engine_v2_relic_personality.py`）：
+
+```text
+战终定型（拾取 b→a，实际骰）=[('b', '定型：earlier', 3, 2, 'mad'), ('a', '定型：later', 3, 5, 'obsessed')]；先天=paranoid/0/a
+倒回：作废2骰、猜疑回0；重打= ['obsessed', 'mad']
+mad: 主动=True 被动=False 余耐久=2 抵扣后实付法力=1
+fearful: 主动=False 被动=True 余耐久=3 抵扣后实付法力=0
+obsessed: 主动=True 被动=True 余耐久=None 抵扣后实付法力=0
+排他：先定型件留栏、后拾件落地保持猜疑；丢弃解锁，回旧主复原性格并再次排他
+偏执：丢弃/外部豪夺、封印、明灭均拒绝、外部零扣费；原主支付生命12切换
+易手：旧主 mad/1 → 夺取者 suspicion/0 → 到期原实例归原主 mad/1
+变形换回：种族件同一实例=True、耐久=1、专属持有=True
+9 passed in 0.25s
+```
+
+入栏统一查遗物栏锁和普通遗物页数；落地保留原实例。先天件直接绑定、免页，通过独立的种族置换／归还恢复旧件，专属件保持。恐惧和痴迷的耐久豁免经过主动、被动与抵扣链路；疯狂仍走正常主动出手。明灭与豪夺用索引原定代价，封印只接入通用动词。旧引擎的【血之诅咒】内容与唯一豪夺口子保持原样。
+
+专项共 **205 passed**（整个 v2）；重跑 `python -m engine_v2.acceptance` 成功。验收五调整夹具：两个插手者用明定面板固定先后，重复学习试例改用尚未持有目标道纹的人；原有插手代价均摊代码与规则未改。

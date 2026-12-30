@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from engine_v2.registry import eval_expr
+from engine_v2.relics import CONTROL_OPS
 
 
 def resolve_remains(spec: Any, x: int) -> int | None:
@@ -318,6 +319,21 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
             )
         return
 
+    if kind in CONTROL_OPS:
+        holder = (ctx.get("targets") or sheet.targets)[0]
+        try:
+            selected = game.relics.selected(sheet, kind, holder)
+        except ValueError as exc:
+            sheet.forbid(str(exc))
+            return
+        for relic in selected:
+            game.relics.operate(sheet, kind, holder, relic)
+        return
+
+    if kind == "release_relic":
+        game.relics.release(ctx["status"])
+        return
+
     if kind == "set_race":
         races = (sheet.params.get("races") if sheet is not None else None) or {}
         prev: dict[str, Any] = {}
@@ -335,19 +351,7 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
     if kind == "swap_innate_relic":
         prev: dict[str, Any] = {}
         for target in ctx.get("targets") or sheet.targets:
-            old = game.innate_relic(target)
-            if old is not None:
-                prev[target.uid] = old
-                game.basic.set_relic_field(
-                    target, old, "displaced", True, who=who,
-                    what="顶掉先天遗物（不算丢弃，保留）",
-                )
-            new_key = game.registry.race(target.race_key).innate
-            if new_key is not None:
-                game.basic.grant_relic(
-                    target, new_key, game.registry.relic(new_key).durability,
-                    who=who, what="换上新生族先天遗物",
-                )
+            prev[target.uid] = game.relics.swap_race_relic(target, who=who)
         ctx["prev_relic"] = prev
         return
 
@@ -367,17 +371,7 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
         owner = ctx.get("owner")
         if status is None or owner is None or not owner.alive:
             return
-        prior = status.payload.get("prev_relic")
-        # 同一规格可被多层置换；记下确切实例才能换回原有的耐久。
-        if not any(r is prior for r in owner.relics):
-            prior = None
-        current = game.innate_relic(owner)
-        if current is not None:
-            game.basic.set_relic_field(
-                owner, current, "displaced", True, who=who, what="收起新种族的先天遗物"
-            )
-        if prior is not None:
-            game.basic.set_relic_field(owner, prior, "displaced", False, who=who, what="到期换回先天遗物")
+        game.relics.restore_race_relic(owner, status.payload.get("prev_relic"), who=who)
         game.emit(f"  换回：{owner.name} 的先天遗物换回（置换不算丢弃）")
         return
 

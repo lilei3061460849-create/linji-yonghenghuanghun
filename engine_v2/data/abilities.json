@@ -7,6 +7,23 @@
   },
   "entries": [
     {
+      "key": "shift_relic_state",
+      "heading": "明灭",
+      "timing": "active",
+      "tags": ["innate"],
+      "cost": [{"resource": "hp", "expr": "12*X"}, {"resource": "action", "expr": "1"}],
+      "target": {"mode": "explicit", "count": "1"},
+      "ops": [{"op": "toggle_relics"}]
+    },
+    {
+      "key": "borrow_item",
+      "heading": "豪夺",
+      "timing": "active",
+      "cost": [{"resource": "points", "expr": "5*X"}, {"resource": "action", "expr": "1"}],
+      "target": {"mode": "explicit", "count": "1"},
+      "ops": [{"op": "take_relic"}]
+    },
+    {
       "key": "dmg_square",
       "heading": "杀伐",
       "timing": "active",

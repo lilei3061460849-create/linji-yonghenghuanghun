@@ -41,6 +41,7 @@ class CostItem:
     trait: str | None = None
     note: str = ""
     relic: RelicInstance | None = None
+    passive: bool = False             # 遗物被动代价
     paid: bool = False
     skipped: bool = False
     # 已经处理过这笔代价的监听器（防止自己拆出来的新代价又被自己拆）

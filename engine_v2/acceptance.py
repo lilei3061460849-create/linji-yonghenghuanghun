@@ -202,6 +202,7 @@ def demo_bug_receiver(game: Game) -> None:
 def demo_bug_resonance(game: Game) -> None:
     section("验收五（bug 4）：残韵同一窗口可多次插入、发动者本人也能插、学会与永久替换")
     a1, a2, a3, b2, b3 = (game.find(n) for n in ("阿甲", "阿乙", "阿丙", "伯二", "伯三"))
+    game.basic.set_panel(b2, "mana_limit", b3.mana_limit + 1, who="验收", what="固定两位插手者先手顺序")
     game.begin_round()
 
     # (a) 同一窗口插两次：按先来后到，第一个插完之后第二个仍能插
@@ -243,18 +244,18 @@ def demo_bug_resonance(game: Game) -> None:
             and (edge(game, 0), nm(game, "heal_square")) in options else None
         )
     )
-    print(f"→ 阿乙再发{nm(game, 'dmg_square')}，阿丙插手改成"
+    print(f"→ 阿甲发动{nm(game, 'dmg_square')}，阿丙插手改成"
           f"{nm(game, 'heal_square')}（他人用）：")
-    act(game, a2, "dmg_square", 1, [a1])
+    act(game, a1, "dmg_square", 1, [a1])
     game.set_resonance_policy(None)
-    print(f"   阿乙还持有{nm(game, 'dmg_square')}？{a2.has_ability('dmg_square')}；"
-          f"阿乙有{nm(game, 'heal_square')}？{a2.has_ability('heal_square')}；"
+    print(f"   阿甲还持有{nm(game, 'dmg_square')}？{a1.has_ability('dmg_square')}；"
+          f"阿甲有{nm(game, 'heal_square')}？{a1.has_ability('heal_square')}；"
           f"阿丙学会{nm(game, 'heal_square')}？{a3.has_ability('heal_square')}")
-    assert not a2.has_ability("dmg_square")
+    assert not a1.has_ability("dmg_square") and a1.has_ability("heal_square")
     assert a3.has_ability("heal_square")
 
     # 演示用：把被替换掉的那张补回去，后面的验收还要用
-    game.basic.grant_ability(a2, "dmg_square", "acquired", who="世界", what="演示后补回")
+    game.basic.grant_ability(a1, "dmg_square", "acquired", who="世界", what="演示后补回")
 
 
 def demo_trials(game: Game) -> None:

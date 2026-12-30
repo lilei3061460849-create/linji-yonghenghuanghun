@@ -217,8 +217,9 @@ def test_free_crystal_does_not_redeem_at_zero_or_if_initial_hp_above_line(hp, re
     item = crystal(game, hero)
     game.begin_round()
     assert not game.use_relic(hero, item).valid and item.durability == 1 and hero.actions == 1
-    monkeypatch.setattr(game.rng, "choice", lambda _: resource)
-    assert game.use_relic(hero, item, target=monster).valid
+    with monkeypatch.context() as patch:
+        patch.setattr(game.rng, "choice", lambda _: resource)
+        assert game.use_relic(hero, item, target=monster).valid
     assert monster.is_zeroed is zeroed and game.special.pending_redemption is None
     game.begin_round()
     assert monster.is_dead is zeroed
@@ -359,7 +360,7 @@ def test_free_crystal_defers_even_an_already_eligible_targets_mutation_change(mo
 def test_sculpture_wins_if_both_conditions_hold_at_the_round_boundary():
     hero = char("持有者")
     monster = char("同拍目标", "B", blood=100, mana=1, hp=21, race="race_monster")
-    game = Game([hero, monster])
+    game = Game([hero, monster], seed=1)  # 本样本的后续定型保留产物
     game.begin_round()
     game.basic.pay(monster, "mana", 1, **SOURCE)
     game.end_round(relic_recipient=hero)
@@ -381,10 +382,13 @@ def test_only_current_monster_race_is_exempt(race):
 
 
 @pytest.mark.parametrize("open_pages", [0, 1, 2])
-def test_simultaneous_sculptures_settle_both_sides_even_with_limited_pages(open_pages):
+def test_simultaneous_sculptures_settle_both_sides_even_with_limited_pages(open_pages, monkeypatch):
     hero = char("持有者")
     first, second = char("正方", mana=1), char("异阵", "B", mana=1)
-    game = Game([hero, first, second])
+    game = Game([hero, first, second], seed=17)
+    pick = game.rng.choice
+    # 本测试核查入库顺序和容量；定型保留已入库对象，另有专项覆盖销毁／排他。
+    monkeypatch.setattr(game.rng, "choice", lambda pool: "mad" if tuple(pool) == game.registry.relic_forms else pick(pool))
     for index in range(game.page_limit - open_pages):
         game.basic.grant_relic(hero, "free_crystal", 0, **SOURCE, label=f"既有遗物{index}")
     game.basic.grant_relic(hero, "resonance_core", 1, **SOURCE)  # 先天不占页

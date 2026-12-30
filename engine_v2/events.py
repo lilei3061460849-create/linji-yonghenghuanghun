@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from engine_v2.arithmetic import ceil_div
-from engine_v2.model import Character, Status
+from engine_v2.model import Character, RelicInstance, Status
 from engine_v2.sheet import CostItem, Effect, Sheet
 
 MAX_FIRINGS = 64
@@ -37,6 +37,7 @@ class Listener:
     choose: dict[str, Any] | None
     status: Status | None
     source: str
+    relic: RelicInstance | None = None
 
 
 def ceil_share(total: int, parts: int) -> int:
@@ -102,14 +103,14 @@ class EventBus:
                         )
                     )
             for relic in char.relics:
-                if not relic.usable:
+                if not game.relic_passive(char, relic):
                     continue
                 for index, spec in enumerate(game.registry.relic(relic.key).listen):
                     if spec.get("on") != event:
                         continue
                     out.append(
                         Listener(
-                            lid=f"{char.uid}:relic:{relic.key}:{index}",
+                            lid=f"{char.uid}:relic:{relic.pickup_seq}:{index}",
                             owner=char,
                             on=event,
                             when=dict(spec.get("when", {})),
@@ -118,6 +119,7 @@ class EventBus:
                             choose=spec.get("choose"),
                             status=None,
                             source=relic.key,
+                            relic=relic,
                         )
                     )
         return out
@@ -132,6 +134,8 @@ class EventBus:
             for listener in self.collect(event):
                 if not sheet.valid:
                     return
+                if listener.relic is not None and not self.game.relic_passive(listener.owner, listener.relic):
+                    continue
                 effect = ctx.get("effect")
                 item = ctx.get("item")
                 mark = (
@@ -305,6 +309,8 @@ class EventBus:
                 resource=cost["resource"],
                 amount=int(cost.get("amount", 1)),
                 trait=cost.get("trait"),
+                relic=listener.relic if cost["resource"] == "relic" and not cost.get("trait") else None,
+                passive=listener.relic is not None,
             )
         return game.pay_cost_items(sheet, start)
 
@@ -332,6 +338,9 @@ class EventBus:
             ):
                 continue
             applied = self._do(action, listener, sheet, ctx, choice) or applied
+        if applied and listener.relic is not None and all(cost["resource"] != "relic" for cost in listener.cost):
+            self.game.basic.pay_relic(listener.owner, listener.relic, 1, who=listener.owner.name,
+                                      what="被动触发：遗物耐久", passive=True)
         return applied
 
     def _do(

@@ -1,0 +1,12 @@
+{
+  "source": "规则正文.md·遗物性格；任务清单.md·G-4、C1–C6",
+  "battles_to_settle": 1,
+  "labels": {
+    "suspicion": "猜疑",
+    "paranoid": "偏执",
+    "mad": "疯狂",
+    "fearful": "恐惧",
+    "denial": "否认",
+    "obsessed": "痴迷"
+  }
+}

@@ -467,10 +467,12 @@ class BasicActions:
         return change
 
     def pay_relic(self, char: Character, relic: RelicInstance, amount: int, *, who: str,
-                  what: str) -> None:
-        """扣遗物耐久：代价，倒回不退。"""
-        before = relic.durability
-        after = (before or 0) - amount
+                  what: str, passive: bool = False) -> None:
+        """扣有限耐久的代价，倒回保留实际扣除。"""
+        before = relic.durability_for(passive=passive)
+        if before is None:
+            return None
+        after = before - amount
         if after < 0:
             raise ValueError(f"{char.name} 的遗物耐久不足 {amount}")
         return self._emit(
@@ -480,8 +482,8 @@ class BasicActions:
             field_name="relic.durability",
             before=before,
             after=after,
-            mutate=lambda: setattr(relic, "durability", after),
-            restore=lambda: setattr(relic, "durability", before),
+            mutate=lambda: setattr(relic, "remaining_uses", after),
+            restore=lambda: setattr(relic, "remaining_uses", before),
             restorable=False,
         )
 
@@ -560,21 +562,30 @@ class BasicActions:
         )
 
     def grant_relic(self, char: Character, key: str, durability: int | None, *, who: str,
-                    what: str, label: str = "") -> RelicInstance:
-        instance = RelicInstance(key=key, durability=durability, label=label)
-        self._emit(
-            who=who,
-            what=what,
-            target=char.name,
-            field_name="relics",
-            before=f"{len(char.relics)} 件",
-            after=f"{len(char.relics) + 1} 件（{key}）",
-            mutate=lambda: char.relics.append(instance),
-            restore=lambda: char.relics.remove(instance),
-        )
-        return instance
+                    what: str, label: str = "") -> RelicInstance | None:
+        return self.game.relics.grant(char, key, durability, who=who, what=what, label=label)
 
-    def set_relic_field(self, char: Character, relic: RelicInstance, field_name: str, value: Any,
+    def _move_relic(self, relic: RelicInstance, source: list[RelicInstance] | None,
+                    dest: list[RelicInstance] | None, *, who: str, target: str, what: str) -> None:
+        index = source.index(relic) if source is not None else 0
+
+        def move() -> None:
+            if source is not None:
+                source.pop(index)
+            if dest is not None:
+                dest.append(relic)
+
+        def restore() -> None:
+            if dest is not None:
+                dest.remove(relic)
+            if source is not None:
+                source.insert(index, relic)
+
+        self._emit(who=who, what=what, target=target, field_name="relics",
+                   before=relic.key if source is not None else None,
+                   after=relic.key if dest is not None else None, mutate=move, restore=restore)
+
+    def _set_relic_field(self, char: Character, relic: RelicInstance, field_name: str, value: Any,
                         *, who: str, what: str, restorable: bool = True) -> None:
         before = getattr(relic, field_name)
         if before == value:

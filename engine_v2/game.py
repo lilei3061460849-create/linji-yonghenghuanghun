@@ -23,6 +23,7 @@ from engine_v2.events import EventBus, ceil_share
 from engine_v2.ledger import Ledger
 from engine_v2.model import Character, RelicInstance, Status
 from engine_v2.registry import EVENTS, AbilitySpec, Registry, eval_expr
+from engine_v2.relics import CONTROL_OPS, RelicRules
 from engine_v2.sheet import CostItem, Effect, Sheet
 
 PHASES = ("开单", "付代价", "插手", "执行", "记账", "触发")
@@ -52,6 +53,7 @@ class Game:
         self.rng = random.Random(self.seed)
         self.ledger = Ledger()
         self.basic = BasicActions(self)
+        self.relics = RelicRules(self)
         self.special = SpecialEvents(self)
         self._special_snapshot = self.special.checkpoint()
         self.bus = EventBus(self)
@@ -511,6 +513,9 @@ class Game:
         alive = [c for c in self.characters if not c.is_dead and c.present]
         if spec.target.exclude_self:
             alive = [c for c in alive if c is not actor]
+        for op in spec.ops:
+            if op["op"] in CONTROL_OPS:
+                alive = [c for c in alive if self.relics.available(op["op"], actor, c)]
         return alive
 
     def has_valid_action(self, actor: Character) -> bool:
@@ -518,7 +523,7 @@ class Game:
                 or not actor.alive or not actor.present or actor.actions < 1):
             return False
         for relic in actor.relics:
-            if relic.usable and relic.durability is not None and any(
+            if self.relic_active(actor, relic) and any(
                     self._relic_targets(actor, choice.target) for choice in self.registry.relic(relic.key).active.values()):
                 return True
         for instance in actor.abilities:
@@ -573,13 +578,16 @@ class Game:
                 return relic
         return None
 
-    def relic_with_trait(self, char: Character, trait: str | None) -> RelicInstance | None:
-        for relic in char.relics:
-            if not relic.usable:
-                continue
-            if trait and trait in self.registry.relic(relic.key).traits:
-                return relic
-        return None
+    def relic_active(self, char: Character, relic: RelicInstance) -> bool:
+        return relic.active_usable and self.relics.can_control(char, char, relic)
+
+    def relic_passive(self, char: Character, relic: RelicInstance) -> bool:
+        return relic.passive_usable and self.relics.can_control(char, char, relic)
+
+    def relic_with_trait(self, char: Character, trait: str | None, *, passive: bool) -> RelicInstance | None:
+        usable = self.relic_passive if passive else self.relic_active
+        return next((relic for relic in char.relics
+                     if usable(char, relic) and trait in self.registry.relic(relic.key).traits), None)
 
     def acquired_count(self, char: Character) -> int:
         return len([a for a in char.abilities if a.origin != "innate"])
@@ -587,13 +595,11 @@ class Game:
     def has_free_page(self, char: Character) -> bool:
         if self.special.is_monster(char):
             return True
-        innate_keys = {race.innate for race in self.registry.races.values()}
-        extra_relics = sum(r.key not in innate_keys and "innate_race_relic" not in self.registry.relic(r.key).traits
-                           for r in char.relics)
+        extra_relics = sum(not self.registry.relic(r.key).innate for r in char.relics)
         return self.acquired_count(char) + extra_relics < self.page_limit
 
     def can_gain_relic(self, char: Character) -> bool:
-        return self.has_free_page(char)
+        return self.relics.can_acquire(char)
 
     @staticmethod
     def ability_origin(spec: AbilitySpec) -> str:
@@ -810,8 +816,7 @@ class Game:
         self.sheets.append(sheet)
         if (self.battle_over or self.special.pending_redemption is not None
                 or actor not in self.characters or not actor.alive or not actor.present
-                or not any(r is relic for r in actor.relics) or not relic.usable
-                or relic.durability is None or actor.actions < 1):
+                or not self.relic_active(actor, relic) or actor.actions < 1):
             sheet.forbid("当前不能使用该遗物")
         elif choice is None or target not in self._relic_targets(actor, choice.target):
             sheet.forbid("遗物用法或目标不合法")
@@ -925,6 +930,13 @@ class Game:
             sheet.forbid("目标不合法")
             self.emit("  无效：目标不合法（不在场）。")
             return False
+        for op in spec.ops:
+            if op["op"] in CONTROL_OPS:
+                try:
+                    self.relics.selected(sheet, op["op"], targets[0], preflight=True)
+                except ValueError as exc:
+                    sheet.forbid(str(exc))
+                    return False
         if spec.target.mode == "mapped":
             races = sheet.params.get("races") or {}
             if len(races) != need or any(t.name not in races for t in targets):
@@ -941,10 +953,10 @@ class Game:
     # ---- 付代价 --------------------------------------------------------
     def spawn_cost(self, sheet: Sheet, *, payer: Character, resource: str, amount: int,
                    trait: str | None = None, note: str = "",
-                   relic: RelicInstance | None = None) -> CostItem:
+                   relic: RelicInstance | None = None, passive: bool = False) -> CostItem:
         item = CostItem(
             cid=self.next_cost_id(), payer=payer, resource=resource,
-            amount=amount, nominal=amount, trait=trait, note=note, relic=relic,
+            amount=amount, nominal=amount, trait=trait, note=note, relic=relic, passive=passive,
         )
         sheet.costs.append(item)
         return item
@@ -1020,21 +1032,22 @@ class Game:
             if not key or want <= 0:
                 continue
             relic = next((r for r in item.payer.relics
-                          if r.key == key and r.usable), None)
+                          if r.key == key and self.relic_passive(item.payer, r)), None)
             if relic is None:
                 continue
             spec = self.registry.relic(key)
             if spec.offset_type != item.resource:
                 continue
-            used = min(want, relic.durability or 0, item.amount)
+            durability = relic.durability_for(passive=True)
+            used = min(want, item.amount, durability if durability is not None else item.amount)
             if used <= 0:
                 continue
             self.basic.pay_relic(
                 item.payer, relic, used, who=item.payer.name,
-                what=f"{spec.name} 抵扣同类型代价 {used} 点",
+                what=f"{spec.name} 抵扣同类型代价 {used} 点", passive=True,
             )
             self.emit(
-                f"  抵扣：{item.payer.name} 用 {spec.name} 耐久 -{used}"
+                f"  抵扣：{item.payer.name} 用 {spec.name} 抵扣 {used}"
                 f"（本笔 {item.resource} {item.amount}→{item.amount - used}）"
             )
             item.amount -= used
@@ -1118,16 +1131,20 @@ class Game:
             item.paid = True
             return True
         if item.resource == "relic":
-            relic = item.relic if item.relic is not None else self.relic_with_trait(payer, item.trait)
-            if (relic is None or not any(r is relic for r in payer.relics)
-                    or not relic.usable or (relic.durability or 0) < item.amount):
+            relic = item.relic if item.relic is not None else self.relic_with_trait(payer, item.trait,
+                                                                                    passive=item.passive)
+            usable = self.relic_passive if item.passive else self.relic_active
+            if relic is None or not usable(payer, relic):
                 return False
-            before = relic.durability
+            before = relic.durability_for(passive=item.passive)
+            if before is not None and before < item.amount:
+                return False
             self.basic.pay_relic(
                 payer, relic, item.amount, who=payer.name,
-                what=f"{self.registry.relic(relic.key).name}耐久 -{item.amount}",
+                what=f"{self.registry.relic(relic.key).name}耐久 -{item.amount}", passive=item.passive,
             )
-            self.emit(f"  付代价：{self.registry.relic(relic.key).name}耐久 {before}→{relic.durability}")
+            if before is not None:
+                self.emit(f"  付代价：{self.registry.relic(relic.key).name}耐久 {before}→{relic.durability}")
             item.paid = True
             return True
         if item.clamp:
@@ -1577,7 +1594,7 @@ class Game:
         self.special.zero_mana_rounds.clear()
         for char in list(self.characters):
             for status in list(char.statuses):
-                if status.payload.get("prev_race"):
+                if status.payload.get("prev_race") or status.payload.get("relic_op"):
                     self.end_status(status, reason="战终")
                 else:
                     self.basic.remove_status(char, status, who="世界",
@@ -1603,6 +1620,7 @@ class Game:
             if not char.monster and (char.fake_points or char.statuses):
                 self.basic.clear_fake_points(char, who="世界",
                                              what="战终：假属性点归零（玩家侧）")
+        self.relics.battle_end()
 
     # ---- 结束一段持续 --------------------------------------------------
     def end_status(self, status: Status, *, reason: str = "到期") -> None:
@@ -1634,6 +1652,7 @@ class Game:
             later = next((s for s in owner.statuses[owner.statuses.index(status) + 1:]
                           if s.payload.get("prev_race")), None)
             if later is not None:
+                self.relics.remove_race_overlay(owner, later.payload.get("prev_relic"), who="世界")
                 self.basic.set_status_field(
                     owner, later, "payload", {**later.payload, "prev_race": status.payload["prev_race"],
                                                "prev_relic": status.payload.get("prev_relic")},
