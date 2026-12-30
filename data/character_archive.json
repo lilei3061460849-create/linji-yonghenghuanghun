@@ -575,6 +575,34 @@
       }
     },
     {
+      "id": "99348f48f14d",
+      "source": "manual",
+      "card": {
+        "mode": "rule",
+        "blood_points": 11,
+        "mana_points": 6,
+        "attribute_points": 8,
+        "id": "99348f48f14d",
+        "name": "旧字段卡",
+        "faction": "轮回者",
+        "resonance": "转换",
+        "blood_limit": 66,
+        "mana_limit": 3,
+        "daowen": [
+          "杀伐",
+          "庇护"
+        ],
+        "relics": [
+          "守夜灯"
+        ],
+        "consumables": [],
+        "roll": {},
+        "energy": 0,
+        "created_at": "2026-12-30T05:23:56",
+        "updated_at": "2026-12-30T05:23:56"
+      }
+    },
+    {
       "id": "8ee99e4b32d3",
       "source": "seal",
       "tier": 1,
