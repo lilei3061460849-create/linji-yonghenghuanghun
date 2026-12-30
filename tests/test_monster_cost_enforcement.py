@@ -43,7 +43,6 @@ def _install_test_monster(engine, monster):
     monster.mana_limit = max(monster.mana_limit, 5)
     monster.current_mana = monster.mana_limit
     engine.state.enemies[:] = [monster]
-    engine.state.monster_reinforcements.clear()
 
 
 def test_monster_cooldown_daowen_sets_cooldown_and_cannot_repeat(tmp_path):

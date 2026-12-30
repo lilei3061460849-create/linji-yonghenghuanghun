@@ -104,8 +104,9 @@ def test_zhuiqiuzhe_event_option2_queues_forced_monster_next_battle():
     assert len(engine.state.forced_monsters_next_battle) == 1
     queued = engine.state.forced_monsters_next_battle[0]
     assert queued["name"] == "追求者"
-    # 面板不写死 X：x=None → make_monster_entity 标记为 x_free
-    assert queued["dao_wen"] == {}  # 与当前副本文档一致，不复活退役道纹。
+    # 返工单 #181-6：怪物分支不再登记写死面板（96/2 是旧口径）——
+    # 只登记名字，面板由战始按进地区快照的 P 用公式分配。
+    assert queued == {"name": "追求者"}
     # 不应同时创建一个"员工"版本的追求者(选项2是怪物版，二者互斥)
     assert not any(e.name == "追求者" for e in engine.state.employees)
 

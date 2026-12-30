@@ -155,7 +155,8 @@ def test_mechanics_digest_covers_daowen_relics_spells_and_regions():
     assert "真理：支付：冷却2场。提出X句陈述，要求[目标]逐句言明真理；只有被判定为说谎才命零。" in daowen
     assert "无法开口" not in daowen, "旧禁言描述不得重新进入派生上下文"
 
-    for marker in ("扭曲都市（一阶", "乱葬岗（二阶"):
+    # 任务单一（2026-12-29）：地区不再登记阶级，速查按属性点元数据列示。
+    for marker in ("扭曲都市（属性点25，道纹3）", "乱葬岗（属性点100，道纹5）"):
         assert marker in regions, marker
 
 

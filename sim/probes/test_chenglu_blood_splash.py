@@ -3,9 +3,9 @@
 
 这是针对一个明确构筑的真实引擎测试，不是遗物池粗扫：
 1. 开局真实发现并选择【承露盏】；
-2. 开局初始道纹固定选【杀伐】（否则开局3点精力不足以在首战前同时学完
-   再生、透支和三阶自创法术）；
-3. 首个局外窗口强制按【再生】→【透支】学习；
+2. 初始道纹已废止三选一（2026-12-21 起出生自带【阴阳】），【杀伐】改为
+   首个局外窗口学习；
+3. 首个局外窗口强制按【杀伐】→【再生】→【透支】学习（3点精力恰好用满）；
 4. 三者齐备后，通过 GameEngine 的 custom_spell 审核/批准流程学习【血溅五步】；
 5. 之后用当前完整 _play 战斗流程测试七场 PvE。
 
@@ -41,7 +41,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-ROOT = _ROOT
+ROOT = Path(_ROOT)  # Path 化：DEFAULT_OPPONENT 等用 ROOT / "..." 拼路径。
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -49,12 +49,9 @@ from engine.api import GameEngine
 import sim.build_learner as build_learner
 import tests.setup_support as setup_support
 from sim.build_learner import _play
-from sim.relic_winrate import BenchmarkAI
-from sim.audit_monsters import (
-    TIER1_MONSTER_ATTRIBUTE_BUDGET,
-    panel_cost,
-    tier1_monsters,
-)
+from sim.probes.relic_winrate import BenchmarkAI
+from sim.audit_monsters import tier1_monsters
+from engine.monster_points import monster_points as formula_points, panel_cost
 
 TARGET_RELIC = "承露盏"
 INITIAL_DAOWEN = "杀伐"
@@ -78,23 +75,19 @@ _ORIGINAL_RESOLVE = setup_support.resolve_opening_relic
 _ORIGINAL_CHOOSE = build_learner.choose_pre_battle
 
 
-def _assert_panel_budget_matches_docs() -> int:
-    """口径哨兵：结果里标注的一阶面板预算必须等于真面板的最大成本。
+def _assert_doc_pool_intact() -> int:
+    """口径哨兵：地区池模板仍可解析出36只。
 
-    2026-09-15 教训：本文件曾把预算标签写死，导致结果标注与怪物面板事实源漂移。
-    现在预算上限直接读取 sim/audit_monsters.py，并解析36只一阶面板复核。
+    任务单一（2026-12-29）后文档面板只是种族模板：实战面板/道纹/偏爱/遗物
+    由进地区快照的点数公式（engine/monster_points.py）在运行时决定。
+    这里只复核模板池完整，不再有"50点预算"合规判断。
     """
     monsters = tier1_monsters()
     if len(monsters) != 36:
-        raise SystemExit(f"一阶怪物池应解析出36只，实得{len(monsters)}；先跑 python sim/audit_monsters.py")
+        raise SystemExit(f"地区怪物池应解析出36只模板，实得{len(monsters)}；先跑 python sim/audit_monsters.py")
     def _cost(monster: dict) -> int:
         return panel_cost(monster["blood_limit"], monster["mana_limit"])
-    top = max(monsters, key=_cost)
-    if _cost(top) > TIER1_MONSTER_ATTRIBUTE_BUDGET:
-        raise SystemExit(
-            f"口径不一致：{top['name']} 面板成本 {_cost(top)} > 标注预算 {TIER1_MONSTER_ATTRIBUTE_BUDGET}；"
-            f"先跑 python sim/audit_monsters.py 复核面板")
-    return _cost(top)
+    return max(_cost(m) for m in monsters)
 
 
 def _probe(seed: int, db_path: str) -> tuple[list[str], list[str]]:
@@ -109,14 +102,15 @@ def _probe(seed: int, db_path: str) -> tuple[list[str], list[str]]:
     r = e.execute_action("choose_discovered_relic", {"relic_name": TARGET_RELIC})
     if not r.get("success"):
         raise RuntimeError(r)
-    return relics, list(e.state.pending_initial_daowen_choices)
+    # 初始道纹三选一已废止：出生自带【阴阳】，杀伐在局外窗口学习。
+    return relics, ["阴阳"]
 
 
 def _select_seeds(runs: int, start: int, max_scan: int, probe_dir: Path) -> list[int]:
     out = []
     for seed in range(start, start + max_scan):
-        _relics, daowen = _probe(seed, str(probe_dir / f"{seed}.db"))
-        if INITIAL_DAOWEN in daowen:
+        relics, _daowen = _probe(seed, str(probe_dir / f"{seed}.db"))
+        if TARGET_RELIC in relics:
             out.append(seed)
         if len(out) >= runs:
             return out
@@ -134,8 +128,9 @@ def _run_one(task: tuple[int, str | None, str]) -> dict[str, Any]:
     def choose_relic(engine, prefer=None):
         return _ORIGINAL_RESOLVE(engine, prefer=TARGET_RELIC)
 
-    # 只对首个局外窗口注入用户指定的两个道纹学习动作；动作本身仍经引擎校验。
+    # 只对首个局外窗口注入用户指定的三个道纹学习动作；动作本身仍经引擎校验。
     opening_plan = [
+        ("学习", {"sub": "daowen", "tier": 1, "name": "杀伐"}),
         ("学习", {"sub": "daowen", "tier": 1, "name": "再生"}),
         ("学习", {"sub": "daowen", "tier": 1, "name": "透支"}),
     ]
@@ -284,15 +279,17 @@ def main() -> None:
     ap.add_argument("--max-scan", type=int, default=10000)
     ap.add_argument("--workers", type=int, default=max(1, min(8, os.cpu_count() or 1)))
     ap.add_argument("--opponent", default=str(DEFAULT_OPPONENT))
+    probe_points = formula_points(
+        panel_cost(ATTRS["blood_points"] * 6, ATTRS["mana_points"] // 2), 1)
     default_out = ROOT / "data" / "real_runs" / (
-        f"chenglu_blood_splash_tier1_{TIER1_MONSTER_ATTRIBUTE_BUDGET}_"
+        f"chenglu_blood_splash_p{probe_points}_"
         f"{dt.date.today().strftime('%Y%m%d')}.json")
     ap.add_argument("--output", default=str(default_out))
     args = ap.parse_args()
     opponent = Path(args.opponent) if args.opponent else None
     if opponent is not None and not opponent.exists():
         raise SystemExit(f"守擂者快照不存在: {opponent}")
-    top_cost = _assert_panel_budget_matches_docs()
+    top_cost = _assert_doc_pool_intact()
 
     with tempfile.TemporaryDirectory(prefix="chenglu_probe_", dir="/tmp") as probe_tmp, \
             tempfile.TemporaryDirectory(prefix="chenglu_runs_", dir="/tmp") as run_tmp:
@@ -312,14 +309,15 @@ def main() -> None:
             "script": "sim/probes/test_chenglu_blood_splash.py",
             "opponent_snapshot": str(opponent.relative_to(ROOT)) if opponent else None,
             "definition": "valid run; pve7=7场PvE完成；full_win=_play won=True（包含最终死斗）",
-            "tier1_panel_budget": TIER1_MONSTER_ATTRIBUTE_BUDGET,
-            "tier1_panel_max_cost": top_cost,
-            "tier1_panel_note": ("一阶怪物预算50点；面板成本公式与合规性见 sim/audit_monsters.py"),
+            "monster_points_p": probe_points,
+            "template_panel_max_cost": top_cost,
+            "panel_note": ("怪物面板由进地区快照的点数公式决定（P=⌈2Σ÷人数⌉）；"
+                           "文档面板只是种族模板，见 engine/monster_points.py"),
         },
         "fixed_config": {
             "relic": TARGET_RELIC,
-            "tier1_monster_attribute_budget": TIER1_MONSTER_ATTRIBUTE_BUDGET,
-            "monster_attribute_pricing_formula": "ceil(血限/6)+2×法限",
+            "monster_points_p": probe_points,
+            "monster_attribute_pricing_formula": "P=⌈2×Σ÷人数⌉；面板⌈血限/6⌉+2×法限=P",
             "attributes": ATTRS,
             "initial_daowen": INITIAL_DAOWEN, "learn": LEARN,
             "spell": BLOOD_SPLASH, "region": REGION,

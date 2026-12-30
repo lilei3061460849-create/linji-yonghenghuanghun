@@ -13,7 +13,7 @@
   **不写回规则、不改任何事实源**，退出本页即与正式对局无关；
 * 道纹/遗物/消耗品只能从运行时已登记的名单里挑，避免造出引擎不认识的条目；
 * 指定对手时走真实地图遭遇（``world.start_encounter`` + ``battle_start``），
-  不另开一套战斗入口；按副本随机则沿用引擎自己的出怪我配方。
+  不另开一套战斗入口；按地区随机则沿用引擎自己的出怪配方。
 """
 from __future__ import annotations
 
@@ -103,11 +103,11 @@ def _daowen_groups() -> list[dict[str, Any]]:
     add("怪物转化", sorted(MONSTER_TRANSFORM_DAOWEN))
     for region, names in REGION_EXCLUSIVE_DAOWEN.items():
         add(f"{region}专属", sorted(names),
-            "未接入运行时的副本道纹同样可在此勾选，仅用于演武场对局。")
+            "未接入运行时的地区道纹同样可在此勾选，仅用于演武场对局。")
     for race, names in RACE_EXCLUSIVE_DAOWEN.items():
         add(f"{race}专属", sorted(names))
     add("初拥之夜", sorted(FIRST_EMBRACE_DAOWEN))
-    add("永夜庭（副本未接入）", sorted(UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN))
+    add("永夜庭（地区未接入）", sorted(UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN))
     add("其他已实装", runtime)
     return groups
 
@@ -384,9 +384,10 @@ def normalize_sheet(payload: dict[str, Any]) -> dict[str, Any]:
     """把请求体/旧存档规范成一张角色卡配方（只校验，不碰引擎）。"""
     if not isinstance(payload, dict):
         raise ValueError("角色卡必须是对象")
-    retired = sorted(RETIRED_SHEET_FIELDS.intersection(payload))
-    if retired:
-        raise ValueError(f"角色卡不接受已退役字段：{', '.join(retired)}")
+    # 旧卡可能还带 speed_points/speed_limit/attack_count 等已退役字段：
+    # 读卡一律忽略（2026-12-30 任务清单 A），不报错、不进配方。
+    payload = {k: v for k, v in payload.items()
+               if k not in RETIRED_SHEET_FIELDS}
     name = str(payload.get("name") or "轮回者").strip()[:12] or "轮回者"
     # 角色卡自选阵营（轮回者/怪物）。选了什么阵营，开战就按
     # 那个阵营的逻辑运行——摆位与规则分支都跟阵营走，不按 A/B 槽位硬编码。
@@ -703,7 +704,7 @@ def _grant_consumables(engine: GameEngine, resolved: list[dict[str, Any]]) -> li
 
 def _apply_loadout(engine: GameEngine, sheet: dict[str, Any], region: str,
                    notes: list[str]) -> list[dict[str, Any]]:
-    """按角色卡把引擎配置成开局状态（属性→遗物→道纹→残韵→副本→资源）。"""
+    """按角色卡把引擎配置成开局状态（属性→遗物→道纹→残韵→地区→资源）。"""
     name = sheet["name"]
     if sheet["mode"] == "rule":
         setup = engine.execute_action("setup_attributes", {
@@ -724,8 +725,8 @@ def _apply_loadout(engine: GameEngine, sheet: dict[str, Any], region: str,
     if not setup.get("success"):
         raise ValueError(f"属性分配失败：{setup.get('error')}")
 
-    # 演武场不入副本（）：没选遗物就一件都没有——
-    # 「进副本须持有一件遗物」是副本规则，不适用于演武场；开局随机发现
+    # 演武场不入地区（）：没选遗物就一件都没有——
+    # 「进地区须持有一件遗物」是地区规则，不适用于演武场；开局随机发现
     # 只是候选（pending_relic_choices），不显式挑选就放弃掉，不落到角色身上。
     relics = list(sheet["relics"])
     if relics:
@@ -743,14 +744,14 @@ def _apply_loadout(engine: GameEngine, sheet: dict[str, Any], region: str,
     if not chosen.get("success"):
         raise ValueError(f"残韵选择失败：{chosen.get('error')}")
 
-    # 演武场是特殊场景，不视为副本（）：跳过 setup_choose_region
-    # 的进副本门禁（须持遗物/先选残韵等都是副本规则），直接把引擎摆到局外开战相位。
-    # region 在这里只决定「怪物池」口径（指定对手/按副本随机时从这里抽怪），
-    # 不触发副本流程，也不做过路商人初始化。
+    # 演武场是特殊场景，不视为进地区（）：跳过 setup_choose_region
+    # 的进地区门禁（须持遗物/先选残韵等都是地区规则），直接把引擎摆到局外开战相位。
+    # region 在这里只决定「怪物池」口径（指定对手/按地区随机时从这里抽怪），
+    # 不触发地区流程，也不做过路商人初始化。
     engine.state.unlocked_tier = max(int(REGION_TIERS.get(key, 1)) for key in _regions_by_name())
     engine.state.current_region = region
     engine.state.phase = "pre_battle"
-    notes.append(f"演武场开战（不入副本）：怪物池口径＝{region}")
+    notes.append(f"演武场开战（不入地区）：怪物池口径＝{region}")
 
     granted = _grant_consumables(engine, sheet["consumables"])
     engine.state.attribute_points = int(sheet["attribute_points"])
@@ -779,11 +780,18 @@ def _monster_entities(engine: GameEngine, names: list[str]) -> list[Any]:
     pool = {monster["name"]: monster for monster in engine._monster_pool_for_battle()}
     unknown = [name for name in names if name not in pool]
     if unknown:
-        raise ValueError(f"当前副本没有这些怪物：{'、'.join(unknown)}")
+        raise ValueError(f"当前地区没有这些怪物：{'、'.join(unknown)}")
+    # 任务单一（2026-12-29）：演武场 B 方池怪与正式对局同一套生成入口
+    # （面板按进地区快照点数公式，道纹/偏爱/遗物按点数抽取）。
+    # 手填假人（_entity_from_sheet/_make_rival）不走这里，照旧手填。
+    from engine.monster_points import snapshot_points
+    from engine.monsters import generate_monster
+    points = snapshot_points(engine._region_monster_snapshot())
     entities = []
     for name in names:
-        monster = make_monster_entity(pool[name])
-        assign_monster_preferences(monster, engine._current_tier(), engine.dice)
+        monster = generate_monster(dict(pool[name]), points=points,
+                                   region=engine.state.current_region or "",
+                                   dice=engine.dice, roll_key=f"lab_monster:{name}")
         engine.combat.init_monster_attribute_points(monster)
         entities.append(monster)
     return entities
@@ -796,7 +804,7 @@ def _entity_from_sheet(engine: GameEngine, sheet: dict[str, Any],
     与轮回者侧共用同一套口径：血限与法限直接写上限，道纹/残韵/消耗品挂在该实体上。
     阵营＝怪物时，实体就是 ``entity_type="怪物"``——引擎的怪物分支（痛苦的偏爱、
     回始回满法力与异变、怪物道纹判定等）全部按实体类型自动生效；属性点按当前
-    怪物池口径初始化，与副本怪物同规矩。遗物只挂在实体自己身上（启用槽位
+    怪物池口径初始化，与地区怪物同规矩。遗物只挂在实体自己身上（启用槽位
     ``ceil(血限/30)``）；**敌方轮回者**的遗物要另外汇总进
     ``state.opponent_relics`` 通道才生效，由调用方（``duel``）统一收集。
     """
@@ -821,7 +829,7 @@ def _entity_from_sheet(engine: GameEngine, sheet: dict[str, Any],
             Relic(name=relic_name, effect=defs.get(relic_name, ""), enabled=True)
             for relic_name in dict.fromkeys(sheet["relics"]))
     if faction == "怪物":
-        # 怪物阵营逻辑：属性点与副本怪物同口径初始化（罪孽都市按专属道纹数值×2）。
+        # 怪物阵营逻辑：属性点与地区怪物同口径初始化（按进地区快照点数公式）。
         engine.combat.init_monster_attribute_points(entity)
     catalog = {item["name"]: item for item in _consumables()}
     for entry in sheet["consumables"]:
@@ -891,7 +899,7 @@ def _start_direct_battle(engine: GameEngine, entities: list[Any]) -> dict[str, A
     """直接开战：不建地图、不登记遭遇，对手直接摆上擂台（杀戮尖塔式）。
 
     演武场是测试工具，走地图那套只是为了「像正式对局」；用户明确表示不需要
-    副本当地图，所以这里只调 `battle_start`，战斗结算与正式对局完全一致。
+    地区当地图，所以这里只调 `battle_start`，战斗结算与正式对局完全一致。
     """
     if not entities:
         raise ValueError("没有对手，无法开战")
@@ -912,13 +920,13 @@ def _start_direct_battle(engine: GameEngine, entities: list[Any]) -> dict[str, A
 
 
 def _start_random_battle(engine: GameEngine) -> dict[str, Any]:
-    """按副本随机：沿用引擎出怪配方，不需要地图。"""
+    """按地区随机：沿用引擎出怪配方，不需要地图。"""
     engine.state.energy = 0
     started = engine.execute_action("battle_start", {"relic_choices": {}})
     if not started.get("success"):
         raise ValueError(f"开战失败：{started.get('error')}")
     return {
-        "mode": "按副本随机",
+        "mode": "按地区随机",
         "encounter_id": "",
         "enemies": [monster.name for monster in engine.state.enemies],
     }
@@ -948,7 +956,7 @@ def start(payload: dict[str, Any]) -> dict[str, Any]:
     regions = _regions_by_name()
     region = str(payload.get("region") or "")
     if region not in regions:
-        raise ValueError(f"副本必须从 {list(regions)} 中选择")
+        raise ValueError(f"地区必须从 {list(regions)} 中选择")
 
     engine = _new_engine(payload)
     notes: list[str] = []
@@ -975,10 +983,10 @@ def start(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def duel(payload: dict[str, Any]) -> dict[str, Any]:
-    """A 方 vs B 方：两边都填角色卡（B 方也可以填副本怪物）。"""
+    """A 方 vs B 方：两边都填角色卡（B 方也可以填地区怪物）。"""
     regions = _regions_by_name()
-    # 直接对战没有地图，副本只在「B 方用副本怪物」时决定怪物池；没传就给个默认，
-    # 别为了开一场测试架还逼用户选副本。
+    # 直接对战没有地图，地区只在「B 方用地区怪物」时决定怪物池；没传就给个默认，
+    # 别为了开一场测试架还逼用户选地区。
     region = str(payload.get("region") or "")
     if not region:
         region = "罪孽都市" if "罪孽都市" in regions else next(iter(regions))
@@ -1118,7 +1126,7 @@ def duel(payload: dict[str, Any]) -> dict[str, Any]:
         engine.state.opponent_relics = squad
 
     if direct:
-        # 不需要副本当地图，直接开打。
+        # 不需要地区当地图，直接开打。
         battle = _start_direct_battle(engine, entities)
     else:
         width = _as_int(payload.get("width", 11), "地图宽", 5, 41)

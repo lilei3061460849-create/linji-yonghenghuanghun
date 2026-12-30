@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "@sparticuz/chromium": "^158.0.1",
+    "puppeteer-core": "^23.11.1"
+  }
+}

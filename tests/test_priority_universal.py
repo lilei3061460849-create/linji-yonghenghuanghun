@@ -54,7 +54,6 @@ def _open_map_battle(tmp_path, name: str, start_round: bool = True,
     stats.update(monster_stats)
     e.state.enemies.clear()
     e.state.enemies.append(Entity("靶怪", "怪物", **stats))
-    e.state.monster_reinforcements = []
     assert not hasattr(e.state, "in_final_duel"), "死斗已删除，本文件跑在开放地图路径上"
     if start_round:
         started = begin_round(

@@ -431,8 +431,7 @@ A("")
 
 for region in REGION_EXCLUSIVE_DAOWEN:
     ns = region_daowen_order(region)
-    tier = REGION_TIERS[region]
-    notes = [f"副本阶级：{'一二三四'[tier-1]}阶。本副本专属道纹经残韵从本副本怪物处转化获得；其它副本专属道纹不可经残韵获得。"]
+    notes = ["地区不设阶级（2026-12-29 任务单一）。本地区专属道纹经残韵从本地区怪物处转化获得；其它地区专属道纹不可经残韵获得。"]
     if region == "沉沦海":
         notes.append("【唤潮】【蜃景】不属于闭环，由鲛渊陵墓的两个独立选项获得；怪物面板既有配置保留。")
         notes.append("【流动】【遗忘】须按X选择持续状态，流动还要另选接收目标；可选状态数量不足时拒绝发动。")

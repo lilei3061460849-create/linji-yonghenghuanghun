@@ -281,7 +281,7 @@ def _event_preflight(text: str, engine, params: dict) -> Optional[str]:
             return "交易价格必须是非负整数属性点"
         merchant = getattr(engine.state, "merchant", None)
         if merchant is None:
-            return "过路商人尚未进入本局副本，当前没有可交易的商人库存"
+            return "过路商人尚未进入本局地区，当前没有可交易的商人库存"
         if direction == "buy":
             if any(r.name == relic_name for r in engine.state.relics):
                 return "你已经持有这件遗物，不可重复购买"
@@ -435,7 +435,7 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         price = params["price"]
         merchant = engine.state.merchant
         if merchant is None:
-            return {"applied": [], "instructions": [], "error": "过路商人尚未进入本局副本"}
+            return {"applied": [], "instructions": [], "error": "过路商人尚未进入本局地区"}
         if direction == "buy":
             relic = next(r for r in merchant.relics if r.name == relic_name)
             # 2026-12-11 用户裁定：收购他人持有的【偏执】遗物＝外部操作，一律拒绝
@@ -660,13 +660,13 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         elif text.startswith("拿走口粮"):
             engine.state.attribute_points += 50
             applied.append("获得50属性点")
+            # 返工单 #181-6：怪物分支不再登记写死面板（96/2=20点是旧口径）——
+            # 追求者作为怪物与其他怪一致，按进地区快照的 P 由公式分配面板。
             engine.state.forced_monsters_next_battle.append({
-                "name": "追求者", "mana_limit": 2, "blood_limit": 96,
-                # x=None → x_free，与雇佣分支一致
-                "dao_wen": {},
+                "name": "追求者",
             })
             applied.append("已登记：下一场战斗追求者将作为怪物额外出现"
-                            "(记录于 state.forced_monsters_next_battle，出怪流程本身另行接入时读取)")
+                            "(面板按进地区快照点数公式分配；记录于 state.forced_monsters_next_battle)")
             return {"applied": applied, "instructions": instructions}
         # 选项3"离开"落入下方通用的"无事发生"分支，无需特殊处理
 

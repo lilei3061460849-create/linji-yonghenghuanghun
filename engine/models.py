@@ -2978,11 +2978,16 @@ class GameState:
     # 事件登记的"下一场战斗额外出现的怪物"（如龙心谷"追求者·拿走口粮"），[战始]出怪时读取并额外加入
     forced_monsters_next_battle: list[dict] = field(default_factory=list)
 
-    # 出怪配方的增援队列：
-    # [战始]只让 S=随机(1,N) 只首发进场，其余按第 i 波 `T_i=随机(1,5)` 的间隔、
-    # 每波 R_i 只（可>1）在对应[回始]进场。元素为怪物定义dict + "arrive_round"，
-    # 见 monsters.roll_spawn_plan / make_monster_entity 入参。
-    monster_reinforcements: list[dict] = field(default_factory=list)
+    # 任务单一（2026-12-29）：进地区时的怪物快照（Σ/人数/每只点数P/地区/无尽）。
+    # 随存档保存；局内赚点/队友死亡/中途加入/变形不重算，换地区或撤离后重算。
+    region_monster_snapshot: dict = field(default_factory=dict)
+    # 本轮回已撤离地区（带【最终的冠冕】撤离并领终音法器后登记）。
+    # 同一地区只登记一次；玩家主动结束本轮回到新轮回者时清零。无尽开放条件=长度≥3。
+    evacuated_regions_this_cycle: list[str] = field(default_factory=list)
+    # 最后一次撤离的地区（返工单 #181-3）：撤离会清空 current_region，
+    # 主动"结束本次轮回"时按本字段对应的封存格归档。
+    last_evacuated_region: str = ""
+
     # 【封印X】的暂离队列：元素为
     #   {"monster": Entity, "return_round": int, "delay_rounds": int,
     #    "home": str, "index": Optional[int]}
@@ -3045,8 +3050,9 @@ class GameState:
     # 按项目名称记录历史，包含已消耗/移除的项目（尤其是消耗品【血翼】）。
     first_embrace_history: list[str] = field(default_factory=list)
     pending_first_embrace: bool = False
-    # 仅当初拥之夜是由死斗胜利(领取猩红尖牙)触发时为True：完成本次选择(非"封存血脉")后应紧接着完整封存
-    seal_pending_after_embrace: bool = False
+    # 仅当初拥之夜由撤离（领取猩红尖牙）触发时非空：值为待登记撤离的地区名，
+    # 完成本次选择（非"封存血脉"）后登记撤离并回选地区（任务单一 2026-12-29，不再封存）。
+    seal_pending_after_embrace: bool | str = False
     # 初拥之夜的血族遗物存放在 self.relics（tags含"血族"）；【真理】已迁为道纹。
     # first_embrace_traits 只读列出仍属遗物的血族项目，见下方 property。
     chizu_names: list[str] = field(default_factory=list)
@@ -3661,7 +3667,10 @@ class GameState:
             "pending_event_queue": list(self.pending_event_queue),
             "event_modifiers": self.event_modifiers,
             "forced_monsters_next_battle": self.forced_monsters_next_battle,
-            "monster_reinforcements": list(self.monster_reinforcements),
+            "region_monster_snapshot": dict(getattr(self, "region_monster_snapshot", {}) or {}),
+            "evacuated_regions_this_cycle": list(getattr(self, "evacuated_regions_this_cycle", []) or []),
+            "last_evacuated_region": str(getattr(self, "last_evacuated_region", "") or ""),
+
             "delayed_monster_reentries": [
                 {"name": entry["monster"].name, "return_round": entry["return_round"],
                  "home": entry.get("home") or "enemies"}
@@ -3788,9 +3797,8 @@ class GameState:
 
         2026-10-08 起 delayed_monster_reentries 可能装着己方单位（封印自己/队友），
         队列非空一律阻塞战终——否则会出现"把队友封印后直接结算战终"的漏洞。
+        任务单一（2026-12-29）后已无增援队列：进地区时怪物一次性投放。
         """
-        if getattr(self, "monster_reinforcements", None):
-            return False
         if getattr(self, "delayed_monster_reentries", None):
             return False
         return not self.active_enemies()

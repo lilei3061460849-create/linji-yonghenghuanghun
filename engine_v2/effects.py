@@ -81,11 +81,21 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
         amount = resolve_amount(op.get("amount"), game, sheet, ctx)
         for target in targets:
             delta = -amount if kind == "lose_hp" else amount
+            before = target.hp
+            # 击杀来源＝结算单发动者（lose_hp 才记；gain_hp 无来源）
+            source_uid = sheet.actor.uid if (sheet is not None and kind == "lose_hp") else None
             game.basic.change_hp(
                 target, delta, who=who,
                 what=f"{op.get('note', '到期结算')}{amount}",
+                source_uid=source_uid,
             )
             game.emit(f"  结算：{target.name} 命 {target.hp}")
+            if kind == "gain_hp":
+                applied = target.hp - before
+                game.open_event(
+                    "heal", subject=target, label=f"{target.name} 受到回复",
+                    extra={"amount": amount, "actual": applied},
+                )
         return
 
     if kind == "add_panel":
@@ -97,8 +107,70 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
         game.basic.set_panel(
             target, field, target.get(field) + delta,
             who=who, what=f"{op.get('note', '改上限')} {delta:+d}",
+            source_uid=sheet.actor.uid if sheet is not None else None,
         )
         game.emit(f"  结算：{target.name} {field} {target.get(field)}")
+        return
+
+    if kind == "surge_panel":
+        # 超出上限型临时上限（正文「临时效果（超出上限型）」）：加上限＋记撤销；
+        # 到期丢弃超出部分（remove_status 的 overflow_revoke 钩子），可选封顶豁免与覆盖标记
+        target = (ctx.get("targets") or (sheet.targets if sheet is not None else []))[0]
+        field = op.get("field")
+        if field not in {"blood_limit", "mana_limit"}:
+            raise ValueError(f"surge_panel 改的不是上限：{field}")
+        delta = resolve_amount(op.get("amount"), game, sheet, ctx)
+        remains = resolve_remains(op.get("remains"), sheet.x)
+        kind_name = op.get("kind", "超出上限")
+        game.basic.set_panel(
+            target, field, target.get(field) + delta, who=who,
+            what=f"{op.get('note', kind_name)} +{delta}",
+        )
+        payload: dict = {"overflow_revoke": {field: delta}}
+        if op.get("exempt_cap"):
+            payload["exempt_cap"] = op["exempt_cap"]
+        if op.get("override_kind"):
+            payload["override_kind"] = op["override_kind"]
+        game.basic.add_status(
+            target, kind=kind_name, source_key=_sheet_source_key(sheet),
+            remains=remains, payload=payload, values={"boost": delta},
+            who=who,
+            what=f"{kind_name} 落地（持续{'∞' if remains is None else remains}）",
+        )
+        game.emit(f"  落地：{target.name} {field} +{delta}（到期丢弃超出部分）")
+        return
+
+    if kind == "extend_status":
+        # 回合数+X（正文：只加有限的持续时间，持续∞不适用）
+        target = (ctx.get("targets") or (sheet.targets if sheet is not None else []))[0]
+        status_kind = op.get("status_kind")
+        delta = resolve_amount(op.get("amount"), game, sheet, ctx)
+        if delta <= 0:
+            raise ValueError("extend_status 只做加时（回合数+X）")
+        for status in target.statuses:
+            if status.kind == status_kind and status.remains is not None:
+                game.basic.set_status_field(
+                    target, status, "remains", status.remains + delta,
+                    who=who, what=f"{op.get('note', '回合数+X')}：{status_kind} 持续 +{delta}",
+                )
+                game.emit(
+                    f"  结算：{target.name} 的 {status_kind} 持续 "
+                    f"{status.remains - delta}→{status.remains}"
+                )
+        return
+
+    if kind == "add_resource":
+        resource = op.get("resource")
+        if resource not in {"points", "fake_points"}:
+            raise ValueError(f"add_resource 只认属性点池：{resource}")
+        delta = resolve_amount(op.get("amount"), game, sheet, ctx)
+        if delta < 0:
+            raise ValueError("add_resource 只做获得（失去属性点请写成代价）")
+        targets = ctx.get("targets") or (sheet.targets if sheet is not None else [])
+        for target in targets:
+            game.basic.add_int(target, resource, delta, who=who,
+                               what=op.get("note", "获得属性点"))
+            game.emit(f"  结算：{target.name} 的 {resource} +{delta}")
         return
 
     if kind == "add_status":
@@ -121,6 +193,7 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
                 values=values,
                 listeners=tuple(op.get("listen", ())),
                 on_expire=tuple(op.get("on_expire", ())),
+                on_threshold=tuple(op.get("on_threshold", ())),
                 who=who,
                 what=f"{op['kind']}落地",
             )
@@ -146,6 +219,7 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> No
                 payload={"gid": gid, "group": op["group"]},
                 listeners=tuple(op.get("listen", ())),
                 on_expire=tuple(op.get("on_expire", ())),
+                on_threshold=tuple(op.get("on_threshold", ())),
                 who=who,
                 what=f"{label}#{gid} 成员标记",
             )

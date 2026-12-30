@@ -1,6 +1,6 @@
 """
 开局流程处理器（Setup Handler）
-负责初始属性分配、残韵核心发放与副本选择。
+负责初始属性分配、残韵核心发放与地区选择。
 
 2026-12-24 最终版规格（G-3/B8）：出生自带【阴阳】；玩家开局另随机获得其余 5 先天中 1 种
 （走引擎开局骰流，种子可复现）；选完开局遗物后照常获得残韵核心。
@@ -97,48 +97,68 @@ def handle_setup_attributes(engine: Any, params: Dict[str, Any]) -> Dict[str, An
 
 
 def handle_setup_choose_region(engine: Any, params: Dict[str, Any]) -> Dict[str, Any]:
-    """选择副本（开局遗物与初始道纹均已在此前发现完毕）"""
+    """选择地区（开局遗物与初始道纹均已在此前发现完毕）。
+
+    任务单一（2026-12-29）：
+    * 只开放 4 个实装地区，按阶进入的门禁废除（unlocked_tier 不再作条件）。
+    * 无尽是选地区时的开关：本轮回已撤离地区数≥3 才允许；地图按所选地区，
+      怪物池＝全部实装地区合并；无尽里的撤离不计数。
+    * 撤离后队伍保留、回到这里重新选地区（同一地区也可再进，快照重算）。
+    """
     if engine.state.player is None:
         return {"success": False, "error": "请先分配初始属性"}
     if not engine.state.relics:
-        return {"success": False, "error": "选择副本前必须先完成开局遗物发现"}
+        return {"success": False, "error": "选择地区前必须先完成开局遗物发现"}
     if engine.state.resonance_core <= 0:
         # 幂等补发残韵核心（与 setup_choose_resonance 同口径）。
         engine.state.resonance_core = RESONANCE_CORE_MAX_USES
     region = params.get("region", "")
     valid = engine.unlocked_regions()
     if region not in valid:
-        from ..gamedata import REGION_TIERS
         if region not in getattr(engine, "monster_pool", {}):
             return {"success": False,
-                    "error": f"副本【{region}】尚未接入运行时（未实现草案），只能从{valid}中选择"}
-        from ..monsters import PROGRESSION_ENABLED
-        if (PROGRESSION_ENABLED and not engine.state.endless_mode
-                and int(REGION_TIERS.get(region, 1)) > int(engine.state.unlocked_tier)):
-            need = int(REGION_TIERS.get(region, 1)) - 1
-            return {"success": False,
-                    "error": f"副本【{region}】是{REGION_TIERS.get(region, 1)}阶，"
-                             f"当前只解锁到{engine.state.unlocked_tier}阶"
-                             f"（通过{need}阶最终死斗后解锁下一阶级）；只能从{valid}中选择"}
+                    "error": f"地区【{region}】尚未实装，只能从{valid}中选择"}
         return {"success": False, "error": f"只能从{valid}中选择"}
+    # 无尽是选地区时的开关（返工单 #181-2）：不传参数＝普通地区；
+    # 传参时只认真值布尔/字符串，避免 "false" 被当成 True。
+    raw_endless = params.get("endless", False)
+    endless_requested = raw_endless not in (False, None, "", 0, "0", "false", "False")
+    evacuated = list(getattr(engine.state, "evacuated_regions_this_cycle", []) or [])
+    if endless_requested and len(evacuated) < 3:
+        return {"success": False,
+                "error": f"无尽尚未满足远征条件：需要本轮回已撤离地区数≥3（当前{len(evacuated)}）",
+                "evacuated_regions_this_cycle": evacuated}
+    switching = region != engine.state.current_region or endless_requested != bool(engine.state.endless_mode)
+    if switching:
+        # 换地区（或换无尽开关）：上一张地图与其怪物随之作废；
+        # 商人库存与事件触发记录仍按"本轮回"计，不在此重置。
+        engine.state.world_state = {}
+        engine.state.region_monster_snapshot = {}
+        engine.state.enemies.clear()
+        engine.state.delayed_monster_reentries = []
+        engine.state.pending_monster_phase = {}
+        engine.state.dungeon_exit = {}
     engine.state.current_region = region
+    engine.state.endless_mode = bool(endless_requested)
     engine.state.phase = "pre_battle"
-    # 过路商人是独立中立角色，不是随机事件；首次进入本局副本时取得5件有限遗物库存。
-    engine._initialize_merchant_inventory()
+    # 过路商人是独立中立角色，不是随机事件；库存按"本轮回"计——
+    # 商人已存在（撤离后回选地区）时不重置，只有本轮回首次前往地区才开库存。
+    if engine.state.merchant is None:
+        engine._initialize_merchant_inventory()
     owned = [r.name for r in engine.state.relics]
     endless_note = ""
     if engine.state.endless_mode:
-        endless_note = (f"｜无尽模式第{engine.state.endless_cycle}轮：怪物池=全部已实现副本，强度逐轮递增")
+        endless_note = (f"｜无尽远征：地图=所选地区【{region}】，怪物池=全部实装地区合并；"
+                        "无尽里的撤离不计入远征条件")
     return {
         "success": True,
-        "action": "选择副本",
+        "action": "前往地区",
         # relic_choices 为兼容回显：开局遗物已在属性分配后发现并选定（新流程：先遗物后道纹）。
         "result": {"region": region, "relic_choices": owned, "relics_owned": owned,
-                   "unlocked_tier": int(engine.state.unlocked_tier),
                    "endless_mode": bool(engine.state.endless_mode),
-                   "endless_cycle": int(engine.state.endless_cycle)},
+                   "evacuated_regions_this_cycle": evacuated},
         "next_actions": ["world_initialize"],
-        "note": "副本已选择；开局配置完成（出生【阴阳】与残韵核心均已具备）。"
+        "note": f"已选择前往【{region}】；开局配置完成（出生【阴阳】与残韵核心均已具备）。"
                 "下一步先执行world_initialize进入开放地图。" + endless_note,
     }
 

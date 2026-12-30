@@ -195,9 +195,17 @@ class AvailableActionsMixin:
                 actions.append({"action_type": "setup_choose_resonance",
                                 "params_schema": {"resonance_type": list(RESONANCE_TYPES)}})
             if self.state.relics and not self.state.current_region:
-                # 可选副本=已实现且阶级已解锁；无尽模式不设限制
+                # 可选地区=全部实装地区（任务单一：阶级门禁废除）；
+                # 无尽是选地区时的开关：本轮回已撤离地区数≥3 才可开启。
+                evacuated = list(getattr(self.state, "evacuated_regions_this_cycle", []) or [])
                 actions.append({"action_type": "setup_choose_region",
-                                "params_schema": {"region": self.unlocked_regions()}})
+                                "params_schema": {"region": self.unlocked_regions(),
+                                                  "endless": "boolean；本轮回已撤离地区数≥3 才可开启"},
+                                "evacuated_regions_this_cycle": evacuated})
+            # 玩家主动结束本次轮回（撤离不封存，只有这一步封存并开新轮回者）；
+            # 注册表 allowed_phases 含 setup，这里公布出来网页才有按钮（返工单 #181-1）。
+            actions.append({"action_type": "end_current_cycle", "params_schema": {},
+                            "note": "结束本次轮回：连同队伍封存进最后撤离地区的封存格，然后开新轮回者（不可撤销）"})
         return {"phase": GamePhase.SETUP.value, "actions": actions}
 
     def _fake_redeem_action(self):
@@ -314,7 +322,7 @@ class AvailableActionsMixin:
         if not getattr(self.state, "world_state", {}):
             actions.insert(0, {"action_type": "world_initialize",
                                "params_schema": {"width": "integer (default 21)", "height": "integer (default 21)"},
-                               "note": "默认副本入口：初始化开放世界地图（21×21）；地图种子由引擎骰子产生并记录。"
+                               "note": "默认地区入口：初始化开放世界地图（21×21）；地图种子由引擎骰子产生并记录。"
                                        "只有用户明确要求旧线性流程时才跳过此项，继续旧线性局外行动并使用battle_start。"})
         else:
             if player is not None and "唤潮" in player.dao_wen:

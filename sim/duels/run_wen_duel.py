@@ -55,8 +55,7 @@ def snapshot(e):
             {"name": entry["monster"].name, "return_round": entry["return_round"]}
             for entry in getattr(e.state, "delayed_monster_reentries", [])
         ],
-        "monster_reinforcements": [m.get("name") for m in getattr(e.state, "monster_reinforcements", [])],
-        "attribute_points": e.state.attribute_points,
+                "attribute_points": e.state.attribute_points,
         "energy": e.state.energy,
     }
 
@@ -142,7 +141,6 @@ def run(seed: int, name: str, slots: str, out_path: str):
                 break
             alive = [x for x in e.state.enemies if x.is_alive]
             if (not alive
-                    and not getattr(e.state, "monster_reinforcements", [])
                     and not getattr(e.state, "delayed_monster_reentries", [])):
                 break
 
@@ -236,7 +234,7 @@ def run(seed: int, name: str, slots: str, out_path: str):
         if not e.state.player or not e.state.player.is_alive:
             break
         if (any(x.is_alive for x in e.state.enemies)
-                or getattr(e.state, "monster_reinforcements", [])
+               
                 or getattr(e.state, "delayed_monster_reentries", [])):
             break
         ended = act("battle_end", {}, f"第{battle_no}场战终")

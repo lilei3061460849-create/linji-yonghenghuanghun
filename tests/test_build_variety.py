@@ -54,7 +54,6 @@ def test_boba_marks_targets_after_start():
     # 2026-10-12 出怪下界 1→2：第1场可能已有 2 只怪，本条要的靶子是「enemy:0 + 陪标怪」
     # 两个，故先把出怪收敛到 1 只（并清掉增援队列，免得后续回合又进场一只挤掉索引）。
     e.state.enemies[:] = e.state.enemies[:1]
-    e.state.monster_reinforcements = []
     enemy = e.state.enemies[0]
     second = Entity("陪标怪", "怪物", blood_limit=100, current_hp=100,
                       )

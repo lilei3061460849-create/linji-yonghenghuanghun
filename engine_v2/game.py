@@ -64,10 +64,19 @@ class Game:
         self._event_depth = 0
         self._entered: list[str] = []
         self._zeroed: set[str] = set()
+        # 本回合中途进场的角色（uid，按进场顺序＝队尾顺序）
+        self._midround: list[str] = []
+        # 归零那一刻记下的击杀来源（uid）：命零/直接死亡时决定产出归谁（None＝消散）
+        self._killer_of: dict[str, str | None] = {}
+        # 战终标记（check_battle_end 设置；rewind_to_round_start 撤销）
+        self.battle_over: bool = False
+        self.battle_result: str | None = None
         # 回始那一刻的快照：倒回要按它把队列与几处内存标记一起退回去
         self._round_open = False
         self._zeroed_snapshot: set[str] = set()
         self._entered_snapshot: list[str] = []
+        self._midround_snapshot: list[str] = []
+        self._killer_of_snapshot: dict[str, str | None] = {}
 
     # ---- 日志与编号 ----------------------------------------------------
     def emit(self, text: str) -> None:
@@ -114,7 +123,7 @@ class Game:
         return (-char.mana_limit, -char.blood_limit, -char.hp)
 
     def compute_order(self, *, first_round: bool = False) -> list[Character]:
-        alive = [c for c in self.characters if not c.is_dead]
+        alive = [c for c in self.characters if not c.is_dead and c.present]
         buckets: dict[tuple[int, int, int], list[Character]] = {}
         for char in alive:
             buckets.setdefault(self.sort_key(char), []).append(char)
@@ -151,6 +160,12 @@ class Game:
         self._round_open = True
         self._zeroed_snapshot = set(self._zeroed)
         self._entered_snapshot = list(self._entered)
+        self._midround_snapshot = list(self._midround)
+        self._killer_of_snapshot = dict(self._killer_of)
+        if self.battle_over:
+            raise RuntimeError("战斗已结束（战终）；要继续请 rewind_to_round_start 倒回或另开新局")
+        # ① 回增：回合数 +1（数据里可挂 round.increase 监听；对照表 #35）
+        self.open_event("round.increase", label=f"第{self.round_no}回合 回增（回合数+1）")
         self.judge_deaths()                     # 回始：先判命零，再结算回始效果
         self.order = self.compute_order(first_round=self.round_no == 1)
         self.emit(
@@ -174,6 +189,50 @@ class Game:
         """回终：开一张事件单，让数据里挂在回终的触发先算，再进下一回合。"""
         self.emit(f"【第{self.round_no}回合·回终】")
         self.open_event("round.end", label=f"第{self.round_no}回合 回终")
+
+    def admit(self, char: Character) -> None:
+        """中途进场：排本回合队尾（对照表 #37），进场事件照开，补发本回合出手。
+
+        回合还没开（回始前）时不排：等下一回始由 compute_order 自然入列。
+        出手按回始同款补发 1 次（进队尾就要轮得到；实现口径，验收剧本里演示）。
+        """
+        if char.is_dead:
+            raise ValueError("已死亡的角色不能再进场")
+        if char not in self.characters:
+            self.characters.append(char)             # 中途进场：先真正入册
+        if not self._round_open:
+            self.emit(f"【进场】{char.name} 在回始前进场，待本回合回始排队")
+            return
+        if char in self.order:
+            return
+        self.order.append(char)
+        if char.uid not in self._entered:
+            self._entered.append(char.uid)
+            self.open_event("enter", subject=char, label=f"{char.name} 进场")
+        if char.uid not in self._midround:
+            self._midround.append(char.uid)
+        self.basic.gain_action(char, 1, what="中途进场补发本回合出手")
+        self.emit(
+            f"【中途进场】{char.name} 排本回合队尾（第 {len(self.order)} 位）"
+        )
+
+    def skip_turn(self, actor: Character) -> None:
+        """【跳过】：不消耗出手，直接行动完毕（对照表 #38；剩余出手保留累积）。"""
+        self.emit(
+            f"【{actor.name}·跳过】不消耗出手，直接行动完毕"
+            f"（剩余出手 {actor.actions} 保留累积）"
+        )
+        self.close_turn(actor)
+
+    def force_skip_if_stuck(self, actor: Character) -> bool:
+        """有效操作一个都没有 → 强制跳过（对照表 #72：回合·有效操作）。"""
+        if self.has_valid_action(actor):
+            return False
+        self.emit(
+            f"【强制跳过】{actor.name} 没有任何占出手且现在做得了的行动"
+        )
+        self.skip_turn(actor)
+        return True
 
     def open_turn(self, actor: Character) -> None:
         self.turn_owner = actor
@@ -209,7 +268,7 @@ class Game:
 
     # ---- 有效操作 ------------------------------------------------------
     def legal_targets(self, actor: Character, spec: AbilitySpec, x: int) -> list[Character]:
-        alive = [c for c in self.characters if not c.is_dead]
+        alive = [c for c in self.characters if not c.is_dead and c.present]
         if spec.target.exclude_self:
             alive = [c for c in alive if c is not actor]
         return alive
@@ -221,7 +280,11 @@ class Game:
             if instance.disabled:
                 continue
             spec = self.registry.abilities[instance.key]
-            for x in range(1, max(1, actor.mana) + 3):
+            # 属性点代价可透支（X 理论上无上界）：可用性启发用池子兜底
+            upper = max(1, actor.mana) + 3
+            if any(c.resource == "points" for c in spec.costs):
+                upper = max(upper, 28 + actor.get("points") + actor.get("fake_points"))
+            for x in range(1, upper + 1):
                 if self._affordable(actor, spec, x) and len(
                     self.legal_targets(actor, spec, x)
                 ) >= spec.target.count_for(x):
@@ -230,7 +293,8 @@ class Game:
 
     def _affordable(self, actor: Character, spec: AbilitySpec, x: int) -> bool:
         for cost in spec.costs:
-            if cost.resource in {"action", "relic"}:
+            if cost.resource in {"action", "relic", "points"}:
+                # 出手/耐久在结算时再看；属性点可透支（先假后真，不足扣面板或记负债）
                 continue
             if cost.amount(x) > actor.get(cost.resource):
                 return False
@@ -302,6 +366,23 @@ class Game:
         return options
 
     # ---- 事件结算单（不是道纹引起的那些时机） --------------------------
+    def fire_status_threshold(self, char: Character, status: Status) -> None:
+        """层数跨过阈值倍数（如异变每累积 50 层）：跑数据里写的 on_threshold 动作。"""
+        if self._event_depth >= EVENT_MAX_DEPTH:
+            return
+        self.open_event(
+            "status.threshold", subject=char, status=status,
+            label=f"{status.label()} 跨过 {status.payload.get('threshold')} 层阈值",
+            ops=tuple(status.on_threshold),
+        )
+
+    def immune_causes(self, char: Character) -> set[str]:
+        """当前免疫的特殊事件致死/离场成因（异变累积 50 层所得，数据写在状态 payload）。"""
+        causes: set[str] = set()
+        for status in char.statuses:
+            causes.update(status.payload.get("immune_causes") or ())
+        return causes
+
     def fire_status_gained(self, char: Character, status: Status) -> None:
         """状态获得：数据里可以挂触发（这里只负责把事件送出去）。"""
         if self._event_depth >= EVENT_MAX_DEPTH:
@@ -329,6 +410,7 @@ class Game:
         label: str = "",
         status: Status | None = None,
         ops: Any = (),
+        extra: dict[str, Any] | None = None,
     ) -> Sheet | None:
         """开一张事件单：谁都没“用道纹”，但一样付代价、执行、记账。
 
@@ -338,7 +420,8 @@ class Game:
             raise RuntimeError(
                 f"事件套事件太深（{event}）：检查数据里的 listen 是否互相触发"
             )
-        probe: dict[str, Any] = {"subject": subject, "actor": actor or subject, "status": status}
+        probe: dict[str, Any] = {"subject": subject, "actor": actor or subject, "status": status,
+                                 **(extra or {})}
         if not ops and not self.live_listeners(event, probe):
             return None
         sheet = Sheet(
@@ -354,7 +437,8 @@ class Game:
         )
         self.sheets.append(sheet)
         self.emit(f"  事件单#{sheet.sid} 开单：{sheet.describe()}")
-        ctx: dict[str, Any] = {"subject": subject, "actor": actor or subject, "status": status}
+        ctx: dict[str, Any] = {"subject": subject, "actor": actor or subject, "status": status,
+                               **(extra or {})}
         self._event_depth += 1
         try:
             self.bus.fire(event, sheet, ctx)
@@ -553,6 +637,8 @@ class Game:
 
     def _pay_item(self, sheet: Sheet, item: CostItem, *, restorable: bool = False) -> bool:
         payer = item.payer
+        if item.resource == "points":
+            return self._pay_points_item(sheet, item)
         if item.resource == "action":
             if payer.actions < item.amount:
                 return False
@@ -582,6 +668,78 @@ class Game:
         self.emit(f"  付代价：{item.resource} {payer.get(item.resource) + item.amount}→{payer.get(item.resource)}")
         item.paid = True
         return True
+
+    def _pay_points_item(self, sheet: Sheet, item: CostItem) -> bool:
+        """属性点代价：先花空闲池（先假后真），不足部分逐点透支。
+
+        正文「发动」：付不起时只有属性点代价可以透支，不足部分逐点选扣面板
+        抵属性点或记负债；未提交逐点选择（或选择不合法）时拒绝发动、零扣费。
+        计价（正文「属性」）：1 属性点＝6 血限；2 属性点＝1 法限（成档）。
+        「假属性点与真属性点同为属性点代价池，先花假的」（正文「代价」）。
+        """
+        payer = item.payer
+        need = item.amount
+        use_fake = min(payer.get("fake_points"), need)
+        need -= use_fake
+        use_real = min(max(payer.get("points"), 0), need)
+        shortfall = need - use_real
+        plan: list[str] | None = []
+        if shortfall:
+            plan = self._expand_overdraft(sheet.params.get("point_overdraft"), shortfall)
+            if plan is None:
+                self.emit(
+                    f"  透支失败：{payer.name} 差 {shortfall} 点属性点，"
+                    "未提交逐点选择（或选择不合法）→ 拒绝发动、零扣费"
+                )
+                return False
+        what = f"{sheet.title()} 代价"
+        if use_fake:
+            before = payer.get("fake_points")
+            self.basic.pay(payer, "fake_points", use_fake, who=payer.name,
+                           what=f"{what}（先花假属性点）")
+            self.emit(f"  付代价：假属性点 {before}→{payer.get('fake_points')}（先花假点）")
+        if use_real:
+            before = payer.get("points")
+            self.basic.pay(payer, "points", use_real, who=payer.name, what=what)
+            self.emit(f"  付代价：属性点 {before}→{payer.get('points')}")
+        for choice in plan or []:
+            if choice == "blood":
+                before = payer.blood_limit
+                self.basic.set_panel(payer, "blood_limit", before - 6, who=payer.name,
+                                     what="透支：扣面板抵属性点（1 点＝6 血限）")
+                self.emit(f"  透支：扣 6 血限抵 1 属性点（血限 {before}→{payer.blood_limit}）")
+            elif choice == "mana":
+                before = payer.mana_limit
+                self.basic.set_panel(payer, "mana_limit", before - 1, who=payer.name,
+                                     what="透支：扣面板抵属性点（2 点＝1 法限）")
+                self.emit(f"  透支：扣 1 法限抵 2 属性点（法限 {before}→{payer.mana_limit}）")
+            else:
+                before = payer.get("points")
+                self.basic.set_cell(payer, "points", before - 1, who=payer.name,
+                                    what="透支：记 1 点负债", restorable=False)
+                self.emit(f"  透支：记 1 点负债（属性点 {before}→{payer.get('points')}）")
+        item.paid = True
+        return True
+
+    @staticmethod
+    def _expand_overdraft(raw: Any, shortfall: int) -> list[str] | None:
+        """逐点透支选择：blood=1 点（扣 6 血限）、mana=2 点（扣 1 法限）、debt=1 点。
+
+        覆盖量必须恰好等于缺口，否则不合法 → 拒绝发动、零扣费。
+        """
+        if not isinstance(raw, list) or not raw:
+            return None
+        coverage = 0
+        for choice in raw:
+            if choice in {"blood", "debt"}:
+                coverage += 1
+            elif choice == "mana":
+                coverage += 2
+            else:
+                return None
+        if coverage != shortfall:
+            return None
+        return list(raw)
 
     # ---- 执行 ----------------------------------------------------------
     def spawn_effect(self, sheet: Sheet, *, kind: str, target: Character, amount: int,
@@ -678,8 +836,10 @@ class Game:
                 raise RuntimeError("效果越滚越多：检查数据里的 add_effect")
             effect = sheet.effects[index]
             index += 1
-            if effect.done or effect.amount <= 0:
+            if effect.done:
                 continue
+            # 0 点的效果也照常走 before/after（正文：出手时本来就是 0 的伤害照常结算；
+            # 每层抵一次的 0 伤害也消耗）——要不要只认正数，数据用 effect_amount_positive 自己筛。
             self.bus.fire("effect.before", sheet, {"effect": effect})
             if not sheet.valid:
                 return
@@ -708,11 +868,31 @@ class Game:
             self.basic.change_hp(
                 target, -effect.amount, who=who,
                 what=f"{label} 伤害{effect.amount}",
+                source_uid=effect.source_uid,
             )
             self.emit(
                 f"  执行：{target.name} 受到 {effect.amount} 点伤害"
                 f"（来源：{who}），命 {before}→{target.hp}"
             )
+            # 吸血（正文：造成伤害后回复自身等量，按本次实际伤害，扣格挡后）
+            if effect.payload.get("leech") and effect.source_uid:
+                actual = before - target.hp
+                leecher = next((c for c in self.characters
+                                if c.uid == effect.source_uid and c.alive and c.present), None)
+                if leecher is not None and actual > 0:
+                    before_hp = leecher.hp
+                    self.basic.change_hp(leecher, actual, who=who,
+                                         what=f"{label} 吸血（实际伤害 {actual}）")
+                    applied_heal = leecher.hp - before_hp
+                    self.emit(
+                        f"  吸血：{leecher.name} 回复 {actual} 点"
+                        f"（命 {before_hp}→{leecher.hp}，实际 +{applied_heal}）"
+                    )
+                    self.open_event(
+                        "heal", subject=leecher,
+                        label=f"{leecher.name} 受到回复",
+                        extra={"amount": actual, "actual": applied_heal},
+                    )
             return
         before = target.hp
         self.basic.change_hp(
@@ -723,6 +903,12 @@ class Game:
         self.emit(
             f"  执行：{target.name} 回复 {effect.amount} 点（来源：{who}），"
             f"命 {before}→{target.hp}（实际 +{applied}）"
+        )
+        # 回复事件（回复反应层挂这里；血限/法限同步不算回复，不会开这张单）
+        self.open_event(
+            "heal", subject=target,
+            label=f"{target.name} 受到回复",
+            extra={"amount": effect.amount, "actual": applied},
         )
         clawback = effect.payload.get("clawback")
         if isinstance(clawback, bool):
@@ -747,13 +933,18 @@ class Game:
         """回到非归零状态（被回复、血限被抬回），下一回再归零才是新的一次。"""
         self._zeroed.discard(char.uid)
 
-    def on_zeroed(self, char: Character, reason: str) -> None:
-        """归零那一刻：生命或血限刚变成 0（“归零时／即将归零／致死”都在此刻触发）。"""
+    def on_zeroed(self, char: Character, reason: str,
+                  killer_uid: str | None = None) -> None:
+        """归零那一刻：生命或血限刚变成 0（“归零时／即将归零／致死”都在此刻触发）。
+
+        killer_uid＝把 ta 打到归零的来源（效果记来源的 uid）；None＝自付代价/事件等。
+        """
         if self._event_depth >= EVENT_MAX_DEPTH:
             return
         if char.uid in self._zeroed:
             return                                   # 同一时刻只算一次（生命与血限一起到 0）
         self._zeroed.add(char.uid)
+        self._killer_of[char.uid] = killer_uid
         self.emit(f"  触发：{char.name} 归零（{reason}）")
         self.open_event("zero", subject=char, label=f"{char.name} 归零（{reason}）")
 
@@ -767,6 +958,117 @@ class Game:
             self.emit(f"  触发：{char.name} 到回始仍为 0，命零")
             self.open_event("hp.zero", subject=char, label=f"{char.name} 命零")
             self.open_event("leave", subject=char, label=f"{char.name} 离场")
+            self.settle_death_output(char)
+            if char in self.order:
+                self.order.remove(char)
+        if zeroed:
+            self.check_battle_end()
+
+    # ---- 生死：直接死亡 / 离场 / 产出 / 战终 ------------------------------
+    def die(self, char: Character, *, killer_uid: str | None = None,
+            reason: str = "直接死亡", cause: str | None = None) -> bool:
+        """直接死亡：当即死亡，不等下回合（对照表 #62）。
+
+        killer_uid＝致死效果的来源；None＝无击杀者（产出消散）。
+        cause＝致死成因（特殊事件致死等）；已免疫的成因杀不掉（异变累积 50 层所得）。
+        """
+        if not char.alive:
+            return True
+        if cause and cause in self.immune_causes(char):
+            self.emit(f"  免疫：{char.name} 免疫「{cause}」致死，未被杀掉")
+            return False
+        self._killer_of[char.uid] = killer_uid
+        self.basic.set_cell(char, "alive", False, who="世界", what=reason)
+        self.emit(f"  触发：{char.name} {reason}（当即死亡，不等下回合）")
+        self.open_event("hp.zero", subject=char, label=f"{char.name} {reason}")
+        self.open_event("leave", subject=char, label=f"{char.name} 离场")
+        self.settle_death_output(char)
+        if char in self.order:
+            self.order.remove(char)
+        self.check_battle_end()
+        return True
+
+    def leave_battle(self, char: Character, *, reason: str = "主动离场",
+                     cause: str | None = None) -> bool:
+        """离场：脱离战斗但没死，不产属性点（对照表 #64）。"""
+        if not char.alive:
+            raise ValueError("死亡的角色不能再离场")
+        if not char.present:
+            return True
+        if cause and cause in self.immune_causes(char):
+            self.emit(f"  免疫：{char.name} 免疫「{cause}」离场，留在场上")
+            return False
+        self.basic.set_cell(char, "present", False, who=char.name, what=reason)
+        self.emit(f"【离场】{char.name} 脱离战斗（没死、不产属性点）")
+        self.open_event("leave", subject=char, label=f"{char.name} 离场")
+        if char in self.order:
+            self.order.remove(char)
+        self.check_battle_end()
+        return True
+
+    def settle_death_output(self, char: Character) -> None:
+        """死亡产出：20% 属性点（面板折算，向上取整）归击杀者；没有击杀者则消散。"""
+        share = (self.basic.panel_cost(char) + 4) // 5        # ⌈折算值×20%⌉，整数运算
+        killer_uid = self._killer_of.get(char.uid)
+        killer = next((c for c in self.characters
+                       if c.uid == killer_uid and c.alive and c.present), None)
+        if killer is None:
+            self.emit(
+                f"  产出：{char.name} 的属性点产出 {share} 点"
+                "（面板折算，向上取整）没有击杀者，消散"
+            )
+            return
+        self.basic.add_int(killer, "points", share, who="世界",
+                           what=f"击杀产出：{char.name} 的 20% 属性点")
+        self.emit(
+            f"  产出：{char.name} 产出 {share} 点属性点"
+            f"（⌈面板折算{self.basic.panel_cost(char)}×20%⌉）归 {killer.name}"
+        )
+
+    def check_battle_end(self) -> bool:
+        """战终判定：一方在场者全部死亡或离场 → 战斗结束；双方同一刻全灭＝双输。
+
+        归零但还没死的不算（保留反扑窗口，对照表 #44）。
+        """
+        if self.battle_over:
+            return True
+        factions = {c.faction_key for c in self.characters}
+        standing: dict[str, list[Character]] = {f: [] for f in factions}
+        for c in self.characters:
+            if c.alive and c.present and c.faction_key in standing:
+                standing[c.faction_key].append(c)
+        empty = [f for f in factions if not standing[f]]
+        if not empty:
+            return False
+        self.battle_over = True
+        if len(empty) == len(factions):
+            self.battle_result = "双输"
+            self.emit("【战终】双方在场者同一刻全灭＝双输：双方的属性点都消散，谁也不拿")
+            for c in self.characters:
+                if c.get("points"):
+                    self.basic.set_cell(c, "points", 0, who="世界",
+                                        what="双输：属性点消散")
+        else:
+            winners = [f for f in factions if f not in empty]
+            self.battle_result = "胜方阵营 " + "、".join(sorted(winners))
+            self.emit(f"【战终】一方在场者全部死亡或离场——战斗结束（胜方：{self.battle_result}）")
+        self.emit("【战终】清除持续效果，法力复原")
+        self.cleanup_battle_end()
+        return True
+
+    def cleanup_battle_end(self) -> None:
+        """战终清理：清除持续效果（含持续∞；带撤销钩子的同步撤销）、法力复原、
+        玩家侧假属性点归零（正文「属性·假属性点」：战终假池归零只对玩家侧）。"""
+        for char in list(self.characters):
+            for status in list(char.statuses):
+                self.basic.remove_status(char, status, who="世界",
+                                         what="战终清除持续效果")
+            if char.mana != char.mana_limit:
+                self.basic.set_cell(char, "mana", char.mana_limit, who="世界",
+                                    what="战终法力复原")
+            if not char.monster and (char.fake_points or char.statuses):
+                self.basic.clear_fake_points(char, who="世界",
+                                             what="战终：假属性点归零（玩家侧）")
 
     # ---- 结束一段持续 --------------------------------------------------
     def end_status(self, status: Status, *, reason: str = "到期") -> None:
@@ -818,6 +1120,10 @@ class Game:
         )
         self._zeroed = set(self._zeroed_snapshot)
         self._entered = list(self._entered_snapshot)
+        self._midround = list(self._midround_snapshot)
+        self._killer_of = dict(self._killer_of_snapshot)
+        self.battle_over = False
+        self.battle_result = None
         self.turn_owner = None
         if self._round_open:
             self.order = self.compute_order(first_round=self.round_no == 1)

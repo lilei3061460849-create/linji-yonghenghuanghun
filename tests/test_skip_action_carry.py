@@ -213,7 +213,6 @@ def test_battle_boundaries_clear_carry(tmp_path):
     player.actions_carried_this_round = 2
     player.actions_carried_next_round = 3
     engine.state.enemies.clear()
-    engine.state.monster_reinforcements = []
     engine.state.delayed_monster_reentries = []
     retired = Entity("旧尸", "怪物", blood_limit=10, current_hp=0, is_alive=False)
     retired.actions_carried_this_round = 2

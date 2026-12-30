@@ -735,12 +735,5 @@ class MonsterLifeMixin:
                 total += getattr(inst, "x_value", 0) or 0
         monster.attribute_points = total * 2
         return monster.attribute_points
-    # 一阶副本集合
-    TIER1_REGIONS = {"罪孽都市", "扭曲都市", "龙心谷"}
-
-    @classmethod
-    def monster_spawn_count(cls, battle_number: int, region: str) -> int:
-        """出怪数量=战斗场数；一阶副本直接-3，最低1（实测定值，原-2通关率仅6%）"""
-        if region in cls.TIER1_REGIONS:
-            return max(1, battle_number - 3)
-        return max(1, battle_number)
+    # 任务单一（2026-12-29）：按场递增的出怪配方（monster_spawn_count）废止——
+    # 怪物在进地区时按快照人数一次性投放，战斗场次不再决定出怪数量。

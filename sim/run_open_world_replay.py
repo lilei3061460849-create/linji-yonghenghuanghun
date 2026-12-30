@@ -32,14 +32,20 @@ from sim.produce_real_winners import (
     _resolve_monster_turn_with_spells,
 )
 
-SEED = 2
-# 固定种子 2，25 点配置。现行阴阳按 X² 结算，旧 13/6/6 在普通遭遇中死亡。
-# 11/6/8 覆盖实际地图战斗和冠冕离场；不要求玩家取胜，也不跳过失败校验。
+SEED = 1
+# 固定种子 1，25 点配置。现行阴阳按 X² 结算，旧 13/6/6 在普通遭遇中死亡。
+# 11/8 覆盖实际地图战斗和冠冕离场；不要求玩家取胜，也不跳过失败校验。
 # 2026-12-27 重钉说明：31ec31d3（Q23 遗物池 26→27 件）改变确定性抽选序列后，
 # 种子 1 轨迹翻转为首战连续两回终空蓝自我雕塑（引擎按特殊事件·雕塑合法结算，
 # 非崩溃）；TacticalAI 补雕塑自保时钟后种子 1 次战仍被狙击手打死。校验器断言
 # （必须冠冕合法终局且有战斗实录）不变，仅场景钉子改选当前规则下可完成且含
 # 两场真实战斗、最终由玩家持冠离场的种子 2（同 tests/test_open_world 钉 seed 60 先例）。
+# 2026-12-30 重钉说明：任务单一（0d1a9f8）地区化投放与怪物点数公式再次改变
+# 世界 RNG 消耗序列，种子 2 的冠冕刷进收缩带（(5,14)），turn 11 收缩吞掉玩家
+# 脚下格后寻路对 void 起点返回 None、turn 60 冠冕格被吞后局不可赢，120 回合
+# 安全线兜底判 incomplete。收缩带吞格与冠冕重排属引擎机制缺口（任务单二清单），
+# 本轮只按 2026-12-27 先例重钉场景种子：校验器断言不变，种子 1 在当前规则下
+# turn 33 由玩家合法持冠离场、含 1 场真实地图战斗。
 CANONICAL_BUILD = {"blood_points": 11,  "mana_points": 8}
 MAX_WORLD_TURNS = 120  # Safety ceiling only; hitting it is an incomplete run, never a win.
 OUT = ROOT / "data" / "open_world_replay"

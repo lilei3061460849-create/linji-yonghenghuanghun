@@ -73,10 +73,12 @@ def engine(tmp_path):
 
 def test_black_card_halves_enemy_blood_limit(engine):
     """黑金名片：属性点充足时战始发动，敌方血限真实减半。"""
+    from tests.setup_support import strip_monster_relics
     engine.state.artifacts_owned.append("黑金名片")
     engine.state.attribute_points = 200
     engine.state.energy = 0
     bs, artifact_logs = start_battle(engine)
+    strip_monster_relics(engine)   # 任务单一后怪物随机遗物按 P 抽取，先隔离再断言血限
     assert bs.get("success"), bs
     assert any(l.get("action") == "黑金名片" and l.get("success") for l in artifact_logs)
     for m in engine.state.enemies:

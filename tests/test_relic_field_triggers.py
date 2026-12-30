@@ -276,6 +276,7 @@ def test_huifeng_round_start_uses_mana_gap_and_player_choice(tmp_path):
     p.mana_limit = 10
     e.state.relics.append(Relic("回锋刀", ""))
     begin_battle(e, relic_choices={})
+    strip_monster_relics(e)  # 任务单一后怪物随机遗物按 P 抽取，活血衣会回血干扰精确断言
     m = e.state.enemies[0]
     p.current_mana = 6  # 缺口 4 → 12 伤
     before = m.current_hp

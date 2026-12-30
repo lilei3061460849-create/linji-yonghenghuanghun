@@ -14,7 +14,7 @@ import sys
 
 import pytest
 
-from tests.setup_support import begin_battle, begin_round, finish_initial_daowen
+from tests.setup_support import begin_battle, begin_round, finish_initial_daowen, strip_monster_relics
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
@@ -140,7 +140,8 @@ def test_round_start_gap_damage_is_separate_from_zhesu(tmp_path):
     # 「回始缺口伤」两条独立条款的数值，靶子必须唯一且活得过 30 点总伤，
     # 否则第二只怪参战/靶子提前阵亡都会把断言变成 0 == 负数。
     e.state.enemies[:] = e.state.enemies[:1]
-    e.state.monster_reinforcements = []
+    from tests.setup_support import strip_monster_relics
+    strip_monster_relics(e)   # 任务单一后怪物随机遗物按 P 抽取，先隔离再断言精确数值
     m = e.state.enemies[0]
     m.blood_limit = max(m.blood_limit, 200)
     m.current_hp = m.blood_limit
@@ -156,9 +157,10 @@ def test_round_start_gap_damage_is_separate_from_zhesu(tmp_path):
 
 def test_round_start_huifeng_fizzles_when_no_enemy_alive(tmp_path):
     """边界（2026-10-14 修 bone_angel/wushen 红）：回锋刀回始缺口伤>0，但场上
-    无存活敌人（如增援未到）→ 不发 demand、直接哑火，不得整单报错。
+    无存活敌人（如【封印】暂离未回场）→ 不发 demand、直接哑火，不得整单报错。
 
     引擎此前要求不可能的提交（可选[]），整局 sim 被误标 invalid。
+    任务单一（2026-12-29）后增援队列已废除；"战斗未结束"的等价前置改用封印暂离队列。
     """
     e = _engine(tmp_path, "hf_empty")
     e.state.relics.append(Relic("回锋刀", ""))
@@ -170,7 +172,11 @@ def test_round_start_huifeng_fizzles_when_no_enemy_alive(tmp_path):
     m = e.state.enemies[0]
     m.is_alive = False
     m.current_hp = 0
-    e.state.monster_reinforcements = [{"name": "增援怪", "arrive_round": 99}]  # 增援未到：战斗未结束
+    monster = Entity(name="暂离怪", entity_type="怪物", blood_limit=10, current_hp=10,
+                     mana_limit=0, current_mana=0)
+    e.state.delayed_monster_reentries.append(
+        {"monster": monster, "return_round": 99, "delay_rounds": 5,
+         "home": "enemies", "index": 0})   # 封印暂离未回场：战斗未结束
     r = begin_round(e, relic_choices={})
     assert r["success"], r.get("error")
 
@@ -183,6 +189,18 @@ def test_lamp_grants_at_round_increase_and_keeps_it(tmp_path):
     e.state.relics.append(Relic("守夜灯", ""))
     begin_battle(e)
     p = e.state.player
+    # 返工单 #181-5：罪孽都市怪物补充池新增【波及】等分摊支付型道纹（标记
+    # 玩家后按规则分摊灯授予的法力），且怪物打中人会触发【饥荒的偏爱】削法限。
+    # 本测试只关心灯的授予与保留——按仓库口径 strip_monster_relics、摘掉
+    # 分摊型道纹，并把偏爱列表一并摘掉（饥荒的偏爱按 preferences 列表结算，
+    # 只清遗物拦不住）。
+    strip_monster_relics(e)
+    share_daowen = {"波及", "豪夺", "典当", "点金", "交易"}
+    for enemy in e.state.enemies:
+        enemy.preferences = []
+        for name in list(enemy.dao_wen):
+            if name in share_daowen:
+                del enemy.dao_wen[name]
     # 满池时授予会被上限全额吃掉，先花干净再看自然回合的[回增]授予。
     p.current_mana = 0
     begin_round(e)

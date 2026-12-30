@@ -69,6 +69,10 @@ def test_ai_shields_when_facing_lethal_damage(tmp_path):
     e = _engine(tmp_path)
     p = e.state.player
     p.current_hp = 8  # 制造致死威胁
+    # 任务单一后怪物面板由点数公式掷出：给敌人补足法力，锁定"威胁存在"这个前提。
+    for monster in e.state.enemies:
+        monster.mana_limit = max(monster.mana_limit, 10)
+        monster.current_mana = monster.mana_limit
     ai = TacticalAI(e)
     r = ai.try_survive()
     assert r is not None, "面临致死威胁却没有采取保命行动"

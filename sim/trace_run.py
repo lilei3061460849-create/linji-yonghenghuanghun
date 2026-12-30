@@ -129,8 +129,10 @@ def run_one(seed):
     relics = ["守夜灯"]  # 开局发现遗物·守夜灯（钱袋已删除；其效果一度并入第一杯，2026-09-23 重做时废止）
     log.append("【开局】分配25点→10血/7速/8法(60血/14法/8速，出手3)；获20属性点；发现遗物·守夜灯；")
     log.append("        自动获得初始道纹·杀伐；自选残韵·反转；进入一阶副本·罪孽都市。\n")
+    # 任务单一（2026-12-29）：出怪数量=进地区快照人数（这里单人推演 N=1），
+    # 不再随战斗场次增长；每场从地区池抽1只（重复场次允许重复抽取）。
     for n in range(1, 8):
-        count = CombatEngine.monster_spawn_count(n, REGION)
+        count = 1
         defs = [rng.choice(POOL) for _ in range(count)]
         log.append(f"━━━━━━ 第{n}场（出怪{count}）━━━━━━")
         # 局外3精力

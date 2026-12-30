@@ -392,7 +392,6 @@ def test_redemption_finish_pays_exactly_the_kill_reward():
         _give(monster, name)
     monster.battle_start_blood_limit = 126
     engine.state.enemies[:] = [monster]
-    engine.state.monster_reinforcements = []
     monster.current_hp = 12
     assert engine.combat.check_redemption(monster) is not None
 
@@ -419,7 +418,6 @@ def test_redemption_finish_is_not_double_counted_when_accepted():
     _give(monster, "坏死")
     monster.battle_start_blood_limit = 126
     engine.state.enemies[:] = [monster]
-    engine.state.monster_reinforcements = []
     monster.current_hp = 12
     assert engine.combat.check_redemption(monster) is not None
     assert engine.execute_action("resolve_redemption", {"option": 1, "name": "壳奴"})["success"]

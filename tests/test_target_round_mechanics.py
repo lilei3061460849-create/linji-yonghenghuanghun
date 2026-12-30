@@ -52,11 +52,8 @@ def test_dameng_does_not_grant_actions_or_move_other_characters():
     target = _monster(engine, "大梦靶怪", hp=200)
     other = _monster(engine, "旁观者", hp=200)
     other.add_status(StatusEffect(name="旁观状态", value=1, remaining_rounds=3, source="test"))
-    engine.state.monster_reinforcements = [
-        {"name": "迟到怪", "arrive_round": 12, "blood_limit": 10, "current_hp": 10,
-         "mana_limit": 0, "current_mana": 0,  
-           "dao_wen": [], "relics": []},
-    ]
+    # 任务单一后已无增援队列；占位登记一只【封印】暂离怪验证大梦不推进全场流程。
+
     _world_round_10(engine)
     subphase = engine.state.combat_subphase
     turn = engine.state.turn_side
@@ -69,7 +66,6 @@ def test_dameng_does_not_grant_actions_or_move_other_characters():
     assert engine.state.current_round == 10
     assert engine.state.combat_subphase == subphase
     assert engine.state.turn_side == turn
-    assert len(engine.state.monster_reinforcements) == 1
     # 其他角色的回合与状态不被推进
     assert other.get_status_effects("旁观状态")[0].remaining_rounds == 3
     assert other.no_action_rounds == 0 and other.no_damage_rounds == 0

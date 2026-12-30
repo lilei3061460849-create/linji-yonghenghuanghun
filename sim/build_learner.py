@@ -721,7 +721,9 @@ def _death_trace_payload(e, cleared: int, snaps: list) -> dict:
     hp_start = last.get("hp", 0)
     hp_pct = last.get("hp_pct", 0 if not (p and p.blood_limit) else hp_start / p.blood_limit)
     enemies = last.get("enemies", [])
-    enemy_top_speed = max((x["speed"] for x in enemies), default=0)
+    # 速度属性已从快照/引擎移除（2026-12 属性只剩血/法），旧快照带 speed、
+    # 新快照不带——统一按缺省 0 读取，让速度旗标在无速度时代退化为不过敏。
+    enemy_top_speed = max((x.get("speed", 0) for x in enemies), default=0)
     p_speed = last.get("speed", 0)
     mana_end = p.current_mana if p else 0
     unused = [c.name for c in e.state.consumables if c.current_uses > 0]
@@ -1210,7 +1212,7 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
         for _ in range(40):
             if not e.state.player or not e.state.player.is_alive:
                 break
-            if (not [x for x in e.state.enemies if x.is_alive] and not getattr(e.state, "monster_reinforcements", None)
+            if (not [x for x in e.state.enemies if x.is_alive]
                 and not getattr(e.state, "delayed_monster_reentries", None)):  # 增援/封印延迟回场未到不算清场
                 break
             rs, _rs_logs = start_round_with_artifacts(e)
@@ -1251,7 +1253,7 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
                     record("engine_error", "combat", f"{type(ex).__name__}: {ex}")
                     return {"cleared": cleared, "won": False, "invalid": True,
                             "reason": f"combat: {ex}"}
-                if (not [x for x in e.state.enemies if x.is_alive] and not getattr(e.state, "monster_reinforcements", None)
+                if (not [x for x in e.state.enemies if x.is_alive]
                     and not getattr(e.state, "delayed_monster_reentries", None)):  # 增援/封印延迟回场未到不算清场
                     _battle_over = True
                     break
@@ -1262,13 +1264,13 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
                     break
                 # [朋友]/[员工]自主出手（无语言命令时，规则正文：微光者会根据情况对敌方出手）
                 e.execute_action("resolve_ally_phases", {})
-                if (not [x for x in e.state.enemies if x.is_alive] and not getattr(e.state, "monster_reinforcements", None)
+                if (not [x for x in e.state.enemies if x.is_alive]
                     and not getattr(e.state, "delayed_monster_reentries", None)):  # 增援/封印延迟回场未到不算清场
                     _battle_over = True
                     break
                 # 困境驱动（DM裁定2026-08-23③）：强制困境怪进化/逃跑二选一
                 _drive_plight_monsters(e, telemetry)
-                if (not [x for x in e.state.enemies if x.is_alive] and not getattr(e.state, "monster_reinforcements", None)
+                if (not [x for x in e.state.enemies if x.is_alive]
                     and not getattr(e.state, "delayed_monster_reentries", None)):  # 增援/封印延迟回场未到不算清场
                     _battle_over = True
                     break   # 困境怪全逃跑=清场（不视为击杀）

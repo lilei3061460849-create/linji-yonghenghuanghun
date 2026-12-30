@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""副本草案面板合规审计（只读）。
+"""副本怪物池模板审计（只读）。
 
-怪物设计只约束**属性点数**与**道纹数量**，道纹 X 值自由自定义。
-旧的「道纹总值」配额已废止——它本是"怪物发动道纹不支付法力"的补丁；怪物改为支付法力后，
-真正的约束是[法限]构成每回合法力预算，总值限制既多余又会与预算打架。
-二阶草案：乱葬岗/沉沦海 属性点100，道纹5条。
-永夜庭：固定场次属性点=60×N（血族机制），特殊豁免面板审计。
-
-面板成本 = ⌈血限/6⌉ + 2×法限；已删除速度/速限及独立攻击字段不计价。
-旧草案面板可能保留第三个速限数值，解析时忽略。
+任务单一（2026-12-29）后，文档面板不再是"预算合规"对象：
+* 实战怪物面板/道纹数/偏爱/遗物由**进地区快照的点数公式**决定，
+  唯一事实源＝`engine/monster_points.py`（P=⌈2×Σ÷人数⌉；⌈血限/6⌉+2×法限=P）。
+* 文档里的血限/法限/道纹只是**种族模板**：本审计只复核模板可解析、
+  道纹条目可读；打印模板成本仅作参照，不再有"≤100/道纹≤5"判定。
+乱葬岗（已实装二阶地区）与沉沦海（草案）都走同一模板审计；
+永夜庭为血族特殊机制地区，仍豁免。
 用法: python sim/audits/audit_dungeons.py
 """
 
@@ -28,14 +27,12 @@ for _p in (_ROOT, _os.path.join(_ROOT, "sim"), _os.path.join(_ROOT, "tests")):
 import re
 import sys
 
-from sim.monster_budget import panel_cost
+from engine.monster_points import panel_cost
 
-TARGETS = {
-    "乱葬岗": {"budget": 100, "dw_count": 5},
-    "沉沦海": {"budget": 100, "dw_count": 5},
-    "永夜庭": None,  # 特殊属性点机制，豁免
-}
-# 非普通池怪：事件boss/员工面板等，豁免面板与道纹配额审计
+# 模板审计对象；永夜庭（特殊属性点机制）豁免。
+TARGETS = ("乱葬岗", "沉沦海")
+EXEMPT_TARGETS = {"永夜庭"}
+# 非普通池怪：事件boss/员工面板等，不走地区池公式
 SPECIAL_MONSTERS = {"疫巢", "潜水员"}
 
 
@@ -63,32 +60,29 @@ def parse_monsters(path: str) -> list[dict]:
 
 def audit():
     total_viol = 0
-    for fname, spec in TARGETS.items():
+    for fname in TARGETS:
         path = f"副本/{fname}.md"
         monsters = parse_monsters(path)
-        print(f"=== {fname}（{len(monsters)}只） ===")
-        if spec is None:
-            print("  特殊属性点机制（60×场次），豁免面板审计\n")
-            continue
+        print(f"=== {fname}（{len(monsters)}只模板） ===")
         viol = 0
         for m in monsters:
             if m["name"] in SPECIAL_MONSTERS:
-                print(f"  {m['name']:<8} （特殊面板，豁免审计）")
+                print(f"  {m['name']:<8} （特殊面板，豁免模板审计）")
                 continue
             cost = panel_cost(m["hp"], m["mana_limit"])
             issues = []
-            if cost > spec["budget"]:
-                issues.append(f"面板成本{cost}>{spec['budget']}")
-            if len(m["dw"]) != spec["dw_count"]:
-                issues.append(f"道纹数{len(m['dw'])}≠{spec['dw_count']}")
+            if not m["dw"]:
+                issues.append("模板道纹为空")
             status = "合规" if not issues else "❌" + "；".join(issues)
             if issues:
                 viol += 1
             # X 为 None 表示面板未写死、发动时自选，打印时只显示道纹名
             dw_s = "+".join(f"{k}{'' if v is None else v}" for k, v in m["dw"].items())
-            print(f"  {m['name']:<8} {m['hp']}/{m['mana_limit']:<5} {dw_s:<35} 成本{cost:<4} {status}")
+            print(f"  {m['name']:<8} {m['hp']}/{m['mana_limit']:<5} {dw_s:<35} 模板成本{cost:<4} {status}")
         print(f"  违规 {viol}/{len(monsters)}\n")
         total_viol += viol
+    for fname in sorted(EXEMPT_TARGETS):
+        print(f"=== {fname}：特殊属性点机制（60×场次），豁免模板审计 ===")
     print(f"总违规: {total_viol}")
     return total_viol
 

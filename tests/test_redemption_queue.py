@@ -878,6 +878,8 @@ def test_round_start_mutation_isolates_pending_target_and_continues_others():
         m.hp_lost_this_round = 7
         m.blood_oath_used_this_round = True
     e.state.enemies[:] = [a, b, c]
+    # 隔离玩家侧回始被动遗物（如灾厄轮盘会随机扣血，污染 hp_lost 精确断言）。
+    e.state.relics.clear()
     e.combat.round_start()
     assert a.departure_reason == "救赎" and e.combat.is_redemption_pending(b)
     assert a.mutation_count == b.mutation_count == c.mutation_count == 41

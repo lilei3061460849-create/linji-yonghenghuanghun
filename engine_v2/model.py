@@ -122,6 +122,8 @@ class Status:
     # 这条状态挂的监听器（数据里写的 listen），以及到期时要跑的动作。
     listeners: tuple[dict[str, Any], ...] = ()
     on_expire: tuple[dict[str, Any], ...] = ()
+    # 层数跨过 payload.threshold 的倍数时要跑的动作（如异变每累积50层）
+    on_threshold: tuple[dict[str, Any], ...] = ()
     # 最近一次因“行动完毕”递减的回合号；进账本，倒回会一起还原。
     last_tick_round: int | None = None
 
@@ -168,7 +170,10 @@ class Character:
         hp: int,
         mana: int,
         cooldown: int = 0,
-        points: int = 0,
+        points: int = 25,
+        fake_points: int = 0,
+        present: bool = True,
+        monster: bool = False,
     ) -> None:
         object.__setattr__(self, "uid", uid)
         object.__setattr__(self, "name", name)
@@ -184,6 +189,9 @@ class Character:
                 "mana": Cell("mana", mana),
                 "cooldown": Cell("cooldown", cooldown),
                 "points": Cell("points", points),
+                "fake_points": Cell("fake_points", fake_points),
+                "present": Cell("present", present),
+                "monster": Cell("monster", monster),
                 "actions": Cell("actions", 0),
                 "alive": Cell("alive", True),
             },
@@ -234,6 +242,20 @@ class Character:
     @property
     def points(self) -> int:
         return self.cells["points"].get()
+
+    @property
+    def fake_points(self) -> int:
+        return self.cells["fake_points"].get()
+
+    @property
+    def present(self) -> bool:
+        """在场：死亡或离场后为 False（离场＝脱离战斗但没死）。"""
+        return bool(self.cells["present"].get())
+
+    @property
+    def monster(self) -> bool:
+        """战终假池归零只对非本标记角色（正文「属性·假属性点」：玩家侧归零、另一侧不归零）。"""
+        return bool(self.cells["monster"].get())
 
     @property
     def actions(self) -> int:

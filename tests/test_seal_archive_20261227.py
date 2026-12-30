@@ -4,8 +4,9 @@
   （source 标签区分），AI 封存写入同一份立即可见，演武场列表显示全部；
 * E2 母板只读调用：stage_sealed_opponent 深拷贝造复制体、永不消耗/回写，
   同一母板可调用 N 次、可按 archive_id 指定任意一张；
-* E4 进度解耦：阶级/无尽进度在兄弟 progression.json 里记死，
-  删光母板不回退；
+* E4 进度解耦：删光母板不影响档案里的其余条目；任务单一（2026-12-29）
+  废除按阶推进后，兄弟 progression.json 不再承载阶级，旧文件在下一次
+  落盘时清理（无尽模式仍保留 endless 字段）。
 * E5 快照还原：队伍 + 终音法器按引擎现有规则还原生效（sim staging 与 lab B 侧）。
 """
 import json
@@ -18,14 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
 from engine.models import Entity
-from engine.monsters import set_progression_enabled
 from tests.setup_support import finish_initial_daowen
-
-
-@pytest.fixture(autouse=True)
-def _progression_off_after():
-    yield
-    set_progression_enabled(False)
 
 
 def _engine(tmp_path, archive_name="character_archive.json"):
@@ -186,26 +180,25 @@ def test_manual_cards_and_seals_share_one_archive_file(tmp_path, monkeypatch):
 # ---------------------------------------------------------------- E4 进度解耦
 
 
-def test_delete_all_motherboards_keeps_progression(tmp_path):
-    """删光母板（档案文件可删除）后，兄弟进度文件里的阶级不回退。"""
-    set_progression_enabled(True)
+def test_delete_all_motherboards_empties_archive_and_clears_legacy_progression(tmp_path):
+    """删光母板（档案文件可删除）；非无尽状态下旧 progression.json 在落盘时清理。"""
     e, archive = _engine(tmp_path)
-    e.state.unlocked_tier = 3
-    e._save_progression(slots={1: [_make_snapshot(tmp_path / "seed", "母板庚")]})
-    assert (tmp_path / "progression.json").exists()
+    e._save_seal_slots({1: [_make_snapshot(tmp_path / "seed", "母板庚")]})
+    assert any(x.get("source") == "seal" for x in e.list_archive_entries())
+    # 预置一份旧阶级进度文件（任务单一前遗留）
+    (tmp_path / "progression.json").write_text(
+        json.dumps({"progression": {"unlocked_tier": 3, "endless_mode": False,
+                                    "endless_cycle": 0}}, ensure_ascii=False),
+        encoding="utf-8")
 
     e._save_seal_slots({})
     assert _seal_ids(e) == []
-    prog = json.loads((tmp_path / "progression.json").read_text(encoding="utf-8"))
-    assert prog["progression"]["unlocked_tier"] == 3
-
-    e2, _ = _engine(tmp_path)
-    assert e2.state.unlocked_tier == 3, "删母板后新实例仍读到已解锁阶级"
+    # unlocked_tier 不再承载任何门禁；非无尽 payload 为空 → 兄弟文件被清理。
+    assert not (tmp_path / "progression.json").exists()
 
 
 def test_legacy_candidates_file_loads_and_migrates_on_write(tmp_path):
     """旧封存文件 {"candidates":…, "progression":…} 读入兼容，写回迁移为统一格式。"""
-    set_progression_enabled(True)
     e, archive = _engine(tmp_path)
     snap = _make_snapshot(tmp_path / "seed", "母板辛")
     archive.write_text(json.dumps({
@@ -214,7 +207,7 @@ def test_legacy_candidates_file_loads_and_migrates_on_write(tmp_path):
     }, ensure_ascii=False), encoding="utf-8")
 
     e2, _ = _engine(tmp_path)
-    assert e2.state.unlocked_tier == 2, "旧文件内联 progression 回落读取"
+    assert e2.state.unlocked_tier == 2, "旧文件内联 progression 回落读取（仅兼容，不再作门禁）"
     assert e2._load_seal_slots()[2][0]["player"]["name"] == "母板辛"
 
     e2._save_seal_slots(e2._load_seal_slots())
@@ -222,8 +215,8 @@ def test_legacy_candidates_file_loads_and_migrates_on_write(tmp_path):
     seals = [x for x in payload["archives"] if x["source"] == "seal"]
     assert len(seals) == 1 and seals[0]["tier"] == 2 and seals[0]["id"]
     assert "candidates" not in payload and "progression" not in payload
-    prog = json.loads((tmp_path / "progression.json").read_text(encoding="utf-8"))
-    assert prog["progression"]["unlocked_tier"] == 2
+    # 非无尽状态下落盘不再写 progression 兄弟文件
+    assert not (tmp_path / "progression.json").exists()
 
 
 # ---------------------------------------------------------------- 演武场 lab
