@@ -131,8 +131,9 @@ def test_bad_payloads_are_rejected_with_readable_errors(payload, message):
     "speed_points", "speed_limit", "current_speed", "attack_count", "attack_power",
 ])
 def test_character_cards_reject_retired_combat_fields(field):
-    with pytest.raises(ValueError, match="已退役"):
-        lab.normalize_sheet({"name": "旧字段卡", field: 0})
+    """2026-12-30 任务清单 A：读旧卡忽略已退役字段，不再报错。"""
+    sheet = lab.normalize_sheet({"name": "旧字段卡", field: 0})
+    assert field not in sheet
 
 
 def test_random_limits_reject_retired_speed_axis():

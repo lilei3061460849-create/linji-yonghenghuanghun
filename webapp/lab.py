@@ -384,9 +384,10 @@ def normalize_sheet(payload: dict[str, Any]) -> dict[str, Any]:
     """把请求体/旧存档规范成一张角色卡配方（只校验，不碰引擎）。"""
     if not isinstance(payload, dict):
         raise ValueError("角色卡必须是对象")
-    retired = sorted(RETIRED_SHEET_FIELDS.intersection(payload))
-    if retired:
-        raise ValueError(f"角色卡不接受已退役字段：{', '.join(retired)}")
+    # 旧卡可能还带 speed_points/speed_limit/attack_count 等已退役字段：
+    # 读卡一律忽略（2026-12-30 任务清单 A），不报错、不进配方。
+    payload = {k: v for k, v in payload.items()
+               if k not in RETIRED_SHEET_FIELDS}
     name = str(payload.get("name") or "轮回者").strip()[:12] or "轮回者"
     # 角色卡自选阵营（轮回者/怪物）。选了什么阵营，开战就按
     # 那个阵营的逻辑运行——摆位与规则分支都跟阵营走，不按 A/B 槽位硬编码。
