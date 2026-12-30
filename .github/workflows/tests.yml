@@ -92,7 +92,7 @@ jobs:
       matrix:
         # 3.12 是主版本；3.11 是 pyproject.toml 声明的最低支持版本（最低版本检查）。
         # 只要 pyproject 的 requires-python 上调，这里的最低版本也必须同步上调。
-        python-version: ["3.12", "3.11"]
+        python-version: &supported-python ["3.12", "3.11"]
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -111,3 +111,25 @@ jobs:
         # 全量约 2~3 分钟。历史上这里只跑 14 个文件，导致"CI 绿但仓库红"，
         # 已改为默认全量；不再需要 workflow_dispatch 的 full_suite 开关。
         run: python -m pytest -q
+
+  three-regions-endless:
+    name: Three-region endless probe (${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: *supported-python
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Run the pinned three-region endless probe
+        env:
+          PYTHONHASHSEED: "0"
+        run: python -u sim/probes/probe_three_regions_endless.py --seed 147
