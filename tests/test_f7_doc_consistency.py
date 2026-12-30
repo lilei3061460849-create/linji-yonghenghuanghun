@@ -41,7 +41,7 @@ def test_normal_auto_trigger_list_matches_rules_text():
     assert "迷失（非怪物角色【异变】达到" in book
     # 2026-12-28 定版：怪物异变叠满改为随机免疫特殊事件，不再是崩溃直接死亡
     assert "怪物每累积【异变】50层，随机免疫一种特殊事件" in book
-    assert "救赎（怪物当前生命≤⌈其[血限]×20%⌉" in book
+    assert "救赎（怪物的当前生命＞0且≤⌈其[血限]×20%⌉，异变＜自身迷失阈值时触发）" in book
     assert "### 特殊事件" in rules and "《死者之书.md》" in rules.split("### 特殊事件", 1)[1]
 
 def test_boundary_no_zengsheng_in_active_code():
