@@ -58,7 +58,9 @@ _TRIGGERS_ANNOUNCED = False
 
 def install_triggers(game: Game) -> None:
     global _TRIGGERS_ANNOUNCED
-    for entry in load_triggers():
+    for entry in load_triggers() + load_trials():
+        if entry["key"] in game.registry.abilities:
+            continue                                  # 已装过（验收六装过试验能力）
         spec = game.registry.install_ability(entry)
         if not _TRIGGERS_ANNOUNCED:
             print("已装数据：", spec.describe())
@@ -325,8 +327,6 @@ def demo_combo(game: Game) -> None:
 def demo_reflect(game: Game) -> Game:
     section("验收九（第二轮·效果记来源）：双方都有反伤，A 打 B 4 点")
     install_triggers(game)
-    for entry in load_trials():
-        game.registry.install_ability(entry)
     a1, b2 = game.find("阿甲"), game.find("伯二")
     for char in (a1, b2):
         game.basic.grant_ability(char, "trial_thorns", "acquired", who="世界", what="试验能力")
@@ -417,8 +417,6 @@ def demo_trigger_split_and_block() -> None:
     game = build()
     install_triggers(game)
     a1, b1 = game.find("阿甲"), game.find("伯一")
-    for entry in load_trials():
-        game.registry.install_ability(entry)
     game.basic.grant_ability(a1, "trial_expire_burn", "acquired", who="世界", what="试验能力")
     game.basic.grant_ability(b1, "trial_block", "acquired", who="世界", what="试验能力")
     game.begin_round()
@@ -911,6 +909,194 @@ def demo_mutual_draw(game: Game) -> Game:
     assert all(v == 0 for v in pools)
     return game
 
+
+def demo_block_and_pierce(game: Game) -> Game:
+    section("验收三十三（任务清单B批4）：格挡X（持续2，每批各自计时）与穿透无视格挡")
+    install_triggers(game)
+    a1, b1 = game.find("阿甲"), game.find("伯一")
+    for key in ("trial_block2", "trial_pierce"):
+        game.basic.grant_ability(a1, key, "acquired", who="世界", what="试验能力")
+    game.basic.grant_ability(b1, "trial_block2", "acquired", who="世界", what="试验能力")
+    game.begin_round()
+    act(game, b1, "trial_block2", 3, [b1])          # 伯一 壁垒3（持续2）
+    act(game, a1, "dmg_square", 2, [b1])            # X²=4 点：挡 3、漏 1
+    print(f"\n→ 壁垒3 挡住 4 点伤害里的 3：伯一 命 {b1.hp}（35→34）")
+    assert b1.hp == 34
+    barrier = next(s for s in b1.statuses if s.kind == "壁垒")
+    print(f"   壁垒 吸收值 {barrier.values['block']}→0、持续 {barrier.remains}")
+    assert barrier.values["block"] == 0
+    for char in game.order:                          # 各自行动完毕（一回合只减一次）
+        game.open_turn(char)
+        game.close_turn(char)
+    barrier = next(s for s in b1.statuses if s.kind == "壁垒")
+    print(f"   回终：壁垒持续 2→{barrier.remains}（每批各自计时）")
+    assert barrier.remains == 1
+    game.end_round()
+    game.begin_round()                               # 第2回合
+    act(game, b1, "trial_block2", 2, [b1])           # 新壁垒（吸收值2、持续2）
+    for char in game.order:
+        game.open_turn(char)
+        game.close_turn(char)
+    print(f"   第2回合回终：旧壁垒 1→0 已清，剩 "
+          f"{len([s for s in b1.statuses if s.kind == '壁垒'])} 条（新条持续 2→1）")
+    assert len([s for s in b1.statuses if s.kind == "壁垒"]) == 1
+    # 穿透：无视格挡，不消耗吸收值
+    act(game, a1, "trial_pierce", 4, [b1])
+    barrier = next(s for s in b1.statuses if s.kind == "壁垒")
+    print(f"   突矛4（穿透）：壁垒吸收值仍 {barrier.values['block']}、伯一 命 {b1.hp}（34→30，一点没被挡）")
+    assert b1.hp == 30 and barrier.values["block"] == 2
+    # 持续到 0 清除
+    game.end_round()
+    game.begin_round()                               # 第3回合
+    for char in game.order:
+        game.open_turn(char)
+        game.close_turn(char)
+    print(f"   第3回合回终：壁垒持续 1→0 清除，还在吗？"
+          f"{bool([s for s in b1.statuses if s.kind == '壁垒'])}")
+    assert not [s for s in b1.statuses if s.kind == "壁垒"]
+    return game
+
+
+def demo_will_and_leech(game: Game) -> Game:
+    section("验收三十四（任务清单B批4）：每层抵一次任意大小伤害（0 伤害也消耗）与吸血（按实际伤害）")
+    install_triggers(game)
+    a1, b1 = game.find("阿甲"), game.find("伯一")
+    for key in ("trial_zero_hit", "trial_leech"):
+        game.basic.grant_ability(a1, key, "acquired", who="世界", what="试验能力")
+    game.basic.grant_ability(b1, "trial_will", "acquired", who="世界", what="试验能力")
+    game.begin_round()
+    act(game, b1, "trial_will", 2, [b1])            # 伯一 化劲 2 层
+    status = next(s for s in b1.statuses if s.kind == "化劲")
+    act(game, a1, "trial_zero_hit", 1, [b1])        # 0 点伤害效果：也消耗 1 层
+    print(f"\n→ 拂尘（0 点伤害）：化劲层数 {status.values['layers']}→1（0 伤害也消耗一层）")
+    assert status.values["layers"] == 1
+    act(game, a1, "dmg_square", 3, [b1])            # X²=9 点伤害：1 层全抵
+    status = next(s for s in b1.statuses if s.kind == "化劲")
+    print(f"   9 点伤害：1 层抵掉整段 9，伯一 命 {b1.hp}（35→35）、层数→{status.values['layers']}")
+    assert b1.hp == 35 and status.values["layers"] == 0
+    # 吸血：按扣格挡后的实际伤害（阿甲先掉血腾出回复空间）
+    game.basic.change_hp(a1, -6, who="世界", what="演示先掉血")
+    act(game, a1, "trial_leech", 5, [b1])
+    print(f"   汲取5：伯一 35→{b1.hp}，阿甲 34→{a1.hp}（吸血按实际 5）")
+    assert b1.hp == 30 and a1.hp == 39
+    return game
+
+
+def demo_surge_and_override(game: Game) -> Game:
+    section("验收三十五（任务清单B批4）：超出上限型（到期丢弃超出）与覆盖（后生效覆盖先生效）")
+    install_triggers(game)
+    a1 = game.find("阿甲")
+    for key in ("trial_surge", "trial_hunger"):
+        game.basic.grant_ability(a1, key, "acquired", who="世界", what="试验能力")
+    game.begin_round()
+    act(game, a1, "trial_surge", 2, [a1])           # 血限 +12：40→52，命同步 52
+    game.basic.change_hp(a1, -7, who="世界", what="演示掉血")   # 45
+    surge = next(s for s in a1.statuses if s.kind == "涨潮")
+    print(f"\n→ 涨潮：血限 40→{a1.blood_limit}、命 {a1.hp}（已超出原上限 40）")
+    assert (a1.blood_limit, a1.hp) == (52, 45)
+    # 覆盖：饥馑落在涨潮之后 → 涨潮暂停
+    act(game, a1, "trial_hunger", 1, [a1])
+    surge = next(s for s in a1.statuses if s.kind == "涨潮")
+    hunger = next(s for s in a1.statuses if s.kind == "饥馑")
+    print(f"→ 饥馑后到：涨潮 暂停={surge.suspended}（后生效覆盖先生效，不看X与∞）")
+    assert surge.suspended and not hunger.suspended
+    # 再涨潮：饥馑反被覆盖
+    act(game, a1, "trial_surge", 1, [a1])
+    surges = [s for s in a1.statuses if s.kind == "涨潮"]
+    hunger = next(s for s in a1.statuses if s.kind == "饥馑")
+    print(f"→ 再涨潮：饥馑 暂停={hunger.suspended}（覆盖关系按生效先后翻转）")
+    assert hunger.suspended and any(not s.suspended for s in surges)
+    # 到期：丢弃超出部分（不适用全额扣回）
+    game.open_turn(a1)
+    game.close_turn(a1)                             # 两条涨潮 2→1（一回合只减一次）
+    game.end_round()
+    game.begin_round()
+    game.open_turn(a1)
+    game.close_turn(a1)                             # 1→0 → 到期
+    print(f"→ 涨潮到期：血限 {a1.blood_limit}、命 {a1.hp}（45→40，只丢超出部分；"
+          f"全额扣回会是 {45 - 18}）")
+    assert (a1.blood_limit, a1.hp) == (40, 40)
+    assert not [s for s in a1.statuses if s.kind == "涨潮"]
+    return game
+
+
+def demo_layers_threshold(game: Game) -> Game:
+    section("验收三十六（任务清单B批4）：同名层数相加＋跨过50层阈值（非玩家侧每50层免疫一种）")
+    install_triggers(game)
+    b1 = game.find("伯一")
+    game.basic.set_cell(b1, "monster", True, who="世界", what="演示：按非玩家侧处理")
+    game.basic.grant_ability(b1, "trial_mutate", "acquired", who="世界", what="试验能力")
+    game.basic.grant_ability(game.find("阿甲"), "trial_extend", "acquired",
+                             who="世界", what="试验能力")
+    game.begin_round()
+    act(game, b1, "trial_mutate", 30, [b1])
+    act(game, b1, "trial_mutate", 15, [b1])         # 同名相加：30+15=45，未过阈
+    status = next(s for s in b1.statuses if s.kind == "畸变")
+    print(f"\n→ 畸变 30+15=45 层（同名层数相加），免疫印记 {len([s for s in b1.statuses if s.kind == '免疫印记'])} 条")
+    assert status.values["layers"] == 45
+    act(game, b1, "trial_mutate", 10, [b1])         # 45+10=55：跨过 50 → 免疫印记
+    status = next(s for s in b1.statuses if s.kind == "畸变")
+    marks = [s for s in b1.statuses if s.kind == "免疫印记"]
+    print(f"→ +10 → 55 层：跨过 50 阈值 → 免疫印记 {len(marks)} 条（每累积 50 层一种）")
+    assert status.values["layers"] == 55 and len(marks) == 1
+    a1 = game.find("阿甲")
+    game.die(b1, cause="癌变", reason="试验：特殊事件致死")
+    print(f"→ 试杀（成因=癌变）：{b1.name} alive={b1.alive}（免疫，未被杀掉）")
+    assert b1.alive
+    game.die(b1, cause="凡庸", reason="试验：特殊事件致死")
+    print(f"→ 试杀（成因=凡庸）：alive={b1.alive}（未免疫的那种，杀掉了）")
+    assert not b1.alive
+    # 回合数+X：只加有限持续
+    game = build()
+    install_triggers(game)
+    a1, b1 = game.find("阿甲"), game.find("伯一")
+    for key in ("trial_block2", "trial_extend"):
+        game.basic.grant_ability(a1, key, "acquired", who="世界", what="试验能力")
+    game.basic.grant_ability(b1, "trial_block2", "acquired", who="世界", what="试验能力")
+    game.begin_round()
+    act(game, b1, "trial_block2", 1, [b1])
+    barrier = next(s for s in b1.statuses if s.kind == "壁垒")
+    act(game, a1, "trial_extend", 3, [b1])
+    print(f"\n→ 续时3：壁垒持续 {barrier.remains - 3}→{barrier.remains}")
+    assert barrier.remains == 5                      # 2 + 3
+    return game
+
+
+def demo_aura_and_heal_react(game: Game) -> Game:
+    section("验收三十七（任务清单B批4）：常驻效果层进场生效 + 回复反应层（血限同步不算回复）")
+    game = build()
+    install_triggers(game)
+    a1, b1 = game.find("阿甲"), game.find("伯一")
+    for key in ("trial_aura", "trial_heal_react"):
+        game.basic.grant_ability(a1, key, "acquired", who="世界", what="试验能力")
+    # 常驻效果：进场前挂在伯一身上；回始进场事件按先手顺序生效
+    game.basic.add_status(b1, kind="威压", source_key=None, remains=2, payload={},
+                          who="世界", what="进场前挂常驻效果",
+                          listeners=({
+                              "on": "enter", "when": {"subject_is_owner": True},
+                              "do": [{"action": "add_effect", "kind": "heal",
+                                      "target": "listener_owner", "amount": 2}],
+                          },))
+    game.basic.change_hp(b1, -5, who="世界", what="演示先掉血")
+    hp_before = b1.hp
+    game.begin_round()
+    print(f"\n→ 伯一进场：威压回复2 → 命 {hp_before}→{b1.hp}（进场时生效，先手顺序开进场单）")
+    assert b1.hp == hp_before + 2
+    # 回复反应：阿甲受回复 → 激流失去1
+    act(game, a1, "trial_heal_react", 1, [a1])      # 挂数据版激流（回复反应层）
+    game.basic.change_hp(a1, -6, who="世界", what="先掉血")
+    hp = a1.hp
+    act(game, game.find("伯三"), "heal_square", 2, [a1])
+    print(f"→ 阿甲受回复4：命 {hp}→{a1.hp}（+4 回复、-1 激流反应）")
+    assert a1.hp == hp + 3
+    # 血限同步不算回复：假点加面板不触发激流
+    game.basic.gain_fake_points(a1, 2, who="世界", what="演示")
+    hp = a1.hp
+    game.basic.apply_fake_to_panel(a1, "blood", 2, who="世界", what="血限同步")
+    print(f"→ 假点加面板（血限同步）：命 {hp}→{a1.hp}，没有触发激流（同步不算回复）")
+    assert a1.hp == hp + 12
+    return game
+
 def demo_rule_table() -> None:
     section("验收二十二（第三轮）：规则正文逐条对照（完整表见 engine_v2/对照表-规则正文.md）")
     path = Path(__file__).resolve().parent / "对照表-规则正文.md"
@@ -1029,6 +1215,17 @@ def main() -> None:
     demo_battle_end_window(build())
     demo_direct_death_output(build())
     demo_mutual_draw(build())
+
+    # ---------------- 任务清单B 批4：状态与伤害 ----------------
+    print()
+    print("#" * 78)
+    print("# 任务清单B 批4（2026-12-30）：格挡/穿透/吸血/抵消层/层数/覆盖/超上限/常驻/回复反应")
+    print("#" * 78)
+    demo_block_and_pierce(build())
+    demo_will_and_leech(build())
+    demo_surge_and_override(build())
+    demo_layers_threshold(build())
+    demo_aura_and_heal_react(build())
 
     section("附：第一场（3 对 3）的账本尾 10 笔（每笔都记改前的值）")
     for change in game.ledger.changes[-10:]:

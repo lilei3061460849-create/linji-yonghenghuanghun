@@ -345,6 +345,8 @@ class EventBus:
         if kind == "absorb":
             if effect is None or listener.status is None:
                 return False
+            if effect.payload.get("pierce"):
+                return False          # 穿透：伤害无视格挡
             field = action.get("field", "value")
             avail = listener.status.values.get(field, 0)
             used = min(avail, effect.amount)
@@ -360,6 +362,26 @@ class EventBus:
             )
             effect.amount -= used
             effect.payload["absorbed"] = effect.payload.get("absorbed", 0) + used
+            return True
+
+        if kind == "absorb_hit":
+            # 正文词条（每层抵一次任意大小的伤害，0 伤害也消耗；持续∞）——数据层监听器
+            if effect is None or listener.status is None or effect.kind != "damage":
+                return False
+            field = action.get("field", "layers")
+            layers = listener.status.values.get(field, 0)
+            if layers < 1:
+                return False
+            game.basic.set_status_value(
+                listener.owner, listener.status, field, layers - 1,
+                who=listener.owner.name, what="每层抵消 1 次任意大小的伤害",
+            )
+            game.emit(
+                f"  插手（{listener.source}·抵消）：消耗 1 层抵消本段伤害 {effect.amount}"
+                f"（{field} {layers}→{layers - 1}）"
+            )
+            effect.payload["absorbed"] = effect.payload.get("absorbed", 0) + effect.amount
+            effect.amount = 0
             return True
 
         if kind == "split_effect":

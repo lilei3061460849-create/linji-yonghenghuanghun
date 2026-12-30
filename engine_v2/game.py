@@ -366,6 +366,23 @@ class Game:
         return options
 
     # ---- 事件结算单（不是道纹引起的那些时机） --------------------------
+    def fire_status_threshold(self, char: Character, status: Status) -> None:
+        """层数跨过阈值倍数（如异变每累积 50 层）：跑数据里写的 on_threshold 动作。"""
+        if self._event_depth >= EVENT_MAX_DEPTH:
+            return
+        self.open_event(
+            "status.threshold", subject=char, status=status,
+            label=f"{status.label()} 跨过 {status.payload.get('threshold')} 层阈值",
+            ops=tuple(status.on_threshold),
+        )
+
+    def immune_causes(self, char: Character) -> set[str]:
+        """当前免疫的特殊事件致死/离场成因（异变累积 50 层所得，数据写在状态 payload）。"""
+        causes: set[str] = set()
+        for status in char.statuses:
+            causes.update(status.payload.get("immune_causes") or ())
+        return causes
+
     def fire_status_gained(self, char: Character, status: Status) -> None:
         """状态获得：数据里可以挂触发（这里只负责把事件送出去）。"""
         if self._event_depth >= EVENT_MAX_DEPTH:
@@ -393,6 +410,7 @@ class Game:
         label: str = "",
         status: Status | None = None,
         ops: Any = (),
+        extra: dict[str, Any] | None = None,
     ) -> Sheet | None:
         """开一张事件单：谁都没“用道纹”，但一样付代价、执行、记账。
 
@@ -402,7 +420,8 @@ class Game:
             raise RuntimeError(
                 f"事件套事件太深（{event}）：检查数据里的 listen 是否互相触发"
             )
-        probe: dict[str, Any] = {"subject": subject, "actor": actor or subject, "status": status}
+        probe: dict[str, Any] = {"subject": subject, "actor": actor or subject, "status": status,
+                                 **(extra or {})}
         if not ops and not self.live_listeners(event, probe):
             return None
         sheet = Sheet(
@@ -418,7 +437,8 @@ class Game:
         )
         self.sheets.append(sheet)
         self.emit(f"  事件单#{sheet.sid} 开单：{sheet.describe()}")
-        ctx: dict[str, Any] = {"subject": subject, "actor": actor or subject, "status": status}
+        ctx: dict[str, Any] = {"subject": subject, "actor": actor or subject, "status": status,
+                               **(extra or {})}
         self._event_depth += 1
         try:
             self.bus.fire(event, sheet, ctx)
@@ -816,8 +836,10 @@ class Game:
                 raise RuntimeError("效果越滚越多：检查数据里的 add_effect")
             effect = sheet.effects[index]
             index += 1
-            if effect.done or effect.amount <= 0:
+            if effect.done:
                 continue
+            # 0 点的效果也照常走 before/after（正文：出手时本来就是 0 的伤害照常结算；
+            # 每层抵一次的 0 伤害也消耗）——要不要只认正数，数据用 effect_amount_positive 自己筛。
             self.bus.fire("effect.before", sheet, {"effect": effect})
             if not sheet.valid:
                 return
@@ -852,6 +874,25 @@ class Game:
                 f"  执行：{target.name} 受到 {effect.amount} 点伤害"
                 f"（来源：{who}），命 {before}→{target.hp}"
             )
+            # 吸血（正文：造成伤害后回复自身等量，按本次实际伤害，扣格挡后）
+            if effect.payload.get("leech") and effect.source_uid:
+                actual = before - target.hp
+                leecher = next((c for c in self.characters
+                                if c.uid == effect.source_uid and c.alive and c.present), None)
+                if leecher is not None and actual > 0:
+                    before_hp = leecher.hp
+                    self.basic.change_hp(leecher, actual, who=who,
+                                         what=f"{label} 吸血（实际伤害 {actual}）")
+                    applied_heal = leecher.hp - before_hp
+                    self.emit(
+                        f"  吸血：{leecher.name} 回复 {actual} 点"
+                        f"（命 {before_hp}→{leecher.hp}，实际 +{applied_heal}）"
+                    )
+                    self.open_event(
+                        "heal", subject=leecher,
+                        label=f"{leecher.name} 受到回复",
+                        extra={"amount": actual, "actual": applied_heal},
+                    )
             return
         before = target.hp
         self.basic.change_hp(
@@ -862,6 +903,12 @@ class Game:
         self.emit(
             f"  执行：{target.name} 回复 {effect.amount} 点（来源：{who}），"
             f"命 {before}→{target.hp}（实际 +{applied}）"
+        )
+        # 回复事件（回复反应层挂这里；血限/法限同步不算回复，不会开这张单）
+        self.open_event(
+            "heal", subject=target,
+            label=f"{target.name} 受到回复",
+            extra={"amount": effect.amount, "actual": applied},
         )
         clawback = effect.payload.get("clawback")
         if isinstance(clawback, bool):
@@ -919,13 +966,17 @@ class Game:
 
     # ---- 生死：直接死亡 / 离场 / 产出 / 战终 ------------------------------
     def die(self, char: Character, *, killer_uid: str | None = None,
-            reason: str = "直接死亡") -> None:
+            reason: str = "直接死亡", cause: str | None = None) -> bool:
         """直接死亡：当即死亡，不等下回合（对照表 #62）。
 
         killer_uid＝致死效果的来源；None＝无击杀者（产出消散）。
+        cause＝致死成因（特殊事件致死等）；已免疫的成因杀不掉（异变累积 50 层所得）。
         """
         if not char.alive:
-            return
+            return True
+        if cause and cause in self.immune_causes(char):
+            self.emit(f"  免疫：{char.name} 免疫「{cause}」致死，未被杀掉")
+            return False
         self._killer_of[char.uid] = killer_uid
         self.basic.set_cell(char, "alive", False, who="世界", what=reason)
         self.emit(f"  触发：{char.name} {reason}（当即死亡，不等下回合）")
@@ -935,19 +986,25 @@ class Game:
         if char in self.order:
             self.order.remove(char)
         self.check_battle_end()
+        return True
 
-    def leave_battle(self, char: Character, *, reason: str = "主动离场") -> None:
+    def leave_battle(self, char: Character, *, reason: str = "主动离场",
+                     cause: str | None = None) -> bool:
         """离场：脱离战斗但没死，不产属性点（对照表 #64）。"""
         if not char.alive:
             raise ValueError("死亡的角色不能再离场")
         if not char.present:
-            return
+            return True
+        if cause and cause in self.immune_causes(char):
+            self.emit(f"  免疫：{char.name} 免疫「{cause}」离场，留在场上")
+            return False
         self.basic.set_cell(char, "present", False, who=char.name, what=reason)
         self.emit(f"【离场】{char.name} 脱离战斗（没死、不产属性点）")
         self.open_event("leave", subject=char, label=f"{char.name} 离场")
         if char in self.order:
             self.order.remove(char)
         self.check_battle_end()
+        return True
 
     def settle_death_output(self, char: Character) -> None:
         """死亡产出：20% 属性点（面板折算，向上取整）归击杀者；没有击杀者则消散。"""

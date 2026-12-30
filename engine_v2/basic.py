@@ -255,7 +255,34 @@ class BasicActions:
                    who: str, what: str,
                    values: dict[str, int] | None = None,
                    listeners: tuple[dict[str, Any], ...] = (),
-                   on_expire: tuple[dict[str, Any], ...] = ()) -> Status:
+                   on_expire: tuple[dict[str, Any], ...] = (),
+                   on_threshold: tuple[dict[str, Any], ...] = ()) -> Status:
+        payload = dict(payload or {})
+        # 覆盖（正文「伤害与状态·覆盖」）：后生效的覆盖先生效的，
+        # 不按 X 大小、来源资源类型或是否为 ∞ 赋予额外优先级。
+        override_kind = payload.get("override_kind")
+        if override_kind:
+            for other in char.statuses:
+                if other.kind == override_kind and not other.suspended:
+                    self.set_status_field(char, other, "suspended", True, who=who,
+                                          what=f"被 {kind} 覆盖（后生效覆盖先生效）")
+                    self.game.emit(f"  覆盖：{char.name} 的 {other.label()} 被 {kind} 覆盖（暂停）")
+        # 层数（正文「伤害与状态·层数」）：同名层数相加，用一次少一层
+        stack_field = payload.get("stack_field")
+        if stack_field:
+            existing = next(
+                (s for s in char.statuses
+                 if s.kind == kind and s.payload.get("stack_field") == stack_field),
+                None,
+            )
+            if existing is not None:
+                amount = int((values or {}).get(stack_field, 1))
+                self.set_status_value(
+                    char, existing, stack_field,
+                    existing.values.get(stack_field, 0) + amount,
+                    who=who, what=f"{kind} 层数相加 +{amount}",
+                )
+                return existing
         status = Status(
             sid=self.game.next_status_id(),
             kind=kind,
@@ -266,6 +293,7 @@ class BasicActions:
             values=dict(values or {}),
             listeners=tuple(listeners),
             on_expire=tuple(on_expire),
+            on_threshold=tuple(on_threshold),
         )
         self._emit(
             who=who,
@@ -306,6 +334,30 @@ class BasicActions:
                 elif cur_field == "mana":
                     self.set_cell(char, "mana", max(0, char.mana - int(amount)), who=who,
                                   what=f"{what}：当前法力全额扣回")
+        # 超出上限型（正文「伤害与状态·临时效果（超出上限型）」）：到期丢弃超出部分，
+        # 不适用「只清剩下的」和「全额扣回」——当前值只压回恢复后的上限。
+        overflow = status.payload.get("overflow_revoke")
+        if isinstance(overflow, dict):
+            for field_name, amount in overflow.items():
+                if field_name not in PANEL_FIELDS or not amount:
+                    continue
+                amount = int(amount)
+                before = char.get(field_name)
+                new_limit = max(0, before - amount)
+                label = "血限" if field_name == "blood_limit" else "法限"
+                self.set_cell(char, field_name, new_limit, who=who,
+                              what=f"{what}：撤销上限加成（{label} -{amount}）")
+                cur_field = "hp" if field_name == "blood_limit" else "mana"
+                cur = char.get(cur_field)
+                if cur > new_limit:
+                    if cur_field == "hp":
+                        self.change_hp(char, new_limit - cur, who=who,
+                                       what=f"{what}：到期丢弃超出部分")
+                    else:
+                        self.set_cell(char, "mana", new_limit, who=who,
+                                      what=f"{what}：到期丢弃超出部分")
+                if new_limit == 0 and before:
+                    self.game.on_zeroed(char, "血限")
         index = char.statuses.index(status)
         self._emit(
             who=who,
@@ -338,7 +390,7 @@ class BasicActions:
         before = status.values.get(name, 0)
         if before == value:
             return None
-        return self._emit(
+        change = self._emit(
             who=who,
             what=what,
             target=char.name,
@@ -348,6 +400,14 @@ class BasicActions:
             mutate=lambda: status.values.__setitem__(name, value),
             restore=lambda: status.values.__setitem__(name, before),
         )
+        # 层数阈值（正文「异变X」：跨到 50 层有专属后果；非玩家侧每累积 50 层免疫一种）：
+        # 每跨过一个阈值倍数触发一次 on_threshold。
+        threshold = status.payload.get("threshold")
+        if threshold:
+            crossed = (value // threshold) - (before // threshold)
+            for _ in range(max(0, crossed)):
+                self.game.fire_status_threshold(char, status)
+        return change
 
     def pay_relic(self, char: Character, relic: RelicInstance, amount: int, *, who: str,
                   what: str) -> None:

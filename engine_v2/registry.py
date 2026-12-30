@@ -32,6 +32,8 @@ PRIMITIVE_OPS = frozenset(
         "restore_innate_relic",
         "add_panel",
         "add_resource",
+        "extend_status",
+        "surge_panel",
     }
 )
 # 监听器能听的事件：数据里写字符串，引擎不认识就报错。
@@ -45,13 +47,16 @@ EVENTS = frozenset(
         # 在场与生死
         "enter", "leave", "zero", "hp.zero",
         # 持续层
-        "status.gain", "status.expire",
+        "status.gain", "status.expire", "status.threshold",
+        # 回复（血限同步不算回复，不会触发这个事件）
+        "heal",
     }
 )
 # 监听器能对结算单做的动作。
 LISTENER_ACTIONS = frozenset(
     {
         "absorb",
+        "absorb_hit",
         "split_effect",
         "split_cost",
         "add_effect",
@@ -241,6 +246,7 @@ class Registry:
                 raise SpecError(f"{where} 用了没登记的动作：{op.get('op')}")
             self._validate_listen(op.get("listen"), where)
             self._validate_ops(op.get("on_expire"), f"{where}·到期")
+            self._validate_ops(op.get("on_threshold"), f"{where}·阈值")
             out.append(dict(op))
         return tuple(out)
 

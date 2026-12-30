@@ -122,6 +122,8 @@ class Status:
     # 这条状态挂的监听器（数据里写的 listen），以及到期时要跑的动作。
     listeners: tuple[dict[str, Any], ...] = ()
     on_expire: tuple[dict[str, Any], ...] = ()
+    # 层数跨过 payload.threshold 的倍数时要跑的动作（如异变每累积50层）
+    on_threshold: tuple[dict[str, Any], ...] = ()
     # 最近一次因“行动完毕”递减的回合号；进账本，倒回会一起还原。
     last_tick_round: int | None = None
 
