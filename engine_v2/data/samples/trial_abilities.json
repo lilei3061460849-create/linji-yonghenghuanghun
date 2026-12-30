@@ -1,548 +1,679 @@
 {
- "version": 1,
- "note": "三个试验能力：只写数据、不改引擎。格挡＝受伤前挡掉一部分；反伤＝受伤后让攻击者掉血；封锁＝目标在自己行动之外不能发动道纹。；任务清单B批4加十条：壁垒（格挡正条·持续2）、拂尘（0伤害）、突矛（穿透）、汲取（吸血）、涨潮（超出上限型）、饥馑（覆盖）、续时（回合数+X）、畸变（层数+阈值50+免疫）、威压（常驻效果层进场生效）、激流（回复反应层）。",
- "entries": [
-  {
-   "key": "trial_block",
-   "name": "试验·格挡",
-   "text": "试验·格挡X：支付X法力，自身获得格挡X，持续∞。",
-   "timing": "active",
-   "cost": [
+  "version": 1,
+  "note": "三个试验能力：只写数据、不改引擎。格挡＝受伤前挡掉一部分；反伤＝受伤后让攻击者掉血；封锁＝目标在自己行动之外不能发动道纹。；任务清单B批4加十条：壁垒（格挡正条·持续2）、拂尘（0伤害）、突矛（穿透）、汲取（吸血）、涨潮（超出上限型）、饥馑（覆盖）、续时（回合数+X）、畸变（层数+阈值50+免疫）、威压（常驻效果层进场生效）、激流（回复反应层）。",
+  "entries": [
     {
-     "resource": "mana",
-     "expr": "X"
-    },
-    {
-     "resource": "action",
-     "expr": "1"
-    }
-   ],
-   "target": {
-    "mode": "explicit",
-    "count": "1"
-   },
-   "duration": null,
-   "ops": [
-    {
-     "op": "add_status",
-     "kind": "格挡",
-     "remains": "inf",
-     "values": {
-      "block": "X"
-     },
-     "listen": [
-      {
-       "on": "effect.before",
-       "when": {
-        "effect_kind": "damage",
-        "effect_target_is_owner": true
-       },
-       "do": [
+      "key": "trial_block",
+      "name": "试验·格挡",
+      "text": "试验·格挡X：支付X法力，自身获得格挡X，持续∞。",
+      "timing": "active",
+      "cost": [
         {
-         "action": "absorb",
-         "field": "block"
-        }
-       ]
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "key": "trial_thorns",
-   "name": "试验·反伤",
-   "text": "试验·反伤X：支付X法力，自身获得反伤，持续∞；受到伤害后攻击者失去等量生命。",
-   "timing": "active",
-   "cost": [
-    {
-     "resource": "mana",
-     "expr": "X"
-    },
-    {
-     "resource": "action",
-     "expr": "1"
-    }
-   ],
-   "target": {
-    "mode": "explicit",
-    "count": "1"
-   },
-   "duration": null,
-   "ops": [
-    {
-     "op": "add_status",
-     "kind": "反伤",
-     "remains": "inf",
-     "listen": [
-      {
-       "on": "effect.after",
-       "when": {
-        "effect_kind": "damage",
-        "effect_target_is_owner": true,
-        "effect_amount_positive": true
-       },
-       "do": [
+          "resource": "mana",
+          "expr": "X"
+        },
         {
-         "action": "add_effect",
-         "kind": "damage",
-         "target": "effect_source",
-         "amount": {
-          "ref": "effect.amount"
-         }
+          "resource": "action",
+          "expr": "1"
         }
-       ]
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "key": "trial_seal",
-   "name": "试验·封锁",
-   "text": "试验·封锁X：支付X法力，目标在自己行动之外不能发动道纹，持续∞。",
-   "timing": "active",
-   "cost": [
-    {
-     "resource": "mana",
-     "expr": "X"
-    },
-    {
-     "resource": "action",
-     "expr": "1"
-    }
-   ],
-   "target": {
-    "mode": "explicit",
-    "count": "1"
-   },
-   "duration": null,
-   "ops": [
-    {
-     "op": "add_status",
-     "kind": "封锁",
-     "remains": "inf",
-     "listen": [
-      {
-       "on": "sheet.open",
-       "when": {
-        "actor_is_owner": true,
-        "owner_not_turn_owner": true
-       },
-       "do": [
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "duration": null,
+      "ops": [
         {
-         "action": "forbid",
-         "reason": "被封住：自己行动之外不能发动道纹"
+          "op": "add_status",
+          "kind": "格挡",
+          "remains": "inf",
+          "values": {
+            "block": "X"
+          },
+          "listen": [
+            {
+              "on": "effect.before",
+              "when": {
+                "effect_kind": "damage",
+                "effect_target_is_owner": true
+              },
+              "do": [
+                {
+                  "action": "absorb",
+                  "field": "block"
+                }
+              ]
+            }
+          ]
         }
-       ]
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "key": "trial_block2",
-   "name": "试验·壁垒",
-   "text": "试验·壁垒X：支付X法力与1次出手，自身获得壁垒X（抵挡X点伤害，持续2，每批各自计时）。",
-   "timing": "active",
-   "cost": [
-    {
-     "resource": "mana",
-     "expr": "X"
+      ]
     },
     {
-     "resource": "action",
-     "expr": "1"
-    }
-   ],
-   "target": {
-    "mode": "explicit",
-    "count": "1"
-   },
-   "duration": null,
-   "ops": [
-    {
-     "op": "add_status",
-     "kind": "壁垒",
-     "remains": 2,
-     "values": {
-      "block": "X"
-     },
-     "listen": [
-      {
-       "on": "effect.before",
-       "when": {
-        "effect_kind": "damage",
-        "effect_target_is_owner": true
-       },
-       "do": [
+      "key": "trial_thorns",
+      "name": "试验·反伤",
+      "text": "试验·反伤X：支付X法力，自身获得反伤，持续∞；受到伤害后攻击者失去等量生命。",
+      "timing": "active",
+      "cost": [
         {
-         "action": "absorb",
-         "field": "block"
-        }
-       ]
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "key": "trial_zero_hit",
-   "name": "试验·拂尘",
-   "text": "试验·拂尘：支付1法力与1次出手，对目标造成0点伤害（0伤害也照常结算、照常被每层抵一次）。",
-   "timing": "active",
-   "cost": [
-    {
-     "resource": "mana",
-     "expr": "1"
-    },
-    {
-     "resource": "action",
-     "expr": "1"
-    }
-   ],
-   "target": {
-    "mode": "explicit",
-    "count": "1"
-   },
-   "duration": null,
-   "ops": [
-    {
-     "op": "lose_hp",
-     "amount": 0
-    }
-   ]
-  },
-  {
-   "key": "trial_pierce",
-   "name": "试验·突矛",
-   "text": "试验·突矛X：支付X法力与1次出手，对目标造成X点伤害（穿透：无视格挡）。",
-   "timing": "active",
-   "cost": [
-    {
-     "resource": "mana",
-     "expr": "X"
-    },
-    {
-     "resource": "action",
-     "expr": "1"
-    }
-   ],
-   "target": {
-    "mode": "explicit",
-    "count": "1"
-   },
-   "duration": null,
-   "ops": [
-    {
-     "op": "lose_hp",
-     "amount": "X",
-     "effect_payload": {
-      "pierce": true
-     }
-    }
-   ]
-  },
-  {
-   "key": "trial_leech",
-   "name": "试验·汲取",
-   "text": "试验·汲取X：支付X法力与1次出手，对目标造成X点伤害，并按扣格挡后的实际伤害回复自身等量生命。",
-   "timing": "active",
-   "cost": [
-    {
-     "resource": "mana",
-     "expr": "X"
-    },
-    {
-     "resource": "action",
-     "expr": "1"
-    }
-   ],
-   "target": {
-    "mode": "explicit",
-    "count": "1"
-   },
-   "duration": null,
-   "ops": [
-    {
-     "op": "lose_hp",
-     "amount": "X",
-     "effect_payload": {
-      "leech": true
-     }
-    }
-   ]
-  },
-  {
-   "key": "trial_surge",
-   "name": "试验·涨潮",
-   "text": "试验·涨潮X：支付X法力与1次出手，血限+6X（当前生命同步、可超出原上限），持续2；到期丢弃超出部分（不适用全额扣回）。",
-   "timing": "active",
-   "cost": [
-    {
-     "resource": "mana",
-     "expr": "X"
-    },
-    {
-     "resource": "action",
-     "expr": "1"
-    }
-   ],
-   "target": {
-    "mode": "explicit",
-    "count": "1"
-   },
-   "duration": null,
-   "ops": [
-    {
-     "op": "surge_panel",
-     "field": "blood_limit",
-     "amount": "X*6",
-     "remains": 2,
-     "kind": "涨潮",
-     "exempt_cap": "hp",
-     "override_kind": "饥馑"
-    }
-   ]
-  },
-  {
-   "key": "trial_hunger",
-   "name": "试验·饥馑",
-   "text": "试验·饥馑：支付1法力与1次出手，自身获得饥馑（持续∞）：后生效者覆盖先生效者——饥馑落在涨潮之后时，涨潮被覆盖暂停。",
-   "timing": "active",
-   "cost": [
-    {
-     "resource": "mana",
-     "expr": "1"
-    },
-    {
-     "resource": "action",
-     "expr": "1"
-    }
-   ],
-   "target": {
-    "mode": "explicit",
-    "count": "1"
-   },
-   "duration": null,
-   "ops": [
-    {
-     "op": "add_status",
-     "kind": "饥馑",
-     "remains": "inf",
-     "payload": {
-      "override_kind": "涨潮"
-     }
-    }
-   ]
-  },
-  {
-   "key": "trial_extend",
-   "name": "试验·续时",
-   "text": "试验·续时X：支付1法力与1次出手，目标身上所有「壁垒」的持续时间+X（回合数+X只加有限持续，持续∞不适用）。",
-   "timing": "active",
-   "cost": [
-    {
-     "resource": "mana",
-     "expr": "1"
-    },
-    {
-     "resource": "action",
-     "expr": "1"
-    }
-   ],
-   "target": {
-    "mode": "explicit",
-    "count": "1"
-   },
-   "duration": null,
-   "ops": [
-    {
-     "op": "extend_status",
-     "status_kind": "壁垒",
-     "amount": "X"
-    }
-   ]
-  },
-  {
-   "key": "trial_mutate",
-   "name": "试验·畸变",
-   "text": "试验·畸变X：支付1法力与1次出手，自身获得畸变X层（同名层数相加，用一次少一层）；每累积跨过50层，随机免疫一种特殊事件致死或离场（试验数据固定记「癌变」，随机池后接）。",
-   "timing": "active",
-   "cost": [
-    {
-     "resource": "mana",
-     "expr": "1"
-    },
-    {
-     "resource": "action",
-     "expr": "1"
-    }
-   ],
-   "target": {
-    "mode": "explicit",
-    "count": "1"
-   },
-   "duration": null,
-   "ops": [
-    {
-     "op": "add_status",
-     "kind": "畸变",
-     "remains": "inf",
-     "values": {
-      "layers": "X"
-     },
-     "payload": {
-      "stack_field": "layers",
-      "threshold": 50
-     },
-     "on_threshold": [
-      {
-       "op": "add_status",
-       "kind": "免疫印记",
-       "remains": "inf",
-       "payload": {
-        "immune_causes": [
-         "癌变"
-        ]
-       }
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "key": "trial_aura",
-   "name": "试验·威压",
-   "text": "试验·威压：支付1法力与1次出手，目标获得威压（持续∞）：目标进场时回复2点生命（常驻效果层，进场时生效，同时进场按先手顺序）。",
-   "timing": "active",
-   "cost": [
-    {
-     "resource": "mana",
-     "expr": "1"
-    },
-    {
-     "resource": "action",
-     "expr": "1"
-    }
-   ],
-   "target": {
-    "mode": "explicit",
-    "count": "1"
-   },
-   "duration": null,
-   "ops": [
-    {
-     "op": "add_status",
-     "kind": "威压",
-     "remains": "inf",
-     "listen": [
-      {
-       "on": "enter",
-       "when": {
-        "subject_is_owner": true
-       },
-       "do": [
+          "resource": "mana",
+          "expr": "X"
+        },
         {
-         "action": "add_effect",
-         "kind": "heal",
-         "target": "listener_owner",
-         "amount": 2
+          "resource": "action",
+          "expr": "1"
         }
-       ]
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "key": "trial_heal_react",
-   "name": "试验·激流",
-   "text": "试验·激流：支付1法力与1次出手，自身获得激流（持续∞）：自己受到回复时立即失去1点生命（回复反应层；血限/法限同步不算回复，不会触发）。",
-   "timing": "active",
-   "cost": [
-    {
-     "resource": "mana",
-     "expr": "1"
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "add_status",
+          "kind": "反伤",
+          "remains": "inf",
+          "listen": [
+            {
+              "on": "effect.after",
+              "when": {
+                "effect_kind": "damage",
+                "effect_target_is_owner": true,
+                "effect_amount_positive": true
+              },
+              "do": [
+                {
+                  "action": "add_effect",
+                  "kind": "damage",
+                  "target": "effect_source",
+                  "amount": {
+                    "ref": "effect.amount"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
     },
     {
-     "resource": "action",
-     "expr": "1"
-    }
-   ],
-   "target": {
-    "mode": "explicit",
-    "count": "1"
-   },
-   "duration": null,
-   "ops": [
-    {
-     "op": "add_status",
-     "kind": "激流",
-     "remains": "inf",
-     "listen": [
-      {
-       "on": "heal",
-       "when": {
-        "subject_is_owner": true
-       },
-       "do": [
+      "key": "trial_seal",
+      "name": "试验·封锁",
+      "text": "试验·封锁X：支付X法力，目标在自己行动之外不能发动道纹，持续∞。",
+      "timing": "active",
+      "cost": [
         {
-         "action": "add_effect",
-         "kind": "damage",
-         "target": "listener_owner",
-         "amount": 1
+          "resource": "mana",
+          "expr": "X"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
         }
-       ]
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "key": "trial_will",
-   "name": "试验·化劲",
-   "text": "试验·化劲X：支付X法力与1次出手，自身获得化劲X层（持续∞）：每层抵消 1 次任意大小的伤害，0 伤害也消耗。",
-   "timing": "active",
-   "cost": [
-    {
-     "resource": "mana",
-     "expr": "X"
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "add_status",
+          "kind": "封锁",
+          "remains": "inf",
+          "listen": [
+            {
+              "on": "sheet.open",
+              "when": {
+                "actor_is_owner": true,
+                "owner_not_turn_owner": true
+              },
+              "do": [
+                {
+                  "action": "forbid",
+                  "reason": "被封住：自己行动之外不能发动道纹"
+                }
+              ]
+            }
+          ]
+        }
+      ]
     },
     {
-     "resource": "action",
-     "expr": "1"
-    }
-   ],
-   "target": {
-    "mode": "explicit",
-    "count": "1"
-   },
-   "duration": null,
-   "ops": [
-    {
-     "op": "add_status",
-     "kind": "化劲",
-     "remains": "inf",
-     "values": {
-      "layers": "X"
-     },
-     "listen": [
-      {
-       "on": "effect.before",
-       "when": {
-        "effect_kind": "damage",
-        "effect_target_is_owner": true
-       },
-       "do": [
+      "key": "trial_block2",
+      "name": "试验·壁垒",
+      "text": "试验·壁垒X：支付X法力与1次出手，自身获得壁垒X（抵挡X点伤害，持续2，每批各自计时）。",
+      "timing": "active",
+      "cost": [
         {
-         "action": "absorb_hit",
-         "field": "layers"
+          "resource": "mana",
+          "expr": "X"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
         }
-       ]
-      }
-     ]
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "add_status",
+          "kind": "壁垒",
+          "remains": 2,
+          "values": {
+            "block": "X"
+          },
+          "listen": [
+            {
+              "on": "effect.before",
+              "when": {
+                "effect_kind": "damage",
+                "effect_target_is_owner": true
+              },
+              "do": [
+                {
+                  "action": "absorb",
+                  "field": "block"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "trial_zero_hit",
+      "name": "试验·拂尘",
+      "text": "试验·拂尘：支付1法力与1次出手，对目标造成0点伤害（0伤害也照常结算、照常被每层抵一次）。",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "1"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "lose_hp",
+          "amount": 0
+        }
+      ]
+    },
+    {
+      "key": "trial_pierce",
+      "name": "试验·突矛",
+      "text": "试验·突矛X：支付X法力与1次出手，对目标造成X点伤害（穿透：无视格挡）。",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "X"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "lose_hp",
+          "amount": "X",
+          "effect_payload": {
+            "pierce": true
+          }
+        }
+      ]
+    },
+    {
+      "key": "trial_leech",
+      "name": "试验·汲取",
+      "text": "试验·汲取X：支付X法力与1次出手，对目标造成X点伤害，并按扣格挡后的实际伤害回复自身等量生命。",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "X"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "lose_hp",
+          "amount": "X",
+          "effect_payload": {
+            "leech": true
+          }
+        }
+      ]
+    },
+    {
+      "key": "trial_surge",
+      "name": "试验·涨潮",
+      "text": "试验·涨潮X：支付X法力与1次出手，血限+6X（当前生命同步、可超出原上限），持续2；到期丢弃超出部分（不适用全额扣回）。",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "X"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "surge_panel",
+          "field": "blood_limit",
+          "amount": "X*6",
+          "remains": 2,
+          "kind": "涨潮",
+          "exempt_cap": "hp",
+          "override_kind": "饥馑"
+        }
+      ]
+    },
+    {
+      "key": "trial_hunger",
+      "name": "试验·饥馑",
+      "text": "试验·饥馑：支付1法力与1次出手，自身获得饥馑（持续∞）：后生效者覆盖先生效者——饥馑落在涨潮之后时，涨潮被覆盖暂停。",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "1"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "add_status",
+          "kind": "饥馑",
+          "remains": "inf",
+          "payload": {
+            "override_kind": "涨潮"
+          }
+        }
+      ]
+    },
+    {
+      "key": "trial_extend",
+      "name": "试验·续时",
+      "text": "试验·续时X：支付1法力与1次出手，目标身上所有「壁垒」的持续时间+X（回合数+X只加有限持续，持续∞不适用）。",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "1"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "extend_status",
+          "status_kind": "壁垒",
+          "amount": "X"
+        }
+      ]
+    },
+    {
+      "key": "trial_mutate",
+      "name": "试验·畸变",
+      "text": "试验·畸变X：支付1法力与1次出手，自身获得畸变X层（同名层数相加，用一次少一层）；每累积跨过50层，随机免疫一种特殊事件致死或离场（试验数据固定记「癌变」，随机池后接）。",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "1"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "add_status",
+          "kind": "畸变",
+          "remains": "inf",
+          "values": {
+            "layers": "X"
+          },
+          "payload": {
+            "stack_field": "layers",
+            "threshold": 50
+          },
+          "on_threshold": [
+            {
+              "op": "add_status",
+              "kind": "免疫印记",
+              "remains": "inf",
+              "payload": {
+                "immune_causes": [
+                  "癌变"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "trial_aura",
+      "name": "试验·威压",
+      "text": "试验·威压：支付1法力与1次出手，目标获得威压（持续∞）：目标进场时回复2点生命（常驻效果层，进场时生效，同时进场按先手顺序）。",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "1"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "add_status",
+          "kind": "威压",
+          "remains": "inf",
+          "listen": [
+            {
+              "on": "enter",
+              "when": {
+                "subject_is_owner": true
+              },
+              "do": [
+                {
+                  "action": "add_effect",
+                  "kind": "heal",
+                  "target": "listener_owner",
+                  "amount": 2
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "trial_heal_react",
+      "name": "试验·激流",
+      "text": "试验·激流：支付1法力与1次出手，自身获得激流（持续∞）：自己受到回复时立即失去1点生命（回复反应层；血限/法限同步不算回复，不会触发）。",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "1"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "add_status",
+          "kind": "激流",
+          "remains": "inf",
+          "listen": [
+            {
+              "on": "heal",
+              "when": {
+                "subject_is_owner": true
+              },
+              "do": [
+                {
+                  "action": "add_effect",
+                  "kind": "damage",
+                  "target": "listener_owner",
+                  "amount": 1
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "trial_will",
+      "name": "试验·化劲",
+      "text": "试验·化劲X：支付X法力与1次出手，自身获得化劲X层（持续∞）：每层抵消 1 次任意大小的伤害，0 伤害也消耗。",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "X"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "duration": null,
+      "ops": [
+        {
+          "op": "add_status",
+          "kind": "化劲",
+          "remains": "inf",
+          "values": {
+            "layers": "X"
+          },
+          "listen": [
+            {
+              "on": "effect.before",
+              "when": {
+                "effect_kind": "damage",
+                "effect_target_is_owner": true
+              },
+              "do": [
+                {
+                  "action": "absorb_hit",
+                  "field": "layers"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "trial_fatigue",
+      "name": "试验·疲阵",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "2"
+        },
+        {
+          "resource": "depletion",
+          "expr": "2"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "ops": [
+        {
+          "op": "lose_hp",
+          "amount": "X"
+        }
+      ],
+      "cooldown": "1",
+      "text": "付2点法力并登记2点待扣额度，对目标造成X点伤害；发动后再打完1场才能再用。"
+    },
+    {
+      "key": "trial_pact",
+      "name": "试验·同担链",
+      "timing": "active",
+      "cost": [],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "ops": [],
+      "listen": [
+        {
+          "on": "cost.before",
+          "when": {
+            "payer_is_owner": false
+          },
+          "do": [
+            {
+              "action": "blood_pact",
+              "multiple": 2
+            }
+          ]
+        }
+      ],
+      "text": "他人支付资源时，持有者额外支付2倍相同资源（按支付者的名义支付量算，不足扣至0，生命不足正常命零）。"
+    },
+    {
+      "key": "trial_pay_hit",
+      "name": "试验·付伤",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "3"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "ops": [
+        {
+          "op": "lose_hp",
+          "amount": "X"
+        }
+      ],
+      "text": "付3点法力，对目标造成X点伤害。"
+    },
+    {
+      "key": "trial_pay_hp",
+      "name": "试验·血偿",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "hp",
+          "expr": "2"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "ops": [],
+      "text": [
+        "失去2点当前生命（别无其他效果，供同担倍付演示）。"
+      ]
+    },
+    {
+      "key": "trial_forget",
+      "name": "试验·忘却环",
+      "timing": "active",
+      "cost": [
+        {
+          "resource": "mana",
+          "expr": "1"
+        },
+        {
+          "resource": "forget",
+          "expr": "X"
+        },
+        {
+          "resource": "action",
+          "expr": "1"
+        }
+      ],
+      "target": {
+        "mode": "explicit",
+        "count": "1"
+      },
+      "ops": [],
+      "text": "付1点法力，自身永久失去X种自己拥有的道纹（本次轮回无法再次获得）。"
     }
-   ]
-  }
- ]
+  ]
 }

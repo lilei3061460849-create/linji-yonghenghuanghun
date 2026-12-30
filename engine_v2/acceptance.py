@@ -1097,6 +1097,106 @@ def demo_aura_and_heal_react(game: Game) -> Game:
     assert a1.hp == hp + 12
     return game
 
+def demo_battles_cooldown_depletion() -> None:
+    section("验收三十八（任务清单B批5）：跨战概念——冷却X（打完X场解禁）＋枯竭X（下场战始扣，只结算一次）")
+    game = build()
+    install_triggers(game)
+    a1, b1, b2, b3 = (game.find(n) for n in ("阿甲", "伯一", "伯二", "伯三"))
+    for key in ("trial_fatigue",):
+        game.basic.grant_ability(a1, key, "acquired", who="世界", what="试验能力")
+    game.begin_round()
+    act(game, a1, "trial_fatigue", 3, [b1])
+    print(f"\n→ 阿甲用【试验·疲阵】X=3：法力 9→{a1.mana}（-2），"
+          f"枯竭登记 {a1.depletion}（当前法力不变），冷却 {a1.cooldowns.get('trial_fatigue')} 场")
+    assert b1.hp == 32 and a1.mana == 7 and a1.depletion == 2
+    assert a1.cooldowns.get("trial_fatigue") == 1
+    sheet = act(game, a1, "trial_fatigue", 1, [b1])
+    assert not sheet.valid
+    print("→ 冷却中再发动 → 拒绝（发动后再打完1场才能再用）")
+    # 打完这一场：B 方三人直接死亡 → 战终（再打完1场 → 冷却 -1 → 0）
+    for victim in (b1, b2, b3):
+        game.die(victim, killer_uid=a1.uid, reason="直接死亡（收尾）")
+    assert game.battle_over
+    print(f"→ 打完这场（战终）：冷却 {a1.cooldowns.get('trial_fatigue')}（打完1场即解禁），"
+          f"枯竭登记仍挂着 {a1.depletion}（等下一场战始）")
+    assert a1.cooldowns.get("trial_fatigue") == 0 and a1.depletion == 2
+    # 下一场：同批角色复用（轮回内状态延续），对手换新怪
+    from engine_v2.model import Character as _Char
+    fresh = [_Char(f"c{i}", "伯肆伍陆"[i - 1], race_key="race_microlight",
+                   faction_key="B", mana_limit=10, blood_limit=30, hp=30, mana=10)
+             for i in (1, 2, 3)]
+    game2 = Game([c for c in game.characters if c.alive] + fresh,
+                 game.registry, seed=20261230, echo=print)
+    game2.begin_round()
+    print(f"→ 新一场【战始】：法力按法限给满 9 → 枯竭结算 -2 → {a1.mana}，"
+          f"登记清零 {a1.depletion}（同一笔只结算一次）")
+    assert a1.mana == 7 and a1.depletion == 0
+    sheet = act(game2, a1, "trial_fatigue", 1, [fresh[0]])
+    assert sheet.valid and fresh[0].hp == 29
+    print(f"→ 冷却已清，可再次发动（本场用后又进冷却 {a1.cooldowns.get('trial_fatigue')} 场）")
+
+
+def demo_offsets_pact_forget() -> None:
+    section("验收三十九（任务清单B批5）：抵扣（耐久抵同类型代价）＋同担倍付（不足扣至0/生命不足命零）＋失忆")
+    game = build()
+    install_triggers(game)
+    game.registry.install_relic({
+        "key": "trial_heart", "name": "试验·心核", "durability": 10,
+        "offset_type": "mana", "text": "消耗Y点耐久，抵消Y点同类型代价。",
+    })
+    a1, b1 = game.find("阿甲"), game.find("伯一")
+    for key in ("trial_pay_hit", "trial_pay_hp", "trial_forget"):
+        game.basic.grant_ability(a1, key, "acquired", who="世界", what="试验能力")
+    game.basic.grant_ability(b1, "trial_pact", "acquired", who="世界", what="试验能力")
+    game.basic.grant_relic(a1, "trial_heart", 10, who="世界", what="试验遗物")
+    game.begin_round()
+    act(game, a1, "trial_pay_hit", 2, [b1],
+        params={"offsets": [{"key": "trial_heart", "amount": 2}]})
+    relic = a1.relics[-1]
+    print(f"\n→ 抵扣：应付法力3，先用耐久抵2 → 实付1（法力 9→{a1.mana}），"
+          f"耐久 10→{relic.durability}；同担链按名义支付量3照常生效"
+          f" → 伯一额外付6（12→{b1.mana}）")
+    assert a1.mana == 8 and relic.durability == 8 and b1.hp == 33 and b1.mana == 6
+    act(game, a1, "trial_pay_hit", 1, [b1])
+    print(f"→ 同担倍付：阿甲付法力3 → 伯一再额外付 2×3＝6（6→{b1.mana}），不是代付")
+    assert a1.mana == 5 and b1.mana == 0
+    game.basic.set_cell(b1, "mana", 2, who="世界", what="演示：法力只剩2")
+    act(game, a1, "trial_pay_hit", 1, [b1])
+    print(f"→ 不足扣至0：伯一欠6只有2 → 法力 {b1.mana}，不溢出、人还在（alive={b1.alive}）")
+    assert b1.mana == 0 and b1.alive
+    game.basic.change_hp(b1, -(b1.hp - 4), who="世界", what="演示：生命只剩4")
+    act(game, a1, "trial_pay_hp", 1, [b1])
+    print(f"→ 生命不足：伯一欠4只有4命 → 命 {b1.hp}（强加代价照付；归零→回始判命零，alive={b1.alive}）")
+    assert b1.hp == 0 and b1.alive
+    game.end_round()
+    game.begin_round()                                    # 回始：先判命零
+    print(f"→ 回始判命零：伯一 死了（alive={b1.alive}）——同担倍付的生命不足走正常命零")
+    assert not b1.alive
+    # 失忆：本次轮回永久失去X种道纹，无法再次获得
+    n_before = len(a1.abilities)
+    sheet = act(game, a1, "trial_forget", 1, [a1], params={"forget": ["dmg_square"]})
+    assert sheet.valid
+    print(f"→ 失忆1：阿甲 永久失去【伤害方阵】（{n_before}→{len(a1.abilities)} 张），"
+          f"失忆名单 {a1.forgotten}")
+    assert a1.ability("dmg_square") is None and a1.forgotten == ["dmg_square"]
+    again = game.basic.grant_ability(a1, "dmg_square", "acquired",
+                                     who="世界", what="试图再次获得")
+    assert again is None and len(a1.abilities) == n_before - 1
+    print("→ 无法再次获得：grant → 拒绝（本次轮回内）")
+    # 跨战场仍有效（角色复用＝同一轮回）
+    from engine_v2.model import Character as _Char
+    fresh = [_Char(f"d{i}", "伯柒捌玖"[i - 1], race_key="race_microlight",
+                   faction_key="B", mana_limit=10, blood_limit=30, hp=30, mana=10)
+             for i in (1, 2, 3)]
+    game2 = Game([c for c in game.characters if c.alive] + fresh,
+                 game.registry, seed=20261231, echo=print)
+    game2.begin_round()
+    again = game2.basic.grant_ability(a1, "dmg_square", "acquired",
+                                      who="世界", what="下一场再试获得")
+    assert again is None and a1.forgotten == ["dmg_square"]
+    print("→ 跨战场（角色复用）仍拒绝：失忆持续到本次轮回结束")
+
+
 def demo_rule_table() -> None:
     section("验收二十二（第三轮）：规则正文逐条对照（完整表见 engine_v2/对照表-规则正文.md）")
     path = Path(__file__).resolve().parent / "对照表-规则正文.md"
@@ -1226,6 +1326,8 @@ def main() -> None:
     demo_surge_and_override(build())
     demo_layers_threshold(build())
     demo_aura_and_heal_react(build())
+    demo_battles_cooldown_depletion()
+    demo_offsets_pact_forget()
 
     section("附：第一场（3 对 3）的账本尾 10 笔（每笔都记改前的值）")
     for change in game.ledger.changes[-10:]:
