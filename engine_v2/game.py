@@ -1816,24 +1816,23 @@ class Game:
         owner = next((c for c in self.characters if c.uid == status.owner_uid), None)
         if owner is None or status not in owner.statuses:
             return
-        disabled = list(status.payload.get("disabled") or [])
-        if disabled:
+        cards = status.payload.get("disabled_cards", ())
+        suspended = status.payload.get("disabled_statuses", ())
+        if cards or suspended:
+            remaining = [s for char in self.characters for s in char.statuses if s is not status]
+            blocked_cards = {id(card) for s in remaining for card in s.payload.get("disabled_cards", ())}
+            blocked_states = {s.sid for mark in remaining for s in mark.payload.get("disabled_statuses", ())}
+            released_cards = {id(card) for card in cards} - blocked_cards
+            released_states = {s.sid for s in suspended} - blocked_states
             for char in self.characters:
-                for key in disabled:
-                    instance = char.ability(key)
-                    if instance is not None and instance.disabled:
-                        self.basic.set_ability_disabled(
-                            char, instance, False, who="世界", what="解除停用"
-                        )
+                for card in char.abilities:
+                    if id(card) in released_cards:
+                        self.basic.set_ability_disabled(char, card, False, who="世界", what="解除停用")
                 for other in char.statuses:
-                    if other.source_key in disabled and other.suspended:
-                        self.basic.set_status_field(
-                            char, other, "suspended", False, who="世界",
-                            what="来源道纹恢复，效果恢复",
-                        )
+                    if other.sid in released_states:
+                        self.basic.set_status_field(char, other, "suspended", False, who="世界",
+                                                    what="来源道纹恢复，效果恢复")
                         self.emit(f"  恢复：{other.label()} 的效果恢复")
-            names = [self._name(k) for k in disabled if k in self.registry.abilities]
-            self.emit(f"  解除：{owner.name} 被停用的 " + "、".join(names) + " 恢复可用")
         race_before = owner.race_key
         expire_ops = tuple(status.on_expire)
         if status.payload.get("prev_race"):

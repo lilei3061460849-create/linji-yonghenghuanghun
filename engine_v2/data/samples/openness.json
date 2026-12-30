@@ -1,0 +1,26 @@
+{
+  "entries": [
+    {
+      "key": "trial_many_fields",
+      "name": "试验·并排",
+      "text": "选两个对象，各受到 3X 伤害并增加 X 法限。",
+      "timing": "active",
+      "cost": [{"resource": "action"}],
+      "target": {"mode": "explicit", "count": "2"},
+      "ops": [{"op": "lose_hp", "amount": "3*X"}, {"op": "add_panel", "field": "mana_limit", "amount": "X"}]
+    },
+    {
+      "key": "trial_many_statuses",
+      "name": "试验·并联",
+      "text": "选两个对象，分别改变上限、延长状态、停用一张道纹。",
+      "timing": "active",
+      "cost": [{"resource": "action"}],
+      "target": {"mode": "explicit", "count": "2"},
+      "ops": [
+        {"op": "surge_panel", "field": "blood_limit", "amount": "X", "remains": 2, "kind": "试验增幅"},
+        {"op": "extend_status", "status_kind": "试验增幅", "amount": "X"},
+        {"op": "disable_abilities", "count": "X", "remains": 1}
+      ]
+    }
+  ]
+}

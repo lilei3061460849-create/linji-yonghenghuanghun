@@ -50,6 +50,9 @@ PRIMITIVE_OPS = frozenset(
         "merge_creations",
     }
 )
+# 以一名来源或持有者为参数的动词。
+SINGLE_TARGET_OPS = frozenset({"move_status", "transfer_abilities", "toggle_relics", "take_relic", "seal_relic"})
+
 # 监听器能听的事件：数据里写字符串，引擎不认识就报错。
 # 结算单上的六处 ＋ 回合／行动／命零／进出场／状态这些“不是道纹引起”的时机。
 EVENTS = frozenset(
@@ -180,6 +183,13 @@ class TargetSpec:
 
     def count_for(self, x: int) -> int:
         return eval_expr(self.count, x)
+
+    def exactly_one(self) -> bool:
+        try:
+            tree = ast.parse(self.count, mode="eval")
+        except SyntaxError as exc:
+            raise SpecError(f"目标数表达式有误：{self.count}") from exc
+        return not any(isinstance(node, ast.Name) for node in ast.walk(tree)) and self.count_for(1) == 1
 
 
 @dataclass(frozen=True)
@@ -432,6 +442,9 @@ class Registry:
         if raw["timing"] not in TIMINGS:
             raise SpecError(f"{name} 的时机没有登记：{raw['timing']}")
         ops = self._validate_ops(raw.get("ops"), name)
+        for op in ops:
+            if op["op"] in SINGLE_TARGET_OPS and (target.domain == "corpse" or not target.exactly_one()):
+                raise SpecError(f"{name} 的 {op['op']} 需要固定 1 名角色目标")
         listen = self._validate_listen(raw.get("listen"), name)
         requires = tuple(raw.get("requires", ()))
         duration = raw.get("duration")

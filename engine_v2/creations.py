@@ -177,7 +177,7 @@ class CreationRules:
         """同型状态加数量和剩余时长；独立的绑定及不同触发定义整项搬入。"""
         actions = self.game.basic
         numeric_maps = {"revoke", "revoke_current", "overflow_revoke"}
-        individual = {"prev_race", "relic_op", "transfer_instance"}
+        individual = {"prev_race", "relic_op", "transfer_instance", "disabled_cards"}
 
         def shape(s: Status) -> tuple:
             return (s.kind, s.source_key, s.suspended, s.listeners, s.on_expire, s.on_threshold,
