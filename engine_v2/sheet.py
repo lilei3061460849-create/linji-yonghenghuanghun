@@ -81,12 +81,6 @@ class Sheet:
         data = choices.get(channel) if isinstance(choices, dict) else None
         return data.get(key) if isinstance(data, dict) else None
 
-    def pick_from_pool(self, key: str, choice: str) -> str:
-        """校验调用方为当前候选池明确提交的一项，供后续效果使用。"""
-        if choice not in self.random_pools.get(key, ()):
-            raise ValueError(f"请从当前候选池 {key} 提交一项")
-        return choice
-
     def title(self) -> str:
         """这张单在账本／日志里的名字。"""
         if self.ability is not None:

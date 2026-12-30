@@ -733,7 +733,10 @@ class BasicActions:
         """先过滤再抽取，保持候选顺序，无放回。抽满 count 才启动掷骰。"""
         if type(count) is not int or count < 0:
             raise ValueError("随机池须指定非负整数抽取数")
-        pool = [value for value in candidates if eligible is None or eligible(value)]
+        pool: list[_Draw] = []
+        for value in candidates:
+            if (eligible is None or eligible(value)) and value not in pool:
+                pool.append(value)
         if len(pool) < count:
             return []
         selected: list[_Draw] = []

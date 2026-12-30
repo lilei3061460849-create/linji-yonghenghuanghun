@@ -1445,7 +1445,7 @@ def demo_random_pools() -> None:
     candidates = offer.random_pools[key]
     assert len(set(candidates)) == 3 and not {"dmg_square", "transfer_status"}.intersection(candidates)
     # 外部剧本提交中间项；由单据先验证它确属本次池，再走取得动词。
-    chosen = offer.pick_from_pool(key, candidates[1])
+    chosen = game.choose_from_pool(offer, key, candidates[1])
     assert game.basic.grant_ability(hero, chosen, "acquired", who=hero.name, what="提交发现选择")
     assert [option for option in candidates if hero.has_ability(option)] == [chosen]
     print(f"发现：候选={list(candidates)}；提交并取得={chosen}")

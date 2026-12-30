@@ -294,7 +294,7 @@
 
 ## 十六、任务清单 B 批7：机制入口
 
-- `BasicActions.random_pool` 按资格过滤、再无放回抽；单据可由 `random_pool` 动词保存候选，随机账本记录实际种子与合格池位置。倒回使候选和骰子同时作废。
+- `BasicActions.random_pool` 按资格过滤、再无放回抽；单据可由 `random_pool` 动词保存候选，再由 `Game.choose_from_pool` 提交并消费一项。随机账本记录实际种子与合格池位置。倒回使候选和骰子同时作废。
 - 残韵另授的满页选择使用 `params.choices.resonance_overflow[持有者 uid]`：`{"action":"decline"}` 或 `{"action":"replace","ability":"后天道纹键"}`。自用的空页条件在选边时校验。
 - `Game.relics` 管持有栏：`discard(holder, instance)` / `pick_up(holder, instance)`；入栏、定型、移出与性格记忆都走账本。试验战场的落地池为 `game.relics.ground`。
 - 遗物控制在 `use_ability` 单上提交 `params.choices.relics[目标 uid] = [实例 pickup_seq, …]`；明灭、豪夺在扣费前走统一守卫，遗物封印动词有数据试验，沿用持续到期入口。默认先天件用 `innate_race_relic`（种族）或 `innate_relic`（个体专属）登记。

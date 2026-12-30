@@ -14,7 +14,7 @@ def test_data_trials_execute_and_preserve_scope():
 
 def test_filter_precedes_seeded_draws_and_invalid_request_spends_none():
     game = Game([], seed=801)
-    original = ['held', 'left', 'right', 'forgotten']
+    original = ['held', 'left', 'left', 'right', 'forgotten']
     if_eligible = {'left', 'right'}.__contains__
     assert game.basic.random_pool(original, who='试验', what='池', count=3, eligible=if_eligible) == []
     assert not game.ledger.draws
@@ -30,7 +30,7 @@ def test_filter_precedes_seeded_draws_and_invalid_request_spends_none():
     assert picks == [option for option, _, _ in expected]
     assert [(d.value, d.result_index, d.pool_size) for d in game.ledger.draws] == expected
     assert [d.seed for d in game.ledger.draws] == [801, 801]
-    assert original == ['held', 'left', 'right', 'forgotten']
+    assert original == ['held', 'left', 'left', 'right', 'forgotten']
 
 
 def test_implicit_seed_is_the_actual_seed_used_by_rng():
@@ -46,12 +46,14 @@ def test_pool_options_from_voided_sheet_are_unavailable():
     game.begin_round()
     sheet = game.open_event('round.begin', ops=[{'op': 'random_pool', 'key': 'a', 'pool': ['x', 'y']}])
     option, = sheet.random_pools['a']
-    assert sheet.pick_from_pool('a', option) == option
     with pytest.raises(ValueError, match='从当前候选池'):
-        sheet.pick_from_pool('a', 'z')
+        game.choose_from_pool(sheet, 'a', 'z')
+    assert game.choose_from_pool(sheet, 'a', option) == option
+    with pytest.raises(ValueError, match='从当前候选池'):
+        game.choose_from_pool(sheet, 'a', option)
     assert game.rewind_to_round_start()['voided_draws'] == 1
     with pytest.raises(ValueError, match='从当前候选池'):
-        sheet.pick_from_pool('a', option)
+        game.choose_from_pool(sheet, 'a', option)
 
 
 @pytest.mark.parametrize('options', [{'pool': ['a', 'a']}, {'pool': [{'id': 'a'}]},
