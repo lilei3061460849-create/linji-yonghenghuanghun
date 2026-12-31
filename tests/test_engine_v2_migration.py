@@ -353,3 +353,53 @@ def test_off_turn_block_distinguishes_manual_spell_and_automatic_cast(pair):
     pair.new.open_turn(a)
     assert pair.new.use_ability(a, spec.key, 1, [a]).valid
     print("必中1：只拦手动回合外发动及其法术步骤，自动触发和自身回合照常")
+
+
+def test_outgoing_damage_modifiers_fold_in_application_order(pair):
+    for name in ("强化", "全力", "弱化", "连击", "买命"):
+        pair.give(name)
+    pair.cast("强化", 1, 0)
+    pair.cast("全力", 1, 0)
+    pair.cast("弱化", 2, 0)
+    attack = pair.cast("连击", 1, 1)
+    assert attack.effects[0].amount == 28 and pair.modern[1].hp == 123
+    pair.cast("买命", 2, 1)
+    assert pair.modern[1].hp == 121
+    print("强化→全力→弱化：连击一段 1→3→30→28，直接失血仍只扣2")
+
+
+def test_damage_conversion_precedes_shields_and_keeps_direct_loss(pair):
+    for name in ("铸盾", "永生", "连击", "买命"):
+        pair.give(name)
+    pair.set_value(1, "hp", 100)
+    pair.cast("铸盾", 2, 1)
+    pair.cast("永生", 1, 1)
+    hits = pair.cast("连击", 3, 1)
+    assert [e.kind for e in hits.effects] == ["heal"] * 3
+    assert pair.modern[1].hp == 103 and pair.legacy[1].shield == pair.modern[1].statuses[0].values["block"] == 4
+    pair.cast("买命", 3, 1)
+    assert pair.modern[1].hp == 100
+    print("永生：三段伤害先转回复，生命 100→103、格挡仍4；买命直接失血 103→100")
+
+
+def test_multiply_only_next_actual_loss_and_not_a_blocked_hit(pair):
+    for name in ("铸盾", "脆弱", "连击", "买命"):
+        pair.give(name)
+    pair.cast("铸盾", 1, 1)
+    pair.cast("铸盾", 1, 1)
+    pair.cast("脆弱", 2, 1)
+    pair.cast("连击", 3, 1)
+    t = pair.modern[1]
+    assert t.hp == 148 and not any(s.values.get("loss_repeat_once") for s in t.statuses)
+    pair.cast("买命", 1, 1)
+    assert t.hp == 147
+    print("脆弱2：格挡吃掉前两段，不耗标记；第三段1实扣3，下一次仍只扣1")
+
+
+def test_legal_fixed_segment_count_is_not_a_recursion_overflow(pair):
+    for i in (0, 1):
+        pair.legacy[i].blood_limit = pair.legacy[i].current_hp = 1000
+        pair.new.basic.set_panel(pair.modern[i], "blood_limit", 1000, **SOURCE)
+    pair.give("连击")
+    hits = pair.cast("连击", 257, 1)
+    assert (pair.modern[0].hp, pair.modern[1].hp, len(hits.effects)) == (486, 743, 257)

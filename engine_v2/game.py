@@ -1641,16 +1641,35 @@ class Game:
         parts.append(total - last)
         return parts
 
+    def _prepare_damage(self, effect: Effect) -> bool:
+        """按施加顺序折叠来源修正，再处理受方的类别转换。平分的子项不重算来源。"""
+        if effect.kind != "damage":
+            return True
+        original = effect.amount
+        if not effect.payload.get("damage_prepared"):
+            source = self.by_uid(effect.source_uid)
+            if source is not None:
+                for status in source.active_statuses():
+                    if status.payload.get("damage_equal_panel") == "mana_limit":
+                        effect.amount = source.mana_limit
+                    effect.amount = max(0, effect.amount + status.values.get("outgoing_damage_delta", 0))
+            effect.payload["damage_prepared"] = True
+        if original > 0 and effect.amount == 0:
+            return False             # 被减到 0 即停止；原生 0 段仍参与抵消。
+        if effect.amount > 0 and effect.target.status_flag("convert_damage_to_heal"):
+            effect.kind = "heal"
+        return True
+
     def _run_effects(self, sheet: Sheet) -> None:
+        # 追加效果由每条监听一次与组标记分别限重；不能把合法的固定分段数量当成死循环。
         index = 0
-        guard = 0
         while index < len(sheet.effects):
-            guard += 1
-            if guard > 256:
-                raise RuntimeError("效果越滚越多：检查数据里的 add_effect")
             effect = sheet.effects[index]
             index += 1
             if effect.done or not self.special.effect_target_available(effect.target):
+                effect.done = True
+                continue
+            if not self._prepare_damage(effect):
                 effect.done = True
                 continue
             # 0 点的效果也照常走 before/after（正文：出手时本来就是 0 的伤害照常结算；

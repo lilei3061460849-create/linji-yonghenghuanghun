@@ -163,6 +163,36 @@
       "cost": [{"resource": "mana", "expr": "10*X"}, {"resource": "action", "expr": 1}],
       "target": {"mode": "explicit", "count": 1},
       "ops": [{"op": "add_status", "kind": "压迫", "remains": "X", "payload": {"others_select_self": true}}]
+    },
+    {
+      "key": "raise_outgoing_damage", "heading": "强化", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "hp", "expr": "2*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "强化", "remains": "inf", "values": {"outgoing_damage_delta": "2*X"}}]
+    },
+    {
+      "key": "reduce_outgoing_damage", "heading": "弱化", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "2*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "弱化", "remains": "inf", "values": {"outgoing_damage_delta": "-X"}}]
+    },
+    {
+      "key": "panel_outgoing_damage", "heading": "全力", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mutation", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "全力", "remains": "X", "payload": {"damage_equal_panel": "mana_limit"}}]
+    },
+    {
+      "key": "convert_hits_to_healing", "heading": "永生", "settlement_category": "回血", "timing": "active",
+      "cost": [{"resource": "action", "expr": 1}], "cooldown": "X",
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "永生", "remains": "X", "payload": {"convert_damage_to_heal": true}}]
+    },
+    {
+      "key": "duplicate_next_life_loss", "heading": "脆弱", "settlement_category": "直接失血", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "2*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "脆弱", "remains": "inf", "values": {"loss_repeat_once": "X"}}]
     }
   ]
 }

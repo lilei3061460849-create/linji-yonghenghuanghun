@@ -317,8 +317,18 @@ class BasicActions:
             if not self.hp_cap_exempt(char):
                 after = min(after, char.blood_limit)
         else:
-            floor = max((status.values.get("hp_floor", 0) for status in char.active_statuses()), default=0)
-            after = max(min(before, floor) if char.alive else 0, before + delta, 0)
+            statuses = char.active_statuses()
+            floor = max((status.values.get("hp_floor", 0) for status in statuses), default=0)
+            floor = min(before, floor) if char.alive else 0
+            after = max(floor, before + delta, 0)
+            if after < before:
+                repeat = 0
+                for status in statuses:
+                    extra = status.values.get("loss_repeat_once", 0)
+                    if extra > 0:
+                        self.detach_status(char, status, who=who, what="用毕：下一笔实际失血复制")
+                        repeat += extra
+                after = max(floor, before - (before - after) * (1 + repeat))
         if before == after:
             return 0
         if before > 0 and after == 0 and pre_zero is None:
