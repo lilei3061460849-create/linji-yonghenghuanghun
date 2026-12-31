@@ -70,11 +70,11 @@ _SUBJECT_EVENTS = frozenset({"turn.begin", "turn.end", "enemy.turn.end", "enter"
                             "hp.loss", "heal", "status.gain", "status.expire", "status.threshold"})
 
 # 监听器能听的事件：数据里写字符串，引擎不认识就报错。
-# 结算单上的六处 ＋ 回合／行动／命零／进出场／状态这些“不是道纹引起”的时机。
+# 结算单上的事件 ＋ 回合／行动／命零／进出场／状态这些“不是道纹引起”的时机。
 EVENTS = frozenset(
     {
         # 结算单
-        "sheet.open", "cost.before", "sheet.before", "effect.before", "effect.after", "sheet.after",
+        "sheet.open", "cost.before", "cost.after", "sheet.before", "effect.before", "effect.after", "sheet.after",
         # 回合与行动
         "round.increase", "round.begin", "round.end", "turn.begin", "turn.end", "enemy.turn.end",
         # 在场与生死
@@ -86,7 +86,7 @@ EVENTS = frozenset(
     }
 )
 DECLARATION_PHASES = frozenset({"sheet.open", "sheet.before", "sheet.after"})
-SHEET_PHASES = ("sheet.open", "cost.before", "sheet.before", "effect.before", "effect.after", "sheet.after")
+SHEET_PHASES = ("sheet.open", "cost.before", "cost.after", "sheet.before", "effect.before", "effect.after", "sheet.after")
 # 监听器能对结算单做的动作。
 LISTENER_ACTIONS = frozenset(
     {
@@ -114,6 +114,7 @@ CONDITIONS = frozenset(
         "listener_owner_is_not_sheet_actor",
         "holder_lacks_choice",
         "payer_is_owner",
+        "nominal_payer_is_owner",
         "effect_target_shares_group_with_owner",
         "payer_shares_group_with_owner",
         # 事件单上的条件（不是道纹引起的那些时机）
@@ -417,6 +418,12 @@ class Registry:
             if "remains" in op and op["remains"] not in (None, "inf"):
                 self._validate_amount(op["remains"], f"{where}·{kind}.remains", names)
             if kind == "add_status":
+                options = op.get("payment_options")
+                if options is not None and (not isinstance(options, list) or not options
+                        or any(not isinstance(choice, str) or choice not in RESOURCES or choice in {"action", "relic"}
+                               for choice in options) or len(set(options)) != len(options)
+                        or op.get("default_payment") not in options):
+                    raise SpecError(f"{where} 的支付方式选择需要已登记的资源及合法默认值")
                 for key, spec in op.get("values", {}).items():
                     self._validate_amount(spec, f"{where}·状态数值 {key}", names)
                 threshold = op.get("payload", {}).get("threshold")

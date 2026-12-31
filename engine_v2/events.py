@@ -279,6 +279,9 @@ class EventBus:
             listener, item.payer if item else None
         ):
             return False
+        if "nominal_payer_is_owner" in when and (
+                item is None or (item.nominal_payer is listener.owner) != when["nominal_payer_is_owner"]):
+            return False
         if "payer_is_owner" in when and (
             item is None or (item.payer is listener.owner) != bool(when["payer_is_owner"])
         ):
@@ -497,15 +500,18 @@ class EventBus:
                     trait=item.trait,
                 )
                 child.done_listeners = done
+                child.clamp = item.clamp
+                child.echoed = item.echoed
             return True
 
         if kind == "blood_pact":
             # 正文（代价·同担倍付）：你支付资源时，目标额外支付 X 倍相同资源，
             # 按你的名义支付量（item.nominal）计算，不是代付。
-            if item is None or item.paid or item.skipped:
+            after = ctx["event"] == "cost.after"
+            if item is None or item.echoed or item.paid != after or item.skipped:
                 return False
-            # 只同担资源类代价，不分摊出手（正文「代价」）
-            if item.resource in set(action.get("exclude", ())) | {"action"}:
+            if (item.resource not in {"hp", "mana", "blood_limit", "mana_limit", "points", "fake_points"}
+                    or item.resource in action.get("exclude", ())):
                 return False
             multiple = game.resolve_amount(action.get("multiple", 1), sheet,
                                            {**ctx, "status": listener.status,
@@ -513,18 +519,21 @@ class EventBus:
             extra = item.nominal * multiple
             if extra <= 0:
                 return False
-            target = listener.owner
-            done = tuple(item.done_listeners) + (self._marker(listener),)
+            linked = listener.status.payload.get("linked_payer") if listener.status else None
+            target = game.by_uid(linked) if linked is not None else listener.owner
+            if target is None or not target.alive or not target.present:
+                return False
+            payer = item.nominal_payer or item.payer
             pact = game.spawn_cost(
                 sheet, payer=target, resource=item.resource, amount=extra,
-                trait=item.trait, note=f"同担倍付：{item.payer.name} 的名义支付量×{multiple}",
+                trait=item.trait, note=f"同担倍付：{payer.name} 的名义支付量×{multiple}",
             )
-            pact.done_listeners = done
-            pact.nominal = extra
+            # 新支付可分摊，但派生支付不能再产生同担回声。
+            pact.echoed = True
             pact.clamp = True             # 不足扣至 0（生命不足正常命零）
             game.emit(
                 f"  插手（{listener.source}·同担倍付）：{target.name} 额外支付 "
-                f"{item.resource}×{multiple}＝{extra}（按 {item.payer.name} 的名义支付量"
+                f"{item.resource}×{multiple}＝{extra}（按 {payer.name} 的名义支付量"
                 f"{item.nominal} 算，不足扣至 0、生命不足正常命零）"
             )
             return True

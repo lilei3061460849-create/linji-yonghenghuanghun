@@ -86,6 +86,15 @@ def op_targets(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -
                       filter_selected=getattr(sheet, "kind", None) != "event" or "listener" in ctx)
 
 
+def choose_payment_resource(sheet: Any, op: dict[str, Any]) -> str:
+    choice = sheet.submitted_choice("payment", "resource")
+    if choice is None:
+        choice = op["default_payment"]
+    if not isinstance(choice, str) or choice not in op["payment_options"]:
+        raise ValueError("所选支付方式不合法")
+    return choice
+
+
 def select_statuses(sheet: Any, target: Character, *, finite_only: bool) -> list:
     """提交持有者当前状态实例编号，数量及候选在支付前检查。"""
     candidates = {s.sid: s for s in target.active_statuses() if not finite_only or (s.remains or 0) > 0}
@@ -370,6 +379,13 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
             payload = dict(op.get("payload", {}))
             if payload.get("operator_uid") == "@actor":
                 payload["operator_uid"] = ctx.get("source_uid")
+            if op.get("payment_options"):
+                payload["blocked_payment"] = choose_payment_resource(sheet, op)
+            if payload.get("linked_payer") == "@selected":
+                selected = ctx.get("targets", sheet.targets)
+                if len(selected) != 1:
+                    continue
+                payload["linked_payer"] = selected[0].uid
             if payload.get("prev_race") == "@prev_race":
                 payload["prev_race"] = ctx.get("prev_race", {}).get(target.uid)
             if payload.get("prev_relic") == "@prev_relic":

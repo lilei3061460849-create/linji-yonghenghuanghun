@@ -223,6 +223,23 @@
       "cost": [{"resource": "mana", "expr": "20*X"}, {"resource": "action", "expr": 1}],
       "target": {"mode": "explicit", "count": 1},
       "ops": [{"op": "remove_statuses"}]
+    },
+    {
+      "key": "add_payment_echo", "heading": "血契", "settlement_category": "代价", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "target": "self", "kind": "血契", "remains": "X",
+               "payload": {"linked_payer": "@selected"}, "values": {"multiple": "X"},
+               "listen": [{"on": "cost.after", "when": {"nominal_payer_is_owner": true},
+                           "do": [{"action": "blood_pact", "multiple": {"ref": "status.values.multiple"}}]}]}]
+    },
+    {
+      "key": "forbid_payment_resource", "heading": "怜悯", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "怜悯", "remains": "X", "default_payment": "mana",
+               "payment_options": ["hp", "mana", "blood_limit", "mana_limit", "points", "fake_points",
+                                   "depletion", "forget", "mutation", "cooldown"]}]
     }
   ]
 }

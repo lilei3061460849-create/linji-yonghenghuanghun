@@ -40,6 +40,8 @@ class CostItem:
     payer: Character
     resource: str                   # mana / hp / points / action / relic / …
     amount: int
+    nominal_payer: Character | None = None
+    echoed: bool = False
     nominal: int = 0                # 名义支付量（数据里写的 X，同担倍付按它算倍数）
     clamp: bool = False             # 强加的代价：资源不足扣至 0（生命不足正常命零）
     trait: str | None = None

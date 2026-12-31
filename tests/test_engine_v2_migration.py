@@ -490,3 +490,36 @@ def test_the_official_square_loss_bypasses_block_and_damage_conversion(pair):
     assert [(e.kind, e.amount) for e in sheet.effects] == [("loss", 9)]
     assert target.hp == 142 and target.statuses[0].values["block"] == 9 and target.statuses[1].values["layers"] == 1
     print("正式杀伐3：9点直接失血，151→142；9格挡、1化力不变，不转为回复")
+
+
+def test_payment_echo_is_on_the_payer_and_insufficient_resource_goes_to_zero(pair):
+    pair.give("血契")
+    pair.give("慈悲")
+    pair.set_value(1, "mana", 4)
+    pair.cast("血契", 2, 1)
+    actor, linked, _ = pair.modern
+    assert actor.statuses[0].payload["linked_payer"] == linked.uid and not linked.statuses
+    pair.cast("慈悲", 3, 0)
+    assert (actor.mana, linked.mana, linked.actions) == (25, 0, 1)
+    print("血契2：本人实付3法，目标另付名义6法，实有4只扣4；不摊出手")
+
+
+def test_payment_echo_does_not_echo_its_own_forced_payment(pair):
+    pair.give("血契")
+    pair.give("慈悲")
+    pair.cast("血契", 2, 0)
+    sheet = pair.cast("慈悲", 3, 0)
+    assert pair.modern[0].mana == 19 and len([it for it in sheet.costs if it.resource == "mana"]) == 2
+    print("自向血契不递归：28→25→19，只有一次额外支付")
+
+
+def test_selected_payment_restriction_blocks_only_its_resource(pair):
+    for name in ("怜悯", "束缚", "慈悲"):
+        pair.give(name)
+    pair.cast("怜悯", 1, 0, params={"choices": {"payment": {"resource": "cooldown"}}},
+              legacy_params={"lianmin_cost": "冷却"})
+    pair.cast("束缚", 1, 0, valid=False)
+    assert not pair.modern[0].cooldowns and pair.modern[0].actions == 1
+    pair.cast("慈悲", 1, 0)
+    assert pair.modern[0].mana == 24
+    print("怜悯1：只封冷却，束缚零扣费拒绝，法力支付的慈悲仍执行")

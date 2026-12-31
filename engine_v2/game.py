@@ -5,7 +5,7 @@
 - 能力只是数据（`registry.py` + `data/*.json`），引擎代码不写任何名字。
 - 每件事先开单：谁、对谁、用什么、多少 → 付代价 → 插手 → 执行 → 记账 → 触发。
 - 插手不写死在引擎里：数据在事件点上挂监听器（`events.py`）。事件点分两类：
-  结算单上的六处（`sheet.open` / `cost.before` / `sheet.before` / `effect.before` /
+  结算单上的事件（`sheet.open` / `cost.before` / `cost.after` / `sheet.before` / `effect.before` /
   `effect.after` / `sheet.after`），以及不是道纹引起的那些时机（回始、回终、行动开始／完毕、
   敌回终、命零、进场、离场、状态获得／到期）——后者同样开一张“事件结算单”并走账本。
 - 账本记改前的值；所有改动走基本动作（`basic.py`）。
@@ -590,6 +590,12 @@ class Game:
     def _cooldown_fits(actor: Character, spec: AbilitySpec, x: int) -> bool:
         return spec.cooldown is None or eval_expr(spec.cooldown, x) <= actor.mana_limit
 
+    @staticmethod
+    def _cost_block(actor: Character, spec: AbilitySpec, x: int) -> bool:
+        blocked = {status.payload.get("blocked_payment") for status in actor.active_statuses()}
+        return (any(cost.resource in blocked and cost.amount(x) > 0 for cost in spec.costs)
+                or ("cooldown" in blocked and spec.cooldown is not None and eval_expr(spec.cooldown, x) > 0))
+
     def legal_targets(self, actor: Character, spec: AbilitySpec, x: int) -> list[Character]:
         if spec.target.domain == "corpse":
             return []
@@ -630,7 +636,7 @@ class Game:
 
     def _affordable(self, actor: Character, spec: AbilitySpec, x: int) -> bool:
         if (self._ability_block(actor, spec) or not self._cooldown_fits(actor, spec, x)
-                or self._ability_action_cost(actor, spec, x) > actor.actions):
+                or self._ability_action_cost(actor, spec, x) > actor.actions or self._cost_block(actor, spec, x)):
             return False
         for cost in spec.costs:
             if cost.resource in actor.value_links and cost.amount(x) > 0:
@@ -1161,6 +1167,9 @@ class Game:
         except ValueError as exc:
             sheet.forbid(str(exc))
             return False
+        if self._cost_block(actor, spec, sheet.x):
+            sheet.forbid("一种支付方式当前不可用")
+            return False
         if (not sheet.automatic and not sheet.params.get("spell_step")
                 and self._ability_action_cost(actor, spec, sheet.x) > actor.actions):
             sheet.forbid("本次所需出手不足")
@@ -1185,6 +1194,8 @@ class Game:
         try:
             for op in ops or ():
                 kind = op["op"]
+                if kind == "add_status" and op.get("payment_options"):
+                    op_runner.choose_payment_resource(sheet, op)
                 if kind in CONTROL_OPS:
                     actual = op_runner.op_targets(self, sheet, op, {})
                     if len(actual) != 1:
@@ -1254,7 +1265,7 @@ class Game:
                    relic: RelicInstance | None = None, passive: bool = False) -> CostItem:
         item = CostItem(
             cid=self.next_cost_id(), payer=payer, resource=resource,
-            amount=amount, nominal=amount, trait=trait, note=note, relic=relic, passive=passive,
+            amount=amount, nominal=amount, nominal_payer=payer, trait=trait, note=note, relic=relic, passive=passive,
         )
         sheet.costs.append(item)
         return item
@@ -1311,10 +1322,15 @@ class Game:
             index += 1
             if item.paid or item.skipped or item.amount <= 0:
                 continue
-            self._apply_offsets(sheet, item)          # 先结算抵扣，再分摊剩余实际支付
+            # 拆出的份额与派生支付没有声明抵扣；只有主动提交的原支付使用抵扣项。
+            if not item.echoed and not item.done_listeners:
+                self._apply_offsets(sheet, item)
             if item.amount <= 0:
                 item.paid = True
                 self.emit(f"  抵扣：{item.payer.name} 的 {item.resource}{item.nominal} 已全部抵扣")
+                self.bus.fire("cost.after", sheet, {"item": item})
+                if not sheet.valid:
+                    return False
                 continue
             self.bus.fire("cost.before", sheet, {"item": item})
             if not sheet.valid:
@@ -1326,7 +1342,10 @@ class Game:
                     f"  付不起：{item.payer.name} 的 {item.resource}{item.amount}"
                 )
                 return False
-        return True
+            self.bus.fire("cost.after", sheet, {"item": item})
+            if not sheet.valid:
+                return False
+        return sheet.valid
 
     def _apply_offsets(self, sheet: Sheet, item: CostItem) -> None:
         """抵扣（正文·代价：分摊类先结算抵扣，再平分剩余实际支付）。
@@ -1367,6 +1386,8 @@ class Game:
     def _pay_item(self, sheet: Sheet, item: CostItem, *, restorable: bool = False) -> bool:
         payer = item.payer
         if item.resource == "points":
+            if item.clamp:
+                item.amount = min(item.amount, max(0, payer.fake_points) + max(0, payer.points))
             return self._pay_points_item(sheet, item)
         if item.resource == "depletion":
             # 枯竭X（正文「代价」）：登记待扣额度，支付时不改当前法力或法限；
