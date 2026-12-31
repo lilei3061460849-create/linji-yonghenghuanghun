@@ -193,6 +193,36 @@
       "cost": [{"resource": "mana", "expr": "2*X"}, {"resource": "action", "expr": 1}],
       "target": {"mode": "explicit", "count": 1},
       "ops": [{"op": "add_status", "kind": "脆弱", "remains": "inf", "values": {"loss_repeat_once": "X"}}]
+    },
+    {
+      "key": "extra_action_cost", "heading": "迟滞", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "action", "expr": 1}], "cooldown": "X",
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "迟滞", "remains": "X", "values": {"action_surcharge": 1}}]
+    },
+    {
+      "key": "block_previously_used_abilities", "heading": "唯一", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "唯一", "remains": "X", "payload": {"block_used_abilities": true}}]
+    },
+    {
+      "key": "visible_scene_numbers", "heading": "看破", "settlement_category": "无", "timing": "active", "tags": ["innate"],
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "看破", "remains": "X", "payload": {"reveal_number_panel": true}}]
+    },
+    {
+      "key": "extend_chosen_status", "heading": "回响", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "extend_status", "choose_status": true, "amount": "X"}]
+    },
+    {
+      "key": "remove_chosen_statuses", "heading": "遗忘", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "20*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "remove_statuses"}]
     }
   ]
 }

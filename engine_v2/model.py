@@ -243,6 +243,7 @@ class Character:
                 "cooldowns": Cell("cooldowns", {}),
                 "forgotten": Cell("forgotten", []),
                 "spells": Cell("spells", []),
+                "used_abilities": Cell("used_abilities", {}),
                 "actions": Cell("actions", 0),
                 "alive": Cell("alive", True),
                 "pre_zero_panel": Cell("pre_zero_panel", None),

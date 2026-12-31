@@ -304,10 +304,12 @@ class Game:
                                "target": step.get("target", "caster")})
         if trigger is not None and trigger.get("event") not in EVENTS:
             raise ValueError(f"法术触发时机没有登记：{trigger.get('event')}")
-        if char.actions < 1:
+        actions = 1 + self._action_surcharge(char)
+        if char.actions < actions:
             self.emit(f"  无效：{char.name} 没有出手支付法术定义流程")
             return None
-        self.basic.spend_action(char, who=who, what="法术定义流程（固定 1 次主动出手）")
+        for _ in range(actions):
+            self.basic.spend_action(char, who=who, what="法术定义流程")
         binding = {"name": name, "trigger": trigger, "steps": norm_steps, "x": x,
                    "lifecycle": lifecycle, "seq": self._spell_seq}
         self._spell_seq += 1
@@ -340,14 +342,16 @@ class Game:
                 self.emit(f"  法术中断：第 {index + 1} 步：{blocked}")
                 return
             if not auto:
-                if char.actions < 1:
+                actions = 1 + self._action_surcharge(char)
+                if char.actions < actions:
                     self.emit(f"  法术中断：第 {index + 1} 步前主动出手不足"
                               "——已结算步骤保留，出手不退")
                     return
-                self.basic.spend_action(
-                    char, who=char.name,
-                    what=f"法术【{binding['name']}】第 {index + 1} 步",
-                )
+                for _ in range(actions):
+                    self.basic.spend_action(
+                        char, who=char.name,
+                        what=f"法术【{binding['name']}】第 {index + 1} 步",
+                    )
             x_step = eval_expr(str(step.get("x", "X")), spell_x, {"count": count})
             target = self._spell_target(char, step.get("target", "caster"))
             sheet = self._use_ability(
@@ -567,11 +571,20 @@ class Game:
             c.alive and c.present and c.status_flag("others_select_self") for c in self.characters)
 
     def _ability_block(self, actor: Character, spec: AbilitySpec, *, automatic: bool = False) -> str | None:
+        if actor.status_flag("block_used_abilities") and spec.key in actor.get("used_abilities"):
+            return "当前不能再次发动已用的道纹"
         if any(status.payload.get("blocked_ability_tag") in spec.tags for status in actor.active_statuses()):
             return "该类道纹被限制发动"
         if not automatic and actor is not self.turn_owner and actor.status_flag("block_off_turn_ability"):
             return "当前不可在回合外主动发动道纹"
         return None
+
+    @staticmethod
+    def _action_surcharge(actor: Character) -> int:
+        return sum(max(0, status.values.get("action_surcharge", 0)) for status in actor.active_statuses())
+
+    def _ability_action_cost(self, actor: Character, spec: AbilitySpec, x: int) -> int:
+        return self._action_surcharge(actor) + sum(cost.amount(x) for cost in spec.costs if cost.resource == "action")
 
     @staticmethod
     def _cooldown_fits(actor: Character, spec: AbilitySpec, x: int) -> bool:
@@ -597,7 +610,7 @@ class Game:
                 or actor not in self.characters or not actor.alive or not actor.present or actor.actions < 1):
             return False
         for relic in actor.relics:
-            if self.relic_active(actor, relic) and any(
+            if actor.actions >= 1 + self._action_surcharge(actor) and self.relic_active(actor, relic) and any(
                     self._relic_targets(actor, choice.target) for choice in self.registry.relic(relic.key).active.values()):
                 return True
         for instance in actor.abilities:
@@ -617,7 +630,7 @@ class Game:
 
     def _affordable(self, actor: Character, spec: AbilitySpec, x: int) -> bool:
         if (self._ability_block(actor, spec) or not self._cooldown_fits(actor, spec, x)
-                or sum(cost.amount(x) for cost in spec.costs if cost.resource == "action") > actor.actions):
+                or self._ability_action_cost(actor, spec, x) > actor.actions):
             return False
         for cost in spec.costs:
             if cost.resource in actor.value_links and cost.amount(x) > 0:
@@ -670,6 +683,25 @@ class Game:
         usable = self.relic_passive if passive else self.relic_active
         return next((relic for relic in char.relics
                      if usable(char, relic) and trait in self.registry.relic(relic.key).traits), None)
+
+    def visible_values_for(self, viewer: Character) -> dict[str, dict]:
+        """受数值全视权限保护的纯数值投影；不给出裁定、脚本或状态的私有数据。"""
+        if viewer not in self.characters or not viewer.alive or not viewer.present or not viewer.status_flag("reveal_number_panel"):
+            return {}
+        return {
+            char.uid: {
+                "hp": char.hp, "blood_limit": char.blood_limit, "mana": char.mana, "mana_limit": char.mana_limit,
+                "hp_cap_exempt": self.basic.cap_exempt(char, "hp"), "mana_cap_exempt": self.basic.cap_exempt(char, "mana"),
+                "points": char.points, "fake_points": char.fake_points, "actions": char.actions,
+                "mutation": char.mutation, "depletion": char.depletion, "role_count": char.role_count,
+                "cooldowns": dict(char.cooldowns), "used_abilities": dict(char.get("used_abilities")),
+                "statuses": {status.sid: {"remains": status.remains, "values": dict(status.values)}
+                             for status in char.active_statuses()},
+                "relics": {relic.pickup_seq: {"durability": relic.durability, "cap": relic.max_durability}
+                           for relic in char.relics},
+            }
+            for char in self.characters if char.present and char.alive
+        }
 
     def acquired_count(self, char: Character) -> int:
         return len([a for a in char.abilities if a.origin != "innate"])
@@ -971,7 +1003,7 @@ class Game:
         self.sheets.append(sheet)
         if (self.battle_over or self.special.pending_redemption is not None
                 or actor not in self.characters or not actor.alive or not actor.present
-                or not self.relic_active(actor, relic) or actor.actions < 1):
+                or not self.relic_active(actor, relic) or actor.actions < 1 + self._action_surcharge(actor)):
             sheet.forbid("当前不能使用该遗物")
         elif choice is None or target not in self._relic_targets(actor, choice.target):
             sheet.forbid("遗物用法或目标不合法")
@@ -988,7 +1020,7 @@ class Game:
                     sheet.forbid(str(exc))
                     return self._void(sheet)
         self.emit(f"  结算单#{sheet.sid} 开单：{actor.name} 用【{sheet.title()}】 → {sheet.target_names()}")
-        self.spawn_cost(sheet, payer=actor, resource="action", amount=1)
+        self.spawn_cost(sheet, payer=actor, resource="action", amount=1 + self._action_surcharge(actor))
         self.spawn_cost(sheet, payer=actor, resource="relic", amount=1, relic=relic)
         return self._resolve_sheet(sheet, ops=choice.ops)
 
@@ -1034,6 +1066,10 @@ class Game:
         if not sheet.valid:
             return self._void(sheet)
         self._register_cooldown(sheet)
+        used = sheet.original_ability or sheet.ability
+        if used is not None:
+            self.basic.set_cell(actor, "used_abilities", {**actor.get("used_abilities"), used.key: sheet.x},
+                                who=actor.name, what="记录成功发动及其 X")
         self.emit(f"  记账：结算单#{sheet.sid} 完成（账本共 {len(self.ledger.changes)} 笔改动）")
         return sheet
 
@@ -1125,6 +1161,10 @@ class Game:
         except ValueError as exc:
             sheet.forbid(str(exc))
             return False
+        if (not sheet.automatic and not sheet.params.get("spell_step")
+                and self._ability_action_cost(actor, spec, sheet.x) > actor.actions):
+            sheet.forbid("本次所需出手不足")
+            return False
         if not self._validate_cost_waivers(sheet):
             return False
         if spec.target.mode == "mapped":
@@ -1163,6 +1203,12 @@ class Game:
                             not isinstance(races.get(t.name), str) or races[t.name] not in self.registry.races_by_name
                             for t in targets):
                         raise ValueError("须为改种族动作的每名对象提交合法种族")
+                elif kind == "remove_statuses" or (kind == "extend_status" and op.get("choose_status")):
+                    for target in dict.fromkeys(op_runner.op_targets(self, sheet, op, {})):
+                        picked = op_runner.select_statuses(sheet, target, finite_only=kind == "extend_status")
+                        if kind == "remove_statuses" and not self._adjust_target_count(sheet, sheet.x, min(sheet.x, len(picked))):
+                            return False
+                        sheet.status_choices[(kind, target.uid)] = tuple(s.sid for s in picked)
                 elif kind == "move_status":
                     receiver = sheet.params.get("receiver")
                     if not isinstance(receiver, Character) or receiver not in self.characters or not receiver.alive:
@@ -1245,6 +1291,9 @@ class Game:
                 self.emit(f"  代价豁免：{self.registry.relic(waiver.key).name} 免付 {cost.resource}{item.nominal}")
             elif skip_action and cost.resource == "action":
                 item.skipped = True
+        surcharge = self._action_surcharge(sheet.actor)
+        if not skip_action and surcharge:
+            self.spawn_cost(sheet, payer=sheet.actor, resource="action", amount=surcharge, note="额外出手")
         if not self.pay_cost_items(sheet, 0):
             sheet.forbid("付不起代价")
             return

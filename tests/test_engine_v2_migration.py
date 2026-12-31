@@ -38,7 +38,8 @@ class Pair:
         old = self.old.execute_action("use_daowen", {**old_args, **(legacy_params or {})})
         sheet = self.new.use_ability(self.modern[0], name, x, [] if target is None else [self.modern[target]],
                                      params=params)
-        assert old["success"] == sheet.valid == valid, (old.get("error"), sheet.forbid_reason)
+        activated = old["success"] and not old.get("skipped", False)
+        assert activated == sheet.valid == valid, (old.get("error"), sheet.forbid_reason)
         self.assert_panels()
         return sheet
 
@@ -403,3 +404,76 @@ def test_legal_fixed_segment_count_is_not_a_recursion_overflow(pair):
     pair.give("连击")
     hits = pair.cast("连击", 257, 1)
     assert (pair.modern[0].hp, pair.modern[1].hp, len(hits.effects)) == (486, 743, 257)
+
+
+def test_action_surcharge_is_paid_once_and_checked_before_resource_costs(pair):
+    pair.give("迟滞")
+    pair.give("慈悲")
+    pair.cast("迟滞", 1, 0)
+    pair.cast("慈悲", 2, 0, valid=False)
+    actor = pair.modern[0]
+    assert (actor.actions, actor.mana) == (1, 30)
+    grant_extra_actions(pair.legacy[0], 1)
+    pair.cast("慈悲", 2, 0)
+    assert actor.actions == 0 and pair.legacy[0].actions_used_this_round == 2
+    print("迟滞1：只有一次出手时零扣费拒绝；有两次时恰付两次，不多扣")
+
+
+def test_previously_used_lock_does_not_block_new_ability_and_expires(pair):
+    healing = pair.give("慈悲")
+    pair.give("唯一")
+    pair.give("假钞")
+    pair.cast("慈悲", 1, 0)
+    pair.cast("唯一", 1, 0)
+    pair.cast("慈悲", 1, 0, valid=False)
+    pair.cast("假钞", 1)
+    assert pair.modern[0].get("used_abilities")[healing.key] == 1
+    pair.new.close_turn(pair.modern[0])
+    pair.legacy[0].tick_status_effects()
+    pair.cast("慈悲", 1, 0)
+    print("唯一1：已成功发动过的不能重用，新道纹可发动；到期正常恢复")
+
+
+def test_numbers_revealed_only_to_the_buffed_viewer(pair):
+    spec = pair.give("看破")
+    assert spec.tags == ("innate",)
+    pair.cast("看破", 1, 1)
+    a, b, c = pair.modern
+    old = pair.old.combat.visible_values_for(pair.legacy[1])
+    new = pair.new.visible_values_for(b)
+    for i, actor in enumerate(pair.modern):
+        assert old[pair.legacy[i].runtime_id]["current_hp"] == new[actor.uid]["hp"]
+        assert old[pair.legacy[i].runtime_id]["current_mana"] == new[actor.uid]["mana"]
+    assert pair.new.visible_values_for(a) == pair.new.visible_values_for(c) == {}
+    pair.new.close_turn(b)
+    assert pair.new.visible_values_for(b) == {}
+    print("看破1：只有获状态者可见三人面板，实值与旧引擎相同；到期清权限")
+
+
+def test_extend_only_the_selected_finite_status(pair):
+    for name in ("回响", "坏死", "不死", "弱化"):
+        pair.give(name)
+    pair.cast("坏死", 1, 1)
+    pair.cast("不死", 1, 1)
+    pair.cast("弱化", 1, 1)
+    target = pair.modern[1]
+    pair.cast("回响", 2, 1, valid=False)
+    pair.cast("回响", 2, 1, valid=False, params={"choices": {"statuses": {target.uid: [target.statuses[-1].sid]}}},
+              legacy_params={"status_index": 2})
+    pair.cast("回响", 2, 1, params={"choices": {"statuses": {target.uid: [target.statuses[1].sid]}}},
+              legacy_params={"status_index": 1})
+    assert [s.remains for s in target.statuses] == [1, 3, None]
+    assert [s.remaining_rounds for s in pair.legacy[1].status_effects] == [1, 3, -1]
+    print("回响2：多候选不明选或选∞都拒；显选后仅所选实例 1→3")
+
+
+def test_cleanse_lowers_coefficient_before_cost_and_revokes_cap_exemption(pair):
+    for name in ("遗忘", "增殖", "慈悲"):
+        pair.give(name)
+    pair.cast("遗忘", 1, 1, valid=False)
+    pair.cast("增殖", 1, 1)
+    pair.cast("慈悲", 2, 1)
+    assert pair.modern[1].hp == 153
+    sheet = pair.cast("遗忘", 2, 1)
+    assert sheet.x == 1 and pair.modern[0].mana == 8 and pair.modern[1].hp == 151
+    print("遗忘2：目标只有一种持续状态，X降1付20；无限血限撤去，生命由153压回151")

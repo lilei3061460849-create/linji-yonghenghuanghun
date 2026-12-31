@@ -45,6 +45,7 @@ PRIMITIVE_OPS = frozenset(
         "add_resource",
         "lose_resource",
         "extend_status",
+        "remove_statuses",
         "surge_panel",
         "admit_creations",
         "record_corpses",
@@ -61,7 +62,7 @@ PRIMITIVE_OPS = frozenset(
 )
 # 以一名来源或持有者为参数的动词。
 SINGLE_TARGET_OPS = frozenset({"move_status", "transfer_abilities", "toggle_relics", "take_relic", "seal_relic",
-                               "reset_relic_durability"})
+                               "reset_relic_durability", "remove_statuses"})
 # 这些动词处理单据／到期凭据，而非另一批角色，不能宣称把凭据发给场上所有人。
 _CONTEXT_OPS = frozenset({"admit_creations", "merge_creations", "random_pool", "return_ability", "release_relic",
                           "revert_race", "restore_innate_relic"})

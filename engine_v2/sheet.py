@@ -76,6 +76,7 @@ class Sheet:
     interferences: list[dict[str, Any]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     random_pools: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    status_choices: dict[tuple[str, str], tuple[int, ...]] = field(default_factory=dict)
     declaration_inputs: tuple[DeclarationInput, ...] = ()
     declaration_source: str = ""
     forbid_reason: str | None = None

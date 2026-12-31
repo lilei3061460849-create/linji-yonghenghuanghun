@@ -86,6 +86,20 @@ def op_targets(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -
                       filter_selected=getattr(sheet, "kind", None) != "event" or "listener" in ctx)
 
 
+def select_statuses(sheet: Any, target: Character, *, finite_only: bool) -> list:
+    """提交持有者当前状态实例编号，数量及候选在支付前检查。"""
+    candidates = {s.sid: s for s in target.active_statuses() if not finite_only or (s.remains or 0) > 0}
+    raw = sheet.submitted_choice("statuses", target.uid)
+    if raw is None:
+        if finite_only and len(candidates) != 1:
+            raise ValueError("须明确选择一种可延长的有限持续状态")
+        return list(candidates.values())
+    if (not isinstance(raw, list) or not raw or any(type(sid) is not int or sid not in candidates for sid in raw)
+            or len(set(raw)) != len(raw) or (finite_only and len(raw) != 1)):
+        raise ValueError("所选状态数量错误、重复或不在有效候选中")
+    return [candidates[sid] for sid in raw]
+
+
 def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, targets: list | None = None) -> None:
     kind = op["op"]
     x = getattr(sheet, "x", 0) if sheet is not None else int(ctx.get("x", 0))
@@ -298,6 +312,20 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
             )
             game.special.recheck(target, field)
             game.emit(f"  落地：{target.name} {field} +{applied}（到期丢弃超出部分）")
+        return
+
+    if kind == "remove_statuses" or (kind == "extend_status" and op.get("choose_status")):
+        for target in dict.fromkeys(targets):
+            picked = sheet.status_choices.get((kind, target.uid), ())
+            by_id = {s.sid: s for s in target.active_statuses()}
+            for sid in picked[:x] if kind == "remove_statuses" else picked:
+                if (status := by_id.get(sid)) is None or status not in target.statuses:
+                    continue  # 原实例已到期，不转扣同名新实例。
+                if kind == "remove_statuses":
+                    game.end_status(status, reason="移除持续效果")
+                elif (status.remains or 0) > 0:
+                    game.basic.set_status_field(target, status, "remains", status.remains + value("amount", target),
+                                                who=who, what="延长所选状态")
         return
 
     if kind == "extend_status":
