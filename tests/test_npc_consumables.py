@@ -100,7 +100,10 @@ def test_wanjunyin_owned_by_npc_and_never_borrowed_from_player():
     combat, npc = arena()
     npc.consumables = [item("万钧印")]
     assert combat._wanjunyin_holder(npc)
-    # 第2批§3：万钧印在伤害管线入口自动触发——该次伤害改落玩家自己身上，不耗对方。
+    combat.set_settlement_chooser(
+        lambda request: "use" if request.key == "damage_redirect" and request.holder_id == npc.runtime_id else None
+    )
+    # NPC 持有者同意后，该次伤害改落玩家自己身上，不耗玩家遗物。
     npc_hp0 = npc.current_hp
     player_hp0 = combat.state.player.current_hp
     first = deal_damage(combat, combat.state.player, npc, 5)

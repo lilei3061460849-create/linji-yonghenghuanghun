@@ -52,8 +52,11 @@ def test_wanjunyin_is_a_three_durability_consumable_not_a_relic():
     )
     state.consumables.append(item)
     combat = CombatEngine(state, DiceEngine())
+    combat.set_settlement_chooser(
+        lambda request: "use" if request.key == "damage_redirect" and request.holder_id == player.runtime_id else None
+    )
 
-    # 第2批§3：万钧印在伤害入口自动改道（每次耗1耐久），耐久耗尽后不再改道。
+    # 持有者选择改道时每次耗1耐久，耐久耗尽后不再改道。
     first = deal_damage(combat, attacker, player, 10)
     assert first["wanjunyin"]["converted_to"] == attacker.name
     assert player.current_hp == 100 and attacker.current_hp == 90
