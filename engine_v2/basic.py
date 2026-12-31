@@ -507,6 +507,10 @@ class BasicActions:
             self.set_status_field(char, existing, "payload", payload, who=who, what=f"{kind} 刷新来源")
             if merge == "latest":
                 self.set_status_field(char, existing, "values", dict(values or {}), who=who, what=f"{kind} 更新快照")
+            elif merge == "sum":
+                for field, added in (values or {}).items():
+                    self.set_status_value(char, existing, field, existing.values.get(field, 0) + added,
+                                          who=who, what=f"{kind} 合并数值")
             # 两种相反的上限约束以最后施加者为准，同名合并也要重新排顺序。
             if char.statuses[-1] is not existing:
                 index = char.statuses.index(existing)

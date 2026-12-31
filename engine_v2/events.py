@@ -42,6 +42,7 @@ class Listener:
     relic: RelicInstance | None = None
     every: int | None = None
     auto_wear: bool = True
+    priority: int = 0
 
 
 def ceil_share(total: int, parts: int) -> int:
@@ -86,7 +87,7 @@ class EventBus:
                             choose=spec.get("choose"),
                             every=spec.get("every"),
                             status=status,
-                            source=status.kind,
+                            source=status.kind, priority=spec.get("priority", 0),
                         )
                     )
             for instance in char.abilities:
@@ -106,7 +107,7 @@ class EventBus:
                             choose=spec.get("choose"),
                             every=spec.get("every"),
                             status=None,
-                            source=instance.key,
+                            source=instance.key, priority=spec.get("priority", 0),
                         )
                     )
             for relic in char.relics:
@@ -126,7 +127,7 @@ class EventBus:
                             choose=spec.get("choose"),
                             every=spec.get("every"),
                             status=None,
-                            source=relic.key,
+                            source=relic.key, priority=spec.get("priority", 0),
                             relic=relic,
                             auto_wear=spec.get("auto_wear", not any(
                                 op["op"] == "add_durability" and own_relic_op(op)
@@ -135,6 +136,8 @@ class EventBus:
                             )),
                         )
                     )
+        if event == "damage.adjust":
+            out.sort(key=lambda listener: listener.priority)
         return out
 
     # ---- 触发 ----------------------------------------------------------
@@ -410,7 +413,8 @@ class EventBus:
             return game._invoke_triggered_ability(sheet, listener.owner, action["key"], action["up_to"])
 
         if kind == "adjust_damage":
-            if effect is None or effect.kind != "damage" or effect.amount <= 0:
+            # 窗口只由正的格挡剩余开启，内部规则则继续读取上一步的值（包括 0）。
+            if effect is None or effect.kind != "damage":
                 return False
             delta = game.resolve_amount(action["amount"], sheet,
                                         {**ctx, "status": listener.status, "listener": listener}, target=listener.owner)

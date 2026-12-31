@@ -383,6 +383,8 @@ class Registry:
         for item in list(listen or ()):
             if item.get("on") not in EVENTS:
                 raise SpecError(f"{where} 听了没有登记的事件：{item.get('on')}")
+            if "priority" in item and (item["on"] != "damage.adjust" or type(item["priority"]) is not int):
+                raise SpecError(f"{where} 的 priority 仅用于伤害调整，须给出整数")
             if "every" in item and (item["on"] != "hp.loss" or type(item["every"]) is not int or item["every"] < 1):
                 raise SpecError(f"{where} 的 every 只用于 hp.loss，须给出正整数失血阈值")
             if "auto_wear" in item and (not relic_context or type(item["auto_wear"]) is not bool):
@@ -441,6 +443,14 @@ class Registry:
             if op["op"] in _CONTEXT_OPS and scope != "selected":
                 raise SpecError(f"{where} 的 {op['op']} 操作单据或凭据，不接受额外对象：{scope}")
             kind = op["op"]
+            if "when" in op:
+                check = op["when"]
+                if (kind not in {"add_status", "gain_hp", "lose_hp"} or not isinstance(check, dict)
+                        or check.keys() != {"at_most"} or not isinstance(check["at_most"], list)
+                        or len(check["at_most"]) != 2):
+                    raise SpecError(f"{where} 的动作条件须提交两个可比较的数值")
+                for amount in check["at_most"]:
+                    self._validate_amount(amount, f"{where}·动作条件", names)
             if "replace_same_kind" in op and (kind != "add_status" or type(op["replace_same_kind"]) is not bool):
                 raise SpecError(f"{where} 只能在施加状态时声明是否替换同名状态")
             if "include_source_group" in op and (scope != "all_except_selected"
@@ -515,7 +525,7 @@ class Registry:
                 for key, spec in op.get("values", {}).items():
                     self._validate_amount(spec, f"{where}·状态数值 {key}", names)
                 payload = op.get("payload", {})
-                if (payload.get("duration_merge") not in (None, "first", "latest")
+                if (payload.get("duration_merge") not in (None, "first", "latest", "sum")
                         or payload.get("enforce_cap") not in (None, "hp", "mana")
                         or type(op.get("exclude_source", False)) is not bool):
                     raise SpecError(f"{where} 的持续合并、上限覆盖或来源标记无效")

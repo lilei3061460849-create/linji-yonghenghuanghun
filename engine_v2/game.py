@@ -679,7 +679,8 @@ class Game:
             return False
         for relic in actor.relics:
             if actor.actions >= 1 + self._action_surcharge(actor) and self.relic_active(actor, relic) and any(
-                    self._relic_targets(actor, choice.target) for choice in self.registry.relic(relic.key).active.values()):
+                    (not choice.combat_only or self.battle_in_progress) and self._relic_targets(actor, choice.target)
+                    for choice in self.registry.relic(relic.key).active.values()):
                 return True
         for instance in actor.abilities:
             if instance.disabled or actor.cooldowns.get(instance.key, 0) > 0:
@@ -714,7 +715,7 @@ class Game:
                 # 耐久在结算时再看；属性点可透支（先假后真，不足扣面板或记负债）；
                 # 枯竭=登记额度、面板代价与异变层数=结算时看、失忆=按自身拥有的道纹种数看
                 continue
-            if cost.amount(x) > actor.get(cost.resource):
+            if self._personal_cost_amount(actor, cost.resource, cost.amount(x)) > actor.get(cost.resource):
                 return False
         return True
 
@@ -1491,6 +1492,12 @@ class Game:
                 return False
         return True
 
+    @staticmethod
+    def _personal_cost_amount(actor: Character, resource: str, amount: int) -> int:
+        if resource == "mana" and actor.status_flag("halve_mana_cost"):
+            return ceil_div(amount, 2)
+        return amount
+
     def phase_cost(self, sheet: Sheet) -> None:
         # 法术步骤与自动触发只免重复占手，其余代价走同一张单。
         if not self._validate_cost_waivers(sheet):
@@ -1507,6 +1514,8 @@ class Game:
                 self.emit(f"  代价豁免：{self.registry.relic(waiver.key).name} 免付 {cost.resource}{item.nominal}")
             elif skip_action and cost.resource == "action":
                 item.skipped = True
+            else:
+                item.amount = self._personal_cost_amount(sheet.actor, item.resource, item.amount)
         surcharge = self._action_surcharge(sheet.actor)
         if not skip_action and surcharge:
             self.spawn_cost(sheet, payer=sheet.actor, resource="action", amount=surcharge, note="额外出手")
@@ -1831,7 +1840,7 @@ class Game:
         for op in ops or ():
             if not sheet.valid:
                 break
-            reads_live = op["op"] == "shift_hp_to" or any(
+            reads_live = "when" in op or op["op"] == "shift_hp_to" or any(
                 op_runner.reads_live_value(op.get(key)) for key in ("amount", "random_total", "times")
             )
             if (reads_live or op["op"] not in op_runner.HP_EFFECTS) and any(not e.done for e in sheet.effects):
@@ -1840,6 +1849,10 @@ class Game:
                 if not sheet.valid:
                     break
             targets = op_runner.op_targets(self, sheet, op, ctx)
+            if "when" in op:
+                current, limit = op["when"]["at_most"]
+                targets = [t for t in targets if self.resolve_amount(current, sheet, ctx, target=t)
+                           <= self.resolve_amount(limit, sheet, ctx, target=t)]
             if op["op"] in op_runner.HP_EFFECTS:
                 self._plan_effects(sheet, op, ctx, targets)
             else:
@@ -1963,8 +1976,9 @@ class Game:
         if effect.kind != "damage":
             return True
         original = effect.amount
-        if not effect.payload.get("damage_prepared"):
-            source = self.by_uid(effect.source_uid)
+        prepared = effect.payload.get("damage_prepared")
+        source = self.by_uid(effect.source_uid)
+        if not prepared:
             if source is not None:
                 if source.status_flag("pierce_shield"):
                     effect.payload["source_pierce"] = True
@@ -1977,6 +1991,19 @@ class Game:
             return False             # 被减到 0 即停止；原生 0 段仍参与抵消。
         if effect.amount > 0 and effect.target.status_flag("convert_damage_to_heal"):
             effect.kind = "heal"
+        elif effect.amount > 0 and not prepared and source is not None:
+            for status in source.active_statuses():
+                uses = status.values.get("cancel_outgoing_damage_hits", 0)
+                if uses <= 0:
+                    continue
+                if uses == 1:
+                    self.end_status(status, reason="正伤害取消次数用尽")
+                else:
+                    self.basic.set_status_value(source, status, "cancel_outgoing_damage_hits", uses - 1,
+                                                who=source.name, what="取消本次正伤害")
+                effect.payload["hit_cancelled"] = True
+                effect.amount = 0
+                return False
         return True
 
     def _run_effects(self, sheet: Sheet) -> None:

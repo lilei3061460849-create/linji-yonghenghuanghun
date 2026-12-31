@@ -24,12 +24,12 @@ class DocEntry:
     acquisition: str = ""
 
 
-def _iter_sections(path: Path, marker: str = "### ") -> list[tuple[str, list[str]]]:
+def _iter_sections(path: Path, markers: tuple[str, ...] = ("### ",)) -> list[tuple[str, list[str]]]:
     sections: list[tuple[str, list[str]]] = []
     current_name: str | None = None
     current_body: list[str] = []
     for raw in path.read_text(encoding="utf-8").splitlines():
-        if raw.startswith(marker):
+        if (marker := next((mark for mark in markers if raw.startswith(mark)), None)) is not None:
             if current_name is not None:
                 sections.append((current_name, current_body))
             current_name = raw[len(marker):].strip()
@@ -74,7 +74,7 @@ def load_daowen_entries(path: Path = DAOWEN_INDEX) -> dict[str, DocEntry]:
 
 def load_relic_entries(path: Path = RELIC_INDEX) -> dict[str, DocEntry]:
     entries: dict[str, DocEntry] = {}
-    for name, body in _iter_sections(path):
+    for name, body in _iter_sections(path, ("### ", "#### ")):
         text = ""
         for line in body:
             stripped = line.strip()
