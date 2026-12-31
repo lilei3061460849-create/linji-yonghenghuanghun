@@ -102,6 +102,10 @@ class DiscoveryRules:
                                  who=owner.name, what=what)
 
     def relic_candidates(self, holder: Character, pool: str) -> tuple[str, ...]:
+        spec = self.game.registry.relic_discovery_pools[pool]
+        if not spec.finite_stock:
+            # 固定规格是模板，可再次领取同规格的另一实例；同一次揭示仍不重复。
+            return spec.entries
         owned = {relic.key for relic in holder.relics}
         return tuple(key for key in self._stock(pool) if key not in owned)
 
@@ -116,7 +120,9 @@ class DiscoveryRules:
             raise ValueError("发现的当前耐久与上限不合法")
         return count, (current, cap)
 
-    def _check_relics(self, holder: Character, pool: str) -> None:
+    def _check_relics(self, holder: Character, pool: str, *, removing: RelicInstance | None = None) -> None:
+        if not self.game.special.effect_target_available(holder):
+            raise ValueError("遗物接收者当前不可用")
         spec = self.game.registry.relic_discovery_pools[pool]
         if spec.battle_only and not self.game.battle_in_progress:
             raise ValueError("该遗物池仅在本场战斗可发现")
@@ -124,32 +130,46 @@ class DiscoveryRules:
             self.require_clear()
         if not self.relic_candidates(holder, pool):
             raise ValueError("没有未持有的可发现遗物")
-        if holder is not self.game.book_owner and not self.game.relics.can_acquire(holder):
+        if holder is not self.game.book_owner and not self.game.relics.can_acquire(holder, removing=removing):
             raise ValueError("遗物接收者没有可用承载")
 
     def prepare_relics(self, sheet: Sheet, holder: Character, op: dict) -> None:
         self._relic_terms(sheet, holder, op)
-        self._check_relics(holder, op["pool"])
+        removing = None
+        if op.get("destroy_selected_relic"):
+            removing, = self.game.relics.selected(sheet, "destroy_for_discovery", holder)
+            sheet.discovery_removals[id(op), holder.uid] = (removing, removing.pickup_seq)
+        self._check_relics(holder, op["pool"], removing=removing)
 
     def open_relics(self, sheet: Sheet, holder: Character, op: dict) -> None:
         pool = op["pool"]
+        removing = None
         try:
             count, durability = self._relic_terms(sheet, holder, op)
-            self._check_relics(holder, pool)
+            if op.get("destroy_selected_relic"):
+                choice = sheet.discovery_removals.get((id(op), holder.uid))
+                if (choice is None or sheet.actor is None or choice[0].pickup_seq != choice[1]
+                        or not self.game.relics.can_operate("destroy_for_discovery", sheet.actor, holder, choice[0])):
+                    raise ValueError("开单时选择的遗物不再可销毁")
+                removing = choice[0]
+            self._check_relics(holder, pool, removing=removing)
         except ValueError as exc:
             # An intervening effect may have changed eligibility after the preflight.
             self.game.emit(f"  发现未生成：{exc}")
             return
+        source = sheet.title()
+        if removing is not None:
+            self.game.relics.destroy(sheet.actor, holder, removing, who=sheet.actor.name, what=f"{source}：销毁原遗物")
         spec = self.game.registry.relic_discovery_pools[pool]
         stock_owner = self.game.book_owner
         if (spec.stock_key is not None and stock_owner is not None
                 and spec.stock_key not in stock_owner.get("relic_discovery_stock")):
             self._set_stock(spec.stock_key, spec.entries, what="初始化本轮回的发现库存")
-        source = sheet.title()
         for i in range(count):
             candidates = self.relic_candidates(holder, pool)
             interactive = holder is self.game.book_owner
-            if not candidates or (not interactive and not self.game.relics.can_acquire(holder)):
+            if (not candidates or not self.game.special.effect_target_available(holder)
+                    or (not interactive and not self.game.relics.can_acquire(holder))):
                 break
             options = self._draw(holder, source, candidates)
             offer = DiscoveryOffer("", source, options, pool, count - i - 1, durability, spec.battle_only)

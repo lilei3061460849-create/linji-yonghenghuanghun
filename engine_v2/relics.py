@@ -36,9 +36,10 @@ class RelicRules:
     def locked(holder: Character) -> bool:
         return any(relic.personality == "obsessed" for relic in holder.relics)
 
-    def can_acquire(self, holder: Character, *, innate: bool = False, allow_page_overflow: bool = False) -> bool:
+    def can_acquire(self, holder: Character, *, innate: bool = False, allow_page_overflow: bool = False,
+                    removing: RelicInstance | None = None) -> bool:
         return (holder.alive and not self.locked(holder)
-                and (innate or allow_page_overflow or self.game.has_free_page(holder)))
+                and (innate or allow_page_overflow or self.game.has_free_page(holder, removing=removing)))
 
     def _set(self, holder: Character, relic: RelicInstance, field: str, value, *, what: str) -> None:
         self.game.basic._set_relic_field(holder, relic, field, value, who="世界", what=what)
@@ -177,6 +178,10 @@ class RelicRules:
             return relic.personality != "obsessed"
         if op == "reset_relic_durability":
             return relic.durability is not None
+        if op == "destroy_for_discovery":
+            spec = self._spec(relic)
+            return (relic.durability is not None and bool(spec.active) and relic.borrowed_from is None
+                    and not spec.innate and "undroppable" not in spec.traits)
         if op == "take_relic":
             return (operator is not holder and relic.personality != "paranoid" and not relic.sealed
                     and relic.borrowed_from is None and self.can_acquire(operator, innate=self._spec(relic).innate))

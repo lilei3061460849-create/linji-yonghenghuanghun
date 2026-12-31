@@ -780,10 +780,10 @@ class Game:
     def acquired_count(self, char: Character) -> int:
         return sum(card.uses_page for card in char.abilities)
 
-    def has_free_page(self, char: Character, *, count: int = 1) -> bool:
+    def has_free_page(self, char: Character, *, count: int = 1, removing: RelicInstance | None = None) -> bool:
         if count == 0 or self.special.is_monster(char):
             return True
-        extra_relics = sum(not self.registry.relic(r.key).innate for r in char.relics)
+        extra_relics = sum(r is not removing and not self.registry.relic(r.key).innate for r in char.relics)
         return self.acquired_count(char) + extra_relics + count <= self.page_limit
 
     def can_gain_relic(self, char: Character) -> bool:

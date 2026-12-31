@@ -1,24 +1,26 @@
 """Exercise the generic discovery contract on small pools of working items, not official pool parity."""
 import pytest
 
-from engine.models import DaoWen, DaoWenInstance, Relic
+from engine.models import Consumable, DaoWen, DaoWenInstance, Relic
 from engine.world import WorldActorState, WorldState
 from engine_v2.discoveries import DiscoveryPending
 from engine_v2.game import Game
 from engine_v2.registry import SpecError
 from tests.test_engine_v2_migration import SOURCE, grant_target_card
 from tests.test_engine_v2_migration import pair as pair
-from tests.test_engine_v2_relic_candidates import attach_stock
+from tests.test_engine_v2_relic_candidates import attach_fixed, attach_stock
 
 FIXED = ("life_loss_cap_pill", "mana_battery", "shield_pierce_crystal")
 STOCK = ("incoming_damage_armor", "world_round_lamp")
 
 
-def install_sample(pair, pool, *, cost, count=1, durability=None, target="self"):
+def install_sample(pair, pool, *, cost, count=1, durability=None, target="self", destroy=False):
     recipient = {"mode": "explicit", "count": 0 if target == "self" else 1}
     action = {"op": "offer_discovery", "domain": "relic", "target": target, "count": count, "pool": pool}
     if durability is not None:
         action["durability"] = durability
+    if destroy:
+        action["destroy_selected_relic"] = True
     return pair.new.registry.install_ability({
         "key": f"discovery_sample_{pool}", "name": "验收用发现", "text": "验收用；不是正式道纹。", "timing": "active",
         "target": recipient, "cost": [cost, {"resource": "action", "expr": 1}], "ops": [action],
@@ -476,3 +478,119 @@ def test_battle_end_is_not_blocked_by_an_offer_from_the_same_sheet(pair):
     assert owner.get("discovery_sequence") == 1  # 确实登记过一组，不是跳过了发现。
     assert not game.discoveries.pending(owner) and not owner.relics
     assert owner.get("relic_discovery_stock") == {"relics": STOCK}
+
+
+def reforge_sample(pair, monkeypatch):
+    game = pair.new
+    owner = pair.modern[0]
+    game.registry.install_relic_pool("forge_fixture", {"entries": list(FIXED)})
+    spec = install_sample(pair, "forge_fixture", cost={"resource": "mana", "expr": "3*X"},
+                          target="selected", durability={"current": "X", "maximum": "X"}, destroy=True)
+    game.basic.grant_ability(owner, spec.key, "acquired", **SOURCE)
+    pair.legacy[0].dao_wen["回炉"] = DaoWenInstance(DaoWen("回炉", "", "", "", ""))
+    names = [game.registry.relic(key).name for key in FIXED]
+    monkeypatch.setattr(pair.old.combat, "_fixed_spec_consumable_pool", lambda: names)
+    return spec
+
+
+def test_reforge_fixture_creates_offer_after_destruction_and_allows_another_copy(pair, monkeypatch):
+    game = pair.new
+    owner = pair.modern[0]
+    old_battery, battery = attach_fixed(pair, "mana_battery")
+    old_crystal, crystal = attach_fixed(pair, "shield_pierce_crystal")
+    spec = reforge_sample(pair, monkeypatch)
+    game.page_limit = 3
+    assert not game.has_free_page(owner)
+    game.begin_round()
+    game.rng.seed(17)
+    pair.old.dice._rng.seed(17)
+    request = {"daowen_name": "回炉", "x": 3, "target_ref": "player:0", "trigger_spell_choices": {}}
+    before = game.ledger.checkpoint(), game.rng.getstate(), len(pair.old.dice.get_history())
+    assert not pair.old.execute_action("use_daowen", request)["success"]
+    request["item_name"] = old_crystal.name
+    assert not game.use_ability(owner, spec.key, 3, [owner]).valid
+    assert not game.use_ability(owner, spec.key, 3, [owner],
+                                params={"choices": {"relics": {owner.uid: [crystal.pickup_seq + 99]}}}).valid
+    assert (game.ledger.checkpoint(), game.rng.getstate(), len(pair.old.dice.get_history())) == before
+    assert list(owner.relics) == [battery, crystal] and pair.old.state.consumables == [old_battery, old_crystal]
+    params = {"choices": {"relics": {owner.uid: [crystal.pickup_seq]}}}
+    old = pair.old.execute_action("use_daowen", request)
+    assert old["success"], old
+    assert game.use_ability(owner, spec.key, 3, [owner], params=params).valid
+    offer, = game.discoveries.pending(owner)
+    assert offer_names(pair, offer) == pair.old.state.pending_item_choices
+    assert offer.durability_pair == (3, 3) and not offer.battle_only
+    assert list(owner.relics) == [battery] and pair.old.state.consumables == [old_battery]
+    assert not game.relics.ground and owner.mana == 21
+    pair.assert_panels()
+    assert pair.old.execute_action("choose_discovered_item", {"item_name": old_battery.name})["success"]
+    assert game.claim_discovery(owner, offer.key, battery.key) == battery.key
+    same, newer = owner.relics
+    assert same is battery and newer is not same and newer.key == same.key
+    assert [(item.durability, item.max_durability) for item in owner.relics] == [
+        (item.current_uses, item.max_uses) for item in pair.old.state.consumables] == [(3, 3), (3, 3)]
+    game.rewind_to_round_start()
+    assert list(owner.relics) == [battery, crystal] and owner.relics[1] is crystal
+    assert owner.mana == 21 and not game.discoveries.pending(owner)
+    assert not game.ledger.draws[before[0][1]:]
+
+
+def test_reforge_fixture_nonplayer_uses_the_page_freed_by_destruction(pair, monkeypatch):
+    game = pair.new
+    owner, enemy, _ = pair.modern
+    spec = reforge_sample(pair, monkeypatch)
+    item = game.basic.grant_relic(enemy, "shield_pierce_crystal", **SOURCE)
+    pair.legacy[1].consumables.append(Consumable("破障晶", "", 2, 2))
+    game.page_limit = 1
+    assert not game.has_free_page(enemy)
+    game.rng.seed(17)
+    pair.old.dice._rng.seed(17)
+    result = pair.old.execute_action("use_daowen", {"daowen_name": "回炉", "x": 3, "target_ref": "enemy:0",
+                                                   "item_name": "破障晶", "trigger_spell_choices": {}})
+    assert result["success"], result
+    params = {"choices": {"relics": {enemy.uid: [item.pickup_seq]}}}
+    assert game.use_ability(owner, spec.key, 3, [enemy], params=params).valid
+    new, = enemy.relics
+    old, = pair.legacy[1].consumables
+    assert new is not item and game.registry.relic(new.key).name == old.name
+    assert (new.durability, new.max_durability) == (old.current_uses, old.max_uses) == (3, 3)
+    assert not game.has_free_page(enemy) and not game.discoveries.pending(owner) and not game.discoveries.pending(enemy)
+    assert not pair.old.state.pending_item_choices
+
+
+def test_reforge_fixture_does_not_substitute_a_moved_instance_after_payment(pair, monkeypatch):
+    game = pair.new
+    owner, enemy, _ = pair.modern
+    _, first = attach_fixed(pair, "mana_battery")
+    _, second = attach_fixed(pair, "mana_battery")
+    spec = reforge_sample(pair, monkeypatch)
+    real_pay = game.pay_cost_items
+
+    def move_selected(sheet, start):
+        result = real_pay(sheet, start)
+        if result:
+            game.relics.change_holder(first, owner, enemy, **SOURCE)
+            game.relics.change_holder(first, enemy, owner, **SOURCE)  # 新的持有履历，不能偷换原选择。
+        return result
+
+    monkeypatch.setattr(game, "pay_cost_items", move_selected)
+    params = {"choices": {"relics": {owner.uid: [first.pickup_seq]}}}
+    rng = game.rng.getstate()
+    before_draws = list(game.ledger.draws)
+    assert game.use_ability(owner, spec.key, 3, [owner], params=params).valid
+    assert list(owner.relics) == [second, first] and owner.mana == 21
+    assert not game.discoveries.pending(owner) and game.rng.getstate() == rng and game.ledger.draws == before_draws
+
+
+def test_destroying_for_discovery_must_be_a_single_fixed_spec_group(pair):
+    registry = pair.new.registry
+    registry.install_relic_pool("forge_fixture", {"entries": list(FIXED)})
+    registry.install_relic_pool("trade_fixture", {"entries": list(STOCK), "finite_stock": True})
+    pair_uses = {"current": "X", "maximum": "X"}
+    for pool, target, count, wear in (("trade_fixture", "selected", 1, pair_uses),
+                                      ("forge_fixture", "self", 1, pair_uses),
+                                      ("forge_fixture", "selected", 2, pair_uses),
+                                      ("forge_fixture", "selected", 1, None)):
+        with pytest.raises(SpecError, match="先销毁"):
+            install_sample(pair, pool, cost={"resource": "mana", "expr": 1}, count=count, durability=wear,
+                           target=target, destroy=True)

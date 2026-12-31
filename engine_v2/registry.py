@@ -837,15 +837,22 @@ class Registry:
         scope = op.get("target", "selected")
         if "count" not in op or not (scope == "self" or (scope == "selected" and single_selection)):
             raise SpecError(f"{where} 的发现须指定数量与单个接收者")
-        if op.get("domain") == "ability" and not ({"pool", "durability"} & op.keys()):
+        destroy = op.get("destroy_selected_relic", False)
+        if type(destroy) is not bool:
+            raise SpecError(f"{where} 的先销毁选项须为布尔值")
+        if op.get("domain") == "ability" and not ({"pool", "durability", "destroy_selected_relic"} & op.keys()):
             return
         key = op.get("pool")
         if op.get("domain") != "relic" or not isinstance(key, str) or key not in self.relic_discovery_pools:
             raise SpecError(f"{where} 的发现须使用已登记的候选域与遗物池")
+        pool = self.relic_discovery_pools[key]
         self._validate_expr(op["count"], f"{where}·发现组数")
         pair = op.get("durability")
+        if destroy and (scope != "selected" or type(op["count"]) is not int or op["count"] != 1
+                        or pool.finite_stock or pair is None):
+            raise SpecError(f"{where} 先销毁须显选接收者、发现一个固定规格条目并指定耐久")
         if pair is not None:
-            if (self.relic_discovery_pools[key].finite_stock or not isinstance(pair, dict)
+            if (pool.finite_stock or not isinstance(pair, dict)
                     or pair.keys() != {"current", "maximum"}):
                 raise SpecError(f"{where} 须在可重复取用的池中同时指定当前耐久和上限")
             for name, expr in pair.items():

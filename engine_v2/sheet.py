@@ -98,6 +98,7 @@ class Sheet:
     call_depth: int = 0
     call_plans: dict[int, Any] = field(default_factory=dict)
     frozen_choices: dict[str, tuple[AbilityInstance, ...]] = field(default_factory=dict)
+    discovery_removals: dict[tuple[int, str], tuple[RelicInstance, int]] = field(default_factory=dict)
     forbid_reason: str | None = None
     valid: bool = True
     automatic: bool = False
