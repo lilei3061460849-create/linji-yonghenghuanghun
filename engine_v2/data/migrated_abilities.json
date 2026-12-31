@@ -381,6 +381,18 @@
       "cost": [{"resource": "hp", "expr": "3*X"}, {"resource": "action", "expr": 1}],
       "target": {"mode": "explicit", "count": 1},
       "ops": [{"op": "delegate_selection", "scope": "activation", "amount": "X"}]
+    },
+    {
+      "key": "call_cooling_abilities", "heading": "催化", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "action", "expr": 1}], "cooldown": "2*X",
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "invoke_ability", "mode": "cooling", "share_group": "spread"}]
+    },
+    {
+      "key": "play_recorded_ability", "heading": "重演", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "10*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "invoke_ability", "mode": "history"}]
     }
   ]
 }

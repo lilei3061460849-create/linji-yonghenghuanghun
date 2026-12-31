@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from engine_v2.model import Character, RelicInstance, Status
+from engine_v2.model import AbilityInstance, Character, RelicInstance, Status
 from engine_v2.registry import AbilitySpec
 
 if TYPE_CHECKING:
@@ -89,6 +89,10 @@ class Sheet:
     selection_count: int = 0
     selection_cursor: int = 0
     spell_actions: int = 0
+    cooldown_permission: AbilityInstance | None = None
+    call_depth: int = 0
+    call_plans: dict[int, Any] = field(default_factory=dict)
+    frozen_choices: dict[str, tuple[AbilityInstance, ...]] = field(default_factory=dict)
     forbid_reason: str | None = None
     valid: bool = True
     automatic: bool = False

@@ -1213,3 +1213,130 @@ def test_standalone_declaration_can_use_delegated_target_once(pair):
     assert old["success"] and pair.new.use_ability(caster, truth.key, 1, [chooser], params=params).valid
     assert pair.new.declarations.pending[0].target_uids == (selected.uid,)
     assert not caster.statuses and pair.legacy[0].get_status_value("篡改") == 0
+
+
+def set_cooling(pair, index, card, turns):
+    name = pair.new.registry.abilities[card.key].name
+    pair.legacy[index].dao_wen[name].cooldown_remaining = turns
+    holder = pair.modern[index]
+    pair.new.basic.set_cell(holder, "cooldowns", {**holder.cooldowns, card.key: turns}, **SOURCE)
+
+
+def call_params(holder, *entries):
+    return {"choices": {"invocations": {"cooling": {holder.uid: list(entries)}}}}
+
+
+def test_invoking_cooling_instances_checks_all_choices_and_preserves_old_cooldown(pair):
+    catalyst, immortal, slow, cost = (pair.give(n) for n in ("催化", "不死", "迟滞", "燃命"))
+    actor, target, _ = pair.modern
+    for card, cooldown in ((immortal, 5), (slow, 7), (cost, 3)):
+        set_cooling(pair, 0, card, cooldown)
+    old_choices = [{"name": "不死", "x": 2, "target_ref": "player:0"},
+                   {"name": "迟滞", "x": 1, "target_ref": "enemy:0"},
+                   {"name": "燃命", "x": 1, "target_ref": "player:0"}]
+    steps = [{"ability": immortal.key, "x": 2, "targets": [actor.uid]},
+             {"ability": slow.key, "x": 1, "targets": [target.uid]},
+             {"ability": cost.key, "x": 1, "targets": []}]
+    pair.cast("催化", 3, 0, legacy_params={"catalysis_steps": [old_choices[0]] * 3},
+              params=call_params(actor, *([steps[0]] * 3)), valid=False)
+    assert not actor.statuses and catalyst.key not in actor.cooldowns and actor.actions == 1
+    pair.set_value(0, "mana", 16)
+    pair.cast("催化", 3, 0, legacy_params={"catalysis_steps": old_choices}, params=call_params(actor, *steps))
+    assert actor.cooldowns == {immortal.key: 5, slow.key: 7, cost.key: 3, catalyst.key: 6}
+    assert actor.hp == 147 and actor.mana == 17 and actor.actions == 0
+    assert actor.statuses[0].remains == pair.legacy[0].get_status_effects("不死")[0].remaining_rounds == 2
+    assert target.statuses[0].kind == "迟滞" and pair.legacy[1].has_status("迟滞")
+    assert set(actor.get("used_abilities")) == {catalyst.key, immortal.key, slow.key, cost.key}
+    pair.cast("不死", 2, 0, valid=False)
+
+
+def test_cooling_instances_protected_by_identity_and_called_on_holder(pair):
+    catalyst = pair.give("催化")
+    actor, holder, _ = pair.modern
+    card = grant_target_card(pair, 1, "不死")
+    set_cooling(pair, 1, card, 4)
+    params = call_params(holder, {"ability": card.key, "x": 1, "targets": [holder.uid]})
+    # Replacing with an equal-looking card after preflight must not inherit the permission.
+    spec = pair.new.registry.abilities[catalyst.key]
+    from engine_v2.sheet import Sheet
+    parent = Sheet(pair.new.next_sheet_id(), actor, spec, 1, [holder], params=params)
+    assert pair.new._preflight_ability(parent)
+    pair.new.basic.remove_ability(holder, card.key, **SOURCE)
+    fresh = pair.new.basic.grant_ability(holder, card.key, card.origin, **SOURCE)
+    pair.new.calls.execute(parent, spec.ops[0], [holder])
+    assert fresh is not card and not holder.statuses and holder.cooldowns[card.key] == 4
+    pair.cast("催化", 1, 1, legacy_params={"catalysis_steps": [{"name": "不死", "x": 1, "target_ref": "enemy:0"}]},
+              params=params)
+    assert holder.statuses[0].remains == 1 and holder.cooldowns[card.key] == 4
+    assert not actor.statuses and holder.actions == 1
+
+
+def test_catalysis_shares_total_calls_without_duplicating_quota(pair):
+    pair.give("催化")
+    pair.give("波及")
+    actor, first, second = pair.modern
+    cards = [grant_target_card(pair, i, "不死") for i in (1, 2)]
+    for i, card in enumerate(cards, 1):
+        set_cooling(pair, i, card, 3)
+    pair.cast("波及", 1, 2, legacy_params={"targets": [{"target_ref": "enemy:1"}]})
+    raw = {char.uid: [{"ability": card.key, "x": 1, "targets": [char.uid]}]
+           for char, card in zip((first, second), cards)}
+    pair.cast("催化", 1, 1, params={"choices": {"invocations": {"cooling": raw}}}, legacy_params={
+        "catalysis_steps": {f"enemy:{i}": [{"name": "不死", "x": 1, "target_ref": f"enemy:{i}"}] for i in range(2)}})
+    assert sum(any(s.values.get("hp_floor") for s in c.statuses) for c in (first, second)) == 1
+    assert sum(c.has_status("不死") for c in pair.legacy[1:]) == 1
+
+
+def test_calling_standalone_declarations_preserves_cooldown_and_has_no_ordinary_chain(pair):
+    pair.give("催化")
+    called = pair.give("真理")
+    actor, target, _ = pair.modern
+    set_cooling(pair, 0, called, 6)
+    steps = [{"name": "真理", "x": 2, "target_ref": "enemy:0", "statement": "甲句。"}]
+    choices = {"declarations": {"statement": ["甲句"]}}
+    entry = {"ability": called.key, "x": 2, "targets": [target.uid], "params": {"choices": choices}}
+    pair.cast("催化", 1, 0, legacy_params={"catalysis_steps": steps}, params=call_params(actor, entry), valid=False)
+    assert actor.cooldowns == {called.key: 6} and not pair.new.declarations.records
+    steps[0]["statement"] = "甲句。乙句。"
+    choices["declarations"]["statement"].append("乙句")
+    pair.cast("催化", 1, 0, legacy_params={"catalysis_steps": steps}, params=call_params(actor, entry))
+    assert actor.cooldowns[called.key] == pair.legacy[0].dao_wen["真理"].cooldown_remaining == 6
+    assert all(d.target_uids == (target.uid,) for d in pair.new.declarations.pending)
+    assert [d.text for d in pair.new.declarations.pending] == pair.old._pending_interrupts[0].context["sentences"]
+    assert not pair.new.sheets[-1].costs
+
+
+def test_replaying_history_has_one_cost_and_keeps_effect_category(pair):
+    pair.give("重演")
+    actor, target, _ = pair.modern
+    source_card = grant_target_card(pair, 1, "杀伐")
+    params = {"choices": {"invocations": {"history": source_card.key}}}
+    old_choices = {"replay_daowen": "杀伐"}
+    pair.cast("重演", 2, 1, params=params, legacy_params=old_choices, valid=False)
+    assert actor.mana == 30 and actor.actions == 1
+    assert use_secondary(pair, "杀伐", 1).valid
+    assert not actor.has_ability(source_card.key)
+    pair.cast("重演", 2, 1, params=params, legacy_params=old_choices)
+    child = pair.new.sheets[-1]
+    assert child.kind == "replay" and child.ability.key == source_card.key and not child.costs
+    assert actor.get("used_abilities")[source_card.key] == 2
+    assert (actor.hp, actor.mana, target.hp) == (150, 10, 147)
+    assert [(e.kind, e.source_uid, e.amount) for e in child.effects] == [("loss", actor.uid, 4)]
+
+
+def test_freeze_lowers_x_before_charging_cooldown_and_holds_original_instance(pair):
+    freeze = pair.give("冰冻")
+    actor, target, _ = pair.modern
+    pair.legacy[1].dao_wen.clear()
+    flight = grant_target_card(pair, 1, "飞行")
+    pair.legacy[0].mana_limit = 1
+    pair.new.basic.set_panel(actor, "mana_limit", 1, **SOURCE)
+    pair.set_value(0, "mana", 1)
+    pair.cast("冰冻", 1, 1, valid=False)
+    assert not actor.cooldowns and not flight.disabled and actor.actions == 1
+    sheet = pair.cast("冰冻", 3, 1, legacy_params={"freeze_daowen": ["飞行"]},
+                      params={"choices": {"abilities": {target.uid: [flight.key]}}})
+    assert sheet.x == 1 and flight.disabled and pair.legacy[1].dao_wen["飞行"].ice_frozen
+    assert pair.legacy[0].dao_wen["冰冻"].cooldown_remaining == actor.cooldowns[freeze.key] == 1
+    pair.new.rewind_to_round_start()
+    assert not flight.disabled and actor.cooldowns[freeze.key] == 1

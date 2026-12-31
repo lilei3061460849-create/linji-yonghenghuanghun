@@ -50,6 +50,7 @@ PRIMITIVE_OPS = frozenset(
         "suspend_presence",
         "advance_character_cycle",
         "delegate_selection",
+        "invoke_ability",
         "advance_withdrawal",
         "random_pool",
         "add_resource",
@@ -73,7 +74,7 @@ PRIMITIVE_OPS = frozenset(
 )
 # 以一名来源或持有者为参数的动词。
 SINGLE_TARGET_OPS = frozenset({"move_status", "transfer_abilities", "edit_held_abilities", "toggle_relics", "take_relic", "seal_relic",
-                               "reset_relic_durability", "remove_statuses"})
+                               "reset_relic_durability", "remove_statuses", "invoke_ability"})
 # 这些动词处理单据／到期凭据，而非另一批角色，不能宣称把凭据发给场上所有人。
 _CONTEXT_OPS = frozenset({"admit_creations", "merge_creations", "random_pool", "return_ability", "release_relic",
                           "revert_race", "restore_innate_relic"})
@@ -436,6 +437,13 @@ class Registry:
             if kind == "transfer_payment" and ("amount" not in op or not isinstance(op.get("default_payment"), str)
                                                 or op["default_payment"] not in TRANSFERABLE_RESOURCES):
                 raise SpecError(f"{where} 须声明转移额度与资源选择的合法缺省值")
+            if kind == "invoke_ability" and (op.get("mode") not in ("cooling", "history")
+                    or ("share_group" in op and (op["mode"] != "cooling" or not isinstance(op["share_group"], str)
+                                                 or not op["share_group"]))):
+                raise SpecError(f"{where} 的派生发动须声明调用方式与合法的分配组")
+            if kind == "disable_abilities" and op.get("exact_count") and (
+                    op.get("count") != "X" or not (scope == "self" or (scope == "selected" and single_selection))):
+                raise SpecError(f"{where} 的定数停用须声明单个持有者、按 X 选道纹")
             if kind == "delegate_selection" and (op.get("scope") not in ("activation", "selection") or "amount" not in op):
                 raise SpecError(f"{where} 的选择权须声明生效范围与次数")
             if kind == "edit_held_abilities" and op.get("mode") not in ("archive_replace", "borrow"):

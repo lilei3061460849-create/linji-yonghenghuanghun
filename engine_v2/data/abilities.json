@@ -263,11 +263,8 @@
       "key": "freeze_abilities",
       "heading": "冰冻",
       "timing": "active",
+      "cooldown": "X",
       "cost": [
-        {
-          "resource": "cooldown",
-          "expr": "X"
-        },
         {
           "resource": "action",
           "expr": "1"
@@ -281,6 +278,7 @@
       "ops": [
         {
           "op": "disable_abilities",
+          "exact_count": true,
           "count": "X",
           "remains": "inf"
         }

@@ -297,6 +297,10 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         game.basic.record_pool_offer(sheet, key, tuple(picks), who=who)
         return
 
+    if kind == "invoke_ability":
+        game.calls.execute(sheet, op, targets)
+        return
+
     if kind == "delegate_selection":
         for target in dict.fromkeys(targets):
             game.controls.grant(target, sheet, op["scope"], value("amount", target))
@@ -510,7 +514,11 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
                 chosen = sheet.params.get("abilities")
             if not chosen:
                 chosen = [a.key for a in target.abilities if not a.disabled][:count]
-            cards = tuple(a for a in target.abilities if a.key in chosen)
+            if op.get("exact_count"):
+                cards = tuple(card for card in sheet.frozen_choices.get(target.uid, ())
+                              if target.ability(card.key) is card)
+            else:
+                cards = tuple(a for a in target.abilities if a.key in chosen)
             if not cards:
                 continue
             keys = [card.key for card in cards]

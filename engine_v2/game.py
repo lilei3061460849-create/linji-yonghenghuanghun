@@ -17,6 +17,7 @@ from collections import Counter
 from typing import Any, Callable, Iterable
 
 from engine_v2 import effects as op_runner
+from engine_v2.ability_calls import AbilityCalls
 from engine_v2.ability_transfers import AbilityTransfers
 from engine_v2.arithmetic import ceil_div, ceil_sqrt
 from engine_v2.basic import BLOOD_PER_POINT, POINTS_PER_MANA, BasicActions
@@ -30,7 +31,7 @@ from engine_v2.events import EventBus, ceil_share
 from engine_v2.expressions import validate_expr
 from engine_v2.ledger import Ledger
 from engine_v2.mobility import FieldMobility
-from engine_v2.model import Character, RelicInstance, Status
+from engine_v2.model import AbilityInstance, Character, RelicInstance, Status
 from engine_v2.numeric import ValueLink, own_relic_op
 from engine_v2.registry import EVENTS, AbilitySpec, DeclarationSpec, Registry, eval_expr
 from engine_v2.relics import CONTROL_OPS, RelicRules
@@ -73,6 +74,7 @@ class Game:
         self.relics = RelicRules(self)
         self.creations = CreationRules(self)
         self.transfers = AbilityTransfers(self)
+        self.calls = AbilityCalls(self)
         self.mobility = FieldMobility(self)
         self.cycles = CharacterCycles(self)
         self.controls = SelectionControl(self)
@@ -490,6 +492,12 @@ class Game:
             return
         actor = sheet.actor
         cds = dict(actor.cooldowns)
+        if sheet.cooldown_permission is not None and sheet.cooldown_permission.key == spec.key:
+            if spec.channel == "action":
+                return  # permission invokes one original cooling instance, not a new cooldown
+            value = max(value, cds.get(spec.key, 0))
+            if value == cds.get(spec.key):
+                return
         cds[spec.key] = value
         self.basic.set_cell(actor, "cooldowns", cds, who=actor.name,
                             what=f"冷却{value}：发动后再打完 {value} 场才能再用", restorable=False)
@@ -988,7 +996,8 @@ class Game:
 
     def _use_ability(self, actor: Character, key_or_name: str, x: int,
                      targets: list[Character] | None = None, *, params: dict[str, Any] | None = None,
-                     automatic: bool = False, spell_actions: int = 0) -> Sheet:
+                     automatic: bool = False, spell_actions: int = 0,
+                     cooldown_permission: AbilityInstance | None = None, call_depth: int = 0) -> Sheet:
         spec = (
             self.registry.abilities[key_or_name]
             if key_or_name in self.registry.abilities
@@ -1004,41 +1013,54 @@ class Game:
             kind="ability",
             automatic=automatic,
             spell_actions=spell_actions,
+            cooldown_permission=cooldown_permission,
+            call_depth=call_depth,
         )
         self.sheets.append(sheet)
         self.emit(
             f"  结算单#{sheet.sid} 开单：{actor.name} 用【{spec.name}】X={x}"
             f" → {sheet.target_names()}"
         )
-        if spec.channel == "ruling":
-            return self._open_standalone_ruling(sheet)
-        if not self._static_validate(sheet):
-            return sheet
-        if not self._prepare_declarations(sheet, spec.declarations, f"ability:{spec.key}"):
+        if not self._preflight_ability(sheet):
             return self._void(sheet)
+        if spec.channel == "ruling":
+            self._register_cooldown(sheet)
+            self.controls.commit_activation(sheet)
+            self.declarations.on_event("sheet.open", sheet, {})
+            sheet.phase = "记账"
+            return sheet
         for _ in range(spell_actions):
             self.basic.spend_action(actor, who=actor.name, what=f"施放法术步骤【{spec.name}】")
         return self._resolve_sheet(sheet)
 
-    def _open_standalone_ruling(self, sheet: Sheet) -> Sheet:
+    def _preflight_ability(self, sheet: Sheet) -> bool:
+        spec = sheet.ability
+        if not (self._validate_ruling(sheet) if spec.channel == "ruling" else self._static_validate(sheet)):
+            return False
+        return self._prepare_declarations(sheet, spec.declarations, f"ability:{spec.key}")
+
+    def _validate_ruling(self, sheet: Sheet) -> bool:
         """声明先验、固定冷却；不发普通出手/付费、插手或选中反应。"""
         actor, spec = sheet.actor, sheet.ability
         instance = actor.ability(spec.key)
+        permitted = sheet.cooldown_permission is not None and instance is sheet.cooldown_permission
         if (actor not in self.characters or not actor.alive or not actor.present
                 or (actor is not self.book_owner and not (actor.get("reincarnator") and self.book_owner is not None
                                                          and self.is_enemy(actor, self.book_owner)))
-                or instance is None or instance.disabled or actor.cooldowns.get(spec.key, 0)
-                or sheet.automatic or sheet.spell_actions):
+                or instance is None or instance.disabled
+                or (bool(actor.cooldowns.get(spec.key, 0)) != permitted)
+                or (sheet.cooldown_permission is not None and not permitted)
+                or (sheet.automatic and not permitted) or sheet.spell_actions):
             sheet.forbid("角色不能打开独立裁定")
-            return self._void(sheet)
+            return False
         if type(sheet.x) is not int or sheet.x < 1:
             sheet.forbid("声明数量须为正整数")
-            return self._void(sheet)
+            return False
         try:
             self.controls.prepare_activation(sheet)
         except ValueError as exc:
             sheet.forbid(str(exc))
-            return self._void(sheet)
+            return False
         in_battle = self.round_no > 0 and not self.battle_over
         missing = not sheet.targets
         if missing and not in_battle:
@@ -1047,16 +1069,11 @@ class Game:
                 sheet.scene_target = name.strip()
         if ((missing and sheet.scene_target is None) or (not missing and (
                 len(sheet.targets) != 1 or sheet.targets[0] not in self.characters
-                or not self.special.effect_target_available(sheet.targets[0])))):
+                or not self.special.effect_target_available(sheet.targets[0])
+                or (in_battle and not self._selection_allowed(actor, sheet.targets[0]))))):
             sheet.forbid("须指定单个有效对象；仅局外可提交场景中对象名称")
-            return self._void(sheet)
-        if not self._prepare_declarations(sheet, spec.declarations, f"ability:{spec.key}"):
-            return self._void(sheet)
-        self._register_cooldown(sheet)
-        self.controls.commit_activation(sheet)
-        self.declarations.on_event("sheet.open", sheet, {})
-        sheet.phase = "记账"
-        return sheet
+            return False
+        return True
 
     def _invoke_triggered_ability(self, parent: Sheet, actor: Character,
                                   key: str, up_to: list[str]) -> bool:
@@ -1170,14 +1187,17 @@ class Game:
             return self._void(sheet)
         self.controls.commit_activation(sheet)
         self._register_cooldown(sheet)
-        used = sheet.original_ability or sheet.ability
-        if used is not None:
-            self.basic.set_cell(actor, "used_abilities", {**actor.get("used_abilities"), used.key: sheet.x},
-                                who=actor.name, what="记录成功发动及其 X")
+        self._record_ability_use(sheet)
         if before is not None:
             self.cycles.record_progress(actor, before)
         self.emit(f"  记账：结算单#{sheet.sid} 完成（账本共 {len(self.ledger.changes)} 笔改动）")
         return sheet
+
+    def _record_ability_use(self, sheet: Sheet) -> None:
+        actor, used = sheet.actor, sheet.original_ability or sheet.ability
+        if used is not None:
+            self.basic.set_cell(actor, "used_abilities", {**actor.get("used_abilities"), used.key: sheet.x},
+                                who=actor.name, what="记录成功发动及其 X")
 
     def _void(self, sheet: Sheet) -> Sheet:
         self.emit(
@@ -1188,8 +1208,8 @@ class Game:
 
     def _static_validate(self, sheet: Sheet) -> bool:
         actor, spec, targets, x = sheet.actor, sheet.ability, sheet.targets, sheet.x
-        if x < 1:
-            sheet.forbid("X=0：拒绝发动")
+        if type(x) is not int or x < 1:
+            sheet.forbid("X 须为正整数")
             self.emit("  X=0：拒绝发动，不支付代价、不消耗出手、不产生结算。")
             return False
         if self.special.pending_redemption is not None:
@@ -1211,7 +1231,12 @@ class Game:
         if blocked:
             sheet.forbid(blocked)
             return False
-        if actor.cooldowns.get(spec.key, 0) > 0:
+        cooling = actor.cooldowns.get(spec.key, 0) > 0
+        permitted = sheet.cooldown_permission is not None and sheet.cooldown_permission is instance
+        if sheet.cooldown_permission is not None and (not permitted or not cooling):
+            sheet.forbid("被调用的原冷却实例已变化")
+            return False
+        if cooling and not permitted:
             sheet.forbid("冷却中")
             self.emit(f"  无效：【{spec.name}】冷却中（还需打完 "
                       f"{actor.cooldowns.get(spec.key)} 场才能再用）。")
@@ -1251,13 +1276,13 @@ class Game:
             count = len(targets)
         if not self._adjust_target_count(sheet, need, count):
             return False
+        if not self._validate_op_inputs(sheet, spec.ops):
+            return False
         if not self._cooldown_fits(actor, spec, sheet.x):
             sheet.forbid("冷却数额超过法限")
             return False
         if any(cost.resource in actor.value_links and cost.amount(sheet.x) > 0 for cost in spec.costs):
             sheet.forbid("正跟随另一数值的面板不能直接用作代价")
-            return False
-        if not self._validate_op_inputs(sheet, spec.ops):
             return False
         try:
             for op in spec.ops:
@@ -1318,6 +1343,21 @@ class Game:
                         plan, destination = plan_reshape(sheet, target, mode=op["mode"], preflight=True)
                         if destination is not None and not self._adjust_target_count(sheet, sheet.x, sum(plan.values())):
                             return False
+                if kind == "invoke_ability":
+                    self.calls.prepare(sheet, op, op_runner.op_targets(self, sheet, op, {}))
+                if kind == "disable_abilities" and op.get("exact_count"):
+                    target, = op_runner.op_targets(self, sheet, op, {})
+                    candidates = {card.key: card for card in target.abilities}
+                    if not self._adjust_target_count(sheet, sheet.x, min(sheet.x, len(candidates))):
+                        return False
+                    keys = sheet.submitted_choice("abilities", target.uid)
+                    if keys is None:
+                        keys = sheet.params.get("abilities")
+                    if (not isinstance(keys, list) or len(keys) != sheet.x
+                            or any(not isinstance(key, str) or key not in candidates for key in keys)
+                            or len(set(keys)) != len(keys)):
+                        raise ValueError("须显式选择相应数量的不同道纹实例")
+                    sheet.frozen_choices[target.uid] = tuple(candidates[key] for key in keys)
                 if kind == "edit_held_abilities":
                     target, = op_runner.op_targets(self, sheet, op, {})
                     candidates = self.transfers.edit_candidates(sheet, target, op["mode"])
@@ -1821,7 +1861,7 @@ class Game:
                 for part in hits:
                     self.spawn_effect(sheet, kind=kind, target=target, amount=part, source=source,
                                       source_uid=source_uid, payload={**op.get("effect_payload", {}),
-                                                                     "select_hit": True})
+                                                                     "select_hit": sheet.kind != "replay"})
                 continue
             if "random_total" in op:
                 cap = max(0, self.resolve_amount(op["random_total"], sheet, ctx, target=target))
