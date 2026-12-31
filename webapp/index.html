@@ -79,6 +79,17 @@
     justify-content:center;z-index:20;padding:18px}
   .modal.hidden{display:none}
   .modal .card{width:min(520px,100%);background:var(--panel);max-height:92dvh;overflow:auto}
+  #settlementDialog{width:min(440px,calc(100vw - 32px));max-height:92dvh;overflow:auto;
+    color:var(--text);border-color:#6d5a2a;padding:20px;box-shadow:0 22px 60px #0008}
+  #settlementDialog::backdrop{background:rgba(6,9,12,.76)}
+  #settlementDialog .settlement-label{color:var(--gold);font-size:.8em;letter-spacing:.13em}
+  #settlementDialog h2{font-size:1.25em;line-height:1.5;letter-spacing:0;color:var(--text);margin:6px 0 12px}
+  #settlementQuestion:focus{outline:none} /* programmatic focus; buttons keep their keyboard outlines */
+  #settlementFacts{border:1px solid var(--line);background:var(--panel-2);border-radius:8px;
+    padding:9px 12px;margin:10px 0;color:var(--muted);font-variant-numeric:tabular-nums}
+  #settlementOptions{justify-content:flex-end;gap:8px;margin-top:14px}
+  #settlementOptions button{min-width:84px;min-height:40px}
+  #settlementError{color:#f0a49c;margin:0}
   .field{display:flex;align-items:center;gap:8px;margin:7px 0}
   .field label{width:82px;color:var(--muted);font-size:13px}
   .field input[type=number]{width:74px}
@@ -337,6 +348,15 @@
   </div>
 </div>
 
+<dialog class="card" id="settlementDialog" aria-labelledby="settlementQuestion" aria-describedby="settlementFacts settlementHelp">
+  <div class="settlement-label">伤害结算 · 等待持有人决定</div>
+  <h2 id="settlementQuestion" tabindex="-1"></h2>
+  <div id="settlementFacts"></div>
+  <div id="settlementHelp" class="kv">选择后继续同一次结算；不选择就保持暂停。</div>
+  <p id="settlementError" role="alert"></p>
+  <div id="settlementOptions" class="row"></div>
+</dialog>
+
 <div id="toast"></div>
 
 <script>
@@ -359,12 +379,62 @@ function toast(msg){
   clearTimeout(toast._t); toast._t = setTimeout(()=>t.classList.remove("show"), 4200);
 }
 
-async function api(path, body){
-  const res = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json"},
+function post(path, body){
+  return fetch(path, {method:"POST", headers:{"Content-Type":"application/json"},
     body: JSON.stringify(body || {})});
-  const data = await res.json();
+}
+
+$("settlementDialog").addEventListener("cancel", e => e.preventDefault());
+function askSettlementChoice(choice){
+  const dialog = $("settlementDialog"), row = $("settlementOptions"), error = $("settlementError");
+  const c = choice.context;
+  $("settlementQuestion").textContent = choice.question;
+  $("settlementFacts").replaceChildren(
+    el("div", null, `持有人：${choice.holder}　·　来源：${c.source}`),
+    el("div", null, `待结算伤害：${c.amount}　·　当前耐久：${c.remaining_uses}`),
+    el("div", null, `选择「用」消耗 ${c.durability_cost} 点耐久；「不用」不消耗。`)
+  );
+  row.replaceChildren(); error.textContent = "";
+  return new Promise(resolve => {
+    for (const value of choice.options){
+      const label = {use:"用", decline:"不用"}[value] || value;
+      const button = el("button", value === "use" ? "primary" : "", label);
+      button.dataset.answer = value;
+      button.onclick = async () => {
+        for (const b of row.children) b.disabled = true;
+        error.textContent = "";
+        try {
+          const res = await post("/api/settlement_choice", {id: choice.id, answer: value});
+          let data = await res.json();
+          if (res.status === 409 && !data.settlement_choice){
+            // A reply may have completed in another tab or before a lost response.
+            const snapshot = await (await fetch("/api/snapshot")).json();
+            data = {success: false, snapshot, settlement_choice: snapshot.settlement_choice,
+                    result: {error: "这项选择已失效，已刷新结算状态"}};
+          } else if (!res.ok && !data.settlement_choice && !data.settlement_complete && res.status !== 500){
+            throw new Error(data.error || "服务器未接受答复");
+          }
+          dialog.close(); resolve(data);
+        } catch (e) {
+          error.textContent = `未能确认答复：${e.message}。可重试或刷新页面。`;
+          for (const b of row.children) b.disabled = false;
+        }
+      };
+      row.append(button);
+    }
+    dialog.showModal();
+    $("settlementQuestion").focus(); // Never preselect a response, including on Enter.
+  });
+}
+
+async function finishSettlement(data){
+  while (data.settlement_choice) data = await askSettlementChoice(data.settlement_choice);
   if (data.snapshot) { S = data.snapshot; render(); }
   return data;
+}
+
+async function api(path, body){
+  return finishSettlement(await (await post(path, body)).json());
 }
 
 async function act(action, params){
@@ -1940,7 +2010,7 @@ function renderOver(){
 }
 
 document.addEventListener("keydown", (e) => {
-  if (!S || !S.world || document.querySelector(".modal:not(.hidden)")) return;
+  if (!S || !S.world || document.querySelector(".modal:not(.hidden), #settlementDialog[open]")) return;
   if (["INPUT","TEXTAREA","SELECT"].includes(document.activeElement.tagName)) return;
   const map = {ArrowUp:[0,-1], w:[0,-1], W:[0,-1], ArrowDown:[0,1], s:[0,1], S:[0,1],
                ArrowLeft:[-1,0], a:[-1,0], A:[-1,0], ArrowRight:[1,0], d:[1,0], D:[1,0]};
@@ -2153,6 +2223,16 @@ $("cancelBtn").onclick = () => { $("newModal").classList.add("hidden"); };
     $("newModal").classList.add("hidden");
     if (S.started) render();
     else renderEmpty();
+    if (S.settlement_choice){
+      busy = true;
+      try {
+        const data = await finishSettlement(S);
+        if (!data.success){
+          toast(`结算提示：${data.result?.error || data.error || "请求失败"}`);
+          return;
+        }
+      } finally { busy = false; }
+    }
     if (autoStart && S.started && S.battle && S.battle.round_started === false){
       const canStart = ((S.actions && S.actions.actions) || []).some(a => a.action_type === "round_start");
       if (canStart){

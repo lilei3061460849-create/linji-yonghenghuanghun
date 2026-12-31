@@ -30,6 +30,8 @@ from .world import (ALLY_KINDS, ALLY_SUGGESTION_RANGE, ALLY_SUGGESTIONS,
 from .enums import (GamePhase, CombatSubphase, ActionPhase, TriggerTiming,
                     InterruptType, EntityType, EffectPolarity)
 from .dice import DiceEngine
+from .relic_discovery import clear_battle_relics, init_relic_pool, offer_player_relic_discovery
+from .settlement_choices import SettlementChooser
 from .yaoguai import (
     BANNER_NAME, BANNER_CAPACITY,
     find_owned_yaoguai, has_banner as has_yaoguai_banner, owned_yaoguai,
@@ -732,6 +734,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             return self.execute_action(action_type, params)
         finally:
             self._nested_action_count -= 1
+
+    def set_settlement_chooser(self, chooser: SettlementChooser | None) -> None:
+        """为实际结算配置持有者答复入口；非行动参数、非存档，预演不调用。"""
+        self.combat.set_settlement_chooser(chooser)
 
     def execute_action(self, action_type: str, params: dict = None) -> dict:
         """正式执行行动的统一入口（事务层）。
@@ -1509,7 +1515,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         ("承露盏", "每累计失去10点生命，获得1点法力。本场累计，余数滚存，[战始]归零。"),
         # 2026-10-03 新增 5 件（承接被删道纹，全部加入通用遗物池）：
         ("千荆甲", "别人对你造成伤害前，攻击者失去等量生命。"),
-        
+
         ("癫狂之脑", "你每回合的出手次数+1，受到的伤害翻倍"),
         ("活血衣", "你受到伤害后，恢复等同其一半的生命"),
         ("增生药剂", "你每次对自己造成伤害后，恢复10生命"),
@@ -1535,14 +1541,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
     def _init_relic_pool(self):
         """每局仅初始化一次，池耗尽后不得重新生成重复遗物。"""
-        if self.state.relic_pool_initialized:
-            return
-        # 逆命筹是主动使用型、耐久1（Q23），不在 PASSIVE_DURABILITY 表内，池内直赋。
-        self.state.relics_pool = [
-            Relic(name=n, effect=e,
-                  **({"current_uses": 1, "max_uses": 1} if n == "逆命筹" else {}))
-            for n, e in self.RELIC_DEFS]
-        self.state.relic_pool_initialized = True
+        init_relic_pool(self.state, self.RELIC_DEFS)
 
     def _initialize_merchant_inventory(self):
         """过路商人首次进入本局地区时，从真实遗物池随机取得5件独立库存，不重复生成。"""
@@ -1573,32 +1572,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         return self.state.merchant
 
     def _offer_relic_discovery(self, source: str) -> dict:
-        """从当前池不重复随机列出至多3件；只列候选，不替AI作选择。"""
         self._init_relic_pool()
-        if self.state.pending_relic_choices:
-            return {"success": False, "error": "已有待选择的遗物发现"}
-        if not self.state.relics_pool:
-            return {"success": False, "error": "遗物池已耗尽"}
-        remaining = [r.name for r in self.state.relics_pool]
-        choices: list[str] = []
-        for slot in range(min(3, len(remaining))):
-            roll = self.dice.auto_roll(
-                f"relic_discovery_{source}_{slot + 1}",
-                remaining,
-                context=f"{source}：随机列出遗物候选{slot + 1}",
-            )
-            selected = remaining.pop(roll["record"]["selected_index"])
-            choices.append(selected)
-        self.state.pending_relic_choices = choices
-        self.state.pending_relic_source = source
-        return {"success": True, "choices": choices, "source": source}
+        return offer_player_relic_discovery(self.state, self.dice, source)
 
     def _clear_battle_only_relics(self) -> list[str]:
-        """【交易】发现的遗物只在本场战斗内有效：战终从持有中移除，不回到遗物池。"""
-        battle_only = [r for r in self.state.relics if "本场" in getattr(r, "tags", [])]
-        for relic in battle_only:
-            self.state.relics.remove(relic)
-        return [r.name for r in battle_only]
+        """战终销毁所有持有者的本场发现，不退回库存。"""
+        return clear_battle_relics(self.state)
 
     def _offer_item_discovery(self, pool: list[str], source: str) -> dict:
         if self.state.pending_item_choices:
@@ -2332,39 +2311,13 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             if player_actor is None:
                 return {"success": False, "error": "开放地图中找不到轮回者位置"}
             player_actor.species = "鲛族" if self._entity_is_merfolk(actor) else ""
-            cells = params.get("terrain_cells")
-            if not isinstance(cells, list) or len(cells) != x:
-                return {"success": False, "error": f"唤潮X={x}必须提交恰好{x}个terrain_cells坐标"}
-            parsed = []
-            for cell in cells:
-                if isinstance(cell, dict):
-                    cx, cy = cell.get("x"), cell.get("y")
-                elif isinstance(cell, (list, tuple)) and len(cell) == 2:
-                    cx, cy = cell
-                else:
-                    return {"success": False, "error": "terrain_cells每项必须是{x,y}或[x,y]"}
-                if (not isinstance(cx, int) or isinstance(cx, bool)
-                        or not isinstance(cy, int) or isinstance(cy, bool)):
-                    return {"success": False, "error": "水流地形坐标必须为整数"}
-                pos = (cx, cy)
-                if pos in parsed:
-                    return {"success": False, "error": "terrain_cells不能包含重复坐标"}
-                if abs(cx - player_actor.x) > 1 or abs(cy - player_actor.y) > 1 or pos == player_actor.position:
-                    return {"success": False, "error": "唤潮只能选择自身周围八格"}
-                terrain = world.map.terrain_at(pos)
-                if terrain in {"wall", "building", "void", "water_current"}:
-                    return {"success": False, "error": f"坐标{pos}不是可用地图格"}
-                if world.map.location_at(pos) is not None:
-                    return {"success": False, "error": f"坐标{pos}已有特殊地点，不能改为水流"}
-                parsed.append(pos)
+            parsed = world.terrain_conversion_cells(player_actor.position, params.get("terrain_cells"), x, "water_current")
             try:
                 calc = DaoWenEngine.resolve("唤潮", x, target=actor, caster=actor)
             except Exception as exc:
                 return {"success": False, "error": f"唤潮计算失败：{exc}"}
             payment = self.combat.pay_daowen_numeric_cost("唤潮", calc, actor)
-            for pos in parsed:
-                world.map.terrain[world.map.key(pos)] = "water_current"
-            world.map.version += 1
+            world.convert_terrain(parsed, "water_current")
             world.record("tidecall_terrain_created", actor.runtime_id, cells=[list(p) for p in parsed],
                          terrain="water_current", traversable_by="鲛族")
             self.state.world_state = world.to_dict()
@@ -2402,26 +2355,13 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             if player_actor is None:
                 return {"success": False, "error": "开放地图中找不到轮回者位置"}
             player_actor.species = "鲛族" if self._entity_is_merfolk(actor) else ""
-            # 所有幻象都与施术者重叠生成，随后各自朝不同方向自主移动。
-            parsed = [player_actor.position] * x
             try:
                 calc = DaoWenEngine.resolve("蜃景", x, target=actor, caster=actor)
             except Exception as exc:
                 return {"success": False, "error": f"蜃景计算失败：{exc}"}
             payment = self.combat.pay_daowen_numeric_cost("蜃景", calc, actor)
-            created = []
-            for idx, pos in enumerate(parsed, start=1):
-                illusion = WorldActorState(
-                    actor_id=f"world-{uuid.uuid4().hex}",
-                    name=player_actor.name, kind=player_actor.kind, x=pos[0], y=pos[1],
-                    alive=True, faction=player_actor.faction, mode="autonomous",
-                    owner_actor_id=player_actor.actor_id,
-                    vision_range=player_actor.vision_range, species=player_actor.species,
-                    memory=[{"kind": "mirage_route", "direction_index": idx - 1}],
-                    is_illusion=True)
-                world.add_actor(illusion)
-                created.append({"actor_id": illusion.actor_id, "position": list(pos)})
-            world.map.version += 1
+            illusions = world.add_lookalikes(player_actor, x, new_id=lambda: f"world-{uuid.uuid4().hex}")
+            created = [{"actor_id": illusion.actor_id, "position": list(illusion.position)} for illusion in illusions]
             world.record("mirage_created", player_actor.actor_id, count=len(created),
                          illusions=created, cost=x, cost_type="枯竭")
             self.state.world_state = world.to_dict()
@@ -2652,14 +2592,15 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         else:
             target_entity.fake_attribute_points = pool - need
             pool_after = target_entity.fake_attribute_points
-        if blood_gain:
-            target_entity.blood_limit += blood_gain
-            target_entity._fake_panel_blood = (
-                int(getattr(target_entity, "_fake_panel_blood", 0) or 0) + blood_gain)
-        if mana_gain:
-            target_entity.mana_limit += mana_gain
-            target_entity._fake_panel_mana = (
-                int(getattr(target_entity, "_fake_panel_mana", 0) or 0) + mana_gain)
+        for field, ledger, requested in (("blood_limit", "_fake_panel_blood", blood_gain),
+                                         ("mana_limit", "_fake_panel_mana", mana_gain)):
+            if not requested:
+                continue
+            before = getattr(target_entity, field)
+            target_entity.set_limit_before_threshold_check(field, before + requested)
+            # 先同步整笔实际面板增量（包含被动倍率），再检查基础面板。
+            target_entity.__dict__[ledger] = int(getattr(target_entity, ledger, 0) or 0) + getattr(target_entity, field) - before
+            self.combat.on_threshold_input_changed(target_entity, "血限" if field == "blood_limit" else "法限")
         return {"success": True, "action": "兑换假属性点",
                 "result": {"target": target_entity.name,
                            "gained": {"blood": blood_gain, "mana": mana_gain},
@@ -2700,6 +2641,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 or self.state.is_sealed_away(actor)):
             return {"reason": InterruptReason.CASTER_UNAVAILABLE.value,
                     "detail": f"{actor.name}已死亡或暂离，后续步骤中断"}
+        if blocked := actor.daowen_interference_block():
+            return {"reason": InterruptReason.DAOWEN_UNUSABLE.value, "detail": blocked}
         cost = self._spell_step_action_cost(actor, _step, _index, step_x)
         if cost > 1:
             error = self._consume_actions_or_error(
@@ -2848,6 +2791,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             return {"success": False, "error": "actor_ref不是当前存活行动者"}
         if self.state.phase != GamePhase.IN_COMBAT.value:
             return {"success": False, "error": "瞬发法术只能在战斗中施放"}
+        if blocked := actor.daowen_interference_block():
+            return {"success": False, "error": blocked}
         duel_err = self._check_turn_side_or_error(actor)
         if duel_err:
             return duel_err
@@ -3031,10 +2976,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         # 正文只规定敌方逃走不给属性点；本场已被命零的怪物在玩家脱战时照常结算奖励。
         reward_total, death_rewards = self.combat.disengage_kill_rewards()
         self.combat.clear_action_carry()
+        # 在移除参战名单前清理，已暂离或归地图的持有者也不能带走本场遗物。
+        self._clear_battle_only_relics()
         self.state.enemies.clear()
         self.state.temp_friends.clear()
-        # 2026-12-10：启用槽上限/临时突破已删除；脱战仅清理本场遗物。
-        self._clear_battle_only_relics()
         self.state.reset_sculpture_checks()
         # 2026-10-14：逃跑不走战终结算，【增殖】战终待决随脱战作废（不得带入下场）。
         for emp in self.state.employees:
@@ -3181,7 +3126,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     "error": f"遗物「{item_name}」性格为【恐惧】，恐惧性格遗物不可手动使用"}
         if is_pure_passive_relic(item):
             if item.name == "万钧印":
-                return {"success": False, "error": "万钧印在别人要对你造成伤害时自动触发，不可主动使用"}
+                return {"success": False, "error": "万钧印在伤害结算时可选发动，不可手动使用"}
             return {"success": False,
                     "error": f"遗物「{item_name}」是被动触发型纯被动遗物，满足条件时自动触发，不可手动使用"}
 
@@ -3279,7 +3224,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 redemption_eligible = (
                     target.entity_type == "怪物"
                     and target.blood_limit > 0
-                    and target.current_hp <= self.combat.redemption_hp_threshold(target))
+                    and 0 < target.current_hp <= self.combat.redemption_hp_threshold(target))
                 remaining = item.use()
                 roll = self.dice.auto_roll(
                     f"free_crystal_cost_{target.name}_{remaining}",
@@ -3336,8 +3281,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
     def _use_named_event_relic(self, item, params: dict,
                                   actor: Entity | None = None) -> dict:
-        # 使用者按 actor 结算（缺省玩家）；个别条目涉及的
-        # 世界侧副作用（逃跑标记、[朋友]、假属性点）仍是全局状态，保持原样。
+        # 使用者按 actor 结算（缺省玩家）；逃跑标记、创建朋友仍是世界侧副作用。
         refs = self.combat._combat_entity_refs()
         player = self.state.player if actor is None else actor
         if player is None:
@@ -3393,8 +3337,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                            "budget": budget,
                            "attribute_points": self.state.attribute_points})
         elif name == "假钞贴":
-            item.use(); self.state.fake_attribute_points += 20
-            result.update({"fake_attribute_points_gained": 20, "fake_attribute_points": self.state.fake_attribute_points})
+            item.use()
+            added = self.combat._gain_resource_amount(player, "假属性点", 20)
+            holder_pool = self.state if player is self.state.player else player
+            result.update({"fake_attribute_points_gained": added, "fake_attribute_points": holder_pool.fake_attribute_points})
         elif name == "赤泉囊":
             if self.state.phase != GamePhase.PRE_BATTLE.value:
                 return {"success": False, "error": "赤泉囊只能在局外使用"}
@@ -4379,6 +4325,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         局外发动同样允许（【真理】已列入 OUT_OF_COMBAT_DAOWEN 明示项）。
         """
         actor = actor or self.state.player
+        if actor is not None and (blocked := actor.daowen_interference_block()):
+            return {"success": False, "error": blocked}
         if actor is self.state.player:
             self._migrate_legacy_truth_eye()
         instance = actor.dao_wen.get("真理") if actor is not None else None
@@ -4471,7 +4419,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         if player is not None and getattr(player, "is_proliferated", False):
             return "cancer"
         if (player is not None and player.can_trigger_mutation_lost()
-                and player.mutation_count >= Entity.MUTATION_COLLAPSE_THRESHOLD):
+                and player.mutation_count >= player.mutation_lost_threshold()):
             return "collapse"
         if action_type == "round_end":
             return "mediocrity"

@@ -110,9 +110,7 @@ class WorldHandlersMixin:
             # 这条判定的投影，每次同步都重算，避免遗物被明灭/封印/豪夺后标记滞留。
             actor.species = "鲛族" if self._entity_is_merfolk(entity) else ""
         # 蜃景只在施术者死亡时整体清除；进入战斗不影响幻象存续。
-        for actor in world.actors.values():
-            if actor.kind == "player" and not actor.alive:
-                world._clear_illusions_for_owner(actor.actor_id, reason="caster_died")
+        world.clear_dead_owners_illusions()
         self._record_world_entity_outcomes(world)
 
     def _open_adjacent_merchant_session(self, world: WorldState) -> bool:

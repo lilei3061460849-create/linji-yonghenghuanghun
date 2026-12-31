@@ -9,7 +9,7 @@ os.makedirs("/tmp/linji_tests", exist_ok=True)
 from engine.api import GameEngine
 from engine.dm_rulings import Interrupt
 from engine.enums import InterruptType
-from engine.models import Entity, StatusEffect
+from engine.models import MUTATION_IMMUNITY_INTERVAL, Entity, StatusEffect
 from engine.daowen import DaoWenEngine, ResonanceEngine
 from engine.dice import DiceEngine
 from engine.enums import CostType, EntityType
@@ -423,7 +423,7 @@ def test_sculpture_and_proliferation():
                       mana_limit=1, current_mana=1)
     state.player = player
     m = Entity(name="石像鬼", entity_type="怪物", blood_limit=100, current_hp=100,
-               )
+               mana_limit=1)
     state.enemies.append(m)
     combat = CombatEngine(state, DiceEngine())
     m.current_mana = 0
@@ -909,14 +909,14 @@ def test_evolution_yuanchu():
     print(f"  ✓ 同场第二次进化被拒绝（每场限一次），异变仍为{m.mutation_count}层")
 
     # ---- 3. 边界：异变恰好到（阈值-1）层 → 存活且借用生效 ----
-    T = Entity.MUTATION_COLLAPSE_THRESHOLD
+    T = MUTATION_IMMUNITY_INTERVAL
     m29 = mk_plight_monster(name="临界怪")
     m29.mutation_count = T - 11
     engine.state.enemies.append(m29)
     r3 = engine.execute_action("declare_evolution", {"monster": "临界怪", "x": 2})
     assert r3["success"] and m29.mutation_immunities == [], f"{T-1}层应存活: {r3}"
     assert m29.mutation_count == T - 1 and m29.is_alive, f"{T-1}层应存活"
-    print(f"  ✓ 异变{T-11}+10={T-1}层：存活，借用生效（迷失阈值{T}未达）")
+    print(f"  ✓ 异变{T-11}+10={T-1}层：存活，借用生效（免疫间隔{T}未达）")
 
     # ---- 4. 边界：异变恰好到阈值 → 不再崩溃致死，改为随机免疫一种特殊事件（2026-12-28） ----
     m30 = mk_plight_monster(name="叠层怪")
@@ -968,13 +968,13 @@ def test_evolution_yuanchu():
     st2.player = Entity(name="贾凡", entity_type="轮回者", blood_limit=60, current_hp=60,
                         )
     m_col = mk_plight_monster(name="自毁怪", hp=120, cur=120, atk=6, dw=[("全力", 3)])
-    m_col.mutation_count = Entity.MUTATION_COLLAPSE_THRESHOLD - 15
+    m_col.mutation_count = MUTATION_IMMUNITY_INTERVAL - 15
     st2.enemies.append(m_col)
     combat2 = CombatEngine(st2, DiceEngine()); combat2.reset_monster_activation()
     combat2.round_start(); combat2.round_start()
-    assert m_col.is_alive and m_col.mutation_count == Entity.MUTATION_COLLAPSE_THRESHOLD - 3
+    assert m_col.is_alive and m_col.mutation_count == MUTATION_IMMUNITY_INTERVAL - 3
     r10 = resolve_monster_phase(combat2, {"自毁怪": "全力"})
-    assert m_col.mutation_count == Entity.MUTATION_COLLAPSE_THRESHOLD - 3 + 15
+    assert m_col.mutation_count == MUTATION_IMMUNITY_INTERVAL - 3 + 15
     assert m_col.is_alive and m_col.current_hp > 0        # 达62层：不再命零
     assert len(m_col.mutation_immunities) == 1            # 改为随机免疫一种特殊事件
     print(f"  ✓ 怪物支付异变越过阈值：随机免疫【{m_col.mutation_immunities[0]}】（不再命零）")
@@ -1045,10 +1045,10 @@ def test_evolution_plight_listing():
         "借用池必须是轮回者持有的道纹的子集"
     assert "狂暴" not in info["borrowable_daowen"], "怪物已持有的道纹不可借用"
     # J2/J3：怪物异变达50层崩溃，可用X须保证支付后仍低于阈值：(49-10)//5=7
-    assert info["max_x_by_mutation"] == 7, f"进化X预算应为7，实={info['max_x_by_mutation']}"
+    assert info["max_x_by_mutation"] == (m.mutation_lost_threshold() - 1 - m.mutation_count) // 5
     assert info["mutation_lost_exempt"] is True
     print(f"  ✓ evolution项已暴露：困境怪（信号{info['difficulty_signals']}），"
-          f"借用池由玩家道纹决定，怪物进化X预算（崩溃阈值内）={info['max_x_by_mutation']}")
+          f"借用池由玩家道纹决定，怪物进化X提示（救赎异变上限内）={info['max_x_by_mutation']}")
 
     # ---- 2. 边界：仅1个劣势信号 → 判定困境（裁定⑦：探针≥1） ----
     # Issue #150 P3：「攻击力极低」信号随攻击面板退役——用现存的
@@ -1174,14 +1174,14 @@ def test_original_daowen_only_charges_mutation_on_activation():
     # 怪物异变达阈值：回始授予使异变从40升至50层 → 随机免疫一种特殊事件，不再命零
     # （2026-12-28 定版，撤销 J2 的崩溃死亡）。
     m3 = mk("叠层怪", [("必中", 2)])
-    m3.mutation_count = Entity.MUTATION_COLLAPSE_THRESHOLD - 10
+    m3.mutation_count = MUTATION_IMMUNITY_INTERVAL - 10
     m3.dao_wen["庇护"] = DaoWenInstance(
         dao_wen=DaoWen(name="庇护", formula="", cost_type="消耗", cost_formula="X",
                        effect_formula=""), x_value=1)
     _, c3 = mkbed(m3)
     c3.round_start(); resolve_monster_phase(c3, {"叠层怪": "庇护"})
     assert m3.is_alive and m3.current_hp > 0
-    assert m3.mutation_count == Entity.MUTATION_COLLAPSE_THRESHOLD
+    assert m3.mutation_count == MUTATION_IMMUNITY_INTERVAL
     assert len(m3.mutation_immunities) == 1
     print(f"  ✓ 怪物异变达50层：随机免疫【{m3.mutation_immunities[0]}】（不再命零）")
 
@@ -1189,12 +1189,10 @@ def test_original_daowen_only_charges_mutation_on_activation():
 def test_consumable_mutation_wiring():
     """
     测试裁定⑧（A4全量）：普通消耗品中"获得异变N"统一走 Entity.add_mutation；
-    非怪物角色达50层仍触发【迷失】，怪物达50层改走【崩溃】命零（2026-12-24 J2）。
+    非怪物达到自身阈值触发【迷失】，怪物每满50层结算免疫。
     """
     print("\n=== 测试：消耗品异变统一入口（裁定⑧） ===")
     from engine.models import Consumable
-
-    T = Entity.MUTATION_COLLAPSE_THRESHOLD
 
     def mk_engine(mut=0):
         engine = GameEngine(db_path="/tmp/linji_tests/test_rulings.db")
@@ -1212,6 +1210,7 @@ def test_consumable_mutation_wiring():
     r = engine.execute_action("use_relic", {"name": "残骸"})
     assert r["success"], f"使用残骸应成功: {r}"
     p = engine.state.player
+    T = p.mutation_lost_threshold()
     assert p.mutation_count == 10, f"残骸应+10异变，实{p.mutation_count}"
     assert r["result"]["mutation"]["mutation_total"] == 10
     assert "mutation_immunity" not in r["result"]["mutation"]

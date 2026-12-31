@@ -1,0 +1,21 @@
+{
+  "entry": {
+    "key": "trial_claim",
+    "name": "试验·逐项声明",
+    "text": "公开作出 X 项声明，回终分别裁定。该样本按规则给出的裁定结算，不按字面核对面板。",
+    "timing": "active",
+    "target": {"mode": "explicit", "count": "1"},
+    "cost": [{"resource": "action", "expr": "1"}, {"resource": "mana", "expr": "X"}],
+    "declarations": [{
+      "key": "case", "count": "X", "on": "sheet.open", "judge": "round.end",
+      "confirmed": {"我的生命是999": true, "我在场": false},
+      "reuse": true
+    }],
+    "listen": [
+      {"on": "declaration.judged", "when": {"subject_is_owner": true, "declaration_key": "case", "declaration_verdict": true},
+       "do": [{"action": "add_effect", "kind": "heal", "target": "subject", "amount": 2}]},
+      {"on": "declaration.judged", "when": {"subject_is_owner": true, "declaration_key": "case", "declaration_verdict": false},
+       "do": [{"action": "add_effect", "kind": "damage", "target": "subject", "amount": 1}]}
+    ]
+  }
+}

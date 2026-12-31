@@ -513,18 +513,15 @@ python sim/audit_monsters.py
 
 ## 当前有效的工程约束
 
-- 致死类特殊事件必须随面板输出**进度**（致死进度以统一格式显示）：【迷失】异变X/50、【癌变】本场累计回复X/⌈血限×2⌉、【凡庸】连续空转X/5，统一由 `Entity.lethal_progress()` 渲染成「迷失（10/50）」这类串，出现在 `Entity.to_dict()["lethal_progress"/"lethal_counters"]`、战报资源面板（`battle_report.resource_line`）、`prepare_monster_phase` 每个 actor（仅输出各角色实际适用的致死进度，怪物不显示迷失倒计时）与手操驱动器面板里；阈值唯一事实源＝`Entity.MUTATION_COLLAPSE_THRESHOLD`／`Entity.CANCER_HEAL_MULTIPLIER`／`Entity.MEDIOCRITY_ROUNDS`，`CombatEngine` 的同名量一律引用，禁止再写死数字。
+- 致死类特殊事件随面板输出**进度**：【迷失】异变层数／自身实时阈值、【癌变】单次实际生命增加／⌈血限×80%⌉、【凡庸】连续无净变化回合数／5。`Entity.lethal_progress()` 统一渲染，供状态、战报、怪物阶段与手操使用；只显示角色实际适用的事件。阈值参数读 `data/rules/lethal_events.toml`；迷失须结合基础面板，异变免疫间隔与它独立。
 - 出怪配方：`N=随机(1,上界), S=随机(1,N), R_i=随机(1,N-S-ΣR_j), T_i=随机(1,5)` 直到 `S+ΣR_i=N`；上界按阶级递增：一阶沿用 `max(1, 战斗场数-3)` 作为 N 的上界（旧七场序列 1/1/1/1/2/3/4 由「确定值」变为「随机上界」），二阶及以上上界固定为怪物池规模 12；[战始]放 S 只首发，其余每波间隔 T_i 回合增援 R_i 只直到全部入场（一波可进多只，旧的固定波次 R4/R7/R10 已废止）。唯一事实源：`engine/monsters.py::roll_spawn_plan`、`compute_draw_cap`、`engine/api.py::_action_battle_start`、`engine/combat.py::round_start`。
 - 阶级推进与无尽模式：完整通关（带冠冕脱离）某阶副本后解锁下一阶级，持久化到 `data/sealed_candidate.json` 的 `progression` 段；跨轮回生效。五阶通关后进入无尽模式：怪物池=所有已实现副本合并（`engine/monsters.py::merge_monster_pools`）、强度逐轮递增（`scale_monster_def_for_endless`，每轮血限×1.25、法限+3）、无尽模式只递增怪物强度，不限制开放地图行动。五阶副本「启示录」正文尚未落地，当前引擎只实现"分支契约+持久化+怪物强度递增"，端到端走带冠冕脱离→领终音→封存路径需等启示录副本接入。唯一事实源：`engine/api.py::_advance_region_unlock`、`_advance_endless_cycle`、`unlocked_regions`、`_monster_pool_for_battle`，以及 `tests/test_progression_endless.py`。
 - 一阶副本普通怪物池预算为50点；权威条文在 `规则正文.md`「怪物准则」，与 `副本索引.md` 的25点“属性点”元数据分开。成本只计血限/法限：`ceil(血限/6) + 2×法限`（1点=6血限、2点=1法限）；旧 `ceil(血限/6) + 2×攻击次数 + 2×攻击力` 公式废止。运行时速度/速限与独立攻击字段删除尚未完成，不能据面板审计宣称 P3 验收。本次核定的36只一阶面板超预算数为0；改面板后必须跑 `python sim/audit_monsters.py`。预算常量与成本函数统一在 `sim/monster_budget.py`，审计/测试/报告脚本不得另写副本；`sim/audit_monsters.py` 仅重导出该共享口径。这只验证当前怪物面板预算，不代表 Issue #150 P3 或全局速度/攻击迁移已验收。
 - 怪物困境信号≥1 触发强制二选一：进化借轮回者当前持有且自身未持有的纹（每场逃跑/进化限一次）；可选项只能由引擎列出。
-- **怪物不会触发【迷失】**，但仍累计【异变】；非怪物仍按异变50层的原规则处理。
-  累积统一走 `Entity.add_mutation`；类型豁免来自 `data/rules/lethal_events.toml`，通过
-  `Entity.can_trigger_mutation_lost()` 同时约束结算、致死进度和 AI 的 X / 生存预算。
-  非怪物返回 `lost=True` 时交给 `_resolve_mutation_lost`（有队友变怪物开战，无队友命零）；
-  怪物不再返回 `collapsed=True`。`max_x_by_mutation=None` 表示进化的 X 不受异变限制，
-  不是 X=0、不可进化或必须逃跑。历史存档里的【崩解】/怪物迷失自爆是已废止的旧规则，
-  内部兼容标识符（`collapse`/`collapsed`/`MUTATION_COLLAPSE_THRESHOLD`）保留。
+- **怪物免于【迷失】**；每满 50 层异变累积一种免疫。其他种族按基础面板折算值的 200% 判迷失；面板压低也可能立即触发。
+  运行时统一走 `CombatEngine.change_mutation`；豁免按当前种族判定，失去怪物身份会立即复核。
+  非怪物达到阈值直接死亡，尸体变为怪物，不转为在场敌人。已授免疫不会因削层丢失。
+  进化选项的 `max_x_by_mutation` 是保持救赎资格的预计余量，不是怪物异变代价上限。
 - 【活血】已随 2026-10-03 删除；其"按本回合失血"的口径由遗物【活血衣】（受到攻击伤害后回复一半）替代。
 - 完整通关者按其副本阶级封存入封存槽，仅作档案供取用研究；最终死斗已整套删除（无擂主队列、无第8场）。
 - 【死者之页】必须经 DM 审核确认后方可记入《死者之书.md》（生平引擎自动生成、遗言本人自定义≤20字）；回音长廊涉及页面选择/写入同样必须停下来询问。
@@ -536,6 +533,8 @@ python sim/audit_monsters.py
 
 
 ## 当前限制与待裁定入口
+
+- **条件与决定不能替代选中**：v2 `target.conditions` 统一用于候选与付前提交；付款后按现值复检所选目标，逐段实际选中时再次检查。失败不退代价、不改 X、不重选。v1 结算中需要持有者决定的反应（如万钧印）走 `SettlementChoice`，由调用端按 `holder_id` 派发；不接受进攻者代填，不在预演中询问。交互式 CLI 与 Web 已接入；网页玩家必须明确答复，网页与正式模拟中的非玩家持有者由入口策略答「用」。未配置答复端的裸引擎仍默认不改道。
 
 - 二阶及以上副本并非全部未接入：二阶《乱葬岗》已列为已实现副本；其余副本的开放状态以 `副本索引.md` 为准。
 - **【千荆甲】反噬致死时 `_death_ctx.source` 记【千荆甲】（subtype=`relic_reflect`）。** 当前因果链完整；若改用其他死因来源，需要同步调整死亡上下文与对应测试。

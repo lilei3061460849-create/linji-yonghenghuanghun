@@ -3,10 +3,10 @@
 「给致死的特殊事件标明进度」。2026-10-13：怪物不触发迷失，不显示迷失致死进度。
 
 覆盖：
-- 正常路径：进度串（迷失（10/50））与结构化计数同时可见；
+- 正常路径：进度串（迷失（10/14））与结构化计数同时可见；
 - 边界条件：凡庸两条线取更接近触发的一条、血限为 0 时不产生癌变线、阈值恰好触发迷失；
   * 怪物达阈值：照常累计异变，lost=False，每满50层发一份特殊事件免疫，不命零；
-  * 非怪物达阈值：lost=True（由战斗层 _resolve_mutation_lost 决定变身/命零）。
+  * 非怪物达阈值：lost=True（由战斗层 _resolve_mutation_lost 判定死亡）。
 - 错误输入：阈值唯一事实源——CombatEngine 的同名量必须引用 Entity，不得各写一份。
 """
 import math
@@ -40,9 +40,9 @@ def test_progress_rendering_matches_rule_numbers():
     e.mutation_count = 10
     e.last_healed_delta = 30  # 癌变现行口径：单次实际生命增加量（批次1）
     counters = e.lethal_counters()
-    assert counters["迷失"] == (10, Entity.MUTATION_COLLAPSE_THRESHOLD) == (10, 50)
+    assert counters["迷失"] == (10, e.mutation_lost_threshold()) == (10, 14)
     assert counters["癌变"] == (30, math.ceil(42 * 0.8))
-    assert e.lethal_progress() == ["迷失（10/50）", "癌变（30/34）"]
+    assert e.lethal_progress() == ["迷失（10/14）", "癌变（30/34）"]
 
 
 def test_mediocrity_shows_net_change_progress():
@@ -61,17 +61,17 @@ def test_to_dict_and_resource_line_carry_progress():
     e = _player()
     e.mutation_count = 45
     data = e.to_dict()
-    assert data["lethal_progress"] == ["迷失（45/50）", "癌变（0/34）"]
-    assert data["lethal_counters"]["迷失"] == [45, 50]
+    assert data["lethal_progress"] == ["迷失（45/14）", "癌变（0/34）"]
+    assert data["lethal_counters"]["迷失"] == [45, 14]
     assert data["mutation_count"] == 45
-    assert "致死进度[迷失（45/50）" in BR.resource_line(e)
+    assert "致死进度[迷失（45/14）" in BR.resource_line(e)
 
 
 def test_thresholds_have_a_single_source():
     assert CombatEngine.PROLIFERATION_THRESHOLD == Entity.CANCER_HEAL_MULTIPLIER
     assert CombatEngine.CANCER_THRESHOLD == Entity.CANCER_HEAL_MULTIPLIER
     assert MEDIOCRITY_ROUNDS == Entity.MEDIOCRITY_ROUNDS == 5
-    assert Entity.MUTATION_COLLAPSE_THRESHOLD == 50
+    assert _player().mutation_lost_threshold() == 14
 
 
 def test_monster_mutation_threshold_flags_immunity():
@@ -93,14 +93,14 @@ def test_monster_mutation_threshold_flags_immunity():
 
 def test_lost_non_monster_flags_lost_without_dying():
     """非怪物（轮回者/朋友/员工/…）达阈值：lost=True，但模型层不直接命零——
-    交给战斗层 _resolve_mutation_lost 根据是否有队友决定变身/命零。"""
+    交给战斗层 _resolve_mutation_lost 直接判死亡。"""
     p = _player()
-    p.add_mutation(49)
+    p.add_mutation(p.mutation_lost_threshold() - 1)
     assert p.is_alive is True
     r = p.add_mutation(1)
     assert r["mutation_immunity_due"] == 0
     assert r["lost"] is True
-    # 模型层不直接改 is_alive：变身/命零属于战斗层逻辑
+    # 模型层不直接改 is_alive：直接死亡属于战斗层逻辑
     assert p.is_alive is True
 
 

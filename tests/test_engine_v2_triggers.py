@@ -86,10 +86,11 @@ def test_mutual_reflect_stops_after_each_listener_fires_once():
     a, b = game.characters
     give(game, a, "trial_thorns")
     give(game, b, "trial_thorns")
+    give(game, a, "trial_square_hit")
     game.begin_round()
     act(game, a, "trial_thorns", 4, [a])
     act(game, b, "trial_thorns", 4, [b])
-    act(game, a, "dmg_square", 2, [b])          # 4 点伤害
+    act(game, a, "trial_square_hit", 2, [b])          # 4 点伤害
     assert (20 - b.hp, 20 - a.hp) == (8, 4), "互相反弹：各弹一次就停，不能自己弹自己"
 
 
@@ -98,9 +99,10 @@ def test_trigger_effect_source_is_the_triggerer():
     install_all(game)
     a, b = game.characters
     give(game, b, "trial_thorns")
+    give(game, a, "trial_square_hit")
     game.begin_round()
     act(game, b, "trial_thorns", 4, [b])
-    sheet = act(game, a, "dmg_square", 1, [b])
+    sheet = act(game, a, "trial_square_hit", 1, [b])
     reflected = [e for e in sheet.effects if e.kind == "damage" and e.target is a]
     assert reflected, "反伤要把攻击者列为目标"
     assert reflected[0].source_uid == b.uid, "触发产生的效果，来源＝触发者"

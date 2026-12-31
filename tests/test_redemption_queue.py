@@ -6,7 +6,7 @@ from tests.test_redemption_and_setup import _engine, _ready_combat
 
 def monster(name):
     return Entity(name=name, entity_type="怪物", blood_limit=100, current_hp=20,
-                    mutation_count=49)
+                    mana_limit=4, mutation_count=49)
 
 
 def test_candidates_are_unique_and_resolved_in_order():
@@ -143,6 +143,7 @@ def test_complete_blood_limit_change_checks_after_clamp_and_death():
     e = _ready_combat(_engine("queue_limit_change"))
     m = monster("血限增长")
     m.blood_limit, m.current_hp = 95, 18
+    m.mana_limit = 5
     e.state.enemies[:] = [m]
     result = e.combat._apply_blood_limit_change(m, 1, "血限增长", "up")
     assert result["applied"] == 1 and result["redemption"]["type"] == "redemption"
@@ -414,7 +415,7 @@ def test_infinite_blood_limit_removal_checks_after_clamping():
     from engine.models import StatusEffect
     e = _ready_combat(_engine("removed_infinite_redemption"))
     m = Entity("过限", "怪物", blood_limit=1, current_hp=1,
-                 mutation_count=49)
+                 mutation_count=1)
     e.state.enemies[:] = [m]
     status = StatusEffect(name="无限血限", value=1, remaining_rounds=1)
     m.add_status(status)
@@ -475,7 +476,7 @@ def test_mutation_payment_other_entity_types_do_not_redeem():
     e = _ready_combat(_engine("cost_other_types"))
     player = e.state.player
     player.current_hp = 1
-    ally = Entity("同伴", "朋友", blood_limit=100, current_hp=20,
+    ally = Entity("同伴", "朋友", blood_limit=100, current_hp=20, mana_limit=4,
                     mutation_count=40)
     e.state.friends.append(ally)
     before = player.mutation_count
@@ -597,7 +598,7 @@ def test_water_gun_removes_infinite_blood_limit_before_redemption():
 
     e = _ready_combat(_engine("watergun_redemption"))
     m = monster("水枪目标")
-    m.blood_limit, m.current_hp = 1, 2
+    m.blood_limit, m.current_hp, m.mutation_count = 1, 2, 1
     m.add_status(StatusEffect("无限血限", remaining_rounds=2))
     e.state.enemies[:] = [m]
     item = Consumable("高压水枪", "", 1, 1)
@@ -853,7 +854,7 @@ def test_relic_after_damage_heals_other_monster_then_redeems_it():
 def test_corpse_borrow_one_blood_checks_after_status():
     e = _ready_combat(_engine("corpse_borrow_one_blood"))
     m = monster("借尸者")
-    m.current_hp = 21
+    m.current_hp, m.mutation_count = 21, 1
     corpse = Entity("尸体", "怪物", blood_limit=1, current_hp=0,
                       is_alive=False)
     e.state.dead_monsters = [corpse]
@@ -873,7 +874,7 @@ def test_round_start_mutation_isolates_pending_target_and_continues_others():
     for m in (a, b, c):
         m.mana_limit = 1
         m.current_mana = 0
-        m.mutation_count = 40
+        m.mutation_count = 35
         m.relics.append(Relic(MONSTER_MANA_RELIC, ""))
         m.hp_lost_this_round = 7
         m.blood_oath_used_this_round = True
@@ -882,7 +883,7 @@ def test_round_start_mutation_isolates_pending_target_and_continues_others():
     e.state.relics.clear()
     e.combat.round_start()
     assert a.departure_reason == "救赎" and e.combat.is_redemption_pending(b)
-    assert a.mutation_count == b.mutation_count == c.mutation_count == 41
+    assert a.mutation_count == b.mutation_count == c.mutation_count == 36
     assert b.hp_lost_this_round == 7 and b.blood_oath_used_this_round
     assert not c.blood_oath_used_this_round
     assert c.is_alive

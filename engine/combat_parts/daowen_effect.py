@@ -70,7 +70,7 @@ class DaowenEffectMixin:
         """【典当X】发现获得X种道纹（2026-10-13）。
 
         发现池 = 局外【学习】口径（gamedata.learnable_daowen_pool），逐种抽取、
-        每种3选1（骰子流名可复现）。调用时失忆代价已结算（当掉的道纹可重新被发现）。
+        每种3选1（骰子流名可复现）。调用时失忆代价已结算，不能重新发现本次轮回已失忆的道纹。
         轮回者→pending 待选（choose_diandang_daowen 逐组领取）；非轮回者
         （怪物经【原初】借用发动，没有发现界面）→即时随机授予。
         授予一律受【承载上限】约束：额度已满则剩余种数不再产出（残韵超额不授予同口径）。
@@ -83,11 +83,13 @@ class DaowenEffectMixin:
         self.state.event_modifiers["diandang_cast_seq"] = seq
         pending_now: list[list[str]] = []
         granted_now: list[str] = []
+        forgotten = caster.forgotten_daowen_names()
         for kind in range(kinds):
             pool = learnable_daowen_pool(
                 owned=set(caster.dao_wen),
                 region=self.state.current_region,
                 known=DaoWenEngine.list_all())
+            pool = [name for name in pool if name not in forgotten]
             if not pool:
                 break
             # 2026-11-01 修复：不再在发现阶段按承载上限静默截断。
@@ -470,9 +472,8 @@ class DaowenEffectMixin:
         # 怪物即时领取：取首个候选，耐久按本次 X。
         from ..events import EVENT_CONSUMABLES, TWISTED_TOOL_LIBRARY
         pick = choices[0]
-        base_uses, effect = {**EVENT_CONSUMABLES, **TWISTED_TOOL_LIBRARY}[pick]
-        item = Consumable(name=pick, effect=effect,
-                          current_uses=uses, max_uses=max(int(base_uses), uses))
+        _, effect = {**EVENT_CONSUMABLES, **TWISTED_TOOL_LIBRARY}[pick]
+        item = Consumable(name=pick, effect=effect, current_uses=uses, max_uses=uses)
         holder = getattr(caster, "consumables", None)
         if holder is None:
             holder = []
@@ -562,15 +563,18 @@ class DaowenEffectMixin:
         caster = next((e for e in refs.values() if str(e.runtime_id) == caster_id), None)
         if caster is None or caster is entity or not caster.is_alive:
             return False
-        if int(entity.blood_limit) != int(caster.blood_limit):
+        blood_limit_changed = int(entity.blood_limit) != int(caster.blood_limit)
+        if blood_limit_changed:
             self._apply_blood_limit_change(
                 entity, int(caster.blood_limit) - int(entity.blood_limit),
                 "初拥", "up", source_type="daowen", subtype="chuyong_sync",
                 clamp_hp=False, lethal=False, sync_current_hp=False)
         # 关系同步不是失血：不触发反应、失血账或【脆弱】消费。
         self._set_current_hp_without_loss_reactions(entity, caster.current_hp)
-        # 初拥把血限与生命一起同步；两项完成后先命零，再判定救赎。
-        if entity.current_hp <= 0:
+        if blood_limit_changed:
+            self.on_threshold_input_changed(entity, "血限")
+        # 初拥把血限与生命一起同步；两项完成后再结算事件。
+        if entity.current_hp <= 0 and entity.is_alive:
             self._check_hp_zero_death(entity)
         elif entity.is_alive:
             self.check_redemption(entity)
@@ -629,12 +633,9 @@ class DaowenEffectMixin:
                     entity.current_mana = max(0, min(int(entity.current_mana), int(entity.mana_limit)))
                 effects.append({"type": "jieshi_expired", "entity": entity.name,
                                 "blood_limit": entity.blood_limit})
+                effects.extend(self.on_threshold_input_changed(entity, "血限").values())
                 if entity.current_hp <= 0 and entity.is_alive:
                     self._check_hp_zero_death(entity)
-                elif entity.is_alive:
-                    redemption = self.check_redemption(entity)
-                    if redemption:
-                        effects.append(redemption)
         if "格挡" in expired:
             # 【格挡X】持续1到期：只逆向移除本效果授予且尚未被伤害吸收的剩余格挡。
             # 已吸收部分在 take_damage 中从 _gedang_shield_remaining 扣减过，不重复扣；
@@ -683,7 +684,7 @@ class DaowenEffectMixin:
             visible[entity.runtime_id] = {
                 "name": entity.name,
                 "current_hp": entity.current_hp,
-                "blood_limit": ("∞" if entity.has_status("无限血限") else entity.blood_limit),
+                "blood_limit": ("∞" if self.state.hp_overflow_exempt(entity) else entity.blood_limit),
                 "current_mana": entity.current_mana,
                 "mana_limit": ("∞" if entity.has_status("无限法限") else entity.mana_limit),
                 "shield": entity.shield,
@@ -882,6 +883,8 @@ class DaowenEffectMixin:
     @staticmethod
     def reconcile_ice(entity: Entity) -> None:
         """冰冻状态被移除/转移后，重算实际冻结集合并恢复不再被暂停的效果。"""
+        race_before = entity.race
+        old_morphs = [status for status in entity.status_effects if status.name == "变形"]
         paused = list(getattr(entity, "paused_status_effects", []) or [])
         for _ in range(8):
             active_ice = [status for status in entity.status_effects
@@ -919,6 +922,11 @@ class DaowenEffectMixin:
         }
         for name, instance in entity.dao_wen.items():
             instance.ice_frozen = name in frozen_names
+        new_morphs = [status for status in entity.status_effects if status.name == "变形"]
+        if old_morphs != new_morphs and entity.is_alive:
+            entity.restore_race_after_bianxing(old_morphs)
+            if entity.race != race_before:
+                entity.notify_threshold_input_changed("种族")
 
     def _settle_removed_statuses(self, entity: Entity, removed: list[StatusEffect],
                                  *, moving: bool = False) -> None:
@@ -930,6 +938,9 @@ class DaowenEffectMixin:
         """
         names = {status.name for status in removed}
         self.reconcile_ice(entity)
+        if "变形" in names:
+            entity.restore_race_after_bianxing(removed)
+            entity.notify_threshold_input_changed("种族")
         if not moving:
             for status in removed:
                 if status.name != "豪夺":
@@ -990,13 +1001,19 @@ class DaowenEffectMixin:
                     "statuses": [status.name for status in selected],
                 })
                 continue
+            destination_race = destination.race
             for status in selected:
+                if status.name == "变形" and status.effect_data.get("identity"):
+                    morph, _ = destination.begin_race_morph(status.effect_data["identity"])
+                    status.effect_data.update(morph)
                 destination.status_effects.append(status)
                 destination._effect_sequence = max(
                     getattr(destination, "_effect_sequence", 0),
                     getattr(status, "effect_sequence", 0))
             # 2026-12-13：必中为持续状态，随status对象迁移即可，无次数计数器。
             self.reconcile_ice(destination)
+            if destination.race != destination_race:
+                result["effects"].extend(self.on_threshold_input_changed(destination, "种族").values())
             result["effects"].append({
                 "type": "statuses_transferred", "source": recipient.name,
                 "target": destination.name,
@@ -1151,6 +1168,9 @@ class DaowenEffectMixin:
         if not hasattr(target, "paused_status_effects"):
             target.paused_status_effects = []
         target.paused_status_effects.extend(paused)
+        if any(status.name == "变形" for status in paused):
+            target.restore_race_after_bianxing(paused)
+            target.notify_threshold_input_changed("种族")
         return paused
 
     @staticmethod
@@ -1854,17 +1874,16 @@ class DaowenEffectMixin:
                     amount = int(reductions["血限"])
                     # 净化恢复可逆代价不是战斗临时增益，保留直接账本写入；
                     # 但实际增加的血限仍按规则等额同步当前生命（不是回复）。
-                    wt.blood_limit += amount  # 当前生命由上限中央同步等额抬高
+                    wt.set_limit_before_threshold_check("blood_limit", wt.blood_limit + amount)
                     applied["血限"] = amount
                     if isinstance(ledger, dict):
                         ledger["血限"] = max(0, int(ledger.get("血限", 0)) - amount)
-                    if wt.entity_type == "怪物":
-                        redemption = self.check_redemption(wt)
-                        if redemption:
-                            result["effects"].append({"type": "cost_purified", "target": wt.name,
-                                                      "requested": reductions, "applied": applied})
-                            result["effects"].append(redemption)
-                            continue
+                    events = self.on_threshold_input_changed(wt, "血限", daowen_ctx)
+                    result["effects"].extend(events.values())
+                    if events.get("redemption") or not wt.is_alive:
+                        result["effects"].append({"type": "cost_purified", "target": wt.name,
+                                                  "requested": reductions, "applied": applied})
+                        continue
                 if reductions.get("枯竭", 0) > 0:
                     amount = int(reductions["枯竭"])
                     pending = int(getattr(wt, "pending_exhaust_mana", 0) or 0)
@@ -1879,18 +1898,21 @@ class DaowenEffectMixin:
                         reductions["枯竭"] = 0
                 if reductions.get("法限", 0) > 0:
                     amount = int(reductions["法限"])
-                    wt.mana_limit += amount
+                    wt.set_limit_before_threshold_check("mana_limit", wt.mana_limit + amount)
                     applied["法限"] = amount
                     if isinstance(ledger, dict):
                         ledger["法限"] = max(0, int(ledger.get("法限", 0)) - amount)
+                    events = self.on_threshold_input_changed(wt, "法限", daowen_ctx)
+                    result["effects"].extend(events.values())
+                    if events.get("redemption") or not wt.is_alive:
+                        result["effects"].append({"type": "cost_purified", "target": wt.name,
+                                                  "requested": reductions, "applied": applied})
+                        continue
                 if reductions.get("异变", 0) > 0:
                     amount = int(reductions["异变"])
-                    pay = wt.add_mutation(-amount)
+                    pay = self.change_mutation(wt, -amount, daowen_ctx)
                     applied["异变"] = {"requested": amount, "mutation_total": pay["mutation_total"]}
-                if wt.entity_type == "怪物" and (reductions.get("异变", 0) or reductions.get("血限", 0)):
-                    redemption = self.check_redemption(wt)
-                    if redemption:
-                        result["effects"].append(redemption)
+                    result["effects"].extend(pay[key] for key in ("redemption", "lost_resolution") if key in pay)
                 result["effects"].append({"type": "cost_purified", "target": wt.name,
                                           "requested": reductions, "applied": applied})
         if "mutation_reduction" in calc:
@@ -1900,26 +1922,20 @@ class DaowenEffectMixin:
                 for wt, piece in zip(wave_status_targets, pieces):
                     if not target_effect_allowed(wt):
                         continue
-                    pay = wt.add_mutation(-piece)
+                    pay = self.change_mutation(wt, -piece, daowen_ctx)
                     result["effects"].append({
                         "type": "mutation_reduction", "target": wt.name,
                         "reduced": piece, "mutation_total": pay["mutation_total"],
                     })
-                    if wt.entity_type == "怪物":
-                        redemption = self.check_redemption(wt)
-                        if redemption:
-                            result["effects"].append(redemption)
+                    result["effects"].extend(pay[key] for key in ("redemption", "lost_resolution") if key in pay)
             elif target_effect_allowed(target):
                 reduced = int(calc["mutation_reduction"])
-                pay = target.add_mutation(-reduced)
+                pay = self.change_mutation(target, -reduced, daowen_ctx)
                 result["effects"].append({
                     "type": "mutation_reduction", "target": target.name,
                     "reduced": reduced, "mutation_total": pay["mutation_total"],
                 })
-                if target.entity_type == "怪物":
-                    redemption = self.check_redemption(target)
-                    if redemption:
-                        result["effects"].append(redemption)
+                result["effects"].extend(pay[key] for key in ("redemption", "lost_resolution") if key in pay)
 
         # ---- 格挡/血限 ----
         if "target_shield" in calc:
@@ -2207,6 +2223,9 @@ class DaowenEffectMixin:
             dragon_heart_use=dragon_heart_use,cost_share_target_ref=cost_share_target_ref)
         if numeric_cost is not None:
             result["effects"].append(numeric_cost)
+        if (count := int(calc.get("relic_discovery", 0))) > 0 and target_effect_allowed(caster):
+            from ..relic_discovery import settle_battle_relic_discovery
+            settle_battle_relic_discovery(self.state, self.dice, caster, name, count, result)
         caster.mark_daowen_used(name)
         result["used_recorded"] = True
         if name == "催化":
@@ -2475,16 +2494,15 @@ class DaowenEffectMixin:
                             # 没提交这个目标的种族就不改它，引擎不替玩家猜。
                             continue
                         # 换种族＝交换先天遗物（失原得新）；到期由状态侧换回原种族。
-                        data["identity"] = identity
-                        data["pre_race"] = et.race
-                        swap = swap_innate_relics(
-                            et, identity, preferences=getattr(et, "preferences", None))
-                        data["removed_innate"] = list(swap["removed"])
+                        morph, swap = et.begin_race_morph(identity)
+                        data.update(morph)
                         result.setdefault("bianxing_swaps", []).append({
                             "target": et.name, "race": identity,
                             "removed": swap["removed"], "added": swap["added"]})
                     et.add_status(self._daowen_status(daowen_order=daowen_order, name=status_name,
                         remaining_rounds=duration, value=x, source=caster.name, effect_data=data))
+                    if "identity" in data:
+                        result["effects"].extend(self.on_threshold_input_changed(et, "种族", daowen_ctx).values())
                     result["effects"].append({"type": "status_added", "target": et.name,
                                               "status": status_name, "duration": duration, "value": x})
 
@@ -2591,7 +2609,7 @@ class DaowenEffectMixin:
             if target is None:
                 raise ValueError("饥饿需要显式目标")
             previous_limit = int(target.blood_limit)
-            new_limit = max(0, min(previous_limit, int(target.current_hp)))
+            new_limit = max(0, int(target.current_hp))
             hunger_ctx = make_context(
                 timing=self._current_context_timing(),
                 source="饥饿", source_type="daowen", actor=caster, target=target,
@@ -2600,7 +2618,7 @@ class DaowenEffectMixin:
             self._apply_blood_limit_change(
                 target, new_limit - previous_limit, "饥饿", "down", ctx=hunger_ctx,
                 source_type="daowen", subtype="hunger", actor=caster, owner=caster,
-                tags={"daowen", "hunger"})
+                tags={"daowen", "hunger"}, sync_current_hp=False)
             target._hunger_original_blood_limit = previous_limit
             duration = calc.get("duration", x)
             target.add_status(self._daowen_status(
@@ -2759,9 +2777,7 @@ class DaowenEffectMixin:
                     "merged": [e.name for e in merged_away],
                     "blood_limit": survivor.blood_limit, "current_hp": survivor.current_hp})
                 # 合体各面板、状态及其他造物离场是同一原子操作。
-                redemption = self.check_redemption(survivor)
-                if redemption:
-                    result["effects"].append(redemption)
+                result["effects"].extend(self.on_threshold_input_changed(survivor, "血限", daowen_ctx).values())
 
         if name == "立冢" and (target is None or target_effect_allowed(target)):
             # 【立冢】：以[目标]为模板生成 X 具已击灭的尸体（写入尸体账本，
@@ -2820,12 +2836,9 @@ class DaowenEffectMixin:
                     "type": "corpse_borrowed", "target": recipient.name,
                     "corpse": corpse.name, "blood_limit": recipient.blood_limit,
                     "duration": calc.get("duration", x)})
-                if recipient.current_hp <= 0:
+                result["effects"].extend(self.on_threshold_input_changed(recipient, "血限", daowen_ctx).values())
+                if recipient.current_hp <= 0 and recipient.is_alive:
                     self._check_hp_zero_death(recipient)
-                elif recipient.is_alive:
-                    redemption = self.check_redemption(recipient)
-                    if redemption:
-                        result["effects"].append(redemption)
 
         if name == "逆血":
             # 【逆血】（承原【永生】草案互换口径）：当前生命与已损生命互换，
@@ -2966,7 +2979,9 @@ class DaowenEffectMixin:
                 target.reversible_cost_layers = ledger
             redemption = None
             if src == "异变":
-                target.add_mutation(-layers)
+                mutation = self.change_mutation(target, -layers, daowen_ctx, recheck_redemption=False)
+                if mutation.get("lost_resolution"):
+                    result["effects"].append(mutation["lost_resolution"])
             elif src == "枯竭":
                 target.pending_exhaust_mana = max(
                     0, int(getattr(target, "pending_exhaust_mana", 0) or 0) - layers)
@@ -2982,10 +2997,14 @@ class DaowenEffectMixin:
                     if not was_deferred:
                         self._redemption_deferred.discard(target.runtime_id)
             elif src == "法限":
-                target.mana_limit = int(target.mana_limit) + layers
+                target.set_limit_before_threshold_check("mana_limit", int(target.mana_limit) + layers)
                 ledger["法限"] = max(0, int(ledger.get("法限", 0) or 0) - layers)
+                events = self.on_threshold_input_changed(target, "法限", daowen_ctx, recheck_redemption=False)
+                result["effects"].extend(events.values())
             # 用户裁定：逐次变化后立即检查；目标已救赎离场时，病变后半段不能再施加。
-            if target.entity_type == "怪物" and src in {"异变", "血限"}:
+            if not target.is_alive:
+                return result
+            if layers and src in {"异变", "血限", "法限"}:
                 redemption = redemption or self.check_redemption(target)
                 if redemption:
                     result["effects"].append({"type": "cost_conversion_interrupted",
@@ -2994,12 +3013,9 @@ class DaowenEffectMixin:
                     result["effects"].append(redemption)
                     return result
             if dst == "异变":
-                _mut = target.add_mutation(layers)
-                # 转换压入异变：怪物每满50层发一份免疫，非怪物走迷失结算。
-                if _mut.get("mutation_immunity_due"):
-                    _mut["mutation_immunity"] = self._roll_mutation_immunity(target)
-                elif _mut.get("lost"):
-                    self._resolve_mutation_lost(target, daowen_ctx)
+                mutation = self.change_mutation(target, layers, daowen_ctx, recheck_redemption=False)
+                if mutation.get("lost_resolution"):
+                    result["effects"].append(mutation["lost_resolution"])
             elif dst == "枯竭":
                 target.pending_exhaust_mana = int(getattr(target, "pending_exhaust_mana", 0) or 0) + layers
                 ledger["枯竭"] = int(ledger.get("枯竭", 0) or 0) + layers
@@ -3014,13 +3030,15 @@ class DaowenEffectMixin:
                     if not was_deferred:
                         self._redemption_deferred.discard(target.runtime_id)
             elif dst == "法限":
-                target.mana_limit = max(0, int(target.mana_limit) - layers)
+                target.set_limit_before_threshold_check("mana_limit", max(0, int(target.mana_limit) - layers))
                 target.current_mana = min(target.current_mana, target.mana_limit)
                 ledger["法限"] = int(ledger.get("法限", 0) or 0) + layers
+                events = self.on_threshold_input_changed(target, "法限", daowen_ctx, recheck_redemption=False)
+                result["effects"].extend(events.values())
             result["effects"].append({
                 "type": "cost_converted", "target": target.name,
                 "from": src, "to": dst, "layers": layers})
-            if target.entity_type == "怪物" and ({src, dst} & {"异变", "血限"}):
+            if layers and dst in {"异变", "血限", "法限"}:
                 redemption = self.check_redemption(target)
                 if redemption:
                     result["effects"].append(redemption)

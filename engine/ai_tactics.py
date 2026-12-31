@@ -903,10 +903,10 @@ class TacticalAI:
     def _self_preserve_bias(self, diff: dict, *, enemy_hp_loss: float):
         """把引擎自己的三条「自爆时钟」接进候选打分，返回 (加分调整, 致命原因)。
 
-        只读引擎阈值与实体字段（`cancer_threshold_of` / `MUTATION_COLLAPSE_THRESHOLD` /
+        只读引擎阈值与实体字段（`cancer_threshold_of` / `mutation_lost_threshold` /
         连续未使敌掉血回合数 / 特殊事件·雕塑阈值），**不按道纹名特判、不改任何规则数值**：
           ① 癌变：本手后 total_healed ≥ combat.cancer_threshold_of(自己)；
-          ② 迷失：本手后 mutation_count ≥ Entity.MUTATION_COLLAPSE_THRESHOLD；
+          ② 迷失：本手后 mutation_count ≥ 预演面板的迷失阈值；
           ③ 连续未伤害只作进攻倾向，不代表凡庸计数；
           ④ 雕塑：本手后当前法力归 0 且本手不是终结战斗——上一回终已空蓝（连续空蓝计数
              达到阈值-1）时一票否决（本手即第二个空蓝回终，自己把自己送走）；
@@ -932,25 +932,28 @@ class TacticalAI:
                     adj -= 25.0 * (after - soft) / max(1.0, line - soft)
 
         # ② 迷失阈值：仅适用于非豁免角色；怪物无迷失时钟
-        collapse = getattr(type(me), "MUTATION_COLLAPSE_THRESHOLD", 0) or 0
+        collapse = p.get("mutation_threshold_after", getattr(me, "mutation_lost_threshold", lambda: None)())
         mut_after = p.get("mutation_after")
         if mut_after is None:
             mut_after = getattr(me, "mutation_count", 0) + max(0.0, p.get("mutation_delta", 0) or 0)
-        if collapse > 0 and getattr(me, "can_trigger_mutation_lost", lambda: True)():
+        if collapse is not None and p.get(
+                "mutation_sensitive_after", getattr(me, "can_trigger_mutation_lost", lambda: True)()):
             if mut_after >= collapse:
                 return adj, f"本手后异变{mut_after:.0f}≥迷失阈值{collapse}"
             soft = collapse * self.SELF_PRESERVE_MARGIN
             if mut_after >= soft:
                 adj -= 25.0 * (mut_after - soft) / max(1.0, collapse - soft)
 
-        # ④ 雕塑时钟：连续两个回终当前法力为 0 → 化为雕塑永久离场（任意角色）。
+        # ④ 雕塑时钟：连续两个回终当前法力为 0 → 化为雕塑永久离场（法限＞0）。
         # 口径只读引擎事实源阈值与预演 diff，不改任何规则数值。
         mana_after = p.get("mana_after")
         enemies_after = diff.get("enemies") or []
         wins_battle = bool(enemies_after) and all(
             e.get("hp_after") is not None and e.get("hp_after") <= 0
             for e in enemies_after)
-        if mana_after is not None and mana_after <= 0 and not wins_battle and (me.current_mana or 0) > 0:
+        mana_limit_after = p.get("effective_mana_limit_after", getattr(me, "mana_limit", 0))
+        if (mana_limit_after > 0 and mana_after is not None and mana_after <= 0
+                and not wins_battle and (me.current_mana or 0) > 0):
             try:
                 from engine.rules_source import special_events as _special_events
                 threshold = _special_events.threshold("diaosu")

@@ -260,3 +260,19 @@ def test_panel_costs_cut_limits_with_sync():
     sheet = act(game, a1, "trial_slim", 1, [a1])
     assert sheet.valid
     assert a1.mana_limit == 10 and a1.mana == 10              # 法限 12→10，当前值同步
+
+
+def test_payment_echo_uses_nominal_even_if_the_original_was_fully_offset():
+    game = make_game()
+    owner, target = game.characters
+    for name in ("血契", "慈悲"):
+        game.basic.grant_ability(owner, game.registry.spec_for_name(name).key, "acquired",
+                                 who="世界", what="正式道纹")
+    game.registry.install_relic(TRIAL_HEART)
+    heart = game.basic.grant_relic(owner, "trial_heart", 10, who="世界", what="试验遗物")
+    assert act(game, owner, "血契", 2, [target]).valid
+    sheet = act(game, owner, "慈悲", 3, [owner], params={"offsets": [{"key": "trial_heart", "amount": 3}]})
+    assert sheet.valid and (owner.mana, target.mana, heart.durability) == (10, 6, 7)
+    assert [(item.nominal, item.amount, item.echoed) for item in sheet.costs if item.resource == "mana"] == [
+        (3, 0, False), (6, 6, True),
+    ]

@@ -109,7 +109,7 @@ def test_win_only_pve_playout_signs():
 class _VetoProbe(WinOnlyAI):
     """最小桩：只喂一个候选，其余协作方全部替身（只测提案层否决与裁决序）。"""
 
-    def __init__(self, mutation, labels_scores):
+    def __init__(self, mutation, labels_scores, *, threshold_after=50, sensitive_after=True):
         self._actor = None
         player = type("P", (), {
             "mutation_count": mutation, "name": "探针", "is_alive": True,
@@ -121,7 +121,9 @@ class _VetoProbe(WinOnlyAI):
         self._pv = type("V", (), {
             "preview": staticmethod(lambda a, p: {
                 "result": {"success": True},
-                "diff": {"player": {"mutation_delta": p.get("x", 0) * 8}},
+                "diff": {"player": {"mutation_after": mutation + p.get("x", 0) * 8,
+                                    "mutation_threshold_after": threshold_after,
+                                    "mutation_sensitive_after": sensitive_after}},
                 "all_gone": False}),
             "preview_sequence": staticmethod(lambda steps: {
                 "result": {"success": True},
@@ -155,20 +157,21 @@ class _VetoProbe(WinOnlyAI):
 
 
 def test_collapse_line_veto_rejects_mutation_suicide():
-    """迷失阈值否决（六审训练）：异变 48 时 封印X=1（+8→56≥50）非终结 → 整个提案被拒。
-
-    seed5 实锤：异变 48 放封印 X=1 → 异变 56 ≥ 迷失阈值 50 → 血 0 自爆。
-    纯 AI 层知识，不许碰引擎规则面；终结（all_gone）豁免不在本桩覆盖内。
-    """
+    """预演后达自身阈值（P=25，48+8≥50），提案层否决。"""
     ai = _VetoProbe(mutation=48, labels_scores={"封印X=1": 5.0})
     assert ai._dynamic_action() is None              # 唯一候选 projected=56 → 否决
 
 
 def test_collapse_line_veto_allows_safe_cast():
-    """异变 30 时同一封印（30+8=38 < 50）→ 照常出手。"""
-    ai = _VetoProbe(mutation=30, labels_scores={"封印X=1": 5.0})
+    """P=100 时 48+8 不达阈值 200；同样的动作照常执行。"""
+    ai = _VetoProbe(mutation=48, labels_scores={"封印X=1": 5.0}, threshold_after=200)
     r = ai._dynamic_action()
     assert r is not None and r.get("success")
+
+
+def test_mutation_veto_uses_previewed_race():
+    ai = _VetoProbe(mutation=48, labels_scores={"封印X=1": 5.0}, sensitive_after=False)
+    assert ai._dynamic_action()["success"]
 
 
 def test_survival_tiebreak_prefers_later_death():

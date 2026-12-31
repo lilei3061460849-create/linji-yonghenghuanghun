@@ -331,9 +331,9 @@ def test_e_monster_mutation_threshold_grants_immunity_not_death():
 
 
 def test_e_non_monster_lost_still_uses_unified_death():
-    """非怪物无队友时的迷失命零仍走统一死亡管线，带完整父事件上下文。"""
+    """非怪物迷失命零仍走统一死亡管线，带完整父事件上下文。"""
     state, combat, player, enemy = _arena(enemy_hp=40)
-    player.mutation_count = 49
+    player.mutation_count = player.mutation_lost_threshold() - 1
     combat.pay_numeric_cost(player, "异变", 5, cost_context={
         "timing": "player_action", "source": "封印5", "source_type": "daowen",
         "actor": player, "target": player, "mechanic": "cost", "subtype": "mutation",

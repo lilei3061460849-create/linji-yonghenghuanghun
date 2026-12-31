@@ -99,8 +99,8 @@ def test_mutation_stays_clear_of_collapse_line():
     ally = _ally("乞丐", hp=50, ac=2, ap=3, mut=3)
     x = pick_ally_daowen_x(ally, "全力", ally)      # 异变 +5X（2026-10-03 起用【全力】替代已删的【狂暴】）
     after = ally.mutation_count + 5 * x
-    assert after < Entity.MUTATION_COLLAPSE_THRESHOLD
-    assert after <= Entity.MUTATION_COLLAPSE_THRESHOLD * 0.8 + 5 * 1
+    assert after < ally.mutation_lost_threshold()
+    assert after <= ally.mutation_lost_threshold() * 0.8 + 5 * 1
 
 
 def test_mutation_choice_shrinks_as_mutation_accumulates():

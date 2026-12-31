@@ -34,8 +34,10 @@ RULES_TEXT = ROOT / "规则正文.md"
 
 
 def _monster(name: str, blood_limit: int) -> Entity:
-    return Entity(name=name, entity_type="怪物", blood_limit=blood_limit,
-                  current_hp=blood_limit, )
+    monster = Entity(name=name, entity_type="怪物", blood_limit=blood_limit,
+                     current_hp=blood_limit, mana_limit=1)
+    monster.current_mana = 0
+    return monster
 
 
 # ============================================================================
@@ -51,6 +53,7 @@ def test_sculpture_constants_come_from_the_toml():
     assert MonsterLifeMixin.SCULPTURE_SHIELD == 20
     assert special_events.durability_ratio("diaosu") == 0.05
     assert special_events.durability_min("diaosu") == 1
+    assert special_events.by_id("diaosu")["min_mana_limit"] == 1
 
 
 def test_sculpture_durability_follows_the_toml():

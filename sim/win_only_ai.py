@@ -124,9 +124,12 @@ class WinOnlyAI(TacticalAI):
             combat._monster_evolved = copy.deepcopy(real["evolved"])
             combat._effect_chain_depth = copy.deepcopy(real["depth"])
             eng._pending_interrupts = copy.deepcopy(real["pending"])
+            chooser = combat._settlement_chooser
             try:
+                combat.set_settlement_chooser(None)  # 推演不询问真实持有人、不调用实战 NPC 策略。
                 yield
             finally:
+                combat.set_settlement_chooser(chooser)
                 eng.state = real["state"]
                 combat.state = real["combat_state"]
                 eng.dice = real["dice"]
@@ -397,15 +400,12 @@ class WinOnlyAI(TacticalAI):
                     immediate_damage_candidates.add(id(cand))
             if s is None:
                 continue
-            # 崩解线否决（训练 2026-09-10 六审）：异变 ≥ 50 即血 0 自爆
-            # （seed5 实锤：异变 48 放封印 X=1 → 56 → 血 0）。推演视角看不到
-            # 跨回合崩解结算，故在提案层显式否决「 projected ≥ 50 且非终结本
-            # 场」的出手——纯 AI 知识，不碰引擎规则面。终结（all_gone）豁免：
-            # 封印清场结束战斗不再进入崩解回合。
-            p_diff = pv.get("diff", {}).get("player", {}) or {}
-            projected = (getattr(self.player, "mutation_count", 0)
-                         + (p_diff.get("mutation_delta") or 0))
-            if projected >= 50 and not pv.get("all_gone"):
+            # 采用预演后的面板和种族；迷失即时结算，终结本场也不会豁免。
+            after = diff.get("player") or {}
+            threshold = after.get("mutation_threshold_after")
+            projected = after.get("mutation_after")
+            if (after.get("mutation_sensitive_after") and threshold is not None
+                    and projected is not None and projected >= threshold):
                 continue
             scored.append((s + resonance_bonus.get(id(cand), 0.0), cand))
         # 第一次接触先造成实际伤害，再允许下一回合使用【封印】等控制。

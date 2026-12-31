@@ -1,0 +1,179 @@
+{
+  "entries": [
+    {
+      "key": "trial_many_fields",
+      "name": "试验·并排",
+      "text": "选两个对象，各受到 3X 伤害并增加 X 法限。",
+      "timing": "active",
+      "cost": [{"resource": "action"}],
+      "target": {"mode": "explicit", "count": "2"},
+      "ops": [{"op": "lose_hp", "amount": "3*X"}, {"op": "add_panel", "field": "mana_limit", "amount": "X"}]
+    },
+    {
+      "key": "trial_many_statuses",
+      "name": "试验·并联",
+      "text": "选两个对象，分别改变上限、延长状态、停用一张道纹。",
+      "timing": "active",
+      "cost": [{"resource": "action"}],
+      "target": {"mode": "explicit", "count": "2"},
+      "ops": [
+        {"op": "surge_panel", "field": "blood_limit", "amount": "X", "remains": 2, "kind": "试验增幅"},
+        {"op": "extend_status", "status_kind": "试验增幅", "amount": "X"},
+        {"op": "disable_abilities", "count": "X", "remains": 1}
+      ]
+    },
+    {
+      "key": "trial_op_recipients",
+      "name": "试验·分向",
+      "text": "给所选者伤害，给自己法限，给其余角色属性点，再给全场回复。",
+      "timing": "active",
+      "cost": [{"resource": "action"}],
+      "target": {"mode": "explicit", "count": "1"},
+      "ops": [
+        {"op": "lose_hp", "amount": "3*X"},
+        {"op": "add_panel", "target": "self", "field": "mana_limit", "amount": "X"},
+        {"op": "add_resource", "target": "all_others", "resource": "points", "amount": 1},
+        {"op": "gain_hp", "target": "all", "amount": 1}
+      ],
+      "listen": [
+        {
+          "on": "sheet.after",
+          "when": {
+            "actor_is_not_owner": true
+          },
+          "do": [
+            {
+              "action": "run_ops",
+              "ops": [
+                {
+                  "op": "add_panel",
+                  "target": "self",
+                  "field": "mana_limit",
+                  "amount": "X"
+                },
+                {
+                  "op": "add_resource",
+                  "target": "all_others",
+                  "resource": "points",
+                  "amount": 1
+                }
+              ]
+            },
+            {
+              "action": "add_effect",
+              "kind": "heal",
+              "amount": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "trial_role_count",
+      "name": "试验·复数",
+      "text": "自身视为 2 份角色。",
+      "timing": "active",
+      "cost": [],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "set_role_count", "target": "self", "amount": 2}]
+    },
+    {
+      "key": "trial_weighted_cost",
+      "name": "试验·分账",
+      "text": "支付 7 法力。",
+      "timing": "active",
+      "cost": [{"resource": "mana", "expr": 7}, {"resource": "action"}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": []
+    },
+    {
+      "key": "trial_counted_crowd",
+      "name": "试验·点名",
+      "text": "除自己外，每份角色增加 1 点属性点。",
+      "timing": "active",
+      "cost": [],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_resource", "target": "all_others", "resource": "points", "amount": 1}]
+    },
+    {
+      "key": "trial_loss_counter",
+      "name": "试验·刻度",
+      "text": "自身每实失 10 点生命，获得 1 属性点。发动时支付 5 生命。",
+      "timing": "active",
+      "target": {"mode": "explicit", "count": 1},
+      "cost": [{"resource": "hp", "expr": 5}],
+      "ops": [],
+      "listen": [
+        {
+          "on": "hp.loss",
+          "every": 10,
+          "do": [
+            {
+              "action": "run_ops",
+              "ops": [
+                {
+                  "op": "add_resource",
+                  "target": "self",
+                  "resource": "points",
+                  "amount": 1
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "trial_loss_hit",
+      "name": "试验·冲量",
+      "text": "所选角色受到 X 点伤害。",
+      "timing": "active",
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "lose_hp", "amount": "X"}]
+    },
+    {
+      "key": "trial_value_follow",
+      "name": "试验·联动",
+      "text": "所选角色的法限始终等于自身异变。",
+      "timing": "active",
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "follow_value", "field": "mana_limit", "source": "mutation"}]
+    },
+    {
+      "key": "trial_edit_source",
+      "name": "试验·换档",
+      "text": "改目标异变 X−3 层。",
+      "timing": "active",
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_mutation", "amount": "X-3"}]
+    },
+    {
+      "key": "trial_follow_chain",
+      "name": "试验·链式",
+      "text": "目标每两个法限算一份角色，最多不设限、最少一份；法限跟随异变。",
+      "timing": "active",
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [
+        {"op": "follow_value", "field": "role_count", "source": "mana_limit", "expr": "A/2"},
+        {"op": "follow_value", "field": "mana_limit", "source": "mutation"}
+      ]
+    },
+    {
+      "key": "trial_mutation_cost",
+      "name": "试验·实付",
+      "text": "支付 2 层异变代价。",
+      "timing": "active",
+      "target": {"mode": "explicit", "count": 1},
+      "cost": [{"resource": "mutation", "expr": 2}],
+      "ops": []
+    },
+    {
+      "key": "trial_unfollow",
+      "name": "试验·解联",
+      "text": "解除目标法限的跟随，保留当前法限。",
+      "timing": "active",
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "unfollow_value", "field": "mana_limit"}]
+    }
+  ]
+}

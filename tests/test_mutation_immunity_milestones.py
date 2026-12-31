@@ -5,7 +5,7 @@
 - 怪物每累积 50 层异变，随机免疫一种「特殊事件致死/离场」；
 - 免疫不重复、可累加；池子抽空后再叠层不再给；
 - 免疫真的挡下对应事件（癌变／凡庸／雕塑）；
-- 微光者异变 50 层仍触发迷失（不变）。
+- 非怪物按自己的实时阈值触发迷失。
 """
 import pytest
 
@@ -38,10 +38,9 @@ def test_monster_pool_is_the_three_special_events():
     assert set(mutation_immunity_pool_for(monster)) <= set(MUTATION_IMMUNITY_POOL)
 
 
-def test_non_monster_keeps_lost_in_pool():
-    """非怪物（微光者）的池子仍含迷失——它本来就吃迷失，可以抽到免疫。"""
+def test_non_monster_cannot_earn_mutation_immunity():
     _, _, player, _ = _arena()
-    assert "迷失" in mutation_immunity_pool_for(player)
+    assert mutation_immunity_pool_for(player) == ()
 
 
 # ---------- 叠层发放 ----------
@@ -129,13 +128,14 @@ def test_sculpture_immunity_blocks_sculpture():
     assert plain.is_sculptured is True
 
 
-# ---------- 微光者不变 ----------
+# ---------- 非怪物迷失 ----------
 
-def test_player_still_lost_at_50_layers():
+def test_player_lost_at_own_threshold():
     _, combat, player, _ = _arena()
-    player.mutation_count = 49
+    threshold = player.mutation_lost_threshold()
+    player.mutation_count = threshold - 5
     combat.pay_numeric_cost(player, "异变", 5)
-    assert player.mutation_count == 54
+    assert player.mutation_count == threshold
     assert player.is_alive is False and player.current_hp == 0
     assert player._death_ctx["subtype"] == "collapse"
     assert player._death_ctx["source"] == "迷失"

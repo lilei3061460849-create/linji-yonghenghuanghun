@@ -158,33 +158,32 @@ def test_inherited_relic_does_not_make_non_monster_immune():
     state, combat, player, monster = _arena()
     monster.relics.clear()
     state.relics.append(Relic(MONSTER_MANA_RELIC, EFFECT))
-    player.mutation_count = 45
+    threshold = player.mutation_lost_threshold()
+    player.mutation_count = threshold - player.mana_limit
     combat.round_start()
-    assert player.mutation_count == 55
+    assert player.mutation_count == threshold
     assert not player.is_alive and player.current_hp == 0
     assert player._death_ctx["source"] == "迷失"
 
 
-def test_friend_holder_keeps_existing_lost_transformation_behavior():
+def test_friend_holder_leaves_monster_corpse_even_with_living_allies():
     state, combat, _, _ = _arena()
     friend = _entity("朋友", "朋友", mana_limit=5, current_mana=2)
     friend.relics.append(Relic(MONSTER_MANA_RELIC, EFFECT))
-    friend.mutation_count = 46
+    threshold = friend.mutation_lost_threshold()
+    friend.mutation_count = threshold - friend.mana_limit
     state.friends.append(friend)
     combat.round_start()
-    assert friend.mutation_count == 51
-    assert friend.is_alive and friend.entity_type == "怪物"
-    assert friend not in state.friends and friend in state.enemies
-    combat.round_start()
-    # 变身后的怪物继续被回始授予异变达56层：叠满一层，随机免疫一种特殊事件（不再命零）。
-    assert friend.mutation_count == 56 and friend.is_alive
-    assert len(friend.mutation_immunities) == 1
+    assert friend.mutation_count == threshold
+    assert not friend.is_alive and friend.entity_type == "怪物"
+    assert friend in state.dead_monsters and friend not in state.enemies
+    assert friend.mutation_immunities == []
 
 
 def test_same_holder_in_two_side_lists_triggers_only_once():
     monster = _entity()
     state, combat, _, _ = _arena(monster)
-    state.player = monster  # 兼容迷失变身后仍保留的 player 引用
+    state.player = monster  # 旧档兼容：player 同时在两侧名单
     combat.round_start()
     assert monster.mutation_count == 10
 
@@ -238,13 +237,13 @@ def test_monster_payload_does_not_advertise_a_fake_lost_clock():
 
 
 @pytest.mark.parametrize("entity_type", ["轮回者", "朋友", "员工", "造物", "赤族"])
-def test_non_monster_lost_threshold_is_unchanged(entity_type):
+def test_non_monster_lost_threshold_uses_panel(entity_type):
     entity = _entity(entity_type, entity_type)
-    entity.add_mutation(49)
+    entity.add_mutation(73)
     result = entity.add_mutation(1)
     assert result["lost"] is True and result["mutation_immunity_due"] == 0
     assert entity.is_alive  # 模型层仍交由战斗层处理非怪物迷失
-    assert entity.lethal_counters()["迷失"] == (50, 50)
+    assert entity.lethal_counters()["迷失"] == (74, 74)
 
 
 def test_lost_type_exclusion_is_driven_by_the_structured_source(monkeypatch):
@@ -255,7 +254,7 @@ def test_lost_type_exclusion_is_driven_by_the_structured_source(monkeypatch):
     monkeypatch.setitem(entry, "excluded_entity_types", [])
     assert monster.can_trigger_mutation_lost() is True
     assert "迷失" in monster.lethal_counters()
-    assert monster.add_mutation(50)["lost"] is True
+    assert monster.add_mutation(monster.mutation_lost_threshold())["lost"] is True
 
 
 def test_risk_preview_has_no_fake_monster_lost_warning():
@@ -293,7 +292,7 @@ def test_ally_x_helper_respects_monster_immunity_but_preserves_non_monster_budge
     monster.mutation_count = 150
     assert pick_ally_daowen_x(monster, "全力", monster) >= 1
     friend = _entity("朋友", "朋友")
-    friend.mutation_count = 49
+    friend.mutation_count = friend.mutation_lost_threshold() - 1
     assert pick_ally_daowen_x(friend, "全力", friend) == 0
 
 

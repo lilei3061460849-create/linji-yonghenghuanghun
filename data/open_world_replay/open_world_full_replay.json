@@ -255,10 +255,10 @@
         "active": false,
         "discovered": true,
         "collected": true,
-        "collected_by": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "collected_by": "820e25468fb44830ab3511b54174d9a1",
         "collected_turn": 2,
         "discovered_by": [
-          "0b59af9c5a914824900f2d031650e945"
+          "6de731d14d3744b69d1d7a83bc6523e5"
         ]
       },
       {
@@ -283,10 +283,10 @@
         "active": false,
         "discovered": true,
         "collected": true,
-        "collected_by": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "collected_by": "820e25468fb44830ab3511b54174d9a1",
         "collected_turn": 16,
         "discovered_by": [
-          "0b59af9c5a914824900f2d031650e945"
+          "6de731d14d3744b69d1d7a83bc6523e5"
         ]
       },
       {
@@ -424,7 +424,7 @@
         "discovered": true,
         "removed_by_shrink": true,
         "discovered_by": [
-          "0b59af9c5a914824900f2d031650e945"
+          "6de731d14d3744b69d1d7a83bc6523e5"
         ]
       },
       {
@@ -539,7 +539,7 @@
         "active": false,
         "discovered": false,
         "collected": true,
-        "collected_by": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "collected_by": "820e25468fb44830ab3511b54174d9a1",
         "collected_turn": 8
       },
       {
@@ -587,7 +587,7 @@
         "active": true,
         "discovered": true,
         "discovered_by": [
-          "0b59af9c5a914824900f2d031650e945"
+          "6de731d14d3744b69d1d7a83bc6523e5"
         ]
       },
       {
@@ -679,7 +679,7 @@
         "active": false,
         "discovered": false,
         "collected": true,
-        "collected_by": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "collected_by": "820e25468fb44830ab3511b54174d9a1",
         "collected_turn": 11
       },
       {
@@ -726,7 +726,7 @@
         "active": false,
         "discovered": false,
         "collected": true,
-        "collected_by": "fca9a9c88cb0448aa6b522008cb80e5c",
+        "collected_by": "cb2e7c4f628b464db69113ddca5300bf",
         "collected_turn": 11
       },
       {
@@ -796,7 +796,7 @@
         "active": false,
         "discovered": true,
         "discovered_by": [
-          "0b59af9c5a914824900f2d031650e945"
+          "6de731d14d3744b69d1d7a83bc6523e5"
         ],
         "removed_by_shrink": true
       },
@@ -822,7 +822,7 @@
         "active": false,
         "discovered": false,
         "collected": true,
-        "collected_by": "fca9a9c88cb0448aa6b522008cb80e5c",
+        "collected_by": "cb2e7c4f628b464db69113ddca5300bf",
         "collected_turn": 13
       },
       {
@@ -892,10 +892,10 @@
         "active": false,
         "discovered": true,
         "collected": true,
-        "collected_by": "8059d7fb51e94598a8411ae215d94bfc",
+        "collected_by": "5970b2ba319a44c79e7411dd763ffb25",
         "collected_turn": 1,
         "discovered_by": [
-          "0b59af9c5a914824900f2d031650e945"
+          "6de731d14d3744b69d1d7a83bc6523e5"
         ]
       },
       {
@@ -943,10 +943,10 @@
         "active": false,
         "discovered": true,
         "discovered_by": [
-          "0b59af9c5a914824900f2d031650e945"
+          "6de731d14d3744b69d1d7a83bc6523e5"
         ],
         "collected": true,
-        "collected_by": "0b59af9c5a914824900f2d031650e945",
+        "collected_by": "6de731d14d3744b69d1d7a83bc6523e5",
         "collected_turn": 4
       },
       {
@@ -1106,7 +1106,7 @@
         "active": true,
         "discovered": true,
         "discovered_by": [
-          "0b59af9c5a914824900f2d031650e945"
+          "6de731d14d3744b69d1d7a83bc6523e5"
         ]
       },
       {
@@ -1198,7 +1198,7 @@
         "active": false,
         "discovered": false,
         "collected": true,
-        "collected_by": "8059d7fb51e94598a8411ae215d94bfc",
+        "collected_by": "5970b2ba319a44c79e7411dd763ffb25",
         "collected_turn": 11
       },
       {
@@ -1246,10 +1246,10 @@
         "active": false,
         "discovered": true,
         "collected": true,
-        "collected_by": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "collected_by": "820e25468fb44830ab3511b54174d9a1",
         "collected_turn": 1,
         "discovered_by": [
-          "0b59af9c5a914824900f2d031650e945"
+          "6de731d14d3744b69d1d7a83bc6523e5"
         ]
       },
       {
@@ -1409,7 +1409,7 @@
         "active": false,
         "discovered": false,
         "collected": true,
-        "collected_by": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "collected_by": "820e25468fb44830ab3511b54174d9a1",
         "collected_turn": 9
       },
       {
@@ -1434,7 +1434,7 @@
         "active": false,
         "discovered": false,
         "collected": true,
-        "collected_by": "8059d7fb51e94598a8411ae215d94bfc",
+        "collected_by": "5970b2ba319a44c79e7411dd763ffb25",
         "collected_turn": 5
       },
       {
@@ -1526,7 +1526,7 @@
         "active": false,
         "discovered": false,
         "collected": true,
-        "collected_by": "8059d7fb51e94598a8411ae215d94bfc",
+        "collected_by": "5970b2ba319a44c79e7411dd763ffb25",
         "collected_turn": 6
       },
       {
@@ -1597,7 +1597,7 @@
         "active": false,
         "discovered": false,
         "collected": true,
-        "collected_by": "fca9a9c88cb0448aa6b522008cb80e5c",
+        "collected_by": "cb2e7c4f628b464db69113ddca5300bf",
         "collected_turn": 20
       },
       {
@@ -1667,7 +1667,7 @@
         "active": false,
         "discovered": false,
         "collected": true,
-        "collected_by": "df2da9c1ca7844838728c0b070185ef3",
+        "collected_by": "8f099bcb89ae48e8a87a04acc5e8e4a9",
         "collected_turn": 9
       },
       {
@@ -1692,7 +1692,7 @@
         "active": false,
         "discovered": true,
         "discovered_by": [
-          "0b59af9c5a914824900f2d031650e945"
+          "6de731d14d3744b69d1d7a83bc6523e5"
         ],
         "removed_by_shrink": true
       },
@@ -1718,10 +1718,10 @@
         "active": false,
         "discovered": true,
         "discovered_by": [
-          "0b59af9c5a914824900f2d031650e945"
+          "6de731d14d3744b69d1d7a83bc6523e5"
         ],
         "collected": true,
-        "collected_by": "0b59af9c5a914824900f2d031650e945",
+        "collected_by": "6de731d14d3744b69d1d7a83bc6523e5",
         "collected_turn": 24
       },
       {
@@ -1746,7 +1746,7 @@
         "active": false,
         "discovered": false,
         "collected": true,
-        "collected_by": "8059d7fb51e94598a8411ae215d94bfc",
+        "collected_by": "5970b2ba319a44c79e7411dd763ffb25",
         "collected_turn": 17
       },
       {
@@ -1862,7 +1862,7 @@
         "active": false,
         "discovered": false,
         "collected": true,
-        "collected_by": "df2da9c1ca7844838728c0b070185ef3",
+        "collected_by": "8f099bcb89ae48e8a87a04acc5e8e4a9",
         "collected_turn": 2
       },
       {
@@ -1887,10 +1887,10 @@
         "active": false,
         "discovered": true,
         "discovered_by": [
-          "0b59af9c5a914824900f2d031650e945"
+          "6de731d14d3744b69d1d7a83bc6523e5"
         ],
         "collected": true,
-        "collected_by": "0b59af9c5a914824900f2d031650e945",
+        "collected_by": "6de731d14d3744b69d1d7a83bc6523e5",
         "collected_turn": 28
       },
       {
@@ -1915,10 +1915,10 @@
         "active": false,
         "discovered": true,
         "discovered_by": [
-          "0b59af9c5a914824900f2d031650e945"
+          "6de731d14d3744b69d1d7a83bc6523e5"
         ],
         "collected": true,
-        "collected_by": "8059d7fb51e94598a8411ae215d94bfc",
+        "collected_by": "5970b2ba319a44c79e7411dd763ffb25",
         "collected_turn": 18
       },
       {
@@ -1965,10 +1965,10 @@
         "active": false,
         "discovered": true,
         "discovered_by": [
-          "0b59af9c5a914824900f2d031650e945"
+          "6de731d14d3744b69d1d7a83bc6523e5"
         ],
         "collected": true,
-        "collected_by": "0b59af9c5a914824900f2d031650e945",
+        "collected_by": "6de731d14d3744b69d1d7a83bc6523e5",
         "collected_turn": 27
       },
       {
@@ -1993,10 +1993,10 @@
         "active": false,
         "discovered": true,
         "discovered_by": [
-          "0b59af9c5a914824900f2d031650e945"
+          "6de731d14d3744b69d1d7a83bc6523e5"
         ],
         "collected": true,
-        "collected_by": "0b59af9c5a914824900f2d031650e945",
+        "collected_by": "6de731d14d3744b69d1d7a83bc6523e5",
         "collected_turn": 13
       },
       {
@@ -2021,7 +2021,7 @@
         "active": false,
         "discovered": false,
         "collected": true,
-        "collected_by": "8059d7fb51e94598a8411ae215d94bfc",
+        "collected_by": "5970b2ba319a44c79e7411dd763ffb25",
         "collected_turn": 7
       },
       {
@@ -2098,7 +2098,7 @@
         "y": 13,
         "active": false,
         "collected": true,
-        "collected_by": "0b59af9c5a914824900f2d031650e945",
+        "collected_by": "6de731d14d3744b69d1d7a83bc6523e5",
         "collected_turn": 28
       }
     ]
@@ -2106,17 +2106,17 @@
   "final_state": {
     "player": {
       "name": "测试轮回者",
-      "runtime_id": "0b59af9c5a914824900f2d031650e945",
+      "runtime_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "alive": true,
       "hp": 62,
       "blood_limit": 66
     },
-    "winner_id": "0b59af9c5a914824900f2d031650e945",
+    "winner_id": "6de731d14d3744b69d1d7a83bc6523e5",
     "winner_name": "测试轮回者",
     "game_complete": true,
     "crown_exit": {
       "reason": "最终的冠冕",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "actor_name": "测试轮回者",
       "world_turn": 33,
       "held_world_turns": 5,
@@ -2138,7 +2138,7 @@
       "world_turn": 0,
       "event_id": 1,
       "event_type": "actor_spawned",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "name": "测试轮回者",
         "kind": "player",
@@ -2154,7 +2154,7 @@
       "world_turn": 0,
       "event_id": 2,
       "event_type": "world_entered",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "region": "罪孽都市"
       }
@@ -2165,7 +2165,7 @@
       "world_turn": 0,
       "event_id": 3,
       "event_type": "actor_spawned",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "name": "赌鬼",
         "kind": "enemy",
@@ -2181,7 +2181,7 @@
       "world_turn": 0,
       "event_id": 4,
       "event_type": "monster_spawned",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "name": "赌鬼",
         "position": [
@@ -2197,7 +2197,7 @@
       "world_turn": 0,
       "event_id": 5,
       "event_type": "actor_spawned",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "name": "流浪轮回者·1",
         "kind": "enemy",
@@ -2213,7 +2213,7 @@
       "world_turn": 0,
       "event_id": 6,
       "event_type": "reincarnator_spawned",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "name": "流浪轮回者·1",
         "position": [
@@ -2229,7 +2229,7 @@
       "world_turn": 0,
       "event_id": 7,
       "event_type": "actor_spawned",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "name": "流浪轮回者·2",
         "kind": "enemy",
@@ -2245,7 +2245,7 @@
       "world_turn": 0,
       "event_id": 8,
       "event_type": "reincarnator_spawned",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "name": "流浪轮回者·2",
         "position": [
@@ -2261,7 +2261,7 @@
       "world_turn": 0,
       "event_id": 9,
       "event_type": "actor_spawned",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "name": "过路商人",
         "kind": "merchant",
@@ -2458,8 +2458,8 @@
               "effect_allowed": true,
               "selection_index": 0,
               "selection_source": "action:use_daowen",
-              "actor_ref": "0b59af9c5a914824900f2d031650e945",
-              "target_ref": "8059d7fb51e94598a8411ae215d94bfc",
+              "actor_ref": "6de731d14d3744b69d1d7a83bc6523e5",
+              "target_ref": "5970b2ba319a44c79e7411dd763ffb25",
               "target_name": "流浪轮回者·1",
               "must_hit": false,
               "blocked_by": "",
@@ -2479,7 +2479,7 @@
               {
                 "name": "测试轮回者",
                 "entity_type": "轮回者",
-                "runtime_id": "0b59af9c5a914824900f2d031650e945",
+                "runtime_id": "6de731d14d3744b69d1d7a83bc6523e5",
                 "world_region": "罪孽都市",
                 "world_x": 8,
                 "world_y": 12,
@@ -2519,7 +2519,7 @@
                 "lethal_counters": {
                   "迷失": [
                     0,
-                    50
+                    38
                   ],
                   "癌变": [
                     0,
@@ -2527,7 +2527,7 @@
                   ]
                 },
                 "lethal_progress": [
-                  "迷失（0/50）",
+                  "迷失（0/38）",
                   "癌变（0/53）"
                 ],
                 "hp_ratio": 1.0,
@@ -2582,7 +2582,7 @@
               {
                 "name": "流浪轮回者·1",
                 "entity_type": "轮回者",
-                "runtime_id": "8059d7fb51e94598a8411ae215d94bfc",
+                "runtime_id": "5970b2ba319a44c79e7411dd763ffb25",
                 "world_region": "罪孽都市",
                 "world_x": 8,
                 "world_y": 13,
@@ -2622,7 +2622,7 @@
                 "lethal_counters": {
                   "迷失": [
                     0,
-                    50
+                    38
                   ],
                   "癌变": [
                     0,
@@ -2630,7 +2630,7 @@
                   ]
                 },
                 "lethal_progress": [
-                  "迷失（0/50）",
+                  "迷失（0/38）",
                   "癌变（0/53）"
                 ],
                 "hp_ratio": 0.92,
@@ -2808,8 +2808,8 @@
               "effect_allowed": true,
               "selection_index": 0,
               "selection_source": "action:use_daowen",
-              "actor_ref": "0b59af9c5a914824900f2d031650e945",
-              "target_ref": "8059d7fb51e94598a8411ae215d94bfc",
+              "actor_ref": "6de731d14d3744b69d1d7a83bc6523e5",
+              "target_ref": "5970b2ba319a44c79e7411dd763ffb25",
               "target_name": "流浪轮回者·1",
               "must_hit": false,
               "blocked_by": "",
@@ -2829,7 +2829,7 @@
               {
                 "name": "测试轮回者",
                 "entity_type": "轮回者",
-                "runtime_id": "0b59af9c5a914824900f2d031650e945",
+                "runtime_id": "6de731d14d3744b69d1d7a83bc6523e5",
                 "world_region": "罪孽都市",
                 "world_x": 8,
                 "world_y": 12,
@@ -2869,7 +2869,7 @@
                 "lethal_counters": {
                   "迷失": [
                     0,
-                    50
+                    38
                   ],
                   "癌变": [
                     0,
@@ -2877,7 +2877,7 @@
                   ]
                 },
                 "lethal_progress": [
-                  "迷失（0/50）",
+                  "迷失（0/38）",
                   "癌变（0/53）"
                 ],
                 "hp_ratio": 0.94,
@@ -2932,7 +2932,7 @@
               {
                 "name": "流浪轮回者·1",
                 "entity_type": "轮回者",
-                "runtime_id": "8059d7fb51e94598a8411ae215d94bfc",
+                "runtime_id": "5970b2ba319a44c79e7411dd763ffb25",
                 "world_region": "罪孽都市",
                 "world_x": 8,
                 "world_y": 13,
@@ -2972,7 +2972,7 @@
                 "lethal_counters": {
                   "迷失": [
                     0,
-                    50
+                    38
                   ],
                   "癌变": [
                     0,
@@ -2980,7 +2980,7 @@
                   ]
                 },
                 "lethal_progress": [
-                  "迷失（0/50）",
+                  "迷失（0/38）",
                   "癌变（0/53）"
                 ],
                 "hp_ratio": 0.67,
@@ -3105,7 +3105,7 @@
               "spawn_turn": 6,
               "spawned": true,
               "exited": false,
-              "holder_id": "0b59af9c5a914824900f2d031650e945",
+              "holder_id": "6de731d14d3744b69d1d7a83bc6523e5",
               "held_world_turns": 1,
               "required_world_turns": 5
             }
@@ -3135,7 +3135,7 @@
               "spawn_turn": 6,
               "spawned": true,
               "exited": false,
-              "holder_id": "0b59af9c5a914824900f2d031650e945",
+              "holder_id": "6de731d14d3744b69d1d7a83bc6523e5",
               "held_world_turns": 2,
               "required_world_turns": 5
             }
@@ -3165,7 +3165,7 @@
               "spawn_turn": 6,
               "spawned": true,
               "exited": false,
-              "holder_id": "0b59af9c5a914824900f2d031650e945",
+              "holder_id": "6de731d14d3744b69d1d7a83bc6523e5",
               "held_world_turns": 3,
               "required_world_turns": 5
             }
@@ -3195,7 +3195,7 @@
               "spawn_turn": 6,
               "spawned": true,
               "exited": false,
-              "holder_id": "0b59af9c5a914824900f2d031650e945",
+              "holder_id": "6de731d14d3744b69d1d7a83bc6523e5",
               "held_world_turns": 4,
               "required_world_turns": 5
             }
@@ -3235,7 +3235,7 @@
             },
             "dungeon_exit": {
               "reason": "最终的冠冕",
-              "actor_id": "0b59af9c5a914824900f2d031650e945",
+              "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
               "actor_name": "测试轮回者",
               "world_turn": 33,
               "held_world_turns": 5,
@@ -3257,7 +3257,7 @@
       "world_turn": 1,
       "event_id": 11,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -3275,7 +3275,7 @@
       "world_turn": 1,
       "event_id": 12,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           19,
@@ -3294,7 +3294,7 @@
       "world_turn": 1,
       "event_id": 13,
       "event_type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           10,
@@ -3313,7 +3313,7 @@
       "world_turn": 1,
       "event_id": 14,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           12,
@@ -3332,9 +3332,9 @@
       "world_turn": 1,
       "event_id": 15,
       "event_type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+        "target_actor_id": "5970b2ba319a44c79e7411dd763ffb25",
         "name": "流浪轮回者·1",
         "kind": "enemy",
         "position": [
@@ -3349,7 +3349,7 @@
       "world_turn": 1,
       "event_id": 16,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           4,
@@ -3379,7 +3379,7 @@
       "world_turn": 1,
       "event_id": 18,
       "event_type": "consumable_collected",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "location_id": "consumable_29",
         "name": "血翼",
@@ -3395,7 +3395,7 @@
       "world_turn": 1,
       "event_id": 19,
       "event_type": "consumable_collected",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "location_id": "consumable_44",
         "name": "赤泉囊",
@@ -3421,7 +3421,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               1,
               1
@@ -3444,7 +3444,7 @@
       "world_turn": 2,
       "event_id": 20,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -3462,7 +3462,7 @@
       "world_turn": 2,
       "event_id": 21,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           20,
@@ -3481,9 +3481,9 @@
       "world_turn": 2,
       "event_id": 22,
       "event_type": "actor_seen",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -3498,7 +3498,7 @@
       "world_turn": 2,
       "event_id": 23,
       "event_type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           10,
@@ -3517,7 +3517,7 @@
       "world_turn": 2,
       "event_id": 24,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           11,
@@ -3536,9 +3536,9 @@
       "world_turn": 2,
       "event_id": 25,
       "event_type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+        "target_actor_id": "5970b2ba319a44c79e7411dd763ffb25",
         "name": "流浪轮回者·1",
         "kind": "enemy",
         "position": [
@@ -3553,7 +3553,7 @@
       "world_turn": 2,
       "event_id": 26,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           4,
@@ -3572,7 +3572,7 @@
       "world_turn": 2,
       "event_id": 27,
       "event_type": "consumable_collected",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "location_id": "consumable_2",
         "name": "万钧印",
@@ -3588,7 +3588,7 @@
       "world_turn": 2,
       "event_id": 28,
       "event_type": "consumable_collected",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "location_id": "consumable_70",
         "name": "怒火针",
@@ -3614,7 +3614,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               1,
               2
@@ -3637,7 +3637,7 @@
       "world_turn": 3,
       "event_id": 29,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -3655,7 +3655,7 @@
       "world_turn": 3,
       "event_id": 30,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           20,
@@ -3674,9 +3674,9 @@
       "world_turn": 3,
       "event_id": 31,
       "event_type": "actor_seen",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -3691,7 +3691,7 @@
       "world_turn": 3,
       "event_id": 32,
       "event_type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           10,
@@ -3710,7 +3710,7 @@
       "world_turn": 3,
       "event_id": 33,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           11,
@@ -3729,9 +3729,9 @@
       "world_turn": 3,
       "event_id": 34,
       "event_type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+        "target_actor_id": "5970b2ba319a44c79e7411dd763ffb25",
         "name": "流浪轮回者·1",
         "kind": "enemy",
         "position": [
@@ -3746,7 +3746,7 @@
       "world_turn": 3,
       "event_id": 35,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           4,
@@ -3775,7 +3775,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               1,
               3
@@ -3798,7 +3798,7 @@
       "world_turn": 4,
       "event_id": 36,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -3816,7 +3816,7 @@
       "world_turn": 4,
       "event_id": 37,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           20,
@@ -3835,9 +3835,9 @@
       "world_turn": 4,
       "event_id": 38,
       "event_type": "actor_seen",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -3852,7 +3852,7 @@
       "world_turn": 4,
       "event_id": 39,
       "event_type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           10,
@@ -3871,7 +3871,7 @@
       "world_turn": 4,
       "event_id": 40,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           11,
@@ -3890,9 +3890,9 @@
       "world_turn": 4,
       "event_id": 41,
       "event_type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+        "target_actor_id": "5970b2ba319a44c79e7411dd763ffb25",
         "name": "流浪轮回者·1",
         "kind": "enemy",
         "position": [
@@ -3907,7 +3907,7 @@
       "world_turn": 4,
       "event_id": 42,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           3,
@@ -3926,7 +3926,7 @@
       "world_turn": 4,
       "event_id": 43,
       "event_type": "consumable_collected",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "location_id": "consumable_31",
         "name": "急救箱",
@@ -3952,7 +3952,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               1,
               4
@@ -3966,7 +3966,7 @@
             "new_interactions": [],
             "consumables_collected": [
               {
-                "actor_id": "0b59af9c5a914824900f2d031650e945",
+                "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
                 "name": "急救箱",
                 "location_id": "consumable_31",
                 "player_visible": true
@@ -3983,7 +3983,7 @@
       "world_turn": 5,
       "event_id": 44,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -4001,7 +4001,7 @@
       "world_turn": 5,
       "event_id": 45,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           20,
@@ -4020,9 +4020,9 @@
       "world_turn": 5,
       "event_id": 46,
       "event_type": "actor_seen",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -4037,7 +4037,7 @@
       "world_turn": 5,
       "event_id": 47,
       "event_type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           10,
@@ -4056,7 +4056,7 @@
       "world_turn": 5,
       "event_id": 48,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           11,
@@ -4075,9 +4075,9 @@
       "world_turn": 5,
       "event_id": 49,
       "event_type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+        "target_actor_id": "5970b2ba319a44c79e7411dd763ffb25",
         "name": "流浪轮回者·1",
         "kind": "enemy",
         "position": [
@@ -4092,7 +4092,7 @@
       "world_turn": 5,
       "event_id": 50,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           3,
@@ -4111,7 +4111,7 @@
       "world_turn": 5,
       "event_id": 51,
       "event_type": "consumable_collected",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "location_id": "consumable_52",
         "name": "破障晶",
@@ -4137,7 +4137,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               1,
               5
@@ -4160,7 +4160,7 @@
       "world_turn": 6,
       "event_id": 52,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -4178,7 +4178,7 @@
       "world_turn": 6,
       "event_id": 53,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           20,
@@ -4197,9 +4197,9 @@
       "world_turn": 6,
       "event_id": 54,
       "event_type": "actor_seen",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -4214,7 +4214,7 @@
       "world_turn": 6,
       "event_id": 55,
       "event_type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           10,
@@ -4233,7 +4233,7 @@
       "world_turn": 6,
       "event_id": 56,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           11,
@@ -4252,7 +4252,7 @@
       "world_turn": 6,
       "event_id": 57,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           2,
@@ -4286,7 +4286,7 @@
       "world_turn": 6,
       "event_id": 59,
       "event_type": "consumable_collected",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "location_id": "consumable_56",
         "name": "绝息淤泥",
@@ -4312,7 +4312,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               1,
               6
@@ -4335,7 +4335,7 @@
       "world_turn": 7,
       "event_id": 60,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -4353,7 +4353,7 @@
       "world_turn": 7,
       "event_id": 61,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           20,
@@ -4372,7 +4372,7 @@
       "world_turn": 7,
       "event_id": 62,
       "event_type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           9,
@@ -4391,7 +4391,7 @@
       "world_turn": 7,
       "event_id": 63,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           11,
@@ -4410,7 +4410,7 @@
       "world_turn": 7,
       "event_id": 64,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           2,
@@ -4429,7 +4429,7 @@
       "world_turn": 7,
       "event_id": 65,
       "event_type": "consumable_collected",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "location_id": "consumable_76",
         "name": "烬翼",
@@ -4455,7 +4455,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               1,
               7
@@ -4478,7 +4478,7 @@
       "world_turn": 8,
       "event_id": 66,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -4496,7 +4496,7 @@
       "world_turn": 8,
       "event_id": 67,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           20,
@@ -4515,7 +4515,7 @@
       "world_turn": 8,
       "event_id": 68,
       "event_type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           9,
@@ -4534,7 +4534,7 @@
       "world_turn": 8,
       "event_id": 69,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           2,
@@ -4553,7 +4553,7 @@
       "world_turn": 8,
       "event_id": 70,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           11,
@@ -4572,7 +4572,7 @@
       "world_turn": 8,
       "event_id": 71,
       "event_type": "consumable_collected",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "location_id": "consumable_14",
         "name": "赤泉囊",
@@ -4598,7 +4598,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               1,
               8
@@ -4621,7 +4621,7 @@
       "world_turn": 9,
       "event_id": 72,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -4639,7 +4639,7 @@
       "world_turn": 9,
       "event_id": 73,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           20,
@@ -4658,7 +4658,7 @@
       "world_turn": 9,
       "event_id": 74,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           1,
@@ -4677,7 +4677,7 @@
       "world_turn": 9,
       "event_id": 75,
       "event_type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           9,
@@ -4696,7 +4696,7 @@
       "world_turn": 9,
       "event_id": 76,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           11,
@@ -4715,7 +4715,7 @@
       "world_turn": 9,
       "event_id": 77,
       "event_type": "consumable_collected",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "location_id": "consumable_51",
         "name": "血翼",
@@ -4731,7 +4731,7 @@
       "world_turn": 9,
       "event_id": 78,
       "event_type": "consumable_collected",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "location_id": "consumable_62",
         "name": "储能电池",
@@ -4757,7 +4757,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               1,
               9
@@ -5130,8 +5130,8 @@
         "ring": 0,
         "removed_cells": 80,
         "caught_actor_ids": [
-          "fca9a9c88cb0448aa6b522008cb80e5c",
-          "df2da9c1ca7844838728c0b070185ef3"
+          "cb2e7c4f628b464db69113ddca5300bf",
+          "8f099bcb89ae48e8a87a04acc5e8e4a9"
         ]
       }
     },
@@ -5141,7 +5141,7 @@
       "world_turn": 10,
       "event_id": 103,
       "event_type": "actor_caught_by_shrinking_boundary",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "ring": 0,
         "position": [
@@ -5156,7 +5156,7 @@
       "world_turn": 10,
       "event_id": 104,
       "event_type": "actor_caught_by_shrinking_boundary",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "ring": 0,
         "position": [
@@ -5171,7 +5171,7 @@
       "world_turn": 10,
       "event_id": 105,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -5189,7 +5189,7 @@
       "world_turn": 10,
       "event_id": 106,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           20,
@@ -5208,7 +5208,7 @@
       "world_turn": 10,
       "event_id": 107,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           0,
@@ -5227,7 +5227,7 @@
       "world_turn": 10,
       "event_id": 108,
       "event_type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           8,
@@ -5246,7 +5246,7 @@
       "world_turn": 10,
       "event_id": 109,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           12,
@@ -5275,7 +5275,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               1,
               10
@@ -5291,8 +5291,8 @@
               "ring": 0,
               "removed_cells": 80,
               "caught_actor_ids": [
-                "fca9a9c88cb0448aa6b522008cb80e5c",
-                "df2da9c1ca7844838728c0b070185ef3"
+                "cb2e7c4f628b464db69113ddca5300bf",
+                "8f099bcb89ae48e8a87a04acc5e8e4a9"
               ],
               "next_shrink_turn": 10
             }
@@ -5307,7 +5307,7 @@
       "world_turn": 11,
       "event_id": 110,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -5325,7 +5325,7 @@
       "world_turn": 11,
       "event_id": 111,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           19,
@@ -5344,7 +5344,7 @@
       "world_turn": 11,
       "event_id": 112,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           1,
@@ -5363,7 +5363,7 @@
       "world_turn": 11,
       "event_id": 113,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           12,
@@ -5382,7 +5382,7 @@
       "world_turn": 11,
       "event_id": 114,
       "event_type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           8,
@@ -5401,7 +5401,7 @@
       "world_turn": 11,
       "event_id": 115,
       "event_type": "consumable_collected",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "location_id": "consumable_20",
         "name": "强光探照灯",
@@ -5417,7 +5417,7 @@
       "world_turn": 11,
       "event_id": 116,
       "event_type": "consumable_collected",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "location_id": "consumable_22",
         "name": "定命丸",
@@ -5433,7 +5433,7 @@
       "world_turn": 11,
       "event_id": 117,
       "event_type": "consumable_collected",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "location_id": "consumable_42",
         "name": "高压水枪",
@@ -5459,7 +5459,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               1,
               11
@@ -5482,7 +5482,7 @@
       "world_turn": 12,
       "event_id": 118,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -5500,7 +5500,7 @@
       "world_turn": 12,
       "event_id": 119,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           19,
@@ -5519,7 +5519,7 @@
       "world_turn": 12,
       "event_id": 120,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           1,
@@ -5538,7 +5538,7 @@
       "world_turn": 12,
       "event_id": 121,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           13,
@@ -5557,7 +5557,7 @@
       "world_turn": 12,
       "event_id": 122,
       "event_type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           7,
@@ -5586,7 +5586,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               1,
               12
@@ -5609,7 +5609,7 @@
       "world_turn": 13,
       "event_id": 123,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           2,
@@ -5627,7 +5627,7 @@
       "world_turn": 13,
       "event_id": 124,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           19,
@@ -5646,7 +5646,7 @@
       "world_turn": 13,
       "event_id": 125,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           1,
@@ -5665,7 +5665,7 @@
       "world_turn": 13,
       "event_id": 126,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           13,
@@ -5684,7 +5684,7 @@
       "world_turn": 13,
       "event_id": 127,
       "event_type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           7,
@@ -5703,7 +5703,7 @@
       "world_turn": 13,
       "event_id": 128,
       "event_type": "consumable_collected",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "location_id": "consumable_26",
         "name": "赤泉囊",
@@ -5719,7 +5719,7 @@
       "world_turn": 13,
       "event_id": 129,
       "event_type": "consumable_collected",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "location_id": "consumable_75",
         "name": "万钧印",
@@ -5745,7 +5745,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               2,
               12
@@ -5759,7 +5759,7 @@
             "new_interactions": [],
             "consumables_collected": [
               {
-                "actor_id": "0b59af9c5a914824900f2d031650e945",
+                "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
                 "name": "万钧印",
                 "location_id": "consumable_75",
                 "player_visible": true
@@ -5776,7 +5776,7 @@
       "world_turn": 14,
       "event_id": 130,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           3,
@@ -5794,7 +5794,7 @@
       "world_turn": 14,
       "event_id": 131,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           19,
@@ -5813,7 +5813,7 @@
       "world_turn": 14,
       "event_id": 132,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           1,
@@ -5832,7 +5832,7 @@
       "world_turn": 14,
       "event_id": 133,
       "event_type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           7,
@@ -5851,7 +5851,7 @@
       "world_turn": 14,
       "event_id": 134,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           14,
@@ -5880,7 +5880,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               3,
               12
@@ -5903,7 +5903,7 @@
       "world_turn": 15,
       "event_id": 135,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           4,
@@ -5921,7 +5921,7 @@
       "world_turn": 15,
       "event_id": 136,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           19,
@@ -5940,7 +5940,7 @@
       "world_turn": 15,
       "event_id": 137,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           1,
@@ -5959,7 +5959,7 @@
       "world_turn": 15,
       "event_id": 138,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           14,
@@ -5978,7 +5978,7 @@
       "world_turn": 15,
       "event_id": 139,
       "event_type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           8,
@@ -6007,7 +6007,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               4,
               12
@@ -6030,7 +6030,7 @@
       "world_turn": 16,
       "event_id": 140,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           5,
@@ -6048,7 +6048,7 @@
       "world_turn": 16,
       "event_id": 141,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           19,
@@ -6067,7 +6067,7 @@
       "world_turn": 16,
       "event_id": 142,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           2,
@@ -6086,7 +6086,7 @@
       "world_turn": 16,
       "event_id": 143,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           14,
@@ -6105,7 +6105,7 @@
       "world_turn": 16,
       "event_id": 144,
       "event_type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           8,
@@ -6124,7 +6124,7 @@
       "world_turn": 16,
       "event_id": 145,
       "event_type": "consumable_collected",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "location_id": "consumable_3",
         "name": "强光探照灯",
@@ -6150,7 +6150,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               5,
               12
@@ -6173,7 +6173,7 @@
       "world_turn": 17,
       "event_id": 146,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           6,
@@ -6191,7 +6191,7 @@
       "world_turn": 17,
       "event_id": 147,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           3,
@@ -6210,7 +6210,7 @@
       "world_turn": 17,
       "event_id": 148,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           14,
@@ -6229,7 +6229,7 @@
       "world_turn": 17,
       "event_id": 149,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           19,
@@ -6248,7 +6248,7 @@
       "world_turn": 17,
       "event_id": 150,
       "event_type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           8,
@@ -6267,7 +6267,7 @@
       "world_turn": 17,
       "event_id": 151,
       "event_type": "consumable_collected",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "location_id": "consumable_65",
         "name": "强光探照灯",
@@ -6293,7 +6293,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               6,
               12
@@ -6316,7 +6316,7 @@
       "world_turn": 18,
       "event_id": 152,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           7,
@@ -6334,7 +6334,7 @@
       "world_turn": 18,
       "event_id": 153,
       "event_type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           8,
@@ -6353,9 +6353,9 @@
       "world_turn": 18,
       "event_id": 154,
       "event_type": "actor_seen",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
-        "target_actor_id": "0b59af9c5a914824900f2d031650e945",
+        "target_actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
         "name": "测试轮回者",
         "kind": "player",
         "position": [
@@ -6370,12 +6370,12 @@
       "world_turn": 18,
       "event_id": 155,
       "event_type": "encounter_started",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "encounter_id": "encounter-1",
         "participants": [
-          "0b59af9c5a914824900f2d031650e945",
-          "8059d7fb51e94598a8411ae215d94bfc"
+          "6de731d14d3744b69d1d7a83bc6523e5",
+          "5970b2ba319a44c79e7411dd763ffb25"
         ],
         "location": [
           8,
@@ -6389,9 +6389,9 @@
       "world_turn": 18,
       "event_id": 156,
       "event_type": "actor_seen",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
-        "target_actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+        "target_actor_id": "5970b2ba319a44c79e7411dd763ffb25",
         "name": "流浪轮回者·1",
         "kind": "enemy",
         "position": [
@@ -6406,7 +6406,7 @@
       "world_turn": 18,
       "event_id": 157,
       "event_type": "consumable_collected",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "location_id": "consumable_72",
         "name": "急救箱",
@@ -6434,7 +6434,7 @@
       "world_turn": 18,
       "event_id": 159,
       "event_type": "actor_departed",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "name": "流浪轮回者·1",
         "position": [
@@ -6460,7 +6460,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               7,
               12
@@ -6680,7 +6680,7 @@
           "event_id": "evt-142",
           "parent_event_id": null
         },
-        "timestamp": 1798608001.8556557
+        "timestamp": 1798621449.524793
       }
     },
     {
@@ -6854,7 +6854,7 @@
           "event_id": "evt-144",
           "parent_event_id": null
         },
-        "timestamp": 1798608001.8568006
+        "timestamp": 1798621449.5257037
       }
     },
     {
@@ -7028,7 +7028,7 @@
           "event_id": "evt-147",
           "parent_event_id": null
         },
-        "timestamp": 1798608001.857887
+        "timestamp": 1798621449.5263696
       }
     },
     {
@@ -7204,7 +7204,7 @@
           "event_id": "evt-152",
           "parent_event_id": null
         },
-        "timestamp": 1798608002.053314
+        "timestamp": 1798621449.6787798
       }
     },
     {
@@ -7380,7 +7380,7 @@
           "event_id": "evt-154",
           "parent_event_id": null
         },
-        "timestamp": 1798608002.0538235
+        "timestamp": 1798621449.6792195
       }
     },
     {
@@ -7556,7 +7556,7 @@
           "event_id": "evt-156",
           "parent_event_id": null
         },
-        "timestamp": 1798608002.0543218
+        "timestamp": 1798621449.6796358
       }
     },
     {
@@ -7730,7 +7730,7 @@
           "event_id": "evt-158",
           "parent_event_id": null
         },
-        "timestamp": 1798608002.0547724
+        "timestamp": 1798621449.680029
       }
     },
     {
@@ -7904,7 +7904,7 @@
           "event_id": "evt-193",
           "parent_event_id": null
         },
-        "timestamp": 1798608002.2792642
+        "timestamp": 1798621449.872628
       }
     },
     {
@@ -8078,7 +8078,7 @@
           "event_id": "evt-195",
           "parent_event_id": null
         },
-        "timestamp": 1798608002.279765
+        "timestamp": 1798621449.873129
       }
     },
     {
@@ -8252,7 +8252,7 @@
           "event_id": "evt-198",
           "parent_event_id": null
         },
-        "timestamp": 1798608002.2805357
+        "timestamp": 1798621449.8737864
       }
     },
     {
@@ -8333,7 +8333,7 @@
       "world_turn": 19,
       "event_id": 160,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           8,
@@ -8351,7 +8351,7 @@
       "world_turn": 19,
       "event_id": 161,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           13,
@@ -8370,7 +8370,7 @@
       "world_turn": 19,
       "event_id": 162,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           3,
@@ -8389,7 +8389,7 @@
       "world_turn": 19,
       "event_id": 163,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           19,
@@ -8418,7 +8418,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               8,
               12
@@ -8574,7 +8574,7 @@
       "world_turn": 20,
       "event_id": 173,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           9,
@@ -8592,7 +8592,7 @@
       "world_turn": 20,
       "event_id": 174,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           12,
@@ -8611,7 +8611,7 @@
       "world_turn": 20,
       "event_id": 175,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           4,
@@ -8630,7 +8630,7 @@
       "world_turn": 20,
       "event_id": 176,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           18,
@@ -8649,7 +8649,7 @@
       "world_turn": 20,
       "event_id": 177,
       "event_type": "consumable_collected",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "location_id": "consumable_59",
         "name": "高爆手雷",
@@ -8675,7 +8675,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               9,
               12
@@ -8704,7 +8704,7 @@
       "world_turn": 21,
       "event_id": 178,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           10,
@@ -8722,7 +8722,7 @@
       "world_turn": 21,
       "event_id": 179,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           12,
@@ -8741,7 +8741,7 @@
       "world_turn": 21,
       "event_id": 180,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           17,
@@ -8760,7 +8760,7 @@
       "world_turn": 21,
       "event_id": 181,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           4,
@@ -8789,7 +8789,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               10,
               12
@@ -8812,7 +8812,7 @@
       "world_turn": 22,
       "event_id": 182,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           11,
@@ -8830,7 +8830,7 @@
       "world_turn": 22,
       "event_id": 183,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           16,
@@ -8849,7 +8849,7 @@
       "world_turn": 22,
       "event_id": 184,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           5,
@@ -8868,7 +8868,7 @@
       "world_turn": 22,
       "event_id": 185,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           12,
@@ -8897,7 +8897,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               11,
               12
@@ -8920,7 +8920,7 @@
       "world_turn": 23,
       "event_id": 186,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           12,
@@ -8938,7 +8938,7 @@
       "world_turn": 23,
       "event_id": 187,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           15,
@@ -8957,7 +8957,7 @@
       "world_turn": 23,
       "event_id": 188,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           6,
@@ -8976,7 +8976,7 @@
       "world_turn": 23,
       "event_id": 189,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           13,
@@ -9005,7 +9005,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               12,
               12
@@ -9028,7 +9028,7 @@
       "world_turn": 24,
       "event_id": 190,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           13,
@@ -9046,7 +9046,7 @@
       "world_turn": 24,
       "event_id": 191,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           14,
@@ -9065,7 +9065,7 @@
       "world_turn": 24,
       "event_id": 192,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           7,
@@ -9084,7 +9084,7 @@
       "world_turn": 24,
       "event_id": 193,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           12,
@@ -9103,7 +9103,7 @@
       "world_turn": 24,
       "event_id": 194,
       "event_type": "consumable_collected",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "location_id": "consumable_64",
         "name": "万钧印",
@@ -9129,7 +9129,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               13,
               12
@@ -9143,7 +9143,7 @@
             "new_interactions": [],
             "consumables_collected": [
               {
-                "actor_id": "0b59af9c5a914824900f2d031650e945",
+                "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
                 "name": "万钧印",
                 "location_id": "consumable_64",
                 "player_visible": true
@@ -9160,7 +9160,7 @@
       "world_turn": 25,
       "event_id": 195,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           14,
@@ -9178,7 +9178,7 @@
       "world_turn": 25,
       "event_id": 196,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           14,
@@ -9197,7 +9197,7 @@
       "world_turn": 25,
       "event_id": 197,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           7,
@@ -9216,7 +9216,7 @@
       "world_turn": 25,
       "event_id": 198,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           12,
@@ -9245,7 +9245,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               14,
               12
@@ -9268,7 +9268,7 @@
       "world_turn": 26,
       "event_id": 199,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           14,
@@ -9286,7 +9286,7 @@
       "world_turn": 26,
       "event_id": 200,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           15,
@@ -9305,7 +9305,7 @@
       "world_turn": 26,
       "event_id": 201,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           6,
@@ -9324,7 +9324,7 @@
       "world_turn": 26,
       "event_id": 202,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           13,
@@ -9343,9 +9343,9 @@
       "world_turn": 26,
       "event_id": 203,
       "event_type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+        "target_actor_id": "cb2e7c4f628b464db69113ddca5300bf",
         "name": "赌鬼",
         "kind": "enemy",
         "position": [
@@ -9370,7 +9370,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               14,
               13
@@ -9393,7 +9393,7 @@
       "world_turn": 27,
       "event_id": 204,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           15,
@@ -9411,9 +9411,9 @@
       "world_turn": 27,
       "event_id": 205,
       "event_type": "actor_seen",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -9428,7 +9428,7 @@
       "world_turn": 27,
       "event_id": 206,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           14,
@@ -9447,7 +9447,7 @@
       "world_turn": 27,
       "event_id": 207,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           14,
@@ -9466,9 +9466,9 @@
       "world_turn": 27,
       "event_id": 208,
       "event_type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+        "target_actor_id": "cb2e7c4f628b464db69113ddca5300bf",
         "name": "赌鬼",
         "kind": "enemy",
         "position": [
@@ -9483,7 +9483,7 @@
       "world_turn": 27,
       "event_id": 209,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           6,
@@ -9502,7 +9502,7 @@
       "world_turn": 27,
       "event_id": 210,
       "event_type": "consumable_collected",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "location_id": "consumable_74",
         "name": "血翼",
@@ -9528,7 +9528,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               15,
               13
@@ -9542,7 +9542,7 @@
             "new_interactions": [],
             "consumables_collected": [
               {
-                "actor_id": "0b59af9c5a914824900f2d031650e945",
+                "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
                 "name": "血翼",
                 "location_id": "consumable_74",
                 "player_visible": true
@@ -9559,7 +9559,7 @@
       "world_turn": 28,
       "event_id": 211,
       "event_type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           16,
@@ -9577,9 +9577,9 @@
       "world_turn": 28,
       "event_id": 212,
       "event_type": "actor_seen",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -9594,7 +9594,7 @@
       "world_turn": 28,
       "event_id": 213,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           13,
@@ -9613,7 +9613,7 @@
       "world_turn": 28,
       "event_id": 214,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           14,
@@ -9632,9 +9632,9 @@
       "world_turn": 28,
       "event_id": 215,
       "event_type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+        "target_actor_id": "cb2e7c4f628b464db69113ddca5300bf",
         "name": "赌鬼",
         "kind": "enemy",
         "position": [
@@ -9649,7 +9649,7 @@
       "world_turn": 28,
       "event_id": 216,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           7,
@@ -9668,7 +9668,7 @@
       "world_turn": 28,
       "event_id": 217,
       "event_type": "consumable_collected",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "location_id": "consumable_71",
         "name": "定命丸",
@@ -9684,7 +9684,7 @@
       "world_turn": 28,
       "event_id": 218,
       "event_type": "crown_taken",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "position": [
           17,
@@ -9709,7 +9709,7 @@
           "success": true,
           "action": "world_move",
           "result": {
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "from": [
               16,
               13
@@ -9723,7 +9723,7 @@
             "new_interactions": [],
             "consumables_collected": [
               {
-                "actor_id": "0b59af9c5a914824900f2d031650e945",
+                "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
                 "name": "定命丸",
                 "location_id": "consumable_71",
                 "player_visible": true
@@ -9740,7 +9740,7 @@
       "world_turn": 29,
       "event_id": 219,
       "event_type": "world_waited",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "turns": 1
       }
@@ -9751,9 +9751,9 @@
       "world_turn": 29,
       "event_id": 220,
       "event_type": "actor_seen",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -9768,7 +9768,7 @@
       "world_turn": 29,
       "event_id": 221,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           12,
@@ -9787,7 +9787,7 @@
       "world_turn": 29,
       "event_id": 222,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           13,
@@ -9806,9 +9806,9 @@
       "world_turn": 29,
       "event_id": 223,
       "event_type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+        "target_actor_id": "cb2e7c4f628b464db69113ddca5300bf",
         "name": "赌鬼",
         "kind": "enemy",
         "position": [
@@ -9823,7 +9823,7 @@
       "world_turn": 29,
       "event_id": 224,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           8,
@@ -9982,7 +9982,7 @@
         "ring": 2,
         "removed_cells": 64,
         "caught_actor_ids": [
-          "df2da9c1ca7844838728c0b070185ef3"
+          "8f099bcb89ae48e8a87a04acc5e8e4a9"
         ]
       }
     },
@@ -9992,7 +9992,7 @@
       "world_turn": 30,
       "event_id": 235,
       "event_type": "actor_caught_by_shrinking_boundary",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "ring": 2,
         "position": [
@@ -10007,12 +10007,12 @@
       "world_turn": 30,
       "event_id": 236,
       "event_type": "boundary_shrink_during_wait",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "ring": 2,
         "removed_cells": 64,
         "caught_actor_ids": [
-          "df2da9c1ca7844838728c0b070185ef3"
+          "8f099bcb89ae48e8a87a04acc5e8e4a9"
         ],
         "next_shrink_turn": 30
       }
@@ -10023,7 +10023,7 @@
       "world_turn": 30,
       "event_id": 237,
       "event_type": "world_waited",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "turns": 1
       }
@@ -10034,9 +10034,9 @@
       "world_turn": 30,
       "event_id": 238,
       "event_type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+        "target_actor_id": "cb2e7c4f628b464db69113ddca5300bf",
         "name": "赌鬼",
         "kind": "enemy",
         "position": [
@@ -10051,7 +10051,7 @@
       "world_turn": 30,
       "event_id": 239,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           12,
@@ -10070,7 +10070,7 @@
       "world_turn": 30,
       "event_id": 240,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           12,
@@ -10089,9 +10089,9 @@
       "world_turn": 30,
       "event_id": 241,
       "event_type": "actor_seen",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -10106,7 +10106,7 @@
       "world_turn": 30,
       "event_id": 242,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           9,
@@ -10125,7 +10125,7 @@
       "world_turn": 31,
       "event_id": 243,
       "event_type": "world_waited",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "turns": 1
       }
@@ -10136,9 +10136,9 @@
       "world_turn": 31,
       "event_id": 244,
       "event_type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+        "target_actor_id": "cb2e7c4f628b464db69113ddca5300bf",
         "name": "赌鬼",
         "kind": "enemy",
         "position": [
@@ -10153,7 +10153,7 @@
       "world_turn": 31,
       "event_id": 245,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           11,
@@ -10172,7 +10172,7 @@
       "world_turn": 31,
       "event_id": 246,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           12,
@@ -10191,9 +10191,9 @@
       "world_turn": 31,
       "event_id": 247,
       "event_type": "actor_seen",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -10208,7 +10208,7 @@
       "world_turn": 31,
       "event_id": 248,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           9,
@@ -10227,7 +10227,7 @@
       "world_turn": 32,
       "event_id": 249,
       "event_type": "world_waited",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "turns": 1
       }
@@ -10238,9 +10238,9 @@
       "world_turn": 32,
       "event_id": 250,
       "event_type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+        "target_actor_id": "cb2e7c4f628b464db69113ddca5300bf",
         "name": "赌鬼",
         "kind": "enemy",
         "position": [
@@ -10255,7 +10255,7 @@
       "world_turn": 32,
       "event_id": 251,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           10,
@@ -10274,7 +10274,7 @@
       "world_turn": 32,
       "event_id": 252,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           11,
@@ -10293,9 +10293,9 @@
       "world_turn": 32,
       "event_id": 253,
       "event_type": "actor_seen",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -10310,7 +10310,7 @@
       "world_turn": 32,
       "event_id": 254,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           8,
@@ -10329,9 +10329,9 @@
       "world_turn": 32,
       "event_id": 255,
       "event_type": "actor_seen",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -10346,7 +10346,7 @@
       "world_turn": 33,
       "event_id": 256,
       "event_type": "world_waited",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "turns": 1
       }
@@ -10357,9 +10357,9 @@
       "world_turn": 33,
       "event_id": 257,
       "event_type": "actor_seen",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -10374,7 +10374,7 @@
       "world_turn": 33,
       "event_id": 258,
       "event_type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           8,
@@ -10393,9 +10393,9 @@
       "world_turn": 33,
       "event_id": 259,
       "event_type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+        "target_actor_id": "cb2e7c4f628b464db69113ddca5300bf",
         "name": "赌鬼",
         "kind": "enemy",
         "position": [
@@ -10410,7 +10410,7 @@
       "world_turn": 33,
       "event_id": 260,
       "event_type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           9,
@@ -10429,7 +10429,7 @@
       "world_turn": 33,
       "event_id": 261,
       "event_type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           10,
@@ -10448,9 +10448,9 @@
       "world_turn": 33,
       "event_id": 262,
       "event_type": "actor_seen",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -10465,7 +10465,7 @@
       "world_turn": 33,
       "event_id": 263,
       "event_type": "dungeon_exited",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "reason": "最终的冠冕",
         "actor_name": "测试轮回者",
@@ -10582,7 +10582,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             1,
             1
@@ -10609,7 +10609,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             1,
             2
@@ -10636,7 +10636,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             1,
             3
@@ -10663,7 +10663,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             1,
             4
@@ -10677,7 +10677,7 @@
           "new_interactions": [],
           "consumables_collected": [
             {
-              "actor_id": "0b59af9c5a914824900f2d031650e945",
+              "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
               "name": "急救箱",
               "location_id": "consumable_31",
               "player_visible": true
@@ -10698,7 +10698,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             1,
             5
@@ -10725,7 +10725,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             1,
             6
@@ -10752,7 +10752,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             1,
             7
@@ -10779,7 +10779,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             1,
             8
@@ -10806,7 +10806,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             1,
             9
@@ -10833,7 +10833,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             1,
             10
@@ -10849,8 +10849,8 @@
             "ring": 0,
             "removed_cells": 80,
             "caught_actor_ids": [
-              "fca9a9c88cb0448aa6b522008cb80e5c",
-              "df2da9c1ca7844838728c0b070185ef3"
+              "cb2e7c4f628b464db69113ddca5300bf",
+              "8f099bcb89ae48e8a87a04acc5e8e4a9"
             ],
             "next_shrink_turn": 10
           }
@@ -10869,7 +10869,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             1,
             11
@@ -10896,7 +10896,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             1,
             12
@@ -10923,7 +10923,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             2,
             12
@@ -10937,7 +10937,7 @@
           "new_interactions": [],
           "consumables_collected": [
             {
-              "actor_id": "0b59af9c5a914824900f2d031650e945",
+              "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
               "name": "万钧印",
               "location_id": "consumable_75",
               "player_visible": true
@@ -10958,7 +10958,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             3,
             12
@@ -10985,7 +10985,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             4,
             12
@@ -11012,7 +11012,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             5,
             12
@@ -11039,7 +11039,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             6,
             12
@@ -11066,7 +11066,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             7,
             12
@@ -11177,8 +11177,8 @@
             "effect_allowed": true,
             "selection_index": 0,
             "selection_source": "action:use_daowen",
-            "actor_ref": "0b59af9c5a914824900f2d031650e945",
-            "target_ref": "8059d7fb51e94598a8411ae215d94bfc",
+            "actor_ref": "6de731d14d3744b69d1d7a83bc6523e5",
+            "target_ref": "5970b2ba319a44c79e7411dd763ffb25",
             "target_name": "流浪轮回者·1",
             "must_hit": false,
             "blocked_by": "",
@@ -11198,7 +11198,7 @@
             {
               "name": "测试轮回者",
               "entity_type": "轮回者",
-              "runtime_id": "0b59af9c5a914824900f2d031650e945",
+              "runtime_id": "6de731d14d3744b69d1d7a83bc6523e5",
               "world_region": "罪孽都市",
               "world_x": 8,
               "world_y": 12,
@@ -11238,7 +11238,7 @@
               "lethal_counters": {
                 "迷失": [
                   0,
-                  50
+                  38
                 ],
                 "癌变": [
                   0,
@@ -11246,7 +11246,7 @@
                 ]
               },
               "lethal_progress": [
-                "迷失（0/50）",
+                "迷失（0/38）",
                 "癌变（0/53）"
               ],
               "hp_ratio": 1.0,
@@ -11301,7 +11301,7 @@
             {
               "name": "流浪轮回者·1",
               "entity_type": "轮回者",
-              "runtime_id": "8059d7fb51e94598a8411ae215d94bfc",
+              "runtime_id": "5970b2ba319a44c79e7411dd763ffb25",
               "world_region": "罪孽都市",
               "world_x": 8,
               "world_y": 13,
@@ -11341,7 +11341,7 @@
               "lethal_counters": {
                 "迷失": [
                   0,
-                  50
+                  38
                 ],
                 "癌变": [
                   0,
@@ -11349,7 +11349,7 @@
                 ]
               },
               "lethal_progress": [
-                "迷失（0/50）",
+                "迷失（0/38）",
                 "癌变（0/53）"
               ],
               "hp_ratio": 0.92,
@@ -11518,8 +11518,8 @@
                   "effect_allowed": true,
                   "selection_index": 0,
                   "selection_source": "monster-daowen:阴阳",
-                  "actor_ref": "8059d7fb51e94598a8411ae215d94bfc",
-                  "target_ref": "0b59af9c5a914824900f2d031650e945",
+                  "actor_ref": "5970b2ba319a44c79e7411dd763ffb25",
+                  "target_ref": "6de731d14d3744b69d1d7a83bc6523e5",
                   "target_name": "测试轮回者",
                   "must_hit": false,
                   "blocked_by": "",
@@ -11539,8 +11539,8 @@
                   "effect_allowed": true,
                   "selection_index": 1,
                   "selection_source": "monster-daowen:阴阳",
-                  "actor_ref": "8059d7fb51e94598a8411ae215d94bfc",
-                  "target_ref": "0b59af9c5a914824900f2d031650e945",
+                  "actor_ref": "5970b2ba319a44c79e7411dd763ffb25",
+                  "target_ref": "6de731d14d3744b69d1d7a83bc6523e5",
                   "target_name": "测试轮回者",
                   "must_hit": false,
                   "blocked_by": "",
@@ -11560,8 +11560,8 @@
                   "effect_allowed": true,
                   "selection_index": 2,
                   "selection_source": "monster-daowen:阴阳",
-                  "actor_ref": "8059d7fb51e94598a8411ae215d94bfc",
-                  "target_ref": "0b59af9c5a914824900f2d031650e945",
+                  "actor_ref": "5970b2ba319a44c79e7411dd763ffb25",
+                  "target_ref": "6de731d14d3744b69d1d7a83bc6523e5",
                   "target_name": "测试轮回者",
                   "must_hit": false,
                   "blocked_by": "",
@@ -11581,8 +11581,8 @@
                   "effect_allowed": true,
                   "selection_index": 3,
                   "selection_source": "monster-daowen:阴阳",
-                  "actor_ref": "8059d7fb51e94598a8411ae215d94bfc",
-                  "target_ref": "0b59af9c5a914824900f2d031650e945",
+                  "actor_ref": "5970b2ba319a44c79e7411dd763ffb25",
+                  "target_ref": "6de731d14d3744b69d1d7a83bc6523e5",
                   "target_name": "测试轮回者",
                   "must_hit": false,
                   "blocked_by": "",
@@ -11600,7 +11600,7 @@
             {
               "type": "npc_consumable",
               "actor": "流浪轮回者·1",
-              "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+              "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
               "item": "血翼",
               "uses_remaining": 2,
               "detail": {
@@ -11620,7 +11620,7 @@
                     {
                       "name": "测试轮回者",
                       "entity_type": "轮回者",
-                      "runtime_id": "0b59af9c5a914824900f2d031650e945",
+                      "runtime_id": "6de731d14d3744b69d1d7a83bc6523e5",
                       "world_region": "罪孽都市",
                       "world_x": 8,
                       "world_y": 12,
@@ -11660,7 +11660,7 @@
                       "lethal_counters": {
                         "迷失": [
                           0,
-                          50
+                          38
                         ],
                         "癌变": [
                           0,
@@ -11668,7 +11668,7 @@
                         ]
                       },
                       "lethal_progress": [
-                        "迷失（0/50）",
+                        "迷失（0/38）",
                         "癌变（0/53）"
                       ],
                       "hp_ratio": 0.94,
@@ -11723,7 +11723,7 @@
                     {
                       "name": "流浪轮回者·1",
                       "entity_type": "轮回者",
-                      "runtime_id": "8059d7fb51e94598a8411ae215d94bfc",
+                      "runtime_id": "5970b2ba319a44c79e7411dd763ffb25",
                       "world_region": "罪孽都市",
                       "world_x": 8,
                       "world_y": 13,
@@ -11763,7 +11763,7 @@
                       "lethal_counters": {
                         "迷失": [
                           0,
-                          50
+                          38
                         ],
                         "癌变": [
                           0,
@@ -11771,7 +11771,7 @@
                         ]
                       },
                       "lethal_progress": [
-                        "迷失（0/50）",
+                        "迷失（0/38）",
                         "癌变（0/53）"
                       ],
                       "hp_ratio": 0.74,
@@ -11882,7 +11882,7 @@
             {
               "type": "npc_consumable",
               "actor": "流浪轮回者·1",
-              "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+              "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
               "item": "强光探照灯",
               "uses_remaining": 1,
               "detail": {
@@ -11902,8 +11902,8 @@
                       "effect_allowed": true,
                       "selection_index": 0,
                       "selection_source": "npc-relic:强光探照灯",
-                      "actor_ref": "8059d7fb51e94598a8411ae215d94bfc",
-                      "target_ref": "0b59af9c5a914824900f2d031650e945",
+                      "actor_ref": "5970b2ba319a44c79e7411dd763ffb25",
+                      "target_ref": "6de731d14d3744b69d1d7a83bc6523e5",
                       "target_name": "测试轮回者",
                       "must_hit": false,
                       "blocked_by": "",
@@ -11924,7 +11924,7 @@
                     {
                       "name": "测试轮回者",
                       "entity_type": "轮回者",
-                      "runtime_id": "0b59af9c5a914824900f2d031650e945",
+                      "runtime_id": "6de731d14d3744b69d1d7a83bc6523e5",
                       "world_region": "罪孽都市",
                       "world_x": 8,
                       "world_y": 12,
@@ -11964,7 +11964,7 @@
                       "lethal_counters": {
                         "迷失": [
                           0,
-                          50
+                          38
                         ],
                         "癌变": [
                           0,
@@ -11972,7 +11972,7 @@
                         ]
                       },
                       "lethal_progress": [
-                        "迷失（0/50）",
+                        "迷失（0/38）",
                         "癌变（0/53）"
                       ],
                       "hp_ratio": 0.94,
@@ -12038,7 +12038,7 @@
                     {
                       "name": "流浪轮回者·1",
                       "entity_type": "轮回者",
-                      "runtime_id": "8059d7fb51e94598a8411ae215d94bfc",
+                      "runtime_id": "5970b2ba319a44c79e7411dd763ffb25",
                       "world_region": "罪孽都市",
                       "world_x": 8,
                       "world_y": 13,
@@ -12078,7 +12078,7 @@
                       "lethal_counters": {
                         "迷失": [
                           0,
-                          50
+                          38
                         ],
                         "癌变": [
                           0,
@@ -12086,7 +12086,7 @@
                         ]
                       },
                       "lethal_progress": [
-                        "迷失（0/50）",
+                        "迷失（0/38）",
                         "癌变（0/53）"
                       ],
                       "hp_ratio": 0.74,
@@ -12272,8 +12272,8 @@
             "effect_allowed": true,
             "selection_index": 0,
             "selection_source": "action:use_daowen",
-            "actor_ref": "0b59af9c5a914824900f2d031650e945",
-            "target_ref": "8059d7fb51e94598a8411ae215d94bfc",
+            "actor_ref": "6de731d14d3744b69d1d7a83bc6523e5",
+            "target_ref": "5970b2ba319a44c79e7411dd763ffb25",
             "target_name": "流浪轮回者·1",
             "must_hit": false,
             "blocked_by": "",
@@ -12293,7 +12293,7 @@
             {
               "name": "测试轮回者",
               "entity_type": "轮回者",
-              "runtime_id": "0b59af9c5a914824900f2d031650e945",
+              "runtime_id": "6de731d14d3744b69d1d7a83bc6523e5",
               "world_region": "罪孽都市",
               "world_x": 8,
               "world_y": 12,
@@ -12333,7 +12333,7 @@
               "lethal_counters": {
                 "迷失": [
                   0,
-                  50
+                  38
                 ],
                 "癌变": [
                   0,
@@ -12341,7 +12341,7 @@
                 ]
               },
               "lethal_progress": [
-                "迷失（0/50）",
+                "迷失（0/38）",
                 "癌变（0/53）"
               ],
               "hp_ratio": 0.94,
@@ -12396,7 +12396,7 @@
             {
               "name": "流浪轮回者·1",
               "entity_type": "轮回者",
-              "runtime_id": "8059d7fb51e94598a8411ae215d94bfc",
+              "runtime_id": "5970b2ba319a44c79e7411dd763ffb25",
               "world_region": "罪孽都市",
               "world_x": 8,
               "world_y": 13,
@@ -12436,7 +12436,7 @@
               "lethal_counters": {
                 "迷失": [
                   0,
-                  50
+                  38
                 ],
                 "癌变": [
                   0,
@@ -12444,7 +12444,7 @@
                 ]
               },
               "lethal_progress": [
-                "迷失（0/50）",
+                "迷失（0/38）",
                 "癌变（0/53）"
               ],
               "hp_ratio": 0.67,
@@ -12646,7 +12646,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             8,
             12
@@ -12673,7 +12673,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             9,
             12
@@ -12706,7 +12706,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             10,
             12
@@ -12733,7 +12733,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             11,
             12
@@ -12760,7 +12760,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             12,
             12
@@ -12787,7 +12787,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             13,
             12
@@ -12801,7 +12801,7 @@
           "new_interactions": [],
           "consumables_collected": [
             {
-              "actor_id": "0b59af9c5a914824900f2d031650e945",
+              "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
               "name": "万钧印",
               "location_id": "consumable_64",
               "player_visible": true
@@ -12822,7 +12822,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             14,
             12
@@ -12849,7 +12849,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             14,
             13
@@ -12876,7 +12876,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             15,
             13
@@ -12890,7 +12890,7 @@
           "new_interactions": [],
           "consumables_collected": [
             {
-              "actor_id": "0b59af9c5a914824900f2d031650e945",
+              "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
               "name": "血翼",
               "location_id": "consumable_74",
               "player_visible": true
@@ -12911,7 +12911,7 @@
         "success": true,
         "action": "world_move",
         "result": {
-          "actor_id": "0b59af9c5a914824900f2d031650e945",
+          "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "from": [
             16,
             13
@@ -12925,7 +12925,7 @@
           "new_interactions": [],
           "consumables_collected": [
             {
-              "actor_id": "0b59af9c5a914824900f2d031650e945",
+              "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
               "name": "定命丸",
               "location_id": "consumable_71",
               "player_visible": true
@@ -12951,7 +12951,7 @@
             "spawn_turn": 6,
             "spawned": true,
             "exited": false,
-            "holder_id": "0b59af9c5a914824900f2d031650e945",
+            "holder_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "held_world_turns": 1,
             "required_world_turns": 5
           }
@@ -12975,7 +12975,7 @@
             "spawn_turn": 6,
             "spawned": true,
             "exited": false,
-            "holder_id": "0b59af9c5a914824900f2d031650e945",
+            "holder_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "held_world_turns": 2,
             "required_world_turns": 5
           }
@@ -12999,7 +12999,7 @@
             "spawn_turn": 6,
             "spawned": true,
             "exited": false,
-            "holder_id": "0b59af9c5a914824900f2d031650e945",
+            "holder_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "held_world_turns": 3,
             "required_world_turns": 5
           }
@@ -13023,7 +13023,7 @@
             "spawn_turn": 6,
             "spawned": true,
             "exited": false,
-            "holder_id": "0b59af9c5a914824900f2d031650e945",
+            "holder_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "held_world_turns": 4,
             "required_world_turns": 5
           }
@@ -13057,7 +13057,7 @@
           },
           "dungeon_exit": {
             "reason": "最终的冠冕",
-            "actor_id": "0b59af9c5a914824900f2d031650e945",
+            "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
             "actor_name": "测试轮回者",
             "world_turn": 33,
             "held_world_turns": 5,
@@ -13078,7 +13078,7 @@
       "event_id": 1,
       "world_turn": 0,
       "type": "actor_spawned",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "name": "测试轮回者",
         "kind": "player",
@@ -13092,7 +13092,7 @@
       "event_id": 2,
       "world_turn": 0,
       "type": "world_entered",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "region": "罪孽都市"
       }
@@ -13101,7 +13101,7 @@
       "event_id": 3,
       "world_turn": 0,
       "type": "actor_spawned",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "name": "赌鬼",
         "kind": "enemy",
@@ -13115,7 +13115,7 @@
       "event_id": 4,
       "world_turn": 0,
       "type": "monster_spawned",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "name": "赌鬼",
         "position": [
@@ -13129,7 +13129,7 @@
       "event_id": 5,
       "world_turn": 0,
       "type": "actor_spawned",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "name": "流浪轮回者·1",
         "kind": "enemy",
@@ -13143,7 +13143,7 @@
       "event_id": 6,
       "world_turn": 0,
       "type": "reincarnator_spawned",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "name": "流浪轮回者·1",
         "position": [
@@ -13157,7 +13157,7 @@
       "event_id": 7,
       "world_turn": 0,
       "type": "actor_spawned",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "name": "流浪轮回者·2",
         "kind": "enemy",
@@ -13171,7 +13171,7 @@
       "event_id": 8,
       "world_turn": 0,
       "type": "reincarnator_spawned",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "name": "流浪轮回者·2",
         "position": [
@@ -13185,7 +13185,7 @@
       "event_id": 9,
       "world_turn": 0,
       "type": "actor_spawned",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "name": "过路商人",
         "kind": "merchant",
@@ -13209,7 +13209,7 @@
       "event_id": 11,
       "world_turn": 1,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -13225,7 +13225,7 @@
       "event_id": 12,
       "world_turn": 1,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           19,
@@ -13242,7 +13242,7 @@
       "event_id": 13,
       "world_turn": 1,
       "type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           10,
@@ -13259,7 +13259,7 @@
       "event_id": 14,
       "world_turn": 1,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           12,
@@ -13276,9 +13276,9 @@
       "event_id": 15,
       "world_turn": 1,
       "type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+        "target_actor_id": "5970b2ba319a44c79e7411dd763ffb25",
         "name": "流浪轮回者·1",
         "kind": "enemy",
         "position": [
@@ -13291,7 +13291,7 @@
       "event_id": 16,
       "world_turn": 1,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           4,
@@ -13317,7 +13317,7 @@
       "event_id": 18,
       "world_turn": 1,
       "type": "consumable_collected",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "location_id": "consumable_29",
         "name": "血翼",
@@ -13331,7 +13331,7 @@
       "event_id": 19,
       "world_turn": 1,
       "type": "consumable_collected",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "location_id": "consumable_44",
         "name": "赤泉囊",
@@ -13345,7 +13345,7 @@
       "event_id": 20,
       "world_turn": 2,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -13361,7 +13361,7 @@
       "event_id": 21,
       "world_turn": 2,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           20,
@@ -13378,9 +13378,9 @@
       "event_id": 22,
       "world_turn": 2,
       "type": "actor_seen",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -13393,7 +13393,7 @@
       "event_id": 23,
       "world_turn": 2,
       "type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           10,
@@ -13410,7 +13410,7 @@
       "event_id": 24,
       "world_turn": 2,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           11,
@@ -13427,9 +13427,9 @@
       "event_id": 25,
       "world_turn": 2,
       "type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+        "target_actor_id": "5970b2ba319a44c79e7411dd763ffb25",
         "name": "流浪轮回者·1",
         "kind": "enemy",
         "position": [
@@ -13442,7 +13442,7 @@
       "event_id": 26,
       "world_turn": 2,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           4,
@@ -13459,7 +13459,7 @@
       "event_id": 27,
       "world_turn": 2,
       "type": "consumable_collected",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "location_id": "consumable_2",
         "name": "万钧印",
@@ -13473,7 +13473,7 @@
       "event_id": 28,
       "world_turn": 2,
       "type": "consumable_collected",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "location_id": "consumable_70",
         "name": "怒火针",
@@ -13487,7 +13487,7 @@
       "event_id": 29,
       "world_turn": 3,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -13503,7 +13503,7 @@
       "event_id": 30,
       "world_turn": 3,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           20,
@@ -13520,9 +13520,9 @@
       "event_id": 31,
       "world_turn": 3,
       "type": "actor_seen",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -13535,7 +13535,7 @@
       "event_id": 32,
       "world_turn": 3,
       "type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           10,
@@ -13552,7 +13552,7 @@
       "event_id": 33,
       "world_turn": 3,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           11,
@@ -13569,9 +13569,9 @@
       "event_id": 34,
       "world_turn": 3,
       "type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+        "target_actor_id": "5970b2ba319a44c79e7411dd763ffb25",
         "name": "流浪轮回者·1",
         "kind": "enemy",
         "position": [
@@ -13584,7 +13584,7 @@
       "event_id": 35,
       "world_turn": 3,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           4,
@@ -13601,7 +13601,7 @@
       "event_id": 36,
       "world_turn": 4,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -13617,7 +13617,7 @@
       "event_id": 37,
       "world_turn": 4,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           20,
@@ -13634,9 +13634,9 @@
       "event_id": 38,
       "world_turn": 4,
       "type": "actor_seen",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -13649,7 +13649,7 @@
       "event_id": 39,
       "world_turn": 4,
       "type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           10,
@@ -13666,7 +13666,7 @@
       "event_id": 40,
       "world_turn": 4,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           11,
@@ -13683,9 +13683,9 @@
       "event_id": 41,
       "world_turn": 4,
       "type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+        "target_actor_id": "5970b2ba319a44c79e7411dd763ffb25",
         "name": "流浪轮回者·1",
         "kind": "enemy",
         "position": [
@@ -13698,7 +13698,7 @@
       "event_id": 42,
       "world_turn": 4,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           3,
@@ -13715,7 +13715,7 @@
       "event_id": 43,
       "world_turn": 4,
       "type": "consumable_collected",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "location_id": "consumable_31",
         "name": "急救箱",
@@ -13729,7 +13729,7 @@
       "event_id": 44,
       "world_turn": 5,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -13745,7 +13745,7 @@
       "event_id": 45,
       "world_turn": 5,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           20,
@@ -13762,9 +13762,9 @@
       "event_id": 46,
       "world_turn": 5,
       "type": "actor_seen",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -13777,7 +13777,7 @@
       "event_id": 47,
       "world_turn": 5,
       "type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           10,
@@ -13794,7 +13794,7 @@
       "event_id": 48,
       "world_turn": 5,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           11,
@@ -13811,9 +13811,9 @@
       "event_id": 49,
       "world_turn": 5,
       "type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+        "target_actor_id": "5970b2ba319a44c79e7411dd763ffb25",
         "name": "流浪轮回者·1",
         "kind": "enemy",
         "position": [
@@ -13826,7 +13826,7 @@
       "event_id": 50,
       "world_turn": 5,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           3,
@@ -13843,7 +13843,7 @@
       "event_id": 51,
       "world_turn": 5,
       "type": "consumable_collected",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "location_id": "consumable_52",
         "name": "破障晶",
@@ -13857,7 +13857,7 @@
       "event_id": 52,
       "world_turn": 6,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -13873,7 +13873,7 @@
       "event_id": 53,
       "world_turn": 6,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           20,
@@ -13890,9 +13890,9 @@
       "event_id": 54,
       "world_turn": 6,
       "type": "actor_seen",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -13905,7 +13905,7 @@
       "event_id": 55,
       "world_turn": 6,
       "type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           10,
@@ -13922,7 +13922,7 @@
       "event_id": 56,
       "world_turn": 6,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           11,
@@ -13939,7 +13939,7 @@
       "event_id": 57,
       "world_turn": 6,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           2,
@@ -13969,7 +13969,7 @@
       "event_id": 59,
       "world_turn": 6,
       "type": "consumable_collected",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "location_id": "consumable_56",
         "name": "绝息淤泥",
@@ -13983,7 +13983,7 @@
       "event_id": 60,
       "world_turn": 7,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -13999,7 +13999,7 @@
       "event_id": 61,
       "world_turn": 7,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           20,
@@ -14016,7 +14016,7 @@
       "event_id": 62,
       "world_turn": 7,
       "type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           9,
@@ -14033,7 +14033,7 @@
       "event_id": 63,
       "world_turn": 7,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           11,
@@ -14050,7 +14050,7 @@
       "event_id": 64,
       "world_turn": 7,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           2,
@@ -14067,7 +14067,7 @@
       "event_id": 65,
       "world_turn": 7,
       "type": "consumable_collected",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "location_id": "consumable_76",
         "name": "烬翼",
@@ -14081,7 +14081,7 @@
       "event_id": 66,
       "world_turn": 8,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -14097,7 +14097,7 @@
       "event_id": 67,
       "world_turn": 8,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           20,
@@ -14114,7 +14114,7 @@
       "event_id": 68,
       "world_turn": 8,
       "type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           9,
@@ -14131,7 +14131,7 @@
       "event_id": 69,
       "world_turn": 8,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           2,
@@ -14148,7 +14148,7 @@
       "event_id": 70,
       "world_turn": 8,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           11,
@@ -14165,7 +14165,7 @@
       "event_id": 71,
       "world_turn": 8,
       "type": "consumable_collected",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "location_id": "consumable_14",
         "name": "赤泉囊",
@@ -14179,7 +14179,7 @@
       "event_id": 72,
       "world_turn": 9,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -14195,7 +14195,7 @@
       "event_id": 73,
       "world_turn": 9,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           20,
@@ -14212,7 +14212,7 @@
       "event_id": 74,
       "world_turn": 9,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           1,
@@ -14229,7 +14229,7 @@
       "event_id": 75,
       "world_turn": 9,
       "type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           9,
@@ -14246,7 +14246,7 @@
       "event_id": 76,
       "world_turn": 9,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           11,
@@ -14263,7 +14263,7 @@
       "event_id": 77,
       "world_turn": 9,
       "type": "consumable_collected",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "location_id": "consumable_51",
         "name": "血翼",
@@ -14277,7 +14277,7 @@
       "event_id": 78,
       "world_turn": 9,
       "type": "consumable_collected",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "location_id": "consumable_62",
         "name": "储能电池",
@@ -14595,8 +14595,8 @@
         "ring": 0,
         "removed_cells": 80,
         "caught_actor_ids": [
-          "fca9a9c88cb0448aa6b522008cb80e5c",
-          "df2da9c1ca7844838728c0b070185ef3"
+          "cb2e7c4f628b464db69113ddca5300bf",
+          "8f099bcb89ae48e8a87a04acc5e8e4a9"
         ]
       }
     },
@@ -14604,7 +14604,7 @@
       "event_id": 103,
       "world_turn": 10,
       "type": "actor_caught_by_shrinking_boundary",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "ring": 0,
         "position": [
@@ -14617,7 +14617,7 @@
       "event_id": 104,
       "world_turn": 10,
       "type": "actor_caught_by_shrinking_boundary",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "ring": 0,
         "position": [
@@ -14630,7 +14630,7 @@
       "event_id": 105,
       "world_turn": 10,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -14646,7 +14646,7 @@
       "event_id": 106,
       "world_turn": 10,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           20,
@@ -14663,7 +14663,7 @@
       "event_id": 107,
       "world_turn": 10,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           0,
@@ -14680,7 +14680,7 @@
       "event_id": 108,
       "world_turn": 10,
       "type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           8,
@@ -14697,7 +14697,7 @@
       "event_id": 109,
       "world_turn": 10,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           12,
@@ -14714,7 +14714,7 @@
       "event_id": 110,
       "world_turn": 11,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -14730,7 +14730,7 @@
       "event_id": 111,
       "world_turn": 11,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           19,
@@ -14747,7 +14747,7 @@
       "event_id": 112,
       "world_turn": 11,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           1,
@@ -14764,7 +14764,7 @@
       "event_id": 113,
       "world_turn": 11,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           12,
@@ -14781,7 +14781,7 @@
       "event_id": 114,
       "world_turn": 11,
       "type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           8,
@@ -14798,7 +14798,7 @@
       "event_id": 115,
       "world_turn": 11,
       "type": "consumable_collected",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "location_id": "consumable_20",
         "name": "强光探照灯",
@@ -14812,7 +14812,7 @@
       "event_id": 116,
       "world_turn": 11,
       "type": "consumable_collected",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "location_id": "consumable_22",
         "name": "定命丸",
@@ -14826,7 +14826,7 @@
       "event_id": 117,
       "world_turn": 11,
       "type": "consumable_collected",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "location_id": "consumable_42",
         "name": "高压水枪",
@@ -14840,7 +14840,7 @@
       "event_id": 118,
       "world_turn": 12,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           1,
@@ -14856,7 +14856,7 @@
       "event_id": 119,
       "world_turn": 12,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           19,
@@ -14873,7 +14873,7 @@
       "event_id": 120,
       "world_turn": 12,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           1,
@@ -14890,7 +14890,7 @@
       "event_id": 121,
       "world_turn": 12,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           13,
@@ -14907,7 +14907,7 @@
       "event_id": 122,
       "world_turn": 12,
       "type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           7,
@@ -14924,7 +14924,7 @@
       "event_id": 123,
       "world_turn": 13,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           2,
@@ -14940,7 +14940,7 @@
       "event_id": 124,
       "world_turn": 13,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           19,
@@ -14957,7 +14957,7 @@
       "event_id": 125,
       "world_turn": 13,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           1,
@@ -14974,7 +14974,7 @@
       "event_id": 126,
       "world_turn": 13,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           13,
@@ -14991,7 +14991,7 @@
       "event_id": 127,
       "world_turn": 13,
       "type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           7,
@@ -15008,7 +15008,7 @@
       "event_id": 128,
       "world_turn": 13,
       "type": "consumable_collected",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "location_id": "consumable_26",
         "name": "赤泉囊",
@@ -15022,7 +15022,7 @@
       "event_id": 129,
       "world_turn": 13,
       "type": "consumable_collected",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "location_id": "consumable_75",
         "name": "万钧印",
@@ -15036,7 +15036,7 @@
       "event_id": 130,
       "world_turn": 14,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           3,
@@ -15052,7 +15052,7 @@
       "event_id": 131,
       "world_turn": 14,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           19,
@@ -15069,7 +15069,7 @@
       "event_id": 132,
       "world_turn": 14,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           1,
@@ -15086,7 +15086,7 @@
       "event_id": 133,
       "world_turn": 14,
       "type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           7,
@@ -15103,7 +15103,7 @@
       "event_id": 134,
       "world_turn": 14,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           14,
@@ -15120,7 +15120,7 @@
       "event_id": 135,
       "world_turn": 15,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           4,
@@ -15136,7 +15136,7 @@
       "event_id": 136,
       "world_turn": 15,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           19,
@@ -15153,7 +15153,7 @@
       "event_id": 137,
       "world_turn": 15,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           1,
@@ -15170,7 +15170,7 @@
       "event_id": 138,
       "world_turn": 15,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           14,
@@ -15187,7 +15187,7 @@
       "event_id": 139,
       "world_turn": 15,
       "type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           8,
@@ -15204,7 +15204,7 @@
       "event_id": 140,
       "world_turn": 16,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           5,
@@ -15220,7 +15220,7 @@
       "event_id": 141,
       "world_turn": 16,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           19,
@@ -15237,7 +15237,7 @@
       "event_id": 142,
       "world_turn": 16,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           2,
@@ -15254,7 +15254,7 @@
       "event_id": 143,
       "world_turn": 16,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           14,
@@ -15271,7 +15271,7 @@
       "event_id": 144,
       "world_turn": 16,
       "type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           8,
@@ -15288,7 +15288,7 @@
       "event_id": 145,
       "world_turn": 16,
       "type": "consumable_collected",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "location_id": "consumable_3",
         "name": "强光探照灯",
@@ -15302,7 +15302,7 @@
       "event_id": 146,
       "world_turn": 17,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           6,
@@ -15318,7 +15318,7 @@
       "event_id": 147,
       "world_turn": 17,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           3,
@@ -15335,7 +15335,7 @@
       "event_id": 148,
       "world_turn": 17,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           14,
@@ -15352,7 +15352,7 @@
       "event_id": 149,
       "world_turn": 17,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           19,
@@ -15369,7 +15369,7 @@
       "event_id": 150,
       "world_turn": 17,
       "type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           8,
@@ -15386,7 +15386,7 @@
       "event_id": 151,
       "world_turn": 17,
       "type": "consumable_collected",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "location_id": "consumable_65",
         "name": "强光探照灯",
@@ -15400,7 +15400,7 @@
       "event_id": 152,
       "world_turn": 18,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           7,
@@ -15416,7 +15416,7 @@
       "event_id": 153,
       "world_turn": 18,
       "type": "actor_moved",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "origin": [
           8,
@@ -15433,9 +15433,9 @@
       "event_id": 154,
       "world_turn": 18,
       "type": "actor_seen",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
-        "target_actor_id": "0b59af9c5a914824900f2d031650e945",
+        "target_actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
         "name": "测试轮回者",
         "kind": "player",
         "position": [
@@ -15448,12 +15448,12 @@
       "event_id": 155,
       "world_turn": 18,
       "type": "encounter_started",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "encounter_id": "encounter-1",
         "participants": [
-          "0b59af9c5a914824900f2d031650e945",
-          "8059d7fb51e94598a8411ae215d94bfc"
+          "6de731d14d3744b69d1d7a83bc6523e5",
+          "5970b2ba319a44c79e7411dd763ffb25"
         ],
         "location": [
           8,
@@ -15465,9 +15465,9 @@
       "event_id": 156,
       "world_turn": 18,
       "type": "actor_seen",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
-        "target_actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+        "target_actor_id": "5970b2ba319a44c79e7411dd763ffb25",
         "name": "流浪轮回者·1",
         "kind": "enemy",
         "position": [
@@ -15480,7 +15480,7 @@
       "event_id": 157,
       "world_turn": 18,
       "type": "consumable_collected",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "location_id": "consumable_72",
         "name": "急救箱",
@@ -15504,7 +15504,7 @@
       "event_id": 159,
       "world_turn": 18,
       "type": "actor_departed",
-      "actor_id": "8059d7fb51e94598a8411ae215d94bfc",
+      "actor_id": "5970b2ba319a44c79e7411dd763ffb25",
       "details": {
         "name": "流浪轮回者·1",
         "position": [
@@ -15518,7 +15518,7 @@
       "event_id": 160,
       "world_turn": 19,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           8,
@@ -15534,7 +15534,7 @@
       "event_id": 161,
       "world_turn": 19,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           13,
@@ -15551,7 +15551,7 @@
       "event_id": 162,
       "world_turn": 19,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           3,
@@ -15568,7 +15568,7 @@
       "event_id": 163,
       "world_turn": 19,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           19,
@@ -15700,7 +15700,7 @@
       "event_id": 173,
       "world_turn": 20,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           9,
@@ -15716,7 +15716,7 @@
       "event_id": 174,
       "world_turn": 20,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           12,
@@ -15733,7 +15733,7 @@
       "event_id": 175,
       "world_turn": 20,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           4,
@@ -15750,7 +15750,7 @@
       "event_id": 176,
       "world_turn": 20,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           18,
@@ -15767,7 +15767,7 @@
       "event_id": 177,
       "world_turn": 20,
       "type": "consumable_collected",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "location_id": "consumable_59",
         "name": "高爆手雷",
@@ -15781,7 +15781,7 @@
       "event_id": 178,
       "world_turn": 21,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           10,
@@ -15797,7 +15797,7 @@
       "event_id": 179,
       "world_turn": 21,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           12,
@@ -15814,7 +15814,7 @@
       "event_id": 180,
       "world_turn": 21,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           17,
@@ -15831,7 +15831,7 @@
       "event_id": 181,
       "world_turn": 21,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           4,
@@ -15848,7 +15848,7 @@
       "event_id": 182,
       "world_turn": 22,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           11,
@@ -15864,7 +15864,7 @@
       "event_id": 183,
       "world_turn": 22,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           16,
@@ -15881,7 +15881,7 @@
       "event_id": 184,
       "world_turn": 22,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           5,
@@ -15898,7 +15898,7 @@
       "event_id": 185,
       "world_turn": 22,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           12,
@@ -15915,7 +15915,7 @@
       "event_id": 186,
       "world_turn": 23,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           12,
@@ -15931,7 +15931,7 @@
       "event_id": 187,
       "world_turn": 23,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           15,
@@ -15948,7 +15948,7 @@
       "event_id": 188,
       "world_turn": 23,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           6,
@@ -15965,7 +15965,7 @@
       "event_id": 189,
       "world_turn": 23,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           13,
@@ -15982,7 +15982,7 @@
       "event_id": 190,
       "world_turn": 24,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           13,
@@ -15998,7 +15998,7 @@
       "event_id": 191,
       "world_turn": 24,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           14,
@@ -16015,7 +16015,7 @@
       "event_id": 192,
       "world_turn": 24,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           7,
@@ -16032,7 +16032,7 @@
       "event_id": 193,
       "world_turn": 24,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           12,
@@ -16049,7 +16049,7 @@
       "event_id": 194,
       "world_turn": 24,
       "type": "consumable_collected",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "location_id": "consumable_64",
         "name": "万钧印",
@@ -16063,7 +16063,7 @@
       "event_id": 195,
       "world_turn": 25,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           14,
@@ -16079,7 +16079,7 @@
       "event_id": 196,
       "world_turn": 25,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           14,
@@ -16096,7 +16096,7 @@
       "event_id": 197,
       "world_turn": 25,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           7,
@@ -16113,7 +16113,7 @@
       "event_id": 198,
       "world_turn": 25,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           12,
@@ -16130,7 +16130,7 @@
       "event_id": 199,
       "world_turn": 26,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           14,
@@ -16146,7 +16146,7 @@
       "event_id": 200,
       "world_turn": 26,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           15,
@@ -16163,7 +16163,7 @@
       "event_id": 201,
       "world_turn": 26,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           6,
@@ -16180,7 +16180,7 @@
       "event_id": 202,
       "world_turn": 26,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           13,
@@ -16197,9 +16197,9 @@
       "event_id": 203,
       "world_turn": 26,
       "type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+        "target_actor_id": "cb2e7c4f628b464db69113ddca5300bf",
         "name": "赌鬼",
         "kind": "enemy",
         "position": [
@@ -16212,7 +16212,7 @@
       "event_id": 204,
       "world_turn": 27,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           15,
@@ -16228,9 +16228,9 @@
       "event_id": 205,
       "world_turn": 27,
       "type": "actor_seen",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -16243,7 +16243,7 @@
       "event_id": 206,
       "world_turn": 27,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           14,
@@ -16260,7 +16260,7 @@
       "event_id": 207,
       "world_turn": 27,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           14,
@@ -16277,9 +16277,9 @@
       "event_id": 208,
       "world_turn": 27,
       "type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+        "target_actor_id": "cb2e7c4f628b464db69113ddca5300bf",
         "name": "赌鬼",
         "kind": "enemy",
         "position": [
@@ -16292,7 +16292,7 @@
       "event_id": 209,
       "world_turn": 27,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           6,
@@ -16309,7 +16309,7 @@
       "event_id": 210,
       "world_turn": 27,
       "type": "consumable_collected",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "location_id": "consumable_74",
         "name": "血翼",
@@ -16323,7 +16323,7 @@
       "event_id": 211,
       "world_turn": 28,
       "type": "actor_moved",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "origin": [
           16,
@@ -16339,9 +16339,9 @@
       "event_id": 212,
       "world_turn": 28,
       "type": "actor_seen",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -16354,7 +16354,7 @@
       "event_id": 213,
       "world_turn": 28,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           13,
@@ -16371,7 +16371,7 @@
       "event_id": 214,
       "world_turn": 28,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           14,
@@ -16388,9 +16388,9 @@
       "event_id": 215,
       "world_turn": 28,
       "type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+        "target_actor_id": "cb2e7c4f628b464db69113ddca5300bf",
         "name": "赌鬼",
         "kind": "enemy",
         "position": [
@@ -16403,7 +16403,7 @@
       "event_id": 216,
       "world_turn": 28,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           7,
@@ -16420,7 +16420,7 @@
       "event_id": 217,
       "world_turn": 28,
       "type": "consumable_collected",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "location_id": "consumable_71",
         "name": "定命丸",
@@ -16434,7 +16434,7 @@
       "event_id": 218,
       "world_turn": 28,
       "type": "crown_taken",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "position": [
           17,
@@ -16447,7 +16447,7 @@
       "event_id": 219,
       "world_turn": 29,
       "type": "world_waited",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "turns": 1
       }
@@ -16456,9 +16456,9 @@
       "event_id": 220,
       "world_turn": 29,
       "type": "actor_seen",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -16471,7 +16471,7 @@
       "event_id": 221,
       "world_turn": 29,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           12,
@@ -16488,7 +16488,7 @@
       "event_id": 222,
       "world_turn": 29,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           13,
@@ -16505,9 +16505,9 @@
       "event_id": 223,
       "world_turn": 29,
       "type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+        "target_actor_id": "cb2e7c4f628b464db69113ddca5300bf",
         "name": "赌鬼",
         "kind": "enemy",
         "position": [
@@ -16520,7 +16520,7 @@
       "event_id": 224,
       "world_turn": 29,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           8,
@@ -16659,7 +16659,7 @@
         "ring": 2,
         "removed_cells": 64,
         "caught_actor_ids": [
-          "df2da9c1ca7844838728c0b070185ef3"
+          "8f099bcb89ae48e8a87a04acc5e8e4a9"
         ]
       }
     },
@@ -16667,7 +16667,7 @@
       "event_id": 235,
       "world_turn": 30,
       "type": "actor_caught_by_shrinking_boundary",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "ring": 2,
         "position": [
@@ -16680,12 +16680,12 @@
       "event_id": 236,
       "world_turn": 30,
       "type": "boundary_shrink_during_wait",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "ring": 2,
         "removed_cells": 64,
         "caught_actor_ids": [
-          "df2da9c1ca7844838728c0b070185ef3"
+          "8f099bcb89ae48e8a87a04acc5e8e4a9"
         ],
         "next_shrink_turn": 30
       }
@@ -16694,7 +16694,7 @@
       "event_id": 237,
       "world_turn": 30,
       "type": "world_waited",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "turns": 1
       }
@@ -16703,9 +16703,9 @@
       "event_id": 238,
       "world_turn": 30,
       "type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+        "target_actor_id": "cb2e7c4f628b464db69113ddca5300bf",
         "name": "赌鬼",
         "kind": "enemy",
         "position": [
@@ -16718,7 +16718,7 @@
       "event_id": 239,
       "world_turn": 30,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           12,
@@ -16735,7 +16735,7 @@
       "event_id": 240,
       "world_turn": 30,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           12,
@@ -16752,9 +16752,9 @@
       "event_id": 241,
       "world_turn": 30,
       "type": "actor_seen",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -16767,7 +16767,7 @@
       "event_id": 242,
       "world_turn": 30,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           9,
@@ -16784,7 +16784,7 @@
       "event_id": 243,
       "world_turn": 31,
       "type": "world_waited",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "turns": 1
       }
@@ -16793,9 +16793,9 @@
       "event_id": 244,
       "world_turn": 31,
       "type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+        "target_actor_id": "cb2e7c4f628b464db69113ddca5300bf",
         "name": "赌鬼",
         "kind": "enemy",
         "position": [
@@ -16808,7 +16808,7 @@
       "event_id": 245,
       "world_turn": 31,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           11,
@@ -16825,7 +16825,7 @@
       "event_id": 246,
       "world_turn": 31,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           12,
@@ -16842,9 +16842,9 @@
       "event_id": 247,
       "world_turn": 31,
       "type": "actor_seen",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -16857,7 +16857,7 @@
       "event_id": 248,
       "world_turn": 31,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           9,
@@ -16874,7 +16874,7 @@
       "event_id": 249,
       "world_turn": 32,
       "type": "world_waited",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "turns": 1
       }
@@ -16883,9 +16883,9 @@
       "event_id": 250,
       "world_turn": 32,
       "type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+        "target_actor_id": "cb2e7c4f628b464db69113ddca5300bf",
         "name": "赌鬼",
         "kind": "enemy",
         "position": [
@@ -16898,7 +16898,7 @@
       "event_id": 251,
       "world_turn": 32,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           10,
@@ -16915,7 +16915,7 @@
       "event_id": 252,
       "world_turn": 32,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           11,
@@ -16932,9 +16932,9 @@
       "event_id": 253,
       "world_turn": 32,
       "type": "actor_seen",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -16947,7 +16947,7 @@
       "event_id": 254,
       "world_turn": 32,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           8,
@@ -16964,9 +16964,9 @@
       "event_id": 255,
       "world_turn": 32,
       "type": "actor_seen",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -16979,7 +16979,7 @@
       "event_id": 256,
       "world_turn": 33,
       "type": "world_waited",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "turns": 1
       }
@@ -16988,9 +16988,9 @@
       "event_id": 257,
       "world_turn": 33,
       "type": "actor_seen",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -17003,7 +17003,7 @@
       "event_id": 258,
       "world_turn": 33,
       "type": "actor_moved",
-      "actor_id": "df2da9c1ca7844838728c0b070185ef3",
+      "actor_id": "8f099bcb89ae48e8a87a04acc5e8e4a9",
       "details": {
         "origin": [
           8,
@@ -17020,9 +17020,9 @@
       "event_id": 259,
       "world_turn": 33,
       "type": "actor_seen",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
-        "target_actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+        "target_actor_id": "cb2e7c4f628b464db69113ddca5300bf",
         "name": "赌鬼",
         "kind": "enemy",
         "position": [
@@ -17035,7 +17035,7 @@
       "event_id": 260,
       "world_turn": 33,
       "type": "actor_moved",
-      "actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+      "actor_id": "820e25468fb44830ab3511b54174d9a1",
       "details": {
         "origin": [
           9,
@@ -17052,7 +17052,7 @@
       "event_id": 261,
       "world_turn": 33,
       "type": "actor_moved",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
         "origin": [
           10,
@@ -17069,9 +17069,9 @@
       "event_id": 262,
       "world_turn": 33,
       "type": "actor_seen",
-      "actor_id": "fca9a9c88cb0448aa6b522008cb80e5c",
+      "actor_id": "cb2e7c4f628b464db69113ddca5300bf",
       "details": {
-        "target_actor_id": "4a78c3458dda46df8f8d9d9a602a0f79",
+        "target_actor_id": "820e25468fb44830ab3511b54174d9a1",
         "name": "流浪轮回者·2",
         "kind": "enemy",
         "position": [
@@ -17084,7 +17084,7 @@
       "event_id": 263,
       "world_turn": 33,
       "type": "dungeon_exited",
-      "actor_id": "0b59af9c5a914824900f2d031650e945",
+      "actor_id": "6de731d14d3744b69d1d7a83bc6523e5",
       "details": {
         "reason": "最终的冠冕",
         "actor_name": "测试轮回者",
@@ -17098,7 +17098,7 @@
     {
       "schema_version": 1,
       "title": "第 1 场战斗回放",
-      "exported_at": "2026-12-30T05:20:02.492231+00:00",
+      "exported_at": "2026-12-30T09:04:10.066359+00:00",
       "battle_no": 1,
       "round_count": 2,
       "event_count": 10,
@@ -17106,7 +17106,7 @@
         {
           "name": "测试轮回者",
           "entity_type": "轮回者",
-          "runtime_id": "0b59af9c5a914824900f2d031650e945",
+          "runtime_id": "6de731d14d3744b69d1d7a83bc6523e5",
           "side": "player",
           "final_state": {
             "hp": 62,
@@ -17121,7 +17121,7 @@
         {
           "name": "流浪轮回者·1",
           "entity_type": "轮回者",
-          "runtime_id": "8059d7fb51e94598a8411ae215d94bfc",
+          "runtime_id": "5970b2ba319a44c79e7411dd763ffb25",
           "side": "enemy",
           "final_state": {
             "hp": 44,
@@ -17299,7 +17299,7 @@
             "event_id": "evt-142",
             "parent_event_id": null
           },
-          "timestamp": 1798608001.8556557
+          "timestamp": 1798621449.524793
         },
         {
           "sequence": 1,
@@ -17465,7 +17465,7 @@
             "event_id": "evt-144",
             "parent_event_id": null
           },
-          "timestamp": 1798608001.8568006
+          "timestamp": 1798621449.5257037
         },
         {
           "sequence": 2,
@@ -17631,7 +17631,7 @@
             "event_id": "evt-147",
             "parent_event_id": null
           },
-          "timestamp": 1798608001.857887
+          "timestamp": 1798621449.5263696
         },
         {
           "sequence": 3,
@@ -17799,7 +17799,7 @@
             "event_id": "evt-152",
             "parent_event_id": null
           },
-          "timestamp": 1798608002.053314
+          "timestamp": 1798621449.6787798
         },
         {
           "sequence": 4,
@@ -17967,7 +17967,7 @@
             "event_id": "evt-154",
             "parent_event_id": null
           },
-          "timestamp": 1798608002.0538235
+          "timestamp": 1798621449.6792195
         },
         {
           "sequence": 5,
@@ -18135,7 +18135,7 @@
             "event_id": "evt-156",
             "parent_event_id": null
           },
-          "timestamp": 1798608002.0543218
+          "timestamp": 1798621449.6796358
         },
         {
           "sequence": 6,
@@ -18301,7 +18301,7 @@
             "event_id": "evt-158",
             "parent_event_id": null
           },
-          "timestamp": 1798608002.0547724
+          "timestamp": 1798621449.680029
         },
         {
           "sequence": 7,
@@ -18467,7 +18467,7 @@
             "event_id": "evt-193",
             "parent_event_id": null
           },
-          "timestamp": 1798608002.2792642
+          "timestamp": 1798621449.872628
         },
         {
           "sequence": 8,
@@ -18633,7 +18633,7 @@
             "event_id": "evt-195",
             "parent_event_id": null
           },
-          "timestamp": 1798608002.279765
+          "timestamp": 1798621449.873129
         },
         {
           "sequence": 9,
@@ -18799,7 +18799,7 @@
             "event_id": "evt-198",
             "parent_event_id": null
           },
-          "timestamp": 1798608002.2805357
+          "timestamp": 1798621449.8737864
         }
       ],
       "notes": [

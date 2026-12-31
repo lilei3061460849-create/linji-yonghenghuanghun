@@ -3,11 +3,32 @@
   "note": "遗物＝数据。名字来自《物品索引》，引擎代码不写名字；残韵的插手规则也在这里。",
   "relics": [
     {
+      "key": "segment_limbs",
+      "heading": "节肢",
+      "durability": "blood_limit/50",
+      "on_equip": [{"op": "follow_value", "field": "role_count", "source": "durability"}],
+      "listen": [{"on": "hp.loss", "every": 50, "cost": [{"resource": "relic", "amount": 1}]}]
+    },
+    {
+      "key": "everlight_core",
+      "heading": "长明芯",
+      "durability": null,
+      "traits": ["free_volley"],
+      "listen": [
+        {
+          "on": "round.end",
+          "do": [{"action": "invoke_ability", "key": "random_volley", "up_to": ["mana_limit", "mana"]}]
+        }
+      ]
+    },
+    {
       "key": "resonance_core",
       "heading": "残韵核心",
       "durability": 3,
       "traits": [
-        "resonance_core"
+        "resonance_core",
+        "innate_race_relic",
+        "keep_on_exclusion"
       ],
       "listen": [
         {
@@ -52,6 +73,7 @@
       "key": "merfolk_blood",
       "heading": "鲛族血脉",
       "durability": null,
+      "terrain_permissions": ["water_current"],
       "traits": [
         "innate_race_relic"
       ]
@@ -81,6 +103,183 @@
         "undroppable",
         "innate_race_relic"
       ]
-    }
+    },
+    {
+      "key": "free_crystal",
+      "heading": "自由结晶",
+      "durability": 1,
+      "active": {
+        "use": {
+          "target": "explicit",
+          "ops": [
+            {
+              "op": "random_cost",
+              "amount": 10,
+              "pool": [
+                "hp",
+                "mana_limit",
+                "depletion",
+                "blood_limit",
+                "forget",
+                "mutation",
+                "cooldown"
+              ],
+              "force_low_hp_redemption": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "formed_sculpture",
+      "heading": "雕塑",
+      "event": "diaosu",
+      "active": {
+        "damage": {
+          "target": "enemy",
+          "ops": [
+            {
+              "op": "lose_hp",
+              "fixed_total": {
+                "event": "diaosu",
+                "field": "damage_per_durability"
+              }
+            }
+          ]
+        },
+        "shield": {
+          "target": "self",
+          "ops": [
+            {
+              "op": "add_status",
+              "kind": "格挡",
+              "remains": 2,
+              "values": {
+                "pool": {
+                  "event": "diaosu",
+                  "field": "shield_per_durability"
+                }
+              },
+              "listen": [
+                {
+                  "on": "effect.before",
+                  "when": {
+                    "effect_kind": "damage",
+                    "effect_target_is_owner": true
+                  },
+                  "do": [
+                    {
+                      "action": "absorb",
+                      "field": "pool"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "reusable_heal_reward", "heading": "无限肉块", "durability": 1,
+      "traits": ["no_personality"], "battle_end_repair_percent": 80,
+      "active": {"use": {"target": "self", "ops": [
+        {"op": "gain_hp", "amount": 10, "effect_payload": {"exclude_heal_threshold": true}}
+      ]}}
+    },
+    {"key": "anchor_field", "heading": "不离", "durability": null, "traits": ["block_withdrawal"]},
+    {"key": "world_round_lamp", "heading": "守夜灯", "durability": 3, "settlement_category": "无",
+     "listen": [{"on": "round.increase", "when": {"owner_is_reincarnator": true},
+       "cost": [{"resource": "relic", "amount": 1}], "do": [{"action": "run_ops", "ops": [
+       {"op": "add_resource", "target": "self", "resource": "mana", "amount": "round_no"}]}]}]},
+    {"key": "shield_pierce_crystal", "heading": "破障晶", "durability": 2, "settlement_category": "无",
+     "active": {"use": {"target": "self", "combat_only": true, "ops": [
+       {"op": "add_status", "kind": "贯穿", "remains": 1, "replace_same_kind": true, "payload": {"pierce_shield": true}}]}}},
+    {"key": "life_loss_cap_pill", "heading": "定命丸", "durability": 2, "settlement_category": "无",
+     "active": {"use": {"target": "self", "combat_only": true, "ops": [
+       {"op": "add_status", "kind": "固执", "remains": 1, "replace_same_kind": true, "values": {"hp_loss_cap": 1}}]}}},
+    {"key": "incoming_damage_armor", "heading": "叠鳞甲", "durability": 5, "settlement_category": "无",
+     "listen": [{"on": "damage.adjust", "priority": -1, "when": {"effect_target_is_owner": true, "effect_kind": "damage", "effect_amount_positive": true},
+       "do": [{"action": "adjust_damage", "amount": -1}]}]},
+    {"key": "received_damage_heal", "heading": "活血衣", "durability": 5, "settlement_category": "回血",
+      "listen": [{"on": "damage.applied", "priority": 10, "when": {"subject_is_owner": true},
+        "do": [{"action": "run_ops", "ops": [{"op": "gain_hp", "target": "self",
+          "amount": {"ref": "event.actual_damage", "expr": "A/2"}}]}]}]},
+    {"key": "self_damage_heal", "heading": "增生药剂", "durability": 5, "settlement_category": "回血",
+      "listen": [{"on": "damage.applied", "priority": 20,
+        "when": {"subject_is_owner": true, "damage_source_is_owner": true},
+        "do": [{"action": "run_ops", "ops": [{"op": "gain_hp", "target": "self", "amount": 10}]}]}]},
+    {"key": "field_damage_heal", "heading": "噬伤血囊", "durability": 5, "settlement_category": "回血",
+      "listen": [{"on": "damage.after", "when": {"owner_without_flag": "block_heal"},
+        "do": [{"action": "run_ops", "ops": [{"op": "gain_hp", "target": "self",
+          "amount": {"ref": "event.actual_damage", "expr": "A/5"}}]}]}]},
+    {"key": "soul_shackle_nail", "heading": "镇魂铁钉", "durability": 3, "settlement_category": "无",
+     "active": {
+       "use": {"target": "explicit", "free_outside_battle": true,
+               "ops": [{"op": "add_status", "kind": "束缚", "remains": 2, "payload": {"blocked_ability_tag": "innate"}}]},
+       "zero_mana": {"target": "reincarnator", "free_outside_battle": true, "durability_cost": 2,
+                     "ops": [{"op": "add_status", "kind": "束缚", "remains": 2, "payload": {"blocked_ability_tag": "innate"}},
+                             {"op": "lose_resource", "resource": "mana", "amount": "mana"}]}
+     }},
+    {"key": "block_rebound_bell", "heading": "避风铃", "durability": 5, "settlement_category": "无",
+     "listen": [
+       {"on": "shield.absorbed", "when": {"subject_is_owner": true}, "once_per_owner": true,
+        "do": [{"action": "run_ops", "ops": [{"op": "add_status", "kind": "格挡", "remains": 2,
+           "values": {"block": 3}, "listen": [{"on": "effect.before",
+             "when": {"effect_kind": "damage", "effect_target_is_owner": true},
+             "do": [{"action": "absorb", "field": "block"}]}]}]}]},
+       {"on": "mana.payment_zero", "when": {"subject_is_owner": true}, "once_per_owner": true,
+        "do": [{"action": "run_ops", "ops": [{"op": "add_status", "kind": "格挡", "remains": 2,
+           "values": {"block": 15}, "listen": [{"on": "effect.before",
+             "when": {"effect_kind": "damage", "effect_target_is_owner": true},
+             "do": [{"action": "absorb", "field": "block"}]}]}]}]}
+     ]},
+    {"key": "next_roll_tally", "heading": "逆命筹", "durability": 1, "settlement_category": "无",
+     "active": {"use": {"target": "self", "free_outside_battle": true,
+                        "ops": [{"op": "queue_rerolls", "amount": 1}]}}},
+    {"key": "overheal_to_block", "heading": "忘忧香", "durability": 3, "settlement_category": "无",
+     "listen": [{"on": "heal", "priority": 10, "when": {"subject_representative_is_owner": true},
+                 "do": [{"action": "run_ops", "consume_overheal": true,
+                         "ops": [{"op": "add_status", "kind": "格挡", "remains": 2,
+                                  "values": {"block": {"ref": "event.overheal_remaining"}},
+                                  "listen": [{"on": "effect.before", "when": {"effect_kind": "damage", "effect_target_is_owner": true},
+                                              "do": [{"action": "absorb", "field": "block"}]}]}]}]}]},
+    {"key": "loss_to_mana_vessel", "heading": "承露盏", "durability": 5, "settlement_category": "无",
+      "listen": [{"on": "hp.loss", "every": 10, "batch_crossings": true,
+        "cost": [{"resource": "relic", "amount": 1}],
+        "do": [{"action": "run_ops", "ops": [{"op": "add_resource", "target": "self",
+          "resource": "mana", "amount": {"ref": "event.crossings"}}]}]}]},
+    {"key": "mana_gain_gear", "heading": "倍速齿轮", "durability": 5, "settlement_category": "无",
+      "mana_gain_factor": 2},
+    {"key": "mana_battery", "heading": "储能电池", "durability": 3, "settlement_category": "无",
+     "active": {"use": {"target": "self", "ops": [
+       {"op": "add_resource", "resource": "mana", "amount": 12}]}}},
+    {"key": "backup_heal_pump", "heading": "备用血泵", "durability": 3, "settlement_category": "回血",
+     "active": {"use": {"target": "self", "ops": [
+       {"op": "gain_hp", "amount": 20},
+       {"op": "add_status", "kind": "格挡", "remains": 2, "values": {"block": 30},
+        "when": {"at_most": ["10*hp", "3*blood_limit"]},
+        "listen": [{"on": "effect.before", "when": {"effect_target_is_owner": true, "effect_kind": "damage"},
+                    "do": [{"action": "absorb", "field": "block"}]}]}]}}},
+    {"key": "outgoing_hit_lamp", "heading": "强光探照灯", "durability": 2, "settlement_category": "无",
+     "active": {"use": {"target": "enemy", "ops": [
+       {"op": "add_status", "kind": "蒙蔽", "remains": "inf", "values": {"cancel_outgoing_damage_hits": 2},
+        "payload": {"stack_field": "cancel_outgoing_damage_hits"}}]}}},
+    {"key": "incoming_damage_spike", "heading": "灼罪钉", "durability": 1, "settlement_category": "无",
+     "active": {"use": {"target": "explicit", "ops": [
+       {"op": "add_status", "kind": "加害", "remains": 2, "values": {"bonus": 1},
+        "payload": {"duration_merge": "sum"},
+        "listen": [{"on": "damage.adjust", "when": {"effect_target_is_owner": true, "effect_kind": "damage"},
+                    "do": [{"action": "adjust_damage", "amount": {"ref": "status.values.bonus"}}]}]}]}}},
+    {"key": "airborne_bonus_tool", "heading": "反怪物电击枪", "durability": 3, "settlement_category": "伤害",
+      "active": {"use": {"target": "enemy", "combat_only": true, "allow_airborne_target": true, "ops": [
+        {"op": "lose_hp", "part_total": 25, "times": 5},
+        {"op": "lose_hp", "part_total": 16, "times": 4, "default_parts": true, "opening_target_flag": "airborne"}]}}},
+    {"key": "enemy_effect_cleanser", "heading": "高压水枪", "durability": 2, "settlement_category": "无",
+      "active": {"use": {"target": "enemies", "combat_only": true, "ops": [{"op": "clear_statuses"}]}}},
+    {"key": "mana_discount_needle", "heading": "怒火针", "durability": 1, "settlement_category": "无",
+     "active": {"use": {"target": "explicit", "ops": [
+       {"op": "add_status", "kind": "愤怒", "remains": 2,
+        "payload": {"duration_merge": "first", "halve_mana_cost": true}}]}}}
   ]
 }

@@ -168,8 +168,8 @@ def test_monster_mutation_daowen_has_no_lost_cap(tmp_path, mutation_before):
     assert result["success"], result
     assert m.mutation_count == mutation_before + 50
     assert m.is_alive and m.current_hp > 0
-    from engine.models import mutation_immunity_pool_for
-    expected = min(m.mutation_count // Entity.MUTATION_COLLAPSE_THRESHOLD,
+    from engine.models import MUTATION_IMMUNITY_INTERVAL, mutation_immunity_pool_for
+    expected = min(m.mutation_count // MUTATION_IMMUNITY_INTERVAL,
                    len(mutation_immunity_pool_for(m)))
     assert len(m.mutation_immunities) == expected
     assert len(set(m.mutation_immunities)) == expected, "免疫不重复"
@@ -361,8 +361,7 @@ def test_original_monster_mutation_cost_can_trigger_redemption(tmp_path):
     r = _resolve(e, prep, actor, 1, name="必中")
     assert r["success"], r
     # 【必中X】条文是「支付：异变X」，怪物与轮回者同口径，付 1 层（不是 5 层）。
-    # 45 层会超出救赎的异变上限 49 之外的另一条门禁（≤49 才可救赎），
-    # 所以这里用 49→50 之外的真实路径：先付 1 层到 41 且生命≤20%，仍可救赎。
+    # 先付 1 层到 41；仍低于该怪的实时迷失线且生命≤20%，立即救赎。
     assert m.mutation_count == 41, "【必中X】按条文付异变X，不再有怪物专用5倍"
     assert e.state.pending_redemption["runtime_id"] == m.runtime_id
     assert not m.has_status("必中")
@@ -373,7 +372,7 @@ def test_original_monster_mutation_cost_queues_without_applying_effect(tmp_path)
     m = _monster(mana=14, free_daowen=("必中",))
     m.blood_limit, m.current_hp, m.mutation_count = 100, 20, 40
     _setup(e, m)
-    first = Entity("已待决", "怪物", blood_limit=100, current_hp=20,
+    first = Entity("已待决", "怪物", blood_limit=100, current_hp=20, mana_limit=4,
                      mutation_count=40)
     e.state.enemies.insert(0, first)
     prep = e.execute_action("prepare_monster_phase", {})

@@ -13,6 +13,7 @@
 
 新增/修改致死事件的正确姿势：改 toml → 跑 `python3 sim/gen_rules.py` → 跑本文件。
 """
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -23,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from engine.death_book import CAUSE_DRAFTS  # noqa: E402
-from engine.models import Entity  # noqa: E402
+from engine.models import Entity, MUTATION_IMMUNITY_INTERVAL  # noqa: E402
 from engine.rules_source import lethal_events  # noqa: E402
 
 BOOK = ROOT / "死者之书.md"
@@ -36,11 +37,13 @@ GEN = ROOT / "sim" / "gen_rules.py"
 
 def test_entity_thresholds_come_from_the_toml():
     """引擎三个阈值必须等于 toml 里的值，不再是各自写死的数字。"""
-    assert Entity.MUTATION_COLLAPSE_THRESHOLD == lethal_events.threshold("mishi")
+    lost = lethal_events.by_id("mishi")
+    entity = Entity("测", "轮回者", blood_limit=60, current_hp=60, mana_limit=5)
+    assert entity.mutation_lost_threshold() == math.ceil(20 * lost["threshold_ratio"]) == 40
+    assert MUTATION_IMMUNITY_INTERVAL == lost["mutation_immunity_interval"] == 50
     assert Entity.CANCER_HEAL_MULTIPLIER == lethal_events.threshold_ratio("aibian")
     assert Entity.MEDIOCRITY_ROUNDS == lethal_events.threshold("fanyong")
     # 钉住当前数值，防止有人悄悄改了 toml 却没跑回归
-    assert Entity.MUTATION_COLLAPSE_THRESHOLD == 50
     assert Entity.CANCER_HEAL_MULTIPLIER == 0.8
     assert Entity.MEDIOCRITY_ROUNDS == 5
 
@@ -61,13 +64,13 @@ def test_progress_format_is_taken_from_the_toml():
     entity = Entity(name="测", entity_type="轮回者", blood_limit=60, current_hp=60)
     entity.mutation_count = 10
     # blood_limit>0 时癌变也会出现在进度里，这里只看迷失那一条
-    assert entity.lethal_progress()[0] == "迷失（10/50）"
+    assert entity.lethal_progress()[0] == "迷失（10/20）"
 
     entry = lethal_events.by_id("mishi")
     original = entry["progress_format"]
     try:
         entry["progress_format"] = "{name}[{current}/{limit}]"
-        assert entity.lethal_progress()[0] == "迷失[10/50]", "进度格式串没有真的走 toml"
+        assert entity.lethal_progress()[0] == "迷失[10/20]", "进度格式串没有真的走 toml"
     finally:
         entry["progress_format"] = original
 
@@ -108,7 +111,7 @@ def test_every_lethal_event_has_a_signed_page_in_the_book():
         assert heading in text, f"死者之书缺少规则页：{heading}"
         # 规则页必须带上结构化数值，光有散文等于又回到旧机制
         page = text.split(heading, 1)[1].split("\n### ", 1)[0]
-        label = ("阈值 50" if entry["name"] == "迷失"
+        label = ("阈值 ⌈面板折算值×2.0⌉" if entry["name"] == "迷失"
                  else "阈值 5" if entry["name"] == "凡庸"
                  else "阈值 ⌈[血限]×0.8⌉")
         assert label in page, f"{entry['name']} 页缺少结构化阈值：{page[:120]}"

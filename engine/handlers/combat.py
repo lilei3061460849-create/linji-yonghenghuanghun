@@ -1073,9 +1073,12 @@ class CombatHandlersMixin:
             entity._fake_panel_blood = 0
             entity._fake_panel_mana = 0
             if _fake_pb > 0:
-                entity.blood_limit = max(0, int(entity.blood_limit) - _fake_pb)
+                entity.set_limit_before_threshold_check("blood_limit", max(0, int(entity.blood_limit) - _fake_pb))
             if _fake_pm > 0:
-                entity.mana_limit = max(0, int(entity.mana_limit) - _fake_pm)
+                entity.set_limit_before_threshold_check("mana_limit", max(0, int(entity.mana_limit) - _fake_pm))
+            if _fake_pb or _fake_pm:
+                self.combat.on_threshold_input_changed(entity, "血限" if _fake_pb else "法限",
+                                                       recheck_redemption=False)
             if (_fake_pb > 0 and entity.is_alive and entity.current_hp <= 0
                     and not getattr(entity, "is_dormant", False)):
                 self.combat._check_hp_zero_death(entity, bypass_hp_floor=True)
@@ -1087,8 +1090,12 @@ class CombatHandlersMixin:
             entity._cancer_next_doublings = 0
             entity._shield_turns_left = None
             self.combat.release_battle_ice(entity)
+            expired_morphs = [s for s in entity.status_effects if s.name == "变形"]
             entity.status_effects = [s for s in entity.status_effects
                                      if s.name in persistent_names]
+            if expired_morphs and entity.is_alive:
+                entity.restore_race_after_bianxing(expired_morphs)
+                self.combat.on_threshold_input_changed(entity, "种族")
             # 当前法力的复原放在作用域回滚之后，避免先按临时上限补满、
             # 再回滚上限时只被下压、不随恢复后的上限补回。
             entity.is_flying = False
@@ -1138,6 +1145,7 @@ class CombatHandlersMixin:
             # 【增殖】无限血限持有者豁免血限压顶（生命可超血限）。
             if not self.state.hp_overflow_exempt(self.state.player):
                 self.state.player.current_hp = min(self.state.player.current_hp, self.state.player.blood_limit)
+            self.combat.on_threshold_input_changed(self.state.player, "血限", recheck_redemption=False)
             self._artifact_base_blood_limit = 0
 
         # 初拥【真理】已采用 DaoWenInstance.cooldown_remaining，随下方通用道纹冷却递减；
@@ -1157,6 +1165,8 @@ class CombatHandlersMixin:
                 self.state.employees.remove(emp)
                 self._blacklist_departure("死亡离队")
 
+        # 战终法术仍可能发动【交易】；不能把这一窗口得到的本场物件留到局外。
+        cleared_battle_relics.extend(self._clear_battle_only_relics())
         # 造物消失
         self.state.temp_friends.clear()
 

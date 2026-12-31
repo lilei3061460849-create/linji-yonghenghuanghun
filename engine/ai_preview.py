@@ -188,6 +188,7 @@ class ActionPreview:
                 eng, check_record_contents=len(real_state.combat_events) <= 200)
         else:
             guard_before = None
+        chooser = combat._settlement_chooser
         eng.state = snap_state
         combat.state = snap_state
         eng.dice = snap_dice
@@ -195,6 +196,8 @@ class ActionPreview:
         eng._restore_combat_runtime(spell_runtime)
         results: list = []
         try:
+            # 预演不是一次真实触发，不向人或 NPC 发请求；以不发动可选反应作预估。
+            combat.set_settlement_chooser(None)
             try:
                 for action_type, params in steps:
                     p = params(results[-1]) if callable(params) else (params or {})
@@ -209,6 +212,7 @@ class ActionPreview:
             return {"result": results[-1] if results else None, "diff": diff,
                     "results": results}
         finally:
+            combat.set_settlement_chooser(chooser)
             eng.state = real_state
             combat.state = real_state
             eng.dice = real_dice
@@ -237,6 +241,9 @@ class ActionPreview:
                 "shield_before": pb.shield, "shield_after": pa.shield,
                 "mutation_delta": getattr(pa, "mutation_count", 0) - getattr(pb, "mutation_count", 0),
                 "mutation_after": getattr(pa, "mutation_count", 0),
+                "mutation_threshold_after": pa.mutation_lost_threshold(),
+                "mutation_sensitive_after": pa.can_trigger_mutation_lost(),
+                "effective_mana_limit_after": pa.effective_mana_limit(),
                 # 本手新增累计恢复量：引擎按 total_healed 原值累计（过量回复不缩水，
                 # 见 combat.py 癌变阈值口径）。净血量差看不出满血时的过量回复，
                 # 故单独给一项——AI 才可能在撞上【癌变】线之前看见它。
@@ -319,7 +326,7 @@ class ActionPreview:
         等级：LETHAL > CRITICAL > HIGH > MEDIUM > LOW > SAFE
 
         LETHAL  — 动作直接导致轮回者命零（最高优先级禁止，等同于 would_kill_player）
-        CRITICAL — 动作将玩家推入明确的危险阈值（异变 45+、HP ≤ 10%、必死链条触发）
+        CRITICAL — 动作将玩家推入明确的危险阈值（异变距实时迷失线不超过 5、HP ≤ 10%、必死链条触发）
         HIGH    — 动作导致显著资源损失或状态恶化（法力归零、异变 +20+、格挡清零且受致命伤）
         MEDIUM  — 可管理的风险（小资源损失、可控负面状态）
         LOW     — 轻微风险
@@ -340,13 +347,16 @@ class ActionPreview:
         if diff.get("player_dead"):
             return "LETHAL", ["完整效果链导致轮回者命零"]
 
-        # CRITICAL：异变达危险阈值（≥45 时动作可能触发迷失）
+        # 面板或种族也可能在本手改变，按预演结算后的阈值判定。
+        p_diff = diff.get("player", {})
         mut = getattr(p, "mutation_count", 0)
-        mut_delta = diff.get("player", {}).get("mutation_delta", 0)
-        mutation_sensitive = getattr(p, "can_trigger_mutation_lost", lambda: True)()
-        if mutation_sensitive and mut + mut_delta >= _MUT_THRESHOLD - 5:   # 离阈值5以内
+        mut_delta = p_diff.get("mutation_delta", 0)
+        before_line = p.mutation_lost_threshold()
+        after_line = p_diff.get("mutation_threshold_after", before_line)
+        mutation_sensitive = p_diff.get("mutation_sensitive_after", p.can_trigger_mutation_lost())
+        if mutation_sensitive and mut + mut_delta >= after_line - 5:
             reasons.append("异变即将达到迷失阈值（迷失（%d/%d）→ 动作后（%d/%d））"
-                           % (mut, _MUT_THRESHOLD, mut + mut_delta, _MUT_THRESHOLD))
+                           % (mut, before_line, mut + mut_delta, after_line))
             return "CRITICAL", reasons
 
         # CRITICAL：HP 已极低且动作会进一步降低（不含治疗方向）
@@ -360,7 +370,7 @@ class ActionPreview:
         # HIGH：异变显著增加（+10 以上，无论当前等级）
         if mutation_sensitive and mut_delta >= 10:
             reasons.append("异变增加 %d（迷失（%d/%d）→ 动作后（%d/%d））"
-                           % (mut_delta, mut, _MUT_THRESHOLD, mut + mut_delta, _MUT_THRESHOLD))
+                           % (mut_delta, mut, before_line, mut + mut_delta, after_line))
 
         # HIGH：法力归零
         mana_after = diff.get("player", {}).get("mana_after", 0)
@@ -392,11 +402,3 @@ class ActionPreview:
             return "MEDIUM", reasons
 
         return "LOW", reasons
-
-# 异变迷失阈值（与 Entity 一致，保持单一事实源）
-try:
-    from engine.models import Entity
-    _MUT_THRESHOLD = Entity.MUTATION_COLLAPSE_THRESHOLD
-except Exception:
-    _MUT_THRESHOLD = 50
-

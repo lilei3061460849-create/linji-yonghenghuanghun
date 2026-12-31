@@ -1229,6 +1229,12 @@ async function startDuel(){
     });
     const data = await res.json();
     if (!data.success){ toast("开战失败：" + (data.error || "未知错误")); finish(); return; }
+    if (data.settlement_choice){
+      // A sealed opponent can have a battle-start spell. The battle page gets
+      // the same still-pending choice from /api/snapshot before it auto-starts.
+      location.href = "/?autostart=1";
+      return;
+    }
     /* 开战后直接进战斗界面，不再让用户手动点「进入战斗界面」，
        战斗界面读到 ?autostart=1 会自己「开始本回合」。 */
     toast("开战成功，正在进入战斗界面…");

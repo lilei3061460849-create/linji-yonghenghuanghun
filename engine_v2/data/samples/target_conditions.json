@@ -1,0 +1,18 @@
+{
+  "entry": {
+    "key": "trial_lower_hp",
+    "name": "试验·低生命目标",
+    "text": "只选生命低于自身的敌方；支付生命5X，使每个选中目标失去3点生命。",
+    "timing": "active",
+    "settlement_category": "直接失血",
+    "cost": [{"resource": "hp", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+    "target": {
+      "mode": "explicit", "count": "X",
+      "conditions": [
+        {"kind": "relation", "value": "enemy"},
+        {"kind": "number", "field": "hp", "op": "<", "value": "actor"}
+      ]
+    },
+    "ops": [{"op": "lose_hp_direct", "amount": 3}]
+  }
+}

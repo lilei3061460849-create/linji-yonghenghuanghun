@@ -1,0 +1,421 @@
+{
+  "version": 1,
+  "note": "从旧运行时迁入的声明式能力。规则名称核对《全道纹索引》；回归按名称走正式注册与发动。",
+  "entries": [
+    {
+      "key": "pool_fake_gain", "heading": "假钞", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 0},
+      "ops": [{"op": "add_resource", "target": "self", "resource": "fake_points", "amount": "2*X"}]
+    },
+    {
+      "key": "pool_forget_gain", "heading": "点金", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "forget", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 0},
+      "ops": [{"op": "add_resource", "target": "self", "resource": "points", "amount": "80*X"}]
+    },
+    {
+      "key": "pool_points_burn", "heading": "烁金", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "lose_resource", "resource": "points", "amount": "10*X"}]
+    },
+    {
+      "key": "gain_mana_via_action", "heading": "聚能", "settlement_category": "无", "timing": "active", "tags": ["innate"],
+      "cost": [{"resource": "action", "expr": "2*X"}],
+      "target": {"mode": "explicit", "count": 0},
+      "ops": [{"op": "add_resource", "target": "self", "resource": "mana", "amount": "panel_points*X/5"}]
+    },
+    {
+      "key": "gain_mana_via_life", "heading": "燃命", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "hp", "expr": "4*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 0},
+      "ops": [{"op": "add_resource", "target": "self", "resource": "mana", "amount": "X"}]
+    },
+    {
+      "key": "gain_mana_via_points", "heading": "折年", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "points", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 0},
+      "ops": [{"op": "add_resource", "target": "self", "resource": "mana", "amount": "6*X"}]
+    },
+    {
+      "key": "block_pool", "heading": "铸盾", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "格挡", "remains": 2, "values": {"block": "X*X"},
+               "listen": [{"on": "effect.before", "when": {"effect_kind": "damage", "effect_target_is_owner": true},
+                           "do": [{"action": "absorb", "field": "block"}]}]}]
+    },
+    {
+      "key": "block_hits", "heading": "化力", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "化力", "remains": "inf", "values": {"layers": "X"},
+               "payload": {"stack_field": "layers"},
+               "listen": [{"on": "effect.before", "when": {"effect_kind": "damage", "effect_target_is_owner": true},
+                           "do": [{"action": "absorb_hit", "field": "layers", "remove_empty": true}]}]}]
+    },
+    {
+      "key": "piercing_strike", "heading": "断脉", "settlement_category": "伤害", "timing": "active",
+      "cost": [{"resource": "points", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "lose_hp", "amount": "6*X", "effect_payload": {"pierce": true}}]
+    },
+    {
+      "key": "paid_direct_loss", "heading": "买命", "settlement_category": "直接失血", "timing": "active",
+      "cost": [{"resource": "points", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "lose_hp_direct", "amount": "X"}]
+    },
+    {
+      "key": "others_direct_loss", "heading": "冲击", "settlement_category": "直接失血", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "lose_hp_direct", "target": "all_except_selected", "amount": "5*X"}]
+    },
+    {
+      "key": "repeated_strikes", "heading": "连击", "settlement_category": "伤害", "timing": "active",
+      "cost": [{"resource": "hp", "expr": "2*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "lose_hp", "amount": 1, "times": "X"}]
+    },
+    {
+      "key": "paid_self_heal", "heading": "自愈", "settlement_category": "回血", "timing": "active",
+      "cost": [{"resource": "points", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 0},
+      "ops": [{"op": "gain_hp", "target": "self", "amount": "36*X"}]
+    },
+    {
+      "key": "repair_held_items", "heading": "淬火", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "2*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_durability", "relics": "held", "amount": "X"}]
+    },
+    {
+      "key": "wear_held_items", "heading": "炽热", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "3*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_durability", "relics": "held", "amount": "-X"}]
+    },
+    {
+      "key": "destroy_worn_items", "heading": "熔化", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "destroy_relics", "at_most": "X"}]
+    },
+    {
+      "key": "roll_item_capacity", "heading": "重铸", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "3*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "reset_relic_durability", "min": "X", "max": "2*X"}]
+    },
+    {
+      "key": "block_manual_items", "heading": "锈蚀", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "锈蚀", "remains": "X",
+               "payload": {"block_relic_active": true, "operator_uid": "@actor"}}]
+    },
+    {
+      "key": "allow_hp_overflow", "heading": "增殖", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "action", "expr": 1}], "cooldown": "X",
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "无限血限", "remains": "X", "payload": {"exempt_cap": "hp"}}]
+    },
+    {
+      "key": "allow_mana_overflow", "heading": "涌潮", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "points", "expr": "2*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "无限法限", "remains": "X", "payload": {"exempt_cap": "mana"}}]
+    },
+    {
+      "key": "block_healing", "heading": "坏死", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "坏死", "remains": "X", "payload": {"block_heal": true}}]
+    },
+    {
+      "key": "set_life_floor", "heading": "不死", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "action", "expr": 1}], "cooldown": "X",
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "不死", "remains": "X", "values": {"hp_floor": 1}}]
+    },
+    {
+      "key": "block_innate_cast", "heading": "束缚", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "action", "expr": 1}], "cooldown": "2*X",
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "束缚", "remains": "X", "payload": {"blocked_ability_tag": "innate"}}]
+    },
+    {
+      "key": "block_off_turn_cast", "heading": "必中", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mutation", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "必中", "remains": "X", "payload": {"block_off_turn_ability": true}}]
+    },
+    {
+      "key": "require_airborne_selections", "heading": "飞行", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "action", "expr": 1}], "cooldown": "X",
+      "target": {"mode": "explicit", "count": 0},
+      "ops": [{"op": "add_status", "target": "self", "kind": "飞行", "remains": "X", "payload": {"airborne": true}}]
+    },
+    {
+      "key": "others_only_select_self", "heading": "压迫", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "10*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "压迫", "remains": "X", "payload": {"others_select_self": true}}]
+    },
+    {
+      "key": "raise_outgoing_damage", "heading": "强化", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "hp", "expr": "2*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "强化", "remains": "inf", "values": {"outgoing_damage_delta": "2*X"}}]
+    },
+    {
+      "key": "reduce_outgoing_damage", "heading": "弱化", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "2*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "弱化", "remains": "inf", "values": {"outgoing_damage_delta": "-X"}}]
+    },
+    {
+      "key": "panel_outgoing_damage", "heading": "全力", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mutation", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "全力", "remains": "X", "payload": {"damage_equal_panel": "mana_limit"}}]
+    },
+    {
+      "key": "convert_hits_to_healing", "heading": "永生", "settlement_category": "回血", "timing": "active",
+      "cost": [{"resource": "action", "expr": 1}], "cooldown": "X",
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "永生", "remains": "X", "payload": {"convert_damage_to_heal": true}}]
+    },
+    {
+      "key": "duplicate_next_life_loss", "heading": "脆弱", "settlement_category": "直接失血", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "2*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "脆弱", "remains": "inf", "values": {"loss_repeat_once": "X"}}]
+    },
+    {
+      "key": "extra_action_cost", "heading": "迟滞", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "action", "expr": 1}], "cooldown": "X",
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "迟滞", "remains": "X", "values": {"action_surcharge": 1}}]
+    },
+    {
+      "key": "block_previously_used_abilities", "heading": "唯一", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "唯一", "remains": "X", "payload": {"block_used_abilities": true}}]
+    },
+    {
+      "key": "visible_scene_numbers", "heading": "看破", "settlement_category": "无", "timing": "active", "tags": ["innate"],
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "看破", "remains": "X", "payload": {"reveal_number_panel": true}}]
+    },
+    {
+      "key": "extend_chosen_status", "heading": "回响", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "extend_status", "choose_status": true, "amount": "X"}]
+    },
+    {
+      "key": "remove_chosen_statuses", "heading": "遗忘", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "20*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "remove_statuses"}]
+    },
+    {
+      "key": "add_payment_echo", "heading": "血契", "settlement_category": "代价", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "target": "self", "kind": "血契", "remains": "X",
+               "payload": {"linked_payer": "@selected"}, "values": {"multiple": "X"},
+               "listen": [{"on": "cost.after", "when": {"nominal_payer_is_owner": true},
+                           "do": [{"action": "blood_pact", "multiple": {"ref": "status.values.multiple"}}]}]}]
+    },
+    {
+      "key": "forbid_payment_resource", "heading": "怜悯", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "怜悯", "remains": "X", "default_payment": "mana",
+               "payment_options": ["hp", "mana", "blood_limit", "mana_limit", "points", "fake_points",
+                                   "depletion", "forget", "mutation", "cooldown"]}]
+    },
+    {
+      "key": "chosen_target_immunity", "heading": "庇护", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "庇护", "remains": "inf",
+               "values": {"selected_effect_charges": "X"}, "payload": {"stack_field": "selected_effect_charges"}}]
+    },
+    {
+      "key": "damage_copies_window", "heading": "破碎", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "破碎", "remains": 1, "values": {"copy_received_damage": "X"}}]
+    },
+    {
+      "key": "amplify_next_heal_threshold", "heading": "扭曲", "settlement_category": "回血", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "3*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "扭曲", "remains": "inf", "values": {"next_heal_doublings": "X"}}]
+    },
+    {
+      "key": "heal_with_double_threshold_count", "heading": "疯长", "settlement_category": "回血", "timing": "active",
+      "cost": [{"resource": "points", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "gain_hp", "amount": "4*X", "effect_payload": {"threshold_factor": 2}}]
+    },
+    {
+      "key": "execute_except_selected", "heading": "凋零", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "10*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "execute_at_hp_threshold", "target": "all_except_selected", "include_source_group": "spread", "at_most": "X"}]
+    },
+    {
+      "key": "snapshot_blood_limit", "heading": "饥饿", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "2*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1}, "duration": "X",
+      "ops": [{"op": "add_status", "kind": "饥饿", "remains": "X", "values": {"prior_limit": "blood_limit"},
+               "payload": {"enforce_cap": "hp", "duration_merge": "latest", "finish_at_battle_end": true},
+               "on_expire": [{"op": "align_vitals", "blood_limit": {"ref": "status.values.prior_limit"}}]},
+              {"op": "align_vitals", "blood_limit": "hp"}]
+    },
+    {
+      "key": "swap_missing_life", "heading": "逆血", "settlement_category": "直接失血", "timing": "active",
+      "cost": [{"resource": "points", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1}, "duration": "X",
+      "ops": [{"op": "add_status", "kind": "逆血", "remains": "X", "values": {"prior_hp": "hp"},
+               "payload": {"duration_merge": "first", "finish_at_battle_end": true},
+               "on_expire": [{"op": "shift_hp_to", "to": {"ref": "status.values.prior_hp"}, "minimum": 1}]},
+              {"op": "shift_hp_to", "to": "blood_limit-hp", "minimum": 1}]
+    },
+    {
+      "key": "mirror_vitals", "heading": "初拥", "settlement_category": "直接失血", "timing": "active",
+      "cost": [{"resource": "hp", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1}, "duration": "X",
+      "ops": [{"op": "add_status", "kind": "初拥", "remains": "X", "exclude_source": true,
+               "payload": {"duration_merge": "latest", "source_uid": "@actor"},
+               "listen": [
+                 {"on": "turn.end", "when": {"subject_is_owner": true},
+                  "do": [{"action": "run_ops", "ops": [{"op": "align_vitals", "target": "self", "from": "status_source"}]}]},
+                 {"on": "round.end", "when": {"subject_is_owner": true, "local_cycle": true},
+                  "do": [{"action": "run_ops", "ops": [{"op": "align_vitals", "target": "self", "from": "status_source"}]}]}]},
+              {"op": "align_vitals", "from": "owner"}]
+    },
+    {
+      "key": "reduce_cost_layers", "heading": "净化", "settlement_category": "代价", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "20*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "reshape_cost_layers", "mode": "reduce"}]
+    },
+    {
+      "key": "convert_cost_layers", "heading": "病变", "settlement_category": "代价", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "reshape_cost_layers", "mode": "convert"}]
+    },
+    {
+      "key": "collect_payment", "heading": "索取", "settlement_category": "代价", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "transfer_payment", "amount": "X", "default_payment": "mana"}]
+    },
+    {
+      "key": "displace_for_rounds", "heading": "穿梭", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mutation", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "suspend_presence", "amount": "X"}]
+    },
+    {
+      "key": "withdrawal_progress", "heading": "传送", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}], "tags": ["innate"],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "advance_withdrawal", "amount": "X"}]
+    },
+    {
+      "key": "retain_original_cards", "heading": "出土", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "hp", "expr": "10*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 0},
+      "ops": [{"op": "add_status", "kind": "保留原道纹", "target": "self", "remains": "inf",
+               "values": {"layers": "X"}, "payload": {"retain_transferred_ability": true}}]
+    },
+    {
+      "key": "archive_ability_replacement", "heading": "感染", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mutation", "expr": "2*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "edit_held_abilities", "mode": "archive_replace"}]
+    },
+    {
+      "key": "borrow_unknown_cards", "heading": "原初", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mutation", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "edit_held_abilities", "mode": "borrow"}]
+    },
+    {
+      "key": "extra_personal_rounds", "heading": "大梦", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "advance_character_cycle", "amount": "X"}]
+    },
+    {
+      "key": "interrupt_personal_rounds", "heading": "沉溺", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "10*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "回合阻断", "remains": "inf", "values": {"skip_cycles": "X"}}]
+    },
+    {
+      "key": "ask_for_verdicts", "heading": "真理", "settlement_category": "无", "timing": "active", "channel": "ruling",
+      "target": {"mode": "explicit", "count": 1}, "cooldown": 2,
+      "declarations": [{"key": "statement", "count": "X", "on": "sheet.open", "judge": "sheet.open",
+                        "on_false": "kill_targets"}]
+    },
+    {
+      "key": "queue_selection_rights", "heading": "操纵", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "points", "expr": "2*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "delegate_selection", "scope": "selection", "amount": "X"}]
+    },
+    {
+      "key": "delegate_activation_target", "heading": "篡改", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "hp", "expr": "3*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "delegate_selection", "scope": "activation", "amount": "X"}]
+    },
+    {
+      "key": "call_cooling_abilities", "heading": "催化", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "action", "expr": 1}], "cooldown": "2*X",
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "invoke_ability", "mode": "cooling", "share_group": "spread"}]
+    },
+    {
+      "key": "play_recorded_ability", "heading": "重演", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "10*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "invoke_ability", "mode": "history"}]
+    },
+    {
+      "key": "discover_after_forgetting", "heading": "典当", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "forget", "expr": "2*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 0},
+      "ops": [{"op": "offer_discovery", "domain": "ability", "target": "self", "count": "X"}]
+    },
+    {
+      "key": "amplify_active_relic_hp", "heading": "百炼", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "百炼", "remains": "X",
+               "payload": {"operator_uid": "@actor"}, "values": {"relic_hp_factor": 2}}]
+    },
+    {
+      "key": "convert_neighbor_terrain", "heading": "唤潮", "settlement_category": "无", "timing": "active", "channel": "map",
+      "cost": [{"resource": "depletion", "expr": "X"}], "target": {"mode": "explicit", "count": 0},
+      "map_action": {"operation": "convert_adjacent_terrain", "max_x": 8, "terrain": "water_current"}
+    },
+    {
+      "key": "create_map_lookalikes", "heading": "蜃景", "settlement_category": "无", "timing": "active", "channel": "map",
+      "cost": [{"resource": "depletion", "expr": "X"}], "target": {"mode": "explicit", "count": 0},
+      "map_action": {"operation": "spawn_lookalikes", "max_x": 8}
+    }
+  ]
+}

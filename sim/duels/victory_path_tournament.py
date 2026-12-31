@@ -242,10 +242,12 @@ class RedeemAI(TacticalAI):
         if not self.player or "净化" not in self.player.dao_wen:
             return None
         for enemy in self.alive_enemies():
-            if (enemy.entity_type != "怪物" or enemy.mutation_count <= 49
+            if (enemy.entity_type != "怪物"
                     or enemy.current_hp > self.engine.combat.redemption_hp_threshold(enemy)):
                 continue
-            x = enemy.mutation_count - 49
+            x = enemy.mutation_count - enemy.mutation_lost_threshold() + 1
+            if x <= 0:
+                continue
             if self.mana() < 20 * x:
                 continue
             params = self._params("净化", x, enemy.name)

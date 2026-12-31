@@ -111,7 +111,7 @@ def test_second_gaizao_absorbs_existing_merged_effects(tmp_path):
 
 
 def test_wanjunyin_still_triggers_after_being_merged(tmp_path):
-    """被动效果不因改造失效：万钧印并进另一件后，被攻击仍能改道攻击者自己。
+    """万钧印并进另一件遗物后，持有者仍可在伤害结算中选择改道。
 
     万钧印本身不能手动使用，但它作为来源随条目携带；触发时扣的是合成后的共用耐久池。
     """
@@ -130,6 +130,9 @@ def test_wanjunyin_still_triggers_after_being_merged(tmp_path):
                    )
     engine.state.enemies = [enemy]
     before = enemy.current_hp
+    engine.set_settlement_chooser(
+        lambda request: "use" if request.key == "damage_redirect" and request.holder_id == player.runtime_id else None
+    )
 
     deal_damage(engine.combat, enemy, player, 10)
     assert enemy.current_hp == before - 10, "改道：这一击打回攻击者自己"
@@ -199,7 +202,7 @@ def test_gaizao_shard_ladder_matches_item_count(tmp_path):
 
 
 def test_wanjunyin_redirect_fires_in_damage_pipeline(tmp_path):
-    """第2批§3：万钧印在伤害入口自动触发，把这一击打回造成伤害者。"""
+    """持有者在伤害结算时选择发动，把这一击改落到伤害来源。"""
     engine = _engine(tmp_path)
     engine.state.phase = "in_combat"
     player = engine.state.player
@@ -207,6 +210,9 @@ def test_wanjunyin_redirect_fires_in_damage_pipeline(tmp_path):
                    )
     engine.state.enemies = [enemy]
     engine.state.consumables = [_tool("万钧印")]
+    engine.set_settlement_chooser(
+        lambda request: "use" if request.key == "damage_redirect" and request.holder_id == player.runtime_id else None
+    )
     step = deal_damage(engine.combat, enemy, player, 10)
     assert step["wanjunyin"]["converted_to"] == enemy.name
     assert enemy.current_hp == 90, "改道：这一击打回攻击者自己"

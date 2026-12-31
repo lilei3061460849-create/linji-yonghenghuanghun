@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import asdict, dataclass, field
 import random
-from typing import Any
+from typing import Any, Callable
 
 
 Coord = tuple[int, int]
@@ -187,7 +187,11 @@ class WorldMap:
         if not self.in_bounds(pos) or self.terrain_at(pos) in {"wall", "building", "void"}:
             return False
         if self.terrain_at(pos) == "water_current":
-            return actor is not None and actor.species == "鲛族"
+            if actor is None:
+                return False
+            if actor.terrain_permissions is not None:
+                return "water_current" in actor.terrain_permissions
+            return actor.species == "鲛族"  # 旧存档的地图投影
         return True
 
     def neighbors(self, pos: Coord, actor: "WorldActorState | None" = None) -> list[Coord]:
@@ -301,6 +305,7 @@ class WorldActorState:
     memory: list[dict[str, Any]] = field(default_factory=list)
     species: str = ""  # 地形通行种族标记；鲛族可进入【水流】格
     is_illusion: bool = False  # 地图伪装目标；对观察者呈现为普通角色
+    terrain_permissions: frozenset[str] | None = None  # v2 遗物通行权限的投影
 
     @property
     def position(self) -> Coord:
@@ -310,6 +315,10 @@ class WorldActorState:
         data = asdict(self)
         data["known_cells"] = sorted(self.known_cells)
         data["visited_cells"] = sorted(self.visited_cells)
+        if self.terrain_permissions is None:
+            data.pop("terrain_permissions")  # 旧地图存档保持原形状
+        else:
+            data["terrain_permissions"] = sorted(self.terrain_permissions)
         return data
 
     @classmethod
@@ -322,6 +331,9 @@ class WorldActorState:
         values["guard_position"] = tuple(guard_position) if guard_position is not None else None
         last_position = values.get("last_position")
         values["last_position"] = tuple(last_position) if last_position is not None else None
+        permissions = values.get("terrain_permissions")
+        if permissions is not None:
+            values["terrain_permissions"] = frozenset(permissions)
         values.setdefault("species", "")
         values.setdefault("is_illusion", False)
         values.setdefault("behavior", "explore")
@@ -393,6 +405,56 @@ class WorldState:
                                       reason="touched_by_character")
         self.record("actor_spawned", actor.actor_id, name=actor.name, kind=actor.kind,
                     position=list(actor.position))
+
+    def terrain_conversion_cells(self, origin: Coord, cells: Any, count: int, terrain: str) -> list[Coord]:
+        """Preflight only: exactly count distinct usable cells from the surrounding eight."""
+        if not isinstance(cells, list) or len(cells) != count:
+            raise ValueError(f"必须提交恰好{count}个terrain_cells坐标")
+        parsed: list[Coord] = []
+        for cell in cells:
+            if isinstance(cell, dict):
+                x, y = cell.get("x"), cell.get("y")
+            elif isinstance(cell, (tuple, list)) and len(cell) == 2:
+                x, y = cell
+            else:
+                raise ValueError("terrain_cells每项必须是{x,y}或[x,y]")
+            if type(x) is not int or type(y) is not int:
+                raise ValueError("地形坐标必须为整数")
+            pos = (x, y)
+            if pos in parsed:
+                raise ValueError("terrain_cells不能包含重复坐标")
+            if pos == origin or max(abs(x - origin[0]), abs(y - origin[1])) > 1:
+                raise ValueError("只能选择自身周围八格")
+            if self.map.terrain_at(pos) in {"wall", "building", "void", "water_current", terrain}:
+                raise ValueError(f"坐标{pos}不是可用地图格")
+            if self.map.location_at(pos) is not None:
+                raise ValueError(f"坐标{pos}已有特殊地点，不能改造地形")
+            parsed.append(pos)
+        return parsed
+
+    def convert_terrain(self, cells: list[Coord], terrain: str) -> None:
+        """Apply a preflighted conversion without advancing the world clock."""
+        for cell in cells:
+            self.map.terrain[self.map.key(cell)] = terrain
+        self.map.version += 1
+
+    def add_lookalikes(self, owner: WorldActorState, count: int, *,
+                       new_id: Callable[[], str] | None = None) -> list[WorldActorState]:
+        created = []
+        for index in range(count):
+            actor_id = new_id() if new_id is not None else f"illusion-{self.next_event_id}"
+            while actor_id in self.actors:
+                actor_id += "-"
+            illusion = WorldActorState(
+                actor_id, owner.name, owner.kind, *owner.position, faction=owner.faction,
+                owner_actor_id=owner.actor_id, vision_range=owner.vision_range, species=owner.species,
+                terrain_permissions=owner.terrain_permissions, is_illusion=True,
+                memory=[{"kind": "mirage_route", "direction_index": index}],
+            )
+            self.add_actor(illusion)
+            created.append(illusion)
+        self.map.version += 1
+        return created
 
     def visible_cells(self, actor_id: str) -> list[Coord]:
         actor = self._living_actor(actor_id)
@@ -1055,6 +1117,11 @@ class WorldState:
         if dispelled:
             self.map.version += 1
         return dispelled
+
+    def clear_dead_owners_illusions(self) -> None:
+        for actor in self.actors.values():
+            if not actor.alive and not actor.is_illusion:
+                self._clear_illusions_for_owner(actor.actor_id, reason="caster_died")
 
     def _clear_illusions_for_owner(self, owner_actor_id: str, *, reason: str) -> list[str]:
         """施术者死亡时清除其全部地图蜃景。"""

@@ -288,16 +288,20 @@ def generate_monster(monster_def: dict, *, points: int, region: str, dice,
     """统一怪物生成入口（任务单一 3.6）。
 
     * `apply_panel=True`（开放地图生成、悬赏额外怪、非地图开战）：
-      面板按点数公式分配，道纹/偏爱/随机遗物按点数抽取。
+      面板按点数公式分配，道纹/偏爱/随机遗物按点数抽取；正血限和正法限共至少 3 点。
     * `apply_panel=False`（事件登记的强制出场怪，如"追求者"）：
       面板以事件给定的血限/法限为准，只按同一公式补道纹/偏爱/遗物
       （数量按该面板自己的点数成本 ⌈血限÷6⌉＋法限×2 推导）。
 
     已生成并存进地图/存档的怪读回时不重掷。
     """
-    from .monster_points import allocate_panel
+    from .monster_points import allocate_panel, panel_cost, scale_panel_points
+    from .models import grant_mutation_immunities
+    from .rules_source import lethal_events
     definition = dict(monster_def)
     if apply_panel:
+        if points < 3:
+            raise ValueError("公式生成要求至少3点，才能同时分配正血限和正法限")
         # 面板先掷后建：血限/法限作为构造入参传入，[战始]血限快照
         # （Entity.__post_init__ 的 battle_start_blood_limit）随之同口径。
         blood, mana = allocate_panel(
@@ -305,7 +309,12 @@ def generate_monster(monster_def: dict, *, points: int, region: str, dice,
             _roll_key(f"monster_panel_{monster_def.get('name', '')}_", roll_key, "panel"))
         definition["blood_limit"] = blood
         definition["mana_limit"] = mana
+    # 出生异变取生成面板，不追溯任何遗物调整，也不会在回场/读档/变形时重算。
+    birth_points = points if apply_panel else panel_cost(
+        int(definition.get("blood_limit", 0)), int(definition.get("mana_limit", 0)))
     entity = make_monster_entity(definition)
+    entity.add_mutation(scale_panel_points(birth_points, lethal_events.by_id("mishi")["monster_birth_ratio"]))
+    grant_mutation_immunities(entity, dice.world_roll, roll_key=roll_key)
     apply_monster_daowen(entity, points, region, dice, roll_key)
     assign_monster_preferences(entity, points, dice, roll_key)
     return entity

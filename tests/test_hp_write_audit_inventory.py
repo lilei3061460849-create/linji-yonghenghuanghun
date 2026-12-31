@@ -30,8 +30,9 @@ APPROVED_PRIMITIVE_SITES = Counter({
      "entity.current_hp = max(0, int(entity.current_hp) + applied)"): 2,
     ("engine/combat_parts/damage_death.py", "DamageDeathMixin._apply_blood_limit_change", "assign",
      "entity.current_hp = min(entity.current_hp, entity.effective_blood_limit())"): 1,
+    # 直接失血：先乘失血倍率，再经最终封顶，原语仍只写一次。
     ("engine/combat_parts/damage_death.py", "DamageDeathMixin._raw_hp_loss", "assign",
-     "entity.current_hp = max(0, entity.current_hp - max(0, amount) * self.state.life_loss_multiplier(entity))"): 1,
+     "entity.current_hp = max(0, entity.current_hp - apply_final_life_loss_cap(scaled, entity, '直接失血'))"): 1,
     ("engine/combat_parts/cost_payment.py", "CostPaymentMixin._apply_numeric_cost_part", "assign",
      "payer.current_hp = min(payer.current_hp, payer.effective_blood_limit())"): 1,
     # 第三批§2：血限代价支付显式等额下压当前生命（抑制中央同步后由本原语唯一写入）

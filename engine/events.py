@@ -38,10 +38,10 @@ TWISTED_TOOL_LIBRARY = {
     "强光探照灯": (2, "使一个[目标]陷入【蒙蔽2】"),
     "高压水枪": (2, "清除全场所有敌方[目标]身上的所有“持续X”效果（持续∞计入）"),
     "储能电池": (3, "立即获得12点法力。"),
-    "急救箱": (2, "使自身获得[回复25]，并清除自身身上一种“持续X”的负面减益。"),
+    "急救箱": (2, "使自身获得[回复25]，并选择清除自身身上一种“持续X”的状态。"),
     "干扰仪": (2, "使全场所有敌方[目标]本回合无法发动自身道纹"),
     "高爆手雷": (2, "对一个[目标]以阴阳4造成伤害，并使其本回合出手次数-1"),
-    "万钧印": (3, "别人要对你造成伤害时，可把该次全部伤害改落在造成伤害者自己身上；每触发一次消耗1点耐久。"),
+    "万钧印": (3, "别人要对你造成伤害时，可把该次全部伤害改落在造成伤害者自己身上；选择改道时消耗1点耐久，拒绝不消耗。"),
 }
 
 EVENT_CONSUMABLES = {
@@ -538,21 +538,14 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
         if text.startswith("替新郎交拜"):
             _pay_numeric("生命", 15)
             applied.append("生命15")
-            _mut = player.add_mutation(3)
+            mutation = engine.combat.change_mutation(player, 3, {
+                "timing": "pre_battle_event", "source": "纸人冥婚", "source_type": "event",
+                "actor": player, "target": player, "mechanic": "mutation",
+                "subtype": "event", "amount": 3, "tags": {"event"},
+            })
             applied.append("获得异变3")
-            if _mut.get("lost"):
-                # 非怪物局外触发【迷失】：此处尚未进入战斗，直接判命零——
-                # 战斗中触发才会走「异变为怪物与原队伍开战」分支（见 _resolve_mutation_lost）。
-                lost_ctx = engine.combat._lost_context(player, {
-                    "timing": "pre_battle_event", "source": "纸人冥婚", "source_type": "event",
-                    "actor": player, "target": player, "mechanic": "cost",
-                    "subtype": "mutation", "amount": 3, "tags": {"event"}}, subtype="collapse")
-                # 第2批Q18：战外迷失同样先过冥婚统一结算（直接死亡不触发嫁衣/三香，Q15/Q16）。
-                outcome = engine.combat._settle_forced_lethal(player, lost_ctx)
-                if outcome != "death":
-                    applied.append(f"异变达阈值，触发【迷失】，但濒死保护使其存活（{outcome}）")
-                else:
-                    applied.append("异变达阈值，触发【迷失】：身边无可战之敌，异变为怪物的你独自命零")
+            if "lost_resolution" in mutation:
+                applied.append(mutation["lost_resolution"]["note"])
             _grant_item("冥婚契约", "[战始]指定一名[目标]，当任意一方触发致死的特殊事件时，改为由另一方承受该次死亡")
             return {"applied": applied, "instructions": instructions}
         if text.startswith("抢撒殡钱"):

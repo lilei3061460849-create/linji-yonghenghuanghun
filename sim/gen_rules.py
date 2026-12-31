@@ -85,7 +85,8 @@ def render_section() -> str:
             if "threshold" in entry:
                 bits.append(f"阈值 {entry['threshold']}")
             if "threshold_ratio" in entry:
-                bits.append(f"阈值 ⌈[血限]×{entry['threshold_ratio']}⌉")
+                base = entry.get("threshold_base", "[血限]")
+                bits.append(f"阈值 ⌈{base}×{entry['threshold_ratio']}⌉")
             bits.append(f"进度口径 {entry['counter_label']}")
             lines.append(f"- {'；'.join(bits)}")
             lines.append(f"- 阈值算法：{entry['threshold_expr']}")

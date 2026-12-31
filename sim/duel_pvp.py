@@ -577,6 +577,10 @@ def run_duel_pvp(e, player_act=None, max_rounds=60, max_steps=400, log=None,
     """
     import time as _time
     from sim.build_learner import round_start_relic_choices
+    from sim.optional_actions import configure_live_settlement
+    from sim.win_only_ai import _PLAYOUT_DEPTH
+    if not _PLAYOUT_DEPTH[0]:
+        configure_live_settlement(e)
     if log is None:   # 空列表是 falsy,`log or []` 会静默丢弃调用方缓冲(2026-08-26 同源修复)
         log = []
     # 双轮回者各有其名（随机生成、互不相同）：先定名，再 seed 性格（性格按名字哈希）。

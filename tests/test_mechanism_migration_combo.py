@@ -317,9 +317,8 @@ def test_extreme_zero_hp_and_overkill():
     """0 HP 起始 / 超杀：伤害管线与事件机制保持既有一致语义。"""
     # 0 HP 起始的敌人：伤害后负值被钳制到 0，死亡事件照常
     state, combat = _arena(relics=[Relic("焦黑发丝", "")])
-    enemy = state.enemies[0]
-    enemy.blood_limit = 1
-    enemy.current_hp = 0
+    enemy = Entity("归零怪", "怪物", blood_limit=1, current_hp=0)
+    state.enemies[:] = [enemy]
     state.player.current_mana = 0
     combat._apply_hostile_damage(enemy, 100, source=state.player)
     combat.round_start()  # 第2批§2乙：0血起始归零同样延迟一拍

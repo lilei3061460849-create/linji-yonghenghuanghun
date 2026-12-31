@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "race": "race_npc",
+  "birth_abilities": ["random_volley"],
+  "birth_relics": ["everlight_core"]
+}

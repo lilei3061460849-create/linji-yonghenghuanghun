@@ -1,0 +1,11 @@
+{
+  "entry": {
+    "key": "trial_hold_seal",
+    "name": "试验·遗物封印",
+    "text": "检验事件使用的有时限遗物封印动词。",
+    "timing": "active",
+    "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": "1"}],
+    "target": {"mode": "explicit", "count": "1"},
+    "ops": [{"op": "seal_relic"}]
+  }
+}

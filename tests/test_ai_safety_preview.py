@@ -57,14 +57,14 @@ def _enemy(name, hp, bl=None, atk=1, ap=5, baolie=False):
                   current_hp=hp, )
 
 
-def _lethal_consumable(e, mutation=46):
-    """2026-10-11 起的安全层危险源：异变 46 + 残骸（异变+10 → 56 ≥ 50 迷失）→ 自灭。
+def _lethal_consumable(e):
+    """2026-10-11 起的安全层危险源：异变距阈值4层 + 残骸（异变+10）→ 自灭。
 
     【无神】删除后，轮回者已无"道纹出手打自己"的路径；改用一个与道纹完全无关的
     自灭源，正好证明安全层不是某一道纹的特判。
     """
     from engine.models import Consumable
-    e.state.player.mutation_count = mutation
+    e.state.player.mutation_count = e.state.player.mutation_lost_threshold() - 4
     e.state.consumables = [Consumable(name="残骸", effect="恢复20生命并获得异变10",
                                       current_uses=1, max_uses=1)]
     return e
@@ -89,7 +89,7 @@ def _ai_ready(e, player_hp, player_mana, daowen, enemies):
 # ============ 异变迷失案例：自己的动作打死自己 → 预演必须判死 ============
 
 def test_guheng_case_preview_reports_self_attack_death():
-    """预演必须判定：异变46 的轮回者吃下残骸（+10 → 56 ≥ 50 迷失）→ 命零。"""
+    """预演必须判定：异变距自身阈值4层的轮回者吃下残骸（+10）→ 命零。"""
     e = _arena()
     ai = _ai_ready(
         e, player_hp=39, player_mana=36,
@@ -109,7 +109,7 @@ def test_guheng_case_preview_reports_self_attack_death():
     assert pv["result"] is not None and pv["result"].get("success"), pv["result"]
     assert diff["player_dead"] is True, "预演必须判定轮回者命零"
     assert diff["player"]["hp_after"] == 0
-    assert diff["player"]["mutation_after"] == 56, diff["player"]
+    assert diff["player"]["mutation_after"] == before_mut + 10, diff["player"]
     # 效果链必须包含自灭相关的伤害/死亡事件
     reflect_events = [ev for ev in diff["events"]
                       if ev["type"] in ("damage_applied", "entity_died")]
@@ -138,7 +138,7 @@ def test_guheng_case_tactical_ai_rejects_self_lethal_aoe():
     assert any("残骸" in entry for entry in ai.preview_rejected), ai.preview_rejected
     # 玩家状态未被改动（预演+过滤全程零副作用）
     assert e.state.player.current_hp == 39
-    assert e.state.player.mutation_count == 46
+    assert e.state.player.mutation_count == e.state.player.mutation_lost_threshold() - 4
 
 
 # ========== 安全层的通用性：同一个分类器，不看动作名也不看道纹名 ==========

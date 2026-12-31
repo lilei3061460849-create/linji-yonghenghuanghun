@@ -274,7 +274,7 @@ def test_jinghua_rejects_non_positive_x():
 def test_redemption_fires_on_next_life_change_after_transform():
     """残血怪被残韵改换道纹后，在下一次生命变化时按下限条件救赎。
 
-    2026-11-30 审计 B：救赎只在**生命/血限/异变**变化后检查（条文原话，见
+    2026-11-30 审计 B：救赎只在**生命/血限/法限/异变**变化后检查（条文原话，见
     `engine/redemption_triggers.py`）。「道纹种类不影响常规救赎判定」不等于
     「改道纹也要查一次」——残韵只改种类，因此检查点落在随后的真实生命变化上。
     """
@@ -292,7 +292,7 @@ def test_redemption_fires_on_next_life_change_after_transform():
     assert r["success"]
     # 改道纹本身不触发救赎……
     assert not r.get("redemption") and not engine.state.pending_redemption
-    # ……下一次生命变化后立即按条件救赎（异变0 ≤ 49、生命20 ≤ 41）。
+    # ……下一次生命变化后立即按条件救赎（异变0低于阈值、生命20 ≤ 41）。
     engine.combat._apply_hostile_damage(monster, 1, "普通", engine.state.player)
     assert engine.state.pending_redemption
     assert "破碎" in engine.state.pending_redemption["dao_wen"]
@@ -307,7 +307,7 @@ def test_redemption_fires_on_next_life_change_after_transform():
 
 
 def test_redemption_skips_full_hp_or_remaining_original():
-    """边界：满血不救赎；残血但异变50也不救赎。"""
+    """边界：满血不救赎；残血但达到自身迷失阈值也不救赎。"""
     engine = _ready_combat(_engine("rd_blank"))
     exclusive = Entity(name="血肉巨囊", entity_type="怪物", blood_limit=258, current_hp=258,
                        )
@@ -319,7 +319,7 @@ def test_redemption_skips_full_hp_or_remaining_original():
                      )
     _give(wounded, "全力")
     engine.state.enemies[:] = [wounded]
-    wounded.mutation_count = 50
+    wounded.mutation_count = wounded.mutation_lost_threshold()
     assert engine.combat.check_redemption(wounded) is None
 
 
@@ -429,7 +429,7 @@ def test_redemption_finish_is_not_double_counted_when_accepted():
 
 def test_redemption_health_mutation_and_original_boundaries():
     engine = _ready_combat(_engine("rd_new_boundaries"))
-    monster = Entity(name="边界怪", entity_type="怪物", blood_limit=101, current_hp=22,
+    monster = Entity(name="边界怪", entity_type="怪物", blood_limit=101, current_hp=22, mana_limit=4,
                        mutation_count=49)
     _give(monster, "全力")
     engine.state.enemies[:] = [monster]
@@ -448,7 +448,7 @@ def test_purifying_mutation_to_49_triggers_redemption():
     player = engine.state.player
     _give(player, "净化")
     player.current_mana = 100
-    monster = Entity(name="净化怪", entity_type="怪物", blood_limit=100, current_hp=20,
+    monster = Entity(name="净化怪", entity_type="怪物", blood_limit=100, current_hp=20, mana_limit=4,
                        mutation_count=50)
     _give(monster, "全力")
     engine.state.enemies[:] = [monster]
@@ -467,7 +467,7 @@ def test_purifying_blood_limit_can_trigger_redemption():
     player = engine.state.player
     _give(player, "净化")
     player.current_mana = 100
-    monster = Entity(name="血限怪", entity_type="怪物", blood_limit=95, current_hp=18,
+    monster = Entity(name="血限怪", entity_type="怪物", blood_limit=95, current_hp=18, mana_limit=5,
                        mutation_count=49)
     monster.reversible_cost_layers["血限"] = 1
     engine.state.enemies[:] = [monster]
@@ -487,7 +487,7 @@ def test_redeem_ai_purifies_low_health_monster():
     _give(engine.state.player, "净化")
     engine.state.player.current_mana = 100
     monster = Entity(name="救赎目标", entity_type="怪物", blood_limit=100,
-                     current_hp=20, mutation_count=50, )
+                     current_hp=20, mana_limit=4, mutation_count=50, )
     engine.state.enemies[:] = [monster]
     ai = RedeemAI(engine)
     result = ai.try_purify_redemption()
@@ -498,7 +498,7 @@ def test_redeem_ai_purifies_low_health_monster():
 
 def test_direct_life_loss_immediately_triggers_redemption():
     engine = _ready_combat(_engine("rd_raw_loss"))
-    monster = Entity(name="失血怪", entity_type="怪物", blood_limit=100, current_hp=25,
+    monster = Entity(name="失血怪", entity_type="怪物", blood_limit=100, current_hp=25, mana_limit=4,
                        mutation_count=49)
     engine.state.enemies[:] = [monster]
     result = engine.combat._raw_hp_loss(monster, 5)
@@ -523,7 +523,7 @@ def test_direct_lethal_loss_remains_death_not_redemption():
 def test_redemption_rounding_allows_monster_at_one_full_hp():
     engine = _ready_combat(_engine("rd_one_full"))
     monster = Entity(name="一血怪", entity_type="怪物", blood_limit=1, current_hp=1,
-                       mutation_count=49)
+                       mutation_count=1)
     engine.state.enemies[:] = [monster]
     assert engine.combat.redemption_hp_threshold(monster) == 1
     assert engine.combat.check_redemption(monster) is not None
@@ -531,9 +531,9 @@ def test_redemption_rounding_allows_monster_at_one_full_hp():
 
 def test_redemption_rechecks_other_monsters_after_choice():
     engine = _ready_combat(_engine("rd_next"))
-    first = Entity(name="先", entity_type="怪物", blood_limit=100, current_hp=20,
+    first = Entity(name="先", entity_type="怪物", blood_limit=100, current_hp=20, mana_limit=4,
                      mutation_count=49)
-    second = Entity(name="后", entity_type="怪物", blood_limit=100, current_hp=20,
+    second = Entity(name="后", entity_type="怪物", blood_limit=100, current_hp=20, mana_limit=4,
                       mutation_count=49)
     engine.state.enemies[:] = [first, second]
     assert engine.combat.check_redemption(first)
@@ -560,7 +560,7 @@ def test_redemption_recheck_uses_current_state():
 def test_redemption_rechecked_when_suppression_expires():
     from engine.models import StatusEffect
     engine = _ready_combat(_engine("rd_suppress_expiry"))
-    monster = Entity(name="熄事怪", entity_type="怪物", blood_limit=100, current_hp=20,
+    monster = Entity(name="熄事怪", entity_type="怪物", blood_limit=100, current_hp=20, mana_limit=4,
                        mutation_count=49)
     monster.add_status(StatusEffect(name="熄事", value=1, remaining_rounds=1))
     engine.state.enemies[:] = [monster]
@@ -592,7 +592,7 @@ def test_purify_stops_other_costs_when_blood_limit_triggers_redemption():
 
 def test_life_cost_loss_triggers_redemption_after_accounting():
     engine = _ready_combat(_engine("rd_cost_loss"))
-    monster = Entity(name="生命代价怪", entity_type="怪物", blood_limit=100, current_hp=25,
+    monster = Entity(name="生命代价怪", entity_type="怪物", blood_limit=100, current_hp=25, mana_limit=4,
                        mutation_count=49)
     engine.state.enemies[:] = [monster]
     result = engine.combat.pay_numeric_cost(monster, "生命", 5)

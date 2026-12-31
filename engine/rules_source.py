@@ -22,9 +22,7 @@
 
 ## 引擎怎么读
 
-`Entity.MUTATION_COLLAPSE_THRESHOLD` 这类**类属性在 import 时从本模块取值**，
-所以全仓库那几十处 `Entity.MUTATION_COLLAPSE_THRESHOLD` 的写法一个都不用改，
-但事实源已经变成了 toml。这是低风险的接线方式：改规则只动 toml。
+固定参数和倍率从本模块读取。动态阈值（例如迷失）还要结合被检查角色的实时面板。
 
 ## 格式选择
 

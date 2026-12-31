@@ -7,8 +7,81 @@
   },
   "entries": [
     {
+      "key": "merge_creation_set",
+      "heading": "合体",
+      "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": "1"}],
+      "target": {"mode": "explicit", "count": "X", "domain": "creation", "allied": true, "exclude_self": true},
+      "ops": [{"op": "merge_creations"}]
+    },
+    {
+      "key": "transfer_ability_set",
+      "heading": "勾魂",
+      "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": "1"}],
+      "target": {"mode": "explicit", "count": "1"},
+      "duration": "inf",
+      "ops": [{"op": "transfer_abilities", "recipient_domain": "creation", "remains": "inf",
+               "on_expire": [{"op": "return_ability"}]}]
+    },
+    {
+      "key": "admit_from_corpses",
+      "heading": "招魂",
+      "timing": "active",
+      "cost": [{"resource": "mana", "expr": "2*X"}, {"resource": "action", "expr": "1"}],
+      "target": {"mode": "explicit", "count": "X", "domain": "corpse", "corpse_source": "death"},
+      "duration": "inf",
+      "ops": [{"op": "admit_creations", "count": "X", "blood_limit": 12, "mana_limit": 0,
+               "from_corpses": true, "name_suffix": "（魂）"}]
+    },
+    {
+      "key": "register_corpse_templates",
+      "heading": "立冢",
+      "timing": "active",
+      "cost": [{"resource": "mana", "expr": "3*X"}, {"resource": "action", "expr": "1"}],
+      "target": {"mode": "explicit", "count": "1"},
+      "ops": [{"op": "record_corpses", "count": "X"}]
+    },
+    {
+      "key": "create_from_budget",
+      "heading": "召唤",
+      "timing": "active",
+      "tags": ["innate"],
+      "cost": [{"resource": "mana", "expr": "2*X"}, {"resource": "action", "expr": "1"}],
+      "target": {"mode": "explicit", "count": "0"},
+      "duration": "inf",
+      "ops": [{"op": "admit_creations", "count": 1, "budget": "X", "mana_choice": "creation_mana_limit"}]
+    },
+    {
+      "key": "create_fixed_batch",
+      "heading": "呼唤",
+      "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": "1"}],
+      "target": {"mode": "explicit", "count": "0"},
+      "duration": "inf",
+      "ops": [{"op": "admit_creations", "count": "X", "blood_limit": 6, "mana_limit": 1}]
+    },
+    {
+      "key": "shift_relic_state",
+      "heading": "明灭",
+      "timing": "active",
+      "tags": ["innate"],
+      "cost": [{"resource": "hp", "expr": "12*X"}, {"resource": "action", "expr": "1"}],
+      "target": {"mode": "explicit", "count": "1"},
+      "ops": [{"op": "toggle_relics"}]
+    },
+    {
+      "key": "borrow_item",
+      "heading": "豪夺",
+      "timing": "active",
+      "cost": [{"resource": "points", "expr": "5*X"}, {"resource": "action", "expr": "1"}],
+      "target": {"mode": "explicit", "count": "1"},
+      "ops": [{"op": "take_relic"}]
+    },
+    {
       "key": "dmg_square",
       "heading": "杀伐",
+      "settlement_category": "直接失血",
       "timing": "active",
       "cost": [
         {
@@ -27,7 +100,7 @@
       "duration": null,
       "ops": [
         {
-          "op": "lose_hp",
+          "op": "lose_hp_direct",
           "amount": "X*X"
         }
       ]
@@ -72,11 +145,15 @@
     {
       "key": "random_volley",
       "heading": "阴阳",
+      "settlement_category": "伤害",
       "timing": "active",
+      "tags": ["innate"],
       "cost": [
         {
           "resource": "mana",
-          "expr": "X"
+          "expr": "X",
+          "waived_by": "free_volley",
+          "waiver_requires_positive": "mana_limit"
         },
         {
           "resource": "action",
@@ -91,7 +168,7 @@
       "ops": [
         {
           "op": "lose_hp",
-          "random_total": "X*X",
+          "part_total": "X*X",
           "times": "X"
         }
       ]
@@ -186,11 +263,8 @@
       "key": "freeze_abilities",
       "heading": "冰冻",
       "timing": "active",
+      "cooldown": "X",
       "cost": [
-        {
-          "resource": "cooldown",
-          "expr": "X"
-        },
         {
           "resource": "action",
           "expr": "1"
@@ -204,6 +278,7 @@
       "ops": [
         {
           "op": "disable_abilities",
+          "exact_count": true,
           "count": "X",
           "remains": "inf"
         }
@@ -260,7 +335,8 @@
       "duration": null,
       "ops": [
         {
-          "op": "set_race"
+          "op": "set_race",
+          "defer_check": true
         },
         {
           "op": "swap_innate_relic"

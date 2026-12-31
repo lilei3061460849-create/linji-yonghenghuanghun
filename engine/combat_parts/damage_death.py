@@ -24,7 +24,7 @@ from ..resolution import (KIND_DEATH, KIND_DAMAGE, KIND_SPLIT,
                            note_delta, resolution_frame)
 from ..models import (MONSTER_MANA_RELIC, can_operate_relic,
                       consume_holder_passive_durability)
-from ..rule_engine import DamageResolutionContext, validate_damage_amount
+from ..rule_engine import DamageResolutionContext, apply_final_life_loss_cap, validate_damage_amount
 from ..yaoguai import owned_yaoguai
 
 
@@ -819,7 +819,7 @@ class DamageDeathMixin:
             subtype=subtype, actor=actor, owner=owner, tags=tags)
         _before_fired = False
         if (applied < 0 and sync_current_hp and clamp_hp
-                and not entity.has_status("无限血限")):
+                and not self.state.hp_overflow_exempt(entity)):
             # 第三批§2：上限降低等额降低当前生命（不是只封顶）；下压前先发
             # 「失去生命前」，实际下压由 Entity.__setattr__ 发「失去生命后」。
             if hp_before > 0:
@@ -837,15 +837,13 @@ class DamageDeathMixin:
             # 【增殖】无限血限持有者豁免血限压顶（生命可超血限）。
             if not self.state.hp_overflow_exempt(entity):
                 entity.current_hp = min(entity.current_hp, entity.effective_blood_limit())
-        died = (self._check_hp_zero_death(entity, ctx=context_only(bl_ctx or parent))
-                if lethal else False)
-        result = {"applied": applied, "ctx": bl_ctx, "died": died}
-        # 只有完整的原子血限结算才在此检查；clamp_hp/lethal 关闭的调用方
-        # 正在处理复合效果，必须由该调用方在完成相应步骤后自行检查。
-        if clamp_hp and lethal and not died and (applied or entity.current_hp != hp_before):
-            redemption = self.check_redemption(entity)
-            if redemption:
-                result["redemption"] = redemption
+        # 复合效果由调用方在生命与面板对齐之后再检查，不在中间快照上判定。
+        events = (self.on_threshold_input_changed(entity, "血限", bl_ctx or parent)
+                  if clamp_hp and lethal and applied else {})
+        died = events.get("lost_resolution", {}).get("lost") == "death"
+        if lethal and not died and not events.get("redemption"):
+            died = self._check_hp_zero_death(entity, ctx=context_only(bl_ctx or parent))
+        result = {"applied": applied, "ctx": bl_ctx, "died": died, **events}
         # 第三批§6：通用负债检查挂面板削减路径——血限下调使负债上限收缩时，
         # 既有负余额跌破新上限当场还债（不限回终结算点）。
         if applied < 0:
@@ -956,8 +954,8 @@ class DamageDeathMixin:
         效果一律按生效先后（effect_sequence 戳升序）——格挡/化力戳序、
         来源域折叠戳序、incoming 状态调整窗戳序均为此口径。
         """
-        # 【万钧印】（第2批§3）：别人要造成伤害时，可把该次全部伤害改落在发动者
-        # 自己身上，每触发耗1点耐久。放在入口最前（百炼/来源修正/化力之前）；
+        # 【万钧印】：别人要造成伤害时，在入口（百炼/来源修正/化力之前）询问
+        # 实际持有者。选用才耗1点耐久，并把这一段改落在伤害来源身上；
         # 改道后的那一次不再被改道（tag 防递归），代价不是伤害不触发。
         if (isinstance(amount, int) and not isinstance(amount, bool) and amount > 0
                 and damage_type != "代价"
@@ -970,7 +968,14 @@ class DamageDeathMixin:
                             else getattr(ctx, "subtype", None))
             if "wanjunyin_converted" not in _ctx_tags and _ctx_subtype != "wanjunyin_redirect":
                 _wj_item = self._wanjunyin_item(target)
-                if _wj_item is not None:
+                if _wj_item is not None and self.ask_settlement_choice(
+                        target, key="damage_redirect", question="是否发动万钧印，将该次伤害改落到来源身上？",
+                        options=("use", "decline"), default="decline",
+                        context={"relic": _wj_item.name, "source_id": source.runtime_id, "source": source.name,
+                                 "amount": amount, "remaining_uses": (_wj_item.current_uses
+                                     if _wj_item.current_uses is not None else "不计耐久"),
+                                 "durability_cost": int(_wj_item.current_uses is not None
+                                                         and _wj_item.personality != "痴迷")}) == "use":
                     _wj_item.use()
                     _redirect_ctx = {
                         "timing": self._current_context_timing(),
@@ -1133,8 +1138,9 @@ class DamageDeathMixin:
                     mana_loss = min(max(0, int(getattr(target, "mana_limit", 0))),
                                     max(0, int(detail.get("actual_damage", 0) or 0)))
                     if mana_loss:
-                        target.mana_limit = max(0, target.mana_limit - mana_loss)
+                        target.set_limit_before_threshold_check("mana_limit", target.mana_limit - mana_loss)
                         target.current_mana = min(target.current_mana, target.mana_limit)
+                        detail.update(self.on_threshold_input_changed(target, "法限", damage_ctx))
                         detail["famine_preference"] = {
                             "target": target.name, "mana_limit_reduced": mana_loss,
                             "mana_limit_after": target.mana_limit,
@@ -1718,8 +1724,8 @@ class DamageDeathMixin:
         self._hp_loss_ctx = normalize_context(ctx)
         try:
             # 【第一杯】：直接失血（爆裂反射/遗物灾厄轮盘等）同样属于「失去的生命」。
-            entity.current_hp = max(
-                0, entity.current_hp - max(0, amount) * self.state.life_loss_multiplier(entity))
+            scaled = max(0, amount) * self.state.life_loss_multiplier(entity)
+            entity.current_hp = max(0, entity.current_hp - apply_final_life_loss_cap(scaled, entity, "直接失血"))
         finally:
             self._hp_loss_recording -= 1
             self._hp_loss_ctx = previous_hp_loss_ctx

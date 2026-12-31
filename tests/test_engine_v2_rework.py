@@ -198,16 +198,17 @@ def test_trial_abilities_are_data_only_and_work():
     for key in ("trial_block", "trial_thorns", "trial_seal"):
         game.basic.grant_ability(b, key, "acquired", who="世界", what="试验能力")
 
+    game.basic.grant_ability(a, "trial_square_hit", "acquired", who="世界", what="试验伤害")
     game.begin_round()
     # 格挡：挡掉一部分伤害
     act(game, b, "trial_block", 3, [b])
-    act(game, a, "dmg_square", 2, [b])          # 4 点伤害，挡 3 → 只掉 1
+    act(game, a, "trial_square_hit", 2, [b])          # 4 点伤害，挡 3 → 只掉 1
     assert b.hp == 19
 
     # 反伤：受到伤害后让攻击者掉血
     act(game, b, "trial_thorns", 1, [b])
     hp_a = a.hp
-    act(game, a, "dmg_square", 1, [b])
+    act(game, a, "trial_square_hit", 1, [b])
     assert a.hp < hp_a, "反伤要打在攻击者身上"
 
     # 封锁：目标在自己行动之外不能发动道纹

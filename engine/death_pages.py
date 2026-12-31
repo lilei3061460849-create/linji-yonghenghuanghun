@@ -16,7 +16,7 @@ def _page_exempt_relic(name: str) -> bool:
     return name in PREFERENCE_RELICS
 
 
-def resource_keys(entity):
+def resource_keys(entity, *, relics=None):
     # 怪物灵魂已扭曲，不受页数约束（同一规则不同灵魂状态的结果）。
     # 按**种族**判；妖怪是怪物亚种，但它的页数规则只长在妖怪自己身上
     # （签名称号记在妖怪自身页上），所以妖怪不跟着享受怪物的免页。
@@ -29,7 +29,9 @@ def resource_keys(entity):
     # 一件遗物占 1 页（遗物含原法器/消耗品，统一按遗物计，逐件编号）。
     index = 0
     for field in ("relics", "consumables", "artifacts"):
-        for item in resources.get(field, getattr(entity, field, [])) or []:
+        # 对垒轮回者的实际持有栏在 state；发现时传入它，不误算成实体上的空列表。
+        entries = relics if field == "relics" and relics is not None else resources.get(field, getattr(entity, field, []))
+        for item in entries or []:
             name = item if isinstance(item, str) else item.get("name") if isinstance(item, dict) else item.name
             if name and not _page_exempt_relic(name):
                 keys.add(("遗物", f"{name}#{index}"))

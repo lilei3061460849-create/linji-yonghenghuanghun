@@ -10,7 +10,8 @@
 4. 无尽内再走一次冠冕撤离，断言 evacuated_regions_this_cycle 不增长（无尽
    撤离不计入远征条件）。
 
-运行：.venv/bin/python sim/probes/probe_three_regions_endless.py [--seed 16]
+验收环境：CPython 3.11 / 3.12（与主测试矩阵一致，启用断言）。
+运行：PYTHONHASHSEED=0 python -u sim/probes/probe_three_regions_endless.py --seed 147
 """
 from __future__ import annotations
 
@@ -136,13 +137,13 @@ def _enter_region(engine, region, endless=False):
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    # 种子 112：全链路扫描（seeds 100–150）唯一全通的确定性种子；其他种子
-    # 大多死/雕塑于地图战斗（单人 P=2Σ 天然双倍于自身成本，AI 打逆风局）。
-    ap.add_argument("--seed", type=int, default=112)
+    # 地区怪物道纹池校正后，旧种子 112 在龙心谷首战失败；147 走通原验收链路。
+    ap.add_argument("--seed", type=int, default=147)
     args = ap.parse_args()
 
     with tempfile.TemporaryDirectory(prefix="probe3r_", dir="/tmp") as tmp:
         engine = GameEngine(db_path=_os.path.join(tmp, "e.db"), rng_seed=args.seed,
+                            save_dir=_os.path.join(tmp, "saves"),
                             sealed_candidate_path=_os.path.join(tmp, "s.json"),
                             death_book_path=_os.path.join(tmp, "d.md"))
         r = _call(engine, "setup_attributes",

@@ -44,7 +44,7 @@ def test_mentor_matches_and_stays_under_one():
 
 def test_bias_clamped_and_zero_without_hints():
     """边界：有遗言时单候选调整幅度被 ±HINT_CLAMP 夹住；无遗言时与 TacticalAI 完全等分。"""
-    # mutation_delta=3（原 99）：自保时钟默认开后，越迷失阈值(50)的候选会被一票
+    # mutation_delta=3（原 99）：自保时钟默认开后，越过角色实时迷失线的候选会被一票
     # 否决返回 None——本测试测的是偏见夹逼，不是自爆拦截，diff 须在安全余量内。
     diff = {"player": {"hp_before": 30, "hp_after": 30, "mana_before": 12,
                        "mana_after": 0, "shield_before": 0, "shield_after": 0,

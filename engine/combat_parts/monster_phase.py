@@ -110,7 +110,7 @@ class MonsterPhaseMixin:
         """只枚举合法选择，不替提交者决定道纹或目标，也不改变战斗数值。"""
         refs = self._combat_entity_refs()
         all_targets = [{"ref": ref, "name": e.name} for ref, e in refs.items()]
-        # 怪物（含[战始]首发、波次增援、[封印]回场）进场当回合即可发动道纹。
+        # 怪物（含[战始]首发）进场当回合即可发动道纹。
         actors = []
         skipped = []
         for index, monster in enumerate(self.state.enemies):
@@ -129,13 +129,11 @@ class MonsterPhaseMixin:
                                 "reason": "本回合出手已用完"})
                 continue
             daowen_options = []
-            # 删除白板限制——增援怪/回场怪进场当回合即可发动道纹
-            # （R1 首发怪同理）。spawned_round 仍作为出生回合的记录字段保留，但不再
-            # 参与任何"当回合不能发动道纹"的判定。
+            # 首发怪没有白板回合；暂离回场用各自的状态记录判定。
             is_seal_reentry_whiteboard = (
                 getattr(monster, "seal_reentered_round", None) == self.state.current_round
             )
-            if not monster.has_status("干扰") and not is_seal_reentry_whiteboard:
+            if not is_seal_reentry_whiteboard:
                 for name, inst in monster.dao_wen.items():
                     # 【唯一】（2026-11-02 修复1）：锁死的道纹不再公布为可选行动。
                     # 2026-11-30：不再按"本回合已发动过"过滤（回合内可重复发动）。
@@ -391,7 +389,7 @@ class MonsterPhaseMixin:
             # 异变是累加计数；怪物不受迷失生存线约束，仍保留通用试探封顶值。
             # 怪物阶段中的非怪物角色仍不得主动选择会触发迷失的 X。
             if calc.get("cost_type") == "异变" and monster.can_trigger_mutation_lost():
-                headroom = (Entity.MUTATION_COLLAPSE_THRESHOLD
+                headroom = (monster.mutation_lost_threshold()
                             - getattr(monster, "mutation_count", 0))
                 if calc.get("cost_mutation", 0) >= headroom:
                     break
@@ -413,6 +411,8 @@ class MonsterPhaseMixin:
         self, monster: Entity, choice: dict, refs: dict[str, Entity], activated: set,
         prepared_option: dict,
     ) -> dict:
+        if blocked := monster.daowen_interference_block():
+            raise ValueError(blocked)
         name = choice.get("name", "")
         inst = monster.dao_wen.get(name)
         if inst is None or not inst.can_use():

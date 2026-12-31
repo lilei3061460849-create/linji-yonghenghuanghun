@@ -1,0 +1,26 @@
+{
+  "entries": [
+    {
+      "key": "trial_discovery_pool",
+      "name": "试验·发现",
+      "text": "从三项候选里显式选择一项。",
+      "timing": "active",
+      "target": {"mode": "explicit", "count": "1"},
+      "ops": [{
+        "op": "random_pool", "key": "发现3选1", "count": 3, "exclude_held": "abilities",
+        "pool": ["dmg_square", "heal_square", "freeze_abilities", "transfer_status", "morph_race", "mercy_flat"]
+      }]
+    },
+    {
+      "key": "trial_preference_pool",
+      "name": "试验·怪物偏爱",
+      "text": "抽出二阶怪物的两项偏爱候选。",
+      "timing": "active",
+      "target": {"mode": "explicit", "count": "1"},
+      "ops": [{
+        "op": "random_pool", "key": "怪物偏爱", "count": 2, "exclude_held": "relics",
+        "pool": ["痛苦的偏爱", "贪婪的偏爱", "永恒的偏爱", "饥荒的偏爱", "时间的偏爱"]
+      }]
+    }
+  ]
+}

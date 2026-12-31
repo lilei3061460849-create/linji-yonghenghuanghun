@@ -13,7 +13,7 @@ from engine.ai_tactics import TacticalAI
 def _probe(*, current_mana=4, zero_count=0):
     ai = TacticalAI.__new__(TacticalAI)
     ai._actor = SimpleNamespace(
-        current_mana=current_mana, runtime_id="p1", total_healed=0,
+        current_mana=current_mana, mana_limit=4, runtime_id="p1", total_healed=0,
         mutation_count=0, can_trigger_mutation_lost=lambda: False)
     ai.engine = SimpleNamespace(
         combat=SimpleNamespace(cancer_threshold_of=lambda e: 10 ** 9),

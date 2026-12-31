@@ -231,7 +231,7 @@ def test_reject_does_not_write_and_invalid_edit_keeps_interrupt(tmp_path):
 def test_collapse_and_mediocrity_both_trigger_inheritance(tmp_path):
     """正常路径：迷失与凡庸导致的轮回者命零都触发死者之页。"""
     engine, _ = _engine(tmp_path, "causes")
-    T = Entity.MUTATION_COLLAPSE_THRESHOLD
+    T = engine.state.player.mutation_lost_threshold()
     engine.state.player.mutation_count = T - 10
     engine.state.consumables.append(Consumable(
         name="残骸", effect="局内使用恢复20生命并获得异变10", current_uses=1, max_uses=1))

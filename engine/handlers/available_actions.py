@@ -21,6 +21,7 @@ from ..gamedata import INNATE_DAOWEN
 from ..models import (Consumable, Entity, RESONANCE_CORE_NAME, RESONANCE_TYPES,
                       can_operate_relic, is_pure_passive_relic)
 from ..monster_phase_contract import MONSTER_PHASE_SUBMISSION_INSTRUCTION
+from ..npc_consumables import aid_status_candidates
 from ..world import ALLY_SUGGESTIONS, WorldState
 from ..yaoguai import has_banner as has_yaoguai_banner, owned_yaoguai
 
@@ -548,7 +549,7 @@ class AvailableActionsMixin:
             if not player.can_use_daowen(name):
                 actions.append({"action_type": "use_daowen", "available": False,
                                 "params_schema": {"daowen_name": name},
-                                "reason": "冷却中/被封印/【唯一】锁死"})
+                                "reason": player.daowen_interference_block() or "冷却中/被封印/【唯一】锁死"})
                 continue
             max_x = self._max_legal_daowen_x(player, name)
             # 【真理】X=陈述句数；只需目标与待裁定陈述，
@@ -768,6 +769,8 @@ class AvailableActionsMixin:
             entry: dict[str, Any] = {"action_type": "use_relic",
                                      "params_schema": schema,
                                      "uses_remaining": item.current_uses}
+            if item.name == "急救箱" and (candidates := aid_status_candidates(player)):
+                schema["remove_status"] = list(candidates)
             if item.name == "镇魂铁钉" and item.current_uses >= 2:
                 schema["zero_mana"] = "可选布尔值，仅轮回者目标，额外消耗1点耐久使其法力归零"
             if item.name in WING_MODES:

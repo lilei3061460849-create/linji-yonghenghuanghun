@@ -11,7 +11,10 @@ from __future__ import annotations
 
 import contextlib
 from dataclasses import dataclass, field
-from typing import Any, Iterator
+from typing import TYPE_CHECKING, Any, Iterator
+
+if TYPE_CHECKING:
+    from engine_v2.numeric import ValueLink
 
 
 class OutsideBasicAction(RuntimeError):
@@ -100,6 +103,11 @@ class AbilityInstance:
     origin: str = "acquired"          # innate / acquired
     disabled: bool = False            # 被停用类效果关掉
     note: str = ""
+    page_exempt: bool = False
+
+    @property
+    def uses_page(self) -> bool:
+        return self.origin != "innate" and not self.page_exempt
 
     @property
     def usable(self) -> bool:
@@ -122,7 +130,7 @@ class Status:
     # 这条状态挂的监听器（数据里写的 listen），以及到期时要跑的动作。
     listeners: tuple[dict[str, Any], ...] = ()
     on_expire: tuple[dict[str, Any], ...] = ()
-    # 层数跨过 payload.threshold 的倍数时要跑的动作（如异变每累积50层）
+    # 通用状态跨过 payload.threshold 的倍数时要跑的动作。
     on_threshold: tuple[dict[str, Any], ...] = ()
     # 最近一次因“行动完毕”递减的回合号；进账本，倒回会一起还原。
     last_tick_round: int | None = None
@@ -133,15 +141,51 @@ class Status:
         return f"状态#{self.sid}·{self.kind}·持续{span}{tag}"
 
 
-@dataclass
+@dataclass(eq=False, init=False)
 class RelicInstance:
     key: str
-    durability: int | None = None
-    displaced: bool = False          # 被种族置换顶掉但保留，到期换回
+    remaining_uses: int | None
+    max_durability: int | None
+    displaced: bool
+    label: str
+    enabled: bool = True
+    sealed: bool = False
+    personality: str = "suspicion"
+    battles: int = 0
+    bound_uid: str | None = None
+    pickup_seq: int = 0
+    borrowed_from: str | None = None
+    battle_only: bool = False
+    profiles: dict[str, tuple[str, int]] = field(default_factory=dict)
+
+    def __init__(self, key: str, durability: int | None = None,
+                 displaced: bool = False, label: str = "", *, max_durability: int | None = None,
+                 battle_only: bool = False) -> None:
+        self.key, self.remaining_uses, self.displaced, self.label = key, durability, displaced, label
+        self.battle_only = battle_only
+        self.max_durability = durability if max_durability is None else max_durability
+        self.profiles = {}
+
+    @property
+    def durability(self) -> int | None:
+        # 无限耐久是性格覆盖层，底账保留实际消耗过的有限耐久。
+        return None if self.personality == "obsessed" else self.remaining_uses
 
     @property
     def usable(self) -> bool:
-        return not self.displaced and (self.durability is None or self.durability > 0)
+        return (not self.displaced and not self.sealed and self.enabled
+                and self.personality != "denial" and (self.durability is None or self.durability > 0))
+
+    @property
+    def passive_usable(self) -> bool:
+        return self.usable and self.personality != "mad"
+
+    @property
+    def active_usable(self) -> bool:
+        return self.usable and self.personality != "fearful"
+
+    def durability_for(self, *, passive: bool) -> int | None:
+        return None if passive and self.personality == "fearful" else self.durability
 
 
 @dataclass
@@ -175,7 +219,12 @@ class Character:
         present: bool = True,
         monster: bool = False,
         depletion: int = 0,
+        creation_controller: str | None = None,
+        role_count: int = 1,
+        reincarnator: bool = False,
     ) -> None:
+        if type(role_count) is not int or role_count < 1:
+            raise ValueError("角色份数须为正整数")
         object.__setattr__(self, "uid", uid)
         object.__setattr__(self, "name", name)
         object.__setattr__(
@@ -183,22 +232,43 @@ class Character:
             "cells",
             {
                 "race_key": Cell("race_key", race_key),
+                "creation_controller": Cell("creation_controller", creation_controller),
+                "role_count": Cell("role_count", role_count),
+                "value_links": Cell("value_links", {}),
                 "faction_key": Cell("faction_key", faction_key),
                 "mana_limit": Cell("mana_limit", mana_limit),
                 "blood_limit": Cell("blood_limit", blood_limit),
+                "battle_start_blood_limit": Cell("battle_start_blood_limit", blood_limit),
+                "mutation": Cell("mutation", 0),
+                "mutation_immunities": Cell("mutation_immunities", ()),
                 "hp": Cell("hp", hp),
                 "mana": Cell("mana", mana),
                 "cooldown": Cell("cooldown", cooldown),
                 "points": Cell("points", points),
                 "fake_points": Cell("fake_points", fake_points),
                 "present": Cell("present", present),
+                "return_round": Cell("return_round", 0),
+                "returned_round": Cell("returned_round", 0),
+                "withdrawal_layers": Cell("withdrawal_layers", 0),
+                "blocked_cycle_round": Cell("blocked_cycle_round", 0),
+                "changed_this_round": Cell("changed_this_round", False),
+                "no_net_change_rounds": Cell("no_net_change_rounds", 0),
                 "monster": Cell("monster", monster),
+                "reincarnator": Cell("reincarnator", reincarnator),
                 "depletion": Cell("depletion", depletion),
+                "panel_cost_layers": Cell("panel_cost_layers", {}),
                 "cooldowns": Cell("cooldowns", {}),
                 "forgotten": Cell("forgotten", []),
+                "discovery_sequence": Cell("discovery_sequence", 0),
+                "pending_discoveries": Cell("pending_discoveries", ()),
+                "relic_discovery_stock": Cell("relic_discovery_stock", {}),
+                "reroll_credits": Cell("reroll_credits", 0),
+                "ability_archive": Cell("ability_archive", {}),
                 "spells": Cell("spells", []),
+                "used_abilities": Cell("used_abilities", {}),
                 "actions": Cell("actions", 0),
                 "alive": Cell("alive", True),
+                "pre_zero_panel": Cell("pre_zero_panel", None),
             },
         )
         object.__setattr__(self, "abilities", GuardedList("abilities"))
@@ -219,6 +289,18 @@ class Character:
     @property
     def race_key(self) -> str:
         return self.cells["race_key"].get()
+
+    @property
+    def creation_controller(self) -> str | None:
+        return self.get("creation_controller")
+
+    @property
+    def value_links(self) -> dict[str, ValueLink]:
+        return self.get("value_links")
+
+    @property
+    def role_count(self) -> int:
+        return self.get("role_count")
 
     @property
     def faction_key(self) -> str:
@@ -278,6 +360,10 @@ class Character:
         return self.cells["spells"].get()
 
     @property
+    def mutation(self) -> int:
+        return self.get("mutation")
+
+    @property
     def monster(self) -> bool:
         """战终假池归零只对非本标记角色（正文「属性·假属性点」：玩家侧归零、另一侧不归零）。"""
         return bool(self.cells["monster"].get())
@@ -317,6 +403,9 @@ class Character:
         if kind is not None:
             out = [s for s in out if s.kind == kind]
         return out
+
+    def status_flag(self, name: str) -> bool:
+        return any(status.payload.get(name) for status in self.active_statuses())
 
     def in_group(self, kind: str) -> list[GroupRef]:
         return [g for g in self.groups if g.kind == kind]
