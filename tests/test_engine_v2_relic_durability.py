@@ -194,3 +194,37 @@ def test_active_relic_reads_own_post_payment_durability_on_another_target():
     game.begin_round()
     assert game.use_relic(a, item, target=b).valid
     assert (b.hp, item.durability, a.actions) == (196, 3, 0)
+
+
+def test_segment_limbs_takes_each_role_slot_of_real_area_effect():
+    game, a, b = battle()
+    item = game.basic.grant_relic(a, "segment_limbs", **SOURCE)
+    game.basic.set_panel(a, "mana_limit", 5, **SOURCE)
+    spec = game.registry.spec_for_name("冲击")
+    game.basic.grant_ability(a, spec.key, "acquired", **SOURCE)
+    game.begin_round()
+    for x, expected in [(2, (111, 4, 4)), (1, (91, 3, 3)), (1, (76, 3, 3))]:
+        seats = a.role_count
+        sheet = game.use_ability(a, spec.key, x, [b])
+        assert sheet.valid
+        assert [(e.kind, e.target, e.amount) for e in sheet.effects] == [("loss", a, x * 5)] * seats
+        assert (a.hp, item.durability, a.role_count) == expected and b.hp == 201
+    print("\n正式群体效果冲击：受 4/4/3 份，生命 151→111→91→76；第二单跨档只影响下一单的份数")
+
+
+def test_segment_limbs_does_not_carry_partial_loss_to_next_start_battle():
+    game, a, _ = battle()
+    item = game.basic.grant_relic(a, "segment_limbs", **SOURCE)
+    game.start_battle()
+    game.begin_round()
+    game.basic.change_hp(a, -49, **SOURCE)
+    assert (item.durability, tuple(game.bus.hp_loss_totals.values())) == (4, (49,))
+    game.cleanup_battle_end()
+    game.start_battle()
+    assert game.bus.hp_loss_totals == {}
+    game.begin_round()
+    game.basic.change_hp(a, -1, **SOURCE)
+    assert (item.durability, tuple(game.bus.hp_loss_totals.values())) == (4, (1,))
+    game.basic.change_hp(a, -49, **SOURCE)
+    assert (item.durability, a.role_count, tuple(game.bus.hp_loss_totals.values())) == (3, 3, (50,))
+    print("\n同一实例第二次战始：上一战 49 不累计；新战 1+49 才付一次，耐久 4→3")
