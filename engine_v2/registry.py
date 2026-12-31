@@ -82,8 +82,8 @@ SINGLE_TARGET_OPS = frozenset({"move_status", "transfer_abilities", "edit_held_a
 _CONTEXT_OPS = frozenset({"admit_creations", "merge_creations", "random_pool", "queue_rerolls", "return_ability", "release_relic",
                           "revert_race", "restore_innate_relic"})
 _SUBJECT_EVENTS = frozenset({"turn.begin", "turn.end", "enemy.turn.end", "enter", "leave", "zero", "hp.zero",
-                            "hp.loss", "damage.applied", "damage.after", "heal", "status.gain", "status.expire",
-                            "status.threshold"})
+                            "hp.loss", "damage.applied", "damage.after", "shield.absorbed", "mana.payment_zero",
+                            "heal", "status.gain", "status.expire", "status.threshold"})
 ORDERED_EVENTS = frozenset({"damage.adjust", "damage.applied", "heal"})
 
 # 监听器能听的事件：数据里写字符串，引擎不认识就报错。
@@ -96,6 +96,7 @@ EVENTS = frozenset(
         "round.increase", "round.begin", "round.end", "turn.begin", "turn.end", "enemy.turn.end",
         # 在场与生死
         "enter", "leave", "zero", "hp.zero", "hp.loss", "damage.applied", "damage.after",
+        "shield.absorbed", "mana.payment_zero",
         # 持续层
         "status.gain", "status.expire", "status.threshold",
         # 回复（血限同步不算回复，不会触发这个事件）
@@ -407,6 +408,9 @@ class Registry:
         for item in list(listen or ()):
             if item.get("on") not in EVENTS:
                 raise SpecError(f"{where} 听了没有登记的事件：{item.get('on')}")
+            if "once_per_owner" in item and (not relic_context or type(item["once_per_owner"]) is not bool
+                                             or item.get("every") is not None):
+                raise SpecError(f"{where} 的同名遗物单次触发须为布尔值，且不能和累计档数同用")
             if "priority" in item and (item["on"] not in ORDERED_EVENTS or type(item["priority"]) is not int):
                 raise SpecError(f"{where} 须在支持顺序的窗口登记整数优先级")
             if "every" in item and (item["on"] != "hp.loss" or type(item["every"]) is not int or item["every"] < 1):

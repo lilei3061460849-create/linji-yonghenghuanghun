@@ -32,6 +32,7 @@ class Effect:
     done: bool = False
     actual_damage: int = 0      # 格挡、修正与封顶后的待扣伤害（可以大于剩余生命）。
     actual_life_loss: int = 0   # 生命格子的实扣量，不减后续的回复。
+    shield_absorptions: dict[Character, int] = field(default_factory=dict)  # 实耗格挡；不把整段抵消层计入。
 
 
 @dataclass

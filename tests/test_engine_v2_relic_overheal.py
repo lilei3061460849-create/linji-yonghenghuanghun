@@ -2,7 +2,7 @@
 import pytest
 
 from engine_v2.registry import SpecError
-from tests.test_engine_v2_migration import SOURCE
+from tests.test_engine_v2_migration import SOURCE, grant_target_card, use_secondary
 from tests.test_engine_v2_migration import pair as pair
 from tests.test_engine_v2_relic_candidates import attach_stock, give_status
 
@@ -87,3 +87,22 @@ def test_overheal_consumption_is_invalid_outside_the_heal_window(pair):
             "key": "overflow_invalid", "name": "错误测试", "text": "仅供装载校验。",
             "listen": [{"on": "hp.loss", "do": [{"action": "run_ops", "consume_overheal": True, "ops": []}]}],
         })
+
+
+def test_overflow_block_absorbs_real_damage_and_expires_after_two_owner_turns(pair):
+    game = pair.new
+    owner = pair.modern[0]
+    legacy = pair.legacy[0]
+    old, item = attach_stock(pair, "overheal_to_block")
+    grant_target_card(pair, 1, "阴阳")
+    assert heal_both(pair, 0, 5)["wangyouxiang_block"] == 5
+    parts = {"hit_damages": [3, 0, 0]}
+    assert use_secondary(pair, "阴阳", 3, old_extra=parts, params=parts).valid
+    assert shield(owner) == legacy.shield == 2 and owner.hp == 151
+    for left in (2, 0):
+        legacy.tick_status_effects()
+        game.close_turn(owner)
+        assert shield(owner) == legacy.shield == left
+        if left:
+            game.begin_round()
+    assert item.durability == old.current_uses == 2

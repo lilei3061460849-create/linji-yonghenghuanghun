@@ -45,6 +45,7 @@ class Listener:
     batch_crossings: bool = False
     auto_wear: bool = True
     priority: int = 0
+    owner_relic_window: tuple[str, str, int] | None = None
 
 
 def ceil_share(total: int, parts: int) -> int:
@@ -139,6 +140,7 @@ class EventBus:
                                 for action in spec.get("do", ()) if action["action"] == "run_ops"
                                 for op in action.get("ops", ())
                             )),
+                            owner_relic_window=(char.uid, relic.key, index) if spec.get("once_per_owner") else None,
                         )
                     )
         if event in ORDERED_EVENTS:
@@ -151,6 +153,7 @@ class EventBus:
         ctx["event"] = event
         self.game.declarations.on_event(event, sheet, ctx)
         asked: set[tuple[str, Any, Any]] = set()
+        settled_relics: set[tuple[tuple[str, str, int], Any, Any]] = set()
         for _ in range(MAX_FIRINGS):
             progressed = False
             for listener in self.collect(event):
@@ -171,7 +174,9 @@ class EventBus:
                     getattr(effect, "eid", None),
                     getattr(item, "cid", None),
                 )
-                if mark in asked:
+                relic_window = ((listener.owner_relic_window, mark[1], mark[2])
+                                if listener.owner_relic_window is not None else None)
+                if mark in asked or (relic_window is not None and relic_window in settled_relics):
                     continue
                 marker = self._marker(listener)
                 if effect is not None and marker in effect.payload.get("done_listeners", ()):
@@ -195,6 +200,8 @@ class EventBus:
                     if listener.relic is not None and not self.game.relic_passive(listener.owner, listener.relic):
                         break
                     if self._attempt(listener, sheet, call_ctx):
+                        if relic_window is not None:
+                            settled_relics.add(relic_window)
                         progressed = True
             if not progressed:
                 return
@@ -464,6 +471,8 @@ class EventBus:
             )
             effect.amount -= used
             effect.payload["absorbed"] = effect.payload.get("absorbed", 0) + used
+            totals = effect.shield_absorptions
+            totals[listener.owner] = totals.get(listener.owner, 0) + used
             return True
 
         if kind == "absorb_hit":

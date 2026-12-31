@@ -2087,10 +2087,21 @@ class Game:
                 actual = self._apply_effect(sheet, effect)
                 if copies and actual > 0:
                     self._apply_damage_copies(sheet, effect, amount=raw_damage, copies=copies)
+            elif effect.kind == "damage":
+                self._settle_shield_absorptions(effect)
             effect.done = True
             self.bus.fire("effect.after", sheet, {"effect": effect})
             if not sheet.valid:
                 return
+
+    def _settle_shield_absorptions(self, effect: Effect) -> None:
+        """一段可耗多批盾；正常结算时合并通知，先于伤后回复和失血监听。"""
+        if effect.payload.get("hit_cancelled"):
+            return  # 整段抵消属于截断窗口，即使此前已有一批格挡消耗，也不进入伤害落地监听。
+        for holder, amount in effect.shield_absorptions.items():
+            if self.special.effect_target_available(holder):
+                self.open_event("shield.absorbed", subject=holder, actor=self.by_uid(effect.source_uid),
+                                label=f"{holder.name} 实耗格挡{amount}", extra={"actual": amount})
 
     def _source_name(self, effect: Effect, sheet: Sheet) -> str:
         """这笔改动是谁做的：触发产生的效果记在触发者名下。"""
@@ -2141,6 +2152,7 @@ class Game:
                 effect.actual_damage, effect.actual_life_loss = debit.amount, debit.lost
                 self.emit(f"  执行：{target.name} 受到 {debit.amount} 点伤害"
                           f"（来源：{who}），命 {before}→{before - debit.lost}")
+                self._settle_shield_absorptions(effect)
                 if debit.amount > 0:
                     damage_event("damage.applied")
 

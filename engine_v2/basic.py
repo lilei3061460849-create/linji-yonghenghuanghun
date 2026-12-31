@@ -315,6 +315,9 @@ class BasicActions:
             restorable=False,
         )
         self._update_followers(char, field_name, who=who, check_events=True)
+        if resource == "mana" and before > 0 and after == char.mana == 0 and char.alive and char.present:
+            self.game.open_event("mana.payment_zero", subject=char, label=f"{char.name} 实付后法力归零",
+                                 extra={"actual": amount})
         return amount
 
     def spend_action(self, char: Character, *, who: str, what: str = "出手") -> None:
