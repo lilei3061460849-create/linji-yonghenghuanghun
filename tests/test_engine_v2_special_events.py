@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 
 from engine_v2.effects import run_op
+from engine_v2.acceptance import load_trials
 from engine_v2.game import Game
 from engine_v2.model import Character
 
@@ -273,7 +274,8 @@ def test_sculpture_uses_battle_start_snapshot_and_rewinds_inventory():
 def test_sculpture_can_block_and_deal_real_damage():
     hero, mage, foe = char("持有者"), char("法师", "B", mana=1), char("对手", "B", mana=20)
     game = Game([hero, mage, foe])
-    grant(game, foe, "dmg_square")
+    game.registry.install_ability(next(e for e in load_trials() if e["key"] == "trial_square_hit"))
+    grant(game, foe, "trial_square_hit")
     game.begin_round()
     game.basic.pay(mage, "mana", 1, **SOURCE)
     game.end_round(relic_recipient=hero)
@@ -286,7 +288,7 @@ def test_sculpture_can_block_and_deal_real_damage():
     assert game.use_relic(hero, sculpture, mode="shield").valid
     protection, = [s for s in hero.statuses if s.kind == "格挡"]
     assert protection.values == {"pool": 20} and protection.remains == 2
-    assert game.use_ability(foe, "dmg_square", 3, [hero]).valid
+    assert game.use_ability(foe, "trial_square_hit", 3, [hero]).valid
     assert hero.hp == hero.blood_limit and protection.values == {"pool": 11}
     sheet = game.use_relic(hero, sculpture, mode="damage", target=foe, hit_damages=[1, 2, 3, 10])
     assert sheet.valid and [effect.amount for effect in sheet.effects] == [1, 2, 3, 10]

@@ -477,3 +477,16 @@ def test_cleanse_lowers_coefficient_before_cost_and_revokes_cap_exemption(pair):
     sheet = pair.cast("遗忘", 2, 1)
     assert sheet.x == 1 and pair.modern[0].mana == 8 and pair.modern[1].hp == 151
     print("遗忘2：目标只有一种持续状态，X降1付20；无限血限撤去，生命由153压回151")
+
+
+def test_the_official_square_loss_bypasses_block_and_damage_conversion(pair):
+    for name in ("杀伐", "铸盾", "化力", "永生"):
+        pair.give(name)
+    pair.cast("铸盾", 3, 1)
+    pair.cast("化力", 1, 1)
+    pair.cast("永生", 1, 1)
+    sheet = pair.cast("杀伐", 3, 1)
+    target = pair.modern[1]
+    assert [(e.kind, e.amount) for e in sheet.effects] == [("loss", 9)]
+    assert target.hp == 142 and target.statuses[0].values["block"] == 9 and target.statuses[1].values["layers"] == 1
+    print("正式杀伐3：9点直接失血，151→142；9格挡、1化力不变，不转为回复")

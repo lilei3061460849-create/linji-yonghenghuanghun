@@ -94,9 +94,9 @@ class CreationRules:
             spec = game.registry.abilities[instance.key]
             # 自动候选只列当前能完整提交的数值伤害或回复；决策端也可显式提供复杂行动。
             ops = {op["op"] for op in spec.ops}
-            if ops not in ({"lose_hp"}, {"gain_hp"}) or spec.target.mode != "explicit" or spec.requires:
+            if ops not in ({"lose_hp"}, {"lose_hp_direct"}, {"gain_hp"}) or spec.target.mode != "explicit" or spec.requires:
                 continue
-            hostile = ops == {"lose_hp"}
+            hostile = ops != {"gain_hp"}
             if not hostile and instance.origin == "innate":
                 continue
             for x in range(max(1, char.mana), 0, -1):

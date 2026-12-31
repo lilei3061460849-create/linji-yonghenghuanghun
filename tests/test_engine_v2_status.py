@@ -41,7 +41,7 @@ def make_game(*, seed=9, begin=True) -> Game:
     for entry in ABILITIES:
         game.registry.install_ability(entry)
     for char in chars:
-        game.basic.grant_ability(char, "dmg_square", "acquired",
+        game.basic.grant_ability(char, "trial_square_hit", "acquired",
                                  who="世界", what="持有伤害类道纹")
     if begin:
         game.begin_round()
@@ -65,7 +65,7 @@ def test_block_absorbs_and_ticks_per_status():
     a1, b1 = game.characters
     grant(game, b1, "trial_block2")
     act(game, b1, "trial_block2", 3, [b1])
-    sheet = act(game, a1, "dmg_square", 2, [b1])       # 4 点：挡 3 漏 1
+    sheet = act(game, a1, "trial_square_hit", 2, [b1])       # 4 点：挡 3 漏 1
     assert sheet.valid and b1.hp == 29
     barrier = next(s for s in b1.statuses if s.kind == "壁垒")
     assert barrier.values["block"] == 0 and barrier.remains == 2
@@ -114,7 +114,7 @@ def test_hit_layer_cancels_one_hit_of_any_size():
     assert sheet.valid
     will = next(s for s in b1.statuses if s.kind == "化劲")
     assert will.values["layers"] == 1
-    sheet = act(game, a1, "dmg_square", 3, [b1])       # 9 点：1 层全抵
+    sheet = act(game, a1, "trial_square_hit", 3, [b1])       # 9 点：1 层全抵
     assert sheet.valid and b1.hp == 30
     assert will.values["layers"] == 0
 

@@ -154,7 +154,7 @@ def demo_bug_rounding(game: Game) -> None:
     hp = (b2.hp, b3.hp)
     print(f"→ {gl(game, 'spread')}已成立，伯二命 {hp[0]} / 伯三命 {hp[1]}")
     act(game, a1, "dmg_square", 3, [b2])
-    print(f"→ 9 点伤害两人分（每份 ceil(9/2)=5）：伯二 {hp[0]}→{b2.hp}、伯三 {hp[1]}→{b3.hp}")
+    print(f"→ 9 点直接失血两人分（每份 ceil(9/2)=5）：伯二 {hp[0]}→{b2.hp}、伯三 {hp[1]}→{b3.hp}")
     assert (hp[0] - b2.hp, hp[1] - b3.hp) == (5, 5)
 
     b1 = game.find("伯一")
@@ -270,20 +270,21 @@ def demo_trials(game: Game) -> None:
     for key in ("trial_block", "trial_thorns"):
         game.basic.grant_ability(a1, key, "acquired", who="世界", what="试验能力")
     game.basic.grant_ability(b2, "trial_seal", "acquired", who="世界", what="试验能力")
+    game.basic.grant_ability(b1, "trial_square_hit", "innate", who="世界", what="试验伤害")
     game.begin_round()
 
     print("\n① 格挡：受伤前挡掉一部分")
     resupply(game)
     act(game, a1, "trial_block", 3, [a1])
     hp = a1.hp
-    act(game, b1, "dmg_square", 2, [a1])
+    act(game, b1, "trial_square_hit", 2, [a1])
     print(f"→ 4 点伤害，挡掉 3，只掉 1：阿甲 {hp}→{a1.hp}")
     assert hp - a1.hp == 1
 
     print("\n② 反伤：受伤后让攻击者掉血")
     act(game, a1, "trial_thorns", 1, [a1])
     hp_b1 = b1.hp
-    act(game, b1, "dmg_square", 1, [a1])
+    act(game, b1, "trial_square_hit", 1, [a1])
     print(f"→ 伯一打阿甲 1 点，反伤回到伯一：{hp_b1}→{b1.hp}")
     assert b1.hp < hp_b1
 
@@ -316,7 +317,7 @@ def demo_combo(game: Game) -> None:
 
     game.set_resonance_policy(policy)
     print(f"阿甲对伯二发动{nm(game, 'dmg_square')} X=2，阿丙插残韵（{edge(game, 2)}→"
-          f"{nm(game, 'random_volley')}）把道纹换掉，X 与目标不变；换完仍是伤害，"
+          f"{nm(game, 'random_volley')}）把道纹换掉，X 与目标不变；换完改成分段伤害，"
           f"于是继续走{gl(game, 'spread')}与{nm(game, 'trial_block')}：")
     before = (b2.hp, b3.hp)
     act(game, a1, "dmg_square", 2, [b2])
@@ -333,13 +334,14 @@ def demo_reflect(game: Game) -> Game:
     a1, b2 = game.find("阿甲"), game.find("伯二")
     for char in (a1, b2):
         game.basic.grant_ability(char, "trial_thorns", "acquired", who="世界", what="试验能力")
+    game.basic.grant_ability(a1, "trial_square_hit", "innate", who="世界", what="试验伤害")
     game.begin_round()
     act(game, a1, "trial_thorns", 4, [a1])
     act(game, b2, "trial_thorns", 4, [b2])
     hp = (a1.hp, b2.hp)
     print("\n阿甲打伯二 4 点：伯二掉 4 → 伯二的反伤弹回阿甲 4 → 阿甲的反伤再弹回伯二 4，"
           "伯二那条监听这一单已经触发过，停。")
-    act(game, a1, "dmg_square", 2, [b2])
+    act(game, a1, "trial_square_hit", 2, [b2])
     print(f"→ 阿甲 {hp[0]}→{a1.hp}（掉 {hp[0] - a1.hp}）、伯二 {hp[1]}→{b2.hp}"
           f"（掉 {hp[1] - b2.hp}）")
     assert (hp[0] - a1.hp, hp[1] - b2.hp) == (4, 8), "互相反弹：各弹一次就停"
@@ -922,9 +924,10 @@ def demo_block_and_pierce(game: Game) -> Game:
     for key in ("trial_block2", "trial_pierce"):
         game.basic.grant_ability(a1, key, "acquired", who="世界", what="试验能力")
     game.basic.grant_ability(b1, "trial_block2", "acquired", who="世界", what="试验能力")
+    game.basic.grant_ability(a1, "trial_square_hit", "innate", who="世界", what="试验伤害")
     game.begin_round()
     act(game, b1, "trial_block2", 3, [b1])          # 伯一 壁垒3（持续2）
-    act(game, a1, "dmg_square", 2, [b1])            # X²=4 点：挡 3、漏 1
+    act(game, a1, "trial_square_hit", 2, [b1])            # X²=4 点：挡 3、漏 1
     print(f"\n→ 壁垒3 挡住 4 点伤害里的 3：伯一 命 {b1.hp}（35→34）")
     assert b1.hp == 34
     barrier = next(s for s in b1.statuses if s.kind == "壁垒")
@@ -969,13 +972,14 @@ def demo_will_and_leech(game: Game) -> Game:
     for key in ("trial_zero_hit", "trial_leech"):
         game.basic.grant_ability(a1, key, "acquired", who="世界", what="试验能力")
     game.basic.grant_ability(b1, "trial_will", "acquired", who="世界", what="试验能力")
+    game.basic.grant_ability(a1, "trial_square_hit", "innate", who="世界", what="试验伤害")
     game.begin_round()
     act(game, b1, "trial_will", 2, [b1])            # 伯一 化劲 2 层
     status = next(s for s in b1.statuses if s.kind == "化劲")
     act(game, a1, "trial_zero_hit", 1, [b1])        # 0 点伤害效果：也消耗 1 层
     print(f"\n→ 拂尘（0 点伤害）：化劲层数 {status.values['layers']}→1（0 伤害也消耗一层）")
     assert status.values["layers"] == 1
-    act(game, a1, "dmg_square", 3, [b1])            # X²=9 点伤害：1 层全抵
+    act(game, a1, "trial_square_hit", 3, [b1])            # X²=9 点伤害：1 层全抵
     status = next(s for s in b1.statuses if s.kind == "化劲")
     print(f"   9 点伤害：1 层抵掉整段 9，伯一 命 {b1.hp}（35→35）、层数→{status.values['layers']}")
     assert b1.hp == 35 and status.values["layers"] == 0

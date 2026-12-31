@@ -1,6 +1,6 @@
 # engine_v2 · 新引擎小样（返工后）
 
-验证「结构撑不撑得住」，不做界面、不搬其它内容。旧引擎（`engine/`）一行未改，本目录完全独立。
+声明式战斗引擎；正式道纹逐批迁入。网页、开放世界和存档的生产入口仍由旧引擎处理。
 
 ```bash
 .venv/bin/python -m engine_v2.acceptance              # 跑验收剧本，打印逐步记录
@@ -101,12 +101,12 @@
   "cost": [{"resource": "mana", "expr": "X"}],
   "target": {"mode": "explicit", "count": "1"},
   "duration": null,                 // null / "inf" / "X"
-  "ops": [{"op": "lose_hp", "amount": "X*X"}]
+  "ops": [{"op": "lose_hp_direct", "amount": "X*X"}]
 }
 ```
 
 动作只能使用 [`registry.py`](registry.py) 的 `PRIMITIVE_OPS`，不能自带代码。常用动作如
-`lose_hp`、`gain_hp`（可带 `clawback`）、`add_panel`、`surge_panel`、`make_group`、
+`lose_hp`（伤害）、`lose_hp_direct`（直接失血）、`gain_hp`（可带 `clawback`）、`add_panel`、`surge_panel`、`make_group`、
 `disable_abilities`、`move_status`、`add_status`、`extend_status`。
 
 **只写数据、不改引擎**就能装上新能力：`data/samples/trial_abilities.json` 是三条真能力

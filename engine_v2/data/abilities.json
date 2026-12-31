@@ -81,6 +81,7 @@
     {
       "key": "dmg_square",
       "heading": "杀伐",
+      "settlement_category": "直接失血",
       "timing": "active",
       "cost": [
         {
@@ -99,7 +100,7 @@
       "duration": null,
       "ops": [
         {
-          "op": "lose_hp",
+          "op": "lose_hp_direct",
           "amount": "X*X"
         }
       ]
