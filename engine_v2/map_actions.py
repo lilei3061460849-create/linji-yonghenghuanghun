@@ -1,20 +1,34 @@
 """Map-only sheets use the shared world grid, outside combat selections and turn costs."""
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from engine_v2.sheet import Sheet
 
 if TYPE_CHECKING:
-    from engine.world import Coord, WorldState
+    from engine.world import Coord, EncounterState, WorldState
     from engine_v2.game import Game
     from engine_v2.model import Character
+
+
+@dataclass(frozen=True)
+class EncounterBattle:
+    world: WorldState
+    encounter: EncounterState
+    participants: tuple[Character, ...]
+    battle: Game
+    world_turn: int
 
 
 class MapActions:
     def __init__(self, game: Game) -> None:
         self.game = game
+        self._encounter_battle: EncounterBattle | None = None
+
+    @property
+    def encounter_active(self) -> bool:
+        return self._encounter_battle is not None
 
     def terrain_permissions(self, holder: Character) -> frozenset[str]:
         return frozenset(terrain for relic in holder.relics if self.game.relic_passive(holder, relic)
@@ -22,6 +36,7 @@ class MapActions:
 
     def sync(self, world: WorldState) -> None:
         """The map's permissions are a projection, never a second source of identity."""
+        self.game.require_changes_allowed()  # 不提前公开仍可倒回的战场生死。
         for holder in self.game.characters:
             unit = world.actors.get(holder.uid)
             if unit is None or unit.is_illusion:
@@ -40,6 +55,78 @@ class MapActions:
         self.game.discoveries.require_clear()
         self.sync(world)
         return world.wait(actor_uid, turns)
+
+    def start_encounter(self, world: WorldState, encounter_id: str, *, seed: int | None = None) -> Game:
+        """Use the world encounter's real members as a fresh v2 battle roster."""
+        from engine_v2.game import Game
+
+        game = self.game
+        game.require_changes_allowed()
+        game.discoveries.require_clear()
+        game.declarations.require_clear()
+        owner = game.book_owner
+        encounter = world.encounters.get(encounter_id)
+        if (game.battle_in_progress or game.special.pending_redemption is not None or world.crown_exited
+                or owner is None or encounter is None or not encounter.active or owner.uid not in encounter.participants):
+            raise ValueError("没有可启动的死者之书持有者遭遇")
+        ids = set(encounter.participants)
+        if world.crown_holder_id in ids or len(ids) != len(encounter.participants) or any(
+                other is not encounter and other.active and ids.intersection(other.participants)
+                for other in world.encounters.values()):
+            raise ValueError("遭遇成员重复、跨场，或涉及尚未接通的持冠结算")
+        roster: list[Character] = []
+        for uid in encounter.participants:
+            unit = world.actors.get(uid)
+            char = game.by_uid(uid)
+            if unit is None or not unit.alive or unit.is_illusion or char is None or not char.alive or char.is_zeroed:
+                raise ValueError("遭遇成员缺少合法的地图单位或 v2 角色")
+            roster.append(char)
+        if len({char.faction_key for char in roster}) != 2:
+            raise ValueError("目前只衔接两个在场阵营的地图遭遇")
+
+        battle = Game(roster, game.registry, seed=seed, book_owner=owner, region=game.region)
+        for char in roster:
+            for key, value in {"present": True, "actions": 0, "used_abilities": {}, "no_net_change_rounds": 0,
+                               "withdrawal_layers": 0, "blocked_cycle_round": 0}.items():
+                battle.basic.set_cell(char, key, value, who="世界", what="初始化地图遭遇的战斗状态")
+        battle.start_battle()
+        self._encounter_battle = EncounterBattle(world, encounter, tuple(roster), battle, world.clock.turn)
+        world.record("v2_battle_started", owner.uid, encounter_id=encounter_id, seed=battle.seed,
+                     participants=list(encounter.participants))
+        return battle
+
+    def commit_encounter(self, battle: Game) -> str:
+        """Publish a completed lethal battle once. Do not treat an alive departure as a death."""
+        link = self._encounter_battle
+        if link is None or link.battle is not battle:
+            raise ValueError("只能提交当前地图遭遇对应的战斗")
+        if (not battle.battle_over or not battle.battle_result or battle.declarations.depth
+                or battle.declarations.pending or battle.special.pending_redemption is not None):
+            raise ValueError("须到战终且无未决项后才能提交战果")
+        world, encounter = link.world, link.encounter
+        ids = [char.uid for char in link.participants]
+        if (world.encounters.get(encounter.encounter_id) is not encounter or not encounter.active
+                or encounter.participants != ids or world.clock.turn != link.world_turn or world.crown_exited
+                or world.crown_holder_id in ids
+                or any(uid not in world.actors or not world.actors[uid].alive or world.actors[uid].is_illusion for uid in ids)):
+            raise ValueError("地图遭遇已变化，不能提交过期战果")
+        fallen = [char for char in link.participants if not char.alive]
+        if (not fallen or battle.battle_result == "脱战"
+                or any(char.alive and not char.present for char in link.participants)
+                or any(char.alive and char.present and char not in link.participants for char in battle.characters)):
+            raise ValueError("目前只提交普通命零战果，未衔接撤离、雕塑或战中招募等地图去留")
+
+        for char in fallen:
+            unit = world.actors[char.uid]
+            unit.alive = False
+            world.record("actor_died", char.uid, position=list(unit.position), encounter_id=encounter.encounter_id)
+        world.clear_dead_owners_illusions()
+        owner = battle.book_owner
+        outcome = "player_dead" if owner is not None and not owner.alive else "resolved"
+        world.finish_encounter(encounter.encounter_id, outcome)
+        battle._committed_to_world = True
+        self._encounter_battle = None
+        return outcome
 
     def _use(self, world: WorldState, holder: Character, key_or_name: str, x: int, *,
             params: dict[str, Any] | None = None) -> Sheet:

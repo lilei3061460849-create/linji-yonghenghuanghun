@@ -126,6 +126,7 @@ class Game:
         self.battle_over: bool = False
         self._battle_started = False
         self.battle_result: str | None = None
+        self._committed_to_world = False
         # 回始那一刻的快照：倒回要按它把队列与几处内存标记一起退回去
         self._round_open = False
         self._zeroed_snapshot: set[str] = set()
@@ -476,6 +477,12 @@ class Game:
     def battle_in_progress(self) -> bool:
         return self._battle_started and not self.battle_over
 
+    def require_changes_allowed(self) -> None:
+        if self._committed_to_world:
+            raise ValueError("战果已提交地图，不能再改动该场战斗")
+        if self.map_actions.encounter_active:
+            raise ValueError("请先结清当前地图遭遇")
+
     @ruling_boundary(block_discovery=True)
     def start_battle(self) -> None:
         """战始（跨战概念）：法力一场一池——按法限给满，再结算枯竭登记。
@@ -692,7 +699,8 @@ class Game:
         return uses is None or uses >= choice.durability_cost
 
     def has_valid_action(self, actor: Character) -> bool:
-        if (self.special.pending_redemption is not None or self.declarations.pending
+        if (self._committed_to_world or self.map_actions.encounter_active
+                or self.special.pending_redemption is not None or self.declarations.pending
                 or (not self.declarations.depth and self.discoveries.blocking_offer() is not None)
                 or actor not in self.characters or not actor.alive or not actor.present):
             return False

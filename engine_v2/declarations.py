@@ -56,6 +56,7 @@ def ruling_boundary(*, resume: bool = False, block_discovery: bool = False):
     def decorate(method):
         @wraps(method)
         def entry(game, *args, **kwargs):
+            game.require_changes_allowed()
             flow = game.declarations
             if resume and flow.depth:
                 raise ValueError("请在当前行动收口后再提交裁定或倒回")

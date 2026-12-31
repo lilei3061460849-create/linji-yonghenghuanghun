@@ -77,6 +77,7 @@ class BasicActions:
         restore: Callable[[], None] | None,
         restorable: bool = True,
     ) -> None:
+        self.game.require_changes_allowed()
         with write_scope(object()):
             mutate()
         change = self.ledger.record(
