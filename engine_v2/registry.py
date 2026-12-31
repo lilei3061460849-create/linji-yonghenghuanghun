@@ -205,6 +205,7 @@ class DeclarationSpec:
     judge_owner: bool
     confirmed: tuple[tuple[str, bool], ...]
     reuse: bool
+    on_false: str | None = None
 
 
 @dataclass(frozen=True)
@@ -224,6 +225,7 @@ class AbilitySpec:
     cooldown: str | None = None      # 冷却X：发动后再打完 X 场才能再用（X 表达式）
     declarations: tuple[DeclarationSpec, ...] = ()
     settlement_category: str | None = None
+    channel: str = "action"
 
     def describe(self) -> str:
         return f"{self.name}（{self.key}）：{self.text}"
@@ -530,6 +532,7 @@ class Registry:
             confirmed = entry.get("confirmed", {})
             count = entry.get("count", "X" if event is None else "1")
             judge_owner, reuse = entry.get("judge_owner", False), entry.get("reuse", False)
+            on_false = entry.get("on_false")
             if (not isinstance(key, str) or not key.strip() or key in result
                     or not isinstance(on, str) or on not in allowed
                     or not isinstance(judge, str) or judge not in EVENTS
@@ -537,14 +540,15 @@ class Registry:
                     or any(not isinstance(text, str) or not text.strip() or type(verdict) is not bool
                            for text, verdict in confirmed.items())
                     or type(judge_owner) is not bool or type(reuse) is not bool
-                    or type(count) not in (str, int)):
+                    or type(count) not in (str, int) or on_false not in (None, "kill_targets")):
                 raise SpecError(f"{where} 的声明须给出不重复的键、登记时点、判定时点与有效裁定规格")
             if judge in SHEET_PHASES and (
                     (event is None and SHEET_PHASES.index(on) > SHEET_PHASES.index(judge))
                     or (event is not None and judge in {"sheet.open", "sheet.before"})):
                 raise SpecError(f"{where} 的声明必须先公开，再在本单能到达的时点判定")
             Registry._validate_expr(count, f"{where}·声明数量")
-            result[key] = DeclarationSpec(key, str(count), on, judge, judge_owner, tuple(sorted(confirmed.items())), reuse)
+            result[key] = DeclarationSpec(key, str(count), on, judge, judge_owner,
+                                          tuple(sorted(confirmed.items())), reuse, on_false)
         return tuple(result.values())
 
     def _build_spec(self, raw: dict[str, Any]) -> AbilitySpec:
@@ -608,6 +612,16 @@ class Registry:
         category = raw.get("settlement_category")
         if category is not None and category not in SETTLEMENT_CATEGORIES:
             raise SpecError(f"{name} 的结算类别未登记：{category}")
+        declarations = self.declaration_specs(raw.get("declarations"), name)
+        channel = raw.get("channel", "action")
+        if channel not in ("action", "ruling"):
+            raise SpecError(f"{name} 的发动通道未登记：{channel}")
+        if channel == "ruling":
+            if (not declarations or any(d.on != "sheet.open" or d.judge != d.on for d in declarations)
+                    or costs or ops or listen or requires or type(raw.get("cooldown")) is not int
+                    or raw["cooldown"] < 1 or target.mode != "explicit" or target.domain != "character"
+                    or not target.exactly_one()):
+                raise SpecError(f"{name} 的独立裁定只登记即刻声明、单个对象和固定跨场冷却")
         return AbilitySpec(
             key=raw["key"],
             name=name,
@@ -622,8 +636,8 @@ class Registry:
             listen=listen,
             requires=requires,
             cooldown=raw.get("cooldown"),
-            declarations=self.declaration_specs(raw.get("declarations"), name),
-            settlement_category=category,
+            declarations=declarations,
+            settlement_category=category, channel=channel,
         )
 
     def install_ability(self, raw: dict[str, Any]) -> AbilitySpec:

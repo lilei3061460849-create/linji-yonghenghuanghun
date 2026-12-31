@@ -363,6 +363,12 @@
       "cost": [{"resource": "mana", "expr": "10*X"}, {"resource": "action", "expr": 1}],
       "target": {"mode": "explicit", "count": 1},
       "ops": [{"op": "add_status", "kind": "回合阻断", "remains": "inf", "values": {"skip_cycles": "X"}}]
+    },
+    {
+      "key": "ask_for_verdicts", "heading": "真理", "settlement_category": "无", "timing": "active", "channel": "ruling",
+      "target": {"mode": "explicit", "count": 1}, "cooldown": 2,
+      "declarations": [{"key": "statement", "count": "X", "on": "sheet.open", "judge": "sheet.open",
+                        "on_false": "kill_targets"}]
     }
   ]
 }

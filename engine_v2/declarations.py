@@ -25,6 +25,7 @@ class Declaration:
     ordinal: int
     x: int
     declared_round: int
+    scene_target: str | None = None
     judge_sid: int | None = None
     judge_round: int | None = None
     judge_subject_uid: str | None = None
@@ -35,7 +36,7 @@ class Declaration:
     def case(self) -> tuple:
         # 仅机制明确这几项足以确定适用范围时，才开放精确先例复用。
         return (self.spec, self.source, self.owner_uid, self.target_uids,
-                self.judge_subject_uid, self.ordinal, self.x, self.text)
+                self.judge_subject_uid, self.ordinal, self.x, self.text, self.scene_target)
 
 
 @dataclass(frozen=True)
@@ -127,7 +128,7 @@ class DeclarationFlow:
                 self._serial += 1
                 d = Declaration(f"d{self._serial}", item.spec, sheet.declaration_source,
                                 owner.uid, tuple(t.uid for t in sheet.targets), sheet.sid, text,
-                                index, sheet.x, self.game.round_no)
+                                index, sheet.x, self.game.round_no, scene_target=sheet.scene_target)
                 self._record(d, what="公开声明")
                 self.game.emit(f"  【声明 {d.did}】{owner.name} 在 {event} 公开：{text!r}")
 
@@ -195,5 +196,12 @@ class DeclarationFlow:
     def _announce(self, result: Declaration) -> None:
         label = "正确" if result.verdict else "错误"
         self.game.emit(f"  声明 {result.did}：裁定{label}（{result.verdict_source}）")
+        if not result.verdict and result.spec.on_false == "kill_targets":
+            if self.game.round_no and not self.game.battle_over:
+                owner = self.game.by_uid(result.owner_uid)
+                for uid in result.target_uids:
+                    char = self.game.by_uid(uid)
+                    if char is not None and self.game.special.effect_target_available(char):
+                        self.game.die(char, killer_uid=owner.uid if owner else None, reason="声明被裁定为说谎")
         self.game.open_event("declaration.judged", subject=self.game.by_uid(result.owner_uid),
                              label=f"声明 {result.did} 裁定", extra={"declaration": result})

@@ -218,6 +218,7 @@ class Character:
         depletion: int = 0,
         creation_controller: str | None = None,
         role_count: int = 1,
+        reincarnator: bool = False,
     ) -> None:
         if type(role_count) is not int or role_count < 1:
             raise ValueError("角色份数须为正整数")
@@ -250,6 +251,7 @@ class Character:
                 "changed_this_round": Cell("changed_this_round", False),
                 "no_net_change_rounds": Cell("no_net_change_rounds", 0),
                 "monster": Cell("monster", monster),
+                "reincarnator": Cell("reincarnator", reincarnator),
                 "depletion": Cell("depletion", depletion),
                 "panel_cost_layers": Cell("panel_cost_layers", {}),
                 "cooldowns": Cell("cooldowns", {}),

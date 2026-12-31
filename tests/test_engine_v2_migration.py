@@ -1051,3 +1051,62 @@ def test_extra_cycles_can_trigger_real_mediocrity_without_hp_loss(pair):
     assert any(relic.key == "free_crystal" and relic.durability == 1 for relic in pair.modern[0].relics)
     assert any(item.name == "自由结晶" for item in pair.old.state.consumables)
     assert target.get("no_net_change_rounds") == 0
+
+
+def test_standalone_ruling_validates_sentence_count_and_commits_only_cooldown(pair):
+    from engine_v2.declarations import DeclarationPending
+
+    truth = pair.give("真理")
+    actor, target, _ = pair.modern
+    pair.legacy[0].mana_limit = 1
+    pair.new.basic.set_panel(actor, "mana_limit", 1, **SOURCE)
+    pair.set_value(0, "mana", 0)
+    pair.new.basic.set_cell(actor, "actions", 0, **SOURCE)
+    args = {"daowen_name": "真理", "x": 2, "target_ref": "enemy:0"}
+
+    def modern(texts):
+        return pair.new.use_ability(actor, truth.key, 2, [target],
+                                    params={"choices": {"declarations": {"statement": texts}}})
+
+    assert not pair.old.execute_action("use_daowen", {**args, "statement": "只有一句"})["success"]
+    assert not modern(["只有一句"]).valid and not actor.cooldowns
+    assert pair.old.execute_action("use_daowen", {**args, "statement": "甲句。乙句！"})["success"]
+    assert modern(["甲句", "乙句"]).valid
+    assert pair.legacy[0].dao_wen["真理"].cooldown_remaining == actor.cooldowns[truth.key] == 2
+    assert actor.actions == 0 and pair.legacy[0].actions_used_this_round == 0 and actor.mana == 0
+    with pytest.raises(DeclarationPending):
+        pair.new.begin_round()
+    dids = [d.did for d in pair.new.declarations.pending]
+    assert len(dids) == 2 and all(d.target_uids == (target.uid,) for d in pair.new.declarations.pending)
+    pair.new.submit_declaration_rulings({dids[0]: True})
+    assert target.alive and len(pair.new.declarations.pending) == 1
+    pair.new.submit_declaration_rulings({dids[1]: False})
+    ruled = pair.old.submit_ruling("自定义", "乙句由裁定者确认为说谎", {"verdict": "lie"})
+    assert ruled["truth_verdict"]["died"] and target.is_dead and pair.legacy[1].current_hp == target.hp == 0
+    assert not any(s.subject is target and s.event == "hp.loss" for s in pair.new.sheets)
+    with pytest.raises(ValueError, match="不能编入法术"):
+        pair.new.define_spell(actor, "不合法法术", [{"ability": truth.key}])
+    pair.new.rewind_to_round_start()
+    assert actor.cooldowns[truth.key] == 2 and target.alive
+    pair.new.cleanup_battle_end()
+    assert actor.cooldowns[truth.key] == 1
+    pair.new.cleanup_battle_end()
+    assert actor.cooldowns[truth.key] == 0
+    print("真理：恰2句，无出手，无普通反应链，即时登记2场冷却；只在判为说谎后直接命零")
+
+
+def test_standalone_ruling_accepts_unbound_scene_target_without_killing(pair):
+    truth = pair.give("真理")
+    actor, target, _ = pair.modern
+    pair.old.state.phase = "pre_battle"
+    new = Game(pair.modern, pair.new.registry, book_owner=actor)
+    before = target.hp
+    old = pair.old.execute_action("use_daowen", {"daowen_name": "真理", "x": 1,
+        "target_name": "过路商人", "statement": "此前见过我"})
+    sheet = new.use_ability(actor, truth.key, 1,
+        params={"choices": {"declarations": {"statement": ["此前见过我"]}, "scene": {"target": "过路商人"}}})
+    assert old["success"] and sheet.valid and sheet.scene_target == "过路商人"
+    d, = new.declarations.pending
+    assert d.scene_target == "过路商人" and not d.target_uids
+    new.submit_declaration_rulings({d.did: False})
+    assert target.hp == before and target.alive

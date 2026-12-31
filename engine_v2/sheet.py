@@ -83,6 +83,7 @@ class Sheet:
     status_choices: dict[tuple[str, str], tuple[int, ...]] = field(default_factory=dict)
     declaration_inputs: tuple[DeclarationInput, ...] = ()
     declaration_source: str = ""
+    scene_target: str | None = None
     forbid_reason: str | None = None
     valid: bool = True
     automatic: bool = False

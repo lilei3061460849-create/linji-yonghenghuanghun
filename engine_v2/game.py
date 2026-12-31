@@ -313,6 +313,8 @@ class Game:
                 raise ValueError(f"法术步骤的道纹没登记：{key}")
             if not char.has_ability(key):
                 raise ValueError(f"{char.name} 未持有 {self._name(key)}，不能定义该法术")
+            if self.registry.abilities[key].channel != "action":
+                raise ValueError("独立裁定不能编入法术")
             step_x = step.get("x", "X")
             validate_expr(step_x, {"count"})
             norm_steps.append({"ability": key, "x": step_x,
@@ -352,7 +354,11 @@ class Game:
             if self.special.pending_redemption is not None or not char.alive or not char.present:
                 self.emit("  法术中断：待救赎或施放者已离场")
                 return
-            blocked = self._ability_block(char, self.registry.abilities[step["ability"]], automatic=auto)
+            step_spec = self.registry.abilities[step["ability"]]
+            if step_spec.channel != "action":
+                self.emit(f"  法术中断：第 {index + 1} 步不是普通法术步骤")
+                return
+            blocked = self._ability_block(char, step_spec, automatic=auto)
             if blocked:
                 self.emit(f"  法术中断：第 {index + 1} 步：{blocked}")
                 return
@@ -657,6 +663,8 @@ class Game:
             if instance.disabled or actor.cooldowns.get(instance.key, 0) > 0:
                 continue
             spec = self.registry.abilities[instance.key]
+            if spec.channel != "action":
+                continue  # 独立裁定不是占用出手的行动。
             # 属性点代价可透支（X 理论上无上界）：可用性启发用池子兜底
             upper = max(1, actor.mana) + 3
             if any(c.resource == "points" for c in spec.costs):
@@ -1000,11 +1008,45 @@ class Game:
             f"  结算单#{sheet.sid} 开单：{actor.name} 用【{spec.name}】X={x}"
             f" → {sheet.target_names()}"
         )
+        if spec.channel == "ruling":
+            return self._open_standalone_ruling(sheet)
         if not self._static_validate(sheet):
             return sheet
         if not self._prepare_declarations(sheet, spec.declarations, f"ability:{spec.key}"):
             return self._void(sheet)
         return self._resolve_sheet(sheet)
+
+    def _open_standalone_ruling(self, sheet: Sheet) -> Sheet:
+        """声明先验、固定冷却；不发普通出手/付费、插手或选中反应。"""
+        actor, spec = sheet.actor, sheet.ability
+        instance = actor.ability(spec.key)
+        if (actor not in self.characters or not actor.alive or not actor.present
+                or (actor is not self.book_owner and not (actor.get("reincarnator") and self.book_owner is not None
+                                                         and self.is_enemy(actor, self.book_owner)))
+                or instance is None or instance.disabled or actor.cooldowns.get(spec.key, 0)
+                or sheet.automatic or sheet.params.get("spell_step")):
+            sheet.forbid("角色不能打开独立裁定")
+            return self._void(sheet)
+        if type(sheet.x) is not int or sheet.x < 1:
+            sheet.forbid("声明数量须为正整数")
+            return self._void(sheet)
+        in_battle = self.round_no > 0 and not self.battle_over
+        missing = not sheet.targets
+        if missing and not in_battle:
+            name = sheet.submitted_choice("scene", "target")
+            if isinstance(name, str) and name.strip():
+                sheet.scene_target = name.strip()
+        if ((missing and sheet.scene_target is None) or (not missing and (
+                len(sheet.targets) != 1 or sheet.targets[0] not in self.characters
+                or not self.special.effect_target_available(sheet.targets[0])))):
+            sheet.forbid("须指定单个有效对象；仅局外可提交场景中对象名称")
+            return self._void(sheet)
+        if not self._prepare_declarations(sheet, spec.declarations, f"ability:{spec.key}"):
+            return self._void(sheet)
+        self._register_cooldown(sheet)
+        self.declarations.on_event("sheet.open", sheet, {})
+        sheet.phase = "记账"
+        return sheet
 
     def _invoke_triggered_ability(self, parent: Sheet, actor: Character,
                                   key: str, up_to: list[str]) -> bool:

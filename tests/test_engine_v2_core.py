@@ -86,9 +86,13 @@ def test_every_ability_is_pure_data():
     assert registry.abilities, "至少要装上杀伐与再生当靶子"
     for spec in registry.abilities.values():
         assert spec.timing in {"active"}
-        assert spec.costs, f"{spec.key} 没有代价"
         assert spec.target.mode in {"explicit", "mapped"}
-        assert spec.ops, f"{spec.key} 没有动作"
+        if spec.channel == "ruling":
+            assert type(spec.cooldown) is int and spec.cooldown > 0
+            assert spec.declarations and all(d.on == d.judge == "sheet.open" for d in spec.declarations)
+        else:
+            assert spec.costs, f"{spec.key} 没有代价"
+            assert spec.ops, f"{spec.key} 没有动作"
         for op in spec.ops:
             assert op["op"] in PRIMITIVE_OPS
         assert spec.text, f"{spec.key} 没有原文"
