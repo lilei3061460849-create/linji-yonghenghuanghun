@@ -616,7 +616,7 @@ class EventBus:
                     replacing = owner.ability(reply["ability"])
                 else:
                     replacing = None
-                if replacing is None or replacing.origin == "innate":
+                if replacing is None or not replacing.uses_page:
                     game.emit(f"  {owner.name} 的额外获得保留原页：请明确放弃或指定自身后天道纹")
                     return False
                 game.basic.remove_ability(owner, replacing.key, who=owner.name, what="残韵自选腾页")
@@ -631,18 +631,7 @@ class EventBus:
             holder_name = action.get("target", "sheet_actor")
             holder = sheet.actor if holder_name == "sheet_actor" else listener.owner
             old = sheet.original_ability or sheet.ability
-            if holder.has_ability(old.key):
-                game.basic.remove_ability(
-                    holder, old.key, who=listener.owner.name, what="残韵永久替换"
-                )
-            if not holder.has_ability(new_spec.key):
-                game.basic.grant_ability(
-                    holder, new_spec.key, game.ability_origin(new_spec),
-                    who=listener.owner.name, what="残韵永久替换",
-                )
-            game.emit(
-                f"  替换：{holder.name} 的【{old.name}】永久变成【{new_spec.name}】"
-            )
-            return True
+            return game.transfers.replace_card(holder, old.key, new_spec, who=listener.owner.name,
+                                               what="残韵永久替换", inherit=True)
 
         raise ValueError(f"没实现的插手动作：{kind}")

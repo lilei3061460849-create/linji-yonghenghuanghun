@@ -21,7 +21,7 @@ from engine_v2.ability_transfers import AbilityTransfers
 from engine_v2.arithmetic import ceil_div, ceil_sqrt
 from engine_v2.basic import BLOOD_PER_POINT, POINTS_PER_MANA, BasicActions
 from engine_v2.corpses import CorpseBook, PanelSnapshot
-from engine_v2.cost_layers import PANEL_COSTS, chosen_resource, plan_reshape
+from engine_v2.cost_layers import PANEL_COSTS, REVERSIBLE_COSTS, chosen_resource, owned_layers, plan_reshape
 from engine_v2.creations import AbilityOrder, CreationRules
 from engine_v2.declarations import Declaration, DeclarationFlow, ruling_boundary
 from engine_v2.special_events import SpecialEvents
@@ -731,7 +731,7 @@ class Game:
         }
 
     def acquired_count(self, char: Character) -> int:
-        return len([a for a in char.abilities if a.origin != "innate"])
+        return sum(card.uses_page for card in char.abilities)
 
     def has_free_page(self, char: Character, *, count: int = 1) -> bool:
         if count == 0 or self.special.is_monster(char):
@@ -753,7 +753,8 @@ class Game:
         if self.ability_origin(spec) == "innate" or self.has_free_page(holder):
             return True
         replacing = holder.ability(sheet.ability.key)
-        return holder is not responder and replacing is not None and replacing.origin != "innate"
+        return (holder is not responder and replacing is not None and replacing.uses_page
+                and self.transfers.retention(holder) is None)
 
     # ---- 插手选择 ------------------------------------------------------
     def set_policy(self, policy: Callable[..., Any] | None) -> None:
@@ -1221,9 +1222,20 @@ class Game:
                     op_runner.choose_payment_resource(sheet, op)
                 if kind == "reshape_cost_layers":
                     for target in dict.fromkeys(op_runner.op_targets(self, sheet, op, {})):
+                        if op["mode"] == "reduce":
+                            total = sum(owned_layers(target, kind) for kind in REVERSIBLE_COSTS)
+                            if not self._adjust_target_count(sheet, sheet.x, min(sheet.x, total)):
+                                return False
                         plan, destination = plan_reshape(sheet, target, mode=op["mode"], preflight=True)
                         if destination is not None and not self._adjust_target_count(sheet, sheet.x, sum(plan.values())):
                             return False
+                if kind == "edit_held_abilities":
+                    target, = op_runner.op_targets(self, sheet, op, {})
+                    candidates = self.transfers.edit_candidates(sheet, target, op["mode"])
+                    if not self._adjust_target_count(sheet, sheet.x, min(sheet.x, len(candidates))):
+                        return False
+                    if op["mode"] == "archive_replace":
+                        self.transfers.choose_edits(sheet, target, candidates)
                 if kind == "advance_withdrawal" and (blocked := self.mobility.withdrawal_block()):
                     raise ValueError(blocked)
                 if kind == "transfer_payment":

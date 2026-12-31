@@ -749,7 +749,7 @@ class BasicActions:
 
     # ---- 能力与遗物 ----------------------------------------------------
     def grant_ability(self, char: Character, key: str, origin: str, *, who: str,
-                      what: str) -> AbilityInstance | None:
+                      what: str, page_exempt: bool = False) -> AbilityInstance | None:
         if key in char.forgotten:
             # 失忆X（正文）：本次轮回永久失去，无法再次获得。
             self._emit(who=who, what=f"{what}：{char.name} 已失忆 {key}，无法再次获得",
@@ -758,7 +758,7 @@ class BasicActions:
                        after=f"{len(char.abilities)} 张（失忆，拒绝获得 {key}）",
                        mutate=lambda: None, restore=lambda: None)
             return None
-        instance = AbilityInstance(key=key, origin=origin)
+        instance = AbilityInstance(key=key, origin=origin, page_exempt=page_exempt)
         self._emit(
             who=who,
             what=what,

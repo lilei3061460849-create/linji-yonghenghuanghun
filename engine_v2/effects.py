@@ -190,6 +190,11 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         game.creations.merge(targets, who=who, what=sheet.title())
         return
 
+    if kind == "edit_held_abilities":
+        for target in dict.fromkeys(targets):
+            game.transfers.edit_held(sheet, target, op["mode"])
+        return
+
     if kind == "transfer_abilities":
         try:
             source, dest, keys = game.transfers.select(sheet, targets, recipient_domain=op["recipient_domain"])

@@ -897,3 +897,90 @@ def test_blocked_withdrawal_rejects_before_either_cost(pair):
     pair.new.basic.grant_relic(caster, "anchor_field", **SOURCE)
     pair.cast("传送", 1, 0, valid=False)
     assert (caster.mana, caster.actions, caster.get("withdrawal_layers")) == (30, 1, 0)
+
+
+def grant_target_card(pair, index, name):
+    spec = pair.new.registry.spec_for_name(name)
+    pair.legacy[index].dao_wen[name] = DaoWenInstance(DaoWen(name, "", "", "", ""))
+    return pair.new.basic.grant_ability(pair.modern[index], spec.key, pair.new.ability_origin(spec), **SOURCE)
+
+
+def test_replacement_lowers_cost_archives_original_instances_and_rewinds(pair):
+    infection = pair.give("感染")
+    target = pair.modern[1]
+    target_old = pair.legacy[1]
+    target_old.dao_wen.clear()
+    originals = {name: grant_target_card(pair, 1, name) for name in ("杀伐", "不死")}
+    pair.new.begin_round()
+    pair.cast("感染", 1, 1, valid=False)  # 2选1须明确提交，失败不先扣。
+    assert pair.modern[0].mutation == 0 and pair.modern[0].actions == 1
+    sheet = pair.cast("感染", 5, 1)
+    assert sheet.x == 2 and pair.modern[0].mutation == pair.legacy[0].mutation_count == 4
+    assert target.ability_keys() == [infection.key] and list(target_old.dao_wen) == ["感染"]
+    assert set(target_old.infected_daowen_originals) == set(originals)
+    assert all(target.get("ability_archive")[card.key] is card for card in originals.values())
+    restored = originals["杀伐"]
+    assert pair.new.transfers.restore_archived(target, restored.key, **SOURCE)
+    assert target.ability(restored.key) is restored
+    pair.new.rewind_to_round_start()
+    assert pair.modern[0].mutation == 4 and not target.get("ability_archive")
+    assert all(target.ability(card.key) is card for card in originals.values())
+
+
+def test_retention_counts_real_replacements_and_keeps_old_ability(pair):
+    retain = pair.give("出土")
+    victim, attacker, _ = pair.modern
+    main_old = pair.legacy[0]
+    grant_target_card(pair, 0, "杀伐")
+    grant_target_card(pair, 0, "全力")
+    infect = grant_target_card(pair, 1, "感染")
+    pair.cast("出土", 1)
+    assert victim.hp == 141 and victim.statuses[0].values["layers"] == 1
+    assert main_old.get_status_value("出土") == 1
+    for name, kept in (("杀伐", True), ("全力", False)):
+        pair.old.state.turn_side = "opponent_side"
+        pair.legacy[1].actions_used_this_round = 0
+        pair.new.basic.set_cell(attacker, "actions", 1, **SOURCE)
+        key = pair.new.registry.spec_for_name(name).key
+        old = pair.old.execute_action("use_daowen", {"daowen_name": "感染", "x": 1, "actor_ref": "enemy:0",
+            "target_ref": "player:0", "daowen_names": [name], "trigger_spell_choices": {}})
+        result = pair.new.use_ability(attacker, infect.key, 1, [victim],
+                                      params={"choices": {"abilities": {victim.uid: [key]}}})
+        assert old["success"] and result.valid, (old.get("error"), result.forbid_reason)
+        assert (name in main_old.dao_wen) == victim.has_ability(key) == kept
+        assert victim.has_ability(retain.key) and victim.has_ability(infect.key)
+    pair.assert_panels()
+    assert main_old.get_status_value("出土") == 0 and pair.new.transfers.retention(victim) is None
+    print("出土1：实付10命换1次；首次感染保留杀伐，次次替掉全力，新道纹只追加一个实例")
+
+
+def test_borrow_lowers_to_unowned_count_and_does_not_take_source_or_page(pair):
+    pair.give("原初")
+    caster, target, _ = pair.modern
+    pair.legacy[1].dao_wen.clear()
+    copies = [grant_target_card(pair, 1, name) for name in ("迟滞", "不死")]
+    before = pair.new.acquired_count(caster)
+    sheet = pair.cast("原初", 5, 1)
+    assert sheet.x == 2 and caster.mutation == pair.legacy[0].mutation_count == 10
+    assert {draw.value for draw in pair.new.ledger.draws if draw.what == "原初"} == {card.key for card in copies}
+    assert all(caster.ability(card.key) is not card and target.ability(card.key) is card for card in copies)
+    assert pair.new.acquired_count(caster) == before
+    pair.cast("原初", 2, 1, valid=False)
+    assert caster.mutation == 10
+    pair.new.cleanup_battle_end()
+    assert all(caster.has_ability(card.key) for card in copies)
+
+
+def test_purification_clamps_to_all_live_layers_not_the_chosen_total(pair):
+    pair.give("净化")
+    caster, target, _ = pair.modern
+    pair.legacy[0].mana_limit = 80
+    pair.new.basic.set_panel(caster, "mana_limit", 80, **SOURCE)
+    pair.set_value(0, "mana", 80)
+    args = {"choices": {"cost_layers": {"reduce": {"mana_limit": None}}}}
+    pair.cast("净化", 3, 1, valid=False, params=args, legacy_params={"cost_choices": [{"type": "法限"}]})
+    assert caster.mana == 80 and caster.actions == 1
+    pair.old.combat.pay_numeric_cost(pair.legacy[1], "法限", 2)
+    pair.new.basic.adjust_cost_layers(target, "mana_limit", 2, restorable=False, **SOURCE)
+    sheet = pair.cast("净化", 3, 1, params=args, legacy_params={"cost_choices": [{"type": "法限"}]})
+    assert sheet.x == 2 and (caster.mana, target.mana_limit) == (40, 30)

@@ -58,6 +58,7 @@ PRIMITIVE_OPS = frozenset(
         "admit_creations",
         "record_corpses",
         "transfer_abilities",
+        "edit_held_abilities",
         "return_ability",
         "merge_creations",
         "set_role_count",
@@ -69,7 +70,7 @@ PRIMITIVE_OPS = frozenset(
     }
 )
 # 以一名来源或持有者为参数的动词。
-SINGLE_TARGET_OPS = frozenset({"move_status", "transfer_abilities", "toggle_relics", "take_relic", "seal_relic",
+SINGLE_TARGET_OPS = frozenset({"move_status", "transfer_abilities", "edit_held_abilities", "toggle_relics", "take_relic", "seal_relic",
                                "reset_relic_durability", "remove_statuses"})
 # 这些动词处理单据／到期凭据，而非另一批角色，不能宣称把凭据发给场上所有人。
 _CONTEXT_OPS = frozenset({"admit_creations", "merge_creations", "random_pool", "return_ability", "release_relic",
@@ -425,11 +426,13 @@ class Registry:
             if kind == "add_durability" and op.get("relics", "source") not in {"source", "held"}:
                 raise SpecError(f"{where} 的耐久增减需要有效的遗物范围")
             if kind == "reshape_cost_layers" and (op.get("mode") not in ("reduce", "convert")
-                    or (op["mode"] == "convert" and not (scope == "self" or (scope == "selected" and single_selection)))):
-                raise SpecError(f"{where} 须声明可逆代价处理方式，转换须固定1名对象")
+                    or not (scope == "self" or (scope == "selected" and single_selection))):
+                raise SpecError(f"{where} 须声明可逆代价处理方式及固定1名对象")
             if kind == "transfer_payment" and ("amount" not in op or not isinstance(op.get("default_payment"), str)
                                                 or op["default_payment"] not in TRANSFERABLE_RESOURCES):
                 raise SpecError(f"{where} 须声明转移额度与资源选择的合法缺省值")
+            if kind == "edit_held_abilities" and op.get("mode") not in ("archive_replace", "borrow"):
+                raise SpecError(f"{where} 须声明道纹变更方式")
             if kind in {"suspend_presence", "advance_withdrawal"} and "amount" not in op:
                 raise SpecError(f"{where} 的战场移动需要回合数或进度量")
             if kind == "execute_at_hp_threshold" and "at_most" not in op:

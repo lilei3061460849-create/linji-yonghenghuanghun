@@ -138,7 +138,7 @@ class CreationRules:
                     raise ValueError("冲突道纹实例的合并归属待裁")
                 if existing is None:
                     known[card.key] = card
-                    incoming += card.origin != "innate"
+                    incoming += card.uses_page
         if not game.has_free_page(leader, count=incoming):
             raise ValueError("接收造物须有足够的死者之页")
 

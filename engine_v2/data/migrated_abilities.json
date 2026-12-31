@@ -329,6 +329,25 @@
       "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}], "tags": ["innate"],
       "target": {"mode": "explicit", "count": 1},
       "ops": [{"op": "advance_withdrawal", "amount": "X"}]
+    },
+    {
+      "key": "retain_original_cards", "heading": "出土", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "hp", "expr": "10*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 0},
+      "ops": [{"op": "add_status", "kind": "保留原道纹", "target": "self", "remains": "inf",
+               "values": {"layers": "X"}, "payload": {"retain_transferred_ability": true}}]
+    },
+    {
+      "key": "archive_ability_replacement", "heading": "感染", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mutation", "expr": "2*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "edit_held_abilities", "mode": "archive_replace"}]
+    },
+    {
+      "key": "borrow_unknown_cards", "heading": "原初", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mutation", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "edit_held_abilities", "mode": "borrow"}]
     }
   ]
 }

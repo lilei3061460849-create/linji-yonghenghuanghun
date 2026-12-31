@@ -103,6 +103,11 @@ class AbilityInstance:
     origin: str = "acquired"          # innate / acquired
     disabled: bool = False            # 被停用类效果关掉
     note: str = ""
+    page_exempt: bool = False
+
+    @property
+    def uses_page(self) -> bool:
+        return self.origin != "innate" and not self.page_exempt
 
     @property
     def usable(self) -> bool:
@@ -246,6 +251,7 @@ class Character:
                 "panel_cost_layers": Cell("panel_cost_layers", {}),
                 "cooldowns": Cell("cooldowns", {}),
                 "forgotten": Cell("forgotten", []),
+                "ability_archive": Cell("ability_archive", {}),
                 "spells": Cell("spells", []),
                 "used_abilities": Cell("used_abilities", {}),
                 "actions": Cell("actions", 0),
