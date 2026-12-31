@@ -20,7 +20,7 @@ from engine_v2 import effects as op_runner
 from engine_v2.ability_calls import AbilityCalls
 from engine_v2.ability_transfers import AbilityTransfers
 from engine_v2.arithmetic import ceil_div, ceil_sqrt
-from engine_v2.basic import BLOOD_PER_POINT, POINTS_PER_MANA, BasicActions
+from engine_v2.basic import BLOOD_PER_POINT, POINTS_PER_MANA, BasicActions, LifeDebit
 from engine_v2.corpses import CorpseBook, PanelSnapshot
 from engine_v2.cost_layers import PANEL_COSTS, REVERSIBLE_COSTS, chosen_resource, owned_layers, plan_reshape
 from engine_v2.creations import AbilityOrder, CreationRules
@@ -2113,15 +2113,30 @@ class Game:
             return -delta
         if effect.kind == "damage":
             before = target.hp
-            delta = self.basic.change_hp(
-                target, -effect.amount, who=who,
-                what=f"{label} 伤害{effect.amount}",
-                source_uid=effect.source_uid,
-            )
-            self.emit(
-                f"  执行：{target.name} 受到 {effect.amount} 点伤害"
-                f"（来源：{who}），命 {before}→{target.hp}"
-            )
+
+            def damage_event(event: str) -> None:
+                self.open_event(event, subject=target, actor=self.by_uid(effect.source_uid),
+                                label=f"{target.name} 受到伤害",
+                                extra={"actual_damage": effect.actual_damage, "actual_life_loss": effect.actual_life_loss,
+                                       "damage_source_uid": effect.source_uid})
+
+            def after_debit(debit: LifeDebit) -> None:
+                effect.actual_damage, effect.actual_life_loss = debit.amount, debit.lost
+                self.emit(f"  执行：{target.name} 受到 {debit.amount} 点伤害"
+                          f"（来源：{who}），命 {before}→{before - debit.lost}")
+                if debit.amount > 0:
+                    damage_event("damage.applied")
+
+            # 伤后回复 → 本笔实失监听 → 全场伤害见证；都结清后才检查原受击者是否低血离场。
+            with self.special.defer_redemption(target):
+                delta = self.basic.change_hp(
+                    target, -effect.amount, who=who, what=f"{label} 伤害{effect.amount}",
+                    source_uid=effect.source_uid, check_events=False, after_debit=after_debit,
+                )
+                if effect.actual_damage > 0:
+                    damage_event("damage.after")
+            if delta < 0:
+                self.special.recheck(target, "hp", source_uid=effect.source_uid)
             # 吸血（正文：造成伤害后回复自身等量，按本次实际伤害，扣格挡后）
             if effect.payload.get("leech") and delta < 0 and (leecher := self.by_uid(effect.source_uid)) is not None:
                 self.apply_heal(leecher, -delta, who=who, what=f"{label} 吸血（实际伤害 {-delta}）")

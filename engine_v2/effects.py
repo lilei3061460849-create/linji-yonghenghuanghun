@@ -63,8 +63,8 @@ def _ref_value(ref: str, ctx: dict[str, Any]) -> int:
     effect = ctx.get("effect")
     if ref == "effect.amount" and effect is not None:
         return int(effect.amount)
-    if ref == "event.crossings":
-        return int(ctx.get("crossings", 0))
+    if ref.startswith("event."):
+        return int(ctx.get(ref.removeprefix("event."), 0))
     if ref.startswith("status.values."):
         status = ctx.get("status")
         if status is not None:

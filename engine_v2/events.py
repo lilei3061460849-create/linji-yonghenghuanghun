@@ -22,6 +22,7 @@ from typing import Any
 from engine_v2.arithmetic import ceil_div
 from engine_v2.model import Character, RelicInstance, Status
 from engine_v2.numeric import own_relic_op
+from engine_v2.registry import ORDERED_EVENTS
 from engine_v2.sheet import CostItem, Effect, Sheet
 from engine_v2.targeting import OP_TARGETS, recipients
 
@@ -140,7 +141,7 @@ class EventBus:
                             )),
                         )
                     )
-        if event == "damage.adjust":
+        if event in ORDERED_EVENTS:
             out.sort(key=lambda listener: listener.priority)
         return out
 
@@ -158,6 +159,8 @@ class EventBus:
                 if not sheet.valid:
                     return
                 if not listener.owner.present and listener.owner is not ctx.get("subject"):
+                    continue
+                if event in {"damage.applied", "damage.after"} and not self.game.special.effect_target_available(listener.owner):
                     continue
                 if listener.relic is not None and not self.game.relic_passive(listener.owner, listener.relic):
                     continue
@@ -270,6 +273,11 @@ class EventBus:
         if when.get("effect_target_is_owner") and (effect is None or effect.target is not listener.owner):
             return False
         if when.get("effect_amount_positive") and (effect is None or effect.amount <= 0):
+            return False
+        if "damage_source_is_owner" in when and ((ctx.get("damage_source_uid") == listener.owner.uid)
+                                                 != when["damage_source_is_owner"]):
+            return False
+        if (flag := when.get("owner_without_flag")) and listener.owner.status_flag(flag):
             return False
         if when.get("actor_is_owner") and actor is not listener.owner:
             return False

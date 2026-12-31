@@ -11,6 +11,7 @@ CHARACTER_VALUES = frozenset({"hp", "mana", "blood_limit", "mana_limit", "role_c
                                "fake_points", "actions", "cooldown", "depletion", "battle_start_blood_limit", "panel_points"})
 
 RELIC_VALUES = frozenset({"durability"})
+EVENT_VALUES = frozenset({"crossings", "actual_damage", "actual_life_loss"})
 
 FOLLOW_FIELDS = frozenset({"blood_limit", "mana_limit", "role_count"})
 FOLLOW_SOURCES = FOLLOW_FIELDS | {"mutation", "points", "fake_points", "cooldown", "depletion"}

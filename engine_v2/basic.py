@@ -5,7 +5,7 @@
 """
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Sequence, TypeVar
 
 from engine_v2.arithmetic import ceil_div
@@ -38,6 +38,12 @@ _Draw = TypeVar("_Draw")
 BLOOD_PER_POINT = 6
 POINTS_PER_MANA = 2
 PANEL_FIELDS = {"blood_limit", "mana_limit"}
+
+
+@dataclass(frozen=True)
+class LifeDebit:
+    amount: int  # 待扣数值，尚未按可扣的生命池截断。
+    lost: int    # 生命格子本次实际减少量；不含后续回复。
 
 
 class BasicActions:
@@ -343,9 +349,10 @@ class BasicActions:
     def change_hp(self, char: Character, delta: int, *, who: str, what: str,
                   restorable: bool = True, source_uid: str | None = None,
                   check_events: bool = True, pre_zero: PanelSnapshot | None = None,
-                  apply_loss_cap: bool = True) -> int:
-        """改当前生命并返回本笔实际差值，不把后续触发另改的生命算进来。"""
+                  apply_loss_cap: bool = True, after_debit: Callable[[LifeDebit], None] | None = None) -> int:
+        """改当前生命并返回本笔实际差值；来源专有的落地窗口先于统一失血监听。"""
         before = char.hp
+        debit = 0
         if delta >= 0:
             after = before + delta
             if not self.hp_cap_exempt(char):
@@ -354,19 +361,23 @@ class BasicActions:
             statuses = char.active_statuses()
             floor = max((status.values.get("hp_floor", 0) for status in statuses), default=0)
             floor = min(before, floor) if char.alive else 0
-            after = max(floor, before + delta, 0)
-            if after < before:
+            if before > floor:
                 repeat = 0
                 for status in statuses:
                     extra = status.values.get("loss_repeat_once", 0)
                     if extra > 0:
                         self.detach_status(char, status, who=who, what="用毕：下一笔实际失血复制")
                         repeat += extra
-                after = max(floor, before - (before - after) * (1 + repeat))
+                debit = -delta * (1 + repeat)
                 if apply_loss_cap:
-                    cap = min((s.values["hp_loss_cap"] for s in statuses if "hp_loss_cap" in s.values), default=before)
-                    after = max(after, before - max(0, cap))
+                    cap = min((s.values["hp_loss_cap"] for s in statuses if "hp_loss_cap" in s.values), default=debit)
+                    debit = min(debit, max(0, cap))
+                if floor > 0:
+                    debit = min(debit, before - floor)
+            after = max(0, before - debit)
         if before == after:
+            if after_debit is not None:
+                after_debit(LifeDebit(amount=0, lost=0))
             return 0
         if before > 0 and after == 0 and pre_zero is None:
             pre_zero = PanelSnapshot.capture(char)
@@ -389,6 +400,8 @@ class BasicActions:
             # 归零：此刻触发（命零要等到下回合开始再判）；击杀来源一并记下
             self.game.on_zeroed(char, "生命", killer_uid=source_uid, pre_zero=pre_zero, restorable=restorable)
         loss = before - after
+        if after_debit is not None:
+            after_debit(LifeDebit(amount=debit, lost=loss))
         if loss > 0 and self.game.round_no and not self.game.battle_over and char.alive and char.present:
             self.game.open_event("hp.loss", subject=char, actor=self.game.by_uid(source_uid),
                                  label=f"{char.name} 实际失去生命{loss}",

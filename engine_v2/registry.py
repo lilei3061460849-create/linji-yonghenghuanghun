@@ -16,7 +16,7 @@ from typing import Any
 from engine_v2 import docs
 from engine_v2.cost_layers import TRANSFERABLE_RESOURCES
 from engine_v2.expressions import SpecError, eval_expr, expression_names, validate_expr
-from engine_v2.numeric import CHARACTER_VALUES, FOLLOW_FIELDS, FOLLOW_SOURCES, RELIC_VALUES, own_relic_op
+from engine_v2.numeric import CHARACTER_VALUES, EVENT_VALUES, FOLLOW_FIELDS, FOLLOW_SOURCES, RELIC_VALUES, own_relic_op
 from engine_v2.targeting import EVENT_TARGETS, OP_TARGETS
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -81,7 +81,9 @@ SINGLE_TARGET_OPS = frozenset({"move_status", "transfer_abilities", "edit_held_a
 _CONTEXT_OPS = frozenset({"admit_creations", "merge_creations", "random_pool", "return_ability", "release_relic",
                           "revert_race", "restore_innate_relic"})
 _SUBJECT_EVENTS = frozenset({"turn.begin", "turn.end", "enemy.turn.end", "enter", "leave", "zero", "hp.zero",
-                            "hp.loss", "heal", "status.gain", "status.expire", "status.threshold"})
+                            "hp.loss", "damage.applied", "damage.after", "heal", "status.gain", "status.expire",
+                            "status.threshold"})
+ORDERED_EVENTS = frozenset({"damage.adjust", "damage.applied"})
 
 # 监听器能听的事件：数据里写字符串，引擎不认识就报错。
 # 结算单上的事件 ＋ 回合／行动／命零／进出场／状态这些“不是道纹引起”的时机。
@@ -92,7 +94,7 @@ EVENTS = frozenset(
         # 回合与行动
         "round.increase", "round.begin", "round.end", "turn.begin", "turn.end", "enemy.turn.end",
         # 在场与生死
-        "enter", "leave", "zero", "hp.zero", "hp.loss",
+        "enter", "leave", "zero", "hp.zero", "hp.loss", "damage.applied", "damage.after",
         # 持续层
         "status.gain", "status.expire", "status.threshold",
         # 回复（血限同步不算回复，不会触发这个事件）
@@ -126,6 +128,8 @@ CONDITIONS = frozenset(
         "effect_target_is_owner",
         "effect_amount_positive",
         "actor_is_owner",
+        "damage_source_is_owner",
+        "owner_without_flag",
         "owner_not_turn_owner",
         "owner_is_reincarnator",
         "listener_owner_is_not_sheet_actor",
@@ -380,8 +384,9 @@ class Registry:
         elif "ref" in spec:
             ref = spec["ref"]
             if (not spec.keys() <= {"ref", "expr"} or not isinstance(ref, str) or not (
-                    ref in {"effect.amount", "event.crossings"} or (ref.startswith("status.values.")
-                    and ref.removeprefix("status.values.").isidentifier()))):
+                    ref == "effect.amount"
+                    or (ref.startswith("event.") and ref.removeprefix("event.") in EVENT_VALUES)
+                    or (ref.startswith("status.values.") and ref.removeprefix("status.values.").isidentifier()))):
                 raise SpecError(f"{where} 的数值引用没有登记：{ref}")
             self._validate_expr(spec.get("expr", "A"), where, names | {"A"})
         elif spec.keys() == {"expr"}:
@@ -395,8 +400,8 @@ class Registry:
         for item in list(listen or ()):
             if item.get("on") not in EVENTS:
                 raise SpecError(f"{where} 听了没有登记的事件：{item.get('on')}")
-            if "priority" in item and (item["on"] != "damage.adjust" or type(item["priority"]) is not int):
-                raise SpecError(f"{where} 的 priority 仅用于伤害调整，须给出整数")
+            if "priority" in item and (item["on"] not in ORDERED_EVENTS or type(item["priority"]) is not int):
+                raise SpecError(f"{where} 须在支持顺序的窗口登记整数优先级")
             if "every" in item and (item["on"] != "hp.loss" or type(item["every"]) is not int or item["every"] < 1):
                 raise SpecError(f"{where} 的 every 只用于 hp.loss，须给出正整数失血阈值")
             if "batch_crossings" in item and ("every" not in item or type(item["batch_crossings"]) is not bool):
@@ -407,6 +412,12 @@ class Registry:
             for condition in when:
                 if condition not in CONDITIONS:
                     raise SpecError(f"{where} 用了没有登记的条件：{condition}")
+            flag = when.get("owner_without_flag")
+            if "owner_without_flag" in when and (not isinstance(flag, str) or not flag.isidentifier()):
+                raise SpecError(f"{where} 的持有者状态条件须给出状态标记")
+            if "damage_source_is_owner" in when and (item["on"] != "damage.applied"
+                                                      or type(when["damage_source_is_owner"]) is not bool):
+                raise SpecError(f"{where} 只可在伤害落地窗口检查施害来源")
             if "declaration_verdict" in when and type(when["declaration_verdict"]) is not bool:
                 raise SpecError(f"{where} 的声明裁定条件须用布尔值")
             for action in item.get("do", []):

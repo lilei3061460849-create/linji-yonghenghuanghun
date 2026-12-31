@@ -30,6 +30,8 @@ class Effect:
     source_uid: str | None = None   # 是谁造成的（触发产生的效果＝触发者）
     payload: dict[str, Any] = field(default_factory=dict)
     done: bool = False
+    actual_damage: int = 0      # 格挡、修正与封顶后的待扣伤害（可以大于剩余生命）。
+    actual_life_loss: int = 0   # 生命格子的实扣量，不减后续的回复。
 
 
 @dataclass
