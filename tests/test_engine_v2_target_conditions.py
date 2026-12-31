@@ -200,9 +200,13 @@ def test_all_three_loaders_reject_invalid_condition_data(bad):
     assert actor.actions == 4 and not actor.spells and not game.sheets
 
 
-def test_conditions_cannot_silently_be_ignored_on_corpse_domain():
+@pytest.mark.parametrize("channel, target_patch", [
+    ("action", {"domain": "corpse"}), ("map", {}), ("ruling", {}), ("action", {"count": 0}),
+])
+def test_conditions_reject_non_character_channels_or_targetless_specs(channel, target_patch):
     raw = sample()
-    raw["target"]["domain"] = "corpse"
+    raw["channel"] = channel
+    raw["target"].update(target_patch)
     with pytest.raises(SpecError, match="角色或造物"):
         Registry().install_ability(raw)
 
@@ -280,3 +284,24 @@ def test_dynamic_zero_count_with_conditions_is_not_a_use_without_a_target():
     assert not game.has_valid_action(actor)
     sheet = game.use_ability(actor, spec.key, 1, [])
     assert not sheet.valid and not sheet.costs and actor.hp == 60 and actor.actions == 4
+
+
+def test_derived_activation_validates_submission_and_rechecks_after_its_own_cost():
+    game, actor, high, near, *_ = battlefield()
+    original = install(game, actor, sample())
+    game.basic.set_cell(actor, "cooldowns", {original.key: 3}, **FIXTURE)
+    catalyst = game.registry.spec_for_name("催化")
+    game.basic.grant_ability(actor, catalyst.key, "acquired", **FIXTURE)
+
+    def invoke(target):
+        params = {"choices": {"invocations": {"cooling": {actor.uid: [
+            {"ability": original.key, "x": 1, "targets": [target.uid]},
+        ]}}}}
+        return game.use_ability(actor, catalyst.key, 1, [actor], params=params)
+
+    assert not invoke(high).valid and actor.actions == 4 and actor.hp == 60
+    sheet = invoke(near)
+    child = game.sheets[-1]
+    assert sheet.valid and child.valid and child.automatic and child.ability is original
+    assert child.failed_target_conditions == {near.uid} and not child.effects
+    assert (actor.hp, actor.actions, high.hp, near.hp, actor.cooldowns[original.key]) == (55, 3, 60, 55, 3)
