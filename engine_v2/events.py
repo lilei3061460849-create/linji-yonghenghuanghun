@@ -399,7 +399,7 @@ class EventBus:
             return game._invoke_triggered_ability(sheet, listener.owner, action["key"], action["up_to"])
 
         if kind == "absorb":
-            if effect is None or listener.status is None:
+            if effect is None or effect.kind != "damage" or listener.status is None:
                 return False
             if effect.payload.get("pierce"):
                 return False          # 穿透：伤害无视格挡
@@ -438,6 +438,8 @@ class EventBus:
             )
             effect.payload["absorbed"] = effect.payload.get("absorbed", 0) + effect.amount
             effect.amount = 0
+            if action.get("remove_empty") and layers == 1:
+                game.end_status(listener.status, reason="层数用尽")
             return True
 
         if kind == "split_effect":

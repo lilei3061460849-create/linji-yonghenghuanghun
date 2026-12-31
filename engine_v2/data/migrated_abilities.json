@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "note": "从旧运行时迁入的声明式能力。规则名称核对《全道纹索引》；回归按名称走正式注册与发动。",
+  "entries": [
+    {
+      "key": "pool_fake_gain", "heading": "假钞", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 0},
+      "ops": [{"op": "add_resource", "target": "self", "resource": "fake_points", "amount": "2*X"}]
+    },
+    {
+      "key": "pool_forget_gain", "heading": "点金", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "forget", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 0},
+      "ops": [{"op": "add_resource", "target": "self", "resource": "points", "amount": "80*X"}]
+    },
+    {
+      "key": "pool_points_burn", "heading": "烁金", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "lose_resource", "resource": "points", "amount": "10*X"}]
+    },
+    {
+      "key": "gain_mana_via_action", "heading": "聚能", "settlement_category": "无", "timing": "active", "tags": ["innate"],
+      "cost": [{"resource": "action", "expr": "2*X"}],
+      "target": {"mode": "explicit", "count": 0},
+      "ops": [{"op": "add_resource", "target": "self", "resource": "mana", "amount": "panel_points*X/5"}]
+    },
+    {
+      "key": "gain_mana_via_life", "heading": "燃命", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "hp", "expr": "4*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 0},
+      "ops": [{"op": "add_resource", "target": "self", "resource": "mana", "amount": "X"}]
+    },
+    {
+      "key": "gain_mana_via_points", "heading": "折年", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "points", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 0},
+      "ops": [{"op": "add_resource", "target": "self", "resource": "mana", "amount": "6*X"}]
+    },
+    {
+      "key": "block_pool", "heading": "铸盾", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "格挡", "remains": 2, "values": {"block": "X*X"},
+               "listen": [{"on": "effect.before", "when": {"effect_kind": "damage", "effect_target_is_owner": true},
+                           "do": [{"action": "absorb", "field": "block"}]}]}]
+    },
+    {
+      "key": "block_hits", "heading": "化力", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "化力", "remains": "inf", "values": {"layers": "X"},
+               "payload": {"stack_field": "layers"},
+               "listen": [{"on": "effect.before", "when": {"effect_kind": "damage", "effect_target_is_owner": true},
+                           "do": [{"action": "absorb_hit", "field": "layers", "remove_empty": true}]}]}]
+    },
+    {
+      "key": "piercing_strike", "heading": "断脉", "settlement_category": "伤害", "timing": "active",
+      "cost": [{"resource": "points", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "lose_hp", "amount": "6*X", "effect_payload": {"pierce": true}}]
+    },
+    {
+      "key": "paid_direct_loss", "heading": "买命", "settlement_category": "直接失血", "timing": "active",
+      "cost": [{"resource": "points", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "lose_hp_direct", "amount": "X"}]
+    },
+    {
+      "key": "others_direct_loss", "heading": "冲击", "settlement_category": "直接失血", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "lose_hp_direct", "target": "all_except_selected", "amount": "5*X"}]
+    },
+    {
+      "key": "repeated_strikes", "heading": "连击", "settlement_category": "伤害", "timing": "active",
+      "cost": [{"resource": "hp", "expr": "2*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "lose_hp", "amount": 1, "times": "X"}]
+    },
+    {
+      "key": "paid_self_heal", "heading": "自愈", "settlement_category": "回血", "timing": "active",
+      "cost": [{"resource": "points", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 0},
+      "ops": [{"op": "gain_hp", "target": "self", "amount": "36*X"}]
+    }
+  ]
+}

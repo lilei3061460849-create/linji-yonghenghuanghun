@@ -8,7 +8,7 @@ if TYPE_CHECKING:
     from engine_v2.model import RelicInstance
 
 CHARACTER_VALUES = frozenset({"hp", "mana", "blood_limit", "mana_limit", "role_count", "mutation", "points",
-                               "fake_points", "actions", "cooldown", "depletion", "battle_start_blood_limit"})
+                               "fake_points", "actions", "cooldown", "depletion", "battle_start_blood_limit", "panel_points"})
 
 RELIC_VALUES = frozenset({"durability"})
 

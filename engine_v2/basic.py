@@ -238,6 +238,18 @@ class BasicActions:
         for source in roots:
             self._update_followers(char, source, who=who, check_events=check_events)
 
+    def change_pool(self, char: Character, resource: str, delta: int, *, who: str, what: str) -> None:
+        """效果性的资源池写入，不透支，也不抹掉已有的真实属性点负债。"""
+        if resource not in {"mana", "points", "fake_points"}:
+            raise ValueError(f"不支持效果性调整的资源：{resource}")
+        before = char.get(resource)
+        after = max(min(0, before), before + delta)
+        if resource == "mana" and delta > 0 and not self.cap_exempt(char, "mana"):
+            after = max(before, min(after, char.mana_limit))
+        if after != before:
+            self.set_cell(char, resource, after, who=who, what=what, undo_as_delta=True)
+            self.game.emit(f"  结算：{char.name} {resource} {before}→{after}")
+
     # ---- 资源与代价 ----------------------------------------------------
     def pay(self, char: Character, resource: str, amount: int, *, who: str, what: str) -> None:
         """付代价。付过的代价倒回不退。"""
@@ -349,8 +361,12 @@ class BasicActions:
 
     def hp_cap_exempt(self, char: Character) -> bool:
         """上限封顶的豁免：数据里给状态写 values 之外的 payload.exempt_cap。"""
+        return self.cap_exempt(char, "hp")
+
+    @staticmethod
+    def cap_exempt(char: Character, resource: str) -> bool:
         return any(
-            status.payload.get("exempt_cap") == "hp"
+            status.payload.get("exempt_cap") == resource
             for status in char.statuses
             if not status.suspended
         )

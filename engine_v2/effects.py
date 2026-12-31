@@ -16,6 +16,9 @@ from engine_v2.relics import CONTROL_OPS
 from engine_v2.targeting import recipients
 
 
+HP_EFFECTS = {"gain_hp": "heal", "lose_hp": "damage", "lose_hp_direct": "loss"}
+
+
 def _acting_relic(sheet: Any, ctx: dict[str, Any]) -> Any:
     listener = ctx.get("listener")
     return listener.relic if listener is not None else getattr(sheet, "relic", None)
@@ -37,7 +40,9 @@ def resolve_amount(spec: Any, game: Any, sheet: Any, ctx: dict[str, Any],
         return 0
     names = expression_names(expr)
     if actor is not None:
-        variables.update((name, actor.get(name)) for name in names & CHARACTER_VALUES)
+        variables.update((name, actor.get(name)) for name in (names & CHARACTER_VALUES) - {"panel_points"})
+        if "panel_points" in names:
+            variables["panel_points"] = game.basic.panel_cost(actor, include_fake=True)
     relic = _acting_relic(sheet, ctx)
     if relic is not None and "durability" in names:
         variables["durability"] = relic.remaining_uses or 0
@@ -101,13 +106,13 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
             sheet.forbid(f"{kind} 需要固定 1 名角色目标")
         return
 
-    if kind in {"lose_hp", "gain_hp"}:
+    if kind in HP_EFFECTS:
         for target in targets:
             amount = value("amount", target)
-            delta = -amount if kind == "lose_hp" else amount
+            delta = amount if kind == "gain_hp" else -amount
             before = target.hp
             # 击杀来源＝结算单发动者（lose_hp 才记；gain_hp 无来源）
-            source_uid = actor.uid if actor is not None and kind == "lose_hp" else None
+            source_uid = actor.uid if actor is not None and delta < 0 else None
             game.basic.change_hp(
                 target, delta, who=who,
                 what=f"{op.get('note', '到期结算')}{amount}",
@@ -294,17 +299,19 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
                     )
         return
 
-    if kind == "add_resource":
-        resource = op.get("resource")
-        if resource not in {"points", "fake_points"}:
-            raise ValueError(f"add_resource 只认属性点池：{resource}")
+    if kind in {"add_resource", "lose_resource"}:
+        resource = op["resource"]
         for target in targets:
-            delta = value("amount", target)
-            if delta <= 0:
-                continue  # 只做获得；扣除走代价。
-            game.basic.add_int(target, resource, delta, who=who,
-                               what=op.get("note", "获得属性点"))
-            game.emit(f"  结算：{target.name} 的 {resource} +{delta}")
+            amount = value("amount", target)
+            if amount <= 0:
+                continue
+            if kind == "lose_resource":
+                if resource == "points":
+                    fake = min(amount, target.fake_points)
+                    game.basic.change_pool(target, "fake_points", -fake, who=who, what="假点优先失去")
+                    amount -= fake
+                amount = -min(amount, max(0, target.get(resource)))
+            game.basic.change_pool(target, resource, amount, who=who, what=op.get("note", "资源变更"))
         return
 
     if kind == "add_status":

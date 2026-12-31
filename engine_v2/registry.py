@@ -24,6 +24,7 @@ DATA_DIR = Path(__file__).resolve().parent / "data"
 PRIMITIVE_OPS = frozenset(
     {
         "lose_hp",
+        "lose_hp_direct",
         "gain_hp",
         "add_status",
         "make_group",
@@ -42,6 +43,7 @@ PRIMITIVE_OPS = frozenset(
         "random_cost",
         "random_pool",
         "add_resource",
+        "lose_resource",
         "extend_status",
         "surge_panel",
         "admit_creations",
@@ -125,6 +127,7 @@ RESOURCES = frozenset({
     "depletion", "mana_limit", "blood_limit", "mutation", "forget",
 })
 NUMERIC_FORCED_COSTS = frozenset({"hp", "blood_limit", "mana_limit", "depletion", "forget", "mutation", "cooldown"})
+SETTLEMENT_CATEGORIES = frozenset({"伤害", "直接失血", "代价", "回血", "无"})
 TIMINGS = frozenset({"active"})
 TARGET_MODES = frozenset({"explicit", "mapped"})
 DURATIONS = frozenset({"inf", "X"})
@@ -134,9 +137,11 @@ DEFAULT_RESONANCE_TYPES: tuple[str, ...] = ()
 
 # Only slots the runtime actually evaluates as numbers. Counts for pools/thresholds are literal.
 _OP_AMOUNTS = {
-    "lose_hp": ("amount", "fixed_total", "random_total", "times"), "gain_hp": ("amount",),
+    "lose_hp": ("amount", "fixed_total", "random_total", "times"),
+    "lose_hp_direct": ("amount",), "gain_hp": ("amount",),
     "add_panel": ("amount",), "surge_panel": ("amount",), "add_mutation": ("amount",),
-    "add_resource": ("amount",), "extend_status": ("amount",), "set_role_count": ("amount",),
+    "add_resource": ("amount",), "lose_resource": ("amount",),
+    "extend_status": ("amount",), "set_role_count": ("amount",),
     "add_durability": ("amount",), "random_cost": ("amount",), "disable_abilities": ("count",), "move_status": ("count",),
     "record_corpses": ("count",), "admit_creations": ("count", "budget", "blood_limit", "mana_limit"),
 }
@@ -199,6 +204,7 @@ class AbilitySpec:
     requires: tuple[str, ...] = ()
     cooldown: str | None = None      # 冷却X：发动后再打完 X 场才能再用（X 表达式）
     declarations: tuple[DeclarationSpec, ...] = ()
+    settlement_category: str | None = None
 
     def describe(self) -> str:
         return f"{self.name}（{self.key}）：{self.text}"
@@ -284,10 +290,17 @@ class Registry:
         self._doc_entries = docs.load_daowen_entries(self.root / "全道纹索引.md")
         abilities: dict[str, AbilitySpec] = {}
         by_name: dict[str, AbilitySpec] = {}
-        for raw in payload["entries"]:
+        moved_file = self.data_dir / "migrated_abilities.json"
+        migrated = self._read(moved_file.name)["entries"] if moved_file.is_file() else ()
+        for raw in migrated:
+            if raw.get("settlement_category") not in SETTLEMENT_CATEGORIES:
+                raise SpecError(f"迁移道纹须声明单一主结算类别：{raw.get('heading')}")
+        for raw in (*payload["entries"], *migrated):
             spec = self._build_spec(raw)
             if spec.key in abilities:
                 raise SpecError(f"能力键重复：{spec.key}")
+            if spec.name in by_name:
+                raise SpecError(f"能力名称重复：{spec.name}")
             abilities[spec.key] = spec
             by_name[spec.name] = spec
         self.abilities = abilities
@@ -383,6 +396,8 @@ class Registry:
             if op["op"] in _CONTEXT_OPS and scope != "selected":
                 raise SpecError(f"{where} 的 {op['op']} 操作单据或凭据，不接受额外对象：{scope}")
             kind = op["op"]
+            if kind in {"add_resource", "lose_resource"} and op.get("resource") not in {"points", "fake_points", "mana"}:
+                raise SpecError(f"{where} 的 {kind} 需要有效的资源池")
             if kind == "add_durability" and "amount" not in op:
                 raise SpecError(f"{where} 的耐久增减需要数值 amount")
             for key in _OP_AMOUNTS.get(kind, ()):
@@ -520,6 +535,9 @@ class Registry:
         duration = raw.get("duration")
         if duration is not None and duration not in DURATIONS:
             raise SpecError(f"{name} 的持续时间写法没有登记：{duration}")
+        category = raw.get("settlement_category")
+        if category is not None and category not in SETTLEMENT_CATEGORIES:
+            raise SpecError(f"{name} 的结算类别未登记：{category}")
         return AbilitySpec(
             key=raw["key"],
             name=name,
@@ -535,6 +553,7 @@ class Registry:
             requires=requires,
             cooldown=raw.get("cooldown"),
             declarations=self.declaration_specs(raw.get("declarations"), name),
+            settlement_category=category,
         )
 
     def install_ability(self, raw: dict[str, Any]) -> AbilitySpec:

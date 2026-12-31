@@ -1510,13 +1510,13 @@ class Game:
             if not sheet.valid:
                 break
             reads_live = any(op_runner.reads_live_value(op.get(key)) for key in ("amount", "random_total", "times"))
-            if (reads_live or op["op"] not in {"lose_hp", "gain_hp"}) and any(not e.done for e in sheet.effects):
+            if (reads_live or op["op"] not in op_runner.HP_EFFECTS) and any(not e.done for e in sheet.effects):
                 # 按声明顺序完成生命结算；中间状态已救赎的目标不能继续吃后续动作。
                 self._run_effects(sheet)
                 if not sheet.valid:
                     break
             targets = op_runner.op_targets(self, sheet, op, ctx)
-            if op["op"] in {"lose_hp", "gain_hp"}:
+            if op["op"] in op_runner.HP_EFFECTS:
                 self._plan_effects(sheet, op, ctx, targets)
             else:
                 op_runner.run_op(self, sheet, op, ctx, targets=targets)
@@ -1541,7 +1541,7 @@ class Game:
 
     def _plan_effects(self, sheet: Sheet, op: dict[str, Any], ctx: dict[str, Any],
                       targets: list[Character]) -> None:
-        kind = "damage" if op["op"] == "lose_hp" else "heal"
+        kind = op_runner.HP_EFFECTS[op["op"]]
         source_uid = ctx.get("source_uid")
         if source_uid is None and sheet.actor is not None:
             source_uid = sheet.actor.uid
@@ -1573,10 +1573,12 @@ class Game:
             payload = dict(op.get("effect_payload", {}))
             if op.get("clawback"):
                 payload["clawback"] = dict(op["clawback"])
-            self.spawn_effect(
-                sheet, kind=kind, target=target, amount=amount,
-                source=source, source_uid=source_uid, payload=payload,
-            )
+            times = self.resolve_amount(op.get("times", 1), sheet, ctx, target=target)
+            for _ in range(times):
+                self.spawn_effect(
+                    sheet, kind=kind, target=target, amount=amount,
+                    source=source, source_uid=source_uid, payload=payload,
+                )
 
     @staticmethod
     def _fixed_hits(total: int, hits: list[int] | None) -> list[int]:
@@ -1642,6 +1644,11 @@ class Game:
         target = effect.target
         who = self._source_name(effect, sheet)
         label = self._name(effect.source)
+        if effect.kind == "loss":
+            delta = self.basic.change_hp(target, -effect.amount, who=who, source_uid=effect.source_uid,
+                                         what=f"{label} 直接失血{effect.amount}")
+            self.emit(f"  执行：{target.name} 直接失去 {-delta} 生命（来源：{who}）")
+            return
         if effect.kind == "damage":
             before = target.hp
             delta = self.basic.change_hp(
