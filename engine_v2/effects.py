@@ -290,6 +290,12 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         game.basic.record_pool_offer(sheet, key, tuple(picks), who=who)
         return
 
+    if kind in {"suspend_presence", "advance_withdrawal"}:
+        apply = game.mobility.delay if kind == "suspend_presence" else game.mobility.advance_withdrawal
+        for target in dict.fromkeys(targets):
+            apply(target, value("amount", target), who=who, what=sheet.title())
+        return
+
     if kind == "reshape_cost_layers":
         for target in dict.fromkeys(targets):
             apply_reshape(game, sheet, target, mode=op["mode"], who=who)

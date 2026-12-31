@@ -28,6 +28,7 @@ from engine_v2.special_events import SpecialEvents
 from engine_v2.events import EventBus, ceil_share
 from engine_v2.expressions import validate_expr
 from engine_v2.ledger import Ledger
+from engine_v2.mobility import FieldMobility
 from engine_v2.model import Character, RelicInstance, Status
 from engine_v2.numeric import ValueLink, own_relic_op
 from engine_v2.registry import EVENTS, AbilitySpec, DeclarationSpec, Registry, eval_expr
@@ -70,6 +71,7 @@ class Game:
         self.relics = RelicRules(self)
         self.creations = CreationRules(self)
         self.transfers = AbilityTransfers(self)
+        self.mobility = FieldMobility(self)
         self.corpses = CorpseBook(self)
         self.special = SpecialEvents(self)
         self._special_snapshot = self.special.checkpoint()
@@ -238,7 +240,8 @@ class Game:
             self.start_battle()          # 战始（一场一次）：法力给满＋枯竭结算
         # ① 回增：回合数 +1（数据里可挂 round.increase 监听；对照表 #35）
         self.open_event("round.increase", label=f"第{self.round_no}回合 回增（回合数+1）")
-        self.judge_deaths()                     # 回始：先判命零，再结算回始效果
+        self.mobility.return_due()
+        self.judge_deaths()                     # 回始：先判在场者的命零，再结算回始效果
         self.order = self.compute_order(first_round=self.round_no == 1)
         self.emit(
             f"【第{self.round_no}回合·回始】排队顺序："
@@ -490,6 +493,8 @@ class Game:
         """
         if char.is_dead:
             raise ValueError("已死亡的角色不能再进场")
+        if char.get("return_round"):
+            raise ValueError("暂离角色须等指定回始再入场")
         if char not in self.characters:
             self.basic.add_character(char, who="世界", what="进场登记")
         if not char.present:
@@ -533,6 +538,8 @@ class Game:
 
     @ruling_boundary()
     def open_turn(self, actor: Character) -> None:
+        if not actor.alive or not actor.present:
+            return
         self.turn_owner = actor
         self._turn_visits[actor.uid] = self._turn_visits.get(actor.uid, 0) + 1
         self.emit(f"【{actor.name}·行动】{actor.sheet_line()}")
@@ -540,6 +547,10 @@ class Game:
 
     @ruling_boundary()
     def close_turn(self, actor: Character) -> None:
+        if not actor.alive or not actor.present:
+            if self.turn_owner is actor:
+                self.turn_owner = None
+            return
         self.emit(f"【{actor.name}·行动完毕】触发行动完毕；随后该角色的“持续X”减 1（本回合一次）")
         self.open_event("turn.end", subject=actor, actor=actor, label=f"{actor.name} 行动完毕")
         self.open_event("enemy.turn.end", subject=actor, actor=actor,
@@ -576,6 +587,11 @@ class Game:
             c.alive and c.present and c.status_flag("others_select_self") for c in self.characters)
 
     def _ability_block(self, actor: Character, spec: AbilitySpec, *, automatic: bool = False) -> str | None:
+        if (self.round_no > 0 and actor.get("returned_round") == self.round_no
+                and self.special.is_monster(actor)):
+            return "该种族回场当回合不能发动道纹"
+        if any(op["op"] == "advance_withdrawal" for op in spec.ops) and (blocked := self.mobility.withdrawal_block()):
+            return blocked
         if actor.status_flag("block_used_abilities") and spec.key in actor.get("used_abilities"):
             return "当前不能再次发动已用的道纹"
         if any(status.payload.get("blocked_ability_tag") in spec.tags for status in actor.active_statuses()):
@@ -1208,6 +1224,8 @@ class Game:
                         plan, destination = plan_reshape(sheet, target, mode=op["mode"], preflight=True)
                         if destination is not None and not self._adjust_target_count(sheet, sheet.x, sum(plan.values())):
                             return False
+                if kind == "advance_withdrawal" and (blocked := self.mobility.withdrawal_block()):
+                    raise ValueError(blocked)
                 if kind == "transfer_payment":
                     resource = chosen_resource(sheet, op["default_payment"])
                     parties = [sheet.actor, *op_runner.op_targets(self, sheet, op, {})]
@@ -1949,7 +1967,7 @@ class Game:
     @ruling_boundary()
     def judge_deaths(self) -> None:
         """命零判定：归零的角色到下回合开始仍为 0，才死亡（回始第一步）。"""
-        zeroed = [c for c in self.characters if c.alive and c.is_zeroed]
+        zeroed = [c for c in self.characters if c.alive and c.present and c.is_zeroed]
         if zeroed:
             self.emit(f"【第{self.round_no}回合·回始】先判命零：")
         for char in zeroed:
@@ -2039,7 +2057,7 @@ class Game:
         """
         if self.battle_over:
             return True
-        if self.special.pending_redemption is not None or self.declarations.pending:
+        if self.special.pending_redemption is not None or self.declarations.pending or self.mobility.has_pending_returns():
             return False
         factions = {c.faction_key for c in self.characters}
         standing: dict[str, list[Character]] = {f: [] for f in factions}
@@ -2066,10 +2084,22 @@ class Game:
         return True
 
     @ruling_boundary()
-    def cleanup_battle_end(self) -> None:
+    def end_by_withdrawal(self) -> None:
+        if self.battle_over:
+            return
+        self.battle_over = True
+        self.battle_result = "脱战"
+        self.order.clear()
+        self.turn_owner = None
+        self.emit("【脱战】结束当前战斗，不执行战终奖励、冷却或修复")
+        self.cleanup_battle_end(completed=False)
+
+    @ruling_boundary()
+    def cleanup_battle_end(self, *, completed: bool = True) -> None:
         """战终清理：清除持续效果（含持续∞；带撤销钩子的同步撤销）、法力复原、
         玩家侧假属性点归零（正文「属性·假属性点」：战终假池归零只对玩家侧）。"""
         self.special.zero_mana_rounds.clear()
+        self.mobility.clear_returns()
         for char in list(self.characters):
             for status in list(char.statuses):
                 if (status.payload.get("prev_race") or status.payload.get("relic_op")
@@ -2079,7 +2109,7 @@ class Game:
                     self.basic.remove_status(char, status, who="世界",
                                              what="战终清除持续效果")
             cds = char.get("cooldowns")
-            if any(v > 0 for v in cds.values()):
+            if completed and any(v > 0 for v in cds.values()):
                 self.basic.set_cell(
                     char, "cooldowns",
                     {k: max(0, int(v) - 1) for k, v in cds.items()},
@@ -2093,14 +2123,15 @@ class Game:
                     who="世界", what="战终清除本场法术定义（跨战定义保留）",
                 )
                 self.emit("  战终清除法术：" + "、".join(b["name"] for b in battle_spells))
-            if char.mana != char.mana_limit:
+            if completed and char.mana != char.mana_limit:
                 self.basic.set_cell(char, "mana", char.mana_limit, who="世界",
                                     what="战终法力复原")
             if not char.monster and (char.fake_points or char.statuses):
                 self.basic.clear_fake_points(char, who="世界",
                                              what="战终：假属性点归零（玩家侧）")
         self.creations.disperse()
-        self.relics.battle_end()
+        if completed:
+            self.relics.battle_end()
 
     # ---- 结束一段持续 --------------------------------------------------
     @ruling_boundary()
@@ -2177,6 +2208,8 @@ class Game:
         self.battle_result = None
         self.turn_owner = None
         self._turn_visits.clear()
+        if self._round_open:
+            self.mobility.return_due()
         for char in list(self.characters):
             self.basic.refresh_value_links(char, who="世界", check_events=False)
             if char.present:

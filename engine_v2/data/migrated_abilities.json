@@ -317,6 +317,18 @@
       "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": 1}],
       "target": {"mode": "explicit", "count": 1},
       "ops": [{"op": "transfer_payment", "amount": "X", "default_payment": "mana"}]
+    },
+    {
+      "key": "displace_for_rounds", "heading": "穿梭", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mutation", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "suspend_presence", "amount": "X"}]
+    },
+    {
+      "key": "withdrawal_progress", "heading": "传送", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}], "tags": ["innate"],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "advance_withdrawal", "amount": "X"}]
     }
   ]
 }

@@ -819,3 +819,81 @@ def test_transfer_uses_all_rounded_payment_receipts_without_a_nested_pact(pair):
         (payer, 2, True), (partner, 2, True),
     }
     assert actor.mana == 19  # 总应付3 → 分摊各2，到账为实际合计4；血契不续付。
+
+
+def test_temporary_absence_returns_same_character_at_right_boundary(pair):
+    pair.give("穿梭")
+    caster, target, other = pair.modern
+    pair.old.state.current_round = pair.new.round_no
+    target_old = pair.legacy[1]
+    target_old.relics.clear()
+    pair.legacy[2].relics.clear()
+    pair.new.basic.set_cell(target, "race_key", pair.new.special.monster_race, **SOURCE)
+    yin_yang = pair.new.registry.spec_for_name("阴阳")
+    pair.new.basic.grant_ability(target, yin_yang.key, pair.new.ability_origin(yin_yang), **SOURCE)
+    pair.new.basic.add_status(target, kind="暂停递减", source_key=None, remains=2, **SOURCE)
+    pair.cast("穿梭", 2, 1)
+    assert pair.legacy[0].mutation_count == caster.mutation == 2
+    assert target.alive and not target.present and target.get("return_round") == 3
+    assert target_old not in pair.old.state.enemies
+    assert not any(sheet.event == "leave" and sheet.subject is target for sheet in pair.new.sheets)
+    pair.new.close_turn(target)
+    assert target.statuses[0].remains == 2
+    pair.new.leave_battle(other)
+    pair.legacy[2].depart_battle("夹具")
+    assert not pair.old.state.battle_won() and not pair.new.check_battle_end()
+    pair.old.combat.round_start()
+    pair.new.begin_round()
+    assert not target.present and pair.old.state.delayed_monster_reentries
+    pair.old.combat.round_start()
+    pair.new.begin_round()
+    assert target.present and pair.old.state.enemies[0] is target_old and target in pair.new.order
+    assert not pair.new.use_ability(target, yin_yang.key, 1, [caster]).valid
+    pair.new.rewind_to_round_start()
+    assert target.present and target in pair.new.order
+    pair.new.begin_round()
+    assert pair.new.use_ability(target, yin_yang.key, 1, [caster]).valid
+    print("穿梭2：异变付2，目标暂离不判战终，第3回始原位回场；回场怪当轮拒道纹，次轮可用")
+
+
+def test_temporary_absence_rewind_restores_presence_but_keeps_payment(pair):
+    pair.give("穿梭")
+    caster, target, _ = pair.modern
+    pair.cast("穿梭", 1, 0)
+    assert not caster.present and caster.get("return_round") == pair.new.round_no + 1
+    pair.new.rewind_to_round_start()
+    assert caster.present and caster in pair.new.order and caster.get("return_round") == 0
+    assert caster.mutation == 1 and target in pair.new.order
+
+
+def test_withdrawal_uses_max_hostile_limit_and_skips_completed_battle_cleanup(pair):
+    pair.give("传送")
+    caster, _, fast = pair.modern
+    pair.legacy[2].mana_limit = 35
+    pair.new.basic.set_panel(fast, "mana_limit", 35, **SOURCE)
+    pair.cast("传送", 2, 0)
+    assert caster.get("withdrawal_layers") == pair.legacy[0].escape_layers == 2
+    assert not pair.new.battle_over
+    pair.new.basic.set_cell(caster, "cooldowns", {"unrelated": 3}, **SOURCE)
+    pair.cast("传送", 3, 0)
+    assert pair.old.state.phase == "pre_battle" and pair.new.battle_result == "脱战"
+    assert pair.new.battle_over and not pair.new.order and caster.get("withdrawal_layers") == 0
+    assert caster.mana == 25 and caster.cooldowns == {"unrelated": 3}
+    print("传送：取对侧最高35减自身30，2不足，接3达5结束本场；不补已付5法、不减冷却")
+
+
+def test_withdrawal_on_enemy_is_not_a_kill_and_only_moves_that_enemy(pair):
+    pair.give("传送")
+    owner, target, other = pair.modern
+    pair.cast("传送", 1, 1)
+    assert pair.legacy[1].is_departed and target.alive and not target.present and other.present
+    assert not pair.new.battle_over and not pair.new.corpses.records and owner.points == 25
+
+
+def test_blocked_withdrawal_rejects_before_either_cost(pair):
+    pair.give("传送")
+    caster = pair.modern[0]
+    pair.old.state.relics.append(Relic("不离", ""))
+    pair.new.basic.grant_relic(caster, "anchor_field", **SOURCE)
+    pair.cast("传送", 1, 0, valid=False)
+    assert (caster.mana, caster.actions, caster.get("withdrawal_layers")) == (30, 1, 0)
