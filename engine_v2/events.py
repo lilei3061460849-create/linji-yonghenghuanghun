@@ -41,6 +41,7 @@ class Listener:
     source: str
     relic: RelicInstance | None = None
     every: int | None = None
+    batch_crossings: bool = False
     auto_wear: bool = True
     priority: int = 0
 
@@ -86,6 +87,7 @@ class EventBus:
                             cost=tuple(spec.get("cost", ())),
                             choose=spec.get("choose"),
                             every=spec.get("every"),
+                            batch_crossings=spec.get("batch_crossings", False),
                             status=status,
                             source=status.kind, priority=spec.get("priority", 0),
                         )
@@ -106,6 +108,7 @@ class EventBus:
                             cost=tuple(spec.get("cost", ())),
                             choose=spec.get("choose"),
                             every=spec.get("every"),
+                            batch_crossings=spec.get("batch_crossings", False),
                             status=None,
                             source=instance.key, priority=spec.get("priority", 0),
                         )
@@ -126,6 +129,7 @@ class EventBus:
                             cost=tuple(spec.get("cost", ())),
                             choose=spec.get("choose"),
                             every=spec.get("every"),
+                            batch_crossings=spec.get("batch_crossings", False),
                             status=None,
                             source=relic.key, priority=spec.get("priority", 0),
                             relic=relic,
@@ -179,12 +183,15 @@ class EventBus:
                     continue
                 asked.add(mark)
                 count = self._hp_loss_crossings(listener, ctx) if listener.every is not None else 1
-                for _ in range(count):
+                if not count:
+                    continue
+                call_ctx = {**ctx, "crossings": count} if listener.batch_crossings else ctx
+                for _ in range(1 if listener.batch_crossings else count):
                     if not sheet.valid:
                         return
                     if listener.relic is not None and not self.game.relic_passive(listener.owner, listener.relic):
                         break
-                    if self._attempt(listener, sheet, ctx):
+                    if self._attempt(listener, sheet, call_ctx):
                         progressed = True
             if not progressed:
                 return

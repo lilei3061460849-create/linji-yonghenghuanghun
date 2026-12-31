@@ -250,6 +250,15 @@ class RelicRules:
         if prior is not None and prior in holder.relics:
             self._set(holder, prior, "displaced", False, what="换回保留的种族遗物")
 
+    def mana_gain_boost(self, holder: Character) -> tuple[RelicInstance | None, int]:
+        """The largest active factor applies once, not once per copy."""
+        chosen, factor = None, 1
+        for relic in holder.relics:
+            boost = self._spec(relic).mana_gain_factor
+            if boost > factor and self.game.relic_passive(holder, relic):
+                chosen, factor = relic, boost
+        return chosen, factor
+
     def expire_battle_only(self) -> None:
         basic = self.game.basic
         for holder in self.game.characters:

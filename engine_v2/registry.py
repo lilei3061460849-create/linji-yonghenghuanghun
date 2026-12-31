@@ -271,6 +271,7 @@ class RelicSpec:
     battle_end_repair_percent: int = 0
     terrain_permissions: tuple[str, ...] = ()
     settlement_category: str | None = None
+    mana_gain_factor: int = 1
 
     @property
     def innate(self) -> bool:
@@ -377,7 +378,7 @@ class Registry:
         elif "ref" in spec:
             ref = spec["ref"]
             if (not spec.keys() <= {"ref", "expr"} or not isinstance(ref, str) or not (
-                    ref == "effect.amount" or (ref.startswith("status.values.")
+                    ref in {"effect.amount", "event.crossings"} or (ref.startswith("status.values.")
                     and ref.removeprefix("status.values.").isidentifier()))):
                 raise SpecError(f"{where} 的数值引用没有登记：{ref}")
             self._validate_expr(spec.get("expr", "A"), where, names | {"A"})
@@ -396,6 +397,8 @@ class Registry:
                 raise SpecError(f"{where} 的 priority 仅用于伤害调整，须给出整数")
             if "every" in item and (item["on"] != "hp.loss" or type(item["every"]) is not int or item["every"] < 1):
                 raise SpecError(f"{where} 的 every 只用于 hp.loss，须给出正整数失血阈值")
+            if "batch_crossings" in item and ("every" not in item or type(item["batch_crossings"]) is not bool):
+                raise SpecError(f"{where} 的整笔阈值结算须与 every 一起登记为布尔值")
             if "auto_wear" in item and (not relic_context or type(item["auto_wear"]) is not bool):
                 raise SpecError(f"{where} 的 auto_wear 仅在遗物监听中接受布尔值")
             when = item.get("when", {})
@@ -784,6 +787,9 @@ class Registry:
         if (not isinstance(permissions, list) or any(not isinstance(key, str) or not key for key in permissions)
                 or len(set(permissions)) != len(permissions)):
             raise SpecError(f"{name} 的地图通行权限须为不重复的地形键")
+        mana_gain_factor = raw.get("mana_gain_factor", 1)
+        if type(mana_gain_factor) is not int or mana_gain_factor < 1:
+            raise SpecError(f"{name} 的法力获得倍率须为正整数")
         category = raw.get("settlement_category")
         if category is not None and category not in SETTLEMENT_CATEGORIES:
             raise SpecError(f"{name} 的结算类别未登记：{category}")
@@ -793,6 +799,7 @@ class Registry:
             listen=self._validate_listen(raw.get("listen"), name, relic_context=True),
             active=self._relic_modes(raw, name), fixed_personality=self._fixed_personality(raw), on_equip=on_equip,
             battle_end_repair_percent=repair, terrain_permissions=tuple(permissions), settlement_category=category,
+            mana_gain_factor=mana_gain_factor,
         )
 
     def _validate_discovery(self, op: dict, where: str, *, single_selection: bool) -> None:
@@ -825,7 +832,7 @@ class Registry:
         for name in entries:
             spec = self.relics[name]
             if (spec.innate or not spec.text or spec.settlement_category is None or not (
-                    any(mode.ops for mode in spec.active.values()) or spec.on_equip
+                    any(mode.ops for mode in spec.active.values()) or spec.on_equip or spec.mana_gain_factor > 1
                     or any(item.get("do") for item in spec.listen))):
                 raise SpecError(f"发现池候选缺少可结算规格：{name}")
         spec = RelicPoolSpec(tuple(entries), stock, battle_only, overflow)

@@ -201,6 +201,13 @@
     {"key": "incoming_damage_armor", "heading": "叠鳞甲", "durability": 5, "settlement_category": "无",
      "listen": [{"on": "damage.adjust", "priority": -1, "when": {"effect_target_is_owner": true, "effect_kind": "damage", "effect_amount_positive": true},
        "do": [{"action": "adjust_damage", "amount": -1}]}]},
+    {"key": "loss_to_mana_vessel", "heading": "承露盏", "durability": 5, "settlement_category": "无",
+      "listen": [{"on": "hp.loss", "every": 10, "batch_crossings": true,
+        "cost": [{"resource": "relic", "amount": 1}],
+        "do": [{"action": "run_ops", "ops": [{"op": "add_resource", "target": "self",
+          "resource": "mana", "amount": {"ref": "event.crossings"}}]}]}]},
+    {"key": "mana_gain_gear", "heading": "倍速齿轮", "durability": 5, "settlement_category": "无",
+      "mana_gain_factor": 2},
     {"key": "mana_battery", "heading": "储能电池", "durability": 3, "settlement_category": "无",
      "active": {"use": {"target": "self", "ops": [
        {"op": "add_resource", "resource": "mana", "amount": 12}]}}},

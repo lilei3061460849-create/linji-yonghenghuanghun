@@ -273,11 +273,14 @@ class BasicActions:
         if resource not in {"mana", "points", "fake_points"}:
             raise ValueError(f"不支持效果性调整的资源：{resource}")
         before = char.get(resource)
-        after = max(min(0, before), before + delta)
+        boost, factor = self.game.relics.mana_gain_boost(char) if resource == "mana" and delta > 0 else (None, 1)
+        after = max(min(0, before), before + delta * factor)
         if resource == "mana" and delta > 0 and not self.cap_exempt(char, "mana"):
             after = max(before, min(after, char.mana_limit))
         if after != before:
             self.set_cell(char, resource, after, who=who, what=what, undo_as_delta=True)
+            if boost is not None and boost in char.relics:
+                self.pay_relic(char, boost, 1, who=char.name, what="实际获得法力：遗物耐久", passive=True)
             self.game.emit(f"  结算：{char.name} {resource} {before}→{after}")
 
     # ---- 资源与代价 ----------------------------------------------------

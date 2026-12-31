@@ -3,6 +3,7 @@ import pytest
 
 from engine.events import EVENT_CONSUMABLES, TWISTED_TOOL_LIBRARY
 from engine.models import Consumable, Relic, StatusEffect
+from engine_v2.game import Game
 from tests.test_engine_v2_migration import SOURCE, grant_target_card, pair as pair, use_secondary
 
 
@@ -178,3 +179,73 @@ def test_needle_preserves_nominal_cost_and_ceil_halves_active_mana_cost(pair):
     sheet = use_secondary(pair, "慈悲", 3, target=1)
     cost = next(cost for cost in sheet.costs if cost.resource == "mana")
     assert (cost.nominal, cost.amount, cost.actual, target.mana) == (3, 2, 2, 0)
+
+
+def attach_stock(pair, key, *, index=0):
+    spec = pair.new.registry.relic(key)
+    assert spec.name in dict(pair.old.RELIC_DEFS)
+    assert spec.settlement_category is not None
+    old_item = Relic(spec.name, spec.text)
+    bar = pair.old.state.relics if index == 0 else pair.legacy[index].relics
+    bar.append(old_item)
+    item = pair.new.basic.grant_relic(pair.modern[index], key, **SOURCE)
+    assert (item.durability, item.max_durability) == (old_item.current_uses, old_item.max_uses)
+    return old_item, item
+
+
+def test_loss_vessel_uses_actual_loss_and_batches_crossings_into_one_wear(pair):
+    owner, enemy, other = pair.modern
+    old_item, item = attach_stock(pair, "loss_to_mana_vessel")
+    grant_target_card(pair, 1, "阴阳")
+    grant_target_card(pair, 1, "杀伐")
+    pair.give("燃命")
+    pair.set_value(0, "mana", 0)
+    hits = {"hit_damages": [7, 0, 0]}
+    use_secondary(pair, "阴阳", 3, old_extra=hits, params=hits)
+    assert (owner.hp, owner.mana, item.durability) == (144, 0, old_item.current_uses) == (144, 0, 5)
+    pair.cast("燃命", 1)  # HP payment: 7 + 4 rolls over once, plus 1 mana from the ability itself.
+    assert (owner.hp, owner.mana, item.durability) == (140, 2, old_item.current_uses) == (140, 2, 4)
+    use_secondary(pair, "杀伐", 5)  # 25 direct loss crosses two bands in one debit.
+    assert (owner.hp, owner.mana, item.durability) == (115, 4, old_item.current_uses) == (115, 4, 3)
+    pair.set_value(0, "mana", 30)
+    use_secondary(pair, "杀伐", 2)
+    use_secondary(pair, "杀伐", 3)  # Nine points left in the remainder.
+    assert owner.mana == 30 and item.durability == old_item.current_uses == 2
+    assert pair.legacy[0].hp_lost_this_battle == 49 and pair.legacy[0].chenglu_paid == 40
+    pair.old.combat.reset_monster_activation()
+    pair.new = Game([owner, enemy, other], pair.new.registry, book_owner=owner)
+    pair.new.begin_round()
+    pair.set_value(1, "mana", 30)
+    pair.set_value(0, "mana", 2)
+    use_secondary(pair, "杀伐", 1)
+    assert owner.mana == 2 and item.durability == old_item.current_uses == 2
+    assert pair.legacy[0].hp_lost_this_battle == 1 and pair.legacy[0].chenglu_paid == 0
+
+
+def test_mana_gear_doubles_positive_gain_before_the_cap_and_wears_only_on_real_gain(pair):
+    owner, _, _ = pair.modern
+    old_gear, gear = attach_stock(pair, "mana_gain_gear")
+    old_battery, battery = attach_fixed(pair, "mana_battery")
+    pair.set_value(0, "mana", 4)
+    use_held_pair(pair, old_battery, battery)
+    assert (owner.mana, gear.durability, old_gear.current_uses) == (28, 4, 4)
+    use_held_pair(pair, old_battery, battery)
+    assert (owner.mana, gear.durability, old_gear.current_uses) == (30, 3, 3)
+    use_held_pair(pair, old_battery, battery)
+    assert (owner.mana, gear.durability, old_gear.current_uses) == (30, 3, 3)
+    pair.give("阴阳")
+    pair.cast("阴阳", 2, 1)
+    assert owner.mana == 28 and gear.durability == old_gear.current_uses == 3
+    pair.new.start_battle()  # Replenishing the whole pool is not a gain action.
+    assert (owner.mana, gear.durability) == (30, 3)
+
+
+def test_life_loss_vessel_and_mana_gear_pay_once_each_per_credit(pair):
+    owner, _, _ = pair.modern
+    old_vessel, vessel = attach_stock(pair, "loss_to_mana_vessel")
+    old_gear, gear = attach_stock(pair, "mana_gain_gear")
+    pair.set_value(0, "mana", 0)
+    grant_target_card(pair, 1, "杀伐")
+    use_secondary(pair, "杀伐", 5)
+    assert owner.hp == 126 and owner.mana == 4
+    assert vessel.durability == old_vessel.current_uses == gear.durability == old_gear.current_uses == 4
