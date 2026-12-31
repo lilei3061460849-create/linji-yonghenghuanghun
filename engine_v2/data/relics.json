@@ -213,6 +213,14 @@
       "listen": [{"on": "damage.after", "when": {"owner_without_flag": "block_heal"},
         "do": [{"action": "run_ops", "ops": [{"op": "gain_hp", "target": "self",
           "amount": {"ref": "event.actual_damage", "expr": "A/5"}}]}]}]},
+    {"key": "soul_shackle_nail", "heading": "镇魂铁钉", "durability": 3, "settlement_category": "无",
+     "active": {
+       "use": {"target": "explicit", "free_outside_battle": true,
+               "ops": [{"op": "add_status", "kind": "束缚", "remains": 2, "payload": {"blocked_ability_tag": "innate"}}]},
+       "zero_mana": {"target": "reincarnator", "free_outside_battle": true, "durability_cost": 2,
+                     "ops": [{"op": "add_status", "kind": "束缚", "remains": 2, "payload": {"blocked_ability_tag": "innate"}},
+                             {"op": "lose_resource", "resource": "mana", "amount": "mana"}]}
+     }},
     {"key": "block_rebound_bell", "heading": "避风铃", "durability": 5, "settlement_category": "无",
      "listen": [
        {"on": "shield.absorbed", "when": {"subject_is_owner": true}, "once_per_owner": true,

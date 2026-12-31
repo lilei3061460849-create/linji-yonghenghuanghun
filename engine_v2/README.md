@@ -425,7 +425,10 @@
 
 避风铃在正常结算的一段伤害实耗格挡后加 3 盾（全挡也算，多批盾只结算一次），当前法力实付从正数降到 0 时加 15 盾；两窗各只磨首件生效遗物。贯穿、直接失血、改法限、零支付不触发；沿用旧引擎由化力在落地前截断该段时不返盾的边界，包括先扣过格挡再由化力截断。倒回撤掉返盾，不退已实付的法力和耐久。
 
+乱葬岗事件遗物另验镇魂铁钉（不计入上表两池）：普通模式消耗 1 耐久、施加束缚 2；`mode="zero_mana"` 限轮回者、预检 2 耐久，付完后仍可能被庇护拦下。法力清零是资源损失，不误触发避风铃的实付归零。倒回恢复法力、撤束缚，不退耐久。该模式迁移的是持有后的效果，不包含地图事件发放。
+
 复验入口：`tests/test_engine_v2_migration.py`、`tests/test_engine_v2_map_actions.py`、
 `tests/test_engine_v2_relic_candidates.py`、`tests/test_engine_v2_relic_damage.py`、`tests/test_engine_v2_relic_overheal.py`、
-`tests/test_engine_v2_relic_discovery.py`、`tests/test_engine_v2_relic_reroll.py`、`tests/test_engine_v2_relic_block.py`。
+`tests/test_engine_v2_relic_discovery.py`、`tests/test_engine_v2_relic_reroll.py`、`tests/test_engine_v2_relic_block.py`、
+`tests/test_engine_v2_relic_event_modes.py`。
 固定池和交易池未接入正式分发。锻造小 X 的耐久上限仍待裁（索引写当前/上限同 X，旧执行保留 `max(基准, X)` 上限）；干扰仪也暂不登记，旧怪物阶段不列可发动道纹，但 `use_daowen` 可对被干扰的怪物直接提交成功。尚未完成遗物、法术、事件、存档、开放地图的生产兼容验证，也未跑通实际走 v2 的开放世界回放。`webapp/server.py` 与 `webapp/lab.py` 仍使用 v1。

@@ -173,6 +173,9 @@ class Game:
         """敌对＝不同阵营（阵营写在角色的格子里，引擎不认具体阵营名）。"""
         return left.faction_key != right.faction_key
 
+    def is_reincarnator(self, char: Character) -> bool:
+        return char is self.book_owner or bool(char.get("reincarnator"))
+
     @ruling_boundary(block_discovery=True)
     def generate_monster(self, uid: str, name: str, *, faction_key: str, points: int) -> Character:
         """首次生成；以预算 P 初始化面板和出生异变。已生成的角色直接走进场。"""
@@ -683,6 +686,11 @@ class Game:
     def _can_pay_relic_action(self, actor: Character, cost: int) -> bool:
         return cost == 0 or (not self.battle_over and not self.cycles.blocked(actor) and actor.actions >= cost)
 
+    @staticmethod
+    def _can_pay_relic_wear(relic: RelicInstance, choice: RelicMode) -> bool:
+        uses = relic.durability_for(passive=False)
+        return uses is None or uses >= choice.durability_cost
+
     def has_valid_action(self, actor: Character) -> bool:
         if (self.special.pending_redemption is not None or self.declarations.pending
                 or (not self.declarations.depth and self.discoveries.blocking_offer() is not None)
@@ -691,6 +699,7 @@ class Game:
         for relic in actor.relics:
             if self.relic_active(actor, relic) and any(
                     self._can_pay_relic_action(actor, self._relic_action_cost(actor, choice))
+                    and self._can_pay_relic_wear(relic, choice)
                     and (not choice.combat_only or self.battle_in_progress)
                     and (choice.target == "enemies" or self._relic_targets(
                         actor, choice.target, allow_airborne=choice.allow_airborne_target))
@@ -1150,7 +1159,8 @@ class Game:
     def _relic_targets(self, actor: Character, mode: str, *, allow_airborne: bool = False) -> list[Character]:
         return [c for c in self.characters if self.special.effect_target_available(c)
                 and self._selection_allowed(actor, c, allow_airborne=allow_airborne) and (mode != "self" or c is actor)
-                and (mode not in {"enemy", "enemies"} or self.is_enemy(actor, c))]
+                and (mode not in {"enemy", "enemies"} or self.is_enemy(actor, c))
+                and (mode != "reincarnator" or self.is_reincarnator(c))]
 
     @ruling_boundary(block_discovery=True)
     def use_relic(self, actor: Character, relic: RelicInstance, *, mode: str = "use",
@@ -1179,6 +1189,8 @@ class Game:
         elif (choice is None or (choice.combat_only and not self.battle_in_progress)
               or (grouped and target is not None) or (not grouped and target not in legal)):
             sheet.forbid("遗物用法或目标不合法")
+        elif not self._can_pay_relic_wear(relic, choice):
+            sheet.forbid("该用法所需的遗物耐久不足")
         if not sheet.valid or not self._validate_op_inputs(sheet, choice.ops):
             return self._void(sheet)
         if not self._prepare_declarations(sheet, choice.declarations, f"relic:{spec.key}:{mode}"):
@@ -1201,7 +1213,7 @@ class Game:
         self.emit(f"  结算单#{sheet.sid} 开单：{actor.name} 用【{sheet.title()}】 → {sheet.target_names()}")
         if action_cost:
             self.spawn_cost(sheet, payer=actor, resource="action", amount=action_cost)
-        self.spawn_cost(sheet, payer=actor, resource="relic", amount=1, relic=relic)
+        self.spawn_cost(sheet, payer=actor, resource="relic", amount=choice.durability_cost, relic=relic)
         return self._resolve_sheet(sheet, ops=choice.ops)
 
     def _prepare_declarations(self, sheet: Sheet, specs: tuple[DeclarationSpec, ...], source: str) -> bool:

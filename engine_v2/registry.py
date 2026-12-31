@@ -262,6 +262,7 @@ class RelicMode:
     combat_only: bool = False
     allow_airborne_target: bool = False
     free_outside_battle: bool = False
+    durability_cost: int = 1
 
 
 @dataclass(frozen=True)
@@ -798,7 +799,7 @@ class Registry:
         modes = {}
         for key, mode in raw.get("active", {}).items():
             target = mode["target"]
-            if target not in {"explicit", "enemy", "enemies", "self"}:
+            if target not in {"explicit", "enemy", "enemies", "self", "reincarnator"}:
                 raise SpecError(f"{name} 的遗物目标没有登记：{target}")
             combat_only = mode.get("combat_only", False)
             allow_airborne = mode.get("allow_airborne_target", False)
@@ -807,9 +808,13 @@ class Registry:
                 raise SpecError(f"{name} 的战斗范围、局外免出手和空中选择权限须为布尔值")
             if combat_only and free_outside:
                 raise SpecError(f"{name} 的局内专用与局外免出手不可同时登记")
+            wear = mode.get("durability_cost", 1)
+            if type(wear) is not int or wear < 1:
+                raise SpecError(f"{name} 的主动耐久代价须为正整数")
             ops = self._validate_ops(mode["ops"], name, single_selection=target != "enemies", relic_context=True)
             modes[key] = RelicMode(target, ops, self.declaration_specs(mode.get("declarations"), name),
-                                   combat_only, allow_airborne, free_outside)
+                                   combat_only=combat_only, allow_airborne_target=allow_airborne,
+                                   free_outside_battle=free_outside, durability_cost=wear)
         return modes
 
     def _fixed_personality(self, raw: dict) -> str | None:
