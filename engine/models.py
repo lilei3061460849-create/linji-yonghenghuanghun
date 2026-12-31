@@ -1627,6 +1627,9 @@ class Entity:
             self.forgotten_cost_daowen.append(inst)
         return inst
 
+    def forgotten_daowen_names(self) -> set[str]:
+        return {inst.dao_wen.name for inst in getattr(self, "forgotten_cost_daowen", ())}
+
     def refundable_daowen(self):
         # Do not duplicate an independently reacquired rune or reset its cooldown.
         return [inst for inst in getattr(self, "forgotten_cost_daowen", [])

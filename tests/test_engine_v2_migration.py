@@ -1340,3 +1340,61 @@ def test_freeze_lowers_x_before_charging_cooldown_and_holds_original_instance(pa
     assert pair.legacy[0].dao_wen["冰冻"].cooldown_remaining == actor.cooldowns[freeze.key] == 1
     pair.new.rewind_to_round_start()
     assert not flight.disabled and actor.cooldowns[freeze.key] == 1
+
+
+def test_discovery_after_amnesia_pins_candidates_checks_pages_and_rewinds(pair):
+    pair.give("典当")
+    pawned = ("杀伐", "迟滞", "操纵", "假钞")
+    cards = [pair.give(name) for name in pawned]
+    actor = pair.modern[0]
+    pair.new.begin_round()
+    invalid = {"forget": [cards[0].key] * len(cards)}
+    pair.cast("典当", 2, params=invalid, legacy_params={"forget_daowen": [pawned[0]] * len(pawned)}, valid=False)
+    assert not actor.forgotten and not pair.new.discoveries.pending(actor)
+    pair.new.rng.seed(17)
+    pair.old.dice._rng.seed(17)
+    pair.cast("典当", 2, params={"forget": [spec.key for spec in cards]}, legacy_params={"forget_daowen": list(pawned)})
+    assert set(actor.forgotten) == {spec.key for spec in cards}
+    assert pair.legacy[0].forgotten_daowen_names() == set(pawned)
+    first, second = pair.new.discoveries.pending(actor)
+    old_queue = pair.old.state.pending_diandang_discoveries
+    registry = pair.new.registry
+    assert [[registry.abilities[key].name for key in offer.options] for offer in (first, second)] == old_queue
+    assert all(len(set(options)) == 3 and not set(options).intersection(pawned) for options in old_queue)
+    with pytest.raises(ValueError, match="揭示顺序"):
+        pair.new.claim_discovery(actor, second.key, second.options[0])
+    pair.new.page_limit = pair.legacy[0].death_page_count = 1
+    chosen = first.options[0]
+    request = {"daowen_name": registry.abilities[chosen].name}
+    assert not pair.old.execute_action("choose_diandang_daowen", request)["success"]
+    with pytest.raises(ValueError, match="死者之页不足"):
+        pair.new.claim_discovery(actor, first.key, chosen)
+    assert pair.new.discoveries.pending(actor) == (first, second)
+    pair.new.page_limit = pair.legacy[0].death_page_count = 2
+    assert pair.old.execute_action("choose_diandang_daowen", request)["success"]
+    assert pair.new.claim_discovery(actor, first.key, chosen) == chosen
+    assert actor.has_ability(chosen) and pair.new.discoveries.pending(actor) == (second,)
+    pair.new.rewind_to_round_start()
+    assert not actor.has_ability(chosen) and not pair.new.discoveries.pending(actor)
+    assert all(not actor.has_ability(spec.key) for spec in cards)
+    assert set(actor.forgotten) == {spec.key for spec in cards}
+
+
+def test_ability_discovery_rechecks_region_and_only_discards_stale_groups(pair):
+    from engine.gamedata import learnable_daowen_pool
+
+    pair.give("典当")
+    first, second = pair.give("假钞"), pair.give("点金")
+    actor = pair.modern[0]
+    pair.new.region = pair.old.state.current_region = "罪孽都市"
+    old_legal = set(learnable_daowen_pool(owned=set(pair.legacy[0].dao_wen), region=pair.new.region,
+                                        known=DaoWenEngine.list_all()))
+    actual = {pair.new.registry.abilities[key].name for key in pair.new.discoveries.candidates(actor)}
+    assert actual == old_legal & pair.new.registry.abilities_by_name.keys()
+    pair.cast("典当", 1, params={"forget": [first.key, second.key]}, legacy_params={"forget_daowen": ["假钞", "点金"]})
+    offer, = pair.new.discoveries.pending(actor)
+    with pytest.raises(ValueError, match="合法候选"):
+        pair.new.claim_discovery(actor, offer.key, first.key)
+    for key in offer.options:
+        pair.new.basic.grant_ability(actor, key, "acquired", **SOURCE)
+    assert pair.new.claim_discovery(actor, offer.key, "") is None and not pair.new.discoveries.pending(actor)

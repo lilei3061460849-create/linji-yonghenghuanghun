@@ -1135,8 +1135,9 @@ class DaowenHandlersMixin:
         if not queue:
             return {"success": False, "error": "当前没有待领取的【典当】发现"}
         group = list(queue[0])
-        valid = [n for n in group
-                 if learnability_error(n, owned=set(player.dao_wen),
+        forgotten = player.forgotten_daowen_names()
+        valid = [n for n in group if n not in forgotten
+                 and learnability_error(n, owned=set(player.dao_wen),
                                        region=self.state.current_region,
                                        known=DaoWenEngine.list_all()) is None]
         if not valid:

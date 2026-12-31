@@ -393,6 +393,12 @@
       "cost": [{"resource": "mana", "expr": "10*X"}, {"resource": "action", "expr": 1}],
       "target": {"mode": "explicit", "count": 1},
       "ops": [{"op": "invoke_ability", "mode": "history"}]
+    },
+    {
+      "key": "discover_after_forgetting", "heading": "典当", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "forget", "expr": "2*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 0},
+      "ops": [{"op": "offer_discovery", "domain": "ability", "target": "self", "count": "X"}]
     }
   ]
 }

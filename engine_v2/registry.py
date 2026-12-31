@@ -51,6 +51,7 @@ PRIMITIVE_OPS = frozenset(
         "advance_character_cycle",
         "delegate_selection",
         "invoke_ability",
+        "offer_discovery",
         "advance_withdrawal",
         "random_pool",
         "add_resource",
@@ -163,6 +164,7 @@ _OP_AMOUNTS = {
     "extend_status": ("amount",), "set_role_count": ("amount",),
     "add_durability": ("amount",), "destroy_relics": ("at_most",), "reset_relic_durability": ("min", "max"),
     "random_cost": ("amount",), "transfer_payment": ("amount",), "delegate_selection": ("amount",),
+    "offer_discovery": ("count",),
     "suspend_presence": ("amount",), "advance_withdrawal": ("amount",), "advance_character_cycle": ("amount",), "disable_abilities": ("count",), "move_status": ("count",),
     "record_corpses": ("count",), "admit_creations": ("count", "budget", "blood_limit", "mana_limit"),
 }
@@ -291,6 +293,7 @@ class Registry:
                 or type(self.suspicion_battles) is not int or self.suspicion_battles < 1):
             raise SpecError("遗物性格数据须给出五个定型类别与正整数场次")
         self._load_abilities()
+        self._load_ability_discovery()
         self._load_relics()
         self._load_races()
         self._load_creation_profile()
@@ -437,6 +440,9 @@ class Registry:
             if kind == "transfer_payment" and ("amount" not in op or not isinstance(op.get("default_payment"), str)
                                                 or op["default_payment"] not in TRANSFERABLE_RESOURCES):
                 raise SpecError(f"{where} 须声明转移额度与资源选择的合法缺省值")
+            if kind == "offer_discovery" and (op.get("domain") != "ability" or "count" not in op
+                    or not (scope == "self" or (scope == "selected" and single_selection))):
+                raise SpecError(f"{where} 的发现须声明候选域、数量和单个接收者")
             if kind == "invoke_ability" and (op.get("mode") not in ("cooling", "history")
                     or ("share_group" in op and (op["mode"] != "cooling" or not isinstance(op["share_group"], str)
                                                  or not op["share_group"]))):
@@ -561,6 +567,16 @@ class Registry:
             result[key] = DeclarationSpec(key, str(count), on, judge, judge_owner,
                                           tuple(sorted(confirmed.items())), reuse, on_false)
         return tuple(result.values())
+
+    def _load_ability_discovery(self) -> None:
+        self.discovery_common = tuple(entry.name for entry in self._doc_entries.values()
+                                      if entry.origin.startswith("通用（") and "发现" in entry.acquisition)
+        regional: dict[str, list[str]] = {}
+        for entry in self._doc_entries.values():
+            if entry.origin and entry.acquisition.startswith("残韵（本副本"):
+                regional.setdefault(entry.origin, []).append(entry.name)
+        self.discovery_regions = {key: tuple(names) for key, names in regional.items()}
+        self.discovery_ability_keys = {name: spec.key for name, spec in self.abilities_by_name.items()}
 
     def _build_spec(self, raw: dict[str, Any]) -> AbilitySpec:
         heading = raw.get("heading")

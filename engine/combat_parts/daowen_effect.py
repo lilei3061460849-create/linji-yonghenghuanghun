@@ -70,7 +70,7 @@ class DaowenEffectMixin:
         """【典当X】发现获得X种道纹（2026-10-13）。
 
         发现池 = 局外【学习】口径（gamedata.learnable_daowen_pool），逐种抽取、
-        每种3选1（骰子流名可复现）。调用时失忆代价已结算（当掉的道纹可重新被发现）。
+        每种3选1（骰子流名可复现）。调用时失忆代价已结算，不能重新发现本次轮回已失忆的道纹。
         轮回者→pending 待选（choose_diandang_daowen 逐组领取）；非轮回者
         （怪物经【原初】借用发动，没有发现界面）→即时随机授予。
         授予一律受【承载上限】约束：额度已满则剩余种数不再产出（残韵超额不授予同口径）。
@@ -83,11 +83,13 @@ class DaowenEffectMixin:
         self.state.event_modifiers["diandang_cast_seq"] = seq
         pending_now: list[list[str]] = []
         granted_now: list[str] = []
+        forgotten = caster.forgotten_daowen_names()
         for kind in range(kinds):
             pool = learnable_daowen_pool(
                 owned=set(caster.dao_wen),
                 region=self.state.current_region,
                 known=DaoWenEngine.list_all())
+            pool = [name for name in pool if name not in forgotten]
             if not pool:
                 break
             # 2026-11-01 修复：不再在发现阶段按承载上限静默截断。

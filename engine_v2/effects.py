@@ -297,6 +297,11 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         game.basic.record_pool_offer(sheet, key, tuple(picks), who=who)
         return
 
+    if kind == "offer_discovery":
+        for target in dict.fromkeys(targets):
+            game.discoveries.open_abilities(sheet, target, max(0, value("count", target)))
+        return
+
     if kind == "invoke_ability":
         game.calls.execute(sheet, op, targets)
         return

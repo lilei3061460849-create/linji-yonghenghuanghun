@@ -26,6 +26,7 @@ from engine_v2.cost_layers import PANEL_COSTS, REVERSIBLE_COSTS, chosen_resource
 from engine_v2.creations import AbilityOrder, CreationRules
 from engine_v2.cycles import CharacterCycles
 from engine_v2.declarations import Declaration, DeclarationFlow, ruling_boundary
+from engine_v2.discoveries import DiscoveryRules
 from engine_v2.special_events import SpecialEvents
 from engine_v2.events import EventBus, ceil_share
 from engine_v2.expressions import validate_expr
@@ -60,11 +61,13 @@ class Game:
         seed: int | None = None,
         echo: Callable[[str], None] | None = None,
         book_owner: Character | None = None,
+        region: str = "",
     ) -> None:
         self.characters = list(characters)
         if book_owner is not None and book_owner not in self.characters:
             raise ValueError("死者之书持有者须属于当前角色表")
         self.book_owner = book_owner
+        self.region = region
         self.registry = registry or Registry()
         self.seed = seed if seed is not None else random.SystemRandom().getrandbits(64)
         self.rng = random.Random(self.seed)
@@ -75,6 +78,7 @@ class Game:
         self.creations = CreationRules(self)
         self.transfers = AbilityTransfers(self)
         self.calls = AbilityCalls(self)
+        self.discoveries = DiscoveryRules(self)
         self.mobility = FieldMobility(self)
         self.cycles = CharacterCycles(self)
         self.controls = SelectionControl(self)
@@ -965,11 +969,15 @@ class Game:
     def choose_from_pool(self, sheet: Sheet, key: str, choice: str) -> str:
         """显式提交一项，消费这份候选；后续授予由调用方执行。"""
         if (not sheet.valid or not any(item is sheet for item in self.sheets)
-                or choice not in sheet.random_pools.get(key, ())):
+                or self.discoveries.manages(key) or choice not in sheet.random_pools.get(key, ())):
             raise ValueError(f"请从当前候选池 {key} 提交一项")
         who = sheet.actor.name if sheet.actor is not None else "世界"
         self.basic.record_pool_offer(sheet, key, (), who=who)
         return choice
+
+    @ruling_boundary()
+    def claim_discovery(self, holder: Character, offer_key: str, choice: str) -> str | None:
+        return self.discoveries.claim(holder, offer_key, choice)
 
     # ---- 结算单 --------------------------------------------------------
     @ruling_boundary()
@@ -1590,8 +1598,8 @@ class Game:
             else:
                 keys = sheet.params.get("forget")
             if (not isinstance(keys, list) or len(keys) != count
-                    or len(set(keys)) != len(keys)
-                    or any(k not in owned for k in keys)):
+                    or any(not isinstance(k, str) or k not in owned for k in keys)
+                    or len(set(keys)) != len(keys)):
                 self.emit(
                     f"  失忆失败：{payer.name} 未提交 {item.amount} 种自己拥有的道纹"
                     "（或选择不合法）→ 拒绝结算失忆"

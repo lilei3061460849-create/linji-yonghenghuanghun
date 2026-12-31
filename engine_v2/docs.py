@@ -20,6 +20,8 @@ class DocEntry:
     name: str
     text: str
     notes: tuple[str, ...]
+    origin: str = ""
+    acquisition: str = ""
 
 
 def _iter_sections(path: Path, marker: str = "### ") -> list[tuple[str, list[str]]]:
@@ -51,6 +53,7 @@ def load_daowen_entries(path: Path = DAOWEN_INDEX) -> dict[str, DocEntry]:
     for name, body in _iter_sections(path):
         text_line = None
         notes: list[str] = []
+        metadata = {}
         for line in body:
             stripped = line.strip()
             if not stripped:
@@ -60,9 +63,12 @@ def load_daowen_entries(path: Path = DAOWEN_INDEX) -> dict[str, DocEntry]:
                 continue
             if stripped.startswith("> 注"):
                 notes.append(stripped[1:].strip())
+            if stripped.startswith("> 分类："):
+                metadata = dict(part.strip().split("：", 1) for part in stripped[2:].split("｜") if "：" in part)
         if text_line is None:
             continue
-        entries[name] = DocEntry(name=name, text=text_line, notes=tuple(notes))
+        entries[name] = DocEntry(name=name, text=text_line, notes=tuple(notes),
+                                 origin=metadata.get("来源", ""), acquisition=metadata.get("修习途径", ""))
     return entries
 
 
