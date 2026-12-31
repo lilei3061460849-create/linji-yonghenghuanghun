@@ -359,7 +359,7 @@ class EventBus:
         effect: Effect | None = ctx.get("effect")
         game = self.game
         if ref in OP_TARGETS:
-            return recipients(game, ref, listener.owner, ctx.get("targets", sheet.targets))
+            return recipients(game, ref, listener.owner, ctx.get("targets", sheet.effective_targets))
         one = {
             "sheet_actor": sheet.actor,
             "listener_owner": listener.owner,

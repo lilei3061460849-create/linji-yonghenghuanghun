@@ -11,7 +11,7 @@ from typing import Any
 from engine_v2.cost_layers import apply_reshape, chosen_resource, transfer_payment
 from engine_v2.expressions import eval_expr, expression_names
 from engine_v2.model import Character
-from engine_v2.numeric import CHARACTER_VALUES, RELIC_VALUES, ValueLink, own_relic_op
+from engine_v2.numeric import CHARACTER_VALUES, RELIC_VALUES, ValueLink, character_value, own_relic_op
 from engine_v2.registry import SINGLE_TARGET_OPS
 from engine_v2.relics import CONTROL_OPS
 from engine_v2.targeting import recipients
@@ -41,9 +41,7 @@ def resolve_amount(spec: Any, game: Any, sheet: Any, ctx: dict[str, Any],
         return 0
     names = expression_names(expr)
     if actor is not None:
-        variables.update((name, actor.get(name)) for name in (names & CHARACTER_VALUES) - {"panel_points"})
-        if "panel_points" in names:
-            variables["panel_points"] = game.basic.panel_cost(actor, include_fake=True)
+        variables.update((name, character_value(game, actor, name)) for name in names & CHARACTER_VALUES)
     if "round_no" in names:
         variables["round_no"] = game.round_no
     relic = _acting_relic(sheet, ctx)
@@ -84,7 +82,7 @@ def _sheet_source_key(sheet: Any) -> str | None:
 
 def op_targets(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> list:
     actor = getattr(sheet, "actor", None)
-    selected = ctx.get("targets", sheet.targets if sheet is not None else [])
+    selected = ctx.get("targets", sheet.effective_targets if sheet is not None else [])
     owner = ctx.get("owner", actor)
     group = op.get("include_source_group")
     if group is not None and selected and owner is not None:

@@ -113,6 +113,26 @@
 （格挡／反伤／封锁），`registry.install_ability(entry)` 装上即可；
 `data/samples/new_ability.json` 是“现场新增道纹”的范例，带 `extra_edges` 会自动进残韵边集。
 
+### 目标条件
+
+主动道纹、遗物用法与法术步骤都可在 `target.conditions` 中写条件列表；所有条件必须同时成立。无条件遗物和法术仍可用原来的 `target` 字符串简写；扩写时用 `{ "mode": "…", "conditions": [...] }`。例如 `data/samples/target_conditions.json` 只用两条数据就能限制为「生命低于自身的敌方」：
+
+```json
+[
+  {"kind": "relation", "value": "enemy"},
+  {"kind": "number", "field": "hp", "op": "<", "value": "actor"}
+]
+```
+
+| 条件 | 数据值 |
+| --- | --- |
+| `relation` | `self` 自己、`other` 非自己、`enemy` 敌方、`ally` 同阵营（含自己；要排除再加 `other`）。 |
+| `identity` | `field` 可用 `monster`、`creation`、`reincarnator`（`value` 为布尔值），或 `race_key`、`faction_key`（`value` 为数据中的字符串键）。 |
+| `number` | `field` 用角色数值键，例如 `hp`（生命）、`blood_limit`、`mana_limit`、`mutation`。`op` 支持 `==`、`!=`、`<`、`<=`、`>`、`>=`；`value` 是整数或 `actor`（发动者同名现值）。 |
+| `status` | `field` 为数据中的状态键，`value` 为 `true`（有）或 `false`（无）；暂停的状态不算在生效。 |
+
+未知条件或数值字段在装载规格／定义法术时拒绝。条件只修饰所选角色（含造物），不用于尸体快照、无目标动作或局外文本裁定，也不改写动作独立声明的范围。候选显示与实际提交用同一过滤；法术步骤的条件与被调用道纹叠加。支付与插手后、目标实际选中前用现值复检；逐段选中的效果每段再检。失效只跳过该目标，不退款、不重新分配 X。`legal_targets` 和 `legal_relic_targets` 可读取候选。
+
 ### 逐动作对象
 
 结算单的 `target` 决定玩家提交什么；每个作用于角色的 `op.target` 决定本步实际落到谁身上。比如：

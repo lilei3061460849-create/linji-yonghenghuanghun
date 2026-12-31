@@ -1,0 +1,190 @@
+"""One target condition language for abilities, active relics and spell steps."""
+import json
+from copy import deepcopy
+
+import pytest
+
+from engine_v2.game import Game
+from engine_v2.model import Character
+from engine_v2.registry import DATA_DIR, Registry, SpecError
+
+FIXTURE = {"who": "测试", "what": "配置结算"}
+
+
+def sample():
+    return json.loads((DATA_DIR / "samples/target_conditions.json").read_text(encoding="utf-8"))["entry"]
+
+
+def battlefield():
+    def char(uid, hp, *, side="B", race="race_npc", **kw):
+        return Character(uid, uid, race_key=race, faction_key=side, hp=hp,
+                         blood_limit=80, mana_limit=10, mana=10, **kw)
+
+    actor = char("发动者", 60, side="A")
+    high, near, low = char("等血敌人", 60), char("临界敌人", 55), char("低血敌人", 32, race="race_monster")
+    ally = char("低血友方", 20, side="A", creation_controller=actor.uid)
+    game = Game([actor, high, near, low, ally], seed=71)
+    game.basic.gain_action(actor, 4)
+    return game, actor, high, near, low, ally
+
+
+def install(game, actor, raw):
+    spec = game.registry.install_ability(raw)
+    game.basic.grant_ability(actor, spec.key, "acquired", **FIXTURE)
+    return spec
+
+
+def relic_spec(target, ops=None):
+    return {"key": "trial_target_relic", "name": "试验·目标遗物", "durability": 3,
+            "active": {"use": {"target": target, "ops": ops or [{"op": "lose_hp_direct", "amount": 3}]}}}
+
+
+def equip(game, actor, target, ops=None):
+    spec = game.registry.install_relic(relic_spec(target, ops))
+    return game.basic.grant_relic(actor, spec.key, **FIXTURE)
+
+
+def test_pure_data_filters_candidates_rejects_submission_and_rechecks_after_payment():
+    game, actor, high, near, low, ally = battlefield()
+    spec = install(game, actor, sample())
+    candidates = game.legal_targets(actor, spec, 1)
+    assert candidates == [near, low]
+    print(f"仅数据声明「生命低于自身的敌方」：发动者生命 {actor.hp}，候选 {[(c.name, c.hp) for c in candidates]}")
+    for rejected in (high, ally):
+        before = (actor.hp, actor.actions, game.ledger.checkpoint())
+        sheet = game.use_ability(actor, spec.key, 1, [rejected])
+        assert not sheet.valid and (actor.hp, actor.actions, game.ledger.checkpoint()) == before
+        print(f"直接提交 {rejected.name}（生命 {rejected.hp}）：拒绝（{sheet.forbid_reason}）；生命/出手 {before[:2]} 不变")
+    before_actions = actor.actions
+    sheet = game.use_ability(actor, spec.key, 1, [near])
+    assert sheet.valid and sheet.failed_target_conditions == {near.uid}
+    assert (actor.hp, actor.actions, near.hp) == (55, before_actions - 1, 55)
+    assert not sheet.effects
+    print(f"临界敌人原本 55 < 60；付生命5后 55 < 55 不成立，目标无效（目标生命55，发动者生命60→{actor.hp}、出手{before_actions}→{actor.actions}）")
+
+
+def test_only_invalid_targets_fizzle_no_refund_or_price_recalculation():
+    game, actor, _, near, low, _ = battlefield()
+    spec = install(game, actor, sample())
+    sheet = game.use_ability(actor, spec.key, 2, [near, low])
+    assert sheet.valid and sheet.x == 2 and sheet.failed_target_conditions == {near.uid}
+    assert (actor.hp, near.hp, low.hp) == (50, 55, 29)
+    print(f"多目标 X={sheet.x}：付生命10；临界敌人 55→{near.hp}，低血敌人 32→{low.hp}")
+
+
+def test_relation_identity_numeric_and_status_conditions_compose():
+    game, actor, high, near, low, ally = battlefield()
+    raw = sample()
+    raw["target"]["conditions"].extend([
+        {"kind": "identity", "field": "monster", "value": True},
+        {"kind": "number", "field": "blood_limit", "op": ">=", "value": 80},
+        {"kind": "number", "field": "mana_limit", "op": "==", "value": "actor"},
+        {"kind": "number", "field": "mutation", "op": "==", "value": 0},
+        {"kind": "status", "field": "可选记号", "value": True},
+        {"kind": "status", "field": "暂停记号", "value": False},
+    ])
+    spec = install(game, actor, raw)
+    assert game.legal_targets(actor, spec, 1) == []
+    for char in (near, low):
+        game.basic.add_status(char, kind="可选记号", source_key=None, remains=None, **FIXTURE)
+    mark = game.basic.add_status(low, kind="暂停记号", source_key=None, remains=2, **FIXTURE)
+    assert game.legal_targets(actor, spec, 1) == []
+    game.basic.set_status_field(low, mark, "suspended", True, **FIXTURE)
+    assert game.legal_targets(actor, spec, 1) == [low]
+    raw = sample()
+    raw.update(key="trial_creation_target", name="试验·造物目标")
+    raw["target"].update(domain="creation", unit="character", conditions=[
+        {"kind": "relation", "value": "ally"}, {"kind": "relation", "value": "other"},
+        {"kind": "identity", "field": "creation", "value": True},
+        {"kind": "identity", "field": "race_key", "value": "race_npc"},
+    ])
+    assert game.legal_targets(actor, install(game, actor, raw), 1) == [ally]
+    assert high.hp == 60
+
+
+def test_grouped_and_explicit_relic_use_the_same_conditions_at_both_windows():
+    game, actor, high, near, low, _ = battlefield()
+    game.basic.set_cell(near, "actions", 3, **FIXTURE)
+    rules = [{"kind": "relation", "value": "enemy"},
+             {"kind": "number", "field": "actions", "op": "<", "value": "actor"}]
+    relic = equip(game, actor, {"mode": "enemies", "conditions": rules})
+    assert game.legal_relic_targets(actor, relic) == [high, near, low]
+    sheet = game.use_relic(actor, relic)
+    assert sheet.valid and sheet.failed_target_conditions == {near.uid}
+    assert (actor.actions, relic.remaining_uses, high.hp, near.hp, low.hp) == (3, 2, 57, 55, 29)
+    game, actor, high, near, low, ally = battlefield()
+    relic = equip(game, actor, {"mode": "explicit", "conditions": sample()["target"]["conditions"]})
+    assert game.legal_relic_targets(actor, relic) == [near, low]
+    for bad in (high, ally):
+        assert not game.use_relic(actor, relic, target=bad).valid
+    assert relic.remaining_uses == 3 and actor.actions == 4
+    assert game.use_relic(actor, relic, target=low).valid and low.hp == 29
+
+
+def test_relic_rechecks_independently_selected_hits_before_consuming_selection():
+    game, actor, _, near, *_ = battlefield()
+    relic = equip(game, actor, {"mode": "enemy", "conditions": [
+        {"kind": "number", "field": "hp", "op": ">", "value": 50},
+    ]}, [{"op": "lose_hp", "times": 2, "part_total": 10}])
+    sheet = game.use_relic(actor, relic, target=near)
+    assert sheet.valid and near.hp == 50 and sheet.failed_target_conditions == {near.uid}
+    assert sheet.selection_cursor == 1 and relic.remaining_uses == 2
+
+
+def test_spell_joins_step_and_ability_conditions_and_observes_new_hp_after_payment():
+    game, actor, high, near, low, _ = battlefield()
+    spec = install(game, actor, sample())
+    target = {"mode": "caster_enemy", "conditions": [{"kind": "number", "field": "hp", "op": ">", "value": 50}]}
+    assert game.define_spell(actor, "试验·条件法术", [{"ability": spec.key, "x": 1, "target": target}])
+    game.cast_spell(actor, "试验·条件法术")
+    sheet = game.sheets[-1]
+    assert sheet.targets == [near] and sheet.valid and sheet.failed_target_conditions == {near.uid}
+    assert (actor.hp, actor.actions, high.hp, near.hp, low.hp) == (55, 2, 60, 55, 32)
+    game.cast_spell(actor, "试验·条件法术")
+    assert (actor.hp, actor.actions) == (55, 2)
+    assert not game.sheets[-1].valid
+
+
+def test_triggered_spell_with_an_explicit_uid_cannot_bypass_conditions():
+    game, actor, high, _, _, _ = battlefield()
+    spec = install(game, actor, sample())
+    assert game.define_spell(actor, "试验·条件反应", [{"ability": spec.key, "x": 1, "target": f"uid:{high.uid}"}],
+                             trigger={"event": "turn.begin"})
+    game.open_event("turn.begin", subject=actor)
+    assert actor.hp == 60 and high.hp == 60 and not game.sheets[-1].valid
+
+
+@pytest.mark.parametrize("bad", [
+    {"kind": "numbre", "field": "hp", "op": "<", "value": "actor"},
+    {"kind": "number", "field": "hit_points", "op": "<", "value": 4},
+    {"kind": "number", "field": "hp", "op": "<", "value": True},
+    {"kind": "number", "field": "hp", "op": "<", "value": "actor.mana"},
+    {"kind": "number", "field": "hp", "op": "not-a-comparison", "value": 4},
+    {"kind": "identity", "field": "mystery", "value": True},
+    {"kind": "relation", "value": "sideways"},
+    {"kind": "status", "field": "持续状态", "value": 1},
+    {"kind": "relation", "value": "ally", "typo": True},
+])
+def test_all_three_loaders_reject_invalid_condition_data(bad):
+    game, actor, *_ = battlefield()
+    good = sample()
+    invalid = deepcopy(good)
+    invalid["target"]["conditions"] = [bad]
+    with pytest.raises(SpecError):
+        game.registry.install_ability(invalid)
+    assert good["key"] not in game.registry.abilities
+    with pytest.raises(SpecError):
+        game.registry.install_relic(relic_spec({"mode": "explicit", "conditions": [bad]}))
+    assert "trial_target_relic" not in game.registry.relics
+    spec = install(game, actor, good)
+    with pytest.raises(SpecError):
+        game.define_spell(actor, "试验·错误条件", [{"ability": spec.key, "x": 1,
+                                               "target": {"mode": "caster_enemy", "conditions": [bad]}}])
+    assert actor.actions == 4 and not actor.spells and not game.sheets
+
+
+def test_conditions_cannot_silently_be_ignored_on_corpse_domain():
+    raw = sample()
+    raw["target"]["domain"] = "corpse"
+    with pytest.raises(SpecError, match="角色或造物"):
+        Registry().install_ability(raw)

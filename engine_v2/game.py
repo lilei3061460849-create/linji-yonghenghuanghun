@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import random
 from collections import Counter
+from copy import deepcopy
 from typing import TYPE_CHECKING, Any, Callable, Iterable
 
 from engine_v2 import effects as op_runner
@@ -29,7 +30,7 @@ from engine_v2.declarations import Declaration, DeclarationFlow, ruling_boundary
 from engine_v2.discoveries import DiscoveryRules
 from engine_v2.special_events import SpecialEvents
 from engine_v2.events import EventBus, ceil_share
-from engine_v2.expressions import validate_expr
+from engine_v2.expressions import expression_names, validate_expr
 from engine_v2.ledger import Ledger
 from engine_v2.map_actions import MapActions
 from engine_v2.mobility import FieldMobility
@@ -38,7 +39,7 @@ from engine_v2.numeric import ValueLink, own_relic_op
 from engine_v2.registry import EVENTS, AbilitySpec, DeclarationSpec, Registry, RelicMode, eval_expr
 from engine_v2.relics import CONTROL_OPS, RelicRules
 from engine_v2.selection_control import SelectionControl
-from engine_v2.targeting import role_slots
+from engine_v2.targeting import TargetCondition, conditions_match, role_slots, target_selector
 from engine_v2.sheet import CostItem, Effect, Sheet
 
 if TYPE_CHECKING:
@@ -339,8 +340,15 @@ class Game:
                 raise ValueError("独立裁定或地图发动不能编入法术")
             step_x = step.get("x", "X")
             validate_expr(step_x, {"count"})
-            norm_steps.append({"ability": key, "x": step_x,
-                               "target": step.get("target", "caster")})
+            target_raw = step.get("target", "caster")
+            mode, conditions = target_selector(target_raw, name)
+            if mode not in {"caster", "caster_enemy"} and not (mode.startswith("uid:") and mode[4:]):
+                raise ValueError(f"法术目标模式未登记：{mode!r}")
+            spec = self.registry.abilities[key]
+            if conditions and (spec.target.domain == "corpse" or (
+                    not expression_names(spec.target.count) and spec.target.count_for(1) < 1)):
+                raise ValueError("法术目标条件须修饰实际选择的角色或造物")
+            norm_steps.append({"ability": key, "x": step_x, "target": deepcopy(target_raw)})
         if trigger is not None and trigger.get("event") not in EVENTS:
             raise ValueError(f"法术触发时机没有登记：{trigger.get('event')}")
         actions = 1 + self._action_surcharge(char)
@@ -391,12 +399,13 @@ class Game:
                 return
             actions = 0 if auto else 1 + self._action_surcharge(char)
             x_step = eval_expr(str(step.get("x", "X")), spell_x, {"count": count})
-            target = self._spell_target(char, step.get("target", "caster"))
+            mode, conditions = target_selector(step.get("target", "caster"), binding["name"])
+            target = self._spell_target(char, mode, step_spec, x_step, conditions)
             sheet = self._use_ability(
                 char, step["ability"], x_step,
                 [target] if target is not None else [],
                 params=(step_choices[index] if step_choices and index < len(step_choices) else None),
-                automatic=auto, spell_actions=actions,
+                automatic=auto, spell_actions=actions, target_conditions=conditions,
             )
             if not sheet.valid:
                 self.emit(f"  法术中断：第 {index + 1} 步【{self._name(step['ability'])}】"
@@ -406,16 +415,15 @@ class Game:
                 self._enemy_gap(char, gap)
         self.emit(f"  法术【{binding['name']}】结束")
 
-    def _spell_target(self, char: Character, spec: str) -> Character | None:
-        if spec == "caster":
+    def _spell_target(self, char: Character, mode: str, spec: AbilitySpec, x: int,
+                      conditions: tuple[TargetCondition, ...]) -> Character | None:
+        if mode == "caster":
             return char
-        if spec == "caster_enemy":
-            return next((c for c in self.characters
-                         if c.alive and c.present and self.is_enemy(char, c)), None)
-        if spec.startswith("uid:"):
-            uid = spec[4:]
-            return next((c for c in self.characters if c.uid == uid), None)
-        return None
+        if mode == "caster_enemy":
+            pool = (self.legal_targets(char, spec, x, conditions=conditions)
+                    if conditions or spec.target.conditions else self.characters)
+            return next((c for c in pool if c.alive and c.present and self.is_enemy(char, c)), None)
+        return self.by_uid(mode[4:]) if mode.startswith("uid:") else None
 
     def _enemy_gap(self, caster: Character,
                    handler: Callable[[Character], Any] | None) -> None:
@@ -670,7 +678,8 @@ class Game:
         return (any(cost.resource in blocked and cost.amount(x) > 0 for cost in spec.costs)
                 or ("cooldown" in blocked and spec.cooldown is not None and eval_expr(spec.cooldown, x) > 0))
 
-    def legal_targets(self, actor: Character, spec: AbilitySpec, x: int) -> list[Character]:
+    def legal_targets(self, actor: Character, spec: AbilitySpec, x: int, *,
+                      conditions: tuple[TargetCondition, ...] = ()) -> list[Character]:
         if spec.target.domain == "corpse":
             return []
         alive = [c for c in self.characters if not c.is_dead and c.present and self._selection_allowed(actor, c)]
@@ -680,6 +689,10 @@ class Game:
             alive = [c for c in alive if not self.is_enemy(actor, c)]
         if spec.target.domain == "creation":
             alive = [c for c in alive if c.creation_controller is not None]
+        combined = spec.target.conditions + conditions
+        if combined:
+            alive = [c for c in alive if self.special.effect_target_available(c)
+                     and conditions_match(self, actor, c, combined)]
         for op in spec.ops:
             if op["op"] in CONTROL_OPS and op.get("target", "selected") == "selected":
                 alive = [c for c in alive if self.relics.available(op["op"], actor, c)]
@@ -709,8 +722,8 @@ class Game:
                     self._can_pay_relic_action(actor, self._relic_action_cost(actor, choice))
                     and self._can_pay_relic_wear(relic, choice)
                     and (not choice.combat_only or self.battle_in_progress)
-                    and (choice.target == "enemies" or self._relic_targets(
-                        actor, choice.target, allow_airborne=choice.allow_airborne_target))
+                    and ((choice.target == "enemies" and not choice.conditions)
+                         or self._relic_targets(actor, choice))
                     for choice in self.registry.relic(relic.key).active.values()):
                 return True
         if not self._can_pay_relic_action(actor, 1):
@@ -1061,7 +1074,8 @@ class Game:
     def _use_ability(self, actor: Character, key_or_name: str, x: int,
                      targets: list[Character] | None = None, *, params: dict[str, Any] | None = None,
                      automatic: bool = False, spell_actions: int = 0,
-                     cooldown_permission: AbilityInstance | None = None, call_depth: int = 0) -> Sheet:
+                     cooldown_permission: AbilityInstance | None = None, call_depth: int = 0,
+                     target_conditions: tuple[TargetCondition, ...] = ()) -> Sheet:
         spec = (
             self.registry.abilities[key_or_name]
             if key_or_name in self.registry.abilities
@@ -1077,6 +1091,7 @@ class Game:
             kind="ability",
             automatic=automatic,
             spell_actions=spell_actions,
+            target_conditions=target_conditions,
             cooldown_permission=cooldown_permission,
             call_depth=call_depth,
         )
@@ -1164,11 +1179,18 @@ class Game:
         parent.triggered.add(marker)
         return self._use_ability(actor, key, x, [target], automatic=True).valid
 
-    def _relic_targets(self, actor: Character, mode: str, *, allow_airborne: bool = False) -> list[Character]:
+    def legal_relic_targets(self, actor: Character, relic: RelicInstance, *, mode: str = "use") -> list[Character]:
+        choice = self.registry.relic(relic.key).active.get(mode)
+        return self._relic_targets(actor, choice) if choice is not None else []
+
+    def _relic_targets(self, actor: Character, choice: RelicMode) -> list[Character]:
+        mode = choice.target
         return [c for c in self.characters if self.special.effect_target_available(c)
-                and self._selection_allowed(actor, c, allow_airborne=allow_airborne) and (mode != "self" or c is actor)
+                and self._selection_allowed(actor, c, allow_airborne=choice.allow_airborne_target)
+                and (mode != "self" or c is actor)
                 and (mode not in {"enemy", "enemies"} or self.is_enemy(actor, c))
-                and (mode != "reincarnator" or self.is_reincarnator(c))]
+                and (mode != "reincarnator" or self.is_reincarnator(c))
+                and conditions_match(self, actor, c, choice.conditions)]
 
     @ruling_boundary(block_discovery=True)
     def use_relic(self, actor: Character, relic: RelicInstance, *, mode: str = "use",
@@ -1182,11 +1204,11 @@ class Game:
         if choice is not None and choice.target == "self" and target is None:
             target = actor
         allow_airborne = choice is not None and choice.allow_airborne_target
-        legal = self._relic_targets(actor, choice.target, allow_airborne=allow_airborne) if choice is not None else []
+        legal = self._relic_targets(actor, choice) if choice is not None else []
         targets = legal if grouped and target is None else [target] if target is not None else []
         sheet = Sheet(self.next_sheet_id(), actor, None, 1, list(targets),
                       kind="relic", label=relic.label or spec.name, relic=relic, params=dict(params or {}),
-                      allow_airborne_target=allow_airborne)
+                      allow_airborne_target=allow_airborne, target_conditions=choice.conditions if choice else ())
         if hit_damages is not None:
             sheet.params["hit_damages"] = hit_damages
         self.sheets.append(sheet)
@@ -1195,7 +1217,8 @@ class Game:
                 or not self._can_pay_relic_action(actor, action_cost) or not self.relic_active(actor, relic)):
             sheet.forbid("当前不能使用该遗物")
         elif (choice is None or (choice.combat_only and not self.battle_in_progress)
-              or (grouped and target is not None) or (not grouped and target not in legal)):
+              or (grouped and (target is not None or (choice.conditions and not legal)))
+              or (not grouped and target not in legal)):
             sheet.forbid("遗物用法或目标不合法")
         elif not self._can_pay_relic_wear(relic, choice):
             sheet.forbid("该用法所需的遗物耐久不足")
@@ -1350,7 +1373,10 @@ class Game:
                 sheet.forbid("目标不合法")
                 self.emit("  无效：目标不合法（不在场）。")
                 return False
-            allowed = set(self.legal_targets(actor, spec, x))
+            if not targets and (spec.target.conditions or sheet.target_conditions):
+                sheet.forbid("没有满足目标条件的对象")
+                return False
+            allowed = set(self.legal_targets(actor, spec, x, conditions=sheet.target_conditions))
             if any(t not in allowed for t in targets):
                 sheet.forbid("目标须属于可选造物" if spec.target.domain == "creation" else "目标不在合法候选中")
                 return False
@@ -1875,14 +1901,29 @@ class Game:
         self.controls.commit_selection(sheet)
         return not self._blocks_selection(actor, target)
 
+    def _target_conditions_hold(self, sheet: Sheet, target: Character) -> bool:
+        if target.uid in sheet.failed_target_conditions:
+            return False
+        conditions = sheet.target_conditions
+        if sheet.ability is not None:
+            conditions += sheet.ability.target.conditions
+        if sheet.original_ability is not None:
+            conditions += sheet.original_ability.target.conditions
+        if conditions and not conditions_match(self, sheet.actor, target, conditions):
+            sheet.failed_target_conditions.add(target.uid)
+            self.emit(f"  结算单#{sheet.sid}：{target.name} 不再满足目标条件，该目标无效（不退代价）")
+            return False
+        return True
+
     def _execute(self, sheet: Sheet, *, ops=None) -> None:
         if ops is None:
             ops = sheet.ability.ops if sheet.ability is not None else ()
         targets = sheet.targets
-        if (sheet.kind in {"ability", "relic"} and sheet.actor is not None and targets
-                and not any("part_total" in op for op in ops)):
-            targets = [t for t in targets if self.special.effect_target_available(t)
-                       and self._commit_selection(sheet, sheet.actor, t)]
+        if sheet.actor is not None and targets:
+            targets = [t for t in targets if self._target_conditions_hold(sheet, t)]
+            if sheet.kind in {"ability", "relic"} and not any("part_total" in op for op in ops):
+                targets = [t for t in targets if self.special.effect_target_available(t)
+                           and self._commit_selection(sheet, sheet.actor, t)]
             if not targets:
                 return
         ctx: dict[str, Any] = {
@@ -1923,7 +1964,7 @@ class Game:
         if not ops:
             return False
         owner = listener.owner
-        child = Sheet(self.next_sheet_id(), owner, None, parent.x, list(parent.targets),
+        child = Sheet(self.next_sheet_id(), owner, None, parent.x, list(parent.effective_targets),
                       kind="event", event=ctx.get("event"), label=listener.source, subject=owner,
                       params={key: value for key, value in parent.params.items() if key != "fixed_hits"},
                       triggered=parent.triggered)
@@ -2080,7 +2121,8 @@ class Game:
             if effect.payload.pop("select_hit", False):
                 actor = self.by_uid(effect.source_uid)
                 if (actor is None or not actor.alive or not actor.present
-                        or not self._selection_allowed(actor, effect.target, allow_airborne=sheet.allow_airborne_target)):
+                        or not self._selection_allowed(actor, effect.target, allow_airborne=sheet.allow_airborne_target)
+                        or not self._target_conditions_hold(sheet, effect.target)):
                     effect.done = True
                     continue
                 if not self._commit_selection(sheet, actor, effect.target):

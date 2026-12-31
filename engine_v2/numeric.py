@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from engine_v2.model import RelicInstance
+    from engine_v2.game import Game
+    from engine_v2.model import Character, RelicInstance
 
 CHARACTER_VALUES = frozenset({"hp", "mana", "blood_limit", "mana_limit", "role_count", "mutation", "points",
                                "fake_points", "actions", "cooldown", "depletion", "battle_start_blood_limit", "panel_points"})
@@ -15,6 +16,12 @@ EVENT_VALUES = frozenset({"crossings", "actual_damage", "actual_life_loss", "ove
 
 FOLLOW_FIELDS = frozenset({"blood_limit", "mana_limit", "role_count"})
 FOLLOW_SOURCES = FOLLOW_FIELDS | {"mutation", "points", "fake_points", "cooldown", "depletion"}
+
+
+def character_value(game: Game, char: Character, name: str) -> int:
+    if name == "panel_points":
+        return game.basic.panel_cost(char, include_fake=True)
+    return char.get(name)
 
 
 @dataclass(frozen=True)

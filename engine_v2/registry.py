@@ -17,7 +17,7 @@ from engine_v2 import docs
 from engine_v2.cost_layers import TRANSFERABLE_RESOURCES
 from engine_v2.expressions import SpecError, eval_expr, expression_names, validate_expr
 from engine_v2.numeric import CHARACTER_VALUES, EVENT_VALUES, FOLLOW_FIELDS, FOLLOW_SOURCES, RELIC_VALUES, own_relic_op
-from engine_v2.targeting import EVENT_TARGETS, OP_TARGETS
+from engine_v2.targeting import EVENT_TARGETS, OP_TARGETS, TargetCondition, target_conditions, target_selector
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 
@@ -203,6 +203,7 @@ class TargetSpec:
     corpse_source: str | None = None
     allied: bool = False
     unit: str = "role"          # role / character
+    conditions: tuple[TargetCondition, ...] = ()
 
     def count_for(self, x: int) -> int:
         return eval_expr(self.count, x)
@@ -263,6 +264,7 @@ class RelicMode:
     allow_airborne_target: bool = False
     free_outside_battle: bool = False
     durability_cost: int = 1
+    conditions: tuple[TargetCondition, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -688,6 +690,9 @@ class Registry:
                                    or cost.waiver_requires_positive not in (None, "hp", "mana", "blood_limit", "mana_limit")):
                 raise SpecError(f"{name} 的遗物代价豁免须声明有效当前值与正值门槛")
         target_raw = raw["target"]
+        if not isinstance(target_raw, dict) or set(target_raw) - {
+                "mode", "count", "exclude_self", "payload", "domain", "corpse_source", "allied", "unit", "conditions"}:
+            raise SpecError(f"{name} 的目标规格含未登记的字段")
         self._validate_expr(target_raw["count"], f"{name}·目标数")
         if raw.get("cooldown") is not None:
             self._validate_expr(raw["cooldown"], f"{name}·冷却")
@@ -701,6 +706,7 @@ class Registry:
             allied=bool(target_raw.get("allied", False)),
             unit=target_raw.get("unit", "role" if target_raw.get("domain", "character") == "character"
                                 and target_raw["mode"] == "explicit" else "character"),
+            conditions=target_conditions(target_raw.get("conditions", []), name),
         )
         if target.unit not in ("role", "character") or (target.unit == "role" and (
                 target.mode == "mapped" or target.domain == "corpse")):
@@ -729,6 +735,9 @@ class Registry:
         channel = raw.get("channel", "action")
         if channel not in ("action", "ruling", "map"):
             raise SpecError(f"{name} 的发动通道未登记：{channel}")
+        if target.conditions and (channel != "action" or target.domain == "corpse"
+                                  or (not expression_names(target.count) and target.count_for(1) < 1)):
+            raise SpecError(f"{name} 的目标条件只适用于普通发动所选的角色或造物")
         map_action = None
         if channel == "map":
             config = raw.get("map_action")
@@ -798,7 +807,7 @@ class Registry:
     def _relic_modes(self, raw: dict, name: str) -> dict[str, RelicMode]:
         modes = {}
         for key, mode in raw.get("active", {}).items():
-            target = mode["target"]
+            target, conditions = target_selector(mode["target"], name)
             if target not in {"explicit", "enemy", "enemies", "self", "reincarnator"}:
                 raise SpecError(f"{name} 的遗物目标没有登记：{target}")
             combat_only = mode.get("combat_only", False)
@@ -814,7 +823,7 @@ class Registry:
             ops = self._validate_ops(mode["ops"], name, single_selection=target != "enemies", relic_context=True)
             modes[key] = RelicMode(target, ops, self.declaration_specs(mode.get("declarations"), name),
                                    combat_only=combat_only, allow_airborne_target=allow_airborne,
-                                   free_outside_battle=free_outside, durability_cost=wear)
+                                   free_outside_battle=free_outside, durability_cost=wear, conditions=conditions)
         return modes
 
     def _fixed_personality(self, raw: dict) -> str | None:

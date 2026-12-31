@@ -14,6 +14,7 @@ from engine_v2.registry import AbilitySpec
 if TYPE_CHECKING:
     from engine_v2.corpses import Corpse
     from engine_v2.declarations import DeclarationInput
+    from engine_v2.targeting import TargetCondition
 
 PHASES = ("开单", "付代价", "插手", "执行", "记账", "触发")
 
@@ -104,6 +105,14 @@ class Sheet:
     valid: bool = True
     automatic: bool = False
     corpse_targets: tuple[Corpse, ...] = ()
+    target_conditions: tuple[TargetCondition, ...] = ()  # 遗物用法／法术本步骤的附加限制
+    failed_target_conditions: set[str] = field(default_factory=set)
+
+    @property
+    def effective_targets(self) -> list[Character]:
+        if not self.failed_target_conditions:
+            return self.targets
+        return [t for t in self.targets if t.uid not in self.failed_target_conditions]
 
     def allows_hit_batch(self, target: Character, op: dict[str, Any]) -> bool:
         flag = op.get("opening_target_flag")
