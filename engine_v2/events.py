@@ -1,8 +1,8 @@
 """事件与监听器。
 
 引擎只提供两样东西：
-1. 事件点：结算单上的六处（`sheet.open` / `cost.before` / `sheet.before` /
-   `effect.before` / `effect.after` / `sheet.after`），以及不是道纹引起的那些时机
+1. 事件点：结算单上的窗口（`sheet.open` / `cost.before` / `sheet.before` /
+   `effect.before` / `damage.adjust` / `effect.after` / `sheet.after`），以及不是道纹引起的那些时机
    （`round.begin` / `round.end` / `turn.begin` / `turn.end` / `enemy.turn.end` /
    `hp.zero` / `enter` / `leave` / `status.gain` / `status.expire`）。
 2. 对结算单的动词：改数值、拆分、追加、拦截、禁止、换掉单上的道纹、给人道纹。
@@ -409,10 +409,21 @@ class EventBus:
         if kind == "invoke_ability":
             return game._invoke_triggered_ability(sheet, listener.owner, action["key"], action["up_to"])
 
+        if kind == "adjust_damage":
+            if effect is None or effect.kind != "damage" or effect.amount <= 0:
+                return False
+            delta = game.resolve_amount(action["amount"], sheet,
+                                        {**ctx, "status": listener.status, "listener": listener}, target=listener.owner)
+            before = effect.amount
+            effect.amount = max(0, before + delta)
+            if effect.amount != before:
+                game.emit(f"  伤害修正（{listener.source}）：{before}→{effect.amount}")
+            return effect.amount != before
+
         if kind == "absorb":
             if effect is None or effect.kind != "damage" or listener.status is None:
                 return False
-            if effect.payload.get("pierce"):
+            if effect.payload.get("pierce") or effect.payload.get("source_pierce"):
                 return False          # 穿透：伤害无视格挡
             field = action.get("field", "value")
             avail = listener.status.values.get(field, 0)
@@ -558,7 +569,7 @@ class EventBus:
                           "listener": listener, "owner": listener.owner}
             inherited = dict(effect.payload) if effect is not None else {}
             # 独立来源不沿用旧段的吸收、占选、取消与来源修正。
-            for field in ("damage_prepared", "absorbed", "hit_cancelled", "select_hit"):
+            for field in ("damage_prepared", "source_pierce", "absorbed", "hit_cancelled", "select_hit"):
                 inherited.pop(field, None)
             inherited["done_listeners"] = tuple(
                 inherited.get("done_listeners", ())

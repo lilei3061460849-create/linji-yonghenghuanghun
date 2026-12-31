@@ -1136,7 +1136,6 @@ class Game:
         """主动遗物也开单；参数和合法性在扣出手、耐久以前确认。"""
         spec = self.registry.relic(relic.key)
         choice = spec.active.get(mode)
-        explicit_target = target is not None
         if choice is not None and choice.target == "self" and target is None:
             target = actor
         sheet = Sheet(self.next_sheet_id(), actor, None, 1, [target] if target is not None else [],
@@ -1146,7 +1145,8 @@ class Game:
                 or actor not in self.characters or not actor.alive or not actor.present
                 or self.cycles.blocked(actor) or not self.relic_active(actor, relic) or actor.actions < 1 + self._action_surcharge(actor)):
             sheet.forbid("当前不能使用该遗物")
-        elif choice is None or target not in self._relic_targets(actor, choice.target):
+        elif (choice is None or (choice.combat_only and not self.battle_in_progress)
+              or target not in self._relic_targets(actor, choice.target)):
             sheet.forbid("遗物用法或目标不合法")
         if not sheet.valid or not self._validate_op_inputs(sheet, choice.ops):
             return self._void(sheet)
@@ -1161,7 +1161,7 @@ class Game:
                     sheet.forbid(str(exc))
                     return self._void(sheet)
         try:
-            if explicit_target or choice.target != "self":
+            if choice.target != "self":
                 self.controls.plan(sheet, self.controls.selection_count(sheet, choice.ops))
         except ValueError as exc:
             sheet.forbid(str(exc))
@@ -1966,6 +1966,8 @@ class Game:
         if not effect.payload.get("damage_prepared"):
             source = self.by_uid(effect.source_uid)
             if source is not None:
+                if source.status_flag("pierce_shield"):
+                    effect.payload["source_pierce"] = True
                 for status in source.active_statuses():
                     if status.payload.get("damage_equal_panel") == "mana_limit":
                         effect.amount = source.mana_limit
@@ -2008,6 +2010,10 @@ class Game:
             raw_damage = effect.amount + effect.payload.get("absorbed", 0)
             if effect.kind == "damage" and raw_damage > 0 and not effect.payload.get("hit_cancelled"):
                 copies = self._take_damage_copy_layers(effect.target)
+            if effect.kind == "damage" and effect.amount > 0:
+                self.bus.fire("damage.adjust", sheet, {"effect": effect})
+                if not sheet.valid:
+                    return
             if effect.amount > 0:
                 actual = self._apply_effect(sheet, effect)
                 if copies and actual > 0:

@@ -466,6 +466,10 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
                 payload["prev_race"] = ctx.get("prev_race", {}).get(target.uid)
             if payload.get("prev_relic") == "@prev_relic":
                 payload["prev_relic"] = ctx.get("prev_relic", {}).get(target.uid)
+            if op.get("replace_same_kind"):
+                for status in tuple(target.statuses):
+                    if status.kind == op["kind"]:
+                        game.end_status(status, reason="同名状态刷新")
             game.basic.add_status(
                 target,
                 kind=op["kind"],

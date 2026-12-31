@@ -24,7 +24,7 @@ from ..resolution import (KIND_DEATH, KIND_DAMAGE, KIND_SPLIT,
                            note_delta, resolution_frame)
 from ..models import (MONSTER_MANA_RELIC, can_operate_relic,
                       consume_holder_passive_durability)
-from ..rule_engine import DamageResolutionContext, validate_damage_amount
+from ..rule_engine import DamageResolutionContext, apply_final_life_loss_cap, validate_damage_amount
 from ..yaoguai import owned_yaoguai
 
 
@@ -1717,8 +1717,8 @@ class DamageDeathMixin:
         self._hp_loss_ctx = normalize_context(ctx)
         try:
             # 【第一杯】：直接失血（爆裂反射/遗物灾厄轮盘等）同样属于「失去的生命」。
-            entity.current_hp = max(
-                0, entity.current_hp - max(0, amount) * self.state.life_loss_multiplier(entity))
+            scaled = max(0, amount) * self.state.life_loss_multiplier(entity)
+            entity.current_hp = max(0, entity.current_hp - apply_final_life_loss_cap(scaled, entity, "直接失血"))
         finally:
             self._hp_loss_recording -= 1
             self._hp_loss_ctx = previous_hp_loss_ctx

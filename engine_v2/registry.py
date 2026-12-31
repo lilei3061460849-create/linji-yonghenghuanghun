@@ -87,7 +87,7 @@ _SUBJECT_EVENTS = frozenset({"turn.begin", "turn.end", "enemy.turn.end", "enter"
 EVENTS = frozenset(
     {
         # 结算单
-        "sheet.open", "cost.before", "cost.after", "sheet.before", "effect.before", "effect.after", "sheet.after",
+        "sheet.open", "cost.before", "cost.after", "sheet.before", "effect.before", "damage.adjust", "effect.after", "sheet.after",
         # 回合与行动
         "round.increase", "round.begin", "round.end", "turn.begin", "turn.end", "enemy.turn.end",
         # 在场与生死
@@ -99,12 +99,14 @@ EVENTS = frozenset(
     }
 )
 DECLARATION_PHASES = frozenset({"sheet.open", "sheet.before", "sheet.after"})
-SHEET_PHASES = ("sheet.open", "cost.before", "cost.after", "sheet.before", "effect.before", "effect.after", "sheet.after")
+SHEET_PHASES = ("sheet.open", "cost.before", "cost.after", "sheet.before", "effect.before", "damage.adjust",
+                "effect.after", "sheet.after")
 # 监听器能对结算单做的动作。
 LISTENER_ACTIONS = frozenset(
     {
         "absorb",
         "absorb_hit",
+        "adjust_damage",
         "blood_pact",
         "split_effect",
         "split_cost",
@@ -249,6 +251,7 @@ class RelicMode:
     target: str
     ops: tuple[dict[str, Any], ...]
     declarations: tuple[DeclarationSpec, ...] = ()
+    combat_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -267,6 +270,7 @@ class RelicSpec:
     on_equip: tuple[dict[str, Any], ...] = ()
     battle_end_repair_percent: int = 0
     terrain_permissions: tuple[str, ...] = ()
+    settlement_category: str | None = None
 
     @property
     def innate(self) -> bool:
@@ -397,6 +401,10 @@ class Registry:
                     scope = action.get("target", "selected")
                     if not isinstance(scope, str) or scope not in OP_TARGETS | EVENT_TARGETS:
                         raise SpecError(f"{where} 的追加效果对象没有登记：{scope}")
+                if action["action"] == "adjust_damage":
+                    if item["on"] != "damage.adjust" or "amount" not in action:
+                        raise SpecError(f"{where} 的伤害修正须登记在格挡后的伤害调整窗口，并给出增减量")
+                    self._validate_amount(action["amount"], f"{where}·伤害修正量", names)
                 if action["action"] == "blood_pact":
                     self._validate_amount(action.get("multiple", 1), f"{where}·同担 multiple", names)
                 if action["action"] == "run_ops":
@@ -433,6 +441,8 @@ class Registry:
             if op["op"] in _CONTEXT_OPS and scope != "selected":
                 raise SpecError(f"{where} 的 {op['op']} 操作单据或凭据，不接受额外对象：{scope}")
             kind = op["op"]
+            if "replace_same_kind" in op and (kind != "add_status" or type(op["replace_same_kind"]) is not bool):
+                raise SpecError(f"{where} 只能在施加状态时声明是否替换同名状态")
             if "include_source_group" in op and (scope != "all_except_selected"
                     or not isinstance(op["include_source_group"], str) or not op["include_source_group"]):
                 raise SpecError(f"{where} 的来源组扩展仅用于排除目标集合，须指定组类别")
@@ -725,8 +735,11 @@ class Registry:
             target = mode["target"]
             if target not in {"explicit", "enemy", "self"}:
                 raise SpecError(f"{name} 的遗物目标没有登记：{target}")
+            combat_only = mode.get("combat_only", False)
+            if type(combat_only) is not bool:
+                raise SpecError(f"{name} 的主动用法须用布尔值声明是否限局内")
             modes[key] = RelicMode(target, self._validate_ops(mode["ops"], name, single_selection=True, relic_context=True),
-                                   self.declaration_specs(mode.get("declarations"), name))
+                                   self.declaration_specs(mode.get("declarations"), name), combat_only)
         return modes
 
     def _fixed_personality(self, raw: dict) -> str | None:
@@ -753,12 +766,15 @@ class Registry:
         if (not isinstance(permissions, list) or any(not isinstance(key, str) or not key for key in permissions)
                 or len(set(permissions)) != len(permissions)):
             raise SpecError(f"{name} 的地图通行权限须为不重复的地形键")
+        category = raw.get("settlement_category")
+        if category is not None and category not in SETTLEMENT_CATEGORIES:
+            raise SpecError(f"{name} 的结算类别未登记：{category}")
         return RelicSpec(
             key=raw["key"], name=name, text=text, durability=durability,
             traits=tuple(raw.get("traits", ())), offset_type=raw.get("offset_type"),
             listen=self._validate_listen(raw.get("listen"), name, relic_context=True),
             active=self._relic_modes(raw, name), fixed_personality=self._fixed_personality(raw), on_equip=on_equip,
-            battle_end_repair_percent=repair, terrain_permissions=tuple(permissions),
+            battle_end_repair_percent=repair, terrain_permissions=tuple(permissions), settlement_category=category,
         )
 
     def _load_relics(self) -> None:

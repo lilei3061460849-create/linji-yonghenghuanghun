@@ -339,7 +339,8 @@ class BasicActions:
 
     def change_hp(self, char: Character, delta: int, *, who: str, what: str,
                   restorable: bool = True, source_uid: str | None = None,
-                  check_events: bool = True, pre_zero: PanelSnapshot | None = None) -> int:
+                  check_events: bool = True, pre_zero: PanelSnapshot | None = None,
+                  apply_loss_cap: bool = True) -> int:
         """改当前生命并返回本笔实际差值，不把后续触发另改的生命算进来。"""
         before = char.hp
         if delta >= 0:
@@ -359,6 +360,9 @@ class BasicActions:
                         self.detach_status(char, status, who=who, what="用毕：下一笔实际失血复制")
                         repeat += extra
                 after = max(floor, before - (before - after) * (1 + repeat))
+                if apply_loss_cap:
+                    cap = min((s.values["hp_loss_cap"] for s in statuses if "hp_loss_cap" in s.values), default=before)
+                    after = max(after, before - max(0, cap))
         if before == after:
             return 0
         if before > 0 and after == 0 and pre_zero is None:
@@ -446,7 +450,8 @@ class BasicActions:
         if field == "blood_limit":
             self._update_followers(char, field, who=who, check_events=False)
             self.change_hp(char, delta, who=who, what=f"{what}（当前生命同步）",
-                           check_events=False, source_uid=source_uid, restorable=restorable, pre_zero=pre_zero)
+                           check_events=False, source_uid=source_uid, restorable=restorable,
+                           pre_zero=pre_zero, apply_loss_cap=False)
             if after == 0:
                 self.game.on_zeroed(char, "血限", killer_uid=source_uid, pre_zero=pre_zero, restorable=restorable)
         else:

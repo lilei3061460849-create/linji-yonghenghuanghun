@@ -191,6 +191,15 @@
     {"key": "world_round_lamp", "heading": "守夜灯", "durability": 3,
      "listen": [{"on": "round.increase", "when": {"owner_is_reincarnator": true},
        "cost": [{"resource": "relic", "amount": 1}], "do": [{"action": "run_ops", "ops": [
-       {"op": "add_resource", "target": "self", "resource": "mana", "amount": "round_no"}]}]}]}
+       {"op": "add_resource", "target": "self", "resource": "mana", "amount": "round_no"}]}]}]},
+    {"key": "shield_pierce_crystal", "heading": "破障晶", "durability": 2, "settlement_category": "无",
+     "active": {"use": {"target": "self", "combat_only": true, "ops": [
+       {"op": "add_status", "kind": "贯穿", "remains": 1, "replace_same_kind": true, "payload": {"pierce_shield": true}}]}}},
+    {"key": "life_loss_cap_pill", "heading": "定命丸", "durability": 2, "settlement_category": "无",
+     "active": {"use": {"target": "self", "combat_only": true, "ops": [
+       {"op": "add_status", "kind": "固执", "remains": 1, "replace_same_kind": true, "values": {"hp_loss_cap": 1}}]}}},
+    {"key": "incoming_damage_armor", "heading": "叠鳞甲", "durability": 5, "settlement_category": "无",
+     "listen": [{"on": "damage.adjust", "when": {"effect_target_is_owner": true, "effect_kind": "damage", "effect_amount_positive": true},
+       "do": [{"action": "adjust_damage", "amount": -1}]}]}
   ]
 }
