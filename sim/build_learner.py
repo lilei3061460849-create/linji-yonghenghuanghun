@@ -1014,6 +1014,7 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
     # 脚本以 __main__ 运行时会产生双模块（__main__ 与 sim.build_learner），
     # 模块级 round_start_relic_choices 需在此显式引用，否则 NameError。
     from sim.build_learner import round_start_relic_choices as _rsrc
+    from sim.optional_actions import configure_live_settlement
     global round_start_relic_choices
     round_start_relic_choices = _rsrc
     # 第十九批：死斗实验室可注入隔离存储（默认=生产路径，行为不变）
@@ -1022,6 +1023,7 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
                    sealed_candidate_path=_lab.get("sealed_path",
                                                   "data/sealed_candidate.json"),
                    death_book_path=_lab.get("death_book_path", "死者之书.md"))
+    configure_live_settlement(e)
     if engine_ref is not None:
         engine_ref.append(e)
     # 默认初始加点（2026-08-22 加点扫描实验结论，三副本同种子配对验证：

@@ -23,7 +23,7 @@ from engine.replay import build_replay_payload
 from engine.ai_tactics import TacticalAI
 from engine.gamedata import BIRTH_DAOWEN, innate_learnable_pool
 from engine.combat_parts.spells import SpellReactionMixin
-from sim.optional_actions import battle_start_relic_choices, round_start_relic_choices
+from sim.optional_actions import battle_start_relic_choices, configure_live_settlement, round_start_relic_choices
 from engine.world import WorldState
 from sim.build_learner import _resolve_pending_event, _resolve_pending_choices
 from sim.duel_pvp import run_duel_pvp
@@ -328,6 +328,7 @@ def _run_playthrough_impl(seed: int = SEED, max_world_turns: int = MAX_WORLD_TUR
             death_book_path=os.path.join(temp_dir, "death_book.md"),
             rng_seed=seed,
         )
+        configure_live_settlement(engine)
         setup = _setup_player(engine, region=region, player_name=player_name,
                               blood_points=blood_points, 
                               mana_points=mana_points)

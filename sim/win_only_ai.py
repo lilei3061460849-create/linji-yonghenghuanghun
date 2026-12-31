@@ -124,9 +124,12 @@ class WinOnlyAI(TacticalAI):
             combat._monster_evolved = copy.deepcopy(real["evolved"])
             combat._effect_chain_depth = copy.deepcopy(real["depth"])
             eng._pending_interrupts = copy.deepcopy(real["pending"])
+            chooser = combat._settlement_chooser
             try:
+                combat.set_settlement_chooser(None)  # 推演不询问真实持有人、不调用实战 NPC 策略。
                 yield
             finally:
+                combat.set_settlement_chooser(chooser)
                 eng.state = real["state"]
                 combat.state = real["combat_state"]
                 eng.dice = real["dice"]

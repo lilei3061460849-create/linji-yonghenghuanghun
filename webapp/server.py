@@ -19,9 +19,12 @@ import sys
 import tempfile
 import threading
 import traceback
+from collections.abc import Callable
+from copy import deepcopy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -36,6 +39,7 @@ from engine.world import WorldState  # noqa: E402
 # 2026-11-03：这两个纯函数从 sim/ 搬到 engine/。webapp 是生产入口，不该依赖
 # sim（一次性探针/实验脚本目录），否则"跑网页"就要带着整个模拟工具链。
 from engine.monster_phase_submit import daowen_submission  # noqa: E402
+from engine.settlement_choices import SettlementChoice, non_player_settlement_choice  # noqa: E402
 import lab  # noqa: E402  自定义角色演武场（见 webapp/lab.py）
 import character_sync  # noqa: E402  角色卡同步进 GitHub（见 webapp/character_sync.py）
 
@@ -48,8 +52,9 @@ INDEX_PATH = Path(__file__).resolve().parent / "index.html"
 LAB_PATH = Path(__file__).resolve().parent / "lab.html"
 
 SESSION: dict[str, Any] = {"engine": None, "log": [], "last_world": None,
-                           "engine_shelf": {}}
+                           "engine_shelf": {}, "settlement": None, "last_snapshot": None}
 LOCK = threading.Lock()
+SETTLEMENT_READY = threading.Condition(LOCK)
 
 REGIONS = ("罪孽都市", "扭曲都市", "龙心谷", "乱葬岗")
 
@@ -463,9 +468,10 @@ def _cycle_view(engine: GameEngine) -> dict[str, Any]:
 
 def _snapshot(engine: GameEngine | None) -> dict[str, Any]:
     if engine is None:
+        SESSION["last_snapshot"] = None
         return {"started": False, "log": []}
     actions = engine.get_available_actions()
-    return {
+    snapshot = {
         "started": True,
         "phase": engine.state.phase,
         "player": _player_view(engine),
@@ -480,6 +486,11 @@ def _snapshot(engine: GameEngine | None) -> dict[str, Any]:
         "direct": bool(engine.state.event_modifiers.get("lab_direct")),
         "log": SESSION["log"][-80:],
     }
+    if engine is SESSION["engine"]:
+        # Keep the last public frame for refresh while an action is waiting.
+        # Do not call world_status/world_vision a second time before each action.
+        SESSION["last_snapshot"] = (engine, deepcopy(snapshot))
+    return snapshot
 
 
 # ---------------------------------------------------------------- 动作
@@ -755,6 +766,100 @@ def _debug_set(payload: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------- HTTP
 
 
+# 这些 HTTP 入口可能正式结算伤害（包括回始／回终法术、地图或敌方行动）。
+_PLAY_ROUTES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+    "/api/action": lambda p: _execute(p["action"], p.get("params") or {}),
+    "/api/ui_end_side": _ui_end_side,
+    "/api/ui_monster_prepare": lambda _p: _ui_monster_prepare(),
+    "/api/ui_monster_phase": _ui_monster_phase,
+}
+_SETTLEMENT_BUSY = "有一笔结算等待答复，请回到游戏页完成该选择"
+
+
+class _SettlementRun:
+    """Keep one real execute_action stack alive across HTTP requests.
+
+    All fields are protected by LOCK. Only an actual player choice releases that
+    lock inside the engine; other requests cannot read or mutate a partial turn.
+    """
+
+    def __init__(self, engine: GameEngine, path: str, payload: dict[str, Any]):
+        self.engine = engine
+        self.path = path
+        self.payload = payload
+        cached = SESSION.get("last_snapshot")
+        self.before = cached[1] if cached is not None and cached[0] is engine else {"started": False, "log": []}
+        self.prompt: dict[str, Any] | None = None
+        self.answer: str | None = None
+        self.response: tuple[dict[str, Any], int] | None = None
+        self.player_decisions: list[str] = []
+
+    def _choose(self, request: SettlementChoice) -> str | None:
+        player = self.engine.state.player
+        player_id = player.runtime_id if player else None
+        if request.key != "damage_redirect" or request.holder_id != player_id:
+            return non_player_settlement_choice(request, player_id=player_id)
+        self.prompt = {"id": uuid4().hex, "key": request.key, "holder": request.holder_name,
+                       "question": request.question, "options": request.options,
+                       "context": dict(request.context)}
+        SETTLEMENT_READY.notify_all()
+        # No timeout, close-button, or dropped connection counts as a decision.
+        SETTLEMENT_READY.wait_for(lambda: self.answer is not None)
+        answer, self.answer = self.answer, None
+        self.player_decisions.append("万钧印：已选择" + ("用" if answer == "use" else "不用"))
+        return answer
+
+    def _run(self) -> None:
+        with LOCK:
+            previous = self.engine.combat._settlement_chooser
+            self.engine.set_settlement_chooser(self._choose)
+            try:
+                result = _PLAY_ROUTES[self.path](self.payload)
+                if result.get("success"):
+                    for note in self.player_decisions:
+                        _log(note)
+                body = {"success": bool(result.get("success")), "result": result,
+                        "snapshot": _snapshot(self.engine)}
+                if self.path == "/api/ui_monster_prepare":
+                    body.update(error=result.get("error"), prepare=result.get("result"))
+                self.response = body, 200
+            except Exception as exc:
+                traceback.print_exc()
+                self.response = {"success": False, "error": f"{type(exc).__name__}: {exc}"}, 500
+            finally:
+                self.engine.set_settlement_chooser(previous)
+                SESSION["settlement"] = None
+                SETTLEMENT_READY.notify_all()
+
+    def _wait(self) -> tuple[dict[str, Any], int]:
+        SETTLEMENT_READY.wait_for(lambda: self.prompt is not None or self.response is not None)
+        if self.response is not None:
+            return self.response
+        return {"success": True, "settlement_choice": self.prompt}, 200
+
+    def start(self) -> tuple[dict[str, Any], int]:
+        worker = threading.Thread(target=self._run, name="play-settlement", daemon=True)
+        SESSION["settlement"] = self
+        try:
+            worker.start()
+        except Exception:
+            SESSION["settlement"] = None
+            raise
+        return self._wait()
+
+    def submit(self, payload: dict[str, Any]) -> tuple[dict[str, Any], int]:
+        prompt = self.prompt
+        if prompt is None or payload.get("id") != prompt["id"]:
+            return {"success": False, "error": "这项结算选择已经失效",
+                    "settlement_choice": prompt}, 409
+        if (answer := payload.get("answer")) not in prompt["options"]:
+            return {"success": False, "error": "答案不在结算候选中"}, 400
+        self.prompt = None
+        self.answer = answer
+        SETTLEMENT_READY.notify_all()
+        return self._wait()
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "LinjiPlay/1.0"
 
@@ -812,16 +917,29 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/snapshot":
             with LOCK:
-                self._json(_snapshot(SESSION["engine"]))
+                run = SESSION["settlement"]
+                if run is None:
+                    self._json(_snapshot(SESSION["engine"]))
+                else:
+                    data, _ = run._wait()
+                    if prompt := data.get("settlement_choice"):
+                        self._json({**run.before, "settlement_choice": prompt})
+                    else:
+                        self._json(data.get("snapshot", run.before))
             return
         if path == "/api/battle/saves":
             with LOCK:
-                self._json({"success": True, "saves": _battle_saves()})
+                if SESSION["settlement"] is not None:
+                    self._json({"success": False, "error": _SETTLEMENT_BUSY}, 409)
+                else:
+                    self._json({"success": True, "saves": _battle_saves()})
             return
         if path == "/api/debug/state":
             with LOCK:
                 engine = SESSION["engine"]
-                if engine is None:
+                if SESSION["settlement"] is not None:
+                    self._json({"success": False, "error": _SETTLEMENT_BUSY}, 409)
+                elif engine is None:
                     self._json({"success": False, "error": "还没有开局"})
                 else:
                     self._json({"success": True, **_debug_state(engine)})
@@ -836,9 +954,21 @@ class Handler(BaseHTTPRequestHandler):
         except json.JSONDecodeError:
             self._json({"success": False, "error": "请求体不是合法JSON"}, 400)
             return
+        if not isinstance(payload, dict):
+            self._json({"success": False, "error": "请求体须为对象"}, 400)
+            return
         try:
             with LOCK:
-                if path == "/api/new":
+                run = SESSION["settlement"]
+                if path == "/api/settlement_choice":
+                    if run is None:
+                        self._json({"success": False, "error": "没有待答复的结算选择"}, 409)
+                    else:
+                        self._json(*run.submit(payload))
+                elif run is not None:
+                    self._json({"success": False, "error": _SETTLEMENT_BUSY,
+                                "result": {"error": _SETTLEMENT_BUSY}}, 409)
+                elif path == "/api/new":
                     self._json({"success": True, "snapshot": _start(payload)})
                 elif path == "/api/lab/start":
                     try:
@@ -907,29 +1037,17 @@ class Handler(BaseHTTPRequestHandler):
                     self._json({"success": True,
                                 "sync": character_sync.sync("手动同步"),
                                 "characters": lab.list_sheets()})
-                elif path == "/api/action":
+                elif path in _PLAY_ROUTES:
                     action = payload.get("action")
-                    if not isinstance(action, str) or not action:
+                    if path == "/api/action" and (not isinstance(action, str) or not action):
                         self._json({"success": False, "error": "缺少action"}, 400)
                         return
-                    result = _execute(action, payload.get("params") or {})
-                    self._json({"success": bool(result.get("success")),
-                                "result": result,
-                                "snapshot": _snapshot(SESSION["engine"])})
-                elif path == "/api/ui_end_side":
-                    result = _ui_end_side(payload)
-                    self._json({"success": bool(result.get("success")), "result": result,
-                                "snapshot": _snapshot(SESSION["engine"])})
-                elif path == "/api/ui_monster_prepare":
-                    result = _ui_monster_prepare()
-                    self._json({"success": bool(result.get("success")),
-                                "error": result.get("error"),
-                                "prepare": result.get("result"),
-                                "snapshot": _snapshot(SESSION["engine"])})
-                elif path == "/api/ui_monster_phase":
-                    result = _ui_monster_phase(payload)
-                    self._json({"success": bool(result.get("success")), "result": result,
-                                "snapshot": _snapshot(SESSION["engine"])})
+                    engine = SESSION["engine"]
+                    if engine is None:
+                        result = {"success": False, "error": "还没有开局"}
+                        self._json({**result, "result": result, "snapshot": _snapshot(None)})
+                    else:
+                        self._json(*_SettlementRun(engine, path, payload).start())
                 elif path == "/api/debug/set":
                     result = _debug_set(payload)
                     self._json({**result,

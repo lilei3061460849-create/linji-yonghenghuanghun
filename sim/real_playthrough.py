@@ -20,6 +20,7 @@ from engine.api import GameEngine
 from engine.ai_tactics import TacticalAI
 from sim.alt_path_test import resolve_monster_turn
 from sim.build_learner import DEFAULT_POLICY, choose_pre_battle
+from sim.optional_actions import configure_live_settlement
 from tests.setup_support import OPTIONAL_BATTLE_START, OPTIONAL_ROUND_START
 
 issues = []
@@ -265,6 +266,7 @@ def _monster_phase_fallback(engine):
 
 def run_battle(engine, battle_idx, ai, rng):
     global battle_count, round_count
+    configure_live_settlement(engine)
     battle_count += 1
     ctx = "B%d" % battle_idx
     rec = {"battle": battle_idx, "rounds": [], "outcome": None}

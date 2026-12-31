@@ -34,6 +34,19 @@ from engine.ai_rules import (  # noqa: F401  （再导出：sim 侧既有 import
     try_use_crime_vault,
     try_fire_godfather_revolver,
 )
+from engine.settlement_choices import SettlementChoice, non_player_settlement_choice
+
+
+def configure_live_settlement(engine):
+    """Install the NPC policy for a real simulation; keep any explicit caller chooser."""
+    if engine.combat._settlement_chooser is not None:
+        return
+
+    def choose(request: SettlementChoice) -> str | None:
+        player = engine.state.player
+        return non_player_settlement_choice(request, player_id=player.runtime_id if player else None)
+
+    engine.set_settlement_chooser(choose)
 
 
 # ---------------------------------------------------------------------------

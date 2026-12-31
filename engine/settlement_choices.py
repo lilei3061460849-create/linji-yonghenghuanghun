@@ -19,3 +19,10 @@ class SettlementChoice:
 # The caller routes by holder_id to a human or an NPC policy. None means decline/use the
 # advertised default; this never authorizes a reaction on the attacker's behalf.
 SettlementChooser = Callable[[SettlementChoice], str | None]
+
+
+def non_player_settlement_choice(request: SettlementChoice, *, player_id: str | None) -> str | None:
+    """Live Web/simulation policy, not a rule-layer default or a preview decision."""
+    if request.holder_id != player_id and request.key == "damage_redirect" and "use" in request.options:
+        return "use"
+    return None

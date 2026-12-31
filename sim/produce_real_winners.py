@@ -21,6 +21,7 @@ from engine.api import GameEngine
 from engine.ai_tactics import TacticalAI, choose_attack_target
 from sim.monster_targets import pick_monster_daowen_target  # noqa: E402
 from sim.build_learner import _decline_spells, _resolve_pending_event, round_start_relic_choices
+from sim.optional_actions import configure_live_settlement
 
 REGIONS = ["罪孽都市", "扭曲都市", "龙心谷"]
 WINNER_DIR = os.environ.get(
@@ -302,6 +303,7 @@ def play_first_tier(seed: int, region: str, sealed_path: str,
     db_path = db_path or f"/tmp/winner_{seed}_{os.getpid()}_{random.random():.6f}.db"
     e = GameEngine(db_path=db_path, rng_seed=seed,
                    sealed_candidate_path=sealed_path)
+    configure_live_settlement(e)
     e.execute_action("setup_attributes", {
         "name": "贾凡", **STARTER_ATTRIBUTES,
     })
