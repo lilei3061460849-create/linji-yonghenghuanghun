@@ -12,6 +12,17 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+# Use the sim script bootstrap only for direct execution, not for `python -m`.
+if __name__ == "__main__" and not __package__:
+    import os as _os
+    import sys as _sys
+
+    _ROOT = _os.path.dirname(_os.path.abspath(__file__))
+    while _ROOT != _os.path.dirname(_ROOT) and not _os.path.isdir(_os.path.join(_ROOT, "engine")):
+        _ROOT = _os.path.dirname(_ROOT)
+    if _ROOT not in _sys.path:
+        _sys.path.insert(0, _ROOT)
+
 from engine_v2.registry import DATA_DIR, LISTENER_ACTIONS, PRIMITIVE_OPS
 
 FAMILIES = ("op", "action", "operation", "trait")

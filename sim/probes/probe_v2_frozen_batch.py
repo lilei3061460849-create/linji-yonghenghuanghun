@@ -7,6 +7,16 @@ its definitions nor its results are part of the default v2 registry or content p
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+if __name__ == "__main__" and not __package__:
+    import os as _os
+    import sys as _sys
+
+    _ROOT = _os.path.dirname(_os.path.abspath(__file__))
+    while _ROOT != _os.path.dirname(_ROOT) and not _os.path.isdir(_os.path.join(_ROOT, "engine")):
+        _ROOT = _os.path.dirname(_ROOT)
+    if _ROOT not in _sys.path:
+        _sys.path.insert(0, _ROOT)
+
 from engine.api import GameEngine
 from engine.models import Entity, Relic
 from engine_v2.game import Game
