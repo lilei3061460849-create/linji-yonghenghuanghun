@@ -970,11 +970,11 @@ class DaoWenEngine:
 
     @staticmethod
     def calculate_jiaoyi(x: int) -> dict:
-        """交易X：支付：属性点15X。发现X件遗物，持续∞。"""
+        """交易X：支付：属性点15X。发现X件遗物，仅本场战斗有效。"""
         return {
             "dao_wen": "交易", "x": x, "cost_type": "属性点", "cost_real_attribute_points": 15 * x,
             "relic_discovery": x,
-            "summary": f"支付：{15 * x}属性点，发现{x}件遗物，持续∞",
+            "summary": f"支付：{15 * x}属性点，发现{x}件遗物，仅本场战斗有效",
         }
 
     # 旧名 calculate_dikou 不再保留（避免注册时与"豪夺"双注册）。
