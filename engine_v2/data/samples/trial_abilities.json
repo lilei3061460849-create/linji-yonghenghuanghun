@@ -3,6 +3,15 @@
   "note": "三个试验能力：只写数据、不改引擎。格挡＝受伤前挡掉一部分；反伤＝受伤后让攻击者掉血；封锁＝目标在自己行动之外不能发动道纹。；任务清单B批4加十条：壁垒（格挡正条·持续2）、拂尘（0伤害）、突矛（穿透）、汲取（吸血）、涨潮（超出上限型）、饥馑（覆盖）、续时（回合数+X）、畸变（层数+阈值50+免疫）、威压（常驻效果层进场生效）、激流（回复反应层）。",
   "entries": [
     {
+      "key": "trial_random_parts",
+      "name": "试验·随机分段",
+      "text": "支付X法力，掷出不超过X²的总伤害并随机分成X段。",
+      "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "lose_hp", "random_total": "X*X", "times": "X"}]
+    },
+    {
       "key": "trial_square_hit",
       "name": "试验·方阵伤害",
       "text": "支付X法力，造成X²点可被格挡的伤害。",

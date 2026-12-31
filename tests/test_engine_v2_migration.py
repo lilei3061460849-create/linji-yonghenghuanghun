@@ -523,3 +523,47 @@ def test_selected_payment_restriction_blocks_only_its_resource(pair):
     pair.cast("慈悲", 1, 0)
     assert pair.modern[0].mana == 24
     print("怜悯1：只封冷却，束缚零扣费拒绝，法力支付的慈悲仍执行")
+
+
+def test_official_volley_validates_all_parts_before_payment_and_defaults_to_x_each(pair):
+    pair.give("阴阳")
+    for invalid in ([True, 1], [4], [1, 4], [1.5, 2], [-1, 4]):
+        pair.cast("阴阳", 2, 1, valid=False, params={"hit_damages": invalid}, legacy_params={"hit_damages": invalid})
+    assert pair.modern[0].actions == 1 and pair.modern[0].mana == 30
+    sheet = pair.cast("阴阳", 2, 1)
+    assert [e.amount for e in sheet.effects] == [2, 2] and pair.modern[1].hp == 147
+    print("阴阳：坏类型、坏段数、超总额均不扣费；省略分配时 X2 为 [2,2]")
+
+
+def test_shelter_blocks_effect_at_selection_and_consumes_even_zero_hits(pair):
+    for name in ("庇护", "阴阳", "慈悲", "冲击"):
+        pair.give(name)
+    owner, target, third = pair.modern
+    pair.cast("庇护", 2, 1)
+    pair.set_value(1, "hp", 141)
+    area = pair.cast("冲击", 1, 2)
+    assert all(e.target is not third for e in area.effects)
+    assert target.hp == 136 and target.statuses[0].values["selected_effect_charges"] == 2
+    pair.cast("慈悲", 2, 1)
+    assert target.hp == 136 and target.statuses[0].values["selected_effect_charges"] == 1
+    parts = [0, 4]
+    hits = pair.cast("阴阳", 2, 1, params={"hit_damages": parts}, legacy_params={"hit_damages": parts})
+    assert hits.effects[0].payload["selection_blocked"] and not target.statuses
+    assert target.hp == 132 and owner.mana == 23
+    print("庇护2：群效失血不扣次；敌方显选回复、0伤击各用1次，之后4伤实扣")
+
+
+def test_damage_copies_use_pre_shield_amount_and_write_individual_losses(pair):
+    for name in ("阴阳", "铸盾", "破碎"):
+        pair.give(name)
+    target = pair.modern[1]
+    pair.cast("铸盾", 1, 1)
+    pair.cast("破碎", 2, 1)
+    changes_before = len(pair.new.ledger.changes)
+    parts = [5, 1, 0]
+    pair.cast("阴阳", 3, 1, params={"hit_damages": parts}, legacy_params={"hit_damages": parts})
+    loss = [int(ch.before) - int(ch.after) for ch in pair.new.ledger.changes[changes_before:]
+            if ch.target == target.name and ch.field_name == "hp"]
+    assert loss == [4, 5, 5, 1] and target.hp == 136
+    assert not any(s.kind == "破碎" for s in target.statuses) and not pair.legacy[1].has_status("破碎")
+    print("破碎2：5点原伤挡1，实扣4，逐笔复制5、5；下一段只扣1，沿用旧实现单次窗口")

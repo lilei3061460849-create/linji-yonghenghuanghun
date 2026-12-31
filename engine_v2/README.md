@@ -255,7 +255,7 @@
 | `effects.py · disable_abilities` | 冰冻 | 停用道纹是通用动词（`count`／持续由数据给） |
 | `effects.py · transfer_status` | 流动 | 搬状态需要源、接收人、条数，全由数据与参数给 |
 | `effects.py · set_race / swap_innate_relic / revert_race / restore_innate_relic` | 变形 | 三步变形是数据里的一条 `ops` 序列，到期动作写在 `on_expire` |
-| `game.py · 随机总量拆分` | 阴阳 | 上限、段数在数据里 |
+| `game.py · 分段伤害` | 阴阳、试验·随机分段 | 正式阴阳自选逐击，默认每击 X；随机总量拆分由试验数据复验 |
 | `game.py · clawback` | 再生 | 扣回动作写在数据的 `on_expire` 里 |
 
 ## 八、待裁定

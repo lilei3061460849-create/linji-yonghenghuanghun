@@ -317,11 +317,15 @@ def test_move_status_keeps_remaining_and_payload():
 
 # ---------------------------------------------------------------- 倒回
 def test_rewind_restores_state_keeps_paid_costs_and_rerolls():
-    game = make_game(["甲", "乙"], abilities={"乙": ["random_volley"]})
+    game = make_game(["甲", "乙"])
+    from engine_v2.acceptance import load_trials
+
+    game.registry.install_ability(next(e for e in load_trials() if e["key"] == "trial_random_parts"))
     a, b = game.characters
+    game.basic.grant_ability(b, "trial_random_parts", "acquired", who="世界", what="倒回重掷样本")
     game.begin_round()
     hp0, mana0 = a.hp, b.mana
-    act(game, b, "random_volley", 3, [a])
+    act(game, b, "trial_random_parts", 3, [a])
     hp1, mana1 = a.hp, b.mana
     assert mana1 < mana0
 
@@ -331,8 +335,8 @@ def test_rewind_restores_state_keeps_paid_costs_and_rerolls():
     assert b.mana == mana1, "付过的代价不退"
     assert result["voided_draws"] > 0
 
-    act(game, b, "random_volley", 3, [a])
-    rerolls = [d.value for d in game.ledger.draws]
+    act(game, b, "trial_random_parts", 3, [a])
+    rerolls = [d.value for d in game.ledger.draws if d.who == b.name]
     assert rerolls, "重掷也要进账本"
 
 

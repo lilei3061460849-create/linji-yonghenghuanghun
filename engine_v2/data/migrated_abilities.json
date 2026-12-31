@@ -240,6 +240,19 @@
       "ops": [{"op": "add_status", "kind": "怜悯", "remains": "X", "default_payment": "mana",
                "payment_options": ["hp", "mana", "blood_limit", "mana_limit", "points", "fake_points",
                                    "depletion", "forget", "mutation", "cooldown"]}]
+    },
+    {
+      "key": "chosen_target_immunity", "heading": "庇护", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "庇护", "remains": "inf",
+               "values": {"selected_effect_charges": "X"}, "payload": {"stack_field": "selected_effect_charges"}}]
+    },
+    {
+      "key": "damage_copies_window", "heading": "破碎", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "破碎", "remains": 1, "values": {"copy_received_damage": "X"}}]
     }
   ]
 }

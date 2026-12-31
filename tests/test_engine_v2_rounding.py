@@ -2,6 +2,7 @@
 import pytest
 
 from engine_v2.arithmetic import ceil_div, ceil_sqrt
+from engine_v2.acceptance import load_trials
 from engine_v2.game import Game
 from engine_v2.model import Character
 from engine_v2.registry import Registry, eval_expr
@@ -61,14 +62,15 @@ def test_legal_monster_budget_is_an_upper_bound_and_ratios_round_up():
 
 def test_random_total_partition_has_exact_sum_across_seeds():
     registry = Registry()
+    registry.install_ability(next(e for e in load_trials() if e["key"] == "trial_random_parts"))
     for seed in (0, 7, 24, 147):
         a, b = _entity('a'), _entity('b')
         game = Game([a, b], registry=registry, seed=seed)
-        game.basic.grant_ability(a, 'random_volley', 'innate', who='试验', what='装试验')
+        game.basic.grant_ability(a, 'trial_random_parts', 'innate', who='试验', what='装试验')
         game.begin_round()
-        sheet = game.use_ability(a, 'random_volley', 3, [b])
+        sheet = game.use_ability(a, 'trial_random_parts', 3, [b])
         total, *cuts = [entry.value for entry in game.ledger.draws if entry.who == a.name]
         parts = [effect.amount for effect in sheet.effects]
         assert len(parts) == 3 and all(isinstance(part, int) and part >= 0 for part in parts)
         assert len(cuts) == 2 and sum(parts) == total <= 9
-        print(f'阴阳 seed={seed}: 总量={total} 切点={cuts} 段={parts}')
+        print(f'试验·随机分段 seed={seed}: 总量={total} 切点={cuts} 段={parts}')

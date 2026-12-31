@@ -1327,7 +1327,7 @@ def single_use_code(game: Game) -> list[tuple[str, str]]:
         ("effects.py · set_race / swap_innate_relic / revert_race / restore_innate_relic",
          f"目前只有{nm(game, 'morph_race')}用；到期动作写在数据 on_expire 里，引擎只跑动词。"),
         ("game.py · 随机总量拆分（random_total / times）",
-         f"目前只有{nm(game, 'random_volley')}用；数值上限与段数在数据里。"),
+         f"随机拆分可由试验数据调用；正式{nm(game, 'random_volley')}支持显式逐击分配。"),
         ("game.py · clawback（到期扣回）",
          f"目前只有{nm(game, 'heal_square')}用；扣回动作写在数据 on_expire 里。"),
     ]

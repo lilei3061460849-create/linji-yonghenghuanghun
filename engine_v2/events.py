@@ -427,7 +427,7 @@ class EventBus:
         if kind == "absorb_hit":
             # 正文词条（每层抵一次任意大小的伤害，0 伤害也消耗；持续∞）——数据层监听器
             if (effect is None or listener.status is None or effect.kind != "damage"
-                    or (effect.amount <= 0 and effect.payload.get("absorbed", 0) > 0)):
+                    or effect.payload.get("hit_cancelled")):
                 return False
             field = action.get("field", "layers")
             layers = listener.status.values.get(field, 0)
@@ -443,6 +443,7 @@ class EventBus:
             )
             effect.payload["absorbed"] = effect.payload.get("absorbed", 0) + effect.amount
             effect.amount = 0
+            effect.payload["hit_cancelled"] = True
             if action.get("remove_empty") and layers == 1:
                 game.end_status(listener.status, reason="层数用尽")
             return True
@@ -549,7 +550,9 @@ class EventBus:
             amount_ctx = {**ctx, "status": listener.status or ctx.get("status"),
                           "listener": listener, "owner": listener.owner}
             inherited = dict(effect.payload) if effect is not None else {}
-            inherited.pop("damage_prepared", None)  # 新效果来源不同，不能借用原伤害的修正结果。
+            # 独立来源不沿用旧段的吸收、占选、取消与来源修正。
+            for field in ("damage_prepared", "absorbed", "hit_cancelled", "select_hit"):
+                inherited.pop(field, None)
             inherited["done_listeners"] = tuple(
                 inherited.get("done_listeners", ())
             ) + (self._marker(listener),)

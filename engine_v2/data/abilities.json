@@ -145,6 +145,7 @@
     {
       "key": "random_volley",
       "heading": "阴阳",
+      "settlement_category": "伤害",
       "timing": "active",
       "tags": ["innate"],
       "cost": [
@@ -167,7 +168,7 @@
       "ops": [
         {
           "op": "lose_hp",
-          "random_total": "X*X",
+          "part_total": "X*X",
           "times": "X"
         }
       ]

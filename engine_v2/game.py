@@ -1194,6 +1194,8 @@ class Game:
         try:
             for op in ops or ():
                 kind = op["op"]
+                if "part_total" in op:
+                    sheet.hit_parts = self._choose_hit_parts(sheet, op, sheet.params.get("hit_damages"))
                 if kind == "add_status" and op.get("payment_options"):
                     op_runner.choose_payment_resource(sheet, op)
                 if kind in CONTROL_OPS:
@@ -1595,15 +1597,39 @@ class Game:
     def resolve_amount(self, spec: Any, sheet: Sheet | None, ctx: dict[str, Any], *, target: Character | None = None) -> int:
         return op_runner.resolve_amount(spec, self, sheet, ctx, target=target)
 
+    def _blocks_selection(self, actor: Character, target: Character) -> bool:
+        """落地一次实际选中；非显选的群效、平分子项和反应不消费次数。"""
+        if not self.is_enemy(actor, target):
+            return False
+        for status in target.active_statuses():
+            left = status.values.get("selected_effect_charges", 0)
+            if left <= 0:
+                continue
+            if left == 1:
+                self.end_status(status, reason="选中保护用尽")
+            else:
+                self.basic.set_status_value(target, status, "selected_effect_charges", left - 1,
+                                            who=target.name, what="挡下一次敌方选中")
+            self.emit(f"  选中：{target.name} 免疫 {actor.name} 的本次效果（余 {left - 1} 次）")
+            return True
+        return False
+
     def _execute(self, sheet: Sheet, *, ops=None) -> None:
+        if ops is None:
+            ops = sheet.ability.ops if sheet.ability is not None else ()
+        targets = sheet.targets
+        if (sheet.kind in {"ability", "relic"} and sheet.actor is not None and targets
+                and not any("part_total" in op or "fixed_total" in op for op in ops)):
+            targets = [t for t in targets if self.special.effect_target_available(t)
+                       and not self._blocks_selection(sheet.actor, t)]
+            if not targets:
+                return
         ctx: dict[str, Any] = {
             "who": sheet.actor.name if sheet.actor is not None else "世界",
-            "targets": sheet.targets,
+            "targets": targets,
             "x": sheet.x,
             "source_uid": sheet.actor.uid if sheet.actor is not None else None,
         }
-        if ops is None:
-            ops = sheet.ability.ops if sheet.ability is not None else ()
         self._run_ops_on_sheet(sheet, ops, ctx)
         if sheet.valid and sheet.effects:
             self._run_effects(sheet)
@@ -1651,13 +1677,19 @@ class Game:
             source_uid = sheet.actor.uid
         source = ctx.get("source") or (sheet.ability.key if sheet.ability is not None else (sheet.label or sheet.event))
         for target in targets:
-            if "fixed_total" in op:
-                hits = sheet.params.get("fixed_hits")
-                if hits is None:
-                    hits = self._fixed_hits(self.resolve_amount(op["fixed_total"], sheet, ctx), None)
+            if "fixed_total" in op or "part_total" in op:
+                if "part_total" in op:
+                    hits = sheet.hit_parts if sheet.original_ability is None else None
+                    if hits is None:
+                        hits = self._choose_hit_parts(sheet, op, None)
+                else:
+                    hits = sheet.params.get("fixed_hits")
+                    if hits is None:
+                        hits = self._fixed_hits(self.resolve_amount(op["fixed_total"], sheet, ctx), None)
                 for part in hits:
-                    self.spawn_effect(sheet, kind=kind, target=target, amount=part,
-                                      source=source, source_uid=source_uid)
+                    self.spawn_effect(sheet, kind=kind, target=target, amount=part, source=source,
+                                      source_uid=source_uid, payload={**op.get("effect_payload", {}),
+                                                                     "select_hit": True})
                 continue
             if "random_total" in op:
                 cap = max(0, self.resolve_amount(op["random_total"], sheet, ctx, target=target))
@@ -1683,6 +1715,19 @@ class Game:
                     sheet, kind=kind, target=target, amount=amount,
                     source=source, source_uid=source_uid, payload=payload,
                 )
+
+    def _choose_hit_parts(self, sheet: Sheet, op: dict[str, Any], raw: Any) -> tuple[int, ...]:
+        count = self.resolve_amount(op["times"], sheet, {})
+        cap = self.resolve_amount(op["part_total"], sheet, {})
+        if count < 1 or cap < 0:
+            raise ValueError("伤害分段数或上限不合法")
+        if raw is None:
+            each, extra = divmod(cap, count)
+            return tuple(each + (i < extra) for i in range(count))
+        if (not isinstance(raw, (list, tuple)) or len(raw) != count
+                or any(type(part) is not int or part < 0 for part in raw) or sum(raw) > cap):
+            raise ValueError(f"须提交恰好 {count} 段非负整数伤害，总值不超过 {cap}")
+        return tuple(raw)
 
     @staticmethod
     def _fixed_hits(total: int, hits: list[int] | None) -> list[int]:
@@ -1739,6 +1784,16 @@ class Game:
             if effect.done or not self.special.effect_target_available(effect.target):
                 effect.done = True
                 continue
+            if effect.payload.pop("select_hit", False):
+                actor = self.by_uid(effect.source_uid)
+                if (actor is None or not actor.alive or not actor.present
+                        or not self._selection_allowed(actor, effect.target)):
+                    effect.done = True
+                    continue
+                if self._blocks_selection(actor, effect.target):
+                    effect.payload["selection_blocked"] = True
+                    effect.done = True
+                    continue
             if not self._prepare_damage(effect):
                 effect.done = True
                 continue
@@ -1747,8 +1802,14 @@ class Game:
             self.bus.fire("effect.before", sheet, {"effect": effect})
             if not sheet.valid:
                 return
+            copies = 0
+            raw_damage = effect.amount + effect.payload.get("absorbed", 0)
+            if effect.kind == "damage" and raw_damage > 0 and not effect.payload.get("hit_cancelled"):
+                copies = self._take_damage_copy_layers(effect.target)
             if effect.amount > 0:
-                self._apply_effect(sheet, effect)
+                actual = self._apply_effect(sheet, effect)
+                if copies and actual > 0:
+                    self._apply_damage_copies(sheet, effect, amount=raw_damage, copies=copies)
             effect.done = True
             self.bus.fire("effect.after", sheet, {"effect": effect})
             if not sheet.valid:
@@ -1763,7 +1824,25 @@ class Game:
             return sheet.actor.name
         return "世界"
 
-    def _apply_effect(self, sheet: Sheet, effect: Effect) -> None:
+    def _take_damage_copy_layers(self, target: Character) -> int:
+        copies = 0
+        for status in target.active_statuses():
+            count = status.values.get("copy_received_damage", 0)
+            if count > 0:
+                copies += count
+                self.basic.detach_status(target, status, who=target.name, what="取走本次伤害复制量")
+        return copies
+
+    def _apply_damage_copies(self, sheet: Sheet, effect: Effect, *, amount: int, copies: int) -> None:
+        # 原件实扣后逐笔落失血，不再开受伤窗口、平分、抵挡或计算来源修正。
+        target = effect.target
+        for _ in range(copies):
+            if target.hp <= 0 or not self.special.effect_target_available(target):
+                break
+            self.basic.change_hp(target, -amount, who=self._source_name(effect, sheet),
+                                 source_uid=effect.source_uid, what=f"固定复制伤害：直接失血{amount}")
+
+    def _apply_effect(self, sheet: Sheet, effect: Effect) -> int:
         target = effect.target
         who = self._source_name(effect, sheet)
         label = self._name(effect.source)
@@ -1771,7 +1850,7 @@ class Game:
             delta = self.basic.change_hp(target, -effect.amount, who=who, source_uid=effect.source_uid,
                                          what=f"{label} 直接失血{effect.amount}")
             self.emit(f"  执行：{target.name} 直接失去 {-delta} 生命（来源：{who}）")
-            return
+            return -delta
         if effect.kind == "damage":
             before = target.hp
             delta = self.basic.change_hp(
@@ -1802,10 +1881,10 @@ class Game:
                         label=f"{leecher.name} 受到回复",
                         extra={"amount": actual, "actual": applied_heal},
                     )
-            return
+            return -delta
         if target.status_flag("block_heal"):
             self.emit(f"  执行：{target.name} 当前无法获得回复")
-            return
+            return 0
         before = target.hp
         self.basic.change_hp(
             target, effect.amount, who=who,
@@ -1836,6 +1915,7 @@ class Game:
                 who=who,
                 what="记录到期要扣回的实际加值",
             )
+        return applied
 
     def _name(self, key: str) -> str:
         spec = self.registry.abilities.get(key)

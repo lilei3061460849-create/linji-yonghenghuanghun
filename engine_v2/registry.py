@@ -142,7 +142,7 @@ DEFAULT_RESONANCE_TYPES: tuple[str, ...] = ()
 
 # Only slots the runtime actually evaluates as numbers. Counts for pools/thresholds are literal.
 _OP_AMOUNTS = {
-    "lose_hp": ("amount", "fixed_total", "random_total", "times"),
+    "lose_hp": ("amount", "fixed_total", "part_total", "random_total", "times"),
     "lose_hp_direct": ("amount",), "gain_hp": ("amount",),
     "add_panel": ("amount",), "surge_panel": ("amount",), "add_mutation": ("amount",),
     "add_resource": ("amount",), "lose_resource": ("amount",),
@@ -410,11 +410,16 @@ class Registry:
                 raise SpecError(f"{where} 的 {kind} 缺少耐久数值")
             if kind == "add_durability" and op.get("relics", "source") not in {"source", "held"}:
                 raise SpecError(f"{where} 的耐久增减需要有效的遗物范围")
+            if "part_total" in op:
+                if (kind != "lose_hp" or scope != "selected" or not single_selection
+                        or "times" not in op or {"amount", "random_total", "fixed_total"} & op.keys()):
+                    raise SpecError(f"{where} 的自选分段需要一个显选目标、段数及总量上限")
+                self._validate_amount(op["times"], f"{where}·自选段数", frozenset())
             for key in _OP_AMOUNTS.get(kind, ()):
                 if key in op:
                     # 固定分段从开单时提交；不允许依赖支付或插手后才能确定的面板。
                     self._validate_amount(op[key], f"{where}·{kind}.{key}",
-                                          frozenset() if key == "fixed_total" else names)
+                                          frozenset() if key in {"fixed_total", "part_total"} else names)
             if "remains" in op and op["remains"] not in (None, "inf"):
                 self._validate_amount(op["remains"], f"{where}·{kind}.remains", names)
             if kind == "add_status":
