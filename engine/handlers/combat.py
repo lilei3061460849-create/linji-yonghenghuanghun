@@ -1165,6 +1165,8 @@ class CombatHandlersMixin:
                 self.state.employees.remove(emp)
                 self._blacklist_departure("死亡离队")
 
+        # 战终法术仍可能发动【交易】；不能把这一窗口得到的本场物件留到局外。
+        cleared_battle_relics.extend(self._clear_battle_only_relics())
         # 造物消失
         self.state.temp_friends.clear()
 

@@ -828,9 +828,8 @@ def find_relic_holder(state, relic):
     return None
 
 
-def iter_held_relic_pairs(state) -> list:
-    """枚举 state 内所有（持有者 Entity 或 None, 遗物实例）对，按遗物对象身份去重。"""
-    pairs, seen = [], set()
+def held_relic_containers(state) -> list[tuple[object, list]]:
+    """实际持有容器；保留尚未绑定实体的对垒遗物栏。"""
     containers: list[tuple[object, list]] = []
     player = getattr(state, "player", None)
     for attr in ("relics", "opponent_relics"):
@@ -864,7 +863,13 @@ def iter_held_relic_pairs(state) -> list:
             lst = getattr(entity, attr, None)
             if isinstance(lst, list):
                 containers.append((entity, lst))
-    for holder, lst in containers:
+    return containers
+
+
+def iter_held_relic_pairs(state) -> list:
+    """枚举 state 内所有（持有者 Entity 或 None, 遗物实例）对，按遗物对象身份去重。"""
+    pairs, seen = [], set()
+    for holder, lst in held_relic_containers(state):
         for item in lst:
             if id(item) in seen:
                 continue
@@ -1992,9 +1997,12 @@ class Entity:
         """
         return name in INNATE_DAOWEN and self.has_status("束缚")
 
+    def daowen_interference_block(self) -> str:
+        return f"{self.name}受【干扰】影响，无法发动道纹" if self.has_status("干扰") else ""
+
     def can_use_daowen(self, name: str) -> bool:
-        """道纹此刻能否发动：束缚、冷却/封印/冰冻与【唯一】的共用闸门。"""
-        if self.innate_daowen_blocked_by_shufu(name):
+        """道纹此刻能否发动：干扰、束缚、冷却/封印/冰冻与【唯一】的共用闸门。"""
+        if self.daowen_interference_block() or self.innate_daowen_blocked_by_shufu(name):
             return False
         instance = (getattr(self, "dao_wen", {}) or {}).get(name)
         if instance is None or not instance.can_use():

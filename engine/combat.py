@@ -22,9 +22,10 @@ from .personality import remove_personality
 from .resolution import KIND_EFFECT, ResolutionContext, resolution_frame
 # 常量定义在 models（授予点在 Entity.__post_init__），此处只读取以判定效果。
 from .models import (MONSTER_MANA_RELIC, PASSIVE_DURABILITY,
-                     consume_holder_passive_durability)
+                     consume_holder_passive_durability, relic_passive_works)
 from .gamedata import REGION_EXCLUSIVE_DAOWEN as REGION_EXCLUSIVE_DAOWEN_DATA
 from .selection import SelectionSequence
+from .settlement_choices import SettlementChoice, SettlementChooser
 
 # 【凡庸】连续无净变化的回合阈值：自身行动与触发链连续 N 回合未使战场净状态变化 → 炸裂。这是**规则层**的反乌龟机制，必须优先于 sim 层的死锁
 # 防护（后者只是防卡死的程序兜底，不得抢在规则之前结束战斗，更不得擅定胜负）。
@@ -103,6 +104,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         # 【逃离】脱战回调：由 GameEngine 注入 _force_disengage（见 api.GameEngine.__init__）。
         # 刻意放实例属性而非 state/存档，避免引擎随快照被序列化。
         self._disengage_hook = None
+        self._settlement_chooser: SettlementChooser | None = None
         # 自由结晶代价结算窗口内，仅延迟被支付对象的救赎。
         self._redemption_deferred: set[str] = set()
         # 「失去生命后」统一拦截（2026-08-30）：
@@ -302,6 +304,27 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         return bool(getattr(entity, "is_flying", False)
                     or entity.has_status("飞行"))
 
+    def set_settlement_chooser(self, chooser: SettlementChooser | None) -> None:
+        self._settlement_chooser = chooser
+
+    def ask_settlement_choice(self, holder: Entity, *, key: str, question: str,
+                              options: tuple[str, ...], default: str,
+                              context: dict[str, str | int] | None = None) -> str:
+        """在正在执行的结算窗口询问实际持有者；回答后原地继续，不重跑行动。"""
+        if default not in options:
+            raise ValueError("结算选择的默认项必须在候选中")
+        chooser = self._settlement_chooser
+        if chooser is None:
+            return default
+        request = SettlementChoice(key, holder.runtime_id, holder.name, question, options,
+                                   default, dict(context or {}))
+        answer = chooser(request)
+        if answer is None:
+            return default
+        if answer not in options:
+            raise ValueError(f"{holder.name} 的结算选择不在候选中：{answer!r}")
+        return answer
+
     def _wanjunyin_item(self, target: Entity):
         """被攻击角色实际持有【万钧印】效果的那一条消耗品；敌我同规则。
 
@@ -310,8 +333,9 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         """
         if target is None:
             return None
-        for item in self._held_consumables(target):
-            if item.is_depleted:
+        sealed = self.state.sealed_relics if target is self.state.player else target.sealed_relics
+        for item in self.state.held_relics(target):
+            if item.is_depleted or not relic_passive_works(item) or sealed.get(item.name, 0) > 0:
                 continue
             if item.name == "万钧印" or item.source_named("万钧印") is not None:
                 return item
@@ -320,20 +344,6 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
     def _wanjunyin_holder(self, target: Entity) -> bool:
         """被攻击角色是否实际持有【万钧印】效果（含已改造并入的情形）。"""
         return self._wanjunyin_item(target) is not None
-
-    def _held_consumables(self, entity):
-        primary = self.state.consumables if entity is self.state.player else (getattr(entity, "consumables", None) or [])
-        relic_pool = self.state.relics if entity is self.state.player else (getattr(entity, "relics", None) or [])
-        seen: set[int] = set()
-        out = []
-        for pool in (primary, relic_pool):
-            for item in pool:
-                if id(item) in seen:
-                    continue
-                if isinstance(item, Consumable):
-                    seen.add(id(item))
-                    out.append(item)
-        return out
 
     def _incoming_adjust(self, target: Entity, amount: int, damage_type: str = "普通") -> int:
         if amount <= 0 or damage_type == "代价" or target is None:

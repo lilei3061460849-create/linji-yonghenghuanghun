@@ -472,9 +472,8 @@ class DaowenEffectMixin:
         # 怪物即时领取：取首个候选，耐久按本次 X。
         from ..events import EVENT_CONSUMABLES, TWISTED_TOOL_LIBRARY
         pick = choices[0]
-        base_uses, effect = {**EVENT_CONSUMABLES, **TWISTED_TOOL_LIBRARY}[pick]
-        item = Consumable(name=pick, effect=effect,
-                          current_uses=uses, max_uses=max(int(base_uses), uses))
+        _, effect = {**EVENT_CONSUMABLES, **TWISTED_TOOL_LIBRARY}[pick]
+        item = Consumable(name=pick, effect=effect, current_uses=uses, max_uses=uses)
         holder = getattr(caster, "consumables", None)
         if holder is None:
             holder = []
@@ -2224,6 +2223,9 @@ class DaowenEffectMixin:
             dragon_heart_use=dragon_heart_use,cost_share_target_ref=cost_share_target_ref)
         if numeric_cost is not None:
             result["effects"].append(numeric_cost)
+        if (count := int(calc.get("relic_discovery", 0))) > 0 and target_effect_allowed(caster):
+            from ..relic_discovery import settle_battle_relic_discovery
+            settle_battle_relic_discovery(self.state, self.dice, caster, name, count, result)
         caster.mark_daowen_used(name)
         result["used_recorded"] = True
         if name == "催化":

@@ -188,6 +188,7 @@ class ActionPreview:
                 eng, check_record_contents=len(real_state.combat_events) <= 200)
         else:
             guard_before = None
+        chooser = combat._settlement_chooser
         eng.state = snap_state
         combat.state = snap_state
         eng.dice = snap_dice
@@ -195,6 +196,8 @@ class ActionPreview:
         eng._restore_combat_runtime(spell_runtime)
         results: list = []
         try:
+            # 预演不是一次真实触发，不向人或 NPC 发请求；以不发动可选反应作预估。
+            combat.set_settlement_chooser(None)
             try:
                 for action_type, params in steps:
                     p = params(results[-1]) if callable(params) else (params or {})
@@ -209,6 +212,7 @@ class ActionPreview:
             return {"result": results[-1] if results else None, "diff": diff,
                     "results": results}
         finally:
+            combat.set_settlement_chooser(chooser)
             eng.state = real_state
             combat.state = real_state
             eng.dice = real_dice

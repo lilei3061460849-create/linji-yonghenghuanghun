@@ -60,6 +60,8 @@ class DaowenHandlersMixin:
 
         name = params.get("daowen_name", "")
         x = params.get("x", 1)
+        if (blocked := actor.daowen_interference_block()) and not (type(x) is int and x == 0):
+            return {"success": False, "error": blocked}
         # 2026-12-21 裁定：【束缚】禁止发动全部 6 个先天道纹（INNATE_DAOWEN），普通后天（含化力/庇护）不禁。
         if actor.has_status("束缚"):
             from ..gamedata import INNATE_DAOWEN
@@ -776,17 +778,6 @@ class DaowenHandlersMixin:
                         "daowen_resolved": False,
                         "state": self.combat._get_combat_state(),
                     }
-        if name == "交易":
-            # 【交易】发现X件遗物：逐次 3 选 1，本场战斗内有效（战终清除）。
-            self.state.pending_relic_discovery_rounds = max(0, int(x) - 1)
-            offer = self._offer_relic_discovery("交易")
-            execution.setdefault("effects", []).append(
-                {"type": "relic_discovery", "rounds": int(x),
-                 "choices": offer.get("choices", []), "error": offer.get("error")})
-            execution["trade_discovery"] = (
-                {"choices": offer["choices"],
-                 "remaining": self.state.pending_relic_discovery_rounds}
-                if offer.get("success") else {"error": offer.get("error")})
         self.combat.consume_tamper(actor, tamper_rule)
 
         return {

@@ -31,6 +31,14 @@ TOOL_NAMES = frozenset({"反怪物电击枪", "备用血泵", "强光探照灯",
 NAMED_COMBAT_ITEMS = frozenset({"定命丸", "灼罪钉", "怒火针", "破障晶"})
 
 
+def aid_status_candidates(actor) -> dict[str, StatusEffect]:
+    candidates: dict[str, StatusEffect] = {}
+    for status in actor.status_effects:
+        if not status.is_expired:
+            candidates.setdefault(status.name, status)
+    return candidates
+
+
 def consume_tool(combat, item, params, actor, opponents):
     name = item.name
     player = actor
@@ -43,21 +51,19 @@ def consume_tool(combat, item, params, actor, opponents):
         legacy = params.get("target", "")
         matches = [entity for entity in opponents if entity.name == legacy]
         return matches[0] if len(matches) == 1 else None
-    # 急救箱的“清除一种”必须由AI显式选择，先校验后扣耐久。
+    # 急救箱仅看实际使用者的持续状态（含持续∞），不按好坏筛。
     aid_status = None
     if name == "急救箱":
-        # 第2批Q19：持续∞计入持续X——永久状态（-1）同为可清除的持续效果。
-        negative = [s for s in player.status_effects
-                    if s.remaining_rounds > 0 or s.is_permanent
-                    or s.name in ("坏死", "退化", "伤痕", "蒙蔽")]
+        candidates = aid_status_candidates(player)
         selected = params.get("remove_status")
-        if negative:
-            if not isinstance(selected, str) or selected not in [s.name for s in negative]:
+        if candidates:
+            if not isinstance(selected, str) or selected not in candidates:
+                names = list(candidates)
                 return {"success": False,
-                        "error": f"急救箱必须显式提交remove_status，可选{[s.name for s in negative]}"}
-            aid_status = next(s for s in negative if s.name == selected)
+                        "error": f"急救箱必须显式提交remove_status，可选{names}", "choices": names}
+            aid_status = candidates[selected]
         elif selected not in (None, ""):
-            return {"success": False, "error": "当前没有可由急救箱清除的负面状态"}
+            return {"success": False, "error": "当前没有可由急救箱清除的持续状态"}
 
     # 阴阳分配校验（全部参数合法后才扣耐久）：hit_damages 只约束主段
     # （电击枪主段阴阳5；飞行追加段阴阳4固定默认分配）。
@@ -169,7 +175,7 @@ def consume_tool(combat, item, params, actor, opponents):
         gained = player.gain_mana(12)
         combat.clamp_immortal_body(player)
         result.update({"mana_gained": gained, "mana_after": player.current_mana})
-    # 6. 急救箱：回复25（走 heal）并清一种负面持续
+    # 6. 急救箱：回复25（走 heal）并清一种由实际使用者选择的持续状态
     elif name == "急救箱":
         heal_detail = combat.state.apply_heal(player, 25, ctx={
             "timing": combat.state.combat_subphase or combat.state.phase, "source": "急救箱", "source_type": "consumable",
@@ -178,8 +184,9 @@ def consume_tool(combat, item, params, actor, opponents):
         })
         healed = heal_detail["actual_heal"]
         removed = None
-        if aid_status is not None:
+        if aid_status is not None and aid_status in player.status_effects:
             player.status_effects.remove(aid_status)
+            combat._settle_removed_statuses(player, [aid_status], moving=False)
             removed = aid_status.name
         cancer = combat.check_cancer(player)
         redemption = (combat.check_redemption(player)
@@ -208,12 +215,13 @@ def consume_tool(combat, item, params, actor, opponents):
         if target is None:
             item.current_uses += 1
             return {"success": False, "error": "找不到敌方target_ref"}
+        targetable = combat.is_targetable(player, target)
         detail = combat._apply_relic_yinyang_damage(
             player, target, 15, source_name="高爆手雷",
             hit_damages=params.get("hit_damages"),
             source_type="consumable", subtype="consumable", tags=("relic", "consumable"))
-        # 本回合出手-1，由 single_round_action_count 统一读取（至少一击未被庇护才结算）
-        can_apply = (detail["sheltered_hits"] < len(detail["hits"])
+        # 对合法目标的减手独立于伤害结果；各段被庇护或格挡不取消它。
+        can_apply = (targetable
                      and target.is_alive
                      and target.departure_reason != "救赎"
                      and not combat.is_redemption_pending(target))
@@ -479,15 +487,13 @@ def auto_use_consumables(combat, actor, opponents=None, *, submitter_ref: str = 
                 if name == "备用血泵" and (actor.current_hp >= actor.blood_limit or actor.has_status("坏死")):
                     continue
                 if name == "急救箱":
-                    debuffs = [s for s in actor.status_effects if s.name in _AID_DEBUFFS]
-                    # The player tool validator requires an explicit status if *any* sustained effect exists.
-                    # Never remove a beneficial effect just to satisfy it.
-                    if actor.status_effects and not debuffs:
+                    candidates = aid_status_candidates(actor)
+                    # 自主策略优先清减益；为回血使用时，其他持续状态也可以选。
+                    preferred = next((name for name in candidates if name in _AID_DEBUFFS), None)
+                    if preferred is None and actor.current_hp >= actor.blood_limit:
                         continue
-                    if not debuffs and actor.current_hp >= actor.blood_limit:
-                        continue
-                    if debuffs:
-                        params["remove_status"] = debuffs[0].name
+                    if candidates:
+                        params["remove_status"] = preferred or next(iter(candidates))
                 if name == "储能电池" and (actor.current_mana >= actor.mana_limit or actor.has_status("勾魂")):
                     continue
                 if name == "强光探照灯" and target.has_status("蒙蔽"):

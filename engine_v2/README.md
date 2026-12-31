@@ -496,7 +496,7 @@
 `tests/test_engine_v2_relic_candidates.py`、`tests/test_engine_v2_relic_damage.py`、`tests/test_engine_v2_relic_overheal.py`、
 `tests/test_engine_v2_relic_discovery.py`、`tests/test_engine_v2_relic_reroll.py`、`tests/test_engine_v2_relic_block.py`、
 `tests/test_engine_v2_relic_event_modes.py`。
-固定池和交易池未接入正式分发。锻造小 X 的耐久上限仍待裁（索引写当前/上限同 X，旧执行保留 `max(基准, X)` 上限）；干扰仪也暂不登记，旧怪物阶段不列可发动道纹，但 `use_daowen` 可对被干扰的怪物直接提交成功。尚未完成遗物、法术、事件、存档、开放地图的生产兼容验证。`webapp/server.py` 与 `webapp/lab.py` 仍使用 v1。
+固定池和交易池未接入 v2 正式分发。2026-12-31 的锻造、交易及消耗品裁定先修现行 v1，不等同于补登 v2 条目；v2 本轮新增的是通用目标条件。尚未完成遗物、法术、事件、存档、开放地图的生产兼容验证。`webapp/server.py` 与 `webapp/lab.py` 仍使用 v1。
 
 单用动作审计后按冻结约束复验下一批：直接拼接监听会误触发【痛苦的偏爱】、叠加【蚀界残钟】，而法术登记缺少反应主体匹配。试装未进正式数据；上面的迁移计数不变。[具体实跑与未登记项](../任务清单.md#冻结续迁复验未登记)，[需改引擎的项目](../任务清单.md#本轮引擎待办未改)。
 

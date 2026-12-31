@@ -248,7 +248,7 @@ class ItemHandlersMixin:
             return f"遗物「{item.name}」性格为【恐惧】，恐惧性格遗物不可手动使用"
         if is_pure_passive_relic(item):
             if item.name == "万钧印":
-                return "万钧印在受到攻击时自动触发，不可主动使用"
+                return "万钧印在伤害结算时可选发动，不可手动使用"
             return f"遗物「{item.name}」是被动触发型纯被动遗物，满足条件时会自动触发，不可手动使用"
         return ""
 
@@ -257,7 +257,7 @@ class ItemHandlersMixin:
         if _reason:
             return {"success": False, "error": _reason}
         if item.name == "万钧印":
-            return {"success": False, "error": "万钧印在受到攻击时自动触发，不可主动使用"}
+            return {"success": False, "error": "万钧印在伤害结算时可选发动，不可手动使用"}
 
         # 【锈蚀】（2026-11-08）：生效中无法使用消耗品；拒绝在扣耐久之前。
         if item.affected_by_status(item_user, "锈蚀"):
@@ -315,18 +315,10 @@ class ItemHandlersMixin:
         self.state.note_relic_gained(relic, initial=(source == "开局发现"), holder=player)
         self.state.pending_relic_choices = []
         self.state.pending_relic_source = ""
-        next_round: dict = {}
         if source == "交易":
-            # 【交易】发现的遗物只在本场战斗内有效：打标，战终统一移除。
-            if "本场" not in relic.tags:
-                relic.tags.append("本场")
-            rounds_left = int(getattr(self.state, "pending_relic_discovery_rounds", 0) or 0)
-            if rounds_left > 0:
-                self.state.pending_relic_discovery_rounds = rounds_left - 1
-                offer = self._offer_relic_discovery("交易")
-                if offer.get("success"):
-                    next_round = {"choices": offer["choices"],
-                                  "remaining": self.state.pending_relic_discovery_rounds}
+            from ..relic_discovery import mark_battle_relic
+            mark_battle_relic(relic)
+        next_round = self._advance_trade_discovery(source)
         result: dict = {
             "success": True,
             "action": "选择发现遗物",
@@ -360,19 +352,20 @@ class ItemHandlersMixin:
         source = self.state.pending_relic_source
         self.state.pending_relic_choices = []
         self.state.pending_relic_source = ""
-        next_round: dict = {}
-        # 旧档没有该字段：一律按 0 读。
-        rounds_left = int(getattr(self.state, "pending_relic_discovery_rounds", 0) or 0)
-        if rounds_left > 0:
-            # 【交易】放弃本次候选也占一轮：剩余轮数照常推进。
-            self.state.pending_relic_discovery_rounds = rounds_left - 1
-            offer = self._offer_relic_discovery(source or "交易")
-            if offer.get("success"):
-                next_round = {"choices": offer["choices"],
-                              "remaining": self.state.pending_relic_discovery_rounds}
+        next_round = self._advance_trade_discovery(source)
         return {"success": True, "action": "放弃发现遗物",
-                "result": {"discarded_choices": choices, "source": source,
-                           "note": "本次发现不取任何遗物，待选列表已清空"}}
+                "result": {"discarded_choices": choices, "source": source, **next_round,
+                           "note": "本次发现不取任何遗物"}}
+
+    def _advance_trade_discovery(self, source: str) -> dict:
+        if source != "交易":
+            return {}
+        rounds_left = int(getattr(self.state, "pending_relic_discovery_rounds", 0) or 0)
+        if rounds_left <= 0:
+            return {}
+        offer = self._offer_relic_discovery(source)
+        self.state.pending_relic_discovery_rounds = rounds_left - 1 if offer["success"] else 0
+        return {"choices": offer["choices"], "remaining": rounds_left - 1} if offer["success"] else {}
 
     @ACTION_REGISTRY.action("choose_discovered_item", group="items")
     def _action_choose_discovered_item(self, params: dict) -> dict:
@@ -390,13 +383,9 @@ class ItemHandlersMixin:
         if choice not in spec_pool:
             return {"success": False, "error": f"未知工具: {choice}"}
         durability, effect = spec_pool[choice]
-        # 【锻造】发现：耐久按本次 X 覆盖（上限取 max(基准上限, X)），其余发现走原规格。
+        # 锻造覆盖整条规格；非锻造的固定遗物沿用基准耐久。
         forge_uses = int(getattr(self.state, "pending_item_bonus_uses", 0) or 0)
-        if forge_uses:
-            current_uses = forge_uses
-            max_uses = max(int(durability), forge_uses)
-        else:
-            current_uses = max_uses = int(durability)
+        current_uses = max_uses = forge_uses or int(durability)
         self.state.consumables.append(Consumable(
             name=choice, effect=effect, current_uses=current_uses, max_uses=max_uses,
         ))

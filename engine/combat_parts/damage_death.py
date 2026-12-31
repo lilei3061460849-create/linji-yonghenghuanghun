@@ -954,8 +954,8 @@ class DamageDeathMixin:
         效果一律按生效先后（effect_sequence 戳升序）——格挡/化力戳序、
         来源域折叠戳序、incoming 状态调整窗戳序均为此口径。
         """
-        # 【万钧印】（第2批§3）：别人要造成伤害时，可把该次全部伤害改落在发动者
-        # 自己身上，每触发耗1点耐久。放在入口最前（百炼/来源修正/化力之前）；
+        # 【万钧印】：别人要造成伤害时，在入口（百炼/来源修正/化力之前）询问
+        # 实际持有者。选用才耗1点耐久，并把这一段改落在伤害来源身上；
         # 改道后的那一次不再被改道（tag 防递归），代价不是伤害不触发。
         if (isinstance(amount, int) and not isinstance(amount, bool) and amount > 0
                 and damage_type != "代价"
@@ -968,7 +968,14 @@ class DamageDeathMixin:
                             else getattr(ctx, "subtype", None))
             if "wanjunyin_converted" not in _ctx_tags and _ctx_subtype != "wanjunyin_redirect":
                 _wj_item = self._wanjunyin_item(target)
-                if _wj_item is not None:
+                if _wj_item is not None and self.ask_settlement_choice(
+                        target, key="damage_redirect", question="是否发动万钧印，将该次伤害改落到来源身上？",
+                        options=("use", "decline"), default="decline",
+                        context={"relic": _wj_item.name, "source_id": source.runtime_id, "source": source.name,
+                                 "amount": amount, "remaining_uses": (_wj_item.current_uses
+                                     if _wj_item.current_uses is not None else "不计耐久"),
+                                 "durability_cost": int(_wj_item.current_uses is not None
+                                                         and _wj_item.personality != "痴迷")}) == "use":
                     _wj_item.use()
                     _redirect_ctx = {
                         "timing": self._current_context_timing(),

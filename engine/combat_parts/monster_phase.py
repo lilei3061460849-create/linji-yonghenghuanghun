@@ -133,7 +133,7 @@ class MonsterPhaseMixin:
             is_seal_reentry_whiteboard = (
                 getattr(monster, "seal_reentered_round", None) == self.state.current_round
             )
-            if not monster.has_status("干扰") and not is_seal_reentry_whiteboard:
+            if not is_seal_reentry_whiteboard:
                 for name, inst in monster.dao_wen.items():
                     # 【唯一】（2026-11-02 修复1）：锁死的道纹不再公布为可选行动。
                     # 2026-11-30：不再按"本回合已发动过"过滤（回合内可重复发动）。
@@ -411,6 +411,8 @@ class MonsterPhaseMixin:
         self, monster: Entity, choice: dict, refs: dict[str, Entity], activated: set,
         prepared_option: dict,
     ) -> dict:
+        if blocked := monster.daowen_interference_block():
+            raise ValueError(blocked)
         name = choice.get("name", "")
         inst = monster.dao_wen.get(name)
         if inst is None or not inst.can_use():

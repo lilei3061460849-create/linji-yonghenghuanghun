@@ -30,6 +30,9 @@ from .world import (ALLY_KINDS, ALLY_SUGGESTION_RANGE, ALLY_SUGGESTIONS,
 from .enums import (GamePhase, CombatSubphase, ActionPhase, TriggerTiming,
                     InterruptType, EntityType, EffectPolarity)
 from .dice import DiceEngine
+from .relic_discovery import (RELIC_DEFS as RELIC_DEFINITIONS, clear_battle_relics,
+                             init_relic_pool, offer_player_relic_discovery)
+from .settlement_choices import SettlementChooser
 from .yaoguai import (
     BANNER_NAME, BANNER_CAPACITY,
     find_owned_yaoguai, has_banner as has_yaoguai_banner, owned_yaoguai,
@@ -732,6 +735,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             return self.execute_action(action_type, params)
         finally:
             self._nested_action_count -= 1
+
+    def set_settlement_chooser(self, chooser: SettlementChooser | None) -> None:
+        """为实际结算配置持有者答复入口；非行动参数、非存档，预演不调用。"""
+        self.combat.set_settlement_chooser(chooser)
 
     def execute_action(self, action_type: str, params: dict = None) -> dict:
         """正式执行行动的统一入口（事务层）。
@@ -1493,56 +1500,11 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     FIRST_EMBRACE_CONSUMABLES = {2: WING_BLOOD}
     FIRST_EMBRACE_RETAIN_CHOICE = 7
 
-    # 遗物池定义（27件；【发现】只列候选，效果在对应触发时点应用）
-    # 【买路财】改制为轮回者【逃跑】行动，【三相残韵盘】删除
-    # （发现侧由道纹【典当】承接），两件均移出遗物池。
-    RELIC_DEFS = [
-        ("缓厄沙漏", "你受到的一半伤害转移到下回合承受。"),
-        ("叠鳞甲", "你受到的所有伤害-1，最低为0。"),
-        ("血誓戒", "[回始]首次主动支付生命时，获得等同于本次实际支付生命的格挡；若支付后生命≤30%，改为获得等量生命"),
-        ("同魂笔", "当你对[目标]发动残韵时，可以选择另一个[目标]，使其拥有的一种道纹受到同种残韵影响。"),
-        ("回锋刀", "每当你的当前法力发生实际变化时（增加或减少均算），对[目标]以阴阳2造成伤害；[回始]，对[目标]造成3×（你的[法限]-你的当前法力）的伤害。"),
-        ("避风铃", "每次成功抵消伤害后获得3格挡；当前法力归零时获得15格挡"),
-        ("守夜灯", "[回增]，你获得等同于增加后当前回合数的法力。"),
-        ("无所求", "每当你在事件中选择「拒绝」类选项，永久获得1点属性点。"),
-        ("忘忧香", "你受到溢出的回复时将其转化为等量格挡"),
-        ("承露盏", "每累计失去10点生命，获得1点法力。本场累计，余数滚存，[战始]归零。"),
-        # 2026-10-03 新增 5 件（承接被删道纹，全部加入通用遗物池）：
-        ("千荆甲", "别人对你造成伤害前，攻击者失去等量生命。"),
-        
-        ("癫狂之脑", "你每回合的出手次数+1，受到的伤害翻倍"),
-        ("活血衣", "你受到伤害后，恢复等同其一半的生命"),
-        ("增生药剂", "你每次对自己造成伤害后，恢复10生命"),
-        ("灾厄轮盘", "[回始]从场上存活角色（包括你）中随机选一名，使其失去30%当前生命"),
-        # 2026-10-14：已裁定遗物化的道纹，统一加入通用遗物池。
-        ("逆血龙鳞", "本回合你每失去1点生命，造成的伤害+1"),
-        ("蚀命刻尺", "任意角色每次受伤时，其[血限]-1"),
-        ("噬伤血囊", "任意角色受到伤害时，你回复该次实际伤害的20%"),
-        ("倍速齿轮", "你获得法力时，实际获得的法力翻倍"),
-        ("沉重枷锁", "当你选择跳过时，本场战斗中曾以你为目标的敌方角色出手-1。"),
-        ("寂灭面具", "阻止命零触发的效果"),
-        ("衰变沙漏", "任意角色每次发动道纹时，该次道纹数值降低1，最低为0"),
-        ("蚀界残钟", "每回终，所有角色各自失去等同于其当前法力×当前回合数的血限"),
-        ("窥隙法匣", "每次成功中断法术后，下回合获得10点法力"),
-        # 引擎早有实现（combat_hooks 的造物吸血），此前漏登记，补进遗物池。
-        ("共生血囊", "由你创造的造物造成伤害时，造物按目标实际减少的生命回复；"
-                     "超出造物生命上限的回复量改为回复创造者"),
-        # 两条旧怪物道纹遗物化，进通用遗物池。
-        ("狂热", "所有角色每回合出手次数+1"),
-        # 第2批Q23：逆命筹入通用遗物池（耐久1，由 _init_relic_pool 赋）。
-        ("逆命筹", "使用后使下一次随机结算额外投掷一次，并以第二次结果为准。"),
-    ]
+    RELIC_DEFS = RELIC_DEFINITIONS  # 保持现有 API 常量入口。
 
     def _init_relic_pool(self):
         """每局仅初始化一次，池耗尽后不得重新生成重复遗物。"""
-        if self.state.relic_pool_initialized:
-            return
-        # 逆命筹是主动使用型、耐久1（Q23），不在 PASSIVE_DURABILITY 表内，池内直赋。
-        self.state.relics_pool = [
-            Relic(name=n, effect=e,
-                  **({"current_uses": 1, "max_uses": 1} if n == "逆命筹" else {}))
-            for n, e in self.RELIC_DEFS]
-        self.state.relic_pool_initialized = True
+        init_relic_pool(self.state, self.RELIC_DEFS)
 
     def _initialize_merchant_inventory(self):
         """过路商人首次进入本局地区时，从真实遗物池随机取得5件独立库存，不重复生成。"""
@@ -1573,32 +1535,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         return self.state.merchant
 
     def _offer_relic_discovery(self, source: str) -> dict:
-        """从当前池不重复随机列出至多3件；只列候选，不替AI作选择。"""
         self._init_relic_pool()
-        if self.state.pending_relic_choices:
-            return {"success": False, "error": "已有待选择的遗物发现"}
-        if not self.state.relics_pool:
-            return {"success": False, "error": "遗物池已耗尽"}
-        remaining = [r.name for r in self.state.relics_pool]
-        choices: list[str] = []
-        for slot in range(min(3, len(remaining))):
-            roll = self.dice.auto_roll(
-                f"relic_discovery_{source}_{slot + 1}",
-                remaining,
-                context=f"{source}：随机列出遗物候选{slot + 1}",
-            )
-            selected = remaining.pop(roll["record"]["selected_index"])
-            choices.append(selected)
-        self.state.pending_relic_choices = choices
-        self.state.pending_relic_source = source
-        return {"success": True, "choices": choices, "source": source}
+        return offer_player_relic_discovery(self.state, self.dice, source)
 
     def _clear_battle_only_relics(self) -> list[str]:
-        """【交易】发现的遗物只在本场战斗内有效：战终从持有中移除，不回到遗物池。"""
-        battle_only = [r for r in self.state.relics if "本场" in getattr(r, "tags", [])]
-        for relic in battle_only:
-            self.state.relics.remove(relic)
-        return [r.name for r in battle_only]
+        """战终销毁所有持有者的本场发现，不退回库存。"""
+        return clear_battle_relics(self.state)
 
     def _offer_item_discovery(self, pool: list[str], source: str) -> dict:
         if self.state.pending_item_choices:
@@ -2662,6 +2604,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 or self.state.is_sealed_away(actor)):
             return {"reason": InterruptReason.CASTER_UNAVAILABLE.value,
                     "detail": f"{actor.name}已死亡或暂离，后续步骤中断"}
+        if blocked := actor.daowen_interference_block():
+            return {"reason": InterruptReason.DAOWEN_UNUSABLE.value, "detail": blocked}
         cost = self._spell_step_action_cost(actor, _step, _index, step_x)
         if cost > 1:
             error = self._consume_actions_or_error(
@@ -2810,6 +2754,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             return {"success": False, "error": "actor_ref不是当前存活行动者"}
         if self.state.phase != GamePhase.IN_COMBAT.value:
             return {"success": False, "error": "瞬发法术只能在战斗中施放"}
+        if blocked := actor.daowen_interference_block():
+            return {"success": False, "error": blocked}
         duel_err = self._check_turn_side_or_error(actor)
         if duel_err:
             return duel_err
@@ -2993,10 +2939,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         # 正文只规定敌方逃走不给属性点；本场已被命零的怪物在玩家脱战时照常结算奖励。
         reward_total, death_rewards = self.combat.disengage_kill_rewards()
         self.combat.clear_action_carry()
+        # 在移除参战名单前清理，已暂离或归地图的持有者也不能带走本场遗物。
+        self._clear_battle_only_relics()
         self.state.enemies.clear()
         self.state.temp_friends.clear()
-        # 2026-12-10：启用槽上限/临时突破已删除；脱战仅清理本场遗物。
-        self._clear_battle_only_relics()
         self.state.reset_sculpture_checks()
         # 2026-10-14：逃跑不走战终结算，【增殖】战终待决随脱战作废（不得带入下场）。
         for emp in self.state.employees:
@@ -3298,8 +3244,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
     def _use_named_event_relic(self, item, params: dict,
                                   actor: Entity | None = None) -> dict:
-        # 使用者按 actor 结算（缺省玩家）；个别条目涉及的
-        # 世界侧副作用（逃跑标记、[朋友]、假属性点）仍是全局状态，保持原样。
+        # 使用者按 actor 结算（缺省玩家）；逃跑标记、创建朋友仍是世界侧副作用。
         refs = self.combat._combat_entity_refs()
         player = self.state.player if actor is None else actor
         if player is None:
@@ -3355,8 +3300,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                            "budget": budget,
                            "attribute_points": self.state.attribute_points})
         elif name == "假钞贴":
-            item.use(); self.state.fake_attribute_points += 20
-            result.update({"fake_attribute_points_gained": 20, "fake_attribute_points": self.state.fake_attribute_points})
+            item.use()
+            added = self.combat._gain_resource_amount(player, "假属性点", 20)
+            holder_pool = self.state if player is self.state.player else player
+            result.update({"fake_attribute_points_gained": added, "fake_attribute_points": holder_pool.fake_attribute_points})
         elif name == "赤泉囊":
             if self.state.phase != GamePhase.PRE_BATTLE.value:
                 return {"success": False, "error": "赤泉囊只能在局外使用"}
@@ -4341,6 +4288,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         局外发动同样允许（【真理】已列入 OUT_OF_COMBAT_DAOWEN 明示项）。
         """
         actor = actor or self.state.player
+        if actor is not None and (blocked := actor.daowen_interference_block()):
+            return {"success": False, "error": blocked}
         if actor is self.state.player:
             self._migrate_legacy_truth_eye()
         instance = actor.dao_wen.get("真理") if actor is not None else None

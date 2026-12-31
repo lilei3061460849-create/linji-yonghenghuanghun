@@ -878,6 +878,9 @@ class SpellReactionMixin:
         if self.state.is_sealed_away(caster) or caster.is_departed:
             return StepResult(status=StepStatus.INTERRUPTED,daowen=daowen,x=x,
                 reason=InterruptReason.CASTER_UNAVAILABLE,detail="施法者已暂离或离场"),[]
+        if blocked := caster.daowen_interference_block():
+            return StepResult(status=StepStatus.INTERRUPTED, daowen=daowen, x=x,
+                              reason=InterruptReason.DAOWEN_UNUSABLE, detail=blocked), []
         if caster.innate_daowen_blocked_by_shufu(daowen):
             return StepResult(
                 status=StepStatus.INTERRUPTED, daowen=daowen, x=x,

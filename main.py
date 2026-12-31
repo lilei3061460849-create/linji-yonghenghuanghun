@@ -448,6 +448,19 @@ def interactive_mode():
     """交互式命令行模式"""
     engine = GameEngine()
     validator = RuleValidator()
+
+    def choose_in_settlement(request):
+        choices = "/".join(request.options)
+        while True:
+            print(f"结算选择 · {request.holder_name}：{request.question} {dict(request.context)}")
+            try:
+                answer = input(f"[{choices}，回车={request.default}] ").strip()
+            except EOFError:
+                return None
+            if not answer or answer in request.options:
+                return answer or None
+
+    engine.set_settlement_chooser(choose_in_settlement)
     
     print("""
 ╔══════════════════════════════════════════════════════════════╗
