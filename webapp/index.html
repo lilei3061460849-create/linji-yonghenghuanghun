@@ -411,7 +411,7 @@ function askSettlementChoice(choice){
             const snapshot = await (await fetch("/api/snapshot")).json();
             data = {success: false, snapshot, settlement_choice: snapshot.settlement_choice,
                     result: {error: "这项选择已失效，已刷新结算状态"}};
-          } else if (!res.ok && !data.settlement_choice && res.status !== 500){
+          } else if (!res.ok && !data.settlement_choice && !data.settlement_complete && res.status !== 500){
             throw new Error(data.error || "服务器未接受答复");
           }
           dialog.close(); resolve(data);
@@ -2227,9 +2227,11 @@ $("cancelBtn").onclick = () => { $("newModal").classList.add("hidden"); };
       busy = true;
       try {
         const data = await finishSettlement(S);
-        if (!data.success) toast(`结算提示：${data.result?.error || data.error || "请求失败"}`);
+        if (!data.success){
+          toast(`结算提示：${data.result?.error || data.error || "请求失败"}`);
+          return;
+        }
       } finally { busy = false; }
-      return;
     }
     if (autoStart && S.started && S.battle && S.battle.round_started === false){
       const canStart = ((S.actions && S.actions.actions) || []).some(a => a.action_type === "round_start");

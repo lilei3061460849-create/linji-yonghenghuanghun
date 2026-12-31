@@ -21,6 +21,7 @@ import copy
 import os
 import random
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -947,7 +948,7 @@ def _resolve_side(side: Any, label: str) -> dict[str, Any]:
     return normalize_sheet(inner)
 
 
-def start(payload: dict[str, Any]) -> dict[str, Any]:
+def start(payload: dict[str, Any], *, on_engine: Callable[[GameEngine], None] | None = None) -> dict[str, Any]:
     """按一份配装开一局单人演武场，返回 ``{"engine": ..., "notes": [...]}``。
 
     抛 ``ValueError`` 表示是用户输入问题（界面直接显示）；其它异常按 500 处理。
@@ -959,6 +960,8 @@ def start(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"地区必须从 {list(regions)} 中选择")
 
     engine = _new_engine(payload)
+    if on_engine is not None:
+        on_engine(engine)
     notes: list[str] = []
     granted = _apply_loadout(engine, sheet, region, notes)
 
@@ -982,7 +985,7 @@ def start(payload: dict[str, Any]) -> dict[str, Any]:
     return {"engine": engine, "notes": notes}
 
 
-def duel(payload: dict[str, Any]) -> dict[str, Any]:
+def duel(payload: dict[str, Any], *, on_engine: Callable[[GameEngine], None] | None = None) -> dict[str, Any]:
     """A 方 vs B 方：两边都填角色卡（B 方也可以填地区怪物）。"""
     regions = _regions_by_name()
     # 直接对战没有地图，地区只在「B 方用地区怪物」时决定怪物池；没传就给个默认，
@@ -1045,6 +1048,8 @@ def duel(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"B方单位合计最多 {MAX_ENEMIES + 1} 名")
 
     engine = _new_engine(payload)
+    if on_engine is not None:
+        on_engine(engine)
     notes: list[str] = []
     # 推演模式（）：演武场是给自己推演/测试用的，AI 自动打会
     # 干扰测试，所以允许「双方都手动」——每方行动完由引擎的交替出手自动换边，

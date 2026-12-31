@@ -39,7 +39,7 @@ from engine.world import WorldState  # noqa: E402
 # 2026-11-03：这两个纯函数从 sim/ 搬到 engine/。webapp 是生产入口，不该依赖
 # sim（一次性探针/实验脚本目录），否则"跑网页"就要带着整个模拟工具链。
 from engine.monster_phase_submit import daowen_submission  # noqa: E402
-from engine.settlement_choices import SettlementChoice, non_player_settlement_choice  # noqa: E402
+from engine.settlement_choices import SettlementChoice, SettlementChooser, non_player_settlement_choice  # noqa: E402
 import lab  # noqa: E402  自定义角色演武场（见 webapp/lab.py）
 import character_sync  # noqa: E402  角色卡同步进 GitHub（见 webapp/character_sync.py）
 
@@ -773,6 +773,7 @@ _PLAY_ROUTES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "/api/ui_monster_prepare": lambda _p: _ui_monster_prepare(),
     "/api/ui_monster_phase": _ui_monster_phase,
 }
+_LAB_START_ROUTES = {"/api/lab/start": lab.start, "/api/lab/duel": lab.duel}
 _SETTLEMENT_BUSY = "有一笔结算等待答复，请回到游戏页完成该选择"
 
 
@@ -783,18 +784,26 @@ class _SettlementRun:
     lock inside the engine; other requests cannot read or mutate a partial turn.
     """
 
-    def __init__(self, engine: GameEngine, path: str, payload: dict[str, Any]):
-        self.engine = engine
+    def __init__(self, path: str, payload: dict[str, Any]):
+        self.engine: GameEngine | None = None
+        self.previous_chooser: SettlementChooser | None = None
         self.path = path
         self.payload = payload
         cached = SESSION.get("last_snapshot")
-        self.before = cached[1] if cached is not None and cached[0] is engine else {"started": False, "log": []}
+        self.before = (cached[1] if cached is not None and cached[0] is SESSION["engine"]
+                       else {"started": False, "log": []})
         self.prompt: dict[str, Any] | None = None
         self.answer: str | None = None
         self.response: tuple[dict[str, Any], int] | None = None
         self.player_decisions: list[str] = []
 
+    def _attach(self, engine: GameEngine) -> None:
+        self.engine = engine
+        self.previous_chooser = engine.combat._settlement_chooser
+        engine.set_settlement_chooser(self._choose)
+
     def _choose(self, request: SettlementChoice) -> str | None:
+        assert self.engine is not None
         player = self.engine.state.player
         player_id = player.runtime_id if player else None
         if request.key != "damage_redirect" or request.holder_id != player_id:
@@ -809,25 +818,41 @@ class _SettlementRun:
         self.player_decisions.append("万钧印：已选择" + ("用" if answer == "use" else "不用"))
         return answer
 
+    def _perform(self) -> tuple[dict[str, Any], int]:
+        if starter := _LAB_START_ROUTES.get(self.path):
+            # A sealed opponent may deal damage at battle_start, before the
+            # new arena engine replaces the current public session.
+            try:
+                prepared = starter(self.payload, on_engine=self._attach)
+            except ValueError as exc:
+                return {"success": False, "error": str(exc), "settlement_complete": bool(self.player_decisions)}, 400
+            prepared["notes"].extend(self.player_decisions)
+            return _install(prepared), 200
+
+        engine = SESSION["engine"]
+        if engine is None:
+            error = {"success": False, "error": "还没有开局"}
+            return {**error, "result": error, "snapshot": _snapshot(None)}, 200
+        self._attach(engine)
+        result = _PLAY_ROUTES[self.path](self.payload)
+        if result.get("success"):
+            for note in self.player_decisions:
+                _log(note)
+        body = {"success": bool(result.get("success")), "result": result, "snapshot": _snapshot(engine)}
+        if self.path == "/api/ui_monster_prepare":
+            body.update(error=result.get("error"), prepare=result.get("result"))
+        return body, 200
+
     def _run(self) -> None:
         with LOCK:
-            previous = self.engine.combat._settlement_chooser
-            self.engine.set_settlement_chooser(self._choose)
             try:
-                result = _PLAY_ROUTES[self.path](self.payload)
-                if result.get("success"):
-                    for note in self.player_decisions:
-                        _log(note)
-                body = {"success": bool(result.get("success")), "result": result,
-                        "snapshot": _snapshot(self.engine)}
-                if self.path == "/api/ui_monster_prepare":
-                    body.update(error=result.get("error"), prepare=result.get("result"))
-                self.response = body, 200
+                self.response = self._perform()
             except Exception as exc:
                 traceback.print_exc()
                 self.response = {"success": False, "error": f"{type(exc).__name__}: {exc}"}, 500
             finally:
-                self.engine.set_settlement_chooser(previous)
+                if self.engine is not None:
+                    self.engine.set_settlement_chooser(self.previous_chooser)
                 SESSION["settlement"] = None
                 SETTLEMENT_READY.notify_all()
 
@@ -970,20 +995,6 @@ class Handler(BaseHTTPRequestHandler):
                                 "result": {"error": _SETTLEMENT_BUSY}}, 409)
                 elif path == "/api/new":
                     self._json({"success": True, "snapshot": _start(payload)})
-                elif path == "/api/lab/start":
-                    try:
-                        prepared = lab.start(payload)
-                    except ValueError as exc:
-                        self._json({"success": False, "error": str(exc)}, 400)
-                        return
-                    self._json(_install(prepared))
-                elif path == "/api/lab/duel":
-                    try:
-                        prepared = lab.duel(payload)
-                    except ValueError as exc:
-                        self._json({"success": False, "error": str(exc)}, 400)
-                        return
-                    self._json(_install(prepared))
                 elif path == "/api/lab/roll":
                     try:
                         rolled = lab.roll_limits(payload)
@@ -1037,17 +1048,12 @@ class Handler(BaseHTTPRequestHandler):
                     self._json({"success": True,
                                 "sync": character_sync.sync("手动同步"),
                                 "characters": lab.list_sheets()})
-                elif path in _PLAY_ROUTES:
+                elif path in _PLAY_ROUTES or path in _LAB_START_ROUTES:
                     action = payload.get("action")
                     if path == "/api/action" and (not isinstance(action, str) or not action):
                         self._json({"success": False, "error": "缺少action"}, 400)
                         return
-                    engine = SESSION["engine"]
-                    if engine is None:
-                        result = {"success": False, "error": "还没有开局"}
-                        self._json({**result, "result": result, "snapshot": _snapshot(None)})
-                    else:
-                        self._json(*_SettlementRun(engine, path, payload).start())
+                    self._json(*_SettlementRun(path, payload).start())
                 elif path == "/api/debug/set":
                     result = _debug_set(payload)
                     self._json({**result,

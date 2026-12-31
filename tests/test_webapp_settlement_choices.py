@@ -9,6 +9,7 @@ from urllib.request import Request, urlopen
 import pytest
 
 from engine.ai_preview import ActionPreview
+from engine.models import Spell
 from sim.optional_actions import configure_live_settlement
 from sim.win_only_ai import WinOnlyAI
 from webapp import server as web
@@ -117,6 +118,32 @@ def test_web_requires_a_fresh_answer_for_each_hit_in_one_action(http_call):
     assert finished["success"], finished
     assert _panel(finished["snapshot"]) == (58, 58, 0, 1)
     assert finished["snapshot"]["player"]["consumables"][0]["uses"] == 2
+
+
+def test_lab_battle_start_spell_uses_the_same_resumable_settlement(http_call, monkeypatch):
+    payload = _duel(manual_both=True)
+    setup = web.lab.duel(payload)["engine"]
+    source = setup.state.enemies[0]
+    source.spells.append(Spell("开场试法", ["阴阳"], "战始", "发动阴阳X于任意目标", automatic=True))
+    saved = {"player": setup._serialize_entity_full(source)}
+    monkeypatch.setattr(web.lab, "_seal_snapshot_from_archive", lambda _id: saved)
+    payload["b"] = {"kind": "seal", "archive_id": "fixture"}
+
+    status, opening = http_call("/api/lab/duel", payload)
+    assert status == 200 and opening["success"] and "snapshot" not in opening
+    prompt = opening["settlement_choice"]
+    assert web.SESSION["engine"] is None  # The replacement arena isn't published half opened.
+    assert http_call("/api/lab/duel", payload)[0] == 409
+    assert http_call("/api/snapshot")[1] == {"started": False, "log": [], "settlement_choice": prompt}
+
+    status, resolved = http_call("/api/settlement_choice", {"id": prompt["id"], "answer": "use"})
+    assert status == 200 and resolved["success"], resolved
+    snapshot = resolved["snapshot"]
+    assert _panel(snapshot)[:2] == (60, 59)
+    assert snapshot["player"]["consumables"][0]["uses"] == 2
+    assert snapshot["battle"]["round_started"] is False
+    assert any("万钧印：已选择用" in note for note in resolved["notes"])
+    assert sum(a["action"] == "battle_start" for a in web.SESSION["engine"]._action_history) == 1
 
 
 def test_web_monster_holder_defaults_to_use_without_prompt(http_call):
