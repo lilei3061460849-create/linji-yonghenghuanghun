@@ -36,8 +36,9 @@ class RelicRules:
     def locked(holder: Character) -> bool:
         return any(relic.personality == "obsessed" for relic in holder.relics)
 
-    def can_acquire(self, holder: Character, *, innate: bool = False) -> bool:
-        return holder.alive and not self.locked(holder) and (innate or self.game.has_free_page(holder))
+    def can_acquire(self, holder: Character, *, innate: bool = False, allow_page_overflow: bool = False) -> bool:
+        return (holder.alive and not self.locked(holder)
+                and (innate or allow_page_overflow or self.game.has_free_page(holder)))
 
     def _set(self, holder: Character, relic: RelicInstance, field: str, value, *, what: str) -> None:
         self.game.basic._set_relic_field(holder, relic, field, value, who="世界", what=what)
@@ -93,21 +94,30 @@ class RelicRules:
         basic.apply_value_links(holder, links, who=who)
 
     def _new_instance(self, holder: Character, spec: RelicSpec, durability: int | str | None = None,
-                      *, label: str = "") -> RelicInstance:
+                      *, label: str = "", durability_pair: tuple[int, int] | None = None,
+                      battle_only: bool = False) -> RelicInstance:
+        if durability_pair is not None:
+            current, cap = durability_pair
+            if durability is not None or type(current) is not int or type(cap) is not int or not 0 <= current <= cap:
+                raise ValueError("当前耐久与耐久上限必须是有序的非负整数")
+            return RelicInstance(spec.key, current, label=label, max_durability=cap, battle_only=battle_only)
         def read(value: int | str | None) -> int | None:
             return None if value is None else max(0, self.game.resolve_amount(value, None, {}, target=holder))
 
         cap = read(spec.durability)
         current = cap if durability is None or durability == spec.durability else read(durability)
         return RelicInstance(spec.key, current, label=label,
-                             max_durability=None if current is None else max(cap or 0, current))
+                             max_durability=None if current is None else max(cap or 0, current), battle_only=battle_only)
 
     def grant(self, holder: Character, key: str, durability: int | str | None,
-              *, who: str, what: str, label: str = "") -> RelicInstance | None:
+              *, who: str, what: str, label: str = "", durability_pair: tuple[int, int] | None = None,
+              battle_only: bool = False, allow_page_overflow: bool = False) -> RelicInstance | None:
         spec = self.game.registry.relic(key)
-        if not self.can_acquire(holder, innate=spec.innate):
+        if not self.can_acquire(holder, innate=spec.innate, allow_page_overflow=allow_page_overflow):
             return None
-        return self._enter(holder, self._new_instance(holder, spec, durability, label=label), None, who=who, what=what)
+        relic = self._new_instance(holder, spec, durability, label=label,
+                                   durability_pair=durability_pair, battle_only=battle_only)
+        return self._enter(holder, relic, None, who=who, what=what)
 
     def change_holder(self, relic: RelicInstance, src: Character, dst: Character, *, who: str, what: str) -> None:
         """把同一实例交给新持有者，沿用已有的持有者履历。"""
@@ -239,6 +249,16 @@ class RelicRules:
         self.remove_race_overlay(holder, self.game.innate_relic(holder), who=who)
         if prior is not None and prior in holder.relics:
             self._set(holder, prior, "displaced", False, what="换回保留的种族遗物")
+
+    def expire_battle_only(self) -> None:
+        basic = self.game.basic
+        for holder in self.game.characters:
+            for relic in tuple(holder.relics):
+                if relic.battle_only:
+                    basic._move_relic(relic, holder.relics, None, who="世界", target=holder.name, what="本场遗物到期")
+        for relic in tuple(self.ground):
+            if relic.battle_only:
+                basic._move_relic(relic, self.ground, None, who="世界", target="地面", what="本场遗物到期")
 
     def battle_end(self) -> None:
         registry = self.game.registry

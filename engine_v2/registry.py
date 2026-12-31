@@ -278,6 +278,14 @@ class RelicSpec:
 
 
 @dataclass(frozen=True)
+class RelicPoolSpec:
+    entries: tuple[str, ...]
+    finite_stock: bool
+    battle_only: bool
+    allow_claim_overflow: bool
+
+
+@dataclass(frozen=True)
 class RaceSpec:
     key: str
     name: str
@@ -306,9 +314,10 @@ class Registry:
         if (set(self.relic_forms) != {"paranoid", "mad", "fearful", "denial", "obsessed"}
                 or type(self.suspicion_battles) is not int or self.suspicion_battles < 1):
             raise SpecError("遗物性格数据须给出五个定型类别与正整数场次")
+        self.relic_discovery_pools: dict[str, RelicPoolSpec] = {}
+        self._load_relics()
         self._load_abilities()
         self._load_ability_discovery()
-        self._load_relics()
         self._load_races()
         self._load_creation_profile()
         self.edges = docs.load_resonance_edges(self.root / "规则正文.md")
@@ -470,9 +479,8 @@ class Registry:
             if kind == "transfer_payment" and ("amount" not in op or not isinstance(op.get("default_payment"), str)
                                                 or op["default_payment"] not in TRANSFERABLE_RESOURCES):
                 raise SpecError(f"{where} 须声明转移额度与资源选择的合法缺省值")
-            if kind == "offer_discovery" and (op.get("domain") != "ability" or "count" not in op
-                    or not (scope == "self" or (scope == "selected" and single_selection))):
-                raise SpecError(f"{where} 的发现须声明候选域、数量和单个接收者")
+            if kind == "offer_discovery":
+                self._validate_discovery(op, where, single_selection=single_selection)
             if kind == "invoke_ability" and (op.get("mode") not in ("cooling", "history")
                     or ("share_group" in op and (op["mode"] != "cooling" or not isinstance(op["share_group"], str)
                                                  or not op["share_group"]))):
@@ -787,6 +795,43 @@ class Registry:
             battle_end_repair_percent=repair, terrain_permissions=tuple(permissions), settlement_category=category,
         )
 
+    def _validate_discovery(self, op: dict, where: str, *, single_selection: bool) -> None:
+        scope = op.get("target", "selected")
+        if "count" not in op or not (scope == "self" or (scope == "selected" and single_selection)):
+            raise SpecError(f"{where} 的发现须指定数量与单个接收者")
+        if op.get("domain") == "ability" and not ({"pool", "durability"} & op.keys()):
+            return
+        key = op.get("pool")
+        if op.get("domain") != "relic" or not isinstance(key, str) or key not in self.relic_discovery_pools:
+            raise SpecError(f"{where} 的发现须使用已登记的候选域与遗物池")
+        self._validate_expr(op["count"], f"{where}·发现组数")
+        pair = op.get("durability")
+        if pair is not None:
+            if (self.relic_discovery_pools[key].finite_stock or not isinstance(pair, dict)
+                    or pair.keys() != {"current", "maximum"}):
+                raise SpecError(f"{where} 须在可重复取用的池中同时指定当前耐久和上限")
+            for name, expr in pair.items():
+                self._validate_expr(expr, f"{where}·发现 {name}")
+
+    def install_relic_pool(self, key: str, raw: dict) -> RelicPoolSpec:
+        entries = raw.get("entries")
+        stock, battle_only = raw.get("finite_stock", False), raw.get("battle_only", False)
+        overflow = raw.get("allow_claim_overflow", False)
+        if (not isinstance(key, str) or not key or key in self.relic_discovery_pools
+                or not isinstance(entries, list) or not entries
+                or any(not isinstance(name, str) or name not in self.relics for name in entries)
+                or len(set(entries)) != len(entries) or any(type(value) is not bool for value in (stock, battle_only, overflow))):
+            raise SpecError("遗物发现池需要不重复的键、已登记的不重复条目及有效的库存和生命周期")
+        for name in entries:
+            spec = self.relics[name]
+            if (spec.innate or not spec.text or spec.settlement_category is None or not (
+                    any(mode.ops for mode in spec.active.values()) or spec.on_equip
+                    or any(item.get("do") for item in spec.listen))):
+                raise SpecError(f"发现池候选缺少可结算规格：{name}")
+        spec = RelicPoolSpec(tuple(entries), stock, battle_only, overflow)
+        self.relic_discovery_pools[key] = spec
+        return spec
+
     def _load_relics(self) -> None:
         payload = self._read("relics.json")
         relic_docs = docs.load_relic_entries(self.root / "物品索引.md")
@@ -806,6 +851,8 @@ class Registry:
                 raise SpecError(f"《物品索引》与《规则正文》里都没有这件遗物：{heading}")
             relics[raw["key"]] = self._build_relic(raw, heading, text)
         self.relics = relics
+        for key, pool in payload.get("discovery_pools", {}).items():
+            self.install_relic_pool(key, pool)
 
     def _load_races(self) -> None:
         payload = self._read("races.json")

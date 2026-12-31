@@ -299,7 +299,10 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
 
     if kind == "offer_discovery":
         for target in dict.fromkeys(targets):
-            game.discoveries.open_abilities(sheet, target, max(0, value("count", target)))
+            if op["domain"] == "ability":
+                game.discoveries.open_abilities(sheet, target, max(0, value("count", target)))
+            else:
+                game.discoveries.open_relics(sheet, target, op)
         return
 
     if kind == "invoke_ability":

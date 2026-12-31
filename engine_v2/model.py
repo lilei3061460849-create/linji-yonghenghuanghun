@@ -155,11 +155,14 @@ class RelicInstance:
     bound_uid: str | None = None
     pickup_seq: int = 0
     borrowed_from: str | None = None
+    battle_only: bool = False
     profiles: dict[str, tuple[str, int]] = field(default_factory=dict)
 
     def __init__(self, key: str, durability: int | None = None,
-                 displaced: bool = False, label: str = "", *, max_durability: int | None = None) -> None:
+                 displaced: bool = False, label: str = "", *, max_durability: int | None = None,
+                 battle_only: bool = False) -> None:
         self.key, self.remaining_uses, self.displaced, self.label = key, durability, displaced, label
+        self.battle_only = battle_only
         self.max_durability = durability if max_durability is None else max_durability
         self.profiles = {}
 
@@ -258,6 +261,7 @@ class Character:
                 "forgotten": Cell("forgotten", []),
                 "discovery_sequence": Cell("discovery_sequence", 0),
                 "pending_discoveries": Cell("pending_discoveries", ()),
+                "relic_discovery_stock": Cell("relic_discovery_stock", {}),
                 "ability_archive": Cell("ability_archive", {}),
                 "spells": Cell("spells", []),
                 "used_abilities": Cell("used_abilities", {}),

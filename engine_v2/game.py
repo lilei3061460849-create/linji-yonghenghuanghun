@@ -992,6 +992,10 @@ class Game:
     def claim_discovery(self, holder: Character, offer_key: str, choice: str) -> str | None:
         return self.discoveries.claim(holder, offer_key, choice)
 
+    @ruling_boundary()
+    def discard_discovery(self, holder: Character, offer_key: str) -> None:
+        self.discoveries.discard(holder, offer_key)
+
     # ---- 结算单 --------------------------------------------------------
     @ruling_boundary()
     def use_ability(
@@ -1373,6 +1377,9 @@ class Game:
                         plan, destination = plan_reshape(sheet, target, mode=op["mode"], preflight=True)
                         if destination is not None and not self._adjust_target_count(sheet, sheet.x, sum(plan.values())):
                             return False
+                if kind == "offer_discovery" and op["domain"] == "relic":
+                    for target in dict.fromkeys(op_runner.op_targets(self, sheet, op, {})):
+                        self.discoveries.prepare_relics(sheet, target, op)
                 if kind == "invoke_ability":
                     self.calls.prepare(sheet, op, op_runner.op_targets(self, sheet, op, {}))
                 if kind == "disable_abilities" and op.get("exact_count"):
@@ -2338,6 +2345,8 @@ class Game:
             if not char.monster and (char.fake_points or char.statuses):
                 self.basic.clear_fake_points(char, who="世界",
                                              what="战终：假属性点归零（玩家侧）")
+        self.discoveries.expire_battle_only()
+        self.relics.expire_battle_only()
         self.creations.disperse()
         if completed:
             self.relics.battle_end()

@@ -836,8 +836,11 @@ class BasicActions:
         )
 
     def grant_relic(self, char: Character, key: str, durability: int | str | None = None, *, who: str,
-                    what: str, label: str = "") -> RelicInstance | None:
-        return self.game.relics.grant(char, key, durability, who=who, what=what, label=label)
+                    what: str, label: str = "", durability_pair: tuple[int, int] | None = None,
+                    battle_only: bool = False, allow_page_overflow: bool = False) -> RelicInstance | None:
+        return self.game.relics.grant(char, key, durability, who=who, what=what, label=label,
+                                     durability_pair=durability_pair, battle_only=battle_only,
+                                     allow_page_overflow=allow_page_overflow)
 
     def _move_relic(self, relic: RelicInstance, source: list[RelicInstance] | None,
                     dest: list[RelicInstance] | None, *, who: str, target: str, what: str) -> None:
