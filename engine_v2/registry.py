@@ -17,7 +17,8 @@ from engine_v2 import docs
 from engine_v2.cost_layers import TRANSFERABLE_RESOURCES
 from engine_v2.expressions import SpecError, eval_expr, expression_names, validate_expr
 from engine_v2.numeric import CHARACTER_VALUES, EVENT_VALUES, FOLLOW_FIELDS, FOLLOW_SOURCES, RELIC_VALUES, own_relic_op
-from engine_v2.targeting import EVENT_TARGETS, OP_TARGETS, TargetCondition, target_conditions, target_selector
+from engine_v2.targeting import (EVENT_TARGETS, OP_TARGETS, TargetCondition, declared_status_kinds,
+                                 target_conditions, target_selector, warn_undeclared_statuses)
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 
@@ -333,8 +334,14 @@ class Registry:
                 or type(self.suspicion_battles) is not int or self.suspicion_battles < 1):
             raise SpecError("遗物性格数据须给出五个定型类别与正整数场次")
         self.relic_discovery_pools: dict[str, RelicPoolSpec] = {}
+        self.status_kinds: set[str] = set()
         self._load_relics()
         self._load_abilities()
+        # 双向引用（遗物→道纹状态、反向亦然）须等两类数据都装完再诊断。
+        for spec in self.abilities.values():
+            warn_undeclared_statuses(spec.target.conditions, self.status_kinds, spec.name)
+        for spec in self.relics.values():
+            self._warn_relic_status_conditions(spec, self.status_kinds)
         self._load_ability_discovery()
         self._load_races()
         self._load_creation_profile()
@@ -371,6 +378,7 @@ class Registry:
                 raise SpecError(f"能力名称重复：{spec.name}")
             abilities[spec.key] = spec
             by_name[spec.name] = spec
+            self.status_kinds.update(declared_status_kinds(raw))
         self.abilities = abilities
         self.abilities_by_name = by_name
         self._extra_edges = list(payload.get("extra_edges", ()))
@@ -787,6 +795,9 @@ class Registry:
         spec = self._build_spec(raw)
         if spec.key in self.abilities:
             raise SpecError(f"能力键重复：{spec.key}")
+        kinds = declared_status_kinds(raw)
+        warn_undeclared_statuses(spec.target.conditions, self.status_kinds | kinds, spec.name)
+        self.status_kinds.update(kinds)
         self.abilities[spec.key] = spec
         self.abilities_by_name[spec.name] = spec
         for edge in raw.get("extra_edges", ()):
@@ -825,6 +836,11 @@ class Registry:
                                    combat_only=combat_only, allow_airborne_target=allow_airborne,
                                    free_outside_battle=free_outside, durability_cost=wear, conditions=conditions)
         return modes
+
+    @staticmethod
+    def _warn_relic_status_conditions(spec: RelicSpec, known: set[str]) -> None:
+        for key, mode in spec.active.items():
+            warn_undeclared_statuses(mode.conditions, known, f"{spec.name}·{key}")
 
     def _fixed_personality(self, raw: dict) -> str | None:
         if set(raw.get("traits", ())) & {"innate_race_relic", "innate_relic"}:
@@ -936,6 +952,7 @@ class Registry:
             elif heading not in rules_text:
                 raise SpecError(f"《物品索引》与《规则正文》里都没有这件遗物：{heading}")
             relics[raw["key"]] = self._build_relic(raw, heading, text)
+            self.status_kinds.update(declared_status_kinds(raw))
         self.relics = relics
         for key, pool in payload.get("discovery_pools", {}).items():
             self.install_relic_pool(key, pool)
@@ -1004,6 +1021,9 @@ class Registry:
         spec = self._build_relic(raw, raw["name"], raw.get("text", ""))
         if spec.key in self.relics:
             raise SpecError(f"遗物键重复：{spec.key}")
+        kinds = declared_status_kinds(raw)
+        self._warn_relic_status_conditions(spec, self.status_kinds | kinds)
+        self.status_kinds.update(kinds)
         self.relics[spec.key] = spec
         return spec
 

@@ -480,6 +480,27 @@ def test_battle_end_is_not_blocked_by_an_offer_from_the_same_sheet(pair):
     assert owner.get("relic_discovery_stock") == {"relics": STOCK}
 
 
+def test_battle_only_discovery_cannot_survive_withdrawal_into_the_next_battle(pair):
+    game = pair.new
+    owner, *enemies = pair.modern
+    game.registry.install_relic_pool("trade_lifetime_fixture", {
+        "entries": list(STOCK), "finite_stock": True, "battle_only": True,
+    })
+    spec = install_sample(pair, "trade_lifetime_fixture", cost={"resource": "points", "expr": "15*X"})
+    game.basic.grant_ability(owner, spec.key, "acquired", **SOURCE)
+    permanent = game.basic.grant_relic(owner, "mana_battery", **SOURCE)
+    assert game.use_ability(owner, spec.key, 1, []).valid
+    offer, = game.discoveries.pending(owner)
+    assert offer.battle_only and game.claim_discovery(owner, offer.key, STOCK[0]) == STOCK[0]
+    assert [(r.key, r.battle_only) for r in owner.relics] == [(permanent.key, False), (STOCK[0], True)]
+    game.end_by_withdrawal()
+    assert game.battle_result == "脱战" and owner.relics == [permanent]
+    assert not game.discoveries.pending(owner)
+    following = Game([owner, *enemies], game.registry, book_owner=owner)
+    assert following.discoveries.relic_candidates(owner, "trade_lifetime_fixture") == STOCK[1:]
+    assert owner.relics == [permanent]
+
+
 def reforge_sample(pair, monkeypatch):
     game = pair.new
     owner = pair.modern[0]

@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import operator
-from collections.abc import Iterable
+import warnings
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -83,6 +84,30 @@ def target_conditions(raw: Any, where: str) -> tuple[TargetCondition, ...]:
             raise SpecError(f"{where} 的 {kind} 目标条件值不合法：{rule!r}")
         conditions.append(TargetCondition(kind, field, op, value))
     return tuple(conditions)
+
+
+class UndeclaredStatusWarning(UserWarning):
+    """A status name may be supplied by a host, but has no known declaration at load time."""
+
+
+def declared_status_kinds(raw: Any) -> set[str]:
+    """Collect status producers, including ops nested in a listener or an active mode."""
+    if isinstance(raw, dict):
+        kinds: set[str] = set()
+        if raw.get("op") in ("add_status", "surge_panel") and isinstance(raw.get("kind"), str):
+            kinds.add(raw["kind"])
+        for value in raw.values():
+            kinds.update(declared_status_kinds(value))
+        return kinds
+    if isinstance(raw, (list, tuple)):
+        return set().union(*(declared_status_kinds(value) for value in raw))
+    return set()
+
+
+def warn_undeclared_statuses(conditions: Iterable[TargetCondition], known: Collection[str], where: str) -> None:
+    for name in sorted({c.field for c in conditions if c.kind == "status" and c.field not in known}):
+        warnings.warn(f"{where}：条件引用未登记的状态名 {name!r}；请检查拼写或宿主状态声明",
+                      UndeclaredStatusWarning, stacklevel=3)
 
 
 def target_selector(raw: Any, where: str) -> tuple[str, tuple[TargetCondition, ...]]:

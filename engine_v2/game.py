@@ -39,7 +39,8 @@ from engine_v2.numeric import ValueLink, own_relic_op
 from engine_v2.registry import EVENTS, AbilitySpec, DeclarationSpec, Registry, RelicMode, eval_expr
 from engine_v2.relics import CONTROL_OPS, RelicRules
 from engine_v2.selection_control import SelectionControl
-from engine_v2.targeting import TargetCondition, conditions_match, role_slots, target_selector
+from engine_v2.targeting import (TargetCondition, conditions_match, role_slots, target_conditions,
+                                 target_selector, warn_undeclared_statuses)
 from engine_v2.sheet import CostItem, Effect, Sheet
 
 if TYPE_CHECKING:
@@ -313,6 +314,28 @@ class Game:
 
     # ---- 法术 ------------------------------------------------------------
 
+    @staticmethod
+    def _normalize_spell_trigger(trigger: Any, name: str, known_statuses: set[str]) -> dict[str, Any] | None:
+        if trigger is None:
+            return None
+        if not isinstance(trigger, dict):
+            raise ValueError(f"{name} 的法术触发须声明为对象")
+        unknown = trigger.keys() - {"event", "conditions", "subject_is_owner"}
+        if unknown:
+            raise ValueError(f"{name} 的法术触发字段未登记：{sorted(map(str, unknown))}")
+        event = trigger.get("event")
+        if not isinstance(event, str) or event not in EVENTS:
+            raise ValueError(f"法术触发时机没有登记：{event}")
+        where = f"{name}·触发主体"
+        rules = deepcopy(trigger.get("conditions", []))
+        conditions = target_conditions(rules, where)
+        if "subject_is_owner" in trigger:
+            if type(trigger["subject_is_owner"]) is not bool:
+                raise ValueError(f"{name} 的 subject_is_owner 须是布尔值")
+            rules.append({"kind": "relation", "value": "self" if trigger["subject_is_owner"] else "other"})
+        warn_undeclared_statuses(conditions, known_statuses, where)
+        return {"event": event, "conditions": rules} if rules else {"event": event}
+
     @ruling_boundary(block_discovery=True)
     def define_spell(self, char: Character, name: str, steps: list[dict[str, Any]], *,
                      trigger: dict[str, Any] | None = None, x: int = 0,
@@ -321,9 +344,12 @@ class Game:
         """定义法术：触发时机＋一串道纹发动；定义流程固定支付 1 次主动出手。
 
         持有所需道纹即可定义；默认本场有效（战终清除），显式 permanent 跨战保留。
-        触发时机必须是已登记事件；法术本身不是监听器——时机出现时由引擎逐单发动。
+        触发时机必须是已登记事件，可给事件主体附加目标条件语法的 AND 列表；
+        法术本身不是监听器——合规时机出现时由引擎逐单发动。
         """
         who = who or char.name
+        known_statuses = self.registry.status_kinds | {s.kind for c in self.characters for s in c.statuses}
+        trigger = self._normalize_spell_trigger(trigger, name, known_statuses)
         if self.cycles.blocked(char):
             self.emit(f"  无效：{char.name} 的本次回合已被阻断")
             return None
@@ -348,9 +374,8 @@ class Game:
             if conditions and (spec.target.domain == "corpse" or (
                     not expression_names(spec.target.count) and spec.target.count_for(1) < 1)):
                 raise ValueError("法术目标条件须修饰实际选择的角色或造物")
+            warn_undeclared_statuses(conditions, known_statuses, f"{name}·步骤{len(norm_steps) + 1}")
             norm_steps.append({"ability": key, "x": step_x, "target": deepcopy(target_raw)})
-        if trigger is not None and trigger.get("event") not in EVENTS:
-            raise ValueError(f"法术触发时机没有登记：{trigger.get('event')}")
         actions = 1 + self._action_surcharge(char)
         if char.actions < actions:
             self.emit(f"  无效：{char.name} 没有出手支付法术定义流程")
@@ -451,12 +476,18 @@ class Game:
         发动不了即停——已结算的全部保留；深度安全阀只防程序卡死。
         """
         bindings: list[tuple[int, Character, dict[str, Any]]] = []
+        subject = ctx.get("subject")
         for char in self.characters:
             if not char.alive or not char.present or not self.cycles.receives(char, event, ctx):
                 continue
             for binding in char.spells:
-                if binding.get("trigger") and binding["trigger"].get("event") == event:
-                    bindings.append((binding["seq"], char, binding))
+                trigger = binding.get("trigger")
+                if not trigger or trigger["event"] != event:
+                    continue
+                if (rules := trigger.get("conditions")) and (not isinstance(subject, Character)
+                        or not conditions_match(self, char, subject, target_conditions(rules, binding["name"]))):
+                    continue
+                bindings.append((binding["seq"], char, binding))
         if not bindings:
             return
         if self._spell_depth == 0:

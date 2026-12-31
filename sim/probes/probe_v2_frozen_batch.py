@@ -142,8 +142,11 @@ def check_spell_subject():
     game.define_spell(p, '试验·本人失血后再生', [{'ability': key, 'x': 2}],
                       trigger={'event': 'hp.loss', 'subject_is_owner': True})
     game.basic.change_hp(e, -1, **SOURCE)
-    assert e.hp == 59 and p.hp == 24 and p.mana == 2
-    print('法术 / v2 试装本人失血，实际他人失血仍发动（持有人命、法）:', p.hp, p.mana)
+    assert (e.hp, p.hp, p.mana) == (59, 20, 4)
+    print('法术 / v2 对手失血不触发（持有人命、法）:', p.hp, p.mana)
+    game.basic.change_hp(p, -1, **SOURCE)
+    assert (p.hp, p.mana) == (23, 2)
+    print('法术 / v2 本人失血才触发（持有人命、法）:', p.hp, p.mana)
 
 
 if __name__ == '__main__':
