@@ -318,3 +318,28 @@ def test_jammer_blocks_monster_abilities_until_world_round_end_not_a_personal_cl
         pair.legacy[idx].tick_status_effects()
         assert_status_names(pair, idx, [])
         assert pair.new.has_valid_action(enemy)
+
+
+def test_airborne_tool_checks_explicit_main_parts_and_only_adds_fixed_series_for_actual_flight(pair):
+    old_item, item = attach_fixed(pair, "airborne_bonus_tool")
+    owner, target, _ = pair.modern
+    grant_target_card(pair, 1, "飞行")  # Holding the ability does not mean the target is flying.
+    selected = {"target_ref": "enemy:0"}
+    bad = [6] * 5
+    use_held_pair(pair, old_item, item, old_extra={**selected, "hit_damages": bad}, target=target,
+                  hit_damages=bad, valid=False)
+    assert item.durability == 3 and target.hp == 151 and owner.actions == 1
+    parts = [0, 5, 0, 3, 0]
+    sheet = use_held_pair(pair, old_item, item, old_extra={**selected, "hit_damages": parts}, target=target,
+                          hit_damages=parts)
+    assert [e.amount for e in sheet.effects] == parts and sheet.selection_cursor == 5 and target.hp == 143
+    pair.give("庇护")
+    pair.cast("庇护", 1, 1)
+    pair.legacy[1].is_flying = True
+    give_status(pair, 1, "飞行", 2, payload={"airborne": True})
+    sheet = use_held_pair(pair, old_item, item, old_extra={**selected, "hit_damages": parts}, target=target,
+                          hit_damages=parts)
+    assert [e.amount for e in sheet.effects] == parts + [4] * 4 and sheet.selection_cursor == 9
+    assert sheet.effects[0].payload["selection_blocked"] and target.hp == 119 and item.durability == 1
+    assert_status_names(pair, 1, ["飞行"])
+    assert pair.legacy[1].is_flying and not owner.status_flag("airborne")

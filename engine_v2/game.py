@@ -621,10 +621,10 @@ class Game:
                 self.end_status(status, reason="到期")
 
     # ---- 有效操作 ------------------------------------------------------
-    def _selection_allowed(self, actor: Character, target: Character) -> bool:
+    def _selection_allowed(self, actor: Character, target: Character, *, allow_airborne: bool = False) -> bool:
         if actor is target:
             return True
-        if target.status_flag("airborne") and not actor.status_flag("airborne"):
+        if not allow_airborne and target.status_flag("airborne") and not actor.status_flag("airborne"):
             return False
         return actor.status_flag("others_select_self") or not any(
             c.alive and c.present and c.status_flag("others_select_self") for c in self.characters)
@@ -687,7 +687,8 @@ class Game:
         for relic in actor.relics:
             if actor.actions >= 1 + self._action_surcharge(actor) and self.relic_active(actor, relic) and any(
                     (not choice.combat_only or self.battle_in_progress)
-                    and (choice.target == "enemies" or self._relic_targets(actor, choice.target))
+                    and (choice.target == "enemies" or self._relic_targets(
+                        actor, choice.target, allow_airborne=choice.allow_airborne_target))
                     for choice in self.registry.relic(relic.key).active.values()):
                 return True
         for instance in actor.abilities:
@@ -1139,9 +1140,9 @@ class Game:
         parent.triggered.add(marker)
         return self._use_ability(actor, key, x, [target], automatic=True).valid
 
-    def _relic_targets(self, actor: Character, mode: str) -> list[Character]:
+    def _relic_targets(self, actor: Character, mode: str, *, allow_airborne: bool = False) -> list[Character]:
         return [c for c in self.characters if self.special.effect_target_available(c)
-                and self._selection_allowed(actor, c) and (mode != "self" or c is actor)
+                and self._selection_allowed(actor, c, allow_airborne=allow_airborne) and (mode != "self" or c is actor)
                 and (mode not in {"enemy", "enemies"} or self.is_enemy(actor, c))]
 
     @ruling_boundary()
@@ -1154,10 +1155,14 @@ class Game:
         grouped = choice is not None and choice.target == "enemies"
         if choice is not None and choice.target == "self" and target is None:
             target = actor
-        legal = self._relic_targets(actor, choice.target) if choice is not None else []
+        allow_airborne = choice is not None and choice.allow_airborne_target
+        legal = self._relic_targets(actor, choice.target, allow_airborne=allow_airborne) if choice is not None else []
         targets = legal if grouped and target is None else [target] if target is not None else []
         sheet = Sheet(self.next_sheet_id(), actor, None, 1, list(targets),
-                      kind="relic", label=relic.label or spec.name, relic=relic, params=dict(params or {}))
+                      kind="relic", label=relic.label or spec.name, relic=relic, params=dict(params or {}),
+                      allow_airborne_target=allow_airborne)
+        if hit_damages is not None:
+            sheet.params["hit_damages"] = hit_damages
         self.sheets.append(sheet)
         if (self.battle_over or self.special.pending_redemption is not None
                 or actor not in self.characters or not actor.alive or not actor.present
@@ -1378,7 +1383,13 @@ class Game:
             for op in ops or ():
                 kind = op["op"]
                 if "part_total" in op:
-                    sheet.hit_parts = self._choose_hit_parts(sheet, op, sheet.params.get("hit_damages"))
+                    if (flag := op.get("opening_target_flag")) is not None:
+                        sheet.opening_target_flags.update((target.uid, flag) for target in sheet.targets
+                                                          if target.status_flag(flag))
+                    if op.get("default_parts"):
+                        self._choose_hit_parts(sheet, op, None)
+                    else:
+                        sheet.hit_parts = self._choose_hit_parts(sheet, op, sheet.params.get("hit_damages"))
                 if kind == "add_status" and op.get("payment_options"):
                     op_runner.choose_payment_resource(sheet, op)
                 if kind == "reshape_cost_layers":
@@ -1914,7 +1925,9 @@ class Game:
                 continue
             if "fixed_total" in op or "part_total" in op:
                 if "part_total" in op:
-                    hits = sheet.hit_parts if sheet.original_ability is None else None
+                    if not sheet.allows_hit_batch(target, op):
+                        continue
+                    hits = sheet.hit_parts if sheet.original_ability is None and not op.get("default_parts") else None
                     if hits is None:
                         hits = self._choose_hit_parts(sheet, op, None)
                 else:
@@ -2038,7 +2051,7 @@ class Game:
             if effect.payload.pop("select_hit", False):
                 actor = self.by_uid(effect.source_uid)
                 if (actor is None or not actor.alive or not actor.present
-                        or not self._selection_allowed(actor, effect.target)):
+                        or not self._selection_allowed(actor, effect.target, allow_airborne=sheet.allow_airborne_target)):
                     effect.done = True
                     continue
                 if not self._commit_selection(sheet, actor, effect.target):

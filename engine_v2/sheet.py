@@ -81,6 +81,8 @@ class Sheet:
     notes: list[str] = field(default_factory=list)
     random_pools: dict[str, tuple[str, ...]] = field(default_factory=dict)
     hit_parts: tuple[int, ...] | None = None
+    opening_target_flags: set[tuple[str, str]] = field(default_factory=set)
+    allow_airborne_target: bool = False
     status_choices: dict[tuple[str, str], tuple[int, ...]] = field(default_factory=dict)
     declaration_inputs: tuple[DeclarationInput, ...] = ()
     declaration_source: str = ""
@@ -98,6 +100,10 @@ class Sheet:
     valid: bool = True
     automatic: bool = False
     corpse_targets: tuple[Corpse, ...] = ()
+
+    def allows_hit_batch(self, target: Character, op: dict[str, Any]) -> bool:
+        flag = op.get("opening_target_flag")
+        return flag is None or (target.uid, flag) in self.opening_target_flags
 
     def submitted_choice(self, channel: str, key: str) -> Any:
         """统一提交形状：params.choices[channel][key]。"""

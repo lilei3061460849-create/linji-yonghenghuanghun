@@ -228,6 +228,10 @@
         "payload": {"duration_merge": "sum"},
         "listen": [{"on": "damage.adjust", "when": {"effect_target_is_owner": true, "effect_kind": "damage"},
                     "do": [{"action": "adjust_damage", "amount": {"ref": "status.values.bonus"}}]}]}]}}},
+    {"key": "airborne_bonus_tool", "heading": "反怪物电击枪", "durability": 3, "settlement_category": "伤害",
+      "active": {"use": {"target": "enemy", "combat_only": true, "allow_airborne_target": true, "ops": [
+        {"op": "lose_hp", "part_total": 25, "times": 5},
+        {"op": "lose_hp", "part_total": 16, "times": 4, "default_parts": true, "opening_target_flag": "airborne"}]}}},
     {"key": "enemy_effect_cleanser", "heading": "高压水枪", "durability": 2, "settlement_category": "无",
       "active": {"use": {"target": "enemies", "combat_only": true, "ops": [{"op": "clear_statuses"}]}}},
     {"key": "enemy_ability_jammer", "heading": "干扰仪", "durability": 2, "settlement_category": "无",

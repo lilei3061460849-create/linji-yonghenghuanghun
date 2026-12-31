@@ -253,6 +253,7 @@ class RelicMode:
     ops: tuple[dict[str, Any], ...]
     declarations: tuple[DeclarationSpec, ...] = ()
     combat_only: bool = False
+    allow_airborne_target: bool = False
 
 
 @dataclass(frozen=True)
@@ -441,6 +442,7 @@ class Registry:
                       relic_context: bool = False) -> tuple[dict[str, Any], ...]:
         names = CHARACTER_VALUES | {"round_no"} | (RELIC_VALUES if relic_context else frozenset())
         out: list[dict[str, Any]] = []
+        custom_parts = False
         for op in list(ops or ()):
             if op.get("op") not in PRIMITIVE_OPS:
                 raise SpecError(f"{where} 用了没登记的动作：{op.get('op')}")
@@ -515,11 +517,22 @@ class Registry:
                 factor = effect.get("threshold_factor", 1)
                 if type(factor) is not int or factor < 1 or type(effect.get("exclude_heal_threshold", False)) is not bool:
                     raise SpecError(f"{where} 的回复判定倍率与豁免需为正整数与布尔值")
+            part_fields = {"default_parts", "opening_target_flag"} & op.keys()
+            if part_fields and ("part_total" not in op or not relic_context):
+                raise SpecError(f"{where} 的默认分段或开单状态条件只用于遗物逐次选中的伤害")
             if "part_total" in op:
                 if (kind != "lose_hp" or scope != "selected" or not single_selection
                         or "times" not in op or {"amount", "random_total", "fixed_total"} & op.keys()):
                     raise SpecError(f"{where} 的自选分段需要一个显选目标、段数及总量上限")
                 self._validate_amount(op["times"], f"{where}·自选段数", frozenset())
+                flag = op.get("opening_target_flag")
+                if (type(op.get("default_parts", False)) is not bool
+                        or (flag is not None and (not isinstance(flag, str) or not flag.isidentifier()))):
+                    raise SpecError(f"{where} 的默认分段或开单状态条件不合法")
+                if not op.get("default_parts"):
+                    if custom_parts:
+                        raise SpecError(f"{where} 每张单只接受一组逐段分配")
+                    custom_parts = True
             for key in _OP_AMOUNTS.get(kind, ()):
                 if key in op:
                     # 固定分段从开单时提交；不允许依赖支付或插手后才能确定的面板。
@@ -760,10 +773,12 @@ class Registry:
             if target not in {"explicit", "enemy", "enemies", "self"}:
                 raise SpecError(f"{name} 的遗物目标没有登记：{target}")
             combat_only = mode.get("combat_only", False)
-            if type(combat_only) is not bool:
-                raise SpecError(f"{name} 的主动用法须用布尔值声明是否限局内")
+            allow_airborne = mode.get("allow_airborne_target", False)
+            if type(combat_only) is not bool or type(allow_airborne) is not bool:
+                raise SpecError(f"{name} 的战斗范围和空中选择权限须为布尔值")
             ops = self._validate_ops(mode["ops"], name, single_selection=target != "enemies", relic_context=True)
-            modes[key] = RelicMode(target, ops, self.declaration_specs(mode.get("declarations"), name), combat_only)
+            modes[key] = RelicMode(target, ops, self.declaration_specs(mode.get("declarations"), name),
+                                   combat_only, allow_airborne)
         return modes
 
     def _fixed_personality(self, raw: dict) -> str | None:

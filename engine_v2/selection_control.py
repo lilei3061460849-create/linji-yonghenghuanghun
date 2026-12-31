@@ -61,7 +61,8 @@ class SelectionControl:
         hit_ops = [op for op in ops if "part_total" in op]
         if not hit_ops:
             return len(sheet.targets)
-        return len(sheet.targets) * sum(max(0, self.game.resolve_amount(op["times"], sheet, {})) for op in hit_ops)
+        return sum(max(0, self.game.resolve_amount(op["times"], sheet, {}))
+                   for target in sheet.targets for op in hit_ops if sheet.allows_hit_batch(target, op))
 
     def plan(self, sheet: Sheet, count: int) -> None:
         if not count:
