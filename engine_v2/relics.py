@@ -137,6 +137,12 @@ class RelicRules:
         return any(status.payload.get(effect) and (relic.personality != "paranoid"
                    or status.payload.get("operator_uid") == relic.bound_uid) for status in holder.active_statuses())
 
+    def active_hp_factor(self, holder: Character, relic: RelicInstance) -> int:
+        """One active-use window; costs and unrelated follow-up sheets do not scale."""
+        return max((status.values.get("relic_hp_factor", 1) for status in holder.active_statuses()
+                    if relic.personality != "paranoid" or status.payload.get("operator_uid") == relic.bound_uid),
+                   default=1)
+
     def destroy(self, operator: Character | None, holder: Character, relic: RelicInstance, *, who: str, what: str) -> None:
         if self.can_control(operator, holder, relic) and relic.durability is not None:
             self.game.basic._move_relic(relic, holder.relics, None, who=who, target=holder.name, what=what)

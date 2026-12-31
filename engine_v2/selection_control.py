@@ -58,18 +58,10 @@ class SelectionControl:
     def selection_count(self, sheet: Sheet, ops: tuple[dict, ...]) -> int:
         if not sheet.targets:
             return 0
-        hit_ops = [op for op in ops if "part_total" in op or "fixed_total" in op]
+        hit_ops = [op for op in ops if "part_total" in op]
         if not hit_ops:
             return len(sheet.targets)
-        count = 0
-        for op in hit_ops:
-            if "part_total" in op:
-                count += max(0, self.game.resolve_amount(op["times"], sheet, {}))
-            elif "fixed_hits" in sheet.params:
-                count += len(sheet.params["fixed_hits"])
-            else:
-                count += len(self.game._fixed_hits(self.game.resolve_amount(op["fixed_total"], sheet, {}), None))
-        return count * len(sheet.targets)
+        return len(sheet.targets) * sum(max(0, self.game.resolve_amount(op["times"], sheet, {})) for op in hit_ops)
 
     def plan(self, sheet: Sheet, count: int) -> None:
         if not count:

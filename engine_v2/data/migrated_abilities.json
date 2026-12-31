@@ -399,6 +399,13 @@
       "cost": [{"resource": "forget", "expr": "2*X"}, {"resource": "action", "expr": 1}],
       "target": {"mode": "explicit", "count": 0},
       "ops": [{"op": "offer_discovery", "domain": "ability", "target": "self", "count": "X"}]
+    },
+    {
+      "key": "amplify_active_relic_hp", "heading": "百炼", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "百炼", "remains": "X",
+               "payload": {"operator_uid": "@actor"}, "values": {"relic_hp_factor": 2}}]
     }
   ]
 }

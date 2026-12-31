@@ -187,8 +187,9 @@
       ]}}
     },
     {"key": "anchor_field", "heading": "不离", "durability": null, "traits": ["block_withdrawal"]},
-    {"key": "world_round_lamp", "heading": "守夜灯", "durability": null,
-     "listen": [{"on": "round.increase", "do": [{"action": "run_ops", "ops": [
+    {"key": "world_round_lamp", "heading": "守夜灯", "durability": 3,
+     "listen": [{"on": "round.increase", "when": {"owner_is_reincarnator": true},
+       "cost": [{"resource": "relic", "amount": 1}], "do": [{"action": "run_ops", "ops": [
        {"op": "add_resource", "target": "self", "resource": "mana", "amount": "round_no"}]}]}]}
   ]
 }

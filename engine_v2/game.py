@@ -1146,6 +1146,7 @@ class Game:
         except ValueError as exc:
             sheet.forbid(str(exc))
             return self._void(sheet)
+        sheet.relic_hp_factor = self.relics.active_hp_factor(actor, relic)
         self.emit(f"  结算单#{sheet.sid} 开单：{actor.name} 用【{sheet.title()}】 → {sheet.target_names()}")
         self.spawn_cost(sheet, payer=actor, resource="action", amount=1 + self._action_surcharge(actor))
         self.spawn_cost(sheet, payer=actor, resource="relic", amount=1, relic=relic)
@@ -1790,7 +1791,7 @@ class Game:
             ops = sheet.ability.ops if sheet.ability is not None else ()
         targets = sheet.targets
         if (sheet.kind in {"ability", "relic"} and sheet.actor is not None and targets
-                and not any("part_total" in op or "fixed_total" in op for op in ops)):
+                and not any("part_total" in op for op in ops)):
             targets = [t for t in targets if self.special.effect_target_available(t)
                        and self._commit_selection(sheet, sheet.actor, t)]
             if not targets:
@@ -1845,6 +1846,7 @@ class Game:
     def _plan_effects(self, sheet: Sheet, op: dict[str, Any], ctx: dict[str, Any],
                       targets: list[Character]) -> None:
         kind = op_runner.HP_EFFECTS[op["op"]]
+        factor = sheet.relic_hp_factor if kind in {"damage", "heal"} else 1
         source_uid = ctx.get("source_uid")
         if source_uid is None and sheet.actor is not None:
             source_uid = sheet.actor.uid
@@ -1867,9 +1869,9 @@ class Game:
                     if hits is None:
                         hits = self._fixed_hits(self.resolve_amount(op["fixed_total"], sheet, ctx), None)
                 for part in hits:
-                    self.spawn_effect(sheet, kind=kind, target=target, amount=part, source=source,
+                    self.spawn_effect(sheet, kind=kind, target=target, amount=part * factor, source=source,
                                       source_uid=source_uid, payload={**op.get("effect_payload", {}),
-                                                                     "select_hit": sheet.kind != "replay"})
+                                            "select_hit": "part_total" in op and sheet.kind != "replay"})
                 continue
             if "random_total" in op:
                 cap = max(0, self.resolve_amount(op["random_total"], sheet, ctx, target=target))
@@ -1880,12 +1882,12 @@ class Game:
                 )
                 for part in parts:
                     self.spawn_effect(
-                        sheet, kind=kind, target=target, amount=part,
+                        sheet, kind=kind, target=target, amount=part * factor,
                         source=source, source_uid=source_uid,
                         payload=dict(op.get("effect_payload", {})),
                     )
                 continue
-            amount = self.resolve_amount(op.get("amount"), sheet, ctx, target=target)
+            amount = self.resolve_amount(op.get("amount"), sheet, ctx, target=target) * factor
             payload = dict(op.get("effect_payload", {}))
             if op.get("clawback"):
                 payload["clawback"] = dict(op["clawback"])

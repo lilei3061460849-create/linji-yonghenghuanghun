@@ -68,6 +68,7 @@ class Sheet:
     phase: str = "开单"
     kind: str = "ability"           # ability / event / relic
     relic: RelicInstance | None = None
+    relic_hp_factor: int = 1
     label: str = ""                 # 事件单的名字（回终、命零……）
     event: str | None = None        # 这张单是哪个事件点开的
     subject: Character | None = None  # 事件的主角（命零的人、行动完毕的人、状态的主人）

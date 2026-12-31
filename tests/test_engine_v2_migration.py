@@ -994,6 +994,7 @@ def test_extra_cycles_consume_blocks_before_listeners_and_only_tick_target(pair)
     pair.old.state.opponent_relics[:] = [Relic("守夜灯", "")]
     for i, char in ((1, target), (2, other)):
         pair.legacy[i].entity_type = "轮回者"
+        pair.new.basic.set_cell(char, "reincarnator", True, **SOURCE)
         pair.new.basic.grant_relic(char, "world_round_lamp", **SOURCE)
         pair.set_value(i, "mana", 0)
         pair.legacy[i].add_status(StatusEffect(name="受测状态", value=1, remaining_rounds=3))
@@ -1020,6 +1021,7 @@ def test_blocked_world_cycle_does_not_block_independent_extra_cycle(pair):
         char.relics.clear()
     pair.legacy[1].entity_type = "轮回者"
     pair.old.state.opponent_relics[:] = [Relic("守夜灯", "")]
+    pair.new.basic.set_cell(target, "reincarnator", True, **SOURCE)
     pair.new.basic.grant_relic(target, "world_round_lamp", **SOURCE)
     pair.set_value(1, "mana", 0)
     pair.cast("沉溺", 1, 1)
@@ -1398,3 +1400,63 @@ def test_ability_discovery_rechecks_region_and_only_discards_stale_groups(pair):
     for key in offer.options:
         pair.new.basic.grant_ability(actor, key, "acquired", **SOURCE)
     assert pair.new.claim_discovery(actor, offer.key, "") is None and not pair.new.discoveries.pending(actor)
+
+
+def test_active_relic_amplification_doubles_heal_and_damage_without_extra_segments_or_wear(pair):
+    from engine.models import Consumable
+
+    pair.give("百炼")
+    pair.give("慈悲")
+    actor, target, _ = pair.modern
+    legacy_meat = Consumable("无限肉块", "", 2, 2, kind="infinite_meat")
+    legacy_stone = Consumable("测试雕塑", "", 1, 1, kind="sculpture")
+    pair.old.state.consumables[:] = [legacy_meat, legacy_stone]
+    meat = pair.new.basic.grant_relic(actor, "reusable_heal_reward", 2, **SOURCE)
+    stone = pair.new.basic.grant_relic(actor, "formed_sculpture", 1, label=legacy_stone.name, **SOURCE)
+    pair.set_value(0, "hp", 95)
+    pair.cast("百炼", 1, 0)
+
+    def use(old_item, item, *, legacy=None, **kwargs):
+        pair.old.state.turn_side = "player_side"
+        pair.legacy[0].actions_used_this_round = 0
+        pair.new.basic.set_cell(actor, "actions", 1, **SOURCE)
+        old = pair.old.execute_action("use_relic", {"name": old_item.name, **(legacy or {})})
+        new = pair.new.use_relic(actor, item, **kwargs)
+        assert old["success"] and new.valid, (old.get("error"), new.forbid_reason)
+        assert old_item.current_uses == item.durability
+        pair.assert_panels()
+        return new
+
+    use(legacy_meat, meat)
+    assert (actor.hp, meat.durability) == (115, 1)
+    hits = [1, 2, 3, 4]
+    shot = use(legacy_stone, stone, mode="damage", target=target, hit_damages=hits,
+               legacy={"mode": "damage", "target_ref": "enemy:0", "hit_damages": hits})
+    assert [effect.amount for effect in shot.effects] == [2, 4, 6, 8]
+    assert (stone.durability, target.hp, shot.selection_cursor) == (0, 131, 1)
+    pair.cast("慈悲", 1, 0)
+    assert actor.hp == 116
+    pair.legacy[0].tick_status_effects()
+    pair.new.close_turn(actor)
+    use(legacy_meat, meat)
+    assert actor.hp == 126 and meat.durability == 0
+
+
+def test_round_lamp_pays_each_actual_cycle_even_at_mana_cap(pair):
+    pair.give("大梦")
+    actor = pair.modern[0]
+    legacy_lamp = Relic("守夜灯", "")
+    pair.old.state.relics[:] = [legacy_lamp]
+    lamp = pair.new.basic.grant_relic(actor, "world_round_lamp", **SOURCE)
+    assert legacy_lamp.current_uses == lamp.durability == 3
+    pair.old.state.current_round = pair.new.round_no
+    # Even while mana is capped the lamp spends one tick. Set no low panel to avoid a side event.
+    pair.old.combat.advance_target_rounds(pair.legacy[0], 1)
+    pair.new.cycles.advance(actor, 1)
+    assert legacy_lamp.current_uses == lamp.durability == 2
+    pair.set_value(0, "mana", 0)
+    pair.old.combat.advance_target_rounds(pair.legacy[0], 3)
+    pair.new.cycles.advance(actor, 3)
+    pair.assert_panels()
+    assert legacy_lamp.current_uses == lamp.durability == 0 and actor.mana == 2
+    assert lamp in actor.relics

@@ -271,6 +271,9 @@ class EventBus:
             return False
         if when.get("status_is_own") and ctx.get("status") is not listener.status:
             return False
+        if (when.get("owner_is_reincarnator") and listener.owner is not self.game.book_owner
+                and not listener.owner.get("reincarnator")):
+            return False
         if when.get("owner_not_turn_owner") and self.game.turn_owner is listener.owner:
             return False
         if when.get("listener_owner_is_not_sheet_actor") and listener.owner is sheet.actor:

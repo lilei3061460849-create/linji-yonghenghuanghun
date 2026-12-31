@@ -124,6 +124,7 @@ CONDITIONS = frozenset(
         "effect_amount_positive",
         "actor_is_owner",
         "owner_not_turn_owner",
+        "owner_is_reincarnator",
         "listener_owner_is_not_sheet_actor",
         "holder_lacks_choice",
         "payer_is_owner",
