@@ -82,7 +82,8 @@ def _sheet_source_key(sheet: Any) -> str | None:
 
 def op_targets(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> list:
     actor = getattr(sheet, "actor", None)
-    selected = ctx.get("targets", sheet.effective_targets if sheet is not None else [])
+    scope = op.get("target", "self" if own_relic_op(op) else "selected")
+    selected = sheet.targets_for_scope(scope, ctx.get("targets")) if sheet is not None else ctx.get("targets", [])
     owner = ctx.get("owner", actor)
     group = op.get("include_source_group")
     if group is not None and selected and owner is not None:
@@ -91,8 +92,7 @@ def op_targets(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -
             for status in char.active_statuses()
         ))]
     # 到期事件仍能在离场的原持有者上清账；全场选择始终使用当前在场名单。
-    return recipients(game, op.get("target", "self" if own_relic_op(op) else "selected"),
-                      owner, selected,
+    return recipients(game, scope, owner, selected,
                       filter_selected=getattr(sheet, "kind", None) != "event" or "listener" in ctx)
 
 
@@ -472,7 +472,7 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
             if op.get("payment_options"):
                 payload["blocked_payment"] = choose_payment_resource(sheet, op)
             if payload.get("linked_payer") == "@selected":
-                selected = ctx.get("targets", sheet.targets)
+                selected = sheet.targets_for_scope("selected", ctx.get("targets"))
                 if len(selected) != 1:
                     continue
                 payload["linked_payer"] = selected[0].uid

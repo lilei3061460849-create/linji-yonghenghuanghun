@@ -72,6 +72,23 @@ def test_only_invalid_targets_fizzle_no_refund_or_price_recalculation():
     print(f"多目标 X={sheet.x}：付生命10；临界敌人 55→{near.hp}，低血敌人 32→{low.hp}")
 
 
+def test_before_sheet_listener_can_invalidate_one_preselected_target():
+    game, actor, _, near, low, _ = battlefield()
+    raw = sample()
+    raw["cost"] = [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}]
+    spec = install(game, actor, raw)
+    install(game, actor, {
+        "key": "trial_interference", "name": "试验·落地前插手", "text": "插手时失去6生命。",
+        "timing": "active", "target": {"mode": "explicit", "count": 0}, "ops": [],
+        "listen": [{"on": "sheet.before", "if": {"actor_is_owner": True}, "do": [{
+            "action": "run_ops", "ops": [{"op": "lose_hp_direct", "target": "self", "amount": 6}],
+        }]}],
+    })
+    sheet = game.use_ability(actor, spec.key, 2, [near, low])
+    assert sheet.valid and sheet.failed_target_conditions == {near.uid}
+    assert (actor.hp, actor.mana, actor.actions, near.hp, low.hp) == (54, 8, 3, 55, 29)
+
+
 def test_relation_identity_numeric_and_status_conditions_compose():
     game, actor, high, near, low, ally = battlefield()
     raw = sample()
@@ -188,3 +205,78 @@ def test_conditions_cannot_silently_be_ignored_on_corpse_domain():
     raw["target"]["domain"] = "corpse"
     with pytest.raises(SpecError, match="角色或造物"):
         Registry().install_ability(raw)
+
+
+def test_invalidated_hit_is_not_reintroduced_by_followup_operations_or_listeners():
+    game, actor, _, near, low, _ = battlefield()
+    relic = equip(game, actor, {"mode": "enemy", "conditions": [
+        {"kind": "number", "field": "hp", "op": ">", "value": 50},
+    ]}, [
+        {"op": "lose_hp", "times": 2, "part_total": 10},
+        {"op": "lose_hp_direct", "amount": 3},
+        {"op": "add_status", "kind": "本单记号", "remains": 1},
+        {"op": "lose_hp_direct", "target": "all_except_selected", "amount": 2},
+    ])
+    install(game, actor, {
+        "key": "trial_after_relic", "name": "试验·后续选中效果", "text": "仅限本单有效目标。",
+        "timing": "active", "target": {"mode": "explicit", "count": 0}, "ops": [],
+        "listen": [{"on": "sheet.after", "if": {"actor_is_owner": True}, "do": [
+            {"action": "add_effect", "kind": "damage", "amount": 4},
+            {"action": "run_ops", "ops": [{"op": "add_status", "kind": "后续记号", "remains": 1}]},
+        ]}],
+    })
+    sheet = game.use_relic(actor, relic, target=near)
+    assert sheet.valid and sheet.targets == [near] and sheet.effective_targets == []
+    assert near.hp == 50 and not near.active_statuses("本单记号") and not near.active_statuses("后续记号")
+    assert low.hp == 30  # 独立的「其它人」范围仍照常生效，不让落选者重新进入。
+    assert actor.actions == 3 and relic.remaining_uses == 2
+
+
+@pytest.mark.parametrize("failure", ["original", "replacement"])
+def test_resonance_rewrite_checks_both_the_declared_and_replacement_target_conditions(failure):
+    game, actor, _, near, *_ = battlefield()
+    raw = sample()
+    if failure == "replacement":
+        raw["target"]["conditions"] = [{"kind": "relation", "value": "enemy"}]
+    original = install(game, actor, raw)
+    raw = sample()
+    raw.update(key="trial_rewritten", name="试验·替换道纹", ops=[{"op": "lose_hp_direct", "amount": 11}])
+    if failure == "original":
+        raw["target"]["conditions"] = [{"kind": "relation", "value": "enemy"}]
+    modified = game.registry.install_ability(raw)
+    game.registry.add_edge("反转", original.name, modified.name)
+    core = game.basic.grant_relic(near, "resonance_core", **FIXTURE)
+    game.basic.gain_action(near, 1)
+    game.set_resonance_policy(lambda owner, sheet, options: ("反转", modified.name) if owner is near else None)
+    sheet = game.use_ability(actor, original.key, 1, [near])
+    assert sheet.valid and sheet.original_ability is original and sheet.ability is modified
+    assert sheet.failed_target_conditions == {near.uid} and sheet.x == 1 and near.hp == 55
+    assert (actor.hp, actor.actions, near.actions, core.remaining_uses) == (55, 3, 0, 2)
+
+
+def test_history_replay_uses_live_conditions_without_repaying_the_recorded_cost():
+    game, actor, _, near, _, ally = battlefield()
+    raw = sample()
+    raw["target"]["count"] = 1
+    original = install(game, near, raw)
+    game.basic.gain_action(near, 1)
+    assert game.use_ability(near, original.key, 1, [ally]).valid
+    assert (near.hp, ally.hp) == (50, 17)
+    replay = game.registry.spec_for_name("重演")
+    game.basic.grant_ability(actor, replay.key, "acquired", **FIXTURE)
+    game.basic.change_hp(actor, -12, **FIXTURE)
+    sheet = game.use_ability(actor, replay.key, 1, [near], params={"choices": {"invocations": {"history": original.key}}})
+    child = game.sheets[-1]
+    assert sheet.valid and child.kind == "replay" and child.failed_target_conditions == {near.uid}
+    assert not child.costs and not child.effects
+    assert (actor.hp, actor.mana, actor.actions, near.hp) == (48, 0, 3, 50)
+
+
+def test_dynamic_zero_count_with_conditions_is_not_a_use_without_a_target():
+    game, actor, *_ = battlefield()
+    raw = sample()
+    raw["target"].update(count="X - 1", conditions=[{"kind": "number", "field": "hp", "op": "<", "value": 0}])
+    spec = install(game, actor, raw)
+    assert not game.has_valid_action(actor)
+    sheet = game.use_ability(actor, spec.key, 1, [])
+    assert not sheet.valid and not sheet.costs and actor.hp == 60 and actor.actions == 4

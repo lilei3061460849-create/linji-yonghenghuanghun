@@ -741,6 +741,8 @@ class Game:
             for x in range(1, upper + 1):
                 candidates = (self.corpses.available(spec.target.corpse_source) if spec.target.domain == "corpse"
                               else self.legal_targets(actor, spec, x))
+                if not candidates and spec.target.conditions:
+                    continue
                 if self._affordable(actor, spec, x) and len(candidates) >= spec.target.count_for(x):
                     return True
         return False
@@ -1869,10 +1871,11 @@ class Game:
     # ---- 执行 ----------------------------------------------------------
     def spawn_effect(self, sheet: Sheet, *, kind: str, target: Character, amount: int,
                      source: str, source_uid: str | None = None,
-                     payload: dict[str, Any] | None = None) -> Effect:
+                     payload: dict[str, Any] | None = None, uses_selected_target: bool = False) -> Effect:
         effect = Effect(
             eid=self.next_effect_id(), kind=kind, target=target, amount=amount,
             source=source, source_uid=source_uid, payload=dict(payload or {}),
+            uses_selected_target=uses_selected_target,
         )
         sheet.effects.append(effect)
         return effect
@@ -1907,8 +1910,6 @@ class Game:
         conditions = sheet.target_conditions
         if sheet.ability is not None:
             conditions += sheet.ability.target.conditions
-        if sheet.original_ability is not None:
-            conditions += sheet.original_ability.target.conditions
         if conditions and not conditions_match(self, sheet.actor, target, conditions):
             sheet.failed_target_conditions.add(target.uid)
             self.emit(f"  结算单#{sheet.sid}：{target.name} 不再满足目标条件，该目标无效（不退代价）")
@@ -1920,10 +1921,12 @@ class Game:
             ops = sheet.ability.ops if sheet.ability is not None else ()
         targets = sheet.targets
         if sheet.actor is not None and targets:
-            targets = [t for t in targets if self._target_conditions_hold(sheet, t)]
             if sheet.kind in {"ability", "relic"} and not any("part_total" in op for op in ops):
                 targets = [t for t in targets if self.special.effect_target_available(t)
+                           and self._target_conditions_hold(sheet, t)
                            and self._commit_selection(sheet, sheet.actor, t)]
+            else:
+                targets = [t for t in targets if self._target_conditions_hold(sheet, t)]
             if not targets:
                 return
         ctx: dict[str, Any] = {
@@ -1964,10 +1967,10 @@ class Game:
         if not ops:
             return False
         owner = listener.owner
-        child = Sheet(self.next_sheet_id(), owner, None, parent.x, list(parent.effective_targets),
+        child = Sheet(self.next_sheet_id(), owner, None, parent.x, list(parent.targets),
                       kind="event", event=ctx.get("event"), label=listener.source, subject=owner,
                       params={key: value for key, value in parent.params.items() if key != "fixed_hits"},
-                      triggered=parent.triggered)
+                      triggered=parent.triggered, failed_target_conditions=set(parent.failed_target_conditions))
         self.sheets.append(child)
         before = self.ledger.checkpoint()
         self._run_ops_on_sheet(child, ops, {**ctx, "listener": listener, "owner": owner, "who": owner.name,
@@ -1985,13 +1988,15 @@ class Game:
         if source_uid is None and sheet.actor is not None:
             source_uid = sheet.actor.uid
         source = ctx.get("source") or (sheet.ability.key if sheet.ability is not None else (sheet.label or sheet.event))
+        uses_selected_target = op.get("target", "selected") == "selected"
         for target in targets:
             if op["op"] == "shift_hp_to":
                 goal = max(op.get("minimum", 0), self.resolve_amount(op["to"], sheet, ctx, target=target))
                 difference = goal - target.hp
                 if difference:
                     self.spawn_effect(sheet, kind="heal" if difference > 0 else "loss", target=target,
-                                      amount=abs(difference), source=source, source_uid=source_uid)
+                                      amount=abs(difference), source=source, source_uid=source_uid,
+                                      uses_selected_target=uses_selected_target)
                 continue
             if "fixed_total" in op or "part_total" in op:
                 if "part_total" in op:
@@ -2007,7 +2012,8 @@ class Game:
                 for part in hits:
                     self.spawn_effect(sheet, kind=kind, target=target, amount=part * factor, source=source,
                                       source_uid=source_uid, payload={**op.get("effect_payload", {}),
-                                            "select_hit": "part_total" in op and sheet.kind != "replay"})
+                                            "select_hit": "part_total" in op and sheet.kind != "replay"},
+                                      uses_selected_target=uses_selected_target)
                 continue
             if "random_total" in op:
                 cap = max(0, self.resolve_amount(op["random_total"], sheet, ctx, target=target))
@@ -2020,7 +2026,7 @@ class Game:
                     self.spawn_effect(
                         sheet, kind=kind, target=target, amount=part * factor,
                         source=source, source_uid=source_uid,
-                        payload=dict(op.get("effect_payload", {})),
+                        payload=dict(op.get("effect_payload", {})), uses_selected_target=uses_selected_target,
                     )
                 continue
             amount = self.resolve_amount(op.get("amount"), sheet, ctx, target=target) * factor
@@ -2031,7 +2037,7 @@ class Game:
             for _ in range(times):
                 self.spawn_effect(
                     sheet, kind=kind, target=target, amount=amount,
-                    source=source, source_uid=source_uid, payload=payload,
+                    source=source, source_uid=source_uid, payload=payload, uses_selected_target=uses_selected_target,
                 )
 
     def _choose_hit_parts(self, sheet: Sheet, op: dict[str, Any], raw: Any) -> tuple[int, ...]:
@@ -2115,7 +2121,8 @@ class Game:
         while index < len(sheet.effects):
             effect = sheet.effects[index]
             index += 1
-            if effect.done or not self.special.effect_target_available(effect.target):
+            if (effect.done or not self.special.effect_target_available(effect.target)
+                    or (effect.uses_selected_target and effect.target.uid in sheet.failed_target_conditions)):
                 effect.done = True
                 continue
             if effect.payload.pop("select_hit", False):

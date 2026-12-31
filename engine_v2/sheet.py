@@ -30,6 +30,7 @@ class Effect:
     source: str                     # 造成它的道纹／状态／事件（显示用）
     source_uid: str | None = None   # 是谁造成的（触发产生的效果＝触发者）
     payload: dict[str, Any] = field(default_factory=dict)
+    uses_selected_target: bool = False
     done: bool = False
     actual_damage: int = 0      # 格挡、修正与封顶后的待扣伤害（可以大于剩余生命）。
     actual_life_loss: int = 0   # 生命格子的实扣量，不减后续的回复。
@@ -105,14 +106,22 @@ class Sheet:
     valid: bool = True
     automatic: bool = False
     corpse_targets: tuple[Corpse, ...] = ()
-    target_conditions: tuple[TargetCondition, ...] = ()  # 遗物用法／法术本步骤的附加限制
+    target_conditions: tuple[TargetCondition, ...] = ()  # 遗物／法术附加条件，及改写前的原始限制
     failed_target_conditions: set[str] = field(default_factory=set)
+
+    def targets_for_scope(self, scope: str, targets: list[Character] | None = None) -> list[Character]:
+        targets = self.targets if targets is None else targets
+        failed = self.failed_target_conditions
+        if failed and scope == "selected":
+            return [target for target in targets if target.uid not in failed]
+        if failed and scope == "all_except_selected" and targets is not self.targets:
+            # 落选者不能重新作为「未选择的人」吃到本单效果。
+            return [*targets, *(target for target in self.targets if target.uid in failed and target not in targets)]
+        return targets
 
     @property
     def effective_targets(self) -> list[Character]:
-        if not self.failed_target_conditions:
-            return self.targets
-        return [t for t in self.targets if t.uid not in self.failed_target_conditions]
+        return self.targets_for_scope("selected")
 
     def allows_hit_batch(self, target: Character, op: dict[str, Any]) -> bool:
         flag = op.get("opening_target_flag")

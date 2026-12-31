@@ -359,7 +359,7 @@ class EventBus:
         effect: Effect | None = ctx.get("effect")
         game = self.game
         if ref in OP_TARGETS:
-            return recipients(game, ref, listener.owner, ctx.get("targets", sheet.effective_targets))
+            return recipients(game, ref, listener.owner, sheet.targets_for_scope(ref, ctx.get("targets")))
         one = {
             "sheet_actor": sheet.actor,
             "listener_owner": listener.owner,
@@ -625,8 +625,8 @@ class EventBus:
                 )
                 game.spawn_effect(
                     sheet, kind=action.get("kind", "damage"), target=target, amount=amount,
-                    source=listener.source, source_uid=listener.owner.uid,
-                    payload=dict(inherited),
+                    source=listener.source, source_uid=listener.owner.uid, payload=dict(inherited),
+                    uses_selected_target=action.get("target", "selected") == "selected",
                 )
             if applied:
                 sheet.triggered.add(listener.lid)
@@ -642,6 +642,9 @@ class EventBus:
             if choice is None:
                 return False
             new_spec = game.registry.spec_for_name(choice[1])
+            if sheet.original_ability is None:
+                # 保存最初通过静态校验的限制，不改变连续残韵的留痕与换卡规则。
+                sheet.target_conditions += sheet.ability.target.conditions
             sheet.original_ability = sheet.ability
             sheet.ability = new_spec
             game.emit(
