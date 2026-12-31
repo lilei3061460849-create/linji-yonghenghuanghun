@@ -3,8 +3,9 @@ import json
 
 import pytest
 
-from engine.world import WorldState
+from engine.world import WorldActorState, WorldState
 from engine_v2.game import Game
+from engine_v2.model import Character
 from sim.run_v2_encounter_replay import make_scene, run
 
 SOURCE = {"who": "对照", "what": "设置初始战场"}
@@ -46,6 +47,8 @@ def test_only_this_encounters_completed_battle_can_project_and_cannot_rewind_aft
         game.map_actions.wait(world, player.uid)
     with pytest.raises(ValueError, match="结清当前地图遭遇"):
         game.rewind_to_round_start()
+    with pytest.raises(ValueError, match="结清当前地图遭遇"):
+        game.ledger.rewind((0, 0))
     with pytest.raises(ValueError, match="对应的战斗"):
         game.map_actions.commit_encounter(Game([player, rival], game.registry))
     with pytest.raises(ValueError, match="到战终"):
@@ -64,12 +67,21 @@ def test_only_this_encounters_completed_battle_can_project_and_cannot_rewind_aft
             battle.begin_round()
     battle.begin_round()
     assert not rival.alive and world.actors[rival.uid].alive
+    before = world.to_dict()
+    for action in (lambda: battle.map_actions.sync(world), lambda: battle.map_actions.wait(world, player.uid)):
+        with pytest.raises(ValueError, match="遭遇战斗不能直接改动地图"):
+            action()
+    assert world.to_dict() == before
     assert game.map_actions.commit_encounter(battle) == "resolved"
     assert not world.actors[rival.uid].alive and not world.encounters[enc_id].active
+    before = world.to_dict()
     with pytest.raises(ValueError, match="战果已提交"):
         battle.rewind_to_round_start()
+    with pytest.raises(ValueError, match="战果已提交"):
+        battle.ledger.rewind((0, 0))
     with pytest.raises(ValueError, match="对应的战斗"):
         game.map_actions.commit_encounter(battle)
+    assert world.to_dict() == before and not rival.alive
     assert game.map_actions.wait(world, player.uid) == 3
 
 
@@ -86,7 +98,59 @@ def test_missing_world_participant_and_alive_departure_do_not_mutate_the_map():
     battle.leave_battle(rival, reason="测试活着离场")
     assert battle.battle_over and rival.alive and not rival.present
     before = world.to_dict()
-    with pytest.raises(ValueError, match="只提交普通命零战果"):
+    with pytest.raises(ValueError, match="只提交死亡战果"):
+        game.map_actions.commit_encounter(battle)
+    assert world.to_dict() == before and world.actors[rival.uid].alive and world.encounters[enc_id].active
+
+
+def test_two_encounters_reuse_the_survivor_but_do_not_share_battle_rosters():
+    game, world, player, rival = make_scene(1)
+    game.basic.set_cell(rival, "hp", 6, **SOURCE)
+    second = Character("second", "第二位拦路者", race_key="race_npc", faction_key="B", blood_limit=9,
+                       hp=9, mana_limit=1, mana=1, reincarnator=True)
+    game.basic.add_character(second, **SOURCE)
+    world.add_actor(WorldActorState(second.uid, second.name, "reincarnator", 6, 2, faction="enemy", mode="manual"))
+    first_id = engage(game, world, player)
+
+    def settle(enc_id, foe, previous=None):
+        battle = game.map_actions.start_encounter(world, enc_id, seed=1)
+        assert set(battle.characters) == {player, foe} and player.actions == 0
+        if previous is not None:
+            with pytest.raises(ValueError, match="对应的战斗"):
+                game.map_actions.commit_encounter(previous)
+            with pytest.raises(ValueError, match="战果已提交"):
+                previous.rewind_to_round_start()
+        battle.begin_round()
+        battle.open_turn(player)
+        assert battle.use_ability(player, "random_volley", 3, [foe], params={"hit_damages": [2, 3, 4]}).valid
+        battle.close_turn(player)
+        battle.end_round()
+        assert foe.is_zeroed and foe.alive and world.actors[foe.uid].alive
+        battle.begin_round()
+        assert game.map_actions.commit_encounter(battle) == "resolved"
+        return battle
+
+    first_battle = settle(first_id, rival)
+    carried = (player.hp, player.points)
+    second_id, = game.map_actions.move(world, player.uid, (5, 2))["new_encounters"]
+    assert second_id != first_id and world.clock.turn == 3 and carried[1] > 25
+    assert second.hp == 9 and world.actors[second.uid].alive
+    assert (player.hp, player.points) == carried
+    settle(second_id, second, previous=first_battle)
+    assert all(not e.active for e in world.encounters.values())
+    assert not world.actors[second.uid].alive and player.hp == carried[0] and player.points > carried[1]
+    assert game.map_actions.move(world, player.uid, (6, 2))["world_turn"] == 4
+
+
+def test_world_changed_outside_the_bridge_rejects_an_outdated_battle_result():
+    game, world, player, rival = make_scene(1)
+    enc_id = engage(game, world, player)
+    battle = game.map_actions.start_encounter(world, enc_id, seed=1)
+    battle.die(rival, killer_uid=player.uid)
+    assert battle.battle_over and not rival.alive
+    world.clock.advance()  # 调用方绕开地图入口推进了世界。
+    before = world.to_dict()
+    with pytest.raises(ValueError, match="地图遭遇已变化"):
         game.map_actions.commit_encounter(battle)
     assert world.to_dict() == before and world.actors[rival.uid].alive and world.encounters[enc_id].active
 

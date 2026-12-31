@@ -79,7 +79,9 @@ class Game:
         self.world_rng = random.Random(f"{self.seed}:world")
         # 本轮回共享，不按掷骰人拆分。带死者之书的角色换场时带走未用次数。
         self.reroll_credits = book_owner.cells["reroll_credits"] if book_owner is not None else Cell("reroll_credits", 0)
-        self.ledger = Ledger()
+        self._committed_to_world = False
+        self.map_actions = MapActions(self)
+        self.ledger = Ledger(check_writable=self.require_changes_allowed)
         self.basic = BasicActions(self)
         self.declarations = DeclarationFlow(self)
         self.relics = RelicRules(self)
@@ -87,7 +89,6 @@ class Game:
         self.transfers = AbilityTransfers(self)
         self.calls = AbilityCalls(self)
         self.discoveries = DiscoveryRules(self)
-        self.map_actions = MapActions(self)
         self.mobility = FieldMobility(self)
         self.cycles = CharacterCycles(self)
         self.controls = SelectionControl(self)
@@ -126,7 +127,6 @@ class Game:
         self.battle_over: bool = False
         self._battle_started = False
         self.battle_result: str | None = None
-        self._committed_to_world = False
         # 回始那一刻的快照：倒回要按它把队列与几处内存标记一起退回去
         self._round_open = False
         self._zeroed_snapshot: set[str] = set()

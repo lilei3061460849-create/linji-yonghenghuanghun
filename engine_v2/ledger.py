@@ -46,8 +46,11 @@ class Ledger:
     changes: list[Change] = field(default_factory=list)
     draws: list[Draw] = field(default_factory=list)
     _seq: int = 0
+    check_writable: Callable[[], None] | None = field(default=None, repr=False, compare=False, kw_only=True)
 
     def next_seq(self) -> int:
+        if self.check_writable is not None:
+            self.check_writable()
         self._seq += 1
         return self._seq
 
@@ -92,6 +95,8 @@ class Ledger:
 
     def rewind(self, checkpoint: tuple[int, int]) -> dict[str, Any]:
         """照账本还原到检查点。不可倒回的条目保留，随机记录作废。"""
+        if self.check_writable is not None:
+            self.check_writable()
         change_count, draw_count = checkpoint
         undone: list[Change] = []
         kept: list[Change] = []

@@ -25,10 +25,16 @@ class MapActions:
     def __init__(self, game: Game) -> None:
         self.game = game
         self._encounter_battle: EncounterBattle | None = None
+        self._is_encounter_battle = False
 
     @property
     def encounter_active(self) -> bool:
         return self._encounter_battle is not None
+
+    def _require_map_context(self) -> None:
+        self.game.require_changes_allowed()
+        if self._is_encounter_battle:
+            raise ValueError("遭遇战斗不能直接改动地图，请通过地图上下文提交战果")
 
     def terrain_permissions(self, holder: Character) -> frozenset[str]:
         return frozenset(terrain for relic in holder.relics if self.game.relic_passive(holder, relic)
@@ -36,7 +42,7 @@ class MapActions:
 
     def sync(self, world: WorldState) -> None:
         """The map's permissions are a projection, never a second source of identity."""
-        self.game.require_changes_allowed()  # 不提前公开仍可倒回的战场生死。
+        self._require_map_context()  # 不提前公开仍可倒回的战场生死。
         for holder in self.game.characters:
             unit = world.actors.get(holder.uid)
             if unit is None or unit.is_illusion:
@@ -60,13 +66,13 @@ class MapActions:
         """Use the world encounter's real members as a fresh v2 battle roster."""
         from engine_v2.game import Game
 
+        self._require_map_context()
         game = self.game
-        game.require_changes_allowed()
         game.discoveries.require_clear()
         game.declarations.require_clear()
         owner = game.book_owner
         encounter = world.encounters.get(encounter_id)
-        if (game.battle_in_progress or game.special.pending_redemption is not None or world.crown_exited
+        if (game.battle_in_progress or game.declarations.depth or game.special.pending_redemption is not None or world.crown_exited
                 or owner is None or encounter is None or not encounter.active or owner.uid not in encounter.participants):
             raise ValueError("没有可启动的死者之书持有者遭遇")
         ids = set(encounter.participants)
@@ -85,6 +91,7 @@ class MapActions:
             raise ValueError("目前只衔接两个在场阵营的地图遭遇")
 
         battle = Game(roster, game.registry, seed=seed, book_owner=owner, region=game.region)
+        battle.map_actions._is_encounter_battle = True
         for char in roster:
             for key, value in {"present": True, "actions": 0, "used_abilities": {}, "no_net_change_rounds": 0,
                                "withdrawal_layers": 0, "blocked_cycle_round": 0}.items():
@@ -102,7 +109,7 @@ class MapActions:
             raise ValueError("只能提交当前地图遭遇对应的战斗")
         if (not battle.battle_over or not battle.battle_result or battle.declarations.depth
                 or battle.declarations.pending or battle.special.pending_redemption is not None):
-            raise ValueError("须到战终且无未决项后才能提交战果")
+            raise ValueError("须到战终且无待判声明或救赎后才能提交战果")
         world, encounter = link.world, link.encounter
         ids = [char.uid for char in link.participants]
         if (world.encounters.get(encounter.encounter_id) is not encounter or not encounter.active
@@ -114,7 +121,7 @@ class MapActions:
         if (not fallen or battle.battle_result == "脱战"
                 or any(char.alive and not char.present for char in link.participants)
                 or any(char.alive and char.present and char not in link.participants for char in battle.characters)):
-            raise ValueError("目前只提交普通命零战果，未衔接撤离、雕塑或战中招募等地图去留")
+            raise ValueError("目前只提交死亡战果，未衔接撤离、雕塑或战中招募等地图去留")
 
         for char in fallen:
             unit = world.actors[char.uid]
@@ -139,7 +146,8 @@ class MapActions:
         card = holder.ability(spec.key)
         if action is None:
             sheet.forbid("没有地图发动规格")
-        elif (game.battle_in_progress or game.special.pending_redemption is not None or world.crown_exited
+        elif (self._is_encounter_battle or game.battle_in_progress
+              or game.special.pending_redemption is not None or world.crown_exited
               or any(e.active and holder.uid in e.participants for e in world.encounters.values())):
             sheet.forbid("当前不在可行动的开放地图阶段")
         elif (holder is not game.book_owner or not holder.alive or unit is None or not unit.alive
