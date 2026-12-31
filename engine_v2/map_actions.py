@@ -103,7 +103,7 @@ class MapActions:
         return battle
 
     def commit_encounter(self, battle: Game) -> str:
-        """Publish a completed lethal battle once. Do not treat an alive departure as a death."""
+        """Publish lethal outcomes or a qualified player-side withdrawal once."""
         link = self._encounter_battle
         if link is None or link.battle is not battle:
             raise ValueError("只能提交当前地图遭遇对应的战斗")
@@ -117,19 +117,33 @@ class MapActions:
                 or world.crown_holder_id in ids
                 or any(uid not in world.actors or not world.actors[uid].alive or world.actors[uid].is_illusion for uid in ids)):
             raise ValueError("地图遭遇已变化，不能提交过期战果")
+        if (any(char.alive and not char.present for char in link.participants)
+                or any(char.alive and char not in link.participants and (char.present or char.creation_controller is None)
+                       for char in battle.characters)):
+            raise ValueError("尚未衔接单体离场、雕塑或战中招募的地图去留")
         fallen = [char for char in link.participants if not char.alive]
-        if (not fallen or battle.battle_result == "脱战"
-                or any(char.alive and not char.present for char in link.participants)
-                or any(char.alive and char.present and char not in link.participants for char in battle.characters)):
-            raise ValueError("目前只提交死亡战果，未衔接撤离、雕塑或战中招募等地图去留")
+        owner = battle.book_owner
+        withdrawer = None
+        if battle.battle_result == "脱战":
+            withdrawer = battle.by_uid(battle.mobility.completed_withdrawal_uid)
+            if (owner is None or not owner.alive or withdrawer is None or not withdrawer.alive
+                    or withdrawer not in link.participants):
+                raise ValueError("只能提交玩家侧实际达标的脱战")
+            outcome = "withdrawn"
+        elif fallen:
+            outcome = "player_dead" if owner is not None and not owner.alive else "resolved"
+        else:
+            raise ValueError("没有可提交的死亡或脱战战果")
 
         for char in fallen:
             unit = world.actors[char.uid]
             unit.alive = False
             world.record("actor_died", char.uid, position=list(unit.position), encounter_id=encounter.encounter_id)
         world.clear_dead_owners_illusions()
-        owner = battle.book_owner
-        outcome = "player_dead" if owner is not None and not owner.alive else "resolved"
+        if withdrawer is not None:
+            # 脱战不等于地图移动或终局撤离；仍在地图的双方可再次遭遇。
+            world.record("encounter_withdrawn", withdrawer.uid, encounter_id=encounter.encounter_id,
+                         position=list(world.actors[withdrawer.uid].position))
         world.finish_encounter(encounter.encounter_id, outcome)
         battle._committed_to_world = True
         self._encounter_battle = None

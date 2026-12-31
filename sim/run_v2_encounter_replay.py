@@ -1,4 +1,4 @@
-"""Deterministic map → v2 battle → map replay (one encounter, not a crown playthrough)."""
+"""Replay a v2 map encounter ending in death or withdrawal, not a crown playthrough."""
 from __future__ import annotations
 
 import argparse
@@ -26,6 +26,15 @@ def make_scene(seed: int) -> tuple[Game, WorldState, Character, Character]:
     return game, world, player, rival
 
 
+def make_withdrawal_scene(seed: int) -> tuple[Game, WorldState, Character, Character]:
+    game, world, player, rival = make_scene(seed)
+    source = {"who": "回放", "what": "配置传送门槛及未完成战斗的冷却"}
+    game.basic.grant_ability(player, "withdrawal_progress", "innate", **source)
+    game.basic.set_panel(rival, "mana_limit", 12, **source)
+    game.basic.set_cell(player, "cooldowns", {"random_volley": 2}, **source)
+    return game, world, player, rival
+
+
 def _receipt(sheet: Sheet) -> dict[str, Any]:
     if not sheet.valid or sheet.actor is None or sheet.ability is None:
         raise RuntimeError(f"回放行动未结算：{sheet.title()} · {sheet.forbid_reason}")
@@ -35,13 +44,17 @@ def _receipt(sheet: Sheet) -> dict[str, Any]:
                      for e in sheet.effects]}
 
 
+def _engage(game: Game, world: WorldState, player: Character, seed: int) -> tuple[list[dict[str, Any]], Game]:
+    moves = [game.map_actions.move(world, player.uid, cell) for cell in ((3, 2), (4, 2))]
+    encounter_id, = moves[-1]["new_encounters"]
+    return moves, game.map_actions.start_encounter(world, encounter_id, seed=seed)
+
+
 def run(seed: int = 1) -> dict[str, Any]:
     map_game, world, player, rival = make_scene(seed)
     map_result = _receipt(map_game.use_map_ability(world, player, "convert_neighbor_terrain", 1,
                                                    params={"terrain_cells": [[2, 3]]}))
-    moves = [map_game.map_actions.move(world, player.uid, cell) for cell in ((3, 2), (4, 2))]
-    encounter_id, = moves[-1]["new_encounters"]
-    battle = map_game.map_actions.start_encounter(world, encounter_id, seed=seed)
+    moves, battle = _engage(map_game, world, player, seed)
     started = {"world_turn": world.clock.turn, "player_mana": player.mana, "depletion": player.depletion}
     actions = []
     for first_round in (True, False):
@@ -71,11 +84,43 @@ def run(seed: int = 1) -> dict[str, Any]:
             "battle_commit": committed, "battle_log": battle.log, "world": world.to_dict()}
 
 
+def run_withdrawal(seed: int = 1) -> dict[str, Any]:
+    map_game, world, player, rival = make_withdrawal_scene(seed)
+    moves, battle = _engage(map_game, world, player, seed)
+    actions = []
+    for last_round in (False, True):
+        battle.begin_round()
+        for actor in list(battle.order):
+            battle.open_turn(actor)
+            if actor is not player:
+                battle.skip_turn(actor)
+                continue
+            receipt = _receipt(battle.use_ability(player, "withdrawal_progress", 2, [player]))
+            receipt["remaining_progress"] = player.get("withdrawal_layers")
+            actions.append(receipt)
+            if battle.battle_over:
+                break
+            battle.close_turn(player)
+        if battle.battle_over != last_round:
+            raise RuntimeError("预期两次传送依次累积进度并脱战")
+        if not last_round:
+            battle.end_round()
+    outcome = map_game.map_actions.commit_encounter(battle)
+    committed = {"world_turn": world.clock.turn, "outcome": outcome, "battle_round": battle.round_no,
+                 "result": battle.battle_result, "player_mana": player.mana, "player_points": player.points,
+                 "player_cooldowns": dict(player.cooldowns), "rival_alive": world.actors[rival.uid].alive}
+    moves.append(map_game.map_actions.move(world, player.uid, (3, 2)))
+    return {"engine": "engine_v2", "scope": "map_encounter", "seed": seed, "moves": moves, "battle_actions": actions,
+            "battle_commit": committed, "battle_log": battle.log, "world": world.to_dict()}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--scenario", choices=("death", "withdrawal"), default="death")
     args = parser.parse_args()
-    print(json.dumps(run(args.seed), ensure_ascii=False, indent=2))
+    replay = run_withdrawal if args.scenario == "withdrawal" else run
+    print(json.dumps(replay(args.seed), ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

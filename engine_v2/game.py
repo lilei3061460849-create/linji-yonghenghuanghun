@@ -2507,6 +2507,7 @@ class Game:
         self._killer_of = dict(self._killer_of_snapshot)
         self.battle_over = False
         self.battle_result = None
+        self.mobility.completed_withdrawal_uid = None
         self.turn_owner = None
         self._turn_visits.clear()
         if self._round_open:

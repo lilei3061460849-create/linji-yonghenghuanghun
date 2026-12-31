@@ -11,6 +11,7 @@ if TYPE_CHECKING:
 class FieldMobility:
     def __init__(self, game: Game) -> None:
         self.game = game
+        self.completed_withdrawal_uid: str | None = None
 
     def withdrawal_block(self) -> str | None:
         for char in self.game.characters:
@@ -57,6 +58,7 @@ class FieldMobility:
         game.basic.set_cell(char, "withdrawal_layers", 0, who=who, what="达成脱离，清除已用进度")
         if game.book_owner is not None and not game.is_enemy(char, game.book_owner):
             game.end_by_withdrawal()
+            self.completed_withdrawal_uid = char.uid  # 只有实际达标的玩家侧脱战可提交地图。
         else:
             game.leave_battle(char, reason="达成脱离")
 
