@@ -327,7 +327,7 @@ class EventBus:
         return [one]
 
     # ---- 动手 ----------------------------------------------------------
-    def _pay(self, listener: Listener, sheet: Sheet) -> bool:
+    def _pay(self, listener: Listener, sheet: Sheet, ctx: dict[str, Any]) -> bool:
         """插手的代价也变成单上的代价项：一样能被均摊、一样进账本。"""
         game = self.game
         start = len(sheet.costs)
@@ -336,7 +336,9 @@ class EventBus:
                 sheet,
                 payer=listener.owner,
                 resource=cost["resource"],
-                amount=int(cost.get("amount", 1)),
+                amount=game.resolve_amount(cost.get("amount", 1), sheet,
+                                           {**ctx, "status": listener.status or ctx.get("status")},
+                                           target=listener.owner),
                 trait=cost.get("trait"),
                 relic=listener.relic if cost["resource"] == "relic" and not cost.get("trait") else None,
                 passive=listener.relic is not None,
@@ -350,7 +352,7 @@ class EventBus:
         ctx: dict[str, Any],
         choice: tuple[str, str] | None,
     ) -> bool:
-        if not self._pay(listener, sheet):
+        if not self._pay(listener, sheet, ctx):
             return False
         sheet.interferences.append(
             {
@@ -525,15 +527,16 @@ class EventBus:
                 return False
             amount_ctx = {**ctx, "status": listener.status or ctx.get("status"),
                           "listener": listener, "owner": listener.owner}
-            amount = game.resolve_amount(action.get("amount"), sheet, amount_ctx)
-            if amount <= 0:
-                return False
             inherited = dict(effect.payload) if effect is not None else {}
             inherited["done_listeners"] = tuple(
                 inherited.get("done_listeners", ())
             ) + (self._marker(listener),)
-            sheet.triggered.add(listener.lid)
+            applied = False
             for target in targets:
+                amount = game.resolve_amount(action.get("amount"), sheet, amount_ctx, target=target)
+                if amount <= 0:
+                    continue
+                applied = True
                 game.emit(
                     f"  插手（{listener.source}）：{listener.owner.name} 追加一段 "
                     f"{action.get('kind', 'damage')} {amount} → {target.name}"
@@ -544,7 +547,9 @@ class EventBus:
                     source=listener.source, source_uid=listener.owner.uid,
                     payload=dict(inherited),
                 )
-            return True
+            if applied:
+                sheet.triggered.add(listener.lid)
+            return applied
 
         if kind == "forbid":
             reason = action.get("reason", "被拦截")

@@ -7,7 +7,6 @@
 """
 from __future__ import annotations
 
-import ast
 import json
 import tomllib
 from dataclasses import dataclass, field
@@ -15,8 +14,8 @@ from pathlib import Path
 from typing import Any
 
 from engine_v2 import docs
-from engine_v2.arithmetic import ceil_div
-from engine_v2.numeric import FOLLOW_FIELDS, FOLLOW_SOURCES
+from engine_v2.expressions import SpecError, eval_expr, expression_names, validate_expr
+from engine_v2.numeric import CHARACTER_VALUES, FOLLOW_FIELDS, FOLLOW_SOURCES
 from engine_v2.targeting import EVENT_TARGETS, OP_TARGETS
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -132,42 +131,14 @@ DURATIONS = frozenset({"inf", "X"})
 DEFAULT_RESONANCE_TYPES: tuple[str, ...] = ()
 
 
-class SpecError(RuntimeError):
-    """数据写错了，或者文档里没有对应原文。"""
-
-
-def eval_expr(expr: str | int, x: int, extra: dict[str, int] | None = None) -> int:
-    """数值表达式使用整数；`/` 与旧式 `//` 都按总则向上取整。"""
-    if isinstance(expr, int):
-        return expr
-    tree = ast.parse(str(expr), mode="eval")
-
-    def walk(node: ast.AST) -> int:
-        if isinstance(node, ast.Expression):
-            return walk(node.body)
-        if isinstance(node, ast.Constant) and isinstance(node.value, int):
-            return int(node.value)
-        if isinstance(node, ast.Name) and node.id == "X":
-            return x
-        if isinstance(node, ast.Name) and extra and node.id in extra:
-            return int(extra[node.id])
-        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
-            return -walk(node.operand)
-        if isinstance(node, ast.BinOp):
-            left, right = walk(node.left), walk(node.right)
-            if isinstance(node.op, ast.Add):
-                return left + right
-            if isinstance(node.op, ast.Sub):
-                return left - right
-            if isinstance(node.op, ast.Mult):
-                return left * right
-            if isinstance(node.op, (ast.Div, ast.FloorDiv)):
-                return ceil_div(left, right) if right else 0
-            if isinstance(node.op, ast.Mod):
-                return left % right if right else 0
-        raise SpecError(f"表达式里出现不允许的写法：{expr}")
-
-    return walk(tree)
+# Only slots the runtime actually evaluates as numbers. Counts for pools/thresholds are literal.
+_OP_AMOUNTS = {
+    "lose_hp": ("amount", "fixed_total", "random_total", "times"), "gain_hp": ("amount",),
+    "add_panel": ("amount",), "surge_panel": ("amount",), "add_mutation": ("amount",),
+    "add_resource": ("amount",), "extend_status": ("amount",), "set_role_count": ("amount",),
+    "random_cost": ("amount",), "disable_abilities": ("count",), "move_status": ("count",),
+    "record_corpses": ("count",), "admit_creations": ("count", "budget", "blood_limit", "mana_limit"),
+}
 
 
 @dataclass(frozen=True)
@@ -197,11 +168,7 @@ class TargetSpec:
         return eval_expr(self.count, x)
 
     def exactly_one(self) -> bool:
-        try:
-            tree = ast.parse(self.count, mode="eval")
-        except SyntaxError as exc:
-            raise SpecError(f"目标数表达式有误：{self.count}") from exc
-        return not any(isinstance(node, ast.Name) for node in ast.walk(tree)) and self.count_for(1) == 1
+        return not expression_names(self.count) and self.count_for(1) == 1
 
 
 @dataclass(frozen=True)
@@ -327,6 +294,33 @@ class Registry:
         self._extra_types = list(payload.get("resonance_types", ()))
         self.group_labels = dict(payload.get("group_labels", {}))
 
+    @staticmethod
+    def _validate_expr(expr: Any, where: str, names: frozenset[str] = frozenset(), *, allow_x: bool = True) -> None:
+        try:
+            validate_expr(expr, names, allow_x=allow_x)
+        except SpecError as exc:
+            raise SpecError(f"{where}：{exc}") from exc
+
+    def _validate_amount(self, spec: Any, where: str, names: frozenset[str]) -> None:
+        if not isinstance(spec, dict):
+            self._validate_expr(spec, where, names)
+        elif "event" in spec:
+            event, field = spec["event"], spec.get("field")
+            if (spec.keys() != {"event", "field"} or not isinstance(event, str) or not isinstance(field, str)
+                    or type(self.special_events.get(event, {}).get(field)) is not int):
+                raise SpecError(f"{where} 的事件数值引用无效：{spec}")
+        elif "ref" in spec:
+            ref = spec["ref"]
+            if (not spec.keys() <= {"ref", "expr"} or not isinstance(ref, str) or not (
+                    ref == "effect.amount" or (ref.startswith("status.values.")
+                    and ref.removeprefix("status.values.").isidentifier()))):
+                raise SpecError(f"{where} 的数值引用没有登记：{ref}")
+            self._validate_expr(spec.get("expr", "A"), where, names | {"A"})
+        elif spec.keys() == {"expr"}:
+            self._validate_expr(spec["expr"], where, names)
+        else:
+            raise SpecError(f"{where} 的数值格式不明：{spec}")
+
     def _validate_listen(self, listen: Any, where: str) -> tuple[dict[str, Any], ...]:
         out: list[dict[str, Any]] = []
         for item in list(listen or ()):
@@ -344,9 +338,12 @@ class Registry:
                 if action.get("action") not in LISTENER_ACTIONS:
                     raise SpecError(f"{where} 用了没有登记的插手动作：{action.get('action')}")
                 if action["action"] == "add_effect":
+                    self._validate_amount(action.get("amount", 0), f"{where}·追加 amount", CHARACTER_VALUES)
                     scope = action.get("target", "selected")
                     if not isinstance(scope, str) or scope not in OP_TARGETS | EVENT_TARGETS:
                         raise SpecError(f"{where} 的追加效果对象没有登记：{scope}")
+                if action["action"] == "blood_pact":
+                    self._validate_amount(action.get("multiple", 1), f"{where}·同担 multiple", CHARACTER_VALUES)
                 if action["action"] == "run_ops":
                     self._validate_ops(action.get("ops"), f"{where}·监听动作",
                                        single_selection=item["on"] in _SUBJECT_EVENTS)
@@ -358,6 +355,7 @@ class Registry:
             for cost in item.get("cost", []):
                 if cost.get("resource") not in RESOURCES:
                     raise SpecError(f"{where} 的插手代价没有登记：{cost.get('resource')}")
+                self._validate_amount(cost.get("amount", 1), f"{where}·插手代价", CHARACTER_VALUES)
             out.append(dict(item))
         return tuple(out)
 
@@ -374,7 +372,21 @@ class Registry:
                 raise SpecError(f"{where} 的 {op['op']} 需要固定 1 名角色目标")
             if op["op"] in _CONTEXT_OPS and scope != "selected":
                 raise SpecError(f"{where} 的 {op['op']} 操作单据或凭据，不接受额外对象：{scope}")
-            if op["op"] in {"follow_value", "unfollow_value"}:
+            kind = op["op"]
+            for key in _OP_AMOUNTS.get(kind, ()):
+                if key in op:
+                    # 固定分段从开单时提交；不允许依赖支付或插手后才能确定的面板。
+                    self._validate_amount(op[key], f"{where}·{kind}.{key}",
+                                          frozenset() if key == "fixed_total" else CHARACTER_VALUES)
+            if "remains" in op and op["remains"] not in (None, "inf"):
+                self._validate_amount(op["remains"], f"{where}·{kind}.remains", CHARACTER_VALUES)
+            if kind == "add_status":
+                for key, spec in op.get("values", {}).items():
+                    self._validate_amount(spec, f"{where}·状态数值 {key}", CHARACTER_VALUES)
+                threshold = op.get("payload", {}).get("threshold")
+                if threshold is not None and (type(threshold) is not int or threshold < 1):
+                    raise SpecError(f"{where} 的状态阈值需要正整数")
+            if kind in {"follow_value", "unfollow_value"}:
                 field = op.get("field")
                 if not isinstance(field, str) or field not in FOLLOW_FIELDS:
                     raise SpecError(f"{where} 的跟随目标须使用已登记数值字段：{field}")
@@ -382,12 +394,7 @@ class Registry:
                     source, expr = op.get("source"), op.get("expr", "A")
                     if not isinstance(source, str) or source not in FOLLOW_SOURCES or source == field:
                         raise SpecError(f"{where} 的跟随来源须使用另一数值字段：{source}")
-                    try:
-                        if type(expr) not in {str, int}:
-                            raise ValueError("非数值表达式")
-                        eval_expr(expr, 1, {"A": 1})
-                    except (SyntaxError, SpecError, ValueError) as exc:
-                        raise SpecError(f"{where} 的跟随表达式须使用 A（源值）、X 或整数") from exc
+                    self._validate_expr(expr, f"{where} 的跟随表达式", frozenset({"A"}))
             if op.get("op") == "random_cost":
                 pool = op.get("pool")
                 if not pool or len(set(pool)) != len(pool) or not set(pool) <= NUMERIC_FORCED_COSTS:
@@ -439,10 +446,7 @@ class Registry:
                     (event is None and SHEET_PHASES.index(on) > SHEET_PHASES.index(judge))
                     or (event is not None and judge in {"sheet.open", "sheet.before"})):
                 raise SpecError(f"{where} 的声明必须先公开，再在本单能到达的时点判定")
-            try:
-                eval_expr(count, 1)
-            except (SyntaxError, SpecError) as exc:
-                raise SpecError(f"{where} 的声明数量表达式不合法：{count}") from exc
+            Registry._validate_expr(count, f"{where}·声明数量")
             result[key] = DeclarationSpec(key, str(count), on, judge, judge_owner, tuple(sorted(confirmed.items())), reuse)
         return tuple(result.values())
 
@@ -462,13 +466,17 @@ class Registry:
                      c.get("waived_by"), c.get("waiver_requires_positive"))
             for c in raw.get("cost", [])
         )
-        for cost in costs:
+        for source, cost in zip(raw.get("cost", []), costs):
+            self._validate_expr(source.get("expr", 1), f"{name}·代价 {cost.resource}")
             if cost.resource not in RESOURCES:
                 raise SpecError(f"{name} 的代价资源没有登记：{cost.resource}")
             if cost.waived_by and (cost.resource not in {"hp", "mana"}
                                    or cost.waiver_requires_positive not in (None, "hp", "mana", "blood_limit", "mana_limit")):
                 raise SpecError(f"{name} 的遗物代价豁免须声明有效当前值与正值门槛")
         target_raw = raw["target"]
+        self._validate_expr(target_raw["count"], f"{name}·目标数")
+        if raw.get("cooldown") is not None:
+            self._validate_expr(raw["cooldown"], f"{name}·冷却")
         target = TargetSpec(
             mode=target_raw["mode"],
             count=str(target_raw["count"]),

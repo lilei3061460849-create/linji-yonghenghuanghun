@@ -8,36 +8,39 @@ from __future__ import annotations
 
 from typing import Any
 
+from engine_v2.expressions import eval_expr, expression_names
 from engine_v2.model import Character
-from engine_v2.numeric import ValueLink
-from engine_v2.registry import SINGLE_TARGET_OPS, eval_expr
+from engine_v2.numeric import CHARACTER_VALUES, ValueLink
+from engine_v2.registry import SINGLE_TARGET_OPS
 from engine_v2.relics import CONTROL_OPS
 from engine_v2.targeting import recipients
 
 
-def resolve_remains(spec: Any, x: int) -> int | None:
-    if spec is None or spec == "inf":
-        return None
-    if isinstance(spec, int):
-        return spec
-    return eval_expr(str(spec), x)
-
-
-def resolve_amount(spec: Any, game: Any, sheet: Any, ctx: dict[str, Any]) -> int:
-    """数值：可以是整数、X 表达式，或 {"expr": "@ref+..."} 这类引用。"""
-    if isinstance(spec, int):
-        return spec
-    if isinstance(spec, str):
-        return _eval_with_refs(spec, game, sheet, ctx)
+def resolve_amount(spec: Any, game: Any, sheet: Any, ctx: dict[str, Any],
+                   *, target: Character | None = None) -> int:
+    """表达式中的角色数值来自本步对象；没有对象的单据数值才读归属角色。"""
+    actor = target or ctx.get("owner") or getattr(sheet, "actor", None)
+    expr = spec
+    variables: dict[str, int] = {}
     if isinstance(spec, dict):
         if "event" in spec:
-            return int(game.registry.special_events[spec["event"]][spec["field"]])
+            return game.registry.special_events[spec["event"]][spec["field"]]
         if "ref" in spec:
-            base = _ref_value(spec["ref"], ctx)
-            extra = spec.get("expr", "A")
-            return _eval_with_refs(str(extra), game, sheet, ctx, extra_vars={"A": base})
-        return _eval_with_refs(str(spec.get("expr", "0")), game, sheet, ctx)
-    return 0
+            variables["A"] = _ref_value(spec["ref"], ctx)
+        expr = spec.get("expr", "A" if "ref" in spec else "0")
+    if expr is None:
+        return 0
+    for name in expression_names(expr) & CHARACTER_VALUES:
+        if actor is not None:
+            variables[name] = actor.get(name)
+    x = getattr(sheet, "x", 0) if sheet is not None else int(ctx.get("x", 0))
+    return eval_expr(expr, x, variables)
+
+
+def reads_live_value(spec: Any) -> bool:
+    if isinstance(spec, dict):
+        spec = spec.get("expr")
+    return spec is not None and bool(expression_names(spec) & CHARACTER_VALUES)
 
 
 def _ref_value(ref: str, ctx: dict[str, Any]) -> int:
@@ -49,21 +52,6 @@ def _ref_value(ref: str, ctx: dict[str, Any]) -> int:
         if status is not None:
             return int(status.values.get(ref.split(".", 2)[2], 0))
     return 0
-
-
-def _eval_with_refs(expr: str, game: Any, sheet: Any, ctx: dict[str, Any],
-                    extra_vars: dict[str, int] | None = None) -> int:
-    text = expr
-    variables = dict(extra_vars or {})
-    for key in ("prev_race", "prev_relic"):
-        value = ctx.get(key)
-        if value is not None:
-            variables[key] = 0
-    # 只替换已知变量，表达式其余部分仍交给受限解释器。
-    for name, value in variables.items():
-        text = text.replace(name, str(int(value)))
-    x = getattr(sheet, "x", 0) if sheet is not None else int(ctx.get("x", 0))
-    return eval_expr(text, x)
 
 
 def run_ops(game: Any, sheet: Any, ops: Any, ctx: dict[str, Any]) -> None:
@@ -89,6 +77,13 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
     x = getattr(sheet, "x", 0) if sheet is not None else int(ctx.get("x", 0))
     actor = getattr(sheet, "actor", None) if sheet is not None else None
     who = ctx.get("who") or (actor.name if actor is not None else "世界")
+    def value(key: str, target: Character, default: Any = None) -> int:
+        return resolve_amount(op.get(key, default), game, sheet, ctx, target=target)
+
+    def remains(target: Character) -> int | None:
+        spec = op.get("remains")
+        return None if spec is None or spec == "inf" else value("remains", target)
+
     if targets is None:
         targets = op_targets(game, sheet, op, ctx)
     if kind in SINGLE_TARGET_OPS and len(targets) != 1:
@@ -98,8 +93,8 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         return
 
     if kind in {"lose_hp", "gain_hp"}:
-        amount = resolve_amount(op.get("amount"), game, sheet, ctx)
         for target in targets:
+            amount = value("amount", target)
             delta = -amount if kind == "lose_hp" else amount
             before = target.hp
             # 击杀来源＝结算单发动者（lose_hp 才记；gain_hp 无来源）
@@ -137,7 +132,7 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
             sheet.forbid(str(exc))
             return
         game.transfers.transfer(sheet, source, dest, keys,
-                                remains=resolve_remains(op.get("remains"), x),
+                                remains=remains(source),
                                 on_expire=tuple(op.get("on_expire", ())))
         return
 
@@ -146,9 +141,8 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         return
 
     if kind == "record_corpses":
-        count = resolve_amount(op["count"], game, sheet, ctx)
         for target in targets:
-            game.corpses.record_template(target, count=count, who=who, what=sheet.title())
+            game.corpses.record_template(target, count=value("count", target), who=who, what=sheet.title())
         return
 
     if kind == "admit_creations":
@@ -164,9 +158,8 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         return
 
     if kind == "set_role_count":
-        amount = max(1, resolve_amount(op["amount"], game, sheet, ctx))
         for target in dict.fromkeys(targets):
-            game.basic.set_cell(target, "role_count", amount, who=who, what="设定角色份数")
+            game.basic.set_cell(target, "role_count", max(1, value("amount", target)), who=who, what="设定角色份数")
         return
 
     if kind in {"follow_value", "unfollow_value"}:
@@ -182,8 +175,8 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         return
 
     if kind == "add_mutation":
-        layers = resolve_amount(op.get("amount"), game, sheet, ctx)
         for target in targets:
+            layers = value("amount", target)
             game.basic.change_mutation(target, layers, who=who, what=f"异变 {layers:+d}")
         return
 
@@ -204,8 +197,8 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         return
 
     if kind == "random_cost":
-        amount = resolve_amount(op["amount"], game, sheet, ctx)
         for target in targets:
+            amount = value("amount", target)
             eligible = op.get("force_low_hp_redemption", False) and game.special.low_hp_monster(target)
             resource, = game.basic.random_pool(op["pool"], who=target.name, what=f"{sheet.title()} 随机代价")
             item = game.spawn_cost(sheet, payer=target, resource=resource, amount=amount)
@@ -221,8 +214,8 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         field = op.get("field")
         if field not in {"blood_limit", "mana_limit"}:
             raise ValueError(f"add_panel 改的不是上限：{field}")
-        delta = resolve_amount(op.get("amount"), game, sheet, ctx)
         for target in targets:
+            delta = value("amount", target)
             game.basic.set_panel(
                 target, field, target.get(field) + delta,
                 who=who, what=f"{op.get('note', '改上限')} {delta:+d}",
@@ -237,14 +230,13 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         field = op.get("field")
         if field not in {"blood_limit", "mana_limit"}:
             raise ValueError(f"surge_panel 改的不是上限：{field}")
-        delta = resolve_amount(op.get("amount"), game, sheet, ctx)
-        remains = resolve_remains(op.get("remains"), x)
         kind_name = op.get("kind", "超出上限")
         for target in targets:
             if field in target.value_links:
                 game.emit(f"  {target.name} 的 {field} 正在跟随另一数值，本次不添加临时上限")
                 continue
             before = target.get(field)
+            delta, span = value("amount", target), remains(target)
             game.basic.set_panel(
                 target, field, before + delta, who=who,
                 what=f"{op.get('note', kind_name)} +{delta}", check_events=False,
@@ -257,9 +249,9 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
                 payload["override_kind"] = op["override_kind"]
             game.basic.add_status(
                 target, kind=kind_name, source_key=_sheet_source_key(sheet),
-                remains=remains, payload=payload, values={"boost": applied},
+                remains=span, payload=payload, values={"boost": applied},
                 who=who,
-                what=f"{kind_name} 落地（持续{'∞' if remains is None else remains}）",
+                what=f"{kind_name} 落地（持续{'∞' if span is None else span}）",
             )
             game.special.recheck(target, field)
             game.emit(f"  落地：{target.name} {field} +{applied}（到期丢弃超出部分）")
@@ -268,10 +260,10 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
     if kind == "extend_status":
         # 回合数+X（正文：只加有限的持续时间，持续∞不适用）
         status_kind = op.get("status_kind")
-        delta = resolve_amount(op.get("amount"), game, sheet, ctx)
-        if delta <= 0:
-            raise ValueError("extend_status 只做加时（回合数+X）")
         for target in targets:
+            delta = value("amount", target)
+            if delta <= 0:
+                continue
             for status in target.statuses:
                 if status.kind == status_kind and status.remains is not None:
                     game.basic.set_status_field(
@@ -288,20 +280,20 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         resource = op.get("resource")
         if resource not in {"points", "fake_points"}:
             raise ValueError(f"add_resource 只认属性点池：{resource}")
-        delta = resolve_amount(op.get("amount"), game, sheet, ctx)
-        if delta < 0:
-            raise ValueError("add_resource 只做获得（失去属性点请写成代价）")
         for target in targets:
+            delta = value("amount", target)
+            if delta <= 0:
+                continue  # 只做获得；扣除走代价。
             game.basic.add_int(target, resource, delta, who=who,
                                what=op.get("note", "获得属性点"))
             game.emit(f"  结算：{target.name} 的 {resource} +{delta}")
         return
 
     if kind == "add_status":
-        remains = resolve_remains(op.get("remains"), x)
-        values = {name: resolve_amount(spec, game, sheet, ctx)
-                  for name, spec in op.get("values", {}).items()}
         for target in targets:
+            span = remains(target)
+            values = {name: resolve_amount(spec, game, sheet, ctx, target=target)
+                      for name, spec in op.get("values", {}).items()}
             payload = dict(op.get("payload", {}))
             if payload.get("prev_race") == "@prev_race":
                 payload["prev_race"] = ctx.get("prev_race", {}).get(target.uid)
@@ -311,7 +303,7 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
                 target,
                 kind=op["kind"],
                 source_key=op.get("source_key") or _sheet_source_key(sheet),
-                remains=remains,
+                remains=span,
                 payload=payload,
                 values=values,
                 listeners=tuple(op.get("listen", ())),
@@ -324,7 +316,7 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
                 game.special.recheck(target, "race_key")
             game.emit(
                 f"  落地：{target.name} 获得 {op['kind']}"
-                f"（持续{'∞' if remains is None else remains}）"
+                f"（持续{'∞' if span is None else span}）"
             )
         return
 
@@ -341,7 +333,7 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
                 member,
                 kind=f"{label}#{gid}",
                 source_key=_sheet_source_key(sheet),
-                remains=resolve_remains(op.get("remains", "inf"), x),
+                remains=remains(member),
                 payload={"gid": gid, "group": op["group"]},
                 listeners=tuple(op.get("listen", ())),
                 on_expire=tuple(op.get("on_expire", ())),
@@ -353,8 +345,8 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         return
 
     if kind == "disable_abilities":
-        count = eval_expr(str(op.get("count", "X")), x)
         for target in targets:
+            count = max(0, value("count", target, "X"))
             chosen = sheet.submitted_choice("abilities", target.uid) if sheet is not None else None
             if chosen is None and sheet is not None:
                 chosen = sheet.params.get("abilities")
@@ -372,7 +364,7 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
                 game.emit(f"  执行：{target.name} 的【{game.registry.abilities[instance.key].name}】被停用")
             game.basic.add_status(
                 target, kind="停用", source_key=_sheet_source_key(sheet),
-                remains=resolve_remains(op.get("remains", "inf"), x),
+                remains=remains(target),
                 payload={"disabled": keys, "disabled_cards": cards, "disabled_statuses": suspended,
                          "finish_at_battle_end": True},
                 who=who, what="停用状态",
@@ -387,7 +379,7 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         if not isinstance(receiver, Character) or receiver not in game.characters or not receiver.alive:
             sheet.forbid("须指定一名合法的状态接收者")
             return
-        count = eval_expr(str(op.get("count", "X")), x)
+        count = max(0, value("count", src, "X"))
         wanted = (sheet.params.get("statuses") if sheet is not None else None) or []
         chosen = [s for s in src.statuses if s.sid in wanted]
         if not chosen:

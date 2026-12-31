@@ -3,6 +3,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+CHARACTER_VALUES = frozenset({"hp", "mana", "blood_limit", "mana_limit", "role_count", "mutation", "points",
+                               "fake_points", "actions", "cooldown", "depletion", "battle_start_blood_limit"})
+
 FOLLOW_FIELDS = frozenset({"blood_limit", "mana_limit", "role_count"})
 FOLLOW_SOURCES = FOLLOW_FIELDS | {"mutation", "points", "fake_points", "cooldown", "depletion"}
 

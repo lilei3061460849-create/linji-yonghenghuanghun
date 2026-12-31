@@ -25,6 +25,7 @@ from engine_v2.creations import AbilityOrder, CreationRules
 from engine_v2.declarations import Declaration, DeclarationFlow, ruling_boundary
 from engine_v2.special_events import SpecialEvents
 from engine_v2.events import EventBus, ceil_share
+from engine_v2.expressions import validate_expr
 from engine_v2.ledger import Ledger
 from engine_v2.model import Character, RelicInstance, Status
 from engine_v2.numeric import ValueLink
@@ -297,7 +298,9 @@ class Game:
                 raise ValueError(f"法术步骤的道纹没登记：{key}")
             if not char.has_ability(key):
                 raise ValueError(f"{char.name} 未持有 {self._name(key)}，不能定义该法术")
-            norm_steps.append({"ability": key, "x": step.get("x", "X"),
+            step_x = step.get("x", "X")
+            validate_expr(step_x, {"count"})
+            norm_steps.append({"ability": key, "x": step_x,
                                "target": step.get("target", "caster")})
         if trigger is not None and trigger.get("event") not in EVENTS:
             raise ValueError(f"法术触发时机没有登记：{trigger.get('event')}")
@@ -1484,8 +1487,8 @@ class Game:
         sheet.effects.append(effect)
         return effect
 
-    def resolve_amount(self, spec: Any, sheet: Sheet, ctx: dict[str, Any]) -> int:
-        return op_runner.resolve_amount(spec, self, sheet, ctx)
+    def resolve_amount(self, spec: Any, sheet: Sheet, ctx: dict[str, Any], *, target: Character | None = None) -> int:
+        return op_runner.resolve_amount(spec, self, sheet, ctx, target=target)
 
     def _execute(self, sheet: Sheet, *, ops=None) -> None:
         ctx: dict[str, Any] = {
@@ -1505,7 +1508,8 @@ class Game:
         for op in ops or ():
             if not sheet.valid:
                 break
-            if op["op"] not in {"lose_hp", "gain_hp"} and any(not e.done for e in sheet.effects):
+            reads_live = any(op_runner.reads_live_value(op.get(key)) for key in ("amount", "random_total", "times"))
+            if (reads_live or op["op"] not in {"lose_hp", "gain_hp"}) and any(not e.done for e in sheet.effects):
                 # 按声明顺序完成生命结算；中间状态已救赎的目标不能继续吃后续动作。
                 self._run_effects(sheet)
                 if not sheet.valid:
@@ -1551,8 +1555,8 @@ class Game:
                                       source=source, source_uid=source_uid)
                 continue
             if "random_total" in op:
-                cap = eval_expr(str(op["random_total"]), sheet.x)
-                times = max(1, eval_expr(str(op.get("times", "1")), sheet.x))
+                cap = max(0, self.resolve_amount(op["random_total"], sheet, ctx, target=target))
+                times = max(1, self.resolve_amount(op.get("times", 1), sheet, ctx, target=target))
                 parts = self._random_parts(cap, times, sheet)
                 self.emit(
                     f"  结算（随机）：{sheet.title()} 掷出 {parts}（总伤不得超过 {cap}）"
@@ -1564,7 +1568,7 @@ class Game:
                         payload=dict(op.get("effect_payload", {})),
                     )
                 continue
-            amount = self.resolve_amount(op.get("amount"), sheet, ctx)
+            amount = self.resolve_amount(op.get("amount"), sheet, ctx, target=target)
             payload = dict(op.get("effect_payload", {}))
             if op.get("clawback"):
                 payload["clawback"] = dict(op["clawback"])
