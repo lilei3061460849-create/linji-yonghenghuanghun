@@ -16,7 +16,7 @@ from engine_v2.relics import CONTROL_OPS
 from engine_v2.targeting import recipients
 
 
-HP_EFFECTS = {"gain_hp": "heal", "lose_hp": "damage", "lose_hp_direct": "loss"}
+HP_EFFECTS = {"gain_hp": "heal", "lose_hp": "damage", "lose_hp_direct": "loss", "shift_hp_to": None}
 
 
 def _acting_relic(sheet: Any, ctx: dict[str, Any]) -> Any:
@@ -138,15 +138,34 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
 
     if kind in HP_EFFECTS:
         for target in targets:
-            amount = value("amount", target)
+            amount = (max(op.get("minimum", 0), value("to", target)) - target.hp
+                      if kind == "shift_hp_to" else value("amount", target))
             what = f"{op.get('note', '到期结算')}{amount}"
-            if kind == "gain_hp":
+            if kind == "gain_hp" or (kind == "shift_hp_to" and amount > 0):
                 params = op.get("effect_payload", {})
                 game.apply_heal(target, amount, who=who, what=what, threshold_factor=params.get("threshold_factor", 1),
                                 excluded=params.get("exclude_heal_threshold", False))
             else:
-                game.basic.change_hp(target, -amount, who=who, what=what, source_uid=ctx.get("source_uid", actor.uid if actor is not None else None))
+                delta = amount if kind == "shift_hp_to" else -amount
+                game.basic.change_hp(target, delta, who=who, what=what, source_uid=ctx.get("source_uid", actor.uid if actor is not None else None))
                 game.emit(f"  结算：{target.name} 命 {target.hp}")
+        return
+
+    if kind == "align_vitals":
+        origin = ctx.get("owner", actor)
+        if op.get("from") == "status_source":
+            status = ctx.get("status")
+            origin = game.by_uid(status.payload.get("source_uid")) if status is not None else None
+        for target in dict.fromkeys(targets):
+            if op.get("from"):
+                if origin is None or origin is target or not game.special.effect_target_available(origin):
+                    continue
+                hp, blood = origin.hp, origin.blood_limit
+            else:
+                hp = value("hp", target) if "hp" in op else None
+                blood = value("blood_limit", target) if "blood_limit" in op else None
+            if game.special.effect_target_available(target):
+                game.basic.align_vitals(target, hp=hp, blood_limit=blood, who=who, what=sheet.title())
         return
 
     if kind == "execute_at_hp_threshold":
@@ -380,11 +399,16 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         return
 
     if kind == "add_status":
+        origin = ctx.get("owner", actor)
         for target in targets:
+            if op.get("exclude_source") and target is origin:
+                continue
             span = remains(target)
             values = {name: resolve_amount(spec, game, sheet, ctx, target=target)
                       for name, spec in op.get("values", {}).items()}
             payload = dict(op.get("payload", {}))
+            if payload.get("source_uid") == "@actor":
+                payload["source_uid"] = origin.uid if origin is not None else None
             if payload.get("operator_uid") == "@actor":
                 payload["operator_uid"] = ctx.get("source_uid")
             if op.get("payment_options"):

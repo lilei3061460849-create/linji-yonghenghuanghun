@@ -27,6 +27,8 @@ PRIMITIVE_OPS = frozenset(
         "lose_hp_direct",
         "gain_hp",
         "execute_at_hp_threshold",
+        "align_vitals",
+        "shift_hp_to",
         "add_status",
         "make_group",
         "disable_abilities",
@@ -145,6 +147,7 @@ DEFAULT_RESONANCE_TYPES: tuple[str, ...] = ()
 _OP_AMOUNTS = {
     "lose_hp": ("amount", "fixed_total", "part_total", "random_total", "times"),
     "lose_hp_direct": ("amount",), "gain_hp": ("amount",), "execute_at_hp_threshold": ("at_most",),
+    "align_vitals": ("hp", "blood_limit"), "shift_hp_to": ("to",),
     "add_panel": ("amount",), "surge_panel": ("amount",), "add_mutation": ("amount",),
     "add_resource": ("amount",), "lose_resource": ("amount",),
     "extend_status": ("amount",), "set_role_count": ("amount",),
@@ -417,6 +420,14 @@ class Registry:
                 raise SpecError(f"{where} 的耐久增减需要有效的遗物范围")
             if kind == "execute_at_hp_threshold" and "at_most" not in op:
                 raise SpecError(f"{where} 须指定直接死亡的生命阈值")
+            if kind == "align_vitals":
+                source = op.get("from")
+                if (source not in (None, "owner", "status_source")
+                        or bool(source) == bool({"hp", "blood_limit"} & op.keys())):
+                    raise SpecError(f"{where} 的面板对齐须指定来源或明确数值（二选一）")
+            if kind == "shift_hp_to" and ("to" not in op or type(op.get("minimum", 0)) is not int
+                                           or op.get("minimum", 0) < 0):
+                raise SpecError(f"{where} 的生命调整须指定目的值，地板须为非负整数")
             if kind == "gain_hp":
                 effect = op.get("effect_payload", {})
                 if not isinstance(effect, dict):
@@ -445,7 +456,12 @@ class Registry:
                     raise SpecError(f"{where} 的支付方式选择需要已登记的资源及合法默认值")
                 for key, spec in op.get("values", {}).items():
                     self._validate_amount(spec, f"{where}·状态数值 {key}", names)
-                threshold = op.get("payload", {}).get("threshold")
+                payload = op.get("payload", {})
+                if (payload.get("duration_merge") not in (None, "first", "latest")
+                        or payload.get("enforce_cap") not in (None, "hp", "mana")
+                        or type(op.get("exclude_source", False)) is not bool):
+                    raise SpecError(f"{where} 的持续合并、上限覆盖或来源标记无效")
+                threshold = payload.get("threshold")
                 if threshold is not None and (type(threshold) is not int or threshold < 1):
                     raise SpecError(f"{where} 的状态阈值需要正整数")
             if kind in {"follow_value", "unfollow_value"}:

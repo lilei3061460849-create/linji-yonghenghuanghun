@@ -683,7 +683,7 @@ class DaowenEffectMixin:
             visible[entity.runtime_id] = {
                 "name": entity.name,
                 "current_hp": entity.current_hp,
-                "blood_limit": ("∞" if entity.has_status("无限血限") else entity.blood_limit),
+                "blood_limit": ("∞" if self.state.hp_overflow_exempt(entity) else entity.blood_limit),
                 "current_mana": entity.current_mana,
                 "mana_limit": ("∞" if entity.has_status("无限法限") else entity.mana_limit),
                 "shield": entity.shield,
@@ -2605,7 +2605,7 @@ class DaowenEffectMixin:
             if target is None:
                 raise ValueError("饥饿需要显式目标")
             previous_limit = int(target.blood_limit)
-            new_limit = max(0, min(previous_limit, int(target.current_hp)))
+            new_limit = max(0, int(target.current_hp))
             hunger_ctx = make_context(
                 timing=self._current_context_timing(),
                 source="饥饿", source_type="daowen", actor=caster, target=target,
@@ -2614,7 +2614,7 @@ class DaowenEffectMixin:
             self._apply_blood_limit_change(
                 target, new_limit - previous_limit, "饥饿", "down", ctx=hunger_ctx,
                 source_type="daowen", subtype="hunger", actor=caster, owner=caster,
-                tags={"daowen", "hunger"})
+                tags={"daowen", "hunger"}, sync_current_hp=False)
             target._hunger_original_blood_limit = previous_limit
             duration = calc.get("duration", x)
             target.add_status(self._daowen_status(

@@ -1713,9 +1713,7 @@ class Entity:
     def _current_ceiling(self, attr: str):
         """current_hp/current_mana 当前允许的最大值。"""
         if attr == "current_hp":
-            if self._has_status_raw("无限血限") or self._overflow_exempt("current_hp"):
-                return math.inf
-            return self.blood_limit
+            return self.effective_blood_limit()
         if attr == "current_mana":
             if self._overflow_exempt("current_mana"):
                 return math.inf
@@ -1731,11 +1729,6 @@ class Entity:
         初始化顺序打架（这种顺序在存档反序列化与夹具里普遍存在）。
         """
         return self.__dict__.get("_hp_engine_ref") is not None
-
-    def _has_status_raw(self, name: str) -> bool:
-        """构造期安全的 has_status：status_effects 可能尚未写入 __dict__。"""
-        return any(status.name == name and not getattr(status, "is_expired", False)
-                   for status in self.__dict__.get("status_effects", ()) or ())
 
     def _overflow_exempt(self, attr: str) -> bool:
         """该实体的当前 hp/mana 是否处于"允许超出上限"的豁免态。
@@ -2245,7 +2238,7 @@ class Entity:
         out: dict[str, tuple[int, int]] = {}
         if self.can_trigger_mutation_lost():
             out["迷失"] = (int(self.mutation_count), self.mutation_lost_threshold())
-        if self.has_status("无限血限"):
+        if math.isinf(self.effective_blood_limit()):
             # -1 是结构化数据中的无限阈值哨兵；展示层统一渲染为 ∞。
             out["癌变"] = (int(getattr(self, "last_healed_delta", 0) or 0), -1)
         elif self.blood_limit > 0:
@@ -2296,7 +2289,11 @@ class Entity:
     
     def effective_blood_limit(self):
         """当前生效血限：增殖是真正无穷约束，blood_limit保留既有基础账本。"""
-        return math.inf if self.has_status("无限血限") else self.blood_limit
+        from .effect_overrides import sequence
+        statuses = [(sequence(status, index), index, status.name)
+                    for index, status in enumerate(self.__dict__.get("status_effects", ()) or ())
+                    if status.name in {"无限血限", "饥饿"} and not status.is_expired]
+        return math.inf if max(statuses, default=(0, 0, ""))[2] == "无限血限" else self.blood_limit
 
     def effective_mana_limit(self):
         """当前生效法限：【涌潮】的无限法限是真正无穷，mana_limit 保留基础账本。
@@ -2705,7 +2702,7 @@ class Entity:
             "created_being_vision_range": max(1, int(getattr(self, "created_being_vision_range", 1))),
             "is_summoned": bool(getattr(self, "is_summoned", False)),
             "is_dormant": bool(getattr(self, "is_dormant", False)),
-            "blood_limit": "∞" if self.has_status("无限血限") else self.blood_limit,
+            "blood_limit": "∞" if math.isinf(self.effective_blood_limit()) else self.blood_limit,
             "current_hp": self.current_hp,
             "mana_limit": self.mana_limit,
             "current_mana": self.current_mana,
@@ -3581,10 +3578,7 @@ class GameState:
         2026-12-27：遗物【猩红果实】整件删除，遗物不再豁免；只认【增殖】状态，
         对任何持有者生效（敌我同规则），与法力侧【涌潮】豁免镜像。
         """
-        if entity is None:
-            return False
-        return any(status.name == "无限血限" and not status.is_expired
-                   for status in getattr(entity, "status_effects", ()) or ())
+        return entity is not None and math.isinf(entity.effective_blood_limit())
 
     def side_has(self, entity: Entity, name: str) -> bool:
         """该实体所属轮回者是否持有该终音/初拥/龙族项目。朋友/员工不继承。"""

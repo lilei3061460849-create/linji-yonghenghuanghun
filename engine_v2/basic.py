@@ -376,11 +376,12 @@ class BasicActions:
 
     @staticmethod
     def cap_exempt(char: Character, resource: str) -> bool:
-        return any(
-            status.payload.get("exempt_cap") == resource
-            for status in char.statuses
-            if not status.suspended
-        )
+        for status in reversed(char.active_statuses()):
+            if status.payload.get("enforce_cap") == resource:
+                return False
+            if status.payload.get("exempt_cap") == resource:
+                return True
+        return False
 
     def consume_temp_boost(self, char: Character, loss: int, *, who: str, what: str) -> None:
         """“只加当前值”的临时效果（数据里用 clawback 记的那种）最先被消耗。"""
@@ -427,6 +428,23 @@ class BasicActions:
         if check_events:
             self.game.special.recheck(char, field, source_uid=source_uid)
 
+    def align_vitals(self, char: Character, *, who: str, what: str,
+                     hp: int | None = None, blood_limit: int | None = None) -> None:
+        """同时对齐生命和血限；不是失血或回复，只按最终面板复核事件。"""
+        before = PanelSnapshot.capture(char)
+        if blood_limit is not None:
+            self.set_cell(char, "blood_limit", max(0, blood_limit), who=who, what=what, check_events=False)
+        current = max(0, hp) if hp is not None else char.hp
+        if not self.hp_cap_exempt(char):
+            current = min(current, char.blood_limit)
+        self.set_cell(char, "hp", current, who=who, what=what, check_events=False)
+        if char.is_zeroed:
+            if before.hp > 0 and before.blood_limit > 0:
+                self.game.on_zeroed(char, "生命" if current == 0 else "血限", pre_zero=before)
+        else:
+            self.game.clear_zero(char)
+        self.game.special.recheck(char, "panel")
+
     # ---- 状态 ----------------------------------------------------------
     def add_status(self, char: Character, *, kind: str, source_key: str | None,
                    remains: int | None, payload: dict[str, Any] | None = None,
@@ -445,6 +463,28 @@ class BasicActions:
                     self.set_status_field(char, other, "suspended", True, who=who,
                                           what=f"被 {kind} 覆盖（后生效覆盖先生效）")
                     self.game.emit(f"  覆盖：{char.name} 的 {other.label()} 被 {kind} 覆盖（暂停）")
+        # 同名设定效果可延长既有状态；快照选择首次或最新施加时的底账。
+        merge = payload.get("duration_merge")
+        existing = next((s for s in reversed(char.active_statuses()) if s.kind == kind), None) if merge else None
+        if existing is not None:
+            total = None if remains is None or existing.remains is None else remains + existing.remains
+            self.set_status_field(char, existing, "remains", total, who=who, what=f"{kind} 持续合并")
+            self.set_status_field(char, existing, "payload", payload, who=who, what=f"{kind} 刷新来源")
+            if merge == "latest":
+                self.set_status_field(char, existing, "values", dict(values or {}), who=who, what=f"{kind} 更新快照")
+            # 两种相反的上限约束以最后施加者为准，同名合并也要重新排顺序。
+            if char.statuses[-1] is not existing:
+                index = char.statuses.index(existing)
+
+                def move_status_to(position: int) -> None:
+                    char.statuses.remove(existing)
+                    char.statuses.insert(position, existing)
+
+                last = len(char.statuses) - 1
+                self._emit(who=who, what=f"{kind} 更新施加顺序", target=char.name, field_name="statuses.order",
+                           before=index, after=last, mutate=lambda: move_status_to(last),
+                           restore=lambda: move_status_to(index))
+            return existing
         # 层数（正文「伤害与状态·层数」）：同名层数相加，用一次少一层
         stack_field = payload.get("stack_field")
         if stack_field:

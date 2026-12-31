@@ -455,7 +455,7 @@ class CostPaymentMixin:
                 subtype="blood_limit_payment",
                 tags=(set(cost_context.tags) if cost_context else set()) | {"cost", "blood_limit_loss"})
             # 生效血限为∞（增殖）时只动基础账本，当前生命不随有限差额同步。
-            _sync_down = _actual_delta < 0 and not payer.has_status("无限血限")
+            _sync_down = _actual_delta < 0 and not self.state.hp_overflow_exempt(payer)
             if _hp_before > 0 and _sync_down:
                 self._fire_before_life_lost(payer, cost_context)
             self._hp_loss_ctx = cost_context

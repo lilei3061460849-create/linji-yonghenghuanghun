@@ -197,7 +197,7 @@ class MonsterLifeMixin:
 
     def cancer_threshold_of(self, entity: Entity) -> int:
         """⌈血限×80%⌉；【增殖】期间阈值视为无限，不会由有限增加量触发。"""
-        if entity.has_status("无限血限") or entity.blood_limit <= 0:
+        if self.state.hp_overflow_exempt(entity) or entity.blood_limit <= 0:
             return 0
         return math.ceil(entity.blood_limit * self.PROLIFERATION_THRESHOLD)
 

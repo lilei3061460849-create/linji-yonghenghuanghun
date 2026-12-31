@@ -643,3 +643,86 @@ def test_low_hp_execution_exempts_the_sources_entire_spread_set(pair):
     pair.cast("凋零", 2, 1)
     assert all(char.alive for char in pair.modern)
     print("凋零2：显选2命、同源波及1命，二者同集合豁免，没有互相判死")
+
+
+def test_limit_snapshot_does_not_apply_the_cap_delta_to_hp(pair):
+    pair.legacy[1].entity_type = "轮回者"
+    pair.give("饥饿")
+    pair.set_value(1, "hp", 100)
+    pair.cast("饥饿", 1, 1)
+    target = pair.modern[1]
+    assert (pair.legacy[1].blood_limit, target.blood_limit) == (100, 100)
+    assert pair.legacy[1].hp_lost_this_round == 0 and target.hp == 100
+    pair.set_value(1, "hp", 90)
+    pair.old.combat.advance_target_rounds(pair.legacy[1], 1)
+    pair.new.close_turn(target)
+    pair.assert_panels()
+    assert (pair.legacy[1].blood_limit, target.blood_limit, target.hp) == (151, 151, 90)
+    print("饥饿1：100命/151血限→100/100，不失血；改到90后到期回151血限、不补生命")
+
+
+def test_later_cap_rule_wins_in_both_orders(pair):
+    for name in ("增殖", "饥饿", "慈悲"):
+        pair.give(name)
+    pair.legacy[1].entity_type = "轮回者"
+    target = pair.modern[1]
+    pair.set_value(1, "hp", 100)
+    pair.cast("增殖", 3, 1)
+    assert pair.new.basic.hp_cap_exempt(target) and pair.old.state.hp_overflow_exempt(pair.legacy[1])
+    pair.cast("饥饿", 2, 1)
+    assert not pair.new.basic.hp_cap_exempt(target) and not pair.old.state.hp_overflow_exempt(pair.legacy[1])
+    pair.cast("慈悲", 10, 1)
+    assert target.hp == 100
+    # Different caster or refreshed cooldown; now the latest cap rule permits another heal to overshoot.
+    pair.legacy[0].dao_wen["增殖"].cooldown_remaining = 0
+    pair.new.basic.set_cell(pair.modern[0], "cooldowns", {}, **SOURCE)
+    pair.cast("增殖", 1, 1)
+    pair.cast("慈悲", 10, 1)
+    assert target.hp == 110
+    print("覆盖：先增殖后饥饿，100生命封顶；再施增殖，回复可超至110")
+
+
+def test_swap_hp_uses_the_first_snapshot_and_direct_loss_then_heal(pair):
+    pair.legacy[1].entity_type = "轮回者"
+    pair.give("逆血")
+    pair.give("铸盾")
+    pair.set_value(1, "hp", 101)
+    pair.cast("铸盾", 4, 1)
+    cast = pair.cast("逆血", 1, 1)
+    assert [(effect.kind, effect.amount) for effect in cast.effects] == [("loss", 51)]
+    cast = pair.cast("逆血", 1, 1)
+    assert [(effect.kind, effect.amount) for effect in cast.effects] == [("heal", 51)]
+    owner, target, _ = pair.modern
+    assert (owner.points, target.hp, sum(status.values.get("block", 0) for status in target.statuses)) == (23, 101, 16)
+    assert target.active_statuses("逆血")[0].remains == 2
+    pair.set_value(1, "hp", 110)
+    pair.old.combat.advance_target_rounds(pair.legacy[1], 2)
+    pair.new.close_turn(target)
+    pair.new.begin_round()
+    pair.new.close_turn(target)
+    pair.assert_panels()
+    assert not target.active_statuses("逆血") and target.hp == 101
+    print("逆血1两次：101→50直接失血→101回复；持续合计2，到期110→首次快照101，格挡不变")
+
+
+def test_vital_mirror_ignores_heal_block_then_uses_source_at_target_turn_end(pair):
+    pair.legacy[1].entity_type = "轮回者"
+    pair.give("坏死")
+    pair.give("初拥")
+    pair.set_value(1, "hp", 20)
+    pair.cast("坏死", 2, 1)
+    pair.cast("初拥", 1, 1)
+    caster, target, _ = pair.modern
+    assert (caster.hp, target.hp, target.blood_limit) == (146, 146, 151)
+    assert pair.legacy[1].healed_this_battle == 0
+    pair.set_value(0, "hp", 69)
+    pair.old.combat.advance_target_rounds(pair.legacy[1], 1)
+    pair.new.close_turn(target)
+    pair.assert_panels()
+    assert target.hp == 69 and not target.active_statuses("初拥")
+    assert pair.legacy[1].hp_lost_this_round == 0
+    pair.set_value(0, "hp", 100)
+    pair.new.begin_round()
+    pair.new.close_turn(target)
+    assert target.hp == 69
+    print("初拥1：付5后穿过禁疗同步20→146；目标行动完毕前取来源69、不记失血，到期保留69")

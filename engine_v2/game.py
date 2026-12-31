@@ -1643,7 +1643,9 @@ class Game:
         for op in ops or ():
             if not sheet.valid:
                 break
-            reads_live = any(op_runner.reads_live_value(op.get(key)) for key in ("amount", "random_total", "times"))
+            reads_live = op["op"] == "shift_hp_to" or any(
+                op_runner.reads_live_value(op.get(key)) for key in ("amount", "random_total", "times")
+            )
             if (reads_live or op["op"] not in op_runner.HP_EFFECTS) and any(not e.done for e in sheet.effects):
                 # 按声明顺序完成生命结算；中间状态已救赎的目标不能继续吃后续动作。
                 self._run_effects(sheet)
@@ -1681,6 +1683,13 @@ class Game:
             source_uid = sheet.actor.uid
         source = ctx.get("source") or (sheet.ability.key if sheet.ability is not None else (sheet.label or sheet.event))
         for target in targets:
+            if op["op"] == "shift_hp_to":
+                goal = max(op.get("minimum", 0), self.resolve_amount(op["to"], sheet, ctx, target=target))
+                difference = goal - target.hp
+                if difference:
+                    self.spawn_effect(sheet, kind="heal" if difference > 0 else "loss", target=target,
+                                      amount=abs(difference), source=source, source_uid=source_uid)
+                continue
             if "fixed_total" in op or "part_total" in op:
                 if "part_total" in op:
                     hits = sheet.hit_parts if sheet.original_ability is None else None

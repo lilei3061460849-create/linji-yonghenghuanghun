@@ -152,6 +152,12 @@
   绑定可串联，拒绝成环；有待撤销的临时上限须先结束，绑定中的上限不直接拿来支付。
   `unfollow_value`（指定 `field`）解除绑定、保留当时的值；倒回撤销新绑定并按仍生效的依赖与保留的代价重算。
 
+### 生命设定与恢复
+
+- `align_vitals` 同时对齐生命、血限，只按完成后的面板检查归零和特殊事件；不是回复或失血。可填 `hp`、`blood_limit`，也可取 `from: owner` 或 `from: status_source`（从当前状态记录的施加者取值）。
+- `shift_hp_to` 向指定 `to` 调整当前生命，可带非负 `minimum`。以本步现值决定是回复还是直接失血，再开对应效果项；到期可用 `status.values` 引用施加时的快照。
+- 状态的 `duration_merge` 可选择合并同名期限、保留 `first` 或更新为 `latest` 数值快照。相反的 `enforce_cap`／`exempt_cap` 以最后生效的状态为准。
+
 ### 现值表达式与遗物耐久
 
 - 动作数值读**本步每个对象**的 `hp`、`mana`、`blood_limit`、`mana_limit`、`role_count`、`mutation`、`points`、

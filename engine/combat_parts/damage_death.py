@@ -819,7 +819,7 @@ class DamageDeathMixin:
             subtype=subtype, actor=actor, owner=owner, tags=tags)
         _before_fired = False
         if (applied < 0 and sync_current_hp and clamp_hp
-                and not entity.has_status("无限血限")):
+                and not self.state.hp_overflow_exempt(entity)):
             # 第三批§2：上限降低等额降低当前生命（不是只封顶）；下压前先发
             # 「失去生命前」，实际下压由 Entity.__setattr__ 发「失去生命后」。
             if hp_before > 0:
