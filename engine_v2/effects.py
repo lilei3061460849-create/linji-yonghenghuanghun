@@ -44,6 +44,8 @@ def resolve_amount(spec: Any, game: Any, sheet: Any, ctx: dict[str, Any],
         variables.update((name, actor.get(name)) for name in (names & CHARACTER_VALUES) - {"panel_points"})
         if "panel_points" in names:
             variables["panel_points"] = game.basic.panel_cost(actor, include_fake=True)
+    if "round_no" in names:
+        variables["round_no"] = game.round_no
     relic = _acting_relic(sheet, ctx)
     if relic is not None and "durability" in names:
         variables["durability"] = relic.remaining_uses or 0
@@ -293,6 +295,11 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         picks = game.basic.random_pool(op["pool"], who=owner.name if owner else who, what=key,
                                        count=op.get("count", 1), eligible=lambda value: value not in held)
         game.basic.record_pool_offer(sheet, key, tuple(picks), who=who)
+        return
+
+    if kind == "advance_character_cycle":
+        for target in dict.fromkeys(targets):
+            game.cycles.advance(target, value("amount", target))
         return
 
     if kind in {"suspend_presence", "advance_withdrawal"}:

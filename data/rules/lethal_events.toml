@@ -90,6 +90,7 @@ order = 3
 
 threshold = 5
 counter_field = "no_net_change_rounds"
+reward_relic_key = "free_crystal"
 counter_label = "连续未造成战场净变化回合数"
 threshold_expr = "固定值 5"
 

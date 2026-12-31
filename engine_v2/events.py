@@ -146,6 +146,8 @@ class EventBus:
         for _ in range(MAX_FIRINGS):
             progressed = False
             for listener in self.collect(event):
+                if not self.game.cycles.receives(listener.owner, event, ctx):
+                    continue
                 if not sheet.valid:
                     return
                 if not listener.owner.present and listener.owner is not ctx.get("subject"):
@@ -243,6 +245,8 @@ class EventBus:
         effect = ctx.get("effect")
         item = ctx.get("item")
         actor = ctx.get("actor") or sheet.actor
+        if when.get("local_cycle") and ctx.get("cycle_owner") is None:
+            return False
         declaration = ctx.get("declaration")
         if "declaration_key" in when and (declaration is None or declaration.spec.key != when["declaration_key"]):
             return False

@@ -48,6 +48,7 @@ PRIMITIVE_OPS = frozenset(
         "reshape_cost_layers",
         "transfer_payment",
         "suspend_presence",
+        "advance_character_cycle",
         "advance_withdrawal",
         "random_pool",
         "add_resource",
@@ -128,6 +129,7 @@ CONDITIONS = frozenset(
         "payer_shares_group_with_owner",
         # 事件单上的条件（不是道纹引起的那些时机）
         "subject_is_owner",
+        "local_cycle",
         "actor_is_enemy",
         "actor_is_not_owner",
         "status_is_own",
@@ -159,7 +161,7 @@ _OP_AMOUNTS = {
     "extend_status": ("amount",), "set_role_count": ("amount",),
     "add_durability": ("amount",), "destroy_relics": ("at_most",), "reset_relic_durability": ("min", "max"),
     "random_cost": ("amount",), "transfer_payment": ("amount",),
-    "suspend_presence": ("amount",), "advance_withdrawal": ("amount",), "disable_abilities": ("count",), "move_status": ("count",),
+    "suspend_presence": ("amount",), "advance_withdrawal": ("amount",), "advance_character_cycle": ("amount",), "disable_abilities": ("count",), "move_status": ("count",),
     "record_corpses": ("count",), "admit_creations": ("count", "budget", "blood_limit", "mana_limit"),
 }
 
@@ -397,7 +399,7 @@ class Registry:
 
     def _validate_ops(self, ops: Any, where: str, *, single_selection: bool = False,
                       relic_context: bool = False) -> tuple[dict[str, Any], ...]:
-        names = CHARACTER_VALUES | RELIC_VALUES if relic_context else CHARACTER_VALUES
+        names = CHARACTER_VALUES | {"round_no"} | (RELIC_VALUES if relic_context else frozenset())
         out: list[dict[str, Any]] = []
         for op in list(ops or ()):
             if op.get("op") not in PRIMITIVE_OPS:
@@ -433,7 +435,7 @@ class Registry:
                 raise SpecError(f"{where} 须声明转移额度与资源选择的合法缺省值")
             if kind == "edit_held_abilities" and op.get("mode") not in ("archive_replace", "borrow"):
                 raise SpecError(f"{where} 须声明道纹变更方式")
-            if kind in {"suspend_presence", "advance_withdrawal"} and "amount" not in op:
+            if kind in {"suspend_presence", "advance_withdrawal", "advance_character_cycle"} and "amount" not in op:
                 raise SpecError(f"{where} 的战场移动需要回合数或进度量")
             if kind == "execute_at_hp_threshold" and "at_most" not in op:
                 raise SpecError(f"{where} 须指定直接死亡的生命阈值")

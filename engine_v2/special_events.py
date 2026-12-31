@@ -23,6 +23,7 @@ class SpecialEvents:
         self.game = game
         self.lost = game.registry.lethal_events["mishi"]
         self.heal_threshold = game.registry.lethal_events["aibian"]
+        self.stagnation = game.registry.lethal_events["fanyong"]
         special = game.registry.special_events
         self.redemption = special["jiu_shu"]
         self.sculpture = special["diaosu"]
@@ -202,6 +203,18 @@ class SpecialEvents:
             if self.check_redemption(char):
                 return
 
+    def resolve_stagnation(self, char: Character) -> None:
+        rule = self.stagnation
+        name = rule["name"]
+        self.game.basic.set_cell(char, "no_net_change_rounds", 0, who="世界", what=f"{name}清除计数")
+        if self.suppressed(char) or name in self.game.immune_causes(char):
+            return
+        owner = self.game.book_owner
+        if self.game.die(char, cause=name, reason=name, check_end=False) and self.is_monster(char):
+            if owner is not None and owner.alive and owner.present:
+                self.game.basic.grant_relic(owner, rule["reward_relic_key"], who="世界", what=f"{name}产物入库")
+        self.game.check_battle_end()
+
     def settle_round_end(self, recipient: Character | None = None) -> None:
         round_no = self.game.round_no
         if not round_no or self.sculpture_round == round_no or self.game.battle_over:
@@ -210,9 +223,10 @@ class SpecialEvents:
         self.sculpture_round = round_no
         zero = [c for c in self.game.characters if c.alive and c.present
                 and c.mana_limit >= self.sculpture["min_mana_limit"] and c.mana == 0]
-        self.zero_mana_rounds = {c.uid: previous.get(c.uid, 0) + 1 for c in zero}
+        eligible = [c for c in zero if not self.game.cycles.blocked(c)]
+        self.zero_mana_rounds = {c.uid: previous.get(c.uid, 0) + (c in eligible) for c in zero}
         products = []
-        for char in zero:
+        for char in eligible:
             if (self.zero_mana_rounds[char.uid] >= self.sculpture["threshold"]
                     and char.alive and char.present and not self.suppressed(char)
                     and self.game.leave_battle(char, reason=self.sculpture["name"],

@@ -296,8 +296,11 @@
       "target": {"mode": "explicit", "count": 1}, "duration": "X",
       "ops": [{"op": "add_status", "kind": "初拥", "remains": "X", "exclude_source": true,
                "payload": {"duration_merge": "latest", "source_uid": "@actor"},
-               "listen": [{"on": "turn.end", "when": {"subject_is_owner": true},
-                           "do": [{"action": "run_ops", "ops": [{"op": "align_vitals", "target": "self", "from": "status_source"}]}]}]},
+               "listen": [
+                 {"on": "turn.end", "when": {"subject_is_owner": true},
+                  "do": [{"action": "run_ops", "ops": [{"op": "align_vitals", "target": "self", "from": "status_source"}]}]},
+                 {"on": "round.end", "when": {"subject_is_owner": true, "local_cycle": true},
+                  "do": [{"action": "run_ops", "ops": [{"op": "align_vitals", "target": "self", "from": "status_source"}]}]}]},
               {"op": "align_vitals", "from": "owner"}]
     },
     {
@@ -348,6 +351,18 @@
       "cost": [{"resource": "mutation", "expr": "5*X"}, {"resource": "action", "expr": 1}],
       "target": {"mode": "explicit", "count": 1},
       "ops": [{"op": "edit_held_abilities", "mode": "borrow"}]
+    },
+    {
+      "key": "extra_personal_rounds", "heading": "大梦", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "advance_character_cycle", "amount": "X"}]
+    },
+    {
+      "key": "interrupt_personal_rounds", "heading": "沉溺", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "10*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "回合阻断", "remains": "inf", "values": {"skip_cycles": "X"}}]
     }
   ]
 }

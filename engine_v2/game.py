@@ -23,6 +23,7 @@ from engine_v2.basic import BLOOD_PER_POINT, POINTS_PER_MANA, BasicActions
 from engine_v2.corpses import CorpseBook, PanelSnapshot
 from engine_v2.cost_layers import PANEL_COSTS, REVERSIBLE_COSTS, chosen_resource, owned_layers, plan_reshape
 from engine_v2.creations import AbilityOrder, CreationRules
+from engine_v2.cycles import CharacterCycles
 from engine_v2.declarations import Declaration, DeclarationFlow, ruling_boundary
 from engine_v2.special_events import SpecialEvents
 from engine_v2.events import EventBus, ceil_share
@@ -72,6 +73,7 @@ class Game:
         self.creations = CreationRules(self)
         self.transfers = AbilityTransfers(self)
         self.mobility = FieldMobility(self)
+        self.cycles = CharacterCycles(self)
         self.corpses = CorpseBook(self)
         self.special = SpecialEvents(self)
         self._special_snapshot = self.special.checkpoint()
@@ -184,7 +186,7 @@ class Game:
     def compute_order(self, *, first_round: bool = False) -> list[Character]:
         buckets: dict[tuple[int, int, int], list[Character]] = {}
         for char in self.characters:
-            if char.alive and char.present:
+            if char.alive and char.present and not self.cycles.blocked(char):
                 buckets.setdefault(self.sort_key(char), []).append(char)
         order: list[Character] = []
         for key in sorted(buckets):
@@ -238,6 +240,7 @@ class Game:
         self._special_snapshot = self.special.checkpoint()
         if self.round_no == 1:
             self.start_battle()          # 战始（一场一次）：法力给满＋枯竭结算
+        self.cycles.begin_world()
         # ① 回增：回合数 +1（数据里可挂 round.increase 监听；对照表 #35）
         self.open_event("round.increase", label=f"第{self.round_no}回合 回增（回合数+1）")
         self.mobility.return_due()
@@ -282,6 +285,7 @@ class Game:
         self.emit(f"【第{self.round_no}回合·回终】")
         self.open_event("round.end", label=f"第{self.round_no}回合 回终",
                         params={"choices": {"trigger_targets": picks}})
+        self.cycles.settle_progress(self.characters)
         self.special.settle_round_end(relic_recipient)
 
     # ---- 法术 ------------------------------------------------------------
@@ -297,6 +301,9 @@ class Game:
         触发时机必须是已登记事件；法术本身不是监听器——时机出现时由引擎逐单发动。
         """
         who = who or char.name
+        if self.cycles.blocked(char):
+            self.emit(f"  无效：{char.name} 的本次回合已被阻断")
+            return None
         if lifecycle not in {"battle", "permanent"}:
             raise ValueError(f"生命周期只有本场/跨战两种：{lifecycle}")
         norm_steps = []
@@ -413,7 +420,7 @@ class Game:
         """
         bindings: list[tuple[int, Character, dict[str, Any]]] = []
         for char in self.characters:
-            if not char.alive or not char.present:
+            if not char.alive or not char.present or not self.cycles.receives(char, event, ctx):
                 continue
             for binding in char.spells:
                 if binding.get("trigger") and binding["trigger"].get("event") == event:
@@ -538,7 +545,7 @@ class Game:
 
     @ruling_boundary()
     def open_turn(self, actor: Character) -> None:
-        if not actor.alive or not actor.present:
+        if not actor.alive or not actor.present or self.cycles.blocked(actor):
             return
         self.turn_owner = actor
         self._turn_visits[actor.uid] = self._turn_visits.get(actor.uid, 0) + 1
@@ -547,7 +554,7 @@ class Game:
 
     @ruling_boundary()
     def close_turn(self, actor: Character) -> None:
-        if not actor.alive or not actor.present:
+        if not actor.alive or not actor.present or self.cycles.blocked(actor):
             if self.turn_owner is actor:
                 self.turn_owner = None
             return
@@ -558,21 +565,24 @@ class Game:
         self.turn_owner = None
         self._tick_durations(actor)
 
-    def _tick_durations(self, actor: Character) -> None:
+    def _tick_durations(self, actor: Character, *, extra_cycle: bool = False) -> None:
+        frozen = {s.sid for char in self.characters for marker in char.active_statuses()
+                  for s in marker.payload.get("disabled_statuses", ())}
         for status in list(actor.statuses):
-            if status.remains is None:
+            if status not in actor.statuses or status.remains is None or status.sid in frozen:
                 continue
-            if status.last_tick_round == self.round_no:
+            if not extra_cycle and status.last_tick_round == self.round_no:
                 continue
             left = status.remains - 1
             self.basic.set_status_field(
                 actor, status, "remains", left, who="世界",
                 what=f"行动完毕递减（{status.label()}）",
             )
-            self.basic.set_status_field(
-                actor, status, "last_tick_round", self.round_no, who="世界",
-                what="记下本回合已减过（进账本，倒回一起还原）",
-            )
+            if not extra_cycle:
+                self.basic.set_status_field(
+                    actor, status, "last_tick_round", self.round_no, who="世界",
+                    what="记下本回合已减过（进账本，倒回一起还原）",
+                )
             self.emit(f"  持续递减：{status.label()}")
             if left <= 0:
                 self.end_status(status, reason="到期")
@@ -587,6 +597,8 @@ class Game:
             c.alive and c.present and c.status_flag("others_select_self") for c in self.characters)
 
     def _ability_block(self, actor: Character, spec: AbilitySpec, *, automatic: bool = False) -> str | None:
+        if not automatic and self.cycles.blocked(actor):
+            return "角色的本次回合已被阻断"
         if (self.round_no > 0 and actor.get("returned_round") == self.round_no
                 and self.special.is_monster(actor)):
             return "该种族回场当回合不能发动道纹"
@@ -634,7 +646,8 @@ class Game:
 
     def has_valid_action(self, actor: Character) -> bool:
         if (self.battle_over or self.special.pending_redemption is not None or self.declarations.pending
-                or actor not in self.characters or not actor.alive or not actor.present or actor.actions < 1):
+                or actor not in self.characters or not actor.alive or not actor.present or actor.actions < 1
+                or self.cycles.blocked(actor)):
             return False
         for relic in actor.relics:
             if actor.actions >= 1 + self._action_surcharge(actor) and self.relic_active(actor, relic) and any(
@@ -818,6 +831,8 @@ class Game:
         """这个事件点上真会动的监听器（敌回终先把不相干的人筛掉）。"""
         out = []
         for listener in self.bus.collect(event):
+            if not self.cycles.receives(listener.owner, event, ctx):
+                continue
             if event == "enemy.turn.end" and not self.bus._is_enemy_turn(listener, ctx):
                 continue
             out.append(listener)
@@ -1031,7 +1046,7 @@ class Game:
         self.sheets.append(sheet)
         if (self.battle_over or self.special.pending_redemption is not None
                 or actor not in self.characters or not actor.alive or not actor.present
-                or not self.relic_active(actor, relic) or actor.actions < 1 + self._action_surcharge(actor)):
+                or self.cycles.blocked(actor) or not self.relic_active(actor, relic) or actor.actions < 1 + self._action_surcharge(actor)):
             sheet.forbid("当前不能使用该遗物")
         elif choice is None or target not in self._relic_targets(actor, choice.target):
             sheet.forbid("遗物用法或目标不合法")
@@ -1063,6 +1078,7 @@ class Game:
 
     def _resolve_sheet(self, sheet: Sheet, *, ops=None) -> Sheet:
         actor = sheet.actor
+        before = self.cycles.fingerprint() if self.round_no and not sheet.automatic and not actor.get("changed_this_round") else None
         self.bus.fire("sheet.open", sheet)
         if not sheet.valid:
             return self._void(sheet)
@@ -1098,6 +1114,8 @@ class Game:
         if used is not None:
             self.basic.set_cell(actor, "used_abilities", {**actor.get("used_abilities"), used.key: sheet.x},
                                 who=actor.name, what="记录成功发动及其 X")
+        if before is not None:
+            self.cycles.record_progress(actor, before)
         self.emit(f"  记账：结算单#{sheet.sid} 完成（账本共 {len(self.ledger.changes)} 笔改动）")
         return sheet
 
@@ -1979,7 +1997,7 @@ class Game:
     @ruling_boundary()
     def judge_deaths(self) -> None:
         """命零判定：归零的角色到下回合开始仍为 0，才死亡（回始第一步）。"""
-        zeroed = [c for c in self.characters if c.alive and c.present and c.is_zeroed]
+        zeroed = [c for c in self.characters if c.alive and c.present and c.is_zeroed and not self.cycles.blocked(c)]
         if zeroed:
             self.emit(f"【第{self.round_no}回合·回始】先判命零：")
         for char in zeroed:
@@ -2221,6 +2239,7 @@ class Game:
         self.turn_owner = None
         self._turn_visits.clear()
         if self._round_open:
+            self.cycles.begin_world()
             self.mobility.return_due()
         for char in list(self.characters):
             self.basic.refresh_value_links(char, who="世界", check_events=False)

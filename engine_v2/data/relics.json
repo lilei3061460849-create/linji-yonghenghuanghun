@@ -186,6 +186,9 @@
         {"op": "gain_hp", "amount": 10, "effect_payload": {"exclude_heal_threshold": true}}
       ]}}
     },
-    {"key": "anchor_field", "heading": "不离", "durability": null, "traits": ["block_withdrawal"]}
+    {"key": "anchor_field", "heading": "不离", "durability": null, "traits": ["block_withdrawal"]},
+    {"key": "world_round_lamp", "heading": "守夜灯", "durability": null,
+     "listen": [{"on": "round.increase", "do": [{"action": "run_ops", "ops": [
+       {"op": "add_resource", "target": "self", "resource": "mana", "amount": "round_no"}]}]}]}
   ]
 }

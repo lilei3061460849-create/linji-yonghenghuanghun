@@ -5,7 +5,7 @@ import pytest
 
 from engine.api import GameEngine
 from engine.daowen import DaoWenEngine
-from engine.models import DaoWen, DaoWenInstance, Entity, Relic
+from engine.models import DaoWen, DaoWenInstance, Entity, Relic, StatusEffect
 from engine_v2.game import Game
 from engine_v2.model import Character
 from tests.setup_support import grant_extra_actions
@@ -984,3 +984,70 @@ def test_purification_clamps_to_all_live_layers_not_the_chosen_total(pair):
     pair.new.basic.adjust_cost_layers(target, "mana_limit", 2, restorable=False, **SOURCE)
     sheet = pair.cast("净化", 3, 1, params=args, legacy_params={"cost_choices": [{"type": "法限"}]})
     assert sheet.x == 2 and (caster.mana, target.mana_limit) == (40, 30)
+
+
+def test_extra_cycles_consume_blocks_before_listeners_and_only_tick_target(pair):
+    pair.give("大梦")
+    pair.give("沉溺")
+    caster, target, other = pair.modern
+    pair.old.state.current_round = pair.new.round_no
+    pair.old.state.opponent_relics[:] = [Relic("守夜灯", "")]
+    for i, char in ((1, target), (2, other)):
+        pair.legacy[i].entity_type = "轮回者"
+        pair.new.basic.grant_relic(char, "world_round_lamp", **SOURCE)
+        pair.set_value(i, "mana", 0)
+        pair.legacy[i].add_status(StatusEffect(name="受测状态", value=1, remaining_rounds=3))
+        pair.new.basic.add_status(char, kind="受测状态", source_key=None, remains=3, **SOURCE)
+    pair.cast("沉溺", 2, 1)
+    pair.set_value(0, "mana", 30)
+    pair.cast("大梦", 3, 1)
+    assert pair.old.state.current_round == pair.new.round_no == 1
+    assert (target.mana, other.mana, target.actions, other.actions) == (1, 0, 1, 1)
+    assert [s.remains for s in target.statuses] == [2] and other.statuses[0].remains == 3
+    assert target.get("no_net_change_rounds") == pair.legacy[1].no_net_change_rounds == 1
+    assert pair.legacy[1].get_status_effects("受测状态")[0].remaining_rounds == 2
+    pair.new.close_turn(target)
+    assert target.statuses[0].remains == 1  # 额外回合未用掉普通行动完毕的那一次。
+    assert caster.mana == 15
+
+
+def test_blocked_world_cycle_does_not_block_independent_extra_cycle(pair):
+    pair.give("沉溺")
+    pair.give("大梦")
+    caster, target, other = pair.modern
+    pair.old.state.current_round = 1
+    for char in pair.legacy[1:]:
+        char.relics.clear()
+    pair.legacy[1].entity_type = "轮回者"
+    pair.old.state.opponent_relics[:] = [Relic("守夜灯", "")]
+    pair.new.basic.grant_relic(target, "world_round_lamp", **SOURCE)
+    pair.set_value(1, "mana", 0)
+    pair.cast("沉溺", 1, 1)
+    pair.old.combat.round_start()
+    pair.new.begin_round()
+    assert target not in pair.new.order and other in pair.new.order
+    assert pair.old.combat.chenni_round_blocked(pair.legacy[1]) and pair.new.cycles.blocked(target)
+    assert target.mana == 0 and not pair.new.has_valid_action(target)
+    pair.cast("大梦", 1, 1)
+    assert caster.mana == 15 and target.mana == pair.new.round_no == 2
+    assert target.actions == 1 and pair.new.cycles.blocked(target)
+    pair.old.combat.round_end()
+    pair.new.end_round()
+    assert target.get("no_net_change_rounds") == pair.legacy[1].no_net_change_rounds == 1
+    pair.new.rewind_to_round_start()
+    assert pair.new.cycles.blocked(target) and target not in pair.new.order
+    print("沉溺：普通回合跳过后，大梦仍可让目标经历独立回合，此时只该目标获得守夜灯2法")
+
+
+def test_extra_cycles_can_trigger_real_mediocrity_without_hp_loss(pair):
+    pair.give("大梦")
+    target = pair.modern[1]
+    pair.new.basic.set_cell(target, "race_key", pair.new.special.monster_race, **SOURCE)
+    pair.new.basic.set_cell(target, "no_net_change_rounds", 3, **SOURCE)
+    pair.legacy[1].no_net_change_rounds = 3
+    pair.cast("大梦", 3, 1)
+    assert target.is_dead and pair.new.round_no == 1 and not pair.new.battle_over
+    assert not any(s.event == "hp.loss" and s.subject is target for s in pair.new.sheets)
+    assert any(relic.key == "free_crystal" and relic.durability == 1 for relic in pair.modern[0].relics)
+    assert any(item.name == "自由结晶" for item in pair.old.state.consumables)
+    assert target.get("no_net_change_rounds") == 0
