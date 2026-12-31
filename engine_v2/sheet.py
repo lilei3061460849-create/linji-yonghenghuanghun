@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from engine_v2.model import Character, RelicInstance
+from engine_v2.model import Character, RelicInstance, Status
 from engine_v2.registry import AbilitySpec
 
 if TYPE_CHECKING:
@@ -84,6 +84,11 @@ class Sheet:
     declaration_inputs: tuple[DeclarationInput, ...] = ()
     declaration_source: str = ""
     scene_target: str | None = None
+    activation_control: Status | None = None
+    selection_controls: tuple[Status, ...] = ()
+    selection_count: int = 0
+    selection_cursor: int = 0
+    spell_actions: int = 0
     forbid_reason: str | None = None
     valid: bool = True
     automatic: bool = False

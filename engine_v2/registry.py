@@ -49,6 +49,7 @@ PRIMITIVE_OPS = frozenset(
         "transfer_payment",
         "suspend_presence",
         "advance_character_cycle",
+        "delegate_selection",
         "advance_withdrawal",
         "random_pool",
         "add_resource",
@@ -160,7 +161,7 @@ _OP_AMOUNTS = {
     "add_resource": ("amount",), "lose_resource": ("amount",),
     "extend_status": ("amount",), "set_role_count": ("amount",),
     "add_durability": ("amount",), "destroy_relics": ("at_most",), "reset_relic_durability": ("min", "max"),
-    "random_cost": ("amount",), "transfer_payment": ("amount",),
+    "random_cost": ("amount",), "transfer_payment": ("amount",), "delegate_selection": ("amount",),
     "suspend_presence": ("amount",), "advance_withdrawal": ("amount",), "advance_character_cycle": ("amount",), "disable_abilities": ("count",), "move_status": ("count",),
     "record_corpses": ("count",), "admit_creations": ("count", "budget", "blood_limit", "mana_limit"),
 }
@@ -435,6 +436,8 @@ class Registry:
             if kind == "transfer_payment" and ("amount" not in op or not isinstance(op.get("default_payment"), str)
                                                 or op["default_payment"] not in TRANSFERABLE_RESOURCES):
                 raise SpecError(f"{where} 须声明转移额度与资源选择的合法缺省值")
+            if kind == "delegate_selection" and (op.get("scope") not in ("activation", "selection") or "amount" not in op):
+                raise SpecError(f"{where} 的选择权须声明生效范围与次数")
             if kind == "edit_held_abilities" and op.get("mode") not in ("archive_replace", "borrow"):
                 raise SpecError(f"{where} 须声明道纹变更方式")
             if kind in {"suspend_presence", "advance_withdrawal", "advance_character_cycle"} and "amount" not in op:

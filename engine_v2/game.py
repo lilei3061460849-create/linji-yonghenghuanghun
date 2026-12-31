@@ -34,6 +34,7 @@ from engine_v2.model import Character, RelicInstance, Status
 from engine_v2.numeric import ValueLink, own_relic_op
 from engine_v2.registry import EVENTS, AbilitySpec, DeclarationSpec, Registry, eval_expr
 from engine_v2.relics import CONTROL_OPS, RelicRules
+from engine_v2.selection_control import SelectionControl
 from engine_v2.targeting import role_slots
 from engine_v2.sheet import CostItem, Effect, Sheet
 
@@ -74,6 +75,7 @@ class Game:
         self.transfers = AbilityTransfers(self)
         self.mobility = FieldMobility(self)
         self.cycles = CharacterCycles(self)
+        self.controls = SelectionControl(self)
         self.corpses = CorpseBook(self)
         self.special = SpecialEvents(self)
         self._special_snapshot = self.special.checkpoint()
@@ -337,15 +339,20 @@ class Game:
 
     @ruling_boundary()
     def cast_spell(self, char: Character, name: str, *, x: int = 0,
-                   gap: Callable[[Character], Any] | None = None) -> None:
+                   gap: Callable[[Character], Any] | None = None,
+                   step_choices: list[dict[str, Any]] | None = None) -> None:
         """主动施放：每个实际效果步骤开始前各支付 1 次主动出手，步骤间留敌方空档。"""
         binding = next((b for b in char.spells if b["name"] == name), None)
         if binding is None:
             raise ValueError(f"{char.name} 没有定义法术【{name}】")
-        self._run_spell(char, binding, spell_x=x, auto=False, gap=gap, count=0)
+        if step_choices is not None and (not isinstance(step_choices, list)
+                or any(not isinstance(entry, dict) for entry in step_choices)):
+            raise ValueError("法术的选择须按步骤提交")
+        self._run_spell(char, binding, spell_x=x, auto=False, gap=gap, count=0, step_choices=step_choices)
 
     def _run_spell(self, char: Character, binding: dict[str, Any], *, spell_x: int,
-                   auto: bool, gap: Callable[[Character], Any] | None, count: int) -> None:
+                   auto: bool, gap: Callable[[Character], Any] | None, count: int,
+                   step_choices: list[dict[str, Any]] | None = None) -> None:
         """逐步推进：一步做完再做下一步；发动不了就停在这里，已发生的保留。"""
         tag = "触发" if auto else "主动施放"
         self.emit(f"  法术【{binding['name']}】{tag}开始"
@@ -362,23 +369,14 @@ class Game:
             if blocked:
                 self.emit(f"  法术中断：第 {index + 1} 步：{blocked}")
                 return
-            if not auto:
-                actions = 1 + self._action_surcharge(char)
-                if char.actions < actions:
-                    self.emit(f"  法术中断：第 {index + 1} 步前主动出手不足"
-                              "——已结算步骤保留，出手不退")
-                    return
-                for _ in range(actions):
-                    self.basic.spend_action(
-                        char, who=char.name,
-                        what=f"法术【{binding['name']}】第 {index + 1} 步",
-                    )
+            actions = 0 if auto else 1 + self._action_surcharge(char)
             x_step = eval_expr(str(step.get("x", "X")), spell_x, {"count": count})
             target = self._spell_target(char, step.get("target", "caster"))
             sheet = self._use_ability(
                 char, step["ability"], x_step,
                 [target] if target is not None else [],
-                params={"spell_step": True}, automatic=auto,
+                params=(step_choices[index] if step_choices and index < len(step_choices) else None),
+                automatic=auto, spell_actions=actions,
             )
             if not sheet.valid:
                 self.emit(f"  法术中断：第 {index + 1} 步【{self._name(step['ability'])}】"
@@ -800,6 +798,9 @@ class Game:
                 if name not in self.registry.abilities_by_name:
                     continue
                 spec = self.registry.spec_for_name(name)
+                if spec.channel != "action" or (sheet.selection_controls and
+                        self.controls.selection_count(sheet, spec.ops) > sheet.selection_count):
+                    continue
                 if exclude_held and listener.owner.has_ability(spec.key):
                     continue
                 if not self.resonance_target_allows(sheet, listener.owner, spec):
@@ -987,7 +988,7 @@ class Game:
 
     def _use_ability(self, actor: Character, key_or_name: str, x: int,
                      targets: list[Character] | None = None, *, params: dict[str, Any] | None = None,
-                     automatic: bool = False) -> Sheet:
+                     automatic: bool = False, spell_actions: int = 0) -> Sheet:
         spec = (
             self.registry.abilities[key_or_name]
             if key_or_name in self.registry.abilities
@@ -1002,6 +1003,7 @@ class Game:
             params=dict(params or {}),
             kind="ability",
             automatic=automatic,
+            spell_actions=spell_actions,
         )
         self.sheets.append(sheet)
         self.emit(
@@ -1014,6 +1016,8 @@ class Game:
             return sheet
         if not self._prepare_declarations(sheet, spec.declarations, f"ability:{spec.key}"):
             return self._void(sheet)
+        for _ in range(spell_actions):
+            self.basic.spend_action(actor, who=actor.name, what=f"施放法术步骤【{spec.name}】")
         return self._resolve_sheet(sheet)
 
     def _open_standalone_ruling(self, sheet: Sheet) -> Sheet:
@@ -1024,11 +1028,16 @@ class Game:
                 or (actor is not self.book_owner and not (actor.get("reincarnator") and self.book_owner is not None
                                                          and self.is_enemy(actor, self.book_owner)))
                 or instance is None or instance.disabled or actor.cooldowns.get(spec.key, 0)
-                or sheet.automatic or sheet.params.get("spell_step")):
+                or sheet.automatic or sheet.spell_actions):
             sheet.forbid("角色不能打开独立裁定")
             return self._void(sheet)
         if type(sheet.x) is not int or sheet.x < 1:
             sheet.forbid("声明数量须为正整数")
+            return self._void(sheet)
+        try:
+            self.controls.prepare_activation(sheet)
+        except ValueError as exc:
+            sheet.forbid(str(exc))
             return self._void(sheet)
         in_battle = self.round_no > 0 and not self.battle_over
         missing = not sheet.targets
@@ -1044,6 +1053,7 @@ class Game:
         if not self._prepare_declarations(sheet, spec.declarations, f"ability:{spec.key}"):
             return self._void(sheet)
         self._register_cooldown(sheet)
+        self.controls.commit_activation(sheet)
         self.declarations.on_event("sheet.open", sheet, {})
         sheet.phase = "记账"
         return sheet
@@ -1081,6 +1091,7 @@ class Game:
         """主动遗物也开单；参数和合法性在扣出手、耐久以前确认。"""
         spec = self.registry.relic(relic.key)
         choice = spec.active.get(mode)
+        explicit_target = target is not None
         if choice is not None and choice.target == "self" and target is None:
             target = actor
         sheet = Sheet(self.next_sheet_id(), actor, None, 1, [target] if target is not None else [],
@@ -1104,6 +1115,12 @@ class Game:
                 except ValueError as exc:
                     sheet.forbid(str(exc))
                     return self._void(sheet)
+        try:
+            if explicit_target or choice.target != "self":
+                self.controls.plan(sheet, self.controls.selection_count(sheet, choice.ops))
+        except ValueError as exc:
+            sheet.forbid(str(exc))
+            return self._void(sheet)
         self.emit(f"  结算单#{sheet.sid} 开单：{actor.name} 用【{sheet.title()}】 → {sheet.target_names()}")
         self.spawn_cost(sheet, payer=actor, resource="action", amount=1 + self._action_surcharge(actor))
         self.spawn_cost(sheet, payer=actor, resource="relic", amount=1, relic=relic)
@@ -1151,6 +1168,7 @@ class Game:
             self._run_effects(sheet)
         if not sheet.valid:
             return self._void(sheet)
+        self.controls.commit_activation(sheet)
         self._register_cooldown(sheet)
         used = sheet.original_ability or sheet.ability
         if used is not None:
@@ -1198,10 +1216,16 @@ class Game:
             self.emit(f"  无效：【{spec.name}】冷却中（还需打完 "
                       f"{actor.cooldowns.get(spec.key)} 场才能再用）。")
             return False
-        if actor.actions < 1 and not (sheet.params.get("spell_step") or sheet.automatic):
+        if not sheet.automatic and actor.actions < max(1, sheet.spell_actions):
             # 法术步骤的出手由法术层逐步支付，这里不重复要求
             sheet.forbid("没有可用出手")
             return False
+        try:
+            self.controls.prepare_activation(sheet)
+        except ValueError as exc:
+            sheet.forbid(str(exc))
+            return False
+        targets = sheet.targets
         need = spec.target.count_for(x)
         if spec.target.domain == "corpse":
             if not self._select_corpses(sheet, need):
@@ -1252,7 +1276,7 @@ class Game:
         if self._cost_block(actor, spec, sheet.x):
             sheet.forbid("一种支付方式当前不可用")
             return False
-        if (not sheet.automatic and not sheet.params.get("spell_step")
+        if (not sheet.automatic and not sheet.spell_actions
                 and self._ability_action_cost(actor, spec, sheet.x) > actor.actions):
             sheet.forbid("本次所需出手不足")
             return False
@@ -1263,6 +1287,11 @@ class Game:
             if not isinstance(races, dict) or any(t.name not in races for t in targets):
                 sheet.forbid("目标没写明种族")
                 return False
+        try:
+            self.controls.plan(sheet, self.controls.selection_count(sheet, spec.ops))
+        except ValueError as exc:
+            sheet.forbid(str(exc))
+            return False
         for required in spec.requires:
             value = sheet.params.get(required)
             if not isinstance(value, Character) or value not in self.characters or value.is_dead:
@@ -1397,7 +1426,7 @@ class Game:
         # 法术步骤与自动触发只免重复占手，其余代价走同一张单。
         if not self._validate_cost_waivers(sheet):
             return
-        skip_action = sheet.automatic or bool(sheet.params.get("spell_step"))
+        skip_action = sheet.automatic or bool(sheet.spell_actions)
         for cost in sheet.ability.costs:
             item = self.spawn_cost(
                 sheet, payer=sheet.actor, resource=cost.resource,
@@ -1704,6 +1733,10 @@ class Game:
             return True
         return False
 
+    def _commit_selection(self, sheet: Sheet, actor: Character, target: Character) -> bool:
+        self.controls.commit_selection(sheet)
+        return not self._blocks_selection(actor, target)
+
     def _execute(self, sheet: Sheet, *, ops=None) -> None:
         if ops is None:
             ops = sheet.ability.ops if sheet.ability is not None else ()
@@ -1711,7 +1744,7 @@ class Game:
         if (sheet.kind in {"ability", "relic"} and sheet.actor is not None and targets
                 and not any("part_total" in op or "fixed_total" in op for op in ops)):
             targets = [t for t in targets if self.special.effect_target_available(t)
-                       and not self._blocks_selection(sheet.actor, t)]
+                       and self._commit_selection(sheet, sheet.actor, t)]
             if not targets:
                 return
         ctx: dict[str, Any] = {
@@ -1889,7 +1922,7 @@ class Game:
                         or not self._selection_allowed(actor, effect.target)):
                     effect.done = True
                     continue
-                if self._blocks_selection(actor, effect.target):
+                if not self._commit_selection(sheet, actor, effect.target):
                     effect.payload["selection_blocked"] = True
                     effect.done = True
                     continue

@@ -297,6 +297,11 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         game.basic.record_pool_offer(sheet, key, tuple(picks), who=who)
         return
 
+    if kind == "delegate_selection":
+        for target in dict.fromkeys(targets):
+            game.controls.grant(target, sheet, op["scope"], value("amount", target))
+        return
+
     if kind == "advance_character_cycle":
         for target in dict.fromkeys(targets):
             game.cycles.advance(target, value("amount", target))

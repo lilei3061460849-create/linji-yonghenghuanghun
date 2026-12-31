@@ -369,6 +369,18 @@
       "target": {"mode": "explicit", "count": 1}, "cooldown": 2,
       "declarations": [{"key": "statement", "count": "X", "on": "sheet.open", "judge": "sheet.open",
                         "on_false": "kill_targets"}]
+    },
+    {
+      "key": "queue_selection_rights", "heading": "操纵", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "points", "expr": "2*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "delegate_selection", "scope": "selection", "amount": "X"}]
+    },
+    {
+      "key": "delegate_activation_target", "heading": "篡改", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "hp", "expr": "3*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "delegate_selection", "scope": "activation", "amount": "X"}]
     }
   ]
 }

@@ -1110,3 +1110,106 @@ def test_standalone_ruling_accepts_unbound_scene_target_without_killing(pair):
     assert d.scene_target == "过路商人" and not d.target_uids
     new.submit_declaration_rulings({d.did: False})
     assert target.hp == before and target.alive
+
+
+def use_secondary(pair, name, x, *, index=1, target=0, old_extra=None, params=None):
+    pair.old.state.turn_side = "opponent_side"
+    pair.legacy[index].actions_used_this_round = 0
+    actor = pair.modern[index]
+    pair.new.basic.set_cell(actor, "actions", pair.legacy[index].action_count, **SOURCE)
+    old = pair.old.execute_action("use_daowen", {"actor_ref": f"enemy:{index - 1}", "daowen_name": name,
+        "x": x, "target_ref": "player:0" if target == 0 else f"enemy:{target - 1}",
+        "trigger_spell_choices": {}, **(old_extra or {})})
+    new = pair.new.use_ability(actor, name, x, [pair.modern[target]], params=params)
+    assert (old["success"] and not old.get("skipped")) == new.valid, (old.get("error"), new.forbid_reason)
+    pair.assert_panels()
+    return new
+
+
+def test_delegated_selections_follow_order_and_consume_zero_sheltered_hits(pair):
+    actor, attacker, second = pair.modern
+    pair.give("操纵")
+    pair.give("庇护")
+    pair.cast("庇护", 1, 0)
+    pair.cast("操纵", 1, 1)
+    grant_target_card(pair, 1, "阴阳")
+    grant_target_card(pair, 2, "操纵")
+    assert use_secondary(pair, "操纵", 2, index=2, target=1).valid
+    def counts():
+        return [s.values["uses"] for s in attacker.statuses if s.payload.get("decision_scope") == "selection"]
+    assert counts() == [1, 2]
+    assert not use_secondary(pair, "阴阳", 2, old_extra={"hit_damages": [0, 0], "controller_ref": "player:0"},
+        params={"hit_damages": [0, 0], "choices": {"target_control": {"selectors": [actor.uid]}}}).valid
+    assert counts() == [1, 2] and (attacker.mana, attacker.actions) == (30, 1)
+    sheet = use_secondary(pair, "阴阳", 2, old_extra={"hit_damages": [0, 0], "controller_refs": ["player:0", "enemy:1"]},
+        params={"hit_damages": [0, 0], "choices": {"target_control": {"selectors": [actor.uid, second.uid]}}})
+    assert sheet.valid and counts() == [1] and sheet.selection_cursor == 2
+    assert sheet.effects[0].payload["selection_blocked"] and actor.hp == 151
+    assert pair.old.combat.caozuo_controller_of(pair.legacy[1]) is pair.legacy[2]
+    assert pair.legacy[1].get_status_value("操纵") == 1
+    print("操纵：阴阳2两次选中即便均为0伤，庇护挡第一段也消耗；两控制者按1→2的顺序提交")
+
+
+def test_delegated_activation_keeps_own_cost_and_only_changes_targets(pair):
+    pair.give("篡改")
+    actor, attacker, actual = pair.modern
+    grant_target_card(pair, 1, "杀伐")
+    pair.cast("篡改", 1, 1)
+    assert actor.hp == 148
+    wrong = {"choices": {"target_control": {"activation": {"controller": actual.uid, "targets": [actual.uid]}}}}
+    assert not use_secondary(pair, "杀伐", 2, params=wrong).valid
+    assert (attacker.mana, attacker.actions, actual.hp) == (30, 1, 151)
+    params = {"choices": {"target_control": {"activation": {"controller": actor.uid, "targets": [actual.uid]}}}}
+    result = use_secondary(pair, "杀伐", 2, params=params,
+                           old_extra={"tamper": {"controller_id": pair.legacy[0].runtime_id, "target_ref": "enemy:1"}})
+    assert result.valid and result.targets == [actual]
+    assert (actor.hp, attacker.mana, actual.hp) == (148, 28, 147)
+    assert not attacker.statuses and pair.legacy[1].get_status_value("篡改") == 0
+
+
+def test_spell_selection_preflight_does_not_spend_hand_and_targetless_cast_ignores_per_hit_control(pair):
+    pair.give("操纵")
+    controller, caster, _ = pair.modern
+    attack = grant_target_card(pair, 1, "杀伐")
+    self_gain = grant_target_card(pair, 1, "假钞")
+    pair.new.basic.gain_action(caster, 3, what="补法术步骤")
+    assert pair.new.define_spell(caster, "受控施法", [{"ability": attack.key, "x": 1, "target": "caster_enemy"}])
+    pair.cast("操纵", 1, 1)
+    assert pair.new.use_ability(caster, self_gain.key, 1, []).valid
+    before = (caster.actions, caster.mana, controller.hp)
+    pair.new.cast_spell(caster, "受控施法")
+    assert (caster.actions, caster.mana, controller.hp) == before
+    pair.new.cast_spell(caster, "受控施法", step_choices=[
+        {"choices": {"target_control": {"selectors": [controller.uid]}}}])
+    assert (caster.actions, caster.mana, controller.hp) == tuple(n - 1 for n in before)
+    assert not caster.statuses
+
+
+def test_selection_control_checks_relic_before_hand_or_durability(pair):
+    pair.give("操纵")
+    controller, actor, _ = pair.modern
+    pair.cast("操纵", 1, 1)
+    crystal = pair.new.basic.grant_relic(actor, "free_crystal", **SOURCE)
+    sheet = pair.new.use_relic(actor, crystal, target=controller)
+    assert not sheet.valid and (actor.actions, crystal.durability) == (1, 1)
+    assert pair.new.use_relic(actor, crystal, target=controller,
+        params={"choices": {"target_control": {"selectors": [controller.uid]}}}).valid
+    assert (actor.actions, crystal.durability) == (0, 0) and not actor.statuses
+
+
+def test_standalone_declaration_can_use_delegated_target_once(pair):
+    truth = pair.give("真理")
+    caster, chooser, selected = pair.modern
+    grant_target_card(pair, 1, "篡改")
+    assert use_secondary(pair, "篡改", 1).valid
+    args = {"daowen_name": "真理", "x": 1, "target_ref": "enemy:0", "statement": "一句陈述。"}
+    params = {"choices": {"declarations": {"statement": ["一句陈述"]}}}
+    assert not pair.old.execute_action("use_daowen", args)["success"]
+    assert not pair.new.use_ability(caster, truth.key, 1, [chooser], params=params).valid
+    assert not caster.cooldowns
+    old = pair.old.execute_action("use_daowen", {**args, "tamper": {
+        "controller_id": pair.legacy[1].runtime_id, "target_ref": "enemy:1"}})
+    params["choices"]["target_control"] = {"activation": {"controller": chooser.uid, "targets": [selected.uid]}}
+    assert old["success"] and pair.new.use_ability(caster, truth.key, 1, [chooser], params=params).valid
+    assert pair.new.declarations.pending[0].target_uids == (selected.uid,)
+    assert not caster.statuses and pair.legacy[0].get_status_value("篡改") == 0
