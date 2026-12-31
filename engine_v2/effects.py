@@ -176,12 +176,32 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
             game.basic.set_cell(target, "role_count", max(1, value("amount", target)), who=who, what="设定角色份数")
         return
 
-    if kind == "add_durability":
-        relic = _acting_relic(sheet, ctx)
-        for target in targets:
-            game.basic.change_relic_durability(target, relic, value("amount", target), who=who,
-                                               what=op.get("note", "改变遗物耐久"),
-                                               passive=ctx.get("listener") is not None)
+    if kind in {"add_durability", "destroy_relics", "reset_relic_durability"}:
+        operator = ctx.get("owner") or actor
+        for target in dict.fromkeys(targets):
+            if kind == "add_durability" and own_relic_op(op):
+                relics = [_acting_relic(sheet, ctx)]
+            elif kind == "reset_relic_durability":
+                try:
+                    relics = game.relics.selected(sheet, kind, target)
+                except ValueError as exc:
+                    sheet.forbid(str(exc))
+                    return
+            else:
+                relics = game.relics.finite_items(operator, target)
+            for relic in relics:
+                if kind == "add_durability":
+                    game.basic.change_relic_durability(target, relic, value("amount", target), who=who,
+                                                       what=op.get("note", "改变遗物耐久"),
+                                                       passive=own_relic_op(op) and ctx.get("listener") is not None,
+                                                       operator=operator)
+                elif kind == "reset_relic_durability":
+                    low = max(0, value("min", target))
+                    high = max(low, value("max", target))
+                    rolled = game.basic.random_int(low, high, who=who, what="抽取遗物耐久")
+                    game.basic.reset_relic_durability(target, relic, rolled, who=who, what="重置遗物耐久与上限")
+                elif relic.durability <= value("at_most", target):
+                    game.relics.destroy(operator, target, relic, who=who, what="销毁遗物")
         return
 
     if kind in {"follow_value", "unfollow_value"}:
@@ -320,6 +340,8 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
             values = {name: resolve_amount(spec, game, sheet, ctx, target=target)
                       for name, spec in op.get("values", {}).items()}
             payload = dict(op.get("payload", {}))
+            if payload.get("operator_uid") == "@actor":
+                payload["operator_uid"] = ctx.get("source_uid")
             if payload.get("prev_race") == "@prev_race":
                 payload["prev_race"] = ctx.get("prev_race", {}).get(target.uid)
             if payload.get("prev_relic") == "@prev_relic":

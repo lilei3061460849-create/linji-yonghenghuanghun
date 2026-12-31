@@ -21,6 +21,7 @@ from typing import Any
 
 from engine_v2.arithmetic import ceil_div
 from engine_v2.model import Character, RelicInstance, Status
+from engine_v2.numeric import own_relic_op
 from engine_v2.sheet import CostItem, Effect, Sheet
 from engine_v2.targeting import OP_TARGETS, recipients
 
@@ -128,7 +129,7 @@ class EventBus:
                             source=relic.key,
                             relic=relic,
                             auto_wear=spec.get("auto_wear", not any(
-                                op["op"] == "add_durability"
+                                op["op"] == "add_durability" and own_relic_op(op)
                                 for action in spec.get("do", ()) if action["action"] == "run_ops"
                                 for op in action.get("ops", ())
                             )),

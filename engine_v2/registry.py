@@ -53,12 +53,15 @@ PRIMITIVE_OPS = frozenset(
         "merge_creations",
         "set_role_count",
         "add_durability",
+        "destroy_relics",
+        "reset_relic_durability",
         "follow_value",
         "unfollow_value",
     }
 )
 # 以一名来源或持有者为参数的动词。
-SINGLE_TARGET_OPS = frozenset({"move_status", "transfer_abilities", "toggle_relics", "take_relic", "seal_relic"})
+SINGLE_TARGET_OPS = frozenset({"move_status", "transfer_abilities", "toggle_relics", "take_relic", "seal_relic",
+                               "reset_relic_durability"})
 # 这些动词处理单据／到期凭据，而非另一批角色，不能宣称把凭据发给场上所有人。
 _CONTEXT_OPS = frozenset({"admit_creations", "merge_creations", "random_pool", "return_ability", "release_relic",
                           "revert_race", "restore_innate_relic"})
@@ -142,7 +145,8 @@ _OP_AMOUNTS = {
     "add_panel": ("amount",), "surge_panel": ("amount",), "add_mutation": ("amount",),
     "add_resource": ("amount",), "lose_resource": ("amount",),
     "extend_status": ("amount",), "set_role_count": ("amount",),
-    "add_durability": ("amount",), "random_cost": ("amount",), "disable_abilities": ("count",), "move_status": ("count",),
+    "add_durability": ("amount",), "destroy_relics": ("at_most",), "reset_relic_durability": ("min", "max"),
+    "random_cost": ("amount",), "disable_abilities": ("count",), "move_status": ("count",),
     "record_corpses": ("count",), "admit_creations": ("count", "budget", "blood_limit", "mana_limit"),
 }
 
@@ -398,8 +402,12 @@ class Registry:
             kind = op["op"]
             if kind in {"add_resource", "lose_resource"} and op.get("resource") not in {"points", "fake_points", "mana"}:
                 raise SpecError(f"{where} 的 {kind} 需要有效的资源池")
-            if kind == "add_durability" and "amount" not in op:
-                raise SpecError(f"{where} 的耐久增减需要数值 amount")
+            relic_fields = {"add_durability": {"amount"}, "destroy_relics": {"at_most"},
+                            "reset_relic_durability": {"min", "max"}}
+            if kind in relic_fields and not relic_fields[kind] <= op.keys():
+                raise SpecError(f"{where} 的 {kind} 缺少耐久数值")
+            if kind == "add_durability" and op.get("relics", "source") not in {"source", "held"}:
+                raise SpecError(f"{where} 的耐久增减需要有效的遗物范围")
             for key in _OP_AMOUNTS.get(kind, ()):
                 if key in op:
                     # 固定分段从开单时提交；不允许依赖支付或插手后才能确定的面板。

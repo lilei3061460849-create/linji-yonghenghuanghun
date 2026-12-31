@@ -609,16 +609,21 @@ class BasicActions:
         return self._write_relic_durability(char, relic, before - amount, who=who, what=what, restorable=False)
 
     def change_relic_durability(self, char: Character, relic: RelicInstance, delta: int, *, who: str,
-                                what: str, passive: bool = False) -> None:
+                                what: str, passive: bool = False, operator: Character | None = None) -> None:
         """效果性磨损或修复不是代价；不改变耐久上限，也不改变真正的无限耐久。"""
-        if (not self.game.relics.can_control(char, char, relic) or relic.durability is None
+        if (not self.game.relics.can_control(operator or char, char, relic) or relic.durability is None
                 or (delta < 0 and passive and relic.durability_for(passive=True) is None)):
             return None
         after = min(relic.max_durability, max(0, relic.remaining_uses + delta))
         return self._write_relic_durability(char, relic, after, who=who, what=what, restorable=True)
 
+    def reset_relic_durability(self, char: Character, relic: RelicInstance, cap: int, *, who: str, what: str) -> None:
+        prior_cap = relic.max_durability
+        self._set_relic_field(char, relic, "max_durability", cap, who=who, what=what)
+        self._write_relic_durability(char, relic, cap, who=who, what=what, restorable=True, undo_cap=prior_cap)
+
     def _write_relic_durability(self, char: Character, relic: RelicInstance, after: int, *, who: str,
-                                what: str, restorable: bool) -> None:
+                                what: str, restorable: bool, undo_cap: int | None = None) -> None:
         before = relic.remaining_uses
         if after == before:
             return None
@@ -626,7 +631,7 @@ class BasicActions:
         def restore() -> None:
             # 按实际差额撤销效果，不能抹掉其后发生的实付耐久。
             undone = relic.remaining_uses - (after - before)
-            relic.remaining_uses = min(relic.max_durability, max(0, undone))
+            relic.remaining_uses = min(relic.max_durability if undo_cap is None else undo_cap, max(0, undone))
 
         change = self._emit(
             who=who, what=what, target=char.name, field_name="relic.durability",

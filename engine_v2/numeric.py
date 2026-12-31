@@ -47,4 +47,5 @@ def with_link(links: dict[str, ValueLink], field: str, link: ValueLink | None) -
 
 def own_relic_op(op: dict) -> bool:
     """An operation addressing the executing item, not a freely chosen relic slot."""
-    return op["op"] == "add_durability" or (op["op"] == "follow_value" and op.get("source") == "durability")
+    return ((op["op"] == "add_durability" and op.get("relics", "source") == "source")
+            or (op["op"] == "follow_value" and op.get("source") == "durability"))

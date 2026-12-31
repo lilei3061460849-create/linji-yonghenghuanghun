@@ -5,7 +5,7 @@ import pytest
 
 from engine.api import GameEngine
 from engine.daowen import DaoWenEngine
-from engine.models import DaoWen, DaoWenInstance, Entity
+from engine.models import DaoWen, DaoWenInstance, Entity, Relic
 from engine_v2.game import Game
 from engine_v2.model import Character
 from tests.setup_support import grant_extra_actions
@@ -139,3 +139,85 @@ def test_shields_pierce_direct_loss_and_single_hit_layers_match_old_game(pair):
     pair.cast("连击", 3, 2)
     assert not pair.legacy[2].has_status("化力") and not third.statuses and third.hp == 147
     print("铸盾/化力：穿透打 12 不耗 4 格挡；直接失血 3 不耗 2 化力；三段连击只漏最后 1 段")
+
+
+def issue_items(pair):
+    _, holder, _ = pair.modern
+    old_holder = pair.legacy[1]
+    old_holder.relics = []
+    for key, label, current, cap, locked in (
+        ("trial_ordinary", "工作件", 1, 4, False), ("trial_empty", "空壳", 0, 4, False),
+        ("trial_bound", "绑定件", 1, 4, True), ("trial_endless", "无上限", None, None, False),
+    ):
+        raw = {"key": key, "name": label, "durability": cap}
+        if locked:
+            raw["fixed_personality"] = "paranoid"
+        pair.new.registry.install_relic(raw)
+        pair.new.basic.grant_relic(holder, key, current, **SOURCE)
+        old_holder.relics.append(Relic(label, current_uses=current, max_uses=cap,
+                                      personality="偏执" if locked else "猜疑",
+                                      paranoia_owner_id=old_holder.runtime_id if locked else None))
+
+
+def item_panels(pair, *, equal=True):
+    current = [(item.durability, item.max_durability) for item in pair.modern[1].relics]
+    legacy = [(item.current_uses, item.max_uses) for item in pair.legacy[1].relics]
+    if equal:
+        assert current == legacy
+    return legacy, current
+
+
+def test_bulk_durability_uses_finite_instances_and_owner_protections(pair):
+    for name in ("炽热", "淬火", "熔化"):
+        pair.give(name)
+    issue_items(pair)
+    _, target, _ = pair.modern
+    original = list(target.relics)
+    pair.cast("炽热", 1, 1)
+    assert item_panels(pair)[1] == [(0, 4), (0, 4), (1, 4), (None, None)]
+    assert target.relics == original  # 磨损到零不销毁。
+    pair.cast("淬火", 3, 1)
+    assert item_panels(pair)[1] == [(3, 4), (3, 4), (1, 4), (None, None)]
+    pair.cast("炽热", 2, 1)
+    assert item_panels(pair)[1] == [(1, 4), (1, 4), (1, 4), (None, None)]
+    pair.cast("熔化", 1, 1)
+    assert item_panels(pair)[1] == [(1, 4), (None, None)] and target.relics == original[2:]
+    print("炽热/淬火/熔化：新旧工作件 1→0→3→1→销毁，外人不改绑定件 1/4，无上限件不受影响")
+
+
+def test_recast_explicit_item_and_non_refundable_payment_on_rewind(pair):
+    pair.give("重铸")
+    issue_items(pair)
+    _, target, _ = pair.modern
+    relic = target.relics[0]
+    pair.new.begin_round()
+    pair.cast("重铸", 1, 1, valid=False, params={"choices": {"relics": {target.uid: [target.relics[2].pickup_seq]}}},
+              legacy_params={"item_name": "绑定件"})
+    assert item_panels(pair)[1][0] == (1, 4) and pair.modern[0].mana == 30
+    pair.cast("重铸", 1, 1, params={"choices": {"relics": {target.uid: [relic.pickup_seq]}}},
+              legacy_params={"item_name": "工作件"})
+    before, after = item_panels(pair, equal=False)
+    assert all(items[0][0] == items[0][1] and 1 <= items[0][0] <= 2 for items in (before, after))
+    assert before[1:] == after[1:] == [(0, 4), (1, 4), (None, None)]
+    assert pair.new.ledger.draws[-1].value == after[0][0]
+    pair.new.rewind_to_round_start()
+    assert (relic.durability, relic.max_durability, pair.modern[0].mana) == (1, 4, 27)
+    print(f"重铸1：旧掷 {before[0]}，新掷 {after[0]}（都在 [1,2]）；倒回恢复新件 (1,4)，法力代价 3 不退")
+
+
+def test_status_can_block_manual_relic_without_mutating_equipped_item(pair):
+    pair.give("锈蚀")
+    caster = pair.modern[0]
+    legacy = Relic("储能电池", current_uses=2, max_uses=2)
+    pair.old.state.relics = [legacy]
+    item = pair.new.basic.grant_relic(caster, "free_crystal", 2, **SOURCE)
+    pair.cast("锈蚀", 1, 0)
+    pair.old.state.turn_side = "player_side"
+    pair.legacy[0].actions_used_this_round = 0
+    pair.new.basic.gain_action(caster, 1, what="测试准备使用")
+    assert not pair.old.execute_action("use_relic", {"name": legacy.name})["success"]
+    assert not pair.new.use_relic(caster, item, target=pair.modern[1]).valid
+    assert legacy.current_uses == item.durability == 2 and pair.new.relic_passive(caster, item)
+    pair.new.close_turn(caster)
+    assert pair.new.relic_active(caster, item)
+    print("锈蚀1：旧／新主动遗物均被拒，耐久 2 不扣；新引擎到期恢复可用")

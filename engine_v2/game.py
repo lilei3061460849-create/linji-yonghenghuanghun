@@ -634,7 +634,8 @@ class Game:
         return None
 
     def relic_active(self, char: Character, relic: RelicInstance) -> bool:
-        return relic.active_usable and self.relics.can_control(char, char, relic)
+        return (relic.active_usable and self.relics.can_control(char, char, relic)
+                and not self.relics.affected_by_status(char, relic, "block_relic_active"))
 
     def relic_passive(self, char: Character, relic: RelicInstance) -> bool:
         return relic.passive_usable and self.relics.can_control(char, char, relic)
@@ -1079,11 +1080,6 @@ class Game:
             return False
         try:
             for op in spec.ops:
-                if op["op"] in CONTROL_OPS:
-                    actual = op_runner.op_targets(self, sheet, op, {})
-                    if len(actual) != 1:
-                        raise ValueError("遗物操作须有一名合法持有者")
-                    self.relics.selected(sheet, op["op"], actual[0], preflight=True)
                 if op["op"] == "admit_creations":
                     self.creations.plan(sheet, op)
                 if op["op"] == "merge_creations":
@@ -1116,7 +1112,12 @@ class Game:
         try:
             for op in ops or ():
                 kind = op["op"]
-                if kind in {"follow_value", "unfollow_value"}:
+                if kind in CONTROL_OPS:
+                    actual = op_runner.op_targets(self, sheet, op, {})
+                    if len(actual) != 1:
+                        raise ValueError("遗物操作须有一名合法持有者")
+                    self.relics.selected(sheet, kind, actual[0], preflight=True)
+                elif kind in {"follow_value", "unfollow_value"}:
                     for target in dict.fromkeys(op_runner.op_targets(self, sheet, op, {})):
                         links = projected.get(target, target.value_links)
                         projected[target] = self.basic.plan_value_link(

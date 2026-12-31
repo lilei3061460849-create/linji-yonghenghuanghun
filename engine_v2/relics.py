@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from engine_v2.sheet import Sheet
 
 
-CONTROL_OPS = frozenset({"toggle_relics", "take_relic", "seal_relic"})
+CONTROL_OPS = frozenset({"toggle_relics", "take_relic", "seal_relic", "reset_relic_durability"})
 
 
 class RelicRules:
@@ -128,11 +128,24 @@ class RelicRules:
         self._enter(holder, relic, self.ground, who=holder.name, what="拾取遗物")
         return True
 
+    def finite_items(self, operator: Character | None, holder: Character) -> list[RelicInstance]:
+        return [relic for relic in holder.relics if relic.durability is not None and self.can_control(operator, holder, relic)]
+
+    def affected_by_status(self, holder: Character, relic: RelicInstance, effect: str) -> bool:
+        return any(status.payload.get(effect) and (relic.personality != "paranoid"
+                   or status.payload.get("operator_uid") == relic.bound_uid) for status in holder.active_statuses())
+
+    def destroy(self, operator: Character | None, holder: Character, relic: RelicInstance, *, who: str, what: str) -> None:
+        if self.can_control(operator, holder, relic) and relic.durability is not None:
+            self.game.basic._move_relic(relic, holder.relics, None, who=who, target=holder.name, what=what)
+
     def can_operate(self, op: str, operator: Character, holder: Character, relic: RelicInstance) -> bool:
         if not self.can_control(operator, holder, relic):
             return False
         if op in {"toggle_relics", "seal_relic"}:
             return relic.personality != "obsessed"
+        if op == "reset_relic_durability":
+            return relic.durability is not None
         if op == "take_relic":
             return (operator is not holder and relic.personality != "paranoid" and not relic.sealed
                     and relic.borrowed_from is None and self.can_acquire(operator, innate=self._spec(relic).innate))

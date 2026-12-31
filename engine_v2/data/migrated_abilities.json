@@ -84,6 +84,37 @@
       "cost": [{"resource": "points", "expr": "X"}, {"resource": "action", "expr": 1}],
       "target": {"mode": "explicit", "count": 0},
       "ops": [{"op": "gain_hp", "target": "self", "amount": "36*X"}]
+    },
+    {
+      "key": "repair_held_items", "heading": "淬火", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "2*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_durability", "relics": "held", "amount": "X"}]
+    },
+    {
+      "key": "wear_held_items", "heading": "炽热", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "3*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_durability", "relics": "held", "amount": "-X"}]
+    },
+    {
+      "key": "destroy_worn_items", "heading": "熔化", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "destroy_relics", "at_most": "X"}]
+    },
+    {
+      "key": "roll_item_capacity", "heading": "重铸", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "3*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "reset_relic_durability", "min": "X", "max": "2*X"}]
+    },
+    {
+      "key": "block_manual_items", "heading": "锈蚀", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "锈蚀", "remains": "X",
+               "payload": {"block_relic_active": true, "operator_uid": "@actor"}}]
     }
   ]
 }
