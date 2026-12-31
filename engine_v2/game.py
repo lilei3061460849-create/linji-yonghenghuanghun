@@ -54,8 +54,12 @@ class Game:
         *,
         seed: int | None = None,
         echo: Callable[[str], None] | None = None,
+        book_owner: Character | None = None,
     ) -> None:
         self.characters = list(characters)
+        if book_owner is not None and book_owner not in self.characters:
+            raise ValueError("死者之书持有者须属于当前角色表")
+        self.book_owner = book_owner
         self.registry = registry or Registry()
         self.seed = seed if seed is not None else random.SystemRandom().getrandbits(64)
         self.rng = random.Random(self.seed)
@@ -1863,44 +1867,15 @@ class Game:
                 f"（来源：{who}），命 {before}→{target.hp}"
             )
             # 吸血（正文：造成伤害后回复自身等量，按本次实际伤害，扣格挡后）
-            if effect.payload.get("leech") and effect.source_uid:
-                actual = -delta
-                leecher = next((c for c in self.characters
-                                if c.uid == effect.source_uid and c.alive and c.present), None)
-                if leecher is not None and actual > 0 and not leecher.status_flag("block_heal"):
-                    before_hp = leecher.hp
-                    self.basic.change_hp(leecher, actual, who=who,
-                                         what=f"{label} 吸血（实际伤害 {actual}）")
-                    applied_heal = leecher.hp - before_hp
-                    self.emit(
-                        f"  吸血：{leecher.name} 回复 {actual} 点"
-                        f"（命 {before_hp}→{leecher.hp}，实际 +{applied_heal}）"
-                    )
-                    self.open_event(
-                        "heal", subject=leecher,
-                        label=f"{leecher.name} 受到回复",
-                        extra={"amount": actual, "actual": applied_heal},
-                    )
+            if effect.payload.get("leech") and delta < 0 and (leecher := self.by_uid(effect.source_uid)) is not None:
+                self.apply_heal(leecher, -delta, who=who, what=f"{label} 吸血（实际伤害 {-delta}）")
             return -delta
-        if target.status_flag("block_heal"):
-            self.emit(f"  执行：{target.name} 当前无法获得回复")
-            return 0
-        before = target.hp
-        self.basic.change_hp(
-            target, effect.amount, who=who,
-            what=f"{label} 回复{effect.amount}",
-        )
-        applied = target.hp - before
-        self.emit(
-            f"  执行：{target.name} 回复 {effect.amount} 点（来源：{who}），"
-            f"命 {before}→{target.hp}（实际 +{applied}）"
-        )
-        # 回复事件（回复反应层挂这里；血限/法限同步不算回复，不会开这张单）
-        self.open_event(
-            "heal", subject=target,
-            label=f"{target.name} 受到回复",
-            extra={"amount": effect.amount, "actual": applied},
-        )
+        blocked = target.status_flag("block_heal")
+        applied = self.apply_heal(target, effect.amount, who=who, what=f"{label} 回复{effect.amount}",
+                                  threshold_factor=effect.payload.get("threshold_factor", 1),
+                                  excluded=effect.payload.get("exclude_heal_threshold", False))
+        if blocked or not self.special.effect_target_available(target):
+            return applied
         clawback = effect.payload.get("clawback")
         if isinstance(clawback, bool):
             clawback = {"kind": "生命加成", "on_expire": []} if clawback else None
@@ -1915,6 +1890,24 @@ class Game:
                 who=who,
                 what="记录到期要扣回的实际加值",
             )
+        return applied
+
+    def apply_heal(self, target: Character, amount: int, *, who: str, what: str,
+                   threshold_factor: int = 1, excluded: bool = False) -> int:
+        """统一回复入口；面板同步仍走基本动作，不进入本窗口。"""
+        if amount <= 0 or not self.special.effect_target_available(target):
+            return 0
+        if target.status_flag("block_heal"):
+            self.emit(f"  执行：{target.name} 当前无法获得回复")
+            return 0
+        before = target.hp
+        applied = self.basic.change_hp(target, amount, who=who, what=what, check_events=False)
+        self.emit(f"  执行：{target.name} 回复 {amount} 点（来源：{who}），命 {before}→{target.hp}（实际 +{applied}）")
+        counted = self.special.record_heal(target, applied, factor=threshold_factor, excluded=excluded)
+        self.open_event("heal", subject=target, label=f"{target.name} 受到回复",
+                        extra={"amount": amount, "actual": applied, "counted": counted})
+        if not self.special.resolve_heal_threshold(target, counted) and applied > 0:
+            self.special.recheck(target, "hp")
         return applied
 
     def _name(self, key: str) -> str:
@@ -1964,7 +1957,7 @@ class Game:
     @ruling_boundary()
     def die(self, char: Character, *, killer_uid: str | None = None,
             reason: str = "直接死亡", cause: str | None = None,
-            corpse_race: str | None = None) -> bool:
+            corpse_race: str | None = None, check_end: bool = True) -> bool:
         """直接死亡：当即死亡，不等下回合（对照表 #62）。
 
         killer_uid＝致死效果的来源；None＝无击杀者（产出消散）。
@@ -1978,14 +1971,15 @@ class Game:
         self._killer_of[char.uid] = killer_uid
         self._finish_death(char, reason=reason, corpse_race=corpse_race,
                            announcement=f"{char.name} {reason}（当即死亡，不等下回合）")
-        self.check_battle_end()
+        if check_end:
+            self.check_battle_end()
         return True
 
     def _finish_death(self, char: Character, *, reason: str, announcement: str,
                       corpse_race: str | None = None) -> None:
         self.corpses.record_death(char, reason=reason, corpse_race=corpse_race)
         self.basic.set_cell(char, "alive", False, who="世界", what=reason)
-        if corpse_race is not None:
+        if char.hp:
             self.basic.set_cell(char, "hp", 0, who="世界", what="死亡后的生命")
         self.emit(f"  触发：{announcement}")
         self.open_event("hp.zero", subject=char, label=f"{char.name} {reason}")

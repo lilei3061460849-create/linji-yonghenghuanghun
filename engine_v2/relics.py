@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from engine_v2.arithmetic import ceil_div
 from engine_v2.model import GuardedList, RelicInstance
 from engine_v2.numeric import ValueLink
 
@@ -69,7 +70,8 @@ class RelicRules:
         elif self._spec(relic).fixed_personality is not None:
             form, battles = self._spec(relic).fixed_personality, 0
         else:
-            form, battles = relic.profiles.get(holder.uid, ("suspicion", 0))
+            default_form = "none" if "no_personality" in self._spec(relic).traits else "suspicion"
+            form, battles = relic.profiles.get(holder.uid, (default_form, 0))
         self._set_profile(holder, relic, form, battles, what="绑定持有者性格")
         if relic in holder.relics:
             self._bind_equipped_values(holder, relic, who=who)
@@ -234,6 +236,12 @@ class RelicRules:
 
     def battle_end(self) -> None:
         registry = self.game.registry
+        for holder in self.game.characters:
+            for relic in holder.relics:
+                percent = self._spec(relic).battle_end_repair_percent
+                if percent and relic.durability is not None and relic.max_durability > relic.durability:
+                    gain = ceil_div((relic.max_durability - relic.durability) * percent, 100)
+                    self.game.basic.change_relic_durability(holder, relic, gain, who="世界", what="战终恢复已损耐久")
         pending = sorted(((relic, c) for c in self.game.characters for relic in c.relics
                           if relic.personality == "suspicion"), key=lambda pair: pair[0].pickup_seq)
         for relic, holder in pending:

@@ -253,6 +253,24 @@
       "cost": [{"resource": "mana", "expr": "X"}, {"resource": "action", "expr": 1}],
       "target": {"mode": "explicit", "count": 1},
       "ops": [{"op": "add_status", "kind": "破碎", "remains": 1, "values": {"copy_received_damage": "X"}}]
+    },
+    {
+      "key": "amplify_next_heal_threshold", "heading": "扭曲", "settlement_category": "回血", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "3*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "add_status", "kind": "扭曲", "remains": "inf", "values": {"next_heal_doublings": "X"}}]
+    },
+    {
+      "key": "heal_with_double_threshold_count", "heading": "疯长", "settlement_category": "回血", "timing": "active",
+      "cost": [{"resource": "points", "expr": "X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "gain_hp", "amount": "4*X", "effect_payload": {"threshold_factor": 2}}]
+    },
+    {
+      "key": "execute_except_selected", "heading": "凋零", "settlement_category": "无", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "10*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "execute_at_hp_threshold", "target": "all_except_selected", "include_source_group": "spread", "at_most": "X"}]
     }
   ]
 }

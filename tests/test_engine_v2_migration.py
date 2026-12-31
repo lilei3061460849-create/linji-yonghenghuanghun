@@ -74,7 +74,7 @@ def pair(tmp_path):
     old.state.phase, old.state.combat_subphase = "in_combat", "player_actions"
     old.state.attribute_points = 25
     old.combat._bind_existing_hp_hooks()
-    new = Game(modern, seed=17)
+    new = Game(modern, seed=17, book_owner=modern[0])
     new.begin_round()
     return Pair(old, new, legacy, modern)
 
@@ -567,3 +567,79 @@ def test_damage_copies_use_pre_shield_amount_and_write_individual_losses(pair):
     assert loss == [4, 5, 5, 1] and target.hp == 136
     assert not any(s.kind == "破碎" for s in target.statuses) and not pair.legacy[1].has_status("破碎")
     print("破碎2：5点原伤挡1，实扣4，逐笔复制5、5；下一段只扣1，沿用旧实现单次窗口")
+
+
+def test_threshold_mark_multiplies_count_only_and_the_monster_leaves_without_kill_output(pair):
+    for name in ("扭曲", "慈悲"):
+        pair.give(name)
+    owner, monster, _ = pair.modern
+    pair.new.basic.set_cell(monster, "race_key", pair.new.special.monster_race, **SOURCE)
+    pair.set_value(1, "hp", 70)
+    pair.cast("扭曲", 4, 1)
+    pair.cast("慈悲", 8, 1)
+    assert monster.hp == 78 and monster.alive and not monster.present and owner.points == 25
+    assert not pair.new.corpses.records and not pair.new.special.pending_redemption
+    raw = [item for item in pair.old.state.consumables if item.kind == "infinite_meat"]
+    product, = pair.new.special.heal_products
+    relic = product["relic"]
+    assert len(raw) == 1 and (raw[0].current_uses, raw[0].max_uses) == (1, 1)
+    assert relic in owner.relics and (relic.durability, relic.max_durability) == (1, 1)
+    print("扭曲4＋慈悲8：实际生命70→78，计128≥121；怪物照旧离场、无击杀产点，入库1/1肉块")
+
+
+def test_heal_multiplier_uses_capped_single_increase_and_executes_non_monster(pair):
+    pair.give("疯长")
+    pair.legacy[1].entity_type = "轮回者"
+    pair.set_value(0, "points", 100)
+    owner, target, _ = pair.modern
+    pair.set_value(1, "hp", 87)
+    pair.cast("疯长", 15, 1)
+    assert target.hp == 147 and target.alive                  # 60 × 2 = 120 < 121
+    pair.cast("疯长", 16, 1)
+    assert target.hp == 151 and target.alive                  # 名义64，实际4，单笔8 < 121
+    pair.set_value(1, "hp", 87)
+    pair.cast("疯长", 16, 1)
+    assert target.hp == 0 and not target.alive               # 64 × 2 = 128 ≥ 121
+    assert owner.points == 53 and not pair.new.special.heal_products
+    print("疯长：60实增计120不死；过疗只计8；64实增计128，非怪物命零、不产肉块")
+
+
+def test_low_hp_execution_bypasses_floor_exempts_selected_and_is_not_a_listener(pair):
+    for name in ("不死", "凋零"):
+        pair.give(name)
+    pair.legacy[1].entity_type = "轮回者"
+    pair.legacy[2].mutation_count = 200
+    pair.new.basic.set_cell(pair.modern[2], "race_key", pair.new.special.monster_race, **SOURCE)
+    pair.new.basic.change_mutation(pair.modern[2], 200, **SOURCE)
+    pair.cast("不死", 1, 2)
+    pair.set_value(1, "hp", 2)
+    pair.set_value(2, "hp", 2)
+    owner, protected, doomed = pair.modern
+    pair.old.state.turn_side = "player_side"
+    pair.legacy[0].actions_used_this_round = 0
+    pair.new.basic.gain_action(owner, 1, what="继续对照")
+    old = pair.old.execute_action("use_daowen", {"daowen_name": "凋零", "x": 2, "target_ref": "enemy:0",
+                                                "trigger_spell_choices": {}})
+    new = pair.new.use_ability(owner, "凋零", 2, [protected])
+    assert old["success"] and new.valid, (old.get("error"), new.forbid_reason)
+    # 旧版在脱战/战终入账，新版在命零入账；两者都按同一折算量给18。
+    assert (pair.old.state.attribute_points, owner.points) == (25, 43)
+    assert pair.old.combat.disengage_kill_rewards()[0] == 18
+    pair.assert_panels()
+    assert protected.alive and protected.hp == 2 and not doomed.alive and doomed.hp == 0
+    assert not any(sheet.event == "hp.loss" and sheet.subject is doomed for sheet in pair.new.sheets)
+    pair.new.basic.change_hp(owner, -149, **SOURCE)
+    assert owner.alive and owner.hp == 2 and not owner.statuses
+    print("凋零2：被选中者2命获豁免；另一人绕过血量地板直接判死，无失血事件；后续降至2不追杀")
+
+
+def test_low_hp_execution_exempts_the_sources_entire_spread_set(pair):
+    pair.legacy[1].entity_type = pair.legacy[2].entity_type = "轮回者"
+    pair.give("凋零")
+    pair.give("波及")
+    pair.cast("波及", 1, 2, legacy_params={"targets": [{"target_ref": "enemy:1"}]})
+    pair.set_value(1, "hp", 2)
+    pair.set_value(2, "hp", 1)
+    pair.cast("凋零", 2, 1)
+    assert all(char.alive for char in pair.modern)
+    print("凋零2：显选2命、同源波及1命，二者同集合豁免，没有互相判死")

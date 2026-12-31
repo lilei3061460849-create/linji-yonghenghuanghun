@@ -178,6 +178,13 @@
           ]
         }
       }
+    },
+    {
+      "key": "reusable_heal_reward", "heading": "无限肉块", "durability": 1,
+      "traits": ["no_personality"], "battle_end_repair_percent": 80,
+      "active": {"use": {"target": "self", "ops": [
+        {"op": "gain_hp", "amount": 10, "effect_payload": {"exclude_heal_threshold": true}}
+      ]}}
     }
   ]
 }

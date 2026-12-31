@@ -467,3 +467,25 @@ def test_morph_restores_the_original_relic_instance_after_staggered_expiry():
         game.end_status(status)
     assert hero.race_key == "race_microlight" and hero.alive
     assert game.innate_relic(hero) is relic and relic.durability == 1
+
+
+def test_heal_event_product_is_exempt_and_recharges_even_at_zero_durability():
+    holder, other = char("持有者", blood=12, hp=1), char("对手", "B")
+    game = Game([holder, other], book_owner=holder, seed=17)
+    reward = game.registry.lethal_events["aibian"]["reward_relic_key"]
+    relic = game.basic.grant_relic(holder, reward, **SOURCE)
+    game.begin_round()
+    assert game.use_relic(holder, relic).valid
+    assert holder.alive and holder.hp == 11 and relic.durability == 0
+    game.cleanup_battle_end()
+    assert relic in holder.relics and relic.durability == 1 and relic.personality == "none"
+
+
+def test_hp_limit_sync_and_immunity_do_not_naturally_trigger_heal_threshold():
+    first, immune = char("持有者", blood=100, hp=1), char("免疫者", "B", blood=100, hp=1)
+    game = Game([first, immune])
+    game.basic.grant_immunity(immune, game.registry.lethal_events["aibian"]["name"])
+    game.begin_round()
+    game.basic.set_panel(first, "blood_limit", 601, **SOURCE)
+    assert first.alive and first.hp == 502
+    assert game.apply_heal(immune, 99, **SOURCE) == 99 and immune.alive

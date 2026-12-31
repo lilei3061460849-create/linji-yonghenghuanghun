@@ -1,4 +1,4 @@
-"""异变、迷失、救赎和雕塑：两代引擎读同一份《死者之书》结构化参数。"""
+"""异变、迷失、救赎、癌变和雕塑：两代引擎读同一份《死者之书》结构化参数。"""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -22,6 +22,7 @@ class SpecialEvents:
     def __init__(self, game: Game) -> None:
         self.game = game
         self.lost = game.registry.lethal_events["mishi"]
+        self.heal_threshold = game.registry.lethal_events["aibian"]
         special = game.registry.special_events
         self.redemption = special["jiu_shu"]
         self.sculpture = special["diaosu"]
@@ -30,6 +31,7 @@ class SpecialEvents:
         self.candidates: dict[str, bool] = {}
         self._deferred_redemption: set[str] = set()
         self.sculptures: list[dict] = []
+        self.heal_products: list[dict] = []
         self.sculpture_round = 0
         self.zero_mana_rounds: dict[str, int] = {}
 
@@ -71,6 +73,45 @@ class SpecialEvents:
                               corpse_race=self.monster_race)
         if changed != "race_key":
             self.check_redemption(char, source_uid=source_uid)
+
+    def record_heal(self, char: Character, applied: int, *, factor: int, excluded: bool) -> int:
+        """算本笔实增；放大只影响判定，下一次回复消费一次性叠层。"""
+        if not self.game.round_no or self.game.battle_over:
+            return 0
+        doublings = 0
+        for status in char.active_statuses():
+            layers = status.values.get("next_heal_doublings", 0)
+            if layers > 0:
+                doublings += layers
+                self.game.basic.detach_status(char, status, who=char.name, what="用完一次回复判定倍率")
+        if excluded or applied <= 0 or self.game.basic.hp_cap_exempt(char):
+            return 0
+        # 只需比较门槛；溢出的倍数没有额外效果，也不应构造无界整数。
+        return applied * factor << min(doublings, char.blood_limit.bit_length())
+
+    def resolve_heal_threshold(self, char: Character, counted: int) -> bool:
+        if not counted or not self.effect_target_available(char) or self.suppressed(char):
+            return False
+        name = self.heal_threshold["name"]
+        if name in self.game.immune_causes(char):
+            return False
+        threshold = _scaled(char.blood_limit, self.heal_threshold["threshold_ratio"])
+        if not threshold or counted < threshold:
+            return False
+        self.game.emit(f"【{name}】{char.name} 本笔计入量 {counted}≥{threshold}")
+        if not self.is_monster(char):
+            return self.game.die(char, cause=name, reason=name)
+        if not self.game.leave_battle(char, reason=name, cause=name, check_end=False):
+            return False
+        key = self.heal_threshold["reward_relic_key"]
+        spec = self.game.registry.relic(key)
+        owner = self.game.book_owner
+        relic = None if owner is None else self.game.basic.grant_relic(owner, key, who="世界", what=f"{name}产物入库")
+        self.heal_products.append({"uid": char.uid, "name": spec.name, "holder_uid": owner.uid if relic else None,
+                                   "relic": relic if relic else RelicInstance(key, spec.durability)})
+        self.game.emit(f"  产物：{spec.name}" + (f"由{owner.name}取得" if relic else "未入持有栏"))
+        self.game.check_battle_end()
+        return True
 
     def redemption_hp_threshold(self, char: Character) -> int:
         return _scaled(char.blood_limit, self.redemption["hp_threshold_ratio"])
@@ -205,11 +246,12 @@ class SpecialEvents:
 
     def checkpoint(self) -> tuple:
         return (self.pending_redemption, dict(self.candidates), list(self.sculptures),
-                self.sculpture_round, dict(self.zero_mana_rounds))
+                self.sculpture_round, dict(self.zero_mana_rounds), list(self.heal_products))
 
     def restore(self, checkpoint: tuple) -> None:
-        pending, candidates, sculptures, self.sculpture_round, zero = checkpoint
+        pending, candidates, sculptures, self.sculpture_round, zero, heal_products = checkpoint
         self.pending_redemption = pending
         self.candidates = dict(candidates)
         self.sculptures = list(sculptures)
         self.zero_mana_rounds = dict(zero)
+        self.heal_products = list(heal_products)

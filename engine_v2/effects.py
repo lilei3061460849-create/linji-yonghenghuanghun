@@ -80,9 +80,16 @@ def _sheet_source_key(sheet: Any) -> str | None:
 def op_targets(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -> list:
     actor = getattr(sheet, "actor", None)
     selected = ctx.get("targets", sheet.targets if sheet is not None else [])
+    owner = ctx.get("owner", actor)
+    group = op.get("include_source_group")
+    if group is not None and selected and owner is not None:
+        selected = [*selected, *(char for char in game.characters if char is not owner and any(
+            status.payload.get("group") == group and status.payload.get("group_source_uid") == owner.uid
+            for status in char.active_statuses()
+        ))]
     # 到期事件仍能在离场的原持有者上清账；全场选择始终使用当前在场名单。
     return recipients(game, op.get("target", "self" if own_relic_op(op) else "selected"),
-                      ctx.get("owner", actor), selected,
+                      owner, selected,
                       filter_selected=getattr(sheet, "kind", None) != "event" or "listener" in ctx)
 
 
@@ -132,22 +139,23 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
     if kind in HP_EFFECTS:
         for target in targets:
             amount = value("amount", target)
-            delta = amount if kind == "gain_hp" else -amount
-            before = target.hp
-            # 击杀来源＝结算单发动者（lose_hp 才记；gain_hp 无来源）
-            source_uid = actor.uid if actor is not None and delta < 0 else None
-            game.basic.change_hp(
-                target, delta, who=who,
-                what=f"{op.get('note', '到期结算')}{amount}",
-                source_uid=source_uid,
-            )
-            game.emit(f"  结算：{target.name} 命 {target.hp}")
+            what = f"{op.get('note', '到期结算')}{amount}"
             if kind == "gain_hp":
-                applied = target.hp - before
-                game.open_event(
-                    "heal", subject=target, label=f"{target.name} 受到回复",
-                    extra={"amount": amount, "actual": applied},
-                )
+                params = op.get("effect_payload", {})
+                game.apply_heal(target, amount, who=who, what=what, threshold_factor=params.get("threshold_factor", 1),
+                                excluded=params.get("exclude_heal_threshold", False))
+            else:
+                game.basic.change_hp(target, -amount, who=who, what=what, source_uid=ctx.get("source_uid", actor.uid if actor is not None else None))
+                game.emit(f"  结算：{target.name} 命 {target.hp}")
+        return
+
+    if kind == "execute_at_hp_threshold":
+        pending = [target for target in dict.fromkeys(targets) if target.hp <= value("at_most", target)]
+        for target in pending:
+            if game.special.effect_target_available(target):
+                game.die(target, reason=sheet.title(), killer_uid=ctx.get("source_uid"), check_end=False)
+        if pending:
+            game.check_battle_end()
         return
 
     if kind == "merge_creations":
@@ -425,7 +433,7 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
                 kind=f"{label}#{gid}",
                 source_key=_sheet_source_key(sheet),
                 remains=remains(member),
-                payload={"gid": gid, "group": op["group"]},
+                payload={"gid": gid, "group": op["group"], "group_source_uid": owner.uid if owner is not None else None},
                 listeners=tuple(op.get("listen", ())),
                 on_expire=tuple(op.get("on_expire", ())),
                 on_threshold=tuple(op.get("on_threshold", ())),

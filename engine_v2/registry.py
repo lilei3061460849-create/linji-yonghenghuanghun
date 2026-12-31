@@ -26,6 +26,7 @@ PRIMITIVE_OPS = frozenset(
         "lose_hp",
         "lose_hp_direct",
         "gain_hp",
+        "execute_at_hp_threshold",
         "add_status",
         "make_group",
         "disable_abilities",
@@ -143,7 +144,7 @@ DEFAULT_RESONANCE_TYPES: tuple[str, ...] = ()
 # Only slots the runtime actually evaluates as numbers. Counts for pools/thresholds are literal.
 _OP_AMOUNTS = {
     "lose_hp": ("amount", "fixed_total", "part_total", "random_total", "times"),
-    "lose_hp_direct": ("amount",), "gain_hp": ("amount",),
+    "lose_hp_direct": ("amount",), "gain_hp": ("amount",), "execute_at_hp_threshold": ("at_most",),
     "add_panel": ("amount",), "surge_panel": ("amount",), "add_mutation": ("amount",),
     "add_resource": ("amount",), "lose_resource": ("amount",),
     "extend_status": ("amount",), "set_role_count": ("amount",),
@@ -237,6 +238,7 @@ class RelicSpec:
     active: dict[str, RelicMode] = field(default_factory=dict)
     fixed_personality: str | None = None
     on_equip: tuple[dict[str, Any], ...] = ()
+    battle_end_repair_percent: int = 0
 
     @property
     def innate(self) -> bool:
@@ -402,6 +404,9 @@ class Registry:
             if op["op"] in _CONTEXT_OPS and scope != "selected":
                 raise SpecError(f"{where} 的 {op['op']} 操作单据或凭据，不接受额外对象：{scope}")
             kind = op["op"]
+            if "include_source_group" in op and (scope != "all_except_selected"
+                    or not isinstance(op["include_source_group"], str) or not op["include_source_group"]):
+                raise SpecError(f"{where} 的来源组扩展仅用于排除目标集合，须指定组类别")
             if kind in {"add_resource", "lose_resource"} and op.get("resource") not in {"points", "fake_points", "mana"}:
                 raise SpecError(f"{where} 的 {kind} 需要有效的资源池")
             relic_fields = {"add_durability": {"amount"}, "destroy_relics": {"at_most"},
@@ -410,6 +415,15 @@ class Registry:
                 raise SpecError(f"{where} 的 {kind} 缺少耐久数值")
             if kind == "add_durability" and op.get("relics", "source") not in {"source", "held"}:
                 raise SpecError(f"{where} 的耐久增减需要有效的遗物范围")
+            if kind == "execute_at_hp_threshold" and "at_most" not in op:
+                raise SpecError(f"{where} 须指定直接死亡的生命阈值")
+            if kind == "gain_hp":
+                effect = op.get("effect_payload", {})
+                if not isinstance(effect, dict):
+                    raise SpecError(f"{where} 的回复效果参数须为映射")
+                factor = effect.get("threshold_factor", 1)
+                if type(factor) is not int or factor < 1 or type(effect.get("exclude_heal_threshold", False)) is not bool:
+                    raise SpecError(f"{where} 的回复判定倍率与豁免需为正整数与布尔值")
             if "part_total" in op:
                 if (kind != "lose_hp" or scope != "selected" or not single_selection
                         or "times" not in op or {"amount", "random_total", "fixed_total"} & op.keys()):
@@ -626,11 +640,15 @@ class Registry:
         on_equip = self._validate_ops(raw.get("on_equip"), f"{name}·持有", relic_context=True)
         if any(op["op"] != "follow_value" or op.get("target", "self") != "self" for op in on_equip):
             raise SpecError(f"{name} 的 on_equip 只登记持有者自身的数值跟随")
+        repair = raw.get("battle_end_repair_percent", 0)
+        if type(repair) is not int or not 0 <= repair <= 100 or (repair and durability is None):
+            raise SpecError(f"{name} 的战终修复须为有限耐久遗物的 0～100 整数百分比")
         return RelicSpec(
             key=raw["key"], name=name, text=text, durability=durability,
             traits=tuple(raw.get("traits", ())), offset_type=raw.get("offset_type"),
             listen=self._validate_listen(raw.get("listen"), name, relic_context=True),
             active=self._relic_modes(raw, name), fixed_personality=self._fixed_personality(raw), on_equip=on_equip,
+            battle_end_repair_percent=repair,
         )
 
     def _load_relics(self) -> None:
