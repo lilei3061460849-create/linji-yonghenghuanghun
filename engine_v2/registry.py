@@ -214,6 +214,13 @@ class DeclarationSpec:
 
 
 @dataclass(frozen=True)
+class MapActionSpec:
+    operation: str
+    max_x: int
+    terrain: str | None = None
+
+
+@dataclass(frozen=True)
 class AbilitySpec:
     key: str
     name: str
@@ -231,6 +238,7 @@ class AbilitySpec:
     declarations: tuple[DeclarationSpec, ...] = ()
     settlement_category: str | None = None
     channel: str = "action"
+    map_action: MapActionSpec | None = None
 
     def describe(self) -> str:
         return f"{self.name}（{self.key}）：{self.text}"
@@ -258,6 +266,7 @@ class RelicSpec:
     fixed_personality: str | None = None
     on_equip: tuple[dict[str, Any], ...] = ()
     battle_end_repair_percent: int = 0
+    terrain_permissions: tuple[str, ...] = ()
 
     @property
     def innate(self) -> bool:
@@ -642,8 +651,28 @@ class Registry:
             raise SpecError(f"{name} 的结算类别未登记：{category}")
         declarations = self.declaration_specs(raw.get("declarations"), name)
         channel = raw.get("channel", "action")
-        if channel not in ("action", "ruling"):
+        if channel not in ("action", "ruling", "map"):
             raise SpecError(f"{name} 的发动通道未登记：{channel}")
+        map_action = None
+        if channel == "map":
+            config = raw.get("map_action")
+            if not isinstance(config, dict):
+                raise SpecError(f"{name} 缺少地图动作规格")
+            operation, max_x, terrain = (config.get(field) for field in ("operation", "max_x", "terrain"))
+            if (operation not in ("convert_adjacent_terrain", "spawn_lookalikes")
+                    or type(max_x) is not int or not 1 <= max_x <= 8
+                    or (operation == "convert_adjacent_terrain" and (not isinstance(terrain, str) or not terrain))
+                    or (operation == "spawn_lookalikes" and terrain is not None)
+                    or ops or listen or requires or duration is not None or raw.get("cooldown") is not None
+                    or declarations or target.mode != "explicit" or target.domain != "character"
+                    or expression_names(target.count) or target.count_for(1) != 0
+                    or len(costs) != 1 or costs[0].resource != "depletion"
+                    or costs[0].trait or costs[0].waived_by
+                    or any(costs[0].amount(x) < 0 for x in range(1, max_x + 1))):
+                raise SpecError(f"{name} 的地图发动须声明地图动作、X 上限及枯竭代价，不进入战斗流程")
+            map_action = MapActionSpec(operation, max_x, terrain)
+        elif "map_action" in raw:
+            raise SpecError(f"{name} 只能在地图通道登记地图动作")
         if channel == "ruling":
             if (not declarations or any(d.on != "sheet.open" or d.judge != d.on for d in declarations)
                     or costs or ops or listen or requires or type(raw.get("cooldown")) is not int
@@ -665,7 +694,7 @@ class Registry:
             requires=requires,
             cooldown=raw.get("cooldown"),
             declarations=declarations,
-            settlement_category=category, channel=channel,
+            settlement_category=category, channel=channel, map_action=map_action,
         )
 
     def install_ability(self, raw: dict[str, Any]) -> AbilitySpec:
@@ -720,12 +749,16 @@ class Registry:
         repair = raw.get("battle_end_repair_percent", 0)
         if type(repair) is not int or not 0 <= repair <= 100 or (repair and durability is None):
             raise SpecError(f"{name} 的战终修复须为有限耐久遗物的 0～100 整数百分比")
+        permissions = raw.get("terrain_permissions", [])
+        if (not isinstance(permissions, list) or any(not isinstance(key, str) or not key for key in permissions)
+                or len(set(permissions)) != len(permissions)):
+            raise SpecError(f"{name} 的地图通行权限须为不重复的地形键")
         return RelicSpec(
             key=raw["key"], name=name, text=text, durability=durability,
             traits=tuple(raw.get("traits", ())), offset_type=raw.get("offset_type"),
             listen=self._validate_listen(raw.get("listen"), name, relic_context=True),
             active=self._relic_modes(raw, name), fixed_personality=self._fixed_personality(raw), on_equip=on_equip,
-            battle_end_repair_percent=repair,
+            battle_end_repair_percent=repair, terrain_permissions=tuple(permissions),
         )
 
     def _load_relics(self) -> None:

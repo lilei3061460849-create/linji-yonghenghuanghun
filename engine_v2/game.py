@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import random
 from collections import Counter
-from typing import Any, Callable, Iterable
+from typing import TYPE_CHECKING, Any, Callable, Iterable
 
 from engine_v2 import effects as op_runner
 from engine_v2.ability_calls import AbilityCalls
@@ -31,6 +31,7 @@ from engine_v2.special_events import SpecialEvents
 from engine_v2.events import EventBus, ceil_share
 from engine_v2.expressions import validate_expr
 from engine_v2.ledger import Ledger
+from engine_v2.map_actions import MapActions
 from engine_v2.mobility import FieldMobility
 from engine_v2.model import AbilityInstance, Character, RelicInstance, Status
 from engine_v2.numeric import ValueLink, own_relic_op
@@ -39,6 +40,10 @@ from engine_v2.relics import CONTROL_OPS, RelicRules
 from engine_v2.selection_control import SelectionControl
 from engine_v2.targeting import role_slots
 from engine_v2.sheet import CostItem, Effect, Sheet
+
+if TYPE_CHECKING:
+    from engine.world import WorldState
+
 
 PHASES = ("开单", "付代价", "插手", "执行", "记账", "触发")
 # 事件套事件的上限：数据里的 listen 互相触发时得早点炸，而不是跑到天亮。
@@ -79,6 +84,7 @@ class Game:
         self.transfers = AbilityTransfers(self)
         self.calls = AbilityCalls(self)
         self.discoveries = DiscoveryRules(self)
+        self.map_actions = MapActions(self)
         self.mobility = FieldMobility(self)
         self.cycles = CharacterCycles(self)
         self.controls = SelectionControl(self)
@@ -115,6 +121,7 @@ class Game:
         self._killer_of: dict[str, str | None] = {}
         # 战终标记（check_battle_end 设置；rewind_to_round_start 撤销）
         self.battle_over: bool = False
+        self._battle_started = False
         self.battle_result: str | None = None
         # 回始那一刻的快照：倒回要按它把队列与几处内存标记一起退回去
         self._round_open = False
@@ -236,6 +243,8 @@ class Game:
         if self.battle_over:
             raise RuntimeError("战斗已结束（战终）；要继续请 rewind_to_round_start 倒回或另开新局")
         self.round_no += 1
+        if self.round_no == 1 and not self.battle_in_progress:
+            self.start_battle()  # 战始在本回合快照之前：枯竭已扣清，回合倒回不重挂。
         self._turn_visits.clear()
         self._round_checkpoint = self.ledger.checkpoint()
         self._tie_snapshot = self._tie_orders.copy()
@@ -246,8 +255,6 @@ class Game:
         self._killer_of_snapshot = dict(self._killer_of)
         self._mutation_snapshot = {char.uid: char.mutation for char in self.characters}
         self._special_snapshot = self.special.checkpoint()
-        if self.round_no == 1:
-            self.start_battle()          # 战始（一场一次）：法力给满＋枯竭结算
         self.cycles.begin_world()
         # ① 回增：回合数 +1（数据里可挂 round.increase 监听；对照表 #35）
         self.open_event("round.increase", label=f"第{self.round_no}回合 回增（回合数+1）")
@@ -322,7 +329,7 @@ class Game:
             if not char.has_ability(key):
                 raise ValueError(f"{char.name} 未持有 {self._name(key)}，不能定义该法术")
             if self.registry.abilities[key].channel != "action":
-                raise ValueError("独立裁定不能编入法术")
+                raise ValueError("独立裁定或地图发动不能编入法术")
             step_x = step.get("x", "X")
             validate_expr(step_x, {"count"})
             norm_steps.append({"ability": key, "x": step_x,
@@ -459,6 +466,10 @@ class Game:
             finally:
                 self._spell_depth -= 1
 
+    @property
+    def battle_in_progress(self) -> bool:
+        return self._battle_started and not self.battle_over
+
     @ruling_boundary()
     def start_battle(self) -> None:
         """战始（跨战概念）：法力一场一池——按法限给满，再结算枯竭登记。
@@ -467,6 +478,7 @@ class Game:
         当前法力 -X（最低 0），随后清除登记（同一笔只结算一次）。
         冷却不重置：冷却X 要「再打完 X 场」（战终统一 -1）。
         """
+        self._battle_started = True
         self.bus.hp_loss_totals = {}  # 新场的阈值累计独立；旧账本的撤销闭包仍指向原场字典。
         self.emit("【战始】法力按法限给满（一场一池），结算枯竭登记")
         for char in self.characters:
@@ -993,6 +1005,11 @@ class Game:
         return self._use_ability(actor, key_or_name, x, targets, params=params)
 
     @ruling_boundary()
+    def use_map_ability(self, world: WorldState, actor: Character, key_or_name: str, x: int, *,
+                        params: dict[str, Any] | None = None) -> Sheet:
+        return self.map_actions._use(world, actor, key_or_name, x, params=params)
+
+    @ruling_boundary()
     def command_creation(self, controller: Character, char: Character, order: AbilityOrder) -> Sheet:
         self.creations.require_control(controller, char)
         return self.use_ability(char, order.key, order.x, list(order.targets), params=order.params)
@@ -1043,6 +1060,9 @@ class Game:
 
     def _preflight_ability(self, sheet: Sheet) -> bool:
         spec = sheet.ability
+        if spec.channel == "map":
+            sheet.forbid("该道纹只接受开放地图发动")
+            return False
         if not (self._validate_ruling(sheet) if spec.channel == "ruling" else self._static_validate(sheet)):
             return False
         return self._prepare_declarations(sheet, spec.declarations, f"ability:{spec.key}")
@@ -2253,6 +2273,7 @@ class Game:
     def cleanup_battle_end(self, *, completed: bool = True) -> None:
         """战终清理：清除持续效果（含持续∞；带撤销钩子的同步撤销）、法力复原、
         玩家侧假属性点归零（正文「属性·假属性点」：战终假池归零只对玩家侧）。"""
+        self._battle_started = False
         self.special.zero_mana_rounds.clear()
         self.mobility.clear_returns()
         for char in list(self.characters):
@@ -2364,6 +2385,7 @@ class Game:
         self.turn_owner = None
         self._turn_visits.clear()
         if self._round_open:
+            self._battle_started = True
             self.cycles.begin_world()
             self.mobility.return_due()
         for char in list(self.characters):

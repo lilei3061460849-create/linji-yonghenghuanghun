@@ -2332,39 +2332,13 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             if player_actor is None:
                 return {"success": False, "error": "开放地图中找不到轮回者位置"}
             player_actor.species = "鲛族" if self._entity_is_merfolk(actor) else ""
-            cells = params.get("terrain_cells")
-            if not isinstance(cells, list) or len(cells) != x:
-                return {"success": False, "error": f"唤潮X={x}必须提交恰好{x}个terrain_cells坐标"}
-            parsed = []
-            for cell in cells:
-                if isinstance(cell, dict):
-                    cx, cy = cell.get("x"), cell.get("y")
-                elif isinstance(cell, (list, tuple)) and len(cell) == 2:
-                    cx, cy = cell
-                else:
-                    return {"success": False, "error": "terrain_cells每项必须是{x,y}或[x,y]"}
-                if (not isinstance(cx, int) or isinstance(cx, bool)
-                        or not isinstance(cy, int) or isinstance(cy, bool)):
-                    return {"success": False, "error": "水流地形坐标必须为整数"}
-                pos = (cx, cy)
-                if pos in parsed:
-                    return {"success": False, "error": "terrain_cells不能包含重复坐标"}
-                if abs(cx - player_actor.x) > 1 or abs(cy - player_actor.y) > 1 or pos == player_actor.position:
-                    return {"success": False, "error": "唤潮只能选择自身周围八格"}
-                terrain = world.map.terrain_at(pos)
-                if terrain in {"wall", "building", "void", "water_current"}:
-                    return {"success": False, "error": f"坐标{pos}不是可用地图格"}
-                if world.map.location_at(pos) is not None:
-                    return {"success": False, "error": f"坐标{pos}已有特殊地点，不能改为水流"}
-                parsed.append(pos)
+            parsed = world.terrain_conversion_cells(player_actor.position, params.get("terrain_cells"), x, "water_current")
             try:
                 calc = DaoWenEngine.resolve("唤潮", x, target=actor, caster=actor)
             except Exception as exc:
                 return {"success": False, "error": f"唤潮计算失败：{exc}"}
             payment = self.combat.pay_daowen_numeric_cost("唤潮", calc, actor)
-            for pos in parsed:
-                world.map.terrain[world.map.key(pos)] = "water_current"
-            world.map.version += 1
+            world.convert_terrain(parsed, "water_current")
             world.record("tidecall_terrain_created", actor.runtime_id, cells=[list(p) for p in parsed],
                          terrain="water_current", traversable_by="鲛族")
             self.state.world_state = world.to_dict()
@@ -2402,26 +2376,13 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             if player_actor is None:
                 return {"success": False, "error": "开放地图中找不到轮回者位置"}
             player_actor.species = "鲛族" if self._entity_is_merfolk(actor) else ""
-            # 所有幻象都与施术者重叠生成，随后各自朝不同方向自主移动。
-            parsed = [player_actor.position] * x
             try:
                 calc = DaoWenEngine.resolve("蜃景", x, target=actor, caster=actor)
             except Exception as exc:
                 return {"success": False, "error": f"蜃景计算失败：{exc}"}
             payment = self.combat.pay_daowen_numeric_cost("蜃景", calc, actor)
-            created = []
-            for idx, pos in enumerate(parsed, start=1):
-                illusion = WorldActorState(
-                    actor_id=f"world-{uuid.uuid4().hex}",
-                    name=player_actor.name, kind=player_actor.kind, x=pos[0], y=pos[1],
-                    alive=True, faction=player_actor.faction, mode="autonomous",
-                    owner_actor_id=player_actor.actor_id,
-                    vision_range=player_actor.vision_range, species=player_actor.species,
-                    memory=[{"kind": "mirage_route", "direction_index": idx - 1}],
-                    is_illusion=True)
-                world.add_actor(illusion)
-                created.append({"actor_id": illusion.actor_id, "position": list(pos)})
-            world.map.version += 1
+            illusions = world.add_lookalikes(player_actor, x, new_id=lambda: f"world-{uuid.uuid4().hex}")
+            created = [{"actor_id": illusion.actor_id, "position": list(illusion.position)} for illusion in illusions]
             world.record("mirage_created", player_actor.actor_id, count=len(created),
                          illusions=created, cost=x, cost_type="枯竭")
             self.state.world_state = world.to_dict()

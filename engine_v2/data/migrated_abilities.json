@@ -406,6 +406,16 @@
       "target": {"mode": "explicit", "count": 1},
       "ops": [{"op": "add_status", "kind": "百炼", "remains": "X",
                "payload": {"operator_uid": "@actor"}, "values": {"relic_hp_factor": 2}}]
+    },
+    {
+      "key": "convert_neighbor_terrain", "heading": "唤潮", "settlement_category": "无", "timing": "active", "channel": "map",
+      "cost": [{"resource": "depletion", "expr": "X"}], "target": {"mode": "explicit", "count": 0},
+      "map_action": {"operation": "convert_adjacent_terrain", "max_x": 8, "terrain": "water_current"}
+    },
+    {
+      "key": "create_map_lookalikes", "heading": "蜃景", "settlement_category": "无", "timing": "active", "channel": "map",
+      "cost": [{"resource": "depletion", "expr": "X"}], "target": {"mode": "explicit", "count": 0},
+      "map_action": {"operation": "spawn_lookalikes", "max_x": 8}
     }
   ]
 }

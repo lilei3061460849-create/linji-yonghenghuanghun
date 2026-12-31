@@ -73,6 +73,7 @@
       "key": "merfolk_blood",
       "heading": "鲛族血脉",
       "durability": null,
+      "terrain_permissions": ["water_current"],
       "traits": [
         "innate_race_relic"
       ]

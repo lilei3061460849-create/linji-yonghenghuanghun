@@ -90,6 +90,9 @@ def test_every_ability_is_pure_data():
         if spec.channel == "ruling":
             assert type(spec.cooldown) is int and spec.cooldown > 0
             assert spec.declarations and all(d.on == d.judge == "sheet.open" for d in spec.declarations)
+        elif spec.channel == "map":
+            assert spec.map_action is not None and not spec.ops
+            assert len(spec.costs) == 1 and spec.costs[0].resource == "depletion"
         else:
             assert spec.costs, f"{spec.key} 没有代价"
             assert spec.ops, f"{spec.key} 没有动作"
