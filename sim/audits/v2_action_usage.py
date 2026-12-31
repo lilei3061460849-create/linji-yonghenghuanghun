@@ -17,18 +17,34 @@ from engine_v2.registry import DATA_DIR, LISTENER_ACTIONS, PRIMITIVE_OPS
 FAMILIES = ("op", "action", "operation", "trait")
 
 
-def references(value: Any) -> Iterator[tuple[str, str]]:
-    if isinstance(value, list):
-        for child in value:
-            yield from references(child)
-    elif isinstance(value, dict):
-        for field, child in value.items():
-            if field in FAMILIES and field != "trait" and isinstance(child, str):
-                yield field, child
-            elif field == "traits":
-                yield from (("trait", name) for name in child)
-            else:
-                yield from references(child)
+def op_references(ops: list[dict[str, Any]]) -> Iterator[tuple[str, str]]:
+    for op in ops:
+        yield "op", op["op"]
+        yield from listener_references(op.get("listen", []))
+        for phase in ("on_expire", "on_threshold"):
+            yield from op_references(op.get(phase, []))
+        if isinstance(clawback := op.get("clawback"), dict):
+            yield from op_references(clawback.get("on_expire", []))
+
+
+def listener_references(listeners: list[dict[str, Any]]) -> Iterator[tuple[str, str]]:
+    for listener in listeners:
+        for action in listener.get("do", []):
+            yield "action", action["action"]
+            if action["action"] == "run_ops":
+                yield from op_references(action.get("ops", []))
+
+
+def references(entry: dict[str, Any]) -> Iterator[tuple[str, str]]:
+    """Scan executable declaration slots, not arbitrary payload or cost metadata."""
+    yield from op_references(entry.get("ops", []))
+    yield from op_references(entry.get("on_equip", []))
+    yield from listener_references(entry.get("listen", []))
+    for mode in entry.get("active", {}).values():
+        yield from op_references(mode.get("ops", []))
+    if (map_action := entry.get("map_action")) is not None:
+        yield "operation", map_action["operation"]
+    yield from (("trait", name) for name in entry.get("traits", []))
 
 
 def entries(path: Path) -> Iterator[tuple[str, dict]]:
