@@ -49,6 +49,7 @@ class CostItem:
     relic: RelicInstance | None = None
     passive: bool = False             # 遗物被动代价
     paid: bool = False
+    actual: int = 0                  # 实付（排除抵扣与未付份额）
     skipped: bool = False
     # 已经处理过这笔代价的监听器（防止自己拆出来的新代价又被自己拆）
     done_listeners: tuple[str, ...] = ()

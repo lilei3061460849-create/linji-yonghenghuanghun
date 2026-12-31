@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from engine_v2 import docs
+from engine_v2.cost_layers import TRANSFERABLE_RESOURCES
 from engine_v2.expressions import SpecError, eval_expr, expression_names, validate_expr
 from engine_v2.numeric import CHARACTER_VALUES, FOLLOW_FIELDS, FOLLOW_SOURCES, RELIC_VALUES, own_relic_op
 from engine_v2.targeting import EVENT_TARGETS, OP_TARGETS
@@ -44,6 +45,8 @@ PRIMITIVE_OPS = frozenset(
         "add_panel",
         "add_mutation",
         "random_cost",
+        "reshape_cost_layers",
+        "transfer_payment",
         "random_pool",
         "add_resource",
         "lose_resource",
@@ -152,7 +155,7 @@ _OP_AMOUNTS = {
     "add_resource": ("amount",), "lose_resource": ("amount",),
     "extend_status": ("amount",), "set_role_count": ("amount",),
     "add_durability": ("amount",), "destroy_relics": ("at_most",), "reset_relic_durability": ("min", "max"),
-    "random_cost": ("amount",), "disable_abilities": ("count",), "move_status": ("count",),
+    "random_cost": ("amount",), "transfer_payment": ("amount",), "disable_abilities": ("count",), "move_status": ("count",),
     "record_corpses": ("count",), "admit_creations": ("count", "budget", "blood_limit", "mana_limit"),
 }
 
@@ -418,6 +421,12 @@ class Registry:
                 raise SpecError(f"{where} 的 {kind} 缺少耐久数值")
             if kind == "add_durability" and op.get("relics", "source") not in {"source", "held"}:
                 raise SpecError(f"{where} 的耐久增减需要有效的遗物范围")
+            if kind == "reshape_cost_layers" and (op.get("mode") not in ("reduce", "convert")
+                    or (op["mode"] == "convert" and not (scope == "self" or (scope == "selected" and single_selection)))):
+                raise SpecError(f"{where} 须声明可逆代价处理方式，转换须固定1名对象")
+            if kind == "transfer_payment" and ("amount" not in op or not isinstance(op.get("default_payment"), str)
+                                                or op["default_payment"] not in TRANSFERABLE_RESOURCES):
+                raise SpecError(f"{where} 须声明转移额度与资源选择的合法缺省值")
             if kind == "execute_at_hp_threshold" and "at_most" not in op:
                 raise SpecError(f"{where} 须指定直接死亡的生命阈值")
             if kind == "align_vitals":

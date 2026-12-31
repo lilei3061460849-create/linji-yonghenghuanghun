@@ -299,6 +299,24 @@
                "listen": [{"on": "turn.end", "when": {"subject_is_owner": true},
                            "do": [{"action": "run_ops", "ops": [{"op": "align_vitals", "target": "self", "from": "status_source"}]}]}]},
               {"op": "align_vitals", "from": "owner"}]
+    },
+    {
+      "key": "reduce_cost_layers", "heading": "净化", "settlement_category": "代价", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "20*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "reshape_cost_layers", "mode": "reduce"}]
+    },
+    {
+      "key": "convert_cost_layers", "heading": "病变", "settlement_category": "代价", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "reshape_cost_layers", "mode": "convert"}]
+    },
+    {
+      "key": "collect_payment", "heading": "索取", "settlement_category": "代价", "timing": "active",
+      "cost": [{"resource": "mana", "expr": "5*X"}, {"resource": "action", "expr": 1}],
+      "target": {"mode": "explicit", "count": 1},
+      "ops": [{"op": "transfer_payment", "amount": "X", "default_payment": "mana"}]
     }
   ]
 }

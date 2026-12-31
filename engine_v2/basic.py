@@ -10,6 +10,7 @@ from typing import Any, Callable, Sequence, TypeVar
 
 from engine_v2.arithmetic import ceil_div
 from engine_v2.corpses import PanelSnapshot
+from engine_v2.cost_layers import PANEL_COSTS, owned_layers
 from engine_v2.numeric import ValueLink, with_link
 from engine_v2.registry import eval_expr
 from engine_v2.model import (
@@ -179,6 +180,35 @@ class BasicActions:
             restorable=restorable,
         )
 
+    def adjust_cost_layers(self, char: Character, resource: str, amount: int, *,
+                           who: str, what: str, restorable: bool = True) -> int:
+        """只变更实有可逆层数。正数新增，负数取消；可撤销的效果不退后付的代价。"""
+        if resource in char.value_links or not char.alive:
+            return 0
+        amount = max(-owned_layers(char, resource), amount)
+        if resource in PANEL_COSTS:
+            amount = min(amount, char.get(resource))
+            if amount:
+                cell = char.cells["panel_cost_layers"]
+                before = owned_layers(char, resource)
+
+                def update(delta: int) -> None:
+                    cell.set({**cell.get(), resource: cell.get().get(resource, 0) + delta})
+
+                self._emit(who=who, what=what, target=char.name, field_name=f"cost_layers.{resource}",
+                           before=before, after=before + amount, mutate=lambda: update(amount),
+                           restore=lambda: update(-amount), restorable=restorable)
+                self.set_panel(char, resource, char.get(resource) - amount, who=who, what=what,
+                               restorable=restorable)
+        elif resource == "depletion":
+            self.set_cell(char, resource, char.depletion + amount, who=who, what=what,
+                          restorable=restorable, undo_as_delta=True)
+        elif resource == "mutation":
+            self.change_mutation(char, amount, who=who, what=what, restorable=restorable)
+        else:
+            raise ValueError("该代价没有可逆层数")
+        return amount
+
     # ---- 数值跟随 -------------------------------------------------------
     @staticmethod
     def plan_value_link(char: Character, links: dict[str, ValueLink], field: str,
@@ -251,10 +281,10 @@ class BasicActions:
             self.game.emit(f"  结算：{char.name} {resource} {before}→{after}")
 
     # ---- 资源与代价 ----------------------------------------------------
-    def pay(self, char: Character, resource: str, amount: int, *, who: str, what: str) -> None:
-        """付代价。付过的代价倒回不退。"""
+    def pay(self, char: Character, resource: str, amount: int, *, who: str, what: str) -> int:
+        """支付并返回实付；付过的代价倒回不退。"""
         if amount == 0:
-            return None
+            return 0
         field_name = RESOURCE_CELLS[resource]
         before = char.get(field_name)
         after = before - amount
@@ -263,8 +293,7 @@ class BasicActions:
         if resource == "hp":
             # 生命代价＝失去生命：走 change_hp，归零/命零语义照走；
             # 来源不记＝死于自己支付的代价，无击杀者（产出消散）。
-            self.change_hp(char, -amount, who=who, what=what or f"支付生命{amount}", restorable=False)
-            return
+            return -self.change_hp(char, -amount, who=who, what=what or f"支付生命{amount}", restorable=False)
         self._emit(
             who=who,
             what=what or f"支付{resource}{amount}",
@@ -277,6 +306,7 @@ class BasicActions:
             restorable=False,
         )
         self._update_followers(char, field_name, who=who, check_events=True)
+        return amount
 
     def spend_action(self, char: Character, *, who: str, what: str = "出手") -> None:
         before = char.actions

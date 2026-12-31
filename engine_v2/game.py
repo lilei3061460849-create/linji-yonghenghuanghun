@@ -21,6 +21,7 @@ from engine_v2.ability_transfers import AbilityTransfers
 from engine_v2.arithmetic import ceil_div, ceil_sqrt
 from engine_v2.basic import BLOOD_PER_POINT, POINTS_PER_MANA, BasicActions
 from engine_v2.corpses import CorpseBook, PanelSnapshot
+from engine_v2.cost_layers import PANEL_COSTS, chosen_resource, plan_reshape
 from engine_v2.creations import AbilityOrder, CreationRules
 from engine_v2.declarations import Declaration, DeclarationFlow, ruling_boundary
 from engine_v2.special_events import SpecialEvents
@@ -1202,6 +1203,16 @@ class Game:
                     sheet.hit_parts = self._choose_hit_parts(sheet, op, sheet.params.get("hit_damages"))
                 if kind == "add_status" and op.get("payment_options"):
                     op_runner.choose_payment_resource(sheet, op)
+                if kind == "reshape_cost_layers":
+                    for target in dict.fromkeys(op_runner.op_targets(self, sheet, op, {})):
+                        plan, destination = plan_reshape(sheet, target, mode=op["mode"], preflight=True)
+                        if destination is not None and not self._adjust_target_count(sheet, sheet.x, sum(plan.values())):
+                            return False
+                if kind == "transfer_payment":
+                    resource = chosen_resource(sheet, op["default_payment"])
+                    parties = [sheet.actor, *op_runner.op_targets(self, sheet, op, {})]
+                    if any(resource in char.value_links for char in parties):
+                        raise ValueError("不能转移正在跟随的上限")
                 if kind in CONTROL_OPS:
                     actual = op_runner.op_targets(self, sheet, op, {})
                     if len(actual) != 1:
@@ -1395,38 +1406,18 @@ class Game:
             if item.clamp:
                 item.amount = min(item.amount, max(0, payer.fake_points) + max(0, payer.points))
             return self._pay_points_item(sheet, item)
-        if item.resource == "depletion":
-            # 枯竭X（正文「代价」）：登记待扣额度，支付时不改当前法力或法限；
-            # 进入下一场战斗的战始、法力补满后 -X（最低 0），随后清除登记（只结算一次）。
-            self.basic.set_cell(
-                payer, "depletion", payer.get("depletion") + item.amount,
-                who=payer.name, what="枯竭登记（下一场战始扣，只结算一次）",
-                restorable=False,
+        if item.resource in {*PANEL_COSTS, "depletion", "mutation"}:
+            if item.resource in PANEL_COSTS:
+                if item.resource in payer.value_links:
+                    self.emit(f"  付不起：{payer.name} 的 {item.resource} 正在跟随另一数值")
+                    return False
+                if payer.get(item.resource) < item.amount and not item.clamp:
+                    return False
+            item.actual = self.basic.adjust_cost_layers(
+                payer, item.resource, item.amount, who=payer.name,
+                what=f"{sheet.title()} 代价：{item.resource} {item.amount}", restorable=restorable,
             )
-            self.emit(f"  付代价：枯竭登记 +{item.amount}"
-                      f"（下一场战始当前法力 -{item.amount}，最低 0）")
-            item.paid = True
-            return True
-        if item.resource in {"mana_limit", "blood_limit"}:
-            if item.resource in payer.value_links:
-                self.emit(f"  付不起：{payer.name} 的 {item.resource} 正在跟随另一数值")
-                return False
-            before = payer.get(item.resource)
-            if before < item.amount and not item.clamp:
-                return False
-            label = "法限" if item.resource == "mana_limit" else "血限"
-            self.basic.set_panel(
-                payer, item.resource, before - item.amount, who=payer.name,
-                what=f"{sheet.title()} 代价：{label} -{item.amount}", restorable=restorable,
-            )
-            self.emit(f"  付代价：{label} {before}→{payer.get(item.resource)}")
-            item.paid = True
-            return True
-        if item.resource == "mutation":
-            before = payer.mutation
-            self.basic.change_mutation(payer, item.amount, who=payer.name,
-                                       what=f"{sheet.title()} 代价：异变 +{item.amount} 层", restorable=False)
-            self.emit(f"  付代价：异变 {before}→{payer.mutation} 层")
+            self.emit(f"  付代价：{payer.name} 实付 {item.resource} {item.actual}")
             item.paid = True
             return True
         if item.resource == "forget":
@@ -1454,6 +1445,7 @@ class Game:
                 self.basic.set_cell(payer, "forgotten", forgotten, who=payer.name,
                                     what="失忆：无法再次获得", restorable=False)
                 self.emit(f"  失忆：{payer.name} 永久失去【{self._name(key)}】")
+            item.actual = count
             item.paid = True
             return True
         if item.resource == "cooldown" and item.clamp:
@@ -1462,6 +1454,7 @@ class Game:
                 cds[instance.key] = max(cds.get(instance.key, 0), item.amount)
             self.basic.set_cell(payer, "cooldowns", cds, who=payer.name,
                                 what=f"{sheet.title()} 全部道纹冷却{item.amount}", restorable=False)
+            item.actual = item.amount
             item.paid = True
             return True
         if item.resource == "action":
@@ -1470,6 +1463,7 @@ class Game:
             for _ in range(item.amount):
                 self.basic.spend_action(payer, who=sheet.actor.name, what="出手")
             self.emit(f"  付代价：出手 {payer.actions + item.amount}→{payer.actions}")
+            item.actual = item.amount
             item.paid = True
             return True
         if item.resource == "relic":
@@ -1487,6 +1481,7 @@ class Game:
             )
             if before is not None:
                 self.emit(f"  付代价：{self.registry.relic(relic.key).name}耐久 {before}→{relic.durability}")
+            item.actual = item.amount
             item.paid = True
             return True
         if item.clamp:
@@ -1495,16 +1490,16 @@ class Game:
             if paid < item.amount:
                 self.emit(f"  不足扣至0：{payer.name} 的 {item.resource} 只有 "
                           f"{paid}（欠 {item.amount}）")
-            self.basic.pay(
+            item.actual = self.basic.pay(
                 payer, item.resource, paid, who=payer.name,
                 what=f"{sheet.title()} 强加代价（不足扣至0）",
             )
-            self.emit(f"  付代价：{item.resource} 实付 {paid}，余 {payer.get(item.resource)}")
+            self.emit(f"  付代价：{item.resource} 实付 {item.actual}，余 {payer.get(item.resource)}")
             item.paid = True
             return True
         if payer.get(item.resource) < item.amount:
             return False
-        self.basic.pay(
+        item.actual = self.basic.pay(
             payer, item.resource, item.amount, who=payer.name,
             what=f"{sheet.title()} 代价",
         )
@@ -1564,6 +1559,7 @@ class Game:
                 self.basic.set_cell(payer, "points", before - 1, who=payer.name,
                                     what="透支：记 1 点负债", restorable=False)
                 self.emit(f"  透支：记 1 点负债（属性点 {before}→{payer.get('points')}）")
+        item.actual = item.amount
         item.paid = True
         return True
 

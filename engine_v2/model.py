@@ -240,6 +240,7 @@ class Character:
                 "present": Cell("present", present),
                 "monster": Cell("monster", monster),
                 "depletion": Cell("depletion", depletion),
+                "panel_cost_layers": Cell("panel_cost_layers", {}),
                 "cooldowns": Cell("cooldowns", {}),
                 "forgotten": Cell("forgotten", []),
                 "spells": Cell("spells", []),

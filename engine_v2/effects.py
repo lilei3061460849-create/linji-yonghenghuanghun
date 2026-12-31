@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from engine_v2.cost_layers import apply_reshape, chosen_resource, transfer_payment
 from engine_v2.expressions import eval_expr, expression_names
 from engine_v2.model import Character
 from engine_v2.numeric import CHARACTER_VALUES, RELIC_VALUES, ValueLink, own_relic_op
@@ -287,6 +288,17 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         picks = game.basic.random_pool(op["pool"], who=owner.name if owner else who, what=key,
                                        count=op.get("count", 1), eligible=lambda value: value not in held)
         game.basic.record_pool_offer(sheet, key, tuple(picks), who=who)
+        return
+
+    if kind == "reshape_cost_layers":
+        for target in dict.fromkeys(targets):
+            apply_reshape(game, sheet, target, mode=op["mode"], who=who)
+        return
+
+    if kind == "transfer_payment":
+        resource = chosen_resource(sheet, op["default_payment"])
+        for target in dict.fromkeys(targets):
+            transfer_payment(game, sheet, target, resource, value("amount", target), who=who)
         return
 
     if kind == "random_cost":

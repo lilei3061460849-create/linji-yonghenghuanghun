@@ -726,3 +726,96 @@ def test_vital_mirror_ignores_heal_block_then_uses_source_at_target_turn_end(pai
     pair.new.close_turn(target)
     assert target.hp == 69
     print("初拥1：付5后穿过禁疗同步20→146；目标行动完毕前取来源69、不记失血，到期保留69")
+
+
+def test_cost_reduction_only_reverses_paid_layers_and_still_charges_full_x(pair):
+    pair.give("净化")
+    owner, target, _ = pair.modern
+    pair.legacy[0].mana_limit = 90
+    pair.new.basic.set_panel(owner, "mana_limit", 90, **SOURCE)
+    pair.set_value(0, "mana", 90)
+    pair.new.begin_round()
+    for field, label, amount in (("blood_limit", "血限", 4), ("depletion", "枯竭", 2)):
+        pair.old.combat.pay_numeric_cost(pair.legacy[1], label, amount)
+        pair.new.basic.adjust_cost_layers(target, field, amount, restorable=False, **SOURCE)
+    pairs = {"血限": "blood_limit", "枯竭": "depletion"}
+    for labels, valid in (({"法限": 1}, False), ({"血限": 5}, False), ({"血限": 2, "枯竭": 1}, True)):
+        reduced = {pairs.get(label, "mana_limit"): n for label, n in labels.items()}
+        pair.cast("净化", 4, 1, valid=valid,
+                  legacy_params={"cost_choices": [{"type": label, "layers": n} for label, n in labels.items()]},
+                  params={"choices": {"cost_layers": {"reduce": reduced}}})
+    assert (owner.mana, target.blood_limit, target.hp, target.depletion) == (10, 149, 149, 1)
+    assert target.get("panel_cost_layers") == {"blood_limit": 2}
+    assert pair.legacy[1].reversible_cost_layers == {"血限": 2, "枯竭": 1}
+    pair.new.rewind_to_round_start()
+    assert (target.blood_limit, target.hp, target.depletion) == (147, 147, 2)
+    assert owner.mana == 10 and target.get("panel_cost_layers") == {"blood_limit": 4}
+    print("净化4：仅撤已付的2血限、1待枯竭，照付80法；倒回还原代价底账、不退自身付费")
+
+
+def test_cost_conversion_uses_available_layers_and_books_only_its_destination(pair):
+    pair.give("病变")
+    target = pair.modern[1]
+    pair.old.combat.pay_resource(pair.legacy[1], "法限", 2)
+    pair.new.basic.adjust_cost_layers(target, "mana_limit", 2, restorable=False, **SOURCE)
+    args = {"choices": {"cost_layers": {"convert": {"from": "mana_limit", "to": "depletion"}}}}
+    sheet = pair.cast("病变", 4, 1, params=args, legacy_params={"from_kind": "法限", "to_kind": "枯竭"})
+    assert sheet.x == 2 and pair.modern[0].mana == 20
+    assert (target.mana_limit, target.mana, target.depletion) == (30, 30, 2)
+    assert target.get("panel_cost_layers") == {"mana_limit": 0}
+    pair.new.start_battle()
+    assert (target.mana_limit, target.mana, target.depletion) == (30, 28, 0)
+    pair.new.start_battle()
+    assert target.mana == 30
+    print("病变申报4降至2：支付10法，法限/法力28→30，待枯竭2；只在下一战始扣一次")
+
+
+def test_conversion_stops_after_sources_change_triggers_redemption(pair):
+    pair.give("病变")
+    target = pair.modern[1]
+    pair.new.basic.set_cell(target, "race_key", pair.new.special.monster_race, **SOURCE)
+    threshold = pair.new.special.mutation_threshold(target)
+    pair.legacy[1].mutation_count = threshold
+    pair.new.basic.change_mutation(target, threshold, **SOURCE)
+    pair.set_value(1, "hp", 20)
+    args = {"choices": {"cost_layers": {"convert": {"from": "mutation", "to": "blood_limit"}}}}
+    pair.cast("病变", 1, 1, params=args, legacy_params={"from_kind": "异变", "to_kind": "血限"})
+    assert pair.old.state.pending_redemption and pair.new.special.pending_redemption["uid"] == target.uid
+    assert (target.mutation, target.blood_limit) == (threshold - 1, 151)
+    assert not target.get("panel_cost_layers")
+    print("病变：源异变一降即救赎；没有继续扣血限，也不登记不存在的血限代价")
+
+
+def test_transfer_collects_actual_forced_payment_not_the_nominal_amount(pair):
+    pair.give("索取")
+    pair.set_value(1, "mana", 2)
+    owner, target, _ = pair.modern
+    sheet = pair.cast("索取", 3, 1, legacy_params={"resource_type": "法力"})
+    assert (owner.mana, target.mana) == (17, 0)
+    assert [(item.nominal, item.actual, item.echoed) for item in sheet.costs if item.clamp] == [(3, 2, True)]
+    pair.set_value(1, "fake_points", 2)
+    pair.set_value(0, "mana", 30)
+    pair.cast("索取", 3, 1, legacy_params={"resource_type": "属性点"},
+              params={"choices": {"payment": {"resource": "points"}}})
+    assert (owner.points, target.fake_points, target.points) == (28, 0, 24)
+    pair.new.rewind_to_round_start()
+    assert owner.points == 25 and target.mana == 28 and target.points == 24
+    print("索取3：目标2法实际付2，施法者30−15+2；索取真点路由先扣2假1真，获得3真点")
+
+
+def test_transfer_uses_all_rounded_payment_receipts_without_a_nested_pact(pair):
+    pair.give("索取")
+    actor, payer, partner = pair.modern
+    for name in ("共罪", "血契"):
+        spec = pair.new.registry.spec_for_name(name)
+        pair.new.basic.grant_ability(payer, spec.key, pair.new.ability_origin(spec), **SOURCE)
+    pair.new.basic.gain_action(payer, 1, what="付费组合夹具")
+    assert pair.new.use_ability(payer, "血契", 1, [actor]).valid
+    assert pair.new.use_ability(payer, "共罪", 1, [partner]).valid
+    pair.new.basic.set_cell(actor, "mana", 30, **SOURCE)
+    sheet = pair.new.use_ability(actor, "索取", 3, [payer])
+    parts = [item for item in sheet.costs if item.clamp]
+    assert sheet.valid and {(item.payer, item.actual, item.echoed) for item in parts} == {
+        (payer, 2, True), (partner, 2, True),
+    }
+    assert actor.mana == 19  # 总应付3 → 分摊各2，到账为实际合计4；血契不续付。
