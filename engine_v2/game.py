@@ -674,6 +674,7 @@ class Game:
 
     def has_valid_action(self, actor: Character) -> bool:
         if (self.battle_over or self.special.pending_redemption is not None or self.declarations.pending
+                or (not self.declarations.depth and self.discoveries.blocking_offer() is not None)
                 or actor not in self.characters or not actor.alive or not actor.present or actor.actions < 1
                 or self.cycles.blocked(actor)):
             return False

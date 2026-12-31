@@ -6,7 +6,8 @@ from engine.world import WorldActorState, WorldState
 from engine_v2.discoveries import DiscoveryPending
 from engine_v2.game import Game
 from engine_v2.registry import SpecError
-from tests.test_engine_v2_migration import SOURCE, pair as pair
+from tests.test_engine_v2_migration import SOURCE, grant_target_card
+from tests.test_engine_v2_migration import pair as pair
 from tests.test_engine_v2_relic_candidates import attach_stock
 
 FIXED = ("life_loss_cap_pill", "mana_battery", "shield_pierce_crystal")
@@ -269,6 +270,10 @@ def test_relic_offer_blocks_other_actions_and_ability_claim_until_resolved(pair)
     game = pair.new
     owner, enemy, _ = pair.modern
     _, held = attach_stock(pair, "world_round_lamp")
+    ground_item = game.basic.grant_relic(enemy, FIXED[0], **SOURCE)
+    assert game.relics.discard(enemy, ground_item)
+    strike = grant_target_card(pair, 1, "阴阳")
+    assert game.has_valid_action(enemy)
     pair.give("典当")
     cards = [pair.give("慈悲"), pair.give("杀伐")]
     # An ability offer alone is not a global stop; a subsequent relic offer is.
@@ -281,25 +286,38 @@ def test_relic_offer_blocks_other_actions_and_ability_claim_until_resolved(pair)
     world = WorldState.create(width=5, height=5, seed=3)
     world.add_actor(WorldActorState(owner.uid, owner.name, "player", 2, 2, faction="player", mode="manual"))
     before = game.ledger.checkpoint()
+    rng_before = game.rng.getstate()
+    before_panel = pair.panels()
+    assert not game.has_valid_action(enemy)
     for submit in (
-        lambda: game.use_ability(enemy, "阴阳", 1, [owner]),
+        lambda: game.use_ability(enemy, strike.key, 1, [owner]),
         lambda: game.use_relic(owner, held),
         lambda: game.skip_turn(owner),
         game.end_round,
         game.begin_round,
         lambda: game.relics.discard(owner, held),
+        lambda: game.relics.pick_up(owner, ground_item),
         lambda: game.map_actions.move(world, owner.uid, (2, 3)),
         lambda: game.map_actions.wait(world, owner.uid),
     ):
         with pytest.raises(DiscoveryPending) as error:
             submit()
         assert error.value.offer is pending
-    with pytest.raises(ValueError, match="按揭示顺序"):
-        game.claim_discovery(owner, ability_offer.key, ability_offer.options[0])
+    for submit in (lambda: game.claim_discovery(enemy, pending.key, FIXED[1]),
+                   lambda: game.discard_discovery(enemy, pending.key)):
+        with pytest.raises(ValueError, match="原接收者"):
+            submit()
+    for submit in (lambda: game.claim_discovery(owner, ability_offer.key, ability_offer.options[0]),
+                   lambda: game.discard_discovery(owner, ability_offer.key)):
+        with pytest.raises(ValueError, match="按揭示顺序"):
+            submit()
     with pytest.raises(ValueError, match="不支持替换"):
         game.claim_discovery(owner, pending.key, FIXED[1], replace_pickup_seq=held.pickup_seq)
-    assert game.ledger.checkpoint() == before and held in owner.relics and world.clock.turn == 0
+    assert game.ledger.checkpoint() == before and game.rng.getstate() == rng_before and pair.panels() == before_panel
+    assert game.discoveries.pending(owner) == (ability_offer, pending) and list(owner.relics) == [held]
+    assert list(game.relics.ground) == [ground_item] and world.clock.turn == 0
     game.discard_discovery(owner, pending.key)
+    assert game.has_valid_action(enemy)
     assert game.claim_discovery(owner, ability_offer.key, ability_offer.options[0]) == ability_offer.options[0]
     assert game.relics.discard(owner, held)
 
@@ -410,3 +428,51 @@ def test_nonplayer_forge_fixture_does_not_draw_until_legal_and_grants_immediatel
     assert (item.durability, item.max_durability) == (old_item.current_uses, old_item.max_uses) == (3, 3)
     assert not game.discoveries.pending(enemy) and not game.discoveries.pending(owner)
     assert not pair.old.state.pending_item_choices and enemy.mana == 0
+
+
+def test_redemption_can_precede_claim_without_consuming_the_offer(pair):
+    game = pair.new
+    owner, enemy, _ = pair.modern
+    game.registry.install_relic_pool("relics", {"entries": list(STOCK), "finite_stock": True, "battle_only": True})
+    spec = game.registry.install_ability({
+        "key": "test_pending_redemption_and_discovery", "name": "试验待决", "text": "仅供待决测试。",
+        "timing": "active", "target": {"mode": "explicit", "count": 1},
+        "cost": [{"resource": "action", "expr": 1}],
+        "ops": [{"op": "offer_discovery", "domain": "relic", "target": "self", "pool": "relics", "count": 1},
+                {"op": "lose_hp_direct", "amount": 125}],
+    })
+    game.basic.grant_ability(owner, spec.key, "acquired", **SOURCE)
+    game.basic.set_cell(enemy, "race_key", "race_monster", **SOURCE)
+    assert game.use_ability(owner, spec.key, 1, [enemy]).valid
+    offer, = game.discoveries.pending(owner)
+    assert game.special.pending_redemption["uid"] == enemy.uid
+    before = game.ledger.checkpoint()
+    with pytest.raises(ValueError, match="先结算救赎"):
+        game.claim_discovery(owner, offer.key, STOCK[0])
+    with pytest.raises(ValueError, match="先结算救赎"):
+        game.discard_discovery(owner, offer.key)
+    assert game.ledger.checkpoint() == before and not owner.relics
+    assert game.discoveries.relic_candidates(owner, "relics") == STOCK
+    game.resolve_redemption("终结", recipient=owner)
+    assert enemy.is_dead and not game.battle_over and not game.special.pending_redemption
+    assert game.claim_discovery(owner, offer.key, STOCK[0]) == STOCK[0]
+    assert not game.discoveries.pending(owner)
+
+
+def test_battle_end_is_not_blocked_by_an_offer_from_the_same_sheet(pair):
+    game = pair.new
+    owner, *enemies = pair.modern
+    game.registry.install_relic_pool("relics", {"entries": list(STOCK), "finite_stock": True, "battle_only": True})
+    spec = game.registry.install_ability({
+        "key": "test_offer_then_finish_battle", "name": "试验战终", "text": "仅供战终测试。",
+        "timing": "active", "target": {"mode": "explicit", "count": 0},
+        "cost": [{"resource": "action", "expr": 1}],
+        "ops": [{"op": "offer_discovery", "domain": "relic", "target": "self", "pool": "relics", "count": 1},
+                {"op": "execute_at_hp_threshold", "target": "all_others", "at_most": 151}],
+    })
+    game.basic.grant_ability(owner, spec.key, "acquired", **SOURCE)
+    assert game.use_ability(owner, spec.key, 1, []).valid
+    assert all(e.is_dead for e in enemies) and game.battle_over
+    assert owner.get("discovery_sequence") == 1  # 确实登记过一组，不是跳过了发现。
+    assert not game.discoveries.pending(owner) and not owner.relics
+    assert owner.get("relic_discovery_stock") == {"relics": STOCK}
