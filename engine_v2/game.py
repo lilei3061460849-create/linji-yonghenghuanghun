@@ -300,10 +300,6 @@ class Game:
         self.emit(f"【第{self.round_no}回合·回终】")
         self.open_event("round.end", label=f"第{self.round_no}回合 回终",
                         params={"choices": {"trigger_targets": picks}})
-        for char in tuple(self.characters):
-            for status in tuple(char.statuses):
-                if status.payload.get("expire_at_round_end"):
-                    self.end_status(status, reason="本世界回合结束")
         self.cycles.settle_progress(self.characters)
         self.special.settle_round_end(relic_recipient)
 
@@ -601,8 +597,7 @@ class Game:
         frozen = {s.sid for char in self.characters for marker in char.active_statuses()
                   for s in marker.payload.get("disabled_statuses", ())}
         for status in list(actor.statuses):
-            if (status not in actor.statuses or status.remains is None or status.sid in frozen
-                    or status.payload.get("expire_at_round_end")):
+            if status not in actor.statuses or status.remains is None or status.sid in frozen:
                 continue
             if not extra_cycle and status.last_tick_round == self.round_no:
                 continue
@@ -637,8 +632,6 @@ class Game:
             return "该种族回场当回合不能发动道纹"
         if any(op["op"] == "advance_withdrawal" for op in spec.ops) and (blocked := self.mobility.withdrawal_block()):
             return blocked
-        if actor.status_flag("block_ability_activation"):
-            return "当前不能发动自身道纹"
         if actor.status_flag("block_used_abilities") and spec.key in actor.get("used_abilities"):
             return "当前不能再次发动已用的道纹"
         if any(status.payload.get("blocked_ability_tag") in spec.tags for status in actor.active_statuses()):
@@ -1092,8 +1085,7 @@ class Game:
                 or instance is None or instance.disabled
                 or (bool(actor.cooldowns.get(spec.key, 0)) != permitted)
                 or (sheet.cooldown_permission is not None and not permitted)
-                or (sheet.automatic and not permitted) or sheet.spell_actions
-                or actor.status_flag("block_ability_activation")):
+                or (sheet.automatic and not permitted) or sheet.spell_actions):
             sheet.forbid("角色不能打开独立裁定")
             return False
         if type(sheet.x) is not int or sheet.x < 1:

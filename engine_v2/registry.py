@@ -552,9 +552,7 @@ class Registry:
                 payload = op.get("payload", {})
                 if (payload.get("duration_merge") not in (None, "first", "latest", "sum")
                         or payload.get("enforce_cap") not in (None, "hp", "mana")
-                        or type(op.get("exclude_source", False)) is not bool
-                        or type(payload.get("expire_at_round_end", False)) is not bool
-                        or (payload.get("expire_at_round_end") and op.get("remains") != 1)):
+                        or type(op.get("exclude_source", False)) is not bool):
                     raise SpecError(f"{where} 的持续合并、上限覆盖或来源标记无效")
                 threshold = payload.get("threshold")
                 if threshold is not None and (type(threshold) is not int or threshold < 1):

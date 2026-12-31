@@ -292,34 +292,6 @@ def test_automatic_enemy_selection_does_not_bypass_flight_and_can_be_empty(pair)
         assert_status_names(pair, idx, ["飞行"])
 
 
-def test_jammer_blocks_monster_abilities_until_world_round_end_not_a_personal_close(pair):
-    old_item, item = attach_fixed(pair, "enemy_ability_jammer")
-    owner, *enemies = pair.modern
-    for idx in (1, 2):
-        grant_target_card(pair, idx, "杀伐")
-        assert pair.new.has_valid_action(enemies[idx - 1])
-    pair.give("燃命")
-    sheet = use_held_pair(pair, old_item, item)
-    assert sheet.selection_cursor == 2 and item.durability == 1
-    pair.old.state.turn_side = "opponent_side"
-    pair.old.state.current_round = 2
-    expected = pair.old.execute_action("prepare_monster_phase", {})
-    assert expected["success"] and expected["result"]["actors"] == [] and expected["result"]["skipped"]
-    for idx, enemy in enumerate(enemies, 1):
-        assert_status_names(pair, idx, ["干扰"])
-        assert not pair.new.has_valid_action(enemy)
-        rejected = pair.new.use_ability(enemy, "杀伐", 1, [owner])
-        assert not rejected.valid and enemy.actions == 1 and enemy.mana == 30
-        pair.new.close_turn(enemy)
-        assert enemy.status_flag("block_ability_activation")
-    assert not owner.status_flag("block_ability_activation")
-    pair.new.end_round()
-    for idx, enemy in enumerate(enemies, 1):
-        pair.legacy[idx].tick_status_effects()
-        assert_status_names(pair, idx, [])
-        assert pair.new.has_valid_action(enemy)
-
-
 def test_airborne_tool_checks_explicit_main_parts_and_only_adds_fixed_series_for_actual_flight(pair):
     old_item, item = attach_fixed(pair, "airborne_bonus_tool")
     owner, target, _ = pair.modern

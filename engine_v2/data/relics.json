@@ -234,10 +234,6 @@
         {"op": "lose_hp", "part_total": 16, "times": 4, "default_parts": true, "opening_target_flag": "airborne"}]}}},
     {"key": "enemy_effect_cleanser", "heading": "高压水枪", "durability": 2, "settlement_category": "无",
       "active": {"use": {"target": "enemies", "combat_only": true, "ops": [{"op": "clear_statuses"}]}}},
-    {"key": "enemy_ability_jammer", "heading": "干扰仪", "durability": 2, "settlement_category": "无",
-      "active": {"use": {"target": "enemies", "combat_only": true, "ops": [
-        {"op": "add_status", "kind": "干扰", "remains": 1, "replace_same_kind": true,
-         "payload": {"expire_at_round_end": true, "block_ability_activation": true}}]}}},
     {"key": "mana_discount_needle", "heading": "怒火针", "durability": 1, "settlement_category": "无",
      "active": {"use": {"target": "explicit", "ops": [
        {"op": "add_status", "kind": "愤怒", "remains": 2,
