@@ -981,7 +981,7 @@ class Game:
     def choose_from_pool(self, sheet: Sheet, key: str, choice: str) -> str:
         """显式提交一项，消费这份候选；后续授予由调用方执行。"""
         if (not sheet.valid or not any(item is sheet for item in self.sheets)
-                or self.discoveries.manages(key) or choice not in sheet.random_pools.get(key, ())):
+                or choice not in sheet.random_pools.get(key, ())):
             raise ValueError(f"请从当前候选池 {key} 提交一项")
         who = sheet.actor.name if sheet.actor is not None else "世界"
         self.basic.record_pool_offer(sheet, key, (), who=who)

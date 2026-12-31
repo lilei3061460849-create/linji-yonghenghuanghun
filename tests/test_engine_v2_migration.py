@@ -1119,10 +1119,11 @@ def use_secondary(pair, name, x, *, index=1, target=0, old_extra=None, params=No
     pair.legacy[index].actions_used_this_round = 0
     actor = pair.modern[index]
     pair.new.basic.set_cell(actor, "actions", pair.legacy[index].action_count, **SOURCE)
-    old = pair.old.execute_action("use_daowen", {"actor_ref": f"enemy:{index - 1}", "daowen_name": name,
-        "x": x, "target_ref": "player:0" if target == 0 else f"enemy:{target - 1}",
-        "trigger_spell_choices": {}, **(old_extra or {})})
-    new = pair.new.use_ability(actor, name, x, [pair.modern[target]], params=params)
+    old_args = {"actor_ref": f"enemy:{index - 1}", "daowen_name": name, "x": x, "trigger_spell_choices": {}}
+    if target is not None:
+        old_args["target_ref"] = "player:0" if target == 0 else f"enemy:{target - 1}"
+    old = pair.old.execute_action("use_daowen", {**old_args, **(old_extra or {})})
+    new = pair.new.use_ability(actor, name, x, [] if target is None else [pair.modern[target]], params=params)
     assert (old["success"] and not old.get("skipped")) == new.valid, (old.get("error"), new.forbid_reason)
     pair.assert_panels()
     return new
@@ -1460,3 +1461,61 @@ def test_round_lamp_pays_each_actual_cycle_even_at_mana_cap(pair):
     pair.assert_panels()
     assert legacy_lamp.current_uses == lamp.durability == 0 and actor.mana == 2
     assert lamp in actor.relics
+
+
+def test_discovery_claim_survives_battle_reconstruction_and_rewinds_only_claim(pair):
+    pair.give("典当")
+    lost = [pair.give(name) for name in ("杀伐", "迟滞")]
+    owner, other, _ = pair.modern
+    pair.old.dice._rng.seed(41)
+    pair.new.rng.seed(41)
+    pair.cast("典当", 1, params={"forget": [spec.key for spec in lost]},
+              legacy_params={"forget_daowen": [spec.name for spec in lost]})
+    pair.new.cleanup_battle_end()
+    pair.old.state.phase = "pre_battle"
+    offer, = pair.new.discoveries.pending(owner)
+    following = Game([owner, other], pair.new.registry, seed=21, book_owner=owner)
+    following.begin_round()
+    assert following.discoveries.pending(owner) == (offer,)
+    with pytest.raises(ValueError, match="原接收者"):
+        following.claim_discovery(other, offer.key, offer.options[0])
+    pick = offer.options[0]
+    response = pair.old.execute_action("choose_diandang_daowen", {"daowen_name": following.registry.abilities[pick].name})
+    assert response["success"], response
+    assert following.claim_discovery(owner, offer.key, pick) == pick
+    following.rewind_to_round_start()
+    assert not owner.has_ability(pick) and following.discoveries.pending(owner) == (offer,)
+    assert all(spec.key in owner.forgotten for spec in lost)
+
+
+def test_non_player_discovery_immediately_grants_the_same_draw_without_a_queue(pair):
+    holder = pair.modern[1]
+    grant_target_card(pair, 1, "阴阳")
+    grant_target_card(pair, 1, "典当")
+    lost = [grant_target_card(pair, 1, name) for name in ("杀伐", "迟滞")]
+    pair.old.dice._rng.seed(52)
+    pair.new.rng.seed(52)
+    use_secondary(pair, "典当", 1, target=None, params={"forget": [inst.key for inst in lost]},
+                  old_extra={"forget_daowen": ["杀伐", "迟滞"]})
+    actual = {pair.new.registry.abilities[k].name for k in holder.ability_keys()}
+    assert actual == set(pair.legacy[1].dao_wen) and len(actual - {"典当", "阴阳"}) == 1
+    assert not pair.new.discoveries.pending(holder) and not pair.old.state.pending_diandang_discoveries
+
+
+def test_discovery_pool_taxonomy_keeps_unopened_regions_out(pair):
+    from engine.gamedata import REGION_EXCLUSIVE_DAOWEN, learnable_daowen_pool
+
+    owner = pair.modern[0]
+    registry = pair.new.registry
+    for region in ("", "永夜庭", *REGION_EXCLUSIVE_DAOWEN):
+        pair.new.region = region
+        owned = set()
+        if region in REGION_EXCLUSIVE_DAOWEN:
+            name = sorted(REGION_EXCLUSIVE_DAOWEN[region] & registry.abilities_by_name.keys())[0]
+            pair.give(name)
+            owned.add(name)
+        allowed = set(learnable_daowen_pool(owned=owned, region=region, known=DaoWenEngine.list_all()))
+        candidates = {registry.abilities[k].name for k in pair.new.discoveries.candidates(owner)}
+        assert candidates == allowed & registry.abilities_by_name.keys()
+        for name in owned:
+            pair.new.basic.remove_ability(owner, registry.spec_for_name(name).key, **SOURCE)

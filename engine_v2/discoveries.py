@@ -1,7 +1,7 @@
 """Open and redeem ordered offers. All draws and grants use the regular ledger."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -13,25 +13,20 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class DiscoveryOffer:
     key: str
-    holder_uid: str
-    sheet: Sheet = field(repr=False)
-
-    @property
-    def options(self) -> tuple[str, ...]:
-        return self.sheet.random_pools.get(self.key, ())
+    source: str
+    options: tuple[str, ...]
 
 
 class DiscoveryRules:
     def __init__(self, game: Game) -> None:
         self.game = game
-        self._offers: dict[str, DiscoveryOffer] = {}
-        self._sequence = 0
 
-    def pending(self, holder: Character) -> tuple[DiscoveryOffer, ...]:
-        return tuple(offer for offer in self._offers.values() if offer.holder_uid == holder.uid and offer.options)
+    @staticmethod
+    def pending(holder: Character) -> tuple[DiscoveryOffer, ...]:
+        return holder.get("pending_discoveries")
 
-    def manages(self, key: str) -> bool:
-        return key in self._offers
+    def _set_pending(self, holder: Character, offers: tuple[DiscoveryOffer, ...], what: str) -> None:
+        self.game.basic.set_cell(holder, "pending_discoveries", offers, who=holder.name, what=what)
 
     def candidates(self, holder: Character) -> tuple[str, ...]:
         registry = self.game.registry
@@ -54,12 +49,11 @@ class DiscoveryRules:
             options = tuple(self.game.basic.random_pool(pool, count=min(len(pool), 3), who=holder.name,
                                                         what=f"{sheet.title()} 发现候选"))
             if interactive:
-                self._sequence += 1
-                key = f"discovery:{self._sequence}"
-                offer = DiscoveryOffer(key, holder.uid, sheet)
-                self.game.basic.record_pool_offer(sheet, key, options, who=holder.name)
-                self.game.basic.record_ruling(self._offers, key, offer, who=holder.name,
-                                             what="登记待领发现", field="discoveries")
+                serial = holder.get("discovery_sequence") + 1
+                self.game.basic.set_cell(holder, "discovery_sequence", serial, who=holder.name,
+                                         what="发现编号不随倒回复用", restorable=False)
+                offer = DiscoveryOffer(f"discovery:{holder.uid}:{serial}", sheet.title(), options)
+                self._set_pending(holder, (*self.pending(holder), offer), "登记待领发现")
             else:
                 self._grant(holder, options[0], sheet.title())
 
@@ -69,7 +63,7 @@ class DiscoveryRules:
                                       what=f"{source}：领取发现")
 
     def claim(self, holder: Character, offer_key: str, choice: str) -> str | None:
-        if holder not in self.game.characters or not holder.alive:
+        if holder is not self.game.book_owner or not holder.alive:
             raise ValueError("只有仍存活的原接收者可领取发现")
         pending = self.pending(holder)
         if not pending or pending[0].key != offer_key:
@@ -78,10 +72,10 @@ class DiscoveryRules:
         candidates = set(self.candidates(holder))
         valid = tuple(key for key in offer.options if key in candidates)
         if not valid:
-            self.game.basic.record_pool_offer(offer.sheet, offer.key, (), who=holder.name)
+            self._set_pending(holder, pending[1:], "已无合法候选：作废本组发现")
             return None  # 全组过期，跳过而不是替玩家重掷或选择。
         if choice not in valid or not self.game.has_free_page(holder):
             raise ValueError("所选已不在合法候选中，或死者之页不足；本组仍待领取")
-        self.game.basic.record_pool_offer(offer.sheet, offer.key, (), who=holder.name)
-        self._grant(holder, choice, offer.sheet.title())
+        self._grant(holder, choice, offer.source)
+        self._set_pending(holder, pending[1:], "消耗已领取的发现组")
         return choice

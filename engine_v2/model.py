@@ -256,6 +256,8 @@ class Character:
                 "panel_cost_layers": Cell("panel_cost_layers", {}),
                 "cooldowns": Cell("cooldowns", {}),
                 "forgotten": Cell("forgotten", []),
+                "discovery_sequence": Cell("discovery_sequence", 0),
+                "pending_discoveries": Cell("pending_discoveries", ()),
                 "ability_archive": Cell("ability_archive", {}),
                 "spells": Cell("spells", []),
                 "used_abilities": Cell("used_abilities", {}),
