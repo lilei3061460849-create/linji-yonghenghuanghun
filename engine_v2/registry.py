@@ -83,7 +83,7 @@ _CONTEXT_OPS = frozenset({"admit_creations", "merge_creations", "random_pool", "
 _SUBJECT_EVENTS = frozenset({"turn.begin", "turn.end", "enemy.turn.end", "enter", "leave", "zero", "hp.zero",
                             "hp.loss", "damage.applied", "damage.after", "heal", "status.gain", "status.expire",
                             "status.threshold"})
-ORDERED_EVENTS = frozenset({"damage.adjust", "damage.applied"})
+ORDERED_EVENTS = frozenset({"damage.adjust", "damage.applied", "heal"})
 
 # 监听器能听的事件：数据里写字符串，引擎不认识就报错。
 # 结算单上的事件 ＋ 回合／行动／命零／进出场／状态这些“不是道纹引起”的时机。
@@ -140,6 +140,7 @@ CONDITIONS = frozenset(
         "payer_shares_group_with_owner",
         # 事件单上的条件（不是道纹引起的那些时机）
         "subject_is_owner",
+        "subject_representative_is_owner",
         "local_cycle",
         "actor_is_enemy",
         "actor_is_not_owner",
@@ -424,7 +425,13 @@ class Registry:
                 raise SpecError(f"{where} 只可在伤害落地窗口检查施害来源")
             if "declaration_verdict" in when and type(when["declaration_verdict"]) is not bool:
                 raise SpecError(f"{where} 的声明裁定条件须用布尔值")
+            if "subject_representative_is_owner" in when and (item["on"] != "heal"
+                    or type(when["subject_representative_is_owner"]) is not bool):
+                raise SpecError(f"{where} 只可在回复窗口以布尔值检验受益方归属")
             for action in item.get("do", []):
+                if "consume_overheal" in action and (item["on"] != "heal" or action.get("action") != "run_ops"
+                        or type(action["consume_overheal"]) is not bool):
+                    raise SpecError(f"{where} 只可在回复窗口的动作中消费溢出回复")
                 if action.get("action") not in LISTENER_ACTIONS:
                     raise SpecError(f"{where} 用了没有登记的插手动作：{action.get('action')}")
                 if action["action"] == "add_effect":

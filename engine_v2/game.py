@@ -2178,7 +2178,8 @@ class Game:
         self.emit(f"  执行：{target.name} 回复 {amount} 点（来源：{who}），命 {before}→{target.hp}（实际 +{applied}）")
         counted = self.special.record_heal(target, applied, factor=threshold_factor, excluded=excluded)
         self.open_event("heal", subject=target, label=f"{target.name} 受到回复",
-                        extra={"amount": amount, "actual": applied, "counted": counted})
+                        extra={"amount": amount, "actual": applied, "counted": counted,
+                               "overheal_remaining": max(0, amount - applied)})
         if not self.special.resolve_heal_threshold(target, counted) and applied > 0:
             self.special.recheck(target, "hp")
         return applied

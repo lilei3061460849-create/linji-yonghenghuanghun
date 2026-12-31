@@ -287,6 +287,11 @@ class EventBus:
             return False
         if when.get("subject_is_owner") and ctx.get("subject") is not listener.owner:
             return False
+        if "subject_representative_is_owner" in when:
+            subject, book = ctx.get("subject"), self.game.book_owner
+            representative = book if subject is not None and book is not None and not self.game.is_enemy(book, subject) else subject
+            if (representative is listener.owner) != when["subject_representative_is_owner"]:
+                return False
         if when.get("status_is_own") and ctx.get("status") is not listener.status:
             return False
         if (when.get("owner_is_reincarnator") and listener.owner is not self.game.book_owner
@@ -577,8 +582,14 @@ class EventBus:
             return True
 
         if kind == "run_ops":
+            consume = action.get("consume_overheal", False)
+            if consume and ctx.get("overheal_remaining", 0) <= 0:
+                return False
             sheet.triggered.add(listener.lid)
-            return game.run_listener_ops(sheet, listener, action.get("ops", []), ctx)
+            applied = game.run_listener_ops(sheet, listener, action.get("ops", []), ctx)
+            if consume and applied:
+                ctx["overheal_remaining"] = 0
+            return applied
 
         if kind == "add_effect":
             targets = self._effect_targets(action.get("target", "selected"), listener, sheet, ctx)
