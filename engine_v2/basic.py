@@ -317,7 +317,8 @@ class BasicActions:
             if not self.hp_cap_exempt(char):
                 after = min(after, char.blood_limit)
         else:
-            after = max(0, before + delta)
+            floor = max((status.values.get("hp_floor", 0) for status in char.active_statuses()), default=0)
+            after = max(min(before, floor) if char.alive else 0, before + delta, 0)
         if before == after:
             return 0
         if before > 0 and after == 0 and pre_zero is None:
@@ -409,8 +410,8 @@ class BasicActions:
                 self.game.on_zeroed(char, "血限", killer_uid=source_uid, pre_zero=pre_zero, restorable=restorable)
         else:
             current = char.mana
-            target = max(0, min(current + delta, after))
-            self.set_cell(char, "mana", target, who=who, what=f"{what}（当前法力同步）",
+            target = current + delta if self.cap_exempt(char, "mana") else min(current + delta, after)
+            self.set_cell(char, "mana", max(0, target), who=who, what=f"{what}（当前法力同步）",
                           restorable=restorable)
             self._update_followers(char, field, who=who, check_events=False)
         if check_events:
@@ -528,6 +529,14 @@ class BasicActions:
                 if pre_zero is not None and before:
                     self.game.on_zeroed(char, "血限", pre_zero=pre_zero)
         self.detach_status(char, status, who=who, what=what)
+        cap = status.payload.get("exempt_cap")
+        if cap in {"hp", "mana"} and not self.cap_exempt(char, cap):
+            limit = char.blood_limit if cap == "hp" else char.mana_limit
+            if char.get(cap) > limit:
+                if cap == "hp":
+                    self.change_hp(char, limit - char.hp, who=who, what=f"{what}：到期丢弃超出生命")
+                else:
+                    self.set_cell(char, "mana", limit, who=who, what=f"{what}：到期丢弃超出法力")
         if revoke or overflow or status.payload.get("suppress_special_events"):
             self.game.special.recheck(char, "panel")
 

@@ -335,6 +335,10 @@ class Game:
             if self.special.pending_redemption is not None or not char.alive or not char.present:
                 self.emit("  法术中断：待救赎或施放者已离场")
                 return
+            blocked = self._ability_block(char, self.registry.abilities[step["ability"]], automatic=auto)
+            if blocked:
+                self.emit(f"  法术中断：第 {index + 1} 步：{blocked}")
+                return
             if not auto:
                 if char.actions < 1:
                     self.emit(f"  法术中断：第 {index + 1} 步前主动出手不足"
@@ -346,10 +350,10 @@ class Game:
                 )
             x_step = eval_expr(str(step.get("x", "X")), spell_x, {"count": count})
             target = self._spell_target(char, step.get("target", "caster"))
-            sheet = self.use_ability(
+            sheet = self._use_ability(
                 char, step["ability"], x_step,
                 [target] if target is not None else [],
-                params={"spell_step": True},
+                params={"spell_step": True}, automatic=auto,
             )
             if not sheet.valid:
                 self.emit(f"  法术中断：第 {index + 1} 步【{self._name(step['ability'])}】"
@@ -454,18 +458,18 @@ class Game:
                           f"（登记 {dep} 清零）")
 
     def _register_cooldown(self, sheet: Sheet) -> None:
-        """冷却X（正文「发动」）：发动后再打完 X 场才能再用；X 不超过法限由数据自管。"""
+        """登记已支付的跨场冷却，不退回已付代价。"""
         spec = sheet.ability
         if spec is None or not spec.cooldown:
             return
-        value = eval_expr(str(spec.cooldown), sheet.x)
+        value = eval_expr(spec.cooldown, sheet.x)
         if value <= 0:
             return
         actor = sheet.actor
         cds = dict(actor.cooldowns)
         cds[spec.key] = value
         self.basic.set_cell(actor, "cooldowns", cds, who=actor.name,
-                            what=f"冷却{value}：发动后再打完 {value} 场才能再用")
+                            what=f"冷却{value}：发动后再打完 {value} 场才能再用", restorable=False)
         self.emit(f"  冷却：【{spec.name}】进入冷却 {value} 场")
 
     @ruling_boundary()
@@ -554,10 +558,29 @@ class Game:
                 self.end_status(status, reason="到期")
 
     # ---- 有效操作 ------------------------------------------------------
+    def _selection_allowed(self, actor: Character, target: Character) -> bool:
+        if actor is target:
+            return True
+        if target.status_flag("airborne") and not actor.status_flag("airborne"):
+            return False
+        return actor.status_flag("others_select_self") or not any(
+            c.alive and c.present and c.status_flag("others_select_self") for c in self.characters)
+
+    def _ability_block(self, actor: Character, spec: AbilitySpec, *, automatic: bool = False) -> str | None:
+        if any(status.payload.get("blocked_ability_tag") in spec.tags for status in actor.active_statuses()):
+            return "该类道纹被限制发动"
+        if not automatic and actor is not self.turn_owner and actor.status_flag("block_off_turn_ability"):
+            return "当前不可在回合外主动发动道纹"
+        return None
+
+    @staticmethod
+    def _cooldown_fits(actor: Character, spec: AbilitySpec, x: int) -> bool:
+        return spec.cooldown is None or eval_expr(spec.cooldown, x) <= actor.mana_limit
+
     def legal_targets(self, actor: Character, spec: AbilitySpec, x: int) -> list[Character]:
         if spec.target.domain == "corpse":
             return []
-        alive = [c for c in self.characters if not c.is_dead and c.present]
+        alive = [c for c in self.characters if not c.is_dead and c.present and self._selection_allowed(actor, c)]
         if spec.target.exclude_self:
             alive = [c for c in alive if c is not actor]
         if spec.target.allied:
@@ -593,6 +616,9 @@ class Game:
         return False
 
     def _affordable(self, actor: Character, spec: AbilitySpec, x: int) -> bool:
+        if (self._ability_block(actor, spec) or not self._cooldown_fits(actor, spec, x)
+                or sum(cost.amount(x) for cost in spec.costs if cost.resource == "action") > actor.actions):
+            return False
         for cost in spec.costs:
             if cost.resource in actor.value_links and cost.amount(x) > 0:
                 return False
@@ -602,7 +628,7 @@ class Game:
                 continue
             if cost.resource in {"action", "relic", "points", "depletion",
                                  "mana_limit", "blood_limit", "mutation", "forget"}:
-                # 出手/耐久在结算时再看；属性点可透支（先假后真，不足扣面板或记负债）；
+                # 耐久在结算时再看；属性点可透支（先假后真，不足扣面板或记负债）；
                 # 枯竭=登记额度、面板代价与异变层数=结算时看、失忆=按自身拥有的道纹种数看
                 continue
             if cost.amount(x) > actor.get(cost.resource):
@@ -929,7 +955,7 @@ class Game:
 
     def _relic_targets(self, actor: Character, mode: str) -> list[Character]:
         return [c for c in self.characters if self.special.effect_target_available(c)
-                and (mode != "self" or c is actor) and (mode != "enemy" or self.is_enemy(actor, c))]
+                and self._selection_allowed(actor, c) and (mode != "self" or c is actor) and (mode != "enemy" or self.is_enemy(actor, c))]
 
     @ruling_boundary()
     def use_relic(self, actor: Character, relic: RelicInstance, *, mode: str = "use",
@@ -1039,6 +1065,10 @@ class Game:
             sheet.forbid("道纹被停用")
             self.emit(f"  无效：【{spec.name}】已被停用，不能生效。")
             return False
+        blocked = self._ability_block(actor, spec, automatic=sheet.automatic)
+        if blocked:
+            sheet.forbid(blocked)
+            return False
         if actor.cooldowns.get(spec.key, 0) > 0:
             sheet.forbid("冷却中")
             self.emit(f"  无效：【{spec.name}】冷却中（还需打完 "
@@ -1072,6 +1102,9 @@ class Game:
                 return False
             count = len(targets)
         if not self._adjust_target_count(sheet, need, count):
+            return False
+        if not self._cooldown_fits(actor, spec, sheet.x):
+            sheet.forbid("冷却数额超过法限")
             return False
         if any(cost.resource in actor.value_links and cost.amount(sheet.x) > 0 for cost in spec.costs):
             sheet.forbid("正跟随另一数值的面板不能直接用作代价")
@@ -1666,7 +1699,7 @@ class Game:
                 actual = -delta
                 leecher = next((c for c in self.characters
                                 if c.uid == effect.source_uid and c.alive and c.present), None)
-                if leecher is not None and actual > 0:
+                if leecher is not None and actual > 0 and not leecher.status_flag("block_heal"):
                     before_hp = leecher.hp
                     self.basic.change_hp(leecher, actual, who=who,
                                          what=f"{label} 吸血（实际伤害 {actual}）")
@@ -1680,6 +1713,9 @@ class Game:
                         label=f"{leecher.name} 受到回复",
                         extra={"amount": actual, "actual": applied_heal},
                     )
+            return
+        if target.status_flag("block_heal"):
+            self.emit(f"  执行：{target.name} 当前无法获得回复")
             return
         before = target.hp
         self.basic.change_hp(

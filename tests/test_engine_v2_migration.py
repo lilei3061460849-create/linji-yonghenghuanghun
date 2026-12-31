@@ -221,3 +221,135 @@ def test_status_can_block_manual_relic_without_mutating_equipped_item(pair):
     pair.new.close_turn(caster)
     assert pair.new.relic_active(caster, item)
     print("锈蚀1：旧／新主动遗物均被拒，耐久 2 不扣；新引擎到期恢复可用")
+
+
+@pytest.mark.parametrize(("name", "pool", "overflow", "limit"), [
+    ("增殖", "hp", 158, 151), ("涌潮", "mana", 37, 30),
+])
+def test_allow_overflow_without_changing_base_panel(pair, name, pool, overflow, limit):
+    pair.give(name)
+    pair.cast(name, 1, 1)
+    target = pair.modern[1]
+    assert (target.blood_limit, target.mana_limit) == (151, 30)
+    if pool == "hp":
+        pair.give("慈悲")
+        pair.cast("慈悲", 7, 1)
+    else:
+        pair.legacy[1].current_mana += 7
+        pair.new.basic.change_pool(target, "mana", 7, **SOURCE)
+        pair.assert_panels()
+    assert target.get(pool) == overflow
+    pair.new.close_turn(pair.modern[0])
+    assert target.get(pool) == overflow
+    pair.new.close_turn(target)
+    assert target.get(pool) == limit
+    print(f"{name}1：旧／新均允许超限 {overflow}；新引擎在持有人行动完毕才压回 {limit}")
+
+
+def test_heal_block_does_not_block_panel_sync(pair):
+    pair.give("坏死")
+    pair.give("慈悲")
+    pair.set_value(1, "hp", 140)
+    pair.cast("坏死", 1, 1)
+    pair.cast("慈悲", 3, 1)
+    target = pair.modern[1]
+    assert target.hp == 140 and not any(s.event == "heal" for s in pair.new.sheets)
+    pair.new.basic.set_panel(target, "blood_limit", 155, **SOURCE)
+    assert target.hp == 144
+    pair.new.close_turn(target)
+    assert pair.new.use_ability(pair.modern[0], "慈悲", 1, [target]).valid is False  # 此回合已花出手。
+    pair.new.basic.gain_action(pair.modern[0], 1)
+    assert pair.new.use_ability(pair.modern[0], "慈悲", 1, [target]).valid and target.hp == 145
+    print("坏死1：旧／新回复同被拦，140 不变；新引擎的血限同步 140→144 不算回复，到期后可治疗")
+
+
+def test_life_floor_applies_to_damage_and_direct_loss_but_not_immediate_death(pair):
+    pair.give("不死")
+    pair.give("买命")
+    pair.give("连击")
+    pair.legacy[1].entity_type = "轮回者"  # 排除低血怪物的救赎分支。
+    pair.set_value(1, "hp", 3)
+    pair.cast("不死", 1, 1)
+    pair.cast("连击", 1, 1)
+    pair.cast("买命", 4, 1)
+    target = pair.modern[1]
+    assert target.hp == 1 and not target.is_zeroed
+    assert pair.old.combat._raw_hp_loss(pair.legacy[1], 100)["lost"] == 0
+    pair.new.basic.change_hp(target, -100, **SOURCE)
+    pair.assert_panels()
+    assert pair.new.die(target) and not target.alive
+    print("不死1：生命 3→2（伤害）→1（直接失血），地板不豁免独立的直接死亡")
+
+
+def test_cooldown_ceiling_rejects_before_payment_and_shackle_blocks_only_innate(pair):
+    spec = pair.give("束缚")
+    pair.give("杀伐")
+    pair.give("召唤")
+    pair.cast("束缚", 16, 0, valid=False)
+    actor = pair.modern[0]
+    assert actor.actions == 1 and not actor.cooldowns and not actor.statuses
+    pair.new.begin_round()
+    pair.cast("束缚", 1, 0)
+    assert pair.legacy[0].dao_wen["束缚"].cooldown_remaining == actor.cooldowns[spec.key] == 2
+    pair.cast("召唤", 1, valid=False, legacy_params={"creation_mana_limit": 0})
+    pair.cast("杀伐", 2, 1)
+    pair.new.rewind_to_round_start()
+    assert spec.key in actor.cooldowns and actor.cooldowns[spec.key] == 2
+    print("束缚：冷却32超法限30，两代均拒；冷却2记账，禁先天不禁杀伐，已支付冷却不倒回")
+
+
+def test_flight_target_checks_and_expires(pair):
+    pair.give("飞行")
+    striker = pair.give("慈悲")
+    pair.cast("飞行", 1)
+    a, b, _ = pair.modern
+    assert not pair.old.combat.is_targetable(pair.legacy[1], pair.legacy[0])
+    assert a not in pair.new.legal_targets(b, striker, 1)
+    assert b in pair.new.legal_targets(a, striker, 1)
+    pair.new.basic.grant_ability(b, striker.key, "acquired", **SOURCE)
+    actions_mana = b.actions, b.mana
+    assert not pair.new.use_ability(b, striker.key, 1, [a]).valid
+    assert (b.actions, b.mana) == actions_mana
+    pair.new.close_turn(a)
+    assert pair.new.use_ability(b, striker.key, 1, [a]).valid
+    print("飞行1：只拦非飞行者显选，不扣被拒者法力或出手；到期恢复可选")
+
+
+def test_only_pressure_status_holders_can_select_others(pair):
+    pair.give("压迫")
+    striker = pair.give("慈悲")
+    pair.cast("压迫", 1, 1)
+    a, b, c = pair.modern
+    for i, actor in enumerate(pair.modern):
+        assert [t for t in pair.modern if t in pair.new.legal_targets(actor, striker, 1)] == [
+            t for j, t in enumerate(pair.modern) if pair.old.combat.is_targetable(pair.legacy[i], pair.legacy[j])]
+    pair.new.basic.add_status(c, kind="第二名豁免对象", source_key=None, remains=1,
+                              payload={"others_select_self": True}, **SOURCE)
+    assert pair.new.legal_targets(a, striker, 1) == [a]
+    assert pair.new.legal_targets(b, striker, 1) == pair.modern
+    assert pair.new.legal_targets(c, striker, 1) == pair.modern
+    print("压迫1：三名角色的显选矩阵与旧版一致；多个持有者互不封锁")
+
+
+def test_off_turn_block_distinguishes_manual_spell_and_automatic_cast(pair):
+    pair.give("必中")
+    spec = pair.give("慈悲")
+    pair.cast("必中", 1, 0)
+    a, b, c = pair.modern
+    assert a.mutation == pair.legacy[0].mutation_count == 1
+    pair.new.basic.gain_action(a, 2)
+    steps = [{"ability": spec.key, "x": "1", "target": "caster"}]
+    assert pair.new.define_spell(a, "试反应", steps)
+    assert pair.new.define_spell(a, "试感应", steps, trigger={"event": "turn.begin"})
+    pair.new.open_turn(b)
+    pair.new.basic.gain_action(a, 1)
+    snapshot = (a.actions, a.mana)
+    assert not pair.new.use_ability(a, spec.key, 1, [a]).valid
+    pair.new.cast_spell(a, "试反应")
+    assert (a.actions, a.mana) == snapshot
+    pair.new.open_turn(c)  # 回合开始触发：持有者仍然不是行动者。
+    assert pair.new.sheets[-1].valid and pair.new.sheets[-1].automatic
+    assert (a.actions, a.mana) == (snapshot[0], snapshot[1] - 1)
+    pair.new.open_turn(a)
+    assert pair.new.use_ability(a, spec.key, 1, [a]).valid
+    print("必中1：只拦手动回合外发动及其法术步骤，自动触发和自身回合照常")

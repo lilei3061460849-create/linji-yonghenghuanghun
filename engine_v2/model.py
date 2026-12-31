@@ -381,6 +381,9 @@ class Character:
             out = [s for s in out if s.kind == kind]
         return out
 
+    def status_flag(self, name: str) -> bool:
+        return any(status.payload.get(name) for status in self.active_statuses())
+
     def in_group(self, kind: str) -> list[GroupRef]:
         return [g for g in self.groups if g.kind == kind]
 
