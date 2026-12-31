@@ -399,6 +399,13 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
             game.emit(f"  落地：{target.name} {field} +{applied}（到期丢弃超出部分）")
         return
 
+    if kind == "clear_statuses":
+        for target in dict.fromkeys(targets):
+            for status in tuple(target.statuses):
+                if status.remains is None or status.remains > 0:
+                    game.end_status(status, reason="清除持续效果")
+        return
+
     if kind == "remove_statuses" or (kind == "extend_status" and op.get("choose_status")):
         for target in dict.fromkeys(targets):
             picked = sheet.status_choices.get((kind, target.uid), ())

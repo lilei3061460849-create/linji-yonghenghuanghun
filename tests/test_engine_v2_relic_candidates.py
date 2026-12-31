@@ -249,3 +249,72 @@ def test_life_loss_vessel_and_mana_gear_pay_once_each_per_credit(pair):
     use_secondary(pair, "杀伐", 5)
     assert owner.hp == 126 and owner.mana == 4
     assert vessel.durability == old_vessel.current_uses == gear.durability == old_gear.current_uses == 4
+
+
+def assert_status_names(pair, idx, expected):
+    assert [s.kind for s in pair.modern[idx].statuses] == [s.name for s in pair.legacy[idx].status_effects] == expected
+
+
+def give_status(pair, idx, kind, rounds, *, values=None, value=1, payload=None):
+    pair.legacy[idx].status_effects.append(StatusEffect(kind, -1 if rounds is None else rounds, value=value))
+    return pair.new.basic.add_status(pair.modern[idx], kind=kind, remains=rounds, source_key=None,
+                                     values=values, payload=payload, **SOURCE)
+
+
+def test_cleanser_selects_each_enemy_once_and_keeps_ally_and_expired_states(pair):
+    old_item, item = attach_fixed(pair, "enemy_effect_cleanser")
+    give_status(pair, 0, "试验友方状态", None)
+    give_status(pair, 1, "试验有限状态", 2)
+    give_status(pair, 1, "试验无限状态", None)
+    give_status(pair, 1, "试验过期状态", 0)
+    give_status(pair, 2, "试验受保护状态", 2)
+    pair.give("庇护")
+    pair.cast("庇护", 1, 2)
+    sheet = use_held_pair(pair, old_item, item)
+    assert sheet.selection_cursor == 2 and item.durability == 1
+    assert_status_names(pair, 0, ["试验友方状态"])
+    assert_status_names(pair, 1, ["试验过期状态"])
+    assert_status_names(pair, 2, ["试验受保护状态"])
+    use_held_pair(pair, old_item, item)
+    assert_status_names(pair, 1, ["试验过期状态"])
+    assert_status_names(pair, 2, [])
+    assert item.durability == 0
+
+
+def test_automatic_enemy_selection_does_not_bypass_flight_and_can_be_empty(pair):
+    for idx in (1, 2):
+        pair.legacy[idx].is_flying = True
+        give_status(pair, idx, "飞行", 1, payload={"airborne": True})
+    old_item, item = attach_fixed(pair, "enemy_effect_cleanser")
+    sheet = use_held_pair(pair, old_item, item)
+    assert sheet.valid and not sheet.targets and item.durability == 1
+    for idx in (1, 2):
+        assert_status_names(pair, idx, ["飞行"])
+
+
+def test_jammer_blocks_monster_abilities_until_world_round_end_not_a_personal_close(pair):
+    old_item, item = attach_fixed(pair, "enemy_ability_jammer")
+    owner, *enemies = pair.modern
+    for idx in (1, 2):
+        grant_target_card(pair, idx, "杀伐")
+        assert pair.new.has_valid_action(enemies[idx - 1])
+    pair.give("燃命")
+    sheet = use_held_pair(pair, old_item, item)
+    assert sheet.selection_cursor == 2 and item.durability == 1
+    pair.old.state.turn_side = "opponent_side"
+    pair.old.state.current_round = 2
+    expected = pair.old.execute_action("prepare_monster_phase", {})
+    assert expected["success"] and expected["result"]["actors"] == [] and expected["result"]["skipped"]
+    for idx, enemy in enumerate(enemies, 1):
+        assert_status_names(pair, idx, ["干扰"])
+        assert not pair.new.has_valid_action(enemy)
+        rejected = pair.new.use_ability(enemy, "杀伐", 1, [owner])
+        assert not rejected.valid and enemy.actions == 1 and enemy.mana == 30
+        pair.new.close_turn(enemy)
+        assert enemy.status_flag("block_ability_activation")
+    assert not owner.status_flag("block_ability_activation")
+    pair.new.end_round()
+    for idx, enemy in enumerate(enemies, 1):
+        pair.legacy[idx].tick_status_effects()
+        assert_status_names(pair, idx, [])
+        assert pair.new.has_valid_action(enemy)

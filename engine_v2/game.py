@@ -300,6 +300,10 @@ class Game:
         self.emit(f"【第{self.round_no}回合·回终】")
         self.open_event("round.end", label=f"第{self.round_no}回合 回终",
                         params={"choices": {"trigger_targets": picks}})
+        for char in tuple(self.characters):
+            for status in tuple(char.statuses):
+                if status.payload.get("expire_at_round_end"):
+                    self.end_status(status, reason="本世界回合结束")
         self.cycles.settle_progress(self.characters)
         self.special.settle_round_end(relic_recipient)
 
@@ -597,7 +601,8 @@ class Game:
         frozen = {s.sid for char in self.characters for marker in char.active_statuses()
                   for s in marker.payload.get("disabled_statuses", ())}
         for status in list(actor.statuses):
-            if status not in actor.statuses or status.remains is None or status.sid in frozen:
+            if (status not in actor.statuses or status.remains is None or status.sid in frozen
+                    or status.payload.get("expire_at_round_end")):
                 continue
             if not extra_cycle and status.last_tick_round == self.round_no:
                 continue
@@ -632,6 +637,8 @@ class Game:
             return "该种族回场当回合不能发动道纹"
         if any(op["op"] == "advance_withdrawal" for op in spec.ops) and (blocked := self.mobility.withdrawal_block()):
             return blocked
+        if actor.status_flag("block_ability_activation"):
+            return "当前不能发动自身道纹"
         if actor.status_flag("block_used_abilities") and spec.key in actor.get("used_abilities"):
             return "当前不能再次发动已用的道纹"
         if any(status.payload.get("blocked_ability_tag") in spec.tags for status in actor.active_statuses()):
@@ -679,7 +686,8 @@ class Game:
             return False
         for relic in actor.relics:
             if actor.actions >= 1 + self._action_surcharge(actor) and self.relic_active(actor, relic) and any(
-                    (not choice.combat_only or self.battle_in_progress) and self._relic_targets(actor, choice.target)
+                    (not choice.combat_only or self.battle_in_progress)
+                    and (choice.target == "enemies" or self._relic_targets(actor, choice.target))
                     for choice in self.registry.relic(relic.key).active.values()):
                 return True
         for instance in actor.abilities:
@@ -1083,7 +1091,8 @@ class Game:
                 or instance is None or instance.disabled
                 or (bool(actor.cooldowns.get(spec.key, 0)) != permitted)
                 or (sheet.cooldown_permission is not None and not permitted)
-                or (sheet.automatic and not permitted) or sheet.spell_actions):
+                or (sheet.automatic and not permitted) or sheet.spell_actions
+                or actor.status_flag("block_ability_activation")):
             sheet.forbid("角色不能打开独立裁定")
             return False
         if type(sheet.x) is not int or sheet.x < 1:
@@ -1132,7 +1141,8 @@ class Game:
 
     def _relic_targets(self, actor: Character, mode: str) -> list[Character]:
         return [c for c in self.characters if self.special.effect_target_available(c)
-                and self._selection_allowed(actor, c) and (mode != "self" or c is actor) and (mode != "enemy" or self.is_enemy(actor, c))]
+                and self._selection_allowed(actor, c) and (mode != "self" or c is actor)
+                and (mode not in {"enemy", "enemies"} or self.is_enemy(actor, c))]
 
     @ruling_boundary()
     def use_relic(self, actor: Character, relic: RelicInstance, *, mode: str = "use",
@@ -1141,9 +1151,12 @@ class Game:
         """主动遗物也开单；参数和合法性在扣出手、耐久以前确认。"""
         spec = self.registry.relic(relic.key)
         choice = spec.active.get(mode)
+        grouped = choice is not None and choice.target == "enemies"
         if choice is not None and choice.target == "self" and target is None:
             target = actor
-        sheet = Sheet(self.next_sheet_id(), actor, None, 1, [target] if target is not None else [],
+        legal = self._relic_targets(actor, choice.target) if choice is not None else []
+        targets = legal if grouped and target is None else [target] if target is not None else []
+        sheet = Sheet(self.next_sheet_id(), actor, None, 1, list(targets),
                       kind="relic", label=relic.label or spec.name, relic=relic, params=dict(params or {}))
         self.sheets.append(sheet)
         if (self.battle_over or self.special.pending_redemption is not None
@@ -1151,7 +1164,7 @@ class Game:
                 or self.cycles.blocked(actor) or not self.relic_active(actor, relic) or actor.actions < 1 + self._action_surcharge(actor)):
             sheet.forbid("当前不能使用该遗物")
         elif (choice is None or (choice.combat_only and not self.battle_in_progress)
-              or target not in self._relic_targets(actor, choice.target)):
+              or (grouped and target is not None) or (not grouped and target not in legal)):
             sheet.forbid("遗物用法或目标不合法")
         if not sheet.valid or not self._validate_op_inputs(sheet, choice.ops):
             return self._void(sheet)

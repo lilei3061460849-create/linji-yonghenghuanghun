@@ -58,6 +58,7 @@ PRIMITIVE_OPS = frozenset(
         "lose_resource",
         "extend_status",
         "remove_statuses",
+        "clear_statuses",
         "surge_panel",
         "admit_creations",
         "record_corpses",
@@ -538,7 +539,9 @@ class Registry:
                 payload = op.get("payload", {})
                 if (payload.get("duration_merge") not in (None, "first", "latest", "sum")
                         or payload.get("enforce_cap") not in (None, "hp", "mana")
-                        or type(op.get("exclude_source", False)) is not bool):
+                        or type(op.get("exclude_source", False)) is not bool
+                        or type(payload.get("expire_at_round_end", False)) is not bool
+                        or (payload.get("expire_at_round_end") and op.get("remains") != 1)):
                     raise SpecError(f"{where} 的持续合并、上限覆盖或来源标记无效")
                 threshold = payload.get("threshold")
                 if threshold is not None and (type(threshold) is not int or threshold < 1):
@@ -754,13 +757,13 @@ class Registry:
         modes = {}
         for key, mode in raw.get("active", {}).items():
             target = mode["target"]
-            if target not in {"explicit", "enemy", "self"}:
+            if target not in {"explicit", "enemy", "enemies", "self"}:
                 raise SpecError(f"{name} 的遗物目标没有登记：{target}")
             combat_only = mode.get("combat_only", False)
             if type(combat_only) is not bool:
                 raise SpecError(f"{name} 的主动用法须用布尔值声明是否限局内")
-            modes[key] = RelicMode(target, self._validate_ops(mode["ops"], name, single_selection=True, relic_context=True),
-                                   self.declaration_specs(mode.get("declarations"), name), combat_only)
+            ops = self._validate_ops(mode["ops"], name, single_selection=target != "enemies", relic_context=True)
+            modes[key] = RelicMode(target, ops, self.declaration_specs(mode.get("declarations"), name), combat_only)
         return modes
 
     def _fixed_personality(self, raw: dict) -> str | None:
