@@ -10,10 +10,15 @@ from typing import Any
 
 from engine_v2.expressions import eval_expr, expression_names
 from engine_v2.model import Character
-from engine_v2.numeric import CHARACTER_VALUES, ValueLink
+from engine_v2.numeric import CHARACTER_VALUES, RELIC_VALUES, ValueLink, own_relic_op
 from engine_v2.registry import SINGLE_TARGET_OPS
 from engine_v2.relics import CONTROL_OPS
 from engine_v2.targeting import recipients
+
+
+def _acting_relic(sheet: Any, ctx: dict[str, Any]) -> Any:
+    listener = ctx.get("listener")
+    return listener.relic if listener is not None else getattr(sheet, "relic", None)
 
 
 def resolve_amount(spec: Any, game: Any, sheet: Any, ctx: dict[str, Any],
@@ -30,9 +35,12 @@ def resolve_amount(spec: Any, game: Any, sheet: Any, ctx: dict[str, Any],
         expr = spec.get("expr", "A" if "ref" in spec else "0")
     if expr is None:
         return 0
-    for name in expression_names(expr) & CHARACTER_VALUES:
-        if actor is not None:
-            variables[name] = actor.get(name)
+    names = expression_names(expr)
+    if actor is not None:
+        variables.update((name, actor.get(name)) for name in names & CHARACTER_VALUES)
+    relic = _acting_relic(sheet, ctx)
+    if relic is not None and "durability" in names:
+        variables["durability"] = relic.remaining_uses or 0
     x = getattr(sheet, "x", 0) if sheet is not None else int(ctx.get("x", 0))
     return eval_expr(expr, x, variables)
 
@@ -40,7 +48,7 @@ def resolve_amount(spec: Any, game: Any, sheet: Any, ctx: dict[str, Any],
 def reads_live_value(spec: Any) -> bool:
     if isinstance(spec, dict):
         spec = spec.get("expr")
-    return spec is not None and bool(expression_names(spec) & CHARACTER_VALUES)
+    return spec is not None and bool(expression_names(spec) & (CHARACTER_VALUES | RELIC_VALUES))
 
 
 def _ref_value(ref: str, ctx: dict[str, Any]) -> int:
@@ -68,7 +76,8 @@ def op_targets(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any]) -
     actor = getattr(sheet, "actor", None)
     selected = ctx.get("targets", sheet.targets if sheet is not None else [])
     # 到期事件仍能在离场的原持有者上清账；全场选择始终使用当前在场名单。
-    return recipients(game, op.get("target", "selected"), ctx.get("owner", actor), selected,
+    return recipients(game, op.get("target", "self" if own_relic_op(op) else "selected"),
+                      ctx.get("owner", actor), selected,
                       filter_selected=getattr(sheet, "kind", None) != "event" or "listener" in ctx)
 
 
@@ -162,8 +171,17 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
             game.basic.set_cell(target, "role_count", max(1, value("amount", target)), who=who, what="设定角色份数")
         return
 
+    if kind == "add_durability":
+        relic = _acting_relic(sheet, ctx)
+        for target in targets:
+            game.basic.change_relic_durability(target, relic, value("amount", target), who=who,
+                                               what=op.get("note", "改变遗物耐久"),
+                                               passive=ctx.get("listener") is not None)
+        return
+
     if kind in {"follow_value", "unfollow_value"}:
-        field, link = op["field"], ValueLink.from_op(op, x)
+        relic = _acting_relic(sheet, ctx) if own_relic_op(op) else None
+        field, link = op["field"], ValueLink.from_op(op, x, relic=relic)
         try:
             planned = {target: game.basic.plan_value_link(target, target.value_links, field, link)
                        for target in dict.fromkeys(targets)}

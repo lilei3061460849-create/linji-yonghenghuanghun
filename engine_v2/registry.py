@@ -15,7 +15,7 @@ from typing import Any
 
 from engine_v2 import docs
 from engine_v2.expressions import SpecError, eval_expr, expression_names, validate_expr
-from engine_v2.numeric import CHARACTER_VALUES, FOLLOW_FIELDS, FOLLOW_SOURCES
+from engine_v2.numeric import CHARACTER_VALUES, FOLLOW_FIELDS, FOLLOW_SOURCES, RELIC_VALUES, own_relic_op
 from engine_v2.targeting import EVENT_TARGETS, OP_TARGETS
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -50,6 +50,7 @@ PRIMITIVE_OPS = frozenset(
         "return_ability",
         "merge_creations",
         "set_role_count",
+        "add_durability",
         "follow_value",
         "unfollow_value",
     }
@@ -136,7 +137,7 @@ _OP_AMOUNTS = {
     "lose_hp": ("amount", "fixed_total", "random_total", "times"), "gain_hp": ("amount",),
     "add_panel": ("amount",), "surge_panel": ("amount",), "add_mutation": ("amount",),
     "add_resource": ("amount",), "extend_status": ("amount",), "set_role_count": ("amount",),
-    "random_cost": ("amount",), "disable_abilities": ("count",), "move_status": ("count",),
+    "add_durability": ("amount",), "random_cost": ("amount",), "disable_abilities": ("count",), "move_status": ("count",),
     "record_corpses": ("count",), "admit_creations": ("count", "budget", "blood_limit", "mana_limit"),
 }
 
@@ -214,7 +215,7 @@ class RelicMode:
 class RelicSpec:
     key: str
     name: str
-    durability: int | None
+    durability: int | str | None
     traits: tuple[str, ...]
     text: str
     listen: tuple[dict[str, Any], ...] = ()
@@ -223,6 +224,7 @@ class RelicSpec:
     offset_type: str | None = None
     active: dict[str, RelicMode] = field(default_factory=dict)
     fixed_personality: str | None = None
+    on_equip: tuple[dict[str, Any], ...] = ()
 
     @property
     def innate(self) -> bool:
@@ -321,13 +323,16 @@ class Registry:
         else:
             raise SpecError(f"{where} 的数值格式不明：{spec}")
 
-    def _validate_listen(self, listen: Any, where: str) -> tuple[dict[str, Any], ...]:
+    def _validate_listen(self, listen: Any, where: str, *, relic_context: bool = False) -> tuple[dict[str, Any], ...]:
+        names = CHARACTER_VALUES | RELIC_VALUES if relic_context else CHARACTER_VALUES
         out: list[dict[str, Any]] = []
         for item in list(listen or ()):
             if item.get("on") not in EVENTS:
                 raise SpecError(f"{where} 听了没有登记的事件：{item.get('on')}")
             if "every" in item and (item["on"] != "hp.loss" or type(item["every"]) is not int or item["every"] < 1):
                 raise SpecError(f"{where} 的 every 只用于 hp.loss，须给出正整数失血阈值")
+            if "auto_wear" in item and (not relic_context or type(item["auto_wear"]) is not bool):
+                raise SpecError(f"{where} 的 auto_wear 仅在遗物监听中接受布尔值")
             when = item.get("when", {})
             for condition in when:
                 if condition not in CONDITIONS:
@@ -338,15 +343,15 @@ class Registry:
                 if action.get("action") not in LISTENER_ACTIONS:
                     raise SpecError(f"{where} 用了没有登记的插手动作：{action.get('action')}")
                 if action["action"] == "add_effect":
-                    self._validate_amount(action.get("amount", 0), f"{where}·追加 amount", CHARACTER_VALUES)
+                    self._validate_amount(action.get("amount", 0), f"{where}·追加 amount", names)
                     scope = action.get("target", "selected")
                     if not isinstance(scope, str) or scope not in OP_TARGETS | EVENT_TARGETS:
                         raise SpecError(f"{where} 的追加效果对象没有登记：{scope}")
                 if action["action"] == "blood_pact":
-                    self._validate_amount(action.get("multiple", 1), f"{where}·同担 multiple", CHARACTER_VALUES)
+                    self._validate_amount(action.get("multiple", 1), f"{where}·同担 multiple", names)
                 if action["action"] == "run_ops":
                     self._validate_ops(action.get("ops"), f"{where}·监听动作",
-                                       single_selection=item["on"] in _SUBJECT_EVENTS)
+                                       single_selection=item["on"] in _SUBJECT_EVENTS, relic_context=relic_context)
                 if action["action"] == "invoke_ability":
                     cap = action.get("up_to")
                     if (not isinstance(action.get("key"), str) or not isinstance(cap, list) or not cap
@@ -355,16 +360,21 @@ class Registry:
             for cost in item.get("cost", []):
                 if cost.get("resource") not in RESOURCES:
                     raise SpecError(f"{where} 的插手代价没有登记：{cost.get('resource')}")
-                self._validate_amount(cost.get("amount", 1), f"{where}·插手代价", CHARACTER_VALUES)
+                self._validate_amount(cost.get("amount", 1), f"{where}·插手代价", names)
             out.append(dict(item))
         return tuple(out)
 
-    def _validate_ops(self, ops: Any, where: str, *, single_selection: bool = False) -> tuple[dict[str, Any], ...]:
+    def _validate_ops(self, ops: Any, where: str, *, single_selection: bool = False,
+                      relic_context: bool = False) -> tuple[dict[str, Any], ...]:
+        names = CHARACTER_VALUES | RELIC_VALUES if relic_context else CHARACTER_VALUES
         out: list[dict[str, Any]] = []
         for op in list(ops or ()):
             if op.get("op") not in PRIMITIVE_OPS:
                 raise SpecError(f"{where} 用了没登记的动作：{op.get('op')}")
-            scope = op.get("target", "selected")
+            own_relic = own_relic_op(op)
+            scope = op.get("target", "self" if own_relic else "selected")
+            if own_relic and (not relic_context or scope != "self"):
+                raise SpecError(f"{where} 的 {op['op']} 需要使用当前遗物实例（对象 self）")
             if not isinstance(scope, str) or scope not in OP_TARGETS:
                 raise SpecError(f"{where} 的动作对象没有登记：{scope}")
             if (op["op"] in SINGLE_TARGET_OPS and scope != "self"
@@ -373,16 +383,18 @@ class Registry:
             if op["op"] in _CONTEXT_OPS and scope != "selected":
                 raise SpecError(f"{where} 的 {op['op']} 操作单据或凭据，不接受额外对象：{scope}")
             kind = op["op"]
+            if kind == "add_durability" and "amount" not in op:
+                raise SpecError(f"{where} 的耐久增减需要数值 amount")
             for key in _OP_AMOUNTS.get(kind, ()):
                 if key in op:
                     # 固定分段从开单时提交；不允许依赖支付或插手后才能确定的面板。
                     self._validate_amount(op[key], f"{where}·{kind}.{key}",
-                                          frozenset() if key == "fixed_total" else CHARACTER_VALUES)
+                                          frozenset() if key == "fixed_total" else names)
             if "remains" in op and op["remains"] not in (None, "inf"):
-                self._validate_amount(op["remains"], f"{where}·{kind}.remains", CHARACTER_VALUES)
+                self._validate_amount(op["remains"], f"{where}·{kind}.remains", names)
             if kind == "add_status":
                 for key, spec in op.get("values", {}).items():
-                    self._validate_amount(spec, f"{where}·状态数值 {key}", CHARACTER_VALUES)
+                    self._validate_amount(spec, f"{where}·状态数值 {key}", names)
                 threshold = op.get("payload", {}).get("threshold")
                 if threshold is not None and (type(threshold) is not int or threshold < 1):
                     raise SpecError(f"{where} 的状态阈值需要正整数")
@@ -392,7 +404,7 @@ class Registry:
                     raise SpecError(f"{where} 的跟随目标须使用已登记数值字段：{field}")
                 if op["op"] == "follow_value":
                     source, expr = op.get("source"), op.get("expr", "A")
-                    if not isinstance(source, str) or source not in FOLLOW_SOURCES or source == field:
+                    if not isinstance(source, str) or source not in FOLLOW_SOURCES | RELIC_VALUES or source == field:
                         raise SpecError(f"{where} 的跟随来源须使用另一数值字段：{source}")
                     self._validate_expr(expr, f"{where} 的跟随表达式", frozenset({"A"}))
             if op.get("op") == "random_cost":
@@ -553,7 +565,7 @@ class Registry:
             target = mode["target"]
             if target not in {"explicit", "enemy", "self"}:
                 raise SpecError(f"{name} 的遗物目标没有登记：{target}")
-            modes[key] = RelicMode(target, self._validate_ops(mode["ops"], name, single_selection=True),
+            modes[key] = RelicMode(target, self._validate_ops(mode["ops"], name, single_selection=True, relic_context=True),
                                    self.declaration_specs(mode.get("declarations"), name))
         return modes
 
@@ -564,6 +576,22 @@ class Registry:
         if form is not None and form not in self.relic_forms:
             raise SpecError(f"遗物 {raw['key']} 的固定性格未登记：{form}")
         return form
+
+    def _build_relic(self, raw: dict[str, Any], name: str, text: str) -> RelicSpec:
+        durability = raw.get("durability")
+        if durability is not None:
+            self._validate_expr(durability, f"{name}·初始耐久", CHARACTER_VALUES, allow_x=False)
+            if type(durability) is int and durability < 0:
+                raise SpecError(f"{name} 的初始耐久不能小于 0")
+        on_equip = self._validate_ops(raw.get("on_equip"), f"{name}·持有", relic_context=True)
+        if any(op["op"] != "follow_value" or op.get("target", "self") != "self" for op in on_equip):
+            raise SpecError(f"{name} 的 on_equip 只登记持有者自身的数值跟随")
+        return RelicSpec(
+            key=raw["key"], name=name, text=text, durability=durability,
+            traits=tuple(raw.get("traits", ())), offset_type=raw.get("offset_type"),
+            listen=self._validate_listen(raw.get("listen"), name, relic_context=True),
+            active=self._relic_modes(raw, name), fixed_personality=self._fixed_personality(raw), on_equip=on_equip,
+        )
 
     def _load_relics(self) -> None:
         payload = self._read("relics.json")
@@ -582,17 +610,7 @@ class Registry:
                 text = relic_docs[heading].text
             elif heading not in rules_text:
                 raise SpecError(f"《物品索引》与《规则正文》里都没有这件遗物：{heading}")
-            relics[raw["key"]] = RelicSpec(
-                key=raw["key"],
-                name=heading,
-                durability=raw.get("durability"),
-                traits=tuple(raw.get("traits", [])),
-                text=text,
-                listen=self._validate_listen(raw.get("listen"), heading),
-                offset_type=raw.get("offset_type"),
-                active=self._relic_modes(raw, heading),
-                fixed_personality=self._fixed_personality(raw),
-            )
+            relics[raw["key"]] = self._build_relic(raw, heading, text)
         self.relics = relics
 
     def _load_races(self) -> None:
@@ -656,17 +674,9 @@ class Registry:
 
     def install_relic(self, raw: dict[str, Any]) -> RelicSpec:
         """现场装一条试验遗物（验收剧本用；正式遗物仍走数据文件）。"""
-        spec = RelicSpec(
-            key=raw["key"],
-            name=raw["name"],
-            durability=raw.get("durability"),
-            traits=tuple(raw.get("traits", [])),
-            text=raw.get("text", ""),
-            listen=self._validate_listen(raw.get("listen"), raw["name"]),
-            offset_type=raw.get("offset_type"),
-            active=self._relic_modes(raw, raw["name"]),
-            fixed_personality=self._fixed_personality(raw),
-        )
+        spec = self._build_relic(raw, raw["name"], raw.get("text", ""))
+        if spec.key in self.relics:
+            raise SpecError(f"遗物键重复：{spec.key}")
         self.relics[spec.key] = spec
         return spec
 

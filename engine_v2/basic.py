@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, Callable, Sequence, TypeVar
 
 from engine_v2.arithmetic import ceil_div
@@ -187,16 +188,41 @@ class BasicActions:
             for tag in ("revoke", "overflow_revoke")
         ):
             raise ValueError(f"{char.name} 的 {field} 有待撤销加值，须先结束该状态再绑定")
+        if link is not None and link.relic is not None:
+            old = links.get(field)
+            fallback = old.fallback if old is not None and old.relic is not None else char.get(field)
+            link = replace(link, fallback=fallback)
         return with_link(links, field, link)
 
     def apply_value_links(self, char: Character, links: dict[str, ValueLink], *, who: str) -> None:
         self.set_cell(char, "value_links", links, who=who, what="设置数值跟随关系")
         self.refresh_value_links(char, who=who)
 
-    @staticmethod
-    def _followed_value(char: Character, field: str) -> int:
+    def _followed_value(self, char: Character, field: str) -> int:
         link = char.value_links[field]
-        return max(1 if field == "role_count" else 0, eval_expr(link.expr, link.x, {"A": char.get(link.source)}))
+        if link.relic is not None and not self.game.relic_passive(char, link.relic):
+            return link.fallback
+        if link.source == "durability":
+            source = link.relic.remaining_uses or 0
+        else:
+            source = char.get(link.source)
+        return max(1 if field == "role_count" else 0, eval_expr(link.expr, link.x, {"A": source}))
+
+    def _write_followed_field(self, char: Character, field: str, value: int, *, who: str, what: str,
+                              check_events: bool = True) -> None:
+        if field in PANEL_FIELDS:
+            self.set_panel(char, field, value, who=who, what=what, check_events=check_events)
+        else:
+            self.set_cell(char, field, value, who=who, what=what, check_events=check_events)
+
+    def detach_relic_links(self, char: Character, relic: RelicInstance, *, who: str) -> None:
+        detached = {field: link for field, link in char.value_links.items() if link.relic is relic}
+        if not detached:
+            return
+        self.set_cell(char, "value_links", {field: link for field, link in char.value_links.items() if field not in detached},
+                      who=who, what="遗物离开持有栏：解除数值跟随")
+        for field, link in detached.items():
+            self._write_followed_field(char, field, link.fallback, who=who, what="恢复遗物跟随前的数值")
 
     def _update_followers(self, char: Character, source: str, *, who: str, check_events: bool) -> None:
         for field, link in char.value_links.items():
@@ -204,10 +230,7 @@ class BasicActions:
                 continue
             what = f"跟随数值 {field} ← {source}"
             value = self._followed_value(char, field)
-            if field in PANEL_FIELDS:
-                self.set_panel(char, field, value, who=who, what=what, check_events=check_events)
-            else:
-                self.set_cell(char, field, value, who=who, what=what, check_events=check_events)
+            self._write_followed_field(char, field, value, who=who, what=what, check_events=check_events)
 
     def refresh_value_links(self, char: Character, *, who: str, check_events: bool = True) -> None:
         # 先更新非跟随字段的出边，沿依赖链同步。倒回只根据仍存在的绑定和不退的代价重算。
@@ -563,22 +586,40 @@ class BasicActions:
                   what: str, passive: bool = False) -> None:
         """扣有限耐久的代价，倒回保留实际扣除。"""
         before = relic.durability_for(passive=passive)
-        if before is None:
+        if before is None or amount <= 0:
             return None
-        after = before - amount
-        if after < 0:
+        if before < amount:
             raise ValueError(f"{char.name} 的遗物耐久不足 {amount}")
-        return self._emit(
-            who=who,
-            what=what,
-            target=char.name,
-            field_name="relic.durability",
-            before=before,
-            after=after,
-            mutate=lambda: setattr(relic, "remaining_uses", after),
-            restore=lambda: setattr(relic, "remaining_uses", before),
-            restorable=False,
+        return self._write_relic_durability(char, relic, before - amount, who=who, what=what, restorable=False)
+
+    def change_relic_durability(self, char: Character, relic: RelicInstance, delta: int, *, who: str,
+                                what: str, passive: bool = False) -> None:
+        """效果性磨损或修复不是代价；不改变耐久上限，也不改变真正的无限耐久。"""
+        if (not self.game.relics.can_control(char, char, relic) or relic.durability is None
+                or (delta < 0 and passive and relic.durability_for(passive=True) is None)):
+            return None
+        after = min(relic.max_durability, max(0, relic.remaining_uses + delta))
+        return self._write_relic_durability(char, relic, after, who=who, what=what, restorable=True)
+
+    def _write_relic_durability(self, char: Character, relic: RelicInstance, after: int, *, who: str,
+                                what: str, restorable: bool) -> None:
+        before = relic.remaining_uses
+        if after == before:
+            return None
+
+        def restore() -> None:
+            # 按实际差额撤销效果，不能抹掉其后发生的实付耐久。
+            undone = relic.remaining_uses - (after - before)
+            relic.remaining_uses = min(relic.max_durability, max(0, undone))
+
+        change = self._emit(
+            who=who, what=what, target=char.name, field_name="relic.durability",
+            before=before, after=after, mutate=lambda: setattr(relic, "remaining_uses", after),
+            restore=restore, restorable=restorable,
         )
+        if any(link.relic is relic for link in char.value_links.values()):
+            self.refresh_value_links(char, who=who)
+        return change
 
     def set_status_field(self, char: Character, status: Status, field_name: str, value: Any,
                          *, who: str, what: str) -> None:
@@ -675,13 +716,14 @@ class BasicActions:
             restore=lambda: setattr(instance, "disabled", before),
         )
 
-    def grant_relic(self, char: Character, key: str, durability: int | None, *, who: str,
+    def grant_relic(self, char: Character, key: str, durability: int | str | None = None, *, who: str,
                     what: str, label: str = "") -> RelicInstance | None:
         return self.game.relics.grant(char, key, durability, who=who, what=what, label=label)
 
     def _move_relic(self, relic: RelicInstance, source: list[RelicInstance] | None,
                     dest: list[RelicInstance] | None, *, who: str, target: str, what: str) -> None:
         index = source.index(relic) if source is not None else 0
+        old_holder = next((char for char in self.game.characters if char.relics is source), None)
 
         def move() -> None:
             if source is not None:
@@ -698,13 +740,15 @@ class BasicActions:
         self._emit(who=who, what=what, target=target, field_name="relics",
                    before=relic.key if source is not None else None,
                    after=relic.key if dest is not None else None, mutate=move, restore=restore)
+        if old_holder is not None and source is not dest:
+            self.detach_relic_links(old_holder, relic, who=who)
 
     def _set_relic_field(self, char: Character, relic: RelicInstance, field_name: str, value: Any,
                         *, who: str, what: str, restorable: bool = True) -> None:
         before = getattr(relic, field_name)
         if before == value:
             return None
-        return self._emit(
+        change = self._emit(
             who=who,
             what=what,
             target=char.name,
@@ -715,6 +759,10 @@ class BasicActions:
             restore=lambda: setattr(relic, field_name, before),
             restorable=restorable,
         )
+        if (field_name in {"enabled", "sealed", "displaced", "personality", "bound_uid"}
+                and any(link.relic is relic for link in char.value_links.values())):
+            self.refresh_value_links(char, who=who)
+        return change
 
     # ---- 组 ------------------------------------------------------------
     def add_group(self, char: Character, kind: str, gid: int, *, who: str, what: str) -> GroupRef:

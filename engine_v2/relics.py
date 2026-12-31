@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from engine_v2.model import GuardedList, RelicInstance
+from engine_v2.numeric import ValueLink
 
 if TYPE_CHECKING:
     from engine_v2.game import Game
@@ -70,13 +71,41 @@ class RelicRules:
         else:
             form, battles = relic.profiles.get(holder.uid, ("suspicion", 0))
         self._set_profile(holder, relic, form, battles, what="绑定持有者性格")
+        if relic in holder.relics:
+            self._bind_equipped_values(holder, relic, who=who)
         return relic
 
-    def grant(self, holder: Character, key: str, durability: int | None,
+    def _bind_equipped_values(self, holder: Character, relic: RelicInstance, *, who: str) -> None:
+        ops = self._spec(relic).on_equip
+        if not ops:
+            return
+        basic = self.game.basic
+        links = holder.value_links
+        try:
+            for op in ops:
+                link = ValueLink.from_op(op, 0, relic=relic)
+                links = basic.plan_value_link(holder, links, op["field"], link)
+        except ValueError as exc:
+            self.game.emit(f"  持有效果未绑定：{exc}")
+            return
+        basic.apply_value_links(holder, links, who=who)
+
+    def _new_instance(self, holder: Character, spec: RelicSpec, durability: int | str | None = None,
+                      *, label: str = "") -> RelicInstance:
+        def read(value: int | str | None) -> int | None:
+            return None if value is None else max(0, self.game.resolve_amount(value, None, {}, target=holder))
+
+        cap = read(spec.durability)
+        current = cap if durability is None or durability == spec.durability else read(durability)
+        return RelicInstance(spec.key, current, label=label,
+                             max_durability=None if current is None else max(cap or 0, current))
+
+    def grant(self, holder: Character, key: str, durability: int | str | None,
               *, who: str, what: str, label: str = "") -> RelicInstance | None:
-        if not self.can_acquire(holder, innate=self.game.registry.relic(key).innate):
+        spec = self.game.registry.relic(key)
+        if not self.can_acquire(holder, innate=spec.innate):
             return None
-        return self._enter(holder, RelicInstance(key, durability, label=label), None, who=who, what=what)
+        return self._enter(holder, self._new_instance(holder, spec, durability, label=label), None, who=who, what=what)
 
     def change_holder(self, relic: RelicInstance, src: Character, dst: Character, *, who: str, what: str) -> None:
         """把同一实例交给新持有者，沿用已有的持有者履历。"""
@@ -177,7 +206,7 @@ class RelicRules:
         if spec.innate is not None:
             # 种族置换与到期复原是身份变化，独立于取得新战利品。
             relic = self.game.registry.relic(spec.innate)
-            self._enter(holder, RelicInstance(relic.key, relic.durability), None, who=who, what="置换种族遗物")
+            self._enter(holder, self._new_instance(holder, relic), None, who=who, what="置换种族遗物")
         return old
 
     def remove_race_overlay(self, holder: Character, item: RelicInstance | None, *, who: str) -> None:

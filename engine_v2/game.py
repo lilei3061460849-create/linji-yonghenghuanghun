@@ -28,7 +28,7 @@ from engine_v2.events import EventBus, ceil_share
 from engine_v2.expressions import validate_expr
 from engine_v2.ledger import Ledger
 from engine_v2.model import Character, RelicInstance, Status
-from engine_v2.numeric import ValueLink
+from engine_v2.numeric import ValueLink, own_relic_op
 from engine_v2.registry import EVENTS, AbilitySpec, DeclarationSpec, Registry, eval_expr
 from engine_v2.relics import CONTROL_OPS, RelicRules
 from engine_v2.targeting import role_slots
@@ -434,6 +434,7 @@ class Game:
         当前法力 -X（最低 0），随后清除登记（同一笔只结算一次）。
         冷却不重置：冷却X 要「再打完 X 场」（战终统一 -1）。
         """
+        self.bus.hp_loss_totals = {}  # 新场的阈值累计独立；旧账本的撤销闭包仍指向原场字典。
         self.emit("【战始】法力按法限给满（一场一池），结算枯竭登记")
         for char in self.characters:
             if not char.alive or not char.present:
@@ -1119,7 +1120,7 @@ class Game:
                     for target in dict.fromkeys(op_runner.op_targets(self, sheet, op, {})):
                         links = projected.get(target, target.value_links)
                         projected[target] = self.basic.plan_value_link(
-                            target, links, op["field"], ValueLink.from_op(op, sheet.x),
+                            target, links, op["field"], ValueLink.from_op(op, sheet.x, relic=sheet.relic if own_relic_op(op) else None),
                         )
                 elif kind == "set_race":
                     races = sheet.params.get("races") or {}
@@ -1487,7 +1488,7 @@ class Game:
         sheet.effects.append(effect)
         return effect
 
-    def resolve_amount(self, spec: Any, sheet: Sheet, ctx: dict[str, Any], *, target: Character | None = None) -> int:
+    def resolve_amount(self, spec: Any, sheet: Sheet | None, ctx: dict[str, Any], *, target: Character | None = None) -> int:
         return op_runner.resolve_amount(spec, self, sheet, ctx, target=target)
 
     def _execute(self, sheet: Sheet, *, ops=None) -> None:

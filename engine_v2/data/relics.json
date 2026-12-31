@@ -3,6 +3,13 @@
   "note": "遗物＝数据。名字来自《物品索引》，引擎代码不写名字；残韵的插手规则也在这里。",
   "relics": [
     {
+      "key": "segment_limbs",
+      "heading": "节肢",
+      "durability": "blood_limit/50",
+      "on_equip": [{"op": "follow_value", "field": "role_count", "source": "durability"}],
+      "listen": [{"on": "hp.loss", "every": 50, "cost": [{"resource": "relic", "amount": 1}]}]
+    },
+    {
       "key": "everlight_core",
       "heading": "长明芯",
       "durability": null,

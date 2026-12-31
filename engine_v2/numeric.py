@@ -2,9 +2,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from engine_v2.model import RelicInstance
 
 CHARACTER_VALUES = frozenset({"hp", "mana", "blood_limit", "mana_limit", "role_count", "mutation", "points",
                                "fake_points", "actions", "cooldown", "depletion", "battle_start_blood_limit"})
+
+RELIC_VALUES = frozenset({"durability"})
 
 FOLLOW_FIELDS = frozenset({"blood_limit", "mana_limit", "role_count"})
 FOLLOW_SOURCES = FOLLOW_FIELDS | {"mutation", "points", "fake_points", "cooldown", "depletion"}
@@ -15,12 +21,14 @@ class ValueLink:
     source: str
     expr: str | int = "A"
     x: int = 0
+    relic: RelicInstance | None = None
+    fallback: int = 0
 
     @classmethod
-    def from_op(cls, op: dict, x: int) -> ValueLink | None:
+    def from_op(cls, op: dict, x: int, *, relic: RelicInstance | None = None) -> ValueLink | None:
         if op["op"] == "unfollow_value":
             return None
-        return cls(op["source"], op.get("expr", "A"), x)
+        return cls(op["source"], op.get("expr", "A"), x, relic)
 
 
 def with_link(links: dict[str, ValueLink], field: str, link: ValueLink | None) -> dict[str, ValueLink]:
@@ -35,3 +43,8 @@ def with_link(links: dict[str, ValueLink], field: str, link: ValueLink | None) -
             raise ValueError(f"数值跟随形成循环：{field}")
         source = updated[source].source
     return updated
+
+
+def own_relic_op(op: dict) -> bool:
+    """An operation addressing the executing item, not a freely chosen relic slot."""
+    return op["op"] == "add_durability" or (op["op"] == "follow_value" and op.get("source") == "durability")

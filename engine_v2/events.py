@@ -40,6 +40,7 @@ class Listener:
     source: str
     relic: RelicInstance | None = None
     every: int | None = None
+    auto_wear: bool = True
 
 
 def ceil_share(total: int, parts: int) -> int:
@@ -126,6 +127,11 @@ class EventBus:
                             status=None,
                             source=relic.key,
                             relic=relic,
+                            auto_wear=spec.get("auto_wear", not any(
+                                op["op"] == "add_durability"
+                                for action in spec.get("do", ()) if action["action"] == "run_ops"
+                                for op in action.get("ops", ())
+                            )),
                         )
                     )
         return out
@@ -337,7 +343,7 @@ class EventBus:
                 payer=listener.owner,
                 resource=cost["resource"],
                 amount=game.resolve_amount(cost.get("amount", 1), sheet,
-                                           {**ctx, "status": listener.status or ctx.get("status")},
+                                           {**ctx, "status": listener.status or ctx.get("status"), "listener": listener},
                                            target=listener.owner),
                 trait=cost.get("trait"),
                 relic=listener.relic if cost["resource"] == "relic" and not cost.get("trait") else None,
@@ -369,8 +375,10 @@ class EventBus:
             ):
                 continue
             applied = self._do(action, listener, sheet, ctx, choice) or applied
-        if applied and listener.relic is not None and all(cost["resource"] != "relic" for cost in listener.cost):
-            self.game.basic.pay_relic(listener.owner, listener.relic, 1, who=listener.owner.name,
+        relic = listener.relic
+        if (applied and relic is not None and listener.auto_wear and relic.durability != 0
+                and relic in listener.owner.relics and all(cost["resource"] != "relic" for cost in listener.cost)):
+            self.game.basic.pay_relic(listener.owner, relic, 1, who=listener.owner.name,
                                       what="被动触发：遗物耐久", passive=True)
         return applied
 

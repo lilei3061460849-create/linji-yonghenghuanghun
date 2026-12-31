@@ -140,6 +140,7 @@ class Status:
 class RelicInstance:
     key: str
     remaining_uses: int | None
+    max_durability: int | None
     displaced: bool
     label: str
     enabled: bool = True
@@ -152,8 +153,9 @@ class RelicInstance:
     profiles: dict[str, tuple[str, int]] = field(default_factory=dict)
 
     def __init__(self, key: str, durability: int | None = None,
-                 displaced: bool = False, label: str = "") -> None:
+                 displaced: bool = False, label: str = "", *, max_durability: int | None = None) -> None:
         self.key, self.remaining_uses, self.displaced, self.label = key, durability, displaced, label
+        self.max_durability = durability if max_durability is None else max_durability
         self.profiles = {}
 
     @property
