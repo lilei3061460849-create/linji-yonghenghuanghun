@@ -51,8 +51,8 @@ class DeclarationPending(ValueError):
         super().__init__("请先提交待判声明的裁定：" + "、".join(d.did for d in declarations))
 
 
-def ruling_boundary(*, resume: bool = False):
-    """旧引擎中断口径：结清本次行动的独立项，下一次顶层推进等裁定。"""
+def ruling_boundary(*, resume: bool = False, block_discovery: bool = False):
+    """结清本次行动的独立项；下一次顶层提交须等裁定及适用的发现选择。"""
     def decorate(method):
         @wraps(method)
         def entry(game, *args, **kwargs):
@@ -60,6 +60,8 @@ def ruling_boundary(*, resume: bool = False):
             if resume and flow.depth:
                 raise ValueError("请在当前行动收口后再提交裁定或倒回")
             if not resume and not flow.depth:
+                if block_discovery:
+                    game.discoveries.require_clear()
                 flow.require_clear()
             flow.depth += 1
             try:

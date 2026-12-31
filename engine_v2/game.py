@@ -170,7 +170,7 @@ class Game:
         """敌对＝不同阵营（阵营写在角色的格子里，引擎不认具体阵营名）。"""
         return left.faction_key != right.faction_key
 
-    @ruling_boundary()
+    @ruling_boundary(block_discovery=True)
     def generate_monster(self, uid: str, name: str, *, faction_key: str, points: int) -> Character:
         """首次生成；以预算 P 初始化面板和出生异变。已生成的角色直接走进场。"""
         if type(points) is not int or points < POINTS_PER_MANA + 1:
@@ -236,7 +236,7 @@ class Game:
         return slots[min(max(0, used - 1), len(slots) - 1)] if slots else len(self.order)
 
     # ---- 回合 ----------------------------------------------------------
-    @ruling_boundary()
+    @ruling_boundary(block_discovery=True)
     def begin_round(self) -> None:
         if self.special.pending_redemption is not None:
             raise ValueError("须先结算救赎")
@@ -278,7 +278,7 @@ class Game:
                 self.open_event("enter", subject=char, label=f"{char.name} 进场")
         self.open_event("round.begin", label=f"第{self.round_no}回合 回始")
 
-    @ruling_boundary()
+    @ruling_boundary(block_discovery=True)
     def end_round(self, *, relic_recipient: Character | None = None,
                   commander: Character | None = None, trigger_targets: dict[str, str] | None = None) -> None:
         """先跑回终监听，再结算特殊事件；调用方可明确提供本场事件产物的持有者。"""
@@ -305,7 +305,7 @@ class Game:
 
     # ---- 法术 ------------------------------------------------------------
 
-    @ruling_boundary()
+    @ruling_boundary(block_discovery=True)
     def define_spell(self, char: Character, name: str, steps: list[dict[str, Any]], *,
                      trigger: dict[str, Any] | None = None, x: int = 0,
                      lifecycle: str = "battle", who: str | None = None,
@@ -350,7 +350,7 @@ class Game:
                                  + ("（登记触发时机）" if trigger else "（主动施放）"))
         return binding
 
-    @ruling_boundary()
+    @ruling_boundary(block_discovery=True)
     def cast_spell(self, char: Character, name: str, *, x: int = 0,
                    gap: Callable[[Character], Any] | None = None,
                    step_choices: list[dict[str, Any]] | None = None) -> None:
@@ -470,7 +470,7 @@ class Game:
     def battle_in_progress(self) -> bool:
         return self._battle_started and not self.battle_over
 
-    @ruling_boundary()
+    @ruling_boundary(block_discovery=True)
     def start_battle(self) -> None:
         """战始（跨战概念）：法力一场一池——按法限给满，再结算枯竭登记。
 
@@ -519,7 +519,7 @@ class Game:
                             what=f"冷却{value}：发动后再打完 {value} 场才能再用", restorable=False)
         self.emit(f"  冷却：【{spec.name}】进入冷却 {value} 场")
 
-    @ruling_boundary()
+    @ruling_boundary(block_discovery=True)
     def admit(self, char: Character) -> None:
         """中途进场：排本回合队尾（对照表 #37），进场事件照开，补发本回合出手。
 
@@ -551,7 +551,7 @@ class Game:
             f"【中途进场】{char.name} 排本回合队尾（第 {len(self.order)} 位）"
         )
 
-    @ruling_boundary()
+    @ruling_boundary(block_discovery=True)
     def skip_turn(self, actor: Character) -> None:
         """【跳过】：不消耗出手，直接行动完毕（对照表 #38；剩余出手保留累积）。"""
         self.emit(
@@ -560,7 +560,7 @@ class Game:
         )
         self.close_turn(actor)
 
-    @ruling_boundary()
+    @ruling_boundary(block_discovery=True)
     def force_skip_if_stuck(self, actor: Character) -> bool:
         """有效操作一个都没有 → 强制跳过（对照表 #72：回合·有效操作）。"""
         if self.has_valid_action(actor):
@@ -571,7 +571,7 @@ class Game:
         self.skip_turn(actor)
         return True
 
-    @ruling_boundary()
+    @ruling_boundary(block_discovery=True)
     def open_turn(self, actor: Character) -> None:
         if not actor.alive or not actor.present or self.cycles.blocked(actor):
             return
@@ -580,7 +580,7 @@ class Game:
         self.emit(f"【{actor.name}·行动】{actor.sheet_line()}")
         self.open_event("turn.begin", subject=actor, actor=actor, label=f"{actor.name} 行动开始")
 
-    @ruling_boundary()
+    @ruling_boundary(block_discovery=True)
     def close_turn(self, actor: Character) -> None:
         if not actor.alive or not actor.present or self.cycles.blocked(actor):
             if self.turn_owner is actor:
@@ -980,7 +980,7 @@ class Game:
             self.check_battle_end()
         return result
 
-    @ruling_boundary()
+    @ruling_boundary(block_discovery=True)
     def choose_from_pool(self, sheet: Sheet, key: str, choice: str) -> str:
         """显式提交一项，消费这份候选；后续授予由调用方执行。"""
         if (not sheet.valid or not any(item is sheet for item in self.sheets)
@@ -991,15 +991,16 @@ class Game:
         return choice
 
     @ruling_boundary()
-    def claim_discovery(self, holder: Character, offer_key: str, choice: str) -> str | None:
-        return self.discoveries.claim(holder, offer_key, choice)
+    def claim_discovery(self, holder: Character, offer_key: str, choice: str, *,
+                        replace_pickup_seq: int | None = None) -> str | None:
+        return self.discoveries.claim(holder, offer_key, choice, replace_pickup_seq=replace_pickup_seq)
 
     @ruling_boundary()
     def discard_discovery(self, holder: Character, offer_key: str) -> None:
         self.discoveries.discard(holder, offer_key)
 
     # ---- 结算单 --------------------------------------------------------
-    @ruling_boundary()
+    @ruling_boundary(block_discovery=True)
     def use_ability(
         self,
         actor: Character,
@@ -1011,17 +1012,17 @@ class Game:
     ) -> Sheet:
         return self._use_ability(actor, key_or_name, x, targets, params=params)
 
-    @ruling_boundary()
+    @ruling_boundary(block_discovery=True)
     def use_map_ability(self, world: WorldState, actor: Character, key_or_name: str, x: int, *,
                         params: dict[str, Any] | None = None) -> Sheet:
         return self.map_actions._use(world, actor, key_or_name, x, params=params)
 
-    @ruling_boundary()
+    @ruling_boundary(block_discovery=True)
     def command_creation(self, controller: Character, char: Character, order: AbilityOrder) -> Sheet:
         self.creations.require_control(controller, char)
         return self.use_ability(char, order.key, order.x, list(order.targets), params=order.params)
 
-    @ruling_boundary()
+    @ruling_boundary(block_discovery=True)
     def act_for_creation(self, char: Character, *,
                          decide: Callable[[Character, tuple[AbilityOrder, ...]], AbilityOrder | None] | None = None) -> Sheet | None:
         return self.creations.act(char, decide)
@@ -1137,7 +1138,7 @@ class Game:
                 and self._selection_allowed(actor, c, allow_airborne=allow_airborne) and (mode != "self" or c is actor)
                 and (mode not in {"enemy", "enemies"} or self.is_enemy(actor, c))]
 
-    @ruling_boundary()
+    @ruling_boundary(block_discovery=True)
     def use_relic(self, actor: Character, relic: RelicInstance, *, mode: str = "use",
                   target: Character | None = None, hit_damages: list[int] | None = None,
                   params: dict[str, Any] | None = None) -> Sheet:
@@ -2331,7 +2332,7 @@ class Game:
         self.cleanup_battle_end()
         return True
 
-    @ruling_boundary()
+    @ruling_boundary(block_discovery=True)
     def end_by_withdrawal(self) -> None:
         if self.battle_over:
             return

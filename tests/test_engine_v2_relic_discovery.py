@@ -2,9 +2,12 @@
 import pytest
 
 from engine.models import DaoWen, DaoWenInstance, Relic
+from engine.world import WorldActorState, WorldState
+from engine_v2.discoveries import DiscoveryPending
 from engine_v2.game import Game
 from engine_v2.registry import SpecError
 from tests.test_engine_v2_migration import SOURCE, pair as pair
+from tests.test_engine_v2_relic_candidates import attach_stock
 
 FIXED = ("life_loss_cap_pill", "mana_battery", "shield_pierce_crystal")
 STOCK = ("incoming_damage_armor", "world_round_lamp")
@@ -60,8 +63,12 @@ def test_fixed_pool_freezes_terms_and_grants_a_usable_item_after_cross_battle_cl
     use(pair, "锻造", sample, 3)
     offer, = pair.new.discoveries.pending(owner)
     assert offer_names(pair, offer) == pair.old.state.pending_item_choices and offer.durability_pair == (3, 3)
-    use(pair, "锻造", sample, 1, valid=False)
-    assert owner.actions == 1 and owner.mana == 15
+    pair.new.basic.set_cell(owner, "actions", 1, **SOURCE)
+    refused = pair.old.execute_action("use_daowen", {"daowen_name": "锻造", "x": 1})
+    assert not refused["success"] and "先从发现候选" in refused["error"]
+    with pytest.raises(DiscoveryPending) as blocked:
+        pair.new.use_ability(owner, sample.key, 1, [])
+    assert blocked.value.offer is offer and owner.actions == 1 and owner.mana == 15
     with pytest.raises(ValueError, match="原接收者"):
         pair.new.claim_discovery(other, offer.key, offer.options[0])
     with pytest.raises(ValueError, match="合法候选"):
@@ -78,17 +85,21 @@ def test_fixed_pool_freezes_terms_and_grants_a_usable_item_after_cross_battle_cl
     pair.new.basic.remove_ability(owner, pair.new.registry.spec_for_name("铸盾").key, **SOURCE)
     pair.new.cleanup_battle_end()
     following = Game([owner, other], pair.new.registry, book_owner=owner)
-    following.begin_round()
+    with pytest.raises(DiscoveryPending):
+        following.begin_round()
     result = pair.old.execute_action("choose_discovered_item", {"item_name": "储能电池"})
     assert result["success"], result
     assert following.claim_discovery(owner, offer.key, "mana_battery") == "mana_battery"
     item, = owner.relics
     assert item.max_durability == item.durability == result["result"]["max_durability"] == 3
+    following.rewind_to_round_start()
+    assert not owner.relics and following.discoveries.pending(owner) == (offer,)
+    assert following.claim_discovery(owner, offer.key, "mana_battery") == "mana_battery"
+    item, = owner.relics
+    following.begin_round()
     following.basic.set_cell(owner, "mana", 3, **SOURCE)
     assert following.use_relic(owner, item).valid
     assert (owner.mana, item.durability, item.battle_only) == (15, 2, False)
-    following.rewind_to_round_start()
-    assert not owner.relics and following.discoveries.pending(owner) == (offer,)
 
 
 def test_finite_stock_claim_and_discard_match_legacy_including_its_page_exception(pair):
@@ -218,3 +229,96 @@ def test_locked_relic_bar_means_no_stock_debit_even_for_page_override(pair):
     assert owner.get("relic_discovery_stock")["fixture"] == STOCK and game.discoveries.pending(owner) == (offer,)
     game.discard_discovery(owner, offer.key)
     assert not game.discoveries.pending(owner) and owner.get("relic_discovery_stock")["fixture"] == STOCK
+
+
+def test_stock_replacement_destroys_exact_instance_preserves_pages_and_rewinds(pair):
+    old_item, item = attach_stock(pair, "loss_to_mana_vessel")
+    game = pair.new
+    owner = pair.modern[0]
+    sample = configure(pair, STOCK, legacy_name="交易", stock=True)
+    names = [game.registry.relic(key).name for key in STOCK]
+    pair.old.state.relic_pool_initialized = True
+    pair.old.state.relics_pool = [Relic(name, "") for name in names]
+    for name in ("杀伐", "再生", "破碎", "脆弱", "操纵", "束缚", "迟滞", "穿梭"):
+        pair.give(name)
+    use(pair, "交易", sample, 1)
+    assert game.acquired_count(owner) + len(owner.relics) == pair.old.state.player.pages_used == 10
+    offer, = game.discoveries.pending(owner)
+    checkpoint = game.ledger.checkpoint()
+    old = pair.old.execute_action("choose_discovered_relic", {"relic_name": names[0], "replace": "未持有的遗物"})
+    assert not old["success"]
+    with pytest.raises(ValueError, match="不可替换"):
+        game.claim_discovery(owner, offer.key, STOCK[0], replace_pickup_seq=item.pickup_seq + 99)
+    with pytest.raises(ValueError, match="合法候选"):
+        game.claim_discovery(owner, offer.key, "wrong", replace_pickup_seq=item.pickup_seq)
+    assert game.ledger.checkpoint() == checkpoint and list(owner.relics) == [item]
+    assert game.discoveries.pending(owner) == (offer,) and game.discoveries.relic_candidates(owner, "fixture") == STOCK
+    old = pair.old.execute_action("choose_discovered_relic", {"relic_name": names[0], "replace": old_item.name})
+    assert old["success"] and old["result"]["replaced"] == old_item.name
+    assert game.claim_discovery(owner, offer.key, STOCK[0], replace_pickup_seq=item.pickup_seq) == STOCK[0]
+    assert [relic.key for relic in owner.relics] == [STOCK[0]] and not game.relics.ground
+    assert [relic.name for relic in pair.old.state.relics] == names[:1]
+    assert game.acquired_count(owner) + len(owner.relics) == pair.old.state.player.pages_used == 10
+    assert game.discoveries.relic_candidates(owner, "fixture") == STOCK[1:]
+    game.ledger.rewind(checkpoint)
+    assert list(owner.relics) == [item] and game.discoveries.pending(owner) == (offer,)
+    assert game.discoveries.relic_candidates(owner, "fixture") == STOCK and owner.points == 10
+
+
+def test_relic_offer_blocks_other_actions_and_ability_claim_until_resolved(pair):
+    game = pair.new
+    owner, enemy, _ = pair.modern
+    _, held = attach_stock(pair, "world_round_lamp")
+    pair.give("典当")
+    cards = [pair.give("慈悲"), pair.give("杀伐")]
+    # An ability offer alone is not a global stop; a subsequent relic offer is.
+    assert game.use_ability(owner, "典当", 1, [], params={"forget": [card.key for card in cards]}).valid
+    ability_offer, = game.discoveries.pending(owner)
+    sample = configure(pair, (FIXED[1],), legacy_name="锻造")
+    game.basic.set_cell(owner, "actions", 1, **SOURCE)
+    assert game.use_ability(owner, sample.key, 1, []).valid
+    pending = game.discoveries.blocking_offer()
+    world = WorldState.create(width=5, height=5, seed=3)
+    world.add_actor(WorldActorState(owner.uid, owner.name, "player", 2, 2, faction="player", mode="manual"))
+    before = game.ledger.checkpoint()
+    for submit in (
+        lambda: game.use_ability(enemy, "阴阳", 1, [owner]),
+        lambda: game.use_relic(owner, held),
+        lambda: game.skip_turn(owner),
+        game.end_round,
+        game.begin_round,
+        lambda: game.relics.discard(owner, held),
+        lambda: game.map_actions.move(world, owner.uid, (2, 3)),
+        lambda: game.map_actions.wait(world, owner.uid),
+    ):
+        with pytest.raises(DiscoveryPending) as error:
+            submit()
+        assert error.value.offer is pending
+    with pytest.raises(ValueError, match="按揭示顺序"):
+        game.claim_discovery(owner, ability_offer.key, ability_offer.options[0])
+    with pytest.raises(ValueError, match="不支持替换"):
+        game.claim_discovery(owner, pending.key, FIXED[1], replace_pickup_seq=held.pickup_seq)
+    assert game.ledger.checkpoint() == before and held in owner.relics and world.clock.turn == 0
+    game.discard_discovery(owner, pending.key)
+    assert game.claim_discovery(owner, ability_offer.key, ability_offer.options[0]) == ability_offer.options[0]
+    assert game.relics.discard(owner, held)
+
+
+def test_replacement_cannot_use_bound_or_locked_items(pair):
+    game = pair.new
+    owner = pair.modern[0]
+    game.registry.install_relic({"key": "bound_fixture", "name": "测试绑定", "fixed_personality": "paranoid"})
+    bound = game.basic.grant_relic(owner, "bound_fixture", **SOURCE)
+    game.registry.install_relic_pool("finite", {"entries": [STOCK[0]], "finite_stock": True})
+    sample = install_sample(pair, "finite", cost={"resource": "mana", "expr": 1})
+    game.basic.grant_ability(owner, sample.key, "acquired", **SOURCE)
+    assert game.use_ability(owner, sample.key, 1, []).valid
+    offer, = game.discoveries.pending(owner)
+    with pytest.raises(ValueError, match="不可替换"):
+        game.claim_discovery(owner, offer.key, STOCK[0], replace_pickup_seq=bound.pickup_seq)
+    game.registry.install_relic({"key": "lock_fixture", "name": "测试锁栏", "fixed_personality": "obsessed"})
+    locked = game.basic.grant_relic(owner, "lock_fixture", **SOURCE)
+    with pytest.raises(ValueError, match="不可替换"):
+        game.claim_discovery(owner, offer.key, STOCK[0], replace_pickup_seq=locked.pickup_seq)
+    assert tuple(owner.relics) == (bound, locked) and not game.relics.ground
+    assert game.discoveries.pending(owner) == (offer,) and game.discoveries.relic_candidates(owner, "finite") == STOCK[:1]

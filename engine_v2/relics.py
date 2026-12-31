@@ -109,14 +109,25 @@ class RelicRules:
         return RelicInstance(spec.key, current, label=label,
                              max_durability=None if current is None else max(cap or 0, current), battle_only=battle_only)
 
+    def can_replace(self, holder: Character, relic: RelicInstance) -> bool:
+        spec = self._spec(relic)
+        return (not self.locked(holder) and self.can_control(holder, holder, relic)
+                and relic.personality != "paranoid" and relic.borrowed_from is None
+                and not spec.innate and "undroppable" not in spec.traits)
+
     def grant(self, holder: Character, key: str, durability: int | str | None,
               *, who: str, what: str, label: str = "", durability_pair: tuple[int, int] | None = None,
-              battle_only: bool = False, allow_page_overflow: bool = False) -> RelicInstance | None:
+              battle_only: bool = False, allow_page_overflow: bool = False,
+              replacing: RelicInstance | None = None) -> RelicInstance | None:
         spec = self.game.registry.relic(key)
-        if not self.can_acquire(holder, innate=spec.innate, allow_page_overflow=allow_page_overflow):
+        if replacing is not None and not self.can_replace(holder, replacing):
+            return None
+        if not self.can_acquire(holder, innate=spec.innate, allow_page_overflow=allow_page_overflow or replacing is not None):
             return None
         relic = self._new_instance(holder, spec, durability, label=label,
                                    durability_pair=durability_pair, battle_only=battle_only)
+        if replacing is not None:
+            self.game.basic._move_relic(replacing, holder.relics, None, who=who, target=holder.name, what="领取发现：替换遗物")
         return self._enter(holder, relic, None, who=who, what=what)
 
     def change_holder(self, relic: RelicInstance, src: Character, dst: Character, *, who: str, what: str) -> None:
@@ -124,6 +135,7 @@ class RelicRules:
         self._enter(dst, relic, src.relics, who=who, what=what)
 
     def discard(self, holder: Character, relic: RelicInstance) -> bool:
+        self.game.discoveries.require_clear()
         self.game.declarations.require_clear()
         if (not self.can_control(holder, holder, relic) or relic.personality == "paranoid"
                 or "undroppable" in self._spec(relic).traits):
@@ -133,6 +145,7 @@ class RelicRules:
         return True
 
     def pick_up(self, holder: Character, relic: RelicInstance) -> bool:
+        self.game.discoveries.require_clear()
         self.game.declarations.require_clear()
         if (relic not in self.ground or (relic.bound_uid is not None and relic.bound_uid != holder.uid)
                 or not self.can_acquire(holder, innate=self._spec(relic).innate)):

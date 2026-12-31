@@ -32,10 +32,12 @@ class MapActions:
         world.clear_dead_owners_illusions()
 
     def move(self, world: WorldState, actor_uid: str, destination: Coord) -> dict[str, Any]:
+        self.game.discoveries.require_clear()
         self.sync(world)
         return world.move_actor(actor_uid, destination)
 
     def wait(self, world: WorldState, actor_uid: str, turns: int = 1) -> int:
+        self.game.discoveries.require_clear()
         self.sync(world)
         return world.wait(actor_uid, turns)
 

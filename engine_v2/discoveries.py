@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from engine_v2.game import Game
-    from engine_v2.model import Character
+    from engine_v2.model import Character, RelicInstance
     from engine_v2.sheet import Sheet
 
 
@@ -21,6 +21,12 @@ class DiscoveryOffer:
     battle_only: bool = False
 
 
+class DiscoveryPending(ValueError):
+    def __init__(self, offer: DiscoveryOffer) -> None:
+        self.offer = offer
+        super().__init__(f"须先领取或放弃待选遗物：{offer.key}（{offer.source}）")
+
+
 class DiscoveryRules:
     def __init__(self, game: Game) -> None:
         self.game = game
@@ -28,6 +34,15 @@ class DiscoveryRules:
     @staticmethod
     def pending(holder: Character) -> tuple[DiscoveryOffer, ...]:
         return holder.get("pending_discoveries")
+
+    def blocking_offer(self) -> DiscoveryOffer | None:
+        holder = self.game.book_owner
+        return None if holder is None or not holder.alive else next(
+            (offer for offer in self.pending(holder) if offer.pool is not None), None)
+
+    def require_clear(self) -> None:
+        if offer := self.blocking_offer():
+            raise DiscoveryPending(offer)
 
     def _set_pending(self, holder: Character, offers: tuple[DiscoveryOffer, ...], what: str) -> None:
         self.game.basic.set_cell(holder, "pending_discoveries", offers, who=holder.name, what=what)
@@ -105,8 +120,8 @@ class DiscoveryRules:
         spec = self.game.registry.relic_discovery_pools[pool]
         if spec.battle_only and not self.game.battle_in_progress:
             raise ValueError("该遗物池仅在本场战斗可发现")
-        if any(offer.pool == pool for offer in self.pending(holder)):
-            raise ValueError("该遗物池已有待处理的发现")
+        if holder is self.game.book_owner:
+            self.require_clear()
         if not self.relic_candidates(holder, pool):
             raise ValueError("没有未持有的可发现遗物")
         if holder is not self.game.book_owner and not self.game.relics.can_acquire(holder):
@@ -142,13 +157,15 @@ class DiscoveryRules:
                 break  # Draw the next group only after accepting or declining this one.
             self._grant_relic(holder, offer, options[0])
 
-    def _grant_relic(self, holder: Character, offer: DiscoveryOffer, key: str) -> None:
+    def _grant_relic(self, holder: Character, offer: DiscoveryOffer, key: str, *,
+                     replacing: RelicInstance | None = None) -> None:
         pool = offer.pool
         assert pool is not None
         spec = self.game.registry.relic_discovery_pools[pool]
         item = self.game.basic.grant_relic(holder, key, who=holder.name, what=f"{offer.source}：领取发现",
                                           durability_pair=offer.durability_pair, battle_only=offer.battle_only,
-                                          allow_page_overflow=spec.allow_claim_overflow and holder is self.game.book_owner)
+                                          allow_page_overflow=spec.allow_claim_overflow and holder is self.game.book_owner,
+                                          replacing=replacing)
         if item is None:
             raise ValueError("遗物栏无法接收；本组仍待领取")
         if spec.finite_stock:
@@ -157,9 +174,10 @@ class DiscoveryRules:
     def _current(self, holder: Character, key: str) -> DiscoveryOffer:
         if holder is not self.game.book_owner or not holder.alive:
             raise ValueError("只有仍存活的原接收者可领取发现")
-        pending = self.pending(holder)
-        offer = next((item for item in pending if item.key == key), None)
-        if offer is None or next(item for item in pending if item.pool == offer.pool) is not offer:
+        if self.game.special.pending_redemption is not None:
+            raise ValueError("须先结算救赎")
+        offer = self.blocking_offer() or next(iter(self.pending(holder)), None)
+        if offer is None or offer.key != key:
             raise ValueError("须按揭示顺序处理当前发现")
         if offer.battle_only and not self.game.battle_in_progress:
             raise ValueError("本场发现已关闭")
@@ -172,8 +190,17 @@ class DiscoveryRules:
             if options:
                 self._queue(holder, replace(offer, options=options, remaining=offer.remaining - 1))
 
-    def claim(self, holder: Character, offer_key: str, choice: str) -> str | None:
+    def claim(self, holder: Character, offer_key: str, choice: str, *,
+              replace_pickup_seq: int | None = None) -> str | None:
         offer = self._current(holder, offer_key)
+        replacing = None
+        if replace_pickup_seq is not None:
+            if offer.pool is None or not self.game.registry.relic_discovery_pools[offer.pool].finite_stock:
+                raise ValueError("这组发现不支持替换遗物")
+            replacing = next((item for item in holder.relics if type(replace_pickup_seq) is int
+                              and item.pickup_seq == replace_pickup_seq), None)
+            if replacing is None or not self.game.relics.can_replace(holder, replacing):
+                raise ValueError("所选遗物不可替换；本组仍待领取")
         candidates = self.candidates(holder) if offer.pool is None else self.relic_candidates(holder, offer.pool)
         valid = tuple(key for key in offer.options if key in candidates)
         if not valid:
@@ -186,7 +213,7 @@ class DiscoveryRules:
                 raise ValueError("死者之页不足；本组仍待领取")
             self._grant_ability(holder, choice, offer.source)
         else:
-            self._grant_relic(holder, offer, choice)
+            self._grant_relic(holder, offer, choice, replacing=replacing)
         self._advance(holder, offer, "消耗已领取的发现组")
         return choice
 
