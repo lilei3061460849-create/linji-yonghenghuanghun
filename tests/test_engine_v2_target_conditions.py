@@ -276,14 +276,18 @@ def test_history_replay_uses_live_conditions_without_repaying_the_recorded_cost(
     assert (actor.hp, actor.mana, actor.actions, near.hp) == (48, 0, 3, 50)
 
 
-def test_dynamic_zero_count_with_conditions_is_not_a_use_without_a_target():
-    game, actor, *_ = battlefield()
+@pytest.mark.parametrize("count, can_match", [("X - 1", False), ("X - X", True)])
+def test_dynamic_zero_count_with_conditions_is_not_a_use_without_a_target(count, can_match):
+    game, actor, _, near, *_ = battlefield()
     raw = sample()
-    raw["target"].update(count="X - 1", conditions=[{"kind": "number", "field": "hp", "op": "<", "value": 0}])
+    raw["target"]["count"] = count
+    if not can_match:
+        raw["target"]["conditions"] = [{"kind": "number", "field": "hp", "op": "<", "value": 0}]
     spec = install(game, actor, raw)
-    assert not game.has_valid_action(actor)
-    sheet = game.use_ability(actor, spec.key, 1, [])
-    assert not sheet.valid and not sheet.costs and actor.hp == 60 and actor.actions == 4
+    assert not game.legal_targets(actor, spec, 1) and not game.has_valid_action(actor)
+    for targets in ([], [near]):
+        sheet = game.use_ability(actor, spec.key, 1, targets)
+        assert not sheet.valid and not sheet.costs and actor.hp == 60 and actor.actions == 4
 
 
 def test_derived_activation_validates_submission_and_rechecks_after_its_own_cost():

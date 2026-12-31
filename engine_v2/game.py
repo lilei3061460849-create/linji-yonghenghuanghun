@@ -680,7 +680,8 @@ class Game:
 
     def legal_targets(self, actor: Character, spec: AbilitySpec, x: int, *,
                       conditions: tuple[TargetCondition, ...] = ()) -> list[Character]:
-        if spec.target.domain == "corpse":
+        combined = spec.target.conditions + conditions
+        if spec.target.domain == "corpse" or (combined and spec.target.count_for(x) < 1):
             return []
         alive = [c for c in self.characters if not c.is_dead and c.present and self._selection_allowed(actor, c)]
         if spec.target.exclude_self:
@@ -689,7 +690,6 @@ class Game:
             alive = [c for c in alive if not self.is_enemy(actor, c)]
         if spec.target.domain == "creation":
             alive = [c for c in alive if c.creation_controller is not None]
-        combined = spec.target.conditions + conditions
         if combined:
             alive = [c for c in alive if self.special.effect_target_available(c)
                      and conditions_match(self, actor, c, combined)]
