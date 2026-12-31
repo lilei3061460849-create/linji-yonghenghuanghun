@@ -87,13 +87,13 @@ class DiscoveryRules:
 
     def _stock(self, key: str) -> tuple[str, ...]:
         spec = self.game.registry.relic_discovery_pools[key]
-        if not spec.finite_stock:
+        if spec.stock_key is None:
             return spec.entries
         owner = self.game.book_owner
         if owner is None:
             return ()
         # Empty stock and uninitialized stock are different, even across battles.
-        return owner.get("relic_discovery_stock").get(key, spec.entries)
+        return owner.get("relic_discovery_stock").get(spec.stock_key, spec.entries)
 
     def _set_stock(self, key: str, entries: tuple[str, ...], *, what: str) -> None:
         owner = self.game.book_owner
@@ -142,8 +142,9 @@ class DiscoveryRules:
             return
         spec = self.game.registry.relic_discovery_pools[pool]
         stock_owner = self.game.book_owner
-        if spec.finite_stock and stock_owner is not None and pool not in stock_owner.get("relic_discovery_stock"):
-            self._set_stock(pool, spec.entries, what="初始化本轮回的发现库存")
+        if (spec.stock_key is not None and stock_owner is not None
+                and spec.stock_key not in stock_owner.get("relic_discovery_stock")):
+            self._set_stock(spec.stock_key, spec.entries, what="初始化本轮回的发现库存")
         source = sheet.title()
         for i in range(count):
             candidates = self.relic_candidates(holder, pool)
@@ -168,8 +169,8 @@ class DiscoveryRules:
                                           replacing=replacing)
         if item is None:
             raise ValueError("遗物栏无法接收；本组仍待领取")
-        if spec.finite_stock:
-            self._set_stock(pool, tuple(k for k in self._stock(pool) if k != key), what="领取后扣减发现库存")
+        if spec.stock_key is not None:
+            self._set_stock(spec.stock_key, tuple(k for k in self._stock(pool) if k != key), what="领取后扣减发现库存")
 
     def _current(self, holder: Character, key: str) -> DiscoveryOffer:
         if holder is not self.game.book_owner or not holder.alive:

@@ -287,9 +287,13 @@ class RelicSpec:
 @dataclass(frozen=True)
 class RelicPoolSpec:
     entries: tuple[str, ...]
-    finite_stock: bool
+    stock_key: str | None  # 多个来源可共用一份库存而不共用领取条款。
     battle_only: bool
     allow_claim_overflow: bool
+
+    @property
+    def finite_stock(self) -> bool:
+        return self.stock_key is not None
 
 
 @dataclass(frozen=True)
@@ -848,21 +852,30 @@ class Registry:
                 self._validate_expr(expr, f"{where}·发现 {name}")
 
     def install_relic_pool(self, key: str, raw: dict) -> RelicPoolSpec:
-        entries = raw.get("entries")
-        stock, battle_only = raw.get("finite_stock", False), raw.get("battle_only", False)
+        finite, battle_only = raw.get("finite_stock", False), raw.get("battle_only", False)
         overflow = raw.get("allow_claim_overflow", False)
         if (not isinstance(key, str) or not key or key in self.relic_discovery_pools
-                or not isinstance(entries, list) or not entries
-                or any(not isinstance(name, str) or name not in self.relics for name in entries)
-                or len(set(entries)) != len(entries) or any(type(value) is not bool for value in (stock, battle_only, overflow))):
-            raise SpecError("遗物发现池需要不重复的键、已登记的不重复条目及有效的库存和生命周期")
-        for name in entries:
-            spec = self.relics[name]
-            if (spec.innate or not spec.text or spec.settlement_category is None or not (
-                    any(mode.ops for mode in spec.active.values()) or spec.on_equip or spec.mana_gain_factor > 1
-                    or any(item.get("do") for item in spec.listen))):
-                raise SpecError(f"发现池候选缺少可结算规格：{name}")
-        spec = RelicPoolSpec(tuple(entries), stock, battle_only, overflow)
+                or any(type(value) is not bool for value in (finite, battle_only, overflow))):
+            raise SpecError("遗物发现池需要不重复的键及有效的库存和生命周期")
+        if "stock_from" in raw:
+            source = raw["stock_from"]
+            shared = self.relic_discovery_pools.get(source) if isinstance(source, str) else None
+            if shared is None or not shared.finite_stock or {"entries", "finite_stock"} & raw.keys():
+                raise SpecError("共用库存须引用已登记的有限池，不得另行声明条目或库存")
+            spec = RelicPoolSpec(shared.entries, shared.stock_key, battle_only, overflow)
+        else:
+            entries = raw.get("entries")
+            if (not isinstance(entries, list) or not entries
+                    or any(not isinstance(name, str) or name not in self.relics for name in entries)
+                    or len(set(entries)) != len(entries)):
+                raise SpecError("遗物发现池需要已登记的不重复条目")
+            for name in entries:
+                item = self.relics[name]
+                if (item.innate or not item.text or item.settlement_category is None or not (
+                        any(mode.ops for mode in item.active.values()) or item.on_equip or item.mana_gain_factor > 1
+                        or any(listener.get("do") for listener in item.listen))):
+                    raise SpecError(f"发现池候选缺少可结算规格：{name}")
+            spec = RelicPoolSpec(tuple(entries), key if finite else None, battle_only, overflow)
         self.relic_discovery_pools[key] = spec
         return spec
 

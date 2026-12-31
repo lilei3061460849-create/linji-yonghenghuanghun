@@ -322,3 +322,91 @@ def test_replacement_cannot_use_bound_or_locked_items(pair):
         game.claim_discovery(owner, offer.key, STOCK[0], replace_pickup_seq=locked.pickup_seq)
     assert tuple(owner.relics) == (bound, locked) and not game.relics.ground
     assert game.discoveries.pending(owner) == (offer,) and game.discoveries.relic_candidates(owner, "finite") == STOCK[:1]
+
+
+def test_shared_stock_matches_legacy_after_permanent_then_battle_only_acquisition(pair):
+    game = pair.new
+    owner = pair.modern[0]
+    game.registry.install_relic_pool("run_stock", {"entries": list(STOCK), "finite_stock": True})
+    game.registry.install_relic_pool("trade_alias", {"stock_from": "run_stock", "battle_only": True,
+                                                    "allow_claim_overflow": True})
+    permanent = install_sample(pair, "run_stock", cost={"resource": "mana", "expr": 0})
+    trade = install_sample(pair, "trade_alias", cost={"resource": "points", "expr": "15*X"})
+    for card in (permanent, trade):
+        game.basic.grant_ability(owner, card.key, "acquired", **SOURCE)
+    pair.legacy[0].dao_wen["交易"] = DaoWenInstance(DaoWen("交易", "", "", "", ""))
+    names = [game.registry.relic(key).name for key in STOCK]
+    old = pair.old
+    old.state.relic_pool_initialized = True
+    old.state.relics_pool = [Relic(name, "") for name in names]
+    old.dice._rng.seed(17)
+    game.rng.seed(17)
+    assert old._offer_relic_discovery("测试事件")["success"]
+    assert game.use_ability(owner, permanent.key, 1, []).valid
+    first, = game.discoveries.pending(owner)
+    assert not first.battle_only and offer_names(pair, first) == old.state.pending_relic_choices
+    assert old.execute_action("choose_discovered_relic", {"relic_name": names[0]})["success"]
+    assert game.claim_discovery(owner, first.key, STOCK[0]) == STOCK[0]
+    assert [(r.key, r.battle_only) for r in owner.relics] == [(STOCK[0], False)]
+    assert game.discoveries.relic_candidates(owner, "trade_alias") == STOCK[1:]
+    use(pair, "交易", trade, 1)
+    second, = game.discoveries.pending(owner)
+    assert second.battle_only and offer_names(pair, second) == old.state.pending_relic_choices == names[1:]
+    assert old.execute_action("choose_discovered_relic", {"relic_name": names[1]})["success"]
+    assert game.claim_discovery(owner, second.key, STOCK[1]) == STOCK[1]
+    assert not old.state.relics_pool and owner.get("relic_discovery_stock") == {"run_stock": ()}
+
+    # The traded item disappears at battle cleanup; the shared inventory does not refill.
+    game.cleanup_battle_end()
+    old._clear_battle_only_relics()
+    assert [r.key for r in owner.relics] == [STOCK[0]] and [r.name for r in old.state.relics] == names[:1]
+    following = Game(pair.modern, game.registry, book_owner=owner)
+    following.begin_round()
+    before = following.ledger.checkpoint()
+    assert not following.use_ability(owner, permanent.key, 1, []).valid
+    assert not following.use_ability(owner, trade.key, 1, []).valid
+    assert following.ledger.checkpoint() == before and not old._offer_relic_discovery("另一个事件")["success"]
+
+
+def test_shared_stock_alias_cannot_fork_or_reference_a_reusable_pool(pair):
+    registry = pair.new.registry
+    registry.install_relic_pool("stock", {"entries": list(STOCK), "finite_stock": True})
+    registry.install_relic_pool("repeatable", {"entries": list(FIXED)})
+    for raw in ({"stock_from": "missing"}, {"stock_from": "repeatable"}, {"stock_from": []},
+                {"stock_from": "stock", "entries": list(STOCK)}, {"stock_from": "stock", "finite_stock": True}):
+        with pytest.raises(SpecError, match="共用库存"):
+            registry.install_relic_pool("bad", raw)
+    first = registry.install_relic_pool("first", {"stock_from": "stock"})
+    second = registry.install_relic_pool("second", {"stock_from": "first", "battle_only": True})
+    assert first.stock_key == second.stock_key == "stock" and second.entries == STOCK
+    assert not first.battle_only and second.battle_only
+
+
+def test_nonplayer_forge_fixture_does_not_draw_until_legal_and_grants_immediately(pair, monkeypatch):
+    game = pair.new
+    owner, enemy, _ = pair.modern
+    game.registry.install_relic_pool("forging_fixture", {"entries": list(FIXED)})
+    sample = install_sample(pair, "forging_fixture", cost={"resource": "mana", "expr": "5*X"},
+                            durability={"current": "X", "maximum": "X"})
+    game.basic.grant_ability(enemy, sample.key, "acquired", **SOURCE)
+    pair.legacy[1].dao_wen["锻造"] = DaoWenInstance(DaoWen("锻造", "", "", "", ""))
+    monkeypatch.setattr(pair.old.combat, "_fixed_spec_consumable_pool", lambda: [game.registry.relic(key).name for key in FIXED])
+    pair.old.dice._rng.seed(17)
+    game.rng.seed(17)
+    pair.old.state.turn_side = "opponent_side"
+    request = {"actor_ref": "enemy:0", "daowen_name": "锻造", "x": 3, "trigger_spell_choices": {}}
+    pair.set_value(1, "mana", 14)
+    before = game.ledger.checkpoint()
+    assert not pair.old.execute_action("use_daowen", request)["success"]
+    assert not game.use_ability(enemy, sample.key, 3, []).valid
+    assert game.ledger.checkpoint() == before and not enemy.relics and not pair.legacy[1].consumables
+    pair.set_value(1, "mana", 15)
+    assert pair.old.execute_action("use_daowen", request)["success"]
+    assert game.use_ability(enemy, sample.key, 3, []).valid
+    pair.assert_panels()
+    old_item, = pair.legacy[1].consumables
+    item, = enemy.relics
+    assert old_item.name == game.registry.relic(item.key).name
+    assert (item.durability, item.max_durability) == (old_item.current_uses, old_item.max_uses) == (3, 3)
+    assert not game.discoveries.pending(enemy) and not game.discoveries.pending(owner)
+    assert not pair.old.state.pending_item_choices and enemy.mana == 0
