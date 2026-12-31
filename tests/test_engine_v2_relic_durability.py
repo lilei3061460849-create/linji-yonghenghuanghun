@@ -8,10 +8,10 @@ from engine_v2.registry import SpecError
 SOURCE = {"who": "测试", "what": "验证"}
 
 
-def battle():
+def battle(*, seed=7):
     a, b = [Character(n, n, race_key="race_npc", faction_key=n, blood_limit=hp, hp=hp, mana_limit=3, mana=3)
             for n, hp in (("a", 151), ("b", 201))]
-    return Game([a, b], seed=7), a, b
+    return Game([a, b], seed=seed), a, b
 
 
 def install(game, a, **kw):
@@ -213,7 +213,7 @@ def test_segment_limbs_takes_each_role_slot_of_real_area_effect():
 
 
 def test_segment_limbs_does_not_carry_partial_loss_to_next_start_battle():
-    game, a, _ = battle()
+    game, a, _ = battle(seed=17)  # 战终定型偏执，后续仍按实际耐久磨损。
     item = game.basic.grant_relic(a, "segment_limbs", **SOURCE)
     game.start_battle()
     game.begin_round()

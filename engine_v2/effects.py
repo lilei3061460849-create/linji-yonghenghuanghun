@@ -299,6 +299,10 @@ def run_op(game: Any, sheet: Any, op: dict[str, Any], ctx: dict[str, Any], *, ta
         game.basic.record_pool_offer(sheet, key, tuple(picks), who=who)
         return
 
+    if kind == "queue_rerolls":
+        game.basic.change_reroll_credits(op["amount"], who=who, what="登记后续随机重投")
+        return
+
     if kind == "offer_discovery":
         for target in dict.fromkeys(targets):
             if op["domain"] == "ability":

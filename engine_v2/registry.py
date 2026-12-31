@@ -45,6 +45,7 @@ PRIMITIVE_OPS = frozenset(
         "add_panel",
         "add_mutation",
         "random_cost",
+        "queue_rerolls",
         "reshape_cost_layers",
         "transfer_payment",
         "suspend_presence",
@@ -78,7 +79,7 @@ PRIMITIVE_OPS = frozenset(
 SINGLE_TARGET_OPS = frozenset({"move_status", "transfer_abilities", "edit_held_abilities", "toggle_relics", "take_relic", "seal_relic",
                                "reset_relic_durability", "remove_statuses", "invoke_ability"})
 # 这些动词处理单据／到期凭据，而非另一批角色，不能宣称把凭据发给场上所有人。
-_CONTEXT_OPS = frozenset({"admit_creations", "merge_creations", "random_pool", "return_ability", "release_relic",
+_CONTEXT_OPS = frozenset({"admit_creations", "merge_creations", "random_pool", "queue_rerolls", "return_ability", "release_relic",
                           "revert_race", "restore_innate_relic"})
 _SUBJECT_EVENTS = frozenset({"turn.begin", "turn.end", "enemy.turn.end", "enter", "leave", "zero", "hp.zero",
                             "hp.loss", "damage.applied", "damage.after", "heal", "status.gain", "status.expire",
@@ -172,7 +173,7 @@ _OP_AMOUNTS = {
     "add_resource": ("amount",), "lose_resource": ("amount",),
     "extend_status": ("amount",), "set_role_count": ("amount",),
     "add_durability": ("amount",), "destroy_relics": ("at_most",), "reset_relic_durability": ("min", "max"),
-    "random_cost": ("amount",), "transfer_payment": ("amount",), "delegate_selection": ("amount",),
+    "random_cost": ("amount",), "queue_rerolls": ("amount",), "transfer_payment": ("amount",), "delegate_selection": ("amount",),
     "offer_discovery": ("count",),
     "suspend_presence": ("amount",), "advance_withdrawal": ("amount",), "advance_character_cycle": ("amount",), "disable_abilities": ("count",), "move_status": ("count",),
     "record_corpses": ("count",), "admit_creations": ("count", "budget", "blood_limit", "mana_limit"),
@@ -259,6 +260,7 @@ class RelicMode:
     declarations: tuple[DeclarationSpec, ...] = ()
     combat_only: bool = False
     allow_airborne_target: bool = False
+    free_outside_battle: bool = False
 
 
 @dataclass(frozen=True)
@@ -524,6 +526,8 @@ class Registry:
                 raise SpecError(f"{where} 的战场移动需要回合数或进度量")
             if kind == "execute_at_hp_threshold" and "at_most" not in op:
                 raise SpecError(f"{where} 须指定直接死亡的生命阈值")
+            if kind == "queue_rerolls" and (type(op.get("amount")) is not int or op["amount"] < 1):
+                raise SpecError(f"{where} 登记重投须指定正整数次数")
             if kind == "align_vitals":
                 source = op.get("from")
                 if (source not in (None, "owner", "status_source")
@@ -794,11 +798,14 @@ class Registry:
                 raise SpecError(f"{name} 的遗物目标没有登记：{target}")
             combat_only = mode.get("combat_only", False)
             allow_airborne = mode.get("allow_airborne_target", False)
-            if type(combat_only) is not bool or type(allow_airborne) is not bool:
-                raise SpecError(f"{name} 的战斗范围和空中选择权限须为布尔值")
+            free_outside = mode.get("free_outside_battle", False)
+            if any(type(flag) is not bool for flag in (combat_only, allow_airborne, free_outside)):
+                raise SpecError(f"{name} 的战斗范围、局外免出手和空中选择权限须为布尔值")
+            if combat_only and free_outside:
+                raise SpecError(f"{name} 的局内专用与局外免出手不可同时登记")
             ops = self._validate_ops(mode["ops"], name, single_selection=target != "enemies", relic_context=True)
             modes[key] = RelicMode(target, ops, self.declaration_specs(mode.get("declarations"), name),
-                                   combat_only, allow_airborne)
+                                   combat_only, allow_airborne, free_outside)
         return modes
 
     def _fixed_personality(self, raw: dict) -> str | None:

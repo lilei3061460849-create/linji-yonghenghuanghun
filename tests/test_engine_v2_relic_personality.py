@@ -28,7 +28,7 @@ def submit(holder, *relics):
 
 def test_battle_end_orders_forms_by_pickup_across_holders_and_rewinds():
     a, b = role('a'), role('b', 6)
-    game = Game([a, b], seed=3)
+    game = Game([a, b], seed=8)
     inn = attach(game, a, 'resonance_core', 3)
     earlier = attach(game, b, 'free_crystal', 1, label='earlier')
     later = attach(game, a, 'free_crystal', 1, label='later')
@@ -38,7 +38,8 @@ def test_battle_end_orders_forms_by_pickup_across_holders_and_rewinds():
     game.leave_battle(b, reason='试验战终')
     assert game.check_battle_end()
     draws = [(d.who, d.what, d.seed, d.result_index, d.value) for d in game.ledger.draws]
-    assert draws == [('b', '定型：earlier', 3, 2, 'mad'), ('a', '定型：later', 3, 5, 'obsessed')]
+    assert draws == [('b', '定型：earlier', 8, 2, 'mad'), ('a', '定型：later', 8, 5, 'obsessed')]
+    assert all(draw.stream == 'world' for draw in game.ledger.draws)
     assert earlier.battles == later.battles == 1 and inn.battles == 0
     print(f'战终定型（拾取 b→a，实际骰）={draws}；先天={inn.personality}/{inn.battles}/{inn.bound_uid}')
     assert game.rewind_to_round_start()['voided_draws'] == 2
@@ -46,12 +47,12 @@ def test_battle_end_orders_forms_by_pickup_across_holders_and_rewinds():
     assert [(r.personality, r.battles) for r in (earlier, later)] == [('suspicion', 0)] * 2
     assert later.durability == 1 and not game.relics.locked(a)
     game.leave_battle(b, reason='重打')
-    assert [d.value for d in game.ledger.draws] == ['obsessed', 'mad']
+    assert [d.value for d in game.ledger.draws] == ['obsessed', 'fearful']
     print('倒回：作废2骰、猜疑回0；重打=', [d.value for d in game.ledger.draws])
 
 
 @pytest.mark.parametrize('seed,form,active,passive', [
-    (1, 'mad', True, False), (7, 'fearful', False, True), (5, 'obsessed', True, True),
+    (1, 'mad', True, False), (7, 'fearful', False, True), (11, 'obsessed', True, True),
 ])
 def test_personalities_filter_all_activation_paths_and_charge_only_finite_durability(seed, form, active, passive):
     a, b = role('a'), role('b', 6)
@@ -90,7 +91,7 @@ def test_personalities_filter_all_activation_paths_and_charge_only_finite_durabi
 
 def test_denial_destroys_exact_instance_and_exclusion_skips_later_dropped_items():
     a, b = role('a'), role('b', 6)
-    game = Game([a, b], seed=0)
+    game = Game([a, b], seed=79)  # 两次独立世界骰均为否认
     left = attach(game, a, 'free_crystal', 1)
     right = attach(game, b, 'free_crystal', 1)
     game.begin_round()
@@ -102,7 +103,7 @@ def test_denial_destroys_exact_instance_and_exclusion_skips_later_dropped_items(
     assert a.relics == [left] and b.relics == [right]
     assert left.personality == right.personality == 'suspicion'
 
-    game = Game([a, b], registry=game.registry, seed=5)
+    game = Game([a, b], registry=game.registry, seed=11)  # 第一件定型为痴迷
     core = attach(game, a, 'resonance_core', 3)
     another = attach(game, a, 'free_crystal', 1)
     game.begin_round()

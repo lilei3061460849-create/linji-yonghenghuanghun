@@ -26,6 +26,14 @@ def crystal(game, actor):
     return game.basic.grant_relic(actor, spec.key, spec.durability, **SOURCE)
 
 
+def fix_crystal_draw(patch, game, resource):
+    op, = game.registry.relic("free_crystal").active["use"].ops
+    pool = op["pool"]
+    assert set(pool) == {"hp", "mana_limit", "depletion", "blood_limit", "forget", "mutation", "cooldown"}
+    roll = game.rng.randrange
+    patch.setattr(game.rng, "randrange", lambda n: pool.index(resource) if n == len(pool) else roll(n))
+
+
 @pytest.mark.parametrize("blood,mana,points,threshold", [(61, 7, 25, 50), (300, 25, 100, 200)])
 def test_lost_uses_own_panel_and_leaves_a_corpse(blood, mana, points, threshold):
     hero, ally, foe = char("试者", blood=blood, mana=mana), char("友人"), char("异阵", "B")
@@ -191,11 +199,7 @@ def test_free_crystal_pays_one_real_cost_then_forces_redemption(resource, monkey
     game.basic.change_mutation(monster, 200, **SOURCE)
     assert monster.present and game.special.pending_redemption is None
 
-    def pick(pool):
-        assert set(pool) == {"hp", "mana_limit", "depletion", "blood_limit", "forget", "mutation", "cooldown"}
-        return resource
-
-    monkeypatch.setattr(game.rng, "choice", pick)
+    fix_crystal_draw(monkeypatch, game, resource)
     sheet = game.use_relic(hero, item, target=monster)
     assert sheet.valid and hero.actions == 0 and item.durability == 0
     assert sheet.costs[-1].resource == resource and sheet.costs[-1].paid
@@ -219,7 +223,7 @@ def test_free_crystal_does_not_redeem_at_zero_or_if_initial_hp_above_line(hp, re
     game.begin_round()
     assert not game.use_relic(hero, item).valid and item.durability == 1 and hero.actions == 1
     with monkeypatch.context() as patch:
-        patch.setattr(game.rng, "choice", lambda _: resource)
+        fix_crystal_draw(patch, game, resource)
         assert game.use_relic(hero, item, target=monster).valid
     assert monster.is_zeroed is zeroed and game.special.pending_redemption is None
     game.begin_round()
@@ -354,7 +358,7 @@ def test_free_crystal_defers_even_an_already_eligible_targets_mutation_change(mo
     game = Game([hero, monster])
     item = crystal(game, hero)
     game.begin_round()
-    monkeypatch.setattr(game.rng, "choice", lambda _: "mutation")
+    fix_crystal_draw(monkeypatch, game, "mutation")
     assert game.use_relic(hero, item, target=monster).valid
     assert monster.mutation == 10 and game.special.pending_redemption["forced"]
 
@@ -388,9 +392,8 @@ def test_simultaneous_sculptures_settle_both_sides_even_with_limited_pages(open_
     hero = char("持有者")
     first, second = char("正方", mana=1), char("异阵", "B", mana=1)
     game = Game([hero, first, second], seed=17)
-    pick = game.rng.choice
-    # 本测试核查入库顺序和容量；定型保留已入库对象，另有专项覆盖销毁／排他。
-    monkeypatch.setattr(game.rng, "choice", lambda pool: "mad" if tuple(pool) == game.registry.relic_forms else pick(pool))
+    # 本测试核查入库顺序和容量；只固定遗物定型，不影响战斗骰流。另有专项覆盖销毁／排他。
+    monkeypatch.setattr(game.world_rng, "randrange", lambda _: game.registry.relic_forms.index("mad"))
     for index in range(game.page_limit - open_pages):
         game.basic.grant_relic(hero, "free_crystal", 0, **SOURCE, label=f"既有遗物{index}")
     game.basic.grant_relic(hero, "resonance_core", 1, **SOURCE)  # 先天不占页
@@ -435,13 +438,9 @@ def test_immunity_draws_rewind_and_kept_cost_rerolls_on_the_real_ledger(monkeypa
     game.basic.change_mutation(monster, 49, **SOURCE)
     game.begin_round()
     draws = iter(["癌变", "雕塑"])
-
-    def pick(pool):
-        result = next(draws)
-        assert result in pool
-        return result
-
-    monkeypatch.setattr(game.rng, "choice", pick)
+    pool = game.special.lost["mutation_immunity_events"]
+    roll = game.rng.randrange
+    monkeypatch.setattr(game.rng, "randrange", lambda n: pool.index(next(draws)) if n == len(pool) else roll(n))
     game.basic.change_mutation(monster, 1, **SOURCE)
     assert game.immune_causes(monster) == {"癌变"}
     game.basic.change_mutation(monster, 1, **SOURCE, restorable=False)

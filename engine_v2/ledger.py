@@ -37,6 +37,8 @@ class Draw:
     seed: int
     result_index: int  # 1-based position in the eligible pool for this draw
     pool_size: int
+    first_index: int | None = None  # The unused first roll, when a reroll replaced it.
+    stream: str = "battle"  # World draws use the independent seed f"{seed}:world".
 
 
 @dataclass
@@ -78,9 +80,10 @@ class Ledger:
         return change
 
     def record_draw(self, *, round_no: int, who: str, what: str, value: Any,
-                    seed: int, result_index: int, pool_size: int) -> Draw:
-        draw = Draw(seq=self.next_seq(), round_no=round_no, who=who, what=what, value=value,
-                    seed=seed, result_index=result_index, pool_size=pool_size)
+                    seed: int, result_index: int, pool_size: int, first_index: int | None = None,
+                    stream: str = "battle") -> Draw:
+        draw = Draw(seq=self.next_seq(), round_no=round_no, who=who, what=what, value=value, seed=seed,
+                    result_index=result_index, pool_size=pool_size, first_index=first_index, stream=stream)
         self.draws.append(draw)
         return draw
 

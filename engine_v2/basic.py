@@ -1049,12 +1049,33 @@ class BasicActions:
             self.set_cell(char, "fake_points", 0, who=who, what=what)
 
     # ---- 随机 ----------------------------------------------------------
-    def _record_draw(self, *, who: str, what: str, value: _Draw, index: int, size: int) -> None:
+    def change_reroll_credits(self, delta: int, *, who: str, what: str) -> None:
+        cell = self.game.reroll_credits
+        before = cell.get()
+        if type(delta) is not int or before + delta < 0:
+            raise ValueError("重投次数不能为负或非整数")
+        if delta != 0:
+            after = before + delta
+            self._emit(who=who, what=what, target="轮回", field_name=cell.name,
+                       before=before, after=after, mutate=lambda: cell.set(after), restore=lambda: cell.set(before))
+
+    def _roll_index(self, draw: Callable[[], int], *, who: str, rerollable: bool = True) -> tuple[int, int | None]:
+        first = draw()
+        if rerollable and self.game.reroll_credits.get() > 0:
+            self.change_reroll_credits(-1, who=who, what="本次随机使用一次重投")
+            return draw(), first
+        return first, None
+
+    def _record_draw(self, *, who: str, what: str, value: _Draw, index: int, size: int,
+                     first_index: int | None = None, world: bool = False) -> None:
         self.ledger.record_draw(round_no=self._round(), who=who, what=what, value=value,
-                                seed=self.game.seed, result_index=index, pool_size=size)
+                                seed=self.game.seed, result_index=index + 1, pool_size=size,
+                                first_index=None if first_index is None else first_index + 1,
+                                stream="world" if world else "battle")
 
     def random_pool(self, candidates: Sequence[_Draw], *, who: str, what: str, count: int = 1,
-                    eligible: Callable[[_Draw], bool] | None = None, legacy_sample: bool = False) -> list[_Draw]:
+                    eligible: Callable[[_Draw], bool] | None = None, legacy_sample: bool = False,
+                    world: bool = False) -> list[_Draw]:
         """先过滤再抽取，保持候选顺序，无放回。抽满 count 才启动掷骰。"""
         if type(count) is not int or count < 0:
             raise ValueError("随机池须指定非负整数抽取数")
@@ -1065,26 +1086,33 @@ class BasicActions:
         if len(pool) < count:
             return []
         selected: list[_Draw] = []
-        # 失忆沿用原先的 sample 骰流。
-        batch = iter(self.game.rng.sample(pool, count)) if legacy_sample else None
+        rng = self.game.world_rng if world else self.game.rng
+        # 失忆沿用原先整批 sample 的骰流，不属于逐次自动重投。
+        batch = iter(rng.sample(pool, count)) if legacy_sample else None
         for _ in range(count):
-            value = next(batch) if batch is not None else self.game.rng.choice(pool)
-            index = pool.index(value)
-            self._record_draw(who=who, what=what, value=value, index=index + 1, size=len(pool))
+            if batch is None:
+                index, first = self._roll_index(lambda: rng.randrange(len(pool)), who=who, rerollable=not world)
+            else:
+                index, first = pool.index(next(batch)), None
+            self._record_draw(who=who, what=what, value=pool[index], index=index, size=len(pool),
+                              first_index=first, world=world)
             selected.append(pool.pop(index))
         return selected
 
     def random_slot(self, slots: Sequence[_Draw], *, who: str, what: str) -> _Draw:
         """按位置抽一份；多份可以同时指向同一个角色。"""
-        index = self.game.rng.randrange(len(slots))
+        size = len(slots)
+        index, first = self._roll_index(lambda: self.game.rng.randrange(size), who=who)
         value = slots[index]
-        self._record_draw(who=who, what=what, value=value, index=index + 1, size=len(slots))
+        self._record_draw(who=who, what=what, value=value, index=index, size=size, first_index=first)
         return value
 
     def random_int(self, low: int, high: int, *, who: str, what: str) -> int:
         """范围含两端，每个整数对应一个池位置。"""
-        value = self.game.rng.randint(low, high)
-        self._record_draw(who=who, what=what, value=value, index=value - low + 1, size=high - low + 1)
+        size = high - low + 1
+        index, first = self._roll_index(lambda: self.game.rng.randrange(size), who=who)
+        value = low + index
+        self._record_draw(who=who, what=what, value=value, index=index, size=size, first_index=first)
         return value
 
     def record_pool_offer(self, sheet: Any, key: str, options: tuple[str, ...], *, who: str) -> None:

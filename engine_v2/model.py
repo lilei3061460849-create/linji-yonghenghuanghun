@@ -262,6 +262,7 @@ class Character:
                 "discovery_sequence": Cell("discovery_sequence", 0),
                 "pending_discoveries": Cell("pending_discoveries", ()),
                 "relic_discovery_stock": Cell("relic_discovery_stock", {}),
+                "reroll_credits": Cell("reroll_credits", 0),
                 "ability_archive": Cell("ability_archive", {}),
                 "spells": Cell("spells", []),
                 "used_abilities": Cell("used_abilities", {}),

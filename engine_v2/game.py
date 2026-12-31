@@ -33,9 +33,9 @@ from engine_v2.expressions import validate_expr
 from engine_v2.ledger import Ledger
 from engine_v2.map_actions import MapActions
 from engine_v2.mobility import FieldMobility
-from engine_v2.model import AbilityInstance, Character, RelicInstance, Status
+from engine_v2.model import AbilityInstance, Cell, Character, RelicInstance, Status
 from engine_v2.numeric import ValueLink, own_relic_op
-from engine_v2.registry import EVENTS, AbilitySpec, DeclarationSpec, Registry, eval_expr
+from engine_v2.registry import EVENTS, AbilitySpec, DeclarationSpec, Registry, RelicMode, eval_expr
 from engine_v2.relics import CONTROL_OPS, RelicRules
 from engine_v2.selection_control import SelectionControl
 from engine_v2.targeting import role_slots
@@ -76,6 +76,9 @@ class Game:
         self.registry = registry or Registry()
         self.seed = seed if seed is not None else random.SystemRandom().getrandbits(64)
         self.rng = random.Random(self.seed)
+        self.world_rng = random.Random(f"{self.seed}:world")
+        # 本轮回共享，不按掷骰人拆分。带死者之书的角色换场时带走未用次数。
+        self.reroll_credits = book_owner.cells["reroll_credits"] if book_owner is not None else Cell("reroll_credits", 0)
         self.ledger = Ledger()
         self.basic = BasicActions(self)
         self.declarations = DeclarationFlow(self)
@@ -672,19 +675,29 @@ class Game:
                 alive = [c for c in alive if self.relics.available(op["op"], actor, c)]
         return role_slots(alive) if spec.target.unit == "role" else alive
 
+    def _relic_action_cost(self, actor: Character, choice: RelicMode | None) -> int:
+        if choice is not None and choice.free_outside_battle and not self.battle_in_progress:
+            return 0
+        return 1 + self._action_surcharge(actor)
+
+    def _can_pay_relic_action(self, actor: Character, cost: int) -> bool:
+        return cost == 0 or (not self.battle_over and not self.cycles.blocked(actor) and actor.actions >= cost)
+
     def has_valid_action(self, actor: Character) -> bool:
-        if (self.battle_over or self.special.pending_redemption is not None or self.declarations.pending
+        if (self.special.pending_redemption is not None or self.declarations.pending
                 or (not self.declarations.depth and self.discoveries.blocking_offer() is not None)
-                or actor not in self.characters or not actor.alive or not actor.present or actor.actions < 1
-                or self.cycles.blocked(actor)):
+                or actor not in self.characters or not actor.alive or not actor.present):
             return False
         for relic in actor.relics:
-            if actor.actions >= 1 + self._action_surcharge(actor) and self.relic_active(actor, relic) and any(
-                    (not choice.combat_only or self.battle_in_progress)
+            if self.relic_active(actor, relic) and any(
+                    self._can_pay_relic_action(actor, self._relic_action_cost(actor, choice))
+                    and (not choice.combat_only or self.battle_in_progress)
                     and (choice.target == "enemies" or self._relic_targets(
                         actor, choice.target, allow_airborne=choice.allow_airborne_target))
                     for choice in self.registry.relic(relic.key).active.values()):
                 return True
+        if not self._can_pay_relic_action(actor, 1):
+            return False
         for instance in actor.abilities:
             if instance.disabled or actor.cooldowns.get(instance.key, 0) > 0:
                 continue
@@ -1146,6 +1159,7 @@ class Game:
         """主动遗物也开单；参数和合法性在扣出手、耐久以前确认。"""
         spec = self.registry.relic(relic.key)
         choice = spec.active.get(mode)
+        action_cost = self._relic_action_cost(actor, choice)
         grouped = choice is not None and choice.target == "enemies"
         if choice is not None and choice.target == "self" and target is None:
             target = actor
@@ -1158,9 +1172,9 @@ class Game:
         if hit_damages is not None:
             sheet.params["hit_damages"] = hit_damages
         self.sheets.append(sheet)
-        if (self.battle_over or self.special.pending_redemption is not None
+        if (self.special.pending_redemption is not None
                 or actor not in self.characters or not actor.alive or not actor.present
-                or self.cycles.blocked(actor) or not self.relic_active(actor, relic) or actor.actions < 1 + self._action_surcharge(actor)):
+                or not self._can_pay_relic_action(actor, action_cost) or not self.relic_active(actor, relic)):
             sheet.forbid("当前不能使用该遗物")
         elif (choice is None or (choice.combat_only and not self.battle_in_progress)
               or (grouped and target is not None) or (not grouped and target not in legal)):
@@ -1185,7 +1199,8 @@ class Game:
             return self._void(sheet)
         sheet.relic_hp_factor = self.relics.active_hp_factor(actor, relic)
         self.emit(f"  结算单#{sheet.sid} 开单：{actor.name} 用【{sheet.title()}】 → {sheet.target_names()}")
-        self.spawn_cost(sheet, payer=actor, resource="action", amount=1 + self._action_surcharge(actor))
+        if action_cost:
+            self.spawn_cost(sheet, payer=actor, resource="action", amount=action_cost)
         self.spawn_cost(sheet, payer=actor, resource="relic", amount=1, relic=relic)
         return self._resolve_sheet(sheet, ops=choice.ops)
 

@@ -304,6 +304,6 @@ class RelicRules:
             self._set_profile(holder, relic, "suspicion", battles, what="战终：猜疑场次 +1")
             if battles >= registry.suspicion_battles:
                 name = relic.label or self._spec(relic).name
-                form, = self.game.basic.random_pool(registry.relic_forms, who=holder.name, what=f"定型：{name}")
+                form, = self.game.basic.random_pool(registry.relic_forms, who=holder.name, what=f"定型：{name}", world=True)
                 self._set_profile(holder, relic, form, battles, what="战终：性格定型")
                 self.game.emit(f"  定型：{holder.name} 的【{name}】→【{registry.relic_personalities[form]}】")
