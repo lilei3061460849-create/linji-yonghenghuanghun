@@ -17,6 +17,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from sim.build_learner import round_start_relic_choices
+from sim.common import pass_current
 
 
 
@@ -56,18 +57,16 @@ def _pick_monster_daowen(engine, actor):
     return pick_monster_daowen_option(cands, player_low=player_low,
                                       monster_low=monster_low)
 
-def _resolve_monster_turn_one(e, skip_refs: set):
-    """守擂一步：prepare 后只结算1个尚未行动过的 actor，其余本步不动。
-    返回 (result, acted_ref)；acted_ref=None 表示本回合守擂已全部行动。"""
+def _resolve_monster_turn_one(e, skip_refs=frozenset()):
+    """守擂一步：结算队列里当前持有出手权的那一个 actor。
+    返回 (result, acted_ref)；acted_ref=None 表示这一步无人行动。"""
     prepared = e.execute_action("prepare_monster_phase", {})
     if not prepared.get("success"):
         return prepared, None
     actors = prepared["result"]["actors"]
     todo = [a for a in actors if a["actor_ref"] not in skip_refs]
     if not todo:
-        r = e.execute_action("resolve_monster_phase", {
-            "token": prepared["result"]["token"], "choices": []})
-        return r, None
+        return prepared, None
     actor = todo[0]
     dao = None
     option = _pick_monster_daowen(e, actor) if actor["daowen_options"] else None
@@ -124,29 +123,25 @@ def run_duel_alternating(e, player_act, max_rounds=60, max_steps=400):
             return {"winner": "challenger", "rounds": rnd, "reason": "守擂主将阵亡"}
         from sim.optional_actions import start_round
         rs, _rsart = start_round(e)
-        acted_refs: set = set()  # 本回合已结算的守擂 actor
         for _ in range(max_steps):
             if not _challenger_alive():
                 return {"winner": "defender", "rounds": rnd, "reason": "挑战者阵亡"}
             if not _opponent_lord_alive():
                 return {"winner": "challenger", "rounds": rnd, "reason": "守擂主将阵亡"}
+            if e.state.combat_subphase == "await_round_end":
+                break
             if e.state.turn_side == "player_side":
                 acted = player_act()
                 if not acted:
                     ra = e.execute_action("resolve_ally_phases", {})
                     if not (ra.get("result", {}) or {}).get("acted_count", 0):
-                        e.state.turn_side = "opponent_side"  # 挑战者无行动 → 让守擂
+                        pass_current(e)  # 挑战者无行动 → 轮到下一位
             else:  # opponent_side
-                mp, acted_ref = _resolve_monster_turn_one(e, acted_refs)
+                mp, acted_ref = _resolve_monster_turn_one(e)
                 if not mp.get("success"):
                     return {"winner": "challenger", "rounds": rnd,
                             "reason": f"守擂侧失败:{mp.get('error')}"}
                 if mp["result"].get("player_dead"):
                     return {"winner": "defender", "rounds": rnd, "reason": "挑战者阵亡于守擂回合"}
-                if acted_ref is None:
-                    e.state.turn_side = "player_side"  # 守擂全部已行动 → 让回挑战者
-                else:
-                    acted_refs.add(acted_ref)
-                    e.state.turn_side = "player_side"
         e.execute_action("round_end", {})
     return {"winner": "defender", "rounds": max_rounds, "reason": "回合上限"}

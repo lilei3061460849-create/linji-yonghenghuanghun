@@ -2,6 +2,7 @@
 
 背负道纹已删除；内部_beifu_*与状态名只承载护卫重定向，不是可学习资源。
 """
+from tests.setup_support import hand_priority_to_enemy
 import json
 import os
 import sys
@@ -169,6 +170,7 @@ def test_guard_command_forces_redirect_without_cost():
     assert fr.actions_used_this_round == actions_before
 
     hp0, frhp0 = p.current_hp, fr.current_hp
+    hand_priority_to_enemy(e)
     mp = _resolve_monster_phase(e)
     assert mp["success"], mp
     player_lost = hp0 - p.current_hp
@@ -201,6 +203,7 @@ def test_ally_commands_rejected_outside_player_action_subphase():
                )
     _start_battle_with(e, m)
 
+    hand_priority_to_enemy(e)
     mp = _resolve_monster_phase(e)
     assert mp["success"], mp
     r = e.execute_action("command_ally", {

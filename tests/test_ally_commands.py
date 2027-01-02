@@ -21,6 +21,7 @@ pytest 风格测试 - 里程碑3：朋友/员工听从轮回者指令，对非�
 运行方式：
     python -m pytest tests/test_ally_commands.py -v
 """
+from tests.setup_support import give_turn
 import os
 import sys
 
@@ -72,6 +73,7 @@ def test_friend_attack_commanded_by_player_hits_enemy_side():
                                         mana_limit=1, current_mana=1))
     enemy = engine.state.enemies[0]
     hp_before = enemy.current_hp
+    give_turn(engine, engine.state.friends[-1])
     r = resolve_player_attack(engine, "岩行者", [0, 0])
     assert r["success"] is True
     assert r["calculation"]["dao_wen"] == "阴阳"
@@ -96,6 +98,7 @@ def test_deployed_employee_can_be_commanded_to_use_daowen_on_enemy():
 
     enemy = engine.state.enemies[0]
     hp_before = enemy.current_hp
+    give_turn(engine, emp)
     r = engine.execute_action("use_daowen", {"actor": "工头", "daowen_name": "杀伐", "x": 5, "target": "测试怪"})
     assert r["success"] is True, r
     assert enemy.current_hp == hp_before - 25, "杀伐5应造成5*5=25点伤害（DM裁定 2026-09-10：5X）"
@@ -134,6 +137,7 @@ def test_zero_attack_count_ally_still_has_one_action_but_zero_hits():
     engine.state.friends.append(friend)
     assert friend.action_count == 1
     hp_before = engine.state.enemies[0].current_hp
+    give_turn(engine, friend)
     r = resolve_player_attack(engine, "纯辅助", [])
     assert r["success"] is True, "有出手可用，不应被拒"
     assert engine.state.enemies[0].current_hp < hp_before, "伤害经道纹落地"

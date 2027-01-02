@@ -54,21 +54,18 @@ def _new_engine(tmp_path) -> GameEngine:
 
 
 def _skip_current(engine: GameEngine, monster: Entity) -> None:
-    side = engine.state.turn_side
-    if side == "player_side":
-        actor_ref = "player:0"
-    else:
-        actor_ref = next(
-            ref for ref, entity in engine.combat._combat_entity_refs().items()
-            if entity is monster
-        )
+    """单人排队：让当前持有出手权的那一个人跳过。"""
+    current = engine.combat.current_actor()
+    actor_ref = next(
+        ref for ref, entity in engine.combat._combat_entity_refs().items()
+        if entity is current)
     result = engine.execute_action("skip", {"actor_ref": actor_ref})
     assert result.get("success"), result
 
 
 def _finish_round(engine: GameEngine, monster: Entity) -> None:
     """由两个阵营分别跳过，再走真实回终与回始。"""
-    for _ in range(4):
+    for _ in range(12):
         if engine.state.combat_subphase == "await_round_end":
             break
         _skip_current(engine, monster)

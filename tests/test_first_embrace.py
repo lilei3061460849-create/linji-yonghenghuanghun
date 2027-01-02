@@ -597,8 +597,7 @@ def test_option5_boundary_below_10_does_not_stack():
     first = engine.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 5, "target": "怪物甲"})
     assert first["success"], first
     assert enemy.get_status_value("无力") == 0, "未满10点不应叠加"
-    skipped = engine.execute_action("skip", {"actor_ref": "enemy:0"})
-    assert skipped["success"], skipped
+    # G1 单人排队：尚有出手时连续行动，无需对手让过。
     second = engine.execute_action("use_daowen", {"daowen_name": "杀伐", "x": 25, "target": "怪物甲"})
     assert second["success"], second
     # 累计5+25=30，跨越3个10 => 3层

@@ -414,11 +414,11 @@ def test_duel_priority_tie_is_random_then_alternates(roster_file):
     player.blood_limit = rival.blood_limit = 60
     player.mana_limit = rival.mana_limit = 5
 
-    first = engine.combat._stats_priority_side()
-    assert first == engine.state.event_modifiers["duel_priority_tie_first"]
-    assert first in {"player_side", "opponent_side"}
-    second = engine.combat._stats_priority_side()
-    assert second != first                     # 下一次平局交给另一边
+    engine.state.event_modifiers.pop("turn_tie_groups", None)
+    first = engine.combat.build_turn_order()
+    assert set(first) == {player.runtime_id, rival.runtime_id}
+    second = engine.combat.build_turn_order()
+    assert second == first[::-1]               # 下一回合轮换
 
 
 def test_duel_without_relics_grants_none(roster_file):

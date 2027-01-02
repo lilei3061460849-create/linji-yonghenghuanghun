@@ -103,6 +103,7 @@ COMBAT_RUNTIME_ATTRS = (
     "_spell_window_serial",        # 窗口token序号
     "_priority_passes",            # 普通优先权连续跳过计数
     "_ended_turn_sides",           # 【跳过】结束当前方回合的阵营标记
+    "_ended_actors",               # 单人排队中已跳过的个人
     "_resuming_spell_stack",       # 原法术续跑标记（影响必中闸门）
 )
 

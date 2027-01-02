@@ -57,6 +57,7 @@ HEADER = """# 完整轮回战报
 
 
 from sim.monster_targets import pick_monster_daowen_target  # noqa: E402
+from sim.build_learner import _advance_to_player  # noqa: E402
 def _pick_monster_daowen(engine, actor):
     """怪物按当前情形择优选道纹——委托 sim.monster_targets 统一入口（2026-08-22）。
 
@@ -328,6 +329,7 @@ def play_and_record(region: str, seed: int, battles: int = 7):
                 for _alt in range(12):
                     if engine.state.combat_subphase == "await_round_end":
                         break
+                    _advance_to_player(engine)
                     acts = ai.take_turn()
                     for res in acts:
                         lines.extend(BR.format_player_action(

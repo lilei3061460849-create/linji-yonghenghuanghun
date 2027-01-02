@@ -27,6 +27,7 @@ from engine.enums import CombatSubphase
 from engine.gamedata import INNATE_DAOWEN
 from engine.ai_tactics import daowen_text_kind
 from engine.combat import MEDIOCRITY_ROUNDS
+from sim.common import pass_current
 
 
 def stage_sealed_opponent(engine, archive_id=None, tier=None, index=0):
@@ -234,6 +235,9 @@ def _resolve_opponent_one(e, log=None, 对话=None):
         if ent.actions_used_this_round >= ent.action_count:
             continue
         candidates.append((ref, ent))
+    if e.combat.queue_active():
+        current = e.combat.current_actor()
+        candidates = [(r, x) for r, x in candidates if x is current]
     if not candidates:
         return False
     lord = next(((r, x) for r, x in candidates if x.entity_type == "轮回者"), None)
@@ -738,9 +742,11 @@ def run_duel_pvp(e, player_act=None, max_rounds=60, max_steps=400, log=None,
                 if not acted:
                     ra = e.execute_action("resolve_ally_phases", {})
                     if not (ra.get("result", {}) or {}).get("acted_count", 0):
-                        e.state.turn_side = "opponent_side"  # 挑战者无行动 → 让守擂
+                        pass_current(e)  # 挑战者无行动 → 轮到下一位
             else:
-                if _def_tai is not None:
+                if _def_tai is not None and (
+                        not e.combat.queue_active()
+                        or e.combat.current_actor() is _def_tai.player):
                     acted = _def_tai.take_action()
                     _drain_ai_log(_def_tai, "守擂", log, _seen)
                     if acted and 对话 is not None:
@@ -753,7 +759,7 @@ def run_duel_pvp(e, player_act=None, max_rounds=60, max_steps=400, log=None,
                 else:
                     acted = _resolve_opponent_one(e, log, 对话)
                 if not acted:
-                    e.state.turn_side = "player_side"  # 守擂无行动 → 让回挑战者
+                    pass_current(e)  # 守擂无行动 → 轮到下一位
         # 本回合双方在死斗里都经"玩家侧接口"驱动（use_daowen/普攻走战斗层入口），
         # 这些 action 只在双方都不能行动时才把 subphase 推到 await_round_end；但守擂侧
         # 由 _resolve_opponent_one 驱动、不触发该收尾，subphase 会停在 player_actions，

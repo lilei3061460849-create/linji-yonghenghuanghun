@@ -347,17 +347,52 @@ def _resolve_monster_turn(engine):
     """
     # 救赎与发现队列也阻塞跳过，必须先结算。
     _resolve_pending_choices(engine)
-    # 所有战斗共用交替优先权；调用方结束我方决策后，显式交出剩余优先权。
-    # 若轮回者一侧本回合已经交过优先权（`_ended_turn_sides` 已有记录），再【跳过】
-    # 会被引擎按「所在阵营已结束本回合」拒绝——这一步只在还没交权时才做。
-    if (engine.combat._combat_entity_refs().get("player:0") is not None
-            and engine.state.turn_side != "opponent_side"
-            and engine.state.player is not None and engine.state.player.is_alive
-            and "player_side" not in engine.combat._ended_turn_sides
-            and engine.state.combat_subphase not in ("await_round_end", "await_round_start")):
-        skipped = engine.execute_action("skip", {"actor_ref": "player:0"})
+    # 单人排队：调用方结束我方决策后，把排在怪物前面的我方角色逐个让过。
+    skipped = _pass_player_side(engine)
+    if skipped is not None:
+        return skipped
+    return _resolve_monster_actor(engine)
+
+
+def _pass_player_side(engine):
+    """让过当前排在前面的我方角色（友方先自主出手）。出错时返回引擎结果。"""
+    for _ in range(40):
+        player = engine.state.player
+        if (engine.state.combat_subphase != "player_actions" or engine.combat._spell_stack
+                or player is None or not player.is_alive):
+            return None
+        current = engine.combat.current_actor()
+        if current is None or not engine.state.on_player_side(current):
+            return None
+        if current is not player and current.entity_type in ("朋友", "员工"):
+            acted = engine.execute_action("resolve_ally_phases", {})
+            if acted.get("success") and engine.combat.current_actor() is not current:
+                continue
+        ref = next(r for r, e in engine.combat._combat_entity_refs().items() if e is current)
+        skipped = engine.execute_action("skip", {"actor_ref": ref})
         if not skipped.get("success"):
             return skipped
+    return None
+
+
+def _advance_to_player(engine):
+    """单人排队：先手在敌方时，逐个结算敌方角色直到轮到我方。"""
+    for _ in range(40):
+        player = engine.state.player
+        if (engine.state.phase != "in_combat" or engine.state.combat_subphase != "player_actions"
+                or player is None or not player.is_alive):
+            break
+        current = engine.combat.current_actor()
+        if current is None or engine.state.on_player_side(current):
+            break
+        resolved = _resolve_monster_actor(engine)
+        if not resolved.get("success"):
+            return resolved
+    return {"success": True}
+
+
+def _resolve_monster_actor(engine):
+    """结算当前持有出手权的那一名敌方角色。"""
     if engine.state.combat_subphase == "await_round_end":
         return {"success": True, "skipped": True,
                 "result": {"details": [], "player_dead": not engine.state.player.is_alive}}
@@ -1250,6 +1285,7 @@ def _play(starter: str, learn: list, region: str, seed=None, battles: int = 7,
             _battle_over = False
             for _alt in range(12):
                 try:
+                    _advance_to_player(e)
                     ai.take_turn()
                 except Exception as ex:
                     record("engine_error", "combat", f"{type(ex).__name__}: {ex}")

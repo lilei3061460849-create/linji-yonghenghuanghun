@@ -3083,6 +3083,8 @@ class GameState:
     dungeon_exit: dict = field(default_factory=dict)
     # 当前该谁出手("player_side"/"opponent_side")
     turn_side: str = ""
+    # 单人排队（要求 G1）：本回合出手次序（runtime_id）
+    turn_order: list = field(default_factory=list)
     # 先手三项属性完全相同时：首回合随机，之后每回合交换先手方。
     turn_tie_alternating: bool = False
     turn_round_first: str = ""

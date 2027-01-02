@@ -7,6 +7,7 @@
 * 条件分支沿用瞬发法术 DSL：两臂全空整支跳过，只有「否则」有内容则取反条件；
 * 战斗作用域：battle_start 清空上场残留。
 """
+from tests.setup_support import end_enemy_turn
 import os
 import sys
 
@@ -69,7 +70,7 @@ def test_declare_costs_no_action_and_filler_pays_one(roster_file):
     assert filled["success"], filled
     assert player.actions_used_this_round == 1
 
-    engine.execute_action("skip", {"actor_ref": "enemy:0"})
+    end_enemy_turn(engine)
     used = player.actions_used_this_round
     released = engine.execute_action("release_spell", {"spell_id": spell_id})
     assert released["success"], released
@@ -110,7 +111,7 @@ def test_cross_side_fill_and_release_flow(roster_file):
     # B 填完换回 A；A 这一手已付掉（基础1手/回合）则推进到新回合再发动
     # ——协力法术跨回合保留，正是这条规则的存在意义。
     if engine.state.turn_side != "player_side":
-        assert engine.execute_action("skip", {"actor_ref": "enemy:0"})["success"]
+        assert end_enemy_turn(engine)["success"]
     if engine.state.combat_subphase != "player_actions" or \
             engine.state.turn_side != "player_side":
         assert engine.execute_action("round_end", {})["success"]
@@ -137,14 +138,14 @@ def test_empty_slots_are_skipped_and_all_blank_release_is_rejected(roster_file):
         "spell_id": spell_id, "slot": 0, "daowen_name": "杀伐", "x": 1,
         "target_mode": "target", "target_ref": "enemy:0"})["success"]
     # A 填完轮到 B：B 跳过（结束 B 方回合），A 拿回行动权再发动
-    assert engine.execute_action("skip", {"actor_ref": "enemy:0"})["success"]
+    assert end_enemy_turn(engine)["success"]
     released = engine.execute_action("release_spell", {"spell_id": spell_id})
     assert released["success"], released
     assert released["result"]["coop"]["flow"] == "发动杀伐X于目标"
     assert len(released["result"]["step_results"]) == 1, "空白格应被跳过"
 
     blank = engine.execute_action("declare_spell", {"slots": 1})["result"]["spell_id"]
-    engine.execute_action("skip", {"actor_ref": "enemy:0"})
+    end_enemy_turn(engine)
     refused = engine.execute_action("release_spell", {"spell_id": blank})
     assert not refused["success"] and "空白" in refused["error"]
     assert engine.execute_action("cancel_spell", {"spell_id": blank})["success"]
@@ -164,7 +165,7 @@ def test_if_branches_skip_blank_arms_and_negate_else_only(roster_file):
     assert engine.execute_action("fill_spell", {
         "spell_id": spell_id, "slot": 0, "daowen_name": "杀伐", "x": 2,
         "target_mode": "target"})["success"]
-    engine.execute_action("skip", {"actor_ref": "enemy:0"})
+    end_enemy_turn(engine)
     released = engine.execute_action("release_spell", {"spell_id": spell_id})
     assert released["success"], released
     assert released["result"]["coop"]["flow"] == "发动杀伐X于目标"
@@ -176,7 +177,7 @@ def test_if_branches_skip_blank_arms_and_negate_else_only(roster_file):
     assert engine.execute_action("fill_spell", {
         "spell_id": spell2, "slot": 1, "daowen_name": "再生", "x": 1,
         "target_mode": "self"})["success"]
-    engine.execute_action("skip", {"actor_ref": "enemy:0"})
+    end_enemy_turn(engine)
     engine.execute_action("round_end", {})
     begin_round(engine, priority="player_side")
     released2 = engine.execute_action("release_spell", {"spell_id": spell2})
@@ -198,7 +199,7 @@ def test_slot_template_validation_and_duplicate_fill(roster_file):
         "spell_id": spell_id, "slot": 0, "daowen_name": "再生", "x": 1,
         "target_mode": "self"})["success"]
     # A 填完轮到 B：B 跳过让回 A，才能继续做非法尝试（交替出手校验在前）
-    assert engine.execute_action("skip", {"actor_ref": "enemy:0"})["success"]
+    assert end_enemy_turn(engine)["success"]
     again = engine.execute_action("fill_spell", {
         "spell_id": spell_id, "slot": 0, "daowen_name": "再生", "x": 1,
         "target_mode": "self"})

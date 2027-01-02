@@ -1,6 +1,7 @@
 """R01-R38 裁定契约：每组覆盖正常、边界与非法输入。"""
 from __future__ import annotations
 
+from tests.setup_support import hand_priority_to_enemy
 import json
 import os
 import sys
@@ -174,6 +175,7 @@ def test_r11_r17_normal_two_stage_monster_choices(tmp_path):
     assert engine.execute_action("round_end", {})["success"]
     assert begin_round(engine, round_start_relic_choices(engine))["success"]
     assert engine.execute_action("skip", {"actor_ref": "player:0"})["success"]
+    hand_priority_to_enemy(engine)
     prepared2 = engine.execute_action("prepare_monster_phase", {})
     assert prepared2["success"], prepared2.get("error")
     actor2 = prepared2["result"]["actors"][0]
@@ -340,7 +342,11 @@ def test_r11_r17_aoe_resolution_has_no_cross_action_dodge_state(tmp_path):
     _dw(player, "杀伐", 1)
 
     def _end_round():
-        assert engine.execute_action("skip", {"actor_ref": "enemy:0"})["success"]
+        hand_priority_to_enemy(engine)
+        while engine.state.combat_subphase != "await_round_end":
+            current = engine.combat.current_actor()
+            ref = next(r for r, e in engine.combat._combat_entity_refs().items() if e is current)
+            assert engine.execute_action("skip", {"actor_ref": ref})["success"]
         assert engine.execute_action("round_end", {})["success"]
         assert begin_round(engine, round_start_relic_choices(engine))["success"]
 

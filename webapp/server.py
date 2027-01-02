@@ -269,6 +269,9 @@ def _battle_view(engine: GameEngine) -> dict[str, Any] | None:
         "round": state.current_round,
         "subphase": state.combat_subphase,
         "turn_side": state.turn_side or "player_side",
+        # 单人排队：当前持有出手权的那一人。
+        "current_ref": (ref_by_id.get(id(engine.combat.current_actor()))
+                        if engine.combat.queue_active() else None),
         # 回始前 turn_side 只是占位值（引擎在 round_start 才按先手规则定方），
         # 界面据此把「当前行动方」写成未定，别让人以为默认 A 先手。
         "round_started": state.combat_subphase != "await_round_start",

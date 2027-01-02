@@ -86,7 +86,14 @@ class CombatHandlersMixin:
         # `_normalize_priority()` 会把优先权归位给玩家，紧接着的闸门就以
         # 「当前轮到player_side」拒绝——而调用方（驱动/夹具）在「场上已无怪」时
         # 准备怪物阶段是完全合法的收尾步骤。
-        if not self._turn_side_can_act("opponent_side"):
+        if self.combat.queue_active() and not self.combat._spell_stack:
+            current = self.combat.current_actor()
+            if current is None or (not self._turn_side_can_act("opponent_side")):
+                if current is None:
+                    self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
+                return {"success": True, "action": "敌方无可用出手", "skipped": True,
+                        "result": {"token": None, "spell_logs": [], "skipped": [], "actors": []}}
+        elif not self._turn_side_can_act("opponent_side"):
             # 优先权确实在敌方这一侧、而敌方拿不出行动：按【跳过】把它的回合收掉，
             # 由 _advance_priority_skip 统一处理子阶段（双方都无余手 → await_round_end）。
             self.state.turn_side = "opponent_side"
@@ -115,6 +122,11 @@ class CombatHandlersMixin:
         # “该侧确实失去本回合行动能力”结算。
         spell_logs = []
         options = self.combat.prepare_monster_phase()
+        if self.combat.queue_active():
+            # 单人排队：只准备当前持有出手权的那一名敌方角色。
+            current = self.combat.current_actor()
+            refs = self.combat._combat_entity_refs()
+            options["actors"] = [a for a in options["actors"] if refs.get(a["actor_ref"]) is current]
         if not options["actors"]:
             self._advance_priority_skip()
             return {"success": True, "action": "敌方无合法行动并跳过", "skipped": True,
@@ -232,6 +244,8 @@ class CombatHandlersMixin:
                     continue
                 if self.combat.chenni_round_blocked(ally) or not self.combat.can_act(ally):
                     continue
+                if self.combat.queue_active() and ally is not self.combat.current_actor():
+                    continue
                 if ally.actions_used_this_round >= self._action_budget_of(ally):
                     continue
                 candidate = (prefix, index, ally)
@@ -292,6 +306,8 @@ class CombatHandlersMixin:
         if cast is None:
             cast = _try_daowen([n for n in ally.dao_wen if n in innate_damage])
         if cast is None:
+            if self.combat.queue_active():
+                self._advance_priority_skip(ally)
             return {"success": True, "action": "朋友/员工自主行动",
                     "result": {"acted_count": 0, "allies": [entry],
                                "note": f"{ally.name}没有可用道纹，本轮无事可做"}}
@@ -762,6 +778,8 @@ class CombatHandlersMixin:
         self.combat.reset_monster_activation()
         self.combat._priority_passes = 0
         self.combat._ended_turn_sides.clear()
+        self.combat._ended_actors.clear()
+        self.state.turn_order = []
         self.state.turn_side = "player_side"
         self.state.shared_dragon_heart_type = ""  # 共心环：每场需重新选定
         self.state.event_modifiers.pop("kill_rewards", None)  # 本场击杀产点账本重开

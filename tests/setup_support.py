@@ -161,11 +161,18 @@ def hand_priority_to_player(engine) -> dict:
     与 `hand_priority_to_enemy` 完全对称——它不执行行动、不改资源，也不触发
     「对方跳过」类遗物。
     """
-    if engine.state.turn_side == "player_side":
-        return {"success": True, "changed": False, "note": "优先权已在轮回者"}
+    # G1 单人排队：把我方整体排到队首（轮回者最前），否则下一次行动会按队列改回敌方。
+    player_side = [e.runtime_id for e in engine.state.get_all_player_side()]
+    order = engine.state.turn_order
+    new_order = player_side + [i for i in order if i not in player_side]
+    changed = engine.state.turn_side != "player_side" or new_order != order
+    engine.state.turn_order = new_order
     engine.state.turn_side = "player_side"
-    engine.combat._ended_turn_sides.discard("opponent_side")
-    return {"success": True, "changed": True}
+    engine.combat._ended_turn_sides.difference_update({"player_side", "opponent_side"})
+    engine.combat._ended_actors.difference_update(
+        entity.runtime_id for entity in
+        engine.state.get_all_enemy_side() + engine.state.get_all_player_side())
+    return {"success": True, "changed": changed}
 
 
 def hand_priority_to_enemy(engine) -> dict:
@@ -186,7 +193,19 @@ def hand_priority_to_enemy(engine) -> dict:
     # 回始的优先权本来就可能已在敌方，此时同样要声明玩家侧已交出——否则本函数的
     # 承诺会随「谁先手」时有时无。
     engine.combat._ended_turn_sides.add("player_side")
+    engine.combat._ended_actors.update(
+        entity.runtime_id for entity in engine.state.get_all_player_side())
     return {"success": True, "changed": changed}
+
+
+def give_turn(engine, entity) -> None:
+    """夹具状态声明：把指定角色排到单人队首（要求 G1）。"""
+    order = [i for i in engine.state.turn_order if i != entity.runtime_id]
+    engine.state.turn_order = [entity.runtime_id] + order
+    side = "player_side" if engine.state.on_player_side(entity) else "opponent_side"
+    engine.state.turn_side = side
+    engine.combat._ended_turn_sides.discard(side)
+    engine.combat._ended_actors.discard(entity.runtime_id)
 
 
 def player_passes(engine) -> dict:
@@ -237,3 +256,12 @@ def advance_to_player_turn(engine) -> dict:
              and engine._turn_side_can_act("player_side"))
     return {"success": ready, "steps": steps, "turn_side": engine.state.turn_side,
             **({} if ready else {"error": "未能推进到轮回者可行动阶段"})}
+
+
+def end_enemy_turn(engine) -> None:
+    """夹具状态声明：敌方本回合已跳过，出手权在我方（G1 单人排队）。"""
+    hand_priority_to_player(engine)
+    engine.combat._ended_turn_sides.add("opponent_side")
+    engine.combat._ended_actors.update(
+        entity.runtime_id for entity in engine.state.get_all_enemy_side())
+    return {"success": True}

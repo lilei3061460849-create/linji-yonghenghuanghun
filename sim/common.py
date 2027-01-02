@@ -79,3 +79,12 @@ def learn_spell_probe_shortcut(e, definition):
 
 # `sim.duels.manual_handplay` 与 `sim.duels.multi_reincarnation_duel` 直接导入
 # 上面的公共构造器，保证怪物阶段提交统一使用同一份选择与行动构造逻辑。
+
+
+def pass_current(engine) -> dict:
+    """单人排队下让当前持有出手权的角色【跳过】（驱动无事可做时用，不直接改 turn_side）。"""
+    current = engine.combat.current_actor()
+    if engine.state.combat_subphase == "await_round_end" or current is None:
+        return {"success": True}
+    ref = next(r for r, e in engine.combat._combat_entity_refs().items() if e is current)
+    return engine.execute_action("skip", {"actor_ref": ref})

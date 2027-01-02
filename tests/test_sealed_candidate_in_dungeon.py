@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine
 from engine.ai_tactics import TacticalAI
 from engine.models import Entity
-from sim.build_learner import _resolve_monster_turn, round_start_relic_choices
+from sim.build_learner import _advance_to_player, _resolve_monster_turn, round_start_relic_choices
 
 
 def _seal_candidate(e):
@@ -120,6 +120,7 @@ def test_sealed_candidate_fights_in_dungeon():
             break
         _drain_redemption()
         ai.new_round()
+        _advance_to_player(e)
         ai.take_turn()
         if not [x for x in e.state.enemies if x.is_alive]:
             survived = True

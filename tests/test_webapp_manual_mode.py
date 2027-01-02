@@ -109,8 +109,8 @@ def test_turn_flips_after_each_side_acts(roster_file):
         "target_ref": "player:0", })
     assert result["success"], result
     assert player.current_hp < hp_before
-    # 交替出手：B 方行动完自动回到 A 方。
-    assert _battle(engine)["turn_side"] == "player_side"
+    # 单人排队：双方各 1 出手均已用完，本回合进入回终。
+    assert engine.state.combat_subphase == "await_round_end"
 
 
 def test_manual_mode_never_calls_the_ai_choice_builder(roster_file, monkeypatch):
@@ -143,7 +143,7 @@ def test_invalid_daowen_is_a_user_error_and_side_can_be_ended(roster_file):
     skip = server._ui_end_side({"actor_ref": "enemy:0"})
     assert skip["success"], skip
     assert engine.state.pending_monster_phase == {}
-    assert _battle(engine)["turn_side"] == "player_side"
+    assert engine.state.combat_subphase == "await_round_end"
 
 
 def test_pending_monster_phase_keeps_standard_actions_shape(roster_file):

@@ -9,6 +9,7 @@
 2026-12-09 攻击流程删除：指令白名单只剩「发动 <道纹名> [打 <目标名>] / 护卫 [X]」，
 「攻击」指令不再存在；伤害统一经道纹（先天【阴阳】）。
 """
+from tests.setup_support import give_turn
 import os
 import sys
 
@@ -48,6 +49,7 @@ def _start_battle(e, ally_name="岩行者", ally_atk=2, ally_ap=4, enemy_hp=100)
     e.state.friends.append(ally)
     started_round = begin_round(e)
     assert started_round["success"], started_round
+    give_turn(e, ally)
     return ally
 
 

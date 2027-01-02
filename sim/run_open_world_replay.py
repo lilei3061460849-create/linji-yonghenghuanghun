@@ -27,6 +27,7 @@ from sim.optional_actions import battle_start_relic_choices, configure_live_sett
 from engine.world import WorldState
 from sim.build_learner import _resolve_pending_event, _resolve_pending_choices
 from sim.duel_pvp import run_duel_pvp
+from sim.common import pass_current
 from sim.produce_real_winners import (
     _has_remaining_enemies,
     _resolve_monster_turn_with_spells,
@@ -174,7 +175,7 @@ def fight(engine: GameEngine, encounter_id: str, timeline: list[dict[str, Any]],
                 timeline.append({"type": "player_daowen", "battle": engine.state.current_battle,
                                  "round": engine.state.current_round, "result": acted})
                 continue
-            skipped = engine.execute_action("skip", {"actor_ref": "player:0"})
+            skipped = pass_current(engine)
             timeline.append({"type": "player_skip", "battle": engine.state.current_battle,
                              "round": engine.state.current_round,
                              "reason": "无可执行的真实道纹行动", "result": skipped})

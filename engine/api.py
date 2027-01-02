@@ -510,6 +510,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "spell_window_serial": self.combat._spell_window_serial,
             "priority_passes": self.combat._priority_passes,
             "ended_turn_sides": set(self.combat._ended_turn_sides),
+            "ended_actors": set(self.combat._ended_actors),
             "redemption_deferred": set(self.combat._redemption_deferred),
         }
 
@@ -550,6 +551,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             current_ended.update(ended)
         else:
             self.combat._ended_turn_sides = ended
+        self.combat._ended_actors.clear()
+        self.combat._ended_actors.update(snapshot.get("ended_actors", set()))
         self.combat._redemption_deferred.clear()
         self.combat._redemption_deferred.update(snapshot["redemption_deferred"])
         self.combat._resuming_spell_stack = False
@@ -982,6 +985,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                         and not self.combat._spell_stack):
                     if action_spent:
                         self.combat._priority_passes = 0
+                        self._advance_turn_side()
+                    elif (self.combat.queue_active() and self.state.combat_subphase
+                            == CombatSubphase.PLAYER_ACTIONS.value):
+                        # 队首可能因本次行动死亡或失去行动能力。
                         self._advance_turn_side()
                 if result.get("success"):
                     side_logs = self._settle_side_turn_end_spells(side_capacity_before, params)
@@ -2066,6 +2073,23 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         if not self.state.turn_side:
             self.state.turn_side = "player_side"
         actor_side = "player_side" if actor in self.state.get_all_player_side() else "opponent_side"
+        if self.combat.queue_active() and not self.combat._spell_stack:
+            if actor.runtime_id in self.combat._ended_actors:
+                return {"success": False,
+                        "error": f"{actor.name}已结束本回合，不能再开始新的主动行动"}
+            current = self.combat.current_actor()
+            # 出手已尽者仍可用不花出手的操作（如残韵）；花出手的由预算门禁拒绝。
+            exhausted = actor.actions_used_this_round >= self._action_budget_of(actor)
+            if current is not actor and not (exhausted and actor_side == self.state.turn_side):
+                who = current.name if current is not None else "无人"
+                return {"success": False,
+                        "error": f"单人排队：当前轮到{who}，{actor.name}不能行动"}
+            return None
+        if self.combat.queue_active() and self.combat._spell_stack:
+            holder = self._spell_window_holder(self.combat._spell_stack[-1]["execution"].caster)
+            if holder is not None and actor_side == self.state.turn_side and actor is not holder:
+                return {"success": False,
+                        "error": f"施法空档：只轮到{holder.name}，{actor.name}不能行动"}
         if actor_side in self.combat._ended_turn_sides:
             return {"success": False,
                     "error": f"{actor.name}所在阵营已结束本回合，不能再开始新的主动行动"}
@@ -2082,6 +2106,34 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     def _entity_can_take_active_action(self, entity: "Entity") -> bool:
         return self.combat.entity_can_take_active_action(entity)
 
+    def _spell_window_holder(self, caster: Entity) -> Optional[Entity]:
+        """单人排队的法术空档：队列里施法者之后、下一个可行动的敌对角色。"""
+        queue = self.combat.turn_queue()
+        start = next((i for i, e in enumerate(queue) if e is caster), None)
+        if start is None:
+            return None
+        side = self._spell_side(caster)
+        return next((e for e in queue[start + 1:]
+                     if self._spell_side(e) != side and self.combat._can_still_act(e)), None)
+
+    def _spell_window_skipped(self, caster: Entity) -> bool:
+        """这个法术空档是否无人可应、直接让过。"""
+        if self.combat.queue_active():
+            return self._spell_window_holder(caster) is None
+        return self._side_has_passed(self._other_spell_side(self._spell_side(caster)))
+
+    def _side_has_passed(self, side: str) -> bool:
+        """该方是否已整体跳过本回合（单人排队下＝该方在场者都已跳过）。"""
+        if side in self.combat._ended_turn_sides:
+            return True
+        if not self.combat.queue_active():
+            return False
+        entities = (self.state.get_all_player_side() if side == "player_side"
+                    else self.state.get_all_enemy_side())
+        present = [e for e in entities if e.is_alive and getattr(e, "in_combat", True)]
+        return bool(present) and all(
+            e.runtime_id in self.combat._ended_actors for e in present)
+
     def _turn_side_can_act(self, side: str) -> bool:
         """该侧是否还有未用完的出手预算；唯一事实源在 CombatEngine。"""
         return self.combat.side_can_act(side)
@@ -2096,12 +2148,27 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 logs[side] = self._resolve_global_trigger_spells_for_action(trigger, params)
         return logs
 
-    def _advance_priority_skip(self) -> None:
+    def _advance_priority_skip(self, actor: "Entity | None" = None) -> None:
         """【跳过】结束当前方回合，并结转其剩余出手到下一回合。
 
         自动无行动时的跳过与显式 skip/rest 共用这一入口；同一回合同一阵营只
         结转一次，避免重复保存已经保留过的出手。
         """
+        if self.combat.queue_active():
+            if self.combat._spell_stack:
+                # 反应空档里的让过：结束空档持有者。
+                actor = actor or self._spell_window_holder(
+                    self.combat._spell_stack[-1]["execution"].caster)
+            else:
+                actor = actor or self.combat.current_actor()
+            if actor is not None and actor.runtime_id not in self.combat._ended_actors:
+                self.combat.save_skipped_action_carry(self._spell_side(actor), actor)
+                self.combat._ended_actors.add(actor.runtime_id)
+            self.combat._priority_passes = 0
+            if self.combat._spell_stack:
+                self.state.turn_side = self._other_spell_side(self.state.turn_side)
+            self._advance_turn_side()
+            return
         current = self.state.turn_side or "player_side"
         if current not in self.combat._ended_turn_sides:
             self.combat.save_skipped_action_carry(current)
@@ -2124,6 +2191,13 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """
         if self.state.phase != GamePhase.IN_COMBAT.value:
             return
+        if self.combat.queue_active() and not self.combat._spell_stack:
+            holder = self.combat.current_actor()
+            if holder is not None:
+                self.state.turn_side = self._spell_side(holder)
+            elif self.state.combat_subphase == CombatSubphase.PLAYER_ACTIONS.value:
+                self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
+            return
         current = self.state.turn_side or "player_side"
         other = "opponent_side" if current == "player_side" else "player_side"
         if not self._turn_side_can_act(current) and self._turn_side_can_act(other):
@@ -2142,6 +2216,13 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         （镜像12/12全胜暴露）。修复后守擂侧同样遵守本换边：守擂每步只结算
         1个actor（见 resolve_monster_phase 死斗部分提交），双方逐出手交替，
         任一侧余手耗尽则另一方连动。"""
+        if self.combat.queue_active():
+            if self.combat._spell_stack:
+                return
+            self.state.combat_subphase = (
+                CombatSubphase.PLAYER_ACTIONS.value if self.combat.sync_turn() is not None
+                else CombatSubphase.AWAIT_ROUND_END.value)
+            return
         other = "opponent_side" if self.state.turn_side == "player_side" else "player_side"
         if self._turn_side_can_act(other):
             self.state.turn_side = other
@@ -2737,7 +2818,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 self.combat._spell_window_serial += 1
                 frame["token"] = f"spell-window-{self.combat._spell_window_serial}"
                 frame["awaiting_side"] = self._other_spell_side(frame["caster_side"])
-                if frame["awaiting_side"] in self.combat._ended_turn_sides:
+                if self._spell_window_skipped(execution.caster):
                     continue  # 已结束回合的一方自动让过这个空档
                 self.state.turn_side = frame["awaiting_side"]
                 self.state.combat_subphase = CombatSubphase.PLAYER_ACTIONS.value
@@ -2749,7 +2830,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 continue
             caster_side = frame["caster_side"]
             other = self._other_spell_side(caster_side)
-            if self._turn_side_can_act(caster_side):
+            if self.combat.queue_active():
+                self.combat.sync_turn()
+            elif self._turn_side_can_act(caster_side):
                 self.state.turn_side = caster_side
             elif self._turn_side_can_act(other):
                 self.state.turn_side = other
@@ -2903,9 +2986,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         execution.run_to_window()
         # 若对方已用【跳过】结束回合，其后续空档自动让过；原法术自己的
         # 后续步骤仍按真实预算逐步支付，不视为新的回合外插队。
-        while (execution.is_running
-               and self._other_spell_side(self._spell_side(actor))
-               in self.combat._ended_turn_sides):
+        while execution.is_running and self._spell_window_skipped(execution.caster):
             self.combat._resuming_spell_stack = True
             try:
                 execution.run_to_window()
@@ -2958,6 +3039,11 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         actor_ref = params.get("actor_ref", "player:0")
         refs = self.combat._combat_entity_refs()
         actor = refs.get(actor_ref)
+        if "actor_ref" not in params and self.combat.queue_active():
+            # 未指明时跳过队首（限我方）：跳过只结束自己。
+            current = self.combat.current_actor()
+            if current is not None and self.state.on_player_side(current):
+                actor = current
         if actor is None or not actor.is_alive:
             return {"success": False, "error": "actor_ref不是当前存活行动者"}
         duel_err = self._check_turn_side_or_error(actor)
@@ -2965,7 +3051,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             return duel_err
         # 只有显式 skip/rest 触发；敌方无合法行动时的自动跳过不触发遗物。
         shackle_effects = self.combat.resolve_heavy_shackles_on_skip(actor)
-        self._advance_priority_skip()
+        self._advance_priority_skip(actor)
         return {"success": True, "action": f"{actor.name}跳过",
                 "result": {"actor": actor.name,
                            "actions_used": actor.actions_used_this_round,

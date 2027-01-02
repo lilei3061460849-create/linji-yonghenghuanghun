@@ -467,6 +467,9 @@ class AvailableActionsMixin:
             enemy_actors = [{"ref": ref, "name": entity.name}
                             for ref, entity in refs.items()
                             if self.state.on_enemy_side(entity)]
+            if self.combat.queue_active() and not self.combat._spell_stack:
+                current = self.combat.current_actor()
+                enemy_actors = [a for a in enemy_actors if refs[a["ref"]] is current]
             actions = [{"action_type": "restart_battle", "params_schema": {}}]
             if enemy_actors and "opponent_side" not in self.combat._ended_turn_sides:
                 actions.append({"action_type": "prepare_monster_phase", "params_schema": {},
@@ -1087,6 +1090,13 @@ class AvailableActionsMixin:
         actor_ref = params.get("actor_ref")
         if actor_ref:
             return refs.get(actor_ref)
+        if self.combat.queue_active():
+            # 单人排队：朋友／员工的出手轮到本人才能用；护卫指令无消耗，仍算轮回者的。
+            if action_type == "resolve_ally_phases":
+                return None          # 处理器只让当前队首的友方行动
+            if action_type == "command_ally" and not str(
+                    params.get("instruction", "")).strip().startswith(self._ALLY_GUARD_VERBS):
+                return refs.get(str(params.get("ally_ref") or ""))
         if action_type == "activate_resource":
             recipient_ref = (params.get("owner_ref") or params.get("recipient_ref")
                              or params.get("actor_ref") or "")

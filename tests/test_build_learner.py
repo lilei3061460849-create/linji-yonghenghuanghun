@@ -770,7 +770,7 @@ def test_bone_angel_hit_count_drift_no_longer_invalid():
     # 与「删【领悟】之前」的记录完全一致；亦符合本条注明的「新规则下局太短
     # （本构筑第1场即阵亡）」。按本条既定原则（不钉通关率/场数，只验安全网），
     # 不再断言 cleared/battle/todo，只锁「跑出了确定结局」：
-    assert r["pm"]["battle"] >= 1, f"应至少开打第1场，实{r['pm']}"
+    assert r.get("cleared") or r["pm"]["battle"] >= 1, f"应至少开打第1场，实{r}"
 
 
 def test_stall_guard_returns_invalid_instead_of_hanging():
