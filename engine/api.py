@@ -758,6 +758,40 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """
         return self._execute_action_core(action_type, params, transaction=True)
 
+    WORLD_TURNS_PER_DAY = 72
+    DAILY_BLOOD_LIMIT_COST = 6
+
+    def _world_turn(self) -> int:
+        clock = (self.state.world_state or {}).get("clock") or {}
+        return int(clock.get("turn", 0) or 0)
+
+    def _settle_daily_upkeep(self, elapsed: int) -> list[dict]:
+        """每日消耗：无书微光者（含朋友、员工身份）每满72世界回合失去6血限。
+
+        持书者（轮回者）免疫，怪物、异族与造物不付；与状态【饥饿】无关。
+        血限下降按总则等额压低当前生命。
+        """
+        if elapsed <= 0:
+            return []
+        logs = []
+        state = self.state
+        for entity in state.friends + state.employees + state.temp_friends + state.enemies:
+            if not entity.is_alive or entity.race != "微光者" or entity.identity == "轮回者":
+                continue
+            per_day = self.WORLD_TURNS_PER_DAY
+            before = entity.world_turns_lived
+            entity.world_turns_lived = before + elapsed
+            days = entity.world_turns_lived // per_day - before // per_day
+            if days <= 0:
+                continue
+            cost = self.DAILY_BLOOD_LIMIT_COST * days
+            entity.blood_limit = max(0, int(entity.blood_limit) - cost)
+            if entity.current_hp <= 0 and entity.is_alive:
+                self.combat._check_hp_zero_death(entity, bypass_hp_floor=True)
+            logs.append({"entity": entity.name, "days": days, "blood_limit_lost": cost,
+                         "blood_limit": entity.blood_limit})
+        return logs
+
     def _execute_action_core(self, action_type: str, params: dict = None,
                              *, transaction: bool = False) -> dict:
         """动作执行的唯一实现：门禁 → dispatch → 记账/中断。
@@ -871,6 +905,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             _scale = 1
         self.combat.resolution.begin_action(action_type, params, scale=_scale)
         spell_depth_before = len(self.combat._spell_stack)
+        world_turn_before = self._world_turn()
 
         def action_usage():
             entities = ([self.state.player] if self.state.player else []) + list(
@@ -952,6 +987,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     if side_logs:
                         result.setdefault("result", {})["side_turn_end_spell_logs"] = side_logs
             if result.get("success", False):
+                daily = self._settle_daily_upkeep(self._world_turn() - world_turn_before)
+                if daily:
+                    result["daily_upkeep"] = daily
                 self.state.merge_duplicate_items()
                 # D15：遗物发现选择与共鸣自选遗物不被超承载事务拦截（强制发现不得死局）；
                 # 页数仍按 A2 记账（遗物每件1页），只是该次获得不回滚。其他行动照常校验。
@@ -3670,6 +3708,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "reversible_cost_layers": dict(getattr(e, "reversible_cost_layers", {})),
             "forgotten_cost_daowen": [asdict(inst) for inst in getattr(e, "forgotten_cost_daowen", [])],
             # 致死进度：封存快照同样保留可读进度
+            "world_turns_lived": e.world_turns_lived,
             "no_action_rounds": e.no_action_rounds, "no_damage_rounds": e.no_damage_rounds,
             "no_net_change_rounds": e.no_net_change_rounds,
             "net_change_this_round": e.net_change_this_round,
@@ -3733,6 +3772,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         e.no_net_change_rounds = int(d.get("no_net_change_rounds", 0) or 0)
         e.net_change_this_round = bool(d.get("net_change_this_round", False))
         e.hp_changed_this_round = bool(d.get("hp_changed_this_round", False))
+        e.world_turns_lived = int(d.get("world_turns_lived", 0) or 0)
         e.mutation_count = d.get("mutation_count", 0)   # ④修复：旧档无此键回退0
         from .daowen import normalize_daowen_name as _norm_dw
         for name, x in d.get("dao_wen", {}).items():

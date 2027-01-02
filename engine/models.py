@@ -1628,6 +1628,7 @@ class Entity:
     no_net_change_rounds: int = 0  # 连续未使战场局面变化的回合数
     net_change_this_round: bool = False  # 本回合自身行动或触发链有变化
     hp_changed_this_round: bool = False  # 本回合自身当前生命实际升降过（含被打）
+    world_turns_lived: int = 0   # 每日消耗：累计经历的世界回合（72＝1天，跨副本累计）
     no_action_rounds: int = 0   # 旧存档字段，不再作为凡庸条件
     no_damage_rounds: int = 0   # 旧存档兼容字段
     # 本场战斗内累计获得的[回复]量。规则正文：[战终]清除局内增益(包括回复)，
@@ -2707,6 +2708,7 @@ class Entity:
             "fake_attribute_points": self.fake_attribute_points,
             "total_healed": self.total_healed,
             "mutation_count": self.mutation_count,
+            "world_turns_lived": self.world_turns_lived,
             "no_action_rounds": self.no_action_rounds,
             "no_damage_rounds": self.no_damage_rounds,
             "no_net_change_rounds": self.no_net_change_rounds,
