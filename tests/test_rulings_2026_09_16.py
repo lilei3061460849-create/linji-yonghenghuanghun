@@ -129,6 +129,7 @@ def _engine_with_dead_monster(tmp_path, hp=200, daowen=("杀伐",), **mods):
     e.state.phase = "in_combat"
     e.state.combat_subphase = "player_actions"
     e.state.event_modifiers.update(mods)
+    e.combat._grant_kill_reward(foe, e.state.player)  # 击杀者当场获得
     return e
 
 

@@ -395,9 +395,9 @@ def test_redemption_finish_pays_exactly_the_kill_reward():
     monster.current_hp = 12
     assert engine.combat.check_redemption(monster) is not None
 
+    attribute_points_before = engine.state.attribute_points
     r = engine.execute_action("resolve_redemption", {"option": 2})
     assert r["success"]
-    attribute_points_before = engine.state.attribute_points
 
     end = engine.execute_action("battle_end", {})
     assert end["success"]

@@ -159,6 +159,7 @@ def test_death_vs_leave_resolution_matrix(tmp_path):
         "tags": {"leave", "no_attribute_points"},
     })
 
+    engine.combat._grant_kill_reward(dead, player)
     result = engine.execute_action("battle_end", {})
     assert result["success"], result
     assert result["result"]["attribute_point_reward"] == 4  # 败者20%属性点：⌈100/6⌉=17，20%→4

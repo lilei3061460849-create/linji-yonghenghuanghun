@@ -224,6 +224,7 @@ def test_seal_delayed_monster_is_not_an_alt_victory_or_shardless_removal():
     monster = next(e for e in engine.state.enemies if e.name == "回场怪")
     monster.current_hp = 0
     monster.is_alive = False
+    engine.combat._grant_kill_reward(monster, engine.state.player)
     end = engine.execute_action("battle_end", {})
     assert end["success"], end
     assert end["result"]["removed_via_alt_path"] == []

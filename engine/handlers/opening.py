@@ -105,6 +105,8 @@ class OpeningHandlersMixin:
                 mechanic="death", subtype="redemption_finish",
                 tags={"death", "redemption"},
             ).to_dict()
+            # 终结等同击杀：当场给终结者（玩家）产点。
+            self.combat._grant_kill_reward(monster, self.state.player)
             rechecked = self.combat.recheck_redemption_candidates()
             return {"success": True, "action": "救赎·终结",
                     "result": {"monster": monster.name, "rechecked_events": rechecked,

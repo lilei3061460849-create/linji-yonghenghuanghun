@@ -622,8 +622,8 @@ def test_low_hp_execution_bypasses_floor_exempts_selected_and_is_not_a_listener(
                                                 "trigger_spell_choices": {}})
     new = pair.new.use_ability(owner, "凋零", 2, [protected])
     assert old["success"] and new.valid, (old.get("error"), new.forbid_reason)
-    # 旧版在脱战/战终入账，新版在命零入账；两者都按同一折算量给18。
-    assert (pair.old.state.attribute_points, owner.points) == (25, 43)
+    # 两版都在命零瞬间入账，按同一折算量给18。
+    assert (pair.old.state.attribute_points, owner.points) == (43, 43)
     assert pair.old.combat.disengage_kill_rewards()[0] == 18
     pair.assert_panels()
     assert protected.alive and protected.hp == 2 and not doomed.alive and doomed.hp == 0

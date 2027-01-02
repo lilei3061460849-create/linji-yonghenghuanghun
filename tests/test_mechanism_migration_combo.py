@@ -405,8 +405,8 @@ def test_golden_event_sequence_scripted_round():
     died = next(e for e in combat.event_stream
                 if e.event_type == CombatEventType.ENTITY_DIED)
     assert died.ctx.get("parent_event_id") == dmg_last.ctx.get("event_id")
-    # 洗劫总量 = 5 + 10 = 15（夺属性点按每次实伤）
-    assert state.attribute_points == 15, f"洗劫总量: {state.attribute_points}"
+    # 洗劫 5 + 10 = 15（按每次实伤），另加击杀当场产点 1
+    assert state.attribute_points == 16, f"洗劫总量: {state.attribute_points}"
     assert enemy.attribute_points == 5, f"剩余: {enemy.attribute_points}"  # 20-5-10
 
 

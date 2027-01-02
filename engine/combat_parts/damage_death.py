@@ -1588,6 +1588,7 @@ class DamageDeathMixin:
         )
         entity._death_ctx = death_ctx.to_dict()
         entity._death_triggers_emitted = True
+        self._grant_kill_reward(entity, parent.actor if parent else None)
         # 性格特征生命周期（2026-08-26）：命零即随实例清除（幂等）。
         # 挂在统一死亡管线里，AI/事件系统/查询接口此后都读不到该角色性格；
         # 不写模板、不跨实例继承、不留永久人格历史。
@@ -1610,6 +1611,36 @@ class DamageDeathMixin:
             yaoguai_recovery = self._recover_dormant_yaoguai_on_monster_death(entity, death_ctx)
             if yaoguai_recovery:
                 entity._death_ctx["yaoguai_recovery"] = yaoguai_recovery
+
+    def _grant_kill_reward(self, victim: Entity, killer) -> Optional[dict]:
+        """击杀产点（敌我同规则）：击杀者当场获得败者面板折算值的 20%。
+
+        没有击杀者（自己支付的代价、凡庸、事件致死等）则消散；雕塑/癌变/还债/
+        永久离场不视为击杀。玩家的进账记入统一属性点池，其他角色记在自身。
+        """
+        if isinstance(killer, str):
+            killer = next((e for e in self.state.get_all_player_side()
+                           + self.state.get_all_enemy_side() if e.name == killer), None)
+        if (killer is None or killer is victim or victim.is_departed or victim.is_sculptured
+                or victim.removed_without_kill or victim.is_proliferated or victim.is_debt_bound):
+            return None
+        reward = math.ceil(int(victim.attribute_points_total) * 0.2)
+        to_pool = killer is self.state.player
+        if to_pool:
+            self.state.attribute_points += reward
+        else:
+            killer.attribute_points += reward
+        death_event = (getattr(victim, "_death_ctx", None) or {}).get("event_id")
+        reward_ctx = make_context(
+            timing=self._current_context_timing(), source="命零属性点奖励", source_type="system",
+            actor=killer, target=victim, mechanic="combat_resolution",
+            subtype="death_attribute_point_reward", amount=reward,
+            tags={"death", "attribute_points"},
+            parent_event_id=death_event)
+        entry = {"name": victim.name, "killer": killer.name, "reward": reward,
+                 "pool": to_pool, "ctx": reward_ctx.to_dict()}
+        self.state.event_modifiers.setdefault("kill_rewards", []).append(entry)
+        return entry
 
     def _spawn_huhuan_creations(self, caster, count: int) -> list[Entity]:
         """与召唤共用造物入场管线，并保留独立的创生结算帧。"""

@@ -764,6 +764,7 @@ class CombatHandlersMixin:
         self.combat._ended_turn_sides.clear()
         self.state.turn_side = "player_side"
         self.state.shared_dragon_heart_type = ""  # 共心环：每场需重新选定
+        self.state.event_modifiers.pop("kill_rewards", None)  # 本场击杀产点账本重开
         self.state.godfather_revolver_uses = 0  # 教父左轮：每场6发，[战始]回满即计数归零
 
         region = self.state.current_region
@@ -966,11 +967,9 @@ class CombatHandlersMixin:
         # 满足条件（与遗物战终结算 relic_end 同一时序原则：先结算再清理）。
         spell_logs = self._resolve_global_trigger_spells_for_action(
             TriggerTiming.BATTLE_END.value, params)
-        # 属性点奖励计算（雕塑/癌变/还债/永久离场的怪物不视为击杀；【封印】暂离后回场，最终命零时正常产出属性点）
-        # 奖励公式用的是[战始][血限]快照(battle_start_blood_limit)，不是当前血限(增殖等会改变当前血限)
-        attribute_point_reward = 0
+        # 击杀产点已在命零瞬间发给击杀者（敌我同规则）；这里只汇总玩家池进账，
+        # 并列出本场离场（不视为击杀）的怪物。
         removed = []
-        death_rewards = []
         for monster in self.state.enemies:
             if monster.is_departed or monster.is_sculptured or monster.removed_without_kill \
                     or monster.is_proliferated or monster.is_debt_bound:
@@ -987,21 +986,7 @@ class CombatHandlersMixin:
                     parent_event_id=leave_parent.event_id if leave_parent else None,
                 )
                 removed.append({"name": monster.name, "way": way, "ctx": leave_ctx.to_dict()})
-                continue
-            if not monster.is_alive:
-                # 2026-12-21 用户裁定：命零公式改为「败者 20% 属性点给胜者」，向上取整。
-                # 败者属性点＝面板折算（20×法限 + 血限÷6，向上取整的等价口径），
-                # 与【聚能】的 20X% 属性点同一口径（Entity.attribute_points_total）。
-                reward = math.ceil(int(monster.attribute_points_total) * 0.2)
-                attribute_point_reward += reward
-                death_parent = normalize_context(context_only(getattr(monster, "_death_ctx", None)))
-                reward_ctx = make_context(
-                    timing="battle_end", source="命零属性点奖励", source_type="system",
-                    target=monster, mechanic="combat_resolution", subtype="death_attribute_point_reward",
-                    amount=reward, tags={"death", "attribute_points"},
-                    parent_event_id=death_parent.event_id if death_parent else None,
-                )
-                death_rewards.append({"name": monster.name, "reward": reward, "ctx": reward_ctx.to_dict()})
+        attribute_point_reward, death_rewards = self.combat.disengage_kill_rewards()
 
         # 2026-12-21 用户裁定：命零公式改为「败者 20% 属性点给胜者」（向上取整），
         # 原「⌈战始血限×2%⌉＋后天道纹数×5」废止。任何副本/事件增益都不得乘进或并入
@@ -1020,7 +1005,7 @@ class CombatHandlersMixin:
             event_bonuses.append({"name": "三回合彩头", "amount": 45,
                                   "source": "地下角斗场"})
         bonus_total = sum(b["amount"] for b in event_bonuses)
-        self.state.attribute_points += attribute_point_reward + bonus_total
+        self.state.attribute_points += bonus_total
         modifiers.pop("scarlet_fruit_active", False)  # 旧战终血限+2效果已废止
         # 旧存档兼容：新版【增殖】是战斗内状态，不再有战终待决血限增长。
         modifiers.pop("zengzhi_pending", None)
