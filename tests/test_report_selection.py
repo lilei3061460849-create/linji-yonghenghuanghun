@@ -12,6 +12,9 @@ import sys
 
 import pytest
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 

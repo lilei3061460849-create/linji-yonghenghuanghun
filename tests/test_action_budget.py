@@ -28,6 +28,9 @@ from tests.monster_phase_support import resolve_monster_phase
 from engine.api import GameEngine
 from engine.models import Entity, DaoWen, DaoWenInstance, Consumable, StatusEffect, Relic
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def _give_daowen(entity: Entity, name: str):
     entity.dao_wen[name] = DaoWenInstance(DaoWen(name=name, formula="", cost_type="消耗", cost_formula="X", effect_formula=""))

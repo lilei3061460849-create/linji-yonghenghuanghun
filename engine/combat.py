@@ -2002,6 +2002,8 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             combatants = [player, *self.state.friends, *self.state.employees,
                           *self.state.temp_friends, *self.state.enemies]
             for entity in combatants:
+                logs.extend(self._bind_page_spells(entity))
+            for entity in combatants:
                 logs.extend(self._dispatch_phase(Phase.BATTLE_START, target=entity))
             refs = self._combat_entity_refs()
             if "负岳索" in relics:

@@ -184,12 +184,12 @@ SYSTEM_PROMPT = """你是第四宇宙游戏的AI玩家。你的任务是根据�
   化力、庇护已退为普通后天，【逃离】改名【传送】（先天）、【封印】改名【穿梭】（普通后天）。
   【太极】与独立攻击流程已删除，输出一律经 use_daowen
 - 阴阳X：支付X点法力，对[目标]造成X次0～∞伤害，总和≤X²；未指定时每击X。
-- 全部 6 个先天道纹都不占死者之页；普通后天道纹与遗物各占 1 页（后天经残韵/【典当】等后天机制获得，局外【学习】已删除）
+- 全部 6 个先天道纹都不占死者之页；普通后天道纹与遗物各占 1 页，页数＝【死者之页】当前耐久（开局3）（后天经残韵/【典当】等后天机制获得，局外【学习】已删除）
 
 法术（现行架构，2026-10）：
 - 你决定**提交什么**，引擎决定**如何执行**：结算时按当时的真实状态逐步执行
-- X阶法术使用X种不同道纹，define_spell/cast必须一次消耗X次出手；可提前【蓄锐】积攒；lifecycle默认battle
-  （本场战斗有效，战终自动清除），显式 permanent 才跨战斗保留
+- X阶法术使用X种不同道纹，define_spell/cast必须一次消耗X次出手；可提前【蓄锐】积攒；页书法术局外用write_page_spell编写，阶数合计≤死者之页耐久，战始绑定自动发动
+  define_spell 临场编程的法术本场有效，[战终]一律清除
 - 瞬发法术用 cast（flow + steps）：一次出手依次发动多种已持有道纹，每一步都算一次"发动道纹"
   （照常触发敌方"目标发动道纹前"反应、照付代价），执行完不留在角色身上
   · steps 必须覆盖 flow 按深度优先顺序展开的**全部决策槽位**（if 的两个分支与循环体各计一条，
@@ -197,8 +197,8 @@ SYSTEM_PROMPT = """你是第四宇宙游戏的AI玩家。你的任务是根据�
   · 分支（若/否则）与循环都由**执行器在执行期**按真实状态求值；循环可用可选 max_iterations
     限制本轮最多跑几轮。你不要自己展开循环、不要预演分支走向、不要替引擎推演每一步结果
   · 某步付不起是**执行期中断**：已结算的步骤保留、出手不退——先算清总花费再提交
-- 生命周期三档：instant（瞬发，执行完不留存）／battle（本场有效，战终清除）／
-  permanent（跨战斗保留，代价与风险自担）
+- 生命周期两档：instant（瞬发，执行完不留存）／battle（本场有效，战终清除）；
+  要跨战斗保留，写进页书（write_page_spell）
 - 反应深度（R-1）：法术的每一步视作一次发动，可引发对方的"目标发动道纹前"反应法术，
   但反应产生的步骤不再引发新的反应（A→B 允许，A→B→A 被阻断）
 
@@ -217,7 +217,7 @@ SYSTEM_PROMPT = """你是第四宇宙游戏的AI玩家。你的任务是根据�
 - pre_battle_action（局外行动）、choose_discovered_relic / choose_discovered_item
 - use_daowen：发动一次道纹（params: daowen_name, x, target_ref, targets, trigger_spell_choices）；闪避/招架字段已废止
 - define_spell：统一自定义施法；法术大全条目用 spell_name，完全自定义法术用 spell；定义后立即生效
-- define_spell：战斗中自创触发型法术（params: spell{name, required_daowen, trigger_condition, effect_flow, lifecycle}）
+- define_spell：战斗中自创触发型法术（params: spell{name, required_daowen, trigger_condition, effect_flow}）
 - cast：施法（带flow时=瞬发法术；params: flow, target_ref, steps[{x, target_ref?, trigger_spell_choices}], max_iterations?）
 - declare_evolution（怪物进化·发动原初X）
 - 【聚能X】（先天）：通过 use_daowen 发动，支付X次出手，获得相当于法限10X%的法力；不得再调用旧 focus 行动

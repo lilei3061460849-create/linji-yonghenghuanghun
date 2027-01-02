@@ -8,6 +8,9 @@ from engine.models import Entity
 from engine.world import WorldActorState, WorldState
 from engine.yaoguai import BANNER_CAPACITY, BANNER_NAME, owned_yaoguai
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def make_engine(tmp_path, *, banner=True, world=True):
     engine = GameEngine(db_path=str(tmp_path / "yaoguai.db"),

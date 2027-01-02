@@ -31,6 +31,9 @@ from engine.models import (
     relic_passive_works,
 )
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 EXPECTED_PASSIVE_DURABILITY = {
     "守夜灯": 3,
     "忘忧香": 3,

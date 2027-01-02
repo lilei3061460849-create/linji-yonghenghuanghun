@@ -14,6 +14,9 @@ from engine.models import DaoWen, DaoWenInstance, Entity, Relic
 from tests.setup_support import begin_round, finish_initial_daowen
 from tests.attack_support import NONPLAYER_DEFAULT_DAOWEN
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def _engine(suffix, seed=11):
     os.makedirs("/tmp/linji_tests", exist_ok=True)

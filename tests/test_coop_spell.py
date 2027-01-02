@@ -17,6 +17,9 @@ import pytest
 from webapp import lab
 from tests.setup_support import begin_round
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 @pytest.fixture
 def roster_file(tmp_path, monkeypatch):

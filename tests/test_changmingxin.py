@@ -15,6 +15,9 @@ from engine.dice import DiceEngine
 from engine.models import (Entity, GameState, DaoWen, DaoWenInstance,
                            LONG_MING_XIN, LONG_MING_XIN_EFFECT, Relic)
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def _state():
     state = GameState()

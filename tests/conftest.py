@@ -69,3 +69,22 @@ def _isolate_death_book(tmp_path, monkeypatch):
 
     monkeypatch.setattr(GameEngine, "__init__", patched_init)
     yield
+
+
+import pytest
+
+
+@pytest.fixture
+def roomy_death_pages(monkeypatch):
+    """承载与本文件所测内容无关时，让夹具角色持【死者之书】（10/10）起步。
+
+    默认【死者之页】只有 3/3（见 tests/test_death_page_capacity.py）。
+    """
+    from engine.models import Entity
+    original = Entity.__init__
+
+    def init(self, *args, **kwargs):
+        kwargs.setdefault("death_page_count", 10)
+        original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Entity, "__init__", init)

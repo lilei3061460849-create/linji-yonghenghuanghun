@@ -10,6 +10,9 @@ from engine_v2.game import Game
 from engine_v2.model import Character
 from tests.setup_support import grant_extra_actions
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 SOURCE = {"who": "迁移对照", "what": "设置对照面板"}
 
 

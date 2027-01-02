@@ -23,6 +23,9 @@ from engine.api import GameEngine
 from engine.models import Entity, DaoWen, DaoWenInstance
 from tests.monster_phase_support import resolve_monster_phase
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def _new_engine(region="龙心谷", name="老张", speed=8, mana=6, dbsuffix="a"):
     engine = GameEngine(db_path=f"data/test_dragon_traits_{dbsuffix}.db", rng_seed=1,

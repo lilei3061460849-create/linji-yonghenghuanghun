@@ -17,6 +17,9 @@ from engine.models import Consumable, Entity, Relic
 from tests.setup_support import finish_initial_daowen
 
 
+import pytest
+
+
 def _grant(entity, name):
     from engine.models import DaoWen, DaoWenInstance
     entity.dao_wen[name] = DaoWenInstance(
@@ -53,6 +56,7 @@ def _engine():
 
 
 
+@pytest.mark.usefixtures("roomy_death_pages")
 def test_low_blood_does_not_limit_death_pages():
     p = Entity("T", "轮回者", blood_limit=1)
     p.dao_wen.clear()  # 2026-11-01：出生自带的【透支】另占一页，本用例测空页口径。
@@ -94,6 +98,7 @@ def full_page_engine():
     return e
 
 
+@pytest.mark.usefixtures("roomy_death_pages")
 def test_discovered_relic_is_not_blocked_by_full_pages():
     """D15+A2：满页时遗物发现选择不被超承载拦截；遗物入库仍占1页（10→11）。"""
     e = full_page_engine()
@@ -107,6 +112,7 @@ def test_discovered_relic_is_not_blocked_by_full_pages():
     assert e.state.player.pages_used == 11, "A2：遗物每件占1页；D15：该次获得不回滚"
 
 
+@pytest.mark.usefixtures("roomy_death_pages")
 def test_paid_relic_acquisition_with_full_pages_only_pays_once():
     # D15：共鸣自选遗物同样不被超承载拦截；A2：遗物入库占1页（10→11），付费只扣一次。
     e = full_page_engine()

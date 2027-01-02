@@ -27,6 +27,9 @@ import pytest
 from engine.api import GameEngine
 from engine.models import Entity, DaoWen, DaoWenInstance, Consumable
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def _cleanup(path):
     if os.path.exists(path):

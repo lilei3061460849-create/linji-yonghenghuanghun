@@ -1,7 +1,7 @@
-"""死者之页的统一承载：每角色默认十页。
+"""死者之页的统一承载：承载＝【死者之页】当前耐久（开局3，合订为书后至多10）。
 
 先天道纹不占页；一种后天道纹或一件遗物占 1 页；未收入【煌妖幡】的妖怪每只五页。
-页数源于灵魂完整性：人类灵魂完整不可更改故有十页上限；怪物灵魂已扭曲，
+页数源于灵魂完整性：怪物灵魂已扭曲，
 不受页数约束（随机遗物不计页保留）。
 
 命零属性点公式：败者 20% 属性点（面板折算，向上取整），与道纹占页数无关。
@@ -83,7 +83,7 @@ def growth_error(state, before):
 
 
 # 新建妖怪的死者之页默认值（与 `Entity.death_page_count` 的默认值同源）。
-DEFAULT_PAGE_COUNT = 10
+DEFAULT_PAGE_COUNT = 3
 
 
 def yaoguai_creation_error(state, signature_daowen_name: str = "") -> str | None:
@@ -109,7 +109,7 @@ def yaoguai_creation_error(state, signature_daowen_name: str = "") -> str | None
         return (f"未入幡妖怪每只占{UNHOUSED_PAGE_COST}张死者之页；"
                 f"当前已用{len(resource_keys(player))}/{player.load_capacity}页，"
                 f"无法创造新妖怪")
-    # 新妖怪自带签名道纹：记在它自己的页上（新实体固定 10 页，仅1页占用）。
+    # 新妖怪自带签名道纹：记在它自己的页上（新实体默认 3 页，仅1页占用）。
     if signature_daowen_name and 1 > DEFAULT_PAGE_COUNT:
         return "新妖怪的签名道纹占页超过其自身死者之页上限"
     return None

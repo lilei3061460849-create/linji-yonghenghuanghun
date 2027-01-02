@@ -12,6 +12,9 @@ from pathlib import Path
 
 import pytest
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "sim"))

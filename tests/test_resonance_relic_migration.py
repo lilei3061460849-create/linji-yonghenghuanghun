@@ -15,6 +15,9 @@ from engine.models import (Entity, GameState,                             # noqa
                            RESONANCE_CORE_MAX_USES, RESONANCE_CORE_NAME)
 from tests.setup_support import finish_initial_daowen  # noqa: E402
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def _core_relic(pool):
     return next((r for r in pool if r.name == RESONANCE_CORE_NAME), None)

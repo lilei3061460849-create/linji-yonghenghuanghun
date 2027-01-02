@@ -10,6 +10,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def _engine(region: str = "龙心谷") -> GameEngine:
     e = GameEngine(db_path="/tmp/test_ally_cost.db", rng_seed=1)

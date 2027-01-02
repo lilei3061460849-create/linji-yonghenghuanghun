@@ -12,6 +12,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine
 from engine.models import Entity, Relic
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def _engine(suffix: str, with_ally=True) -> GameEngine:
     e = GameEngine(db_path=f"/tmp/test_lz_ev_{suffix}.db", rng_seed=1)

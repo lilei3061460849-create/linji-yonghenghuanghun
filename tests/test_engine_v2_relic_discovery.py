@@ -10,6 +10,9 @@ from tests.test_engine_v2_migration import SOURCE, grant_target_card
 from tests.test_engine_v2_migration import pair as pair
 from tests.test_engine_v2_relic_candidates import attach_fixed, attach_stock
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 FIXED = ("life_loss_cap_pill", "mana_battery", "shield_pierce_crystal")
 STOCK = ("incoming_damage_armor", "world_round_lamp")
 

@@ -18,6 +18,9 @@ from engine.api import GameEngine
 from engine.mechanisms import Phase
 from engine.models import Consumable, DaoWen, DaoWenInstance, Entity, Relic
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def finish_round(engine):
     engine.state.combat_subphase = "await_round_end"

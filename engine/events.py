@@ -924,16 +924,21 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             if not all(d in player.dao_wen for d in required):
                 instructions.append(f"缺少道纹{required}，无法使用法术【{name}】，需DM裁定")
                 continue
-            if not any(sp.name == name for sp in player.spells):
+            if not any(entry["name"] == name for entry in player.page_spells):
                 flow = engine.combat.SPELL_FLOWS.get(name, {})
                 from .spell_dsl import spell_tier
-                engine.combat.complete_spell(player, Spell(
+                spell = Spell(
                     name=name, required_daowen=list(required),
                     trigger_condition=flow.get("trigger", ""),
                     effect_flow=flow.get("effect_flow", ""),
                     rank=spell_tier(flow.get("trigger", ""),
                                     engine.combat._flow_program(flow)),
-                    automatic=bool(flow.get("automatic"))))
+                    automatic=True)
+                used = sum(int(entry["rank"]) for entry in player.page_spells)
+                if used + spell.rank > player.load_capacity:
+                    instructions.append(f"页上阶数不足，无法写入法术【{name}】，先划掉旧法术")
+                    continue
+                player.page_spells.append(spell.to_dict())
             granted.append(name)
         if granted:
             applied.append(f"取得法术定义：{'、'.join(granted)}")

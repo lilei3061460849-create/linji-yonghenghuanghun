@@ -75,7 +75,6 @@ class Lifecycle(str, Enum):
     """法术绑定存在多久（行为见 CombatEngine 的 battle-end 清理与 undefine_spell）。"""
     INSTANT = "instant"      # 本次施法完即弃，不建立绑定
     BATTLE = "battle"        # 本场战斗有效，战终自动清除
-    PERMANENT = "permanent"  # 进入存档，跨战斗保留
 
 
 class ExecutionStatus(str, Enum):

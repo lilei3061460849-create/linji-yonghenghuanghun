@@ -4,6 +4,9 @@ from engine.models import StatusEffect, Relic
 from tests.test_daowen_wiring import _engine, _give, _monster
 from tests.setup_support import hand_priority_to_player
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def setup(suffix):
     e = _engine('chutu_' + suffix)

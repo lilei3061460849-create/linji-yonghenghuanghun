@@ -29,12 +29,14 @@ from engine.spell_execution import (
 from tests.setup_support import advance_to_player_turn, grant_extra_actions
 from tests.test_dragon_heart import _new_engine, _start_with_enemy
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 # 返回 dict 里是 .value 字符串；这里取枚举值做断言，避免在测试里手写字面量。
 EXECUTION_COMPLETED = ExecutionStatus.COMPLETED.value
 EXECUTION_INTERRUPTED = ExecutionStatus.INTERRUPTED.value
 LIFECYCLE_INSTANT = Lifecycle.INSTANT.value
 LIFECYCLE_BATTLE = Lifecycle.BATTLE.value
-LIFECYCLE_PERMANENT = Lifecycle.PERMANENT.value
 STEP_COMPLETED = StepStatus.COMPLETED.value
 STEP_INTERRUPTED = StepStatus.INTERRUPTED.value
 REASON_DAOWEN_UNUSABLE = InterruptReason.DAOWEN_UNUSABLE.value
@@ -480,13 +482,12 @@ def test_trigger_immediate_parsed_and_old_triggers_unchanged():
 def test_spell_lifecycle_field_defaults_and_roundtrip():
     legacy = Spell(name="旧", required_daowen=["杀伐"], trigger_condition="受到伤害前",
                    effect_flow="发动杀伐X于攻击者")
-    assert legacy.lifecycle == LIFECYCLE_PERMANENT  # 旧对象/旧存档 = permanent
+    assert legacy.lifecycle == LIFECYCLE_BATTLE
     battle = Spell(name="战", required_daowen=["杀伐"], trigger_condition="受到伤害前",
                    effect_flow="发动杀伐X于攻击者", lifecycle=LIFECYCLE_BATTLE)
     d = battle.to_dict()
     assert d["lifecycle"] == LIFECYCLE_BATTLE
-    assert {LIFECYCLE_INSTANT, LIFECYCLE_BATTLE, LIFECYCLE_PERMANENT} == {
-        "instant", "battle", "permanent"}
+    assert {LIFECYCLE_INSTANT, LIFECYCLE_BATTLE} == {"instant", "battle"}
 
 
 def test_define_spell_defaults_battle_and_rejects_instant():
@@ -497,18 +498,9 @@ def test_define_spell_defaults_battle_and_rejects_instant():
         "trigger_condition": "受到伤害前", "effect_flow": "发动杀伐X于攻击者"}})
     assert ok["success"], ok
     spell = next(s for s in player.spells if s.name == "反击")
-    # Part 6：战斗中自创默认 battle 作用域（战终清除）；要跨战斗保留必须显式 permanent。
+    # 战斗中临场编程一律 battle 作用域（战终清除）。
     assert spell.lifecycle == LIFECYCLE_BATTLE
     assert spell.trigger == "受到伤害前"
-
-    advanced = advance_to_player_turn(engine)
-    assert advanced["success"], advanced
-    ok2 = engine.execute_action("define_spell", {"spell": {
-        "name": "常驻反击", "required_daowen": ["杀伐"],
-        "trigger_condition": "受到伤害前", "effect_flow": "发动杀伐X于攻击者",
-        "lifecycle": "permanent"}})
-    assert ok2["success"], ok2
-    assert next(s for s in player.spells if s.name == "常驻反击").lifecycle == LIFECYCLE_PERMANENT
 
     advanced = advance_to_player_turn(engine)
     assert advanced["success"], advanced

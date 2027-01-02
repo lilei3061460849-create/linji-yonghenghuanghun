@@ -16,6 +16,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine
 from engine.models import Consumable, DaoWen, DaoWenInstance, Entity, Relic, StatusEffect
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def _engine(suffix: str, region: str = "扭曲都市") -> GameEngine:
     engine = GameEngine(db_path=f"data/test_hp1311_{suffix}.db", rng_seed=1)

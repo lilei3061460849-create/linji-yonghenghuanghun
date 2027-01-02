@@ -28,7 +28,13 @@ def test_bookless_glimmer_pays_six_blood_limit_per_day(tmp_path):
     engine._settle_daily_upkeep(144)
     assert (friend.blood_limit, friend.current_hp) == (12, 12)
     assert monster.blood_limit == 30
-    assert player.blood_limit == player_limit
+    # 开局只有【死者之页】3/3：轮回者本人无书，同样支付。
+    assert player.blood_limit == player_limit - 18
+
+    player.add_death_pages(7)  # 合订为书后免疫
+    assert player.holds_death_book
+    engine._settle_daily_upkeep(72)
+    assert player.blood_limit == player_limit - 18
 
 
 def test_running_out_of_blood_limit_kills(tmp_path):

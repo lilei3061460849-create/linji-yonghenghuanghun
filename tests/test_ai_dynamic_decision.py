@@ -19,6 +19,9 @@ from engine.api import GameEngine
 from engine.ai_tactics import TacticalAI
 from engine.models import DaoWen, DaoWenInstance
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def _engine(tmp_path, seed=4, learn=("庇护", "再生")):
     e = GameEngine(db_path=str(tmp_path / "dyn.db"), rng_seed=seed)

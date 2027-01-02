@@ -1,8 +1,8 @@
 """死者之页容量回归。
 
-A2/B8 最终口径：十张死者之页，与血限脱钩；先天道纹一律不占页，后天道纹每种1页，
-遗物（含统一按遗物计的消耗品／法器）每件1页；怪物灵魂扭曲不受页数约束（usage恒0）。
-（覆盖 2026-11-01「遗物脱离页数体系」旧口径，见规则正文·死者之页承载。）
+承载＝【死者之页】当前耐久（开局3/3，与血限脱钩）；先天道纹一律不占页，后天道纹每种1页，
+遗物（含消耗品／法器）每件1页；怪物不受页数约束（usage恒0）。
+标了 roomy_death_pages 的用例以 10/10 起步，测记账与事务口径。
 """
 import pickle
 import pytest
@@ -16,10 +16,10 @@ def grant_dw(p, name):
 
 
 @pytest.mark.parametrize("blood", [0, 1, 29, 30, 300, 3000])
-def test_everyone_defaults_to_ten_independent_of_blood(blood):
-    # A2：默认十页与血限脱钩；轮回者按后天每种／遗物每件记账。
+def test_everyone_defaults_to_three_independent_of_blood(blood):
     p = Entity("P", "轮回者", blood_limit=blood)
-    assert p.load_capacity == 10
+    assert p.load_capacity == 3
+    p.add_death_pages(7)
     p.relics.clear()
     p.dao_wen.clear()  # 清空只为测"空页"口径；先天道纹本就不占页（B8）。
     assert p.daowen_capacity == 10
@@ -34,14 +34,15 @@ def test_everyone_defaults_to_ten_independent_of_blood(blood):
     # A2：遗物每件占1页，再持有5件遗物 → 9页。
     p.relics.extend(Relic(f"额外{i}", "") for i in range(5))
     assert p.pages_used == 9
-    # B8：怪物灵魂扭曲不受页数约束，usage恒0（容量字段仍默认十页）。
+    # B8：怪物灵魂扭曲不受页数约束，usage恒0。
     m = Entity("M", "怪物", blood_limit=blood)
-    assert m.load_capacity == 10
+    assert m.load_capacity == 3
     grant_dw(m, "杀伐")
     m.relics.append(Relic("偏爱甲", ""))
-    assert m.pages_used == 0 and m.daowen_capacity == 10
+    assert m.pages_used == 0 and m.daowen_capacity == 3
 
 
+@pytest.mark.usefixtures("roomy_death_pages")
 def test_four_categories_share_pages_and_duplicates_do_not_charge_twice(tmp_path):
     e = engine(tmp_path); p = e.state.player
     # B8：先天不占页；A2：后天道纹每种1页、遗物/消耗品/法器每件1页（同名第二件另占1页）。
@@ -58,6 +59,7 @@ def test_four_categories_share_pages_and_duplicates_do_not_charge_twice(tmp_path
     assert p.pages_used == 9 and can_accept(p, "消耗品", "丁")
 
 
+@pytest.mark.usefixtures("roomy_death_pages")
 @pytest.mark.parametrize("kind", ["道纹", "法器", "消耗品"])
 def test_transaction_rejects_eleventh_kind_without_charging_or_advancing_rng(tmp_path, monkeypatch, kind):
     e = engine(tmp_path); p = e.state.player
@@ -83,12 +85,13 @@ def test_transaction_rejects_eleventh_kind_without_charging_or_advancing_rng(tmp
 def test_legacy_defaults_and_snapshot_preserve_pages(tmp_path):
     e = engine(tmp_path); p = e.state.player
     del p.death_page_count
-    assert p.load_capacity == 10
+    assert p.load_capacity == 3
     p.death_page_count = 12
     assert pickle.loads(pickle.dumps(p)).load_capacity == 12
     assert e._deserialize_entity_full(e._serialize_entity_full(p)).load_capacity == 12
 
 
+@pytest.mark.usefixtures("roomy_death_pages")
 def test_full_pages_leave_map_item_and_allow_same_type_pickup(tmp_path):
     from engine.world_consumables import collect_consumables
     e = engine(tmp_path)

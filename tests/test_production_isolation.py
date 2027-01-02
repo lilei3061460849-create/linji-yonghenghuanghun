@@ -24,6 +24,9 @@ from pathlib import Path
 
 import pytest
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 ROOT = Path(__file__).resolve().parent.parent
 ENGINE = ROOT / "engine"
 
@@ -231,8 +234,8 @@ def test_active_prompt_tells_llm_not_to_unroll_or_preplay():
 
     assert "不要自己展开循环" in SYSTEM_PROMPT
     assert "预演" in SYSTEM_PROMPT and "不要替引擎" in SYSTEM_PROMPT
-    # 生命周期三档必须在运行期契约里说明（AI 才知道 battle/permanent 的差别）
-    for word in ("instant", "battle", "permanent"):
+    # 生命周期两档与页书编程必须在运行期契约里说明
+    for word in ("instant", "battle", "write_page_spell"):
         assert word in SYSTEM_PROMPT
 
 

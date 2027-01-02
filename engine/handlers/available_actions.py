@@ -649,12 +649,10 @@ class AvailableActionsMixin:
             actions.append({
                 "action_type": "define_spell",
                 "params_schema": {"spell": {"name": "str", "required_daowen": ["自身已持有道纹"],
-                                            "trigger_condition": "str", "effect_flow": "str",
-                                            "lifecycle": "可选 battle/permanent，默认battle"}},
+                                            "trigger_condition": "str", "effect_flow": "str"}},
                 "available": bool(player.dao_wen) and player.is_alive,
                 "note": "持有所需道纹即可自定义法术并立即生效，消耗1次主动出手；"
-                        "默认 lifecycle=battle（本场战斗有效，战终自动清除），"
-                        "显式传 permanent 才跨战斗保留；局外自定义入口已取消。"
+                        "本场有效，战终自动清除；跨战斗保留请在局外用 write_page_spell 写进页书。"
                         "三大法则由句式解析器硬性校验"})
             # 瞬发法术：每个效果步骤支付1手，步骤间留敌方行动空档。
             actions.append({

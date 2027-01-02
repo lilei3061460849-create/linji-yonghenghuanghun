@@ -1,13 +1,6 @@
-"""法术生命周期（Part 6）：instant / battle / permanent 是**行为**，不是标签。
+"""法术生命周期：instant（施完即弃）/ battle（[战终]清除）。
 
-规则（2026-10-02 定稿）：
-  instant   —— cast(flow=...) 一次执行完即弃，不建立任何绑定；
-  battle    —— 战斗中自创法术的默认作用域：本场战斗有效，[战终]由引擎清除，
-               不会以"跨战斗绑定"的形式活过战终（含存档/读档往返）；
-  permanent —— 显式声明的永久法术：正常存档语义，跨战斗保留。
-
-持续法术的事实源只有 entity.spells；本文件同时锁定旧存档兼容：旧存档里的
-Spell 没有 lifecycle 实例属性时按 permanent 处理（类属性默认值）。
+跨战斗保留只走页书提前编程（见 tests/test_page_spells.py）。
 """
 import os
 import sys
@@ -81,33 +74,18 @@ def test_define_spell_in_combat_is_battle_scoped_by_default():
     assert any(b["name"] == "急救" and b["lifecycle"] == "battle" for b in bindings)
 
 
-def test_explicit_permanent_and_invalid_lifecycle():
+def test_defined_spells_are_always_battle_scoped():
     e = _engine("explicit")
     _start_battle(e)
     _give_daowen(e, "再生")
-    ok = _define(e, "常驻", lifecycle="permanent")
+    ok = _define(e, "常驻", lifecycle="permanent")  # 标志已删除，传了也无效
     assert ok["success"], ok
-    assert next(s for s in e.state.player.spells if s.name == "常驻").lifecycle == "permanent"
-
-    bad = _define(e, "非法", lifecycle="instant")
-    assert not bad["success"]
-    assert "lifecycle" in bad["error"]
-    assert all(s.name != "非法" for s in e.state.player.spells)
-
-
-def test_battle_end_removes_battle_spells_and_keeps_permanent():
-    e = _engine("battle_end")
-    _start_battle(e)
-    _give_daowen(e, "再生")
-    assert _define(e, "急救").get("success")
-    assert _define(e, "常驻", lifecycle="permanent").get("success")
-
+    assert next(s for s in e.state.player.spells if s.name == "常驻").lifecycle == "battle"
     ended = _end_battle(e)
     assert ended["success"], ended
-    removed = ended["result"]["spell_bindings_removed"]
-    assert {"holder": e.state.player.name, "spell": "急救", "lifecycle": "battle"} in removed
-    names = [s.name for s in e.state.player.spells]
-    assert "急救" not in names and "常驻" in names
+    assert {"holder": e.state.player.name, "spell": "常驻", "lifecycle": "battle"} \
+        in ended["result"]["spell_bindings_removed"]
+    assert not e.state.player.spells
 
 
 def test_undefine_spell_removes_custom_definition_without_action_cost():
@@ -146,24 +124,3 @@ def test_battle_spell_is_battle_local_and_never_survives_battle_end_via_save(tmp
     assert e.load_game("afterbattle")["success"]
     assert "急救" not in [s.name for s in e.state.player.spells]
     assert e.state.phase == "pre_battle"
-
-
-def test_legacy_spell_without_lifecycle_attribute_is_permanent():
-    """old-save 兼容：旧 Spell 对象没有 lifecycle 实例属性 → 按 permanent 处理。"""
-    spell = Spell(name="旧", required_daowen=["再生"], trigger_condition="失去生命后",
-                  effect_flow="发动再生X于自身")
-    assert spell.lifecycle == Lifecycle.PERMANENT.value
-    spell.__dict__.pop("lifecycle", None)
-    assert getattr(spell, "lifecycle", "permanent") == "permanent"
-
-    e = _engine("legacy_attribute")
-    _start_battle(e)
-    _give_daowen(e, "再生")
-    legacy = Spell(name="旧法术", required_daowen=["再生"], trigger_condition="失去生命后",
-                   effect_flow="发动再生X于自身")
-    legacy.__dict__.pop("lifecycle", None)
-    e.state.player.spells.append(legacy)
-    ended = _end_battle(e)
-    assert ended["success"], ended
-    assert any(s.name == "旧法术" for s in e.state.player.spells), \
-        "旧存档法术没有 lifecycle 标记，必须按 permanent 保留而非被战终清掉"

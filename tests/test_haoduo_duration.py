@@ -14,6 +14,9 @@ from engine.models import DaoWen, DaoWenInstance, Relic
 from tests.test_daowen_wiring import _engine, _give, _monster
 from tests.setup_support import hand_priority_to_player
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def setup(suffix, attribute_points=100):
     e = _engine('haoduo_' + suffix)

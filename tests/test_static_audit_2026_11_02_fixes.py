@@ -25,6 +25,9 @@ from tests.test_daowen_wiring import _engine, _give, _monster
 from tests.setup_support import hand_priority_to_player
 from tests.test_spell_executor_semantics import _cast, _give as _give_dw, _state
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 # ---------------------------------------------------------------------------
 # 修复1：【唯一】

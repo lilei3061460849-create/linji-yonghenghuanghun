@@ -16,6 +16,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine
 from engine.events import parse_events
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def _engine(suffix: str, region: str = "龙心谷") -> GameEngine:
     engine = GameEngine(db_path=f"data/test_dragon_origin_{suffix}.db", rng_seed=1)

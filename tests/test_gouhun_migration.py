@@ -24,6 +24,9 @@ from engine.mechanisms import MECHANISMS  # noqa: E402
 from engine.models import DaoWen, DaoWenInstance, Entity, GameState  # noqa: E402
 from engine.validator import check_migrated_mechanism_guards  # noqa: E402
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 ROOT = Path(__file__).resolve().parents[1]
 COMBAT_SOURCE = (ROOT / "engine" / "combat.py").read_text(encoding="utf-8")
 

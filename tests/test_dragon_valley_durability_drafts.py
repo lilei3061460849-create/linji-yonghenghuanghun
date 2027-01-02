@@ -15,6 +15,9 @@ from engine.gamedata import REGION_EXCLUSIVE_DAOWEN, UNIMPLEMENTED_DAOWEN, learn
 from engine.models import Consumable
 from tests.setup_support import hand_priority_to_player
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 ROOT = Path(__file__).resolve().parents[1]
 NAMES = ("炽热", "熔化", "锻造")
 

@@ -14,6 +14,9 @@ from engine.api import GameEngine
 from engine.daowen import DaoWenEngine
 from engine.models import Consumable, DaoWen, DaoWenInstance, Entity, Relic, StatusEffect
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def _engine(suffix):
     os.makedirs("/tmp/linji_tests", exist_ok=True)

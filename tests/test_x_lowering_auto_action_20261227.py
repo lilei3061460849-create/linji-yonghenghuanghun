@@ -15,6 +15,9 @@ from engine.spell_dsl import ActionStep  # noqa: E402
 from tests.setup_support import hand_priority_to_player  # noqa: E402
 from tests.test_daowen_wiring import _engine, _give, _monster  # noqa: E402
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def _ref(e, ent):
     return next(ref for ref, x in e.combat._combat_entity_refs().items() if x is ent)

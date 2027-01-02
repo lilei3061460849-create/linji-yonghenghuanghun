@@ -3,6 +3,9 @@ from engine.api import GameEngine
 from engine.models import DaoWen, DaoWenInstance, Entity
 from tests.test_f1_f2_f4_execution import finish_initial_daowen
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def _inst(name):
     return DaoWenInstance(DaoWen(name=name, formula="", cost_type="消耗",

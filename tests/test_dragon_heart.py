@@ -23,6 +23,9 @@ import math
 from engine.api import GameEngine
 from engine.models import DaoWen, DaoWenInstance, Entity
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def _new_engine(db_suffix: str) -> GameEngine:
     engine = GameEngine(db_path=f"data/test_dragonheart_{db_suffix}.db", rng_seed=1)

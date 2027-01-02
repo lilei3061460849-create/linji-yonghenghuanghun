@@ -768,15 +768,16 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     def _settle_daily_upkeep(self, elapsed: int) -> list[dict]:
         """每日消耗：无书微光者（含朋友、员工身份）每满72世界回合失去6血限。
 
-        持书者（轮回者）免疫，怪物、异族与造物不付；与状态【饥饿】无关。
+        持书者（持有【死者之书】且耐久>0）免疫，怪物、异族与造物不付；与状态【饥饿】无关。
         血限下降按总则等额压低当前生命。
         """
         if elapsed <= 0:
             return []
         logs = []
         state = self.state
-        for entity in state.friends + state.employees + state.temp_friends + state.enemies:
-            if not entity.is_alive or entity.race != "微光者" or entity.identity == "轮回者":
+        player = [state.player] if state.player else []
+        for entity in player + state.friends + state.employees + state.temp_friends + state.enemies:
+            if not entity.is_alive or entity.race != "微光者" or entity.holds_death_book:
                 continue
             per_day = self.WORLD_TURNS_PER_DAY
             before = entity.world_turns_lived
@@ -1658,13 +1659,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         except SpellDslError as exc:
             return {"error": f"自创法术句式错误：{exc}"}
         from .spell_dsl import collect_step_daowen, spell_tier, TRIGGER_INSTANT
-        from .spell_execution import Lifecycle, TriggerType
-        # 生命周期校验（Part 6）：允许的取值只有 battle / permanent。
-        # 战斗中自创的法术默认是 battle——本场战斗的即兴产物，[战终]即失效；
-        # 要跨战斗保留必须显式声明 permanent。instant 不是可保存的生命周期。
-        lifecycle_raw = definition.get("lifecycle", Lifecycle.BATTLE.value)
-        if lifecycle_raw not in (Lifecycle.BATTLE.value, Lifecycle.PERMANENT.value):
-            return {"error": f"法术lifecycle只能是battle或permanent，收到{lifecycle_raw!r}"}
         if parsed.trigger == TRIGGER_INSTANT:
             # 瞬发法术是一次性执行对象（lifecycle=instant），不能保存为角色法术；
             # 否则会变成"定义了一个永不触发的法术"。请改用 cast(flow=...)。
@@ -1681,7 +1675,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             custom_conditions=list(definition.get("custom_conditions") or []),
             automatic=parsed.trigger == TriggerTiming.SELF_TURN_END.value
                        or bool(definition.get("automatic", False)),
-            lifecycle=lifecycle_raw,
             trigger=parsed.trigger,
         ), "parsed": parsed}
 
@@ -3708,6 +3701,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "deferred_damage": [dict(entry) for entry in getattr(e, "deferred_damage", [])],
             "pending_exhaust_mana": int(getattr(e, "pending_exhaust_mana", 0) or 0),
             "death_page_count": e.load_capacity,
+            "death_book": e.death_book,
+            "page_spells": [dict(s) for s in e.page_spells],
             "artifacts": list(getattr(e, "artifacts", [])),
             # E3：新存档不暴露独立 consumables 类别；耐久遗物并入 relics。
             "relics": [r.to_dict() for r in e.relics] + [
@@ -3745,7 +3740,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         e.is_dormant = bool(d.get("is_dormant", False))
         e.deferred_damage = [dict(entry) for entry in d.get("deferred_damage", [])]
         e.pending_exhaust_mana = int(d.get("pending_exhaust_mana", 0) or 0)
-        e.death_page_count = d.get("death_page_count", 10)
+        e.death_page_count = d.get("death_page_count", 3)
+        e.death_book = bool(d.get("death_book", False))
+        e.page_spells = [dict(s) for s in d.get("page_spells", [])]
         e.artifacts = list(d.get("artifacts", []))
         # E3：旧存档有独立 consumables 键；新存档耐久遗物并入 relics。
         raw_consumables = list(d.get("consumables", []) or [])
@@ -3780,8 +3777,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                                    rank=sp.get("rank", 1),
                                    custom_conditions=sp.get("custom_conditions", []),
                                    automatic=sp.get("automatic", False),
-                                   # 旧档无 lifecycle 键 → permanent（与旧行为一致）
-                                   lifecycle=sp.get("lifecycle", "permanent"),
+                                   lifecycle="battle",
                                    trigger=sp.get("trigger"),
                                    completion_order=sp.get("completion_order", 0)))
             self.state.spell_completion_serial = max(

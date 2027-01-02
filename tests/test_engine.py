@@ -19,6 +19,9 @@ from tests.monster_phase_support import resolve_monster_phase
 from tests.setup_support import begin_round, finish_initial_daowen, grant_extra_actions
 import math
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def _choose_region(engine, region):
     if sum(engine.state.resonance.values()) == 0:

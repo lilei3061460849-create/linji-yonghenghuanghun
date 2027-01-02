@@ -96,6 +96,11 @@ class DaoWenInstance:
                 and getattr(self, "cooldown_rounds_remaining", 0) <= 0)
 
 
+# 【死者之页】初始耐久与【死者之书】固定上限。
+DEATH_PAGE_START = 3
+DEATH_BOOK_CAPACITY = 10
+
+
 @dataclass
 class Spell:
     """法术定义"""
@@ -106,10 +111,9 @@ class Spell:
     rank: int = 1                # 阶级 = 所需道纹种数
     custom_conditions: list[str] = field(default_factory=list)
     automatic: bool = False      # 是否由引擎在触发时点自动提交，不占主动出手
-    # Phase 2 新增：lifecycle（instant / battle / permanent）。
-    # 旧存档/旧 define_spell 调用未传此字段时默认 permanent，避免旧法术意外消失
-    # （Phase 5 会把 define_spell 默认改为 battle；本阶段保持 backward compat）。
-    lifecycle: str = "permanent"
+    # lifecycle：instant（施完即弃）/ battle（[战终]清除）。跨战斗保留只走页书
+    # 提前编程（Entity.page_spells，战始绑定成 battle 绑定）。
+    lifecycle: str = "battle"
     # trigger 字段：spell_dsl 解析出的规范 trigger 名（"瞬发"/"受到伤害前"/...）。
     # 旧对象未传时由 trigger_condition 懒解析得到；不序列化强制要求，
     # 保持与旧存档 pickled Spell 兼容。
@@ -1433,7 +1437,9 @@ class Entity:
     deferred_damage: list[dict] = field(default_factory=list)  # 缓厄沙漏：下回合要造成的普通伤害；没有禁止再次延期的特殊结算。
     # 【枯竭】待结算额度：支付时不改当前法力/法限，在下一次[战始]从当前法力扣除。
     pending_exhaust_mana: int = 0
-    death_page_count: int = 10  # 四类资源共用，一页承载一种；与血限无关。
+    death_page_count: int = 3  # 【死者之页】当前耐久＝承载与法术阶数上限（3/3起）。
+    death_book: bool = False  # 已合订为【死者之书】（低于10或为0仍记作书）。
+    page_spells: list = field(default_factory=list)  # 页书提前编程的法术定义，战始绑定。
     artifacts: list[str] = field(default_factory=list)
 
     # 道纹与法术
@@ -1993,10 +1999,26 @@ class Entity:
             return False
         return not self.daowen_locked_by_unique(name)
 
+    def add_death_pages(self, pages: int = 1) -> bool:
+        """同名合并：耐久相加；达到10合订为【死者之书】（上限固定10）。满书不接收。"""
+        if self.death_book and self.death_page_count >= DEATH_BOOK_CAPACITY:
+            return False
+        total = self.death_page_count + max(0, int(pages))
+        if self.death_book or total >= DEATH_BOOK_CAPACITY:
+            self.death_book = True
+            total = min(DEATH_BOOK_CAPACITY, total)
+        self.death_page_count = total
+        return True
+
+    @property
+    def holds_death_book(self) -> bool:
+        """持书者（轮回者）；0耐久视为失书。"""
+        return bool(self.death_book) and self.death_page_count > 0
+
     @property
     def load_capacity(self) -> int:
-        """死者之页总数；旧存档默认十页，不随血限变化。"""
-        return max(0, int(getattr(self, "death_page_count", 10)))
+        """死者之页当前耐久。"""
+        return max(0, int(getattr(self, "death_page_count", DEATH_PAGE_START)))
 
     @property
     def pages_used(self) -> int:
@@ -2737,6 +2759,8 @@ class Entity:
             "dao_wen": {k: v.dao_wen.name for k, v in self.dao_wen.items()},
             "reversible_cost_layers": dict(getattr(self, "reversible_cost_layers", {})),
             "death_page_count": self.load_capacity, "pages_used": self.pages_used,
+            "death_book": self.death_book,
+            "page_spells": [dict(s) for s in self.page_spells],
             "deferred_damage": [dict(entry) for entry in getattr(self, "deferred_damage", [])],
             "pending_exhaust_mana": int(getattr(self, "pending_exhaust_mana", 0) or 0),
             # E3：新存档不再暴露独立 consumables 类别；耐久遗物并入 relics。

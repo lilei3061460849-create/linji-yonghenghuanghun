@@ -8,6 +8,9 @@ from engine.events import EVENT_CONSUMABLES, TWISTED_TOOL_LIBRARY
 from engine.models import Consumable, DaoWen, DaoWenInstance, Entity, Relic, Spell, StatusEffect
 from tests.attack_support import deal_damage
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def duel(tmp_path):
     engine = GameEngine(autosave=False, rng_seed=2, db_path=str(tmp_path / "rulings.db"),

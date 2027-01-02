@@ -14,6 +14,9 @@ from engine.yaoguai import BANNER_NAME, owned_yaoguai
 from tests.setup_support import finish_initial_daowen
 from tests.attack_support import NONPLAYER_DEFAULT_DAOWEN
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def _grant_daowen(entity, name):
     entity.dao_wen[name] = DaoWenInstance(

@@ -19,6 +19,9 @@ from engine.models import RESONANCE_CORE_NAME
 from webapp import lab
 from tests.setup_support import begin_round
 
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
+
 
 def _game_relic_names(pool) -> list[str]:
     """游戏遗物名单（残韵库存件不参与）。"""

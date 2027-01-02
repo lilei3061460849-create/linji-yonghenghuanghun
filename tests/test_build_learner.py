@@ -16,6 +16,9 @@ import pytest
 
 from engine.gamedata import INNATE_DAOWEN
 from tests.setup_support import begin_round, finish_initial_daowen, strip_monster_relics
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
