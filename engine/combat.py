@@ -1702,7 +1702,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             # （原畸变·结算位置）。凡庸之后的回终机制禁止注册到 ROUND_END
             # （会改变既有顺序），详见机制迁移台账。
             effects.extend(self._dispatch_phase(Phase.ROUND_END, target=entity))
-            # 凡庸只在此拍更新计数；达阈值者稍后按「非轮回者优先」结算。
+            # 凡庸只在此拍更新计数；达阈值者稍后按当前生命从低到高结算。
             if entity.is_alive:
                 why = self._tick_mediocrity_counters(entity)
                 if why:

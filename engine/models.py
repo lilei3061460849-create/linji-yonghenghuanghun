@@ -1640,7 +1640,7 @@ class Entity:
     # 血族血脉（初拥之夜遗物）：本回合是否已造成过伤害（[回终]判定：造成过则回复等量，否则支付生命20）
     damage_dealt_this_round: int = 0
     # 特殊事件【凡庸】：连续五回合未使战场局面变化时触发；自身当前生命任何升降都算变化。
-    # 多个角色同时达阈值时，非轮回者优先结算。
+    # 多个角色同时达阈值时，按当前生命从低到高依次结算。
     no_net_change_rounds: int = 0  # 连续未使战场局面变化的回合数
     net_change_this_round: bool = False  # 本回合自身行动或触发链有变化
     hp_changed_this_round: bool = False  # 本回合自身当前生命实际升降过（含被打）

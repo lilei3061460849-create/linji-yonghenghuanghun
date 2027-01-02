@@ -607,7 +607,7 @@ function renderHeader(){
       d.append(b, el("b", null, ` ${p.hp}/${p.hp_limit}`)); return d;})(),
     (()=>{const d=el("span","stat");const b=el("div","bar mana");const i=el("i");i.style.width=mpPct+"%";b.append(i);
       d.append(b, el("b", null, ` ${p.mana}/${p.mana_limit}`)); return d;})(),
-    el("span","stat", `属性点 ${p.attribute_points ?? 0} · 残韵核心 ${p.resonance_core ?? 0}/3`),
+    el("span","stat", `属性点 ${p.attribute_points ?? 0} · 残韵核心 ${p.resonance_core ?? 0}/${p.resonance_core_cap ?? 3}`),
     el("span","stat", `遗物 ${p.relics.length} · 道纹 ${p.daowen.length}`),
     el("span","stat", `地区 ${p.region || ""}`),
   );
@@ -616,7 +616,7 @@ function renderHeader(){
   $("waitBtn").disabled = ended;
   $("wait5Btn").disabled = ended;
   $("turnLabel").textContent = w
-    ? (ended ? `第 ${w.world_turn} 回合 · 本局已结束` : `第 ${w.world_turn} 回合 · 膨胀圈 ${w.boundary.shrunk_rings}`)
+    ? (ended ? `第 ${w.world_turn} 回合 · 本局已结束` : `第 ${w.world_turn} 回合`)
     : "";
   const stale = $("staleBanner");
   stale.style.display = (w && w.stale) ? "" : "none";

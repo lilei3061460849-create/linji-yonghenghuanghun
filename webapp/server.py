@@ -221,6 +221,8 @@ def _player_view(engine: GameEngine) -> dict[str, Any] | None:
         "fake_attribute_points": engine.state.fake_attribute_points,
         "attribute_points": engine.state.attribute_points,
         "resonance_core": engine.state.resonance_core,
+        "resonance_core_cap": max((relic.max_uses or 3 for relic in engine.state.relics
+                                   if relic.name == "残韵核心"), default=3),
         "region": engine.state.current_region,
         "relics": [relic.name for relic in engine.state.relics],
         "daowen": list(player.dao_wen),
