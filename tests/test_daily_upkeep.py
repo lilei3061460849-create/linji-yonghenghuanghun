@@ -37,3 +37,17 @@ def test_running_out_of_blood_limit_kills(tmp_path):
     engine.state.employees.append(friend)
     engine._settle_daily_upkeep(72)
     assert not friend.is_alive
+
+
+def test_losing_or_taking_innate_relic_keeps_race(tmp_path):
+    from engine.models import innate_relic_objects
+    engine = _engine(tmp_path)
+    thief = Entity("丁", "朋友", blood_limit=30, current_hp=30)
+    victim = Entity("戊", "朋友", blood_limit=30, current_hp=30)
+    victim.relics = innate_relic_objects("血族")
+    engine.state.friends.extend([thief, victim])
+    assert victim.race == "血族"
+
+    assert engine.combat._steal_one_relic(thief, victim, 2, "血族血脉") == "血族血脉"
+
+    assert (victim.race, thief.race) == ("血族", "微光者")

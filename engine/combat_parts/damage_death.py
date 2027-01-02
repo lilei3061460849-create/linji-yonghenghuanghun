@@ -2099,6 +2099,8 @@ class DamageDeathMixin:
         # C6：施法者持有【痴迷】遗物期间遗物栏锁定，豪夺获取同样被拦截。
         if self.state.relic_acquisition_locked(caster, incoming=stolen):
             return ""
+        target.pin_race()
+        caster.pin_race()
         # 从目标列表移除
         tgt_list.remove(stolen)
         # 加入施法者列表（标记为"豪夺来的"，到期归还）

@@ -1016,11 +1016,11 @@ LONG_MING_XIN_EFFECT = (
 )
 
 MERFOLK_BLOOD_RELIC = "鲛族血脉"
-MERFOLK_BLOOD_EFFECT = "鲛族血脉：持有即视为鲛族（规格为耐久∞的先天遗物）"
+MERFOLK_BLOOD_EFFECT = "鲛族血脉：鲛族的先天遗物（耐久∞）"
 BLOOD_CLAN_RELIC = "血族血脉"
-BLOOD_CLAN_EFFECT = "[回终]若本回合造成伤害则获得等量[回复]，否则支付生命20；持有即视为血族"
+BLOOD_CLAN_EFFECT = "[回终]若本回合造成伤害则获得等量[回复]，否则支付生命20"
 DRAGON_BLOOD_RELIC = "龙族血脉"
-DRAGON_BLOOD_EFFECT = "对怪物造成伤害后，直接死亡；持有即视为龙族"
+DRAGON_BLOOD_EFFECT = "对怪物造成伤害后，直接死亡"
 
 # 血脉件 → 种族（血脉优先于身份标签；七：鲛族只认【鲛族血脉】）
 BLOODLINE_RELIC_RACES: dict[str, str] = {
@@ -1058,8 +1058,8 @@ def held_innate_relics(entity) -> set[str]:
 def race_from_innate_relics(entity) -> str:
     """血脉件 → 种族；没有血脉件时返回空串（由调用方回退到身份标签）。
 
-    只有血脉件（鲛族／血族／龙族）能单独把种族改掉——「持有即视为该族」是这三件
-    遗物自己的规则（七：鲛族只认【鲛族血脉】）。偏爱件是怪物的先天件，不反过来
+    只有血脉件（鲛族／血族／龙族）用于在种族尚未固定（innate_race 为空）时
+    按出生自带件推定种族；此后易手不再改变种族。偏爱件是怪物的先天件，不反过来
     定义种族：随便拿到一枚【痛苦的偏爱】（例如被【豪夺】）不该把人变成怪物。
     """
     held = held_innate_relics(entity)
@@ -1092,7 +1092,8 @@ def innate_relic_objects(race: str, preferences=None) -> list[Relic]:
     return []
 
 
-def swap_innate_relics(entity, race: str, *, preferences=None, add: bool = True) -> dict:
+def swap_innate_relics(entity, race: str, *, preferences=None, add: bool = True,
+                       permanent: bool = True) -> dict:
     """换种族＝交换先天遗物：先失去原种族全部先天件，再补齐新种族的先天件。
 
     普通遗物（含【血之诅咒】、龙心、工具库等）不受影响。
@@ -1118,6 +1119,8 @@ def swap_innate_relics(entity, race: str, *, preferences=None, add: bool = True)
             continue
         pool.append(relic)
         added.append(relic.name)
+    if permanent and hasattr(entity, "innate_race"):
+        entity.innate_race = race
     return {"race": race, "removed": removed, "added": added}
 
 
@@ -1353,10 +1356,17 @@ class Entity:
         morphs = self.active_race_morphs()
         if morphs:
             return normalize_race(morphs[-1].effect_data["identity"])
+        if self.innate_race:
+            return self.innate_race
         from_relic = race_from_innate_relics(self)
         if from_relic:
             return from_relic
         return race_of(self.base_entity_type)
+
+    def pin_race(self) -> None:
+        """遗物易手前固定种族：种族由出生、变形与交换决定，夺走或失去先天遗物不改变它。"""
+        if not self.innate_race:
+            self.innate_race = race_from_innate_relics(self) or race_of(self.base_entity_type)
 
     @property
     def identity(self) -> str:
@@ -1628,6 +1638,7 @@ class Entity:
     no_net_change_rounds: int = 0  # 连续未使战场局面变化的回合数
     net_change_this_round: bool = False  # 本回合自身行动或触发链有变化
     hp_changed_this_round: bool = False  # 本回合自身当前生命实际升降过（含被打）
+    innate_race: str = ""   # 出生/交换决定的种族；空＝尚未固定
     world_turns_lived: int = 0   # 每日消耗：累计经历的世界回合（72＝1天，跨副本累计）
     no_action_rounds: int = 0   # 旧存档字段，不再作为凡庸条件
     no_damage_rounds: int = 0   # 旧存档兼容字段
@@ -2597,7 +2608,8 @@ class Entity:
         previous = self.race
         active = self.active_race_morphs()
         earlier = active[0].effect_data if active else {}
-        swap = swap_innate_relics(self, race, preferences=getattr(self, "preferences", None))
+        swap = swap_innate_relics(self, race, preferences=getattr(self, "preferences", None),
+                                  permanent=False)
         return ({"identity": race, "pre_race": previous, "removed_innate": list(swap["removed"]),
                  "origin_race": earlier.get("origin_race", earlier.get("pre_race", previous)),
                  "origin_had_innate": earlier.get("origin_had_innate", bool(earlier.get(
@@ -2610,7 +2622,7 @@ class Entity:
         live = self.active_race_morphs()
         if live:
             swap_innate_relics(self, normalize_race(live[-1].effect_data["identity"]),
-                               preferences=getattr(self, "preferences", None))
+                               preferences=getattr(self, "preferences", None), permanent=False)
             return
         for status in expired:
             if status.name != "变形":
@@ -2619,7 +2631,8 @@ class Entity:
             pre_race = data.get("origin_race", data.get("pre_race"))
             if pre_race in RACE_IDENTITIES:
                 swap_innate_relics(self, pre_race, preferences=getattr(self, "preferences", None),
-                                   add=data.get("origin_had_innate", bool(data.get("removed_innate"))))
+                                   add=data.get("origin_had_innate", bool(data.get("removed_innate"))),
+                                   permanent=False)
                 return
 
     def ordered_statuses(self, names: Optional[set[str]] = None) -> list[StatusEffect]:
@@ -2708,6 +2721,7 @@ class Entity:
             "fake_attribute_points": self.fake_attribute_points,
             "total_healed": self.total_healed,
             "mutation_count": self.mutation_count,
+            "innate_race": self.innate_race,
             "world_turns_lived": self.world_turns_lived,
             "no_action_rounds": self.no_action_rounds,
             "no_damage_rounds": self.no_damage_rounds,
@@ -3741,10 +3755,11 @@ class GameState:
 
     def merge_duplicate_items(self) -> None:
         """把每名持有者身上的同名遗物合并为一件（取得同名遗物即合并）。"""
-        holders = [(self.relics, self.consumables)]
+        holders = [((self.relics, self.consumables), self.stolen_relics)]
         for entity in (self.friends + self.employees + self.temp_friends + self.enemies):
-            holders.append((getattr(entity, "relics", None), getattr(entity, "consumables", None)))
-        for pools in holders:
+            holders.append(((getattr(entity, "relics", None), getattr(entity, "consumables", None)),
+                            getattr(entity, "stolen_relics", None)))
+        for pools, stolen in holders:
             seen: dict[str, list] = {}
             done: set[int] = set()
             for pool in pools:
@@ -3753,6 +3768,9 @@ class GameState:
                 done.add(id(pool))
                 kept = []
                 for item in pool:
+                    if item.name in (stolen or {}):
+                        kept.append(item)   # 豪夺在手：到期要原样归还，不并账
+                        continue
                     same = seen.setdefault(item.name, [])
                     if any(first is not item and first.merge(item) for first in same):
                         continue

@@ -3708,6 +3708,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "reversible_cost_layers": dict(getattr(e, "reversible_cost_layers", {})),
             "forgotten_cost_daowen": [asdict(inst) for inst in getattr(e, "forgotten_cost_daowen", [])],
             # 致死进度：封存快照同样保留可读进度
+            "innate_race": e.innate_race,
             "world_turns_lived": e.world_turns_lived,
             "no_action_rounds": e.no_action_rounds, "no_damage_rounds": e.no_damage_rounds,
             "no_net_change_rounds": e.no_net_change_rounds,
@@ -3772,6 +3773,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         e.no_net_change_rounds = int(d.get("no_net_change_rounds", 0) or 0)
         e.net_change_this_round = bool(d.get("net_change_this_round", False))
         e.hp_changed_this_round = bool(d.get("hp_changed_this_round", False))
+        e.innate_race = d.get("innate_race", "") or ""
         e.world_turns_lived = int(d.get("world_turns_lived", 0) or 0)
         e.mutation_count = d.get("mutation_count", 0)   # ④修复：旧档无此键回退0
         from .daowen import normalize_daowen_name as _norm_dw
