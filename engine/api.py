@@ -3847,6 +3847,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "attribute_points_peak": s.attribute_points_peak,
             "death_book_wisdom": list(s.death_book_wisdom),
             "death_book_legacies": [dict(entry) for entry in s.death_book_legacies],
+            "pending_death_pages": [dict(item) for item in s.pending_death_pages],
+            "page_records": [dict(item) for item in s.page_records],
+            "soul": dict(s.soul),
             "attribute_points": s.attribute_points,
             "current_region": s.current_region,
             "artifacts_owned": list(s.artifacts_owned),
@@ -4418,7 +4421,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         unlocked_tier = int(self.state.unlocked_tier)
         endless_mode = bool(self.state.endless_mode)
         endless_cycle = int(self.state.endless_cycle)
+        soul = dict(self.state.soul)
         self.state = GameState(death_book_wisdom=wisdom)
+        self.state.soul = soul
         self.state.unlocked_tier = unlocked_tier
         self.state.endless_mode = endless_mode
         self.state.endless_cycle = endless_cycle
@@ -4430,6 +4435,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
     def _reset_after_death(self):
         """命零审核结束后结束本轮回，从文件装回已落盘遗言并保留永久强化。"""
+        from .death_pages import carry_soul
+        self.state.soul = carry_soul(self.state, self.state.player)
         self._replace_state_preserving_death_book_progress()
 
     def _infer_death_cause(self, action_type: str = "") -> str:
@@ -4484,6 +4491,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 draft = dict(draft, **{LIFE_FIELD: life})
         self.state.pending_death_draft = draft
         self.state.death_inheritance_queued = True
+        from .death_pages import legal_receivers
         interrupt = Interrupt(
             interrupt_type=InterruptType.DEATH_INHERITANCE,
             context={
@@ -4492,6 +4500,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 "player": player.name,
                 "battle": self.state.current_battle,
                 "region": self.state.current_region,
+                "death_page_receivers": [
+                    {"runtime_id": entity.runtime_id, "name": entity.name}
+                    for entity in legal_receivers(self.state, player)],
             },
             description=(
                 f"{player.name}已[命零]，其页将录入【死者之页】。\n"
@@ -4584,6 +4595,11 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 return {"success": False, "error": str(exc),
                         "instruction": "非法内容未写入；中断仍在，请改提交合法内容（遗言一句话、≤20字，也可不写遗言）"}
 
+        if is_death and (ruling_data or {}).get("receiver") is not None:
+            error = self._give_player_death_page(str(ruling_data["receiver"]))
+            if error:
+                return {"success": False, "error": error}
+
         interrupt = self._pending_interrupts.pop(0)
         truth_verdict = self._apply_truth_ruling(interrupt, ruling_data or {})
 
@@ -4611,6 +4627,15 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         if truth_verdict is not None:
             result["truth_verdict"] = truth_verdict
         return result
+
+    def _give_player_death_page(self, receiver_id: str) -> Optional[str]:
+        """玩家命零：按本人指定把自己的页交给同阵营接收者。"""
+        from .death_pages import legal_receivers
+        for entity in legal_receivers(self.state, self.state.player):
+            if str(entity.runtime_id) == receiver_id:
+                entity.add_death_pages(1)
+                return None
+        return "receiver必须是中断里列出的合法接收者runtime_id"
 
     def _apply_truth_ruling(self, interrupt: Interrupt, ruling_data: dict) -> Optional[dict]:
         """【真理】DM 裁定落地：任一句被判定为说谎 → 目标立即命零。

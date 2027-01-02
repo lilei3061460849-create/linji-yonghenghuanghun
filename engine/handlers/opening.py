@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 
+from ..death_pages import restore_soul
 from ..effect_context import make_context
 from ..models import Entity
 from .setup import (handle_setup_attributes, handle_setup_choose_region,
@@ -21,7 +22,10 @@ class OpeningHandlersMixin:
 
     @ACTION_REGISTRY.action("setup_attributes", group="opening")
     def _action_setup_attributes(self, params: dict) -> dict:
-        return handle_setup_attributes(self, params)
+        result = handle_setup_attributes(self, params)
+        if result.get("success"):
+            restore_soul(self.state, self.state.player)
+        return result
 
     @ACTION_REGISTRY.action("setup_choose_region", group="opening")
     def _action_setup_choose_region(self, params: dict) -> dict:

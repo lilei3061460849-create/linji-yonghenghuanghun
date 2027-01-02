@@ -8,6 +8,7 @@ import math
 import weakref
 from contextlib import contextmanager
 from typing import Optional, Any
+from .death_pages import settle_unclaimed
 from .models import Entity, StatusEffect, GameState, DaoWenInstance, DaoWen, Spell, Consumable
 from .daowen import DaoWenEngine, ResonanceEngine
 from .dice import DiceEngine
@@ -2024,6 +2025,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         # 机制系统：BATTLE_END 相位分发。位置=战终遗物段顶部；
         # process_relics 只宣布时点，具体机制条件/效果都在声明层。
         if trigger == "battle_end":
+            settle_unclaimed(self.state)
             logs.extend(self._dispatch_phase(Phase.BATTLE_END, target=player))
         return logs
 

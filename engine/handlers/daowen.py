@@ -926,6 +926,22 @@ class DaowenHandlersMixin:
             return None, "怪物没有【死者之页】"
         return holder, None
 
+    @ACTION_REGISTRY.action("designate_death_page", group="daowen")
+    def _action_designate_death_page(self, params: dict) -> dict:
+        """走马灯：死者（由指挥者代为提交）指定同阵营接收者；掉落的书任何非怪物可夺。不花出手。"""
+        from ..death_pages import designate, page_holders
+        ref = params.get("receiver_ref", "")
+        receiver = self.combat._combat_entity_refs().get(ref)
+        if receiver is None:
+            receiver = next((e for e in page_holders(self.state).values()
+                             if str(e.runtime_id) == ref), None)
+        error = designate(self.state, str(params.get("page_id", "")), receiver)
+        if error:
+            return {"success": False, "error": error}
+        return {"success": True, "action": "走马灯指定",
+                "result": {"receiver": receiver.name, "pages": receiver.death_page_count,
+                           "death_book": receiver.death_book}}
+
     @ACTION_REGISTRY.action("undefine_spell", group="daowen")
     def _action_undefine_spell(self, params: dict) -> dict:
         """移除一个法术定义（不花出手）。

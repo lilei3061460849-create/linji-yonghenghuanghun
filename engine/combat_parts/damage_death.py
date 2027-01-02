@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 import weakref
 from typing import Optional, Any
+from ..death_pages import produce_death_page
 from ..models import Entity, StatusEffect, GameState, DaoWenInstance, DaoWen, Spell, Consumable, Relic
 from ..daowen import DaoWenEngine, ResonanceEngine
 from ..dice import DiceEngine
@@ -1593,6 +1594,8 @@ class DamageDeathMixin:
         # 挂在统一死亡管线里，AI/事件系统/查询接口此后都读不到该角色性格；
         # 不写模板、不跨实例继承、不留永久人格历史。
         remove_personality(self.state, entity)
+        if getattr(self, "produce_death_pages", True):
+            produce_death_page(self.state, entity, cause=death_ctx.source)
         self._emit(
             CombatEventType.ENTITY_DIED, actor=death_ctx.actor, target=entity,
             ctx=entity._death_ctx, entity_type=entity.entity_type,

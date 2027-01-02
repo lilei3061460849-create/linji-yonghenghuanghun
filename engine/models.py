@@ -2823,6 +2823,10 @@ class GameState:
     current_region: str = ""    # 当前副本
     # 已完成法术的全局完成序号；同条件触发按完成先来后到。
     spell_completion_serial: int = 0
+    # 走马灯：待死者/指挥者指定接收者的页与掉落的书；已落定的页记录；随灵魂的书。
+    pending_death_pages: list = field(default_factory=list)
+    page_records: list = field(default_factory=list)
+    soul: dict = field(default_factory=dict)
     # 协力施法：已发起、尚未发动的多人法术。
     # 只存纯 dict（引用以 "player:0" 等战斗 ref 记录），随 deepcopy 快照自然往返；
     # 战斗作用域：battle_start 开新战斗时清空。
@@ -3732,6 +3736,9 @@ class GameState:
             "dragon_hearts": [d.to_dict() for d in self.dragon_hearts],
             "death_book_wisdom": self.death_book_wisdom,
             "death_book_legacies": self.death_book_legacies,
+            "pending_death_pages": [dict(item) for item in self.pending_death_pages],
+            "page_records": [dict(item) for item in self.page_records],
+            "soul": dict(self.soul),
             "sealed_candidate": self.sealed_candidate,
             # 角色性格特征（只导出仍被追踪的存活角色，见 engine/personality.py）
             "personality_traits": personality_export_for_ai(self),

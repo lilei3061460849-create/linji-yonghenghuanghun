@@ -216,7 +216,7 @@ def _as_name_list(value: Any, label: str) -> list[str]:
 def _new_engine(payload: dict[str, Any]) -> GameEngine:
     workdir = tempfile.mkdtemp(prefix="linji-lab-")
     seed = payload.get("seed")
-    return GameEngine(
+    engine = GameEngine(
         db_path=os.path.join(workdir, "rulings.db"),
         save_dir=os.path.join(workdir, "saves"),
         sealed_candidate_path=os.path.join(workdir, "sealed.json"),
@@ -224,6 +224,9 @@ def _new_engine(payload: dict[str, Any]) -> GameEngine:
         rng_seed=int(seed) if seed not in (None, "") else None,
         autosave=False,
     )
+    # 演武场复制体不产页、不写档案。
+    engine.combat.produce_death_pages = False
+    return engine
 
 
 def _set_limits(player: Any, blood: int, mana: int) -> None:

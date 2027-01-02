@@ -635,6 +635,15 @@ class AvailableActionsMixin:
                             "params_schema": {"spell_name": spell_name},
                             "available": usable,
                             "note": "通过自定义施法定义法术；定义后立即生效，消耗1次主动出手"})
+        # 走马灯：待指定的页与掉落的书。
+        if self.state.pending_death_pages:
+            actions.append({
+                "action_type": "designate_death_page",
+                "params_schema": {
+                    "page_id": [item["page_id"] for item in self.state.pending_death_pages],
+                    "receiver_ref": "接收者ref或runtime_id"},
+                "available": True,
+                "note": "死者指定同阵营在场持页书者（掉落的书任何非怪物可夺）；不指定则页留原地"})
         # 显式移除当前法术定义（不花出手）。
         removable = [b["name"] for b in self.combat.spell_bindings(player)]
         if removable:
