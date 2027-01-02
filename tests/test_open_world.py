@@ -968,12 +968,17 @@ def test_reincarnator_trade_requires_fair_offer_and_transfers_atomically(tmp_pat
     accepted = engine.execute_action("world_interact", {
         "target_actor_id": rival.runtime_id, "choice": "trade",
         "offer_attribute_points": 5, "request_attribute_points": 5,
-        "give_relic": "玩家遗物", "request_relic": "对方遗物",
     })
     assert accepted["success"] and accepted["result"]["accepted"] is True
     assert engine.state.attribute_points == 20 and rival.attribute_points == 10
-    assert [r.name for r in engine.state.relics] == ["对方遗物"]
-    assert [r.name for r in rival.relics] == ["玩家遗物"]
+    # 道纹与遗物不可转赠：带遗物的报价整笔拒绝。
+    refused = engine.execute_action("world_interact", {
+        "target_actor_id": rival.runtime_id, "choice": "trade",
+        "offer_attribute_points": 5, "give_relic": "玩家遗物",
+    })
+    assert not refused["success"] and "不可转赠" in refused["error"]
+    assert [r.name for r in engine.state.relics] == ["玩家遗物"]
+    assert [r.name for r in rival.relics] == ["对方遗物"]
 
 
 def test_intimidation_with_retired_combat_stats_is_rejected_without_mutation(tmp_path):

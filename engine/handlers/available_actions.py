@@ -349,9 +349,7 @@ class AvailableActionsMixin:
                     "choice": ["talk", "trade", "cooperate", "intimidate", "attack"],
                     "offer_attribute_points": "trade时可选：你支付的属性点",
                     "request_attribute_points": "trade时可选：你索取的属性点",
-                    "give_relic": "trade时可选：你交出的遗物名称",
-                    "request_relic": "trade时可选：你索取的遗物名称",
-                    "trade_rule": "NPC按每件遗物10属性点估值；只接受对其价值不亏的报价"}},
+                    "trade_rule": "只交换属性点（道纹与遗物不可转赠）；NPC只接受对其价值不亏的报价"}},
             ])
         if getattr(self.state, "world_state", {}):
             world = WorldState.from_dict(self.state.world_state)

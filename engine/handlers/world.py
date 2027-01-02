@@ -1348,36 +1348,21 @@ class WorldHandlersMixin:
                     return {"success": False, "error": "普通双边交易只支持与其他轮回者进行"}
                 offer_attribute_points = params.get("offer_attribute_points", 0)
                 request_attribute_points = params.get("request_attribute_points", 0)
-                give_relic = params.get("give_relic")
-                request_relic = params.get("request_relic")
+                if params.get("give_relic") or params.get("request_relic"):
+                    return {"success": False, "error": "道纹与遗物不可转赠：交易只能交换属性点"}
                 if any(not isinstance(value, int) or isinstance(value, bool) or value < 0
                        for value in (offer_attribute_points, request_attribute_points)):
                     return {"success": False, "error": "offer_attribute_points/request_attribute_points必须是非负整数"}
-                if not any((offer_attribute_points, request_attribute_points, give_relic, request_relic)):
-                    return {"success": False, "error": "报价必须至少包含属性点或遗物；提交offer_attribute_points/request_attribute_points/give_relic/request_relic"}
+                if not any((offer_attribute_points, request_attribute_points)):
+                    return {"success": False, "error": "报价必须包含属性点；提交offer_attribute_points/request_attribute_points"}
                 if offer_attribute_points > self.state.attribute_points:
                     return {"success": False, "error": "你没有足够属性点支付报价"}
                 if request_attribute_points > target_entity.attribute_points:
                     return {"success": False, "error": "对方没有足够属性点支付报价"}
-                player_relic = next((r for r in self.state.relics if r.name == give_relic), None) if give_relic else None
-                target_relic = next((r for r in target_entity.relics if r.name == request_relic), None) if request_relic else None
-                if give_relic and player_relic is None:
-                    return {"success": False, "error": f"你没有遗物【{give_relic}】"}
-                if request_relic and target_relic is None:
-                    return {"success": False, "error": f"对方没有遗物【{request_relic}】"}
-                # 偏执守卫必须在扣属性点与移动遗物之前完成：非绑定主人不能换走对方的偏执遗物。
-                if target_relic is not None and not can_operate_relic(
-                        target_relic, self.state.player, target_entity):
-                    return {"success": False,
-                            "error": f"【偏执】遗物「{target_relic.name}」{PARANOIA_EFFECT_TEXT}，无法通过交易转移"}
-                # 2026-11-01 重构1：遗物逐件占页计数，交易不再因"承载满"拒绝（页数可超出上限）；
-                # 对方的启用槽位若已满，新到手的遗物按停用入库即可。
-                # 默认议价基准：一件遗物按10属性点估值。目标只接受自己收到的价值不低于付出的报价。
-                value_received = offer_attribute_points + (10 if give_relic else 0)
-                value_given = request_attribute_points + (10 if request_relic else 0)
+                value_received = offer_attribute_points
+                value_given = request_attribute_points
                 world.record("trade_offer_made", player_id, target_actor_id=target_id,
                              offer_attribute_points=offer_attribute_points, request_attribute_points=request_attribute_points,
-                             give_relic=give_relic, request_relic=request_relic,
                              estimated_value_received=value_received,
                              estimated_value_given=value_given)
                 if value_received < value_given:
@@ -1388,18 +1373,6 @@ class WorldHandlersMixin:
                             "result": {"choice": "trade", "target": target.name,
                                        "accepted": False, "completed": False,
                                        "reason": "对方认为报价不划算；没有资产转移"}}
-                # C6：任一收方持有【痴迷】遗物时遗物栏锁定，整笔交易不成立。
-                if ((player_relic is not None
-                        and self.state.relic_acquisition_locked(target_entity, incoming=player_relic))
-                        or (target_relic is not None
-                            and self.state.relic_acquisition_locked(self.state.player, incoming=target_relic))):
-                    world.record("trade_offer_rejected", target_id, proposer_actor_id=player_id,
-                                 reason="收方遗物栏被【痴迷】锁定")
-                    self.state.world_state = world.to_dict()
-                    return {"success": True, "action": "world_interact",
-                            "result": {"choice": "trade", "target": target.name,
-                                       "accepted": False, "completed": False,
-                                       "reason": "收方遗物栏被【痴迷】锁定；没有资产转移"}}
                 # 先计算交易后的净余额，再一次性提交。不能把交易过程中的临时中间值
                 # 记为历史峰值，否则对方先收到、再付出的同一笔属性点会凭空抬高峰值。
                 player_final_attribute_points = self.state.attribute_points - offer_attribute_points + request_attribute_points
@@ -1408,25 +1381,13 @@ class WorldHandlersMixin:
                 target_entity.attribute_points = target_final_attribute_points
                 self.state.attribute_points_peak = max(self.state.attribute_points_peak, player_final_attribute_points)
                 target_entity.attribute_points_peak = max(target_entity.attribute_points_peak, target_final_attribute_points)
-                if player_relic is not None:
-                    self.state.relics.remove(player_relic)
-                    target_entity.relics.append(player_relic)
-                if target_relic is not None:
-                    target_entity.relics.remove(target_relic)
-                    self.state.relics.append(target_relic)
-                    self.state.note_relic_gained(target_relic)
-                # C6：转移入【痴迷】遗物同样触发受让方排他（玩家侧经 note 归口已触发）。
-                if player_relic is not None and getattr(player_relic, "personality", "") == "痴迷":
-                    self.state.apply_obsession_exclusivity(target_entity, player_relic)
                 world.record("trade_offer_accepted", target_id, proposer_actor_id=player_id,
-                             offer_attribute_points=offer_attribute_points, request_attribute_points=request_attribute_points,
-                             give_relic=give_relic, request_relic=request_relic)
+                             offer_attribute_points=offer_attribute_points, request_attribute_points=request_attribute_points)
                 self.state.world_state = world.to_dict()
                 return {"success": True, "action": "world_interact",
                         "result": {"choice": "trade", "target": target.name,
                                    "accepted": True, "completed": True,
                                    "offer_attribute_points": offer_attribute_points, "request_attribute_points": request_attribute_points,
-                                   "gave_relic": give_relic, "received_relic": request_relic,
                                    "player_attribute_points": self.state.attribute_points,
                                    "counterparty_attribute_points": target_entity.attribute_points}}
 
