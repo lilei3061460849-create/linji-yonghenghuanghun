@@ -2015,7 +2015,11 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             # （缄默面具=5、帮派令=10 同相位按 priority 保持原序；负岳索之前）——顺序与迁移前一致。
             # 帮派令已迁移为声明层 Mechanism（engine/mechanisms/builtins.py）；
             # process_relics 只宣布时点，具体机制条件/效果都在声明层。
-            logs.extend(self._dispatch_phase(Phase.BATTLE_START, target=player))
+            # 谁持有谁战始生效（G2）：按场上每个参战者分发，条件层按其自身持有判定。
+            combatants = [player, *self.state.friends, *self.state.employees,
+                          *self.state.temp_friends, *self.state.enemies]
+            for entity in combatants:
+                logs.extend(self._dispatch_phase(Phase.BATTLE_START, target=entity))
             refs = self._combat_entity_refs()
             if "负岳索" in relics:
                 target = refs[choices["负岳索"]["target_ref"]]
@@ -2030,8 +2034,8 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             if "烙痕钉" in relics:
                 self.state.event_modifiers["brand_nail_target_ref"] = choices["烙痕钉"]["target_ref"]
                 logs.append("烙痕钉：已锁定目标")
-            for ally in self.state.friends + self.state.employees:
-                logs.extend(self._dispatch_phase(Phase.BATTLE_START_AFTER_CHOICES, target=ally))
+            for entity in combatants:
+                logs.extend(self._dispatch_phase(Phase.BATTLE_START_AFTER_CHOICES, target=entity))
         # 机制系统：BATTLE_END 相位分发。位置=战终遗物段顶部；
         # process_relics 只宣布时点，具体机制条件/效果都在声明层。
         if trigger == "battle_end":

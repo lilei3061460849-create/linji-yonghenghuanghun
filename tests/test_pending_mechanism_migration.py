@@ -163,8 +163,8 @@ def test_late_battle_start_armor_ownership_alive_and_log_order():
     state.employees = [employee]
     state.relics = [Relic("防弹插板", "")]  # 玩家持有不等于全体朋友持有。
     logs = combat.process_relics("battle_start", {"relic_choices": {}})
-    assert logs == ["防弹插板：F+15格挡", "防弹插板：W+15格挡"]
-    assert friend.shield == employee.shield == 15 and player.shield == 0
+    assert logs == ["防弹插板：P+15格挡", "防弹插板：F+15格挡", "防弹插板：W+15格挡"]
+    assert friend.shield == employee.shield == player.shield == 15
     friend.is_alive = False
     assert combat._dispatch_phase(Phase.BATTLE_START_AFTER_CHOICES, target=friend) == []
 
