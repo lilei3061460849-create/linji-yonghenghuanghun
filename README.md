@@ -37,7 +37,7 @@ https://raw.githubusercontent.com/lilei3061460849-create/linji-yonghenghuanghun/
 canonical_rules  = 规则正文.md          # 精确结算条文、通用道纹、通用事件
 playbook         = 推演规范.md          # 开局/战斗/战报的完整流程
 invariants       = 死者之书.md          # 5 条稳定逻辑；特殊事件的生成页
-runtime_truth    = engine/              # 最终实际结算
+runtime_truth    = engine/              # 最终实际结算（engine_v2/ 是实验小样，不承载规则事实）
 structured_rules = data/rules/*.toml    # 已迁移的结构化规则源
 validation       = tests/                # 文档、数据、引擎三方一致性
 ```
@@ -45,7 +45,7 @@ validation       = tests/                # 文档、数据、引擎三方一致�
 - **不要**从《死者之书》的压缩讲述反推数值、目标限制或时序；它刻意省略会变细则。
 - **不要**从遗言反推规则；遗言署真人姓名，可能有真假（其中〖生平〗由引擎按事实自动总结，属引擎事实）。
 - 规则冲突时按这个优先级处理：用户最新裁定 → 引擎实际结算 → 结构化事实源 → 《规则正文》 → 速览与叙事文本。
-- 改规则先定位其事实源；改完必须更新派生文档并跑对应测试。完整约束见 [AI 知识库](AI_EXPERIENCE.md)。
+- 改规则先定位其事实源；改完必须更新派生文档并跑对应测试。完整约束见 [AI 知识库](AI_EXPERIENCE.md)，经验与细则见 [AI 经验流水](AI_EXPERIENCE_LOG.md)。
 
 ## 文档导航
 

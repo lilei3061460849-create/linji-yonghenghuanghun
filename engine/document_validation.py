@@ -41,6 +41,7 @@ AI_DELIVERY_SECTIONS = (
     "(6) 测试",
     "(7) 进度与限制",
 )
+AI_CONTRACT_MAX_LINES = 100
 STALE_KNOWLEDGE_HEADING = re.compile(
     r"^#{2,6}\s+.*(?:过时|作废|已删除|已修复|已解决|补全进度|追记|"
     r"实测数据|测试通过|问题\s*/\s*方法\s*/\s*结果).*$",
@@ -160,6 +161,9 @@ def validate_ai_knowledge_base(path: str | Path) -> dict:
 
     if '《规则正文》「基础定义」' not in text:
         errors.append('缺少资源类型定义指向《规则正文》「基础定义」的事实源声明')
+
+    if len(text.splitlines()) > AI_CONTRACT_MAX_LINES:
+        errors.append(f"契约超过 {AI_CONTRACT_MAX_LINES} 行；经验写入 AI_EXPERIENCE_LOG.md")
 
     if errors:
         raise ValueError("AI知识库校验失败：\n" + "\n".join(errors))

@@ -20,6 +20,7 @@ import os
 import subprocess
 import sys
 import textwrap
+import re
 from pathlib import Path
 
 import pytest
@@ -246,3 +247,11 @@ def test_engine_dir_snapshot_is_importable_after_warmup(name):
         pytest.skip("非模块")
     module = "engine." + name[:-3]
     __import__(module)
+
+
+def test_production_never_imports_engine_v2():
+    """§七·零：engine_v2 不承载规则事实，生产入口不得导入它。"""
+    root = ENGINE.parent
+    files = [root / "main.py", *ENGINE.rglob("*.py"), *(root / "webapp").rglob("*.py")]
+    pattern = re.compile(r"^\s*(?:from|import)\s+engine_v2\b", re.M)
+    assert [str(p) for p in files if pattern.search(p.read_text(encoding="utf-8-sig"))] == []
