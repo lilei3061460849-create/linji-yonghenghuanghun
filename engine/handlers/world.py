@@ -708,7 +708,7 @@ class WorldHandlersMixin:
                 resolved.append({"signal_id": signal.get("signal_id"), "status": "failed",
                                  "reason": signal["failure"]})
                 continue
-            # 边界可能已收缩到信号发出地点；响应者在最近的可通行格抵达。
+            # 信号发出地点可能已不可通行；响应者在最近的可通行格抵达。
             requested = tuple(signal.get("position", (1, 1)))
             if not world.map.is_passable(requested):
                 candidates = [(x, y) for y in range(world.map.height)
@@ -1272,20 +1272,10 @@ class WorldHandlersMixin:
                 and (location.get("kind") not in {"relic", "consumable"}
                      or actor_id in (location.get("discovered_by") or []))
             ]
-            next_shrink_turn = None
-            if (world.shrink_interval > 0
-                    and world.shrink_count * 2 < min(world.map.width, world.map.height) - 1):
-                next_shrink_turn = (world.shrink_count + 1) * world.shrink_interval
             self.state.world_state = world.to_dict()
             return {"success": True, "action": "world_status", "result": {
                 "world_turn": world.clock.turn,
                 "map_size": {"width": world.map.width, "height": world.map.height},
-                "boundary": {
-                    "shape": "square",
-                    "shrink_interval": world.shrink_interval,
-                    "shrunk_rings": world.shrink_count,
-                    "next_shrink_turn": next_shrink_turn,
-                },
                 "final_crown": self._world_crown_status(world),
                 "self": {"actor_id": actor.actor_id, "name": actor.name,
                          "position": [actor.x, actor.y], "alive": actor.alive},

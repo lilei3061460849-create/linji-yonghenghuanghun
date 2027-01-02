@@ -60,32 +60,6 @@ def test_units_may_overlap_and_same_cell_triggers_encounter_but_walls_block():
         blocked.move_actor("p", (2, 1))
 
 
-def test_boundary_shrink_invalidates_npcs_stale_location_memories():
-    world = WorldState(clock=WorldClock(), map=_open_map())
-    world.shrink_interval = 1
-    world.add_actor(WorldActorState("npc", "流浪者", "轮回者", 2, 2,
-                                    faction="enemy", mode="autonomous",
-                                    memory=[{
-                                        "kind": "location_sighting",
-                                        "location_id": "edge-relic",
-                                        "location_kind": "relic",
-                                        "position": [0, 2],
-                                        "active": True,
-                                        "turn": 0,
-                                    }]))
-    world.map.add_location("edge-relic", {
-        "kind": "relic", "name": "边界遗物", "x": 0, "y": 2, "active": True,
-    })
-
-    world.clock.advance(1)
-    result = world._shrink_boundary_if_due()
-
-    assert result is not None
-    assert world.map.locations["edge-relic"]["active"] is False
-    assert world.actors["npc"].memory[0]["active"] is False
-    assert world.actors["npc"].memory[0]["inactive_reason"] == "removed_by_shrink"
-
-
 def test_vision_is_four_orthogonal_cells_and_private_per_actor():
     world = WorldState(clock=__import__("engine.world", fromlist=["WorldClock"]).WorldClock(),
                        map=_open_map())
@@ -691,32 +665,6 @@ def test_ai_state_projection_hides_unseen_entities_terrain_and_locations(tmp_pat
 
 
 
-def test_square_boundary_shrinks_outer_ring_every_ten_world_turns_and_roundtrips():
-    world = WorldState(clock=WorldClock(turn=9), map=_open_map())
-    world.add_actor(WorldActorState("p", "玩家", "player", 1, 1,
-                                    faction="player", mode="manual"))
-    world.map.add_location("edge-event", {
-        "kind": "event", "name": "边界事件", "x": 0, "y": 1, "active": True
-    })
-    world.add_actor(WorldActorState("edge", "边缘单位", "reincarnator", 0, 1,
-                                    faction="enemy", mode="manual"))
-
-    # 第10回合结算后，方形地图最外一圈变为不可通行区域。
-    result = world.wait("p", 1)
-    assert result == 10
-    assert world.shrink_count == 1
-    assert world.map.terrain_at((0, 1)) == "void"
-    assert world.map.terrain_at((1, 1)) == "floor"
-    assert not world.map.is_passable((0, 1))
-    assert world.map.locations["edge-event"]["active"] is False
-    assert any(event["type"] == "actor_caught_by_shrinking_boundary"
-               for event in world.event_log)
-    restored = WorldState.from_dict(world.to_dict())
-    assert restored.shrink_count == 1
-    assert restored.map.terrain_at((0, 1)) == "void"
-
-
-
 def test_world_resonance_drops_a_real_relic_without_granting_it_immediately(tmp_path):
     from engine.api import GameEngine
     from engine.models import Entity, Relic
@@ -1207,8 +1155,8 @@ def test_adjacent_hostile_waits_until_current_encounter_finishes():
     assert set(world.encounters[second[0]].participants) == {"p", "m2"}
 
 
-def test_world_status_exposes_boundary_and_crown_status_without_revealing_hidden_positions(tmp_path):
-    """世界情报要给出边界收缩与【最终的冠冕】状态，但绝不泄露隐藏单位坐标。
+def test_world_status_exposes_crown_status_without_revealing_hidden_positions(tmp_path):
+    """世界情报要给出【最终的冠冕】状态，但绝不泄露隐藏单位坐标。
 
     2026-10-31：世界层"最终会合死斗"已删除，原 final_duel 状态块换成了冠冕状态块；
     本用例守的仍是「公开可行动信息 / 不公开隐藏位置」这条边界。
@@ -1228,8 +1176,7 @@ def test_world_status_exposes_boundary_and_crown_status_without_revealing_hidden
     status = engine.execute_action("world_status", {})
     assert status["success"], status
     result = status["result"]
-    assert result["boundary"]["shape"] == "square"
-    assert result["boundary"]["next_shrink_turn"] == 10
+    assert "boundary" not in result
     crown = result["final_crown"]
     assert crown["spawned"] is False
     assert crown["required_world_turns"] == CROWN_HOLD_WORLD_TURNS
@@ -1822,24 +1769,6 @@ def test_ally_does_not_oscillate_between_two_cells_when_route_is_blocked(tmp_pat
     assert not (trail[0] == trail[2] == trail[4] and trail[1] == trail[3] == trail[5]), trail
 
 
-def test_actor_trapped_by_shrinking_boundary_is_moved_to_reachable_cell():
-    """圈层吞掉单位所在格且四邻全封死时，必须给它一条生路，不能永久卡在 void 里。"""
-    world = WorldState(clock=WorldClock(), map=_open_map(width=5, height=5))
-    world.add_actor(WorldActorState("p", "玩家", "player", 2, 2, faction="player", mode="manual"))
-    world.add_actor(WorldActorState("m", "游荡者", "enemy", 0, 0, faction="enemy",
-                                    mode="manual"))
-    world.shrink_interval = 1
-    world.clock.advance(1)
-    world._shrink_boundary_if_due()
-
-    actor = world.actors["m"]
-    assert world.map.is_passable(actor.position), actor.position
-    assert any(event["type"] == "actor_displaced_by_shrinking_boundary"
-               for event in world.event_log)
-    assert any(event["type"] == "actor_caught_by_shrinking_boundary"
-               for event in world.event_log)
-
-
 def test_world_trails_and_last_position_survive_serialization():
     world = WorldState(clock=WorldClock(), map=_open_map(width=7, height=7))
     world.add_actor(WorldActorState("p", "玩家", "player", 1, 1, faction="player", mode="manual"))
@@ -1985,9 +1914,9 @@ def test_replay_terminates_on_a_crown_ending_instead_of_hanging():
     # 2026-12-29（任务单一）：怪物面板由进地区快照点数公式决定（强度显著高于
     # 旧模板）；把开局面板抬到 15血点+10法点并改钉种子 16——AI 得打得动也活得下来，
     # 冠冕离场 / world_wait / 战报导出校验照旧。
-    # 过路商人取消库存后掷骰序列变化，改钉种子 19。
+    # 过路商人取消库存、地图收缩删除后掷骰序列变化，改钉种子 30。
     replay = run_playthrough(
-        seed=19, region="龙心谷", player_name="测试轮回者",
+        seed=30, region="龙心谷", player_name="测试轮回者",
         blood_points=15,  mana_points=10,
     )
 

@@ -32,7 +32,7 @@ from sim.produce_real_winners import (
     _resolve_monster_turn_with_spells,
 )
 
-SEED = 1
+SEED = 2
 # 固定种子 1，25 点配置。现行阴阳按 X² 结算，旧 13/6/6 在普通遭遇中死亡。
 # 11/8 覆盖实际地图战斗和冠冕离场；不要求玩家取胜，也不跳过失败校验。
 # 2026-12-27 重钉说明：31ec31d3（Q23 遗物池 26→27 件）改变确定性抽选序列后，
@@ -46,6 +46,7 @@ SEED = 1
 # 安全线兜底判 incomplete。收缩带吞格与冠冕重排属引擎机制缺口（任务单二清单），
 # 本轮只按 2026-12-27 先例重钉场景种子：校验器断言不变，种子 1 在当前规则下
 # turn 33 由玩家合法持冠离场、含 1 场真实地图战斗。
+# 2027-01-02（要求.txt）：过路商人库存与地图收缩删除后掷骰序列改变，改钉种子 2。
 CANONICAL_BUILD = {"blood_points": 11,  "mana_points": 8}
 MAX_WORLD_TURNS = 120  # Safety ceiling only; hitting it is an incomplete run, never a win.
 OUT = ROOT / "data" / "open_world_replay"

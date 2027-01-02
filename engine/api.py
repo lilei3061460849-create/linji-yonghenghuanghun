@@ -1221,7 +1221,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                                    "required_turns": 1, "reward_applied": False,
                                    "reason": "crown_exited"},
                         "instruction": "【最终的冠冕】已被带出地区，耗时行动未获得奖励"}
-            # 等待期间边界可能收缩；投放范围必须按结算后的真实地图重新计算。
+            # 投放范围按等待结算后的真实位置计算。
             player_actor = world.actors[player_id]
             distances = {player_actor.position: 0}
             queue = deque([player_actor.position])
@@ -1246,7 +1246,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 return {"success": True, "action": "world_action_interrupted",
                         "result": {"sub_action": action, "elapsed_turns": elapsed,
                                    "required_turns": 1, "reward_applied": False,
-                                   "completion_error": "边界收缩后没有合法遗物投放格"}}
+                                   "completion_error": "周围没有合法遗物投放格"}}
             relic_names = [relic.name for relic in self.state.relics_pool]
             relic_roll = self.dice.auto_roll("world_resonance_relic", relic_names,
                                              context="开放世界共鸣：选择投放遗物")

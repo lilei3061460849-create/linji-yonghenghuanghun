@@ -362,8 +362,6 @@ class WorldState:
     next_event_id: int = 1
     next_encounter_id: int = 1
     # 每10个世界回合移除方形地图最外一圈；计数随存档保存。
-    shrink_interval: int = 10
-    shrink_count: int = 0
     # 【最终的冠冕】世界事件状态（替代已删除的第8场强制死斗）。
     crown_spawn_turn: int = 0        # 预定刷新回合；0＝尚未排定
     crown_spawned: bool = False
@@ -496,84 +494,6 @@ class WorldState:
                         and memory.get("location_id") == location_id):
                     memory["active"] = False
                     memory["inactive_reason"] = reason
-                    if reason == "removed_by_shrink":
-                        memory["removed_by_shrink"] = True
-
-    def _shrink_boundary_if_due(self) -> dict[str, Any] | None:
-        """世界回合到达固定边界时，移除当前方形地图最外一圈。"""
-        if self.shrink_interval < 1 or self.clock.turn <= 0:
-            return None
-        if self.clock.turn % self.shrink_interval != 0:
-            return None
-        ring = self.shrink_count
-        if ring * 2 >= min(self.map.width, self.map.height) - 1:
-            return None
-        removed: list[Coord] = []
-        for y in range(self.map.height):
-            for x in range(self.map.width):
-                if x == ring or y == ring or x == self.map.width - 1 - ring or y == self.map.height - 1 - ring:
-                    pos = (x, y)
-                    key = self.map.key(pos)
-                    if self.map.terrain.get(key) != "void":
-                        self.map.terrain[key] = "void"
-                        removed.append(pos)
-        removed_location_ids: set[str] = set()
-        for location_id, location in self.map.locations.items():
-            pos = (int(location.get("x", -1)), int(location.get("y", -1)))
-            if pos in removed and location.get("active", True):
-                location["active"] = False
-                location["removed_by_shrink"] = True
-                removed_location_ids.add(location_id)
-                self.record("location_removed_by_shrink", None,
-                            location_id=location_id, position=list(pos))
-        # NPC只根据自己的记忆决策。若地点被边界吞没，必须同步其旧目击记录，
-        # 否则它会把已失效的资源/遗物当作目标，持续向地图外缘移动。
-        for location_id in removed_location_ids:
-            self.deactivate_location_sightings(location_id, reason="removed_by_shrink")
-        caught = [actor for actor in self.actors.values()
-                  if actor.alive and actor.position in set(removed)]
-        self.shrink_count += 1
-        self.map.version += 1
-        self.record("world_ring_shrunk", None, ring=ring,
-                    removed_cells=len(removed), caught_actor_ids=[a.actor_id for a in caught])
-        # 单位不会凭空瞬移或直接死亡；被圈层追上时记录危险状态，仍可向内撤离。
-        for actor in caught:
-            self.record("actor_caught_by_shrinking_boundary", actor.actor_id,
-                        ring=ring, position=list(actor.position))
-            # 2026-10-24：若该格四邻全是墙/已被圈层吞掉，它已经无处可撤——
-            # 此时必须给一条生路，否则单位会被永久封死在 void 里，
-            # 跟随的同伴也就永远跟不上玩家（实跑发现）。
-            if any(self.map.is_passable(neighbor, actor) for neighbor in (
-                    (actor.x + 1, actor.y), (actor.x - 1, actor.y),
-                    (actor.x, actor.y + 1), (actor.x, actor.y - 1))):
-                continue
-            destination = self._nearest_passable_cell(actor.position, actor)
-            if destination is None or destination == actor.position:
-                continue
-            origin = actor.position
-            actor.x, actor.y = destination
-            self.record("actor_displaced_by_shrinking_boundary", actor.actor_id,
-                        origin=list(origin), destination=list(destination),
-                        reason="no_passable_exit")
-        next_ring = self.shrink_count
-        next_turn = (next_ring * self.shrink_interval
-                     if next_ring * 2 < min(self.map.width, self.map.height) - 1
-                     else None)
-        return {"ring": ring, "removed_cells": len(removed),
-                "caught_actor_ids": [actor.actor_id for actor in caught],
-                "next_shrink_turn": next_turn}
-
-    def _nearest_passable_cell(self, origin: Coord, actor: "WorldActorState | None" = None) -> Coord | None:
-        """从 origin 向外找最近的可通行格（同距离时取 y、x 较小的）。"""
-        width, height = self.map.width, self.map.height
-        candidates = [
-            (x, y) for y in range(height) for x in range(width)
-            if self.map.is_passable((x, y), actor)
-        ]
-        if not candidates:
-            return None
-        return min(candidates, key=lambda pos: (
-            abs(pos[0] - origin[0]) + abs(pos[1] - origin[1]), pos[1], pos[0]))
 
     def move_actor(self, actor_id: str, destination: Coord) -> dict[str, Any]:
         actor = self._living_actor(actor_id)
@@ -601,7 +521,6 @@ class WorldState:
                    and other.position == destination for other in self.actors.values()):
                 self._dispel_illusions_at(destination, by_actor_id=actor_id, reason="illusion_touched_character")
         self.clock.advance(1)
-        shrink = self._shrink_boundary_if_due()
         self.record("actor_moved", actor_id, origin=list(origin), destination=list(destination))
         self._append_trail(actor_id, destination)
         self.visible_cells(actor_id)
@@ -616,8 +535,6 @@ class WorldState:
         result = {"actor_id": actor_id, "from": list(origin), "to": list(destination),
                   "world_turn": self.clock.turn, "new_encounters": encounters,
                   "new_interactions": interactions}
-        if shrink is not None:
-            result["boundary_shrunk"] = shrink
         return result
 
     def _append_trail(self, actor_id: str, position: Coord) -> None:
@@ -1088,9 +1005,6 @@ class WorldState:
             raise ValueError("当前处于遭遇中，不能直接等待世界时间")
         for _ in range(turns):
             self.clock.advance(1)
-            shrink = self._shrink_boundary_if_due()
-            if shrink is not None:
-                self.record("boundary_shrink_during_wait", actor_id, **shrink)
             self.record("world_waited", actor_id, turns=1)
             self._run_autonomous_units()
             if any(encounter.active and actor_id in encounter.participants
@@ -1179,8 +1093,6 @@ class WorldState:
             "event_log": list(self.event_log),
             "next_event_id": self.next_event_id,
             "next_encounter_id": self.next_encounter_id,
-            "shrink_interval": self.shrink_interval,
-            "shrink_count": self.shrink_count,
             "crown_spawn_turn": self.crown_spawn_turn,
             "crown_spawned": self.crown_spawned,
             "crown_location_id": self.crown_location_id,
@@ -1209,8 +1121,6 @@ class WorldState:
             event_log=list(data.get("event_log", [])),
             next_event_id=int(data.get("next_event_id", 1)),
             next_encounter_id=int(data.get("next_encounter_id", 1)),
-            shrink_interval=max(1, int(data.get("shrink_interval", 10))),
-            shrink_count=max(0, int(data.get("shrink_count", 0))),
             crown_spawn_turn=int(data.get("crown_spawn_turn", 0) or 0),
             crown_spawned=bool(data.get("crown_spawned", False)),
             crown_location_id=str(data.get("crown_location_id", "") or ""),
