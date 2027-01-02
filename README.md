@@ -88,7 +88,7 @@ python3 webapp/server.py      # 默认 http://127.0.0.1:8000/（只监听本机�
 > 存档是 pickle 格式，只读本机自己生成的存档，不要接受外部上传。
 
 角色演武场（`/lab`）：角色卡可保存 / 修改 / 删除（名字、属性、资源、道纹、遗物），再选 A 方与 B 方开战——B 方既可以填另一张角色卡，也可以填副本怪物；
-角色卡保存时会自动提交并推送到仓库当前分支的 `data/player_characters.json`
+角色卡保存只写本机 `data/character_archive.json`；页面上点「同步到 GitHub」才提交并推送到当前分支
 （仓库是公开的，角色卡内容会公开可见），
 结算仍走 `GameEngine.execute_action`，不另开战斗入口。
 

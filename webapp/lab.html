@@ -173,8 +173,8 @@
       <div class="btnbar" style="margin-top:8px">
         <button id="syncNow">同步到 GitHub</button>
       </div>
-      <div class="hintline">保存后会自动提交并推送到仓库<b>当前分支</b>的 data/character_archive.json（统一档案：角色卡＋封存母板）；
-        换设备时从 GitHub 上取回即可。仓库是公开的，角色卡内容会公开可见，请勿写入真实姓名等隐私。</div>
+      <div class="hintline">保存只写本机 data/character_archive.json（统一档案：角色卡＋封存母板）。
+        点「同步到 GitHub」才会提交并推送到仓库<b>当前分支</b>；仓库是公开的，请勿写入真实姓名等隐私。</div>
     </div>
 
     <div class="card" id="editor" hidden>
@@ -445,7 +445,7 @@ function renderSync(){
 
 function applySync(sync){
   if (!sync) return;
-  SYNC = {...(SYNC || {}), ...sync, last: sync};
+  SYNC = {...(SYNC || {}), ...sync, last: sync.last || sync};
   renderSync();
 }
 
@@ -794,7 +794,7 @@ async function saveChar(){
     $("deleteChar").hidden = false;
     renderChars();
     renderDuel();
-    toast(syncMessage(data.sync, `已保存：${data.character.name}`));
+    toast(`已保存：${data.character.name}`);
   } catch (err){
     toast("保存请求失败：" + err.message);
   } finally {
@@ -1050,7 +1050,7 @@ async function removeChar(sheet){
     if (editing && editing.id === sheet.id){ editing = null; $("editor").hidden = true; }
     renderChars();
     renderDuel();
-    toast(syncMessage(data.sync, "已删除"));
+    toast("已删除");
   } catch (err){
     toast("删除请求失败：" + err.message);
   }

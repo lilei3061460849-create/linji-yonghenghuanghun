@@ -1,4 +1,4 @@
-"""把角色卡同步进 GitHub：仓库分支上的一个 JSON 文件。
+"""把角色卡同步进 GitHub：仓库分支上的一个 JSON 文件（仅手动触发，保存不自动提交推送）。
 
 为什么这么做：浏览器里的预览沙箱是临时的，换手机/换会话就没了；而
 ``data/character_archive.json``（统一档案：含手动角色卡与封存母板）提交进仓库后，数据就跟着 GitHub 走。
@@ -9,7 +9,7 @@
   不会把工作区里其它未完成的改动一起带上；
 * 推到**当前分支**（本会话分支），不切分支、不推到 main；
 * 任何一步失败都返回 ``ok=False`` 和可读原因，本机文件仍然保留——
-  「保存成功但同步失败」是一种正常状态，不是数据丢失；
+  「已保存但同步失败」是一种正常状态，不是数据丢失；
 * 仓库是公开的，所以角色卡内容会公开可见；不要在里面写真实姓名等隐私。
 """
 from __future__ import annotations
@@ -34,7 +34,7 @@ def _git(*args: str) -> subprocess.CompletedProcess:
 
 
 def _identity_args() -> list[str]:
-    """仓库没配提交身份时给一个固定署名，避免自动存档因为缺身份而失败。"""
+    """仓库没配提交身份时给一个固定署名，避免同步因为缺身份而失败。"""
     try:
         email = _git("config", "user.email").stdout.strip()
     except (OSError, subprocess.SubprocessError):
