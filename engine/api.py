@@ -4508,7 +4508,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         endless_mode = bool(self.state.endless_mode)
         endless_cycle = int(self.state.endless_cycle)
         soul = dict(self.state.soul)
+        books = [dict(item) for item in self.state.pending_death_pages if item["kind"] == "book"]
         self.state = GameState(death_book_wisdom=wisdom)
+        self.state.pending_death_pages = books
         self.state.soul = soul
         self.state.unlocked_tier = unlocked_tier
         self.state.endless_mode = endless_mode
@@ -4521,8 +4523,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
     def _reset_after_death(self):
         """命零审核结束后结束本轮回，从文件装回已落盘遗言并保留永久强化。"""
-        from .death_pages import carry_soul
+        from .death_pages import carry_soul, drop_player_book
         self.state.soul = carry_soul(self.state, self.state.player)
+        if not self.state.soul:
+            drop_player_book(self.state)
         self._replace_state_preserving_death_book_progress()
 
     def _infer_death_cause(self, action_type: str = "") -> str:
