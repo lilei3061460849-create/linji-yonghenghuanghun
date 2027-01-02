@@ -62,8 +62,6 @@ def test_suspicion_awakening_to_obsession_discards_others_keeps_paranoid_and_cor
     assert awakening.personality == "痴迷"
     assert _names(st) == ["残韵核心", "待定型遗物", "偏执遗物"]
     assert logs and logs[0]["discarded_relics"] == ["普通遗物"]
-    # 无世界上下文：flush 只清空待落地队列、不报错，丢弃已移出持有栏
-    assert st.flush_pending_obsession_discards() == 0
     assert ordinary not in st.relics
 
 
@@ -134,31 +132,6 @@ def _give(engine, name, personality=""):
     engine.state.relics.append(relic)
     engine.state.note_relic_gained(relic, initial=True, holder=engine.state.player)
     return relic
-
-
-def test_obsession_pickup_replay_discards_meanwhile_gained_and_lands_it(tmp_path):
-    """回归重放：痴迷遗物被重新拾取时，失去持有期间新得的遗物被丢弃并落地。"""
-    engine = _world_engine(tmp_path)
-    _give(engine, "痴迷遗物", personality="痴迷")
-
-    # 丢弃痴迷遗物（解除锁定）后获得另一件遗物
-    result = engine.execute_action("discard_relic", {"name": "痴迷遗物"})
-    assert result["success"], result
-    assert engine.state.relic_acquisition_locked(engine.state.player) is False
-    _give(engine, "中途遗物")
-
-    # 世界推进：站在原地重新拾取痴迷遗物 → 重放丢弃＋锁
-    assert engine.execute_action("world_wait", {"turns": 1})["success"]
-    held = engine.state.relics
-    assert any(r.name == "痴迷遗物" and r.personality == "痴迷" for r in held)
-    assert all(r.name != "中途遗物" for r in held), "回归重放应丢弃期间新得遗物"
-    assert engine.state.relic_acquisition_locked(engine.state.player) is True
-
-    # 被丢弃的中途遗物已落地为世界遗物地点（可再拾取）
-    locations = engine.state.world_state["map"]["locations"]
-    landed = [loc for loc in locations.values()
-              if loc.get("kind") == "relic" and loc.get("relic_name") == "中途遗物"]
-    assert landed and landed[0].get("active") is True
 
 
 def test_choose_discovered_blocked_while_locked_and_allowed_after_loss(tmp_path):

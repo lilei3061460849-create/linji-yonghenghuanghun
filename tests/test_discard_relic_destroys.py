@@ -1,4 +1,4 @@
-"""M2：通用丢弃遗物——不占出手、落地可拾取、偏执落地仍只认原主。
+"""通用丢弃遗物——不占出手、丢弃即销毁、偏执不可丢弃。
 
 丢弃痴迷遗物＝解除排他：排他（锁定遗物栏）由持有栏中的痴迷遗物派生，
 丢弃即移除该遗物，派生排他随之解除（本测断言丢弃后不再持有痴迷遗物）。
@@ -25,26 +25,17 @@ def _give_relic(engine, name="测试遗物", personality="", **kw):
     return relic
 
 
-def test_discard_lands_relic_and_player_can_pick_it_back(tmp_path):
+def test_discard_destroys_relic_and_nothing_lands(tmp_path):
     engine = _world_engine(tmp_path)
-    player = engine.state.player
     _give_relic(engine)
-    status = engine.execute_action("world_status")
-    self_pos = status["result"]["self"]["position"]
+    before = dict(engine.state.world_state["map"]["locations"])
 
     result = engine.execute_action("discard_relic", {"name": "测试遗物"})
     assert result["success"], result
     assert all(r.name != "测试遗物" for r in engine.state.relics), "丢弃后应移出持有栏"
-    assert result["result"]["landed_position"] == self_pos, "应落在持有者所在格"
-
-    locations = engine.state.world_state["map"]["locations"]
-    landed = [loc for loc in locations.values()
-              if loc.get("kind") == "relic" and loc.get("relic_name") == "测试遗物"]
-    assert len(landed) == 1 and landed[0]["active"] is True
-
-    # 世界推进后站在原地即可重新拾取（拾取在时间推进时结算）
+    assert engine.state.world_state["map"]["locations"] == before, "丢弃即销毁，不生成世界地点"
     assert engine.execute_action("world_wait", {"turns": 1})["success"]
-    assert any(r.name == "测试遗物" for r in engine.state.relics), "落地遗物应可被重新拾取"
+    assert all(r.name != "测试遗物" for r in engine.state.relics)
 
 
 def test_paranoia_relic_cannot_be_discarded_even_by_its_bound_owner(tmp_path):
@@ -87,7 +78,6 @@ def test_discard_without_world_just_removes_relic(tmp_path):
     _give_relic(engine)
     result = engine.execute_action("discard_relic", {"name": "测试遗物"})
     assert result["success"], result
-    assert "landed_position" not in result["result"]
     assert all(r.name != "测试遗物" for r in engine.state.relics)
 
 
@@ -98,6 +88,3 @@ def test_discard_obsession_relic_releases_holding(tmp_path):
     assert result["success"], result
     assert all(getattr(r, "personality", "") != "痴迷" for r in engine.state.relics), \
         "丢弃痴迷遗物后持有栏不再有痴迷遗物，派生排他随之解除"
-    locations = engine.state.world_state["map"]["locations"]
-    landed = [loc for loc in locations.values() if loc.get("relic_name") == "痴迷遗物"]
-    assert landed and landed[0].get("relic_personality") == "痴迷"

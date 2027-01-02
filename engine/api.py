@@ -960,13 +960,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 if page_error:
                     result = {"success": False, "error": page_error}
 
-            if result.get("success", False):
-                # C6：痴迷排他丢弃的遗物在此收口落地为世界遗物地点
-                # （世界行动已把 world_state 落盘，此步按最新字典解析不被覆盖）。
-                self.state.flush_pending_obsession_discards()
             if not result.get("success", False) and transaction:
                 snapshot.restore(self)
-                self.state._pending_obsession_discards = []
                 # 两阶段提交失败：状态已整体回滚，pending保持有效——
                 # 失败提交不得把战斗锁死。
                 if action_type == "resolve_monster_phase" and self.state.pending_monster_phase:

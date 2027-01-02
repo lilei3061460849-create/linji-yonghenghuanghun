@@ -158,7 +158,7 @@ class ItemHandlersMixin:
 
     @ACTION_REGISTRY.action("discard_relic", group="items")
     def _action_discard_relic(self, params: dict) -> dict:
-        """丢弃自己持有的一件遗物（B3）：移出持有栏即不再占死者之页页数。
+        """丢弃自己持有的一件遗物（B3）：物品消失。
 
         不消耗出手（栏位管理）；只能由持有者本人丢弃自己栏中的遗物。
         【偏执】遗物无法丢弃，连绑定主人本人也丢不掉（2026-12-27 用户裁定）；
@@ -192,30 +192,11 @@ class ItemHandlersMixin:
             return {"success": False,
                     "error": f"【偏执】遗物「{item_name}」{PARANOIA_EFFECT_TEXT}，不能丢弃它"}
         self.state.discard_held_relic(item_user, item)
-        # M2：丢弃的遗物落地为世界遗物地点，可被拾取（无世界时仅移出持有栏）。
-        landed_pos = self._land_discarded_relic(item_user, item)
         result = {"name": item_name, "holder": holder.name,
-                  "note": "已移出持有栏，不再占用死者之页页数"}
-        if landed_pos is not None:
-            result["landed_position"] = list(landed_pos)
-            result["note"] += "；遗物已落地于世界地图，可被拾取"
+                  "note": "遗物已销毁"}
         return {"success": True,
                 "action": f"丢弃遗物【{item_name}】",
                 "result": result}
-
-    def _land_discarded_relic(self, owner, item):
-        """把丢弃（discard_relic 行动）的遗物写为世界地图上的真实遗物地点。
-
-        落点为持有者的世界角色所在格；该格已有特殊地点时向外搜索最近的
-        可通行空格（add_location 保证一格一个特殊地点）。无世界/无角色
-        位置时返回 None（遗物仅移出持有栏）。携带性格/偏执绑定/耐久，
-        拾取时由 _resolve_world_relic_pickups 恢复——偏执遗物落地后
-        仍只认原主（can_operate_relic 门禁不变）。
-        """
-        # 落地实现统一在 models.land_discarded_relic_to_world（C6 排他丢弃共用）。
-        from ..models import land_discarded_relic_to_world
-        return land_discarded_relic_to_world(
-            self.state, getattr(owner, "runtime_id", "") or "", item)
 
     def _custom_relic_expected_selections(self, custom, item, params, item_user) -> int:
         """自定义遗物的预期选中数（见 custom_resources.expected_selection_count）。
