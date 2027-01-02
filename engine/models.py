@@ -1671,10 +1671,11 @@ class Entity:
 
     # 血族血脉（初拥之夜遗物）：本回合是否已造成过伤害（[回终]判定：造成过则回复等量，否则支付生命20）
     damage_dealt_this_round: int = 0
-    # 特殊事件【凡庸】：连续五回合未由自身行动及其触发链造成战场净变化时触发。
+    # 特殊事件【凡庸】：连续五回合未使战场局面变化时触发；自身当前生命任何升降都算变化。
     # 多个角色同时达阈值时，非轮回者优先结算。
-    no_net_change_rounds: int = 0  # 连续未由自身造成战场净变化的回合数
-    net_change_this_round: bool = False  # 本回合自身行动或触发链有净变化
+    no_net_change_rounds: int = 0  # 连续未使战场局面变化的回合数
+    net_change_this_round: bool = False  # 本回合自身行动或触发链有变化
+    hp_changed_this_round: bool = False  # 本回合自身当前生命实际升降过（含被打）
     no_action_rounds: int = 0   # 旧存档字段，不再作为凡庸条件
     no_damage_rounds: int = 0   # 旧存档兼容字段
     # 本场战斗内累计获得的[回复]量。规则正文：[战终]清除局内增益(包括回复)，
@@ -1857,6 +1858,12 @@ class Entity:
                 object.__setattr__(self, "attribute_points_peak", int(value))
         if name == "current_hp" and old is not None and value < old:
             self._fire_hp_loss(old, value)
+        # 凡庸计数（R1）：当前生命任何实际升降都打破计数——含被打、含同回合加10减10。
+        # 这是统一拦截点：无论伤害、直接失血、回复、代价失血还是面板同步，只要当前生命
+        # 实际变了，就重置该角色的凡庸计数，避免「只挨打不行动」的角色被误判炸裂。
+        if name == "current_hp" and old is not None and value != old:
+            object.__setattr__(self, "hp_changed_this_round", True)
+            object.__setattr__(self, "no_net_change_rounds", 0)
         if (name in ("blood_limit", "mana_limit") and isinstance(old, int) and old != value
                 and not self.__dict__.get("_limit_sync_suppressed", False)
                 and not self.__dict__.get("_threshold_write_deferred", False)):
@@ -2227,7 +2234,7 @@ class Entity:
     EMPLOYEE_PROMOTION_BATTLES = 3
     CANCER_THRESHOLD_RATIO = lethal_events.threshold_ratio("aibian")  # 【癌变】：单次实际生命增加量 ≥ ⌈血限×该比例⌉ 即命零
     CANCER_HEAL_MULTIPLIER = CANCER_THRESHOLD_RATIO  # 兼容别名（内部旧引用）
-    MEDIOCRITY_ROUNDS = lethal_events.threshold("fanyong")  # 【凡庸】：连续 N 回合未造成战场净变化即命零
+    MEDIOCRITY_ROUNDS = lethal_events.threshold("fanyong")  # 【凡庸】：连续 N 回合未使战场局面变化即命零
 
     def can_trigger_mutation_lost(self) -> bool:
         """是否受【迷失】阈值约束（豁免来自结构化事实源，按**种族**判）。"""
@@ -2739,6 +2746,7 @@ class Entity:
             "no_damage_rounds": self.no_damage_rounds,
             "no_net_change_rounds": self.no_net_change_rounds,
             "net_change_this_round": self.net_change_this_round,
+            "hp_changed_this_round": self.hp_changed_this_round,
             # 致死类特殊事件的进度：AI 必须能在面板上直接读到
             # 「迷失（10/50）」这种进度，禁止只给结果不给进度。
             "lethal_counters": {k: list(v) for k, v in self.lethal_counters().items()},

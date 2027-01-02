@@ -27,7 +27,9 @@ from .gamedata import REGION_EXCLUSIVE_DAOWEN as REGION_EXCLUSIVE_DAOWEN_DATA
 from .selection import SelectionSequence
 from .settlement_choices import SettlementChoice, SettlementChooser
 
-# 【凡庸】连续无净变化的回合阈值：自身行动与触发链连续 N 回合未使战场净状态变化 → 炸裂。这是**规则层**的反乌龟机制，必须优先于 sim 层的死锁
+# 【凡庸】连续无变化的回合阈值：自身行动与触发链连续 N 回合未使战场局面变化 → 炸裂。
+# 当前生命任何实际升降（含被打、含同回合加10减10）都打破计数，见 Entity.__setattr__。
+# 这是**规则层**的反乌龟机制，必须优先于 sim 层的死锁
 # 防护（后者只是防卡死的程序兜底，不得抢在规则之前结束战斗，更不得擅定胜负）。
 # sim/duel_pvp.py 直接导入本常量推导兜底阈值，避免两处硬编码各自漂移。
 # 阈值唯一事实源在 Entity（engine/models.py::Entity.MEDIOCRITY_ROUNDS）。
@@ -1379,6 +1381,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             owns_relic = self._relic_active(e, MONSTER_MANA_RELIC)
             relic_unsealed = True
             e.net_change_this_round = False
+            e.hp_changed_this_round = False
             if e.mana_limit > 0 and owns_relic and relic_unsealed:
                 amount = e.mana_limit
                 mana_before = e.current_mana
@@ -1532,7 +1535,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             "actions_carried_this_round", "actions_carried_next_round",
             "heavy_shackles_action_penalty",
             "blood_oath_used_this_round", "mana_inflicted_this_round",
-            "damage_dealt_this_round", "net_change_this_round",
+            "damage_dealt_this_round", "net_change_this_round", "hp_changed_this_round",
         )
         saved_fields = {}
         for field_name in cycle_fields:
@@ -1567,6 +1570,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 target.heavy_shackles_action_penalty = 0
                 target.damage_dealt_this_round = 0
                 target.net_change_this_round = False
+                target.hp_changed_this_round = False
                 target.blood_oath_used_this_round = False
                 target.mana_inflicted_this_round = 0
 
@@ -2065,13 +2069,14 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         return self.state.battle_over()
 
     def _tick_mediocrity_counters(self, entity: Entity) -> Optional[str]:
-        """本角色本回合的行动及其触发链未使战场发生净变化则累加。"""
-        if entity.net_change_this_round:
+        """本角色本回合未使战场局面变化则累加；当前生命任何实际升降也打破计数。"""
+        hp_changed, entity.hp_changed_this_round = entity.hp_changed_this_round, False
+        if entity.net_change_this_round or hp_changed:
             entity.no_net_change_rounds = 0
         else:
             entity.no_net_change_rounds += 1
         if entity.no_net_change_rounds >= MEDIOCRITY_ROUNDS:
-            return "连续五回合未能使战场净状态变化"
+            return "连续五回合未能使战场局面变化"
         return None
 
     def _apply_mediocrity(self, entity: Entity, why: str) -> list[dict]:

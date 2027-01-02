@@ -3677,6 +3677,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "no_action_rounds": e.no_action_rounds, "no_damage_rounds": e.no_damage_rounds,
             "no_net_change_rounds": e.no_net_change_rounds,
             "net_change_this_round": e.net_change_this_round,
+            "hp_changed_this_round": e.hp_changed_this_round,
             "lethal_counters": {k: list(v) for k, v in e.lethal_counters().items()},
             "lethal_progress": e.lethal_progress(),
             "dao_wen": {k: v.x_value for k, v in e.dao_wen.items()},
@@ -3735,6 +3736,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             for item in d.get("forgotten_cost_daowen", [])]
         e.no_net_change_rounds = int(d.get("no_net_change_rounds", 0) or 0)
         e.net_change_this_round = bool(d.get("net_change_this_round", False))
+        e.hp_changed_this_round = bool(d.get("hp_changed_this_round", False))
         e.mutation_count = d.get("mutation_count", 0)   # ④修复：旧档无此键回退0
         from .daowen import normalize_daowen_name as _norm_dw
         for name, x in d.get("dao_wen", {}).items():

@@ -120,7 +120,7 @@ def test_normal_round_skip_is_target_local_and_last_block_still_skips():
     assert engine.combat.prepare_monster_phase()["actors"][0]["actor_ref"] == "enemy:0"
     engine.combat.round_end()
     assert not monster.has_status("测试减益")
-    assert monster.no_net_change_rounds == 1
+    assert monster.no_net_change_rounds == 0  # 延后伤害使当前生命下降，打破凡庸计数
 
 
 def test_sealed_away_round_neither_consumes_nor_restores_old_block_marker():

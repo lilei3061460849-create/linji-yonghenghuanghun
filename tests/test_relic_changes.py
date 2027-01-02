@@ -83,8 +83,8 @@ def test_relic_wording_uses_requested_concise_descriptions():
     assert "任意角色每次受伤时，其[血限]-1。" in index
     assert "本回合你每失去1点生命，造成的伤害+1。" in index
     assert "战斗被动" not in index
-    # 缓厄沙漏的奇数延期按现行裁定向上取整，不再把必要结算术语当旧文案禁词。
-    assert "延期的一半向上取整" in index
+    # 缓厄沙漏延期口径由总则「取整」覆盖，条目不再复述「向上取整」。
+    assert "延期的一半向上取整" not in index
     assert "持有者" not in index
     assert "战斗被动" not in api
     assert '("噬伤血囊", "任意角色受到伤害时，你回复该次实际伤害的20%")' in api

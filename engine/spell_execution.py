@@ -140,7 +140,7 @@ _BATTLE_COUNTER_FIELDS: tuple[str, ...] = (
     "fake_attribute_points",
     "no_action_rounds",      # 旧档兼容
     "no_damage_rounds",      # 旧档兼容
-    "no_net_change_rounds",  # 凡庸：连续未造成净变化回合
+    "no_net_change_rounds",  # 凡庸：连续未使局面变化回合
 )
 
 

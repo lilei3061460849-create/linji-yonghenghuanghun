@@ -100,7 +100,7 @@ def test_mediocrity_immunity_blocks_mediocrity():
     _, combat, _, monster = _arena()
     monster.mutation_immunities = ["凡庸"]
     monster.no_action_rounds = monster.no_damage_rounds = monster.no_net_change_rounds = 5
-    result = combat._apply_mediocrity(monster, "连续五回合未能使战场净状态变化")
+    result = combat._apply_mediocrity(monster, "连续五回合未能使战场局面变化")
     assert result and result[0]["immune"] is True
     assert monster.is_alive and monster.no_net_change_rounds == 0
 

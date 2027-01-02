@@ -30,13 +30,13 @@ def test_normal_auto_trigger_list_matches_rules_text():
     # 验证特殊事件节的标题与五章一致（不校验数量，仅校验关键词存在）
     # 2026-10-25：特殊事件正文只留在《死者之书》，规则正文只留指针
     book = pathlib.Path("死者之书.md").read_text(encoding="utf-8")
-    assert "凡庸：任一角色连续五回合未能使战场净状态变化时触发" in book
+    assert "凡庸：任一角色连续五回合未能使战场局面变化时触发" in book
     assert "同拍触发者按当前生命从低到高依次结算，先结算者使战斗胜负已定则剩余者不再触发" in book
     assert "初始道纹：出生自带【阴阳】（无开局道纹发现）" in playbook
     assert "初始道纹发现：" not in playbook
     assert "遗物发现：候选〔甲、乙、丙〕→选择【所选】" in playbook
     assert "禁止只写选择结果" in playbook
-    assert "癌变（任一角色单次实际生命增加量≥⌈[血限]×80%⌉时触发" in book
+    assert "癌变（任一角色单次实际生命增加量≥血限×80%时触发" in book
     assert "只在战斗内判定" in book
     assert "迷失（非怪物角色【异变】达到" in book
     # 2026-12-28 定版：怪物异变叠满改为随机免疫特殊事件，不再是崩溃直接死亡
