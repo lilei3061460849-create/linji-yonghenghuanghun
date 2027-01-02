@@ -5,8 +5,8 @@
 根因是校验器自相矛盾——
 `validate_complete_playthrough` 先断言 `game_complete is True`，再允许
 `stop_reason == "crown lost"`；而 `game_complete` 只在**玩家自己**把
-【最终的冠冕】带出副本时为真。于是"冠冕被别人带走、玩家困死"这一
-**合法的世界终局**（用户 2026-10-31 裁定）永远过不去。
+【最终的冠冕】带出副本时为真。于是"冠冕被别人带走、玩家无法器撤离"这一
+**合法的世界终局**永远过不去。
 
 本文件用合成 payload 锁住修正后的语义：
 合法终局（玩家胜 / 玩家败）都通过；"跑到一半就停"必须被拒。
@@ -35,7 +35,6 @@ def _payload(stop_reason: str, *, game_complete: bool) -> dict:
             "crown_exit": {
                 "actor_name": "测试轮回者" if game_complete else "过路商人",
                 "reason": "最终的冠冕",
-                "player_trapped": not game_complete,
             },
             "crown_taken_by": "测试轮回者" if game_complete else "过路商人",
             "battle_count": 1,
@@ -46,7 +45,7 @@ def _payload(stop_reason: str, *, game_complete: bool) -> dict:
                               "special_locations": 88},
         "battles": [_battle()],
         "driver_timeline": [{"type": "battle_start"}],
-        "world_event_log": [{"type": "crown_left_world"}],
+        "world_event_log": [{"type": "dungeon_exited"}],
     }
 
 
@@ -59,7 +58,7 @@ def test_player_win_passes():
 
 
 def test_player_loss_by_crown_theft_is_a_legal_ending():
-    """回归：冠冕被他人带出、玩家 `player_trapped` 属合法终局，不得判为"不完整"。"""
+    """回归：冠冕被他人带出属合法终局，不得判为"不完整"。"""
     validate_complete_playthrough(_payload("crown lost", game_complete=False))
 
 
@@ -108,13 +107,6 @@ def test_run_without_combat_is_rejected():
     payload = _payload("crown lost", game_complete=False)
     payload["driver_timeline"] = []
     with pytest.raises(RuntimeError, match="ordinary map encounter"):
-        validate_complete_playthrough(payload)
-
-
-def test_multiple_living_reincarnators_at_end_is_rejected():
-    payload = _payload("crown lost", game_complete=False)
-    payload["final_state"]["living_reincarnators_at_end"] = [{"name": "a"}, {"name": "b"}]
-    with pytest.raises(RuntimeError, match="multiple living reincarnators"):
         validate_complete_playthrough(payload)
 
 

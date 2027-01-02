@@ -148,14 +148,14 @@ def legal_receivers(state, dead) -> list:
 def produce_death_page(state, dead, *, cause: str = "") -> None:
     """命零时产页：携带的页消散；真死掉书（任何非怪物可夺）。玩家的页随命零审核结算。"""
     if (dead is None or getattr(dead, "race", "") == "怪物" or getattr(dead, "is_yaoguai", False)
-            or getattr(dead, "is_departed", False) or getattr(dead, "is_replica", False)
+            or getattr(dead, "is_departed", False)
             or dead is state.player):
         return
     if dead.holds_death_book:
         # NPC 不轮回，命零即真死：书按当前耐久掉落。
         state.pending_death_pages.append({
             "page_id": f"book:{dead.runtime_id}", "kind": "book", "name": dead.name,
-            "pages": dead.death_page_count})
+            "pages": dead.death_page_count, "region": state.current_region})
     dead.death_page_count, dead.death_book = 0, False
     receivers = legal_receivers(state, dead)
     entry = {"page_id": f"page:{dead.runtime_id}", "kind": "page", "name": dead.name,
@@ -169,6 +169,8 @@ def designate(state, page_id: str, receiver) -> str | None:
     entry = next((item for item in state.pending_death_pages if item["page_id"] == page_id), None)
     if entry is None:
         return f"没有待处理的页: {page_id}"
+    if entry not in reachable(state):
+        return f"这本书掉在【{entry['region']}】，回到该地区才能拾取"
     if receiver is None or receiver.runtime_id not in page_holders(state) or not _accepts(receiver):
         return "接收者必须是在场、书未满的非怪物角色"
     if entry["kind"] == "page" and bool(state.on_player_side(receiver)) != entry["side"]:
@@ -179,6 +181,24 @@ def designate(state, page_id: str, receiver) -> str | None:
     receiver.add_death_pages(entry["pages"])
     state.page_records.append(dict(entry, receiver=receiver.name))
     return None
+
+
+def reachable(state) -> list:
+    """当前能指定的页与书：掉落的书只在它掉落的地区可拾取。"""
+    return [item for item in state.pending_death_pages
+            if item.get("region", state.current_region) == state.current_region]
+
+
+def drop_player_book(state) -> None:
+    """轮回次数超过耐久、真死掉书：书按当前耐久留在身死的地区。"""
+    player = state.player
+    if player is None or not player.death_book or player.death_page_count <= 0:
+        return
+    state.pending_death_pages.append({
+        "page_id": f"book:{player.runtime_id}:{len(state.pending_death_pages)}",
+        "kind": "book", "name": player.name,
+        "pages": player.death_page_count, "region": state.current_region})
+    player.death_book, player.death_page_count = False, 0
 
 
 def settle_unclaimed(state) -> None:

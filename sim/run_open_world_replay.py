@@ -114,10 +114,10 @@ def _save_battle_replay(engine: GameEngine, encounter_id: str, outcome: str) -> 
 
 
 def _crown_stop_reason(engine: GameEngine) -> str:
-    """冠冕离场后的终止原因：玩家自己带走 = 通关；被别人抢走 = 困死副本。"""
+    """冠冕离场后的终止原因：玩家自己带走 = 通关；别人带走 = 全体撤离、无法器。"""
     exit_record = dict(engine.state.dungeon_exit or {})
     player_id = getattr(engine.state.player, "runtime_id", "")
-    if exit_record.get("actor_id") == player_id and not exit_record.get("player_trapped"):
+    if exit_record.get("actor_id") == player_id:
         return "crown carried out"
     return "crown lost"
 
@@ -606,15 +606,8 @@ def validate_complete_playthrough(payload: dict[str, Any]) -> None:
     终止原因只有两个合法值（与 `_crown_stop_reason` 一致）：
 
     * `crown carried out` —— 玩家自己带冠冕离场（玩家胜局，`game_complete=True`）；
-    * `crown lost` —— 冠冕被其他单位带出副本，留在里边的轮回者被困死
-      （用户 2026-10-31 裁定"谁抢到谁带走，剩下人都死里边"）。这是**合法的世界终局**，
-      不是"跑了一半"。
-
-    2026-11-03 修正：旧实现先断言 `game_complete is True` 再允许 `crown lost`，
-    而 `game_complete` 只在玩家带走冠冕时为真——两句互斥，`crown lost` 永远过不去，
-    CI 的 open-world-full-playthrough-replay 因此长期必红（种子 1 实测：过路商人
-    在世界回合 16 带出冠冕、玩家 `player_trapped`）。现在只按"是否为合法终局"判定；
-    "玩家是否获胜"不再是本校验的通过条件。
+    * `crown lost` —— 冠冕被其他单位带出地区，全体撤离、玩家无终音法器。
+      这是合法的世界终局，通过条件不要求玩家获胜。
     """
     final = payload.get("final_state") or {}
     population = payload.get("initial_population") or {}
@@ -649,7 +642,7 @@ def validate_complete_playthrough(payload: dict[str, Any]) -> None:
     if not crown_exit:
         raise RuntimeError("terminal world state has no recorded crown exit")
     exit_events = [event for event in payload.get("world_event_log", [])
-                   if event.get("type") in {"dungeon_exited", "crown_left_world"}]
+                   if event.get("type") in {"dungeon_exited"}]
     if not exit_events:
         raise RuntimeError("crown exit was not recorded in the world event log")
     if terminal_reason == "crown carried out":
@@ -657,13 +650,11 @@ def validate_complete_playthrough(payload: dict[str, Any]) -> None:
             raise RuntimeError("carrying the crown out must complete the run")
         if crown_exit.get("reason") != "最终的冠冕":
             raise RuntimeError("crown exit reason is not the final crown")
-    if len(final.get("living_reincarnators_at_end", [])) > 1:
-        raise RuntimeError("terminal world state still contains multiple living reincarnators")
     if terminal_reason == "crown lost":
         # 合法终局，但不是玩家胜局：把"冠冕被谁带走"明确打进 CI 日志，
         # 免得一条 lose 的回放被当成"通关"。
-        print(f"note: 冠冕被 {final.get('crown_taken_by')} 带出副本，"
-              f"玩家被困死（合法世界终局，非玩家胜局）", flush=True)
+        print(f"note: 冠冕被 {final.get('crown_taken_by')} 带出地区，"
+              f"全体撤离（合法世界终局，非玩家胜局）", flush=True)
 
 
 def main() -> None:

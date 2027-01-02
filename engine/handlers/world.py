@@ -14,6 +14,7 @@ import math
 from typing import Optional
 
 from ..action_registry import ACTION_REGISTRY
+from ..enums import GamePhase
 from ..consumables import WING_MODES, make_wing_item
 from ..events import TWISTED_TOOL_LIBRARY
 from ..models import (Consumable, DaoWenInstance, Entity, LongJiXin, PARANOIA_EFFECT_TEXT,
@@ -194,60 +195,72 @@ class WorldHandlersMixin:
         world.record("crown_dropped", previous or None, position=[int(position[0]), int(position[1])])
 
     def _exit_dungeon_with_crown(self, world: WorldState, holder) -> dict:
-        """持有【最终的冠冕】并活过计时 → 带冠冕撤离地区。
+        """任何单位带【最终的冠冕】脱离＝全体撤离，队伍保留并回到选地区。
 
-        任务单一（2026-12-29）：撤离不再是"完整通关封存"——队伍保留，
-        领完该地区终音法器后回选地区（登记本轮回已撤离地区）；
-        只有玩家主动"结束本次轮回"才封存并开新轮回者。
+        终音法器只给带冠冕出去的轮回者：NPC 带走时照常撤离、不发法器。
         """
         from ..world import CROWN_HOLD_WORLD_TURNS, CROWN_NAME
 
-        held_turns = max(0, world.clock.turn - world.crown_taken_turn)
         payload = {
             "reason": CROWN_NAME,
             "actor_id": holder.actor_id,
             "actor_name": holder.name,
             "world_turn": world.clock.turn,
-            "held_world_turns": held_turns,
+            "held_world_turns": max(0, world.clock.turn - world.crown_taken_turn),
             "required_world_turns": CROWN_HOLD_WORLD_TURNS,
         }
+        by_player = holder.kind == "player"
         world.crown_exited = True
         holder.alive = False   # 已离开地区，不再是地图上的活动单位
         # 直接摘掉地图单位：_sync_world_* 会依 entity.is_alive 把单位复活，
         # 而这里离场的是"撤离"的活人，不能靠 alive 标记表达。
         world.actors.pop(holder.actor_id, None)
-        # 冠冕随人离开：地图上不再有可争夺的冠冕。
         world.crown_holder_id = ""
         world.crown_location_id = ""
-        # 注意：这里**不能**走 Entity.depart_battle——离场者不是战死，而是撤离；
-        # 标成死亡会触发【死者之页】并把「撤离」记成「阵亡」。只让地图单位下线。
-        # payload 里已有 actor_id，record 的第二个位置参数也是 actor_id，重复会 TypeError。
         world.record("dungeon_exited", holder.actor_id,
                      **{k: v for k, v in payload.items() if k != "actor_id"})
         self.state.dungeon_exit = dict(payload)
-        self.state.enemies.clear()
-        self.state.delayed_monster_reentries = []
-        self.state.pending_monster_phase = {}
-        self.state.combat_subphase = ""
-        self.state.current_battle = 0
-        self.state.phase = "pre_battle"
-        # 人已经带着冠冕离场：地图上未结算的遭遇/事件随之作废，不能拦住撤离流程。
-        self.event_pool.current = None
-        self._evacuate_crown_carrying_runner(payload)
+        self._disband_region()
+        player = self.state.player
+        if player is None or not player.is_alive:
+            return payload
+        if by_player:
+            self._evacuate_crown_carrying_runner(payload)
+        else:
+            payload["instruction"] = (f"{holder.name}带着【最终的冠冕】离开，全体撤离；"
+                                      "队伍保留，回到选地区")
+            payload["evacuation"] = self._continue_after_evacuation(self.state.current_region)
+            self.state.dungeon_exit = dict(payload)
         return payload
 
-    def _seal_crown_carrying_runner(self, payload: dict) -> None:
-        """旧名保留（兼容旧测试/调用）：带冠冕撤离处置（终音法器优先，无则直接回选地区）。"""
-        self._evacuate_crown_carrying_runner(payload)
+    def _disband_region(self) -> None:
+        """地区散场：0 血单位按命零结算，进行中的战斗按脱战结算，敌方随地区消失。"""
+        from ..death_pages import settle_unclaimed
+        from ..world import CROWN_NAME
+
+        state = self.state
+        entities = ([state.player] if state.player else []) + [
+            *state.friends, *state.employees, *state.temp_friends, *state.enemies]
+        for entity in entities:
+            if (entity.is_alive and not entity.is_departed and entity.current_hp <= 0
+                    and not getattr(entity, "is_dormant", False)):
+                self.combat._check_hp_zero_death(entity, bypass_hp_floor=True)
+        if state.phase == GamePhase.IN_COMBAT.value:
+            self._force_disengage(reason=CROWN_NAME)
+        # 没人指定的页只记录；掉落的书留在本地区。
+        settle_unclaimed(state)
+        state.enemies.clear()
+        state.delayed_monster_reentries = []
+        state.pending_monster_phase = {}
+        state.combat_subphase = ""
+        state.world_encounter_id = ""
+        state.current_battle = 0
+        state.phase = "pre_battle"
+        # 地图上未结算的遭遇/事件随之作废，不能拦住撤离流程。
+        self.event_pool.current = None
 
     def _evacuate_crown_carrying_runner(self, payload: dict) -> None:
-        """带冠冕撤离处置（任务单一 2026-12-29）：不再立刻封存。
-
-        有该地区终音法器先挂待领取（choose_terminal_artifact），
-        领取完由 _continue_after_evacuation 登记撤离并回选地区；没有则直接完成撤离。
-        返工单 #181-4：该地区终音法器已拥有则不再发，直接完成撤离
-        （同一地区反复撤离不重复发放）。
-        """
+        """轮回者带冠冕撤离：该地区有未拥有的终音法器先挂待领取，否则直接完成撤离。"""
         region = self.state.current_region
         terminal_names = {name for name, _effect in (self.TERMINAL_ARTIFACTS.get(region) or [])}
         already_owned = bool(terminal_names & set(self.state.artifacts_owned))
@@ -264,69 +277,6 @@ class WorldHandlersMixin:
                                       "该地区终音法器已拥有，不再发放；队伍保留，回到选地区")
         payload["evacuation"] = self._continue_after_evacuation(region)
         self.state.dungeon_exit = dict(payload)
-
-    def _depart_crown_carrier(self, holder) -> None:
-        """让携带冠冕的单位真正离场。
-
-        离场不是击杀：走统一离场入口（depart_battle），不产生击杀/属性点奖励，
-        地图单位也会随 entity.is_alive/is_departed 同步（见 _sync_world_*）。
-        """
-        from ..world import CROWN_NAME
-
-        entities = [self.state.player] if self.state.player is not None else []
-        for group_name in ("friends", "employees", "temp_friends", "enemies"):
-            entities.extend(getattr(self.state, group_name, None) or [])
-        entity = next((item for item in entities
-                       if getattr(item, "runtime_id", "") == holder.actor_id), None)
-        if entity is not None and not entity.is_departed:
-            entity.depart_battle(CROWN_NAME)
-
-    def _leave_world_with_crown(self, world: WorldState, holder) -> dict:
-        """非玩家持有者带冠冕离场：冠冕被夺走，地区随之关闭。
-
-        "谁抢到谁带走，剩下人都死里边"——
-        冠冕离场后不再重刷，留在地区里的轮回者出不来（记死因 `crown_lost`，
-        不是被谁击杀，故不走击杀/属性点结算）。
-        """
-        from ..world import CROWN_NAME
-
-        location_id = world.crown_location_id
-        if location_id and location_id in world.map.locations:
-            world.map.locations[location_id]["active"] = False
-            world.map.locations[location_id]["removed_with_crown"] = True
-        holder.alive = False
-        self._depart_crown_carrier(holder)
-        world.crown_exited = True
-        world.crown_holder_id = ""
-        world.crown_taken_turn = 0
-        world.crown_location_id = ""
-        world.crown_spawned = False
-        world.crown_spawn_turn = 0
-        world.record("crown_left_world", holder.actor_id, name=holder.name,
-                     reason=CROWN_NAME)
-        payload = {"holder_id": holder.actor_id, "holder_name": holder.name,
-                   "left_world": True, "world_turn": world.clock.turn}
-        player = self.state.player
-        if player is not None and player.is_alive and not player.is_departed:
-            # 冠冕离场是世界级死亡结算，不是战斗内失血。
-            object.__setattr__(player, "current_hp", 0)
-            player.is_alive = False
-            self.state.last_death_cause = "crown_lost"
-            world.record("player_trapped_in_dungeon", player.runtime_id,
-                         name=player.name, reason=CROWN_NAME)
-            payload["player_trapped"] = True
-            self.state.enemies.clear()
-            self.state.delayed_monster_reentries = []
-            self.state.pending_monster_phase = {}
-            self.state.combat_subphase = ""
-            self.state.current_battle = 0
-            self.state.phase = "pre_battle"
-        self.state.dungeon_exit = {**payload, "reason": CROWN_NAME,
-                                   "actor_id": holder.actor_id,
-                                   "actor_name": holder.name,
-                                   "held_world_turns": 0,
-                                   "required_world_turns": 0}
-        return payload
 
     def _resolve_world_crown(self, world: WorldState) -> dict | None:
         """【最终的冠冕】世界事件主循环：排期 → 刷新 → 拾取 → 存活计时 → 脱离地区。
@@ -357,10 +307,7 @@ class WorldHandlersMixin:
                for encounter in world.encounters.values()):
             return None
         if world.clock.turn - world.crown_taken_turn >= CROWN_HOLD_WORLD_TURNS:
-            if holder.kind == "player":
-                return self._exit_dungeon_with_crown(world, holder)
-            self._leave_world_with_crown(world, holder)
-            return None
+            return self._exit_dungeon_with_crown(world, holder)
         return None
 
     def _resolve_world_npc_encounters(self, world: WorldState) -> list[dict]:

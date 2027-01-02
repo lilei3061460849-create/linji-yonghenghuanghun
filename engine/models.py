@@ -924,6 +924,12 @@ def _resonance_core_cap(relic: Relic) -> int:
     return int(relic.max_uses or RESONANCE_CORE_MAX_USES)
 
 
+def resonance_core_cap(owner) -> int:
+    """残韵核心的耐久上限；没有该遗物时按出厂上限。"""
+    relic = _resonance_core_object(owner)
+    return _resonance_core_cap(relic) if relic is not None else RESONANCE_CORE_MAX_USES
+
+
 def get_resonance_core(owner) -> int:
     """残韵核心当前耐久（0..耐久上限）；没有该遗物时返回 0。"""
     relic = _resonance_core_object(owner)

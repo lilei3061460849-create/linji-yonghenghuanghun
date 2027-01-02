@@ -56,15 +56,9 @@ def _walk_until_crown_exit(engine, max_world_turns=200):
     for _step in range(max_world_turns * 4):
         world = WorldState.from_dict(engine.state.world_state)
         if engine.state.dungeon_exit:
-            record = dict(engine.state.dungeon_exit)
-            if record.get("actor_id") != engine.state.player.runtime_id:
-                raise RuntimeError("冠冕被其他单位带出地区（地区关闭），探针种子不合适")
-            return record
+            return dict(engine.state.dungeon_exit)
         if not engine.state.player.is_alive:
             raise RuntimeError("玩家死亡，探针种子不合适")
-        if engine.state.dungeon_exit and \
-                engine.state.dungeon_exit.get("actor_id") != engine.state.player.runtime_id:
-            raise RuntimeError("冠冕被其他单位带出地区（副本关闭），探针种子不合适")
         if engine.state.pending_redemption:
             _call(engine, "resolve_redemption", {"option": "终结"})
             continue

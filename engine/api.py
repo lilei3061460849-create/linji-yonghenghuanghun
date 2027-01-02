@@ -19,6 +19,7 @@ import time
 import uuid
 from typing import Optional, Any
 
+from . import world_time
 from .models import (
     Entity, GameState, DaoWen, DaoWenInstance, Spell,
     Relic, Consumable, StatusEffect, LongJiXin,
@@ -761,15 +762,27 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """
         return self._execute_action_core(action_type, params, transaction=True)
 
-    WORLD_TURNS_PER_DAY = 72
-    DAILY_BLOOD_LIMIT_COST = 6
+    WORLD_TURNS_PER_DAY = world_time.UNITS_PER_DAY
+    DAILY_BLOOD_LIMIT_COST = world_time.DAILY_BLOOD_LIMIT_COST
 
     def _world_turn(self) -> int:
         clock = (self.state.world_state or {}).get("clock") or {}
         return int(clock.get("turn", 0) or 0)
 
+    def _pass_combat_round_time(self) -> int:
+        """一个战斗回合流过的世界时间；返回单位数。地图单位的并行行动另见世界调度。"""
+        units = world_time.COMBAT_ROUND_UNITS
+        if self.state.world_state:
+            world = self._world_from_state()
+            world.clock.advance(units)
+            self._resolve_world_crown(world)
+            # 冠冕散场会作废地图，此时不回写。
+            if self.state.world_state:
+                self.state.world_state = world.to_dict()
+        return units
+
     def _settle_daily_upkeep(self, elapsed: int) -> list[dict]:
-        """每日消耗：无书微光者（含朋友、员工身份）每满72世界回合失去6血限。
+        """每日消耗：无书微光者（含朋友、员工身份）每满一天失去一次血限（数值见 world_time）。
 
         持书者（持有【死者之书】且耐久>0）免疫，怪物、异族与造物不付；与状态【饥饿】无关。
         血限下降按总则等额压低当前生命。
@@ -995,7 +1008,11 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     if side_logs:
                         result.setdefault("result", {})["side_turn_end_spell_logs"] = side_logs
             if result.get("success", False):
-                daily = self._settle_daily_upkeep(self._world_turn() - world_turn_before)
+                if action_type == "round_start":
+                    elapsed = self._pass_combat_round_time()
+                else:
+                    elapsed = self._world_turn() - world_turn_before
+                daily = self._settle_daily_upkeep(elapsed)
                 if daily:
                     result["daily_upkeep"] = daily
                 self.state.merge_duplicate_items()
@@ -4508,7 +4525,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         endless_mode = bool(self.state.endless_mode)
         endless_cycle = int(self.state.endless_cycle)
         soul = dict(self.state.soul)
+        books = [dict(item) for item in self.state.pending_death_pages if item["kind"] == "book"]
         self.state = GameState(death_book_wisdom=wisdom)
+        self.state.pending_death_pages = books
         self.state.soul = soul
         self.state.unlocked_tier = unlocked_tier
         self.state.endless_mode = endless_mode
@@ -4521,8 +4540,10 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
     def _reset_after_death(self):
         """命零审核结束后结束本轮回，从文件装回已落盘遗言并保留永久强化。"""
-        from .death_pages import carry_soul
+        from .death_pages import carry_soul, drop_player_book
         self.state.soul = carry_soul(self.state, self.state.player)
+        if not self.state.soul:
+            drop_player_book(self.state)
         self._replace_state_preserving_death_book_progress()
 
     def _infer_death_cause(self, action_type: str = "") -> str:

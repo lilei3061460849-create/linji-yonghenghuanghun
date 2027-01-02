@@ -285,10 +285,10 @@ def test_crown_exit_seals_the_runner_as_a_completed_run(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# 7. 别人抢到冠冕带走：冠冕不重刷，留在副本里的人出不来
+# 7. 别人抢到冠冕带走：全体撤离，玩家无终音法器
 # ---------------------------------------------------------------------------
 
-def test_npc_carrying_the_crown_out_traps_the_runner(tmp_path):
+def test_npc_carrying_the_crown_out_evacuates_everyone(tmp_path):
     e = _world_engine(tmp_path, "npc_wins", keep_npc=True)
     world = e.state.world_state
     x, y = _place_crown_away_from_player(e)   # 远离玩家：不要变成遭遇战
@@ -298,19 +298,51 @@ def test_npc_carrying_the_crown_out_traps_the_runner(tmp_path):
     live.actors[npc_id].x, live.actors[npc_id].y = x, y
     e._resolve_world_crown(live)                 # 该回合：NPC 踩中 → 持有
     e.state.world_state = live.to_dict()
-    assert e.state.world_state["crown_holder_id"] == npc_id
+    region = e.state.current_region
 
     for _ in range(CROWN_HOLD_WORLD_TURNS):
         waited = e.execute_action("world_wait", {"turns": 1})
         assert waited["success"], waited
 
-    world = e.state.world_state
-    assert world["crown_exited"] is True
-    assert world["crown_holder_id"] == "" and world["crown_location_id"] == ""
-    assert world["crown_spawned"] is False and world["crown_spawn_turn"] == 0, \
-        "冠冕被带走后不再重刷"
-    assert e.state.player.is_alive is False, "没抢到冠冕的轮回者留在副本里出不来"
-    assert e.state.last_death_cause == "crown_lost"
-    assert not [enemy for enemy in e.state.enemies if enemy.is_alive]
-    assert any(entry["type"] == "crown_left_world" for entry in world["event_log"])
-    assert any(entry["type"] == "player_trapped_in_dungeon" for entry in world["event_log"])
+    payload = waited["result"]["dungeon_exit"]
+    assert payload["actor_id"] == npc_id
+    assert e.state.player.is_alive
+    assert e.state.evacuated_regions_this_cycle == [region]
+    assert e.state.pending_terminal_region == "", "终音法器只给带冠冕出去的单位"
+    assert e.state.phase == "setup" and not e.state.enemies
+    from engine.models import Relic
+    e.state.relics.append(Relic("千荆甲", ""))  # 夹具清空过遗物
+    again = e.execute_action("setup_choose_region", {"region": region})
+    assert again["success"], again
+    assert e.state.dungeon_exit == {}
+
+
+def test_crown_exit_disbands_a_fight_and_leaves_dropped_books_in_the_region(tmp_path):
+    from engine.death_pages import reachable
+    from engine.models import Entity
+
+    e = _world_engine(tmp_path, "disband", keep_npc=True)
+    region = e.state.current_region
+    keeper = Entity(name="持书人", entity_type="员工", blood_limit=10, current_hp=0)
+    keeper.death_book, keeper.death_page_count = True, 2
+    e.state.employees.append(keeper)
+    live = e._world_from_state()
+    npc = next(a for a in live.actors.values() if a.kind != "player")
+    e.state.phase = "in_combat"
+    e._exit_dungeon_with_crown(live, npc)
+
+    assert e.state.phase == "setup"
+    assert not keeper.is_alive, "散场时 0 血按命零结算"
+    assert [b["name"] for b in e.state.pending_death_pages] == ["持书人"]
+    assert reachable(e.state) == []
+    e.state.current_region = region
+    assert len(reachable(e.state)) == 1
+
+
+def test_true_death_book_stays_in_the_region_for_the_next_reincarnator(tmp_path):
+    e = _engine(tmp_path, "book_drop")
+    e.state.player.death_book, e.state.player.death_page_count = True, 3
+    e.state.soul = {"reincarnations": 3}
+    e._reset_after_death()
+    assert e.state.soul == {}
+    assert [(b["pages"], b["region"]) for b in e.state.pending_death_pages] == [(3, "龙心谷")]

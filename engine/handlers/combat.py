@@ -1291,7 +1291,7 @@ class CombatHandlersMixin:
 
         # 【最终的冠冕】不再由第7场战终强制触发（删除第8场强制死斗）。
         # 它改为世界事件：由 `_resolve_world_crown` 在世界回合推进时按时间随机刷新，
-        # 持有者连续存活满 5 个世界回合即自动脱离副本（见 engine/world.py 常量）。
+        # 持有者连续存活满持有时限即自动脱离副本（见 engine/world.py 常量）。
 
         return {
             "success": True,

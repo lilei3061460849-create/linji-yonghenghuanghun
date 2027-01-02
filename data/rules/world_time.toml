@@ -1,0 +1,7 @@
+# 世界时间与冠冕的全部可调数值（唯一事实源；正文由 sim/gen_rules.py 生成）
+map_step_units = 1            # 地图走一步／原地等一回合
+combat_round_units = 1        # 一个战斗回合
+units_per_day = 72            # 占位
+daily_blood_limit_cost = 6    # 无书微光者每天失去的血限
+crown_spawn_units = 5         # 冠冕排期后多久刷新（占位，跑过再调）
+crown_hold_units = 5          # 持有者存活多久带出地区（占位，跑过再调）
