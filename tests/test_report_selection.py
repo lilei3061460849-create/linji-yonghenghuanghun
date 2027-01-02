@@ -1,3 +1,4 @@
+# 层级：实现层
 """
 pytest - 批量选取脚本的独立输出路径与结算记录
 
@@ -11,6 +12,9 @@ import os
 import sys
 
 import pytest
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)

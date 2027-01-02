@@ -1,3 +1,4 @@
+# 层级：实现层
 """预演（ActionPreview）与正式执行（execute_action）的等价性契约。
 
 背景（2026-09-19 性能优化）：`execute_action` 拆成

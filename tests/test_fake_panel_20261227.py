@@ -1,3 +1,4 @@
+# 层级：规则层
 """2026-12-27 第三节守护：假属性点随时加面板（不占出手）、战终撤销同步下压、归零判命零。
 
 对应条文：假属性点随时加面板不占出手；移除时当前值同步扣减；战终假池归零、
@@ -76,7 +77,7 @@ def test_fake_redeem_listed_in_available_actions_pre_and_in_combat():
               if a.get("action_type") == "redeem_fake_attribute_points"]
     assert combat, "战斗中可用行动应含假属性点加面板"
 
-    # 战斗中随时兑换、不占出手（本回合已用出手不变）。
+    # 仅限战前兑换、不占出手（本回合已用出手不变）。
     p = e.state.player
     used0 = p.actions_used_this_round
     r = e.execute_action("redeem_fake_attribute_points",

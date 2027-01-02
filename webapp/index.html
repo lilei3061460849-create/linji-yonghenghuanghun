@@ -511,6 +511,9 @@ function renderCycle(){
       b.onclick = () => act("choose_terminal_artifact", {choice: opt.index});
       row.append(b);
     }
+    const skip = el("button", "", "放弃法器并撤离");
+    skip.onclick = () => act("choose_terminal_artifact", {choice: 0});
+    row.append(skip);
     body.append(row);
     const hint = el("div", "hint", (c.terminal_options || [])
       .map(o => `${o.index}.${o.name}：${o.effect}`).join("｜"));
@@ -607,7 +610,7 @@ function renderHeader(){
       d.append(b, el("b", null, ` ${p.hp}/${p.hp_limit}`)); return d;})(),
     (()=>{const d=el("span","stat");const b=el("div","bar mana");const i=el("i");i.style.width=mpPct+"%";b.append(i);
       d.append(b, el("b", null, ` ${p.mana}/${p.mana_limit}`)); return d;})(),
-    el("span","stat", `属性点 ${p.attribute_points ?? 0} · 残韵核心 ${p.resonance_core ?? 0}/3`),
+    el("span","stat", `属性点 ${p.attribute_points ?? 0} · 残韵核心 ${p.resonance_core ?? 0}/${p.resonance_core_cap ?? 3}`),
     el("span","stat", `遗物 ${p.relics.length} · 道纹 ${p.daowen.length}`),
     el("span","stat", `地区 ${p.region || ""}`),
   );
@@ -616,7 +619,7 @@ function renderHeader(){
   $("waitBtn").disabled = ended;
   $("wait5Btn").disabled = ended;
   $("turnLabel").textContent = w
-    ? (ended ? `第 ${w.world_turn} 回合 · 本局已结束` : `第 ${w.world_turn} 回合 · 膨胀圈 ${w.boundary.shrunk_rings}`)
+    ? (ended ? `第 ${w.world_turn} 回合 · 本局已结束` : `第 ${w.world_turn} 回合`)
     : "";
   const stale = $("staleBanner");
   stale.style.display = (w && w.stale) ? "" : "none";
@@ -1396,7 +1399,7 @@ function renderBattle(){
         ? `当前行动方：B 方（${foesAlive.map(c => c.name).join("、") || "无存活单位"}）`
         : "当前行动方：A 方";
     body.append(el("div","banner", turnText + " · 推演模式（不用 AI，双方都由你操作）"));
-    body.append(el("div","hint", "先手＝法限→血限→当前生命（大者先）；三项全同则随机首手、之后交替。"
+    body.append(el("div","hint", "单人排队：法限→血限→当前生命（大者先）；三项全同首回合随机、之后轮换。轮到的人可连续行动直到出手用完或跳过。"
       + "每名角色每回合基础 1 次出手；伤害通过道纹等规则行动结算。轮到谁就点谁名字旁的「行动」。"));
   }
   for (const c of b.combatants){
@@ -1413,7 +1416,8 @@ function renderBattle(){
     /* 行动导向：轮到谁，谁的名字旁只有一个「行动」按钮 */
     const myTurn = b.round_started !== false && !b.peaceful && c.alive && c.ref
       && c.actions_left > 0
-      && (b.turn_side === "player_side") === (c.side === "player");
+      && (b.current_ref ? c.ref === b.current_ref
+          : (b.turn_side === "player_side") === (c.side === "player"));
     const canMenu = has("use_daowen") || has("cast")
       || has("declare_spell") || has("fill_spell") || has("focus")
       || has("use_relic") || has("use_resonance") || has("skip")

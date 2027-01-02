@@ -96,6 +96,11 @@ class DaoWenInstance:
                 and getattr(self, "cooldown_rounds_remaining", 0) <= 0)
 
 
+# 【死者之页】初始耐久与【死者之书】固定上限。
+DEATH_PAGE_START = 3
+DEATH_BOOK_CAPACITY = 10
+
+
 @dataclass
 class Spell:
     """法术定义"""
@@ -106,10 +111,9 @@ class Spell:
     rank: int = 1                # 阶级 = 所需道纹种数
     custom_conditions: list[str] = field(default_factory=list)
     automatic: bool = False      # 是否由引擎在触发时点自动提交，不占主动出手
-    # Phase 2 新增：lifecycle（instant / battle / permanent）。
-    # 旧存档/旧 define_spell 调用未传此字段时默认 permanent，避免旧法术意外消失
-    # （Phase 5 会把 define_spell 默认改为 battle；本阶段保持 backward compat）。
-    lifecycle: str = "permanent"
+    # lifecycle：instant（施完即弃）/ battle（[战终]清除）。跨战斗保留只走页书
+    # 提前编程（Entity.page_spells，战始绑定成 battle 绑定）。
+    lifecycle: str = "battle"
     # trigger 字段：spell_dsl 解析出的规范 trigger 名（"瞬发"/"受到伤害前"/...）。
     # 旧对象未传时由 trigger_condition 懒解析得到；不序列化强制要求，
     # 保持与旧存档 pickled Spell 兼容。
@@ -323,17 +327,26 @@ class Relic:
         return int(self.current_uses)
 
     def merge(self, other: "Relic") -> bool:
-        """合并相同可叠耐久遗物（雕塑/特殊kind与37固定耐久被动不可合并）。"""
-        if self.name in PASSIVE_DURABILITY or other.name in PASSIVE_DURABILITY:
-            return False
+        """同名合并：当前耐久与耐久上限各自相加（2/3 加 3/3 等于 5/6）。
+
+        改造并入过来源的条目、龙心类型不同、正文已改写（如黄符已刻印）、
+        带【偏执】/【痴迷】绑定者不是同一件；无耐久件并成一件即可。
+        """
         if self.name != other.name or self.effect != other.effect:
             return False
-        if getattr(self, "kind", "normal") != "normal" or getattr(other, "kind", "normal") != "normal":
+        if getattr(self, "kind", "normal") != getattr(other, "kind", "normal"):
             return False
-        if self.current_uses is None or other.current_uses is None:
+        if getattr(self, "dragon_heart_type", "") != getattr(other, "dragon_heart_type", ""):
             return False
-        self.current_uses = int(self.current_uses) + int(other.current_uses)
-        self.max_uses = int(self.max_uses or 0) + int(other.max_uses or 0)
+        if any(getattr(item, "personality", "") in ("偏执", "痴迷") for item in (self, other)):
+            return False
+        if getattr(self, "merged_sources", None) or getattr(other, "merged_sources", None):
+            return False
+        if self.current_uses is not None and other.current_uses is not None:
+            self.current_uses = int(self.current_uses) + int(other.current_uses)
+            self.max_uses = int(self.max_uses or 0) + int(other.max_uses or 0)
+        if getattr(other, "discard_locked", False):
+            self.discard_locked = True
         return True
 
     def to_dict(self) -> dict:
@@ -607,8 +620,7 @@ def apply_relic_personality(relic, holder=None, state=None) -> Relic:
         relic.current_uses = None
         # C6 痴迷排他：定型瞬间／获得／回归进入持有栏时，丢弃其他遗物
         # （【偏执】保留、残韵核心不可丢弃保留），锁定由持有派生（见
-        # GameState.relic_acquisition_locked）。被丢弃遗物登记为待落地，
-        # 由 GameEngine 行动收口时 flush 落地为世界遗物地点。
+        # GameState.relic_acquisition_locked）。被丢弃遗物即销毁。
         if holder is not None and state is not None and hasattr(state, "apply_obsession_exclusivity"):
             relic._obsession_discarded = state.apply_obsession_exclusivity(holder, relic)
     elif personality != "否认":
@@ -673,67 +685,6 @@ def destroy_relic_everywhere(state, relic) -> list[str]:
         for attr in ("relics", "consumables"):
             _drop(getattr(entity, attr, None))
     return removed
-
-
-def land_discarded_relic_to_world(state, owner_id, item, world=None):
-    """把被丢弃的遗物写为世界地图上的真实遗物地点，返回落点或 None。
-
-    落点为持有者世界角色所在格；该格已有特殊地点时向外搜索最近的可通行
-    空格（半径上限 8）。无世界/无角色位置时返回 None（遗物仅移出持有栏）。
-    传入 world（WorldState 实例）时只写入该实例不回写 state，由调用方在
-    持久化前统一落盘；否则解析 state.world_state 并回写。
-    携带性格/偏执绑定/耐久，拾取时由世界拾取流程恢复。
-    """
-    if state is None or item is None:
-        return None
-    _owns_world = world is None
-    if _owns_world:
-        if not getattr(state, "world_state", None):
-            return None
-        try:
-            from .world import WorldState
-            world = WorldState.from_dict(state.world_state)
-        except Exception:
-            return None
-    actor = world.actors.get(owner_id or "")
-    if actor is None or not actor.alive:
-        return None
-    origin = actor.position
-    target = None
-    for radius in range(0, 9):
-        ring = [(origin[0] + dx, origin[1] + dy)
-                for dx in range(-radius, radius + 1)
-                for dy in range(-radius, radius + 1)
-                if max(abs(dx), abs(dy)) == radius]
-        for pos in ring:
-            if (world.map.is_passable(pos)
-                    and world.map.location_at(pos) is None):
-                target = pos
-                break
-        if target is not None:
-            break
-    if target is None:
-        return None
-    location = {
-        "kind": "relic",
-        "relic_name": item.name,
-        "relic_effect": item.effect or "",
-        "relic_tags": list(getattr(item, "tags", None) or []),
-        "relic_personality": getattr(item, "personality", "") or "",
-        "relic_paranoia_owner_id": getattr(item, "paranoia_owner_id", None),
-        "relic_personality_battles": int(getattr(item, "personality_battles", 0) or 0),
-        "relic_current_uses": getattr(item, "current_uses", None),
-        "relic_max_uses": getattr(item, "max_uses", None),
-        "discarded_by": owner_id or "",
-    }
-    location_id = f"discard:{owner_id or 'x'}:{uuid.uuid4().hex[:8]}"
-    try:
-        world.map.add_location(location_id, {"x": target[0], "y": target[1], **location})
-    except ValueError:
-        return None
-    if _owns_world:
-        state.world_state = world.to_dict()
-    return target
 
 
 def consume_passive_durability(relic) -> bool:
@@ -901,7 +852,7 @@ def settle_suspicion_battles(state, roll_personality) -> list[dict]:
                 "personality": new_p,
                 "holder": getattr(holder, "name", None),
             }
-            # C6：蜕变为【痴迷】时定型瞬间丢弃的其他遗物（待落地为世界地点）。
+            # C6：蜕变为【痴迷】时定型瞬间丢弃（销毁）的其他遗物。
             discarded = getattr(item, "_obsession_discarded", None) or []
             if discarded:
                 log["discarded_relics"] = [getattr(d, "name", "") for d in discarded]
@@ -968,16 +919,21 @@ def _resonance_core_object(owner) -> Optional[Relic]:
     return next((r for r in pool if r.name == RESONANCE_CORE_NAME), None)
 
 
+def _resonance_core_cap(relic: Relic) -> int:
+    """残韵核心的封顶＝当前耐久上限（同名合并会抬高上限）。"""
+    return int(relic.max_uses or RESONANCE_CORE_MAX_USES)
+
+
 def get_resonance_core(owner) -> int:
-    """残韵核心当前耐久（0..3）；没有该遗物时返回 0。"""
+    """残韵核心当前耐久（0..耐久上限）；没有该遗物时返回 0。"""
     relic = _resonance_core_object(owner)
     if relic is None or relic.current_uses is None:
         return 0
-    return max(0, min(RESONANCE_CORE_MAX_USES, int(relic.current_uses)))
+    return max(0, min(_resonance_core_cap(relic), int(relic.current_uses)))
 
 
 def set_resonance_core(owner, value: int) -> int:
-    """设置残韵核心耐久（封顶3、不为负）；必要时创建该遗物件。返回设置后的耐久。"""
+    """设置残韵核心耐久（封顶＝耐久上限、不为负）；必要时创建该遗物件。返回设置后的耐久。"""
     pool = getattr(owner, "relics", None)
     if pool is None:
         pool = []
@@ -986,12 +942,12 @@ def set_resonance_core(owner, value: int) -> int:
     if relic is None:
         relic = resonance_core_relic()
         pool.append(relic)
-    relic.current_uses = max(0, min(RESONANCE_CORE_MAX_USES, int(value)))
+    relic.current_uses = max(0, min(_resonance_core_cap(relic), int(value)))
     return relic.current_uses
 
 
 def gain_resonance_core(owner, amount: int = 1) -> int:
-    """回复残韵核心耐久（封顶3），返回回复后的耐久。"""
+    """回复残韵核心耐久（封顶＝耐久上限），返回回复后的耐久。"""
     return set_resonance_core(owner, get_resonance_core(owner) + max(0, int(amount)))
 
 
@@ -1052,8 +1008,8 @@ def grant_mutation_immunities(entity, roll, *, roll_key: str = "") -> dict:
 
 
 # 【长明芯】（2026-12-28 §6）：造物召唤时授予的功能遗物——常驻被动、无耐久、按普通
-# 遗物可被【豪夺】/【封印】/【明灭】。持有者的【阴阳】免扣法力但仍受当前法力封顶
-# （免扣不免校验），并在[回终]自动对随机敌方发动一次阴阳X（X＝法限，受当前法力封顶）。
+# 遗物可被【豪夺】/【封印】/【明灭】。持有者的【阴阳】免扣法力但仍受当前法力封顶，
+# 并在[回终]自动对随机敌方发动一次阴阳X（X＝法限，受当前法力封顶）。
 # 故意不加防盗：别人抢到芯就能免费打阴阳，这是设计内的战术。
 LONG_MING_XIN = "长明芯"
 # 条文不写 X 变量（遗物一律无 X，见 tests/test_resource_design_standard.py）：
@@ -1064,11 +1020,11 @@ LONG_MING_XIN_EFFECT = (
 )
 
 MERFOLK_BLOOD_RELIC = "鲛族血脉"
-MERFOLK_BLOOD_EFFECT = "鲛族血脉：持有即视为鲛族（规格为耐久∞的先天遗物）"
+MERFOLK_BLOOD_EFFECT = "鲛族血脉：鲛族的先天遗物（耐久∞）"
 BLOOD_CLAN_RELIC = "血族血脉"
-BLOOD_CLAN_EFFECT = "[回终]若本回合造成伤害则获得等量[回复]，否则支付生命20；持有即视为血族"
+BLOOD_CLAN_EFFECT = "[回终]若本回合造成伤害则获得等量[回复]，否则支付生命20"
 DRAGON_BLOOD_RELIC = "龙族血脉"
-DRAGON_BLOOD_EFFECT = "对怪物造成伤害后，直接死亡；持有即视为龙族"
+DRAGON_BLOOD_EFFECT = "对怪物造成伤害后，直接死亡"
 
 # 血脉件 → 种族（血脉优先于身份标签；七：鲛族只认【鲛族血脉】）
 BLOODLINE_RELIC_RACES: dict[str, str] = {
@@ -1106,8 +1062,8 @@ def held_innate_relics(entity) -> set[str]:
 def race_from_innate_relics(entity) -> str:
     """血脉件 → 种族；没有血脉件时返回空串（由调用方回退到身份标签）。
 
-    只有血脉件（鲛族／血族／龙族）能单独把种族改掉——「持有即视为该族」是这三件
-    遗物自己的规则（七：鲛族只认【鲛族血脉】）。偏爱件是怪物的先天件，不反过来
+    只有血脉件（鲛族／血族／龙族）用于在种族尚未固定（innate_race 为空）时
+    按出生自带件推定种族；此后易手不再改变种族。偏爱件是怪物的先天件，不反过来
     定义种族：随便拿到一枚【痛苦的偏爱】（例如被【豪夺】）不该把人变成怪物。
     """
     held = held_innate_relics(entity)
@@ -1140,7 +1096,8 @@ def innate_relic_objects(race: str, preferences=None) -> list[Relic]:
     return []
 
 
-def swap_innate_relics(entity, race: str, *, preferences=None, add: bool = True) -> dict:
+def swap_innate_relics(entity, race: str, *, preferences=None, add: bool = True,
+                       permanent: bool = True) -> dict:
     """换种族＝交换先天遗物：先失去原种族全部先天件，再补齐新种族的先天件。
 
     普通遗物（含【血之诅咒】、龙心、工具库等）不受影响。
@@ -1166,6 +1123,8 @@ def swap_innate_relics(entity, race: str, *, preferences=None, add: bool = True)
             continue
         pool.append(relic)
         added.append(relic.name)
+    if permanent and hasattr(entity, "innate_race"):
+        entity.innate_race = race
     return {"race": race, "removed": removed, "added": added}
 
 
@@ -1194,7 +1153,7 @@ class ResonanceView(dict):
 
     事实源＝owner.relics 里【残韵核心】的 current_uses（唯一一份耐久）。三种残韵
     合并后不再各自计数，本视图把同一份耐久镜像到 转换/反转/曲解 三个键上：
-      - 读任一类型键＝核心耐久；写任一类型键＝设置核心耐久（封顶3）；
+      - 读任一类型键＝核心耐久；写任一类型键＝设置核心耐久（封顶＝耐久上限）；
       - 核心耐久为 0 时视图为空（``in`` / ``bool`` 均为假）。
     新代码请直接用 ``owner.resonance_core``（整数耐久）。
     """
@@ -1401,10 +1360,17 @@ class Entity:
         morphs = self.active_race_morphs()
         if morphs:
             return normalize_race(morphs[-1].effect_data["identity"])
+        if self.innate_race:
+            return self.innate_race
         from_relic = race_from_innate_relics(self)
         if from_relic:
             return from_relic
         return race_of(self.base_entity_type)
+
+    def pin_race(self) -> None:
+        """遗物易手前固定种族：种族由出生、变形与交换决定，夺走或失去先天遗物不改变它。"""
+        if not self.innate_race:
+            self.innate_race = race_from_innate_relics(self) or race_of(self.base_entity_type)
 
     @property
     def identity(self) -> str:
@@ -1471,7 +1437,9 @@ class Entity:
     deferred_damage: list[dict] = field(default_factory=list)  # 缓厄沙漏：下回合要造成的普通伤害；没有禁止再次延期的特殊结算。
     # 【枯竭】待结算额度：支付时不改当前法力/法限，在下一次[战始]从当前法力扣除。
     pending_exhaust_mana: int = 0
-    death_page_count: int = 10  # 四类资源共用，一页承载一种；与血限无关。
+    death_page_count: int = 3  # 【死者之页】当前耐久＝承载与法术阶数上限（3/3起）。
+    death_book: bool = False  # 已合订为【死者之书】（低于10或为0仍记作书）。
+    page_spells: list = field(default_factory=list)  # 页书提前编程的法术定义，战始绑定。
     artifacts: list[str] = field(default_factory=list)
 
     # 道纹与法术
@@ -1498,7 +1466,7 @@ class Entity:
 
     @resonance.setter
     def resonance(self, mapping) -> None:
-        # 旧调用：类型→数量。合并后按总量折算成核心耐久（封顶3）。
+        # 旧调用：类型→数量。合并后按总量折算成核心耐久。
         try:
             total = sum(int(v) for v in dict(mapping or {}).values())
         except (TypeError, ValueError):
@@ -1671,10 +1639,13 @@ class Entity:
 
     # 血族血脉（初拥之夜遗物）：本回合是否已造成过伤害（[回终]判定：造成过则回复等量，否则支付生命20）
     damage_dealt_this_round: int = 0
-    # 特殊事件【凡庸】：连续五回合未由自身行动及其触发链造成战场净变化时触发。
-    # 多个角色同时达阈值时，非轮回者优先结算。
-    no_net_change_rounds: int = 0  # 连续未由自身造成战场净变化的回合数
-    net_change_this_round: bool = False  # 本回合自身行动或触发链有净变化
+    # 特殊事件【凡庸】：连续五回合未使战场局面变化时触发；自身当前生命任何升降都算变化。
+    # 多个角色同时达阈值时，按当前生命从低到高依次结算。
+    no_net_change_rounds: int = 0  # 连续未使战场局面变化的回合数
+    net_change_this_round: bool = False  # 本回合自身行动或触发链有变化
+    hp_changed_this_round: bool = False  # 本回合自身当前生命实际升降过（含被打）
+    innate_race: str = ""   # 出生/交换决定的种族；空＝尚未固定
+    world_turns_lived: int = 0   # 每日消耗：累计经历的世界回合（72＝1天，跨副本累计）
     no_action_rounds: int = 0   # 旧存档字段，不再作为凡庸条件
     no_damage_rounds: int = 0   # 旧存档兼容字段
     # 本场战斗内累计获得的[回复]量。规则正文：[战终]清除局内增益(包括回复)，
@@ -1856,7 +1827,14 @@ class Entity:
             if int(value) > int(self.__dict__.get("attribute_points_peak", 0)):
                 object.__setattr__(self, "attribute_points_peak", int(value))
         if name == "current_hp" and old is not None and value < old:
+            self._consume_temporary_hp(old - value)
             self._fire_hp_loss(old, value)
+        # 凡庸计数（R1）：当前生命任何实际升降都打破计数——含被打、含同回合加10减10。
+        # 这是统一拦截点：无论伤害、直接失血、回复、代价失血还是面板同步，只要当前生命
+        # 实际变了，就重置该角色的凡庸计数，避免「只挨打不行动」的角色被误判炸裂。
+        if name == "current_hp" and old is not None and value != old:
+            object.__setattr__(self, "hp_changed_this_round", True)
+            object.__setattr__(self, "no_net_change_rounds", 0)
         if (name in ("blood_limit", "mana_limit") and isinstance(old, int) and old != value
                 and not self.__dict__.get("_limit_sync_suppressed", False)
                 and not self.__dict__.get("_threshold_write_deferred", False)):
@@ -1884,6 +1862,18 @@ class Entity:
         if owner is not None:
             owner.on_threshold_input_changed(self, trigger,
                                              recheck_redemption=owner.state.phase == "in_combat")
+
+    def _consume_temporary_hp(self, lost: int) -> None:
+        """【再生】的临时生命最先被消耗；到期/战终只清还剩下的。"""
+        remaining = int(self.__dict__.get("_regen_borrowed_total", 0) or 0)
+        used = min(remaining, int(lost))
+        if used <= 0:
+            return
+        self._regen_borrowed_total = remaining - used
+        self._regen_consumed_total = int(self.__dict__.get("_regen_consumed_total", 0) or 0) + used
+        for status in self.__dict__.get("status_effects", ()):
+            if status.name == "再生" and not status.is_expired:
+                status.value = self._regen_borrowed_total
 
     def _fire_hp_loss(self, old: int, new: int) -> None:
         eng = getattr(self, "_hp_engine_ref", None)
@@ -1933,7 +1923,7 @@ class Entity:
                            "_speed_change_events"):
             state.pop(field_name, None)
         # 旧档的独立残韵 dict（类型→数量）：读档边界合并成【残韵核心】耐久
-        # （按总量折算，封顶3）。新档的残韵只以遗物件存在，没有第二份库存。
+        # （按总量折算）。新档的残韵只以遗物件存在，没有第二份库存。
         legacy_resonance = state.pop("resonance", None)
         self.__dict__.update(state)
         if legacy_resonance:
@@ -2009,10 +1999,26 @@ class Entity:
             return False
         return not self.daowen_locked_by_unique(name)
 
+    def add_death_pages(self, pages: int = 1) -> bool:
+        """同名合并：耐久相加；达到10合订为【死者之书】（上限固定10）。满书不接收。"""
+        if self.death_book and self.death_page_count >= DEATH_BOOK_CAPACITY:
+            return False
+        total = self.death_page_count + max(0, int(pages))
+        if self.death_book or total >= DEATH_BOOK_CAPACITY:
+            self.death_book = True
+            total = min(DEATH_BOOK_CAPACITY, total)
+        self.death_page_count = total
+        return True
+
+    @property
+    def holds_death_book(self) -> bool:
+        """持书者（轮回者）；0耐久视为失书。"""
+        return bool(self.death_book) and self.death_page_count > 0
+
     @property
     def load_capacity(self) -> int:
-        """死者之页总数；旧存档默认十页，不随血限变化。"""
-        return max(0, int(getattr(self, "death_page_count", 10)))
+        """死者之页当前耐久。"""
+        return max(0, int(getattr(self, "death_page_count", DEATH_PAGE_START)))
 
     @property
     def pages_used(self) -> int:
@@ -2227,7 +2233,7 @@ class Entity:
     EMPLOYEE_PROMOTION_BATTLES = 3
     CANCER_THRESHOLD_RATIO = lethal_events.threshold_ratio("aibian")  # 【癌变】：单次实际生命增加量 ≥ ⌈血限×该比例⌉ 即命零
     CANCER_HEAL_MULTIPLIER = CANCER_THRESHOLD_RATIO  # 兼容别名（内部旧引用）
-    MEDIOCRITY_ROUNDS = lethal_events.threshold("fanyong")  # 【凡庸】：连续 N 回合未造成战场净变化即命零
+    MEDIOCRITY_ROUNDS = lethal_events.threshold("fanyong")  # 【凡庸】：连续 N 回合未使战场局面变化即命零
 
     def can_trigger_mutation_lost(self) -> bool:
         """是否受【迷失】阈值约束（豁免来自结构化事实源，按**种族**判）。"""
@@ -2566,6 +2572,15 @@ class Entity:
     def get_status_value(self, name: str) -> int:
         return sum(s.value for s in self.status_effects if s.name == name and not s.is_expired)
     
+    def restore_temporary_damage(self, statuses: list) -> None:
+        """【火行】到期／战终还回临时伤害：直接写生命，不算回复、不触发癌变；
+        已归零者不还回（仍按总则在下回合开始死亡）。"""
+        amount = sum(int(s.value) for s in statuses if s.name == "火行")
+        if amount > 0 and self.is_alive and self.current_hp > 0:
+            ceiling = self._current_ceiling("current_hp")
+            restored = self.current_hp + amount
+            self.current_hp = restored if ceiling == math.inf else min(ceiling, restored)
+
     def tick_status_effects(self, skip_names: tuple = ()) -> list[str]:
         """回合递减，返回已过期的效果名。skip_names 本拍不减。"""
         expired = []
@@ -2583,6 +2598,7 @@ class Entity:
             else:
                 remaining.append(s)
         self.status_effects = remaining
+        self.restore_temporary_damage(expired_objects)
         if any(status.name == "变形" for status in expired_objects):
             # 变形到期＝换回原种族，先天遗物跟着换回去（失新得原）。
             self.restore_race_after_bianxing(expired_objects)
@@ -2624,7 +2640,8 @@ class Entity:
         previous = self.race
         active = self.active_race_morphs()
         earlier = active[0].effect_data if active else {}
-        swap = swap_innate_relics(self, race, preferences=getattr(self, "preferences", None))
+        swap = swap_innate_relics(self, race, preferences=getattr(self, "preferences", None),
+                                  permanent=False)
         return ({"identity": race, "pre_race": previous, "removed_innate": list(swap["removed"]),
                  "origin_race": earlier.get("origin_race", earlier.get("pre_race", previous)),
                  "origin_had_innate": earlier.get("origin_had_innate", bool(earlier.get(
@@ -2637,7 +2654,7 @@ class Entity:
         live = self.active_race_morphs()
         if live:
             swap_innate_relics(self, normalize_race(live[-1].effect_data["identity"]),
-                               preferences=getattr(self, "preferences", None))
+                               preferences=getattr(self, "preferences", None), permanent=False)
             return
         for status in expired:
             if status.name != "变形":
@@ -2646,7 +2663,8 @@ class Entity:
             pre_race = data.get("origin_race", data.get("pre_race"))
             if pre_race in RACE_IDENTITIES:
                 swap_innate_relics(self, pre_race, preferences=getattr(self, "preferences", None),
-                                   add=data.get("origin_had_innate", bool(data.get("removed_innate"))))
+                                   add=data.get("origin_had_innate", bool(data.get("removed_innate"))),
+                                   permanent=False)
                 return
 
     def ordered_statuses(self, names: Optional[set[str]] = None) -> list[StatusEffect]:
@@ -2672,7 +2690,7 @@ class Entity:
             debuffs = {
                 "弱化", "无力", "减速", "破碎", "束缚", "封印", "冰冻",
                 "坏死", "退化", "加害", "伤痕", "沉溺",
-                "寄生", "蒙蔽", "手雷减攻", "被背负", "脆弱",  # 2026-10-11 删【衰败】
+                "寄生", "蒙蔽", "手雷减攻", "被背负", "脆弱", "火行",  # 2026-10-11 删【衰败】
             }
             if effect.name in buffs:
                 effect.polarity = EffectPolarity.BUFF.value
@@ -2735,10 +2753,13 @@ class Entity:
             "fake_attribute_points": self.fake_attribute_points,
             "total_healed": self.total_healed,
             "mutation_count": self.mutation_count,
+            "innate_race": self.innate_race,
+            "world_turns_lived": self.world_turns_lived,
             "no_action_rounds": self.no_action_rounds,
             "no_damage_rounds": self.no_damage_rounds,
             "no_net_change_rounds": self.no_net_change_rounds,
             "net_change_this_round": self.net_change_this_round,
+            "hp_changed_this_round": self.hp_changed_this_round,
             # 致死类特殊事件的进度：AI 必须能在面板上直接读到
             # 「迷失（10/50）」这种进度，禁止只给结果不给进度。
             "lethal_counters": {k: list(v) for k, v in self.lethal_counters().items()},
@@ -2748,6 +2769,8 @@ class Entity:
             "dao_wen": {k: v.dao_wen.name for k, v in self.dao_wen.items()},
             "reversible_cost_layers": dict(getattr(self, "reversible_cost_layers", {})),
             "death_page_count": self.load_capacity, "pages_used": self.pages_used,
+            "death_book": self.death_book,
+            "page_spells": [dict(s) for s in self.page_spells],
             "deferred_damage": [dict(entry) for entry in getattr(self, "deferred_damage", [])],
             "pending_exhaust_mana": int(getattr(self, "pending_exhaust_mana", 0) or 0),
             # E3：新存档不再暴露独立 consumables 类别；耐久遗物并入 relics。
@@ -2810,6 +2833,10 @@ class GameState:
     current_region: str = ""    # 当前副本
     # 已完成法术的全局完成序号；同条件触发按完成先来后到。
     spell_completion_serial: int = 0
+    # 走马灯：待死者/指挥者指定接收者的页与掉落的书；已落定的页记录；随灵魂的书。
+    pending_death_pages: list = field(default_factory=list)
+    page_records: list = field(default_factory=list)
+    soul: dict = field(default_factory=dict)
     # 协力施法：已发起、尚未发动的多人法术。
     # 只存纯 dict（引用以 "player:0" 等战斗 ref 记录），随 deepcopy 快照自然往返；
     # 战斗作用域：battle_start 开新战斗时清空。
@@ -2945,7 +2972,7 @@ class GameState:
 
     @resonance.setter
     def resonance(self, mapping) -> None:
-        # 旧调用：类型→数量。合并后按总量折算成核心耐久（封顶3）。
+        # 旧调用：类型→数量。合并后按总量折算成核心耐久。
         try:
             total = sum(int(v) for v in dict(mapping or {}).values())
         except (TypeError, ValueError):
@@ -2954,7 +2981,7 @@ class GameState:
 
     def __setstate__(self, state) -> None:
         # 旧 pickle 存档把残韵存成独立 dict 字段（类型→数量）；读档边界合并成
-        # 【残韵核心】耐久（按总量折算，封顶3），此后不再落任何独立库存。
+        # 【残韵核心】耐久（按总量折算），此后不再落任何独立库存。
         legacy = state.pop("resonance", None)
         # Q07：轮转字段改名（duel_turn→turn_side 等）；旧 pickle 存档按键名迁回。
         for legacy_key, new_key in (("duel_turn", "turn_side"),
@@ -3056,6 +3083,8 @@ class GameState:
     dungeon_exit: dict = field(default_factory=dict)
     # 当前该谁出手("player_side"/"opponent_side")
     turn_side: str = ""
+    # 单人排队（要求 G1）：本回合出手次序（runtime_id）
+    turn_order: list = field(default_factory=list)
     # 先手三项属性完全相同时：首回合随机，之后每回合交换先手方。
     turn_tie_alternating: bool = False
     turn_round_first: str = ""
@@ -3433,9 +3462,8 @@ class GameState:
     def apply_obsession_exclusivity(self, holder: Entity, keep: Relic) -> list:
         """C6 痴迷进入持有栏的排他落点：丢弃持有者其他遗物（【偏执】保留）。
 
-        残韵核心不可丢弃（只能经【使用残韵】消费），同样保留。被丢弃者移出
-        持有栏并登记到待落地队列，由 flush_pending_obsession_discards 落地
-        为世界遗物地点（无世界上下文时仅移出）。返回被丢弃的遗物实例列表。
+        残韵核心不可丢弃（只能经【使用残韵】消费），同样保留。被丢弃者
+        即销毁。返回被丢弃的遗物实例列表。
         """
         discarded: list = []
         if holder is None or keep is None:
@@ -3448,35 +3476,9 @@ class GameState:
             if getattr(item, "personality", "") == "偏执":
                 continue
             discarded.append(item)
-        if not discarded:
-            return discarded
-        pending = getattr(self, "_pending_obsession_discards", None)
-        if pending is None:
-            pending = self._pending_obsession_discards = []
         for item in discarded:
             self.discard_held_relic(holder, item)
-            pending.append((getattr(holder, "runtime_id", "") or "", item))
         return discarded
-
-    def flush_pending_obsession_discards(self, world=None) -> int:
-        """把排他丢弃登记的遗物落地为世界遗物地点（无世界时仅登记、清空队列）。
-
-        由 GameEngine 行动收口在成功路径调用（此时世界行动已把
-        state.world_state 落盘，按最新字典解析不会被覆盖）；失败回滚路径
-        直接清空队列（见 api.py 回滚点）。
-        """
-        pending = getattr(self, "_pending_obsession_discards", None)
-        if not pending:
-            return 0
-        self._pending_obsession_discards = []
-        held_ids = {id(item) for _holder, item in iter_held_relic_pairs(self)}
-        landed = 0
-        for owner_id, item in pending:
-            if id(item) in held_ids:
-                continue  # 已回滚/重新持有：不是丢弃态，不重复落地
-            if land_discarded_relic_to_world(self, owner_id, item, world=world) is not None:
-                landed += 1
-        return landed
 
     def note_relic_gained(self, relic: Relic, initial: bool = False,
                           holder: Optional[Entity] = None) -> bool:
@@ -3746,6 +3748,9 @@ class GameState:
             "dragon_hearts": [d.to_dict() for d in self.dragon_hearts],
             "death_book_wisdom": self.death_book_wisdom,
             "death_book_legacies": self.death_book_legacies,
+            "pending_death_pages": [dict(item) for item in self.pending_death_pages],
+            "page_records": [dict(item) for item in self.page_records],
+            "soul": dict(self.soul),
             "sealed_candidate": self.sealed_candidate,
             # 角色性格特征（只导出仍被追踪的存活角色，见 engine/personality.py）
             "personality_traits": personality_export_for_ai(self),
@@ -3790,6 +3795,32 @@ class GameState:
             container = getattr(self, home)
             container.insert(min(index or 0, len(container)), entity)
         entity._delayed_by_seal = False
+
+    def merge_duplicate_items(self) -> None:
+        """把每名持有者身上的同名遗物合并为一件（取得同名遗物即合并）。"""
+        holders = [((self.relics, self.consumables), self.stolen_relics)]
+        for entity in (self.friends + self.employees + self.temp_friends + self.enemies):
+            holders.append(((getattr(entity, "relics", None), getattr(entity, "consumables", None)),
+                            getattr(entity, "stolen_relics", None)))
+        for pools, stolen in holders:
+            seen: dict[str, list] = {}
+            done: set[int] = set()
+            for pool in pools:
+                if pool is None or id(pool) in done:
+                    continue
+                done.add(id(pool))
+                kept = []
+                for item in pool:
+                    if item.name in (stolen or {}):
+                        kept.append(item)   # 豪夺在手：到期要原样归还，不并账
+                        continue
+                    same = seen.setdefault(item.name, [])
+                    if any(first is not item and first.merge(item) for first in same):
+                        continue
+                    same.append(item)
+                    kept.append(item)
+                if len(kept) != len(pool):
+                    pool[:] = kept
 
     def get_all_player_side(self) -> list[Entity]:
         """获取己方所有实体（[员工]需 is_deployed=True 才计入战场；已死亡者不再计入本场战斗）

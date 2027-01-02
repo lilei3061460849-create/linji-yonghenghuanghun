@@ -1,3 +1,4 @@
+# 层级：规则层
 """交替优先权下的可暂停施法窗口专项。"""
 from engine.api import GameEngine
 from engine.models import DaoWen, DaoWenInstance, Entity, StatusEffect

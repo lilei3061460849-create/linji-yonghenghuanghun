@@ -1,8 +1,9 @@
-"""2026-12-27 裁定守护：【再生】持续∞到期扣回实际量（可扣到0）、【慈悲】永久回复，
+# 层级：规则层
+"""【再生】临时生命最先被消耗、战终只清剩余（可扣到0）、【慈悲】永久回复，
 及遗物【猩红果实】【苍白之花】整件删除。
 
 对应条文：
-- 再生X：支付X法力，目标生命+X²，持续∞。到期扣回实际加上的量，可扣到0。
+- 再生X：支付X法力，目标生命+X²，持续∞。临时生命最先被消耗，到期只清还剩下的。
 - 慈悲X：支付X法力，目标生命+X，永久。（后天道纹，与再生为转换边）
 """
 import os
@@ -96,18 +97,32 @@ def test_battle_end_deducts_regen_borrowed_keeps_other_damage():
     assert p.is_alive
 
 
-def test_regen_battle_end_can_deduct_to_zero():
-    """可扣到0：扣回后归零即命零（与普通局内回复保底1不同）。"""
+def test_damage_consumes_regen_first_and_battle_end_clears_only_remainder():
+    """G4：临时生命最先被消耗，战终只清还剩下的，不额外扣真实生命。"""
     e = _engine()
     p = e.state.player
     p.blood_limit = 60
     p.current_hp = 10
     p.healed_this_battle = 0
     _cast(e, "再生", 2)  # +4 → 14
-    p.current_hp = 4     # 之后被打残到恰好等于再生借入量
+    p.current_hp = 4     # 失去10：先吃掉4点临时生命
+    assert int(p._regen_borrowed_total) == 0
     e._action_battle_end({})
-    assert p.current_hp == 0
-    assert not p.is_alive
+    assert p.current_hp == 4
+    assert p.is_alive
+
+
+def test_partial_consumption_clears_only_remaining_regen():
+    e = _engine()
+    p = e.state.player
+    p.blood_limit = 60
+    p.current_hp = 10
+    p.healed_this_battle = 0
+    _cast(e, "再生", 3)  # +9 → 19
+    p.current_hp = 15    # 失去4：临时生命剩5
+    assert int(p._regen_borrowed_total) == 5
+    e._action_battle_end({})
+    assert p.current_hp == 10
 
 
 def test_cibei_heal_is_permanent_at_battle_end():

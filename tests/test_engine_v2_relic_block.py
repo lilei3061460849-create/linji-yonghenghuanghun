@@ -1,3 +1,4 @@
+# 层级：实现层
 """Receipts for shield absorption and a mana payment that leaves zero."""
 from tests.test_engine_v2_migration import SOURCE, grant_target_card, use_secondary
 from tests.test_engine_v2_migration import pair as pair
@@ -8,7 +9,7 @@ from tests.test_engine_v2_relic_overheal import shield
 def test_block_rebound_happens_once_per_hit_even_for_multiple_shield_batches(pair):
     owner = pair.modern[0]
     old, bell = attach_stock(pair, "block_rebound_bell")
-    second_old, second_bell = attach_stock(pair, "block_rebound_bell")
+    _, second_bell = attach_stock(pair, "block_rebound_bell")
     pair.give("铸盾")
     grant_target_card(pair, 1, "阴阳")
     for _ in range(2):
@@ -20,8 +21,9 @@ def test_block_rebound_happens_once_per_hit_even_for_multiple_shield_batches(pai
     assert [hit.shield_absorptions.get(owner, 0) for hit in result.effects] == [2, 3, 0]
     assert [hit.actual_life_loss for hit in result.effects] == [0, 2, 0]
     assert shield(owner) == pair.legacy[0].shield == 3
-    assert bell.durability == old.current_uses == 3
-    assert second_bell.durability == second_old.current_uses == 5
+    # 现行引擎同名合并为一件（耐久相加）；engine_v2 原型仍分件记账。
+    assert (bell.durability, second_bell.durability) == (3, 5)
+    assert (old.current_uses, old.max_uses) == (8, 10)
 
 
 def test_pierce_loss_and_full_hit_interception_are_not_shield_rebounds(pair):

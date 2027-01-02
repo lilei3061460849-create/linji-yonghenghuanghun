@@ -1,3 +1,4 @@
+# 层级：规则层
 """
 pytest 风格测试 - 真龙之心（龙心谷终音法器，代价累积 + 8 种龙族遗物）
 
@@ -22,6 +23,9 @@ from tests.attack_support import deal_damage, resolve_yinyang as resolve_player_
 from engine.api import GameEngine
 from engine.models import Entity, DaoWen, DaoWenInstance
 from tests.monster_phase_support import resolve_monster_phase
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 def _new_engine(region="龙心谷", name="老张", speed=8, mana=6, dbsuffix="a"):
@@ -206,6 +210,7 @@ def test_dragon_claw_doubles_attack_power():
     player.current_mana = 3
     assert not hasattr(player, "effective_attack_power")
     target = engine.state.enemies[0]
+    target.relics = []   # 隔离怪物随机遗物
     dealt = deal_damage(engine.combat, player, target, 5)
     assert dealt["damage_dealt"] == 10, "龙族利爪：5点伤害翻倍为10（法力3也不影响）"
     bare = _new_engine(dbsuffix="clawbare")

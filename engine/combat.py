@@ -8,10 +8,11 @@ import math
 import weakref
 from contextlib import contextmanager
 from typing import Optional, Any
+from .death_pages import settle_unclaimed
 from .models import Entity, StatusEffect, GameState, DaoWenInstance, DaoWen, Spell, Consumable
 from .daowen import DaoWenEngine, ResonanceEngine
 from .dice import DiceEngine
-from .enums import (ActionPhase, TriggerTiming, InterruptType, DamageType,
+from .enums import (GamePhase, ActionPhase, TriggerTiming, InterruptType, DamageType,
                     EffectPolarity, CostType)
 from .dm_rulings import Interrupt
 from .combat_events import CombatEvent, CombatEventType, register_combat_event_observer
@@ -27,7 +28,9 @@ from .gamedata import REGION_EXCLUSIVE_DAOWEN as REGION_EXCLUSIVE_DAOWEN_DATA
 from .selection import SelectionSequence
 from .settlement_choices import SettlementChoice, SettlementChooser
 
-# 【凡庸】连续无净变化的回合阈值：自身行动与触发链连续 N 回合未使战场净状态变化 → 炸裂。这是**规则层**的反乌龟机制，必须优先于 sim 层的死锁
+# 【凡庸】连续无变化的回合阈值：自身行动与触发链连续 N 回合未使战场局面变化 → 炸裂。
+# 当前生命任何实际升降（含被打、含同回合加10减10）都打破计数，见 Entity.__setattr__。
+# 这是**规则层**的反乌龟机制，必须优先于 sim 层的死锁
 # 防护（后者只是防卡死的程序兜底，不得抢在规则之前结束战斗，更不得擅定胜负）。
 # sim/duel_pvp.py 直接导入本常量推导兜底阈值，避免两处硬编码各自漂移。
 # 阈值唯一事实源在 Entity（engine/models.py::Entity.MEDIOCRITY_ROUNDS）。
@@ -124,6 +127,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         # same public selection sequence without adding parallel selection branches.
         self._selection_sequence_stack: list[SelectionSequence] = []
         self._ended_turn_sides = set()
+        self._ended_actors: set[str] = set()
         # 【回锋刀】缺省目标用"当前法术步骤的主目标"（2026-11-02）：单步道纹结算
         # 期间临时写入，结算完立刻还原；哨兵初值必须是 None，否则预演沙盒的
         # 全图零污染检查会把它当成新出现的引擎状态。
@@ -542,33 +546,16 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         return {"note": note, "reason": reason,
                 "attribute_point_reward": reward_total, "death_rewards": death_rewards}
 
-    def disengage_kill_rewards(self) -> tuple[int, list[dict]]:
-        """玩家脱战（【逃离】/血翼等）前结算本场已命零怪物的属性点奖励。
+    def pool_kill_rewards(self) -> tuple[int, list[dict]]:
+        """本场已当场进入玩家属性点池的击杀奖励（只读汇总，不重复发放）。"""
+        rewards = [dict(entry) for entry in self.state.event_modifiers.get("kill_rewards", [])
+                   if entry.get("pool")]
+        return sum(entry["reward"] for entry in rewards), rewards
 
-        正文「敌方一侧逃离不给[属性点]」针对的是**逃走／未命零**的怪物，不是玩家已击杀的怪物；
-        过滤条件与战终命零公式一致：已命零且非雕塑／救赎／癌变／还债／永久离场，
-        每只发 ceil(attribute_points_total × 20%)，进入统一属性点池 state.attribute_points。
-        本方法只计算并把奖励记入池中，不清场（由调用方清理 enemies）。
-        """
-        total = 0
-        rewards: list[dict] = []
-        for monster in self.state.enemies:
-            if (monster.is_alive or monster.is_departed or monster.is_sculptured
-                    or monster.removed_without_kill or monster.is_proliferated
-                    or monster.is_debt_bound):
-                continue
-            reward = math.ceil(int(monster.attribute_points_total) * 0.2)
-            total += reward
-            death_parent = normalize_context(getattr(monster, "_death_ctx", None))
-            reward_ctx = make_context(
-                timing="escape", source="命零属性点奖励", source_type="system",
-                target=monster, mechanic="combat_resolution", subtype="death_attribute_point_reward",
-                amount=reward, tags={"death", "attribute_points", "disengage"},
-                parent_event_id=death_parent.event_id if death_parent else None,
-            )
-            rewards.append({"name": monster.name, "reward": reward, "ctx": reward_ctx.to_dict()})
-        if total:
-            self.state.attribute_points += total
+    def disengage_kill_rewards(self) -> tuple[int, list[dict]]:
+        """脱战收尾：汇总本场已到账的击杀奖励并清账。"""
+        total, rewards = self.pool_kill_rewards()
+        self.state.event_modifiers.pop("kill_rewards", None)
         return total, rewards
 
     # ==================== 【逃离】（先天道纹，2026-12-07 用户裁定）====================
@@ -976,14 +963,14 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             result.append(entity)
         return result
 
-    def save_skipped_action_carry(self, side: str) -> list[dict]:
+    def save_skipped_action_carry(self, side: str, actor: Optional[Entity] = None) -> list[dict]:
         """跳过当前阵营回合：保存各实体当时尚未消耗的全部有效出手。
 
         只写入下一回合字段，不立即改动本回合预算。再次跳过时以“当前有效预算－
         已实际消耗”重新保存，因此已花出手不会被重复结转，连续跳过也会逐回合累积。
         """
         logs = []
-        for entity in self._action_carry_entities(side):
+        for entity in ([actor] if actor is not None else self._action_carry_entities(side)):
             budget = self.single_round_action_count(entity)
             remaining = max(0, budget - entity.actions_used_this_round)
             entity.actions_carried_next_round = remaining
@@ -1224,6 +1211,79 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         """该角色本次是否还能主动行动。"""
         return self.can_act(entity)
 
+    # ==================== 单人排队（要求 G1） ====================
+    # 不分敌我：法限→血限→当前生命从大到小排成一队；三项全同者成组，首回合随机、
+    # 之后轮转；中途进场排队尾。队首可连续用完出手，【跳过】只结束自己。
+
+    def _queue_participants(self) -> list[Entity]:
+        entities = self.state.get_all_player_side() + self.state.get_all_enemy_side()
+        return [e for e in entities if getattr(e, "in_combat", True)]
+
+    def queue_active(self) -> bool:
+        """回始排过队才按队列裁定出手权。"""
+        return bool(self.state.turn_order) and self.state.phase == GamePhase.IN_COMBAT.value
+
+    def build_turn_order(self) -> list[str]:
+        groups: dict[tuple, list[Entity]] = {}
+        for entity in self._queue_participants():
+            groups.setdefault(self._priority_key_of(entity), []).append(entity)
+        ties = self.state.event_modifiers.setdefault("turn_tie_groups", {})
+        order: list[str] = []
+        for key in sorted(groups, reverse=True):
+            ids = [e.runtime_id for e in groups[key]]
+            if len(ids) > 1:
+                group_key = "|".join(sorted(ids))
+                record = ties.get(group_key)
+                if record is None:
+                    pool, picked = list(ids), []
+                    while len(pool) > 1:
+                        roll = self.dice.auto_roll(
+                            "turn_order_tie", list(range(len(pool))),
+                            context="排队三项全同：首回合随机次序")
+                        picked.append(pool.pop(roll["selected"]))
+                    record = ties[group_key] = {"order": picked + pool, "rounds": 0}
+                turn = record["rounds"] % len(ids)
+                record["rounds"] += 1
+                ids = record["order"][turn:] + record["order"][:turn]
+            order.extend(ids)
+        self.state.turn_order = order
+        return order
+
+    def turn_queue(self) -> list[Entity]:
+        """当前队列；尚未登记的中途进场者接在队尾。"""
+        by_id = {e.runtime_id: e for e in self._queue_participants()}
+        queue = [by_id.pop(i) for i in self.state.turn_order if i in by_id]
+        return queue + list(by_id.values())
+
+    def _can_still_act(self, entity: Entity) -> bool:
+        return (entity.is_alive
+                and entity.runtime_id not in self._ended_actors
+                and entity.actions_used_this_round < self.single_round_action_count(entity)
+                and self.entity_can_take_active_action(entity))
+
+    def _side_of(self, entity: Entity) -> str:
+        return "player_side" if self.state.on_player_side(entity) else "opponent_side"
+
+    def current_actor(self) -> Optional[Entity]:
+        """当前持有出手权者：持权方（turn_side）在队列里最靠前的可行动者。
+
+        turn_side 每次都由 ``sync_turn`` 按整队队首写入，故正常流程下这就是队首；
+        持权方无人可行动时退回整队队首。
+        """
+        eligible = [e for e in self.turn_queue() if self._can_still_act(e)]
+        return next((e for e in eligible if self._side_of(e) == self.state.turn_side),
+                    eligible[0] if eligible else None)
+
+    def sync_turn(self) -> Optional[Entity]:
+        """登记新进场者，并让 turn_side 跟随队首所在阵营。"""
+        known = set(self.state.turn_order)
+        self.state.turn_order.extend(
+            e.runtime_id for e in self._queue_participants() if e.runtime_id not in known)
+        actor = next((e for e in self.turn_queue() if self._can_still_act(e)), None)
+        if actor is not None:
+            self.state.turn_side = self._side_of(actor)
+        return actor
+
     def side_can_act(self, side: str) -> bool:
         """该侧是否还有未用完的出手预算（存活；get_all_* 已排除死者）。
 
@@ -1239,66 +1299,13 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         return any(
             e.is_alive
             and getattr(e, "in_combat", True)
-            and e.actions_used_this_round < self.single_round_action_count(e)
-            and self.entity_can_take_active_action(e)
+            and self._can_still_act(e)
             for e in entities)
 
     @staticmethod
     def _priority_key_of(entity) -> tuple:
         """先手三项：法限→血限→当前生命，数值大者先手。"""
         return (entity.mana_limit, entity.blood_limit, entity.current_hp)
-
-    def _stats_priority_side(self) -> str:
-        """按先手属性决定回始先手——**通用规则**，所有战斗同一口径。
-
-        规则正文·战斗行动：[法限]→[血限]→当前生命，数值大者先手；
-        三项完全相同则随机首手、之后每回合交替（不再有
-        「仅死斗适用」，也不再限制开放地图对局）。
-        先手方若本回合已无出手权（沉溺/无力/预算耗尽），交给另一侧，避免死在
-        「拿不到优先权」的一侧。
-        """
-        player = self.state.player
-        player_key = (None if player is None or not player.is_alive
-                      else self._priority_key_of(player))
-        enemy_keys = [self._priority_key_of(e) for e in self.state.enemies
-                      if e is not None and e.is_alive
-]
-        enemy_key = max(enemy_keys) if enemy_keys else None
-        if player_key is None and enemy_key is None:
-            return "player_side"
-        if enemy_key is None:
-            side = "player_side"
-        elif player_key is None:
-            side = "opponent_side"
-        elif player_key != enemy_key:
-            side = "player_side" if player_key > enemy_key else "opponent_side"
-        else:
-            first = self.state.event_modifiers.get("duel_priority_tie_first")
-            if not first:
-                roll = self.dice.auto_roll(
-                    "duel_priority_tie_first", ["player_side", "opponent_side"],
-                    context="先手三项完全平局：随机首手")
-                first = roll["selected"]
-                self.state.event_modifiers["duel_priority_tie_first"] = first
-            # 用「第几次平局」计数交替，不用 current_round 奇偶：回始时回合号已经
-            # 递增过，奇偶会和「这是第几回合」错开一位。
-            tied = int(self.state.event_modifiers.get("duel_priority_tie_rounds", 0))
-            self.state.event_modifiers["duel_priority_tie_rounds"] = tied + 1
-            side = first if tied % 2 == 0 else (
-                "opponent_side" if first == "player_side" else "player_side")
-        if not self.side_can_act(side):
-            other = "opponent_side" if side == "player_side" else "player_side"
-            if self.side_can_act(other):
-                return other
-        return side
-
-    def _initial_priority_side(self) -> str:
-        """回始先手：一律按先手属性判定（见 `_stats_priority_side`）。
-
-        旧实现在这里写「轮回者侧优先」，那等于给玩家一个结构性先手红利，
-        也把先手规则锁进了死斗兼容路径；两者都已按删除。
-        """
-        return self._stats_priority_side()
 
     def round_start(self, relic_choices: Optional[dict] = None) -> dict:
         """
@@ -1379,6 +1386,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             owns_relic = self._relic_active(e, MONSTER_MANA_RELIC)
             relic_unsealed = True
             e.net_change_this_round = False
+            e.hp_changed_this_round = False
             if e.mana_limit > 0 and owns_relic and relic_unsealed:
                 amount = e.mana_limit
                 mana_before = e.current_mana
@@ -1502,11 +1510,14 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
 
         self._priority_passes = 0
         self._ended_turn_sides.clear()
+        self._ended_actors.clear()
         # 回始的初始出手权交给实际还能行动的一方：轮回者侧可能因【沉溺】、
         # 【封印】或出手预算为0而完全无法行动，此时把出手权留在无行动能力
         # 的一侧会让怪物阶段永远无法开始。双方都不能行动时保持轮回者侧，
         # 由统一子阶段门禁直接进入回终。
-        self.state.turn_side = self._initial_priority_side()
+        self.build_turn_order()
+        if self.sync_turn() is None:
+            self.state.turn_side = "player_side"
         return {
             "round": self.state.current_round,
             "phase": "回始",
@@ -1532,7 +1543,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             "actions_carried_this_round", "actions_carried_next_round",
             "heavy_shackles_action_penalty",
             "blood_oath_used_this_round", "mana_inflicted_this_round",
-            "damage_dealt_this_round", "net_change_this_round",
+            "damage_dealt_this_round", "net_change_this_round", "hp_changed_this_round",
         )
         saved_fields = {}
         for field_name in cycle_fields:
@@ -1567,6 +1578,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
                 target.heavy_shackles_action_penalty = 0
                 target.damage_dealt_this_round = 0
                 target.net_change_this_round = False
+                target.hp_changed_this_round = False
                 target.blood_oath_used_this_round = False
                 target.mana_inflicted_this_round = 0
 
@@ -1690,7 +1702,7 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             # （原畸变·结算位置）。凡庸之后的回终机制禁止注册到 ROUND_END
             # （会改变既有顺序），详见机制迁移台账。
             effects.extend(self._dispatch_phase(Phase.ROUND_END, target=entity))
-            # 凡庸只在此拍更新计数；达阈值者稍后按「非轮回者优先」结算。
+            # 凡庸只在此拍更新计数；达阈值者稍后按当前生命从低到高结算。
             if entity.is_alive:
                 why = self._tick_mediocrity_counters(entity)
                 if why:
@@ -2011,7 +2023,13 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             # （缄默面具=5、帮派令=10 同相位按 priority 保持原序；负岳索之前）——顺序与迁移前一致。
             # 帮派令已迁移为声明层 Mechanism（engine/mechanisms/builtins.py）；
             # process_relics 只宣布时点，具体机制条件/效果都在声明层。
-            logs.extend(self._dispatch_phase(Phase.BATTLE_START, target=player))
+            # 谁持有谁战始生效（G2）：按场上每个参战者分发，条件层按其自身持有判定。
+            combatants = [player, *self.state.friends, *self.state.employees,
+                          *self.state.temp_friends, *self.state.enemies]
+            for entity in combatants:
+                logs.extend(self._bind_page_spells(entity))
+            for entity in combatants:
+                logs.extend(self._dispatch_phase(Phase.BATTLE_START, target=entity))
             refs = self._combat_entity_refs()
             if "负岳索" in relics:
                 target = refs[choices["负岳索"]["target_ref"]]
@@ -2026,11 +2044,12 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             if "烙痕钉" in relics:
                 self.state.event_modifiers["brand_nail_target_ref"] = choices["烙痕钉"]["target_ref"]
                 logs.append("烙痕钉：已锁定目标")
-            for ally in self.state.friends + self.state.employees:
-                logs.extend(self._dispatch_phase(Phase.BATTLE_START_AFTER_CHOICES, target=ally))
+            for entity in combatants:
+                logs.extend(self._dispatch_phase(Phase.BATTLE_START_AFTER_CHOICES, target=entity))
         # 机制系统：BATTLE_END 相位分发。位置=战终遗物段顶部；
         # process_relics 只宣布时点，具体机制条件/效果都在声明层。
         if trigger == "battle_end":
+            settle_unclaimed(self.state)
             logs.extend(self._dispatch_phase(Phase.BATTLE_END, target=player))
         return logs
 
@@ -2065,13 +2084,14 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
         return self.state.battle_over()
 
     def _tick_mediocrity_counters(self, entity: Entity) -> Optional[str]:
-        """本角色本回合的行动及其触发链未使战场发生净变化则累加。"""
-        if entity.net_change_this_round:
+        """本角色本回合未使战场局面变化则累加；当前生命任何实际升降也打破计数。"""
+        hp_changed, entity.hp_changed_this_round = entity.hp_changed_this_round, False
+        if entity.net_change_this_round or hp_changed:
             entity.no_net_change_rounds = 0
         else:
             entity.no_net_change_rounds += 1
         if entity.no_net_change_rounds >= MEDIOCRITY_ROUNDS:
-            return "连续五回合未能使战场净状态变化"
+            return "连续五回合未能使战场局面变化"
         return None
 
     def _apply_mediocrity(self, entity: Entity, why: str) -> list[dict]:
@@ -2109,16 +2129,14 @@ class CombatEngine(DamageDeathMixin, CostPaymentMixin,
             self.state.last_death_cause = "mediocrity"
         effects = [{"type": "mediocrity", "entity": entity.name,
                     "note": f"{why}，触发【凡庸】：凭空全身炸裂，直接死亡"}]
-        if entity.entity_type == "怪物":
-            # 旧【残骸】（恢复20生命+异变10）与旧【自由结晶】
-            # （喂3次触发救赎）合并重做为单一【自由结晶】，效果见 物品索引.md。
-            self.state.consumables.append(
-                Consumable(name="自由结晶",
-                           effect=("对[目标]使用后使其随机付出一种代价，共计10；"
-                                   "若目标是生命≤20%血限的怪物，强制触发救赎事件"),
-                           current_uses=1, max_uses=1))
-            effects.append({"type": "mediocrity_loot", "entity": entity.name,
-                            "note": "轮回者获得消耗品【自由结晶】(1/1)"})
+        # 任一角色凡庸同口径产出【自由结晶】（效果见 物品索引.md）。
+        self.state.consumables.append(
+            Consumable(name="自由结晶",
+                       effect=("对[目标]使用后使其随机付出一种代价，共计10；"
+                               "若目标是生命≤20%血限的怪物，强制触发救赎事件"),
+                       current_uses=1, max_uses=1))
+        effects.append({"type": "mediocrity_loot", "entity": entity.name,
+                        "note": "轮回者获得消耗品【自由结晶】(1/1)"})
         return effects
 
     def can_act(self, entity: Entity, action_type: str | None = None) -> bool:

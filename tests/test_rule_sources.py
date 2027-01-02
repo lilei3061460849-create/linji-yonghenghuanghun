@@ -1,3 +1,4 @@
+# 层级：实现层
 """拆分后多事实源的提取与非法配置校验。"""
 from pathlib import Path
 import pytest
@@ -34,7 +35,7 @@ def test_project_rules_are_extracted_from_their_authoritative_documents():
     # 第2批§5甲：删【虚耗】通用正文条目 → 33。
     # 第2批§1：道纹条文事实源改《全道纹索引》（引擎生成），common_daowen 改为全量 86 条
     # （先天+通用+普通后天+副本专属），旧「通用正文去重计数」口径废止。
-    assert len(facts["common_daowen"]) == 87  # 2026-12-27 新增【慈悲】
+    assert len(facts["common_daowen"]) == 92  # 2026-12-27 新增【慈悲】
     assert len(facts["dungeon_daowen"]) == 55
     # 2026-11-30（Issue #150）：法术大全补回【镇魔印】条目（引擎 SPELL_FLOWS 与
     # BUILTIN_SPELL_DAOWEN 一直有它，只有《死者之书》缺条文，本测试的下一条

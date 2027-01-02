@@ -1,3 +1,4 @@
+# 层级：实现层
 """护栏：`全道纹索引.md` 必须与引擎/事实源逐字一致。
 
 为什么需要这条（2026-10-11）：
@@ -32,7 +33,7 @@ def test_daowen_index_is_up_to_date_with_the_engine():
     index_text = INDEX.read_text(encoding="utf-8")
     # 以生成器实际条数为准。
     # 2026-12-27：新增【慈悲】后收录 87 条。
-    assert "本索引收录 87 条道纹" in index_text
+    assert "本索引收录 92 条道纹" in index_text
     # 2026-11-02：龙心谷三纹实装，草案节点清零，索引不再挂「含N种草案」。
     assert "尚未接入运行时的草案节点" not in index_text
     # 2026-11-02 节点组大改：遗物化占位整批撤销，索引里不应再有「？？」节点。

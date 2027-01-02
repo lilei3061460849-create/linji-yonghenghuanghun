@@ -1,3 +1,4 @@
+# 层级：规则层
 """乱葬岗（二阶）专属事件契约测试。
 
 覆盖6事件：纸人冥婚/镇尸棺材钉/悬木红煞/孤坟香案/赶尸栈房/无名将军墓。
@@ -11,6 +12,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
 from engine.models import Entity, Relic
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 def _engine(suffix: str, with_ally=True) -> GameEngine:
@@ -167,7 +171,7 @@ def test_ganshi_option2_huangfu():
     r = _resolve(e, "赶尸栈房", 2, x=2)
     assert r["success"], r
     huangfu = [c for c in e.state.consumables if c.name == "黄符"]
-    assert len(huangfu) == 2
+    assert [(c.current_uses, c.max_uses) for c in huangfu] == [(2, 2)], "同名合并"
 
 
 def test_ganshi_option2_missing_x_rejected():

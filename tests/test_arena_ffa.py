@@ -1,3 +1,4 @@
+# 层级：实现层
 """养蛊场（怪物互斗训练模式）的引擎闸门与失败品判据。
 
 覆盖三件事（全部由基础规则决定，引擎里没有「养蛊场模式」开关）：
@@ -11,6 +12,9 @@ import sys
 from pathlib import Path
 
 import pytest
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -105,8 +109,8 @@ def test_arena_ffa_lets_monsters_fight_each_other():
     assert e.state.enemies[1].current_hp < hp_before, "养蛊场里怪物应当能打掉对手生命"
 
 
-def test_arena_ffa_allows_single_and_full_actor_submissions():
-    """养蛊场既能逐个 actor 交替提交，也接受 prepare 快照的完整多 actor 批次。"""
+def test_arena_ffa_prepares_one_actor_at_a_time():
+    """养蛊场按单人排队逐个 actor 提交。"""
     e = arena.build_arena(_lineup(2))
     res = _prepare(e)
     actor = res["actors"][0]
@@ -118,20 +122,10 @@ def test_arena_ffa_allows_single_and_full_actor_submissions():
     assert ok["success"], f"养蛊场应当接受单 actor 提交: {ok.get('error')}"
     assert e.state.combat_subphase == "player_actions", "还有怪物没出手，子阶段应退回玩家行动阶段"
 
-    # 多 actor 批次必须覆盖完整 prepare 快照，且每个 actor 仍只提交一个真实行动。
+    # 单人排队：每次 prepare 只给出当前持有出手权的那一只。
     e2 = arena.build_arena(_lineup(2))
     res2 = _prepare(e2)
-    both = []
-    for a2 in res2["actors"]:
-        ref2 = _first_target(a2)
-        both.append({"actor_ref": a2["actor_ref"],
-                     "daowen": {"name": "阴阳", "x": 1,
-                                "target_ref": ref2}})
-    out2 = e2.execute_action("resolve_monster_phase", {"token": res2["token"], "choices": both})
-    assert out2["success"], f"完整多 actor 批次应被接受: {out2.get('error')}"
-    assert e2.state.pending_monster_phase == {}, "完整批次成功后必须清除 pending token"
-    assert len(out2["result"]["details"]) >= len(res2["actors"]), out2["result"]
-    assert all(m.net_change_this_round for m in e2.state.enemies), "批次内每个真实行动者都应单独记净变化"
+    assert len(res2["actors"]) == 1
 
 
 def test_ffa_self_kill_is_scored_zero():
@@ -296,7 +290,7 @@ def test_self_kill_rule_has_teeth():
 def test_ffa_kill_is_rewarded():
     """击杀对手 = 加分（适应度里含击杀项，且赢家不为 0）。"""
     res = arena.run_match(_lineup(2), dict(arena.DEFAULT_WEIGHTS), seed=0, max_rounds=8,
-                          setup=lambda e: setattr(e.state.enemies[0], "current_hp", 1))
+                          setup=lambda e: setattr(e.state.enemies[1], "current_hp", 1))
     killer = [i for i, s in res["stats"].items() if s["kills"] > 0]
     assert killer, "应当出现击杀"
     assert res["stats"][killer[0]]["self_kill"] is False

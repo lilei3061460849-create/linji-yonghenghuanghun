@@ -1,3 +1,4 @@
+# 层级：实现层
 """角色卡 GitHub 同步（webapp/character_sync.py）的单元测试。
 
 同步会真的提交/推送，所以这里**不碰真仓库**：把 ``_git`` 换成假实现，
@@ -85,3 +86,11 @@ def test_sync_reports_success_and_skips_empty_commit(monkeypatch, tmp_path):
     assert result["committed"] is False
     assert result["commit"] == "abc1234"
     assert not any(args[0] == "commit" for args in seen)
+
+
+def test_server_save_routes_never_auto_sync():
+    """E-04：保存/删除不自动提交推送公开仓库，只有手动同步路由调用 sync。"""
+    import pathlib
+    source = pathlib.Path("webapp/server.py").read_text(encoding="utf-8")
+    assert source.count("character_sync.sync(") == 1
+    assert 'character_sync.sync("手动同步")' in source

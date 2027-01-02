@@ -1,3 +1,4 @@
+# 层级：规则层
 """手操 2026081311 探灯贾凡复现的引擎回归锁。
 
 1. 同名重复怪 + 封印尸体：declare_evolution 必须命中活着的那只
@@ -15,6 +16,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
 from engine.models import Consumable, DaoWen, DaoWenInstance, Entity, Relic, StatusEffect
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 def _engine(suffix: str, region: str = "扭曲都市") -> GameEngine:

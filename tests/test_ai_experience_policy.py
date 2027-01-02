@@ -1,3 +1,4 @@
+# 层级：实现层
 """AI_EXPERIENCE.md 当前工程准则与协作规范契约。"""
 from pathlib import Path
 import os
@@ -18,8 +19,11 @@ def test_ai_knowledge_base_contains_current_engineering_and_collaboration_policy
     assert result == {"rules": 12, "delivery_sections": 7, "stale_headings": 0}
     text = KNOWLEDGE.read_text(encoding="utf-8")
     assert "## AI开发协作规范" in text
-    assert "### 1. 游戏规则优先于架构统一" in text
-    assert "### 1.1 同类对象遵循统一规则，禁止未声明的隐性特例" in text
+    assert "- 1 游戏规则优先于架构统一" in text
+    assert "- 1.1 同类对象遵循统一规则，禁止未声明的隐性特例" in text
+    log = (ROOT / "AI_EXPERIENCE_LOG.md").read_text(encoding="utf-8")
+    assert "### 1. 游戏规则优先于架构统一" in log
+    assert "### 1.1 同类对象遵循统一规则，禁止未声明的隐性特例" in log
     for marker in (
         "同类对象必须遵循同一套正式规则",
         "对象身份、阵营、来源、所属阶段、AI/玩家控制身份或调用入口",
@@ -27,7 +31,7 @@ def test_ai_knowledge_base_contains_current_engineering_and_collaboration_policy
         "适用对象、触发条件、改变的行为",
         "消除所有没有正式规则依据的隐性特例",
     ):
-        assert marker in text, marker
+        assert marker in log, marker
     for marker in (
         "## AI角色扮演、协作规范与推演铁律",
         "### 职责划分",
@@ -50,7 +54,7 @@ def test_ai_knowledge_base_contains_current_engineering_and_collaboration_policy
         "seed=901",
         "四项并行任务",
     ):
-        assert marker not in text, marker
+        assert marker not in text + log, marker
 
 
 def test_missing_collaboration_rule_is_rejected(tmp_path):

@@ -1,3 +1,4 @@
+# 层级：规则层
 """
 正文战斗规则严格合规性全量测试（Canonical Combat Pipeline & Iron Laws Audit）
 严格按 README《七步原子时序切片流水线》与《推演铁律》审计战斗程序：

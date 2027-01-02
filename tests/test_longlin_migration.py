@@ -1,3 +1,4 @@
+# 层级：实现层
 """龙鳞转遗物后：固定减伤、持有判定、单路径执行与事件链验证。"""
 from __future__ import annotations
 

@@ -1,3 +1,4 @@
+# 层级：规则层
 """【煌妖幡】／【造生】妖怪：多只、页数、休眠与主动唤醒。"""
 import pickle
 
@@ -7,6 +8,9 @@ from engine.death_pages import bind_resources
 from engine.models import Entity
 from engine.world import WorldActorState, WorldState
 from engine.yaoguai import BANNER_CAPACITY, BANNER_NAME, owned_yaoguai
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 def make_engine(tmp_path, *, banner=True, world=True):

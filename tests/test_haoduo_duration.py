@@ -1,3 +1,4 @@
+# 层级：规则层
 """【豪夺】"持续X"的计时口径回归（2026-11-01）。
 
 历史洞：calculate_haoduo 同时给出 duration=X，通用状态块会再挂一份【豪夺】，
@@ -13,6 +14,9 @@ from engine.daowen import DaoWenEngine
 from engine.models import DaoWen, DaoWenInstance, Relic
 from tests.test_daowen_wiring import _engine, _give, _monster
 from tests.setup_support import hand_priority_to_player
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 def setup(suffix, attribute_points=100):

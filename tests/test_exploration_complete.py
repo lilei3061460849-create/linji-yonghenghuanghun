@@ -1,3 +1,4 @@
+# 层级：规则层
 """旧局外探索入口已退役；探索与事件发现由开放世界地图承载。"""
 from engine.api import GameEngine
 from tests.setup_support import finish_initial_daowen
@@ -25,7 +26,7 @@ def _engine(tmp_path):
 
 def test_all_declared_events_are_still_parsed():
     engine = GameEngine(rng_seed=1)
-    assert len(engine.event_pool.events) == 36
+    assert len(engine.event_pool.events) == 35
     assert "猩红暴雨" in engine.event_pool.events
 
 

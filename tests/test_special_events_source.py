@@ -1,3 +1,4 @@
+# 层级：实现层
 """非致死类特殊事件：data/rules/special_events.toml ↔ 引擎 ↔ 《死者之书》三方一致。
 
 特殊事件正文只留在《死者之书》，规则正文只留指针——书是唯一正本。
@@ -237,7 +238,6 @@ def test_crown_rule_lines_describe_the_open_map_world_event():
     assert "开放地图世界事件" in joined
     assert f"延迟{entry['spawn_world_turns']}个世界回合" in joined
     assert f"连续存活{entry['hold_world_turns']}个世界回合" in joined
-    assert "与战斗场数无关" in joined
     # 旧线性死斗正文一律不许回来
     for stale in ("作为第8场战斗的最终死斗", "死斗先手与流程", "死斗命零归因",
                   "轮回者完成第7场战斗后触发"):

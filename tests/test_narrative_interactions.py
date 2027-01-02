@@ -1,3 +1,4 @@
+# 层级：规则层
 """朋友/员工事件代价契约测试（回归：曾漏扣流血/属性点）。
 
 断桥余烬·接过伤者：流血10；逆行者·让他同行：失去10属性点。
@@ -9,6 +10,9 @@ from tests.setup_support import finish_initial_daowen
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 def _engine(region: str = "龙心谷") -> GameEngine:

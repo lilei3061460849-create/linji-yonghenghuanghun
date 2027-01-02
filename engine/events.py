@@ -57,8 +57,7 @@ EVENT_CONSUMABLES = {
 }
 
 EVENT_NAMES = {
-    # 过路商人的事件定义保留供地图接触时打开交易会话；build_pool会将其排除于随机事件池。
-    "通用": ["遗忘书屋", "祭坛", "过路商人", "猩红暴雨", "无名碑林", "回音长廊", "回忆当铺", "无魂泥潭"],
+    "通用": ["遗忘书屋", "祭坛", "猩红暴雨", "无名碑林", "回音长廊", "回忆当铺", "无魂泥潭"],
     "扭曲都市": ["医生", "乞丐", "血肉温室", "绝望来电", "皮衣店", "生锈邮筒", "尖叫下水道", "恶魔医务室"],
     "罪孽都市": ["遗落的赌局", "高利贷钱庄", "地下角斗场", "黑市军火贩", "通缉悬赏榜", "假钞印钞厂", "帮派断指酒吧"],
     "龙心谷": ["断桥余烬", "熔炉余火", "逆行者", "裂隙温泉", "追求者", "埋骨之地"],
@@ -158,16 +157,15 @@ class EventPool:
 
     def build_pool(self, region: str) -> list[str]:
         """当前池 = 未触发通用 + 未触发本区域专属（通用在前）"""
-        # 过路商人是地图上的独立中立角色，不属于随机地点事件池；由世界地图相遇逻辑显式打开交易会话。
         pool = [n for n in EVENT_NAMES["通用"]
-                if n in self.events and n not in self.triggered and n != "过路商人"]
+                if n in self.events and n not in self.triggered]
         pool += [n for n in EVENT_NAMES.get(region, [])
-                 if n in self.events and n not in self.triggered and n != "过路商人"]
+                 if n in self.events and n not in self.triggered]
         return pool
 
     def resolve(self, name: str):
-        """标记事件已触发；祭坛可重复投资，过路商人可在地图上反复遭遇。"""
-        if name not in {"祭坛", "过路商人"}:
+        """标记事件已触发；祭坛可重复投资。"""
+        if name != "祭坛":
             self.triggered.add(name)
         if self.current == name:
             self.current = None
@@ -265,37 +263,6 @@ def _event_preflight(text: str, engine, params: dict) -> Optional[str]:
         if (not isinstance(multiplier, int) or isinstance(multiplier, bool)
                 or multiplier < 1 or multiplier > max_multiplier):
             return f"祭坛倍率必须是1到{max_multiplier}之间的整数（本金{x}，每100本金提高1点倍率上限）"
-    if event_name == "过路商人" and text.startswith("遗物交易"):
-        direction = params.get("trade_direction")
-        relic_name = params.get("relic_name", "")
-        price = params.get("price")
-        if direction not in {"buy", "sell"}:
-            return "遗物交易必须指定trade_direction为buy或sell"
-        if not isinstance(relic_name, str) or not relic_name:
-            return "遗物交易必须指定relic_name"
-        if not isinstance(price, int) or isinstance(price, bool) or price < 0:
-            return "遗物交易必须提交非负整数price"
-        if params.get("confirmed") is not True:
-            return "必须在成交前显式确认交易双方、遗物名称与属性点价格（confirmed=true）"
-        if isinstance(price, bool) or not isinstance(price, int) or price < 0:
-            return "交易价格必须是非负整数属性点"
-        merchant = getattr(engine.state, "merchant", None)
-        if merchant is None:
-            return "过路商人尚未进入本局地区，当前没有可交易的商人库存"
-        if direction == "buy":
-            if any(r.name == relic_name for r in engine.state.relics):
-                return "你已经持有这件遗物，不可重复购买"
-            if not any(r.name == relic_name for r in merchant.relics):
-                return "过路商人当前没有这件遗物；售出后不会自动补货"
-            if price > engine.state.attribute_points:
-                return f"你没有足够属性点购买该遗物：需要{price}，当前{engine.state.attribute_points}"
-        else:
-            if not any(r.name == relic_name for r in engine.state.relics):
-                return "你当前没有这件可出售遗物"
-            if any(r.name == relic_name for r in merchant.relics):
-                return "商人已经持有同名遗物，交易不能复制遗物"
-            if price > merchant.attribute_points:
-                return f"商人属性点不足，无法支付{price}（商人当前{merchant.attribute_points}）"
     if ("销毁一件当前遗物" in text or "失去一件当前遗物" in text):
         relic_name = params.get("relic_name", "")
         if not isinstance(relic_name, str) or not any(r.name == relic_name for r in engine.state.relics):
@@ -426,41 +393,6 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
                 "random": roll["record"], "outcome": outcome,
                 "outcome_multiplier": outcome_multiplier, "multiplier": multiplier,
                 "principal": principal, "net_delta": delta, "debt_result": debt_result}
-
-    # ---- 过路商人：买入/卖出遗物，价格必须事前确认 ----
-    if event_name == "过路商人" and text.startswith("遗物交易"):
-        from .models import Relic, can_operate_relic
-        direction = params["trade_direction"]
-        relic_name = params["relic_name"]
-        price = params["price"]
-        merchant = engine.state.merchant
-        if merchant is None:
-            return {"applied": [], "instructions": [], "error": "过路商人尚未进入本局地区"}
-        if direction == "buy":
-            relic = next(r for r in merchant.relics if r.name == relic_name)
-            # 2026-12-11 用户裁定：收购他人持有的【偏执】遗物＝外部操作，一律拒绝
-            # （与世界报价求购的收方守卫同口径；持有者主动卖出自己的偏执遗物仍属自操作，放行）。
-            if not can_operate_relic(relic, engine.state.player, merchant):
-                return {"error": f"【偏执】遗物「{relic.name}」{PARANOIA_EFFECT_TEXT}，无法收购"}
-            # C6：持有【痴迷】遗物期间遗物栏锁定，拦截一切获取（含购买）。
-            if engine.state.relic_acquisition_locked(engine.state.player, incoming=relic):
-                return {"error": "遗物栏被【痴迷】锁定，无法购买遗物"}
-            engine.state.attribute_points -= price
-            merchant.attribute_points += price
-            merchant.relics.remove(relic)
-            engine.state.relics.append(relic)
-            engine.state.note_relic_gained(relic)
-            applied.append(f"与过路商人成交：买入遗物{relic_name}，支付{price}属性点；商人余额{merchant.attribute_points}，剩余{len(merchant.relics)}件遗物")
-        else:
-            relic = next(r for r in engine.state.relics if r.name == relic_name)
-            engine.state.relics.remove(relic)
-            merchant.relics.append(relic)
-            merchant.attribute_points -= price
-            engine.state.attribute_points += price
-            applied.append(f"与过路商人成交：卖出遗物{relic_name}，获得{price}属性点；商人余额{merchant.attribute_points}，现有{len(merchant.relics)}件遗物")
-        return {"applied": applied, "instructions": instructions,
-                "trade": {"merchant": "过路商人", "direction": direction,
-                          "relic_name": relic_name, "price": price, "confirmed": True}}
 
     # ---- 罪孽都市·遗落的赌局：正式随机只走DiceEngine，结果不可由调用方注入 ----
     if event_name == "遗落的赌局" and text.startswith("下注"):
@@ -992,16 +924,21 @@ def _resolve_option_effect_impl(text: str, engine, event_name: str = "", params=
             if not all(d in player.dao_wen for d in required):
                 instructions.append(f"缺少道纹{required}，无法使用法术【{name}】，需DM裁定")
                 continue
-            if not any(sp.name == name for sp in player.spells):
+            if not any(entry["name"] == name for entry in player.page_spells):
                 flow = engine.combat.SPELL_FLOWS.get(name, {})
                 from .spell_dsl import spell_tier
-                engine.combat.complete_spell(player, Spell(
+                spell = Spell(
                     name=name, required_daowen=list(required),
                     trigger_condition=flow.get("trigger", ""),
                     effect_flow=flow.get("effect_flow", ""),
                     rank=spell_tier(flow.get("trigger", ""),
                                     engine.combat._flow_program(flow)),
-                    automatic=bool(flow.get("automatic"))))
+                    automatic=True)
+                used = sum(int(entry["rank"]) for entry in player.page_spells)
+                if used + spell.rank > player.load_capacity:
+                    instructions.append(f"页上阶数不足，无法写入法术【{name}】，先划掉旧法术")
+                    continue
+                player.page_spells.append(spell.to_dict())
             granted.append(name)
         if granted:
             applied.append(f"取得法术定义：{'、'.join(granted)}")

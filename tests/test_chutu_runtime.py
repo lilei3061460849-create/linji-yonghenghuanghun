@@ -1,8 +1,12 @@
+# 层级：规则层
 """出土的实际流血支付与原变化保留；不冒称未实现的感染路径已接入。"""
 import pytest
 from engine.models import StatusEffect, Relic
 from tests.test_daowen_wiring import _engine, _give, _monster
 from tests.setup_support import hand_priority_to_player
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 def setup(suffix):

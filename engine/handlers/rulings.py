@@ -71,7 +71,7 @@ class RulingHandlersMixin:
         if is_reject:
             # DM 裁定 2026-09-10（用户）：事件选拒绝选项后获得残韵——
             # 「用其他道纹解决」怪物墙：放弃事件收益换构筑深度，而非数值对撞。
-            # 三种残韵合并为残韵核心后，统一回复耐久+1（封顶3）。
+            # 三种残韵合并为残韵核心后，统一回复耐久+1（封顶＝耐久上限）。
             # 口径复用 _is_reject_option_text（带代价的「拒绝改造」类不算）。
             _core = gain_resonance_core(self.state, 1)
             res["applied"].append(f"拒绝奖励：残韵核心耐久+1（当前{_core}/3）")
@@ -82,27 +82,22 @@ class RulingHandlersMixin:
             res["applied"].append(
                 f"无所求：+1属性点（属性点池 {self.state.attribute_points}；"
                 "按正文1点=6血限、2点=1法限兑换）")
-        # 过路商人交易是一个持续会话：同次遭遇可连续买卖多件遗物，直到选择其他选项离开。
-        keep_merchant_open = (name == "过路商人" and text.startswith("遗物交易")
-                              and bool(res.get("trade")))
-        if not keep_merchant_open:
-            self.event_pool.resolve(name)
-            # 一次性地点事件结算后关闭地点；祭坛与商人按既有规则可重复遭遇。
-            if name not in {"祭坛", "过路商人"} and getattr(self.state, "world_state", {}):
-                try:
-                    world = self._world_from_state()
-                    for location_id, location in world.map.locations.items():
-                        if location.get("event_name") == name:
-                            location["active"] = False
-                            world.deactivate_location_sightings(
-                                location_id, reason="event_completed")
-                    self.state.world_state = world.to_dict()
-                except (ValueError, KeyError, TypeError):
-                    pass
+        self.event_pool.resolve(name)
+        # 一次性地点事件结算后关闭地点；祭坛按既有规则可重复遭遇。
+        if name != "祭坛" and getattr(self.state, "world_state", {}):
+            try:
+                world = self._world_from_state()
+                for location_id, location in world.map.locations.items():
+                    if location.get("event_name") == name:
+                        location["active"] = False
+                        world.deactivate_location_sightings(
+                            location_id, reason="event_completed")
+                self.state.world_state = world.to_dict()
+            except (ValueError, KeyError, TypeError):
+                pass
         # 扭曲都市完成事件后附赠【发现】：正式随机只走DiceEngine，并等待显式选1。
-        # 连续交易期间尚未离开商人，不重复发放事件完成奖励。
         bonus = None
-        if (not keep_merchant_open and self.state.current_region == "扭曲都市"
+        if (self.state.current_region == "扭曲都市"
                 and self.state.player and self.state.player.is_alive):
             owned = {c.name for c in self.state.consumables}
             pool = [n for n in TWISTED_TOOL_LIBRARY if n not in owned]
@@ -115,15 +110,13 @@ class RulingHandlersMixin:
         result_payload = {"option": opt["text"], "applied": res["applied"], "instructions": res["instructions"],
                           "attribute_points": self.state.attribute_points,
                           "player_hp": self.state.player.current_hp if self.state.player else None}
-        for key in ("random", "outcome", "net_delta", "debt_result", "trade"):
+        for key in ("random", "outcome", "net_delta", "debt_result"):
             if key in res:
                 result_payload[key] = res[key]
-        if name == "过路商人":
-            result_payload["merchant_session_open"] = keep_merchant_open
         if bonus:
             result_payload["附赠发现"] = bonus
         next_event = None
-        if self.state.pending_event_queue and not keep_merchant_open:
+        if self.state.pending_event_queue:
             next_event = self.state.pending_event_queue.pop(0)
             self.event_pool.current = next_event
             queued = self.event_pool.events[next_event]

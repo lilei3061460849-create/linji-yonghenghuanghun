@@ -1,3 +1,4 @@
+# 层级：实现层
 """README 精确中文规则迁移：入口层 ↔ 规则正文 ↔ 推演规范 ↔ 运行时解析器。
 
 2026-10-09 用户授权：README 不再堆放会变动的中文规则；精确规则迁入 `规则正文.md`，
@@ -35,7 +36,7 @@ def test_document_source_constants_and_runtime_readers_use_the_migrated_source()
     assert README_FILE not in RuleSync.DEFAULT_RULE_FILES
 
     events = parse_events(ROOT / "副本索引.md")
-    assert set(("无名冢", "遗忘书屋", "祭坛", "过路商人", "无魂泥潭")) <= set(events)
+    assert set(("无名冢", "遗忘书屋", "祭坛", "无魂泥潭")) <= set(events)
 
 
 def test_exact_rule_and_playbook_sections_moved_without_loss():
@@ -72,7 +73,7 @@ def test_rule_sync_extracts_same_common_daowen_after_migration():
     names = {item["name"] for item in sync.extract_daowen_from_file(DAOWEN_INDEX_FILE)}
     # 第2批§1：道纹条文事实源改《全道纹索引》（引擎生成 86 条全量：先天/通用/普通后天/副本专属）；
     # 旧口径「规则正文通用区去重计数 33」废止。普通后天 9 牌 is_derivative 为 False，照常计入。
-    assert len(names) == 87  # 2026-12-27 新增【慈悲】
+    assert len(names) == 92  # 2026-12-27 新增【慈悲】
     assert {"明灭", "化力", "铸盾", "看破"} <= names
     assert {"连击", "断脉", "买命", "冲击", "呼唤", "燃命", "折年", "疯长", "自愈"} <= names
     assert "阴阳" in names

@@ -1,3 +1,4 @@
+# 层级：实现层
 """sim/ 里的公共助手只留一份（`sim/common.py`），不许再复制回去。
 
 体检（2026-11-03）发现的现状：`best_cultivate_tier` 7 份、`_resolve_monster_turn_smart`

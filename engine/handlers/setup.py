@@ -141,10 +141,10 @@ def handle_setup_choose_region(engine: Any, params: Dict[str, Any]) -> Dict[str,
     engine.state.current_region = region
     engine.state.endless_mode = bool(endless_requested)
     engine.state.phase = "pre_battle"
-    # 过路商人是独立中立角色，不是随机事件；库存按"本轮回"计——
+    # 过路商人是独立中立角色，不是随机事件；按"本轮回"计——
     # 商人已存在（撤离后回选地区）时不重置，只有本轮回首次前往地区才开库存。
     if engine.state.merchant is None:
-        engine._initialize_merchant_inventory()
+        engine._initialize_merchant()
     owned = [r.name for r in engine.state.relics]
     endless_note = ""
     if engine.state.endless_mode:

@@ -1,3 +1,4 @@
+# 层级：实现层
 """AI知识库、规则导航与正式推演文档的完整性契约测试。"""
 from pathlib import Path
 import pytest
@@ -16,10 +17,12 @@ def test_ai_knowledge_base_keeps_engineering_policy_and_drops_retired_playbooks(
     assert AI_EXPERIENCE_FILE.is_file()
     text = AI_EXPERIENCE_FILE.read_text(encoding="utf-8")
     assert text.startswith("# AI经验库")
+    assert len(text.splitlines()) <= 100  # §七 E-02：百行内契约
+    for heading in ("## 软件工程实现与验证准则", "## AI开发协作规范"):
+        assert heading in text
+    log = (ROOT / "AI_EXPERIENCE_LOG.md").read_text(encoding="utf-8")
     for heading in (
-        "## 软件工程实现与验证准则",
         "## 第四宇宙设计原则",
-        "## AI开发协作规范",
         "## 知识库维护",
         "## 文档分工与事实源",
         "## 文档管理规则",
@@ -28,7 +31,7 @@ def test_ai_knowledge_base_keeps_engineering_policy_and_drops_retired_playbooks(
         "## 当前有效的工程约束",
         "## 当前限制与待裁定入口",
     ):
-        assert heading in text
+        assert heading in log
     for marker in (
         "## AI角色扮演、协作规范与推演铁律",
         "### 职责划分",
@@ -44,7 +47,7 @@ def test_ai_knowledge_base_keeps_engineering_policy_and_drops_retired_playbooks(
         "死锁判卫冕",
         "当前固定2次",
     ):
-        assert marker not in text, marker
+        assert marker not in text + log, marker
     collab = text.split("## AI开发协作规范", 1)[1].split("\n## ", 1)[0]
     for marker in (
         "尊重授权与事实源",

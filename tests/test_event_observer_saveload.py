@@ -1,3 +1,4 @@
+# 层级：实现层
 """跨 Engine 实例存档生命周期回归（2026-08-19 修复）。
 
 背景：事件观察者（combat_events._StateEventObserver）持引擎 id。跨进程/跨实例

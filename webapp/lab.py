@@ -216,7 +216,7 @@ def _as_name_list(value: Any, label: str) -> list[str]:
 def _new_engine(payload: dict[str, Any]) -> GameEngine:
     workdir = tempfile.mkdtemp(prefix="linji-lab-")
     seed = payload.get("seed")
-    return GameEngine(
+    engine = GameEngine(
         db_path=os.path.join(workdir, "rulings.db"),
         save_dir=os.path.join(workdir, "saves"),
         sealed_candidate_path=os.path.join(workdir, "sealed.json"),
@@ -224,6 +224,9 @@ def _new_engine(payload: dict[str, Any]) -> GameEngine:
         rng_seed=int(seed) if seed not in (None, "") else None,
         autosave=False,
     )
+    # 演武场复制体不产页、不写档案。
+    engine.combat.produce_death_pages = False
+    return engine
 
 
 def _set_limits(player: Any, blood: int, mana: int) -> None:
@@ -1052,7 +1055,7 @@ def duel(payload: dict[str, Any], *, on_engine: Callable[[GameEngine], None] | N
         on_engine(engine)
     notes: list[str] = []
     # 推演模式（）：演武场是给自己推演/测试用的，AI 自动打会
-    # 干扰测试，所以允许「双方都手动」——每方行动完由引擎的交替出手自动换边，
+    # 干扰测试，所以允许「双方都手动」——出手权由引擎的单人排队决定，
     # 敌方回合由用户在下方面板里点选，服务端不再调用 AI 启发式。
     manual_both = bool(payload.get("manual_both"))
     engine.state.event_modifiers["lab_manual_both"] = manual_both
@@ -1139,7 +1142,7 @@ def duel(payload: dict[str, Any], *, on_engine: Callable[[GameEngine], None] | N
         battle = _start_custom_battle(engine, entities, width, height)
 
     notes.append("先手按通用规则判定（法限→血限→当前生命，大者先手）；"
-                 "三项全同则随机首手、之后每回合交替。")
+                 "不分敌我单人排队，三项全同首回合随机、之后轮换。")
     a_blood, a_mana = _sheet_limits(a_sheet)
     notes.append(f"A方 {a_sheet['name']}（{sheet_faction(a_sheet)}）："
                  f"{a_blood}/{a_mana}（血限/法限）")

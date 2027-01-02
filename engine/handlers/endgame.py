@@ -27,9 +27,14 @@ class EndgameHandlersMixin:
         if not region:
             return {"success": False, "error": "当前没有待领取的终音法器"}
         options = self.TERMINAL_ARTIFACTS.get(region, [])
-        choice = params.get("choice", 0)
-        if not isinstance(choice, int) or not (1 <= choice <= len(options)):
-            return {"success": False, "error": f"choice必须是1~{len(options)}之间的整数"}
+        choice = params.get("choice")
+        if not isinstance(choice, int) or not (0 <= choice <= len(options)):
+            return {"success": False, "error": f"choice必须是0（放弃）或1~{len(options)}之间的整数"}
+        if choice == 0:
+            # 页满时的出口：放弃法器，照常撤离。
+            self.state.pending_terminal_region = ""
+            return {"success": True, "action": "放弃终音法器",
+                    "result": {"artifact": "", "evacuation": self._continue_after_evacuation(region)}}
         name, effect = options[choice - 1]
         # 返工单 #181-4：该地区终音法器已拥有则不再发（含初拥不重触），
         # 直接完成撤离——同一地区反复撤离不重复发放。

@@ -1,3 +1,4 @@
+# 层级：实现层
 """开放世界回放校验器（`sim/run_open_world_replay.py`）的契约测试。
 
 背景（2026-11-03）：CI 的 `open-world-full-playthrough-replay` 长期必红。

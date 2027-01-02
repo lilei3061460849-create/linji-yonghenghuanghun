@@ -1,3 +1,4 @@
+# 层级：实现层
 """【洗劫·夺属性点】迁移验证：_apply_hostile_damage_inner 内嵌块 → DAMAGE_APPLIED 事件机制。
 
 本批验证目标：

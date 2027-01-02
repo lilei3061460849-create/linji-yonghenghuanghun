@@ -377,11 +377,15 @@ def consume_ordinary(combat, item, actor):
 def consume_infinite_meat(combat, item, actor):
     before_total = actor.total_healed
     before_battle_total = actor.healed_this_battle
-    remaining = item.use()
-    heal = combat.state.apply_heal(actor, 10, cancer_excluded=True, ctx={
+    spent = int(item.current_uses or 0)
+    if spent <= 0:
+        return {"success": False, "error": f"【{item.name}】耐久已耗尽"}
+    item.current_uses = remaining = 0
+    amount = 10 * spent
+    heal = combat.state.apply_heal(actor, amount, cancer_excluded=True, ctx={
         "timing": combat.state.phase, "source": item.name, "source_type": "consumable",
         "actor": actor, "target": actor, "mechanic": "heal",
-        "subtype": "infinite_meat", "amount": 10,
+        "subtype": "infinite_meat", "amount": amount,
         "tags": {"consumable", "exclude_cancer_accumulation"},
     })
     actor.total_healed = before_total
@@ -391,7 +395,8 @@ def consume_infinite_meat(combat, item, actor):
     return {
         "success": True,
         "action": f"使用消耗品【{item.name}】",
-        "result": {"uses_remaining": remaining, "heal": heal, "redemption": redemption,
+        "result": {"uses_remaining": remaining, "uses_spent": spent, "heal": heal,
+                   "redemption": redemption,
                    "excluded_from_cancer_accumulation": True},
         "state": combat._get_combat_state(),
     }

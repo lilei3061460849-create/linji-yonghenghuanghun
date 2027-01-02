@@ -1,3 +1,4 @@
+# 层级：规则层
 """第三批§2：持续0 = 立即结束（不强制至少持续1回合/层）。"""
 from engine.models import Entity, StatusEffect
 

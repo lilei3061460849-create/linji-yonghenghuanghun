@@ -23,7 +23,7 @@ from tests.setup_support import choose_discovered_initial_daowen
 from engine.api import GameEngine
 from engine import battle_report as BR
 from engine.ai_tactics import TacticalAI
-from sim.build_learner import _resolve_monster_turn as _resolve_monster_turn
+from sim.build_learner import _advance_to_player, _resolve_monster_turn
 
 BACKGROUNDS = ["帮派巷战", "废墟据点", "黑市火并", "熔岩隘口"]
 
@@ -103,6 +103,7 @@ def run(region: str = "龙心谷", seed: int = 7, battles: int = 3) -> list[str]
 
             # 我方出手：由 TacticalAI 按优先级决策（保命/残韵/控场/收割/AOE/续航）
             idx = 1
+            _advance_to_player(engine)
             for res in ai.take_turn():
                 out.extend(BR.format_player_action(idx, engine.state.player.name, res))
                 idx += 1

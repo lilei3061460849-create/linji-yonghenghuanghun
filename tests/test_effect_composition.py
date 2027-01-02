@@ -1,3 +1,4 @@
+# 层级：规则层
 """组合压力测试（Phase 7）：不是 A、B、C 各自单独跑，而是把它们的**组合**跑起来。
 
 需求原话：「A+B、A+C、B+C、A+B+C、A+B+C+D 都要覆盖，断言不崩、不死循环、
@@ -95,7 +96,7 @@ def _cast(engine, piece: str, x: int = 1):
     result = engine.execute_action("use_daowen", params)
     error = str(result.get("error", ""))
     if result.get("success") is False and (
-            "出手" in error or "战斗子阶段" in error):
+            "出手" in error or "战斗子阶段" in error or "单人排队" in error):
         # 交替优先权、出手预算或回合子阶段阻断：按规则跨过敌方一手/回合。
         advanced = advance_to_player_turn(engine)
         assert advanced["success"], advanced

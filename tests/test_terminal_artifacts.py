@@ -1,3 +1,4 @@
+# 层级：规则层
 """
 pytest 风格测试 - 里程碑：三副本终音法器
 
@@ -26,6 +27,9 @@ import pytest
 
 from engine.api import GameEngine
 from engine.models import Entity, DaoWen, DaoWenInstance, Consumable
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 def _cleanup(path):
@@ -72,8 +76,8 @@ def test_choose_terminal_artifact_out_of_range_choice_rejected():
     engine.state.pending_terminal_region = "龙心谷"
     r_high = engine.execute_action("choose_terminal_artifact", {"choice": 99})
     assert r_high["success"] is False
-    r_zero = engine.execute_action("choose_terminal_artifact", {"choice": 0})
-    assert r_zero["success"] is False
+    r_negative = engine.execute_action("choose_terminal_artifact", {"choice": -1})
+    assert r_negative["success"] is False  # 0＝放弃法器，见 test_full_page_softlocks
     assert engine.state.pending_terminal_region == "龙心谷", "校验失败不应清空pending状态"
 
 

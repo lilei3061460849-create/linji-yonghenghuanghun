@@ -22,7 +22,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from engine.api import GameEngine
-from sim.build_learner import _resolve_monster_turn
+from sim.build_learner import _advance_to_player, _resolve_monster_turn
 from sim.optional_actions import battle_start_relic_choices, round_start_relic_choices
 
 INTERACTIVE_RELICS = {"回锋刀", "无所求"}   # 2026-10-13：【三相残韵盘】删除
@@ -179,6 +179,7 @@ def run_one(policy, seed: int, region: str, learn: list[str], battles: int = 7) 
                 break
             e.execute_action("round_start",
                              {"relic_choices": round_start_relic_choices(e)})
+            _advance_to_player(e)
             policy(e)
             if not [x for x in e.state.enemies if x.is_alive]:
                 break

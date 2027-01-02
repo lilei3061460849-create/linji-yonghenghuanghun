@@ -1,3 +1,4 @@
+# 层级：规则层
 """先手顺序是通用规则。
 
 规则正文·战斗行动：[法限]→[血限]→当前生命，逐项比较，数值大者先出手；
@@ -110,10 +111,9 @@ def test_equal_priority_stats_tie_even_when_speed_differs_then_alternates(tmp_pa
     assert started["success"], started
 
     # 回始刚判过一次：第一次平局决定首手；再判一次必须是另一侧。
-    first = e.state.event_modifiers["duel_priority_tie_first"]
-    assert first in ("player_side", "opponent_side")
-    second = e.combat._stats_priority_side()
-    assert second != first, "平局必须逐回合交替，不能每次都给同一侧"
+    first = list(e.state.turn_order)
+    assert set(first) == {e.state.player.runtime_id, e.state.enemies[0].runtime_id}
+    assert e.combat.build_turn_order() == first[::-1], "平局必须逐回合轮换，不能每次都给同一人"
 
 
 def test_priority_no_longer_depends_on_a_mode_flag(tmp_path):

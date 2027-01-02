@@ -1,3 +1,4 @@
+# 层级：实现层
 """【帮派令】迁移验证：process_relics 战始 if → BATTLE_START 相位 Mechanism。
 
 本阶段验证目标：

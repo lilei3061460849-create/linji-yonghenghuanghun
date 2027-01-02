@@ -1,3 +1,4 @@
+# 层级：实现层
 """TacticalAI 实时决策验证（2026-08-26 防公式化改造）。
 
 背景：固定战术表（TACTICAL_ROLES）与固定策略顺序已删除。本文件锁定三件事：
@@ -18,6 +19,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine
 from engine.ai_tactics import TacticalAI
 from engine.models import DaoWen, DaoWenInstance
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 def _engine(tmp_path, seed=4, learn=("庇护", "再生")):

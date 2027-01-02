@@ -1,3 +1,4 @@
+# 层级：实现层
 """引擎小样（engine_v2）的结构验收测试。
 
 守的边界：
@@ -69,6 +70,8 @@ def test_engine_code_contains_no_ability_relic_or_race_names():
     names |= {entry.name for entry in docs.load_relic_entries(ROOT / "物品索引.md").values()}
     names |= {race.name for race in registry.races.values()}
     names.add("偏执")  # 性格名同样不进代码（数据里有）
+    # 页书同时是系统载体（生平、遗言、承载），引擎层按系统概念指称它们。
+    names -= {"死者之页", "死者之书"}
     assert len(names) > 100
 
     offenders: list[str] = []

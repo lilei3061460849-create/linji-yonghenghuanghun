@@ -1,3 +1,4 @@
+# 层级：规则层
 """2026-09-16 裁定批次的回归测试。
 
 覆盖 报告.md 清单里本次已处理项：
@@ -52,7 +53,7 @@ def test_true_rejection_matching(text, expected):
 
 
 def test_true_rejection_counts_match_documented_numbers():
-    """事件池统计：36 个事件；当前有34个事件含真拒绝，共34个真拒绝选项。"""
+    """事件池统计：35 个事件；当前有33个事件含真拒绝，共33个真拒绝选项。"""
     events = parse_events("副本索引.md")
     with_reject = 0
     total = 0
@@ -62,9 +63,9 @@ def test_true_rejection_counts_match_documented_numbers():
         if hits:
             with_reject += 1
             total += hits
-    assert len(events) == 36
-    assert with_reject == 34
-    assert total == 34
+    assert len(events) == 35
+    assert with_reject == 33
+    assert total == 33
 
 
 # ========================================================================
@@ -129,6 +130,7 @@ def _engine_with_dead_monster(tmp_path, hp=200, daowen=("杀伐",), **mods):
     e.state.phase = "in_combat"
     e.state.combat_subphase = "player_actions"
     e.state.event_modifiers.update(mods)
+    e.combat._grant_kill_reward(foe, e.state.player)  # 击杀者当场获得
     return e
 
 

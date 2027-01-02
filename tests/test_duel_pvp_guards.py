@@ -1,3 +1,4 @@
+# 层级：实现层
 """死斗 PvP 防护回归测试(2026-08-26 死斗三事故)。
 
 事故:守擂方(敌方轮回者)持激活【共罪】时,引擎要求玩家每回始显式提交
@@ -113,6 +114,7 @@ def test_deadlock_guard_reports_error_without_verdict(tmp_path):
     from sim.duel_pvp import run_duel_pvp
     e = _duel_engine(tmp_path, lord_relics=(), lord_daowen=())
     e.state.player.dao_wen.clear()
+    e.state.resonance_core = 0      # 否则可经残韵把守擂方【阴阳】转成五行
     orig = dp.DEADLOCK_MIN_ROUNDS
     dp.DEADLOCK_MIN_ROUNDS = 1      # 强制兜底早于凡庸触发
     try:
@@ -168,6 +170,7 @@ def test_zero_mana_lord_sculptured_before_mediocrity(tmp_path):
     from sim.duel_pvp import run_duel_pvp, MEDIOCRITY_ROUNDS
     engine = _duel_engine(tmp_path, lord_relics=(), lord_daowen=())
     engine.state.player.dao_wen.clear()
+    engine.state.resonance_core = 0
     result = run_duel_pvp(engine, lambda: True, max_rounds=MEDIOCRITY_ROUNDS + 3,
                           max_steps=200, max_wall_seconds=25.0, log=[])
     assert result["winner"] == "challenger"

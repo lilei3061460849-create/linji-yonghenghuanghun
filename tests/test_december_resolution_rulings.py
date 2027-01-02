@@ -1,3 +1,4 @@
+# 层级：规则层
 """Regression probes for the seven confirmed settlement rulings."""
 import pytest
 
@@ -7,6 +8,9 @@ from engine.daowen import DaoWenEngine
 from engine.events import EVENT_CONSUMABLES, TWISTED_TOOL_LIBRARY
 from engine.models import Consumable, DaoWen, DaoWenInstance, Entity, Relic, Spell, StatusEffect
 from tests.attack_support import deal_damage
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 def duel(tmp_path):

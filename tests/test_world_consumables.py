@@ -1,3 +1,4 @@
+# 层级：规则层
 """地图消耗品密集投放、独占持有与持久化。"""
 import pickle
 from engine.api import GameEngine

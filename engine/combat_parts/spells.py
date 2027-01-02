@@ -189,6 +189,31 @@ class SpellReactionMixin:
         holder.spells.append(spell)
         return spell
 
+    def _bind_page_spells(self, holder: Entity) -> list[str]:
+        """[战始]把页书上提前编程的法术绑定为本场法术（自动发动）。
+
+        缺道纹的条目本场不绑定；阶数超出耐久时整本不绑定，由本人局外划掉。
+        """
+        entries = getattr(holder, "page_spells", None) if holder is not None else None
+        if not entries or not holder.is_alive:
+            return []
+        if sum(int(entry["rank"]) for entry in entries) > holder.load_capacity:
+            return [f"{holder.name}：页上法术阶数超出耐久，本场不绑定（请划掉部分法术）"]
+        bound = []
+        for entry in entries:
+            if any(spell.name == entry["name"] for spell in holder.spells):
+                continue
+            if not all(d in holder.dao_wen for d in entry["required_daowen"]):
+                continue
+            self.complete_spell(holder, Spell(
+                name=entry["name"], required_daowen=list(entry["required_daowen"]),
+                trigger_condition=entry.get("trigger_condition", ""),
+                effect_flow=entry.get("effect_flow", ""), rank=int(entry["rank"]),
+                custom_conditions=list(entry.get("custom_conditions") or []),
+                automatic=True, trigger=entry.get("trigger", "")))
+            bound.append(entry["name"])
+        return [f"{holder.name}：页书法术绑定 {'、'.join(bound)}"] if bound else []
+
     def _ensure_spell_completion_orders(self, refs: dict[str, Entity]) -> None:
         """为旧存档/旧夹具一次性补完成序号；新定义应走 complete_spell()。"""
         holders = list(refs.values())
@@ -412,15 +437,9 @@ class SpellReactionMixin:
             trigger = TriggerType.AFTER_LIFE_LOST
         required = list(flow.get("required_daowen") or []) or sorted(
             collect_step_daowen(program))
-        lifecycle = Lifecycle.PERMANENT
-        if flow.get("lifecycle"):
-            try:
-                lifecycle = Lifecycle(flow["lifecycle"])
-            except ValueError:
-                lifecycle = Lifecycle.PERMANENT
         return SpellDefinition(
             name=name, required_daowen=required, trigger=trigger,
-            lifecycle=lifecycle, body=program,
+            lifecycle=Lifecycle.BATTLE, body=program,
             rank=spell_tier(trigger_str, program),
             automatic=bool(flow.get("automatic")),
             effect_flow_text=flow.get("effect_flow", ""),
@@ -843,7 +862,7 @@ class SpellReactionMixin:
         cost = calc.get("cost", 0)
         if cost <= 0:
             return 0, None
-        # §6【长明芯】：持有者的【阴阳】免扣法力，但**免扣不免校验**——X 仍受当前
+        # §6【长明芯】：持有者的【阴阳】免扣法力，X 仍受当前
         # 法力封顶（一分钱都不扣，所以共罪分摊/龙心抵扣等支付侧机制一律不参与）。
         if calc.get("dao_wen") == "阴阳" and self._relic_active(caster, LONG_MING_XIN):
             try:
@@ -1348,7 +1367,7 @@ class SpellReactionMixin:
         out = []
         for spell in getattr(holder, "spells", []) or []:
             out.append({"kind": "spell", "name": spell.name,
-                        "lifecycle": getattr(spell, "lifecycle", Lifecycle.PERMANENT.value)})
+                        "lifecycle": getattr(spell, "lifecycle", Lifecycle.BATTLE.value)})
         return out
 
     def clear_battle_scoped_spells(self) -> list[dict]:
@@ -1362,7 +1381,7 @@ class SpellReactionMixin:
             kept = []
             gone: set[str] = set()
             for spell in spells:
-                if getattr(spell, "lifecycle", Lifecycle.PERMANENT.value) == Lifecycle.BATTLE.value:
+                if getattr(spell, "lifecycle", Lifecycle.BATTLE.value) == Lifecycle.BATTLE.value:
                     removed.append({"holder": holder.name, "spell": spell.name,
                                     "lifecycle": Lifecycle.BATTLE.value})
                     gone.add(spell.name)

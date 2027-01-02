@@ -647,10 +647,15 @@ class DaowenEffectMixin:
             effects.append({"type": "gedang_expired", "entity": entity.name,
                             "shield_removed": removed, "shield_after": entity.shield})
         if "再生" in expired:
-            # 【再生】到期（持续∞ ⇒ 仅战终）：扣回实际加上的量，可扣到0。
+            # 【再生】到期（持续∞ ⇒ 仅战终）：只清还剩下的临时生命。
             # 死亡目标不扣（尸体不因状态到期变成负数生命）。
             # 台账在施加时累计（状态被 tick 摘除后仍可读）。
             tracked = max(0, int(getattr(entity, "_regen_borrowed_total", 0) or 0))
+            consumed = max(0, int(getattr(entity, "_regen_consumed_total", 0) or 0))
+            entity._regen_borrowed_total = 0
+            entity._regen_consumed_total = 0
+            # 已被消耗掉的临时生命同样从局内回复累计里剔除。
+            entity.healed_this_battle = max(0, int(entity.healed_this_battle or 0) - consumed)
             if tracked > 0 and entity.is_alive:
                 before_hp = int(entity.current_hp)
                 entity.current_hp = max(0, before_hp - tracked)
@@ -661,7 +666,6 @@ class DaowenEffectMixin:
                                 "hp_after": entity.current_hp})
                 if entity.current_hp <= 0:
                     self._check_hp_zero_death(entity)
-            entity._regen_borrowed_total = 0
         return effects
 
     def visible_values_for(self, viewer) -> dict:
@@ -1601,6 +1605,8 @@ class DaowenEffectMixin:
                     piece = piece
                     dmg = self._apply_hostile_damage(
                         wt, piece, source=caster,
+                        damage_type=(DamageType.IGNORE_SHIELD.value
+                                     if calc.get("ignore_shield") else DamageType.NORMAL.value),
                         ctx={"timing": "monster_action" if caster.entity_type == "怪物" else "player_action",
                              "source": name, "source_type": "daowen", "actor": caster, "target": wt,
                              "mechanic": "damage", "subtype": "daowen", "amount": piece,

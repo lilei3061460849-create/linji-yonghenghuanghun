@@ -1,3 +1,4 @@
+# 层级：规则层
 """【凡庸】特殊事件 与 [战终]清除回复 的回归测试
 
 对应 规则正文：
@@ -118,6 +119,7 @@ def test_mediocrity_lowest_current_hp_fires_first():
     m = cm.state.enemies[0]
     p = cm.state.player
     p.current_hp = 40
+    p.hp_changed_this_round = False  # 布场改血不算本回合的局面变化
     friend = Entity(name="陪葬者", entity_type="朋友", blood_limit=30, current_hp=30,
                     )
     cm.state.friends = [friend]
@@ -145,7 +147,7 @@ def test_mediocrity_lowest_current_hp_fires_first():
     assert m.is_alive, "胜负已定后尚未结算的凡庸不再触发，怪物存活"
     assert m.no_net_change_rounds == 0, "中断者计数应清零"
     crystals = [c for c in cm.state.consumables if c.name == "自由结晶"]
-    assert crystals == [], "怪物未炸裂，不应产出自由结晶"
+    assert sum(c.current_uses for c in crystals) == 2, "只有炸裂的朋友与轮回者产出"
     assert e.state.last_death_cause == "mediocrity"
 
 
@@ -159,6 +161,7 @@ def test_mediocrity_interrupt_requires_cleared_battlefield():
     p = cm.state.player
     p.blood_limit = 300
     p.current_hp = 300  # J1 按当前生命排序：置于两怪之后，隔离「战场未清空」语义本身
+    p.hp_changed_this_round = False
 
     for _ in range(5):
         idle_m.damage_dealt_this_round = 0
@@ -398,3 +401,29 @@ def test_removed_qiege_cannot_be_cast():
           "trigger_spell_choices": {},
     })
     assert not r["success"]
+
+
+# ---------- R1：当前生命任何实际升降都打破计数 ----------
+
+def test_only_being_hit_does_not_explode():
+    """R1 验收：只挨打不行动，第5回合不炸——当前生命下降即打破计数。"""
+    e = _engine()
+    cm = e.combat
+    cm.state.enemies = [_monster()]
+    m = cm.state.enemies[0]
+    for _ in range(5):
+        cm.state.player.net_change_this_round = True
+        m.current_hp -= 3
+        res = cm.round_end()
+        assert not [ef for ef in res.get("effects", [])
+                    if ef.get("type") == "mediocrity" and ef.get("entity") == m.name]
+    assert m.is_alive
+
+
+def test_net_zero_hp_swing_still_resets_counter():
+    """R1 边界：同回合加10减10，当前生命实际升降过，同样打破计数。"""
+    m = _monster()
+    m.no_net_change_rounds = 4
+    m.current_hp -= 10
+    m.current_hp += 10
+    assert m.no_net_change_rounds == 0 and m.hp_changed_this_round

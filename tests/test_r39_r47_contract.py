@@ -1,3 +1,4 @@
+# 层级：规则层
 """R39-R47 与 D01-D07 重新审计契约：正常、边界、非法输入。"""
 from __future__ import annotations
 
@@ -348,14 +349,6 @@ def test_r43_all_implemented_event_options_have_a_runtime_route(tmp_path):
                       "resonance_type": "转换", "daowen_names": ["杀伐"]}
             if "自选一件遗物" in text:
                 engine._init_relic_pool(); params["relic_name"] = engine.state.relics_pool[0].name
-            if event_name == "过路商人" and text.startswith("遗物交易"):
-                merchant = engine._initialize_merchant_inventory()
-                params.update({
-                    "trade_direction": "buy",
-                    "relic_name": merchant.relics[0].name,
-                    "price": 0,
-                    "confirmed": True,
-                })
             if "48点恢复量" in text:
                 params["heal_allocations"] = [{"target_ref": "player:0", "amount": 48}]
             if "失忆" in text:
@@ -367,7 +360,7 @@ def test_r43_all_implemented_event_options_have_a_runtime_route(tmp_path):
             assert not result.get("result", {}).get("instructions"), (event_name, option["id"], result)
             checked += 1
     # 当前已接入的事件选项数；删除/迁移事件后同步更新此契约。（Q11 删「限制选择权」后 86→85。）
-    assert checked == 83  # 2026-12-27：血肉温室删采摘两项（猩红果实/苍白之花）后选项总数 85→83
+    assert checked == 81  # 过路商人改叙事NPC后删两项
 
 
 # R44：统一向上取整

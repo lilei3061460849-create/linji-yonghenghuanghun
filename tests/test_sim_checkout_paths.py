@@ -1,3 +1,4 @@
+# 层级：实现层
 """A23 的技术前置：模拟脚本可从重命名/搬动后的 checkout 定位根目录。"""
 import ast
 from pathlib import Path

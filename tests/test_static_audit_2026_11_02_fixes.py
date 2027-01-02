@@ -1,3 +1,4 @@
+# 层级：实现层
 """第二轮静态排查报告（2026-11-02）六项缺陷修复的回归测试。
 
 对照报告 `内部/审查报告/静态排查报告-2026-11-02-法术引擎与触发时机.md` §4：
@@ -24,6 +25,9 @@ from engine.spell_execution import ExecutionStatus, InterruptReason, StepStatus
 from tests.test_daowen_wiring import _engine, _give, _monster
 from tests.setup_support import hand_priority_to_player
 from tests.test_spell_executor_semantics import _cast, _give as _give_dw, _state
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 # ---------------------------------------------------------------------------

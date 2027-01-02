@@ -1,3 +1,4 @@
+# 层级：实现层
 """正式 LLM 决策路径与实验规则 AI 的隔离回归（架构契约，不测提示词措辞）。
 
 2026-10-02 架构收口后的四条硬契约：
@@ -20,9 +21,13 @@ import os
 import subprocess
 import sys
 import textwrap
+import re
 from pathlib import Path
 
 import pytest
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 ROOT = Path(__file__).resolve().parent.parent
 ENGINE = ROOT / "engine"
@@ -231,8 +236,8 @@ def test_active_prompt_tells_llm_not_to_unroll_or_preplay():
 
     assert "不要自己展开循环" in SYSTEM_PROMPT
     assert "预演" in SYSTEM_PROMPT and "不要替引擎" in SYSTEM_PROMPT
-    # 生命周期三档必须在运行期契约里说明（AI 才知道 battle/permanent 的差别）
-    for word in ("instant", "battle", "permanent"):
+    # 生命周期两档与页书编程必须在运行期契约里说明
+    for word in ("instant", "battle", "write_page_spell"):
         assert word in SYSTEM_PROMPT
 
 
@@ -243,3 +248,11 @@ def test_engine_dir_snapshot_is_importable_after_warmup(name):
         pytest.skip("非模块")
     module = "engine." + name[:-3]
     __import__(module)
+
+
+def test_production_never_imports_engine_v2():
+    """§七·零：engine_v2 不承载规则事实，生产入口不得导入它。"""
+    root = ENGINE.parent
+    files = [root / "main.py", *ENGINE.rglob("*.py"), *(root / "webapp").rglob("*.py")]
+    pattern = re.compile(r"^\s*(?:from|import)\s+engine_v2\b", re.M)
+    assert [str(p) for p in files if pattern.search(p.read_text(encoding="utf-8-sig"))] == []

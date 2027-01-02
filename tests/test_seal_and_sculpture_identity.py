@@ -1,3 +1,4 @@
+# 层级：规则层
 """穿梭延迟回场（原【封印】道纹机制）；雕塑按连续两个回终的法力判定。
 
 穿梭X：支付异变X，使一个目标延后X回合再入场；暂离不是死亡或永久离场。
@@ -224,6 +225,7 @@ def test_seal_delayed_monster_is_not_an_alt_victory_or_shardless_removal():
     monster = next(e for e in engine.state.enemies if e.name == "回场怪")
     monster.current_hp = 0
     monster.is_alive = False
+    engine.combat._grant_kill_reward(monster, engine.state.player)
     end = engine.execute_action("battle_end", {})
     assert end["success"], end
     assert end["result"]["removed_via_alt_path"] == []

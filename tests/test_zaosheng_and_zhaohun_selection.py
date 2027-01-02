@@ -1,3 +1,4 @@
+# 层级：规则层
 """重构3（2026-11-01）：招魂多尸体可指定 + 造生预检与事务层同口径。"""
 import os
 import sys
@@ -13,6 +14,9 @@ from engine.models import DaoWen, DaoWenInstance, Entity, Relic
 from engine.yaoguai import BANNER_NAME, owned_yaoguai
 from tests.setup_support import finish_initial_daowen
 from tests.attack_support import NONPLAYER_DEFAULT_DAOWEN
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 def _grant_daowen(entity, name):

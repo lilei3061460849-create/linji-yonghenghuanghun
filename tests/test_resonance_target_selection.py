@@ -1,3 +1,4 @@
+# 层级：规则层
 """回归测试：残韵必须尊重显式目标，并将同魂笔结果归给真正施法者。"""
 from types import SimpleNamespace
 

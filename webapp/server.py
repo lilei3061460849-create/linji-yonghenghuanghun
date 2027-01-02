@@ -221,6 +221,8 @@ def _player_view(engine: GameEngine) -> dict[str, Any] | None:
         "fake_attribute_points": engine.state.fake_attribute_points,
         "attribute_points": engine.state.attribute_points,
         "resonance_core": engine.state.resonance_core,
+        "resonance_core_cap": max((relic.max_uses or 3 for relic in engine.state.relics
+                                   if relic.name == "残韵核心"), default=3),
         "region": engine.state.current_region,
         "relics": [relic.name for relic in engine.state.relics],
         "daowen": list(player.dao_wen),
@@ -269,6 +271,9 @@ def _battle_view(engine: GameEngine) -> dict[str, Any] | None:
         "round": state.current_round,
         "subphase": state.combat_subphase,
         "turn_side": state.turn_side or "player_side",
+        # 单人排队：当前持有出手权的那一人。
+        "current_ref": (ref_by_id.get(id(engine.combat.current_actor()))
+                        if engine.combat.queue_active() else None),
         # 回始前 turn_side 只是占位值（引擎在 round_start 才按先手规则定方），
         # 界面据此把「当前行动方」写成未定，别让人以为默认 A 先手。
         "round_started": state.combat_subphase != "await_round_start",
@@ -1008,19 +1013,19 @@ class Handler(BaseHTTPRequestHandler):
                     except ValueError as exc:
                         self._json({"success": False, "error": str(exc)}, 400)
                         return
-                    synced = character_sync.sync("保存角色")
                     self._json({"success": True, "character": record,
-                                "characters": lab.list_sheets(), "sync": synced})
+                                "characters": lab.list_sheets(),
+                                "sync": character_sync.status()})
                 elif path == "/api/lab/characters/delete":
                     try:
                         removed = lab.delete_sheet(str(payload.get("id") or ""))
                     except ValueError as exc:
                         self._json({"success": False, "error": str(exc)}, 400)
                         return
-                    synced = character_sync.sync("删除角色") if removed else None
                     self._json({"success": removed,
                                 "error": None if removed else "角色卡不存在",
-                                "characters": lab.list_sheets(), "sync": synced})
+                                "characters": lab.list_sheets(),
+                                "sync": character_sync.status()})
                 elif path == "/api/lab/seal/get":
                     try:
                         seal = lab.get_seal_motherboard(str(payload.get("id") or ""))
@@ -1035,15 +1040,15 @@ class Handler(BaseHTTPRequestHandler):
                     except ValueError as exc:
                         self._json({"success": False, "error": str(exc)}, 400)
                         return
-                    synced = character_sync.sync("编辑封存母板")
                     self._json({"success": True, "seal": seal,
-                                "characters": lab.list_sheets(), "sync": synced})
+                                "characters": lab.list_sheets(),
+                                "sync": character_sync.status()})
                 elif path == "/api/lab/seal/delete":
                     removed = lab.delete_seal_motherboard(str(payload.get("id") or ""))
-                    synced = character_sync.sync("删除封存母板") if removed else None
                     self._json({"success": removed,
                                 "error": None if removed else "封存母板不存在",
-                                "characters": lab.list_sheets(), "sync": synced})
+                                "characters": lab.list_sheets(),
+                                "sync": character_sync.status()})
                 elif path == "/api/lab/sync":
                     self._json({"success": True,
                                 "sync": character_sync.sync("手动同步"),

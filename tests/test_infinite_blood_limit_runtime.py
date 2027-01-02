@@ -1,3 +1,4 @@
+# 层级：规则层
 """增殖的生效血限必须真为∞；不能用有限基础账本/999伪装为其上限。"""
 import math
 from engine.daowen import DaoWenEngine

@@ -312,21 +312,21 @@ def run_match(lineup: list[dict], weights: dict, *, seed: int = 0, max_rounds: i
         round_start_hp = {i: e.state.enemies[i].current_hp for i in range(len(lineup))}
         from_others: dict[int, int] = {}
         acted = 0
-        # 每回合轮转先手：避免固定 0 号怪物永远先动
-        order = alive[rnd % len(alive):] + alive[:rnd % len(alive)]
-        for me_index in order:
-            monster = e.state.enemies[me_index]
-            if not monster.is_alive:
-                continue
+        # 单人排队：出手次序由引擎队列决定，prepare 只给出当前持有出手权的怪物。
+        for _turn in range(len(alive) * 2):
+            if e.state.combat_subphase == "await_round_end":
+                break
             prep = e.execute_action("prepare_monster_phase", {})
             if not prep.get("success"):
-                log.append({"round": rnd, "monster": monster.name, "error": prep.get("error", "")})
+                log.append({"round": rnd, "error": prep.get("error", "")})
                 break
             res = prep["result"]
             token = res["token"]
-            actor = next((a for a in res["actors"] if a["actor_ref"] == f"enemy:{me_index}"), None)
-            if actor is None:
+            if not res["actors"]:
                 continue
+            actor = res["actors"][0]
+            me_index = int(actor["actor_ref"].split(":")[1])
+            monster = e.state.enemies[me_index]
             rivals = [{"ref": f"enemy:{j}", "name": e.state.enemies[j].name}
                       for j, m in enumerate(e.state.enemies) if m.is_alive and j != me_index]
             if not rivals:

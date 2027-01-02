@@ -1,3 +1,4 @@
+# 层级：实现层
 """机制系统（MVP）单元测试：Verb / Mechanism / Trigger / Condition / Target。
 
 验证目标不是测试数量，而是证明：

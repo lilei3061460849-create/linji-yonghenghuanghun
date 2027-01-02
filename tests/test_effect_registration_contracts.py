@@ -1,3 +1,4 @@
+# 层级：实现层
 """效果注册与 ctx 固定契约的专项护栏。"""
 from __future__ import annotations
 

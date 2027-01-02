@@ -1,3 +1,4 @@
+# 层级：规则层
 """自定义资源「自由组合」（④）专项验收测试。
 
 全部实例都是纯 JSON 字典（经 json.dumps→json.loads 往返后再提交 `define_resource`），

@@ -1,3 +1,4 @@
+# 层级：实现层
 """Exercise the generic discovery contract on small pools of working items, not official pool parity."""
 import pytest
 
@@ -9,6 +10,9 @@ from engine_v2.registry import SpecError
 from tests.test_engine_v2_migration import SOURCE, grant_target_card
 from tests.test_engine_v2_migration import pair as pair
 from tests.test_engine_v2_relic_candidates import attach_fixed, attach_stock
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 FIXED = ("life_loss_cap_pill", "mana_battery", "shield_pierce_crystal")
 STOCK = ("incoming_damage_armor", "world_round_lamp")
@@ -548,8 +552,9 @@ def test_reforge_fixture_creates_offer_after_destruction_and_allows_another_copy
     assert game.claim_discovery(owner, offer.key, battery.key) == battery.key
     same, newer = owner.relics
     assert same is battery and newer is not same and newer.key == same.key
-    assert [(item.durability, item.max_durability) for item in owner.relics] == [
-        (item.current_uses, item.max_uses) for item in pair.old.state.consumables] == [(3, 3), (3, 3)]
+    # 现行引擎同名合并为一件（耐久相加）；engine_v2 原型仍分件记账。
+    assert [(item.durability, item.max_durability) for item in owner.relics] == [(3, 3), (3, 3)]
+    assert [(item.current_uses, item.max_uses) for item in pair.old.state.consumables] == [(6, 6)]
     game.rewind_to_round_start()
     assert list(owner.relics) == [battery, crystal] and owner.relics[1] is crystal
     assert owner.mana == 21 and not game.discoveries.pending(owner)

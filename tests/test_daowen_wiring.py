@@ -1,3 +1,4 @@
+# 层级：规则层
 """算出了但没人消费的道纹：统一接线回归。
 
 同类洞：calculate 出了键 / duration 挂了状态，apply 或战斗钩子不读。
@@ -13,6 +14,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine
 from engine.daowen import DaoWenEngine
 from engine.models import Consumable, DaoWen, DaoWenInstance, Entity, Relic, StatusEffect
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 def _engine(suffix):

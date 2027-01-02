@@ -312,7 +312,7 @@ class WinOnlyAI(TacticalAI):
         例外/门禁按「未决」处理——推演是裁决器，不是被测对象。
         """
         from engine.ai_tactics import TacticalAI as _Base
-        from sim.build_learner import (_resolve_monster_turn,
+        from sim.build_learner import (_resolve_monster_turn, _advance_to_player,
                                        _resolve_pending_choices,
                                        _drive_plight_monsters)
         from sim.build_learner import start_round_with_artifacts
@@ -323,6 +323,7 @@ class WinOnlyAI(TacticalAI):
         for _ in range(rounds):
             survived += 1
             self._last_survival = survived
+            _advance_to_player(e)
             # 本回合剩余玩家出手
             for _a in range(self.PLAYOUT_ACTION_CAP):
                 if not [x for x in e.state.enemies if x.is_alive]:  # 波次：增援未到不算清场

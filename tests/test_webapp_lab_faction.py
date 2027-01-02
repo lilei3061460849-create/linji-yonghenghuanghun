@@ -1,3 +1,4 @@
+# 层级：实现层
 """角色卡自选阵营（）：轮回者 / 怪物，任意组合。
 
 口径：**侧位就是 A/B 槽位**（A=你操作的轮回者侧，B=对面侧），阵营只是
@@ -140,6 +141,9 @@ def test_reincarnator_with_monster_teammates_vs_reincarnator():
 
     _install(engine)
     _play_hand(engine, "player:0", "enemy:0")
+    # 单人排队：怪物队友若排在 B 前面，由它自己结束出手
+    if engine.combat.current_actor() is friend:
+        assert engine.execute_action("skip", {"actor_ref": "friend:0"})["success"]
     # B 手：怪物队友在玩家侧 → 是对面侧的合法道纹目标（阴阳可选中 friend:0）
     prepared = server._ui_monster_prepare()
     assert prepared["success"], prepared

@@ -1,3 +1,4 @@
+# 层级：实现层
 """【洞察】迁移验证：round_start 内嵌块 → ROUND_START 相位 Mechanism（priority 30）。
 
 验证点：

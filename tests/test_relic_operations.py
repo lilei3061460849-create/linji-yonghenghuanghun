@@ -1,3 +1,4 @@
+# 层级：规则层
 """遗物统一：持有者、操作者、启用状态与耐久分别结算。"""
 import pytest
 
@@ -124,60 +125,3 @@ def test_seal_one_relic_skips_protected_relic():
     assert '丙' not in target.sealed_relics
 
 
-def test_merchant_event_trade_blocks_acquiring_protected_relic_but_holder_can_sell(tmp_path):
-    """收购他人持有的偏执遗物＝外部操作被拒；持有者主动卖出自己的＝自操作，放行。"""
-    from engine.api import GameEngine
-    from engine.events import resolve_option_effect
-
-    engine = GameEngine(db_path=str(tmp_path / 'p4a-trade.db'), save_dir=str(tmp_path),
-                        rng_seed=7, autosave=False)
-    engine.state.player = Entity('P', '轮回者', blood_limit=30, current_hp=30)
-    engine.state.attribute_points = 20
-    merchant = Entity('过路商人', '特殊角色', attribute_points=50,
-                      relics=[Relic('秘藏', effect='', personality='偏执')])
-    merchant.relics[0].paranoia_owner_id = merchant.runtime_id
-    engine.state.merchant = merchant
-
-    denied = resolve_option_effect(
-        '遗物交易：买入', engine, event_name='过路商人',
-        params={'trade_direction': 'buy', 'relic_name': '秘藏', 'price': 10, 'confirmed': True})
-    assert 'error' in denied and '偏执' in denied['error'], denied
-    assert len(merchant.relics) == 1 and engine.state.attribute_points == 20
-
-    # 持有者把自己的偏执遗物卖给商人＝本人操作，允许
-    engine.state.relics = [Relic('自有', effect='', personality='偏执', paranoia_owner_id=engine.state.player.runtime_id)]
-    sold = resolve_option_effect(
-        '遗物交易：卖出', engine, event_name='过路商人',
-        params={'trade_direction': 'sell', 'relic_name': '自有', 'price': 10, 'confirmed': True})
-    assert 'error' not in sold, sold
-    assert [r.name for r in engine.state.relics] == []
-    assert [r.name for r in merchant.relics] == ['秘藏', '自有']
-
-
-def test_npc_merchant_trade_never_moves_protected_stock(tmp_path):
-    """NPC 商人交易的买入方向同样受偏执口径约束：库存是偏执件时本回合不成交。"""
-    from engine.api import GameEngine
-    from engine.world import WorldActorState, WorldClock, WorldState
-    from tests.test_open_world import _open_map
-
-    engine = GameEngine(db_path=str(tmp_path / 'p4a-npc.db'), save_dir=str(tmp_path),
-                        rng_seed=11, autosave=False)
-    player = Entity('P', '轮回者', blood_limit=30, current_hp=30)
-    engine.state.player = player
-    rival = Entity('R', '轮回者', blood_limit=30, current_hp=30, attribute_points=10)
-    merchant = Entity('过路商人', '特殊角色', attribute_points=0,
-                      relics=[Relic('秘藏', effect='', personality='偏执')])
-    engine.state.enemies = [rival]
-    merchant.relics[0].paranoia_owner_id = merchant.runtime_id
-    engine.state.merchant = merchant
-    world = WorldState(clock=WorldClock(), map=_open_map())
-    world.add_actor(WorldActorState(player.runtime_id, 'P', 'player', 1, 1, faction='player'))
-    world.add_actor(WorldActorState(rival.runtime_id, 'R', 'enemy', 2, 2,
-                                    faction='enemy', mode='autonomous'))
-    world.add_actor(WorldActorState(merchant.runtime_id, '过路商人', 'merchant', 5, 5,
-                                    faction='neutral', mode='autonomous'))
-    world.actors[merchant.runtime_id].x = 3
-    world.actors[merchant.runtime_id].y = 2
-
-    assert engine._resolve_world_npc_merchant_trades(world) == []
-    assert [r.name for r in merchant.relics] == ['秘藏'] and rival.attribute_points == 10

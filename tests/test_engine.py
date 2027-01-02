@@ -1,3 +1,4 @@
+# 层级：规则层
 """
 引擎单元测试
 """
@@ -18,6 +19,9 @@ from tests.attack_support import deal_damage
 from tests.monster_phase_support import resolve_monster_phase
 from tests.setup_support import begin_round, finish_initial_daowen, grant_extra_actions
 import math
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 def _choose_region(engine, region):
@@ -463,7 +467,7 @@ def test_sculpture_and_proliferation():
     meats = [c for c in state2.consumables if c.kind == "infinite_meat"]
     assert len(meats) == 1 and meats[0].name == "无限肉块"
     assert meats[0].current_uses == 1 and meats[0].max_uses == 1
-    assert "恢复10生命" in meats[0].effect
+    assert "生命+10×消耗耐久" in meats[0].effect
     print("  ✓ 恢复量超阈值→触发癌变，吸收进死者之书（获得【无限肉块】）")
     print("  ✓ 雕塑/癌变路径测试通过")
 

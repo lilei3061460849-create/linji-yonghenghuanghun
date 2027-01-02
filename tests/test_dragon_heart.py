@@ -1,3 +1,4 @@
+# 层级：规则层
 """
 pytest 风格测试 - 里程碑9a：龙心谷"炼心"/【××龙心】消耗品系统（终音法器"共心环"的前置依赖）
 
@@ -22,6 +23,9 @@ import math
 
 from engine.api import GameEngine
 from engine.models import DaoWen, DaoWenInstance, Entity
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 def _new_engine(db_suffix: str) -> GameEngine:

@@ -1,3 +1,4 @@
+# 层级：规则层
 """统一道纹数值规则：定义、运算、顺序、兼容边界与双阶段 trace。"""
 from __future__ import annotations
 

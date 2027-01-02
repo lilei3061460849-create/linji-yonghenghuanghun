@@ -1,3 +1,4 @@
+# 层级：规则层
 """B6 同时结算统一口径（2026-12-27 裁定）：一律按生效先后（effect_sequence）。
 
 - StatusEffect.ordering_key 只看生效戳；daowen_order（旧序列位置）与 X 不参与。

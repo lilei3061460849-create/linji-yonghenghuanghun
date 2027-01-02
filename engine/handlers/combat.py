@@ -86,7 +86,14 @@ class CombatHandlersMixin:
         # `_normalize_priority()` 会把优先权归位给玩家，紧接着的闸门就以
         # 「当前轮到player_side」拒绝——而调用方（驱动/夹具）在「场上已无怪」时
         # 准备怪物阶段是完全合法的收尾步骤。
-        if not self._turn_side_can_act("opponent_side"):
+        if self.combat.queue_active() and not self.combat._spell_stack:
+            current = self.combat.current_actor()
+            if current is None or (not self._turn_side_can_act("opponent_side")):
+                if current is None:
+                    self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
+                return {"success": True, "action": "敌方无可用出手", "skipped": True,
+                        "result": {"token": None, "spell_logs": [], "skipped": [], "actors": []}}
+        elif not self._turn_side_can_act("opponent_side"):
             # 优先权确实在敌方这一侧、而敌方拿不出行动：按【跳过】把它的回合收掉，
             # 由 _advance_priority_skip 统一处理子阶段（双方都无余手 → await_round_end）。
             self.state.turn_side = "opponent_side"
@@ -115,6 +122,11 @@ class CombatHandlersMixin:
         # “该侧确实失去本回合行动能力”结算。
         spell_logs = []
         options = self.combat.prepare_monster_phase()
+        if self.combat.queue_active():
+            # 单人排队：只准备当前持有出手权的那一名敌方角色。
+            current = self.combat.current_actor()
+            refs = self.combat._combat_entity_refs()
+            options["actors"] = [a for a in options["actors"] if refs.get(a["actor_ref"]) is current]
         if not options["actors"]:
             self._advance_priority_skip()
             return {"success": True, "action": "敌方无合法行动并跳过", "skipped": True,
@@ -232,6 +244,8 @@ class CombatHandlersMixin:
                     continue
                 if self.combat.chenni_round_blocked(ally) or not self.combat.can_act(ally):
                     continue
+                if self.combat.queue_active() and ally is not self.combat.current_actor():
+                    continue
                 if ally.actions_used_this_round >= self._action_budget_of(ally):
                     continue
                 candidate = (prefix, index, ally)
@@ -292,6 +306,8 @@ class CombatHandlersMixin:
         if cast is None:
             cast = _try_daowen([n for n in ally.dao_wen if n in innate_damage])
         if cast is None:
+            if self.combat.queue_active():
+                self._advance_priority_skip(ally)
             return {"success": True, "action": "朋友/员工自主行动",
                     "result": {"acted_count": 0, "allies": [entry],
                                "note": f"{ally.name}没有可用道纹，本轮无事可做"}}
@@ -753,6 +769,7 @@ class CombatHandlersMixin:
             entity.no_damage_rounds = 0
             entity.no_net_change_rounds = 0
             entity.net_change_this_round = False
+            entity.hp_changed_this_round = False
         # 2026-10-14：【增殖】战终待决按场重置（逃跑/重开等未结算路径不得带入下场）。
         # 事件流按场重置：只在本场战斗内可观测，避免长模拟无界增长。
         self.state.combat_events = []
@@ -761,8 +778,11 @@ class CombatHandlersMixin:
         self.combat.reset_monster_activation()
         self.combat._priority_passes = 0
         self.combat._ended_turn_sides.clear()
+        self.combat._ended_actors.clear()
+        self.state.turn_order = []
         self.state.turn_side = "player_side"
         self.state.shared_dragon_heart_type = ""  # 共心环：每场需重新选定
+        self.state.event_modifiers.pop("kill_rewards", None)  # 本场击杀产点账本重开
         self.state.godfather_revolver_uses = 0  # 教父左轮：每场6发，[战始]回满即计数归零
 
         region = self.state.current_region
@@ -965,11 +985,9 @@ class CombatHandlersMixin:
         # 满足条件（与遗物战终结算 relic_end 同一时序原则：先结算再清理）。
         spell_logs = self._resolve_global_trigger_spells_for_action(
             TriggerTiming.BATTLE_END.value, params)
-        # 属性点奖励计算（雕塑/癌变/还债/永久离场的怪物不视为击杀；【封印】暂离后回场，最终命零时正常产出属性点）
-        # 奖励公式用的是[战始][血限]快照(battle_start_blood_limit)，不是当前血限(增殖等会改变当前血限)
-        attribute_point_reward = 0
+        # 击杀产点已在命零瞬间发给击杀者（敌我同规则）；这里只汇总玩家池进账，
+        # 并列出本场离场（不视为击杀）的怪物。
         removed = []
-        death_rewards = []
         for monster in self.state.enemies:
             if monster.is_departed or monster.is_sculptured or monster.removed_without_kill \
                     or monster.is_proliferated or monster.is_debt_bound:
@@ -986,21 +1004,7 @@ class CombatHandlersMixin:
                     parent_event_id=leave_parent.event_id if leave_parent else None,
                 )
                 removed.append({"name": monster.name, "way": way, "ctx": leave_ctx.to_dict()})
-                continue
-            if not monster.is_alive:
-                # 2026-12-21 用户裁定：命零公式改为「败者 20% 属性点给胜者」，向上取整。
-                # 败者属性点＝面板折算（20×法限 + 血限÷6，向上取整的等价口径），
-                # 与【聚能】的 20X% 属性点同一口径（Entity.attribute_points_total）。
-                reward = math.ceil(int(monster.attribute_points_total) * 0.2)
-                attribute_point_reward += reward
-                death_parent = normalize_context(context_only(getattr(monster, "_death_ctx", None)))
-                reward_ctx = make_context(
-                    timing="battle_end", source="命零属性点奖励", source_type="system",
-                    target=monster, mechanic="combat_resolution", subtype="death_attribute_point_reward",
-                    amount=reward, tags={"death", "attribute_points"},
-                    parent_event_id=death_parent.event_id if death_parent else None,
-                )
-                death_rewards.append({"name": monster.name, "reward": reward, "ctx": reward_ctx.to_dict()})
+        attribute_point_reward, death_rewards = self.combat.disengage_kill_rewards()
 
         # 2026-12-21 用户裁定：命零公式改为「败者 20% 属性点给胜者」（向上取整），
         # 原「⌈战始血限×2%⌉＋后天道纹数×5」废止。任何副本/事件增益都不得乘进或并入
@@ -1019,7 +1023,7 @@ class CombatHandlersMixin:
             event_bonuses.append({"name": "三回合彩头", "amount": 45,
                                   "source": "地下角斗场"})
         bonus_total = sum(b["amount"] for b in event_bonuses)
-        self.state.attribute_points += attribute_point_reward + bonus_total
+        self.state.attribute_points += bonus_total
         modifiers.pop("scarlet_fruit_active", False)  # 旧战终血限+2效果已废止
         # 旧存档兼容：新版【增殖】是战斗内状态，不再有战终待决血限增长。
         modifiers.pop("zengzhi_pending", None)
@@ -1048,17 +1052,19 @@ class CombatHandlersMixin:
         )
         for entity in all_characters:
             entity.clear_shield()
-            # 【再生】（2026-12-27）：持续∞的临时回复，战终扣回**实际加上的量，可扣到0**
-            # （与普通局内回复“扣回但保底1”不同）；台账在发动结算时累计。
+            # 【再生】：持续∞的临时生命，受伤时最先被消耗；战终只清还剩下的
+            # （与普通局内回复“扣回但保底1”不同，可扣到0）。
             _regen_borrowed = max(0, int(getattr(entity, "_regen_borrowed_total", 0) or 0))
+            _regen_consumed = max(0, int(getattr(entity, "_regen_consumed_total", 0) or 0))
             entity._regen_borrowed_total = 0
+            entity._regen_consumed_total = 0
             # 【慈悲】永久回复部分不参与战终扣回。
             _cibei_perm = max(0, int(getattr(entity, "_cibei_permanent_total", 0) or 0))
             entity._cibei_permanent_total = 0
             if not getattr(entity, "is_dormant", False):
                 if entity.healed_this_battle > 0:
                     _generic_heal = max(0, int(entity.healed_this_battle)
-                                        - _regen_borrowed - _cibei_perm)
+                                        - _regen_borrowed - _regen_consumed - _cibei_perm)
                     entity.current_hp = (max(1, entity.current_hp - _generic_heal)
                                          if entity.is_alive else 0)
                 if _regen_borrowed > 0 and entity.is_alive:
@@ -1090,6 +1096,7 @@ class CombatHandlersMixin:
             entity._cancer_next_doublings = 0
             entity._shield_turns_left = None
             self.combat.release_battle_ice(entity)
+            entity.restore_temporary_damage(entity.status_effects)
             expired_morphs = [s for s in entity.status_effects if s.name == "变形"]
             entity.status_effects = [s for s in entity.status_effects
                                      if s.name in persistent_names]
@@ -1110,6 +1117,7 @@ class CombatHandlersMixin:
             entity.no_damage_rounds = 0
             entity.no_net_change_rounds = 0
             entity.net_change_this_round = False
+            entity.hp_changed_this_round = False
             for attr in runtime_counter_attrs:
                 if hasattr(entity, attr):
                     delattr(entity, attr)

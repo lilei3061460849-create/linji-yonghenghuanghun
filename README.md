@@ -7,6 +7,8 @@
 
 ## 给玩家的起点
 
+第一次来？先看[新手术语卡](新手术语卡.md)（15 个词）。
+
 《死者之书》的「规则」页只留下五条不会改变的底层逻辑：
 
 1. **自由**：众生自由，无不可为；随心而动，无心无动。（自由控 X 是它的一条下属条文：没被禁止的取值都允许。）
@@ -37,7 +39,7 @@ https://raw.githubusercontent.com/lilei3061460849-create/linji-yonghenghuanghun/
 canonical_rules  = 规则正文.md          # 精确结算条文、通用道纹、通用事件
 playbook         = 推演规范.md          # 开局/战斗/战报的完整流程
 invariants       = 死者之书.md          # 5 条稳定逻辑；特殊事件的生成页
-runtime_truth    = engine/              # 最终实际结算
+runtime_truth    = engine/              # 最终实际结算（engine_v2/ 是实验小样，不承载规则事实）
 structured_rules = data/rules/*.toml    # 已迁移的结构化规则源
 validation       = tests/                # 文档、数据、引擎三方一致性
 ```
@@ -45,7 +47,7 @@ validation       = tests/                # 文档、数据、引擎三方一致�
 - **不要**从《死者之书》的压缩讲述反推数值、目标限制或时序；它刻意省略会变细则。
 - **不要**从遗言反推规则；遗言署真人姓名，可能有真假（其中〖生平〗由引擎按事实自动总结，属引擎事实）。
 - 规则冲突时按这个优先级处理：用户最新裁定 → 引擎实际结算 → 结构化事实源 → 《规则正文》 → 速览与叙事文本。
-- 改规则先定位其事实源；改完必须更新派生文档并跑对应测试。完整约束见 [AI 知识库](AI_EXPERIENCE.md)。
+- 改规则先定位其事实源；改完必须更新派生文档并跑对应测试。完整约束见 [AI 知识库](AI_EXPERIENCE.md)，经验与细则见 [AI 经验流水](AI_EXPERIENCE_LOG.md)。
 
 ## 文档导航
 
@@ -88,7 +90,7 @@ python3 webapp/server.py      # 默认 http://127.0.0.1:8000/（只监听本机�
 > 存档是 pickle 格式，只读本机自己生成的存档，不要接受外部上传。
 
 角色演武场（`/lab`）：角色卡可保存 / 修改 / 删除（名字、属性、资源、道纹、遗物），再选 A 方与 B 方开战——B 方既可以填另一张角色卡，也可以填副本怪物；
-角色卡保存时会自动提交并推送到仓库当前分支的 `data/player_characters.json`
+角色卡保存只写本机 `data/character_archive.json`；页面上点「同步到 GitHub」才提交并推送到当前分支
 （仓库是公开的，角色卡内容会公开可见），
 结算仍走 `GameEngine.execute_action`，不另开战斗入口。
 

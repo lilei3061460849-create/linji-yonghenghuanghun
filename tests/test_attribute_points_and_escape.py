@@ -1,3 +1,4 @@
+# 层级：规则层
 """①：属性点面板折算（⌈血限/6⌉ + 2×法限）与【逃离】不吞已命零怪物奖励。"""
 from __future__ import annotations
 
@@ -59,6 +60,8 @@ def test_escape_rewards_killed_monsters_via_force_disengage(tmp_path):
     expected_a = math.ceil(a.attribute_points_total * 0.2)
     assert expected_a == math.ceil((10 + 12) * 0.2) == 5
     pool_before = e.state.attribute_points
+    e.combat._grant_kill_reward(a, e.state.player)  # 命零当场由击杀者获得
+    assert e.state.attribute_points == pool_before + expected_a
 
     res = e._force_disengage(reason="逃离")
     assert e.state.phase == "pre_battle"
@@ -86,6 +89,7 @@ def test_escape_via_daowen_taoliu_end_to_end(tmp_path):
     p.current_mana = 100
     expected_dead = math.ceil(dead.attribute_points_total * 0.2)
     pool_before = e.state.attribute_points
+    e.combat._grant_kill_reward(dead, p)
 
     ref = next(ref for ref, ent in e.combat._combat_entity_refs().items() if ent is p)
     r = e.execute_action("use_daowen", {

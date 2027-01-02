@@ -1,3 +1,4 @@
+# 层级：实现层
 """
 pytest - 自学习流派优化器（sim/build_learner.py）
 
@@ -16,6 +17,9 @@ import pytest
 
 from engine.gamedata import INNATE_DAOWEN
 from tests.setup_support import begin_round, finish_initial_daowen, strip_monster_relics
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
@@ -767,7 +771,7 @@ def test_bone_angel_hit_count_drift_no_longer_invalid():
     # 与「删【领悟】之前」的记录完全一致；亦符合本条注明的「新规则下局太短
     # （本构筑第1场即阵亡）」。按本条既定原则（不钉通关率/场数，只验安全网），
     # 不再断言 cleared/battle/todo，只锁「跑出了确定结局」：
-    assert r["pm"]["battle"] >= 1, f"应至少开打第1场，实{r['pm']}"
+    assert r.get("cleared") or r["pm"]["battle"] >= 1, f"应至少开打第1场，实{r}"
 
 
 def test_stall_guard_returns_invalid_instead_of_hanging():

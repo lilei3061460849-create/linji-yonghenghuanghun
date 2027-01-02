@@ -202,7 +202,7 @@ class MonsterLifeMixin:
         return math.ceil(entity.blood_limit * self.PROLIFERATION_THRESHOLD)
 
     def check_cancer(self, entity: Entity) -> Optional[dict]:
-        """单次实际生命增加量达阈值即癌变。怪物仍吸收进书产无限肉块（不产属性点）；非怪物命零。判定后消费本次增加量。"""
+        """单次实际生命增加量达阈值即癌变。任一角色均产无限肉块；怪物吸收进书（不产属性点），非怪物命零。判定后消费本次增加量。"""
         if entity is None or not entity.is_alive or entity.is_proliferated:
             return None
         _delta = int(getattr(entity, "last_healed_delta", 0) or 0)
@@ -484,8 +484,23 @@ class MonsterLifeMixin:
     _delay_entity_reentry = _delay_monster_reentry
 
 
+    def _grant_infinite_meat(self) -> Consumable:
+        """癌变产出【无限肉块】（1/1）：任一角色同口径；同名合并，耐久与上限各自相加。"""
+        meat = next((c for c in self.state.consumables
+                     if c.name == "无限肉块" and c.kind == "infinite_meat"), None)
+        if meat is None:
+            meat = Consumable(
+                name="无限肉块",
+                effect="使用消耗全部当前耐久，生命+10×消耗耐久；不计入癌变判定；[战终]恢复80%已损耐久",
+                current_uses=1, max_uses=1, kind="infinite_meat")
+            self.state.consumables.append(meat)
+        else:
+            meat.current_uses += 1
+            meat.max_uses += 1
+        return meat
+
     def _cancer_character(self, entity: Entity, ctx: Optional[EffectContext | dict] = None) -> dict:
-        """轮回者/同伴癌变：累计恢复达血限×2 → 直接命零。不吸收进书、不产生奖励。"""
+        """非怪物癌变：直接命零，同样产出【无限肉块】。"""
         cancer_ctx = normalize_context(ctx)
         entity.is_proliferated = True
         entity.is_cancer = True
@@ -497,15 +512,17 @@ class MonsterLifeMixin:
         if entity is self.state.player:
             self.state.last_death_cause = "cancer"
         self._check_hp_zero_death(entity, bypass_hp_floor=True, ctx=cancer_ctx)
+        meat = self._grant_infinite_meat()
         return {
             "type": "cancer",
+            "consumable": meat.name,
             "type_alias": "proliferation",
             "entity": entity.name,
             "entity_type": entity.entity_type,
             "absorbed_heal": entity.total_healed,
             "threshold": self.cancer_threshold_of(entity),
             "ctx": cancer_ctx.to_dict() if cancer_ctx else None,
-            "note": f"{entity.name}累计承受{entity.total_healed}点恢复，触发【癌变】：直接死亡",
+            "note": f"{entity.name}累计承受{entity.total_healed}点恢复，触发【癌变】：直接死亡，产出【无限肉块】",
         }
 
     def _sculpture_monster(self, monster: Entity) -> dict:
@@ -565,7 +582,7 @@ class MonsterLifeMixin:
         """癌变：累计受到恢复量达阈值→吸收进死者之书，获得【无限肉块】（旧名 增生）。
 
         癌变不再为【休整】提供永久恢复量加成（原每只+8），
-        奖励仅保留【无限肉块】（1/1）；恢复量 5→10。
+        奖励仅保留【无限肉块】（1/1，同名合并）；使用消耗全部耐久，每点回复10。
         """
         cancer_ctx = normalize_context(ctx)
         monster.is_proliferated = True
@@ -573,21 +590,14 @@ class MonsterLifeMixin:
         monster.is_cancer = True  # type: ignore[attr-defined]
         self._remove_from_combat(monster, "癌变", ctx=cancer_ctx)
         absorbed = monster.total_healed
-        meat = Consumable(
-            name="无限肉块",
-            effect="使用后恢复10生命，不计入癌变判定；战终恢复80%已损耐久，向上取整",
-            current_uses=1,
-            max_uses=1,
-            kind="infinite_meat",
-        )
-        self.state.consumables.append(meat)
+        meat = self._grant_infinite_meat()
         return {
             "type": "proliferation",  # 保留旧 key 兼容；新 key 见下一行
             "type_alias": "cancer",
             "monster": monster.name,
             "absorbed_heal": absorbed,
             "consumable": meat.name,
-            "consumable_uses": "1/1",
+            "consumable_uses": f"{meat.current_uses}/{meat.max_uses}",
             "ctx": cancer_ctx.to_dict() if cancer_ctx else None,
             "note": (f"{monster.name}累计承受{absorbed}点恢复被癌变吸收进《死者之书》，"
                      "轮回者获得【无限肉块】（1/1）")

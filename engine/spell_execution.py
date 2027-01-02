@@ -75,7 +75,6 @@ class Lifecycle(str, Enum):
     """法术绑定存在多久（行为见 CombatEngine 的 battle-end 清理与 undefine_spell）。"""
     INSTANT = "instant"      # 本次施法完即弃，不建立绑定
     BATTLE = "battle"        # 本场战斗有效，战终自动清除
-    PERMANENT = "permanent"  # 进入存档，跨战斗保留
 
 
 class ExecutionStatus(str, Enum):
@@ -140,7 +139,7 @@ _BATTLE_COUNTER_FIELDS: tuple[str, ...] = (
     "fake_attribute_points",
     "no_action_rounds",      # 旧档兼容
     "no_damage_rounds",      # 旧档兼容
-    "no_net_change_rounds",  # 凡庸：连续未造成净变化回合
+    "no_net_change_rounds",  # 凡庸：连续未使局面变化回合
 )
 
 

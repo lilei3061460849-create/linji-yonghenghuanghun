@@ -1,3 +1,4 @@
+# 层级：规则层
 """性格只由 relic.personality 表达；tags=['偏执'] 不是偏执也不是永恒，不锁外部操作。
 
 同时验证恐惧/痴迷/疯狂/偏执/猜疑在被动耐久与持久化上的口径。
@@ -302,10 +303,12 @@ def test_paranoid_tag_does_not_trigger_personality_limits_even_on_37():
     assert r.current_uses == 4 and r.paranoia_owner_id is None
 
 
-def test_37_items_cannot_be_merged():
+def test_same_name_passive_relics_merge_durability():
     a = Relic("叠鳞甲", "被动")
     b = Relic("叠鳞甲", "被动")
-    assert a.merge(b) is False
+    a.current_uses = 2
+    assert a.merge(b) is True
+    assert (a.current_uses, a.max_uses) == (7, 10)
     assert len(PASSIVE_DURABILITY) == 35 and "叠鳞甲" in PASSIVE_DURABILITY  # 2026-12-27 删两件遗物后 37→35
 
 

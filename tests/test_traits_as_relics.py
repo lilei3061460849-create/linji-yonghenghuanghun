@@ -1,3 +1,4 @@
+# 层级：规则层
 """
 血族/龙族遗物视图与初拥专属道纹的分类边界。
 
@@ -17,6 +18,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.api import GameEngine
 from engine.models import GameState
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 def _engine(tmp_path):

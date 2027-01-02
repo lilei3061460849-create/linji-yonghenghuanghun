@@ -1,3 +1,4 @@
+# 层级：规则层
 """不死：真实冷却/生命下限；不是回复或特殊事件免疫。"""
 from engine.models import StatusEffect
 from tests.test_daowen_wiring import _engine, _give, _monster

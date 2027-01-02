@@ -1,3 +1,4 @@
+# 层级：实现层
 """统一 AI 长期记忆：正常、边界、死亡清除与事实隔离回归。"""
 from __future__ import annotations
 

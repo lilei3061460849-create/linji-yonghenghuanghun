@@ -1,3 +1,4 @@
+# 层级：规则层
 """
 pytest 风格测试 - 里程碑8：修复5件坏掉/缺失的遗物（血誓戒/买路财/同魂笔/第一杯(原钱袋)/忘忧香）
 
@@ -26,6 +27,9 @@ import pytest
 
 from engine.api import GameEngine
 from engine.models import Relic, DaoWen, DaoWenInstance, Entity
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 def _new_engine(db_suffix: str, daowen="杀伐") -> GameEngine:
@@ -285,6 +289,7 @@ def test_moneybag_does_not_add_kill_attribute_points():
     monster = Entity(name="待宰怪", entity_type="怪物", blood_limit=100, current_hp=0)
     monster.is_alive = False
     engine.state.enemies.append(monster)
+    engine.combat._grant_kill_reward(monster, engine.state.player)
     r = engine.execute_action("battle_end", {})
     # 2026-12-21 用户裁定：命零奖励＝败者 20% 属性点（100/6 向上取整=17，20%=3.4→4）。
     assert r["result"]["attribute_point_reward"] == 4, "第一杯不得额外加属性点"

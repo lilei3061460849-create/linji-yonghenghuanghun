@@ -95,15 +95,6 @@ class AvailableActionsMixin:
                     schema["x"] = "投入的正整数本金，不超过当前真实属性点余额"
                     schema["multiplier"] = "自选正整数倍率，范围1至(10+本金//100)；每100本金提高1点上限"
                     schema["note"] = "随机整数直接决定盈亏倍数，范围为-倍率至+倍率；本金100、倍率3、结果-2即净亏200，结果0不赚不亏。亏损可形成负属性点余额，并沿用动态债务线"
-                if self.event_pool.current == "过路商人" and option["text"].startswith("遗物交易"):
-                    self._init_relic_pool()
-                    merchant = getattr(self.state, "merchant", None)
-                    merchant_relics = [r.name for r in merchant.relics] if merchant else []
-                    schema.update({"trade_direction": ["buy", "sell"],
-                                   "relic_name": f"字符串；buy可选：{merchant_relics}；sell可选：{[r.name for r in self.state.relics]}",
-                                   "price": "双方协商后的非负整数属性点价格",
-                                   "confirmed": True})
-                    schema["note"] = "同次遭遇可连续买卖多件遗物；成交前确认价格。选择其他选项结束交易会话。买卖立即转移遗物与属性点，不得复制遗物或通过交易透支"
                 actions.append({"action_type": "resolve_event",
                                 "params_schema": schema,
                                 "option": option["text"],
@@ -358,9 +349,7 @@ class AvailableActionsMixin:
                     "choice": ["talk", "trade", "cooperate", "intimidate", "attack"],
                     "offer_attribute_points": "trade时可选：你支付的属性点",
                     "request_attribute_points": "trade时可选：你索取的属性点",
-                    "give_relic": "trade时可选：你交出的遗物名称",
-                    "request_relic": "trade时可选：你索取的遗物名称",
-                    "trade_rule": "NPC按每件遗物10属性点估值；只接受对其价值不亏的报价"}},
+                    "trade_rule": "只交换属性点（道纹与遗物不可转赠）；NPC只接受对其价值不亏的报价"}},
             ])
         if getattr(self.state, "world_state", {}):
             world = WorldState.from_dict(self.state.world_state)
@@ -387,6 +376,18 @@ class AvailableActionsMixin:
                 # 开放世界不允许脱离地图遭遇随机开启旧式战斗。
                 actions = [action for action in actions
                            if action.get("action_type") != "battle_start"]
+        player = self.state.player
+        if player and player.is_alive and player.load_capacity > 0:
+            actions.append({"action_type": "write_page_spell", "params_schema": {
+                "actor_ref": heal_targets, "spell_name": "法术大全中的法术名",
+                "spell": "或提交自定义法术对象（二选一）"},
+                "note": (f"页书提前编程：不花出手；阶数合计不超过当前耐久{player.load_capacity}；"
+                         "[战始]绑定、自动发动")})
+            if player.page_spells:
+                actions.append({"action_type": "erase_page_spell", "params_schema": {
+                    "actor_ref": heal_targets,
+                    "spell_name": [entry["name"] for entry in player.page_spells]},
+                    "note": "从页书上划掉一条法术"})
         return {"phase": GamePhase.PRE_BATTLE.value, "actions": actions}
 
     def _get_region_actions(self) -> list[dict]:
@@ -478,6 +479,9 @@ class AvailableActionsMixin:
             enemy_actors = [{"ref": ref, "name": entity.name}
                             for ref, entity in refs.items()
                             if self.state.on_enemy_side(entity)]
+            if self.combat.queue_active() and not self.combat._spell_stack:
+                current = self.combat.current_actor()
+                enemy_actors = [a for a in enemy_actors if refs[a["ref"]] is current]
             actions = [{"action_type": "restart_battle", "params_schema": {}}]
             if enemy_actors and "opponent_side" not in self.combat._ended_turn_sides:
                 actions.append({"action_type": "prepare_monster_phase", "params_schema": {},
@@ -644,6 +648,15 @@ class AvailableActionsMixin:
                             "params_schema": {"spell_name": spell_name},
                             "available": usable,
                             "note": "通过自定义施法定义法术；定义后立即生效，消耗1次主动出手"})
+        # 走马灯：待指定的页与掉落的书。
+        if self.state.pending_death_pages:
+            actions.append({
+                "action_type": "designate_death_page",
+                "params_schema": {
+                    "page_id": [item["page_id"] for item in self.state.pending_death_pages],
+                    "receiver_ref": "接收者ref或runtime_id"},
+                "available": True,
+                "note": "死者指定同阵营在场持页书者（掉落的书任何非怪物可夺）；不指定则页留原地"})
         # 显式移除当前法术定义（不花出手）。
         removable = [b["name"] for b in self.combat.spell_bindings(player)]
         if removable:
@@ -658,12 +671,10 @@ class AvailableActionsMixin:
             actions.append({
                 "action_type": "define_spell",
                 "params_schema": {"spell": {"name": "str", "required_daowen": ["自身已持有道纹"],
-                                            "trigger_condition": "str", "effect_flow": "str",
-                                            "lifecycle": "可选 battle/permanent，默认battle"}},
+                                            "trigger_condition": "str", "effect_flow": "str"}},
                 "available": bool(player.dao_wen) and player.is_alive,
                 "note": "持有所需道纹即可自定义法术并立即生效，消耗1次主动出手；"
-                        "默认 lifecycle=battle（本场战斗有效，战终自动清除），"
-                        "显式传 permanent 才跨战斗保留；局外自定义入口已取消。"
+                        "本场有效，战终自动清除；跨战斗保留请在局外用 write_page_spell 写进页书。"
                         "三大法则由句式解析器硬性校验"})
             # 瞬发法术：每个效果步骤支付1手，步骤间留敌方行动空档。
             actions.append({
@@ -1091,6 +1102,13 @@ class AvailableActionsMixin:
         actor_ref = params.get("actor_ref")
         if actor_ref:
             return refs.get(actor_ref)
+        if self.combat.queue_active():
+            # 单人排队：朋友／员工的出手轮到本人才能用；护卫指令无消耗，仍算轮回者的。
+            if action_type == "resolve_ally_phases":
+                return None          # 处理器只让当前队首的友方行动
+            if action_type == "command_ally" and not str(
+                    params.get("instruction", "")).strip().startswith(self._ALLY_GUARD_VERBS):
+                return refs.get(str(params.get("ally_ref") or ""))
         if action_type == "activate_resource":
             recipient_ref = (params.get("owner_ref") or params.get("recipient_ref")
                              or params.get("actor_ref") or "")

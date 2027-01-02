@@ -1,3 +1,4 @@
+# 层级：实现层
 """AI 风险分类器回归测试（2026-08-19，非特判体系）。
 
 覆盖：risk_classify 的 LETHAL / CRITICAL / HIGH / MEDIUM / LOW / SAFE 等级，

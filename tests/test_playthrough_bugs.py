@@ -1,3 +1,4 @@
+# 层级：规则层
 """手操通关(seed 2026081202)暴露的四条引擎回归锁。
 
 1. 残韵打在敌人道纹上：永久改写敌人持有，施法者同时永久获得变化后道纹
@@ -17,6 +18,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.api import GameEngine
 from engine.mechanisms import Phase
 from engine.models import Consumable, DaoWen, DaoWenInstance, Entity, Relic
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 def finish_round(engine):

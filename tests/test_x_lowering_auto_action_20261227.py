@@ -1,3 +1,4 @@
+# 层级：规则层
 """2026-12-27 第三节守护：目标不足X自动降X（主动/法术/怪物三路同一口径）、
 自动触发按道纹声明的 action_cost 支付出手（不足跳步）。
 
@@ -14,6 +15,9 @@ from engine.models import Entity  # noqa: E402
 from engine.spell_dsl import ActionStep  # noqa: E402
 from tests.setup_support import hand_priority_to_player  # noqa: E402
 from tests.test_daowen_wiring import _engine, _give, _monster  # noqa: E402
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 def _ref(e, ent):

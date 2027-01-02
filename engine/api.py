@@ -510,6 +510,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "spell_window_serial": self.combat._spell_window_serial,
             "priority_passes": self.combat._priority_passes,
             "ended_turn_sides": set(self.combat._ended_turn_sides),
+            "ended_actors": set(self.combat._ended_actors),
             "redemption_deferred": set(self.combat._redemption_deferred),
         }
 
@@ -550,6 +551,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             current_ended.update(ended)
         else:
             self.combat._ended_turn_sides = ended
+        self.combat._ended_actors.clear()
+        self.combat._ended_actors.update(snapshot.get("ended_actors", set()))
         self.combat._redemption_deferred.clear()
         self.combat._redemption_deferred.update(snapshot["redemption_deferred"])
         self.combat._resuming_spell_stack = False
@@ -758,6 +761,41 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """
         return self._execute_action_core(action_type, params, transaction=True)
 
+    WORLD_TURNS_PER_DAY = 72
+    DAILY_BLOOD_LIMIT_COST = 6
+
+    def _world_turn(self) -> int:
+        clock = (self.state.world_state or {}).get("clock") or {}
+        return int(clock.get("turn", 0) or 0)
+
+    def _settle_daily_upkeep(self, elapsed: int) -> list[dict]:
+        """每日消耗：无书微光者（含朋友、员工身份）每满72世界回合失去6血限。
+
+        持书者（持有【死者之书】且耐久>0）免疫，怪物、异族与造物不付；与状态【饥饿】无关。
+        血限下降按总则等额压低当前生命。
+        """
+        if elapsed <= 0:
+            return []
+        logs = []
+        state = self.state
+        player = [state.player] if state.player else []
+        for entity in player + state.friends + state.employees + state.temp_friends + state.enemies:
+            if not entity.is_alive or entity.race != "微光者" or entity.holds_death_book:
+                continue
+            per_day = self.WORLD_TURNS_PER_DAY
+            before = entity.world_turns_lived
+            entity.world_turns_lived = before + elapsed
+            days = entity.world_turns_lived // per_day - before // per_day
+            if days <= 0:
+                continue
+            cost = self.DAILY_BLOOD_LIMIT_COST * days
+            entity.blood_limit = max(0, int(entity.blood_limit) - cost)
+            if entity.current_hp <= 0 and entity.is_alive:
+                self.combat._check_hp_zero_death(entity, bypass_hp_floor=True)
+            logs.append({"entity": entity.name, "days": days, "blood_limit_lost": cost,
+                         "blood_limit": entity.blood_limit})
+        return logs
+
     def _execute_action_core(self, action_type: str, params: dict = None,
                              *, transaction: bool = False) -> dict:
         """动作执行的唯一实现：门禁 → dispatch → 记账/中断。
@@ -871,6 +909,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             _scale = 1
         self.combat.resolution.begin_action(action_type, params, scale=_scale)
         spell_depth_before = len(self.combat._spell_stack)
+        world_turn_before = self._world_turn()
 
         def action_usage():
             entities = ([self.state.player] if self.state.player else []) + list(
@@ -947,11 +986,19 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     if action_spent:
                         self.combat._priority_passes = 0
                         self._advance_turn_side()
+                    elif (self.combat.queue_active() and self.state.combat_subphase
+                            == CombatSubphase.PLAYER_ACTIONS.value):
+                        # 队首可能因本次行动死亡或失去行动能力。
+                        self._advance_turn_side()
                 if result.get("success"):
                     side_logs = self._settle_side_turn_end_spells(side_capacity_before, params)
                     if side_logs:
                         result.setdefault("result", {})["side_turn_end_spell_logs"] = side_logs
             if result.get("success", False):
+                daily = self._settle_daily_upkeep(self._world_turn() - world_turn_before)
+                if daily:
+                    result["daily_upkeep"] = daily
+                self.state.merge_duplicate_items()
                 # D15：遗物发现选择与共鸣自选遗物不被超承载事务拦截（强制发现不得死局）；
                 # 页数仍按 A2 记账（遗物每件1页），只是该次获得不回滚。其他行动照常校验。
                 _relic_acquisition = action_type == "choose_discovered_relic" or (
@@ -960,13 +1007,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 if page_error:
                     result = {"success": False, "error": page_error}
 
-            if result.get("success", False):
-                # C6：痴迷排他丢弃的遗物在此收口落地为世界遗物地点
-                # （世界行动已把 world_state 落盘，此步按最新字典解析不被覆盖）。
-                self.state.flush_pending_obsession_discards()
             if not result.get("success", False) and transaction:
                 snapshot.restore(self)
-                self.state._pending_obsession_discards = []
                 # 两阶段提交失败：状态已整体回滚，pending保持有效——
                 # 失败提交不得把战斗锁死。
                 if action_type == "resolve_monster_phase" and self.state.pending_monster_phase:
@@ -1187,7 +1229,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                                    "required_turns": 1, "reward_applied": False,
                                    "reason": "crown_exited"},
                         "instruction": "【最终的冠冕】已被带出地区，耗时行动未获得奖励"}
-            # 等待期间边界可能收缩；投放范围必须按结算后的真实地图重新计算。
+            # 投放范围按等待结算后的真实位置计算。
             player_actor = world.actors[player_id]
             distances = {player_actor.position: 0}
             queue = deque([player_actor.position])
@@ -1212,7 +1254,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 return {"success": True, "action": "world_action_interrupted",
                         "result": {"sub_action": action, "elapsed_turns": elapsed,
                                    "required_turns": 1, "reward_applied": False,
-                                   "completion_error": "边界收缩后没有合法遗物投放格"}}
+                                   "completion_error": "周围没有合法遗物投放格"}}
             relic_names = [relic.name for relic in self.state.relics_pool]
             relic_roll = self.dice.auto_roll("world_resonance_relic", relic_names,
                                              context="开放世界共鸣：选择投放遗物")
@@ -1352,7 +1394,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         self._share_created_being_vision(world)
         world.record("world_action_completed", player_id, action=action,
                      elapsed_turns=elapsed)
-        self._open_adjacent_merchant_session(world)
         self._sync_world_entity_positions(world)
         self.state.world_state = world.to_dict()
         result["world_time"] = {"elapsed_turns": elapsed, "world_turn": world.clock.turn}
@@ -1543,29 +1584,14 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """每局仅初始化一次，池耗尽后不得重新生成重复遗物。"""
         init_relic_pool(self.state, self.RELIC_DEFS)
 
-    def _initialize_merchant_inventory(self):
-        """过路商人首次进入本局地区时，从真实遗物池随机取得5件独立库存，不重复生成。"""
+    def _initialize_merchant(self):
+        """过路商人是地图上的叙事NPC：首次进入本局地区时登场，不做任何交易。"""
         if getattr(self.state, "merchant", None) is not None:
             return self.state.merchant
-        self._init_relic_pool()
-        if len(self.state.relics_pool) < 5:
-            raise ValueError("遗物池不足5件，无法生成过路商人的初始库存")
-        remaining = list(self.state.relics_pool)
-        chosen = []
-        for slot in range(5):
-            roll = self.dice.auto_roll(
-                f"merchant_initial_stock_{slot + 1}",
-                [r.name for r in remaining],
-                context=f"过路商人首次进入地区：随机取得初始遗物{slot + 1}/5",
-            )
-            index = int(roll["record"]["selected_index"])
-            chosen.append(remaining.pop(index))
-        for relic in chosen:
-            self.state.relics_pool.remove(relic)
         self.state.merchant = Entity(
-            name="过路商人", entity_type="特殊角色", relics=chosen,
+            name="过路商人", entity_type="特殊角色",
             # 商人从创建时起就是中立单位；不能依赖后续地图同步才补齐阵营身份。
-            is_neutral=True, attribute_points=20, attribute_points_peak=20,
+            is_neutral=True,
         )
         # 地图坐标由开放世界地图生成器写入；空值表示地图移动系统尚未分配坐标。
         self.state.merchant_position = {}
@@ -1640,13 +1666,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         except SpellDslError as exc:
             return {"error": f"自创法术句式错误：{exc}"}
         from .spell_dsl import collect_step_daowen, spell_tier, TRIGGER_INSTANT
-        from .spell_execution import Lifecycle, TriggerType
-        # 生命周期校验（Part 6）：允许的取值只有 battle / permanent。
-        # 战斗中自创的法术默认是 battle——本场战斗的即兴产物，[战终]即失效；
-        # 要跨战斗保留必须显式声明 permanent。instant 不是可保存的生命周期。
-        lifecycle_raw = definition.get("lifecycle", Lifecycle.BATTLE.value)
-        if lifecycle_raw not in (Lifecycle.BATTLE.value, Lifecycle.PERMANENT.value):
-            return {"error": f"法术lifecycle只能是battle或permanent，收到{lifecycle_raw!r}"}
         if parsed.trigger == TRIGGER_INSTANT:
             # 瞬发法术是一次性执行对象（lifecycle=instant），不能保存为角色法术；
             # 否则会变成"定义了一个永不触发的法术"。请改用 cast(flow=...)。
@@ -1663,7 +1682,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             custom_conditions=list(definition.get("custom_conditions") or []),
             automatic=parsed.trigger == TriggerTiming.SELF_TURN_END.value
                        or bool(definition.get("automatic", False)),
-            lifecycle=lifecycle_raw,
             trigger=parsed.trigger,
         ), "parsed": parsed}
 
@@ -2055,6 +2073,23 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         if not self.state.turn_side:
             self.state.turn_side = "player_side"
         actor_side = "player_side" if actor in self.state.get_all_player_side() else "opponent_side"
+        if self.combat.queue_active() and not self.combat._spell_stack:
+            if actor.runtime_id in self.combat._ended_actors:
+                return {"success": False,
+                        "error": f"{actor.name}已结束本回合，不能再开始新的主动行动"}
+            current = self.combat.current_actor()
+            # 出手已尽者仍可用不花出手的操作（如残韵）；花出手的由预算门禁拒绝。
+            exhausted = actor.actions_used_this_round >= self._action_budget_of(actor)
+            if current is not actor and not (exhausted and actor_side == self.state.turn_side):
+                who = current.name if current is not None else "无人"
+                return {"success": False,
+                        "error": f"单人排队：当前轮到{who}，{actor.name}不能行动"}
+            return None
+        if self.combat.queue_active() and self.combat._spell_stack:
+            holder = self._spell_window_holder(self.combat._spell_stack[-1]["execution"].caster)
+            if holder is not None and actor_side == self.state.turn_side and actor is not holder:
+                return {"success": False,
+                        "error": f"施法空档：只轮到{holder.name}，{actor.name}不能行动"}
         if actor_side in self.combat._ended_turn_sides:
             return {"success": False,
                     "error": f"{actor.name}所在阵营已结束本回合，不能再开始新的主动行动"}
@@ -2071,6 +2106,34 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
     def _entity_can_take_active_action(self, entity: "Entity") -> bool:
         return self.combat.entity_can_take_active_action(entity)
 
+    def _spell_window_holder(self, caster: Entity) -> Optional[Entity]:
+        """单人排队的法术空档：队列里施法者之后、下一个可行动的敌对角色。"""
+        queue = self.combat.turn_queue()
+        start = next((i for i, e in enumerate(queue) if e is caster), None)
+        if start is None:
+            return None
+        side = self._spell_side(caster)
+        return next((e for e in queue[start + 1:]
+                     if self._spell_side(e) != side and self.combat._can_still_act(e)), None)
+
+    def _spell_window_skipped(self, caster: Entity) -> bool:
+        """这个法术空档是否无人可应、直接让过。"""
+        if self.combat.queue_active():
+            return self._spell_window_holder(caster) is None
+        return self._side_has_passed(self._other_spell_side(self._spell_side(caster)))
+
+    def _side_has_passed(self, side: str) -> bool:
+        """该方是否已整体跳过本回合（单人排队下＝该方在场者都已跳过）。"""
+        if side in self.combat._ended_turn_sides:
+            return True
+        if not self.combat.queue_active():
+            return False
+        entities = (self.state.get_all_player_side() if side == "player_side"
+                    else self.state.get_all_enemy_side())
+        present = [e for e in entities if e.is_alive and getattr(e, "in_combat", True)]
+        return bool(present) and all(
+            e.runtime_id in self.combat._ended_actors for e in present)
+
     def _turn_side_can_act(self, side: str) -> bool:
         """该侧是否还有未用完的出手预算；唯一事实源在 CombatEngine。"""
         return self.combat.side_can_act(side)
@@ -2085,12 +2148,27 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 logs[side] = self._resolve_global_trigger_spells_for_action(trigger, params)
         return logs
 
-    def _advance_priority_skip(self) -> None:
+    def _advance_priority_skip(self, actor: "Entity | None" = None) -> None:
         """【跳过】结束当前方回合，并结转其剩余出手到下一回合。
 
         自动无行动时的跳过与显式 skip/rest 共用这一入口；同一回合同一阵营只
         结转一次，避免重复保存已经保留过的出手。
         """
+        if self.combat.queue_active():
+            if self.combat._spell_stack:
+                # 反应空档里的让过：结束空档持有者。
+                actor = actor or self._spell_window_holder(
+                    self.combat._spell_stack[-1]["execution"].caster)
+            else:
+                actor = actor or self.combat.current_actor()
+            if actor is not None and actor.runtime_id not in self.combat._ended_actors:
+                self.combat.save_skipped_action_carry(self._spell_side(actor), actor)
+                self.combat._ended_actors.add(actor.runtime_id)
+            self.combat._priority_passes = 0
+            if self.combat._spell_stack:
+                self.state.turn_side = self._other_spell_side(self.state.turn_side)
+            self._advance_turn_side()
+            return
         current = self.state.turn_side or "player_side"
         if current not in self.combat._ended_turn_sides:
             self.combat.save_skipped_action_carry(current)
@@ -2113,6 +2191,13 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """
         if self.state.phase != GamePhase.IN_COMBAT.value:
             return
+        if self.combat.queue_active() and not self.combat._spell_stack:
+            holder = self.combat.current_actor()
+            if holder is not None:
+                self.state.turn_side = self._spell_side(holder)
+            elif self.state.combat_subphase == CombatSubphase.PLAYER_ACTIONS.value:
+                self.state.combat_subphase = CombatSubphase.AWAIT_ROUND_END.value
+            return
         current = self.state.turn_side or "player_side"
         other = "opponent_side" if current == "player_side" else "player_side"
         if not self._turn_side_can_act(current) and self._turn_side_can_act(other):
@@ -2131,6 +2216,13 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         （镜像12/12全胜暴露）。修复后守擂侧同样遵守本换边：守擂每步只结算
         1个actor（见 resolve_monster_phase 死斗部分提交），双方逐出手交替，
         任一侧余手耗尽则另一方连动。"""
+        if self.combat.queue_active():
+            if self.combat._spell_stack:
+                return
+            self.state.combat_subphase = (
+                CombatSubphase.PLAYER_ACTIONS.value if self.combat.sync_turn() is not None
+                else CombatSubphase.AWAIT_ROUND_END.value)
+            return
         other = "opponent_side" if self.state.turn_side == "player_side" else "player_side"
         if self._turn_side_can_act(other):
             self.state.turn_side = other
@@ -2726,7 +2818,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 self.combat._spell_window_serial += 1
                 frame["token"] = f"spell-window-{self.combat._spell_window_serial}"
                 frame["awaiting_side"] = self._other_spell_side(frame["caster_side"])
-                if frame["awaiting_side"] in self.combat._ended_turn_sides:
+                if self._spell_window_skipped(execution.caster):
                     continue  # 已结束回合的一方自动让过这个空档
                 self.state.turn_side = frame["awaiting_side"]
                 self.state.combat_subphase = CombatSubphase.PLAYER_ACTIONS.value
@@ -2738,7 +2830,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 continue
             caster_side = frame["caster_side"]
             other = self._other_spell_side(caster_side)
-            if self._turn_side_can_act(caster_side):
+            if self.combat.queue_active():
+                self.combat.sync_turn()
+            elif self._turn_side_can_act(caster_side):
                 self.state.turn_side = caster_side
             elif self._turn_side_can_act(other):
                 self.state.turn_side = other
@@ -2892,9 +2986,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         execution.run_to_window()
         # 若对方已用【跳过】结束回合，其后续空档自动让过；原法术自己的
         # 后续步骤仍按真实预算逐步支付，不视为新的回合外插队。
-        while (execution.is_running
-               and self._other_spell_side(self._spell_side(actor))
-               in self.combat._ended_turn_sides):
+        while execution.is_running and self._spell_window_skipped(execution.caster):
             self.combat._resuming_spell_stack = True
             try:
                 execution.run_to_window()
@@ -2947,6 +3039,11 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         actor_ref = params.get("actor_ref", "player:0")
         refs = self.combat._combat_entity_refs()
         actor = refs.get(actor_ref)
+        if "actor_ref" not in params and self.combat.queue_active():
+            # 未指明时跳过队首（限我方）：跳过只结束自己。
+            current = self.combat.current_actor()
+            if current is not None and self.state.on_player_side(current):
+                actor = current
         if actor is None or not actor.is_alive:
             return {"success": False, "error": "actor_ref不是当前存活行动者"}
         duel_err = self._check_turn_side_or_error(actor)
@@ -2954,7 +3051,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             return duel_err
         # 只有显式 skip/rest 触发；敌方无合法行动时的自动跳过不触发遗物。
         shackle_effects = self.combat.resolve_heavy_shackles_on_skip(actor)
-        self._advance_priority_skip()
+        self._advance_priority_skip(actor)
         return {"success": True, "action": f"{actor.name}跳过",
                 "result": {"actor": actor.name,
                            "actions_used": actor.actions_used_this_round,
@@ -3261,7 +3358,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 if selection is not None:
                     self.combat.end_hostile_selection(target, selection)
 
-        # 【无限肉块】：恢复10生命（5→10），但本次恢复不计入癌变判定。
+        # 【无限肉块】：消耗全部当前耐久，每点回复10，不计入癌变判定。
         if item.kind == "infinite_meat":
             return consume_infinite_meat(self.combat, item, actor)
 
@@ -3674,9 +3771,12 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "reversible_cost_layers": dict(getattr(e, "reversible_cost_layers", {})),
             "forgotten_cost_daowen": [asdict(inst) for inst in getattr(e, "forgotten_cost_daowen", [])],
             # 致死进度：封存快照同样保留可读进度
+            "innate_race": e.innate_race,
+            "world_turns_lived": e.world_turns_lived,
             "no_action_rounds": e.no_action_rounds, "no_damage_rounds": e.no_damage_rounds,
             "no_net_change_rounds": e.no_net_change_rounds,
             "net_change_this_round": e.net_change_this_round,
+            "hp_changed_this_round": e.hp_changed_this_round,
             "lethal_counters": {k: list(v) for k, v in e.lethal_counters().items()},
             "lethal_progress": e.lethal_progress(),
             "dao_wen": {k: v.x_value for k, v in e.dao_wen.items()},
@@ -3687,6 +3787,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "deferred_damage": [dict(entry) for entry in getattr(e, "deferred_damage", [])],
             "pending_exhaust_mana": int(getattr(e, "pending_exhaust_mana", 0) or 0),
             "death_page_count": e.load_capacity,
+            "death_book": e.death_book,
+            "page_spells": [dict(s) for s in e.page_spells],
             "artifacts": list(getattr(e, "artifacts", [])),
             # E3：新存档不暴露独立 consumables 类别；耐久遗物并入 relics。
             "relics": [r.to_dict() for r in e.relics] + [
@@ -3724,7 +3826,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         e.is_dormant = bool(d.get("is_dormant", False))
         e.deferred_damage = [dict(entry) for entry in d.get("deferred_damage", [])]
         e.pending_exhaust_mana = int(d.get("pending_exhaust_mana", 0) or 0)
-        e.death_page_count = d.get("death_page_count", 10)
+        e.death_page_count = d.get("death_page_count", 3)
+        e.death_book = bool(d.get("death_book", False))
+        e.page_spells = [dict(s) for s in d.get("page_spells", [])]
         e.artifacts = list(d.get("artifacts", []))
         # E3：旧存档有独立 consumables 键；新存档耐久遗物并入 relics。
         raw_consumables = list(d.get("consumables", []) or [])
@@ -3735,6 +3839,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             for item in d.get("forgotten_cost_daowen", [])]
         e.no_net_change_rounds = int(d.get("no_net_change_rounds", 0) or 0)
         e.net_change_this_round = bool(d.get("net_change_this_round", False))
+        e.hp_changed_this_round = bool(d.get("hp_changed_this_round", False))
+        e.innate_race = d.get("innate_race", "") or ""
+        e.world_turns_lived = int(d.get("world_turns_lived", 0) or 0)
         e.mutation_count = d.get("mutation_count", 0)   # ④修复：旧档无此键回退0
         from .daowen import normalize_daowen_name as _norm_dw
         for name, x in d.get("dao_wen", {}).items():
@@ -3756,8 +3863,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                                    rank=sp.get("rank", 1),
                                    custom_conditions=sp.get("custom_conditions", []),
                                    automatic=sp.get("automatic", False),
-                                   # 旧档无 lifecycle 键 → permanent（与旧行为一致）
-                                   lifecycle=sp.get("lifecycle", "permanent"),
+                                   lifecycle="battle",
                                    trigger=sp.get("trigger"),
                                    completion_order=sp.get("completion_order", 0)))
             self.state.spell_completion_serial = max(
@@ -3827,6 +3933,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
             "attribute_points_peak": s.attribute_points_peak,
             "death_book_wisdom": list(s.death_book_wisdom),
             "death_book_legacies": [dict(entry) for entry in s.death_book_legacies],
+            "pending_death_pages": [dict(item) for item in s.pending_death_pages],
+            "page_records": [dict(item) for item in s.page_records],
+            "soul": dict(s.soul),
             "attribute_points": s.attribute_points,
             "current_region": s.current_region,
             "artifacts_owned": list(s.artifacts_owned),
@@ -4398,7 +4507,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         unlocked_tier = int(self.state.unlocked_tier)
         endless_mode = bool(self.state.endless_mode)
         endless_cycle = int(self.state.endless_cycle)
+        soul = dict(self.state.soul)
         self.state = GameState(death_book_wisdom=wisdom)
+        self.state.soul = soul
         self.state.unlocked_tier = unlocked_tier
         self.state.endless_mode = endless_mode
         self.state.endless_cycle = endless_cycle
@@ -4410,6 +4521,8 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
 
     def _reset_after_death(self):
         """命零审核结束后结束本轮回，从文件装回已落盘遗言并保留永久强化。"""
+        from .death_pages import carry_soul
+        self.state.soul = carry_soul(self.state, self.state.player)
         self._replace_state_preserving_death_book_progress()
 
     def _infer_death_cause(self, action_type: str = "") -> str:
@@ -4464,6 +4577,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 draft = dict(draft, **{LIFE_FIELD: life})
         self.state.pending_death_draft = draft
         self.state.death_inheritance_queued = True
+        from .death_pages import legal_receivers
         interrupt = Interrupt(
             interrupt_type=InterruptType.DEATH_INHERITANCE,
             context={
@@ -4472,6 +4586,9 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 "player": player.name,
                 "battle": self.state.current_battle,
                 "region": self.state.current_region,
+                "death_page_receivers": [
+                    {"runtime_id": entity.runtime_id, "name": entity.name}
+                    for entity in legal_receivers(self.state, player)],
             },
             description=(
                 f"{player.name}已[命零]，其页将录入【死者之页】。\n"
@@ -4564,6 +4681,11 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                 return {"success": False, "error": str(exc),
                         "instruction": "非法内容未写入；中断仍在，请改提交合法内容（遗言一句话、≤20字，也可不写遗言）"}
 
+        if is_death and (ruling_data or {}).get("receiver") is not None:
+            error = self._give_player_death_page(str(ruling_data["receiver"]))
+            if error:
+                return {"success": False, "error": error}
+
         interrupt = self._pending_interrupts.pop(0)
         truth_verdict = self._apply_truth_ruling(interrupt, ruling_data or {})
 
@@ -4591,6 +4713,15 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         if truth_verdict is not None:
             result["truth_verdict"] = truth_verdict
         return result
+
+    def _give_player_death_page(self, receiver_id: str) -> Optional[str]:
+        """玩家命零：按本人指定把自己的页交给同阵营接收者。"""
+        from .death_pages import legal_receivers
+        for entity in legal_receivers(self.state, self.state.player):
+            if str(entity.runtime_id) == receiver_id:
+                entity.add_death_pages(1)
+                return None
+        return "receiver必须是中断里列出的合法接收者runtime_id"
 
     def _apply_truth_ruling(self, interrupt: Interrupt, ruling_data: dict) -> Optional[dict]:
         """【真理】DM 裁定落地：任一句被判定为说谎 → 目标立即命零。

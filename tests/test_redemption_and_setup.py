@@ -1,3 +1,4 @@
+# 层级：规则层
 """开局发现 / 新残韵 / 第一杯（重做：回复与失去的生命翻倍） / 净化 / 救赎。
 
 每项覆盖正常、边界、非法三类。
@@ -13,6 +14,9 @@ from engine.gamedata import BIRTH_DAOWEN, INNATE_DAOWEN, ORIGINAL_MONSTER_DAOWEN
 from engine.models import DaoWen, DaoWenInstance, Entity, Relic
 from tests.setup_support import begin_round, finish_initial_daowen
 from tests.attack_support import NONPLAYER_DEFAULT_DAOWEN
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 def _engine(suffix, seed=11):
@@ -395,9 +399,9 @@ def test_redemption_finish_pays_exactly_the_kill_reward():
     monster.current_hp = 12
     assert engine.combat.check_redemption(monster) is not None
 
+    attribute_points_before = engine.state.attribute_points
     r = engine.execute_action("resolve_redemption", {"option": 2})
     assert r["success"]
-    attribute_points_before = engine.state.attribute_points
 
     end = engine.execute_action("battle_end", {})
     assert end["success"]

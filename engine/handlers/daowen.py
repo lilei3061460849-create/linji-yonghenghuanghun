@@ -841,7 +841,6 @@ class DaowenHandlersMixin:
             if any(sp.name == predefined_name for sp in player.spells):
                 return {"success": False, "error": f"法术【{predefined_name}】已经定义"}
             definition = predefined.to_dict()
-            definition["lifecycle"] = params.get("lifecycle", "battle")
         if not isinstance(definition, dict):
             return {"success": False, "error": "自定义施法必须提交spell对象或spell_name"}
         built = self._build_custom_spell(player, definition, allow_predefined=predefined_name is not None)
@@ -864,12 +863,91 @@ class DaowenHandlersMixin:
                                  "但该时机暂未接入战斗结算管线，本法术目前不会实际触发")
         return {"success": True, "action": "自定义法术", "result": result}
 
+    @ACTION_REGISTRY.action("write_page_spell", group="daowen")
+    def _action_write_page_spell(self, params: dict) -> dict:
+        """局外在【死者之页】/【死者之书】上提前编程一条法术（不花出手）。
+
+        阶数合计不超过当前耐久（与承载是两份预算）；[战始]绑定、自动发动。
+        """
+        holder, error = self._page_spell_holder(params)
+        if error:
+            return {"success": False, "error": error}
+        definition = params.get("spell")
+        name = params.get("spell_name")
+        if definition is None and isinstance(name, str):
+            predefined = self.combat.spell_definition(holder, name)
+            if predefined is None:
+                return {"success": False, "error": f"法术大全中不存在或当前不可用：{name}"}
+            definition = predefined.to_dict()
+        if not isinstance(definition, dict):
+            return {"success": False, "error": "必须提交spell对象或spell_name"}
+        built = self._build_custom_spell(holder, definition, allow_predefined=isinstance(name, str))
+        if "error" in built:
+            return {"success": False, "error": built["error"]}
+        spell = built["spell"]
+        if any(entry["name"] == spell.name for entry in holder.page_spells):
+            return {"success": False, "error": f"法术【{spell.name}】已写在页上"}
+        used = sum(int(entry["rank"]) for entry in holder.page_spells)
+        if used + spell.rank > holder.load_capacity:
+            return {"success": False, "error": (
+                f"页上法术阶数超出耐久：已用{used}+{spell.rank}>{holder.load_capacity}")}
+        entry = spell.to_dict()
+        entry["automatic"] = True
+        holder.page_spells.append(entry)
+        return {"success": True, "action": "提前编程",
+                "result": {"holder": holder.name, "spell": dict(entry),
+                           "rank_used": used + spell.rank, "rank_budget": holder.load_capacity}}
+
+    @ACTION_REGISTRY.action("erase_page_spell", group="daowen")
+    def _action_erase_page_spell(self, params: dict) -> dict:
+        """局外从页书上划掉一条法术（超出耐久时由本人自选，代码不代选）。"""
+        holder, error = self._page_spell_holder(params)
+        if error:
+            return {"success": False, "error": error}
+        name = params.get("spell_name")
+        kept = [entry for entry in holder.page_spells if entry["name"] != name]
+        if len(kept) == len(holder.page_spells):
+            return {"success": False, "error": f"页上没有法术【{name}】"}
+        holder.page_spells = kept
+        return {"success": True, "action": f"划掉法术【{name}】",
+                "result": {"holder": holder.name,
+                           "rank_used": sum(int(entry["rank"]) for entry in kept),
+                           "rank_budget": holder.load_capacity}}
+
+    def _page_spell_holder(self, params: dict):
+        if self.state.phase == GamePhase.IN_COMBAT.value:
+            return None, "页书只能在局外编写（战斗中用define_spell临场编程）"
+        ref = params.get("actor_ref", "player:0")
+        holder = self.state.player if ref == "player:0" else (
+            self.combat._combat_entity_refs().get(ref))
+        if holder is None or not holder.is_alive or not self.state.on_player_side(holder):
+            return None, f"没有可编写页书的己方角色: {ref}"
+        if getattr(holder, "race", "") == "怪物":
+            return None, "怪物没有【死者之页】"
+        return holder, None
+
+    @ACTION_REGISTRY.action("designate_death_page", group="daowen")
+    def _action_designate_death_page(self, params: dict) -> dict:
+        """走马灯：死者（由指挥者代为提交）指定同阵营接收者；掉落的书任何非怪物可夺。不花出手。"""
+        from ..death_pages import designate, page_holders
+        ref = params.get("receiver_ref", "")
+        receiver = self.combat._combat_entity_refs().get(ref)
+        if receiver is None:
+            receiver = next((e for e in page_holders(self.state).values()
+                             if str(e.runtime_id) == ref), None)
+        error = designate(self.state, str(params.get("page_id", "")), receiver)
+        if error:
+            return {"success": False, "error": error}
+        return {"success": True, "action": "走马灯指定",
+                "result": {"receiver": receiver.name, "pages": receiver.death_page_count,
+                           "death_book": receiver.death_book}}
+
     @ACTION_REGISTRY.action("undefine_spell", group="daowen")
     def _action_undefine_spell(self, params: dict) -> dict:
         """移除一个法术定义（不花出手）。
 
         - 自创法术：从 entity.spells 移除（battle 作用域法术本来就会在战终被
-          引擎自动清除；本入口用于战斗中主动放弃，或移除 permanent 定义）；
+          引擎自动清除；本入口用于战斗中主动放弃）；
         - 自定义法术：移除当前定义；
         - 瞬发法术不产生绑定，因此不在此列。
         """

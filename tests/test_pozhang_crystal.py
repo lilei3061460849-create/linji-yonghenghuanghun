@@ -1,3 +1,4 @@
+# 层级：规则层
 """贯穿退出与破障晶双模式的交易/伤害边界。"""
 import pytest
 from engine.models import Consumable, StatusEffect, Relic

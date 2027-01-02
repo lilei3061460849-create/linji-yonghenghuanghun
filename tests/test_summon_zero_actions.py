@@ -1,3 +1,4 @@
+# 层级：规则层
 """Q05：先天【召唤】占 1 出手，与其他道纹一致受出手预算约束。"""
 from __future__ import annotations
 

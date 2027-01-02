@@ -1,3 +1,4 @@
+# 层级：实现层
 """残韵核心：三种残韵合并为一件有耐久遗物，存档边界完成旧档转换。
 
 - 新档：setup/事件/裁定统一发/回复【残韵核心】耐久；使用或衍生各消耗1点耐久。
@@ -14,6 +15,9 @@ from engine.api import GameEngine            # noqa: E402
 from engine.models import (Entity, GameState,                             # noqa: E402
                            RESONANCE_CORE_MAX_USES, RESONANCE_CORE_NAME)
 from tests.setup_support import finish_initial_daowen  # noqa: E402
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 def _core_relic(pool):

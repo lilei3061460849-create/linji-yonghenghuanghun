@@ -1,3 +1,4 @@
+# 层级：实现层
 """自定义角色演武场（webapp/lab.py）的服务端回归。
 
 演武场是「把用户选择翻译成一次合法开局」的薄层，这里钉住四件事：
@@ -18,6 +19,9 @@ from engine.daowen import DaoWenEngine
 from engine.models import RESONANCE_CORE_NAME
 from webapp import lab
 from tests.setup_support import begin_round
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 def _game_relic_names(pool) -> list[str]:
@@ -411,11 +415,11 @@ def test_duel_priority_tie_is_random_then_alternates(roster_file):
     player.blood_limit = rival.blood_limit = 60
     player.mana_limit = rival.mana_limit = 5
 
-    first = engine.combat._stats_priority_side()
-    assert first == engine.state.event_modifiers["duel_priority_tie_first"]
-    assert first in {"player_side", "opponent_side"}
-    second = engine.combat._stats_priority_side()
-    assert second != first                     # 下一次平局交给另一边
+    engine.state.event_modifiers.pop("turn_tie_groups", None)
+    first = engine.combat.build_turn_order()
+    assert set(first) == {player.runtime_id, rival.runtime_id}
+    second = engine.combat.build_turn_order()
+    assert second == first[::-1]               # 下一回合轮换
 
 
 def test_duel_without_relics_grants_none(roster_file):

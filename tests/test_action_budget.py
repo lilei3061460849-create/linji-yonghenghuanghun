@@ -1,3 +1,4 @@
+# 层级：规则层
 """
 pytest 风格测试 - 里程碑4b：出手预算校验
 
@@ -27,6 +28,9 @@ from tests.attack_support import resolve_yinyang as resolve_player_attack, grant
 from tests.monster_phase_support import resolve_monster_phase
 from engine.api import GameEngine
 from engine.models import Entity, DaoWen, DaoWenInstance, Consumable, StatusEffect, Relic
+
+import pytest
+pytestmark = pytest.mark.usefixtures("roomy_death_pages")
 
 
 def _give_daowen(entity: Entity, name: str):

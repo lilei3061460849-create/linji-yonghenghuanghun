@@ -1,3 +1,4 @@
+# 层级：实现层
 """三类物品审计的机械口径守护（2026-10-14，按已裁定的三类物品口径守护）。
 
 用户定义：遗物被动；道纹/消耗品主动；道纹耗出手+资源；消耗品不耗出手但耗自身。
@@ -73,6 +74,7 @@ def test_daowen_registry_every_daowen_has_positive_cost_channel():
     expected.discard("虚耗")
     # 2026-12-27：新增普通后天【慈悲】（再生⇄慈悲转换边）。
     expected.update({"穿梭", "传送", "铸盾", "看破", "慈悲"})
+    expected.update({"金行", "木行", "水行", "火行", "土行"})  # 要求 R6
     assert set(DaoWenEngine._registry) == expected  # 比较确切名称，不以旧数量40冒充覆盖
     # 删除/遗物化边界必须是硬约束，防止后续注册时意外复活旧道纹。
     assert "坠落" not in DaoWenEngine._registry

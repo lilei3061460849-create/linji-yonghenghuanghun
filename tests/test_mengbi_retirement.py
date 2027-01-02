@@ -1,3 +1,4 @@
+# 层级：规则层
 """蒙蔽道纹退出；强光探照灯继续提供两次伤害无效。"""
 import pytest
 from pathlib import Path

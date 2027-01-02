@@ -1,3 +1,4 @@
+# 层级：规则层
 """救赎候选按稳定身份排队，并在选择之间重新验证。"""
 from engine.api import GameEngine
 from engine.models import Entity

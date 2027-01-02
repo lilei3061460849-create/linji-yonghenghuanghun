@@ -1,3 +1,4 @@
+# 层级：规则层
 """【固执】在所有失血倍率之后封顶实际失血。"""
 
 from engine.combat import CombatEngine

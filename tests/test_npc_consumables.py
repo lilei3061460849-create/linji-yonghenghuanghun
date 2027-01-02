@@ -1,4 +1,6 @@
+# 层级：规则层
 """NPC持有者/阵营/真实效果及三个自动战斗入口。"""
+from tests.setup_support import give_turn
 import copy
 import pytest
 from engine.combat import CombatEngine
@@ -129,6 +131,7 @@ def test_ally_autonomous_entry_uses_own_items(kind):
         e.state.employees = [ally]
     ally.current_hp = 10
     ally.consumables = [item("备用血泵")]
+    give_turn(e, ally)
     result = e.execute_action("resolve_ally_phases", {})
     assert result["success"] and ally.current_hp == 30
     assert result["result"]["allies"][0]["consumables"]
