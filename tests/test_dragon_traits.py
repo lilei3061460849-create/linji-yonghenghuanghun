@@ -206,6 +206,7 @@ def test_dragon_claw_doubles_attack_power():
     player.current_mana = 3
     assert not hasattr(player, "effective_attack_power")
     target = engine.state.enemies[0]
+    target.relics = []   # 隔离怪物随机遗物
     dealt = deal_damage(engine.combat, player, target, 5)
     assert dealt["damage_dealt"] == 10, "龙族利爪：5点伤害翻倍为10（法力3也不影响）"
     bare = _new_engine(dbsuffix="clawbare")

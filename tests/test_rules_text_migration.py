@@ -35,7 +35,7 @@ def test_document_source_constants_and_runtime_readers_use_the_migrated_source()
     assert README_FILE not in RuleSync.DEFAULT_RULE_FILES
 
     events = parse_events(ROOT / "副本索引.md")
-    assert set(("无名冢", "遗忘书屋", "祭坛", "过路商人", "无魂泥潭")) <= set(events)
+    assert set(("无名冢", "遗忘书屋", "祭坛", "无魂泥潭")) <= set(events)
 
 
 def test_exact_rule_and_playbook_sections_moved_without_loss():

@@ -193,6 +193,7 @@ def test_jiaohhei_on_qianjingjia_reflect(tmp_path):
     begin_battle(e)
     strip_monster_relics(e)  # 同上：剥离怪物随机遗物隔离干扰
     p, m = e.state.player, e.state.enemies[0]
+    m.relics, m.preferences = [], []   # 偏爱（如饥荒削法限）一并隔离
     e.state.relics.append(Relic("焦黑发丝", ""))
     p.current_mana = 0
     e.state.relics.append(Relic("千荆甲", ""))

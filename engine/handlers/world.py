@@ -113,27 +113,6 @@ class WorldHandlersMixin:
         world.clear_dead_owners_illusions()
         self._record_world_entity_outcomes(world)
 
-    def _open_adjacent_merchant_session(self, world: WorldState) -> bool:
-        """玩家与过路商人正交相邻时开启现有交易会话；商人不进入随机事件池。"""
-        if self.event_pool.current is not None or "过路商人" not in self.event_pool.events:
-            return False
-        player = next((actor for actor in world.actors.values()
-                       if actor.kind == "player" and actor.alive), None)
-        if player is None:
-            return False
-        if any(encounter.active and player.actor_id in encounter.participants
-               for encounter in world.encounters.values()):
-            return False
-        merchant = next((actor for actor in world.actors.values()
-                         if actor.kind == "merchant" and actor.alive
-                         and abs(actor.x - player.x) + abs(actor.y - player.y) == 1), None)
-        if merchant is None:
-            return False
-        self.event_pool.current = "过路商人"
-        world.record("merchant_encountered", player.actor_id,
-                     merchant_actor_id=merchant.actor_id, position=list(merchant.position))
-        return True
-
     # ==================== 最终的冠冕（世界事件） ====================
 
     def _spawn_world_crown(self, world: WorldState) -> dict:
@@ -448,7 +427,6 @@ class WorldHandlersMixin:
             self._resolve_world_shard_pickups(world)
             self._resolve_world_relic_pickups(world)
             self._resolve_world_consumable_pickups(world)
-            self._resolve_world_npc_merchant_trades(world)
             self._resolve_world_hiring_signals(world)
             self._resolve_world_temporary_alliances(world)
             self._share_created_being_vision(world)
@@ -580,89 +558,6 @@ class WorldHandlersMixin:
                 if not location.get("active", True):
                     break
         return pickups
-
-    def _resolve_world_npc_merchant_trades(self, world: WorldState) -> list[dict]:
-        """NPC轮回者偶遇商人时可用有限属性点买入一件现存遗物；每个世界回合最多成交一次。"""
-        merchant = getattr(self.state, "merchant", None)
-        if merchant is None:
-            return []
-        merchant_actor = world.actors.get(getattr(merchant, "runtime_id", ""))
-        if merchant_actor is None or not merchant_actor.alive:
-            return []
-        player_id = getattr(self.state.player, "runtime_id", "") if self.state.player else ""
-        if any(encounter.active and player_id in encounter.participants
-               for encounter in world.encounters.values()):
-            return []
-        # 不依赖调用方恰好只调用一次；同一世界回合已有成交记录时禁止重复成交。
-        if any(event.get("type") == "npc_merchant_trade"
-               and int(event.get("world_turn", -1)) == world.clock.turn
-               for event in world.event_log):
-            return []
-        entities = list(getattr(self.state, "enemies", []) or [])
-        entities += list(getattr(self.state, "friends", []) or [])
-        entities += list(getattr(self.state, "employees", []) or [])
-        entities += list(getattr(self.state, "temp_friends", []) or [])
-        entity_by_id = {entity.runtime_id: entity for entity in entities if entity is not None}
-        results = []
-        price = 10
-        # 先按地图坐标排序，而非随机生成的UUID；同一世界种子下交易优先级稳定。
-        for actor_id in sorted(
-                world.actors,
-                key=lambda aid: (world.actors[aid].y, world.actors[aid].x,
-                                world.actors[aid].name, aid)):
-            actor = world.actors[actor_id]
-            entity = entity_by_id.get(actor_id)
-            if (not actor.alive or actor.kind != "enemy" or actor.faction != "enemy"
-                    or actor.mode != "autonomous" or entity is None
-                    or entity.entity_type != "轮回者" or not entity.is_alive
-                    or entity.is_departed
-                    or abs(actor.x - merchant_actor.x) + abs(actor.y - merchant_actor.y) != 1):
-                continue
-            if any(encounter.active and actor_id in encounter.participants
-                   for encounter in world.encounters.values()):
-                continue
-            owned = {relic.name for relic in entity.relics}
-            stock = next((relic for relic in merchant.relics
-                          if relic.name not in owned
-                          # 偏执口径：非绑定主人收购偏执遗物＝外部操作，跳过
-                          and can_operate_relic(relic, entity, merchant)), None)
-            # 2026-11-01 重构1：遗物不再占死者之页，NPC 买入不再受"承载件数"拦截。
-            # C6：持有【痴迷】的 NPC 遗物栏锁定，不买入（仍可卖出）。
-            can_buy = stock is not None and not self.state.relic_acquisition_locked(entity)
-            if can_buy and entity.attribute_points >= price:
-                # 固定参考价避免NPC凭空议价；库存与货币由真实实体状态原子转移。
-                merchant.relics.remove(stock)
-                entity.relics.append(stock)
-                self.state.note_relic_gained(stock, holder=entity)
-                entity.attribute_points -= price
-                merchant.attribute_points += price
-                merchant.attribute_points_peak = max(int(getattr(merchant, "attribute_points_peak", 0)),
-                                            int(merchant.attribute_points))
-                direction, traded_relic = "buy", stock
-            else:
-                # NPC也可把普通遗物卖给商人；特殊怪物偏爱遗物不是可交易库存。
-                merchant_names = {relic.name for relic in merchant.relics}
-                sellable = next((relic for relic in entity.relics
-                                 if relic.name not in merchant_names
-                                 and not ({"怪物自带", "怪物偏爱"} & set(relic.tags or []))), None)
-                if sellable is None or merchant.attribute_points < price:
-                    continue
-                entity.relics.remove(sellable)
-                merchant.relics.append(sellable)
-                entity.attribute_points += price
-                entity.attribute_points_peak = max(int(getattr(entity, "attribute_points_peak", 0)),
-                                         int(entity.attribute_points))
-                merchant.attribute_points -= price
-                direction, traded_relic = "sell", sellable
-            world.record("npc_merchant_trade", actor_id,
-                         merchant_actor_id=merchant_actor.actor_id,
-                         direction=direction, relic_name=traded_relic.name, price=price,
-                         npc_attribute_points=entity.attribute_points, merchant_attribute_points=merchant.attribute_points)
-            results.append({"actor_id": actor_id, "direction": direction,
-                            "relic_name": traded_relic.name, "price": price})
-            # 商人每回合最多完成一笔NPC交易。
-            break
-        return results
 
     def _share_created_being_vision(self, world: WorldState) -> None:
         """把妖怪已探索的地形和最近目击记录报告给主人，不泄露实时全图。"""
@@ -979,7 +874,7 @@ class WorldHandlersMixin:
             # 每局进入开放世界时商人必须真实入场，而不是只在测试/手动调用中存在。
             # 初始化库存会从遗物池转移恰好5件，随后作为中立自主单位放置到地图。
             if self.state.merchant is None:
-                self._initialize_merchant_inventory()
+                self._initialize_merchant()
             entities = []
             if self.state.player is not None:
                 entities.append((self.state.player, "player", "player"))
@@ -1038,7 +933,7 @@ class WorldHandlersMixin:
                     world.record("reincarnator_spawned", actor_id, name=entity.name,
                                  position=list(pos), region=self.state.current_region)
             # 将当前地区可用的地点型事件放入真实地图格；纯状态/战斗触发事件不伪装成地点。
-            non_location_events = {"过路商人", "都市的终音", "初拥之夜"}
+            non_location_events = {"都市的终音", "初拥之夜"}
             location_names = [name for name in self.event_pool.build_pool(self.state.current_region)
                               if name not in non_location_events]
             available = [pos for pos in candidates if pos not in used]
@@ -1267,25 +1162,6 @@ class WorldHandlersMixin:
             self._resolve_world_relic_pickups(world)
             self._resolve_world_crown(world)
             self._resolve_world_consumable_pickups(world)
-            npc_trades = self._resolve_world_npc_merchant_trades(world)
-            if npc_trades:
-                player_actor = world.actors.get(actor_id)
-                visible_positions = ({player_actor.position}
-                                     | set(world.map.adjacent_vision(player_actor.position))
-                                     if player_actor is not None else set())
-                # NPC在视野外完成的交易只写入世界事实账本，不直接泄露给玩家。
-                merchant_actor_id = getattr(self.state.merchant, "runtime_id", "")
-                visible_trades = [
-                    trade for trade in npc_trades
-                    if trade["actor_id"] in world.actors
-                    and world.actors[trade["actor_id"]].position in visible_positions
-                    and merchant_actor_id in world.actors
-                    and world.actors[merchant_actor_id].position in visible_positions
-                ]
-                if visible_trades:
-                    result["npc_merchant_trades"] = visible_trades
-            # 商人自己走近玩家也会建立接触；只在实际相邻时打开交易会话。
-            self._open_adjacent_merchant_session(world)
             self.state.world_state = world.to_dict()
             return {"success": True, "action": "world_move", "result": result}
         except (ValueError, KeyError, TypeError) as exc:
@@ -1317,8 +1193,6 @@ class WorldHandlersMixin:
             active_encounter = next((encounter for encounter in world.encounters.values()
                                      if encounter.active and actor_id in encounter.participants), None)
             self._sync_world_entity_positions(world)
-            if active_encounter is None:
-                self._open_adjacent_merchant_session(world)
             self.state.world_state = world.to_dict()
             crown_status = self._world_crown_status(world)
             payload = {"world_turn": world.clock.turn, "turns": elapsed,
@@ -1480,16 +1354,6 @@ class WorldHandlersMixin:
                                   if entity is not None and entity.runtime_id == target_id), None)
 
             if choice == "trade":
-                if target.kind == "merchant":
-                    if self.event_pool.current is not None:
-                        return {"success": False, "error": "当前已有待结算事件，不能开启商人交易"}
-                    self.event_pool.current = "过路商人"
-                    world.record("merchant_encountered", player_id, merchant_actor_id=target_id,
-                                 position=list(target.position))
-                    self.state.world_state = world.to_dict()
-                    return {"success": True, "action": "world_interact",
-                            "result": {"choice": choice, "target": target.name,
-                                       "session": "过路商人"}}
                 if target_entity is None or target_entity.entity_type != "轮回者":
                     return {"success": False, "error": "普通双边交易只支持与其他轮回者进行"}
                 offer_attribute_points = params.get("offer_attribute_points", 0)

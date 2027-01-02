@@ -25,7 +25,7 @@ def _engine(tmp_path):
 
 def test_all_declared_events_are_still_parsed():
     engine = GameEngine(rng_seed=1)
-    assert len(engine.event_pool.events) == 36
+    assert len(engine.event_pool.events) == 35
     assert "猩红暴雨" in engine.event_pool.events
 
 

@@ -1386,7 +1386,6 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         self._share_created_being_vision(world)
         world.record("world_action_completed", player_id, action=action,
                      elapsed_turns=elapsed)
-        self._open_adjacent_merchant_session(world)
         self._sync_world_entity_positions(world)
         self.state.world_state = world.to_dict()
         result["world_time"] = {"elapsed_turns": elapsed, "world_turn": world.clock.turn}
@@ -1577,29 +1576,14 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
         """每局仅初始化一次，池耗尽后不得重新生成重复遗物。"""
         init_relic_pool(self.state, self.RELIC_DEFS)
 
-    def _initialize_merchant_inventory(self):
-        """过路商人首次进入本局地区时，从真实遗物池随机取得5件独立库存，不重复生成。"""
+    def _initialize_merchant(self):
+        """过路商人是地图上的叙事NPC：首次进入本局地区时登场，不做任何交易。"""
         if getattr(self.state, "merchant", None) is not None:
             return self.state.merchant
-        self._init_relic_pool()
-        if len(self.state.relics_pool) < 5:
-            raise ValueError("遗物池不足5件，无法生成过路商人的初始库存")
-        remaining = list(self.state.relics_pool)
-        chosen = []
-        for slot in range(5):
-            roll = self.dice.auto_roll(
-                f"merchant_initial_stock_{slot + 1}",
-                [r.name for r in remaining],
-                context=f"过路商人首次进入地区：随机取得初始遗物{slot + 1}/5",
-            )
-            index = int(roll["record"]["selected_index"])
-            chosen.append(remaining.pop(index))
-        for relic in chosen:
-            self.state.relics_pool.remove(relic)
         self.state.merchant = Entity(
-            name="过路商人", entity_type="特殊角色", relics=chosen,
+            name="过路商人", entity_type="特殊角色",
             # 商人从创建时起就是中立单位；不能依赖后续地图同步才补齐阵营身份。
-            is_neutral=True, attribute_points=20, attribute_points_peak=20,
+            is_neutral=True,
         )
         # 地图坐标由开放世界地图生成器写入；空值表示地图移动系统尚未分配坐标。
         self.state.merchant_position = {}

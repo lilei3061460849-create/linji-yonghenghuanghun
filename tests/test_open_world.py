@@ -267,32 +267,6 @@ def test_autonomous_units_pause_when_participating_in_active_encounter():
     assert encounter.active
 
 
-def test_world_api_syncs_entity_positions_and_opens_adjacent_merchant_session(tmp_path):
-    from engine.api import GameEngine
-    from engine.models import Entity
-
-    engine = GameEngine(db_path=str(tmp_path / "merchant-world.db"),
-                        save_dir=str(tmp_path), rng_seed=41)
-    engine.state.player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
-    engine.state.merchant = Entity("过路商人", "特殊角色", is_neutral=True, attribute_points=20)
-    engine.state.phase = "pre_battle"
-    assert engine.execute_action("world_initialize", {"width": 7, "height": 7})["success"]
-
-    world = WorldState.from_dict(engine.state.world_state)
-    player_id = engine.state.player.runtime_id
-    merchant_id = engine.state.merchant.runtime_id
-    world.actors[player_id].x, world.actors[player_id].y = 1, 1
-    world.actors[merchant_id].x, world.actors[merchant_id].y = 3, 1
-    world.actors[merchant_id].mode = "manual"
-    engine.state.world_state = world.to_dict()
-
-    moved = engine.execute_action("world_move", {"x": 2, "y": 1})
-    assert moved["success"], moved
-    assert (engine.state.player.world_x, engine.state.player.world_y) == (2, 1)
-    assert (engine.state.merchant.world_x, engine.state.merchant.world_y) == (3, 1)
-    assert engine.event_pool.current == "过路商人"
-
-
 def test_world_map_roundtrip_preserves_location_discovery_and_activity():
     world_map = _open_map()
     world_map.add_location("old_hospital", {
@@ -303,26 +277,6 @@ def test_world_map_roundtrip_preserves_location_discovery_and_activity():
     assert restored.locations["old_hospital"]["discovered"] is True
     assert restored.locations["old_hospital"]["active"] is False
     assert restored.location_at((2, 2))[0] == "old_hospital"
-
-
-def test_merchant_trade_action_schema_lists_inventory(tmp_path):
-    """Merchant option construction stays compatible with the repo's local Python."""
-    from engine.api import GameEngine
-    from engine.models import Entity, Relic
-
-    engine = GameEngine(db_path=str(tmp_path / "merchant-actions.db"),
-                        save_dir=str(tmp_path), autosave=False)
-    engine.state.player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
-    engine.state.merchant = Entity(
-        "过路商人", "特殊角色", relics=[Relic("地图遗物", "测试效果")])
-    engine.event_pool.current = "过路商人"
-
-    menu = engine.get_available_actions()
-    trade = next(action for action in menu["actions"]
-                 if action["option"].startswith("遗物交易"))
-
-    assert "地图遗物" in trade["params_schema"]["relic_name"]
-    assert "buy可选" in trade["params_schema"]["relic_name"]
 
 
 def test_arriving_at_event_location_opens_event_instead_of_exploration_action(tmp_path):
@@ -1456,43 +1410,6 @@ def test_random_world_generation_keeps_all_passable_cells_connected():
         assert reached == passable
 
 
-def test_autonomous_reincarnator_can_buy_one_finite_stock_relic_from_merchant(tmp_path):
-    from engine.api import GameEngine
-    from engine.models import Entity, Relic
-
-    engine = GameEngine(db_path=str(tmp_path / "npc-merchant-trade.db"),
-                        save_dir=str(tmp_path), rng_seed=149, autosave=False)
-    player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
-    rival = Entity("R", "轮回者", blood_limit=30, current_hp=30, attribute_points=10)
-    merchant = Entity("过路商人", "特殊角色", attribute_points=20,
-                      relics=[Relic(name="测试遗物", effect="测试效果")])
-    engine.state.player = player
-    engine.state.enemies = [rival]
-    engine.state.merchant = merchant
-    world = WorldState(clock=WorldClock(), map=_open_map())
-    world.add_actor(WorldActorState(
-        player.runtime_id, "P", "player", 1, 1, faction="player", mode="manual"))
-    world.add_actor(WorldActorState(
-        rival.runtime_id, "R", "enemy", 2, 2, faction="enemy", mode="autonomous"))
-    world.add_actor(WorldActorState(
-        merchant.runtime_id, "过路商人", "merchant", 5, 5,
-        faction="neutral", mode="autonomous"))
-
-    assert engine._resolve_world_npc_merchant_trades(world) == []
-    assert rival.attribute_points == 10 and len(merchant.relics) == 1
-
-    world.actors[merchant.runtime_id].x = 3
-    world.actors[merchant.runtime_id].y = 2
-    trades = engine._resolve_world_npc_merchant_trades(world)
-    assert len(trades) == 1
-    assert trades[0]["relic_name"] == "测试遗物"
-    assert rival.attribute_points == 0
-    assert merchant.attribute_points == 30
-    assert [relic.name for relic in rival.relics] == ["测试遗物"]
-    assert merchant.relics == []
-    assert any(event["type"] == "npc_merchant_trade" for event in world.event_log)
-
-
 def test_repeated_sightings_in_one_turn_do_not_duplicate_memory_around_location_notes():
     world = WorldState(clock=WorldClock(), map=_open_map())
     world.add_actor(WorldActorState("p", "玩家", "player", 1, 1, faction="player"))
@@ -1534,115 +1451,6 @@ def test_entity_death_is_synchronized_to_world_actor_and_prevents_future_movemen
     assert world.actors[rival.runtime_id].alive is False
     with pytest.raises(ValueError, match="不存在或已死亡"):
         world.move_actor(rival.runtime_id, (3, 2))
-
-
-def test_merchant_trade_checks_the_payer_balance_not_the_wrong_side(tmp_path):
-    from engine.api import GameEngine
-    from engine.events import resolve_option_effect
-    from engine.models import Entity, Relic
-
-    engine = GameEngine(db_path=str(tmp_path / "merchant-payer.db"),
-                        save_dir=str(tmp_path), rng_seed=163, autosave=False)
-    engine.state.player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
-    engine.state.attribute_points = 20
-    engine.state.relics = []
-    merchant = Entity("过路商人", "特殊角色", attribute_points=0,
-                      relics=[Relic(name="商人遗物", effect="测试效果")])
-    engine.state.merchant = merchant
-
-    bought = resolve_option_effect("遗物交易：买入", engine, event_name="过路商人",
-                                   params={"trade_direction": "buy", "relic_name": "商人遗物",
-                                           "price": 15, "confirmed": True})
-    assert "error" not in bought
-    assert engine.state.attribute_points == 5
-    assert merchant.attribute_points == 15
-    assert [relic.name for relic in engine.state.relics] == ["商人遗物"]
-    assert merchant.relics == []
-
-    merchant.relics.append(Relic(name="第二件遗物", effect="测试效果"))
-    engine.state.attribute_points = 10
-    cannot_buy = resolve_option_effect("遗物交易：买入", engine, event_name="过路商人",
-                                       params={"trade_direction": "buy", "relic_name": "第二件遗物",
-                                               "price": 15, "confirmed": True})
-    assert "error" in cannot_buy and "你没有足够属性点" in cannot_buy["error"]
-
-    engine.state.relics.append(Relic(name="待售遗物", effect="测试效果"))
-    merchant.attribute_points = 5
-    cannot_sell = resolve_option_effect("遗物交易：卖出", engine, event_name="过路商人",
-                                        params={"trade_direction": "sell", "relic_name": "待售遗物",
-                                                "price": 10, "confirmed": True})
-    assert "error" in cannot_sell and "商人属性点不足" in cannot_sell["error"]
-
-
-def test_autonomous_reincarnator_can_sell_a_relic_only_within_merchant_budget(tmp_path):
-    from engine.api import GameEngine
-    from engine.models import Entity, Relic
-
-    engine = GameEngine(db_path=str(tmp_path / "npc-merchant-sell.db"),
-                        save_dir=str(tmp_path), rng_seed=167, autosave=False)
-    player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
-    rival = Entity("R", "轮回者", blood_limit=30, current_hp=30,
-                   relics=[Relic(name="可售遗物", effect="普通效果")])
-    merchant = Entity("过路商人", "特殊角色", attribute_points=20, relics=[])
-    engine.state.player = player
-    engine.state.enemies = [rival]
-    engine.state.merchant = merchant
-    world = WorldState(clock=WorldClock(), map=_open_map())
-    world.add_actor(WorldActorState(
-        player.runtime_id, "P", "player", 1, 1, faction="player", mode="manual"))
-    world.add_actor(WorldActorState(
-        rival.runtime_id, "R", "enemy", 2, 2, faction="enemy", mode="autonomous"))
-    world.add_actor(WorldActorState(
-        merchant.runtime_id, "过路商人", "merchant", 3, 2,
-        faction="neutral", mode="autonomous"))
-
-    trades = engine._resolve_world_npc_merchant_trades(world)
-    assert len(trades) == 1
-    assert trades[0]["direction"] == "sell"
-    assert rival.attribute_points == 10 and merchant.attribute_points == 10
-    assert rival.relics == []
-    assert [relic.name for relic in merchant.relics] == ["可售遗物"]
-
-    merchant.attribute_points = 5
-    rival.attribute_points = 0
-    rival.relics.append(Relic(name="另一件可售遗物", effect="普通效果"))
-    blocked = engine._resolve_world_npc_merchant_trades(world)
-    assert blocked == []
-    assert rival.attribute_points == 0 and merchant.attribute_points == 5
-    assert [relic.name for relic in rival.relics] == ["另一件可售遗物"]
-
-
-def test_world_move_does_not_report_hidden_npc_merchant_trades(tmp_path):
-    from engine.api import GameEngine
-    from engine.models import Entity
-
-    engine = GameEngine(db_path=str(tmp_path / "hidden-npc-trade.db"),
-                        save_dir=str(tmp_path), rng_seed=173, autosave=False)
-    player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
-    rival = Entity("R", "轮回者", blood_limit=30, current_hp=30)
-    merchant = Entity("过路商人", "特殊角色", attribute_points=20)
-    engine.state.player = player
-    engine.state.enemies = [rival]
-    engine.state.merchant = merchant
-    engine.state.phase = "pre_battle"
-    world = WorldState(clock=WorldClock(), map=_open_map())
-    world.add_actor(WorldActorState(
-        player.runtime_id, "P", "player", 1, 1, faction="player", mode="manual"))
-    world.add_actor(WorldActorState(
-        rival.runtime_id, "R", "enemy", 5, 5, faction="enemy", mode="manual"))
-    world.add_actor(WorldActorState(
-        merchant.runtime_id, "过路商人", "merchant", 5, 4,
-        faction="neutral", mode="manual"))
-    engine.state.world_state = world.to_dict()
-    engine._resolve_world_npc_merchant_trades = lambda _: [{
-        "actor_id": rival.runtime_id, "direction": "buy",
-        "relic_name": "隐藏遗物", "price": 10,
-    }]
-
-    moved = engine.execute_action("world_move", {"x": 1, "y": 2})
-
-    assert moved["success"], moved
-    assert "npc_merchant_trades" not in moved["result"]
 
 
 def test_npc_pathfinding_does_not_use_unseen_terrain():
@@ -1700,11 +1508,10 @@ def test_traveling_merchant_is_neutral_immediately_when_created(tmp_path):
     engine = GameEngine(db_path=str(tmp_path / "merchant-neutral.db"),
                         save_dir=str(tmp_path), rng_seed=181, autosave=False)
 
-    merchant = engine._initialize_merchant_inventory()
+    merchant = engine._initialize_merchant()
 
     assert merchant.is_neutral is True
-    assert merchant.attribute_points == 20
-    assert len(merchant.relics) == 5
+    assert merchant.relics == []
 
 
 
@@ -1720,46 +1527,6 @@ def test_entity_shard_peak_is_monotonic_through_the_active_setattr_hook():
     assert entity.attribute_points_peak == 30
     entity.attribute_points = 45
     assert entity.attribute_points_peak == 45
-
-
-def test_npc_merchant_completes_at_most_one_trade_per_world_turn(tmp_path):
-    from engine.api import GameEngine
-    from engine.models import Entity, Relic
-
-    engine = GameEngine(db_path=str(tmp_path / "npc-merchant-one-trade.db"),
-                        save_dir=str(tmp_path), rng_seed=191, autosave=False)
-    player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
-    first = Entity("甲", "轮回者", blood_limit=30, current_hp=30, attribute_points=20)
-    second = Entity("乙", "轮回者", blood_limit=30, current_hp=30, attribute_points=20)
-    merchant = Entity("过路商人", "特殊角色", attribute_points=0, relics=[
-        Relic(name="遗物甲", effect="普通效果"),
-        Relic(name="遗物乙", effect="普通效果"),
-    ])
-    engine.state.player = player
-    engine.state.enemies = [first, second]
-    engine.state.merchant = merchant
-    world = WorldState(clock=WorldClock(), map=_open_map())
-    world.add_actor(WorldActorState(
-        player.runtime_id, "P", "player", 0, 0, faction="player", mode="manual"))
-    world.add_actor(WorldActorState(
-        first.runtime_id, "甲", "enemy", 3, 2, faction="enemy", mode="autonomous"))
-    world.add_actor(WorldActorState(
-        second.runtime_id, "乙", "enemy", 2, 3, faction="enemy", mode="autonomous"))
-    world.add_actor(WorldActorState(
-        merchant.runtime_id, "过路商人", "merchant", 3, 3,
-        faction="neutral", mode="autonomous"))
-
-    trades = engine._resolve_world_npc_merchant_trades(world)
-    # 即使调用方在同一世界回合重复检查，也不能重复成交。
-    assert engine._resolve_world_npc_merchant_trades(world) == []
-
-    assert len(trades) == 1
-    assert merchant.attribute_points == 10
-    assert len(merchant.relics) == 1
-    assert sum(len(entity.relics) for entity in (first, second)) == 1
-    # NPC交易优先级由地图位置决定，不受随机runtime_id影响。
-    assert first.attribute_points == 10
-    assert second.attribute_points == 20
 
 
 def test_autonomous_npc_order_is_stable_when_runtime_ids_change():
@@ -1778,32 +1545,6 @@ def test_autonomous_npc_order_is_stable_when_runtime_ids_change():
     first = make_world("z-alpha", "a-beta")
     second = make_world("a-alpha", "z-beta")
     assert first == second
-
-
-def test_world_initialize_spawns_exactly_five_relics_on_neutral_merchant(tmp_path):
-    from engine.api import GameEngine
-    from engine.models import Entity
-
-    engine = GameEngine(db_path=str(tmp_path / "world-merchant-init.db"),
-                        save_dir=str(tmp_path), rng_seed=223, autosave=False)
-    engine.state.player = Entity("P", "轮回者", blood_limit=30, current_hp=30)
-    engine.state.enemies = [Entity("M", "怪物", blood_limit=10, current_hp=10)]
-    engine.state.current_region = "扭曲都市"
-    engine.state.phase = "pre_battle"
-
-    result = engine.execute_action("world_initialize", {"width": 7, "height": 7})
-
-    assert result["success"], result
-    merchant = engine.state.merchant
-    assert merchant is not None
-    assert len(merchant.relics) == 5
-    world = WorldState.from_dict(engine.state.world_state)
-    actor = world.actors[merchant.runtime_id]
-    assert actor.kind == "merchant"
-    assert actor.faction == "neutral"
-    assert actor.mode == "autonomous"
-    assert len({relic.name for relic in merchant.relics}) == 5
-
 
 
 def test_timed_action_does_not_award_reward_after_the_crown_is_carried_out(tmp_path, monkeypatch):
@@ -2244,8 +1985,9 @@ def test_replay_terminates_on_a_crown_ending_instead_of_hanging():
     # 2026-12-29（任务单一）：怪物面板由进地区快照点数公式决定（强度显著高于
     # 旧模板）；把开局面板抬到 15血点+10法点并改钉种子 16——AI 得打得动也活得下来，
     # 冠冕离场 / world_wait / 战报导出校验照旧。
+    # 过路商人取消库存后掷骰序列变化，改钉种子 19。
     replay = run_playthrough(
-        seed=16, region="龙心谷", player_name="测试轮回者",
+        seed=19, region="龙心谷", player_name="测试轮回者",
         blood_points=15,  mana_points=10,
     )
 
