@@ -146,7 +146,7 @@ def test_mediocrity_lowest_current_hp_fires_first():
     assert m.is_alive, "胜负已定后尚未结算的凡庸不再触发，怪物存活"
     assert m.no_net_change_rounds == 0, "中断者计数应清零"
     crystals = [c for c in cm.state.consumables if c.name == "自由结晶"]
-    assert crystals == [], "怪物未炸裂，不应产出自由结晶"
+    assert sum(c.current_uses for c in crystals) == 2, "只有炸裂的朋友与轮回者产出"
     assert e.state.last_death_cause == "mediocrity"
 
 

@@ -167,7 +167,7 @@ def test_ganshi_option2_huangfu():
     r = _resolve(e, "赶尸栈房", 2, x=2)
     assert r["success"], r
     huangfu = [c for c in e.state.consumables if c.name == "黄符"]
-    assert len(huangfu) == 2
+    assert [(c.current_uses, c.max_uses) for c in huangfu] == [(2, 2)], "同名合并"
 
 
 def test_ganshi_option2_missing_x_rejected():

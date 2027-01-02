@@ -952,6 +952,7 @@ class GameEngine(AvailableActionsMixin, WorldHandlersMixin, ResourceHandlersMixi
                     if side_logs:
                         result.setdefault("result", {})["side_turn_end_spell_logs"] = side_logs
             if result.get("success", False):
+                self.state.merge_duplicate_items()
                 # D15：遗物发现选择与共鸣自选遗物不被超承载事务拦截（强制发现不得死局）；
                 # 页数仍按 A2 记账（遗物每件1页），只是该次获得不回滚。其他行动照常校验。
                 _relic_acquisition = action_type == "choose_discovered_relic" or (

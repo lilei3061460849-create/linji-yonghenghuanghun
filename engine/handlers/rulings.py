@@ -71,7 +71,7 @@ class RulingHandlersMixin:
         if is_reject:
             # DM 裁定 2026-09-10（用户）：事件选拒绝选项后获得残韵——
             # 「用其他道纹解决」怪物墙：放弃事件收益换构筑深度，而非数值对撞。
-            # 三种残韵合并为残韵核心后，统一回复耐久+1（封顶3）。
+            # 三种残韵合并为残韵核心后，统一回复耐久+1（封顶＝耐久上限）。
             # 口径复用 _is_reject_option_text（带代价的「拒绝改造」类不算）。
             _core = gain_resonance_core(self.state, 1)
             res["applied"].append(f"拒绝奖励：残韵核心耐久+1（当前{_core}/3）")

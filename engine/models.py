@@ -323,17 +323,26 @@ class Relic:
         return int(self.current_uses)
 
     def merge(self, other: "Relic") -> bool:
-        """合并相同可叠耐久遗物（雕塑/特殊kind与37固定耐久被动不可合并）。"""
-        if self.name in PASSIVE_DURABILITY or other.name in PASSIVE_DURABILITY:
-            return False
+        """同名合并：当前耐久与耐久上限各自相加（2/3 加 3/3 等于 5/6）。
+
+        改造并入过来源的条目、龙心类型不同、正文已改写（如黄符已刻印）、
+        带【偏执】/【痴迷】绑定者不是同一件；无耐久件并成一件即可。
+        """
         if self.name != other.name or self.effect != other.effect:
             return False
-        if getattr(self, "kind", "normal") != "normal" or getattr(other, "kind", "normal") != "normal":
+        if getattr(self, "kind", "normal") != getattr(other, "kind", "normal"):
             return False
-        if self.current_uses is None or other.current_uses is None:
+        if getattr(self, "dragon_heart_type", "") != getattr(other, "dragon_heart_type", ""):
             return False
-        self.current_uses = int(self.current_uses) + int(other.current_uses)
-        self.max_uses = int(self.max_uses or 0) + int(other.max_uses or 0)
+        if any(getattr(item, "personality", "") in ("偏执", "痴迷") for item in (self, other)):
+            return False
+        if getattr(self, "merged_sources", None) or getattr(other, "merged_sources", None):
+            return False
+        if self.current_uses is not None and other.current_uses is not None:
+            self.current_uses = int(self.current_uses) + int(other.current_uses)
+            self.max_uses = int(self.max_uses or 0) + int(other.max_uses or 0)
+        if getattr(other, "discard_locked", False):
+            self.discard_locked = True
         return True
 
     def to_dict(self) -> dict:
@@ -906,16 +915,21 @@ def _resonance_core_object(owner) -> Optional[Relic]:
     return next((r for r in pool if r.name == RESONANCE_CORE_NAME), None)
 
 
+def _resonance_core_cap(relic: Relic) -> int:
+    """残韵核心的封顶＝当前耐久上限（同名合并会抬高上限）。"""
+    return int(relic.max_uses or RESONANCE_CORE_MAX_USES)
+
+
 def get_resonance_core(owner) -> int:
-    """残韵核心当前耐久（0..3）；没有该遗物时返回 0。"""
+    """残韵核心当前耐久（0..耐久上限）；没有该遗物时返回 0。"""
     relic = _resonance_core_object(owner)
     if relic is None or relic.current_uses is None:
         return 0
-    return max(0, min(RESONANCE_CORE_MAX_USES, int(relic.current_uses)))
+    return max(0, min(_resonance_core_cap(relic), int(relic.current_uses)))
 
 
 def set_resonance_core(owner, value: int) -> int:
-    """设置残韵核心耐久（封顶3、不为负）；必要时创建该遗物件。返回设置后的耐久。"""
+    """设置残韵核心耐久（封顶＝耐久上限、不为负）；必要时创建该遗物件。返回设置后的耐久。"""
     pool = getattr(owner, "relics", None)
     if pool is None:
         pool = []
@@ -924,12 +938,12 @@ def set_resonance_core(owner, value: int) -> int:
     if relic is None:
         relic = resonance_core_relic()
         pool.append(relic)
-    relic.current_uses = max(0, min(RESONANCE_CORE_MAX_USES, int(value)))
+    relic.current_uses = max(0, min(_resonance_core_cap(relic), int(value)))
     return relic.current_uses
 
 
 def gain_resonance_core(owner, amount: int = 1) -> int:
-    """回复残韵核心耐久（封顶3），返回回复后的耐久。"""
+    """回复残韵核心耐久（封顶＝耐久上限），返回回复后的耐久。"""
     return set_resonance_core(owner, get_resonance_core(owner) + max(0, int(amount)))
 
 
@@ -1132,7 +1146,7 @@ class ResonanceView(dict):
 
     事实源＝owner.relics 里【残韵核心】的 current_uses（唯一一份耐久）。三种残韵
     合并后不再各自计数，本视图把同一份耐久镜像到 转换/反转/曲解 三个键上：
-      - 读任一类型键＝核心耐久；写任一类型键＝设置核心耐久（封顶3）；
+      - 读任一类型键＝核心耐久；写任一类型键＝设置核心耐久（封顶＝耐久上限）；
       - 核心耐久为 0 时视图为空（``in`` / ``bool`` 均为假）。
     新代码请直接用 ``owner.resonance_core``（整数耐久）。
     """
@@ -1436,7 +1450,7 @@ class Entity:
 
     @resonance.setter
     def resonance(self, mapping) -> None:
-        # 旧调用：类型→数量。合并后按总量折算成核心耐久（封顶3）。
+        # 旧调用：类型→数量。合并后按总量折算成核心耐久。
         try:
             total = sum(int(v) for v in dict(mapping or {}).values())
         except (TypeError, ValueError):
@@ -1891,7 +1905,7 @@ class Entity:
                            "_speed_change_events"):
             state.pop(field_name, None)
         # 旧档的独立残韵 dict（类型→数量）：读档边界合并成【残韵核心】耐久
-        # （按总量折算，封顶3）。新档的残韵只以遗物件存在，没有第二份库存。
+        # （按总量折算）。新档的残韵只以遗物件存在，没有第二份库存。
         legacy_resonance = state.pop("resonance", None)
         self.__dict__.update(state)
         if legacy_resonance:
@@ -2904,7 +2918,7 @@ class GameState:
 
     @resonance.setter
     def resonance(self, mapping) -> None:
-        # 旧调用：类型→数量。合并后按总量折算成核心耐久（封顶3）。
+        # 旧调用：类型→数量。合并后按总量折算成核心耐久。
         try:
             total = sum(int(v) for v in dict(mapping or {}).values())
         except (TypeError, ValueError):
@@ -2913,7 +2927,7 @@ class GameState:
 
     def __setstate__(self, state) -> None:
         # 旧 pickle 存档把残韵存成独立 dict 字段（类型→数量）；读档边界合并成
-        # 【残韵核心】耐久（按总量折算，封顶3），此后不再落任何独立库存。
+        # 【残韵核心】耐久（按总量折算），此后不再落任何独立库存。
         legacy = state.pop("resonance", None)
         # Q07：轮转字段改名（duel_turn→turn_side 等）；旧 pickle 存档按键名迁回。
         for legacy_key, new_key in (("duel_turn", "turn_side"),
@@ -3722,6 +3736,28 @@ class GameState:
             container = getattr(self, home)
             container.insert(min(index or 0, len(container)), entity)
         entity._delayed_by_seal = False
+
+    def merge_duplicate_items(self) -> None:
+        """把每名持有者身上的同名遗物合并为一件（取得同名遗物即合并）。"""
+        holders = [(self.relics, self.consumables)]
+        for entity in (self.friends + self.employees + self.temp_friends + self.enemies):
+            holders.append((getattr(entity, "relics", None), getattr(entity, "consumables", None)))
+        for pools in holders:
+            seen: dict[str, list] = {}
+            done: set[int] = set()
+            for pool in pools:
+                if pool is None or id(pool) in done:
+                    continue
+                done.add(id(pool))
+                kept = []
+                for item in pool:
+                    same = seen.setdefault(item.name, [])
+                    if any(first is not item and first.merge(item) for first in same):
+                        continue
+                    same.append(item)
+                    kept.append(item)
+                if len(kept) != len(pool):
+                    pool[:] = kept
 
     def get_all_player_side(self) -> list[Entity]:
         """获取己方所有实体（[员工]需 is_deployed=True 才计入战场；已死亡者不再计入本场战斗）

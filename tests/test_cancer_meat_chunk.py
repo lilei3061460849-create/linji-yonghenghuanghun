@@ -162,8 +162,8 @@ def test_rest_heal_equals_tier_base_after_cancer(tmp_path):
     assert "rest_heal_bonus" not in rest["result"]
 
 
-def test_character_cancer_gives_no_reward(tmp_path):
-    """边界：轮回者癌变直接命零，不吸收进书、不产生肉块。"""
+def test_character_cancer_also_drops_meat(tmp_path):
+    """边界：任一角色同口径：轮回者癌变直接命零，同样产出肉块。"""
     engine = _engine(tmp_path)
     player = _setup_player(engine)
     # D5：单次实际生命增加量达阈值即癌变（不再看累计 total_healed）。
@@ -172,4 +172,4 @@ def test_character_cancer_gives_no_reward(tmp_path):
     result = engine.combat.check_cancer(player)
 
     assert result["type"] == "cancer" and not player.is_alive
-    assert engine.state.consumables == []
+    assert [(c.name, c.current_uses, c.max_uses) for c in engine.state.consumables] == [("无限肉块", 1, 1)]
