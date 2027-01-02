@@ -1409,10 +1409,11 @@ def test_active_relic_amplification_doubles_heal_and_damage_without_extra_segmen
     pair.give("百炼")
     pair.give("慈悲")
     actor, target, _ = pair.modern
-    legacy_meat = Consumable("无限肉块", "", 2, 2, kind="infinite_meat")
+    # 旧引擎按现行条文一次耗尽全部耐久；engine_v2 只承载展示，用 1 点耐久比对放大口径。
+    legacy_meat = Consumable("无限肉块", "", 1, 2, kind="infinite_meat")
     legacy_stone = Consumable("测试雕塑", "", 1, 1, kind="sculpture")
     pair.old.state.consumables[:] = [legacy_meat, legacy_stone]
-    meat = pair.new.basic.grant_relic(actor, "reusable_heal_reward", 2, **SOURCE)
+    meat = pair.new.basic.grant_relic(actor, "reusable_heal_reward", 1, **SOURCE)
     stone = pair.new.basic.grant_relic(actor, "formed_sculpture", 1, label=legacy_stone.name, **SOURCE)
     pair.set_value(0, "hp", 95)
     pair.cast("百炼", 1, 0)
@@ -1429,7 +1430,7 @@ def test_active_relic_amplification_doubles_heal_and_damage_without_extra_segmen
         return new
 
     use(legacy_meat, meat)
-    assert (actor.hp, meat.durability) == (115, 1)
+    assert (actor.hp, meat.durability) == (115, 0)
     hits = [1, 2, 3, 4]
     shot = use(legacy_stone, stone, mode="damage", target=target, hit_damages=hits,
                legacy={"mode": "damage", "target_ref": "enemy:0", "hit_damages": hits})
@@ -1439,6 +1440,7 @@ def test_active_relic_amplification_doubles_heal_and_damage_without_extra_segmen
     assert actor.hp == 116
     pair.legacy[0].tick_status_effects()
     pair.new.close_turn(actor)
+    legacy_meat.current_uses = meat.remaining_uses = 1
     use(legacy_meat, meat)
     assert actor.hp == 126 and meat.durability == 0
 

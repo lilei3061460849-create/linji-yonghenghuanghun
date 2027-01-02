@@ -47,7 +47,7 @@ def _cancer_monster(engine: GameEngine, name: str = "癌变怪") -> tuple[Entity
 
 
 def test_monster_cancer_grants_meat_chunk_not_rest_bonus(tmp_path):
-    """正常路径：癌变怪物被吸收→获得【无限肉块】（1/1），不再加成休整。"""
+    """正常路径：癌变怪物被吸收→获得【无限肉块】并同名合并，不再加成休整。"""
     engine = _engine(tmp_path)
     _setup_player(engine)
     first, first_result = _cancer_monster(engine, "甲")
@@ -57,11 +57,9 @@ def test_monster_cancer_grants_meat_chunk_not_rest_bonus(tmp_path):
     assert first_result["consumable"] == "无限肉块"
     assert second_result["consumable"] == "无限肉块"
     meats = [c for c in engine.state.consumables if c.kind == "infinite_meat"]
-    assert len(meats) == 2
-    for meat in meats:
-        assert meat.current_uses == 1 and meat.max_uses == 1
-        assert "恢复10生命" in meat.effect
-        assert "战终恢复80%已损耐久" in meat.effect
+    assert len(meats) == 1, "同名合并为一件"
+    assert meats[0].current_uses == 2 and meats[0].max_uses == 2
+    assert "生命+10×消耗耐久" in meats[0].effect
     # 休整加成机制已删除：状态上不应再有 rest_heal_bonus 字段
     assert not hasattr(engine.state, "rest_heal_bonus")
 
@@ -87,6 +85,24 @@ def test_meat_chunk_heals_ten_and_excludes_cancer_accumulation(tmp_path):
     assert player.total_healed == total_before, "肉块不得计入癌变累计"
     assert player.healed_this_battle == battle_before
     assert engine.state.consumables[0].current_uses == 0
+
+
+def test_meat_chunk_spends_all_durability_at_once(tmp_path):
+    engine = _engine(tmp_path)
+    player = _setup_player(engine)
+    engine.state.consumables.append(Consumable(
+        name="无限肉块", effect="", current_uses=3, max_uses=3, kind="infinite_meat"))
+    player.blood_limit = 100
+    player.current_hp = 10
+
+    r = engine.execute_action("use_relic", {"name": "无限肉块"})
+
+    assert r["success"], r
+    assert player.current_hp == 40
+    assert engine.state.consumables[0].current_uses == 0
+    again = engine.execute_action("use_relic", {"name": "无限肉块"})
+    assert not again["success"]
+    assert player.current_hp == 40
 
 
 def test_meat_chunk_restores_eighty_percent_durability_at_battle_end(tmp_path):
