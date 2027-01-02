@@ -148,7 +148,7 @@ def legal_receivers(state, dead) -> list:
 def produce_death_page(state, dead, *, cause: str = "") -> None:
     """命零时产页：携带的页消散；真死掉书（任何非怪物可夺）。玩家的页随命零审核结算。"""
     if (dead is None or getattr(dead, "race", "") == "怪物" or getattr(dead, "is_yaoguai", False)
-            or getattr(dead, "is_departed", False) or getattr(dead, "is_replica", False)
+            or getattr(dead, "is_departed", False)
             or dead is state.player):
         return
     if dead.holds_death_book:

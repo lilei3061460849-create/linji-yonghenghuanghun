@@ -22,7 +22,7 @@ class RulingHandlersMixin:
     def _action_resolve_event(self, params: dict) -> dict:
         """结算事件选项：自动应用常见代价/收益，特殊效果交DM"""
         from ..events import resolve_option_effect
-        from ..models import gain_resonance_core
+        from ..models import gain_resonance_core, resonance_core_cap
         name = params.get("event", "")
         option_id = params.get("option_id")
         if self.event_pool.current is None:
@@ -74,7 +74,7 @@ class RulingHandlersMixin:
             # 三种残韵合并为残韵核心后，统一回复耐久+1（封顶＝耐久上限）。
             # 口径复用 _is_reject_option_text（带代价的「拒绝改造」类不算）。
             _core = gain_resonance_core(self.state, 1)
-            res["applied"].append(f"拒绝奖励：残韵核心耐久+1（当前{_core}/3）")
+            res["applied"].append(f"拒绝奖励：残韵核心耐久+1（当前{_core}/{resonance_core_cap(self.state)}）")
         if is_reject and has_wusuoqiu:
             # 【无所求】增加的属性点进入属性点池，再按当前属性兑换规则处理。
             self.state.attribute_points += 1
