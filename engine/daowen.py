@@ -414,6 +414,54 @@ class DaoWenEngine:
             "summary": (f"支付{x}法力，对{target_name}造成 {x} 次0～∞伤害，0≤总和≤{x * x}；本次逐击{hit_damages}"),
         }
 
+    # ---- 五行（要求 R6）：仅经【阴阳】的转换残韵取得的后天道纹 ----
+    @staticmethod
+    def _wuxing_base(name: str, x: int, summary: str, **effect) -> dict:
+        if not isinstance(x, int) or isinstance(x, bool) or x < 1:
+            raise ValueError(f"{name}X必须≥1且为整数")
+        return {"dao_wen": name, "x": x, "cost_type": CostType.MANA.value, "cost": x,
+                **effect, "summary": f"支付{x}法力，{summary}"}
+
+    @staticmethod
+    def calculate_jinxing(x: int, target: Entity = None) -> dict:
+        """金行X：支付X法力，目标受到X²点穿透伤害（只无视格挡）。"""
+        who = target.name if target is not None else "未选定目标"
+        return DaoWenEngine._wuxing_base(
+            "金行", x, f"对{who}造成{x * x}点穿透伤害（无视格挡）",
+            target_damage=x * x, ignore_shield=True)
+
+    @staticmethod
+    def calculate_muxing(x: int, target: Entity = None) -> dict:
+        """木行X：支付X法力，目标受到X²/2点伤害，回复等同实际造成伤害量的生命。"""
+        who = target.name if target is not None else "未选定目标"
+        amount = (x * x + 1) // 2
+        return DaoWenEngine._wuxing_base(
+            "木行", x, f"对{who}造成{amount}点伤害，回复等同实际造成伤害量的生命",
+            drain_damage=amount)
+
+    @staticmethod
+    def calculate_shuixing(x: int, target: Entity = None) -> dict:
+        """水行X：支付X法力，目标受到X²次1点伤害。"""
+        who = target.name if target is not None else "未选定目标"
+        return DaoWenEngine._wuxing_base(
+            "水行", x, f"对{who}造成{x * x}次1点伤害",
+            hits=x * x, damage_per_hit=1, total_damage=x * x)
+
+    @staticmethod
+    def calculate_huoxing(x: int, target: Entity = None) -> dict:
+        """火行X：支付X法力，目标受到一次2X²点临时伤害，持续2，到期还回。"""
+        who = target.name if target is not None else "未选定目标"
+        return DaoWenEngine._wuxing_base(
+            "火行", x, f"对{who}造成{2 * x * x}点临时伤害，持续2，到期还回",
+            temp_damage=2 * x * x, temp_duration=2)
+
+    @staticmethod
+    def calculate_tuxing(x: int, target: Entity = None) -> dict:
+        """土行X：支付X法力，除目标外所有角色平分X²点伤害。"""
+        who = target.name if target is not None else "未选定目标"
+        return DaoWenEngine._wuxing_base(
+            "土行", x, f"除{who}外所有角色平分{x * x}点伤害", split_damage=x * x)
+
     @staticmethod
     def calculate_huali(x: int, target: Entity = None) -> dict:
         """化力X：支付X法力，目标获得X层化力，每层抵消1次任意大小伤害，0伤害也消耗，代价和直接失去生命不消耗，持续∞。
@@ -1467,6 +1515,10 @@ class DaoWenEngine:
         cls._register_static("聚能", cls.calculate_juneng, category="无", inputs=("caster", "attribute_points"))
         cls._register_static("召唤", cls.calculate_zhaohuan, category="无", inputs=("creation_mana_limit",))
         cls._register_static("阴阳", cls.calculate_yinyang, category="伤害", requires_target=True, inputs=("target", "hit_damages"))
+        for _name, _calc in (("金行", cls.calculate_jinxing), ("木行", cls.calculate_muxing),
+                             ("水行", cls.calculate_shuixing), ("火行", cls.calculate_huoxing),
+                             ("土行", cls.calculate_tuxing)):
+            cls._register_static(_name, _calc, category="伤害", requires_target=True, inputs=("target",))
         cls._register_static("化力", cls.calculate_huali, category="无", requires_target=True, inputs=("target",))
         cls._register_static("明灭", cls.calculate_mingmie, category="无", requires_target=True, inputs=("target", "relic_names"))
         cls._register_static("操纵", cls.calculate_caozuo, category="无", requires_target=True, inputs=("target",))
@@ -1769,6 +1821,9 @@ class ResonanceEngine:
         ("出土", "曲解", "原初"), ("感染", "曲解", "唯一"), ("净化", "曲解", "催化"),
         ("病变", "曲解", "重演"), ("化力", "曲解", "庇护"), ("阴阳", "曲解", "杀伐"),
         ("传送", "曲解", "穿梭"),
+        # 五行（R6）：阴阳经转换新增五条边，发动者指定行
+        ("阴阳", "转换", "金行"), ("阴阳", "转换", "木行"), ("阴阳", "转换", "水行"),
+        ("阴阳", "转换", "火行"), ("阴阳", "转换", "土行"),
     ]
 
     # 兼容旧查询入口：全部自由链边归入单一分组「自由链」。

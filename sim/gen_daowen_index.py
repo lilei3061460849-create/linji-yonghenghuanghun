@@ -26,6 +26,7 @@ from engine.gamedata import (  # noqa: E402
     SHAFA_LOOP_DAOWEN,
     UNIMPLEMENTED_REGION_EXCLUSIVE_DAOWEN,
     UNIMPLEMENTED_DAOWEN,
+    WUXING_DAOWEN,
     FIRST_EMBRACE_DAOWEN,
     RACE_EXCLUSIVE_DAOWEN,
     BLOODLINE_EXCLUSIVE_DAOWEN,
@@ -182,6 +183,8 @@ for _n in derivative_rules.DERIVED_DAOWEN:
 # 化力、庇护退出先天成为普通后天；铸盾（原【格挡】改名）为普通后天道纹。
 for _n in ("化力", "庇护", "铸盾", "慈悲"):
     CATEGORY[_n] = "other"
+for _n in WUXING_DAOWEN:
+    CATEGORY[_n] = "wuxing"
 for n in ("全力", "必中", "飞行", "强化", "弱化", "压迫"):
     CATEGORY[n] = "common"
 for region in REGION_EXCLUSIVE_DAOWEN:
@@ -220,6 +223,11 @@ NOTES = {
     # 旧名只保留读入兼容别名（engine/daowen.py::LEGACY_DAOWEN_ALIASES），
     # 注记必须跟着注册名走，否则每次重生成都会把已删条目印回索引。
     "阴阳": "先天道纹：支付 X 点法力，对目标造成 X 次0～∞伤害，0≤总和≤X²（2026-12-10 裁定原文）。原【日灼】【月蚀】只保留读入别名。",
+    "金行": "穿透伤害只无视格挡，【化力】仍能抵消。",
+    "木行": "吸血量等于实际造成的伤害量（超杀不算）；自疗达阈值照常癌变。",
+    "水行": "逐段结算，每段都触发双方的受击窗口。",
+    "火行": "到期清除时按实际扣掉的生命还回：不算回复、不触发癌变；生命已归零者不还回，仍按总则在下回合开始死亡。",
+    "土行": "份额按总则取整。选自己为[目标]则其他人分担；选他人则施法者也在分担之内。",
     "化力": "普通后天道纹（原先天道纹，2026-12-21 退出先天）：支付X点法力，目标获得X层化力，每层抵消1次0～∞伤害，持续∞，层数用尽即消散。0伤害照样消耗1层；代价与直接失去生命不是伤害，不消耗化力。同名叠层。",
     "饥饿": "施加时立即把[血限]压到当前生命（不产生失血）；持续X，到期还原施加前的[血限]。",
     "扭曲": "治疗增量经×2^X 放大后，按单次回复增量与癌变阈值判定是否触发[癌变]。",
@@ -309,6 +317,7 @@ A("- [总览表](#总览表)")
 A(f"- [先天道纹（{len(INNATE_NAMES)}）](#先天道纹{len(INNATE_NAMES)})")
 A(f"- [通用核心（一·二组，{len(SHAFA_LOOP_DAOWEN)}）](#通用核心一二组{len(SHAFA_LOOP_DAOWEN)})")
 A(f"- [其他普通后天道纹（{len(OTHER_DAOWEN)}）](#其他普通后天道纹{len(OTHER_DAOWEN)})")
+A(f"- [五行（{len(WUXING_DAOWEN)}）](#五行{len(WUXING_DAOWEN)})")
 A(f"- [普通后天道纹·原衍生池牌（{len(derivative_rules.DERIVATIVE_SPECS)}）](#普通后天道纹原衍生池牌{len(derivative_rules.DERIVATIVE_SPECS)})")
 for _r in REGION_EXCLUSIVE_DAOWEN:
     A(f"- [{_r}专属（{len(region_daowen_order(_r))}）](#{_r}专属{len(region_daowen_order(_r))})")
@@ -331,7 +340,7 @@ CAT_LABEL = {
     "shaifa": "通用核心", "common": "通用",
     "扭曲都市": "扭曲专属", "罪孽都市": "罪孽专属", "龙心谷": "龙心专属",
     "乱葬岗": "乱葬专属", "沉沦海": "沉沦海专属", "荒疫古城": "荒疫专属", "鲛族": "鲛族专属",
-    "bloodline": "血族专属", "other": "普通后天", "first_embrace": "初拥专属", "unimpl": "副本未开放",
+    "bloodline": "血族专属", "other": "普通后天", "wuxing": "普通后天", "first_embrace": "初拥专属", "unimpl": "副本未开放",
     "former_derivative": "普通后天", "innate": "先天", "martial": "武学修习",
 }
 order = list(dict.fromkeys(
@@ -340,6 +349,7 @@ order = list(dict.fromkeys(
     + ["全力", "必中", "飞行", "压迫", "弱化", "强化"]
     + ["共罪", "怜悯"]
     + OTHER_DAOWEN
+    + list(WUXING_DAOWEN)
     + [n for r in REGION_EXCLUSIVE_DAOWEN for n in region_daowen_order(r)]
     + [n for pool in RACE_EXCLUSIVE_DAOWEN.values() for n in sorted(pool)]
     + sorted(BLOODLINE_EXCLUSIVE_DAOWEN)
@@ -409,6 +419,9 @@ section(f"通用核心（一·二组，{len(SHAFA_LOOP_DAOWEN)}）", list(SHAFA_
 section(f"其他普通后天道纹（{len(OTHER_DAOWEN)}）", OTHER_DAOWEN,
         note_lines=["本节 4 种均为普通后天道纹：【化力】【庇护】于 2026-12-21 退出先天成为普通后天，【铸盾】（原【格挡】改名）为普通后天道纹，【篡改】属通用四组。",
                     "普通后天道纹各占 1 张死者之页，仅经残韵、【典当】等后天途径获得；【化力】【庇护】【铸盾】也不在【典当】发现池（典当池保持原 15 项口径）。"])
+
+section(f"五行（{len(WUXING_DAOWEN)}）", list(WUXING_DAOWEN),
+        note_lines=["均为普通后天道纹，仅能由【阴阳】经转换残韵取得（发动者指定行），各占 1 张死者之页；【长明芯】只免【阴阳】。"])
 
 DERIVATIVE_NAMES = [s.name for s in derivative_rules.DERIVATIVE_SPECS]
 for spec in derivative_rules.DERIVATIVE_SPECS:

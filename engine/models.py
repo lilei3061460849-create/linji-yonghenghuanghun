@@ -2572,6 +2572,15 @@ class Entity:
     def get_status_value(self, name: str) -> int:
         return sum(s.value for s in self.status_effects if s.name == name and not s.is_expired)
     
+    def restore_temporary_damage(self, statuses: list) -> None:
+        """【火行】到期／战终还回临时伤害：直接写生命，不算回复、不触发癌变；
+        已归零者不还回（仍按总则在下回合开始死亡）。"""
+        amount = sum(int(s.value) for s in statuses if s.name == "火行")
+        if amount > 0 and self.is_alive and self.current_hp > 0:
+            ceiling = self._current_ceiling("current_hp")
+            restored = self.current_hp + amount
+            self.current_hp = restored if ceiling == math.inf else min(ceiling, restored)
+
     def tick_status_effects(self, skip_names: tuple = ()) -> list[str]:
         """回合递减，返回已过期的效果名。skip_names 本拍不减。"""
         expired = []
@@ -2589,6 +2598,7 @@ class Entity:
             else:
                 remaining.append(s)
         self.status_effects = remaining
+        self.restore_temporary_damage(expired_objects)
         if any(status.name == "变形" for status in expired_objects):
             # 变形到期＝换回原种族，先天遗物跟着换回去（失新得原）。
             self.restore_race_after_bianxing(expired_objects)
@@ -2680,7 +2690,7 @@ class Entity:
             debuffs = {
                 "弱化", "无力", "减速", "破碎", "束缚", "封印", "冰冻",
                 "坏死", "退化", "加害", "伤痕", "沉溺",
-                "寄生", "蒙蔽", "手雷减攻", "被背负", "脆弱",  # 2026-10-11 删【衰败】
+                "寄生", "蒙蔽", "手雷减攻", "被背负", "脆弱", "火行",  # 2026-10-11 删【衰败】
             }
             if effect.name in buffs:
                 effect.polarity = EffectPolarity.BUFF.value

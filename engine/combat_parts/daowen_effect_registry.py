@@ -200,6 +200,85 @@ def apply_bihu_effect(
     return {"shelter_charges"}
 
 
+def _wuxing_hit(combat, caster, target, amount, name):
+    damage = combat._apply_hostile_damage(
+        target, amount, source=caster,
+        ctx={"timing": "monster_action" if caster.entity_type == "怪物" else "player_action",
+             "source": name, "source_type": "daowen", "actor": caster, "target": target,
+             "mechanic": "damage", "subtype": "daowen", "amount": amount,
+             "tags": {"daowen"}})
+    if damage.get("actual_damage", 0) > 0:
+        caster.damage_dealt_this_round += damage["actual_damage"]
+    return damage
+
+
+def _wuxing_pieces(combat, total, target, wave_status_targets, has_wave_targets,
+                   target_effect_allowed):
+    """波及时按目标数平分；返回本次实际可结算的 (目标, 数值)。"""
+    targets = wave_status_targets if has_wave_targets else [target]
+    pieces = combat._divide_flat(total, len(targets)) if len(targets) > 1 else [total]
+    for one, piece in zip(targets, pieces):
+        if one is not None and one.is_alive and target_effect_allowed(one):
+            yield one, piece
+
+
+def apply_muxing_effect(combat, *, calc, caster, target, result, wave_status_targets,
+                        has_wave_targets, target_effect_allowed, **_unused) -> set[str]:
+    """【木行】伤害后按实际失血吸血；自疗照常判癌变。"""
+    if "drain_damage" not in calc:
+        return set()
+    for one, piece in _wuxing_pieces(combat, calc["drain_damage"], target, wave_status_targets,
+                                     has_wave_targets, target_effect_allowed):
+        hp_before_hit = max(0, one.current_hp)
+        damage = _wuxing_hit(combat, caster, one, piece, "木行")
+        result["effects"].append({"type": "damage", "target": one.name, **damage})
+        # 超杀部分不算吸血
+        gained = min(damage.get("actual_damage", 0), hp_before_hit)
+        if gained > 0 and caster.is_alive:
+            hp_before = caster.current_hp
+            heal = combat.state.apply_heal(caster, gained)
+            note_delta(combat, "hp", hp_before, caster.current_hp)
+            combat.check_cancer(caster)
+            if caster.is_alive and heal.get("actual_heal", 0) > 0:
+                combat.check_redemption(caster)
+            result["effects"].append({"type": "heal", "target": caster.name, **heal})
+    return {"drain_damage"}
+
+
+def apply_huoxing_effect(combat, *, calc, caster, target, result, wave_status_targets,
+                         has_wave_targets, target_effect_allowed, daowen_order,
+                         **_unused) -> set[str]:
+    """【火行】临时伤害：实际失血记入状态，到期由 Entity.restore_temporary_damage 还回。"""
+    if "temp_damage" not in calc:
+        return set()
+    for one, piece in _wuxing_pieces(combat, calc["temp_damage"], target, wave_status_targets,
+                                     has_wave_targets, target_effect_allowed):
+        damage = _wuxing_hit(combat, caster, one, piece, "火行")
+        result["effects"].append({"type": "damage", "target": one.name, **damage})
+        if damage.get("actual_damage", 0) > 0:
+            one.add_status(combat._daowen_status(
+                daowen_order=daowen_order, name="火行", value=damage["actual_damage"],
+                remaining_rounds=calc["temp_duration"], source=caster.name))
+    return {"temp_damage", "temp_duration"}
+
+
+def apply_tuxing_effect(combat, *, calc, caster, target, result, target_effect_allowed,
+                        **_unused) -> set[str]:
+    """【土行】除[目标]外所有在场角色（含敌我与施法者）平分伤害，份额向上取整。"""
+    if "split_damage" not in calc:
+        return set()
+    others = [e for e in combat.state.get_all_player_side() + combat.state.get_all_enemy_side()
+              if e is not target and e.is_alive and target_effect_allowed(e)]
+    if others:
+        share = -(-calc["split_damage"] // len(others))
+        for one in others:
+            if not one.is_alive:
+                continue
+            damage = _wuxing_hit(combat, caster, one, share, "土行")
+            result["effects"].append({"type": "damage", "target": one.name, "aoe": "others", **damage})
+    return {"split_damage"}
+
+
 @dataclass(frozen=True)
 class EffectRegistration:
     """效果函数、必填结算类别及注册时声明的选中粒度。"""
@@ -242,6 +321,9 @@ register_daowen_effect = register_effect
 register_effect("杀伐", apply_shaifa_effect, category="直接失血", selection=PER_CAST)
 register_effect("阴阳", apply_yinyang_effect, category="伤害", selection=PER_HIT)
 register_effect("庇护", apply_bihu_effect, category="无", selection=PER_CAST)
+register_effect("木行", apply_muxing_effect, category="伤害", selection=PER_CAST)
+register_effect("火行", apply_huoxing_effect, category="伤害", selection=PER_CAST)
+register_effect("土行", apply_tuxing_effect, category="伤害", selection=PER_CAST)
 
 
 def effect_selection_granularity(name: str) -> str:

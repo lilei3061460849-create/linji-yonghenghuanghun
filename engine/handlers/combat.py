@@ -1078,6 +1078,7 @@ class CombatHandlersMixin:
             entity._cancer_next_doublings = 0
             entity._shield_turns_left = None
             self.combat.release_battle_ice(entity)
+            entity.restore_temporary_damage(entity.status_effects)
             expired_morphs = [s for s in entity.status_effects if s.name == "变形"]
             entity.status_effects = [s for s in entity.status_effects
                                      if s.name in persistent_names]

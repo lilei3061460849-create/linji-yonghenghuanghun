@@ -17,6 +17,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # 这些点分别是 Entity 模型原语、集中式伤害/死亡原语、规则明定的血限增长同步、
 # 数值代价后的血限钳制，以及通用当前值钳制。其余字面 current_hp 写入都计入待迁移债。
 APPROVED_PRIMITIVE_SITES = Counter({
+    # 【火行】临时伤害到期还回：不是回复，直接写回并按上限封顶
+    ("engine/models.py", "Entity.restore_temporary_damage", "assign",
+     "self.current_hp = restored if ceiling == math.inf else min(ceiling, restored)"): 1,
     ("engine/models.py", "Entity.take_damage", "assign",
      "self.current_hp = max(0, self.current_hp - remaining)"): 1,
     ("engine/models.py", "Entity.heal", "assign",

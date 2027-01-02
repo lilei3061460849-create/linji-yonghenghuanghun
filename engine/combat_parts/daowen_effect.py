@@ -1605,6 +1605,8 @@ class DaowenEffectMixin:
                     piece = piece
                     dmg = self._apply_hostile_damage(
                         wt, piece, source=caster,
+                        damage_type=(DamageType.IGNORE_SHIELD.value
+                                     if calc.get("ignore_shield") else DamageType.NORMAL.value),
                         ctx={"timing": "monster_action" if caster.entity_type == "怪物" else "player_action",
                              "source": name, "source_type": "daowen", "actor": caster, "target": wt,
                              "mechanic": "damage", "subtype": "daowen", "amount": piece,
