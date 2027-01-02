@@ -21,8 +21,8 @@ from .rules_source import special_events
 # 持有者连续存活 CROWN_HOLD_WORLD_TURNS 个世界回合后自动脱离副本。
 # 数值唯一事实源：data/rules/special_events.toml（id=zui_zhong_guanmian）。
 CROWN_NAME = "最终的冠冕"
-CROWN_SPAWN_WORLD_TURNS = special_events.spawn_world_turns("zui_zhong_guanmian")
-CROWN_HOLD_WORLD_TURNS = special_events.hold_world_turns("zui_zhong_guanmian")
+from .world_time import (CROWN_HOLD_WORLD_TURNS, CROWN_SPAWN_WORLD_TURNS,  # noqa: E402
+                         MAP_STEP_UNITS)
 
 # 地图上会自主行动的友方单位类别（2026-10-24）。玩家对它们只能提"建议"。
 ALLY_KINDS: frozenset[str] = frozenset({"friend", "employee", "temp_friend"})
@@ -520,7 +520,7 @@ class WorldState:
             if any(other.alive and not other.is_illusion and other.actor_id != actor_id
                    and other.position == destination for other in self.actors.values()):
                 self._dispel_illusions_at(destination, by_actor_id=actor_id, reason="illusion_touched_character")
-        self.clock.advance(1)
+        self.clock.advance(MAP_STEP_UNITS)
         self.record("actor_moved", actor_id, origin=list(origin), destination=list(destination))
         self._append_trail(actor_id, destination)
         self.visible_cells(actor_id)
@@ -1004,7 +1004,7 @@ class WorldState:
                for encounter in self.encounters.values()):
             raise ValueError("当前处于遭遇中，不能直接等待世界时间")
         for _ in range(turns):
-            self.clock.advance(1)
+            self.clock.advance(MAP_STEP_UNITS)
             self.record("world_waited", actor_id, turns=1)
             self._run_autonomous_units()
             if any(encounter.active and actor_id in encounter.participants

@@ -1,7 +1,8 @@
 # 层级：规则层
-"""每日消耗：1天＝72世界回合；无书微光者每天失去6血限，持书者与异族怪物造物免疫。"""
+"""每日消耗：按天扣血限（数值见 data/rules/world_time.toml）；无书微光者支付，持书者与异族怪物造物免疫。"""
 from engine.api import GameEngine
 from engine.models import Entity
+from engine.world_time import COMBAT_ROUND_UNITS, DAILY_BLOOD_LIMIT_COST, UNITS_PER_DAY
 from tests.setup_support import finish_initial_daowen
 
 
@@ -58,3 +59,27 @@ def test_losing_or_taking_innate_relic_keeps_race(tmp_path):
     assert engine.combat._steal_one_relic(thief, victim, 2, "血族血脉") == "血族血脉"
 
     assert (victim.race, thief.race) == ("血族", "微光者")
+
+
+def test_each_combat_round_counts_one_time_unit(tmp_path):
+    engine = _engine(tmp_path)
+    engine.state.phase = "in_combat"
+    friend = Entity("乙", "朋友", blood_limit=30, current_hp=30)
+    engine.state.friends.append(friend)
+    for expected in range(1, 21):
+        engine.state.combat_subphase = "await_round_start"
+        result = engine.execute_action("round_start", {})
+        assert result["success"], result
+        assert friend.world_turns_lived == expected * COMBAT_ROUND_UNITS
+
+
+def test_crossing_a_day_mid_combat_kills_immediately(tmp_path):
+    engine = _engine(tmp_path)
+    engine.state.phase = "in_combat"
+    friend = Entity("乙", "朋友", blood_limit=DAILY_BLOOD_LIMIT_COST,
+                    current_hp=DAILY_BLOOD_LIMIT_COST)
+    friend.world_turns_lived = UNITS_PER_DAY - COMBAT_ROUND_UNITS
+    engine.state.friends.append(friend)
+    engine.state.combat_subphase = "await_round_start"
+    assert engine.execute_action("round_start", {})["success"]
+    assert not friend.is_alive

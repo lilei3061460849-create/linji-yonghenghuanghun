@@ -158,5 +158,32 @@ def main() -> int:
     return 0
 
 
+TIME_BEGIN = "<!-- world_time:begin 由 sim/gen_rules.py 生成 -->"
+TIME_END = "<!-- world_time:end -->"
+
+
+def world_time_block(text: str) -> str:
+    """把《规则正文》里的世界时间段落换成数值事实源生成的文本。"""
+    from engine.world_time import rule_paragraphs
+    head, rest = text.split(TIME_BEGIN, 1)
+    tail = rest.split(TIME_END, 1)[1]
+    return f"{head}{TIME_BEGIN}\n{rule_paragraphs()}\n{TIME_END}{tail}"
+
+
+def main_with_world_time() -> int:
+    body = ROOT / "规则正文.md"
+    current = body.read_bytes().decode("utf-8")
+    crlf = "\r\n" in current
+    wanted = world_time_block(current.replace("\r\n", "\n"))
+    if crlf:
+        wanted = wanted.replace("\n", "\r\n")
+    if wanted != current:
+        if "--check" in sys.argv:
+            print("DRIFT: 规则正文 世界时间段落与 data/rules/world_time.toml 不一致")
+            return 1
+        body.write_bytes(wanted.encode("utf-8"))
+    return main()
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main_with_world_time())

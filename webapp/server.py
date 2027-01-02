@@ -34,6 +34,7 @@ WEBAPP_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(WEBAPP_DIR))
 
 from engine.api import GameEngine  # noqa: E402
+from engine import world_time
 from engine.models import Entity  # noqa: E402
 from engine.world import WorldState  # noqa: E402
 # 2026-11-03：这两个纯函数从 sim/ 搬到 engine/。webapp 是生产入口，不该依赖
@@ -223,6 +224,8 @@ def _player_view(engine: GameEngine) -> dict[str, Any] | None:
         "resonance_core": engine.state.resonance_core,
         "resonance_core_cap": max((relic.max_uses or 3 for relic in engine.state.relics
                                    if relic.name == "残韵核心"), default=3),
+        "world_turns_lived": player.world_turns_lived,
+        "units_per_day": world_time.UNITS_PER_DAY,
         "region": engine.state.current_region,
         "relics": [relic.name for relic in engine.state.relics],
         "daowen": list(player.dao_wen),

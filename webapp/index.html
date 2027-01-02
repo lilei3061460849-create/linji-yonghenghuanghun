@@ -613,6 +613,7 @@ function renderHeader(){
     el("span","stat", `属性点 ${p.attribute_points ?? 0} · 残韵核心 ${p.resonance_core ?? 0}/${p.resonance_core_cap ?? 3}`),
     el("span","stat", `遗物 ${p.relics.length} · 道纹 ${p.daowen.length}`),
     el("span","stat", `地区 ${p.region || ""}`),
+    el("span","stat", `第 ${Math.floor((p.world_turns_lived || 0) / p.units_per_day) + 1} 天 · ${(p.world_turns_lived || 0) % p.units_per_day}/${p.units_per_day}`),
   );
   const w = S.world;
   const ended = !!((w && w.ended) || (w && w.final_duel && w.final_duel.complete));

@@ -273,9 +273,8 @@ engine.remove_personality(entity)       # 手工清除（幂等）
 ## 最终的冠冕（开放地图世界事件）
 
 已实现，详见 README.md 与 AI_EXPERIENCE.md。要点：默认流程是开放地图，最终死斗已删除，冠冕脱离即完整通关。
-数值唯一事实源为 `data/rules/special_events.toml`（`zui_zhong_guanmian` 的 `spawn_world_turns` /
-`hold_world_turns`），`engine/world.py` 的 `CROWN_SPAWN_WORLD_TURNS` / `CROWN_HOLD_WORLD_TURNS`
-由此读取。冠冕在世界回合推进时排期，延迟若干世界回合后在随机可通行非水格刷新；任何存活单位
+时间与冠冕数值的唯一事实源为 `data/rules/world_time.toml`，经 `engine/world_time.py` 读取；
+每个战斗回合在 `round_start` 推进世界时间。冠冕在世界回合推进时排期，延迟若干世界回合后在随机可通行非水格刷新；任何存活单位
 踩中即持有，持有者连续存活满持有回合（期间不在遭遇战中）即带冠冕脱离地区，死亡或离场时
 冠冕掉回地图且计时清零。任何单位带冠冕脱离＝全体撤离，队伍保留并回到选地区；终音法器只发给亲手带出冠冕的轮回者。进行中的战斗立即按脱战结算。撤离不封存，只有
 `end_current_cycle` 封存。
