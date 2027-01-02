@@ -52,3 +52,14 @@ def test_page_spells_survive_save_roundtrip():
     assert e.execute_action("write_page_spell", {"spell": _ARMOR})["success"]
     assert e.save_game("pages")["success"] and e.load_game("pages")["success"]
     assert [s["name"] for s in e.state.player.page_spells] == ["先手化力"]
+
+
+def test_page_spell_actions_are_listed_before_battle(tmp_path):
+    from engine.api import GameEngine
+    engine = GameEngine(db_path=str(tmp_path / "a.db"), save_dir=str(tmp_path / "s"),
+                        sealed_candidate_path=str(tmp_path / "c.json"),
+                        death_book_path=str(tmp_path / "d.md"), rng_seed=1)
+    assert engine.execute_action("setup_attributes", {
+        "name": "甲", "blood_points": 11, "mana_points": 6})["success"]
+    names = {a["action_type"] for a in engine._get_pre_battle_actions()["actions"]}
+    assert "write_page_spell" in names

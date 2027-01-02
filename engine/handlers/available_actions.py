@@ -376,6 +376,18 @@ class AvailableActionsMixin:
                 # 开放世界不允许脱离地图遭遇随机开启旧式战斗。
                 actions = [action for action in actions
                            if action.get("action_type") != "battle_start"]
+        player = self.state.player
+        if player and player.is_alive and player.load_capacity > 0:
+            actions.append({"action_type": "write_page_spell", "params_schema": {
+                "actor_ref": heal_targets, "spell_name": "法术大全中的法术名",
+                "spell": "或提交自定义法术对象（二选一）"},
+                "note": (f"页书提前编程：不花出手；阶数合计不超过当前耐久{player.load_capacity}；"
+                         "[战始]绑定、自动发动")})
+            if player.page_spells:
+                actions.append({"action_type": "erase_page_spell", "params_schema": {
+                    "actor_ref": heal_targets,
+                    "spell_name": [entry["name"] for entry in player.page_spells]},
+                    "note": "从页书上划掉一条法术"})
         return {"phase": GamePhase.PRE_BATTLE.value, "actions": actions}
 
     def _get_region_actions(self) -> list[dict]:
