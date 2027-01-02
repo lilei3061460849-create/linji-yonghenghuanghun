@@ -1,3 +1,4 @@
+# 层级：规则层
 """R39-R47 与 D01-D07 重新审计契约：正常、边界、非法输入。"""
 from __future__ import annotations
 

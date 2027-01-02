@@ -1,3 +1,4 @@
+# 层级：规则层
 """同名合并：当前耐久与耐久上限各自相加；残韵核心封顶＝当前耐久上限。"""
 from engine.api import GameEngine
 from engine.models import (Consumable, Relic, gain_resonance_core, get_resonance_core,

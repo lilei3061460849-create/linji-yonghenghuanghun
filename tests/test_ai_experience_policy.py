@@ -1,3 +1,4 @@
+# 层级：实现层
 """AI_EXPERIENCE.md 当前工程准则与协作规范契约。"""
 from pathlib import Path
 import os

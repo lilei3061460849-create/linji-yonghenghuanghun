@@ -1,3 +1,4 @@
+# 层级：实现层
 """阶段6：杀伐、阴阳、庇护通过普通函数注册表结算。"""
 from inspect import isfunction
 

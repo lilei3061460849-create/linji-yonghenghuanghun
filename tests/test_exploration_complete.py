@@ -1,3 +1,4 @@
+# 层级：规则层
 """旧局外探索入口已退役；探索与事件发现由开放世界地图承载。"""
 from engine.api import GameEngine
 from tests.setup_support import finish_initial_daowen

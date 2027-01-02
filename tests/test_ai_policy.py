@@ -1,3 +1,4 @@
+# 层级：实现层
 """AI知识库、规则导航与正式推演文档的完整性契约测试。"""
 from pathlib import Path
 import pytest

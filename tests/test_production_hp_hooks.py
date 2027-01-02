@@ -1,3 +1,4 @@
+# 层级：实现层
 """生产路径的「失去生命」钩子：建号/战始/回始/读档都必须重绑轮回者。
 
 `CombatEngine.__init__` 早于 `setup_attributes`，当时 `state.player` 还是 None；

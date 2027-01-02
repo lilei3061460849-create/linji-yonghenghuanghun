@@ -1,3 +1,4 @@
+# 层级：实现层
 """【焦黑发丝】迁移验证：_on_entity_death 内嵌块 → ENTITY_DIED 事件 Mechanism。
 
 本批验证目标：

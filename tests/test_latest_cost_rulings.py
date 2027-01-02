@@ -1,3 +1,4 @@
+# 层级：规则层
 """2026-10-27 最新裁定：单项净化不凭空增加属性；增殖代价 2026-11-07 改冷却。"""
 import pytest
 from engine.daowen import DaoWenEngine

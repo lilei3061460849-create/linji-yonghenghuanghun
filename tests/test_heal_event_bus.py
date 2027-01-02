@@ -1,3 +1,4 @@
+# 层级：实现层
 """HEAL_APPLIED 事件总线接入验证（架构修复 Step 1）。
 
 修复内容：models.apply_heal 直发的 HEAL_APPLIED 现在经通用事件观察者

@@ -1,3 +1,4 @@
+# 层级：实现层
 """护栏自身进 CI：已迁移机制不得在核心管线里重新长出硬编码分支。
 
 此前 `validator.check_migrated_mechanism_guards()` 只在几个迁移专项测试里被顺带调用

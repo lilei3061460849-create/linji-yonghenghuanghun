@@ -1,3 +1,4 @@
+# 层级：规则层
 """供能分类用语及大梦/守夜灯的现行供能边界；不改游戏规则。"""
 import unittest
 from pathlib import Path

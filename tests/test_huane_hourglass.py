@@ -1,3 +1,4 @@
+# 层级：规则层
 """裂变改遗物：延后部分按普通伤害处理，可以反复触发沙漏。"""
 import pickle
 import pytest

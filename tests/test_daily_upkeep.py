@@ -1,3 +1,4 @@
+# 层级：规则层
 """每日消耗：1天＝72世界回合；无书微光者每天失去6血限，持书者与异族怪物造物免疫。"""
 from engine.api import GameEngine
 from engine.models import Entity

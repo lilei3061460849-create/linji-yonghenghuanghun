@@ -1,3 +1,4 @@
+# 层级：规则层
 """【死者之页】/【死者之书】：承载=耐久、页书提前编程、同名合并合订。"""
 from engine.models import DaoWen, DaoWenInstance, Entity
 from tests.test_spell_lifecycle import _end_battle, _engine, _give_daowen, _start_battle

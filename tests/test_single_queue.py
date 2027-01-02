@@ -1,3 +1,4 @@
+# 层级：规则层
 """规则层 · G1 不分敌我单人排队（规则正文·战斗行动）。"""
 from __future__ import annotations
 

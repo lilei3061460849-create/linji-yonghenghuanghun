@@ -1,3 +1,4 @@
+# 层级：实现层
 """sim/ 目录结构的护栏（2026-11-04 分目录后）。
 
 体检结论：`sim/` 里 80+ 个脚本混在一起，靠文件名猜用途。拆成
@@ -93,3 +94,11 @@ def test_subdir_scripts_carry_the_root_bootstrap():
             if '_os.path.isdir(_os.path.join(_ROOT, "engine"))' not in text:
                 missing.append(f"sim/{sub}/{path.name}")
     assert not missing, "缺少统一引导：\n" + "\n".join(missing)
+
+
+def test_readme_lists_every_script():
+    """§七 E-05：README 逐个登记脚本，新增脚本要补一行。"""
+    text = (SIM / "README.md").read_text(encoding="utf-8")
+    missing = [str(p.relative_to(SIM)) for d in ("", *SUBDIRS)
+               for p in sorted((SIM / d).glob("*.py")) if f"| `{p.name}` |" not in text]
+    assert missing == []

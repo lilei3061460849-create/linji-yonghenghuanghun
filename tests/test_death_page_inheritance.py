@@ -1,3 +1,4 @@
+# 层级：规则层
 """走马灯：非怪物命零产页、指定合并；书随灵魂扣耐久。"""
 from engine.death_pages import carry_soul, restore_soul
 from engine.models import Entity

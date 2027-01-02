@@ -1,3 +1,4 @@
+# 层级：规则层
 """规则层：战始遗物谁持有谁生效（G2）。"""
 from engine.api import GameEngine
 from engine.models import Entity, Relic

@@ -1,3 +1,4 @@
+# 层级：实现层
 """共罪由遗物改为道纹；不得出现在回始主动遗物决策里。"""
 from __future__ import annotations
 

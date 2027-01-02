@@ -1,3 +1,4 @@
+# 层级：规则层
 """第2批 Q14 证明：龙族血脉=对怪物造成伤害后直接死亡（【不死】下限挡不住）；
 对非怪物不斩杀、不翻倍；龙族利爪=造成的伤害翻倍（不存在「法力×2」）。"""
 from engine.models import DaoWen, DaoWenInstance, Entity, StatusEffect

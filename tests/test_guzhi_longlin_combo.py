@@ -1,3 +1,4 @@
+# 层级：规则层
 """龙鳞减1与固执封顶：同时结算按生效先后（2026-12-27 B6 统一），道纹序列位置不参与排序。"""
 from engine.api import GameEngine
 from engine.gamedata import BIRTH_DAOWEN

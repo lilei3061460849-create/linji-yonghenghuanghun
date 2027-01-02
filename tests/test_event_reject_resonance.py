@@ -1,3 +1,4 @@
+# 层级：规则层
 """事件拒绝选项 → 残韵核心耐久+1（DM 裁定 2026-09-10，用户：「用其他道纹解决」）。
 
 口径：真拒绝（_is_reject_option_text：含 REJECT_OPTION_KEYWORDS 或「拒绝：」前缀）

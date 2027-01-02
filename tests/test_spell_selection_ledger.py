@@ -1,3 +1,4 @@
+# 层级：规则层
 """选中账本（SelectionSequence）与法术步骤/栈帧的直接断言（任务清单 202/203）。
 
 - 法术步骤的实际目标选择逐条写入 execution.selection_sequence.results，

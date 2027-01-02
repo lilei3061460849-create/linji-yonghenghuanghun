@@ -27,6 +27,13 @@ while _ROOT != os.path.dirname(_ROOT) and not os.path.isdir(os.path.join(_ROOT, 
 `learn_spell_probe_shortcut`），新脚本直接 import，别再各抄一份
 （`tests/test_sim_common_single_source.py` 会盯）。
 
+## 读这些脚本前
+
+- 规则真相在 `engine/`。`run_v2_encounter_replay.py`、`audits/v2_action_usage.py`、
+  `probes/probe_v2_frozen_batch.py` 针对实验小样 `engine_v2/`，结论**不承载规则事实**。
+- `trace_run.py` 已失效（仍读取已删除的速度字段，运行即 `AttributeError`），其输出不可引用。
+- 支配关系表：`python3 sim/audits/dominance_table.py`。
+
 ## 怎么跑
 
 ```bash
@@ -63,8 +70,10 @@ python3 sim/duels/manual_handplay.py              # 例：手动死斗
 | `probe_trigger_condition_syntax.py` | 触发条件标准语法 —— 穷举同义写法的真实引擎实测。 |
 | `relic_winrate.py` | 用当前真实 GameEngine 比较 11 件开局遗物。 |
 | `test_chenglu_blood_splash.py` | 测试【承露盏】+【再生/透支/杀伐】+三阶法术【血溅五步】。 |
+| `probe_three_regions_endless.py` | 探针(h)：任务单一验收——同一轮回内连走 3 个地区（冠冕撤离）再开无尽远征。 |
+| `probe_v2_frozen_batch.py` | Reproduce three blockers under the v1/v2 runtime freeze, not acceptance of new items. |
 
-## `sim/duels/` —— 死斗/对局驱动（批量出牌、产出战报与胜者）（12 个）
+## `sim/duels/` —— 死斗/对局驱动（批量出牌、产出战报与胜者）（11 个）
 
 | 文件 | 说明 |
 | --- | --- |
@@ -80,7 +89,7 @@ python3 sim/duels/manual_handplay.py              # 例：手动死斗
 | `victory_path_tournament.py` | 胜利路径锦标赛：比较不同胜利方法的利弊与胜率。 |
 | `wage_settlement.py` | 共享员工工资结算助手。 |
 
-## `sim/audits/` —— 审计与实验（跑数据找异常、A/B 对照）（14 个）
+## `sim/audits/` —— 审计与实验（跑数据找异常、A/B 对照）（18 个）
 
 | 文件 | 说明 |
 | --- | --- |
@@ -98,6 +107,10 @@ python3 sim/duels/manual_handplay.py              # 例：手动死斗
 | `run_sim.py` | 7场全通关率模拟器（一阶副本） |
 | `self_preserve_experiment.py` | 自保时钟实验：132 局前后对照 + 「回复打在谁身上」归因审计。 |
 | `start_cycle_showcase.py` | 开始一次轮回：真实引擎开局 + 真实战斗结算，逐时点展示本轮实现的『新反应法术』实战触发。 |
+| `lethal_threshold_lab.py` | 致死特殊事件阈值对照实验。 |
+| `random_pvp_lab.py` | 随机轮回者 PvP 实验室。 |
+| `v2_action_usage.py` | Inventory declarative v2 actions by distinct entry, not by occurrences. |
+| `dominance_table.py` | 支配关系表：同类道纹两两比较找完爆对，生成 `内部/支配关系表.md`。 |
 
 ## `sim/reports/` —— 报告与压测（生成报表、性能/压力基准）（4 个）
 
@@ -108,7 +121,7 @@ python3 sim/duels/manual_handplay.py              # 例：手动死斗
 | `perf_bench.py` | 性能基准：GameEngine 初始化 / ActionPreview / TacticalAI 单次决策。 |
 | `stress_test.py` | 压力测试驱动器（2026-08-19，禁止修改战斗逻辑阶段）。 |
 
-## `sim/`（根）—— 库与 CI/文档入口（39 个）
+## `sim/`（根）—— 库与 CI/文档入口（40 个）
 
 | 文件 | 说明 |
 | --- | --- |
@@ -151,3 +164,4 @@ python3 sim/duels/manual_handplay.py              # 例：手动死斗
 | `tournament.py` | 淘汰赛：让胜者池两两死斗，直到只剩最后一人。 |
 | `trace_run.py` | 完整轮回战报生成器：从第1场跑到通关/死亡，记录开局、每场局外行动、遗物、逐回合战斗。 |
 | `win_only_ai.py` | 胜负唯一计分 AI（胜 +1 / 败 −1，无论什么手段什么战术； |
+| `run_v2_encounter_replay.py` | Replay a v2 map encounter ending in death or withdrawal, not a crown playthrough. |

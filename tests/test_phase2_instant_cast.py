@@ -1,3 +1,4 @@
+# 层级：规则层
 """Phase 2：瞬发（trigger=瞬发/immediate）+ lifecycle 专项测试。
 
 验收句：cast(flow=...) 是一次消耗 1 出手的 instant SpellExecution；它按提交的

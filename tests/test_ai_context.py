@@ -1,3 +1,4 @@
+# 层级：实现层
 """外部 AI 单文件入口：规范源 → AI_CONTEXT.md + index.html 的可复现聚合（第一节改造）。
 
 AI_CONTEXT.md 与网页首页 index.html 由同一脚本（sim/gen_ai_context.py）生成：

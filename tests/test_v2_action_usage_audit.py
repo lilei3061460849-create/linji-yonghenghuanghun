@@ -1,3 +1,4 @@
+# 层级：实现层
 """Count declarations once per formal entry, without promoting samples or metadata."""
 import json
 import subprocess

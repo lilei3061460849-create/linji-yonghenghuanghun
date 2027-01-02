@@ -1,3 +1,4 @@
+# 层级：规则层
 """同条件法术按定义完成先来后到，而非按阵营或提交顺序。"""
 from engine.combat import CombatEngine
 from engine.dice import DiceEngine

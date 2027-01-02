@@ -1,3 +1,4 @@
+# 层级：规则层
 """回响真实支付/状态变更回归；有限与∞哨兵，不声称穷举∞组合。"""
 import pytest
 from engine.daowen import DaoWenEngine

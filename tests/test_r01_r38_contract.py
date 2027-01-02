@@ -1,3 +1,4 @@
+# 层级：规则层
 """R01-R38 裁定契约：每组覆盖正常、边界与非法输入。"""
 from __future__ import annotations
 

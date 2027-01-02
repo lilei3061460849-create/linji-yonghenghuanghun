@@ -1,3 +1,4 @@
+# 层级：实现层
 """供能收支探针：隔离真实支付/效果；不是完整法术手操或无限运行证明。"""
 import unittest
 from engine.models import Entity, GameState, Relic, StatusEffect

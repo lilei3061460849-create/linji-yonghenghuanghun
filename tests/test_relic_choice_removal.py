@@ -1,3 +1,4 @@
+# 层级：规则层
 """
 F5 验证：relic_of_choice 死字段已删除
 - 正常路径：GameState 不再持有该字段，relics 机制不受影响

@@ -1,3 +1,4 @@
+# 层级：规则层
 """呼唤 X：创造 X 个1/6造物为你而战。"""
 import os
 import sys

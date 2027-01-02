@@ -1,3 +1,4 @@
+# 层级：规则层
 """NPC持有者/阵营/真实效果及三个自动战斗入口。"""
 from tests.setup_support import give_turn
 import copy

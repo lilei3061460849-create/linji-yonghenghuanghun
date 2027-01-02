@@ -1,3 +1,4 @@
+# 层级：实现层
 """反应法术冻结字段的存档往返（2026-09-15 修复的回归用例）。
 
 缺陷：`CombatEngine._freeze_spell_decision_branch` 曾把 **CombatEngine 活引用**

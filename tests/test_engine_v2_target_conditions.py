@@ -1,3 +1,4 @@
+# 层级：实现层
 """One target condition language for abilities, active relics and spell steps."""
 import json
 from copy import deepcopy

@@ -1,3 +1,4 @@
+# 层级：规则层
 """法术生命周期：instant（施完即弃）/ battle（[战终]清除）。
 
 跨战斗保留只走页书提前编程（见 tests/test_page_spells.py）。

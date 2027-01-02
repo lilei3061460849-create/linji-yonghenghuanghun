@@ -1,3 +1,4 @@
+# 层级：规则层
 """凡庸复用法术中断指纹时不能让自己的计数造成假进展。"""
 from types import SimpleNamespace
 

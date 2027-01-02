@@ -1,3 +1,4 @@
+# 层级：实现层
 """行动注册表（`engine/action_registry.py`）与 `_dispatch_action` 查表的契约测试。
 
 迁移策略是"查表命中走新路径，否则回落旧 if/elif"，因此这里锁三件事：

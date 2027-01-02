@@ -1,3 +1,4 @@
+# 层级：规则层
 """【借尸】到期回滚：当前生命/法力、账本/反应及死亡/救赎边界。"""
 from unittest.mock import patch
 

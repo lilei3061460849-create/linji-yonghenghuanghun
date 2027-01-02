@@ -1,3 +1,4 @@
+# 层级：实现层
 """尸体账：模板记录与真实生死记录分离，面板快照不跟随活动对象。"""
 from dataclasses import FrozenInstanceError
 

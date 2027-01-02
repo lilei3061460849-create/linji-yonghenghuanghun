@@ -1,3 +1,4 @@
+# 层级：规则层
 """特殊死亡/离场不是额外的「失去生命」事件。"""
 from unittest.mock import patch
 

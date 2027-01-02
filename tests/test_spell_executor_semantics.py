@@ -1,3 +1,4 @@
+# 层级：规则层
 """执行器语义（Part 3/4/5/7）：IF 执行期求值、LOOP 执行器拥有迭代、单步契约统一。
 
 这些测试直接驱动 CombatEngine + SpellExecution，不经过 LLM/决策层，

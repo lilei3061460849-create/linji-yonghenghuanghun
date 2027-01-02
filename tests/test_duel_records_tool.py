@@ -1,3 +1,4 @@
+# 层级：实现层
 """`sim/duel_records.py`：凡庸活值抓取（结算会清零，必须在入口抓）。
 
 背景：`_apply_mediocrity`（engine/combat.py:5481）在把 hp 置 0 之后，于 `:5494-5495`

@@ -1,3 +1,4 @@
+# 层级：规则层
 """通用「角色经历一个回合」机制（Issue #101）。
 
 世界回合数是统一度量衡：`CombatEngine.advance_target_rounds()` 只推进**目标角色**
