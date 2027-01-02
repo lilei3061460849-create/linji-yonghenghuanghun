@@ -72,10 +72,19 @@ def usage(state):
     return {entity.runtime_id: (entity, resource_keys(entity)) for entity in entities(state)}
 
 
+# 凡庸／癌变自动产出的战利品：照常到手，超页部分由持有者自选弃置。
+# 若像主动获得那样回滚整个行动，[回终]会永远过不去。
+AUTO_LOOT = ("自由结晶", "无限肉块")
+
+
+def _chosen_pages(keys) -> int:
+    return sum(not (kind == "遗物" and name.split("#")[0] in AUTO_LOOT) for kind, name in keys)
+
+
 def growth_error(state, before):
     for actor_id, (entity, keys) in usage(state).items():
         old_keys = before.get(actor_id, (None, set()))[1]
-        if len(keys) > entity.load_capacity and len(keys) > len(old_keys):
+        if len(keys) > entity.load_capacity and _chosen_pages(keys) > _chosen_pages(old_keys):
             return (f"【{entity.name}】死者之页承载不足：共{entity.load_capacity}张，"
                     f"本次将占用{len(keys)}页（后天道纹每种1页、遗物每件1页，未入幡妖怪每只5页）；"
                     "未获得，原行动已回滚")

@@ -511,6 +511,9 @@ function renderCycle(){
       b.onclick = () => act("choose_terminal_artifact", {choice: opt.index});
       row.append(b);
     }
+    const skip = el("button", "", "放弃法器并撤离");
+    skip.onclick = () => act("choose_terminal_artifact", {choice: 0});
+    row.append(skip);
     body.append(row);
     const hint = el("div", "hint", (c.terminal_options || [])
       .map(o => `${o.index}.${o.name}：${o.effect}`).join("｜"));

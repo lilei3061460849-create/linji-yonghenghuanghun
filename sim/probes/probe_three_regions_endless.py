@@ -96,7 +96,7 @@ def _walk_until_crown_exit(engine, max_world_turns=200):
 def _finish_evacuation(engine):
     """撤离收尾：有终音法器先领取（避开触发初拥的猩红尖牙），返回撤离记录。
 
-    死者之页满载（10页）会按基础规则拒掉法器获得：先丢一件普通遗物腾页再试。
+    死者之页满载时按基础规则拒掉法器获得，改为放弃法器撤离。
     """
     region = getattr(engine.state, "pending_terminal_region", "")
     if region:
@@ -105,20 +105,10 @@ def _finish_evacuation(engine):
                        if name != "猩红尖牙"), 1)
         result = engine.execute_action("choose_terminal_artifact", {"choice": choice})
         if not result.get("success") and "死者之页承载不足" in str(result.get("error", "")):
-            # 页满：按基础规则丢弃普通遗物/消耗品腾页（残韵核心不可丢）。
-            candidates = [r.name for r in engine.state.relics
-                          if r.name != "残韵核心"]
-            candidates += [c.name for c in engine.state.consumables
-                           if c.name != "残韵核心"]
-            for name in candidates:
-                if "死者之页承载不足" not in str(result.get("error", "")):
-                    break
-                dropped = engine.execute_action("discard_relic", {"name": name})
-                if dropped.get("success"):
-                    result = engine.execute_action(
-                        "choose_terminal_artifact", {"choice": choice})
-            if not result.get("success"):
-                raise RuntimeError(f"页满且无可丢弃遗物，无法领取终音法器：{result.get('error')}")
+            # 页满：按规则放弃法器照常撤离。
+            result = engine.execute_action("choose_terminal_artifact", {"choice": 0})
+        if not result.get("success"):
+            raise RuntimeError(f"无法完成撤离：{result.get('error')}")
         info = result["result"].get("evacuation") or {}
         if result["result"].get("first_embrace_pending"):
             embrace = _call(engine, "choose_first_embrace", {"choice": 7})
