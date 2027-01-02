@@ -843,7 +843,7 @@ class SpellReactionMixin:
         cost = calc.get("cost", 0)
         if cost <= 0:
             return 0, None
-        # §6【长明芯】：持有者的【阴阳】免扣法力，但**免扣不免校验**——X 仍受当前
+        # §6【长明芯】：持有者的【阴阳】免扣法力，X 仍受当前
         # 法力封顶（一分钱都不扣，所以共罪分摊/龙心抵扣等支付侧机制一律不参与）。
         if calc.get("dao_wen") == "阴阳" and self._relic_active(caster, LONG_MING_XIN):
             try:

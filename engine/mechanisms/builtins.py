@@ -502,7 +502,7 @@ def _changmingxin_target(ctx: TriggerContext, holder):
 def _changmingxin_effect(ctx: TriggerContext, targets: list) -> dict | str:
     """【长明芯·回终续火】：持有者[回终]免费发动一次阴阳X。
 
-    X＝持有者[法限]，受当前法力封顶（免扣不免校验，法限/法力为 0 就不发动）。
+    X＝持有者[法限]，受当前法力封顶（法限/法力为 0 就不发动）。
     目标默认随机敌方，指挥者可用 round_end 的 changmingxin_targets 指定。
     """
     holder = ctx.target

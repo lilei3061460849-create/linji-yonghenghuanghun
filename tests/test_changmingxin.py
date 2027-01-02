@@ -2,7 +2,7 @@
 
 口径：
 - 造物召唤时授予功能遗物《长明芯》，常驻被动、无耐久；
-- 持有者的【阴阳】**免扣不免校验**：不扣法力，但 X 仍受当前法力封顶（禁止做成代价 0）；
+- 持有者的【阴阳】**不扣法力但受当前法力封顶**：不扣法力，但 X 仍受当前法力封顶（禁止做成代价 0）；
 - [回终]自动发动阴阳 X（X＝法限，受当前法力封顶），目标默认随机敌方、指挥者可指定；
 - 聚能方案作废：造物不靠聚能回法力，靠长明芯免扣；
 - 召唤 X 由施法者自由分配血限／法限；
@@ -79,7 +79,7 @@ def test_summon_x_allocation_is_up_to_the_caster():
     assert (being.mana_limit, being.blood_limit) == (3, 6)
 
 
-# ==================== 免扣不免校验 ====================
+# ==================== 不扣法力但受当前法力封顶 ====================
 
 def test_changmingxin_holder_casts_yinyang_without_paying_mana():
     state, player = _state()
@@ -94,7 +94,7 @@ def test_changmingxin_holder_casts_yinyang_without_paying_mana():
 
 
 def test_changmingxin_still_caps_x_by_current_mana():
-    """免扣不免校验：X 仍不能超过当前法力。"""
+    """不扣法力但受当前法力封顶：X 仍不能超过当前法力。"""
     state, player = _state()
     combat = _combat(state)
     target = _monster()
