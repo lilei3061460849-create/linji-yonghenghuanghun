@@ -141,7 +141,7 @@ class DaoWenEngine:
     
     @staticmethod
     def calculate_zaisheng(x: int, target: Entity = None) -> dict:
-        """再生X：支付X法力，目标生命+X²，持续∞。到期扣回实际加上的量，可扣到0。
+        """再生X：支付X法力，目标生命+X²，持续∞。临时生命最先被消耗，到期只清还剩下的。
 
         2026-12-27 裁定：再生由“一次性回复 X²”改为**持续∞的临时回复**——
         立即回复 X²，同时挂上持续∞的【再生】状态记录“实际加上的量”，
@@ -156,7 +156,7 @@ class DaoWenEngine:
             "target_heal": heal,
             "regen_borrowed": heal,
             "duration": -1,
-            "summary": f"支付：法力{x}，{target_name}生命+{heal}，持续∞（到期扣回实际加上的量）",
+            "summary": f"支付：法力{x}，{target_name}生命+{heal}，持续∞（到期只清剩余临时生命）",
         }
     
     @staticmethod
@@ -164,7 +164,7 @@ class DaoWenEngine:
         """慈悲X：支付X法力，目标生命+X，永久。
 
         2026-12-27 新增（后天道纹）：与【再生】为转换边（再生⇄慈悲）。
-        再生是 X² 的临时回复（持续∞，到期扣回实际加上的量）；慈悲是 X 的永久回复，
+        再生是 X² 的临时回复（持续∞，到期只清剩余临时生命）；慈悲是 X 的永久回复，
         不带持续轴、战终不清除，也不建立任何状态。
         """
         if not isinstance(x, int) or isinstance(x, bool) or x < 1:

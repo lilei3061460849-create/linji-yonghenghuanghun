@@ -1034,17 +1034,19 @@ class CombatHandlersMixin:
         )
         for entity in all_characters:
             entity.clear_shield()
-            # 【再生】（2026-12-27）：持续∞的临时回复，战终扣回**实际加上的量，可扣到0**
-            # （与普通局内回复“扣回但保底1”不同）；台账在发动结算时累计。
+            # 【再生】：持续∞的临时生命，受伤时最先被消耗；战终只清还剩下的
+            # （与普通局内回复“扣回但保底1”不同，可扣到0）。
             _regen_borrowed = max(0, int(getattr(entity, "_regen_borrowed_total", 0) or 0))
+            _regen_consumed = max(0, int(getattr(entity, "_regen_consumed_total", 0) or 0))
             entity._regen_borrowed_total = 0
+            entity._regen_consumed_total = 0
             # 【慈悲】永久回复部分不参与战终扣回。
             _cibei_perm = max(0, int(getattr(entity, "_cibei_permanent_total", 0) or 0))
             entity._cibei_permanent_total = 0
             if not getattr(entity, "is_dormant", False):
                 if entity.healed_this_battle > 0:
                     _generic_heal = max(0, int(entity.healed_this_battle)
-                                        - _regen_borrowed - _cibei_perm)
+                                        - _regen_borrowed - _regen_consumed - _cibei_perm)
                     entity.current_hp = (max(1, entity.current_hp - _generic_heal)
                                          if entity.is_alive else 0)
                 if _regen_borrowed > 0 and entity.is_alive:

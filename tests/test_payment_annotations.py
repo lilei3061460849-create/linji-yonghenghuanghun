@@ -48,10 +48,10 @@ def test_dungeon_daowen_mana_costs_are_not_left_as_bare_consumption_values():
 def test_spell_index_examples_follow_rebirth_square_healing():
     spell_index = (ROOT / "法术索引.md").read_text(encoding="utf-8")
     rules_text = (ROOT / "全道纹索引.md").read_text(encoding="utf-8")
-    # 再生母本：2026-12-27 新条文「目标生命+X²，持续∞。到期扣回实际加上的量」（法术索引仍沿用 X² 示例口径）。
+    # 再生母本：2026-12-27 新条文「目标生命+X²，持续∞。临时生命最先被消耗，到期只清还剩下的」（法术索引仍沿用 X² 示例口径）。
     assert "回复X²点生命" in spell_index
     assert "目标生命+X²" in rules_text
-    assert "到期扣回实际加上的量" in rules_text
+    assert "临时生命最先被消耗，到期只清还剩下的" in rules_text
     assert "回复4X点生命" not in spell_index
     # 第2批§5甲后【疯长】合法使用「回复4X点生命」（属性点X换 4X 回复），改为只约束再生母本行。
     rebirth_line = next(line for line in rules_text.splitlines() if line.startswith("再生"))

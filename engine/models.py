@@ -1795,6 +1795,7 @@ class Entity:
             if int(value) > int(self.__dict__.get("attribute_points_peak", 0)):
                 object.__setattr__(self, "attribute_points_peak", int(value))
         if name == "current_hp" and old is not None and value < old:
+            self._consume_temporary_hp(old - value)
             self._fire_hp_loss(old, value)
         # 凡庸计数（R1）：当前生命任何实际升降都打破计数——含被打、含同回合加10减10。
         # 这是统一拦截点：无论伤害、直接失血、回复、代价失血还是面板同步，只要当前生命
@@ -1829,6 +1830,18 @@ class Entity:
         if owner is not None:
             owner.on_threshold_input_changed(self, trigger,
                                              recheck_redemption=owner.state.phase == "in_combat")
+
+    def _consume_temporary_hp(self, lost: int) -> None:
+        """【再生】的临时生命最先被消耗；到期/战终只清还剩下的。"""
+        remaining = int(self.__dict__.get("_regen_borrowed_total", 0) or 0)
+        used = min(remaining, int(lost))
+        if used <= 0:
+            return
+        self._regen_borrowed_total = remaining - used
+        self._regen_consumed_total = int(self.__dict__.get("_regen_consumed_total", 0) or 0) + used
+        for status in self.__dict__.get("status_effects", ()):
+            if status.name == "再生" and not status.is_expired:
+                status.value = self._regen_borrowed_total
 
     def _fire_hp_loss(self, old: int, new: int) -> None:
         eng = getattr(self, "_hp_engine_ref", None)
